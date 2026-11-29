@@ -1636,20 +1636,18 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     (
       nextStyles: NamedStyleDefinition[],
       nextColors: CMYKColorSet,
-      options?: { skipFlush?: boolean; renamedColor?: { from: string; to: string } },
+      options?: { skipFlush?: boolean; renamedColors?: { from: string; to: string }[] },
     ): void => {
       const element = layoutPageRef.current;
       if (!element) return;
       if (!options?.skipFlush) {
         flushPendingMutations();
       }
-      if (options?.renamedColor) {
-        const currentData = readMergedDocumentData(element);
-        const renamedData = renameColorInDocumentData(
-          currentData,
-          options.renamedColor.from,
-          options.renamedColor.to,
-        );
+      if (options?.renamedColors && options.renamedColors.length > 0) {
+        let renamedData = readMergedDocumentData(element);
+        for (const { from, to } of options.renamedColors) {
+          renamedData = renameColorInDocumentData(renamedData, from, to);
+        }
         const updatedData = applyStyleResources(renamedData, renamedData.styles ?? nextStyles, nextColors);
         element.data = updatedData;
         documentDataRef.current = updatedData;
@@ -4199,9 +4197,9 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 open={cmykSwatchDialogOpen}
                 onOpenChange={setCmykSwatchDialogOpen}
                 colors={pageData.colors ?? {}}
-                onColorsChange={(nextColors, renamed) =>
+                onColorsChange={(nextColors, renames) =>
                   commitStyleResourcesChange(pageData.styles ?? [], nextColors, {
-                    ...(renamed !== undefined && { renamedColor: renamed }),
+                    ...(renames !== undefined && renames.length > 0 && { renamedColors: renames }),
                   })
                 }
               />

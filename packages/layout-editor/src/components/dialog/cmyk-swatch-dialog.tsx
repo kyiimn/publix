@@ -1,5 +1,14 @@
 import * as React from 'react';
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  CmykColorPicker,
   Dialog,
   DialogContent,
   DialogHeader,
@@ -18,13 +27,16 @@ import {
   colorOptionsToCmykColorSet,
 } from '../util/layout-editor-utils';
 
+/** 스와치 이름 변경(참조 재기록) 기록. 문서 확정 시 누적 전달된다. */
+export type CmykColorRename = { from: string; to: string };
+
 export type CmykSwatchDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** 현재 문서의 CMYK 색상셋 (`pageData.colors ?? {}`) */
+  /** 현재 문서의 CMYK 색상셋 (`pageData.colors ?? {}`) — 스테이징의 기준점 */
   colors: CMYKColorSet;
-  /** 색상셋 변경 확정 콜백 (추가/수정/삭제/어드민 동기화 시 호출, 이름 변경 시 renamed 전달) */
-  onColorsChange: (nextColors: CMYKColorSet, renamed?: { from: string; to: string }) => void;
+  /** 스테이징된 편집을 문서에 확정하는 콜백. 저장 시 1회 호출되며 이름 변경은 renames로 누적 전달된다. */
+  onColorsChange: (nextColors: CMYKColorSet, renames?: CmykColorRename[]) => void;
 };
 
 type CmykPercentState = {
@@ -35,6 +47,13 @@ type CmykPercentState = {
 };
 
 const DEFAULT_CMYK_PERCENT: CmykPercentState = { c: 0, m: 0, y: 0, k: 100 };
+
+const CMYK_CHANNELS = [
+  { key: 'c', label: 'C', endColor: cmykToHex(255, 0, 0, 0) },
+  { key: 'm', label: 'M', endColor: cmykToHex(0, 255, 0, 0) },
+  { key: 'y', label: 'Y', endColor: cmykToHex(0, 0, 255, 0) },
+  { key: 'k', label: 'K', endColor: cmykToHex(0, 0, 0, 255) },
+] as const;
 
 const clampPercent = (value: number): number =>
   Math.max(0, Math.min(100, Math.round(Number.isFinite(value) ? value : 0)));
@@ -50,10 +69,27 @@ const formatCmykPercentBadge = (cmyk: { c: number; m: number; y: number; k: numb
   `C ${cmykByteToPercent(cmyk.c)}% · M ${cmykByteToPercent(cmyk.m)}% · Y ${cmykByteToPercent(cmyk.y)}% · K ${cmykByteToPercent(cmyk.k)}%`;
 
 /**
- * 인앱 자유 CMYK 스와치 관리 다이얼로그.
+ * 색상셋의 키와 CMYK 바이트 값이 동일한지 비교한다.
+ * 스테이징 상태와 문서 기준값(`colors`)의 차이(미저장 변경 여부)를 판별하는 데 쓴다.
+ */
+const cmykColorSetEquals = (a: CMYKColorSet, b: CMYKColorSet): boolean => {
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  for (const key of keysA) {
+    const va = a[key];
+    const vb = b[key];
+    if (!va || !vb || va.c !== vb.c || va.m !== vb.m || va.y !== vb.y || va.k !== vb.k) return false;
+  }
+  return true;
+};
+
+/**
+ * 인앱 색상(CMYK 스와치) 관리 다이얼로그 — 2단계(스테이징 → 확정) 편집 모델.
  *
- * 사용자는 0~100% CMYK 슬라이더/수치 입력으로 문서 내 `DocumentData.colors`(내부 0~255)를
- * 직접 추가·수정·삭제할 수 있으며, 필요 시 어드민 기본 색상을 수동으로 불러올 수 있다.
+ * 우측 편집 폼에서 이름·CMYK를 편집하고 `적용`을 누르면 좌측 목록(스테이징)에만
+ * 반영된다. 하단 `저장`을 눌러야 문서(`DocumentData.colors`)에 확정되며,
+ * 확정 전 닫기를 시도하면 미저장 변경 확인창이 뜬다.
  */
 export const CmykSwatchDialog = ({
   open,
@@ -61,7 +97,9 @@ export const CmykSwatchDialog = ({
   colors,
   onColorsChange,
 }: CmykSwatchDialogProps): React.ReactElement => {
-  const colorEntries = React.useMemo(() => Object.entries(colors), [colors]);
+  const [stagedColors, setStagedColors] = React.useState<CMYKColorSet>(colors);
+  const [renames, setRenames] = React.useState<CmykColorRename[]>([]);
+  const [confirmCloseOpen, setConfirmCloseOpen] = React.useState(false);
 
   const [selectedName, setSelectedName] = React.useState<string | null>(null);
   const [isCreating, setIsCreating] = React.useState(false);
@@ -69,6 +107,9 @@ export const CmykSwatchDialog = ({
   const [cmykPercent, setCmykPercent] = React.useState<CmykPercentState>(DEFAULT_CMYK_PERCENT);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
   const [loadingAdmin, setLoadingAdmin] = React.useState(false);
+
+  const colorEntries = React.useMemo(() => Object.entries(stagedColors), [stagedColors]);
+  const dirty = !cmykColorSetEquals(stagedColors, colors);
 
   const loadDraft = React.useCallback((name: string | null, set: CMYKColorSet): void => {
     setErrorMsg(null);
@@ -92,6 +133,9 @@ export const CmykSwatchDialog = ({
     const justOpened = open && !wasOpenRef.current;
     wasOpenRef.current = open;
     if (!justOpened) return;
+    setStagedColors(colors);
+    setRenames([]);
+    setConfirmCloseOpen(false);
     const first = Object.keys(colors)[0] ?? null;
     setIsCreating(first === null);
     setSelectedName(first);
@@ -107,7 +151,7 @@ export const CmykSwatchDialog = ({
   const handleSelectSwatch = (name: string): void => {
     setIsCreating(false);
     setSelectedName(name);
-    loadDraft(name, colors);
+    loadDraft(name, stagedColors);
   };
 
   const handleStartCreate = (): void => {
@@ -115,26 +159,14 @@ export const CmykSwatchDialog = ({
     setSelectedName(null);
     setErrorMsg(null);
     let idx = 1;
-    while (Object.prototype.hasOwnProperty.call(colors, `CMYK_${idx}`)) {
+    while (Object.prototype.hasOwnProperty.call(stagedColors, `CMYK_${idx}`)) {
       idx += 1;
     }
     setDraftName(`CMYK_${idx}`);
     setCmykPercent({ c: 0, m: 0, y: 0, k: 100 });
   };
 
-  const handleDeleteSwatch = (name: string): void => {
-    const nextColors: CMYKColorSet = { ...colors };
-    delete nextColors[name];
-    onColorsChange(nextColors);
-    if (selectedName === name) {
-      const nextFirst = Object.keys(nextColors)[0] ?? null;
-      setIsCreating(false);
-      setSelectedName(nextFirst);
-      loadDraft(nextFirst, nextColors);
-    }
-  };
-
-  const handleSave = (): void => {
+  const handleApplyDraft = (): void => {
     const trimmed = draftName.trim();
     if (!trimmed) {
       setErrorMsg('색상 이름을 입력하세요.');
@@ -144,27 +176,37 @@ export const CmykSwatchDialog = ({
       setErrorMsg("'default'는 예약된 이름이므로 사용할 수 없습니다.");
       return;
     }
-    if ((isCreating || trimmed !== selectedName) && Object.prototype.hasOwnProperty.call(colors, trimmed)) {
+    const editingKey = isCreating ? null : selectedName;
+    if (trimmed !== editingKey && Object.prototype.hasOwnProperty.call(stagedColors, trimmed)) {
       setErrorMsg(`이미 같은 이름의 색상('${trimmed}')이 존재합니다.`);
       return;
     }
 
     const nextCmyk = percentStateToBytes(cmykPercent);
-
-    const nextColors: CMYKColorSet = { ...colors };
-    const renamed =
-      !isCreating && selectedName && selectedName !== trimmed
-        ? { from: selectedName, to: trimmed }
-        : undefined;
-    if (renamed) {
-      delete nextColors[renamed.from];
+    const nextStaged: CMYKColorSet = { ...stagedColors };
+    if (editingKey && editingKey !== trimmed) {
+      delete nextStaged[editingKey];
+      setRenames((prev) => [...prev, { from: editingKey, to: trimmed }]);
     }
-    nextColors[trimmed] = nextCmyk;
+    nextStaged[trimmed] = nextCmyk;
 
-    setErrorMsg(null);
-    onColorsChange(nextColors, renamed);
-    setIsCreating(false);
+    setStagedColors(nextStaged);
     setSelectedName(trimmed);
+    setIsCreating(false);
+    setErrorMsg(null);
+  };
+
+  const handleDeleteSwatch = (name: string): void => {
+    const nextStaged: CMYKColorSet = { ...stagedColors };
+    delete nextStaged[name];
+    setStagedColors(nextStaged);
+    setRenames((prev) => prev.filter((r) => r.from !== name && r.to !== name));
+    if (selectedName === name) {
+      const nextFirst = Object.keys(nextStaged)[0] ?? null;
+      setIsCreating(false);
+      setSelectedName(nextFirst);
+      loadDraft(nextFirst, nextStaged);
+    }
   };
 
   const handleLoadAdminDefaults = async (): Promise<void> => {
@@ -172,14 +214,39 @@ export const CmykSwatchDialog = ({
     try {
       const items = await EditorResourceRegistry.loadColors();
       const adminColors = colorOptionsToCmykColorSet(items);
-      onColorsChange(adminColors);
+      setStagedColors(adminColors);
+      setRenames([]);
       const first = Object.keys(adminColors)[0] ?? null;
-      setIsCreating(false);
+      setIsCreating(first === null);
       setSelectedName(first);
-      loadDraft(first, adminColors);
+      if (first) {
+        loadDraft(first, adminColors);
+      } else {
+        setDraftName('');
+        setCmykPercent(DEFAULT_CMYK_PERCENT);
+      }
     } finally {
       setLoadingAdmin(false);
     }
+  };
+
+  const commit = (): void => {
+    onColorsChange(stagedColors, renames.length > 0 ? renames : undefined);
+    setConfirmCloseOpen(false);
+    onOpenChange(false);
+  };
+
+  const handleOpenChange = (next: boolean): void => {
+    if (!next && dirty) {
+      setConfirmCloseOpen(true);
+      return;
+    }
+    onOpenChange(next);
+  };
+
+  const handleDiscardAndClose = (): void => {
+    setConfirmCloseOpen(false);
+    onOpenChange(false);
   };
 
   const previewBytes = percentStateToBytes(cmykPercent);
@@ -187,104 +254,89 @@ export const CmykSwatchDialog = ({
   const hasSelection = isCreating || selectedName !== null;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} modal>
-      <DialogContent className="max-w-2xl max-h-[85vh] flex flex-col">
-        <DialogHeader className="flex flex-row items-center justify-between gap-2 pr-6">
-          <DialogTitle>색상(CMYK 스와치) 관리</DialogTitle>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            data-testid="cmyk-swatch-load-admin-btn"
-            disabled={loadingAdmin}
-            onClick={() => { void handleLoadAdminDefaults(); }}
-          >
-            {loadingAdmin ? '불러오는 중...' : '어드민 기본값 불러오기'}
-          </Button>
-        </DialogHeader>
+    <>
+      <Dialog open={open} onOpenChange={handleOpenChange} modal>
+        <DialogContent className="sm:max-w-3xl max-h-[85vh] flex flex-col">
+          <DialogHeader>
+            <DialogTitle>색상 관리</DialogTitle>
+          </DialogHeader>
 
-        <div className="flex flex-1 min-h-0 gap-4 overflow-hidden py-2">
-          {/* 좌측 스와치 목록 */}
-          <div className="w-64 shrink-0 flex flex-col border rounded-md overflow-hidden">
-            <div className="flex items-center justify-between p-1.5 border-b bg-muted/40">
-              <span className="text-xs font-medium text-muted-foreground">
-                등록된 색상 ({colorEntries.length})
-              </span>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-7 px-2 text-xs"
-                data-testid="cmyk-swatch-new-btn"
-                onClick={handleStartCreate}
-              >
-                + 새 색상
-              </Button>
+          <div className="flex flex-1 min-h-0 items-start gap-4 overflow-hidden py-2">
+            {/* 좌측 스와치 목록 (스테이징 상태) */}
+            <div className="w-64 shrink-0 flex flex-col border rounded-md overflow-hidden max-h-[min(60vh,400px)]">
+              <div className="flex items-center justify-between p-1.5 border-b bg-muted/40">
+                <span className="text-xs font-medium text-muted-foreground">
+                  등록된 색상 ({colorEntries.length})
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2 text-xs"
+                  data-testid="cmyk-swatch-new-btn"
+                  onClick={handleStartCreate}
+                >
+                  + 새 색상
+                </Button>
+              </div>
+              <div className="flex-1 overflow-y-auto p-1 space-y-0.5">
+                {colorEntries.length === 0 ? (
+                  <div className="px-2 py-4 text-center text-xs text-muted-foreground">
+                    문서에 등록된 색상이 없습니다.
+                  </div>
+                ) : (
+                  colorEntries.map(([name, cmyk]) => {
+                    const isSelected = !isCreating && selectedName === name;
+                    const hex = cmykToHex(cmyk.c, cmyk.m, cmyk.y, cmyk.k);
+                    return (
+                      <div
+                        key={name}
+                        className={`flex items-center justify-between gap-1 px-1.5 py-1 rounded text-xs ${
+                          isSelected ? 'bg-primary/10 font-medium' : 'hover:bg-muted'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          data-testid={`cmyk-swatch-item-${name}`}
+                          onClick={() => handleSelectSwatch(name)}
+                          className="flex items-center gap-2 flex-1 min-w-0 text-left"
+                        >
+                          <span className="inline-block size-4 shrink-0 border border-border rounded-xs"
+                            style={{ backgroundColor: hex }}
+                          />
+                          <span className="flex flex-col min-w-0">
+                            <span className="truncate">{name}</span>
+                            <span className="text-[10px] tabular-nums text-muted-foreground truncate">
+                              {formatCmykPercentBadge(cmyk)}
+                            </span>
+                          </span>
+                        </button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-6 px-1.5 text-[11px] text-destructive"
+                          data-testid={`cmyk-swatch-delete-${name}`}
+                          onClick={() => handleDeleteSwatch(name)}
+                        >
+                          삭제
+                        </Button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
             </div>
-            <div className="flex-1 overflow-y-auto p-1 space-y-0.5">
-              {colorEntries.length === 0 ? (
-                <div className="px-2 py-4 text-center text-xs text-muted-foreground">
-                  문서에 등록된 색상이 없습니다.
+
+            {/* 우측 CMYK 편집 폼 */}
+            <div className="flex-1 space-y-3">
+              {!hasSelection ? (
+                <div className="h-full flex items-center justify-center text-xs text-muted-foreground">
+                  편집할 색상을 선택하거나 &apos;+ 새 색상&apos;을 클릭하세요.
                 </div>
               ) : (
-                colorEntries.map(([name, cmyk]) => {
-                  const isSelected = !isCreating && selectedName === name;
-                  const hex = cmykToHex(cmyk.c, cmyk.m, cmyk.y, cmyk.k);
-                  return (
-                    <div
-                      key={name}
-                      className={`flex items-center justify-between gap-1 px-1.5 py-1 rounded text-xs ${
-                        isSelected ? 'bg-primary/10 font-medium' : 'hover:bg-muted'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        data-testid={`cmyk-swatch-item-${name}`}
-                        onClick={() => handleSelectSwatch(name)}
-                        className="flex items-center gap-2 flex-1 min-w-0 text-left"
-                      >
-                        <span className="inline-block size-4 shrink-0 border border-border rounded-xs"
-                          style={{ backgroundColor: hex }}
-                        />
-                        <span className="flex flex-col min-w-0">
-                          <span className="truncate">{name}</span>
-                          <span className="text-[10px] tabular-nums text-muted-foreground truncate">
-                            {formatCmykPercentBadge(cmyk)}
-                          </span>
-                        </span>
-                      </button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="h-6 px-1.5 text-[11px] text-destructive"
-                        data-testid={`cmyk-swatch-delete-${name}`}
-                        onClick={() => handleDeleteSwatch(name)}
-                      >
-                        삭제
-                      </Button>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
-
-          {/* 우측 CMYK 편집 폼 */}
-          <div className="flex-1 overflow-y-auto pr-1 space-y-3">
-            {!hasSelection ? (
-              <div className="h-full flex items-center justify-center text-xs text-muted-foreground">
-                편집할 색상을 선택하거나 &apos;+ 새 색상&apos;을 클릭하세요.
-              </div>
-            ) : (
-              <>
-                <div className="flex items-center gap-3">
-                  <div
-                    className="size-12 shrink-0 border border-border rounded"
-                    style={{ backgroundColor: previewHex }}
-                    aria-label="CMYK 미리보기"
-                  />
-                  <div className="flex-1 space-y-1">
+                <>
+                  <div className="space-y-1">
                     <Label htmlFor="cmyk-swatch-name" className="text-xs">색상 이름</Label>
                     <Input
                       id="cmyk-swatch-name"
@@ -298,73 +350,146 @@ export const CmykSwatchDialog = ({
                       className="h-8 text-xs"
                     />
                   </div>
-                </div>
 
-                <div className="space-y-2.5 pt-1">
-                  {(
-                    [
-                      { key: 'c', label: 'Cyan (C)' },
-                      { key: 'm', label: 'Magenta (M)' },
-                      { key: 'y', label: 'Yellow (Y)' },
-                      { key: 'k', label: 'Black (K)' },
-                    ] as const
-                  ).map(({ key, label }) => (
-                    <div key={key} className="space-y-1">
-                      <div className="flex items-center justify-between text-xs">
-                        <Label htmlFor={`cmyk-input-${key}`}>{label}</Label>
-                        <span className="tabular-nums text-muted-foreground">{cmykPercent[key]}%</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="range"
-                          min={0}
-                          max={100}
-                          value={cmykPercent[key]}
-                          onChange={(e) => setCmykPercent((prev) => ({
-                            ...prev,
-                            [key]: clampPercent(Number(e.target.value)),
-                          }))}
-                          className="flex-1"
-                        />
-                        <Input
-                          id={`cmyk-input-${key}`}
-                          data-testid={`cmyk-input-${key}`}
-                          type="number"
-                          min={0}
-                          max={100}
-                          value={cmykPercent[key]}
-                          onChange={(e) => setCmykPercent((prev) => ({
-                            ...prev,
-                            [key]: clampPercent(Number(e.target.value)),
-                          }))}
-                          className="w-16 h-7 text-xs text-right tabular-nums"
-                        />
+                  <div className="flex gap-5 pt-1">
+                    <CmykColorPicker
+                      cyan={previewBytes.c}
+                      magenta={previewBytes.m}
+                      yellow={previewBytes.y}
+                      black={previewBytes.k}
+                      onChange={({ cyan, magenta, yellow, black }) =>
+                        setCmykPercent({
+                          c: cmykByteToPercent(cyan),
+                          m: cmykByteToPercent(magenta),
+                          y: cmykByteToPercent(yellow),
+                          k: cmykByteToPercent(black),
+                        })
+                      }
+                    />
+
+                    <div className="min-w-0 flex-1 space-y-3">
+                      <div
+                        className="h-12 w-full rounded border border-border"
+                        style={{ backgroundColor: previewHex }}
+                        aria-label="CMYK 미리보기"
+                      />
+                      <div className="space-y-2">
+                        {CMYK_CHANNELS.map(({ key, label, endColor }) => (
+                          <div
+                            key={key}
+                            className="grid grid-cols-[1.25rem_minmax(0,1fr)_4rem] items-center gap-2"
+                          >
+                            <Label htmlFor={`cmyk-input-${key}`} className="text-xs font-semibold">
+                              {label}
+                            </Label>
+                            <input
+                              type="range"
+                              min={0}
+                              max={100}
+                              value={cmykPercent[key]}
+                              aria-label={`CMYK ${label} 슬라이더`}
+                              onChange={(e) => setCmykPercent((prev) => ({
+                                ...prev,
+                                [key]: clampPercent(Number(e.target.value)),
+                              }))}
+                              className="h-1.5 w-full cursor-pointer appearance-none rounded-full border border-black/10 [&::-moz-range-thumb]:size-3.5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-white [&::-moz-range-thumb]:bg-foreground [&::-moz-range-thumb]:shadow-sm [&::-webkit-slider-thumb]:size-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-white [&::-webkit-slider-thumb]:bg-foreground [&::-webkit-slider-thumb]:shadow-sm"
+                              style={{
+                                background: `linear-gradient(to right, #ffffff, ${endColor})`,
+                              }}
+                            />
+                            <div className="relative">
+                              <Input
+                                id={`cmyk-input-${key}`}
+                                data-testid={`cmyk-input-${key}`}
+                                type="number"
+                                min={0}
+                                max={100}
+                                value={cmykPercent[key]}
+                                onChange={(e) => setCmykPercent((prev) => ({
+                                  ...prev,
+                                  [key]: clampPercent(Number(e.target.value)),
+                                }))}
+                                className="h-7 pr-5 text-xs text-right tabular-nums"
+                              />
+                              <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center text-[10px] text-muted-foreground">
+                                %
+                              </span>
+                            </div>
+                          </div>
+                        ))}
                       </div>
                     </div>
-                  ))}
-                </div>
+                  </div>
 
-                {errorMsg && (
-                  <p className="text-xs text-destructive" data-testid="cmyk-swatch-error">
-                    {errorMsg}
-                  </p>
-                )}
-              </>
-            )}
+                  <div className="flex items-center justify-end gap-2 pt-1">
+                    {errorMsg && (
+                      <p className="text-xs text-destructive flex-1" data-testid="cmyk-swatch-error">
+                        {errorMsg}
+                      </p>
+                    )}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      data-testid="cmyk-swatch-apply-btn"
+                      onClick={handleApplyDraft}
+                    >
+                      적용
+                    </Button>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
-        </div>
 
-        <DialogFooter className="border-t pt-2">
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            닫기
-          </Button>
-          {hasSelection && (
-            <Button type="button" data-testid="cmyk-swatch-save-btn" onClick={handleSave}>
-              {isCreating ? '색상 추가' : '색상 저장'}
+          <DialogFooter className="border-t pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              data-testid="cmyk-swatch-load-admin-btn"
+              disabled={loadingAdmin}
+              onClick={() => { void handleLoadAdminDefaults(); }}
+              className="mr-auto"
+            >
+              {loadingAdmin ? '불러오는 중...' : '초기화'}
             </Button>
-          )}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
+              닫기
+            </Button>
+            <Button
+              type="button"
+              data-testid="cmyk-swatch-save-btn"
+              disabled={!dirty || loadingAdmin}
+              onClick={commit}
+            >
+              저장
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={confirmCloseOpen} onOpenChange={setConfirmCloseOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>저장하지 않은 변경이 있습니다</AlertDialogTitle>
+            <AlertDialogDescription>
+              적용한 색상 편집이 문서에 저장되지 않았습니다. 저장하지 않고 닫으시겠습니까?
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>취소</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              data-testid="cmyk-swatch-discard-btn"
+              onClick={handleDiscardAndClose}
+            >
+              저장하지 않고 닫기
+            </AlertDialogAction>
+            <AlertDialogAction data-testid="cmyk-swatch-confirm-save-btn" onClick={commit}>
+              저장
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 };

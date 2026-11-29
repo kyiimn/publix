@@ -307,7 +307,7 @@ export const NamedStyleDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} modal>
-      <DialogContent className="max-w-3xl max-h-[85vh] flex flex-col">
+      <DialogContent className="sm:max-w-3xl max-h-[85vh] flex flex-col">
         <DialogHeader className="flex flex-row items-center justify-between gap-2 pr-6">
           <DialogTitle>명명 스타일 관리</DialogTitle>
           <Button

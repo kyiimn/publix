@@ -510,7 +510,7 @@ const TextStyleRibbonGroupImpl = ({
                     data-testid="open-cmyk-swatch-from-style-item"
                     onClick={() => docResources.openCmykSwatchDialog?.()}
                   >
-                    색상(CMYK) 스와치 관리...
+                    색상 관리...
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>

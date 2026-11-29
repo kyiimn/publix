@@ -72,11 +72,43 @@ describe('WU-4/5: In-app NamedStyle & CMYK Swatch Editing + Feature Gating', () 
     });
   });
 
-  it('CmykSwatchDialog creates/deletes swatches (0~100% -> 0~255), rejects "default", and does NOT auto-reload admin on 0 swatches', async () => {
+  it('CmykSwatchDialog stages edits via 적용 and commits on 저장 (0~100% -> 0~255), tracking renames', () => {
+    const onColorsChange = vi.fn();
+    const onOpenChange = vi.fn();
+
+    renderWithProviders(
+      <CmykSwatchDialog
+        open={true}
+        onOpenChange={onOpenChange}
+        colors={{ K100: { c: 0, m: 0, y: 0, k: 255 } }}
+        onColorsChange={onColorsChange}
+      />,
+    );
+
+    // 0. list badge + 저장 disabled while clean
+    expect(screen.getByText('C 0% · M 0% · Y 0% · K 100%')).not.toBeNull();
+    expect(screen.getByTestId<HTMLButtonElement>('cmyk-swatch-save-btn').disabled).toBe(true);
+
+    // 1. rename K100 -> OceanBlack via 적용 (staged, no commit)
+    fireEvent.change(screen.getByTestId('cmyk-swatch-name-input'), { target: { value: 'OceanBlack' } });
+    fireEvent.click(screen.getByTestId('cmyk-swatch-apply-btn'));
+    expect(onColorsChange).not.toHaveBeenCalled();
+    expect(screen.getByText('OceanBlack')).not.toBeNull();
+
+    // 2. 저장 commits staged set with the rename record
+    fireEvent.click(screen.getByTestId('cmyk-swatch-save-btn'));
+    expect(onColorsChange).toHaveBeenLastCalledWith(
+      { OceanBlack: { c: 0, m: 0, y: 0, k: 255 } },
+      [{ from: 'K100', to: 'OceanBlack' }],
+    );
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('CmykSwatchDialog stages create/delete, rejects "default", and does not auto-load admin', () => {
     const loadColorsSpy = vi.spyOn(EditorResourceRegistry, 'loadColors');
     const onColorsChange = vi.fn();
 
-    const { rerender } = renderWithProviders(
+    renderWithProviders(
       <CmykSwatchDialog
         open={true}
         onOpenChange={() => {}}
@@ -85,68 +117,87 @@ describe('WU-4/5: In-app NamedStyle & CMYK Swatch Editing + Feature Gating', () 
       />,
     );
 
-    // 0. Swatch list renders CMYK percentage summary badge
-    expect(screen.getByText('C 0% · M 0% · Y 0% · K 100%')).not.toBeNull();
-
-    // 1. Delete the only swatch -> becomes 0 swatches, must NOT call loadColors automatically
+    // 1. delete is staged only (no commit, no admin load)
     fireEvent.click(screen.getByTestId('cmyk-swatch-delete-K100'));
-    expect(onColorsChange).toHaveBeenCalledWith({});
+    expect(onColorsChange).not.toHaveBeenCalled();
     expect(loadColorsSpy).not.toHaveBeenCalled();
 
-    // Rerender with 0 swatches -> still no auto-load
-    rerender(
-      <TooltipProvider>
-        <UnitProvider companyUid="test-company">
-          <FeaturesProvider features={resolveFeatures(DTP_PROFILE)}>
-            <DocumentResourcesProvider
-              value={{ hasDocumentContext: true, colorOptions: [], colors: {}, styles: [] }}
-            >
-              <CmykSwatchDialog
-                open={true}
-                onOpenChange={() => {}}
-                colors={{}}
-                onColorsChange={onColorsChange}
-              />
-            </DocumentResourcesProvider>
-          </FeaturesProvider>
-        </UnitProvider>
-      </TooltipProvider>,
-    );
-    expect(loadColorsSpy).not.toHaveBeenCalled();
-
-    // 2. Reject reserved name 'default'
+    // 2. reject reserved name 'default' on 적용
     fireEvent.click(screen.getByTestId('cmyk-swatch-new-btn'));
     fireEvent.change(screen.getByTestId('cmyk-swatch-name-input'), { target: { value: 'default' } });
-    fireEvent.click(screen.getByTestId('cmyk-swatch-save-btn'));
+    fireEvent.click(screen.getByTestId('cmyk-swatch-apply-btn'));
     expect(screen.getByTestId('cmyk-swatch-error').textContent).toContain('default');
 
-    // 3. Create valid CMYK swatch (C:100%, M:50%, Y:0%, K:0% -> 255, 128, 0, 0)
+    // 3. apply a valid swatch (C:100%, M:50%, Y:0%, K:0% -> 255, 128, 0, 0)
     fireEvent.change(screen.getByTestId('cmyk-swatch-name-input'), { target: { value: 'BrandBlue' } });
     fireEvent.change(screen.getByTestId('cmyk-input-c'), { target: { value: '100' } });
     fireEvent.change(screen.getByTestId('cmyk-input-m'), { target: { value: '50' } });
     fireEvent.change(screen.getByTestId('cmyk-input-y'), { target: { value: '0' } });
     fireEvent.change(screen.getByTestId('cmyk-input-k'), { target: { value: '0' } });
-    fireEvent.click(screen.getByTestId('cmyk-swatch-save-btn'));
-    expect(onColorsChange).toHaveBeenLastCalledWith({
-      BrandBlue: { c: 255, m: 128, y: 0, k: 0 },
-    }, undefined);
+    fireEvent.click(screen.getByTestId('cmyk-swatch-apply-btn'));
+    expect(onColorsChange).not.toHaveBeenCalled();
+    expect(screen.getByText('BrandBlue')).not.toBeNull();
 
-    // 3.5 Rename existing swatch -> passes renamed { from, to }
-    fireEvent.change(screen.getByTestId('cmyk-swatch-name-input'), { target: { value: 'OceanBlue' } });
+    // 4. 저장 commits the staged result (delete K100 + add BrandBlue), no rename
     fireEvent.click(screen.getByTestId('cmyk-swatch-save-btn'));
     expect(onColorsChange).toHaveBeenLastCalledWith(
-      { OceanBlue: { c: 255, m: 128, y: 0, k: 0 } },
-      { from: 'BrandBlue', to: 'OceanBlue' },
+      { BrandBlue: { c: 255, m: 128, y: 0, k: 0 } },
+      undefined,
+    );
+  });
+
+  it('CmykSwatchDialog confirms before discarding unsaved changes', () => {
+    const onColorsChange = vi.fn();
+    const onOpenChange = vi.fn();
+
+    renderWithProviders(
+      <CmykSwatchDialog
+        open={true}
+        onOpenChange={onOpenChange}
+        colors={{ K100: { c: 0, m: 0, y: 0, k: 255 } }}
+        onColorsChange={onColorsChange}
+      />,
     );
 
-    // 4. Explicit "어드민 기본값 불러오기" button triggers loadColors
+    // stage a rename
+    fireEvent.change(screen.getByTestId('cmyk-swatch-name-input'), { target: { value: 'OceanBlack' } });
+    fireEvent.click(screen.getByTestId('cmyk-swatch-apply-btn'));
+
+    // closing with unsaved changes opens the confirmation dialog
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }));
+    expect(screen.getByText('저장하지 않은 변경이 있습니다')).not.toBeNull();
+
+    // discard closes without committing
+    fireEvent.click(screen.getByTestId('cmyk-swatch-discard-btn'));
+    expect(onColorsChange).not.toHaveBeenCalled();
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('CmykSwatchDialog stages admin defaults (초기화) and commits on 저장', async () => {
+    const loadColorsSpy = vi.spyOn(EditorResourceRegistry, 'loadColors');
+    const onColorsChange = vi.fn();
+
+    renderWithProviders(
+      <CmykSwatchDialog
+        open={true}
+        onOpenChange={() => {}}
+        colors={{}}
+        onColorsChange={onColorsChange}
+      />,
+    );
+
     fireEvent.click(screen.getByTestId('cmyk-swatch-load-admin-btn'));
     await waitFor(() => {
       expect(loadColorsSpy).toHaveBeenCalledTimes(1);
-      expect(onColorsChange).toHaveBeenLastCalledWith({
-        AdminBlack: { c: 0, m: 0, y: 0, k: 255 },
-      });
     });
+    // 초기화 is staged only — no commit until 저장
+    expect(onColorsChange).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId('cmyk-swatch-save-btn'));
+    expect(onColorsChange).toHaveBeenLastCalledWith(
+      { AdminBlack: { c: 0, m: 0, y: 0, k: 255 } },
+      undefined,
+    );
   });
 
   it('NamedStyleDialog creates/deletes styles, keeps 0 styles without auto-reloading, and supports explicit admin sync', async () => {
