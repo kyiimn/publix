@@ -101,4 +101,5 @@ No build step — consumed as TypeScript source via `main: ./src/index.ts`.
 | 사이드바 패널 레지스트리·상태 지속화·레거시 매핑 | `docs/PANEL_REGISTRY.md` |
 | 프리플라이트 엔진·검수 패널 (28규칙·프로파일·글자 단위 잘림) | `docs/PREFLIGHT.md` |
 | 피처 구성 (LayoutEditorFeatures·게이팅) | `docs/FEATURES.md` |
+| 인앱 스타일·색상 편집 (document-wins·명명 스타일·CMYK 스와치·Clear/Redefine) | `docs/STYLE_AND_COLOR_EDITING.md` |
 | 편집기 UI 설계 (스레딩·묶음·프레임트리·페이지관리·에이전트세션) | `docs/THREAD_EDITING.md` · `docs/LOCKUP.md` · `docs/FRAME_TREE_PANEL.md` · `docs/PAGE_MANAGEMENT.md` · `docs/AGENT_SESSION.md` |

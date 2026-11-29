@@ -138,3 +138,12 @@ grep -rn "process.env" apps/cts/layout/src packages/layout-editor/src
 - 편집기 코어 툴(`EDITOR_TOOL_SPECS`)과 리소스 툴(`EDITOR_RESOURCE_TOOL_SPECS` → `EditorResourceRegistry`)은 `@publix/layout-editor`의 `useWebMcp`가 `navigator.modelContext`에 자동 등록한다(편집 모드 기본 ON, `isViewer` 시 읽기 전용).
 - 호스트 도메인 전용 WebMCP 툴(예: 신문 코드 목록, 기사/화상 조회, Place Gun 조건 배치)은 `webMcpExtraTools` prop(배열 또는 `(executor: LayoutAgentExecutor) => WebMcpToolDefinition[]` 팩토리)으로 주입한다.
 - `apps/cts/layout`은 `src/lib/cts-web-mcp-tools.ts`의 `buildCtsWebMcpTools`로 이를 구성해 주입하며, `@publix/layout-editor`는 호스트 도메인 엔드포인트를 알지 않는다.
+
+## 11. 문서 열기 조건부 시드 (`document-wins`)
+
+명명 스타일(`styles`)·색상(`colors`)은 **`document-wins`** 모델이다. 문서에 이미 1개 이상 저장되어 있으면 어드민(DB) 값을 덮어쓰지 않고 문서 값을 사용하며, 문서가 0개인 항목만 문서 열기 시 1회 어드민 기본값으로 시드한다. 설계 전체는 [`STYLE_AND_COLOR_EDITING.md`](./STYLE_AND_COLOR_EDITING.md)를 본다.
+
+- **시드 단일 지점**: `@publix/layout-editor`의 `seedStyleResourcesIfMissing(data, adminStyles, adminColors)` — `styles`/`colors`를 각각 독립 검사해 0개 항목만 시드하고, 문서 값은 보존하며, 어드민 값도 비면 키를 생략한다.
+- **호스트(`apps/cts/layout`)**: `routes/editor/{-$uid}.tsx`의 `injectHostStyleResources(pageData)`가 `seedStyleResourcesIfMissing`으로 문서 열기 시 1회 조건부 시드를 수행하고, 결과를 `ColorRegistry.getInstance().init()`로 동기화한다. 개판(`handleCopyToEdition`) 경로도 동일하게 시드한다.
+- **자동 재주입 제거**: 기존 `window focus` / `document visibilitychange` 기반의 어드민 값 자동 재주입(`reloadStyleResources`)은 제거되었다. 편집 세션 중 어드민 값을 가져오는 유일한 경로는 인앱 다이얼로그의 "어드민 기본값 불러오기" 버튼이다.
+- **피처 게이팅**: 호스트는 `features={{ styleAndColorEditing: process.env.NODE_ENV !== 'production' }}`를 전달해 운영 빌드에서는 인앱 스타일/색상 편집 UI를 비노출하고, 개발/테스트에서 활성화한다.
