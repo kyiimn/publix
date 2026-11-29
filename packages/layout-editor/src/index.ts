@@ -38,6 +38,7 @@ export * from './lib/layout-agent-executor';
 export * from './lib/layout-session-client';
 export * from './lib/layout-session-policy';
 export * from './lib/place-gun-source-error';
+export * from './lib/preflight';
 export * from './lib/web-mcp-types';
 export * from './lib/web-mcp-bridge';
 

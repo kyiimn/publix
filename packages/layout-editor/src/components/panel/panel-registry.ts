@@ -30,12 +30,13 @@ export type PanelRegistration = {
 const builtinPassThroughMarker = (): React.ReactElement | null => null;
 
 /**
- * 패키지 내장 패널 등록 — page/frame.
+ * 패키지 내장 패널 등록 — page/frame/preflight.
  * 호스트는 이 목록과 자기 패널을 조립해 `panels` prop으로 전달한다.
- * 사이드바는 key 'page'/'frame' 활성 시 component 대신 기존 pass-through
- * props(pagePane/frameTreePane)로 해당 패널을 렌더한다(내부 계약).
+ * 사이드바는 key 'page'/'frame'/'preflight' 활성 시 component 대신 기존 pass-through
+ * props(pagePane/frameTreePane/preflightPane)로 해당 패널을 렌더한다(내부 계약).
  */
 export const BUILTIN_PANELS: readonly PanelRegistration[] = [
   { key: 'page', label: '페이지', component: builtinPassThroughMarker },
   { key: 'frame', label: '프레임', component: builtinPassThroughMarker },
+  { key: 'preflight', label: '검수', component: builtinPassThroughMarker },
 ];

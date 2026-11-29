@@ -23,14 +23,14 @@ export const HOST_PANELS: readonly PanelRegistration[] = [
  * 역할별 사이드바 탭 노출표 — 현행 role별 노출·순서를 재현한다.
  *
  * - `'ad'`: [page, ad] (광고지면편집)
- * - 그 외(`layout`/`template`/`header`): [page, frame, article, image, pattern, ad]
+ * - 그 외(`layout`/`template`/`header`): [page, frame, preflight, article, image, pattern, ad]
  *
  * @param role - LayoutEditor 역할
  * @returns 사이드바 `panels` prop에 전달할 조립 목록
  * @example
  * ```ts
  * buildEditorPanels('ad');     // → [page, ad]
- * buildEditorPanels('layout'); // → [page, frame, article, image, pattern, ad]
+ * buildEditorPanels('layout'); // → [page, frame, preflight, article, image, pattern, ad]
  * ```
  */
 export const buildEditorPanels = (role: LayoutEditorRole): PanelRegistration[] => {

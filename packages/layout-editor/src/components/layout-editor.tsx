@@ -105,7 +105,8 @@ import {
   type PlaceGunItem,
   type TextStyle,
 } from 'layout-element/react';
-import { EditorSidebar, PlaceGunPanel, type EditorSidebarHandle, type PagePaneProps } from './pane';
+import { EditorSidebar, PlaceGunPanel, type EditorSidebarHandle, type PagePaneProps, type PreflightHostProps } from './pane';
+import type { PreflightIssue } from '../lib/preflight';
 import { ZoomBar, type ZoomMode } from './toolbar/zoom-bar';
 import { ThreadStatusChip } from './toolbar/thread-status-chip';
 import { EditorRibbon } from './toolbar/editor-ribbon';
@@ -417,6 +418,29 @@ const formatMasterSlotSuffix = (slotCount: number, slotIndex: number): string =>
   const safeIdx = slotIndex >= 0 && slotIndex < slotCount ? slotIndex : 0;
   if (slotCount === 2) return safeIdx === 1 ? ' (오른면)' : ' (왼면)';
   return ` (${safeIdx + 1}면)`;
+};
+
+/**
+ * 프리플라이트 이슈 대상 프레임을 선택한다.
+ *
+ * 대상 프레임(또는 그 조상)이 잠겨 있어 `selectLayoutExclusive`가 `false`를 반환하면
+ * DOM을 상위로 거슬러 올라가 가장 가까운 선택 가능한 프레임으로 폴백한다.
+ *
+ * @param editManager - 레이아웃 편집 관리자
+ * @param targetFrameId - 우선 선택할 프레임 ID
+ * @returns 프레임 선택에 성공하면 true
+ */
+const selectPreflightIssueTarget = (editManager: EditManager, targetFrameId: string): boolean => {
+  if (editManager.selectLayoutExclusive(targetFrameId)) return true;
+  const targetEl = editManager.pageEl.querySelector(`#${CSS.escape(targetFrameId)}`);
+  let ancestor: HTMLElement | null = targetEl?.parentElement ?? null;
+  while (ancestor) {
+    if (ancestor instanceof LayoutFrameElement && editManager.isFrameSelectable(ancestor)) {
+      return editManager.selectLayoutExclusive(ancestor.id);
+    }
+    ancestor = ancestor.parentElement;
+  }
+  return false;
 };
 
 export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorProps>(function LayoutEditor({
@@ -1194,6 +1218,29 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     ensurePageMounted: ensureSpreadMounted,
     disabled: editingContext.kind === 'master',
   });
+
+  /**
+   * 프리플라이트 이슈 클릭 시 마스터 모드 복귀·페이지 마운트·스크롤·프레임 선택을
+   * 원자적으로 수행한다.
+   */
+  const handlePreflightSelectIssue = React.useCallback(
+    (issue: PreflightIssue): void => {
+      if (editingContextRef.current.kind === 'master' && issue.pageId !== null) {
+        editingContextRef.current = { kind: 'document' };
+        setEditingContext({ kind: 'document' });
+      }
+      if (issue.pageId !== null) {
+        ensureSpreadMounted(issue.pageId);
+        focusPage(issue.pageId);
+        revealPage(issue.pageId);
+      }
+      const targetFrameId = issue.selectableFrameId ?? issue.frameId;
+      if (targetFrameId !== null && editManagerForProvider) {
+        selectPreflightIssueTarget(editManagerForProvider, targetFrameId);
+      }
+    },
+    [ensureSpreadMounted, focusPage, revealPage, editManagerForProvider],
+  );
 
   React.useEffect(() => {
     activePageIdRef.current = activePageId;
@@ -3724,6 +3771,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                     onDetachMasterFrame: handleDetachMasterFrame,
                     onDeleteRequest: handleDeleteClick,
                   }}
+                  preflightPane={{
+                    activePageId: effectiveActivePageId,
+                    editorRole: role,
+                    onSelectIssue: handlePreflightSelectIssue,
+                  } satisfies PreflightHostProps}
                 />
               )}
             </div>

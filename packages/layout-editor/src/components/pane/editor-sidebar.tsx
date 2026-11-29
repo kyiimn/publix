@@ -2,6 +2,7 @@ import * as React from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@publix/ui';
 import { PagePane, type PagePaneProps } from './page-pane';
 import { FrameTreePane, type FrameTreeHostProps } from './frame-tree-pane';
+import { PreflightPane, type PreflightHostProps } from './preflight-pane';
 import type { DocumentData } from 'layout-element/react';
 import {
   SidebarResizer,
@@ -40,6 +41,8 @@ type EditorSidebarProps = {
   pagePane?: PagePaneProps;
   /** 프레임 패널에 전달할 포커스 상태·편집 모드·삭제 핸들러. */
   frameTreePane?: FrameTreeHostProps;
+  /** 프리플라이트(검수) 패널에 전달할 포커스 상태·이슈 선택 핸들러. */
+  preflightPane?: PreflightHostProps;
   /** 복원할 초기 활성 탭 키. 목록에 없으면 첫 패널 키로 폴백한다. */
   initialActiveTab?: string;
 };
@@ -56,6 +59,7 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
   rootRef,
   pagePane,
   frameTreePane,
+  preflightPane,
   initialActiveTab,
 }, sidebarRef): React.ReactElement {
   const [sidebarWidth, setSidebarWidth] =
@@ -161,6 +165,13 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
                 return (
                   <TabsContent key={panel.key} value={panel.key} className="m-0 h-full data-active:block">
                     {frameTreePane ? <FrameTreePane pageData={pageData} {...frameTreePane} /> : null}
+                  </TabsContent>
+                );
+              }
+              if (panel.key === 'preflight') {
+                return (
+                  <TabsContent key={panel.key} value={panel.key} className="m-0 h-full data-active:block">
+                    <PreflightPane pageData={pageData} {...preflightPane} />
                   </TabsContent>
                 );
               }
