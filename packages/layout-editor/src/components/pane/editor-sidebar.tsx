@@ -170,7 +170,7 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
               }
               if (panel.key === 'preflight') {
                 return (
-                  <TabsContent key={panel.key} value={panel.key} className="m-0 h-full data-active:block">
+                  <TabsContent key={panel.key} value={panel.key} keepMounted className="m-0 h-full data-active:block">
                     <PreflightPane pageData={pageData} {...preflightPane} />
                   </TabsContent>
                 );

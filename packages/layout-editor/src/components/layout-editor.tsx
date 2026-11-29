@@ -421,26 +421,32 @@ const formatMasterSlotSuffix = (slotCount: number, slotIndex: number): string =>
 };
 
 /**
- * 프리플라이트 이슈 대상 프레임을 선택한다.
+ * 프리플라이트 이슈 대상 프레임을 선택하고, 선택된 프레임의 DOM 요소를 반환한다.
  *
  * 대상 프레임(또는 그 조상)이 잠겨 있어 `selectLayoutExclusive`가 `false`를 반환하면
  * DOM을 상위로 거슬러 올라가 가장 가까운 선택 가능한 프레임으로 폴백한다.
  *
  * @param editManager - 레이아웃 편집 관리자
  * @param targetFrameId - 우선 선택할 프레임 ID
- * @returns 프레임 선택에 성공하면 true
+ * @returns 선택된 프레임 DOM 요소 (선택 실패 시 null)
  */
-const selectPreflightIssueTarget = (editManager: EditManager, targetFrameId: string): boolean => {
-  if (editManager.selectLayoutExclusive(targetFrameId)) return true;
-  const targetEl = editManager.pageEl.querySelector(`#${CSS.escape(targetFrameId)}`);
+const selectPreflightIssueTarget = (
+  editManager: EditManager,
+  targetFrameId: string,
+): HTMLElement | null => {
+  if (editManager.selectLayoutExclusive(targetFrameId)) {
+    return editManager.pageEl.querySelector<HTMLElement>(`#${CSS.escape(targetFrameId)}`);
+  }
+  const targetEl = editManager.pageEl.querySelector<HTMLElement>(`#${CSS.escape(targetFrameId)}`);
   let ancestor: HTMLElement | null = targetEl?.parentElement ?? null;
   while (ancestor) {
     if (ancestor instanceof LayoutFrameElement && editManager.isFrameSelectable(ancestor)) {
-      return editManager.selectLayoutExclusive(ancestor.id);
+      editManager.selectLayoutExclusive(ancestor.id);
+      return ancestor;
     }
     ancestor = ancestor.parentElement;
   }
-  return false;
+  return null;
 };
 
 export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorProps>(function LayoutEditor({
@@ -1232,11 +1238,18 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       if (issue.pageId !== null) {
         ensureSpreadMounted(issue.pageId);
         focusPage(issue.pageId);
-        revealPage(issue.pageId);
       }
       const targetFrameId = issue.selectableFrameId ?? issue.frameId;
       if (targetFrameId !== null && editManagerForProvider) {
-        selectPreflightIssueTarget(editManagerForProvider, targetFrameId);
+        const selectedEl = selectPreflightIssueTarget(editManagerForProvider, targetFrameId);
+        if (selectedEl) {
+          // 프레임이 이미 보이면 스크롤하지 않고, 보이지 않으면 최소 스크롤로 프레임을 노출한다.
+          selectedEl.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+          return;
+        }
+      }
+      if (issue.pageId !== null) {
+        revealPage(issue.pageId);
       }
     },
     [ensureSpreadMounted, focusPage, revealPage, editManagerForProvider],

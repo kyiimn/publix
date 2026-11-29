@@ -1,8 +1,10 @@
 import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { DocumentData } from 'layout-element/react';
 import { PanelsStateProvider } from '../panel/panels-state-context';
+import { FeaturesProvider } from '../features/features-context';
+import { resolveFeatures, NEWSPAPER_PROFILE, DTP_PROFILE } from '../features/features';
 import { PreflightPane } from './preflight-pane';
 
 afterEach(() => {
@@ -110,6 +112,10 @@ describe('PreflightPane', () => {
     expect(screen.getByTestId('preflight-status-summary').textContent).toContain('오류 1건 검출');
     const items = screen.getAllByTestId('preflight-issue-item');
     expect(items.length).toBeGreaterThanOrEqual(3);
+    // 최하단에 최종 검사 시각(월/일 시:분:초)이 표시된다
+    expect(screen.getByTestId('preflight-timestamp').textContent).toMatch(
+      /최종 검사 \d{2}\/\d{2} \d{2}:\d{2}:\d{2}/,
+    );
   });
 
   it('filters issues by severity and category, and triggers onSelectIssue when an issue row is clicked', () => {
@@ -142,15 +148,46 @@ describe('PreflightPane', () => {
     });
   });
 
-  it('re-evaluates rules when switching between DTP and Newspaper profiles and marks report stale when pageData changes', () => {
+  it('신문 피처는 프로파일 선택기를 숨기고 신문 출력 기준으로만 검사한다', () => {
     const doc = buildSampleDocumentWithIssues();
-    const { rerender } = render(
-      <StatefulPanelWrapper>
-        <PreflightPane pageData={doc} />
-      </StatefulPanelWrapper>,
+    render(
+      <FeaturesProvider features={resolveFeatures(NEWSPAPER_PROFILE)}>
+        <StatefulPanelWrapper>
+          <PreflightPane pageData={doc} />
+        </StatefulPanelWrapper>
+      </FeaturesProvider>,
     );
 
-    // 기본 DTP 프로파일에서 검사 실행 -> 150 DPI 이미지는 warning으로 검출됨
+    // 선택지가 1개뿐이라 프로파일 선택기가 렌더되지 않는다
+    expect(screen.queryByTestId('preflight-profile-newspaper')).toBeNull();
+    expect(screen.queryByTestId('preflight-profile-dtp')).toBeNull();
+    expect(screen.queryByTestId('preflight-profile-web')).toBeNull();
+
+    // 신문 기준(150 DPI)으로 검사 -> 150 DPI 이미지는 경고로 검출되지 않는다
+    fireEvent.click(screen.getByTestId('preflight-run-button'));
+    expect(
+      screen
+        .getAllByTestId('preflight-issue-item')
+        .some((el) => el.getAttribute('data-rule-id') === 'image-low-effective-dpi'),
+    ).toBe(false);
+  });
+
+  it('DTP 피처는 일반DTP·웹디지털 프로파일만 노출하고 전환 시 재검사하며, 문서 변경 시 재검사 필요 배지를 표시한다', () => {
+    const doc = buildSampleDocumentWithIssues();
+    const { rerender } = render(
+      <FeaturesProvider features={resolveFeatures(DTP_PROFILE)}>
+        <StatefulPanelWrapper>
+          <PreflightPane pageData={doc} />
+        </StatefulPanelWrapper>
+      </FeaturesProvider>,
+    );
+
+    // 신문 출력 프로파일은 노출되지 않고, 일반DTP·웹디지털만 노출된다
+    expect(screen.queryByTestId('preflight-profile-newspaper')).toBeNull();
+    expect(screen.getByTestId('preflight-profile-dtp')).toBeDefined();
+    expect(screen.getByTestId('preflight-profile-web')).toBeDefined();
+
+    // 기본 일반DTP 프로파일(300 DPI)에서 검사 -> 150 DPI 이미지는 warning으로 검출된다
     fireEvent.click(screen.getByTestId('preflight-run-button'));
     expect(
       screen
@@ -158,8 +195,8 @@ describe('PreflightPane', () => {
         .some((el) => el.getAttribute('data-rule-id') === 'image-low-effective-dpi'),
     ).toBe(true);
 
-    // 신문 출력 프로파일(기준 150 DPI)로 전환 -> 자동 재검사되어 150 DPI 이미지 경고가 사라짐
-    fireEvent.click(screen.getByTestId('preflight-profile-newspaper'));
+    // 웹디지털 프로파일(72 DPI)로 전환 -> 자동 재검사되어 150 DPI 이미지 경고가 사라진다
+    fireEvent.click(screen.getByTestId('preflight-profile-web'));
     expect(
       screen
         .getAllByTestId('preflight-issue-item')
@@ -169,10 +206,57 @@ describe('PreflightPane', () => {
     // pageData 참조 변경 시 '재검사 필요' 배지 노출 확인
     const modifiedDoc: DocumentData = { ...doc };
     rerender(
-      <StatefulPanelWrapper>
-        <PreflightPane pageData={modifiedDoc} />
-      </StatefulPanelWrapper>,
+      <FeaturesProvider features={resolveFeatures(DTP_PROFILE)}>
+        <StatefulPanelWrapper>
+          <PreflightPane pageData={modifiedDoc} />
+        </StatefulPanelWrapper>
+      </FeaturesProvider>,
     );
     expect(screen.getByTestId('preflight-stale-badge')).toBeDefined();
+  });
+
+  it('자동 토글 시 재검사 버튼을 비활성화하고, 디바운스 뒤 자동으로 검사한다', () => {
+    vi.useFakeTimers();
+    try {
+      const doc = buildSampleDocumentWithIssues();
+      const { rerender } = render(
+        <FeaturesProvider features={resolveFeatures(DTP_PROFILE)}>
+          <StatefulPanelWrapper>
+            <PreflightPane pageData={doc} />
+          </StatefulPanelWrapper>
+        </FeaturesProvider>,
+      );
+
+      // 자동 토글 ON -> 재검사 버튼 비활성화
+      fireEvent.click(screen.getByTestId('preflight-auto-toggle'));
+      expect((screen.getByTestId('preflight-run-button') as HTMLButtonElement).disabled).toBe(true);
+
+      // 디바운스(3000ms) 경과 후 자동 시행 -> 결과 표시
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      expect(screen.getByTestId('preflight-status-summary')).toBeDefined();
+
+      // 편집(pageData 참조 변경) -> stale 배지 노출 -> 디바운스 뒤 자동 재검사로 해소
+      const modifiedDoc: DocumentData = { ...doc };
+      rerender(
+        <FeaturesProvider features={resolveFeatures(DTP_PROFILE)}>
+          <StatefulPanelWrapper>
+            <PreflightPane pageData={modifiedDoc} />
+          </StatefulPanelWrapper>
+        </FeaturesProvider>,
+      );
+      expect(screen.getByTestId('preflight-stale-badge')).toBeDefined();
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      expect(screen.queryByTestId('preflight-stale-badge')).toBeNull();
+
+      // 자동 토글 OFF -> 재검사 버튼 재활성화
+      fireEvent.click(screen.getByTestId('preflight-auto-toggle'));
+      expect((screen.getByTestId('preflight-run-button') as HTMLButtonElement).disabled).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

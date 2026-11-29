@@ -22,8 +22,10 @@
 5. **3대 표준 프로파일 내장** — newspaper(150 DPI / 240% TAC / 6pt) · dtp(300 DPI / 300% TAC / 5pt) · web(72 DPI).
 6. **사이드바 패널 레지스트리·상태 지속화** — `BUILTIN_PANELS`의 `{ key:'preflight', label:'검수' }`,
    패널 상태는 `useEditorPanelState<PreflightPanelPersistedState>('preflight')`로 `EditorMetadata.panelStates.preflight`에 저장·복원.
-7. **이슈 클릭 원자적 내비게이션** — 마스터 모드 복귀 → `ensureSpreadMounted` → `focusPage`/`revealPage` →
-   `selectLayoutExclusive`(잠금 프레임은 `selectPreflightIssueTarget`이 선택 가능 조상으로 폴백).
+7. **이슈 클릭 원자적 내비게이션** — 마스터 모드 복귀 → `ensureSpreadMounted` → `focusPage` →
+   `selectLayoutExclusive`(잠금 프레임은 `selectPreflightIssueTarget`이 선택 가능 조상으로 폴백) →
+   선택된 프레임을 `scrollIntoView({ block:'nearest', inline:'nearest' })`로 노출(이미 보이면 스크롤 없음,
+   안 보이면 프레임 위치로 최소 스크롤). 프레임이 없는 페이지 레벨 이슈는 `revealPage`로 페이지 스크롤.
 
 ---
 
@@ -191,11 +193,20 @@ isRichBlack = (k >= 178 && c + m + y >= 26) || (c >= 178 && m >= 178 && y >= 178
 
 ## 7. 패널 UI·호스트 계약
 
-- **`PreflightPane`** (`src/components/pane/preflight-pane.tsx`): 프로파일 선택(`신문 출력`/`일반 DTP`/`웹 / 디지털`),
-  `검사 실행`/`재검사`, 문서 변경 시 `문서 변경됨 · 재검사 필요` 배지, 심각도(전체/오류/경고/정보)·카테고리 필터,
-  이슈 행(`data-testid="preflight-issue-item"` + `data-issue-id={issue.id}`) 클릭 시 `onSelectIssue` 호출.
+- **`PreflightPane`** (`src/components/pane/preflight-pane.tsx`):
+  - **프로파일 선택** — 신문 피처(`features.pages === false`)는 `신문 출력`만(선택기 숨김), DTP 피처는
+    `일반 DTP`·`웹 / 디지털`만 노출(신문출력 제외). 노출 목록 밖 프로파일은 자동 클램프.
+  - **자동 검사 토글(`자동`)** — 켜면 `검사 실행`/`재검사` 버튼 비활성화, 마지막 편집(사용자 입력·MCP) 후
+    **3초 유휴** 디바운스(`AUTO_PREFLIGHT_DEBOUNCE_MS = 3000`)로 자동 `runPreflight`. 시행 후 편집이 없으면
+    대기(재발화 없음). InDesign Live Preflight는 실시간에 가깝지만 전량 재검사로 성능 저하가 문서화되어 있어,
+    전량 28규칙 재실행 엔진은 더 긴 유휴를 둔다.
+  - **최하단 시각** — 최종 검사 시각(`월/일 시:분:초`, `formatPreflightTimestamp`) 표시.
+  - 문서 변경 시 `문서 변경됨 · 재검사 필요` 배지, 심각도(전체/오류/경고/정보)·카테고리 필터,
+    이슈 행(`data-testid="preflight-issue-item"` + `data-issue-id={issue.id}`) 클릭 시 `onSelectIssue` 호출.
 - **`PreflightHostProps`** — `{ activePageId?, editorRole?, onSelectIssue? }`. `LayoutEditor`가
   `handlePreflightSelectIssue`(`useCallback`)를 주입해 내비게이션을 수행한다.
+- **패널 마운트 유지** — `EditorSidebar`의 preflight `TabsContent`에 `keepMounted`를 적용해
+  사이드바 탭 전환(포커스 이탈·복귀)에도 검사 결과·필터 상태가 유지된다.
 - **호스트 조립** — `apps/cts/layout` `buildEditorPanels(role)`: `ad` 역할은 `['page','ad']`, 그 외는
   `['page','frame','preflight','article','image','pattern','ad']` (상세는 [`PANEL_REGISTRY.md`](./PANEL_REGISTRY.md)).
 

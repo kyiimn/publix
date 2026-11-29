@@ -46,6 +46,7 @@ export type PreflightPanelPersistedState = {
   profileId: PreflightProfileId;
   severityFilter: 'all' | PreflightSeverity;
   categoryFilter: 'all' | PreflightRuleCategory;
+  autoRun: boolean;
 };
 
 const PROFILE_OPTIONS: readonly { id: PreflightProfileId; label: string }[] = [
@@ -74,6 +75,9 @@ const CATEGORY_BADGE_LABELS: Readonly<Record<PreflightRuleCategory, string>> = {
   'document-reference': '문서·참조',
 };
 
+/** 자동 검사 디바운스(ms) — 마지막 편집 후 이 시간 동안 편집이 없으면 자동 시행 (전체 28규칙 재검사 비용을 고려해 3초) */
+const AUTO_PREFLIGHT_DEBOUNCE_MS = 3000;
+
 const renderSeverityIcon = (severity: PreflightSeverity): React.ReactElement => {
   if (severity === 'error') {
     return <AlertCircle className="size-3.5 shrink-0 text-destructive" />;
@@ -82,6 +86,18 @@ const renderSeverityIcon = (severity: PreflightSeverity): React.ReactElement => 
     return <AlertTriangle className="size-3.5 shrink-0 text-amber-500" />;
   }
   return <Info className="size-3.5 shrink-0 text-sky-500" />;
+};
+
+/**
+ * 프리플라이트 실행 시각(epoch ms)을 `월/일 시:분:초`(예: `11/29 20:57:30`) 문자열로 포맷한다.
+ *
+ * @param timestamp - 실행 시각 (epoch ms)
+ * @returns `월/일 시:분:초` 형식 문자열
+ */
+const formatPreflightTimestamp = (timestamp: number): string => {
+  const d = new Date(timestamp);
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 };
 
 /**
@@ -101,21 +117,31 @@ export const PreflightPane = ({
   const { state: persistedState, setState: setPersistedState } =
     useEditorPanelState<PreflightPanelPersistedState>('preflight');
 
-  const defaultProfileId: PreflightProfileId =
-    features.pages === false && features.bleed === false ? 'newspaper' : 'dtp';
+  const isNewspaperFeature = features.pages === false;
+
+  /** 피처에 따라 노출할 프로파일 (신문 피처: newspaper만, DTP 피처: dtp·web) */
+  const profileOptions = isNewspaperFeature
+    ? PROFILE_OPTIONS.filter((opt) => opt.id === 'newspaper')
+    : PROFILE_OPTIONS.filter((opt) => opt.id !== 'newspaper');
+
+  const defaultProfileId: PreflightProfileId = profileOptions[0]!.id;
 
   const [localState, setLocalState] = React.useState<PreflightPanelPersistedState>({
     profileId: defaultProfileId,
     severityFilter: 'all',
     categoryFilter: 'all',
+    autoRun: false,
   });
 
-  const profileId: PreflightProfileId =
-    persistedState?.profileId ?? localState.profileId;
+  const rawProfileId = persistedState?.profileId ?? localState.profileId;
+  const profileId: PreflightProfileId = profileOptions.some((opt) => opt.id === rawProfileId)
+    ? rawProfileId
+    : defaultProfileId;
   const severityFilter: 'all' | PreflightSeverity =
     persistedState?.severityFilter ?? localState.severityFilter;
   const categoryFilter: 'all' | PreflightRuleCategory =
     persistedState?.categoryFilter ?? localState.categoryFilter;
+  const autoRun = persistedState?.autoRun ?? localState.autoRun;
 
   const [report, setReport] = React.useState<PreflightReport | null>(null);
   const [lastInspectedData, setLastInspectedData] = React.useState<
@@ -146,12 +172,13 @@ export const PreflightPane = ({
         profileId,
         severityFilter,
         categoryFilter,
+        autoRun,
         ...patch,
       };
       setLocalState(next);
       setPersistedState(next);
     },
-    [setPersistedState, profileId, severityFilter, categoryFilter],
+    [setPersistedState, profileId, severityFilter, categoryFilter, autoRun],
   );
 
   const executePreflight = React.useCallback(
@@ -184,6 +211,23 @@ export const PreflightPane = ({
     },
     [pageData, editManager, docResources.colors, loadedFontNames],
   );
+
+  // 자동 검사 디바운스 — 최신 executePreflight/profileId를 참조로 유지해
+  // 함수 식별자 변화가 디바운스 타이머를 재발화시키지 않게 한다.
+  const executePreflightRef = React.useRef(executePreflight);
+  const profileIdRef = React.useRef(profileId);
+  React.useEffect(() => {
+    executePreflightRef.current = executePreflight;
+    profileIdRef.current = profileId;
+  });
+
+  React.useEffect(() => {
+    if (!autoRun || !pageData) return;
+    const timer = window.setTimeout(() => {
+      executePreflightRef.current(profileIdRef.current);
+    }, AUTO_PREFLIGHT_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [pageData, autoRun]);
 
   const handleProfileChange = React.useCallback(
     (nextProfileId: PreflightProfileId): void => {
@@ -244,55 +288,70 @@ export const PreflightPane = ({
             <ShieldCheck className="size-4 text-primary" />
             <span>프리플라이트 검수</span>
           </div>
-          <Button
-            type="button"
-            size="sm"
-            variant={isStale || report === null ? 'default' : 'outline'}
-            onClick={handleRunClick}
-            disabled={!pageData}
-            data-testid="preflight-run-button"
-            className="h-7 gap-1 px-2.5 text-xs"
-          >
-            {report === null ? (
-              <>
-                <Play className="size-3" />
-                검사 실행
-              </>
-            ) : (
-              <>
-                <RefreshCw className="size-3" />
-                재검사
-              </>
-            )}
-          </Button>
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant={autoRun ? 'default' : 'outline'}
+              aria-pressed={autoRun}
+              onClick={() => updatePanelState({ autoRun: !autoRun })}
+              data-testid="preflight-auto-toggle"
+              className="text-xs"
+            >
+              자동
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={isStale || report === null ? 'default' : 'outline'}
+              onClick={handleRunClick}
+              disabled={!pageData || autoRun}
+              data-testid="preflight-run-button"
+              className="h-7 gap-1 px-2.5 text-xs"
+            >
+              {report === null ? (
+                <>
+                  <Play className="size-3" />
+                  검사 실행
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="size-3" />
+                  재검사
+                </>
+              )}
+            </Button>
+          </div>
         </div>
 
-        {/* 프로파일 선택 탭 */}
-        <div
-          role="group"
-          aria-label="프리플라이트 프로파일"
-          className="grid grid-cols-3 gap-1 rounded-md bg-muted p-0.5"
-        >
-          {PROFILE_OPTIONS.map((opt) => {
-            const active = profileId === opt.id;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                data-testid={`preflight-profile-${opt.id}`}
-                onClick={() => handleProfileChange(opt.id)}
-                className={cn(
-                  'rounded px-2 py-1 text-[11px] font-medium transition-colors',
-                  active
-                    ? 'bg-background text-foreground shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                {opt.label}
-              </button>
-            );
-          })}
-        </div>
+        {/* 프로파일 선택 탭 — 신문 피처는 선택지가 1개뿐이라 숨긴다 */}
+        {profileOptions.length > 1 && (
+          <div
+            role="group"
+            aria-label="프리플라이트 프로파일"
+            className="grid grid-cols-2 gap-1 rounded-md bg-muted p-0.5"
+          >
+            {profileOptions.map((opt) => {
+              const active = profileId === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  data-testid={`preflight-profile-${opt.id}`}
+                  onClick={() => handleProfileChange(opt.id)}
+                  className={cn(
+                    'rounded px-2 py-1 text-[11px] font-medium transition-colors',
+                    active
+                      ? 'bg-background text-foreground shadow-xs'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         <p className="text-[11px] leading-tight text-muted-foreground">
           {activeProfileConfig.description}
@@ -407,9 +466,6 @@ export const PreflightPane = ({
             <p className="text-xs font-medium text-foreground">
               출력 전 지면 검수를 실행하세요
             </p>
-            <p className="text-[11px] leading-relaxed">
-              텍스트 넘침, 단면(pages) 재단선·거터 잘림, 이미지 유효 DPI, 총 잉크량(TAC), 도련 및 참조 무결성 등 28개 항목을 정밀 검사합니다.
-            </p>
           </div>
         ) : filteredIssues.length === 0 ? (
           <div
@@ -477,6 +533,16 @@ export const PreflightPane = ({
           </div>
         )}
       </div>
+
+      {/* 최하단: 최종 검사 시각 */}
+      {report !== null && (
+        <div
+          data-testid="preflight-timestamp"
+          className="border-t px-3 py-1.5 text-[10px] text-muted-foreground"
+        >
+          최종 검사 {formatPreflightTimestamp(report.timestamp)}
+        </div>
+      )}
     </div>
   );
 };
