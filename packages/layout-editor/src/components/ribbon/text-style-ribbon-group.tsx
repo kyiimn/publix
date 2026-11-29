@@ -478,7 +478,6 @@ const TextStyleRibbonGroupImpl = ({
                       className="h-6 w-5 shrink-0"
                       data-testid="paragraph-style-actions-trigger"
                       aria-label="문단 스타일 옵션"
-                      onMouseDown={preventFocus}
                     >
                       <MoreHorizontal className="size-3.5" />
                     </Button>
@@ -554,7 +553,6 @@ const TextStyleRibbonGroupImpl = ({
                       className="h-6 w-5 shrink-0"
                       data-testid="character-style-actions-trigger"
                       aria-label="문자 스타일 옵션"
-                      onMouseDown={preventFocus}
                     >
                       <MoreHorizontal className="size-3.5" />
                     </Button>
