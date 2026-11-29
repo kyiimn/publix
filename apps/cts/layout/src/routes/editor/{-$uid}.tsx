@@ -97,7 +97,7 @@ const today = (): string => {
  * @returns WebSocket URL (`wss://.../ws/layout` 또는 `ws://.../api/ws/layout`)
  */
 const layoutSessionResolveWsUrl = (): string => {
-  const origin = process.env.VITE_API_ORIGIN || '';
+  const origin = import.meta.env.VITE_API_ORIGIN || '';
   if (origin !== '') return `${origin.replace(/^http/, 'ws')}/ws/layout`;
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${protocol}//${window.location.host}/api/ws/layout`;
@@ -145,7 +145,7 @@ const injectHostStyleResources = async (pageData: DocumentData): Promise<Documen
 };
 
 const CTS_EDITOR_FEATURES = {
-  styleAndColorEditing: process.env.NODE_ENV !== 'production',
+  styleAndColorEditing: import.meta.env.DEV,
 } as const;
 
 function EditorPage(): React.ReactElement {

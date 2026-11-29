@@ -321,7 +321,7 @@ function TemplatePage(): React.ReactElement {
                 initialPageData={previewPageData}
                 role="viewer"
                 className="h-full"
-                features={{ styleAndColorEditing: process.env.NODE_ENV !== 'production' }}
+                features={{ styleAndColorEditing: import.meta.env.DEV }}
               />
             )}
             {previewLoading && (

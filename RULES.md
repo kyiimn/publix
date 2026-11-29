@@ -78,16 +78,18 @@ export function main(): void {
 
 ### Environment variables
 
-- Use `process.env` — never `import.meta.env`
-- Vite maps `process.env.VITE_*` to `import.meta.env.VITE_*` at build time via `vite.config.ts` `define`
-- This keeps the codebase consistent with the API server (Node.js) which uses `process.env` natively
+- Use `import.meta.env` — never `process.env` (Vite browser builds have no reliable `process` global)
+- Vite exposes client env vars via `import.meta.env` (`VITE_*` prefix, plus `BASE_URL`/`DEV`/`PROD`/`MODE`)
+- Use `import.meta.env.DEV` / `import.meta.env.PROD` for mode checks (`process.env.NODE_ENV` is only a Vite static-replacement special case)
+- The Node.js API server (`apps/cts/api`) uses `process.env` natively — that stays as-is
 
 ```typescript
 // Prefer
-const origin = process.env.VITE_API_ORIGIN || '';
+const origin = import.meta.env.VITE_API_ORIGIN || '';
+const isDev = import.meta.env.DEV;
 
 // Don't
-const origin = import.meta.env.VITE_API_ORIGIN || '';
+const origin = process.env.VITE_API_ORIGIN || '';
 ```
 
 ### Do
@@ -98,7 +100,7 @@ const origin = import.meta.env.VITE_API_ORIGIN || '';
 - Narrow types (union, literal types)
 - Use conditional spread when building objects with optional properties:
   `{ ...value !== undefined && { key: value } }` — required by `exactOptionalPropertyTypes`
-- Use `process.env` for all environment variable access — never `import.meta.env`
+- Use `import.meta.env` for all environment variable access in Vite client code — never `process.env`
 - Aggregate each directory's modules through an `index.ts` barrel; never pass-through re-export (`RULES.md#barrels`)
 
 ### Don't
@@ -109,7 +111,7 @@ const origin = import.meta.env.VITE_API_ORIGIN || '';
 - No new packages without user approval
 - No `any`
 - Do not assign `undefined` explicitly to optional properties — use conditional spread instead
-- Do not use `import.meta.env` — use `process.env` instead
+- Do not use `process.env` in Vite client code — use `import.meta.env` instead
 - Do not re-export a symbol a regular file only imported — barrels aggregate local modules only (`RULES.md#barrels`)
 
 ---

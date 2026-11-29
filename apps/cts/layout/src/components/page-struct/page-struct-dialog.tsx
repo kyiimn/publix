@@ -857,7 +857,7 @@ export function PageStructDialog({
                     initialPageData={previewPageData}
                     role="viewer"
                     className="w-125 h-130"
-                    features={{ styleAndColorEditing: process.env.NODE_ENV !== 'production' }}
+                    features={{ styleAndColorEditing: import.meta.env.DEV }}
                   />
                 ) : (
                   <div className="rounded border bg-muted/50 p-3 flex items-center justify-center h-130">

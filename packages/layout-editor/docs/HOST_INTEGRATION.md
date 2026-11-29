@@ -146,4 +146,4 @@ grep -rn "process.env" apps/cts/layout/src packages/layout-editor/src
 - **시드 단일 지점**: `@publix/layout-editor`의 `seedStyleResourcesIfMissing(data, adminStyles, adminColors)` — `styles`/`colors`를 각각 독립 검사해 0개 항목만 시드하고, 문서 값은 보존하며, 어드민 값도 비면 키를 생략한다.
 - **호스트(`apps/cts/layout`)**: `routes/editor/{-$uid}.tsx`의 `injectHostStyleResources(pageData)`가 `seedStyleResourcesIfMissing`으로 문서 열기 시 1회 조건부 시드를 수행하고, 결과를 `ColorRegistry.getInstance().init()`로 동기화한다. 개판(`handleCopyToEdition`) 경로도 동일하게 시드한다.
 - **자동 재주입 제거**: 기존 `window focus` / `document visibilitychange` 기반의 어드민 값 자동 재주입(`reloadStyleResources`)은 제거되었다. 편집 세션 중 어드민 값을 가져오는 유일한 경로는 인앱 다이얼로그의 명시적 버튼(색상 `초기화` / 스타일 `어드민 기본값 불러오기`)이다.
-- **피처 게이팅**: 호스트는 `features={{ styleAndColorEditing: process.env.NODE_ENV !== 'production' }}`를 전달해 운영 빌드에서는 인앱 스타일/색상 편집 UI를 비노출하고, 개발/테스트에서 활성화한다.
+- **피처 게이팅**: 호스트는 `features={{ styleAndColorEditing: import.meta.env.DEV }}`를 전달해 운영 빌드에서는 인앱 스타일/색상 편집 UI를 비노출하고, 개발/테스트에서 활성화한다.

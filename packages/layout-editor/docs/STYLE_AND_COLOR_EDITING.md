@@ -48,7 +48,7 @@
 
 - `NEWSPAPER_PROFILE`: `styleAndColorEditing: false` (운영 CTS 비노출)
 - `DTP_PROFILE` / `DEFAULT_FEATURES`: `styleAndColorEditing: true`
-- `apps/cts/layout`은 개발 모드(`process.env.NODE_ENV !== 'production'`)에서 `true`를 전달해 개발·검증 가능하게 하고, 프로덕션 빌드에서는 `false`로 비활성화한다.
+- `apps/cts/layout`은 개발 모드(`import.meta.env.DEV`)에서 `true`를 전달해 개발·검증 가능하게 하고, 프로덕션 빌드에서는 `false`로 비활성화한다.
 
 상세 게이팅 규칙은 [`FEATURES.md`](./FEATURES.md)를 따른다(조건부 렌더링만, `useEditorFeatures()` 단일 소스).
 
@@ -200,4 +200,4 @@ type RedefineStylePayload = {
 4. Clear Overrides는 `characterStyleName`·`variable`을 날리는 단순 평탄화로 구현하지 않는다.
 5. Redefine Style은 로컬 오버라이드 소거와 다른 참조 프레임 재레이아웃 전파를 함께 수행해야 한다(반쪽 구현 금지).
 6. CMYK 값 변경 시 `ColorRegistry`·텍스트 프레임 캔버스/장식선 캐시를 갱신하지 않아 옛 색상이 남는 구현 금지.
-7. 환경변수는 `process.env.NODE_ENV`로 참조한다(`import.meta.env` 금지).
+7. 환경변수는 Vite 클라이언트에서 `import.meta.env`로 참조한다(`process.env` 금지).
