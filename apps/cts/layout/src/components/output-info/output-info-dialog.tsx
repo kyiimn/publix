@@ -48,6 +48,8 @@ const outputInfoFormSchema = z.object({
   enablePdf: z.boolean(),
   enablePressPdf: z.boolean(),
   enableTiff: z.boolean(),
+  enableCropMarks: z.boolean(),
+  enableBleedMarks: z.boolean(),
   pdfTarget: outputTargetSchema.optional().nullable(),
   pressPdfTarget: outputTargetSchema.optional().nullable(),
   tiffTarget: outputTargetSchema.optional().nullable(),
@@ -216,6 +218,8 @@ export function OutputInfoDialog({
     enablePdf: false,
     enablePressPdf: false,
     enableTiff: false,
+    enableCropMarks: false,
+    enableBleedMarks: false,
     pdfTarget: null,
     pressPdfTarget: null,
     tiffTarget: null,
@@ -238,6 +242,8 @@ export function OutputInfoDialog({
             enablePdf: fresh.enablePdf,
             enablePressPdf: fresh.enablePressPdf,
             enableTiff: fresh.enableTiff,
+            enableCropMarks: fresh.enableCropMarks,
+            enableBleedMarks: fresh.enableBleedMarks,
             pdfTarget: fresh.pdfTarget,
             pressPdfTarget: fresh.pressPdfTarget,
             tiffTarget: fresh.tiffTarget,
@@ -250,7 +256,17 @@ export function OutputInfoDialog({
         }
       })();
     } else {
-      setForm({ name: '', enablePdf: false, enablePressPdf: false, enableTiff: false, pdfTarget: null, pressPdfTarget: null, tiffTarget: null });
+      setForm({
+        name: '',
+        enablePdf: false,
+        enablePressPdf: false,
+        enableTiff: false,
+        enableCropMarks: false,
+        enableBleedMarks: false,
+        pdfTarget: null,
+        pressPdfTarget: null,
+        tiffTarget: null,
+      });
     }
     setFieldErrors({});
     setError(null);
@@ -379,6 +395,31 @@ export function OutputInfoDialog({
                     }}
                   />
                   <Label htmlFor="enableTiff">TIFF</Label>
+                </div>
+              </div>
+              <div className="grid gap-2">
+                <Label className="text-xs text-muted-foreground">인쇄 마크 옵션</Label>
+                <div className="flex items-center gap-6">
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      id="enableCropMarks"
+                      checked={form.enableCropMarks}
+                      onCheckedChange={(checked) =>
+                        setForm((prev) => ({ ...prev, enableCropMarks: checked === true }))
+                      }
+                    />
+                    <Label htmlFor="enableCropMarks">재단선 (Crop Marks)</Label>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      id="enableBleedMarks"
+                      checked={form.enableBleedMarks}
+                      onCheckedChange={(checked) =>
+                        setForm((prev) => ({ ...prev, enableBleedMarks: checked === true }))
+                      }
+                    />
+                    <Label htmlFor="enableBleedMarks">도련선 (Bleed Marks)</Label>
+                  </div>
                 </div>
               </div>
 

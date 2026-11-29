@@ -23,6 +23,7 @@ import {
   closePath,
   clip,
   endPath,
+  stroke,
 } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import type { PrintPostData, PrintPostDataChar, FrameData, ImageData, TextFrameData, TableCellData, TableData, FrameBorderStyle } from 'layout-element/engine';
@@ -39,6 +40,38 @@ const logger = createLogger('RenderPdf');
 const MM_TO_PT = 72 / 25.4;
 const DEFAULT_BORDER_STYLE: FrameBorderStyle = 'solid';
 
+/** 인쇄 마크(재단선·도련선) 선 두께 (pt) — 산업 표준 헤어라인 0.25pt (≈ 0.088mm) */
+export const PRINT_MARK_LINE_WIDTH_PT = 0.25;
+
+/** BleedBox 외곽 경계로부터 마크 시작점까지의 이격 거리 (pt) — InDesign 표준 6pt (≈ 2.117mm) */
+export const PRINT_MARK_OFFSET_PT = 6;
+
+/** 인쇄 마크 선분 길이 (pt) — 표준 15pt (≈ 5.292mm) */
+export const PRINT_MARK_LENGTH_PT = 15;
+
+/** 인쇄 마크 끝점으로부터 MediaBox 외곽까지의 여유 패딩 (pt) — 3pt (≈ 1.058mm) */
+export const PRINT_MARK_OUTER_PADDING_PT = 3;
+
+/** 마크 활성화 시 BleedBox 바깥 상·하·좌·우 각 변에 추가되는 여백 (pt) — 6 + 15 + 3 = 24pt (≈ 8.467mm) */
+export const PRINT_MARK_MARGIN_PT =
+  PRINT_MARK_OFFSET_PT + PRINT_MARK_LENGTH_PT + PRINT_MARK_OUTER_PADDING_PT;
+
+/** 마크 여백의 mm 환산값 — 콘텐츠 평행이동(oxMm, oyMm) 합성용 */
+export const PRINT_MARK_MARGIN_MM = PRINT_MARK_MARGIN_PT / MM_TO_PT;
+
+/**
+ * 인쇄 마크(재단선·도련선) 렌더링 옵션.
+ *
+ * @property cropMarks  - TrimBox 기준 재단선(Crop/Trim Marks) 표시 여부 (기본 false).
+ *                        spreads 모드에서는 내부 페이지 경계(접지/분할선) 상·하 마크를 포함한다.
+ * @property bleedMarks - BleedBox 기준 도련선(Bleed Marks) 표시 여부 (기본 false).
+ *                        유효 bleed > 0인 변에 대해서만 그려지며, bleed === 0인 변은 생략된다.
+ */
+export type PrintMarksOptions = {
+  cropMarks?: boolean;
+  bleedMarks?: boolean;
+};
+
 export type RenderPdfOptions = {
   pages: AsyncIterable<PagePostData | ExtractedSpreadRecord>;
   fonts: FontEntry[];
@@ -50,6 +83,8 @@ export type RenderPdfOptions = {
    * 청크 크기로 상한). 생략 시 {@link DEFAULT_RENDER_CHUNK_PAGES}.
    */
   chunkPages?: number;
+  /** 인쇄 재단선·도련선 옵션 (생략 또는 모두 false이면 기존 출력과 byte-identical) */
+  printMarks?: PrintMarksOptions;
 };
 
 export type RenderPdfResult = {
@@ -495,8 +530,8 @@ const drawSpreadContent = async (
   options: DrawPageContentOptions & { spread: ExtractedSpreadRecord },
 ): Promise<void> => {
   const { pdfDoc, page, fontCache, realImages, spread } = options;
-  const ox = spread.bleedMm.left;
-  const oy = spread.bleedMm.top;
+  const ox = options.oxMm ?? spread.bleedMm.left;
+  const oy = options.oyMm ?? spread.bleedMm.top;
 
   // 페이지별 buildDrawUnits를 호출한 뒤 행 순서로 이어 붙인다(원본 postData를
   // 미리 concat하면 lastType 캐리가 페이지 경계를 넘어 오염된다 — §6.2).
@@ -525,6 +560,135 @@ const drawSpreadContent = async (
   for (const unit of units) await withTranslate(unit, () => drawBackgroundItems(page, unit.items));
   for (const unit of units) await withTranslate(unit, () => drawImageItems(pdfDoc, page, unit.items, realImages));
   for (const unit of units) await withTranslate(unit, () => drawBorderTextItems(page, fontCache, unit.items));
+};
+
+type DrawPrintMarksParams = {
+  page: PDFPage;
+  widthMm: number;
+  heightMm: number;
+  bleedMm: { left: number; top: number; right: number; bottom: number };
+  markMarginPt: number;
+  cropMarks: boolean;
+  bleedMarks: boolean;
+  /** spreads 모드에서 행 내부 슬롯 경계 X 좌표 목록 (행 TrimBox 좌측 기준 mm, 첫 슬롯 0 제외) */
+  internalSeamXMmList?: number[];
+};
+
+const drawPrintMarks = (params: DrawPrintMarksParams): void => {
+  const {
+    page,
+    widthMm,
+    heightMm,
+    bleedMm,
+    markMarginPt,
+    cropMarks,
+    bleedMarks,
+    internalSeamXMmList,
+  } = params;
+
+  const trimW = widthMm * MM_TO_PT;
+  const trimH = heightMm * MM_TO_PT;
+  const bleedLeftPt = bleedMm.left * MM_TO_PT;
+  const bleedRightPt = bleedMm.right * MM_TO_PT;
+  const bleedTopPt = bleedMm.top * MM_TO_PT;
+  const bleedBottomPt = bleedMm.bottom * MM_TO_PT;
+
+  const bleedBoxW = trimW + bleedLeftPt + bleedRightPt;
+  const bleedBoxH = trimH + bleedTopPt + bleedBottomPt;
+
+  const bleedLeftX = markMarginPt;
+  const bleedBottomY = markMarginPt;
+  const bleedRightX = markMarginPt + bleedBoxW;
+  const bleedTopY = markMarginPt + bleedBoxH;
+
+  const trimLeftX = markMarginPt + bleedLeftPt;
+  const trimBottomY = markMarginPt + bleedBottomPt;
+  const trimRightX = trimLeftX + trimW;
+  const trimTopY = trimBottomY + trimH;
+
+  const leftMarkInnerX = bleedLeftX - PRINT_MARK_OFFSET_PT;
+  const leftMarkOuterX = leftMarkInnerX - PRINT_MARK_LENGTH_PT;
+  const rightMarkInnerX = bleedRightX + PRINT_MARK_OFFSET_PT;
+  const rightMarkOuterX = rightMarkInnerX + PRINT_MARK_LENGTH_PT;
+
+  const bottomMarkInnerY = bleedBottomY - PRINT_MARK_OFFSET_PT;
+  const bottomMarkOuterY = bottomMarkInnerY - PRINT_MARK_LENGTH_PT;
+  const topMarkInnerY = bleedTopY + PRINT_MARK_OFFSET_PT;
+  const topMarkOuterY = topMarkInnerY + PRINT_MARK_LENGTH_PT;
+
+  const segments: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+
+  if (cropMarks) {
+    // 4개 외곽 꼭짓점 수평 재단선 (y = trimBottomY, trimTopY)
+    segments.push(
+      { x1: leftMarkOuterX, y1: trimBottomY, x2: leftMarkInnerX, y2: trimBottomY },
+      { x1: rightMarkInnerX, y1: trimBottomY, x2: rightMarkOuterX, y2: trimBottomY },
+      { x1: leftMarkOuterX, y1: trimTopY, x2: leftMarkInnerX, y2: trimTopY },
+      { x1: rightMarkInnerX, y1: trimTopY, x2: rightMarkOuterX, y2: trimTopY },
+    );
+    // 4개 외곽 꼭짓점 수직 재단선 (x = trimLeftX, trimRightX)
+    segments.push(
+      { x1: trimLeftX, y1: bottomMarkOuterY, x2: trimLeftX, y2: bottomMarkInnerY },
+      { x1: trimRightX, y1: bottomMarkOuterY, x2: trimRightX, y2: bottomMarkInnerY },
+      { x1: trimLeftX, y1: topMarkInnerY, x2: trimLeftX, y2: topMarkOuterY },
+      { x1: trimRightX, y1: topMarkInnerY, x2: trimRightX, y2: topMarkOuterY },
+    );
+    // spreads 모드: 내부 페이지 경계(접지/재단선) 상·하 수직 마크
+    if (internalSeamXMmList !== undefined) {
+      for (const originXMm of internalSeamXMmList) {
+        const seamX = trimLeftX + originXMm * MM_TO_PT;
+        if (seamX > trimLeftX + 1e-6 && seamX < trimRightX - 1e-6) {
+          segments.push(
+            { x1: seamX, y1: bottomMarkOuterY, x2: seamX, y2: bottomMarkInnerY },
+            { x1: seamX, y1: topMarkInnerY, x2: seamX, y2: topMarkOuterY },
+          );
+        }
+      }
+    }
+  }
+
+  if (bleedMarks) {
+    if (bleedMm.bottom > 0) {
+      segments.push(
+        { x1: leftMarkOuterX, y1: bleedBottomY, x2: leftMarkInnerX, y2: bleedBottomY },
+        { x1: rightMarkInnerX, y1: bleedBottomY, x2: rightMarkOuterX, y2: bleedBottomY },
+      );
+    }
+    if (bleedMm.top > 0) {
+      segments.push(
+        { x1: leftMarkOuterX, y1: bleedTopY, x2: leftMarkInnerX, y2: bleedTopY },
+        { x1: rightMarkInnerX, y1: bleedTopY, x2: rightMarkOuterX, y2: bleedTopY },
+      );
+    }
+    if (bleedMm.left > 0) {
+      segments.push(
+        { x1: bleedLeftX, y1: bottomMarkOuterY, x2: bleedLeftX, y2: bottomMarkInnerY },
+        { x1: bleedLeftX, y1: topMarkInnerY, x2: bleedLeftX, y2: topMarkOuterY },
+      );
+    }
+    if (bleedMm.right > 0) {
+      segments.push(
+        { x1: bleedRightX, y1: bottomMarkOuterY, x2: bleedRightX, y2: bottomMarkInnerY },
+        { x1: bleedRightX, y1: topMarkInnerY, x2: bleedRightX, y2: topMarkOuterY },
+      );
+    }
+  }
+
+  if (segments.length === 0) return;
+
+  const pathOps = segments.flatMap((seg) => [
+    moveTo(seg.x1, seg.y1),
+    lineTo(seg.x2, seg.y2),
+  ]);
+
+  page.pushOperators(
+    pushGraphicsState(),
+    setLineWidth(PRINT_MARK_LINE_WIDTH_PT),
+    setStrokingCmykColor(1, 1, 1, 1),
+    ...pathOps,
+    stroke(),
+    popGraphicsState(),
+  );
 };
 
 /**
@@ -589,18 +753,63 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
     }
     const bleed = pageData.bleedMm;
     const hasBleed = bleed.left > 0 || bleed.top > 0 || bleed.right > 0 || bleed.bottom > 0;
-    const boxW = (pageData.widthMm + bleed.left + bleed.right) * MM_TO_PT;
-    const boxH = (pageData.heightMm + bleed.top + bleed.bottom) * MM_TO_PT;
-    const page = pdfDoc.addPage([boxW, boxH]);
-    if (hasBleed) {
-      // PDF 박스 모델 (§1.1): MediaBox=addPage 크기, BleedBox=MediaBox(마크 도입 시 분리),
-      // TrimBox=trim. bleed 0이면 메타를 추가하지 않아 byte-identical을 유지한다 (T8).
-      page.setTrimBox(bleed.left * MM_TO_PT, bleed.bottom * MM_TO_PT, pageData.widthMm * MM_TO_PT, pageData.heightMm * MM_TO_PT);
-      page.setBleedBox(0, 0, boxW, boxH);
+    const wantCropMarks = options.printMarks?.cropMarks === true;
+    const wantBleedMarks = options.printMarks?.bleedMarks === true && hasBleed;
+    const hasPrintMarks = wantCropMarks || wantBleedMarks;
+
+    const markMarginPt = hasPrintMarks ? PRINT_MARK_MARGIN_PT : 0;
+    const markMarginMm = hasPrintMarks ? PRINT_MARK_MARGIN_MM : 0;
+
+    const bleedBoxW = (pageData.widthMm + bleed.left + bleed.right) * MM_TO_PT;
+    const bleedBoxH = (pageData.heightMm + bleed.top + bleed.bottom) * MM_TO_PT;
+    const mediaBoxW = bleedBoxW + 2 * markMarginPt;
+    const mediaBoxH = bleedBoxH + 2 * markMarginPt;
+
+    const page = pdfDoc.addPage([mediaBoxW, mediaBoxH]);
+    if (hasBleed || hasPrintMarks) {
+      // PDF 박스 모델 (§1.1):
+      // - 마크 비활성 시: MediaBox = BleedBox = trim + bleed, TrimBox = trim.
+      // - 마크 활성 시: MediaBox = BleedBox + 사방 24pt 마크 여백, BleedBox = (24pt, 24pt, bleedBoxW, bleedBoxH),
+      //   TrimBox = (24pt + bleed.left, 24pt + bleed.bottom, trimW, trimH).
+      // - bleed 0이고 마크도 비활성이면 메타를 추가하지 않아 byte-identical을 유지한다 (T8).
+      page.setTrimBox(
+        markMarginPt + bleed.left * MM_TO_PT,
+        markMarginPt + bleed.bottom * MM_TO_PT,
+        pageData.widthMm * MM_TO_PT,
+        pageData.heightMm * MM_TO_PT,
+      );
+      page.setBleedBox(markMarginPt, markMarginPt, bleedBoxW, bleedBoxH);
     }
+
+    if (hasPrintMarks) {
+      // 마크 여백(Slug 영역)으로 콘텐츠나 도련 객체가 삐져나오지 않도록 BleedBox로 클리핑한다.
+      page.pushOperators(
+        pushGraphicsState(),
+        moveTo(markMarginPt, markMarginPt),
+        lineTo(markMarginPt + bleedBoxW, markMarginPt),
+        lineTo(markMarginPt + bleedBoxW, markMarginPt + bleedBoxH),
+        lineTo(markMarginPt, markMarginPt + bleedBoxH),
+        closePath(),
+        clip(),
+        endPath(),
+      );
+    }
+
+    const hasContentOffset = hasBleed || hasPrintMarks;
+    const oxMm = markMarginMm + bleed.left;
+    const oyMm = markMarginMm + bleed.top;
+
     if ('kind' in pageData) {
       // spreads: 행 1개 = PDF 페이지 1개 — 내부 경계 무클립(연속), 바깥에만 bleed.
-      await drawSpreadContent({ pdfDoc, page, postData: [], fontCache, realImages, spread: pageData });
+      await drawSpreadContent({
+        pdfDoc,
+        page,
+        postData: [],
+        fontCache,
+        realImages,
+        spread: pageData,
+        ...(hasContentOffset ? { oxMm, oyMm } : {}),
+      });
     } else {
       await drawPageContent({
         pdfDoc,
@@ -608,8 +817,25 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
         postData: pageData.postData,
         fontCache,
         realImages,
-        ...(hasBleed ? { oxMm: bleed.left, oyMm: bleed.top } : {}),
+        ...(hasContentOffset ? { oxMm, oyMm } : {}),
         ...(pageData.crossPageSnippets !== undefined ? { snippets: pageData.crossPageSnippets } : {}),
+      });
+    }
+
+    if (hasPrintMarks) {
+      page.pushOperators(popGraphicsState());
+      const internalSeamXMmList = 'kind' in pageData
+        ? pageData.pages.slice(1).map((p) => p.originXMm)
+        : undefined;
+      drawPrintMarks({
+        page,
+        widthMm: pageData.widthMm,
+        heightMm: pageData.heightMm,
+        bleedMm: bleed,
+        markMarginPt,
+        cropMarks: wantCropMarks,
+        bleedMarks: wantBleedMarks,
+        ...(internalSeamXMmList !== undefined && { internalSeamXMmList }),
       });
     }
     chunkPageIndex++;

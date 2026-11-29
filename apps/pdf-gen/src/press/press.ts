@@ -9,14 +9,23 @@ import { parseOutputTarget, buildFilename, updateStatus, updateStatusWithError, 
 
 const logger = createLogger('Press');
 
-const generatePressPdf = async (target: PrintControlTarget): Promise<void> => {
+export const generatePressPdf = async (target: PrintControlTarget): Promise<void> => {
   await updateStatus(target.uid, 'PRESS_PDF_GEN', target.version);
 
   const pageData = await readPrintControlFile(target);
 
+  const cropMarks = target.output?.enableCropMarks === true;
+  const bleedMarks = target.output?.enableBleedMarks === true;
+
   const { pdfPath } = await generateDocumentPdf({
     companyUid: target.companyUid,
     pageData,
+    ...((cropMarks || bleedMarks) && {
+      printMarks: {
+        cropMarks,
+        bleedMarks,
+      },
+    }),
   });
 
   const pressPdfPath = buildStoragePath('press-pdf', target.companyUid, target.uid, 'pdf', { pubDate: target.pubDate });

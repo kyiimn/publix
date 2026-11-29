@@ -42,6 +42,8 @@ type OutputInfoWithCompany = {
   enablePdf: boolean;
   enablePressPdf: boolean;
   enableTiff: boolean;
+  enableCropMarks: boolean;
+  enableBleedMarks: boolean;
   pdfTarget: unknown;
   pressPdfTarget: unknown;
   tiffTarget: unknown;
@@ -113,6 +115,8 @@ export class OutputInfoService {
           enablePdf: dto.enablePdf,
           enablePressPdf: dto.enablePressPdf,
           enableTiff: dto.enableTiff,
+          enableCropMarks: dto.enableCropMarks,
+          enableBleedMarks: dto.enableBleedMarks,
           pdfTarget: toPrismaJson(dto.pdfTarget as Record<string, unknown> | null | undefined),
           pressPdfTarget: toPrismaJson(dto.pressPdfTarget as Record<string, unknown> | null | undefined),
           tiffTarget: toPrismaJson(dto.tiffTarget as Record<string, unknown> | null | undefined),
@@ -133,6 +137,8 @@ export class OutputInfoService {
     if (dto.enablePdf !== undefined) data.enablePdf = dto.enablePdf;
     if (dto.enablePressPdf !== undefined) data.enablePressPdf = dto.enablePressPdf;
     if (dto.enableTiff !== undefined) data.enableTiff = dto.enableTiff;
+    if (dto.enableCropMarks !== undefined) data.enableCropMarks = dto.enableCropMarks;
+    if (dto.enableBleedMarks !== undefined) data.enableBleedMarks = dto.enableBleedMarks;
     if (dto.pdfTarget !== undefined) data.pdfTarget = toPrismaJson(dto.pdfTarget as Record<string, unknown> | null | undefined);
     if (dto.pressPdfTarget !== undefined) data.pressPdfTarget = toPrismaJson(dto.pressPdfTarget as Record<string, unknown> | null | undefined);
     if (dto.tiffTarget !== undefined) data.tiffTarget = toPrismaJson(dto.tiffTarget as Record<string, unknown> | null | undefined);

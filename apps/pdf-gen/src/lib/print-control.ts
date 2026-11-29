@@ -46,6 +46,8 @@ export type PrintControlOutput = {
   enablePdf: boolean;
   enablePressPdf: boolean;
   enableTiff: boolean;
+  enableCropMarks: boolean;
+  enableBleedMarks: boolean;
   pdfTarget: unknown;
   pressPdfTarget: unknown;
   tiffTarget: unknown;
@@ -122,6 +124,8 @@ export const fetchPrintControl = async (status: PrintStatus): Promise<PrintContr
           enablePdf: true,
           enablePressPdf: true,
           enableTiff: true,
+          enableCropMarks: true,
+          enableBleedMarks: true,
           pdfTarget: true,
           pressPdfTarget: true,
           tiffTarget: true,
@@ -145,6 +149,8 @@ export const fetchPrintControl = async (status: PrintStatus): Promise<PrintContr
       enablePdf: row.output.enablePdf,
       enablePressPdf: row.output.enablePressPdf,
       enableTiff: row.output.enableTiff,
+      enableCropMarks: row.output.enableCropMarks,
+      enableBleedMarks: row.output.enableBleedMarks,
       pdfTarget: row.output.pdfTarget,
       pressPdfTarget: row.output.pressPdfTarget,
       tiffTarget: row.output.tiffTarget,

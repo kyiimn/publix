@@ -8,10 +8,19 @@ export type {
   ExtractPostDataOptions,
   ExtractPostDataResult,
 } from './extract-post-data.js';
-export { renderPdf } from './render-pdf.js';
+export {
+  renderPdf,
+  PRINT_MARK_LINE_WIDTH_PT,
+  PRINT_MARK_OFFSET_PT,
+  PRINT_MARK_LENGTH_PT,
+  PRINT_MARK_OUTER_PADDING_PT,
+  PRINT_MARK_MARGIN_PT,
+  PRINT_MARK_MARGIN_MM,
+} from './render-pdf.js';
 export type {
   RenderPdfOptions,
   RenderPdfResult,
+  PrintMarksOptions,
 } from './render-pdf.js';
 export { mergePdfs } from './merge-pdfs.js';
 export type { MergePdfsOptions } from './merge-pdfs.js';

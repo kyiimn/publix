@@ -59,6 +59,8 @@ export type OutputInfoResponse = {
   enablePdf: boolean;
   enablePressPdf: boolean;
   enableTiff: boolean;
+  enableCropMarks: boolean;
+  enableBleedMarks: boolean;
   pdfTarget: OutputTarget | null;
   pressPdfTarget: OutputTarget | null;
   tiffTarget: OutputTarget | null;

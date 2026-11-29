@@ -493,7 +493,7 @@ Unique: `(media_uid, style_type, name)`, `(media_uid, style_type, sort)`
 
 ### `output_info` (OutputInfo)
 
-출력 목적지 (PDF/조판 PDF/TIFF 생성 플래그 + 전송 대상 설정).
+출력 목적지 (PDF/조판 PDF/TIFF 생성 플래그 + 인쇄 마크 옵션 + 전송 대상 설정).
 
 | 컬럼 | 타입 | 설명 |
 |------|------|------|
@@ -501,6 +501,7 @@ Unique: `(media_uid, style_type, name)`, `(media_uid, style_type, sort)`
 | company_uid | varchar FK → company_info, Cascade | (**DB 컬럼 camelCase** — @map 미적용) |
 | name | varchar(128) | |
 | enable_pdf / enable_press_pdf / enable_tiff | boolean default false | 생성 형식 플래그 |
+| enable_crop_marks / enable_bleed_marks | boolean default false | 인쇄 재단선(Crop Marks) / 도련선(Bleed Marks) 표시 플래그 |
 | pdf_target / press_pdf_target / tiff_target | json nullable | LOCAL/FTP 경로 템플릿 (`%YYYY`, `%MM` 플레이스홀더) |
 | created_at / updated_at | timestamp | |
 

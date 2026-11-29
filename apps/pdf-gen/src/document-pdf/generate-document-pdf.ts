@@ -6,7 +6,7 @@ import { loadColors, type ColorSet } from './load-colors.js';
 import { resolveColorSet } from './resolve-color-set.js';
 import { inlineImages } from './inline-images.js';
 import { extractPostData } from './extract-post-data.js';
-import { renderPdf } from './render-pdf.js';
+import { renderPdf, type PrintMarksOptions } from './render-pdf.js';
 import type { FontEntry } from './types.js';
 
 const logger = createLogger('DocumentPdf');
@@ -29,6 +29,7 @@ export type DocumentPdfInput = {
   pageData: DocumentData;
   fonts?: FontEntry[];
   colorSet?: ColorSet;
+  printMarks?: PrintMarksOptions;
 };
 
 /**
@@ -116,6 +117,7 @@ export const generateDocumentPdf = async (input: DocumentPdfInput): Promise<Docu
     realImages,
     outputDir,
     ...(renderChunkPages !== undefined && { chunkPages: renderChunkPages }),
+    ...(input.printMarks !== undefined && { printMarks: input.printMarks }),
   });
 
   // 최종 PDF를 힙에 올리지 않는다 — 경로로 반환하고 호출부가 스트리밍 복사한다

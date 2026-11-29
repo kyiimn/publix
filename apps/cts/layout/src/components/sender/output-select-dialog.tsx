@@ -27,6 +27,11 @@ const FORMAT_LABELS = {
   enableTiff: 'TIFF',
 } as const;
 
+const MARK_LABELS = {
+  enableCropMarks: '재단선',
+  enableBleedMarks: '도련선',
+} as const;
+
 const COLOR_TYPE_LABELS: Record<string, string> = {
   CMYK: '컬러',
   GRAY: '흑백',
@@ -34,16 +39,20 @@ const COLOR_TYPE_LABELS: Record<string, string> = {
 };
 
 /**
- * Format the enabled output types as a comma-separated label.
+ * Format the enabled output types and print mark options as a label.
  * @param info - OutputInfo row
- * @returns e.g. "PDF, TIFF"
+ * @returns e.g. "PDF, TIFF (재단선·도련선)"
  */
 const formatTypes = (info: OutputInfoResponse): string => {
   const types: string[] = [];
   if (info.enablePdf) types.push(FORMAT_LABELS.enablePdf);
   if (info.enablePressPdf) types.push(FORMAT_LABELS.enablePressPdf);
   if (info.enableTiff) types.push(FORMAT_LABELS.enableTiff);
-  return types.length > 0 ? types.join(', ') : '—';
+  const marks: string[] = [];
+  if (info.enableCropMarks) marks.push(MARK_LABELS.enableCropMarks);
+  if (info.enableBleedMarks) marks.push(MARK_LABELS.enableBleedMarks);
+  const typeText = types.length > 0 ? types.join(', ') : '—';
+  return marks.length > 0 ? `${typeText} (${marks.join('·')})` : typeText;
 };
 
 export function OutputSelectDialog({
