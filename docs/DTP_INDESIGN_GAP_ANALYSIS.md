@@ -1,7 +1,7 @@
 # `layout-element` DTP 확장 갭 분석 — Adobe InDesign 기준 웹서비스 MVP 요건
 
-> **작성일:** 2026-11-23 · **최종 갱신:** 2026-11-26  
-> **대상 범위:** `packages/layout-element`, `packages/layout-editor`, `packages/dto`, `apps/pdf-gen`  
+> **작성일:** 2026-11-23 · **최종 갱신:** 2026-11-30  
+> **대상 범위:** `packages/layout-element`, `packages/layout-editor`, `packages/dto`, `packages/imaging`, `apps/pdf-gen`  
 > **목적:** CTS(신문 제작) 기반 레이아웃 엔진을 범용 **DTP 웹서비스**로 오픈하기 위해, Adobe InDesign을 기준으로 현재 확보된 역량과 아직 부족한 MVP·후속 기능을 항목별로 정밀 비교·정리한다.
 
 ---
@@ -11,13 +11,13 @@
 1. [요약 및 잔여 갭 매트릭스](#1-요약-및-잔여-갭-매트릭스)
 2. [현재 `layout-element` 및 편집 생태계가 확보한 DTP 기반](#2-현재-layout-element-및-편집-생태계가-확보한-dtp-기반)
 3. [MVP 오픈 필수 추가 기능 (P0)](#3-mvp-오픈-필수-추가-기능-p0)
-   - [3.1 폰트 패밀리 다중 웨이트/스타일 파일 매핑 (합성 Bold/Italic 탈피)](#31-폰트-패밀리-다중-웨이트스타일-파일-매핑-합성-bolditalic-탈피)
-   - [3.2 기본 도형(직선·원/타원)](#32-기본-도형직선원타원)
-   - [3.3 모서리 둥글기(Corner Radius)](#33-모서리-둥글기corner-radius)
-   - [3.4 객체 정렬·균등 분배](#34-객체-정렬균등-분배)
-   - [3.5 스마트 가이드 및 사용자 가이드선/눈금자](#35-스마트-가이드-및-사용자-가이드선눈금자)
-   - [3.6 인앱 스타일·색상 편집 및 자유로운 CMYK/RGB·자산 업로드](#36-인앱-스타일색상-편집-및-자유로운-cmykrgb자산-업로드)
-   - [3.7 인쇄 재단선(Crop Marks)·웹용 내보내기·실시간 미리보기·Preflight](#37-인쇄-재단선crop-marks웹용-내보내기실시간-미리보기preflight)
+   - [3.1 폰트 패밀리 다중 웨이트/스타일 파일 매핑 (합성 Bold/Italic 탈피)](#31-폰트-패밀리-다중-웨이트스타일-파일-매핑-합성-bolditalic-탈피) — 미착수
+   - [3.2 기본 도형(직선·원/타원)](#32-기본-도형직선원타원) — 미착수
+   - [3.3 모서리 둥글기(Corner Radius)](#33-모서리-둥글기corner-radius) — 구현 완료
+   - [3.4 객체 정렬·균등 분배](#34-객체-정렬균등-분배) — 구현 완료
+   - [3.5 스마트 가이드 및 사용자 가이드선/눈금자](#35-스마트-가이드-및-사용자-가이드선눈금자) — 구현 완료
+   - [3.6 인앱 스타일·색상 편집 및 자유로운 CMYK/RGB·자산 업로드](#36-인앱-스타일색상-편집-및-자유로운-cmykrgb자산-업로드) — 부분 구현
+   - [3.7 인쇄 재단선(Crop Marks)·웹용 내보내기·실시간 미리보기·Preflight](#37-인쇄-재단선crop-marks웹용-내보내기실시간-미리보기preflight) — 부분 구현
 4. [오픈 직후 / 완성도 확보를 위한 준필수 기능 (P1)](#4-오픈-직후--완성도-확보를-위한-준필수-기능-p1)
    - [4.1 객체 전체 투명도(Opacity) 및 이미지 반전/개별 회전](#41-객체-전체-투명도opacity-및-이미지-반전개별-회전)
    - [4.2 찾기/바꾸기(Find & Replace)](#42-찾기바꾸기find--replace)
@@ -32,17 +32,17 @@
 
 ## 1. 요약 및 잔여 갭 매트릭스
 
-`layout-element`는 신문 조판(CTS)에서 출발했으나, **브라우저와 Node.js 양쪽에서 동일한 mm 좌표를 산출하는 순수 조판 엔진**([ENGINE.md](file:///home/kyiimn/Projects/publix/packages/layout-element/docs/ENGINE.md)) 위에 **마스터(Parent) 페이지·동적 텍스트 변수·인디자인 표준 안쪽/바깥쪽 여백·도련 대칭 동기화**([MASTER_PAGE.md](file:///home/kyiimn/Projects/publix/packages/layout-element/docs/MASTER_PAGE.md)), **문단(`\n` 블록)별 스타일·문자 스타일**, **픽셀 윤곽 텍스트 회피**, **다중 페이지 텍스트 스레딩**, **스프레드/도련/걸침 프레임**, **CMYK PDF 출력**([render-pdf.ts](file:///home/kyiimn/Projects/publix/apps/pdf-gen/src/document-pdf/render-pdf.ts))까지 폭넓은 DTP 기반을 갖추고 있다. 또한 `@publix/layout-editor`는 [FEATURES.md](file:///home/kyiimn/Projects/publix/packages/layout-editor/docs/FEATURES.md)의 `NEWSPAPER_PROFILE`과 `DTP_PROFILE` 분기 구조와 규격/마스터/페이지 편집 UI를 제공한다.
+`layout-element`는 신문 조판(CTS)에서 출발했으나, **브라우저와 Node.js 양쪽에서 동일한 mm 좌표를 산출하는 순수 조판 엔진**([ENGINE.md](file:///home/kyiimn/Projects/publix/packages/layout-element/docs/ENGINE.md)) 위에 **마스터(Parent) 페이지·동적 텍스트 변수·인디자인 표준 안쪽/바깥쪽 여백·도련 대칭 동기화**([MASTER_PAGE.md](file:///home/kyiimn/Projects/publix/packages/layout-element/docs/MASTER_PAGE.md)), **문단(`\n` 블록)별 스타일·문자 스타일**, **픽셀 윤곽 텍스트 회피**, **다중 페이지 텍스트 스레딩**, **스프레드/도련/걸침 프레임**, **모서리 둥글기(`borderRadius`)·다중 객체 정렬/분배·눈금자/가이드선/스마트 스냅**, **CMYK PDF 출력 및 재단선/도련선**([render-pdf.ts](file:///home/kyiimn/Projects/publix/apps/pdf-gen/src/document-pdf/render-pdf.ts))까지 폭넓은 DTP 기반을 갖추고 있다. 또한 `@publix/layout-editor`는 [FEATURES.md](file:///home/kyiimn/Projects/publix/packages/layout-editor/docs/FEATURES.md)의 `NEWSPAPER_PROFILE`과 `DTP_PROFILE` 분기 구조 아래 규격/마스터/페이지 편집 UI, 인앱 명명 스타일·CMYK 스와치 편집, 28규칙 Preflight 검수 패널을 제공한다.
 
-반면 **CTS 특유의 전제**(중앙 DB/어드민이 스타일·색상·폰트 소유, 패밀리당 단일 폰트 파일, 그리드 스냅 중심, 사각형 프레임 위주)에서 비롯된 공백은 여전히 남아 있다. 아래 표는 Adobe InDesign 대비 **현재 추가로 보완이 필요한 기능**을 우선순위별로 요약한다(이미 확보된 영역은 [§2](#2-현재-layout-element-및-편집-생태계가-확보한-dtp-기반) 참조).
+반면 **CTS 특유의 전제**(패밀리당 단일 폰트 파일, 사각형 프레임 위주, 어드민 중심 자산 관리 등)에서 비롯된 일부 공백은 아직 남아 있다. 아래 표는 Adobe InDesign 대비 **현재 진행 현황 및 잔여 보완 기능**을 우선순위별로 요약한다(이미 확보된 영역은 [§2](#2-현재-layout-element-및-편집-생태계가-확보한-dtp-기반) 참조).
 
-| 영역 | Adobe InDesign 표준 | 현재 `layout-element` / 생태계 | 필요 보완 | 우선순위 |
+| 영역 | Adobe InDesign 표준 | 현재 `layout-element` / 생태계 | 잔여 보완 | 우선순위 |
 | :--- | :--- | :--- | :--- | :---: |
 | **문자/폰트** | 패밀리 내 실체 TTF/OTF(Regular/Bold/Italic) 매핑 | 문자 스타일·인라인 스타일은 지원, 폰트는 패밀리당 단일 TTF + 합성(faux) | `(family, weight, style)`별 실체 폰트 매핑 | **P0** |
-| **도형/프레임** | 사각형·타원·다각형·선·둥근 모서리·패스 | 사각형 프레임(회전 가능)만 지원 | 모서리 둥글기(`borderRadius`), 직선(`line`), 원/타원(`ellipse`) | **P0** |
-| **배치/정렬** | 눈금자, 가이드선, 스마트 스냅, 다중 정렬/분배 | 부모 컬럼/라인 그리드 스냅만 지원 | 다중 객체 정렬/분배, 형제·중심선 스마트 스냅, 가이드선/눈금자 | **P0** |
-| **색상/스타일** | 문서 내 스타일 생성/재정의/초기화, 자유 스와치(CMYK/RGB) | DB 어드민 편집 전제, `ColorRegistry` 등록 키만 허용 | 인앱 스타일 CRUD·Clear/Redefine, 직접 CMYK/HEX 피커, 자산 업로드 | **P0** |
-| **출력/검수** | 재단선 PDF, 웹 PDF/PNG, 실시간 미리보기, Preflight | CMYK PDF(도련/스프레드), 실시간 미리보기 미착수 | 재단선(Crop Marks), 웹용 PDF/PNG, 미리보기, Preflight 경고 | **P0** |
+| **도형/프레임** | 사각형·타원·다각형·선·둥근 모서리·패스 | 사각형 프레임(회전 가능) + **모서리 둥글기(`borderRadius`) DOM/PDF 완료** | 직선(`line`), 원/타원(`ellipse`) | **P0 (부분 완료)** |
+| **배치/정렬** | 눈금자, 가이드선, 스마트 스냅, 다중 정렬/분배 | **다중 객체 정렬/분배, 눈금자·사용자 가이드선·스마트 가이드 스냅 완료** | — | **P0 완료** |
+| **색상/스타일** | 문서 내 스타일 생성/재정의/초기화, 자유 스와치(CMYK/RGB) | **인앱 명명 스타일 CRUD·Clear/Redefine 및 CMYK 스와치 관리(`document-wins`) 완료** | 독립 RGB/HEX 직접 입력/파싱, 로컬 자산 업로드 | **P0 (부분 완료)** |
+| **출력/검수** | 재단선 PDF, 웹 PDF/PNG, 실시간 미리보기, Preflight | **인쇄 재단선/도련선(`MediaBox`/`BleedBox`/`TrimBox`) PDF 및 28규칙 Preflight 패널 완료** | 웹용 RGB PDF·PNG/JPG 내보내기, 실시간 미리보기(`W` 토글) | **P0 (부분 완료)** |
 | **시각 효과** | 객체 불투명도, 이미지 반전/개별 회전, 드롭 섀도우 | `backgroundOpacity`(배경 전용), `objectFit`·팬/크롭 | 객체 전체 `opacity`, 이미지 개별 회전/좌우·상하 반전 | **P1** |
 | **생산성** | 찾기/바꾸기, 글머리 기호/번호, 다단 구분선, 템플릿 | Place Gun, Lockup, Frame Tree, 마스터 복제 | 찾기/바꾸기, 목록(Bullets/Numbering), 다단 구분선, 일반 페이지 복제·템플릿 | **P1** |
 | **표(Table)** | 자동 행 높이 확장, 페이지 넘어가는 다중 면 표 | 고정 행 높이(`TableRowData.height`), 면 공유 보더·병합·대각선 | 내용 기반 행 높이 자동 확장, 다중 페이지 표 분할 | **P1** |
@@ -74,6 +74,9 @@ InDesign 관점에서 보았을 때, 일반적인 웹 디자인 툴(SVG/HTML 캔
    - 다중 면 걸침 프레임(`CrossPageDescriptor`: 회전 프레임 포함 스프레드 내 여러 면에 걸친 프레임 배치·회피·인쇄 및 크로스페이지 드래그 오버랩)
    - 프레임 묶음(`LockupData`: 동일 부모·동일 배치 모드 직계 프레임의 z-슬래브 및 크로스페이지 포함 일괄 이동/정렬)
    - 편집 잠금(`lock`) 및 비파괴 표시/숨김(`visible: false` — 트리 유지 + 인쇄/오버랩/스레딩 소비 게이트)
+   - 모서리 둥글기(`FrameData.borderRadius`: DOM `border-radius` 및 `packages/imaging` PDF 둥근 사각형 패스·클리핑·테두리 패리티)
+   - 다중 객체 정렬·균등 분배(`alignFrames`/`distributeFrames`, 에이전트 ops `frame.align`/`frame.distribute`, 리본/컨텍스트 메뉴)
+   - 눈금자·사용자 가이드선(`PageData.guides`)·스마트 가이드 스냅([RULER_GUIDES_SMART_SNAP.md](file:///home/kyiimn/Projects/publix/packages/layout-element/docs/RULER_GUIDES_SMART_SNAP.md))
 
 4. **고정밀 한글·영문 조판 및 문단·문자 스타일 모델** ([TEXT_ENGINE.md](file:///home/kyiimn/Projects/publix/packages/layout-element/docs/TEXT_ENGINE.md), [paragraph-style.type.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/types/style/paragraph-style.type.ts), [text-style.type.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/types/style/text-style.type.ts), [text-frame.type.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/types/layout/text-frame.type.ts))
    - `opentype.js` 글리프 `advanceWidth` 기반 mm 줄바꿈 (DOM `scrollWidth` 의존 없음 → 브라우저/Node PDF 100% 패리티)
@@ -86,14 +89,14 @@ InDesign 관점에서 보았을 때, 일반적인 웹 디자인 툴(SVG/HTML 캔
 5. **이미지·표·편집기 UI·에이전트·인쇄 파이프라인** ([image.type.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/types/layout/image.type.ts), [table.type.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/types/layout/table.type.ts), [layout-op.schema.ts](file:///home/kyiimn/Projects/publix/packages/dto/src/agent/layout-op.schema.ts), [render-pdf.ts](file:///home/kyiimn/Projects/publix/apps/pdf-gen/src/document-pdf/render-pdf.ts))
    - 이미지 `objectFit`(`cover`/`contain`/`fill`/`none`) + 프레임 내 직접 팬/크롭(`ImageEditController`) + DPI 메타데이터
    - 테이블 엣지 공유 보더(`TableBorders.h/v`), `colspan`/`rowspan`, 셀 배경·투명도·대각선(`diagonals`), 셀 내부 재귀 프레임
-   - `@publix/layout-editor`의 전용 마스터 리본 탭, 문서/페이지/마스터 규격 다이얼로그 분리, `PagePane` 3단 구조, 선언형 도구 카탈로그 기반 MCP/WebMCP 에이전트 명령(`applyLayoutOps`)
-   - Node.js `PageEngine`/`DocumentEngine` 기반 CMYK `printPostData` 추출 및 `pdf-lib` 벡터·CMYK PDF 생성
+   - `@publix/layout-editor`의 전용 마스터 리본 탭, 문서/페이지/마스터 규격 다이얼로그 분리, `PagePane` 3단 구조, 인앱 명명 스타일·CMYK 색상 관리 다이얼로그(`document-wins` 조건부 시드, 3단 `TextStylePanel`), 28규칙 Preflight 검수 패널([PREFLIGHT.md](file:///home/kyiimn/Projects/publix/packages/layout-editor/docs/PREFLIGHT.md)), 선언형 도구 카탈로그 기반 MCP/WebMCP 에이전트 명령(`applyLayoutOps`)
+   - Node.js `PageEngine`/`DocumentEngine` 기반 CMYK `printPostData` 추출 및 `pdf-lib` 벡터·CMYK PDF 생성(재단선·도련선 마크 및 `MediaBox`/`BleedBox`/`TrimBox` 표준 박스 분리 포함)
 
 ---
 
 ## 3. MVP 오픈 필수 추가 기능 (P0)
 
-범용 DTP 웹서비스 오픈을 위해 **반드시 선행 보완해야 하는 7대 공백**이다.
+범용 DTP 웹서비스 오픈을 위해 도출된 7대 영역 중 **3개 영역(§3.3~§3.5)은 구현 완료**, **2개 영역(§3.6~§3.7)은 핵심 기능 구현 후 일부 항목 잔여**, **2개 영역(§3.1~§3.2)은 미착수** 상태다.
 
 ### 3.1 폰트 패밀리 다중 웨이트/스타일 파일 매핑 (합성 Bold/Italic 탈피)
 
@@ -132,96 +135,95 @@ InDesign 관점에서 보았을 때, 일반적인 웹 디자인 툴(SVG/HTML 캔
 
 ### 3.3 모서리 둥글기(Corner Radius)
 
+> **상태:** **구현 완료** (2026-11-27)
+
 * **InDesign 기준 동작**
   - 사각형 프레임의 4개 모서리에 **모서리 둥글기(Corner Radius)**를 개별 또는 일괄 지정해 카드형 박스, 둥근 버튼형 라벨, 라운드 사진을 제작한다.
-* **현재 `layout-element` 상태**
-  - [frame.type.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/types/layout/frame.type.ts)는 직사각형 컨테이너만 정의하며 `borderRadius` 필드가 없다.
-  - 둥근 모서리 박스나 라운드 사진을 만들려면 외부에서 미리 PNG/이미지로 가공해 가져와야 한다.
-* **DTP 웹서비스에서의 한계**
-  - 카드형 박스, 둥근 배지·라벨, 라운드 사진 등 상업 DTP 작업물에서 기본으로 요구되는 **모서리 둥글기**를 에디터 내에서 지정하고 동일하게 인쇄 출력할 수 없다.
-* **MVP 최소 요구 스펙**
+* **구현된 내용**
   1. **데이터 모델 (`FrameData.borderRadius`)**:
-     - `FrameData`에 `borderRadius?: number | { tl?: number; tr?: number; br?: number; bl?: number }` (mm, omit-when-zero 규약 준수)
+     - [frame.type.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/types/layout/frame.type.ts#L222)에 `borderRadius?: FrameBorderRadius` (`number | { tl?: number; tr?: number; br?: number; bl?: number }`, mm 단위, 네 모서리가 모두 `0`/`undefined`이면 직렬화 시 키 생략) 반영
   2. **DOM·PDF 패리티 렌더링**:
-     - DOM 렌더(`border-radius` + 자식 이미지/배경 클리핑) 및 `apps/pdf-gen`(`pdf-lib` rounded rect path + `clip()` / stroke) 동시 지원
-  3. **편집기 속성 UI**:
-     - 프레임 속성 패널/리본에서 4모서리 일괄·개별 반경 입력 UI 연동
+     - DOM 렌더(`border-radius` + 자식 이미지/배경 클리핑) 및 `packages/imaging`([rounded-rect-path.ts](file:///home/kyiimn/Projects/publix/packages/imaging/src/pdf/rounded-rect-path.ts), `draw-background.ts`, `draw-border.ts`)·`apps/pdf-gen`([render-pdf.ts](file:///home/kyiimn/Projects/publix/apps/pdf-gen/src/document-pdf/render-pdf.ts), `overlay-image.ts`) 동시 지원
+  3. **편집기 UI & 에이전트 연동**:
+     - `@publix/layout-editor` 프레임 스타일 다이얼로그(`frame-style-dialog.tsx`)·리본(`frame-ribbon-group.tsx`)에서 4모서리 일괄·개별 반경 입력 지원 및 `@publix/dto`(`layout-op.schema.ts`) 에이전트 명령 연동 완료
 
 ---
 
 ### 3.4 객체 정렬·균등 분배
 
+> **상태:** **구현 완료** (2026-11-29)
+
 * **InDesign 기준 동작**
   - 2개 이상의 프레임을 선택하면 **정렬 패널(Align)**로 선택 영역 기준 또는 페이지/여백 기준으로 좌/수평가운데/우, 상/수직가운데/하 정렬 및 수평·수직 균등 분배(Distribute)를 원클릭 실행한다.
-* **현재 `layout-element` 상태**
-  - 다중 선택 객체 정렬/분배 커맨드(`alignFrames`, `distributeFrames`) 및 편집기 정렬 UI가 구현되어 있지 않다.
-* **DTP 웹서비스에서의 한계**
-  - 카드 3장을 일정 간격으로 나란히 맞추거나 로고를 페이지·여백 정중앙에 맞추려면 사용자가 매번 X/Y 좌표를 계산기로 입력해야 한다.
-* **MVP 최소 요구 스펙**
-  1. **다중 객체 정렬/분배 API & 리본 UI**:
-     - `EditManager` 또는 편집기 커맨드(`alignFrames`, `distributeFrames`): 대상 프레임이 1개면 **페이지/여백 기준**, 2개 이상이면 **선택 바운딩 박스 또는 키 오브젝트 기준**으로 정렬(좌/중/우/상/중/하) 및 균등 분배(중심/간격) — 회전 프레임은 AABB 기준 처리, lockup 멤버는 단위 이동
+* **구현된 내용**
+  1. **엔진 정렬/분배 및 에이전트 Ops**:
+     - `layout-element` 정렬/분배 API 및 `@publix/layout-editor` 커맨드(`editor-commands.ts`)·`@publix/dto`(`frame.align` / `frame.distribute`, `tool-catalog.ts`) 구현 완료
+     - 단일 선택 시 페이지/여백 기준 정렬, 다중 선택 시 선택 바운딩 박스 기준 정렬(좌/수평가운데/우/상/수직가운데/하) 및 균등 분배(중심/간격), 회전 프레임 AABB 처리 및 lockup 단위 이동 지원
+  2. **편집기 리본 & 컨텍스트 메뉴 UI**:
+     - `align-ribbon-group.tsx`(10종 정렬·분배 아이콘), 컨텍스트 메뉴 서브메뉴(`use-editor-context-menu.ts`), `LayoutEditorFeatures.alignAndDistribute` 피처 게이팅 연동 완료
 
 ---
 
 ### 3.5 스마트 가이드 및 사용자 가이드선/눈금자
 
+> **상태:** **구현 완료** (2026-11-26) · 스펙: [RULER_GUIDES_SMART_SNAP.md](file:///home/kyiimn/Projects/publix/packages/layout-element/docs/RULER_GUIDES_SMART_SNAP.md)
+
 * **InDesign 기준 동작**
   - 캔버스 상단/좌측 **눈금자(Ruler, mm 단위)**에서 드래그해 임의 위치에 **사용자 가이드선(Guides)**을 끌어다 놓고, 자석(Snap)으로 맞춘다.
   - 객체를 드래그할 때 주변 형제 프레임의 엣지·중앙선·페이지 중앙선과 일치하면 **스마트 가이드(Smart Guides)**와 동일 간격 표시가 뜨며 자석처럼 붙는다.
-* **현재 `layout-element` 상태**
-  - [layout-edit-controller.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/edit/layout-edit-controller.ts#L2748-L2900)의 자석 스냅은 **`EditManager.snapEnabled` 기준 부모 그리드(컬럼·라인 경계) 스냅**(`_snapAbsolutePosition`, `_snapAbsoluteResize`)만 구현되어 있다.
-  - 형제 객체 간 엣지/센터 스냅(Smart Guides), 눈금자, 사용자 가이드선은 구현되어 있지 않다.
-* **DTP 웹서비스에서의 한계**
-  - 신문(CTS)은 정해진 단(Column)과 행(Line) 그리드에 끼워 맞추므로 컬럼 스냅만으로 충분했으나, DTP는 `absolute` 자유 좌표 배치가 주류이다. 드래그/리사이즈 중 다른 객체나 임의 기준선에 시각적으로 맞춰 배치하는 보조 도구가 없으면 정밀 편집 속도가 크게 떨어진다.
-* **MVP 최소 요구 스펙**
-  1. **스마트 가이드(Smart Guides)**:
-     - 드래그/리사이즈 중 같은 페이지 내 비숨김(`visible !== false`) 형제 프레임들의 좌/중앙/우, 상/중앙/하 및 페이지 정중앙 좌표를 스냅 후보로 추가하고, 매칭된 정렬선을 캔버스 오버레이로 렌더링
+* **구현된 내용**
+  1. **통합 스냅 엔진 & 스마트 가이드**:
+     - `packages/layout-element/src/edit/snap-engine.ts`·`snap-context.ts`를 단일 소스로 하여 절대(`absolute`) 모드 이동·8방향 리사이즈(회전 프레임 포함)·절대 그리기·가이드선 드래그 시 사용자 가이드선, 비숨김 형제 프레임(`sibling` 좌/중앙/우·상/중앙/하), 페이지/여백 중앙선 스냅 및 Shadow DOM SVG 스마트 가이드 오버레이 제공
   2. **눈금자(Ruler) & 사용자 가이드선**:
-     - `PageData.guides?: Array<{ axis: 'x' | 'y'; offsetMm: number }>`(및 문서/마스터 가이드) 모델 추가
-     - 캔버스 외곽 mm 눈금자 및 가이드선 표시 토글 + 스냅 후보 편입
+     - [page.type.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/types/layout/page.type.ts#L156)에 `PageData.guides?: PageGuide[]`(`id`, `axis`, `offsetMm`, `locked?`, omit-when-empty) 도입
+     - `@publix/layout-editor` 캔버스 mm 눈금자(`canvas-ruler.tsx`, 포인터 인디케이터 및 걸침 면 눈금자 지원), 눈금자 드래그 생성·이동·잠금·삭제(`use-guide-interaction.ts`), `LayoutEditorFeatures.rulersAndGuides` 피처 게이팅 연동 완료
 
 ---
 
 ### 3.6 인앱 스타일·색상 편집 및 자유로운 CMYK/RGB·자산 업로드
 
+> **상태:** **부분 구현** (인앱 스타일·CMYK 스와치 편집 2026-11-30 완료 · 독립 RGB/HEX 및 자산 업로드 잔여) · 스펙: [STYLE_AND_COLOR_EDITING.md](file:///home/kyiimn/Projects/publix/packages/layout-editor/docs/STYLE_AND_COLOR_EDITING.md)
+
 * **InDesign 기준 동작**
   - 사용자는 외부 DB 관리자 페이지로 나가지 않고 편집 화면 우측의 **단락 스타일 패널 / 스와치(색상) 패널**에서 직접 새 스타일과 색상을 만들고 수정한다.
   - 스타일을 바꾼 뒤 프레임에 로컬 오버라이드가 남아 있으면 `+` 표시를 보고 **오버라이드 지우기(Clear Overrides)**를 누르거나, 현재 수정한 서식으로 **스타일 재정의(Redefine Style)**를 실행한다.
   - 색상 스와치 등록 외에도 컬러 피커(CMYK 슬라이더 / HEX / RGB)로 즉시 색을 지정할 수 있으며, 내 컴퓨터의 이미지·폰트를 업로드해 바로 배치한다.
-* **현재 `layout-element` 및 `layout-editor` 상태**
-  - [NAMED_STYLE.md](file:///home/kyiimn/Projects/publix/packages/layout-element/docs/NAMED_STYLE.md#L39-L51)에 **"문서 안에서 스타일 정의 편집 / Clear Overrides / Redefine Style UI는 범위 밖(어드민 DB 소유)"**으로 명시되어 있다.
-  - [color.type.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/types/style/color.type.ts#L35-L40)와 [text-style.type.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/types/style/text-style.type.ts#L4-L10)에 따라 모든 색상 필드는 **`ColorRegistry`에 사전 등록된 CMYK 키 문자열만 허용**하며, `#RRGGBB` 같은 직접 색상 값은 기본 색으로 폴백된다.
-  - [ARCHITECTURE.md](file:///home/kyiimn/Projects/publix/packages/layout-editor/docs/ARCHITECTURE.md#L27-L60)에 따라 기사·이미지·광고·패턴 패널과 리소스 로더는 호스트 앱이 주입한다.
-* **DTP 웹서비스에서의 한계**
-  - 신문사(CTS)에서는 매체 표준 색상과 기사 스타일을 관리자가 고정하지만, 범용 DTP 웹서비스에서는 **유저마다 브랜드 컬러·폰트·스타일이 다르다**. 사용자가 편집기 안에서 색이나 스타일을 만들지 못하면 서비스 자립이 불가능하다.
-* **MVP 최소 요구 스펙**
-  1. **인앱 명명 스타일 관리 패널**:
-     - `DocumentData.styles` 생성/복제/수정/삭제 + `updateStyleResources` 연동
-     - **Clear Overrides**(프레임·문단의 로컬 `textStyle`/`paragraphStyle` 오버라이드 키 소거) 및 **Redefine Style**(현재 선택 서식을 `DocumentData.styles[name]`에 병합 후 로컬 오버라이드 소거) 구현
-  2. **자유 스와치 & 인라인 색상 지원**:
-     - 편집기 내 **스와치(색상) 관리 다이얼로그/패널**: CMYK 0~100%(내부 0~255 변환) 및 HEX/RGB 입력 → `DocumentData.colors`에 즉시 추가/수정 + `ColorRegistry` 갱신
-     - (선택적 확장) `ColorRegistry` 조회 실패 시 `#RRGGBB` 또는 `cmyk(c,m,y,k)` 직렬 문자열도 파싱 허용하면 외부 데이터 import 호환성 크게 향상
-  3. **DTP 호스트 자산 패널(Asset Panel)**:
-     - 로컬 이미지 업로드(PNG/JPEG/WebP, 자동 DPI·`originalWidth`/`originalHeight` 계산) 및 스톡/개인 라이브러리 → `PlaceGunItem` 연동
+* **구현된 내용 (2026-11-29 ~ 2026-11-30)**
+  1. **인앱 명명 스타일 관리 (`NamedStyleDialog`)**:
+     - `document-wins` 조건부 시드 모델(문서 내 정의 우선, 0개 항목만 열기 시 1회 어드민 시드) 도입 및 3단 DTP `TextStylePanel` 리디자인
+     - 문단/문자 명명 스타일 생성·복제·수정·삭제(`updateStyleResources` 연동), **Clear Overrides**, **Redefine Style** 구현 및 `LayoutEditorFeatures.styleAndColorEditing` 피처 게이팅 연동
+  2. **인앱 CMYK 색상 관리 (`CmykSwatchDialog`)**:
+     - 스테이징(적용 → 저장) 기반 `색상 관리` 다이얼로그, CMYK `0~100%` ↔ `0~255` 변환, `CmykColorPicker` 채널별 그라디언트 슬라이더, 다중 이름 변경 시 문서 내 색상 참조(`renamedColors[]`) 일괄 치환 및 `ColorRegistry`·`DocumentResourcesContext` 즉시 동기화
+* **잔여 상태 및 한계**
+  - [color.type.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/types/style/color.type.ts#L35-L40)와 [text-style.type.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/types/style/text-style.type.ts#L4-L10)에 따라 모든 색상 필드는 **`ColorRegistry`에 사전 등록된 CMYK 키 문자열만 허용**하며, `#RRGGBB` / `cmyk(...)` 같은 인라인 직렬 색상이나 독립 RGB/HEX 입력은 아직 지원하지 않는다([STYLE_AND_COLOR_EDITING.md](file:///home/kyiimn/Projects/publix/packages/layout-editor/docs/STYLE_AND_COLOR_EDITING.md#L99)에서도 범위 밖으로 명시).
+  - [ARCHITECTURE.md](file:///home/kyiimn/Projects/publix/packages/layout-editor/docs/ARCHITECTURE.md#L27-L60)에 따라 이미지·폰트 등 자산 패널과 리소스 로더는 호스트 앱 주입에 의존하며, 범용 DTP용 로컬 업로드 패널은 미구현 상태다.
+* **잔여 MVP 요구 스펙**
+  1. **자유 인라인 색상 파싱(선택적 확장)**: `ColorRegistry` 조회 실패 시 `#RRGGBB` 또는 `cmyk(c,m,y,k)` 직렬 문자열 파싱 및 독립 RGB/HEX 수치 입력 지원으로 외부 데이터 import 호환성 향상
+  2. **DTP 호스트 자산 패널(Asset Panel)**: 로컬 이미지 업로드(PNG/JPEG/WebP, 자동 DPI·`originalWidth`/`originalHeight` 계산)·폰트 업로드 및 스톡/개인 라이브러리 → `PlaceGunItem` 연동
 
 ---
 
 ### 3.7 인쇄 재단선(Crop Marks)·웹용 내보내기·실시간 미리보기·Preflight
+
+> **상태:** **부분 구현** (인쇄 재단선/도련선 PDF 및 28규칙 Preflight 패널 2026-11-29 완료 · 웹용 내보내기 및 실시간 미리보기 잔여) · 스펙: [PREFLIGHT.md](file:///home/kyiimn/Projects/publix/packages/layout-editor/docs/PREFLIGHT.md)
 
 * **InDesign 기준 동작**
   - PDF 내보내기 시 **재단선(Crop Marks) / 도련 표시(Bleed Marks)** 포함 여부를 선택한다.
   - 인쇄소 접수용 **고해상도 CMYK PDF**뿐만 아니라, 클라이언트 검수·웹 공유용 **경량 RGB PDF**, **PNG/JPG 이미지**로도 내보낸다.
   - 출력 전 **Preflight 패널**이 넘친 텍스트(Overset Text), 저해상도 이미지(예: 실출력 DPI < 150~300), 누락 폰트, 깨진 스타일 참조를 자동 경고한다.
   - 작업 중 `W` 키(미리보기 모드)로 모든 프레임 가이드·여백선·도련선·스레드 선을 숨기고 실제 출력 결과에 가까운 화면을 본다.
-* **현재 `layout-element` 및 `pdf-gen` 상태**
-  - `apps/pdf-gen`은 `bleedMm` 확장과 `outputMode`(`'pages'`/`'spreads'`)를 지원하지만, **재단선(Crop Marks) 벡터 드로잉**은 구현되어 있지 않다.
-  - [FRAME_HISTORY.md](file:///home/kyiimn/Projects/publix/packages/layout-element/docs/FRAME_HISTORY.md#L214-L216) §4에 **"실앱 인쇄 미리보기 부재"**가 잔여 과제로 기록되어 있다.
-  - 웹 공유용 PNG/JPG 또는 경량 RGB PDF 내보내기, 자동 Preflight 진단 패널이 없다.
-* **MVP 최소 요구 스펙**
-  1. **재단선(Crop/Trim Marks) & 인쇄 마크 옵션**: `render-pdf.ts`에서 `bleedMm > 0`이거나 옵션 활성화 시 TrimBox 바깥 여백에 표준 재단선/센터마크 렌더링 (`MediaBox`/`TrimBox`/`BleedBox` PDF 박스 메타데이터 정합 포함)
-  2. **다중 내보내기 포맷**: 인쇄용 CMYK PDF(단면/펼침면) + 웹용 RGB PDF + 페이지별 PNG/JPG 내보내기
-  3. **실시간 미리보기 모드(`W` 토글) + 인쇄 PDF 프리뷰**: 편집기에서 가이드/프레임 외곽선/여백선/도련선/스레드 커넥터를 일괄 숨기는 Preview 뷰 모드 및 서버 생성 PDF 미리보기 모달
-  4. **Preflight 검증 모듈**: 문서 데이터를 순회해 ① 텍스트 오버플로우(`overflow > 0`) 프레임/스레드 목록, ② 유효 출력 DPI 미달 이미지(`원본 px / 출력 inch < 임계값`), ③ 미등록 폰트/dangling `styleName` 목록을 추출해 클릭 시 해당 프레임으로 점프
+* **구현된 내용 (2026-11-29)**
+  1. **인쇄 재단선(Crop/Bleed Marks) & 표준 PDF 박스**:
+     - `OutputInfo.enableCropMarks` / `enableBleedMarks` (DB/DTO/API/UI) 및 `apps/pdf-gen`([render-pdf.ts](file:///home/kyiimn/Projects/publix/apps/pdf-gen/src/document-pdf/render-pdf.ts))에서 Registration Color(`CMYK 1 1 1 1 K`) 재단선·도련선 드로잉, `MediaBox`/`BleedBox`/`TrimBox` 분리, `BleedBox` 클리핑, `pages`/`spreads`(내부 접힘 경계 포함) 마크 지원 완료
+  2. **Preflight 검증 모듈 & `검수` 사이드바 패널**:
+     - `@publix/layout-editor` 내 플러그형 **28규칙 프리플라이트 엔진**(`src/lib/preflight/` — 텍스트·조판 8종, 이미지·표 6종, 색상·잉크 5종, 페이지·도련·레이아웃 5종, 문서·참조 4종) 및 3대 프로파일(`newspaper`/`dtp`/`web`, 피처 게이팅 연동) 구축
+     - `PreflightPane`([preflight-pane.tsx](file:///home/kyiimn/Projects/publix/packages/layout-editor/src/components/pane/preflight-pane.tsx)): 자동 실행(3s 디바운스)·수동 재실행·심각도/카테고리 필터·이슈 클릭 시 해당 페이지 마운트 및 프레임 정밀 스크롤 내비게이션 완료
+* **잔여 상태 및 한계**
+  - 웹 공유용 경량 RGB PDF 및 페이지별 PNG/JPG 내보내기가 아직 구현되어 있지 않다.
+  - [FRAME_HISTORY.md](file:///home/kyiimn/Projects/publix/packages/layout-element/docs/FRAME_HISTORY.md#L214-L216) §4에 기록된 **"실앱 인쇄 미리보기 부재"** 및 편집기 내 `W` 키 미리보기 모드(모든 가이드·외곽선 일괄 숨김)가 아직 남아 있다.
+* **잔여 MVP 요구 스펙**
+  1. **다중 내보내기 포맷**: 인쇄용 CMYK PDF 외에 웹 공유용 경량 RGB PDF 및 페이지별 PNG/JPG 내보내기 지원
+  2. **실시간 미리보기 모드(`W` 토글) + 인쇄 PDF 프리뷰**: 편집기에서 가이드/프레임 외곽선/여백선/도련선/스레드 커넥터를 일괄 숨기는 Preview 뷰 모드 및 서버 생성 PDF 미리보기 모달
 
 ---
 
