@@ -371,7 +371,7 @@ export const NamedStyleDialog = ({
   return (
     <>
       <Dialog open={open} onOpenChange={handleOpenChange} modal>
-        <DialogContent className="sm:max-w-2xl max-h-[85vh] flex flex-col">
+        <DialogContent className="sm:max-w-4xl max-h-[85vh] flex flex-col">
           <DialogHeader>
             <DialogTitle>명명 스타일 관리</DialogTitle>
           </DialogHeader>
@@ -449,8 +449,8 @@ export const NamedStyleDialog = ({
                         data-testid={`named-style-item-${def.name}`}
                         onClick={() => handleSelectStyle(def)}
                         className={`w-full text-left px-2 py-1.5 rounded text-xs truncate ${isSelected
-                            ? 'bg-primary text-primary-foreground font-medium'
-                            : 'hover:bg-muted text-foreground'
+                          ? 'bg-primary text-primary-foreground font-medium'
+                          : 'hover:bg-muted text-foreground'
                           }`}
                       >
                         {def.name}
@@ -530,7 +530,7 @@ export const NamedStyleDialog = ({
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2 border-t pt-2">
+              <div className="flex items-center justify-end gap-2 border-t pt-2 mt-2">
                 {errorMsg && (
                   <p className="text-xs text-destructive flex-1" data-testid="named-style-error">
                     {errorMsg}

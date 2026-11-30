@@ -219,7 +219,7 @@ export function TextStyleDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} modal>
-      <DialogContent className="sm:max-w-110 max-h-[80vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-3xl max-h-[80vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex flex-row gap-2 items-center">
             텍스트 속성
