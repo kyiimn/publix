@@ -44,18 +44,6 @@ import type { RibbonStylePresetOption } from '../ribbon/shared';
 import { normalizeTextWrapOffset, type PartialFrameStyle, type PartialImageStyle, type TextWrapOffset, type PartialTdStyle } from '../dialog';
 import { type LayoutEditorRole, PROTECTED_ROLES } from '../frame/frame-role';
 
-/**
- * 걸침 descriptor — layout-element dist 재빌드 전까지 앱 측에서 쓰는 로컬 뷰.
- * 엔진(`encodeSpanFromProperty`)과 동일 규칙: 0이면 소거, z>=1, static 풀폭 정규화.
- */
-type CrossPageLike = {
-  direction: 'next';
-  destCount: number;
-  destWidth?: number;
-  destWidthMm?: number;
-};
-type FrameDataWithSpan = FrameData & { crossPage?: CrossPageLike };
-
 /** 프로그레시브 표시 패스 활성 문서 크기(페이지 수) — 미만은 동기 경로(byte-identical). */
 export const PROGRESSIVE_PAGE_THRESHOLD = 8;
 
@@ -967,11 +955,6 @@ export const computeSelectionFrameStyle = (layouts: readonly LayoutElement[]): P
     primaryFlow: first.primaryFlow,
   };
 
-  const firstSpan = (first.data as unknown as FrameDataWithSpan).crossPage;
-  next.crossPageCount = firstSpan?.destCount ?? 0;
-  next.crossPageDestWidth = firstSpan?.destWidth ?? 1;
-  next.crossPageDestWidthMm = firstSpan?.destWidthMm ?? 1;
-
   for (let i = 1; i < frames.length; i++) {
     const b = frames[i]!;
     if (next.paddingTop !== b.paddingTop) delete next.paddingTop;
@@ -995,10 +978,6 @@ export const computeSelectionFrameStyle = (layouts: readonly LayoutElement[]): P
     if (next.masterLayer !== b.masterLayer) delete next.masterLayer;
     if (next.allowMasterOverride !== b.allowMasterOverride) delete next.allowMasterOverride;
     if (next.primaryFlow !== b.primaryFlow) delete next.primaryFlow;
-    const bSpan = (b.data as unknown as FrameDataWithSpan).crossPage;
-    if (next.crossPageCount !== (bSpan?.destCount ?? 0)) delete next.crossPageCount;
-    if (next.crossPageDestWidth !== (bSpan?.destWidth ?? 1)) delete next.crossPageDestWidth;
-    if (next.crossPageDestWidthMm !== (bSpan?.destWidthMm ?? 1)) delete next.crossPageDestWidthMm;
   }
   return next;
 };

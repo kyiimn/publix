@@ -32,7 +32,12 @@ import {
   Droplet,
   Link2,
   Unlink2,
+  ArrowUpToLine,
+  ArrowDownToLine,
+  ArrowLeftToLine,
+  ArrowRightToLine,
 } from 'lucide-react';
+import { BorderTopIcon, BorderRightIcon, BorderBottomIcon, BorderLeftIcon } from '../../icons';
 
 const NULL_VALUE = '__null__';
 
@@ -60,12 +65,6 @@ export type FrameStyle = {
   role: FrameRole;
   priority: number;
   rotation: number;
-  /** 건넌 면 수 (0 = 걸침 없음). 페이지 직속 프레임 전용. */
-  crossPageCount?: number;
-  /** `position: 'static'` 전용 — 건넌 단 수. */
-  crossPageDestWidth?: number;
-  /** `position: 'absolute'` 전용 — 건넌 폭(mm). */
-  crossPageDestWidthMm?: number;
   /** 마스터 프레임 스태킹 레이어 (`'underlay'` 기본값 / `'overlay'` 전면). */
   masterLayer?: 'underlay' | 'overlay';
   /** 일반 페이지에서 마스터 항목 잠금 해제(Override) 허용 여부 (기본 `true`). */
@@ -195,8 +194,6 @@ export type FrameStyleDialogProps = {
   open: boolean;
   /** Dialog 열림/닫힘 상태 변경 콜백. */
   onOpenChange: (open: boolean) => void;
-  /** 걸침 피처 플래그 ON일 때 "건넌 면/단/폭" 입력을 노출한다. */
-  showCrossPage?: boolean;
   /** lockup 선택 시 개별 프레임 속성 편집을 비활성화한다. */
   lockupSelected?: boolean;
   /** 마스터 편집 모드일 때 마스터 레이어(`underlay`/`overlay`) 선택을 노출한다. */
@@ -227,7 +224,6 @@ export function FrameStyleDialog({
   open,
   onOpenChange,
   selectionKey,
-  showCrossPage = false,
   lockupSelected = false,
   isMasterEditing = false,
 }: FrameStyleDialogProps): React.ReactElement {
@@ -313,18 +309,6 @@ export function FrameStyleDialog({
     if (localFrameStyle.position !== undefined) patch.position = localFrameStyle.position;
     if (localFrameStyle.role !== undefined) patch.role = localFrameStyle.role;
 
-    if (showCrossPage) {
-      if (localFrameStyle.crossPageCount !== undefined) {
-        patch.crossPageCount = Math.max(0, Math.floor(localFrameStyle.crossPageCount));
-      }
-      if (localFrameStyle.crossPageDestWidth !== undefined) {
-        patch.crossPageDestWidth = Math.max(1, Math.floor(localFrameStyle.crossPageDestWidth));
-      }
-      if (localFrameStyle.crossPageDestWidthMm !== undefined) {
-        patch.crossPageDestWidthMm = Math.max(1, localFrameStyle.crossPageDestWidthMm);
-      }
-    }
-
     if (isMasterEditing && localFrameStyle.masterLayer !== undefined) {
       patch.masterLayer = localFrameStyle.masterLayer;
     }
@@ -348,7 +332,7 @@ export function FrameStyleDialog({
     }
 
     onOpenChange(false);
-  }, [typingState, localFrameStyle, frameStyleProp, onFrameStyleChange, onOpenChange, showCrossPage, isMasterEditing]);
+  }, [typingState, localFrameStyle, frameStyleProp, onFrameStyleChange, onOpenChange, isMasterEditing]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} modal>
@@ -361,18 +345,39 @@ export function FrameStyleDialog({
         <div className="flex flex-col gap-3">
           {/* 여백 (padding) — 상/하/좌/우 */}
           <div className="flex flex-col gap-1.5">
-            <div className="flex flex-col items-center gap-1.5">
-              <UnitInput
-                disabled={disabled}
-                value={typingState.paddingTop}
-                onChange={nullableUnitChange((v) => setTypingState((prev) => setFrameTypingField(prev, 'paddingTop', v !== null ? Math.max(0, v) : null)))}
-                unit="mm"
-                step={0.1}
-                min={0}
-                showStepButtons2
-                className="w-28"
-              />
-              <div className="flex items-center justify-center gap-1.5 relative w-full h-16">
+            <span className="text-sm text-muted-foreground">여백</span>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="flex items-center gap-2">
+                <ArrowUpToLine className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="text-xs text-muted-foreground shrink-0">상</span>
+                <UnitInput
+                  disabled={disabled}
+                  value={typingState.paddingTop}
+                  onChange={nullableUnitChange((v) => setTypingState((prev) => setFrameTypingField(prev, 'paddingTop', v !== null ? Math.max(0, v) : null)))}
+                  unit="mm"
+                  step={0.1}
+                  min={0}
+                  showStepButtons2
+                  className="flex-1"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <ArrowDownToLine className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="text-xs text-muted-foreground shrink-0">하</span>
+                <UnitInput
+                  disabled={disabled}
+                  value={typingState.paddingBottom}
+                  onChange={nullableUnitChange((v) => setTypingState((prev) => setFrameTypingField(prev, 'paddingBottom', v !== null ? Math.max(0, v) : null)))}
+                  unit="mm"
+                  step={0.1}
+                  min={0}
+                  showStepButtons2
+                  className="flex-1"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <ArrowLeftToLine className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="text-xs text-muted-foreground shrink-0">좌</span>
                 <UnitInput
                   disabled={disabled}
                   value={typingState.paddingLeft}
@@ -381,11 +386,12 @@ export function FrameStyleDialog({
                   step={0.1}
                   min={0}
                   showStepButtons2
-                  className="w-28 absolute top-1 left-1 bg-popover"
+                  className="flex-1"
                 />
-                <div className="size-16 border border-input bg-muted/40 flex items-center justify-center text-sm text-muted-foreground">
-                  여백
-                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <ArrowRightToLine className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="text-xs text-muted-foreground shrink-0">우</span>
                 <UnitInput
                   disabled={disabled}
                   value={typingState.paddingRight}
@@ -394,19 +400,9 @@ export function FrameStyleDialog({
                   step={0.1}
                   min={0}
                   showStepButtons2
-                  className="w-28 absolute bottom-1 right-1 bg-popover"
+                  className="flex-1"
                 />
               </div>
-              <UnitInput
-                disabled={disabled}
-                value={typingState.paddingBottom}
-                onChange={nullableUnitChange((v) => setTypingState((prev) => setFrameTypingField(prev, 'paddingBottom', v !== null ? Math.max(0, v) : null)))}
-                unit="mm"
-                step={0.1}
-                min={0}
-                showStepButtons2
-                className="w-28"
-              />
             </div>
           </div>
 
@@ -414,18 +410,39 @@ export function FrameStyleDialog({
 
           {/* 테두리 두께 — 상/하/좌/우 */}
           <div className="flex flex-col gap-1.5">
-            <div className="flex flex-col items-center gap-1.5">
-              <UnitInput
-                disabled={disabled}
-                value={typingState.borderTopWidth}
-                onChange={nullableUnitChange((v) => setTypingState((prev) => setFrameTypingField(prev, 'borderTopWidth', v !== null ? Math.max(0, v) : null)))}
-                unit="mm"
-                step={0.1}
-                min={0}
-                showStepButtons2
-                className="w-28"
-              />
-              <div className="flex items-center justify-center gap-1.5 relative w-full h-16">
+            <span className="text-sm text-muted-foreground">테두리</span>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="flex items-center gap-2">
+                <BorderTopIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="text-xs text-muted-foreground shrink-0">상</span>
+                <UnitInput
+                  disabled={disabled}
+                  value={typingState.borderTopWidth}
+                  onChange={nullableUnitChange((v) => setTypingState((prev) => setFrameTypingField(prev, 'borderTopWidth', v !== null ? Math.max(0, v) : null)))}
+                  unit="mm"
+                  step={0.1}
+                  min={0}
+                  showStepButtons2
+                  className="flex-1"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <BorderBottomIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="text-xs text-muted-foreground shrink-0">하</span>
+                <UnitInput
+                  disabled={disabled}
+                  value={typingState.borderBottomWidth}
+                  onChange={nullableUnitChange((v) => setTypingState((prev) => setFrameTypingField(prev, 'borderBottomWidth', v !== null ? Math.max(0, v) : null)))}
+                  unit="mm"
+                  step={0.1}
+                  min={0}
+                  showStepButtons2
+                  className="flex-1"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <BorderLeftIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="text-xs text-muted-foreground shrink-0">좌</span>
                 <UnitInput
                   disabled={disabled}
                   value={typingState.borderLeftWidth}
@@ -434,11 +451,12 @@ export function FrameStyleDialog({
                   step={0.1}
                   min={0}
                   showStepButtons2
-                  className="w-28 absolute top-1 left-1 bg-popover"
+                  className="flex-1"
                 />
-                <div className="size-16 border-2 border-dashed border-input bg-muted/40 flex items-center justify-center text-sm text-muted-foreground">
-                  테두리
-                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <BorderRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="text-xs text-muted-foreground shrink-0">우</span>
                 <UnitInput
                   disabled={disabled}
                   value={typingState.borderRightWidth}
@@ -447,19 +465,9 @@ export function FrameStyleDialog({
                   step={0.1}
                   min={0}
                   showStepButtons2
-                  className="w-28 absolute bottom-1 right-1 bg-popover"
+                  className="flex-1"
                 />
               </div>
-              <UnitInput
-                disabled={disabled}
-                value={typingState.borderBottomWidth}
-                onChange={nullableUnitChange((v) => setTypingState((prev) => setFrameTypingField(prev, 'borderBottomWidth', v !== null ? Math.max(0, v) : null)))}
-                unit="mm"
-                step={0.1}
-                min={0}
-                showStepButtons2
-                className="w-28"
-              />
             </div>
           </div>
 
@@ -684,44 +692,6 @@ export function FrameStyleDialog({
               </SelectContent>
             </Select>
           </div>
-
-          {showCrossPage && (
-            <>
-              <div className="flex items-center gap-2">
-                <Layers className="size-3.5 shrink-0 text-muted-foreground" />
-                <span className="text-xs text-muted-foreground w-16 shrink-0">건넌 면</span>
-                <UnitInput
-                  disabled={disabled}
-                  value={localFrameStyle.crossPageCount ?? null}
-                  onChange={nullableUnitChange((v) => setLocalFrameStyle((prev) => ({ ...prev, crossPageCount: v ?? 0 })))}
-                  unit=""
-                  step={1}
-                  min={0}
-                  showStepButtons
-                  className="flex-1"
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-muted-foreground w-16 shrink-0">
-                  {localFrameStyle.position === 'absolute' ? '건넌 폭' : '건넌 단'}
-                </span>
-                <UnitInput
-                  disabled={disabled}
-                  value={(localFrameStyle.position === 'absolute'
-                    ? localFrameStyle.crossPageDestWidthMm
-                    : localFrameStyle.crossPageDestWidth) ?? null}
-                  onChange={nullableUnitChange((v) => setLocalFrameStyle((prev) => prev.position === 'absolute'
-                    ? { ...prev, crossPageDestWidthMm: v ?? 1 }
-                    : { ...prev, crossPageDestWidth: v != null ? Math.max(1, Math.floor(v)) : 1 }))}
-                  unit={localFrameStyle.position === 'absolute' ? 'mm' : ''}
-                  step={1}
-                  min={1}
-                  showStepButtons
-                  className="flex-1"
-                />
-              </div>
-            </>
-          )}
 
           {/* role */}
           <div className="flex items-center gap-2">

@@ -1,6 +1,5 @@
 import * as React from 'react';
 import {
-  LayoutFrameElement,
   TEXT_INLINE_STYLE_FIELDS,
   type EditManager,
   type LayoutElement,
@@ -314,10 +313,7 @@ export const useEditorDialogHandlers = ({
         return;
       }
 
-      const { crossPageCount, crossPageDestWidth, crossPageDestWidthMm, ...frameFields } = partial;
-      const touchesCrossPage = crossPageCount !== undefined
-        || crossPageDestWidth !== undefined
-        || crossPageDestWidthMm !== undefined;
+      const { ...frameFields } = partial;
 
       if (Object.keys(frameFields).length > 0) {
         beginMutationBatch();
@@ -326,20 +322,6 @@ export const useEditorDialogHandlers = ({
         } finally {
           endMutationBatch();
         }
-      }
-
-      if (touchesCrossPage && manager) {
-        const frameIds = selectedLayouts
-          .filter((layout): layout is LayoutFrameElement => layout instanceof LayoutFrameElement && !!layout.id)
-          .map(layout => layout.id!);
-        // 명시적 zIndex 입력은 사용자 값 우선 — 걸침 자동 배치로 덮지 않는다.
-        const placement = partial.zIndex === undefined ? 'front' : 'preserve';
-        const committed = manager.applyCrossPageSpan(
-          frameIds,
-          { crossPageCount, crossPageDestWidth, crossPageDestWidthMm },
-          { placement, positionChanged: partial.position !== undefined },
-        );
-        if (committed) return;
       }
 
       syncPageDataFromElement();

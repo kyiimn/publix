@@ -4155,7 +4155,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 onOpenChange={editorContextMenu.onFrameStyleDialogOpenChange}
                 selectionKey={editorContextMenu.dialogSnapshot.selectionKey}
                 lockupSelected={lockupActions.hasLockupMember}
-                showCrossPage={((editManagerForProvider?.pageEl as unknown as { crossPageSpan?: boolean } | undefined)?.crossPageSpan) === true}
                 isMasterEditing={editingContext.kind === 'master'}
               />
             )}
