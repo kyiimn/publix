@@ -391,7 +391,7 @@ export function TextStylePanel({
         </div>
       </div>
 
-      {/* 글꼴 크기 | 행간 */}
+      {/* 글꼴 크기 | 공백 비율 */}
       <div className="grid grid-cols-2 gap-4">
         <div className="flex items-center gap-2">
           <FieldLabel label="글자크기" />
@@ -418,24 +418,18 @@ export function TextStylePanel({
           />
         </div>
         <div className="flex items-center gap-2">
-          <FieldLabel label="행간" />
+          <FieldLabel label="공백비율" />
           <UnitInput
-            disabled={paragraphStyleDisabled}
-            value={ps.lineGap != null ? lineGapToUi(ps.lineGap, ps.lineGapMode ?? 'ratio', lineGapBaseFontSizeMm) : null}
+            disabled={textStyleDisabled}
+            value={ts.spaceRatio != null ? ts.spaceRatio * 100 : null}
             onChange={(e) => {
-              const raw = e.target.value;
-              if (raw === '') {
-                onParagraphStyleChange({ lineGap: undefined, lineGapMode: undefined });
-                return;
-              }
-              const uiValue = Number(raw);
-              if (Number.isNaN(uiValue)) return;
-              const { lineGap, lineGapMode } = lineGapToStyle(uiValue);
-              onParagraphStyleChange({ lineGap, lineGapMode });
+              const v = Number(e.target.value);
+              onTextStyleChange({ spaceRatio: Number.isNaN(v) ? undefined : Math.max(5, Math.min(100, v)) / 100 });
             }}
-            unit={labels.lineGap}
+            unit="%"
             step={1}
-            maxDecimalDigits={2}
+            min={5}
+            max={100}
             showStepButtons2
             className="flex-1"
           />
@@ -487,41 +481,76 @@ export function TextStylePanel({
 
       <Separator />
 
-      {/* 스타일 — 이텔릭 / 밑줄 / 취소선 / 외곽선 */}
-      <div className="flex items-center gap-2">
-        <FieldLabel label="스타일" />
-        <ButtonGroup className="border">
-          <Button
-            className="py-4 border-0"
-            type="button"
-            disabled={textStyleDisabled}
-            variant={ts.fontStyle === undefined ? 'secondary' : ts.fontStyle === 'italic' ? 'default' : 'outline'}
-            size="sm"
-            onClick={handleFontStyleToggle}
-            aria-label={ts.fontStyle === undefined ? '이텔릭 (선택안함)' : ts.fontStyle === 'normal' ? '보통' : '이텔릭'}
-          >
-            <FormatItalic fontSize="small" />
-          </Button>
-          {DECORATION_TOGGLE_OPTIONS.map((opt) => (
-            <StyleToggleButton
-              key={opt.field}
-              icon={opt.icon}
-              label={opt.label}
-              active={
-                opt.field === 'outline'
-                  ? ts.outline !== undefined ? ts.outline > 0 : undefined
-                  : typeof ts[opt.field] === 'boolean' ? (ts[opt.field] as boolean) : undefined
-              }
-              disabled={textStyleDisabled}
-              size="sm"
+      {/* 스타일 | 색상 */}
+      <div className="grid grid-cols-2 gap-4">
+        <div className="flex items-center gap-2">
+          <FieldLabel label="스타일" />
+          <ButtonGroup className="border">
+            <Button
               className="py-4 border-0"
-              colorValue={ts[opt.colorField]}
-              colorOptions={styleToggleColors}
-              onToggle={() => handleDecorationToggle(opt)}
-              onColorChange={(v: string | undefined) => onTextStyleChange({ [opt.colorField]: v } as PartialTextStyle)}
-            />
-          ))}
-        </ButtonGroup>
+              type="button"
+              disabled={textStyleDisabled}
+              variant={ts.fontStyle === undefined ? 'secondary' : ts.fontStyle === 'italic' ? 'default' : 'outline'}
+              size="sm"
+              onClick={handleFontStyleToggle}
+              aria-label={ts.fontStyle === undefined ? '이텔릭 (선택안함)' : ts.fontStyle === 'normal' ? '보통' : '이텔릭'}
+            >
+              <FormatItalic fontSize="small" />
+            </Button>
+            {DECORATION_TOGGLE_OPTIONS.map((opt) => (
+              <StyleToggleButton
+                key={opt.field}
+                icon={opt.icon}
+                label={opt.label}
+                active={
+                  opt.field === 'outline'
+                    ? ts.outline !== undefined ? ts.outline > 0 : undefined
+                    : typeof ts[opt.field] === 'boolean' ? (ts[opt.field] as boolean) : undefined
+                }
+                disabled={textStyleDisabled}
+                size="sm"
+                className="py-4 border-0"
+                colorValue={ts[opt.colorField]}
+                colorOptions={styleToggleColors}
+                onToggle={() => handleDecorationToggle(opt)}
+                onColorChange={(v: string | undefined) => onTextStyleChange({ [opt.colorField]: v } as PartialTextStyle)}
+              />
+            ))}
+          </ButtonGroup>
+        </div>
+        <div>
+          <div className="flex items-center gap-2">
+            <FieldLabel label="색상" />
+            <Select
+              disabled={textStyleDisabled}
+              value={ts.color ?? NULL_VALUE}
+              onValueChange={handleColorChange}
+            >
+              <SelectTrigger className="flex-1">
+                <SelectValue>
+                  {ts.color ?? '선택안함'}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {showUndefinedOption && <SelectItem value={NULL_VALUE}>선택안함</SelectItem>}
+                {colorOptions.map((opt) => (
+                  <SelectItem key={opt.name} value={opt.name}>
+                    <span className="flex items-center gap-2">
+                      <span
+                        className="inline-block size-3 border border-border"
+                        style={{ backgroundColor: cmykToHex(opt.cyan, opt.magenta, opt.yellow, opt.black) }}
+                      />
+                      {opt.name}
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {fieldErrors?.color && (
+            <p className="text-sm text-destructive pl-7">{fieldErrors.color.join(', ')}</p>
+          )}
+        </div>
       </div>
 
       {/* 정렬 — 가로 / 세로 */}
@@ -561,42 +590,7 @@ export function TextStylePanel({
 
       <Separator />
 
-      {/* 색상 */}
-      <div className="flex items-center gap-2">
-        <FieldLabel label="색상" />
-        <Select
-          disabled={textStyleDisabled}
-          value={ts.color ?? NULL_VALUE}
-          onValueChange={handleColorChange}
-        >
-          <SelectTrigger className="flex-1">
-            <SelectValue>
-              {ts.color ?? '선택안함'}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            {showUndefinedOption && <SelectItem value={NULL_VALUE}>선택안함</SelectItem>}
-            {colorOptions.map((opt) => (
-              <SelectItem key={opt.name} value={opt.name}>
-                <span className="flex items-center gap-2">
-                  <span
-                    className="inline-block size-3 border border-border"
-                    style={{ backgroundColor: cmykToHex(opt.cyan, opt.magenta, opt.yellow, opt.black) }}
-                  />
-                  {opt.name}
-                </span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      {fieldErrors?.color && (
-        <p className="text-sm text-destructive pl-7">{fieldErrors.color.join(', ')}</p>
-      )}
-
-      <Separator />
-
-      {/* 첫 줄 들여쓰기 | 공백 비율 */}
+      {/* 첫 줄 들여쓰기 | 행간 */}
       <div className="grid grid-cols-2 gap-4">
         <div className="flex items-center gap-2">
           <FieldLabel label="들여쓰기" />
@@ -622,18 +616,24 @@ export function TextStylePanel({
           />
         </div>
         <div className="flex items-center gap-2">
-          <FieldLabel label="공백비율" />
+          <FieldLabel label="행간" />
           <UnitInput
-            disabled={textStyleDisabled}
-            value={ts.spaceRatio != null ? ts.spaceRatio * 100 : null}
+            disabled={paragraphStyleDisabled}
+            value={ps.lineGap != null ? lineGapToUi(ps.lineGap, ps.lineGapMode ?? 'ratio', lineGapBaseFontSizeMm) : null}
             onChange={(e) => {
-              const v = Number(e.target.value);
-              onTextStyleChange({ spaceRatio: Number.isNaN(v) ? undefined : Math.max(5, Math.min(100, v)) / 100 });
+              const raw = e.target.value;
+              if (raw === '') {
+                onParagraphStyleChange({ lineGap: undefined, lineGapMode: undefined });
+                return;
+              }
+              const uiValue = Number(raw);
+              if (Number.isNaN(uiValue)) return;
+              const { lineGap, lineGapMode } = lineGapToStyle(uiValue);
+              onParagraphStyleChange({ lineGap, lineGapMode });
             }}
-            unit="%"
+            unit={labels.lineGap}
             step={1}
-            min={5}
-            max={100}
+            maxDecimalDigits={2}
             showStepButtons2
             className="flex-1"
           />
