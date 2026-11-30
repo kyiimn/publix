@@ -164,8 +164,7 @@ function RibbonNumberField({
         className={cn(
           'h-[22px] w-full min-w-0 bg-transparent px-0.5 text-center text-xs outline-none',
           '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none',
-          'disabled:text-muted-foreground',
-          isNull && 'text-muted-foreground',
+          'disabled:pointer-events-none disabled:text-muted-foreground',
         )}
         {...props}
       />
@@ -192,7 +191,7 @@ export function RibbonNumberInput({ className, ...props }: RibbonNumberInputProp
       className={cn(
         'inline-flex h-[22px] items-center overflow-hidden rounded-none border border-input bg-background',
         'focus-within:border-ring focus-within:ring-1 focus-within:ring-ring/50',
-        'has-[:disabled]:bg-muted/40 has-[:disabled]:opacity-60',
+        'has-[:disabled]:bg-muted/40 has-[:disabled]:opacity-60 has-[:disabled]:cursor-not-allowed',
         className,
       )}
     >
@@ -225,7 +224,7 @@ export function RibbonUnitInput({ unit = '', className, ...props }: RibbonUnitIn
       className={cn(
         'inline-flex h-[22px] items-center overflow-hidden rounded-none border border-input bg-background',
         'focus-within:border-ring focus-within:ring-1 focus-within:ring-ring/50',
-        'has-[:disabled]:bg-muted/40 has-[:disabled]:opacity-60',
+        'has-[:disabled]:bg-muted/40 has-[:disabled]:opacity-60 has-[:disabled]:cursor-not-allowed',
         className,
       )}
     >

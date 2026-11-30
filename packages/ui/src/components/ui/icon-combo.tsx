@@ -72,7 +72,7 @@ function IconCombo<T extends string>({
       <PopoverPrimitive.Trigger
         data-slot="icon-combo-trigger"
         className={cn(
-          "inline-flex size-7 items-center justify-center border border-input bg-background hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
+          "inline-flex size-7 items-center justify-center border border-input bg-background hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
           className,
         )}
         disabled={disabled}

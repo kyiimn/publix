@@ -38,7 +38,7 @@ export function RibbonInput({ className, ...props }: RibbonInputProps): React.Re
       className={cn(
         'h-[22px] w-full min-w-0 rounded-none border border-input bg-background px-1 text-xs outline-none',
         'placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring/50',
-        'disabled:pointer-events-none disabled:bg-muted/40 disabled:text-muted-foreground',
+        'disabled:cursor-not-allowed disabled:bg-muted/40 disabled:text-muted-foreground',
         className,
       )}
       {...props}

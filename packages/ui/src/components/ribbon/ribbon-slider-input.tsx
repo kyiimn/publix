@@ -111,7 +111,7 @@ export function RibbonSliderInput({
         className={cn(
           'inline-flex h-[22px] w-12 items-center border border-input bg-background px-0.5 text-xs tabular-nums',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-          'disabled:pointer-events-none disabled:bg-muted/40 disabled:text-muted-foreground disabled:opacity-60',
+          'disabled:cursor-not-allowed disabled:bg-muted/40 disabled:text-muted-foreground disabled:opacity-60',
           className,
         )}
         render={({ ref: triggerRef, ...triggerProps }) => (

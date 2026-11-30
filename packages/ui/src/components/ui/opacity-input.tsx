@@ -41,7 +41,7 @@ function OpacityInput({
         className={cn(
           "inline-flex h-7 w-14 items-center border border-input bg-background px-1.5 text-xs tabular-nums",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          "disabled:pointer-events-none disabled:opacity-50",
+          "disabled:cursor-not-allowed disabled:opacity-50",
           className,
         )}
         disabled={disabled}

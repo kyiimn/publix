@@ -112,7 +112,7 @@ export function RibbonComboBox<T extends string>({
             ? 'inline-flex size-[22px] items-center justify-center border border-input bg-background'
             : 'inline-flex h-[22px] items-center justify-between gap-1 border border-input bg-background px-1 text-xs',
           'hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-          'disabled:pointer-events-none disabled:opacity-50',
+          'disabled:cursor-not-allowed disabled:opacity-50',
           widthClass,
           className,
         )}
@@ -156,7 +156,7 @@ export function RibbonComboBox<T extends string>({
                     disabled={option.disabled === true}
                     className={cn(
                       'flex items-center justify-center px-2 py-1 text-xs transition-colors hover:bg-accent hover:text-accent-foreground',
-                      'disabled:pointer-events-none disabled:opacity-50',
+                      'disabled:cursor-not-allowed disabled:opacity-50',
                       isSelected && 'bg-accent text-accent-foreground',
                     )}
                     onClick={() => handleChange(option.value)}

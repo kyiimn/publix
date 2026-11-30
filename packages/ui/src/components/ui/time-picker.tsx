@@ -57,7 +57,11 @@ export function TimePicker({
   );
 
   return (
-    <div className="flex items-center gap-2" id={id}>
+    <div
+      className="flex items-center gap-2 data-[disabled=true]:cursor-not-allowed data-[disabled=true]:**:pointer-events-none"
+      id={id}
+      data-disabled={disabled || undefined}
+    >
       <Input
         type="number"
         min={0}

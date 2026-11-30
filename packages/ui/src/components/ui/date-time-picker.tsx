@@ -77,7 +77,10 @@ export function DateTimePicker({
   );
 
   return (
-    <div className="flex gap-2">
+    <div
+      className="flex gap-2 data-[disabled=true]:cursor-not-allowed data-[disabled=true]:**:pointer-events-none"
+      data-disabled={disabled || undefined}
+    >
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger
           render={

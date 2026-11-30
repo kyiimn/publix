@@ -59,7 +59,7 @@ export function RibbonButton({
       className={cn(
         'inline-flex size-[22px] shrink-0 cursor-pointer items-center justify-center rounded-none text-foreground',
         'transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-        'disabled:pointer-events-none disabled:opacity-50',
+        'disabled:cursor-not-allowed disabled:opacity-50',
         destructive && 'text-destructive hover:text-destructive',
         className,
       )}
@@ -138,7 +138,7 @@ export function RibbonToggleButton({
       className={cn(
         'inline-flex size-[22px] shrink-0 cursor-pointer items-center justify-center rounded-none',
         'transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-        'disabled:pointer-events-none disabled:opacity-50',
+        'disabled:cursor-not-allowed disabled:opacity-50',
         active === true && 'bg-[color-mix(in_oklab,var(--muted),black_15%)] text-foreground',
         active === false && 'text-foreground hover:bg-muted',
         active === undefined && 'bg-secondary text-secondary-foreground hover:bg-secondary/70',

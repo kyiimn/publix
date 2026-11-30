@@ -79,7 +79,7 @@ export function RibbonRadioItem({ value, disabled, children, className }: Ribbon
         'border border-border transition-colors outline-none select-none',
         'hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring',
         'data-checked:bg-[color-mix(in_oklab,var(--muted),black_15%)] data-checked:text-foreground',
-        'disabled:pointer-events-none disabled:opacity-50',
+        'disabled:cursor-not-allowed disabled:opacity-50',
         className,
       )}
     >

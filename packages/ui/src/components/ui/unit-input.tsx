@@ -183,7 +183,7 @@ function UnitInput({
         showStepButtons ? '' : 'h-8',
         showStepButtons2 ? '' : 'h-8',
         'shadow-none hover:bg-muted overflow-hidden transition-colors',
-        'data-[disabled=true]:bg-input/25 data-[disabled=true]:pointer-events-none',
+        'data-[disabled=true]:bg-input/25 data-[disabled=true]:cursor-not-allowed data-[disabled=true]:**:pointer-events-none',
         variant === 'compact' && [
           'h-7 text-xs',
           '**:data-[slot=input-group-addon]:py-0.5 **:data-[slot=input-group-addon]:px-1 **:data-[slot=input-group-addon]:text-[10px]',
@@ -216,7 +216,6 @@ function UnitInput({
         disabled={disabled}
         className={cn(
           'text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none disabled:bg-transparent',
-          isNull && 'text-muted-foreground',
           variant === 'compact' && 'text-xs h-7 py-0 px-0!',
         )}
       />
