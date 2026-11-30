@@ -37,7 +37,15 @@ import {
   ArrowLeftToLine,
   ArrowRightToLine,
 } from 'lucide-react';
-import { BorderTopIcon, BorderRightIcon, BorderBottomIcon, BorderLeftIcon } from '../../icons';
+import {
+  BorderTopIcon,
+  BorderRightIcon,
+  BorderBottomIcon,
+  BorderLeftIcon,
+  BorderStyleSolidIcon,
+  BorderStyleDottedIcon,
+  BorderStyleDashedIcon,
+} from '../../icons';
 
 const NULL_VALUE = '__null__';
 
@@ -85,6 +93,62 @@ const BOX_BORDER_STYLE_OPTIONS: ReadonlyArray<{ value: FrameBorderStyle; label: 
   { value: 'dotted', label: '점선' },
   { value: 'dashed', label: '파선' },
 ];
+
+const STYLE_ICON_MAP: Record<FrameBorderStyle, React.FC<React.SVGProps<SVGSVGElement>>> = {
+  solid: BorderStyleSolidIcon,
+  dotted: BorderStyleDottedIcon,
+  dashed: BorderStyleDashedIcon,
+};
+
+type SideIcon = React.ComponentType<{ className?: string }>;
+
+const PADDING_SIDES: ReadonlyArray<{
+  key: 'paddingTop' | 'paddingBottom' | 'paddingLeft' | 'paddingRight';
+  label: string;
+  Icon: SideIcon;
+}> = [
+    { key: 'paddingTop', label: '상', Icon: ArrowUpToLine },
+    { key: 'paddingBottom', label: '하', Icon: ArrowDownToLine },
+    { key: 'paddingLeft', label: '좌', Icon: ArrowLeftToLine },
+    { key: 'paddingRight', label: '우', Icon: ArrowRightToLine },
+  ];
+
+const BORDER_SIDES: ReadonlyArray<{
+  key: 'borderTopWidth' | 'borderBottomWidth' | 'borderLeftWidth' | 'borderRightWidth';
+  label: string;
+  Icon: SideIcon;
+}> = [
+    { key: 'borderTopWidth', label: '상', Icon: BorderTopIcon },
+    { key: 'borderBottomWidth', label: '하', Icon: BorderBottomIcon },
+    { key: 'borderLeftWidth', label: '좌', Icon: BorderLeftIcon },
+    { key: 'borderRightWidth', label: '우', Icon: BorderRightIcon },
+  ];
+
+const CORNER_RADIUS_FIELDS: ReadonlyArray<{ corner: 'tl' | 'tr' | 'bl' | 'br'; label: string }> = [
+  { corner: 'tl', label: '좌상' },
+  { corner: 'tr', label: '우상' },
+  { corner: 'bl', label: '좌하' },
+  { corner: 'br', label: '우하' },
+];
+
+type ColorSwatchLabelProps = {
+  name: string;
+  colorOptions: ColorOption[];
+};
+
+const ColorSwatchLabel = ({ name, colorOptions }: ColorSwatchLabelProps): React.ReactElement => {
+  const matched = colorOptions.find((c) => c.name === name);
+  if (!matched) return <span className="truncate">{name}</span>;
+  return (
+    <span className="flex items-center gap-1.5 min-w-0">
+      <span
+        className="inline-block size-3 shrink-0 border border-border"
+        style={{ backgroundColor: cmykToHex(matched.cyan, matched.magenta, matched.yellow, matched.black) }}
+      />
+      <span className="truncate">{matched.name}</span>
+    </span>
+  );
+};
 
 /**
  * `UnitInput`의 `onChange`를 number|null 핸들러로 변환한다.
@@ -240,7 +304,7 @@ export function FrameStyleDialog({
   const [localFrameStyle, setLocalFrameStyle] = React.useState<PartialFrameStyle>(() => ({ ...frameStyleProp ?? {} }));
   // 모서리 둥글기 일괄/개별 편집 상태
   const [radiusBulk, setRadiusBulk] = React.useState<boolean>(true);
-  const [radiusValue, setRadiusValue] = React.useState<number | null>(null);
+  const [radiusValue, setRadiusValue] = React.useState<number | null>(0);
 
   const prevOpenRef = React.useRef(open);
   const prevKeyRef = React.useRef(selectionKey);
@@ -265,7 +329,7 @@ export function FrameStyleDialog({
       setRadiusValue(null);
     } else {
       setRadiusBulk(true);
-      setRadiusValue(null);
+      setRadiusValue(0);
     }
   }, [open, selectionKey, frameStyleProp]);
 
@@ -336,532 +400,504 @@ export function FrameStyleDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} modal>
-      <DialogContent className="max-w-72 max-h-[80vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-3xl max-h-[80vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex flex-row gap-2 items-center">
             프레임 속성
           </DialogTitle>
         </DialogHeader>
         <div className="flex flex-col gap-3">
-          {/* 여백 (padding) — 상/하/좌/우 */}
-          <div className="flex flex-col gap-1.5">
-            <span className="text-sm text-muted-foreground">여백</span>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="flex items-center gap-2">
-                <ArrowUpToLine className="size-3.5 shrink-0 text-muted-foreground" />
-                <span className="text-xs text-muted-foreground shrink-0">상</span>
-                <UnitInput
-                  disabled={disabled}
-                  value={typingState.paddingTop}
-                  onChange={nullableUnitChange((v) => setTypingState((prev) => setFrameTypingField(prev, 'paddingTop', v !== null ? Math.max(0, v) : null)))}
-                  unit="mm"
-                  step={0.1}
-                  min={0}
-                  showStepButtons2
-                  className="flex-1"
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                <ArrowDownToLine className="size-3.5 shrink-0 text-muted-foreground" />
-                <span className="text-xs text-muted-foreground shrink-0">하</span>
-                <UnitInput
-                  disabled={disabled}
-                  value={typingState.paddingBottom}
-                  onChange={nullableUnitChange((v) => setTypingState((prev) => setFrameTypingField(prev, 'paddingBottom', v !== null ? Math.max(0, v) : null)))}
-                  unit="mm"
-                  step={0.1}
-                  min={0}
-                  showStepButtons2
-                  className="flex-1"
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                <ArrowLeftToLine className="size-3.5 shrink-0 text-muted-foreground" />
-                <span className="text-xs text-muted-foreground shrink-0">좌</span>
-                <UnitInput
-                  disabled={disabled}
-                  value={typingState.paddingLeft}
-                  onChange={nullableUnitChange((v) => setTypingState((prev) => setFrameTypingField(prev, 'paddingLeft', v !== null ? Math.max(0, v) : null)))}
-                  unit="mm"
-                  step={0.1}
-                  min={0}
-                  showStepButtons2
-                  className="flex-1"
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                <ArrowRightToLine className="size-3.5 shrink-0 text-muted-foreground" />
-                <span className="text-xs text-muted-foreground shrink-0">우</span>
-                <UnitInput
-                  disabled={disabled}
-                  value={typingState.paddingRight}
-                  onChange={nullableUnitChange((v) => setTypingState((prev) => setFrameTypingField(prev, 'paddingRight', v !== null ? Math.max(0, v) : null)))}
-                  unit="mm"
-                  step={0.1}
-                  min={0}
-                  showStepButtons2
-                  className="flex-1"
-                />
-              </div>
+          {/* ── 여백 (padding) ── */}
+          <div className="flex flex-col gap-2">
+            <h4 className="text-xs font-semibold text-foreground">여백</h4>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-2">
+              {PADDING_SIDES.map(({ key, label, Icon }) => (
+                <div key={key} className="flex items-center gap-2 min-w-0">
+                  <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">{label}</span>
+                  <UnitInput
+                    disabled={disabled}
+                    value={typingState[key]}
+                    onChange={nullableUnitChange((v) =>
+                      setTypingState((prev) => setFrameTypingField(prev, key, v !== null ? Math.max(0, v) : null)),
+                    )}
+                    unit="mm"
+                    step={0.1}
+                    min={0}
+                    showStepButtons2
+                    className="flex-1 min-w-0"
+                  />
+                </div>
+              ))}
             </div>
           </div>
 
           <Separator />
 
-          {/* 테두리 두께 — 상/하/좌/우 */}
-          <div className="flex flex-col gap-1.5">
-            <span className="text-sm text-muted-foreground">테두리</span>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="flex items-center gap-2">
-                <BorderTopIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                <span className="text-xs text-muted-foreground shrink-0">상</span>
-                <UnitInput
+          {/* ── 테두리 (border) ── */}
+          <div className="flex flex-col gap-4">
+            <h4 className="text-xs font-semibold text-foreground">테두리</h4>
+            {/* 1행: 두께 (상/하/좌/우) */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-2">
+              {BORDER_SIDES.map(({ key, label, Icon }) => (
+                <div key={key} className="flex items-center gap-2 min-w-0">
+                  <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">{label}</span>
+                  <UnitInput
+                    disabled={disabled}
+                    value={typingState[key]}
+                    onChange={nullableUnitChange((v) =>
+                      setTypingState((prev) => setFrameTypingField(prev, key, v !== null ? Math.max(0, v) : null)),
+                    )}
+                    unit="mm"
+                    step={0.1}
+                    min={0}
+                    showStepButtons2
+                    className="flex-1 min-w-0"
+                  />
+                </div>
+              ))}
+            </div>
+
+            {/* 2행: 스타일 | 색상 */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <LineStyle className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">스타일</span>
+                <Select
                   disabled={disabled}
-                  value={typingState.borderTopWidth}
-                  onChange={nullableUnitChange((v) => setTypingState((prev) => setFrameTypingField(prev, 'borderTopWidth', v !== null ? Math.max(0, v) : null)))}
-                  unit="mm"
-                  step={0.1}
-                  min={0}
-                  showStepButtons2
-                  className="flex-1"
-                />
+                  value={localFrameStyle.borderStyle ?? 'solid'}
+                  onValueChange={(value) => {
+                    setLocalFrameStyle((prev) => ({ ...prev, borderStyle: value as FrameBorderStyle }));
+                  }}
+                >
+                  <SelectTrigger className="flex-1 min-w-0">
+                    <SelectValue>
+                      {(() => {
+                        const current = localFrameStyle.borderStyle ?? 'solid';
+                        const Icon = STYLE_ICON_MAP[current] ?? BorderStyleSolidIcon;
+                        const label = BOX_BORDER_STYLE_OPTIONS.find((o) => o.value === current)?.label ?? '실선';
+                        return (
+                          <span className="flex items-center gap-1.5 min-w-0">
+                            <Icon width={14} height={14} className="shrink-0" />
+                            <span className="truncate">{label}</span>
+                          </span>
+                        );
+                      })()}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {BOX_BORDER_STYLE_OPTIONS.map((option) => {
+                      const Icon = STYLE_ICON_MAP[option.value] ?? BorderStyleSolidIcon;
+                      return (
+                        <SelectItem key={option.value} value={option.value}>
+                          <span className="flex items-center gap-1.5">
+                            <Icon width={14} height={14} className="shrink-0" />
+                            <span>{option.label}</span>
+                          </span>
+                        </SelectItem>
+                      );
+                    })}
+                  </SelectContent>
+                </Select>
               </div>
-              <div className="flex items-center gap-2">
-                <BorderBottomIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                <span className="text-xs text-muted-foreground shrink-0">하</span>
-                <UnitInput
+
+              <div className="flex items-center gap-2 min-w-0">
+                <Palette className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">색상</span>
+                <Select
                   disabled={disabled}
-                  value={typingState.borderBottomWidth}
-                  onChange={nullableUnitChange((v) => setTypingState((prev) => setFrameTypingField(prev, 'borderBottomWidth', v !== null ? Math.max(0, v) : null)))}
-                  unit="mm"
-                  step={0.1}
-                  min={0}
-                  showStepButtons2
-                  className="flex-1"
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                <BorderLeftIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                <span className="text-xs text-muted-foreground shrink-0">좌</span>
-                <UnitInput
-                  disabled={disabled}
-                  value={typingState.borderLeftWidth}
-                  onChange={nullableUnitChange((v) => setTypingState((prev) => setFrameTypingField(prev, 'borderLeftWidth', v !== null ? Math.max(0, v) : null)))}
-                  unit="mm"
-                  step={0.1}
-                  min={0}
-                  showStepButtons2
-                  className="flex-1"
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                <BorderRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                <span className="text-xs text-muted-foreground shrink-0">우</span>
-                <UnitInput
-                  disabled={disabled}
-                  value={typingState.borderRightWidth}
-                  onChange={nullableUnitChange((v) => setTypingState((prev) => setFrameTypingField(prev, 'borderRightWidth', v !== null ? Math.max(0, v) : null)))}
-                  unit="mm"
-                  step={0.1}
-                  min={0}
-                  showStepButtons2
-                  className="flex-1"
-                />
+                  value={localFrameStyle.borderColor ?? NULL_VALUE}
+                  onValueChange={(value) => {
+                    setLocalFrameStyle((prev) => ({
+                      ...prev,
+                      borderColor: value === NULL_VALUE ? undefined : (value as string | undefined),
+                    }));
+                  }}
+                >
+                  <SelectTrigger className="flex-1 min-w-0">
+                    <SelectValue>
+                      {localFrameStyle.borderColor ? (
+                        <ColorSwatchLabel name={localFrameStyle.borderColor} colorOptions={colorOptions} />
+                      ) : (
+                        '없음'
+                      )}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NULL_VALUE}>없음</SelectItem>
+                    {colorOptions.map((opt) => (
+                      <SelectItem key={opt.name} value={opt.name}>
+                        <ColorSwatchLabel name={opt.name} colorOptions={colorOptions} />
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
-          </div>
 
-          {/* 테두리 스타일 */}
-          <div className="flex items-center gap-2">
-            <LineStyle className="size-3.5 shrink-0 text-muted-foreground" />
-            <span className="text-xs text-muted-foreground w-16 shrink-0">스타일</span>
-            <Select
-              disabled={disabled}
-              value={localFrameStyle.borderStyle ?? 'solid'}
-              onValueChange={(value) => {
-                setLocalFrameStyle((prev) => ({ ...prev, borderStyle: value as FrameBorderStyle }));
-              }}
-            >
-              <SelectTrigger className="flex-1">
-                <SelectValue>
-                  {localFrameStyle.borderStyle != null
-                    ? (BOX_BORDER_STYLE_OPTIONS.find((o) => o.value === localFrameStyle.borderStyle)?.label ?? '실선')
-                    : '실선'}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {BOX_BORDER_STYLE_OPTIONS.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+            {/* 3행: 모서리 둥글기 */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-center gap-.5 min-w-0">
+                  <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">모서리</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    disabled={disabled}
+                    onClick={() => {
+                      if (!radiusBulk) {
+                        setRadiusValue(toBulkRadius(localFrameStyle.borderRadius));
+                      }
+                      setRadiusBulk(!radiusBulk);
+                    }}
+                    title={radiusBulk ? '모서리별 편집' : '일괄 편집'}
+                  >
+                    {radiusBulk ? <Unlink2 className="size-3.5" /> : <Link2 className="size-3.5" />}
+                  </Button>
+                </div>
+                {radiusBulk ? (
+                  <UnitInput
+                    disabled={disabled}
+                    value={radiusValue}
+                    onChange={nullableUnitChange((v) => {
+                      const next = v === null ? 0 : Math.max(0, v);
+                      setRadiusValue(v === null ? null : next);
+                      setLocalFrameStyle((prev) => ({
+                        ...prev,
+                        borderRadius: next === 0 ? undefined : next,
+                      }));
+                    })}
+                    unit="mm"
+                    step={0.5}
+                    min={0}
+                    showStepButtons2
+                    className="flex-1 min-w-0"
+                  />
+                ) : (
+                  <span className="text-xs text-muted-foreground/70 flex-1 truncate">모서리별 편집 중</span>
+                )}
+              </div>
 
-          {/* 테두리 색상 */}
-          <div className="flex items-center gap-2">
-            <Palette className="size-3.5 shrink-0 text-muted-foreground" />
-            <span className="text-xs text-muted-foreground w-16 shrink-0">색상</span>
-            <Select
-              disabled={disabled}
-              value={localFrameStyle.borderColor ?? NULL_VALUE}
-              onValueChange={(value) => {
-                setLocalFrameStyle((prev) => ({ ...prev, borderColor: value === NULL_VALUE ? undefined : (value as string | undefined) }));
-              }}
-            >
-              <SelectTrigger className="flex-1">
-                <SelectValue>
-                  {localFrameStyle.borderColor ?? '없음'}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NULL_VALUE}>없음</SelectItem>
-                {colorOptions.map((opt) => (
-                  <SelectItem key={opt.name} value={opt.name}>
-                    <span className="flex items-center gap-2">
-                      <span
-                        className="inline-block size-3 border border-border"
-                        style={{ backgroundColor: cmykToHex(opt.cyan, opt.magenta, opt.yellow, opt.black) }}
+              {!radiusBulk && (
+                <div className="sm:col-span-3 grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-2 pt-1">
+                  {CORNER_RADIUS_FIELDS.map(({ corner, label }) => (
+                    <div key={corner} className="flex items-center gap-2 min-w-0">
+                      <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">{label}</span>
+                      <UnitInput
+                        disabled={disabled}
+                        id={`corner-radius-${corner}`}
+                        value={unpackBorderRadius(localFrameStyle.borderRadius)[corner]}
+                        onChange={nullableUnitChange((v) => {
+                          const next = v === null ? 0 : Math.max(0, v);
+                          setLocalFrameStyle((prev) => ({
+                            ...prev,
+                            borderRadius: setCornerRadius(prev.borderRadius, corner, next),
+                          }));
+                        })}
+                        unit="mm"
+                        step={0.5}
+                        min={0}
+                        showStepButtons2
+                        className="flex-1 min-w-0"
                       />
-                      {opt.name}
-                    </span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
-          {/* 모서리 둥글기 */}
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground shrink-0">모서리 둥글기</span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                disabled={disabled}
-                onClick={() => {
-                  if (!radiusBulk) {
-                    setRadiusValue(toBulkRadius(localFrameStyle.borderRadius));
-                  }
-                  setRadiusBulk(!radiusBulk);
-                }}
-                title={radiusBulk ? '모서리별 편집' : '일괄 편집'}
-              >
-                {radiusBulk ? <Unlink2 className="size-3.5" /> : <Link2 className="size-3.5" />}
-              </Button>
-            </div>
-            {radiusBulk ? (
-              <UnitInput
-                disabled={disabled}
-                value={radiusValue}
-                onChange={nullableUnitChange((v) => {
-                  const next = v === null ? 0 : Math.max(0, v);
-                  setRadiusValue(v === null ? null : next);
-                  setLocalFrameStyle((prev) => ({
-                    ...prev,
-                    borderRadius: next === 0 ? undefined : next,
-                  }));
-                })}
-                unit="mm"
-                step={0.5}
-                min={0}
-                showStepButtons2
-                className="w-28"
-              />
-            ) : (
-              <div className="grid grid-cols-2 gap-1.5">
-                {(
-                  [
-                    ['tl', '좌상'],
-                    ['tr', '우상'],
-                    ['bl', '좌하'],
-                    ['br', '우하'],
-                  ] as const
-                ).map(([corner, label]) => (
-                  <div key={corner} className="flex flex-col gap-0.5">
-                    <span className="text-[10px] text-muted-foreground">{label}</span>
-                    <UnitInput
-                      disabled={disabled}
-                      id={`corner-radius-${corner}`}
-                      value={unpackBorderRadius(localFrameStyle.borderRadius)[corner]}
-                      onChange={nullableUnitChange((v) => {
-                        const next = v === null ? 0 : Math.max(0, v);
-                        setLocalFrameStyle((prev) => ({
-                          ...prev,
-                          borderRadius: setCornerRadius(prev.borderRadius, corner, next),
-                        }));
-                      })}
-                      unit="mm"
-                      step={0.5}
-                      min={0}
-                      showStepButtons2
-                      className="w-full"
-                    />
-                  </div>
-                ))}
+          <Separator />
+
+          {/* ── 배경 ── */}
+          <div className="flex flex-col gap-2">
+            <h4 className="text-xs font-semibold text-foreground">배경</h4>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Palette className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">배경색</span>
+                <Select
+                  disabled={disabled}
+                  value={localFrameStyle.backgroundColor ?? NULL_VALUE}
+                  onValueChange={(value) => {
+                    setLocalFrameStyle((prev) => ({
+                      ...prev,
+                      backgroundColor: value === NULL_VALUE ? undefined : (value as string | undefined),
+                    }));
+                  }}
+                >
+                  <SelectTrigger className="flex-1 min-w-0">
+                    <SelectValue>
+                      {localFrameStyle.backgroundColor ? (
+                        <ColorSwatchLabel name={localFrameStyle.backgroundColor} colorOptions={colorOptions} />
+                      ) : (
+                        '없음'
+                      )}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NULL_VALUE}>없음</SelectItem>
+                    {colorOptions.map((opt) => (
+                      <SelectItem key={opt.name} value={opt.name}>
+                        <ColorSwatchLabel name={opt.name} colorOptions={colorOptions} />
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
-            )}
-          </div>
 
-          <Separator />
-
-          {/* 배경색 */}
-          <div className="flex items-center gap-2">
-            <Palette className="size-3.5 shrink-0 text-muted-foreground" />
-            <span className="text-xs text-muted-foreground w-16 shrink-0">배경</span>
-            <Select
-              disabled={disabled}
-              value={localFrameStyle.backgroundColor ?? NULL_VALUE}
-              onValueChange={(value) => {
-                setLocalFrameStyle((prev) => ({ ...prev, backgroundColor: value === NULL_VALUE ? undefined : (value as string | undefined) }));
-              }}
-            >
-              <SelectTrigger className="flex-1">
-                <SelectValue>
-                  {localFrameStyle.backgroundColor ?? '없음'}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NULL_VALUE}>없음</SelectItem>
-                {colorOptions.map((opt) => (
-                  <SelectItem key={opt.name} value={opt.name}>
-                    <span className="flex items-center gap-2">
-                      <span
-                        className="inline-block size-3 border border-border"
-                        style={{ backgroundColor: cmykToHex(opt.cyan, opt.magenta, opt.yellow, opt.black) }}
-                      />
-                      {opt.name}
-                    </span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {/* 배경색 투명도 */}
-          <div className="flex items-center gap-2">
-            <Droplet className="size-3.5 shrink-0 text-muted-foreground" />
-            <span className="text-xs text-muted-foreground w-16 shrink-0">배경 투명도</span>
-            <Slider
-              disabled={disabled}
-              className="flex-1"
-              min={0}
-              max={100}
-              step={1}
-              value={[Math.round((localFrameStyle.backgroundOpacity ?? 1) * 100)]}
-              onValueChange={(value) => {
-                const pct = Array.isArray(value) ? value[0] : value;
-                if (pct == null) return;
-                setLocalFrameStyle((prev) => ({ ...prev, backgroundOpacity: pct / 100 }));
-              }}
-            />
-            <span className="text-xs tabular-nums w-9 text-right shrink-0">
-              {Math.round((localFrameStyle.backgroundOpacity ?? 1) * 100)}%
-            </span>
-          </div>
-
-          <Separator />
-
-          {/* position */}
-          <div className="flex items-center gap-2">
-            <AlignVerticalJustifyCenter className="size-3.5 shrink-0 text-muted-foreground" />
-            <span className="text-xs text-muted-foreground w-16 shrink-0">위치 모드</span>
-            <Select
-              disabled={disabled}
-              value={localFrameStyle.position ?? NULL_VALUE}
-              onValueChange={(value) => {
-                setLocalFrameStyle((prev) => ({ ...prev, position: (value === NULL_VALUE ? undefined : value) as FramePosition | undefined }));
-              }}
-            >
-              <SelectTrigger className="flex-1">
-                <SelectValue>
-                  {localFrameStyle.position != null
-                    ? (BOX_POSITION_OPTIONS.find((o) => o.value === localFrameStyle.position)?.label ?? '정적 (컬럼 기반)')
-                    : '선택안함'}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {showNullOption && <SelectItem value={NULL_VALUE}>선택안함</SelectItem>}
-                {BOX_POSITION_OPTIONS.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {/* role */}
-          <div className="flex items-center gap-2">
-            <Tag className="size-3.5 shrink-0 text-muted-foreground" />
-            <span className="text-xs text-muted-foreground w-16 shrink-0">역할</span>
-            <Select
-              disabled={disabled}
-              value={localFrameStyle.role ?? NULL_VALUE}
-              onValueChange={(value) => {
-                setLocalFrameStyle((prev) => ({ ...prev, role: value === NULL_VALUE ? undefined : (value as FrameRole | undefined) }));
-              }}
-            >
-              <SelectTrigger className="flex-1">
-                <SelectValue>
-                  {localFrameStyle.role != null
-                    ? (getRoleOptions(contentType, editorRole).find((o) => o.value === localFrameStyle.role)?.label ?? '없음')
-                    : '선택안함'}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NULL_VALUE}>선택안함</SelectItem>
-                {getRoleOptions(contentType, editorRole).map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {/* zIndex */}
-          <div className="flex items-center gap-2">
-            <Layers className="size-3.5 shrink-0 text-muted-foreground" />
-            <span className="text-xs text-muted-foreground w-16 shrink-0">겹침순서</span>
-            <UnitInput
-              disabled={disabled}
-              value={typingState.zIndex}
-              onChange={nullableUnitChange((v) => setTypingState((prev) => setFrameTypingField(prev, 'zIndex', v !== null ? Math.max(0, Math.min(v, Z_INDEX_MAX_LAYOUT)) : null)))}
-              unit=""
-              step={1}
-              min={0}
-              max={Z_INDEX_MAX_LAYOUT}
-              showStepButtons
-              className="flex-1"
-            />
-          </div>
-          {isMasterEditing && (
-            <div className="flex items-center gap-2">
-              <Layers className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="text-xs text-muted-foreground w-16 shrink-0">마스터 레이어</span>
-              <Select
-                disabled={disabled}
-                value={localFrameStyle.masterLayer ?? NULL_VALUE}
-                onValueChange={(value) => {
-                  setLocalFrameStyle((prev) => ({
-                    ...prev,
-                    masterLayer: value === NULL_VALUE ? undefined : (value as 'underlay' | 'overlay'),
-                  }));
-                }}
-              >
-                <SelectTrigger className="flex-1">
-                  <SelectValue>
-                    {localFrameStyle.masterLayer === 'overlay'
-                      ? '전면 (일반 프레임 위)'
-                      : localFrameStyle.masterLayer === 'underlay'
-                        ? '바탕 (일반 프레임 뒤)'
-                        : '선택안함'}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {showNullOption && <SelectItem value={NULL_VALUE}>선택안함</SelectItem>}
-                  <SelectItem value="underlay">바탕 (일반 프레임 뒤)</SelectItem>
-                  <SelectItem value="overlay">전면 (일반 프레임 위)</SelectItem>
-                </SelectContent>
-              </Select>
+              <div className="sm:col-span-2 flex items-center gap-2 min-w-0">
+                <Droplet className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">배경 투명도</span>
+                <Slider
+                  disabled={disabled}
+                  className="flex-1"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={[Math.round((localFrameStyle.backgroundOpacity ?? 1) * 100)]}
+                  onValueChange={(value) => {
+                    const pct = Array.isArray(value) ? value[0] : value;
+                    if (pct == null) return;
+                    setLocalFrameStyle((prev) => ({ ...prev, backgroundOpacity: pct / 100 }));
+                  }}
+                />
+                <span className="text-xs tabular-nums w-9 text-right shrink-0">
+                  {Math.round((localFrameStyle.backgroundOpacity ?? 1) * 100)}%
+                </span>
+              </div>
             </div>
-          )}
-          {isMasterEditing && (
-            <div className="flex items-center gap-2">
-              <Layers className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="text-xs text-muted-foreground w-16 shrink-0">해제 허용</span>
-              <Select
-                disabled={disabled || localFrameStyle.primaryFlow !== undefined}
-                value={
-                  localFrameStyle.primaryFlow !== undefined
-                    ? 'true'
-                    : localFrameStyle.allowMasterOverride === undefined
-                      ? NULL_VALUE
-                      : localFrameStyle.allowMasterOverride
-                        ? 'true'
-                        : 'false'
-                }
-                onValueChange={(value) => {
-                  setLocalFrameStyle((prev) => ({
-                    ...prev,
-                    allowMasterOverride: value === NULL_VALUE ? undefined : value === 'true',
-                  }));
-                }}
-              >
-                <SelectTrigger className="flex-1">
-                  <SelectValue>
-                    {localFrameStyle.primaryFlow !== undefined
-                      ? '허용 (기본 흐름 고정)'
-                      : localFrameStyle.allowMasterOverride === false
-                        ? '차단 (페이지에서 해제 불가)'
-                        : localFrameStyle.allowMasterOverride === true
-                          ? '허용 (기본)'
+          </div>
+
+          <Separator />
+
+          {/* ── 배치 및 속성 ── */}
+          <div className="flex flex-col gap-2">
+            <h4 className="text-xs font-semibold text-foreground">배치 및 속성</h4>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <AlignVerticalJustifyCenter className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">위치 모드</span>
+                <Select
+                  disabled={disabled}
+                  value={localFrameStyle.position ?? NULL_VALUE}
+                  onValueChange={(value) => {
+                    setLocalFrameStyle((prev) => ({
+                      ...prev,
+                      position: (value === NULL_VALUE ? undefined : value) as FramePosition | undefined,
+                    }));
+                  }}
+                >
+                  <SelectTrigger className="flex-1 min-w-0">
+                    <SelectValue>
+                      <span className="truncate">
+                        {localFrameStyle.position != null
+                          ? (BOX_POSITION_OPTIONS.find((o) => o.value === localFrameStyle.position)?.label ?? '정적 (컬럼 기반)')
                           : '선택안함'}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {showNullOption && <SelectItem value={NULL_VALUE}>선택안함</SelectItem>}
-                  <SelectItem value="true">허용 (기본)</SelectItem>
-                  <SelectItem value="false">차단 (페이지에서 해제 불가)</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-          {isMasterEditing && frameCount === 1 && (contentType === 'text-frame' || contentType === 'image') && (
-            <div className="flex items-center gap-2">
-              <Tag className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="text-xs text-muted-foreground w-16 shrink-0">기본 흐름</span>
-              <Select
-                disabled={disabled}
-                value={localFrameStyle.primaryFlow ?? NULL_VALUE}
-                onValueChange={(value) => {
-                  const nextFlow = value === NULL_VALUE ? undefined : (value as 'text' | 'image');
-                  setLocalFrameStyle((prev) => ({
-                    ...prev,
-                    primaryFlow: nextFlow,
-                    ...(nextFlow !== undefined && { allowMasterOverride: true }),
-                  }));
-                }}
-              >
-                <SelectTrigger className="flex-1">
-                  <SelectValue>
-                    {localFrameStyle.primaryFlow === 'text'
-                      ? '기본 텍스트 (P·T)'
-                      : localFrameStyle.primaryFlow === 'image'
-                        ? '기본 이미지 (P·I)'
-                        : '없음'}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NULL_VALUE}>없음</SelectItem>
-                  {contentType === 'text-frame' && (
-                    <SelectItem value="text">기본 텍스트 (P·T)</SelectItem>
+                      </span>
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {showNullOption && <SelectItem value={NULL_VALUE}>선택안함</SelectItem>}
+                    {BOX_POSITION_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="flex items-center gap-2 min-w-0">
+                <Tag className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">역할</span>
+                <Select
+                  disabled={disabled}
+                  value={localFrameStyle.role ?? NULL_VALUE}
+                  onValueChange={(value) => {
+                    setLocalFrameStyle((prev) => ({
+                      ...prev,
+                      role: value === NULL_VALUE ? undefined : (value as FrameRole | undefined),
+                    }));
+                  }}
+                >
+                  <SelectTrigger className="flex-1 min-w-0">
+                    <SelectValue>
+                      <span className="truncate">
+                        {localFrameStyle.role != null
+                          ? (getRoleOptions(contentType, editorRole).find((o) => o.value === localFrameStyle.role)?.label ?? '없음')
+                          : '선택안함'}
+                      </span>
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NULL_VALUE}>선택안함</SelectItem>
+                    {getRoleOptions(contentType, editorRole).map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="flex items-center gap-2 min-w-0">
+                <Layers className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">겹침순서</span>
+                <UnitInput
+                  disabled={disabled}
+                  value={typingState.zIndex}
+                  onChange={nullableUnitChange((v) =>
+                    setTypingState((prev) =>
+                      setFrameTypingField(prev, 'zIndex', v !== null ? Math.max(0, Math.min(v, Z_INDEX_MAX_LAYOUT)) : null),
+                    ),
                   )}
-                  {contentType === 'image' && (
-                    <SelectItem value="image">기본 이미지 (P·I)</SelectItem>
-                  )}
-                </SelectContent>
-              </Select>
+                  unit=""
+                  step={1}
+                  min={0}
+                  max={Z_INDEX_MAX_LAYOUT}
+                  showStepButtons2
+                  className="flex-1 min-w-0"
+                />
+              </div>
+
+              {isMasterEditing && (
+                <div className="flex items-center gap-2 min-w-0">
+                  <Layers className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">마스터 레이어</span>
+                  <Select
+                    disabled={disabled}
+                    value={localFrameStyle.masterLayer ?? NULL_VALUE}
+                    onValueChange={(value) => {
+                      setLocalFrameStyle((prev) => ({
+                        ...prev,
+                        masterLayer: value === NULL_VALUE ? undefined : (value as 'underlay' | 'overlay'),
+                      }));
+                    }}
+                  >
+                    <SelectTrigger className="flex-1 min-w-0">
+                      <SelectValue>
+                        <span className="truncate">
+                          {localFrameStyle.masterLayer === 'overlay'
+                            ? '전면 (일반 프레임 위)'
+                            : localFrameStyle.masterLayer === 'underlay'
+                              ? '바탕 (일반 프레임 뒤)'
+                              : '선택안함'}
+                        </span>
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {showNullOption && <SelectItem value={NULL_VALUE}>선택안함</SelectItem>}
+                      <SelectItem value="underlay">바탕 (일반 프레임 뒤)</SelectItem>
+                      <SelectItem value="overlay">전면 (일반 프레임 위)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              {isMasterEditing && (
+                <div className="flex items-center gap-2 min-w-0">
+                  <Layers className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">해제 허용</span>
+                  <Select
+                    disabled={disabled || localFrameStyle.primaryFlow !== undefined}
+                    value={
+                      localFrameStyle.primaryFlow !== undefined
+                        ? 'true'
+                        : localFrameStyle.allowMasterOverride === undefined
+                          ? NULL_VALUE
+                          : localFrameStyle.allowMasterOverride
+                            ? 'true'
+                            : 'false'
+                    }
+                    onValueChange={(value) => {
+                      setLocalFrameStyle((prev) => ({
+                        ...prev,
+                        allowMasterOverride: value === NULL_VALUE ? undefined : value === 'true',
+                      }));
+                    }}
+                  >
+                    <SelectTrigger className="flex-1 min-w-0">
+                      <SelectValue>
+                        <span className="truncate">
+                          {localFrameStyle.primaryFlow !== undefined
+                            ? '허용 (기본 흐름 고정)'
+                            : localFrameStyle.allowMasterOverride === false
+                              ? '차단 (페이지에서 해제 불가)'
+                              : localFrameStyle.allowMasterOverride === true
+                                ? '허용 (기본)'
+                                : '선택안함'}
+                        </span>
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {showNullOption && <SelectItem value={NULL_VALUE}>선택안함</SelectItem>}
+                      <SelectItem value="true">허용 (기본)</SelectItem>
+                      <SelectItem value="false">차단 (페이지에서 해제 불가)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              {isMasterEditing && frameCount === 1 && (contentType === 'text-frame' || contentType === 'image') && (
+                <div className="flex items-center gap-2 min-w-0">
+                  <Tag className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">기본 흐름</span>
+                  <Select
+                    disabled={disabled}
+                    value={localFrameStyle.primaryFlow ?? NULL_VALUE}
+                    onValueChange={(value) => {
+                      const nextFlow = value === NULL_VALUE ? undefined : (value as 'text' | 'image');
+                      setLocalFrameStyle((prev) => ({
+                        ...prev,
+                        primaryFlow: nextFlow,
+                        ...(nextFlow !== undefined && { allowMasterOverride: true }),
+                      }));
+                    }}
+                  >
+                    <SelectTrigger className="flex-1 min-w-0">
+                      <SelectValue>
+                        <span className="truncate">
+                          {localFrameStyle.primaryFlow === 'text'
+                            ? '기본 텍스트 (P·T)'
+                            : localFrameStyle.primaryFlow === 'image'
+                              ? '기본 이미지 (P·I)'
+                              : '없음'}
+                        </span>
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NULL_VALUE}>없음</SelectItem>
+                      {contentType === 'text-frame' && (
+                        <SelectItem value="text">기본 텍스트 (P·T)</SelectItem>
+                      )}
+                      {contentType === 'image' && (
+                        <SelectItem value="image">기본 이미지 (P·I)</SelectItem>
+                      )}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              {editorRole === 'template' && (
+                <div className="flex items-center gap-2 min-w-0">
+                  <ShieldAlert className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">우선순위</span>
+                  <UnitInput
+                    disabled={disabled}
+                    value={typingState.priority}
+                    onChange={nullableUnitChange((v) => setTypingState((prev) => setFrameTypingField(prev, 'priority', v)))}
+                    unit=""
+                    step={1}
+                    showStepButtons
+                    className="flex-1 min-w-0"
+                  />
+                </div>
+              )}
             </div>
-          )}
-          {editorRole === 'template' && (
-            <div className="flex items-center gap-2">
-              <ShieldAlert className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="text-xs text-muted-foreground w-16 shrink-0">우선순위</span>
-              <UnitInput
-                disabled={disabled}
-                value={typingState.priority}
-                onChange={nullableUnitChange((v) => setTypingState((prev) => setFrameTypingField(prev, 'priority', v)))}
-                unit=""
-                step={1}
-                showStepButtons
-                className="flex-1"
-              />
-            </div>
-          )}
+          </div>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>취소</Button>

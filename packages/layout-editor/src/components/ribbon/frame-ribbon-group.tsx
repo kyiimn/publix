@@ -431,7 +431,7 @@ const FrameRibbonGroupImpl = ({
                     <SquareRoundCorner className="size-4 shrink-0 text-muted-foreground" />
                     <RibbonUnitInput
                       disabled={disabled}
-                      value={toBulkRadius(frameStyle?.borderRadius)}
+                      value={frameStyle?.borderRadius === undefined ? 0 : toBulkRadius(frameStyle.borderRadius)}
                       onValueChange={(v) =>
                         onFrameStyleChange({ borderRadius: v === null ? 0 : Math.max(0, v) })
                       }
