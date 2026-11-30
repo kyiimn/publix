@@ -113,8 +113,9 @@ export const DEFAULT_PARAGRAPH_STYLE_SETTING: ParagraphStyleSetting = {
 };
 
 /**
- * `hangingPunctuation` 값을 행말/행두 개별 토글 상태로 분해한다.
- * `undefined`는 다중 선택 시 값이 혼합된 상태를 나타낸다.
+ * `hangingPunctuation` 값을 행말/행두 개별 상태로 분해한다.
+ * 필드가 `undefined`이거나 config 내 개별 키가 누락된 경우 `undefined`를
+ * 유지해 "선택안함"(미설정) 상태를 보존한다.
  * 행말(lineEnd)은 3상태다: `false`(끔) / `true`(표준 걸침) / `'always'`(강제 걸침).
  */
 export const extractHangingState = (
@@ -123,7 +124,7 @@ export const extractHangingState = (
   if (hp === undefined) return { lineEnd: undefined, lineStart: undefined };
   if (hp === true) return { lineEnd: true, lineStart: true };
   if (hp === false) return { lineEnd: false, lineStart: false };
-  return { lineEnd: hp.lineEnd ?? false, lineStart: hp.lineStart ?? false };
+  return { lineEnd: hp.lineEnd, lineStart: hp.lineStart };
 };
 
 /**

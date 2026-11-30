@@ -475,7 +475,7 @@ const TextStyleRibbonGroupImpl = ({
                       type="button"
                       variant="ghost"
                       size="icon"
-                      className="h-6 w-5 shrink-0"
+                      className="h-6 w-5 shrink-0 -ml-1.5"
                       data-testid="paragraph-style-actions-trigger"
                       aria-label="문단 스타일 옵션"
                     >
@@ -550,7 +550,7 @@ const TextStyleRibbonGroupImpl = ({
                       type="button"
                       variant="ghost"
                       size="icon"
-                      className="h-6 w-5 shrink-0"
+                      className="h-6 w-5 shrink-0 -ml-1.5"
                       data-testid="character-style-actions-trigger"
                       aria-label="문자 스타일 옵션"
                     >

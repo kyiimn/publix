@@ -1,5 +1,13 @@
 import * as React from 'react';
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
   Dialog,
   DialogContent,
   DialogHeader,
@@ -25,7 +33,7 @@ export type NamedStyleDialogProps = {
   onOpenChange: (open: boolean) => void;
   /** 현재 문서의 명명 스타일 목록 (`pageData.styles ?? []`) */
   styles: readonly NamedStyleDefinition[];
-  /** 스타일 목록 변경 확정 콜백 (생성/수정/복제/삭제/어드민 동기화 시 호출) */
+  /** 스타일 목록 변경 확정 콜백 (다이얼로그 `저장` 시 1회 호출) */
   onStylesChange: (nextStyles: NamedStyleDefinition[]) => void;
   /** 다이얼로그 열릴 때 초기 선택 탭 */
   initialTab?: NamedStyleType;
@@ -40,6 +48,34 @@ const normalizeStyleType = (type?: NamedStyleType): NamedStyleType =>
 
 const sortStylesForDisplay = (list: readonly NamedStyleDefinition[]): NamedStyleDefinition[] =>
   [...list].sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || a.name.localeCompare(b.name));
+
+const deepEqual = (a: unknown, b: unknown): boolean => {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => deepEqual(v, b[i]));
+  }
+  const ka = Object.keys(a as object);
+  const kb = Object.keys(b as object);
+  if (ka.length !== kb.length) return false;
+  return ka.every((k) => deepEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+};
+
+/** dirty 판별용 의미 동등 비교 — `type`은 `undefined === 'paragraph'`로 정규화한다. */
+const namedStylesEqual = (a: readonly NamedStyleDefinition[], b: readonly NamedStyleDefinition[]): boolean => {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i]!;
+    const y = b[i]!;
+    if (x.name !== y.name) return false;
+    if (normalizeStyleType(x.type) !== normalizeStyleType(y.type)) return false;
+    if (x.sort !== y.sort) return false;
+    if (x.basedOn !== y.basedOn) return false;
+    if (!deepEqual(x.textStyle, y.textStyle)) return false;
+    if (!deepEqual(x.paragraphStyle, y.paragraphStyle)) return false;
+  }
+  return true;
+};
 
 const wouldCreateBasedOnCycle = (
   candidateParent: string,
@@ -73,10 +109,12 @@ const suggestNewStyleName = (
 };
 
 /**
- * 인앱 명명 스타일(문단/문자) 관리 다이얼로그.
+ * 인앱 명명 스타일(문단/문자) 관리 다이얼로그 — 2단계(스테이징 → 확정) 편집 모델.
  *
- * 문서 내 `DocumentData.styles`를 직접 생성·복제·수정·삭제하고,
- * 필요 시 어드민 기본 프리셋을 수동으로 다시 불러올 수 있다.
+ * 우측 폼에서 편집 후 `적용`을 누르면 좌측 목록(스테이징)에만 반영된다.
+ * 하단 `저장`을 눌러야 문서(`DocumentData.styles`)에 확정되며,
+ * 확정 전 닫기를 시도하면 미저장 변경 확인창이 뜬다. `초기화`는 어드민 기본
+ * 프리셋을 스테이징 상태에만 반영한다.
  */
 export const NamedStyleDialog = ({
   open,
@@ -101,10 +139,14 @@ export const NamedStyleDialog = ({
   const [draftParagraphStyle, setDraftParagraphStyle] = React.useState<Partial<ParagraphStyle>>({});
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
   const [loadingAdmin, setLoadingAdmin] = React.useState(false);
+  const [stagedStyles, setStagedStyles] = React.useState<NamedStyleDefinition[]>(() => [...styles]);
+  const [confirmCloseOpen, setConfirmCloseOpen] = React.useState(false);
+
+  const dirty = !namedStylesEqual(stagedStyles, styles);
 
   const sameTypeStyles = React.useMemo(
-    () => sortStylesForDisplay(styles.filter((s) => normalizeStyleType(s.type) === activeTab)),
-    [styles, activeTab],
+    () => sortStylesForDisplay(stagedStyles.filter((s) => normalizeStyleType(s.type) === activeTab)),
+    [stagedStyles, activeTab],
   );
 
   const loadDraftFromStyle = React.useCallback((def: NamedStyleDefinition | null): void => {
@@ -143,6 +185,8 @@ export const NamedStyleDialog = ({
     const justOpened = open && !wasOpenRef.current;
     wasOpenRef.current = open;
     if (!justOpened) return;
+    setStagedStyles([...styles]);
+    setConfirmCloseOpen(false);
     setActiveTab(initialTab);
     const list = sortStylesForDisplay(styles.filter((s) => normalizeStyleType(s.type) === initialTab));
     const matched = initialStyleName
@@ -156,7 +200,7 @@ export const NamedStyleDialog = ({
   const handleTabChange = (nextTab: NamedStyleType): void => {
     setActiveTab(nextTab);
     setIsCreating(false);
-    const list = sortStylesForDisplay(styles.filter((s) => normalizeStyleType(s.type) === nextTab));
+    const list = sortStylesForDisplay(stagedStyles.filter((s) => normalizeStyleType(s.type) === nextTab));
     const first = list[0] ?? null;
     setSelectedName(first?.name ?? null);
     loadDraftFromStyle(first);
@@ -197,8 +241,8 @@ export const NamedStyleDialog = ({
       ...(source.textStyle && { textStyle: { ...source.textStyle } }),
       ...(activeTab !== 'character' && source.paragraphStyle && { paragraphStyle: { ...source.paragraphStyle } }),
     };
-    const nextStyles = [...styles, created];
-    onStylesChange(nextStyles);
+    const nextStyles = [...stagedStyles, created];
+    setStagedStyles(nextStyles);
     setIsCreating(false);
     setSelectedName(created.name);
     loadDraftFromStyle(created);
@@ -206,7 +250,7 @@ export const NamedStyleDialog = ({
 
   const handleDelete = (): void => {
     if (!selectedName) return;
-    const nextStyles = styles
+    const nextStyles = stagedStyles
       .filter((s) => !(normalizeStyleType(s.type) === activeTab && s.name === selectedName))
       .map((s) => {
         if (normalizeStyleType(s.type) === activeTab && s.basedOn && styleNamesEqual(s.basedOn, selectedName)) {
@@ -215,7 +259,7 @@ export const NamedStyleDialog = ({
         }
         return s;
       });
-    onStylesChange(nextStyles);
+    setStagedStyles(nextStyles);
     const remaining = sortStylesForDisplay(nextStyles.filter((s) => normalizeStyleType(s.type) === activeTab));
     const nextSel = remaining[0] ?? null;
     setIsCreating(false);
@@ -223,7 +267,7 @@ export const NamedStyleDialog = ({
     loadDraftFromStyle(nextSel);
   };
 
-  const handleSave = (): void => {
+  const handleApply = (): void => {
     const trimmed = draftName.trim();
     if (!trimmed) {
       setErrorMsg('스타일 이름을 입력하세요.');
@@ -257,10 +301,10 @@ export const NamedStyleDialog = ({
 
     let nextStyles: NamedStyleDefinition[];
     if (isCreating || !selectedName) {
-      nextStyles = [...styles, nextDef];
+      nextStyles = [...stagedStyles, nextDef];
     } else {
       const renamed = !styleNamesEqual(selectedName, trimmed);
-      nextStyles = styles.map((s) => {
+      nextStyles = stagedStyles.map((s) => {
         if (normalizeStyleType(s.type) !== activeTab) return s;
         if (s.name === selectedName) return nextDef;
         if (renamed && s.basedOn && styleNamesEqual(s.basedOn, selectedName)) {
@@ -271,7 +315,7 @@ export const NamedStyleDialog = ({
     }
 
     setErrorMsg(null);
-    onStylesChange(nextStyles);
+    setStagedStyles(nextStyles);
     setIsCreating(false);
     setSelectedName(nextDef.name);
     loadDraftFromStyle(nextDef);
@@ -282,7 +326,7 @@ export const NamedStyleDialog = ({
     try {
       const presets = await EditorResourceRegistry.loadStylePresets();
       const adminStyles = stylePresetsToDefinitions(presets);
-      onStylesChange(adminStyles);
+      setStagedStyles(adminStyles);
       const list = sortStylesForDisplay(adminStyles.filter((s) => normalizeStyleType(s.type) === activeTab));
       const first = list[0] ?? null;
       setIsCreating(false);
@@ -305,117 +349,122 @@ export const NamedStyleDialog = ({
 
   const hasSelection = isCreating || selectedName !== null;
 
+  const commit = (): void => {
+    onStylesChange(stagedStyles);
+    setConfirmCloseOpen(false);
+    onOpenChange(false);
+  };
+
+  const handleOpenChange = (next: boolean): void => {
+    if (!next && dirty) {
+      setConfirmCloseOpen(true);
+      return;
+    }
+    onOpenChange(next);
+  };
+
+  const handleDiscardAndClose = (): void => {
+    setConfirmCloseOpen(false);
+    onOpenChange(false);
+  };
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} modal>
-      <DialogContent className="sm:max-w-3xl max-h-[85vh] flex flex-col">
-        <DialogHeader className="flex flex-row items-center justify-between gap-2 pr-6">
-          <DialogTitle>명명 스타일 관리</DialogTitle>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            data-testid="named-style-load-admin-btn"
-            disabled={loadingAdmin}
-            onClick={() => { void handleLoadAdminDefaults(); }}
-          >
-            {loadingAdmin ? '불러오는 중...' : '어드민 기본값 불러오기'}
-          </Button>
-        </DialogHeader>
+    <>
+      <Dialog open={open} onOpenChange={handleOpenChange} modal>
+        <DialogContent className="sm:max-w-3xl max-h-[85vh] flex flex-col">
+          <DialogHeader>
+            <DialogTitle>명명 스타일 관리</DialogTitle>
+          </DialogHeader>
 
-        <div className="flex items-center gap-1 border-b pb-2">
-          <Button
-            type="button"
-            size="sm"
-            variant={activeTab === 'paragraph' ? 'default' : 'ghost'}
-            data-testid="named-style-tab-paragraph"
-            onClick={() => handleTabChange('paragraph')}
-          >
-            문단 스타일
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant={activeTab === 'character' ? 'default' : 'ghost'}
-            data-testid="named-style-tab-character"
-            onClick={() => handleTabChange('character')}
-          >
-            문자 스타일
-          </Button>
-        </div>
-
-        <div className="flex flex-1 min-h-0 gap-4 overflow-hidden py-2">
-          {/* 좌측 스타일 목록 */}
-          <div className="w-56 shrink-0 flex flex-col border rounded-md overflow-hidden">
-            <div className="flex items-center gap-1 p-1.5 border-b bg-muted/40">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-7 px-2 text-xs"
-                data-testid="named-style-create-btn"
-                onClick={handleStartCreate}
-              >
-                + 새 스타일
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-7 px-2 text-xs"
-                data-testid="named-style-duplicate-btn"
-                disabled={!selectedName || isCreating}
-                onClick={handleDuplicate}
-              >
-                복제
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-7 px-2 text-xs text-destructive"
-                data-testid="named-style-delete-btn"
-                disabled={!selectedName || isCreating}
-                onClick={handleDelete}
-              >
-                삭제
-              </Button>
-            </div>
-            <div className="flex-1 overflow-y-auto p-1 space-y-0.5">
-              {sameTypeStyles.length === 0 ? (
-                <div className="px-2 py-4 text-center text-xs text-muted-foreground">
-                  정의된 스타일이 없습니다.
-                </div>
-              ) : (
-                sameTypeStyles.map((def) => {
-                  const isSelected = !isCreating && selectedName === def.name;
-                  return (
-                    <button
-                      key={def.name}
-                      type="button"
-                      data-testid={`named-style-item-${def.name}`}
-                      onClick={() => handleSelectStyle(def)}
-                      className={`w-full text-left px-2 py-1.5 rounded text-xs truncate ${
-                        isSelected
-                          ? 'bg-primary text-primary-foreground font-medium'
-                          : 'hover:bg-muted text-foreground'
-                      }`}
-                    >
-                      {def.name}
-                    </button>
-                  );
-                })
-              )}
-            </div>
+          <div className="flex items-center gap-1 border-b pb-2">
+            <Button
+              type="button"
+              size="sm"
+              variant={activeTab === 'paragraph' ? 'default' : 'ghost'}
+              data-testid="named-style-tab-paragraph"
+              onClick={() => handleTabChange('paragraph')}
+            >
+              문단 스타일
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={activeTab === 'character' ? 'default' : 'ghost'}
+              data-testid="named-style-tab-character"
+              onClick={() => handleTabChange('character')}
+            >
+              문자 스타일
+            </Button>
           </div>
 
-          {/* 우측 상세 편집 폼 */}
-          <div className="flex-1 overflow-y-auto pr-1 space-y-3">
-            {!hasSelection ? (
-              <div className="h-full flex items-center justify-center text-xs text-muted-foreground">
-                편집할 스타일을 선택하거나 &apos;+ 새 스타일&apos;을 클릭하세요.
+          <div className="flex flex-1 min-h-0 gap-4 overflow-hidden py-2">
+            {/* 좌측 스타일 목록 */}
+            <div className="w-56 shrink-0 flex flex-col border rounded-md overflow-hidden">
+              <div className="flex items-center gap-1 p-1.5 border-b bg-muted/40">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2 text-xs"
+                  data-testid="named-style-create-btn"
+                  onClick={handleStartCreate}
+                >
+                  + 새 스타일
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2 text-xs"
+                  data-testid="named-style-duplicate-btn"
+                  disabled={!selectedName || isCreating}
+                  onClick={handleDuplicate}
+                >
+                  복제
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2 text-xs text-destructive"
+                  data-testid="named-style-delete-btn"
+                  disabled={!selectedName || isCreating}
+                  onClick={handleDelete}
+                >
+                  삭제
+                </Button>
               </div>
-            ) : (
-              <>
+              <div className="flex-1 overflow-y-auto p-1 space-y-0.5">
+                {sameTypeStyles.length === 0 ? (
+                  <div className="px-2 py-4 text-center text-xs text-muted-foreground">
+                    정의된 스타일이 없습니다.
+                  </div>
+                ) : (
+                  sameTypeStyles.map((def) => {
+                    const isSelected = !isCreating && selectedName === def.name;
+                    return (
+                      <button
+                        key={def.name}
+                        type="button"
+                        data-testid={`named-style-item-${def.name}`}
+                        onClick={() => handleSelectStyle(def)}
+                        className={`w-full text-left px-2 py-1.5 rounded text-xs truncate ${
+                          isSelected
+                            ? 'bg-primary text-primary-foreground font-medium'
+                            : 'hover:bg-muted text-foreground'
+                        }`}
+                      >
+                        {def.name}
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {/* 우측 상세 편집 폼 */}
+            <div className="flex-1 flex flex-col min-h-0">
+              <div className="flex-1 overflow-y-auto pr-1 space-y-3">
                 <div className="grid grid-cols-3 gap-2">
                   <div className="col-span-2 space-y-1">
                     <Label htmlFor="named-style-name" className="text-xs">스타일 이름</Label>
@@ -423,6 +472,7 @@ export const NamedStyleDialog = ({
                       id="named-style-name"
                       data-testid="named-style-name-input"
                       value={draftName}
+                      disabled={!hasSelection}
                       onChange={(e) => {
                         setDraftName(e.target.value);
                         setErrorMsg(null);
@@ -436,6 +486,7 @@ export const NamedStyleDialog = ({
                       id="named-style-sort"
                       type="number"
                       value={draftSort}
+                      disabled={!hasSelection}
                       onChange={(e) => setDraftSort(e.target.value)}
                       placeholder="선택"
                       className="h-8 text-xs"
@@ -447,6 +498,7 @@ export const NamedStyleDialog = ({
                   <Label className="text-xs">기준 스타일 (basedOn)</Label>
                   <Select
                     value={draftBasedOn ?? NO_BASED_ON}
+                    disabled={!hasSelection}
                     onValueChange={(v) => setDraftBasedOn(v === NO_BASED_ON || v === null ? undefined : v)}
                   >
                     <SelectTrigger className="h-8 text-xs">
@@ -463,12 +515,6 @@ export const NamedStyleDialog = ({
                   </Select>
                 </div>
 
-                {errorMsg && (
-                  <p className="text-xs text-destructive" data-testid="named-style-error">
-                    {errorMsg}
-                  </p>
-                )}
-
                 <div className="border-t pt-2">
                   <TextStylePanel
                     textStyle={draftTextStyle}
@@ -477,25 +523,82 @@ export const NamedStyleDialog = ({
                     onParagraphStyleChange={(patch) => setDraftParagraphStyle((prev) => ({ ...prev, ...patch }))}
                     fontOptions={fontOptions}
                     colorOptions={colorOptions}
-                    textFrameDisabled={activeTab === 'character'}
+                    disabled={!hasSelection}
+                    textFrameDisabled={!hasSelection || activeTab === 'character'}
+                    emptyUndefinedParagraphFields
+                    showUndefinedOption
                   />
                 </div>
-              </>
-            )}
-          </div>
-        </div>
+              </div>
 
-        <DialogFooter className="border-t pt-2">
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            닫기
-          </Button>
-          {hasSelection && (
-            <Button type="button" data-testid="named-style-save-btn" onClick={handleSave}>
-              {isCreating ? '스타일 추가' : '스타일 저장'}
+              <div className="flex items-center justify-end gap-2 border-t pt-2">
+                {errorMsg && (
+                  <p className="text-xs text-destructive flex-1" data-testid="named-style-error">
+                    {errorMsg}
+                  </p>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  data-testid="named-style-apply-btn"
+                  disabled={!hasSelection}
+                  onClick={handleApply}
+                >
+                  적용
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter className="border-t pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              data-testid="named-style-load-admin-btn"
+              disabled={loadingAdmin}
+              onClick={() => { void handleLoadAdminDefaults(); }}
+              className="mr-auto"
+            >
+              {loadingAdmin ? '불러오는 중...' : '초기화'}
             </Button>
-          )}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
+              닫기
+            </Button>
+            <Button
+              type="button"
+              data-testid="named-style-save-btn"
+              disabled={!dirty || loadingAdmin}
+              onClick={commit}
+            >
+              저장
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={confirmCloseOpen} onOpenChange={setConfirmCloseOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>저장하지 않은 변경이 있습니다</AlertDialogTitle>
+            <AlertDialogDescription>
+              적용한 스타일 편집이 문서에 저장되지 않았습니다. 저장하지 않고 닫으시겠습니까?
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>취소</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              data-testid="named-style-discard-btn"
+              onClick={handleDiscardAndClose}
+            >
+              저장하지 않고 닫기
+            </AlertDialogAction>
+            <AlertDialogAction data-testid="named-style-confirm-save-btn" onClick={commit}>
+              저장
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 };

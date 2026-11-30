@@ -18,10 +18,10 @@
 
 2. **편집 중 자동 재주입 금지 (`No Auto-Reload During Editing`)**
    - 문서가 열린 뒤 편집 세션 중에는 스타일/색상이 0개가 되어도 어드민 값을 자동으로 불러오지 않는다.
-   - 기존 `apps/cts/layout`의 `window focus` / `document visibilitychange` 기반 자동 재주입(`reloadStyleResources`)은 제거되었다. 편집 중 어드민 값을 가져오는 유일한 경로는 다이얼로그의 명시적 버튼(색상 다이얼로그 `초기화` / 스타일 다이얼로그 `어드민 기본값 불러오기`)뿐이다.
+   - 기존 `apps/cts/layout`의 `window focus` / `document visibilitychange` 기반 자동 재주입(`reloadStyleResources`)은 제거되었다. 편집 중 어드민 값을 가져오는 유일한 경로는 두 다이얼로그(색상·스타일)의 명시적 `초기화` 버튼뿐이다.
 
 3. **수동 어드민 동기화 (`Explicit Admin Sync`)**
-   - 명명 스타일 다이얼로그의 "어드민 기본값 불러오기"는 `loadStylePresets()`로 문서 `styles`를 즉시 갱신·커밋한다.
+   - 명명 스타일 다이얼로그의 "초기화"는 `loadStylePresets()`로 스테이징을 어드민 스타일셋으로 교체하며, 문서 확정은 `저장`에서 수행한다(§6).
    - 색상 다이얼로그의 "초기화"는 `loadColors()`로 스테이징을 어드민 색상셋으로 교체하며, 문서 확정은 `저장`에서 수행한다(§7).
    - 두 액션 모두 명시적 편집이므로 확정 시 Undo/Redo 스냅샷(`pushSnapshot`)에 기록되고 `onDirtyChange`를 발화한다.
 
@@ -102,14 +102,17 @@ type DocumentResourcesContextValue = {
 
 ## 6. 인앱 명명 스타일 관리 (`named-style-dialog.tsx`)
 
-`src/components/dialog/named-style-dialog.tsx`가 문단/문자 스타일 CRUD를 담당한다.
+`src/components/dialog/named-style-dialog.tsx`가 문단/문자 스타일 CRUD를 담당한다. 색상 다이얼로그와 동일한 **스테이징(staging) → 확정(commit)** 2단계 모델이다(§7) — 우측 폼의 `적용`은 좌측 목록(`stagedStyles`)에만 반영하고, 하단 `저장`이 스테이징 전체를 문서에 확정한다.
 
 - **탭**: 문단(`type !== 'character'`) / 문자(`type === 'character'`).
-- **CRUD**: 생성(중복 없는 기본 이름)·복제(`{원래이름} 사본`)·삭제·이름/`basedOn`/`sort`/속성 편집.
+- **CRUD**: 생성(중복 없는 기본 이름)·복제(`{원래이름} 사본`)·삭제·이름/`basedOn`/`sort`/속성 편집. 생성/복제/삭제는 스테이징에만 반영된다.
 - **`basedOn` 순환 방지**: 자기 자신 및 `basedOn` 체인을 따라 자기 자신에 도달하는 스타일을 후보에서 제외한다.
 - **이름 유효성**: 빈 문자열 불가, 동일 타입 내 `styleNamesEqual` 기준 중복 불가. 이름 변경 시 해당 스타일을 `basedOn`으로 참조하던 동일 타입 자식들의 `basedOn`도 함께 갱신한다.
-- **속성 편집**: `TextStylePanel` 재사용. 문자 스타일은 `textFrameDisabled`로 문단 섹션 비활성화, 저장 시 `paragraphStyle` 제외. `"선택안함"`(`undefined`)은 `sanitizePartialStyle`로 키를 제거해 `basedOn`/문서 기본값을 상속받게 한다.
-- **"어드민 기본값 불러오기"**: `loadStylePresets()` → `stylePresetsToDefinitions` → `onStylesChange(adminStyles)` (색상은 보존).
+- **속성 편집**: `TextStylePanel` 재사용. 문자 스타일은 `textFrameDisabled`로 문단 섹션 비활성화, 적용 시 `paragraphStyle` 제외. `"선택안함"`(`undefined`)은 `sanitizePartialStyle`로 키를 제거해 `basedOn`/문서 기본값을 상속받게 한다. 선택 없음 시 폼은 표시되되 전체 컨트롤이 `disabled`다.
+- **`적용`** (편집 영역, outline): 현재 드래프트를 `stagedStyles`에 생성/수정한다(이름 변경 시 자식 `basedOn` 갱신 포함). 이 시점까지 문서는 변경되지 않는다.
+- **`저장`** (푸터, primary): `onStylesChange(stagedStyles)`를 1회 호출해 문서에 확정한다. 스테이징에 변경이 없으면(`dirty` false) `disabled`.
+- **`초기화`** (푸터 좌측): `loadStylePresets()` → `stylePresetsToDefinitions`로 스테이징을 어드민 스타일셋으로 교체한다(색상은 보존, 확정은 `저장`에서).
+- **닫기 확인**: 미저장 변경(스테이징 ≠ 문서 `styles`)이 있는 상태에서 닫기를 시도하면 `저장하지 않고 닫기 / 저장 / 취소` 확인창이 뜬다.
 
 ---
 

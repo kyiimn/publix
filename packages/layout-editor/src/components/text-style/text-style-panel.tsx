@@ -136,6 +136,10 @@ export interface TextStylePanelProps {
   disabled?: boolean;
   /** 문단 스타일 필드 비활성화 여부. 미지정 시 `disabled`를 따름 */
   textFrameDisabled?: boolean;
+  /** 문단 들여쓰기·간격 필드가 undefined일 때 0 대신 빈 값(선택안함)으로 표시 */
+  emptyUndefinedParagraphFields?: boolean;
+  /** 콤보박스에 명시적 "선택안함" 항목 노출 여부 (스타일 편집에서만 사용) */
+  showUndefinedOption?: boolean;
   /** 필드 유효성 오류 (page-struct-dialog에서 사용) */
   fieldErrors?: Record<string, string[]>;
   /**
@@ -159,6 +163,8 @@ export function TextStylePanel({
   colorOptions,
   disabled = false,
   textFrameDisabled,
+  emptyUndefinedParagraphFields = false,
+  showUndefinedOption = false,
   fieldErrors,
   decorationSeed,
 }: TextStylePanelProps): React.ReactElement {
@@ -179,6 +185,7 @@ export function TextStylePanel({
   const letterSpacingUiStep = letterSpacingToUi(shortcutSteps.letterSpacing);
 
   const [textStyleDisabled = false, paragraphStyleDisabled = disabled] = [disabled, textFrameDisabled] as const;
+  const paragraphFieldDefault = emptyUndefinedParagraphFields ? null : 0;
 
   /** StyleToggleButton 색상 항목 — swatch는 CMYK→hex 변환 */
   const styleToggleColors = React.useMemo(
@@ -293,8 +300,12 @@ export function TextStylePanel({
   );
 
   const handleHangingLineEndChange = React.useCallback(
-    (value: boolean | 'always') => {
+    (value: boolean | 'always' | undefined) => {
       const current = extractHangingState(ps.hangingPunctuation);
+      if (value === undefined) {
+        onParagraphStyleChange({ hangingPunctuation: mergeHangingState(undefined, current.lineStart) });
+        return;
+      }
       const newLineStart = current.lineStart === undefined ? false : current.lineStart;
       onParagraphStyleChange({ hangingPunctuation: mergeHangingState(value, newLineStart) ?? false });
     },
@@ -302,8 +313,12 @@ export function TextStylePanel({
   );
 
   const handleHangingLineStartChange = React.useCallback(
-    (value: boolean) => {
+    (value: boolean | undefined) => {
       const current = extractHangingState(ps.hangingPunctuation);
+      if (value === undefined) {
+        onParagraphStyleChange({ hangingPunctuation: mergeHangingState(current.lineEnd, undefined) });
+        return;
+      }
       const newLineEnd = current.lineEnd === undefined ? false : current.lineEnd;
       onParagraphStyleChange({ hangingPunctuation: mergeHangingState(newLineEnd, value) ?? false });
     },
@@ -337,6 +352,7 @@ export function TextStylePanel({
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
+                {showUndefinedOption && <SelectItem value={NULL_VALUE}>선택안함</SelectItem>}
                 {fontOptions.map((opt) => (
                   <SelectItem key={opt.name} value={opt.name}>
                     {opt.name}
@@ -364,6 +380,7 @@ export function TextStylePanel({
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
+              {showUndefinedOption && <SelectItem value={NULL_VALUE}>선택안함</SelectItem>}
               {FONT_WEIGHT_OPTIONS.map((option) => (
                 <SelectItem key={option.value} value={option.value}>
                   {option.label}
@@ -558,6 +575,7 @@ export function TextStylePanel({
             </SelectValue>
           </SelectTrigger>
           <SelectContent>
+            {showUndefinedOption && <SelectItem value={NULL_VALUE}>선택안함</SelectItem>}
             {colorOptions.map((opt) => (
               <SelectItem key={opt.name} value={opt.name}>
                 <span className="flex items-center gap-2">
@@ -585,7 +603,7 @@ export function TextStylePanel({
           <UnitInput
             aria-label="첫 줄 들여쓰기 / 내어쓰기"
             disabled={paragraphStyleDisabled}
-            value={paragraphStyleDisabled ? null : (ps.firstLineIndent ?? 0)}
+            value={paragraphStyleDisabled ? null : (ps.firstLineIndent ?? paragraphFieldDefault)}
             onChange={(e) => {
               const raw = e.target.value;
               if (raw === '') {
@@ -599,6 +617,7 @@ export function TextStylePanel({
             step={0.5}
             min={-100}
             maxDecimalDigits={2}
+            showStepButtons2
             className="flex-1"
           />
         </div>
@@ -636,7 +655,7 @@ export function TextStylePanel({
             <UnitInput
               aria-label={item.label}
               disabled={paragraphStyleDisabled}
-              value={paragraphStyleDisabled ? null : (ps[item.key] ?? 0)}
+              value={paragraphStyleDisabled ? null : (ps[item.key] ?? paragraphFieldDefault)}
               onChange={(e) => {
                 const raw = e.target.value;
                 if (raw === '') {
@@ -650,6 +669,7 @@ export function TextStylePanel({
               step={0.5}
               min={item.min}
               maxDecimalDigits={2}
+              showStepButtons2
               className="flex-1"
             />
           </div>
@@ -665,7 +685,13 @@ export function TextStylePanel({
           <Select
             disabled={paragraphStyleDisabled}
             value={hangingState.lineStart === undefined ? NULL_VALUE : String(hangingState.lineStart)}
-            onValueChange={(value): void => handleHangingLineStartChange(value === 'true')}
+            onValueChange={(value): void => {
+              if (value === NULL_VALUE) {
+                handleHangingLineStartChange(undefined);
+                return;
+              }
+              handleHangingLineStartChange(value === 'true');
+            }}
           >
             <SelectTrigger className="flex-1">
               <SelectValue>
@@ -675,6 +701,7 @@ export function TextStylePanel({
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
+              {showUndefinedOption && <SelectItem value={NULL_VALUE}>선택안함</SelectItem>}
               {LINE_START_OPTIONS.map((opt) => (
                 <SelectItem key={String(opt.value)} value={String(opt.value)}>
                   <span className="flex items-center gap-2">
@@ -692,6 +719,10 @@ export function TextStylePanel({
             disabled={paragraphStyleDisabled}
             value={hangingState.lineEnd === undefined ? NULL_VALUE : String(hangingState.lineEnd)}
             onValueChange={(value): void => {
+              if (value === NULL_VALUE) {
+                handleHangingLineEndChange(undefined);
+                return;
+              }
               const next: boolean | 'always' = value === 'true' ? true : value === 'always' ? 'always' : false;
               handleHangingLineEndChange(next);
             }}
@@ -704,6 +735,7 @@ export function TextStylePanel({
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
+              {showUndefinedOption && <SelectItem value={NULL_VALUE}>선택안함</SelectItem>}
               {LINE_END_OPTIONS.map((opt) => (
                 <SelectItem key={String(opt.value)} value={String(opt.value)}>
                   <span className="flex items-center gap-2">

@@ -200,7 +200,7 @@ describe('WU-4/5: In-app NamedStyle & CMYK Swatch Editing + Feature Gating', () 
     );
   });
 
-  it('NamedStyleDialog creates/deletes styles, keeps 0 styles without auto-reloading, and supports explicit admin sync', async () => {
+  it('NamedStyleDialog stages create/delete and admin sync (초기화), committing on 저장', async () => {
     const loadPresetsSpy = vi.spyOn(EditorResourceRegistry, 'loadStylePresets');
     const onStylesChange = vi.fn();
 
@@ -213,33 +213,39 @@ describe('WU-4/5: In-app NamedStyle & CMYK Swatch Editing + Feature Gating', () 
       />,
     );
 
-    // Delete the only style -> 0 styles, must NOT auto-reload admin
+    // Delete the only style -> staged only, must NOT auto-reload admin
     fireEvent.click(screen.getByTestId('named-style-delete-btn'));
-    expect(onStylesChange).toHaveBeenCalledWith([]);
+    expect(onStylesChange).not.toHaveBeenCalled();
     expect(loadPresetsSpy).not.toHaveBeenCalled();
 
-    // Create a new style
+    // Create a new style via 적용 (staged, no commit)
     fireEvent.click(screen.getByTestId('named-style-create-btn'));
     fireEvent.change(screen.getByTestId('named-style-name-input'), { target: { value: '소제목' } });
-    fireEvent.click(screen.getByTestId('named-style-save-btn'));
-    expect(onStylesChange).toHaveBeenLastCalledWith([
-      { name: '본문', textStyle: { fontSize: 4 } },
-      { name: '소제목' },
-    ]);
+    fireEvent.click(screen.getByTestId('named-style-apply-btn'));
+    expect(onStylesChange).not.toHaveBeenCalled();
+    expect(screen.getByText('소제목')).not.toBeNull();
 
-    // Explicit admin sync button
+    // 저장 commits the staged result (delete 본문 + add 소제목)
+    fireEvent.click(screen.getByTestId('named-style-save-btn'));
+    expect(onStylesChange).toHaveBeenLastCalledWith([{ name: '소제목' }]);
+
+    // Explicit admin sync (초기화) is staged only
     fireEvent.click(screen.getByTestId('named-style-load-admin-btn'));
     await waitFor(() => {
       expect(loadPresetsSpy).toHaveBeenCalledTimes(1);
-      expect(onStylesChange).toHaveBeenLastCalledWith([
-        {
-          name: '어드민본문',
-          sort: 1,
-          textStyle: { fontSize: 5 },
-          paragraphStyle: { textAlign: 'left' },
-        },
-      ]);
     });
+    expect(onStylesChange).toHaveBeenCalledTimes(1);
+
+    // 저장 commits the admin defaults
+    fireEvent.click(screen.getByTestId('named-style-save-btn'));
+    expect(onStylesChange).toHaveBeenLastCalledWith([
+      {
+        name: '어드민본문',
+        sort: 1,
+        textStyle: { fontSize: 5 },
+        paragraphStyle: { textAlign: 'left' },
+      },
+    ]);
   });
 
   it('Gates style & color editing actions by features.styleAndColorEditing (NEWSPAPER_PROFILE vs DTP_PROFILE)', async () => {
@@ -322,7 +328,7 @@ describe('WU-4/5: In-app NamedStyle & CMYK Swatch Editing + Feature Gating', () 
     });
   });
 
-  it('NamedStyleDialog supports duplicate, rename propagating basedOn, and character tab', () => {
+  it('NamedStyleDialog stages duplicate and rename (propagating basedOn), supports character tab', () => {
     const onStylesChange = vi.fn();
     renderWithProviders(
       <NamedStyleDialog
@@ -337,27 +343,55 @@ describe('WU-4/5: In-app NamedStyle & CMYK Swatch Editing + Feature Gating', () 
       />,
     );
 
-    // 복제 동작
+    // 복제는 스테이징만 (커밋 없음)
     fireEvent.click(screen.getByTestId('named-style-duplicate-btn'));
-    expect(onStylesChange).toHaveBeenLastCalledWith(
-      expect.arrayContaining([
-        expect.objectContaining({ name: '본문 사본', textStyle: { fontSize: 4 } }),
-      ]),
-    );
+    expect(onStylesChange).not.toHaveBeenCalled();
 
-    // '본문' 이름 변경 -> 자식 '인용'의 basedOn도 함께 갱신됨
+    // '본문' 이름 변경 -> 적용으로 스테이징, 자식 '인용'의 basedOn도 함께 갱신됨
     fireEvent.click(screen.getByTestId('named-style-item-본문'));
     fireEvent.change(screen.getByTestId('named-style-name-input'), { target: { value: '기본본문' } });
+    fireEvent.click(screen.getByTestId('named-style-apply-btn'));
+    expect(onStylesChange).not.toHaveBeenCalled();
+
+    // 저장이 스테이징 결과(복제 + 이름변경)를 한 번에 확정
     fireEvent.click(screen.getByTestId('named-style-save-btn'));
     expect(onStylesChange).toHaveBeenLastCalledWith([
       { name: '기본본문', textStyle: { fontSize: 4 } },
       { name: '인용', basedOn: '기본본문', textStyle: { fontSize: 3.5 } },
       { name: '강조', type: 'character', textStyle: { fontWeight: 700 } },
+      { name: '본문 사본', textStyle: { fontSize: 4 } },
     ]);
 
     // 문자 스타일 탭 전환
     fireEvent.click(screen.getByTestId('named-style-tab-character'));
     expect(screen.getByTestId('named-style-item-강조')).not.toBeNull();
+  });
+
+  it('NamedStyleDialog confirms before discarding unsaved changes', () => {
+    const onStylesChange = vi.fn();
+    const onOpenChange = vi.fn();
+
+    renderWithProviders(
+      <NamedStyleDialog
+        open={true}
+        onOpenChange={onOpenChange}
+        styles={[{ name: '본문', textStyle: { fontSize: 4 } }]}
+        onStylesChange={onStylesChange}
+      />,
+    );
+
+    // stage a rename
+    fireEvent.change(screen.getByTestId('named-style-name-input'), { target: { value: '기본본문' } });
+    fireEvent.click(screen.getByTestId('named-style-apply-btn'));
+
+    // closing with unsaved changes opens the confirmation dialog
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }));
+    expect(screen.getByText('저장하지 않은 변경이 있습니다')).not.toBeNull();
+
+    // discard closes without committing
+    fireEvent.click(screen.getByTestId('named-style-discard-btn'));
+    expect(onStylesChange).not.toHaveBeenCalled();
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it('NamedStyleDialog loads fallback colorOptions when mounted standalone without DocumentResourcesProvider', async () => {
