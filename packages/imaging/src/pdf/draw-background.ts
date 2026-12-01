@@ -12,6 +12,7 @@ import {
 import type { CMYKColor } from './draw-border.js';
 import { MM_TO_PT, toPdfCmyk } from './pdf-units.js';
 import { buildRoundedRectPdfPathOps, swapTopBottomRadii, cornerRadiiMmToPt, type PdfCornerRadiiPt, type CornerRadiiMm } from './rounded-rect-path.js';
+import { buildEllipsePdfPathOps } from './ellipse-path.js';
 
 /**
  * 배경 그리기 설정.
@@ -42,6 +43,11 @@ export type DrawBackgroundConfig = {
    * 사용하고, 하나라도 `> 0`이면 둥근 사각형(Cubic Bézier) 채움 경로를 사용한다.
    */
   borderRadius?: CornerRadiiMm;
+  /**
+   * 프레임 외곽 경계 형태. `'ellipse'`면 사각형/둥근 사각형 대신 타원
+   * (Cubic Bézier) 채움 경로를 사용한다. `borderRadius`보다 우선한다.
+   */
+  shape?: 'ellipse';
 };
 
 /**
@@ -114,6 +120,29 @@ export const drawBackground = (
   const radiiPt: PdfCornerRadiiPt = cornerRadiiMmToPt(config.borderRadius);
   const hasRadius =
     radiiPt.tl > 0 || radiiPt.tr > 0 || radiiPt.br > 0 || radiiPt.bl > 0;
+
+  if (config.shape === 'ellipse') {
+    // 타원 채움 경로 — 회전 로컬 프레임은 둥근 경로와 동일하게
+    // translate → rotate(−θ) → scale(1, −1) 후 로컬 (0,0)에서 그린다.
+    // 타원은 180° 대칭이라 swapTopBottomRadii 불필요.
+    const fillOpacity = buildFillOpacityOperator(page, config.opacity);
+    page.pushOperators(
+      pushGraphicsState(),
+      ...(rotated
+        ? [
+            translate(x, pdfHeightPt - config.rect.y * MM_TO_PT),
+            rotateDegrees(-rotationDeg),
+            scale(1, -1),
+          ]
+        : []),
+      setFillingCmykColor(color.cyan, color.magenta, color.yellow, color.key),
+      ...(fillOpacity !== null ? [fillOpacity] : []),
+      ...buildEllipsePdfPathOps(rotated ? 0 : x, rotated ? 0 : y, w, h),
+      fill(),
+      popGraphicsState(),
+    );
+    return;
+  }
 
   if (!hasRadius) {
     // 모서리 반경 없음 — 기존 직사각형 채움 경로 (byte-identical).

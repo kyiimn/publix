@@ -27,6 +27,7 @@ export {
   type PdfCornerRadiiPt,
   type CornerRadiiMm,
 } from './rounded-rect-path.js';
+export { buildEllipsePdfPathOps } from './ellipse-path.js';
 export {
   drawTableBorderEdges,
   type DrawTableBorderEdgesConfig,

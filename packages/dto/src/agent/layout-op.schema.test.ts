@@ -53,6 +53,27 @@ describe('borderRadius on frame ops', () => {
   });
 });
 
+describe('shape on frame ops', () => {
+  it('parses frame.setProps with shape ellipse', () => {
+    const op = FrameSetPropsOpSchema.parse({ op: 'frame.setProps', id: 'f1', shape: 'ellipse' });
+    expect(op.shape).toBe('ellipse');
+  });
+
+  it('parses frame.create with shape', () => {
+    const op = FrameCreateOpSchema.parse({
+      op: 'frame.create',
+      parentId: 'p1',
+      rect: { left: 0, top: 0, width: 10, height: 10 },
+      shape: 'ellipse',
+    });
+    expect(op.shape).toBe('ellipse');
+  });
+
+  it('rejects unknown shape values', () => {
+    expect(() => FrameSetPropsOpSchema.parse({ op: 'frame.setProps', id: 'f1', shape: 'hexagon' })).toThrow();
+  });
+});
+
 describe('frame.align / frame.distribute ops', () => {
   it('parses frame.align and resolves target ids (frameIds + keyObjectId)', () => {
     const op = LayoutOpSchema.parse({

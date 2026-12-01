@@ -25,6 +25,7 @@ import {
   type PdfCornerRadiiPt,
   type CornerRadiiMm,
 } from './rounded-rect-path.js';
+import { buildEllipsePdfPathOps } from './ellipse-path.js';
 
 /**
  * 테두리 두께(mm). 상/하/좌/우 각각 지정 가능.
@@ -75,6 +76,12 @@ export type DrawBorderConfig = {
    * 사용하고, 하나라도 `> 0`이면 둥근 사각형 스트로크/링 채움 경로를 사용한다.
    */
   borderRadius?: CornerRadiiMm;
+  /**
+   * 프레임 외곽 경계 형태. `'ellipse'`면 **균일 두께 단일 스트로크** 타원 테두리를
+   * 그린다 — 4면 두께 중 최댓값을 두께로 사용하며, 면별 개별 두께·변별 점선은
+   * 미지원(닫힌 곡선에 기하적으로 성립하지 않음). `borderRadius`보다 우선한다.
+   */
+  shape?: 'ellipse';
 };
 
 /**
@@ -146,6 +153,38 @@ export const drawBorder = (
   // translate 앵커는 rect의 좌하단(baseY = H − y − h)이 아니라 로컬 (0,0)의
   // P 좌표(baseY = H − y)다 — 축정렬 경로와 이 점이 다르다.
   // 회전 없으면 기존 경로 (byte-identical).
+  if (config.shape === 'ellipse') {
+    // 타원 테두리 — 균일 두께 단일 스트로크 (§2.3 스펙). 4면 두께 최댓값 t를
+    // 사용하고, 외곽에서 t/2 내측 축소 타원을 중심선으로 스트로크한다 (rect
+    // 균일 테두리의 중심선 개념과 동일). dash 계수는 getDash와 동일.
+    const t = Math.max(tTop, tRight, tBottom, tLeft);
+    if (t > 0) {
+      const dash = getDash(t);
+      const inset = t / 2;
+      const pathW = baseW - t;
+      const pathH = baseH - t;
+      if (pathW > 0 && pathH > 0) {
+        page.pushOperators(
+          pushGraphicsState(),
+          ...(rotated
+            ? [
+                translate(baseX, pdfHeightPt - config.rect.y * MM_TO_PT),
+                rotateDegrees(-rotationDeg),
+                scale(1, -1),
+              ]
+            : []),
+          setLineWidth(t),
+          setStrokingCmykColor(borderColor.cyan, borderColor.magenta, borderColor.yellow, borderColor.key),
+          ...(dash.length > 0 ? [setDashPattern(dash, 0)] : []),
+          ...buildEllipsePdfPathOps(rotated ? inset : baseX + inset, rotated ? inset : baseY + inset, pathW, pathH),
+          stroke(),
+          popGraphicsState(),
+        );
+      }
+    }
+    return;
+  }
+
   if (!hasRadius) {
     if (rotated) {
       page.pushOperators(

@@ -18,7 +18,7 @@ import {
 } from '@publix/ui';
 import { EditorResourceRegistry } from '../../lib/editor-resources';
 import { useDocumentResources } from '../../contexts';
-import type { FrameRole, FrameBorderStyle, FrameBorderRadius, FramePosition } from 'layout-element/react';
+import type { FrameRole, FrameBorderStyle, FrameBorderRadius, FrameShape, FramePosition } from 'layout-element/react';
 import { BOX_POSITION_OPTIONS } from '../frame/frame-position';
 import { Z_INDEX_MAX_LAYOUT, normalizeBorderRadius, unpackBorderRadius } from 'layout-element';
 import { type LayoutEditorRole, getRoleOptions } from '../frame/frame-role';
@@ -36,6 +36,9 @@ import {
   ArrowDownToLine,
   ArrowLeftToLine,
   ArrowRightToLine,
+  Square,
+  Circle,
+  Shapes,
 } from 'lucide-react';
 import {
   BorderTopIcon,
@@ -66,6 +69,8 @@ export type FrameStyle = {
   borderColor: string;
   /** 모서리 둥글기 (단위: mm) — 단일 숫자(일괄) 또는 모서리별 객체. */
   borderRadius?: FrameBorderRadius;
+  /** 외곽 경계 형태 (`'rect'` 기본 / `'ellipse'` 타원·원). */
+  shape?: FrameShape;
   backgroundColor: string;
   backgroundOpacity: number;
   position: FramePosition;
@@ -305,6 +310,8 @@ export function FrameStyleDialog({
   // 모서리 둥글기 일괄/개별 편집 상태
   const [radiusBulk, setRadiusBulk] = React.useState<boolean>(true);
   const [radiusValue, setRadiusValue] = React.useState<number | null>(0);
+  // 타원에서는 모서리 둥글기가 소비되지 않으므로 반경 입력을 비활성화한다(값은 보존).
+  const radiusDisabled = disabled || (localFrameStyle.shape ?? 'rect') === 'ellipse';
 
   const prevOpenRef = React.useRef(open);
   const prevKeyRef = React.useRef(selectionKey);
@@ -372,6 +379,9 @@ export function FrameStyleDialog({
     if (localFrameStyle.backgroundOpacity !== undefined) patch.backgroundOpacity = localFrameStyle.backgroundOpacity;
     if (localFrameStyle.position !== undefined) patch.position = localFrameStyle.position;
     if (localFrameStyle.role !== undefined) patch.role = localFrameStyle.role;
+    const nextShape = localFrameStyle.shape ?? 'rect';
+    const prevShape = frameStyleProp?.shape ?? 'rect';
+    if (nextShape !== prevShape) patch.shape = nextShape;
 
     if (isMasterEditing && localFrameStyle.masterLayer !== undefined) {
       patch.masterLayer = localFrameStyle.masterLayer;
@@ -459,7 +469,7 @@ export function FrameStyleDialog({
               ))}
             </div>
 
-            {/* 2행: 스타일 | 색상 */}
+            {/* 2행: 스타일 | 색상 | 모양 */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-2">
               <div className="flex items-center gap-2 min-w-0">
                 <LineStyle className="size-3.5 shrink-0 text-muted-foreground" />
@@ -534,6 +544,55 @@ export function FrameStyleDialog({
                   </SelectContent>
                 </Select>
               </div>
+
+              <div className="flex items-center gap-2 min-w-0">
+                <Shapes className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">모양</span>
+                <Select
+                  value={localFrameStyle.shape ?? 'rect'}
+                  onValueChange={(v) => setLocalFrameStyle((prev) => ({ ...prev, shape: v as FrameShape }))}
+                  items={[
+                    { value: 'rect', label: '사각형' },
+                    { value: 'ellipse', label: '타원' },
+                  ]}
+                >
+                  <SelectTrigger disabled={disabled} aria-label="모양" className="flex-1 min-w-0">
+                    <SelectValue>
+                      {(() => {
+                        const current = localFrameStyle.shape ?? 'rect';
+                        const Icon = current === 'ellipse' ? Circle : Square;
+                        const label = current === 'ellipse' ? '타원' : '사각형';
+                        return (
+                          <span className="flex items-center gap-1.5 min-w-0">
+                            <Icon className="size-3.5 shrink-0" />
+                            <span className="truncate">{label}</span>
+                          </span>
+                        );
+                      })()}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="rect">
+                      <span className="flex items-center gap-1.5">
+                        <Square className="size-3.5 shrink-0" />
+                        <span>사각형</span>
+                      </span>
+                    </SelectItem>
+                    <SelectItem value="ellipse">
+                      <span className="flex items-center gap-1.5">
+                        <Circle className="size-3.5 shrink-0" />
+                        <span>타원</span>
+                      </span>
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {(localFrameStyle.shape ?? 'rect') === 'ellipse' && (
+                <div className="flex items-center min-w-0">
+                  <span className="text-xs text-muted-foreground/70 truncate">모서리 둥글기가 무시됩니다</span>
+                </div>
+              )}
             </div>
 
             {/* 3행: 모서리 둥글기 */}
@@ -545,7 +604,7 @@ export function FrameStyleDialog({
                     type="button"
                     variant="ghost"
                     size="icon-xs"
-                    disabled={disabled}
+                    disabled={radiusDisabled}
                     onClick={() => {
                       if (!radiusBulk) {
                         setRadiusValue(toBulkRadius(localFrameStyle.borderRadius));
@@ -559,7 +618,7 @@ export function FrameStyleDialog({
                 </div>
                 {radiusBulk ? (
                   <UnitInput
-                    disabled={disabled}
+                    disabled={radiusDisabled}
                     value={radiusValue}
                     onChange={nullableUnitChange((v) => {
                       const next = v === null ? 0 : Math.max(0, v);
@@ -586,7 +645,7 @@ export function FrameStyleDialog({
                     <div key={corner} className="flex items-center gap-2 min-w-0">
                       <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">{label}</span>
                       <UnitInput
-                        disabled={disabled}
+                        disabled={radiusDisabled}
                         id={`corner-radius-${corner}`}
                         value={unpackBorderRadius(localFrameStyle.borderRadius)[corner]}
                         onChange={nullableUnitChange((v) => {

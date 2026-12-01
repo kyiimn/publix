@@ -443,6 +443,7 @@ const buildFrameData = (
     ...(op.role !== undefined && isFrameRole(op.role) ? { role: op.role } : {}),
     ...(op.zIndex !== undefined && { zIndex: op.zIndex }),
     ...(op.borderRadius !== undefined && { borderRadius: op.borderRadius }),
+    ...(op.shape !== undefined && { shape: op.shape }),
     ...(children !== undefined && { children }),
   } as FrameData;
   return { data };
@@ -1813,6 +1814,7 @@ export const applyLayoutOps = (
               if (frame.paddingBottom !== undefined) prior.paddingBottom = frame.paddingBottom;
               if (frame.paddingLeft !== undefined) prior.paddingLeft = frame.paddingLeft;
               if (op.borderRadius !== undefined) prior.borderRadius = frame.borderRadius ?? 0;
+              if (op.shape !== undefined) prior.shape = frame.shape ?? 'rect';
               if (frame.position !== undefined) prior.convertPosition = frame.position;
               if (op.allowMasterOverride !== undefined) prior.allowMasterOverride = frame.allowMasterOverride;
               if (op.primaryFlow !== undefined) prior.primaryFlow = frame.primaryFlow ?? null;
@@ -1846,6 +1848,7 @@ export const applyLayoutOps = (
               if (op.paddingBottom !== undefined) { warnUnset("paddingBottom", frame.paddingBottom); frame.paddingBottom = op.paddingBottom; }
               if (op.paddingLeft !== undefined) { warnUnset("paddingLeft", frame.paddingLeft); frame.paddingLeft = op.paddingLeft; }
               if (op.borderRadius !== undefined) frame.borderRadius = op.borderRadius;
+              if (op.shape !== undefined) frame.shape = op.shape;
               break;
             }
             default:

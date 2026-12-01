@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { UnitProvider } from '../../contexts/unit-context';
 import { FrameStyleDialog, toBulkRadius, setCornerRadius } from './frame-style-dialog';
 import type { PartialFrameStyle } from './frame-style-dialog';
@@ -71,6 +72,55 @@ describe('FrameStyleDialog — 모서리 둥글기', () => {
     fireEvent.click(screen.getByRole('button', { name: '확인' }));
     expect(onFrameStyleChange).toHaveBeenCalledWith(
       expect.objectContaining({ borderRadius: { tl: 3, tr: 5, br: 5, bl: 5 } }),
+    );
+  });
+});
+
+describe('FrameStyleDialog — 모양(shape)', () => {
+  const renderWithShape = (
+    frameStyle: PartialFrameStyle,
+    onFrameStyleChange: ReturnType<typeof vi.fn>,
+  ): void => {
+    render(
+      <UnitProvider companyUid="test-company">
+        <FrameStyleDialog
+          frameStyle={frameStyle}
+          onFrameStyleChange={onFrameStyleChange}
+          contentType={null}
+          editorRole={undefined}
+          frameCount={1}
+          open={true}
+          onOpenChange={vi.fn()}
+          selectionKey="key-1"
+        />
+      </UnitProvider>,
+    );
+  };
+
+  it('타원 선택 시 모서리 반경 편집 토글이 비활성화된다', () => {
+    renderDialog({ shape: 'ellipse', borderRadius: 5 });
+    expect(screen.getByTitle('모서리별 편집').hasAttribute('disabled')).toBe(true);
+  });
+
+  it('모양 셀렉트에서 타원을 선택하면 shape: ellipse 패치를 방출한다', async () => {
+    const onFrameStyleChange = vi.fn();
+    renderWithShape({}, onFrameStyleChange);
+    await userEvent.click(screen.getByLabelText('모양'));
+    await userEvent.click(await screen.findByRole('option', { name: '타원' }));
+    await userEvent.click(screen.getByRole('button', { name: '확인' }));
+    expect(onFrameStyleChange).toHaveBeenCalledWith(
+      expect.objectContaining({ shape: 'ellipse' }),
+    );
+  });
+
+  it('모양 셀렉트에서 사각형을 재선택하면 shape: rect 센티널을 방출한다', async () => {
+    const onFrameStyleChange = vi.fn();
+    renderWithShape({ shape: 'ellipse' }, onFrameStyleChange);
+    await userEvent.click(screen.getByLabelText('모양'));
+    await userEvent.click(await screen.findByRole('option', { name: '사각형' }));
+    await userEvent.click(screen.getByRole('button', { name: '확인' }));
+    expect(onFrameStyleChange).toHaveBeenCalledWith(
+      expect.objectContaining({ shape: 'rect' }),
     );
   });
 });

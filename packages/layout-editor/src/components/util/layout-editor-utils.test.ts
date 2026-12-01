@@ -486,6 +486,33 @@ describe('applyPopoverFrameStyle borderRadius', () => {
   });
 });
 
+describe('computeSelectionFrameStyle shape', () => {
+  it('returns shape from a single selected frame', () => {
+    const frame = new LayoutFrameElement();
+    frame.shape = 'ellipse';
+    const style = computeSelectionFrameStyle([frame]);
+    expect(style?.shape).toBe('ellipse');
+  });
+
+  it('removes shape when multiple frames disagree', () => {
+    const f1 = new LayoutFrameElement();
+    const f2 = new LayoutFrameElement();
+    f1.shape = 'ellipse';
+    const style = computeSelectionFrameStyle([f1, f2]);
+    expect(style?.shape).toBeUndefined();
+  });
+});
+
+describe('applyPopoverFrameStyle shape', () => {
+  it("applies ellipse and converts 'rect' sentinel to undefined", () => {
+    const frame = new LayoutFrameElement();
+    applyPopoverFrameStyle([frame], { shape: 'ellipse' });
+    expect(frame.shape).toBe('ellipse');
+    applyPopoverFrameStyle([frame], { shape: 'rect' });
+    expect(frame.shape).toBeUndefined();
+  });
+});
+
 describe('renameColorInDocumentData', () => {
   it('propagates renamed color across styles, frames, inline runs, tables, and stories', () => {
     const doc: DocumentData = {

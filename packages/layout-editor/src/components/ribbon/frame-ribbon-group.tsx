@@ -21,7 +21,7 @@ import {
   RibbonSliderInput,
   RibbonComboBox,
 } from '@publix/ui';
-import { Trash2, FlipHorizontal, Droplets, Pin, PinOff, X, ArrowUpToLineIcon, ArrowRightToLineIcon, ArrowDownToLineIcon, ArrowLeftToLineIcon, Group as GroupIcon, Ungroup, PenLine, Minus, SquareRoundCorner } from 'lucide-react';
+import { Trash2, FlipHorizontal, Droplets, Pin, PinOff, X, ArrowUpToLineIcon, ArrowRightToLineIcon, ArrowDownToLineIcon, ArrowLeftToLineIcon, Group as GroupIcon, Ungroup, PenLine, Minus, SquareRoundCorner, Circle, Square } from 'lucide-react';
 import type { FramePosition, FrameBorderStyle } from 'layout-element/react';
 import {
   BringForward,
@@ -322,6 +322,29 @@ const FrameRibbonGroupImpl = ({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => {
+              const isEllipse = (frameStyle?.shape ?? 'rect') === 'ellipse';
+              return (
+                <RibbonLargeButton
+                  {...props}
+                  icon={isEllipse ? <Circle className="size-6" /> : <Square className="size-6" />}
+                  label={isEllipse ? '타원' : '사각형'}
+                  active={isEllipse}
+                  disabled={disabled}
+                  aria-label="타원/사각형 전환"
+                  onClick={() =>
+                    onFrameStyleChange({
+                      shape: isEllipse ? 'rect' : 'ellipse',
+                    })
+                  }
+                />
+              );
+            }}
+          />
+          <TooltipContent>타원/사각형 전환</TooltipContent>
+        </Tooltip>
         <DropdownMenu>
           <DropdownMenuTrigger
             disabled={disabled}

@@ -313,14 +313,24 @@ const drawBackgroundItems = async (page: PDFPage, items: PrintPostData[]): Promi
     } else if (type === 'frame') {
       const { data: frameData, rect, backgroundColor, backgroundOpacity, rotation } = postItem as PrintPostData<FrameData>;
       if (backgroundColor !== undefined) {
-        const effectiveRadii = resolveEffectiveCornerRadii(frameData.borderRadius, rect.width, rect.height);
-        drawBackground(page, {
-          color: backgroundColor,
-          rect,
-          ...(backgroundOpacity !== undefined && { opacity: backgroundOpacity }),
-          ...(rotation !== undefined && { rotation }),
-          ...(hasNonZeroCornerRadius(effectiveRadii) && { borderRadius: effectiveRadii }),
-        });
+        if (frameData.shape === 'ellipse') {
+          drawBackground(page, {
+            color: backgroundColor,
+            rect,
+            ...(backgroundOpacity !== undefined && { opacity: backgroundOpacity }),
+            ...(rotation !== undefined && { rotation }),
+            shape: 'ellipse',
+          });
+        } else {
+          const effectiveRadii = resolveEffectiveCornerRadii(frameData.borderRadius, rect.width, rect.height);
+          drawBackground(page, {
+            color: backgroundColor,
+            rect,
+            ...(backgroundOpacity !== undefined && { opacity: backgroundOpacity }),
+            ...(rotation !== undefined && { rotation }),
+            ...(hasNonZeroCornerRadius(effectiveRadii) && { borderRadius: effectiveRadii }),
+          });
+        }
       }
     }
   }
@@ -334,7 +344,7 @@ const drawImageItems = async (
 ): Promise<void> => {
   for (const postItem of items) {
     if (postItem.data.type !== 'image') continue;
-    const { data, rect, rotation, clipBorderRadius } = postItem as PrintPostData<ImageData>;
+    const { data, rect, rotation, clipBorderRadius, clipShape } = postItem as PrintPostData<ImageData>;
     if (data.id === undefined) continue;
     const realInfo = realImages.get(data.id);
     if (realInfo === undefined) continue;
@@ -360,6 +370,7 @@ const drawImageItems = async (
       },
       ...(rotation !== undefined && { rotation }),
       ...(clipBorderRadius !== undefined && { clipBorderRadius }),
+      ...(clipShape !== undefined && { clipShape }),
       skipPathExtraction: realInfo.skipPathExtraction,
     });
   }
@@ -399,20 +410,33 @@ const drawBorderTextItems = async (
       const hasBorder = color !== undefined
         && (data.borderTopWidth || data.borderBottomWidth || data.borderLeftWidth || data.borderRightWidth);
       if (hasBorder) {
-        const effectiveRadii = resolveEffectiveCornerRadii(data.borderRadius, rect.width, rect.height);
-        drawBorder(page, {
-          color,
-          rect,
-          ...(rotation !== undefined && { rotation }),
-          ...(hasNonZeroCornerRadius(effectiveRadii) && { borderRadius: effectiveRadii }),
-          style: data.borderStyle ?? DEFAULT_BORDER_STYLE,
-          width: {
-            top: data.borderTopWidth ?? 0,
-            right: data.borderRightWidth ?? 0,
-            bottom: data.borderBottomWidth ?? 0,
-            left: data.borderLeftWidth ?? 0,
-          },
-        });
+        const width = {
+          top: data.borderTopWidth ?? 0,
+          right: data.borderRightWidth ?? 0,
+          bottom: data.borderBottomWidth ?? 0,
+          left: data.borderLeftWidth ?? 0,
+        };
+        if (data.shape === 'ellipse') {
+          // 타원 테두리는 균일 두께 단일 스트로크 — drawBorder가 4면 최댓값으로 균일화한다.
+          drawBorder(page, {
+            color,
+            rect,
+            ...(rotation !== undefined && { rotation }),
+            shape: 'ellipse',
+            style: data.borderStyle ?? DEFAULT_BORDER_STYLE,
+            width,
+          });
+        } else {
+          const effectiveRadii = resolveEffectiveCornerRadii(data.borderRadius, rect.width, rect.height);
+          drawBorder(page, {
+            color,
+            rect,
+            ...(rotation !== undefined && { rotation }),
+            ...(hasNonZeroCornerRadius(effectiveRadii) && { borderRadius: effectiveRadii }),
+            style: data.borderStyle ?? DEFAULT_BORDER_STYLE,
+            width,
+          });
+        }
       }
     }
   }

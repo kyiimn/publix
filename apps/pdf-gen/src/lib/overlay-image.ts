@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import type { PrintPostDataRect } from 'layout-element/engine';
 import { PDFDocument, PDFPage, pushGraphicsState, popGraphicsState, translate, rotateDegrees, clip, endPath } from 'pdf-lib';
 import { createLogger } from '@publix/core';
-import { buildRoundedRectPdfPathOps, cornerRadiiMmToPt, type PdfCornerRadiiPt, type CornerRadiiMm } from '@publix/imaging';
+import { buildRoundedRectPdfPathOps, buildEllipsePdfPathOps, cornerRadiiMmToPt, type PdfCornerRadiiPt, type CornerRadiiMm } from '@publix/imaging';
 import { imageToPdfSnippet } from './image-to-pdf-snippet.js';
 
 const logger = createLogger('OverlayImage');
@@ -34,6 +34,11 @@ type OverlayConfig = {
    * 생략되거나 4모서리가 모두 `0`이면 기존(클리핑 없음) 경로를 사용한다.
    */
   clipBorderRadius?: CornerRadiiMm;
+  /**
+   * 소유 프레임의 shape. `'ellipse'`면 콘텐츠 사각형에 내접하는 타원 클리핑을
+   * 사용하고 `clipBorderRadius`는 무시한다 (shape 우선, 상호 배타).
+   */
+  clipShape?: 'ellipse';
 };
 
 export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> => {
@@ -90,6 +95,7 @@ export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> =>
     const radiiPt: PdfCornerRadiiPt = cornerRadiiMmToPt(config.clipBorderRadius);
     const hasClipRadius =
       radiiPt.tl > 0 || radiiPt.tr > 0 || radiiPt.br > 0 || radiiPt.bl > 0;
+    const ellipseClip = config.clipShape === 'ellipse';
 
     const rotationDeg = config.rotation;
     const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= 1e-9;
@@ -98,13 +104,19 @@ export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> =>
         pushGraphicsState(),
         translate(rectXPt, pdfHeightPt - rectYPt),
         rotateDegrees(-rotationDeg),
-        ...(hasClipRadius
+        ...(ellipseClip
           ? [
-              ...buildRoundedRectPdfPathOps(0, -rectHPt, rectWPt, rectHPt, radiiPt),
+              ...buildEllipsePdfPathOps(0, -rectHPt, rectWPt, rectHPt),
               clip(),
               endPath(),
             ]
-          : []),
+          : hasClipRadius
+            ? [
+                ...buildRoundedRectPdfPathOps(0, -rectHPt, rectWPt, rectHPt, radiiPt),
+                clip(),
+                endPath(),
+              ]
+            : []),
       );
       page.drawPage(embeddedPage, {
         x: 0,
@@ -113,10 +125,12 @@ export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> =>
         height: rectHPt,
       });
       page.pushOperators(popGraphicsState());
-    } else if (hasClipRadius) {
+    } else if (ellipseClip || hasClipRadius) {
       page.pushOperators(
         pushGraphicsState(),
-        ...buildRoundedRectPdfPathOps(rectXPt, overlayYpt, rectWPt, rectHPt, radiiPt),
+        ...(ellipseClip
+          ? buildEllipsePdfPathOps(rectXPt, overlayYpt, rectWPt, rectHPt)
+          : buildRoundedRectPdfPathOps(rectXPt, overlayYpt, rectWPt, rectHPt, radiiPt)),
         clip(),
         endPath(),
       );

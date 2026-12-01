@@ -204,3 +204,21 @@ type RedefineStylePayload = {
 5. Redefine Style은 로컬 오버라이드 소거와 다른 참조 프레임 재레이아웃 전파를 함께 수행해야 한다(반쪽 구현 금지).
 6. CMYK 값 변경 시 `ColorRegistry`·텍스트 프레임 캔버스/장식선 캐시를 갱신하지 않아 옛 색상이 남는 구현 금지.
 7. 환경변수는 Vite 클라이언트에서 `import.meta.env`로 참조한다(`process.env` 금지).
+
+---
+
+## 12. 프레임 스타일 다이얼로그 — 도형(shape)
+
+`frame-style-dialog.tsx`의 도형 셀렉트는 `FrameData.shape`(`'rect' | 'ellipse'`)를
+편집한다.
+
+- 옵션: `사각형`(`'rect'`) / `타원`(`'ellipse'`). 기본 `사각형`.
+- 패치 방출: `handleConfirm`이 `localFrameStyle.shape`와 기존 값을 비교해
+  `'rect'`/`'ellipse'` 센티널을 그대로 실어 보낸다. 명시적 `undefined` 할당은 하지
+  않는다 — 적용 경계(`applyPopoverFrameStyle`의 `case 'shape'`)가 `'rect'`를
+  `undefined`로 변환하고 엔진/DOM 정규화가 키 소거로 수렴시킨다.
+- **상호 배타**: 타원 선택 시 4모서리 반경 입력이 비활성화된다(값은 보존 —
+  사각형 복귀 시 복원). 타원에서는 `borderRadius`가 소비되지 않는다(shape 우선).
+- 리본(`frame-ribbon-group.tsx`)에도 사각형↔타원 토글 버튼이 있다.
+
+기하·직렬화·오버랩 계약은 `packages/layout-element/docs/ENGINE.md` §22를 참조한다.

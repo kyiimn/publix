@@ -50,6 +50,13 @@ export const FrameBorderRadiusSchema = z.union([
     .strict(),
 ]);
 
+/**
+ * 프레임 외곽 경계 형태.
+ * - `'rect'`: 사각형 (기본, 생략)
+ * - `'ellipse'`: 프레임 크기에 내접하는 타원 (정사각형이면 원)
+ */
+export const FrameShapeSchema = z.enum(["rect", "ellipse"]);
+
 /** Updates frame semantics; triggers `framePropertyChange` natively. */
 export const FrameSetPropsOpSchema = z.object({
   op: z.literal("frame.setProps"),
@@ -68,6 +75,7 @@ export const FrameSetPropsOpSchema = z.object({
   borderColor: z.string().optional(),
   borderStyle: z.enum(["solid", "dotted", "dashed"]).optional(),
   borderRadius: FrameBorderRadiusSchema.optional(),
+  shape: FrameShapeSchema.optional(),
   paddingTop: z.number().nonnegative().optional(),
   paddingRight: z.number().nonnegative().optional(),
   paddingBottom: z.number().nonnegative().optional(),
@@ -230,6 +238,7 @@ export const FrameCreateOpSchema = z.object({
   role: z.string().optional(),
   zIndex: z.number().int().min(0).max(90000).optional(),
   borderRadius: FrameBorderRadiusSchema.optional(),
+  shape: FrameShapeSchema.optional(),
   content: z.unknown().optional(),
 });
 

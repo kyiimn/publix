@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { PDFDocument, PDFArray, PDFContentStream, type PDFPage } from 'pdf-lib';
 import { drawBorder } from './draw-border.js';
 import type { CMYKColor } from './draw-border.js';
+import { MM_TO_PT } from './pdf-units.js';
 
 const BLACK: CMYKColor = { c: 0, m: 0, y: 0, k: 255 };
 
@@ -179,5 +180,101 @@ describe('drawBorder — 둥근 모서리', () => {
     expect(names).toContain('d');
     expect(names.filter((n) => n === 'S').length).toBe(2);
     expect(names).not.toContain('f*');
+  });
+});
+
+describe('drawBorder — 타원 (균일 두께 단일 스트로크)', () => {
+  it('shape ellipse는 4면 두께 최댓값으로 균일 stroke(S) + Cubic Bézier(c)×4를 생성한다', async () => {
+    const page = await makePage();
+    drawBorder(page, {
+      color: BLACK,
+      rect: { x: 10, y: 10, width: 50, height: 30 },
+      style: 'solid',
+      width: { top: 1, bottom: 2, left: 3, right: 1 },
+      shape: 'ellipse',
+    });
+    const names = opNames(page);
+    expect(names).toContain('S');
+    expect(names.filter((n) => n === 'c').length).toBe(4);
+    expect(names).not.toContain('l');
+    expect(names).not.toContain('f*');
+  });
+
+  it('4면 두께가 전부 0이면 타원 테두리를 그리지 않는다', async () => {
+    const page = await makePage();
+    drawBorder(page, {
+      color: BLACK,
+      rect: { x: 10, y: 10, width: 50, height: 30 },
+      style: 'solid',
+      width: { top: 0, bottom: 0, left: 0, right: 0 },
+      shape: 'ellipse',
+    });
+    const names = opNames(page);
+    expect(names).not.toContain('S');
+    expect(names).not.toContain('c');
+  });
+
+  it('dashed + ellipse는 dash(d) + stroke(S) + c를 생성한다', async () => {
+    const page = await makePage();
+    drawBorder(page, {
+      color: BLACK,
+      rect: { x: 10, y: 10, width: 50, height: 30 },
+      style: 'dashed',
+      width: { top: 1, bottom: 1, left: 1, right: 1 },
+      shape: 'ellipse',
+    });
+    const names = opNames(page);
+    expect(names).toContain('d');
+    expect(names).toContain('S');
+    expect(names).toContain('c');
+  });
+
+  it('회전 + ellipse는 q/cm/S/c/Q를 생성한다', async () => {
+    const page = await makePage();
+    drawBorder(page, {
+      color: BLACK,
+      rect: { x: 10, y: 10, width: 50, height: 30 },
+      style: 'solid',
+      width: { top: 1, bottom: 1, left: 1, right: 1 },
+      rotation: 45,
+      shape: 'ellipse',
+    });
+    const names = opNames(page);
+    expect(names).toContain('q');
+    expect(names).toContain('cm');
+    expect(names).toContain('S');
+    expect(names).toContain('c');
+    expect(names).toContain('Q');
+  });
+
+  it('setLineWidth(w)는 4면 두께 최댓값으로 균일화한다', async () => {
+    const page = await makePage();
+    drawBorder(page, {
+      color: BLACK,
+      rect: { x: 10, y: 10, width: 50, height: 30 },
+      style: 'solid',
+      width: { top: 1, bottom: 2, left: 3, right: 1 },
+      shape: 'ellipse',
+    });
+    const lineWidthOp = readPageOps(page).find((op) => op.endsWith(' w'));
+    expect(lineWidthOp).toBeDefined();
+    expect(Number(lineWidthOp!.trim().split(' ')[0])).toBeCloseTo(3 * MM_TO_PT, 6);
+  });
+
+  it('dashed + ellipse의 dash 계수는 [3t, 1.5t]다', async () => {
+    const page = await makePage();
+    drawBorder(page, {
+      color: BLACK,
+      rect: { x: 10, y: 10, width: 50, height: 30 },
+      style: 'dashed',
+      width: { top: 2, bottom: 2, left: 2, right: 2 },
+      shape: 'ellipse',
+    });
+    const dashOp = readPageOps(page).find((op) => op.endsWith(' d'));
+    expect(dashOp).toBeDefined();
+    const nums = (dashOp!.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
+    // t = 2mm → [3t, 1.5t] = [6mm, 3mm] (pt 환산), 마지막은 dash phase(0)
+    expect(nums[0]).toBeCloseTo(6 * MM_TO_PT, 6);
+    expect(nums[1]).toBeCloseTo(3 * MM_TO_PT, 6);
   });
 });

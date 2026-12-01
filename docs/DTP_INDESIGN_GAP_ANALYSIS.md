@@ -1,6 +1,6 @@
 # `layout-element` DTP 확장 갭 분석 — Adobe InDesign 기준 웹서비스 MVP 요건
 
-> **작성일:** 2026-11-23 · **최종 갱신:** 2026-11-30  
+> **작성일:** 2026-11-23 · **최종 갱신:** 2026-12-01  
 > **대상 범위:** `packages/layout-element`, `packages/layout-editor`, `packages/dto`, `packages/imaging`, `apps/pdf-gen`  
 > **목적:** CTS(신문 제작) 기반 레이아웃 엔진을 범용 **DTP 웹서비스**로 오픈하기 위해, Adobe InDesign을 기준으로 현재 확보된 역량과 아직 부족한 MVP·후속 기능을 항목별로 정밀 비교·정리한다.
 
@@ -11,13 +11,13 @@
 1. [요약 및 잔여 갭 매트릭스](#1-요약-및-잔여-갭-매트릭스)
 2. [현재 `layout-element` 및 편집 생태계가 확보한 DTP 기반](#2-현재-layout-element-및-편집-생태계가-확보한-dtp-기반)
 3. [MVP 오픈 필수 추가 기능 (P0)](#3-mvp-오픈-필수-추가-기능-p0)
-   - [3.1 폰트 패밀리 다중 웨이트/스타일 파일 매핑 (합성 Bold/Italic 탈피)](#31-폰트-패밀리-다중-웨이트스타일-파일-매핑-합성-bolditalic-탈피) — 미착수
-   - [3.2 기본 도형(직선·원/타원)](#32-기본-도형직선원타원) — 미착수
+   - [3.1 폰트 패밀리 다중 웨이트/스타일 파일 매핑 (합성 Bold/Italic 탈피)](#31-폰트-패밀리-다중-웨이트스타일-파일-매핑-합성-bolditalic-탈피) — 미착수 (weight 우선 · italic 후순위)
+   - [3.2 기본 도형(직선·원/타원)](#32-기본-도형직선원타원) — 부분 완료(타원) · 직선 잔여
    - [3.3 모서리 둥글기(Corner Radius)](#33-모서리-둥글기corner-radius) — 구현 완료
    - [3.4 객체 정렬·균등 분배](#34-객체-정렬균등-분배) — 구현 완료
    - [3.5 스마트 가이드 및 사용자 가이드선/눈금자](#35-스마트-가이드-및-사용자-가이드선눈금자) — 구현 완료
-   - [3.6 인앱 스타일·색상 편집 및 자유로운 CMYK/RGB·자산 업로드](#36-인앱-스타일색상-편집-및-자유로운-cmykrgb자산-업로드) — 부분 구현
-   - [3.7 인쇄 재단선(Crop Marks)·웹용 내보내기·실시간 미리보기·Preflight](#37-인쇄-재단선crop-marks웹용-내보내기실시간-미리보기preflight) — 부분 구현
+   - [3.6 인앱 스타일·색상 편집](#36-인앱-스타일색상-편집) — 구현 완료 (자유 RGB/자산 업로드는 범위 제외)
+   - [3.7 인쇄 재단선(Crop Marks)·웹용 내보내기·미리보기·Preflight](#37-인쇄-재단선crop-marks웹용-내보내기미리보기preflight) — 부분 구현 (W 미리보기 P1 · 웹 내보내기/PDF 프리뷰 P2)
 4. [오픈 직후 / 완성도 확보를 위한 준필수 기능 (P1)](#4-오픈-직후--완성도-확보를-위한-준필수-기능-p1)
    - [4.1 객체 전체 투명도(Opacity) 및 이미지 반전/개별 회전](#41-객체-전체-투명도opacity-및-이미지-반전개별-회전)
    - [4.2 찾기/바꾸기(Find & Replace)](#42-찾기바꾸기find--replace)
@@ -38,11 +38,11 @@
 
 | 영역 | Adobe InDesign 표준 | 현재 `layout-element` / 생태계 | 잔여 보완 | 우선순위 |
 | :--- | :--- | :--- | :--- | :---: |
-| **문자/폰트** | 패밀리 내 실체 TTF/OTF(Regular/Bold/Italic) 매핑 | 문자 스타일·인라인 스타일은 지원, 폰트는 패밀리당 단일 TTF + 합성(faux) | `(family, weight, style)`별 실체 폰트 매핑 | **P0** |
-| **도형/프레임** | 사각형·타원·다각형·선·둥근 모서리·패스 | 사각형 프레임(회전 가능) + **모서리 둥글기(`borderRadius`) DOM/PDF 완료** | 직선(`line`), 원/타원(`ellipse`) | **P0 (부분 완료)** |
+| **문자/폰트** | 패밀리 내 실체 TTF/OTF(Regular/Bold/Italic) 매핑 | 문자 스타일·인라인 스타일은 지원, 폰트는 패밀리당 단일 TTF + 합성(faux) | `(family, weight)`별 실체 폰트 매핑 (weight 우선, italic 후순위) | **P0** |
+| **도형/프레임** | 사각형·타원·다각형·선·둥근 모서리·패스 | 사각형 프레임(회전 가능) + **모서리 둥글기(`borderRadius`)·원/타원(`shape: 'ellipse'`) DOM/PDF 완료** | 직선(`line`), 삽입 도구(`ellipse`/`line`) | **P0 (부분 완료)** |
 | **배치/정렬** | 눈금자, 가이드선, 스마트 스냅, 다중 정렬/분배 | **다중 객체 정렬/분배, 눈금자·사용자 가이드선·스마트 가이드 스냅 완료** | — | **P0 완료** |
-| **색상/스타일** | 문서 내 스타일 생성/재정의/초기화, 자유 스와치(CMYK/RGB) | **인앱 명명 스타일 CRUD·Clear/Redefine 및 CMYK 스와치 관리(`document-wins`) 완료** | 독립 RGB/HEX 직접 입력/파싱, 로컬 자산 업로드 | **P0 (부분 완료)** |
-| **출력/검수** | 재단선 PDF, 웹 PDF/PNG, 실시간 미리보기, Preflight | **인쇄 재단선/도련선(`MediaBox`/`BleedBox`/`TrimBox`) PDF 및 28규칙 Preflight 패널 완료** | 웹용 RGB PDF·PNG/JPG 내보내기, 실시간 미리보기(`W` 토글) | **P0 (부분 완료)** |
+| **색상/스타일** | 문서 내 스타일 생성/재정의/초기화, 자유 스와치(CMYK/RGB) | **인앱 명명 스타일 CRUD·Clear/Redefine 및 CMYK 스와치 관리(`document-wins`) 완료** | 없음 — 명명 스와치 모델 유지 (스와치 생성 시 RGB/HEX 입력은 P1 선택) | **P0 완료** |
+| **출력/검수** | 재단선 PDF, 웹 PDF/PNG, 실시간 미리보기, Preflight | **인쇄 재단선/도련선(`MediaBox`/`BleedBox`/`TrimBox`) PDF 및 28규칙 Preflight 패널 완료** | 미리보기 통합 토글(P1), 웹 RGB PDF·PNG/JPG 내보내기·인앱 PDF 프리뷰(P2) | **P0 (부분 완료)** |
 | **시각 효과** | 객체 불투명도, 이미지 반전/개별 회전, 드롭 섀도우 | `backgroundOpacity`(배경 전용), `objectFit`·팬/크롭 | 객체 전체 `opacity`, 이미지 개별 회전/좌우·상하 반전 | **P1** |
 | **생산성** | 찾기/바꾸기, 글머리 기호/번호, 다단 구분선, 템플릿 | Place Gun, Lockup, Frame Tree, 마스터 복제 | 찾기/바꾸기, 목록(Bullets/Numbering), 다단 구분선, 일반 페이지 복제·템플릿 | **P1** |
 | **표(Table)** | 자동 행 높이 확장, 페이지 넘어가는 다중 면 표 | 고정 행 높이(`TableRowData.height`), 면 공유 보더·병합·대각선 | 내용 기반 행 높이 자동 확장, 다중 페이지 표 분할 | **P1** |
@@ -96,9 +96,11 @@ InDesign 관점에서 보았을 때, 일반적인 웹 디자인 툴(SVG/HTML 캔
 
 ## 3. MVP 오픈 필수 추가 기능 (P0)
 
-범용 DTP 웹서비스 오픈을 위해 도출된 7대 영역 중 **3개 영역(§3.3~§3.5)은 구현 완료**, **2개 영역(§3.6~§3.7)은 핵심 기능 구현 후 일부 항목 잔여**, **2개 영역(§3.1~§3.2)은 미착수** 상태다.
+범용 DTP 웹서비스 오픈을 위해 도출된 7대 영역 중 **4개 영역(§3.3~§3.6)은 구현 완료**, **2개 영역(§3.2 타원 완료·직선 잔여, §3.7 핵심 기능 구현 후 일부 항목 잔여)**은 부분 완료, **1개 영역(§3.1)**은 미착수 상태다. 제품 방향(웹·CMS 기반 관리 조직 DTP) 논의 결과, 실질적 P0는 **§3.1 폰트 웨이트 매칭**과 **§3.2 직선(Line) 도구**로 수렴한다.
 
 ### 3.1 폰트 패밀리 다중 웨이트/스타일 파일 매핑 (합성 Bold/Italic 탈피)
+
+> **우선순위 결정 (2026-12-01)**: CJK 중심 DTP에서 실제 이탤릭 사용이 드물고 합성 italic의 품질 저하가 상대적으로 경미하므로, **weight(굵기) 매칭을 P0**로 우선하고 **italic 매칭은 P1 이후**로 미룬다. 단, 글자 폭 측정(`_charWidthMm`)이 Regular 메트릭 기준인 구조상 실체 weight 폰트 로드 시 해당 weight의 메트릭도 함께 반영해야 줄바꿈·PDF 패리티가 성립한다(실체 파일만 로드하고 메트릭을 누락하면 화면/줄바꿈/출력이 어긋난다).
 
 * **InDesign 기준 동작**
   - `Noto Sans KR` 폰트를 선택하고 굵기 `700(Bold)`이나 `300(Light)`, `Italic`을 선택하면 해당 굵기/기울임 전용의 **실제 TTF/OTF 파일**을 로드해 렌더링·줄바꿈·PDF 임베드한다.
@@ -107,8 +109,8 @@ InDesign 관점에서 보았을 때, 일반적인 웹 디자인 툴(SVG/HTML 캔
   - [render-pdf.ts](file:///home/kyiimn/Projects/publix/apps/pdf-gen/src/document-pdf/render-pdf.ts#L63-L77)에서도 PDF 출력 시 `fontWeight > 400`은 stroke 두께(`SYNTHETIC_BOLD_DENOMINATOR_PER_UNIT`)로, `italic`은 14도 전단 행렬(`SYNTHETIC_ITALIC_SKEW_DEGREES`)로 흉내 낸다.
 * **DTP 웹서비스에서의 한계**
   - `TextFrameEngine`의 글자 폭 측정(`_charWidthMm`)이 단일 Regular 폰트 메트릭 기준으로 계산되므로 실제 Bold/Thin 서체의 글자 폭 차이를 반영하지 못하며, 인쇄 품질의 출판물(특히 영문 Italic이나 명조/고딕 다중 웨이트)에서 합성 Bold/Italic은 인쇄 사고 또는 심각한 심미성 저하로 이어진다.
-* **MVP 최소 요구 스펙**
-  1. `Font` 타입 확장: `(family, weight?, style?)` 복합 키 지원 (미지정 시 기존 단일 파일로 폴백하여 하위 호환 100% 유지)
+* **MVP 최소 요구 스펙** (1차 = weight, 2차 = italic)
+  1. `Font` 타입 확장: `(family, weight?, style?)` 복합 키 지원 (미지정 시 기존 단일 파일로 폴백하여 하위 호환 100% 유지) — 1차로 `weight` 키만, 2차로 `style` 키 확장
   2. `FontLoader` / `FontLoaderEngineImpl` / `TextFrameEngine`: 문단·런의 `(fontFamily, fontWeight, fontStyle)`에 가장 가까운 등록 폰트 메트릭을 조회하고, 매칭 파일이 존재할 때만 실체 폰트로 렌더링(없으면 기존 faux 폴백)
   3. `apps/pdf-gen`: `FontCache` 키를 `family` 단일 키에서 `family:weight:style`로 확장해 실체 폰트 존재 시 합성 stroke/skew 생략
 
@@ -116,11 +118,13 @@ InDesign 관점에서 보았을 때, 일반적인 웹 디자인 툴(SVG/HTML 캔
 
 ### 3.2 기본 도형(직선·원/타원)
 
+> **상태:** **부분 구현** — **원/타원(`shape: 'ellipse'`) 구현 완료** (2026-12-01, 스펙: [ELLIPSE_FRAME_SPEC.md](./ELLIPSE_FRAME_SPEC.md)) · **독립 직선(Line) 요소 잔여**
+
 * **InDesign 기준 동작**
   - 사각형 프레임 외에도 **선 도구(Line Tool)**로 수평·수직·대각선 구분선(실선/점선/파선, 화살표/선 끝 처리)을 그리고, **원/타원 도구(Ellipse Tool)**로 원형 배지나 원형 이미지 마스크 프레임을 만든다.
 * **현재 `layout-element` 상태**
-  - [frame.type.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/types/layout/frame.type.ts)는 직사각형 컨테이너만 정의하며, 독립 선(Line) 요소나 타원(Ellipse)/다각형(Polygon) 요소 타입이 없다.
-  - 구분선을 그리려면 `height: 0.3mm`의 빈 프레임에 `borderTopWidth`를 주거나 배경색을 채우는 편법을 써야 하며, 원형 사진은 외부에서 미리 PNG 누끼로 잘라와야 한다.
+  - [frame.type.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/types/layout/frame.type.ts)에 **`shape: 'ellipse'`(원/타원)은 구현 완료** — 프레임 배경·테두리·이미지 클리핑·내부 텍스트 인셋·외부 오버랩 회피가 모두 타원 경계를 따른다. 단 **독립 선(Line) 요소**와 다각형(Polygon) 요소 타입은 아직 없다.
+  - 구분선을 그리려면 여전히 `height: 0.3mm`의 빈 프레임에 `borderTopWidth`를 주는 편법을 써야 한다.
 * **DTP 웹서비스에서의 한계**
   - 브로셔·리플렛·명함·포스터·매거진 등 거의 모든 상업 DTP 작업물에서 가장 빈번히 쓰는 **원형 프로필/제품 사진, 구분선**을 에디터 내에서 만들 수 없다.
 * **MVP 최소 요구 스펙**
@@ -180,9 +184,9 @@ InDesign 관점에서 보았을 때, 일반적인 웹 디자인 툴(SVG/HTML 캔
 
 ---
 
-### 3.6 인앱 스타일·색상 편집 및 자유로운 CMYK/RGB·자산 업로드
+### 3.6 인앱 스타일·색상 편집
 
-> **상태:** **부분 구현** (인앱 스타일·CMYK 스와치 편집 2026-11-30 완료 · 독립 RGB/HEX 및 자산 업로드 잔여) · 스펙: [STYLE_AND_COLOR_EDITING.md](file:///home/kyiimn/Projects/publix/packages/layout-editor/docs/STYLE_AND_COLOR_EDITING.md)
+> **상태:** **구현 완료** (인앱 명명 스타일·CMYK 스와치 편집 2026-11-30 완료) · 스펙: [STYLE_AND_COLOR_EDITING.md](file:///home/kyiimn/Projects/publix/packages/layout-editor/docs/STYLE_AND_COLOR_EDITING.md)
 
 * **InDesign 기준 동작**
   - 사용자는 외부 DB 관리자 페이지로 나가지 않고 편집 화면 우측의 **단락 스타일 패널 / 스와치(색상) 패널**에서 직접 새 스타일과 색상을 만들고 수정한다.
@@ -194,18 +198,16 @@ InDesign 관점에서 보았을 때, 일반적인 웹 디자인 툴(SVG/HTML 캔
      - 문단/문자 명명 스타일 생성·복제·수정·삭제(`updateStyleResources` 연동), **Clear Overrides**, **Redefine Style** 구현 및 `LayoutEditorFeatures.styleAndColorEditing` 피처 게이팅 연동
   2. **인앱 CMYK 색상 관리 (`CmykSwatchDialog`)**:
      - 스테이징(적용 → 저장) 기반 `색상 관리` 다이얼로그, CMYK `0~100%` ↔ `0~255` 변환, `CmykColorPicker` 채널별 그라디언트 슬라이더, 다중 이름 변경 시 문서 내 색상 참조(`renamedColors[]`) 일괄 치환 및 `ColorRegistry`·`DocumentResourcesContext` 즉시 동기화
-* **잔여 상태 및 한계**
-  - [color.type.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/types/style/color.type.ts#L35-L40)와 [text-style.type.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/types/style/text-style.type.ts#L4-L10)에 따라 모든 색상 필드는 **`ColorRegistry`에 사전 등록된 CMYK 키 문자열만 허용**하며, `#RRGGBB` / `cmyk(...)` 같은 인라인 직렬 색상이나 독립 RGB/HEX 입력은 아직 지원하지 않는다([STYLE_AND_COLOR_EDITING.md](file:///home/kyiimn/Projects/publix/packages/layout-editor/docs/STYLE_AND_COLOR_EDITING.md#L99)에서도 범위 밖으로 명시).
-  - [ARCHITECTURE.md](file:///home/kyiimn/Projects/publix/packages/layout-editor/docs/ARCHITECTURE.md#L27-L60)에 따라 이미지·폰트 등 자산 패널과 리소스 로더는 호스트 앱 주입에 의존하며, 범용 DTP용 로컬 업로드 패널은 미구현 상태다.
-* **잔여 MVP 요구 스펙**
-  1. **자유 인라인 색상 파싱(선택적 확장)**: `ColorRegistry` 조회 실패 시 `#RRGGBB` 또는 `cmyk(c,m,y,k)` 직렬 문자열 파싱 및 독립 RGB/HEX 수치 입력 지원으로 외부 데이터 import 호환성 향상
-  2. **DTP 호스트 자산 패널(Asset Panel)**: 로컬 이미지 업로드(PNG/JPEG/WebP, 자동 DPI·`originalWidth`/`originalHeight` 계산)·폰트 업로드 및 스톡/개인 라이브러리 → `PlaceGunItem` 연동
+* **범위 제외 결정 (2026-12-01)**
+  - **자유 인라인 RGB/HEX 입력 → 제외**: 관리 조직 DTP에서는 명명 스와치 모델(InDesign 표준)이 브랜드 색 일관성·중앙 관리·재테마에 더 적합하며, 프레임에 인라인 색을 직접 쓰면 색상 관리가 분산된다. [color.type.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/types/style/color.type.ts#L35-L40)의 "`ColorRegistry` 사전 등록 CMYK 키만 허용" 계약은 유지한다. 외부 데이터 import 시 `#RRGGBB`/`cmyk(...)`는 "자유 입력"이 아니라 "import 정규화"(파싱 → 스와치 자동 등록/매핑)로 처리하며, 실제 import 기능 도입 시 P1로 검토한다.
+  - **스와치 생성 시 RGB/HEX 입력 → P1 선택**: 조직도 브랜드 색을 HEX로 전달받는 경우가 흔하므로, 스와치 다이얼로그에서 RGB/HEX 입력을 추가 편의로 제공할 수 있다(저장은 그대로 명명 스와치로 정규화, 모델 변경 없음).
+  - **로컬 자산 업로드 → 제외**: 이 시스템은 웹·CMS 기반 관리 조직 DTP를 목표하므로 자산은 DAM/CMS가 소유한다. 에디터는 호스트 주입 `PlaceGunItem`을 소비하기만 하면 되며(이미 [ARCHITECTURE.md](file:///home/kyiimn/Projects/publix/packages/layout-editor/docs/ARCHITECTURE.md#L27-L60)의 설계), 로컬 업로드는 CMS의 수집(ingest) 기능이지 레이아웃 엔진/에디터 코어의 책임이 아니다.
 
 ---
 
-### 3.7 인쇄 재단선(Crop Marks)·웹용 내보내기·실시간 미리보기·Preflight
+### 3.7 인쇄 재단선(Crop Marks)·웹용 내보내기·미리보기·Preflight
 
-> **상태:** **부분 구현** (인쇄 재단선/도련선 PDF 및 28규칙 Preflight 패널 2026-11-29 완료 · 웹용 내보내기 및 실시간 미리보기 잔여) · 스펙: [PREFLIGHT.md](file:///home/kyiimn/Projects/publix/packages/layout-editor/docs/PREFLIGHT.md)
+> **상태:** **부분 구현** (인쇄 재단선/도련선 PDF 및 28규칙 Preflight 패널 2026-11-29 완료 · 미리보기 통합 P1 / 웹 내보내기·PDF 프리뷰 P2) · 스펙: [PREFLIGHT.md](file:///home/kyiimn/Projects/publix/packages/layout-editor/docs/PREFLIGHT.md)
 
 * **InDesign 기준 동작**
   - PDF 내보내기 시 **재단선(Crop Marks) / 도련 표시(Bleed Marks)** 포함 여부를 선택한다.
@@ -218,12 +220,14 @@ InDesign 관점에서 보았을 때, 일반적인 웹 디자인 툴(SVG/HTML 캔
   2. **Preflight 검증 모듈 & `검수` 사이드바 패널**:
      - `@publix/layout-editor` 내 플러그형 **28규칙 프리플라이트 엔진**(`src/lib/preflight/` — 텍스트·조판 8종, 이미지·표 6종, 색상·잉크 5종, 페이지·도련·레이아웃 5종, 문서·참조 4종) 및 3대 프로파일(`newspaper`/`dtp`/`web`, 피처 게이팅 연동) 구축
      - `PreflightPane`([preflight-pane.tsx](file:///home/kyiimn/Projects/publix/packages/layout-editor/src/components/pane/preflight-pane.tsx)): 자동 실행(3s 디바운스)·수동 재실행·심각도/카테고리 필터·이슈 클릭 시 해당 페이지 마운트 및 프레임 정밀 스크롤 내비게이션 완료
-* **잔여 상태 및 한계**
-  - 웹 공유용 경량 RGB PDF 및 페이지별 PNG/JPG 내보내기가 아직 구현되어 있지 않다.
-  - [FRAME_HISTORY.md](file:///home/kyiimn/Projects/publix/packages/layout-element/docs/FRAME_HISTORY.md#L214-L216) §4에 기록된 **"실앱 인쇄 미리보기 부재"** 및 편집기 내 `W` 키 미리보기 모드(모든 가이드·외곽선 일괄 숨김)가 아직 남아 있다.
-* **잔여 MVP 요구 스펙**
-  1. **다중 내보내기 포맷**: 인쇄용 CMYK PDF 외에 웹 공유용 경량 RGB PDF 및 페이지별 PNG/JPG 내보내기 지원
-  2. **실시간 미리보기 모드(`W` 토글) + 인쇄 PDF 프리뷰**: 편집기에서 가이드/프레임 외곽선/여백선/도련선/스레드 커넥터를 일괄 숨기는 Preview 뷰 모드 및 서버 생성 PDF 미리보기 모달
+* **잔여 상태 및 한계 (2026-12-01 재평가)**
+  - **미리보기(W 토글)는 대부분 이미 충족**: `layout-editor`의 "안내선 표시" 토글(`showPlaceholderBorders`)이 프레임 외곽선·여백 가이드·컬럼 그리드·사용자 가이드·도련 가이드를 일괄 숨기며(`edit-manager.ts`가 `_pageEl.visibleGuide`까지 연동), 별도 토글로 눈금자(`showRulers`)·스레드 연결선(`showThreadConnectors`)을 제어한다. 남는 격차는 3개 토글을 하나의 미리보기 모드 + `W` 단축키로 묶는 **원자성(atomicity) 폴리시**뿐이다.
+  - **웹 RGB PDF / PNG·JPG 내보내기는 아키텍처 제약으로 P2**: `apps/pdf-gen`은 CLI 폴링 루프([src/app.ts](file:///home/kyiimn/Projects/publix/apps/pdf-gen/src/app.ts)의 `press|pdf|tiff|proof` 브랜치)이지 HTTP 서버가 아니고, `generateDocumentPdf({ companyUid, pageData })`가 `loadFonts()`/`loadColors()`로 리소스를 **DB에서** 로드한다. 내보내기 엔드포인트 신설 + 리소스 로딩 탈결합(인라인 주입)이 선행되어야 한다.
+  - **인앱 PDF 프리뷰는 현재 구성에서 불가(P2+)**: `layout-editor`는 순수 UI 패키지(HOST_INTEGRATION 계약)로 백엔드를 직접 호출하지 않는다. 프리뷰 엔드포인트·리소스 인라인 주입·호스트 브리지 3가지를 새로 설계해야 하므로 MVP 범위에서 배제한다.
+* **잔여 요구 스펙 (우선순위 재조정)**
+  1. **미리보기 모드 통합(P1)**: `showPlaceholderBorders`/`showRulers`/`showThreadConnectors`를 단일 "미리보기" 상태로 묶고 `W` 단축키 토글 + 이전 상태 복원
+  2. **웹 RGB PDF / PNG·JPG 내보내기(P2)**: 내보내기 엔드포인트 + `generateDocumentPdf` 리소스 인라인 주입 탈결합 후 지원
+  3. **인앱 PDF 프리뷰 모달(P2+)**: 프리뷰 엔드포인트 신설 (검수 워크플로 확정 후)
 
 ---
 

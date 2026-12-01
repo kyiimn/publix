@@ -471,6 +471,27 @@ describe("applyLayoutOps atomicity and history", () => {
       );
     }
   });
+
+  it("frame.setProps applies shape and inverts the prior value", () => {
+    const { deps } = buildDeps();
+    const frame = deps.element.querySelector("#f1") as LayoutFrameElement;
+    frame.shape = 'ellipse';
+
+    const outcome = applyLayoutOps(
+      deps,
+      [{ op: "frame.setProps", id: "f1", shape: "rect" }],
+      "test",
+      "ag_test",
+    );
+
+    expect(outcome.ok).toBe(true);
+    expect(frame.shape).toBeUndefined();
+    if (outcome.ok) {
+      expect(outcome.result.inverseOps).toContainEqual(
+        expect.objectContaining({ op: "frame.setProps", id: "f1", shape: "ellipse" }),
+      );
+    }
+  });
 });
 
 describe("applyLayoutOps table structural edits", () => {

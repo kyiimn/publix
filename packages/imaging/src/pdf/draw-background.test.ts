@@ -70,4 +70,17 @@ describe('drawBackground — 둥근 모서리', () => {
     expect(names).toContain('f');
     expect(names).toContain('Q');
   });
+
+  it('shape ellipse는 Cubic Bézier(c)×4와 fill(f)를 생성하고 직선(l)을 만들지 않는다', async () => {
+    const page = await makePage();
+    drawBackground(page, {
+      color: BLACK,
+      rect: { x: 10, y: 10, width: 50, height: 30 },
+      shape: 'ellipse',
+    });
+    const names = opNames(page);
+    expect(names).toContain('f');
+    expect(names.filter((n) => n === 'c').length).toBe(4);
+    expect(names).not.toContain('l');
+  });
 });
