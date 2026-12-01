@@ -43,3 +43,10 @@ export {
   type DrawTextDecorationsConfig,
   type TextDecoration,
 } from './draw-text-decoration.js';
+export {
+  drawLine,
+  type DrawLineConfig,
+  type PdfLineStrokeStyle,
+  type PdfLineCap,
+  type PdfLineArrowhead,
+} from './draw-line.js';

@@ -1,6 +1,7 @@
 import {
   genUUID,
   normalizeDocumentData,
+  resolveLineStyle,
   type DocumentData,
   type PageData,
   type StoryData,
@@ -10,6 +11,9 @@ import {
   type FrameBorderStyle,
   type FrameBorderRadius,
   type FrameShape,
+  type LineStrokeStyle,
+  type LineCap,
+  type LineArrowhead,
   type FramePosition,
   type TextFrameData,
   type TextData,
@@ -130,6 +134,13 @@ export const resolveEditState = (
         imageEditMode: false,
       };
     }
+    case 'draw-line':
+      return {
+        insertMode: { type: 'line', position: 'absolute' },
+        layoutEditMode: false,
+        textEditMode: false,
+        imageEditMode: false,
+      };
   }
 };
 
@@ -187,6 +198,7 @@ export const resolveToolbarModeFromModeState = (
       case 'text-frame': return { mode: 'draw-body', ctrlPressed };
       case 'image': return { mode: 'draw-image', ctrlPressed };
       case 'table': return { mode: 'draw-table', ctrlPressed };
+      case 'line': return { mode: 'draw-line', ctrlPressed: undefined };
     }
   }
   if (state.layoutEditMode) {
@@ -932,6 +944,7 @@ export const computeSelectionFrameStyle = (layouts: readonly LayoutElement[]): P
   const frames = layouts.filter((l): l is LayoutFrameElement => l instanceof LayoutFrameElement);
   if (frames.length < 1) return undefined;
   const first = frames[0]!;
+  const firstLine = first.shape === 'line' ? resolveLineStyle(first.lineStyle) : undefined;
   const next: PartialFrameStyle = {
     paddingTop: first.paddingTop,
     paddingRight: first.paddingRight,
@@ -945,6 +958,15 @@ export const computeSelectionFrameStyle = (layouts: readonly LayoutElement[]): P
     borderColor: first.borderColor,
     borderRadius: first.borderRadius,
     shape: first.shape,
+    ...(firstLine && {
+      lineStrokeWidth: firstLine.strokeWidth,
+      lineStrokeColor: firstLine.strokeColor,
+      lineStrokeStyle: firstLine.strokeStyle,
+      lineCap: firstLine.lineCap,
+      lineStartArrow: firstLine.startArrow,
+      lineEndArrow: firstLine.endArrow,
+      lineArrowScale: firstLine.arrowScale,
+    }),
     backgroundColor: first.backgroundColor,
     backgroundOpacity: first.backgroundOpacity,
     position: first.position,
@@ -971,6 +993,24 @@ export const computeSelectionFrameStyle = (layouts: readonly LayoutElement[]): P
     if (next.borderColor !== b.borderColor) delete next.borderColor;
     if (JSON.stringify(next.borderRadius) !== JSON.stringify(b.borderRadius)) delete next.borderRadius;
     if (next.shape !== b.shape) delete next.shape;
+    if (b.shape === 'line') {
+      const bLine = resolveLineStyle(b.lineStyle);
+      if (next.lineStrokeWidth !== bLine.strokeWidth) delete next.lineStrokeWidth;
+      if (next.lineStrokeColor !== bLine.strokeColor) delete next.lineStrokeColor;
+      if (next.lineStrokeStyle !== bLine.strokeStyle) delete next.lineStrokeStyle;
+      if (next.lineCap !== bLine.lineCap) delete next.lineCap;
+      if (next.lineStartArrow !== bLine.startArrow) delete next.lineStartArrow;
+      if (next.lineEndArrow !== bLine.endArrow) delete next.lineEndArrow;
+      if (next.lineArrowScale !== bLine.arrowScale) delete next.lineArrowScale;
+    } else {
+      delete next.lineStrokeWidth;
+      delete next.lineStrokeColor;
+      delete next.lineStrokeStyle;
+      delete next.lineCap;
+      delete next.lineStartArrow;
+      delete next.lineEndArrow;
+      delete next.lineArrowScale;
+    }
     if (next.backgroundColor !== b.backgroundColor) delete next.backgroundColor;
     if (next.backgroundOpacity !== b.backgroundOpacity) delete next.backgroundOpacity;
     if (next.position !== b.position) delete next.position;
@@ -1088,6 +1128,41 @@ export const applyPopoverFrameStyle = (
         case 'borderColor': frame.borderColor = value as string | undefined; break;
         case 'borderRadius': frame.borderRadius = value as FrameBorderRadius | undefined; break;
         case 'shape': frame.shape = value === 'rect' ? undefined : (value as FrameShape); break;
+        case 'lineStrokeWidth':
+          if (frame.shape === 'line' && typeof value === 'number') {
+            frame.lineStyle = { ...frame.lineStyle, strokeWidth: value };
+          }
+          break;
+        case 'lineStrokeColor':
+          if (frame.shape === 'line' && typeof value === 'string') {
+            frame.lineStyle = { ...frame.lineStyle, strokeColor: value };
+          }
+          break;
+        case 'lineStrokeStyle':
+          if (frame.shape === 'line' && value !== undefined) {
+            frame.lineStyle = { ...frame.lineStyle, strokeStyle: value as LineStrokeStyle };
+          }
+          break;
+        case 'lineCap':
+          if (frame.shape === 'line' && value !== undefined) {
+            frame.lineStyle = { ...frame.lineStyle, lineCap: value as LineCap };
+          }
+          break;
+        case 'lineStartArrow':
+          if (frame.shape === 'line' && value !== undefined) {
+            frame.lineStyle = { ...frame.lineStyle, startArrow: value as LineArrowhead };
+          }
+          break;
+        case 'lineEndArrow':
+          if (frame.shape === 'line' && value !== undefined) {
+            frame.lineStyle = { ...frame.lineStyle, endArrow: value as LineArrowhead };
+          }
+          break;
+        case 'lineArrowScale':
+          if (frame.shape === 'line' && typeof value === 'number') {
+            frame.lineStyle = { ...frame.lineStyle, arrowScale: value };
+          }
+          break;
         case 'backgroundColor': frame.backgroundColor = value as string | undefined; break;
         case 'backgroundOpacity': frame.backgroundOpacity = value as number | undefined; break;
         case 'position': {

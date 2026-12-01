@@ -1,5 +1,6 @@
 import {
   TextFrameEngine,
+  resolveLineStyle,
   type CMYKColor,
   type TextStyle,
 } from 'layout-element/react';
@@ -83,8 +84,12 @@ const collectFrameColorNames = (
   const storyByTextFrameId = ctx.storyByTextFrameId;
 
   const d = entry.frameData;
-  add(d.backgroundColor);
-  add(d.borderColor);
+  if (d.shape === 'line') {
+    add(resolveLineStyle(d.lineStyle).strokeColor);
+  } else {
+    add(d.backgroundColor);
+    add(d.borderColor);
+  }
 
   if (isTextFrameChild(d.children)) {
     const tf = d.children;
@@ -358,11 +363,16 @@ export const colorHairlineStrokeRule: PreflightRuleDefinition = {
         }
       };
 
-      const baseStyle = d.borderStyle ?? 'solid';
-      checkStroke(d.borderTopWidth, baseStyle);
-      checkStroke(d.borderRightWidth, baseStyle);
-      checkStroke(d.borderBottomWidth, baseStyle);
-      checkStroke(d.borderLeftWidth, baseStyle);
+      if (d.shape === 'line') {
+        const resolved = resolveLineStyle(d.lineStyle);
+        checkStroke(resolved.strokeWidth, resolved.strokeStyle);
+      } else {
+        const baseStyle = d.borderStyle ?? 'solid';
+        checkStroke(d.borderTopWidth, baseStyle);
+        checkStroke(d.borderRightWidth, baseStyle);
+        checkStroke(d.borderBottomWidth, baseStyle);
+        checkStroke(d.borderLeftWidth, baseStyle);
+      }
 
       if (isTableChild(d.children)) {
         const table = d.children;

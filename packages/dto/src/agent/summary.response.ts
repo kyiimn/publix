@@ -7,7 +7,7 @@
 /** Summary of a single frame. */
 export type FrameSummary = {
   id: string;
-  /** Frame element kind, e.g. `"text-frame"`, `"image-frame"`, `"table-frame"`. */
+  /** Frame element kind, e.g. `"text-frame"`, `"image-frame"`, `"table-frame"`, `"line"`. */
   type: string;
   /** Frame role, e.g. `"group-article"`, `"header"`, `"ad"`. Empty when unset. */
   role: string;

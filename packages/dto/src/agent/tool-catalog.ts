@@ -270,7 +270,7 @@ export const EDITOR_TOOL_SPECS: readonly EditorToolSpec[] = [
     name: "layout.frame.setProps",
     description:
       "Update frame role/visibility/lock/zIndex/rotation/background/borders/border color+style/padding, " +
-      "모서리 둥글기(borderRadius), shape(사각형/원·타원), or convert position mode. " +
+      "모서리 둥글기(borderRadius), shape(사각형/원·타원/직선), lineStyle(선 굵기·색상·모양·끝 처리·화살표), or convert position mode. " +
       "Requires baseRevision. Never edit header/ad/locked frames.",
     kind: "op",
     op: "frame.setProps",
@@ -312,7 +312,7 @@ export const EDITOR_TOOL_SPECS: readonly EditorToolSpec[] = [
   {
     name: "layout.frame.create",
     description:
-      "Create a frame under a page, frame, or table cell. Returns createdIds for follow-up ops.",
+      "Create a frame (or line with endpoints/lineStyle) under a page, frame, or table cell. Returns createdIds for follow-up ops.",
     kind: "op",
     op: "frame.create",
     paramsSchema: FrameCreateParamsSchema,

@@ -67,6 +67,7 @@ export const useInsertContextMenu = ({
   // ── 삽입 후 메뉴 오픈 ────────────────────────────────────────────
   const openForInsertedElement = React.useCallback((element: LayoutFrameElement): void => {
     if (!enabled) return;
+    if (element.shape === 'line') return;
     const ct = element.contentType;
     if (ct !== 'image' && ct !== 'text-frame' && ct !== null) return;
     const rect = element.getBoundingClientRect();

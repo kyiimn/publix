@@ -43,6 +43,7 @@ import type { ZIndexOrder } from 'layout-element';
 import { type RibbonColorOption, getColorHex } from './shared';
 import { RibbonColorMenuItems } from './ribbon-color-menu-items';
 import { AlignRibbonGroup } from './align-ribbon-group';
+import { LineRibbonControls } from './line-ribbon-controls';
 import { type PartialFrameStyle, type FrameStyle, toBulkRadius } from '../dialog';
 import type { FrameDimensions } from '../util/layout-editor-utils';
 import type { UseAlignActionsResult } from '../../hooks/use-align-actions';
@@ -267,20 +268,31 @@ const FrameRibbonGroupImpl = ({
               className="w-[72px]"
             />
           </RibbonRow>
-          <RibbonRow>
-            <span className="mr-0.5 w-4 shrink-0 text-right text-[11px] text-muted-foreground">H</span>
-            <RibbonUnitInput
-              value={dimValue('h')}
-              onValueChange={handleDimChange('h')}
-              unit={yUnit}
-              step={isStatic ? 1 : 0.1}
-              maxDecimalDigits={isStatic ? 0 : 2}
-              disabled={dimDisabled}
-              className="w-[72px]"
-            />
-          </RibbonRow>
+          {frameStyle?.shape !== 'line' && (
+            <RibbonRow>
+              <span className="mr-0.5 w-4 shrink-0 text-right text-[11px] text-muted-foreground">H</span>
+              <RibbonUnitInput
+                value={dimValue('h')}
+                onValueChange={handleDimChange('h')}
+                unit={yUnit}
+                step={isStatic ? 1 : 0.1}
+                maxDecimalDigits={isStatic ? 0 : 2}
+                disabled={dimDisabled}
+                className="w-[72px]"
+              />
+            </RibbonRow>
+          )}
         </RibbonStack>
       </RibbonGroup>
+      {frameStyle?.shape === 'line' ? (
+        <LineRibbonControls
+          frameStyle={frameStyle}
+          onFrameStyleChange={onFrameStyleChange}
+          colorOptions={colorOptions}
+          disabled={disabled}
+        />
+      ) : (
+      <>
       <RibbonGroup label="테두리">
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -532,6 +544,8 @@ const FrameRibbonGroupImpl = ({
           </RibbonRow>
         </RibbonStack>
       </RibbonGroup>
+      </>
+      )}
       <RibbonGroup label="회전">
         <RibbonStack>
           <RibbonRow>

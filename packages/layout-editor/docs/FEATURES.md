@@ -52,6 +52,7 @@ export const resolveFeatures = (features?: LayoutEditorFeatures): Required<Layou
 | `crossPageSpan` | 걸침 생성/편집 진입 UI(컨텍스트 메뉴·리본) | 엔진 플래그를 안 읽는 진입 UI만 개별 게이팅 |
 | `bleed` | 면설정/면추가 다이얼로그 bleed 섹션 | `features.bleed === false`면 섹션 비노출. **데이터는 게이트하지 않는다** — 이미 기록된 bleed의 렌더·가이드·인쇄는 그대로 동작 |
 | `styleAndColorEditing` | 리본 문단/문자 스타일 관리·Clear Overrides·Redefine Style·색상 관리 진입점 및 인앱 다이얼로그 | `features.styleAndColorEditing === false`면 진입점 전부 비노출(운영 CTS 리본 UI 동일 유지). 호스트는 개발 모드(`import.meta.env.DEV`)에서만 활성화 |
+| `lineTool` | 좌측 도구바 `선 그리기(L)` 버튼 및 `L` 단축키 | `features.lineTool === false`면 도구바 버튼과 `L` 단축키 비노출(기존 `NEWSPAPER_PROFILE` CTS UI 격리). 이미 존재하는 `shape: 'line'` 프레임의 선택·리본·다이얼로그 편집과 인쇄는 유지 |
 
 **전수 원칙**: 기능 OFF는 "진입점 비노출"로 충분하다(내부 함수·다이얼로그 코드는 잔류).
 단 `bleed`는 **엔진 플래그가 아니라 문서 데이터**다(`crossPageSpan`과 다름) — OFF는 편집

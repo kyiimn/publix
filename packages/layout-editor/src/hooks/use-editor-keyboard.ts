@@ -3,6 +3,7 @@ import { LayoutFrameElement, type EditManager, type LayoutElement } from 'layout
 import { ZOOM_SLIDER_MIN, ZOOM_SLIDER_MAX, ZOOM_WHEEL_STEP, type ToolbarMode } from '../components/index';
 import type { ZIndexOrder } from 'layout-element';
 import { deriveLockupActionState } from '../lib/lockup-actions';
+import { useEditorFeatures } from '../components/features/features-context';
 
 type UseEditorKeyboardOptions = {
   /** EditManager ref — 포커스/모드/단축키 동작 제어용. */
@@ -100,6 +101,7 @@ export const useEditorKeyboard = ({
   resolveThreadPageId,
   onOverrideAllMasterFrames,
 }: UseEditorKeyboardOptions): void => {
+  const features = useEditorFeatures();
   React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent): void => {
       if (e.key === 'Control') {
@@ -305,6 +307,7 @@ export const useEditorKeyboard = ({
             P: 'draw-body',
             'SHIFT+I': 'draw-image',
             'SHIFT+T': 'draw-table',
+            ...(features.lineTool ? { L: 'draw-line' as const } : {}),
           };
           const next = modeMap[key];
           if (next) {

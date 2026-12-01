@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { createLogger } from '@publix/core';
-import { drawBorder, drawBackground, drawTableBorderEdges, drawDiagonals, drawTextDecorations } from '@publix/imaging';
+import { drawBorder, drawBackground, drawLine, drawTableBorderEdges, drawDiagonals, drawTextDecorations } from '@publix/imaging';
 import {
   PDFDocument,
   PDFFont,
@@ -27,7 +27,7 @@ import {
 } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import type { PrintPostData, PrintPostDataChar, FrameData, ImageData, TextFrameData, TableCellData, TableData, FrameBorderStyle } from 'layout-element/engine';
-import { resolveEffectiveCornerRadii, hasNonZeroCornerRadius } from 'layout-element/engine';
+import { resolveEffectiveCornerRadii, hasNonZeroCornerRadius, resolveLineStyle } from 'layout-element/engine';
 import { overlayImageOnPdf } from '../lib/overlay-image.js';
 import type { FontEntry } from './types.js';
 import type { RealImageInfo } from './inline-images.js';
@@ -312,7 +312,7 @@ const drawBackgroundItems = async (page: PDFPage, items: PrintPostData[]): Promi
       }
     } else if (type === 'frame') {
       const { data: frameData, rect, backgroundColor, backgroundOpacity, rotation } = postItem as PrintPostData<FrameData>;
-      if (backgroundColor !== undefined) {
+      if (backgroundColor !== undefined && frameData.shape !== 'line') {
         if (frameData.shape === 'ellipse') {
           drawBackground(page, {
             color: backgroundColor,
@@ -407,6 +407,23 @@ const drawBorderTextItems = async (
       drawTextDecorations(page, { decorations: decorations ?? [], ...(rotation !== undefined && { rotation }) });
     } else if (type === 'frame') {
       const { data, rect, color, rotation } = postItem as PrintPostData<FrameData>;
+      if (data.shape === 'line') {
+        if (color !== undefined) {
+          const resolved = resolveLineStyle(data.lineStyle);
+          drawLine(page, {
+            rect,
+            color,
+            strokeWidth: resolved.strokeWidth,
+            strokeStyle: resolved.strokeStyle,
+            lineCap: resolved.lineCap,
+            startArrow: resolved.startArrow,
+            endArrow: resolved.endArrow,
+            arrowScale: resolved.arrowScale,
+            ...(rotation !== undefined && { rotation }),
+          });
+        }
+        continue;
+      }
       const hasBorder = color !== undefined
         && (data.borderTopWidth || data.borderBottomWidth || data.borderLeftWidth || data.borderRightWidth);
       if (hasBorder) {

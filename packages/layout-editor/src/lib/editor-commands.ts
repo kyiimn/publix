@@ -20,9 +20,11 @@ import {
   collectEffectiveMasterFramesForSlot,
   connectPrimaryTextFlow,
   detachMasterFrameOnPage,
+  endpointsToLineFrameRect,
   overrideAllMasterFramesOnPage,
   overrideMasterFrameOnPage,
   reapplyMasterPreservingContent,
+  resolveLineStyle,
   resolvePageSlotPos,
   resolveProjectedHierarchyFromElement,
   setPageSectionName,
@@ -408,7 +410,7 @@ const buildFrameChildren = (
   type: FrameCreateOp["type"],
   content: unknown,
 ): FrameData["children"] | null => {
-  if (type === "frame") return undefined;
+  if (type === "frame" || type === "line") return undefined;
   if (type === "text-frame") {
     if (typeof content === "string") return { type: "text-frame", content };
     if (Array.isArray(content)) return { type: "text-frame", content };
@@ -433,17 +435,36 @@ const buildFrameData = (
   if (children === null) {
     return { error: `content model is required for frame type ${op.type}` };
   }
+  const isLine = op.type === "line" || op.shape === "line";
+  const lineRect = isLine && op.endpoints
+    ? endpointsToLineFrameRect(
+        { x: op.endpoints.x1, y: op.endpoints.y1 },
+        { x: op.endpoints.x2, y: op.endpoints.y2 },
+        op.lineStyle?.strokeWidth,
+      )
+    : null;
+  const baseRect = lineRect ?? op.rect;
+  if (!baseRect) {
+    return { error: "rect or endpoints is required for frame.create" };
+  }
+  const rotation = lineRect ? lineRect.rotation : op.rotation;
   const data: FrameData = {
     type: "frame",
-    left: op.rect.left,
-    top: op.rect.top,
-    width: op.rect.width,
-    height: op.rect.height,
-    ...(op.position !== undefined && { position: op.position }),
+    left: baseRect.left,
+    top: baseRect.top,
+    width: baseRect.width,
+    height: baseRect.height,
+    ...(isLine
+      ? { position: "absolute", shape: "line" }
+      : {
+          ...(op.position !== undefined && { position: op.position }),
+          ...(op.shape !== undefined && { shape: op.shape }),
+        }),
+    ...(rotation !== undefined && rotation !== 0 && { rotation }),
     ...(op.role !== undefined && isFrameRole(op.role) ? { role: op.role } : {}),
     ...(op.zIndex !== undefined && { zIndex: op.zIndex }),
     ...(op.borderRadius !== undefined && { borderRadius: op.borderRadius }),
-    ...(op.shape !== undefined && { shape: op.shape }),
+    ...(isLine && op.lineStyle !== undefined && { lineStyle: op.lineStyle }),
     ...(children !== undefined && { children }),
   } as FrameData;
   return { data };
@@ -1815,6 +1836,9 @@ export const applyLayoutOps = (
               if (frame.paddingLeft !== undefined) prior.paddingLeft = frame.paddingLeft;
               if (op.borderRadius !== undefined) prior.borderRadius = frame.borderRadius ?? 0;
               if (op.shape !== undefined) prior.shape = frame.shape ?? 'rect';
+              if (op.lineStyle !== undefined) {
+                prior.lineStyle = resolveLineStyle(frame.lineStyle);
+              }
               if (frame.position !== undefined) prior.convertPosition = frame.position;
               if (op.allowMasterOverride !== undefined) prior.allowMasterOverride = frame.allowMasterOverride;
               if (op.primaryFlow !== undefined) prior.primaryFlow = frame.primaryFlow ?? null;
@@ -1849,6 +1873,9 @@ export const applyLayoutOps = (
               if (op.paddingLeft !== undefined) { warnUnset("paddingLeft", frame.paddingLeft); frame.paddingLeft = op.paddingLeft; }
               if (op.borderRadius !== undefined) frame.borderRadius = op.borderRadius;
               if (op.shape !== undefined) frame.shape = op.shape;
+              if (op.lineStyle !== undefined) {
+                frame.lineStyle = { ...frame.lineStyle, ...op.lineStyle };
+              }
               break;
             }
             default:

@@ -11,6 +11,7 @@ const isFrameData = (value: unknown): value is FrameData =>
   (value as Record<string, unknown>).type === "frame";
 
 const frameKind = (frame: FrameData): string => {
+  if (frame.shape === "line") return "line";
   const children = frame.children;
   if (Array.isArray(children)) return "group";
   if (

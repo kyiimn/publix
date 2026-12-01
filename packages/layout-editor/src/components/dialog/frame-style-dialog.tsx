@@ -18,8 +18,9 @@ import {
 } from '@publix/ui';
 import { EditorResourceRegistry } from '../../lib/editor-resources';
 import { useDocumentResources } from '../../contexts';
-import type { FrameRole, FrameBorderStyle, FrameBorderRadius, FrameShape, FramePosition } from 'layout-element/react';
+import type { FrameRole, FrameBorderStyle, FrameBorderRadius, FrameShape, FramePosition, LineStrokeStyle, LineCap, LineArrowhead } from 'layout-element/react';
 import { BOX_POSITION_OPTIONS } from '../frame/frame-position';
+import { LineStyleSection } from './line-style-section';
 import { Z_INDEX_MAX_LAYOUT, normalizeBorderRadius, unpackBorderRadius } from 'layout-element';
 import { type LayoutEditorRole, getRoleOptions } from '../frame/frame-role';
 import {
@@ -69,8 +70,22 @@ export type FrameStyle = {
   borderColor: string;
   /** 모서리 둥글기 (단위: mm) — 단일 숫자(일괄) 또는 모서리별 객체. */
   borderRadius?: FrameBorderRadius;
-  /** 외곽 경계 형태 (`'rect'` 기본 / `'ellipse'` 타원·원). */
+  /** 외곽 경계 형태 (`'rect'` 기본 / `'ellipse'` 타원·원 / `'line'` 직선). */
   shape?: FrameShape;
+  /** 직선(`shape === 'line'`) 전용 굵기 (mm). */
+  lineStrokeWidth?: number;
+  /** 직선 전용 색상 (`ColorRegistry` CMYK 키). */
+  lineStrokeColor?: string;
+  /** 직선 전용 모양. */
+  lineStrokeStyle?: LineStrokeStyle;
+  /** 직선 끝 처리. */
+  lineCap?: LineCap;
+  /** 직선 시작 화살표. */
+  lineStartArrow?: LineArrowhead;
+  /** 직선 끝 화살표. */
+  lineEndArrow?: LineArrowhead;
+  /** 직선 화살표 크기 배율. */
+  lineArrowScale?: number;
   backgroundColor: string;
   backgroundOpacity: number;
   position: FramePosition;
@@ -311,6 +326,7 @@ export function FrameStyleDialog({
   const [radiusBulk, setRadiusBulk] = React.useState<boolean>(true);
   const [radiusValue, setRadiusValue] = React.useState<number | null>(0);
   // 타원에서는 모서리 둥글기가 소비되지 않으므로 반경 입력을 비활성화한다(값은 보존).
+  const isLine = (localFrameStyle.shape ?? 'rect') === 'line';
   const radiusDisabled = disabled || (localFrameStyle.shape ?? 'rect') === 'ellipse';
 
   const prevOpenRef = React.useRef(open);
@@ -382,6 +398,15 @@ export function FrameStyleDialog({
     const nextShape = localFrameStyle.shape ?? 'rect';
     const prevShape = frameStyleProp?.shape ?? 'rect';
     if (nextShape !== prevShape) patch.shape = nextShape;
+    if (nextShape === 'line') {
+      if (localFrameStyle.lineStrokeWidth !== undefined) patch.lineStrokeWidth = localFrameStyle.lineStrokeWidth;
+      if (localFrameStyle.lineStrokeColor !== undefined) patch.lineStrokeColor = localFrameStyle.lineStrokeColor;
+      if (localFrameStyle.lineStrokeStyle !== undefined) patch.lineStrokeStyle = localFrameStyle.lineStrokeStyle;
+      if (localFrameStyle.lineCap !== undefined) patch.lineCap = localFrameStyle.lineCap;
+      if (localFrameStyle.lineStartArrow !== undefined) patch.lineStartArrow = localFrameStyle.lineStartArrow;
+      if (localFrameStyle.lineEndArrow !== undefined) patch.lineEndArrow = localFrameStyle.lineEndArrow;
+      if (localFrameStyle.lineArrowScale !== undefined) patch.lineArrowScale = localFrameStyle.lineArrowScale;
+    }
 
     if (isMasterEditing && localFrameStyle.masterLayer !== undefined) {
       patch.masterLayer = localFrameStyle.masterLayer;
@@ -413,10 +438,19 @@ export function FrameStyleDialog({
       <DialogContent className="sm:max-w-3xl max-h-[80vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex flex-row gap-2 items-center">
-            프레임 속성
+            {isLine ? '선 속성' : '프레임 속성'}
           </DialogTitle>
         </DialogHeader>
         <div className="flex flex-col gap-3">
+          {isLine ? (
+            <LineStyleSection
+              localFrameStyle={localFrameStyle}
+              onUpdate={(partial) => setLocalFrameStyle((prev) => ({ ...prev, ...partial }))}
+              colorOptions={colorOptions}
+              disabled={disabled}
+            />
+          ) : (
+            <>
           {/* ── 여백 (padding) ── */}
           <div className="flex flex-col gap-2">
             <h4 className="text-xs font-semibold text-foreground">여백</h4>
@@ -729,6 +763,8 @@ export function FrameStyleDialog({
               </div>
             </div>
           </div>
+            </>
+          )}
 
           <Separator />
 

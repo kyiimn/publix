@@ -8,6 +8,7 @@ import {
   Link2Icon,
   LockIcon,
   LockOpenIcon,
+  MinusIcon,
   RotateCwIcon,
   SquareDashedIcon,
   TableIcon,
@@ -63,6 +64,7 @@ export const CONTENT_TYPE_LABEL: Record<FrameTreeContentType, string> = {
   table: '표',
   container: FRAME_TREE_FALLBACK_ROLE_LABEL,
   empty: '빈 프레임',
+  line: '선',
 };
 
 /** 행 타입 아이콘 (lucide). lockup 노드 헤더는 {@link FRAME_TREE_LOCKUP_ICON}을 쓴다. */
@@ -72,6 +74,7 @@ export const CONTENT_TYPE_ICON: Record<FrameTreeContentType, LucideIcon> = {
   table: TableIcon,
   container: BoxesIcon,
   empty: SquareDashedIcon,
+  line: MinusIcon,
 };
 
 /** lockup 계층 노드 헤더 아이콘. */

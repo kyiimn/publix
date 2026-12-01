@@ -54,8 +54,40 @@ export const FrameBorderRadiusSchema = z.union([
  * 프레임 외곽 경계 형태.
  * - `'rect'`: 사각형 (기본, 생략)
  * - `'ellipse'`: 프레임 크기에 내접하는 타원 (정사각형이면 원)
+ * - `'line'`: 독립 직선 (수평 중심선 + 회전각)
  */
-export const FrameShapeSchema = z.enum(["rect", "ellipse"]);
+export const FrameShapeSchema = z.enum(["rect", "ellipse", "line"]);
+
+export const LineStrokeStyleSchema = z.enum([
+  "solid",
+  "dotted",
+  "dashed",
+  "dash-dot",
+  "double",
+]);
+
+export const LineCapSchema = z.enum(["butt", "round", "square"]);
+
+export const LineArrowheadSchema = z.enum([
+  "none",
+  "triangle",
+  "triangle-open",
+  "stealth",
+  "circle",
+  "circle-open",
+  "diamond",
+  "bar",
+]);
+
+export const FrameLineStyleSchema = z.object({
+  strokeWidth: z.number().min(0.05).max(50).optional(),
+  strokeColor: z.string().min(1).optional(),
+  strokeStyle: LineStrokeStyleSchema.optional(),
+  lineCap: LineCapSchema.optional(),
+  startArrow: LineArrowheadSchema.optional(),
+  endArrow: LineArrowheadSchema.optional(),
+  arrowScale: z.number().min(0.5).max(3).optional(),
+});
 
 /** Updates frame semantics; triggers `framePropertyChange` natively. */
 export const FrameSetPropsOpSchema = z.object({
@@ -76,6 +108,7 @@ export const FrameSetPropsOpSchema = z.object({
   borderStyle: z.enum(["solid", "dotted", "dashed"]).optional(),
   borderRadius: FrameBorderRadiusSchema.optional(),
   shape: FrameShapeSchema.optional(),
+  lineStyle: FrameLineStyleSchema.optional(),
   paddingTop: z.number().nonnegative().optional(),
   paddingRight: z.number().nonnegative().optional(),
   paddingBottom: z.number().nonnegative().optional(),
@@ -227,18 +260,26 @@ export const PlaceGunPlaceOpSchema = z.object({
 export const FrameCreateOpSchema = z.object({
   op: z.literal("frame.create"),
   parentId: z.string().min(1),
-  type: z.enum(["frame", "text-frame", "image", "table"]).default("frame"),
+  type: z.enum(["frame", "text-frame", "image", "table", "line"]).default("frame"),
   rect: z.object({
     left: z.number(),
     top: z.number(),
     width: z.number().positive(),
     height: z.number().positive(),
-  }),
+  }).optional(),
+  endpoints: z.object({
+    x1: z.number(),
+    y1: z.number(),
+    x2: z.number(),
+    y2: z.number(),
+  }).optional(),
+  rotation: z.number().optional(),
   position: z.enum(["static", "absolute"]).optional(),
   role: z.string().optional(),
   zIndex: z.number().int().min(0).max(90000).optional(),
   borderRadius: FrameBorderRadiusSchema.optional(),
   shape: FrameShapeSchema.optional(),
+  lineStyle: FrameLineStyleSchema.optional(),
   content: z.unknown().optional(),
 });
 

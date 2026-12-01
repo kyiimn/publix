@@ -29,6 +29,7 @@ import {
   Redo2,
   Trash2,
   Ruler,
+  Slash,
 } from 'lucide-react';
 import { useEditorFeatures } from '../features/features-context';
 
@@ -44,6 +45,7 @@ import { useEditorFeatures } from '../features/features-context';
  * - `'draw-body'` — 본문 영역 그리기 (insertMode={type:'text-frame', position:'static'})
  * - `'draw-image'` — 이미지 영역 그리기 (insertMode={type:'image', position:'static'})
  * - `'draw-table'` — 표 영역 그리기 (insertMode={type:'table', position:'static', tableRows, tableCols})
+ * - `'draw-line'` — 직선 그리기 (insertMode={type:'line', position:'absolute'})
  */
 export type ToolbarMode =
   | 'select'
@@ -54,7 +56,8 @@ export type ToolbarMode =
   | 'draw-title'
   | 'draw-body'
   | 'draw-image'
-  | 'draw-table';
+  | 'draw-table'
+  | 'draw-line';
 
 /** 툴바 버튼 정의 — 순서대로 렌더링된다. */
 const TOOLBAR_ITEMS: ReadonlyArray<{
@@ -74,6 +77,7 @@ const TOOLBAR_ITEMS: ReadonlyArray<{
   { mode: 'draw-body', label: '본문 영역 그리기', shortcutKey: 'P', Icon: SquarePilcrow },
   { mode: 'draw-image', label: '이미지 영역 그리기', shortcutKey: 'Shift+I', Icon: ImagePlus },
   { mode: 'draw-table', label: '표 영역 그리기', shortcutKey: 'Shift+T', Icon: Table },
+  { mode: 'draw-line', label: '선 그리기 (Shift: 수평/수직/45°)', shortcutKey: 'L', Icon: Slash },
 ] as const;
 
 import { type LayoutEditorRole } from '../frame/frame-role';
@@ -185,7 +189,7 @@ export function EditorModeToolbar({
   onDeleteClick,
 }: EditorModeToolbarProps): React.ReactElement {
   const showEditActions = onUndo !== undefined && onRedo !== undefined && onDeleteClick !== undefined;
-  const { rulersAndGuides: rulersEnabled } = useEditorFeatures();
+  const { rulersAndGuides: rulersEnabled, lineTool: lineToolEnabled } = useEditorFeatures();
 
   return (
     <div className="flex w-11 shrink-0 flex-col items-center gap-1 border-r bg-card py-2">
@@ -251,7 +255,7 @@ export function EditorModeToolbar({
           <Separator className="my-1 w-6" />
         </>
       )}
-      {TOOLBAR_ITEMS.map((item, index) => (
+      {TOOLBAR_ITEMS.filter((item) => item.mode !== 'draw-line' || lineToolEnabled).map((item, index) => (
         <React.Fragment key={item.mode}>
           {item.separatorAfter && index > 0 ? <Separator className="my-1 w-6" /> : null}
           <Tooltip>

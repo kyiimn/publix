@@ -366,6 +366,7 @@ export const frameEmptyContainerRule: PreflightRuleDefinition = {
       if (entry.tableContext !== undefined) continue;
 
       const d = entry.frameData;
+      if (d.shape === 'line') continue;
       const isEmptyChildren =
         d.children === undefined || (Array.isArray(d.children) && d.children.length === 0);
       if (!isEmptyChildren) continue;

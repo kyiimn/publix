@@ -36,7 +36,7 @@ import {
 export type FrameRowKind = 'frame' | 'lockup' | 'span-inbound' | 'master-inherited';
 
 /** 아이콘 판별용 콘텐츠 타입 (R3). */
-export type FrameTreeContentType = 'text-frame' | 'image' | 'table' | 'container' | 'empty';
+export type FrameTreeContentType = 'text-frame' | 'image' | 'table' | 'container' | 'empty' | 'line';
 
 /** 트리 노드 — {@link buildFrameTreeModel}이 생성하고 컴포넌트는 소비만 한다. */
 export type FrameTreeNode = {
@@ -193,6 +193,7 @@ const EMPTY_MODEL = (focusedPageId: string | null): FrameTreeModel => ({
  * ```
  */
 export const deriveContentType = (frame: FrameData): FrameTreeContentType => {
+  if (frame.shape === 'line') return 'line';
   const children = frame.children;
   if (Array.isArray(children)) return 'container';
   if (children === undefined) return 'empty';

@@ -1,4 +1,5 @@
 export * from './frame-style-dialog';
+export * from './line-style-section';
 export * from './column-setting-dialog';
 export * from './page-setting-dialog';
 export * from './image-style-dialog';
