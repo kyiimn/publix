@@ -106,21 +106,21 @@ export type PatternDialogState = {
  */
 export type SavePatternRequest =
   | {
-      type: 'ELEMENT';
-      title: string;
-      description: string;
-      position: FramePosition;
-      pageData: FrameData;
-    }
+    type: 'ELEMENT';
+    title: string;
+    description: string;
+    position: FramePosition;
+    pageData: FrameData;
+  }
   | {
-      type: 'TEXTSTYLE';
-      title: string;
-      description: string;
-      pageData: {
-        textStyle: Partial<TextStyle>;
-        paragraphStyle: Partial<ParagraphStyle>;
-      };
+    type: 'TEXTSTYLE';
+    title: string;
+    description: string;
+    pageData: {
+      textStyle: Partial<TextStyle>;
+      paragraphStyle: Partial<ParagraphStyle>;
     };
+  };
 
 export type UseEditorContextMenuOptions = {
   editManager: React.RefObject<EditManager | null>;
@@ -783,7 +783,7 @@ export const useEditorContextMenu = ({
             type: 'item',
             label: '마스터에서 고정된 항목 (잠금 해제 불가)',
             disabled: true,
-            onSelect: (): void => {},
+            onSelect: (): void => { },
           },
         ];
         if (onOverrideAllMasterFrames && Boolean(pageOverridableMap?.get(info.pageId))) {
@@ -947,12 +947,12 @@ export const useEditorContextMenu = ({
 
           const referenceItems: ContextMenuItemDescriptor[] = alignActions
             ? ALIGN_REFERENCE_OPTIONS.map(option => ({
-                type: 'radio',
-                label: option.label,
-                checked: alignActions.reference === option.value,
-                disabled: isAlignReferenceDisabled(option.value, alignActions.capability),
-                onSelect: () => alignActions.setReference(option.value),
-              }))
+              type: 'radio',
+              label: option.label,
+              checked: alignActions.reference === option.value,
+              disabled: isAlignReferenceDisabled(option.value, alignActions.capability),
+              onSelect: () => alignActions.setReference(option.value),
+            }))
             : [];
 
           menuItems.push(
@@ -984,15 +984,15 @@ export const useEditorContextMenu = ({
               isKey
                 ? { type: 'item', label: '주요 오브젝트 해제', onSelect: () => { alignActions?.setKeyObject(null); } }
                 : {
-                    type: 'item',
-                    label: '주요 오브젝트로 지정',
-                    onSelect: () => {
-                      if (unitId) {
-                        alignActions?.setKeyObject(unitId);
-                        alignActions?.setReference('key-object');
-                      }
-                    },
+                  type: 'item',
+                  label: '주요 오브젝트로 지정',
+                  onSelect: () => {
+                    if (unitId) {
+                      alignActions?.setKeyObject(unitId);
+                      alignActions?.setReference('key-object');
+                    }
                   },
+                },
             );
           }
         }
@@ -1002,10 +1002,38 @@ export const useEditorContextMenu = ({
             { type: 'separator' },
             { type: 'item', label: '묶음 풀기', onSelect: handleDisbandLockup },
           );
-        } else {
+        } else if (canCreateLockup) {
           menuItems.push(
             { type: 'separator' },
-            { type: 'item', label: '묶음 만들기', disabled: !canCreateLockup, onSelect: handleCreateLockup },
+            { type: 'item', label: '묶음 만들기', onSelect: handleCreateLockup },
+          );
+        }
+      }
+
+      if (contentType === 'text-frame') {
+        const threadManager = editManager.current;
+        const threadPara = target ? resolveTextFrameFromLayout(target) : null;
+        const threadState = threadManager && threadPara ? threadManager.getThreadState(threadPara) : null;
+        const threadItems: ContextMenuItemDescriptor[] = [];
+        if (selected.length >= 2) {
+          threadItems.push({ type: 'item', label: '선택 순서대로 연결', onSelect: handleThreadLinkSelected });
+        }
+        if (threadState && threadState.totalFrames > 1) {
+          threadItems.push({ type: 'item', label: '연결 해제', onSelect: handleThreadUnlink });
+        }
+        if (threadState && threadState.index < threadState.totalFrames - 1) {
+          threadItems.push({ type: 'item', label: '이후 분할', onSelect: handleThreadSplit });
+        }
+        if (threadState?.prevId) {
+          threadItems.push({ type: 'item', label: '이전 프레임으로', onSelect: () => handleThreadNavigate('prev') });
+        }
+        if (threadState?.nextId) {
+          threadItems.push({ type: 'item', label: '다음 프레임으로', onSelect: () => handleThreadNavigate('next') });
+        }
+        if (threadItems.length > 0) {
+          menuItems.push(
+            { type: 'separator' },
+            { type: 'submenu', label: '스레드', items: threadItems }
           );
         }
       }
@@ -1071,29 +1099,6 @@ export const useEditorContextMenu = ({
           menuItems.push({ type: 'item', label: '단 설정', onSelect: handleOpenColumnSettingDialog });
         }
         menuItems.push({ type: 'item', label: '텍스트 속성', onSelect: handleOpenTextStyleDialog });
-        const threadManager = editManager.current;
-        const threadPara = target ? resolveTextFrameFromLayout(target) : null;
-        const threadState = threadManager && threadPara ? threadManager.getThreadState(threadPara) : null;
-        const threadItems: ContextMenuItemDescriptor[] = [];
-        if (selected.length >= 2) {
-          threadItems.push({ type: 'item', label: '선택 순서대로 연결', onSelect: handleThreadLinkSelected });
-        }
-        if (threadState && threadState.totalFrames > 1) {
-          threadItems.push({ type: 'item', label: '연결 해제', onSelect: handleThreadUnlink });
-        }
-        if (threadState && threadState.index < threadState.totalFrames - 1) {
-          threadItems.push({ type: 'item', label: '이후 분할', onSelect: handleThreadSplit });
-        }
-        if (threadState?.prevId) {
-          threadItems.push({ type: 'item', label: '이전 프레임으로', onSelect: () => handleThreadNavigate('prev') });
-        }
-        if (threadState?.nextId) {
-          threadItems.push({ type: 'item', label: '다음 프레임으로', onSelect: () => handleThreadNavigate('next') });
-        }
-        if (threadItems.length > 0) {
-          menuItems.push({ type: 'submenu', label: '스레드', items: threadItems });
-        }
-        menuItems.push({ type: 'separator' });
       }
       if (contentType === 'image') {
         menuItems.push({ type: 'item', label: '이미지 속성', onSelect: handleOpenImageStyleDialog });
