@@ -9,14 +9,13 @@ import {
   RibbonGroup,
   RibbonStack,
   RibbonRow,
-  RibbonButton,
   RibbonLargeButton,
   RibbonUnitInput,
   RibbonComboBox,
 } from '@publix/ui';
 import { ArrowLeftRight, Minus, PenLine } from 'lucide-react';
 import type { LineArrowhead, LineCap, LineStrokeStyle } from 'layout-element/react';
-import { LineArrowheadIcon } from '../../icons';
+import { LineArrowheadIcon, LineArrowScaleIcon, LineCapIcon, LineEndpointIcon } from '../../icons';
 import type { PartialFrameStyle } from '../dialog/frame-style-dialog';
 import {
   LINE_ARROWHEAD_OPTIONS,
@@ -64,7 +63,7 @@ export const LineRibbonControls = ({
                     style={{ backgroundColor: getColorHex(colorOptions, strokeColor) }}
                   />
                 }
-                label="선 색상"
+                label="색상"
                 chevron
                 disabled={disabled}
               />
@@ -84,32 +83,6 @@ export const LineRibbonControls = ({
               <TooltipTrigger
                 render={(props) => (
                   <div {...props} className="flex items-center gap-0.5">
-                    <Minus className="size-3.5 shrink-0 text-muted-foreground" />
-                    <RibbonUnitInput
-                      value={strokeWidth}
-                      onValueChange={(v) => {
-                        if (v !== null) onFrameStyleChange({ lineStrokeWidth: Math.max(0.05, Math.min(50, v)) });
-                      }}
-                      unit="mm"
-                      min={0.05}
-                      max={50}
-                      step={0.1}
-                      maxDecimalDigits={2}
-                      disabled={disabled}
-                      className="w-[74px]"
-                      aria-label="선 굵기"
-                    />
-                  </div>
-                )}
-              />
-              <TooltipContent>선 굵기 (mm)</TooltipContent>
-            </Tooltip>
-          </RibbonRow>
-          <RibbonRow>
-            <Tooltip>
-              <TooltipTrigger
-                render={(props) => (
-                  <div {...props} className="flex items-center gap-0.5">
                     <PenLine className="size-3.5 shrink-0 text-muted-foreground" />
                     <RibbonComboBox<LineStrokeStyle>
                       value={strokeStyle}
@@ -118,7 +91,7 @@ export const LineRibbonControls = ({
                       }}
                       options={LINE_STROKE_STYLE_OPTIONS}
                       disabled={disabled}
-                      className="h-[22px] w-24 justify-start px-1.5"
+                      className="h-[22px] w-20 justify-start px-1.5"
                       renderTrigger={(opt) => {
                         const Icon = LINE_STYLE_ICON_MAP[opt.value];
                         return (
@@ -145,14 +118,38 @@ export const LineRibbonControls = ({
               <TooltipContent>선 모양</TooltipContent>
             </Tooltip>
           </RibbonRow>
-        </RibbonStack>
-        <RibbonStack>
           <RibbonRow>
             <Tooltip>
               <TooltipTrigger
                 render={(props) => (
-                  <div {...props} className="flex items-center gap-1">
-                    <span className="text-[11px] text-muted-foreground">끝</span>
+                  <div {...props} className="flex items-center gap-0.5">
+                    <Minus className="size-3.5 shrink-0 text-muted-foreground" />
+                    <RibbonUnitInput
+                      value={strokeWidth}
+                      onValueChange={(v) => {
+                        if (v !== null) onFrameStyleChange({ lineStrokeWidth: Math.max(0.05, Math.min(50, v)) });
+                      }}
+                      unit="mm"
+                      min={0.05}
+                      max={50}
+                      step={0.1}
+                      maxDecimalDigits={2}
+                      disabled={disabled}
+                      className="w-20"
+                      aria-label="선 굵기"
+                    />
+                  </div>
+                )}
+              />
+              <TooltipContent>선 굵기 (mm)</TooltipContent>
+            </Tooltip>
+          </RibbonRow>
+          <RibbonRow>
+            <Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <div {...props} className="flex items-center gap-0.5">
+                    <LineCapIcon className="size-3.5 shrink-0 text-muted-foreground" />
                     <RibbonComboBox<LineCap>
                       value={lineCap}
                       onValueChange={(v) => {
@@ -160,9 +157,19 @@ export const LineRibbonControls = ({
                       }}
                       options={LINE_CAP_OPTIONS}
                       disabled={disabled}
-                      className="h-[22px] w-16 justify-start px-1.5"
-                      renderTrigger={(opt) => <span className="text-xs">{opt.label}</span>}
-                      renderOption={(opt) => <span className="text-xs">{opt.label}</span>}
+                      className="h-[22px] w-20 justify-start px-1.5"
+                      renderTrigger={(opt) => (
+                        <span className="flex items-center gap-1">
+                          <LineCapIcon className="size-3.5" />
+                          <span className="text-xs">{opt.label}</span>
+                        </span>
+                      )}
+                      renderOption={(opt) => (
+                        <span className="flex items-center gap-1.5">
+                          <LineCapIcon className="size-3.5" />
+                          <span className="text-xs">{opt.label}</span>
+                        </span>
+                      )}
                       columns={1}
                     />
                   </div>
@@ -174,13 +181,32 @@ export const LineRibbonControls = ({
         </RibbonStack>
       </RibbonGroup>
       <RibbonGroup label="화살표">
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <RibbonLargeButton
+                {...props}
+                icon={<ArrowLeftRight className="size-6" />}
+                label="시작/끝 반전"
+                disabled={disabled}
+                onClick={() =>
+                  onFrameStyleChange({
+                    lineStartArrow: endArrow,
+                    lineEndArrow: startArrow,
+                  })
+                }
+              />
+            )}
+          />
+          <TooltipContent>시작/끝 반전</TooltipContent>
+        </Tooltip>
         <RibbonStack>
           <RibbonRow>
             <Tooltip>
               <TooltipTrigger
                 render={(props) => (
                   <div {...props} className="flex items-center gap-1">
-                    <span className="w-6 text-[11px] text-muted-foreground">시작</span>
+                    <LineEndpointIcon direction="start" className="size-3.5 shrink-0 text-muted-foreground" />
                     <RibbonComboBox<LineArrowhead>
                       value={startArrow}
                       onValueChange={(v) => {
@@ -188,7 +214,7 @@ export const LineRibbonControls = ({
                       }}
                       options={LINE_ARROWHEAD_OPTIONS}
                       disabled={disabled}
-                      className="h-[22px] w-28 justify-start px-1.5"
+                      className="h-[22px] w-24 justify-start px-1.5"
                       renderTrigger={(opt) => (
                         <span className="flex items-center gap-1">
                           <LineArrowheadIcon kind={opt.value} direction="start" />
@@ -208,33 +234,13 @@ export const LineRibbonControls = ({
               />
               <TooltipContent>시작점 화살표</TooltipContent>
             </Tooltip>
-            <Tooltip>
-              <TooltipTrigger
-                render={(props) => (
-                  <RibbonButton
-                    {...props}
-                    disabled={disabled}
-                    aria-label="화살표 양끝 반전"
-                    onClick={() =>
-                      onFrameStyleChange({
-                        lineStartArrow: endArrow,
-                        lineEndArrow: startArrow,
-                      })
-                    }
-                  >
-                    <ArrowLeftRight className="size-3.5" />
-                  </RibbonButton>
-                )}
-              />
-              <TooltipContent>시작/끝 화살표 반전</TooltipContent>
-            </Tooltip>
           </RibbonRow>
           <RibbonRow>
             <Tooltip>
               <TooltipTrigger
                 render={(props) => (
                   <div {...props} className="flex items-center gap-1">
-                    <span className="w-6 text-[11px] text-muted-foreground">끝</span>
+                    <LineEndpointIcon direction="end" className="size-3.5 shrink-0 text-muted-foreground" />
                     <RibbonComboBox<LineArrowhead>
                       value={endArrow}
                       onValueChange={(v) => {
@@ -242,7 +248,7 @@ export const LineRibbonControls = ({
                       }}
                       options={LINE_ARROWHEAD_OPTIONS}
                       disabled={disabled}
-                      className="h-[22px] w-28 justify-start px-1.5"
+                      className="h-[22px] w-24 justify-start px-1.5"
                       renderTrigger={(opt) => (
                         <span className="flex items-center gap-1">
                           <LineArrowheadIcon kind={opt.value} direction="end" />
@@ -262,10 +268,13 @@ export const LineRibbonControls = ({
               />
               <TooltipContent>끝점 화살표</TooltipContent>
             </Tooltip>
+          </RibbonRow>
+          <RibbonRow>
             <Tooltip>
               <TooltipTrigger
                 render={(props) => (
                   <div {...props} className="flex items-center gap-0.5">
+                    <LineArrowScaleIcon className="size-3.5 shrink-0 text-muted-foreground" />
                     <RibbonUnitInput
                       value={arrowScalePct}
                       onValueChange={(v) => {
@@ -280,7 +289,7 @@ export const LineRibbonControls = ({
                       step={10}
                       maxDecimalDigits={0}
                       disabled={disabled}
-                      className="w-[62px]"
+                      className="w-24"
                       aria-label="화살표 크기 배율"
                     />
                   </div>

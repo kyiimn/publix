@@ -18,7 +18,6 @@ import {
   RibbonLargeButton,
   RibbonUnitInput,
   RibbonOpacityInput,
-  RibbonSliderInput,
   RibbonComboBox,
 } from '@publix/ui';
 import { Trash2, FlipHorizontal, Droplets, Pin, PinOff, X, ArrowUpToLineIcon, ArrowRightToLineIcon, ArrowDownToLineIcon, ArrowLeftToLineIcon, Group as GroupIcon, Ungroup, PenLine, Minus, SquareRoundCorner, Circle, Square } from 'lucide-react';
@@ -551,10 +550,12 @@ const FrameRibbonGroupImpl = ({
           <RibbonRow>
             <div className="flex items-center gap-0.5">
               <AngleIcon className="size-3.5 shrink-0 text-muted-foreground" />
-              <RibbonSliderInput
+              <RibbonUnitInput
                 value={frameStyle?.rotation ?? null}
-                onValueChange={(v) => onFrameStyleChange({ rotation: v })}
-                min={0}
+                onValueChange={(v) => {
+                  if (v !== null) onFrameStyleChange({ rotation: v });
+                }}
+                min={-360}
                 max={360}
                 step={1}
                 unit="°"
