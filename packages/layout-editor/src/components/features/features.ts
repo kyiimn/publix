@@ -24,16 +24,18 @@ export type LayoutEditorFeatures = {
   styleAndColorEditing?: boolean;
   /** 독립 직선(Line) 도구 (단축키 L, 선/화살표 속성 UI) */
   lineTool?: boolean;
+  /** 글머리 기호 및 번호 매기기(다단계 계층형 목록) UI */
+  lists?: boolean;
 };
 
 /** 신문편집 프로파일 — DTP용 페이지·걸침·bleed·마스터 기능 OFF, 드로잉은 정적 기본. */
-export const NEWSPAPER_PROFILE: LayoutEditorFeatures = { pages: false, crossPageSpan: false, bleed: false, masterPages: false, absoluteInsertDefault: false, rulersAndGuides: false, alignAndDistribute: false, styleAndColorEditing: false, lineTool: false };
+export const NEWSPAPER_PROFILE: LayoutEditorFeatures = { pages: false, crossPageSpan: false, bleed: false, masterPages: false, absoluteInsertDefault: false, rulersAndGuides: false, alignAndDistribute: false, styleAndColorEditing: false, lineTool: false, lists: false };
 
 /** DTP 프로파일 — 전체 기능 ON, 드로잉은 절대 기본. */
-export const DTP_PROFILE: LayoutEditorFeatures = { pages: true, crossPageSpan: true, bleed: true, masterPages: true, absoluteInsertDefault: true, rulersAndGuides: true, alignAndDistribute: true, styleAndColorEditing: true, lineTool: true };
+export const DTP_PROFILE: LayoutEditorFeatures = { pages: true, crossPageSpan: true, bleed: true, masterPages: true, absoluteInsertDefault: true, rulersAndGuides: true, alignAndDistribute: true, styleAndColorEditing: true, lineTool: true, lists: true };
 
 /** 기본값 — 현행 동작 유지(전부 ON, 드로잉 정적 기본). 호스트가 프로파일을 명시 전달할 때까지의 하위호환 기본값이다. */
-export const DEFAULT_FEATURES: LayoutEditorFeatures = { pages: true, crossPageSpan: true, bleed: true, masterPages: true, absoluteInsertDefault: false, rulersAndGuides: true, alignAndDistribute: true, styleAndColorEditing: true, lineTool: true };
+export const DEFAULT_FEATURES: LayoutEditorFeatures = { pages: true, crossPageSpan: true, bleed: true, masterPages: true, absoluteInsertDefault: false, rulersAndGuides: true, alignAndDistribute: true, styleAndColorEditing: true, lineTool: true, lists: true };
 
 /**
  * 수신 features를 기본값과 병합해 확정 피처 집합을 만든다 — 유일한 병합 지점.

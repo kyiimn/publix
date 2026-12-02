@@ -18,6 +18,8 @@ import {
   type TextStyle,
   type ParagraphStyle,
   type HangingPunctuationConfig,
+  type ListMarkerType,
+  type ListStyleConfig,
 } from 'layout-element/react';
 
 /**
@@ -46,7 +48,9 @@ export type TextStyleSetting = {
   [K in keyof TextStyle]-?: NonNullable<TextStyle[K]>;
 };
 export type ParagraphStyleSetting = {
-  [K in keyof ParagraphStyle]-?: NonNullable<ParagraphStyle[K]>;
+  [K in Exclude<keyof ParagraphStyle, 'listStyle'>]-?: NonNullable<ParagraphStyle[K]>;
+} & {
+  listStyle?: ParagraphStyle['listStyle'];
 };
 
 /**
@@ -140,4 +144,59 @@ export const mergeHangingState = (
   if (lineEnd === true && lineStart === true) return true;
   if (lineEnd === false && lineStart === false) return false;
   return { ...(lineEnd !== undefined && { lineEnd }), ...(lineStart !== undefined && { lineStart }) };
+};
+
+/**
+ * `'none'` 또는 `undefined`를 제외한 활성 `ListStyleConfig`를 반환한다.
+ */
+export const getActiveListStyle = (
+  ls: ListStyleConfig | undefined,
+): ListStyleConfig | undefined => {
+  if (!ls || ls.type === 'none') return undefined;
+  return ls;
+};
+
+/**
+ * 현재 목록 스타일이 번호 매기기(`bullet` 및 `none` 제외)인지 판별한다.
+ */
+export const isNumberedListStyle = (
+  ls: ListStyleConfig | undefined,
+): ls is ListStyleConfig => {
+  const active = getActiveListStyle(ls);
+  return active !== undefined && active.type !== 'bullet';
+};
+
+/**
+ * 목록 마커 유형 메타데이터 단일 소스 (패널 `label` · 리본 드롭다운 `shortLabel`).
+ */
+export const LIST_MARKER_OPTIONS: ReadonlyArray<{
+  value: Exclude<ListMarkerType, 'none'>;
+  label: string;
+  shortLabel: string;
+}> = [
+  { value: 'bullet', label: '글머리 기호 (•)', shortLabel: '• 글머리 기호' },
+  { value: 'decimal', label: '숫자 (1, 2, 3)', shortLabel: '1. 숫자' },
+  { value: 'lower-alpha', label: '영문 소문자 (a, b, c)', shortLabel: 'a. 영문 소문자' },
+  { value: 'upper-alpha', label: '영문 대문자 (A, B, C)', shortLabel: 'A. 영문 대문자' },
+  { value: 'lower-roman', label: '로마 소문자 (i, ii, iii)', shortLabel: 'i. 로마 소문자' },
+  { value: 'upper-roman', label: '로마 대문자 (I, II, III)', shortLabel: 'I. 로마 대문자' },
+];
+
+/**
+ * `startAt` 입력 문자열을 파싱해 갱신된 `ListStyleConfig`를 반환한다.
+ * 빈 문자열이면 `startAt`을 제거하며, 유효하지 않은 입력이면 `null`을 반환한다.
+ */
+export const updateListStartAt = (
+  ls: ListStyleConfig,
+  raw: string,
+): ListStyleConfig | null => {
+  if (raw === '') {
+    const { startAt: _omit, ...rest } = ls;
+    return rest;
+  }
+  const v = Math.floor(Number(raw));
+  if (!Number.isNaN(v) && v >= 1) {
+    return { ...ls, startAt: v };
+  }
+  return null;
 };

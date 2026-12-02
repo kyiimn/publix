@@ -206,6 +206,7 @@ export function TextStyleDialog({
     collectTextFrameDelta('leftIndent', localParagraphStyle.leftIndent);
     collectTextFrameDelta('rightIndent', localParagraphStyle.rightIndent);
     collectTextFrameDelta('firstLineIndent', localParagraphStyle.firstLineIndent);
+    collectTextFrameDelta('listStyle', localParagraphStyle.listStyle);
 
     if (Object.keys(textPatch).length > 0) {
       onTextStyleChange(textPatch);

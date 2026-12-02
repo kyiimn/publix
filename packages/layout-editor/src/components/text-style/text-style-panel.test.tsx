@@ -33,7 +33,7 @@ describe('TextStylePanel (3열 DTP 레이아웃 · Select 전환 · 외곽선 �
     expect(screen.getByText('문자')).toBeTruthy();
     expect(screen.getByText('문단')).toBeTruthy();
     const grids = container.querySelectorAll('.grid-cols-3');
-    expect(grids.length).toBe(2);
+    expect(grids.length).toBe(3);
   });
 
   it('외곽선은 em 단위 UnitInput으로 동작하며 두께 변경 및 비우기(undefined)를 전달한다', () => {
@@ -80,8 +80,8 @@ describe('TextStylePanel (3열 DTP 레이아웃 · Select 전환 · 외곽선 �
 
     const comboboxes = screen.getAllByRole('combobox');
     // 문자: 글꼴, 굵기, 기울임, 색상, 밑줄, 취소선, 밑줄색상, 취소선색상, 외곽선색상 (9개)
-    // 문단: 가로정렬, 세로정렬, 행두걸침, 행말걸침, 워드랩 (5개) => 총 14개
-    expect(comboboxes.length).toBe(14);
+    // 문단: 가로정렬, 세로정렬, 행두걸침, 행말걸침, 워드랩, 목록유형, 마커정렬 (7개) => 총 16개
+    expect(comboboxes.length).toBe(16);
     expect(screen.getByText('이탤릭')).toBeTruthy();
     expect(screen.getByText('가운데 정렬')).toBeTruthy();
     expect(screen.getByText('아래쪽 정렬')).toBeTruthy();

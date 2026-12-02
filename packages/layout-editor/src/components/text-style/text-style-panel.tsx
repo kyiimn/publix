@@ -13,8 +13,10 @@
  *   (예: 스타일 ratio + 업체 H 단위 → `{ lineGap, lineGapMode: 'fixed' }`).
  */
 import * as React from 'react';
-import { DEFAULT_FONT_SIZE, type TextStyle, type ParagraphStyle, type TextAlign, type VerticalAlign } from 'layout-element/react';
+import { DEFAULT_FONT_SIZE, MAX_LIST_LEVEL, type TextStyle, type ParagraphStyle, type TextAlign, type VerticalAlign, type ListMarkerType, type ListMarkerAlign } from 'layout-element/react';
 import {
+  Button,
+  Input,
   Select,
   SelectContent,
   SelectItem,
@@ -25,6 +27,7 @@ import {
   Separator,
 } from '@publix/ui';
 import { useUnits } from '../../contexts/unit-context';
+import { useEditorFeatures } from '../features/features-context';
 import { getShortcutMetricSteps } from '../../lib/units';
 import { AlignVerticalSpaceAround } from 'lucide-react';
 import {
@@ -32,6 +35,10 @@ import {
   clampFontWeight,
   extractHangingState,
   mergeHangingState,
+  LIST_MARKER_OPTIONS,
+  getActiveListStyle,
+  isNumberedListStyle,
+  updateListStartAt,
 } from '../text-style/text-style';
 import {
   FormatAlignCenter,
@@ -202,6 +209,7 @@ export function TextStylePanel({
     letterSpacingToUi,
     letterSpacingToStyle,
   } = useUnits();
+  const { lists: listsFeatureEnabled } = useEditorFeatures();
 
   /** ±버튼 증감량(표시 단위) — 단축키 스텝과 동일 소스에서 파생 */
   const shortcutSteps = getShortcutMetricSteps(units);
@@ -937,7 +945,346 @@ export function TextStylePanel({
             </Select>
           </div>
         </div>
+        {listsFeatureEnabled && (
+          <ListStyleControls
+            disabled={paragraphStyleDisabled}
+            listStyle={ps.listStyle}
+            colorOptions={colorOptions}
+            idPrefix={idPrefix}
+            clearAsUndefined={showUndefinedOption}
+            onChange={(nextListStyle): void => {
+              onParagraphStyleChange({ listStyle: nextListStyle });
+            }}
+          />
+        )}
       </div>
+    </div>
+  );
+}
+
+const LIST_MARKER_ALIGN_OPTIONS: readonly { value: ListMarkerAlign; label: string }[] = [
+  { value: 'left', label: '좌측' },
+  { value: 'center', label: '가운데' },
+  { value: 'right', label: '우측' },
+];
+
+const ListStyleControls = ({
+  disabled,
+  listStyle,
+  colorOptions,
+  idPrefix,
+  clearAsUndefined,
+  onChange,
+}: {
+  disabled: boolean;
+  listStyle: ParagraphStyle['listStyle'];
+  colorOptions: ColorOption[];
+  idPrefix: string;
+  clearAsUndefined: boolean;
+  onChange: (next: ParagraphStyle['listStyle']) => void;
+}): React.ReactElement => {
+  const activeListStyle = getActiveListStyle(listStyle);
+  const activeType = activeListStyle?.type;
+  const activeLevel = activeListStyle?.level ?? 0;
+  const isNumbered = isNumberedListStyle(activeListStyle);
+  const selectedTypeLabel = activeType
+    ? (LIST_MARKER_OPTIONS.find((o) => o.value === activeType)?.label ?? activeType)
+    : '없음';
+  const markerAlignValue = activeListStyle?.markerAlign ?? 'left';
+  const selectedMarkerAlignLabel =
+    LIST_MARKER_ALIGN_OPTIONS.find((o) => o.value === markerAlignValue)?.label ?? '좌측';
+  const markerColorValue = activeListStyle?.markerStyle?.color ?? NULL_VALUE;
+  const selectedMarkerColorLabel =
+    markerColorValue === NULL_VALUE
+      ? '본문 상속'
+      : (colorOptions.find((c) => c.name === markerColorValue)?.name ?? markerColorValue);
+  const isMarkerBold = (activeListStyle?.markerStyle?.fontWeight ?? 400) >= 700;
+
+  return (
+    <div className="mt-2 pt-2 border-t border-border/60 grid grid-cols-3 gap-2">
+      <div className="flex items-center gap-2 min-w-0">
+        <FieldLabel label="목록" htmlFor={`${idPrefix}-list-type`} />
+        <Select
+          disabled={disabled}
+          value={activeType ?? NULL_VALUE}
+          onValueChange={(value): void => {
+            if (value === NULL_VALUE) {
+              onChange(clearAsUndefined ? undefined : { type: 'none' });
+              return;
+            }
+            const nextType = value as ListMarkerType;
+            onChange({
+              ...activeListStyle,
+              type: nextType,
+            });
+          }}
+        >
+          <SelectTrigger id={`${idPrefix}-list-type`} className="flex-1 min-w-0">
+            <SelectValue>{selectedTypeLabel}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NULL_VALUE}>없음</SelectItem>
+            {LIST_MARKER_OPTIONS.map((opt) => (
+              <SelectItem key={opt.value} value={opt.value}>
+                {opt.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div className="flex items-center gap-1.5 min-w-0">
+        <FieldLabel label="단계" />
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-label="목록 단계 감소"
+          disabled={disabled || !activeListStyle || activeLevel <= 0}
+          onClick={(): void => {
+            if (!activeListStyle) return;
+            onChange({ ...activeListStyle, level: Math.max(0, activeLevel - 1) });
+          }}
+        >
+          -
+        </Button>
+        <span className="text-xs tabular-nums min-w-[1.5rem] text-center">
+          {activeListStyle ? activeLevel + 1 : '-'}
+        </span>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-label="목록 단계 증가"
+          disabled={disabled || !activeListStyle || activeLevel >= MAX_LIST_LEVEL}
+          onClick={(): void => {
+            if (!activeListStyle) return;
+            onChange({ ...activeListStyle, level: Math.min(MAX_LIST_LEVEL, activeLevel + 1) });
+          }}
+        >
+          +
+        </Button>
+      </div>
+
+      <div className="flex items-center gap-2 min-w-0">
+        <FieldLabel label="마커 정렬" />
+        <Select
+          disabled={disabled || !activeListStyle}
+          value={markerAlignValue}
+          onValueChange={(value): void => {
+            if (!activeListStyle) return;
+            onChange({ ...activeListStyle, markerAlign: value as ListMarkerAlign });
+          }}
+        >
+          <SelectTrigger className="flex-1 min-w-0">
+            <SelectValue>{selectedMarkerAlignLabel}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {LIST_MARKER_ALIGN_OPTIONS.map((opt) => (
+              <SelectItem key={opt.value} value={opt.value}>
+                {opt.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      {activeType === 'bullet' && activeListStyle && (
+        <div className="flex items-center gap-2 min-w-0">
+          <FieldLabel label="기호 문자" htmlFor={`${idPrefix}-list-bullet-char`} />
+          <Input
+            id={`${idPrefix}-list-bullet-char`}
+            disabled={disabled}
+            value={activeListStyle.bulletChar ?? ''}
+            placeholder="•"
+            maxLength={4}
+            onChange={(e): void => {
+              const v = e.target.value;
+              if (v === '') {
+                const { bulletChar: _omit, ...rest } = activeListStyle;
+                onChange(rest);
+              } else {
+                onChange({ ...activeListStyle, bulletChar: v });
+              }
+            }}
+            className="flex-1 min-w-0 h-7 text-xs"
+          />
+        </div>
+      )}
+
+      {activeListStyle && (
+        <>
+          <div className="flex items-center gap-2 min-w-0">
+            <FieldLabel label="목록 폭" htmlFor={`${idPrefix}-list-indent-mm`} />
+            <UnitInput
+              id={`${idPrefix}-list-indent-mm`}
+              disabled={disabled}
+              value={activeListStyle.indentMm ?? null}
+              onChange={(e): void => {
+                const raw = e.target.value;
+                if (raw === '') {
+                  const { indentMm: _omit, ...rest } = activeListStyle;
+                  onChange(rest);
+                  return;
+                }
+                const v = Number(raw);
+                if (!Number.isNaN(v) && v >= 0) {
+                  onChange({ ...activeListStyle, indentMm: v });
+                }
+              }}
+              unit="mm"
+              step={0.5}
+              min={0}
+              maxDecimalDigits={2}
+              className="flex-1 min-w-0"
+            />
+          </div>
+          <div className="flex items-center gap-2 min-w-0">
+            <FieldLabel label="마커 간격" htmlFor={`${idPrefix}-list-gap-mm`} />
+            <UnitInput
+              id={`${idPrefix}-list-gap-mm`}
+              disabled={disabled}
+              value={activeListStyle.gapMm ?? null}
+              onChange={(e): void => {
+                const raw = e.target.value;
+                if (raw === '') {
+                  const { gapMm: _omit, ...rest } = activeListStyle;
+                  onChange(rest);
+                  return;
+                }
+                const v = Number(raw);
+                if (!Number.isNaN(v) && v >= 0) {
+                  onChange({ ...activeListStyle, gapMm: v });
+                }
+              }}
+              unit="mm"
+              step={0.5}
+              min={0}
+              maxDecimalDigits={2}
+              className="flex-1 min-w-0"
+            />
+          </div>
+        </>
+      )}
+
+      {isNumbered && activeListStyle && (
+        <>
+          <div className="flex items-center gap-2 min-w-0">
+            <FieldLabel label="계층 번호" />
+            <Button
+              type="button"
+              variant={activeListStyle.hierarchical ? 'default' : 'outline'}
+              size="sm"
+              disabled={disabled}
+              onClick={(): void => {
+                onChange({ ...activeListStyle, hierarchical: !activeListStyle.hierarchical });
+              }}
+            >
+              {activeListStyle.hierarchical ? '1.1. 사용' : '단일 번호'}
+            </Button>
+          </div>
+          <div className="flex items-center gap-2 min-w-0">
+            <FieldLabel label="시작 번호" htmlFor={`${idPrefix}-list-start-at`} />
+            <UnitInput
+              id={`${idPrefix}-list-start-at`}
+              disabled={disabled}
+              value={activeListStyle.startAt ?? null}
+              onChange={(e): void => {
+                const next = updateListStartAt(activeListStyle, e.target.value);
+                if (next) onChange(next);
+              }}
+              unit=""
+              step={1}
+              min={1}
+              maxDecimalDigits={0}
+              className="flex-1 min-w-0"
+            />
+          </div>
+          <div className="flex items-center gap-2 min-w-0">
+            <FieldLabel label="번호 포맷" htmlFor={`${idPrefix}-list-format`} />
+            <Input
+              id={`${idPrefix}-list-format`}
+              disabled={disabled}
+              value={activeListStyle.format ?? ''}
+              placeholder="{n}."
+              maxLength={16}
+              onChange={(e): void => {
+                const v = e.target.value;
+                if (v === '') {
+                  const { format: _omit, ...rest } = activeListStyle;
+                  onChange(rest);
+                } else {
+                  onChange({ ...activeListStyle, format: v });
+                }
+              }}
+              className="flex-1 min-w-0 h-7 text-xs"
+            />
+          </div>
+        </>
+      )}
+
+      {activeListStyle && (
+        <>
+          <div className="flex items-center gap-2 min-w-0">
+            <FieldLabel label="마커 색상" htmlFor={`${idPrefix}-list-marker-color`} />
+            <Select
+              disabled={disabled}
+              value={markerColorValue}
+              onValueChange={(value): void => {
+                const nextMarkerStyle = { ...(activeListStyle.markerStyle ?? {}) };
+                if (value === null || value === NULL_VALUE) {
+                  delete nextMarkerStyle.color;
+                } else {
+                  nextMarkerStyle.color = value;
+                }
+                if (Object.keys(nextMarkerStyle).length === 0) {
+                  const { markerStyle: _omit, ...rest } = activeListStyle;
+                  onChange(rest);
+                } else {
+                  onChange({ ...activeListStyle, markerStyle: nextMarkerStyle });
+                }
+              }}
+            >
+              <SelectTrigger id={`${idPrefix}-list-marker-color`} className="flex-1 min-w-0">
+                <SelectValue>{selectedMarkerColorLabel}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NULL_VALUE}>본문 상속</SelectItem>
+                {colorOptions.map((c) => (
+                  <SelectItem key={c.name} value={c.name}>
+                    {c.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex items-center gap-2 min-w-0">
+            <FieldLabel label="마커 굵기" />
+            <Button
+              type="button"
+              variant={isMarkerBold ? 'default' : 'outline'}
+              size="sm"
+              disabled={disabled}
+              onClick={(): void => {
+                const nextMarkerStyle = { ...(activeListStyle.markerStyle ?? {}) };
+                if (isMarkerBold) {
+                  delete nextMarkerStyle.fontWeight;
+                } else {
+                  nextMarkerStyle.fontWeight = 700;
+                }
+                if (Object.keys(nextMarkerStyle).length === 0) {
+                  const { markerStyle: _omit, ...rest } = activeListStyle;
+                  onChange(rest);
+                } else {
+                  onChange({ ...activeListStyle, markerStyle: nextMarkerStyle });
+                }
+              }}
+            >
+              {isMarkerBold ? '굵게' : '보통'}
+            </Button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

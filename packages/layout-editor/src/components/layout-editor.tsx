@@ -3554,6 +3554,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                     : selectionFrameStyle
                 }
                 onFrameStyleChange={handlePopoverFrameStyleChange}
+                onIndentList={(delta) => editManagerRef.current?.indentList(delta) ?? false}
                 textStyle={selectionTextStyle}
                 onTextStyleChange={handleToolbarTextStyleChange}
                 paragraphStyle={selectionParagraphStyle}

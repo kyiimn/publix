@@ -352,7 +352,8 @@ export const EDITOR_TOOL_SPECS: readonly EditorToolSpec[] = [
     name: "layout.text.style",
     description:
       "Apply text/paragraph style changes by re-injecting the whole content model (D-11). " +
-      "Inline run objects support textInlineStyle overrides and characterStyleName (CHARACTER preset name).",
+      "Inline run objects support textInlineStyle overrides and characterStyleName (CHARACTER preset name). " +
+      "paragraphStyle supports listStyle ({ type: 'none'|'bullet'|'decimal'|'lower-alpha'|'upper-alpha'|'lower-roman'|'upper-roman', bulletChar?, level?, hierarchical?, format?, startAt?, indentMm?, gapMm?, markerAlign?, markerStyle? }).",
     kind: "op",
     op: "text.style",
     paramsSchema: TextStyleParamsSchema,
@@ -624,7 +625,7 @@ export const EDITOR_RESOURCE_TOOL_SPECS: readonly EditorResourceToolSpec[] = [
     name: "layout.styles.list",
     description:
       "List active text style presets (styleType: PARAGRAPH | CHARACTER) — house styles usable via " +
-      "layout.text.style (inline characterStyleName or textStyle/paragraphStyle). Pass optional styleType to filter.",
+      "layout.text.style (inline characterStyleName or textStyle/paragraphStyle including listStyle). Pass optional styleType to filter.",
     kind: "resource",
     resource: "styles",
     paramsSchema: StylesListParamsSchema,
