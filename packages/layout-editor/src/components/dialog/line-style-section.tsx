@@ -26,6 +26,9 @@ import {
   BorderStyleDoubleIcon,
   BorderStyleSolidIcon,
   LineArrowheadIcon,
+  LineArrowScaleIcon,
+  LineCapIcon,
+  LineEndpointIcon,
 } from '../../icons';
 import type { PartialFrameStyle } from './frame-style-dialog';
 
@@ -292,6 +295,7 @@ export const LineStyleSection = ({
         </div>
 
         <div className="flex items-center gap-2 min-w-0">
+          <LineCapIcon className="size-3.5 shrink-0 text-muted-foreground" />
           <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">선 끝</span>
           <Select
             disabled={disabled}
@@ -315,8 +319,9 @@ export const LineStyleSection = ({
       </div>
 
       {/* 화살표 2행: 시작 화살표 | 반전 | 끝 화살표 | 화살표 크기 */}
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-x-4 gap-y-2 items-center">
+      <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_minmax(0,1fr)] gap-x-3 gap-y-2 items-center">
         <div className="flex items-center gap-2 min-w-0">
+          <LineEndpointIcon direction="start" className="size-3.5 shrink-0 text-muted-foreground" />
           <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">시작</span>
           <Select
             disabled={disabled}
@@ -346,18 +351,20 @@ export const LineStyleSection = ({
           </Select>
         </div>
 
-        <div className="flex items-center gap-2 min-w-0 sm:col-span-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            className="size-8 shrink-0"
-            disabled={disabled}
-            title="시작/끝 화살표 반전"
-            onClick={() => onUpdate({ lineStartArrow: endArrow, lineEndArrow: startArrow })}
-          >
-            <ArrowLeftRight className="size-3.5" />
-          </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          className="size-8 shrink-0 justify-self-center sm:justify-self-auto"
+          disabled={disabled}
+          title="시작/끝 화살표 반전"
+          onClick={() => onUpdate({ lineStartArrow: endArrow, lineEndArrow: startArrow })}
+        >
+          <ArrowLeftRight className="size-3.5" />
+        </Button>
+
+        <div className="flex items-center gap-2 min-w-0">
+          <LineEndpointIcon direction="end" className="size-3.5 shrink-0 text-muted-foreground" />
           <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">끝</span>
           <Select
             disabled={disabled}
@@ -388,6 +395,7 @@ export const LineStyleSection = ({
         </div>
 
         <div className="flex items-center gap-2 min-w-0">
+          <LineArrowScaleIcon className="size-3.5 shrink-0 text-muted-foreground" />
           <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">배율</span>
           <UnitInput
             disabled={disabled}
