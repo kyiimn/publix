@@ -20,7 +20,7 @@ import {
   RibbonOpacityInput,
   RibbonComboBox,
 } from '@publix/ui';
-import { Trash2, FlipHorizontal, Droplets, Pin, PinOff, X, ArrowUpToLineIcon, ArrowRightToLineIcon, ArrowDownToLineIcon, ArrowLeftToLineIcon, Group as GroupIcon, Ungroup, PenLine, Minus, SquareRoundCorner, Circle, Square } from 'lucide-react';
+import { Trash2, FlipHorizontal, Droplet, Droplets, Pin, PinOff, X, ArrowUpToLineIcon, ArrowRightToLineIcon, ArrowDownToLineIcon, ArrowLeftToLineIcon, Group as GroupIcon, Ungroup, PenLine, Minus, SquareRoundCorner, Circle, Square } from 'lucide-react';
 import type { FramePosition, FrameBorderStyle } from 'layout-element/react';
 import {
   BringForward,
@@ -142,6 +142,7 @@ const FrameRibbonGroupImpl = ({
   const [brushColor, setBrushColor] = React.useState<string | null>(null);
   const [bgColor, setBgColor] = React.useState<string | null>(null);
   const [bgOpacity, setBgOpacity] = React.useState<number>(100);
+  const [frameOpacity, setFrameOpacity] = React.useState<number>(100);
 
   React.useEffect(() => {
     if (colorOptions.length > 0 && brushColor === null) {
@@ -165,6 +166,7 @@ const FrameRibbonGroupImpl = ({
     if (prevCount > 0 || selectedLayoutCount === 0) return;
     setBgColor(frameStyle.backgroundColor ?? null);
     setBgOpacity(frameStyle.backgroundOpacity != null ? Math.round(frameStyle.backgroundOpacity * 100) : 100);
+    setFrameOpacity(frameStyle.opacity != null ? Math.round(frameStyle.opacity * 100) : 100);
   }, [frameStyle, selectedLayoutCount]);
 
   const injectBorder = React.useCallback(
@@ -539,6 +541,26 @@ const FrameRibbonGroupImpl = ({
                 )}
               />
               <TooltipContent>배경 투명도</TooltipContent>
+            </Tooltip>
+          </RibbonRow>
+          <RibbonRow>
+            <Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <div {...props} className="flex items-center gap-0.5">
+                    <Droplet className="size-3.5 shrink-0 text-muted-foreground" />
+                    <RibbonOpacityInput
+                      value={frameOpacity}
+                      onValueChange={(v) => {
+                        setFrameOpacity(v);
+                        onFrameStyleChange({ opacity: v / 100 });
+                      }}
+                      disabled={disabled}
+                    />
+                  </div>
+                )}
+              />
+              <TooltipContent>전체 투명도</TooltipContent>
             </Tooltip>
           </RibbonRow>
         </RibbonStack>

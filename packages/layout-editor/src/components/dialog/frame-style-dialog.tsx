@@ -88,6 +88,8 @@ export type FrameStyle = {
   lineArrowScale?: number;
   backgroundColor: string;
   backgroundOpacity: number;
+  /** 객체 전체 불투명도 (0~1, 기본 1). */
+  opacity: number;
   position: FramePosition;
   zIndex: number;
   role: FrameRole;
@@ -393,6 +395,7 @@ export function FrameStyleDialog({
     if (localFrameStyle.borderColor !== undefined) patch.borderColor = localFrameStyle.borderColor || undefined;
     if (localFrameStyle.backgroundColor !== undefined) patch.backgroundColor = localFrameStyle.backgroundColor || undefined;
     if (localFrameStyle.backgroundOpacity !== undefined) patch.backgroundOpacity = localFrameStyle.backgroundOpacity;
+    if (localFrameStyle.opacity !== undefined) patch.opacity = localFrameStyle.opacity;
     if (localFrameStyle.position !== undefined) patch.position = localFrameStyle.position;
     if (localFrameStyle.role !== undefined) patch.role = localFrameStyle.role;
     const nextShape = localFrameStyle.shape ?? 'rect';
@@ -759,6 +762,27 @@ export function FrameStyleDialog({
                 />
                 <span className="text-xs tabular-nums w-9 text-right shrink-0">
                   {Math.round((localFrameStyle.backgroundOpacity ?? 1) * 100)}%
+                </span>
+              </div>
+
+              <div className="sm:col-span-2 flex items-center gap-2 min-w-0">
+                <Droplet className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">전체 투명도</span>
+                <Slider
+                  disabled={disabled}
+                  className="flex-1"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={[Math.round((localFrameStyle.opacity ?? 1) * 100)]}
+                  onValueChange={(value) => {
+                    const pct = Array.isArray(value) ? value[0] : value;
+                    if (pct == null) return;
+                    setLocalFrameStyle((prev) => ({ ...prev, opacity: pct / 100 }));
+                  }}
+                />
+                <span className="text-xs tabular-nums w-9 text-right shrink-0">
+                  {Math.round((localFrameStyle.opacity ?? 1) * 100)}%
                 </span>
               </div>
             </div>

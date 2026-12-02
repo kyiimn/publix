@@ -100,6 +100,7 @@ export const FrameSetPropsOpSchema = z.object({
   rotation: z.number().optional(),
   backgroundColor: z.string().optional(),
   backgroundOpacity: z.number().min(0).max(1).optional(),
+  opacity: z.number().min(0).max(1).optional(),
   borderTopWidth: z.number().nonnegative().optional(),
   borderRightWidth: z.number().nonnegative().optional(),
   borderBottomWidth: z.number().nonnegative().optional(),
@@ -277,6 +278,7 @@ export const FrameCreateOpSchema = z.object({
   position: z.enum(["static", "absolute"]).optional(),
   role: z.string().optional(),
   zIndex: z.number().int().min(0).max(90000).optional(),
+  opacity: z.number().min(0).max(1).optional(),
   borderRadius: FrameBorderRadiusSchema.optional(),
   shape: FrameShapeSchema.optional(),
   lineStyle: FrameLineStyleSchema.optional(),
@@ -403,6 +405,14 @@ export const TextStyleOpSchema = z.object({
  * `PageData.columns`/`gap` — applied via the `textFrame.data` setter. The setter
  * fires no event, so the client adapter calls `notifyTextChange`.
  */
+export const TextFrameColumnRuleSchema = z.object({
+  width: z.number().nonnegative(),
+  color: z.string().min(1),
+  style: z.enum(["solid", "dotted", "dashed"]).optional(),
+  insetTop: z.number().nonnegative().optional(),
+  insetBottom: z.number().nonnegative().optional(),
+});
+
 export const TextSetPropsOpSchema = z.object({
   op: z.literal("text.setProps"),
   id: z.string().min(1),
@@ -410,6 +420,7 @@ export const TextSetPropsOpSchema = z.object({
     .union([z.number().int().positive(), z.array(z.number().positive()).min(1)])
     .optional(),
   gap: z.union([z.number().nonnegative(), z.array(z.number().nonnegative())]).optional(),
+  columnRule: TextFrameColumnRuleSchema.nullable().optional(),
 });
 
 /** Any layout op accepted by `cmd.apply`. */

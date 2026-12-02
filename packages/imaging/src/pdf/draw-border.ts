@@ -26,6 +26,7 @@ import {
   type CornerRadiiMm,
 } from './rounded-rect-path.js';
 import { buildEllipsePdfPathOps } from './ellipse-path.js';
+import { buildOpacityGraphicsStateOperator } from './opacity-gs.js';
 
 /**
  * 테두리 두께(mm). 상/하/좌/우 각각 지정 가능.
@@ -82,6 +83,8 @@ export type DrawBorderConfig = {
    * 미지원(닫힌 곡선에 기하적으로 성립하지 않음). `borderRadius`보다 우선한다.
    */
   shape?: 'ellipse';
+  /** 객체 불투명도 (0~1). 생략 또는 1이면 불투명 */
+  opacity?: number;
 };
 
 /**
@@ -118,6 +121,9 @@ export const drawBorder = (
   page: PDFPage,
   config: DrawBorderConfig,
 ): void => {
+  const gsOp = buildOpacityGraphicsStateOperator(page, config.opacity);
+  if (gsOp) page.pushOperators(pushGraphicsState(), gsOp);
+  try {
   const { height: pdfHeightPt } = page.getSize();
 
   const baseW = config.rect.width * MM_TO_PT;
@@ -400,4 +406,7 @@ export const drawBorder = (
   }
 
   page.pushOperators(popGraphicsState());
+  } finally {
+    if (gsOp) page.pushOperators(popGraphicsState());
+  }
 };

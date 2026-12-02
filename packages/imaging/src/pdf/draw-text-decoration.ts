@@ -2,6 +2,7 @@ import type { PDFPage } from 'pdf-lib';
 import { pushGraphicsState, popGraphicsState, translate, rotateDegrees, scale } from 'pdf-lib';
 import type { CMYKColor } from './draw-border.js';
 import { MM_TO_PT, toPdfCmyk } from './pdf-units.js';
+import { buildOpacityGraphicsStateOperator } from './opacity-gs.js';
 
 /**
  * 텍스트 장식선(밑줄/취소선) 세그먼트 (절대 mm 좌표).
@@ -39,6 +40,8 @@ export type DrawTextDecorationsConfig = {
   decorations: TextDecoration[];
   /** 유효 누적 회전 각도 (도, `[-180, 180)`). `undefined` = 회전 없음. */
   rotation?: number;
+  /** 객체 불투명도 (0~1). 생략 또는 1이면 불투명 */
+  opacity?: number;
 };
 
 /**
@@ -72,6 +75,10 @@ export const drawTextDecorations = (
   page: PDFPage,
   config: DrawTextDecorationsConfig,
 ): void => {
+  if (config.decorations.length === 0) return;
+  const gsOp = buildOpacityGraphicsStateOperator(page, config.opacity);
+  if (gsOp) page.pushOperators(pushGraphicsState(), gsOp);
+  try {
   const { height: pdfHeightPt } = page.getSize();
 
   // 회전 존재 (docs/ENGINE.md § 13.3): deco 원점도 T·로컬 — 밑줄은 글자와
@@ -115,5 +122,8 @@ export const drawTextDecorations = (
       height: hPt,
       color,
     });
+  }
+  } finally {
+    if (gsOp) page.pushOperators(popGraphicsState());
   }
 };

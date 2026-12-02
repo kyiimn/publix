@@ -6,13 +6,13 @@ import {
   rotateDegrees,
   scale,
   setFillingCmykColor,
-  setGraphicsState,
   fill,
 } from 'pdf-lib';
 import type { CMYKColor } from './draw-border.js';
 import { MM_TO_PT, toPdfCmyk } from './pdf-units.js';
 import { buildRoundedRectPdfPathOps, swapTopBottomRadii, cornerRadiiMmToPt, type PdfCornerRadiiPt, type CornerRadiiMm } from './rounded-rect-path.js';
 import { buildEllipsePdfPathOps } from './ellipse-path.js';
+import { buildOpacityGraphicsStateOperator } from './opacity-gs.js';
 
 /**
  * 배경 그리기 설정.
@@ -64,12 +64,7 @@ export type DrawBackgroundConfig = {
 const buildFillOpacityOperator = (
   page: PDFPage,
   opacity: number | undefined,
-): PDFOperator | null => {
-  if (opacity === undefined || opacity >= 1) return null;
-  const graphicsState = page.doc.context.obj({ Type: 'ExtGState', ca: opacity });
-  const key = page.node.newExtGState('GS', graphicsState);
-  return setGraphicsState(key);
-};
+): PDFOperator | null => buildOpacityGraphicsStateOperator(page, opacity, 1);
 
 /**
  * PDF 페이지에 반투명 배경색 사각형을 그린다.

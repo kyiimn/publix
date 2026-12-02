@@ -926,6 +926,7 @@ export const extractColumnSettingFromTextFrame = (
       columnCount: model.columnCount,
       columnWidths: [...columnWidths],
       gap,
+      ...(model.columnRule !== undefined && { columnRule: model.columnRule }),
     },
     editableWidth,
   };
@@ -969,6 +970,7 @@ export const computeSelectionFrameStyle = (layouts: readonly LayoutElement[]): P
     }),
     backgroundColor: first.backgroundColor,
     backgroundOpacity: first.backgroundOpacity,
+    opacity: first.opacity ?? 1,
     position: first.position,
     zIndex: first.zIndex,
     role: first.role,
@@ -1013,6 +1015,7 @@ export const computeSelectionFrameStyle = (layouts: readonly LayoutElement[]): P
     }
     if (next.backgroundColor !== b.backgroundColor) delete next.backgroundColor;
     if (next.backgroundOpacity !== b.backgroundOpacity) delete next.backgroundOpacity;
+    if (next.opacity !== (b.opacity ?? 1)) delete next.opacity;
     if (next.position !== b.position) delete next.position;
     if (next.zIndex !== b.zIndex) delete next.zIndex;
     if (next.role !== b.role) delete next.role;
@@ -1100,6 +1103,7 @@ export const applyPopoverColumnSetting = (
   for (let i = 0; i < textFrameLayouts.length; i++) {
     textFrameLayouts[i]!.column = columnValue;
     textFrameLayouts[i]!.gap = gapValue;
+    textFrameLayouts[i]!.columnRule = setting.columnRule;
   }
 };
 
@@ -1165,6 +1169,7 @@ export const applyPopoverFrameStyle = (
           break;
         case 'backgroundColor': frame.backgroundColor = value as string | undefined; break;
         case 'backgroundOpacity': frame.backgroundOpacity = value as number | undefined; break;
+        case 'opacity': frame.opacity = value as number | undefined; break;
         case 'position': {
           if (value === undefined) break;
           const targetPosition = value as FramePosition;

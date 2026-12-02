@@ -269,7 +269,7 @@ export const EDITOR_TOOL_SPECS: readonly EditorToolSpec[] = [
   {
     name: "layout.frame.setProps",
     description:
-      "Update frame role/visibility/lock/zIndex/rotation/background/borders/border color+style/padding, " +
+      "Update frame role/visibility/lock/zIndex/rotation/background/opacity/borders/border color+style/padding, " +
       "모서리 둥글기(borderRadius), shape(사각형/원·타원/직선), lineStyle(선 굵기·색상·모양·끝 처리·화살표), or convert position mode. " +
       "Requires baseRevision. Never edit header/ad/locked frames.",
     kind: "op",
@@ -312,7 +312,7 @@ export const EDITOR_TOOL_SPECS: readonly EditorToolSpec[] = [
   {
     name: "layout.frame.create",
     description:
-      "Create a frame (or line with endpoints/lineStyle) under a page, frame, or table cell. Returns createdIds for follow-up ops.",
+      "Create a frame (with optional opacity/shape/borderRadius/lineStyle) under a page, frame, or table cell. Returns createdIds for follow-up ops.",
     kind: "op",
     op: "frame.create",
     paramsSchema: FrameCreateParamsSchema,
@@ -361,14 +361,14 @@ export const EDITOR_TOOL_SPECS: readonly EditorToolSpec[] = [
   {
     name: "layout.text.setProps",
     description:
-      "Edit a text frame's internal column grid: column count/widths and gap (same format as page columns/gap).",
+      "Edit a text frame's internal column grid: column count/widths, gap (same format as page columns/gap), and optional columnRule (or null to clear).",
     kind: "op",
     op: "text.setProps",
     paramsSchema: TextSetPropsParamsSchema,
     validation: {
       kind: "atLeastOne",
-      fields: ["column", "gap"],
-      message: "text.setProps requires column or gap",
+      fields: ["column", "gap", "columnRule"],
+      message: "text.setProps requires column, gap, or columnRule",
     },
   },
   {

@@ -26,6 +26,7 @@ import {
 } from '@publix/ui';
 import { useUnits } from '../../contexts/unit-context';
 import { getShortcutMetricSteps } from '../../lib/units';
+import { AlignVerticalSpaceAround } from 'lucide-react';
 import {
   FONT_WEIGHT_OPTIONS,
   clampFontWeight,
@@ -81,6 +82,7 @@ const VERTICAL_ALIGN_OPTIONS: ReadonlyArray<{ value: VerticalAlign; label: strin
   { value: 'top', label: '위쪽 정렬', icon: <VerticalAlignTop fontSize="small" /> },
   { value: 'center', label: '가운데 정렬', icon: <VerticalAlignCenter fontSize="small" /> },
   { value: 'bottom', label: '아래쪽 정렬', icon: <VerticalAlignBottom fontSize="small" /> },
+  { value: 'justify', label: '수직 균등 배치', icon: <AlignVerticalSpaceAround className="size-4" /> },
 ];
 
 const LINE_END_OPTIONS = [

@@ -1,7 +1,8 @@
-import { LineCapStyle } from 'pdf-lib';
+import { LineCapStyle, pushGraphicsState, popGraphicsState } from 'pdf-lib';
 import type { PDFPage } from 'pdf-lib';
 import type { CMYKColor } from './draw-border.js';
 import { MM_TO_PT, toPdfCmyk } from './pdf-units.js';
+import { buildOpacityGraphicsStateOperator } from './opacity-gs.js';
 
 /**
  * 셀 대각선 (절대 mm 좌표).
@@ -37,6 +38,8 @@ export type TableDiagonal = {
  */
 export type DrawDiagonalsConfig = {
   diagonals: TableDiagonal[];
+  /** 객체 불투명도 (0~1). 생략 또는 1이면 불투명 */
+  opacity?: number;
 };
 
 /**
@@ -70,6 +73,9 @@ export const drawDiagonals = (
   page: PDFPage,
   config: DrawDiagonalsConfig,
 ): void => {
+  const gsOp = buildOpacityGraphicsStateOperator(page, config.opacity);
+  if (gsOp) page.pushOperators(pushGraphicsState(), gsOp);
+  try {
   const { height: pdfHeightPt } = page.getSize();
 
   for (const diag of config.diagonals) {
@@ -86,5 +92,8 @@ export const drawDiagonals = (
       color,
       lineCap: LineCapStyle.Butt,
     });
+  }
+  } finally {
+    if (gsOp) page.pushOperators(popGraphicsState());
   }
 };

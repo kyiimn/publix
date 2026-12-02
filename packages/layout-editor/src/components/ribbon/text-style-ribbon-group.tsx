@@ -63,7 +63,7 @@ import {
   WordWrapIcon,
   WordWrapOffIcon,
 } from '../../icons';
-import { BoldIcon, Hash, Strikethrough, TypeOutline, Underline, X } from 'lucide-react';
+import { AlignVerticalSpaceAround, BoldIcon, Hash, Strikethrough, TypeOutline, Underline, X } from 'lucide-react';
 
 const TEXT_ALIGN_OPTIONS: { value: TextAlign; label: string; icon: React.ReactElement; }[] = [
   { value: 'justify', label: '양쪽정렬', icon: <FormatAlignJustify fontSize="small" /> },
@@ -76,6 +76,7 @@ const VERTICAL_ALIGN_OPTIONS: { value: VerticalAlign; label: string; icon: React
   { value: 'top', label: '위쪽정렬', icon: <VerticalAlignTop fontSize="small" /> },
   { value: 'center', label: '가운데정렬', icon: <VerticalAlignCenter fontSize="small" /> },
   { value: 'bottom', label: '아래쪽정렬', icon: <VerticalAlignBottom fontSize="small" /> },
+  { value: 'justify', label: '수직 균등배치', icon: <AlignVerticalSpaceAround className="size-4" /> },
 ];
 
 const LINE_END_OPTIONS: ReadonlyArray<{ value: 'none' | 'standard' | 'always'; label: string; icon: React.ReactElement }> = [

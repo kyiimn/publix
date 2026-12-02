@@ -3,6 +3,7 @@ import { pushGraphicsState, popGraphicsState, translate, rotateDegrees, scale } 
 import type { PDFPage } from 'pdf-lib';
 import type { CMYKColor } from './draw-border.js';
 import { MM_TO_PT, toPdfCmyk } from './pdf-units.js';
+import { buildOpacityGraphicsStateOperator } from './opacity-gs.js';
 
 /**
  * 테이블 보더 엣지 (절대 mm 좌표).
@@ -58,6 +59,8 @@ export type DrawTableBorderEdgesConfig = {
    * `length`는 로컬 길이다 (docs/ENGINE.md § 13.3).
    */
   rotation?: number;
+  /** 객체 불투명도 (0~1). 생략 또는 1이면 불투명 */
+  opacity?: number;
 };
 
 /**
@@ -104,6 +107,9 @@ export const drawTableBorderEdges = (
   page: PDFPage,
   config: DrawTableBorderEdgesConfig,
 ): void => {
+  const gsOp = buildOpacityGraphicsStateOperator(page, config.opacity);
+  if (gsOp) page.pushOperators(pushGraphicsState(), gsOp);
+  try {
   const { height: pdfHeightPt } = page.getSize();
   const { edges, rowCount, colCount } = config;
 
@@ -193,5 +199,8 @@ export const drawTableBorderEdges = (
       lineCap: LineCapStyle.Butt,
       ...(dash.length > 0 && { dashArray: dash }),
     });
+  }
+  } finally {
+    if (gsOp) page.pushOperators(popGraphicsState());
   }
 };

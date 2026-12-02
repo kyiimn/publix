@@ -50,3 +50,9 @@ export {
   type PdfLineCap,
   type PdfLineArrowhead,
 } from './draw-line.js';
+export { buildOpacityGraphicsStateOperator } from './opacity-gs.js';
+export {
+  drawColumnRules,
+  type DrawColumnRulesConfig,
+  type ColumnRulePdfSegment,
+} from './draw-column-rules.js';

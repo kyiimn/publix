@@ -21,6 +21,7 @@ const VERTICAL_ALIGN_LABELS: Record<string, string> = {
   top: '위',
   center: '가운데',
   bottom: '아래',
+  justify: '균등',
 };
 
 const formatPercent = (value: number | undefined): string =>

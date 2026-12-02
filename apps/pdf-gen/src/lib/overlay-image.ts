@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import type { PrintPostDataRect } from 'layout-element/engine';
 import { PDFDocument, PDFPage, pushGraphicsState, popGraphicsState, translate, rotateDegrees, clip, endPath } from 'pdf-lib';
 import { createLogger } from '@publix/core';
-import { buildRoundedRectPdfPathOps, buildEllipsePdfPathOps, cornerRadiiMmToPt, type PdfCornerRadiiPt, type CornerRadiiMm } from '@publix/imaging';
+import { buildRoundedRectPdfPathOps, buildEllipsePdfPathOps, cornerRadiiMmToPt, buildOpacityGraphicsStateOperator, type PdfCornerRadiiPt, type CornerRadiiMm } from '@publix/imaging';
 import { imageToPdfSnippet } from './image-to-pdf-snippet.js';
 
 const logger = createLogger('OverlayImage');
@@ -39,6 +39,8 @@ type OverlayConfig = {
    * 사용하고 `clipBorderRadius`는 무시한다 (shape 우선, 상호 배타).
    */
   clipShape?: 'ellipse';
+  /** 객체 불투명도 (0~1). 생략 또는 1이면 불투명 */
+  opacity?: number;
 };
 
 export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> => {
@@ -97,11 +99,13 @@ export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> =>
       radiiPt.tl > 0 || radiiPt.tr > 0 || radiiPt.br > 0 || radiiPt.bl > 0;
     const ellipseClip = config.clipShape === 'ellipse';
 
+    const gsOp = buildOpacityGraphicsStateOperator(page, config.opacity);
     const rotationDeg = config.rotation;
     const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= 1e-9;
     if (rotated) {
       page.pushOperators(
         pushGraphicsState(),
+        ...(gsOp ? [gsOp] : []),
         translate(rectXPt, pdfHeightPt - rectYPt),
         rotateDegrees(-rotationDeg),
         ...(ellipseClip
@@ -128,12 +132,22 @@ export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> =>
     } else if (ellipseClip || hasClipRadius) {
       page.pushOperators(
         pushGraphicsState(),
+        ...(gsOp ? [gsOp] : []),
         ...(ellipseClip
           ? buildEllipsePdfPathOps(rectXPt, overlayYpt, rectWPt, rectHPt)
           : buildRoundedRectPdfPathOps(rectXPt, overlayYpt, rectWPt, rectHPt, radiiPt)),
         clip(),
         endPath(),
       );
+      page.drawPage(embeddedPage, {
+        x: rectXPt,
+        y: overlayYpt,
+        width: rectWPt,
+        height: rectHPt,
+      });
+      page.pushOperators(popGraphicsState());
+    } else if (gsOp) {
+      page.pushOperators(pushGraphicsState(), gsOp);
       page.drawPage(embeddedPage, {
         x: rectXPt,
         y: overlayYpt,

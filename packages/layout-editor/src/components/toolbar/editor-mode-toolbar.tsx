@@ -30,6 +30,7 @@ import {
   Trash2,
   Ruler,
   Slash,
+  Eye,
 } from 'lucide-react';
 import { useEditorFeatures } from '../features/features-context';
 
@@ -107,6 +108,10 @@ type EditorModeToolbarProps = {
   showRulers?: boolean;
   /** 눈금자 표시 토글 콜백. */
   onShowRulersChange?: (enabled: boolean) => void;
+  /** 통합 미리보기 모드 활성 여부. */
+  isPreviewMode?: boolean;
+  /** 통합 미리보기 모드 토글 콜백. */
+  onTogglePreviewMode?: () => void;
   /** LayoutEditor의 역할. `'header'` 역할이면 면 설정 버튼 숨김. */
   editorRole: LayoutEditorRole | undefined;
   /** 면 설정 다이얼로그 열기 콜백. */
@@ -179,6 +184,8 @@ export function EditorModeToolbar({
   onShowPlaceholderBordersChange,
   showRulers = true,
   onShowRulersChange,
+  isPreviewMode = false,
+  onTogglePreviewMode,
   editorRole,
   onPageSettingOpen,
   canUndo,
@@ -393,6 +400,32 @@ export function EditorModeToolbar({
         />
         <TooltipContent side="right">안내선 표시 (켜짐: 여백·도련·사용자 가이드선·빈 테두리 표시 / 꺼짐: 숨김)</TooltipContent>
       </Tooltip>
+      {onTogglePreviewMode && (
+        <Tooltip>
+          <TooltipTrigger
+            render={(props) => (
+              <Button
+                {...props}
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onTogglePreviewMode}
+                className={cn('size-8', isPreviewMode && 'bg-primary/15 text-primary')}
+                aria-label="미리보기 모드"
+                aria-pressed={isPreviewMode}
+              >
+                <Eye className="size-4" />
+              </Button>
+            )}
+          />
+          <TooltipContent side="right">
+            <div className="flex items-center gap-1.5">
+              <span>{isPreviewMode ? '편집 보기 복원' : '미리보기 모드'}</span>
+              <ShortcutKeys keys={['W']} />
+            </div>
+          </TooltipContent>
+        </Tooltip>
+      )}
       <div className="flex-1" />
       {editorRole !== 'header' && (
         <>

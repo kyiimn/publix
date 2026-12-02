@@ -23,6 +23,7 @@ import type { PDFPage } from 'pdf-lib';
 import type { CMYKColor } from './draw-border.js';
 import { buildEllipsePdfPathOps } from './ellipse-path.js';
 import { MM_TO_PT, toPdfCmyk } from './pdf-units.js';
+import { buildOpacityGraphicsStateOperator } from './opacity-gs.js';
 
 export type PdfLineStrokeStyle = 'solid' | 'dotted' | 'dashed' | 'dash-dot' | 'double';
 export type PdfLineCap = 'butt' | 'round' | 'square';
@@ -55,6 +56,8 @@ export type DrawLineConfig = {
   arrowScale: number;
   /** 프레임 회전각 (deg, y-down CW+) */
   rotation?: number;
+  /** 객체 불투명도 (0~1). 생략 또는 1이면 불투명 */
+  opacity?: number;
 };
 
 type ArrowPrimitivePt =
@@ -239,8 +242,10 @@ export const drawLine = (page: PDFPage, config: DrawLineConfig): void => {
   const x1Pt = startPrim?.trimPt ?? 0;
   const x2Pt = wPt - (endPrim?.trimPt ?? 0);
 
+  const gsOp = buildOpacityGraphicsStateOperator(page, config.opacity);
   const ops: PDFOperator[] = [
     pushGraphicsState(),
+    ...(gsOp ? [gsOp] : []),
     translate(xPt + cxPt, pageHeight - (yPt + cyPt)),
     ...(rotation !== 0 ? [rotateDegrees(-rotation)] : []),
     scale(1, -1),

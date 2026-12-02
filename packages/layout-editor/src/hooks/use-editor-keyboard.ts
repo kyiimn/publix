@@ -42,6 +42,10 @@ type UseEditorKeyboardOptions = {
   resolveThreadPageId?: (frameId: string) => string | null;
   /** 활성 페이지의 모든 마스터 항목 잠금 해제 (Ctrl/Cmd+Alt+Shift+L). */
   onOverrideAllMasterFrames?: () => void;
+  /** 뷰어 전용 모드 여부 (true면 미리보기 단축키 등 편집 뷰 토글 비활성). */
+  isViewer?: boolean;
+  /** 통합 미리보기 모드 토글 핸들러 (W). */
+  onTogglePreviewMode?: () => void;
 };
 
 /**
@@ -100,6 +104,8 @@ export const useEditorKeyboard = ({
   ensureSpreadMounted,
   resolveThreadPageId,
   onOverrideAllMasterFrames,
+  isViewer = false,
+  onTogglePreviewMode,
 }: UseEditorKeyboardOptions): void => {
   const features = useEditorFeatures();
   React.useEffect(() => {
@@ -296,6 +302,11 @@ export const useEditorKeyboard = ({
           active instanceof HTMLSelectElement ||
           (active instanceof HTMLElement && active.isContentEditable);
         if (!inTextEdit && !inInput) {
+          if (!e.defaultPrevented && !e.shiftKey && !isViewer && e.key.toUpperCase() === 'W' && onTogglePreviewMode) {
+            e.preventDefault();
+            onTogglePreviewMode();
+            return;
+          }
           const key = e.shiftKey ? `SHIFT+${e.key.toUpperCase()}` : e.key.toUpperCase();
           const modeMap: Record<string, ToolbarMode> = {
             V: 'select',
@@ -367,5 +378,7 @@ export const useEditorKeyboard = ({
     deleteConfirmOpen,
     onToggleRulers,
     onOverrideAllMasterFrames,
+    isViewer,
+    onTogglePreviewMode,
   ]);
 };

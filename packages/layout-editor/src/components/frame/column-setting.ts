@@ -3,7 +3,7 @@
  * ColumnSettingDialog 컴포넌트와 LayoutEditor 모두 사용하는 공유 타입/상수를 제공한다.
  */
 
-import type { LayoutElement } from 'layout-element/react';
+import type { LayoutElement, TextFrameColumnRule } from 'layout-element/react';
 import { LayoutTextFrameElement, LayoutFrameElement } from 'layout-element';
 
 /** 단 설정 상태 (부모 폼에서 관리) */
@@ -14,6 +14,8 @@ export type ColumnSetting = {
   columnWidths: number[];
   /** 단 사이 간격(mm). 모든 간격에 동일하게 적용 */
   gap: number;
+  /** 단 사이 세로 구분선(Column Rule) 설정 */
+  columnRule?: TextFrameColumnRule;
 };
 
 /** 기본 단 설정: 1단, 간격 5mm */

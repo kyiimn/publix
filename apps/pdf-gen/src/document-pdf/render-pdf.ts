@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { createLogger } from '@publix/core';
-import { drawBorder, drawBackground, drawLine, drawTableBorderEdges, drawDiagonals, drawTextDecorations } from '@publix/imaging';
+import { drawBorder, drawBackground, drawLine, drawTableBorderEdges, drawDiagonals, drawTextDecorations, drawColumnRules, buildOpacityGraphicsStateOperator } from '@publix/imaging';
 import {
   PDFDocument,
   PDFFont,
@@ -139,7 +139,11 @@ const drawTextFrameChars = (
   cache: FontCache,
   chars: PrintPostDataChar[],
   rotationDeg?: number,
+  opacity?: number,
 ): void => {
+  const gsOp = buildOpacityGraphicsStateOperator(page, opacity);
+  if (gsOp) page.pushOperators(pushGraphicsState(), gsOp);
+  try {
   const { height: pdfHeightPt } = page.getSize();
   // 계약 (docs/ENGINE.md § 13.3): 회전 존재 시 char rect 원점도 T·로컬이고
   // 글자 각도는 엔트리 rotation 상속 — θ는 화면(y-down) 반시계 + 이므로
@@ -255,6 +259,9 @@ const drawTextFrameChars = (
       });
     }
   }
+  } finally {
+    if (gsOp) page.pushOperators(popGraphicsState());
+  }
 };
 
 /**
@@ -301,23 +308,25 @@ const drawBackgroundItems = async (page: PDFPage, items: PrintPostData[]): Promi
   for (const postItem of items) {
     const type = postItem.data.type;
     if (type === 'td') {
-      const { backgroundColor, backgroundOpacity, rect, rotation } = postItem as PrintPostData<TableCellData>;
+      const { backgroundColor, backgroundOpacity, opacity, rect, rotation } = postItem as PrintPostData<TableCellData>;
       if (backgroundColor !== undefined) {
+        const effectiveBgOpacity = (backgroundOpacity ?? 1) * (opacity ?? 1);
         drawBackground(page, {
           color: backgroundColor,
           rect,
-          ...(backgroundOpacity !== undefined && { opacity: backgroundOpacity }),
+          ...(effectiveBgOpacity < 1 && { opacity: effectiveBgOpacity }),
           ...(rotation !== undefined && { rotation }),
         });
       }
     } else if (type === 'frame') {
-      const { data: frameData, rect, backgroundColor, backgroundOpacity, rotation } = postItem as PrintPostData<FrameData>;
+      const { data: frameData, rect, backgroundColor, backgroundOpacity, opacity, rotation } = postItem as PrintPostData<FrameData>;
       if (backgroundColor !== undefined && frameData.shape !== 'line') {
+        const effectiveBgOpacity = (backgroundOpacity ?? 1) * (opacity ?? 1);
         if (frameData.shape === 'ellipse') {
           drawBackground(page, {
             color: backgroundColor,
             rect,
-            ...(backgroundOpacity !== undefined && { opacity: backgroundOpacity }),
+            ...(effectiveBgOpacity < 1 && { opacity: effectiveBgOpacity }),
             ...(rotation !== undefined && { rotation }),
             shape: 'ellipse',
           });
@@ -326,7 +335,7 @@ const drawBackgroundItems = async (page: PDFPage, items: PrintPostData[]): Promi
           drawBackground(page, {
             color: backgroundColor,
             rect,
-            ...(backgroundOpacity !== undefined && { opacity: backgroundOpacity }),
+            ...(effectiveBgOpacity < 1 && { opacity: effectiveBgOpacity }),
             ...(rotation !== undefined && { rotation }),
             ...(hasNonZeroCornerRadius(effectiveRadii) && { borderRadius: effectiveRadii }),
           });
@@ -344,7 +353,7 @@ const drawImageItems = async (
 ): Promise<void> => {
   for (const postItem of items) {
     if (postItem.data.type !== 'image') continue;
-    const { data, rect, rotation, clipBorderRadius, clipShape } = postItem as PrintPostData<ImageData>;
+    const { data, rect, rotation, clipBorderRadius, clipShape, opacity } = postItem as PrintPostData<ImageData>;
     if (data.id === undefined) continue;
     const realInfo = realImages.get(data.id);
     if (realInfo === undefined) continue;
@@ -371,6 +380,7 @@ const drawImageItems = async (
       ...(rotation !== undefined && { rotation }),
       ...(clipBorderRadius !== undefined && { clipBorderRadius }),
       ...(clipShape !== undefined && { clipShape }),
+      ...(opacity !== undefined && { opacity }),
       skipPathExtraction: realInfo.skipPathExtraction,
     });
   }
@@ -385,28 +395,34 @@ const drawBorderTextItems = async (
     const type = postItem.data.type;
     if (type === 'table') {
       const tablePost = postItem as PrintPostData<TableData>;
-      const { borderEdges, tableRowCount, tableColCount, rotation } = tablePost;
+      const { borderEdges, tableRowCount, tableColCount, rotation, opacity } = tablePost;
       if (borderEdges !== undefined && borderEdges.length > 0) {
         drawTableBorderEdges(page, {
           edges: borderEdges,
           rowCount: tableRowCount ?? 0,
           colCount: tableColCount ?? 0,
           ...(rotation !== undefined && { rotation }),
+          ...(opacity !== undefined && { opacity }),
         });
       }
     } else if (type === 'td') {
-      const { diagonals } = postItem as PrintPostData<TableCellData>;
+      const { diagonals, opacity } = postItem as PrintPostData<TableCellData>;
       if (diagonals !== undefined && diagonals.length > 0) {
-        drawDiagonals(page, { diagonals });
+        drawDiagonals(page, { diagonals, ...(opacity !== undefined && { opacity }) });
       }
     } else if (type === 'text-frame') {
-      const { chars, decorations, rotation } = postItem as PrintPostData<TextFrameData>;
+      const { chars, decorations, columnRules, rotation, opacity } = postItem as PrintPostData<TextFrameData>;
       if (chars !== undefined && chars.length > 0) {
-        drawTextFrameChars(page, fontCache, chars, rotation);
+        drawTextFrameChars(page, fontCache, chars, rotation, opacity);
       }
-      drawTextDecorations(page, { decorations: decorations ?? [], ...(rotation !== undefined && { rotation }) });
+      if (decorations !== undefined && decorations.length > 0) {
+        drawTextDecorations(page, { decorations, ...(rotation !== undefined && { rotation }), ...(opacity !== undefined && { opacity }) });
+      }
+      if (columnRules !== undefined && columnRules.length > 0) {
+        drawColumnRules(page, { rules: columnRules, ...(rotation !== undefined && { rotation }), ...(opacity !== undefined && { opacity }) });
+      }
     } else if (type === 'frame') {
-      const { data, rect, color, rotation } = postItem as PrintPostData<FrameData>;
+      const { data, rect, color, rotation, opacity } = postItem as PrintPostData<FrameData>;
       if (data.shape === 'line') {
         if (color !== undefined) {
           const resolved = resolveLineStyle(data.lineStyle);
@@ -420,6 +436,7 @@ const drawBorderTextItems = async (
             endArrow: resolved.endArrow,
             arrowScale: resolved.arrowScale,
             ...(rotation !== undefined && { rotation }),
+            ...(opacity !== undefined && { opacity }),
           });
         }
         continue;
@@ -439,6 +456,7 @@ const drawBorderTextItems = async (
             color,
             rect,
             ...(rotation !== undefined && { rotation }),
+            ...(opacity !== undefined && { opacity }),
             shape: 'ellipse',
             style: data.borderStyle ?? DEFAULT_BORDER_STYLE,
             width,
@@ -449,6 +467,7 @@ const drawBorderTextItems = async (
             color,
             rect,
             ...(rotation !== undefined && { rotation }),
+            ...(opacity !== undefined && { opacity }),
             ...(hasNonZeroCornerRadius(effectiveRadii) && { borderRadius: effectiveRadii }),
             style: data.borderStyle ?? DEFAULT_BORDER_STYLE,
             width,

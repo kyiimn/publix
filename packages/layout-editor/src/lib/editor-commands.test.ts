@@ -2127,4 +2127,60 @@ describe("applyLayoutOps frame.align / frame.distribute", () => {
       cleanup();
     }
   });
+
+  it("supports opacity on frame.create/frame.setProps and columnRule on text.setProps with undo", () => {
+    const { deps, cleanup } = mountDeps();
+    try {
+      const pageEl = deps.element.querySelector("x-layout-page")!;
+      const pageId = pageEl.id || "p1";
+      const createRes = applyLayoutOps(
+        deps,
+        [
+          {
+            op: "frame.create",
+            parentId: pageId,
+            type: "frame",
+            rect: { left: 20, top: 80, width: 50, height: 30 },
+            opacity: 0.4,
+          },
+        ],
+        "test",
+        "ag_test",
+      );
+      expect(createRes.ok).toBe(true);
+      if (!createRes.ok) throw new Error("expected ok");
+      const createdId = createRes.result.createdIds[0]!;
+      const createdEl = Array.from(deps.element.querySelectorAll("x-layout-frame")).find(
+        (el) => el.id === createdId,
+      ) as LayoutFrameElement;
+      expect(createdEl).toBeTruthy();
+      expect(createdEl.opacity).toBeCloseTo(0.4);
+
+      const tfEl = deps.element.querySelector("x-layout-text-frame") as unknown as {
+        id: string;
+        data: { columnRule?: { width: number } };
+      };
+      const ruleRes = applyLayoutOps(
+        deps,
+        [
+          {
+            op: "text.setProps",
+            id: tfEl.id,
+            columnRule: { width: 0.5, color: "black", style: "dashed", insetTop: 2 },
+          },
+        ],
+        "test",
+        "ag_test",
+      );
+      expect(ruleRes.ok).toBe(true);
+      if (!ruleRes.ok) throw new Error("expected ok");
+      expect(tfEl.data.columnRule?.width).toBe(0.5);
+
+      const undoRule = applyLayoutOps(deps, ruleRes.result.inverseOps, "test", "ag_test");
+      expect(undoRule.ok).toBe(true);
+      expect(tfEl.data.columnRule).toBeUndefined();
+    } finally {
+      cleanup();
+    }
+  });
 });

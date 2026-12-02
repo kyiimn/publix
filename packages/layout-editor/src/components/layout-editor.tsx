@@ -684,6 +684,12 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const [showRulers, setShowRulers] = React.useState(
     initialEditorMetadata?.showRulers ?? true,
   );
+  const [isPreviewMode, setIsPreviewMode] = React.useState(false);
+  const previewSnapshotRef = React.useRef<{
+    showPlaceholderBorders: boolean;
+    showRulers: boolean;
+    showThreadConnectors: boolean;
+  } | null>(null);
   const [dragSpanPageIds, setDragSpanPageIds] = React.useState<string[]>([]);
   const [guideRevision, setGuideRevision] = React.useState(0);
   const topRulerRef = React.useRef<HTMLDivElement>(null);
@@ -1452,10 +1458,57 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     };
   }, [recomputeRulers, rulersActive]);
 
-  const handleToggleRulers = React.useCallback(() => {
+  const handleShowPlaceholderBordersChange = React.useCallback((enabled: boolean): void => {
+    setShowPlaceholderBorders(enabled);
+    if (enabled) {
+      previewSnapshotRef.current = null;
+      setIsPreviewMode(false);
+    }
+  }, []);
+
+  const handleShowRulersChange = React.useCallback((enabled: boolean): void => {
+    setShowRulers(enabled);
+    if (enabled) {
+      previewSnapshotRef.current = null;
+      setIsPreviewMode(false);
+    }
+  }, []);
+
+  const handleToggleRulers = React.useCallback((): void => {
     if (!resolvedFeatures.rulersAndGuides) return;
-    setShowRulers((prev) => !prev);
-  }, [resolvedFeatures.rulersAndGuides]);
+    handleShowRulersChange(!showRulers);
+  }, [resolvedFeatures.rulersAndGuides, showRulers, handleShowRulersChange]);
+
+  const handleTogglePreviewMode = React.useCallback((): void => {
+    if (isViewer) return;
+    if (!isPreviewMode) {
+      previewSnapshotRef.current = {
+        showPlaceholderBorders,
+        showRulers,
+        showThreadConnectors,
+      };
+      setShowPlaceholderBorders(false);
+      setShowRulers(false);
+      setShowThreadConnectors(false);
+      setIsPreviewMode(true);
+      return;
+    }
+    const snap = previewSnapshotRef.current;
+    previewSnapshotRef.current = null;
+    const hasAnyVisible =
+      snap !== null &&
+      (snap.showPlaceholderBorders || snap.showRulers || snap.showThreadConnectors);
+    if (hasAnyVisible && snap) {
+      setShowPlaceholderBorders(snap.showPlaceholderBorders);
+      setShowRulers(snap.showRulers);
+      setShowThreadConnectors(snap.showThreadConnectors);
+    } else {
+      setShowPlaceholderBorders(true);
+      setShowRulers(true);
+      setShowThreadConnectors(true);
+    }
+    setIsPreviewMode(false);
+  }, [isViewer, isPreviewMode, showPlaceholderBorders, showRulers, showThreadConnectors]);
 
   const {
     dragPreview: guideDragPreview,
@@ -1476,7 +1529,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     previewScale,
     toolbarMode,
     showPlaceholderBorders,
-    onShowPlaceholderBordersChange: setShowPlaceholderBorders,
+    onShowPlaceholderBordersChange: handleShowPlaceholderBordersChange,
     horizontalSegments: rulerSegments.x,
     verticalSegments: rulerSegments.y,
   });
@@ -2261,9 +2314,14 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
 
   // ── 키보드 단축키 ─────────────────────────────────────────────
   const handleToggleThreadConnectors = React.useCallback((): void => {
-    setShowThreadConnectors((prev) => !prev);
+    const next = !showThreadConnectors;
+    setShowThreadConnectors(next);
+    if (next) {
+      previewSnapshotRef.current = null;
+      setIsPreviewMode(false);
+    }
     onDirtyChange?.();
-  }, [onDirtyChange]);
+  }, [showThreadConnectors, onDirtyChange]);
 
   const resolveThreadParaId = React.useCallback((): string | null => {
     const layout = selectedLayoutsRef.current[0];
@@ -2331,6 +2389,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       if (editingContext.kind === 'master') return;
       if (activePageId) handleOverrideAllMasterFramesRef.current(activePageId);
     },
+    isViewer,
+    onTogglePreviewMode: handleTogglePreviewMode,
   });
 
   React.useEffect(() => {
@@ -3619,9 +3679,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                   persistentDrawMode={persistentDrawMode}
                   onPersistentDrawModeChange={setPersistentDrawMode}
                   showPlaceholderBorders={showPlaceholderBorders}
-                  onShowPlaceholderBordersChange={setShowPlaceholderBorders}
+                  onShowPlaceholderBordersChange={handleShowPlaceholderBordersChange}
                   showRulers={showRulers}
-                  onShowRulersChange={setShowRulers}
+                  onShowRulersChange={handleShowRulersChange}
+                  isPreviewMode={isPreviewMode}
+                  onTogglePreviewMode={handleTogglePreviewMode}
                   editorRole={role}
                   onPageSettingOpen={handlePageSettingOpen}
                 />
@@ -4181,6 +4243,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 open={editorContextMenu.columnSettingDialogOpen}
                 onOpenChange={editorContextMenu.onColumnSettingDialogOpenChange}
                 selectionKey={editorContextMenu.dialogSnapshot.selectionKey}
+                colorOptions={documentColorOptions}
+                framePadding={editorContextMenu.dialogSnapshot.frameStyle}
+                onOpenFrameStyle={() => {
+                  editorContextMenu.onFrameStyleDialogOpenChange(true);
+                }}
               />
             )}
 

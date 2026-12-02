@@ -463,6 +463,7 @@ const buildFrameData = (
     ...(rotation !== undefined && rotation !== 0 && { rotation }),
     ...(op.role !== undefined && isFrameRole(op.role) ? { role: op.role } : {}),
     ...(op.zIndex !== undefined && { zIndex: op.zIndex }),
+    ...(op.opacity !== undefined && op.opacity < 1 - 1e-9 && { opacity: Math.max(0, op.opacity) }),
     ...(op.borderRadius !== undefined && { borderRadius: op.borderRadius }),
     ...(isLine && op.lineStyle !== undefined && { lineStyle: op.lineStyle }),
     ...(children !== undefined && { children }),
@@ -1048,10 +1049,10 @@ export const applyLayoutOps = (
             deps.revision,
           );
         }
-        if (op.column === undefined && op.gap === undefined) {
+        if (op.column === undefined && op.gap === undefined && op.columnRule === undefined) {
           return fail(
             ErrorCode.OP_INVALID,
-            `text.setProps requires column or gap: ${op.id}`,
+            `text.setProps requires column, gap, or columnRule: ${op.id}`,
             deps.revision,
           );
         }
@@ -1755,17 +1756,21 @@ export const applyLayoutOps = (
           const textFrame = item.textFrame;
           const op = item.op;
           const previousData = textFrame.data;
-          textFrame.data = {
+          const nextData = {
             ...previousData,
             ...(op.column !== undefined && { column: op.column }),
             ...(op.gap !== undefined && { gap: op.gap }),
+            ...(op.columnRule !== undefined && op.columnRule !== null ? { columnRule: op.columnRule } : {}),
           };
+          if (op.columnRule === null) delete nextData.columnRule;
+          textFrame.data = nextData;
           deps.manager.notifyTextChange(textFrame);
           inverseOps.unshift({
             op: "text.setProps",
             id: op.id,
             ...(previousData.column !== undefined && { column: previousData.column }),
             ...(previousData.gap !== undefined && { gap: previousData.gap }),
+            ...(op.columnRule !== undefined && { columnRule: previousData.columnRule ?? null }),
           });
           if (previousData.column === undefined && op.column !== undefined) {
             warnings.push(
@@ -1824,6 +1829,7 @@ export const applyLayoutOps = (
               if (frame.rotation !== undefined) prior.rotation = frame.rotation;
               if (frame.backgroundColor !== undefined) prior.backgroundColor = frame.backgroundColor;
               if (frame.backgroundOpacity !== undefined) prior.backgroundOpacity = frame.backgroundOpacity;
+              if (op.opacity !== undefined) prior.opacity = frame.opacity ?? 1;
               if (frame.borderTopWidth !== undefined) prior.borderTopWidth = frame.borderTopWidth;
               if (frame.borderRightWidth !== undefined) prior.borderRightWidth = frame.borderRightWidth;
               if (frame.borderBottomWidth !== undefined) prior.borderBottomWidth = frame.borderBottomWidth;
@@ -1861,6 +1867,7 @@ export const applyLayoutOps = (
               if (op.rotation !== undefined) { warnUnset("rotation", frame.rotation); frame.rotation = op.rotation; }
               if (op.backgroundColor !== undefined) { warnUnset("backgroundColor", frame.backgroundColor); frame.backgroundColor = op.backgroundColor; }
               if (op.backgroundOpacity !== undefined) { warnUnset("backgroundOpacity", frame.backgroundOpacity); frame.backgroundOpacity = op.backgroundOpacity; }
+              if (op.opacity !== undefined) frame.opacity = op.opacity;
               if (op.borderTopWidth !== undefined) { warnUnset("borderTopWidth", frame.borderTopWidth); frame.borderTopWidth = op.borderTopWidth; }
               if (op.borderRightWidth !== undefined) { warnUnset("borderRightWidth", frame.borderRightWidth); frame.borderRightWidth = op.borderRightWidth; }
               if (op.borderBottomWidth !== undefined) { warnUnset("borderBottomWidth", frame.borderBottomWidth); frame.borderBottomWidth = op.borderBottomWidth; }
