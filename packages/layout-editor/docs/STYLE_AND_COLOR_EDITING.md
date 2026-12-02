@@ -222,3 +222,27 @@ type RedefineStylePayload = {
 - 리본(`frame-ribbon-group.tsx`)에도 사각형↔타원 토글 버튼이 있다.
 
 기하·직렬화·오버랩 계약은 `packages/layout-element/docs/ENGINE.md` §22를 참조한다.
+
+---
+
+## 13. 프레임 스타일 다이얼로그 — 직선(`shape: 'line'`)
+
+`shape === 'line'` 프레임을 편집하면 테두리(4면)·배경·모서리 둥글기·안쪽 여백 섹션을
+숨기고 **선 스타일 + 화살표** 섹션을 표시한다.
+
+- **선 스타일 7개 평탄화 필드**: 선 굵기(`strokeWidth`, 0.05~50mm), 선 색상
+  (`strokeColor`, CMYK 스와치), 선 모양(`strokeStyle` — 실선/점선/파선/일점쇄선/이중선),
+  선 끝(`lineCap` — 평평/둥글게/사각), 시작·끝 화살표(`startArrow`/`endArrow`, 8종),
+  화살표 크기(`arrowScale`, 50~300%).
+- **리본**: `frame-ribbon-group.tsx`는 선택이 모두 `shape === 'line'`일 때 기존
+  `테두리`/`배경`/`안쪽 여백` 대신 **선 + 화살표** 그룹(`line-ribbon-controls.tsx`)을
+  렌더링한다. 위치/크기/회전 그룹은 `X`·`Y`·`길이(W)`·`각도(rotation)`를 노출하되
+  `H`(높이)는 `strokeWidth`에 종속되므로 숨긴다. 양끝 반전 버튼이 `startArrow ↔ endArrow`를
+  스왑한다.
+- **적용**: `applyPopoverFrameStyle`가 `frame.lineStyle = { ...frame.lineStyle, ...patch }`로
+  부분 병합하며, 중심선 고정 보정은 `lineStyle` setter가 자동 처리한다.
+- **다중 선택**: `computeSelectionFrameStyle`이 `resolveLineStyle(frame.lineStyle)`에서 7개
+  필드를 평탄화 추출해 불일치(indeterminate) 상태를 표현한다.
+
+기하·직렬화·화살표 단일 수학 계약은 `packages/layout-element/docs/ENGINE.md` §23을
+참조한다.

@@ -118,7 +118,7 @@ InDesign 관점에서 보았을 때, 일반적인 웹 디자인 툴(SVG/HTML 캔
 
 ### 3.2 기본 도형(직선·원/타원)
 
-> **상태:** **구현 완료** — **원/타원(`shape: 'ellipse'`)** ([ELLIPSE_FRAME_SPEC.md](./ELLIPSE_FRAME_SPEC.md)) + **독립 직선(`shape: 'line'`)** ([LINE_TOOL_IMPLEMENTATION_PLAN.md](./LINE_TOOL_IMPLEMENTATION_PLAN.md)) 구현 완료 (2026-12-01). 다각형(Polygon)만 후속 스코프.
+> **상태:** **구현 완료** — **원/타원(`shape: 'ellipse'`)** + **독립 직선(`shape: 'line'`)** 구현 완료 (2026-12-01). 상세 계약은 [`packages/layout-element/docs/ENGINE.md`](../packages/layout-element/docs/ENGINE.md) §22(타원)·§23(직선) 참조. 다각형(Polygon)만 후속 스코프.
 
 * **InDesign 기준 동작**
   - 사각형 프레임 외에도 **선 도구(Line Tool)**로 수평·수직·대각선 구분선(실선/점선/파선, 화살표/선 끝 처리)을 그리고, **원/타원 도구(Ellipse Tool)**로 원형 배지나 원형 이미지 마스크 프레임을 만든다.

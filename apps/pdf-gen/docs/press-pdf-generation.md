@@ -117,7 +117,7 @@ export const runPress = async (): Promise<void> => {
 - `edition` → `id` (`editionId`)
 - `plan` → `page`, `colorType`, `section` → `code`, `region` → `code`
 - `adRegion` → `code`
-- `output` → `enablePdf`, `enablePressPdf`, `enableTiff`, `pdfTarget`, `pressPdfTarget`, `tiffTarget`
+- `output` → `enablePdf`, `enablePressPdf`, `enableTiff`, `enableCropMarks`, `enableBleedMarks`, `pdfTarget`, `pressPdfTarget`, `tiffTarget`
 
 The return type `PrintControlTarget` includes the following fields.
 
@@ -1290,6 +1290,69 @@ Renderer memory bound itself (synthetic 300-page text document, per-process phas
 | chunked (30 pages/chunk) + merge | **275.6–276.1 MB (−44%)** |
 
 (Reproduce: `MEASURE_VARIANT=single|chunked pnpm vite-node scripts/measure-render-peak-memory.ts 300 30`. Image-heavy documents benefit further — images only exist in the current chunk's document.)
+
+### 4.8 Print Marks (Crop & Bleed Marks)
+
+The press PDF can optionally draw **crop marks (재단선)** and **bleed marks (도련선)** to press-industry standard (InDesign / ISO prepress). Two independent `OutputInfo` booleans — `enableCropMarks` and `enableBleedMarks` — flow through `print-control.ts` → `press.ts` → `generateDocumentPdf` → `renderPdf` as a single `PrintMarksOptions`:
+
+```typescript
+export type PrintMarksOptions = {
+  cropMarks?: boolean;   // TrimBox-based crop marks (default false)
+  bleedMarks?: boolean;  // BleedBox-based bleed marks, only where bleed > 0 (default false)
+};
+```
+
+The renderer (`render-pdf.ts`) is decoupled from `OutputInfo`/DB types: `press.ts` maps the two flags into `printMarks` only when at least one is true (conditional spread, `exactOptionalPropertyTypes`), so existing callers (`proof`, `verify-render-integrity`, `measure-render-peak-memory`) keep the legacy behavior unchanged.
+
+**Constants** (all in pt; the mark margin is `6 + 15 + 3 = 24 pt` ≈ 8.467 mm per side):
+
+```typescript
+export const PRINT_MARK_LINE_WIDTH_PT = 0.25;   // standard hairline ≈ 0.088 mm
+export const PRINT_MARK_OFFSET_PT = 6;           // mark start distance from the BleedBox ≈ 2.117 mm
+export const PRINT_MARK_LENGTH_PT = 15;           // mark line length ≈ 5.292 mm
+export const PRINT_MARK_OUTER_PADDING_PT = 3;    // padding from mark end to the MediaBox ≈ 1.058 mm
+export const PRINT_MARK_MARGIN_PT = 24;           // = OFFSET + LENGTH + OUTER_PADDING
+export const PRINT_MARK_MARGIN_MM = PRINT_MARK_MARGIN_PT / MM_TO_PT;
+```
+
+Every mark is stroked in **Registration CMYK (`1 1 1 1 K`, `setStrokingCmykColor(1, 1, 1, 1)`)** — never K100-only (`0 0 0 1 K`) — so the marks appear on all four C/M/Y/K separation plates and survive Ghostscript RGB conversion.
+
+**Activation** — a zero-bleed page with `bleedMarks: true` alone produces no marks and no margin expansion:
+
+```typescript
+const hasBleed = bleed.left > 0 || bleed.top > 0 || bleed.right > 0 || bleed.bottom > 0;
+const wantCropMarks = options.printMarks?.cropMarks === true;
+const wantBleedMarks = options.printMarks?.bleedMarks === true && hasBleed;
+const hasPrintMarks = wantCropMarks || wantBleedMarks;
+const markMarginPt = hasPrintMarks ? PRINT_MARK_MARGIN_PT : 0;
+```
+
+**PDF box metadata** (device space, origin bottom-left, y-up, pt) for a page of `trimW × trimH` with bleed `{left, top, right, bottom}`:
+
+- `hasPrintMarks === false && !hasBleed`: `MediaBox = [0, 0, trimW, trimH]`, no `TrimBox`/`BleedBox` metadata (byte-identical legacy).
+- `hasPrintMarks === false && hasBleed`: `MediaBox = BleedBox = bleed + trim`, `TrimBox` offset by the bleed (legacy).
+- `hasPrintMarks === true`: `MediaBox = [bleedBoxW + 48, bleedBoxH + 48]`, `BleedBox = (24, 24, bleedBoxW, bleedBoxH)`, `TrimBox = (24 + bleedLeftPt, 24 + bleedBottomPt, trimW, trimH)`.
+
+**Content offset + BleedBox clipping**: content is translated by `oxMm = markMarginMm + bleed.left`, `oyMm = markMarginMm + bleed.top`, then `drawPageContent`/`drawSpreadContent` run inside a `BleedBox` clip path (`moveTo/lineTo/closePath/clip/endPath`). This guarantees a background frame or cross-page snippet drawn past the bleed can never extend into the 24 pt slug area and cover the marks. `drawPrintMarks` runs immediately after the clip state is `popGraphicsState()`'d.
+
+**`drawPrintMarks` segments** (all stroked at `0.25 pt` in Registration CMYK within one `push/pop` block):
+
+- **Crop marks** (`wantCropMarks`): 8 segments at the four `TrimBox` corners — 4 horizontal (at `trimBottomY` / `trimTopY`) and 4 vertical (at `trimLeftX` / `trimRightX`), each starting 6 pt outside the `BleedBox` and extending 15 pt outward.
+- **Bleed marks** (`wantBleedMarks`): 2 segments per side **only where `bleed.{side} > 0`** (a `bleed === 0` side coincides with the `TrimBox`, so its marks are skipped to prevent double-drawn lines).
+- **Spreads internal seam marks**: when `wantCropMarks` is true and the spread row has >1 page, each interior boundary `seamX = trimLeftX + originXMm * MM_TO_PT` gets a top + bottom vertical seam (접지/분할) mark, in the 6–21 pt band outside the `BleedBox`.
+
+The `pages` and `spreads` paths share the same `drawPrintMarks`; the spread path additionally passes `internalSeamXMmList = pages.slice(1).map(p => p.originXMm)` and parameterizes `drawSpreadContent` with `oxMm`/`oyMm`.
+
+**DO NOT**:
+
+1. Do not draw marks inside the page without expanding `MediaBox` — that would print crop marks over the artwork/bleed.
+2. Do not use single-K (`0 0 0 1 K`) or RGB black — marks must be `1 1 1 1 K` Registration.
+3. Do not skip the `BleedBox` content clip when `hasPrintMarks` is true.
+4. Do not draw bleed marks on `bleed === 0` sides (duplicate lines).
+5. Do not omit `oxMm`/`oyMm` or internal seam marks in `spreads` mode.
+6. Do not touch `packages/layout-element` — the feature is completed in `OutputInfo` + the `pdf-gen` renderer.
+
+Verification: `apps/pdf-gen/src/document-pdf/print-marks.test.ts` (PM-1…PM-8) decodes box metadata and asserts numeric/operator presence (`0.25 w`, `1 1 1 1 K`, `W n`, `cm`) for `pages` and `spreads` cases, plus byte-identity for `printMarks` absent vs `{ cropMarks: false, bleedMarks: false }`.
 
 ---
 
