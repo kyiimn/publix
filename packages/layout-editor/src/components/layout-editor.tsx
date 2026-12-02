@@ -93,6 +93,7 @@ import {
   type DocumentData,
   type EdgeMode,
   type EditManagerEvent,
+  type LayoutPreviewDetail,
   type FacingSide,
   type FrameData,
   type FramePosition,
@@ -1749,6 +1750,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const lockupActions = useLockupActions(editManagerRef, selectedLayouts);
 
   const [alignRevision, setAlignRevision] = React.useState(0);
+  const [dragPreview, setDragPreview] = React.useState<LayoutPreviewDetail | null>(null);
   const alignActions = useAlignActions({ editManagerRef, selectedLayouts, alignRevision });
 
   /**
@@ -2524,6 +2526,25 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       handleMutation(event);
       setThreadRevision((v) => v + 1);
     };
+    const handleLayoutResize = (event: EditManagerEvent): void => {
+      setDragPreview(null);
+      handleMutation(event);
+      const current = selectedLayoutsRef.current;
+      if (current.length > 0) {
+        recomputeSelectionFrameStyle(current);
+      }
+    };
+    const handleLayoutMove = (event: EditManagerEvent): void => {
+      setDragPreview(null);
+      handleMutation(event);
+      const current = selectedLayoutsRef.current;
+      if (current.length > 0) {
+        recomputeSelectionFrameStyle(current);
+      }
+    };
+    const handleLayoutPreview = (event: EditManagerEvent): void => {
+      setDragPreview(event.layoutPreviewDetail ?? null);
+    };
     const handleZOrderChange = (event: EditManagerEvent): void => {
       handleMutation(event);
       const current = selectedLayoutsRef.current;
@@ -2553,8 +2574,9 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     };
 
     manager.addEventListener('textChange', handleTextChange);
-    manager.addEventListener('layoutMove', handleMutation);
-    manager.addEventListener('layoutResize', handleMutation);
+    manager.addEventListener('layoutMove', handleLayoutMove);
+    manager.addEventListener('layoutResize', handleLayoutResize);
+    manager.addEventListener('layoutPreview', handleLayoutPreview);
     manager.addEventListener('layoutAdd', handleMutation);
     manager.addEventListener('layoutRemove', handleMutation);
     manager.addEventListener('framePropertyChange', handleFramePropertyChange);
@@ -2569,8 +2591,9 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
 
     return () => {
       manager.removeEventListener('textChange', handleTextChange);
-      manager.removeEventListener('layoutMove', handleMutation);
-      manager.removeEventListener('layoutResize', handleMutation);
+      manager.removeEventListener('layoutMove', handleLayoutMove);
+      manager.removeEventListener('layoutResize', handleLayoutResize);
+      manager.removeEventListener('layoutPreview', handleLayoutPreview);
       manager.removeEventListener('layoutAdd', handleMutation);
       manager.removeEventListener('layoutRemove', handleMutation);
       manager.removeEventListener('framePropertyChange', handleFramePropertyChange);
@@ -3465,7 +3488,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 canCreateLockup={lockupActions.canCreate}
                 onCreateLockup={lockupActions.create}
                 onDisbandLockup={lockupActions.disband}
-                frameStyle={selectionFrameStyle}
+                frameStyle={
+                  dragPreview && selectedLayouts.length === 1 && selectedLayouts[0] === dragPreview.target && selectionFrameStyle
+                    ? { ...selectionFrameStyle, rotation: dragPreview.rotation ?? 0 }
+                    : selectionFrameStyle
+                }
                 onFrameStyleChange={handlePopoverFrameStyleChange}
                 textStyle={selectionTextStyle}
                 onTextStyleChange={handleToolbarTextStyleChange}
@@ -3524,7 +3551,20 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 onApplyTableBorder={handleApplyTableBorder}
                 onApplyTableDiagonal={handleApplyTableDiagonal}
                 onSelectClose={handleSelectCloseRestoreFocus}
-                frameDimensions={computeFrameDimensions(selectedLayouts)}
+                frameDimensions={(() => {
+                  const baseDims = computeFrameDimensions(selectedLayouts);
+                  if (dragPreview && selectedLayouts.length === 1 && selectedLayouts[0] === dragPreview.target && baseDims && !baseDims.mixedPosition) {
+                    return {
+                      ...baseDims,
+                      position: dragPreview.position,
+                      x: dragPreview.left,
+                      y: dragPreview.top,
+                      w: dragPreview.width,
+                      h: dragPreview.height,
+                    };
+                  }
+                  return baseDims;
+                })()}
                 onFrameDimensionChange={handleFrameDimensionChange}
                 onPaddingChange={handlePaddingChange}
                 isMasterEditing={editingContext.kind === 'master'}
