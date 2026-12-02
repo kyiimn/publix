@@ -419,7 +419,7 @@ export const PageAddDialog = ({
           <DialogDescription>새 페이지의 규격과 스타일을 지정합니다.</DialogDescription>
         </DialogHeader>
 
-        <div className="grid grid-cols-[2fr_3fr] gap-6 py-2">
+        <div className={`grid ${activeTab === 'style' ? 'grid-cols-[3fr_2fr]' : 'grid-cols-[2fr_3fr]'} gap-6 py-2`}>
           <PageAddForm
             value={form}
             onChange={patchForm}

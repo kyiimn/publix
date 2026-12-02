@@ -339,7 +339,7 @@ export const DocumentSpecDialog = ({
           <DialogDescription>문서의 기본 용지 규격과 단·텍스트 스타일을 설정합니다.</DialogDescription>
         </DialogHeader>
 
-        <div className="grid grid-cols-[2fr_3fr] gap-6 py-2">
+        <div className={`grid ${activeTab === 'style' ? 'grid-cols-[3fr_2fr]' : 'grid-cols-[2fr_3fr]'} gap-6 py-2`}>
           <Tabs value={activeTab} onValueChange={setActiveTab} className="flex flex-col">
             <TabsList>
               <TabsTrigger value="basic">기본 설정</TabsTrigger>
