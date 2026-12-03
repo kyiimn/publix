@@ -192,6 +192,8 @@ export const registerLayoutLoaders = (): void => {
             name: p.name,
             styleType: p.styleType === 'CHARACTER' ? ('character' as const) : ('paragraph' as const),
             sort: p.sort,
+            ...(p.data.basedOn !== undefined && { basedOn: p.data.basedOn }),
+            ...(p.data.nextStyle !== undefined && { nextStyle: p.data.nextStyle }),
             textStyle: p.data.textStyle ?? {},
             paragraphStyle: p.data.paragraphStyle ?? {},
           }))

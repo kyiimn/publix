@@ -3,6 +3,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@publix/ui';
 import { PagePane, type PagePaneProps } from './page-pane';
 import { FrameTreePane, type FrameTreeHostProps } from './frame-tree-pane';
 import { PreflightPane, type PreflightHostProps } from './preflight-pane';
+import { TextStyleInspectorPane, type TextStyleInspectorPaneProps } from './text-style-inspector-pane';
 import type { DocumentData } from 'layout-element/react';
 import {
   SidebarResizer,
@@ -43,6 +44,8 @@ type EditorSidebarProps = {
   frameTreePane?: FrameTreeHostProps;
   /** 프리플라이트(검수) 패널에 전달할 포커스 상태·이슈 선택 핸들러. */
   preflightPane?: PreflightHostProps;
+  /** 상시 스타일 인스펙터 패널에 전달할 선택 스타일·명명 스타일 핸들러. */
+  styleInspectorPane?: TextStyleInspectorPaneProps;
   /** 복원할 초기 활성 탭 키. 목록에 없으면 첫 패널 키로 폴백한다. */
   initialActiveTab?: string;
 };
@@ -60,6 +63,7 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
   pagePane,
   frameTreePane,
   preflightPane,
+  styleInspectorPane,
   initialActiveTab,
 }, sidebarRef): React.ReactElement {
   const [sidebarWidth, setSidebarWidth] =
@@ -137,7 +141,7 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
         className="flex h-full shrink-0 flex-col overflow-hidden bg-background"
       >
         <Tabs value={activeTab} onValueChange={setActiveTab} className="flex h-full flex-col gap-0 bg-muted/60">
-          <TabsList variant="line" className="h-auto w-full justify-start rounded-none border-b border-b-border p-0">
+          <TabsList variant="line" className="h-auto w-full justify-start overflow-x-auto rounded-none border-b border-b-border p-0">
             {visiblePanels.map((panel) => (
               <TabsTrigger
                 key={panel.key}
@@ -165,6 +169,13 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
                 return (
                   <TabsContent key={panel.key} value={panel.key} className="m-0 h-full data-active:block">
                     {frameTreePane ? <FrameTreePane pageData={pageData} {...frameTreePane} /> : null}
+                  </TabsContent>
+                );
+              }
+              if (panel.key === 'style') {
+                return (
+                  <TabsContent key={panel.key} value={panel.key} className="m-0 h-full data-active:block">
+                    {styleInspectorPane ? <TextStyleInspectorPane {...styleInspectorPane} /> : null}
                   </TabsContent>
                 );
               }

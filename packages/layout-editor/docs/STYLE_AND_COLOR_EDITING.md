@@ -108,7 +108,7 @@ type DocumentResourcesContextValue = {
 - **CRUD**: 생성(중복 없는 기본 이름)·복제(`{원래이름} 사본`)·삭제·이름/`basedOn`/`sort`/속성 편집. 생성/복제/삭제는 스테이징에만 반영된다.
 - **`basedOn` 순환 방지**: 자기 자신 및 `basedOn` 체인을 따라 자기 자신에 도달하는 스타일을 후보에서 제외한다.
 - **이름 유효성**: 빈 문자열 불가, 동일 타입 내 `styleNamesEqual` 기준 중복 불가. 이름 변경 시 해당 스타일을 `basedOn`으로 참조하던 동일 타입 자식들의 `basedOn`도 함께 갱신한다.
-- **속성 편집**: `TextStylePanel` 재사용. 문자 스타일은 `textFrameDisabled`로 문단 섹션 비활성화, 적용 시 `paragraphStyle` 제외. `"선택안함"`(`undefined`)은 `sanitizePartialStyle`로 키를 제거해 `basedOn`/문서 기본값을 상속받게 한다. 선택 없음 시 폼은 표시되되 전체 컨트롤이 `disabled`다.
+- **속성 편집**: `TextStyleCategoryEditor`(`allowUnset`) 재사용. 문자 스타일은 `mode="character"`로 문단/목록/조판 카테고리를 완전히 숨기며 적용 시 `paragraphStyle` 제외. `"선택안함"`/`카테고리 초기화`(`undefined`)는 `sanitizePartialStyle`로 키를 제거해 `basedOn`/문서 기본값을 상속받게 한다. 선택 없음 시 폼은 표시되되 전체 컨트롤이 `disabled`다.
 - **`적용`** (편집 영역, outline): 현재 드래프트를 `stagedStyles`에 생성/수정한다(이름 변경 시 자식 `basedOn` 갱신 포함). 이 시점까지 문서는 변경되지 않는다.
 - **`저장`** (푸터, primary): `onStylesChange(stagedStyles)`를 1회 호출해 문서에 확정한다. 스테이징에 변경이 없으면(`dirty` false) `disabled`.
 - **`초기화`** (푸터 좌측): `loadStylePresets()` → `stylePresetsToDefinitions`로 스테이징을 어드민 스타일셋으로 교체한다(색상은 보존, 확정은 `저장`에서).
@@ -255,7 +255,7 @@ type RedefineStylePayload = {
 
 ### 14.1 목록(`listStyle`) 문단 컨트롤
 
-`features.lists === true`일 때 `TextStylePanel`/`TextStyleRibbonGroup`의 문단 영역에 다음 컨트롤을 노출한다(`text-style.ts`의 `ParagraphStyleSetting`/`DEFAULT_PARAGRAPH_STYLE_SETTING`에 `listStyle?: ListStyleConfig` 추가):
+`features.lists === true`일 때 `TextStyleCategoryEditor`/`TextStyleInspectorPane`/`TextStyleRibbonGroup`의 문단 영역에 다음 컨트롤을 노출한다(`text-style.ts`의 `ParagraphStyleSetting`/`DEFAULT_PARAGRAPH_STYLE_SETTING`에 `listStyle?: ListStyleConfig` 추가):
 
 - **글머리 기호 토글**(`•` 기본) / **번호 매기기 토글**(`1.` 기본)
 - **목록 유형 드롭다운**(`•`/`1.`/`a.`/`A.`/`i.`/`I.` + 계층형 번호(`1.1.`) 토글 + 시작 번호(`startAt`) 입력)
@@ -276,3 +276,14 @@ type RedefineStylePayload = {
 ### 14.4 에이전트 DTO(`@publix/dto`)
 
 - `packages/dto/src/agent/tool-catalog.ts`: `layout.text.style` 및 `layout.styles.list` 설명에 `paragraphStyle.listStyle`(`type`/`bulletChar`/`level`/`hierarchical`/`format`/`startAt`/`indentMm`/`gapMm`/`markerAlign`/`markerStyle`/`listName`) 및 `NamedStyleDefinition.nextStyle` 스펙 문서화.
+
+---
+
+## 15. InDesign 스타일 옵션 UI (`TextStyleCategoryEditor`) 및 페이지/마스터/어드민 `styleName`
+
+구 3열 평탄화 `TextStylePanel` 대신 InDesign Style Options 구조로 개편된 단일 공용 편집기(`docs/TEXT_STYLE_INDESIGN_UI_PLAN.md` 참조):
+
+- **좌측 카테고리 + 우측 단일 폼(`TextStyleCategoryEditor`)**: `기본 문자 서식`(글꼴·굵기·기울기·크기·색상 — 합성 굵기/기울기 유지, 별도 폰트 변형 파일 관리 제외), `고급 문자 서식`(자간·장평·어간), `장식선·외곽선`, `들여쓰기·간격`, `글머리·번호`, `조판·금칙처리`. 문자 스타일 모드(`mode="character"`)에서는 문단 카테고리 3종을 숨긴다.
+- **상단 명명 스타일 선택기(`NamedStyleSelector`)**: 리본(`TextStyleRibbonGroup`), 상시 스타일 인스펙터 패널(`TextStyleInspectorPane`, 사이드바 `'style'` 탭), 다이얼로그(`TextStyleDialog`, `PageSettingDialog`, `PageAddDialog`, `DocumentSpecDialog`, `MasterPageDialog`, 어드민 `PageStructDialog`)가 단일 4상태(`없음`/`참조(+)`/`혼합`/`dangling`) 선택기와 `...` 액션 메뉴를 공유한다.
+- **페이지·문서·마스터·지면구조 기본 `styleName`**: `PageData.styleName`과 `DocumentData.styleName`을 엔진(`page-engine.ts`·`document-engine.ts`·`master-ops.ts`)이 상속 체인(`docDefaults.styleName` → `docDefaults.*` → `page.styleName` → `page.*`)으로 해석한다.
+- **어드민 통합**: `TextStylePresetEditor`가 `TextStyleCategoryEditor` + `TextStylePreviewBox` + `basedOn`/`nextStyle`을 사용하며, `PageStructDialog`도 `useStyleDraftState` + `TextStyleCategoryEditor` + `NamedStyleSelector`로 통합되었다.

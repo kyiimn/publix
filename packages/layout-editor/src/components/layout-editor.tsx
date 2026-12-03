@@ -409,6 +409,7 @@ const buildPageAddDefaults = (doc: DocumentData): PageAddDefaults => {
     gap: numericGap,
     paragraphStyle: doc.paragraphStyle,
     textStyle: doc.textStyle,
+    ...(doc.styleName !== undefined && { styleName: doc.styleName }),
   };
 };
 
@@ -571,6 +572,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     bleedRight: number;
     bleedBottom: number;
     bleedLeft: number;
+    styleName?: string;
   } | null>(null);
   /**
    * 면 설정 다이얼로그의 적용 대상 페이지 id 목록.
@@ -2723,20 +2725,14 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   }, []);
 
   const handlePageSettingConfirm = React.useCallback(
-    (column: ColumnSetting, text: TextStyleSetting, textFrame: ParagraphStyleSetting): void => {
+    (column: ColumnSetting, text: TextStyleSetting, textFrame: ParagraphStyleSetting, styleName?: string | null): void => {
       setColumnSetting(column);
       setTextStyle(text);
       setParagraphStyle(textFrame);
 
       const element = layoutPageRef.current;
       if (!element) return;
-      // 다중 선택 대상엔 원거리(parked) 페이지가 포함될 수 있다 — 스프레드 단위로
-      // 마운트를 보장한 뒤 items에서 조회한다. 전부 무효일 때의 폴백 대상
-      // (활성/첫 페이지)은 getActivePageElement가 보장한다.
       ensureSpreadsMounted(pageSettingTargetIds);
-      // 다이얼로그 열림 시점의 대상(다중 선택 우선, 폴백 포커스)에 일괄 적용한다.
-      // 대상 id가 무효화된 경우(undo 등) 존재하는 페이지만 적용하고,
-      // 전부 무효면 포커스(또는 첫) 페이지로 폴백한다.
       const resolveById = (id: string): LayoutPageElement | null =>
         element.items.find((page) => page.id === id) ?? null;
       const resolved = pageSettingTargetIds
@@ -2753,6 +2749,9 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         page.gap = column.gap;
         page.paragraphStyle = { ...textFrame } as ParagraphStyle;
         page.textStyle = { ...text } as TextStyle;
+        if (styleName !== undefined) {
+          page.styleName = styleName === null || styleName === '' ? undefined : styleName;
+        }
       }
 
       const currentData = readMergedDocumentData(element);
@@ -3057,6 +3056,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       ...(spec.bleedLeft > 0 && { bleedLeft: spec.bleedLeft }),
       columns: spec.columns,
       gap: spec.gap,
+      ...(spec.styleName !== undefined && { styleName: spec.styleName }),
       paragraphStyle: spec.paragraphStyle,
       textStyle: spec.textStyle,
       ...(spec.masterId !== undefined && { masterId: spec.masterId }),
@@ -3341,7 +3341,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const handleDocumentSpecConfirm = React.useCallback((spec: DocumentSpec): void => {
     const element = layoutPageRef.current;
     const current = element ? readMergedDocumentData(element) : pageData;
-    const { bleedTop: _bt, bleedRight: _br, bleedBottom: _bb, bleedLeft: _bl, ...rest } = current;
+    const { bleedTop: _bt, bleedRight: _br, bleedBottom: _bb, bleedLeft: _bl, styleName: _sn, ...rest } = current;
     const nextDoc: DocumentData = {
       ...rest,
       width: spec.width,
@@ -3359,6 +3359,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       spreadPages: spec.spreadPages,
       pageStart: spec.pageStart,
       outputMode: spec.outputMode,
+      ...(spec.styleName !== undefined && { styleName: spec.styleName }),
       paragraphStyle: spec.paragraphStyle,
       textStyle: spec.textStyle,
     };
@@ -3487,6 +3488,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         bleedRight: pageDoc.bleedRight ?? 0,
         bleedBottom: pageDoc.bleedBottom ?? 0,
         bleedLeft: pageDoc.bleedLeft ?? 0,
+        ...(pageDoc.styleName !== undefined && { styleName: pageDoc.styleName }),
       });
     }
     setPageSettingOpen(true);
@@ -3617,6 +3619,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 onEqualizeColWidth={equalizeColWidth}
                 onEqualizeRowHeight={equalizeRowHeight}
                 onFlipLayoutClick={handleFlipLayoutClick}
+                onOpenStyleInspector={() => {
+                  setSidebarOpen(true);
+                  sidebarRef.current?.switchTab('style');
+                }}
                 selectedCellCount={selectedCellCount}
                 onApplyTableBorder={handleApplyTableBorder}
                 onApplyTableDiagonal={handleApplyTableDiagonal}
@@ -3899,6 +3905,30 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                     editorRole: role,
                     onSelectIssue: handlePreflightSelectIssue,
                   } satisfies PreflightHostProps}
+                  styleInspectorPane={{
+                    textStyle: selectionTextStyle,
+                    paragraphStyle: selectionParagraphStyle,
+                    onTextStyleChange: handleToolbarTextStyleChange,
+                    onParagraphStyleChange: handlePopoverParagraphStyleChange,
+                    textFrameFrameCount,
+                    styleOptions,
+                    styleName: selectionStyleName,
+                    styleNameMixed: selectionStyleNameMixed,
+                    styleNameOverride: selectionStyleNameOverride,
+                    onStyleNameChange: handleStyleNameChange,
+                    characterStyleOptions,
+                    characterStyleName: selectionCharacterStyleName,
+                    characterStyleNameMixed: selectionCharacterStyleNameMixed,
+                    characterStyleNameOverride: selectionCharacterStyleNameOverride,
+                    characterStyleDisabled: !hasTextSelection,
+                    onCharacterStyleNameChange: handleCharacterStyleNameChange,
+                    onClearParagraphOverrides: handleClearParagraphOverrides,
+                    onRedefineParagraphStyle: handleRedefineParagraphStyle,
+                    onApplyStyleThenNext: handleApplyStyleThenNext,
+                    onClearCharacterOverrides: handleClearCharacterOverrides,
+                    onRedefineCharacterStyle: handleRedefineCharacterStyle,
+                    resourcesVersion,
+                  }}
                 />
               )}
             </div>
@@ -3910,6 +3940,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 columnSetting={columnSetting}
                 textStyle={textStyle}
                 paragraphStyle={paragraphStyle}
+                styleName={pageSettingTarget?.styleName}
                 onConfirm={handlePageSettingConfirm}
                 targetLabel={(() => {
                   if (editingContext.kind !== 'master') return undefined;
@@ -4017,6 +4048,9 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                     columns: focusedSlot?.columns ?? pageData.columns,
                     gap: focusedSlot?.gap ?? pageData.gap,
                   }}
+                  {...((focusedSlot?.styleName ?? pageData.styleName) !== undefined && {
+                    initialStyleName: focusedSlot?.styleName ?? pageData.styleName,
+                  })}
                   initialTextStyle={focusedSlot?.textStyle ?? pageData.textStyle}
                   initialParagraphStyle={focusedSlot?.paragraphStyle ?? pageData.paragraphStyle}
                   {...(editingMaster !== undefined && { editingMasterId: editingMaster.id })}
@@ -4031,6 +4065,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                         ...(result.basedOnMasterId !== null && { basedOnMasterId: result.basedOnMasterId }),
                         pageCount: result.pageCount,
                         ...result.geometry,
+                        ...(result.styleName !== undefined && result.styleName !== null && { styleName: result.styleName }),
                         ...(result.textStyle !== undefined && { textStyle: result.textStyle }),
                         ...(result.paragraphStyle !== undefined && { paragraphStyle: result.paragraphStyle }),
                       });
@@ -4045,6 +4080,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                           columns: result.geometry.columns,
                           gap: result.geometry.gap,
                         },
+                        ...(result.styleName !== undefined && { styleName: result.styleName }),
                         ...(result.textStyle !== undefined && { textStyle: result.textStyle }),
                         ...(result.paragraphStyle !== undefined && { paragraphStyle: result.paragraphStyle }),
                         syncConnectedPages: result.syncConnectedPages,
@@ -4242,6 +4278,21 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 open={editorContextMenu.textStyleDialogOpen}
                 onOpenChange={editorContextMenu.onTextStyleDialogOpenChange}
                 selectionKey={editorContextMenu.dialogSnapshot.selectionKey}
+                styleName={editorContextMenu.dialogSnapshot.styleName}
+                styleNameMixed={editorContextMenu.dialogSnapshot.styleNameMixed}
+                styleNameOverride={editorContextMenu.dialogSnapshot.styleNameOverride}
+                styleOptions={styleOptions}
+                onStyleNameChange={handleStyleNameChange}
+                onClearParagraphOverrides={handleClearParagraphOverrides}
+                onRedefineParagraphStyle={handleRedefineParagraphStyle}
+                characterStyleName={editorContextMenu.dialogSnapshot.characterStyleName}
+                characterStyleNameMixed={editorContextMenu.dialogSnapshot.characterStyleNameMixed}
+                characterStyleNameOverride={editorContextMenu.dialogSnapshot.characterStyleNameOverride}
+                characterStyleDisabled={editorContextMenu.dialogSnapshot.characterStyleDisabled}
+                characterStyleOptions={characterStyleOptions}
+                onCharacterStyleNameChange={handleCharacterStyleNameChange}
+                onClearCharacterOverrides={handleClearCharacterOverrides}
+                onRedefineCharacterStyle={handleRedefineCharacterStyle}
               />
             )}
 

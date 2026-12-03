@@ -8,7 +8,7 @@ import * as React from 'react';
 import { Label } from '@publix/ui';
 import { LayoutDocument, LayoutProvider, useLayoutContext, type DocumentData } from 'layout-element/react';
 import { useEditorFeatures } from '../features/features-context';
-import { TEXT_PREVIEW_PAGE_HEIGHT, TEXT_PREVIEW_PAGE_WIDTH } from './page-add-spec';
+import { TextStylePreviewBox, type TextStylePreviewBoxProps } from '../text-style/text-style-preview-box';
 
 const PAGE_PREVIEW_WIDTH = 400;
 const PAGE_PREVIEW_HEIGHT = 500;
@@ -21,8 +21,8 @@ export type PageAddPreviewProps = {
   previewPageData: DocumentData | null;
   /** 텍스트 스타일 탭 미리보기 여부. */
   isTextPreview?: boolean;
-  /** 텍스트 스타일 미리보기 문서. */
-  textPreviewData?: DocumentData | null;
+  /** 텍스트 스타일 미리보기 props (`TextStylePreviewBox` 위임). */
+  textPreviewProps?: Omit<TextStylePreviewBoxProps, 'className'>;
   /** 좌우 여백을 제외한 편집 가능 폭(mm). */
   editableWidth: number;
   /** 활성 단 수. */
@@ -33,25 +33,6 @@ export type PageAddPreviewProps = {
   validationError: string | null;
   /** 제본선·대칭 적용 안내 문구 (선택). */
   helperNote?: string | undefined;
-};
-
-const ReadyTextPreview = ({ data }: { data: DocumentData }): React.ReactElement => {
-  const { ready } = useLayoutContext();
-  if (!ready) {
-    return <span className="text-sm text-muted-foreground">불러오는 중...</span>;
-  }
-  return (
-    <div
-      style={{
-        boxShadow: '0 0 1px #000000, 4px 4px 24px #00000040',
-        width: `${TEXT_PREVIEW_PAGE_WIDTH}mm`,
-        height: `${TEXT_PREVIEW_PAGE_HEIGHT}mm`,
-        overflow: 'hidden',
-      }}
-    >
-      <LayoutDocument data={data} />
-    </div>
-  );
 };
 
 const ReadyPagePreview = ({
@@ -120,7 +101,7 @@ const ReadyPagePreview = ({
 export const PageAddPreview = ({
   previewPageData,
   isTextPreview = false,
-  textPreviewData,
+  textPreviewProps,
   editableWidth,
   columnCount,
   totalUsedWidth,
@@ -129,15 +110,11 @@ export const PageAddPreview = ({
 }: PageAddPreviewProps): React.ReactElement => {
   const { bleed: bleedEnabled } = useEditorFeatures();
 
-  if (isTextPreview && textPreviewData) {
+  if (isTextPreview && textPreviewProps) {
     return (
       <div className="flex flex-col gap-2" data-testid="page-dialog-text-preview">
         <Label className="text-sm font-medium">미리보기</Label>
-        <div className="rounded border bg-muted/50 p-3 flex items-center justify-center overflow-auto h-130">
-          <LayoutProvider>
-            <ReadyTextPreview data={textPreviewData} />
-          </LayoutProvider>
-        </div>
+        <TextStylePreviewBox {...textPreviewProps} className="h-130" />
       </div>
     );
   }

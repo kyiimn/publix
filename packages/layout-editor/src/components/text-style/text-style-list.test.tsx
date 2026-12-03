@@ -8,7 +8,7 @@ import { ColorRegistry, FontLoader, LayoutDocumentElement, type LayoutTextFrameE
 import type { DocumentData } from 'layout-element/react';
 import { LayoutEditor, type LayoutEditorHandle } from '../layout-editor';
 import { EditorResourceRegistry } from '../../lib/editor-resources';
-import { TextStylePanel } from './text-style-panel';
+import { TextStyleCategoryEditor } from './text-style-category-editor';
 import { TextStyleRibbonGroup } from '../ribbon/text-style-ribbon-group';
 import { FeaturesProvider } from '../features/features-context';
 import { DTP_PROFILE, NEWSPAPER_PROFILE, resolveFeatures } from '../features/features';
@@ -18,7 +18,7 @@ afterEach(() => {
   cleanup();
 });
 
-describe('TextStylePanel & TextStyleRibbonGroup listStyle controls', () => {
+describe('TextStyleCategoryEditor & TextStyleRibbonGroup listStyle controls', () => {
   it('hides list controls under NEWSPAPER_PROFILE and shows them under DTP_PROFILE', () => {
     const baseProps = {
       textStyle: {},
@@ -32,21 +32,21 @@ describe('TextStylePanel & TextStyleRibbonGroup listStyle controls', () => {
     const { unmount } = render(
       <UnitProvider companyUid="test-company">
         <FeaturesProvider features={resolveFeatures(NEWSPAPER_PROFILE)}>
-          <TextStylePanel {...baseProps} />
+          <TextStyleCategoryEditor {...baseProps} />
         </FeaturesProvider>
       </UnitProvider>,
     );
-    expect(screen.queryByText('목록')).toBeNull();
+    expect(screen.queryByTestId('style-category-list')).toBeNull();
     unmount();
 
     render(
       <UnitProvider companyUid="test-company">
         <FeaturesProvider features={resolveFeatures(DTP_PROFILE)}>
-          <TextStylePanel {...baseProps} />
+          <TextStyleCategoryEditor {...baseProps} initialCategory="list" />
         </FeaturesProvider>
       </UnitProvider>,
     );
-    expect(screen.getByText('목록')).toBeTruthy();
+    expect(screen.getByTestId('style-category-list')).toBeTruthy();
   });
 
   it('toggles hierarchical numbering and increments list level', () => {
@@ -54,13 +54,14 @@ describe('TextStylePanel & TextStyleRibbonGroup listStyle controls', () => {
     render(
       <UnitProvider companyUid="test-company">
         <FeaturesProvider features={resolveFeatures(DTP_PROFILE)}>
-          <TextStylePanel
+          <TextStyleCategoryEditor
             textStyle={{}}
             paragraphStyle={{ listStyle: { type: 'decimal', level: 0, hierarchical: false } }}
             fontOptions={[]}
             colorOptions={[]}
             onTextStyleChange={vi.fn()}
             onParagraphStyleChange={onParagraphStyleChange}
+            initialCategory="list"
           />
         </FeaturesProvider>
       </UnitProvider>,
@@ -77,18 +78,19 @@ describe('TextStylePanel & TextStyleRibbonGroup listStyle controls', () => {
     });
   });
 
-  it('updates bulletChar, indentMm, and gapMm in TextStylePanel', () => {
+  it('updates bulletChar, indentMm, and gapMm in TextStyleCategoryEditor', () => {
     const onParagraphStyleChange = vi.fn();
     render(
       <UnitProvider companyUid="test-company">
         <FeaturesProvider features={resolveFeatures(DTP_PROFILE)}>
-          <TextStylePanel
+          <TextStyleCategoryEditor
             textStyle={{}}
             paragraphStyle={{ listStyle: { type: 'bullet', level: 0 } }}
             fontOptions={[]}
             colorOptions={[]}
             onTextStyleChange={vi.fn()}
             onParagraphStyleChange={onParagraphStyleChange}
+            initialCategory="list"
           />
         </FeaturesProvider>
       </UnitProvider>,
@@ -208,18 +210,19 @@ describe('TextStylePanel & TextStyleRibbonGroup listStyle controls', () => {
     expect(onParagraphStyleChange).toHaveBeenCalledWith({ listStyle: { type: 'decimal', level: 0 } });
   });
 
-  it('updates format and markerStyle.fontWeight in TextStylePanel', () => {
+  it('updates format and markerStyle.fontWeight in TextStyleCategoryEditor', () => {
     const onParagraphStyleChange = vi.fn();
     render(
       <UnitProvider companyUid="test-company">
         <FeaturesProvider features={resolveFeatures(DTP_PROFILE)}>
-          <TextStylePanel
+          <TextStyleCategoryEditor
             textStyle={{}}
             paragraphStyle={{ listStyle: { type: 'decimal', level: 0 } }}
             onTextStyleChange={vi.fn()}
             onParagraphStyleChange={onParagraphStyleChange}
             fontOptions={[]}
             colorOptions={[{ name: 'red', cyan: 0, magenta: 255, yellow: 255, black: 0 }]}
+            initialCategory="list"
           />
         </FeaturesProvider>
       </UnitProvider>,
@@ -294,18 +297,19 @@ describe('TextStylePanel & TextStyleRibbonGroup listStyle controls', () => {
     expect(onParagraphStyleChange).toHaveBeenCalledWith({ listStyle: { type: 'none' } });
   });
 
-  it('emits { type: "none" } instead of undefined when clearing active list via TextStyleRibbonGroup toggles or TextStylePanel', async () => {
+  it('emits { type: "none" } instead of undefined when clearing active list via TextStyleRibbonGroup toggles or TextStyleCategoryEditor', async () => {
     const onPanelChange = vi.fn();
     const { unmount } = render(
       <UnitProvider companyUid="test-company">
         <FeaturesProvider features={resolveFeatures(DTP_PROFILE)}>
-          <TextStylePanel
+          <TextStyleCategoryEditor
             textStyle={{}}
             paragraphStyle={{ listStyle: { type: 'bullet', level: 0 } }}
             fontOptions={[]}
             colorOptions={[]}
             onTextStyleChange={vi.fn()}
             onParagraphStyleChange={onPanelChange}
+            initialCategory="list"
           />
         </FeaturesProvider>
       </UnitProvider>,
@@ -375,15 +379,15 @@ describe('LayoutEditor listStyle Undo/Redo integration', () => {
       readonly root = null;
       readonly rootMargin = '';
       readonly thresholds: ReadonlyArray<number> = [];
-      observe = (): void => {};
-      unobserve = (): void => {};
-      disconnect = (): void => {};
+      observe = (): void => { };
+      unobserve = (): void => { };
+      disconnect = (): void => { };
       takeRecords = (): IntersectionObserverEntry[] => [];
     } as unknown as typeof IntersectionObserver;
     globalThis.ResizeObserver = class {
-      observe = (): void => {};
-      unobserve = (): void => {};
-      disconnect = (): void => {};
+      observe = (): void => { };
+      unobserve = (): void => { };
+      disconnect = (): void => { };
     } as unknown as typeof ResizeObserver;
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, 400, 600));
     EditorResourceRegistry.register({

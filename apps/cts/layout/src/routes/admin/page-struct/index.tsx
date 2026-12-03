@@ -235,8 +235,20 @@ function PageStructPage(): React.ReactElement {
           return result?.items ?? [];
         }}
         onSubmit={async (data: PageStructFormData, textStyle: TextStyleSetting, paragraphStyle: ParagraphStyleSetting, isEdit: boolean, pageStructUid?: string) => {
-          const { mediaUid, name, paddingTop, paddingBottom, paddingLeft, paddingRight, height, width, columns, gap, ...rest } = data;
-          const structData = { paddingTop, paddingBottom, paddingLeft, paddingRight, height, width, columns, gap, textStyle, paragraphStyle };
+          const { mediaUid, name, paddingTop, paddingBottom, paddingLeft, paddingRight, height, width, columns, gap, styleName, ...rest } = data;
+          const structData = {
+            paddingTop,
+            paddingBottom,
+            paddingLeft,
+            paddingRight,
+            height,
+            width,
+            columns,
+            gap,
+            ...(styleName !== undefined && { styleName }),
+            textStyle,
+            paragraphStyle,
+          };
           if (isEdit && pageStructUid) {
             await fetchApi<PageStructResponse>(`/admin/page-struct/${pageStructUid}`, {
               method: 'PATCH',

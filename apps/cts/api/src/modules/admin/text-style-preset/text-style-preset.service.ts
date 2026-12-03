@@ -74,10 +74,21 @@ export class TextStylePresetService {
     if (existing.styleType === "CHARACTER" && dto.data?.paragraphStyle !== undefined) {
       throw new HttpError(400, "Character style cannot have paragraphStyle", ErrorCode.VALIDATION_ERROR);
     }
+    if (existing.styleType === "CHARACTER" && dto.data?.nextStyle !== undefined) {
+      throw new HttpError(400, "Character style cannot have nextStyle", ErrorCode.VALIDATION_ERROR);
+    }
     const normalizedData = dto.data !== undefined
       ? existing.styleType === "CHARACTER"
-        ? { textStyle: dto.data.textStyle ?? {} }
-        : { textStyle: dto.data.textStyle ?? {}, paragraphStyle: dto.data.paragraphStyle ?? {} }
+        ? {
+            ...(dto.data.basedOn !== undefined && { basedOn: dto.data.basedOn }),
+            textStyle: dto.data.textStyle ?? {},
+          }
+        : {
+            ...(dto.data.basedOn !== undefined && { basedOn: dto.data.basedOn }),
+            ...(dto.data.nextStyle !== undefined && { nextStyle: dto.data.nextStyle }),
+            textStyle: dto.data.textStyle ?? {},
+            paragraphStyle: dto.data.paragraphStyle ?? {},
+          }
       : undefined;
     const data = {
       ...(normalizedData !== undefined && { data: normalizedData }),

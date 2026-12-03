@@ -44,10 +44,30 @@ export type LineGapMode = z.infer<typeof lineGapModeSchema>;
  * layout-element의 ParagraphStyle 타입과 동일한 구조를 가지며,
  * 모든 필드가 선택적이다.
  */
+export const listStyleSchema = z.object({
+  type: z.enum(["none", "bullet", "decimal", "lower-alpha", "upper-alpha", "lower-roman", "upper-roman"]),
+  bulletChar: z.string().optional(),
+  level: z.number().int().min(0).optional(),
+  hierarchical: z.boolean().optional(),
+  format: z.string().optional(),
+  startAt: z.number().int().min(1).optional(),
+  indentMm: z.number().min(0).optional(),
+  gapMm: z.number().min(0).optional(),
+  markerAlign: z.enum(["left", "center", "right"]).optional(),
+  markerStyle: z.object({
+    fontFamily: z.string().optional(),
+    fontWeight: z.number().optional(),
+    fontStyle: z.enum(["normal", "italic"]).optional(),
+    fontSize: z.number().positive().optional(),
+    color: z.string().optional(),
+  }).optional(),
+  listName: z.string().optional(),
+});
+
 export const paragraphStyleSchema = z.object({
   lineGap: z.number().positive().optional(),
   lineGapMode: lineGapModeSchema.optional(),
-  verticalAlign: z.enum(["top", "center", "bottom"]).optional(),
+  verticalAlign: z.enum(["top", "center", "bottom", "justify"]).optional(),
   textAlign: z.enum(["left", "right", "center", "justify"]).optional(),
   hangingPunctuation: z.union([
     z.boolean(),
@@ -62,6 +82,7 @@ export const paragraphStyleSchema = z.object({
   leftIndent: z.number().min(0).optional(),
   rightIndent: z.number().min(0).optional(),
   firstLineIndent: z.number().optional(),
+  listStyle: listStyleSchema.optional(),
 });
 
 /**
@@ -81,6 +102,7 @@ export const pageStructDataSchema = z.object({
   width: z.number().positive(),
   columns: z.array(z.number()).min(1).default([1]),
   gap: z.number().min(0).default(0),
+  styleName: z.string().min(1).optional(),
   textStyle: textStyleSchema.optional().default({}),
   paragraphStyle: paragraphStyleSchema.optional().default({}),
 });

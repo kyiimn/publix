@@ -4,3 +4,4 @@ export * from './page-pane';
 export * from './place-gun-panel';
 export * from './preflight-pane';
 export * from './sidebar-resizer';
+export * from './text-style-inspector-pane';

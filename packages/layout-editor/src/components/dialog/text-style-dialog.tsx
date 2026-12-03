@@ -8,39 +8,18 @@ import {
   Button,
 } from '@publix/ui';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
-import { TextStylePanel } from '../text-style/text-style-panel';
+import { useDocumentResources } from '../../contexts';
+import { useEditorFeatures } from '../features/features-context';
+import { NamedStyleSelector, type StyleOptionItem } from '../text-style/named-style-selector';
+import { TextStyleCategoryEditor } from '../text-style/text-style-category-editor';
+import { applyStylePatch } from '../text-style/use-style-draft-state';
 import { usePageStyleOptions } from './use-page-style-options';
 
 type PartialTextStyle = Partial<TextStyle>;
 type PartialParagraphStyle = Partial<ParagraphStyle>;
 
-type TextTypingState = {
-  fontSize: number | null;
-  letterSpacing: number | null;
-  widthRatio: number | null;
-  spaceRatio: number | null;
-};
-
-/**
- * prop에서 시드된 초기 필드값 맵. 확인(Confirm) 시 "사용자가 실제로 변경한
- * 필드만 patch에 담기 위한 비교 기준"으로 사용된다.
- *
- * 패널의 `undefined` emit은 "선택안함"(오버라이드 제거) 의미이므로 시드 시점에
- * 필드가 아예 없었던 경우와 구분해야 한다 — hasOwn 판정으로 구분한다.
- */
 type SeededFieldMap = Record<string, unknown>;
 
-const extractTextTypingState = (prop: PartialTextStyle | undefined): TextTypingState => ({
-  fontSize: prop?.fontSize ?? null,
-  letterSpacing: prop?.letterSpacing != null ? prop.letterSpacing * 100 : null,
-  widthRatio: prop?.widthRatio != null ? prop.widthRatio * 100 : null,
-  spaceRatio: prop?.spaceRatio != null ? prop.spaceRatio * 100 : null,
-});
-
-/**
- * prop 스타일을 필드값 맵으로 평탄화한다. prop에 필드가 없으면 맵에 키 자체가
- * 없으므로 `Object.hasOwn`으로 "시드 안 됨"을 판정할 수 있다.
- */
 const extractSeededFields = (prop: PartialTextStyle | ParagraphStyle | undefined): SeededFieldMap =>
   prop === undefined ? {} : { ...prop };
 
@@ -67,23 +46,28 @@ export type TextStyleDialogProps = {
    * 로컬 상태를 prop과 동기화하는 데 사용된다.
    */
   selectionKey: string;
+  /** 현재 선택된 문단 명명 스타일 참조 */
+  styleName?: string | null | undefined;
+  styleNameMixed?: boolean;
+  styleNameOverride?: boolean;
+  styleOptions?: readonly StyleOptionItem[];
+  onStyleNameChange?: (name: string | null) => void;
+  onClearParagraphOverrides?: () => void;
+  onRedefineParagraphStyle?: () => void;
+  /** 현재 선택된 문자 명명 스타일 참조 */
+  characterStyleName?: string | null | undefined;
+  characterStyleNameMixed?: boolean;
+  characterStyleNameOverride?: boolean;
+  characterStyleDisabled?: boolean;
+  characterStyleOptions?: readonly StyleOptionItem[];
+  onCharacterStyleNameChange?: (name: string | null) => void;
+  onClearCharacterOverrides?: () => void;
+  onRedefineCharacterStyle?: () => void;
 };
 
 /**
- * 글자/단락 스타일 편집 Dialog.
- *
- * 기존 TextStylePopover와 달리 즉시 반영하지 않고 확인 버튼을 통해 일괄 반영한다.
- * 멀티 선택 시 일치하지 않는 필드는 undefined로 표시되며,
- * 확인 시 undefined인 필드는 제외하고 적용한다.
- *
- * UnitInput 필드의 단위 변환(fontSize/lineGap/letterSpacing)은 TextStylePanel이
- * UnitContext로 내부 처리한다. 이 다이얼로그는 엔진 저장값만 다룬다 —
- * lineGap은 `localParagraphStyle`의 `{ lineGap, lineGapMode }` 쌍으로 보존되며
- * (크로스 도메인 설정 시 mode가 함께 변경된다), 확인 시 그대로 patch에 담는다.
- * widthRatio/spaceRatio/letterSpacing의 ×100 percent 표시는 종래 유지다.
- *
- * @param props - {@link TextStyleDialogProps}
- * @returns Dialog React 요소
+ * 글자/단락 스타일 편집 Dialog (InDesign Style Options 방식).
+ * 확인 시 변경된 필드만 delta patch로 일괄 반영한다.
  */
 export function TextStyleDialog({
   textStyle: textStyleProp,
@@ -94,30 +78,60 @@ export function TextStyleDialog({
   open,
   onOpenChange,
   selectionKey,
+  styleName: styleNameProp,
+  styleNameMixed = false,
+  styleNameOverride = false,
+  styleOptions: styleOptionsProp,
+  onStyleNameChange,
+  onClearParagraphOverrides,
+  onRedefineParagraphStyle,
+  characterStyleName: characterStyleNameProp,
+  characterStyleNameMixed = false,
+  characterStyleNameOverride = false,
+  characterStyleDisabled = true,
+  characterStyleOptions: characterStyleOptionsProp,
+  onCharacterStyleNameChange,
+  onClearCharacterOverrides,
+  onRedefineCharacterStyle,
 }: TextStyleDialogProps): React.ReactElement {
   const textStyleDisabled = textStyleProp === undefined;
   const paragraphStyleDisabled = paragraphStyleProp === undefined;
+  const { styleAndColorEditing: styleAndColorEditingFlag } = useEditorFeatures();
+  const styleAndColorEditing = styleAndColorEditingFlag !== false;
+  const docResources = useDocumentResources();
 
   const { fontOptions, colorOptions } = usePageStyleOptions(open);
 
-  // ── 로컬 편집 상태 (확인 전까지 반영되지 않음) ──
-  const [textTypingState, setTextTypingState] = React.useState<TextTypingState>(() =>
-    extractTextTypingState(textStyleProp),
-  );
-  // Select 컨트롤 상태 (fontFamily, fontWeight, fontStyle, color, textAlign, verticalAlign)
-  // + lineGap/lineGapMode — 엔진 저장값 쌍으로 보존 (단위 변환은 패널이 담당)
+  const resolvedStyleOptions = React.useMemo<StyleOptionItem[]>(() => {
+    if (styleOptionsProp !== undefined) return [...styleOptionsProp];
+    return [...docResources.styles]
+      .filter((s) => s.type !== 'character')
+      .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || a.name.localeCompare(b.name))
+      .map((s) => ({ value: s.name, label: s.name }));
+  }, [styleOptionsProp, docResources.styles]);
+
+  const resolvedCharacterStyleOptions = React.useMemo<StyleOptionItem[]>(() => {
+    if (characterStyleOptionsProp !== undefined) return [...characterStyleOptionsProp];
+    return [...docResources.styles]
+      .filter((s) => s.type === 'character')
+      .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || a.name.localeCompare(b.name))
+      .map((s) => ({ value: s.name, label: s.name }));
+  }, [characterStyleOptionsProp, docResources.styles]);
+
   const [localTextStyle, setLocalTextStyle] = React.useState<PartialTextStyle>(() => ({ ...textStyleProp ?? {} }));
   const [localParagraphStyle, setLocalParagraphStyle] = React.useState<PartialParagraphStyle>(() => ({ ...paragraphStyleProp ?? {} }));
+  const [localStyleName, setLocalStyleName] = React.useState<string | null | undefined>(styleNameProp);
+  const [localStyleNameMixed, setLocalStyleNameMixed] = React.useState<boolean>(styleNameMixed);
+  const [localCharStyleName, setLocalCharStyleName] = React.useState<string | null | undefined>(characterStyleNameProp);
+  const [localCharStyleNameMixed, setLocalCharStyleNameMixed] = React.useState<boolean>(characterStyleNameMixed);
 
   const prevOpenRef = React.useRef(open);
   const prevKeyRef = React.useRef(selectionKey);
   const prevTextStyleRef = React.useRef(textStyleProp);
   const prevParagraphStyleRef = React.useRef(paragraphStyleProp);
-  // 시드 시점의 prop 필드값. 확인 시 "변경된 필드만" 판정하는 비교 기준.
-  const seededTextFieldsRef = React.useRef<SeededFieldMap>({});
-  const seededTextFrameFieldsRef = React.useRef<SeededFieldMap>({});
+  const seededTextFieldsRef = React.useRef<SeededFieldMap>(extractSeededFields(textStyleProp));
+  const seededTextFrameFieldsRef = React.useRef<SeededFieldMap>(extractSeededFields(paragraphStyleProp));
 
-  // Dialog가 열리거나 선택 대상이 바뀌거나 prop 스타일이 바뀔 때 prop → local state 동기화
   React.useEffect(() => {
     const openChanged = prevOpenRef.current !== open;
     const keyChanged = prevKeyRef.current !== selectionKey;
@@ -130,21 +144,23 @@ export function TextStyleDialog({
     prevParagraphStyleRef.current = paragraphStyleProp;
     seededTextFieldsRef.current = extractSeededFields(textStyleProp);
     seededTextFrameFieldsRef.current = extractSeededFields(paragraphStyleProp);
-    setTextTypingState(extractTextTypingState(textStyleProp));
     setLocalTextStyle({ ...textStyleProp ?? {} });
     setLocalParagraphStyle({ ...paragraphStyleProp ?? {} });
-  }, [open, selectionKey, textStyleProp, paragraphStyleProp]);
+    setLocalStyleName(styleNameProp);
+    setLocalStyleNameMixed(styleNameMixed);
+    setLocalCharStyleName(characterStyleNameProp);
+    setLocalCharStyleNameMixed(characterStyleNameMixed);
+  }, [
+    open,
+    selectionKey,
+    textStyleProp,
+    paragraphStyleProp,
+    styleNameProp,
+    styleNameMixed,
+    characterStyleNameProp,
+    characterStyleNameMixed,
+  ]);
 
-  const textTypingValue: PartialTextStyle = {
-    ...(textTypingState.fontSize !== null && { fontSize: textTypingState.fontSize }),
-    ...(textTypingState.letterSpacing !== null && { letterSpacing: textTypingState.letterSpacing / 100 }),
-    ...(textTypingState.widthRatio !== null && { widthRatio: textTypingState.widthRatio / 100 }),
-    ...(textTypingState.spaceRatio !== null && { spaceRatio: textTypingState.spaceRatio / 100 }),
-  };
-
-  // ── 확인: 사용자가 실제로 변경한 필드만 patch로 전송 ──
-  // 시드된 전체 스타일을 patch로 보내면 엔진이 patch 필드를 모든 인라인 런에
-  // 스탬프하여, 사용자가 건드리지 않은 인라인 오버라이드가 파괴된다.
   const handleConfirm = React.useCallback((): void => {
     const seeded = seededTextFieldsRef.current;
     const seededTextFrame = seededTextFrameFieldsRef.current;
@@ -160,32 +176,14 @@ export function TextStyleDialog({
       if (seededTextFrame[field] === next) return;
       (paragraphPatch as Record<string, unknown>)[field] = next;
     };
-    // UnitInput 필드: null은 "편집 안 함" — 시드값이 있었는데 비워두면 오버라이드 제거(undefined)
-    if (textTypingState.fontSize !== null) {
-      collectTextDelta('fontSize', Math.max(1, textTypingState.fontSize));
-    } else if (Object.hasOwn(seeded, 'fontSize')) {
-      textPatch.fontSize = undefined;
-    }
-    if (textTypingState.letterSpacing !== null) {
-      collectTextDelta('letterSpacing', textTypingState.letterSpacing / 100);
-    } else if (Object.hasOwn(seeded, 'letterSpacing')) {
-      textPatch.letterSpacing = undefined;
-    }
-    if (textTypingState.widthRatio !== null) {
-      collectTextDelta('widthRatio', Math.max(10, Math.min(200, textTypingState.widthRatio)) / 100);
-    } else if (Object.hasOwn(seeded, 'widthRatio')) {
-      textPatch.widthRatio = undefined;
-    }
-    if (textTypingState.spaceRatio !== null) {
-      collectTextDelta('spaceRatio', Math.max(5, Math.min(100, textTypingState.spaceRatio)) / 100);
-    } else if (Object.hasOwn(seeded, 'spaceRatio')) {
-      textPatch.spaceRatio = undefined;
-    }
 
-    // Select/toggle 필드: 패널이 emit한 값 그대로 — undefined는 "선택안함"(오버라이드 제거)
     collectTextDelta('fontFamily', localTextStyle.fontFamily);
     collectTextDelta('fontWeight', localTextStyle.fontWeight);
     collectTextDelta('fontStyle', localTextStyle.fontStyle);
+    collectTextDelta('fontSize', localTextStyle.fontSize);
+    collectTextDelta('letterSpacing', localTextStyle.letterSpacing);
+    collectTextDelta('widthRatio', localTextStyle.widthRatio);
+    collectTextDelta('spaceRatio', localTextStyle.spaceRatio);
     collectTextDelta('color', localTextStyle.color);
     collectTextDelta('underline', localTextStyle.underline);
     collectTextDelta('underlineColor', localTextStyle.underlineColor);
@@ -194,7 +192,6 @@ export function TextStyleDialog({
     collectTextDelta('outline', localTextStyle.outline);
     collectTextDelta('outlineColor', localTextStyle.outlineColor);
 
-    // lineGap/lineGapMode — 패널이 UnitContext로 변환해 엔진값 쌍으로 저장한 것을 그대로 적용
     collectTextFrameDelta('lineGap', localParagraphStyle.lineGap);
     collectTextFrameDelta('lineGapMode', localParagraphStyle.lineGapMode);
     collectTextFrameDelta('textAlign', localParagraphStyle.textAlign);
@@ -208,6 +205,12 @@ export function TextStyleDialog({
     collectTextFrameDelta('firstLineIndent', localParagraphStyle.firstLineIndent);
     collectTextFrameDelta('listStyle', localParagraphStyle.listStyle);
 
+    if (onStyleNameChange && !localStyleNameMixed && localStyleName !== styleNameProp) {
+      onStyleNameChange(localStyleName ?? null);
+    }
+    if (onCharacterStyleNameChange && !characterStyleDisabled && !localCharStyleNameMixed && localCharStyleName !== characterStyleNameProp) {
+      onCharacterStyleNameChange(localCharStyleName ?? null);
+    }
     if (Object.keys(textPatch).length > 0) {
       onTextStyleChange(textPatch);
     }
@@ -216,42 +219,121 @@ export function TextStyleDialog({
     }
 
     onOpenChange(false);
-  }, [textTypingState, localTextStyle, localParagraphStyle, onTextStyleChange, onParagraphStyleChange, onOpenChange]);
+  }, [
+    localTextStyle,
+    localParagraphStyle,
+    localStyleName,
+    localStyleNameMixed,
+    styleNameProp,
+    onStyleNameChange,
+    localCharStyleName,
+    localCharStyleNameMixed,
+    characterStyleNameProp,
+    characterStyleDisabled,
+    onCharacterStyleNameChange,
+    onTextStyleChange,
+    onParagraphStyleChange,
+    onOpenChange,
+  ]);
+
+  const showParagraphStyleHeader = onStyleNameChange !== undefined && (resolvedStyleOptions.length > 0 || localStyleName !== undefined);
+  const showCharacterStyleHeader = onCharacterStyleNameChange !== undefined && (resolvedCharacterStyleOptions.length > 0 || localCharStyleName !== undefined);
+  const showStyleHeader = showParagraphStyleHeader || showCharacterStyleHeader;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} modal>
-      <DialogContent className="sm:max-w-3xl max-h-[80vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex flex-row gap-2 items-center">
             텍스트 속성
           </DialogTitle>
         </DialogHeader>
-        <TextStylePanel
-          textStyle={{ ...localTextStyle, ...textTypingValue }}
+
+        <TextStyleCategoryEditor
+          textStyle={localTextStyle}
           paragraphStyle={localParagraphStyle}
-          decorationSeed={{
-            underline: textStyleProp?.underline,
-            breakline: textStyleProp?.breakline,
-            outline: textStyleProp?.outline,
-          }}
           onTextStyleChange={(patch) => {
-            setLocalTextStyle((prev) => ({ ...prev, ...patch }));
-            setTextTypingState((prev) => ({
-              ...prev,
-              // fontSize=엔진값 그대로, letterSpacing/widthRatio/spaceRatio=percent 저장
-              ...(patch.fontSize !== undefined && { fontSize: patch.fontSize }),
-              ...(patch.letterSpacing !== undefined && { letterSpacing: patch.letterSpacing * 100 }),
-              ...(patch.widthRatio !== undefined && { widthRatio: patch.widthRatio * 100 }),
-              ...(patch.spaceRatio !== undefined && { spaceRatio: patch.spaceRatio * 100 }),
-            }));
+            setLocalTextStyle((prev) => applyStylePatch(prev as Record<string, unknown>, patch as Record<string, unknown>) as PartialTextStyle);
           }}
           onParagraphStyleChange={(patch) => {
-            setLocalParagraphStyle((prev) => ({ ...prev, ...patch }));
+            setLocalParagraphStyle((prev) => applyStylePatch(prev as Record<string, unknown>, patch as Record<string, unknown>) as PartialParagraphStyle);
           }}
           fontOptions={fontOptions}
           colorOptions={colorOptions}
           disabled={textStyleDisabled}
-          textFrameDisabled={paragraphStyleDisabled}
+          paragraphDisabled={paragraphStyleDisabled}
+          allowUnset={textFrameFrameCount !== 1}
+          headerSlot={
+            showStyleHeader ? (
+              <div className="grid grid-cols-2 gap-3">
+                {showParagraphStyleHeader && (
+                  <NamedStyleSelector
+                    label="문단 스타일"
+                    options={resolvedStyleOptions}
+                    styleName={localStyleName}
+                    mixed={localStyleNameMixed}
+                    override={styleNameOverride}
+                    onStyleNameChange={(name) => {
+                      setLocalStyleName(name);
+                      setLocalStyleNameMixed(false);
+                    }}
+                    disabled={textStyleDisabled}
+                    showActionsMenu={styleAndColorEditing}
+                    {...(onClearParagraphOverrides !== undefined && {
+                      onClearOverrides: () => {
+                        onClearParagraphOverrides();
+                        onOpenChange(false);
+                      },
+                    })}
+                    {...(onRedefineParagraphStyle !== undefined && {
+                      onRedefineStyle: () => {
+                        onRedefineParagraphStyle();
+                        onOpenChange(false);
+                      },
+                    })}
+                    {...(docResources.openNamedStyleDialog !== undefined && {
+                      onOpenStyleManager: () =>
+                        docResources.openNamedStyleDialog?.('paragraph', localStyleName ?? undefined),
+                    })}
+                    testIdPrefix="text-style-dialog-named-style"
+                  />
+                )}
+                {showCharacterStyleHeader && (
+                  <NamedStyleSelector
+                    label="문자 스타일"
+                    options={resolvedCharacterStyleOptions}
+                    styleName={localCharStyleName}
+                    mixed={localCharStyleNameMixed}
+                    override={characterStyleNameOverride}
+                    onStyleNameChange={(name) => {
+                      setLocalCharStyleName(name);
+                      setLocalCharStyleNameMixed(false);
+                    }}
+                    disabled={characterStyleDisabled}
+                    styleType="character"
+                    showActionsMenu={styleAndColorEditing}
+                    {...(onClearCharacterOverrides !== undefined && {
+                      onClearOverrides: () => {
+                        onClearCharacterOverrides();
+                        onOpenChange(false);
+                      },
+                    })}
+                    {...(onRedefineCharacterStyle !== undefined && {
+                      onRedefineStyle: () => {
+                        onRedefineCharacterStyle();
+                        onOpenChange(false);
+                      },
+                    })}
+                    {...(docResources.openNamedStyleDialog !== undefined && {
+                      onOpenStyleManager: () =>
+                        docResources.openNamedStyleDialog?.('character', localCharStyleName ?? undefined),
+                    })}
+                    testIdPrefix="text-style-dialog-character-style"
+                  />
+                )}
+              </div>
+            ) : undefined
+          }
         />
 
         <DialogFooter>

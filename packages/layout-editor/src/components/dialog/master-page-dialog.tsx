@@ -21,16 +21,18 @@ import {
   TabsList,
   TabsTrigger,
 } from '@publix/ui';
-import { collectDescendantMasterIds, type MasterGeometrySpec, type MasterPageData, type ParagraphStyle, type TextStyle } from 'layout-element/react';
+import { collectDescendantMasterIds, resolveNamedStyle, type MasterGeometrySpec, type MasterPageData, type ParagraphStyle, type TextStyle } from 'layout-element/react';
+import { useDocumentResources } from '../../contexts';
 import { computeEditableWidth, computeEqualColumnWidths, padColumnWidths } from '../frame/column-setting';
 import { ColumnSettingPanel } from '../frame/column-setting-panel';
 import { DEFAULT_PARAGRAPH_STYLE_SETTING, DEFAULT_TEXT_STYLE_SETTING } from '../text-style/text-style';
-import { TextStylePanel } from '../text-style/text-style-panel';
+import { NamedStyleSelector } from '../text-style/named-style-selector';
+import { TextStyleCategoryEditor } from '../text-style/text-style-category-editor';
+import { useStyleDraftState } from '../text-style/use-style-draft-state';
 import type { PageAddFormValues } from './page-add-form';
 import { PageAddPreview } from './page-add-preview';
 import {
   buildPageAddPreviewData,
-  buildTextStylePreviewData,
   computeTotalUsedWidth,
   createInitialValues,
   getPageAddValidationError,
@@ -45,6 +47,7 @@ export type MasterPageDialogResult = {
   pageCount: number;
   geometry: MasterGeometrySpec;
   syncConnectedPages: boolean;
+  styleName?: string | null;
   textStyle?: TextStyle;
   paragraphStyle?: ParagraphStyle;
 };
@@ -59,6 +62,7 @@ type MasterPageDialogProps = {
   initialBasedOnMasterId?: string;
   initialPageCount: number;
   initialGeometry: MasterGeometrySpec;
+  initialStyleName?: string;
   initialTextStyle?: TextStyle;
   initialParagraphStyle?: ParagraphStyle;
   editingMasterId?: string;
@@ -108,6 +112,7 @@ export const MasterPageDialog = ({
   initialBasedOnMasterId,
   initialPageCount,
   initialGeometry,
+  initialStyleName,
   initialTextStyle,
   initialParagraphStyle,
   editingMasterId,
@@ -123,18 +128,30 @@ export const MasterPageDialog = ({
   const [basedOn, setBasedOn] = React.useState<string>(initialBasedOnMasterId ?? NONE_VALUE);
   const [pageCount, setPageCount] = React.useState<number>(Math.max(1, Math.floor(initialPageCount)));
   const [form, setForm] = React.useState<PageAddFormValues>(() => createInitialValues(defaults));
-  const [textStyle, setTextStyle] = React.useState<TextStyle>(() => ({
-    ...DEFAULT_TEXT_STYLE_SETTING,
-    ...defaults.textStyle,
-  }));
-  const [paragraphStyle, setParagraphStyle] = React.useState<ParagraphStyle>(() => ({
-    ...DEFAULT_PARAGRAPH_STYLE_SETTING,
-    ...defaults.paragraphStyle,
-  }));
+  const styleDraft = useStyleDraftState({
+    initial: {
+      styleName: initialStyleName,
+      textStyle: initialStyleName !== undefined ? (defaults.textStyle ?? {}) : { ...DEFAULT_TEXT_STYLE_SETTING, ...defaults.textStyle },
+      paragraphStyle: initialStyleName !== undefined ? (defaults.paragraphStyle ?? {}) : { ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...defaults.paragraphStyle },
+    },
+  });
   const [syncConnectedPages, setSyncConnectedPages] = React.useState(true);
   const [metaError, setMetaError] = React.useState<string | null>(null);
   const [activeTab, setActiveTab] = React.useState<string>('basic');
 
+  const docResources = useDocumentResources();
+  const styleOptions = React.useMemo(
+    () =>
+      [...docResources.styles]
+        .filter((s) => s.type !== 'character')
+        .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || a.name.localeCompare(b.name))
+        .map((s) => ({ value: s.name, label: s.name })),
+    [docResources.styles],
+  );
+  const resolvedNamedStyle = React.useMemo(() => {
+    if (!styleDraft.styleName) return null;
+    return resolveNamedStyle(styleDraft.styleName, docResources.styles, 'paragraph');
+  }, [styleDraft.styleName, docResources.styles]);
   const { fontOptions, colorOptions } = usePageStyleOptions(open);
   const defaultsRef = React.useRef(defaults);
   defaultsRef.current = defaults;
@@ -147,12 +164,15 @@ export const MasterPageDialog = ({
     setBasedOn(initialBasedOnMasterId ?? NONE_VALUE);
     setPageCount(Math.max(1, Math.floor(initialPageCount)));
     setForm(createInitialValues(next));
-    setTextStyle({ ...DEFAULT_TEXT_STYLE_SETTING, ...next.textStyle });
-    setParagraphStyle({ ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...next.paragraphStyle });
+    styleDraft.reset({
+      styleName: initialStyleName,
+      textStyle: initialStyleName !== undefined ? (next.textStyle ?? {}) : { ...DEFAULT_TEXT_STYLE_SETTING, ...next.textStyle },
+      paragraphStyle: initialStyleName !== undefined ? (next.paragraphStyle ?? {}) : { ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...next.paragraphStyle },
+    });
     setSyncConnectedPages(true);
     setMetaError(null);
     setActiveTab('basic');
-  }, [open, initialPrefix, initialName, initialBasedOnMasterId, initialPageCount]);
+  }, [open, initialPrefix, initialName, initialBasedOnMasterId, initialPageCount, initialStyleName, styleDraft.reset]);
 
   const editableWidth = computeEditableWidth(form.width, form.paddingLeft, form.paddingRight);
 
@@ -221,12 +241,8 @@ export const MasterPageDialog = ({
   const totalUsedWidth = computeTotalUsedWidth(form);
   const validationError = getPageAddValidationError(form, editableWidth, totalUsedWidth);
   const previewPageData = React.useMemo(
-    () => buildPageAddPreviewData(form, textStyle, paragraphStyle),
-    [form, textStyle, paragraphStyle],
-  );
-  const textPreviewData = React.useMemo(
-    () => buildTextStylePreviewData(textStyle, paragraphStyle, 'master-page-text-preview'),
-    [textStyle, paragraphStyle],
+    () => buildPageAddPreviewData(form, styleDraft.textStyle as TextStyle, styleDraft.paragraphStyle as ParagraphStyle),
+    [form, styleDraft.textStyle, styleDraft.paragraphStyle],
   );
 
   const handleConfirm = React.useCallback(() => {
@@ -242,6 +258,7 @@ export const MasterPageDialog = ({
     }
     if (validationError !== null) return;
 
+    const submitted = styleDraft.toSubmittedStyles();
     onSubmit({
       prefix: trimmedPrefix,
       name: trimmedName,
@@ -262,8 +279,9 @@ export const MasterPageDialog = ({
         gap: form.gap,
       },
       syncConnectedPages,
-      textStyle,
-      paragraphStyle,
+      styleName: submitted.styleName,
+      textStyle: submitted.textStyle,
+      paragraphStyle: submitted.paragraphStyle,
     });
     onOpenChange(false);
   }, [
@@ -274,8 +292,7 @@ export const MasterPageDialog = ({
     pageCount,
     form,
     syncConnectedPages,
-    textStyle,
-    paragraphStyle,
+    styleDraft,
     onSubmit,
     onOpenChange,
   ]);
@@ -292,7 +309,7 @@ export const MasterPageDialog = ({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid grid-cols-[2fr_3fr] gap-6 py-2">
+        <div className={`grid ${activeTab === 'style' ? 'grid-cols-[3fr_2fr]' : 'grid-cols-[2fr_3fr]'} gap-6 py-2`}>
           <div className="flex flex-col gap-3">
             <Tabs value={activeTab} onValueChange={setActiveTab} className="flex flex-col">
               <TabsList>
@@ -380,18 +397,32 @@ export const MasterPageDialog = ({
               </TabsContent>
 
               <TabsContent value="style" className="flex flex-col gap-4">
-                <TextStylePanel
-                  textStyle={textStyle}
-                  paragraphStyle={paragraphStyle}
-                  onTextStyleChange={(patch) => setTextStyle((prev) => ({ ...prev, ...patch }))}
-                  onParagraphStyleChange={(patch) => setParagraphStyle((prev) => ({ ...prev, ...patch }))}
+                <TextStyleCategoryEditor
+                  textStyle={styleDraft.textStyle}
+                  paragraphStyle={styleDraft.paragraphStyle}
+                  onTextStyleChange={styleDraft.patchTextStyle}
+                  onParagraphStyleChange={styleDraft.patchParagraphStyle}
                   fontOptions={fontOptions}
                   colorOptions={colorOptions}
-                  decorationSeed={{
-                    underline: textStyle.underline,
-                    breakline: textStyle.breakline,
-                    outline: textStyle.outline,
-                  }}
+                  allowUnset={styleDraft.styleName !== undefined}
+                  {...(resolvedNamedStyle !== null && {
+                    inheritedTextStyle: resolvedNamedStyle.textStyle,
+                    inheritedParagraphStyle: resolvedNamedStyle.paragraphStyle,
+                  })}
+                  headerSlot={
+                    styleOptions.length > 0 || styleDraft.styleName !== undefined ? (
+                      <NamedStyleSelector
+                        label="기본 문단 스타일"
+                        options={styleOptions}
+                        styleName={styleDraft.styleName ?? null}
+                        override={styleDraft.hasOverrides}
+                        showActionsMenu={styleDraft.hasOverrides}
+                        onClearOverrides={styleDraft.clearOverrides}
+                        onStyleNameChange={(name) => styleDraft.setStyleName(name ?? undefined)}
+                        testIdPrefix="master-page-named-style"
+                      />
+                    ) : undefined
+                  }
                 />
               </TabsContent>
             </Tabs>
@@ -412,7 +443,14 @@ export const MasterPageDialog = ({
           <PageAddPreview
             previewPageData={previewPageData}
             isTextPreview={activeTab === 'style'}
-            textPreviewData={textPreviewData}
+            textPreviewProps={{
+              textStyle: styleDraft.textStyle,
+              paragraphStyle: styleDraft.paragraphStyle,
+              styleName: styleDraft.styleName,
+              styles: docResources.styles,
+              colors: docResources.colors,
+              idPrefix: 'master-page-text-preview',
+            }}
             editableWidth={editableWidth}
             columnCount={form.columnCount}
             totalUsedWidth={totalUsedWidth}

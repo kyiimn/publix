@@ -10,7 +10,7 @@
  */
 import type { LayoutGuideSection } from '@publix/dto';
 import type { CompanyUnitConfig } from './units';
-import type { ColorOption, FontOption } from '../components/text-style/text-style-panel';
+import type { ColorOption, FontOption } from '../components/text-style/text-style';
 import type { RibbonStylePresetOption } from '../components/ribbon';
 
 /**

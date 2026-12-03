@@ -15,7 +15,7 @@
 | `src/components/page/page-focus.ts` | 면 번호 단일 수렴점 — `toPageListItems`(유효 번호)·`collectCrossPageInvolvedPageIds`(걸침 경고 집합)·`buildPageStripRows`/`buildPageSpreadGroups`(스트립·마운트 그룹) |
 | `src/components/page/page-edit-ops.ts` | 순수 데이터 연산 — `insertPage`·`reorderPageAsAuto`·`nullInvalidPageNumbers`(무효 번호 null 처리)·`setPageNumber`(단일 번호 수정). DOM 비의존 |
 | `src/components/pane/page-pane.tsx` | 스트립 패널 — 셀 렌더(실제 종횡비·ghost)·클릭/더블클릭·단일 드래그 상태머신·우클릭 컨텍스트 메뉴(추가/삭제/번호 수정) |
-| `src/components/dialog/page-add-dialog.tsx` (+ `page-add-form`·`page-add-preview`·`page-add-spec`·`use-page-style-options`) | 페이지 추가 사양 다이얼로그 — 면번호·용지 규격(`paper-size.ts` 프리셋)·여백·단·스타일 + `role="viewer"` 미리보기 |
+| `src/components/dialog/page-add-dialog.tsx` (+ `page-add-form`·`page-add-preview`·`page-add-spec`·`use-page-style-options`) | 페이지 추가 사양 다이얼로그 — 면번호·용지 규격(`paper-size.ts` 프리셋)·여백·단·기본 문단 스타일(`styleName` + `TextStyleCategoryEditor`) + `role="viewer"` / `TextStylePreviewBox` 미리보기 |
 | `src/components/dialog/page-number-single-dialog.tsx` | 단일 페이지 면 번호 수정 — 해당 페이지만 수정, 앞쪽 번호·양의 정수 위반은 사전 차단 |
 | `src/components/dialog/page-remove-confirm.tsx` | 제거 확인 — 걸침 경고 문구 포함 |
 | `src/components/frame/paper-size.ts` | `PAPER_SIZE_PRESETS`·`findPresetName`(호스트 admin page-struct-dialog도 공유 export 소비) |
@@ -84,6 +84,12 @@ auto 페이지를 explicit 페이지 사이에 삽입·드래그하거나, 역�
 
 - `LayoutEditorFeatures.bleed?: boolean` — `DEFAULT_FEATURES.bleed=true`(개발 중 CTS 포함 노출) · `DTP_PROFILE.bleed=true` · `NEWSPAPER_PROFILE.bleed=false`(CTS 오프셋 기반).
 - **조건부 렌더링만**(CSS 숨김 금지), 판정은 `useEditorFeatures()` 단일 소스. 데이터는 게이트하지 않는다 — `features.bleed === false`여도 이미 기록된 bleed의 열람·렌더·인쇄는 그대로 동작.
+
+## 페이지·문서 기본 스타일 (`styleName` + 공용 스타일 UI)
+
+- 문서(`DocumentData.styleName`) 및 페이지(`PageData.styleName`, 마스터 슬롯 포함) 기본 명명 문단 스타일을 지원한다(`packages/layout-element/docs/NAMED_STYLE.md` 참조).
+- `page-setting-dialog.tsx`·`page-add-dialog.tsx`·`master-page-dialog.tsx`·`document-spec-dialog.tsx`의 스타일 탭은 모두 공용 `useStyleDraftState` + `TextStyleCategoryEditor` + `NamedStyleSelector` + `TextStylePreviewBox`로 통합되었다.
+- `styleName` 지정 시 `resolveNamedStyle` 해석값이 `inheritedTextStyle`/`inheritedParagraphStyle`로 전달되며, 로컬 수정 사항만 오버라이드로 저장되고 `오버라이드 지우기`로 명명 스타일 원본으로 복원할 수 있다.
 
 ## 금지 사항
 

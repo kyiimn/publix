@@ -49,9 +49,9 @@ function BriefingRow({ label, value }: BriefingRowProps): React.ReactElement {
 
 export type CombinedStyle = Partial<TextStyle> & Partial<ParagraphStyle>;
 
-interface TextStyleBriefingProps {
+type TextStyleBriefingProps = {
   textStyle: CombinedStyle;
-}
+};
 
 /**
  * 텍스트/문단 스타일 데이터를 사람이 읽을 수 있는 요약 표로 렌더링한다.

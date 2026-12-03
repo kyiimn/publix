@@ -20,11 +20,15 @@ export const textStyleTypeSchema = z.enum(["PARAGRAPH", "CHARACTER"]);
 export type TextStyleType = z.infer<typeof textStyleTypeSchema>;
 
 export const textStylePresetDataSchema = z.object({
+  basedOn: z.string().min(1).optional(),
+  nextStyle: z.string().min(1).optional(),
   textStyle: textStyleSchema.optional().default({}),
   paragraphStyle: paragraphStyleSchema.optional().default({}),
 });
 
 export const updateTextStylePresetDataSchema = z.object({
+  basedOn: z.string().min(1).optional(),
+  nextStyle: z.string().min(1).optional(),
   textStyle: textStyleSchema.optional(),
   paragraphStyle: paragraphStyleSchema.optional(),
 }).strict();
@@ -55,11 +59,26 @@ export const createTextStylePresetSchema = z.object({
       message: "Character style cannot have paragraphStyle",
     });
   }
+  if (val.styleType === "CHARACTER" && val.data.nextStyle !== undefined) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["data", "nextStyle"],
+      message: "Character style cannot have nextStyle",
+    });
+  }
 }).transform((val) => ({
   ...val,
   data: val.styleType === "CHARACTER"
-    ? { textStyle: val.data.textStyle ?? {} }
-    : { textStyle: val.data.textStyle ?? {}, paragraphStyle: val.data.paragraphStyle ?? {} },
+    ? {
+        ...(val.data.basedOn !== undefined && { basedOn: val.data.basedOn }),
+        textStyle: val.data.textStyle ?? {},
+      }
+    : {
+        ...(val.data.basedOn !== undefined && { basedOn: val.data.basedOn }),
+        ...(val.data.nextStyle !== undefined && { nextStyle: val.data.nextStyle }),
+        textStyle: val.data.textStyle ?? {},
+        paragraphStyle: val.data.paragraphStyle ?? {},
+      },
 }));
 
 /**

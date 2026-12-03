@@ -5,13 +5,11 @@ import { z } from 'zod';
 import {
   columns,
   TextStylePresetEditor,
-  disassembleStyleToEntries,
-  assembleStyleFromEntries,
   type TextStylePresetEditorForm,
   type TextStylePresetEditorMode,
-  type StyleEntry,
 } from '@/components/text-style-preset';
-import type { FontOption, ColorOption } from '@publix/layout-editor';
+import { sanitizePartialStyle, type FontOption, type ColorOption } from '@publix/layout-editor';
+import type { ParagraphStyle, TextStyle } from 'layout-element/react';
 import type { TextStylePresetResponse, TextStylePresetListResponse, MediaListResponse } from '@publix/cts-dto';
 import { fetchApi, ApiError, buildQueryString, createLogger } from '@publix/core';
 import {
@@ -69,11 +67,11 @@ const createEmptyForm = (): TextStylePresetEditorForm => ({
   name: '',
   sort: 0,
   isUse: true,
-  entries: [],
+  basedOn: undefined,
+  nextStyle: undefined,
+  textStyle: {},
+  paragraphStyle: {},
 });
-
-const toEntries = (preset: TextStylePresetResponse): StyleEntry[] =>
-  disassembleStyleToEntries(preset.data.textStyle ?? {}, preset.data.paragraphStyle ?? {});
 
 function TextStylePresetPage(): React.ReactElement {
   useSaveRouteSearch();
@@ -99,6 +97,7 @@ function TextStylePresetPage(): React.ReactElement {
   const [submitting, setSubmitting] = React.useState(false);
   const [fontOptions, setFontOptions] = React.useState<FontOption[]>([]);
   const [colorOptions, setColorOptions] = React.useState<ColorOption[]>([]);
+  const [mediaPresets, setMediaPresets] = React.useState<TextStylePresetResponse[]>([]);
   // 폼에 표시되는 매체 — create 모드에서 사용자가 Select로 선택, view/edit는 프리셋의 mediaUid
   const [formMediaUid, setFormMediaUid] = React.useState<string>('');
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
@@ -139,7 +138,7 @@ function TextStylePresetPage(): React.ReactElement {
     onDebouncedChange: (debouncedValue) => {
       void navigate({
         to: '/admin/text-style-preset',
-        search: { mediaUid, search: debouncedValue, page: 1, limit, isUse },
+        search: { mediaUid, styleType, search: debouncedValue, page: 1, limit, isUse },
       });
     },
   });
@@ -177,6 +176,25 @@ function TextStylePresetPage(): React.ReactElement {
   React.useEffect(() => {
     void refreshData();
   }, [refreshData]);
+
+  React.useEffect(() => {
+    if (!formMediaUid) {
+      setMediaPresets([]);
+      return;
+    }
+    let cancelled = false;
+    const qs = buildQueryString({ mediaUid: formMediaUid, limit: 100 });
+    void fetchApi<TextStylePresetListResponse>(`/admin/text-style-preset${qs}`)
+      .then((res) => {
+        if (!cancelled && res) setMediaPresets(res.items);
+      })
+      .catch(() => {
+        if (!cancelled) setMediaPresets([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [formMediaUid, data]);
 
   const pageCount = Math.ceil(data.total / limit);
 
@@ -219,7 +237,10 @@ function TextStylePresetPage(): React.ReactElement {
       name: preset.name,
       sort: preset.sort,
       isUse: preset.isUse,
-      entries: toEntries(preset),
+      basedOn: preset.data.basedOn,
+      nextStyle: preset.data.nextStyle,
+      textStyle: (preset.data.textStyle ?? {}) as Partial<TextStyle>,
+      paragraphStyle: (preset.data.paragraphStyle ?? {}) as Partial<ParagraphStyle>,
     });
     setFieldErrors({});
     setFormError(null);
@@ -248,7 +269,10 @@ function TextStylePresetPage(): React.ReactElement {
         name: fresh.name,
         sort: fresh.sort,
         isUse: fresh.isUse,
-        entries: toEntries(fresh),
+        basedOn: fresh.data.basedOn,
+        nextStyle: fresh.data.nextStyle,
+        textStyle: (fresh.data.textStyle ?? {}) as Partial<TextStyle>,
+        paragraphStyle: (fresh.data.paragraphStyle ?? {}) as Partial<ParagraphStyle>,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : '스타일을 불러올 수 없습니다.';
@@ -275,8 +299,16 @@ function TextStylePresetPage(): React.ReactElement {
   }, []);
 
   const handleSubmit = React.useCallback(async (): Promise<void> => {
-    if (form.entries.length < 1) {
-      setFieldErrors({ entries: ['최소 1개의 스타일 항목이 필요합니다'] });
+    const cleanTextStyle = sanitizePartialStyle(form.textStyle as Record<string, unknown>) ?? {};
+    const cleanParagraphStyle = form.styleType === 'CHARACTER'
+      ? {}
+      : (sanitizePartialStyle(form.paragraphStyle as Record<string, unknown>) ?? {});
+    if (
+      Object.keys(cleanTextStyle).length === 0 &&
+      Object.keys(cleanParagraphStyle).length === 0 &&
+      !form.basedOn
+    ) {
+      setFieldErrors({ entries: ['최소 1개의 스타일 속성 또는 기준 스타일이 필요합니다'] });
       return;
     }
     if (form.name.trim() === '') {
@@ -295,10 +327,17 @@ function TextStylePresetPage(): React.ReactElement {
     setFormError(null);
     setSubmitting(true);
     try {
-      const { textStyle, paragraphStyle } = assembleStyleFromEntries(form.entries);
       const payloadData = form.styleType === 'CHARACTER'
-        ? { textStyle }
-        : { textStyle, paragraphStyle };
+        ? {
+            ...(form.basedOn !== undefined && { basedOn: form.basedOn }),
+            textStyle: cleanTextStyle,
+          }
+        : {
+            ...(form.basedOn !== undefined && { basedOn: form.basedOn }),
+            ...(form.nextStyle !== undefined && { nextStyle: form.nextStyle }),
+            textStyle: cleanTextStyle,
+            paragraphStyle: cleanParagraphStyle,
+          };
       if (mode === 'create') {
         await fetchApi<TextStylePresetResponse>('/admin/text-style-preset', {
           method: 'POST',
@@ -465,6 +504,7 @@ function TextStylePresetPage(): React.ReactElement {
               mediaUid={formMediaUid}
               medias={medias}
               onMediaChange={handleFormMediaChange}
+              allPresets={mediaPresets.length > 0 ? mediaPresets : data.items}
               submitting={submitting}
               fieldErrors={fieldErrors}
               formError={formError}

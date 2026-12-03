@@ -14,9 +14,12 @@ import {
   TabsList,
   TabsTrigger,
 } from '@publix/ui';
-import type { ParagraphStyle, TextStyle } from 'layout-element/react';
+import { resolveNamedStyle, type ParagraphStyle, type TextStyle } from 'layout-element/react';
+import { useDocumentResources } from '../../contexts';
 import { ColumnSettingPanel } from '../frame/column-setting-panel';
-import { TextStylePanel, type ColorOption, type FontOption } from '../text-style/text-style-panel';
+import { NamedStyleSelector } from '../text-style/named-style-selector';
+import { TextStyleCategoryEditor } from '../text-style/text-style-category-editor';
+import type { ColorOption, FontOption } from '../text-style/text-style';
 
 /** 페이지 추가 폼의 편집 상태. `columns` 배열은 단 수와 별도로 보존된다. */
 export type PageAddFormValues = {
@@ -49,6 +52,10 @@ export type PageAddFormProps = {
   onColumnWidthChange: (index: number, width: number) => void;
   textStyle: TextStyle;
   paragraphStyle: ParagraphStyle;
+  styleName?: string | undefined;
+  styleOverride?: boolean;
+  onClearStyleOverrides?: () => void;
+  onStyleNameChange?: (name: string | null) => void;
   onTextStyleChange: (patch: Partial<TextStyle>) => void;
   onParagraphStyleChange: (patch: Partial<ParagraphStyle>) => void;
   fontOptions: FontOption[];
@@ -79,6 +86,10 @@ export const PageAddForm = ({
   onColumnWidthChange,
   textStyle,
   paragraphStyle,
+  styleName,
+  styleOverride = false,
+  onClearStyleOverrides,
+  onStyleNameChange,
   onTextStyleChange,
   onParagraphStyleChange,
   fontOptions,
@@ -88,6 +99,20 @@ export const PageAddForm = ({
   activeTab,
   onActiveTabChange,
 }: PageAddFormProps): React.ReactElement => {
+  const docResources = useDocumentResources();
+  const styleOptions = React.useMemo(
+    () =>
+      [...docResources.styles]
+        .filter((s) => s.type !== 'character')
+        .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || a.name.localeCompare(b.name))
+        .map((s) => ({ value: s.name, label: s.name })),
+    [docResources.styles],
+  );
+  const resolvedNamedStyle = React.useMemo(() => {
+    if (!styleName) return null;
+    return resolveNamedStyle(styleName, docResources.styles, 'paragraph');
+  }, [styleName, docResources.styles]);
+
   return (
     <Tabs
       {...(activeTab !== undefined ? { value: activeTab } : { defaultValue: 'basic' })}
@@ -148,18 +173,32 @@ export const PageAddForm = ({
       </TabsContent>
 
       <TabsContent value="style" className="flex flex-col gap-4">
-        <TextStylePanel
+        <TextStyleCategoryEditor
           textStyle={textStyle}
           paragraphStyle={paragraphStyle}
           onTextStyleChange={onTextStyleChange}
           onParagraphStyleChange={onParagraphStyleChange}
           fontOptions={fontOptions}
           colorOptions={colorOptions}
-          decorationSeed={{
-            underline: textStyle.underline,
-            breakline: textStyle.breakline,
-            outline: textStyle.outline,
-          }}
+          allowUnset={styleName !== undefined}
+          {...(resolvedNamedStyle !== null && {
+            inheritedTextStyle: resolvedNamedStyle.textStyle,
+            inheritedParagraphStyle: resolvedNamedStyle.paragraphStyle,
+          })}
+          headerSlot={
+            onStyleNameChange !== undefined && (styleOptions.length > 0 || styleName !== undefined) ? (
+              <NamedStyleSelector
+                label="기본 문단 스타일"
+                options={styleOptions}
+                styleName={styleName ?? null}
+                override={styleOverride}
+                showActionsMenu={styleOverride}
+                {...(onClearStyleOverrides !== undefined && { onClearOverrides: onClearStyleOverrides })}
+                onStyleNameChange={onStyleNameChange}
+                testIdPrefix="page-add-named-style"
+              />
+            ) : undefined
+          }
         />
       </TabsContent>
     </Tabs>

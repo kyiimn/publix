@@ -33,15 +33,16 @@ import {
   type ParagraphStyle,
   type TextStyle,
 } from 'layout-element/react';
+import { useDocumentResources } from '../../contexts';
 import { useEditorFeatures } from '../features/features-context';
 import { computeEditableWidth, computeEqualColumnWidths, padColumnWidths } from '../frame/column-setting';
 import { DEFAULT_PARAGRAPH_STYLE_SETTING, DEFAULT_TEXT_STYLE_SETTING } from '../text-style/text-style';
+import { useStyleDraftState } from '../text-style/use-style-draft-state';
 import { PageAddForm, type PageAddFormValues } from './page-add-form';
 import { PageAddPreview } from './page-add-preview';
 import {
   buildPageAddPreviewData,
   buildPageAddSpec,
-  buildTextStylePreviewData,
   computeTotalUsedWidth,
   createInitialValues,
   getPageAddValidationError,
@@ -93,6 +94,7 @@ export type PageAddSpec = {
   gap: number;
   paragraphStyle: ParagraphStyle;
   textStyle: TextStyle;
+  styleName?: string;
   masterId?: string;
 };
 
@@ -112,6 +114,7 @@ export type PageAddDefaults = {
   gap: number;
   paragraphStyle: ParagraphStyle;
   textStyle: TextStyle;
+  styleName?: string;
   masterId?: string;
 };
 
@@ -163,14 +166,13 @@ export const PageAddDialog = ({
   const { masterPages: masterPagesEnabled } = useEditorFeatures();
   const [selectedMasterId, setSelectedMasterId] = React.useState<string>('__none__');
   const [form, setForm] = React.useState<PageAddFormValues>(() => createInitialValues(defaults));
-  const [textStyle, setTextStyle] = React.useState<TextStyle>(() => ({
-    ...DEFAULT_TEXT_STYLE_SETTING,
-    ...defaults.textStyle,
-  }));
-  const [paragraphStyle, setParagraphStyle] = React.useState<ParagraphStyle>(() => ({
-    ...DEFAULT_PARAGRAPH_STYLE_SETTING,
-    ...defaults.paragraphStyle,
-  }));
+  const styleDraft = useStyleDraftState({
+    initial: {
+      styleName: defaults.styleName,
+      textStyle: defaults.styleName !== undefined ? (defaults.textStyle ?? {}) : { ...DEFAULT_TEXT_STYLE_SETTING, ...defaults.textStyle },
+      paragraphStyle: defaults.styleName !== undefined ? (defaults.paragraphStyle ?? {}) : { ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...defaults.paragraphStyle },
+    },
+  });
   const [activeTab, setActiveTab] = React.useState<string>('basic');
 
   const { fontOptions, colorOptions } = usePageStyleOptions(open);
@@ -210,10 +212,10 @@ export const PageAddDialog = ({
     const colWidths = Array.isArray(slot.columns)
       ? slot.columns
       : computeEqualColumnWidths(
-          computeEditableWidth(slot.width, padLeft, padRight),
-          Math.max(1, slot.columns),
-          Array.isArray(slot.gap) ? (slot.gap[0] ?? 0) : slot.gap,
-        );
+        computeEditableWidth(slot.width, padLeft, padRight),
+        Math.max(1, slot.columns),
+        Array.isArray(slot.gap) ? (slot.gap[0] ?? 0) : slot.gap,
+      );
     setForm((prev) => ({
       ...prev,
       width: slot.width,
@@ -230,13 +232,20 @@ export const PageAddDialog = ({
       columnCount: colWidths.length,
       columnWidths: colWidths,
     }));
-    if (slot.textStyle) {
-      setTextStyle({ ...DEFAULT_TEXT_STYLE_SETTING, ...slot.textStyle });
+    if (slot.styleName !== undefined) {
+      styleDraft.reset({
+        styleName: slot.styleName,
+        textStyle: slot.textStyle ?? {},
+        paragraphStyle: slot.paragraphStyle ?? {},
+      });
+    } else {
+      styleDraft.reset({
+        styleName: undefined,
+        textStyle: { ...DEFAULT_TEXT_STYLE_SETTING, ...slot.textStyle },
+        paragraphStyle: { ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...slot.paragraphStyle },
+      });
     }
-    if (slot.paragraphStyle) {
-      setParagraphStyle({ ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...slot.paragraphStyle });
-    }
-  }, [masters, insertedSlotInfo.slotPos, spreadPages]);
+  }, [masters, insertedSlotInfo.slotPos, spreadPages, styleDraft.reset]);
 
   const applyDefaultFacingMargins = React.useCallback((side: FacingSide) => {
     const phys = resolveDefaultSlotMargins(defaultsRef.current, side);
@@ -296,8 +305,11 @@ export const PageAddDialog = ({
     });
     prevSlotPosRef.current = initSlot.slotPos;
     setForm(createInitialValues(next));
-    setTextStyle({ ...DEFAULT_TEXT_STYLE_SETTING, ...next.textStyle });
-    setParagraphStyle({ ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...next.paragraphStyle });
+    styleDraft.reset({
+      styleName: next.styleName,
+      textStyle: next.styleName !== undefined ? (next.textStyle ?? {}) : { ...DEFAULT_TEXT_STYLE_SETTING, ...next.textStyle },
+      paragraphStyle: next.styleName !== undefined ? (next.paragraphStyle ?? {}) : { ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...next.paragraphStyle },
+    });
     setActiveTab('basic');
     if (masterPagesEnabled && masters && masters.length > 0) {
       const initialMaster = (defaultMasterId ? masters.find((m) => m.id === defaultMasterId) : undefined) ?? masters[0]!;
@@ -310,26 +322,22 @@ export const PageAddDialog = ({
   }, [open, masterPagesEnabled, masters, defaultMasterId]);
 
   React.useEffect(() => {
-    if (!open) return;
+    if (!open || styleDraft.styleName !== undefined) return;
     const firstFont = fontOptions[0];
     if (firstFont === undefined) return;
-    setTextStyle((prev) => (
-      prev.fontFamily && fontOptions.some((font) => font.name === prev.fontFamily)
-        ? prev
-        : { ...prev, fontFamily: firstFont.name }
-    ));
-  }, [open, fontOptions]);
+    if (!styleDraft.textStyle.fontFamily || !fontOptions.some((font) => font.name === styleDraft.textStyle.fontFamily)) {
+      styleDraft.patchTextStyle({ fontFamily: firstFont.name });
+    }
+  }, [open, fontOptions, styleDraft.styleName, styleDraft.textStyle.fontFamily, styleDraft.patchTextStyle]);
 
   React.useEffect(() => {
-    if (!open) return;
+    if (!open || styleDraft.styleName !== undefined) return;
     const firstColor = colorOptions[0];
     if (firstColor === undefined) return;
-    setTextStyle((prev) => (
-      prev.color && colorOptions.some((color) => color.name === prev.color)
-        ? prev
-        : { ...prev, color: firstColor.name }
-    ));
-  }, [open, colorOptions]);
+    if (!styleDraft.textStyle.color || !colorOptions.some((color) => color.name === styleDraft.textStyle.color)) {
+      styleDraft.patchTextStyle({ color: firstColor.name });
+    }
+  }, [open, colorOptions, styleDraft.styleName, styleDraft.textStyle.color, styleDraft.patchTextStyle]);
 
   /** 폼 패치. 폭/여백이 바뀌면 단 너비를 새 편집 가능 폭에 맞춰 균등 재분배한다. */
   const patchForm = React.useCallback((patch: Partial<PageAddFormValues>) => {
@@ -379,16 +387,13 @@ export const PageAddDialog = ({
     });
   }, []);
 
+  const docResources = useDocumentResources();
   const totalUsedWidth = computeTotalUsedWidth(form);
   const pageNumberError = getPageNumberError(form);
   const validationError = getPageAddValidationError(form, editableWidth, totalUsedWidth);
   const previewPageData = React.useMemo(
-    () => buildPageAddPreviewData(form, textStyle, paragraphStyle),
-    [form, textStyle, paragraphStyle],
-  );
-  const textPreviewData = React.useMemo(
-    () => buildTextStylePreviewData(textStyle, paragraphStyle, 'page-add-text-preview'),
-    [textStyle, paragraphStyle],
+    () => buildPageAddPreviewData(form, styleDraft.textStyle as TextStyle, styleDraft.paragraphStyle as ParagraphStyle),
+    [form, styleDraft.textStyle, styleDraft.paragraphStyle],
   );
 
   const handleMasterSelect = React.useCallback((masterId: string | null) => {
@@ -403,13 +408,15 @@ export const PageAddDialog = ({
 
   const handleConfirm = React.useCallback(() => {
     if (validationError !== null) return;
-    const spec = buildPageAddSpec(form, textStyle, paragraphStyle);
+    const submitted = styleDraft.toSubmittedStyles();
+    const spec = buildPageAddSpec(form, submitted.textStyle, submitted.paragraphStyle);
     onSubmit({
       ...spec,
+      ...(submitted.styleName !== null && { styleName: submitted.styleName }),
       ...(masterPagesEnabled && selectedMasterId !== '__none__' && { masterId: selectedMasterId }),
     });
     onOpenChange(false);
-  }, [validationError, form, paragraphStyle, textStyle, masterPagesEnabled, selectedMasterId, onSubmit, onOpenChange]);
+  }, [validationError, form, styleDraft, masterPagesEnabled, selectedMasterId, onSubmit, onOpenChange]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -427,10 +434,14 @@ export const PageAddDialog = ({
             onColumnCountChange={handleColumnCountChange}
             onGapChange={handleGapChange}
             onColumnWidthChange={handleColumnWidthChange}
-            textStyle={textStyle}
-            paragraphStyle={paragraphStyle}
-            onTextStyleChange={(patch) => setTextStyle((prev) => ({ ...prev, ...patch }))}
-            onParagraphStyleChange={(patch) => setParagraphStyle((prev) => ({ ...prev, ...patch }))}
+            textStyle={styleDraft.textStyle as TextStyle}
+            paragraphStyle={styleDraft.paragraphStyle as ParagraphStyle}
+            styleName={styleDraft.styleName}
+            styleOverride={styleDraft.hasOverrides}
+            onClearStyleOverrides={styleDraft.clearOverrides}
+            onStyleNameChange={(name) => styleDraft.setStyleName(name ?? undefined)}
+            onTextStyleChange={styleDraft.patchTextStyle}
+            onParagraphStyleChange={styleDraft.patchParagraphStyle}
             fontOptions={fontOptions}
             colorOptions={colorOptions}
             pageNumberError={pageNumberError}
@@ -446,9 +457,9 @@ export const PageAddDialog = ({
                         {selectedMasterId === '__none__'
                           ? '[없음]'
                           : (() => {
-                              const found = (masters ?? []).find((m) => m.id === selectedMasterId);
-                              return found ? `${found.prefix}-${found.name}` : '[없음]';
-                            })()}
+                            const found = (masters ?? []).find((m) => m.id === selectedMasterId);
+                            return found ? `${found.prefix}-${found.name}` : '[없음]';
+                          })()}
                       </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
@@ -468,7 +479,14 @@ export const PageAddDialog = ({
           <PageAddPreview
             previewPageData={previewPageData}
             isTextPreview={activeTab === 'style'}
-            textPreviewData={textPreviewData}
+            textPreviewProps={{
+              textStyle: styleDraft.textStyle,
+              paragraphStyle: styleDraft.paragraphStyle,
+              styleName: styleDraft.styleName,
+              styles: docResources.styles,
+              colors: docResources.colors,
+              idPrefix: 'page-add-text-preview',
+            }}
             editableWidth={editableWidth}
             columnCount={form.columnCount}
             totalUsedWidth={totalUsedWidth}

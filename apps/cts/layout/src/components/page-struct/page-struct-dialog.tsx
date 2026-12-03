@@ -1,6 +1,14 @@
 import * as React from 'react';
 import { z } from 'zod';
-import type { PageStructResponse, MediaResponse, FontInfoListResponse, ColorInfoListResponse } from '@publix/cts-dto';
+import {
+  textStyleSchema,
+  paragraphStyleSchema,
+  type PageStructResponse,
+  type MediaResponse,
+  type FontInfoListResponse,
+  type ColorInfoListResponse,
+  type TextStylePresetListResponse,
+} from '@publix/cts-dto';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -36,32 +44,29 @@ import {
   LayoutEditor,
   TextStyleSetting,
   ParagraphStyleSetting,
+  DEFAULT_PREVIEW_TEXT,
   DEFAULT_TEXT_STYLE_SETTING,
   DEFAULT_PARAGRAPH_STYLE_SETTING,
-  clampFontWeight,
-  TextStylePanel,
+  TextStyleCategoryEditor,
+  NamedStyleSelector,
+  useStyleDraftState,
+  sanitizePartialStyle,
   ColumnSettingPanel,
   computeEqualColumnWidths,
   padColumnWidths,
   computeEditableWidth,
+  type FontOption,
+  type ColorOption,
 } from '@publix/layout-editor';
 import { PAPER_SIZE_PRESETS, CUSTOM_PRESET_VALUE, findPresetName } from '@publix/layout-editor';
-import { normalizeDocumentData } from 'layout-element/react';
+import { normalizeDocumentData, resolveNamedStyle } from 'layout-element/react';
 import type {
   DocumentData,
+  NamedStyleDefinition,
   TextStyle,
   ParagraphStyle,
-  LineGapMode,
-  TextAlign,
-  VerticalAlign,
-  HangingPunctuationConfig,
 } from 'layout-element/react';
 import { useSelectDefault } from '@publix/ui';
-
-type FontOption = { name: string };
-type ColorOption = { name: string; cyan: number; magenta: number; yellow: number; black: number };
-
-const PREVIEW_TEXT = '과실이 대중을 오직 황금시대다. 뜨고. 굳세게 대한 그들의 불어 그와 오직 봄바람이다. 가치를 그림자는 그들의 이상을 풍부하게 할지라도 바이며, 실현에 황금시대를 할지니. 인생에 노년에게서 구하기 칼이다. 용기가 곧 주며. 것이다.\n관현악이며, 방황하였으며. 날카로우나 없는 그러므로 봄바람이다. 것이다. 곧 너의 가지에 넣는 품에 튼튼하며. 타오르고 미묘한 새 불어 것이다.';
 
 const pageStructFormSchema = z.object({
   mediaUid: z.string().uuid('매체를 선택하세요'),
@@ -76,31 +81,14 @@ const pageStructFormSchema = z.object({
   isUse: z.boolean(),
   columns: z.array(z.number()).min(1, '최소 1개의 단이 필요합니다'),
   gap: z.number().min(0, '0 이상의 값을 입력하세요'),
-  textStyle: z.object({
-    color: z.string().optional(),
-    fontFamily: z.string().optional(),
-    fontWeight: z.number().optional(),
-    fontStyle: z.enum(['normal', 'italic']).optional(),
-    fontSize: z.number().positive().optional(),
-    letterSpacing: z.number().optional(),
-    widthRatio: z.number().positive().optional(),
-    spaceRatio: z.number().positive().optional(),
-  }).optional().default({}),
-  paragraphStyle: z.object({
-    lineGap: z.number().positive().optional(),
-    verticalAlign: z.enum(['top', 'center', 'bottom']).optional(),
-    textAlign: z.enum(['left', 'right', 'center', 'justify']).optional(),
-    spaceBefore: z.number().min(0).optional(),
-    spaceAfter: z.number().min(0).optional(),
-    leftIndent: z.number().min(0).optional(),
-    rightIndent: z.number().min(0).optional(),
-    firstLineIndent: z.number().optional(),
-  }).optional().default({}),
+  styleName: z.string().optional(),
+  textStyle: textStyleSchema.optional().default({}),
+  paragraphStyle: paragraphStyleSchema.optional().default({}),
 });
 
 export type PageStructFormData = z.infer<typeof pageStructFormSchema>;
 
-interface PageStructDialogProps {
+type PageStructDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
@@ -110,7 +98,7 @@ interface PageStructDialogProps {
   onLoadMediaList: () => Promise<MediaResponse[]>;
   onSubmit: (data: PageStructFormData, textStyle: TextStyleSetting, paragraphStyle: ParagraphStyleSetting, isEdit: boolean, pageStructUid?: string) => Promise<void>;
   onDelete: (pageStructUid: string) => Promise<void>;
-}
+};
 
 export function PageStructDialog({
   open,
@@ -158,41 +146,63 @@ export function PageStructDialog({
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
+  const [presetStyles, setPresetStyles] = React.useState<NamedStyleDefinition[]>([]);
 
-  const [tsFontFamily, setTsFontFamily] = React.useState(DEFAULT_TEXT_STYLE_SETTING.fontFamily);
-  const [tsFontWeight, setTsFontWeight] = React.useState<number>(DEFAULT_TEXT_STYLE_SETTING.fontWeight);
-  const [tsFontSize, setTsFontSize] = React.useState<number>(DEFAULT_TEXT_STYLE_SETTING.fontSize);
-  const [tsFontStyle, setTsFontStyle] = React.useState<string>(DEFAULT_TEXT_STYLE_SETTING.fontStyle);
-  const [tsColor, setTsColor] = React.useState(DEFAULT_TEXT_STYLE_SETTING.color);
-  const [tsLetterSpacing, setTsLetterSpacing] = React.useState<number>(DEFAULT_TEXT_STYLE_SETTING.letterSpacing * 100);
-  const [tsWidthRatio, setTsWidthRatio] = React.useState<number>(DEFAULT_TEXT_STYLE_SETTING.widthRatio * 100);
-  const [tsSpaceRatio, setTsSpaceRatio] = React.useState<number>(DEFAULT_TEXT_STYLE_SETTING.spaceRatio * 100);
-  const [tsUnderline, setTsUnderline] = React.useState<boolean | undefined>(DEFAULT_TEXT_STYLE_SETTING.underline);
-  const [tsUnderlineColor, setTsUnderlineColor] = React.useState<string>(DEFAULT_TEXT_STYLE_SETTING.underlineColor);
-  const [tsBreakline, setTsBreakline] = React.useState<boolean | undefined>(DEFAULT_TEXT_STYLE_SETTING.breakline);
-  const [tsBreaklineColor, setTsBreaklineColor] = React.useState<string>(DEFAULT_TEXT_STYLE_SETTING.breaklineColor);
-  const [tsOutline, setTsOutline] = React.useState<number | undefined>(DEFAULT_TEXT_STYLE_SETTING.outline);
-  const [tsOutlineColor, setTsOutlineColor] = React.useState<string>(DEFAULT_TEXT_STYLE_SETTING.outlineColor);
-
-  // lineGap/lineGapMode — 엔진 저장값 쌍으로 보존 (단위 변환은 TextStylePanel이 담당)
-  const [psLineGap, setPsLineGap] = React.useState<number>(DEFAULT_PARAGRAPH_STYLE_SETTING.lineGap);
-  const [psLineGapMode, setPsLineGapMode] = React.useState<LineGapMode>(DEFAULT_PARAGRAPH_STYLE_SETTING.lineGapMode);
-  const [psTextAlign, setPsTextAlign] = React.useState<TextAlign>(DEFAULT_PARAGRAPH_STYLE_SETTING.textAlign);
-  const [psVerticalAlign, setPsVerticalAlign] = React.useState<VerticalAlign>(DEFAULT_PARAGRAPH_STYLE_SETTING.verticalAlign);
-  const [psHangingPunctuation, setPsHangingPunctuation] = React.useState<boolean | HangingPunctuationConfig>(DEFAULT_PARAGRAPH_STYLE_SETTING.hangingPunctuation);
-  const [psWordWrap, setPsWordWrap] = React.useState<boolean>(DEFAULT_PARAGRAPH_STYLE_SETTING.wordWrap);
-  const [psSpaceBefore, setPsSpaceBefore] = React.useState<number>(DEFAULT_PARAGRAPH_STYLE_SETTING.spaceBefore);
-  const [psSpaceAfter, setPsSpaceAfter] = React.useState<number>(DEFAULT_PARAGRAPH_STYLE_SETTING.spaceAfter);
-  const [psLeftIndent, setPsLeftIndent] = React.useState<number>(DEFAULT_PARAGRAPH_STYLE_SETTING.leftIndent);
-  const [psRightIndent, setPsRightIndent] = React.useState<number>(DEFAULT_PARAGRAPH_STYLE_SETTING.rightIndent);
-  const [psFirstLineIndent, setPsFirstLineIndent] = React.useState<number>(DEFAULT_PARAGRAPH_STYLE_SETTING.firstLineIndent);
+  const styleDraft = useStyleDraftState({
+    initial: {
+      styleName: undefined,
+      textStyle: { ...DEFAULT_TEXT_STYLE_SETTING },
+      paragraphStyle: { ...DEFAULT_PARAGRAPH_STYLE_SETTING },
+    },
+  });
 
   const setMediaUid = React.useCallback((value: React.SetStateAction<string>) => {
     setForm((prev) => ({ ...prev, mediaUid: typeof value === 'function' ? value(prev.mediaUid) : value }));
   }, []);
+  const setDraftFontFamily = React.useCallback((value: React.SetStateAction<string>) => {
+    if (styleDraft.styleName !== undefined) return;
+    const prev = styleDraft.textStyle.fontFamily ?? '';
+    const next = typeof value === 'function' ? value(prev) : value;
+    styleDraft.patchTextStyle({ fontFamily: next });
+  }, [styleDraft.styleName, styleDraft.textStyle.fontFamily, styleDraft.patchTextStyle]);
+  const setDraftColor = React.useCallback((value: React.SetStateAction<string>) => {
+    if (styleDraft.styleName !== undefined) return;
+    const prev = styleDraft.textStyle.color ?? '';
+    const next = typeof value === 'function' ? value(prev) : value;
+    styleDraft.patchTextStyle({ color: next });
+  }, [styleDraft.styleName, styleDraft.textStyle.color, styleDraft.patchTextStyle]);
   useSelectDefault(form.mediaUid, setMediaUid, medias.map((m) => ({ value: m.uid })));
-  useSelectDefault(tsFontFamily, setTsFontFamily, fontOptions.map((f) => ({ value: f.name })));
-  useSelectDefault(tsColor, setTsColor, colorOptions.map((c) => ({ value: c.name })));
+  useSelectDefault(styleDraft.textStyle.fontFamily ?? '', setDraftFontFamily, fontOptions.map((f) => ({ value: f.name })));
+  useSelectDefault(styleDraft.textStyle.color ?? '', setDraftColor, colorOptions.map((c) => ({ value: c.name })));
+
+  React.useEffect(() => {
+    if (!open || !form.mediaUid) {
+      setPresetStyles([]);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetchApi<TextStylePresetListResponse>(
+          `/admin/text-style-preset?mediaUid=${encodeURIComponent(form.mediaUid)}&styleType=PARAGRAPH&isUse=true`,
+        );
+        if (res && !cancelled) {
+          const next: NamedStyleDefinition[] = res.items.map((item) => ({
+            name: item.name,
+            type: 'paragraph',
+            ...(item.data.basedOn !== undefined && { basedOn: item.data.basedOn }),
+            ...(item.data.nextStyle !== undefined && { nextStyle: item.data.nextStyle }),
+            ...(item.data.textStyle !== undefined && { textStyle: item.data.textStyle }),
+            ...(item.data.paragraphStyle !== undefined && { paragraphStyle: item.data.paragraphStyle }),
+          }));
+          setPresetStyles(next);
+        }
+      } catch {
+        if (!cancelled) setPresetStyles([]);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [open, form.mediaUid]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -248,36 +258,16 @@ export function PageStructDialog({
             isUse: fresh.isUse,
             columns: initialColumns,
             gap: fresh.data.gap,
+            ...(fresh.data.styleName !== undefined && { styleName: fresh.data.styleName }),
             textStyle: fresh.data.textStyle ?? {},
             paragraphStyle: fresh.data.paragraphStyle ?? {},
           });
-          const freshTextStyle: TextStyleSetting = { ...DEFAULT_TEXT_STYLE_SETTING, ...(fresh.data.textStyle ?? {}) };
-          const freshParagraphStyle: ParagraphStyleSetting = { ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...(fresh.data.paragraphStyle ?? {}) };
-          setTsFontFamily(freshTextStyle.fontFamily);
-          setTsFontWeight(clampFontWeight(freshTextStyle.fontWeight) ?? DEFAULT_TEXT_STYLE_SETTING.fontWeight);
-          setTsFontSize(freshTextStyle.fontSize);
-          setTsFontStyle(freshTextStyle.fontStyle);
-          setTsColor(freshTextStyle.color);
-          setTsLetterSpacing(freshTextStyle.letterSpacing * 100);
-          setTsWidthRatio(freshTextStyle.widthRatio * 100);
-          setTsSpaceRatio(freshTextStyle.spaceRatio * 100);
-          setTsUnderline(freshTextStyle.underline);
-          setTsUnderlineColor(freshTextStyle.underlineColor);
-          setTsBreakline(freshTextStyle.breakline);
-          setTsBreaklineColor(freshTextStyle.breaklineColor);
-          setTsOutline(freshTextStyle.outline);
-          setTsOutlineColor(freshTextStyle.outlineColor);
-          setPsLineGap(freshParagraphStyle.lineGap);
-          setPsLineGapMode(freshParagraphStyle.lineGapMode);
-          setPsTextAlign(freshParagraphStyle.textAlign);
-          setPsVerticalAlign(freshParagraphStyle.verticalAlign);
-          setPsHangingPunctuation(freshParagraphStyle.hangingPunctuation);
-          setPsWordWrap(freshParagraphStyle.wordWrap);
-          setPsSpaceBefore(freshParagraphStyle.spaceBefore);
-          setPsSpaceAfter(freshParagraphStyle.spaceAfter);
-          setPsLeftIndent(freshParagraphStyle.leftIndent);
-          setPsRightIndent(freshParagraphStyle.rightIndent);
-          setPsFirstLineIndent(freshParagraphStyle.firstLineIndent);
+          const hasNamedStyle = fresh.data.styleName !== undefined && fresh.data.styleName.trim().length > 0;
+          styleDraft.reset({
+            styleName: fresh.data.styleName,
+            textStyle: hasNamedStyle ? (fresh.data.textStyle ?? {}) : { ...DEFAULT_TEXT_STYLE_SETTING, ...(fresh.data.textStyle ?? {}) },
+            paragraphStyle: hasNamedStyle ? (fresh.data.paragraphStyle ?? {}) : { ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...(fresh.data.paragraphStyle ?? {}) },
+          });
           setColumnWidths(padColumnWidths(initialColumns, initialColumns.length, editableWidth, fresh.data.gap));
           setPreset(findPresetName(fresh.data.width, fresh.data.height));
         } catch (err) {
@@ -310,95 +300,61 @@ export function PageStructDialog({
       });
       setColumnWidths(padColumnWidths(columns, columns.length, computeEditableWidth(width, paddingLeft, paddingRight), 0));
       setPreset('Broadsheet');
-      const freshTextStyle = { ...DEFAULT_TEXT_STYLE_SETTING };
-      const freshParagraphStyle = { ...DEFAULT_PARAGRAPH_STYLE_SETTING };
-      setTsFontFamily(freshTextStyle.fontFamily);
-      setTsFontWeight(clampFontWeight(freshTextStyle.fontWeight) ?? DEFAULT_TEXT_STYLE_SETTING.fontWeight);
-      setTsFontSize(freshTextStyle.fontSize);
-      setTsFontStyle(freshTextStyle.fontStyle);
-      setTsColor(freshTextStyle.color);
-      setTsLetterSpacing(freshTextStyle.letterSpacing * 100);
-      setTsWidthRatio(freshTextStyle.widthRatio * 100);
-      setTsSpaceRatio(freshTextStyle.spaceRatio * 100);
-      setTsUnderline(freshTextStyle.underline);
-      setTsUnderlineColor(freshTextStyle.underlineColor);
-      setTsBreakline(freshTextStyle.breakline);
-      setTsBreaklineColor(freshTextStyle.breaklineColor);
-      setTsOutline(freshTextStyle.outline);
-      setTsOutlineColor(freshTextStyle.outlineColor);
-      setPsLineGap(freshParagraphStyle.lineGap);
-      setPsLineGapMode(freshParagraphStyle.lineGapMode);
-      setPsTextAlign(freshParagraphStyle.textAlign);
-      setPsVerticalAlign(freshParagraphStyle.verticalAlign);
-      setPsHangingPunctuation(freshParagraphStyle.hangingPunctuation);
-      setPsWordWrap(freshParagraphStyle.wordWrap);
-      setPsSpaceBefore(freshParagraphStyle.spaceBefore);
-      setPsSpaceAfter(freshParagraphStyle.spaceAfter);
-      setPsLeftIndent(freshParagraphStyle.leftIndent);
-      setPsRightIndent(freshParagraphStyle.rightIndent);
-      setPsFirstLineIndent(freshParagraphStyle.firstLineIndent);
+      styleDraft.reset({
+        styleName: undefined,
+        textStyle: { ...DEFAULT_TEXT_STYLE_SETTING },
+        paragraphStyle: { ...DEFAULT_PARAGRAPH_STYLE_SETTING },
+      });
     }
     setFieldErrors({});
     setError(null);
     setSubmitting(false);
-  }, [open, pageStruct, defaultMediaUid, onLoadData]);
+  }, [open, pageStruct, defaultMediaUid, onLoadData, styleDraft.reset]);
+
+  const resolvedNamedStyle = React.useMemo(() => {
+    if (!styleDraft.styleName) return { textStyle: {}, paragraphStyle: {} };
+    return resolveNamedStyle(styleDraft.styleName, presetStyles, 'paragraph') ?? { textStyle: {}, paragraphStyle: {} };
+  }, [styleDraft.styleName, presetStyles]);
+
+  const styleOptions = React.useMemo(
+    () => presetStyles.map((s) => ({ value: s.name, label: s.name })),
+    [presetStyles],
+  );
 
   const handleSubmit = React.useCallback(
     async (e: React.FormEvent) => {
       e.preventDefault();
-      const result = pageStructFormSchema.safeParse(form);
+      const submitted = styleDraft.toSubmittedStyles();
+      const result = pageStructFormSchema.safeParse({
+        ...form,
+        ...(styleDraft.styleName !== undefined && { styleName: styleDraft.styleName }),
+        textStyle: submitted.textStyle,
+        paragraphStyle: submitted.paragraphStyle,
+      });
       if (!result.success) {
         setFieldErrors(result.error.flatten().fieldErrors as Record<string, string[]>);
         return;
       }
-      // fontFamily와 color는 빈 문자열이면 안 됨 — 폰트/색상 옵션이 로드되었음에도
-      // 선택되지 않은 경우를 방지한다.
-      const fieldErrors: Record<string, string[]> = {};
-      if (tsFontFamily === '') {
-        fieldErrors.fontFamily = ['글꼴을 선택하세요.'];
+      const effectiveFontFamily =
+        styleDraft.textStyle.fontFamily ?? resolvedNamedStyle.textStyle.fontFamily ?? '';
+      const effectiveColor =
+        styleDraft.textStyle.color ?? resolvedNamedStyle.textStyle.color ?? '';
+      const nextFieldErrors: Record<string, string[]> = {};
+      if (effectiveFontFamily === '') {
+        nextFieldErrors.fontFamily = ['글꼴을 선택하세요.'];
       }
-      if (tsColor === '') {
-        fieldErrors.color = ['색상을 선택하세요.'];
+      if (effectiveColor === '') {
+        nextFieldErrors.color = ['색상을 선택하세요.'];
       }
-      if (Object.keys(fieldErrors).length > 0) {
-        setFieldErrors(fieldErrors);
+      if (Object.keys(nextFieldErrors).length > 0) {
+        setFieldErrors(nextFieldErrors);
         return;
       }
-      const submittedTextStyle: TextStyleSetting = {
-        fontFamily: tsFontFamily,
-        fontSize: tsFontSize,
-        fontWeight: tsFontWeight,
-        fontStyle: tsFontStyle as 'normal' | 'italic',
-        letterSpacing: tsLetterSpacing / 100,
-        widthRatio: tsWidthRatio / 100,
-        spaceRatio: tsSpaceRatio / 100,
-        color: tsColor,
-        // 패널 토글의 undefined(혼합/선택안함)는 기본값으로 폴백 — TextStyleSetting은 완전체 계약
-        underline: tsUnderline ?? DEFAULT_TEXT_STYLE_SETTING.underline,
-        underlineColor: tsUnderlineColor,
-        breakline: tsBreakline ?? DEFAULT_TEXT_STYLE_SETTING.breakline,
-        breaklineColor: tsBreaklineColor,
-        outline: tsOutline ?? DEFAULT_TEXT_STYLE_SETTING.outline,
-        outlineColor: tsOutlineColor,
-      };
-      const submittedParagraphStyle: ParagraphStyleSetting = {
-        lineGap: psLineGap,
-        lineGapMode: psLineGapMode,
-        textAlign: psTextAlign,
-        verticalAlign: psVerticalAlign,
-        hangingPunctuation: psHangingPunctuation,
-        wordWrap: psWordWrap,
-        spaceBefore: psSpaceBefore,
-        spaceAfter: psSpaceAfter,
-        leftIndent: psLeftIndent,
-        rightIndent: psRightIndent,
-        firstLineIndent: psFirstLineIndent,
-      };
       setFieldErrors({});
       setError(null);
       setSubmitting(true);
       try {
-        await onSubmit(result.data, submittedTextStyle, submittedParagraphStyle, isEdit, pageStruct?.uid);
+        await onSubmit(result.data, submitted.textStyle, submitted.paragraphStyle, isEdit, pageStruct?.uid);
         onOpenChange(false);
         onSaved();
       } catch (err) {
@@ -408,7 +364,7 @@ export function PageStructDialog({
         setSubmitting(false);
       }
     },
-    [form, tsFontFamily, tsFontSize, tsFontWeight, tsFontStyle, tsColor, tsLetterSpacing, tsWidthRatio, tsSpaceRatio, tsUnderline, tsUnderlineColor, tsBreakline, tsBreaklineColor, tsOutline, tsOutlineColor, psLineGap, psLineGapMode, psTextAlign, psVerticalAlign, psHangingPunctuation, psWordWrap, psSpaceBefore, psSpaceAfter, psLeftIndent, psRightIndent, psFirstLineIndent, isEdit, pageStruct, onSaved, onOpenChange, onSubmit],
+    [form, styleDraft, resolvedNamedStyle, isEdit, pageStruct, onSaved, onOpenChange, onSubmit],
   );
 
   const handleDelete = React.useCallback(async () => {
@@ -447,35 +403,12 @@ export function PageStructDialog({
   const previewPageData = React.useMemo((): DocumentData | null => {
     if (columnCount < 1) return null;
     const activeWidths = columnWidths.slice(0, columnCount);
-    const previewTextStyle: TextStyle = {
-      ...(tsFontFamily !== '' && { fontFamily: tsFontFamily }),
-      fontSize: tsFontSize,
-      fontWeight: tsFontWeight,
-      fontStyle: tsFontStyle as 'normal' | 'italic',
-      letterSpacing: tsLetterSpacing / 100,
-      widthRatio: tsWidthRatio / 100,
-      spaceRatio: tsSpaceRatio / 100,
-      ...(tsColor !== '' && { color: tsColor }),
-      ...(tsUnderline !== undefined && { underline: tsUnderline }),
-      ...(tsUnderlineColor !== '' && { underlineColor: tsUnderlineColor }),
-      ...(tsBreakline !== undefined && { breakline: tsBreakline }),
-      ...(tsBreaklineColor !== '' && { breaklineColor: tsBreaklineColor }),
-      ...(tsOutline !== undefined && { outline: tsOutline }),
-      ...(tsOutlineColor !== '' && { outlineColor: tsOutlineColor }),
-    };
-    const previewParagraphStyle: ParagraphStyle = {
-      lineGap: psLineGap,
-      lineGapMode: psLineGapMode,
-      textAlign: psTextAlign,
-      verticalAlign: psVerticalAlign,
-      hangingPunctuation: psHangingPunctuation,
-      wordWrap: psWordWrap,
-      ...(psSpaceBefore !== undefined && { spaceBefore: psSpaceBefore }),
-      ...(psSpaceAfter !== undefined && { spaceAfter: psSpaceAfter }),
-      ...(psLeftIndent !== undefined && { leftIndent: psLeftIndent }),
-      ...(psRightIndent !== undefined && { rightIndent: psRightIndent }),
-      ...(psFirstLineIndent !== undefined && { firstLineIndent: psFirstLineIndent }),
-    };
+    const previewTextStyle = sanitizePartialStyle(styleDraft.textStyle) as TextStyle;
+    const previewParagraphStyle = sanitizePartialStyle(styleDraft.paragraphStyle) as ParagraphStyle;
+    const previewColors: Record<string, { c: number; m: number; y: number; k: number }> = {};
+    for (const color of colorOptions) {
+      previewColors[color.name] = { c: color.cyan, m: color.magenta, y: color.yellow, k: color.black };
+    }
     return normalizeDocumentData({
       width: form.width,
       height: form.height,
@@ -485,6 +418,9 @@ export function PageStructDialog({
       paddingLeft: form.paddingLeft,
       columns: activeWidths,
       gap: form.gap,
+      ...(styleDraft.styleName !== undefined && { styleName: styleDraft.styleName }),
+      ...(presetStyles.length > 0 && { styles: presetStyles }),
+      ...(Object.keys(previewColors).length > 0 && { colors: previewColors }),
       paragraphStyle: previewParagraphStyle,
       textStyle: previewTextStyle,
       children: [{
@@ -495,13 +431,14 @@ export function PageStructDialog({
         height: 100,
         children: {
           type: 'text-frame',
-          content: PREVIEW_TEXT,
+          content: DEFAULT_PREVIEW_TEXT,
+          ...(styleDraft.styleName !== undefined && { styleName: styleDraft.styleName }),
           paragraphStyle: previewParagraphStyle,
           textStyle: previewTextStyle,
         },
       }],
     });
-  }, [form.width, form.height, form.paddingTop, form.paddingBottom, form.paddingLeft, form.paddingRight, columnWidths, columnCount, form.gap, tsFontFamily, tsFontSize, tsFontWeight, tsFontStyle, tsColor, tsLetterSpacing, tsWidthRatio, tsSpaceRatio, tsUnderline, tsUnderlineColor, tsBreakline, tsBreaklineColor, tsOutline, tsOutlineColor, psLineGap, psLineGapMode, psTextAlign, psVerticalAlign, psHangingPunctuation, psWordWrap, psSpaceBefore, psSpaceAfter, psLeftIndent, psRightIndent, psFirstLineIndent]);
+  }, [form.width, form.height, form.paddingTop, form.paddingBottom, form.paddingLeft, form.paddingRight, columnWidths, columnCount, form.gap, styleDraft.styleName, styleDraft.textStyle, styleDraft.paragraphStyle, presetStyles, colorOptions]);
 
   const syncColumnWidthsOnPaddingOrWidthChange = React.useCallback(() => {
     const nextEditableWidth = computeEditableWidth(form.width, form.paddingLeft, form.paddingRight);
@@ -777,74 +714,30 @@ export function PageStructDialog({
                     showSummary={false}
                   />
                 </TabsContent>
-                <TabsContent value="style" className="flex flex-col gap-4">
-                  <TextStylePanel
-                    textStyle={{
-                      fontFamily: tsFontFamily,
-                      fontWeight: tsFontWeight,
-                      fontSize: tsFontSize,
-                      fontStyle: tsFontStyle as 'normal' | 'italic',
-                      letterSpacing: tsLetterSpacing / 100,
-                      widthRatio: tsWidthRatio / 100,
-                      spaceRatio: tsSpaceRatio / 100,
-                      color: tsColor,
-                      underline: tsUnderline,
-                      underlineColor: tsUnderlineColor,
-                      breakline: tsBreakline,
-                      breaklineColor: tsBreaklineColor,
-                      outline: tsOutline,
-                      outlineColor: tsOutlineColor,
-                    }}
-                    decorationSeed={{
-                      underline: DEFAULT_TEXT_STYLE_SETTING.underline,
-                      breakline: DEFAULT_TEXT_STYLE_SETTING.breakline,
-                      outline: DEFAULT_TEXT_STYLE_SETTING.outline,
-                    }}
-                    paragraphStyle={{
-                      lineGap: psLineGap,
-                      lineGapMode: psLineGapMode,
-                      textAlign: psTextAlign,
-                      verticalAlign: psVerticalAlign,
-                      hangingPunctuation: psHangingPunctuation,
-                      wordWrap: psWordWrap,
-                      spaceBefore: psSpaceBefore,
-                      spaceAfter: psSpaceAfter,
-                      leftIndent: psLeftIndent,
-                      rightIndent: psRightIndent,
-                      firstLineIndent: psFirstLineIndent,
-                    }}
-                    onTextStyleChange={(patch) => {
-                      if ('fontFamily' in patch) setTsFontFamily(patch.fontFamily ?? '');
-                      if (patch.fontWeight !== undefined) setTsFontWeight(patch.fontWeight);
-                      if (patch.fontSize !== undefined) setTsFontSize(patch.fontSize);
-                      if ('fontStyle' in patch) setTsFontStyle(patch.fontStyle ?? 'normal');
-                      if (patch.letterSpacing !== undefined) setTsLetterSpacing(patch.letterSpacing * 100);
-                      if (patch.widthRatio !== undefined) setTsWidthRatio(patch.widthRatio * 100);
-                      if (patch.spaceRatio !== undefined) setTsSpaceRatio(patch.spaceRatio * 100);
-                      if ('color' in patch) setTsColor(patch.color ?? '');
-                      if ('underline' in patch) setTsUnderline(patch.underline);
-                      if ('underlineColor' in patch) setTsUnderlineColor(patch.underlineColor ?? '');
-                      if ('breakline' in patch) setTsBreakline(patch.breakline);
-                      if ('breaklineColor' in patch) setTsBreaklineColor(patch.breaklineColor ?? '');
-                      if ('outline' in patch) setTsOutline(patch.outline);
-                      if ('outlineColor' in patch) setTsOutlineColor(patch.outlineColor ?? '');
-                    }}
-                    onParagraphStyleChange={(patch) => {
-                      if (patch.lineGap !== undefined) setPsLineGap(patch.lineGap);
-                      if (patch.lineGapMode !== undefined) setPsLineGapMode(patch.lineGapMode);
-                      if (patch.textAlign !== undefined) setPsTextAlign(patch.textAlign);
-                      if (patch.verticalAlign !== undefined) setPsVerticalAlign(patch.verticalAlign);
-                      if (patch.hangingPunctuation !== undefined) setPsHangingPunctuation(patch.hangingPunctuation);
-                      if (patch.wordWrap !== undefined) setPsWordWrap(patch.wordWrap);
-                      if ('spaceBefore' in patch) setPsSpaceBefore(patch.spaceBefore ?? 0);
-                      if ('spaceAfter' in patch) setPsSpaceAfter(patch.spaceAfter ?? 0);
-                      if ('leftIndent' in patch) setPsLeftIndent(patch.leftIndent ?? 0);
-                      if ('rightIndent' in patch) setPsRightIndent(patch.rightIndent ?? 0);
-                      if ('firstLineIndent' in patch) setPsFirstLineIndent(patch.firstLineIndent ?? 0);
-                    }}
+                <TabsContent value="style" className="flex flex-col gap-3">
+                  <TextStyleCategoryEditor
+                    textStyle={styleDraft.textStyle}
+                    paragraphStyle={styleDraft.paragraphStyle}
+                    onTextStyleChange={styleDraft.patchTextStyle}
+                    onParagraphStyleChange={styleDraft.patchParagraphStyle}
                     fontOptions={fontOptions}
                     colorOptions={colorOptions}
+                    allowUnset={styleDraft.styleName !== undefined}
+                    inheritedTextStyle={resolvedNamedStyle.textStyle}
+                    inheritedParagraphStyle={resolvedNamedStyle.paragraphStyle}
                     fieldErrors={fieldErrors}
+                    headerSlot={(
+                      <NamedStyleSelector
+                        label="기본 문단 스타일"
+                        options={styleOptions}
+                        styleName={styleDraft.styleName ?? null}
+                        override={styleDraft.hasOverrides}
+                        showActionsMenu={styleDraft.hasOverrides}
+                        onClearOverrides={styleDraft.clearOverrides}
+                        onStyleNameChange={(next) => styleDraft.setStyleName(next ?? undefined)}
+                        testIdPrefix="page-struct-style"
+                      />
+                    )}
                   />
                 </TabsContent>
               </Tabs>

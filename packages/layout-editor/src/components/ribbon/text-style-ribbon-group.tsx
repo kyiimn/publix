@@ -65,7 +65,8 @@ import {
   WordWrapIcon,
   WordWrapOffIcon,
 } from '../../icons';
-import { AlignVerticalSpaceAround, BoldIcon, Check, ChevronDown, Hash, IndentDecrease, IndentIncrease, List, ListOrdered, Strikethrough, TypeOutline, Underline, X } from 'lucide-react';
+import { AlignVerticalSpaceAround, BoldIcon, Check, ChevronDown, Hash, IndentDecrease, IndentIncrease, List, ListOrdered, SlidersHorizontal, Strikethrough, TypeOutline, Underline, X } from 'lucide-react';
+import { NamedStyleSelector } from '../text-style/named-style-selector';
 
 const TEXT_ALIGN_OPTIONS: { value: TextAlign; label: string; icon: React.ReactElement; }[] = [
   { value: 'justify', label: '양쪽정렬', icon: <FormatAlignJustify fontSize="small" /> },
@@ -275,6 +276,8 @@ type TextStyleRibbonGroupProps = {
   onInsertTextVariable?: (kind: TextVariableKind) => void;
   /** 목록 수준 개별 증감 콜백 (텍스트 편집 중 다중 블록 혼합 레벨 대응). */
   onIndentList?: (delta: 1 | -1) => boolean;
+  /** 상시 스타일 인스펙터 패널 열기 콜백 */
+  onOpenStyleInspector?: () => void;
 };
 
 const TextStyleRibbonGroupImpl = ({
@@ -305,6 +308,7 @@ const TextStyleRibbonGroupImpl = ({
   onSelectClose,
   onInsertTextVariable,
   onIndentList,
+  onOpenStyleInspector,
 }: TextStyleRibbonGroupProps): React.ReactElement => {
   const { masterPages: masterPagesEnabled, styleAndColorEditing: styleAndColorEditingFlag, lists: listsFeatureEnabled } = useEditorFeatures();
   const docResources = useDocumentResources();
@@ -331,52 +335,6 @@ const TextStyleRibbonGroupImpl = ({
   const shortcutSteps = getShortcutMetricSteps(unitContext.units);
   const fontSizeUiStep = unitContext.fontSizeToUi(shortcutSteps.fontSize);
   const letterSpacingUiStep = unitContext.letterSpacingToUi(shortcutSteps.letterSpacing);
-
-  /**
-   * 콤보 표시 옵션 — 참조 이름에 오버라이드 시 "+"를 붙인다.
-   * D′(dangling): 참조 이름이 레지스트리에 없으면 원 이름을 유지하며
-   * 경고 라벨로 표시한다 (§4.4·§6.1 — placeholder 치환 금지).
-   * "+"·매칭은 §7.5 정규화(`styleNamesEqual`)를 써서 "Body" ≡ "body"가 일관된다.
-   */
-  const buildStyleComboModel = (
-    options: { value: string; label: string }[],
-    name: string | null | undefined,
-    mixed: boolean,
-    override: boolean,
-  ): { displayOptions: { value: string; label: string }[]; value: string | null } => {
-    const displayOptions = options.map((o) => ({
-      value: o.value,
-      label: (override && name !== undefined && name !== null && styleNamesEqual(o.value, name))
-        ? `${o.label}+`
-        : o.label,
-    }));
-    if (
-      name !== undefined &&
-      name !== null &&
-      !mixed &&
-      !options.some((o) => styleNamesEqual(o.value, name))
-    ) {
-      displayOptions.push({ value: name, label: `${name} ⚠ (찾을 수 없음)` });
-    }
-    let value: string | null = null;
-    if (mixed) {
-      value = '';
-    } else if (name !== undefined && name !== null) {
-      const matched = options.find((o) => styleNamesEqual(o.value, name));
-      value = matched?.value ?? name;
-    }
-    return { displayOptions, value };
-  };
-
-  const { displayOptions: displayStyleOptions, value: comboStyleValue } = React.useMemo(
-    () => buildStyleComboModel(styleOptions, styleName, styleNameMixed, styleNameOverride),
-    [styleOptions, styleName, styleNameMixed, styleNameOverride],
-  );
-
-  const { displayOptions: displayCharStyleOptions, value: comboCharStyleValue } = React.useMemo(
-    () => buildStyleComboModel(characterStyleOptions, characterStyleName, characterStyleNameMixed, characterStyleNameOverride),
-    [characterStyleOptions, characterStyleName, characterStyleNameMixed, characterStyleNameOverride],
-  );
 
   const [textTypingState, setTextTypingState] = React.useState<TextTypingState>(() =>
     extractTextTypingState(textStyleProp, unitContext),
@@ -461,82 +419,30 @@ const TextStyleRibbonGroupImpl = ({
       <RibbonGroup label="스타일">
         <RibbonStack>
           <RibbonRow>
-            {/* 스타일 참조 콤보 — 문서 임베드 styles에서 파생(§6.1). [스타일없음]은
-                단일 선택이든 다중 선택이든 항상 선택 가능해야 한다 (S7). */}
-            <RibbonComboBox
-              value={comboStyleValue}
-              onValueChange={(v) => onStyleNameChange(v)}
-              options={displayStyleOptions}
-              nullable={true}
-              nullLabel="[스타일없음]"
-              placeholder={styleNameMixed ? '' : styleName === null ? '[스타일없음]' : '문단 스타일'}
+            <NamedStyleSelector
+              variant="ribbon"
+              options={styleOptions}
+              styleName={styleName}
+              mixed={styleNameMixed}
+              override={styleNameOverride}
+              onStyleNameChange={onStyleNameChange}
               disabled={textStyleDisabled}
-              onOpenChange={handleSelectOpenChange}
+              styleType="paragraph"
+              onSelectClose={onSelectClose}
               onMouseDown={preventFocus}
               widthClass="w-28"
+              showActionsMenu={styleAndColorEditing}
+              onClearOverrides={onClearParagraphOverrides}
+              onRedefineStyle={onRedefineParagraphStyle}
+              onApplyStyleThenNext={onApplyStyleThenNext}
+              hasNextStyle={Boolean(
+                styleName &&
+                  !styleNameMixed &&
+                  docResources.styles.some((s) => s.type !== 'character' && s.name === styleName && Boolean(s.nextStyle)),
+              )}
+              onOpenStyleManager={() => docResources.openNamedStyleDialog?.('paragraph', styleName ?? undefined)}
+              onOpenColorManager={() => docResources.openCmykSwatchDialog?.()}
             />
-            {styleAndColorEditing && (
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={(props) => (
-                    <Button
-                      {...props}
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="h-6 w-5 shrink-0 -ml-1.5"
-                      data-testid="paragraph-style-actions-trigger"
-                      aria-label="문단 스타일 옵션"
-                    >
-                      <MoreHorizontal className="size-3.5" />
-                    </Button>
-                  )}
-                />
-                <DropdownMenuContent align="start" side="bottom" className="w-48">
-                  <DropdownMenuItem
-                    data-testid="clear-paragraph-overrides-item"
-                    disabled={textStyleDisabled || !styleNameOverride}
-                    onClick={() => onClearParagraphOverrides?.()}
-                  >
-                    오버라이드 지우기
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    data-testid="redefine-paragraph-style-item"
-                    disabled={textStyleDisabled || !styleNameOverride || !styleName || styleNameMixed}
-                    onClick={() => onRedefineParagraphStyle?.()}
-                  >
-                    현재 서식으로 스타일 재정의
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    data-testid="apply-style-then-next-item"
-                    disabled={
-                      textStyleDisabled ||
-                      !styleName ||
-                      styleNameMixed ||
-                      !docResources.styles.some((s) => s.type !== 'character' && s.name === styleName && Boolean(s.nextStyle))
-                    }
-                    onClick={() => {
-                      if (styleName) onApplyStyleThenNext?.(styleName);
-                    }}
-                  >
-                    다음 스타일과 함께 적용
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    data-testid="open-paragraph-style-manager-item"
-                    onClick={() => docResources.openNamedStyleDialog?.('paragraph', styleName ?? undefined)}
-                  >
-                    문단 스타일 관리...
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    data-testid="open-cmyk-swatch-from-style-item"
-                    onClick={() => docResources.openCmykSwatchDialog?.()}
-                  >
-                    색상 관리...
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
             {/* 글꼴 */}
             <RibbonComboBox
               value={textStyleProp?.fontFamily ?? null}
@@ -552,60 +458,23 @@ const TextStyleRibbonGroupImpl = ({
             />
           </RibbonRow>
           <RibbonRow>
-            <RibbonComboBox
-              value={comboCharStyleValue}
-              onValueChange={(v) => onCharacterStyleNameChange(v)}
-              options={displayCharStyleOptions}
-              nullable={true}
-              nullLabel="[스타일없음]"
-              placeholder={characterStyleNameMixed ? '' : characterStyleName === null ? '[스타일없음]' : '문자 스타일'}
+            <NamedStyleSelector
+              variant="ribbon"
+              options={characterStyleOptions}
+              styleName={characterStyleName}
+              mixed={characterStyleNameMixed}
+              override={characterStyleNameOverride}
+              onStyleNameChange={onCharacterStyleNameChange}
               disabled={characterStyleDisabled}
-              onOpenChange={handleSelectOpenChange}
+              styleType="character"
+              onSelectClose={onSelectClose}
               onMouseDown={preventFocus}
               widthClass="w-28"
+              showActionsMenu={styleAndColorEditing}
+              onClearOverrides={onClearCharacterOverrides}
+              onRedefineStyle={onRedefineCharacterStyle}
+              onOpenStyleManager={() => docResources.openNamedStyleDialog?.('character', characterStyleName ?? undefined)}
             />
-            {styleAndColorEditing && (
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={(props) => (
-                    <Button
-                      {...props}
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="h-6 w-5 shrink-0 -ml-1.5"
-                      data-testid="character-style-actions-trigger"
-                      aria-label="문자 스타일 옵션"
-                    >
-                      <MoreHorizontal className="size-3.5" />
-                    </Button>
-                  )}
-                />
-                <DropdownMenuContent align="start" side="bottom" className="w-48">
-                  <DropdownMenuItem
-                    data-testid="clear-character-overrides-item"
-                    disabled={characterStyleDisabled || !characterStyleNameOverride}
-                    onClick={() => onClearCharacterOverrides?.()}
-                  >
-                    문자 오버라이드 지우기
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    data-testid="redefine-character-style-item"
-                    disabled={characterStyleDisabled || !characterStyleNameOverride || !characterStyleName || characterStyleNameMixed}
-                    onClick={() => onRedefineCharacterStyle?.()}
-                  >
-                    현재 서식으로 문자 스타일 재정의
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    data-testid="open-character-style-manager-item"
-                    onClick={() => docResources.openNamedStyleDialog?.('character', characterStyleName ?? undefined)}
-                  >
-                    문자 스타일 관리...
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
             {/* 크기 */}
             <Tooltip>
               <TooltipTrigger
@@ -815,6 +684,14 @@ const TextStyleRibbonGroupImpl = ({
             />
           </DropdownMenuContent>
         </DropdownMenu>
+        {onOpenStyleInspector && (
+          <RibbonLargeButton
+            icon={<SlidersHorizontal className="size-5" />}
+            label="스타일 패널"
+            onClick={onOpenStyleInspector}
+            onMouseDown={preventFocus}
+          />
+        )}
       </RibbonGroup>
       <RibbonGroup label="정렬">
         <RibbonStack>

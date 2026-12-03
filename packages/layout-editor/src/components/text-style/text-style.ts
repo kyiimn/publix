@@ -22,6 +22,12 @@ import {
   type ListStyleConfig,
 } from 'layout-element/react';
 
+export type PartialTextStyle = Partial<TextStyle>;
+export type PartialParagraphStyle = Partial<ParagraphStyle>;
+
+export type FontOption = { name: string };
+export type ColorOption = { name: string; cyan: number; magenta: number; yellow: number; black: number };
+
 /**
  * 밑줄/취소선/외곽선 엔진 기본값.
  * layout-element `TextStyle`의 기본값(false/false/0, 색상 '' = 글자색 따름)과 일치한다.

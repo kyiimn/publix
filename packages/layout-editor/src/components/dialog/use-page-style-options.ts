@@ -6,12 +6,12 @@
  *
  * 옵션은 다이얼로그가 열릴 때만 로드하며, 다이얼로그가 닫히거나 언마운트되면
  * 늦게 도착한 응답을 무시한다. 로딩 실패는 조용히 무시한다 — 옵션이 비어 있으면
- * `TextStylePanel`이 Select를 비활성 상태로 렌더링한다.
+ * `TextStyleCategoryEditor`가 Select를 비활성 상태로 렌더링한다.
  */
 import * as React from 'react';
 import { EditorResourceRegistry } from '../../lib/editor-resources';
 import { useDocumentResources } from '../../contexts';
-import type { ColorOption, FontOption } from '../text-style/text-style-panel';
+import type { ColorOption, FontOption } from '../text-style/text-style';
 
 /** 페이지 스타일 다이얼로그가 소비하는 폰트/색상 옵션 묶음. */
 export type PageStyleOptions = {

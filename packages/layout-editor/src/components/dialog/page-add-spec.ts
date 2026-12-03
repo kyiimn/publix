@@ -11,59 +11,6 @@ import type { PageAddSpec, PageAddDefaults } from './page-add-dialog';
 import type { PageAddFormValues } from './page-add-form';
 
 const PREVIEW_TEXT = '과실이 대중을 오직 황금시대다. 뜨고. 굳세게 대한 그들의 불어 그와 오직 봄바람이다. 가치를 그림자는 그들의 이상을 풍부하게 할지라도 바이며, 실현에 황금시대를 할지니. 인생에 노년에게서 구하기 칼이다.';
-export const TEXT_PREVIEW_PAGE_WIDTH = 60;
-export const TEXT_PREVIEW_PAGE_HEIGHT = 120;
-const TEXT_STYLE_PREVIEW_TEXT = '과실이 대중을 오직 황금시대다. 뜨고. 굳세게 대한 그들의 불어 그와 오직 봄바람이다. 가치를 그림자는 그들의 이상을 풍부하게 할지라도 바이며, 실현에 황금시대를 할지니. 인생에 노년에게서 구하기 칼이다. 용기가 곧 주며. 것이다.\n관현악이며, 방황하였으며. 날카로우나 없는 그러므로 봄바람이다. 것이다. 곧 너의 가지에 넣는 품에 튼튼하며. 타오르고 미묘한 새 불어 것이다. 굳세게 부패뿐이다, 미인을 같은 역사를 속에 있는 듣는다.\n가치를 인간은 풀이 이상 하여도 없으면. 스며들어 이상 인간의 되는 크고 그것은 관현악이며, 피에 때까지 위하여서. 따뜻한 생생하며, 가진 끝까지 품고 만천하의 천지는 생생하며. 구하지 같은 노년에게서 열락의 이상의 있으며, 인간이 것이다. 품고 꽃이 수 싹이 이상이 쓸쓸하랴? 가치를 가치를 황금시대를 꾸며 작고 웅대한 것이다.';
-
-/**
- * 텍스트 스타일 탭 전용 미리보기 문서를 생성한다.
- *
- * @param textStyle - 글자 스타일
- * @param paragraphStyle - 문단 스타일
- * @param idPrefix - 페이지·프레임·텍스트프레임 고정 ID 접두사
- * @returns 60×120mm 단일 단 텍스트 미리보기 문서
- * @throws 이 함수는 예외를 발생시키지 않는다.
- */
-export const buildTextStylePreviewData = (
-  textStyle: TextStyle,
-  paragraphStyle: ParagraphStyle,
-  idPrefix = 'text-preview',
-): DocumentData => normalizeDocumentData({
-  width: TEXT_PREVIEW_PAGE_WIDTH,
-  height: TEXT_PREVIEW_PAGE_HEIGHT,
-  columns: 1,
-  gap: 0,
-  paragraphStyle,
-  textStyle,
-  pages: [{
-    id: `${idPrefix}-page`,
-    width: TEXT_PREVIEW_PAGE_WIDTH,
-    height: TEXT_PREVIEW_PAGE_HEIGHT,
-    paddingTop: 2,
-    paddingBottom: 2,
-    paddingLeft: 2,
-    paddingRight: 2,
-    columns: 1,
-    gap: 0,
-    paragraphStyle,
-    textStyle,
-    children: [{
-      id: `${idPrefix}-frame`,
-      type: 'frame',
-      left: 0,
-      top: 0,
-      width: 1,
-      height: 100,
-      children: {
-        id: `${idPrefix}-tf`,
-        type: 'text-frame',
-        content: TEXT_STYLE_PREVIEW_TEXT,
-        paragraphStyle,
-        textStyle,
-      },
-    }],
-  }],
-});
 
 /**
  * 현재 문서 기본값으로 편집 상태를 초기화한다(배열 복제 포함).

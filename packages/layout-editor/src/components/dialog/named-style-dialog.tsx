@@ -22,11 +22,19 @@ import {
   SelectItem,
   Label,
 } from '@publix/ui';
-import type { NamedStyleDefinition, NamedStyleType, ParagraphStyle, TextStyle } from 'layout-element/react';
+import { resolveNamedStyle, type NamedStyleDefinition, type NamedStyleType, type ParagraphStyle, type TextStyle } from 'layout-element/react';
 import { EditorResourceRegistry } from '../../lib/editor-resources';
 import { useDocumentResources } from '../../contexts';
-import { TextStylePanel, type ColorOption, type FontOption } from '../text-style/text-style-panel';
-import { sanitizePartialStyle, styleNamesEqual, stylePresetsToDefinitions } from '../util/layout-editor-utils';
+import type { ColorOption, FontOption } from '../text-style/text-style';
+import { TextStyleCategoryEditor } from '../text-style/text-style-category-editor';
+import { TextStylePreviewBox } from '../text-style/text-style-preview-box';
+import { applyStylePatch } from '../text-style/use-style-draft-state';
+import {
+  sanitizePartialStyle,
+  styleNamesEqual,
+  stylePresetsToDefinitions,
+  wouldCreateBasedOnCycle,
+} from '../util/layout-editor-utils';
 
 export type NamedStyleDialogProps = {
   open: boolean;
@@ -77,25 +85,6 @@ const namedStylesEqual = (a: readonly NamedStyleDefinition[], b: readonly NamedS
     if (!deepEqual(x.paragraphStyle, y.paragraphStyle)) return false;
   }
   return true;
-};
-
-const wouldCreateBasedOnCycle = (
-  candidateParent: string,
-  targetName: string,
-  sameTypeStyles: readonly NamedStyleDefinition[],
-): boolean => {
-  if (styleNamesEqual(candidateParent, targetName)) return true;
-  const visited = new Set<string>();
-  let cur: string | undefined = candidateParent;
-  while (cur) {
-    const matched = sameTypeStyles.find((s) => styleNamesEqual(s.name, cur!));
-    if (!matched) return false;
-    if (styleNamesEqual(matched.name, targetName)) return true;
-    if (visited.has(matched.name)) return false;
-    visited.add(matched.name);
-    cur = matched.basedOn;
-  }
-  return false;
 };
 
 const suggestNewStyleName = (
@@ -368,6 +357,11 @@ export const NamedStyleDialog = ({
     });
   }, [sameTypeStyles, isCreating, draftName, selectedName]);
 
+  const basedOnResolved = React.useMemo(() => {
+    if (!draftBasedOn) return null;
+    return resolveNamedStyle(draftBasedOn, stagedStyles, activeTab);
+  }, [draftBasedOn, stagedStyles, activeTab]);
+
   const hasSelection = isCreating || selectedName !== null;
 
   const commit = (): void => {
@@ -558,19 +552,46 @@ export const NamedStyleDialog = ({
                   </div>
                 )}
 
-                <div className="border-t pt-2">
-                  <TextStylePanel
+                <div className="border-t pt-2 flex flex-col gap-2">
+                  <TextStyleCategoryEditor
                     textStyle={draftTextStyle}
                     paragraphStyle={draftParagraphStyle}
-                    onTextStyleChange={(patch) => setDraftTextStyle((prev) => ({ ...prev, ...patch }))}
-                    onParagraphStyleChange={(patch) => setDraftParagraphStyle((prev) => ({ ...prev, ...patch }))}
+                    onTextStyleChange={(patch) =>
+                      setDraftTextStyle((prev) =>
+                        applyStylePatch(prev as Record<string, unknown>, patch as Record<string, unknown>) as Partial<TextStyle>,
+                      )
+                    }
+                    onParagraphStyleChange={(patch) =>
+                      setDraftParagraphStyle((prev) =>
+                        applyStylePatch(prev as Record<string, unknown>, patch as Record<string, unknown>) as Partial<ParagraphStyle>,
+                      )
+                    }
                     fontOptions={fontOptions}
                     colorOptions={colorOptions}
+                    mode={activeTab === 'character' ? 'character' : 'paragraph'}
                     disabled={!hasSelection}
-                    textFrameDisabled={!hasSelection || activeTab === 'character'}
+                    allowUnset
                     emptyUndefinedParagraphFields
-                    showUndefinedOption
+                    {...(basedOnResolved !== null && {
+                      inheritedTextStyle: basedOnResolved.textStyle,
+                      inheritedParagraphStyle: basedOnResolved.paragraphStyle,
+                    })}
                   />
+                  {hasSelection && (
+                    <TextStylePreviewBox
+                      textStyle={basedOnResolved ? { ...basedOnResolved.textStyle, ...draftTextStyle } : draftTextStyle}
+                      paragraphStyle={
+                        activeTab === 'character'
+                          ? {}
+                          : basedOnResolved
+                            ? { ...basedOnResolved.paragraphStyle, ...draftParagraphStyle }
+                            : draftParagraphStyle
+                      }
+                      colors={docResources.colors}
+                      idPrefix="named-style-preview"
+                      className="max-h-52"
+                    />
+                  )}
                 </div>
               </div>
 

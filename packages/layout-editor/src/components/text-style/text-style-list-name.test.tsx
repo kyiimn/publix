@@ -4,7 +4,7 @@ import { cleanup, render, screen, fireEvent } from '@testing-library/react';
 afterEach(() => {
   cleanup();
 });
-import { TextStylePanel } from './text-style-panel';
+import { TextStyleCategoryEditor } from './text-style-category-editor';
 import { DefineListsDialog } from '../dialog/define-lists-dialog';
 import { DocumentResourcesProvider } from '../../contexts';
 import { FeaturesProvider } from '../features/features-context';
@@ -16,7 +16,7 @@ import type { PreflightEvaluationContext } from '../../lib/preflight/preflight-t
 import type { DocumentData, ListDefinition, NamedStyleDefinition } from 'layout-element/react';
 
 describe('Phase 3: listName UI, DefineListsDialog & nextStyle Preflight', () => {
-  it('updates listStyle.listName in TextStylePanel and manages lists in DefineListsDialog', () => {
+  it('updates listStyle.listName in TextStyleCategoryEditor and manages lists in DefineListsDialog', () => {
     const onParagraphStyleChange = vi.fn();
     const onListsChange = vi.fn();
     const openDefineListsDialog = vi.fn();
@@ -35,17 +35,18 @@ describe('Phase 3: listName UI, DefineListsDialog & nextStyle Preflight', () => 
               openDefineListsDialog,
             }}
           >
-            <TextStylePanel
+            <TextStyleCategoryEditor
               textStyle={{}}
               paragraphStyle={{ listStyle: { type: 'decimal' } }}
-              onTextStyleChange={() => {}}
+              onTextStyleChange={() => { }}
               onParagraphStyleChange={onParagraphStyleChange}
               fontOptions={[]}
               colorOptions={[]}
+              initialCategory="list"
             />
             <DefineListsDialog
               open
-              onOpenChange={() => {}}
+              onOpenChange={() => { }}
               lists={lists}
               onListsChange={onListsChange}
             />
@@ -54,7 +55,7 @@ describe('Phase 3: listName UI, DefineListsDialog & nextStyle Preflight', () => 
       </UnitProvider>,
     );
 
-    const listNameInput = screen.getByPlaceholderText('지역 목록 (비움) 또는 시퀀스명');
+    const listNameInput = screen.getByPlaceholderText('지역 목록 또는 시퀀스명');
     fireEvent.change(listNameInput, { target: { value: 'figure' } });
     expect(onParagraphStyleChange).toHaveBeenCalledWith({
       listStyle: { type: 'decimal', listName: 'figure' },

@@ -1,6 +1,6 @@
 import * as React from 'react';
 import type { CMYKColorSet, ListDefinition, NamedStyleDefinition } from 'layout-element/react';
-import type { ColorOption } from '../components/text-style/text-style-panel';
+import type { ColorOption } from '../components/text-style/text-style';
 
 export type DocumentResourcesContextValue = {
   /** LayoutEditor 내부에서 공급 중인지 여부. false면 단독 마운트(테스트 등). */

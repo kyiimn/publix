@@ -29,19 +29,23 @@ import {
 import {
   LayoutDocument,
   LayoutProvider,
-  normalizeDocumentData,
   resolveEdgeMode,
+  resolveNamedStyle,
   useLayoutContext,
   type DocumentData,
   type ParagraphStyle,
   type TextStyle,
 } from 'layout-element/react';
+import { useDocumentResources } from '../../contexts';
 import { computeEditableWidth, computeEqualColumnWidths, padColumnWidths } from '../frame/column-setting';
 import { useEditorFeatures } from '../features/features-context';
 import { ColumnSettingPanel } from '../frame/column-setting-panel';
 import { findPresetName } from '../frame/paper-size';
 import { DEFAULT_PARAGRAPH_STYLE_SETTING, DEFAULT_TEXT_STYLE_SETTING } from '../text-style/text-style';
-import { TextStylePanel } from '../text-style/text-style-panel';
+import { NamedStyleSelector } from '../text-style/named-style-selector';
+import { TextStyleCategoryEditor } from '../text-style/text-style-category-editor';
+import { TextStylePreviewBox } from '../text-style/text-style-preview-box';
+import { useStyleDraftState } from '../text-style/use-style-draft-state';
 import type { PageAddDefaults } from './page-add-dialog';
 import type { PageAddFormValues } from './page-add-form';
 import {
@@ -53,13 +57,10 @@ import {
 import { PageSpecForm, type PageSpecFormValues } from './page-spec-form';
 import { usePageStyleOptions } from './use-page-style-options';
 
-const TEXT_PREVIEW_PAGE_WIDTH = 60;
-const TEXT_PREVIEW_PAGE_HEIGHT = 120;
 const PAGE_PREVIEW_WIDTH = 400;
 const PAGE_PREVIEW_HEIGHT = 500;
 const PAGE_PREVIEW_PADDING = 16;
 const MM_TO_PX = 3.7795275591;
-const TEXT_PREVIEW_TEXT = '과실이 대중을 오직 황금시대다. 뜨고. 굳세게 대한 그들의 불어 그와 오직 봄바람이다. 가치를 그림자는 그들의 이상을 풍부하게 할지라도 바이며, 실현에 황금시대를 할지니. 인생에 노년에게서 구하기 칼이다. 용기가 곧 주며. 것이다.\n관현악이며, 방황하였으며. 날카로우나 없는 그러므로 봄바람이다. 것이다. 곧 너의 가지에 넣는 품에 튼튼하며. 타오르고 미묘한 새 불어 것이다. 굳세게 부패뿐이다, 미인을 같은 역사를 속에 있는 듣는다.\n가치를 인간은 풀이 이상 하여도 없으면. 스며들어 이상 인간의 되는 크고 그것은 관현악이며, 피에 때까지 위하여서. 따뜻한 생생하며, 가진 끝까지 품고 만천하의 천지는 생생하며. 구하지 같은 노년에게서 열락의 이상의 있으며, 인간이 것이다. 품고 꽃이 수 싹이 이상이 쓸쓸하랴? 가치를 가치를 황금시대를 꾸며 작고 웅대한 것이다.';
 
 /** 문서 규격 설정 제출 사양. */
 export type DocumentSpec = {
@@ -80,6 +81,7 @@ export type DocumentSpec = {
   outputMode: 'pages' | 'spreads';
   paragraphStyle: ParagraphStyle;
   textStyle: TextStyle;
+  styleName?: string;
 };
 
 type DocumentSpecDialogProps = {
@@ -110,19 +112,31 @@ export const DocumentSpecDialog = ({
 }: DocumentSpecDialogProps): React.ReactElement => {
   const [form, setForm] = React.useState<PageAddFormValues>(() => createInitialValues(defaults));
   const [preset, setPreset] = React.useState<string>(() => findPresetName(defaults.width, defaults.height));
-  const [textStyle, setTextStyle] = React.useState<TextStyle>(() => ({
-    ...DEFAULT_TEXT_STYLE_SETTING,
-    ...defaults.textStyle,
-  }));
-  const [paragraphStyle, setParagraphStyle] = React.useState<ParagraphStyle>(() => ({
-    ...DEFAULT_PARAGRAPH_STYLE_SETTING,
-    ...defaults.paragraphStyle,
-  }));
+  const styleDraft = useStyleDraftState({
+    initial: {
+      styleName: defaults.styleName,
+      textStyle: defaults.styleName !== undefined ? (defaults.textStyle ?? {}) : { ...DEFAULT_TEXT_STYLE_SETTING, ...defaults.textStyle },
+      paragraphStyle: defaults.styleName !== undefined ? (defaults.paragraphStyle ?? {}) : { ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...defaults.paragraphStyle },
+    },
+  });
   const [spreadPages, setSpreadPages] = React.useState<number>(initialSpreadPages);
   const [pageStart, setPageStart] = React.useState<'left' | 'right'>(initialPageStart);
   const [outputMode, setOutputMode] = React.useState<'pages' | 'spreads'>(initialOutputMode);
   const [activeTab, setActiveTab] = React.useState<string>('basic');
 
+  const docResources = useDocumentResources();
+  const styleOptions = React.useMemo(
+    () =>
+      [...docResources.styles]
+        .filter((s) => s.type !== 'character')
+        .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || a.name.localeCompare(b.name))
+        .map((s) => ({ value: s.name, label: s.name })),
+    [docResources.styles],
+  );
+  const resolvedNamedStyle = React.useMemo(() => {
+    if (!styleDraft.styleName) return null;
+    return resolveNamedStyle(styleDraft.styleName, docResources.styles, 'paragraph');
+  }, [styleDraft.styleName, docResources.styles]);
   const { fontOptions, colorOptions } = usePageStyleOptions(open);
   const defaultsRef = React.useRef(defaults);
   defaultsRef.current = defaults;
@@ -139,34 +153,33 @@ export const DocumentSpecDialog = ({
     const next = defaultsRef.current;
     setForm(createInitialValues(next));
     setPreset(findPresetName(next.width, next.height));
-    setTextStyle({ ...DEFAULT_TEXT_STYLE_SETTING, ...next.textStyle });
-    setParagraphStyle({ ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...next.paragraphStyle });
+    styleDraft.reset({
+      styleName: next.styleName,
+      textStyle: next.styleName !== undefined ? (next.textStyle ?? {}) : { ...DEFAULT_TEXT_STYLE_SETTING, ...next.textStyle },
+      paragraphStyle: next.styleName !== undefined ? (next.paragraphStyle ?? {}) : { ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...next.paragraphStyle },
+    });
     setSpreadPages(spreadPagesRef.current);
     setPageStart(pageStartRef.current);
     setOutputMode(outputModeRef.current);
-  }, [open]);
+  }, [open, styleDraft.reset]);
 
   React.useEffect(() => {
-    if (!open) return;
+    if (!open || styleDraft.styleName !== undefined) return;
     const firstFont = fontOptions[0];
     if (firstFont === undefined) return;
-    setTextStyle((prev) => (
-      prev.fontFamily && fontOptions.some((font) => font.name === prev.fontFamily)
-        ? prev
-        : { ...prev, fontFamily: firstFont.name }
-    ));
-  }, [open, fontOptions]);
+    if (!styleDraft.textStyle.fontFamily || !fontOptions.some((font) => font.name === styleDraft.textStyle.fontFamily)) {
+      styleDraft.patchTextStyle({ fontFamily: firstFont.name });
+    }
+  }, [open, fontOptions, styleDraft.styleName, styleDraft.textStyle.fontFamily, styleDraft.patchTextStyle]);
 
   React.useEffect(() => {
-    if (!open) return;
+    if (!open || styleDraft.styleName !== undefined) return;
     const firstColor = colorOptions[0];
     if (firstColor === undefined) return;
-    setTextStyle((prev) => (
-      prev.color && colorOptions.some((color) => color.name === prev.color)
-        ? prev
-        : { ...prev, color: firstColor.name }
-    ));
-  }, [open, colorOptions]);
+    if (!styleDraft.textStyle.color || !colorOptions.some((color) => color.name === styleDraft.textStyle.color)) {
+      styleDraft.patchTextStyle({ color: firstColor.name });
+    }
+  }, [open, colorOptions, styleDraft.styleName, styleDraft.textStyle.color, styleDraft.patchTextStyle]);
 
   const patchSpecForm = React.useCallback((patch: Partial<PageSpecFormValues>) => {
     setForm((prev) => {
@@ -226,51 +239,11 @@ export const DocumentSpecDialog = ({
   const edgeMode = resolveEdgeMode(spreadPages);
   const validationError = getPageAddValidationError(form, editableWidth, totalUsedWidth, edgeMode);
   const previewPageData = React.useMemo(() => {
-    const base = buildPageAddPreviewData(form, textStyle, paragraphStyle);
+    const base = buildPageAddPreviewData(form, styleDraft.textStyle as TextStyle, styleDraft.paragraphStyle as ParagraphStyle);
     if (base === null) return null;
     // 미리보기는 1면·왼쪽 시작을 강제해 펼침/시작면 오프셋 없이 단일 면으로 표시한다(제출값은 폼 상태 유지).
     return { ...base, spreadPages: 1, pageStart: 'left' as const };
-  }, [form, textStyle, paragraphStyle]);
-
-  const textPreviewData = React.useMemo(
-    () => normalizeDocumentData({
-      width: TEXT_PREVIEW_PAGE_WIDTH,
-      height: TEXT_PREVIEW_PAGE_HEIGHT,
-      columns: 1,
-      gap: 0,
-      paragraphStyle,
-      textStyle,
-      pages: [{
-        id: 'doc-spec-text-preview-page',
-        width: TEXT_PREVIEW_PAGE_WIDTH,
-        height: TEXT_PREVIEW_PAGE_HEIGHT,
-        paddingTop: 2,
-        paddingBottom: 2,
-        paddingLeft: 2,
-        paddingRight: 2,
-        columns: 1,
-        gap: 0,
-        paragraphStyle,
-        textStyle,
-        children: [{
-          id: 'doc-spec-text-preview-frame',
-          type: 'frame',
-          left: 0,
-          top: 0,
-          width: 1,
-          height: 100,
-          children: {
-            id: 'doc-spec-text-preview-tf',
-            type: 'text-frame',
-            content: TEXT_PREVIEW_TEXT,
-            paragraphStyle,
-            textStyle,
-          },
-        }],
-      }],
-    }),
-    [textStyle, paragraphStyle],
-  );
+  }, [form, styleDraft.textStyle, styleDraft.paragraphStyle]);
 
   const pagePreviewScale = React.useMemo(() => {
     const maxW = PAGE_PREVIEW_WIDTH - PAGE_PREVIEW_PADDING * 2;
@@ -309,6 +282,7 @@ export const DocumentSpecDialog = ({
 
   const handleConfirm = React.useCallback(() => {
     if (validationError !== null) return;
+    const submitted = styleDraft.toSubmittedStyles();
     onSubmit({
       width: form.width,
       height: form.height,
@@ -325,11 +299,12 @@ export const DocumentSpecDialog = ({
       spreadPages,
       pageStart,
       outputMode,
-      paragraphStyle,
-      textStyle,
+      paragraphStyle: submitted.paragraphStyle,
+      textStyle: submitted.textStyle,
+      ...(submitted.styleName !== null && { styleName: submitted.styleName }),
     });
     onOpenChange(false);
-  }, [validationError, form, paragraphStyle, textStyle, spreadPages, pageStart, outputMode, onSubmit, onOpenChange]);
+  }, [validationError, form, styleDraft, spreadPages, pageStart, outputMode, onSubmit, onOpenChange]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -439,38 +414,61 @@ export const DocumentSpecDialog = ({
             </TabsContent>
 
             <TabsContent value="style" className="flex flex-col gap-4">
-              <TextStylePanel
-                textStyle={textStyle}
-                paragraphStyle={paragraphStyle}
-                onTextStyleChange={(patch) => setTextStyle((prev) => ({ ...prev, ...patch }))}
-                onParagraphStyleChange={(patch) => setParagraphStyle((prev) => ({ ...prev, ...patch }))}
+              <TextStyleCategoryEditor
+                textStyle={styleDraft.textStyle}
+                paragraphStyle={styleDraft.paragraphStyle}
+                onTextStyleChange={styleDraft.patchTextStyle}
+                onParagraphStyleChange={styleDraft.patchParagraphStyle}
                 fontOptions={fontOptions}
                 colorOptions={colorOptions}
-                decorationSeed={{
-                  underline: textStyle.underline,
-                  breakline: textStyle.breakline,
-                  outline: textStyle.outline,
-                }}
+                allowUnset={styleDraft.styleName !== undefined}
+                {...(resolvedNamedStyle !== null && {
+                  inheritedTextStyle: resolvedNamedStyle.textStyle,
+                  inheritedParagraphStyle: resolvedNamedStyle.paragraphStyle,
+                })}
+                headerSlot={
+                  styleOptions.length > 0 || styleDraft.styleName !== undefined ? (
+                    <NamedStyleSelector
+                      label="기본 문단 스타일"
+                      options={styleOptions}
+                      styleName={styleDraft.styleName ?? null}
+                      override={styleDraft.hasOverrides}
+                      showActionsMenu={styleDraft.hasOverrides}
+                      onClearOverrides={styleDraft.clearOverrides}
+                      onStyleNameChange={(name) => styleDraft.setStyleName(name ?? undefined)}
+                      testIdPrefix="doc-spec-named-style"
+                    />
+                  ) : undefined
+                }
               />
             </TabsContent>
           </Tabs>
 
-          <LayoutProvider>
-            <DocumentSpecPreview
-              isTextPreview={activeTab === 'style'}
-              textPreviewData={textPreviewData}
-              previewPageData={previewPageData}
-              pagePreviewScale={pagePreviewScale}
-              pageWidth={form.width}
-              pageHeight={form.height}
-              editableWidth={editableWidth}
-              columnCount={form.columnCount}
-              totalUsedWidth={totalUsedWidth}
-              validationError={validationError}
-              showHelperNote={spreadPages >= 2}
-              bleedGuideVisible={bleedEnabled}
+          {activeTab === 'style' ? (
+            <TextStylePreviewBox
+              textStyle={styleDraft.textStyle}
+              paragraphStyle={styleDraft.paragraphStyle}
+              styleName={styleDraft.styleName}
+              styles={docResources.styles}
+              colors={docResources.colors}
+              idPrefix="doc-spec-text-preview"
             />
-          </LayoutProvider>
+          ) : (
+            <LayoutProvider>
+              <DocumentSpecPreview
+                previewPageData={previewPageData}
+                pagePreviewScale={pagePreviewScale}
+                pageWidth={form.width}
+                pageHeight={form.height}
+                editableWidth={editableWidth}
+                columnCount={form.columnCount}
+                totalUsedWidth={totalUsedWidth}
+                validationError={validationError}
+                showHelperNote={spreadPages >= 2}
+                bleedGuideVisible={bleedEnabled}
+              />
+            </LayoutProvider>
+          )}
         </div>
 
         <DialogFooter>
@@ -485,10 +483,6 @@ export const DocumentSpecDialog = ({
 };
 
 type DocumentSpecPreviewProps = {
-  /** 텍스트 스타일 미리보기 여부. false면 페이지 규격 미리보기. */
-  isTextPreview: boolean;
-  /** 텍스트 스타일 미리보기 문서. */
-  textPreviewData: DocumentData;
   /** 페이지 규격 미리보기 문서. 기하가 유효하지 않으면 null. */
   previewPageData: DocumentData | null;
   /** 페이지 규격 미리보기의 맞춤 배율. */
@@ -522,8 +516,6 @@ type DocumentSpecPreviewProps = {
  * @throws 이 컴포넌트는 렌더링 중 예외를 던지지 않는다.
  */
 const DocumentSpecPreview = ({
-  isTextPreview,
-  textPreviewData,
   previewPageData,
   pagePreviewScale,
   pageWidth,
@@ -536,30 +528,6 @@ const DocumentSpecPreview = ({
   bleedGuideVisible,
 }: DocumentSpecPreviewProps): React.ReactElement => {
   const { ready } = useLayoutContext();
-
-  if (isTextPreview) {
-    return (
-      <div className="flex flex-col gap-2">
-        <Label className="text-sm font-medium">미리보기</Label>
-        <div className="flex-1 rounded border bg-muted/50 p-3 flex items-center justify-center overflow-auto">
-          {ready ? (
-            <div
-              style={{
-                boxShadow: '0 0 1px #000000, 4px 4px 24px #00000040',
-                width: `${TEXT_PREVIEW_PAGE_WIDTH}mm`,
-                height: `${TEXT_PREVIEW_PAGE_HEIGHT}mm`,
-                overflow: 'hidden',
-              }}
-            >
-              <LayoutDocument data={textPreviewData} />
-            </div>
-          ) : (
-            <span className="text-sm text-muted-foreground">불러오는 중...</span>
-          )}
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="flex flex-col gap-2" data-testid="page-dialog-preview">

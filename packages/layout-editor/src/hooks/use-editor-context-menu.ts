@@ -18,6 +18,7 @@ import {
   NONE_ROLE_OPTION,
   recomputeSelectionTextStyle,
   recomputeSelectionParagraphStyle,
+  recomputeSelectionStyleName,
   recomputeSelectionColumnSetting,
   computeSelectionFrameStyle,
   computeSelectionImageStyle,
@@ -53,6 +54,13 @@ type EditorContextMenuTarget = LayoutFrameElement | null;
 type ContextMenuDialogSnapshot = {
   textStyle: Partial<TextStyle> | undefined;
   paragraphStyle: Partial<ParagraphStyle> | undefined;
+  styleName: string | null | undefined;
+  styleNameMixed: boolean;
+  styleNameOverride: boolean;
+  characterStyleName: string | null | undefined;
+  characterStyleNameMixed: boolean;
+  characterStyleNameOverride: boolean;
+  characterStyleDisabled: boolean;
   columnSetting: ColumnSetting | undefined;
   editableWidth: number | undefined;
   frameStyle: PartialFrameStyle | undefined;
@@ -74,6 +82,13 @@ type ContextMenuDialogSnapshot = {
 const EMPTY_SNAPSHOT: ContextMenuDialogSnapshot = {
   textStyle: undefined,
   paragraphStyle: undefined,
+  styleName: undefined,
+  styleNameMixed: false,
+  styleNameOverride: false,
+  characterStyleName: undefined,
+  characterStyleNameMixed: false,
+  characterStyleNameOverride: false,
+  characterStyleDisabled: true,
   columnSetting: undefined,
   editableWidth: undefined,
   frameStyle: undefined,
@@ -279,9 +294,35 @@ export const useEditorContextMenu = ({
     const frameLayouts = layouts.filter(
       (l): l is LayoutFrameElement => l instanceof LayoutFrameElement,
     );
+    const styleNameInfo = textFrameLayouts.length > 0
+      ? recomputeSelectionStyleName(textFrameLayouts)
+      : { styleName: undefined, mixed: false };
+    const styleNameOverride =
+      styleNameInfo.styleName !== undefined &&
+      styleNameInfo.styleName !== null &&
+      textFrameLayouts.some((tf) => {
+        if (tf.model) {
+          return tf.model.getCommonBlockStyleNameInRange(0, tf.model.plainText.length).hasOverride;
+        }
+        return Object.keys(tf.textStyle ?? {}).length > 0 || Object.keys(tf.paragraphStyle ?? {}).length > 0;
+      });
+    const manager = editManager.current;
+    const curStyle = manager?.currentStyle ?? null;
+    const selNorm = curStyle !== null ? manager?.selection?.normalized() : undefined;
+    const hasTextSelection = selNorm !== undefined && selNorm.start.textOffset < selNorm.end.textOffset;
+    const characterStyleName = hasTextSelection ? curStyle?.characterStyleName : undefined;
+    const characterStyleNameMixed = hasTextSelection ? (curStyle?.characterStyleNameMixed ?? false) : false;
+    const characterStyleNameOverride = hasTextSelection ? (curStyle?.characterStyleNameOverride ?? false) : false;
     return {
       textStyle: textFrameLayouts.length > 0 ? recomputeSelectionTextStyle(textFrameLayouts) : undefined,
       paragraphStyle: textFrameLayouts.length > 0 ? recomputeSelectionParagraphStyle(textFrameLayouts) : undefined,
+      styleName: styleNameInfo.styleName,
+      styleNameMixed: styleNameInfo.mixed,
+      styleNameOverride,
+      characterStyleName,
+      characterStyleNameMixed,
+      characterStyleNameOverride,
+      characterStyleDisabled: !hasTextSelection,
       columnSetting: columnExtract?.setting,
       editableWidth: columnExtract?.editableWidth,
       frameStyle: computeSelectionFrameStyle(frameLayouts),

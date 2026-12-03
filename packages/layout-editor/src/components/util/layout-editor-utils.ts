@@ -600,6 +600,8 @@ export const stylePresetsToDefinitions = (
     name: p.name,
     ...(p.styleType === 'character' && { type: 'character' as const }),
     ...(p.sort !== undefined && { sort: p.sort }),
+    ...(p.basedOn !== undefined && { basedOn: p.basedOn }),
+    ...(p.styleType !== 'character' && p.nextStyle !== undefined && { nextStyle: p.nextStyle }),
     textStyle: p.textStyle,
     ...(p.styleType !== 'character' && { paragraphStyle: p.paragraphStyle }),
   }));
@@ -1842,4 +1844,27 @@ export const renameListInDocumentData = (
       stories: renameListInStories(doc.stories, fromName, toName),
     }),
   };
+};
+
+/**
+ * 명명 스타일의 `basedOn` 변경이 순환 참조를 유발하는지 검사한다.
+ * 인앱 `NamedStyleDialog`와 어드민 `TextStylePresetEditor`가 단일 소스로 공유한다.
+ */
+export const wouldCreateBasedOnCycle = (
+  candidateParent: string,
+  targetName: string,
+  sameTypeStyles: readonly { name: string; basedOn?: string | undefined }[],
+): boolean => {
+  if (styleNamesEqual(candidateParent, targetName)) return true;
+  const visited = new Set<string>();
+  let cur: string | undefined = candidateParent;
+  while (cur) {
+    const matched = sameTypeStyles.find((s) => styleNamesEqual(s.name, cur!));
+    if (!matched) return false;
+    if (styleNamesEqual(matched.name, targetName)) return true;
+    if (visited.has(matched.name)) return false;
+    visited.add(matched.name);
+    cur = matched.basedOn;
+  }
+  return false;
 };
