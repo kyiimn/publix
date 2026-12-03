@@ -55,7 +55,7 @@ const hasFrameVisualStyle = (entry: PreflightFrameEntry): boolean => {
 export const textOversetRule: PreflightRuleDefinition = {
   id: 'text-overset',
   category: 'text',
-  title: '텍스트 넘침 (Overset Text)',
+  title: '텍스트 넘침',
   description: '프레임 또는 스레드 체인 마지막 프레임에 다 들어가지 못하고 넘친 텍스트를 검출합니다.',
   defaultSeverity: 'error',
   profiles: ['newspaper', 'dtp', 'web'],
@@ -172,9 +172,9 @@ export const textOversetRule: PreflightRuleDefinition = {
 export const textClippedPagesModeRule: PreflightRuleDefinition = {
   id: 'text-clipped-pages-mode',
   category: 'text',
-  title: '단면(pages) 출력 모드 잘림 영역 텍스트',
+  title: '단면 출력 모드 잘림 영역 텍스트',
   description:
-    'pages 출력 모드에서 페이지 재단선(TrimBox) 바깥(도련·대지) 또는 면 간 분할 경계·도련 거터에 걸쳐 잘려나가는 글자를 검출합니다.',
+    '단면 출력 모드에서 페이지 재단선 바깥(도련·대지) 또는 면 간 분할 경계·도련 거터에 걸쳐 잘려나가는 글자를 검출합니다.',
   defaultSeverity: 'error',
   profiles: ['newspaper', 'dtp', 'web'],
   evaluate: (ctx: PreflightEvaluationContext): PreflightIssue[] => {
@@ -271,10 +271,10 @@ export const textClippedPagesModeRule: PreflightRuleDefinition = {
         reasonMsg = `면 간 분할 경계(또는 도련 거터)에 ${seamClippedCount}자, 외곽 재단선 바깥에 ${outerClippedCount}자가 걸쳐 있습니다.`;
       } else if (seamClippedCount > 0) {
         title = `면 경계/도련 거터 텍스트 잘림 (${seamClippedCount}자)`;
-        reasonMsg = `단면(pages) 출력 모드에서 인접 면 사이의 분할 재단선 또는 도련 거터 영역에 글자(${seamClippedCount}자)가 걸쳐 인쇄 시 잘려나갑니다.`;
+        reasonMsg = `단면 출력 모드에서 인접 면 사이의 분할 재단선 또는 도련 거터 영역에 글자(${seamClippedCount}자)가 걸쳐 인쇄 시 잘려나갑니다.`;
       } else {
-        title = `페이지 재단선(Trim) 바깥 텍스트 잘림 (${outerClippedCount}자)`;
-        reasonMsg = `페이지 재단선(TrimBox) 바깥 도련 또는 대지 영역으로 글자(${outerClippedCount}자)가 벗어나 인쇄·재단 시 잘려나갑니다.`;
+        title = `페이지 재단선 바깥 텍스트 잘림 (${outerClippedCount}자)`;
+        reasonMsg = `페이지 재단선 바깥 도련 또는 대지 영역으로 글자(${outerClippedCount}자)가 벗어나 인쇄·재단 시 잘려나갑니다.`;
       }
 
       issues.push({
@@ -309,9 +309,9 @@ export const textClippedPagesModeRule: PreflightRuleDefinition = {
 export const textClippedSpreadsModeRule: PreflightRuleDefinition = {
   id: 'text-clipped-spreads-mode',
   category: 'text',
-  title: '펼침면(spreads) 출력 모드 외곽 잘림 텍스트',
+  title: '펼침면 출력 모드 외곽 잘림 텍스트',
   description:
-    'spreads 출력 모드에서 스프레드 내부 접힘 경계는 허용하되, 스프레드 바깥쪽 재단선(TrimBox)을 벗어나는 글자를 검출합니다.',
+    '펼침면 출력 모드에서 펼침면 내부 접힘 경계는 허용하되, 펼침면 바깥쪽 재단선을 벗어나는 글자를 검출합니다.',
   defaultSeverity: 'error',
   profiles: ['newspaper', 'dtp', 'web'],
   evaluate: (ctx: PreflightEvaluationContext): PreflightIssue[] => {
@@ -375,7 +375,7 @@ export const textClippedSpreadsModeRule: PreflightRuleDefinition = {
         category: 'text',
         severity: 'error',
         title: `펼침면 외곽 재단선 텍스트 잘림 (${outerClippedCount}자)`,
-        message: `펼침면(spreads) 외곽 재단선(TrimBox) 바깥으로 글자(${outerClippedCount}자)가 벗어나 재단 시 잘려나갑니다. (잘리는 글자: "${sample}")`,
+        message: `펼침면 외곽 재단선 바깥으로 글자(${outerClippedCount}자)가 벗어나 재단 시 잘려나갑니다. (잘리는 글자: "${sample}")`,
         pageId: entry.pageId,
         pageNumber: entry.pageNumber,
         frameId: frameId || null,
@@ -508,7 +508,7 @@ export const textMissingFontRule: PreflightRuleDefinition = {
 export const textFauxBoldItalicRule: PreflightRuleDefinition = {
   id: 'text-faux-bold-italic',
   category: 'text',
-  title: '합성(Faux) 굵게/기울임꼴 사용',
+  title: '합성 굵게/기울임꼴 사용',
   description:
     '실체 웨이트/이탤릭 전용 폰트 파일 없이 렌더러 합성(외곽선 스트로크 굵게 또는 전단 기울임)이 적용된 텍스트를 경고합니다.',
   defaultSeverity: 'warning',
@@ -686,7 +686,7 @@ export const textUnresolvedVariableRule: PreflightRuleDefinition = {
       const message =
         unknownList.length > 0
           ? `지원되지 않는 동적 변수 [${unknownList.map((t) => `{{${t}}}`).join(', ')}]가 치환되지 않고 그대로 출력됩니다.`
-          : `${entry.pageNumber}면의 섹션명(sectionName)이 비어 있어 {{sectionName}} 변수가 빈 텍스트로 출력됩니다.`;
+          : `${entry.pageNumber}면의 섹션명이 비어 있어 {{sectionName}} 변수가 빈 텍스트로 출력됩니다.`;
 
       issues.push({
         id: `text-unresolved-variable:${entry.pageId}:${frameId}`,

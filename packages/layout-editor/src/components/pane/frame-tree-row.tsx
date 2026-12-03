@@ -274,7 +274,7 @@ export const FrameTreeRow = ({
             <button
               type="button"
               aria-label="부모 마스터에서 분리"
-              title="부모 마스터에서 분리 (Detach)"
+              title="부모 마스터에서 분리"
               onClick={(e) => {
                 e.stopPropagation();
                 onDetachMasterFrame(node);

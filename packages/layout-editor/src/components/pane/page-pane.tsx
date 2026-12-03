@@ -633,7 +633,7 @@ export const PagePane = ({
       if (typeof onDetachAllMasterFrames === 'function' && hasOverridden) {
         items.push({
           type: 'item',
-          label: '부모 마스터에서 모두 분리 (Detach All)',
+          label: '부모 마스터에서 모두 분리',
           onSelect: (): void => { setContextMenu(null); onDetachAllMasterFrames(targetPageIds); },
         });
       }

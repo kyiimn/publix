@@ -208,8 +208,8 @@ export function UnitInfoDialog({
             <p className="mt-2 flex items-start gap-2 font-medium text-destructive">
               <TriangleAlert className="mt-0.5 size-4 shrink-0" />
               <span>
-                행간 단위가 % ↔ H·pt·mm로 전환됩니다. 행간은 표시 단위에 따라 배율(ratio) 또는
-                고정 mm(fixed)로 해석이 달라지므로, 기존 지면의 줄 간격이 의도와 다르게 배치될 수 있습니다.
+                행간 단위가 % ↔ H·pt·mm로 전환됩니다. 행간은 표시 단위에 따라 배율 또는
+                고정 mm로 해석이 달라지므로, 기존 지면의 줄 간격이 의도와 다르게 배치될 수 있습니다.
                 기존 지면을 다시 확인하세요.
               </span>
             </p>

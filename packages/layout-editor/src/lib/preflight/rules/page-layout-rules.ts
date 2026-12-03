@@ -64,9 +64,9 @@ const hasNoWrapContent = (entry: PreflightFrameEntry): boolean => {
 export const layoutInsufficientBleedRule: PreflightRuleDefinition = {
   id: 'layout-insufficient-bleed',
   category: 'page-layout',
-  title: '도련(Bleed) 연장 미달',
+  title: '도련 연장 미달',
   description:
-    '페이지 재단선(Trim) 끝단에 맞닿은 배경·이미지 프레임이 설정된 도련(Bleed) 끝단까지 충분히 연장되지 않아 재단 시 흰 띠가 발생할 수 있는 경우를 검출합니다.',
+    '페이지 재단선 끝단에 맞닿은 배경·이미지 프레임이 설정된 도련 끝단까지 충분히 연장되지 않아 재단 시 흰 띠가 발생할 수 있는 경우를 검출합니다.',
   defaultSeverity: 'warning',
   profiles: ['dtp'],
   evaluate: (ctx: PreflightEvaluationContext): PreflightIssue[] => {
@@ -145,7 +145,7 @@ export const layoutInsufficientBleedRule: PreflightRuleDefinition = {
         ruleId: 'layout-insufficient-bleed',
         category: 'page-layout',
         severity: 'warning',
-        title: `도련(Bleed) 연장 미달 (${shortSides.join(', ')})`,
+        title: `도련 연장 미달 (${shortSides.join(', ')})`,
         message: `재단선에 인접한 이미지/배경이 도련 영역 끝단[${shortSides.join(', ')}]까지 연장되지 않아 재단 오차 시 가장자리에 흰 여백이 남을 수 있습니다.`,
         pageId: entry.pageId,
         pageNumber: entry.pageNumber,
@@ -169,9 +169,9 @@ export const layoutInsufficientBleedRule: PreflightRuleDefinition = {
 export const layoutSafeMarginViolationRule: PreflightRuleDefinition = {
   id: 'layout-safe-margin-violation',
   category: 'page-layout',
-  title: '안전 여백(Safe Margin) 텍스트 침범',
+  title: '안전 여백 텍스트 침범',
   description:
-    '본문 텍스트가 페이지 재단선(TrimBox) 안쪽 안전 여백 영역을 침범하여 재단 편차 시 너무 가장자리에 붙어 보일 위험을 검출합니다.',
+    '본문 텍스트가 페이지 재단선 안쪽 안전 여백 영역을 침범하여 재단 편차 시 너무 가장자리에 붙어 보일 위험을 검출합니다.',
   defaultSeverity: 'warning',
   profiles: ['dtp'],
   evaluate: (ctx: PreflightEvaluationContext): PreflightIssue[] => {
@@ -258,7 +258,7 @@ export const layoutPasteboardObjectRule: PreflightRuleDefinition = {
   id: 'layout-pasteboard-object',
   category: 'page-layout',
   title: '페이지 외곽(대지) 완전 이탈 객체',
-  description: '프레임 전체가 페이지 및 도련(BleedBox) 영역 바깥 대지(Pasteboard)에 벗어나 인쇄되지 않는 객체를 검출합니다.',
+  description: '프레임 전체가 페이지 및 도련 영역 바깥 대지에 벗어나 인쇄되지 않는 객체를 검출합니다.',
   defaultSeverity: 'warning',
   profiles: ['newspaper', 'dtp', 'web'],
   evaluate: (ctx: PreflightEvaluationContext): PreflightIssue[] => {
@@ -333,7 +333,7 @@ export const layoutHiddenOrLockedUnfinishedRule: PreflightRuleDefinition = {
   id: 'layout-hidden-or-locked-unfinished',
   category: 'page-layout',
   title: '숨김 프레임 또는 잠금된 빈 프레임',
-  description: '비표시(visible: false) 상태로 숨겨진 프레임이나 잠금(lock) 상태인 빈 프레임을 안내합니다.',
+  description: '비표시 상태로 숨겨진 프레임이나 잠금 상태인 빈 프레임을 안내합니다.',
   defaultSeverity: 'info',
   profiles: ['newspaper', 'dtp', 'web'],
   evaluate: (ctx: PreflightEvaluationContext): PreflightIssue[] => {
@@ -351,7 +351,7 @@ export const layoutHiddenOrLockedUnfinishedRule: PreflightRuleDefinition = {
           category: 'page-layout',
           severity: 'info',
           title: '숨김(비출력) 프레임 존재',
-          message: '숨김(visible: false) 처리된 프레임입니다. 인쇄 및 텍스트 회피 대상에서 제외됩니다.',
+          message: '숨김 처리된 프레임입니다. 인쇄 및 텍스트 회피 대상에서 제외됩니다.',
           pageId: entry.pageId,
           pageNumber: entry.pageNumber,
           frameId: frameId || null,
@@ -376,7 +376,7 @@ export const layoutHiddenOrLockedUnfinishedRule: PreflightRuleDefinition = {
           category: 'page-layout',
           severity: 'info',
           title: '잠금된 빈 프레임 존재',
-          message: '내용이 비어 있는 프레임이 잠금(lock) 상태로 남아 있습니다.',
+          message: '내용이 비어 있는 프레임이 잠금 상태로 남아 있습니다.',
           pageId: entry.pageId,
           pageNumber: entry.pageNumber,
           frameId: frameId || null,
@@ -399,7 +399,7 @@ export const layoutHiddenOrLockedUnfinishedRule: PreflightRuleDefinition = {
 export const layoutNewspaperColumnGridMismatchRule: PreflightRuleDefinition = {
   id: 'layout-newspaper-column-grid-mismatch',
   category: 'page-layout',
-  title: '신문 단(Column) 그리드 이탈 및 광고·기사 겹침',
+  title: '신문 단 그리드 이탈 및 광고·기사 겹침',
   description: '신문 지면의 단 그리드 경계를 벗어난 프레임이나 광고 영역과 겹친 프레임을 검출합니다.',
   defaultSeverity: 'warning',
   profiles: ['newspaper'],
@@ -489,8 +489,8 @@ export const layoutNewspaperColumnGridMismatchRule: PreflightRuleDefinition = {
               ruleId: 'layout-newspaper-column-grid-mismatch',
               category: 'page-layout',
               severity: 'warning',
-              title: '신문 단(Column) 경계 미정렬',
-              message: `자유 배치(absolute) 프레임의 좌/우 경계가 지면 단 그리드 경계선과 맞지 않습니다 (허용 오차 ±${snapTol}mm).`,
+              title: '신문 단 경계 미정렬',
+              message: `자유 배치 프레임의 좌/우 경계가 지면 단 그리드 경계선과 맞지 않습니다 (허용 오차 ±${snapTol}mm).`,
               pageId: entry.pageId,
               pageNumber: entry.pageNumber,
               frameId: frameId || null,

@@ -16,7 +16,7 @@ export const refDanglingStyleRule: PreflightRuleDefinition = {
   id: 'ref-dangling-style',
   category: 'document-reference',
   title: '깨진 문단·문자 스타일 참조',
-  description: '존재하지 않는 문단 스타일(styleName), 문자 스타일(characterStyleName), 또는 기반 스타일(basedOn) 참조를 검출합니다.',
+  description: '존재하지 않는 문단 스타일, 문자 스타일, 또는 기반 스타일 참조를 검출합니다.',
   defaultSeverity: 'error',
   profiles: ['newspaper', 'dtp', 'web'],
   evaluate: (ctx: PreflightEvaluationContext): PreflightIssue[] => {
@@ -200,7 +200,7 @@ export const refDanglingMasterRule: PreflightRuleDefinition = {
   id: 'ref-dangling-master',
   category: 'document-reference',
   title: '깨진 마스터 페이지 참조',
-  description: '존재하지 않는 마스터 페이지 ID(masterId, defaultMasterId, basedOnMasterId) 또는 마스터 순환 상속을 검출합니다.',
+  description: '존재하지 않는 마스터 페이지 ID 또는 마스터 순환 상속을 검출합니다.',
   defaultSeverity: 'error',
   profiles: ['newspaper', 'dtp', 'web'],
   evaluate: (ctx: PreflightEvaluationContext): PreflightIssue[] => {
@@ -217,7 +217,7 @@ export const refDanglingMasterRule: PreflightRuleDefinition = {
         category: 'document-reference',
         severity: 'error',
         title: `깨진 기본 마스터 참조 (${defaultMasterId})`,
-        message: `문서의 기본 마스터(defaultMasterId: '${defaultMasterId}')가 마스터 목록에 존재하지 않습니다.`,
+        message: `문서의 기본 마스터('${defaultMasterId}')가 마스터 목록에 존재하지 않습니다.`,
         pageId: null,
         pageNumber: null,
         frameId: null,
@@ -340,7 +340,7 @@ export const docMixedPageSizesRule: PreflightRuleDefinition = {
         ruleId: 'doc-mixed-page-sizes',
         category: 'document-reference',
         severity: 'info',
-        title: `${pageEntry.pageNumber}면 페이지 규격 상이 (${w}×${h}mm vs 기본 ${baseWidth}×${baseHeight}mm)`,
+        title: `${pageEntry.pageNumber}면 페이지 규격 상이 (${w}×${h}mm, 기본 ${baseWidth}×${baseHeight}mm)`,
         message: `${pageEntry.pageNumber}면의 크기(${w}×${h}mm)가 문서 기본 규격(${baseWidth}×${baseHeight}mm)과 다릅니다.`,
         pageId: pageEntry.pageId,
         pageNumber: pageEntry.pageNumber,
@@ -366,8 +366,8 @@ export const docMixedPageSizesRule: PreflightRuleDefinition = {
 export const docPageNumberAnomalyRule: PreflightRuleDefinition = {
   id: 'doc-page-number-anomaly',
   category: 'document-reference',
-  title: '페이지 번호 중복 또는 누락(Gap)',
-  description: '고정(explicit) 페이지 번호 지정으로 인해 문서 내 페이지 번호가 중복되거나 불연속(건너뜀·역전)인 구간을 검출합니다.',
+  title: '페이지 번호 중복 또는 누락',
+  description: '고정 페이지 번호 지정으로 인해 문서 내 페이지 번호가 중복되거나 불연속(건너뜀·역전)인 구간을 검출합니다.',
   defaultSeverity: 'warning',
   profiles: ['dtp'],
   evaluate: (ctx: PreflightEvaluationContext): PreflightIssue[] => {

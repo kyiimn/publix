@@ -56,7 +56,7 @@ export const toRemoteMcpInputSchema = (spec: EditorToolSpec): z.ZodType => {
   return extended;
 };
 
-/** All 29 core editor tools bound with CTS remote MCP schemas. */
+/** All core editor tools bound with CTS remote MCP schemas. */
 export const CTS_REMOTE_EDITOR_CATALOG: readonly RemoteEditorCatalogEntry[] =
   EDITOR_TOOL_SPECS.map((spec) => ({
     spec,

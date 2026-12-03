@@ -515,7 +515,7 @@ export const NamedStyleDialog = ({
                 </div>
 
                 <div className="space-y-1">
-                  <Label className="text-xs">기준 스타일 (basedOn)</Label>
+                  <Label className="text-xs">기준 스타일</Label>
                   <Select
                     value={draftBasedOn ?? NO_BASED_ON}
                     disabled={!hasSelection}
@@ -537,7 +537,7 @@ export const NamedStyleDialog = ({
 
                 {activeTab === 'paragraph' && (
                   <div className="space-y-1">
-                    <Label className="text-xs">다음 스타일 (nextStyle)</Label>
+                    <Label className="text-xs">다음 스타일</Label>
                     <Select
                       value={draftNextStyle ?? NO_NEXT_STYLE}
                       disabled={!hasSelection}

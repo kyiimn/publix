@@ -92,7 +92,7 @@ describe('MasterRibbonGroup', () => {
     expect(onFrameStyleChange).toHaveBeenCalledWith({ allowMasterOverride: false });
   });
 
-  it('기본 흐름(Primary) 지정 시 해제 허용 버튼이 비활성화되고 콘텐츠 타입에 맞는 버튼만 활성화된다', () => {
+  it('기본 흐름 지정 시 해제 허용 버튼이 비활성화되고 콘텐츠 타입에 맞는 버튼만 활성화된다', () => {
     const onFrameStyleChange = vi.fn();
     renderMasterRibbon({
       selectedFrameContentType: 'text-frame',

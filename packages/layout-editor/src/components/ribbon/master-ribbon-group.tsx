@@ -187,8 +187,8 @@ const MasterRibbonGroupImpl = ({
           />
           <TooltipContent>
             {frameStyle?.primaryFlow !== undefined
-              ? '기본 흐름(Primary) 지정 프레임은 항상 잠금 해제 허용됩니다'
-              : '일반 페이지에서 마스터 항목 잠금 해제(Override) 허용 여부'}
+              ? '기본 흐름 지정 프레임은 항상 잠금 해제 허용됩니다'
+              : '일반 페이지에서 마스터 항목 잠금 해제 허용 여부'}
           </TooltipContent>
         </Tooltip>
       </RibbonGroup>
@@ -214,7 +214,7 @@ const MasterRibbonGroupImpl = ({
           <TooltipContent>
             {selectedFrameContentType !== 'text-frame'
               ? '텍스트 프레임 1개 선택 시 지정할 수 있습니다'
-              : '기본 텍스트 프레임(Primary Text Frame)으로 지정/해제'}
+              : '기본 텍스트 프레임으로 지정/해제'}
           </TooltipContent>
         </Tooltip>
         <Tooltip>
@@ -237,7 +237,7 @@ const MasterRibbonGroupImpl = ({
           <TooltipContent>
             {selectedFrameContentType !== 'image'
               ? '이미지 프레임 1개 선택 시 지정할 수 있습니다'
-              : '기본 이미지 프레임(Primary Image Frame)으로 지정/해제'}
+              : '기본 이미지 프레임으로 지정/해제'}
           </TooltipContent>
         </Tooltip>
       </RibbonGroup>

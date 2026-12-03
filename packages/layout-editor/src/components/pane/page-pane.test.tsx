@@ -200,7 +200,7 @@ describe('PagePane 마스터 페이지 UI', () => {
     expect(onReapply).toHaveBeenCalledWith(['p1']);
 
     fireEvent.contextMenu(getCell(container, 'p1'), { clientX: 20, clientY: 20 });
-    fireEvent.click(screen.getByText('부모 마스터에서 모두 분리 (Detach All)'));
+    fireEvent.click(screen.getByText('부모 마스터에서 모두 분리'));
     expect(onDetachAll).toHaveBeenCalledWith(['p1']);
   });
 

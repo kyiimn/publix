@@ -252,7 +252,7 @@ export function ImageStyleDialog({
               <SelectTrigger className="flex-1">
                 <SelectValue>
                   {localImageStyle.objectFit != null
-                    ? (OBJECT_FIT_OPTIONS.find((o) => o.value === localImageStyle.objectFit)?.label ?? '채우기 (cover)')
+                    ? (OBJECT_FIT_OPTIONS.find((o) => o.value === localImageStyle.objectFit)?.label ?? '채우기')
                     : '선택안함'}
                 </SelectValue>
               </SelectTrigger>

@@ -145,7 +145,7 @@ export const imageMissingSourceRule: PreflightRuleDefinition = {
         message = `이미지 소스를 불러올 수 없습니다 (${url.slice(0, 48)}).`;
       } else if (invalidDimensions) {
         title = '비정상 이미지 원본 치수';
-        message = '이미지의 원본 크기(originalWidth / originalHeight)가 0 이하입니다.';
+        message = '이미지의 원본 크기가 0 이하입니다.';
       }
 
       issues.push({
@@ -274,7 +274,7 @@ export const imageAspectRatioDistortionRule: PreflightRuleDefinition = {
         category: 'image',
         severity: 'warning',
         title: `이미지 비율 왜곡 (가로 ${scaleXPct}% × 세로 ${scaleYPct}%)`,
-        message: `가로/세로 확대·축소 비율이 ${distortionRounded}% 차이납니다 (허용 한계 ${maxDistortion}%). objectFit을 'cover' 또는 'contain'으로 변경하거나 비율을 맞추세요.`,
+        message: `가로/세로 확대·축소 비율이 ${distortionRounded}% 차이납니다 (허용 한계 ${maxDistortion}%). 이미지 맞춤을 '채우기' 또는 '맞추기'로 변경하거나 비율을 맞추세요.`,
         pageId: entry.pageId,
         pageNumber: entry.pageNumber,
         frameId: frameId || null,
@@ -407,7 +407,7 @@ export const frameEmptyContainerRule: PreflightRuleDefinition = {
 export const tableCellIssueRule: PreflightRuleDefinition = {
   id: 'table-cell-issue',
   category: 'image',
-  title: '표(Table) 셀 텍스트 넘침 또는 비정상 크기',
+  title: '표 셀 텍스트 넘침 또는 비정상 크기',
   description: '표 셀 내부의 텍스트가 셀 높이를 초과하여 넘치거나 높이가 0 이하인 비정상 행/셀을 검출합니다.',
   defaultSeverity: 'warning',
   profiles: ['newspaper', 'dtp', 'web'],

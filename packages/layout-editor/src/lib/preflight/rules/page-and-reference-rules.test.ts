@@ -83,7 +83,7 @@ describe('layout-insufficient-bleed / safe-margin / pasteboard / hidden-locked',
             content: '안전여백침범텍스트',
           },
         },
-        // 22. 대지(Pasteboard) 완전 이탈 객체 (left: 120 > width 100 + bleed 3)
+        // 22. 대지 완전 이탈 객체 (left: 120 > width 100 + bleed 3)
         {
           type: 'frame',
           id: 'f-pasteboard',
@@ -143,7 +143,7 @@ describe('layout-insufficient-bleed / safe-margin / pasteboard / hidden-locked',
     expect(hiddenIssues.map((i) => i.frameId)).toEqual(['f-hidden']);
   });
 
-  it('23. 잠금(lock)된 빈 프레임을 locked-empty로 안내한다', () => {
+  it('23. 잠금된 빈 프레임을 locked-empty로 안내한다', () => {
     const doc = makeDoc([
       {
         type: 'frame',
@@ -444,7 +444,7 @@ describe('doc-mixed-page-sizes / doc-page-number-anomaly', () => {
     expect(mixed.map((i) => i.pageId)).toEqual(['p2']);
   });
 
-  it('28. 페이지 번호 누락(Gap)을 검출한다', () => {
+  it('28. 페이지 번호 누락을 검출한다', () => {
     const doc = makeMultiPageDoc([
       {
         id: 'p1',

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { NextFunction, Request, Response } from "express";
 import { ErrorCode } from "@publix/core";
+import { readIntEnv } from "@/lib/env";
 import { agentRateLimit } from "./agent-rate-limit.middleware";
 
 type JsonCall = { status: number; body: unknown };
@@ -39,8 +40,9 @@ describe("agentRateLimit", () => {
     const { res, jsonCalls } = createRes();
     const next = vi.fn();
     const keyId = `ag-over-limit-${Date.now()}`;
+    const burst = readIntEnv("AGENT_RATE_LIMIT_BURST", 60);
 
-    for (let i = 0; i < 60; i += 1) {
+    for (let i = 0; i < burst; i += 1) {
       agentRateLimit(makeReq(keyId), res, next as NextFunction);
     }
     agentRateLimit(makeReq(keyId), res, next as NextFunction);

@@ -212,7 +212,7 @@ export const colorMissingSwatchRule: PreflightRuleDefinition = {
 export const colorHighTacRule: PreflightRuleDefinition = {
   id: 'color-high-tac',
   category: 'color',
-  title: '총 잉크량(TAC) 한계 초과',
+  title: '총 잉크량 한계 초과',
   description: 'CMYK 4채널 합계(C+M+Y+K %)가 인쇄 용지 한계를 초과하여 뒷묻음·건조 불량을 유발할 수 있는 색상을 검출합니다.',
   defaultSeverity: 'warning',
   profiles: ['newspaper', 'dtp'],
@@ -271,7 +271,7 @@ export const colorHighTacRule: PreflightRuleDefinition = {
 export const colorRichBlackSmallTextRule: PreflightRuleDefinition = {
   id: 'color-rich-black-small-text',
   category: 'color',
-  title: '소형 텍스트 4도 검정(Rich Black) 사용',
+  title: '소형 텍스트 4도 검정 사용',
   description: '작은 글자에 K 단색 검정이 아닌 다중 채널(C/M/Y+K) 검정이 사용되어 핀 어긋남 시 가독성이 저하되는 경우를 검출합니다.',
   defaultSeverity: 'warning',
   profiles: ['newspaper', 'dtp'],
@@ -340,7 +340,7 @@ export const colorRichBlackSmallTextRule: PreflightRuleDefinition = {
 export const colorHairlineStrokeRule: PreflightRuleDefinition = {
   id: 'color-hairline-stroke',
   category: 'color',
-  title: '극세선(Hairline) 테두리 두께',
+  title: '극세선 테두리 두께',
   description: '인쇄 판에서 선이 끊기거나 육안으로 식별하기 어려운 극세선 테두리를 검출합니다.',
   defaultSeverity: 'warning',
   profiles: ['newspaper', 'dtp'],

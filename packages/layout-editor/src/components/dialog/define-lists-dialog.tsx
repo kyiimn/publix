@@ -139,7 +139,7 @@ export const DefineListsDialog = ({
     <Dialog open={open} onOpenChange={onOpenChange} modal>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>목록 정의 (Define Lists)</DialogTitle>
+          <DialogTitle>목록 정의</DialogTitle>
         </DialogHeader>
 
         <div className="space-y-3 py-2">

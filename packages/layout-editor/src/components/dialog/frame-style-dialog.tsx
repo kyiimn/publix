@@ -980,9 +980,9 @@ export function FrameStyleDialog({
                       <SelectValue>
                         <span className="truncate">
                           {localFrameStyle.primaryFlow === 'text'
-                            ? '기본 텍스트 (P·T)'
+                            ? '기본 텍스트'
                             : localFrameStyle.primaryFlow === 'image'
-                              ? '기본 이미지 (P·I)'
+                              ? '기본 이미지'
                               : '없음'}
                         </span>
                       </SelectValue>
@@ -990,10 +990,10 @@ export function FrameStyleDialog({
                     <SelectContent>
                       <SelectItem value={NULL_VALUE}>없음</SelectItem>
                       {contentType === 'text-frame' && (
-                        <SelectItem value="text">기본 텍스트 (P·T)</SelectItem>
+                        <SelectItem value="text">기본 텍스트</SelectItem>
                       )}
                       {contentType === 'image' && (
-                        <SelectItem value="image">기본 이미지 (P·I)</SelectItem>
+                        <SelectItem value="image">기본 이미지</SelectItem>
                       )}
                     </SelectContent>
                   </Select>

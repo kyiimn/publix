@@ -803,7 +803,7 @@ export const useEditorContextMenu = ({
       const projectedMenu: ContextMenuItemDescriptor[] = [
         {
           type: 'item',
-          label: '마스터 항목 잠금 해제(Override)',
+          label: '마스터 항목 잠금 해제',
           onSelect: (): void => {
             onOverrideMasterFrame(info.pageId, info.masterOriginId);
             setOpen(false);
@@ -813,7 +813,7 @@ export const useEditorContextMenu = ({
       if (onDetachMasterFrame) {
         projectedMenu.push({
           type: 'item',
-          label: '마스터에서 즉시 분리 (Detach)',
+          label: '마스터에서 즉시 분리',
           onSelect: (): void => {
             onDetachMasterFrame(info.pageId, info.masterOriginId);
             setOpen(false);
@@ -1147,7 +1147,7 @@ export const useEditorContextMenu = ({
           if (contentType === 'text-frame') {
             menuItems.push({
               type: 'radio',
-              label: '기본 텍스트 프레임(Primary Text)으로 지정',
+              label: '기본 텍스트 프레임으로 지정',
               checked: target.primaryFlow === 'text',
               disabled: lockupState !== null || hasLockupMember,
               onSelect: () => { applyPrimaryFlow(target.primaryFlow === 'text' ? undefined : 'text'); },
@@ -1155,7 +1155,7 @@ export const useEditorContextMenu = ({
           } else {
             menuItems.push({
               type: 'radio',
-              label: '기본 이미지 프레임(Primary Image)으로 지정',
+              label: '기본 이미지 프레임으로 지정',
               checked: target.primaryFlow === 'image',
               disabled: lockupState !== null || hasLockupMember,
               onSelect: () => { applyPrimaryFlow(target.primaryFlow === 'image' ? undefined : 'image'); },
@@ -1171,7 +1171,7 @@ export const useEditorContextMenu = ({
           if (onDetachMasterFrame) {
             menuItems.push({
               type: 'item',
-              label: '부모 마스터에서 분리 (Detach)',
+              label: '부모 마스터에서 분리',
               onSelect: () => {
                 if (target.id) onDetachMasterFrame(pageId, target.id);
                 setOpen(false);

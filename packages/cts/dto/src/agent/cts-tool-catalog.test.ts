@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { toToolJsonSchema } from "@publix/dto";
+import { EDITOR_TOOL_SPECS, toToolJsonSchema } from "@publix/dto";
 import {
   CTS_CONTENT_QUERY_TOOL_SPECS,
   CTS_MEDIA_CODE_TOOL_SPECS,
@@ -8,8 +8,8 @@ import {
 } from "./cts-tool-catalog.js";
 
 describe("@publix/cts-dto cts-tool-catalog", () => {
-  it("composes all 29 remote editor schemas and enforces space.scan XOR validation", () => {
-    expect(CTS_REMOTE_EDITOR_CATALOG).toHaveLength(29);
+  it("composes every remote editor schema and enforces space.scan XOR validation", () => {
+    expect(CTS_REMOTE_EDITOR_CATALOG).toHaveLength(EDITOR_TOOL_SPECS.length);
     const spaceEntry = CTS_REMOTE_EDITOR_CATALOG.find(
       (entry) => entry.spec.name === "layout.space.scan",
     );

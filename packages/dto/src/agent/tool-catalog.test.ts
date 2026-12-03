@@ -45,9 +45,15 @@ describe("@publix/dto tool-catalog", () => {
 
     expect(validateCatalogToolInput(textPropsSpec, { id: "t1" })).toEqual({
       ok: false,
-      message: "text.setProps requires column or gap",
+      message: "text.setProps requires column, gap, or columnRule",
     });
     expect(validateCatalogToolInput(textPropsSpec, { id: "t1", column: 2 })).toEqual({ ok: true });
+    expect(
+      validateCatalogToolInput(textPropsSpec, {
+        id: "t1",
+        columnRule: { width: 0.5, color: "#000000" },
+      }),
+    ).toEqual({ ok: true });
 
     expect(validateCatalogToolInput(spaceScanSpec, { pageId: "p1", frameId: "f1" })).toEqual({
       ok: false,

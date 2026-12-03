@@ -408,7 +408,7 @@ export function OutputInfoDialog({
                         setForm((prev) => ({ ...prev, enableCropMarks: checked === true }))
                       }
                     />
-                    <Label htmlFor="enableCropMarks">재단선 (Crop Marks)</Label>
+                    <Label htmlFor="enableCropMarks">재단선</Label>
                   </div>
                   <div className="flex items-center gap-2">
                     <Checkbox
@@ -418,7 +418,7 @@ export function OutputInfoDialog({
                         setForm((prev) => ({ ...prev, enableBleedMarks: checked === true }))
                       }
                     />
-                    <Label htmlFor="enableBleedMarks">도련선 (Bleed Marks)</Label>
+                    <Label htmlFor="enableBleedMarks">도련선</Label>
                   </div>
                 </div>
               </div>
