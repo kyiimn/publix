@@ -38,6 +38,7 @@ const renderWithProviders = (
               colorOptions,
               colors: docColors,
               styles: docStyles,
+              lists: [],
               openNamedStyleDialog: vi.fn(),
               openCmykSwatchDialog: vi.fn(),
             }}

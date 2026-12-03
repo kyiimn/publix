@@ -13,3 +13,4 @@ export * from './page-remove-confirm';
 export * from './master-page-dialog';
 export * from './named-style-dialog';
 export * from './cmyk-swatch-dialog';
+export * from './define-lists-dialog';

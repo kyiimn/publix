@@ -1730,3 +1730,116 @@ export const renameColorInDocumentData = (
     }),
   };
 };
+
+const renameListInParagraphStyle = (
+  ps: ParagraphStyle | undefined,
+  fromName: string,
+  toName: string,
+): ParagraphStyle | undefined => {
+  if (!ps?.listStyle?.listName || ps.listStyle.listName !== fromName) return ps;
+  return { ...ps, listStyle: { ...ps.listStyle, listName: toName } };
+};
+
+const renameListInParagraphs = (
+  paragraphs: ParagraphBlockStyle[] | undefined,
+  fromName: string,
+  toName: string,
+): ParagraphBlockStyle[] | undefined => {
+  if (!paragraphs) return undefined;
+  let changed = false;
+  const next = paragraphs.map((blk) => {
+    const nextPs = renameListInParagraphStyle(blk.paragraphStyle, fromName, toName);
+    if (nextPs === blk.paragraphStyle) return blk;
+    changed = true;
+    return { ...blk, ...(nextPs !== undefined && { paragraphStyle: nextPs }) };
+  });
+  return changed ? next : paragraphs;
+};
+
+const renameListInFrame = (frame: FrameData, fromName: string, toName: string): FrameData => {
+  let nextChildren = frame.children;
+  if (Array.isArray(nextChildren)) {
+    nextChildren = nextChildren.map((child) => renameListInFrame(child, fromName, toName));
+  } else if (nextChildren?.type === 'text-frame') {
+    const nextPs = renameListInParagraphStyle(nextChildren.paragraphStyle, fromName, toName);
+    const nextParagraphs = renameListInParagraphs(nextChildren.paragraphs, fromName, toName);
+    if (nextPs !== nextChildren.paragraphStyle || nextParagraphs !== nextChildren.paragraphs) {
+      nextChildren = {
+        ...nextChildren,
+        ...(nextPs !== undefined && { paragraphStyle: nextPs }),
+        ...(nextParagraphs !== undefined && { paragraphs: nextParagraphs }),
+      };
+    }
+  } else if (nextChildren?.type === 'table' && nextChildren.children !== undefined) {
+    nextChildren = {
+      ...nextChildren,
+      children: nextChildren.children.map((row) => ({
+        ...row,
+        children: row.children.map((td) => ({
+          ...td,
+          children: td.children.map((child) => renameListInFrame(child, fromName, toName)),
+        })),
+      })),
+    };
+  }
+  return nextChildren === frame.children ? frame : { ...frame, children: nextChildren };
+};
+
+const renameListInStories = (
+  stories: StoryData[] | undefined,
+  fromName: string,
+  toName: string,
+): StoryData[] | undefined =>
+  stories?.map((story) => {
+    const nextParagraphs = renameListInParagraphs(story.paragraphs, fromName, toName);
+    return nextParagraphs === story.paragraphs
+      ? story
+      : { ...story, ...(nextParagraphs !== undefined && { paragraphs: nextParagraphs }) };
+  });
+
+const renameListInPage = (page: PageData, fromName: string, toName: string): PageData => {
+  const nextPs = renameListInParagraphStyle(page.paragraphStyle, fromName, toName);
+  const nextChildren = page.children?.map((frame) => renameListInFrame(frame, fromName, toName));
+  const nextStories = renameListInStories(page.stories, fromName, toName);
+  return {
+    ...page,
+    ...(nextPs !== undefined && { paragraphStyle: nextPs }),
+    ...(nextChildren !== undefined && { children: nextChildren }),
+    ...(nextStories !== undefined && { stories: nextStories }),
+  };
+};
+
+/**
+ * 명명 목록(`DocumentData.lists`) 이름 변경 시 문서 내 모든 `listStyle.listName` 참조
+ * (`paragraphStyle`, `styles`, `pages`, `masters[].pages`, `stories`, 표 셀)를 일괄 치환한다.
+ */
+export const renameListInDocumentData = (
+  doc: DocumentData,
+  fromName: string,
+  toName: string,
+): DocumentData => {
+  if (!fromName || !toName || fromName === toName) return doc;
+  const nextRootPs = renameListInParagraphStyle(doc.paragraphStyle, fromName, toName);
+  return {
+    ...doc,
+    ...(nextRootPs !== undefined && { paragraphStyle: nextRootPs }),
+    ...(doc.styles !== undefined && {
+      styles: doc.styles.map((s) => {
+        const nextPs = renameListInParagraphStyle(s.paragraphStyle, fromName, toName);
+        return nextPs === s.paragraphStyle ? s : { ...s, ...(nextPs !== undefined && { paragraphStyle: nextPs }) };
+      }),
+    }),
+    ...(doc.pages !== undefined && {
+      pages: doc.pages.map((p) => renameListInPage(p, fromName, toName)),
+    }),
+    ...(doc.masters !== undefined && {
+      masters: doc.masters.map((m) => ({
+        ...m,
+        pages: m.pages.map((p) => renameListInPage(p, fromName, toName)),
+      })),
+    }),
+    ...(doc.stories !== undefined && {
+      stories: renameListInStories(doc.stories, fromName, toName),
+    }),
+  };
+};

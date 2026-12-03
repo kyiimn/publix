@@ -42,6 +42,7 @@ export type NamedStyleDialogProps = {
 };
 
 const NO_BASED_ON = '__none__';
+const NO_NEXT_STYLE = '__same__';
 
 const normalizeStyleType = (type?: NamedStyleType): NamedStyleType =>
   type === 'character' ? 'character' : 'paragraph';
@@ -71,6 +72,7 @@ const namedStylesEqual = (a: readonly NamedStyleDefinition[], b: readonly NamedS
     if (normalizeStyleType(x.type) !== normalizeStyleType(y.type)) return false;
     if (x.sort !== y.sort) return false;
     if (x.basedOn !== y.basedOn) return false;
+    if (x.nextStyle !== y.nextStyle) return false;
     if (!deepEqual(x.textStyle, y.textStyle)) return false;
     if (!deepEqual(x.paragraphStyle, y.paragraphStyle)) return false;
   }
@@ -134,6 +136,7 @@ export const NamedStyleDialog = ({
 
   const [draftName, setDraftName] = React.useState('');
   const [draftBasedOn, setDraftBasedOn] = React.useState<string | undefined>(undefined);
+  const [draftNextStyle, setDraftNextStyle] = React.useState<string | undefined>(undefined);
   const [draftSort, setDraftSort] = React.useState<string>('');
   const [draftTextStyle, setDraftTextStyle] = React.useState<Partial<TextStyle>>({});
   const [draftParagraphStyle, setDraftParagraphStyle] = React.useState<Partial<ParagraphStyle>>({});
@@ -154,6 +157,7 @@ export const NamedStyleDialog = ({
     if (!def) {
       setDraftName('');
       setDraftBasedOn(undefined);
+      setDraftNextStyle(undefined);
       setDraftSort('');
       setDraftTextStyle({});
       setDraftParagraphStyle({});
@@ -161,6 +165,7 @@ export const NamedStyleDialog = ({
     }
     setDraftName(def.name);
     setDraftBasedOn(def.basedOn);
+    setDraftNextStyle(def.nextStyle);
     setDraftSort(def.sort !== undefined ? String(def.sort) : '');
     setDraftTextStyle({ ...(def.textStyle ?? {}) });
     setDraftParagraphStyle({ ...(def.paragraphStyle ?? {}) });
@@ -218,6 +223,7 @@ export const NamedStyleDialog = ({
     setErrorMsg(null);
     setDraftName(suggestNewStyleName(activeTab, sameTypeStyles));
     setDraftBasedOn(undefined);
+    setDraftNextStyle(undefined);
     setDraftSort('');
     setDraftTextStyle({});
     setDraftParagraphStyle({});
@@ -238,6 +244,7 @@ export const NamedStyleDialog = ({
       ...(activeTab === 'character' && { type: 'character' as const }),
       ...(source.sort !== undefined && { sort: source.sort }),
       ...(source.basedOn !== undefined && { basedOn: source.basedOn }),
+      ...(activeTab !== 'character' && source.nextStyle !== undefined && { nextStyle: source.nextStyle }),
       ...(source.textStyle && { textStyle: { ...source.textStyle } }),
       ...(activeTab !== 'character' && source.paragraphStyle && { paragraphStyle: { ...source.paragraphStyle } }),
     };
@@ -253,11 +260,17 @@ export const NamedStyleDialog = ({
     const nextStyles = stagedStyles
       .filter((s) => !(normalizeStyleType(s.type) === activeTab && s.name === selectedName))
       .map((s) => {
-        if (normalizeStyleType(s.type) === activeTab && s.basedOn && styleNamesEqual(s.basedOn, selectedName)) {
-          const { basedOn: _removed, ...rest } = s;
-          return rest;
+        if (normalizeStyleType(s.type) !== activeTab) return s;
+        let next = s;
+        if (next.basedOn && styleNamesEqual(next.basedOn, selectedName)) {
+          const { basedOn: _removed, ...rest } = next;
+          next = rest;
         }
-        return s;
+        if (next.nextStyle && styleNamesEqual(next.nextStyle, selectedName)) {
+          const { nextStyle: _removedNext, ...rest } = next;
+          next = rest;
+        }
+        return next;
       });
     setStagedStyles(nextStyles);
     const remaining = sortStylesForDisplay(nextStyles.filter((s) => normalizeStyleType(s.type) === activeTab));
@@ -295,6 +308,7 @@ export const NamedStyleDialog = ({
       ...(activeTab === 'character' && { type: 'character' as const }),
       ...(parsedSort !== undefined && { sort: parsedSort }),
       ...(draftBasedOn !== undefined && { basedOn: draftBasedOn }),
+      ...(activeTab !== 'character' && draftNextStyle !== undefined && { nextStyle: draftNextStyle }),
       ...(cleanTextStyle !== undefined && { textStyle: cleanTextStyle }),
       ...(cleanParagraphStyle !== undefined && { paragraphStyle: cleanParagraphStyle }),
     };
@@ -307,8 +321,15 @@ export const NamedStyleDialog = ({
       nextStyles = stagedStyles.map((s) => {
         if (normalizeStyleType(s.type) !== activeTab) return s;
         if (s.name === selectedName) return nextDef;
-        if (renamed && s.basedOn && styleNamesEqual(s.basedOn, selectedName)) {
-          return { ...s, basedOn: trimmed };
+        if (renamed) {
+          let updated = s;
+          if (updated.basedOn && styleNamesEqual(updated.basedOn, selectedName)) {
+            updated = { ...updated, basedOn: trimmed };
+          }
+          if (updated.nextStyle && styleNamesEqual(updated.nextStyle, selectedName)) {
+            updated = { ...updated, nextStyle: trimmed };
+          }
+          return updated;
         }
         return s;
       });
@@ -513,6 +534,29 @@ export const NamedStyleDialog = ({
                     </SelectContent>
                   </Select>
                 </div>
+
+                {activeTab === 'paragraph' && (
+                  <div className="space-y-1">
+                    <Label className="text-xs">다음 스타일 (nextStyle)</Label>
+                    <Select
+                      value={draftNextStyle ?? NO_NEXT_STYLE}
+                      disabled={!hasSelection}
+                      onValueChange={(v) => setDraftNextStyle(v === NO_NEXT_STYLE || v === null ? undefined : v)}
+                    >
+                      <SelectTrigger className="h-8 text-xs" data-testid="named-style-next-style-trigger">
+                        <SelectValue placeholder="[동일 스타일 유지]">
+                          {draftNextStyle ?? '[동일 스타일 유지]'}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={NO_NEXT_STYLE}>[동일 스타일 유지]</SelectItem>
+                        {sameTypeStyles.map((c) => (
+                          <SelectItem key={c.name} value={c.name}>{c.name}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
 
                 <div className="border-t pt-2">
                   <TextStylePanel

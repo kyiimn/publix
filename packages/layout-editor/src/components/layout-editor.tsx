@@ -149,6 +149,7 @@ import {
   sanitizePartialStyle,
   styleNamesEqual,
   renameColorInDocumentData,
+  renameListInDocumentData,
   applyProgressiveRendering,
   resolveEditableRootId,
   extractColumnSetting,
@@ -169,8 +170,9 @@ import { StylePatternDialog } from './pattern/style-pattern-dialog';
 import { TableInsertDialog } from './dialog/table-insert-dialog';
 import { NamedStyleDialog } from './dialog/named-style-dialog';
 import { CmykSwatchDialog } from './dialog/cmyk-swatch-dialog';
+import { DefineListsDialog } from './dialog/define-lists-dialog';
 import { DocumentResourcesProvider } from '../contexts';
-import type { NamedStyleDefinition, CMYKColorSet } from 'layout-element/react';
+import type { NamedStyleDefinition, CMYKColorSet, ListDefinition } from 'layout-element/react';
 import type { TableBorderSide, TableBorderFaceValue, TableDiagonalSide } from './frame/table-border-utils';
 import { Loader2 } from 'lucide-react';
 import { EditorResourceRegistry } from '../lib/editor-resources';
@@ -716,6 +718,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     initialStyleName: string | null;
   }>({ open: false, initialTab: 'paragraph', initialStyleName: null });
   const [cmykSwatchDialogOpen, setCmykSwatchDialogOpen] = React.useState(false);
+  const [defineListsDialogOpen, setDefineListsDialogOpen] = React.useState(false);
 
   /**
    * `initialPageData` prop이 변경되면 LayoutDocumentElement의 data를
@@ -1676,14 +1679,18 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       colorOptions: documentColorOptions,
       colors: pageData.colors ?? {},
       styles: pageData.styles ?? [],
+      lists: pageData.lists ?? [],
       openNamedStyleDialog: (initialTab: 'paragraph' | 'character' = 'paragraph', initialStyleName?: string): void => {
         setNamedStyleDialogState({ open: true, initialTab, initialStyleName: initialStyleName ?? null });
       },
       openCmykSwatchDialog: (): void => {
         setCmykSwatchDialogOpen(true);
       },
+      openDefineListsDialog: (): void => {
+        setDefineListsDialogOpen(true);
+      },
     }),
-    [documentColorOptions, pageData.colors, pageData.styles],
+    [documentColorOptions, pageData.colors, pageData.styles, pageData.lists],
   );
 
   const commitStyleResourcesChange = React.useCallback(
@@ -4309,6 +4316,45 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                     ...(renames !== undefined && renames.length > 0 && { renamedColors: renames }),
                   })
                 }
+              />
+            )}
+
+            {!isViewer && resolvedFeatures.lists !== false && (
+              <DefineListsDialog
+                open={defineListsDialogOpen}
+                onOpenChange={setDefineListsDialogOpen}
+                lists={pageData.lists ?? []}
+                onListsChange={(
+                  nextLists: ListDefinition[],
+                  renamedLists?: readonly { from: string; to: string }[],
+                ) => {
+                  const element = layoutPageRef.current;
+                  if (!element) return;
+                  flushPendingMutations();
+                  let currentData = readMergedDocumentData(element);
+                  const hasRenames = renamedLists !== undefined && renamedLists.length > 0;
+                  if (hasRenames) {
+                    for (const { from, to } of renamedLists) {
+                      currentData = renameListInDocumentData(currentData, from, to);
+                    }
+                  }
+                  const { lists: _omitLists, ...restData } = currentData;
+                  const updatedData: DocumentData = nextLists.length > 0
+                    ? { ...restData, lists: nextLists }
+                    : restData;
+                  if (hasRenames) {
+                    element.data = updatedData;
+                  } else {
+                    element.updateListDefinitions(nextLists);
+                  }
+                  documentDataRef.current = updatedData;
+                  lastSyncedElementDataRef.current = updatedData;
+                  setDocumentData(updatedData);
+                  pushSnapshot(updatedData);
+                  recomputeAllStyles();
+                  setResourcesVersion((v) => v + 1);
+                  onDirtyChange?.();
+                }}
               />
             )}
           </div>

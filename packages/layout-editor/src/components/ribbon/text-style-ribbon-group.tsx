@@ -1093,6 +1093,7 @@ const TextStyleRibbonGroupImpl = ({
               </Tooltip>
               <DropdownMenu onOpenChange={handleSelectOpenChange}>
                 <DropdownMenuTrigger
+                  disabled={paragraphStyleDisabled}
                   render={(props) => (
                     <Button
                       {...props}
@@ -1101,7 +1102,6 @@ const TextStyleRibbonGroupImpl = ({
                       size="icon"
                       className="h-6 w-4 shrink-0 -ml-0.5"
                       disabled={paragraphStyleDisabled}
-                      onMouseDown={preventFocus}
                       aria-label="목록 유형 옵션"
                     >
                       <ChevronDown className="size-3" />

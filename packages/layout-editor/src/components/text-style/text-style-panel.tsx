@@ -27,6 +27,7 @@ import {
   Separator,
 } from '@publix/ui';
 import { useUnits } from '../../contexts/unit-context';
+import { useDocumentResources } from '../../contexts';
 import { useEditorFeatures } from '../features/features-context';
 import { getShortcutMetricSteps } from '../../lib/units';
 import { AlignVerticalSpaceAround } from 'lucide-react';
@@ -983,6 +984,7 @@ const ListStyleControls = ({
   clearAsUndefined: boolean;
   onChange: (next: ParagraphStyle['listStyle']) => void;
 }): React.ReactElement => {
+  const docResources = useDocumentResources();
   const activeListStyle = getActiveListStyle(listStyle);
   const activeType = activeListStyle?.type;
   const activeLevel = activeListStyle?.level ?? 0;
@@ -1283,6 +1285,64 @@ const ListStyleControls = ({
               {isMarkerBold ? '굵게' : '보통'}
             </Button>
           </div>
+          {isNumbered && (
+            <div className="col-span-3 flex items-center gap-2 min-w-0">
+              <FieldLabel label="목록 이름" htmlFor={`${idPrefix}-list-name`} />
+              {docResources.lists.length > 0 && (
+                <Select
+                  disabled={disabled}
+                  value={activeListStyle.listName ?? NULL_VALUE}
+                  onValueChange={(value): void => {
+                    if (value === null || value === NULL_VALUE) {
+                      const { listName: _omit, ...rest } = activeListStyle;
+                      onChange(rest);
+                    } else {
+                      onChange({ ...activeListStyle, listName: value });
+                    }
+                  }}
+                >
+                  <SelectTrigger className="w-36 min-w-0">
+                    <SelectValue>{activeListStyle.listName ?? '[지역 목록]'}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NULL_VALUE}>[지역 목록]</SelectItem>
+                    {docResources.lists.map((l) => (
+                      <SelectItem key={l.name} value={l.name}>
+                        {l.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+              <Input
+                id={`${idPrefix}-list-name`}
+                disabled={disabled}
+                value={activeListStyle.listName ?? ''}
+                placeholder="지역 목록 (비움) 또는 시퀀스명"
+                onChange={(e): void => {
+                  const v = e.target.value;
+                  if (v.trim() === '') {
+                    const { listName: _omit, ...rest } = activeListStyle;
+                    onChange(rest);
+                  } else {
+                    onChange({ ...activeListStyle, listName: v });
+                  }
+                }}
+                className="flex-1 min-w-0 h-7 text-xs"
+              />
+              {docResources.openDefineListsDialog && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={disabled}
+                  onClick={docResources.openDefineListsDialog}
+                >
+                  목록 정의...
+                </Button>
+              )}
+            </div>
+          )}
         </>
       )}
     </div>

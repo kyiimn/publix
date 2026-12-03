@@ -1,5 +1,5 @@
 import * as React from 'react';
-import type { CMYKColorSet, NamedStyleDefinition } from 'layout-element/react';
+import type { CMYKColorSet, ListDefinition, NamedStyleDefinition } from 'layout-element/react';
 import type { ColorOption } from '../components/text-style/text-style-panel';
 
 export type DocumentResourcesContextValue = {
@@ -11,10 +11,14 @@ export type DocumentResourcesContextValue = {
   colors: CMYKColorSet;
   /** 현재 문서의 명명 스타일 배열 (`pageData.styles ?? []`). */
   styles: NamedStyleDefinition[];
+  /** 현재 문서의 명명 목록 정의 배열 (`pageData.lists ?? []`). */
+  lists: ListDefinition[];
   /** 인앱 명명 스타일 관리 다이얼로그 열기 */
   openNamedStyleDialog?: (initialTab?: 'paragraph' | 'character', initialStyleName?: string) => void;
   /** 인앱 CMYK 색상 스와치 관리 다이얼로그 열기 */
   openCmykSwatchDialog?: () => void;
+  /** 인앱 목록 정의 관리 다이얼로그 열기 */
+  openDefineListsDialog?: () => void;
 };
 
 const DEFAULT_DOCUMENT_RESOURCES_CONTEXT: DocumentResourcesContextValue = {
@@ -22,6 +26,7 @@ const DEFAULT_DOCUMENT_RESOURCES_CONTEXT: DocumentResourcesContextValue = {
   colorOptions: [],
   colors: {},
   styles: [],
+  lists: [],
 };
 
 const DocumentResourcesContext = React.createContext<DocumentResourcesContextValue>(

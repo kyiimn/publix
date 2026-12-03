@@ -268,21 +268,22 @@ describe('TextStylePanel & TextStyleRibbonGroup listStyle controls', () => {
       </TooltipProvider>,
     );
 
-    fireEvent.click(screen.getByLabelText('목록 유형 옵션'));
+    const user = userEvent.setup();
+    await user.click(screen.getByLabelText('목록 유형 옵션'));
     await waitFor(() => expect(screen.getByText('a. 영문 소문자')).toBeTruthy());
     fireEvent.click(screen.getByText('a. 영문 소문자'));
     expect(onParagraphStyleChange).toHaveBeenCalledWith({
       listStyle: { type: 'lower-alpha', level: 0 },
     });
 
-    fireEvent.click(screen.getByLabelText('목록 유형 옵션'));
+    await user.click(screen.getByLabelText('목록 유형 옵션'));
     await waitFor(() => expect(screen.getByText('계층형 번호 (1.1.)')).toBeTruthy());
     fireEvent.click(screen.getByText('계층형 번호 (1.1.)'));
     expect(onParagraphStyleChange).toHaveBeenCalledWith({
       listStyle: { type: 'decimal', level: 0, hierarchical: true },
     });
 
-    fireEvent.click(screen.getByLabelText('목록 유형 옵션'));
+    await user.click(screen.getByLabelText('목록 유형 옵션'));
     const startAtInput = await screen.findByLabelText('리본 시작 번호');
     fireEvent.change(startAtInput, { target: { value: '4' } });
     expect(onParagraphStyleChange).toHaveBeenCalledWith({

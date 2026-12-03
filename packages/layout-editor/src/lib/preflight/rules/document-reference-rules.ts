@@ -87,6 +87,30 @@ export const refDanglingStyleRule: PreflightRuleDefinition = {
       }
     }
 
+    // 1b) 문단 스타일의 nextStyle 누락 검사 (질문 ↔ 답변 같은 순환 참조는 유효하므로 허용)
+    for (const style of styles) {
+      if (style.type === 'character' || !style.nextStyle) continue;
+      if (!paragraphStyleNames.has(style.nextStyle)) {
+        issues.push({
+          id: `ref-dangling-style:nextStyle:doc:${style.name}`,
+          ruleId: 'ref-dangling-style',
+          category: 'document-reference',
+          severity: 'error',
+          title: `스타일 '${style.name}'의 다음 스타일('${style.nextStyle}') 누락`,
+          message: `명명 스타일 '${style.name}'이(가) 존재하지 않는 다음 스타일 '${style.nextStyle}'을(를) 참조하고 있습니다.`,
+          pageId: null,
+          pageNumber: null,
+          frameId: null,
+          selectableFrameId: null,
+          targetLabel: `스타일 정의 (${style.name})`,
+          details: {
+            styleName: style.name,
+            missingNextStyle: style.nextStyle,
+          },
+        });
+      }
+    }
+
     // 2) 프레임 / 텍스트 프레임 / 문단 블록 / 인라인 런의 스타일 참조 검사
     const storyByTextFrameId = ctx.storyByTextFrameId;
 
