@@ -173,7 +173,7 @@ export const NamedStyleSelector = ({
   return (
     <div className={cn('flex items-center gap-1 min-w-0', className)}>
       {label !== undefined && (
-        <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap mr-1">{label}</span>
+        <span className="text-xs text-right text-muted-foreground shrink-0 whitespace-nowrap mr-1 w-20">{label}</span>
       )}
       {variant === 'ribbon' ? (
         <RibbonComboBox

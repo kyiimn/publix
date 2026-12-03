@@ -104,13 +104,13 @@ export const TextStyleInspectorPane = ({
       .then((items) => {
         if (!cancelled) setFontOptions(items);
       })
-      .catch(() => {});
+      .catch(() => { });
     if (!docResources.hasDocumentContext) {
       void EditorResourceRegistry.loadColors()
         .then((items) => {
           if (!cancelled) setFallbackColorOptions(items);
         })
-        .catch(() => {});
+        .catch(() => { });
     }
     return () => {
       cancelled = true;
@@ -132,8 +132,8 @@ export const TextStyleInspectorPane = ({
     () =>
       Boolean(
         styleName &&
-          !styleNameMixed &&
-          docResources.styles.some((s) => s.type !== 'character' && styleNamesEqual(s.name, styleName) && Boolean(s.nextStyle)),
+        !styleNameMixed &&
+        docResources.styles.some((s) => s.type !== 'character' && styleNamesEqual(s.name, styleName) && Boolean(s.nextStyle)),
       ),
     [styleName, styleNameMixed, docResources.styles],
   );
@@ -147,18 +147,6 @@ export const TextStyleInspectorPane = ({
             <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
               명명 스타일
             </span>
-            {styleAndColorEditing && docResources.openNamedStyleDialog && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-5 px-1.5 text-[11px]"
-                onClick={() => docResources.openNamedStyleDialog?.('paragraph', styleName ?? undefined)}
-              >
-                <SlidersHorizontal className="size-3 mr-1" />
-                스타일 관리
-              </Button>
-            )}
           </div>
 
           <div className="flex items-center gap-1 min-w-0">

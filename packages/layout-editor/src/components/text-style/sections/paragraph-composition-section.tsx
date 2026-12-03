@@ -90,7 +90,7 @@ export const ParagraphCompositionSection = ({
     <div className={gridClass}>
       {/* 행두걸침 */}
       <div className="flex items-center gap-2 min-w-0">
-        <FieldLabel label="행두걸침" className="w-16" />
+        <FieldLabel label="행두걸침" className="w-20" />
         <Select
           disabled={disabled}
           value={hangingState.lineStart === undefined ? NULL_VALUE : String(hangingState.lineStart)}
@@ -130,7 +130,7 @@ export const ParagraphCompositionSection = ({
 
       {/* 행말걸침 */}
       <div className="flex items-center gap-2 min-w-0">
-        <FieldLabel label="행말걸침" className="w-16" />
+        <FieldLabel label="행말걸침" className="w-20" />
         <Select
           disabled={disabled}
           value={hangingState.lineEnd === undefined ? NULL_VALUE : String(hangingState.lineEnd)}
@@ -172,7 +172,7 @@ export const ParagraphCompositionSection = ({
 
       {/* 워드랩 */}
       <div className="flex items-center gap-2 min-w-0">
-        <FieldLabel label="워드랩" className="w-16" />
+        <FieldLabel label="워드랩" className="w-20" />
         <Select
           disabled={disabled}
           value={ps.wordWrap === undefined ? NULL_VALUE : String(ps.wordWrap)}

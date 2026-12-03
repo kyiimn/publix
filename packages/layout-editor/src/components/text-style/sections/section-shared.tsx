@@ -26,7 +26,7 @@ export const FieldLabel = ({
 }): React.ReactElement => (
   <label
     htmlFor={htmlFor}
-    className={`text-xs text-muted-foreground shrink-0 whitespace-nowrap ${className ?? ''}`}
+    className={`text-xs text-right text-muted-foreground shrink-0 whitespace-nowrap ${className ?? ''}`}
   >
     {label}
   </label>

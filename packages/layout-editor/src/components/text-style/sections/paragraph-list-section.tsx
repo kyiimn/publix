@@ -72,7 +72,7 @@ export const ParagraphListSection = ({
     <div className={gridClass}>
       {/* 목록 유형 */}
       <div className="flex items-center gap-2 min-w-0">
-        <FieldLabel label="목록" htmlFor={`${idPrefix}-list-type`} className="w-16" />
+        <FieldLabel label="목록" htmlFor={`${idPrefix}-list-type`} className="w-20" />
         <Select
           disabled={disabled}
           value={activeType ?? NULL_VALUE}
@@ -105,7 +105,7 @@ export const ParagraphListSection = ({
         <>
           {/* 단계 */}
           <div className="flex items-center gap-1.5 min-w-0">
-            <FieldLabel label="단계" className="w-16" />
+            <FieldLabel label="단계" className="w-20" />
             <Button
               type="button"
               variant="outline"
@@ -139,7 +139,7 @@ export const ParagraphListSection = ({
 
           {/* 마커 정렬 */}
           <div className="flex items-center gap-2 min-w-0">
-            <FieldLabel label="마커 정렬" className="w-16" />
+            <FieldLabel label="마커 정렬" className="w-20" />
             <Select
               disabled={disabled}
               value={markerAlignValue}
@@ -165,7 +165,7 @@ export const ParagraphListSection = ({
           {/* 기호 문자 (bullet 전용) */}
           {activeType === 'bullet' && (
             <div className="flex items-center gap-2 min-w-0">
-              <FieldLabel label="기호 문자" htmlFor={`${idPrefix}-list-bullet-char`} className="w-16" />
+              <FieldLabel label="기호 문자" htmlFor={`${idPrefix}-list-bullet-char`} className="w-20" />
               <Input
                 id={`${idPrefix}-list-bullet-char`}
                 disabled={disabled}
@@ -188,7 +188,7 @@ export const ParagraphListSection = ({
 
           {/* 목록 폭 & 마커 간격 */}
           <div className="flex items-center gap-2 min-w-0">
-            <FieldLabel label="목록 폭" htmlFor={`${idPrefix}-list-indent-mm`} className="w-16" />
+            <FieldLabel label="목록 폭" htmlFor={`${idPrefix}-list-indent-mm`} className="w-20" />
             <UnitInput
               id={`${idPrefix}-list-indent-mm`}
               disabled={disabled}
@@ -214,7 +214,7 @@ export const ParagraphListSection = ({
           </div>
 
           <div className="flex items-center gap-2 min-w-0">
-            <FieldLabel label="마커 간격" htmlFor={`${idPrefix}-list-gap-mm`} className="w-16" />
+            <FieldLabel label="마커 간격" htmlFor={`${idPrefix}-list-gap-mm`} className="w-20" />
             <UnitInput
               id={`${idPrefix}-list-gap-mm`}
               disabled={disabled}
@@ -243,7 +243,7 @@ export const ParagraphListSection = ({
           {isNumbered && (
             <>
               <div className="flex items-center gap-2 min-w-0">
-                <FieldLabel label="계층 번호" className="w-16" />
+                <FieldLabel label="계층 번호" className="w-20" />
                 <Button
                   type="button"
                   variant={activeListStyle.hierarchical ? 'default' : 'outline'}
@@ -258,7 +258,7 @@ export const ParagraphListSection = ({
                 </Button>
               </div>
               <div className="flex items-center gap-2 min-w-0">
-                <FieldLabel label="시작 번호" htmlFor={`${idPrefix}-list-start-at`} className="w-16" />
+                <FieldLabel label="시작 번호" htmlFor={`${idPrefix}-list-start-at`} className="w-20" />
                 <UnitInput
                   id={`${idPrefix}-list-start-at`}
                   disabled={disabled}
@@ -275,7 +275,7 @@ export const ParagraphListSection = ({
                 />
               </div>
               <div className="flex items-center gap-2 min-w-0">
-                <FieldLabel label="번호 포맷" htmlFor={`${idPrefix}-list-format`} className="w-16" />
+                <FieldLabel label="번호 포맷" htmlFor={`${idPrefix}-list-format`} className="w-20" />
                 <Input
                   id={`${idPrefix}-list-format`}
                   disabled={disabled}
@@ -299,7 +299,7 @@ export const ParagraphListSection = ({
 
           {/* 마커 색상 & 굵기 */}
           <div className="flex items-center gap-2 min-w-0">
-            <FieldLabel label="마커 색상" htmlFor={`${idPrefix}-list-marker-color`} className="w-16" />
+            <FieldLabel label="마커 색상" htmlFor={`${idPrefix}-list-marker-color`} className="w-20" />
             <Select
               disabled={disabled}
               value={markerColorValue}
@@ -339,7 +339,7 @@ export const ParagraphListSection = ({
           </div>
 
           <div className="flex items-center gap-2 min-w-0">
-            <FieldLabel label="마커 굵기" className="w-16" />
+            <FieldLabel label="마커 굵기" className="w-20" />
             <Button
               type="button"
               variant={isMarkerBold ? 'default' : 'outline'}
@@ -367,8 +367,8 @@ export const ParagraphListSection = ({
 
           {/* 목록 이름 (번호 매기기 전용) */}
           {isNumbered && (
-            <div className={layout === 'compact' ? 'flex flex-col gap-1.5 min-w-0' : 'col-span-2 flex items-center gap-2 min-w-0'}>
-              <FieldLabel label="목록 이름" htmlFor={`${idPrefix}-list-name`} className="w-16" />
+            <div className={layout === 'compact' ? 'flex flex-row items-center gap-1.5 min-w-0' : 'col-span-2 flex items-center gap-2 min-w-0'}>
+              <FieldLabel label="목록 이름" htmlFor={`${idPrefix}-list-name`} className="w-20" />
               <div className="flex flex-1 items-center gap-1.5 min-w-0">
                 {docResources.lists.length > 0 && (
                   <Select

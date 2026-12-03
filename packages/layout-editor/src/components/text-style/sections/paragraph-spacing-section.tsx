@@ -89,8 +89,8 @@ export const ParagraphSpacingSection = ({
         <div className="flex flex-col gap-2.5">
           <div className={layout === 'compact' ? 'flex flex-col gap-2' : 'grid grid-cols-2 gap-x-4 gap-y-2'}>
             {/* 가로 정렬 ToggleGroup */}
-            <div className="flex items-center justify-between gap-2 min-w-0">
-              <FieldLabel label="가로 정렬" />
+            <div className="flex items-center justify-start gap-2 min-w-0">
+              <FieldLabel label="가로 정렬" className="w-20" />
               <ToggleGroup
                 multiple={false}
                 variant="outline"
@@ -128,8 +128,8 @@ export const ParagraphSpacingSection = ({
             </div>
 
             {/* 세로 정렬 ToggleGroup */}
-            <div className="flex items-center justify-between gap-2 min-w-0">
-              <FieldLabel label="세로 정렬" />
+            <div className="flex items-center justify-start gap-2 min-w-0">
+              <FieldLabel label="세로 정렬" className="w-20" />
               <ToggleGroup
                 multiple={false}
                 variant="outline"
@@ -169,7 +169,7 @@ export const ParagraphSpacingSection = ({
 
           {/* 행간 */}
           <div className={layout === 'compact' ? 'flex flex-col gap-2' : 'grid grid-cols-2 gap-x-4 gap-y-2'}>
-            <div className="flex items-center gap-2 min-w-0 max-w-xs">
+            <div className="flex items-center gap-2 min-w-0">
               <FieldLabel label="행간" htmlFor={`${idPrefix}-line-gap`} className="w-20" />
               <UnitInput
                 id={`${idPrefix}-line-gap`}

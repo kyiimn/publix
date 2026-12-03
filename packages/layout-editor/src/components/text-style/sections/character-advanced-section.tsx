@@ -28,7 +28,7 @@ export const CharacterAdvancedSection = ({
     <div className={gridClass}>
       {/* 자간 */}
       <div className="flex items-center gap-2 min-w-0">
-        <FieldLabel label="자간" htmlFor={`${idPrefix}-letter-spacing`} className="w-14" />
+        <FieldLabel label="자간" htmlFor={`${idPrefix}-letter-spacing`} className="w-20" />
         <UnitInput
           id={`${idPrefix}-letter-spacing`}
           disabled={disabled}
@@ -53,7 +53,7 @@ export const CharacterAdvancedSection = ({
 
       {/* 장평 */}
       <div className="flex items-center gap-2 min-w-0">
-        <FieldLabel label="장평" htmlFor={`${idPrefix}-width-ratio`} className="w-14" />
+        <FieldLabel label="장평" htmlFor={`${idPrefix}-width-ratio`} className="w-20" />
         <UnitInput
           id={`${idPrefix}-width-ratio`}
           disabled={disabled}
@@ -80,7 +80,7 @@ export const CharacterAdvancedSection = ({
 
       {/* 공백비율 */}
       <div className="flex items-center gap-2 min-w-0">
-        <FieldLabel label="공백비율" htmlFor={`${idPrefix}-space-ratio`} className="w-14" />
+        <FieldLabel label="공백비율" htmlFor={`${idPrefix}-space-ratio`} className="w-20" />
         <UnitInput
           id={`${idPrefix}-space-ratio`}
           disabled={disabled}

@@ -43,7 +43,7 @@ const DecorationColorSelect = ({
   const selectVal = rawVal === undefined ? NULL_VALUE : rawVal === '' ? INHERIT_COLOR_VALUE : rawVal;
   return (
     <div className="flex items-center gap-2 min-w-0">
-      <FieldLabel label={label} className="w-16" />
+      <FieldLabel label={label} className="w-20" />
       <Select
         disabled={disabled}
         value={selectVal}
@@ -106,7 +106,7 @@ export const CharacterDecorationSection = ({
       {/* 밑줄 + 조건부 밑줄 색상 */}
       <div className={rowClass}>
         <div className="flex items-center gap-2 min-w-0">
-          <FieldLabel label="밑줄" className="w-16" />
+          <FieldLabel label="밑줄" className="w-20" />
           <Select
             disabled={disabled}
             value={ts.underline === undefined ? NULL_VALUE : String(ts.underline)}
@@ -148,7 +148,7 @@ export const CharacterDecorationSection = ({
       {/* 취소선 + 조건부 취소선 색상 */}
       <div className={rowClass}>
         <div className="flex items-center gap-2 min-w-0">
-          <FieldLabel label="취소선" className="w-16" />
+          <FieldLabel label="취소선" className="w-20" />
           <Select
             disabled={disabled}
             value={ts.breakline === undefined ? NULL_VALUE : String(ts.breakline)}
@@ -190,7 +190,7 @@ export const CharacterDecorationSection = ({
       {/* 외곽선 두께 + 조건부 외곽선 색상 */}
       <div className={rowClass}>
         <div className="flex items-center gap-2 min-w-0">
-          <FieldLabel label="외곽선" htmlFor={`${idPrefix}-outline`} className="w-16" />
+          <FieldLabel label="외곽선" htmlFor={`${idPrefix}-outline`} className="w-20" />
           <UnitInput
             id={`${idPrefix}-outline`}
             disabled={disabled}
