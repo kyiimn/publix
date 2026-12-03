@@ -12,12 +12,18 @@
  * - §7.5 정규화 매칭: 프레임의 styleName이 "body"이고 옵션이 "Body"여도 매칭·"+" 부착
  */
 import * as React from 'react';
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { TooltipProvider } from '@publix/ui';
 import { UnitProvider } from '../../contexts/unit-context';
+import { DocumentResourcesProvider } from '../../contexts';
 import { TextStyleRibbonGroup } from './text-style-ribbon-group';
-import type { TextStyle, ParagraphStyle } from 'layout-element/react';
+import type { TextStyle, ParagraphStyle, NamedStyleDefinition } from 'layout-element/react';
+
+afterEach(() => {
+  cleanup();
+});
 
 type RenderRibbonOptions = {
   textStyle?: Partial<TextStyle>;
@@ -161,5 +167,114 @@ describe('TextStyleRibbonGroup — 문자 스타일 콤보 & 문단 5필드', ()
     expect(values).toContain('4');
     expect(values).toContain('5');
     expect(values).toContain('-2');
+  });
+});
+
+describe('TextStyleRibbonGroup — 다음 스타일과 함께 적용 (apply-style-then-next-item)', () => {
+  const renderWithStyles = (opts: {
+    styles: NamedStyleDefinition[];
+    styleName: string | null | undefined;
+    styleNameMixed?: boolean;
+    onApplyStyleThenNext?: (name: string) => void;
+  }): ReturnType<typeof render> =>
+    render(
+      <UnitProvider companyUid="test-company">
+        <TooltipProvider>
+          <DocumentResourcesProvider
+            value={{
+              hasDocumentContext: true,
+              colorOptions: [],
+              colors: {},
+              styles: opts.styles,
+              lists: [],
+            }}
+          >
+            <TextStyleRibbonGroup
+              textStyle={{ fontSize: 4 }}
+              onTextStyleChange={vi.fn()}
+              paragraphStyle={{ lineGap: 1.5 }}
+              onParagraphStyleChange={vi.fn()}
+              textFrameFrameCount={1}
+              selectionKey="frame-next-style"
+              fontOptions={[{ name: 'Myoungjo' }]}
+              colorOptions={[{ name: 'K100', cyan: 0, magenta: 0, yellow: 0, black: 255 }]}
+              styleOptions={opts.styles.map((s) => ({ value: s.name, label: s.name }))}
+              styleName={opts.styleName}
+              styleNameMixed={opts.styleNameMixed ?? false}
+              styleNameOverride={false}
+              onStyleNameChange={vi.fn()}
+              onApplyStyleThenNext={opts.onApplyStyleThenNext}
+              characterStyleOptions={[]}
+              characterStyleName={undefined}
+              characterStyleNameMixed={false}
+              characterStyleNameOverride={false}
+              characterStyleDisabled={true}
+              onCharacterStyleNameChange={vi.fn()}
+            />
+          </DocumentResourcesProvider>
+        </TooltipProvider>
+      </UnitProvider>,
+    );
+
+  it('현재 스타일에 nextStyle이 정의되어 있으면 메뉴 항목이 활성화되고 클릭 시 onApplyStyleThenNext를 호출한다', async () => {
+    const user = userEvent.setup();
+    const onApplyStyleThenNext = vi.fn();
+    renderWithStyles({
+      styles: [
+        { name: '제목', nextStyle: '본문' },
+        { name: '본문' },
+      ],
+      styleName: '제목',
+      onApplyStyleThenNext,
+    });
+
+    await user.click(screen.getByTestId('paragraph-style-actions-trigger'));
+    const item = await screen.findByTestId('apply-style-then-next-item');
+    expect(item.getAttribute('aria-disabled')).not.toBe('true');
+    expect(item.hasAttribute('data-disabled')).toBe(false);
+
+    await user.click(item);
+    expect(onApplyStyleThenNext).toHaveBeenCalledTimes(1);
+    expect(onApplyStyleThenNext).toHaveBeenCalledWith('제목');
+  });
+
+  it('현재 스타일에 nextStyle이 없거나 styleNameMixed가 true면 메뉴 항목이 비활성화된다', async () => {
+    const user = userEvent.setup();
+    const onApplyStyleThenNext = vi.fn();
+    renderWithStyles({
+      styles: [
+        { name: '제목', nextStyle: '본문' },
+        { name: '본문' },
+      ],
+      styleName: '본문',
+      onApplyStyleThenNext,
+    });
+
+    await user.click(screen.getByTestId('paragraph-style-actions-trigger'));
+    const disabledItem = await screen.findByTestId('apply-style-then-next-item');
+    expect(
+      disabledItem.getAttribute('aria-disabled') === 'true' ||
+      disabledItem.hasAttribute('data-disabled'),
+    ).toBe(true);
+    await user.click(disabledItem);
+    expect(onApplyStyleThenNext).not.toHaveBeenCalled();
+
+    cleanup();
+    renderWithStyles({
+      styles: [
+        { name: '제목', nextStyle: '본문' },
+        { name: '본문' },
+      ],
+      styleName: '제목',
+      styleNameMixed: true,
+      onApplyStyleThenNext,
+    });
+
+    await user.click(screen.getByTestId('paragraph-style-actions-trigger'));
+    const mixedDisabledItem = await screen.findByTestId('apply-style-then-next-item');
+    expect(
+      mixedDisabledItem.getAttribute('aria-disabled') === 'true' ||
+      mixedDisabledItem.hasAttribute('data-disabled'),
+    ).toBe(true);
   });
 });

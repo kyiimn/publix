@@ -265,6 +265,8 @@ type TextStyleRibbonGroupProps = {
   onCharacterStyleNameChange: (name: string | null) => void;
   onClearParagraphOverrides?: () => void;
   onRedefineParagraphStyle?: () => void;
+  /** 선택된 문단들에 현재 스타일을 시작으로 `nextStyle` 체인을 일괄 적용한다. */
+  onApplyStyleThenNext?: (name: string) => void;
   onClearCharacterOverrides?: () => void;
   onRedefineCharacterStyle?: () => void;
   /** Select 드롭다운 닫힘 시 편집 포커스 복원 콜백. 미지정 시 복원하지 않는다. */
@@ -297,6 +299,7 @@ const TextStyleRibbonGroupImpl = ({
   onCharacterStyleNameChange,
   onClearParagraphOverrides,
   onRedefineParagraphStyle,
+  onApplyStyleThenNext,
   onClearCharacterOverrides,
   onRedefineCharacterStyle,
   onSelectClose,
@@ -489,7 +492,7 @@ const TextStyleRibbonGroupImpl = ({
                     </Button>
                   )}
                 />
-                <DropdownMenuContent align="start" side="bottom">
+                <DropdownMenuContent align="start" side="bottom" className="w-48">
                   <DropdownMenuItem
                     data-testid="clear-paragraph-overrides-item"
                     disabled={textStyleDisabled || !styleNameOverride}
@@ -503,6 +506,20 @@ const TextStyleRibbonGroupImpl = ({
                     onClick={() => onRedefineParagraphStyle?.()}
                   >
                     현재 서식으로 스타일 재정의
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    data-testid="apply-style-then-next-item"
+                    disabled={
+                      textStyleDisabled ||
+                      !styleName ||
+                      styleNameMixed ||
+                      !docResources.styles.some((s) => s.type !== 'character' && s.name === styleName && Boolean(s.nextStyle))
+                    }
+                    onClick={() => {
+                      if (styleName) onApplyStyleThenNext?.(styleName);
+                    }}
+                  >
+                    다음 스타일과 함께 적용
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
@@ -564,7 +581,7 @@ const TextStyleRibbonGroupImpl = ({
                     </Button>
                   )}
                 />
-                <DropdownMenuContent align="start" side="bottom">
+                <DropdownMenuContent align="start" side="bottom" className="w-48">
                   <DropdownMenuItem
                     data-testid="clear-character-overrides-item"
                     disabled={characterStyleDisabled || !characterStyleNameOverride}
@@ -1050,182 +1067,182 @@ const TextStyleRibbonGroupImpl = ({
           const activeListStyle = getActiveListStyle(paragraphStyleProp?.listStyle);
           const isNumbered = isNumberedListStyle(activeListStyle);
           return (
-          <RibbonStack>
-            <RibbonRow>
-              <Tooltip>
-                <TooltipTrigger
-                  render={(props) => (
-                    <RibbonToggleButton
-                      {...props}
-                      active={activeListStyle?.type === 'bullet'}
-                      disabled={paragraphStyleDisabled}
-                      onMouseDown={preventFocus}
-                      onClick={() => {
-                        const isBullet = activeListStyle?.type === 'bullet';
-                        onParagraphStyleChange({ listStyle: isBullet ? { type: 'none' } : { type: 'bullet' } });
-                      }}
-                      aria-label="글머리 기호"
-                    >
-                      <List className="size-4" />
-                    </RibbonToggleButton>
-                  )}
-                />
-                <TooltipContent>글머리 기호</TooltipContent>
-              </Tooltip>
-              <Tooltip>
-                <TooltipTrigger
-                  render={(props) => (
-                    <RibbonToggleButton
-                      {...props}
-                      active={isNumbered}
-                      disabled={paragraphStyleDisabled}
-                      onMouseDown={preventFocus}
-                      onClick={() => {
-                        onParagraphStyleChange({ listStyle: isNumbered ? { type: 'none' } : { type: 'decimal' } });
-                      }}
-                      aria-label="번호 매기기"
-                    >
-                      <ListOrdered className="size-4" />
-                    </RibbonToggleButton>
-                  )}
-                />
-                <TooltipContent>번호 매기기</TooltipContent>
-              </Tooltip>
-              <DropdownMenu onOpenChange={handleSelectOpenChange}>
-                <DropdownMenuTrigger
-                  disabled={paragraphStyleDisabled}
-                  render={(props) => (
-                    <Button
-                      {...props}
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="h-6 w-4 shrink-0 -ml-0.5"
-                      disabled={paragraphStyleDisabled}
-                      aria-label="목록 유형 옵션"
-                    >
-                      <ChevronDown className="size-3" />
-                    </Button>
-                  )}
-                />
-                <DropdownMenuContent align="start" side="bottom" className="w-48">
-                  {LIST_MARKER_OPTIONS.map((opt) => {
-                    const isSelected = activeListStyle?.type === opt.value;
-                    return (
-                      <DropdownMenuItem
-                        key={opt.value}
+            <RibbonStack>
+              <RibbonRow>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={(props) => (
+                      <RibbonToggleButton
+                        {...props}
+                        active={activeListStyle?.type === 'bullet'}
+                        disabled={paragraphStyleDisabled}
+                        onMouseDown={preventFocus}
                         onClick={() => {
-                          const next = activeListStyle
-                            ? { ...activeListStyle, type: opt.value }
-                            : { type: opt.value };
-                          onParagraphStyleChange({ listStyle: next });
+                          const isBullet = activeListStyle?.type === 'bullet';
+                          onParagraphStyleChange({ listStyle: isBullet ? { type: 'none' } : { type: 'bullet' } });
                         }}
+                        aria-label="글머리 기호"
                       >
-                        <span className="inline-flex w-4 items-center justify-center mr-1">
-                          {isSelected && <Check className="size-3.5" />}
-                        </span>
-                        {opt.shortLabel}
-                      </DropdownMenuItem>
-                    );
-                  })}
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    disabled={!isNumbered}
-                    onClick={() => {
-                      if (!isNumbered) return;
-                      onParagraphStyleChange({
-                        listStyle: { ...activeListStyle, hierarchical: !activeListStyle.hierarchical },
-                      });
-                    }}
-                  >
-                    <span className="inline-flex w-4 items-center justify-center mr-1">
-                      {activeListStyle?.hierarchical && <Check className="size-3.5" />}
-                    </span>
-                    계층형 번호 (1.1.)
-                  </DropdownMenuItem>
-                  {isNumbered && (
-                    <div
-                      className="flex items-center justify-between gap-2 px-2 py-1.5 text-xs"
-                      onClick={(e) => e.stopPropagation()}
-                      onKeyDown={(e) => e.stopPropagation()}
-                    >
-                      <label htmlFor="ribbon-list-start-at" className="text-muted-foreground whitespace-nowrap">
-                        시작 번호
-                      </label>
-                      <Input
-                        id="ribbon-list-start-at"
-                        type="number"
-                        min={1}
-                        step={1}
-                        aria-label="리본 시작 번호"
-                        className="w-16 h-6 px-1.5 text-xs text-right"
-                        value={activeListStyle.startAt ?? ''}
-                        placeholder="1"
-                        onChange={(e) => {
-                          const next = updateListStartAt(activeListStyle, e.target.value);
-                          if (next) onParagraphStyleChange({ listStyle: next });
+                        <List className="size-4" />
+                      </RibbonToggleButton>
+                    )}
+                  />
+                  <TooltipContent>글머리 기호</TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={(props) => (
+                      <RibbonToggleButton
+                        {...props}
+                        active={isNumbered}
+                        disabled={paragraphStyleDisabled}
+                        onMouseDown={preventFocus}
+                        onClick={() => {
+                          onParagraphStyleChange({ listStyle: isNumbered ? { type: 'none' } : { type: 'decimal' } });
                         }}
-                      />
-                    </div>
-                  )}
-                  {activeListStyle && (
-                    <>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        onClick={() => onParagraphStyleChange({ listStyle: { type: 'none' } })}
+                        aria-label="번호 매기기"
                       >
-                        목록 해제
-                      </DropdownMenuItem>
-                    </>
-                  )}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </RibbonRow>
-            <RibbonRow>
-              <Tooltip>
-                <TooltipTrigger
-                  render={(props) => (
-                    <RibbonToggleButton
-                      {...props}
-                      active={false}
-                      disabled={paragraphStyleDisabled || !activeListStyle || (activeListStyle.level ?? 0) <= 0}
-                      onMouseDown={preventFocus}
+                        <ListOrdered className="size-4" />
+                      </RibbonToggleButton>
+                    )}
+                  />
+                  <TooltipContent>번호 매기기</TooltipContent>
+                </Tooltip>
+                <DropdownMenu onOpenChange={handleSelectOpenChange}>
+                  <DropdownMenuTrigger
+                    disabled={paragraphStyleDisabled}
+                    render={(props) => (
+                      <Button
+                        {...props}
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-6 w-4 shrink-0 -ml-0.5"
+                        disabled={paragraphStyleDisabled}
+                        aria-label="목록 유형 옵션"
+                      >
+                        <ChevronDown className="size-3" />
+                      </Button>
+                    )}
+                  />
+                  <DropdownMenuContent align="start" side="bottom" className="w-48">
+                    {LIST_MARKER_OPTIONS.map((opt) => {
+                      const isSelected = activeListStyle?.type === opt.value;
+                      return (
+                        <DropdownMenuItem
+                          key={opt.value}
+                          onClick={() => {
+                            const next = activeListStyle
+                              ? { ...activeListStyle, type: opt.value }
+                              : { type: opt.value };
+                            onParagraphStyleChange({ listStyle: next });
+                          }}
+                        >
+                          <span className="inline-flex w-4 items-center justify-center mr-1">
+                            {isSelected && <Check className="size-3.5" />}
+                          </span>
+                          {opt.shortLabel}
+                        </DropdownMenuItem>
+                      );
+                    })}
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      disabled={!isNumbered}
                       onClick={() => {
-                        if (onIndentList?.(-1)) return;
-                        if (!activeListStyle) return;
-                        onParagraphStyleChange({ listStyle: { ...activeListStyle, level: Math.max(0, (activeListStyle.level ?? 0) - 1) } });
+                        if (!isNumbered) return;
+                        onParagraphStyleChange({
+                          listStyle: { ...activeListStyle, hierarchical: !activeListStyle.hierarchical },
+                        });
                       }}
-                      aria-label="목록 수준 감소"
                     >
-                      <IndentDecrease className="size-4" />
-                    </RibbonToggleButton>
-                  )}
-                />
-                <TooltipContent>목록 수준 감소</TooltipContent>
-              </Tooltip>
-              <Tooltip>
-                <TooltipTrigger
-                  render={(props) => (
-                    <RibbonToggleButton
-                      {...props}
-                      active={false}
-                      disabled={paragraphStyleDisabled || !activeListStyle || (activeListStyle.level ?? 0) >= MAX_LIST_LEVEL}
-                      onMouseDown={preventFocus}
-                      onClick={() => {
-                        if (onIndentList?.(1)) return;
-                        if (!activeListStyle) return;
-                        onParagraphStyleChange({ listStyle: { ...activeListStyle, level: Math.min(MAX_LIST_LEVEL, (activeListStyle.level ?? 0) + 1) } });
-                      }}
-                      aria-label="목록 수준 증가"
-                    >
-                      <IndentIncrease className="size-4" />
-                    </RibbonToggleButton>
-                  )}
-                />
-                <TooltipContent>목록 수준 증가</TooltipContent>
-              </Tooltip>
-            </RibbonRow>
-          </RibbonStack>
+                      <span className="inline-flex w-4 items-center justify-center mr-1">
+                        {activeListStyle?.hierarchical && <Check className="size-3.5" />}
+                      </span>
+                      계층형 번호 (1.1.)
+                    </DropdownMenuItem>
+                    {isNumbered && (
+                      <div
+                        className="flex items-center justify-between gap-2 px-2 py-1.5 text-xs"
+                        onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => e.stopPropagation()}
+                      >
+                        <label htmlFor="ribbon-list-start-at" className="text-muted-foreground whitespace-nowrap">
+                          시작 번호
+                        </label>
+                        <Input
+                          id="ribbon-list-start-at"
+                          type="number"
+                          min={1}
+                          step={1}
+                          aria-label="리본 시작 번호"
+                          className="w-16 h-6 px-1.5 text-xs text-right"
+                          value={activeListStyle.startAt ?? ''}
+                          placeholder="1"
+                          onChange={(e) => {
+                            const next = updateListStartAt(activeListStyle, e.target.value);
+                            if (next) onParagraphStyleChange({ listStyle: next });
+                          }}
+                        />
+                      </div>
+                    )}
+                    {activeListStyle && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          onClick={() => onParagraphStyleChange({ listStyle: { type: 'none' } })}
+                        >
+                          목록 해제
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </RibbonRow>
+              <RibbonRow>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={(props) => (
+                      <RibbonToggleButton
+                        {...props}
+                        active={false}
+                        disabled={paragraphStyleDisabled || !activeListStyle || (activeListStyle.level ?? 0) <= 0}
+                        onMouseDown={preventFocus}
+                        onClick={() => {
+                          if (onIndentList?.(-1)) return;
+                          if (!activeListStyle) return;
+                          onParagraphStyleChange({ listStyle: { ...activeListStyle, level: Math.max(0, (activeListStyle.level ?? 0) - 1) } });
+                        }}
+                        aria-label="목록 수준 감소"
+                      >
+                        <IndentDecrease className="size-4" />
+                      </RibbonToggleButton>
+                    )}
+                  />
+                  <TooltipContent>목록 수준 감소</TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={(props) => (
+                      <RibbonToggleButton
+                        {...props}
+                        active={false}
+                        disabled={paragraphStyleDisabled || !activeListStyle || (activeListStyle.level ?? 0) >= MAX_LIST_LEVEL}
+                        onMouseDown={preventFocus}
+                        onClick={() => {
+                          if (onIndentList?.(1)) return;
+                          if (!activeListStyle) return;
+                          onParagraphStyleChange({ listStyle: { ...activeListStyle, level: Math.min(MAX_LIST_LEVEL, (activeListStyle.level ?? 0) + 1) } });
+                        }}
+                        aria-label="목록 수준 증가"
+                      >
+                        <IndentIncrease className="size-4" />
+                      </RibbonToggleButton>
+                    )}
+                  />
+                  <TooltipContent>목록 수준 증가</TooltipContent>
+                </Tooltip>
+              </RibbonRow>
+            </RibbonStack>
           );
         })()}
       </RibbonGroup>

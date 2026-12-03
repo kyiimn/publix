@@ -1901,6 +1901,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     handlePopoverTextStyleChange,
     handleToolbarTextStyleChange,
     handleStyleNameChange,
+    handleApplyStyleThenNext,
     handleCharacterStyleNameChange,
     handlePopoverParagraphStyleChange,
     handlePopoverColumnSettingChange,
@@ -3580,6 +3581,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 characterStyleOptions={characterStyleOptions}
                 onClearParagraphOverrides={handleClearParagraphOverrides}
                 onRedefineParagraphStyle={handleRedefineParagraphStyle}
+                onApplyStyleThenNext={handleApplyStyleThenNext}
                 onClearCharacterOverrides={handleClearCharacterOverrides}
                 onRedefineCharacterStyle={handleRedefineCharacterStyle}
                 resourcesVersion={resourcesVersion}

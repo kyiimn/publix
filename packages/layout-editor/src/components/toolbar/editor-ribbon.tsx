@@ -74,6 +74,7 @@ type EditorRibbonProps = {
   characterStyleOptions: { value: string; label: string }[];
   onClearParagraphOverrides?: () => void;
   onRedefineParagraphStyle?: () => void;
+  onApplyStyleThenNext?: (name: string) => void;
   onClearCharacterOverrides?: () => void;
   onRedefineCharacterStyle?: () => void;
   /** 스타일/색 리소스 갱신 버전 — 증가 시 색·폰트 옵션을 재로드한다. */
@@ -147,7 +148,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
       textStyle, onTextStyleChange, paragraphStyle, onParagraphStyleChange, textFrameFrameCount,
       styleName, styleNameMixed, styleNameOverride, onStyleNameChange, styleOptions,
       characterStyleName, characterStyleNameMixed, characterStyleNameOverride, characterStyleDisabled, onCharacterStyleNameChange, characterStyleOptions,
-      onClearParagraphOverrides, onRedefineParagraphStyle, onClearCharacterOverrides, onRedefineCharacterStyle,
+      onClearParagraphOverrides, onRedefineParagraphStyle, onApplyStyleThenNext, onClearCharacterOverrides, onRedefineCharacterStyle,
       resourcesVersion,
       imageStyle, onImageStyleChange, imageFrameCount,
       tdStyle, onTdStyleChange, selectionKey, cellBlockActive, tableContextActive,
@@ -292,6 +293,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
                 onCharacterStyleNameChange={onCharacterStyleNameChange}
                 onClearParagraphOverrides={onClearParagraphOverrides}
                 onRedefineParagraphStyle={onRedefineParagraphStyle}
+                onApplyStyleThenNext={onApplyStyleThenNext}
                 onClearCharacterOverrides={onClearCharacterOverrides}
                 onRedefineCharacterStyle={onRedefineCharacterStyle}
                 onSelectClose={onSelectClose}

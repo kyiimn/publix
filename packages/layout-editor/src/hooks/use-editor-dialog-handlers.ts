@@ -95,6 +95,8 @@ export type UseEditorDialogHandlersResult = {
   handleToolbarTextStyleChange: (partial: Partial<TextStyle>) => void;
   /** 상단 툴바에서 명명 스타일 참조 변경 시 호출 (값 복사 금지 — applyStyleName 위임). */
   handleStyleNameChange: (name: string | null) => void;
+  /** 선택된 문단들에 현재 스타일을 시작으로 `nextStyle` 체인을 일괄 적용한다. */
+  handleApplyStyleThenNext: (name: string) => void;
   /** 상단 툴바에서 명명 문자 스타일 참조 변경 시 호출. */
   handleCharacterStyleNameChange: (name: string | null) => void;
   /** Popover에서 단락 스타일 변경 시 호출. */
@@ -233,6 +235,18 @@ export const useEditorDialogHandlers = ({
     [editManagerRef, syncPageDataFromElement, pushSnapshot],
   );
 
+  const handleApplyStyleThenNext = React.useCallback(
+    (name: string): void => {
+      const manager = editManagerRef.current;
+      if (!manager) return;
+      if (manager.applyStyleNameThenNext(name)) {
+        syncPageDataFromElement();
+        pushSnapshot();
+      }
+    },
+    [editManagerRef, syncPageDataFromElement, pushSnapshot],
+  );
+
   const handleCharacterStyleNameChange = React.useCallback(
     (name: string | null): void => {
       const manager = editManagerRef.current;
@@ -364,6 +378,7 @@ export const useEditorDialogHandlers = ({
     handlePopoverTextStyleChange,
     handleToolbarTextStyleChange,
     handleStyleNameChange,
+    handleApplyStyleThenNext,
     handleCharacterStyleNameChange,
     handlePopoverParagraphStyleChange,
     handlePopoverColumnSettingChange,
