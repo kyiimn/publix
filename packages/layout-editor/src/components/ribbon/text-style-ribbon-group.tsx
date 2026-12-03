@@ -190,6 +190,15 @@ function buildPartialParagraphStyle(
   return partial;
 }
 
+const getNextBooleanStyleToggle = (
+  current: boolean | undefined,
+  allowNull: boolean,
+): boolean | null => {
+  if (current === undefined) return allowNull ? false : true;
+  if (!current) return true;
+  return allowNull ? null : false;
+};
+
 function preventFocus(e: React.MouseEvent): void {
   e.preventDefault();
   e.stopPropagation();
@@ -580,11 +589,11 @@ const TextStyleRibbonGroupImpl = ({
                     active={textStyleProp?.fontStyle === undefined ? undefined : textStyleProp.fontStyle === 'italic'}
                     onClick={() => {
                       if (textStyleProp?.fontStyle === undefined) {
-                        handleTextStyleChange('fontStyle', 'normal');
+                        handleTextStyleChange('fontStyle', showNullOption ? 'normal' : 'italic');
                       } else if (textStyleProp.fontStyle === 'normal') {
                         handleTextStyleChange('fontStyle', 'italic');
                       } else {
-                        handleTextStyleChange('fontStyle', null);
+                        handleTextStyleChange('fontStyle', showNullOption ? null : 'normal');
                       }
                     }}
                     disabled={textStyleDisabled}
@@ -615,15 +624,7 @@ const TextStyleRibbonGroupImpl = ({
               disabled={textStyleDisabled}
               colorValue={textStyleProp?.breaklineColor}
               colorOptions={styleToggleColors}
-              onToggle={() => {
-                if (textStyleProp?.breakline === undefined) {
-                  handleTextStyleChange('breakline', false);
-                } else if (!textStyleProp.breakline) {
-                  handleTextStyleChange('breakline', true);
-                } else {
-                  handleTextStyleChange('breakline', null);
-                }
-              }}
+              onToggle={() => handleTextStyleChange('breakline', getNextBooleanStyleToggle(textStyleProp?.breakline, showNullOption))}
               onColorChange={(v) => handleTextStyleChange('breaklineColor', v)}
             />
           </RibbonRow>
@@ -638,15 +639,7 @@ const TextStyleRibbonGroupImpl = ({
               disabled={textStyleDisabled}
               colorValue={textStyleProp?.underlineColor}
               colorOptions={styleToggleColors}
-              onToggle={() => {
-                if (textStyleProp?.underline === undefined) {
-                  handleTextStyleChange('underline', false);
-                } else if (!textStyleProp.underline) {
-                  handleTextStyleChange('underline', true);
-                } else {
-                  handleTextStyleChange('underline', null);
-                }
-              }}
+              onToggle={() => handleTextStyleChange('underline', getNextBooleanStyleToggle(textStyleProp?.underline, showNullOption))}
               onColorChange={(v) => handleTextStyleChange('underlineColor', v)}
             />
           </RibbonRow>

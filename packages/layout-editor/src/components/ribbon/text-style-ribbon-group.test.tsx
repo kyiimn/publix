@@ -353,3 +353,98 @@ describe('TextStyleRibbonGroup — 변수 삽입 드롭다운', () => {
     expect((screen.getByRole('button', { name: '변수 삽입' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
+
+describe('TextStyleRibbonGroup — 기울임/취소선/밑줄 토글', () => {
+  const renderToggleGroup = (opts: {
+    textStyle: Partial<TextStyle>;
+    textFrameFrameCount: number;
+    onTextStyleChange: (patch: Partial<TextStyle>) => void;
+  }): ReturnType<typeof render> =>
+    render(
+      <UnitProvider companyUid="test-company">
+        <TooltipProvider>
+          <TextStyleRibbonGroup
+            textStyle={opts.textStyle}
+            onTextStyleChange={opts.onTextStyleChange}
+            paragraphStyle={{ lineGap: 1.5 }}
+            onParagraphStyleChange={vi.fn()}
+            textFrameFrameCount={opts.textFrameFrameCount}
+            selectionKey="toggle-test"
+            fontOptions={[{ name: 'Myoungjo' }]}
+            colorOptions={[{ name: 'K100', cyan: 0, magenta: 0, yellow: 0, black: 255 }]}
+            styleOptions={[]}
+            styleName={null}
+            styleNameMixed={false}
+            styleNameOverride={false}
+            onStyleNameChange={vi.fn()}
+            characterStyleOptions={[]}
+            characterStyleName={null}
+            characterStyleNameMixed={false}
+            characterStyleNameOverride={false}
+            characterStyleDisabled={true}
+            onCharacterStyleNameChange={vi.fn()}
+          />
+        </TooltipProvider>
+      </UnitProvider>,
+    );
+
+  it('단일 프레임(textFrameFrameCount=1)에서 기울임/취소선/밑줄 해제 시 undefined가 아닌 normal/false를 전달한다', async () => {
+    const user = userEvent.setup();
+    const onTextStyleChange = vi.fn();
+
+    renderToggleGroup({
+      textStyle: { fontStyle: 'italic', breakline: true, underline: true },
+      textFrameFrameCount: 1,
+      onTextStyleChange,
+    });
+
+    await user.click(screen.getByRole('button', { name: '기울임' }));
+    expect(onTextStyleChange).toHaveBeenLastCalledWith({ fontStyle: 'normal' });
+
+    await user.click(screen.getByRole('button', { name: /취소선/ }));
+    expect(onTextStyleChange).toHaveBeenLastCalledWith({ breakline: false });
+
+    await user.click(screen.getByRole('button', { name: /밑줄/ }));
+    expect(onTextStyleChange).toHaveBeenLastCalledWith({ underline: false });
+  });
+
+  it('단일 프레임(textFrameFrameCount=1)에서 혼합(undefined) 상태 클릭 시 italic/true를 전달한다', async () => {
+    const user = userEvent.setup();
+    const onTextStyleChange = vi.fn();
+
+    renderToggleGroup({
+      textStyle: {},
+      textFrameFrameCount: 1,
+      onTextStyleChange,
+    });
+
+    await user.click(screen.getByRole('button', { name: '기울임 (선택안함)' }));
+    expect(onTextStyleChange).toHaveBeenLastCalledWith({ fontStyle: 'italic' });
+
+    await user.click(screen.getByRole('button', { name: /취소선/ }));
+    expect(onTextStyleChange).toHaveBeenLastCalledWith({ breakline: true });
+
+    await user.click(screen.getByRole('button', { name: /밑줄/ }));
+    expect(onTextStyleChange).toHaveBeenLastCalledWith({ underline: true });
+  });
+
+  it('다중 프레임(textFrameFrameCount>1)에서는 3상태(미설정→끔→켬→미설정) 순환을 유지한다', async () => {
+    const user = userEvent.setup();
+    const onTextStyleChange = vi.fn();
+
+    renderToggleGroup({
+      textStyle: { fontStyle: 'italic', breakline: true, underline: true },
+      textFrameFrameCount: 2,
+      onTextStyleChange,
+    });
+
+    await user.click(screen.getByRole('button', { name: '기울임' }));
+    expect(onTextStyleChange).toHaveBeenLastCalledWith({ fontStyle: undefined });
+
+    await user.click(screen.getByRole('button', { name: /취소선/ }));
+    expect(onTextStyleChange).toHaveBeenLastCalledWith({ breakline: undefined });
+
+    await user.click(screen.getByRole('button', { name: /밑줄/ }));
+    expect(onTextStyleChange).toHaveBeenLastCalledWith({ underline: undefined });
+  });
+});
