@@ -255,6 +255,17 @@ InDesign 실무 규칙을 그대로 따른다:
    - `nextStyle`로 전환된 직후 `this._emitStyleChange()`를 호출하여 리본/패널의 현재 스타일 표시가 즉시 `"제목 1"` → `"본문"`으로 갱신되도록 한다.
    - `model.textContent` 변경과 `_syncParagraphsOnSplice`가 같은 Enter 이벤트 핸들러 안에서 실행되므로, 기존 Undo/Redo 스냅샷과 단일 스텝으로 묶여 `Ctrl+Z` 시 텍스트 줄바꿈과 `styleName` 전환이 동시에 원복된다.
 
+### 5.2 다중 블록 일괄 체인 적용 (`Apply Style then Next Style`)
+
+기존에 입력된 여러 단락에 InDesign의 *"Apply [스타일] then Next Style"*과 동일하게 `nextStyle` 체인을 일괄 적용한다.
+- **`EditManager.applyStyleNameThenNext(name: string): boolean`**:
+  - 텍스트 편집 중(`_focusedController` 활성)이면 `_applyParagraphStyleNameThenNext(name)`에 위임하여 선택 범위(`startBlock..endBlock`, 단일 커서면 해당 블록)에 적용한다.
+  - 프레임 선택 모드에서는 선택된 텍스트 프레임의 전체 블록(`0..totalBlocks-1`)에 적용한다.
+- **체인 전이 규칙**:
+  - `currName = name`으로 시작해 블록마다 `{ styleName: currName }`을 기록(기존 로컬 오버라이드 정리)하고, `currName = findParagraphStyle(currName)?.nextStyle ?? currName`으로 다음 블록 스타일을 전이한다. (`질문 ↔ 답변` 상호 순환 및 말단 스타일 유지 모두 자동 처리.)
+- **리본 UI 연동 (`TextStyleRibbonGroup`)**:
+  - 문단 스타일 옵션 메뉴(`paragraph-style-actions-trigger`)에 **`다음 스타일과 함께 적용`** 항목(`apply-style-then-next-item`)을 노출하고, 현재 스타일에 `nextStyle`이 정의된 경우 활성화하여 `onApplyStyleThenNext(styleName)`을 호출한다.
+
 ---
 
 ## 6. `@publix/layout-editor` UI, Preflight, `@publix/dto` 연동
