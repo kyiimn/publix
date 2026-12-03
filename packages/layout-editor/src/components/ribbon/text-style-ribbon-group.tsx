@@ -65,7 +65,7 @@ import {
   WordWrapIcon,
   WordWrapOffIcon,
 } from '../../icons';
-import { AlignVerticalSpaceAround, BoldIcon, Check, ChevronDown, Hash, IndentDecrease, IndentIncrease, List, ListOrdered, SlidersHorizontal, Strikethrough, TypeOutline, Underline, X } from 'lucide-react';
+import { AlignVerticalSpaceAround, BoldIcon, Check, ChevronDown, Hash, IndentDecrease, IndentIncrease, List, ListOrdered, Strikethrough, TypeOutline, Underline, X } from 'lucide-react';
 import { NamedStyleSelector } from '../text-style/named-style-selector';
 
 const TEXT_ALIGN_OPTIONS: { value: TextAlign; label: string; icon: React.ReactElement; }[] = [
@@ -276,8 +276,6 @@ type TextStyleRibbonGroupProps = {
   onInsertTextVariable?: (kind: TextVariableKind) => void;
   /** 목록 수준 개별 증감 콜백 (텍스트 편집 중 다중 블록 혼합 레벨 대응). */
   onIndentList?: (delta: 1 | -1) => boolean;
-  /** 상시 스타일 인스펙터 패널 열기 콜백 */
-  onOpenStyleInspector?: () => void;
 };
 
 const TextStyleRibbonGroupImpl = ({
@@ -308,7 +306,6 @@ const TextStyleRibbonGroupImpl = ({
   onSelectClose,
   onInsertTextVariable,
   onIndentList,
-  onOpenStyleInspector,
 }: TextStyleRibbonGroupProps): React.ReactElement => {
   const { masterPages: masterPagesEnabled, styleAndColorEditing: styleAndColorEditingFlag, lists: listsFeatureEnabled } = useEditorFeatures();
   const docResources = useDocumentResources();
@@ -684,14 +681,6 @@ const TextStyleRibbonGroupImpl = ({
             />
           </DropdownMenuContent>
         </DropdownMenu>
-        {onOpenStyleInspector && (
-          <RibbonLargeButton
-            icon={<SlidersHorizontal className="size-5" />}
-            label="스타일 패널"
-            onClick={onOpenStyleInspector}
-            onMouseDown={preventFocus}
-          />
-        )}
       </RibbonGroup>
       <RibbonGroup label="정렬">
         <RibbonStack>

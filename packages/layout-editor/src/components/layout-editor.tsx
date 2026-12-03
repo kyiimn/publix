@@ -3632,14 +3632,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 onEqualizeColWidth={equalizeColWidth}
                 onEqualizeRowHeight={equalizeRowHeight}
                 onFlipLayoutClick={handleFlipLayoutClick}
-                onOpenStyleInspector={() => {
-                  setSidebarOpen(true);
-                  sidebarRef.current?.switchTab('style');
-                }}
-                onOpenFrameInspector={() => {
-                  setSidebarOpen(true);
-                  sidebarRef.current?.switchTab('frame-props');
-                }}
                 selectedCellCount={selectedCellCount}
                 onApplyTableBorder={handleApplyTableBorder}
                 onApplyTableDiagonal={handleApplyTableDiagonal}

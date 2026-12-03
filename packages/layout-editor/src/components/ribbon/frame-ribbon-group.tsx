@@ -20,7 +20,7 @@ import {
   RibbonOpacityInput,
   RibbonComboBox,
 } from '@publix/ui';
-import { Trash2, FlipHorizontal, Droplet, Droplets, Pin, PinOff, X, ArrowUpToLineIcon, ArrowRightToLineIcon, ArrowDownToLineIcon, ArrowLeftToLineIcon, Group as GroupIcon, Ungroup, PenLine, Minus, SquareRoundCorner, Circle, Square, SlidersHorizontal } from 'lucide-react';
+import { Trash2, FlipHorizontal, Droplet, Droplets, Pin, PinOff, X, ArrowUpToLineIcon, ArrowRightToLineIcon, ArrowDownToLineIcon, ArrowLeftToLineIcon, Group as GroupIcon, Ungroup, PenLine, Minus, SquareRoundCorner, Circle, Square } from 'lucide-react';
 import type { FramePosition, FrameBorderStyle } from 'layout-element/react';
 import {
   BringForward,
@@ -83,8 +83,6 @@ type FrameRibbonGroupProps = {
   onPaddingChange?: (field: 'pt' | 'pr' | 'pb' | 'pl', value: number) => void;
   /** 정렬·분배 액션 파사드 (useAlignActions). 미지정 시 객체정렬 그룹 미렌더. */
   alignActions?: UseAlignActionsResult;
-  /** 우측 사이드바 프레임 속성 인스펙터 열기. */
-  onOpenFrameInspector?: () => void;
 };
 
 const FrameRibbonGroupImpl = ({
@@ -108,7 +106,6 @@ const FrameRibbonGroupImpl = ({
   onFrameDimensionChange,
   onPaddingChange,
   alignActions,
-  onOpenFrameInspector,
 }: FrameRibbonGroupProps): React.ReactElement => {
   const disabled = selectedLayoutCount === 0 || lockupMemberSelected;
   const zOrderDisabled = selectedLayoutCount === 0 || (lockupMemberSelected && !lockupSelected);
@@ -724,21 +721,6 @@ const FrameRibbonGroupImpl = ({
             </KbdGroup>
           </TooltipContent>
         </Tooltip>
-        {onOpenFrameInspector && (
-          <Tooltip>
-            <TooltipTrigger
-              render={(props) => (
-                <RibbonLargeButton
-                  {...props}
-                  icon={<SlidersHorizontal className="size-6" />}
-                  label="속성 패널"
-                  onClick={onOpenFrameInspector}
-                />
-              )}
-            />
-            <TooltipContent>우측 사이드바 프레임 속성 패널 열기</TooltipContent>
-          </Tooltip>
-        )}
       </RibbonGroup>
     </>
   );
