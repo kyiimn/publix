@@ -246,3 +246,33 @@ type RedefineStylePayload = {
 
 기하·직렬화·화살표 단일 수학 계약은 `packages/layout-element/docs/ENGINE.md` §23을
 참조한다.
+
+---
+
+## 14. 글머리 기호·번호 매기기(목록) 및 다음 스타일(`nextStyle`) 편집 UI
+
+> 구 `docs/BULLETS_AND_NUMBERING_DESIGN.md`(§8)와 `docs/INDESIGN_LISTS_AND_NEXT_STYLE_DESIGN.md`(§6)는 구현·검증 완료 후 이 섹션(UI 계약)으로 흡수·제거되었다. 엔진 계약은 `layout-element` `TEXT_ENGINE.md` §31·§32, 명명 스타일 계약은 `NAMED_STYLE.md` §9B, 피처 게이팅은 `FEATURES.md`를 참조.
+
+### 14.1 목록(`listStyle`) 문단 컨트롤
+
+`features.lists === true`일 때 `TextStylePanel`/`TextStyleRibbonGroup`의 문단 영역에 다음 컨트롤을 노출한다(`text-style.ts`의 `ParagraphStyleSetting`/`DEFAULT_PARAGRAPH_STYLE_SETTING`에 `listStyle?: ListStyleConfig` 추가):
+
+- **글머리 기호 토글**(`•` 기본) / **번호 매기기 토글**(`1.` 기본)
+- **목록 유형 드롭다운**(`•`/`1.`/`a.`/`A.`/`i.`/`I.` + 계층형 번호(`1.1.`) 토글 + 시작 번호(`startAt`) 입력)
+- **목록 수준 증가/감소 버튼**(`level +1`/`-1` — `EditManager.indentList` 연동)
+- **마커 정렬(`left`/`center`/`right`) 및 간격(`indentMm`/`gapMm`) 세부 설정**(패널/팝오버)
+
+명명 스타일(`NamedStyleDialog`)의 문단 스타일 편집에서도 `listStyle`을 설정할 수 있어 `"제목 1"`(`1.`), `"제목 2"`(`1.1.`) 같은 계층형 번호를 명명 스타일로 재사용할 수 있다.
+
+### 14.2 명명 목록(`listName`) 및 목록 정의 관리
+
+- `ListStyleEditor`(text-style-panel.tsx)에 `features.lists === true`일 때 `listName` 선택/입력 컨트롤 추가: `DocumentData.lists`에서 목록 이름을 가져오는 드롭다운 + 새 이름 직접 입력(또는 `[지역 목록(이어쓰기 안 함)]` = `undefined`).
+- 목록 정의 관리(`DefineListsDialog`): `DocumentData.lists` CRUD(추가/삭제/이름변경, `continueAcrossStories`/`continueAcrossPages` 체크박스). `LayoutEditor`에서 `lists` 변경 시 `DocumentData.lists` 갱신 + `documentElement.data`/`updateListDefinitions`로 엔진 반영.
+
+### 14.3 다음 스타일(`nextStyle`) Select
+
+`NamedStyleDialog` 문단 스타일 탭에서 `기반 스타일(basedOn)` 아래 `다음 스타일(nextStyle)` Select — `[동일 스타일 유지]` + 동일 타입 스타일 목록. 순환 허용·이름 변경 연쇄 갱신·삭제 정리는 `NAMED_STYLE.md` §9B가 소유한다.
+
+### 14.4 에이전트 DTO(`@publix/dto`)
+
+- `packages/dto/src/agent/tool-catalog.ts`: `layout.text.style` 및 `layout.styles.list` 설명에 `paragraphStyle.listStyle`(`type`/`bulletChar`/`level`/`hierarchical`/`format`/`startAt`/`indentMm`/`gapMm`/`markerAlign`/`markerStyle`/`listName`) 및 `NamedStyleDefinition.nextStyle` 스펙 문서화.

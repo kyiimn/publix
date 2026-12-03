@@ -127,10 +127,12 @@ const report = runPreflight(pageData, {
 | 22 | `layout-pasteboard-object` | page-layout | warning | 전부 | 페이지·도련 바깥 대지로 완전 이탈한 객체 |
 | 23 | `layout-hidden-or-locked-unfinished` | page-layout | info | 전부 | 숨김 프레임·잠금된 빈 프레임 |
 | 24 | `layout-newspaper-column-grid-mismatch` | page-layout | warning | newspaper | 단 그리드 이탈(가로/세로)·미정렬·광고 겹침 |
-| 25 | `ref-dangling-style` | document-reference | error | 전부 | 깨진/순환 문단·문자 스타일 참조 |
+| 25 | `ref-dangling-style` | document-reference | error | 전부 | 깨진/순환 문단·문자 스타일 참조(`basedOn`) 및 `nextStyle` 누락 |
 | 26 | `ref-dangling-master` | document-reference | error | 전부 | 깨진/순환 마스터 페이지 참조 |
 | 27 | `doc-mixed-page-sizes` | document-reference | info | dtp | 문서 내 페이지 규격·방향 혼재 |
 | 28 | `doc-page-number-anomaly` | document-reference | warning | dtp | 페이지 번호 중복·누락(Gap) |
+
+> **`ref-dangling-style` — `nextStyle` 확장** (`document-reference-rules.ts` `refDanglingStyleRule`): `style.type !== 'character' && style.nextStyle`인데 `nextStyle`이 유효 문단 스타일 이름이 아니면 `ref-dangling-style:nextStyle:doc:${style.name}` 이슈를 방출한다. **순환 검사는 의도적으로 하지 않는다**(`질문` ↔ `답변` 상호 순환이 유효한 실무 패턴). `ListStyleConfig.listName`은 미등록 시에도 기본 연속 규칙(`continueAcrossStories: true`, `continueAcrossPages: true`)으로 동작하므로 dangling 에러가 아니다(필요 시 별도 정보성 체크 제외).
 
 ---
 

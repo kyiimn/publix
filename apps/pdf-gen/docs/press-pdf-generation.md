@@ -1354,6 +1354,22 @@ The `pages` and `spreads` paths share the same `drawPrintMarks`; the spread path
 
 Verification: `apps/pdf-gen/src/document-pdf/print-marks.test.ts` (PM-1…PM-8) decodes box metadata and asserts numeric/operator presence (`0.25 w`, `1 1 1 1 K`, `W n`, `cm`) for `pages` and `spreads` cases, plus byte-identity for `printMarks` absent vs `{ cropMarks: false, bleedMarks: false }`.
 
+### 4.9 DTP Print Extension Operators (opacity · column rule · list marker)
+
+> 구 `docs/DTP_PREVIEW_OPACITY_COLUMN_RULE_IMPLEMENTATION_PLAN.md`·`docs/BULLETS_AND_NUMBERING_DESIGN.md`·`docs/INDESIGN_LISTS_AND_NEXT_STYLE_DESIGN.md`의 PDF 파트는 구현·검증 완료 후 이 섹션과 `layout-element` 엔진 계약(`ENGINE.md` §24, `TEXT_ENGINE.md` §29·§31)으로 흡수·제거되었다. PDF 렌더러는 `PrintPostData`를 그대로 소비하므로 이들은 전부 엔진에서 산출된 `PrintPostData` 필드를 벡터/폰트로 그리는 계약이다.
+
+- **객체 전체 투명도(`PrintPostData.opacity`)**: `@publix/imaging` 공용 헬퍼 `buildOpacityGraphicsStateOperator(page, fillAlpha, strokeAlpha)`가 `ExtGState`(`/ca` fill alpha, `/CA` stroke alpha)를 등록하고 `setGraphicsState(key)`를 반환한다. `fillAlpha >= 1 && strokeAlpha >= 1`이면 `null`(기존 무투명 스트림 **byte-identical**). `drawBackground`/`drawBorder`/`drawLine`/`drawTextDecoration`/`drawTableBorderEdges`/`drawDiagonals`/`overlayImageOnPdf`/`drawTextFrameChars`에 `opacity?: number` 옵셔널 파라미터로 일관 적용(`(backgroundOpacity ?? 1) * (postItem.opacity ?? 1)` 곱연산). `merge-pdfs.ts`는 페이지 리소스(`ExtGState`)를 병합 시 byte-for-byte 보존한다(§4.7).
+- **다단 구분선(`PrintPostData.columnRules`)**: `drawBorderTextItems`의 `type === 'text-frame'` 분기에서 `columnRules` 각 항목을 `drawLine`(`@publix/imaging`)으로 그린다(수직선 좌표, `strokeWidth: rule.width`, `strokeStyle: rule.style`, `color: rule.color`, `rotation`, `opacity`).
+- **목록 마커(`PrintPostDataChar`)**: `buildTextFramePrintPostData`가 글머리/번호 마커 글자를 `chars[]`에 일반 글자와 동일하게 push하므로(`charXMm = colLeftMm + marker.x + Σ charWidths`), `render-pdf.ts`는 추가 분기 없이 마커도 CMYK 벡터/폰트로 그린다. `listName` 시퀀스(`DocumentData.lists`)도 마커 문자열이 `PrintPostDataChar`로 정규화되어 PDF 스트림에서 연속 출력된다.
+
+**DO NOT**:
+
+1. `opacity`/`columnRule`/`listMarker` 미설정 문서의 PDF 스트림에 신규 오퍼레이터(`/ca`/`/CA`/`ExtGState`)를 유입 금지(byte-identity).
+2. `opacity >= 1`인 프레임에 `ExtGState` 방출 금지.
+3. PDF 렌더러가 마커 문자열을 직접 재계산 금지 — `PrintPostDataChar`를 그대로 소비한다(엔진 단일 소스).
+
+Verification: `apps/pdf-gen/src/document-pdf/frame-opacity.test.ts` · `column-rule.test.ts` · `list-style.test.ts` · `list-define-lists.test.ts`.
+
 ---
 
 ## 5. Image Processing Pipeline

@@ -17,16 +17,18 @@ export type LayoutEditorFeatures = {
   bleed?: boolean;
   /** 인앱 명명 스타일(문단/문자) 및 CMYK 색상 스와치 편집·Clear Overrides·Redefine Style UI ([`STYLE_AND_COLOR_EDITING.md`](./STYLE_AND_COLOR_EDITING.md)). */
   styleAndColorEditing?: boolean;
+  /** 글머리 기호·번호 매기기(목록) 문단 UI — `ListStyleEditor`(마커 유형·계층 번호·startAt·레벨·markerAlign·indentMm/gapMm·listName) 및 목록 정의 관리. */
+  lists?: boolean;
 };
 
-/** 신문편집 프로파일 — DTP용 페이지·걸침·bleed·스타일/색상 편집 기능 OFF. */
-export const NEWSPAPER_PROFILE: LayoutEditorFeatures = { pages: false, crossPageSpan: false, bleed: false, styleAndColorEditing: false };
+/** 신문편집 프로파일 — DTP용 페이지·걸침·bleed·스타일/색상 편집·목록 기능 OFF. */
+export const NEWSPAPER_PROFILE: LayoutEditorFeatures = { pages: false, crossPageSpan: false, bleed: false, styleAndColorEditing: false, lists: false };
 
 /** DTP 프로파일 — 전체 기능 ON. */
-export const DTP_PROFILE: LayoutEditorFeatures = { pages: true, crossPageSpan: true, bleed: true, styleAndColorEditing: true };
+export const DTP_PROFILE: LayoutEditorFeatures = { pages: true, crossPageSpan: true, bleed: true, styleAndColorEditing: true, lists: true };
 
 /** 기본값 — 현행 동작 유지(전부 ON). 호스트가 프로파일을 명시 전달할 때까지의 하위호환 기본값. */
-export const DEFAULT_FEATURES: LayoutEditorFeatures = { pages: true, crossPageSpan: true, bleed: true, styleAndColorEditing: true };
+export const DEFAULT_FEATURES: LayoutEditorFeatures = { pages: true, crossPageSpan: true, bleed: true, styleAndColorEditing: true, lists: true };
 
 /** 수신 features를 기본값과 병합해 확정 피처 집합을 만든다 — 유일한 병합 지점. */
 export const resolveFeatures = (features?: LayoutEditorFeatures): Required<LayoutEditorFeatures> => ({
@@ -52,6 +54,7 @@ export const resolveFeatures = (features?: LayoutEditorFeatures): Required<Layou
 | `crossPageSpan` | 걸침 생성/편집 진입 UI(컨텍스트 메뉴·리본) | 엔진 플래그를 안 읽는 진입 UI만 개별 게이팅 |
 | `bleed` | 면설정/면추가 다이얼로그 bleed 섹션 | `features.bleed === false`면 섹션 비노출. **데이터는 게이트하지 않는다** — 이미 기록된 bleed의 렌더·가이드·인쇄는 그대로 동작 |
 | `styleAndColorEditing` | 리본 문단/문자 스타일 관리·Clear Overrides·Redefine Style·색상 관리 진입점 및 인앱 다이얼로그 | `features.styleAndColorEditing === false`면 진입점 전부 비노출(운영 CTS 리본 UI 동일 유지). 호스트는 개발 모드(`import.meta.env.DEV`)에서만 활성화 |
+| `lists` | 문단 영역 목록 컨트롤(글머리/번호 토글·목록 유형·계층·시작 번호·레벨 증감·마커 정렬/간격·`listName`) 및 목록 정의 관리 진입점 | `features.lists === false`면 목록 관련 UI 비노출(신문 CTS 격리). 이미 기록된 `listStyle` 데이터의 렌더·인쇄는 유지 |
 | `lineTool` | 좌측 도구바 `선 그리기(L)` 버튼 및 `L` 단축키 | `features.lineTool === false`면 도구바 버튼과 `L` 단축키 비노출(기존 `NEWSPAPER_PROFILE` CTS UI 격리). 이미 존재하는 `shape: 'line'` 프레임의 선택·리본·다이얼로그 편집과 인쇄는 유지 |
 
 **전수 원칙**: 기능 OFF는 "진입점 비노출"로 충분하다(내부 함수·다이얼로그 코드는 잔류).
