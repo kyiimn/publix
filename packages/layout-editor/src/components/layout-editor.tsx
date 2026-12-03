@@ -3611,6 +3611,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 imageStyle={selectionImageStyle}
                 onImageStyleChange={handlePopoverImageStyleChange}
                 onInsertTextVariable={(kind) => { editManagerRef.current?.insertTextVariable(kind); }}
+                isTextEditing={toolbarMode === 'text-edit'}
                 imageFrameCount={imageFrameCount}
                 selectedFrameContentType={selectedLayouts.length === 1 ? (selectedLayouts[0]?.contentType ?? null) : null}
                 tdStyle={selectionTdStyle}

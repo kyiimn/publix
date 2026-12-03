@@ -278,3 +278,78 @@ describe('TextStyleRibbonGroup — 다음 스타일과 함께 적용 (apply-styl
     ).toBe(true);
   });
 });
+
+describe('TextStyleRibbonGroup — 변수 삽입 드롭다운', () => {
+  it('편집 모드에서 변수 삽입 메뉴 항목 클릭 시 onInsertTextVariable을 호출하고 비편집 모드에서는 비활성화된다', async () => {
+    const user = userEvent.setup();
+    const onInsertTextVariable = vi.fn();
+
+    render(
+      <UnitProvider companyUid="test-company">
+        <TooltipProvider>
+          <TextStyleRibbonGroup
+            textStyle={{ fontFamily: '맑은 고딕', fontSize: 4 }}
+            onTextStyleChange={vi.fn()}
+            paragraphStyle={{ textAlign: 'left' }}
+            onParagraphStyleChange={vi.fn()}
+            textFrameFrameCount={1}
+            selectionKey="k1"
+            fontOptions={[]}
+            colorOptions={[]}
+            styleOptions={[]}
+            styleName={null}
+            styleNameMixed={false}
+            styleNameOverride={false}
+            onStyleNameChange={vi.fn()}
+            characterStyleOptions={[]}
+            characterStyleName={null}
+            characterStyleNameMixed={false}
+            characterStyleNameOverride={false}
+            characterStyleDisabled={false}
+            onCharacterStyleNameChange={vi.fn()}
+            onInsertTextVariable={onInsertTextVariable}
+            isTextEditing={true}
+          />
+        </TooltipProvider>
+      </UnitProvider>,
+    );
+
+    const trigger = screen.getByRole('button', { name: '변수 삽입' });
+    expect((trigger as HTMLButtonElement).disabled).toBe(false);
+    await user.click(trigger);
+    await user.click(await screen.findByText('현재 페이지 번호 (#)'));
+    expect(onInsertTextVariable).toHaveBeenCalledWith('pageNumber');
+
+    cleanup();
+    render(
+      <UnitProvider companyUid="test-company">
+        <TooltipProvider>
+          <TextStyleRibbonGroup
+            textStyle={{ fontFamily: '맑은 고딕', fontSize: 4 }}
+            onTextStyleChange={vi.fn()}
+            paragraphStyle={{ textAlign: 'left' }}
+            onParagraphStyleChange={vi.fn()}
+            textFrameFrameCount={1}
+            selectionKey="k1"
+            fontOptions={[]}
+            colorOptions={[]}
+            styleOptions={[]}
+            styleName={null}
+            styleNameMixed={false}
+            styleNameOverride={false}
+            onStyleNameChange={vi.fn()}
+            characterStyleOptions={[]}
+            characterStyleName={null}
+            characterStyleNameMixed={false}
+            characterStyleNameOverride={false}
+            characterStyleDisabled={false}
+            onCharacterStyleNameChange={vi.fn()}
+            onInsertTextVariable={onInsertTextVariable}
+            isTextEditing={false}
+          />
+        </TooltipProvider>
+      </UnitProvider>,
+    );
+    expect((screen.getByRole('button', { name: '변수 삽입' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});

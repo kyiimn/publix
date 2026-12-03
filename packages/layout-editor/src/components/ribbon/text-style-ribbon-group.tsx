@@ -276,6 +276,8 @@ type TextStyleRibbonGroupProps = {
   onInsertTextVariable?: (kind: TextVariableKind) => void;
   /** 목록 수준 개별 증감 콜백 (텍스트 편집 중 다중 블록 혼합 레벨 대응). */
   onIndentList?: (delta: 1 | -1) => boolean;
+  /** 텍스트 편집 모드 활성 여부 (비활성 시 변수 삽입 버튼 비활성화). */
+  isTextEditing?: boolean;
 };
 
 const TextStyleRibbonGroupImpl = ({
@@ -306,6 +308,7 @@ const TextStyleRibbonGroupImpl = ({
   onSelectClose,
   onInsertTextVariable,
   onIndentList,
+  isTextEditing = true,
 }: TextStyleRibbonGroupProps): React.ReactElement => {
   const { masterPages: masterPagesEnabled, styleAndColorEditing: styleAndColorEditingFlag, lists: listsFeatureEnabled } = useEditorFeatures();
   const docResources = useDocumentResources();
@@ -1165,23 +1168,25 @@ const TextStyleRibbonGroupImpl = ({
         {masterPagesEnabled && onInsertTextVariable && (
           <DropdownMenu>
             <DropdownMenuTrigger
+              disabled={textStyleDisabled || !isTextEditing}
               render={(props) => (
                 <RibbonLargeButton
                   {...props}
                   icon={<Hash className="size-5" />}
                   label="변수 삽입"
-                  onMouseDown={preventFocus}
+                  chevron
+                  disabled={textStyleDisabled || !isTextEditing}
                 />
               )}
             />
             <DropdownMenuContent align="start">
-              <DropdownMenuItem onSelect={() => onInsertTextVariable('pageNumber')}>
+              <DropdownMenuItem onClick={() => onInsertTextVariable('pageNumber')}>
                 현재 페이지 번호 (#)
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => onInsertTextVariable('pageCount')}>
+              <DropdownMenuItem onClick={() => onInsertTextVariable('pageCount')}>
                 전체 페이지 수 (##)
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => onInsertTextVariable('sectionName')}>
+              <DropdownMenuItem onClick={() => onInsertTextVariable('sectionName')}>
                 챕터/섹션 이름 (§)
               </DropdownMenuItem>
             </DropdownMenuContent>
