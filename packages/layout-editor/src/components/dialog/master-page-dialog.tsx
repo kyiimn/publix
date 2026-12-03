@@ -299,7 +299,7 @@ export const MasterPageDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-4xl">
+      <DialogContent className="sm:max-w-5xl">
         <DialogHeader>
           <DialogTitle>{mode === 'create' ? '새 마스터 페이지' : '마스터 페이지 옵션'}</DialogTitle>
           <DialogDescription>
@@ -311,7 +311,7 @@ export const MasterPageDialog = ({
 
         <div className={`grid ${activeTab === 'style' ? 'grid-cols-[3fr_2fr]' : 'grid-cols-[2fr_3fr]'} gap-6 py-2`}>
           <div className="flex flex-col gap-3">
-            <Tabs value={activeTab} onValueChange={setActiveTab} className="flex flex-col">
+            <Tabs value={activeTab} onValueChange={setActiveTab} className="flex flex-col flex-1">
               <TabsList>
                 <TabsTrigger value="basic">기본 설정</TabsTrigger>
                 <TabsTrigger value="columns">단 설정</TabsTrigger>
@@ -398,6 +398,7 @@ export const MasterPageDialog = ({
 
               <TabsContent value="style" className="flex flex-col gap-4">
                 <TextStyleCategoryEditor
+                  className="flex-1"
                   textStyle={styleDraft.textStyle}
                   paragraphStyle={styleDraft.paragraphStyle}
                   onTextStyleChange={styleDraft.patchTextStyle}

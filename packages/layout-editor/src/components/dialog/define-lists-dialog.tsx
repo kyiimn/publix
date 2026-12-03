@@ -173,7 +173,7 @@ export const DefineListsDialog = ({
             </p>
           )}
 
-          <div className="border rounded-md divide-y max-h-60 overflow-y-auto">
+          <div className="border rounded-none divide-y max-h-60 overflow-y-auto">
             {staged.length === 0 ? (
               <div className="p-4 text-xs text-muted-foreground text-center">
                 정의된 명명 목록이 없습니다.

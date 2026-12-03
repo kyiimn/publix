@@ -174,6 +174,7 @@ export const PageAddForm = ({
 
       <TabsContent value="style" className="flex flex-col gap-4">
         <TextStyleCategoryEditor
+          className="flex-1"
           textStyle={textStyle}
           paragraphStyle={paragraphStyle}
           onTextStyleChange={onTextStyleChange}

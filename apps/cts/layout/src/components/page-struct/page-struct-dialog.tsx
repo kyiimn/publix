@@ -716,6 +716,7 @@ export function PageStructDialog({
                 </TabsContent>
                 <TabsContent value="style" className="flex flex-col gap-3">
                   <TextStyleCategoryEditor
+                    className="flex-1"
                     textStyle={styleDraft.textStyle}
                     paragraphStyle={styleDraft.paragraphStyle}
                     onTextStyleChange={styleDraft.patchTextStyle}
@@ -753,7 +754,7 @@ export function PageStructDialog({
                     features={{ styleAndColorEditing: import.meta.env.DEV }}
                   />
                 ) : (
-                  <div className="rounded border bg-muted/50 p-3 flex items-center justify-center h-130">
+                  <div className="rounded-none border bg-muted/50 p-3 flex items-center justify-center h-130">
                     <span className="text-sm text-muted-foreground">단 수를 설정하세요</span>
                   </div>
                 )}

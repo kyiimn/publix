@@ -168,33 +168,35 @@ export const ParagraphSpacingSection = ({
           </div>
 
           {/* 행간 */}
-          <div className="flex items-center gap-2 min-w-0 max-w-xs">
-            <FieldLabel label="행간" htmlFor={`${idPrefix}-line-gap`} className="w-16" />
-            <UnitInput
-              id={`${idPrefix}-line-gap`}
-              disabled={disabled}
-              value={
-                ps.lineGap != null
-                  ? lineGapToUi(ps.lineGap, ps.lineGapMode ?? 'ratio', baseFontSizeMm)
-                  : null
-              }
-              onChange={(e): void => {
-                const raw = e.target.value;
-                if (raw === '') {
-                  onParagraphStyleChange({ lineGap: undefined, lineGapMode: undefined });
-                  return;
+          <div className={layout === 'compact' ? 'flex flex-col gap-2' : 'grid grid-cols-2 gap-x-4 gap-y-2'}>
+            <div className="flex items-center gap-2 min-w-0 max-w-xs">
+              <FieldLabel label="행간" htmlFor={`${idPrefix}-line-gap`} className="w-20" />
+              <UnitInput
+                id={`${idPrefix}-line-gap`}
+                disabled={disabled}
+                value={
+                  ps.lineGap != null
+                    ? lineGapToUi(ps.lineGap, ps.lineGapMode ?? 'ratio', baseFontSizeMm)
+                    : null
                 }
-                const uiValue = Number(raw);
-                if (Number.isNaN(uiValue)) return;
-                const { lineGap, lineGapMode } = lineGapToStyle(uiValue);
-                onParagraphStyleChange({ lineGap, lineGapMode });
-              }}
-              unit={labels.lineGap}
-              step={1}
-              maxDecimalDigits={2}
-              showStepButtons2
-              className="flex-1 min-w-0"
-            />
+                onChange={(e): void => {
+                  const raw = e.target.value;
+                  if (raw === '') {
+                    onParagraphStyleChange({ lineGap: undefined, lineGapMode: undefined });
+                    return;
+                  }
+                  const uiValue = Number(raw);
+                  if (Number.isNaN(uiValue)) return;
+                  const { lineGap, lineGapMode } = lineGapToStyle(uiValue);
+                  onParagraphStyleChange({ lineGap, lineGapMode });
+                }}
+                unit={labels.lineGap}
+                step={1}
+                maxDecimalDigits={2}
+                showStepButtons2
+                className="flex-1 min-w-0"
+              />
+            </div>
           </div>
         </div>
       )}

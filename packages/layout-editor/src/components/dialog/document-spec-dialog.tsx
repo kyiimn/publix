@@ -415,6 +415,7 @@ export const DocumentSpecDialog = ({
 
             <TabsContent value="style" className="flex flex-col gap-4">
               <TextStyleCategoryEditor
+                className="flex-1"
                 textStyle={styleDraft.textStyle}
                 paragraphStyle={styleDraft.paragraphStyle}
                 onTextStyleChange={styleDraft.patchTextStyle}
@@ -445,14 +446,18 @@ export const DocumentSpecDialog = ({
           </Tabs>
 
           {activeTab === 'style' ? (
-            <TextStylePreviewBox
-              textStyle={styleDraft.textStyle}
-              paragraphStyle={styleDraft.paragraphStyle}
-              styleName={styleDraft.styleName}
-              styles={docResources.styles}
-              colors={docResources.colors}
-              idPrefix="doc-spec-text-preview"
-            />
+            <div className="flex flex-col gap-2" data-testid="page-dialog-text-preview">
+              <Label className="text-sm font-medium">미리보기</Label>
+              <TextStylePreviewBox
+                textStyle={styleDraft.textStyle}
+                paragraphStyle={styleDraft.paragraphStyle}
+                styleName={styleDraft.styleName}
+                styles={docResources.styles}
+                colors={docResources.colors}
+                idPrefix="doc-spec-text-preview"
+                className="flex-1"
+              />
+            </div>
           ) : (
             <LayoutProvider>
               <DocumentSpecPreview
@@ -532,7 +537,7 @@ const DocumentSpecPreview = ({
   return (
     <div className="flex flex-col gap-2" data-testid="page-dialog-preview">
       <Label className="text-sm font-medium">미리보기</Label>
-      <div className="flex-1 rounded border bg-muted/50 p-3 flex items-center justify-center overflow-auto">
+      <div className="flex-1 rounded-none border bg-muted/50 p-3 flex items-center justify-center overflow-auto">
         {previewPageData === null ? (
           <span className="text-sm text-muted-foreground">규격을 설정하세요</span>
         ) : !ready ? (

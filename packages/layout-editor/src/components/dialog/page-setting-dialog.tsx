@@ -207,7 +207,7 @@ export function PageSettingDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-4xl">
+      <DialogContent className="sm:max-w-5xl">
         <DialogHeader>
           <DialogTitle>
             페이지 설정
@@ -260,7 +260,7 @@ export function PageSettingDialog({
               <div className="flex flex-col gap-2">
                 <Label className="text-sm font-medium">미리보기</Label>
                 <div
-                  className="flex-1 rounded border bg-muted/50 p-3 flex items-center justify-center"
+                  className="flex-1 rounded-none border bg-muted/50 p-3 flex items-center justify-center"
                   style={{ minHeight: `${COLUMN_PREVIEW_HEIGHT}px` }}
                 >
                   {columnPreviewData ? (
@@ -329,14 +329,23 @@ export function PageSettingDialog({
                 }
               />
 
-              <TextStylePreviewBox
-                textStyle={draft.textStyle}
-                paragraphStyle={draft.paragraphStyle}
-                styleName={draft.styleName}
-                styles={docResources.styles}
-                colors={docResources.colors}
-                idPrefix="page-setting-text-preview"
-              />
+              <div className="flex flex-col gap-2" data-testid="page-setting-text-preview">
+                <Label className="text-sm font-medium">미리보기</Label>
+                <div
+                  className="flex-1 flex flex-col"
+                  style={{ minHeight: `${COLUMN_PREVIEW_HEIGHT}px` }}
+                >
+                  <TextStylePreviewBox
+                    textStyle={draft.textStyle}
+                    paragraphStyle={draft.paragraphStyle}
+                    styleName={draft.styleName}
+                    styles={docResources.styles}
+                    colors={docResources.colors}
+                    idPrefix="page-setting-text-preview"
+                    className="flex-1"
+                  />
+                </div>
+              </div>
             </div>
           </TabsContent>
         </Tabs>

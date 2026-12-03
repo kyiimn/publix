@@ -274,18 +274,18 @@ export const TextStyleCategoryEditor = ({
 
   return (
     <TooltipProvider>
-      <div className={cn('flex flex-col gap-2.5 min-w-0', className)}>
+      <div className={cn('flex flex-col gap-3 min-w-0', className)}>
         {headerSlot && (
-          <div className="border-b pb-2.5">
+          <div>
             {headerSlot}
           </div>
         )}
 
-        <div className="flex border rounded-md overflow-hidden min-h-60 bg-background">
+        <div className="flex flex-1 border border-border rounded-none overflow-hidden min-h-60">
           {/* 좌측 카테고리 내비게이션 */}
           <nav
             aria-label="스타일 카테고리"
-            className="w-36 shrink-0 border-r bg-muted/30 p-1.5 flex flex-col gap-0.5"
+            className="w-36 shrink-0 border-r border-border bg-muted/30 p-1.5 flex flex-col gap-0.5"
           >
             {visibleCategories.map((cat) => {
               const isSelected = cat.id === activeMeta.id;
@@ -303,7 +303,7 @@ export const TextStyleCategoryEditor = ({
                   data-testid={`style-category-${cat.id}`}
                   onClick={() => setActiveCategory(cat.id)}
                   className={cn(
-                    'flex items-center justify-between gap-1.5 w-full text-left px-2 py-1.5 rounded text-xs transition-colors',
+                    'flex items-center justify-between gap-1.5 w-full text-left px-2 py-1.5 rounded-none text-xs transition-colors',
                     isSelected
                       ? 'bg-primary text-primary-foreground font-medium'
                       : 'hover:bg-muted text-foreground',
@@ -317,7 +317,7 @@ export const TextStyleCategoryEditor = ({
                     {count > 0 && (
                       <span
                         className={cn(
-                          'text-[10px] tabular-nums px-1 rounded',
+                          'text-[10px] tabular-nums px-1 rounded-none',
                           isSelected ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-muted-foreground',
                         )}
                       >
@@ -332,7 +332,7 @@ export const TextStyleCategoryEditor = ({
 
           {/* 우측 선택된 카테고리 폼 */}
           <div className="flex-1 min-w-0 p-3 flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-2 border-b pb-1.5">
+            <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-1.5">
               <h4 className="text-xs font-semibold text-foreground">{activeMeta.label}</h4>
               {allowUnset && activeDefinedCount > 0 && (
                 <Button

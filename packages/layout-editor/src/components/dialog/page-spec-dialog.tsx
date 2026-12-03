@@ -99,8 +99,8 @@ const PageSpecPreview = ({
   const effectiveSide: FacingSide =
     edgeMode === 'facing'
       ? (applyToAll || previewFacingSide === undefined || previewFacingSide === 'single'
-          ? 'right'
-          : previewFacingSide)
+        ? 'right'
+        : previewFacingSide)
       : 'single';
   const physPreview = toPhysicalMarginsAndBleed(
     {
@@ -137,7 +137,7 @@ const PageSpecPreview = ({
         {showSpine && (
           <span
             data-testid="page-spec-spine-badge"
-            className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300"
+            className="rounded-none bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300"
           >
             제본선(안쪽): {effectiveSide === 'left' ? '우측' : '좌측'}
           </span>
@@ -145,7 +145,7 @@ const PageSpecPreview = ({
       </div>
       <div
         data-testid="page-dialog-preview"
-        className="flex items-center justify-center rounded border bg-muted/50 p-4"
+        className="flex items-center justify-center rounded-none border bg-muted/50 p-4"
         style={{ minHeight: `${PREVIEW_BOX_HEIGHT}px` }}
       >
         {validGeom ? (
@@ -163,13 +163,12 @@ const PageSpecPreview = ({
               />
             )}
             <div
-              className={`absolute bg-white shadow-md ring-1 ring-border ${
-                effectiveSide === 'left'
+              className={`absolute bg-white shadow-md ring-1 ring-border ${effectiveSide === 'left'
                   ? 'border-r-2 border-r-indigo-600'
                   : effectiveSide === 'right'
                     ? 'border-l-2 border-l-indigo-600'
                     : ''
-              }`}
+                }`}
               style={{
                 left: `${bleedW}px`,
                 top: `${bleedT}px`,

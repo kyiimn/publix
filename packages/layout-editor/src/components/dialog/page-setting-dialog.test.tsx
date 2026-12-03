@@ -94,6 +94,8 @@ describe('PageSettingDialog', () => {
     );
 
     fireEvent.click(screen.getByRole('tab', { name: '텍스트 스타일' }));
+    expect(screen.getByTestId('page-setting-text-preview')).toBeTruthy();
+    expect(screen.getByTestId('page-setting-text-preview').textContent).toContain('미리보기');
     const fontSizeInput = screen.getByLabelText('크기') as HTMLInputElement;
     // UnitProvider 기본 단위(mm) 기준 10mm — DEFAULT_TEXT_STYLE_SETTING(4mm)에 의해 가려지지 않아야 한다.
     expect(fontSizeInput.value).toBe('10');

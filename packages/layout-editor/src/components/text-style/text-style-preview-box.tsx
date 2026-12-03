@@ -109,7 +109,7 @@ export const TextStylePreviewBox = ({
   return (
     <div
       className={cn(
-        'flex items-center justify-center overflow-auto rounded border bg-muted/50 p-3',
+        'flex items-center justify-center overflow-auto rounded-none border bg-muted/50 p-3',
         className,
       )}
     >

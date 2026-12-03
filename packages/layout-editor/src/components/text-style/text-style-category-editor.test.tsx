@@ -136,4 +136,31 @@ describe('TextStyleCategoryEditor', () => {
     const indentInput = screen.getByLabelText('첫 줄 들여쓰기') as HTMLInputElement;
     expect(indentInput.disabled).toBe(true);
   });
+
+  it('다이얼로그 규격(bg-background 미사용 및 rounded-none 적용)을 따른다', () => {
+    const { container } = render(
+      <FeaturesProvider features={resolveFeatures()}>
+        <UnitProvider companyUid="test-company">
+          <TextStyleCategoryEditor
+            textStyle={{ fontFamily: 'Pretendard', fontSize: 4 }}
+            paragraphStyle={{}}
+            onTextStyleChange={vi.fn()}
+            onParagraphStyleChange={vi.fn()}
+            fontOptions={fontOptions}
+            colorOptions={colorOptions}
+          />
+        </UnitProvider>
+      </FeaturesProvider>,
+    );
+
+    const nav = screen.getByRole('navigation', { name: '스타일 카테고리' });
+    const panelContainer = nav.parentElement!;
+    expect(panelContainer.className).not.toContain('bg-background');
+    expect(panelContainer.className).not.toContain('rounded-md');
+    expect(panelContainer.className).toContain('rounded-none');
+
+    const firstCategoryBtn = screen.getByTestId('style-category-basic');
+    expect(firstCategoryBtn.className).toContain('rounded-none');
+    expect(container.querySelector('.rounded-md')).toBeNull();
+  });
 });

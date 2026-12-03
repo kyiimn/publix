@@ -414,7 +414,7 @@ export const NamedStyleDialog = ({
 
           <div className="flex flex-1 min-h-0 gap-4 overflow-hidden py-2">
             {/* 좌측 스타일 목록 */}
-            <div className="w-56 shrink-0 flex flex-col border rounded-md overflow-hidden">
+            <div className="w-56 shrink-0 flex flex-col border rounded-none overflow-hidden">
               <div className="flex items-center gap-1 p-1.5 border-b bg-muted/40">
                 <Button
                   type="button"
@@ -463,7 +463,7 @@ export const NamedStyleDialog = ({
                         type="button"
                         data-testid={`named-style-item-${def.name}`}
                         onClick={() => handleSelectStyle(def)}
-                        className={`w-full text-left px-2 py-1.5 rounded text-xs truncate ${isSelected
+                        className={`w-full text-left px-2 py-1.5 rounded-none text-xs truncate ${isSelected
                           ? 'bg-primary text-primary-foreground font-medium'
                           : 'hover:bg-muted text-foreground'
                           }`}

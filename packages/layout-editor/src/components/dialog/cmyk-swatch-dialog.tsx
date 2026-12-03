@@ -263,7 +263,7 @@ export const CmykSwatchDialog = ({
 
           <div className="flex flex-1 min-h-0 items-start gap-4 overflow-hidden py-2">
             {/* 좌측 스와치 목록 (스테이징 상태) */}
-            <div className="w-64 shrink-0 flex flex-col border rounded-md overflow-hidden max-h-[min(60vh,400px)]">
+            <div className="w-64 shrink-0 flex flex-col border rounded-none overflow-hidden max-h-[min(60vh,400px)]">
               <div className="flex items-center justify-between p-1.5 border-b bg-muted/40">
                 <span className="text-xs font-medium text-muted-foreground">
                   등록된 색상 ({colorEntries.length})
@@ -291,7 +291,7 @@ export const CmykSwatchDialog = ({
                     return (
                       <div
                         key={name}
-                        className={`flex items-center justify-between gap-1 px-1.5 py-1 rounded text-xs ${
+                        className={`flex items-center justify-between gap-1 px-1.5 py-1 rounded-none text-xs ${
                           isSelected ? 'bg-primary/10 font-medium' : 'hover:bg-muted'
                         }`}
                       >
@@ -369,7 +369,7 @@ export const CmykSwatchDialog = ({
 
                     <div className="min-w-0 flex-1 space-y-3">
                       <div
-                        className="h-12 w-full rounded border border-border"
+                        className="h-12 w-full rounded-none border border-border"
                         style={{ backgroundColor: previewHex }}
                         aria-label="CMYK 미리보기"
                       />

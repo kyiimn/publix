@@ -420,7 +420,7 @@ export const PageAddDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-4xl">
+      <DialogContent className="sm:max-w-5xl">
         <DialogHeader>
           <DialogTitle>페이지 추가</DialogTitle>
           <DialogDescription>새 페이지의 규격과 스타일을 지정합니다.</DialogDescription>

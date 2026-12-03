@@ -350,6 +350,11 @@ describe('DocumentSpecDialog', () => {
     expect(screen.getByText('용지 규격')).toBeTruthy();
     expect(screen.getByTestId('page-dialog-preview')).toBeTruthy();
 
+    fireEvent.click(screen.getByRole('tab', { name: '텍스트 스타일' }));
+    expect(screen.getByTestId('page-dialog-text-preview')).toBeTruthy();
+    expect(screen.getByTestId('page-dialog-text-preview').textContent).toContain('미리보기');
+    fireEvent.click(screen.getByRole('tab', { name: '기본 설정' }));
+
     const widthInput = screen.getByLabelText('폭');
     fireEvent.change(widthInput, { target: { value: '250' } });
     fireEvent.blur(widthInput);

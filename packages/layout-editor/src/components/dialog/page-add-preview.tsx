@@ -122,7 +122,7 @@ export const PageAddPreview = ({
   return (
     <div className="flex flex-col gap-2" data-testid="page-dialog-preview">
       <Label className="text-sm font-medium">미리보기</Label>
-      <div className="rounded border bg-muted/50 p-3 flex items-center justify-center overflow-auto h-130">
+      <div className="rounded-none border bg-muted/50 p-3 flex items-center justify-center overflow-auto h-130">
         {previewPageData ? (
           <LayoutProvider>
             <ReadyPagePreview data={previewPageData} bleedGuideVisible={bleedEnabled} />

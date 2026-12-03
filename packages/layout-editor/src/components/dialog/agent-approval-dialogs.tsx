@@ -62,7 +62,7 @@ const ScopePicker = ({
         ))}
       </div>
       {kind !== "document" && (
-        <div className="max-h-32 overflow-auto rounded-md border p-2">
+        <div className="max-h-32 overflow-auto rounded-none border p-2">
           {ids.length === 0 ? (
             <p className="text-xs text-muted-foreground">선택할 항목이 없습니다.</p>
           ) : (
@@ -94,7 +94,7 @@ type OpSummaryListProps = {
  * @returns The op summary list.
  */
 const OpSummaryList = ({ ops }: OpSummaryListProps): React.ReactElement => (
-  <div className="max-h-32 overflow-auto rounded-md border p-2">
+  <div className="max-h-32 overflow-auto rounded-none border p-2">
     {ops.length === 0 ? (
       <p className="text-xs text-muted-foreground">작업이 없습니다.</p>
     ) : (

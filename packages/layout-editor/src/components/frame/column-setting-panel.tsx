@@ -94,7 +94,7 @@ export function ColumnSettingPanel({
   return (
     <div className="flex flex-col gap-4">
       <div className="grid gap-2">
-        <div className="grid grid-cols-[2fr_3fr] gap-4">
+        <div className="grid grid-cols-[1fr_1fr] gap-4">
           <div className="grid gap-2">
             <Label htmlFor="panel-column-count">단 수</Label>
             <UnitInput

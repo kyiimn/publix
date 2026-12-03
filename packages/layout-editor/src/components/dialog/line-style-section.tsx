@@ -117,7 +117,7 @@ export const LineStyleSection = ({
       <h4 className="text-xs font-semibold text-foreground">선 스타일 및 화살표</h4>
 
       {/* 실시간 SVG 미리보기 바 */}
-      <div className="flex items-center justify-center rounded-md border bg-muted/30 px-4 py-2">
+      <div className="flex items-center justify-center rounded-none border bg-muted/30 px-4 py-2">
         <svg
           data-testid="line-style-preview"
           viewBox={`0 0 ${PREVIEW_WIDTH_MM} ${PREVIEW_HEIGHT_MM}`}
