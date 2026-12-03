@@ -3623,6 +3623,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                   setSidebarOpen(true);
                   sidebarRef.current?.switchTab('style');
                 }}
+                onOpenFrameInspector={() => {
+                  setSidebarOpen(true);
+                  sidebarRef.current?.switchTab('frame-props');
+                }}
                 selectedCellCount={selectedCellCount}
                 onApplyTableBorder={handleApplyTableBorder}
                 onApplyTableDiagonal={handleApplyTableDiagonal}
@@ -3899,6 +3903,38 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                     onOverrideMasterFrame: handleOverrideMasterFrame,
                     onDetachMasterFrame: handleDetachMasterFrame,
                     onDeleteRequest: handleDeleteClick,
+                  }}
+                  frameInspectorPane={{
+                    frameStyle:
+                      dragPreview && selectedLayouts.length === 1 && selectedLayouts[0] === dragPreview.target && selectionFrameStyle
+                        ? { ...selectionFrameStyle, rotation: dragPreview.rotation ?? 0 }
+                        : selectionFrameStyle,
+                    onFrameStyleChange: handlePopoverFrameStyleChange,
+                    frameDimensions: (() => {
+                      const baseDims = computeFrameDimensions(selectedLayouts);
+                      if (dragPreview && selectedLayouts.length === 1 && selectedLayouts[0] === dragPreview.target && baseDims && !baseDims.mixedPosition) {
+                        return {
+                          ...baseDims,
+                          position: dragPreview.position,
+                          x: dragPreview.left,
+                          y: dragPreview.top,
+                          w: dragPreview.width,
+                          h: dragPreview.height,
+                        };
+                      }
+                      return baseDims;
+                    })(),
+                    onFrameDimensionChange: handleFrameDimensionChange,
+                    contentType: (() => {
+                      if (selectedLayouts.length !== 1) return null;
+                      const ct = selectedLayouts[0]?.contentType;
+                      return ct === 'image' || ct === 'text-frame' || ct === 'table' ? ct : null;
+                    })(),
+                    editorRole: role,
+                    frameCount: selectedLayouts.filter((l) => l instanceof LayoutFrameElement).length,
+                    lockupSelected: lockupActions.hasLockupMember,
+                    isMasterEditing: editingContext.kind === 'master',
+                    resourcesVersion,
                   }}
                   preflightPane={{
                     activePageId: effectiveActivePageId,
@@ -4316,6 +4352,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
               <FrameStyleDialog
                 frameStyle={editorContextMenu.dialogSnapshot.frameStyle}
                 onFrameStyleChange={handlePopoverFrameStyleChange}
+                frameDimensions={editorContextMenu.dialogSnapshot.frameDimensions}
+                onFrameDimensionChange={handleFrameDimensionChange}
                 contentType={editorContextMenu.dialogSnapshot.frameContentType}
                 editorRole={role}
                 frameCount={editorContextMenu.dialogSnapshot.frameCount}

@@ -46,7 +46,8 @@ import {
 import { DEFAULT_TEXT_STYLE_SETTING, DEFAULT_PARAGRAPH_STYLE_SETTING, type TextStyleSetting, type ParagraphStyleSetting } from '../text-style/text-style';
 import type { ToolbarMode } from '../toolbar/editor-mode-toolbar';
 import type { RibbonStylePresetOption } from '../ribbon/shared';
-import { normalizeTextWrapOffset, type PartialFrameStyle, type PartialImageStyle, type TextWrapOffset, type PartialTdStyle } from '../dialog';
+import type { PartialFrameStyle } from '../frame';
+import { normalizeTextWrapOffset, type PartialImageStyle, type TextWrapOffset, type PartialTdStyle } from '../dialog';
 import { type LayoutEditorRole, PROTECTED_ROLES } from '../frame/frame-role';
 
 /** 프로그레시브 표시 패스 활성 문서 크기(페이지 수) — 미만은 동기 경로(byte-identical). */

@@ -1,6 +1,7 @@
 import * as React from 'react';
 import type { CMYKColorSet, ListDefinition, NamedStyleDefinition } from 'layout-element/react';
 import type { ColorOption } from '../components/text-style/text-style';
+import { EditorResourceRegistry } from '../lib/editor-resources';
 
 export type DocumentResourcesContextValue = {
   /** LayoutEditor 내부에서 공급 중인지 여부. false면 단독 마운트(테스트 등). */
@@ -43,3 +44,30 @@ export const DocumentResourcesProvider = DocumentResourcesContext.Provider;
  */
 export const useDocumentResources = (): DocumentResourcesContextValue =>
   React.useContext(DocumentResourcesContext);
+
+/**
+ * 문서 리소스 컨텍스트의 색상 목록을 반환한다.
+ * 컨텍스트가 공급되지 않은 단독 마운트 환경에서는 `EditorResourceRegistry.loadColors()`로 폴백한다.
+ */
+export const useResolvedColorOptions = (
+  enabled = true,
+  resourcesVersion = 0,
+): ColorOption[] => {
+  const docResources = useDocumentResources();
+  const [fallbackColorOptions, setFallbackColorOptions] = React.useState<ColorOption[]>([]);
+
+  React.useEffect(() => {
+    if (!enabled || docResources.hasDocumentContext) return;
+    let cancelled = false;
+    void EditorResourceRegistry.loadColors()
+      .then((items) => {
+        if (!cancelled) setFallbackColorOptions(items);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, resourcesVersion, docResources.hasDocumentContext]);
+
+  return docResources.hasDocumentContext ? docResources.colorOptions : fallbackColorOptions;
+};

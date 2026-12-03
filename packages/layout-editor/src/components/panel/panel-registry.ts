@@ -38,6 +38,7 @@ const builtinPassThroughMarker = (): React.ReactElement | null => null;
 export const BUILTIN_PANELS: readonly PanelRegistration[] = [
   { key: 'page', label: '페이지', component: builtinPassThroughMarker },
   { key: 'frame', label: '프레임', component: builtinPassThroughMarker },
+  { key: 'frame-props', label: '속성', component: builtinPassThroughMarker },
   { key: 'style', label: '스타일', component: builtinPassThroughMarker },
   { key: 'preflight', label: '검수', component: builtinPassThroughMarker },
 ];

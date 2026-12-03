@@ -16,6 +16,7 @@ import {
 } from '@publix/ui';
 import { Scaling } from 'lucide-react';
 import type { ImageObjectFit, TextWrapMode } from 'layout-element/react';
+import { nullableUnitChange } from '../frame';
 
 /**
  * `textWrapOffset`이 숫자(균등) 또는 객체(비대칭)일 수 있으므로
@@ -85,19 +86,6 @@ const OVERLAP_MODE_OPTIONS: ReadonlyArray<{ value: TextWrapMode; label: string }
   { value: 'bounding-box', label: '테두리 상자' },
   { value: 'none', label: '없음' },
 ];
-
-function nullableUnitChange(handler: (value: number | null) => void): React.ChangeEventHandler<HTMLInputElement> {
-  return (e) => {
-    const raw = e.target.value;
-    if (raw === '' || raw === undefined || raw === null) {
-      handler(null);
-    } else {
-      handler(Number(raw));
-    }
-  };
-}
-
-
 
 type ImageTypingState = {
   x: number | null;

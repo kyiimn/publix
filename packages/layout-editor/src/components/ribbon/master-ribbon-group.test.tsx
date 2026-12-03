@@ -3,7 +3,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { TooltipProvider } from '@publix/ui';
 import { MasterRibbonGroup } from './master-ribbon-group';
-import type { PartialFrameStyle } from '../dialog';
+import type { PartialFrameStyle } from '../frame';
 
 type RenderOptions = {
   selectedLayoutCount?: number;

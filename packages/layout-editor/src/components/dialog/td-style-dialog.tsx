@@ -26,6 +26,7 @@ import type { FrameBorderStyle } from 'layout-element/react';
 import { Palette, Droplet, Split, Ruler, MoveDiagonal, MoveDiagonal2 } from 'lucide-react';
 import { BorderStyleSolidIcon, BorderStyleDottedIcon, BorderStyleDashedIcon } from '../../icons';
 import { getColorHex } from '../ribbon';
+import { nullableUnitChange } from '../frame';
 
 /**
  * 테이블 셀의 편집 가능한 스타일 집합.
@@ -102,17 +103,6 @@ const extractTdTypingState = (prop: PartialTdStyle | undefined): TdTypingState =
   paddingLeft: prop?.paddingLeft ?? null,
   diagonalWidth: prop?.diagonalWidth ?? null,
 });
-
-const nullableUnitChange = (handler: (value: number | null) => void): React.ChangeEventHandler<HTMLInputElement> => {
-  return (e) => {
-    const raw = e.target.value;
-    if (raw === '' || raw === undefined || raw === null) {
-      handler(null);
-    } else {
-      handler(Number(raw));
-    }
-  };
-};
 
 type ColorOption = { name: string; cyan: number; magenta: number; yellow: number; black: number };
 

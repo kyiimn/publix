@@ -21,6 +21,7 @@ import {
   recomputeSelectionStyleName,
   recomputeSelectionColumnSetting,
   computeSelectionFrameStyle,
+  computeFrameDimensions,
   computeSelectionImageStyle,
   computeSelectionTdStyle,
   resolveTdsFromLayouts,
@@ -30,14 +31,16 @@ import {
   BOX_POSITION_OPTIONS,
   type ContextMenuItemDescriptor,
   type ColumnSetting,
+  type FrameDimensions,
   type LayoutEditorRole,
+  type PartialFrameStyle,
 } from '../components/index';
 import { buildRoleMenuItems, getBaseRoleOptions } from './build-role-menu-items';
 import { deriveLockupActionState } from '../lib/lockup-actions';
 import { useEditorFeatures } from '../components/features/features-context';
 import { ALIGN_REFERENCE_OPTIONS, isAlignReferenceDisabled, isDistributeActionDisabled } from '../components/ribbon/shared';
 import type { UseAlignActionsResult } from './use-align-actions';
-import type { PartialFrameStyle, PartialImageStyle, PartialTdStyle } from '../components/dialog';
+import type { PartialImageStyle, PartialTdStyle } from '../components/dialog';
 import { normalizePatternFrameData } from '../lib/pattern-data';
 import type { ZIndexOrder } from 'layout-element';
 
@@ -64,6 +67,7 @@ type ContextMenuDialogSnapshot = {
   columnSetting: ColumnSetting | undefined;
   editableWidth: number | undefined;
   frameStyle: PartialFrameStyle | undefined;
+  frameDimensions: FrameDimensions;
   imageStyle: PartialImageStyle | undefined;
   tdStyle: PartialTdStyle | undefined;
   selectedTds: readonly LayoutTableCellElement[];
@@ -92,6 +96,7 @@ const EMPTY_SNAPSHOT: ContextMenuDialogSnapshot = {
   columnSetting: undefined,
   editableWidth: undefined,
   frameStyle: undefined,
+  frameDimensions: undefined,
   imageStyle: undefined,
   tdStyle: undefined,
   selectedTds: [],
@@ -326,6 +331,7 @@ export const useEditorContextMenu = ({
       columnSetting: columnExtract?.setting,
       editableWidth: columnExtract?.editableWidth,
       frameStyle: computeSelectionFrameStyle(frameLayouts),
+      frameDimensions: computeFrameDimensions(frameLayouts),
       imageStyle: computeSelectionImageStyle(layouts),
       tdStyle: computeSelectionTdStyle(tds),
       selectedTds: tds,

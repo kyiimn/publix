@@ -2,6 +2,7 @@ import * as React from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@publix/ui';
 import { PagePane, type PagePaneProps } from './page-pane';
 import { FrameTreePane, type FrameTreeHostProps } from './frame-tree-pane';
+import { FrameStyleInspectorPane, type FrameStyleInspectorPaneProps } from './frame-style-inspector-pane';
 import { PreflightPane, type PreflightHostProps } from './preflight-pane';
 import { TextStyleInspectorPane, type TextStyleInspectorPaneProps } from './text-style-inspector-pane';
 import type { DocumentData } from 'layout-element/react';
@@ -42,6 +43,8 @@ type EditorSidebarProps = {
   pagePane?: PagePaneProps;
   /** 프레임 패널에 전달할 포커스 상태·편집 모드·삭제 핸들러. */
   frameTreePane?: FrameTreeHostProps;
+  /** 상시 프레임 속성 인스펙터 패널에 전달할 선택 프레임 스타일·크기·핸들러. */
+  frameInspectorPane?: FrameStyleInspectorPaneProps;
   /** 프리플라이트(검수) 패널에 전달할 포커스 상태·이슈 선택 핸들러. */
   preflightPane?: PreflightHostProps;
   /** 상시 스타일 인스펙터 패널에 전달할 선택 스타일·명명 스타일 핸들러. */
@@ -62,6 +65,7 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
   rootRef,
   pagePane,
   frameTreePane,
+  frameInspectorPane,
   preflightPane,
   styleInspectorPane,
   initialActiveTab,
@@ -169,6 +173,13 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
                 return (
                   <TabsContent key={panel.key} value={panel.key} className="m-0 h-full data-active:block">
                     {frameTreePane ? <FrameTreePane pageData={pageData} {...frameTreePane} /> : null}
+                  </TabsContent>
+                );
+              }
+              if (panel.key === 'frame-props') {
+                return (
+                  <TabsContent key={panel.key} value={panel.key} className="m-0 h-full data-active:block">
+                    {frameInspectorPane ? <FrameStyleInspectorPane {...frameInspectorPane} /> : null}
                   </TabsContent>
                 );
               }

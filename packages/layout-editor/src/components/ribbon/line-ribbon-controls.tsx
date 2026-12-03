@@ -16,13 +16,13 @@ import {
 import { ArrowLeftRight, Minus, PenLine } from 'lucide-react';
 import type { LineArrowhead, LineCap, LineStrokeStyle } from 'layout-element/react';
 import { LineArrowheadIcon, LineArrowScaleIcon, LineCapIcon, LineEndpointIcon } from '../../icons';
-import type { PartialFrameStyle } from '../dialog/frame-style-dialog';
 import {
   LINE_ARROWHEAD_OPTIONS,
   LINE_CAP_OPTIONS,
   LINE_STROKE_STYLE_OPTIONS,
   LINE_STYLE_ICON_MAP,
-} from '../dialog/line-style-section';
+  type PartialFrameStyle,
+} from '../frame';
 import { RibbonColorMenuItems } from './ribbon-color-menu-items';
 import { type RibbonColorOption, getColorHex } from './shared';
 

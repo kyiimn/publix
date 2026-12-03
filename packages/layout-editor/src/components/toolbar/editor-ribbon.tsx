@@ -22,8 +22,8 @@ import { useDocumentResources } from '../../contexts';
 import type { UseAlignActionsResult } from '../../hooks/use-align-actions';
 import type { FramePosition, FrameBorderStyle } from 'layout-element/react';
 import type { ZIndexOrder } from 'layout-element';
-import type { PartialFrameStyle, PartialImageStyle, PartialTdStyle } from '../dialog';
-import type { TableBorderSide, TableBorderFaceValue, TableDiagonalSide } from '../frame/table-border-utils';
+import type { PartialFrameStyle, TableBorderSide, TableBorderFaceValue, TableDiagonalSide } from '../frame';
+import type { PartialImageStyle, PartialTdStyle } from '../dialog';
 import { EditorResourceRegistry } from '../../lib/editor-resources';
 import type { FrameDimensions } from '../util/layout-editor-utils';
 
@@ -122,6 +122,7 @@ type EditorRibbonProps = {
   onInsertTextVariable?: (kind: TextVariableKind) => void;
   onIndentList?: (delta: 1 | -1) => boolean;
   onOpenStyleInspector?: () => void;
+  onOpenFrameInspector?: () => void;
   isMasterEditing?: boolean;
   onEditMasterOptions?: () => void;
   onEditMasterSpec?: () => void;
@@ -164,6 +165,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
       onInsertTextVariable,
       onIndentList,
       onOpenStyleInspector,
+      onOpenFrameInspector,
       isMasterEditing = false,
       selectedFrameContentType,
       onEditMasterOptions,
@@ -267,6 +269,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
                 onFrameDimensionChange={onFrameDimensionChange}
                 onPaddingChange={onPaddingChange}
                 alignActions={features.alignAndDistribute !== false ? alignActions : undefined}
+                onOpenFrameInspector={onOpenFrameInspector}
               />
             </div>
           );

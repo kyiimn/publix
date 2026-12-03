@@ -13,6 +13,7 @@
 | 사이드바 셸 `EditorSidebar`(레지스트리 구동, `src/components/pane/editor-sidebar.tsx`) | `components/panels/`: `article-pane`·`image-pane`·`ad-pane`·`page-pattern-pane` |
 | **page 패널** `PagePane`(`src/components/pane/page-pane.tsx`, 피처 게이트 대상) | `place-gun-helpers`(desk DTO → `PlaceGunItem` 투영) |
 | **frame-tree 패널** + model·constants(`src/components/pane/frame-tree-*`) | `page-info-context`(`PageInfo`·`PageInfoProvider`·`usePageInfo` — 신문 지면 컨텍스트) |
+| **frame-props 패널** `FrameStyleInspectorPane`(`src/components/pane/frame-style-inspector-pane.tsx`) | — |
 | **preflight 패널** `PreflightPane`(`src/components/pane/preflight-pane.tsx`) | — |
 | **style 패널** `TextStyleInspectorPane`(`src/components/pane/text-style-inspector-pane.tsx`) | — |
 | **`PlaceGunPanel`**(`PlaceGunItem` 제네릭 표시 — 탭이 아닌 `LayoutEditor` 고정 영역) | `filter-defaults`(역할별 필터 기본값 — `PageInfo` 파생) |
@@ -43,14 +44,14 @@ export type PanelRegistration = {
 };
 ```
 
-- `BUILTIN_PANELS` = page/frame/preflight/style 등록(내장). 호스트는 이 목록과 자기 패널을 조립해 `panels` prop으로 전달한다.
+- `BUILTIN_PANELS` = page/frame/frame-props/style/preflight 등록(내장). 호스트는 이 목록과 자기 패널을 조립해 `panels` prop으로 전달한다.
 - `LayoutEditorProps.panels?: PanelRegistration[]` — 미전달 시 `BUILTIN_PANELS`만(desk 무지의 안전 기본).
 - `PanelSlotProps`에는 신문 도메인(`PageInfo`)이 없다 — 호스트 패널은 `usePageInfo()`(호스트 컨텍스트)에서 지면 정보를 읽는다.
 
 ## 3. 사이드바 동작
 
 - **탭 목록**: `panels` 순서대로 `TabsTrigger` 렌더(`key`·`label`·`icon`).
-- **내부 pass-through 계약**: 활성 `key`가 `'page'`/`'frame'`/`'preflight'`/`'style'`이면 `component` 대신 기존 pass-through props(`pagePane`/`frameTreePane`/`preflightPane`/`styleInspectorPane`)로 `PagePane`/`FrameTreePane`/`PreflightPane`/`TextStyleInspectorPane`를 렌더한다 — 내장 패널의 기존 props 배선을 보존하는 내부 계약.
+- **내부 pass-through 계약**: 활성 `key`가 `'page'`/`'frame'`/`'frame-props'`/`'preflight'`/`'style'`이면 `component` 대신 기존 pass-through props(`pagePane`/`frameTreePane`/`frameInspectorPane`/`preflightPane`/`styleInspectorPane`)로 `PagePane`/`FrameTreePane`/`FrameStyleInspectorPane`/`PreflightPane`/`TextStyleInspectorPane`를 렌더한다 — 내장 패널의 기존 props 배선을 보존하는 내부 계약.
 - **그 외 등록**: `component`에 `PanelSlotProps`를 전달해 렌더.
 - **피처 게이트**: `key === 'page'`이고 `features.pages === false`면 탭·패널 비노출 (`FEATURES.md`). 게이트로 인해 복원된 `sidebarTab`이 목록에 없으면 기본 탭 폴백.
 - **핸들**: `getActiveTab(): string`(사이드바 → `LayoutEditor.getEditorMetadata()` 수집), `switchTab` 유지. 구 `getFilters`는 제거되었다(상태는 §5 bag으로 이동).

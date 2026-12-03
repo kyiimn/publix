@@ -1,3 +1,4 @@
+export * from './section-shared';
 export * from './character-basic-section';
 export * from './character-advanced-section';
 export * from './character-decoration-section';

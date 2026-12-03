@@ -3,8 +3,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { UnitProvider } from '../../contexts/unit-context';
-import { FrameStyleDialog, toBulkRadius, setCornerRadius } from './frame-style-dialog';
-import type { PartialFrameStyle } from './frame-style-dialog';
+import { FrameStyleDialog } from './frame-style-dialog';
+import {
+  setCornerRadius,
+  toBulkRadius,
+  type PartialFrameStyle,
+} from '../frame';
 
 afterEach(cleanup);
 
@@ -76,7 +80,7 @@ describe('FrameStyleDialog — 모서리 둥글기', () => {
   });
 });
 
-describe('FrameStyleDialog — 모양(shape)', () => {
+describe('FrameStyleDialog — 모양(shape) 및 카테고리', () => {
   const renderWithShape = (
     frameStyle: PartialFrameStyle,
     onFrameStyleChange: ReturnType<typeof vi.fn>,
@@ -122,6 +126,147 @@ describe('FrameStyleDialog — 모양(shape)', () => {
     expect(onFrameStyleChange).toHaveBeenCalledWith(
       expect.objectContaining({ shape: 'rect' }),
     );
+  });
+
+  it('직선(shape: line) 선택 시 타이틀이 선 속성으로 표시된다', () => {
+    renderDialog({ shape: 'line' });
+    expect(screen.getByText('선 속성')).toBeTruthy();
+    expect(screen.getByTestId('line-style-preview')).toBeTruthy();
+  });
+
+  it('카테고리 전환 후 편집·확인 시 변경된 필드만 델타 패치로 방출하고 차원 변경을 전달한다', async () => {
+    const onFrameStyleChange = vi.fn();
+    const onFrameDimensionChange = vi.fn();
+    render(
+      <UnitProvider companyUid="test-company">
+        <FrameStyleDialog
+          frameStyle={{
+            shape: 'rect',
+            position: 'absolute',
+            paddingTop: 2,
+            paddingRight: 2,
+            paddingBottom: 2,
+            paddingLeft: 2,
+            opacity: 1,
+          }}
+          onFrameStyleChange={onFrameStyleChange}
+          frameDimensions={{
+            position: 'absolute',
+            x: 10,
+            y: 20,
+            w: 100,
+            h: 50,
+            pt: 2,
+            pr: 2,
+            pb: 2,
+            pl: 2,
+            mixedPosition: false,
+          }}
+          onFrameDimensionChange={onFrameDimensionChange}
+          contentType="text-frame"
+          editorRole="layout"
+          frameCount={1}
+          open={true}
+          onOpenChange={vi.fn()}
+          selectionKey="delta-test"
+        />
+      </UnitProvider>,
+    );
+
+    await userEvent.click(screen.getByTestId('frame-category-tab-padding'));
+    const paddingInput = screen.getByLabelText('전체 여백') as HTMLInputElement;
+    fireEvent.change(paddingInput, { target: { value: '6' } });
+    fireEvent.blur(paddingInput);
+
+    await userEvent.click(screen.getByTestId('frame-category-tab-transform'));
+    const xInput = screen.getByLabelText('X') as HTMLInputElement;
+    fireEvent.change(xInput, { target: { value: '30' } });
+    fireEvent.blur(xInput);
+
+    await userEvent.click(screen.getByRole('button', { name: '확인' }));
+    expect(onFrameStyleChange).toHaveBeenCalledWith({
+      paddingTop: 6,
+      paddingRight: 6,
+      paddingBottom: 6,
+      paddingLeft: 6,
+    });
+    expect(onFrameDimensionChange).toHaveBeenCalledWith('x', 30);
+  });
+
+  it('다중 선택(frameCount > 1) 시 혼합 상태(undefined)를 보존하며 변경된 필드만 방출한다', async () => {
+    const onFrameStyleChange = vi.fn();
+    render(
+      <UnitProvider companyUid="test-company">
+        <FrameStyleDialog
+          frameStyle={{}}
+          onFrameStyleChange={onFrameStyleChange}
+          contentType={null}
+          editorRole="layout"
+          frameCount={2}
+          open={true}
+          onOpenChange={vi.fn()}
+          selectionKey="multi-test"
+        />
+      </UnitProvider>,
+    );
+
+    expect(screen.getByLabelText('테두리 스타일').textContent).toContain('선택안함');
+    await userEvent.click(screen.getByTestId('frame-category-tab-padding'));
+    fireEvent.click(screen.getByTitle('여백 일괄 편집'));
+    const paddingInput = screen.getByLabelText('전체 여백') as HTMLInputElement;
+    fireEvent.change(paddingInput, { target: { value: '3' } });
+    fireEvent.blur(paddingInput);
+
+    await userEvent.click(screen.getByRole('button', { name: '확인' }));
+    expect(onFrameStyleChange).toHaveBeenCalledWith({
+      paddingTop: 3,
+      paddingRight: 3,
+      paddingBottom: 3,
+      paddingLeft: 3,
+    });
+  });
+
+  it('취소 클릭 시 변경을 폐기하고 콜백을 호출하지 않는다', async () => {
+    const onFrameStyleChange = vi.fn();
+    const onFrameDimensionChange = vi.fn();
+    const onOpenChange = vi.fn();
+    render(
+      <UnitProvider companyUid="test-company">
+        <FrameStyleDialog
+          frameStyle={{ shape: 'rect', paddingTop: 2, paddingRight: 2, paddingBottom: 2, paddingLeft: 2 }}
+          onFrameStyleChange={onFrameStyleChange}
+          frameDimensions={{
+            position: 'absolute',
+            x: 10,
+            y: 20,
+            w: 100,
+            h: 50,
+            pt: 2,
+            pr: 2,
+            pb: 2,
+            pl: 2,
+            mixedPosition: false,
+          }}
+          onFrameDimensionChange={onFrameDimensionChange}
+          contentType="text-frame"
+          editorRole="layout"
+          frameCount={1}
+          open={true}
+          onOpenChange={onOpenChange}
+          selectionKey="cancel-test"
+        />
+      </UnitProvider>,
+    );
+
+    await userEvent.click(screen.getByTestId('frame-category-tab-padding'));
+    const paddingInput = screen.getByLabelText('전체 여백') as HTMLInputElement;
+    fireEvent.change(paddingInput, { target: { value: '8' } });
+    fireEvent.blur(paddingInput);
+
+    await userEvent.click(screen.getByRole('button', { name: '취소' }));
+    expect(onFrameStyleChange).not.toHaveBeenCalled();
+    expect(onFrameDimensionChange).not.toHaveBeenCalled();
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });
 

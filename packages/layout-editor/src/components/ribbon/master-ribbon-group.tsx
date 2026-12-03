@@ -23,7 +23,7 @@ import {
   Settings,
 } from 'lucide-react';
 import type { TextVariableKind } from 'layout-element/react';
-import type { PartialFrameStyle } from '../dialog';
+import type { PartialFrameStyle } from '../frame';
 
 type MasterRibbonGroupProps = {
   selectedLayoutCount: number;

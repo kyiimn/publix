@@ -12,7 +12,8 @@ import {
   resolveTdsFromLayouts,
   type ColumnSetting,
 } from '../components/index';
-import type { PartialFrameStyle, PartialImageStyle, PartialTdStyle } from '../components/dialog';
+import type { PartialFrameStyle } from '../components/frame';
+import type { PartialImageStyle, PartialTdStyle } from '../components/dialog';
 import type { LayoutTableCellElement, LayoutTextFrameElement } from 'layout-element';
 
 /**
