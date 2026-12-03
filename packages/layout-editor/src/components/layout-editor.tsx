@@ -1674,6 +1674,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     () => cmykColorSetToOptions(pageData.colors),
     [pageData.colors],
   );
+  const documentColorOptionsRef = React.useRef(documentColorOptions);
+  documentColorOptionsRef.current = documentColorOptions;
 
   const documentResourcesValue = React.useMemo(
     () => ({
@@ -2410,6 +2412,17 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       if (event.canceled) return;
       const element = event.element as LayoutFrameElement | undefined;
       if (!element) return;
+
+      const firstColor = documentColorOptionsRef.current[0]?.name;
+      if (
+        element.shape === 'line' &&
+        firstColor &&
+        (!element.lineStyle?.strokeColor ||
+          (element.lineStyle.strokeColor === 'black' &&
+            !documentColorOptionsRef.current.some((c) => c.name === 'black')))
+      ) {
+        element.lineStyle = { ...element.lineStyle, strokeColor: firstColor };
+      }
 
       if (!persistentDrawModeRef.current) {
         if (element.contentType === 'text-frame') {

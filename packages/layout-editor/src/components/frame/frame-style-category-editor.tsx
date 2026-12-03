@@ -153,7 +153,7 @@ export const FrameStyleCategoryEditor = ({
 
         {/* 우측 단일 카테고리 편집 영역 */}
         <div className="flex-1 min-w-0 p-3 flex flex-col gap-3">
-          <div className="flex items-center justify-between border-b border-border/60 pb-1.5">
+          <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-1.5">
             <h4 className="text-xs font-semibold text-foreground">{activeMeta.label}</h4>
             <Button
               type="button"

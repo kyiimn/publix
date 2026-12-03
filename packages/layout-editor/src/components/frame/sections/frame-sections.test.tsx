@@ -136,9 +136,25 @@ describe('FrameLineSection', () => {
       />,
     );
     expect((screen.getByLabelText('굵기') as HTMLInputElement).value).toBe('');
+    expect(screen.getByLabelText('선 색상').textContent).toContain('선택안함');
     expect(screen.getByLabelText('선 모양').textContent).toContain('선택안함');
     expect(screen.getByLabelText('선 끝 처리').textContent).toContain('선택안함');
     expect((screen.getByLabelText('배율') as HTMLInputElement).value).toBe('');
+  });
+
+  it('defaults line color to the first colorOption when lineStrokeColor is undefined and allowUnset is false', () => {
+    render(
+      <FrameLineSection
+        frameStyle={{ shape: 'line' }}
+        onFrameStyleChange={vi.fn()}
+        colorOptions={[
+          { name: '검정', cyan: 0, magenta: 0, yellow: 0, black: 100 },
+          { name: '빨강', cyan: 0, magenta: 100, yellow: 100, black: 0 },
+        ]}
+        allowUnset={false}
+      />,
+    );
+    expect(screen.getByLabelText('선 색상').textContent).toContain('검정');
   });
 });
 
@@ -310,5 +326,36 @@ describe('FrameMetaSection', () => {
     );
     expect(screen.getByLabelText('해제 허용').textContent).toContain('허용 (기본 흐름 고정)');
     expect(screen.getByLabelText('해제 허용').hasAttribute('disabled')).toBe(true);
+  });
+
+  it('allows clearing role back to none even when frameCount is 1', async () => {
+    const onChange = vi.fn();
+    render(
+      <FrameMetaSection
+        frameStyle={{ role: 'title', zIndex: 1 }}
+        onFrameStyleChange={onChange}
+        contentType="text-frame"
+        editorRole="layout"
+        frameCount={1}
+      />,
+    );
+
+    await userEvent.click(screen.getByLabelText('프레임 역할'));
+    await userEvent.click(await screen.findByRole('option', { name: '없음' }));
+    expect(onChange).toHaveBeenCalledWith({ role: 'none' });
+  });
+
+  it('hides role select when shape is line', () => {
+    render(
+      <FrameMetaSection
+        frameStyle={{ shape: 'line', zIndex: 1 }}
+        onFrameStyleChange={vi.fn()}
+        contentType={null}
+        editorRole="layout"
+        frameCount={1}
+      />,
+    );
+    expect(screen.queryByLabelText('프레임 역할')).toBeNull();
+    expect(screen.getByLabelText('겹침순서')).toBeTruthy();
   });
 });

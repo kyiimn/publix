@@ -294,7 +294,7 @@ export const countFrameCategoryChanges = (
     }
     case 'meta': {
       let count = 0;
-      if (style.role && style.role !== 'none') count += 1;
+      if ((style.shape ?? 'rect') !== 'line' && style.role && style.role !== 'none') count += 1;
       if (style.zIndex !== undefined && style.zIndex > 0) count += 1;
       if (style.priority !== undefined && style.priority !== 0) count += 1;
       if (style.masterLayer !== undefined) count += 1;

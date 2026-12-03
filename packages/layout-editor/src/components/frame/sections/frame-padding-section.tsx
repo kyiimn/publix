@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { Button, UnitInput } from '@publix/ui';
 import { Link2, Unlink2 } from 'lucide-react';
+import { FieldLabel } from '../../text-style';
 import {
   PADDING_SIDES,
   getUniformSideValue,
@@ -37,11 +38,11 @@ export const FramePaddingSection = ({
   );
   const [linked, setLinked] = useUniformLink(uniformValue !== null);
 
-  const gridClass = layout === 'compact' ? 'grid grid-cols-2 gap-2' : 'grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2';
+  const gridClass = layout === 'compact' ? 'grid grid-cols-2 gap-2' : 'grid grid-cols-2 gap-x-4 gap-y-2.5';
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center gap-1.5">
         <span className="text-xs text-muted-foreground">
           {linked ? '네 면 일괄 여백' : '면별 개별 여백'}
         </span>
@@ -59,35 +60,44 @@ export const FramePaddingSection = ({
       </div>
 
       {linked ? (
-        <div className="flex items-center gap-2 min-w-0 max-w-48">
-          <label htmlFor={`${prefix}-padding-all`} className="text-xs text-muted-foreground shrink-0">전체 여백</label>
-          <UnitInput
-            id={`${prefix}-padding-all`}
-            disabled={disabled}
-            value={uniformValue}
-            onChange={nullableUnitChange((v) => {
-              if (v === null) return;
-              const next = Math.max(0, v);
-              onFrameStyleChange({
-                paddingTop: next,
-                paddingRight: next,
-                paddingBottom: next,
-                paddingLeft: next,
-              });
-            })}
-            unit="mm"
-            step={0.1}
-            min={0}
-            showStepButtons2={layout === 'form'}
-            className="flex-1 min-w-0"
-          />
+        <div className={layout === 'compact' ? 'flex flex-col gap-2' : 'grid grid-cols-2 gap-x-4 gap-y-2'}>
+          <div className="flex items-center gap-2 min-w-0">
+            <FieldLabel
+              label="전체 여백"
+              htmlFor={`${prefix}-padding-all`}
+              className="w-20"
+            />
+            <UnitInput
+              id={`${prefix}-padding-all`}
+              disabled={disabled}
+              value={uniformValue}
+              onChange={nullableUnitChange((v) => {
+                if (v === null) return;
+                const next = Math.max(0, v);
+                onFrameStyleChange({
+                  paddingTop: next,
+                  paddingRight: next,
+                  paddingBottom: next,
+                  paddingLeft: next,
+                });
+              })}
+              unit="mm"
+              step={0.1}
+              min={0}
+              showStepButtons2={layout === 'form'}
+              className="flex-1 min-w-0"
+            />
+          </div>
         </div>
       ) : (
         <div className={gridClass}>
-          {PADDING_SIDES.map(({ key, label, Icon }) => (
-            <div key={key} className="flex items-center gap-1.5 min-w-0">
-              <Icon className="size-3.5 shrink-0 text-muted-foreground" />
-              <label htmlFor={`${prefix}-${key}`} className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">{label}</label>
+          {PADDING_SIDES.map(({ key, label }) => (
+            <div key={key} className="flex items-center gap-2 min-w-0">
+              <FieldLabel
+                label={label}
+                htmlFor={`${prefix}-${key}`}
+                className="w-12"
+              />
               <UnitInput
                 id={`${prefix}-${key}`}
                 disabled={disabled}

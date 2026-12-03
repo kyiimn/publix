@@ -7,9 +7,8 @@ import {
   SelectValue,
   UnitInput,
 } from '@publix/ui';
-import { Layers, ShieldAlert, Tag } from 'lucide-react';
 import { Z_INDEX_MAX_LAYOUT, type FrameRole } from 'layout-element/react';
-import { NULL_VALUE } from '../../text-style';
+import { FieldLabel, NULL_VALUE } from '../../text-style';
 import { getRoleOptions, type LayoutEditorRole } from '../frame-role';
 import { clampZIndex, type PartialFrameStyle } from '../frame-style';
 import { nullableUnitChange, type FrameSectionCommonProps } from './frame-section-shared';
@@ -41,46 +40,52 @@ export const FrameMetaSection = ({
   const autoId = React.useId();
   const prefix = idPrefix ?? autoId;
   const showNullOption = allowUnset || frameCount !== 1;
+  const isLine = (frameStyle.shape ?? 'rect') === 'line';
   const roleOptions = getRoleOptions(contentType, editorRole);
-  const gridClass = layout === 'compact' ? 'grid grid-cols-1 gap-2' : 'grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2.5';
+  const gridClass = layout === 'compact' ? 'grid grid-cols-1 gap-2' : 'grid grid-cols-2 gap-x-4 gap-y-2.5';
 
   return (
     <div className={gridClass}>
-      <div className="flex items-center gap-2 min-w-0">
-        <Tag className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">역할</span>
-        <Select
-          disabled={disabled}
-          value={frameStyle.role ?? NULL_VALUE}
-          onValueChange={(value) => {
-            onFrameStyleChange({
-              role: value === NULL_VALUE ? undefined : (value as FrameRole),
-            });
-          }}
-        >
-          <SelectTrigger aria-label="프레임 역할" className="flex-1 min-w-0">
-            <SelectValue>
-              <span className="truncate">
-                {frameStyle.role != null
-                  ? (roleOptions.find((o) => o.value === frameStyle.role)?.label ?? '없음')
-                  : '선택안함'}
-              </span>
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            {showNullOption && <SelectItem value={NULL_VALUE}>선택안함</SelectItem>}
-            {roleOptions.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
+      {!isLine && (
+        <div className="flex items-center gap-2 min-w-0">
+          <FieldLabel label="역할" className="w-20" />
+          <Select
+            disabled={disabled}
+            value={frameStyle.role ?? NULL_VALUE}
+            onValueChange={(value) => {
+              onFrameStyleChange({
+                role: value === NULL_VALUE ? undefined : (value as FrameRole),
+              });
+            }}
+          >
+            <SelectTrigger aria-label="프레임 역할" className="flex-1 min-w-0 h-7 text-xs">
+              <SelectValue>
+                <span className="truncate">
+                  {frameStyle.role != null
+                    ? (roleOptions.find((o) => o.value === frameStyle.role)?.label ?? '없음')
+                    : '선택안함'}
+                </span>
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {showNullOption && <SelectItem value={NULL_VALUE}>선택안함</SelectItem>}
+              <SelectItem value="none">없음</SelectItem>
+              {roleOptions.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
 
       <div className="flex items-center gap-2 min-w-0">
-        <Layers className="size-3.5 shrink-0 text-muted-foreground" />
-        <label htmlFor={`${prefix}-zindex`} className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">겹침순서</label>
+        <FieldLabel
+          label="겹침순서"
+          htmlFor={`${prefix}-zindex`}
+          className="w-20"
+        />
         <UnitInput
           id={`${prefix}-zindex`}
           disabled={disabled}
@@ -101,8 +106,11 @@ export const FrameMetaSection = ({
 
       {editorRole === 'template' && (
         <div className="flex items-center gap-2 min-w-0">
-          <ShieldAlert className="size-3.5 shrink-0 text-muted-foreground" />
-          <label htmlFor={`${prefix}-priority`} className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">우선순위</label>
+          <FieldLabel
+            label="우선순위"
+            htmlFor={`${prefix}-priority`}
+            className="w-20"
+          />
           <UnitInput
             id={`${prefix}-priority`}
             disabled={disabled}
@@ -122,8 +130,7 @@ export const FrameMetaSection = ({
 
       {isMasterEditing && (
         <div className="flex items-center gap-2 min-w-0">
-          <Layers className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">마스터 레이어</span>
+          <FieldLabel label="마스터 레이어" className="w-20" />
           <Select
             disabled={disabled}
             value={frameStyle.masterLayer ?? NULL_VALUE}
@@ -133,7 +140,7 @@ export const FrameMetaSection = ({
               });
             }}
           >
-            <SelectTrigger aria-label="마스터 레이어" className="flex-1 min-w-0">
+            <SelectTrigger aria-label="마스터 레이어" className="flex-1 min-w-0 h-7 text-xs">
               <SelectValue>
                 <span className="truncate">
                   {frameStyle.masterLayer === 'overlay'
@@ -155,8 +162,7 @@ export const FrameMetaSection = ({
 
       {isMasterEditing && (
         <div className="flex items-center gap-2 min-w-0">
-          <Layers className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">해제 허용</span>
+          <FieldLabel label="해제 허용" className="w-20" />
           <Select
             disabled={disabled || frameStyle.primaryFlow !== undefined}
             value={
@@ -174,7 +180,7 @@ export const FrameMetaSection = ({
               });
             }}
           >
-            <SelectTrigger aria-label="해제 허용" className="flex-1 min-w-0">
+            <SelectTrigger aria-label="해제 허용" className="flex-1 min-w-0 h-7 text-xs">
               <SelectValue>
                 <span className="truncate">
                   {frameStyle.primaryFlow !== undefined
@@ -198,8 +204,7 @@ export const FrameMetaSection = ({
 
       {isMasterEditing && frameCount === 1 && (contentType === 'text-frame' || contentType === 'image') && (
         <div className="flex items-center gap-2 min-w-0">
-          <Tag className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">기본 흐름</span>
+          <FieldLabel label="기본 흐름" className="w-20" />
           <Select
             disabled={disabled}
             value={frameStyle.primaryFlow ?? NULL_VALUE}
@@ -211,7 +216,7 @@ export const FrameMetaSection = ({
               });
             }}
           >
-            <SelectTrigger aria-label="기본 흐름" className="flex-1 min-w-0">
+            <SelectTrigger aria-label="기본 흐름" className="flex-1 min-w-0 h-7 text-xs">
               <SelectValue>
                 <span className="truncate">
                   {frameStyle.primaryFlow === 'text'

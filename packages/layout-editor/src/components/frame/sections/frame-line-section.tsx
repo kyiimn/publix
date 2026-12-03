@@ -18,15 +18,12 @@ import {
   type LineCap,
   type LineStrokeStyle,
 } from 'layout-element/react';
-import { ArrowLeftRight, Minus, Palette, PenLine } from 'lucide-react';
+import { ArrowLeftRight } from 'lucide-react';
 import {
   BorderStyleSolidIcon,
-  LineArrowScaleIcon,
   LineArrowheadIcon,
-  LineCapIcon,
-  LineEndpointIcon,
 } from '../../../icons';
-import { ColorSwatchLabel, NULL_VALUE, type ColorOption } from '../../text-style';
+import { ColorSwatchLabel, FieldLabel, NULL_VALUE, type ColorOption } from '../../text-style';
 import {
   LINE_ARROWHEAD_OPTIONS,
   LINE_CAP_OPTIONS,
@@ -60,8 +57,9 @@ export const FrameLineSection = ({
 }: FrameLineSectionProps): React.ReactElement => {
   const autoId = React.useId();
   const prefix = idPrefix ?? autoId;
+  const defaultColorName = colorOptions[0]?.name;
   const strokeWidthValue = frameStyle.lineStrokeWidth ?? (allowUnset ? undefined : 0.3);
-  const strokeColorValue = frameStyle.lineStrokeColor ?? (allowUnset ? undefined : 'black');
+  const strokeColorValue = frameStyle.lineStrokeColor ?? (allowUnset ? undefined : defaultColorName);
   const strokeStyleValue = frameStyle.lineStrokeStyle ?? (allowUnset ? undefined : 'solid');
   const lineCapValue = frameStyle.lineCap ?? (allowUnset ? undefined : 'butt');
   const startArrowValue = frameStyle.lineStartArrow ?? (allowUnset ? undefined : 'none');
@@ -69,7 +67,7 @@ export const FrameLineSection = ({
   const arrowScaleValue = frameStyle.lineArrowScale ?? (allowUnset ? undefined : 1);
 
   const previewStrokeWidth = strokeWidthValue ?? 0.3;
-  const previewStrokeColor = strokeColorValue ?? 'black';
+  const previewStrokeColor = strokeColorValue ?? defaultColorName ?? 'black';
   const previewStrokeStyle = strokeStyleValue ?? 'solid';
   const previewLineCap = lineCapValue ?? 'butt';
   const previewStartArrow = startArrowValue ?? 'none';
@@ -95,13 +93,13 @@ export const FrameLineSection = ({
   const dash = computeLineDashArray(previewStrokeStyle, previewStroke, previewLineCap);
   const doubleMetrics = computeDoubleLineMetrics(previewStroke);
 
-  const row1Class = layout === 'compact' ? 'grid grid-cols-1 gap-2' : 'grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2';
+  const row1Class = layout === 'compact' ? 'grid grid-cols-1 gap-2' : 'grid grid-cols-2 gap-x-4 gap-y-2.5';
   const row2Class = layout === 'compact'
     ? 'grid grid-cols-1 gap-2'
-    : 'grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_minmax(0,1fr)] gap-x-3 gap-y-2 items-center';
+    : 'grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-x-2 gap-y-2.5 items-center';
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-2.5">
       <div className="flex items-center justify-center rounded-none border bg-muted/30 px-4 py-2">
         <svg
           data-testid="line-style-preview"
@@ -183,8 +181,11 @@ export const FrameLineSection = ({
 
       <div className={row1Class}>
         <div className="flex items-center gap-2 min-w-0">
-          <Minus className="size-3.5 shrink-0 text-muted-foreground" />
-          <label htmlFor={`${prefix}-line-width`} className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">굵기</label>
+          <FieldLabel
+            label="굵기"
+            htmlFor={`${prefix}-line-width`}
+            className="w-20"
+          />
           <UnitInput
             id={`${prefix}-line-width`}
             disabled={disabled}
@@ -204,23 +205,21 @@ export const FrameLineSection = ({
         </div>
 
         <div className="flex items-center gap-2 min-w-0">
-          <Palette className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">색상</span>
+          <FieldLabel label="색상" className="w-20" />
           <Select
             disabled={disabled}
             value={strokeColorValue ?? NULL_VALUE}
             onValueChange={(value) => {
-              if (value && value !== NULL_VALUE) {
-                onFrameStyleChange({ lineStrokeColor: String(value) });
-              }
+              const v = value ?? NULL_VALUE;
+              onFrameStyleChange({ lineStrokeColor: v === NULL_VALUE ? undefined : String(v) });
             }}
           >
-            <SelectTrigger aria-label="선 색상" className="flex-1 min-w-0">
+            <SelectTrigger aria-label="선 색상" className="flex-1 min-w-0 h-7 text-xs">
               <SelectValue>
                 {strokeColorValue ? (
                   <ColorSwatchLabel name={strokeColorValue} colorOptions={colorOptions} />
                 ) : (
-                  <span className="truncate text-muted-foreground">선택안함</span>
+                  '선택안함'
                 )}
               </SelectValue>
             </SelectTrigger>
@@ -236,8 +235,7 @@ export const FrameLineSection = ({
         </div>
 
         <div className="flex items-center gap-2 min-w-0">
-          <PenLine className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">모양</span>
+          <FieldLabel label="모양" className="w-20" />
           <Select
             disabled={disabled}
             value={strokeStyleValue ?? NULL_VALUE}
@@ -247,7 +245,7 @@ export const FrameLineSection = ({
               }
             }}
           >
-            <SelectTrigger aria-label="선 모양" className="flex-1 min-w-0">
+            <SelectTrigger aria-label="선 모양" className="flex-1 min-w-0 h-7 text-xs">
               <SelectValue>
                 {(() => {
                   if (!strokeStyleValue) {
@@ -282,8 +280,7 @@ export const FrameLineSection = ({
         </div>
 
         <div className="flex items-center gap-2 min-w-0">
-          <LineCapIcon className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">선 끝</span>
+          <FieldLabel label="선 끝" className="w-20" />
           <Select
             disabled={disabled}
             value={lineCapValue ?? NULL_VALUE}
@@ -293,7 +290,7 @@ export const FrameLineSection = ({
               }
             }}
           >
-            <SelectTrigger aria-label="선 끝 처리" className="flex-1 min-w-0">
+            <SelectTrigger aria-label="선 끝 처리" className="flex-1 min-w-0 h-7 text-xs">
               <SelectValue>
                 {lineCapValue
                   ? (LINE_CAP_OPTIONS.find((o) => o.value === lineCapValue)?.label ?? '평평')
@@ -314,8 +311,7 @@ export const FrameLineSection = ({
 
       <div className={row2Class}>
         <div className="flex items-center gap-2 min-w-0">
-          <LineEndpointIcon direction="start" className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">시작</span>
+          <FieldLabel label="시작" className="w-20" />
           <Select
             disabled={disabled}
             value={startArrowValue ?? NULL_VALUE}
@@ -325,7 +321,7 @@ export const FrameLineSection = ({
               }
             }}
           >
-            <SelectTrigger aria-label="시작 화살표" className="flex-1 min-w-0">
+            <SelectTrigger aria-label="시작 화살표" className="flex-1 min-w-0 h-7 text-xs">
               <SelectValue>
                 {startArrowValue ? (
                   <span className="flex items-center gap-1.5 min-w-0">
@@ -357,7 +353,7 @@ export const FrameLineSection = ({
           type="button"
           variant="outline"
           size="icon"
-          className="size-8 shrink-0 justify-self-center sm:justify-self-auto"
+          className="size-7 shrink-0 justify-self-center"
           disabled={disabled || startArrowValue === undefined || endArrowValue === undefined}
           title="시작/끝 화살표 반전"
           onClick={() => {
@@ -369,8 +365,7 @@ export const FrameLineSection = ({
         </Button>
 
         <div className="flex items-center gap-2 min-w-0">
-          <LineEndpointIcon direction="end" className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">끝</span>
+          <FieldLabel label="끝" className="w-20" />
           <Select
             disabled={disabled}
             value={endArrowValue ?? NULL_VALUE}
@@ -380,7 +375,7 @@ export const FrameLineSection = ({
               }
             }}
           >
-            <SelectTrigger aria-label="끝 화살표" className="flex-1 min-w-0">
+            <SelectTrigger aria-label="끝 화살표" className="flex-1 min-w-0 h-7 text-xs">
               <SelectValue>
                 {endArrowValue ? (
                   <span className="flex items-center gap-1.5 min-w-0">
@@ -409,8 +404,11 @@ export const FrameLineSection = ({
         </div>
 
         <div className="flex items-center gap-2 min-w-0">
-          <LineArrowScaleIcon className="size-3.5 shrink-0 text-muted-foreground" />
-          <label htmlFor={`${prefix}-arrow-scale`} className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">배율</label>
+          <FieldLabel
+            label="배율"
+            htmlFor={`${prefix}-arrow-scale`}
+            className="w-20"
+          />
           <UnitInput
             id={`${prefix}-arrow-scale`}
             disabled={disabled}

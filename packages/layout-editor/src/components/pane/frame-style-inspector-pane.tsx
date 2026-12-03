@@ -101,7 +101,7 @@ export const FrameStyleInspectorPane = ({
     <TooltipProvider>
       <div className="flex h-full flex-col overflow-hidden bg-background" data-testid="frame-style-inspector-pane">
         {/* 고정 상단: 선택 요약 */}
-        <div className="shrink-0 border-b bg-muted/20 px-2.5 py-2 flex flex-col gap-1.5">
+        <div className="shrink-0 border-b bg-muted/20 p-2.5 flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
               프레임 속성

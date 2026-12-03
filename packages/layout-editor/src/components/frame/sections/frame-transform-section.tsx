@@ -9,9 +9,8 @@ import {
   ToggleGroupItem,
   UnitInput,
 } from '@publix/ui';
-import { AlignVerticalJustifyCenter, RotateCw } from 'lucide-react';
 import type { FramePosition } from 'layout-element/react';
-import { NULL_VALUE } from '../../text-style';
+import { FieldLabel, NULL_VALUE } from '../../text-style';
 import { BOX_POSITION_OPTIONS } from '../frame-position';
 import type { PartialFrameStyle } from '../frame-style';
 import type { FrameDimensions } from '../../util/layout-editor-utils';
@@ -53,7 +52,7 @@ export const FrameTransformSection = ({
   const dimValue = (field: 'x' | 'y' | 'w' | 'h'): number | null =>
     frameDimensions && !frameDimensions.mixedPosition ? (frameDimensions[field] ?? null) : null;
 
-  const gridClass = layout === 'compact' ? 'grid grid-cols-2 gap-2' : 'grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2.5';
+  const gridClass = layout === 'compact' ? 'grid grid-cols-2 gap-2' : 'grid grid-cols-2 gap-x-4 gap-y-2.5';
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -70,10 +69,12 @@ export const FrameTransformSection = ({
               const unit = isHorizontal ? xUnit : yUnit;
               const label = field.toUpperCase();
               return (
-                <div key={field} className="flex items-center gap-1.5 min-w-0">
-                  <label htmlFor={`${prefix}-dim-${field}`} className="w-4 shrink-0 text-right text-xs text-muted-foreground">
-                    {label}
-                  </label>
+                <div key={field} className="flex items-center gap-2 min-w-0">
+                  <FieldLabel
+                    label={label}
+                    htmlFor={`${prefix}-dim-${field}`}
+                    className="w-12"
+                  />
                   <UnitInput
                     id={`${prefix}-dim-${field}`}
                     disabled={dimDisabled}
@@ -97,8 +98,11 @@ export const FrameTransformSection = ({
 
       <div className={layout === 'compact' || hidePositionControl ? 'flex flex-col gap-2' : 'grid grid-cols-2 gap-x-4 gap-y-2.5'}>
         <div className="flex items-center gap-2 min-w-0">
-          <RotateCw className="size-3.5 shrink-0 text-muted-foreground" />
-          <label htmlFor={`${prefix}-rotation`} className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">회전</label>
+          <FieldLabel
+            label="회전"
+            htmlFor={`${prefix}-rotation`}
+            className="w-20"
+          />
           <UnitInput
             id={`${prefix}-rotation`}
             disabled={disabled}
@@ -120,8 +124,7 @@ export const FrameTransformSection = ({
 
         {!hidePositionControl && (
           <div className="flex items-center gap-2 min-w-0">
-          <AlignVerticalJustifyCenter className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">위치 기준</span>
+          <FieldLabel label="위치 기준" className="w-20" />
           {layout === 'compact' ? (
             <ToggleGroup
               multiple={false}
@@ -150,7 +153,7 @@ export const FrameTransformSection = ({
                 }
               }}
             >
-              <SelectTrigger aria-label="위치 기준" className="flex-1 min-w-0">
+              <SelectTrigger aria-label="위치 기준" className="flex-1 min-w-0 h-7 text-xs">
                 <SelectValue>
                   <span className="truncate">
                     {frameStyle.position != null

@@ -7,8 +7,7 @@ import {
   SelectValue,
   Slider,
 } from '@publix/ui';
-import { Droplet, Palette } from 'lucide-react';
-import { ColorSwatchLabel, NULL_VALUE, type ColorOption } from '../../text-style';
+import { ColorSwatchLabel, FieldLabel, NULL_VALUE, type ColorOption } from '../../text-style';
 import type { PartialFrameStyle } from '../frame-style';
 import { type FrameSectionCommonProps } from './frame-section-shared';
 
@@ -43,45 +42,45 @@ export const FrameFillOpacitySection = ({
       : 100;
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-2.5">
       {!isLine && (
-        <div className={layout === 'compact' ? 'flex items-center gap-2 min-w-0' : 'flex items-center gap-2 min-w-0 max-w-64'}>
-          <Palette className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">배경색</span>
-          <Select
-            disabled={disabled}
-            value={frameStyle.backgroundColor ?? NULL_VALUE}
-            onValueChange={(value) => {
-              onFrameStyleChange({
-                backgroundColor: value === NULL_VALUE ? undefined : String(value),
-              });
-            }}
-          >
-            <SelectTrigger aria-label="배경색" className="flex-1 min-w-0">
-              <SelectValue>
-                {frameStyle.backgroundColor ? (
-                  <ColorSwatchLabel name={frameStyle.backgroundColor} colorOptions={colorOptions} />
-                ) : (
-                  '없음'
-                )}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={NULL_VALUE}>없음</SelectItem>
-              {colorOptions.map((opt) => (
-                <SelectItem key={opt.name} value={opt.name}>
-                  <ColorSwatchLabel name={opt.name} colorOptions={colorOptions} />
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+        <div className={layout === 'compact' ? 'flex flex-col gap-2' : 'grid grid-cols-2 gap-x-4 gap-y-2'}>
+          <div className="flex items-center gap-2 min-w-0">
+            <FieldLabel label="배경색" className="w-20" />
+            <Select
+              disabled={disabled}
+              value={frameStyle.backgroundColor ?? NULL_VALUE}
+              onValueChange={(value) => {
+                onFrameStyleChange({
+                  backgroundColor: value === NULL_VALUE ? undefined : String(value),
+                });
+              }}
+            >
+              <SelectTrigger aria-label="배경색" className="flex-1 min-w-0 h-7 text-xs">
+                <SelectValue>
+                  {frameStyle.backgroundColor ? (
+                    <ColorSwatchLabel name={frameStyle.backgroundColor} colorOptions={colorOptions} />
+                  ) : (
+                    '없음'
+                  )}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NULL_VALUE}>없음</SelectItem>
+                {colorOptions.map((opt) => (
+                  <SelectItem key={opt.name} value={opt.name}>
+                    <ColorSwatchLabel name={opt.name} colorOptions={colorOptions} />
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </div>
       )}
 
       {!isLine && (
         <div className="flex items-center gap-2 min-w-0">
-          <Droplet className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">배경 투명도</span>
+          <FieldLabel label="배경 투명도" className="w-20" />
           <Slider
             aria-label="배경 투명도"
             disabled={disabled}
@@ -103,8 +102,7 @@ export const FrameFillOpacitySection = ({
       )}
 
       <div className="flex items-center gap-2 min-w-0">
-        <Droplet className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="text-xs text-muted-foreground shrink-0 whitespace-nowrap">전체 투명도</span>
+        <FieldLabel label="전체 투명도" className="w-20" />
         <Slider
           aria-label="전체 투명도"
           disabled={disabled}
