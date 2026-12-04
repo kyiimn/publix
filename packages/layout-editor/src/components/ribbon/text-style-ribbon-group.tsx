@@ -452,19 +452,6 @@ const TextStyleRibbonGroupImpl = ({
               onOpenStyleManager={() => docResources.openNamedStyleDialog?.('paragraph', styleName ?? undefined)}
               onOpenColorManager={() => docResources.openCmykSwatchDialog?.()}
             />
-            {/* 글꼴 */}
-            <RibbonComboBox
-              value={textStyleProp?.fontFamily ?? null}
-              onValueChange={(v) => handleTextStyleChange('fontFamily', v)}
-              nullable={showNullOption}
-              nullLabel="선택안함"
-              options={fontOptions.map((f) => ({ value: f.name, label: f.name }))}
-              placeholder="글꼴"
-              disabled={textStyleDisabled}
-              onOpenChange={handleSelectOpenChange}
-              onMouseDown={preventFocus}
-              widthClass="w-24"
-            />
           </RibbonRow>
           <RibbonRow>
             <NamedStyleSelector
@@ -484,6 +471,27 @@ const TextStyleRibbonGroupImpl = ({
               onRedefineStyle={onRedefineCharacterStyle}
               onOpenStyleManager={() => docResources.openNamedStyleDialog?.('character', characterStyleName ?? undefined)}
             />
+          </RibbonRow>
+        </RibbonStack>
+      </RibbonGroup>
+      <RibbonGroup label="서식">
+        <RibbonStack>
+          <RibbonRow>
+            {/* 글꼴 */}
+            <RibbonComboBox
+              value={textStyleProp?.fontFamily ?? null}
+              onValueChange={(v) => handleTextStyleChange('fontFamily', v)}
+              nullable={showNullOption}
+              nullLabel="선택안함"
+              options={fontOptions.map((f) => ({ value: f.name, label: f.name }))}
+              placeholder="글꼴"
+              disabled={textStyleDisabled}
+              onOpenChange={handleSelectOpenChange}
+              onMouseDown={preventFocus}
+              widthClass="w-24"
+            />
+          </RibbonRow>
+          <RibbonRow>
             {/* 크기 */}
             <Tooltip>
               <TooltipTrigger
@@ -646,39 +654,7 @@ const TextStyleRibbonGroupImpl = ({
           {/* 밑줄을 1행(굵기/이탤릭 행)에 고정하기 위한 빈 행(더미) */}
           <RibbonRow />
         </RibbonStack>
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            disabled={textStyleDisabled}
-            render={(props) => (
-              <RibbonLargeButton
-                {...props}
-                icon={
-                  textStyleProp?.color ? (
-                    <span
-                      className="inline-block size-6 border border-border"
-                      style={{ backgroundColor: getColorHex(colorOptions, textStyleProp.color) }}
-                    />
-                  ) : (
-                    <span className="inline-flex size-6 items-center justify-center text-muted-foreground"><X className="size-4" /></span>
-                  )
-                }
-                label="글자색"
-                chevron
-                disabled={textStyleDisabled}
-              />
-            )}
-          />
-          <DropdownMenuContent align="start" side="bottom">
-            <RibbonColorMenuItems
-              colorOptions={colorOptions}
-              {...(showNullOption && { onClearColor: () => handleTextStyleChange('color', null) })}
-              onSelectColor={(name) => handleTextStyleChange('color', name)}
-              managerTestId="open-cmyk-swatch-manager-item"
-            />
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </RibbonGroup>
-      <RibbonGroup label="정렬">
+        <RibbonSeparator />
         <RibbonStack>
           <RibbonRow>
             {/* 가로정렬 */}
@@ -725,6 +701,223 @@ const TextStyleRibbonGroupImpl = ({
             ))}
           </RibbonRow>
         </RibbonStack>
+        <RibbonSeparator />
+        {listsFeatureEnabled && (() => {
+          const activeListStyle = getActiveListStyle(paragraphStyleProp?.listStyle);
+          const isNumbered = isNumberedListStyle(activeListStyle);
+          return (
+            <>
+              <RibbonStack>
+                <RibbonRow>
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={(props) => (
+                        <RibbonToggleButton
+                          {...props}
+                          active={activeListStyle?.type === 'bullet'}
+                          disabled={paragraphStyleDisabled}
+                          onMouseDown={preventFocus}
+                          onClick={() => {
+                            const isBullet = activeListStyle?.type === 'bullet';
+                            onParagraphStyleChange({ listStyle: isBullet ? { type: 'none' } : { type: 'bullet' } });
+                          }}
+                          aria-label="글머리 기호"
+                        >
+                          <List className="size-4" />
+                        </RibbonToggleButton>
+                      )}
+                    />
+                    <TooltipContent>글머리 기호</TooltipContent>
+                  </Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={(props) => (
+                        <RibbonToggleButton
+                          {...props}
+                          active={isNumbered}
+                          disabled={paragraphStyleDisabled}
+                          onMouseDown={preventFocus}
+                          onClick={() => {
+                            onParagraphStyleChange({ listStyle: isNumbered ? { type: 'none' } : { type: 'decimal' } });
+                          }}
+                          aria-label="번호 매기기"
+                        >
+                          <ListOrdered className="size-4" />
+                        </RibbonToggleButton>
+                      )}
+                    />
+                    <TooltipContent>번호 매기기</TooltipContent>
+                  </Tooltip>
+                  <DropdownMenu onOpenChange={handleSelectOpenChange}>
+                    <DropdownMenuTrigger
+                      disabled={paragraphStyleDisabled}
+                      render={(props) => (
+                        <Button
+                          {...props}
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="h-6 w-4 shrink-0 -ml-0.5"
+                          disabled={paragraphStyleDisabled}
+                          aria-label="목록 유형 옵션"
+                        >
+                          <ChevronDown className="size-3" />
+                        </Button>
+                      )}
+                    />
+                    <DropdownMenuContent align="start" side="bottom" className="w-48">
+                      {LIST_MARKER_OPTIONS.map((opt) => {
+                        const isSelected = activeListStyle?.type === opt.value;
+                        return (
+                          <DropdownMenuItem
+                            key={opt.value}
+                            onClick={() => {
+                              const next = activeListStyle
+                                ? { ...activeListStyle, type: opt.value }
+                                : { type: opt.value };
+                              onParagraphStyleChange({ listStyle: next });
+                            }}
+                          >
+                            <span className="inline-flex w-4 items-center justify-center mr-1">
+                              {isSelected && <Check className="size-3.5" />}
+                            </span>
+                            {opt.shortLabel}
+                          </DropdownMenuItem>
+                        );
+                      })}
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        disabled={!isNumbered}
+                        onClick={() => {
+                          if (!isNumbered) return;
+                          onParagraphStyleChange({
+                            listStyle: { ...activeListStyle, hierarchical: !activeListStyle.hierarchical },
+                          });
+                        }}
+                      >
+                        <span className="inline-flex w-4 items-center justify-center mr-1">
+                          {activeListStyle?.hierarchical && <Check className="size-3.5" />}
+                        </span>
+                        계층형 번호 (1.1.)
+                      </DropdownMenuItem>
+                      {isNumbered && (
+                        <div
+                          className="flex items-center justify-between gap-2 px-2 py-1.5 text-xs"
+                          onClick={(e) => e.stopPropagation()}
+                          onKeyDown={(e) => e.stopPropagation()}
+                        >
+                          <label htmlFor="ribbon-list-start-at" className="text-muted-foreground whitespace-nowrap">
+                            시작 번호
+                          </label>
+                          <Input
+                            id="ribbon-list-start-at"
+                            type="number"
+                            min={1}
+                            step={1}
+                            aria-label="리본 시작 번호"
+                            className="w-16 h-6 px-1.5 text-xs text-right"
+                            value={activeListStyle.startAt ?? ''}
+                            placeholder="1"
+                            onChange={(e) => {
+                              const next = updateListStartAt(activeListStyle, e.target.value);
+                              if (next) onParagraphStyleChange({ listStyle: next });
+                            }}
+                          />
+                        </div>
+                      )}
+                      {activeListStyle && (
+                        <>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            onClick={() => onParagraphStyleChange({ listStyle: { type: 'none' } })}
+                          >
+                            목록 해제
+                          </DropdownMenuItem>
+                        </>
+                      )}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </RibbonRow>
+                <RibbonRow>
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={(props) => (
+                        <RibbonToggleButton
+                          {...props}
+                          active={false}
+                          disabled={paragraphStyleDisabled || !activeListStyle || (activeListStyle.level ?? 0) <= 0}
+                          onMouseDown={preventFocus}
+                          onClick={() => {
+                            if (onIndentList?.(-1)) return;
+                            if (!activeListStyle) return;
+                            onParagraphStyleChange({ listStyle: { ...activeListStyle, level: Math.max(0, (activeListStyle.level ?? 0) - 1) } });
+                          }}
+                          aria-label="목록 수준 감소"
+                        >
+                          <IndentDecrease className="size-4" />
+                        </RibbonToggleButton>
+                      )}
+                    />
+                    <TooltipContent>목록 수준 감소</TooltipContent>
+                  </Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={(props) => (
+                        <RibbonToggleButton
+                          {...props}
+                          active={false}
+                          disabled={paragraphStyleDisabled || !activeListStyle || (activeListStyle.level ?? 0) >= MAX_LIST_LEVEL}
+                          onMouseDown={preventFocus}
+                          onClick={() => {
+                            if (onIndentList?.(1)) return;
+                            if (!activeListStyle) return;
+                            onParagraphStyleChange({ listStyle: { ...activeListStyle, level: Math.min(MAX_LIST_LEVEL, (activeListStyle.level ?? 0) + 1) } });
+                          }}
+                          aria-label="목록 수준 증가"
+                        >
+                          <IndentIncrease className="size-4" />
+                        </RibbonToggleButton>
+                      )}
+                    />
+                    <TooltipContent>목록 수준 증가</TooltipContent>
+                  </Tooltip>
+                </RibbonRow>
+              </RibbonStack>
+              <RibbonSeparator />
+            </>
+          );
+        })()}
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            disabled={textStyleDisabled}
+            render={(props) => (
+              <RibbonLargeButton
+                {...props}
+                icon={
+                  textStyleProp?.color ? (
+                    <span
+                      className="inline-block size-6 border border-border"
+                      style={{ backgroundColor: getColorHex(colorOptions, textStyleProp.color) }}
+                    />
+                  ) : (
+                    <span className="inline-flex size-6 items-center justify-center text-muted-foreground"><X className="size-4" /></span>
+                  )
+                }
+                label="글자색"
+                chevron
+                disabled={textStyleDisabled}
+              />
+            )}
+          />
+          <DropdownMenuContent align="start" side="bottom">
+            <RibbonColorMenuItems
+              colorOptions={colorOptions}
+              {...(showNullOption && { onClearColor: () => handleTextStyleChange('color', null) })}
+              onSelectColor={(name) => handleTextStyleChange('color', name)}
+              managerTestId="open-cmyk-swatch-manager-item"
+            />
+          </DropdownMenuContent>
+        </DropdownMenu>
       </RibbonGroup>
       <RibbonGroup label="자간·행간">
         <RibbonStack>
@@ -734,7 +927,7 @@ const TextStyleRibbonGroupImpl = ({
               <TooltipTrigger
                 render={(props) => (
                   <div {...props} className="flex items-center gap-0.5">
-                    <FormatLineSpacing fontSize="small" className="shrink-0 text-muted-foreground" />
+                    <FormatLineSpacing className="size-4! shrink-0 text-muted-foreground" />
                     <RibbonUnitInput
                       disabled={paragraphStyleDisabled}
                       value={paragraphTypingState.lineGap}
@@ -758,12 +951,14 @@ const TextStyleRibbonGroupImpl = ({
               />
               <TooltipContent>행간</TooltipContent>
             </Tooltip>
+          </RibbonRow>
+          <RibbonRow>
             {/* 자간 */}
             <Tooltip>
               <TooltipTrigger
                 render={(props) => (
                   <div {...props} className="flex items-center gap-0.5">
-                    <LetterSpacingIcon size={20} className="shrink-0 text-muted-foreground" />
+                    <LetterSpacingIcon size={16} className="shrink-0 text-muted-foreground" />
                     <RibbonUnitInput
                       disabled={textStyleDisabled}
                       value={textTypingState.letterSpacing}
@@ -794,7 +989,7 @@ const TextStyleRibbonGroupImpl = ({
               <TooltipTrigger
                 render={(props) => (
                   <div {...props} className="flex items-center gap-0.5">
-                    <WidthWide fontSize="small" className="shrink-0 text-muted-foreground" />
+                    <WidthWide className="size-4! shrink-0 text-muted-foreground" />
                     <RibbonUnitInput
                       disabled={textStyleDisabled}
                       value={textTypingState.widthRatio}
@@ -824,39 +1019,45 @@ const TextStyleRibbonGroupImpl = ({
       </RibbonGroup>
       <RibbonGroup label="단락">
         <RibbonStack>
-          <RibbonRow>
-            {/* 첫 줄 들여쓰기 / 내어쓰기 */}
-            <Tooltip>
-              <TooltipTrigger
-                render={(props) => (
-                  <div {...props} className="flex items-center gap-0.5">
-                    <FirstLineIndentIcon size={20} className="shrink-0 text-muted-foreground" />
-                    <RibbonUnitInput
-                      disabled={paragraphStyleDisabled}
-                      value={paragraphTypingState.firstLineIndent}
-                      onValueChange={(v) => {
-                        const clamped = v !== null ? Math.max(-100, v) : null;
-                        setParagraphTypingState((prev) => setParagraphTypingField(prev, 'firstLineIndent', clamped));
-                        handleParagraphStyleChange('firstLineIndent', clamped);
-                      }}
-                      unit="mm"
-                      step={0.5}
-                      min={-100}
-                      className="w-16"
-                    />
-                  </div>
-                )}
-              />
-              <TooltipContent>첫 줄 들여쓰기 / 내어쓰기(음수) (mm)</TooltipContent>
-            </Tooltip>
-          </RibbonRow>
+          {(
+            [
+              { key: 'spaceBefore', Icon: SpaceBeforeIcon, tip: '단락 앞 간격 (mm)', min: 0 },
+              { key: 'spaceAfter', Icon: SpaceAfterIcon, tip: '단락 뒤 간격 (mm)', min: 0 },
+            ] as const
+          ).map((ctrl) => (
+            <RibbonRow key={ctrl.key}>
+              <Tooltip>
+                <TooltipTrigger
+                  render={(props) => (
+                    <div {...props} className="flex items-center gap-0.5">
+                      <ctrl.Icon size={16} className="shrink-0 text-muted-foreground" />
+                      <RibbonUnitInput
+                        disabled={paragraphStyleDisabled}
+                        value={paragraphTypingState[ctrl.key]}
+                        onValueChange={(v) => {
+                          const clamped = v !== null ? Math.max(ctrl.min, v) : null;
+                          setParagraphTypingState((prev) => setParagraphTypingField(prev, ctrl.key, clamped));
+                          handleParagraphStyleChange(ctrl.key, clamped);
+                        }}
+                        unit="mm"
+                        step={0.5}
+                        min={ctrl.min}
+                        className="w-16"
+                      />
+                    </div>
+                  )}
+                />
+                <TooltipContent>{ctrl.tip}</TooltipContent>
+              </Tooltip>
+            </RibbonRow>
+          ))}
           <RibbonRow>
             {/* 스페이스 */}
             <Tooltip>
               <TooltipTrigger
                 render={(props) => (
                   <div {...props} className="flex items-center gap-0.5">
-                    <SpaceBar fontSize="small" className="shrink-0 text-muted-foreground" />
+                    <SpaceBar className="size-4! shrink-0 text-muted-foreground" />
                     <RibbonUnitInput
                       disabled={textStyleDisabled}
                       value={textTypingState.spaceRatio}
@@ -886,227 +1087,63 @@ const TextStyleRibbonGroupImpl = ({
         <RibbonStack>
           {(
             [
-              [
-                { key: 'spaceBefore', Icon: SpaceBeforeIcon, tip: '단락 앞 간격 (mm)', min: 0 },
-                { key: 'leftIndent', Icon: LeftIndentIcon, tip: '좌측 들여쓰기 (mm)', min: 0 },
-              ],
-              [
-                { key: 'spaceAfter', Icon: SpaceAfterIcon, tip: '단락 뒤 간격 (mm)', min: 0 },
-                { key: 'rightIndent', Icon: RightIndentIcon, tip: '우측 들여쓰기 (mm)', min: 0 },
-              ],
+              { key: 'leftIndent', Icon: LeftIndentIcon, tip: '좌측 들여쓰기 (mm)', min: 0 },
+              { key: 'rightIndent', Icon: RightIndentIcon, tip: '우측 들여쓰기 (mm)', min: 0 },
             ] as const
-          ).map((row, rIdx) => (
-            <RibbonRow key={rIdx}>
-              {row.map((ctrl) => (
-                <Tooltip key={ctrl.key}>
-                  <TooltipTrigger
-                    render={(props) => (
-                      <div {...props} className="flex items-center gap-0.5">
-                        <ctrl.Icon size={16} className="shrink-0 text-muted-foreground" />
-                        <RibbonUnitInput
-                          disabled={paragraphStyleDisabled}
-                          value={paragraphTypingState[ctrl.key]}
-                          onValueChange={(v) => {
-                            const clamped = v !== null ? Math.max(ctrl.min, v) : null;
-                            setParagraphTypingState((prev) => setParagraphTypingField(prev, ctrl.key, clamped));
-                            handleParagraphStyleChange(ctrl.key, clamped);
-                          }}
-                          unit="mm"
-                          step={0.5}
-                          min={ctrl.min}
-                          className="w-16"
-                        />
-                      </div>
-                    )}
-                  />
-                  <TooltipContent>{ctrl.tip}</TooltipContent>
-                </Tooltip>
-              ))}
+          ).map((ctrl) => (
+            <RibbonRow key={ctrl.key}>
+              <Tooltip>
+                <TooltipTrigger
+                  render={(props) => (
+                    <div {...props} className="flex items-center gap-0.5">
+                      <ctrl.Icon size={16} className="shrink-0 text-muted-foreground" />
+                      <RibbonUnitInput
+                        disabled={paragraphStyleDisabled}
+                        value={paragraphTypingState[ctrl.key]}
+                        onValueChange={(v) => {
+                          const clamped = v !== null ? Math.max(ctrl.min, v) : null;
+                          setParagraphTypingState((prev) => setParagraphTypingField(prev, ctrl.key, clamped));
+                          handleParagraphStyleChange(ctrl.key, clamped);
+                        }}
+                        unit="mm"
+                        step={0.5}
+                        min={ctrl.min}
+                        className="w-16"
+                      />
+                    </div>
+                  )}
+                />
+                <TooltipContent>{ctrl.tip}</TooltipContent>
+              </Tooltip>
             </RibbonRow>
           ))}
-        </RibbonStack>
-        {listsFeatureEnabled && (() => {
-          const activeListStyle = getActiveListStyle(paragraphStyleProp?.listStyle);
-          const isNumbered = isNumberedListStyle(activeListStyle);
-          return (
-            <RibbonStack>
-              <RibbonRow>
-                <Tooltip>
-                  <TooltipTrigger
-                    render={(props) => (
-                      <RibbonToggleButton
-                        {...props}
-                        active={activeListStyle?.type === 'bullet'}
-                        disabled={paragraphStyleDisabled}
-                        onMouseDown={preventFocus}
-                        onClick={() => {
-                          const isBullet = activeListStyle?.type === 'bullet';
-                          onParagraphStyleChange({ listStyle: isBullet ? { type: 'none' } : { type: 'bullet' } });
-                        }}
-                        aria-label="글머리 기호"
-                      >
-                        <List className="size-4" />
-                      </RibbonToggleButton>
-                    )}
-                  />
-                  <TooltipContent>글머리 기호</TooltipContent>
-                </Tooltip>
-                <Tooltip>
-                  <TooltipTrigger
-                    render={(props) => (
-                      <RibbonToggleButton
-                        {...props}
-                        active={isNumbered}
-                        disabled={paragraphStyleDisabled}
-                        onMouseDown={preventFocus}
-                        onClick={() => {
-                          onParagraphStyleChange({ listStyle: isNumbered ? { type: 'none' } : { type: 'decimal' } });
-                        }}
-                        aria-label="번호 매기기"
-                      >
-                        <ListOrdered className="size-4" />
-                      </RibbonToggleButton>
-                    )}
-                  />
-                  <TooltipContent>번호 매기기</TooltipContent>
-                </Tooltip>
-                <DropdownMenu onOpenChange={handleSelectOpenChange}>
-                  <DropdownMenuTrigger
-                    disabled={paragraphStyleDisabled}
-                    render={(props) => (
-                      <Button
-                        {...props}
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="h-6 w-4 shrink-0 -ml-0.5"
-                        disabled={paragraphStyleDisabled}
-                        aria-label="목록 유형 옵션"
-                      >
-                        <ChevronDown className="size-3" />
-                      </Button>
-                    )}
-                  />
-                  <DropdownMenuContent align="start" side="bottom" className="w-48">
-                    {LIST_MARKER_OPTIONS.map((opt) => {
-                      const isSelected = activeListStyle?.type === opt.value;
-                      return (
-                        <DropdownMenuItem
-                          key={opt.value}
-                          onClick={() => {
-                            const next = activeListStyle
-                              ? { ...activeListStyle, type: opt.value }
-                              : { type: opt.value };
-                            onParagraphStyleChange({ listStyle: next });
-                          }}
-                        >
-                          <span className="inline-flex w-4 items-center justify-center mr-1">
-                            {isSelected && <Check className="size-3.5" />}
-                          </span>
-                          {opt.shortLabel}
-                        </DropdownMenuItem>
-                      );
-                    })}
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      disabled={!isNumbered}
-                      onClick={() => {
-                        if (!isNumbered) return;
-                        onParagraphStyleChange({
-                          listStyle: { ...activeListStyle, hierarchical: !activeListStyle.hierarchical },
-                        });
+          <RibbonRow>
+            {/* 첫 줄 들여쓰기 / 내어쓰기 */}
+            <Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <div {...props} className="flex items-center gap-0.5">
+                    <FirstLineIndentIcon size={16} className="shrink-0 text-muted-foreground" />
+                    <RibbonUnitInput
+                      disabled={paragraphStyleDisabled}
+                      value={paragraphTypingState.firstLineIndent}
+                      onValueChange={(v) => {
+                        const clamped = v !== null ? Math.max(-100, v) : null;
+                        setParagraphTypingState((prev) => setParagraphTypingField(prev, 'firstLineIndent', clamped));
+                        handleParagraphStyleChange('firstLineIndent', clamped);
                       }}
-                    >
-                      <span className="inline-flex w-4 items-center justify-center mr-1">
-                        {activeListStyle?.hierarchical && <Check className="size-3.5" />}
-                      </span>
-                      계층형 번호 (1.1.)
-                    </DropdownMenuItem>
-                    {isNumbered && (
-                      <div
-                        className="flex items-center justify-between gap-2 px-2 py-1.5 text-xs"
-                        onClick={(e) => e.stopPropagation()}
-                        onKeyDown={(e) => e.stopPropagation()}
-                      >
-                        <label htmlFor="ribbon-list-start-at" className="text-muted-foreground whitespace-nowrap">
-                          시작 번호
-                        </label>
-                        <Input
-                          id="ribbon-list-start-at"
-                          type="number"
-                          min={1}
-                          step={1}
-                          aria-label="리본 시작 번호"
-                          className="w-16 h-6 px-1.5 text-xs text-right"
-                          value={activeListStyle.startAt ?? ''}
-                          placeholder="1"
-                          onChange={(e) => {
-                            const next = updateListStartAt(activeListStyle, e.target.value);
-                            if (next) onParagraphStyleChange({ listStyle: next });
-                          }}
-                        />
-                      </div>
-                    )}
-                    {activeListStyle && (
-                      <>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem
-                          onClick={() => onParagraphStyleChange({ listStyle: { type: 'none' } })}
-                        >
-                          목록 해제
-                        </DropdownMenuItem>
-                      </>
-                    )}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </RibbonRow>
-              <RibbonRow>
-                <Tooltip>
-                  <TooltipTrigger
-                    render={(props) => (
-                      <RibbonToggleButton
-                        {...props}
-                        active={false}
-                        disabled={paragraphStyleDisabled || !activeListStyle || (activeListStyle.level ?? 0) <= 0}
-                        onMouseDown={preventFocus}
-                        onClick={() => {
-                          if (onIndentList?.(-1)) return;
-                          if (!activeListStyle) return;
-                          onParagraphStyleChange({ listStyle: { ...activeListStyle, level: Math.max(0, (activeListStyle.level ?? 0) - 1) } });
-                        }}
-                        aria-label="목록 수준 감소"
-                      >
-                        <IndentDecrease className="size-4" />
-                      </RibbonToggleButton>
-                    )}
-                  />
-                  <TooltipContent>목록 수준 감소</TooltipContent>
-                </Tooltip>
-                <Tooltip>
-                  <TooltipTrigger
-                    render={(props) => (
-                      <RibbonToggleButton
-                        {...props}
-                        active={false}
-                        disabled={paragraphStyleDisabled || !activeListStyle || (activeListStyle.level ?? 0) >= MAX_LIST_LEVEL}
-                        onMouseDown={preventFocus}
-                        onClick={() => {
-                          if (onIndentList?.(1)) return;
-                          if (!activeListStyle) return;
-                          onParagraphStyleChange({ listStyle: { ...activeListStyle, level: Math.min(MAX_LIST_LEVEL, (activeListStyle.level ?? 0) + 1) } });
-                        }}
-                        aria-label="목록 수준 증가"
-                      >
-                        <IndentIncrease className="size-4" />
-                      </RibbonToggleButton>
-                    )}
-                  />
-                  <TooltipContent>목록 수준 증가</TooltipContent>
-                </Tooltip>
-              </RibbonRow>
-            </RibbonStack>
-          );
-        })()}
+                      unit="mm"
+                      step={0.5}
+                      min={-100}
+                      className="w-16"
+                    />
+                  </div>
+                )}
+              />
+              <TooltipContent>첫 줄 들여쓰기 / 내어쓰기(음수) (mm)</TooltipContent>
+            </Tooltip>
+          </RibbonRow>
+        </RibbonStack>
       </RibbonGroup>
       <RibbonGroup label="금칙처리">
         <Tooltip>

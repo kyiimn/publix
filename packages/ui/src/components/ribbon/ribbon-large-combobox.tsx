@@ -105,7 +105,7 @@ export function RibbonLargeComboBox<T extends string>({
         onMouseDown={onMouseDown}
         className={cn(
           'flex h-[70px] min-w-[48px] max-w-[96px] shrink-0 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-none px-1 text-foreground',
-          'transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          'transition-colors hover:bg-foreground/10 disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
           'disabled:cursor-not-allowed disabled:opacity-50',
           className,
         )}

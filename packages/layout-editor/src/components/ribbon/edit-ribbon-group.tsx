@@ -1,7 +1,8 @@
 import * as React from 'react';
 import {
   RibbonButton,
-  RibbonLargeButton,
+  RibbonRow,
+  RibbonStack,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -105,51 +106,61 @@ const EditRibbonGroupImpl = ({
           </TooltipContent>
         </Tooltip>
       </div>
-      <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <RibbonLargeButton
-              {...props}
-              icon={<Copy className="size-6" />}
-              label="복사"
-              onClick={onCopy}
-              disabled={!canCopy}
-              aria-label="복사"
+      <RibbonStack>
+        <RibbonRow>
+          <Tooltip>
+            <TooltipTrigger
+              render={(props) => (
+                <RibbonButton
+                  {...props}
+                  onClick={onCopy}
+                  disabled={!canCopy}
+                  aria-label="복사"
+                  className="h-[22px] w-full justify-start gap-1.5 px-1.5 text-xs"
+                >
+                  <Copy className="size-3.5 shrink-0" />
+                  <span>복사</span>
+                </RibbonButton>
+              )}
             />
-          )}
-        />
-        <TooltipContent>
-          <div className="flex items-center gap-1.5">
-            <span>선택 항목 복사 (프레임/텍스트)</span>
-            <KbdGroup>
-              <Kbd>Ctrl</Kbd>
-              <Kbd>C</Kbd>
-            </KbdGroup>
-          </div>
-        </TooltipContent>
-      </Tooltip>
-      <Tooltip>
-        <TooltipTrigger
-          render={(props) => (
-            <RibbonLargeButton
-              {...props}
-              icon={<ClipboardPaste className="size-6" />}
-              label="붙여넣기"
-              onClick={onPaste}
-              aria-label="붙여넣기"
+            <TooltipContent>
+              <div className="flex items-center gap-1.5">
+                <span>선택 항목 복사 (프레임/텍스트)</span>
+                <KbdGroup>
+                  <Kbd>Ctrl</Kbd>
+                  <Kbd>C</Kbd>
+                </KbdGroup>
+              </div>
+            </TooltipContent>
+          </Tooltip>
+        </RibbonRow>
+        <RibbonRow>
+          <Tooltip>
+            <TooltipTrigger
+              render={(props) => (
+                <RibbonButton
+                  {...props}
+                  onClick={onPaste}
+                  aria-label="붙여넣기"
+                  className="h-[22px] w-full justify-start gap-1.5 px-1.5 text-xs"
+                >
+                  <ClipboardPaste className="size-3.5 shrink-0" />
+                  <span>붙여넣기</span>
+                </RibbonButton>
+              )}
             />
-          )}
-        />
-        <TooltipContent>
-          <div className="flex items-center gap-1.5">
-            <span>붙여넣기 (프레임은 클릭하여 배치)</span>
-            <KbdGroup>
-              <Kbd>Ctrl</Kbd>
-              <Kbd>V</Kbd>
-            </KbdGroup>
-          </div>
-        </TooltipContent>
-      </Tooltip>
+            <TooltipContent>
+              <div className="flex items-center gap-1.5">
+                <span>붙여넣기 (프레임은 클릭하여 배치)</span>
+                <KbdGroup>
+                  <Kbd>Ctrl</Kbd>
+                  <Kbd>V</Kbd>
+                </KbdGroup>
+              </div>
+            </TooltipContent>
+          </Tooltip>
+        </RibbonRow>
+      </RibbonStack>
     </div>
   );
 };

@@ -194,7 +194,7 @@ export function RibbonLargeButton({
         'disabled:cursor-not-allowed disabled:opacity-50',
         active
           ? 'bg-[color-mix(in_oklab,var(--muted),black_15%)] text-foreground'
-          : 'hover:bg-muted',
+          : 'hover:bg-foreground/10 disabled:hover:bg-transparent',
         destructive && 'text-destructive hover:text-destructive',
         className,
       )}

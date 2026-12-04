@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { RibbonGroup, RibbonRow, RibbonLargeButton } from '@publix/ui';
+import { RibbonButton, RibbonGroup, RibbonLargeButton, RibbonRow, RibbonStack } from '@publix/ui';
 import { Eye, EyeOff, Link2, Scissors, Unlink2 } from 'lucide-react';
 
 type ThreadRibbonGroupProps = {
@@ -39,32 +39,47 @@ type ThreadRibbonGroupProps = {
 export function ThreadRibbonGroup(props: ThreadRibbonGroupProps): React.ReactElement {
   return (
     <RibbonGroup label="스레드">
-      <RibbonRow>
-        <RibbonLargeButton
-          icon={props.showConnectors ? <Eye className="size-6" /> : <EyeOff className="size-6" />}
-          label="연결선"
-          active={props.showConnectors}
-          onClick={props.onToggleConnectors}
-        />
-        <RibbonLargeButton
-          icon={<Link2 className="size-6" />}
-          label="선택 연결"
-          onClick={props.onLinkSelected}
-          disabled={!props.canLinkSelected}
-        />
-        <RibbonLargeButton
-          icon={<Unlink2 className="size-6" />}
-          label="연결 해제"
-          onClick={props.onUnlink}
-          disabled={!props.canUnlink}
-        />
-        <RibbonLargeButton
-          icon={<Scissors className="size-6" />}
-          label="이후 분할"
-          onClick={props.onSplit}
-          disabled={!props.canSplit}
-        />
-      </RibbonRow>
+      <RibbonLargeButton
+        icon={props.showConnectors ? <Eye className="size-6" /> : <EyeOff className="size-6" />}
+        label="연결선"
+        active={props.showConnectors}
+        onClick={props.onToggleConnectors}
+      />
+      <RibbonStack>
+        <RibbonRow>
+          <RibbonButton
+            aria-label="선택 연결"
+            onClick={props.onLinkSelected}
+            disabled={!props.canLinkSelected}
+            className="h-[22px] w-full justify-start gap-1.5 px-1.5 text-xs"
+          >
+            <Link2 className="size-3.5 shrink-0" />
+            <span>선택 연결</span>
+          </RibbonButton>
+        </RibbonRow>
+        <RibbonRow>
+          <RibbonButton
+            aria-label="연결 해제"
+            onClick={props.onUnlink}
+            disabled={!props.canUnlink}
+            className="h-[22px] w-full justify-start gap-1.5 px-1.5 text-xs"
+          >
+            <Unlink2 className="size-3.5 shrink-0" />
+            <span>연결 해제</span>
+          </RibbonButton>
+        </RibbonRow>
+        <RibbonRow>
+          <RibbonButton
+            aria-label="이후 분할"
+            onClick={props.onSplit}
+            disabled={!props.canSplit}
+            className="h-[22px] w-full justify-start gap-1.5 px-1.5 text-xs"
+          >
+            <Scissors className="size-3.5 shrink-0" />
+            <span>이후 분할</span>
+          </RibbonButton>
+        </RibbonRow>
+      </RibbonStack>
     </RibbonGroup>
   );
 }
