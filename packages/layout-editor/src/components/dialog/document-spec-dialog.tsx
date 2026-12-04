@@ -533,6 +533,13 @@ const DocumentSpecPreview = ({
   bleedGuideVisible,
 }: DocumentSpecPreviewProps): React.ReactElement => {
   const { ready } = useLayoutContext();
+  const previewPage = previewPageData?.pages?.[0];
+  const bleedLeft = bleedGuideVisible ? Math.max(0, previewPage?.bleedLeft ?? 0) : 0;
+  const bleedRight = bleedGuideVisible ? Math.max(0, previewPage?.bleedRight ?? 0) : 0;
+  const bleedTop = bleedGuideVisible ? Math.max(0, previewPage?.bleedTop ?? 0) : 0;
+  const bleedBottom = bleedGuideVisible ? Math.max(0, previewPage?.bleedBottom ?? 0) : 0;
+  const totalWidth = pageWidth + bleedLeft + bleedRight;
+  const totalHeight = pageHeight + bleedTop + bleedBottom;
 
   return (
     <div className="flex flex-col gap-2" data-testid="page-dialog-preview">
@@ -546,15 +553,16 @@ const DocumentSpecPreview = ({
           <div
             style={{
               boxShadow: '0 0 1px #000000, 4px 4px 24px #00000040',
-              width: `${pageWidth * pagePreviewScale}mm`,
-              height: `${pageHeight * pagePreviewScale}mm`,
+              width: `${totalWidth * pagePreviewScale}mm`,
+              height: `${totalHeight * pagePreviewScale}mm`,
               overflow: bleedGuideVisible ? 'visible' : 'hidden',
+              flexShrink: 0,
             }}
           >
             <div
               style={{
-                width: `${pageWidth}mm`,
-                height: `${pageHeight}mm`,
+                width: `${totalWidth}mm`,
+                height: `${totalHeight}mm`,
                 transform: `scale(${pagePreviewScale})`,
                 transformOrigin: 'top left',
               }}
