@@ -465,7 +465,7 @@ function TextStylePresetPage(): React.ReactElement {
                 >
                   <TabsList>
                     <TabsTrigger value="all">전체</TabsTrigger>
-                    <TabsTrigger value="PARAGRAPH">문단</TabsTrigger>
+                    <TabsTrigger value="PARAGRAPH">단락</TabsTrigger>
                     <TabsTrigger value="CHARACTER">문자</TabsTrigger>
                   </TabsList>
                 </Tabs>

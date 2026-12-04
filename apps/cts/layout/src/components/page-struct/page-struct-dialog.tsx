@@ -481,7 +481,7 @@ export function PageStructDialog({
                 <TabsList>
                   <TabsTrigger value="basic">기본 설정</TabsTrigger>
                   <TabsTrigger value="columns">단 설정</TabsTrigger>
-                  <TabsTrigger value="style">텍스트 스타일</TabsTrigger>
+                  <TabsTrigger value="style">문자·단락 서식</TabsTrigger>
                 </TabsList>
                 <TabsContent value="basic" className="flex flex-col gap-4">
                   <div className="grid gap-2">
@@ -731,7 +731,7 @@ export function PageStructDialog({
                     fieldErrors={fieldErrors}
                     headerSlot={(
                       <NamedStyleSelector
-                        label="기본 문단 스타일"
+                        label="기본 단락 스타일"
                         options={styleOptions}
                         styleName={styleDraft.styleName ?? null}
                         override={styleDraft.hasOverrides}

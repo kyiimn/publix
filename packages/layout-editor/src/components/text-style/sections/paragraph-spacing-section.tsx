@@ -47,8 +47,8 @@ const INDENT_FIELDS = [
 ] as const;
 
 const SPACING_FIELDS = [
-  { key: 'spaceBefore', label: '문단 앞 간격', min: 0 },
-  { key: 'spaceAfter', label: '문단 뒤 간격', min: 0 },
+  { key: 'spaceBefore', label: '단락 앞 간격', min: 0 },
+  { key: 'spaceAfter', label: '단락 뒤 간격', min: 0 },
 ] as const;
 
 export type ParagraphSpacingSectionProps = CommonSectionProps & {

@@ -93,7 +93,7 @@ export function StylePatternDialog({
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{mode === 'edit' ? '스타일 패턴 편집' : '스타일 패턴 등록'}</DialogTitle>
-          <DialogDescription>현재 텍스트 스타일을 패턴으로 저장합니다.</DialogDescription>
+          <DialogDescription>현재 문자·단락 서식을 패턴으로 저장합니다.</DialogDescription>
         </DialogHeader>
         <div className="flex gap-4 py-2 min-h-75">
           <div className="flex shrink-0 flex-col gap-4">

@@ -137,7 +137,7 @@ export const NamedStyleSelector = ({
     [options, styleName, mixed, override],
   );
 
-  const defaultPlaceholder = placeholder ?? (styleType === 'character' ? '문자 스타일' : '문단 스타일');
+  const defaultPlaceholder = placeholder ?? (styleType === 'character' ? '문자 스타일' : '단락 스타일');
   const resolvedPlaceholder = mixed ? '' : styleName === null ? nullLabel : defaultPlaceholder;
 
   const selectedLabel = React.useMemo((): string => {
@@ -230,7 +230,7 @@ export const NamedStyleSelector = ({
                 size="icon"
                 className={cn('h-6 w-5 shrink-0', variant === 'ribbon' && '-ml-1')}
                 data-testid={actionsTriggerTestId}
-                aria-label={styleType === 'character' ? '문자 스타일 옵션' : '문단 스타일 옵션'}
+                aria-label={styleType === 'character' ? '문자 스타일 옵션' : '단락 스타일 옵션'}
               >
                 <MoreHorizontal className="size-3.5" />
               </Button>
@@ -288,7 +288,7 @@ export const NamedStyleSelector = ({
                     }
                     onClick={() => onOpenStyleManager()}
                   >
-                    {styleType === 'character' ? '문자 스타일 관리...' : '문단 스타일 관리...'}
+                    {styleType === 'character' ? '문자 스타일 관리...' : '단락 스타일 관리...'}
                   </DropdownMenuItem>
                 )}
                 {onOpenColorManager && (

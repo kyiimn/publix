@@ -48,7 +48,7 @@ describe('PageSettingDialog', () => {
       </FeaturesProvider>,
     );
 
-    fireEvent.click(screen.getByRole('tab', { name: '텍스트 스타일' }));
+    fireEvent.click(screen.getByRole('tab', { name: '문자·단락 서식' }));
     expect(screen.getByText('본문+')).toBeTruthy();
     expect(screen.getByTestId('style-category-list')).toBeTruthy();
 
@@ -93,7 +93,7 @@ describe('PageSettingDialog', () => {
       </FeaturesProvider>,
     );
 
-    fireEvent.click(screen.getByRole('tab', { name: '텍스트 스타일' }));
+    fireEvent.click(screen.getByRole('tab', { name: '문자·단락 서식' }));
     expect(screen.getByTestId('page-setting-text-preview')).toBeTruthy();
     expect(screen.getByTestId('page-setting-text-preview').textContent).toContain('미리보기');
     const fontSizeInput = screen.getByLabelText('크기') as HTMLInputElement;

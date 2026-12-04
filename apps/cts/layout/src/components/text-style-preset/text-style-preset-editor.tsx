@@ -251,11 +251,11 @@ export function TextStylePresetEditor({
               >
                 <SelectTrigger id="preset-styleType" className="w-full h-8 text-xs">
                   <SelectValue>
-                    {form.styleType === 'CHARACTER' ? '문자 스타일' : '문단 스타일'}
+                    {form.styleType === 'CHARACTER' ? '문자 스타일' : '단락 스타일'}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="PARAGRAPH">문단 스타일</SelectItem>
+                  <SelectItem value="PARAGRAPH">단락 스타일</SelectItem>
                   <SelectItem value="CHARACTER">문자 스타일</SelectItem>
                 </SelectContent>
               </Select>

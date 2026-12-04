@@ -113,7 +113,7 @@ describe('PageAddDialog', () => {
     expect(screen.getByLabelText('면번호')).toBeTruthy();
     expect(screen.getByLabelText('섹션명')).toBeTruthy();
     expect(screen.getByText('단 설정')).toBeTruthy();
-    expect(screen.getByText('텍스트 스타일')).toBeTruthy();
+    expect(screen.getByText('문자·단락 서식')).toBeTruthy();
     expect(screen.queryByText('용지 규격')).toBeNull();
 
     fireEvent.change(screen.getByLabelText('면번호'), { target: { value: '5' } });
@@ -197,7 +197,7 @@ describe('PageSpecDialog', () => {
     expect(screen.getByText('용지 규격')).toBeTruthy();
     expect(screen.getByTestId('page-dialog-preview')).toBeTruthy();
     expect(screen.queryByText('단 설정')).toBeNull();
-    expect(screen.queryByText('텍스트 스타일')).toBeNull();
+    expect(screen.queryByText('문자·단락 서식')).toBeNull();
     expect(screen.queryByText(/총 사용/)).toBeNull();
     expect(screen.getByText(/편집 영역/)).toBeTruthy();
 
@@ -346,11 +346,11 @@ describe('DocumentSpecDialog', () => {
     expect(screen.getByText('문서 규격 설정')).toBeTruthy();
     expect(screen.getByText('기본 설정')).toBeTruthy();
     expect(screen.getByText('단 설정')).toBeTruthy();
-    expect(screen.getByText('텍스트 스타일')).toBeTruthy();
+    expect(screen.getByText('문자·단락 서식')).toBeTruthy();
     expect(screen.getByText('용지 규격')).toBeTruthy();
     expect(screen.getByTestId('page-dialog-preview')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('tab', { name: '텍스트 스타일' }));
+    fireEvent.click(screen.getByRole('tab', { name: '문자·단락 서식' }));
     expect(screen.getByTestId('page-dialog-text-preview')).toBeTruthy();
     expect(screen.getByTestId('page-dialog-text-preview').textContent).toContain('미리보기');
     fireEvent.click(screen.getByRole('tab', { name: '기본 설정' }));

@@ -52,7 +52,7 @@ describe('MasterPageDialog', () => {
     expect(screen.getByText('기본 설정')).toBeTruthy();
     expect(screen.queryByText('용지 규격')).toBeNull();
     expect(screen.getByText('단 설정')).toBeTruthy();
-    expect(screen.getByText('텍스트 스타일')).toBeTruthy();
+    expect(screen.getByText('문자·단락 서식')).toBeTruthy();
     expect(screen.getByTestId('master-page-preview')).toBeTruthy();
 
     const prefixInput = screen.getByLabelText('접두사') as HTMLInputElement;

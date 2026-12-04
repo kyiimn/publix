@@ -145,13 +145,13 @@ export const TextStyleInspectorPane = ({
         <div className="shrink-0 border-b bg-muted/20 p-2.5 flex flex-col gap-2">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-              명명 스타일
+              단락·문자 스타일
             </span>
           </div>
 
           <div className="flex items-center gap-1 min-w-0">
             <NamedStyleSelector
-              label="문단"
+              label="단락"
               options={styleOptions}
               styleName={styleName}
               mixed={styleNameMixed}
@@ -178,7 +178,7 @@ export const TextStyleInspectorPane = ({
                     size="icon"
                     className="h-6 w-6 shrink-0"
                     title="오버라이드 지우기"
-                    aria-label="문단 오버라이드 지우기"
+                    aria-label="단락 오버라이드 지우기"
                     onClick={onClearParagraphOverrides}
                   >
                     <Eraser className="size-3.5" />
@@ -191,7 +191,7 @@ export const TextStyleInspectorPane = ({
                     size="icon"
                     className="h-6 w-6 shrink-0"
                     title="현재 서식으로 스타일 재정의"
-                    aria-label="문단 스타일 재정의"
+                    aria-label="단락 스타일 재정의"
                     onClick={onRedefineParagraphStyle}
                   >
                     <RefreshCw className="size-3.5" />
@@ -324,7 +324,7 @@ export const TextStyleInspectorPane = ({
               className="p-2.5"
             >
               <CollapsibleTrigger className="flex w-full items-center justify-between py-1 text-xs font-semibold text-foreground">
-                <span>문단</span>
+                <span>단락</span>
                 {paraOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
               </CollapsibleTrigger>
               <CollapsibleContent className="pt-2 flex flex-col gap-2.5">

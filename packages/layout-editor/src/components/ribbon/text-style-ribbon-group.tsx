@@ -822,7 +822,7 @@ const TextStyleRibbonGroupImpl = ({
           </RibbonRow>
         </RibbonStack>
       </RibbonGroup>
-      <RibbonGroup label="문단">
+      <RibbonGroup label="단락">
         <RibbonStack>
           <RibbonRow>
             {/* 첫 줄 들여쓰기 / 내어쓰기 */}
@@ -887,11 +887,11 @@ const TextStyleRibbonGroupImpl = ({
           {(
             [
               [
-                { key: 'spaceBefore', Icon: SpaceBeforeIcon, tip: '문단 앞 간격 (mm)', min: 0 },
+                { key: 'spaceBefore', Icon: SpaceBeforeIcon, tip: '단락 앞 간격 (mm)', min: 0 },
                 { key: 'leftIndent', Icon: LeftIndentIcon, tip: '좌측 들여쓰기 (mm)', min: 0 },
               ],
               [
-                { key: 'spaceAfter', Icon: SpaceAfterIcon, tip: '문단 뒤 간격 (mm)', min: 0 },
+                { key: 'spaceAfter', Icon: SpaceAfterIcon, tip: '단락 뒤 간격 (mm)', min: 0 },
                 { key: 'rightIndent', Icon: RightIndentIcon, tip: '우측 들여쓰기 (mm)', min: 0 },
               ],
             ] as const

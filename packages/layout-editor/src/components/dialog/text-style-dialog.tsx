@@ -268,7 +268,7 @@ export function TextStyleDialog({
               <div className="grid grid-cols-2 gap-3">
                 {showParagraphStyleHeader && (
                   <NamedStyleSelector
-                    label="문단 스타일"
+                    label="단락 스타일"
                     options={resolvedStyleOptions}
                     styleName={localStyleName}
                     mixed={localStyleNameMixed}

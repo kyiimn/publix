@@ -122,7 +122,7 @@ export const PageAddForm = ({
       <TabsList>
         <TabsTrigger value="basic">기본 설정</TabsTrigger>
         <TabsTrigger value="columns">단 설정</TabsTrigger>
-        <TabsTrigger value="style">텍스트 스타일</TabsTrigger>
+        <TabsTrigger value="style">문자·단락 서식</TabsTrigger>
       </TabsList>
 
       <TabsContent value="basic" className="flex flex-col gap-4">
@@ -189,7 +189,7 @@ export const PageAddForm = ({
           headerSlot={
             onStyleNameChange !== undefined && (styleOptions.length > 0 || styleName !== undefined) ? (
               <NamedStyleSelector
-                label="기본 문단 스타일"
+                label="기본 단락 스타일"
                 options={styleOptions}
                 styleName={styleName ?? null}
                 override={styleOverride}

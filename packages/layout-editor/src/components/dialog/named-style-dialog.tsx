@@ -94,7 +94,7 @@ const suggestNewStyleName = (
   tab: NamedStyleType,
   sameTypeStyles: readonly NamedStyleDefinition[],
 ): string => {
-  const prefix = tab === 'character' ? '새 문자 스타일' : '새 문단 스타일';
+  const prefix = tab === 'character' ? '새 문자 스타일' : '새 단락 스타일';
   let idx = 1;
   while (sameTypeStyles.some((s) => styleNamesEqual(s.name, `${prefix} ${idx}`))) {
     idx += 1;
@@ -391,7 +391,7 @@ export const NamedStyleDialog = ({
       <Dialog open={open} onOpenChange={handleOpenChange} modal>
         <DialogContent className="sm:max-w-4xl max-h-[85vh] flex flex-col">
           <DialogHeader>
-            <DialogTitle>명명 스타일 관리</DialogTitle>
+            <DialogTitle>단락·문자 스타일 관리</DialogTitle>
           </DialogHeader>
 
           <Tabs
@@ -405,7 +405,7 @@ export const NamedStyleDialog = ({
           >
             <TabsList>
               <TabsTrigger value="paragraph" data-testid="named-style-tab-paragraph">
-                문단 스타일
+                단락 스타일
               </TabsTrigger>
               <TabsTrigger value="character" data-testid="named-style-tab-character">
                 문자 스타일

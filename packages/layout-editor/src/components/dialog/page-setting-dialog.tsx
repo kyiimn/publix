@@ -227,7 +227,7 @@ export function PageSettingDialog({
         <Tabs defaultValue="column" className="gap-4">
           <TabsList>
             <TabsTrigger value="column">단 설정</TabsTrigger>
-            <TabsTrigger value="text">텍스트 스타일</TabsTrigger>
+            <TabsTrigger value="text">문자·단락 서식</TabsTrigger>
           </TabsList>
 
           <TabsContent value="column" className="m-0">
@@ -316,7 +316,7 @@ export function PageSettingDialog({
                 headerSlot={
                   styleOptions.length > 0 || draft.styleName !== undefined ? (
                     <NamedStyleSelector
-                      label="기본 문단 스타일"
+                      label="기본 단락 스타일"
                       options={styleOptions}
                       styleName={draft.styleName ?? null}
                       override={draft.hasOverrides}

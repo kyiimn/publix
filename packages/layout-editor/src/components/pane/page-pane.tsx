@@ -901,7 +901,7 @@ export const PagePane = ({
             size="xs"
             className="gap-1"
             onClick={onEditDocumentSpec}
-            title="문서의 기본 용지 크기·여백·도련·단·텍스트 스타일 설정"
+            title="문서의 기본 용지 크기·여백·도련·단·문자·단락 서식 설정"
           >
             <Settings2 className="size-3" />
             문서 규격

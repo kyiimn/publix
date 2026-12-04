@@ -87,9 +87,9 @@ describe('TextStyleInspectorPane', () => {
     render(<Harness />);
 
     expect(screen.getByText('Body+')).toBeTruthy();
-    fireEvent.click(screen.getByLabelText('문단 오버라이드 지우기'));
+    fireEvent.click(screen.getByLabelText('단락 오버라이드 지우기'));
     expect(onClear).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByLabelText('문단 스타일 재정의'));
+    fireEvent.click(screen.getByLabelText('단락 스타일 재정의'));
     expect(onRedefine).toHaveBeenCalledTimes(1);
 
     expect(screen.queryByLabelText('자간')).toBeNull();

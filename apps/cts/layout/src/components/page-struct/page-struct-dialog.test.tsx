@@ -116,11 +116,11 @@ describe('PageStructDialog', () => {
       expect(screen.getByDisplayValue('기본 지면')).toBeTruthy();
     });
 
-    const styleTab = screen.getByRole('tab', { name: '텍스트 스타일' });
+    const styleTab = screen.getByRole('tab', { name: '문자·단락 서식' });
     fireEvent.click(styleTab);
 
     await waitFor(() => {
-      expect(screen.getByText('기본 문단 스타일')).toBeTruthy();
+      expect(screen.getByText('기본 단락 스타일')).toBeTruthy();
       expect(screen.getByRole('button', { name: /기본 문자 서식/ })).toBeTruthy();
     });
 
@@ -158,7 +158,7 @@ describe('PageStructDialog', () => {
     );
 
     fireEvent.change(screen.getByLabelText(/규격명/), { target: { value: '신규 지면' } });
-    fireEvent.click(screen.getByRole('tab', { name: '텍스트 스타일' }));
+    fireEvent.click(screen.getByRole('tab', { name: '문자·단락 서식' }));
 
     await waitFor(() => {
       expect(screen.getByTestId('page-struct-style-trigger')).toBeTruthy();

@@ -260,7 +260,7 @@ describe('PageAddDialog 텍스트 스타일 미리보기', () => {
     );
 
     expect(screen.queryByTestId('page-dialog-text-preview')).toBeNull();
-    fireEvent.click(screen.getByRole('tab', { name: '텍스트 스타일' }));
+    fireEvent.click(screen.getByRole('tab', { name: '문자·단락 서식' }));
 
     const textPreview = await screen.findByTestId('page-dialog-text-preview');
     const docEl = textPreview.querySelector('x-layout-document') as LayoutDocumentElement | null;
@@ -306,7 +306,7 @@ describe('MasterPageDialog 텍스트 스타일 미리보기', () => {
     );
 
     expect(screen.queryByTestId('page-dialog-text-preview')).toBeNull();
-    fireEvent.click(screen.getByRole('tab', { name: '텍스트 스타일' }));
+    fireEvent.click(screen.getByRole('tab', { name: '문자·단락 서식' }));
 
     const textPreview = await screen.findByTestId('page-dialog-text-preview');
     const docEl = textPreview.querySelector('x-layout-document') as LayoutDocumentElement | null;
