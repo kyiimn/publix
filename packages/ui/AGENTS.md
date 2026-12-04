@@ -143,6 +143,7 @@ Apps must not re-declare tokens that `theme.css` defines, and must not keep thei
 | ----------------------- | ---------------------------------------- |
 | Writing/editing code    | `../../RULES.md#code-standards`          |
 | Adding a UI component   | [`RULES.md#add-component`](./RULES.md)   |
+| Compact density scale   | [`RULES.md#density`](./RULES.md)         |
 | Changing the theme      | `AGENTS.md` → "SHADCN CLI"               |
 | z-index policy          | `../../RULES.md#z-index`                 |
 | Select label display    | `../../RULES.md#select`                  |
