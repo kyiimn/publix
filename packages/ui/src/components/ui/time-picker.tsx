@@ -58,7 +58,7 @@ export function TimePicker({
 
   return (
     <div
-      className="flex items-center gap-2 data-[disabled=true]:cursor-not-allowed data-[disabled=true]:**:pointer-events-none"
+      className="flex items-center gap-1.5 data-[disabled=true]:cursor-not-allowed data-[disabled=true]:**:pointer-events-none"
       id={id}
       data-disabled={disabled || undefined}
     >
@@ -68,19 +68,19 @@ export function TimePicker({
         max={23}
         value={hoursStr}
         onChange={handleHoursChange}
-        className="w-16 text-center"
+        className="w-11 px-1 text-center"
         placeholder="00"
         disabled={disabled}
         aria-label="시"
       />
-      <span className="text-sm">:</span>
+      <span className="text-xs">:</span>
       <Input
         type="number"
         min={0}
         max={59}
         value={minutesStr}
         onChange={handleMinutesChange}
-        className="w-16 text-center"
+        className="w-11 px-1 text-center"
         placeholder="00"
         disabled={disabled}
         aria-label="분"

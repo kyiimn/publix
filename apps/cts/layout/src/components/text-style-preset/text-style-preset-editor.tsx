@@ -2,6 +2,7 @@ import * as React from 'react';
 import {
   Button,
   Input,
+  UnitInput,
   Label,
   Select,
   SelectContent,
@@ -192,7 +193,7 @@ export function TextStylePresetEditor({
           {mode !== 'create' && uid && (
             <div className="grid gap-1.5">
               <Label htmlFor="preset-uid" className="text-xs">UID</Label>
-              <Input id="preset-uid" value={uid} disabled className="h-8 text-xs" />
+              <Input id="preset-uid" value={uid} disabled />
             </div>
           )}
 
@@ -282,14 +283,15 @@ export function TextStylePresetEditor({
 
             <div className="grid gap-1.5">
               <Label htmlFor="preset-sort" className="text-xs">정렬 순서</Label>
-              <Input
+              <UnitInput
                 id="preset-sort"
-                type="number"
-                value={form.sort}
-                onChange={(e) => setForm((prev) => ({ ...prev, sort: Number(e.target.value) }))}
+                min={0}
+                step={1}
                 placeholder="0"
+                value={form.sort}
+                onChange={(e) => setForm((prev) => ({ ...prev, sort: Number(e.target.value) || 0 }))}
                 disabled={isReadOnly || submitting}
-                className="h-8 text-xs"
+                showStepButtons2
               />
               {fieldErrors.sort && (
                 <p className="text-xs text-destructive">{fieldErrors.sort.join(', ')}</p>

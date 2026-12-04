@@ -1,5 +1,15 @@
 import * as React from 'react';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@publix/ui';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '@publix/ui';
+import { MoreHorizontal } from 'lucide-react';
 import { PagePane, type PagePaneProps } from './page-pane';
 import { FrameTreePane, type FrameTreeHostProps } from './frame-tree-pane';
 import { FrameStyleInspectorPane, type FrameStyleInspectorPaneProps } from './frame-style-inspector-pane';
@@ -56,6 +66,7 @@ type EditorSidebarProps = {
 const SIDEBAR_DEFAULT_WIDTH = 400;
 const SIDEBAR_MIN_WIDTH = 320;
 const SIDEBAR_MAX_WIDTH = 560;
+const TAB_OVERFLOW_TRIGGER_WIDTH = 28;
 
 const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(function EditorSidebar({
   panels,
@@ -127,6 +138,101 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
     switchTab: (tab: string): void => setActiveTab(tab),
   }), [activeTab]);
 
+  const tabBarRef = React.useRef<HTMLDivElement | null>(null);
+  const tabMeasureRef = React.useRef<HTMLDivElement | null>(null);
+  const [overflowKeys, setOverflowKeys] = React.useState<Set<string>>(() => new Set());
+
+  const computeOverflow = React.useCallback((): void => {
+    const bar = tabBarRef.current;
+    const measure = tabMeasureRef.current;
+    if (!bar || !measure) return;
+
+    const containerWidth = bar.clientWidth;
+    if (containerWidth <= 0) {
+      setOverflowKeys((prev) => (prev.size === 0 ? prev : new Set()));
+      return;
+    }
+
+    const widths = Array.from(measure.children).map(
+      (el) => el.getBoundingClientRect().width,
+    );
+    const totalWidth = widths.reduce((sum, w) => sum + w, 0);
+    if (totalWidth <= containerWidth) {
+      setOverflowKeys((prev) => (prev.size === 0 ? prev : new Set()));
+      return;
+    }
+
+    const available = Math.max(0, containerWidth - TAB_OVERFLOW_TRIGGER_WIDTH);
+    const activeIndex = visiblePanels.findIndex((p) => p.key === activeTab);
+    const nextOverflow = new Set<string>();
+
+    // 1차: 앞쪽부터 순서대로 채우기
+    let used = 0;
+    let activeIncluded = false;
+    for (let i = 0; i < visiblePanels.length; i += 1) {
+      const panel = visiblePanels[i];
+      if (!panel) continue;
+      const w = widths[i] ?? 0;
+      if (used + w <= available || i === 0) {
+        used += w;
+        if (i === activeIndex) activeIncluded = true;
+      } else {
+        nextOverflow.add(panel.key);
+      }
+    }
+
+    // 활성 탭이 넘침 목록에 들어갔다면, 활성 탭은 항상 표시하고 나머지에서 뒤쪽을 넘김 처리
+    if (activeIndex >= 0 && !activeIncluded) {
+      nextOverflow.clear();
+      const activeWidth = widths[activeIndex] ?? 0;
+      const remaining = Math.max(0, available - activeWidth);
+      let remUsed = 0;
+      for (let i = 0; i < visiblePanels.length; i += 1) {
+        if (i === activeIndex) continue;
+        const panel = visiblePanels[i];
+        if (!panel) continue;
+        const w = widths[i] ?? 0;
+        if (remUsed + w <= remaining) {
+          remUsed += w;
+        } else {
+          nextOverflow.add(panel.key);
+        }
+      }
+    }
+
+    setOverflowKeys((prev) => {
+      if (prev.size === nextOverflow.size && [...prev].every((k) => nextOverflow.has(k))) {
+        return prev;
+      }
+      return nextOverflow;
+    });
+  }, [visiblePanels, activeTab]);
+
+  React.useLayoutEffect(() => {
+    computeOverflow();
+  }, [computeOverflow, open, sidebarWidth]);
+
+  React.useEffect(() => {
+    const bar = tabBarRef.current;
+    if (!bar || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      computeOverflow();
+    });
+    observer.observe(bar);
+    return (): void => {
+      observer.disconnect();
+    };
+  }, [computeOverflow]);
+
+  const shownPanels = React.useMemo(
+    () => visiblePanels.filter((panel) => !overflowKeys.has(panel.key)),
+    [visiblePanels, overflowKeys],
+  );
+  const overflowPanels = React.useMemo(
+    () => visiblePanels.filter((panel) => overflowKeys.has(panel.key)),
+    [visiblePanels, overflowKeys],
+  );
+
   return (
     <>
       <SidebarResizer
@@ -145,17 +251,64 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
         className="flex h-full shrink-0 flex-col overflow-hidden bg-background"
       >
         <Tabs value={activeTab} onValueChange={setActiveTab} className="flex h-full flex-col gap-0 bg-muted/60">
-          <TabsList variant="line" className="h-auto w-full justify-start overflow-x-auto rounded-none border-b border-b-border p-0">
-            {visiblePanels.map((panel) => (
-              <TabsTrigger
-                key={panel.key}
-                value={panel.key}
-                className="max-w-20"
-              >
-                {panel.label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
+          <div
+            ref={tabBarRef}
+            className="relative flex h-8 w-full shrink-0 items-stretch overflow-hidden border-b border-b-border bg-muted dark:bg-background/70"
+          >
+            {/* 너비 측정용 숨김 탭 목록 */}
+            <div
+              ref={tabMeasureRef}
+              aria-hidden="true"
+              className="pointer-events-none invisible absolute top-0 left-0 flex h-8 whitespace-nowrap"
+            >
+              {visiblePanels.map((panel) => (
+                <span
+                  key={panel.key}
+                  className="inline-flex max-w-28 items-center px-2.5 text-xs font-medium"
+                >
+                  {panel.label}
+                </span>
+              ))}
+            </div>
+
+            <TabsList variant="line" className="h-full! w-fit min-w-0 justify-start gap-0 overflow-hidden rounded-none border-b-0 bg-transparent p-0">
+              {shownPanels.map((panel) => (
+                <TabsTrigger
+                  key={panel.key}
+                  value={panel.key}
+                  className="h-full flex-none max-w-28 rounded-none border-0 border-r border-r-border/40 px-2.5 py-0 text-xs text-muted-foreground hover:text-foreground data-active:bg-muted/60! data-active:text-foreground dark:data-active:bg-muted/60! after:hidden"
+                >
+                  {panel.label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+
+            {overflowPanels.length > 0 && (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="더 많은 패널 탭"
+                      className="flex h-full w-7 shrink-0 cursor-pointer items-center justify-center border-r border-r-border/40 text-xs text-muted-foreground hover:bg-muted/40 hover:text-foreground focus-visible:outline-none"
+                    />
+                  }
+                >
+                  <MoreHorizontal className="size-3.5" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" sideOffset={2} className="min-w-28">
+                  {overflowPanels.map((panel) => (
+                    <DropdownMenuItem
+                      key={panel.key}
+                      onClick={() => setActiveTab(panel.key)}
+                    >
+                      {panel.label}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+          </div>
           <div className="flex-1 min-h-0 overflow-hidden border-l">
             {visiblePanels.map((panel) => {
               const slotProps: PanelSlotProps = {

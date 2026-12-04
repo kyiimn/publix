@@ -4,6 +4,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   Button,
@@ -125,19 +126,19 @@ function SetAdRegionDialog({
             <div className="grid grid-cols-2 gap-x-4 gap-y-2">
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">판</Label>
-                <Input value={item.editionName} disabled className="h-8 text-sm" />
+                <Input value={item.editionName} disabled />
               </div>
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">면</Label>
-                <Input value={String(item.page)} disabled className="h-8 text-sm font-mono" />
+                <Input value={String(item.page)} disabled className="font-mono" />
               </div>
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">섹션</Label>
-                <Input value={`${item.sectionName}${item.sectionPage}`} disabled className="h-8 text-sm" />
+                <Input value={`${item.sectionName}${item.sectionPage}`} disabled />
               </div>
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">지역</Label>
-                <Input value={item.regionName} disabled className="h-8 text-sm" />
+                <Input value={item.regionName} disabled />
               </div>
             </div>
 
@@ -147,7 +148,6 @@ function SetAdRegionDialog({
               <Input
                 value={adInfo ? `${adInfo.name} (${adInfo.height}×${adInfo.width}mm)` : adInfoName}
                 disabled
-                className="h-8 text-sm"
               />
             </div>
           </div>
@@ -186,7 +186,7 @@ function SetAdRegionDialog({
           </div>
         </div>
 
-        <div className="flex justify-end gap-2 pt-2">
+        <DialogFooter className="pt-2">
           <Button variant="outline" onClick={(): void => onOpenChange(false)} disabled={submitting}>
             취소
           </Button>
@@ -196,7 +196,7 @@ function SetAdRegionDialog({
           >
             {submitLabel}
           </Button>
-        </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

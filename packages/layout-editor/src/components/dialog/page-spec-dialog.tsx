@@ -164,10 +164,10 @@ const PageSpecPreview = ({
             )}
             <div
               className={`absolute bg-white shadow-md ring-1 ring-border ${effectiveSide === 'left'
-                  ? 'border-r-2 border-r-indigo-600'
-                  : effectiveSide === 'right'
-                    ? 'border-l-2 border-l-indigo-600'
-                    : ''
+                ? 'border-r-2 border-r-indigo-600'
+                : effectiveSide === 'right'
+                  ? 'border-l-2 border-l-indigo-600'
+                  : ''
                 }`}
               style={{
                 left: `${bleedW}px`,
@@ -271,7 +271,7 @@ export const PageSpecDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-4xl">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>
             페이지 규격 설정

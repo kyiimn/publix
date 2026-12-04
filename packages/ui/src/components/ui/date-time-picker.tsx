@@ -78,7 +78,7 @@ export function DateTimePicker({
 
   return (
     <div
-      className="flex gap-2 data-[disabled=true]:cursor-not-allowed data-[disabled=true]:**:pointer-events-none"
+      className="flex gap-1.5 data-[disabled=true]:cursor-not-allowed data-[disabled=true]:**:pointer-events-none"
       data-disabled={disabled || undefined}
     >
       <Popover open={open} onOpenChange={setOpen}>
@@ -92,7 +92,7 @@ export function DateTimePicker({
             />
           }
         >
-          <CalendarIcon className="mr-2 h-4 w-4" />
+          <CalendarIcon className="mr-1.5 size-3.5" />
           {parsedDate ? formatDate(parsedDate) : '날짜를 선택하세요'}
         </PopoverTrigger>
         <PopoverContent className="w-auto p-0" align="start" side="bottom">
@@ -103,8 +103,8 @@ export function DateTimePicker({
             locale={ko}
             captionLayout="label"
           />
-          <div className="border-t p-3">
-            <div className="flex items-center gap-2">
+          <div className="border-t p-2">
+            <div className="flex items-center gap-1.5">
               <Label className="text-xs shrink-0">시간</Label>
               <Input
                 type="number"
@@ -118,11 +118,11 @@ export function DateTimePicker({
                     handleTimeChange(h, timeMinutes);
                   }
                 }}
-                className="w-16 text-center"
+                className="w-11 h-5 px-1 text-center"
                 placeholder="00"
                 disabled={!parsedDate}
               />
-              <span className="text-sm">:</span>
+              <span className="text-xs">:</span>
               <Input
                 type="number"
                 min={0}
@@ -135,7 +135,7 @@ export function DateTimePicker({
                     handleTimeChange(timeHours, m);
                   }
                 }}
-                className="w-16 text-center"
+                className="w-11 h-5 px-1 text-center"
                 placeholder="00"
                 disabled={!parsedDate}
               />

@@ -207,7 +207,7 @@ export function PageSettingDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-5xl">
+      <DialogContent className="sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle>
             페이지 설정
@@ -300,7 +300,7 @@ export function PageSettingDialog({
           </TabsContent>
 
           <TabsContent value="text" className="m-0">
-            <div className="grid grid-cols-[3fr_2fr] gap-6 py-2">
+            <div className="grid grid-cols-[6fr_3fr] gap-6 py-2">
               <TextStyleCategoryEditor
                 textStyle={draft.textStyle}
                 paragraphStyle={draft.paragraphStyle}

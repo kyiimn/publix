@@ -4,6 +4,7 @@ import {
   Input,
   Button,
   DatePicker,
+  UnitInput,
   Tabs,
   TabsList,
   TabsTrigger,
@@ -74,16 +75,17 @@ export const ImageSearchToolbar = ({
             placeholder="게재일"
           />
         </div>
-        <Input
-          type="number"
+        <UnitInput
           min={1}
+          step={1}
           placeholder="면"
           disabled={isFixedMode}
-          value={pageNumber ?? ''}
+          value={pageNumber ?? null}
           onChange={(e) => {
             const v = e.target.value;
             onNavigate({ pageNumber: v ? Number(v) : undefined, page: 1 });
           }}
+          showStepButtons2
           className="w-20"
         />
         <Select

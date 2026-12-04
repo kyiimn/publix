@@ -315,12 +315,12 @@ export function DataTable<TData, TValue>({
             className='overflow-y-auto overflow-x-auto flex-1'
             onContextMenu={onRowContextMenu ? (e) => { e.preventDefault(); } : undefined}
           >
-            <table className="w-full caption-bottom text-sm">
+            <table className="w-full caption-bottom text-xs">
               <thead className="sticky top-0 z-10 bg-muted [&_tr]:border-b">
                 {table.getHeaderGroups().map((headerGroup) => (
                   <TableRow key={headerGroup.id}>
                     {headerGroup.headers.map((header, index) => (
-                      <TableHead key={header.id} className={cn(index === 0 ? 'pl-4' : undefined, 'h-8', (header.column.columnDef.meta as { className?: string } | undefined)?.className)}>
+                      <TableHead key={header.id} className={cn(index === 0 ? 'pl-4' : undefined, 'h-6', (header.column.columnDef.meta as { className?: string } | undefined)?.className)}>
                         {header.isPlaceholder
                           ? null
                           : flexRender(

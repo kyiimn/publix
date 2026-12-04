@@ -307,7 +307,7 @@ export const PreflightPane = ({
               onClick={handleRunClick}
               disabled={!pageData || autoRun}
               data-testid="preflight-run-button"
-              className="h-7 gap-1 px-2.5 text-xs"
+              className="text-xs"
             >
               {report === null ? (
                 <>

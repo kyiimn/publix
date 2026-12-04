@@ -279,7 +279,6 @@ export function PagePatternPane({ pageData }: PanelSlotProps): React.ReactElemen
       <div className="flex flex-wrap items-center gap-1.5">
         <ToggleGroup
           variant="outline"
-          size="sm"
           spacing={0}
           value={[typeFilter]}
           onValueChange={(vals) => {

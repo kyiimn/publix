@@ -4,11 +4,13 @@ import type { EditionResponse, SectionResponse, AdRegionResponse, AdResponse } f
 import { ACCEPTED_IMAGE_EXTENSIONS } from '@publix/core';
 import {
   Input,
+  UnitInput,
   Button,
   DatePicker,
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   Select,
@@ -326,12 +328,13 @@ export const AdUploadDialog = ({
                 <Label htmlFor="page" className="w-20 shrink-0 justify-end">
                   면 <span className="text-destructive">*</span>
                 </Label>
-                <Input
+                <UnitInput
                   id="page"
-                  type="number"
                   min={1}
+                  step={1}
                   value={initialForm.page}
-                  onChange={(e) => setForm((prev) => ({ ...prev, page: Number(e.target.value) }))}
+                  onChange={(e) => setForm((prev) => ({ ...prev, page: Number(e.target.value) || 1 }))}
+                  showStepButtons2
                   className="flex-1"
                 />
               </div>
@@ -411,7 +414,7 @@ export const AdUploadDialog = ({
             </div>
           </div>
 
-          <div className="mt-2 flex shrink-0 items-center gap-2">
+          <DialogFooter className="mt-2 shrink-0 sm:items-center">
             {!isCreate && (
               <Button type="button" variant="destructive" onClick={onDelete} disabled={submitting}>
                 삭제
@@ -424,7 +427,7 @@ export const AdUploadDialog = ({
             <Button type="submit" disabled={submitting}>
               {submitting ? '저장 중...' : '저장'}
             </Button>
-          </div>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

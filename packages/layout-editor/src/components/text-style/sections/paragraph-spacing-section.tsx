@@ -94,7 +94,6 @@ export const ParagraphSpacingSection = ({
               <ToggleGroup
                 multiple={false}
                 variant="outline"
-                size="sm"
                 spacing={0}
                 disabled={disabled}
                 value={ps.textAlign ? [ps.textAlign] : []}
@@ -115,7 +114,7 @@ export const ParagraphSpacingSection = ({
                           {...props}
                           value={opt.value}
                           aria-label={opt.label}
-                          className="h-7 w-7 px-0"
+                          className="h-6 w-6 px-0"
                         >
                           {opt.icon}
                         </ToggleGroupItem>
@@ -133,7 +132,6 @@ export const ParagraphSpacingSection = ({
               <ToggleGroup
                 multiple={false}
                 variant="outline"
-                size="sm"
                 spacing={0}
                 disabled={disabled}
                 value={ps.verticalAlign ? [ps.verticalAlign] : []}
@@ -154,7 +152,7 @@ export const ParagraphSpacingSection = ({
                           {...props}
                           value={opt.value}
                           aria-label={opt.label}
-                          className="h-7 w-7 px-0"
+                          className="h-6 w-6 px-0"
                         >
                           {opt.icon}
                         </ToggleGroupItem>

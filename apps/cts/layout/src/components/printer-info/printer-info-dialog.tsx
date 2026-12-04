@@ -19,6 +19,7 @@ import {
   AlertDialogTitle,
   Button,
   Input,
+  UnitInput,
   Label,
   Checkbox,
   Select,
@@ -477,11 +478,13 @@ export function PrinterInfoDialog({
               <div className="grid grid-cols-2 gap-2">
                 <div className="grid gap-2">
                   <Label htmlFor="sort">정렬</Label>
-                  <Input
+                  <UnitInput
                     id="sort"
-                    type="number"
+                    min={0}
+                    step={1}
                     value={form.sort}
                     onChange={(e) => setForm((prev) => ({ ...prev, sort: Number(e.target.value) || 0 }))}
+                    showStepButtons2
                   />
                 </div>
                 <div className="flex items-center gap-2 pt-6">

@@ -35,6 +35,7 @@ import {
   AlertDialogTitle,
   DatePicker,
   Input,
+  UnitInput,
   ToggleGroup,
   ToggleGroupItem,
   SplitPaneBar,
@@ -452,16 +453,17 @@ export function AdPane(_props: PanelSlotProps): React.ReactElement {
             disabled={isFixedMode}
           />
         </div>
-        <Input
-          type="number"
+        <UnitInput
           min={1}
+          step={1}
           placeholder="면"
-          value={pageNumber}
+          value={pageNumber ? Number(pageNumber) : null}
           onChange={(e) => {
             const v = e.target.value;
             onFiltersChange(updateFilters(filters, { pageNumber: v ? Number(v) : '' }));
           }}
-          className="h-8 w-16"
+          showStepButtons2
+          className="w-16"
           disabled={isFixedMode}
         />
         <Select
@@ -504,7 +506,6 @@ export function AdPane(_props: PanelSlotProps): React.ReactElement {
         </Select>
         <ToggleGroup
           variant="outline"
-          size="sm"
           spacing={0}
           value={[isFixed]}
           onValueChange={(vals) => {
@@ -518,8 +519,6 @@ export function AdPane(_props: PanelSlotProps): React.ReactElement {
         <div className="flex-1" />
         <Button
           type="button"
-          size="sm"
-          className="h-8"
           onClick={startCreate}
           disabled={!mediaUid}
         >

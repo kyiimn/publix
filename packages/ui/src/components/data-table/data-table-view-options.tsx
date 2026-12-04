@@ -23,7 +23,7 @@ export function DataTableViewOptions<TData>({
       <DropdownMenuTrigger render={<Button
         variant="outline"
         size="sm"
-        className="ml-auto hidden h-8 lg:flex"
+        className="ml-auto hidden lg:flex"
       >
         <Settings2 />
         View

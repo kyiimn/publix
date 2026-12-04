@@ -40,7 +40,7 @@ function PageSizeSelect<TData>({ table }: PageSizeSelectProps<TData>): React.Rea
       }}
       items={pageSizeItems}
     >
-      <SelectTrigger className="h-8 w-17.5">
+      <SelectTrigger className="h-6 w-14">
         <SelectValue placeholder={`${table.getState().pagination.pageSize}`} />
       </SelectTrigger>
       <SelectContent side="top">
@@ -64,24 +64,24 @@ export function DataTablePagination<TData>({
 
   return (
     <div className="flex items-center justify-between px-2">
-      <div className="flex-1 text-sm text-muted-foreground">
+      <div className="flex-1 text-xs text-muted-foreground">
         {serverSide
           ? `전체 ${total ?? 0}개`
           : `${table.getFilteredSelectedRowModel().rows.length} / ${table.getFilteredRowModel().rows.length} 행 선택`}
       </div>
       <div className="flex items-center space-x-6 lg:space-x-8">
         <div className="flex items-center space-x-2">
-          <p className="text-sm font-medium">행 수</p>
+          <p className="text-xs font-medium">행 수</p>
           <PageSizeSelect table={table} />
         </div>
-        <div className="flex w-25 items-center justify-center text-sm font-medium">
+        <div className="flex w-25 items-center justify-center text-xs font-medium">
           {table.getState().pagination.pageIndex + 1} / {displayPageCount} 페이지
         </div>
         <div className="flex items-center space-x-2">
           <Button
             variant="outline"
             size="icon"
-            className="hidden size-8 lg:flex"
+            className="hidden lg:flex"
             onClick={() => table.setPageIndex(0)}
             disabled={!table.getCanPreviousPage()}
           >
@@ -91,7 +91,6 @@ export function DataTablePagination<TData>({
           <Button
             variant="outline"
             size="icon"
-            className="size-8"
             onClick={() => table.previousPage()}
             disabled={!table.getCanPreviousPage()}
           >
@@ -101,7 +100,6 @@ export function DataTablePagination<TData>({
           <Button
             variant="outline"
             size="icon"
-            className="size-8"
             onClick={() => table.nextPage()}
             disabled={!table.getCanNextPage()}
           >
@@ -111,7 +109,7 @@ export function DataTablePagination<TData>({
           <Button
             variant="outline"
             size="icon"
-            className="hidden size-8 lg:flex"
+            className="hidden lg:flex"
             onClick={() => table.setPageIndex(displayPageCount - 1)}
             disabled={!table.getCanNextPage()}
           >

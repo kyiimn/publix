@@ -6,6 +6,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   Button,
@@ -301,7 +302,7 @@ function OpenPageLayoutDialog({
           </ContextMenu>
         )}
 
-        <div className="flex justify-between pt-2">
+        <DialogFooter className="pt-2 sm:justify-between">
           {onCreateNewPage ? (
             <Button
               variant="outline"
@@ -317,7 +318,7 @@ function OpenPageLayoutDialog({
           <Button variant="outline" onClick={(): void => onOpenChange(false)}>
             닫기
           </Button>
-        </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

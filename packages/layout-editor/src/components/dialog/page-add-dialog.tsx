@@ -420,13 +420,13 @@ export const PageAddDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-5xl">
+      <DialogContent className="sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle>페이지 추가</DialogTitle>
           <DialogDescription>새 페이지의 규격과 스타일을 지정합니다.</DialogDescription>
         </DialogHeader>
 
-        <div className={`grid ${activeTab === 'style' ? 'grid-cols-[3fr_2fr]' : 'grid-cols-[2fr_3fr]'} gap-6 py-2`}>
+        <div className={`grid ${activeTab === 'style' ? 'grid-cols-[6fr_3fr]' : 'grid-cols-[2fr_3fr]'} gap-6 py-2`}>
           <PageAddForm
             value={form}
             onChange={patchForm}

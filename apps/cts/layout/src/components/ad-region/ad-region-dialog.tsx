@@ -19,6 +19,7 @@ import {
   DialogTitle,
   Button,
   Input,
+  UnitInput,
   Label,
   Select,
   SelectContent,
@@ -257,12 +258,14 @@ export function AdRegionDialog({
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="sort">정렬 순서</Label>
-                <Input
+                <UnitInput
                   id="sort"
-                  type="number"
-                  value={form.sort}
-                  onChange={(e) => setForm((prev) => ({ ...prev, sort: Number(e.target.value) }))}
+                  min={0}
+                  step={1}
                   placeholder="0"
+                  value={form.sort}
+                  onChange={(e) => setForm((prev) => ({ ...prev, sort: Number(e.target.value) || 0 }))}
+                  showStepButtons2
                 />
                 <p className="text-xs text-muted-foreground">0 이상의 정수를 입력하세요</p>
                 {fieldErrors.sort && (

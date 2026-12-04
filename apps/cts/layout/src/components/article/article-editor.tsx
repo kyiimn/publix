@@ -9,6 +9,7 @@ import type {
 import {
   Button,
   Input,
+  UnitInput,
   DatePicker,
   Label,
   Textarea,
@@ -16,6 +17,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   Select,
@@ -226,12 +228,13 @@ export function ArticleEditor({
                 <Label htmlFor="page" className="w-20 shrink-0 justify-end">
                   면 <span className="text-destructive">*</span>
                 </Label>
-                <Input
+                <UnitInput
                   id="page"
-                  type="number"
                   min={1}
+                  step={1}
                   value={form.page}
-                  onChange={(e) => setForm((prev) => ({ ...prev, page: Number(e.target.value) }))}
+                  onChange={(e) => setForm((prev) => ({ ...prev, page: Number(e.target.value) || 1 }))}
+                  showStepButtons2
                   className="flex-1"
                 />
               </div>
@@ -347,7 +350,7 @@ export function ArticleEditor({
           </div>
           {renderFieldError('byline')}
 
-          <div className="mt-2 flex shrink-0 items-center gap-2">
+          <DialogFooter className="mt-2 shrink-0 sm:items-center">
             {isEdit && (
               <Button type="button" variant="destructive" onClick={onDelete} disabled={submitting}>
                 삭제
@@ -360,7 +363,7 @@ export function ArticleEditor({
             <Button type="submit" disabled={submitting || optionsLoading}>
               {submitting ? '저장 중...' : '저장'}
             </Button>
-          </div>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

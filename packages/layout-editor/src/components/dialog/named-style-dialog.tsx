@@ -15,19 +15,22 @@ import {
   DialogFooter,
   Button,
   Input,
+  UnitInput,
   Select,
   SelectTrigger,
   SelectValue,
   SelectContent,
   SelectItem,
   Label,
+  Tabs,
+  TabsList,
+  TabsTrigger,
 } from '@publix/ui';
 import { resolveNamedStyle, type NamedStyleDefinition, type NamedStyleType, type ParagraphStyle, type TextStyle } from 'layout-element/react';
 import { EditorResourceRegistry } from '../../lib/editor-resources';
 import { useDocumentResources } from '../../contexts';
 import type { ColorOption, FontOption } from '../text-style/text-style';
 import { TextStyleCategoryEditor } from '../text-style/text-style-category-editor';
-import { TextStylePreviewBox } from '../text-style/text-style-preview-box';
 import { applyStylePatch } from '../text-style/use-style-draft-state';
 import {
   sanitizePartialStyle,
@@ -391,26 +394,24 @@ export const NamedStyleDialog = ({
             <DialogTitle>명명 스타일 관리</DialogTitle>
           </DialogHeader>
 
-          <div className="flex items-center gap-1 border-b pb-2">
-            <Button
-              type="button"
-              size="sm"
-              variant={activeTab === 'paragraph' ? 'default' : 'ghost'}
-              data-testid="named-style-tab-paragraph"
-              onClick={() => handleTabChange('paragraph')}
-            >
-              문단 스타일
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={activeTab === 'character' ? 'default' : 'ghost'}
-              data-testid="named-style-tab-character"
-              onClick={() => handleTabChange('character')}
-            >
-              문자 스타일
-            </Button>
-          </div>
+          <Tabs
+            value={activeTab}
+            onValueChange={(v) => {
+              if (v === 'paragraph' || v === 'character') {
+                handleTabChange(v);
+              }
+            }}
+            className="gap-0 border-b pb-2"
+          >
+            <TabsList>
+              <TabsTrigger value="paragraph" data-testid="named-style-tab-paragraph">
+                문단 스타일
+              </TabsTrigger>
+              <TabsTrigger value="character" data-testid="named-style-tab-character">
+                문자 스타일
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
 
           <div className="flex flex-1 min-h-0 gap-4 overflow-hidden py-2">
             {/* 좌측 스타일 목록 */}
@@ -420,7 +421,6 @@ export const NamedStyleDialog = ({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-7 px-2 text-xs"
                   data-testid="named-style-create-btn"
                   onClick={handleStartCreate}
                 >
@@ -430,7 +430,6 @@ export const NamedStyleDialog = ({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-7 px-2 text-xs"
                   data-testid="named-style-duplicate-btn"
                   disabled={!selectedName || isCreating}
                   onClick={handleDuplicate}
@@ -441,7 +440,7 @@ export const NamedStyleDialog = ({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-7 px-2 text-xs text-destructive"
+                  className="text-destructive"
                   data-testid="named-style-delete-btn"
                   disabled={!selectedName || isCreating}
                   onClick={handleDelete}
@@ -491,19 +490,19 @@ export const NamedStyleDialog = ({
                         setDraftName(e.target.value);
                         setErrorMsg(null);
                       }}
-                      className="h-8 text-xs"
                     />
                   </div>
                   <div className="space-y-1">
                     <Label htmlFor="named-style-sort" className="text-xs">정렬 순서</Label>
-                    <Input
+                    <UnitInput
                       id="named-style-sort"
-                      type="number"
-                      value={draftSort}
+                      min={0}
+                      step={1}
+                      value={draftSort === '' ? null : Number(draftSort)}
                       disabled={!hasSelection}
                       onChange={(e) => setDraftSort(e.target.value)}
                       placeholder="선택"
-                      className="h-8 text-xs"
+                      showStepButtons2
                     />
                   </div>
                 </div>
@@ -515,7 +514,7 @@ export const NamedStyleDialog = ({
                     disabled={!hasSelection}
                     onValueChange={(v) => setDraftBasedOn(v === NO_BASED_ON || v === null ? undefined : v)}
                   >
-                    <SelectTrigger className="h-8 text-xs">
+                    <SelectTrigger>
                       <SelectValue placeholder="[기준 스타일 없음]">
                         {draftBasedOn ?? '[기준 스타일 없음]'}
                       </SelectValue>
@@ -537,7 +536,7 @@ export const NamedStyleDialog = ({
                       disabled={!hasSelection}
                       onValueChange={(v) => setDraftNextStyle(v === NO_NEXT_STYLE || v === null ? undefined : v)}
                     >
-                      <SelectTrigger className="h-8 text-xs" data-testid="named-style-next-style-trigger">
+                      <SelectTrigger data-testid="named-style-next-style-trigger">
                         <SelectValue placeholder="[동일 스타일 유지]">
                           {draftNextStyle ?? '[동일 스타일 유지]'}
                         </SelectValue>
@@ -577,21 +576,6 @@ export const NamedStyleDialog = ({
                       inheritedParagraphStyle: basedOnResolved.paragraphStyle,
                     })}
                   />
-                  {hasSelection && (
-                    <TextStylePreviewBox
-                      textStyle={basedOnResolved ? { ...basedOnResolved.textStyle, ...draftTextStyle } : draftTextStyle}
-                      paragraphStyle={
-                        activeTab === 'character'
-                          ? {}
-                          : basedOnResolved
-                            ? { ...basedOnResolved.paragraphStyle, ...draftParagraphStyle }
-                            : draftParagraphStyle
-                      }
-                      colors={docResources.colors}
-                      idPrefix="named-style-preview"
-                      className="max-h-52"
-                    />
-                  )}
                 </div>
               </div>
 

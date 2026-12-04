@@ -6,6 +6,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   Button,
@@ -388,11 +389,11 @@ function OpenAdLayoutDialog({
           </ContextMenu>
         )}
 
-        <div className="flex justify-end pt-2">
+        <DialogFooter className="pt-2">
           <Button variant="outline" onClick={(): void => onOpenChange(false)}>
             닫기
           </Button>
-        </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

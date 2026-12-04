@@ -72,7 +72,7 @@ function IconCombo<T extends string>({
       <PopoverPrimitive.Trigger
         data-slot="icon-combo-trigger"
         className={cn(
-          "inline-flex size-7 items-center justify-center border border-input bg-background hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
+          "inline-flex size-6 items-center justify-center border border-input bg-background hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50",
           className,
         )}
         disabled={disabled}
@@ -99,7 +99,7 @@ function IconCombo<T extends string>({
                 <button
                   type="button"
                   className={cn(
-                    "flex items-center justify-center px-2 py-1.5 text-xs hover:bg-accent hover:text-accent-foreground transition-colors",
+                    "flex items-center justify-center px-1.5 py-1 text-xs hover:bg-accent hover:text-accent-foreground transition-colors",
                     value === null && "bg-accent text-accent-foreground",
                   )}
                   onClick={() => handleChange(null)}
@@ -114,7 +114,7 @@ function IconCombo<T extends string>({
                     key={option.value}
                     type="button"
                     className={cn(
-                      "flex items-center justify-center px-2 py-1.5 text-xs hover:bg-accent hover:text-accent-foreground transition-colors",
+                      "flex items-center justify-center px-1.5 py-1 text-xs hover:bg-accent hover:text-accent-foreground transition-colors",
                       isSelected && "bg-accent text-accent-foreground",
                     )}
                     onClick={() => handleChange(option.value)}
