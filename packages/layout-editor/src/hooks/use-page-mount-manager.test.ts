@@ -31,12 +31,14 @@ const createMockDoc = (): {
 const createMockEditManager = (): EventTarget & {
   focusedTextFrame: Element | null;
   focusedImage: Element | null;
+  selectedLayouts: Element[];
   scale: number;
 } => {
   const target = new EventTarget();
   return Object.assign(target, {
     focusedTextFrame: null as Element | null,
     focusedImage: null as Element | null,
+    selectedLayouts: [] as Element[],
     scale: 1,
   });
 };
@@ -102,7 +104,7 @@ const MINIMAL_DOC_DATA: DocumentData = {
   ],
 };
 
-describe('usePageMountManager — focusChange pin & revealFocusedFrameIntoView', () => {
+describe('usePageMountManager — focusChange revealFocusedFrameIntoView & no host pin', () => {
   let originalIO: typeof globalThis.IntersectionObserver;
 
   beforeEach(() => {
@@ -161,30 +163,25 @@ describe('usePageMountManager — focusChange pin & revealFocusedFrameIntoView',
     const pinSpy = vi.spyOn(mountManager, 'pin');
     const unpinSpy = vi.spyOn(mountManager, 'unpin');
 
-    // 1. 초기 포커스 (page-1, 화면 내) -> pin만 수행, scrollIntoView 미호출
+    // 1. 초기 포커스 (page-1, 화면 내) -> scrollIntoView 미호출, 호스트는 중복 pin 하지 않음
     act(() => {
       editManager.focusedTextFrame = p1Visible.textFrame;
       editManager.dispatchEvent(new Event('focusChange'));
     });
-    expect(pinSpy).toHaveBeenCalledWith('page-1');
     expect(p1Visible.scrollIntoView).not.toHaveBeenCalled();
 
-    // 2. 같은 페이지 내 다른 프레임 이동 -> pin/unpin/scrollIntoView 모두 미호출
+    // 2. 같은 페이지 내 다른 프레임 이동 -> scrollIntoView 미호출
     act(() => {
       editManager.focusedTextFrame = p1SecondVisible.textFrame;
       editManager.dispatchEvent(new Event('focusChange'));
     });
-    expect(pinSpy).toHaveBeenCalledTimes(1);
-    expect(unpinSpy).not.toHaveBeenCalled();
     expect(p1SecondVisible.scrollIntoView).not.toHaveBeenCalled();
 
-    // 3. 다른 페이지(page-2)로 이동했으나 부분 노출(top 450 < root.bottom 500) -> pin 교대, scrollIntoView 미호출
+    // 3. 다른 페이지(page-2)로 이동했으나 부분 노출(top 450 < root.bottom 500) -> scrollIntoView 미호출
     act(() => {
       editManager.focusedTextFrame = p2PartiallyVisible.textFrame;
       editManager.dispatchEvent(new Event('focusChange'));
     });
-    expect(unpinSpy).toHaveBeenCalledWith('page-1');
-    expect(pinSpy).toHaveBeenCalledWith('page-2');
     expect(p2PartiallyVisible.scrollIntoView).not.toHaveBeenCalled();
 
     // 4. 다른 페이지(page-1)로 이동 + 완전히 화면 밖(bottom -100 <= root.top 0) -> scrollIntoView 호출
@@ -192,19 +189,26 @@ describe('usePageMountManager — focusChange pin & revealFocusedFrameIntoView',
       editManager.focusedTextFrame = p3FullyOutside.textFrame;
       editManager.dispatchEvent(new Event('focusChange'));
     });
-    expect(unpinSpy).toHaveBeenCalledWith('page-2');
-    expect(pinSpy).toHaveBeenCalledWith('page-1');
     expect(p3FullyOutside.scrollIntoView).toHaveBeenCalledTimes(1);
     expect(p3FullyOutside.scrollIntoView).toHaveBeenCalledWith({
       block: 'nearest',
       inline: 'nearest',
     });
 
-    // 5. 포커스 해제(null) -> unpin만 수행, 예외 없음
+    // 5. 포커스 해제(null) -> 예외 없음
     act(() => {
       editManager.focusedTextFrame = null;
       editManager.dispatchEvent(new Event('focusChange'));
     });
-    expect(unpinSpy).toHaveBeenCalledWith('page-1');
+
+    // 6. 선택 변경 시에도 호스트는 중복 pin/unpin 및 scrollIntoView를 호출하지 않는다 (엔진이 pin 소유)
+    act(() => {
+      editManager.selectedLayouts = [p1Visible.frame, p2PartiallyVisible.frame];
+      editManager.dispatchEvent(new Event('layoutSelectionChange'));
+    });
+    expect(pinSpy).not.toHaveBeenCalled();
+    expect(unpinSpy).not.toHaveBeenCalled();
+    expect(p1Visible.scrollIntoView).not.toHaveBeenCalled();
+    expect(p2PartiallyVisible.scrollIntoView).not.toHaveBeenCalled();
   });
 });

@@ -62,7 +62,8 @@ auto 페이지를 explicit 페이지 사이에 삽입·드래그하거나, 역�
 | 연산 대상 | 데이터 배열 — park 여부 무관. data setter 생성 분기는 parked id를 건너뛰어 `element.data = next`가 parked 페이지를 부활시키지 않는다 |
 | 마운트 재수렴 | `setDocumentData` → `src/hooks/use-page-mount-manager.ts`의 `structureKey`/`spreadGroups` 재계산 → `setGroups` + `refresh` |
 | 신규 페이지 | `pendingFocusPageIdRef` effect가 새 페이지가 `focusPages`에 반영되면 `ensureSpreadMounted`(스프레드 원자 마운트) + `focusPage` + `revealPage` |
-| 포커스 노출 | `usePageMountManager`의 `focusChange` 리스너가 면을 `pin/unpin`하고, 면 교차 + 포커스 프레임이 스크롤 컨테이너와 세로로 전혀 겹치지 않는 경우(`revealFocusedFrameIntoView`)에만 `scrollIntoView({ block: 'nearest', inline: 'nearest' })`로 노출한다 |
+| 포커스 노출 | `usePageMountManager`의 `focusChange` 리스너가 면 교차 + 포커스 프레임이 스크롤 컨테이너와 세로로 전혀 겹치지 않는 경우(`revealFocusedFrameIntoView`)에만 `scrollIntoView({ block: 'nearest', inline: 'nearest' })`로 노출한다 |
+| 포커스·선택 면 유지 | 엔진(`LayoutDocumentElement`)이 `syncMountPins()`에서 포커스 면(`_syncFocusedPagePin`)·선택 레이아웃 면(`_syncSelectedLayoutPins`)을, `refreshThreadConnectors()`에서 스레드 연결선 인접 면(`_syncThreadConnectorPins`)을 `pin/unpin` 단일 소스로 관리한다 |
 
 ## 출력 모드 · bleed (다이얼로그 계약)
 

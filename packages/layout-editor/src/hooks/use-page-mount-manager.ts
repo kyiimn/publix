@@ -69,8 +69,10 @@ export type UsePageMountManagerResult = {
  *    시그니처가 변할 때만 `buildPageSpreadGroups`로 그룹을 재계산해
  *    `manager.setGroups()` + `manager.refresh()`한다. 타이핑 등 콘텐츠 편집에는
  *    재계산되지 않는다 (구조 시그니처 기준).
- * 3. **포커스 pin** — `focusChange`에서 포커스된 문단/이미지가 속한 페이지 id를
- *    pin/unpin한다 (IME 조합 상태 보호). 그룹 동료까지 유지되는 폐포는 매니저가 소유한다.
+ * 3. **포커스 노출** — `focusChange`에서 포커스된 문단/이미지가 면을 넘어 화면
+ *    밖으로 이동하면 `revealFocusedFrameIntoView`로 최소 스크롤 노출한다.
+ *    (포커스·선택·스레드 연결선 페이지 `pin/unpin`은 `LayoutDocumentElement`가
+ *    단일 소스로 소유한다.)
  * 4. **명령 표면** — {@link UsePageMountManagerResult.ensureSpreadMounted}로 원거리
  *    페이지 명령(reveal·면 설정·반전) 전에 스프레드 마운트를 보장한다.
  *
@@ -95,7 +97,7 @@ export const usePageMountManager = ({
   editManager,
 }: UsePageMountManagerOptions): UsePageMountManagerResult => {
   const managerRef = React.useRef<PageMountManager | null>(null);
-  const pinnedIdRef = React.useRef<string | null>(null);
+  const lastFocusedPageIdRef = React.useRef<string | null>(null);
 
   const pages = React.useMemo<PageListItem[]>(
     () => toPageListItems(pageData.pages),
@@ -143,26 +145,22 @@ export const usePageMountManager = ({
     manager.refresh();
   }, [spreadGroups, editManager]);
 
-  // (3) 포커스 pin — IME 조합 상태 보호 (pin 그룹 폐포는 매니저가 소유).
+  // (3) 포커스 노출 — 면을 넘어 화면 밖으로 이동한 포커스 프레임을 최소 스크롤로 노출한다.
+  //     (포커스/선택 페이지 pin/unpin은 LayoutDocumentElement가 단일 소스로 소유한다.)
   React.useEffect(() => {
     if (editManager === null) return;
     const handleFocusChange = (): void => {
-      const manager = managerRef.current;
       const source: Element | null = editManager.focusedTextFrame ?? editManager.focusedImage;
       const pageId = source?.closest('x-layout-page')?.id ?? null;
-      const crossedPages = pageId !== null && pageId !== pinnedIdRef.current;
-      if (pinnedIdRef.current === pageId) return;
-      if (pinnedIdRef.current !== null) manager?.unpin(pinnedIdRef.current);
-      if (pageId !== null) manager?.pin(pageId);
-      pinnedIdRef.current = pageId;
+      const crossedPages = pageId !== null && pageId !== lastFocusedPageIdRef.current;
+      if (lastFocusedPageIdRef.current === pageId) return;
+      lastFocusedPageIdRef.current = pageId;
       if (crossedPages) revealFocusedFrameIntoView(source, scrollRef.current);
     };
     editManager.addEventListener('focusChange', handleFocusChange);
     return () => {
       editManager.removeEventListener('focusChange', handleFocusChange);
-      const manager = managerRef.current;
-      if (pinnedIdRef.current !== null) manager?.unpin(pinnedIdRef.current);
-      pinnedIdRef.current = null;
+      lastFocusedPageIdRef.current = null;
     };
   }, [editManager]);
 
