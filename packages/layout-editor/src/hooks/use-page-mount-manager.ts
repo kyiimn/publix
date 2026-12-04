@@ -10,6 +10,32 @@ import type { DocumentData, EditManager, LayoutDocumentElement } from 'layout-el
 /** 마운트 윈도우 — 가시 스프레드 앞뒤로 유지할 스프레드 수. */
 const MOUNT_WINDOW_SPREADS = 1;
 
+/**
+ * 포커스가 면을 넘어 이동했을 때, 포커스 프레임이 스크롤 컨테이너와 세로로 전혀
+ * 겹치지 않는 경우에만 최소 스크롤로 화면에 노출한다.
+ *
+ * 부분 노출 프레임은 건드리지 않는다(기존 클릭·타이핑 UX 보존 — `scrollIntoView`
+ * 'nearest'가 전체 노출을 시도해 부분 스크롤이 일어나는 사고를 게이트로 차단).
+ * 커서가 완전히 화면 밖인 상태를 방치하면 "빈 프레임 클릭 후 아무 변화 없음"
+ * UX가 되므로 마운트(ensureMounted)·점프(ThreadStatusChip) 선례와 동일하게
+ * 호스트가 노출을 소유한다.
+ *
+ * @param source - 포커스된 문단/이미지 요소 (null이면 no-op)
+ * @param root - 스크롤 컨테이너 요소 (null이면 no-op)
+ * @returns void
+ * @throws 없음
+ */
+const revealFocusedFrameIntoView = (source: Element | null, root: HTMLElement | null): void => {
+  const frame = source?.closest('x-layout-frame') ?? source;
+  if (!frame || !root) return;
+  const rootRect = root.getBoundingClientRect();
+  const frameRect = frame.getBoundingClientRect();
+  if (rootRect.height === 0 || frameRect.height === 0) return;
+  const fullyOutside = frameRect.bottom <= rootRect.top || frameRect.top >= rootRect.bottom;
+  if (!fullyOutside) return;
+  frame.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+};
+
 export type UsePageMountManagerOptions = {
   /** 문서 요소 ref (LayoutEditor의 layoutPageRef). */
   documentRef: React.RefObject<LayoutDocumentElement | null>;
@@ -124,10 +150,12 @@ export const usePageMountManager = ({
       const manager = managerRef.current;
       const source: Element | null = editManager.focusedTextFrame ?? editManager.focusedImage;
       const pageId = source?.closest('x-layout-page')?.id ?? null;
+      const crossedPages = pageId !== null && pageId !== pinnedIdRef.current;
       if (pinnedIdRef.current === pageId) return;
       if (pinnedIdRef.current !== null) manager?.unpin(pinnedIdRef.current);
       if (pageId !== null) manager?.pin(pageId);
       pinnedIdRef.current = pageId;
+      if (crossedPages) revealFocusedFrameIntoView(source, scrollRef.current);
     };
     editManager.addEventListener('focusChange', handleFocusChange);
     return () => {
