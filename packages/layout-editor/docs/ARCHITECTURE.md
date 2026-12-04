@@ -4,7 +4,7 @@
 **소비 방식:** TS 소스 직소비 (`main: ./src/index.ts`, 빌드 단계 없음) — `@publix/ui`·`@publix/dto` 방식 준용
 **호스트:** 신문 `apps/cts/layout` (현행) · 추후 DTP 앱 — 피처 구성(`FEATURES.md`)·패널 조립(`PANEL_REGISTRY.md`)으로 호스트별 차이화
 
-관련 문서: [`HOST_INTEGRATION.md`](./HOST_INTEGRATION.md) (호스트 통합 계약) · [`PANEL_REGISTRY.md`](./PANEL_REGISTRY.md) (사이드바 패널) · [`FEATURES.md`](./FEATURES.md) (피처 구성) · [`STYLE_AND_COLOR_EDITING.md`](./STYLE_AND_COLOR_EDITING.md) (인앱 스타일·색상 편집) · [`THREAD_EDITING.md`](./THREAD_EDITING.md) · [`LOCKUP.md`](./LOCKUP.md) · [`FRAME_TREE_PANEL.md`](./FRAME_TREE_PANEL.md) · [`PAGE_MANAGEMENT.md`](./PAGE_MANAGEMENT.md) · [`AGENT_SESSION.md`](./AGENT_SESSION.md)
+관련 문서: [`HOST_INTEGRATION.md`](./HOST_INTEGRATION.md) (호스트 통합 계약) · [`PANEL_REGISTRY.md`](./PANEL_REGISTRY.md) (사이드바 패널) · [`FEATURES.md`](./FEATURES.md) (피처 구성) · [`STYLE_AND_COLOR_EDITING.md`](./STYLE_AND_COLOR_EDITING.md) (인앱 스타일·색상 편집) · [`FRAME_PROPERTIES.md`](./FRAME_PROPERTIES.md) (프레임 속성 편집) · [`THREAD_EDITING.md`](./THREAD_EDITING.md) · [`LOCKUP.md`](./LOCKUP.md) · [`FRAME_TREE_PANEL.md`](./FRAME_TREE_PANEL.md) · [`PAGE_MANAGEMENT.md`](./PAGE_MANAGEMENT.md) · [`AGENT_SESSION.md`](./AGENT_SESSION.md)
 
 ---
 
@@ -94,14 +94,14 @@ packages/layout-editor/
     │   ├── layout-editor.tsx     # 메인 편집기 (루트)
     │   ├── toolbar/              # editor-ribbon, editor-mode-toolbar, zoom-bar, thread-status-chip, editor-shortcut-data
     │   ├── context-menu/         # context-menu, editor-context-menu
-    │   ├── text-style/           # text-style, text-style-panel, text-style-briefing
+    │   ├── text-style/           # text-style, named-style-selector, text-style-category-editor, text-style-preview-box, use-style-draft-state, sections/, text-style-briefing
     │   ├── pattern/              # pattern-preview, element-pattern-dialog, style-pattern-dialog
     │   ├── page/                 # page-focus, page-edit-ops
     │   ├── features/             # features.ts + features-context.tsx (피처 구성)
     │   ├── panel/                # panel-registry.ts + panels-state-context.tsx (패널 레지스트리)
-    │   ├── frame/                # frame-position, frame-role, column-setting(+panel), paper-size, table-border-utils
+    │   ├── frame/                # frame-style, use-frame-draft-state, frame-style-category-editor, sections/, frame-position, frame-role, column-setting(+panel), paper-size, table-border-utils
     │   ├── util/                 # layout-editor-utils, mutation-batch
-    │   ├── pane/                 # editor-sidebar(셸), page-pane, frame-tree-*, place-gun-panel, sidebar-resizer
+    │   ├── pane/                 # editor-sidebar(셸), page-pane, frame-tree-*, frame-style-inspector-pane, text-style-inspector-pane, preflight-pane, place-gun-panel, sidebar-resizer
     │   ├── dialog/               # 각종 다이얼로그 (구 popover) + agent-approval/shortcut-help/table-insert
     │   └── ribbon/               # 리본 그룹
     ├── hooks/                    # use-*.ts, build-role-menu-items.ts

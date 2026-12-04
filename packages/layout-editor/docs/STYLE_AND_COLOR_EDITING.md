@@ -207,45 +207,9 @@ type RedefineStylePayload = {
 
 ---
 
-## 12. 프레임 스타일 다이얼로그 — 도형(shape)
+## 12. 프레임 속성(도형·직선·테두리·배경·레이어) 편집
 
-`frame-style-dialog.tsx`의 도형 셀렉트는 `FrameData.shape`(`'rect' | 'ellipse'`)를
-편집한다.
-
-- 옵션: `사각형`(`'rect'`) / `타원`(`'ellipse'`). 기본 `사각형`.
-- 패치 방출: `handleConfirm`이 `localFrameStyle.shape`와 기존 값을 비교해
-  `'rect'`/`'ellipse'` 센티널을 그대로 실어 보낸다. 명시적 `undefined` 할당은 하지
-  않는다 — 적용 경계(`applyPopoverFrameStyle`의 `case 'shape'`)가 `'rect'`를
-  `undefined`로 변환하고 엔진/DOM 정규화가 키 소거로 수렴시킨다.
-- **상호 배타**: 타원 선택 시 4모서리 반경 입력이 비활성화된다(값은 보존 —
-  사각형 복귀 시 복원). 타원에서는 `borderRadius`가 소비되지 않는다(shape 우선).
-- 리본(`frame-ribbon-group.tsx`)에도 사각형↔타원 토글 버튼이 있다.
-
-기하·직렬화·오버랩 계약은 `packages/layout-element/docs/ENGINE.md` §22를 참조한다.
-
----
-
-## 13. 프레임 스타일 다이얼로그 — 직선(`shape: 'line'`)
-
-`shape === 'line'` 프레임을 편집하면 테두리(4면)·배경·모서리 둥글기·안쪽 여백 섹션을
-숨기고 **선 스타일 + 화살표** 섹션을 표시한다.
-
-- **선 스타일 7개 평탄화 필드**: 선 굵기(`strokeWidth`, 0.05~50mm), 선 색상
-  (`strokeColor`, CMYK 스와치), 선 모양(`strokeStyle` — 실선/점선/파선/일점쇄선/이중선),
-  선 끝(`lineCap` — 평평/둥글게/사각), 시작·끝 화살표(`startArrow`/`endArrow`, 8종),
-  화살표 크기(`arrowScale`, 50~300%).
-- **리본**: `frame-ribbon-group.tsx`는 선택이 모두 `shape === 'line'`일 때 기존
-  `테두리`/`배경`/`안쪽 여백` 대신 **선 + 화살표** 그룹(`line-ribbon-controls.tsx`)을
-  렌더링한다. 위치/크기/회전 그룹은 `X`·`Y`·`길이(W)`·`각도(rotation)`를 노출하되
-  `H`(높이)는 `strokeWidth`에 종속되므로 숨긴다. 양끝 반전 버튼이 `startArrow ↔ endArrow`를
-  스왑한다.
-- **적용**: `applyPopoverFrameStyle`가 `frame.lineStyle = { ...frame.lineStyle, ...patch }`로
-  부분 병합하며, 중심선 고정 보정은 `lineStyle` setter가 자동 처리한다.
-- **다중 선택**: `computeSelectionFrameStyle`이 `resolveLineStyle(frame.lineStyle)`에서 7개
-  필드를 평탄화 추출해 불일치(indeterminate) 상태를 표현한다.
-
-기하·직렬화·화살표 단일 수학 계약은 `packages/layout-element/docs/ENGINE.md` §23을
-참조한다.
+프레임/객체 속성 편집은 별도 문서 [`FRAME_PROPERTIES.md`](./FRAME_PROPERTIES.md)로 이동했다 — `FrameStyleCategoryEditor` + `FrameStyleInspectorPane`(`'속성'` 탭) + 원자 섹션 6종. 도형(`rect`/`ellipse`) 상호배타·직선(`shape: 'line'`) 7필드 행동 계약은 그 문서 §9를 참조한다.
 
 ---
 
@@ -281,9 +245,75 @@ type RedefineStylePayload = {
 
 ## 15. InDesign 스타일 옵션 UI (`TextStyleCategoryEditor`) 및 페이지/마스터/어드민 `styleName`
 
-구 3열 평탄화 `TextStylePanel` 대신 InDesign Style Options 구조로 개편된 단일 공용 편집기(`docs/TEXT_STYLE_INDESIGN_UI_PLAN.md` 참조):
+> 구 `docs/TEXT_STYLE_INDESIGN_UI_PLAN.md`(설계·작업 계획)와 `docs/TEXT_STYLE_DIALOG_HARMONY_PLAN.md`(시각·배치 정합화)는 구현·검증 완료 후 이 섹션 및 §16으로 흡수·제거되었다.
 
-- **좌측 카테고리 + 우측 단일 폼(`TextStyleCategoryEditor`)**: `기본 문자 서식`(글꼴·굵기·기울기·크기·색상 — 합성 굵기/기울기 유지, 별도 폰트 변형 파일 관리 제외), `고급 문자 서식`(자간·장평·어간), `장식선·외곽선`, `들여쓰기·간격`, `글머리·번호`, `조판·금칙처리`. 문자 스타일 모드(`mode="character"`)에서는 문단 카테고리 3종을 숨긴다.
-- **상단 명명 스타일 선택기(`NamedStyleSelector`)**: 리본(`TextStyleRibbonGroup`), 상시 스타일 인스펙터 패널(`TextStyleInspectorPane`, 사이드바 `'style'` 탭), 다이얼로그(`TextStyleDialog`, `PageSettingDialog`, `PageAddDialog`, `DocumentSpecDialog`, `MasterPageDialog`, 어드민 `PageStructDialog`)가 단일 4상태(`없음`/`참조(+)`/`혼합`/`dangling`) 선택기와 `...` 액션 메뉴를 공유한다.
-- **페이지·문서·마스터·지면구조 기본 `styleName`**: `PageData.styleName`과 `DocumentData.styleName`을 엔진(`page-engine.ts`·`document-engine.ts`·`master-ops.ts`)이 상속 체인(`docDefaults.styleName` → `docDefaults.*` → `page.styleName` → `page.*`)으로 해석한다.
-- **어드민 통합**: `TextStylePresetEditor`가 `TextStyleCategoryEditor` + `TextStylePreviewBox` + `basedOn`/`nextStyle`을 사용하며, `PageStructDialog`도 `useStyleDraftState` + `TextStyleCategoryEditor` + `NamedStyleSelector`로 통합되었다.
+구 3열 평탄화 `TextStylePanel` 대신 InDesign Style Options 구조의 단일 공용 편집기로 개편했다. 공용 원자 컨트롤은 `packages/layout-editor/src/components/text-style/` 아래에 모여 있다:
+
+- **`useStyleDraftState`** (`use-style-draft-state.ts`): `{ textStyle, paragraphStyle, styleName }` 상태와 `patchTextStyle`/`patchParagraphStyle`/`setStyleName`/`clearOverrides`/`reset(initial)`를 제공한다. `PageSettingDialog`·`PageStructDialog` 등의 25개 개별 `useState` 보일러플레이트를 대체한다.
+- **`TextStylePreviewBox`** (`text-style-preview-box.tsx`): `60×120mm` 실시간 미리보기 문서 빌드 + `LayoutProvider` + `ReadyLayoutDocument` 렌더링. `namedStyleName`·문서 `styles`를 넘기면 명명 스타일 해석값 + 로컬 오버라이드를 반영해 즉시 렌더링한다.
+
+### 15.1 `TextStyleCategoryEditor` — 좌측 카테고리 + 우측 단일 폼
+
+6개 카테고리(`TextStyleCategoryId`: `basic`/`advanced`/`decoration`/`spacing`/`list`/`composition`)를 좌측 고정 사이드 내비게이션(`w-36 shrink-0 border-r`) + 우측 단일 카테고리 폼(`flex-1 min-w-0`)으로 렌더한다:
+
+| 카테고리 | 범위 | 필드 |
+| --- | --- | --- |
+| `기본 문자 서식` | text | 글꼴(`fontFamily`) · 굵기(`fontWeight`, 합성) · 기울임(`fontStyle`, 합성) · 크기(`fontSize`) · 색상(`color` CMYK) |
+| `고급 문자 서식` | text | 자간(`letterSpacing`) · 장평(`widthRatio`) · 어간(`spaceRatio`) |
+| `장식선·외곽선` | text | 밑줄(`underline`)·취소선(`breakline`)·외곽선(`outline`) + 각 색상(켜짐/`> 0`일 때만 노출) |
+| `들여쓰기·간격` | paragraph | 가로/세로 정렬 · 행간(`lineGap`+`lineGapMode`) · 좌/우/첫 줄 들여쓰기 · 문단 앞/뒤 간격 |
+| `글머리·번호` | paragraph | `listStyle`(목록 유형·계층·시작 번호·마커 정렬/간격 — `features.lists !== false`일 때만) |
+| `조판·금칙처리` | paragraph | 행두걸침 · 행말걸침 · 워드랩 |
+
+- **문자 전용 모드(`mode="character"`)**: `spacing`/`list`/`composition` 카테고리를 좌측 목록에서 완전히 제거한다(비활성 회색 방치가 아님).
+- **변경 배지 & 초기화(`allowUnset`)**: 각 카테고리 버튼 우측에 정의된 속성 수 배지, 카테고리 상단 `"이 영역 초기화"` 및 개별 필드 `"해제(undefined)"` — 명명 스타일 정의·다중 선택·어드민 프리셋에서 상속(`undefined`) 복원이 명확하다.
+- **상속 힌트**: `inheritedTextStyle`/`inheritedParagraphStyle`(명명 스타일 `basedOn`·페이지 상속) 전달 시 미설정 필드 placeholder로 상속값을 흐리게 안내, 실제 오버라이드 필드는 강조한다.
+- **합성 굵기·기울임 유지**: 폰트 패밀리 하위 변형 파일 피커는 제외(패밀리당 단일 TTF, `fontWeight` 400~900·`fontStyle` normal/italic 합성 속성 그대로).
+
+### 15.2 `NamedStyleSelector` — 4상태 명명 스타일 선택기
+
+리본(`TextStyleRibbonGroup`)·상시 스타일 인스펙터 패널(`TextStyleInspectorPane`)·다이얼로그(`TextStyleDialog`·`PageSettingDialog`·`PageAddDialog`·`DocumentSpecDialog`·`MasterPageDialog`·어드민 `PageStructDialog`)가 단일 4상태 모델(`A` 비활성 / `B` `[스타일없음]` / `C` 참조+오버라이드 `+` / `D` 혼합 / `D′` dangling `⚠ (찾을 수 없음)`)과 `...` 액션 메뉴(`오버라이드 지우기`/`현재 서식으로 스타일 재정의`/`다음 스타일과 함께 적용`/`스타일 관리`/`색상 관리`)를 공유한다. `SelectValue`에는 반드시 라벨을 렌더링한다(`RULES.md#select`).
+
+### 15.3 `TextStyleInspectorPane` — 사이드바 `'style'` 상시 패널
+
+- 상단 고정 `NamedStyleSelector` 2개(문단 `styleName` + 문자 `characterStyleName`, 각 `+` 오버라이드 시 `Clear`/`Redefine` 원클릭).
+- 접이식 `Collapsible` 아코디언 3개: `문자`(핵심 5항목 + `고급/장식 옵션` 토글) · `문단`(정렬·행간 + `들여쓰기·간격/조판` 토글) · `목록`(`features.lists !== false`).
+- 선택 없음 상태 안내 + 문서 명명 스타일 관리 바로가기. 아코디언/토글 상태는 `useEditorPanelState('style')`로 지속화된다.
+
+### 15.4 페이지·문서·마스터·지면구조 기본 `styleName`
+
+- `PageData.styleName`과 `DocumentData.styleName`을 엔진(`page-engine.ts`·`document-engine.ts`·`master-ops.ts`)이 상속 체인(`docDefaults.styleName` → `docDefaults.*` → `page.styleName` → `page.*`)으로 해석한다(`packages/layout-element/docs/NAMED_STYLE.md`).
+- `PageSettingDialog`·`PageAddDialog`·`DocumentSpecDialog`·`MasterPageDialog`의 스타일 탭은 모두 `useStyleDraftState` + `TextStyleCategoryEditor` + `NamedStyleSelector` + `TextStylePreviewBox`로 통합되었다(`PAGE_MANAGEMENT.md` "페이지·문서 기본 스타일").
+
+### 15.5 어드민 통합
+
+- `TextStylePresetEditor`가 `TextStyleCategoryEditor` + `TextStylePreviewBox` + `basedOn`/`nextStyle`을 사용하며, 구 `entries` 3단 모달을 제거했다.
+- `PageStructDialog`도 `useStyleDraftState` + `TextStyleCategoryEditor` + `NamedStyleSelector`(매체 기본 문단 스타일 `styleName`)로 통합되었다.
+
+---
+
+## 16. 텍스트 스타일 UI · 다이얼로그 시각/배치 정합 규격
+
+`TextStyleCategoryEditor`·`TextStylePreviewBox` 및 이를 품는 다이얼로그(`PageAddDialog`·`PageSettingDialog`·`MasterPageDialog`·`DocumentSpecDialog`)의 다른 탭(`기본 설정`·`단 설정`)과의 시각·구조 정합 규격이다. 기준은 `@publix/ui`의 `DialogContent` 표면(`bg-popover`)·탭/버튼의 각진 모서리(`rounded-none`)다.
+
+### 16.1 표면·모서리·여백 통일
+
+| 대상 | 규격 |
+| --- | --- |
+| `TextStyleCategoryEditor` 카테고리 패널 | `flex flex-1 border border-border rounded-none overflow-hidden min-h-60` — `bg-background`(`#282828`) 제거(다이얼로그 `bg-popover` 표면을 그대로 따름). `flex-1`로 부모 높이에 확장 가능 |
+| `TextStyleCategoryEditor` `headerSlot` 래퍼 | `<div>{headerSlot}</div>` — 구 `border-b pb-2.5` 제거(카테고리 패널 상단 `border`와 이중 경계선 방지) |
+| 카테고리 버튼·필드 카운트 배지 | `rounded` → `rounded-none` (오류 인디케이터 점 `size-1.5 rounded-full`은 유지) |
+| 좌측 `<nav>` | `w-36 shrink-0 border-r border-border bg-muted/30` (은은한 영역 구분) |
+| `TextStylePreviewBox`·`PageAddPreview` | `rounded` → `rounded-none` (`rounded-none border bg-muted/50 p-3`) |
+| `NamedStyleDialog` 좌측 목록·아이템 | `rounded-md`/`rounded` → `rounded-none` |
+| `PageStructDialog` 빈 미리보기 박스 | `rounded` → `rounded-none` |
+
+### 16.2 다이얼로그 미리보기 레이아웃 통일
+
+- `PageSettingDialog`·`DocumentSpecDialog`의 `텍스트 스타일` 탭 우측은 `단 설정`/`규격` 탭과 동일한 구조 — `Label("미리보기")` + `TextStylePreviewBox` 래퍼(`data-testid="page-setting-text-preview"` / `page-dialog-text-preview`).
+- `PageSettingDialog`는 높이를 `COLUMN_PREVIEW_HEIGHT`(= 500) 상수를 재사용해 `style={{ minHeight: \`${COLUMN_PREVIEW_HEIGHT}px\` }}`로 맞춘다(매직 넘버 금지 — `RULES.md#code-standards`).
+- `DocumentSpecDialog`는 `className="flex-1"`로 우측 영역을 채운다.
+
+### 16.3 그리드 비율
+
+`PageAddDialog`·`PageSettingDialog`·`MasterPageDialog`·`DocumentSpecDialog`에서 `텍스트 스타일` 탭만 `grid-cols-[3fr_2fr]`(다른 탭은 `grid-cols-[2fr_3fr]`)를 쓰는 것은 텍스트 스타일 폼 폭 확보를 위한 **의도된 사양**이며 유지한다.

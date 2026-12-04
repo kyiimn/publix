@@ -111,7 +111,7 @@ LayoutEditorProps.defaultSidebarTab?: string
 
 | 파일 | 케이스 |
 | --- | --- |
-| `src/components/panel/panel-registry.test.ts` | `BUILTIN_PANELS` — 키 `'page'`·`'frame'`·`'preflight'` 및 순서·라벨, 그 외 항목 없음 |
+| `src/components/panel/panel-registry.test.ts` | `BUILTIN_PANELS` — 키 `'page'`·`'frame'`·`'frame-props'`·`'style'`·`'preflight'` 및 순서·라벨, 그 외 항목 없음 |
 | `src/components/panel/panels-state-context.test.tsx` | 상태 격리(`setPanelState('a', v)` 후 `useEditorPanelState('b').state`는 `undefined`) · Provider 미공급 기본값 no-throw |
 | `src/lib/layout-session-client.test.ts` | resolver 주입(주입 함수 사용) · 미주입 시 place op 에러 프레임 강등 |
 | 앱 `components/panels/page-info-context.test.tsx` | `PageInfoProvider` 공급 값 그대로 반환 · 미공급 시 `undefined` |

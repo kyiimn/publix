@@ -151,7 +151,7 @@ Load only the relevant section anchor:
 | 재단 여백(bleed) · 출력 모드 | `packages/layout-element/docs/ENGINE.md` §18 · pdf-gen `extract-post-data.ts`/`render-pdf.ts` · layout-editor `PAGE_MANAGEMENT.md` §4.6 |
 | EditManager events          | `packages/layout-element/docs/EDITING_EVENTS.md` |
 | 지면 편집기 공유 패키지 (LayoutEditor) | `packages/layout-editor/AGENTS.md` — 패널 레지스트리(D-1)·피처 구성(D-7) 계약 |
-| LayoutEditor 아키텍처·호스트 계약·편집기 UI 설계 | `packages/layout-editor/docs/` — ARCHITECTURE · HOST_INTEGRATION · PANEL_REGISTRY · PREFLIGHT · FEATURES · THREAD_EDITING · LOCKUP · FRAME_TREE_PANEL · PAGE_MANAGEMENT · AGENT_SESSION |
+| LayoutEditor 아키텍처·호스트 계약·편집기 UI 설계 | `packages/layout-editor/docs/` — ARCHITECTURE · HOST_INTEGRATION · PANEL_REGISTRY · PREFLIGHT · FEATURES · STYLE_AND_COLOR_EDITING · FRAME_PROPERTIES · THREAD_EDITING · LOCKUP · FRAME_TREE_PANEL · PAGE_MANAGEMENT · AGENT_SESSION |
 | Imaging (clip path, mask, color) | `packages/imaging/src/` |
 | UI components (shadcn/ui, data-table) | `packages/ui/src/` — import from `@publix/ui` |
 | DB schema            | `packages/cts/db/prisma/schema.prisma`       |
