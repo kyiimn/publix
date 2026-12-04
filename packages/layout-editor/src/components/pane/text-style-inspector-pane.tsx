@@ -140,7 +140,7 @@ export const TextStyleInspectorPane = ({
 
   return (
     <TooltipProvider>
-      <div className="flex h-full flex-col overflow-hidden bg-background" data-testid="text-style-inspector-pane">
+      <div className="flex h-full flex-col overflow-hidden" data-testid="text-style-inspector-pane">
         {/* 고정 상단: 명명 스타일 카드 */}
         <div className="shrink-0 border-b bg-muted/20 p-2.5 flex flex-col gap-2">
           <div className="flex items-center justify-between">

@@ -279,7 +279,7 @@ export const PreflightPane = ({
   return (
     <div
       data-testid="preflight-pane"
-      className="flex h-full flex-col overflow-hidden bg-background text-xs select-none"
+      className="flex h-full flex-col overflow-hidden text-xs select-none"
     >
       {/* 상단 헤더: 프로파일 선택 & 검사 실행 */}
       <div className="flex flex-col gap-2 border-b px-3 py-2.5">

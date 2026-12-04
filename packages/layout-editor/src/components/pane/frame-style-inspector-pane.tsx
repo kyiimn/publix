@@ -99,7 +99,7 @@ export const FrameStyleInspectorPane = ({
 
   return (
     <TooltipProvider>
-      <div className="flex h-full flex-col overflow-hidden bg-background" data-testid="frame-style-inspector-pane">
+      <div className="flex h-full flex-col overflow-hidden" data-testid="frame-style-inspector-pane">
         {/* 고정 상단: 선택 요약 */}
         <div className="shrink-0 border-b bg-muted/20 p-2.5 flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">

@@ -560,68 +560,70 @@ export const FrameTreePane = ({
   }, [visibleRows, focusRowFrameId, handleSelect]);
 
   return (
-    <div className="flex h-full flex-col">
-      <div
-        role="presentation"
-        className="grid h-6 shrink-0 items-stretch divide-x divide-border border-b border-b-border bg-muted text-[10px] font-medium text-muted-foreground"
-        style={{ gridTemplateColumns: FRAME_TREE_GRID_TEMPLATE }}
-      >
-        {FRAME_TREE_COLUMNS.map((column) => (
-          <span
-            key={column.key}
-            className={cn('flex items-center', column.key === 'label' ? 'pl-1' : 'justify-center')}
-          >
-            {column.label}
-          </span>
-        ))}
-      </div>
-      <div
-        role="tree"
-        aria-label="프레임 트리"
-        tabIndex={-1}
-        onKeyDown={handleKeyDown}
-        className={cn('min-h-0 flex-1 select-none overflow-y-auto', dragState !== null && 'cursor-grabbing')}
-      >
-        {activePageId === null ? (
-          <p className="px-3 py-2 text-xs text-muted-foreground">포커스된 면이 없습니다.</p>
-        ) : visibleRows.length === 0 ? (
-          <p className="px-3 py-2 text-xs text-muted-foreground">프레임이 없습니다.</p>
-        ) : (
-          visibleRows.map((row) => (
-            <FrameTreeRow
-              key={`${row.node.kind}:${row.node.frameId}`}
-              node={row.node}
-              depth={row.depth}
-              expanded={isTreeNodeExpanded(row.node, expandedMap)}
-              selected={isRowSelected(row.node, selectedIds)}
-              flashing={flashIds.has(row.node.frameId)}
-              dropIndicator={dropHit !== null && dropHit.rowFrameId === row.node.frameId ? dropHit.visual : null}
-              tabbable={row.node.frameId === (focusRowFrameId ?? visibleRows[0]?.node.frameId ?? null)}
-              onToggle={handleToggle}
-              onSelect={handleSelect}
-              onDoubleClick={handleDoubleClick}
-              onDelete={handleDelete}
-              onToggleVisible={handleToggleVisible}
-              onToggleLock={handleToggleLock}
-              {...(onOverrideMasterFrame !== undefined && {
-                onOverrideMasterFrame: (node) => {
-                  if (activePageId && node.masterOriginId) {
-                    onOverrideMasterFrame(activePageId, node.masterOriginId);
-                  }
-                },
-              })}
-              {...(onDetachMasterFrame !== undefined && {
-                onDetachMasterFrame: (node) => {
-                  if (activePageId && node.frameId) {
-                    onDetachMasterFrame(activePageId, node.frameId);
-                  }
-                },
-              })}
-              onPointerDown={handlePointerDown}
-              registerRef={registerRef}
-            />
-          ))
-        )}
+    <div className="flex h-full flex-col p-2">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden border">
+        <div
+          role="presentation"
+          className="grid h-6 shrink-0 items-stretch divide-x divide-border border-b border-b-border bg-muted text-[10px] font-medium text-muted-foreground"
+          style={{ gridTemplateColumns: FRAME_TREE_GRID_TEMPLATE }}
+        >
+          {FRAME_TREE_COLUMNS.map((column) => (
+            <span
+              key={column.key}
+              className={cn('flex items-center', column.key === 'label' ? 'pl-1' : 'justify-center')}
+            >
+              {column.label}
+            </span>
+          ))}
+        </div>
+        <div
+          role="tree"
+          aria-label="프레임 트리"
+          tabIndex={-1}
+          onKeyDown={handleKeyDown}
+          className={cn('min-h-0 flex-1 select-none overflow-y-auto', dragState !== null && 'cursor-grabbing')}
+        >
+          {activePageId === null ? (
+            <p className="px-3 py-2 text-xs text-muted-foreground">포커스된 면이 없습니다.</p>
+          ) : visibleRows.length === 0 ? (
+            <p className="px-3 py-2 text-xs text-muted-foreground">프레임이 없습니다.</p>
+          ) : (
+            visibleRows.map((row) => (
+              <FrameTreeRow
+                key={`${row.node.kind}:${row.node.frameId}`}
+                node={row.node}
+                depth={row.depth}
+                expanded={isTreeNodeExpanded(row.node, expandedMap)}
+                selected={isRowSelected(row.node, selectedIds)}
+                flashing={flashIds.has(row.node.frameId)}
+                dropIndicator={dropHit !== null && dropHit.rowFrameId === row.node.frameId ? dropHit.visual : null}
+                tabbable={row.node.frameId === (focusRowFrameId ?? visibleRows[0]?.node.frameId ?? null)}
+                onToggle={handleToggle}
+                onSelect={handleSelect}
+                onDoubleClick={handleDoubleClick}
+                onDelete={handleDelete}
+                onToggleVisible={handleToggleVisible}
+                onToggleLock={handleToggleLock}
+                {...(onOverrideMasterFrame !== undefined && {
+                  onOverrideMasterFrame: (node) => {
+                    if (activePageId && node.masterOriginId) {
+                      onOverrideMasterFrame(activePageId, node.masterOriginId);
+                    }
+                  },
+                })}
+                {...(onDetachMasterFrame !== undefined && {
+                  onDetachMasterFrame: (node) => {
+                    if (activePageId && node.frameId) {
+                      onDetachMasterFrame(activePageId, node.frameId);
+                    }
+                  },
+                })}
+                onPointerDown={handlePointerDown}
+                registerRef={registerRef}
+              />
+            ))
+          )}
+        </div>
       </div>
     </div>
   );
