@@ -103,4 +103,5 @@ No build step — consumed as TypeScript source via `main: ./src/index.ts`.
 | 피처 구성 (LayoutEditorFeatures·게이팅) | `docs/FEATURES.md` |
 | 인앱 스타일·색상 편집 (document-wins·명명 스타일·CMYK 스와치·Clear/Redefine·TextStyleCategoryEditor) | `docs/STYLE_AND_COLOR_EDITING.md` |
 | 프레임 속성 편집 (FrameStyleCategoryEditor·6원자 섹션·frame-props 패널·도형/직선) | `docs/FRAME_PROPERTIES.md` |
+| 이미지 스타일 편집 (ImageStyleRibbonGroup·ImageStyleDialog·objectFit·반전 flipX/flipY·개별 회전 rotation) | `docs/IMAGE_STYLE_EDITING.md` |
 | 편집기 UI 설계 (스레딩·묶음·프레임트리·페이지관리·에이전트세션) | `docs/THREAD_EDITING.md` · `docs/LOCKUP.md` · `docs/FRAME_TREE_PANEL.md` · `docs/PAGE_MANAGEMENT.md` · `docs/AGENT_SESSION.md` |

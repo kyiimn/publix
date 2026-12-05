@@ -4,7 +4,7 @@
 **소비 방식:** TS 소스 직소비 (`main: ./src/index.ts`, 빌드 단계 없음) — `@publix/ui`·`@publix/dto` 방식 준용
 **호스트:** 신문 `apps/cts/layout` (현행) · 추후 DTP 앱 — 피처 구성(`FEATURES.md`)·패널 조립(`PANEL_REGISTRY.md`)으로 호스트별 차이화
 
-관련 문서: [`HOST_INTEGRATION.md`](./HOST_INTEGRATION.md) (호스트 통합 계약) · [`PANEL_REGISTRY.md`](./PANEL_REGISTRY.md) (사이드바 패널) · [`FEATURES.md`](./FEATURES.md) (피처 구성) · [`STYLE_AND_COLOR_EDITING.md`](./STYLE_AND_COLOR_EDITING.md) (인앱 스타일·색상 편집) · [`FRAME_PROPERTIES.md`](./FRAME_PROPERTIES.md) (프레임 속성 편집) · [`THREAD_EDITING.md`](./THREAD_EDITING.md) · [`LOCKUP.md`](./LOCKUP.md) · [`FRAME_TREE_PANEL.md`](./FRAME_TREE_PANEL.md) · [`PAGE_MANAGEMENT.md`](./PAGE_MANAGEMENT.md) · [`AGENT_SESSION.md`](./AGENT_SESSION.md)
+관련 문서: [`HOST_INTEGRATION.md`](./HOST_INTEGRATION.md) (호스트 통합 계약) · [`PANEL_REGISTRY.md`](./PANEL_REGISTRY.md) (사이드바 패널) · [`FEATURES.md`](./FEATURES.md) (피처 구성) · [`STYLE_AND_COLOR_EDITING.md`](./STYLE_AND_COLOR_EDITING.md) (인앱 스타일·색상 편집) · [`FRAME_PROPERTIES.md`](./FRAME_PROPERTIES.md) (프레임 속성 편집) · [`IMAGE_STYLE_EDITING.md`](./IMAGE_STYLE_EDITING.md) (이미지 스타일 편집) · [`THREAD_EDITING.md`](./THREAD_EDITING.md) · [`LOCKUP.md`](./LOCKUP.md) · [`FRAME_TREE_PANEL.md`](./FRAME_TREE_PANEL.md) · [`PAGE_MANAGEMENT.md`](./PAGE_MANAGEMENT.md) · [`AGENT_SESSION.md`](./AGENT_SESSION.md)
 
 ---
 
