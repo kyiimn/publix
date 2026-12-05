@@ -39,6 +39,7 @@ import {
   PageNumberSingleDialog,
   PageRemoveConfirm,
   MasterPageDialog,
+  FindReplaceDialog,
   type MasterPageDialogResult,
 } from './dialog';
 import type { DocumentSpec, PageAddSpec, PageAddDefaults, PageGeometrySpec, PageNumberSingleTarget } from './dialog';
@@ -135,6 +136,8 @@ import { useAlignActions } from '../hooks/use-align-actions';
 import { useEditorTableActions } from '../hooks/use-editor-table-actions';
 import { useEditorDialogHandlers } from '../hooks/use-editor-dialog-handlers';
 import { useEditorKeyboard } from '../hooks/use-editor-keyboard';
+import { useFindReplace } from '../hooks/use-find-replace';
+import type { FindReplaceSessionDeps } from '../lib/find-replace-session';
 import { useToolbarScrollCompensation } from '../hooks/use-toolbar-scroll-compensation';
 import {
   resolveEditState,
@@ -1208,6 +1211,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const {
     ensureSpreadMounted,
     ensureSpreadsMounted,
+    mountTarget,
   } = usePageMountManager({
     documentRef: layoutPageRef,
     scrollRef: previewScrollRef,
@@ -1285,6 +1289,56 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     },
     [ensureSpreadMounted, focusPage, revealPage, editManagerForProvider],
   );
+
+  const navigateToFindReplaceFrame = React.useCallback(
+    (pageId: string, frameId: string): void => {
+      ensureSpreadMounted(pageId);
+      focusPage(pageId);
+      const manager = editManagerRef.current;
+      if (manager) {
+        const selectedEl = selectPreflightIssueTarget(manager, frameId);
+        if (selectedEl) {
+          selectedEl.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+          return;
+        }
+      }
+      revealPage(pageId);
+    },
+    [ensureSpreadMounted, focusPage, revealPage],
+  );
+
+  const findReplaceEnabled = resolvedFeatures.findReplace && !isViewer;
+  // 언마운트 시 host ref가 먼저 null로 분리된 뒤 passive cleanup이 하이라이트를 지울 수
+  // 있으므로, 마지막으로 관측된 요소/매니저를 보존해 정리 경로가 null을 소비하지 않게 한다.
+  const lastFindReplaceDocElementRef = React.useRef<LayoutDocumentElement | null>(null);
+  const lastFindReplaceManagerRef = React.useRef<EditManager | null>(null);
+  if (layoutPageRef.current !== null) lastFindReplaceDocElementRef.current = layoutPageRef.current;
+  if (editManagerRef.current !== null) lastFindReplaceManagerRef.current = editManagerRef.current;
+  const findReplaceDeps = React.useMemo<FindReplaceSessionDeps>(
+    () => ({
+      get docElement() {
+        return (layoutPageRef.current ?? lastFindReplaceDocElementRef.current)!;
+      },
+      get manager() {
+        return (editManagerRef.current ?? lastFindReplaceManagerRef.current)!;
+      },
+      syncPageData: (): DocumentData => {
+        syncPageDataFromElement();
+        return documentDataRef.current;
+      },
+      pushSnapshot: (data, meta): void => {
+        const actor = meta?.actor === 'find-replace' ? 'find-replace' : 'user';
+        pushSnapshot(data, { actor, ...(meta?.label !== undefined && { label: meta.label }) });
+      },
+      navigateToFrame: navigateToFindReplaceFrame,
+      ensureMounted: (pageId: string): void => {
+        ensureSpreadMounted(pageId);
+      },
+      mountTarget,
+    }),
+    [syncPageDataFromElement, pushSnapshot, navigateToFindReplaceFrame, ensureSpreadMounted, mountTarget],
+  );
+  const findReplace = useFindReplace(findReplaceDeps, { enabled: findReplaceEnabled });
 
   React.useEffect(() => {
     activePageIdRef.current = activePageId;
@@ -2415,6 +2469,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     },
     isViewer,
     onTogglePreviewMode: handleTogglePreviewMode,
+    onOpenFindReplace: findReplaceEnabled ? findReplace.openFindReplace : undefined,
   });
 
   React.useEffect(() => {
@@ -3552,6 +3607,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 canCopy={toolbarMode === 'text-edit' || selectedLayouts.some((layout) => layout instanceof LayoutFrameElement)}
                 onCopy={handleCopy}
                 onPaste={handlePaste}
+                onOpenFindReplace={findReplaceEnabled ? findReplace.openFindReplace : undefined}
                 positionValue={selectionFrameStyle?.position ?? null}
                 onPositionChange={handlePositionChange}
                 selectedLayoutCount={selectedLayouts.length}
@@ -4383,6 +4439,17 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 selectionKey={editorContextMenu.dialogSnapshot.selectionKey}
               />
             )}
+            {!isViewer && resolvedFeatures.findReplace && (
+              <FindReplaceDialog
+                open={findReplace.open}
+                onOpenChange={(nextOpen) => {
+                  if (nextOpen) findReplace.openFindReplace();
+                  else findReplace.close();
+                }}
+                result={findReplace}
+              />
+            )}
+
             {!isViewer && resolvedFeatures.styleAndColorEditing && (
               <NamedStyleDialog
                 open={namedStyleDialogState.open}

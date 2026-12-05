@@ -41,6 +41,8 @@ type EditorRibbonProps = {
   canCopy: boolean;
   onCopy: () => void;
   onPaste: () => void;
+  /** 찾기/바꾸기 다이얼로그 열기 (홈 탭, findReplace 피처 시). */
+  onOpenFindReplace?: () => void;
   // 프레임 공통
   positionValue: FramePosition | null;
   onPositionChange: (position: FramePosition) => void;
@@ -143,7 +145,7 @@ const RIBBON_TABS: ReadonlyArray<{ value: RibbonTab; label: string }> = [
 const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
   function EditorRibbon(props: EditorRibbonProps, ref: React.ForwardedRef<HTMLDivElement>): React.ReactElement {
     const {
-      canUndo, canRedo, onUndo, onRedo, canCopy, onCopy, onPaste,
+      canUndo, canRedo, onUndo, onRedo, canCopy, onCopy, onPaste, onOpenFindReplace,
       positionValue, onPositionChange, selectedLayoutCount, onDeleteClick, onZIndexOrderChange, onFlipLayoutClick,
       lockupSelected, lockupMemberSelected, canCreateLockup, onCreateLockup, onDisbandLockup,
       frameStyle, onFrameStyleChange,
@@ -245,6 +247,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
                   canCopy={canCopy}
                   onCopy={onCopy}
                   onPaste={onPaste}
+                  onFindReplace={features.findReplace ? onOpenFindReplace : undefined}
                 />
               </RibbonGroup>
               <FrameRibbonGroup

@@ -13,3 +13,4 @@ export * from './master-page-dialog';
 export * from './named-style-dialog';
 export * from './cmyk-swatch-dialog';
 export * from './define-lists-dialog';
+export * from './find-replace-dialog';

@@ -10,6 +10,7 @@ import {
   KbdGroup,
 } from '@publix/ui';
 import { Undo2, Redo2, Copy, ClipboardPaste } from 'lucide-react';
+import { SearchIcon } from '../../icons';
 
 type EditRibbonGroupProps = {
   canUndo: boolean;
@@ -20,6 +21,8 @@ type EditRibbonGroupProps = {
   canCopy: boolean;
   onCopy: () => void;
   onPaste: () => void;
+  /** 찾기/바꾸기 다이얼로그 열기. 미지정 시 버튼 미렌더. */
+  onFindReplace?: () => void;
 };
 
 /**
@@ -54,6 +57,7 @@ const EditRibbonGroupImpl = ({
   canCopy,
   onCopy,
   onPaste,
+  onFindReplace,
 }: EditRibbonGroupProps): React.ReactElement => {
   return (
     <div className="flex items-center gap-1.5" role="group" aria-label="편집">
@@ -160,6 +164,34 @@ const EditRibbonGroupImpl = ({
             </TooltipContent>
           </Tooltip>
         </RibbonRow>
+        {onFindReplace && (
+          <RibbonRow>
+            <Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <RibbonButton
+                    {...props}
+                    onClick={onFindReplace}
+                    aria-label="찾기/바꾸기"
+                    className="h-[22px] w-full justify-start gap-1.5 px-1.5 text-xs"
+                  >
+                    <SearchIcon className="size-3.5 shrink-0" />
+                    <span>찾기/바꾸기</span>
+                  </RibbonButton>
+                )}
+              />
+              <TooltipContent>
+                <div className="flex items-center gap-1.5">
+                  <span>찾기/바꾸기</span>
+                  <KbdGroup>
+                    <Kbd>Ctrl</Kbd>
+                    <Kbd>F</Kbd>
+                  </KbdGroup>
+                </div>
+              </TooltipContent>
+            </Tooltip>
+          </RibbonRow>
+        )}
       </RibbonStack>
     </div>
   );

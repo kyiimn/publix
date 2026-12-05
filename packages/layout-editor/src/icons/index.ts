@@ -44,6 +44,7 @@ export * from './row-plus-bottom.icon';
 export * from './row-plus-top.icon';
 export * from './send-backward.icon';
 export * from './send-to-back.icon';
+export * from './search.icon';
 export * from './space-after.icon';
 export * from './space-before.icon';
 export * from './table-border-all.icon';
