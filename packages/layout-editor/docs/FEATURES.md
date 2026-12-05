@@ -1,6 +1,6 @@
 # @publix/layout-editor — 피처 구성 (Feature Configuration)
 
-패키지는 신문편집(`layout-ui`)과 추후 DTP 앱이 공유한다. 걸침프레임(cross-page span)·멀티 페이지·페이지 패널은 DTP용 기능이며, 호스트가 `features` prop으로 on/off 한다. **미전달 시 기본값은 전부 ON(현행 동작 유지)** — 프로파일 적용은 각 호스트의 명시적 결정이다.
+패키지는 신문편집(`layout-ui`)과 추후 DTP 앱이 공유한다. 멀티 페이지·걸침프레임(cross-page span)·재단 여백(bleed)·마스터 페이지·눈금자/가이드·정렬/분배·인앱 스타일/색상·직선 도구·목록·찾기/바꾸기 등 DTP성 기능을 호스트가 `features` prop으로 on/off 한다. **미전달 시 기본값은 전부 ON(현행 동작 유지)** — 프로파일 적용은 각 호스트의 명시적 결정이다.
 
 ---
 
@@ -15,20 +15,32 @@ export type LayoutEditorFeatures = {
   crossPageSpan?: boolean;
   /** 재단 여백(bleed) 편집 UI — 면설정/면추가 다이얼로그 bleed 섹션·미리보기 밴드. */
   bleed?: boolean;
+  /** 마스터 페이지(Parent Page) 및 동적 텍스트 변수 토큰 UI. */
+  masterPages?: boolean;
+  /** 드로잉 기본 position. `true`면 그냥 그리면 절대(mm)·Ctrl+그리면 정적, `false`면 그냥 정적(컬럼)·Ctrl+그리면 절대. 저장된 메타데이터가 없을 때의 호스트 기본값. */
+  absoluteInsertDefault?: boolean;
+  /** 눈금자·사용자 가이드선·스마트 가이드 UI 및 스냅 기능. */
+  rulersAndGuides?: boolean;
+  /** 객체 다중 정렬·균등 분배 UI (리본·컨텍스트 메뉴). */
+  alignAndDistribute?: boolean;
   /** 인앱 명명 스타일(문단/문자) 및 CMYK 색상 스와치 편집·Clear Overrides·Redefine Style UI ([`STYLE_AND_COLOR_EDITING.md`](./STYLE_AND_COLOR_EDITING.md)). */
   styleAndColorEditing?: boolean;
-  /** 글머리 기호·번호 매기기(목록) 문단 UI — `ListStyleEditor`(마커 유형·계층 번호·startAt·레벨·markerAlign·indentMm/gapMm·listName) 및 목록 정의 관리. */
+  /** 독립 직선(Line) 도구 (단축키 L, 선/화살표 속성 UI). */
+  lineTool?: boolean;
+  /** 글머리 기호·번호 매기기(다단계 계층형 목록) 문단 UI 및 목록 정의 관리. */
   lists?: boolean;
+  /** 문서 전체 찾기/바꾸기(Ctrl/Cmd+F) 다이얼로그·리본 진입점·단축키. */
+  findReplace?: boolean;
 };
 
-/** 신문편집 프로파일 — DTP용 페이지·걸침·bleed·스타일/색상 편집·목록 기능 OFF. */
-export const NEWSPAPER_PROFILE: LayoutEditorFeatures = { pages: false, crossPageSpan: false, bleed: false, styleAndColorEditing: false, lists: false };
+/** 신문편집 프로파일 — DTP성 기능(페이지·걸침·bleed·마스터·가이드·정렬·스타일/색상·직선·목록·찾기/바꾸기) OFF, 드로잉은 정적 기본. */
+export const NEWSPAPER_PROFILE: LayoutEditorFeatures = { pages: false, crossPageSpan: false, bleed: false, masterPages: false, absoluteInsertDefault: false, rulersAndGuides: false, alignAndDistribute: false, styleAndColorEditing: false, lineTool: false, lists: false, findReplace: false };
 
-/** DTP 프로파일 — 전체 기능 ON. */
-export const DTP_PROFILE: LayoutEditorFeatures = { pages: true, crossPageSpan: true, bleed: true, styleAndColorEditing: true, lists: true };
+/** DTP 프로파일 — 전체 기능 ON, 드로잉은 절대 기본. */
+export const DTP_PROFILE: LayoutEditorFeatures = { pages: true, crossPageSpan: true, bleed: true, masterPages: true, absoluteInsertDefault: true, rulersAndGuides: true, alignAndDistribute: true, styleAndColorEditing: true, lineTool: true, lists: true, findReplace: true };
 
-/** 기본값 — 현행 동작 유지(전부 ON). 호스트가 프로파일을 명시 전달할 때까지의 하위호환 기본값. */
-export const DEFAULT_FEATURES: LayoutEditorFeatures = { pages: true, crossPageSpan: true, bleed: true, styleAndColorEditing: true, lists: true };
+/** 기본값 — 현행 동작 유지(전부 ON, 드로잉 정적 기본). 호스트가 프로파일을 명시 전달할 때까지의 하위호환 기본값. */
+export const DEFAULT_FEATURES: LayoutEditorFeatures = { pages: true, crossPageSpan: true, bleed: true, masterPages: true, absoluteInsertDefault: false, rulersAndGuides: true, alignAndDistribute: true, styleAndColorEditing: true, lineTool: true, lists: true, findReplace: true };
 
 /** 수신 features를 기본값과 병합해 확정 피처 집합을 만든다 — 유일한 병합 지점. */
 export const resolveFeatures = (features?: LayoutEditorFeatures): Required<LayoutEditorFeatures> => ({
@@ -37,9 +49,11 @@ export const resolveFeatures = (features?: LayoutEditorFeatures): Required<Layou
 });
 ```
 
+프로파일 3종 요약: `NEWSPAPER_PROFILE`(DTP성 기능 OFF·정적 기본) / `DTP_PROFILE`(전체 ON·절대 기본) / `DEFAULT_FEATURES`(전체 ON·정적 기본 — 미전달 시 하위호환 기본). `absoluteInsertDefault`만 세 프로파일에서 값이 갈린다(신문=false, DTP=true, 기본=false).
+
 - `LayoutEditorProps.features?: LayoutEditorFeatures` — `LayoutEditor`가 `resolveFeatures(features)`를 **1회만 호출**해 결과를 `FeaturesProvider`로 하부 트리에 공급한다.
 - 하부 컴포넌트는 `useEditorFeatures(): Required<LayoutEditorFeatures>`(`features-context.tsx`)로 읽는다. Provider 밖 소비 시 throw하지 않고 기본값을 반환한다.
-- 부분 지정은 **지정된 필드만 오버라이드**한다: `resolveFeatures({ pages: false })` → `{ pages: false, crossPageSpan: true }`.
+- 부분 지정은 **지정된 필드만 오버라이드**한다: `resolveFeatures({ pages: false })` → `pages: false`만 바뀌고 나머지 필드는 `DEFAULT_FEATURES` 값을 따른다.
 
 ## 2. 엔진 플래그 연결
 
@@ -53,9 +67,14 @@ export const resolveFeatures = (features?: LayoutEditorFeatures): Required<Layou
 | `pages` | 면 추가·제거·순서변경·면번호 진입 UI(리본/컨텍스트 메뉴 버튼) | 해당 상태를 여는 **버튼/메뉴 아이템**만 비노출(다이얼로그 컴포넌트는 잔류) |
 | `crossPageSpan` | 걸침 생성/편집 진입 UI(컨텍스트 메뉴·리본) | 엔진 플래그를 안 읽는 진입 UI만 개별 게이팅 |
 | `bleed` | 면설정/면추가 다이얼로그 bleed 섹션 | `features.bleed === false`면 섹션 비노출. **데이터는 게이트하지 않는다** — 이미 기록된 bleed의 렌더·가이드·인쇄는 그대로 동작 |
+| `masterPages` | 마스터 리본 탭·마스터 페이지/동적 변수 진입 UI | `features.masterPages === false`면 진입점 비노출. 이미 정의된 마스터·변수 데이터의 렌더·인쇄는 유지 |
+| `absoluteInsertDefault` | 드로잉 기본 position 결정 | 진입점 비노출이 아니라 **기본값** — 저장된 메타데이터가 없을 때 `true`면 절대(mm)·`false`면 정적(컬럼) 기본. 저장된 값이 있으면 그 값이 우선 |
+| `rulersAndGuides` | 눈금자·사용자 가이드선·스마트 가이드 UI 및 스냅 | `features.rulersAndGuides === false`면 눈금자/가이드/스냅 진입점 비노출. 이미 기록된 가이드 데이터의 렌더는 유지 |
+| `alignAndDistribute` | 리본/컨텍스트 메뉴 정렬·분배 진입점 | `features.alignAndDistribute === false`면 진입점 비노출. 엔진 정렬/분배 API·기존 배치 데이터는 유지 ([`ENGINE.md`](../../layout-element/docs/ENGINE.md) §21) |
 | `styleAndColorEditing` | 리본 문단/문자 스타일 관리·Clear Overrides·Redefine Style·색상 관리 진입점 및 인앱 다이얼로그 | `features.styleAndColorEditing === false`면 진입점 전부 비노출(운영 CTS 리본 UI 동일 유지). 호스트는 개발 모드(`import.meta.env.DEV`)에서만 활성화 |
 | `lists` | 문단 영역 목록 컨트롤(글머리/번호 토글·목록 유형·계층·시작 번호·레벨 증감·마커 정렬/간격·`listName`) 및 목록 정의 관리 진입점 | `features.lists === false`면 목록 관련 UI 비노출(신문 CTS 격리). 이미 기록된 `listStyle` 데이터의 렌더·인쇄는 유지 |
 | `lineTool` | 좌측 도구바 `선 그리기(L)` 버튼 및 `L` 단축키 | `features.lineTool === false`면 도구바 버튼과 `L` 단축키 비노출(기존 `NEWSPAPER_PROFILE` CTS UI 격리). 이미 존재하는 `shape: 'line'` 프레임의 선택·리본·다이얼로그 편집과 인쇄는 유지 |
+| `findReplace` | `Ctrl/Cmd+F` 단축키·홈 리본 '찾기/바꾸기' 버튼·다이얼로그 | `features.findReplace === false`(또는 뷰어 모드)이면 단축키·리본 진입점·다이얼로그 전부 비노출. 게이팅은 `findReplaceEnabled = resolveFeatures().findReplace && !isViewer` 단일 조건으로 묶여 단축키(`onOpenFindReplace`)·리본(`onFindReplace`)·다이얼로그 렌더가 함께 꺼진다 |
 
 **전수 원칙**: 기능 OFF는 "진입점 비노출"로 충분하다(내부 함수·다이얼로그 코드는 잔류).
 단 `bleed`는 **엔진 플래그가 아니라 문서 데이터**다(`crossPageSpan`과 다름) — OFF는 편집

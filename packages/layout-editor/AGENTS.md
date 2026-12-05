@@ -62,10 +62,10 @@ src/
 
 ## FEATURE CONFIGURATION (D-7)
 
-- `LayoutEditorFeatures = { pages?, crossPageSpan? }`.
+- `LayoutEditorFeatures = { pages?, crossPageSpan?, bleed?, masterPages?, absoluteInsertDefault?, rulersAndGuides?, alignAndDistribute?, styleAndColorEditing?, lineTool?, lists?, findReplace? }` — 전체 필드·게이팅 포인트는 `docs/FEATURES.md`가 단일 소스다.
 - `resolveFeatures(features)` — 유일한 병합 지점(미지정 필드는 기본값).
-- 프로파일: `NEWSPAPER_PROFILE`(페이지·걸침 OFF) / `DTP_PROFILE`(전체 ON) / `DEFAULT_FEATURES`(전체 ON — 현행 기본).
-- `features.pages === false` → 사이드바 'page' 패널 비노출. `features.crossPageSpan === false` → 엔진 `crossPageSpan` 플래그 OFF(걸침 UI는 엔진 플래그를 따라온다).
+- 프로파일: `NEWSPAPER_PROFILE`(DTP성 기능 OFF·정적 기본) / `DTP_PROFILE`(전체 ON·절대 기본) / `DEFAULT_FEATURES`(전체 ON·정적 기본 — 현행 기본). `absoluteInsertDefault`만 프로파일별로 값이 갈린다(신문=false, DTP=true, 기본=false).
+- `features.pages === false` → 사이드바 'page' 패널 비노출. `features.crossPageSpan === false` → 엔진 `crossPageSpan` 플래그 OFF(걸침 UI는 엔진 플래그를 따라온다). `features.findReplace === false`(또는 뷰어 모드) → `Ctrl/Cmd+F`·홈 리본 버튼·찾기/바꾸기 다이얼로그 비노출. 나머지 피처는 진입점 비노출로 국소 게이팅한다(`docs/FEATURES.md` §3).
 
 ## COMMANDS
 

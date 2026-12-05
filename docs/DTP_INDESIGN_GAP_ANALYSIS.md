@@ -14,9 +14,8 @@
    - [3.1 폰트 패밀리 다중 웨이트/스타일 파일 매핑 (합성 Bold/Italic 탈피)](#31-폰트-패밀리-다중-웨이트스타일-파일-매핑-합성-bolditalic-탈피) — 미착수 (weight 우선 · italic 후순위)
    - [3.2 웹 RGB PDF·PNG/JPG 내보내기 · 인앱 PDF 프리뷰](#32-웹-rgb-pdfpngjpg-내보내기--인앱-pdf-프리뷰) — P2
 4. [오픈 직후 / 완성도 확보를 위한 준필수 기능 (P1)](#4-오픈-직후--완성도-확보를-위한-준필수-기능-p1)
-   - [4.1 찾기/바꾸기(Find & Replace)](#41-찾기바꾸기find--replace)
-   - [4.2 표(Table) 행 높이 자동 확장 및 다중 페이지 표 분할](#42-표table-행-높이-자동-확장-및-다중-페이지-표-분할)
-   - [4.3 일반 페이지 복제 및 문서 템플릿 체계](#43-일반-페이지-복제-및-문서-템플릿-체계)
+   - [4.1 표(Table) 행 높이 자동 확장 및 다중 페이지 표 분할](#41-표table-행-높이-자동-확장-및-다중-페이지-표-분할)
+   - [4.2 일반 페이지 복제 및 문서 템플릿 체계](#42-일반-페이지-복제-및-문서-템플릿-체계)
 5. [중장기 고도화 영역 (P2 — MVP 이후)](#5-중장기-고도화-영역-p2--mvp-이후)
 6. [CTS → DTP 전환 시 아키텍처·계약 주의사항](#6-cts--dtp-전환-시-아키텍처계약-주의사항)
 
@@ -36,7 +35,7 @@
 | **색상/스타일** | 문서 내 스타일 생성/재정의/초기화, 자유 스와치(CMYK/RGB) | **인앱 명명 스타일 CRUD·Clear/Redefine 및 CMYK 스와치 관리(`document-wins`) 완료** | 없음 — 명명 스와치 모델 유지 (스와치 생성 시 RGB/HEX 입력은 P1 선택) | **P0 완료** |
 | **출력/검수** | 재단선 PDF, 웹 PDF/PNG, 실시간 미리보기, Preflight | **인쇄 재단선/도련선(`MediaBox`/`BleedBox`/`TrimBox`) PDF, 28규칙 Preflight 패널, 미리보기 모드(`W` 토글) 완료** | 웹 RGB PDF·PNG/JPG 내보내기·인앱 PDF 프리뷰(P2) | **P0 (부분 완료)** |
 | **시각 효과** | 객체 불투명도, 이미지 반전/개별 회전, 드롭 섀도우 | **객체 전체 `opacity`(DOM/PDF) + 이미지 좌우·상하 반전·개별 회전 완료** | — | **P1 완료** |
-| **생산성** | 찾기/바꾸기, 글머리 기호/번호, 다단 구분선, 템플릿 | **목록(Bullets/Numbering·정의 목록·다음 스타일), 다단 구분선(Column Rule) 완료** + Place Gun, Lockup, Frame Tree, 마스터 복제 | 찾기/바꾸기, 일반 페이지 복제·템플릿 | **P1 (부분 완료)** |
+| **생산성** | 찾기/바꾸기, 글머리 기호/번호, 다단 구분선, 템플릿 | **찾기/바꾸기, 목록(Bullets/Numbering·정의 목록·다음 스타일), 다단 구분선(Column Rule) 완료** + Place Gun, Lockup, Frame Tree, 마스터 복제 | 일반 페이지 복제·템플릿 | **P1 (부분 완료)** |
 | **표(Table)** | 자동 행 높이 확장, 페이지 넘어가는 다중 면 표 | 고정 행 높이(`TableRowData.height`), 면 공유 보더·병합·대각선 | 내용 기반 행 높이 자동 확장, 다중 페이지 표 분할 | **P1** |
 | **고급 출판** | 각주, 목차/색인, 베지어 펜, 패스 위 텍스트, GREP, 별색 | 미지원 | MVP 이후 단계적 확장 | **P2** |
 
@@ -44,7 +43,7 @@
 
 ## 2. 현재 `layout-element` 및 편집 생태계가 확보한 DTP 기반
 
-InDesign 관점에서 보았을 때, 일반적인 웹 디자인 툴(SVG/HTML 캔버스 기반)이 가장 어려워하는 출판 코어 영역 대부분은 이미 엔진과 편집기에 구현되어 있다. 아래 **1~5**는 핵심 조판 엔진·편집 생태계 기반이며, **6~14**는 본 갭 분석에서 도출되어 이후 **구현 완료**된 기능들이다.
+InDesign 관점에서 보았을 때, 일반적인 웹 디자인 툴(SVG/HTML 캔버스 기반)이 가장 어려워하는 출판 코어 영역 대부분은 이미 엔진과 편집기에 구현되어 있다. 아래 **1~5**는 핵심 조판 엔진·편집 생태계 기반이며, **6~15**는 본 갭 분석에서 도출되어 이후 **구현 완료**된 기능들이다.
 
 1. **문서·스프레드·페이지·여백·도련 기하 모델** ([document.type.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/types/layout/document.type.ts), [page.type.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/types/layout/page.type.ts), [spread-facing.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/engine/spread-facing.ts))
    - `DocumentData.pages` 다중 페이지, `spreadPages` 및 `pageStart: 'left' | 'right'`(recto/verso 시작) 기반 펼침면(Spread) 레이아웃
@@ -121,6 +120,12 @@ InDesign 관점에서 보았을 때, 일반적인 웹 디자인 툴(SVG/HTML 캔
     - **다단 구분선(`TextFrameData.columnRule`)**: 단 사이 세로 구분선 두께/색상/스타일, `packages/imaging`([draw-column-rules.ts](file:///home/kyiimn/Projects/publix/packages/imaging/src/pdf/draw-column-rules.ts)) PDF 패리티, 단 설정 다이얼로그(`column-setting-dialog.tsx`) on/off·좌우 배치
     - **수직 균등 배치(`VerticalAlign: 'justify'`)**: 문단 블록을 프레임 높이에 균등 분배(기존 `'top' | 'center' | 'bottom'` 유지)
 
+15. **찾기/바꾸기 (Find & Replace)** (2026-12-06)
+    - **엔진 프리미티브(`src/edit/find-replace.ts`, 순수·DOM-free)**: `findTextMatchesInContent`(content 단위 매치 — 변수 런 교차·`wholeWord` CJK 경계 제외), `replaceTextInRange`(delete→insert + `spliceParagraphBlocks` 순수 치환), `collectDocumentTextMatches`(페이지→프레임→오프셋 결정적 순회, 스레드 스토리는 1회 검색 후 `threadtextFrameCoverageFromEngine` 커버리지 귀속), `buildTextHighlightItems`(`getSelectionRects` 기반 하이라이트 rect). 오프셋 공간은 `TextFrameEngine.textContent` 평문(변수 해석·스레드=스토리 절대)으로 선택·커버리지와 동일
+    - **휘발성 하이라이트 오버레이**: `LayoutPageElement.textHighlights` setter가 페이지-로컬 SVG(`[data-text-highlights]`, `Z_INDEX_TEXT_HIGHLIGHT=99985`, `pointer-events:none`)로 렌더하며 `extractData`·직렬화에 진입하지 않음. 회전 rect는 `transformMmRectCorners`로 S→P 코너 변환, `kind:'spell'`은 철자교정 확장 슬롯
+    - **편집기(`@publix/layout-editor`)**: `find-replace-session.ts`(콘텐츠 타깃 그룹핑 — 스레드=storyId·단일=frameId, 역방향 순수 합성, 그룹당 1 커밋·1 Undo, 커밋 후 재검색), `use-find-replace.ts`(250ms 라이브 검색·다음/이전·진행 앵커 치환·모두 바꾸기), `FindReplaceDialog`(`Ctrl/Cmd+F`), `findReplace` 피처 플래그. 검색 옵션: 대소문자 구분·전체 단어
+    - 계약·검증: `EDITING_TEXT.md` §16, `API.md` "찾기/바꾸기 API", `FEATURES.md`. 검증 `find-replace.test.ts`·`find-replace-document.test.ts`·`mm-rect-transform.test.ts`·`find-replace-session.test.ts`·`use-find-replace.test.ts`
+
 ---
 
 ## 3. MVP 오픈 필수 추가 기능 (P0)
@@ -162,17 +167,13 @@ InDesign 관점에서 보았을 때, 일반적인 웹 디자인 툴(SVG/HTML 캔
 
 ## 4. 오픈 직후 / 완성도 확보를 위한 준필수 기능 (P1)
 
-MVP 오픈 시점에는 워크어라운드로 넘길 수 있으나, 실제 디자이너·편집자가 1주일 이상 실무를 돌리면 즉시 요구하게 되는 기능들이다. 6개 영역 중 **객체 투명도/이미지 반전(§2.12)·목록(§2.13)·다단 구분선/수직 균등(§2.14)** 3개는 구현 완료되어 [§2](#2-현재-layout-element-및-편집-생태계가-확보한-dtp-기반)로 이동했고, 아래 **§4.1~§4.3** 3개만 잔여로 남아 있다.
+MVP 오픈 시점에는 워크어라운드로 넘길 수 있으나, 실제 디자이너·편집자가 1주일 이상 실무를 돌리면 즉시 요구하게 되는 기능들이다. 6개 영역 중 **객체 투명도/이미지 반전(§2.12)·목록(§2.13)·다단 구분선/수직 균등(§2.14)·찾기/바꾸기(§2.15)** 4개는 구현 완료되어 [§2](#2-현재-layout-element-및-편집-생태계가-확보한-dtp-기반)로 이동했고, 아래 **§4.1~§4.2** 2개만 잔여로 남아 있다.
 
-### 4.1 찾기/바꾸기(Find & Replace)
-* **현재 상태**: `StoryData.content`와 비스레드 `TextFrameData.content`로 텍스트가 분산되어 있으며, 문서/페이지 전체를 대상으로 문자열·서식을 검색하거나 일괄 치환하는 기능이 없다.
-* **필요 스펙**: 문서 내 모든 스레드 및 단일 `TextFrameData`를 순회하는 순수 검색/치환 엔진 유틸 + 편집기 단축키(`Ctrl/Cmd+F`) 다이얼로그(이전/다음 찾기 시 해당 페이지 마운트·포커스 이동 연동).
-
-### 4.2 표(Table) 행 높이 자동 확장 및 다중 페이지 표 분할
+### 4.1 표(Table) 행 높이 자동 확장 및 다중 페이지 표 분할
 * **현재 상태**: [table.type.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/types/layout/table.type.ts)에서 `TableRowData.height`가 고정 mm 값이다. 셀 내 텍스트가 넘치면 자동 확장되지 않으며, 2페이지 이상 길어지는 카탈로그 스펙 표를 다음 페이지로 자동 분할(Overset Table 스레딩)하는 기능이 없다.
 * **필요 스펙**: 행 최소 높이(`minHeight`) 기반 내용 자동 확장 옵션 및 후속 프레임으로 헤더 행 반복 포함 분할.
 
-### 4.3 일반 페이지 복제 및 문서 템플릿 체계
+### 4.2 일반 페이지 복제 및 문서 템플릿 체계
 * **현재 상태**: 마스터 복제(`duplicateMasterPage`)는 지원하나, 여러 프레임이 놓인 일반 페이지를 그대로 복제하는 기능이나 DTP 용도별 시작 템플릿(A4 카탈로그, B5 책자, 3단 리플렛, 명함, 포스터)을 고르는 흐름은 호스트 앱 구현 영역으로 남아 있다.
 * **필요 스펙**: 일반 페이지 복제(`duplicatePage` — 내부 프레임 ID 재발급, 마스터 override/detach 상태 정리 및 스레드 분리 규칙 포함) 및 템플릿 갤러리 데이터 계약.
 

@@ -1,9 +1,9 @@
 # 찾기/바꾸기(Find & Replace) 구현 계획서
 
 > **작성일:** 2026-12-06
-> **상태:** ⏸ 계획 완성 — **구현 착수 전 사용자 승인 대기** (`packages/layout-element` 변경 포함, 루트 AGENTS.md 승인 게이트)
+> **상태:** ✅ 구현 완료 (2026-12-06) — W-1~W-10 전 과제 완료·검증. `packages/layout-element` dist 리빌드(`bfd63995`) 포함.
 > **대상 패키지:** `packages/layout-element` (엔진 프리미티브 + 하이라이트 오버레이) · `packages/layout-editor` (세션 로직 + UI)
-> **요청 출처:** [DTP_INDESIGN_GAP_ANALYSIS.md](./DTP_INDESIGN_GAP_ANALYSIS.md) §4.1 (P1)
+> **요청 출처:** [DTP_INDESIGN_GAP_ANALYSIS.md](./DTP_INDESIGN_GAP_ANALYSIS.md) §2.15 (원 §4.1, P1 — 구현 완료로 §2 승격)
 > **토폴로지 주의:** `layout-element`는 **빌드된 `dist/`로 소비**되는 유일한 패키지다. 엔진 소스 변경은
 > `pnpm --filter layout-element build`(승인 필요) 전까지 layout-editor·앱에 전파되지 않는다.
 
