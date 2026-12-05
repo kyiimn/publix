@@ -722,6 +722,52 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const [cmykSwatchDialogOpen, setCmykSwatchDialogOpen] = React.useState(false);
   const [defineListsDialogOpen, setDefineListsDialogOpen] = React.useState(false);
 
+  const readMergedDocumentData = React.useCallback((element: LayoutDocumentElement): DocumentData => {
+    const canvasData = readElementDataSafe(element);
+    const ctx = editingContextRef.current;
+    if (ctx.kind !== 'master') return canvasData;
+    return mergeMasterCanvasData(documentDataRef.current, ctx.masterId, canvasData);
+  }, [readElementDataSafe]);
+
+  const projectDocumentForElement = React.useCallback((fullDoc: DocumentData): DocumentData => {
+    const ctx = editingContextRef.current;
+    if (ctx.kind !== 'master') return fullDoc;
+    const view = buildMasterEditViewData(fullDoc, ctx.masterId);
+    if (view !== null) return view;
+    editingContextRef.current = { kind: 'document' };
+    setEditingContext({ kind: 'document' });
+    return fullDoc;
+  }, []);
+
+  const syncDocumentStateRefs = React.useCallback((nextDoc: DocumentData): void => {
+    documentDataRef.current = nextDoc;
+    lastSyncedElementDataRef.current = nextDoc;
+    setDocumentData(nextDoc);
+  }, []);
+
+  /**
+   * 전체 문서(`nextDoc`)를 현재 편집 컨텍스트(`editingContextRef`)에 맞게 투영하여
+   * `LayoutDocumentElement`에 주입하고, ref/React state에는 원본 전체 문서를 동기화한다.
+   *
+   * `element.data` 직접 대입의 단일 진입점으로 사용하여 마스터 편집 중
+   * 일반 페이지가 캔버스에 노출되거나 마스터를 덮어쓰는 현상을 방지한다.
+   */
+  const writeDocumentToElement = React.useCallback((
+    element: LayoutDocumentElement,
+    nextDoc: DocumentData,
+    options?: { progressive?: boolean; reReadFromElement?: boolean },
+  ): DocumentData => {
+    documentDataRef.current = nextDoc;
+    const viewDoc = projectDocumentForElement(nextDoc);
+    if (options?.progressive !== false) {
+      applyProgressiveRendering(element, viewDoc);
+    }
+    element.data = viewDoc;
+    const synced = options?.reReadFromElement ? readMergedDocumentData(element) : nextDoc;
+    syncDocumentStateRefs(synced);
+    return synced;
+  }, [projectDocumentForElement, readMergedDocumentData, syncDocumentStateRefs]);
+
   /**
    * `initialPageData` prop이 변경되면 LayoutDocumentElement의 data를
    * 업데이트하여 외부 상태 변경이 즉시 반영되도록 한다.
@@ -745,11 +791,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     }
     userLockedFrameIdsRef.current = lockedIds;
     if (lastSyncedElementDataRef.current === applied) return;
-    // 대형 문서의 표시 패스 시분할 — 주입 직전에 토글해야 해당 주입부터 적용된다.
-    applyProgressiveRendering(element, applied);
-    element.data = applied;
-    lastSyncedElementDataRef.current = applied;
-    setDocumentData(applied);
+    writeDocumentToElement(element, applied);
     if (applied.colors !== undefined) {
       void ColorRegistry.getInstance().init(applied.colors);
     }
@@ -775,9 +817,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
           void ColorRegistry.getInstance().init(seeded.colors);
         }
         element.updateStyleResources(seeded.styles, seeded.colors);
-        lastSyncedElementDataRef.current = seeded;
-        documentDataRef.current = seeded;
-        setDocumentData(seeded);
+        syncDocumentStateRefs(seeded);
         setResourcesVersion((v) => v + 1);
         resetHistoryRef.current?.();
       } catch {
@@ -786,7 +826,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     })();
 
     return () => { cancelled = true; };
-  }, [initialPageData, resourcesReady, role, isViewer]);
+  }, [initialPageData, resourcesReady, role, isViewer, writeDocumentToElement, syncDocumentStateRefs]);
 
   /**
    * EditManager 이벤트로부터 LayoutDocumentElement의 현재 data를 읽어와
@@ -804,23 +844,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    * 컨텍스트 메뉴 등 명시적 편집 핸들러의 공통 관문이므로 여기서
    * `onDirtyChange`를 발화한다. 이벤트 기원(rAF/flush) 경로는 각자 발화한다.
    */
-  const readMergedDocumentData = React.useCallback((element: LayoutDocumentElement): DocumentData => {
-    const canvasData = readElementDataSafe(element);
-    const ctx = editingContextRef.current;
-    if (ctx.kind !== 'master') return canvasData;
-    return mergeMasterCanvasData(documentDataRef.current, ctx.masterId, canvasData);
-  }, [readElementDataSafe]);
-
-  const projectDocumentForElement = React.useCallback((fullDoc: DocumentData): DocumentData => {
-    const ctx = editingContextRef.current;
-    if (ctx.kind !== 'master') return fullDoc;
-    const view = buildMasterEditViewData(fullDoc, ctx.masterId);
-    if (view !== null) return view;
-    editingContextRef.current = { kind: 'document' };
-    setEditingContext({ kind: 'document' });
-    return fullDoc;
-  }, []);
-
   const syncPageDataFromElement = React.useCallback((): void => {
     const element = layoutPageRef.current;
     if (!element) return;
@@ -838,11 +861,9 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     }
     // 엔진이 dirty 상태면 extractData가 throw하므로 readElementDataSafe로 안전 읽기
     const currentData = readMergedDocumentData(element);
-    documentDataRef.current = currentData;
-    lastSyncedElementDataRef.current = currentData;
-    setDocumentData(currentData);
+    syncDocumentStateRefs(currentData);
     onDirtyChange?.();
-  }, [readMergedDocumentData, onDirtyChange]);
+  }, [readMergedDocumentData, syncDocumentStateRefs, onDirtyChange]);
 
   const handleSnapshotPushed = React.useCallback((): void => {
     revisionRef.current += 1;
@@ -917,12 +938,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       textDebouncingRef.current = false;
     }
     const currentData = readMergedDocumentData(element);
-    documentDataRef.current = currentData;
-    lastSyncedElementDataRef.current = currentData;
-    setDocumentData(currentData);
+    syncDocumentStateRefs(currentData);
     pushSnapshot(currentData);
     onDirtyChange?.();
-  }, [readMergedDocumentData, pushSnapshot, onDirtyChange]);
+  }, [readMergedDocumentData, syncDocumentStateRefs, pushSnapshot, onDirtyChange]);
 
   React.useEffect(() => {
     documentDataRef.current = pageData;
@@ -1714,25 +1733,20 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
           renamedData = renameColorInDocumentData(renamedData, from, to);
         }
         const updatedData = applyStyleResources(renamedData, renamedData.styles ?? nextStyles, nextColors);
-        element.data = updatedData;
-        documentDataRef.current = updatedData;
-        lastSyncedElementDataRef.current = updatedData;
-        setDocumentData(updatedData);
-        pushSnapshot(updatedData);
+        const synced = writeDocumentToElement(element, updatedData, { progressive: false });
+        pushSnapshot(synced);
       } else {
         element.updateStyleResources(nextStyles, nextColors);
         const currentData = readMergedDocumentData(element);
         const updatedData = applyStyleResources(currentData, nextStyles, nextColors);
-        documentDataRef.current = updatedData;
-        lastSyncedElementDataRef.current = updatedData;
-        setDocumentData(updatedData);
+        syncDocumentStateRefs(updatedData);
         pushSnapshot(updatedData);
       }
       recomputeAllStyles();
       setResourcesVersion((v) => v + 1);
       onDirtyChange?.();
     },
-    [flushPendingMutations, readMergedDocumentData, pushSnapshot, recomputeAllStyles, onDirtyChange],
+    [flushPendingMutations, readMergedDocumentData, writeDocumentToElement, syncDocumentStateRefs, pushSnapshot, recomputeAllStyles, onDirtyChange],
   );
 
   const cancelScheduledDataSync = React.useCallback((): void => {
@@ -1838,9 +1852,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         textDebouncingRef.current = false;
       }
       const currentData = readMergedDocumentData(element);
-      documentDataRef.current = currentData;
-      lastSyncedElementDataRef.current = currentData;
-      setDocumentData(currentData);
+      syncDocumentStateRefs(currentData);
       // 다중 페이지 문서의 모든 페이지를 그대로 반환한다 — `pages[0]`만 반환하면
       // 2번째 이후 페이지가 유실된다. 역할 강제 잠금은 로드 시 재계산되므로
       // 저장 데이터에서는 제거하고, 사용자 잠금만 문서에 남긴다.
@@ -1898,7 +1910,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       // 4. 리본 색상/폰트 옵션 재로드 트리거 (신규 색상 이름 등 반영).
       setResourcesVersion((v) => v + 1);
     },
-  }), [readElementDataSafe, role, zoomMode, customZoom, sidebarOpen, panelStates, snapEnabled, absoluteInsertDefault, showPlaceholderBorders, showThreadConnectors, showRulers, selectedLayoutsRef, pageFocusMode, activePageId, activePageNumber, recomputeAllStyles]);
+  }), [readMergedDocumentData, syncDocumentStateRefs, role, zoomMode, customZoom, sidebarOpen, panelStates, snapEnabled, absoluteInsertDefault, showPlaceholderBorders, showThreadConnectors, showRulers, selectedLayoutsRef, pageFocusMode, activePageId, activePageNumber, recomputeAllStyles]);
 
   // ── Popover/툴바 change 핸들러 ─────────────────────────────────
   const {
@@ -2466,9 +2478,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       const element = layoutPageRef.current;
       if (!element) return;
       const currentData = readMergedDocumentData(element);
-      documentDataRef.current = currentData;
-      lastSyncedElementDataRef.current = currentData;
-      setDocumentData(currentData);
+      syncDocumentStateRefs(currentData);
       pushSnapshot(currentData);
       onDirtyChange?.();
     };
@@ -2768,9 +2778,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       }
 
       const currentData = readMergedDocumentData(element);
-      documentDataRef.current = currentData;
-      lastSyncedElementDataRef.current = currentData;
-      setDocumentData(currentData);
+      syncDocumentStateRefs(currentData);
       pushSnapshot(currentData);
       onDirtyChange?.();
     },
@@ -2792,17 +2800,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const commitDocument = React.useCallback((nextDoc: DocumentData): void => {
     const element = layoutPageRef.current;
     if (!element) return;
-    documentDataRef.current = nextDoc;
-    const viewDoc = projectDocumentForElement(nextDoc);
-    applyProgressiveRendering(element, viewDoc);
-    element.data = viewDoc;
-    const applied = readMergedDocumentData(element);
-    documentDataRef.current = applied;
-    lastSyncedElementDataRef.current = applied;
-    setDocumentData(applied);
+    const applied = writeDocumentToElement(element, nextDoc, { reReadFromElement: true });
     pushSnapshot(applied);
     onDirtyChange?.();
-  }, [projectDocumentForElement, readMergedDocumentData, pushSnapshot, onDirtyChange]);
+  }, [writeDocumentToElement, pushSnapshot, onDirtyChange]);
 
   const commitPages = React.useCallback((nextPages: PageData[]): void => {
     const element = layoutPageRef.current;
@@ -2828,15 +2829,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     const element = layoutPageRef.current;
     if (!element) return;
     const currentDoc = readMergedDocumentData(element);
-    const projectedView = buildMasterEditViewData(currentDoc, masterId);
-    if (!projectedView) return;
-    documentDataRef.current = currentDoc;
-    setDocumentData(currentDoc);
+    if (!buildMasterEditViewData(currentDoc, masterId)) return;
     editingContextRef.current = { kind: 'master', masterId };
     setEditingContext({ kind: 'master', masterId });
-    applyProgressiveRendering(element, projectedView);
-    element.data = projectedView;
-  }, [readMergedDocumentData]);
+    writeDocumentToElement(element, currentDoc);
+  }, [readMergedDocumentData, writeDocumentToElement]);
 
   const handleExitMasterEdit = React.useCallback((): void => {
     if (editingContextRef.current.kind !== 'master') return;
@@ -2992,13 +2989,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       if (!res) return null;
       // Place Gun 단일 Undo 계약: 여기서는 pushSnapshot 없이 DOM/엔진만 동기화한다.
       // 후속 placeGunAfter(success=true)가 단일 스냅샷을 push한다.
-      const viewDoc = projectDocumentForElement(res.doc);
-      applyProgressiveRendering(element, viewDoc);
-      element.data = viewDoc;
-      const applied = readMergedDocumentData(element);
-      documentDataRef.current = applied;
-      lastSyncedElementDataRef.current = applied;
-      setDocumentData(applied);
+      writeDocumentToElement(element, res.doc, { reReadFromElement: true });
       onDirtyChange?.();
       const targetCreatedId = res.originToCreatedIdMap.get(req.targetMasterOriginId) ?? res.createdFrameId;
       return element.querySelector<LayoutFrameElement>(`x-layout-frame[id="${targetCreatedId}"]`);
@@ -3014,7 +3005,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       manager.removeEventListener('placeGunBefore', onPlaceGunBefore);
       manager.removeEventListener('placeGunAfter', onPlaceGunAfter);
     };
-  }, [resourcesReady, readElementDataSafe, commitDocument, projectDocumentForElement, readMergedDocumentData, syncPageDataFromElement, pushSnapshot, onDirtyChange, setToolbarMode]);
+  }, [resourcesReady, readElementDataSafe, commitDocument, writeDocumentToElement, projectDocumentForElement, readMergedDocumentData, syncPageDataFromElement, pushSnapshot, onDirtyChange, setToolbarMode]);
 
   /** 페이지 추가 다이얼로그의 항상-마운트 기본값 (닫힘 상태 폴백). */
   const fallbackAddDefaults = React.useMemo<PageAddDefaults>(
@@ -4440,13 +4431,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                     ? { ...restData, lists: nextLists }
                     : restData;
                   if (hasRenames) {
-                    element.data = updatedData;
+                    writeDocumentToElement(element, updatedData, { progressive: false });
                   } else {
                     element.updateListDefinitions(nextLists);
+                    syncDocumentStateRefs(updatedData);
                   }
-                  documentDataRef.current = updatedData;
-                  lastSyncedElementDataRef.current = updatedData;
-                  setDocumentData(updatedData);
                   pushSnapshot(updatedData);
                   recomputeAllStyles();
                   setResourcesVersion((v) => v + 1);
