@@ -5,8 +5,14 @@ import { cn } from "../../lib/utils"
 import { Button } from "./button"
 import { XIcon } from "lucide-react"
 
-function Dialog({ ...props }: DialogPrimitive.Root.Props) {
-  return <DialogPrimitive.Root data-slot="dialog" {...props} />
+const DialogModalContext = React.createContext<boolean>(true);
+
+function Dialog({ modal = true, ...props }: DialogPrimitive.Root.Props) {
+  return (
+    <DialogModalContext.Provider value={modal !== false}>
+      <DialogPrimitive.Root data-slot="dialog" modal={modal} {...props} />
+    </DialogModalContext.Provider>
+  );
 }
 
 function DialogTrigger({ ...props }: DialogPrimitive.Trigger.Props) {
@@ -41,10 +47,18 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  showOverlay = true,
+  draggable,
   disablePointerDismissal = false,
+  style,
+  onPointerDown,
   ...props
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean
+  /** 백드롭 오버레이 렌더 여부 (기본 true). 비모달 플로팅 다이얼로그는 false로 문서 가림을 방지한다. */
+  showOverlay?: boolean
+  /** 타이틀 바(`DialogHeader`) 드래그 이동 허용 여부. 기본값은 비모달(`modal={false}`)일 때 true. */
+  draggable?: boolean
   /**
    * Accepted for API compatibility — pointer dismissal is disabled on the
    * `Dialog` root (`<Dialog disablePointerDismissal>`), which is where
@@ -53,13 +67,83 @@ function DialogContent({
   disablePointerDismissal?: boolean
 }) {
   void disablePointerDismissal;
+  const isModal = React.useContext(DialogModalContext);
+  const canDrag = draggable ?? !isModal;
+  const popupRef = React.useRef<HTMLDivElement | null>(null);
+  const [dragOffset, setDragOffset] = React.useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const dragOffsetRef = React.useRef(dragOffset);
+  dragOffsetRef.current = dragOffset;
+
+  const handlePointerDown: NonNullable<DialogPrimitive.Popup.Props['onPointerDown']> = (
+    event,
+  ): void => {
+    onPointerDown?.(event);
+    if (!canDrag || event.button !== 0) return;
+    const target = event.target as Element | null;
+    if (!target?.closest('[data-slot="dialog-header"]')) return;
+    if (target.closest('button, input, textarea, select, [data-slot="dialog-close"]')) return;
+
+    const popup = popupRef.current;
+    if (!popup) return;
+
+    event.preventDefault();
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const startOffset = dragOffsetRef.current;
+    const rect = popup.getBoundingClientRect();
+    const minDx = -rect.left;
+    const maxDx = Math.max(-rect.left, window.innerWidth - rect.right);
+    const minDy = -rect.top;
+    const maxDy = Math.max(-rect.top, window.innerHeight - rect.bottom);
+
+    const handleMove = (moveEvent: PointerEvent): void => {
+      const rawDx = moveEvent.clientX - startX;
+      const rawDy = moveEvent.clientY - startY;
+      const clampedDx = Math.min(Math.max(rawDx, minDx), maxDx);
+      const clampedDy = Math.min(Math.max(rawDy, minDy), maxDy);
+      setDragOffset({
+        x: startOffset.x + clampedDx,
+        y: startOffset.y + clampedDy,
+      });
+    };
+
+    const handleUp = (): void => {
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleUp);
+    };
+
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleUp);
+  };
+
+  const hasOffset = dragOffset.x !== 0 || dragOffset.y !== 0;
+  const dragPosStyle: React.CSSProperties | undefined = hasOffset
+    ? {
+        left: `calc(50% + ${dragOffset.x}px)`,
+        top: `calc(50% + ${dragOffset.y}px)`,
+      }
+    : undefined;
+  const mergedStyle: DialogPrimitive.Popup.Props['style'] =
+    dragPosStyle === undefined
+      ? style
+      : typeof style === 'function'
+        ? (state) => ({ ...style(state), ...dragPosStyle })
+        : { ...style, ...dragPosStyle };
+
   return (
     <DialogPortal>
-      <DialogOverlay />
+      {showOverlay && <DialogOverlay />}
       <DialogPrimitive.Popup
+        ref={popupRef}
         data-slot="dialog-content"
+        data-draggable={canDrag ? 'true' : undefined}
+        style={mergedStyle}
+        onPointerDown={handlePointerDown}
         className={cn(
           "fixed top-1/2 left-1/2 z-100000 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-3 rounded-none bg-popover p-3 text-xs/relaxed text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          canDrag && "**:data-[slot=dialog-header]:cursor-move **:data-[slot=dialog-header]:select-none",
           className
         )}
         {...props}
