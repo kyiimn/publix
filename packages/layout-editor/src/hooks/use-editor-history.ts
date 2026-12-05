@@ -6,7 +6,7 @@ import { applyProgressiveRendering } from '../components/util/layout-editor-util
 import type { ToolbarMode } from '../components/index';
 
 /** Actor marker for a history entry — human edits or a specific agent key. */
-export type SnapshotActor = 'user' | `agent:${string}`;
+export type SnapshotActor = 'user' | 'find-replace' | `agent:${string}`;
 
 /** Optional metadata attached to a snapshot push. */
 export type SnapshotMeta = {

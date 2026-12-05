@@ -16,7 +16,7 @@ describe('useEditorFeatures', () => {
         <Probe />
       </FeaturesProvider>,
     );
-    expect(features).toEqual({ pages: false, crossPageSpan: true, bleed: true, masterPages: true, absoluteInsertDefault: false, rulersAndGuides: true, alignAndDistribute: true, styleAndColorEditing: true, lineTool: true, lists: true });
+    expect(features).toEqual({ pages: false, crossPageSpan: true, bleed: true, masterPages: true, absoluteInsertDefault: false, rulersAndGuides: true, alignAndDistribute: true, styleAndColorEditing: true, lineTool: true, lists: true, findReplace: true });
   });
 
   it('returns defaults outside a provider without throwing', () => {
@@ -26,6 +26,6 @@ describe('useEditorFeatures', () => {
       return <span />;
     }
     render(<Probe />);
-    expect(features).toEqual({ pages: true, crossPageSpan: true, bleed: true, masterPages: true, absoluteInsertDefault: false, rulersAndGuides: true, alignAndDistribute: true, styleAndColorEditing: true, lineTool: true, lists: true });
+    expect(features).toEqual({ pages: true, crossPageSpan: true, bleed: true, masterPages: true, absoluteInsertDefault: false, rulersAndGuides: true, alignAndDistribute: true, styleAndColorEditing: true, lineTool: true, lists: true, findReplace: true });
   });
 });

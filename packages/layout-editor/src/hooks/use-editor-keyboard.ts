@@ -46,6 +46,8 @@ type UseEditorKeyboardOptions = {
   isViewer?: boolean;
   /** 통합 미리보기 모드 토글 핸들러 (W). */
   onTogglePreviewMode?: () => void;
+  /** 찾기/바꾸기 다이얼로그 열기 (Ctrl/Cmd+F). 미지정 시 단축키 비활성. */
+  onOpenFindReplace?: () => void;
 };
 
 /**
@@ -106,12 +108,22 @@ export const useEditorKeyboard = ({
   onOverrideAllMasterFrames,
   isViewer = false,
   onTogglePreviewMode,
+  onOpenFindReplace,
 }: UseEditorKeyboardOptions): void => {
   const features = useEditorFeatures();
   React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent): void => {
       if (e.key === 'Control') {
         setCtrlPressed(true);
+      }
+      // 찾기/바꾸기 — 입력 필드 가드 이전에 처리해 다이얼로그 입력 중에도 재포커스한다.
+      // 브라우저 네이티브 찾기 차단을 위해 preventDefault가 필수다 (D-14).
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f') {
+        if (onOpenFindReplace) {
+          e.preventDefault();
+          onOpenFindReplace();
+          return;
+        }
       }
       if ((e.ctrlKey || e.metaKey) && e.altKey && e.shiftKey && e.key.toLowerCase() === 'l') {
         const manager = editManagerRef.current;
@@ -380,5 +392,6 @@ export const useEditorKeyboard = ({
     onOverrideAllMasterFrames,
     isViewer,
     onTogglePreviewMode,
+    onOpenFindReplace,
   ]);
 };
