@@ -240,7 +240,11 @@ describe('master-edit-ops', () => {
     expect(view).not.toBeNull();
     expect(view!.pages).toHaveLength(1);
     expect(view!.lockups).toBeUndefined();
-    expect(view!._masterVariableContext?.pageNumber).toBe('A');
+    expect(view!._masterVariableContext).toEqual({
+      pageNumber: '[쪽번호]',
+      pageCount: '[전체쪽수]',
+      sectionName: '[섹션이름]',
+    });
 
     // 마스터 편집 캔버스에서 프레임 추가 후 병합해도 원본 doc.pages(2면)와 doc.lockups는 보존된다
     const editedCanvas: DocumentData = {
