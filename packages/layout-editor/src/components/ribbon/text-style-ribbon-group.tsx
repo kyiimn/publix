@@ -18,7 +18,6 @@ import {
   RibbonStack,
   RibbonSeparator,
   RibbonLargeButton,
-  RibbonLargeComboBox,
   RibbonToggleButton,
   RibbonUnitInput,
   RibbonComboBox,
@@ -29,7 +28,7 @@ import { useUnits } from '../../contexts/unit-context';
 import { getShortcutMetricSteps } from '../../lib/units';
 import { styleNamesEqual } from '../util/layout-editor-utils';
 import { LIST_MARKER_OPTIONS, getActiveListStyle, isNumberedListStyle, updateListStartAt } from '../text-style/text-style';
-import { DEFAULT_FONT_SIZE, MAX_LIST_LEVEL, type TextStyle, type ParagraphStyle, type TextAlign, type VerticalAlign, type TextVariableKind } from 'layout-element/react';
+import { DEFAULT_FONT_SIZE, MAX_LIST_LEVEL, type TextStyle, type ParagraphStyle, type TextAlign, type VerticalAlign } from 'layout-element/react';
 import { useEditorFeatures } from '../features/features-context';
 import { useDocumentResources } from '../../contexts';
 import { RibbonColorMenuItems } from './ribbon-color-menu-items';
@@ -48,24 +47,17 @@ import {
   VerticalAlignTop,
   WidthWide,
 } from '@mui/icons-material';
-import { FONT_WEIGHT_OPTIONS, extractHangingState, mergeHangingState } from '../text-style/text-style';
+import { FONT_WEIGHT_OPTIONS } from '../text-style/text-style';
 import { getColorHex, type RibbonColorOption, type RibbonFontOption } from './shared';
 import {
   FirstLineIndentIcon,
-  HangLineEndForcedIcon,
-  HangLineEndNoneIcon,
-  HangLineEndStandardIcon,
-  HangLineStartOffIcon,
-  HangLineStartOnIcon,
   LeftIndentIcon,
   LetterSpacingIcon,
   RightIndentIcon,
   SpaceAfterIcon,
   SpaceBeforeIcon,
-  WordWrapIcon,
-  WordWrapOffIcon,
 } from '../../icons';
-import { AlignVerticalSpaceAround, BoldIcon, Check, ChevronDown, Hash, IndentDecrease, IndentIncrease, List, ListOrdered, Strikethrough, TypeOutline, Underline, X } from 'lucide-react';
+import { AlignVerticalSpaceAround, BoldIcon, Check, ChevronDown, IndentDecrease, IndentIncrease, List, ListOrdered, Strikethrough, TypeOutline, Underline, X } from 'lucide-react';
 import { NamedStyleSelector } from '../text-style/named-style-selector';
 
 const TEXT_ALIGN_OPTIONS: { value: TextAlign; label: string; icon: React.ReactElement; }[] = [
@@ -80,12 +72,6 @@ const VERTICAL_ALIGN_OPTIONS: { value: VerticalAlign; label: string; icon: React
   { value: 'center', label: '가운데정렬', icon: <VerticalAlignCenter fontSize="small" /> },
   { value: 'bottom', label: '아래쪽정렬', icon: <VerticalAlignBottom fontSize="small" /> },
   { value: 'justify', label: '수직 균등배치', icon: <AlignVerticalSpaceAround className="size-4" /> },
-];
-
-const LINE_END_OPTIONS: ReadonlyArray<{ value: 'none' | 'standard' | 'always'; label: string; icon: React.ReactElement }> = [
-  { value: 'none', label: '없음', icon: <HangLineEndNoneIcon /> },
-  { value: 'standard', label: '표준', icon: <HangLineEndStandardIcon /> },
-  { value: 'always', label: '강제', icon: <HangLineEndForcedIcon /> },
 ];
 
 type PartialTextStyle = Partial<TextStyle>;
@@ -281,12 +267,8 @@ type TextStyleRibbonGroupProps = {
   onRedefineCharacterStyle?: () => void;
   /** Select 드롭다운 닫힘 시 편집 포커스 복원 콜백. 미지정 시 복원하지 않는다. */
   onSelectClose?: () => void;
-  /** 동적 텍스트 변수 토큰 삽입 콜백 (`masterPages` 피처 활성 시 노출). */
-  onInsertTextVariable?: (kind: TextVariableKind) => void;
   /** 목록 수준 개별 증감 콜백 (텍스트 편집 중 다중 블록 혼합 레벨 대응). */
   onIndentList?: (delta: 1 | -1) => boolean;
-  /** 텍스트 편집 모드 활성 여부 (비활성 시 변수 삽입 버튼 비활성화). */
-  isTextEditing?: boolean;
 };
 
 const TextStyleRibbonGroupImpl = ({
@@ -315,11 +297,9 @@ const TextStyleRibbonGroupImpl = ({
   onClearCharacterOverrides,
   onRedefineCharacterStyle,
   onSelectClose,
-  onInsertTextVariable,
   onIndentList,
-  isTextEditing = true,
 }: TextStyleRibbonGroupProps): React.ReactElement => {
-  const { masterPages: masterPagesEnabled, styleAndColorEditing: styleAndColorEditingFlag, lists: listsFeatureEnabled } = useEditorFeatures();
+  const { styleAndColorEditing: styleAndColorEditingFlag, lists: listsFeatureEnabled } = useEditorFeatures();
   const docResources = useDocumentResources();
   const styleAndColorEditing = styleAndColorEditingFlag !== false;
   const unitContext = useUnits();
@@ -390,38 +370,6 @@ const TextStyleRibbonGroupImpl = ({
     },
     [onSelectClose],
   );
-
-  const hangingState = extractHangingState(paragraphStyleProp?.hangingPunctuation);
-  const lineEndValue: 'none' | 'standard' | 'always' | null =
-    paragraphStyleDisabled ? 'none'
-      : hangingState.lineEnd === 'always' ? 'always'
-        : hangingState.lineEnd === true ? 'standard'
-          : hangingState.lineEnd === false ? 'none'
-            : null;
-
-  /** 행말걸침 값(combo 선택)을 반영한다. lineStart는 보존한다. */
-  const handleLineEndChange = React.useCallback(
-    (value: 'none' | 'standard' | 'always'): void => {
-      const current = extractHangingState(paragraphStyleProp?.hangingPunctuation);
-      const newLineEnd = value === 'none' ? false : value === 'standard' ? true : 'always';
-      const newLineStart = current.lineStart === undefined ? false : current.lineStart;
-      onParagraphStyleChange({ hangingPunctuation: mergeHangingState(newLineEnd, newLineStart) ?? false });
-    },
-    [paragraphStyleProp, onParagraphStyleChange],
-  );
-
-  /** 행두걸침을 켬/끔 토글한다. lineEnd는 보존한다. */
-  const handleLineStartToggle = React.useCallback((): void => {
-    const current = extractHangingState(paragraphStyleProp?.hangingPunctuation);
-    const newLineEnd = current.lineEnd === undefined ? false : current.lineEnd;
-    const newLineStart = current.lineStart === true ? false : true;
-    onParagraphStyleChange({ hangingPunctuation: mergeHangingState(newLineEnd, newLineStart) ?? false });
-  }, [paragraphStyleProp, onParagraphStyleChange]);
-
-  /** 워드랩을 켬/끔 토글한다. */
-  const handleWordWrapToggle = React.useCallback((): void => {
-    onParagraphStyleChange({ wordWrap: !(paragraphStyleProp?.wordWrap === true) });
-  }, [paragraphStyleProp, onParagraphStyleChange]);
 
   return (
     <>
@@ -1144,84 +1092,6 @@ const TextStyleRibbonGroupImpl = ({
             </Tooltip>
           </RibbonRow>
         </RibbonStack>
-      </RibbonGroup>
-      <RibbonGroup label="금칙처리">
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <RibbonLargeButton
-                {...props}
-                icon={
-                  hangingState.lineStart === true
-                    ? <HangLineStartOnIcon className="size-6" />
-                    : <HangLineStartOffIcon className="size-6" />
-                }
-                label="행두걸침"
-                active={hangingState.lineStart === true}
-                onClick={handleLineStartToggle}
-                disabled={paragraphStyleDisabled}
-              />
-            )}
-          />
-          <TooltipContent>행두걸침 (행 시작 문장부호 걸침)</TooltipContent>
-        </Tooltip>
-        <RibbonLargeComboBox
-          value={lineEndValue}
-          onValueChange={(v) => {
-            if (v !== null) handleLineEndChange(v);
-          }}
-          options={LINE_END_OPTIONS}
-          placeholder="행말걸침"
-          labelPrefix="행말걸침"
-          disabled={paragraphStyleDisabled}
-          onMouseDown={preventFocus}
-        />
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <RibbonLargeButton
-                {...props}
-                icon={
-                  paragraphStyleProp?.wordWrap === true
-                    ? <WordWrapIcon className="size-6" />
-                    : <WordWrapOffIcon className="size-6" />
-                }
-                label="워드랩"
-                active={paragraphStyleProp?.wordWrap === true}
-                onClick={handleWordWrapToggle}
-                disabled={paragraphStyleDisabled}
-              />
-            )}
-          />
-          <TooltipContent>워드랩 (영문·숫자 단위 줄바꿈)</TooltipContent>
-        </Tooltip>
-        {masterPagesEnabled && onInsertTextVariable && (
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              disabled={textStyleDisabled || !isTextEditing}
-              render={(props) => (
-                <RibbonLargeButton
-                  {...props}
-                  icon={<Hash className="size-5" />}
-                  label="변수 삽입"
-                  chevron
-                  disabled={textStyleDisabled || !isTextEditing}
-                />
-              )}
-            />
-            <DropdownMenuContent align="start">
-              <DropdownMenuItem onClick={() => onInsertTextVariable('pageNumber')}>
-                현재 페이지 번호 (#)
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => onInsertTextVariable('pageCount')}>
-                전체 페이지 수 (##)
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => onInsertTextVariable('sectionName')}>
-                챕터/섹션 이름 (§)
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
       </RibbonGroup>
     </>
   );

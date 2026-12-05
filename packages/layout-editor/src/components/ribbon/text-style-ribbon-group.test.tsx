@@ -19,6 +19,7 @@ import { TooltipProvider } from '@publix/ui';
 import { UnitProvider } from '../../contexts/unit-context';
 import { DocumentResourcesProvider } from '../../contexts';
 import { TextStyleRibbonGroup } from './text-style-ribbon-group';
+import { KinsokuRibbonGroup } from './kinsoku-ribbon-group';
 import type { TextStyle, ParagraphStyle, NamedStyleDefinition } from 'layout-element/react';
 
 afterEach(() => {
@@ -279,7 +280,7 @@ describe('TextStyleRibbonGroup — 다음 스타일과 함께 적용 (apply-styl
   });
 });
 
-describe('TextStyleRibbonGroup — 변수 삽입 드롭다운', () => {
+describe('KinsokuRibbonGroup — 변수 삽입 드롭다운', () => {
   it('편집 모드에서 변수 삽입 메뉴 항목 클릭 시 onInsertTextVariable을 호출하고 비편집 모드에서는 비활성화된다', async () => {
     const user = userEvent.setup();
     const onInsertTextVariable = vi.fn();
@@ -287,28 +288,12 @@ describe('TextStyleRibbonGroup — 변수 삽입 드롭다운', () => {
     render(
       <UnitProvider companyUid="test-company">
         <TooltipProvider>
-          <TextStyleRibbonGroup
-            textStyle={{ fontFamily: '맑은 고딕', fontSize: 4 }}
-            onTextStyleChange={vi.fn()}
+          <KinsokuRibbonGroup
             paragraphStyle={{ textAlign: 'left' }}
             onParagraphStyleChange={vi.fn()}
-            textFrameFrameCount={1}
-            selectionKey="k1"
-            fontOptions={[]}
-            colorOptions={[]}
-            styleOptions={[]}
-            styleName={null}
-            styleNameMixed={false}
-            styleNameOverride={false}
-            onStyleNameChange={vi.fn()}
-            characterStyleOptions={[]}
-            characterStyleName={null}
-            characterStyleNameMixed={false}
-            characterStyleNameOverride={false}
-            characterStyleDisabled={false}
-            onCharacterStyleNameChange={vi.fn()}
-            onInsertTextVariable={onInsertTextVariable}
+            textStyleDisabled={false}
             isTextEditing={true}
+            onInsertTextVariable={onInsertTextVariable}
           />
         </TooltipProvider>
       </UnitProvider>,
@@ -324,28 +309,12 @@ describe('TextStyleRibbonGroup — 변수 삽입 드롭다운', () => {
     render(
       <UnitProvider companyUid="test-company">
         <TooltipProvider>
-          <TextStyleRibbonGroup
-            textStyle={{ fontFamily: '맑은 고딕', fontSize: 4 }}
-            onTextStyleChange={vi.fn()}
+          <KinsokuRibbonGroup
             paragraphStyle={{ textAlign: 'left' }}
             onParagraphStyleChange={vi.fn()}
-            textFrameFrameCount={1}
-            selectionKey="k1"
-            fontOptions={[]}
-            colorOptions={[]}
-            styleOptions={[]}
-            styleName={null}
-            styleNameMixed={false}
-            styleNameOverride={false}
-            onStyleNameChange={vi.fn()}
-            characterStyleOptions={[]}
-            characterStyleName={null}
-            characterStyleNameMixed={false}
-            characterStyleNameOverride={false}
-            characterStyleDisabled={false}
-            onCharacterStyleNameChange={vi.fn()}
-            onInsertTextVariable={onInsertTextVariable}
+            textStyleDisabled={false}
             isTextEditing={false}
+            onInsertTextVariable={onInsertTextVariable}
           />
         </TooltipProvider>
       </UnitProvider>,

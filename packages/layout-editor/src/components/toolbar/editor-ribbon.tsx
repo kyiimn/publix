@@ -13,6 +13,7 @@ import {
   TextStyleRibbonGroup,
   ThreadRibbonGroup,
   ImageStyleRibbonGroup,
+  KinsokuRibbonGroup,
   MasterRibbonGroup,
   type RibbonColorOption,
   type RibbonFontOption,
@@ -299,8 +300,6 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
                 onClearCharacterOverrides={onClearCharacterOverrides}
                 onRedefineCharacterStyle={onRedefineCharacterStyle}
                 onSelectClose={onSelectClose}
-                onInsertTextVariable={onInsertTextVariable}
-                isTextEditing={isTextEditing}
                 onIndentList={onIndentList}
               />
               <ThreadRibbonGroup
@@ -312,6 +311,13 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
                 onUnlink={onThreadUnlink}
                 onSplit={onThreadSplit}
                 onLinkSelected={onThreadLinkSelected}
+              />
+              <KinsokuRibbonGroup
+                paragraphStyle={paragraphStyle}
+                onParagraphStyleChange={onParagraphStyleChange}
+                textStyleDisabled={textStyle === undefined}
+                isTextEditing={isTextEditing}
+                onInsertTextVariable={onInsertTextVariable}
               />
             </div>
           );
