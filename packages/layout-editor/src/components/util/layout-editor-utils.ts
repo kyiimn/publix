@@ -1060,6 +1060,9 @@ export const computeSelectionImageStyle = (layouts: readonly LayoutElement[]): P
     height: isObjectFitNone ? (first.height ?? firstFrame.absHeight) : first.height,
     textWrapMode: first.textWrapMode,
     textWrapOffset: firstNormPadding,
+    flipX: first.flipX,
+    flipY: first.flipY,
+    rotation: first.rotation,
   };
 
   for (let i = 1; i < imageElements.length; i++) {
@@ -1068,6 +1071,9 @@ export const computeSelectionImageStyle = (layouts: readonly LayoutElement[]): P
     const elIsNone = el.objectFit === 'none';
     if (next.objectFit !== el.objectFit) delete next.objectFit;
     if (next.textWrapMode !== el.textWrapMode) delete next.textWrapMode;
+    if (next.flipX !== el.flipX) delete next.flipX;
+    if (next.flipY !== el.flipY) delete next.flipY;
+    if (next.rotation !== el.rotation) delete next.rotation;
     const elX = elIsNone ? (el.x ?? 0) : el.x;
     const elY = elIsNone ? (el.y ?? 0) : el.y;
     const elW = elIsNone ? (el.width ?? frame.absWidth) : el.width;
@@ -1229,6 +1235,9 @@ export const applyPopoverImageStyle = (
         case 'width': el.width = value as number; break;
         case 'height': el.height = value as number; break;
         case 'textWrapOffset': el.textWrapOffset = value as TextWrapOffset; break;
+        case 'flipX': el.flipX = value as boolean; break;
+        case 'flipY': el.flipY = value as boolean; break;
+        case 'rotation': el.rotation = value as number; break;
         default: break;
       }
     }

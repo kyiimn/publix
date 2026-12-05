@@ -14,6 +14,9 @@ type ImageDisplay = {
   y: number;
   width: number;
   height: number;
+  flipX?: boolean;
+  flipY?: boolean;
+  rotation?: number;
 };
 
 type OverlayConfig = {
@@ -73,6 +76,9 @@ export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> =>
       imageY: config.image.y,
       imageWidth: config.image.width,
       imageHeight: config.image.height,
+      ...(config.image.flipX && { flipX: true }),
+      ...(config.image.flipY && { flipY: true }),
+      ...(config.image.rotation !== undefined && config.image.rotation !== 0 && { rotation: config.image.rotation }),
     }, { skipPathExtraction: config.skipPathExtraction ?? false });
 
     const snippetBuffer = fs.readFileSync(snippetPath);

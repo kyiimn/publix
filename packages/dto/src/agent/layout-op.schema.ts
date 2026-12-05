@@ -193,6 +193,9 @@ export const ImageSetPropsOpSchema = z.object({
   textWrapMode: z.enum(["contour", "bounding-box", "none"]).optional(),
   textWrapOffset: TextWrapOffsetSchema.optional(),
   objectFit: z.enum(["cover", "fill", "contain", "none"]).optional(),
+  flipX: z.boolean().optional(),
+  flipY: z.boolean().optional(),
+  rotation: z.number().min(-360).max(360).optional(),
 });
 
 /**

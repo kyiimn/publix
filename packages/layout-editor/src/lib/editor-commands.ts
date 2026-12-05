@@ -2035,6 +2035,9 @@ export const applyLayoutOps = (
               textWrapOffset: image.textWrapOffset,
             }),
             objectFit: image.objectFit,
+            flipX: image.flipX,
+            flipY: image.flipY,
+            rotation: image.rotation,
           });
           if (op.x !== undefined) image.x = op.x;
           if (op.y !== undefined) image.y = op.y;
@@ -2046,6 +2049,9 @@ export const applyLayoutOps = (
           if (op.textWrapMode !== undefined) image.textWrapMode = op.textWrapMode;
           if (op.textWrapOffset !== undefined) image.textWrapOffset = op.textWrapOffset;
           if (op.objectFit !== undefined) image.objectFit = op.objectFit;
+          if (op.flipX !== undefined) image.flipX = op.flipX;
+          if (op.flipY !== undefined) image.flipY = op.flipY;
+          if (op.rotation !== undefined) image.rotation = op.rotation;
           break;
         }
         case "table": {

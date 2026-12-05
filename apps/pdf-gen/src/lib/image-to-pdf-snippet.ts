@@ -1,5 +1,5 @@
 import { promises as fs } from 'node:fs';
-import { PDFDocument, pushGraphicsState, popGraphicsState, clip, endPath } from 'pdf-lib';
+import { PDFDocument, pushGraphicsState, popGraphicsState, translate, rotateDegrees, scale, clip, endPath } from 'pdf-lib';
 import { createLogger, getTempDir } from '@publix/core';
 import { join } from 'node:path';
 import {
@@ -26,6 +26,9 @@ type SnippetInput = {
   imageY: number;
   imageWidth: number;
   imageHeight: number;
+  flipX?: boolean;
+  flipY?: boolean;
+  rotation?: number;
 };
 
 type SnippetOptions = {
@@ -126,6 +129,21 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
     const page = pdfDoc.addPage([pageWidthPt, pageHeightPt]);
 
     page.pushOperators(pushGraphicsState());
+
+    const hasFlipX = input.flipX === true;
+    const hasFlipY = input.flipY === true;
+    const rotDeg = input.rotation ?? 0;
+    const hasRot = Math.abs(rotDeg) > 1e-9;
+    if (hasFlipX || hasFlipY || hasRot) {
+      const cxPt = imageXPt + imageWidthPt / 2;
+      const cyPt = pageHeightPt - (imageYPt + imageHeightPt / 2);
+      page.pushOperators(
+        translate(cxPt, cyPt),
+        ...(hasRot ? [rotateDegrees(-rotDeg)] : []),
+        ...(hasFlipX || hasFlipY ? [scale(hasFlipX ? -1 : 1, hasFlipY ? -1 : 1)] : []),
+        translate(-cxPt, -cyPt),
+      );
+    }
 
     if (dValue) {
       // 좌표계 정규화: SVG 의 viewBox 단위를 페이지 pt 단위로 변환.

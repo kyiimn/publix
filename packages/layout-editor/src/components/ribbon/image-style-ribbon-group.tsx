@@ -3,6 +3,8 @@ import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
+  RibbonButton,
+  RibbonToggleButton,
   RibbonLargeComboBox,
   RibbonGroup,
   RibbonGrid,
@@ -11,10 +13,23 @@ import {
   RibbonSeparator,
   RibbonUnitInput,
 } from '@publix/ui';
-import type { ImageObjectFit, TextWrapMode } from 'layout-element/react';
-import type { PartialImageStyle, TextWrapOffset } from '../dialog';
-import { WrapContourIcon, WrapBoundingBoxIcon, WrapNoneIcon } from '../../icons';
-import { ArrowDownFromLine, ArrowLeftFromLine, ArrowRightFromLine, ArrowUpFromLine, Crop, Scan, SlidersHorizontal, StretchHorizontal } from 'lucide-react';
+import { normalizeRotationDeg, type ImageObjectFit, type TextWrapMode } from 'layout-element/react';
+import type { ImageStyle, PartialImageStyle, TextWrapOffset } from '../dialog';
+import { AngleIcon, WrapContourIcon, WrapBoundingBoxIcon, WrapNoneIcon } from '../../icons';
+import {
+  ArrowDownFromLine,
+  ArrowLeftFromLine,
+  ArrowRightFromLine,
+  ArrowUpFromLine,
+  Crop,
+  FlipHorizontal2,
+  FlipVertical2,
+  RotateCcw,
+  RotateCw,
+  Scan,
+  SlidersHorizontal,
+  StretchHorizontal,
+} from 'lucide-react';
 
 /**
  * 이미지 스타일 편집에 사용할 수 있는 objectFit 옵션.
@@ -54,23 +69,13 @@ const OVERLAP_MODE_ICONS: ReadonlyArray<{ value: TextWrapMode; label: string; ic
  */
 function buildPartialImageStyle(
   field: keyof ImageStyle,
-  value: number | string | TextWrapOffset | TextWrapMode | null,
+  value: number | boolean | string | TextWrapOffset | TextWrapMode | null,
 ): PartialImageStyle {
   const partial: PartialImageStyle = {};
-  (partial as Record<string, number | string | TextWrapOffset | TextWrapMode | undefined>)[field] =
+  (partial as Record<string, number | boolean | string | TextWrapOffset | TextWrapMode | undefined>)[field] =
     value === null ? undefined : value;
   return partial;
 }
-
-type ImageStyle = {
-  objectFit: ImageObjectFit;
-  x?: number;
-  y?: number;
-  width?: number;
-  height?: number;
-  textWrapMode: TextWrapMode;
-  textWrapOffset: TextWrapOffset;
-};
 
 /** 이미지 스타일 숫자 입력 필드의 로컬 타이핑 상태. */
 type ImageTypingState = {
@@ -78,6 +83,7 @@ type ImageTypingState = {
   y: number | null;
   width: number | null;
   height: number | null;
+  rotation: number | null;
   textWrapOffsetTop: number | null;
   textWrapOffsetRight: number | null;
   textWrapOffsetBottom: number | null;
@@ -99,6 +105,7 @@ const extractImageTypingState = (prop: PartialImageStyle | undefined): ImageTypi
     y: prop?.y ?? null,
     width: prop?.width ?? null,
     height: prop?.height ?? null,
+    rotation: prop?.rotation ?? null,
     textWrapOffsetTop: padding?.top ?? null,
     textWrapOffsetRight: padding?.right ?? null,
     textWrapOffsetBottom: padding?.bottom ?? null,
@@ -110,7 +117,8 @@ const isTypingField = (field: keyof ImageTypingState): boolean =>
   field === 'x'
   || field === 'y'
   || field === 'width'
-  || field === 'height';
+  || field === 'height'
+  || field === 'rotation';
 
 /** 오버랩 패딩 방향 → typingState 필드 매핑. */
 const OVERLAP_PADDING_FIELD_MAP: Readonly<Record<'top' | 'right' | 'bottom' | 'left', keyof ImageTypingState>> = {
@@ -206,7 +214,7 @@ const ImageStyleRibbonGroupImpl = ({
    * @returns {void}
    */
   const handleChange = React.useCallback(
-    (field: keyof ImageStyle, value: number | string | TextWrapOffset | TextWrapMode | null): void => {
+    (field: keyof ImageStyle, value: number | boolean | string | TextWrapOffset | TextWrapMode | null): void => {
       if (isTypingField(field as keyof ImageTypingState)) {
         setTypingState((prev) => ({
           ...prev,
@@ -216,6 +224,14 @@ const ImageStyleRibbonGroupImpl = ({
       onImageStyleChange(buildPartialImageStyle(field, value));
     },
     [onImageStyleChange],
+  );
+
+  const handleRotateBy = React.useCallback(
+    (delta: number): void => {
+      const next = normalizeRotationDeg((imageStyleProp?.rotation ?? 0) + delta);
+      handleChange('rotation', next);
+    },
+    [imageStyleProp?.rotation, handleChange],
   );
 
   /**
@@ -346,6 +362,120 @@ const ImageStyleRibbonGroupImpl = ({
               />
               <TooltipContent>이미지 높이</TooltipContent>
             </Tooltip>
+          </RibbonRow>
+        </RibbonStack>
+      </RibbonGroup>
+      <RibbonGroup label="변형">
+        <RibbonStack>
+          <RibbonRow>
+            <Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <RibbonToggleButton
+                    {...props}
+                    disabled={disabled}
+                    active={imageStyleProp?.flipX === true}
+                    onClick={(): void => handleChange('flipX', !(imageStyleProp?.flipX === true))}
+                    onMouseDown={preventFocus}
+                    aria-label="이미지 좌우 반전"
+                  >
+                    <FlipHorizontal2 className="size-4" />
+                  </RibbonToggleButton>
+                )}
+              />
+              <TooltipContent>이미지 좌우 반전</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <RibbonToggleButton
+                    {...props}
+                    disabled={disabled}
+                    active={imageStyleProp?.flipY === true}
+                    onClick={(): void => handleChange('flipY', !(imageStyleProp?.flipY === true))}
+                    onMouseDown={preventFocus}
+                    aria-label="이미지 상하 반전"
+                  >
+                    <FlipVertical2 className="size-4" />
+                  </RibbonToggleButton>
+                )}
+              />
+              <TooltipContent>이미지 상하 반전</TooltipContent>
+            </Tooltip>
+          </RibbonRow>
+          <RibbonRow>
+            <Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <RibbonButton
+                    {...props}
+                    disabled={disabled}
+                    onClick={(): void => handleRotateBy(-90)}
+                    onMouseDown={preventFocus}
+                    aria-label="이미지 반시계 90도 회전"
+                  >
+                    <RotateCcw className="size-4" />
+                  </RibbonButton>
+                )}
+              />
+              <TooltipContent>반시계 90° 회전</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <RibbonButton
+                    {...props}
+                    disabled={disabled}
+                    onClick={(): void => handleRotateBy(90)}
+                    onMouseDown={preventFocus}
+                    aria-label="이미지 시계 90도 회전"
+                  >
+                    <RotateCw className="size-4" />
+                  </RibbonButton>
+                )}
+              />
+              <TooltipContent>시계 90° 회전</TooltipContent>
+            </Tooltip>
+          </RibbonRow>
+        </RibbonStack>
+        <RibbonSeparator />
+        <RibbonStack>
+          <RibbonRow>
+            <Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <div {...props} className="flex items-center gap-0.5">
+                    <AngleIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                    <RibbonUnitInput
+                      disabled={disabled}
+                      value={typingState.rotation}
+                      onValueChange={(v): void => {
+                        if (v !== null) handleChange('rotation', normalizeRotationDeg(v));
+                      }}
+                      unit="°"
+                      min={-360}
+                      max={360}
+                      step={1}
+                      maxDecimalDigits={1}
+                      className="w-16"
+                      aria-label="이미지 개별 회전 각도"
+                    />
+                  </div>
+                )}
+              />
+              <TooltipContent>이미지 개별 회전 각도</TooltipContent>
+            </Tooltip>
+          </RibbonRow>
+          <RibbonRow>
+            <RibbonButton
+              disabled={disabled || imageStyleProp?.rotation === 0}
+              onClick={(): void => handleChange('rotation', 0)}
+              onMouseDown={preventFocus}
+              aria-label="이미지 회전 초기화"
+              className="h-[22px] w-full justify-center px-1.5 text-xs"
+            >
+              <span>회전 0°</span>
+            </RibbonButton>
           </RibbonRow>
         </RibbonStack>
       </RibbonGroup>

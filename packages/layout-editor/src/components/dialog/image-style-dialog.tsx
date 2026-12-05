@@ -14,8 +14,8 @@ import {
   UnitInput,
   Separator,
 } from '@publix/ui';
-import { Scaling } from 'lucide-react';
-import type { ImageObjectFit, TextWrapMode } from 'layout-element/react';
+import { Scaling, FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw } from 'lucide-react';
+import { normalizeRotationDeg, type ImageObjectFit, type TextWrapMode } from 'layout-element/react';
 import { nullableUnitChange } from '../frame';
 
 /**
@@ -37,6 +37,9 @@ export type ImageStyle = {
   height?: number;
   textWrapMode: TextWrapMode;
   textWrapOffset: TextWrapOffset;
+  flipX: boolean;
+  flipY: boolean;
+  rotation: number;
 };
 
 export type PartialImageStyle = {
@@ -92,6 +95,7 @@ type ImageTypingState = {
   y: number | null;
   width: number | null;
   height: number | null;
+  rotation: number | null;
   textWrapOffsetTop: number | null;
   textWrapOffsetRight: number | null;
   textWrapOffsetBottom: number | null;
@@ -105,6 +109,7 @@ const extractImageTypingState = (prop: PartialImageStyle | undefined): ImageTypi
   y: prop?.y ?? null,
   width: prop?.width ?? null,
   height: prop?.height ?? null,
+  rotation: prop?.rotation ?? null,
   textWrapOffsetTop: prop?.textWrapOffset?.top ?? null,
   textWrapOffsetRight: prop?.textWrapOffset?.right ?? null,
   textWrapOffsetBottom: prop?.textWrapOffset?.bottom ?? null,
@@ -178,9 +183,12 @@ export function ImageStyleDialog({
   const handleConfirm = React.useCallback((): void => {
     const patch: PartialImageStyle = {};
 
-    // Select/Slider 필드: undefined가 아니면 적용
+    // Select/Slider/Transform 필드: undefined가 아니면 적용
     if (localImageStyle.objectFit !== undefined) patch.objectFit = localImageStyle.objectFit;
     if (localImageStyle.textWrapMode !== undefined) patch.textWrapMode = localImageStyle.textWrapMode;
+    if (localImageStyle.flipX !== undefined) patch.flipX = localImageStyle.flipX;
+    if (localImageStyle.flipY !== undefined) patch.flipY = localImageStyle.flipY;
+    if (typingState.rotation !== null) patch.rotation = normalizeRotationDeg(typingState.rotation);
 
     // objectFit이 'none'일 때만 x/y/width/height 적용
     if (positionEditable) {
@@ -363,6 +371,70 @@ export function ImageStyleDialog({
                 showStepButtons2
                 className="w-28"
               />
+            </div>
+
+            <Separator />
+            {/* 변형 (반전 / 개별 회전) */}
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground w-16 shrink-0">변형</span>
+              <div className="flex items-center gap-1.5 flex-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={localImageStyle.flipX === true ? 'default' : 'outline'}
+                  disabled={disabled}
+                  onClick={() => setLocalImageStyle((prev) => ({ ...prev, flipX: !(prev.flipX === true) }))}
+                  aria-label="좌우 반전"
+                  className="gap-1"
+                >
+                  <FlipHorizontal2 className="size-3.5" />
+                  <span>좌우</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={localImageStyle.flipY === true ? 'default' : 'outline'}
+                  disabled={disabled}
+                  onClick={() => setLocalImageStyle((prev) => ({ ...prev, flipY: !(prev.flipY === true) }))}
+                  aria-label="상하 반전"
+                  className="gap-1"
+                >
+                  <FlipVertical2 className="size-3.5" />
+                  <span>상하</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={disabled}
+                  onClick={() => setTypingState((prev) => ({ ...prev, rotation: normalizeRotationDeg((prev.rotation ?? 0) - 90) }))}
+                  aria-label="반시계 90도 회전"
+                  title="반시계 90° 회전"
+                >
+                  <RotateCcw className="size-3.5" />
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={disabled}
+                  onClick={() => setTypingState((prev) => ({ ...prev, rotation: normalizeRotationDeg((prev.rotation ?? 0) + 90) }))}
+                  aria-label="시계 90도 회전"
+                  title="시계 90° 회전"
+                >
+                  <RotateCw className="size-3.5" />
+                </Button>
+                <UnitInput
+                  disabled={disabled}
+                  value={typingState.rotation}
+                  onChange={nullableUnitChange((v) => setTypingState((prev) => ({ ...prev, rotation: v })))}
+                  unit="°"
+                  step={1}
+                  min={-360}
+                  max={360}
+                  className="w-20 ml-auto"
+                />
+              </div>
             </div>
 
             <Separator />
