@@ -28,6 +28,7 @@ export * from './hooks/use-toolbar-scroll-compensation';
 export * from './hooks/use-shortcut-metric-steps';
 export * from './hooks/use-editor-context-menu';
 export * from './hooks/use-insert-context-menu';
+export * from './hooks/use-find-replace';
 export * from './hooks/build-role-menu-items';
 
 // ── Lib ─────────────────────────────────────────────────────────────────────

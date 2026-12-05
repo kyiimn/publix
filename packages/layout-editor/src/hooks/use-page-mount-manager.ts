@@ -54,6 +54,8 @@ export type UsePageMountManagerResult = {
   ensureSpreadsMounted: (pageIds: ReadonlyArray<string>) => void;
   /** 문서 구조 변경 후 매니저 재스캔 (스프레드 그룹 재계산은 pageData 파생으로 자동). */
   refresh: () => void;
+  /** `mountchange` 이벤트를 발행하는 PageMountManager 타깃 (미준비 시 null). */
+  mountTarget: EventTarget | null;
 };
 
 /**
@@ -97,6 +99,7 @@ export const usePageMountManager = ({
   editManager,
 }: UsePageMountManagerOptions): UsePageMountManagerResult => {
   const managerRef = React.useRef<PageMountManager | null>(null);
+  const [mountTarget, setMountTarget] = React.useState<EventTarget | null>(null);
   const lastFocusedPageIdRef = React.useRef<string | null>(null);
 
   const pages = React.useMemo<PageListItem[]>(
@@ -129,10 +132,12 @@ export const usePageMountManager = ({
     manager.attach();
     doc.setMountManager(manager);
     managerRef.current = manager;
+    setMountTarget(manager);
     return () => {
       manager.detach();
       doc.setMountManager(null);
       managerRef.current = null;
+      setMountTarget(null);
     };
   }, [editManager, documentRef, scrollRef]);
 
@@ -185,5 +190,5 @@ export const usePageMountManager = ({
     managerRef.current?.refresh();
   }, []);
 
-  return { ensureSpreadMounted, ensureSpreadsMounted, refresh };
+  return { ensureSpreadMounted, ensureSpreadsMounted, refresh, mountTarget };
 };
