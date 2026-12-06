@@ -115,6 +115,10 @@ type EditorRibbonProps = {
   canEqualize: boolean;
   onEqualizeColWidth: () => void;
   onEqualizeRowHeight: () => void;
+  rowAutoGrow?: boolean;
+  onToggleRowAutoGrow?: () => void;
+  headerRowCount?: number;
+  onHeaderRowCountChange?: (count: number) => void;
   selectedCellCount: number;
   onApplyTableBorder: (side: TableBorderSide, face: TableBorderFaceValue) => void;
   onApplyTableDiagonal: (side: TableDiagonalSide, width: number, color: string | undefined) => void;
@@ -158,7 +162,8 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
       tdStyle, onTdStyleChange, selectionKey, cellBlockActive, tableContextActive,
       onInsertRowAbove, onInsertRowBelow, onInsertColLeft, onInsertColRight,
       onDeleteRow, onDeleteCol, canMerge, canUnmerge, onMerge, onUnmerge,
-      canEqualize, onEqualizeColWidth, onEqualizeRowHeight, selectedCellCount,
+      canEqualize, onEqualizeColWidth, onEqualizeRowHeight, rowAutoGrow, onToggleRowAutoGrow,
+      headerRowCount, onHeaderRowCountChange, selectedCellCount,
       onApplyTableBorder, onApplyTableDiagonal, onSelectClose,
       frameDimensions, onFrameDimensionChange, onPaddingChange,
       showThreadConnectors, onToggleThreadConnectors,
@@ -353,6 +358,10 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
                 canEqualize={canEqualize}
                 onEqualizeColWidth={onEqualizeColWidth}
                 onEqualizeRowHeight={onEqualizeRowHeight}
+                {...(rowAutoGrow !== undefined && { rowAutoGrow })}
+                {...(onToggleRowAutoGrow !== undefined && { onToggleRowAutoGrow })}
+                {...(headerRowCount !== undefined && { headerRowCount })}
+                {...(onHeaderRowCountChange !== undefined && { onHeaderRowCountChange })}
                 selectedCellCount={selectedCellCount}
                 onApplyTableBorder={onApplyTableBorder}
                 tdStyle={tdStyle}

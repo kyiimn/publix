@@ -2041,6 +2041,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     selectedCellCount,
     applyTableBorder,
     applyTableDiagonalAction,
+    rowAutoGrow,
+    toggleRowAutoGrow,
+    headerRowCount,
+    setHeaderRowCount,
   } = useEditorTableActions({
     editManagerRef,
     syncPageDataFromElement,
@@ -3679,6 +3683,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 canEqualize={canEqualize}
                 onEqualizeColWidth={equalizeColWidth}
                 onEqualizeRowHeight={equalizeRowHeight}
+                rowAutoGrow={rowAutoGrow}
+                onToggleRowAutoGrow={toggleRowAutoGrow}
+                headerRowCount={headerRowCount}
+                onHeaderRowCountChange={setHeaderRowCount}
                 onFlipLayoutClick={handleFlipLayoutClick}
                 selectedCellCount={selectedCellCount}
                 onApplyTableBorder={handleApplyTableBorder}

@@ -36,7 +36,7 @@
 | **출력/검수** | 재단선 PDF, 웹 PDF/PNG, 실시간 미리보기, Preflight | **인쇄 재단선/도련선(`MediaBox`/`BleedBox`/`TrimBox`) PDF, 28규칙 Preflight 패널, 미리보기 모드(`W` 토글) 완료** | 웹 RGB PDF·PNG/JPG 내보내기·인앱 PDF 프리뷰(P2) | **P0 (부분 완료)** |
 | **시각 효과** | 객체 불투명도, 이미지 반전/개별 회전, 드롭 섀도우 | **객체 전체 `opacity`(DOM/PDF) + 이미지 좌우·상하 반전·개별 회전 완료** | — | **P1 완료** |
 | **생산성** | 찾기/바꾸기, 글머리 기호/번호, 다단 구분선, 템플릿 | **찾기/바꾸기, 목록(Bullets/Numbering·정의 목록·다음 스타일), 다단 구분선(Column Rule) 완료** + Place Gun, Lockup, Frame Tree, 마스터 복제 | 일반 페이지 복제·템플릿 | **P1 (부분 완료)** |
-| **표(Table)** | 자동 행 높이 확장, 페이지 넘어가는 다중 면 표 | 고정 행 높이(`TableRowData.height`), 면 공유 보더·병합·대각선 | 내용 기반 행 높이 자동 확장, 다중 페이지 표 분할 | **P1** |
+| **표(Table)** | 자동 행 높이 확장, 페이지 넘어가는 다중 면 표 | **행 높이 자동 확장(`heightMode: 'at-least'`), 다중 페이지 표 분할(`TableStoryEngine`, `headerRowCount`/`footerRowCount` 반복, `keepWithNext`) 엔진·DOM·PDF·Preflight 완료** | — | **P1 완료** |
 | **고급 출판** | 각주, 목차/색인, 베지어 펜, 패스 위 텍스트, GREP, 별색 | 미지원 | MVP 이후 단계적 확장 | **P2** |
 
 ---
@@ -169,9 +169,8 @@ InDesign 관점에서 보았을 때, 일반적인 웹 디자인 툴(SVG/HTML 캔
 
 MVP 오픈 시점에는 워크어라운드로 넘길 수 있으나, 실제 디자이너·편집자가 1주일 이상 실무를 돌리면 즉시 요구하게 되는 기능들이다. 6개 영역 중 **객체 투명도/이미지 반전(§2.12)·목록(§2.13)·다단 구분선/수직 균등(§2.14)·찾기/바꾸기(§2.15)** 4개는 구현 완료되어 [§2](#2-현재-layout-element-및-편집-생태계가-확보한-dtp-기반)로 이동했고, 아래 **§4.1~§4.2** 2개만 잔여로 남아 있다.
 
-### 4.1 표(Table) 행 높이 자동 확장 및 다중 페이지 표 분할
-* **현재 상태**: [table.type.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/types/layout/table.type.ts)에서 `TableRowData.height`가 고정 mm 값이다. 셀 내 텍스트가 넘치면 자동 확장되지 않으며, 2페이지 이상 길어지는 카탈로그 스펙 표를 다음 페이지로 자동 분할(Overset Table 스레딩)하는 기능이 없다.
-* **필요 스펙**: 행 최소 높이(`minHeight`) 기반 내용 자동 확장 옵션 및 후속 프레임으로 헤더 행 반복 포함 분할.
+### 4.1 표(Table) 행 높이 자동 확장 및 다중 페이지 표 분할 (완료)
+* **구현 완료 (2026-12-07)**: `TableRowData`(`heightMode: 'at-least' | 'exact'`, `maxHeight`, `keepWithNext`, `breakBefore`), `TableData`(`rowSizing`, `headerRowCount`, `footerRowCount`), `DocumentData.tableStories`(`TableStoryEngine`, `TableBorderStore.sliceByRowIndices`), `TextFrameEngine.measureContentHeightMm()`, `table-overset` Preflight 규칙 및 `row.setOptions`/`table.setOptions`/`table.thread` 에이전트 ops 구현 완료. 상세 계획: [`TABLE_AUTO_GROW_AND_SPLIT_IMPLEMENTATION_PLAN.md`](./TABLE_AUTO_GROW_AND_SPLIT_IMPLEMENTATION_PLAN.md).
 
 ### 4.2 일반 페이지 복제 및 문서 템플릿 체계
 * **현재 상태**: 마스터 복제(`duplicateMasterPage`)는 지원하나, 여러 프레임이 놓인 일반 페이지를 그대로 복제하는 기능이나 DTP 용도별 시작 템플릿(A4 카탈로그, B5 책자, 3단 리플렛, 명함, 포스터)을 고르는 흐름은 호스트 앱 구현 영역으로 남아 있다.

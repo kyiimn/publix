@@ -59,6 +59,7 @@ import {
   type PageSetSectionOp,
   type PlaceGunPlaceOp,
   type TableEditOp,
+  type TableThreadOp,
   type TextReplaceOp,
   type TextSetPropsOp,
   type TextStyleOp,
@@ -895,7 +896,22 @@ type TablePlan =
   | { kind: "row.insert"; index: number; count: number; height?: number }
   | { kind: "row.delete"; index: number }
   | { kind: "column.insert"; index: number; width?: number }
-  | { kind: "column.delete"; index: number };
+  | { kind: "column.delete"; index: number }
+  | {
+      kind: "row.setOptions";
+      index: number;
+      height?: number;
+      heightMode?: "exact" | "at-least";
+      maxHeight?: number;
+      keepWithNext?: boolean;
+      breakBefore?: "auto" | "frame";
+    }
+  | {
+      kind: "table.setOptions";
+      rowSizing?: "fit-frame" | "natural";
+      headerRowCount?: number;
+      footerRowCount?: number;
+    };
 
 type PlannedOp =
   | { kind: "frame"; op: FrameMoveOp | FrameResizeOp | FrameSetPropsOp; frame: LayoutFrameElement }
@@ -916,6 +932,7 @@ type PlannedOp =
   | { kind: "page"; op: PageSetPropsOp; page: LayoutPageElement }
   | { kind: "image"; op: ImageSetPropsOp; image: LayoutImageElement }
   | { kind: "table"; op: TableEditOp; table: LayoutTableElement; plan: TablePlan }
+  | { kind: "tableThread"; op: TableThreadOp }
   | { kind: "threadLink"; op: ThreadLinkOp }
   | { kind: "threadUnlink"; op: ThreadUnlinkOp }
   | { kind: "threadSplit"; op: ThreadSplitOp }
@@ -1330,7 +1347,7 @@ export const applyLayoutOps = (
               table,
               plan: { kind: "column.insert", index: edit.index, width: edit.width },
             });
-          } else {
+          } else if (edit.kind === "column.delete") {
             if (colCount <= 1 || edit.index >= colCount) {
               return fail(
                 ErrorCode.OP_INVALID,
@@ -1344,8 +1361,56 @@ export const applyLayoutOps = (
               table,
               plan: { kind: "column.delete", index: edit.index },
             });
+          } else if (edit.kind === "row.setOptions") {
+          const rows = table.rows;
+          if (edit.index < 0 || edit.index >= rows.length) {
+            return fail(
+              ErrorCode.OP_INVALID,
+              `row.setOptions index ${edit.index} out of range (0..${rows.length - 1})`,
+              deps.revision,
+            );
+          }
+          planned.push({
+            kind: "table",
+            op,
+            table,
+            plan: {
+              kind: "row.setOptions",
+              index: edit.index,
+              ...(edit.height !== undefined && { height: edit.height }),
+              ...(edit.heightMode !== undefined && { heightMode: edit.heightMode }),
+              ...(edit.maxHeight !== undefined && { maxHeight: edit.maxHeight }),
+              ...(edit.keepWithNext !== undefined && { keepWithNext: edit.keepWithNext }),
+              ...(edit.breakBefore !== undefined && { breakBefore: edit.breakBefore }),
+            },
+          });
+        } else if (edit.kind === "table.setOptions") {
+          planned.push({
+            kind: "table",
+            op,
+            table,
+            plan: {
+              kind: "table.setOptions",
+              ...(edit.rowSizing !== undefined && { rowSizing: edit.rowSizing }),
+              ...(edit.headerRowCount !== undefined && { headerRowCount: edit.headerRowCount }),
+              ...(edit.footerRowCount !== undefined && { footerRowCount: edit.footerRowCount }),
+            },
+          });
+        }
+        }
+        break;
+      }
+      case "table.thread": {
+        for (const frameId of op.frameIds) {
+          if (resolveFrame(deps.element, frameId) === null) {
+            return fail(
+              ErrorCode.OP_INVALID,
+              `Unknown frame target for table.thread: ${frameId}`,
+              deps.revision,
+            );
           }
         }
+        planned.push({ kind: "tableThread", op });
         break;
       }
       case "thread.link": {
@@ -2195,7 +2260,48 @@ export const applyLayoutOps = (
               }
               break;
             }
+            case "row.setOptions": {
+              const editor = table.structureEditor;
+              if (editor) {
+                editor.setRowOptions([plan.index], {
+                  ...(plan.height !== undefined && { height: plan.height }),
+                  ...(plan.heightMode !== undefined && { heightMode: plan.heightMode }),
+                  ...(plan.maxHeight !== undefined && { maxHeight: plan.maxHeight }),
+                  ...(plan.keepWithNext !== undefined && { keepWithNext: plan.keepWithNext }),
+                  ...(plan.breakBefore !== undefined && { breakBefore: plan.breakBefore }),
+                });
+              }
+              break;
+            }
+            case "table.setOptions": {
+              const editor = table.structureEditor;
+              if (editor) {
+                editor.setTableOptions({
+                  ...(plan.rowSizing !== undefined && { rowSizing: plan.rowSizing }),
+                  ...(plan.headerRowCount !== undefined && { headerRowCount: plan.headerRowCount }),
+                  ...(plan.footerRowCount !== undefined && { footerRowCount: plan.footerRowCount }),
+                });
+              }
+              break;
+            }
           }
+          break;
+        }
+        case "tableThread": {
+          const docData = readDocSnapshotForMaster(deps.element);
+          const headFrame = resolveFrame(deps.element, item.op.frameIds[0]!);
+          const headTableEl = headFrame?.querySelector("x-layout-table") as LayoutTableElement | null;
+          const existingStories = docData.tableStories ?? [];
+          const storyId = item.op.id ?? `table-story-${Date.now()}`;
+          const nextStories = [
+            ...existingStories.filter((s) => s.id !== storyId),
+            {
+              id: storyId,
+              frameIds: [...item.op.frameIds],
+              ...(headTableEl ? { table: headTableEl.data } : {}),
+            },
+          ];
+          deps.element.data = { ...docData, tableStories: nextStories };
           break;
         }
         case "threadLink": {

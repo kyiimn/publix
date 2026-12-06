@@ -341,7 +341,29 @@ export const TableEditSchema = z.discriminatedUnion("kind", [
     cellId: z.string().min(1),
     content: z.string(),
   }),
+  z.object({
+    kind: z.literal("row.setOptions"),
+    index: z.number().int().nonnegative(),
+    height: z.number().positive().optional(),
+    heightMode: z.enum(["exact", "at-least"]).optional(),
+    maxHeight: z.number().nonnegative().optional(),
+    keepWithNext: z.boolean().optional(),
+    breakBefore: z.enum(["auto", "frame"]).optional(),
+  }),
+  z.object({
+    kind: z.literal("table.setOptions"),
+    rowSizing: z.enum(["fit-frame", "natural"]).optional(),
+    headerRowCount: z.number().int().nonnegative().optional(),
+    footerRowCount: z.number().int().nonnegative().optional(),
+  }),
 ]);
+
+/** Links container frames into a multi-page table story (`tableStories`). */
+export const TableThreadOpSchema = z.object({
+  op: z.literal("table.thread"),
+  id: z.string().min(1).optional(),
+  frameIds: z.array(z.string().min(1)).min(1),
+});
 
 /** Table edit addressed by table id + structural edit descriptor. */
 export const TableEditOpSchema = z.object({
@@ -505,6 +527,7 @@ export const LayoutOpSchema = z.discriminatedUnion("op", [
   FrameDeleteOpSchema,
   PageSetPropsOpSchema,
   TableEditOpSchema,
+  TableThreadOpSchema,
   ThreadLinkOpSchema,
   ThreadUnlinkOpSchema,
   ThreadSplitOpSchema,
@@ -595,6 +618,8 @@ export function layoutOpTargetIds(op: LayoutOp): string[] {
       return [op.pageId];
     case "master.connectPrimaryTextFlow":
       return op.pageIds ? [...op.pageIds] : op.startPageId ? [op.startPageId] : [];
+    case "table.thread":
+      return [...op.frameIds];
     default: {
       // Exhaustiveness guard: if the union grows, `op` is no longer `never`
       // and TypeScript fails here, forcing this switch to stay in sync.
@@ -638,6 +663,8 @@ export type CellCoord = z.infer<typeof CellCoordSchema>;
 export type TableEdit = z.infer<typeof TableEditSchema>;
 /** Parsed `table.edit` op. */
 export type TableEditOp = z.infer<typeof TableEditOpSchema>;
+/** Parsed `table.thread` op. */
+export type TableThreadOp = z.infer<typeof TableThreadOpSchema>;
 /** Parsed `thread.link` op. */
 export type ThreadLinkOp = z.infer<typeof ThreadLinkOpSchema>;
 /** Parsed `thread.unlink` op. */

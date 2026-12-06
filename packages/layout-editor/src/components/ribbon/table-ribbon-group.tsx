@@ -127,6 +127,14 @@ type TableRibbonGroupProps = {
   onDiagonalWidthChange: (width: number) => void;
   /** 대각선 브러시 색상. null이면 미선택. */
   diagonalColor: string | null;
+  /** 선택 행의 자동 높이 확장(at-least) 활성 여부. */
+  rowAutoGrow?: boolean;
+  /** 선택 행 자동 높이 확장 토글 콜백. */
+  onToggleRowAutoGrow?: () => void;
+  /** 반복 머리글 행 수. */
+  headerRowCount?: number;
+  /** 반복 머리글 행 수 변경 콜백. */
+  onHeaderRowCountChange?: (count: number) => void;
 };
 
 const TableRibbonGroupImpl = ({
@@ -159,6 +167,10 @@ const TableRibbonGroupImpl = ({
   diagonalWidth,
   onDiagonalWidthChange,
   diagonalColor,
+  rowAutoGrow = false,
+  onToggleRowAutoGrow,
+  headerRowCount = 0,
+  onHeaderRowCountChange,
 }: TableRibbonGroupProps): React.ReactElement => {
   const disabled = !cellBlockActive;
 
@@ -573,6 +585,47 @@ const TableRibbonGroupImpl = ({
           />
           <TooltipContent>행 높이 균등분할</TooltipContent>
         </Tooltip>
+        {onToggleRowAutoGrow !== undefined && (
+          <Tooltip>
+            <TooltipTrigger
+              render={(props) => (
+                <RibbonToggleButton
+                  {...props}
+                  active={rowAutoGrow}
+                  onClick={onToggleRowAutoGrow}
+                  disabled={!cellBlockActive}
+                  aria-label="행 자동 확장"
+                >
+                  <AlignVerticalDistributeCenter className="size-4" />
+                  <span className="ml-1 text-[11px]">자동확장</span>
+                </RibbonToggleButton>
+              )}
+            />
+            <TooltipContent>행 높이 자동 확장 (최소 높이 기준)</TooltipContent>
+          </Tooltip>
+        )}
+        {onHeaderRowCountChange !== undefined && (
+          <Tooltip>
+            <TooltipTrigger
+              render={(props) => (
+                <div {...props} className="inline-flex items-center gap-1 px-1">
+                  <span className="text-[11px] text-muted-foreground">머리글</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={20}
+                    value={headerRowCount}
+                    disabled={!cellBlockActive}
+                    onChange={(e) => onHeaderRowCountChange(Math.max(0, Number(e.target.value) || 0))}
+                    aria-label="반복 머리글 행 수"
+                    className="h-6 w-10 rounded border border-input bg-background px-1 text-center text-[11px] disabled:opacity-50"
+                  />
+                </div>
+              )}
+            />
+            <TooltipContent>페이지 분할 시 반복할 머리글 행 수</TooltipContent>
+          </Tooltip>
+        )}
       </RibbonGroup>
     </>
   );

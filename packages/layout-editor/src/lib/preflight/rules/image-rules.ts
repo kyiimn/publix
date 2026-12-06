@@ -482,7 +482,78 @@ export const tableCellIssueRule: PreflightRuleDefinition = {
   },
 };
 
-/** 카테고리 B 이미지 및 그래픽 규칙 전체 배열 (6종) */
+/**
+ * 15. 표(Table) 전체 높이 초과 (Table Overset)
+ */
+export const tableOversetRule: PreflightRuleDefinition = {
+  id: 'table-overset',
+  category: 'image',
+  title: '표 높이 넘침 (Overset)',
+  description: '자연 높이 모드(At Least) 표의 전체 높이가 컨테이너 프레임 높이를 초과했거나 다중 페이지 표 분할에서 미배치 행이 남은 경우를 검출합니다.',
+  defaultSeverity: 'warning',
+  profiles: ['newspaper', 'dtp', 'web'],
+  evaluate: (ctx: PreflightEvaluationContext): PreflightIssue[] => {
+    const issues: PreflightIssue[] = [];
+    const reportedFrameIds = new Set<string>();
+
+    for (const entry of ctx.frames) {
+      if (!entry.effectivelyVisible || entry.isMasterProjected) continue;
+      const content = entry.frameEngine.contentElement;
+      if (!(content instanceof TableEngine)) continue;
+      if (!content.isOverset) continue;
+
+      const frameId = entry.frameData.id ?? '';
+      if (frameId) reportedFrameIds.add(frameId);
+      issues.push({
+        id: `table-overset:${entry.pageId}:${frameId}`,
+        ruleId: 'table-overset',
+        category: 'image',
+        severity: 'warning',
+        title: '표 높이 초과 (Overset)',
+        message: '표의 전체 높이가 프레임 높이를 초과했습니다. 프레임을 확장하거나 다음 페이지로 표를 분할하세요.',
+        pageId: entry.pageId,
+        pageNumber: entry.pageNumber,
+        frameId: frameId || null,
+        selectableFrameId: (entry.selectableFrameId || frameId) || null,
+        targetLabel: '표 프레임',
+        details: {
+          totalHeightMm: Math.round(content.totalHeightMm * 100) / 100,
+        },
+      });
+    }
+
+    // 다중 페이지 표 스레딩(tableStories)에서 마지막 프레임에도 수용되지 못한 행이 남은 경우
+    const storyResults = ctx.documentEngine?.tableStoryResults ?? [];
+    for (const res of storyResults) {
+      if (res.overflowRowCount <= 0 && !res.oversetAtFrameId) continue;
+      const targetFrameId = res.oversetAtFrameId ?? res.frameIds[res.frameIds.length - 1] ?? '';
+      if (!targetFrameId || reportedFrameIds.has(targetFrameId)) continue;
+      const entry = ctx.frames.find((f) => f.frameData.id === targetFrameId && !f.isMasterProjected);
+      if (!entry || !entry.effectivelyVisible) continue;
+      reportedFrameIds.add(targetFrameId);
+      issues.push({
+        id: `table-overset:${entry.pageId}:${targetFrameId}`,
+        ruleId: 'table-overset',
+        category: 'image',
+        severity: 'warning',
+        title: '표 분할 미배치 행 (Overset)',
+        message: `다중 페이지 표 스레드에 배치되지 못한 행이 ${res.overflowRowCount}개 남았습니다. 프레임을 추가하거나 크기를 확장하세요.`,
+        pageId: entry.pageId,
+        pageNumber: entry.pageNumber,
+        frameId: targetFrameId,
+        selectableFrameId: entry.selectableFrameId || targetFrameId,
+        targetLabel: '표 프레임',
+        details: {
+          overflowRowCount: res.overflowRowCount,
+        },
+      });
+    }
+
+    return issues;
+  },
+};
+
+/** 카테고리 B 이미지 및 그래픽 규칙 전체 배열 (7종) */
 export const IMAGE_PREFLIGHT_RULES: readonly PreflightRuleDefinition[] = [
   imageMissingSourceRule,
   imageLowEffectiveDpiRule,
@@ -490,4 +561,5 @@ export const IMAGE_PREFLIGHT_RULES: readonly PreflightRuleDefinition[] = [
   imageExtremeUpscalingRule,
   frameEmptyContainerRule,
   tableCellIssueRule,
+  tableOversetRule,
 ];

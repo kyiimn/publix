@@ -42,6 +42,14 @@ export type UseEditorTableActionsResult = {
   applyTableBorder: (side: TableBorderSide, face: TableBorderFaceValue) => void;
   /** 표 대각선 토글 실행. side 방향 대각선을 선택 영역 셀에 적용/해제한다. */
   applyTableDiagonalAction: (side: TableDiagonalSide, width: number, color: string | undefined) => void;
+  /** 선택 행의 자동 높이 확장(at-least) 활성 여부. */
+  rowAutoGrow: boolean;
+  /** 선택 행들의 자동 높이 확장(at-least ↔ exact) 토글. */
+  toggleRowAutoGrow: () => void;
+  /** 현재 표의 반복 머리글 행 수. */
+  headerRowCount: number;
+  /** 반복 머리글 행 수 설정. */
+  setHeaderRowCount: (count: number) => void;
 };
 
 /**
@@ -79,6 +87,8 @@ export const useEditorTableActions = ({
   const [canUnmerge, setCanUnmerge] = React.useState(false);
   const [canEqualize, setCanEqualize] = React.useState(false);
   const [selectedCellCount, setSelectedCellCount] = React.useState(0);
+  const [rowAutoGrow, setRowAutoGrow] = React.useState(false);
+  const [headerRowCount, setHeaderRowCountState] = React.useState(0);
   const structureEditorRef = React.useRef<TableStructureEditor | null>(null);
   const cellSelectionRef = React.useRef<TableCellSelection | null>(null);
   const tableElRef = React.useRef<LayoutTableElement | null>(null);
@@ -107,6 +117,12 @@ export const useEditorTableActions = ({
         setCanEqualize(detail.selection?.mode === 'range');
         setSelectedCellCount(detail.selectedCells.length);
         focusCellRef.current = focusCell ?? null;
+        if (tableEl && detail.selection) {
+          const focusRow = detail.selection.focus.row;
+          const tblData = tableEl.data;
+          setRowAutoGrow(tblData.children?.[focusRow]?.heightMode === 'at-least');
+          setHeaderRowCountState(tblData.headerRowCount ?? 0);
+        }
       } else {
         structureEditorRef.current = null;
         tableElRef.current = null;
@@ -115,6 +131,8 @@ export const useEditorTableActions = ({
         setCanUnmerge(false);
         setCanEqualize(false);
         setSelectedCellCount(0);
+        setRowAutoGrow(false);
+        setHeaderRowCountState(0);
       }
     };
     manager.addEventListener('cellSelectionChange', handleCellSelectionChange);
@@ -257,6 +275,31 @@ export const useEditorTableActions = ({
     [selectedCellCount, syncPageDataFromElement, pushSnapshot],
   );
 
+  const toggleRowAutoGrow = React.useCallback((): void => {
+    const sel = cellSelectionRef.current;
+    if (!sel) return;
+    const minRow = Math.min(sel.anchor.row, sel.focus.row);
+    const maxRow = Math.max(sel.anchor.row, sel.focus.row);
+    const rowIndices: number[] = [];
+    for (let r = minRow; r <= maxRow; r++) rowIndices.push(r);
+    const nextMode = rowAutoGrow ? 'exact' : 'at-least';
+    runWithSnapshot((se) => {
+      se.setRowOptions(rowIndices, { heightMode: nextMode });
+      setRowAutoGrow(nextMode === 'at-least');
+    });
+  }, [rowAutoGrow, runWithSnapshot]);
+
+  const setHeaderRowCount = React.useCallback(
+    (count: number): void => {
+      const normalized = Math.max(0, Math.floor(count));
+      runWithSnapshot((se) => {
+        se.setTableOptions({ headerRowCount: normalized });
+        setHeaderRowCountState(normalized);
+      });
+    },
+    [runWithSnapshot],
+  );
+
   return {
     cellBlockActive,
     canMerge,
@@ -275,5 +318,9 @@ export const useEditorTableActions = ({
     selectedCellCount,
     applyTableBorder,
     applyTableDiagonalAction,
+    rowAutoGrow,
+    toggleRowAutoGrow,
+    headerRowCount,
+    setHeaderRowCount,
   };
 };
