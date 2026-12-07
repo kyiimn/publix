@@ -11,6 +11,7 @@ import {
   RibbonGroup,
   RibbonStack,
   RibbonRow,
+  RibbonButton,
   RibbonToggleButton,
   RibbonUnitInput,
   RibbonOpacityInput,
@@ -569,233 +570,286 @@ const TableRibbonGroupImpl = ({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        <RibbonStack>
+          <RibbonRow>
+            <Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <RibbonButton
+                    {...props}
+                    onClick={onMerge}
+                    disabled={!canMerge}
+                    aria-label="병합"
+                    className="h-[22px] w-full justify-start gap-1.5 px-1.5 text-xs"
+                  >
+                    <TableCellsMerge className="size-3.5 shrink-0" />
+                    <span>병합</span>
+                  </RibbonButton>
+                )}
+              />
+              <TooltipContent>셀 병합</TooltipContent>
+            </Tooltip>
+          </RibbonRow>
+          <RibbonRow>
+            <Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <RibbonButton
+                    {...props}
+                    onClick={onUnmerge}
+                    disabled={!canUnmerge}
+                    aria-label="분할"
+                    className="h-[22px] w-full justify-start gap-1.5 px-1.5 text-xs"
+                  >
+                    <TableCellsSplit className="size-3.5 shrink-0" />
+                    <span>분할</span>
+                  </RibbonButton>
+                )}
+              />
+              <TooltipContent>셀 분할</TooltipContent>
+            </Tooltip>
+          </RibbonRow>
+        </RibbonStack>
+        <RibbonStack>
+          <RibbonRow>
+            <Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <RibbonButton
+                    {...props}
+                    onClick={onEqualizeColWidth}
+                    disabled={!canEqualize}
+                    aria-label="열 균등"
+                    className="h-[22px] w-full justify-start gap-1.5 px-1.5 text-xs"
+                  >
+                    <AlignHorizontalDistributeCenter className="size-3.5 shrink-0" />
+                    <span>열 균등</span>
+                  </RibbonButton>
+                )}
+              />
+              <TooltipContent>열 너비 균등분할</TooltipContent>
+            </Tooltip>
+          </RibbonRow>
+          <RibbonRow>
+            <Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <RibbonButton
+                    {...props}
+                    onClick={onEqualizeRowHeight}
+                    disabled={!canEqualize}
+                    aria-label="행 균등"
+                    className="h-[22px] w-full justify-start gap-1.5 px-1.5 text-xs"
+                  >
+                    <AlignVerticalDistributeCenter className="size-3.5 shrink-0" />
+                    <span>행 균등</span>
+                  </RibbonButton>
+                )}
+              />
+              <TooltipContent>행 높이 균등분할</TooltipContent>
+            </Tooltip>
+          </RibbonRow>
+        </RibbonStack>
       </RibbonGroup>
-      <RibbonGroup label="셀">
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <RibbonLargeButton
-                {...props}
-                icon={<TableCellsMerge className="size-6" />}
-                label="병합"
-                onClick={onMerge}
-                disabled={!canMerge}
-              />
-            )}
-          />
-          <TooltipContent>셀 병합</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <RibbonLargeButton
-                {...props}
-                icon={<TableCellsSplit className="size-6" />}
-                label="분할"
-                onClick={onUnmerge}
-                disabled={!canUnmerge}
-              />
-            )}
-          />
-          <TooltipContent>셀 분할</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <RibbonLargeButton
-                {...props}
-                icon={<AlignHorizontalDistributeCenter className="size-6" />}
-                label="열 균등"
-                onClick={onEqualizeColWidth}
-                disabled={!canEqualize}
-              />
-            )}
-          />
-          <TooltipContent>열 너비 균등분할</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => (
-              <RibbonLargeButton
-                {...props}
-                icon={<AlignVerticalDistributeCenter className="size-6" />}
-                label="행 균등"
-                onClick={onEqualizeRowHeight}
-                disabled={!canEqualize}
-              />
-            )}
-          />
-          <TooltipContent>행 높이 균등분할</TooltipContent>
-        </Tooltip>
-        {features.tableAutoGrowAndSplit && onToggleRowAutoGrow !== undefined && (
-          <Tooltip>
-            <TooltipTrigger
-              render={(props) => (
-                <RibbonToggleButton
-                  {...props}
-                  active={rowAutoGrow}
-                  onClick={onToggleRowAutoGrow}
-                  disabled={disabled}
-                  aria-label="행 자동 확장"
-                >
-                  <AlignVerticalDistributeCenter className="size-4" />
-                  <span className="ml-1 text-[11px]">자동확장</span>
-                </RibbonToggleButton>
-              )}
-            />
-            <TooltipContent>행 높이 자동 확장 (최소 높이 기준)</TooltipContent>
-          </Tooltip>
-        )}
-        {features.tableAutoGrowAndSplit && onRowHeightChange !== undefined && (
-          <Tooltip>
-            <TooltipTrigger
-              render={(props) => (
-                <div {...props} className="inline-flex items-center gap-1 px-1">
-                  <span className="text-[11px] text-muted-foreground">{rowAutoGrow ? '최소' : '높이'}</span>
-                  <RibbonUnitInput
+      {features.tableAutoGrowAndSplit && (
+        <RibbonGroup label="셀">
+          {onToggleRowAutoGrow !== undefined && (
+            <Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <RibbonLargeButton
+                    {...props}
+                    icon={<AlignVerticalDistributeCenter className="size-6" />}
+                    label="자동확장"
+                    active={rowAutoGrow}
+                    onClick={onToggleRowAutoGrow}
                     disabled={disabled}
-                    value={rowHeightMm}
-                    onValueChange={(v) => {
-                      if (v !== null) onRowHeightChange(Math.max(MIN_ROW_HEIGHT_MM, v));
-                    }}
-                    unit="mm"
-                    step={0.5}
-                    min={MIN_ROW_HEIGHT_MM}
-                    maxDecimalDigits={1}
-                    aria-label="행 높이(mm)"
-                    className="w-20"
+                    aria-label="행 자동 확장"
                   />
-                </div>
-              )}
-            />
-            <TooltipContent>선택 행 고정/최소 높이 (mm)</TooltipContent>
-          </Tooltip>
-        )}
-        {features.tableAutoGrowAndSplit && onRowMaxHeightChange !== undefined && (
-          <Tooltip>
-            <TooltipTrigger
-              render={(props) => (
-                <div {...props} className="inline-flex items-center gap-1 px-1">
-                  <span className="text-[11px] text-muted-foreground">최대</span>
-                  <RibbonUnitInput
-                    disabled={disabled || !rowAutoGrow}
-                    value={rowMaxHeightMm}
-                    onValueChange={(v) => onRowMaxHeightChange(v === null ? 0 : Math.max(0, v))}
-                    unit="mm"
-                    step={1}
-                    min={0}
-                    maxDecimalDigits={1}
-                    aria-label="행 최대 높이(mm)"
-                    className="w-20"
+                )}
+              />
+              <TooltipContent>행 높이 자동 확장 (최소 높이 기준)</TooltipContent>
+            </Tooltip>
+          )}
+        {(onRowHeightChange !== undefined || onRowMaxHeightChange !== undefined) && (
+          <RibbonStack>
+            {onRowHeightChange !== undefined && (
+              <RibbonRow>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={(props) => (
+                      <div {...props} className="inline-flex items-center gap-1 px-1">
+                        <span className="w-6 text-[11px] text-muted-foreground">{rowAutoGrow ? '최소' : '높이'}</span>
+                        <RibbonUnitInput
+                          disabled={disabled}
+                          value={rowHeightMm}
+                          onValueChange={(v) => {
+                            if (v !== null) onRowHeightChange(Math.max(MIN_ROW_HEIGHT_MM, v));
+                          }}
+                          unit="mm"
+                          step={0.5}
+                          min={MIN_ROW_HEIGHT_MM}
+                          maxDecimalDigits={1}
+                          aria-label="행 높이(mm)"
+                          className="w-20"
+                        />
+                      </div>
+                    )}
                   />
-                </div>
-              )}
-            />
-            <TooltipContent>자동 확장 최대 행 높이 (mm, 0=무제한)</TooltipContent>
-          </Tooltip>
-        )}
-        {features.tableAutoGrowAndSplit && onHeaderRowCountChange !== undefined && (
-          <Tooltip>
-            <TooltipTrigger
-              render={(props) => (
-                <div {...props} className="inline-flex items-center gap-1 px-1">
-                  <span className="text-[11px] text-muted-foreground">머리글</span>
-                  <Input
-                    type="number"
-                    min={0}
-                    max={MAX_REPEAT_ROW_COUNT}
-                    value={headerRowCount}
-                    disabled={disabled}
-                    onChange={(e) => onHeaderRowCountChange(Math.min(MAX_REPEAT_ROW_COUNT, Math.max(0, Number(e.target.value) || 0)))}
-                    aria-label="반복 머리글 행 수"
-                    className="h-6 w-12 px-1 text-center text-[11px]"
+                  <TooltipContent>선택 행 고정/최소 높이 (mm)</TooltipContent>
+                </Tooltip>
+              </RibbonRow>
+            )}
+            {onRowMaxHeightChange !== undefined && (
+              <RibbonRow>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={(props) => (
+                      <div {...props} className="inline-flex items-center gap-1 px-1">
+                        <span className="w-6 text-[11px] text-muted-foreground">최대</span>
+                        <RibbonUnitInput
+                          disabled={disabled || !rowAutoGrow}
+                          value={rowMaxHeightMm}
+                          onValueChange={(v) => onRowMaxHeightChange(v === null ? 0 : Math.max(0, v))}
+                          unit="mm"
+                          step={1}
+                          min={0}
+                          maxDecimalDigits={1}
+                          aria-label="행 최대 높이(mm)"
+                          className="w-20"
+                        />
+                      </div>
+                    )}
                   />
-                </div>
-              )}
-            />
-            <TooltipContent>페이지 분할 시 반복할 머리글 행 수</TooltipContent>
-          </Tooltip>
+                  <TooltipContent>자동 확장 최대 행 높이 (mm, 0=무제한)</TooltipContent>
+                </Tooltip>
+              </RibbonRow>
+            )}
+          </RibbonStack>
         )}
-        {features.tableAutoGrowAndSplit && onFooterRowCountChange !== undefined && (
-          <Tooltip>
-            <TooltipTrigger
-              render={(props) => (
-                <div {...props} className="inline-flex items-center gap-1 px-1">
-                  <span className="text-[11px] text-muted-foreground">바닥글</span>
-                  <Input
-                    type="number"
-                    min={0}
-                    max={MAX_REPEAT_ROW_COUNT}
-                    value={footerRowCount}
-                    disabled={disabled}
-                    onChange={(e) => onFooterRowCountChange(Math.min(MAX_REPEAT_ROW_COUNT, Math.max(0, Number(e.target.value) || 0)))}
-                    aria-label="반복 바닥글 행 수"
-                    className="h-6 w-12 px-1 text-center text-[11px]"
+        {(onHeaderRowCountChange !== undefined || onFooterRowCountChange !== undefined) && (
+          <RibbonStack>
+            {onHeaderRowCountChange !== undefined && (
+              <RibbonRow>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={(props) => (
+                      <div {...props} className="inline-flex items-center gap-1 px-1">
+                        <span className="w-8 text-[11px] text-muted-foreground">머리글</span>
+                        <Input
+                          type="number"
+                          min={0}
+                          max={MAX_REPEAT_ROW_COUNT}
+                          value={headerRowCount}
+                          disabled={disabled}
+                          onChange={(e) => onHeaderRowCountChange(Math.min(MAX_REPEAT_ROW_COUNT, Math.max(0, Number(e.target.value) || 0)))}
+                          aria-label="반복 머리글 행 수"
+                          className="h-[22px] w-12 px-1 text-center text-[11px] [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                        />
+                      </div>
+                    )}
                   />
-                </div>
-              )}
-            />
-            <TooltipContent>페이지 분할 시 반복할 바닥글 행 수</TooltipContent>
-          </Tooltip>
+                  <TooltipContent>페이지 분할 시 반복할 머리글 행 수</TooltipContent>
+                </Tooltip>
+              </RibbonRow>
+            )}
+            {onFooterRowCountChange !== undefined && (
+              <RibbonRow>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={(props) => (
+                      <div {...props} className="inline-flex items-center gap-1 px-1">
+                        <span className="w-8 text-[11px] text-muted-foreground">바닥글</span>
+                        <Input
+                          type="number"
+                          min={0}
+                          max={MAX_REPEAT_ROW_COUNT}
+                          value={footerRowCount}
+                          disabled={disabled}
+                          onChange={(e) => onFooterRowCountChange(Math.min(MAX_REPEAT_ROW_COUNT, Math.max(0, Number(e.target.value) || 0)))}
+                          aria-label="반복 바닥글 행 수"
+                          className="h-[22px] w-12 px-1 text-center text-[11px] [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                        />
+                      </div>
+                    )}
+                  />
+                  <TooltipContent>페이지 분할 시 반복할 바닥글 행 수</TooltipContent>
+                </Tooltip>
+              </RibbonRow>
+            )}
+          </RibbonStack>
         )}
-        {features.tableAutoGrowAndSplit && onToggleRowKeepWithNext !== undefined && (
-          <Tooltip>
-            <TooltipTrigger
-              render={(props) => (
-                <RibbonToggleButton
-                  {...props}
-                  active={rowKeepWithNext}
-                  onClick={onToggleRowKeepWithNext}
-                  disabled={disabled}
-                  aria-label="다음 행과 유지"
-                >
-                  <Link2 className="size-4" />
-                  <span className="ml-1 text-[11px]">유지</span>
-                </RibbonToggleButton>
-              )}
-            />
-            <TooltipContent>다음 행과 같은 프레임에 유지 (Keep with Next)</TooltipContent>
-          </Tooltip>
+        {(onToggleRowKeepWithNext !== undefined || onToggleRowBreakBefore !== undefined || onSplitTableToNextFrame !== undefined) && (
+          <RibbonStack>
+            {onToggleRowKeepWithNext !== undefined && (
+              <RibbonRow>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={(props) => (
+                      <RibbonToggleButton
+                        {...props}
+                        active={rowKeepWithNext}
+                        onClick={onToggleRowKeepWithNext}
+                        disabled={disabled}
+                        aria-label="다음 행과 유지"
+                        className="h-[22px] w-full justify-start gap-1.5 px-1.5 text-xs"
+                      >
+                        <Link2 className="size-3.5 shrink-0" />
+                        <span>유지</span>
+                      </RibbonToggleButton>
+                    )}
+                  />
+                  <TooltipContent>다음 행과 같은 프레임에 유지 (Keep with Next)</TooltipContent>
+                </Tooltip>
+              </RibbonRow>
+            )}
+            {onToggleRowBreakBefore !== undefined && (
+              <RibbonRow>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={(props) => (
+                      <RibbonToggleButton
+                        {...props}
+                        active={rowBreakBefore}
+                        onClick={onToggleRowBreakBefore}
+                        disabled={disabled}
+                        aria-label="다음 프레임에서 시작"
+                        className="h-[22px] w-full justify-start gap-1.5 px-1.5 text-xs"
+                      >
+                        <CornerDownRight className="size-3.5 shrink-0" />
+                        <span>분할시작</span>
+                      </RibbonToggleButton>
+                    )}
+                  />
+                  <TooltipContent>이 행 앞에서 다음 프레임으로 강제 이동</TooltipContent>
+                </Tooltip>
+              </RibbonRow>
+            )}
+            {onSplitTableToNextFrame !== undefined && (
+              <RibbonRow>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={(props) => (
+                      <RibbonButton
+                        {...props}
+                        onClick={onSplitTableToNextFrame}
+                        disabled={disabled}
+                        aria-label="표 자동 분할"
+                        className="h-[22px] w-full justify-start gap-1.5 px-1.5 text-xs"
+                      >
+                        <ArrowDownToLine className="size-3.5 shrink-0" />
+                        <span>표분할</span>
+                      </RibbonButton>
+                    )}
+                  />
+                  <TooltipContent>표 자동 분할 (다음 페이지로 이어붙이기)</TooltipContent>
+                </Tooltip>
+              </RibbonRow>
+            )}
+          </RibbonStack>
         )}
-        {features.tableAutoGrowAndSplit && onToggleRowBreakBefore !== undefined && (
-          <Tooltip>
-            <TooltipTrigger
-              render={(props) => (
-                <RibbonToggleButton
-                  {...props}
-                  active={rowBreakBefore}
-                  onClick={onToggleRowBreakBefore}
-                  disabled={disabled}
-                  aria-label="다음 프레임에서 시작"
-                >
-                  <CornerDownRight className="size-4" />
-                  <span className="ml-1 text-[11px]">분할시작</span>
-                </RibbonToggleButton>
-              )}
-            />
-            <TooltipContent>이 행 앞에서 다음 프레임으로 강제 이동</TooltipContent>
-          </Tooltip>
-        )}
-        {features.tableAutoGrowAndSplit && onSplitTableToNextFrame !== undefined && (
-          <Tooltip>
-            <TooltipTrigger
-              render={(props) => (
-                <RibbonToggleButton
-                  {...props}
-                  active={false}
-                  onClick={onSplitTableToNextFrame}
-                  disabled={disabled}
-                  aria-label="표 자동 분할"
-                >
-                  <ArrowDownToLine className="size-4" />
-                  <span className="ml-1 text-[11px]">표분할</span>
-                </RibbonToggleButton>
-              )}
-            />
-            <TooltipContent>표 자동 분할 (다음 페이지로 이어붙이기)</TooltipContent>
-          </Tooltip>
-        )}
-      </RibbonGroup>
+        </RibbonGroup>
+      )}
     </>
   );
 };

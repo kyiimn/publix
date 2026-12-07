@@ -197,4 +197,66 @@ describe('useEditorTableActions (비-블록 단일 셀 포커스)', () => {
     expect(syncPageDataFromElement).toHaveBeenCalledTimes(4);
     expect(pushSnapshot).toHaveBeenCalledTimes(4);
   });
+
+  it('setRowOptions로 td가 DOM에서 분리되더라도 toggleRowAutoGrow를 켜고 끄기를 반복할 수 있다', () => {
+    const manager = createMockEditManager();
+    const editManagerRef = { current: manager } as React.RefObject<EditManager | null>;
+    const { td, tableEl, structureEditor } = createMockTableSetup({ cellLabel: 'A1' });
+    // 초기에는 exact 모드
+    (tableEl.data.children![0] as { heightMode?: string }).heightMode = undefined;
+    Object.defineProperty(tableEl, 'isConnected', { value: true, configurable: true });
+
+    let tdDetached = false;
+    td.closest = ((sel: string) =>
+      !tdDetached && sel === 'x-layout-table' ? tableEl : null) as typeof td.closest;
+
+    (structureEditor.setRowOptions as ReturnType<typeof vi.fn>).mockImplementation(
+      (_rows: number[], opts: { heightMode?: string }) => {
+        // table.element.ts set data 재구축으로 기존 td가 분리되는 상황 시뮬레이션
+        tdDetached = true;
+        (tableEl.data.children![0] as { heightMode?: string }).heightMode = opts.heightMode;
+      },
+    );
+
+    const syncPageDataFromElement = vi.fn();
+    const pushSnapshot = vi.fn();
+
+    const { result, rerender } = renderHook(
+      (props: { selectedTds: readonly LayoutTableCellElement[] }) =>
+        useEditorTableActions({
+          editManagerRef,
+          selectedTds: props.selectedTds,
+          syncPageDataFromElement,
+          pushSnapshot,
+        }),
+      { initialProps: { selectedTds: [td] } },
+    );
+
+    expect(result.current.rowAutoGrow).toBe(false);
+
+    // 1. 켜기
+    act(() => {
+      result.current.toggleRowAutoGrow();
+    });
+    expect(result.current.rowAutoGrow).toBe(true);
+    expect(structureEditor.setRowOptions).toHaveBeenLastCalledWith([0], { heightMode: 'at-least' });
+
+    // 리렌더로 syncStateFromSingleCell 재실행 (분리된 td 참조)
+    rerender({ selectedTds: [td] });
+    expect(result.current.rowAutoGrow).toBe(true);
+
+    // 2. 끄기 — structureEditorRef가 유지되어 정상 동작해야 함
+    act(() => {
+      result.current.toggleRowAutoGrow();
+    });
+    expect(result.current.rowAutoGrow).toBe(false);
+    expect(structureEditor.setRowOptions).toHaveBeenLastCalledWith([0], { heightMode: 'exact' });
+
+    // 3. 다시 켜기
+    act(() => {
+      result.current.toggleRowAutoGrow();
+    });
+    expect(result.current.rowAutoGrow).toBe(true);
+    expect(structureEditor.setRowOptions).toHaveBeenLastCalledWith([0], { heightMode: 'at-least' });
+  });
 });

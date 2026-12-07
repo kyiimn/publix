@@ -133,6 +133,8 @@ describe('TableRibbonGroup', () => {
     expect(screen.queryByRole('button', { name: '다음 행과 유지' })).toBeNull();
     expect(screen.queryByRole('button', { name: '다음 프레임에서 시작' })).toBeNull();
     expect(screen.queryByRole('button', { name: '표 자동 분할' })).toBeNull();
+    expect(screen.queryByText('셀')).toBeNull();
+    expect(screen.getByText('구조')).toBeTruthy();
   });
 
   it('신규 행 옵션 및 표 분할 컨트롤 클릭/변경 시 해당 콜백이 호출된다', () => {

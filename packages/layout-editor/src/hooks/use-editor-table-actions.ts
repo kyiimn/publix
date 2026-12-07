@@ -177,17 +177,36 @@ export const useEditorTableActions = ({
         return;
       }
       const primaryTd = tds[0]!;
-      const tableEl = primaryTd.closest('x-layout-table') as LayoutTableElement | null;
+      const resolvedFromLayouts = (() => {
+        for (const el of selectedLayoutsRef.current) {
+          if (el.localName === 'x-layout-table') return el as LayoutTableElement;
+          const closestTable = el.closest?.('x-layout-table') as LayoutTableElement | null;
+          if (closestTable) return closestTable;
+          const nested = el.querySelector?.(':scope > x-layout-table') as LayoutTableElement | null;
+          if (nested) return nested;
+        }
+        return null;
+      })();
+      const tableEl =
+        (primaryTd.closest('x-layout-table') as LayoutTableElement | null) ??
+        (tableElRef.current?.isConnected ? tableElRef.current : null) ??
+        resolvedFromLayouts;
+      const liveTd =
+        primaryTd.isConnected === false && tableEl && primaryTd.cellLabel
+          ? ((Array.from(tableEl.querySelectorAll?.('x-layout-td') ?? []).find(
+              (el) => (el as LayoutTableCellElement).cellLabel === primaryTd.cellLabel,
+            ) as LayoutTableCellElement | undefined) ?? primaryTd)
+          : primaryTd;
       structureEditorRef.current = tableEl?.structureEditor ?? null;
       tableElRef.current = tableEl;
-      focusCellRef.current = primaryTd;
+      focusCellRef.current = liveTd;
       setCanMerge(false);
       setCanEqualize(false);
-      setCanUnmerge((primaryTd.colspan ?? 1) > 1 || (primaryTd.rowspan ?? 1) > 1);
+      setCanUnmerge((liveTd.colspan ?? 1) > 1 || (liveTd.rowspan ?? 1) > 1);
       // 비-블록 상태에서는 사각형 그리드 selection이 없으므로 inner/horizontal/vertical 테두리는 비활성화한다.
       setSelectedCellCount(1);
       if (tableEl) {
-        const coord = primaryTd.cellLabel ? parseCellLabel(primaryTd.cellLabel) : null;
+        const coord = liveTd.cellLabel ? parseCellLabel(liveTd.cellLabel) : null;
         const tblData = tableEl.data;
         const rowData = coord ? tblData.children?.[coord.row] : undefined;
         setRowAutoGrow(rowData?.heightMode === 'at-least');
