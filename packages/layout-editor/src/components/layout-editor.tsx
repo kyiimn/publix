@@ -2023,6 +2023,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     });
   }, [editManagerRef]);
 
+  const handleTableThreadChanged = React.useCallback((): void => {
+    setThreadRevision((v) => v + 1);
+  }, []);
+
   const {
     cellBlockActive,
     canMerge,
@@ -2062,6 +2066,9 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     selectedLayouts,
     syncPageDataFromElement,
     pushSnapshot,
+    flushPendingMutations,
+    onThreadChanged: handleTableThreadChanged,
+    documentRevision: threadRevision,
   });
 
   const handleApplyTableBorder = React.useCallback(

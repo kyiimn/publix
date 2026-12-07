@@ -23,6 +23,12 @@ type UseEditorTableActionsOptions = {
   syncPageDataFromElement: () => void;
   /** undo 스택에 현재 상태 push. */
   pushSnapshot: () => void;
+  /** 표 변경/분할 직전 대기 중인 텍스트 디바운스·rAF 변경분을 먼저 스냅샷으로 확정. */
+  flushPendingMutations?: () => void;
+  /** 표 스레딩(표분할) 변경 후 스레드 UI 리비전 갱신 콜백. */
+  onThreadChanged?: () => void;
+  /** undo/redo 등 외부 문서 복원 시 리본 표 상태를 재동기화하기 위한 리비전. */
+  documentRevision?: number;
 };
 
 /**
@@ -125,6 +131,9 @@ export const useEditorTableActions = ({
   selectedLayouts,
   syncPageDataFromElement,
   pushSnapshot,
+  flushPendingMutations,
+  onThreadChanged,
+  documentRevision,
 }: UseEditorTableActionsOptions): UseEditorTableActionsResult => {
   const [cellBlockActive, setCellBlockActive] = React.useState(false);
   const [canMerge, setCanMerge] = React.useState(false);
@@ -284,10 +293,23 @@ export const useEditorTableActions = ({
     syncStateFromSingleCell(selectedTds);
   }, [cellBlockActive, selectedTds, selectedLayouts, syncStateFromSingleCell]);
 
+  React.useEffect(() => {
+    if (documentRevision === undefined) return;
+    if (cellBlockActive) {
+      const tableEl = tableElRef.current;
+      if (tableEl && tableEl.isConnected !== false) {
+        syncTableOptionsFromData(tableEl, cellSelectionRef.current?.focus.row ?? null);
+      }
+      return;
+    }
+    syncStateFromSingleCell(selectedTdsRef.current);
+  }, [documentRevision, cellBlockActive, syncStateFromSingleCell, syncTableOptionsFromData]);
+
   const runWithSnapshot = React.useCallback(
     (fn: (se: TableStructureEditor) => void): void => {
       const se = structureEditorRef.current;
       if (!se) return;
+      flushPendingMutations?.();
       const kc = tableElRef.current?.keyboardController;
       const focusLabel = focusCellRef.current?.cellLabel;
       const tempCoord = cellSelectionRef.current === null && kc && focusLabel
@@ -311,7 +333,7 @@ export const useEditorTableActions = ({
       syncPageDataFromElement();
       pushSnapshot();
     },
-    [syncPageDataFromElement, pushSnapshot],
+    [flushPendingMutations, syncPageDataFromElement, pushSnapshot],
   );
 
   const runWithSelection = React.useCallback(
@@ -319,11 +341,12 @@ export const useEditorTableActions = ({
       const se = structureEditorRef.current;
       const sel = cellSelectionRef.current;
       if (!se || !sel) return;
+      flushPendingMutations?.();
       fn(se, sel);
       syncPageDataFromElement();
       pushSnapshot();
     },
-    [syncPageDataFromElement, pushSnapshot],
+    [flushPendingMutations, syncPageDataFromElement, pushSnapshot],
   );
 
   const insertRowAbove = React.useCallback(
@@ -568,15 +591,35 @@ export const useEditorTableActions = ({
   }, [getSelectedRowIndices, rowBreakBefore, runWithSnapshot]);
 
   const splitTableToNextFrame = React.useCallback((): void => {
-    const tableEl = tableElRef.current;
-    const frameEl = tableEl?.closest('x-layout-frame') as LayoutFrameElement | null;
-    if (!tableEl || !frameEl?.id) return;
+    const resolveTargetTableFrame = (): LayoutFrameElement | null => {
+      const currentTable = tableElRef.current;
+      if (currentTable && currentTable.isConnected !== false) {
+        const outer = currentTable.closest('x-layout-frame') as LayoutFrameElement | null;
+        if (outer?.id) return outer;
+      }
+      for (const el of selectedLayoutsRef.current) {
+        if (el.localName === 'x-layout-frame' && el.id && el.querySelector(':scope > x-layout-table')) {
+          return el as LayoutFrameElement;
+        }
+        const outer = el.closest?.('x-layout-table')?.closest('x-layout-frame') as LayoutFrameElement | null;
+        if (outer?.id) return outer;
+      }
+      const focusedOuter = editManagerRef.current?.focusedTextFrame
+        ?.closest('x-layout-table')
+        ?.closest('x-layout-frame') as LayoutFrameElement | null | undefined;
+      return focusedOuter?.id ? focusedOuter : null;
+    };
 
+    const frameEl = resolveTargetTableFrame();
+    if (!frameEl?.id) return;
+
+    flushPendingMutations?.();
     const result = editManagerRef.current?.splitTableToNextFrame(frameEl, { findEmptyFrame: true });
     if (!result?.linked) return;
     syncPageDataFromElement();
     pushSnapshot();
-  }, [editManagerRef, syncPageDataFromElement, pushSnapshot]);
+    onThreadChanged?.();
+  }, [editManagerRef, flushPendingMutations, syncPageDataFromElement, pushSnapshot, onThreadChanged]);
 
   return {
     cellBlockActive,

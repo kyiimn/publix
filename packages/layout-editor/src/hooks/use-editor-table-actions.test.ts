@@ -259,4 +259,80 @@ describe('useEditorTableActions (비-블록 단일 셀 포커스)', () => {
     expect(result.current.rowAutoGrow).toBe(true);
     expect(structureEditor.setRowOptions).toHaveBeenLastCalledWith([0], { heightMode: 'at-least' });
   });
+
+  it('표분할·자동확장·유지·분할시작 실행 전 대기 중인 편집분을 flush하고 undo/redo 리비전 변경 시 상태를 재동기화한다', () => {
+    const callOrder: string[] = [];
+    const manager = createMockEditManager();
+    (manager as unknown as { splitTableToNextFrame: ReturnType<typeof vi.fn> }).splitTableToNextFrame = vi.fn(() => {
+      callOrder.push('splitTableToNextFrame');
+      return { targetFrameId: 'cont-1', linked: true };
+    });
+    const editManagerRef = { current: manager } as React.RefObject<EditManager | null>;
+    const { td, tableEl, structureEditor } = createMockTableSetup({ cellLabel: 'A1' });
+    const outerFrame = {
+      id: 'table-frame-1',
+      localName: 'x-layout-frame',
+      querySelector: () => tableEl,
+    } as unknown as HTMLElement;
+    (tableEl as unknown as { isConnected?: boolean; closest?: (sel: string) => unknown }).isConnected = true;
+    (tableEl as unknown as { closest?: (sel: string) => unknown }).closest = (sel: string) =>
+      sel === 'x-layout-frame' ? outerFrame : null;
+    (structureEditor.setRowOptions as ReturnType<typeof vi.fn>).mockImplementation((_rows: number[], opts: Record<string, unknown>) => {
+      callOrder.push('setRowOptions');
+      const rows = (tableEl as unknown as { data: { children: Array<Record<string, unknown>> } }).data.children;
+      rows[0] = { ...rows[0], ...opts };
+    });
+
+    const flushPendingMutations = vi.fn(() => callOrder.push('flush'));
+    const syncPageDataFromElement = vi.fn(() => callOrder.push('sync'));
+    const pushSnapshot = vi.fn(() => callOrder.push('push'));
+    const onThreadChanged = vi.fn(() => callOrder.push('threadChanged'));
+
+    const { result, rerender } = renderHook(
+      ({ documentRevision }: { documentRevision: number }) =>
+        useEditorTableActions({
+          editManagerRef,
+          selectedTds: [td],
+          selectedLayouts: [outerFrame],
+          syncPageDataFromElement,
+          pushSnapshot,
+          flushPendingMutations,
+          onThreadChanged,
+          documentRevision,
+        }),
+      { initialProps: { documentRevision: 0 } },
+    );
+
+    // 1. 표분할: flush → splitTableToNextFrame → sync → push → threadChanged
+    act(() => {
+      result.current.splitTableToNextFrame();
+    });
+    expect(callOrder).toEqual(['flush', 'splitTableToNextFrame', 'sync', 'push', 'threadChanged']);
+
+    // 2. 자동확장·유지·분할시작: 각각 실행 전 flush 선행
+    callOrder.length = 0;
+    act(() => {
+      result.current.toggleRowAutoGrow();
+      result.current.toggleRowKeepWithNext();
+      result.current.toggleRowBreakBefore();
+    });
+    expect(callOrder).toEqual([
+      'flush', 'setRowOptions', 'sync', 'push',
+      'flush', 'setRowOptions', 'sync', 'push',
+      'flush', 'setRowOptions', 'sync', 'push',
+    ]);
+    expect(result.current.rowAutoGrow).toBe(true);
+    expect(result.current.rowKeepWithNext).toBe(true);
+    expect(result.current.rowBreakBefore).toBe(true);
+
+    // 3. undo 복원 시뮬레이션: tableEl.data가 이전 상태로 돌아가고 documentRevision이 증가하면 리본 상태도 복원
+    (tableEl as unknown as { data: { children: Array<Record<string, unknown>> } }).data = {
+      type: 'table',
+      children: [{ type: 'tr', height: 10, children: [] }],
+    } as unknown as { children: Array<Record<string, unknown>> };
+    rerender({ documentRevision: 1 });
+    expect(result.current.rowAutoGrow).toBe(false);
+    expect(result.current.rowKeepWithNext).toBe(false);
+    expect(result.current.rowBreakBefore).toBe(false);
+  });
 });
