@@ -147,6 +147,22 @@ export const useEditorTableActions = ({
   const selectedLayoutsRef = React.useRef<readonly HTMLElement[]>(selectedLayouts ?? []);
   selectedLayoutsRef.current = selectedLayouts ?? [];
 
+  const syncTableOptionsFromData = React.useCallback(
+    (tableEl: LayoutTableElement | null, rowIndex: number | null): void => {
+      if (!tableEl) return;
+      const tblData = tableEl.data;
+      const rowData = rowIndex !== null ? tblData.children?.[rowIndex] : undefined;
+      setRowAutoGrow(rowData?.heightMode === 'at-least');
+      setRowHeightMmState(rowData?.height ?? 0);
+      setRowMaxHeightMmState(rowData?.maxHeight ?? 0);
+      setRowKeepWithNext(rowData?.keepWithNext === true);
+      setRowBreakBefore(rowData?.breakBefore === 'frame');
+      setHeaderRowCountState(tblData.headerRowCount ?? 0);
+      setFooterRowCountState(tblData.footerRowCount ?? 0);
+    },
+    [],
+  );
+
   const syncStateFromSingleCell = React.useCallback(
     (tds: readonly LayoutTableCellElement[]): void => {
       if (tds.length === 0) {
@@ -207,18 +223,10 @@ export const useEditorTableActions = ({
       setSelectedCellCount(1);
       if (tableEl) {
         const coord = liveTd.cellLabel ? parseCellLabel(liveTd.cellLabel) : null;
-        const tblData = tableEl.data;
-        const rowData = coord ? tblData.children?.[coord.row] : undefined;
-        setRowAutoGrow(rowData?.heightMode === 'at-least');
-        setRowHeightMmState(rowData?.height ?? 0);
-        setRowMaxHeightMmState(rowData?.maxHeight ?? 0);
-        setRowKeepWithNext(rowData?.keepWithNext === true);
-        setRowBreakBefore(rowData?.breakBefore === 'frame');
-        setHeaderRowCountState(tblData.headerRowCount ?? 0);
-        setFooterRowCountState(tblData.footerRowCount ?? 0);
+        syncTableOptionsFromData(tableEl, coord?.row ?? null);
       }
     },
-    [],
+    [syncTableOptionsFromData],
   );
 
   React.useEffect(() => {
@@ -245,26 +253,31 @@ export const useEditorTableActions = ({
         setSelectedCellCount(detail.selectedCells.length);
         focusCellRef.current = focusCell ?? null;
         if (tableEl && detail.selection) {
-          const focusRow = detail.selection.focus.row;
-          const tblData = tableEl.data;
-          const rowData = tblData.children?.[focusRow];
-          setRowAutoGrow(rowData?.heightMode === 'at-least');
-          setRowHeightMmState(rowData?.height ?? 0);
-          setRowMaxHeightMmState(rowData?.maxHeight ?? 0);
-          setRowKeepWithNext(rowData?.keepWithNext === true);
-          setRowBreakBefore(rowData?.breakBefore === 'frame');
-          setHeaderRowCountState(tblData.headerRowCount ?? 0);
-          setFooterRowCountState(tblData.footerRowCount ?? 0);
+          syncTableOptionsFromData(tableEl, detail.selection.focus.row);
         }
       } else {
         syncStateFromSingleCell(selectedTdsRef.current);
       }
     };
+    const handleExternalTableRefresh = (): void => {
+      const tableEl = tableElRef.current;
+      if (!tableEl || tableEl.isConnected === false) return;
+      const rowIndex =
+        cellSelectionRef.current?.focus.row ??
+        (focusCellRef.current?.cellLabel
+          ? (parseCellLabel(focusCellRef.current.cellLabel)?.row ?? null)
+          : null);
+      syncTableOptionsFromData(tableEl, rowIndex);
+    };
     manager.addEventListener('cellSelectionChange', handleCellSelectionChange);
+    manager.addEventListener('framePropertyChange', handleExternalTableRefresh);
+    manager.addEventListener('textChange', handleExternalTableRefresh);
     return () => {
       manager.removeEventListener('cellSelectionChange', handleCellSelectionChange);
+      manager.removeEventListener('framePropertyChange', handleExternalTableRefresh);
+      manager.removeEventListener('textChange', handleExternalTableRefresh);
     };
-  }, [editManagerRef, syncStateFromSingleCell]);
+  }, [editManagerRef, syncStateFromSingleCell, syncTableOptionsFromData]);
 
   React.useEffect(() => {
     if (cellBlockActive) return;
