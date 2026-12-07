@@ -1,6 +1,6 @@
 import * as React from 'react';
 import type { EditManager, EditManagerEvent, TableStructureEditor, TableCellSelection } from 'layout-element/react';
-import type { LayoutTableElement, LayoutTableCellElement } from 'layout-element';
+import type { LayoutFrameElement, LayoutTableElement, LayoutTableCellElement } from 'layout-element';
 import {
   resolveSelectionBounds,
   applyFaces,
@@ -15,10 +15,30 @@ import {
 type UseEditorTableActionsOptions = {
   /** EditManager ref — cellSelectionChange 이벤트 구독용. */
   editManagerRef: React.RefObject<EditManager | null>;
+  /** 현재 선택된 레이아웃에서 해석된 표 셀(TD) 목록 (비-블록 단일/다중 셀 포커스용). */
+  selectedTds: readonly LayoutTableCellElement[];
+  /** 현재 선택된 레이아웃 요소 목록 (표 컨테이너 프레임 선택 시 표 해석 폴백용). */
+  selectedLayouts?: readonly HTMLElement[];
   /** LayoutDocumentElement.data 동기화 콜백. */
   syncPageDataFromElement: () => void;
   /** undo 스택에 현재 상태 push. */
   pushSnapshot: () => void;
+};
+
+/**
+ * 셀 라벨(예: 'A1', 'B3', 'AA2')을 0-based `{ row, col }` 좌표로 변환한다.
+ */
+const parseCellLabel = (label: string): { row: number; col: number } | null => {
+  const match = label.match(/^([A-Z]+)(\d+)$/);
+  if (!match) return null;
+  const rowStr = match[1]!;
+  const col = parseInt(match[2]!, 10) - 1;
+  let row = 0;
+  for (let i = 0; i < rowStr.length; i++) {
+    row = row * 26 + (rowStr.charCodeAt(i) - 64);
+  }
+  row -= 1;
+  return { row, col };
 };
 
 export type UseEditorTableActionsResult = {
@@ -50,6 +70,28 @@ export type UseEditorTableActionsResult = {
   headerRowCount: number;
   /** 반복 머리글 행 수 설정. */
   setHeaderRowCount: (count: number) => void;
+  /** 선택 행의 설정 높이/최소 높이(mm). */
+  rowHeightMm: number;
+  /** 선택 행의 높이/최소 높이(mm) 설정. */
+  setRowHeightMm: (heightMm: number) => void;
+  /** 선택 행의 최대 높이(mm, 0이면 무제한). */
+  rowMaxHeightMm: number;
+  /** 선택 행의 최대 높이(mm, 0이면 무제한) 설정. */
+  setRowMaxHeightMm: (maxHeightMm: number) => void;
+  /** 현재 표의 반복 바닥글 행 수. */
+  footerRowCount: number;
+  /** 반복 바닥글 행 수 설정. */
+  setFooterRowCount: (count: number) => void;
+  /** 선택 행의 다음 행과 함께 유지(keepWithNext) 여부. */
+  rowKeepWithNext: boolean;
+  /** 선택 행의 keepWithNext 토글. */
+  toggleRowKeepWithNext: () => void;
+  /** 선택 행의 다음 프레임에서 시작(breakBefore === 'frame') 여부. */
+  rowBreakBefore: boolean;
+  /** 선택 행의 breakBefore('auto' ↔ 'frame') 토글. */
+  toggleRowBreakBefore: () => void;
+  /** 현재 표를 다음 빈 프레임(또는 새 페이지)으로 분할 연결. */
+  splitTableToNextFrame: () => void;
 };
 
 /**
@@ -79,6 +121,8 @@ export type UseEditorTableActionsResult = {
  */
 export const useEditorTableActions = ({
   editManagerRef,
+  selectedTds,
+  selectedLayouts,
   syncPageDataFromElement,
   pushSnapshot,
 }: UseEditorTableActionsOptions): UseEditorTableActionsResult => {
@@ -88,11 +132,75 @@ export const useEditorTableActions = ({
   const [canEqualize, setCanEqualize] = React.useState(false);
   const [selectedCellCount, setSelectedCellCount] = React.useState(0);
   const [rowAutoGrow, setRowAutoGrow] = React.useState(false);
+  const [rowHeightMm, setRowHeightMmState] = React.useState(0);
+  const [rowMaxHeightMm, setRowMaxHeightMmState] = React.useState(0);
+  const [footerRowCount, setFooterRowCountState] = React.useState(0);
+  const [rowKeepWithNext, setRowKeepWithNext] = React.useState(false);
+  const [rowBreakBefore, setRowBreakBefore] = React.useState(false);
   const [headerRowCount, setHeaderRowCountState] = React.useState(0);
   const structureEditorRef = React.useRef<TableStructureEditor | null>(null);
   const cellSelectionRef = React.useRef<TableCellSelection | null>(null);
   const tableElRef = React.useRef<LayoutTableElement | null>(null);
   const focusCellRef = React.useRef<LayoutTableCellElement | null>(null);
+  const selectedTdsRef = React.useRef<readonly LayoutTableCellElement[]>(selectedTds);
+  selectedTdsRef.current = selectedTds;
+  const selectedLayoutsRef = React.useRef<readonly HTMLElement[]>(selectedLayouts ?? []);
+  selectedLayoutsRef.current = selectedLayouts ?? [];
+
+  const syncStateFromSingleCell = React.useCallback(
+    (tds: readonly LayoutTableCellElement[]): void => {
+      if (tds.length === 0) {
+        const containerTable = (() => {
+          for (const el of selectedLayoutsRef.current) {
+            if (el.localName === 'x-layout-table') return el as LayoutTableElement;
+            if (el.localName === 'x-layout-frame') {
+              const nested = el.querySelector(':scope > x-layout-table');
+              if (nested) return nested as LayoutTableElement;
+            }
+          }
+          return null;
+        })();
+        structureEditorRef.current = containerTable?.structureEditor ?? null;
+        tableElRef.current = containerTable;
+        focusCellRef.current = null;
+        setCanMerge(false);
+        setCanUnmerge(false);
+        setCanEqualize(false);
+        setSelectedCellCount(0);
+        setRowAutoGrow(false);
+        setRowHeightMmState(0);
+        setRowMaxHeightMmState(0);
+        setRowKeepWithNext(false);
+        setRowBreakBefore(false);
+        setHeaderRowCountState(containerTable?.data.headerRowCount ?? 0);
+        setFooterRowCountState(containerTable?.data.footerRowCount ?? 0);
+        return;
+      }
+      const primaryTd = tds[0]!;
+      const tableEl = primaryTd.closest('x-layout-table') as LayoutTableElement | null;
+      structureEditorRef.current = tableEl?.structureEditor ?? null;
+      tableElRef.current = tableEl;
+      focusCellRef.current = primaryTd;
+      setCanMerge(false);
+      setCanEqualize(false);
+      setCanUnmerge((primaryTd.colspan ?? 1) > 1 || (primaryTd.rowspan ?? 1) > 1);
+      // 비-블록 상태에서는 사각형 그리드 selection이 없으므로 inner/horizontal/vertical 테두리는 비활성화한다.
+      setSelectedCellCount(1);
+      if (tableEl) {
+        const coord = primaryTd.cellLabel ? parseCellLabel(primaryTd.cellLabel) : null;
+        const tblData = tableEl.data;
+        const rowData = coord ? tblData.children?.[coord.row] : undefined;
+        setRowAutoGrow(rowData?.heightMode === 'at-least');
+        setRowHeightMmState(rowData?.height ?? 0);
+        setRowMaxHeightMmState(rowData?.maxHeight ?? 0);
+        setRowKeepWithNext(rowData?.keepWithNext === true);
+        setRowBreakBefore(rowData?.breakBefore === 'frame');
+        setHeaderRowCountState(tblData.headerRowCount ?? 0);
+        setFooterRowCountState(tblData.footerRowCount ?? 0);
+      }
+    },
+    [],
+  );
 
   React.useEffect(() => {
     if (!editManagerRef.current) return;
@@ -120,32 +228,54 @@ export const useEditorTableActions = ({
         if (tableEl && detail.selection) {
           const focusRow = detail.selection.focus.row;
           const tblData = tableEl.data;
-          setRowAutoGrow(tblData.children?.[focusRow]?.heightMode === 'at-least');
+          const rowData = tblData.children?.[focusRow];
+          setRowAutoGrow(rowData?.heightMode === 'at-least');
+          setRowHeightMmState(rowData?.height ?? 0);
+          setRowMaxHeightMmState(rowData?.maxHeight ?? 0);
+          setRowKeepWithNext(rowData?.keepWithNext === true);
+          setRowBreakBefore(rowData?.breakBefore === 'frame');
           setHeaderRowCountState(tblData.headerRowCount ?? 0);
+          setFooterRowCountState(tblData.footerRowCount ?? 0);
         }
       } else {
-        structureEditorRef.current = null;
-        tableElRef.current = null;
-        focusCellRef.current = null;
-        setCanMerge(false);
-        setCanUnmerge(false);
-        setCanEqualize(false);
-        setSelectedCellCount(0);
-        setRowAutoGrow(false);
-        setHeaderRowCountState(0);
+        syncStateFromSingleCell(selectedTdsRef.current);
       }
     };
     manager.addEventListener('cellSelectionChange', handleCellSelectionChange);
     return () => {
       manager.removeEventListener('cellSelectionChange', handleCellSelectionChange);
     };
-  }, [editManagerRef]);
+  }, [editManagerRef, syncStateFromSingleCell]);
+
+  React.useEffect(() => {
+    if (cellBlockActive) return;
+    syncStateFromSingleCell(selectedTds);
+  }, [cellBlockActive, selectedTds, selectedLayouts, syncStateFromSingleCell]);
 
   const runWithSnapshot = React.useCallback(
     (fn: (se: TableStructureEditor) => void): void => {
       const se = structureEditorRef.current;
       if (!se) return;
-      fn(se);
+      const kc = tableElRef.current?.keyboardController;
+      const focusLabel = focusCellRef.current?.cellLabel;
+      const tempCoord = cellSelectionRef.current === null && kc && focusLabel
+        ? parseCellLabel(focusLabel)
+        : null;
+      if (tempCoord && kc) {
+        kc.selection = {
+          mode: 'single',
+          anchor: tempCoord,
+          focus: tempCoord,
+          selectMode: 'cell',
+        };
+        try {
+          fn(se);
+        } finally {
+          kc.selection = null;
+        }
+      } else {
+        fn(se);
+      }
       syncPageDataFromElement();
       pushSnapshot();
     },
@@ -192,10 +322,23 @@ export const useEditorTableActions = ({
     (): void => runWithSelection((se, sel) => { if (sel.mode !== 'single') se.mergeCells(sel); }),
     [runWithSelection],
   );
-  const unmerge = React.useCallback(
-    (): void => runWithSelection((se, sel) => se.unmergeCell(sel.focus)),
-    [runWithSelection],
-  );
+  const unmerge = React.useCallback((): void => {
+    const se = structureEditorRef.current;
+    if (!se) return;
+    const sel = cellSelectionRef.current;
+    if (sel) {
+      se.unmergeCell(sel.focus);
+      syncPageDataFromElement();
+      pushSnapshot();
+      return;
+    }
+    const focusLabel = focusCellRef.current?.cellLabel;
+    const coord = focusLabel ? parseCellLabel(focusLabel) : null;
+    if (!coord) return;
+    se.unmergeCell(coord);
+    syncPageDataFromElement();
+    pushSnapshot();
+  }, [syncPageDataFromElement, pushSnapshot]);
   const equalizeColWidth = React.useCallback(
     (): void => runWithSelection((se, sel) => se.equalizeWidth(sel)),
     [runWithSelection],
@@ -219,20 +362,31 @@ export const useEditorTableActions = ({
   const applyTableBorder = React.useCallback(
     (side: TableBorderSide, face: TableBorderFaceValue): void => {
       const sel = cellSelectionRef.current;
-      if (!sel) return;
       const tableEl = tableElRef.current;
       const single = focusCellRef.current;
 
-      if (tableEl && (sel.mode !== 'single' || selectedCellCount > 1)) {
-        const bounds = resolveSelectionBounds(sel);
-        if (applyFaces(tableEl, side, bounds, face)) {
+      if (sel) {
+        if (tableEl && (sel.mode !== 'single' || selectedCellCount > 1)) {
+          const bounds = resolveSelectionBounds(sel);
+          if (applyFaces(tableEl, side, bounds, face)) {
+            syncPageDataFromElement();
+            pushSnapshot();
+          }
+          return;
+        }
+        if (single) {
+          applySingleCellBorder(single, side, face);
           syncPageDataFromElement();
           pushSnapshot();
         }
         return;
       }
-      if (single) {
-        applySingleCellBorder(single, side, face);
+
+      const tds = selectedTdsRef.current;
+      if (tds.length > 0) {
+        for (const td of tds) {
+          applySingleCellBorder(td, side, face);
+        }
         syncPageDataFromElement();
         pushSnapshot();
       }
@@ -254,20 +408,31 @@ export const useEditorTableActions = ({
   const applyTableDiagonalAction = React.useCallback(
     (side: TableDiagonalSide, width: number, color: string | undefined): void => {
       const sel = cellSelectionRef.current;
-      if (!sel) return;
       const tableEl = tableElRef.current;
       const single = focusCellRef.current;
 
-      if (tableEl && (sel.mode !== 'single' || selectedCellCount > 1)) {
-        const bounds = resolveSelectionBounds(sel);
-        if (applyTableDiagonal(tableEl, bounds, side, width, color)) {
+      if (sel) {
+        if (tableEl && (sel.mode !== 'single' || selectedCellCount > 1)) {
+          const bounds = resolveSelectionBounds(sel);
+          if (applyTableDiagonal(tableEl, bounds, side, width, color)) {
+            syncPageDataFromElement();
+            pushSnapshot();
+          }
+          return;
+        }
+        if (single) {
+          applySingleCellDiagonal(single, side, width, color);
           syncPageDataFromElement();
           pushSnapshot();
         }
         return;
       }
-      if (single) {
-        applySingleCellDiagonal(single, side, width, color);
+
+      const tds = selectedTdsRef.current;
+      if (tds.length > 0) {
+        for (const td of tds) {
+          applySingleCellDiagonal(td, side, width, color);
+        }
         syncPageDataFromElement();
         pushSnapshot();
       }
@@ -275,19 +440,33 @@ export const useEditorTableActions = ({
     [selectedCellCount, syncPageDataFromElement, pushSnapshot],
   );
 
-  const toggleRowAutoGrow = React.useCallback((): void => {
+  const getSelectedRowIndices = React.useCallback((): number[] => {
     const sel = cellSelectionRef.current;
-    if (!sel) return;
-    const minRow = Math.min(sel.anchor.row, sel.focus.row);
-    const maxRow = Math.max(sel.anchor.row, sel.focus.row);
-    const rowIndices: number[] = [];
-    for (let r = minRow; r <= maxRow; r++) rowIndices.push(r);
+    if (sel) {
+      const minRow = Math.min(sel.anchor.row, sel.focus.row);
+      const maxRow = Math.max(sel.anchor.row, sel.focus.row);
+      const indices: number[] = [];
+      for (let r = minRow; r <= maxRow; r++) indices.push(r);
+      return indices;
+    }
+    const rowSet = new Set<number>();
+    for (const td of selectedTdsRef.current) {
+      if (!td.cellLabel) continue;
+      const coord = parseCellLabel(td.cellLabel);
+      if (coord) rowSet.add(coord.row);
+    }
+    return Array.from(rowSet).sort((a, b) => a - b);
+  }, []);
+
+  const toggleRowAutoGrow = React.useCallback((): void => {
+    const rowIndices = getSelectedRowIndices();
+    if (rowIndices.length === 0) return;
     const nextMode = rowAutoGrow ? 'exact' : 'at-least';
     runWithSnapshot((se) => {
       se.setRowOptions(rowIndices, { heightMode: nextMode });
       setRowAutoGrow(nextMode === 'at-least');
     });
-  }, [rowAutoGrow, runWithSnapshot]);
+  }, [getSelectedRowIndices, rowAutoGrow, runWithSnapshot]);
 
   const setHeaderRowCount = React.useCallback(
     (count: number): void => {
@@ -299,6 +478,73 @@ export const useEditorTableActions = ({
     },
     [runWithSnapshot],
   );
+
+  const setRowHeightMm = React.useCallback(
+    (heightMm: number): void => {
+      const rowIndices = getSelectedRowIndices();
+      if (rowIndices.length === 0 || heightMm <= 0) return;
+      runWithSnapshot((se) => {
+        se.setRowOptions(rowIndices, { height: heightMm });
+        setRowHeightMmState(heightMm);
+      });
+    },
+    [getSelectedRowIndices, runWithSnapshot],
+  );
+
+  const setRowMaxHeightMm = React.useCallback(
+    (maxHeightMm: number): void => {
+      const rowIndices = getSelectedRowIndices();
+      if (rowIndices.length === 0) return;
+      const normalized = Math.max(0, maxHeightMm);
+      runWithSnapshot((se) => {
+        se.setRowOptions(rowIndices, { maxHeight: normalized });
+        setRowMaxHeightMmState(normalized);
+      });
+    },
+    [getSelectedRowIndices, runWithSnapshot],
+  );
+
+  const setFooterRowCount = React.useCallback(
+    (count: number): void => {
+      const normalized = Math.max(0, Math.floor(count));
+      runWithSnapshot((se) => {
+        se.setTableOptions({ footerRowCount: normalized });
+        setFooterRowCountState(normalized);
+      });
+    },
+    [runWithSnapshot],
+  );
+
+  const toggleRowKeepWithNext = React.useCallback((): void => {
+    const rowIndices = getSelectedRowIndices();
+    if (rowIndices.length === 0) return;
+    const next = !rowKeepWithNext;
+    runWithSnapshot((se) => {
+      se.setRowOptions(rowIndices, { keepWithNext: next });
+      setRowKeepWithNext(next);
+    });
+  }, [getSelectedRowIndices, rowKeepWithNext, runWithSnapshot]);
+
+  const toggleRowBreakBefore = React.useCallback((): void => {
+    const rowIndices = getSelectedRowIndices();
+    if (rowIndices.length === 0) return;
+    const nextMode = rowBreakBefore ? 'auto' : 'frame';
+    runWithSnapshot((se) => {
+      se.setRowOptions(rowIndices, { breakBefore: nextMode });
+      setRowBreakBefore(nextMode === 'frame');
+    });
+  }, [getSelectedRowIndices, rowBreakBefore, runWithSnapshot]);
+
+  const splitTableToNextFrame = React.useCallback((): void => {
+    const tableEl = tableElRef.current;
+    const frameEl = tableEl?.closest('x-layout-frame') as LayoutFrameElement | null;
+    if (!tableEl || !frameEl?.id) return;
+
+    const result = editManagerRef.current?.splitTableToNextFrame(frameEl, { findEmptyFrame: true });
+    if (!result?.linked) return;
+    syncPageDataFromElement();
+    pushSnapshot();
+  }, [editManagerRef, syncPageDataFromElement, pushSnapshot]);
 
   return {
     cellBlockActive,
@@ -322,5 +568,16 @@ export const useEditorTableActions = ({
     toggleRowAutoGrow,
     headerRowCount,
     setHeaderRowCount,
+    rowHeightMm,
+    setRowHeightMm,
+    rowMaxHeightMm,
+    setRowMaxHeightMm,
+    footerRowCount,
+    setFooterRowCount,
+    rowKeepWithNext,
+    toggleRowKeepWithNext,
+    rowBreakBefore,
+    toggleRowBreakBefore,
+    splitTableToNextFrame,
   };
 };

@@ -329,7 +329,7 @@ tableStories?: TableStoryData[];
 | **3** | **보더 슬라이싱 및 `TableStoryEngine` 구현** | `packages/layout-element/src/engine/border-store.ts` (`sliceByRowIndices`)<br>`packages/layout-element/src/engine/table-story-engine.ts` (신규)<br>`packages/layout-element/src/engine/document-engine.ts`<br>`packages/layout-element/src/engine/index.ts` | Phase 2 |
 | **4** | **DOM 요소 · 오버셋/스레딩 컨트롤러 · 구조 편집 역매핑** | `packages/layout-element/src/components/layout/table.element.ts`<br>`packages/layout-element/src/edit/table-structure-editor.ts`<br>`packages/layout-element/src/edit/thread-link-controller.ts` (또는 표 스레드 브리지)<br>`packages/layout-element/src/edit/edit-manager.ts` | Phase 3 |
 | **5** | **PDF 출력 패리티 검증 및 클리핑 보완** | `apps/pdf-gen/src/document-pdf/render-pdf.ts` (필요 시 클리핑 검증)<br>`apps/pdf-gen/src/document-pdf/table-split-pdf.test.ts` (신규) | Phase 3 |
-| **6** | **에디터 UI · Preflight · Agent DTO 연동** | `packages/dto/src/agent/layout-op.schema.ts`<br>`packages/layout-editor/src/lib/layout-agent-executor.ts`<br>`packages/layout-editor/src/components/ribbon/table-ribbon-group.tsx`<br>`packages/layout-editor/src/hooks/use-editor-table-actions.ts`<br>`packages/layout-editor/src/lib/preflight/rules/image-rules.ts` (`table-overset`) | Phase 4 |
+| **6** | **에디터 UI · Preflight · Agent DTO 연동** | `packages/dto/src/agent/layout-op.schema.ts`<br>`packages/layout-editor/src/lib/editor-commands.ts`<br>`packages/layout-editor/src/components/ribbon/table-ribbon-group.tsx`<br>`packages/layout-editor/src/hooks/use-editor-table-actions.ts`<br>`packages/layout-editor/src/lib/preflight/rules/image-rules.ts` (`table-overset`) | Phase 4 |
 | **7** | **문서화 갱신** | `packages/layout-element/docs/ENGINE.md`<br>`packages/layout-element/docs/EDITING_TABLE.md`<br>`docs/DTP_INDESIGN_GAP_ANALYSIS.md` | Phase 6 |
 
 ---
@@ -362,7 +362,7 @@ tableStories?: TableStoryData[];
 
 ## 7. 착수 전 체크리스트
 
-- [ ] 사용자에게 `packages/layout-element/` 수정 범위 및 본 계획서 승인 요청
-- [ ] Phase 1~3 완료 시 `packages/layout-element`에서 `pnpm tsc --noEmit` 및 신규 엔진 테스트 실행
-- [ ] Phase 5에서 `apps/pdf-gen` 빌드/테스트 의존성(`packages/layout-element` 소스 vs `dist/` 소비 경로) 확인 후 실행
-- [ ] 최종 완료 전 루트 `pnpm tsc --noEmit` 및 관련 전체 `vitest run` 통과 확인
+- [x] 사용자에게 `packages/layout-element/` 수정 범위 및 본 계획서 승인 요청
+- [x] Phase 1~3 완료 시 `packages/layout-element`에서 `pnpm tsc --noEmit` 및 신규 엔진 테스트 실행
+- [x] Phase 5에서 `apps/pdf-gen` 빌드/테스트 의존성(`packages/layout-element` 소스 vs `dist/` 소비 경로) 확인 후 실행
+- [x] 최종 완료 전 루트 `pnpm tsc --noEmit` 및 관련 전체 `vitest run` 통과 확인

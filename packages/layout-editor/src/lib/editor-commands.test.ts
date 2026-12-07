@@ -2183,4 +2183,271 @@ describe("applyLayoutOps frame.align / frame.distribute", () => {
       cleanup();
     }
   });
+
+  it("table.split creates continuation page/frame and links via EditManager", () => {
+    const { deps, cleanup } = mountDeps();
+    try {
+      const prev = deps.element.data;
+      const firstPage = (prev.pages ?? [])[0]!;
+      deps.element.data = {
+        ...prev,
+        pages: [
+          {
+            ...firstPage,
+            children: [
+              {
+                type: "frame",
+                id: "f1",
+                position: "absolute",
+                left: 10,
+                top: 10,
+                width: 100,
+                height: 40,
+                children: {
+                  type: "table",
+                  id: "t1",
+                  colWidths: [50, 50],
+                  rowSizing: "natural",
+                  children: [
+                    { type: "tr", id: "r1", height: 25, children: [{ type: "td", id: "c1", children: [] }, { type: "td", id: "c2", children: [] }] },
+                    { type: "tr", id: "r2", height: 25, children: [{ type: "td", id: "c3", children: [] }, { type: "td", id: "c4", children: [] }] },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      };
+
+      const outcome = applyLayoutOps(
+        deps,
+        [{ op: "table.split", frameId: "f1" }],
+        "test",
+        "ag_test",
+      );
+
+      expect(outcome.ok).toBe(true);
+      if (!outcome.ok) throw new Error("expected ok");
+      expect(deps.element.data.pages).toHaveLength(2);
+      const stories = deps.element.data.tableStories ?? [];
+      expect(stories).toHaveLength(1);
+      expect(stories[0]?.frameIds[0]).toBe("f1");
+      expect(stories[0]?.frameIds).toHaveLength(2);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("table.thread registers tableStories on the document via EditManager and rejects non-table frames", () => {
+    const { deps, cleanup } = mountDeps();
+    try {
+      const rejectNoTable = applyLayoutOps(
+        deps,
+        [{ op: "table.thread", id: "ts-bad", frameIds: ["f1", "f2"] }],
+        "test",
+        "ag_test",
+      );
+      expect(rejectNoTable.ok).toBe(false);
+
+      const prev = deps.element.data;
+      const firstPage = (prev.pages ?? [])[0]!;
+      deps.element.data = {
+        ...prev,
+        pages: [
+          {
+            ...firstPage,
+            children: [
+              {
+                type: "frame",
+                id: "f1",
+                position: "absolute",
+                left: 10,
+                top: 10,
+                width: 100,
+                height: 40,
+                children: {
+                  type: "table",
+                  id: "t1",
+                  colWidths: [100],
+                  rowSizing: "natural",
+                  children: [
+                    { type: "tr", id: "r1", height: 25, children: [{ type: "td", id: "c1", children: [] }] },
+                  ],
+                },
+              },
+              {
+                type: "frame",
+                id: "f2",
+                position: "absolute",
+                left: 10,
+                top: 60,
+                width: 100,
+                height: 40,
+                children: [],
+              },
+            ],
+          },
+        ],
+      };
+
+      const outcome = applyLayoutOps(
+        deps,
+        [{ op: "table.thread", id: "ts-1", frameIds: ["f1", "f2"] }],
+        "test",
+        "ag_test",
+      );
+
+      expect(outcome.ok).toBe(true);
+      if (!outcome.ok) throw new Error("expected ok");
+      expect(deps.element.data.tableStories).toEqual([
+        expect.objectContaining({ id: "ts-1", frameIds: ["f1", "f2"] }),
+      ]);
+      expect(outcome.result.warnings.length).toBeGreaterThan(0);
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+describe("applyLayoutOps table auto-grow & split ops", () => {
+  it("row.setOptions updates row options and records inverseOps for undo", () => {
+    const { deps, table } = buildTableDeps(rowspanTableData());
+    const outcome = applyLayoutOps(
+      deps,
+      [
+        {
+          op: "table.edit",
+          id: "table-1",
+          edit: {
+            kind: "row.setOptions",
+            index: 0,
+            heightMode: "at-least",
+            height: 12,
+            maxHeight: 40,
+            keepWithNext: true,
+            breakBefore: "frame",
+          },
+        },
+      ],
+      "test",
+      "ag_test",
+    );
+
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) throw new Error("expected ok");
+    const row0 = table.rows[0];
+    expect(row0?.heightMode).toBe("at-least");
+    expect(row0?.height).toBe(12);
+    expect(row0?.maxHeight).toBe(40);
+    expect(row0?.keepWithNext).toBe(true);
+    expect(row0?.breakBefore).toBe("frame");
+    expect(outcome.result.inverseOps).toHaveLength(1);
+
+    const undo = applyLayoutOps(deps, outcome.result.inverseOps, "test", "ag_test");
+    expect(undo.ok).toBe(true);
+    expect(table.rows[0]?.heightMode).toBeUndefined();
+    expect(table.rows[0]?.keepWithNext).toBeUndefined();
+    expect(table.rows[0]?.breakBefore).toBeUndefined();
+  });
+
+  it("table.setOptions updates table options and records inverseOps for undo", () => {
+    const { deps, table } = buildTableDeps(rowspanTableData());
+    const outcome = applyLayoutOps(
+      deps,
+      [
+        {
+          op: "table.edit",
+          id: "table-1",
+          edit: {
+            kind: "table.setOptions",
+            rowSizing: "natural",
+            headerRowCount: 1,
+            footerRowCount: 1,
+          },
+        },
+      ],
+      "test",
+      "ag_test",
+    );
+
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) throw new Error("expected ok");
+    expect(table.data.rowSizing).toBe("natural");
+    expect(table.data.headerRowCount).toBe(1);
+    expect(table.data.footerRowCount).toBe(1);
+    expect(outcome.result.inverseOps).toHaveLength(1);
+
+    const undo = applyLayoutOps(deps, outcome.result.inverseOps, "test", "ag_test");
+    expect(undo).toEqual({ ok: true, result: expect.anything() });
+    expect(table.data.rowSizing).toBeUndefined();
+    expect(table.data.headerRowCount).toBeUndefined();
+    expect(table.data.footerRowCount).toBeUndefined();
+  });
+
+  it("row.setOptions updates master tableStory row even beyond head fragment length without calling notifyTablePropertyChange", () => {
+    const { deps, table } = buildTableDeps(rowspanTableData());
+    const masterRows = [
+      ...table.rows,
+      {
+        type: "tr" as const,
+        id: "tr-extra-1",
+        height: 15,
+        children: [
+          { type: "td" as const, id: "td-e1", colspan: 1, rowspan: 1, children: [] },
+          { type: "td" as const, id: "td-e2", colspan: 1, rowspan: 1, children: [] },
+        ],
+      },
+      {
+        type: "tr" as const,
+        id: "tr-extra-2",
+        height: 15,
+        children: [
+          { type: "td" as const, id: "td-e3", colspan: 1, rowspan: 1, children: [] },
+          { type: "td" as const, id: "td-e4", colspan: 1, rowspan: 1, children: [] },
+        ],
+      },
+    ];
+    let notifyCount = 0;
+    table.notifyTablePropertyChange = () => {
+      notifyCount += 1;
+    };
+    deps.element.tableStories = [
+      {
+        id: "story-1",
+        frameIds: ["frame-1", "frame-2"],
+        table: { ...table.data, children: masterRows },
+      },
+    ];
+
+    const outcome = applyLayoutOps(
+      deps,
+      [
+        {
+          op: "table.edit",
+          id: "table-1",
+          edit: {
+            kind: "row.setOptions",
+            index: 3,
+            heightMode: "at-least",
+            height: 20,
+          },
+        },
+      ],
+      "test",
+      "ag_test",
+    );
+
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) throw new Error("expected ok");
+    expect(notifyCount).toBe(0);
+    const updatedRow3 = deps.element.tableStories?.[0]?.table?.children?.[3];
+    expect(updatedRow3?.heightMode).toBe("at-least");
+    expect(updatedRow3?.height).toBe(20);
+
+    const undo = applyLayoutOps(deps, outcome.result.inverseOps, "test", "ag_test");
+    expect(undo.ok).toBe(true);
+    const revertedRow3 = deps.element.tableStories?.[0]?.table?.children?.[3];
+    expect(revertedRow3?.heightMode).toBeUndefined();
+    expect(revertedRow3?.height).toBe(15);
+  });
 });

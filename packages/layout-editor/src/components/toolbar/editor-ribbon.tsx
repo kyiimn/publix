@@ -119,6 +119,17 @@ type EditorRibbonProps = {
   onToggleRowAutoGrow?: () => void;
   headerRowCount?: number;
   onHeaderRowCountChange?: (count: number) => void;
+  rowHeightMm?: number;
+  onRowHeightChange?: (heightMm: number) => void;
+  rowMaxHeightMm?: number;
+  onRowMaxHeightChange?: (maxHeightMm: number) => void;
+  footerRowCount?: number;
+  onFooterRowCountChange?: (count: number) => void;
+  rowKeepWithNext?: boolean;
+  onToggleRowKeepWithNext?: () => void;
+  rowBreakBefore?: boolean;
+  onToggleRowBreakBefore?: () => void;
+  onSplitTableToNextFrame?: () => void;
   selectedCellCount: number;
   onApplyTableBorder: (side: TableBorderSide, face: TableBorderFaceValue) => void;
   onApplyTableDiagonal: (side: TableDiagonalSide, width: number, color: string | undefined) => void;
@@ -163,7 +174,14 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
       onInsertRowAbove, onInsertRowBelow, onInsertColLeft, onInsertColRight,
       onDeleteRow, onDeleteCol, canMerge, canUnmerge, onMerge, onUnmerge,
       canEqualize, onEqualizeColWidth, onEqualizeRowHeight, rowAutoGrow, onToggleRowAutoGrow,
-      headerRowCount, onHeaderRowCountChange, selectedCellCount,
+      headerRowCount, onHeaderRowCountChange,
+      rowHeightMm, onRowHeightChange,
+      rowMaxHeightMm, onRowMaxHeightChange,
+      footerRowCount, onFooterRowCountChange,
+      rowKeepWithNext, onToggleRowKeepWithNext,
+      rowBreakBefore, onToggleRowBreakBefore,
+      onSplitTableToNextFrame,
+      selectedCellCount,
       onApplyTableBorder, onApplyTableDiagonal, onSelectClose,
       frameDimensions, onFrameDimensionChange, onPaddingChange,
       showThreadConnectors, onToggleThreadConnectors,
@@ -345,6 +363,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
             <div className="flex items-stretch">
               <TableRibbonGroup
                 cellBlockActive={cellBlockActive}
+                tableContextActive={tableContextActive}
                 onInsertRowAbove={onInsertRowAbove}
                 onInsertRowBelow={onInsertRowBelow}
                 onInsertColLeft={onInsertColLeft}
@@ -362,6 +381,17 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
                 {...(onToggleRowAutoGrow !== undefined && { onToggleRowAutoGrow })}
                 {...(headerRowCount !== undefined && { headerRowCount })}
                 {...(onHeaderRowCountChange !== undefined && { onHeaderRowCountChange })}
+                {...(rowHeightMm !== undefined && { rowHeightMm })}
+                {...(onRowHeightChange !== undefined && { onRowHeightChange })}
+                {...(rowMaxHeightMm !== undefined && { rowMaxHeightMm })}
+                {...(onRowMaxHeightChange !== undefined && { onRowMaxHeightChange })}
+                {...(footerRowCount !== undefined && { footerRowCount })}
+                {...(onFooterRowCountChange !== undefined && { onFooterRowCountChange })}
+                {...(rowKeepWithNext !== undefined && { rowKeepWithNext })}
+                {...(onToggleRowKeepWithNext !== undefined && { onToggleRowKeepWithNext })}
+                {...(rowBreakBefore !== undefined && { rowBreakBefore })}
+                {...(onToggleRowBreakBefore !== undefined && { onToggleRowBreakBefore })}
+                {...(onSplitTableToNextFrame !== undefined && { onSplitTableToNextFrame })}
                 selectedCellCount={selectedCellCount}
                 onApplyTableBorder={onApplyTableBorder}
                 tdStyle={tdStyle}

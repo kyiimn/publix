@@ -2045,8 +2045,21 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     toggleRowAutoGrow,
     headerRowCount,
     setHeaderRowCount,
+    rowHeightMm,
+    setRowHeightMm,
+    rowMaxHeightMm,
+    setRowMaxHeightMm,
+    footerRowCount,
+    setFooterRowCount,
+    rowKeepWithNext,
+    toggleRowKeepWithNext,
+    rowBreakBefore,
+    toggleRowBreakBefore,
+    splitTableToNextFrame,
   } = useEditorTableActions({
     editManagerRef,
+    selectedTds,
+    selectedLayouts,
     syncPageDataFromElement,
     pushSnapshot,
   });
@@ -3464,7 +3477,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
 
   const tableContextActive = React.useMemo((): boolean => {
     if (selectedLayouts.length === 0) return false;
-    return selectedLayouts.some((el) => el.closest('x-layout-table') !== null);
+    return selectedLayouts.some(
+      (el) =>
+        el.closest('x-layout-table') !== null ||
+        (el.localName === 'x-layout-frame' && el.querySelector(':scope > x-layout-table') !== null),
+    );
   }, [selectedLayouts]);
 
   const handleSidebarToggle = React.useCallback((): void => {
@@ -3687,6 +3704,17 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 onToggleRowAutoGrow={toggleRowAutoGrow}
                 headerRowCount={headerRowCount}
                 onHeaderRowCountChange={setHeaderRowCount}
+                rowHeightMm={rowHeightMm}
+                onRowHeightChange={setRowHeightMm}
+                rowMaxHeightMm={rowMaxHeightMm}
+                onRowMaxHeightChange={setRowMaxHeightMm}
+                footerRowCount={footerRowCount}
+                onFooterRowCountChange={setFooterRowCount}
+                rowKeepWithNext={rowKeepWithNext}
+                onToggleRowKeepWithNext={toggleRowKeepWithNext}
+                rowBreakBefore={rowBreakBefore}
+                onToggleRowBreakBefore={toggleRowBreakBefore}
+                onSplitTableToNextFrame={splitTableToNextFrame}
                 onFlipLayoutClick={handleFlipLayoutClick}
                 selectedCellCount={selectedCellCount}
                 onApplyTableBorder={handleApplyTableBorder}

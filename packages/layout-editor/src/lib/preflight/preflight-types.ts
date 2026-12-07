@@ -30,7 +30,7 @@ export type PreflightRuleCategory =
   | 'page-layout'
   | 'document-reference';
 
-/** 기본 제공 28개 규칙 식별자 + 확장 가능한 커스텀 규칙 문자열 */
+/** 기본 제공 29개 규칙 식별자 + 확장 가능한 커스텀 규칙 문자열 */
 export type BuiltinPreflightRuleId =
   // A. Text & Typography (8)
   | 'text-overset'
@@ -41,13 +41,14 @@ export type BuiltinPreflightRuleId =
   | 'text-small-font-size'
   | 'text-unresolved-variable'
   | 'text-empty-frame'
-  // B. Images & Objects (6)
+  // B. Images & Objects (7)
   | 'image-missing-source'
   | 'image-low-effective-dpi'
   | 'image-aspect-ratio-distortion'
   | 'image-extreme-upscaling'
   | 'frame-empty-container'
   | 'table-cell-issue'
+  | 'table-overset'
   // C. Color & Ink (5)
   | 'color-missing-swatch'
   | 'color-high-tac'

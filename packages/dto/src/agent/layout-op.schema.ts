@@ -362,7 +362,14 @@ export const TableEditSchema = z.discriminatedUnion("kind", [
 export const TableThreadOpSchema = z.object({
   op: z.literal("table.thread"),
   id: z.string().min(1).optional(),
-  frameIds: z.array(z.string().min(1)).min(1),
+  frameIds: z.array(z.string().min(1)).min(2),
+});
+
+/** Splits an overset table frame into the next empty frame (or target frame). */
+export const TableSplitOpSchema = z.object({
+  op: z.literal("table.split"),
+  frameId: z.string().min(1),
+  targetFrameId: z.string().min(1).optional(),
 });
 
 /** Table edit addressed by table id + structural edit descriptor. */
@@ -528,6 +535,7 @@ export const LayoutOpSchema = z.discriminatedUnion("op", [
   PageSetPropsOpSchema,
   TableEditOpSchema,
   TableThreadOpSchema,
+  TableSplitOpSchema,
   ThreadLinkOpSchema,
   ThreadUnlinkOpSchema,
   ThreadSplitOpSchema,
@@ -620,6 +628,8 @@ export function layoutOpTargetIds(op: LayoutOp): string[] {
       return op.pageIds ? [...op.pageIds] : op.startPageId ? [op.startPageId] : [];
     case "table.thread":
       return [...op.frameIds];
+    case "table.split":
+      return op.targetFrameId ? [op.frameId, op.targetFrameId] : [op.frameId];
     default: {
       // Exhaustiveness guard: if the union grows, `op` is no longer `never`
       // and TypeScript fails here, forcing this switch to stay in sync.
@@ -665,6 +675,8 @@ export type TableEdit = z.infer<typeof TableEditSchema>;
 export type TableEditOp = z.infer<typeof TableEditOpSchema>;
 /** Parsed `table.thread` op. */
 export type TableThreadOp = z.infer<typeof TableThreadOpSchema>;
+/** Parsed `table.split` op. */
+export type TableSplitOp = z.infer<typeof TableSplitOpSchema>;
 /** Parsed `thread.link` op. */
 export type ThreadLinkOp = z.infer<typeof ThreadLinkOpSchema>;
 /** Parsed `thread.unlink` op. */

@@ -122,14 +122,14 @@ describe("WebMcpBridge", () => {
     EditorResourceRegistry.reset();
   });
 
-  it("builds 43 catalog + resource + guide tools in full DTP mode and excludes crossPage/pages/align in NEWSPAPER_PROFILE", () => {
+  it("builds 45 catalog + resource + guide tools in full DTP mode and excludes crossPage/pages/align in NEWSPAPER_PROFILE", () => {
     const { executor } = makeExecutor();
     const dtpTools = buildWebMcpTools({
       executor,
       features: resolveFeatures(DEFAULT_FEATURES),
       isViewer: false,
     });
-    expect(dtpTools).toHaveLength(43);
+    expect(dtpTools).toHaveLength(45);
     expect(dtpTools.some((t) => t.name === "layout.frame.crossPage")).toBe(true);
     expect(dtpTools.some((t) => t.name === "layout.frame.align")).toBe(true);
     expect(dtpTools.some((t) => t.name === "layout.guide.get")).toBe(true);
@@ -295,12 +295,12 @@ describe("WebMcpBridge", () => {
       isViewer: false,
       modelContext: mockContext,
     });
-    expect(registered).toHaveLength(43);
-    expect(signals).toHaveLength(43);
+    expect(registered).toHaveLength(45);
+    expect(signals).toHaveLength(45);
     expect(signals.every((s) => !s.aborted)).toBe(true);
     cleanup();
     expect(signals.every((s) => s.aborted)).toBe(true);
-    expect(unregistered).toHaveLength(43);
+    expect(unregistered).toHaveLength(45);
     expect(unregistered).toEqual(registered.map((t) => t.name));
   });
 

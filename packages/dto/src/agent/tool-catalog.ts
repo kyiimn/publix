@@ -23,6 +23,8 @@ import {
   PageSetPropsOpSchema,
   PageSetSectionOpSchema,
   TableEditOpSchema,
+  TableSplitOpSchema,
+  TableThreadOpSchema,
   TextReplaceOpSchema,
   TextSetPropsOpSchema,
   TextStyleOpSchema,
@@ -68,7 +70,13 @@ export type AuditPreviewRule =
   | { kind: "batchTextOp" };
 
 /** Optional feature gate matching `LayoutEditorFeatures` keys. */
-export type EditorFeatureFlag = "pages" | "masterPages" | "crossPageSpan" | "bleed" | "alignAndDistribute";
+export type EditorFeatureFlag =
+  | "pages"
+  | "masterPages"
+  | "crossPageSpan"
+  | "bleed"
+  | "alignAndDistribute"
+  | "tableAutoGrowAndSplit";
 
 type BaseToolSpec = {
   name: string;
@@ -184,6 +192,8 @@ export const TextReplaceParamsSchema = TextReplaceOpSchema.omit({ op: true });
 export const TextStyleParamsSchema = TextStyleOpSchema.omit({ op: true });
 export const TextSetPropsParamsSchema = TextSetPropsOpSchema.omit({ op: true });
 export const TableEditParamsSchema = TableEditOpSchema.omit({ op: true });
+export const TableThreadParamsSchema = TableThreadOpSchema.omit({ op: true });
+export const TableSplitParamsSchema = TableSplitOpSchema.omit({ op: true });
 export const ThreadLinkParamsSchema = ThreadLinkOpSchema.omit({ op: true });
 export const ThreadUnlinkParamsSchema = ThreadUnlinkOpSchema.omit({ op: true });
 export const ThreadSplitParamsSchema = ThreadSplitOpSchema.omit({ op: true });
@@ -375,11 +385,27 @@ export const EDITOR_TOOL_SPECS: readonly EditorToolSpec[] = [
   {
     name: "layout.table.edit",
     description:
-      "Edit a table by id: row/column insert/delete, cell merge/unmerge, cell content.",
+      "Edit a table by id: row/column insert/delete, cell merge/unmerge, cell content, row.setOptions (heightMode/height/maxHeight/keepWithNext/breakBefore), table.setOptions (rowSizing/headerRowCount/footerRowCount).",
     kind: "op",
     op: "table.edit",
     paramsSchema: TableEditParamsSchema,
     auditPreview: { kind: "tableCellContent" },
+  },
+  {
+    name: "layout.table.thread",
+    description: "Link two or more frames into a multi-page table-threading story (TableStoryData).",
+    kind: "op",
+    op: "table.thread",
+    paramsSchema: TableThreadParamsSchema,
+    featureGate: "tableAutoGrowAndSplit",
+  },
+  {
+    name: "layout.table.split",
+    description: "Split an overflowing table from a frame into a target/empty/new continuation frame.",
+    kind: "op",
+    op: "table.split",
+    paramsSchema: TableSplitParamsSchema,
+    featureGate: "tableAutoGrowAndSplit",
   },
 
   // ── Structure writes (threading + lockups) ────────────────────────────────

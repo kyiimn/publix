@@ -23,7 +23,7 @@
 
 ## 1. 요약 및 잔여 갭 매트릭스
 
-`layout-element`는 신문 조판(CTS)에서 출발했으나, **브라우저와 Node.js 양쪽에서 동일한 mm 좌표를 산출하는 순수 조판 엔진**([ENGINE.md](file:///home/kyiimn/Projects/publix/packages/layout-element/docs/ENGINE.md)) 위에 **마스터(Parent) 페이지·동적 텍스트 변수·인디자인 표준 안쪽/바깥쪽 여백·도련 대칭 동기화**([MASTER_PAGE.md](file:///home/kyiimn/Projects/publix/packages/layout-element/docs/MASTER_PAGE.md)), **문단(`\n` 블록)별 스타일·문자 스타일**, **픽셀 윤곽 텍스트 회피**, **다중 페이지 텍스트 스레딩**, **스프레드/도련/걸침 프레임**, **모서리 둥글기(`borderRadius`)·다중 객체 정렬/분배·눈금자/가이드선/스마트 스냅**, **CMYK PDF 출력 및 재단선/도련선**([render-pdf.ts](file:///home/kyiimn/Projects/publix/apps/pdf-gen/src/document-pdf/render-pdf.ts))까지 폭넓은 DTP 기반을 갖추고 있다. 또한 `@publix/layout-editor`는 [FEATURES.md](file:///home/kyiimn/Projects/publix/packages/layout-editor/docs/FEATURES.md)의 `NEWSPAPER_PROFILE`과 `DTP_PROFILE` 분기 구조 아래 규격/마스터/페이지 편집 UI, 인앱 명명 스타일·CMYK 스와치 편집, 28규칙 Preflight 검수 패널을 제공한다.
+`layout-element`는 신문 조판(CTS)에서 출발했으나, **브라우저와 Node.js 양쪽에서 동일한 mm 좌표를 산출하는 순수 조판 엔진**([ENGINE.md](file:///home/kyiimn/Projects/publix/packages/layout-element/docs/ENGINE.md)) 위에 **마스터(Parent) 페이지·동적 텍스트 변수·인디자인 표준 안쪽/바깥쪽 여백·도련 대칭 동기화**([MASTER_PAGE.md](file:///home/kyiimn/Projects/publix/packages/layout-element/docs/MASTER_PAGE.md)), **문단(`\n` 블록)별 스타일·문자 스타일**, **픽셀 윤곽 텍스트 회피**, **다중 페이지 텍스트 스레딩**, **스프레드/도련/걸침 프레임**, **모서리 둥글기(`borderRadius`)·다중 객체 정렬/분배·눈금자/가이드선/스마트 스냅**, **CMYK PDF 출력 및 재단선/도련선**([render-pdf.ts](file:///home/kyiimn/Projects/publix/apps/pdf-gen/src/document-pdf/render-pdf.ts))까지 폭넓은 DTP 기반을 갖추고 있다. 또한 `@publix/layout-editor`는 [FEATURES.md](file:///home/kyiimn/Projects/publix/packages/layout-editor/docs/FEATURES.md)의 `NEWSPAPER_PROFILE`과 `DTP_PROFILE` 분기 구조 아래 규격/마스터/페이지 편집 UI, 인앱 명명 스타일·CMYK 스와치 편집, 29규칙 Preflight 검수 패널을 제공한다.
 
 반면 **CTS 특유의 전제**(패밀리당 단일 폰트 파일, 사각형 프레임 위주, 어드민 중심 자산 관리 등)에서 비롯된 일부 공백은 아직 남아 있다. 아래 표는 Adobe InDesign 대비 **현재 진행 현황 및 잔여 보완 기능**을 우선순위별로 요약한다(이미 확보된 영역의 상세는 [§2](#2-현재-layout-element-및-편집-생태계가-확보한-dtp-기반) 참조).
 
@@ -33,7 +33,7 @@
 | **도형/프레임** | 사각형·타원·다각형·선·둥근 모서리·패스 | **사각형 프레임 + 모서리 둥글기(`borderRadius`)·원/타원(`ellipse`)·독립 직선(`line`) DOM/PDF 완료** | 다각형(Polygon) | **P0 완료** |
 | **배치/정렬** | 눈금자, 가이드선, 스마트 스냅, 다중 정렬/분배 | **다중 객체 정렬/분배, 눈금자·사용자 가이드선·스마트 가이드 스냅 완료** | — | **P0 완료** |
 | **색상/스타일** | 문서 내 스타일 생성/재정의/초기화, 자유 스와치(CMYK/RGB) | **인앱 명명 스타일 CRUD·Clear/Redefine 및 CMYK 스와치 관리(`document-wins`) 완료** | 없음 — 명명 스와치 모델 유지 (스와치 생성 시 RGB/HEX 입력은 P1 선택) | **P0 완료** |
-| **출력/검수** | 재단선 PDF, 웹 PDF/PNG, 실시간 미리보기, Preflight | **인쇄 재단선/도련선(`MediaBox`/`BleedBox`/`TrimBox`) PDF, 28규칙 Preflight 패널, 미리보기 모드(`W` 토글) 완료** | 웹 RGB PDF·PNG/JPG 내보내기·인앱 PDF 프리뷰(P2) | **P0 (부분 완료)** |
+| **출력/검수** | 재단선 PDF, 웹 PDF/PNG, 실시간 미리보기, Preflight | **인쇄 재단선/도련선(`MediaBox`/`BleedBox`/`TrimBox`) PDF, 29규칙 Preflight 패널, 미리보기 모드(`W` 토글) 완료** | 웹 RGB PDF·PNG/JPG 내보내기·인앱 PDF 프리뷰(P2) | **P0 (부분 완료)** |
 | **시각 효과** | 객체 불투명도, 이미지 반전/개별 회전, 드롭 섀도우 | **객체 전체 `opacity`(DOM/PDF) + 이미지 좌우·상하 반전·개별 회전 완료** | — | **P1 완료** |
 | **생산성** | 찾기/바꾸기, 글머리 기호/번호, 다단 구분선, 템플릿 | **찾기/바꾸기, 목록(Bullets/Numbering·정의 목록·다음 스타일), 다단 구분선(Column Rule) 완료** + Place Gun, Lockup, Frame Tree, 마스터 복제 | 일반 페이지 복제·템플릿 | **P1 (부분 완료)** |
 | **표(Table)** | 자동 행 높이 확장, 페이지 넘어가는 다중 면 표 | **행 높이 자동 확장(`heightMode: 'at-least'`), 다중 페이지 표 분할(`TableStoryEngine`, `headerRowCount`/`footerRowCount` 반복, `keepWithNext`) 엔진·DOM·PDF·Preflight 완료** | — | **P1 완료** |
@@ -105,7 +105,7 @@ InDesign 관점에서 보았을 때, 일반적인 웹 디자인 툴(SVG/HTML 캔
 
 11. **인쇄 재단선/도련선 · Preflight · 미리보기 모드** (2026-11-29 / 12-02)
     - **재단선/도련선**: `OutputInfo.enableCropMarks`/`enableBleedMarks`(DB/DTO/API/UI), Registration Color(`CMYK 1 1 1 1 K`) 드로잉, `MediaBox`/`BleedBox`/`TrimBox` 분리, `BleedBox` 클리핑, `pages`/`spreads`(내부 접힘 경계 포함) 마크
-    - **Preflight**: 플러그형 28규칙 엔진(`src/lib/preflight/`) + 3대 프로파일(`newspaper`/`dtp`/`web`), `PreflightPane` 자동 실행(3s 디바운스)·수동 재실행·심각도/카테고리 필터·프레임 정밀 내비게이션 — 스펙: [PREFLIGHT.md](file:///home/kyiimn/Projects/publix/packages/layout-editor/docs/PREFLIGHT.md)
+    - **Preflight**: 플러그형 29규칙 엔진(`src/lib/preflight/`) + 3대 프로파일(`newspaper`/`dtp`/`web`), `PreflightPane` 자동 실행(3s 디바운스)·수동 재실행·심각도/카테고리 필터·프레임 정밀 내비게이션 — 스펙: [PREFLIGHT.md](file:///home/kyiimn/Projects/publix/packages/layout-editor/docs/PREFLIGHT.md)
     - **미리보기 모드(`W` 단축키)**: `showPlaceholderBorders`/`showRulers`/`showThreadConnectors`를 단일 "미리보기" 상태로 묶고 토글 + 이전 표시 상태 복원([preview-mode.test.tsx](file:///home/kyiimn/Projects/publix/packages/layout-editor/src/components/toolbar/preview-mode.test.tsx), [use-editor-keyboard.ts](file:///home/kyiimn/Projects/publix/packages/layout-editor/src/hooks/use-editor-keyboard.ts))
 
 12. **객체 전체 투명도 · 이미지 반전/개별 회전** (2026-12-02 / 12-06)
@@ -167,10 +167,10 @@ InDesign 관점에서 보았을 때, 일반적인 웹 디자인 툴(SVG/HTML 캔
 
 ## 4. 오픈 직후 / 완성도 확보를 위한 준필수 기능 (P1)
 
-MVP 오픈 시점에는 워크어라운드로 넘길 수 있으나, 실제 디자이너·편집자가 1주일 이상 실무를 돌리면 즉시 요구하게 되는 기능들이다. 6개 영역 중 **객체 투명도/이미지 반전(§2.12)·목록(§2.13)·다단 구분선/수직 균등(§2.14)·찾기/바꾸기(§2.15)** 4개는 구현 완료되어 [§2](#2-현재-layout-element-및-편집-생태계가-확보한-dtp-기반)로 이동했고, 아래 **§4.1~§4.2** 2개만 잔여로 남아 있다.
+MVP 오픈 시점에는 워크어라운드로 넘길 수 있으나, 실제 디자이너·편집자가 1주일 이상 실무를 돌리면 즉시 요구하게 되는 기능들이다. 6개 영역 중 **객체 투명도/이미지 반전(§2.12)·목록(§2.13)·다단 구분선/수직 균등(§2.14)·찾기/바꾸기(§2.15)** 4개는 구현 완료되어 [§2](#2-현재-layout-element-및-편집-생태계가-확보한-dtp-기반)로 이동했고, 아래 **§4.2** 1개만 잔여로 남아 있다.
 
 ### 4.1 표(Table) 행 높이 자동 확장 및 다중 페이지 표 분할 (완료)
-* **구현 완료 (2026-12-07)**: `TableRowData`(`heightMode: 'at-least' | 'exact'`, `maxHeight`, `keepWithNext`, `breakBefore`), `TableData`(`rowSizing`, `headerRowCount`, `footerRowCount`), `DocumentData.tableStories`(`TableStoryEngine`, `TableBorderStore.sliceByRowIndices`), `TextFrameEngine.measureContentHeightMm()`, `table-overset` Preflight 규칙 및 `row.setOptions`/`table.setOptions`/`table.thread` 에이전트 ops 구현 완료. 상세 계획: [`TABLE_AUTO_GROW_AND_SPLIT_IMPLEMENTATION_PLAN.md`](./TABLE_AUTO_GROW_AND_SPLIT_IMPLEMENTATION_PLAN.md).
+* **구현 완료 (2026-12-07)**: `TableRowData`(`heightMode: 'at-least' | 'exact'`, `maxHeight`, `keepWithNext`, `breakBefore`), `TableData`(`rowSizing`, `headerRowCount`, `footerRowCount`), `DocumentData.tableStories`(`TableStoryEngine`, `TableBorderStore.sliceByRowIndices`), `TextFrameEngine.measureContentHeightMm()`, `table-overset` Preflight 규칙 및 `row.setOptions`/`table.setOptions`/`table.thread`/`table.split` 에이전트 ops 구현 완료. 상세 계획: [`TABLE_AUTO_GROW_AND_SPLIT_IMPLEMENTATION_PLAN.md`](./TABLE_AUTO_GROW_AND_SPLIT_IMPLEMENTATION_PLAN.md).
 
 ### 4.2 일반 페이지 복제 및 문서 템플릿 체계
 * **현재 상태**: 마스터 복제(`duplicateMasterPage`)는 지원하나, 여러 프레임이 놓인 일반 페이지를 그대로 복제하는 기능이나 DTP 용도별 시작 템플릿(A4 카탈로그, B5 책자, 3단 리플렛, 명함, 포스터)을 고르는 흐름은 호스트 앱 구현 영역으로 남아 있다.

@@ -60,6 +60,7 @@ import {
   type PlaceGunPlaceOp,
   type TableEditOp,
   type TableThreadOp,
+  type TableSplitOp,
   type TextReplaceOp,
   type TextSetPropsOp,
   type TextStyleOp,
@@ -309,6 +310,23 @@ const resolveTableCell = (
 ): LayoutTableCellElement | null => {
   const target = findById(root, id);
   return target instanceof LayoutTableCellElement ? target : null;
+};
+
+const findTableStoryForTable = (
+  root: LayoutDocumentElement,
+  table: LayoutTableElement,
+): NonNullable<LayoutDocumentElement['tableStories']>[number] | null => {
+  const stories = root.tableStories ?? [];
+  if (stories.length === 0) return null;
+  const parentFrameId = table.parentElement?.localName === 'x-layout-frame' ? table.parentElement.id : '';
+  const tableId = table.id;
+  return (
+    stories.find(
+      (s) =>
+        (parentFrameId !== '' && s.frameIds.includes(parentFrameId)) ||
+        (tableId !== '' && s.table?.id === tableId),
+    ) ?? null
+  );
 };
 
 const resolveContainer = (
@@ -933,6 +951,7 @@ type PlannedOp =
   | { kind: "image"; op: ImageSetPropsOp; image: LayoutImageElement }
   | { kind: "table"; op: TableEditOp; table: LayoutTableElement; plan: TablePlan }
   | { kind: "tableThread"; op: TableThreadOp }
+  | { kind: "tableSplit"; op: TableSplitOp }
   | { kind: "threadLink"; op: ThreadLinkOp }
   | { kind: "threadUnlink"; op: ThreadUnlinkOp }
   | { kind: "threadSplit"; op: ThreadSplitOp }
@@ -1362,7 +1381,8 @@ export const applyLayoutOps = (
               plan: { kind: "column.delete", index: edit.index },
             });
           } else if (edit.kind === "row.setOptions") {
-          const rows = table.rows;
+          const story = findTableStoryForTable(deps.element, table);
+          const rows = story?.table?.children ?? table.rows;
           if (edit.index < 0 || edit.index >= rows.length) {
             return fail(
               ErrorCode.OP_INVALID,
@@ -1411,6 +1431,24 @@ export const applyLayoutOps = (
           }
         }
         planned.push({ kind: "tableThread", op });
+        break;
+      }
+      case "table.split": {
+        if (resolveFrame(deps.element, op.frameId) === null) {
+          return fail(
+            ErrorCode.OP_INVALID,
+            `Unknown frame target for table.split: ${op.frameId}`,
+            deps.revision,
+          );
+        }
+        if (op.targetFrameId !== undefined && resolveFrame(deps.element, op.targetFrameId) === null) {
+          return fail(
+            ErrorCode.OP_INVALID,
+            `Unknown targetFrameId for table.split: ${op.targetFrameId}`,
+            deps.revision,
+          );
+        }
+        planned.push({ kind: "tableSplit", op });
         break;
       }
       case "thread.link": {
@@ -2261,8 +2299,57 @@ export const applyLayoutOps = (
               break;
             }
             case "row.setOptions": {
+              const story = findTableStoryForTable(deps.element, table);
+              const targetRows = story?.table?.children ?? table.rows;
+              const prevRow = targetRows[plan.index];
+              if (!prevRow) break;
+              inverseOps.unshift({
+                op: "table.edit",
+                id: op.id,
+                edit: {
+                  kind: "row.setOptions",
+                  index: plan.index,
+                  ...(plan.height !== undefined && { height: prevRow.height }),
+                  ...(plan.heightMode !== undefined && { heightMode: prevRow.heightMode ?? 'exact' }),
+                  ...(plan.maxHeight !== undefined && { maxHeight: prevRow.maxHeight ?? 0 }),
+                  ...(plan.keepWithNext !== undefined && { keepWithNext: prevRow.keepWithNext ?? false }),
+                  ...(plan.breakBefore !== undefined && { breakBefore: prevRow.breakBefore ?? 'auto' }),
+                },
+              });
+              const applyRowOptions = (row: TableRowData): TableRowData => {
+                const nextHeight = plan.height ?? row.height;
+                const nextHeightMode = plan.heightMode ?? row.heightMode;
+                const nextMaxHeight = plan.maxHeight !== undefined
+                  ? (plan.maxHeight > 0 ? plan.maxHeight : undefined)
+                  : row.maxHeight;
+                const nextKeepWithNext = plan.keepWithNext !== undefined
+                  ? (plan.keepWithNext ? true : undefined)
+                  : row.keepWithNext;
+                const nextBreakBefore = plan.breakBefore !== undefined
+                  ? (plan.breakBefore === 'frame' ? 'frame' as const : undefined)
+                  : row.breakBefore;
+                return {
+                  type: 'tr',
+                  ...(row.id !== undefined && { id: row.id }),
+                  height: nextHeight,
+                  children: row.children,
+                  ...(nextHeightMode === 'at-least' && { heightMode: 'at-least' as const }),
+                  ...(nextMaxHeight !== undefined && nextMaxHeight > 0 && { maxHeight: nextMaxHeight }),
+                  ...(nextKeepWithNext === true && { keepWithNext: true }),
+                  ...(nextBreakBefore === 'frame' && { breakBefore: 'frame' as const }),
+                };
+              };
               const editor = table.structureEditor;
-              if (editor) {
+              if (story) {
+                const baseMaster = story.table ?? table.data;
+                const nextMasterRows = (baseMaster.children ?? []).map((row, idx): TableRowData =>
+                  idx === plan.index ? applyRowOptions(row) : row,
+                );
+                const nextMaster = { ...baseMaster, children: nextMasterRows };
+                deps.element.tableStories = (deps.element.tableStories ?? []).map((s) =>
+                  s === story ? { ...s, table: nextMaster } : s,
+                );
+              } else if (editor) {
                 editor.setRowOptions([plan.index], {
                   ...(plan.height !== undefined && { height: plan.height }),
                   ...(plan.heightMode !== undefined && { heightMode: plan.heightMode }),
@@ -2270,10 +2357,28 @@ export const applyLayoutOps = (
                   ...(plan.keepWithNext !== undefined && { keepWithNext: plan.keepWithNext }),
                   ...(plan.breakBefore !== undefined && { breakBefore: plan.breakBefore }),
                 });
+              } else {
+                const nextRows = table.rows.map((row, idx): TableRowData =>
+                  idx === plan.index ? applyRowOptions(row) : row,
+                );
+                table.data = { ...table.data, children: nextRows };
+                table.notifyTablePropertyChange();
               }
               break;
             }
             case "table.setOptions": {
+              const story = findTableStoryForTable(deps.element, table);
+              const prevData = story?.table ?? table.data;
+              inverseOps.unshift({
+                op: "table.edit",
+                id: op.id,
+                edit: {
+                  kind: "table.setOptions",
+                  ...(plan.rowSizing !== undefined && { rowSizing: prevData.rowSizing ?? 'fit-frame' }),
+                  ...(plan.headerRowCount !== undefined && { headerRowCount: prevData.headerRowCount ?? 0 }),
+                  ...(plan.footerRowCount !== undefined && { footerRowCount: prevData.footerRowCount ?? 0 }),
+                },
+              });
               const editor = table.structureEditor;
               if (editor) {
                 editor.setTableOptions({
@@ -2281,6 +2386,31 @@ export const applyLayoutOps = (
                   ...(plan.headerRowCount !== undefined && { headerRowCount: plan.headerRowCount }),
                   ...(plan.footerRowCount !== undefined && { footerRowCount: plan.footerRowCount }),
                 });
+              } else {
+                const nextRowSizing = plan.rowSizing !== undefined
+                  ? (plan.rowSizing === 'natural' ? 'natural' as const : undefined)
+                  : prevData.rowSizing;
+                const nextHeader = plan.headerRowCount !== undefined
+                  ? (plan.headerRowCount > 0 ? plan.headerRowCount : undefined)
+                  : prevData.headerRowCount;
+                const nextFooter = plan.footerRowCount !== undefined
+                  ? (plan.footerRowCount > 0 ? plan.footerRowCount : undefined)
+                  : prevData.footerRowCount;
+                const {
+                  rowSizing: _prevRowSizing,
+                  headerRowCount: _prevHeaderRowCount,
+                  footerRowCount: _prevFooterRowCount,
+                  ...restPrevData
+                } = prevData;
+                const nextData = {
+                  ...restPrevData,
+                  children: table.rows,
+                  ...(nextRowSizing === 'natural' && { rowSizing: 'natural' as const }),
+                  ...(nextHeader !== undefined && nextHeader > 0 && { headerRowCount: nextHeader }),
+                  ...(nextFooter !== undefined && nextFooter > 0 && { footerRowCount: nextFooter }),
+                };
+                table.data = nextData;
+                table.notifyTablePropertyChange();
               }
               break;
             }
@@ -2288,20 +2418,28 @@ export const applyLayoutOps = (
           break;
         }
         case "tableThread": {
-          const docData = readDocSnapshotForMaster(deps.element);
-          const headFrame = resolveFrame(deps.element, item.op.frameIds[0]!);
-          const headTableEl = headFrame?.querySelector("x-layout-table") as LayoutTableElement | null;
-          const existingStories = docData.tableStories ?? [];
-          const storyId = item.op.id ?? `table-story-${Date.now()}`;
-          const nextStories = [
-            ...existingStories.filter((s) => s.id !== storyId),
-            {
-              id: storyId,
-              frameIds: [...item.op.frameIds],
-              ...(headTableEl ? { table: headTableEl.data } : {}),
-            },
-          ];
-          deps.element.data = { ...docData, tableStories: nextStories };
+          const ok = deps.manager.threadTableFrames(item.op.frameIds, item.op.id);
+          if (!ok) {
+            abort(
+              ErrorCode.OP_INVALID,
+              `Table thread rejected: ${item.op.frameIds.join(" -> ")}`,
+            );
+            break;
+          }
+          warnings.push("table.thread rollback is owned by client history");
+          break;
+        }
+        case "tableSplit": {
+          const result = deps.manager.splitTableToNextFrame(item.op.frameId, {
+            ...(item.op.targetFrameId !== undefined
+              ? { targetFrameId: item.op.targetFrameId }
+              : { findEmptyFrame: true }),
+          });
+          if (!result?.linked) {
+            abort(ErrorCode.OP_INVALID, `Table split rejected for frame ${item.op.frameId}`);
+            break;
+          }
+          warnings.push("table.split rollback is owned by client history");
           break;
         }
         case "threadLink": {

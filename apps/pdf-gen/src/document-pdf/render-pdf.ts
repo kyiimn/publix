@@ -304,42 +304,132 @@ type DrawPageContentOptions = {
  * @returns 없음
  * @throws 이미지 스니펫 합성 실패 시 그대로 전파된다
  */
+const pushClipOperators = (
+  page: PDFPage,
+  clipRect: NonNullable<PrintPostData['clipRect']>,
+  rotationDeg?: number,
+): void => {
+  const pageHeightPt = page.getHeight();
+  const xPt = clipRect.x * MM_TO_PT;
+  const yTopPt = clipRect.y * MM_TO_PT;
+  const wPt = clipRect.width * MM_TO_PT;
+  const hPt = clipRect.height * MM_TO_PT;
+  const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= 1e-9;
+  if (rotated) {
+    // Emit page-space polygon corners so the CTM remains identity for draw() helpers
+    // that apply their own translate + rotateDegrees internally.
+    const rad = (rotationDeg * Math.PI) / 180;
+    const cosA = Math.cos(rad);
+    const sinA = Math.sin(rad);
+    const toPdfPt = (lxPt: number, lyPt: number): [number, number] => [
+      xPt + lxPt * cosA - lyPt * sinA,
+      pageHeightPt - (yTopPt + lxPt * sinA + lyPt * cosA),
+    ];
+    const [x0, y0] = toPdfPt(0, 0);
+    const [x1, y1] = toPdfPt(wPt, 0);
+    const [x2, y2] = toPdfPt(wPt, hPt);
+    const [x3, y3] = toPdfPt(0, hPt);
+    page.pushOperators(
+      pushGraphicsState(),
+      moveTo(x0, y0),
+      lineTo(x1, y1),
+      lineTo(x2, y2),
+      lineTo(x3, y3),
+      closePath(),
+      clip(),
+      endPath(),
+    );
+    return;
+  }
+  const yPt = pageHeightPt - yTopPt - hPt;
+  page.pushOperators(
+    pushGraphicsState(),
+    moveTo(xPt, yPt),
+    lineTo(xPt + wPt, yPt),
+    lineTo(xPt + wPt, yPt + hPt),
+    lineTo(xPt, yPt + hPt),
+    closePath(),
+    clip(),
+    endPath(),
+  );
+};
+
+const withItemClip = (
+  page: PDFPage,
+  clipRect: PrintPostData['clipRect'] | undefined,
+  draw: () => void,
+  rotationDeg?: number,
+): void => {
+  if (!clipRect) {
+    draw();
+    return;
+  }
+  pushClipOperators(page, clipRect, rotationDeg);
+  try {
+    draw();
+  } finally {
+    page.pushOperators(popGraphicsState());
+  }
+};
+
+const withItemClipAsync = async (
+  page: PDFPage,
+  clipRect: PrintPostData['clipRect'] | undefined,
+  draw: () => Promise<void>,
+  rotationDeg?: number,
+): Promise<void> => {
+  if (!clipRect) {
+    await draw();
+    return;
+  }
+  pushClipOperators(page, clipRect, rotationDeg);
+  try {
+    await draw();
+  } finally {
+    page.pushOperators(popGraphicsState());
+  }
+};
+
 const drawBackgroundItems = async (page: PDFPage, items: PrintPostData[]): Promise<void> => {
   for (const postItem of items) {
     const type = postItem.data.type;
     if (type === 'td') {
-      const { backgroundColor, backgroundOpacity, opacity, rect, rotation } = postItem as PrintPostData<TableCellData>;
+      const { backgroundColor, backgroundOpacity, opacity, rect, rotation, clipRect } = postItem as PrintPostData<TableCellData>;
       if (backgroundColor !== undefined) {
         const effectiveBgOpacity = (backgroundOpacity ?? 1) * (opacity ?? 1);
-        drawBackground(page, {
-          color: backgroundColor,
-          rect,
-          ...(effectiveBgOpacity < 1 && { opacity: effectiveBgOpacity }),
-          ...(rotation !== undefined && { rotation }),
-        });
+        withItemClip(page, clipRect, () => {
+          drawBackground(page, {
+            color: backgroundColor,
+            rect,
+            ...(effectiveBgOpacity < 1 && { opacity: effectiveBgOpacity }),
+            ...(rotation !== undefined && { rotation }),
+          });
+        }, rotation);
       }
     } else if (type === 'frame') {
-      const { data: frameData, rect, backgroundColor, backgroundOpacity, opacity, rotation } = postItem as PrintPostData<FrameData>;
+      const { data: frameData, rect, backgroundColor, backgroundOpacity, opacity, rotation, clipRect } = postItem as PrintPostData<FrameData>;
       if (backgroundColor !== undefined && frameData.shape !== 'line') {
         const effectiveBgOpacity = (backgroundOpacity ?? 1) * (opacity ?? 1);
-        if (frameData.shape === 'ellipse') {
-          drawBackground(page, {
-            color: backgroundColor,
-            rect,
-            ...(effectiveBgOpacity < 1 && { opacity: effectiveBgOpacity }),
-            ...(rotation !== undefined && { rotation }),
-            shape: 'ellipse',
-          });
-        } else {
-          const effectiveRadii = resolveEffectiveCornerRadii(frameData.borderRadius, rect.width, rect.height);
-          drawBackground(page, {
-            color: backgroundColor,
-            rect,
-            ...(effectiveBgOpacity < 1 && { opacity: effectiveBgOpacity }),
-            ...(rotation !== undefined && { rotation }),
-            ...(hasNonZeroCornerRadius(effectiveRadii) && { borderRadius: effectiveRadii }),
-          });
-        }
+        withItemClip(page, clipRect, () => {
+          if (frameData.shape === 'ellipse') {
+            drawBackground(page, {
+              color: backgroundColor,
+              rect,
+              ...(effectiveBgOpacity < 1 && { opacity: effectiveBgOpacity }),
+              ...(rotation !== undefined && { rotation }),
+              shape: 'ellipse',
+            });
+          } else {
+            const effectiveRadii = resolveEffectiveCornerRadii(frameData.borderRadius, rect.width, rect.height);
+            drawBackground(page, {
+              color: backgroundColor,
+              rect,
+              ...(effectiveBgOpacity < 1 && { opacity: effectiveBgOpacity }),
+              ...(rotation !== undefined && { rotation }),
+              ...(hasNonZeroCornerRadius(effectiveRadii) && { borderRadius: effectiveRadii }),
+            });
+          }
+        }, rotation);
       }
     }
   }
@@ -353,7 +443,7 @@ const drawImageItems = async (
 ): Promise<void> => {
   for (const postItem of items) {
     if (postItem.data.type !== 'image') continue;
-    const { data, rect, rotation, clipBorderRadius, clipShape, opacity } = postItem as PrintPostData<ImageData>;
+    const { data, rect, rotation, clipBorderRadius, clipShape, opacity, clipRect } = postItem as PrintPostData<ImageData>;
     if (data.id === undefined) continue;
     const realInfo = realImages.get(data.id);
     if (realInfo === undefined) continue;
@@ -366,26 +456,30 @@ const drawImageItems = async (
       imageRect: { x: data.x ?? 0, y: data.y ?? 0, width: data.width ?? 0, height: data.height ?? 0 },
     });
 
-    await overlayImageOnPdf({
-      mainPdfDoc: pdfDoc,
-      targetPage: page,
-      imagePath: absolutePath,
-      rect,
-      image: {
-        x: data.x ?? 0,
-        y: data.y ?? 0,
-        width: data.width ?? 0,
-        height: data.height ?? 0,
-        ...(data.flipX && { flipX: true }),
-        ...(data.flipY && { flipY: true }),
-        ...(data.rotation !== undefined && data.rotation !== 0 && { rotation: data.rotation }),
-      },
-      ...(rotation !== undefined && { rotation }),
-      ...(clipBorderRadius !== undefined && { clipBorderRadius }),
-      ...(clipShape !== undefined && { clipShape }),
-      ...(opacity !== undefined && { opacity }),
-      skipPathExtraction: realInfo.skipPathExtraction,
-    });
+    const rawClipRot = rotation !== undefined ? rotation - (data.rotation ?? 0) : undefined;
+    const clipRotation = rawClipRot !== undefined && Math.abs(rawClipRot) > 1e-6 ? rawClipRot : undefined;
+    await withItemClipAsync(page, clipRect, async () => {
+      await overlayImageOnPdf({
+        mainPdfDoc: pdfDoc,
+        targetPage: page,
+        imagePath: absolutePath,
+        rect,
+        image: {
+          x: data.x ?? 0,
+          y: data.y ?? 0,
+          width: data.width ?? 0,
+          height: data.height ?? 0,
+          ...(data.flipX && { flipX: true }),
+          ...(data.flipY && { flipY: true }),
+          ...(data.rotation !== undefined && data.rotation !== 0 && { rotation: data.rotation }),
+        },
+        ...(rotation !== undefined && { rotation }),
+        ...(clipBorderRadius !== undefined && { clipBorderRadius }),
+        ...(clipShape !== undefined && { clipShape }),
+        ...(opacity !== undefined && { opacity }),
+        skipPathExtraction: realInfo.skipPathExtraction,
+      });
+    }, clipRotation);
   }
 };
 
@@ -398,49 +492,57 @@ const drawBorderTextItems = async (
     const type = postItem.data.type;
     if (type === 'table') {
       const tablePost = postItem as PrintPostData<TableData>;
-      const { borderEdges, tableRowCount, tableColCount, rotation, opacity } = tablePost;
+      const { borderEdges, tableRowCount, tableColCount, rotation, opacity, clipRect } = tablePost;
       if (borderEdges !== undefined && borderEdges.length > 0) {
-        drawTableBorderEdges(page, {
-          edges: borderEdges,
-          rowCount: tableRowCount ?? 0,
-          colCount: tableColCount ?? 0,
-          ...(rotation !== undefined && { rotation }),
-          ...(opacity !== undefined && { opacity }),
-        });
-      }
-    } else if (type === 'td') {
-      const { diagonals, opacity } = postItem as PrintPostData<TableCellData>;
-      if (diagonals !== undefined && diagonals.length > 0) {
-        drawDiagonals(page, { diagonals, ...(opacity !== undefined && { opacity }) });
-      }
-    } else if (type === 'text-frame') {
-      const { chars, decorations, columnRules, rotation, opacity } = postItem as PrintPostData<TextFrameData>;
-      if (chars !== undefined && chars.length > 0) {
-        drawTextFrameChars(page, fontCache, chars, rotation, opacity);
-      }
-      if (decorations !== undefined && decorations.length > 0) {
-        drawTextDecorations(page, { decorations, ...(rotation !== undefined && { rotation }), ...(opacity !== undefined && { opacity }) });
-      }
-      if (columnRules !== undefined && columnRules.length > 0) {
-        drawColumnRules(page, { rules: columnRules, ...(rotation !== undefined && { rotation }), ...(opacity !== undefined && { opacity }) });
-      }
-    } else if (type === 'frame') {
-      const { data, rect, color, rotation, opacity } = postItem as PrintPostData<FrameData>;
-      if (data.shape === 'line') {
-        if (color !== undefined) {
-          const resolved = resolveLineStyle(data.lineStyle);
-          drawLine(page, {
-            rect,
-            color,
-            strokeWidth: resolved.strokeWidth,
-            strokeStyle: resolved.strokeStyle,
-            lineCap: resolved.lineCap,
-            startArrow: resolved.startArrow,
-            endArrow: resolved.endArrow,
-            arrowScale: resolved.arrowScale,
+        withItemClip(page, clipRect, () => {
+          drawTableBorderEdges(page, {
+            edges: borderEdges,
+            rowCount: tableRowCount ?? 0,
+            colCount: tableColCount ?? 0,
             ...(rotation !== undefined && { rotation }),
             ...(opacity !== undefined && { opacity }),
           });
+        }, rotation);
+      }
+    } else if (type === 'td') {
+      const { diagonals, opacity, rotation, clipRect } = postItem as PrintPostData<TableCellData>;
+      if (diagonals !== undefined && diagonals.length > 0) {
+        withItemClip(page, clipRect, () => {
+          drawDiagonals(page, { diagonals, ...(opacity !== undefined && { opacity }) });
+        }, rotation);
+      }
+    } else if (type === 'text-frame') {
+      const { chars, decorations, columnRules, rotation, opacity, clipRect } = postItem as PrintPostData<TextFrameData>;
+      withItemClip(page, clipRect, () => {
+        if (chars !== undefined && chars.length > 0) {
+          drawTextFrameChars(page, fontCache, chars, rotation, opacity);
+        }
+        if (decorations !== undefined && decorations.length > 0) {
+          drawTextDecorations(page, { decorations, ...(rotation !== undefined && { rotation }), ...(opacity !== undefined && { opacity }) });
+        }
+        if (columnRules !== undefined && columnRules.length > 0) {
+          drawColumnRules(page, { rules: columnRules, ...(rotation !== undefined && { rotation }), ...(opacity !== undefined && { opacity }) });
+        }
+      }, rotation);
+    } else if (type === 'frame') {
+      const { data, rect, color, rotation, opacity, clipRect } = postItem as PrintPostData<FrameData>;
+      if (data.shape === 'line') {
+        if (color !== undefined) {
+          const resolved = resolveLineStyle(data.lineStyle);
+          withItemClip(page, clipRect, () => {
+            drawLine(page, {
+              rect,
+              color,
+              strokeWidth: resolved.strokeWidth,
+              strokeStyle: resolved.strokeStyle,
+              lineCap: resolved.lineCap,
+              startArrow: resolved.startArrow,
+              endArrow: resolved.endArrow,
+              arrowScale: resolved.arrowScale,
+              ...(rotation !== undefined && { rotation }),
+              ...(opacity !== undefined && { opacity }),
+            });
+          }, rotation);
         }
         continue;
       }
@@ -453,29 +555,31 @@ const drawBorderTextItems = async (
           bottom: data.borderBottomWidth ?? 0,
           left: data.borderLeftWidth ?? 0,
         };
-        if (data.shape === 'ellipse') {
-          // 타원 테두리는 균일 두께 단일 스트로크 — drawBorder가 4면 최댓값으로 균일화한다.
-          drawBorder(page, {
-            color,
-            rect,
-            ...(rotation !== undefined && { rotation }),
-            ...(opacity !== undefined && { opacity }),
-            shape: 'ellipse',
-            style: data.borderStyle ?? DEFAULT_BORDER_STYLE,
-            width,
-          });
-        } else {
-          const effectiveRadii = resolveEffectiveCornerRadii(data.borderRadius, rect.width, rect.height);
-          drawBorder(page, {
-            color,
-            rect,
-            ...(rotation !== undefined && { rotation }),
-            ...(opacity !== undefined && { opacity }),
-            ...(hasNonZeroCornerRadius(effectiveRadii) && { borderRadius: effectiveRadii }),
-            style: data.borderStyle ?? DEFAULT_BORDER_STYLE,
-            width,
-          });
-        }
+        withItemClip(page, clipRect, () => {
+          if (data.shape === 'ellipse') {
+            // 타원 테두리는 균일 두께 단일 스트로크 — drawBorder가 4면 최댓값으로 균일화한다.
+            drawBorder(page, {
+              color,
+              rect,
+              ...(rotation !== undefined && { rotation }),
+              ...(opacity !== undefined && { opacity }),
+              shape: 'ellipse',
+              style: data.borderStyle ?? DEFAULT_BORDER_STYLE,
+              width,
+            });
+          } else {
+            const effectiveRadii = resolveEffectiveCornerRadii(data.borderRadius, rect.width, rect.height);
+            drawBorder(page, {
+              color,
+              rect,
+              ...(rotation !== undefined && { rotation }),
+              ...(opacity !== undefined && { opacity }),
+              ...(hasNonZeroCornerRadius(effectiveRadii) && { borderRadius: effectiveRadii }),
+              style: data.borderStyle ?? DEFAULT_BORDER_STYLE,
+              width,
+            });
+          }
+        }, rotation);
       }
     }
   }

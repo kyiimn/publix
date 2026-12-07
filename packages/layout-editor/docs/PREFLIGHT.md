@@ -1,6 +1,6 @@
 # @publix/layout-editor — 프리플라이트 엔진 및 검수 패널 (PREFLIGHT)
 
-지면 저장·출력 전 인쇄 사고를 사전 차단하기 위한 **플러그형 28규칙 프리플라이트 엔진**과
+지면 저장·출력 전 인쇄 사고를 사전 차단하기 위한 **플러그형 29규칙 프리플라이트 엔진**과
 사이드바 **`검수` 패널**의 설계 참조. 신문(CTS)·일반 DTP·웹/디지털 3대 프로파일을 내장하며,
 `pages` 출력 모드에서는 재단선(TrimBox)·도련(Bleed)·면 간 거터/경계에 걸린 글자를 **글자 단위**로 검출한다.
 
@@ -39,10 +39,10 @@ src/lib/preflight/
 ├── preflight-context.ts      # 평가 컨텍스트 빌더 + extractFrameCharacterBoxes/formatPreflightTargetLabel
 ├── preflight-runner.ts       # runPreflight / resolveActivePreflightRules
 └── rules/
-    ├── index.ts              # DEFAULT_PREFLIGHT_RULES(28종) + PREFLIGHT_RULES_BY_ID
+    ├── index.ts              # DEFAULT_PREFLIGHT_RULES(29종) + PREFLIGHT_RULES_BY_ID
     ├── content-guards.ts     # isTextFrameChild/isImageChild/isTableChild 공용 타입 가드
     ├── text-rules.ts         # A. 텍스트·조판 8종
-    ├── image-rules.ts        # B. 이미지·표 6종
+    ├── image-rules.ts        # B. 이미지·표 7종
     ├── color-rules.ts        # C. 색상·잉크 5종
     ├── page-layout-rules.ts  # D. 페이지·도련·레이아웃 5종
     └── document-reference-rules.ts  # E. 문서·참조 4종
@@ -60,7 +60,7 @@ src/lib/preflight/
 const report = runPreflight(pageData, {
   profileId: 'dtp',                       // 'newspaper' | 'dtp' | 'web' (기본 'dtp')
   thresholds: { minEffectiveDpi: 250 },   // 부분 임계값 오버라이드
-  additionalRules: [customRule],          // 기본 28종에 합류
+  additionalRules: [customRule],          // 기본 29종에 합류
   disabledRuleIds: ['text-faux-bold-italic'],
   liveDocumentEngine,                     // 라이브 엔진 재사용(재구축 비용 절감)
   registeredFontFamilies, registeredColors, failedImageUrls,
@@ -99,7 +99,7 @@ const report = runPreflight(pageData, {
 
 ---
 
-## 5. 28개 규칙
+## 5. 29개 규칙
 
 | # | Rule ID | 카테고리 | 심각도 | 프로파일 | 검출 내용 |
 | --- | --- | --- | --- | --- | --- |
@@ -117,20 +117,21 @@ const report = runPreflight(pageData, {
 | 12 | `image-extreme-upscaling` | image | warning | 전부 | 원본 대비 과확대(`maxScalePct` 초과) |
 | 13 | `frame-empty-container` | image | info | 전부 | 자식·배경·테두리 없는 빈 컨테이너 |
 | 14 | `table-cell-issue` | image | warning | 전부 | 셀 텍스트 넘침·비정상 행/셀 크기 |
-| 15 | `color-missing-swatch` | color | error | 전부 | 미등록 색상 키/`default`(배경·테두리·텍스트·표·대각선) |
-| 16 | `color-high-tac` | color | warning | newspaper·dtp | CMYK 총 잉크량(`C+M+Y+K`) 초과 |
-| 17 | `color-rich-black-small-text` | color | warning | newspaper·dtp | 소형 글자에 4도 검정(다중 채널 암색) |
-| 18 | `color-hairline-stroke` | color | warning | newspaper·dtp | `minStrokeWidthMm` 미만 테두리/표 보더/셀 대각선 |
-| 19 | `color-rgb-direct-value` | color | warning | newspaper·dtp | `#hex`/`rgb()`/`hsl()` 직접 색상 |
-| 20 | `layout-insufficient-bleed` | page-layout | warning | dtp | 재단선 접근 배경·이미지의 도련 연장 미달 |
-| 21 | `layout-safe-margin-violation` | page-layout | warning | dtp | 본문 텍스트 안전 여백 침범 |
-| 22 | `layout-pasteboard-object` | page-layout | warning | 전부 | 페이지·도련 바깥 대지로 완전 이탈한 객체 |
-| 23 | `layout-hidden-or-locked-unfinished` | page-layout | info | 전부 | 숨김 프레임·잠금된 빈 프레임 |
-| 24 | `layout-newspaper-column-grid-mismatch` | page-layout | warning | newspaper | 단 그리드 이탈(가로/세로)·미정렬·광고 겹침 |
-| 25 | `ref-dangling-style` | document-reference | error | 전부 | 깨진/순환 문단·문자 스타일 참조(`basedOn`) 및 `nextStyle` 누락 |
-| 26 | `ref-dangling-master` | document-reference | error | 전부 | 깨진/순환 마스터 페이지 참조 |
-| 27 | `doc-mixed-page-sizes` | document-reference | info | dtp | 문서 내 페이지 규격·방향 혼재 |
-| 28 | `doc-page-number-anomaly` | document-reference | warning | dtp | 페이지 번호 중복·누락(Gap) |
+| 15 | `table-overset` | image | warning | 전부 | `natural` 모드 표 높이 초과·`TableStory` 미배치 행 존재 |
+| 16 | `color-missing-swatch` | color | error | 전부 | 미등록 색상 키/`default`(배경·테두리·텍스트·표·대각선) |
+| 17 | `color-high-tac` | color | warning | newspaper·dtp | CMYK 총 잉크량(`C+M+Y+K`) 초과 |
+| 18 | `color-rich-black-small-text` | color | warning | newspaper·dtp | 소형 글자에 4도 검정(다중 채널 암색) |
+| 19 | `color-hairline-stroke` | color | warning | newspaper·dtp | `minStrokeWidthMm` 미만 테두리/표 보더/셀 대각선 |
+| 20 | `color-rgb-direct-value` | color | warning | newspaper·dtp | `#hex`/`rgb()`/`hsl()` 직접 색상 |
+| 21 | `layout-insufficient-bleed` | page-layout | warning | dtp | 재단선 접근 배경·이미지의 도련 연장 미달 |
+| 22 | `layout-safe-margin-violation` | page-layout | warning | dtp | 본문 텍스트 안전 여백 침범 |
+| 23 | `layout-pasteboard-object` | page-layout | warning | 전부 | 페이지·도련 바깥 대지로 완전 이탈한 객체 |
+| 24 | `layout-hidden-or-locked-unfinished` | page-layout | info | 전부 | 숨김 프레임·잠금된 빈 프레임 |
+| 25 | `layout-newspaper-column-grid-mismatch` | page-layout | warning | newspaper | 단 그리드 이탈(가로/세로)·미정렬·광고 겹침 |
+| 26 | `ref-dangling-style` | document-reference | error | 전부 | 깨진/순환 문단·문자 스타일 참조(`basedOn`) 및 `nextStyle` 누락 |
+| 27 | `ref-dangling-master` | document-reference | error | 전부 | 깨진/순환 마스터 페이지 참조 |
+| 28 | `doc-mixed-page-sizes` | document-reference | info | dtp | 문서 내 페이지 규격·방향 혼재 |
+| 29 | `doc-page-number-anomaly` | document-reference | warning | dtp | 페이지 번호 중복·누락(Gap) |
 
 > **`ref-dangling-style` — `nextStyle` 확장** (`document-reference-rules.ts` `refDanglingStyleRule`): `style.type !== 'character' && style.nextStyle`인데 `nextStyle`이 유효 문단 스타일 이름이 아니면 `ref-dangling-style:nextStyle:doc:${style.name}` 이슈를 방출한다. **순환 검사는 의도적으로 하지 않는다**(`질문` ↔ `답변` 상호 순환이 유효한 실무 패턴). `ListStyleConfig.listName`은 미등록 시에도 기본 연속 규칙(`continueAcrossStories: true`, `continueAcrossPages: true`)으로 동작하므로 dangling 에러가 아니다(필요 시 별도 정보성 체크 제외).
 
@@ -201,7 +202,7 @@ isRichBlack = (k >= 178 && c + m + y >= 26) || (c >= 178 && m >= 178 && y >= 178
   - **자동 검사 토글(`자동`)** — 켜면 `검사 실행`/`재검사` 버튼 비활성화, 마지막 편집(사용자 입력·MCP) 후
     **3초 유휴** 디바운스(`AUTO_PREFLIGHT_DEBOUNCE_MS = 3000`)로 자동 `runPreflight`. 시행 후 편집이 없으면
     대기(재발화 없음). InDesign Live Preflight는 실시간에 가깝지만 전량 재검사로 성능 저하가 문서화되어 있어,
-    전량 28규칙 재실행 엔진은 더 긴 유휴를 둔다.
+    전량 29규칙 재실행 엔진은 더 긴 유휴를 둔다.
   - **최하단 시각** — 최종 검사 시각(`월/일 시:분:초`, `formatPreflightTimestamp`) 표시.
   - 문서 변경 시 `문서 변경됨 · 재검사 필요` 배지, 심각도(전체/오류/경고/정보)·카테고리 필터,
     이슈 행(`data-testid="preflight-issue-item"` + `data-issue-id={issue.id}`) 클릭 시 `onSelectIssue` 호출.
