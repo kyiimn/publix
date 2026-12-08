@@ -6,6 +6,8 @@ import { LongDocRibbonGroup } from '../ribbon/long-doc-ribbon-group';
 import { CrossReferencesPane } from '../pane/cross-references-pane';
 import { IndexPane } from '../pane/index-pane';
 import { FootnoteEditDialog } from './footnote-edit-dialog';
+import { resolveTocPlacedTargetFrameId } from './toc-dialog';
+import type { DocumentData } from 'layout-element/react';
 
 describe('Long-Document UI components', () => {
   it('renders LongDocRibbonGroup controls and respects feature flags', () => {
@@ -85,5 +87,56 @@ describe('Long-Document UI components', () => {
     );
     expect(screen.getByText('각주 본문 편집')).toBeDefined();
     expect((screen.getByDisplayValue('초기 각주 내용') as HTMLTextAreaElement).value).toBe('초기 각주 내용');
+  });
+
+  it('places the TOC only into an empty, story-unclaimed focused text frame', () => {
+    const emptyTargetPage: DocumentData = {
+      width: 100,
+      height: 100,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: {},
+      textStyle: {},
+      pages: [
+        {
+          id: 'p1',
+          pageNumber: 1,
+          width: 100,
+          height: 100,
+          columns: 1,
+          gap: 0,
+          paragraphStyle: {},
+          textStyle: {},
+          children: [
+            {
+              type: 'frame',
+              id: 'f-empty',
+              position: 'absolute',
+              left: 0,
+              top: 0,
+              width: 40,
+              height: 20,
+              children: { type: 'text-frame', id: 'tf-empty', content: ' ' },
+            },
+            {
+              type: 'frame',
+              id: 'f-body',
+              position: 'absolute',
+              left: 0,
+              top: 40,
+              width: 40,
+              height: 20,
+              children: { type: 'text-frame', id: 'tf-body', content: '본문 기사 내용' },
+            },
+          ],
+        },
+      ],
+      stories: [{ id: 's-body', textFrameIds: ['tf-body'], content: '[본문 기사 내용]' }],
+    };
+
+    expect(resolveTocPlacedTargetFrameId(emptyTargetPage, 'tf-empty')).toBe('tf-empty');
+    expect(resolveTocPlacedTargetFrameId(emptyTargetPage, 'tf-body')).toBeUndefined();
+    expect(resolveTocPlacedTargetFrameId(emptyTargetPage, undefined)).toBeUndefined();
+    expect(resolveTocPlacedTargetFrameId(undefined, 'tf-empty')).toBeUndefined();
   });
 });

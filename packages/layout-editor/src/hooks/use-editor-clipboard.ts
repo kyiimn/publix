@@ -6,6 +6,7 @@ import {
   type EditManager,
   type LayoutTextFrameElement,
 } from 'layout-element/react';
+import { beginMutationBatch, endMutationBatch } from '../components/util/mutation-batch';
 
 /** 프레임 직렬화 데이터를 일반 텍스트 클립보드와 구분하는 접두사. */
 const FRAME_CLIPBOARD_PREFIX = 'publix-layout-frames:v1\n';
@@ -32,6 +33,24 @@ export type UseEditorClipboardResult = {
   deleteConfirmOpen: boolean;
   /** 삭제 확인 다이얼로그 open setter. */
   setDeleteConfirmOpen: React.Dispatch<React.SetStateAction<boolean>>;
+};
+
+/**
+ * 선택 프레임 제거 + 락업 정리 + 장문 고아 레지스트리 정리를 하나의 Undo 단위로 실행한다.
+ * 배치 구간에서는 `layoutRemove`/`documentMutation` 중간 스냅샷을 억제하고, 호출부가 최종 상태를
+ * 한 번만 push한다 (플랜 WU-0.3 — 1 커밋 = 1 Undo 스냅샷).
+ */
+const removeFramesAndPruneLongDoc = (manager: EditManager, targets: readonly { remove: () => void }[]): void => {
+  beginMutationBatch();
+  try {
+    for (const target of targets) {
+      target.remove();
+    }
+    (manager as EditManager & { pruneLockups?: () => boolean }).pruneLockups?.();
+    manager.pruneOrphanedLongDocEntries();
+  } finally {
+    endMutationBatch();
+  }
 };
 
 /**
@@ -250,10 +269,7 @@ export const useEditorClipboard = ({
     const frames = targets.map((frame) => frame.data);
     clipboardRef.current = frames;
     frameWriteRef.current = writeClipboardText(serializeFrames(frames));
-    for (const target of targets) {
-      target.remove();
-    }
-    (manager as EditManager & { pruneLockups?: () => boolean }).pruneLockups?.();
+    removeFramesAndPruneLongDoc(manager, targets);
     manager.clearLayoutSelection(false);
     syncPageDataFromElement();
     pushSnapshot();
@@ -329,10 +345,9 @@ export const useEditorClipboard = ({
       setDeleteConfirmOpen(false);
       return;
     }
-    for (const target of targets) {
-      target.remove();
-    }
-    (manager as EditManager & { pruneLockups?: () => boolean }).pruneLockups?.();
+    // 프레임 제거로 참조 토큰이 유실된 고아 장문 레지스트리(footnotes/endnotes/
+    // indexMarkers/textAnchors/crossReferences)를 같은 사용자 액션에서 정리한다.
+    removeFramesAndPruneLongDoc(manager, targets);
     syncPageDataFromElement();
     pushSnapshot();
     setDeleteConfirmOpen(false);

@@ -33,16 +33,24 @@ export type LayoutEditorFeatures = {
   findReplace?: boolean;
   /** 표 행 높이 자동 확장(At Least) 및 다중 페이지 표 분할 UI. */
   tableAutoGrowAndSplit?: boolean;
+  /** 자동 목차(TOC) 생성·스타일 편집 UI */
+  toc?: boolean;
+  /** 각주·미주(Footnotes/Endnotes) 삽입·옵션·상호 변환 UI */
+  footnotes?: boolean;
+  /** 색인(Index) 패널·마커 삽입·색인 생성 UI */
+  index?: boolean;
+  /** 상호 참조(Cross-Reference) 패널·삽입·갱신·형식 편집 UI */
+  crossReferences?: boolean;
 };
 
 /** 신문편집 프로파일 — DTP성 기능(페이지·걸침·bleed·마스터·가이드·정렬·스타일/색상·직선·목록·찾기/바꾸기) OFF, 드로잉은 정적 기본. */
-export const NEWSPAPER_PROFILE: LayoutEditorFeatures = { pages: false, crossPageSpan: false, bleed: false, masterPages: false, absoluteInsertDefault: false, rulersAndGuides: false, alignAndDistribute: false, styleAndColorEditing: false, lineTool: false, lists: false, findReplace: false, tableAutoGrowAndSplit: false };
+export const NEWSPAPER_PROFILE: LayoutEditorFeatures = { pages: false, crossPageSpan: false, bleed: false, masterPages: false, absoluteInsertDefault: false, rulersAndGuides: false, alignAndDistribute: false, styleAndColorEditing: false, lineTool: false, lists: false, findReplace: false, tableAutoGrowAndSplit: false, toc: false, footnotes: false, index: false, crossReferences: false };
 
 /** DTP 프로파일 — 전체 기능 ON, 드로잉은 절대 기본. */
-export const DTP_PROFILE: LayoutEditorFeatures = { pages: true, crossPageSpan: true, bleed: true, masterPages: true, absoluteInsertDefault: true, rulersAndGuides: true, alignAndDistribute: true, styleAndColorEditing: true, lineTool: true, lists: true, findReplace: true, tableAutoGrowAndSplit: true };
+export const DTP_PROFILE: LayoutEditorFeatures = { pages: true, crossPageSpan: true, bleed: true, masterPages: true, absoluteInsertDefault: true, rulersAndGuides: true, alignAndDistribute: true, styleAndColorEditing: true, lineTool: true, lists: true, findReplace: true, tableAutoGrowAndSplit: true, toc: true, footnotes: true, index: true, crossReferences: true };
 
 /** 기본값 — 현행 동작 유지(전부 ON, 드로잉 정적 기본). 호스트가 프로파일을 명시 전달할 때까지의 하위호환 기본값. */
-export const DEFAULT_FEATURES: LayoutEditorFeatures = { pages: true, crossPageSpan: true, bleed: true, masterPages: true, absoluteInsertDefault: false, rulersAndGuides: true, alignAndDistribute: true, styleAndColorEditing: true, lineTool: true, lists: true, findReplace: true, tableAutoGrowAndSplit: true };
+export const DEFAULT_FEATURES: LayoutEditorFeatures = { pages: true, crossPageSpan: true, bleed: true, masterPages: true, absoluteInsertDefault: false, rulersAndGuides: true, alignAndDistribute: true, styleAndColorEditing: true, lineTool: true, lists: true, findReplace: true, tableAutoGrowAndSplit: true, toc: true, footnotes: true, index: true, crossReferences: true };
 
 /** 수신 features를 기본값과 병합해 확정 피처 집합을 만든다 — 유일한 병합 지점. */
 export const resolveFeatures = (features?: LayoutEditorFeatures): Required<LayoutEditorFeatures> => ({
@@ -76,6 +84,10 @@ export const resolveFeatures = (features?: LayoutEditorFeatures): Required<Layou
 | `styleAndColorEditing` | 리본 문단/문자 스타일 관리·Clear Overrides·Redefine Style·색상 관리 진입점 및 인앱 다이얼로그 | `features.styleAndColorEditing === false`면 진입점 전부 비노출(운영 CTS 리본 UI 동일 유지). 호스트는 개발 모드(`import.meta.env.DEV`)에서만 활성화 |
 | `lists` | 문단 영역 목록 컨트롤(글머리/번호 토글·목록 유형·계층·시작 번호·레벨 증감·마커 정렬/간격·`listName`) 및 목록 정의 관리 진입점 | `features.lists === false`면 목록 관련 UI 비노출(신문 CTS 격리). 이미 기록된 `listStyle` 데이터의 렌더·인쇄는 유지 |
 | `lineTool` | 좌측 도구바 `선 그리기(L)` 버튼 및 `L` 단축키 | `features.lineTool === false`면 도구바 버튼과 `L` 단축키 비노출(기존 `NEWSPAPER_PROFILE` CTS UI 격리). 이미 존재하는 `shape: 'line'` 프레임의 선택·리본·다이얼로그 편집과 인쇄는 유지 |
+| `toc` | 목차 다이얼로그(`TocDialog`)·TOC 스타일 편집·`toc.generate`/`toc.update` op | `features.toc === false`이면 다이얼로그·리본 진입점 비노출 |
+| `footnotes` | 각주·미주 삽입/옵션 다이얼로그·변환·`footnote.*`/`endnote.*` op | `features.footnotes === false`이면 다이얼로그·리본 진입점 비노출 |
+| `index` | 색인 패널(`IndexPane`)·마커/생성 다이얼로그·`index.*` op | `features.index === false`이면 사이드바 '색인' 패널·다이얼로그 비노출 |
+| `crossReferences` | 상호 참조 패널(`CrossReferencesPane`)·삽입/형식 다이얼로그·`xref.*` op | `features.crossReferences === false`이면 사이드바 '상호 참조' 패널·다이얼로그 비노출 |
 | `findReplace` | `Ctrl/Cmd+F` 단축키·홈 리본 '찾기/바꾸기' 버튼·다이얼로그 | `features.findReplace === false`(또는 뷰어 모드)이면 단축키·리본 진입점·다이얼로그 전부 비노출. 게이팅은 `findReplaceEnabled = resolveFeatures().findReplace && !isViewer` 단일 조건으로 묶여 단축키(`onOpenFindReplace`)·리본(`onFindReplace`)·다이얼로그 렌더가 함께 꺼진다 |
 | `tableAutoGrowAndSplit` | 표 리본의 자동 확장(`At Least`)·최소/최대 높이·반복 머리글/바닥글·유지/분할시작·표 자동 분할 버튼 | `features.tableAutoGrowAndSplit === false`이면 표 리본의 DTP 자동 확장·분할 컨트롤만 비노출. 엔진(`heightMode`, `tableStories`) 데이터 해석은 항상 유지 |
 

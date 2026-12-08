@@ -95,15 +95,16 @@ export const IndexPane: React.FC<IndexPaneProps> = ({ pageData }) => {
                 {topicMarkers.length > 1 && (
                   <div className="flex flex-wrap gap-1 pt-0.5">
                     {topicMarkers.map((mk, idx) => (
-                      <button
+                      <Button
                         key={mk.id}
                         type="button"
+                        variant="ghost"
+                        className="h-auto inline-flex items-center gap-0.5 rounded bg-muted px-1.5 py-0.5 text-[10px] hover:bg-destructive/10 hover:text-destructive"
                         onClick={() => editManager?.deleteIndexMarker(mk.id)}
-                        className="inline-flex items-center gap-0.5 rounded bg-muted px-1.5 py-0.5 text-[10px] hover:bg-destructive/10 hover:text-destructive"
                         title={`마커 #${idx + 1} (${mk.pageRangeType}) 삭제`}
                       >
                         #{idx + 1} ×
-                      </button>
+                      </Button>
                     ))}
                   </div>
                 )}

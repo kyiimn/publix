@@ -45,6 +45,16 @@ export const FootnoteEditDialog: React.FC<FootnoteEditDialogProps> = ({
 
   const handleSave = (): void => {
     if (!footnoteId) return;
+    const currentPlain =
+      note !== undefined
+        ? typeof note.content === 'string'
+          ? note.content
+          : note.content.map((c) => (typeof c === 'string' ? c : c.content)).join('')
+        : '';
+    if (text === currentPlain) {
+      onOpenChange(false);
+      return;
+    }
     editManager?.updateFootnoteContent(footnoteId, text);
     onOpenChange(false);
   };

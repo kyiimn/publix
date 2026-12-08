@@ -13,7 +13,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@publix/ui';
-import type { DocumentData } from 'layout-element/react';
+import type { DocumentData, FrameData } from 'layout-element/react';
+import { extractPlainParagraphText, splitInlineContentIntoBlocks } from 'layout-element/react';
 import { useEditManagerContext } from '../../contexts';
 import { TocStyleDialog } from './toc-style-dialog';
 
@@ -21,6 +22,39 @@ export type TocDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   pageData?: DocumentData;
+};
+
+/**
+ * 포커스된 프레임이 "비어 있고 스토리 할당이 없는" 프레임일 때만 목차 배치 대상으로
+ * 사용한다 — 본문 문단이 남아 있는 프레임이 목차 스토리에 흡수되지 않게 하는 게이트다.
+ * 그 외에는 대상을 생략해 EditManager가 전용 목차 프레임을 자동 생성하게 둔다.
+ */
+export const resolveTocPlacedTargetFrameId = (
+  pageData: DocumentData | undefined,
+  focusedFrameId: string | undefined,
+): string | undefined => {
+  if (focusedFrameId === undefined || pageData === undefined) return undefined;
+  const claimedByStory = (pageData.stories ?? []).some((s) => s.textFrameIds?.includes(focusedFrameId));
+  if (claimedByStory) return undefined;
+  const hasPlainContent = (frames: readonly FrameData[]): boolean =>
+    frames.some((frame) => {
+      const ch = frame.children;
+      if (ch === undefined) return false;
+      if (Array.isArray(ch)) return hasPlainContent(ch);
+      if (ch.type === 'text-frame') {
+        return ch.id === focusedFrameId && splitInlineContentIntoBlocks(ch.content).some(
+          (block) => extractPlainParagraphText(block).trim().length > 0,
+        );
+      }
+      if (ch.type === 'table') {
+        return (ch.children ?? []).some((row) =>
+          (row.children ?? []).some((cell) => cell.children !== undefined && hasPlainContent(cell.children)),
+        );
+      }
+      return false;
+    });
+  const onPage = (pageData.pages ?? []).some((p) => p.children !== undefined && hasPlainContent(p.children));
+  return onPage ? undefined : focusedFrameId;
 };
 
 export const TocDialog: React.FC<TocDialogProps> = ({ open, onOpenChange, pageData }) => {
@@ -48,7 +82,7 @@ export const TocDialog: React.FC<TocDialogProps> = ({ open, onOpenChange, pageDa
 
   const handleGenerate = (): void => {
     if (!selectedStyle) return;
-    editManager?.generateToc(selectedStyle.id);
+    editManager?.generateToc(selectedStyle.id, resolveTocPlacedTargetFrameId(pageData, editManager?.focusedTextFrame?.id));
     onOpenChange(false);
   };
 

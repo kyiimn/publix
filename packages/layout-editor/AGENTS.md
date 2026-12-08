@@ -99,7 +99,7 @@ No build step — consumed as TypeScript source via `main: ./src/index.ts`.
 | 아키텍처·핵심 원칙·추출 이력 | `docs/ARCHITECTURE.md`              |
 | 호스트 통합 계약 (리소스 로더·WS·도메인 주입·@source) | `docs/HOST_INTEGRATION.md` |
 | 사이드바 패널 레지스트리·상태 지속화·레거시 매핑 | `docs/PANEL_REGISTRY.md` |
-| 프리플라이트 엔진·검수 패널 (28규칙·프로파일·글자 단위 잘림) | `docs/PREFLIGHT.md` |
+| 프리플라이트 엔진·검수 패널 (34규칙·프로파일·글자 단위 잘림) | `docs/PREFLIGHT.md` |
 | 피처 구성 (LayoutEditorFeatures·게이팅) | `docs/FEATURES.md` |
 | 인앱 스타일·색상 편집 (document-wins·명명 스타일·CMYK 스와치·Clear/Redefine·TextStyleCategoryEditor) | `docs/STYLE_AND_COLOR_EDITING.md` |
 | 프레임 속성 편집 (FrameStyleCategoryEditor·6원자 섹션·frame-props 패널·도형/직선) | `docs/FRAME_PROPERTIES.md` |

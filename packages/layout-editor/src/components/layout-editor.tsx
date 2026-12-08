@@ -2899,16 +2899,30 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    * @param nextPages - 교체할 전체 페이지 배열 (새 배열)
    * @returns 없음
    * @throws 없음
+   *
+   * 문서 커밋 = 1 Undo 스냅샷. `pruneLongDoc`이면 본문에서 참조가 사라진 긴 문서 고아 엔트리
+   * (각주·미주·색인·앵커·상호참조) 정리를 같은 커밋에 포함한다 — 정리 단계의
+   * `documentMutation` 스냅샷은 배치로 억제하고 최종 상태를 한 번만 push한다.
    */
-  const commitDocument = React.useCallback((nextDoc: DocumentData): void => {
+  const commitDocument = React.useCallback((nextDoc: DocumentData, options?: { pruneLongDoc?: boolean }): void => {
     const element = layoutPageRef.current;
     if (!element) return;
-    const applied = writeDocumentToElement(element, nextDoc, { reReadFromElement: true });
+    let applied = writeDocumentToElement(element, nextDoc, { reReadFromElement: true });
+    if (options?.pruneLongDoc === true) {
+      beginMutationBatch();
+      try {
+        if (editManagerRef.current?.pruneOrphanedLongDocEntries() === true) {
+          applied = readMergedDocumentData(element);
+        }
+      } finally {
+        endMutationBatch();
+      }
+    }
     pushSnapshot(applied);
     onDirtyChange?.();
-  }, [writeDocumentToElement, pushSnapshot, onDirtyChange]);
+  }, [writeDocumentToElement, readMergedDocumentData, pushSnapshot, onDirtyChange]);
 
-  const commitPages = React.useCallback((nextPages: PageData[]): void => {
+  const commitPages = React.useCallback((nextPages: PageData[], options?: { pruneLongDoc?: boolean }): void => {
     const element = layoutPageRef.current;
     if (!element) return;
     const current = readMergedDocumentData(element);
@@ -2925,7 +2939,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       return;
     }
     const syncedDoc = syncDocumentSpreadMargins(current, { ...current, pages: nextPages });
-    commitDocument(syncedDoc);
+    commitDocument(syncedDoc, options);
   }, [readMergedDocumentData, commitDocument]);
 
   const handleEnterMasterEdit = React.useCallback((masterId: string): void => {
@@ -3251,7 +3265,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         missingFrameIds,
       });
     }
-    commitPages(nullInvalidPageNumbers(filtered));
+    commitPages(nullInvalidPageNumbers(filtered), { pruneLongDoc: true });
     setPendingRemove(null);
   }, [pendingRemove, readElementDataSafe, commitPages]);
 

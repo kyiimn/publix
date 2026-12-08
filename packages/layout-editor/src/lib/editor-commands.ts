@@ -17,6 +17,8 @@ import {
 } from "layout-element";
 import {
   DEFAULT_CROSS_REF_FORMATS,
+  DEFAULT_ENDNOTE_OPTIONS,
+  DEFAULT_FOOTNOTE_OPTIONS,
   applyMasterToPages,
   collectTextFramesInReadingOrder,
   collectEffectiveMasterFramesForSlot,
@@ -33,6 +35,8 @@ import {
   syncDocumentSpreadMargins,
   type DocumentData,
   type EditManager,
+  type EndnoteOptions,
+  type FootnoteOptions,
 } from "layout-element/react";
 import { ErrorCode } from "@publix/core";
 import {
@@ -1051,6 +1055,48 @@ const readDocSnapshotForMaster = (element: LayoutDocumentElement): DocumentData 
     ...flushed,
     pages: element.items.map((p) => p.data),
   };
+};
+
+/**
+ * 문서 레벨 장문 연산(toc/index/xref/note 재구성·생성)의 배치 공통 경고.
+ * op 수준 역연산이 존재하지 않으며, 배치는 성공 시 정확히 1개의 문서 스냅샷으로
+ * 커밋되므로 `layout.undo`(스냅샷 복원)가 배치 전체를 되돌린다.
+ */
+const SNAPSHOT_ROLLBACK_WARNING =
+  "document-level op: no op-level inverse; the batch commits one snapshot — layout.undo reverts it";
+
+const pushSnapshotRollbackWarning = (warnings: string[]): void => {
+  if (!warnings.includes(SNAPSHOT_ROLLBACK_WARNING)) warnings.push(SNAPSHOT_ROLLBACK_WARNING);
+};
+
+/** 빈 문자열 적용 시 옵션 갱신 경로(`updateFootnoteOptions`·`updateEndnoteOptions`)가 키 자체를 제거하는 키들 — 역연산의 언셋 채널. */
+const UNSETTABLE_NOTE_STRING_KEYS: ReadonlySet<string> = new Set(["prefix", "suffix"]);
+
+/**
+ * 병합(merge) 갱신 옵션의 역연산 패치를 구한다 — 실행 전 값 복원(이전 값), 미설정이던
+ * 키는 기본값(기본값 존재) 또는 빈 문자열 언셋 채널(prefix·suffix)로 되돌린다.
+ * 언셋 채널과 기본값이 모두 없는 키는 `unexpressibleKeys`로 보고된다.
+ */
+const buildNoteOptionsInversePatch = <P extends object>(
+  appliedKeys: readonly (keyof P)[],
+  prior: P | undefined,
+  defaults: Partial<Record<keyof P, unknown>>,
+): { patch: Partial<P>; unexpressibleKeys: string[] } => {
+  const patch: Partial<P> = {};
+  const unexpressibleKeys: string[] = [];
+  for (const key of appliedKeys) {
+    const priorValue = prior !== undefined ? prior[key] : undefined;
+    if (priorValue !== undefined) {
+      patch[key] = priorValue;
+    } else if (defaults[key] !== undefined) {
+      patch[key] = defaults[key] as P[keyof P];
+    } else if (UNSETTABLE_NOTE_STRING_KEYS.has(String(key))) {
+      patch[key] = "" as P[keyof P];
+    } else {
+      unexpressibleKeys.push(String(key));
+    }
+  }
+  return { patch, unexpressibleKeys };
 };
 
 /**
@@ -2896,7 +2942,7 @@ export const applyLayoutOps = (
             break;
           }
           createdIds.push(anchor.id);
-          warnings.push("anchor.insert inverse is not expressible as ops; client history owns rollback");
+          pushSnapshotRollbackWarning(warnings);
           break;
         }
         case "xrefInsert": {
@@ -2916,12 +2962,12 @@ export const applyLayoutOps = (
             break;
           }
           createdIds.push(xref.id);
-          warnings.push("xref.insert inverse is not expressible as ops; client history owns rollback");
+          pushSnapshotRollbackWarning(warnings);
           break;
         }
         case "xrefUpdateAll": {
           deps.manager.updateCrossReferences();
-          warnings.push("xref.updateAll inverse is not expressible as ops; client history owns rollback");
+          pushSnapshotRollbackWarning(warnings);
           break;
         }
         case "tocGenerate": {
@@ -2931,7 +2977,7 @@ export const applyLayoutOps = (
             break;
           }
           createdIds.push(inst.id);
-          warnings.push("toc.generate inverse is not expressible as ops; client history owns rollback");
+          pushSnapshotRollbackWarning(warnings);
           break;
         }
         case "tocUpdate": {
@@ -2940,23 +2986,47 @@ export const applyLayoutOps = (
             abort(ErrorCode.OP_INVALID, `Unknown or uninstantiated TOC style: ${item.op.tocStyleId}`);
             break;
           }
-          warnings.push("toc.update inverse is not expressible as ops; client history owns rollback");
+          pushSnapshotRollbackWarning(warnings);
           break;
         }
         case "tocSetStyle": {
           const { op: _opKind, ...styleDef } = item.op;
-          deps.manager.upsertTocStyle(styleDef);
-          warnings.push("toc.setStyle inverse is not expressible as ops; client history owns rollback");
+          const priorStyle = deps.element.data.tocStyles?.find((s) => s.id === styleDef.id);
+          if (!deps.manager.upsertTocStyle(styleDef)) break;
+          if (priorStyle !== undefined) {
+            inverseOps.unshift({ op: "toc.setStyle", ...priorStyle });
+          } else {
+            pushSnapshotRollbackWarning(warnings);
+          }
           break;
         }
         case "indexAddMarker": {
           if (item.op.levels && item.op.levels.length > 0) {
             const [l1, l2, l3, l4] = item.op.levels;
             if (l1) {
-              deps.manager.upsertIndexTopic({
-                id: item.op.topicId,
-                levels: [l1, l2, l3, l4],
-              });
+              // 배치 전 스냅샷의 토픽 존재 여부로 "이 배치가 생성한 엔티티"를 판정한다.
+              const priorTopicExisted = (deps.element.data.indexTopics ?? []).some(
+                (t) => t.id === item.op.topicId,
+              );
+              const marker = deps.manager.upsertIndexTopicAndInsertMarker(
+                { id: item.op.topicId, levels: [l1, l2, l3, l4] },
+                {
+                  pageRangeType: item.op.pageRangeType ?? "currentPage",
+                  ...(item.op.pageRangeStyleName !== undefined && { pageRangeStyleName: item.op.pageRangeStyleName }),
+                  ...(item.op.pageRangeCount !== undefined && { pageRangeCount: item.op.pageRangeCount }),
+                  ...(item.op.numberStyleOverride !== undefined && { numberStyleOverride: item.op.numberStyleOverride }),
+                  frameId: item.op.frameId,
+                  ...(item.op.offset !== undefined && { offset: item.op.offset }),
+                },
+              );
+              if (!marker) {
+                abort(ErrorCode.OP_INVALID, `Failed to insert index marker in frame: ${item.op.frameId}`);
+                break;
+              }
+              createdIds.push(marker.id);
+              if (!priorTopicExisted) createdIds.push(item.op.topicId);
+              pushSnapshotRollbackWarning(warnings);
+              break;
             }
           }
           const marker = deps.manager.insertIndexMarker({
@@ -2973,7 +3043,7 @@ export const applyLayoutOps = (
             break;
           }
           createdIds.push(marker.id);
-          warnings.push("index.addMarker inverse is not expressible as ops; client history owns rollback");
+          pushSnapshotRollbackWarning(warnings);
           break;
         }
         case "indexGenerate": {
@@ -2983,11 +3053,18 @@ export const applyLayoutOps = (
               ...(item.op.titleStyleName !== undefined && { titleStyleName: item.op.titleStyleName }),
               format: item.op.format,
               includeSectionHeadings: item.op.includeSectionHeadings,
+              ...(item.op.includeEmptySections !== undefined && { includeEmptySections: item.op.includeEmptySections }),
+              ...(item.op.sectionHeadingStyleName !== undefined && { sectionHeadingStyleName: item.op.sectionHeadingStyleName }),
+              ...(item.op.levelStyleNames !== undefined && { levelStyleNames: item.op.levelStyleNames as [string?, string?, string?, string?] }),
+              ...(item.op.pageNumberStyleName !== undefined && { pageNumberStyleName: item.op.pageNumberStyleName }),
+              ...(item.op.crossRefStyleName !== undefined && { crossRefStyleName: item.op.crossRefStyleName }),
+              ...(item.op.crossRefTopicStyleName !== undefined && { crossRefTopicStyleName: item.op.crossRefTopicStyleName }),
+              ...(item.op.separators !== undefined && { separators: item.op.separators }),
             },
             item.op.targetFrameId,
           );
           if (story?.id) createdIds.push(story.id);
-          warnings.push("index.generate inverse is not expressible as ops; client history owns rollback");
+          pushSnapshotRollbackWarning(warnings);
           break;
         }
         case "footnoteInsert": {
@@ -3000,13 +3077,23 @@ export const applyLayoutOps = (
             break;
           }
           createdIds.push(insertedNote.id);
-          warnings.push("footnote.insert inverse is not expressible as ops; client history owns rollback");
+          pushSnapshotRollbackWarning(warnings);
           break;
         }
         case "footnoteSetOptions": {
           const { op: _opKind, ...patch } = item.op;
-          deps.manager.updateFootnoteOptions(patch);
-          warnings.push("footnote.setOptions inverse is not expressible as ops; client history owns rollback");
+          const priorOptions = deps.element.data.footnoteOptions;
+          const changed = deps.manager.updateFootnoteOptions(patch);
+          if (!changed) break;
+          const { patch: inversePatch, unexpressibleKeys } = buildNoteOptionsInversePatch(
+            Object.keys(patch) as (keyof FootnoteOptions)[],
+            priorOptions,
+            DEFAULT_FOOTNOTE_OPTIONS,
+          );
+          inverseOps.unshift({ op: "footnote.setOptions", ...inversePatch });
+          for (const key of unexpressibleKeys) {
+            warnings.push(`footnote.setOptions inverse cannot express unset for "${key}"; snapshot rollback covers it`);
+          }
           break;
         }
         case "endnoteInsert": {
@@ -3019,13 +3106,23 @@ export const applyLayoutOps = (
             break;
           }
           createdIds.push(insertedNote.id);
-          warnings.push("endnote.insert inverse is not expressible as ops; client history owns rollback");
+          pushSnapshotRollbackWarning(warnings);
           break;
         }
         case "endnoteSetOptions": {
           const { op: _opKind, ...patch } = item.op;
-          deps.manager.updateEndnoteOptions(patch);
-          warnings.push("endnote.setOptions inverse is not expressible as ops; client history owns rollback");
+          const priorOptions = deps.element.data.endnoteOptions;
+          const changed = deps.manager.updateEndnoteOptions(patch);
+          if (!changed) break;
+          const { patch: inversePatch, unexpressibleKeys } = buildNoteOptionsInversePatch(
+            Object.keys(patch) as (keyof EndnoteOptions)[],
+            priorOptions,
+            DEFAULT_ENDNOTE_OPTIONS,
+          );
+          inverseOps.unshift({ op: "endnote.setOptions", ...inversePatch });
+          for (const key of unexpressibleKeys) {
+            warnings.push(`endnote.setOptions inverse cannot express unset for "${key}"; snapshot rollback covers it`);
+          }
           break;
         }
         case "noteConvert": {
@@ -3034,7 +3131,7 @@ export const applyLayoutOps = (
           } else {
             deps.manager.convertEndnotesToFootnotes();
           }
-          warnings.push("note.convert inverse is not expressible as ops; client history owns rollback");
+          pushSnapshotRollbackWarning(warnings);
           break;
         }
         default:

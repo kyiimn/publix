@@ -48,10 +48,10 @@ export const LongDocRibbonGroup: React.FC<LongDocRibbonGroupProps> = ({
   onOpenIndexGenerate,
 }) => {
   const features = useEditorFeatures();
-  const tocEnabled = features.toc !== false;
-  const footnotesEnabled = features.footnotes !== false;
-  const xrefEnabled = features.crossReferences !== false;
-  const indexEnabled = features.index !== false;
+  const tocEnabled = features.toc;
+  const footnotesEnabled = features.footnotes;
+  const xrefEnabled = features.crossReferences;
+  const indexEnabled = features.index;
 
   if (!tocEnabled && !footnotesEnabled && !xrefEnabled && !indexEnabled) {
     return null;

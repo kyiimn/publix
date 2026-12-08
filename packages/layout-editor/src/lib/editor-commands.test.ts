@@ -2663,4 +2663,175 @@ describe("long-document ops & undo/redo", () => {
       rectSpy.mockRestore();
     }
   });
+
+  it("long-doc option ops record op-level inverses and dedupe the snapshot-rollback warning", () => {
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue({
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right: 378,
+        bottom: 378,
+        width: 378,
+        height: 378,
+        toJSON: () => ({}),
+      } as DOMRect);
+    const root = new LayoutDocumentElement();
+    root.data = {
+      width: 210,
+      height: 297,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: {},
+      textStyle: {},
+      styles: [{ name: "H1", textStyle: { fontSize: 6 } }],
+      pages: [
+        {
+          id: "page-1",
+          pageNumber: 1,
+          width: 210,
+          height: 297,
+          columns: 1,
+          gap: 0,
+          paragraphStyle: {},
+          textStyle: {},
+          children: [
+            {
+              type: "frame",
+              id: "f1",
+              position: "absolute",
+              left: 10,
+              top: 10,
+              width: 190,
+              height: 200,
+              children: {
+                type: "text-frame",
+                id: "tf1",
+                styleName: "H1",
+                content: "본문 문단",
+              },
+            },
+          ],
+        },
+      ],
+    };
+    document.body.appendChild(root);
+    const deps: ApplyOpsDeps = {
+      element: root,
+      manager: root.editManager,
+      pushSnapshot: vi.fn((): string | null => "h-1"),
+      isRestoring: (): boolean => false,
+      focusedTextFrameId: null,
+      revision: 5,
+      getRevision: (): number => 5,
+      ensureMounted: vi.fn(),
+    };
+    try {
+      // Snapshot-owned ops emit ONE batch-level warning and carry no op inverse.
+      const rSnapshotBatch = applyLayoutOps(
+        deps,
+        [
+          { op: "footnote.insert", frameId: "tf1", offset: 0, content: "각주" },
+          { op: "note.convert", direction: "footnotesToEndnotes" },
+        ],
+        "test",
+        "ag_test",
+      );
+      expect(rSnapshotBatch.ok).toBe(true);
+      if (rSnapshotBatch.ok) {
+        expect(rSnapshotBatch.result.inverseOps).toEqual([]);
+        expect(rSnapshotBatch.result.warnings.filter((w) => w.startsWith("document-level op")).length).toBe(1);
+      }
+
+      // footnote.setOptions with absent prior → inverse restores the defaults and unsets prefix.
+      const rFnOpt = applyLayoutOps(
+        deps,
+        [{ op: "footnote.setOptions", numberingStyle: "lowerRoman", prefix: "(" }],
+        "test",
+        "ag_test",
+      );
+      expect(rFnOpt.ok).toBe(true);
+      if (!rFnOpt.ok) throw new Error("unreachable");
+      expect(deps.element.data.footnoteOptions?.numberingStyle).toBe("lowerRoman");
+      expect(rFnOpt.result.inverseOps).toEqual([{ op: "footnote.setOptions", numberingStyle: "arabic", prefix: "" }]);
+      const rFnRollback = applyLayoutOps(deps, rFnOpt.result.inverseOps, "test", "ag_test");
+      expect(rFnRollback.ok).toBe(true);
+      expect(deps.element.data.footnoteOptions?.numberingStyle).toBe("arabic");
+      expect(deps.element.data.footnoteOptions?.prefix).toBeUndefined();
+
+      // footnote.setOptions with existing prior → exact prior values in the inverse patch.
+      const rFnOpt2 = applyLayoutOps(
+        deps,
+        [{ op: "footnote.setOptions", numberingStyle: "upperRoman", separator: "|" }],
+        "test",
+        "ag_test",
+      );
+      expect(rFnOpt2.ok).toBe(true);
+      if (!rFnOpt2.ok) throw new Error("unreachable");
+      expect(rFnOpt2.result.inverseOps).toEqual([{ op: "footnote.setOptions", numberingStyle: "arabic", separator: "\t" }]);
+
+      // endnote.setOptions touching a key without prior/default/unset channel → explicit unset-gap warning.
+      const rEnOpt = applyLayoutOps(
+        deps,
+        [{ op: "endnote.setOptions", referenceCharacterStyleName: "Bold" }],
+        "test",
+        "ag_test",
+      );
+      expect(rEnOpt.ok).toBe(true);
+      if (!rEnOpt.ok) throw new Error("unreachable");
+      expect(rEnOpt.result.inverseOps).toEqual([{ op: "endnote.setOptions" }]);
+      expect(rEnOpt.result.warnings.join(" ")).toContain(
+        'endnote.setOptions inverse cannot express unset for "referenceCharacterStyleName"',
+      );
+
+      // toc.setStyle: creation has no op inverse (snapshot warning);
+      // a modification of an existing style inverts to the exact prior definition.
+      const rTocNew = applyLayoutOps(
+        deps,
+        [
+          {
+            op: "toc.setStyle",
+            id: "toc-a",
+            name: "기본",
+            title: "목차",
+            entries: [{ sourceStyleName: "H1", level: 1 }],
+          },
+        ],
+        "test",
+        "ag_test",
+      );
+      expect(rTocNew.ok).toBe(true);
+      if (!rTocNew.ok) throw new Error("unreachable");
+      expect(rTocNew.result.inverseOps).toEqual([]);
+      expect(rTocNew.result.warnings.some((w) => w.startsWith("document-level op"))).toBe(true);
+
+      const rTocMod = applyLayoutOps(
+        deps,
+        [
+          {
+            op: "toc.setStyle",
+            id: "toc-a",
+            name: "기본",
+            title: "개정 목차",
+            entries: [{ sourceStyleName: "H1", level: 1, pageNumberPosition: "before" }],
+          },
+        ],
+        "test",
+        "ag_test",
+      );
+      expect(rTocMod.ok).toBe(true);
+      if (!rTocMod.ok) throw new Error("unreachable");
+      expect(rTocMod.result.inverseOps[0]).toMatchObject({ op: "toc.setStyle", id: "toc-a", title: "목차" });
+      const rTocRollback = applyLayoutOps(deps, rTocMod.result.inverseOps, "test", "ag_test");
+      expect(rTocRollback.ok).toBe(true);
+      const rolledBack = deps.element.data.tocStyles?.find((s) => s.id === "toc-a");
+      expect(rolledBack?.title).toBe("목차");
+      expect(rolledBack?.entries?.[0]?.pageNumberPosition).toBeUndefined();
+    } finally {
+      deps.element.remove();
+      rectSpy.mockRestore();
+    }
+  });
 });

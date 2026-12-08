@@ -39,7 +39,7 @@ src/lib/preflight/
 ├── preflight-context.ts      # 평가 컨텍스트 빌더 + extractFrameCharacterBoxes/formatPreflightTargetLabel
 ├── preflight-runner.ts       # runPreflight / resolveActivePreflightRules
 └── rules/
-    ├── index.ts              # DEFAULT_PREFLIGHT_RULES(29종) + PREFLIGHT_RULES_BY_ID
+    ├── index.ts              # DEFAULT_PREFLIGHT_RULES(34종) + PREFLIGHT_RULES_BY_ID
     ├── content-guards.ts     # isTextFrameChild/isImageChild/isTableChild 공용 타입 가드
     ├── text-rules.ts         # A. 텍스트·조판 8종
     ├── image-rules.ts        # B. 이미지·표 7종
@@ -60,7 +60,7 @@ src/lib/preflight/
 const report = runPreflight(pageData, {
   profileId: 'dtp',                       // 'newspaper' | 'dtp' | 'web' (기본 'dtp')
   thresholds: { minEffectiveDpi: 250 },   // 부분 임계값 오버라이드
-  additionalRules: [customRule],          // 기본 29종에 합류
+  additionalRules: [customRule],          // 기본 34종에 합류
   disabledRuleIds: ['text-faux-bold-italic'],
   liveDocumentEngine,                     // 라이브 엔진 재사용(재구축 비용 절감)
   registeredFontFamilies, registeredColors, failedImageUrls,
@@ -103,6 +103,11 @@ const report = runPreflight(pageData, {
 
 | # | Rule ID | 카테고리 | 심각도 | 프로파일 | 검출 내용 |
 | --- | --- | --- | --- | --- | --- |
+| 0 | `cross-ref-unresolved` | document-reference | error | dtp·web | 미해결 상호 참조(대상 문단/앵커 부재) |
+| 0 | `cross-ref-out-of-date` | document-reference | warning | dtp·web | 갱신 필요 상호 참조 |
+| 0 | `toc-out-of-date` | document-reference | warning | dtp·web | 목차 소스해시 불일치 |
+| 0 | `index-out-of-date` | document-reference | warning | dtp·web | 색인 스토리 내용 불일치 |
+| 0 | `footnote-overset` | document-reference | warning | dtp·web | 미정의/미배치 각주·체인 회수 실패 분할 잔여·미주 프레임 부재 |
 | 1 | `text-overset` | text | error | 전부 | 단일/스레드 tail 텍스트 넘침(`hasOverflow`) |
 | 2 | `text-clipped-pages-mode` | text | error | 전부 | `pages` 모드 글자 단위 재단선·면 경계 잘림 |
 | 3 | `text-clipped-spreads-mode` | text | error | 전부 | `spreads` 모드 스프레드 외곽 잘림(내부 접힘 허용) |
