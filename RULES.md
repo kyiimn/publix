@@ -443,6 +443,7 @@ Before marking any endpoint implementation as complete, the implementing agent M
 | **Reserved — user guide** | `99986` | User guide line overlay (page-local) | `Z_INDEX_USER_GUIDE` |
 | **Reserved — text highlight** | `99985` | Find/replace text highlight overlay (page-local) | `Z_INDEX_TEXT_HIGHLIGHT` |
 | **Reserved — text editing textarea** | `9999` | Textarea for IME input | `Z_INDEX_TEXTAREA` |
+| **Reserved — note editing caret/textarea** | `9999` | Footnote in-context editing caret + textarea overlay | `Z_INDEX_NOTE_CURSOR` |
 | **Layout data — bleed guide** | `0` | 페이지 배경 레벨 bleed 가이드 라인 (콘텐츠 아래, 바깥 변만 — InDesign식) | `Z_INDEX_BLEED_GUIDE` |
 | **Unused** | `90001` ~ `99996` | Forbidden (reserved for future use) | — |
 | **Unused** | `100000+` | Forbidden | — |
@@ -459,6 +460,7 @@ export const Z_INDEX_SMART_GUIDE = 99987;    // smart guide snap overlay (page-l
 export const Z_INDEX_USER_GUIDE = 99986;     // user guide line overlay (page-local)
 export const Z_INDEX_TEXT_HIGHLIGHT = 99985;  // find/replace text highlight overlay (page-local)
 export const Z_INDEX_TEXTAREA = 9999;        // text editing textarea (IME)
+export const Z_INDEX_NOTE_CURSOR = 9999;     // 각주 본문 인컨텍스트 편집 커서·textarea 오버레이
 export const Z_INDEX_BLEED_GUIDE = 0;        // bleed 가이드 라인 (페이지 배경 레벨 — 콘텐츠 아래)
 ```
 
