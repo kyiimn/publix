@@ -202,4 +202,129 @@ describe('footnote-pdf', () => {
 
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
+
+  it('derives footnote rules and glyph positions from the TextFrameEngine output', async () => {
+    const doc: DocumentData = {
+      width: 100,
+      height: 100,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: { lineGap: 1.25 },
+      textStyle: { fontFamily: 'Myoungjo', fontSize: 4 },
+      footnoteOptions: {
+        numberingStyle: 'arabic' as const,
+        startAt: 1,
+        restartEvery: 'none' as const,
+        separator: '\t',
+        spanFootnotesAcrossColumns: false,
+        minGapBeforeFirstFootnoteMm: 1,
+        spaceBetweenFootnotesMm: 1,
+        placeEndOfStoryAtBottom: false,
+        allowSplitFootnotes: true,
+        ruleAbove: { enabled: true, weightMm: 0.25, style: 'solid' as const, color: 'K100', widthMm: 40, leftIndentMm: 0, offsetMm: 1 },
+        continuationRuleAbove: { enabled: true, weightMm: 0.25, style: 'solid' as const, color: 'K100', widthMm: 40, leftIndentMm: 0, offsetMm: 1 },
+        referencePosition: 'superscript' as const,
+        showPrefixSuffixIn: 'none' as const,
+      },
+      footnotes: [{ id: 'fn-engine', content: ['엔진 기반 각주 본문'] }],
+      colors: { K100: { c: 0, m: 0, y: 0, k: 255 } },
+      pages: [
+        {
+          id: 'p1',
+          pageNumber: 1,
+          width: 100,
+          height: 100,
+          columns: 1,
+          gap: 0,
+          paragraphStyle: { lineGap: 1.25 },
+          textStyle: { fontFamily: 'Myoungjo', fontSize: 4 },
+          children: [
+            {
+              type: 'frame',
+              id: 'f1',
+              position: 'absolute',
+              left: 10,
+              top: 10,
+              width: 80,
+              height: 30,
+              children: {
+                type: 'text-frame',
+                id: 'tf1',
+                content: ['본문 ', { content: '1', footnoteId: 'fn-engine' }],
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const extracted = await extractPostData({ documentData: doc, fonts: [FONT_ENTRY], colorSet: { K100: { c: 0, m: 0, y: 0, k: 255 } } });
+    let fnRuleY: number | undefined;
+    let fnRuleX: number | undefined;
+    let fnGlyphTexts: string | undefined;
+    for await (const page of extracted.pages) {
+      if ('kind' in page) continue;
+      for (const item of page.postData) {
+        if (!('footnoteRules' in item) || !item.footnoteRules) continue;
+        const rule = item.footnoteRules[0]!;
+        fnRuleY = rule.y1;
+        fnRuleX = rule.x;
+        fnGlyphTexts = (item.chars ?? []).map((c) => c.char).join('');
+      }
+    }
+    expect(fnRuleY).toBeDefined();
+    expect(fnRuleX).toBeGreaterThan(10 - 1e-6);
+    expect(fnRuleY).toBeGreaterThan(10 - 1e-6);
+    expect(fnGlyphTexts).toContain('엔진 기반 각주 본문');
+  });
+  it('extractPostData keeps a feature-free CTS document identity-clean (no new keys)', async () => {
+    const plainDoc: DocumentData = {
+      id: 'cts-pdf-1',
+      width: 257,
+      height: 370,
+      columns: 6,
+      gap: 3,
+      paragraphStyle: { lineGap: 1.25 },
+      textStyle: { fontFamily: 'Myoungjo', fontSize: 3.5 },
+      pages: [
+        {
+          id: 'p1',
+          pageNumber: 1,
+          width: 257,
+          height: 370,
+          columns: 6,
+          gap: 3,
+          paragraphStyle: { lineGap: 1.25 },
+          textStyle: { fontFamily: 'Myoungjo', fontSize: 3.5 },
+          children: [
+            {
+              type: 'frame',
+              id: 'f1',
+              position: 'static',
+              left: 0,
+              top: 0,
+              width: 100,
+              height: 50,
+              children: { type: 'text-frame', id: 'tf1', content: ['일반 기사 본문입니다.'] },
+            },
+          ],
+        },
+      ],
+    };
+
+    const extracted = await extractPostData({
+      documentData: plainDoc,
+      fonts: [FONT_ENTRY],
+      colorSet: { K100: { c: 0, m: 0, y: 0, k: 255 } },
+    });
+    expect(extracted.linkAnnotations).toBeUndefined();
+    expect(extracted.outlines).toBeUndefined();
+    for await (const page of extracted.pages) {
+      if ('kind' in page) continue;
+      for (const item of page.postData) {
+        expect('footnoteRules' in item).toBe(false);
+      }
+    }
+  });
+
 });

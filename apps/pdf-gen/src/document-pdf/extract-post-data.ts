@@ -8,9 +8,8 @@ import {
   resolvePageEffectiveNumbers,
   resolveEffectiveBleed,
   buildRowTable,
-  evaluateCrossReference,
   collectTocEntries,
-  resolveStoryCharOffsetPageIndex,
+  collectCrossReferenceLinkRects,
   type DocumentData,
   type PageData,
   type PrintPostData,
@@ -18,7 +17,6 @@ import {
   type Font,
   type CrossPagePrintSnippet,
   type RowPageEntry,
-  type TextInlineData,
 } from 'layout-element/engine';
 import type { PdfLinkAnnotationSpec, PdfOutlineNodeSpec } from './render-pdf.js';
 import type { FontEntry } from './types.js';
@@ -299,6 +297,55 @@ const createSpreadStream = (
     }
   })();
 
+const extractCrossRefLinkAnnotations = (
+  doc: DocumentData,
+  docEngine: DocumentEngine,
+): PdfLinkAnnotationSpec[] => {
+  const links: PdfLinkAnnotationSpec[] = [];
+  for (const linkRect of collectCrossReferenceLinkRects(doc, docEngine)) {
+    for (const rect of linkRect.rects) {
+      links.push({
+        sourcePageIndex: linkRect.sourcePageIndex,
+        rectMm: { x: rect.absLeft, y: rect.absTop, width: rect.absWidth, height: rect.absHeight },
+        targetPageIndex: linkRect.targetPageIndex,
+      });
+    }
+  }
+  return links;
+};
+
+const extractTocPdfOutlines = (
+  doc: DocumentData,
+  docEngine: DocumentEngine,
+): PdfOutlineNodeSpec[] => {
+  const instances = doc.tocInstances;
+  if (!instances || instances.length === 0) return [];
+  const outlines: PdfOutlineNodeSpec[] = [];
+
+  for (const inst of instances) {
+    const style = doc.tocStyles?.find((s) => s.id === inst.tocStyleId);
+    if (!style || style.createPdfBookmarks !== true) continue;
+    const entries = collectTocEntries(doc, style, docEngine);
+    const stack: { level: number; node: PdfOutlineNodeSpec }[] = [];
+
+    for (const entry of entries) {
+      const node: PdfOutlineNodeSpec = { title: entry.text, pageIndex: entry.pageIndex };
+      while (stack.length > 0 && stack[stack.length - 1]!.level >= entry.level) {
+        stack.pop();
+      }
+      if (stack.length === 0) {
+        outlines.push(node);
+      } else {
+        const parent = stack[stack.length - 1]!.node;
+        if (!parent.children) parent.children = [];
+        parent.children.push(node);
+      }
+      stack.push({ level: entry.level, node });
+    }
+  }
+  return outlines;
+};
+
 /**
  * DocumentData의 각 페이지를 PageEngine으로 구축한 뒤 DocumentEngine에 편입
  * (`adoptPageEngines`)해 문서 레벨 배치를 수행하고, 페이지별 printPostData를
@@ -403,120 +450,6 @@ export const extractPostData = async (options: ExtractPostDataOptions): Promise<
       releaseInlinedImageUris(slot);
     }
   }
-const contentHasCrossRef = (content: string | (string | TextInlineData)[] | undefined, xrefId: string): { found: boolean; offset: number } => {
-  if (!Array.isArray(content)) return { found: false, offset: 0 };
-  let offset = 0;
-  for (const item of content) {
-    if (typeof item === 'string') {
-      offset += item.length;
-      continue;
-    }
-    if (item.crossReferenceId === xrefId) {
-      return { found: true, offset };
-    }
-    offset += item.content.length;
-  }
-  return { found: false, offset: 0 };
-};
-
-const extractCrossRefLinkAnnotations = (
-  doc: DocumentData,
-  docEngine: DocumentEngine,
-): PdfLinkAnnotationSpec[] => {
-  const xrefs = doc.crossReferences;
-  if (!xrefs || xrefs.length === 0) return [];
-  const links: PdfLinkAnnotationSpec[] = [];
-
-  const storyByFrameId = new Map<string, NonNullable<DocumentData['stories']>[number]>();
-  for (const s of doc.stories ?? []) {
-    for (const fid of s.textFrameIds ?? []) storyByFrameId.set(fid, s);
-  }
-
-  for (const xref of xrefs) {
-    const ev = evaluateCrossReference(doc, xref, docEngine);
-    if (ev.status === 'unresolved' || !ev.target) continue;
-    const targetPageIndex = ev.target.pageIndex;
-
-    let matched = false;
-    const visitFrames = (frames: readonly { absLeft: number; absTop: number; absWidth: number; absHeight: number; contentElement: unknown; childFrameEngines: readonly unknown[] }[], pageIdx: number): void => {
-      for (const fe of frames) {
-        if (matched) return;
-        const ch = fe.contentElement as { id?: string; textContent?: string | (string | TextInlineData)[] } | null;
-        if (ch && ch.id) {
-          const story = storyByFrameId.get(ch.id);
-          if (story) {
-            const hit = contentHasCrossRef(story.content, xref.id);
-            if (hit.found) {
-              const actualPageIdx = resolveStoryCharOffsetPageIndex(docEngine, story, hit.offset);
-              if (actualPageIdx === pageIdx) {
-                links.push({
-                  sourcePageIndex: pageIdx,
-                  rectMm: { x: fe.absLeft, y: fe.absTop, width: fe.absWidth, height: fe.absHeight },
-                  targetPageIndex,
-                });
-                matched = true;
-                return;
-              }
-            }
-          } else {
-            const hit = contentHasCrossRef(ch.textContent, xref.id);
-            if (hit.found) {
-              links.push({
-                sourcePageIndex: pageIdx,
-                rectMm: { x: fe.absLeft, y: fe.absTop, width: fe.absWidth, height: fe.absHeight },
-                targetPageIndex,
-              });
-              matched = true;
-              return;
-            }
-          }
-        }
-        if (fe.childFrameEngines && fe.childFrameEngines.length > 0) {
-          visitFrames(fe.childFrameEngines as typeof frames, pageIdx);
-        }
-      }
-    };
-
-    for (let pageIdx = 0; pageIdx < docEngine.pageEngines.length; pageIdx++) {
-      visitFrames(docEngine.pageEngines[pageIdx]!.childFrameEngines as never, pageIdx);
-      if (matched) break;
-    }
-  }
-  return links;
-};
-
-const extractTocPdfOutlines = (
-  doc: DocumentData,
-  docEngine: DocumentEngine,
-): PdfOutlineNodeSpec[] => {
-  const instances = doc.tocInstances;
-  if (!instances || instances.length === 0) return [];
-  const outlines: PdfOutlineNodeSpec[] = [];
-
-  for (const inst of instances) {
-    const style = doc.tocStyles?.find((s) => s.id === inst.tocStyleId);
-    if (!style || style.createPdfBookmarks !== true) continue;
-    const entries = collectTocEntries(doc, style, docEngine);
-    const stack: { level: number; node: PdfOutlineNodeSpec }[] = [];
-
-    for (const entry of entries) {
-      const node: PdfOutlineNodeSpec = { title: entry.text, pageIndex: entry.pageIndex };
-      while (stack.length > 0 && stack[stack.length - 1]!.level >= entry.level) {
-        stack.pop();
-      }
-      if (stack.length === 0) {
-        outlines.push(node);
-      } else {
-        const parent = stack[stack.length - 1]!.node;
-        if (!parent.children) parent.children = [];
-        parent.children.push(node);
-      }
-      stack.push({ level: entry.level, node });
-    }
-  }
-  return outlines;
-};
-
   // ④ 스레드 분배가 프레임 엔진에 남긴 pending 변경을 커밋한다 —
   //    printPostData는 dirty 상태에서 DirtyPendingError를 throw한다.
   docEngine.ensureCommitted();
