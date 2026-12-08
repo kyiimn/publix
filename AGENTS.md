@@ -61,7 +61,7 @@ Import via package name. Never use relative paths across package boundaries.
 | ------------- | -------------------------- | --------------------- |
 | Type check    | `pnpm tsc --noEmit`        | package dir           |
 | Test (single) | `pnpm vitest run {path}`   | package dir           |
-| Test (all)    | `pnpm vitest run`          | root                  |
+| Test (all)    | `pnpm -r test`             | root                  |
 | Build         | `pnpm build`               | explicit request only |
 
 Type-check and test: run autonomously after implementation. Build/deploy: require user approval.

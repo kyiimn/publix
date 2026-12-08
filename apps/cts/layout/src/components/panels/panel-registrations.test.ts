@@ -9,6 +9,8 @@ describe('buildEditorPanels', () => {
       'frame-props',
       'style',
       'preflight',
+      'index',
+      'cross-references',
       'article',
       'image',
       'pattern',
