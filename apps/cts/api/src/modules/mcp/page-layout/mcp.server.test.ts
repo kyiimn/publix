@@ -123,7 +123,7 @@ describe("buildMcpServer", () => {
     const { tools } = await client.listTools();
     const names = tools.map((tool) => tool.name);
 
-    expect(names).toHaveLength(53);
+    expect(names).toHaveLength(68);
     expect(names).toEqual(
       expect.arrayContaining([
         "layout.layouts.list",
@@ -179,6 +179,19 @@ describe("buildMcpServer", () => {
         "layout.frame.align",
         "layout.frame.distribute",
         "layout.undo",
+        "layout.anchor.insert",
+        "layout.xref.insert",
+        "layout.xref.updateAll",
+        "layout.toc.generate",
+        "layout.toc.update",
+        "layout.toc.setStyle",
+        "layout.index.addMarker",
+        "layout.index.generate",
+        "layout.footnote.insert",
+        "layout.footnote.setOptions",
+        "layout.endnote.insert",
+        "layout.endnote.setOptions",
+        "layout.note.convert",
       ]),
     );
     await close();

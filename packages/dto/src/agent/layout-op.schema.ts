@@ -654,6 +654,22 @@ export const IndexGenerateOpSchema = z.object({
   titleStyleName: z.string().optional(),
   format: z.enum(["nested", "run-in"]),
   includeSectionHeadings: z.boolean(),
+  includeEmptySections: z.boolean().optional(),
+  sectionHeadingStyleName: z.string().optional(),
+  levelStyleNames: z.array(z.string().min(1).optional()).max(4).optional(),
+  pageNumberStyleName: z.string().optional(),
+  crossRefStyleName: z.string().optional(),
+  crossRefTopicStyleName: z.string().optional(),
+  separators: z
+    .object({
+      followingTopic: z.string().optional(),
+      betweenPageNumbers: z.string().optional(),
+      betweenEntries: z.string().optional(),
+      pageRange: z.string().optional(),
+      beforeCrossRef: z.string().optional(),
+      entryEnd: z.string().optional(),
+    })
+    .optional(),
   targetFrameId: z.string().min(1).optional(),
 });
 
@@ -663,6 +679,17 @@ export const FootnoteInsertOpSchema = z.object({
   frameId: z.string().min(1),
   offset: z.number().int().nonnegative(),
   content: z.string(),
+});
+
+/** Footnote rule options — mirrors the engine `NoteRuleOptions` shape (sent whole, not patched). */
+export const NoteRuleOptionsSchema = z.object({
+  enabled: z.boolean(),
+  weightMm: z.number().nonnegative(),
+  style: z.enum(["solid", "dotted", "dashed"]),
+  color: z.string().min(1),
+  widthMm: z.number().nonnegative().optional(),
+  leftIndentMm: z.number().optional(),
+  offsetMm: z.number(),
 });
 
 /** Update document footnote options. */
@@ -677,9 +704,16 @@ export const FootnoteSetOptionsOpSchema = z.object({
   suffix: z.string().optional(),
   showPrefixSuffixIn: z.enum(["none", "reference", "text", "both"]).optional(),
   referencePosition: z.enum(["superscript", "normal", "subscript"]).optional(),
+  referenceCharacterStyleName: z.string().min(1).optional(),
+  footnoteParagraphStyleName: z.string().min(1).optional(),
   separator: z.string().optional(),
   spanFootnotesAcrossColumns: z.boolean().optional(),
+  minGapBeforeFirstFootnoteMm: z.number().nonnegative().optional(),
+  spaceBetweenFootnotesMm: z.number().nonnegative().optional(),
+  placeEndOfStoryAtBottom: z.boolean().optional(),
   allowSplitFootnotes: z.boolean().optional(),
+  ruleAbove: NoteRuleOptionsSchema.optional(),
+  continuationRuleAbove: NoteRuleOptionsSchema.optional(),
 });
 
 /** Insert an endnote at an offset in a text frame. */
@@ -694,13 +728,20 @@ export const EndnoteInsertOpSchema = z.object({
 export const EndnoteSetOptionsOpSchema = z.object({
   op: z.literal("endnote.setOptions"),
   title: z.string().optional(),
+  titleStyleName: z.string().optional(),
   numberingStyle: z
     .enum(["arabic", "upperRoman", "lowerRoman", "upperAlpha", "lowerAlpha", "koreanHangul", "symbols"])
     .optional(),
   startAt: z.number().int().min(1).optional(),
   restartEvery: z.enum(["continuous", "story"]).optional(),
-  scope: z.enum(["story", "document"]).optional(),
+  prefix: z.string().optional(),
+  suffix: z.string().optional(),
+  showPrefixSuffixIn: z.enum(["none", "reference", "text", "both"]).optional(),
+  referencePosition: z.enum(["superscript", "normal", "subscript"]).optional(),
+  referenceCharacterStyleName: z.string().min(1).optional(),
+  endnoteParagraphStyleName: z.string().min(1).optional(),
   separator: z.string().optional(),
+  scope: z.enum(["story", "document"]).optional(),
 });
 
 /** Convert all footnotes to endnotes or all endnotes to footnotes. */

@@ -13,7 +13,7 @@ export type ApplyResult = {
   revision: number;
   historyId: string | null;
   appliedOps: number;
-  /** Inverse ops for audit/trace only — rollback is client history (D-17). */
+  /** Executable compensation ops when expressible (patch/re-delete family); batch re-submit reverts them. Client history rollback remains authoritative (D-17). */
   inverseOps: LayoutOp[];
   warnings: string[];
   /** Ids of elements created by this batch (engine-assigned). */
