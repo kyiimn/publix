@@ -76,6 +76,15 @@ import {
   type EndnoteInsertOp,
   type EndnoteSetOptionsOp,
   type NoteConvertOp,
+  type AnchorRemoveOp,
+  type XrefRemoveOp,
+  type FootnoteRemoveOp,
+  type EndnoteRemoveOp,
+  type FootnoteSetContentOp,
+  type EndnoteSetContentOp,
+  type IndexRemoveMarkerOp,
+  type TocDeleteStyleOp,
+  type XrefDeleteFormatOp,
   type PlaceGunPlaceOp,
   type TableEditOp,
   type TableThreadOp,
@@ -1034,6 +1043,15 @@ type PlannedOp =
   | { kind: "endnoteInsert"; op: EndnoteInsertOp }
   | { kind: "endnoteSetOptions"; op: EndnoteSetOptionsOp }
   | { kind: "noteConvert"; op: NoteConvertOp }
+  | { kind: "anchorRemove"; op: AnchorRemoveOp }
+  | { kind: "xrefRemove"; op: XrefRemoveOp }
+  | { kind: "footnoteRemove"; op: FootnoteRemoveOp }
+  | { kind: "endnoteRemove"; op: EndnoteRemoveOp }
+  | { kind: "footnoteSetContent"; op: FootnoteSetContentOp }
+  | { kind: "endnoteSetContent"; op: EndnoteSetContentOp }
+  | { kind: "indexRemoveMarker"; op: IndexRemoveMarkerOp }
+  | { kind: "tocDeleteStyle"; op: TocDeleteStyleOp }
+  | { kind: "xrefDeleteFormat"; op: XrefDeleteFormatOp }
   | {
       kind: "placeGunPlace";
       op: PlaceGunPlaceOp;
@@ -2019,6 +2037,69 @@ export const applyLayoutOps = (
         planned.push({ kind: "noteConvert", op });
         break;
       }
+      case "anchor.remove": {
+        if (!(deps.element.data.textAnchors ?? []).some((a) => a.id === op.anchorId)) {
+          return fail(ErrorCode.OP_INVALID, `Unknown text anchor: ${op.anchorId}`, deps.revision);
+        }
+        planned.push({ kind: "anchorRemove", op });
+        break;
+      }
+      case "xref.remove": {
+        if (!(deps.element.data.crossReferences ?? []).some((x) => x.id === op.xrefId)) {
+          return fail(ErrorCode.OP_INVALID, `Unknown cross-reference: ${op.xrefId}`, deps.revision);
+        }
+        planned.push({ kind: "xrefRemove", op });
+        break;
+      }
+      case "footnote.remove": {
+        if (!(deps.element.data.footnotes ?? []).some((f) => f.id === op.footnoteId)) {
+          return fail(ErrorCode.OP_INVALID, `Unknown footnote: ${op.footnoteId}`, deps.revision);
+        }
+        planned.push({ kind: "footnoteRemove", op });
+        break;
+      }
+      case "endnote.remove": {
+        if (!(deps.element.data.endnotes ?? []).some((e) => e.id === op.endnoteId)) {
+          return fail(ErrorCode.OP_INVALID, `Unknown endnote: ${op.endnoteId}`, deps.revision);
+        }
+        planned.push({ kind: "endnoteRemove", op });
+        break;
+      }
+      case "footnote.setContent": {
+        if (!(deps.element.data.footnotes ?? []).some((f) => f.id === op.footnoteId)) {
+          return fail(ErrorCode.OP_INVALID, `Unknown footnote: ${op.footnoteId}`, deps.revision);
+        }
+        planned.push({ kind: "footnoteSetContent", op });
+        break;
+      }
+      case "endnote.setContent": {
+        if (!(deps.element.data.endnotes ?? []).some((e) => e.id === op.endnoteId)) {
+          return fail(ErrorCode.OP_INVALID, `Unknown endnote: ${op.endnoteId}`, deps.revision);
+        }
+        planned.push({ kind: "endnoteSetContent", op });
+        break;
+      }
+      case "index.removeMarker": {
+        if (!(deps.element.data.indexMarkers ?? []).some((m) => m.id === op.markerId)) {
+          return fail(ErrorCode.OP_INVALID, `Unknown index marker: ${op.markerId}`, deps.revision);
+        }
+        planned.push({ kind: "indexRemoveMarker", op });
+        break;
+      }
+      case "toc.deleteStyle": {
+        if (!(deps.element.data.tocStyles ?? []).some((s) => s.id === op.tocStyleId)) {
+          return fail(ErrorCode.OP_INVALID, `Unknown TOC style: ${op.tocStyleId}`, deps.revision);
+        }
+        planned.push({ kind: "tocDeleteStyle", op });
+        break;
+      }
+      case "xref.deleteFormat": {
+        if (!(deps.element.data.crossReferenceFormats ?? []).some((f) => f.id === op.formatId)) {
+          return fail(ErrorCode.OP_INVALID, `Unknown cross-reference format: ${op.formatId}`, deps.revision);
+        }
+        planned.push({ kind: "xrefDeleteFormat", op });
+        break;
+      }
       default:
         return fail(ErrorCode.OP_INVALID, `Unsupported op: ${String(op)}`, deps.revision);
     }
@@ -2942,7 +3023,7 @@ export const applyLayoutOps = (
             break;
           }
           createdIds.push(anchor.id);
-          pushSnapshotRollbackWarning(warnings);
+          inverseOps.unshift({ op: "anchor.remove", anchorId: anchor.id });
           break;
         }
         case "xrefInsert": {
@@ -2962,7 +3043,7 @@ export const applyLayoutOps = (
             break;
           }
           createdIds.push(xref.id);
-          pushSnapshotRollbackWarning(warnings);
+          inverseOps.unshift({ op: "xref.remove", xrefId: xref.id });
           break;
         }
         case "xrefUpdateAll": {
@@ -2996,7 +3077,7 @@ export const applyLayoutOps = (
           if (priorStyle !== undefined) {
             inverseOps.unshift({ op: "toc.setStyle", ...priorStyle });
           } else {
-            pushSnapshotRollbackWarning(warnings);
+            inverseOps.unshift({ op: "toc.deleteStyle", tocStyleId: styleDef.id });
           }
           break;
         }
@@ -3025,7 +3106,8 @@ export const applyLayoutOps = (
               }
               createdIds.push(marker.id);
               if (!priorTopicExisted) createdIds.push(item.op.topicId);
-              pushSnapshotRollbackWarning(warnings);
+              inverseOps.unshift({ op: "index.removeMarker", markerId: marker.id });
+              warnings.push("index.addMarker inverse removes only the marker; a topic supplied via levels remains");
               break;
             }
           }
@@ -3043,7 +3125,7 @@ export const applyLayoutOps = (
             break;
           }
           createdIds.push(marker.id);
-          pushSnapshotRollbackWarning(warnings);
+          inverseOps.unshift({ op: "index.removeMarker", markerId: marker.id });
           break;
         }
         case "indexGenerate": {
@@ -3077,7 +3159,7 @@ export const applyLayoutOps = (
             break;
           }
           createdIds.push(insertedNote.id);
-          pushSnapshotRollbackWarning(warnings);
+          inverseOps.unshift({ op: "footnote.remove", footnoteId: insertedNote.id });
           break;
         }
         case "footnoteSetOptions": {
@@ -3106,7 +3188,7 @@ export const applyLayoutOps = (
             break;
           }
           createdIds.push(insertedNote.id);
-          pushSnapshotRollbackWarning(warnings);
+          inverseOps.unshift({ op: "endnote.remove", endnoteId: insertedNote.id });
           break;
         }
         case "endnoteSetOptions": {
@@ -3126,12 +3208,88 @@ export const applyLayoutOps = (
           break;
         }
         case "noteConvert": {
-          if (item.op.direction === "footnotesToEndnotes") {
-            deps.manager.convertFootnotesToEndnotes();
-          } else {
-            deps.manager.convertEndnotesToFootnotes();
+          const converted =
+            item.op.direction === "footnotesToEndnotes"
+              ? deps.manager.convertFootnotesToEndnotes()
+              : deps.manager.convertEndnotesToFootnotes();
+          if (!converted) break;
+          inverseOps.unshift({
+            op: "note.convert",
+            direction:
+              item.op.direction === "footnotesToEndnotes" ? "endnotesToFootnotes" : "footnotesToEndnotes",
+          });
+          break;
+        }
+        case "anchorRemove": {
+          const ok = deps.manager.deleteTextAnchor(item.op.anchorId);
+          if (!ok) {
+            abort(ErrorCode.OP_INVALID, `Unknown text anchor: ${item.op.anchorId}`);
+            break;
           }
-          pushSnapshotRollbackWarning(warnings);
+          break;
+        }
+        case "xrefRemove": {
+          const ok = deps.manager.deleteCrossReference(item.op.xrefId);
+          if (!ok) {
+            abort(ErrorCode.OP_INVALID, `Unknown cross-reference: ${item.op.xrefId}`);
+            break;
+          }
+          break;
+        }
+        case "footnoteRemove": {
+          const ok = deps.manager.deleteFootnote(item.op.footnoteId);
+          if (!ok) {
+            abort(ErrorCode.OP_INVALID, `Unknown footnote: ${item.op.footnoteId}`);
+            break;
+          }
+          break;
+        }
+        case "endnoteRemove": {
+          const ok = deps.manager.deleteEndnote(item.op.endnoteId);
+          if (!ok) {
+            abort(ErrorCode.OP_INVALID, `Unknown endnote: ${item.op.endnoteId}`);
+            break;
+          }
+          break;
+        }
+        case "footnoteSetContent": {
+          const ok = deps.manager.updateFootnoteContent(item.op.footnoteId, item.op.content);
+          if (!ok) {
+            abort(ErrorCode.OP_INVALID, `Unknown footnote: ${item.op.footnoteId}`);
+            break;
+          }
+          break;
+        }
+        case "endnoteSetContent": {
+          const ok = deps.manager.updateEndnoteContent(item.op.endnoteId, item.op.content);
+          if (!ok) {
+            abort(ErrorCode.OP_INVALID, `Unknown endnote: ${item.op.endnoteId}`);
+            break;
+          }
+          break;
+        }
+        case "indexRemoveMarker": {
+          const ok = deps.manager.deleteIndexMarker(item.op.markerId);
+          if (!ok) {
+            abort(ErrorCode.OP_INVALID, `Unknown index marker: ${item.op.markerId}`);
+            break;
+          }
+          break;
+        }
+        case "tocDeleteStyle": {
+          const ok = deps.manager.deleteTocStyle(item.op.tocStyleId);
+          if (!ok) {
+            abort(ErrorCode.OP_INVALID, `Unknown TOC style: ${item.op.tocStyleId}`);
+            break;
+          }
+          break;
+        }
+        case "xrefDeleteFormat": {
+          const ok = deps.manager.deleteCrossReferenceFormat(item.op.formatId);
+          if (!ok) {
+            abort(ErrorCode.OP_INVALID, `Unknown cross-reference format: ${item.op.formatId}`);
+            break;
+          }
           break;
         }
         default:

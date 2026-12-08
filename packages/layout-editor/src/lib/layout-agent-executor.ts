@@ -14,6 +14,7 @@ import type { DocumentData, EditManager, PlaceGunItem } from "layout-element/rea
 import { ErrorCode } from "@publix/core";
 import {
   DEFAULT_CHAR_RECT_RANGE,
+  DESTRUCTIVE_OPS,
   LayoutOpSchema,
   MAX_CHAR_RECT_RANGE,
   layoutOpTargetIds,
@@ -293,7 +294,8 @@ export class LayoutAgentExecutor {
       }
     }
 
-    const hasDestructiveOp = parsedOps.data.some((op) => op.op === "frame.delete");
+    const destructiveOps = new Set<string>(DESTRUCTIVE_OPS);
+    const hasDestructiveOp = parsedOps.data.some((op) => destructiveOps.has(op.op));
     if (hasDestructiveOp) {
       const approved = await this._deps.requestProposalApproval({
         t: "proposal",

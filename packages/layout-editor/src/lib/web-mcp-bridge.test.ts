@@ -122,14 +122,14 @@ describe("WebMcpBridge", () => {
     EditorResourceRegistry.reset();
   });
 
-  it("builds 45 catalog + resource + guide tools in full DTP mode and excludes crossPage/pages/align in NEWSPAPER_PROFILE", () => {
+  it("builds the full DTP catalog + resource + guide tools and excludes crossPage/pages/align in NEWSPAPER_PROFILE", () => {
     const { executor } = makeExecutor();
     const dtpTools = buildWebMcpTools({
       executor,
       features: resolveFeatures(DEFAULT_FEATURES),
       isViewer: false,
     });
-    expect(dtpTools).toHaveLength(58);
+    expect(dtpTools).toHaveLength(67);
     expect(dtpTools.some((t) => t.name === "layout.frame.crossPage")).toBe(true);
     expect(dtpTools.some((t) => t.name === "layout.frame.align")).toBe(true);
     expect(dtpTools.some((t) => t.name === "layout.guide.get")).toBe(true);
@@ -224,6 +224,55 @@ describe("WebMcpBridge", () => {
     expect(applyOps).not.toHaveBeenCalled();
   });
 
+  it("enforces human proposal approval for destructive long-doc removal ops (xref.remove)", async () => {
+    const approval = vi.fn(async () => false);
+    const { executor, applyOps } = makeExecutor({ requestProposalApproval: approval });
+    const tools = buildWebMcpTools({
+      executor,
+      features: resolveFeatures(DEFAULT_FEATURES),
+      isViewer: false,
+    });
+    const xrefRemoveTool = tools.find((t) => t.name === "layout.xref.remove");
+    expect(xrefRemoveTool?.annotations?.destructiveHint).toBe(true);
+    expect(xrefRemoveTool?.annotations?.consequentialHint).toBe(true);
+    if (!xrefRemoveTool) return;
+
+    const res = await xrefRemoveTool.execute({ intent: "remove cross-reference", xrefId: "xr-1" });
+    expect(approval).toHaveBeenCalledTimes(1);
+    expect(res.isError).toBe(true);
+    expect(parseResultJson(res)).toMatchObject({ ok: false, code: ErrorCode.APPROVAL_REJECTED });
+    expect(applyOps).not.toHaveBeenCalled();
+  });
+
+  it("applies long-doc content edits (footnote.setContent) without proposal approval", async () => {
+    const approval = vi.fn(async () => false);
+    const { executor, applyOps } = makeExecutor({ requestProposalApproval: approval, revision: 5 });
+    const tools = buildWebMcpTools({
+      executor,
+      features: resolveFeatures(DEFAULT_FEATURES),
+      isViewer: false,
+    });
+    const setContentTool = tools.find((t) => t.name === "layout.footnote.setContent");
+    expect(setContentTool?.annotations?.destructiveHint).toBeUndefined();
+    if (!setContentTool) return;
+
+    const res = await setContentTool.execute({
+      intent: "edit footnote body",
+      footnoteId: "fn-1",
+      content: "수정",
+    });
+    expect(approval).not.toHaveBeenCalled();
+    expect(parseResultJson(res)).toMatchObject({ ok: true });
+    expect(applyOps).toHaveBeenCalledWith(
+      [{ op: "footnote.setContent", footnoteId: "fn-1", content: "수정" }],
+      "edit footnote body",
+      "webmcp-local",
+      5,
+      "webmcp",
+      expect.any(Map),
+    );
+  });
+
   it("serves fonts, colors, styles (filtered), and units via EditorResourceRegistry", async () => {
     EditorResourceRegistry.register({
       loadFonts: async () => [{ name: "NotoSans" }],
@@ -295,12 +344,12 @@ describe("WebMcpBridge", () => {
       isViewer: false,
       modelContext: mockContext,
     });
-    expect(registered).toHaveLength(58);
-    expect(signals).toHaveLength(58);
+    expect(registered).toHaveLength(67);
+    expect(signals).toHaveLength(67);
     expect(signals.every((s) => !s.aborted)).toBe(true);
     cleanup();
     expect(signals.every((s) => s.aborted)).toBe(true);
-    expect(unregistered).toHaveLength(58);
+    expect(unregistered).toHaveLength(67);
     expect(unregistered).toEqual(registered.map((t) => t.name));
   });
 

@@ -12,6 +12,7 @@ import {
   type LockupData,
   type PlaceGunItem,
   type TableData,
+  type TextInlineData,
 } from "layout-element";
 import { ErrorCode } from "@publix/core";
 import type { LayoutOp } from "@publix/dto";
@@ -2729,8 +2730,7 @@ describe("long-document ops & undo/redo", () => {
       ensureMounted: vi.fn(),
     };
     try {
-      // Snapshot-owned ops emit ONE batch-level warning and carry no op inverse.
-      const rSnapshotBatch = applyLayoutOps(
+      const rExpressibleBatch = applyLayoutOps(
         deps,
         [
           { op: "footnote.insert", frameId: "tf1", offset: 0, content: "각주" },
@@ -2739,10 +2739,36 @@ describe("long-document ops & undo/redo", () => {
         "test",
         "ag_test",
       );
-      expect(rSnapshotBatch.ok).toBe(true);
-      if (rSnapshotBatch.ok) {
-        expect(rSnapshotBatch.result.inverseOps).toEqual([]);
-        expect(rSnapshotBatch.result.warnings.filter((w) => w.startsWith("document-level op")).length).toBe(1);
+      expect(rExpressibleBatch.ok).toBe(true);
+      if (rExpressibleBatch.ok) {
+        expect(rExpressibleBatch.result.inverseOps).toEqual([
+          { op: "note.convert", direction: "endnotesToFootnotes" },
+          { op: "footnote.remove", footnoteId: rExpressibleBatch.result.createdIds[0] },
+        ]);
+        expect(
+          rExpressibleBatch.result.warnings.filter((w) => w.startsWith("document-level op")),
+        ).toHaveLength(0);
+        // Preflight validates targets against the pre-batch snapshot, so a convert
+        // compensation that recreates the footnote must precede its remove in a
+        // separate batch — each inverse re-submission commits once (D-17).
+        const convertBack = applyLayoutOps(
+          deps,
+          rExpressibleBatch.result.inverseOps.filter((op) => op.op === "note.convert"),
+          "test",
+          "ag_test",
+        );
+        expect(convertBack.ok).toBe(true);
+        expect(deps.element.data.footnotes?.length).toBe(1);
+        expect(deps.element.data.endnotes).toBeUndefined();
+        const removeRestored = applyLayoutOps(
+          deps,
+          rExpressibleBatch.result.inverseOps.filter((op) => op.op === "footnote.remove"),
+          "test",
+          "ag_test",
+        );
+        expect(removeRestored.ok).toBe(true);
+        expect(deps.element.data.footnotes).toBeUndefined();
+        expect(deps.element.data.endnotes).toBeUndefined();
       }
 
       // footnote.setOptions with absent prior → inverse restores the defaults and unsets prefix.
@@ -2786,7 +2812,7 @@ describe("long-document ops & undo/redo", () => {
         'endnote.setOptions inverse cannot express unset for "referenceCharacterStyleName"',
       );
 
-      // toc.setStyle: creation has no op inverse (snapshot warning);
+      // toc.setStyle: creation inverts to toc.deleteStyle (re-submittable);
       // a modification of an existing style inverts to the exact prior definition.
       const rTocNew = applyLayoutOps(
         deps,
@@ -2804,8 +2830,7 @@ describe("long-document ops & undo/redo", () => {
       );
       expect(rTocNew.ok).toBe(true);
       if (!rTocNew.ok) throw new Error("unreachable");
-      expect(rTocNew.result.inverseOps).toEqual([]);
-      expect(rTocNew.result.warnings.some((w) => w.startsWith("document-level op"))).toBe(true);
+      expect(rTocNew.result.inverseOps).toEqual([{ op: "toc.deleteStyle", tocStyleId: "toc-a" }]);
 
       const rTocMod = applyLayoutOps(
         deps,
@@ -2829,9 +2854,382 @@ describe("long-document ops & undo/redo", () => {
       const rolledBack = deps.element.data.tocStyles?.find((s) => s.id === "toc-a");
       expect(rolledBack?.title).toBe("목차");
       expect(rolledBack?.entries?.[0]?.pageNumberPosition).toBeUndefined();
+
+      const rTocDelete = applyLayoutOps(deps, rTocNew.result.inverseOps, "test", "ag_test");
+      expect(rTocDelete.ok).toBe(true);
+      expect(deps.element.data.tocStyles).toBeUndefined();
     } finally {
       deps.element.remove();
       rectSpy.mockRestore();
+    }
+  });
+});
+
+type TfContent = (string | TextInlineData)[];
+
+const longDocTfContent = (deps: ApplyOpsDeps): TfContent => {
+  const tf = deps.element.data.pages?.[0]?.children?.[0]?.children as
+    | { content: string | TfContent }
+    | undefined;
+  return Array.isArray(tf?.content) ? tf.content : [];
+};
+
+const longDocTokens = (
+  content: TfContent,
+  pick: (item: TextInlineData) => string | undefined,
+): TextInlineData[] =>
+  content.filter((item): item is TextInlineData => typeof item !== "string" && pick(item) !== undefined);
+
+describe("long-document compensation inverse ops (re-submittable via ApplyResult.inverseOps)", () => {
+  const buildLongDocDeps = (content: TfContent): { deps: ApplyOpsDeps; restoreRectSpy: () => void } => {
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue({
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right: 378,
+        bottom: 378,
+        width: 378,
+        height: 378,
+        toJSON: () => ({}),
+      } as DOMRect);
+    const root = new LayoutDocumentElement();
+    root.data = {
+      width: 210,
+      height: 297,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: {},
+      textStyle: {},
+      styles: [{ name: "H1", textStyle: { fontSize: 6 } }],
+      pages: [
+        {
+          id: "page-1",
+          pageNumber: 1,
+          width: 210,
+          height: 297,
+          columns: 1,
+          gap: 0,
+          paragraphStyle: {},
+          textStyle: {},
+          children: [
+            {
+              type: "frame",
+              id: "f1",
+              position: "absolute",
+              left: 10,
+              top: 10,
+              width: 190,
+              height: 200,
+              children: { type: "text-frame", id: "tf1", styleName: "H1", content },
+            },
+          ],
+        },
+      ],
+    };
+    document.body.appendChild(root);
+    const deps: ApplyOpsDeps = {
+      element: root,
+      manager: root.editManager,
+      pushSnapshot: vi.fn((): string | null => "h-1"),
+      isRestoring: (): boolean => false,
+      focusedTextFrameId: null,
+      revision: 5,
+      getRevision: (): number => 5,
+      ensureMounted: vi.fn(),
+    };
+    return { deps, restoreRectSpy: () => rectSpy.mockRestore() };
+  };
+
+  const dispose = (deps: ApplyOpsDeps, restoreRectSpy: () => void): void => {
+    deps.element.remove();
+    restoreRectSpy();
+  };
+
+  it("xref.insert re-submits its xref.remove inverse and drops token + registry", () => {
+    const { deps, restoreRectSpy } = buildLongDocDeps(["본문 문단"]);
+    try {
+      const anchorRes = applyLayoutOps(
+        deps,
+        [{ op: "anchor.insert", frameId: "tf1", offset: 0, name: "A1" }],
+        "test",
+        "ag_test",
+      );
+      expect(anchorRes.ok).toBe(true);
+      const anchorId = anchorRes.ok ? anchorRes.result.createdIds[0] : undefined;
+
+      const res = applyLayoutOps(
+        deps,
+        [
+          {
+            op: "xref.insert",
+            frameId: "tf1",
+            offset: 5,
+            destinationType: "textAnchor",
+            targetAnchorId: anchorId,
+            formatId: "preset-full-para",
+          },
+        ],
+        "test",
+        "ag_test",
+      );
+      expect(res.ok).toBe(true);
+      if (!res.ok) throw new Error("unreachable");
+      const xrefId = res.result.createdIds[0];
+      expect(res.result.inverseOps).toEqual([{ op: "xref.remove", xrefId }]);
+
+      const undone = applyLayoutOps(deps, res.result.inverseOps, "test", "ag_test");
+      expect(undone.ok).toBe(true);
+      expect(deps.element.data.crossReferences).toBeUndefined();
+      expect(longDocTokens(longDocTfContent(deps), (item) => item.crossReferenceId)).toHaveLength(0);
+    } finally {
+      dispose(deps, restoreRectSpy);
+    }
+  });
+
+  it("re-submitting the first footnote's remove from a two-insert batch renumbers the rest to 1", () => {
+    const { deps, restoreRectSpy } = buildLongDocDeps(["본문 문단"]);
+    try {
+      const res = applyLayoutOps(
+        deps,
+        [
+          { op: "footnote.insert", frameId: "tf1", offset: 4, content: "각주1" },
+          { op: "footnote.insert", frameId: "tf1", offset: 5, content: "각주2" },
+        ],
+        "test",
+        "ag_test",
+      );
+      expect(res.ok).toBe(true);
+      if (!res.ok) throw new Error("unreachable");
+      const firstFootnoteId = res.result.createdIds[0];
+      expect(res.result.inverseOps).toEqual([
+        { op: "footnote.remove", footnoteId: res.result.createdIds[1] },
+        { op: "footnote.remove", footnoteId: firstFootnoteId },
+      ]);
+
+      const firstRemove = res.result.inverseOps.filter(
+        (op): op is Extract<LayoutOp, { op: "footnote.remove" }> =>
+          op.op === "footnote.remove" && op.footnoteId === firstFootnoteId,
+      );
+      const undone = applyLayoutOps(deps, firstRemove, "test", "ag_test");
+      expect(undone.ok).toBe(true);
+      const remaining = longDocTokens(longDocTfContent(deps), (item) => item.footnoteId);
+      expect(remaining).toHaveLength(1);
+      expect(remaining[0]?.content).toBe("1");
+      expect(deps.element.data.footnotes?.map((f) => f.id)).toEqual([res.result.createdIds[1]]);
+    } finally {
+      dispose(deps, restoreRectSpy);
+    }
+  });
+
+  it("anchor.remove keeps crossReferences pointing at the removed anchor unresolved", () => {
+    const { deps, restoreRectSpy } = buildLongDocDeps(["본문 문단"]);
+    try {
+      const anchorRes = applyLayoutOps(
+        deps,
+        [{ op: "anchor.insert", frameId: "tf1", offset: 4, name: "sec" }],
+        "test",
+        "ag_test",
+      );
+      expect(anchorRes.ok).toBe(true);
+      const anchorId = anchorRes.ok ? anchorRes.result.createdIds[0] : undefined;
+      const xrefRes = applyLayoutOps(
+        deps,
+        [
+          {
+            op: "xref.insert",
+            frameId: "tf1",
+            offset: 5,
+            destinationType: "textAnchor",
+            targetAnchorId: anchorId,
+            formatId: "preset-full-para",
+          },
+        ],
+        "test",
+        "ag_test",
+      );
+      expect(xrefRes.ok).toBe(true);
+      const anchorRemove = anchorRes.ok ? anchorRes.result.inverseOps : [];
+      const undone = applyLayoutOps(deps, anchorRemove, "test", "ag_test");
+      expect(undone.ok).toBe(true);
+      expect(deps.element.data.textAnchors).toBeUndefined();
+      expect(deps.element.data.crossReferences).toHaveLength(1);
+      expect(longDocTokens(longDocTfContent(deps), (item) => item.textAnchorId)).toHaveLength(0);
+    } finally {
+      dispose(deps, restoreRectSpy);
+    }
+  });
+
+  it("note.convert re-submits the opposite direction and footnotes come back", () => {
+    const { deps, restoreRectSpy } = buildLongDocDeps(["본문 문단"]);
+    try {
+      const insertRes = applyLayoutOps(
+        deps,
+        [{ op: "footnote.insert", frameId: "tf1", offset: 4, content: "각주" }],
+        "test",
+        "ag_test",
+      );
+      expect(insertRes.ok).toBe(true);
+      expect(insertRes.ok ? insertRes.result.inverseOps : []).toEqual([
+        { op: "footnote.remove", footnoteId: insertRes.ok ? insertRes.result.createdIds[0] : "" },
+      ]);
+
+      const convertRes = applyLayoutOps(
+        deps,
+        [{ op: "note.convert", direction: "footnotesToEndnotes" }],
+        "test",
+        "ag_test",
+      );
+      expect(convertRes.ok).toBe(true);
+      if (!convertRes.ok) throw new Error("unreachable");
+      expect(convertRes.result.inverseOps).toEqual([{ op: "note.convert", direction: "endnotesToFootnotes" }]);
+      expect(deps.element.data.footnotes?.length ?? 0).toBe(0);
+
+      const undone = applyLayoutOps(deps, convertRes.result.inverseOps, "test", "ag_test");
+      expect(undone.ok).toBe(true);
+      expect(deps.element.data.footnotes?.length).toBe(1);
+      expect(longDocTokens(longDocTfContent(deps), (item) => item.footnoteId)).toHaveLength(1);
+      expect(deps.element.data.endnotes).toBeUndefined();
+    } finally {
+      dispose(deps, restoreRectSpy);
+    }
+  });
+
+  it("footnote.setContent and endnote.setContent replace note bodies in one commit", () => {
+    const { deps, restoreRectSpy } = buildLongDocDeps(["본문 문단"]);
+    try {
+      const insertRes = applyLayoutOps(
+        deps,
+        [{ op: "footnote.insert", frameId: "tf1", offset: 4, content: "각주원본" }],
+        "test",
+        "ag_test",
+      );
+      expect(insertRes.ok).toBe(true);
+      const fnId = insertRes.ok ? (insertRes.result.createdIds[0] ?? "") : "";
+
+      const setRes = applyLayoutOps(
+        deps,
+        [{ op: "footnote.setContent", footnoteId: fnId, content: "각주수정" }],
+        "test",
+        "ag_test",
+      );
+      expect(setRes.ok).toBe(true);
+      expect(deps.element.data.footnotes?.find((f) => f.id === fnId)?.content).toBe("각주수정");
+
+      const enRes = applyLayoutOps(
+        deps,
+        [{ op: "endnote.insert", frameId: "tf1", offset: 5, content: "미주원본" }],
+        "test",
+        "ag_test",
+      );
+      expect(enRes.ok).toBe(true);
+      const enId = enRes.ok ? (enRes.result.createdIds[0] ?? "") : "";
+      const enSet = applyLayoutOps(
+        deps,
+        [{ op: "endnote.setContent", endnoteId: enId, content: "미주수정" }],
+        "test",
+        "ag_test",
+      );
+      expect(enSet.ok).toBe(true);
+      expect(deps.element.data.endnotes?.find((e) => e.id === enId)?.content).toBe("미주수정");
+      const enStory = deps.element.data.stories?.find((s) => s.role === "endnote");
+      const enPlain =
+        typeof enStory?.content === "string"
+          ? enStory.content
+          : (enStory?.content ?? [])
+              .map((item) => (typeof item === "string" ? item : item.content))
+              .join("");
+      expect(enPlain).toContain("미주수정");
+    } finally {
+      dispose(deps, restoreRectSpy);
+    }
+  });
+
+  it("index.removeMarker drops the marker and token; toc.deleteStyle and xref.deleteFormat remove their registries", () => {
+    const { deps, restoreRectSpy } = buildLongDocDeps(["본문 문단"]);
+    try {
+      const markerRes = applyLayoutOps(
+        deps,
+        [
+          {
+            op: "index.addMarker",
+            frameId: "tf1",
+            offset: 2,
+            topicId: "topic-1",
+            levels: ["항목1"],
+            pageRangeType: "currentPage",
+          },
+        ],
+        "test",
+        "ag_test",
+      );
+      expect(markerRes.ok).toBe(true);
+      if (!markerRes.ok) throw new Error("unreachable");
+      const markerId = markerRes.result.createdIds[0] ?? "";
+      expect(markerRes.result.inverseOps).toContainEqual({ op: "index.removeMarker", markerId });
+      expect(markerRes.result.warnings.join(" ")).toContain(
+        "index.addMarker inverse removes only the marker; a topic supplied via levels remains",
+      );
+      const undone = applyLayoutOps(deps, [{ op: "index.removeMarker", markerId }], "test", "ag_test");
+      expect(undone.ok).toBe(true);
+      expect(deps.element.data.indexMarkers).toBeUndefined();
+      expect(deps.element.data.indexTopics?.some((t) => t.id === "topic-1")).toBe(true);
+      expect(longDocTokens(longDocTfContent(deps), (item) => item.indexMarkerIds?.join(","))).toHaveLength(0);
+
+      const root = deps.element;
+      root.data = {
+        ...structuredClone(root.data),
+        tocStyles: [
+          {
+            id: "toc-s",
+            name: "기본 목차",
+            title: "목차",
+            entries: [{ sourceStyleName: "H1", level: 1 }],
+          },
+        ],
+        crossReferenceFormats: [
+          { id: "fmt-1", name: "사용자 형식", buildingBlocks: [{ type: "paraText" }] },
+        ] as DocumentData["crossReferenceFormats"],
+      };
+      root.layout();
+
+      const tocDel = applyLayoutOps(deps, [{ op: "toc.deleteStyle", tocStyleId: "toc-s" }], "test", "ag_test");
+      expect(tocDel.ok).toBe(true);
+      expect(deps.element.data.tocStyles?.some((s) => s.id === "toc-s")).not.toBe(true);
+
+      const fmtDel = applyLayoutOps(deps, [{ op: "xref.deleteFormat", formatId: "fmt-1" }], "test", "ag_test");
+      expect(fmtDel.ok).toBe(true);
+      expect(deps.element.data.crossReferenceFormats?.some((f) => f.id === "fmt-1")).not.toBe(true);
+    } finally {
+      dispose(deps, restoreRectSpy);
+    }
+  });
+
+  it("preflight rejects removal ops whose target does not exist", () => {
+    const { deps, restoreRectSpy } = buildLongDocDeps(["본문 문단"]);
+    try {
+      const res = applyLayoutOps(
+        deps,
+        [{ op: "anchor.remove", anchorId: "missing" }],
+        "test",
+        "ag_test",
+      );
+      expect(res.ok).toBe(false);
+      expect(res.ok === false ? res.code : undefined).toBe(ErrorCode.OP_INVALID);
+      expect(res.ok === false ? res.message : "").toBe("Unknown text anchor: missing");
+
+      const resFootnote = applyLayoutOps(
+        deps,
+        [{ op: "footnote.remove", footnoteId: "missing" }],
+        "test",
+        "ag_test",
+      );
+      expect(resFootnote.ok).toBe(false);
+      expect(resFootnote.ok === false ? resFootnote.message : "").toBe("Unknown footnote: missing");
+    } finally {
+      dispose(deps, restoreRectSpy);
     }
   });
 });
