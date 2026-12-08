@@ -36,6 +36,15 @@ import {
   EndnoteInsertOpSchema,
   EndnoteSetOptionsOpSchema,
   NoteConvertOpSchema,
+  AnchorRemoveOpSchema,
+  XrefRemoveOpSchema,
+  FootnoteRemoveOpSchema,
+  EndnoteRemoveOpSchema,
+  FootnoteSetContentOpSchema,
+  EndnoteSetContentOpSchema,
+  IndexRemoveMarkerOpSchema,
+  TocDeleteStyleOpSchema,
+  XrefDeleteFormatOpSchema,
   TableEditOpSchema,
   TableSplitOpSchema,
   TableThreadOpSchema,
@@ -237,6 +246,15 @@ export const FootnoteSetOptionsParamsSchema = FootnoteSetOptionsOpSchema.omit({ 
 export const EndnoteInsertParamsSchema = EndnoteInsertOpSchema.omit({ op: true });
 export const EndnoteSetOptionsParamsSchema = EndnoteSetOptionsOpSchema.omit({ op: true });
 export const NoteConvertParamsSchema = NoteConvertOpSchema.omit({ op: true });
+export const AnchorRemoveParamsSchema = AnchorRemoveOpSchema.omit({ op: true });
+export const XrefRemoveParamsSchema = XrefRemoveOpSchema.omit({ op: true });
+export const FootnoteRemoveParamsSchema = FootnoteRemoveOpSchema.omit({ op: true });
+export const EndnoteRemoveParamsSchema = EndnoteRemoveOpSchema.omit({ op: true });
+export const FootnoteSetContentParamsSchema = FootnoteSetContentOpSchema.omit({ op: true });
+export const EndnoteSetContentParamsSchema = EndnoteSetContentOpSchema.omit({ op: true });
+export const IndexRemoveMarkerParamsSchema = IndexRemoveMarkerOpSchema.omit({ op: true });
+export const TocDeleteStyleParamsSchema = TocDeleteStyleOpSchema.omit({ op: true });
+export const XrefDeleteFormatParamsSchema = XrefDeleteFormatOpSchema.omit({ op: true });
 
 export const BatchApplyParamsSchema = z.object({
   ops: z.array(LayoutOpSchema).min(1),
@@ -274,7 +292,7 @@ export const StylesListParamsSchema = z.object({
 });
 
 /**
- * Product-neutral editor tools (53 tool specs in `EDITOR_TOOL_SPECS`).
+ * Product-neutral editor tools (62 tool specs in `EDITOR_TOOL_SPECS`).
  *
  * Consumed directly by the API MCP catalog adapter (with remote envelopes) and
  * by `@publix/layout-editor` WebMCP bridge (in-browser).
@@ -641,6 +659,89 @@ export const EDITOR_TOOL_SPECS: readonly EditorToolSpec[] = [
     op: "note.convert",
     paramsSchema: NoteConvertParamsSchema,
     featureGate: "footnotes",
+  },
+  {
+    name: "layout.anchor.remove",
+    description:
+      "Remove a text anchor (inline token + registry entry). Cross-references pointing at it stay unresolved.",
+    kind: "op",
+    op: "anchor.remove",
+    paramsSchema: AnchorRemoveParamsSchema,
+    featureGate: "crossReferences",
+    annotations: { destructiveHint: true },
+  },
+  {
+    name: "layout.xref.remove",
+    description: "Remove a cross-reference field (inline token + registry entry).",
+    kind: "op",
+    op: "xref.remove",
+    paramsSchema: XrefRemoveParamsSchema,
+    featureGate: "crossReferences",
+    annotations: { destructiveHint: true },
+  },
+  {
+    name: "layout.footnote.remove",
+    description:
+      "Remove a footnote (reference token + registry entry); remaining footnotes renumber.",
+    kind: "op",
+    op: "footnote.remove",
+    paramsSchema: FootnoteRemoveParamsSchema,
+    featureGate: "footnotes",
+    annotations: { destructiveHint: true },
+  },
+  {
+    name: "layout.endnote.remove",
+    description:
+      "Remove an endnote (reference token + registry entry); remaining endnotes renumber and the endnote story resyncs.",
+    kind: "op",
+    op: "endnote.remove",
+    paramsSchema: EndnoteRemoveParamsSchema,
+    featureGate: "footnotes",
+    annotations: { destructiveHint: true },
+  },
+  {
+    name: "layout.footnote.setContent",
+    description: "Replace one footnote's body content.",
+    kind: "op",
+    op: "footnote.setContent",
+    paramsSchema: FootnoteSetContentParamsSchema,
+    featureGate: "footnotes",
+  },
+  {
+    name: "layout.endnote.setContent",
+    description: "Replace one endnote's body content.",
+    kind: "op",
+    op: "endnote.setContent",
+    paramsSchema: EndnoteSetContentParamsSchema,
+    featureGate: "footnotes",
+  },
+  {
+    name: "layout.index.removeMarker",
+    description:
+      "Remove an index marker. Topics created via levels remain (index topics are independent entities).",
+    kind: "op",
+    op: "index.removeMarker",
+    paramsSchema: IndexRemoveMarkerParamsSchema,
+    featureGate: "index",
+    annotations: { destructiveHint: true },
+  },
+  {
+    name: "layout.toc.deleteStyle",
+    description: "Delete a TOC style definition by id.",
+    kind: "op",
+    op: "toc.deleteStyle",
+    paramsSchema: TocDeleteStyleParamsSchema,
+    featureGate: "toc",
+    annotations: { destructiveHint: true },
+  },
+  {
+    name: "layout.xref.deleteFormat",
+    description: "Delete a cross-reference format definition by id.",
+    kind: "op",
+    op: "xref.deleteFormat",
+    paramsSchema: XrefDeleteFormatParamsSchema,
+    featureGate: "crossReferences",
+    annotations: { destructiveHint: true },
   },
 
   // ── Flow control (batch + undo) ───────────────────────────────────────────

@@ -750,6 +750,62 @@ export const NoteConvertOpSchema = z.object({
   direction: z.enum(["footnotesToEndnotes", "endnotesToFootnotes"]),
 });
 
+/** Removes a text anchor (inline token + registry entry, one commit). */
+export const AnchorRemoveOpSchema = z.object({
+  op: z.literal("anchor.remove"),
+  anchorId: z.string().min(1),
+});
+
+/** Removes a cross-reference (inline token + registry entry, one commit). */
+export const XrefRemoveOpSchema = z.object({
+  op: z.literal("xref.remove"),
+  xrefId: z.string().min(1),
+});
+
+/** Removes a footnote (reference token + registry entry, renumbers remaining). */
+export const FootnoteRemoveOpSchema = z.object({
+  op: z.literal("footnote.remove"),
+  footnoteId: z.string().min(1),
+});
+
+/** Removes an endnote (reference token + registry entry, renumbers and syncs). */
+export const EndnoteRemoveOpSchema = z.object({
+  op: z.literal("endnote.remove"),
+  endnoteId: z.string().min(1),
+});
+
+/** Replaces a footnote's body content. */
+export const FootnoteSetContentOpSchema = z.object({
+  op: z.literal("footnote.setContent"),
+  footnoteId: z.string().min(1),
+  content: z.string(),
+});
+
+/** Replaces an endnote's body content. */
+export const EndnoteSetContentOpSchema = z.object({
+  op: z.literal("endnote.setContent"),
+  endnoteId: z.string().min(1),
+  content: z.string(),
+});
+
+/** Removes an index marker (topic created via levels remains). */
+export const IndexRemoveMarkerOpSchema = z.object({
+  op: z.literal("index.removeMarker"),
+  markerId: z.string().min(1),
+});
+
+/** Deletes a TOC style definition. */
+export const TocDeleteStyleOpSchema = z.object({
+  op: z.literal("toc.deleteStyle"),
+  tocStyleId: z.string().min(1),
+});
+
+/** Deletes a cross-reference format definition. */
+export const XrefDeleteFormatOpSchema = z.object({
+  op: z.literal("xref.deleteFormat"),
+  formatId: z.string().min(1),
+});
+
 export const LayoutOpSchema = z.discriminatedUnion("op", [
   FrameMoveOpSchema,
   FrameResizeOpSchema,
@@ -794,6 +850,15 @@ export const LayoutOpSchema = z.discriminatedUnion("op", [
   EndnoteInsertOpSchema,
   EndnoteSetOptionsOpSchema,
   NoteConvertOpSchema,
+  AnchorRemoveOpSchema,
+  XrefRemoveOpSchema,
+  FootnoteRemoveOpSchema,
+  EndnoteRemoveOpSchema,
+  FootnoteSetContentOpSchema,
+  EndnoteSetContentOpSchema,
+  IndexRemoveMarkerOpSchema,
+  TocDeleteStyleOpSchema,
+  XrefDeleteFormatOpSchema,
 ]);
 
 /** Parsed layout op. */
@@ -882,6 +947,16 @@ export function layoutOpTargetIds(op: LayoutOp): string[] {
     case "footnote.setOptions":
     case "endnote.setOptions":
     case "note.convert":
+    case "footnote.setContent":
+    case "endnote.setContent":
+      return [];
+    case "anchor.remove":
+    case "xref.remove":
+    case "footnote.remove":
+    case "endnote.remove":
+    case "index.removeMarker":
+    case "toc.deleteStyle":
+    case "xref.deleteFormat":
       return [];
     case "master.detach":
       return [op.pageId];
@@ -994,6 +1069,24 @@ export type EndnoteInsertOp = z.infer<typeof EndnoteInsertOpSchema>;
 export type EndnoteSetOptionsOp = z.infer<typeof EndnoteSetOptionsOpSchema>;
 /** Parsed `note.convert` op. */
 export type NoteConvertOp = z.infer<typeof NoteConvertOpSchema>;
+/** Parsed `anchor.remove` op. */
+export type AnchorRemoveOp = z.infer<typeof AnchorRemoveOpSchema>;
+/** Parsed `xref.remove` op. */
+export type XrefRemoveOp = z.infer<typeof XrefRemoveOpSchema>;
+/** Parsed `footnote.remove` op. */
+export type FootnoteRemoveOp = z.infer<typeof FootnoteRemoveOpSchema>;
+/** Parsed `endnote.remove` op. */
+export type EndnoteRemoveOp = z.infer<typeof EndnoteRemoveOpSchema>;
+/** Parsed `footnote.setContent` op. */
+export type FootnoteSetContentOp = z.infer<typeof FootnoteSetContentOpSchema>;
+/** Parsed `endnote.setContent` op. */
+export type EndnoteSetContentOp = z.infer<typeof EndnoteSetContentOpSchema>;
+/** Parsed `index.removeMarker` op. */
+export type IndexRemoveMarkerOp = z.infer<typeof IndexRemoveMarkerOpSchema>;
+/** Parsed `toc.deleteStyle` op. */
+export type TocDeleteStyleOp = z.infer<typeof TocDeleteStyleOpSchema>;
+/** Parsed `xref.deleteFormat` op. */
+export type XrefDeleteFormatOp = z.infer<typeof XrefDeleteFormatOpSchema>;
 
 /** Ops that require explicit human approval regardless of mode (D-8). */
 export const DESTRUCTIVE_OPS = [
@@ -1001,6 +1094,13 @@ export const DESTRUCTIVE_OPS = [
   "press",
   "copy",
   "requestSave",
+  "anchor.remove",
+  "xref.remove",
+  "footnote.remove",
+  "endnote.remove",
+  "index.removeMarker",
+  "toc.deleteStyle",
+  "xref.deleteFormat",
 ] as const;
 
 /** Union of destructive operation names. */

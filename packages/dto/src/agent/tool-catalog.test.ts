@@ -9,11 +9,50 @@ import {
 } from "./tool-catalog.js";
 
 describe("@publix/dto tool-catalog", () => {
-  it("exposes 53 unique product-neutral editor tools and 4 resource tools", () => {
-    expect(EDITOR_TOOL_SPECS).toHaveLength(53);
+  it("exposes 62 unique product-neutral editor tools and 4 resource tools", () => {
+    expect(EDITOR_TOOL_SPECS).toHaveLength(62);
     expect(EDITOR_RESOURCE_TOOL_SPECS).toHaveLength(4);
     const names = [...EDITOR_TOOL_SPECS, ...EDITOR_RESOURCE_TOOL_SPECS].map((s) => s.name);
-    expect(new Set(names).size).toBe(57);
+    expect(new Set(names).size).toBe(66);
+  });
+
+  it("feature-gates the long-document compensation tools", () => {
+    const expectedGates: Readonly<Record<string, string>> = {
+      "layout.anchor.remove": "crossReferences",
+      "layout.xref.remove": "crossReferences",
+      "layout.xref.deleteFormat": "crossReferences",
+      "layout.footnote.remove": "footnotes",
+      "layout.endnote.remove": "footnotes",
+      "layout.footnote.setContent": "footnotes",
+      "layout.endnote.setContent": "footnotes",
+      "layout.index.removeMarker": "index",
+      "layout.toc.deleteStyle": "toc",
+    };
+    for (const [name, gate] of Object.entries(expectedGates)) {
+      const spec = EDITOR_TOOL_SPECS.find((s) => s.name === name);
+      expect(spec, name).toBeDefined();
+      expect(spec?.featureGate, name).toBe(gate);
+    }
+  });
+
+  it("marks content-destructive long-document tools and leaves content edits non-destructive", () => {
+    const destructiveNames = [
+      "layout.anchor.remove",
+      "layout.xref.remove",
+      "layout.footnote.remove",
+      "layout.endnote.remove",
+      "layout.index.removeMarker",
+      "layout.toc.deleteStyle",
+      "layout.xref.deleteFormat",
+    ];
+    for (const name of destructiveNames) {
+      const spec = EDITOR_TOOL_SPECS.find((s) => s.name === name);
+      expect(spec?.annotations?.destructiveHint, name).toBe(true);
+    }
+    for (const name of ["layout.footnote.setContent", "layout.endnote.setContent"]) {
+      const spec = EDITOR_TOOL_SPECS.find((s) => s.name === name);
+      expect(spec?.annotations?.destructiveHint, name).toBeUndefined();
+    }
   });
 
   it("builds a clean LayoutOp stripping remote envelope fields", () => {
@@ -96,7 +135,7 @@ describe("@publix/dto tool-catalog", () => {
       [...EDITOR_TOOL_SPECS, ...EDITOR_RESOURCE_TOOL_SPECS],
       "webmcp",
     );
-    expect(manifest).toHaveLength(57);
+    expect(manifest).toHaveLength(66);
     expect(() => JSON.stringify(manifest)).not.toThrow();
   });
 });

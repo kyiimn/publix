@@ -16,6 +16,50 @@ describe('@publix/dto agent contract', () => {
   });
 });
 
+describe('long-doc compensation ops', () => {
+  it('parses each op and resolves no target ids (no frame targeted)', () => {
+    const samples = [
+      { op: 'anchor.remove', anchorId: 'a1' },
+      { op: 'xref.remove', xrefId: 'x1' },
+      { op: 'footnote.remove', footnoteId: 'f1' },
+      { op: 'endnote.remove', endnoteId: 'e1' },
+      { op: 'footnote.setContent', footnoteId: 'f1', content: '본문' },
+      { op: 'endnote.setContent', endnoteId: 'e1', content: '본문' },
+      { op: 'index.removeMarker', markerId: 'm1' },
+      { op: 'toc.deleteStyle', tocStyleId: 't1' },
+      { op: 'xref.deleteFormat', formatId: 'fmt1' },
+    ] as const;
+    for (const sample of samples) {
+      const op = LayoutOpSchema.parse(sample);
+      expect(layoutOpTargetIds(op)).toEqual([]);
+    }
+  });
+
+  it('rejects removal ops with missing ids', () => {
+    expect(() => LayoutOpSchema.parse({ op: 'anchor.remove' })).toThrow();
+    expect(() => LayoutOpSchema.parse({ op: 'xref.remove' })).toThrow();
+    expect(() => LayoutOpSchema.parse({ op: 'footnote.remove' })).toThrow();
+    expect(() => LayoutOpSchema.parse({ op: 'endnote.remove' })).toThrow();
+    expect(() => LayoutOpSchema.parse({ op: 'footnote.setContent', content: 'x' })).toThrow();
+    expect(() => LayoutOpSchema.parse({ op: 'endnote.setContent', content: 'x' })).toThrow();
+    expect(() => LayoutOpSchema.parse({ op: 'index.removeMarker' })).toThrow();
+    expect(() => LayoutOpSchema.parse({ op: 'toc.deleteStyle' })).toThrow();
+    expect(() => LayoutOpSchema.parse({ op: 'xref.deleteFormat' })).toThrow();
+  });
+
+  it('rejects empty ids (z.string().min(1) convention shared by all ops)', () => {
+    expect(() => LayoutOpSchema.parse({ op: 'anchor.remove', anchorId: '' })).toThrow();
+    expect(() => LayoutOpSchema.parse({ op: 'xref.remove', xrefId: '' })).toThrow();
+    expect(() => LayoutOpSchema.parse({ op: 'footnote.remove', footnoteId: '' })).toThrow();
+    expect(() => LayoutOpSchema.parse({ op: 'endnote.remove', endnoteId: '' })).toThrow();
+    expect(() => LayoutOpSchema.parse({ op: 'footnote.setContent', footnoteId: '', content: 'x' })).toThrow();
+    expect(() => LayoutOpSchema.parse({ op: 'endnote.setContent', endnoteId: '', content: 'x' })).toThrow();
+    expect(() => LayoutOpSchema.parse({ op: 'index.removeMarker', markerId: '' })).toThrow();
+    expect(() => LayoutOpSchema.parse({ op: 'toc.deleteStyle', tocStyleId: '' })).toThrow();
+    expect(() => LayoutOpSchema.parse({ op: 'xref.deleteFormat', formatId: '' })).toThrow();
+  });
+});
+
 describe('FrameBorderRadiusSchema', () => {
   it('accepts a scalar nonnegative number', () => {
     expect(FrameBorderRadiusSchema.parse(5)).toBe(5);
