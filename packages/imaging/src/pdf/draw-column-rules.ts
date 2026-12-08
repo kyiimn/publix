@@ -54,9 +54,10 @@ export const drawColumnRules = (
             ? [thicknessPt, thicknessPt]
             : [];
 
+      const x2Mm = rule.x2;
       const xPt = rule.x * MM_TO_PT;
       const y1TopPt = rule.y1 * MM_TO_PT;
-      const lenXPt = isHorizontal ? (rule.x2! - rule.x) * MM_TO_PT : 0;
+      const lenXPt = isHorizontal && x2Mm !== undefined ? (x2Mm - rule.x) * MM_TO_PT : 0;
       const lenYPt = isHorizontal ? 0 : (rule.y2 - rule.y1) * MM_TO_PT;
 
       if (rotated) {
@@ -81,7 +82,7 @@ export const drawColumnRules = (
       page.drawLine({
         start: { x: xPt, y: pdfHeightPt - y1TopPt },
         end: {
-          x: isHorizontal ? rule.x2! * MM_TO_PT : xPt,
+          x: isHorizontal && x2Mm !== undefined ? x2Mm * MM_TO_PT : xPt,
           y: isHorizontal ? pdfHeightPt - y1TopPt : pdfHeightPt - rule.y2 * MM_TO_PT,
         },
         thickness: thicknessPt,
