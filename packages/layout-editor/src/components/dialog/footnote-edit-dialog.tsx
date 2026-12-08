@@ -10,6 +10,7 @@ import {
   Textarea,
 } from '@publix/ui';
 import type { DocumentData } from 'layout-element/react';
+import { inlineToPlain, spliceNoteContent } from 'layout-element';
 import { useEditManagerContext } from '../../contexts';
 
 export type FootnoteEditDialogProps = {
@@ -36,26 +37,17 @@ export const FootnoteEditDialog: React.FC<FootnoteEditDialogProps> = ({
       setText('');
       return;
     }
-    const plain =
-      typeof note.content === 'string'
-        ? note.content
-        : note.content.map((c) => (typeof c === 'string' ? c : c.content)).join('');
-    setText(plain);
+    setText(inlineToPlain(note.content).text);
   }, [footnoteId, note]);
 
   const handleSave = (): void => {
-    if (!footnoteId) return;
-    const currentPlain =
-      note !== undefined
-        ? typeof note.content === 'string'
-          ? note.content
-          : note.content.map((c) => (typeof c === 'string' ? c : c.content)).join('')
-        : '';
-    if (text === currentPlain) {
-      onOpenChange(false);
+    if (!footnoteId || !note) return;
+    const spliced = spliceNoteContent(note, text);
+    if (spliced === null) {
+      onOpenChange(false); // 무변경 — 입력 content 배열 원본 유지
       return;
     }
-    editManager?.updateFootnoteContent(footnoteId, text);
+    editManager?.updateFootnoteContent(footnoteId, spliced.content, spliced.paragraphs);
     onOpenChange(false);
   };
 

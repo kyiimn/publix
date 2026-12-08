@@ -1,5 +1,6 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { EditManagerProvider } from '../../contexts';
 import { FeaturesProvider } from '../features/features-context';
 import { resolveFeatures } from '../features/features';
 import { LongDocRibbonGroup } from '../ribbon/long-doc-ribbon-group';
@@ -8,6 +9,8 @@ import { IndexPane } from '../pane/index-pane';
 import { FootnoteEditDialog } from './footnote-edit-dialog';
 import { resolveTocPlacedTargetFrameId } from './toc-dialog';
 import type { DocumentData } from 'layout-element/react';
+import type { EditManager } from 'layout-element/react';
+import type { ParagraphBlockStyle, TextInlineData } from 'layout-element';
 
 describe('Long-Document UI components', () => {
   it('renders LongDocRibbonGroup controls and respects feature flags', () => {
@@ -87,6 +90,98 @@ describe('Long-Document UI components', () => {
     );
     expect(screen.getByText('각주 본문 편집')).toBeDefined();
     expect((screen.getByDisplayValue('초기 각주 내용') as HTMLTextAreaElement).value).toBe('초기 각주 내용');
+  });
+
+  it('saves rich footnote content with unchanged runs preserved and paragraphs passed through', () => {
+    const boldRunStyle = { fontWeight: 700 };
+    const richContent: (string | TextInlineData)[] = [
+      '가',
+      '중간',
+      { content: '볼드', textInlineStyle: boldRunStyle },
+      '다',
+    ];
+    const noteParagraphs = [{ styleName: '본문' }] as ParagraphBlockStyle[];
+    const updateFootnoteContent = vi.fn();
+    const editManager = { updateFootnoteContent } as unknown as EditManager;
+    const onOpenChange = vi.fn();
+
+    render(
+      <EditManagerProvider editManager={editManager}>
+        <FootnoteEditDialog
+          footnoteId="fn-1"
+          onOpenChange={onOpenChange}
+          pageData={{
+            width: 100,
+            height: 100,
+            columns: 1,
+            gap: 0,
+            paragraphStyle: {},
+            textStyle: {},
+            footnotes: [{ id: 'fn-1', content: richContent, paragraphs: noteParagraphs }],
+            pages: [],
+          }}
+        />
+      </EditManagerProvider>,
+    );
+
+    // rich content의 평문 이어붙임 값이 textarea에 표시된다
+    expect(screen.getByDisplayValue('가중간볼드다')).toBeDefined();
+
+    fireEvent.change(screen.getByDisplayValue('가중간볼드다'), {
+      target: { value: '가중간볼드다라' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '적용' }));
+
+    expect(updateFootnoteContent).toHaveBeenCalledTimes(1);
+    const [calledId, calledContent, calledParagraphs] = updateFootnoteContent.mock.calls[0] as [
+      string,
+      (string | TextInlineData)[],
+      ParagraphBlockStyle[] | undefined,
+    ];
+    expect(calledId).toBe('fn-1');
+    // 변경되지 않은 런은 깊은 비교로 원본 필드 보존
+    expect(calledContent).toEqual([
+      '가중간',
+      { content: '볼드', textInlineStyle: { fontWeight: 700 } },
+      '다라',
+    ]);
+    // 원본 참조 단언 — 진한 런의 스타일 객체는 원본 그대로
+    const boldRun = calledContent.find((c): c is TextInlineData => typeof c !== 'string');
+    expect(boldRun?.content).toBe('볼드');
+    expect(boldRun?.textInlineStyle).toBe(boldRunStyle);
+    // \n 변화 없음 — paragraphs는 원본 참조 전달 (splice 무변경 계약)
+    expect(calledParagraphs).toBe(noteParagraphs);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('does not call updateFootnoteContent when the text is unchanged', () => {
+    const updateFootnoteContent = vi.fn();
+    const editManager = { updateFootnoteContent } as unknown as EditManager;
+    const onOpenChange = vi.fn();
+
+    render(
+      <EditManagerProvider editManager={editManager}>
+        <FootnoteEditDialog
+          footnoteId="fn-1"
+          onOpenChange={onOpenChange}
+          pageData={{
+            width: 100,
+            height: 100,
+            columns: 1,
+            gap: 0,
+            paragraphStyle: {},
+            textStyle: {},
+            footnotes: [{ id: 'fn-1', content: '초기 각주 내용' }],
+            pages: [],
+          }}
+        />
+      </EditManagerProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '적용' }));
+
+    expect(updateFootnoteContent).not.toHaveBeenCalled();
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it('places the TOC only into an empty, story-unclaimed focused text frame', () => {
