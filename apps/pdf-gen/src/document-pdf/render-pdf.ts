@@ -4,9 +4,14 @@ import path from 'node:path';
 import { createLogger } from '@publix/core';
 import { drawBorder, drawBackground, drawLine, drawTableBorderEdges, drawDiagonals, drawTextDecorations, drawColumnRules, buildOpacityGraphicsStateOperator } from '@publix/imaging';
 import {
+  PDFArray,
+  PDFDict,
   PDFDocument,
   PDFFont,
+  PDFHexString,
+  PDFName,
   PDFPage,
+  PDFRef,
   cmyk,
   pushGraphicsState,
   popGraphicsState,
@@ -85,6 +90,22 @@ export type RenderPdfOptions = {
   chunkPages?: number;
   /** 인쇄 재단선·도련선 옵션 (생략 또는 모두 false이면 기존 출력과 byte-identical) */
   printMarks?: PrintMarksOptions;
+  /** 상호 참조 등 페이지 간 /GoTo 링크 어노테이션 (생략 시 무작업) */
+  linkAnnotations?: PdfLinkAnnotationSpec[];
+  /** 자동 목차 기반 PDF 책갈피(Outlines) 트리 (생략 시 무작업) */
+  outlines?: PdfOutlineNodeSpec[];
+};
+
+export type PdfOutlineNodeSpec = {
+  title: string;
+  pageIndex: number;
+  children?: PdfOutlineNodeSpec[];
+};
+
+export type PdfLinkAnnotationSpec = {
+  sourcePageIndex: number;
+  rectMm: { x: number; y: number; width: number; height: number };
+  targetPageIndex: number;
 };
 
 export type RenderPdfResult = {
@@ -512,7 +533,7 @@ const drawBorderTextItems = async (
         }, rotation);
       }
     } else if (type === 'text-frame') {
-      const { chars, decorations, columnRules, rotation, opacity, clipRect } = postItem as PrintPostData<TextFrameData>;
+      const { chars, decorations, columnRules, footnoteRules, rotation, opacity, clipRect } = postItem as PrintPostData<TextFrameData>;
       withItemClip(page, clipRect, () => {
         if (chars !== undefined && chars.length > 0) {
           drawTextFrameChars(page, fontCache, chars, rotation, opacity);
@@ -522,6 +543,9 @@ const drawBorderTextItems = async (
         }
         if (columnRules !== undefined && columnRules.length > 0) {
           drawColumnRules(page, { rules: columnRules, ...(rotation !== undefined && { rotation }), ...(opacity !== undefined && { opacity }) });
+        }
+        if (footnoteRules !== undefined && footnoteRules.length > 0) {
+          drawColumnRules(page, { rules: footnoteRules, ...(rotation !== undefined && { rotation }), ...(opacity !== undefined && { opacity }) });
         }
       }, rotation);
     } else if (type === 'frame') {
@@ -878,6 +902,108 @@ const drawPrintMarks = (params: DrawPrintMarksParams): void => {
  * // result.finalPdfPath — 청크가 2개 이상이면 xref 결합 산출물
  * ```
  */
+export const applyPdfOutlines = (
+  pdfDoc: PDFDocument,
+  outlines: readonly PdfOutlineNodeSpec[],
+): void => {
+  if (outlines.length === 0) return;
+  const pages = pdfDoc.getPages();
+  const rootRef = pdfDoc.context.nextRef();
+
+  const buildLevel = (
+    nodes: readonly PdfOutlineNodeSpec[],
+    parentRef: PDFRef,
+  ): { firstRef: PDFRef; lastRef: PDFRef; visibleCount: number } | null => {
+    const valid = nodes.filter((n) => pages[n.pageIndex] !== undefined);
+    if (valid.length === 0) return null;
+
+    const refs = valid.map(() => pdfDoc.context.nextRef());
+    let visibleCount = valid.length;
+
+    for (let i = 0; i < valid.length; i++) {
+      const node = valid[i]!;
+      const page = pages[node.pageIndex]!;
+      const itemDict = PDFDict.withContext(pdfDoc.context);
+      itemDict.set(PDFName.of('Title'), PDFHexString.fromText(node.title));
+      itemDict.set(PDFName.of('Parent'), parentRef);
+      itemDict.set(
+        PDFName.of('Dest'),
+        pdfDoc.context.obj([page.ref, PDFName.of('XYZ'), null, null, null]),
+      );
+      if (i > 0) itemDict.set(PDFName.of('Prev'), refs[i - 1]!);
+      if (i < valid.length - 1) itemDict.set(PDFName.of('Next'), refs[i + 1]!);
+
+      if (node.children && node.children.length > 0) {
+        const sub = buildLevel(node.children, refs[i]!);
+        if (sub) {
+          itemDict.set(PDFName.of('First'), sub.firstRef);
+          itemDict.set(PDFName.of('Last'), sub.lastRef);
+          itemDict.set(PDFName.of('Count'), pdfDoc.context.obj(sub.visibleCount));
+          visibleCount += sub.visibleCount;
+        }
+      }
+      pdfDoc.context.assign(refs[i]!, itemDict);
+    }
+
+    return {
+      firstRef: refs[0]!,
+      lastRef: refs[refs.length - 1]!,
+      visibleCount,
+    };
+  };
+
+  const rootLevel = buildLevel(outlines, rootRef);
+  if (!rootLevel) return;
+
+  const rootDict = PDFDict.withContext(pdfDoc.context);
+  rootDict.set(PDFName.of('Type'), PDFName.of('Outlines'));
+  rootDict.set(PDFName.of('First'), rootLevel.firstRef);
+  rootDict.set(PDFName.of('Last'), rootLevel.lastRef);
+  rootDict.set(PDFName.of('Count'), pdfDoc.context.obj(rootLevel.visibleCount));
+  pdfDoc.context.assign(rootRef, rootDict);
+  pdfDoc.catalog.set(PDFName.of('Outlines'), rootRef);
+};
+
+export const applyPdfLinkAnnotations = (
+  pdfDoc: PDFDocument,
+  links: readonly PdfLinkAnnotationSpec[],
+  pageOffsetsMm?: ReadonlyMap<number, { oxMm: number; oyMm: number }>,
+): void => {
+  if (links.length === 0) return;
+  const pages = pdfDoc.getPages();
+  for (const link of links) {
+    const srcPage = pages[link.sourcePageIndex];
+    const dstPage = pages[link.targetPageIndex];
+    if (!srcPage || !dstPage) continue;
+    const offset = pageOffsetsMm?.get(link.sourcePageIndex);
+    const ox = offset?.oxMm ?? 0;
+    const oy = offset?.oyMm ?? 0;
+    const pageH = srcPage.getHeight();
+    const x1 = (link.rectMm.x + ox) * MM_TO_PT;
+    const y2 = pageH - (link.rectMm.y + oy) * MM_TO_PT;
+    const x2 = (link.rectMm.x + ox + link.rectMm.width) * MM_TO_PT;
+    const y1 = pageH - (link.rectMm.y + oy + link.rectMm.height) * MM_TO_PT;
+    const linkAnnot = pdfDoc.context.obj({
+      Type: 'Annot',
+      Subtype: 'Link',
+      Rect: [x1, y1, x2, y2],
+      Border: [0, 0, 0],
+      A: {
+        Type: 'Action',
+        S: 'GoTo',
+        D: [dstPage.ref, PDFName.of('XYZ'), null, null, null],
+      },
+    });
+    const linkRef = pdfDoc.context.register(linkAnnot);
+    const existing = srcPage.node.lookup(PDFName.of('Annots'));
+    if (existing instanceof PDFArray) {
+      existing.push(linkRef);
+    } else {
+      srcPage.node.set(PDFName.of('Annots'), pdfDoc.context.obj([linkRef]));
+    }
+  }
+};
+
 export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfResult> => {
   const { pages, fonts, realImages, outputDir } = options;
   const chunkPages = options.chunkPages !== undefined && options.chunkPages > 0
@@ -901,6 +1027,8 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
    * @returns 없음
    * @throws pdf-lib 저장 실패 시 그대로 전파된다
    */
+  const pageOffsetsMm = new Map<number, { oxMm: number; oyMm: number }>();
+
   const flushChunk = async (): Promise<void> => {
     const chunkPath = path.join(outputDir, `step4-chunk-${chunkPaths.length}.pdf`);
     const pdfBytes = await pdfDoc.save({ useObjectStreams: false });
@@ -965,6 +1093,9 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
     const hasContentOffset = hasBleed || hasPrintMarks;
     const oxMm = markMarginMm + bleed.left;
     const oyMm = markMarginMm + bleed.top;
+    if (hasContentOffset) {
+      pageOffsetsMm.set(totalPageIndex, { oxMm, oyMm });
+    }
 
     if ('kind' in pageData) {
       // spreads: 행 1개 = PDF 페이지 1개 — 내부 경계 무클립(연속), 바깥에만 bleed.
@@ -1008,6 +1139,12 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
     chunkPageIndex++;
     totalPageIndex++;
   }
+  const hasLinkAnnots = options.linkAnnotations !== undefined && options.linkAnnotations.length > 0;
+  const hasOutlines = options.outlines !== undefined && options.outlines.length > 0;
+  if (chunkPaths.length === 0) {
+    if (hasLinkAnnots) applyPdfLinkAnnotations(pdfDoc, options.linkAnnotations!, pageOffsetsMm);
+    if (hasOutlines) applyPdfOutlines(pdfDoc, options.outlines!);
+  }
   await flushChunk();
 
   const outputPath = path.join(outputDir, 'step4-final-lib.pdf');
@@ -1023,6 +1160,14 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
         logger.warn('Failed to remove PDF chunk file', { chunkPath, error: err.message });
       }),
     ));
+    if (hasLinkAnnots || hasOutlines) {
+      const mergedBytes = fs.readFileSync(outputPath);
+      const mergedDoc = await PDFDocument.load(mergedBytes);
+      if (hasLinkAnnots) applyPdfLinkAnnotations(mergedDoc, options.linkAnnotations!, pageOffsetsMm);
+      if (hasOutlines) applyPdfOutlines(mergedDoc, options.outlines!);
+      const updatedBytes = await mergedDoc.save({ useObjectStreams: false });
+      fs.writeFileSync(outputPath, updatedBytes);
+    }
   }
 
   logger.log('pdf-lib PDF saved', { path: outputPath, pages: totalPageIndex, chunks: chunkPaths.length });

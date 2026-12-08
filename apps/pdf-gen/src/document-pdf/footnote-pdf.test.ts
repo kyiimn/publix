@@ -1,0 +1,205 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { describe, expect, it } from 'vitest';
+import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream } from 'pdf-lib';
+import { type DocumentData } from 'layout-element/engine';
+import { extractPostData, type ExtractPostDataOptions, type PagePostData } from './extract-post-data.js';
+import { renderPdf } from './render-pdf.js';
+
+const FONT_TTF_PATH = path.resolve(
+  __dirname,
+  '../../../../packages/layout-element/examples/fonts/KMIBMyoungjo.ttf',
+);
+const FONT_ENTRY: ExtractPostDataOptions['fonts'][number] = {
+  family: 'Myoungjo',
+  base64Data: fs.readFileSync(FONT_TTF_PATH).toString('base64'),
+};
+
+describe('footnote-pdf', () => {
+  it('emits CMYK stroke operators for footnoteRules at exact coordinates', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fn-pdf-test-'));
+    const pages: PagePostData[] = [
+      {
+        widthMm: 100,
+        heightMm: 100,
+        bleedMm: { top: 0, right: 0, bottom: 0, left: 0 },
+        postData: [
+          {
+            data: { type: 'text-frame', id: 'tf1', content: 'Body' },
+            rect: { x: 10, y: 10, width: 80, height: 80 },
+            chars: [],
+            decorations: [],
+            footnoteRules: [
+              {
+                x: 10,
+                x2: 40,
+                y1: 75,
+                y2: 75,
+                width: 0.25,
+                color: { c: 0, m: 0, y: 0, k: 255 },
+                style: 'solid',
+              },
+            ],
+          },
+        ],
+      },
+    ];
+
+    async function* stream() {
+      for (const p of pages) yield p;
+    }
+
+    const res = await renderPdf({
+      pages: stream(),
+      fonts: [],
+      realImages: new Map(),
+      outputDir: tmpDir,
+    });
+
+    const bytes = fs.readFileSync(res.finalPdfPath);
+    const pdfDoc = await PDFDocument.load(bytes);
+    expect(pdfDoc.getPageCount()).toBe(1);
+
+    const page = pdfDoc.getPage(0);
+    const contents = page.node.Contents();
+    const streams = contents instanceof PDFRawStream
+      ? [contents]
+      : (contents as unknown as { asArray: () => unknown[] }).asArray().map((ref) => pdfDoc.context.lookup(ref as never) as PDFRawStream);
+    const decoded = streams.map((s) => zlib.inflateSync(s.contents).toString('latin1')).join('\n');
+
+    expect(decoded).toContain('0 0 0 1 K');
+    expect(decoded).toContain('28.34645669291339 70.86614173228344 m');
+    expect(decoded).toContain('113.38582677165356 70.86614173228344 l');
+    expect(decoded).toContain('\nS');
+
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('extracts and renders PDF /Link /GoTo annotations and /Outlines bookmarks end-to-end', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'longdoc-pdf-test-'));
+    const doc: DocumentData = {
+      width: 100,
+      height: 100,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: {},
+      textStyle: { fontFamily: 'Myoungjo', fontSize: 4, color: 'K100' },
+      colors: { K100: { c: 0, m: 0, y: 0, k: 255 } },
+      textAnchors: [{ id: 'anc-1', name: 'Target' }],
+      crossReferences: [
+        {
+          id: 'xr-1',
+          destinationType: 'textAnchor',
+          targetAnchorId: 'anc-1',
+          formatId: 'preset-page-num',
+          lastResolvedText: '2',
+        },
+      ],
+      tocStyles: [
+        {
+          id: 'toc-s1',
+          name: 'TOC',
+          title: '목차',
+          entries: [{ sourceStyleName: 'H1', level: 1, pageNumberPosition: 'after' }],
+          createPdfBookmarks: true,
+        },
+      ],
+      tocInstances: [
+        {
+          id: 'toc-i1',
+          tocStyleId: 'toc-s1',
+          storyId: 's-toc',
+          sourceHash: '',
+        },
+      ],
+      pages: [
+        {
+          id: 'p1',
+          pageNumber: 1,
+          width: 100,
+          height: 100,
+          columns: 1,
+          gap: 0,
+          paragraphStyle: {},
+          textStyle: {},
+          children: [
+            {
+              type: 'frame',
+              id: 'f1',
+              position: 'absolute',
+              left: 10,
+              top: 10,
+              width: 80,
+              height: 40,
+              children: {
+                type: 'text-frame',
+                id: 'tf1',
+                content: ['참조: ', { content: '\uFFFC', crossReferenceId: 'xr-1' }],
+              },
+            },
+          ],
+        },
+        {
+          id: 'p2',
+          pageNumber: 2,
+          width: 100,
+          height: 100,
+          columns: 1,
+          gap: 0,
+          paragraphStyle: {},
+          textStyle: {},
+          children: [
+            {
+              type: 'frame',
+              id: 'f2',
+              position: 'absolute',
+              left: 10,
+              top: 10,
+              width: 80,
+              height: 40,
+              children: {
+                type: 'text-frame',
+                id: 'tf2',
+                styleName: 'H1',
+                content: [{ content: '\uFFFC', textAnchorId: 'anc-1' }, '목표 제목'],
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const extracted = await extractPostData({
+      documentData: doc,
+      fonts: [FONT_ENTRY],
+      colorSet: { K100: { c: 0, m: 0, y: 0, k: 255 } },
+    });
+    expect(extracted.linkAnnotations?.length).toBeGreaterThanOrEqual(1);
+    expect(extracted.outlines?.length).toBeGreaterThanOrEqual(1);
+
+    const res = await renderPdf({
+      pages: extracted.pages,
+      fonts: [FONT_ENTRY],
+      realImages: new Map(),
+      outputDir: tmpDir,
+      ...(extracted.linkAnnotations !== undefined && { linkAnnotations: extracted.linkAnnotations }),
+      ...(extracted.outlines !== undefined && { outlines: extracted.outlines }),
+    });
+
+    const bytes = fs.readFileSync(res.finalPdfPath);
+    const pdfDoc = await PDFDocument.load(bytes);
+    expect(pdfDoc.getPageCount()).toBe(2);
+    const outlinesRef = pdfDoc.catalog.get(PDFName.of('Outlines'));
+    expect(outlinesRef).toBeDefined();
+    const outlinesDict = pdfDoc.context.lookup(outlinesRef!, PDFDict);
+    const firstItem = pdfDoc.context.lookup(outlinesDict.get(PDFName.of('First')), PDFDict);
+    const titleObj = firstItem.get(PDFName.of('Title'));
+    expect(titleObj).toBeInstanceOf(PDFHexString);
+    expect((titleObj as PDFHexString).decodeText()).toBe('목표 제목');
+    expect(pdfDoc.getPage(0).node.get(PDFName.of('Annots'))).toBeDefined();
+
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+});

@@ -16,7 +16,9 @@ import {
   type TextInlineData,
 } from "layout-element";
 import {
+  DEFAULT_CROSS_REF_FORMATS,
   applyMasterToPages,
+  collectTextFramesInReadingOrder,
   collectEffectiveMasterFramesForSlot,
   connectPrimaryTextFlow,
   detachMasterFrameOnPage,
@@ -57,6 +59,19 @@ import {
   type MasterReapplyLayoutOp,
   type PageSetPropsOp,
   type PageSetSectionOp,
+  type AnchorInsertOp,
+  type XrefInsertOp,
+  type XrefUpdateAllOp,
+  type TocGenerateOp,
+  type TocUpdateOp,
+  type TocSetStyleOp,
+  type IndexAddMarkerOp,
+  type IndexGenerateOp,
+  type FootnoteInsertOp,
+  type FootnoteSetOptionsOp,
+  type EndnoteInsertOp,
+  type EndnoteSetOptionsOp,
+  type NoteConvertOp,
   type PlaceGunPlaceOp,
   type TableEditOp,
   type TableThreadOp,
@@ -188,6 +203,40 @@ const resolveTextFrame = (
  * @returns 없음
  * @throws 없음
  */
+const resolveLongDocTextFrameId = (
+  deps: ApplyOpsDeps,
+  frameId: string,
+): { ok: true; textFrameId: string } | { ok: false; code: typeof ErrorCode.OP_INVALID | typeof ErrorCode.OP_NOT_ALLOWED | typeof ErrorCode.TEXT_FOCUSED; message: string } => {
+  const tf = resolveTextFrame(deps.element, frameId);
+  if (tf) {
+    if (isProtectedTarget(tf)) {
+      return { ok: false, code: ErrorCode.OP_NOT_ALLOWED, message: `Target is protected: ${frameId}` };
+    }
+    if (deps.focusedTextFrameId && deps.focusedTextFrameId === tf.id) {
+      return { ok: false, code: ErrorCode.TEXT_FOCUSED, message: `Cannot mutate focused text frame: ${tf.id}` };
+    }
+    return { ok: true, textFrameId: tf.id };
+  }
+  const pages = deps.element.data.pages ?? [];
+  for (const page of pages) {
+    const pairs = collectTextFramesInReadingOrder(page.children, { includeHidden: true, includeTables: true });
+    for (const { frame, textFrame } of pairs) {
+      if (textFrame.id === frameId || frame.id === frameId) {
+        const tfId = textFrame.id ?? frame.id;
+        if (!tfId) continue;
+        if (frame.lock) {
+          return { ok: false, code: ErrorCode.OP_NOT_ALLOWED, message: `Target is protected: ${frameId}` };
+        }
+        if (deps.focusedTextFrameId && deps.focusedTextFrameId === tfId) {
+          return { ok: false, code: ErrorCode.TEXT_FOCUSED, message: `Cannot mutate focused text frame: ${tfId}` };
+        }
+        return { ok: true, textFrameId: tfId };
+      }
+    }
+  }
+  return { ok: false, code: ErrorCode.OP_INVALID, message: `Unknown text frame: ${frameId}` };
+};
+
 const recordFrameMoveInverses = (
   prevStates: ReadonlyArray<{ id: string; left: number; top: number }>,
   inverseOps: LayoutOp[],
@@ -968,6 +1017,19 @@ type PlannedOp =
   | { kind: "masterReapplyLayout"; op: MasterReapplyLayoutOp }
   | { kind: "masterConnectPrimaryTextFlow"; op: MasterConnectPrimaryTextFlowOp }
   | { kind: "pageSetSection"; op: PageSetSectionOp }
+  | { kind: "anchorInsert"; op: AnchorInsertOp }
+  | { kind: "xrefInsert"; op: XrefInsertOp }
+  | { kind: "xrefUpdateAll"; op: XrefUpdateAllOp }
+  | { kind: "tocGenerate"; op: TocGenerateOp }
+  | { kind: "tocUpdate"; op: TocUpdateOp }
+  | { kind: "tocSetStyle"; op: TocSetStyleOp }
+  | { kind: "indexAddMarker"; op: IndexAddMarkerOp }
+  | { kind: "indexGenerate"; op: IndexGenerateOp }
+  | { kind: "footnoteInsert"; op: FootnoteInsertOp }
+  | { kind: "footnoteSetOptions"; op: FootnoteSetOptionsOp }
+  | { kind: "endnoteInsert"; op: EndnoteInsertOp }
+  | { kind: "endnoteSetOptions"; op: EndnoteSetOptionsOp }
+  | { kind: "noteConvert"; op: NoteConvertOp }
   | {
       kind: "placeGunPlace";
       op: PlaceGunPlaceOp;
@@ -1815,6 +1877,100 @@ export const applyLayoutOps = (
           pages: setPageSectionName(docSnap.pages ?? [], op.pageId, op.sectionName),
         };
         planned.push({ kind: "pageSetSection", op });
+        break;
+      }
+      case "anchor.insert": {
+        const res = resolveLongDocTextFrameId(deps, op.frameId);
+        if (!res.ok) return fail(res.code, res.message, deps.revision);
+        planned.push({ kind: "anchorInsert", op: { ...op, frameId: res.textFrameId } });
+        break;
+      }
+      case "xref.insert": {
+        const res = resolveLongDocTextFrameId(deps, op.frameId);
+        if (!res.ok) return fail(res.code, res.message, deps.revision);
+        const docData = deps.element.data;
+        const formats =
+          docData.crossReferenceFormats && docData.crossReferenceFormats.length > 0
+            ? docData.crossReferenceFormats
+            : DEFAULT_CROSS_REF_FORMATS;
+        if (!formats.some((f) => f.id === op.formatId)) {
+          return fail(ErrorCode.OP_INVALID, `Unknown cross-reference format: ${op.formatId}`, deps.revision);
+        }
+        if (op.destinationType === "textAnchor" && op.targetAnchorId) {
+          const anchorExists = (docData.textAnchors ?? []).some((a) => a.id === op.targetAnchorId);
+          if (!anchorExists) {
+            return fail(ErrorCode.OP_INVALID, `Unknown text anchor: ${op.targetAnchorId}`, deps.revision);
+          }
+        }
+        planned.push({ kind: "xrefInsert", op: { ...op, frameId: res.textFrameId } });
+        break;
+      }
+      case "xref.updateAll": {
+        planned.push({ kind: "xrefUpdateAll", op });
+        break;
+      }
+      case "toc.generate": {
+        let resolvedTargetId = op.targetFrameId;
+        if (op.targetFrameId !== undefined) {
+          const res = resolveLongDocTextFrameId(deps, op.targetFrameId);
+          if (!res.ok) return fail(res.code, res.message, deps.revision);
+          resolvedTargetId = res.textFrameId;
+        }
+        planned.push({
+          kind: "tocGenerate",
+          op: resolvedTargetId !== undefined ? { ...op, targetFrameId: resolvedTargetId } : op,
+        });
+        break;
+      }
+      case "toc.update": {
+        planned.push({ kind: "tocUpdate", op });
+        break;
+      }
+      case "toc.setStyle": {
+        planned.push({ kind: "tocSetStyle", op });
+        break;
+      }
+      case "index.addMarker": {
+        const res = resolveLongDocTextFrameId(deps, op.frameId);
+        if (!res.ok) return fail(res.code, res.message, deps.revision);
+        planned.push({ kind: "indexAddMarker", op: { ...op, frameId: res.textFrameId } });
+        break;
+      }
+      case "index.generate": {
+        let resolvedTargetId = op.targetFrameId;
+        if (op.targetFrameId !== undefined) {
+          const res = resolveLongDocTextFrameId(deps, op.targetFrameId);
+          if (!res.ok) return fail(res.code, res.message, deps.revision);
+          resolvedTargetId = res.textFrameId;
+        }
+        planned.push({
+          kind: "indexGenerate",
+          op: resolvedTargetId !== undefined ? { ...op, targetFrameId: resolvedTargetId } : op,
+        });
+        break;
+      }
+      case "footnote.insert": {
+        const res = resolveLongDocTextFrameId(deps, op.frameId);
+        if (!res.ok) return fail(res.code, res.message, deps.revision);
+        planned.push({ kind: "footnoteInsert", op: { ...op, frameId: res.textFrameId } });
+        break;
+      }
+      case "footnote.setOptions": {
+        planned.push({ kind: "footnoteSetOptions", op });
+        break;
+      }
+      case "endnote.insert": {
+        const res = resolveLongDocTextFrameId(deps, op.frameId);
+        if (!res.ok) return fail(res.code, res.message, deps.revision);
+        planned.push({ kind: "endnoteInsert", op: { ...op, frameId: res.textFrameId } });
+        break;
+      }
+      case "endnote.setOptions": {
+        planned.push({ kind: "endnoteSetOptions", op });
+        break;
+      }
+      case "note.convert": {
+        planned.push({ kind: "noteConvert", op });
         break;
       }
       default:
@@ -2728,6 +2884,157 @@ export const applyLayoutOps = (
             pageId: item.op.pageId,
             ...(prevSection !== undefined && { sectionName: prevSection }),
           });
+          break;
+        }
+        case "anchorInsert": {
+          const anchor = deps.manager.insertTextAnchor(item.op.name, {
+            frameId: item.op.frameId,
+            offset: item.op.offset,
+          });
+          if (!anchor) {
+            abort(ErrorCode.OP_INVALID, `Failed to insert text anchor in frame: ${item.op.frameId}`);
+            break;
+          }
+          createdIds.push(anchor.id);
+          warnings.push("anchor.insert inverse is not expressible as ops; client history owns rollback");
+          break;
+        }
+        case "xrefInsert": {
+          const xref = deps.manager.insertCrossReference({
+            frameId: item.op.frameId,
+            offset: item.op.offset,
+            destinationType: item.op.destinationType,
+            ...(item.op.targetFrameId !== undefined && { targetFrameId: item.op.targetFrameId }),
+            ...(item.op.targetStoryId !== undefined && { targetStoryId: item.op.targetStoryId }),
+            ...(item.op.targetParagraphIndex !== undefined && { targetParagraphIndex: item.op.targetParagraphIndex }),
+            ...(item.op.targetAnchorId !== undefined && { targetAnchorId: item.op.targetAnchorId }),
+            formatId: item.op.formatId,
+            ...(item.op.characterStyleName !== undefined && { characterStyleName: item.op.characterStyleName }),
+          });
+          if (!xref) {
+            abort(ErrorCode.OP_INVALID, `Failed to insert cross-reference in frame: ${item.op.frameId}`);
+            break;
+          }
+          createdIds.push(xref.id);
+          warnings.push("xref.insert inverse is not expressible as ops; client history owns rollback");
+          break;
+        }
+        case "xrefUpdateAll": {
+          deps.manager.updateCrossReferences();
+          warnings.push("xref.updateAll inverse is not expressible as ops; client history owns rollback");
+          break;
+        }
+        case "tocGenerate": {
+          const inst = deps.manager.generateToc(item.op.tocStyleId, item.op.targetFrameId);
+          if (!inst) {
+            abort(ErrorCode.OP_INVALID, `Unknown TOC style: ${item.op.tocStyleId}`);
+            break;
+          }
+          createdIds.push(inst.id);
+          warnings.push("toc.generate inverse is not expressible as ops; client history owns rollback");
+          break;
+        }
+        case "tocUpdate": {
+          const ok = deps.manager.updateToc(item.op.tocStyleId);
+          if (!ok && item.op.tocStyleId !== undefined) {
+            abort(ErrorCode.OP_INVALID, `Unknown or uninstantiated TOC style: ${item.op.tocStyleId}`);
+            break;
+          }
+          warnings.push("toc.update inverse is not expressible as ops; client history owns rollback");
+          break;
+        }
+        case "tocSetStyle": {
+          const { op: _opKind, ...styleDef } = item.op;
+          deps.manager.upsertTocStyle(styleDef);
+          warnings.push("toc.setStyle inverse is not expressible as ops; client history owns rollback");
+          break;
+        }
+        case "indexAddMarker": {
+          if (item.op.levels && item.op.levels.length > 0) {
+            const [l1, l2, l3, l4] = item.op.levels;
+            if (l1) {
+              deps.manager.upsertIndexTopic({
+                id: item.op.topicId,
+                levels: [l1, l2, l3, l4],
+              });
+            }
+          }
+          const marker = deps.manager.insertIndexMarker({
+            topicId: item.op.topicId,
+            frameId: item.op.frameId,
+            offset: item.op.offset,
+            ...(item.op.pageRangeType !== undefined && { pageRangeType: item.op.pageRangeType }),
+            ...(item.op.pageRangeStyleName !== undefined && { pageRangeStyleName: item.op.pageRangeStyleName }),
+            ...(item.op.pageRangeCount !== undefined && { pageRangeCount: item.op.pageRangeCount }),
+            ...(item.op.numberStyleOverride !== undefined && { numberStyleOverride: item.op.numberStyleOverride }),
+          });
+          if (!marker) {
+            abort(ErrorCode.OP_INVALID, `Failed to insert index marker in frame: ${item.op.frameId}`);
+            break;
+          }
+          createdIds.push(marker.id);
+          warnings.push("index.addMarker inverse is not expressible as ops; client history owns rollback");
+          break;
+        }
+        case "indexGenerate": {
+          const story = deps.manager.generateIndex(
+            {
+              title: item.op.title,
+              ...(item.op.titleStyleName !== undefined && { titleStyleName: item.op.titleStyleName }),
+              format: item.op.format,
+              includeSectionHeadings: item.op.includeSectionHeadings,
+            },
+            item.op.targetFrameId,
+          );
+          if (story?.id) createdIds.push(story.id);
+          warnings.push("index.generate inverse is not expressible as ops; client history owns rollback");
+          break;
+        }
+        case "footnoteInsert": {
+          const insertedNote = deps.manager.insertFootnote(item.op.content, {
+            frameId: item.op.frameId,
+            offset: item.op.offset,
+          });
+          if (!insertedNote) {
+            abort(ErrorCode.OP_INVALID, `Failed to insert footnote in frame: ${item.op.frameId}`);
+            break;
+          }
+          createdIds.push(insertedNote.id);
+          warnings.push("footnote.insert inverse is not expressible as ops; client history owns rollback");
+          break;
+        }
+        case "footnoteSetOptions": {
+          const { op: _opKind, ...patch } = item.op;
+          deps.manager.updateFootnoteOptions(patch);
+          warnings.push("footnote.setOptions inverse is not expressible as ops; client history owns rollback");
+          break;
+        }
+        case "endnoteInsert": {
+          const insertedNote = deps.manager.insertEndnote(item.op.content, {
+            frameId: item.op.frameId,
+            offset: item.op.offset,
+          });
+          if (!insertedNote) {
+            abort(ErrorCode.OP_INVALID, `Failed to insert endnote in frame: ${item.op.frameId}`);
+            break;
+          }
+          createdIds.push(insertedNote.id);
+          warnings.push("endnote.insert inverse is not expressible as ops; client history owns rollback");
+          break;
+        }
+        case "endnoteSetOptions": {
+          const { op: _opKind, ...patch } = item.op;
+          deps.manager.updateEndnoteOptions(patch);
+          warnings.push("endnote.setOptions inverse is not expressible as ops; client history owns rollback");
+          break;
+        }
+        case "noteConvert": {
+          if (item.op.direction === "footnotesToEndnotes") {
+            deps.manager.convertFootnotesToEndnotes();
+          } else {
+            deps.manager.convertEndnotesToFootnotes();
+          }
+          warnings.push("note.convert inverse is not expressible as ops; client history owns rollback");
           break;
         }
         default:

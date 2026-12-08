@@ -129,7 +129,7 @@ describe("WebMcpBridge", () => {
       features: resolveFeatures(DEFAULT_FEATURES),
       isViewer: false,
     });
-    expect(dtpTools).toHaveLength(45);
+    expect(dtpTools).toHaveLength(58);
     expect(dtpTools.some((t) => t.name === "layout.frame.crossPage")).toBe(true);
     expect(dtpTools.some((t) => t.name === "layout.frame.align")).toBe(true);
     expect(dtpTools.some((t) => t.name === "layout.guide.get")).toBe(true);
@@ -295,12 +295,12 @@ describe("WebMcpBridge", () => {
       isViewer: false,
       modelContext: mockContext,
     });
-    expect(registered).toHaveLength(45);
-    expect(signals).toHaveLength(45);
+    expect(registered).toHaveLength(58);
+    expect(signals).toHaveLength(58);
     expect(signals.every((s) => !s.aborted)).toBe(true);
     cleanup();
     expect(signals.every((s) => s.aborted)).toBe(true);
-    expect(unregistered).toHaveLength(45);
+    expect(unregistered).toHaveLength(58);
     expect(unregistered).toEqual(registered.map((t) => t.name));
   });
 

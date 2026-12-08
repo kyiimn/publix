@@ -13,6 +13,7 @@ import { buildOpacityGraphicsStateOperator } from './opacity-gs.js';
 
 export type ColumnRulePdfSegment = {
   x: number;
+  x2?: number;
   y1: number;
   y2: number;
   width: number;
@@ -42,7 +43,8 @@ export const drawColumnRules = (
     const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= 1e-9;
 
     for (const rule of config.rules) {
-      if (rule.width <= 0 || rule.y2 <= rule.y1) continue;
+      const isHorizontal = rule.x2 !== undefined && rule.x2 > rule.x;
+      if (rule.width <= 0 || (!isHorizontal && rule.y2 <= rule.y1)) continue;
       const color = toPdfCmyk(rule.color);
       const thicknessPt = rule.width * MM_TO_PT;
       const dash =
@@ -54,7 +56,8 @@ export const drawColumnRules = (
 
       const xPt = rule.x * MM_TO_PT;
       const y1TopPt = rule.y1 * MM_TO_PT;
-      const lenPt = (rule.y2 - rule.y1) * MM_TO_PT;
+      const lenXPt = isHorizontal ? (rule.x2! - rule.x) * MM_TO_PT : 0;
+      const lenYPt = isHorizontal ? 0 : (rule.y2 - rule.y1) * MM_TO_PT;
 
       if (rotated) {
         page.pushOperators(
@@ -65,7 +68,7 @@ export const drawColumnRules = (
         );
         page.drawLine({
           start: { x: 0, y: 0 },
-          end: { x: 0, y: lenPt },
+          end: { x: lenXPt, y: lenYPt },
           thickness: thicknessPt,
           color,
           lineCap: LineCapStyle.Butt,
@@ -77,7 +80,10 @@ export const drawColumnRules = (
 
       page.drawLine({
         start: { x: xPt, y: pdfHeightPt - y1TopPt },
-        end: { x: xPt, y: pdfHeightPt - rule.y2 * MM_TO_PT },
+        end: {
+          x: isHorizontal ? rule.x2! * MM_TO_PT : xPt,
+          y: isHorizontal ? pdfHeightPt - y1TopPt : pdfHeightPt - rule.y2 * MM_TO_PT,
+        },
         thickness: thicknessPt,
         color,
         lineCap: LineCapStyle.Butt,

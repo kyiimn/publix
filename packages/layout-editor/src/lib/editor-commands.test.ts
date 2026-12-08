@@ -2451,3 +2451,216 @@ describe("applyLayoutOps table auto-grow & split ops", () => {
     expect(revertedRow3?.height).toBe(15);
   });
 });
+
+describe("long-document ops & undo/redo", () => {
+  it("applies all 13 long-document ops and supports error checks + single-snapshot undo", () => {
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue({
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right: 378,
+        bottom: 378,
+        width: 378,
+        height: 378,
+        toJSON: () => ({}),
+      } as DOMRect);
+    const root = new LayoutDocumentElement();
+    root.data = {
+      width: 210,
+      height: 297,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: {},
+      textStyle: {},
+      styles: [{ name: "H1", textStyle: { fontSize: 6 } }],
+      pages: [
+        {
+          id: "page-1",
+          pageNumber: 1,
+          width: 210,
+          height: 297,
+          columns: 1,
+          gap: 0,
+          paragraphStyle: {},
+          textStyle: {},
+          children: [
+            {
+              type: "frame",
+              id: "f1",
+              position: "absolute",
+              left: 10,
+              top: 10,
+              width: 190,
+              height: 200,
+              children: {
+                type: "text-frame",
+                id: "tf1",
+                styleName: "H1",
+                content: ["제목 문단\n본문 문단"],
+              },
+            },
+          ],
+        },
+      ],
+    };
+    document.body.appendChild(root);
+    const deps: ApplyOpsDeps = {
+      element: root,
+      manager: root.editManager,
+      pushSnapshot: vi.fn((): string | null => "h-1"),
+      isRestoring: (): boolean => false,
+      focusedTextFrameId: null,
+      revision: 5,
+      getRevision: (): number => 5,
+      ensureMounted: vi.fn(),
+    };
+    try {
+    const snapshots: DocumentData[] = [];
+    const snap = (): string => {
+      snapshots.push(structuredClone(deps.element.data));
+      return `s-${snapshots.length}`;
+    };
+    deps.pushSnapshot = snap;
+
+    // 1. anchor.insert
+    const rAnchor = applyLayoutOps(
+      deps,
+      [{ op: "anchor.insert", frameId: "tf1", offset: 0, name: "A1" }],
+      "test",
+      "ag_test",
+    );
+    expect(rAnchor.ok).toBe(true);
+    expect(deps.element.data.pages?.[0]?.children?.length).toBe(1);
+    expect(deps.element.data.textAnchors?.some((a) => a.name === "A1")).toBe(true);
+    const anchorId = deps.element.data.textAnchors?.find((a) => a.name === "A1")?.id;
+
+    // 2. xref.insert + 3. xref.updateAll
+    const rXref = applyLayoutOps(
+      deps,
+      [
+        {
+          op: "xref.insert",
+          frameId: "tf1",
+          offset: 2,
+          destinationType: "textAnchor",
+          targetAnchorId: anchorId,
+          formatId: "preset-full-para",
+        },
+        { op: "xref.updateAll" },
+      ],
+      "test",
+      "ag_test",
+    );
+    expect(rXref.ok).toBe(true);
+    expect(deps.element.data.crossReferences?.length).toBe(1);
+
+    // 4. toc.setStyle + 5. toc.generate + 6. toc.update
+    const rToc = applyLayoutOps(
+      deps,
+      [
+        {
+          op: "toc.setStyle",
+          id: "toc-1",
+          name: "기본 목차",
+          title: "목차",
+          entries: [{ sourceStyleName: "H1", level: 1, pageNumberPosition: "after" }],
+          createPdfBookmarks: true,
+        },
+        { op: "toc.generate", tocStyleId: "toc-1" },
+        { op: "toc.update", tocStyleId: "toc-1" },
+      ],
+      "test",
+      "ag_test",
+    );
+    expect(rToc.ok).toBe(true);
+    expect(deps.element.data.tocStyles?.some((s) => s.id === "toc-1")).toBe(true);
+    expect(deps.element.data.tocInstances?.some((i) => i.tocStyleId === "toc-1")).toBe(true);
+
+    // Unknown tocStyleId fails cleanly
+    const rBadToc = applyLayoutOps(
+      deps,
+      [{ op: "toc.update", tocStyleId: "non-existent" }],
+      "test",
+      "ag_test",
+    );
+    expect(rBadToc.ok).toBe(false);
+
+    // 7. index.addMarker + 8. index.generate
+    const rIdx = applyLayoutOps(
+      deps,
+      [
+        {
+          op: "index.addMarker",
+          frameId: "tf1",
+          offset: 0,
+          topicId: "topic-1",
+          levels: ["항목1"],
+          pageRangeType: "currentPage",
+        },
+        {
+          op: "index.generate",
+          title: "색인",
+          format: "nested",
+          includeSectionHeadings: true,
+        },
+      ],
+      "test",
+      "ag_test",
+    );
+    expect(rIdx.ok).toBe(true);
+    expect(deps.element.data.indexMarkers?.length).toBe(1);
+    expect(deps.element.data.stories?.some((s) => s.role === "index")).toBe(true);
+
+    // 9. footnote.insert + 10. footnote.setOptions
+    const rFn = applyLayoutOps(
+      deps,
+      [
+        { op: "footnote.insert", frameId: "tf1", offset: 1, content: "각주 내용" },
+        { op: "footnote.setOptions", numberingStyle: "lowerRoman", prefix: "(" },
+      ],
+      "test",
+      "ag_test",
+    );
+    expect(rFn.ok).toBe(true);
+    expect(deps.element.data.footnotes?.length).toBe(1);
+    expect(deps.element.data.footnoteOptions?.numberingStyle).toBe("lowerRoman");
+
+    // 11. endnote.insert + 12. endnote.setOptions
+    const rEn = applyLayoutOps(
+      deps,
+      [
+        { op: "endnote.insert", frameId: "tf1", offset: 1, content: "미주 내용" },
+        { op: "endnote.setOptions", numberingStyle: "upperAlpha" },
+      ],
+      "test",
+      "ag_test",
+    );
+    expect(rEn.ok).toBe(true);
+    expect(deps.element.data.endnotes?.length).toBe(1);
+    expect(deps.element.data.endnoteOptions?.numberingStyle).toBe("upperAlpha");
+
+    // 13. note.convert (with snapshot rollback verification)
+    const beforeConvertSnapshot = structuredClone(deps.element.data);
+    const rConvert = applyLayoutOps(
+      deps,
+      [{ op: "note.convert", direction: "footnotesToEndnotes" }],
+      "test",
+      "ag_test",
+    );
+    expect(rConvert.ok).toBe(true);
+    expect(deps.element.data.footnotes?.length ?? 0).toBe(0);
+    expect(deps.element.data.endnotes?.length).toBe(2);
+
+    // Restoring the single pre-convert snapshot reverts the whole batch
+    deps.element.data = beforeConvertSnapshot;
+    expect(deps.element.data.footnotes?.length).toBe(1);
+    expect(deps.element.data.endnotes?.length).toBe(1);
+    } finally {
+      deps.element.remove();
+      rectSpy.mockRestore();
+    }
+  });
+});

@@ -3,7 +3,7 @@ import { BUILTIN_PANELS } from '../panel/panel-registry';
 
 describe('BUILTIN_PANELS', () => {
   it('registers page, frame, frame-props, style, and preflight, in order, with their labels', () => {
-    expect(BUILTIN_PANELS.map((panel) => panel.key)).toEqual(['page', 'frame', 'frame-props', 'style', 'preflight']);
-    expect(BUILTIN_PANELS.map((panel) => panel.label)).toEqual(['페이지', '프레임', '속성', '스타일', '검수']);
+    expect(BUILTIN_PANELS.map((panel) => panel.key)).toEqual(['page', 'frame', 'frame-props', 'style', 'preflight', 'index', 'cross-references']);
+    expect(BUILTIN_PANELS.map((panel) => panel.label)).toEqual(['페이지', '프레임', '속성', '스타일', '검수', '색인', '상호 참조']);
   });
 });

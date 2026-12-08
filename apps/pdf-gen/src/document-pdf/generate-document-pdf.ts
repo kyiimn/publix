@@ -103,7 +103,7 @@ export const generateDocumentPdf = async (input: DocumentPdfInput): Promise<Docu
 
   const outputDir = await getTempDir();
 
-  const { pages } = await extractPostData({
+  const { pages, linkAnnotations, outlines } = await extractPostData({
     documentData: pageData,
     fonts,
     colorSet,
@@ -118,6 +118,8 @@ export const generateDocumentPdf = async (input: DocumentPdfInput): Promise<Docu
     outputDir,
     ...(renderChunkPages !== undefined && { chunkPages: renderChunkPages }),
     ...(input.printMarks !== undefined && { printMarks: input.printMarks }),
+    ...(linkAnnotations !== undefined && { linkAnnotations }),
+    ...(outlines !== undefined && { outlines }),
   });
 
   // 최종 PDF를 힙에 올리지 않는다 — 경로로 반환하고 호출부가 스트리밍 복사한다

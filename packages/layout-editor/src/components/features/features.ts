@@ -30,16 +30,24 @@ export type LayoutEditorFeatures = {
   findReplace?: boolean;
   /** 표 행 높이 자동 확장(At Least) 및 다중 페이지 표 분할 UI. */
   tableAutoGrowAndSplit?: boolean;
+  /** 자동 목차(TOC) 생성·스타일 편집 UI */
+  toc?: boolean;
+  /** 각주·미주(Footnotes/Endnotes) 삽입·옵션·상호 변환 UI */
+  footnotes?: boolean;
+  /** 색인(Index) 패널·마커 삽입·색인 생성 UI */
+  index?: boolean;
+  /** 상호 참조(Cross-Reference) 패널·삽입·갱신·형식 편집 UI */
+  crossReferences?: boolean;
 };
 
 /** 신문편집 프로파일 — DTP용 페이지·걸침·bleed·마스터 기능 OFF, 드로잉은 정적 기본. */
-export const NEWSPAPER_PROFILE: LayoutEditorFeatures = { pages: false, crossPageSpan: false, bleed: false, masterPages: false, absoluteInsertDefault: false, rulersAndGuides: false, alignAndDistribute: false, styleAndColorEditing: false, lineTool: false, lists: false, findReplace: false, tableAutoGrowAndSplit: false };
+export const NEWSPAPER_PROFILE: LayoutEditorFeatures = { pages: false, crossPageSpan: false, bleed: false, masterPages: false, absoluteInsertDefault: false, rulersAndGuides: false, alignAndDistribute: false, styleAndColorEditing: false, lineTool: false, lists: false, findReplace: false, tableAutoGrowAndSplit: false, toc: false, footnotes: false, index: false, crossReferences: false };
 
 /** DTP 프로파일 — 전체 기능 ON, 드로잉은 절대 기본. */
-export const DTP_PROFILE: LayoutEditorFeatures = { pages: true, crossPageSpan: true, bleed: true, masterPages: true, absoluteInsertDefault: true, rulersAndGuides: true, alignAndDistribute: true, styleAndColorEditing: true, lineTool: true, lists: true, findReplace: true, tableAutoGrowAndSplit: true };
+export const DTP_PROFILE: LayoutEditorFeatures = { pages: true, crossPageSpan: true, bleed: true, masterPages: true, absoluteInsertDefault: true, rulersAndGuides: true, alignAndDistribute: true, styleAndColorEditing: true, lineTool: true, lists: true, findReplace: true, tableAutoGrowAndSplit: true, toc: true, footnotes: true, index: true, crossReferences: true };
 
 /** 기본값 — 현행 동작 유지(전부 ON, 드로잉 정적 기본). 호스트가 프로파일을 명시 전달할 때까지의 하위호환 기본값이다. */
-export const DEFAULT_FEATURES: LayoutEditorFeatures = { pages: true, crossPageSpan: true, bleed: true, masterPages: true, absoluteInsertDefault: false, rulersAndGuides: true, alignAndDistribute: true, styleAndColorEditing: true, lineTool: true, lists: true, findReplace: true, tableAutoGrowAndSplit: true };
+export const DEFAULT_FEATURES: LayoutEditorFeatures = { pages: true, crossPageSpan: true, bleed: true, masterPages: true, absoluteInsertDefault: false, rulersAndGuides: true, alignAndDistribute: true, styleAndColorEditing: true, lineTool: true, lists: true, findReplace: true, tableAutoGrowAndSplit: true, toc: true, footnotes: true, index: true, crossReferences: true };
 
 /**
  * 수신 features를 기본값과 병합해 확정 피처 집합을 만든다 — 유일한 병합 지점.

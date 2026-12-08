@@ -40,6 +40,13 @@ import {
   PageRemoveConfirm,
   MasterPageDialog,
   FindReplaceDialog,
+  TocDialog,
+  FootnoteEditDialog,
+  FootnoteOptionsDialog,
+  EndnoteOptionsDialog,
+  CrossRefInsertDialog,
+  IndexReferenceDialog,
+  IndexGenerateDialog,
   type MasterPageDialogResult,
 } from './dialog';
 import type { DocumentSpec, PageAddSpec, PageAddDefaults, PageGeometrySpec, PageNumberSingleTarget } from './dialog';
@@ -724,6 +731,13 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   }>({ open: false, initialTab: 'paragraph', initialStyleName: null });
   const [cmykSwatchDialogOpen, setCmykSwatchDialogOpen] = React.useState(false);
   const [defineListsDialogOpen, setDefineListsDialogOpen] = React.useState(false);
+  const [tocDialogOpen, setTocDialogOpen] = React.useState(false);
+  const [editingFootnoteId, setEditingFootnoteId] = React.useState<string | null>(null);
+  const [footnoteOptionsDialogOpen, setFootnoteOptionsDialogOpen] = React.useState(false);
+  const [endnoteOptionsDialogOpen, setEndnoteOptionsDialogOpen] = React.useState(false);
+  const [crossRefInsertDialogOpen, setCrossRefInsertDialogOpen] = React.useState(false);
+  const [indexRefDialogOpen, setIndexRefDialogOpen] = React.useState(false);
+  const [indexGenDialogOpen, setIndexGenDialogOpen] = React.useState(false);
 
   const readMergedDocumentData = React.useCallback((element: LayoutDocumentElement): DocumentData => {
     const canvasData = readElementDataSafe(element);
@@ -2760,6 +2774,14 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     manager.addEventListener('alignKeyObjectChange', handleAlignKeyObjectChange);
     manager.addEventListener('dragPageSpanChange', handleDragPageSpanChange);
     manager.addEventListener('pageGuidesChange', handlePageGuidesChange);
+    manager.addEventListener('documentMutation', handleMutation);
+
+    const handleFootnoteClick = (ev: Event): void => {
+      const detail = (ev as CustomEvent<{ footnoteId?: string }>).detail;
+      if (detail?.footnoteId) setEditingFootnoteId(detail.footnoteId);
+    };
+    const hostEl = layoutPageRef.current;
+    hostEl?.addEventListener('footnote-click', handleFootnoteClick);
 
     return () => {
       manager.removeEventListener('textChange', handleTextChange);
@@ -2776,6 +2798,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       manager.removeEventListener('alignKeyObjectChange', handleAlignKeyObjectChange);
       manager.removeEventListener('dragPageSpanChange', handleDragPageSpanChange);
       manager.removeEventListener('pageGuidesChange', handlePageGuidesChange);
+      manager.removeEventListener('documentMutation', handleMutation);
+      hostEl?.removeEventListener('footnote-click', handleFootnoteClick);
       if (pendingSyncRafRef.current !== null) {
         cancelAnimationFrame(pendingSyncRafRef.current);
         pendingSyncRafRef.current = null;
@@ -3687,6 +3711,25 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 onImageStyleChange={handlePopoverImageStyleChange}
                 onInsertTextVariable={(kind) => { editManagerRef.current?.insertTextVariable(kind); }}
                 isTextEditing={toolbarMode === 'text-edit'}
+                onOpenTocDialog={() => setTocDialogOpen(true)}
+                onUpdateToc={() => { editManagerRef.current?.updateToc(); }}
+                onInsertFootnote={() => {
+                  const created = editManagerRef.current?.insertFootnote('');
+                  if (created) setEditingFootnoteId(created.id);
+                }}
+                onInsertEndnote={() => { editManagerRef.current?.insertEndnote(); }}
+                onOpenFootnoteOptions={() => setFootnoteOptionsDialogOpen(true)}
+                onOpenEndnoteOptions={() => setEndnoteOptionsDialogOpen(true)}
+                onConvertFootnotesToEndnotes={() => { editManagerRef.current?.convertFootnotesToEndnotes(); }}
+                onConvertEndnotesToFootnotes={() => { editManagerRef.current?.convertEndnotesToFootnotes(); }}
+                onOpenCrossRefInsert={() => setCrossRefInsertDialogOpen(true)}
+                onUpdateAllCrossRefs={() => { editManagerRef.current?.updateCrossReferences(); }}
+                onInsertTextAnchor={() => {
+                  const count = (pageData.textAnchors?.length ?? 0) + 1;
+                  editManagerRef.current?.insertTextAnchor(`앵커 ${count}`);
+                }}
+                onOpenIndexReference={() => setIndexRefDialogOpen(true)}
+                onOpenIndexGenerate={() => setIndexGenDialogOpen(true)}
                 imageFrameCount={imageFrameCount}
                 selectedFrameContentType={selectedLayouts.length === 1 ? (selectedLayouts[0]?.contentType ?? null) : null}
                 tdStyle={selectionTdStyle}
@@ -4515,6 +4558,59 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                   })
                 }
               />
+            )}
+
+            {!isViewer && resolvedFeatures.toc !== false && (
+              <TocDialog
+                open={tocDialogOpen}
+                onOpenChange={setTocDialogOpen}
+                pageData={pageData}
+              />
+            )}
+
+            {!isViewer && resolvedFeatures.footnotes !== false && (
+              <>
+                <FootnoteEditDialog
+                  footnoteId={editingFootnoteId}
+                  onOpenChange={(open) => {
+                    if (!open) setEditingFootnoteId(null);
+                  }}
+                  pageData={pageData}
+                />
+                <FootnoteOptionsDialog
+                  open={footnoteOptionsDialogOpen}
+                  onOpenChange={setFootnoteOptionsDialogOpen}
+                  pageData={pageData}
+                />
+                <EndnoteOptionsDialog
+                  open={endnoteOptionsDialogOpen}
+                  onOpenChange={setEndnoteOptionsDialogOpen}
+                  pageData={pageData}
+                />
+              </>
+            )}
+
+            {!isViewer && resolvedFeatures.crossReferences !== false && (
+              <CrossRefInsertDialog
+                open={crossRefInsertDialogOpen}
+                onOpenChange={setCrossRefInsertDialogOpen}
+                pageData={pageData}
+              />
+            )}
+
+            {!isViewer && resolvedFeatures.index !== false && (
+              <>
+                <IndexReferenceDialog
+                  open={indexRefDialogOpen}
+                  onOpenChange={setIndexRefDialogOpen}
+                  pageData={pageData}
+                />
+                <IndexGenerateDialog
+                  open={indexGenDialogOpen}
+                  onOpenChange={setIndexGenDialogOpen}
+                  pageData={pageData}
+                />
+              </>
             )}
 
             {!isViewer && resolvedFeatures.lists !== false && (

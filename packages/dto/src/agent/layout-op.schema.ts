@@ -520,6 +520,195 @@ export const PageSetSectionOpSchema = z.object({
   sectionName: z.string().optional(),
 });
 
+/** Insert a text anchor at an offset in a text frame. */
+export const AnchorInsertOpSchema = z.object({
+  op: z.literal("anchor.insert"),
+  frameId: z.string().min(1),
+  offset: z.number().int().nonnegative(),
+  name: z.string().min(1),
+});
+
+const XrefInsertObjectSchema = z.object({
+  op: z.literal("xref.insert"),
+  frameId: z.string().min(1),
+  offset: z.number().int().nonnegative(),
+  destinationType: z.enum(["paragraph", "textAnchor"]),
+  targetFrameId: z.string().min(1).optional(),
+  targetStoryId: z.string().min(1).optional(),
+  targetParagraphIndex: z.number().int().nonnegative().optional(),
+  targetAnchorId: z.string().min(1).optional(),
+  formatId: z.string().min(1),
+  characterStyleName: z.string().min(1).optional(),
+});
+
+export const XrefInsertParamsBaseSchema = XrefInsertObjectSchema.omit({ op: true });
+
+const refineXrefInsert = (
+  val: z.infer<typeof XrefInsertParamsBaseSchema>,
+  ctx: z.RefinementCtx,
+): void => {
+  if (val.destinationType === "textAnchor" && !val.targetAnchorId) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "targetAnchorId is required when destinationType is 'textAnchor'", path: ["targetAnchorId"] });
+  }
+  if (val.destinationType === "paragraph") {
+    if (!val.targetFrameId && !val.targetStoryId) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "targetFrameId or targetStoryId is required when destinationType is 'paragraph'", path: ["targetFrameId"] });
+    }
+    if (val.targetParagraphIndex === undefined) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "targetParagraphIndex is required when destinationType is 'paragraph'", path: ["targetParagraphIndex"] });
+    }
+  }
+};
+
+/** Insert a cross-reference field at an offset in a text frame. */
+export const XrefInsertOpSchema = XrefInsertObjectSchema.superRefine(refineXrefInsert);
+
+/** Re-evaluate and update all cross-references in the document. */
+export const XrefUpdateAllOpSchema = z.object({
+  op: z.literal("xref.updateAll"),
+});
+
+/** Generate or update a Table of Contents using a TOC style. */
+export const TocGenerateOpSchema = z.object({
+  op: z.literal("toc.generate"),
+  tocStyleId: z.string().min(1),
+  targetFrameId: z.string().min(1).optional(),
+});
+
+/** Update existing TOC instances in the document. */
+export const TocUpdateOpSchema = z.object({
+  op: z.literal("toc.update"),
+  tocStyleId: z.string().min(1).optional(),
+});
+
+/** Upsert a TOC style definition. */
+export const TocSetStyleOpSchema = z.object({
+  op: z.literal("toc.setStyle"),
+  id: z.string().min(1),
+  name: z.string().min(1),
+  title: z.string(),
+  titleStyleName: z.string().optional(),
+  entries: z.array(
+    z.object({
+      sourceStyleName: z.string().min(1),
+      level: z.number().int().min(1).max(9),
+      entryStyleName: z.string().optional(),
+      pageNumberPosition: z.enum(["after", "before", "none"]).optional(),
+      pageNumberStyleName: z.string().optional(),
+      betweenEntryAndNumber: z.string().optional(),
+      betweenStyleName: z.string().optional(),
+      sortAlphabetically: z.boolean().optional(),
+    }),
+  ).min(1),
+  replaceExisting: z.boolean().optional(),
+  includeHidden: z.boolean().optional(),
+  includeListNumbering: z.boolean().optional(),
+  createTextAnchors: z.boolean().optional(),
+  createPdfBookmarks: z.boolean().optional(),
+});
+
+const IndexAddMarkerObjectSchema = z.object({
+  op: z.literal("index.addMarker"),
+  frameId: z.string().min(1),
+  offset: z.number().int().nonnegative(),
+  topicId: z.string().min(1),
+  levels: z.array(z.string().min(1)).min(1).max(4).optional(),
+  pageRangeType: z
+    .enum([
+      "currentPage",
+      "toNextStyleChange",
+      "toNextUseOfStyle",
+      "toEndOfStory",
+      "toEndOfDocument",
+      "forNextParagraphs",
+      "forNextPages",
+      "suppressPageNumber",
+    ])
+    .optional(),
+  pageRangeStyleName: z.string().optional(),
+  pageRangeCount: z.number().int().nonnegative().optional(),
+  numberStyleOverride: z.string().optional(),
+});
+
+export const IndexAddMarkerParamsBaseSchema = IndexAddMarkerObjectSchema.omit({ op: true });
+
+const refineIndexAddMarker = (
+  val: z.infer<typeof IndexAddMarkerParamsBaseSchema>,
+  ctx: z.RefinementCtx,
+): void => {
+  if (val.pageRangeType === "toNextUseOfStyle" && !val.pageRangeStyleName) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "pageRangeStyleName is required for 'toNextUseOfStyle'", path: ["pageRangeStyleName"] });
+  }
+  if ((val.pageRangeType === "forNextParagraphs" || val.pageRangeType === "forNextPages") && val.pageRangeCount === undefined) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "pageRangeCount is required for 'forNextParagraphs'/'forNextPages'", path: ["pageRangeCount"] });
+  }
+};
+
+/** Insert an index marker (and optional topic) at an offset in a text frame. */
+export const IndexAddMarkerOpSchema = IndexAddMarkerObjectSchema.superRefine(refineIndexAddMarker);
+
+/** Generate or update the document Index story. */
+export const IndexGenerateOpSchema = z.object({
+  op: z.literal("index.generate"),
+  title: z.string(),
+  titleStyleName: z.string().optional(),
+  format: z.enum(["nested", "run-in"]),
+  includeSectionHeadings: z.boolean(),
+  targetFrameId: z.string().min(1).optional(),
+});
+
+/** Insert a footnote at an offset in a text frame. */
+export const FootnoteInsertOpSchema = z.object({
+  op: z.literal("footnote.insert"),
+  frameId: z.string().min(1),
+  offset: z.number().int().nonnegative(),
+  content: z.string(),
+});
+
+/** Update document footnote options. */
+export const FootnoteSetOptionsOpSchema = z.object({
+  op: z.literal("footnote.setOptions"),
+  numberingStyle: z
+    .enum(["arabic", "upperRoman", "lowerRoman", "upperAlpha", "lowerAlpha", "koreanHangul", "symbols"])
+    .optional(),
+  startAt: z.number().int().min(1).optional(),
+  restartEvery: z.enum(["none", "page", "spread", "section"]).optional(),
+  prefix: z.string().optional(),
+  suffix: z.string().optional(),
+  showPrefixSuffixIn: z.enum(["none", "reference", "text", "both"]).optional(),
+  referencePosition: z.enum(["superscript", "normal", "subscript"]).optional(),
+  separator: z.string().optional(),
+  spanFootnotesAcrossColumns: z.boolean().optional(),
+  allowSplitFootnotes: z.boolean().optional(),
+});
+
+/** Insert an endnote at an offset in a text frame. */
+export const EndnoteInsertOpSchema = z.object({
+  op: z.literal("endnote.insert"),
+  frameId: z.string().min(1),
+  offset: z.number().int().nonnegative(),
+  content: z.string(),
+});
+
+/** Update document endnote options. */
+export const EndnoteSetOptionsOpSchema = z.object({
+  op: z.literal("endnote.setOptions"),
+  title: z.string().optional(),
+  numberingStyle: z
+    .enum(["arabic", "upperRoman", "lowerRoman", "upperAlpha", "lowerAlpha", "koreanHangul", "symbols"])
+    .optional(),
+  startAt: z.number().int().min(1).optional(),
+  restartEvery: z.enum(["continuous", "story"]).optional(),
+  scope: z.enum(["story", "document"]).optional(),
+  separator: z.string().optional(),
+});
+
+/** Convert all footnotes to endnotes or all endnotes to footnotes. */
+export const NoteConvertOpSchema = z.object({
+  op: z.literal("note.convert"),
+  direction: z.enum(["footnotesToEndnotes", "endnotesToFootnotes"]),
+});
+
 export const LayoutOpSchema = z.discriminatedUnion("op", [
   FrameMoveOpSchema,
   FrameResizeOpSchema,
@@ -551,6 +740,19 @@ export const LayoutOpSchema = z.discriminatedUnion("op", [
   MasterReapplyLayoutOpSchema,
   MasterConnectPrimaryTextFlowOpSchema,
   PageSetSectionOpSchema,
+  AnchorInsertOpSchema,
+  XrefInsertOpSchema,
+  XrefUpdateAllOpSchema,
+  TocGenerateOpSchema,
+  TocUpdateOpSchema,
+  TocSetStyleOpSchema,
+  IndexAddMarkerOpSchema,
+  IndexGenerateOpSchema,
+  FootnoteInsertOpSchema,
+  FootnoteSetOptionsOpSchema,
+  EndnoteInsertOpSchema,
+  EndnoteSetOptionsOpSchema,
+  NoteConvertOpSchema,
 ]);
 
 /** Parsed layout op. */
@@ -622,6 +824,24 @@ export function layoutOpTargetIds(op: LayoutOp): string[] {
     case "master.override":
     case "page.setSection":
       return [op.pageId];
+    case "anchor.insert":
+    case "xref.insert":
+      return [op.frameId];
+    case "xref.updateAll":
+    case "toc.update":
+    case "toc.setStyle":
+      return [];
+    case "toc.generate":
+    case "index.generate":
+      return op.targetFrameId ? [op.targetFrameId] : [];
+    case "index.addMarker":
+    case "footnote.insert":
+    case "endnote.insert":
+      return [op.frameId];
+    case "footnote.setOptions":
+    case "endnote.setOptions":
+    case "note.convert":
+      return [];
     case "master.detach":
       return [op.pageId];
     case "master.connectPrimaryTextFlow":
@@ -707,6 +927,32 @@ export type MasterApplyOp = z.infer<typeof MasterApplyOpSchema>;
 export type MasterOverrideOp = z.infer<typeof MasterOverrideOpSchema>;
 /** Parsed `page.setSection` op. */
 export type PageSetSectionOp = z.infer<typeof PageSetSectionOpSchema>;
+/** Parsed `anchor.insert` op. */
+export type AnchorInsertOp = z.infer<typeof AnchorInsertOpSchema>;
+/** Parsed `xref.insert` op. */
+export type XrefInsertOp = z.infer<typeof XrefInsertOpSchema>;
+/** Parsed `xref.updateAll` op. */
+export type XrefUpdateAllOp = z.infer<typeof XrefUpdateAllOpSchema>;
+/** Parsed `toc.generate` op. */
+export type TocGenerateOp = z.infer<typeof TocGenerateOpSchema>;
+/** Parsed `toc.update` op. */
+export type TocUpdateOp = z.infer<typeof TocUpdateOpSchema>;
+/** Parsed `toc.setStyle` op. */
+export type TocSetStyleOp = z.infer<typeof TocSetStyleOpSchema>;
+/** Parsed `index.addMarker` op. */
+export type IndexAddMarkerOp = z.infer<typeof IndexAddMarkerOpSchema>;
+/** Parsed `index.generate` op. */
+export type IndexGenerateOp = z.infer<typeof IndexGenerateOpSchema>;
+/** Parsed `footnote.insert` op. */
+export type FootnoteInsertOp = z.infer<typeof FootnoteInsertOpSchema>;
+/** Parsed `footnote.setOptions` op. */
+export type FootnoteSetOptionsOp = z.infer<typeof FootnoteSetOptionsOpSchema>;
+/** Parsed `endnote.insert` op. */
+export type EndnoteInsertOp = z.infer<typeof EndnoteInsertOpSchema>;
+/** Parsed `endnote.setOptions` op. */
+export type EndnoteSetOptionsOp = z.infer<typeof EndnoteSetOptionsOpSchema>;
+/** Parsed `note.convert` op. */
+export type NoteConvertOp = z.infer<typeof NoteConvertOpSchema>;
 
 /** Ops that require explicit human approval regardless of mode (D-8). */
 export const DESTRUCTIVE_OPS = [

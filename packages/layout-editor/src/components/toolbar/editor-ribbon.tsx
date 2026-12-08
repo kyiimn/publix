@@ -14,6 +14,7 @@ import {
   ThreadRibbonGroup,
   ImageStyleRibbonGroup,
   KinsokuRibbonGroup,
+  LongDocRibbonGroup,
   MasterRibbonGroup,
   type RibbonColorOption,
   type RibbonFontOption,
@@ -148,6 +149,20 @@ type EditorRibbonProps = {
   onExitMasterEdit?: () => void;
   /** 정렬·분배 액션 파사드 (useAlignActions). 미지정 시 그룹 미렌더. */
   alignActions?: UseAlignActionsResult;
+  // 장문(목차·각주·미주)
+  onOpenTocDialog?: () => void;
+  onUpdateToc?: () => void;
+  onInsertFootnote?: () => void;
+  onInsertEndnote?: () => void;
+  onOpenFootnoteOptions?: () => void;
+  onOpenEndnoteOptions?: () => void;
+  onConvertFootnotesToEndnotes?: () => void;
+  onConvertEndnotesToFootnotes?: () => void;
+  onOpenCrossRefInsert?: () => void;
+  onUpdateAllCrossRefs?: () => void;
+  onInsertTextAnchor?: () => void;
+  onOpenIndexReference?: () => void;
+  onOpenIndexGenerate?: () => void;
 };
 
 const RIBBON_TABS: ReadonlyArray<{ value: RibbonTab; label: string }> = [
@@ -198,6 +213,19 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
       onDuplicateMaster,
       onExitMasterEdit,
       alignActions,
+      onOpenTocDialog,
+      onUpdateToc,
+      onInsertFootnote,
+      onInsertEndnote,
+      onOpenFootnoteOptions,
+      onOpenEndnoteOptions,
+      onConvertFootnotesToEndnotes,
+      onConvertEndnotesToFootnotes,
+      onOpenCrossRefInsert,
+      onUpdateAllCrossRefs,
+      onInsertTextAnchor,
+      onOpenIndexReference,
+      onOpenIndexGenerate,
     } = props;
 
     const features = useEditorFeatures();
@@ -344,6 +372,22 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
                 textStyleDisabled={textStyle === undefined}
                 isTextEditing={isTextEditing}
                 onInsertTextVariable={onInsertTextVariable}
+              />
+              <LongDocRibbonGroup
+                isTextEditing={isTextEditing}
+                {...(onOpenTocDialog !== undefined && { onOpenTocDialog })}
+                {...(onUpdateToc !== undefined && { onUpdateToc })}
+                {...(onInsertFootnote !== undefined && { onInsertFootnote })}
+                {...(onInsertEndnote !== undefined && { onInsertEndnote })}
+                {...(onOpenFootnoteOptions !== undefined && { onOpenFootnoteOptions })}
+                {...(onOpenEndnoteOptions !== undefined && { onOpenEndnoteOptions })}
+                {...(onConvertFootnotesToEndnotes !== undefined && { onConvertFootnotesToEndnotes })}
+                {...(onConvertEndnotesToFootnotes !== undefined && { onConvertEndnotesToFootnotes })}
+                {...(onOpenCrossRefInsert !== undefined && { onOpenCrossRefInsert })}
+                {...(onUpdateAllCrossRefs !== undefined && { onUpdateAllCrossRefs })}
+                {...(onInsertTextAnchor !== undefined && { onInsertTextAnchor })}
+                {...(onOpenIndexReference !== undefined && { onOpenIndexReference })}
+                {...(onOpenIndexGenerate !== undefined && { onOpenIndexGenerate })}
               />
             </div>
           );

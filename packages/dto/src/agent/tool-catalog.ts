@@ -22,6 +22,20 @@ import {
   MasterReapplyLayoutOpSchema,
   PageSetPropsOpSchema,
   PageSetSectionOpSchema,
+  AnchorInsertOpSchema,
+  XrefInsertParamsBaseSchema,
+  IndexAddMarkerParamsBaseSchema,
+  XrefUpdateAllOpSchema,
+  TocGenerateOpSchema,
+  TocUpdateOpSchema,
+  TocSetStyleOpSchema,
+  IndexAddMarkerOpSchema,
+  IndexGenerateOpSchema,
+  FootnoteInsertOpSchema,
+  FootnoteSetOptionsOpSchema,
+  EndnoteInsertOpSchema,
+  EndnoteSetOptionsOpSchema,
+  NoteConvertOpSchema,
   TableEditOpSchema,
   TableSplitOpSchema,
   TableThreadOpSchema,
@@ -76,7 +90,11 @@ export type EditorFeatureFlag =
   | "crossPageSpan"
   | "bleed"
   | "alignAndDistribute"
-  | "tableAutoGrowAndSplit";
+  | "tableAutoGrowAndSplit"
+  | "crossReferences"
+  | "toc"
+  | "index"
+  | "footnotes";
 
 type BaseToolSpec = {
   name: string;
@@ -206,6 +224,19 @@ export const MasterDetachParamsSchema = MasterDetachOpSchema.omit({ op: true });
 export const MasterReapplyLayoutParamsSchema = MasterReapplyLayoutOpSchema.omit({ op: true });
 export const MasterConnectPrimaryTextFlowParamsSchema = MasterConnectPrimaryTextFlowOpSchema.omit({ op: true });
 export const PageSetSectionParamsSchema = PageSetSectionOpSchema.omit({ op: true });
+export const AnchorInsertParamsSchema = AnchorInsertOpSchema.omit({ op: true });
+export const XrefInsertParamsSchema = XrefInsertParamsBaseSchema;
+export const XrefUpdateAllParamsSchema = XrefUpdateAllOpSchema.omit({ op: true });
+export const TocGenerateParamsSchema = TocGenerateOpSchema.omit({ op: true });
+export const TocUpdateParamsSchema = TocUpdateOpSchema.omit({ op: true });
+export const TocSetStyleParamsSchema = TocSetStyleOpSchema.omit({ op: true });
+export const IndexAddMarkerParamsSchema = IndexAddMarkerParamsBaseSchema;
+export const IndexGenerateParamsSchema = IndexGenerateOpSchema.omit({ op: true });
+export const FootnoteInsertParamsSchema = FootnoteInsertOpSchema.omit({ op: true });
+export const FootnoteSetOptionsParamsSchema = FootnoteSetOptionsOpSchema.omit({ op: true });
+export const EndnoteInsertParamsSchema = EndnoteInsertOpSchema.omit({ op: true });
+export const EndnoteSetOptionsParamsSchema = EndnoteSetOptionsOpSchema.omit({ op: true });
+export const NoteConvertParamsSchema = NoteConvertOpSchema.omit({ op: true });
 
 export const BatchApplyParamsSchema = z.object({
   ops: z.array(LayoutOpSchema).min(1),
@@ -243,7 +274,7 @@ export const StylesListParamsSchema = z.object({
 });
 
 /**
- * Product-neutral editor tools (31 tools: 20 ops + 2 flow + 9 reads).
+ * Product-neutral editor tools (53 tool specs in `EDITOR_TOOL_SPECS`).
  *
  * Consumed directly by the API MCP catalog adapter (with remote envelopes) and
  * by `@publix/layout-editor` WebMCP bridge (in-browser).
@@ -506,6 +537,110 @@ export const EDITOR_TOOL_SPECS: readonly EditorToolSpec[] = [
     op: "page.setSection",
     paramsSchema: PageSetSectionParamsSchema,
     featureGate: "pages",
+  },
+  {
+    name: "layout.anchor.insert",
+    description: "Insert a named text anchor sentinel at an offset in a text frame.",
+    kind: "op",
+    op: "anchor.insert",
+    paramsSchema: AnchorInsertParamsSchema,
+    featureGate: "crossReferences",
+  },
+  {
+    name: "layout.xref.insert",
+    description: "Insert a cross-reference field targeting a paragraph or text anchor.",
+    kind: "op",
+    op: "xref.insert",
+    paramsSchema: XrefInsertParamsSchema,
+    featureGate: "crossReferences",
+  },
+  {
+    name: "layout.xref.updateAll",
+    description: "Re-evaluate and update all cross-references in the document.",
+    kind: "op",
+    op: "xref.updateAll",
+    paramsSchema: XrefUpdateAllParamsSchema,
+    featureGate: "crossReferences",
+  },
+  {
+    name: "layout.toc.generate",
+    description: "Generate or replace a Table of Contents using a configured TOC style.",
+    kind: "op",
+    op: "toc.generate",
+    paramsSchema: TocGenerateParamsSchema,
+    featureGate: "toc",
+  },
+  {
+    name: "layout.toc.update",
+    description: "Recompute and update existing Table of Contents instances in-place.",
+    kind: "op",
+    op: "toc.update",
+    paramsSchema: TocUpdateParamsSchema,
+    featureGate: "toc",
+  },
+  {
+    name: "layout.toc.setStyle",
+    description: "Create or update a Table of Contents style definition.",
+    kind: "op",
+    op: "toc.setStyle",
+    paramsSchema: TocSetStyleParamsSchema,
+    featureGate: "toc",
+  },
+  {
+    name: "layout.index.addMarker",
+    description: "Insert an index marker sentinel for a topic at an offset in a text frame.",
+    kind: "op",
+    op: "index.addMarker",
+    paramsSchema: IndexAddMarkerParamsSchema,
+    featureGate: "index",
+  },
+  {
+    name: "layout.index.generate",
+    description: "Generate or update the document Index story.",
+    kind: "op",
+    op: "index.generate",
+    paramsSchema: IndexGenerateParamsSchema,
+    featureGate: "index",
+  },
+  {
+    name: "layout.footnote.insert",
+    description: "Insert a footnote reference marker and note body at an offset in a text frame.",
+    kind: "op",
+    op: "footnote.insert",
+    paramsSchema: FootnoteInsertParamsSchema,
+    featureGate: "footnotes",
+  },
+  {
+    name: "layout.footnote.setOptions",
+    description: "Configure document-wide footnote numbering and layout options.",
+    kind: "op",
+    op: "footnote.setOptions",
+    paramsSchema: FootnoteSetOptionsParamsSchema,
+    featureGate: "footnotes",
+  },
+  {
+    name: "layout.endnote.insert",
+    description: "Insert an endnote reference marker and note body at an offset in a text frame.",
+    kind: "op",
+    op: "endnote.insert",
+    paramsSchema: EndnoteInsertParamsSchema,
+    featureGate: "footnotes",
+  },
+  {
+    name: "layout.endnote.setOptions",
+    description: "Configure document-wide endnote numbering and scope options.",
+    kind: "op",
+    op: "endnote.setOptions",
+    paramsSchema: EndnoteSetOptionsParamsSchema,
+    featureGate: "footnotes",
+  },
+  {
+    name: "layout.note.convert",
+    description: "Convert all footnotes to endnotes or all endnotes to footnotes.",
+    kind: "op",
+    op: "note.convert",
+    paramsSchema: NoteConvertParamsSchema,
+    featureGate: "footnotes",
   },
 
   // ── Flow control (batch + undo) ───────────────────────────────────────────

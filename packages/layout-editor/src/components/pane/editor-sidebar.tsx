@@ -121,8 +121,14 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
 
   const features = useEditorFeatures();
   const visiblePanels = React.useMemo(
-    () => (features.pages ? panels : panels.filter((panel) => panel.key !== 'page')),
-    [panels, features.pages],
+    () =>
+      panels.filter((panel) => {
+        if (panel.key === 'page' && !features.pages) return false;
+        if (panel.key === 'index' && !features.index) return false;
+        if (panel.key === 'cross-references' && !features.crossReferences) return false;
+        return true;
+      }),
+    [panels, features.pages, features.index, features.crossReferences],
   );
   const panelKeys = React.useMemo(() => visiblePanels.map((panel) => panel.key), [visiblePanels]);
   const defaultTab = initialActiveTab !== undefined && panelKeys.includes(initialActiveTab)

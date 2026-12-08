@@ -8,6 +8,9 @@ import {
   resolvePageEffectiveNumbers,
   resolveEffectiveBleed,
   buildRowTable,
+  evaluateCrossReference,
+  collectTocEntries,
+  resolveStoryCharOffsetPageIndex,
   type DocumentData,
   type PageData,
   type PrintPostData,
@@ -15,7 +18,9 @@ import {
   type Font,
   type CrossPagePrintSnippet,
   type RowPageEntry,
+  type TextInlineData,
 } from 'layout-element/engine';
+import type { PdfLinkAnnotationSpec, PdfOutlineNodeSpec } from './render-pdf.js';
 import type { FontEntry } from './types.js';
 import { collectPageImageNodes } from './inline-images.js';
 
@@ -75,6 +80,8 @@ export type PagePostData = {
 
 export type ExtractPostDataResult = {
   pages: AsyncIterable<PagePostData | ExtractedSpreadRecord>;
+  linkAnnotations?: PdfLinkAnnotationSpec[];
+  outlines?: PdfOutlineNodeSpec[];
 };
 
 /**
@@ -396,9 +403,126 @@ export const extractPostData = async (options: ExtractPostDataOptions): Promise<
       releaseInlinedImageUris(slot);
     }
   }
+const contentHasCrossRef = (content: string | (string | TextInlineData)[] | undefined, xrefId: string): { found: boolean; offset: number } => {
+  if (!Array.isArray(content)) return { found: false, offset: 0 };
+  let offset = 0;
+  for (const item of content) {
+    if (typeof item === 'string') {
+      offset += item.length;
+      continue;
+    }
+    if (item.crossReferenceId === xrefId) {
+      return { found: true, offset };
+    }
+    offset += item.content.length;
+  }
+  return { found: false, offset: 0 };
+};
+
+const extractCrossRefLinkAnnotations = (
+  doc: DocumentData,
+  docEngine: DocumentEngine,
+): PdfLinkAnnotationSpec[] => {
+  const xrefs = doc.crossReferences;
+  if (!xrefs || xrefs.length === 0) return [];
+  const links: PdfLinkAnnotationSpec[] = [];
+
+  const storyByFrameId = new Map<string, NonNullable<DocumentData['stories']>[number]>();
+  for (const s of doc.stories ?? []) {
+    for (const fid of s.textFrameIds ?? []) storyByFrameId.set(fid, s);
+  }
+
+  for (const xref of xrefs) {
+    const ev = evaluateCrossReference(doc, xref, docEngine);
+    if (ev.status === 'unresolved' || !ev.target) continue;
+    const targetPageIndex = ev.target.pageIndex;
+
+    let matched = false;
+    const visitFrames = (frames: readonly { absLeft: number; absTop: number; absWidth: number; absHeight: number; contentElement: unknown; childFrameEngines: readonly unknown[] }[], pageIdx: number): void => {
+      for (const fe of frames) {
+        if (matched) return;
+        const ch = fe.contentElement as { id?: string; textContent?: string | (string | TextInlineData)[] } | null;
+        if (ch && ch.id) {
+          const story = storyByFrameId.get(ch.id);
+          if (story) {
+            const hit = contentHasCrossRef(story.content, xref.id);
+            if (hit.found) {
+              const actualPageIdx = resolveStoryCharOffsetPageIndex(docEngine, story, hit.offset);
+              if (actualPageIdx === pageIdx) {
+                links.push({
+                  sourcePageIndex: pageIdx,
+                  rectMm: { x: fe.absLeft, y: fe.absTop, width: fe.absWidth, height: fe.absHeight },
+                  targetPageIndex,
+                });
+                matched = true;
+                return;
+              }
+            }
+          } else {
+            const hit = contentHasCrossRef(ch.textContent, xref.id);
+            if (hit.found) {
+              links.push({
+                sourcePageIndex: pageIdx,
+                rectMm: { x: fe.absLeft, y: fe.absTop, width: fe.absWidth, height: fe.absHeight },
+                targetPageIndex,
+              });
+              matched = true;
+              return;
+            }
+          }
+        }
+        if (fe.childFrameEngines && fe.childFrameEngines.length > 0) {
+          visitFrames(fe.childFrameEngines as typeof frames, pageIdx);
+        }
+      }
+    };
+
+    for (let pageIdx = 0; pageIdx < docEngine.pageEngines.length; pageIdx++) {
+      visitFrames(docEngine.pageEngines[pageIdx]!.childFrameEngines as never, pageIdx);
+      if (matched) break;
+    }
+  }
+  return links;
+};
+
+const extractTocPdfOutlines = (
+  doc: DocumentData,
+  docEngine: DocumentEngine,
+): PdfOutlineNodeSpec[] => {
+  const instances = doc.tocInstances;
+  if (!instances || instances.length === 0) return [];
+  const outlines: PdfOutlineNodeSpec[] = [];
+
+  for (const inst of instances) {
+    const style = doc.tocStyles?.find((s) => s.id === inst.tocStyleId);
+    if (!style || style.createPdfBookmarks !== true) continue;
+    const entries = collectTocEntries(doc, style, docEngine);
+    const stack: { level: number; node: PdfOutlineNodeSpec }[] = [];
+
+    for (const entry of entries) {
+      const node: PdfOutlineNodeSpec = { title: entry.text, pageIndex: entry.pageIndex };
+      while (stack.length > 0 && stack[stack.length - 1]!.level >= entry.level) {
+        stack.pop();
+      }
+      if (stack.length === 0) {
+        outlines.push(node);
+      } else {
+        const parent = stack[stack.length - 1]!.node;
+        if (!parent.children) parent.children = [];
+        parent.children.push(node);
+      }
+      stack.push({ level: entry.level, node });
+    }
+  }
+  return outlines;
+};
+
   // ④ 스레드 분배가 프레임 엔진에 남긴 pending 변경을 커밋한다 —
   //    printPostData는 dirty 상태에서 DirtyPendingError를 throw한다.
   docEngine.ensureCommitted();
+
+  const linkAnnotations = extractCrossRefLinkAnnotations(doc, docEngine);
+  const outlines = extractTocPdfOutlines(doc, docEngine);
 
   // ④′ 걸침 프레임 인쇄 스니펫을 1회 추출한다(§12) — 소유 면 엔진이 스트리밍
   //    중 GC된 뒤에도 대상 면에서 그릴 수 있도록 아이템·배치를 미리 확정한다.
@@ -435,7 +559,42 @@ export const extractPostData = async (options: ExtractPostDataOptions): Promise<
   const mode = doc.outputMode ?? 'pages';
   logger.log('printPostData stream ready', { pageCount: builtPages.length, mode });
   if (mode === 'spreads') {
-    return { pages: createSpreadStream(builtPages, rawSnippets, doc) };
+    const rowTable = buildRowTable(
+      {
+        width: doc.width,
+        height: doc.height,
+        ...(doc.spreadPages !== undefined && { spread: doc.spreadPages }),
+        ...(doc.pageStart !== undefined && { pageStart: doc.pageStart }),
+      },
+      doc.pages ?? [],
+    );
+    const pageToSpread = new Map<number, { rowIdx: number; originXMm: number }>();
+    for (const entry of rowTable.values()) {
+      pageToSpread.set(entry.pageIndex, { rowIdx: entry.row, originXMm: entry.leftMm });
+    }
+    const spreadLinks: PdfLinkAnnotationSpec[] = [];
+    for (const l of linkAnnotations) {
+      const src = pageToSpread.get(l.sourcePageIndex);
+      const dst = pageToSpread.get(l.targetPageIndex);
+      if (!src || !dst) continue;
+      spreadLinks.push({
+        sourcePageIndex: src.rowIdx,
+        targetPageIndex: dst.rowIdx,
+        rectMm: { ...l.rectMm, x: l.rectMm.x + src.originXMm },
+      });
+    }
+    const mapOutlinesToSpread = (nodes: PdfOutlineNodeSpec[]): PdfOutlineNodeSpec[] =>
+      nodes.map((n) => ({
+        ...n,
+        pageIndex: pageToSpread.get(n.pageIndex)?.rowIdx ?? n.pageIndex,
+        ...(n.children !== undefined && { children: mapOutlinesToSpread(n.children) }),
+      }));
+    const spreadOutlines = mapOutlinesToSpread(outlines);
+    return {
+      pages: createSpreadStream(builtPages, rawSnippets, doc),
+      ...(spreadLinks.length > 0 && { linkAnnotations: spreadLinks }),
+      ...(spreadOutlines.length > 0 && { outlines: spreadOutlines }),
+    };
   }
   const pageNumbers = resolvePageEffectiveNumbers(
     builtPages.map((built) => ({
@@ -443,5 +602,9 @@ export const extractPostData = async (options: ExtractPostDataOptions): Promise<
       ...(built.page.pageNumber !== undefined && { pageNumber: built.page.pageNumber }),
     })),
   );
-  return { pages: createPageStream(builtPages, snippetsByPage, pageNumbers) };
+  return {
+    pages: createPageStream(builtPages, snippetsByPage, pageNumbers),
+    ...(linkAnnotations.length > 0 && { linkAnnotations }),
+    ...(outlines.length > 0 && { outlines }),
+  };
 };
