@@ -13,6 +13,7 @@ import {
   type TableCellSelection,
   type TableCellData,
   type TableRowData,
+  type TableRowHeightMode,
   type TextInlineData,
 } from "layout-element";
 import {
@@ -678,7 +679,16 @@ function buildRowspanCoverage(
  * @param index - Insert position (validated in `[0, rows.length]` by the caller).
  * @param count - Number of rows to insert.
  * @param height - Height for each inserted row.
+ * @param templateHeightMode - Template row's `heightMode` to inherit.
+ * @param templateMaxHeight - Template row's `maxHeight` to inherit (when > 0).
  * @returns The new row data (input rows are not mutated).
+ *
+ * Inserted rows take the template row's layout attributes the same way the
+ * engine's `TableStructureEditor._cloneRow` does: the template row is the row
+ * above the insertion point (the focused-row anchor of "insert row below"),
+ * falling back to the pushed-down row when inserting at the very top, so an
+ * auto-grow (`heightMode: 'at-least'`) table stays uniformly auto-grow under
+ * agent edits (InDesign: inserted rows take the adjacent row's height mode).
  */
 function insertTableRows(
   rows: readonly TableRowData[],
@@ -686,6 +696,8 @@ function insertTableRows(
   index: number,
   count: number,
   height: number,
+  templateHeightMode?: TableRowHeightMode,
+  templateMaxHeight?: number,
 ): TableRowData[] {
   const covered = buildRowspanCoverage(rows, colCount);
   const newRows = cloneRows(rows);
@@ -698,7 +710,13 @@ function insertTableRows(
       if (insertOccupied[col] === true) continue;
       children.push(createEmptyCell());
     }
-    inserted.push({ type: "tr", height, children });
+    inserted.push({
+      type: "tr",
+      height,
+      children,
+      ...(templateHeightMode === "at-least" && { heightMode: "at-least" as const }),
+      ...(templateMaxHeight !== undefined && templateMaxHeight > 0 && { maxHeight: templateMaxHeight }),
+    });
   }
   newRows.splice(index, 0, ...inserted);
   for (let r = 0; r < index; r += 1) {
@@ -2536,8 +2554,9 @@ export const applyLayoutOps = (
               let nextWidths: number[] = widths;
 
               if (plan.kind === "row.insert") {
-                const templateHeight = plan.height ?? rows[0]?.height ?? 10;
-                nextRows = insertTableRows(rows, colCount, plan.index, plan.count, templateHeight);
+                const templateRow = rows[plan.index - 1] ?? rows[plan.index];
+                const templateHeight = plan.height ?? templateRow?.height ?? 10;
+                nextRows = insertTableRows(rows, colCount, plan.index, plan.count, templateHeight, templateRow?.heightMode, templateRow?.maxHeight);
                 for (let i = 0; i < plan.count; i += 1) {
                   inverseOps.unshift({
                     op: "table.edit",

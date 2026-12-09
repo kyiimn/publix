@@ -182,6 +182,58 @@ const compositeTableData = (): TableData => ({
   ],
 });
 
+/** A 2x2 table whose every row is auto-grow (`heightMode: 'at-least'`). */
+const atLeastTableData = (): TableData => ({
+  type: "table",
+  id: "table-1",
+  colWidths: [20, 20],
+  children: [
+    {
+      type: "tr",
+      id: "r0",
+      height: 10,
+      heightMode: "at-least",
+      children: [
+        { type: "td", id: "c00", children: [cellFrame()] },
+        { type: "td", id: "c01", children: [cellFrame()] },
+      ],
+    },
+    {
+      type: "tr",
+      id: "r1",
+      height: 10,
+      heightMode: "at-least",
+      children: [
+        { type: "td", id: "c10", children: [cellFrame()] },
+        { type: "td", id: "c11", children: [cellFrame()] },
+      ],
+    },
+  ],
+});
+
+/** A single-column table with heterogeneous row modes: r0 fixed-height, r1 auto-grow with a max cap. */
+const mixedHeightTableData = (): TableData => ({
+  type: "table",
+  id: "table-1",
+  colWidths: [20],
+  children: [
+    {
+      type: "tr",
+      id: "r0",
+      height: 8,
+      children: [{ type: "td", id: "c0", children: [cellFrame()] }],
+    },
+    {
+      type: "tr",
+      id: "r1",
+      height: 14,
+      heightMode: "at-least",
+      maxHeight: 20,
+      children: [{ type: "td", id: "c1", children: [cellFrame()] }],
+    },
+  ],
+});
+
 /**
  * Builds a detached document containing a single table, with an EditManager
  * bound to an empty page. Structural edits resolve the table by id and rewrite
@@ -512,6 +564,84 @@ describe("applyLayoutOps table structural edits", () => {
     expect(rows[0]?.children[0]?.rowspan).toBe(3);
     // the inserted row places an empty cell only in the uncovered column
     expect(rows[1]?.children.length).toBe(1);
+  });
+
+  it("row.insert inherits the template row's at-least height mode (explicit height applied as min)", () => {
+    const { deps, table } = buildTableDeps(atLeastTableData());
+    const outcome = applyLayoutOps(
+      deps,
+      [{ op: "table.edit", id: "table-1", edit: { kind: "row.insert", index: 1, height: 12 } }],
+      "test",
+      "ag_test",
+    );
+
+    expect(outcome.ok).toBe(true);
+    const rows = table.rows;
+    expect(rows.length).toBe(3);
+    expect(rows[0]?.heightMode).toBe("at-least");
+    const inserted = rows[1];
+    expect(inserted?.height).toBe(12);
+    expect(inserted?.heightMode).toBe("at-least");
+    expect(rows[2]?.heightMode).toBe("at-least");
+  });
+
+  it("row.insert inherits height, mode and cap from the row above the insertion point", () => {
+    const { deps, table } = buildTableDeps(mixedHeightTableData());
+    const outcome = applyLayoutOps(
+      deps,
+      [{ op: "table.edit", id: "table-1", edit: { kind: "row.insert", index: 2 } }],
+      "test",
+      "ag_test",
+    );
+
+    expect(outcome.ok).toBe(true);
+    const rows = table.rows;
+    expect(rows.length).toBe(3);
+    const inserted = rows[2];
+    expect(inserted?.height).toBe(14);
+    expect(inserted?.heightMode).toBe("at-least");
+    expect(inserted?.maxHeight).toBe(20);
+    // the first row's fixed-height attributes are not the template
+    expect("heightMode" in rows[0]!).toBe(false);
+    expect("maxHeight" in rows[0]!).toBe(false);
+  });
+
+  it("row.insert at the top falls back to the pushed-down row as the template", () => {
+    const { deps, table } = buildTableDeps(mixedHeightTableData());
+    const outcome = applyLayoutOps(
+      deps,
+      [{ op: "table.edit", id: "table-1", edit: { kind: "row.insert", index: 0 } }],
+      "test",
+      "ag_test",
+    );
+
+    expect(outcome.ok).toBe(true);
+    const rows = table.rows;
+    expect(rows.length).toBe(3);
+    const inserted = rows[0];
+    expect(inserted?.height).toBe(8);
+    expect("heightMode" in inserted!).toBe(false);
+    expect("maxHeight" in inserted!).toBe(false);
+    // original rows keep their modes
+    expect("heightMode" in rows[1]!).toBe(false);
+    expect(rows[2]?.heightMode).toBe("at-least");
+  });
+
+  it("row.insert keeps fixed-height rows without a heightMode key", () => {
+    const { deps, table } = buildTableDeps(rowspanTableData());
+    const outcome = applyLayoutOps(
+      deps,
+      [{ op: "table.edit", id: "table-1", edit: { kind: "row.insert", index: 1 } }],
+      "test",
+      "ag_test",
+    );
+
+    expect(outcome.ok).toBe(true);
+    const rows = table.rows;
+    expect(rows.length).toBe(3);
+    for (const row of rows) {
+      expect("heightMode" in row).toBe(false);
+    }
   });
 
   it("column.insert places empty cells without corrupting the rowspan cell", () => {
