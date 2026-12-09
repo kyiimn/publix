@@ -31,7 +31,7 @@ export type LayoutEditorFeatures = {
   lists?: boolean;
   /** 문서 전체 찾기/바꾸기(Ctrl/Cmd+F) 다이얼로그·리본 진입점·단축키. */
   findReplace?: boolean;
-  /** 표 행 높이 자동 확장(At Least) 및 다중 페이지 표 분할 UI. */
+  /** 표 행 높이 자동 확장(At Least) 및 다중 페이지 표 분할 UI. `true`면 새 표 생성 시 모든 행이 `heightMode: 'at-least'`(자동 확장) 기본. */
   tableAutoGrowAndSplit?: boolean;
   /** 자동 목차(TOC) 생성·스타일 편집 UI */
   toc?: boolean;
@@ -89,7 +89,7 @@ export const resolveFeatures = (features?: LayoutEditorFeatures): Required<Layou
 | `index` | 색인 패널(`IndexPane`)·마커/생성 다이얼로그·`index.*` op | `features.index === false`이면 사이드바 '색인' 패널·다이얼로그 비노출 |
 | `crossReferences` | 상호 참조 패널(`CrossReferencesPane`)·삽입/형식 다이얼로그·`xref.*` op | `features.crossReferences === false`이면 사이드바 '상호 참조' 패널·다이얼로그 비노출 |
 | `findReplace` | `Ctrl/Cmd+F` 단축키·홈 리본 '찾기/바꾸기' 버튼·다이얼로그 | `features.findReplace === false`(또는 뷰어 모드)이면 단축키·리본 진입점·다이얼로그 전부 비노출. 게이팅은 `findReplaceEnabled = resolveFeatures().findReplace && !isViewer` 단일 조건으로 묶여 단축키(`onOpenFindReplace`)·리본(`onFindReplace`)·다이얼로그 렌더가 함께 꺼진다 |
-| `tableAutoGrowAndSplit` | 표 리본의 자동 확장(`At Least`)·최소/최대 높이·반복 머리글/바닥글·유지/분할시작·표 자동 분할 버튼 | `features.tableAutoGrowAndSplit === false`이면 표 리본의 DTP 자동 확장·분할 컨트롤만 비노출. 엔진(`heightMode`, `tableStories`) 데이터 해석은 항상 유지 |
+| `tableAutoGrowAndSplit` | 표 리본의 자동 확장(`At Least`)·최소/최대 높이·반복 머리글/바닥글·유지/분할시작·표 자동 분할 버튼 + 새 표 생성 기본값(`resolveEditState` → `insertMode.tableHeightMode`) | `features.tableAutoGrowAndSplit === false`이면 표 리본의 DTP 자동 확장·분할 컨트롤만 비노출(생성 기본값도 고정 유지). `true`면 새 표 생성 시 모든 행이 `heightMode: 'at-least'` 기본(인디자인 "최소/At Least" 기본값과 동일). 행 삽입(에이전트 세션 `row.insert` 포함)은 삽입 지점 인접 템플릿 행의 `heightMode`·`maxHeight`를 상속해 표가 균일하게 유지된다 — 엔진 UI 경로(`TableStructureEditor._cloneRow`)와 동일하며 상속은 플래그와 무관. 엔진(`heightMode`, `tableStories`) 데이터 해석은 항상 유지되므로 기록된 `at-least` 행은 플래그와 무관하게 확장한다 |
 
 **전수 원칙**: 기능 OFF는 "진입점 비노출"로 충분하다(내부 함수·다이얼로그 코드는 잔류).
 단 `bleed`는 **엔진 플래그가 아니라 문서 데이터**다(`crossPageSpan`과 다름) — OFF는 편집
