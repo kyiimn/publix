@@ -7,6 +7,7 @@ import {
   INLINE_MARKER_SENTINEL,
   PageEngine,
   type DocumentData,
+  type TableData,
 } from 'layout-element/react';
 import { runPreflight } from '../preflight-runner';
 
@@ -325,5 +326,88 @@ describe('long-document preflight rules', () => {
     const carryIssue = report2.issues.find((i) => i.id.startsWith('footnote-overset:carry:'));
     expect(carryIssue).toBeDefined();
     expect(carryIssue?.frameId).toBe('f-short');
+  });
+
+  it('detects stream carryOverUnplaced for a table story split residue with a placed block (NF3)', () => {
+    const tallNote = Array.from({ length: 10 }, (_, i) => (i === 0 ? '각주 줄' : `\n각주 줄 ${i + 1}`));
+    const tableData: TableData = {
+      type: 'table',
+      id: 'tbl-stream',
+      colWidths: [40, 40],
+      children: [
+        {
+          type: 'tr',
+          id: 'tr-stream',
+          height: 4,
+          children: [
+            {
+              type: 'td',
+              id: 'td-stream-1',
+              children: [
+                {
+                  type: 'frame',
+                  id: 'cf-stream-1',
+                  position: 'static',
+                  left: 0,
+                  top: 0,
+                  width: 1,
+                  height: 1,
+                  children: {
+                    type: 'text-frame',
+                    id: 'tf-stream-1',
+                    content: ['본문 ', { content: '1', footnoteId: 'fn-tall' }],
+                    column: 1,
+                    gap: 0,
+                  },
+                },
+              ],
+            },
+            { type: 'td', id: 'td-stream-2', children: [] },
+          ],
+        },
+      ],
+    };
+    const doc: DocumentData = {
+      width: 100,
+      height: 150,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: { lineGap: 1.25 },
+      textStyle: { fontSize: 4 },
+      footnotes: [{ id: 'fn-tall', content: tallNote }],
+      footnoteOptions: { ...DEFAULT_FOOTNOTE_OPTIONS, allowSplitFootnotes: true },
+      pages: [
+        {
+          id: 'p1',
+          pageNumber: 1,
+          width: 100,
+          height: 150,
+          columns: 1,
+          gap: 0,
+          paragraphStyle: { lineGap: 1.25 },
+          textStyle: { fontSize: 4 },
+          children: [
+            {
+              type: 'frame',
+              id: 'f-tbl-stream',
+              position: 'absolute',
+              left: 10,
+              top: 10,
+              width: 80,
+              height: 24,
+              children: tableData,
+            },
+          ],
+        },
+      ],
+      tableStories: [{ id: 'ts-stream', frameIds: ['f-tbl-stream'], table: tableData }],
+    };
+
+    const report = runPreflight(doc);
+    const streamCarry = report.issues.find((i) => i.id.startsWith('footnote-overset:stream-carry'));
+    // 분할 정반 블록이 조각 프레임에 남아 있어도 잔여가 마지막 조각 이후 회수되지
+    // 못하면 경고한다(placement 억제 금지 — 텍스트 프레임 carry 의미론과 정합).
+    expect(streamCarry).toBeDefined();
+    expect(streamCarry?.frameId).toBe('f-tbl-stream');
   });
 });

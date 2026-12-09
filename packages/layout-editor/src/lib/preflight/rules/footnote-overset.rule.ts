@@ -1,4 +1,4 @@
-import { computeDocumentNoteNumbers, type DocumentData, TextFrameEngine } from 'layout-element/react';
+import { computeDocumentNoteNumbers, type DocumentData, TableEngine, TextFrameEngine } from 'layout-element/react';
 import type {
   PreflightEvaluationContext,
   PreflightIssue,
@@ -74,6 +74,48 @@ export const footnoteOversetRule: PreflightRuleDefinition = {
             frameId,
             pageId: entry.pageId || null,
             pageNumber: entry.pageNumber,
+          });
+        }
+      }
+    }
+
+    // 표 스토리 조각 프레임 하단 각주 스트림(플랜 rev2 NF3/WU-F8).
+    // 조각 프레임의 `TableEngine.tableFootnoteArea` 블록은 배치 각주로 수집하고,
+    // `TableFragmentPartition.carryOverUnplaced`(잔여 미회수)는 "분할 잔여 미회수"
+    // 로 검출한다 — 셀 밴드 모델과 동일한 검출 표면을 스트림 소유권으로 유지한다.
+    // 배치 블록(분할 정반)이 있어도 잔여는 체인 어디에도 회수되지 않으므로 placement로
+    // 억제하지 않는다 — 텍스트 프레임 경로(블록 + 체인 끝 carryOverOut)와 동일 의미론.
+    const pageByFrameId = new Map<string, { pageId: string | null; pageNumber: number | null }>();
+    for (const entry of ctx.frames) {
+      const id = entry.frameData.id;
+      if (id === null || id === undefined || id === '') continue;
+      pageByFrameId.set(id, { pageId: entry.pageId || null, pageNumber: entry.pageNumber });
+    }
+    for (const entry of ctx.frames) {
+      const ch = entry.frameEngine.contentElement;
+      if (!(ch instanceof TableEngine)) continue;
+      for (const blk of ch.tableFootnoteArea?.result.blocks ?? []) {
+        placeableFootnoteIds.add(blk.footnoteId);
+      }
+    }
+    for (const result of ctx.documentEngine.tableStoryResults ?? []) {
+      for (const fragment of result.fragments) {
+        // WU-F8 다중 carry — 잔여 미회수는 noteId 목록으로 노출된다.
+        for (const unplacedId of fragment.carryOverUnplaced?.footnoteIds ?? []) {
+          if (!definedFootnoteIds.has(unplacedId)) continue;
+          const frameId = result.frameIds[fragment.frameIndex] ?? null;
+          const page = frameId !== null ? pageByFrameId.get(frameId) : undefined;
+          issues.push({
+            id: `footnote-overset:stream-carry:${result.storyId ?? frameId ?? unplacedId}:${unplacedId}`,
+            ruleId: 'footnote-overset',
+            category: 'document-reference',
+            severity: 'warning',
+            title: '각주 오버셋',
+            message: `표 스토리에서 분할된 각주(${unplacedId})의 잔여 본문이 어느 조각 프레임에도 배치되지 않았습니다.`,
+            pageId: page?.pageId ?? null,
+            pageNumber: page?.pageNumber ?? null,
+            frameId,
+            selectableFrameId: frameId,
           });
         }
       }

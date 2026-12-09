@@ -5,6 +5,7 @@ import zlib from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream } from 'pdf-lib';
 import { type DocumentData } from 'layout-element/engine';
+import type { FrameData, TableData } from 'layout-element';
 import { extractPostData, type ExtractPostDataOptions, type PagePostData } from './extract-post-data.js';
 import { renderPdf } from './render-pdf.js';
 
@@ -276,6 +277,122 @@ describe('footnote-pdf', () => {
     expect(fnRuleX).toBeGreaterThan(10 - 1e-6);
     expect(fnRuleY).toBeGreaterThan(10 - 1e-6);
     expect(fnGlyphTexts).toContain('엔진 기반 각주 본문');
+  });
+  it('extractPostData renders a table story fragment footnote stream as a fn-stream text-frame entry (rule + chars)', async () => {
+    const tableWithNote: TableData = {
+      type: 'table',
+      id: 'tbl-stream',
+      colWidths: [40, 40],
+      children: [
+        {
+          type: 'tr',
+          id: 'tr-stream',
+          height: 6,
+          heightMode: 'at-least',
+          children: [
+            {
+              type: 'td',
+              id: 'td-stream-1',
+              children: [
+                {
+                  type: 'frame',
+                  id: 'cf-stream-1',
+                  position: 'static',
+                  left: 0,
+                  top: 0,
+                  width: 1,
+                  height: 1,
+                  children: {
+                    type: 'text-frame',
+                    id: 'tf-stream-1',
+                    content: ['본문 ', { content: '1', footnoteId: 'fn-stream-note' }],
+                    column: 1,
+                    gap: 0,
+                  },
+                },
+              ],
+            },
+            { type: 'td', id: 'td-stream-2', children: [] },
+          ],
+        },
+      ],
+    };
+    const makeDoc = (withNote: boolean): DocumentData => ({
+      id: 'doc-fn-stream',
+      width: 100,
+      height: 150,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: { lineGap: 1.25 },
+      textStyle: { fontFamily: 'Myoungjo', fontSize: 4 },
+      pages: [1, 2].map((i) => ({
+        id: `p${i}`,
+        pageNumber: i,
+        width: 100,
+        height: 150,
+        columns: 1,
+        gap: 0,
+        paragraphStyle: { lineGap: 1.25 },
+        textStyle: { fontFamily: 'Myoungjo', fontSize: 4 },
+        children: [
+          {
+            type: 'frame',
+            id: `f-tbl-stream-${i}`,
+            position: 'absolute',
+            left: 10,
+            top: 10,
+            width: 80,
+            height: 40,
+            children: i === 1 ? tableWithNote : ([] as FrameData[]),
+          },
+        ],
+      })),
+      tableStories: [{ id: 'ts-stream', frameIds: ['f-tbl-stream-1', 'f-tbl-stream-2'], table: tableWithNote }],
+      ...(withNote && {
+        footnotes: [{ id: 'fn-stream-note', content: ['각주 스트림 본문'] }],
+        footnoteOptions: {
+          numberingStyle: 'arabic',
+          startAt: 1,
+          restartEvery: 'none',
+          showPrefixSuffixIn: 'none',
+          referencePosition: 'superscript',
+          separator: '\t',
+          spanFootnotesAcrossColumns: true,
+          minGapBeforeFirstFootnoteMm: 2,
+          spaceBetweenFootnotesMm: 1,
+          placeEndOfStoryAtBottom: false,
+          allowSplitFootnotes: true,
+          ruleAbove: { enabled: true, weightMm: 0.25, style: 'solid', color: 'black', widthMm: 30, leftIndentMm: 0, offsetMm: 1 },
+          continuationRuleAbove: { enabled: true, weightMm: 0.25, style: 'solid', color: 'black', widthMm: 60, leftIndentMm: 0, offsetMm: 1 },
+        },
+      }),
+    } as DocumentData);
+
+    const extractStreamEntry = async (doc: DocumentData) => {
+      const extracted = await extractPostData({
+        documentData: doc,
+        fonts: [FONT_ENTRY],
+        colorSet: { K100: { c: 0, m: 0, y: 0, k: 255 } },
+      });
+      for await (const page of extracted.pages) {
+        if ('kind' in page) continue;
+        for (const item of page.postData) {
+          if (!(item.data.type === 'text-frame' && item.data.id?.startsWith('fn-stream-'))) continue;
+          return item;
+        }
+      }
+      return undefined;
+    };
+
+    const streamEntry = await extractStreamEntry(makeDoc(true));
+    expect(streamEntry).toBeDefined();
+    expect(streamEntry?.footnoteRules?.length).toBe(1);
+    const streamChars = (streamEntry?.chars ?? []).map((c) => c.char).join('');
+    expect(streamChars).toContain('각주 스트림 본문');
+
+    // 각주가 없는 동일 문서(G4) — 스트림 엔트리는 방출되지 않는다(omit-when-empty).
+    const plainEntry = await extractStreamEntry(makeDoc(false));
+    expect(plainEntry).toBeUndefined();
   });
   it('extractPostData keeps a feature-free CTS document identity-clean (no new keys)', async () => {
     const plainDoc: DocumentData = {
