@@ -7,6 +7,7 @@ import {
   LayoutPageElement,
   LayoutTableElement,
   LayoutTextFrameElement,
+  NORMAL_TAB_CHAR,
   type DocumentData,
   type FrameData,
   type LockupData,
@@ -2926,7 +2927,7 @@ describe("long-document ops & undo/redo", () => {
       );
       expect(rFnOpt2.ok).toBe(true);
       if (!rFnOpt2.ok) throw new Error("unreachable");
-      expect(rFnOpt2.result.inverseOps).toEqual([{ op: "footnote.setOptions", numberingStyle: "arabic", separator: "\t" }]);
+      expect(rFnOpt2.result.inverseOps).toEqual([{ op: "footnote.setOptions", numberingStyle: "arabic", separator: NORMAL_TAB_CHAR }]);
 
       // endnote.setOptions touching a key without prior/default/unset channel → explicit unset-gap warning.
       const rEnOpt = applyLayoutOps(

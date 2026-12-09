@@ -15,6 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@publix/ui';
+import { NORMAL_TAB_CHAR } from 'layout-element/react';
 import type {
   DocumentData,
   TocEntryMapping,
@@ -37,8 +38,8 @@ const PAGE_NUMBER_POSITION_ITEMS: readonly { value: TocPageNumberPosition; label
   { value: 'none', label: '번호 없음' },
 ];
 
-const encodeSep = (s: string): string => s.replace(/\t/g, '\\t');
-const decodeSep = (s: string): string => s.replace(/\\t/g, '\t');
+const encodeSep = (s: string): string => s.replace(/\t/g, '\\t').replaceAll(NORMAL_TAB_CHAR, '\\t');
+const decodeSep = (s: string): string => s.replace(/\\t/g, NORMAL_TAB_CHAR);
 
 type DraftTocEntry = TocEntryMapping & { _key: string };
 
@@ -108,7 +109,7 @@ export const TocStyleDialog: React.FC<TocStyleDialogProps> = ({
         sourceStyleName: first,
         level: Math.min(9, prev.length + 1),
         pageNumberPosition: 'after',
-        betweenEntryAndNumber: '\t',
+        betweenEntryAndNumber: NORMAL_TAB_CHAR,
       },
     ]);
   };
@@ -273,7 +274,7 @@ export const TocStyleDialog: React.FC<TocStyleDialogProps> = ({
                     </Select>
 
                     <Input
-                      value={encodeSep(entry.betweenEntryAndNumber ?? '\t')}
+                      value={encodeSep(entry.betweenEntryAndNumber ?? NORMAL_TAB_CHAR)}
                       placeholder="\\t"
                       title="항목과 페이지 번호 사이 구분자 (\\t = 탭)"
                       onChange={(e) => {

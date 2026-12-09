@@ -16,6 +16,7 @@ import {
 } from '@publix/ui';
 import {
   DEFAULT_ENDNOTE_OPTIONS,
+  NORMAL_TAB_CHAR,
   type DocumentData,
   type EndnoteOptions,
   type EndnoteRestartEvery,
@@ -69,8 +70,8 @@ const PREFIX_SUFFIX_SCOPES: readonly { value: NotePrefixSuffixScope; label: stri
   { value: 'both', label: '모두(참조 + 본문)' },
 ];
 
-const encodeSep = (s: string): string => s.replace(/\t/g, '\\t');
-const decodeSep = (s: string): string => s.replace(/\\t/g, '\t');
+const encodeSep = (s: string): string => s.replace(/\t/g, '\\t').replaceAll(NORMAL_TAB_CHAR, '\\t');
+const decodeSep = (s: string): string => s.replace(/\\t/g, NORMAL_TAB_CHAR);
 
 export const EndnoteOptionsDialog: React.FC<EndnoteOptionsDialogProps> = ({
   open,
@@ -310,7 +311,7 @@ export const EndnoteOptionsDialog: React.FC<EndnoteOptionsDialogProps> = ({
               <Input
                 value={separator}
                 onChange={(e) => setSeparator(e.target.value)}
-                placeholder="\t"
+                placeholder="\\t"
                 className="h-8 text-xs"
               />
             </div>
