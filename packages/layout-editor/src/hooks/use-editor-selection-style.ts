@@ -299,9 +299,12 @@ export const useEditorSelectionStyle = ({
         setSelectionCharacterStyleNameMixed(style.characterStyleNameMixed ?? false);
         setSelectionCharacterStyleNameOverride(style.characterStyleNameOverride ?? false);
       }
-      const sel = manager.selection;
-      const norm = sel?.normalized();
-      setHasTextSelection(norm !== undefined && norm.start.textOffset < norm.end.textOffset);
+      const noteSel = manager.focusedNote?.selection;
+      const bodyNorm = noteSel === undefined || noteSel === null ? manager.selection?.normalized() : undefined;
+      const hasSelection = noteSel !== null && noteSel !== undefined
+        ? noteSel.start < noteSel.end
+        : bodyNorm !== undefined && bodyNorm.start.textOffset < bodyNorm.end.textOffset;
+      setHasTextSelection(hasSelection);
     };
 
     const handleStyleChange = (event: EditManagerEvent): void => {
@@ -319,8 +322,7 @@ export const useEditorSelectionStyle = ({
 
     const handleCursorMove = (): void => {
       if (!manager.focusedController) return;
-      const sel = manager.selection;
-      const norm = sel?.normalized();
+      const norm = manager.selection?.normalized();
       setHasTextSelection(norm !== undefined && norm.start.textOffset < norm.end.textOffset);
       const cur = manager.currentStyle;
       if (cur && manager.pendingNextStyle === undefined) {
@@ -334,6 +336,12 @@ export const useEditorSelectionStyle = ({
         const cur = manager.currentStyle;
         if (cur) syncFromCurrentStyle(cur);
         else recomputeStyleName([focused]);
+        return;
+      }
+      if (manager.focusedNote !== null) {
+        // note 편집 포커스 — 노트 커서 표면 스타일을 툴바에 채택한다
+        const cur = manager.currentStyle;
+        if (cur) syncFromCurrentStyle(cur);
         return;
       }
       setSelectionCharacterStyleName(undefined);
@@ -354,13 +362,25 @@ export const useEditorSelectionStyle = ({
       }
     };
 
+    const handleNoteFocusChange = (event: EditManagerEvent): void => {
+      if (event.noteFocusDetail?.footnoteId === null) {
+        // note 편집 종료 — 본문 포커스 없음 경로와 동일 정리
+        handleFocusChange();
+        return;
+      }
+      const cur = manager.currentStyle;
+      if (cur) syncFromCurrentStyle(cur);
+    };
+
     manager.addEventListener('styleChange', handleStyleChange);
     manager.addEventListener('cursorMove', handleCursorMove);
     manager.addEventListener('focusChange', handleFocusChange);
+    manager.addEventListener('noteFocusChange', handleNoteFocusChange);
     return () => {
       manager.removeEventListener('styleChange', handleStyleChange);
       manager.removeEventListener('cursorMove', handleCursorMove);
       manager.removeEventListener('focusChange', handleFocusChange);
+      manager.removeEventListener('noteFocusChange', handleNoteFocusChange);
     };
   }, [editManagerRef, recomputeStyleName]);
 

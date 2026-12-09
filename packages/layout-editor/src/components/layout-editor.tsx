@@ -733,6 +733,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const [defineListsDialogOpen, setDefineListsDialogOpen] = React.useState(false);
   const [tocDialogOpen, setTocDialogOpen] = React.useState(false);
   const [editingFootnoteId, setEditingFootnoteId] = React.useState<string | null>(null);
+  const [editingNoteKind, setEditingNoteKind] = React.useState<'footnote' | 'endnote'>('footnote');
   const [footnoteOptionsDialogOpen, setFootnoteOptionsDialogOpen] = React.useState(false);
   const [endnoteOptionsDialogOpen, setEndnoteOptionsDialogOpen] = React.useState(false);
   const [crossRefInsertDialogOpen, setCrossRefInsertDialogOpen] = React.useState(false);
@@ -2778,7 +2779,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
 
     const handleFootnoteClick = (ev: Event): void => {
       const detail = (ev as CustomEvent<{ footnoteId?: string }>).detail;
-      if (detail?.footnoteId) setEditingFootnoteId(detail.footnoteId);
+      if (detail?.footnoteId) {
+        // 각주 블록은 이 이벤트로만 도달 — 편집 모드는 요소가 세션을 열어 이벤트를 발행하지 않는다
+        setEditingNoteKind('footnote');
+        setEditingFootnoteId(detail.footnoteId);
+      }
     };
     const hostEl = layoutPageRef.current;
     hostEl?.addEventListener('footnote-click', handleFootnoteClick);
@@ -3729,9 +3734,19 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 onUpdateToc={() => { editManagerRef.current?.updateToc(); }}
                 onInsertFootnote={() => {
                   const created = editManagerRef.current?.insertFootnote('');
-                  if (created) setEditingFootnoteId(created.id);
+                  if (created) {
+                    // 각주 삽입 진입 — stale endnote kind로 다이얼로그가 열리는 것을 막는다
+                    setEditingNoteKind('footnote');
+                    setEditingFootnoteId(created.id);
+                  }
                 }}
-                onInsertEndnote={() => { editManagerRef.current?.insertEndnote(); }}
+                onInsertEndnote={() => {
+                  const created = editManagerRef.current?.insertEndnote();
+                  if (created) {
+                    setEditingNoteKind('endnote');
+                    setEditingFootnoteId(created.id);
+                  }
+                }}
                 onOpenFootnoteOptions={() => setFootnoteOptionsDialogOpen(true)}
                 onOpenEndnoteOptions={() => setEndnoteOptionsDialogOpen(true)}
                 onConvertFootnotesToEndnotes={() => { editManagerRef.current?.convertFootnotesToEndnotes(); }}
@@ -4586,6 +4601,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
               <>
                 <FootnoteEditDialog
                   footnoteId={editingFootnoteId}
+                  noteKind={editingNoteKind}
                   onOpenChange={(open) => {
                     if (!open) setEditingFootnoteId(null);
                   }}
@@ -4600,6 +4616,13 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                   open={endnoteOptionsDialogOpen}
                   onOpenChange={setEndnoteOptionsDialogOpen}
                   pageData={pageData}
+                  onEditEndnote={(endnoteId) => {
+                    // 목록 클릭은 옵션 다이얼로그를 닫고 편집 다이얼로그만 개시한다 —
+                    // 모달 중첩(옵션 위 편집) 시각 혼잡 해소. 편집 종료 시 캔버스로 복귀.
+                    setEndnoteOptionsDialogOpen(false);
+                    setEditingNoteKind('endnote');
+                    setEditingFootnoteId(endnoteId);
+                  }}
                 />
               </>
             )}

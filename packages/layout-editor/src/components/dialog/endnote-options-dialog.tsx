@@ -23,12 +23,15 @@ import {
   type NotePrefixSuffixScope,
   type NoteReferencePosition,
 } from 'layout-element/react';
+import { inlineToPlain } from 'layout-element';
 import { useEditManagerContext } from '../../contexts';
 
 export type EndnoteOptionsDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   pageData?: DocumentData;
+  /** 미주 목록 항목 클릭 콜백 — 호스트가 미주 본문 편집 다이얼로그(noteKind 'endnote')를 연다 */
+  onEditEndnote?: (endnoteId: string) => void;
 };
 
 type EndnoteScope = EndnoteOptions['scope'];
@@ -73,9 +76,20 @@ export const EndnoteOptionsDialog: React.FC<EndnoteOptionsDialogProps> = ({
   open,
   onOpenChange,
   pageData,
+  onEditEndnote,
 }) => {
   const editManager = useEditManagerContext();
   const cur = pageData?.endnoteOptions ?? DEFAULT_ENDNOTE_OPTIONS;
+  // 미주 번호 단일 소스 — 엔진 참조 번호만 표기한다. 엔진 미산출 항목(컨텍스트 부재·무해 토큰)은
+  // 행 인덱스 등 임의 번호를 표기하지 않는다 (pdf-gen·본문 참조와의 일관성 — 독자 계산 금지).
+  const noteNumbers = editManager?.getNoteReferenceNumbers();
+  // 행 순서도 번호(엔진 발생)순이다 — 무번호 항목은 번호 부여 행들 뒤에 레지스트리 순으로 붙는다.
+  const numberRowIndex = new Map(
+    (noteNumbers?.orderedEndnoteIds ?? []).map((id, idx) => [id, idx] as const),
+  );
+  const endnotesInNumberOrder = [...(pageData?.endnotes ?? [])].sort(
+    (a, b) => (numberRowIndex.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (numberRowIndex.get(b.id) ?? Number.MAX_SAFE_INTEGER),
+  );
 
   const [title, setTitle] = React.useState(cur.title);
   const [numberingStyle, setNumberingStyle] = React.useState<NoteNumberingStyle>(cur.numberingStyle);
@@ -131,6 +145,25 @@ export const EndnoteOptionsDialog: React.FC<EndnoteOptionsDialogProps> = ({
         <DialogHeader>
           <DialogTitle>문서 미주 옵션</DialogTitle>
         </DialogHeader>
+
+        {onEditEndnote !== undefined && (pageData?.endnotes ?? []).length > 0 && (
+          <div className="space-y-1 pt-1">
+            <Label className="text-xs">미주 목록</Label>
+            {endnotesInNumberOrder.map((endnote) => (
+              <button
+                key={endnote.id}
+                type="button"
+                onClick={() => onEditEndnote(endnote.id)}
+                className="flex w-full items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-muted"
+              >
+                <span className="text-muted-foreground">
+                  {noteNumbers?.endnotes.get(endnote.id)?.referenceText ?? '—'}
+                </span>
+                <span className="truncate">{inlineToPlain(endnote.content).text}</span>
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="space-y-3 py-2 text-xs">
           <div className="space-y-1">

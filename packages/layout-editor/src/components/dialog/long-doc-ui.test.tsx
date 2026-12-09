@@ -7,6 +7,7 @@ import { LongDocRibbonGroup } from '../ribbon/long-doc-ribbon-group';
 import { CrossReferencesPane } from '../pane/cross-references-pane';
 import { IndexPane } from '../pane/index-pane';
 import { FootnoteEditDialog } from './footnote-edit-dialog';
+import { EndnoteOptionsDialog } from './endnote-options-dialog';
 import { resolveTocPlacedTargetFrameId } from './toc-dialog';
 import type { DocumentData } from 'layout-element/react';
 import type { EditManager } from 'layout-element/react';
@@ -183,6 +184,190 @@ describe('Long-Document UI components', () => {
     expect(updateFootnoteContent).not.toHaveBeenCalled();
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
+
+  it('routes endnote dialog saves to updateEndnoteContent with run preservation', () => {
+    const endnoteBold = { fontWeight: 700 };
+    const updateEndnoteContent = vi.fn();
+    const editManager = { updateEndnoteContent } as unknown as EditManager;
+    const onOpenChange = vi.fn();
+
+    render(
+      <EditManagerProvider editManager={editManager}>
+        <FootnoteEditDialog
+          footnoteId="en-1"
+          noteKind="endnote"
+          onOpenChange={onOpenChange}
+          pageData={{
+            width: 100,
+            height: 100,
+            columns: 1,
+            gap: 0,
+            paragraphStyle: {},
+            textStyle: {},
+            endnotes: [
+              { id: 'en-1', content: ['가', { content: '볼드', textInlineStyle: endnoteBold }, '다'] },
+            ],
+            pages: [],
+          }}
+        />
+      </EditManagerProvider>,
+    );
+    expect(screen.getByText('미주 본문 편집')).toBeDefined();
+    expect(screen.getByDisplayValue('가볼드다')).toBeDefined();
+
+    fireEvent.change(screen.getByDisplayValue('가볼드다'), {
+      target: { value: '가볼드다라' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '적용' }));
+
+    expect(updateEndnoteContent).toHaveBeenCalledTimes(1);
+    const [calledId, calledContent, calledParagraphs] = updateEndnoteContent.mock.calls[0] as [
+      string,
+      (string | TextInlineData)[],
+      ParagraphBlockStyle[] | undefined,
+    ];
+    expect(calledId).toBe('en-1');
+    // 저장 라우팅만 분기 — 스플라이스 산출(런 보존)은 각주 경로와 동일
+    expect(calledContent).toEqual([
+      '가',
+      { content: '볼드', textInlineStyle: { fontWeight: 700 } },
+      '다라',
+    ]);
+    const boldRun = calledContent.find((c): c is TextInlineData => typeof c !== 'string');
+    expect(boldRun?.textInlineStyle).toBe(endnoteBold);
+    expect(calledParagraphs).toBeUndefined();
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('does not call updateEndnoteContent when the endnote text is unchanged', () => {
+    const updateEndnoteContent = vi.fn();
+    const editManager = { updateEndnoteContent } as unknown as EditManager;
+    const onOpenChange = vi.fn();
+
+    render(
+      <EditManagerProvider editManager={editManager}>
+        <FootnoteEditDialog
+          footnoteId="en-1"
+          noteKind="endnote"
+          onOpenChange={onOpenChange}
+          pageData={{
+            width: 100,
+            height: 100,
+            columns: 1,
+            gap: 0,
+            paragraphStyle: {},
+            textStyle: {},
+            endnotes: [{ id: 'en-1', content: '미주 본문' }],
+            pages: [],
+          }}
+        />
+      </EditManagerProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '적용' }));
+
+    expect(updateEndnoteContent).not.toHaveBeenCalled();
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('lists endnotes in the options dialog and emits onEditEndnote on click', () => {
+    const onEditEndnote = vi.fn();
+    const withList = render(
+      <EndnoteOptionsDialog
+        open
+        onOpenChange={vi.fn()}
+        onEditEndnote={onEditEndnote}
+        pageData={{
+          width: 100,
+          height: 100,
+          columns: 1,
+          gap: 0,
+          paragraphStyle: {},
+          textStyle: {},
+          endnotes: [
+            { id: 'en-1', content: '첫 미주' },
+            { id: 'en-2', content: '두 번째 미주' },
+          ],
+          pages: [],
+        }}
+      />,
+    );
+    expect(screen.getAllByText('미주 목록').length).toBe(1);
+
+    fireEvent.click(screen.getByText('두 번째 미주'));
+    expect(onEditEndnote).toHaveBeenCalledWith('en-2');
+    withList.unmount();
+
+    // onEditEndnote가 없으면 목록 자체를 노출하지 않는다
+    render(
+      <EndnoteOptionsDialog
+        open
+        onOpenChange={vi.fn()}
+        pageData={{
+          width: 100,
+          height: 100,
+          columns: 1,
+          gap: 0,
+          paragraphStyle: {},
+          textStyle: {},
+          endnotes: [{ id: 'en-1', content: '첫 미주' }],
+          pages: [],
+        }}
+      />,
+    );
+    expect(screen.queryByText('미주 목록')).toBeNull();
+  });
+
+  it('renders the endnote list in engine number order with engine reference markers, not row indexes', () => {
+    // 레지스트리 순서와 번호(발생) 순서를 일부러 뒤집고 무번호 항목을 섞는다 — 정렬·말미 폴백을 한 번에 단정한다
+    const getNoteReferenceNumbers = vi.fn(() => ({
+      footnotes: new Map(),
+      endnotes: new Map([
+        ['en-1', { index: 4, formattedNumber: '라', referenceText: '라', noteText: '라', pageIndex: 0 }],
+        ['en-2', { index: 3, formattedNumber: '다', referenceText: '다', noteText: '다', pageIndex: 0 }],
+      ]),
+      orderedFootnoteIds: [],
+      orderedEndnoteIds: ['en-2', 'en-1'],
+    }));
+    const editManager = { getNoteReferenceNumbers } as unknown as EditManager;
+
+    render(
+      <EditManagerProvider editManager={editManager}>
+        <EndnoteOptionsDialog
+          open
+          onOpenChange={vi.fn()}
+          onEditEndnote={vi.fn()}
+          pageData={{
+            width: 100,
+            height: 100,
+            columns: 1,
+            gap: 0,
+            paragraphStyle: {},
+            textStyle: {},
+            endnotes: [
+              { id: 'en-1', content: '첫 미주' },
+              { id: 'en-2', content: '두 번째 미주' },
+              { id: 'en-0', content: '무번호 미주' },
+            ],
+            pages: [],
+          }}
+        />
+      </EditManagerProvider>,
+    );
+
+    // 마커는 엔진 참조 번호다 — 행 인덱스(1. / 2.)가 표기되지 않아야 한다 (번호 단일 소스)
+    expect(screen.getByText('다')).toBeDefined();
+    expect(screen.getByText('라')).toBeDefined();
+    expect(screen.queryByText('1.')).toBeNull();
+    expect(screen.queryByText('2.')).toBeNull();
+    // 행 순서 = 엔진 번호 발생 순서(레지스트리 역순) — 무번호 행은 번호 부여 행들 뒤에 레지스트리 순으로 말미다
+    const en1Row = screen.getByText('첫 미주');
+    const en2Row = screen.getByText('두 번째 미주');
+    const en0Row = screen.getByText('무번호 미주');
+    expect(en2Row.compareDocumentPosition(en1Row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(en1Row.compareDocumentPosition(en0Row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
 
   it('places the TOC only into an empty, story-unclaimed focused text frame', () => {
     const emptyTargetPage: DocumentData = {
