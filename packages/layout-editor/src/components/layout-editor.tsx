@@ -2201,14 +2201,22 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   }, [initialPageData, resourcesReady, resetHistory]);
 
   React.useEffect(() => {
-    const { insertMode, layoutEditMode, textEditMode, imageEditMode } = resolveEditState(toolbarMode, ctrlPressed, absoluteInsertDefault, tableRows, tableCols, tableFillCells);
+    const { insertMode, layoutEditMode, textEditMode, imageEditMode } = resolveEditState(
+      toolbarMode,
+      ctrlPressed,
+      absoluteInsertDefault,
+      tableRows,
+      tableCols,
+      tableFillCells,
+      resolvedFeatures.tableAutoGrowAndSplit === true ? 'at-least' : undefined,
+    );
     if (!editManagerRef.current) return;
     const manager = editManagerRef.current;
     manager.layoutEditMode = layoutEditMode;
     manager.textEditMode = textEditMode;
     manager.imageEditMode = imageEditMode;
     manager.insertMode = insertMode;
-  }, [toolbarMode, ctrlPressed, absoluteInsertDefault, tableRows, tableCols, tableFillCells]);
+  }, [toolbarMode, ctrlPressed, absoluteInsertDefault, tableRows, tableCols, tableFillCells, resolvedFeatures]);
 
   /**
    * `modeChange` 이벤트를 구독하여 툴바 외부 조작(단락 더블클릭으로 인한 텍스트

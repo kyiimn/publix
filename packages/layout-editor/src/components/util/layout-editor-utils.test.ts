@@ -3,6 +3,7 @@ import {
   applyRoleToDocumentData,
   collectUserLockedFrameIds,
   resolveEditableRootId,
+  resolveEditState,
   stripRoleForcedLocks,
   recomputeSelectionStyleName,
   applyStyleResources,
@@ -629,5 +630,38 @@ describe('renameColorInDocumentData', () => {
       expect(td?.backgroundColor).toBe('newColor');
       expect(td?.diagonalColor).toBe('newColor');
     }
+  });
+});
+
+describe('resolveEditState — draw-table 행 기본 높이 모드', () => {
+  it("tableHeightMode 'at-least'를 전달하면 insertMode에 표 행 기본 높이 모드가 기록된다", () => {
+    const { insertMode } = resolveEditState('draw-table', false, false, 4, 3, true, 'at-least');
+    expect(insertMode).toEqual({
+      type: 'table',
+      position: 'static',
+      tableRows: 4,
+      tableCols: 3,
+      tableFillCells: true,
+      tableHeightMode: 'at-least',
+    });
+  });
+
+  it('tableHeightMode 미전달 시 키가 기록되지 않는다(엔진 기본 = 고정 높이)', () => {
+    const { insertMode } = resolveEditState('draw-table', false, false, 3, 3, true);
+    expect(insertMode).toEqual({
+      type: 'table',
+      position: 'static',
+      tableRows: 3,
+      tableCols: 3,
+      tableFillCells: true,
+    });
+    expect(insertMode).not.toHaveProperty('tableHeightMode');
+  });
+
+  it('표 모드가 아님에 tableHeightMode가 전달돼도 영향을 주지 않는다', () => {
+    const frame = resolveEditState('draw-frame', false, false, 3, 3, true, 'at-least');
+    expect(frame.insertMode).toEqual({ type: 'frame', position: 'static' });
+    const selected = resolveEditState('select', false, false, 3, 3, true, 'at-least');
+    expect(selected.insertMode).toBeNull();
   });
 });

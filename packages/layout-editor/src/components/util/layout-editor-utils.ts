@@ -22,6 +22,7 @@ import {
   type InsertMode,
   type EditModeState,
   type LayoutEditModeInput,
+  type TableRowHeightMode,
   type TableData,
   type BorderFace,
   type TextStyle,
@@ -82,6 +83,12 @@ export const applyProgressiveRendering = (
  * @param absoluteInsertDefault - 절대 모드 토글 여부
  *   - `false`(현행): Ctrl 미누름 정적 / 누름 절대
  *   - `true`(반전): Ctrl 미누름 절대 / 누름 정적
+ * @param tableRows - 표 삽입 행 수
+ * @param tableCols - 표 삽입 열 수
+ * @param tableFillCells - 표 삽입 셀 채움 여부
+ * @param tableHeightMode - 표 생성 행 기본 높이 모드. `'at-least'`면 모든
+ *   행이 자동 확장 기본, undefined면 엔진 기본(고정) — 호스트 피처
+ *   (`tableAutoGrowAndSplit`) 결정값을 전달한다.
  * @returns EditManager에 적용할 insertMode, layoutEditMode, textEditMode, imageEditMode
  */
 export const resolveEditState = (
@@ -90,6 +97,7 @@ export const resolveEditState = (
   tableRows?: number,
   tableCols?: number,
   tableFillCells?: boolean,
+  tableHeightMode?: TableRowHeightMode,
 ): {
   insertMode: InsertMode | null;
   layoutEditMode: LayoutEditModeInput;
@@ -129,7 +137,14 @@ export const resolveEditState = (
     case 'draw-table': {
       const position = (ctrlPressed !== absoluteInsertDefault) ? 'absolute' as const : 'static' as const;
       return {
-        insertMode: { type: 'table', position, tableRows, tableCols, tableFillCells },
+        insertMode: {
+          type: 'table',
+          position,
+          tableRows,
+          tableCols,
+          tableFillCells,
+          ...(tableHeightMode === 'at-least' ? { tableHeightMode: 'at-least' as const } : {}),
+        },
         layoutEditMode: false,
         textEditMode: false,
         imageEditMode: false,
