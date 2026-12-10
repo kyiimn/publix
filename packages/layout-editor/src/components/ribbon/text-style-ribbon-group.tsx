@@ -269,6 +269,8 @@ type TextStyleRibbonGroupProps = {
   onSelectClose?: () => void;
   /** 목록 수준 개별 증감 콜백 (텍스트 편집 중 다중 블록 혼합 레벨 대응). */
   onIndentList?: (delta: 1 | -1) => boolean;
+  /** 각주 본문 편집 포커스 — 목록·번호 매기기·"적용 후 다음"을 비활성화한다(A-8). */
+  noteFocused?: boolean;
 };
 
 const TextStyleRibbonGroupImpl = ({
@@ -298,6 +300,7 @@ const TextStyleRibbonGroupImpl = ({
   onRedefineCharacterStyle,
   onSelectClose,
   onIndentList,
+  noteFocused = false,
 }: TextStyleRibbonGroupProps): React.ReactElement => {
   const { styleAndColorEditing: styleAndColorEditingFlag, lists: listsFeatureEnabled } = useEditorFeatures();
   const docResources = useDocumentResources();
@@ -305,6 +308,7 @@ const TextStyleRibbonGroupImpl = ({
   const unitContext = useUnits();
   const textStyleDisabled = textStyleProp === undefined;
   const paragraphStyleDisabled = paragraphStyleProp === undefined;
+  const listControlsDisabled = paragraphStyleDisabled || noteFocused;
   const showNullOption = textFrameFrameCount !== 1;
 
   /** StyleToggleButton 색상 항목 — swatch는 CMYK→hex 변환 */
@@ -396,7 +400,7 @@ const TextStyleRibbonGroupImpl = ({
                 styleName &&
                   !styleNameMixed &&
                   docResources.styles.some((s) => s.type !== 'character' && s.name === styleName && Boolean(s.nextStyle)),
-              )}
+              ) && !noteFocused}
               onOpenStyleManager={() => docResources.openNamedStyleDialog?.('paragraph', styleName ?? undefined)}
               onOpenColorManager={() => docResources.openCmykSwatchDialog?.()}
             />
@@ -663,7 +667,7 @@ const TextStyleRibbonGroupImpl = ({
                         <RibbonToggleButton
                           {...props}
                           active={activeListStyle?.type === 'bullet'}
-                          disabled={paragraphStyleDisabled}
+                          disabled={listControlsDisabled}
                           onMouseDown={preventFocus}
                           onClick={() => {
                             const isBullet = activeListStyle?.type === 'bullet';
@@ -683,7 +687,7 @@ const TextStyleRibbonGroupImpl = ({
                         <RibbonToggleButton
                           {...props}
                           active={isNumbered}
-                          disabled={paragraphStyleDisabled}
+                          disabled={listControlsDisabled}
                           onMouseDown={preventFocus}
                           onClick={() => {
                             onParagraphStyleChange({ listStyle: isNumbered ? { type: 'none' } : { type: 'decimal' } });
@@ -698,7 +702,7 @@ const TextStyleRibbonGroupImpl = ({
                   </Tooltip>
                   <DropdownMenu onOpenChange={handleSelectOpenChange}>
                     <DropdownMenuTrigger
-                      disabled={paragraphStyleDisabled}
+                      disabled={listControlsDisabled}
                       render={(props) => (
                         <Button
                           {...props}
@@ -706,7 +710,7 @@ const TextStyleRibbonGroupImpl = ({
                           variant="ghost"
                           size="icon"
                           className="h-6 w-4 shrink-0 -ml-0.5"
-                          disabled={paragraphStyleDisabled}
+                          disabled={listControlsDisabled}
                           aria-label="목록 유형 옵션"
                         >
                           <ChevronDown className="size-3" />

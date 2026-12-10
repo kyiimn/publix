@@ -140,6 +140,7 @@ type EditorRibbonProps = {
   onPaddingChange?: (field: PaddingField, value: number) => void;
   onInsertTextVariable?: (kind: TextVariableKind) => void;
   isTextEditing?: boolean;
+  noteFocused?: boolean;
   onIndentList?: (delta: 1 | -1) => boolean;
   isMasterEditing?: boolean;
   onEditMasterOptions?: () => void;
@@ -204,6 +205,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
       onThreadUnlink, onThreadSplit, onThreadLinkSelected,
       onInsertTextVariable,
       isTextEditing = true,
+      noteFocused = false,
       onIndentList,
       isMasterEditing = false,
       selectedFrameContentType,
@@ -355,6 +357,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
                 onRedefineCharacterStyle={onRedefineCharacterStyle}
                 onSelectClose={onSelectClose}
                 onIndentList={onIndentList}
+                noteFocused={noteFocused}
               />
               <ThreadRibbonGroup
                 showConnectors={showThreadConnectors}

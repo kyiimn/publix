@@ -34,6 +34,7 @@ type RenderRibbonOptions = {
   styleNameOverride?: boolean;
   styleOptions?: { value: string; label: string }[];
   onStyleNameChange?: (name: string | null) => void;
+  noteFocused?: boolean;
 };
 
 const DEFAULT_STYLE_OPTIONS: { value: string; label: string }[] = [
@@ -69,6 +70,7 @@ const renderRibbonGroup = (options: RenderRibbonOptions = {}): ReturnType<typeof
           characterStyleNameOverride={false}
           characterStyleDisabled={true}
           onCharacterStyleNameChange={vi.fn()}
+          noteFocused={options.noteFocused ?? false}
         />
       </TooltipProvider>
     </UnitProvider>,
@@ -415,5 +417,25 @@ describe('TextStyleRibbonGroup — 기울임/취소선/밑줄 토글', () => {
 
     await user.click(screen.getByRole('button', { name: /밑줄/ }));
     expect(onTextStyleChange).toHaveBeenLastCalledWith({ underline: undefined });
+  });
+
+  it('A-8 — note focus disables the list/numbering controls', () => {
+    renderRibbonGroup({ noteFocused: true, paragraphStyle: { lineGap: 1.5 } });
+    const bullet = screen.getByLabelText('글머리 기호');
+    const numbered = screen.getByLabelText('번호 매기기');
+    const disabled = (el: HTMLElement): boolean =>
+      el.hasAttribute('disabled') || el.getAttribute('data-disabled') !== null;
+    expect(disabled(bullet)).toBe(true);
+    expect(disabled(numbered)).toBe(true);
+  });
+
+  it('A-8 — list/numbering controls stay enabled without note focus', () => {
+    renderRibbonGroup({ noteFocused: false, paragraphStyle: { lineGap: 1.5 } });
+    const bullet = screen.getByLabelText('글머리 기호');
+    const numbered = screen.getByLabelText('번호 매기기');
+    const disabled = (el: HTMLElement): boolean =>
+      el.hasAttribute('disabled') || el.getAttribute('data-disabled') !== null;
+    expect(disabled(bullet)).toBe(false);
+    expect(disabled(numbered)).toBe(false);
   });
 });

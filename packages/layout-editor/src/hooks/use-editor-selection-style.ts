@@ -53,6 +53,7 @@ export type UseEditorSelectionStyleResult = {
   selectionCharacterStyleNameMixed: boolean;
   selectionCharacterStyleNameOverride: boolean;
   hasTextSelection: boolean;
+  noteFocused: boolean;
   selectionColumnSetting: ColumnSetting | undefined;
   selectionEditableWidth: number | undefined;
   selectionFrameStyle: PartialFrameStyle | undefined;
@@ -109,6 +110,7 @@ export const useEditorSelectionStyle = ({
   const [selectionCharacterStyleNameMixed, setSelectionCharacterStyleNameMixed] = React.useState<boolean>(false);
   const [selectionCharacterStyleNameOverride, setSelectionCharacterStyleNameOverride] = React.useState<boolean>(false);
   const [hasTextSelection, setHasTextSelection] = React.useState<boolean>(false);
+  const [noteFocused, setNoteFocused] = React.useState<boolean>(false);
   /**
    * Selection-derived column setting for the selected textFrames.
    * `undefined` when no textFrame is selected (popover disabled).
@@ -333,6 +335,7 @@ export const useEditorSelectionStyle = ({
     const handleFocusChange = (): void => {
       const focused = manager.focusedTextFrame;
       if (focused) {
+        setNoteFocused(false);
         const cur = manager.currentStyle;
         if (cur) syncFromCurrentStyle(cur);
         else recomputeStyleName([focused]);
@@ -340,10 +343,12 @@ export const useEditorSelectionStyle = ({
       }
       if (manager.focusedNote !== null) {
         // note 편집 포커스 — 노트 커서 표면 스타일을 툴바에 채택한다
+        setNoteFocused(true);
         const cur = manager.currentStyle;
         if (cur) syncFromCurrentStyle(cur);
         return;
       }
+      setNoteFocused(false);
       setSelectionCharacterStyleName(undefined);
       setSelectionCharacterStyleNameMixed(false);
       setSelectionCharacterStyleNameOverride(false);
@@ -363,7 +368,9 @@ export const useEditorSelectionStyle = ({
     };
 
     const handleNoteFocusChange = (event: EditManagerEvent): void => {
-      if (event.noteFocusDetail?.footnoteId === null) {
+      const noteId = event.noteFocusDetail?.footnoteId;
+      setNoteFocused(noteId !== null && noteId !== undefined);
+      if (noteId === null) {
         // note 편집 종료 — 본문 포커스 없음 경로와 동일 정리
         handleFocusChange();
         return;
@@ -457,6 +464,7 @@ export const useEditorSelectionStyle = ({
     selectionCharacterStyleNameMixed,
     selectionCharacterStyleNameOverride,
     hasTextSelection,
+    noteFocused,
     selectionColumnSetting,
     selectionEditableWidth,
     selectionFrameStyle,

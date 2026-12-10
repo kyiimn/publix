@@ -182,7 +182,7 @@ import { NamedStyleDialog } from './dialog/named-style-dialog';
 import { CmykSwatchDialog } from './dialog/cmyk-swatch-dialog';
 import { DefineListsDialog } from './dialog/define-lists-dialog';
 import { DocumentResourcesProvider } from '../contexts';
-import type { NamedStyleDefinition, CMYKColorSet, ListDefinition } from 'layout-element/react';
+import type { NamedStyleDefinition, CMYKColorSet, ListDefinition, EditingFocusRef } from 'layout-element/react';
 import type { TableBorderSide, TableBorderFaceValue, TableDiagonalSide } from './frame/table-border-utils';
 import { Loader2 } from 'lucide-react';
 import { EditorResourceRegistry } from '../lib/editor-resources';
@@ -735,7 +735,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const [editingFootnoteId, setEditingFootnoteId] = React.useState<string | null>(null);
   const [editingNoteKind, setEditingNoteKind] = React.useState<'footnote' | 'endnote'>('footnote');
   const [noteCreateTarget, setNoteCreateTarget] = React.useState<{ frameId?: string; offset?: number } | null>(null);
-  const noteFocusSnapshotRef = React.useRef<{ frameId: string; offset: number; selection: EditManager['selection'] } | null>(null);
+  const noteFocusSnapshotRef = React.useRef<EditingFocusRef | null>(null);
   const noteCreatedRef = React.useRef(false);
   const [footnoteOptionsDialogOpen, setFootnoteOptionsDialogOpen] = React.useState(false);
   const [endnoteOptionsDialogOpen, setEndnoteOptionsDialogOpen] = React.useState(false);
@@ -1726,6 +1726,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     selectionCharacterStyleNameMixed,
     selectionCharacterStyleNameOverride,
     hasTextSelection,
+    noteFocused,
     selectionFrameStyle,
     selectionImageStyle,
     selectionTdStyle,
@@ -2050,14 +2051,9 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    */
   const captureNoteFocus = React.useCallback((): { frameId: string; offset: number } | null => {
     const manager = editManagerRef.current;
-    const textFrame = manager?.focusedTextFrame ?? null;
-    const cursorOffset = manager?.cursorOffset ?? null;
-    const snapshot =
-      textFrame !== null && cursorOffset !== null
-        ? { frameId: textFrame.id, offset: cursorOffset, selection: manager?.selection ?? null }
-        : null;
-    noteFocusSnapshotRef.current = snapshot;
-    return snapshot;
+    const ref = manager?.captureEditingFocus() ?? null;
+    noteFocusSnapshotRef.current = ref;
+    return ref?.kind === "text" ? { frameId: ref.frameId, offset: ref.offset } : null;
   }, []);
 
   /**
@@ -2066,22 +2062,18 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    * FloatingFocusManager의 returnFocus가 우리 복원을 덮어쓰므로 다음 태스크로 지연한다.
    */
   const handleNoteDialogClosed = React.useCallback((): void => {
-    const snapshot = noteFocusSnapshotRef.current;
+    const ref = noteFocusSnapshotRef.current;
     noteFocusSnapshotRef.current = null;
     const created = noteCreatedRef.current;
     noteCreatedRef.current = false;
-    if (snapshot === null) return;
+    if (ref === null) return;
     const manager = editManagerRef.current;
     if (!manager) return;
-    const cursorOffset = snapshot.offset + (created ? 1 : 0);
-    const selection = created ? null : snapshot.selection;
-    window.setTimeout(() => {
-      manager.focusTextFrame(snapshot.frameId, {
-        cursorOffset,
-        ...(selection !== null && { selection }),
-      });
-    });
-  }, []);
+    // 생성(적용) 시 참조 토큰 1자가 커서 위치에 삽입되므로 커서는 토큰 뒤(+1)로 둔다.
+    const restored: EditingFocusRef =
+      ref.kind === "text" && created ? { ...ref, offset: ref.offset + 1, selection: null } : ref;
+    window.setTimeout(() => manager.restoreEditingFocus(restored));
+  }, [editManagerRef]);
 
   const handleTableThreadChanged = React.useCallback((): void => {
     setThreadRevision((v) => v + 1);
@@ -3755,6 +3747,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 onTextStyleChange={handleToolbarTextStyleChange}
                 paragraphStyle={selectionParagraphStyle}
                 onParagraphStyleChange={handlePopoverParagraphStyleChange}
+                noteFocused={noteFocused}
                 textFrameFrameCount={textFrameFrameCount}
                 styleName={selectionStyleName}
                 styleNameMixed={selectionStyleNameMixed}
