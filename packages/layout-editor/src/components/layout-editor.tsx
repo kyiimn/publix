@@ -734,6 +734,9 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const [tocDialogOpen, setTocDialogOpen] = React.useState(false);
   const [editingFootnoteId, setEditingFootnoteId] = React.useState<string | null>(null);
   const [editingNoteKind, setEditingNoteKind] = React.useState<'footnote' | 'endnote'>('footnote');
+  const [noteCreateTarget, setNoteCreateTarget] = React.useState<{ frameId?: string; offset?: number } | null>(null);
+  const noteFocusSnapshotRef = React.useRef<{ frameId: string; offset: number; selection: EditManager['selection'] } | null>(null);
+  const noteCreatedRef = React.useRef(false);
   const [footnoteOptionsDialogOpen, setFootnoteOptionsDialogOpen] = React.useState(false);
   const [endnoteOptionsDialogOpen, setEndnoteOptionsDialogOpen] = React.useState(false);
   const [crossRefInsertDialogOpen, setCrossRefInsertDialogOpen] = React.useState(false);
@@ -2038,6 +2041,48 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     });
   }, [editManagerRef]);
 
+  /**
+   * 장문 노트(각주·미주) 다이얼로그 개시 직전 텍스트 편집 포커스의 스냅샷을 잡는다.
+   *
+   * 다이얼로그가 열리면 FloatingFocusManager가 포커스를 가져가지만 브라우저 blur는
+   * `_onBlur`만 발화하고 `_releaseFocus`는 호출하지 않아 `_focusedController`가
+   * 유지된다 — 열기 시점의 프레임·커서를 보존해 닫힘에서 그대로 복원한다.
+   */
+  const captureNoteFocus = React.useCallback((): { frameId: string; offset: number } | null => {
+    const manager = editManagerRef.current;
+    const textFrame = manager?.focusedTextFrame ?? null;
+    const cursorOffset = manager?.cursorOffset ?? null;
+    const snapshot =
+      textFrame !== null && cursorOffset !== null
+        ? { frameId: textFrame.id, offset: cursorOffset, selection: manager?.selection ?? null }
+        : null;
+    noteFocusSnapshotRef.current = snapshot;
+    return snapshot;
+  }, []);
+
+  /**
+   * 노트 다이얼로그 닫힘 후 원래 편집 포커스를 복원한다 (적용/취소 공통).
+   * 생성(적용) 시 참조 토큰 1자가 커서 위치에 삽입되므로 커서는 토큰 뒤(+1)로 둔다.
+   * FloatingFocusManager의 returnFocus가 우리 복원을 덮어쓰므로 다음 태스크로 지연한다.
+   */
+  const handleNoteDialogClosed = React.useCallback((): void => {
+    const snapshot = noteFocusSnapshotRef.current;
+    noteFocusSnapshotRef.current = null;
+    const created = noteCreatedRef.current;
+    noteCreatedRef.current = false;
+    if (snapshot === null) return;
+    const manager = editManagerRef.current;
+    if (!manager) return;
+    const cursorOffset = snapshot.offset + (created ? 1 : 0);
+    const selection = created ? null : snapshot.selection;
+    window.setTimeout(() => {
+      manager.focusTextFrame(snapshot.frameId, {
+        cursorOffset,
+        ...(selection !== null && { selection }),
+      });
+    });
+  }, []);
+
   const handleTableThreadChanged = React.useCallback((): void => {
     setThreadRevision((v) => v + 1);
   }, []);
@@ -2789,8 +2834,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       const detail = (ev as CustomEvent<{ footnoteId?: string }>).detail;
       if (detail?.footnoteId) {
         // 각주 블록은 이 이벤트로만 도달 — 편집 모드는 요소가 세션을 열어 이벤트를 발행하지 않는다
+        captureNoteFocus();
         setEditingNoteKind('footnote');
         setEditingFootnoteId(detail.footnoteId);
+        setNoteCreateTarget(null);
       }
     };
     const hostEl = layoutPageRef.current;
@@ -2822,7 +2869,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         textDebounceTimerRef.current = null;
       }
     };
-  }, [onDirtyChange, pushSnapshot, recomputeSelectionFrameStyle, isRestoringRef, selectedLayoutsRef]);
+  }, [onDirtyChange, pushSnapshot, recomputeSelectionFrameStyle, isRestoringRef, selectedLayoutsRef, captureNoteFocus]);
 
   React.useEffect(() => {
     const colorRegistry = ColorRegistry.getInstance();
@@ -3741,19 +3788,20 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 onOpenTocDialog={() => setTocDialogOpen(true)}
                 onUpdateToc={() => { editManagerRef.current?.updateToc(); }}
                 onInsertFootnote={() => {
-                  const created = editManagerRef.current?.insertFootnote('');
-                  if (created) {
-                    // 각주 삽입 진입 — stale endnote kind로 다이얼로그가 열리는 것을 막는다
-                    setEditingNoteKind('footnote');
-                    setEditingFootnoteId(created.id);
-                  }
+                  const snapshot = captureNoteFocus();
+                  if (snapshot === null) return;
+                  // 각주 삽입 진입 — 열기만으로는 생성하지 않는다(적용 시 생성).
+                  // stale endnote kind로 다이얼로그가 열리는 것을 막는다.
+                  setEditingNoteKind('footnote');
+                  setEditingFootnoteId(null);
+                  setNoteCreateTarget({ frameId: snapshot.frameId, offset: snapshot.offset });
                 }}
                 onInsertEndnote={() => {
-                  const created = editManagerRef.current?.insertEndnote();
-                  if (created) {
-                    setEditingNoteKind('endnote');
-                    setEditingFootnoteId(created.id);
-                  }
+                  const snapshot = captureNoteFocus();
+                  if (snapshot === null) return;
+                  setEditingNoteKind('endnote');
+                  setEditingFootnoteId(null);
+                  setNoteCreateTarget({ frameId: snapshot.frameId, offset: snapshot.offset });
                 }}
                 onOpenFootnoteOptions={() => setFootnoteOptionsDialogOpen(true)}
                 onOpenEndnoteOptions={() => setEndnoteOptionsDialogOpen(true)}
@@ -4610,8 +4658,20 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 <FootnoteEditDialog
                   footnoteId={editingFootnoteId}
                   noteKind={editingNoteKind}
+                  {...(noteCreateTarget !== null && {
+                    createTarget: {
+                      ...(noteCreateTarget.frameId !== undefined && { frameId: noteCreateTarget.frameId }),
+                      ...(noteCreateTarget.offset !== undefined && { offset: noteCreateTarget.offset }),
+                    },
+                  })}
+                  onClose={(result) => {
+                    noteCreatedRef.current = result.created;
+                  }}
                   onOpenChange={(open) => {
-                    if (!open) setEditingFootnoteId(null);
+                    if (open) return;
+                    setEditingFootnoteId(null);
+                    setNoteCreateTarget(null);
+                    handleNoteDialogClosed();
                   }}
                   pageData={pageData}
                 />
@@ -4627,9 +4687,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                   onEditEndnote={(endnoteId) => {
                     // 목록 클릭은 옵션 다이얼로그를 닫고 편집 다이얼로그만 개시한다 —
                     // 모달 중첩(옵션 위 편집) 시각 혼잡 해소. 편집 종료 시 캔버스로 복귀.
+                    captureNoteFocus();
                     setEndnoteOptionsDialogOpen(false);
                     setEditingNoteKind('endnote');
                     setEditingFootnoteId(endnoteId);
+                    setNoteCreateTarget(null);
                   }}
                 />
               </>

@@ -19,6 +19,13 @@ export type FootnoteEditDialogProps = {
   pageData?: DocumentData;
   /** 노트 종류 — 'footnote'(기본)는 각주 레지스트리, 'endnote'는 미주 레지스트리를 조회·커밋한다 */
   noteKind?: 'footnote' | 'endnote';
+  /**
+   * 생성 대기(삽입 진입) — 다이얼로그를 열 때는 노트를 만들지 않고, 적용 버튼에서만
+   * 이 위치에 참조 토큰과 본문을 생성한다. `null`이면 기존 노트 편집.
+   */
+  createTarget?: { frameId?: string; offset?: number } | null;
+  /** 적용/취소 종료 보고 — 생성 여부를 호출자(포커스 커서 보정)에 알린다. */
+  onClose?: (result: { created: boolean }) => void;
 };
 
 export const FootnoteEditDialog: React.FC<FootnoteEditDialogProps> = ({
@@ -26,9 +33,12 @@ export const FootnoteEditDialog: React.FC<FootnoteEditDialogProps> = ({
   onOpenChange,
   pageData,
   noteKind = 'footnote',
+  createTarget = null,
+  onClose,
 }) => {
   const editManager = useEditManagerContext();
   const isEndnote = noteKind === 'endnote';
+  const isCreate = footnoteId === null && createTarget !== null;
   const noteRegistry = isEndnote ? pageData?.endnotes : pageData?.footnotes;
   const note = React.useMemo(() => {
     if (!footnoteId) return undefined;
@@ -41,8 +51,7 @@ export const FootnoteEditDialog: React.FC<FootnoteEditDialogProps> = ({
   const [text, setText] = React.useState('');
 
   React.useEffect(() => {
-    if (!footnoteId) return;
-    if (!note) {
+    if (footnoteId === null || !note) {
       setText('');
       return;
     }
@@ -50,9 +59,23 @@ export const FootnoteEditDialog: React.FC<FootnoteEditDialogProps> = ({
   }, [footnoteId, note]);
 
   const handleSave = (): void => {
+    if (isCreate) {
+      const target =
+        createTarget?.frameId !== undefined && createTarget?.offset !== undefined
+          ? { frameId: createTarget.frameId, offset: createTarget.offset }
+          : undefined;
+      const inserted = isEndnote
+        ? editManager?.insertEndnote(text, target)
+        : editManager?.insertFootnote(text, target);
+      if (!inserted) return;
+      onClose?.({ created: true });
+      onOpenChange(false);
+      return;
+    }
     if (!footnoteId || !note) return;
     const spliced = spliceNoteContent(note, text);
     if (spliced === null) {
+      onClose?.({ created: false });
       onOpenChange(false); // 무변경 — 입력 content 배열 원본 유지
       return;
     }
@@ -61,11 +84,17 @@ export const FootnoteEditDialog: React.FC<FootnoteEditDialogProps> = ({
     } else {
       editManager?.updateFootnoteContent(footnoteId, spliced.content, spliced.paragraphs);
     }
+    onClose?.({ created: false });
+    onOpenChange(false);
+  };
+
+  const handleCancel = (): void => {
+    onClose?.({ created: false });
     onOpenChange(false);
   };
 
   return (
-    <Dialog open={footnoteId !== null} onOpenChange={onOpenChange}>
+    <Dialog open={footnoteId !== null || isCreate} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-[440px]">
         <DialogHeader>
           <DialogTitle>{isEndnote ? '미주 본문 편집' : '각주 본문 편집'}</DialogTitle>
@@ -84,7 +113,7 @@ export const FootnoteEditDialog: React.FC<FootnoteEditDialogProps> = ({
           />
         </div>
         <DialogFooter>
-          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" size="sm" onClick={handleCancel}>
             취소
           </Button>
           <Button size="sm" onClick={handleSave}>
