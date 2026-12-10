@@ -278,6 +278,78 @@ describe('footnote-pdf', () => {
     expect(fnRuleY).toBeGreaterThan(10 - 1e-6);
     expect(fnGlyphTexts).toContain('엔진 기반 각주 본문');
   });
+  it('two footnotes are numbered 1 and 2 in the printed note area glyphs (screen parity)', async () => {
+    const doc: DocumentData = {
+      width: 100,
+      height: 100,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: { lineGap: 1.25 },
+      textStyle: { fontFamily: 'Myoungjo', fontSize: 4 },
+      footnoteOptions: {
+        numberingStyle: 'arabic' as const,
+        startAt: 1,
+        restartEvery: 'none' as const,
+        separator: '\t',
+        spanFootnotesAcrossColumns: false,
+        minGapBeforeFirstFootnoteMm: 1,
+        spaceBetweenFootnotesMm: 1,
+        placeEndOfStoryAtBottom: false,
+        allowSplitFootnotes: true,
+        ruleAbove: { enabled: true, weightMm: 0.25, style: 'solid' as const, color: 'K100', widthMm: 40, leftIndentMm: 0, offsetMm: 1 },
+        continuationRuleAbove: { enabled: true, weightMm: 0.25, style: 'solid' as const, color: 'K100', widthMm: 40, leftIndentMm: 0, offsetMm: 1 },
+        referencePosition: 'superscript' as const,
+        showPrefixSuffixIn: 'none' as const,
+      },
+      footnotes: [
+        { id: 'fn-1', content: ['각주본문하나'] },
+        { id: 'fn-2', content: ['각주본문둘'] },
+      ],
+      colors: { K100: { c: 0, m: 0, y: 0, k: 255 } },
+      pages: [
+        {
+          id: 'p1',
+          pageNumber: 1,
+          width: 100,
+          height: 100,
+          columns: 1,
+          gap: 0,
+          paragraphStyle: { lineGap: 1.25 },
+          textStyle: { fontFamily: 'Myoungjo', fontSize: 4 },
+          children: [
+            {
+              type: 'frame',
+              id: 'f1',
+              position: 'absolute',
+              left: 10,
+              top: 10,
+              width: 80,
+              height: 34,
+              children: {
+                type: 'text-frame',
+                id: 'tf1',
+                content: ['A ', { content: '1', footnoteId: 'fn-1' }, ' B', { content: '2', footnoteId: 'fn-2' }, ' C'],
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const extracted = await extractPostData({ documentData: doc, fonts: [FONT_ENTRY], colorSet: { K100: { c: 0, m: 0, y: 0, k: 255 } } });
+    let fnGlyphTexts: string | undefined;
+    for await (const page of extracted.pages) {
+      if ('kind' in page) continue;
+      for (const item of page.postData) {
+        if (!('footnoteRules' in item) || !item.footnoteRules) continue;
+        fnGlyphTexts = (item.chars ?? []).map((c) => c.char).join('').replace(/\t/g, '');
+      }
+    }
+    expect(fnGlyphTexts).toContain('1각주본문하나');
+    expect(fnGlyphTexts).toContain('2각주본문둘');
+    expect(fnGlyphTexts!.indexOf('1각주본문하나')).toBeLessThan(fnGlyphTexts!.indexOf('2각주본문둘'));
+  });
+
   it('extractPostData renders a table story fragment footnote stream as a fn-stream text-frame entry (rule + chars)', async () => {
     const tableWithNote: TableData = {
       type: 'table',
