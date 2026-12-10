@@ -30,10 +30,14 @@ export const FootnoteEditDialog: React.FC<FootnoteEditDialogProps> = ({
   const editManager = useEditManagerContext();
   const isEndnote = noteKind === 'endnote';
   const noteRegistry = isEndnote ? pageData?.endnotes : pageData?.footnotes;
-  const note = React.useMemo(
-    () => (footnoteId ? noteRegistry?.find((f) => f.id === footnoteId) : undefined),
-    [footnoteId, noteRegistry],
-  );
+  const note = React.useMemo(() => {
+    if (!footnoteId) return undefined;
+    const fromManager = isEndnote
+      ? (typeof editManager?.readEndnote === 'function' ? editManager.readEndnote(footnoteId) : undefined)
+      : (typeof editManager?.readFootnote === 'function' ? editManager.readFootnote(footnoteId) : undefined);
+    if (fromManager !== undefined) return fromManager;
+    return noteRegistry?.find((f) => f.id === footnoteId);
+  }, [footnoteId, isEndnote, editManager, noteRegistry]);
   const [text, setText] = React.useState('');
 
   React.useEffect(() => {

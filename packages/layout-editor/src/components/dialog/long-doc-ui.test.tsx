@@ -419,4 +419,39 @@ describe('Long-Document UI components', () => {
     expect(resolveTocPlacedTargetFrameId(emptyTargetPage, undefined)).toBeUndefined();
     expect(resolveTocPlacedTargetFrameId(undefined, 'tf-empty')).toBeUndefined();
   });
+
+  it('생성 커밋 직후(pageData 미갱신)에도 엔진 조회로 다이얼로그가 채워지고 저장이 커밋된다', () => {
+    const updateFootnoteContent = vi.fn();
+    const editManager = {
+      readFootnote: () => ({ id: 'fn-1', content: ['엔진 노트 내용'] }),
+      updateFootnoteContent,
+    } as unknown as EditManager;
+    const onOpenChange = vi.fn();
+
+    render(
+      <EditManagerProvider editManager={editManager}>
+        <FootnoteEditDialog
+          footnoteId="fn-1"
+          onOpenChange={onOpenChange}
+          pageData={{ width: 100, height: 100, columns: 1, gap: 0, paragraphStyle: {}, textStyle: {}, pages: [] }}
+        />
+      </EditManagerProvider>,
+    );
+
+    fireEvent.change(screen.getByDisplayValue('엔진 노트 내용'), {
+      target: { value: '엔진 노트 내용2' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '적용' }));
+
+    expect(updateFootnoteContent).toHaveBeenCalledTimes(1);
+    const [calledId, calledContent, calledParagraphs] = updateFootnoteContent.mock.calls[0] as [
+      string,
+      (string | TextInlineData)[],
+      ParagraphBlockStyle[] | undefined,
+    ];
+    expect(calledId).toBe('fn-1');
+    expect(calledContent).toEqual(['엔진 노트 내용2']);
+    expect(calledParagraphs).toBeUndefined();
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
 });
