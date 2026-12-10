@@ -13,6 +13,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  UnitInput,
 } from '@publix/ui';
 import {
   DEFAULT_ENDNOTE_OPTIONS,
@@ -94,7 +95,7 @@ export const EndnoteOptionsDialog: React.FC<EndnoteOptionsDialogProps> = ({
 
   const [title, setTitle] = React.useState(cur.title);
   const [numberingStyle, setNumberingStyle] = React.useState<NoteNumberingStyle>(cur.numberingStyle);
-  const [startAtStr, setStartAtStr] = React.useState(String(cur.startAt));
+  const [startAt, setStartAt] = React.useState(cur.startAt);
   const [restartEvery, setRestartEvery] = React.useState<EndnoteRestartEvery>(cur.restartEvery);
   const [scope, setScope] = React.useState<EndnoteScope>(cur.scope);
   const [referencePosition, setReferencePosition] = React.useState<NoteReferencePosition>(
@@ -112,7 +113,7 @@ export const EndnoteOptionsDialog: React.FC<EndnoteOptionsDialogProps> = ({
     const latest = pageData?.endnoteOptions ?? DEFAULT_ENDNOTE_OPTIONS;
     setTitle(latest.title);
     setNumberingStyle(latest.numberingStyle);
-    setStartAtStr(String(latest.startAt));
+    setStartAt(latest.startAt);
     setRestartEvery(latest.restartEvery);
     setScope(latest.scope);
     setReferencePosition(latest.referencePosition);
@@ -123,11 +124,11 @@ export const EndnoteOptionsDialog: React.FC<EndnoteOptionsDialogProps> = ({
   }, [open, pageData?.endnoteOptions]);
 
   const handleSave = (): void => {
-    const startAt = Math.max(1, Number.parseInt(startAtStr, 10) || 1);
+    const startAtValue = Math.max(1, Math.round(startAt) || 1);
     const patch: Partial<EndnoteOptions> = {
       title: title.trim() || '미주',
       numberingStyle,
-      startAt,
+      startAt: startAtValue,
       restartEvery,
       scope,
       referencePosition,
@@ -172,7 +173,6 @@ export const EndnoteOptionsDialog: React.FC<EndnoteOptionsDialogProps> = ({
             <Input
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="h-8 text-xs"
             />
           </div>
 
@@ -184,7 +184,7 @@ export const EndnoteOptionsDialog: React.FC<EndnoteOptionsDialogProps> = ({
                 items={NUMBERING_STYLES}
                 onValueChange={(v) => setNumberingStyle(v as NoteNumberingStyle)}
               >
-                <SelectTrigger className="h-8 text-xs">
+                <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -198,12 +198,12 @@ export const EndnoteOptionsDialog: React.FC<EndnoteOptionsDialogProps> = ({
             </div>
             <div className="space-y-1">
               <Label className="text-xs">시작 번호</Label>
-              <Input
-                type="number"
+              <UnitInput
+                value={startAt}
+                onChange={(e) => setStartAt(Number(e.target.value))}
+                step={1}
                 min={1}
-                value={startAtStr}
-                onChange={(e) => setStartAtStr(e.target.value)}
-                className="h-8 text-xs"
+                showStepButtons2
               />
             </div>
           </div>
@@ -216,7 +216,7 @@ export const EndnoteOptionsDialog: React.FC<EndnoteOptionsDialogProps> = ({
                 items={RESTART_OPTIONS}
                 onValueChange={(v) => setRestartEvery(v as EndnoteRestartEvery)}
               >
-                <SelectTrigger className="h-8 text-xs">
+                <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -235,7 +235,7 @@ export const EndnoteOptionsDialog: React.FC<EndnoteOptionsDialogProps> = ({
                 items={SCOPE_OPTIONS}
                 onValueChange={(v) => setScope(v as EndnoteScope)}
               >
-                <SelectTrigger className="h-8 text-xs">
+                <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -254,7 +254,7 @@ export const EndnoteOptionsDialog: React.FC<EndnoteOptionsDialogProps> = ({
                 items={REF_POSITIONS}
                 onValueChange={(v) => setReferencePosition(v as NoteReferencePosition)}
               >
-                <SelectTrigger className="h-8 text-xs">
+                <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -275,7 +275,6 @@ export const EndnoteOptionsDialog: React.FC<EndnoteOptionsDialogProps> = ({
                 value={prefix}
                 onChange={(e) => setPrefix(e.target.value)}
                 placeholder="예: ["
-                className="h-8 text-xs"
               />
             </div>
             <div className="space-y-1">
@@ -284,7 +283,6 @@ export const EndnoteOptionsDialog: React.FC<EndnoteOptionsDialogProps> = ({
                 value={suffix}
                 onChange={(e) => setSuffix(e.target.value)}
                 placeholder="예: ]"
-                className="h-8 text-xs"
               />
             </div>
             <div className="space-y-1">
@@ -294,7 +292,7 @@ export const EndnoteOptionsDialog: React.FC<EndnoteOptionsDialogProps> = ({
                 items={PREFIX_SUFFIX_SCOPES}
                 onValueChange={(v) => setShowPrefixSuffixIn(v as NotePrefixSuffixScope)}
               >
-                <SelectTrigger className="h-8 text-xs">
+                <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -312,7 +310,6 @@ export const EndnoteOptionsDialog: React.FC<EndnoteOptionsDialogProps> = ({
                 value={separator}
                 onChange={(e) => setSeparator(e.target.value)}
                 placeholder="\\t"
-                className="h-8 text-xs"
               />
             </div>
           </div>

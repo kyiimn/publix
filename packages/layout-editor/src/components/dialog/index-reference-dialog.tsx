@@ -13,6 +13,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  UnitInput,
 } from '@publix/ui';
 import type { DocumentData, IndexPageRangeType, IndexTopicData } from 'layout-element/react';
 import { useEditManagerContext } from '../../contexts';
@@ -47,7 +48,7 @@ export const IndexReferenceDialog: React.FC<IndexReferenceDialogProps> = ({
   const [sortBy1, setSortBy1] = React.useState('');
   const [pageRangeType, setPageRangeType] = React.useState<IndexPageRangeType>('currentPage');
   const [pageRangeStyleName, setPageRangeStyleName] = React.useState('');
-  const [pageRangeCountStr, setPageRangeCountStr] = React.useState('1');
+  const [pageRangeCount, setPageRangeCount] = React.useState(1);
 
   const paragraphStyles = React.useMemo(
     () => (pageData?.styles ?? []).filter((s) => s.type !== 'character').map((s) => s.name),
@@ -67,7 +68,7 @@ export const IndexReferenceDialog: React.FC<IndexReferenceDialogProps> = ({
     setSortBy1('');
     setPageRangeType('currentPage');
     setPageRangeStyleName(paragraphStyles[0] ?? '');
-    setPageRangeCountStr('1');
+    setPageRangeCount(1);
   }, [open, paragraphStyles]);
 
   const canSubmit =
@@ -110,13 +111,13 @@ export const IndexReferenceDialog: React.FC<IndexReferenceDialogProps> = ({
           ...(s1.length > 0 && { sortBy: [s1] }),
         };
 
-    const pageRangeCount = Math.max(1, Number.parseInt(pageRangeCountStr, 10) || 1);
+    const pageRangeCountValue = Math.max(1, Math.round(pageRangeCount) || 1);
     editManager?.upsertIndexTopicAndInsertMarker(topic, {
       pageRangeType,
       ...(pageRangeType === 'toNextUseOfStyle' &&
         pageRangeStyleName.length > 0 && { pageRangeStyleName }),
       ...((pageRangeType === 'forNextParagraphs' || pageRangeType === 'forNextPages') && {
-        pageRangeCount,
+        pageRangeCount: pageRangeCountValue,
       }),
     });
 
@@ -138,7 +139,6 @@ export const IndexReferenceDialog: React.FC<IndexReferenceDialogProps> = ({
                 value={level1}
                 onChange={(e) => setLevel1(e.target.value)}
                 placeholder="예: 타이포그래피"
-                className="h-8 text-xs"
               />
             </div>
             <div className="space-y-1">
@@ -147,7 +147,6 @@ export const IndexReferenceDialog: React.FC<IndexReferenceDialogProps> = ({
                 value={level2}
                 onChange={(e) => setLevel2(e.target.value)}
                 placeholder="예: 커닝"
-                className="h-8 text-xs"
               />
             </div>
             <div className="space-y-1">
@@ -155,7 +154,6 @@ export const IndexReferenceDialog: React.FC<IndexReferenceDialogProps> = ({
               <Input
                 value={level3}
                 onChange={(e) => setLevel3(e.target.value)}
-                className="h-8 text-xs"
               />
             </div>
             <div className="space-y-1">
@@ -163,7 +161,6 @@ export const IndexReferenceDialog: React.FC<IndexReferenceDialogProps> = ({
               <Input
                 value={level4}
                 onChange={(e) => setLevel4(e.target.value)}
-                className="h-8 text-xs"
               />
             </div>
           </div>
@@ -174,7 +171,6 @@ export const IndexReferenceDialog: React.FC<IndexReferenceDialogProps> = ({
               value={sortBy1}
               onChange={(e) => setSortBy1(e.target.value)}
               placeholder="예: 한글 발음/정렬 키"
-              className="h-8 text-xs"
             />
           </div>
 
@@ -185,7 +181,7 @@ export const IndexReferenceDialog: React.FC<IndexReferenceDialogProps> = ({
               items={PAGE_RANGE_TYPES}
               onValueChange={(v) => setPageRangeType(v as IndexPageRangeType)}
             >
-              <SelectTrigger className="h-8 text-xs">
+              <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -211,7 +207,7 @@ export const IndexReferenceDialog: React.FC<IndexReferenceDialogProps> = ({
                   items={paragraphStyleItems}
                   onValueChange={(v) => setPageRangeStyleName(v ?? '')}
                 >
-                  <SelectTrigger className="h-8 text-xs">
+                  <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -229,12 +225,12 @@ export const IndexReferenceDialog: React.FC<IndexReferenceDialogProps> = ({
           {(pageRangeType === 'forNextParagraphs' || pageRangeType === 'forNextPages') && (
             <div className="space-y-1">
               <Label className="text-xs">범위 수(N)</Label>
-              <Input
-                type="number"
+              <UnitInput
+                value={pageRangeCount}
+                onChange={(e) => setPageRangeCount(Number(e.target.value))}
+                step={1}
                 min={1}
-                value={pageRangeCountStr}
-                onChange={(e) => setPageRangeCountStr(e.target.value)}
-                className="h-8 text-xs"
+                showStepButtons2
               />
             </div>
           )}

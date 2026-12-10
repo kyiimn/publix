@@ -143,7 +143,7 @@ export const CrossRefFormatDialog: React.FC<CrossRefFormatDialogProps> = ({
             <Input
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="h-8 text-xs"
+             
             />
           </div>
 
@@ -157,7 +157,7 @@ export const CrossRefFormatDialog: React.FC<CrossRefFormatDialogProps> = ({
                   if (v) handleAddBlock(v as BlockType);
                 }}
               >
-                <SelectTrigger className="h-7 w-40 text-[11px]">
+                <SelectTrigger className="w-40 text-[11px]">
                   <Plus className="mr-1 size-3" />
                   <SelectValue />
                 </SelectTrigger>
@@ -184,7 +184,7 @@ export const CrossRefFormatDialog: React.FC<CrossRefFormatDialogProps> = ({
                           prev.map((x) => (x._key === b._key ? { ...x, value: e.target.value } : x)),
                         )
                       }
-                      className="h-7 flex-1 text-xs"
+                      className="flex-1 text-xs"
                     />
                   )}
                   {b.type === 'partialPara' && (
@@ -199,7 +199,7 @@ export const CrossRefFormatDialog: React.FC<CrossRefFormatDialogProps> = ({
                             ),
                           )
                         }
-                        className="h-7 flex-1 text-xs"
+                        className="flex-1 text-xs"
                       />
                       <label className="flex items-center gap-1 text-[11px]">
                         <Checkbox

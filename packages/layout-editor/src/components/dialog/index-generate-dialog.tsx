@@ -83,7 +83,7 @@ export const IndexGenerateDialog: React.FC<IndexGenerateDialogProps> = ({
             <Input
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="h-8 text-xs"
+             
             />
           </div>
 
@@ -94,7 +94,7 @@ export const IndexGenerateDialog: React.FC<IndexGenerateDialogProps> = ({
               items={FORMAT_OPTIONS}
               onValueChange={(v) => setFormat(v as IndexFormat)}
             >
-              <SelectTrigger className="h-8 text-xs">
+              <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

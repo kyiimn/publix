@@ -143,7 +143,7 @@ export const CrossRefInsertDialog: React.FC<CrossRefInsertDialogProps> = ({
                 items={DEST_TYPE_ITEMS}
                 onValueChange={(v) => setDestType(v as CrossReferenceDestinationType)}
               >
-                <SelectTrigger className="h-8 text-xs">
+                <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -169,7 +169,7 @@ export const CrossRefInsertDialog: React.FC<CrossRefInsertDialogProps> = ({
                     items={paraItems}
                     onValueChange={(v) => setSelectedParaKey(v ?? '')}
                   >
-                    <SelectTrigger className="h-8 text-xs">
+                    <SelectTrigger>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -195,7 +195,7 @@ export const CrossRefInsertDialog: React.FC<CrossRefInsertDialogProps> = ({
                     items={anchorItems}
                     onValueChange={(v) => setSelectedAnchorId(v ?? '')}
                   >
-                    <SelectTrigger className="h-8 text-xs">
+                    <SelectTrigger>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -228,7 +228,7 @@ export const CrossRefInsertDialog: React.FC<CrossRefInsertDialogProps> = ({
                 items={formatItems}
                 onValueChange={(v) => setFormatId(v ?? DEFAULT_CROSS_REF_FORMATS[0]!.id)}
               >
-                <SelectTrigger className="h-8 text-xs">
+                <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -248,7 +248,7 @@ export const CrossRefInsertDialog: React.FC<CrossRefInsertDialogProps> = ({
                 items={charStyleItems}
                 onValueChange={(v) => setCharStyleName(v ?? '__none__')}
               >
-                <SelectTrigger className="h-8 text-xs">
+                <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

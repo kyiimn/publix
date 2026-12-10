@@ -14,6 +14,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  UnitInput,
 } from '@publix/ui';
 import { NORMAL_TAB_CHAR } from 'layout-element/react';
 import type {
@@ -147,7 +148,7 @@ export const TocStyleDialog: React.FC<TocStyleDialogProps> = ({
               <Input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="h-8 text-xs"
+               
               />
             </div>
             <div className="space-y-1">
@@ -155,7 +156,7 @@ export const TocStyleDialog: React.FC<TocStyleDialogProps> = ({
               <Input
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                className="h-8 text-xs"
+               
               />
             </div>
           </div>
@@ -167,7 +168,7 @@ export const TocStyleDialog: React.FC<TocStyleDialogProps> = ({
               items={titleStyleItems}
               onValueChange={(v) => setTitleStyleName(v ?? '__none__')}
             >
-              <SelectTrigger className="h-8 text-xs">
+              <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -220,7 +221,7 @@ export const TocStyleDialog: React.FC<TocStyleDialogProps> = ({
                         );
                       }}
                     >
-                      <SelectTrigger className="h-7 text-xs">
+                      <SelectTrigger>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -232,20 +233,21 @@ export const TocStyleDialog: React.FC<TocStyleDialogProps> = ({
                       </SelectContent>
                     </Select>
 
-                    <Input
-                      type="number"
-                      min={1}
-                      max={9}
-                      value={entry.level}
-                      onChange={(e) => {
-                        const lvl = Math.max(1, Math.min(9, Number.parseInt(e.target.value, 10) || 1));
-                        setEntries((prev) =>
-                          prev.map((x) => (x._key === entry._key ? { ...x, level: lvl } : x)),
-                        );
-                      }}
-                      className="h-7 text-xs"
-                      title="수준(1-9)"
-                    />
+                    <span className="block" title="수준(1-9)">
+                      <UnitInput
+                        value={entry.level}
+                        onChange={(e) => {
+                          const lvl = Math.max(1, Math.min(9, Number.parseInt(e.target.value, 10) || 1));
+                          setEntries((prev) =>
+                            prev.map((x) => (x._key === entry._key ? { ...x, level: lvl } : x)),
+                          );
+                        }}
+                        step={1}
+                        min={1}
+                        max={9}
+                        showStepButtons2
+                      />
+                    </span>
 
                     <Select
                       value={entry.pageNumberPosition ?? 'after'}
@@ -261,7 +263,7 @@ export const TocStyleDialog: React.FC<TocStyleDialogProps> = ({
                         );
                       }}
                     >
-                      <SelectTrigger className="h-7 text-xs">
+                      <SelectTrigger>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -285,13 +287,13 @@ export const TocStyleDialog: React.FC<TocStyleDialogProps> = ({
                           ),
                         );
                       }}
-                      className="h-7 text-xs"
+                     
                     />
 
                     <Button
                       size="sm"
                       variant="ghost"
-                      className="size-7 p-0"
+                      className="size-6 p-0"
                       onClick={() => setEntries((prev) => prev.filter((x) => x._key !== entry._key))}
                     >
                       <Trash2 className="size-3.5" />

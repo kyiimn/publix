@@ -142,7 +142,7 @@ export const TocDialog: React.FC<TocDialogProps> = ({ open, onOpenChange, pageDa
                   items={styleItems}
                   onValueChange={(v) => setSelectedStyleId(v ?? '')}
                 >
-                  <SelectTrigger className="h-8 text-xs">
+                  <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

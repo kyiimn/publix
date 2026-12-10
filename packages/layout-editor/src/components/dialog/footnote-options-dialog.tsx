@@ -14,6 +14,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  UnitInput,
 } from '@publix/ui';
 import {
   DEFAULT_FOOTNOTE_OPTIONS,
@@ -75,7 +76,7 @@ export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
   const cur = pageData?.footnoteOptions ?? DEFAULT_FOOTNOTE_OPTIONS;
 
   const [numberingStyle, setNumberingStyle] = React.useState<NoteNumberingStyle>(cur.numberingStyle);
-  const [startAtStr, setStartAtStr] = React.useState(String(cur.startAt));
+  const [startAt, setStartAt] = React.useState(cur.startAt);
   const [restartEvery, setRestartEvery] = React.useState<FootnoteRestartEvery>(cur.restartEvery);
   const [prefix, setPrefix] = React.useState(cur.prefix ?? '');
   const [suffix, setSuffix] = React.useState(cur.suffix ?? '');
@@ -86,8 +87,8 @@ export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
   const [referencePosition, setReferencePosition] = React.useState<NoteReferencePosition>(
     cur.referencePosition,
   );
-  const [minGapStr, setMinGapStr] = React.useState(String(cur.minGapBeforeFirstFootnoteMm));
-  const [betweenGapStr, setBetweenGapStr] = React.useState(String(cur.spaceBetweenFootnotesMm));
+  const [minGap, setMinGap] = React.useState(cur.minGapBeforeFirstFootnoteMm);
+  const [betweenGap, setBetweenGap] = React.useState(cur.spaceBetweenFootnotesMm);
   const [ruleEnabled, setRuleEnabled] = React.useState(cur.ruleAbove.enabled);
   const [allowSplit, setAllowSplit] = React.useState(cur.allowSplitFootnotes);
   const [spanCols, setSpanCols] = React.useState(cur.spanFootnotesAcrossColumns);
@@ -97,15 +98,15 @@ export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
     if (!open) return;
     const latest = pageData?.footnoteOptions ?? DEFAULT_FOOTNOTE_OPTIONS;
     setNumberingStyle(latest.numberingStyle);
-    setStartAtStr(String(latest.startAt));
+    setStartAt(latest.startAt);
     setRestartEvery(latest.restartEvery);
     setPrefix(latest.prefix ?? '');
     setSuffix(latest.suffix ?? '');
     setShowPrefixSuffixIn(latest.showPrefixSuffixIn ?? 'both');
     setSeparator(encodeSep(latest.separator));
     setReferencePosition(latest.referencePosition);
-    setMinGapStr(String(latest.minGapBeforeFirstFootnoteMm));
-    setBetweenGapStr(String(latest.spaceBetweenFootnotesMm));
+    setMinGap(latest.minGapBeforeFirstFootnoteMm);
+    setBetweenGap(latest.spaceBetweenFootnotesMm);
     setRuleEnabled(latest.ruleAbove.enabled);
     setAllowSplit(latest.allowSplitFootnotes);
     setSpanCols(latest.spanFootnotesAcrossColumns);
@@ -114,12 +115,12 @@ export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
 
   const handleSave = (): void => {
     const latest = pageData?.footnoteOptions ?? DEFAULT_FOOTNOTE_OPTIONS;
-    const startAt = Math.max(1, Number.parseInt(startAtStr, 10) || 1);
-    const minGapBeforeFirstMm = Math.max(0, Number.parseFloat(minGapStr) || 0);
-    const gapBetweenMm = Math.max(0, Number.parseFloat(betweenGapStr) || 0);
+    const startAtValue = Math.max(1, Math.round(startAt) || 1);
+    const minGapBeforeFirstMm = Math.max(0, minGap);
+    const gapBetweenMm = Math.max(0, betweenGap);
     const patch: Partial<FootnoteOptions> = {
       numberingStyle,
-      startAt,
+      startAt: startAtValue,
       restartEvery,
       prefix,
       suffix,
@@ -153,7 +154,7 @@ export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
                 items={NUMBERING_STYLES}
                 onValueChange={(v) => setNumberingStyle(v as NoteNumberingStyle)}
               >
-                <SelectTrigger className="h-8 text-xs">
+                <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -167,12 +168,12 @@ export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
             </div>
             <div className="space-y-1">
               <Label className="text-xs">시작 번호</Label>
-              <Input
-                type="number"
+              <UnitInput
+                value={startAt}
+                onChange={(e) => setStartAt(Number(e.target.value))}
+                step={1}
                 min={1}
-                value={startAtStr}
-                onChange={(e) => setStartAtStr(e.target.value)}
-                className="h-8 text-xs"
+                showStepButtons2
               />
             </div>
           </div>
@@ -185,7 +186,7 @@ export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
                 items={RESTART_OPTIONS}
                 onValueChange={(v) => setRestartEvery(v as FootnoteRestartEvery)}
               >
-                <SelectTrigger className="h-8 text-xs">
+                <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -204,7 +205,7 @@ export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
                 items={REF_POSITIONS}
                 onValueChange={(v) => setReferencePosition(v as NoteReferencePosition)}
               >
-                <SelectTrigger className="h-8 text-xs">
+                <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -225,7 +226,6 @@ export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
                 value={prefix}
                 onChange={(e) => setPrefix(e.target.value)}
                 placeholder="예: ("
-                className="h-8 text-xs"
               />
             </div>
             <div className="space-y-1">
@@ -234,7 +234,6 @@ export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
                 value={suffix}
                 onChange={(e) => setSuffix(e.target.value)}
                 placeholder="예: )"
-                className="h-8 text-xs"
               />
             </div>
             <div className="space-y-1">
@@ -244,7 +243,7 @@ export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
                 items={PREFIX_SUFFIX_SCOPES}
                 onValueChange={(v) => setShowPrefixSuffixIn(v as NotePrefixSuffixScope)}
               >
-                <SelectTrigger className="h-8 text-xs">
+                <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -262,32 +261,31 @@ export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
                 value={separator}
                 onChange={(e) => setSeparator(e.target.value)}
                 placeholder="\\t"
-                className="h-8 text-xs"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
-              <Label className="text-xs">첫 각주 앞 최소 간격 (mm)</Label>
-              <Input
-                type="number"
-                step="0.5"
+              <Label className="text-xs">첫 각주 앞 최소 간격</Label>
+              <UnitInput
+                value={minGap}
+                onChange={(e) => setMinGap(Number(e.target.value))}
+                unit="mm"
+                step={0.5}
                 min={0}
-                value={minGapStr}
-                onChange={(e) => setMinGapStr(e.target.value)}
-                className="h-8 text-xs"
+                showStepButtons2
               />
             </div>
             <div className="space-y-1">
-              <Label className="text-xs">각주 사이 간격 (mm)</Label>
-              <Input
-                type="number"
-                step="0.5"
+              <Label className="text-xs">각주 사이 간격</Label>
+              <UnitInput
+                value={betweenGap}
+                onChange={(e) => setBetweenGap(Number(e.target.value))}
+                unit="mm"
+                step={0.5}
                 min={0}
-                value={betweenGapStr}
-                onChange={(e) => setBetweenGapStr(e.target.value)}
-                className="h-8 text-xs"
+                showStepButtons2
               />
             </div>
           </div>
