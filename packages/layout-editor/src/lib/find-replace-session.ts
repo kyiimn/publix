@@ -7,6 +7,7 @@ import {
 import {
   buildTextHighlightItems,
   collectDocumentTextMatches,
+  inlineToPlain,
   replaceTextInRange,
   type DocumentData,
   type DocumentEngine,
@@ -217,6 +218,31 @@ export const replaceMatch = (
     deps.manager.blurTextFrame();
   }
 
+  if (match.noteId !== undefined) {
+    const note = deps.manager.readFootnote(match.noteId);
+    if (note === undefined) {
+      return { replaced: false, nextMatches: collectAfter(deps, options) };
+    }
+    const plain = inlineToPlain(note.content).text;
+    const { content, paragraphs: nextParagraphs } = replaceTextInRange(
+      note.content,
+      note.paragraphs,
+      plain,
+      match.start,
+      match.end,
+      replacement,
+    );
+    beginMutationBatch();
+    try {
+      deps.manager.updateFootnoteContent(match.noteId, content, nextParagraphs);
+    } finally {
+      endMutationBatch();
+    }
+    const data = deps.syncPageData();
+    deps.pushSnapshot(data, { actor: "find-replace", label: "바꾸기" });
+    return { replaced: true, nextMatches: collectAfter(deps, options) };
+  }
+
   const textFrameEl = resolveTextFrame(deps.docElement, match.frameId);
   const engine = textFrameEl?.engine;
   if (textFrameEl === null || engine === undefined) {
@@ -274,7 +300,9 @@ export const replaceAllMatches = (
   const engine = deps.docElement.engine;
   if (engine === undefined) return { replacedCount: 0, nextMatches: [] };
 
-  const groups = groupByContentTarget(engine, matches);
+  if (deps.manager.focusedTextFrame !== null) {
+    deps.manager.blurTextFrame();
+  }
 
   type PlannedCommit = {
     element: LayoutTextFrameElement;
@@ -283,14 +311,16 @@ export const replaceAllMatches = (
     paragraphsChanged: boolean;
   };
 
-  // 방어: 다이얼로그가 포커스를 소유하는 게 정상 흐름이지만 잔존 포커스는 정리한다.
-  if (deps.manager.focusedTextFrame !== null) {
-    deps.manager.blurTextFrame();
-  }
-
-  // preflight: 앵커 마운트 → head/owner 요소 해석 → 역방향 순수 합성.
   const commits: PlannedCommit[] = [];
+  const noteCommits: {
+    noteId: string;
+    content: ReturnType<typeof replaceTextInRange>["content"];
+    paragraphs: ReturnType<typeof replaceTextInRange>["paragraphs"];
+  }[] = [];
   let replacedCount = 0;
+
+  const frameMatches = matches.filter((m) => m.noteId === undefined);
+  const groups = groupByContentTarget(engine, frameMatches);
   for (const group of groups) {
     deps.ensureMounted(group.ownerPageId);
     const ownerEl = resolveTextFrame(deps.docElement, group.ownerId);
@@ -317,7 +347,30 @@ export const replaceAllMatches = (
     replacedCount += group.matches.length;
   }
 
-  // 전체 그룹을 1 배치로 커밋 → 1 syncPageData → 1 pushSnapshot = undo 1스텝.
+  const noteGroups = new Map<string, DocumentTextMatch[]>();
+  for (const m of matches) {
+    if (m.noteId === undefined) continue;
+    const list = noteGroups.get(m.noteId);
+    if (list === undefined) noteGroups.set(m.noteId, [m]);
+    else list.push(m);
+  }
+  for (const [noteId, list] of noteGroups) {
+    const note = deps.manager.readFootnote(noteId);
+    if (note === undefined) continue;
+    let content = note.content;
+    let paragraphs = note.paragraphs;
+    let plain = inlineToPlain(content).text;
+    const descending = [...list].sort((a, b) => b.start - a.start);
+    for (const m of descending) {
+      const result = replaceTextInRange(content, paragraphs, plain, m.start, m.end, replacement);
+      content = result.content;
+      paragraphs = result.paragraphs;
+      plain = plain.slice(0, m.start) + replacement + plain.slice(m.end);
+    }
+    noteCommits.push({ noteId, content, paragraphs });
+    replacedCount += list.length;
+  }
+
   beginMutationBatch();
   try {
     for (const commit of commits) {
@@ -326,6 +379,9 @@ export const replaceAllMatches = (
         commit.element.paragraphs = commit.paragraphs;
       }
       deps.manager.notifyTextChange(commit.element);
+    }
+    for (const nc of noteCommits) {
+      deps.manager.updateFootnoteContent(nc.noteId, nc.content, nc.paragraphs);
     }
   } finally {
     endMutationBatch();

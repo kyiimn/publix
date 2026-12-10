@@ -31,7 +31,7 @@ const DOC_CHANGE_EVENTS = [
   'dragPageSpanChange',
 ] as const;
 
-const targetOf = (m: DocumentTextMatch): string => m.storyId ?? m.frameId;
+const targetOf = (m: DocumentTextMatch): string => m.noteId ?? m.storyId ?? m.frameId;
 
 /** 찾기/바꾸기 결과 상태 라벨. */
 type FindReplaceStatus = '' | 'no-result' | 'replaced' | 'replaced-all';

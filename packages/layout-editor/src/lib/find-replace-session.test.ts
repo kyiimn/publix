@@ -4,6 +4,7 @@ import {
   FontLoader,
   LayoutDocumentElement,
   LayoutTextFrameElement,
+  DEFAULT_FOOTNOTE_OPTIONS,
   type DocumentData,
   type FrameData,
   type PageData,
@@ -455,5 +456,47 @@ describe("find-replace-session", () => {
     // 빈 매치 목록으로 applyHighlights 호출 시 모든 페이지의 하이라이트가 제거된다.
     applyHighlights(deps, [], -1);
     expect(p2El.shadowRoot?.querySelector("svg[data-text-highlights]")).toBeNull();
+  });
+
+  const noteDoc = (): DocumentData => {
+    const stories: StoryData[] = [
+      { id: "s1", textFrameIds: ["tf1"], content: ["본문 ", { content: "1", footnoteId: "fn-1" }] },
+    ];
+    return baseDoc(
+      [makePage("p1", [makeTextFrame("f1", "tf1", "", { width: 80, height: 60 })])],
+      {
+        stories,
+        footnotes: [{ id: "fn-1", content: "apple pie apple" }],
+        footnoteOptions: { ...DEFAULT_FOOTNOTE_OPTIONS, spanFootnotesAcrossColumns: false },
+      },
+    );
+  };
+
+  it("footnote replace: noteId match routes through engine record + one snapshot", () => {
+    const { deps, pushSnapshot } = buildHarness(noteDoc());
+
+    const matches = runFindText(deps, { query: "apple" });
+    expect(matches).toHaveLength(2);
+    expect(matches.every((m) => m.noteId === "fn-1")).toBe(true);
+
+    const result = replaceMatch(deps, matches[0]!, "pear", { query: "apple" });
+    expect(result.replaced).toBe(true);
+    expect(pushSnapshot).toHaveBeenCalledTimes(1);
+
+    const after = runFindText(deps, { query: "pear" });
+    expect(after).toHaveLength(1);
+    expect(after[0]!.noteId).toBe("fn-1");
+  });
+
+  it("footnote replace-all: two matches in one note replaced + one snapshot", () => {
+    const { deps, pushSnapshot } = buildHarness(noteDoc());
+
+    const matches = runFindText(deps, { query: "apple" });
+    const result = replaceAllMatches(deps, matches, "pear", { query: "apple" });
+
+    expect(result.replacedCount).toBe(2);
+    expect(pushSnapshot).toHaveBeenCalledTimes(1);
+    expect(runFindText(deps, { query: "apple" })).toHaveLength(0);
+    expect(runFindText(deps, { query: "pear" })).toHaveLength(2);
   });
 });

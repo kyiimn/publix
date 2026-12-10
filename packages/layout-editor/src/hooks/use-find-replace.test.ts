@@ -384,4 +384,23 @@ describe('useFindReplace', () => {
     });
     expect(mocks.runFindText).not.toHaveBeenCalled();
   });
+
+  it('각주 이월 매치: noteId가 프레임 경계를 넘어 같은 콘텐츠 타깃으로 묶인다', () => {
+    const n1 = match({ noteId: 'fn-1', frameId: 'tf-a', start: 0, end: 2 });
+    const n2 = match({ noteId: 'fn-1', frameId: 'tf-b', start: 6, end: 8 });
+    mocks.runFindText.mockReturnValue([n1, n2]);
+    mocks.replaceMatch.mockReturnValue({ replaced: true, nextMatches: [n2] });
+    const { deps, navigateToFrame } = makeDeps();
+    const { result } = renderHook(() => useFindReplace(deps, { enabled: true }));
+
+    act(() => {
+      result.current.openFindReplace();
+    });
+    act(() => {
+      result.current.replaceCurrent();
+    });
+
+    expect(result.current.activeIndex).toBe(0);
+    expect(navigateToFrame).toHaveBeenLastCalledWith('page-1', 'tf-b');
+  });
 });
