@@ -93,6 +93,7 @@ export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
   const [allowSplit, setAllowSplit] = React.useState(cur.allowSplitFootnotes);
   const [spanCols, setSpanCols] = React.useState(cur.spanFootnotesAcrossColumns);
   const [placeAtBottom, setPlaceAtBottom] = React.useState(cur.placeEndOfStoryAtBottom);
+  const [hangingIndent, setHangingIndent] = React.useState(cur.hangingIndent ?? false);
 
   React.useEffect(() => {
     if (!open) return;
@@ -111,6 +112,7 @@ export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
     setAllowSplit(latest.allowSplitFootnotes);
     setSpanCols(latest.spanFootnotesAcrossColumns);
     setPlaceAtBottom(latest.placeEndOfStoryAtBottom);
+    setHangingIndent(latest.hangingIndent ?? false);
   }, [open, pageData?.footnoteOptions]);
 
   const handleSave = (): void => {
@@ -133,6 +135,7 @@ export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
       allowSplitFootnotes: allowSplit,
       spanFootnotesAcrossColumns: spanCols,
       placeEndOfStoryAtBottom: placeAtBottom,
+      hangingIndent,
     };
     editManager?.updateFootnoteOptions(patch);
     onOpenChange(false);
@@ -329,6 +332,16 @@ export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
               />
               <Label htmlFor="fn-place-bottom" className="text-xs font-normal">
                 스토리 끝 각주를 프레임 하단에 배치
+              </Label>
+            </div>
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="fn-hanging-indent"
+                checked={hangingIndent}
+                onCheckedChange={(v) => setHangingIndent(v === true)}
+              />
+              <Label htmlFor="fn-hanging-indent" className="text-xs font-normal">
+                각주 본문 내어쓰기 — 래핑·개행 라인을 참조 번호 너비만큼 정렬
               </Label>
             </div>
           </div>
