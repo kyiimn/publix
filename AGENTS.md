@@ -142,6 +142,7 @@ Load only the relevant section anchor:
 | Paragraph text rendering     | `packages/layout-element/docs/TEXT_ENGINE.md` |
 | Font & color management     | `packages/layout-element/docs/RESOURCE.md` |
 | Text editing mode           | `packages/layout-element/docs/EDITING_TEXT.md` |
+| 공유 편집 코어·표면 어댑터 (본문·각주 공통) | `packages/layout-element/docs/EDITING_TEXT.md` §18 + `packages/layout-element/RULES.md` §2.13 |
 | Layout editing mode         | `packages/layout-element/docs/EDITING_LAYOUT.md` |
 | Rulers, user guides & smart snap | `packages/layout-element/docs/RULER_GUIDES_SMART_SNAP.md` |
 | Insert mode                 | `packages/layout-element/docs/EDITING_INSERT.md` |

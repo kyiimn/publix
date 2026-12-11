@@ -446,6 +446,8 @@ export interface EditableTextSurface {
 
 ### B-3. 어댑터
 
+> **구현 결과 반영**: §8.2 재검토 트리거(의뢰자 "textarea 금지 — 텍스트프레임과 같은 편집 환경")로, 실제 구현은 아래 원안과 다르다. 각주 표면은 **새 어댑터로 대체하지 않고 `NoteTextController`를 제자리 수정**해 커스텀 마우스·내비게이션·IME 캡처 전용 textarea로 전환했다. 자세한 실제 구현은 **§15 결과 보고**를 따른다.
+
 - **본문 표면 어댑터**: `TextEditController`의 **공개 API는 바뀌지 않는다**(`focus`·`setCursor`·`setSelection`·`getOffsetFromPoint`·`postRender`·`applyExternalContent`·`destroy` 등을 매니저와 호스트가 그대로 쓴다).
 - **각주 표면 어댑터**: `NoteTextController`를 대체한다. 매니저 계약(`noteEditSession`의 `mountIn`·`resync`·`hostFrame`·`footnoteId`·`destroy`)은 유지한다.
 
@@ -793,3 +795,69 @@ Phase C  C-1~C-4  → 마일스톤 3
 - `docs/FOOTNOTE_IN_CONTEXT_EDITING_IMPLEMENTATION_PLAN.md` — 각주 인컨텍스트 편집 원 계획
 - `docs/NOTE_EDITING_COMPLETION_IMPLEMENTATION_PLAN.md` — 노트 편집 완성 계획
 - `docs/NOTE_NUMBERING_AND_ENDNOTE_CONTENT_SYNC_DEFECT_FIX_IMPLEMENTATION_PLAN.md` — 노트 번호·미주 동기화 결함 수정
+
+---
+
+## 15. 결과 보고 (구현 완료 시점 — §11.3 규칙에 따른 갱신)
+
+> §11.3의 갱신 규칙에 따라, Phase B의 인터페이스·모듈 구성이 **실제 구현과 일치하도록** 이 절을 덧붙인다. §3(현재 상태)는 기준선 고정 기록이라 바꾸지 않았다.
+
+### 15.1 Phase A · Phase C — 계획대로 구현
+
+- **A-1**: `DocumentEngine.updateFootnoteBody`(엔진 직접 기록 + 소유 체인 재무장·재배치). 검증 `update-footnote-body.test.ts`(기록 즉시·체인 한정·이월·고아·국소≡전체·문단 omit-when-unchanged).
+- **A-4**: `getFootnoteBandInclusion`(포함 판정) + `note-band-routing.ts`(DOM 변환 단일 소스) + LSC 예외 통일. 브라우저 실증 `verify-note-entry-browser.mjs`.
+- **A-8/B-5**: 각주 포커스에서 다른 대상 오적용 차단 + 리본 비활성화 + `captureEditingFocus`/`restoreEditingFocus`.
+- **Phase C**: 찾기/바꾸기에 노트 채널(검색·치환·하이라이트·세션).
+- **§9.7 인쇄 동일성**: `buildFootnoteGlyphAreas` 단일 소스로 ①화면≡②pdf-gen≡③전체 재조립이 구조적으로 닫힘. 엔진 절반(①≡③)은 `update-footnote-body.test.ts`가 단언.
+
+### 15.2 Phase B — §6 설계와의 실제 구현 차이 (§8.2 재검토 트리거 반영)
+
+**의뢰 조건 변경**: 의뢰자가 "각주 편집은 textarea로 하면 안 된다 — 텍스트프레임과 같은 편집 환경이어야 한다"고 명시했다. 이는 §8.2의 재검토 트리거("각주 편집이 본문과 다른 기능 계약을 요구할 때")에 해당하며, 아래처럼 반영했다.
+
+§6 B-2가 상정한 "컨트롤러에서 5,000줄을 통째로 코어로 이동" 대신, **실제 구현은 다음 두 갈래**로 이뤄졌다.
+
+| 항목 | §6 원안 | 실제 구현 |
+| --- | --- | --- |
+| 코어 모듈 | `TextEditController`에서 입력·IME·마우스·클립보드·내비게이션 로직을 그대로 이동 | **순수 헬퍼 단일 소스**(`cursor-model`·`keyboard-navigation`(단어 경계)·`ime-composition`·`clipboard`(CRLF)·`pending-style`·`style-shortcuts`(파싱+디스패치)·`paragraph-style`(블록 오버레이)·`overlay-painter`·`host-span-mapper`·`text-input`(확정 스케줄러)·`mouse-selection`(클릭 카운터)·`editable-text-surface`) |
+| 내비게이션 | `keyboard-navigation.ts`로 bias 포함 전 경로 통일 | `text-navigation.ts`가 `NavigationGeometry`(최소 기하 인터페이스 — `findVisualLineBounds`)로 결합 해제되어 본문·각주가 같은 함수를 씀 |
+| 각주 표면 | `NoteTextController`를 **새 어댑터로 대체** | `NoteTextController`를 **제자리 수정** — 커스텀 마우스·내비게이션으로 전환, textarea는 IME 캡처 전용 |
+
+**각주 편집 표면의 전환(핵심)** — 네이티브 textarea 의존 제거:
+
+- **textarea**: 커버리지 위 인터랙티브 표면(`pointerEvents: auto`) → **IME/입력 캡처 전용**(`pointerEvents: none`·`opacity: 0`·1px·`tabindex: -1`) — 본문 `TextEditController`의 textarea와 동일 계약.
+- **마우스**: 네이티브 `selectionchange` → **커스텀 마우스**. 밴드 라우팅(`text-frame.element.ts` 캡처)이 `focusNote` 후 세션의 `beginNoteDrag`(드래그 앵커+Shift 확장+문서 mousemove/mouseup 부착)·`handleNoteClick`(클릭 카운트→단어/문단 선택)로 위임.
+- **내비게이션**: 네이티브 화살표키 → **커스텀**(글리프 기하 기반 ArrowLeft/Right·Ctrl+단어·Home/End·ArrowUp/Down).
+- **선택 표시**: `<x-layout-cursor>`/`<x-layout-selection>` + `focusedNote.selection` 단일 소스. 밴드 계산은 `_selectionRectsByCoverage`로 D9 중복 제거.
+
+**D 중복 해소 상태**: D3(내비게이션 — 각주 `_navigate`가 본문 `text-navigation.ts`를 `NavContext` + `NavigationGeometry`(최소 기하)로 재사용, 커서에 `bias` 추가)·D4(단축키 — `_tryHandleNoteTextStyleShortcut` 제거, `applyStyleShortcutCommand` 공유)·D6(클립보드 — `copySelection`·`cutSelection`·`deleteSelection`·`pastePlainText`를 코어 `clipboard.ts`로 일원화, 각주는 `_handleKeydown`(Ctrl/Cmd+A/C/X) + `_handlePaste`(paste 이벤트)로 같은 경로 사용)·D9(선택 밴드)·D11(좌표 환산 — `resolveNoteOffsetFromHit`)·D13(문단 스타일 — B-4a) 해소. D2는 `compositioncancel` 추가로 보강. D1(입력)·D7(마우스 일부)는 표면 구조 차이로 **부분 해소**(각주는 본문의 run-map diff·스레드 경계 대신 소형 본문 전량 커밋 + 커버리지 경계를 씀). **D5 상태(정직 기록)**: pending 상태 머신은 공용 코어 클래스(`PendingStyleState`)로 일원화되었으나, 각주 pending의 **소유 위치는 매니저**(`_notePendingState`)에 남아 B-4 체크리스트 항목 7의 "하나의 activeSurface로 해결"까지는 미충족이다 — 매니저의 `setPendingNextStyle`·`pendingNextStyle`·`pendingBaseStyle`은 포커스 표면 판정 분기를 유지한다. 이 값은 pending 시드·해제 규칙이 코어 클래스 단일 소스이고 파리티 코퍼스가 양쪽 표면의 pending 수명을 동일 실행하는 상태로, 소유 위치 이관은 §8.2의 트리거("공유 코어 변경이 두 어댑터를 동시에 만족하지 못할 때")에 걸리면 전면 이관한다. B-5의 호스트 스냅샷 보유는 lifecycle 필요(다이얼로그 개시-닫힘 사이 ref 유지)로 잔존 — 지연 호출·ref 구조는 코어(`captureEditingFocus`·`restoreEditingFocusDeferred`)가 소유한다.
+
+### 15.3 남은 것 (명시)
+
+- **phantom end 커서 렌더링 — 해소 (2026-12-11)**: `collectFootnoteGlyphAreasCore`가
+  라인 누적 top을 glyph 기하에 더해(래핑 라인 중첩 결함 동시 해소), `getFootnoteCaretRect`
+  계열이 `preferLineEnd`를 받아 라인 경계에서 이전 라인 끝에 주차하고 각주 표면
+  `getCursorRect`가 `bias`를 전달한다. 본문과 같은 시각이 된다(§11.3 갱신 — 위 항목은
+  완료로 이동). 검증: `footnote-layout.test.ts` 라인 스택·경계 주차(구현이 틀리면 실패),
+  `note-text-controller.test.ts` 표면 bias 배선, `apps/pdf-gen` `footnote-pdf.test.ts`
+  인쇄 동일성.
+- **각주에 완전한 문단·라인 파이프라인**: 각주 내 목록·들여쓰기 등 완전한 문단 파이프라인이 요구되면 §8.2의 "각주 밴드의 텍스트 프레임 승격"을 재평가한다.
+
+### 15.4 검증 수용 기록 (독립 검증에서 발견·수정한 결함 — §11.3 규칙에 따른 갱신)
+
+독립 검증(구현 커밋 전원 대상)에서 수용 계약 대비 다음 결함이 발견되어 같은 변경에서 수정했다.
+
+| # | 항목 | 결함 | 수정 |
+| --- | --- | --- | --- |
+| V1 | §9.4 정적 검사 테스트 부재 | 코어 디렉터리 표면 고유 단어(0건)·mm 기하 금지에 대한 정적 검사 테스트가 없었다 | `src/edit/core/core-purity.test.ts` 추가(표면 고유 단어 0건·px 소비 검사 — 주석 제외 코드 매칭). 파리티 픽스처의 표면 고유 타입 임포트를 `Exclude<Parameters<...>[0], string>` 도출형으로 교체 |
+| V2 | §9.2 파리티 코퍼스 결핍 | 계약 그룹(커서·선택·IME·서식·표시·수명) 행이 없고, 행 누락 실패 장치가 없었다 | `surface-parity.test.ts`를 행 표 기반 실행기로 재구성 — 그룹별 최소 행 수 표 단언 + 모든 행을 두 표면에 동일 실행(어느 한 표면 실패 시 해당 행 실패). IME 확정·취소, pending 시드→타이핑 적용→커서 이동 해제, 커서 폭 2px·라인, 선택 사각, ND-1 textarea 동일성 등 행 추가 |
+| V3 | A-1.6 번호 재계산 없음 위반 | `updateFootnoteBody`가 키 입력마다 `computeDocumentNoteNumbers`(O(문서))를 재산출 — 무관 페이지 4배에서 입력 비용 1.6× 증가 | `_resolveFootnotes` 산출 번호 캐시(`_noteNumbersCache`) 재사용. §9.6 실측: (b)→(c) 4배에서 0.215→0.277ms(관용 내) — `scripts/benchmark-note-typing.mjs` 신설, `scripts/README.md` 실측 기록 |
+| V4 | B-5 각주 표면 복원 세션 누락 | `restoreEditingFocus` note 분기가 상태만 복원(커밋 DOM·재호스트 없음) — "같은 표면·같은 위치 복귀" 불충분 | 상태 복원 → `_materializeOwnedNoteFrame`(parked 해소) → 소유 커버리지 프레임으로 `_ensureNoteEditSession` 재마운트. 호스트 통합 테스트(각주 표면 다이얼로그 닫힘 복귀) 신설(§9.4 "각주 표면 케이스") |
+| V5 | A-2 기록 경로 단일 spy 부재 | 본문 타이핑이 구조 변이 커밋(`documentMutation` — host.data 재주입)을 쓰지 않음에 대한 단언이 없었다 | `note-edit-manager.test.ts`에 `documentMutation` 미발행 + `textChange` 1회 단언 추가 |
+| V6 | §3.5류 스펙-코드 불일치 | `_noteCurrentStyle` 주석이 B-4a 도입 전 상태("note 경로는 문단 주입 미지원")로 남아 있었다 | B-4a 기록 경로(`applyNoteParagraphStyle`·`applyNoteParagraphStyleName`)를 명시하도록 갱신 |
+| V7 | NoteTextController.commit 무문서 no-op | 각주 표면 `commit()`이 이유 없는 no-op — 본문 rAF 스케줄러와의 계약 차이가 문서화되어 있지 않았다 | A-2 동기 완결 계약(읽기 즉시 유효 — §12 DirtyPendingError)을 명시하는 JSDoc 추가 |
+| V8 | §1.2 스타일 조회 의미론 불일치 | 각주 어댑터 `getCommonStyle`·`getInsertionStyle`이 런 오버라이드만 비교 — 본문 엔진 의미론(`getCommonStyleInRange`·`getEffectiveStyleAt` — 노트 유효 기저 병합)과 달리 노트 기저 필드가 "공통 없음"으로 밀려났다 | 매니저 `_noteFootnoteEffectiveText` 재사용(노트 유효 기저 단일 소스)로 본문과 같은 유효 스타일 교집합·빈 범위 전체 effective 반환으로 정정 |
+| V9 | D3 Home/End 패리티 결함 (래핑 노트) | 각주 `NavContext`의 `getLogicalLineStart`·`getEndKeyOffset`이 블록(문단) 경계를 라인 경계로 썼다 — 래핑(소프트 워랩)된 노트에서 Home/End가 시각 라인이 아닌 블록 처음/끝으로 이동(본문은 시각 라인 경계). 반면 빈 블록(엔터 전용 라인)은 glyph이 없어 glyph 기반 경계로는 찾을 수 없었다 | `NoteTextController._noteVisualLineBounds` — glyph 그룹(`getLineAt`)을 블록 경계로 클램프, 클램프 역전 시 블록 자기 경계. 검증: `note-text-controller.test.ts` 래핑 Home/End(구현 전 FAIL)·빈 블록 경계 |
+| V10 | 표시 공간 \n 슬롯 소거 결함 (개행 노트 전반) | 각주 표시 오프셋 누적(`collectFootnoteGlyphAreasCore.displayAcc`)이 라인 파트의 렌더 문자만 세어 블록 경계의 소스 `\n` 슬롯을 소거했다 — 개행 노트의 표시 공간이 `prefix + plain` 1:1이 되지 않아 첫 `\n` 이후의 히트→note 오프셋·캐럿 배치·라인 bounds·선택·체인 베이스 전반이 개행 수만큼 앞당겨졌다(기준선부터 존재 — 단일 문단 픽스처 코퍼스가 우회) | 블록 경계(`endOfBlock && !endOfText`)마다 표시 슬롯 +1 계수. 검증: `note-text-controller.test.ts` 개행 노트 캐럿·클릭·라인 1:1(슬롯 소거 시 FAIL) + 기존 라인 스택·인쇄 코퍼스 유지 |
+| V11 | §9.6 문서 규모 독립성 게이트 위반 | 키 입력 경로(`updateFootnoteBody` → `_layoutThreads`)가 문서 전체 스레드를 루프해 무관 스레드의 스킵 게이트·O(체인) step-1 비교·전체 프레임 배치 조회를 지불 — 4배 페이지에서 입력당 p50 ×1.77(게이트 ×1.5 초과, 실측 재현) | `StoryLayoutOptions.onlyThreads` + `_layoutFootnoteThreads` 체인 한정 배치 — 소속 확정(`validate`)은 전체 유지(first-claim-wins 보존), 배치 루프와 배치 조회만 선정 스레드로 한정. 실측: (b) 0.20ms → (c) 0.22ms(×1.1 이내) — 무관 스레드 배치 0은 기존 spy 테스트로 유지 |
+
+- dist 재빌드(호스트 `pnpm build` — layout-editor 소비 반영) 후 관련 회귀 전부 재실행: layout-element vitest **771/771**, layout-editor vitest **753/753**, pdf-gen **94/94**, `verify-engine-node` 36, `verify-note-edit` 21, `verify-note-entry-browser` 7, `verify-ime`, §9.6 벤치마크 PASS.

@@ -102,6 +102,7 @@ const origin = process.env.VITE_API_ORIGIN || '';
   `{ ...value !== undefined && { key: value } }` — required by `exactOptionalPropertyTypes`
 - Use `import.meta.env` for all environment variable access in Vite client code — never `process.env`
 - Aggregate each directory's modules through an `index.ts` barrel; never pass-through re-export (`RULES.md#barrels`)
+- **공유 메커니즘은 짝이 되는 소비자를 같은 변경에서 수정·검증한다**: 둘 이상의 소비자가 같은 메커니즘(커서·선택, IME, 클립보드, pending style, 서식 단축키, 문단 스타일, 좌표 변환 등)을 쓸 때 한쪽만 고치고 끝내지 않는다 — 원인이 공유 지점에 있으면 공유 지점에서 고치고, 짝이 되는 쪽을 같은 변경에서 확인한다. 자세한 규율은 `packages/layout-element/RULES.md` §2.13(S-MECH)을 따른다.
 
 ### Don't
 
