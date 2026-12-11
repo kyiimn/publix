@@ -293,7 +293,7 @@ export const usePageFocus = ({
           || target.tagName === 'BUTTON' || target.isContentEditable)) {
         return;
       }
-      if (editManager !== null && editManager.focusedTextFrame !== null) return;
+      if (editManager !== null && (editManager.focusedTextFrame !== null || editManager.focusedNote !== null)) return;
       const direction = event.key === 'PageDown' ? 1 : -1;
       const currentIndex = focus.pageId === null ? -1 : pages.findIndex((page) => page.id === focus.pageId);
       const nextIndex = currentIndex === -1

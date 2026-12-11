@@ -258,4 +258,33 @@ describe('LayoutEditor — 미주·각주 편집 다이얼로그 개시 wiring',
     // 옵션 다이얼로그는 닫힌다 — 모달 중첩(옵션 위 편집) 없음
     expect(screen.queryByText('문서 미주 옵션')).toBeNull();
   });
+
+  it('인컨텍스트 각주 편집 포커스는 다이얼로그 닫힘 후 각주 표면(세션 포함)으로 복귀한다 (B-5)', async () => {
+    const { container } = renderShell();
+    const { docEl, manager } = await waitForManager(container);
+    manager.textEditMode = true;
+    const tfEl = docEl.querySelector('#tf1') as LayoutTextFrameElement;
+    manager.focusNote('fn-1', 2, tfEl);
+    const hostBefore = manager.noteEditSession?.hostFrame ?? null;
+    expect(hostBefore).not.toBeNull();
+
+    // 다이얼로그 개시 — 실제 개시 wiring(captureNoteFocus)이 note 참조 스냅샷을 잡는다
+    docEl.dispatchEvent(
+      new CustomEvent('footnote-click', { detail: { footnoteId: 'fn-1' }, bubbles: true }),
+    );
+    expect(await screen.findByText('각주 본문 편집')).toBeDefined();
+
+    const focusNoteSpy = vi.spyOn(manager, 'focusNote');
+    fireEvent.click(screen.getByRole('button', { name: '취소' }));
+    await waitFor(() => {
+      // 상태 복원 — 머터리얼라이즈 판정이 포커스 상태를 읽으므로 상태 우선, 세션은 그 후
+      expect(focusNoteSpy).toHaveBeenCalledWith('fn-1', 2);
+    });
+    // 상태만이 아니라 커밋 DOM(세션)까지 같은 표면으로 복원된다
+    await waitFor(() => {
+      expect(manager.focusedNote?.footnoteId).toBe('fn-1');
+      expect(manager.focusedNote?.noteOffset).toBe(2);
+      expect(manager.noteEditSession?.hostFrame).toBe(hostBefore);
+    });
+  });
 });

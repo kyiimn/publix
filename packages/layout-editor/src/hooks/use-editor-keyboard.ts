@@ -153,7 +153,7 @@ export const useEditorKeyboard = ({
       // 한 번의 Ctrl+Z에 undo가 두 단계씩 실행되므로 제거했다.
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey) {
         const manager = editManagerRef.current;
-        if (manager && !manager.focusedTextFrame) {
+        if (manager && !manager.focusedTextFrame && !manager.focusedNote) {
           const active = document.activeElement;
           const inInput =
             active instanceof HTMLInputElement ||
@@ -177,7 +177,7 @@ export const useEditorKeyboard = ({
       }
       if ((e.ctrlKey || e.metaKey) && (e.key === '[' || e.key === ']')) {
         const manager = editManagerRef.current;
-        if (manager && !manager.focusedTextFrame && selectedLayoutsRef.current.length > 0) {
+        if (manager && !manager.focusedTextFrame && !manager.focusedNote && selectedLayoutsRef.current.length > 0) {
           const active = document.activeElement;
           const inInput =
             active instanceof HTMLInputElement ||
@@ -197,7 +197,7 @@ export const useEditorKeyboard = ({
       if ((e.ctrlKey || e.metaKey) && (e.key === 'g' || e.key === 'G')) {
         const state = deriveLockupActionState(editManagerRef, selectedLayoutsRef.current);
         const manager = state.manager;
-        if (manager && !manager.focusedTextFrame && selectedLayoutsRef.current.length > 0) {
+        if (manager && !manager.focusedTextFrame && !manager.focusedNote && selectedLayoutsRef.current.length > 0) {
           const active = document.activeElement;
           const inInput =
             active instanceof HTMLInputElement ||
@@ -306,7 +306,7 @@ export const useEditorKeyboard = ({
       // 도구 단축키: V/M/T/B/Shift+B/P/I — 텍스트 편집/입력 필드에서는 무시
       if (!e.ctrlKey && !e.metaKey && !e.altKey) {
         const manager = editManagerRef.current;
-        const inTextEdit = manager?.focusedTextFrame != null;
+        const inTextEdit = manager?.focusedTextFrame != null || manager?.focusedNote != null;
         const active = document.activeElement;
         const inInput =
           active instanceof HTMLInputElement ||
@@ -354,7 +354,7 @@ export const useEditorKeyboard = ({
       if ((e.key === 'Delete' || e.key === 'Backspace') && !deleteConfirmOpen) {
         const manager = editManagerRef.current;
         if (!manager) return;
-        if (manager.focusedTextFrame) return;
+        if (manager.focusedTextFrame || manager.focusedNote) return;
         const active = document.activeElement;
         if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || active instanceof HTMLSelectElement || (active instanceof HTMLElement && active.isContentEditable)) return;
         if (selectedLayoutsRef.current.length === 0) return;

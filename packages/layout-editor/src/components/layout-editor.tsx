@@ -2059,7 +2059,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   /**
    * 노트 다이얼로그 닫힘 후 원래 편집 포커스를 복원한다 (적용/취소 공통).
    * 생성(적용) 시 참조 토큰 1자가 커서 위치에 삽입되므로 커서는 토큰 뒤(+1)로 둔다.
-   * FloatingFocusManager의 returnFocus가 우리 복원을 덮어쓰므로 다음 태스크로 지연한다.
+   * 지연 복원은 매니저 `restoreEditingFocusDeferred`가 소유한다(외부 포커스 관리자
+   * returnFocus 경합).
    */
   const handleNoteDialogClosed = React.useCallback((): void => {
     const ref = noteFocusSnapshotRef.current;
@@ -2072,7 +2073,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     // 생성(적용) 시 참조 토큰 1자가 커서 위치에 삽입되므로 커서는 토큰 뒤(+1)로 둔다.
     const restored: EditingFocusRef =
       ref.kind === "text" && created ? { ...ref, offset: ref.offset + 1, selection: null } : ref;
-    window.setTimeout(() => manager.restoreEditingFocus(restored));
+    manager.restoreEditingFocusDeferred(restored);
   }, [editManagerRef]);
 
   const handleTableThreadChanged = React.useCallback((): void => {
