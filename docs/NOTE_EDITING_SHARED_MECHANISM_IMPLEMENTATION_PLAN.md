@@ -861,3 +861,41 @@ Phase C  C-1~C-4  → 마일스톤 3
 | V11 | §9.6 문서 규모 독립성 게이트 위반 | 키 입력 경로(`updateFootnoteBody` → `_layoutThreads`)가 문서 전체 스레드를 루프해 무관 스레드의 스킵 게이트·O(체인) step-1 비교·전체 프레임 배치 조회를 지불 — 4배 페이지에서 입력당 p50 ×1.77(게이트 ×1.5 초과, 실측 재현) | `StoryLayoutOptions.onlyThreads` + `_layoutFootnoteThreads` 체인 한정 배치 — 소속 확정(`validate`)은 전체 유지(first-claim-wins 보존), 배치 루프와 배치 조회만 선정 스레드로 한정. 실측: (b) 0.20ms → (c) 0.22ms(×1.1 이내) — 무관 스레드 배치 0은 기존 spy 테스트로 유지 |
 
 - dist 재빌드(호스트 `pnpm build` — layout-editor 소비 반영) 후 관련 회귀 전부 재실행: layout-element vitest **771/771**, layout-editor vitest **753/753**, pdf-gen **94/94**, `verify-engine-node` 36, `verify-note-edit` 21, `verify-note-entry-browser` 7, `verify-ime`, §9.6 벤치마크 PASS.
+
+---
+
+## 16. 각주 본문 hanging indent — 마커 너비 자동 들여쓰기 (의뢰 조건: "엔터 개행이든 줄넘침이든 마커 너비만큼 들여쓰기")
+
+> 의뢰 배경: InDesign의 각주 본문은 기본이 좌측 플러시다(Adobe 커뮤니티·CreativePro — 구분자는 첫 줄에만
+> 적용되고 나머지 텍스트는 마진에서 시작). InDesign의 hanging look은 "좌 들여쓰기 L + 첫 줄 −L + 탭
+> 구분자" 문단 스타일 레시피로 사용자가 직접 만들며, 두 자리 번호 자동 대응·문단 전 라인 정렬은 한계가
+> 있다(Community "ID does not allow you to start note numbering with a tab…" — Kahrel "not entirely
+> automatically"). 신문 지면의 각주 관례는 계속 줄이 마커 너비에 정렬되는 형태이므로, 본 시스템은 이를
+> **엔진이 마커 너비를 실측해 자동 주입**하는 옵션으로 소유한다.
+
+### 16.1 계약
+
+| 항목 | 내용 |
+| --- | --- |
+| 옵션 | `FootnoteOptions.hangingIndent?: boolean` — 기본 **false**(좌측 플러시, 기존 배치 무변경) |
+| 적용 규칙 | 각주 본문의 **모든 라인**을 마커(참조 번호+구분자) 너비 W에 정렬 — (a) 마커가 놓인 각주 **첫 라인만 원점(0)**, (b) 래핑(줄넘침) 라인, (c) **엔터로 개행된 이후 문단의 첫 줄 전부** W에 정렬 |
+| W 산출 | **엔진 기하 실측** — 각주 서브 엔진 첫 본문 글자의 좌측 x(`getCharRect(prefixSlots)`)로 산출. 1·두·세 자리 번호마다 자동 대응(InDesign의 수동 indent 레시피 한계를 넘는다) |
+| 조합 | 각 블록 `leftIndent` = 유효값 + W(명명 문단 스타일·블록 문단 속성의 들여쓰기와 합산), 첫 블록 `firstLineIndent` = 유효값 − W |
+| 단일 소스 | 주입 지점은 `measureFootnoteWithEngine`(밴드 본문 조판 단일 소스) — 컬럼 밴드·표 조각 스트림(`TableStoryEngine`도 동일 함수 소비)·인쇄(`buildFootnoteGlyphAreas` 재소비)가 같은 출력을 받아 **pdf-gen 동일 출력이 구조적으로 닫힌다**(§1.3) |
+| 표시 공간 | 조판(x 좌표)만 변경 — 표시 공간(`prefix + plain` 1:1, §V10)·오프셋 계약 불변. 히트·캐럿·선택·수직 이동은 같은 엔진 기하를 소비 |
+| 빈 라인 | 개행 전용 빈 라인의 커서/클릭 위치도 W에 정렬(`FootnoteGlyphBlock.emptyLines[].xMm = colLeft + hangIndentMm`) |
+| 전파 | `LaidOutFootnoteBlock.hangIndentMm`로 밴드 블록에 실려 빈 라인 산출이 소비한다 |
+
+### 16.2 구현 지점
+
+- `footnote-layout.ts`: `measureFootnoteWithEngine` 2-pass(1차 레이아웃으로 W 실측 → 2차 레이아웃에 블록별 문단 속성 주입), `MeasuredFootnote.hangIndentMm`, `LaidOutFootnoteBlock.hangIndentMm`, 빈 라인 x 계산.
+- `text-frame-engine.ts`: `getBlockEffectiveParagraphStyle(blockIndex)` 공개 — 명명 문단 스타일의 들여쓰기와 hang을 이중 적용 없이 합산하기 위한 유효 문단 속성 단일 소스.
+- 앱: 각주 옵션 다이얼로그에 "각주 본문 내어쓰기" 체크박스(`footnote-options-dialog.tsx`) — 문서 옵션 → `footnoteOptions` 데이터 경로로 전파.
+
+### 16.3 수용 기록 (2026-12-11 구현 완료)
+
+- [x] hang ON: 래핑 라인·개행 문단 라인·빈 라인·빈 라인 커서가 모두 실측 마커 폭 W에 정렬(`footnote-layout.test.ts` "hangs wrapped and paragraph lines…" — 주입 제거 시 FAIL 확인).
+- [x] W가 번호 자릿수를 따른다: startAt 10(마커 "10")의 hang이 startAt 1보다 넓다(같은 테스트 파일 "scales the hanging indent per-note…").
+- [x] 기본값 false: 기존 좌측 플러시 배치 byte-identical("keeps hanging indent off by default") — 기존 인쇄 패리티 코퍼스 전부 무변경 통과.
+- [x] 인쇄: glyph 기하 재소비 구조라 별도 코드 없음 — pdf-gen 94/94 무변경.
+- [x] 문서 재조판 revert 방지(`_layoutStructure`/`_rawData` 장문 레지스트리 엔진 단일 소스 — §15.4 후속)와 함께 본문 커밋이 문서 전 수명주기에서 유실 없이 유지된다.
