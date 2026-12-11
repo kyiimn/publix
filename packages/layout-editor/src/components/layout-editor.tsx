@@ -2420,8 +2420,9 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       if (!isUndoShortcut(e) && !isRedoShortcut(e)) return;
       const manager = editManagerRef.current;
       // 레이아웃 단락 편집 중(focusedTextFrame)에도 문서 단위 undo를 실행한다(기존 동작).
+      // 각주 편집 중(focusedNote)도 문서 단위 undo이지만 세션 textarea를 resync로 재동기한다.
       // 그 외 입력 필드(다이얼로그 등)에서는 브라우저 native undo가 우선한다.
-      if (!manager?.focusedTextFrame && isEditableTarget(e.target)) return;
+      if (!manager?.focusedTextFrame && !manager?.focusedNote && isEditableTarget(e.target)) return;
       e.preventDefault();
       if (isUndoShortcut(e)) handleUndo();
       else handleRedo();
