@@ -14,13 +14,14 @@
 | layout-element 구현 시작 커밋 | `e3c26b5a815517a00cff98a23718566e1ea29e37` — 2026-12-08 — `feat(layout-element): implement long document features (cross-references, TOC, index, footnotes/endnotes)` |
 | 통합 문서 작성 시 호스트 HEAD | `e76cd529` — 2026-12-12 — `chore(layout-element): advance submodule to footnote overflow clipping fix` |
 | 통합 문서 작성 시 layout-element HEAD | `8503d90982117859f978485966238c5080eab0a2` — 2026-12-12 — `fix(engine): clip overflowing body text at the footnote-aware body height in canvas and print` |
-| 구현 상태 | 사용자 확인 기준: 9개 문서의 구현은 순서대로 완료되었고 중간 검증이 수행되었다. 원문에 기록된 검증 결과는 해당 Part에 그대로 보존한다. 원문에 별도 검증 보고가 없는 단계는 §0.5에 **원문 검증 보고 없음**으로 표시하며, 이 문서는 그 사실을 숨기지 않고 재검증 대상으로 남긴다. |
+| 소스 대조 업데이트 | 2026-12-12 — 설계 문서(Part IX, `fd4ad95`) 전후의 후속 버그 수정 `48775d6`, `ced60de`, `c274ebf`, `8503d90`, 호스트 `9cbddaa4`, `7127ce1e`, 구분자 계약 `4498e48`을 현재 소스와 대조해 §0.9에 계약 변경·해소 항목을 기록 |
+| 구현 상태 | 사용자 확인 기준: 9개 문서의 구현은 순서대로 완료되었고 중간 검증이 수행되었다. 원문에 기록된 검증 결과는 해당 Part에 그대로 보존한다. 원문에 별도 검증 보고가 없는 단계는 §0.5에 **원문 검증 보고 없음**으로 표시하며, 이 문서는 그 사실을 숨기지 않고 재검증 대상으로 남긴다. 설계 문서 이후의 후속 수정과 설계상 한계 해소는 §0.9에 현행 기준으로 추가했다. |
 
 **문서 지도**
 
 | 구간 | 내용 |
 |---|---|
-| §0 | 통합 개요·원본 순서·저장소 기준점·원문 보존 원칙·상태 매트릭스·공통 불변식·표준 검증·중복 통합 대장 |
+| §0 | 통합 개요·원본 순서·저장소 기준점·원문 보존 원칙·상태 매트릭스·공통 불변식·표준 검증·중복 통합 대장·**소스 대조 업데이트** |
 | Part I~IX | 원본 문서 9개를 구현 순서대로 배치한 계획·완료·검증 기록 |
 | Appendix A~D | 원문 무결성, 재검증 체크리스트, 알려진 한계·후속 과제, 사용 시 주의 |
 
@@ -76,7 +77,7 @@
 1. **원문 보존:** 각 Part의 본문은 원본 문서의 문장·표·코드 블록을 그대로 옮긴다. 원문의 파일 경로·테스트 이름·커밋 해시·수치는 임의로 수정하지 않는다.
 2. **후속 기준:** 동일 주제를 후속 문서가 개정한 경우, 후속 문서를 **현행 기준**으로 표시하고 이전 절은 **이력**으로 남긴다.
 3. **명시적 대체:** Part III §5(WU-C), Part IV §3.5(WU-E)·§3.6(WU-F)는 후속 문서에서 구체화·완료되었으므로 원문 본문을 생략하고 해당 위치에 후속 절 포인터를 둔다. (Part III/IV의 나머지 절은 원문 유지)
-4. **추가 메모:** 원문에 없던 문장은 `통합 메모`, `현행성 주의`, `검증 상태` 블록에만 추가한다. 원문 문장을 새 문장으로 바꾸지 않는다.
+4. **추가 메모:** 원문에 없던 문장은 `통합 메모`, `현행성 주의`, `검증 상태`, `현행 소스 정정` 블록과 §0.9 소스 대조 업데이트에만 추가한다. 원문 문장을 새 문장으로 바꾸지 않는다.
 5. **제목 계층:** 원문의 제목·절 번호를 그대로 보존하므로, 각 Part 안에 원문의 `#` 제목이 다시 나타난다. Part 제목은 `##`이며, 원문 제목 계층은 원문 문서 단위로 읽는다.
 6. **상대 링크:** 원문의 상대 링크는 원문 위치 기준이다. 통합 문서에서도 경로를 그대로 보존하며, 독자는 저장소 루트를 기준으로 읽는다.
 
@@ -94,9 +95,10 @@
 | VI | 표 스토리 각주 리플로우 (D6 rev 2) | 서브모듈 `95f5b01`; 호스트 `a77cfc4d` | D6 §10·WU-F7, NF6(a)/(c) 해소 기록. 별도 통합 검증 보고 없음 | 프레임 스트림·조각 carry·standalone 셀 밴드 회귀·pdf-gen 패리티 재검증 |
 | VII | 번호 매김·미주 동기화 결함 (D7) | 서브모듈 `2879d7b`, `738d96d`, `4498e48`; 호스트 `89e07f08`, `62171a2e`, `db07c292`, `49a4e887` | D7 §4·§6. 별도 통합 검증 보고 없음 | 결함 A/B 재현 회귀(`note-area-numbering-element-path.test.ts`, `endnote-sync-typing.test.ts` 신규 2케이스) 재검증 |
 | VIII | 공유 편집 메커니즘 전환 + 결과 (D8) | 서브모듈 `85166f2`, `eb34b03`, `3a84d4c`, `405ddf1`, `bbeb3ac`, `3d00e06`, `e70eeb2`; 호스트 `7b4f4a9e`, `46981dd0` | **D8 §15.4 V1~V11** + 기록된 테스트 수치(771/753/94 등) | **검증 기록 있음.** 단 §15.2의 표면 전략은 Part IX로 대체. 엔진 기록 API·공유 코어·인쇄 동일성 재검증 |
-| IX | 각주 편집 표면 패리티 로드맵 (D9) | 서브모듈 `fd4ad95`, `8503d90`; 호스트 `7531b731`, `e76cd529` | 원문에 별도 완료/검증 보고 없음. §8·§10 수용 조건 | **최종 구현, 재검증 필요.** WU-1~WU-5(밑줄·nextStyle·payload·cursorMove·Enter bias)를 실표면에서 확인 |
+| IX | 각주 편집 표면 패리티 로드맵 (D9) | 서브모듈 `48775d6`, `ced60de`, `fd4ad95`, `c274ebf`, `8503d90`; 호스트 `9cbddaa4`, `7127ce1e`, `7531b731`, `e76cd529` | 원문에 별도 완료/검증 보고 없음. §8·§10 수용 조건. **§0.9 소스 대조**에서 WU-1~WU-5 구현 확인 + 후속 수정·계약 변경 기록 | **최종 구현, 재검증 필요.** WU-1~WU-5 구현 확인. 후속 0.9.6(문서 undo)·0.9.7(hanging indent 호스트 토글)은 전용 테스트가 없어 실표면 재검증 필요 |
+| 후속 공통 | 각주·미주·목차 구분자 (`NORMAL_TAB_CHAR`) | 서브모듈 `4498e48` | §0.9.10 | `\t`(`RIGHT_INDENT_TAB_CHAR`) 기본값 제거, `NORMAL_TAB_CHAR`(U+E000) 기본값. `note.type`/`toc.type`/`toc-engine`/`endnote-sync`/역연산 기본값 재검증 |
 
-> **검증 기록 요약:** 원문에 독립 검증 기록이 있는 단계는 **Part V(1~7차 재검증)**와 **Part VIII(V1~V11 수정 기록)**이다. 나머지 단계는 구현 커밋과 계획된 테스트가 확인되지만, 원문에 통합 검증 보고가 없다. 새 검증 에이전트의 우선순위는 **Part IX → Part VII → Part VI → Part II → Part I/III/IV → Part V/VIII 재확인** 순을 권장한다(최신·무보고·결함 민감도 기준).
+> **검증 기록 요약:** 원문에 독립 검증 기록이 있는 단계는 **Part V(1~7차 재검증)**와 **Part VIII(V1~V11 수정 기록)**이다. 나머지 단계는 구현 커밋과 계획된 테스트가 확인되지만, 원문에 통합 검증 보고가 없다. Part IX 전후의 후속 수정(`48775d6`, `ced60de`, `c274ebf`, `8503d90`, `9cbddaa4`, `7127ce1e`)과 구분자 계약 변경(`4498e48`)은 커밋 메시지·테스트로 근거가 있으나 별도 통합 보고가 없다 — §0.9에 계약과 검증 위치를 정리했다. 새 검증 에이전트의 우선순위는 **Part IX(§0.9 포함) → Part VII → Part VI → Part II → Part I/III/IV → Part V/VIII 재확인** 순을 권장한다(최신·무보고·결함 민감도 기준).
 
 ### 0.6 공통 불변식과 공통 수칙 (통합)
 
@@ -208,6 +210,7 @@ pnpm vitest run
 - D8 §15.4 기록: layout-element `771/771`, layout-editor `753/753`, pdf-gen `94/94`, `verify-engine-node` 36항목, `verify-note-edit` 21항목, `verify-note-entry-browser` 7항목, `verify-ime`, §9.6 벤치마크 PASS.
 - D5 §6.3 기록: layout-element `678/678` 하한, layout-editor `733/733` 하한, `verify-note-edit` 21항목, `check-dist-stamp` OK. 이후 6차·7차 기록에서 각각 `680/737`, `681/738`로 증가했다(하한은 회귀 소실 감지용).
 - D9 구현 커밋: `fd4ad95`, `8503d90` (서브모듈), `7531b731`, `e76cd529` (호스트). 원문에 별도 검증 수치는 없다.
+- 후속 수정(§0.9): `verify-note-entry-browser` 11항목, `verify-note-caret-boundary-browser` 10항목. `find-replace-document.test.ts` 8번, `find-highlight-overlay.test.ts` 9번, `footnote-layout.test.ts` overflow·개행 슬롯 테스트. `7127ce1e`(문서 undo)·`9cbddaa4`(hanging indent UI)는 전용 테스트 없음 — 실표면 재검증 필요.
 
 ### 0.8 중복 통합 대장
 
@@ -226,6 +229,127 @@ pnpm vitest run
 | 9 | 각주 옵션·스타일 지원 범위 | D1 WU-NOTE-5, D3/D4/D5/D8/D9 관련 절 | Part VIII §4.4, Part V §3.3, Part IX | D1은 상위 계획, D8/D9가 세부 현행 |
 | 10 | 후속 대체된 한계(다이얼로그/인컨텍스트 1차) | Part III §2, Part IV §2 | Part V §6.2, Part VIII §15, Part IX | 한계 해소 기록은 Part V/VIII에 보존 |
 
+### 0.9 소스 대조 업데이트 (2026-12-12)
+
+> **범위:** 통합 문서 작성 시점의 설계 문서(특히 Part IX, `fd4ad95`)와 현재 소스(호스트 `e76cd529`, layout-element `8503d90`)를 대조했다. 아래는 설계 문서에 없거나, 설계 문서의 계획·한계와 현재 구현이 달라진 항목만 기록한다. 원문 계약은 이력으로 유지하고, 충돌 시 이 절을 현행 기준으로 본다.
+
+#### 0.9.0 후속 커밋 요약
+
+| 커밋 | 날짜 | 변경 | 설계 문서 영향 |
+|---|---|---|---|
+| `48775d6` | 2026-12-11 | note 커밋 textarea를 엔진 커서 rect에 앵커 — 네이티브 캐럿 스크롤 추적 | Part IX WU-1~5에 없던 공유 표면 계약 추가. `verify-note-entry-browser` 7→11항목 |
+| `ced60de` | 2026-12-12 | 문서 재조판 시 장문 레지스트리를 엔진에서 읽기, 개행 슬롯/라인 밴드, hanging indent 2-pass | Part VIII §16 구현 확인 + 새 계약(레지스트리 엔진 단일 소스, `newlineSlots`/line bands) |
+| `fd4ad95` | 2026-12-12 | Part IX WU-1~WU-5 구현(밑줄·Enter/nextStyle·payload·cursorMove·bias) | Part IX 계획의 실제 구현 기준 |
+| `c274ebf` | 2026-12-12 | 단일(비스레드) 텍스트 프레임 각주 찾기/하이라이트 폴백 | Part VIII Phase C 검색 범위 확장 |
+| `8503d90` | 2026-12-12 | 캔버스·인쇄 오버플로 경계를 각주 인식 본문 높이로 통일 | Part VI/D8 인쇄 패리티 계약 추가 |
+| `9cbddaa4` | 2026-12-12 | 각주 옵션 다이얼로그 hanging indent 토글 | Part VIII §16.2 앱 구현 확인 |
+| `7127ce1e` | 2026-12-12 | 각주 편집 중 문서 undo 허용 + 세션 resync | 호스트 통합 계약 추가 |
+
+#### 0.9.1 textarea 캐럿 앵커 (네이티브 스크롤 추적)
+
+**현행 계약:** 각주 커밋 textarea(1px hidden, IME 캡처 전용)는 캐럿이 바뀔 때마다 **엔진 커서 rect**에 배치된다. `paintCursor`는 산출한 `CursorRect`를 반환하고, `NoteTextController._paintCaret`이 그 rect로 textarea의 `top`/`left`를 갱신한다. rect가 없는 일시 상태는 기존 위치를 유지한다(ND-1 갱신 생략). textarea를 프레임 좌상단에 두면 브라우저가 포커스 캐럿(textarea)을 화면에 들여 뷰가 프레임 최상단으로 점프하므로, 본문 표면과 같은 방식으로 textarea를 실제 캐럿에 둔다.
+
+**근거:** `48775d6`; `src/edit/core/overlay-painter.ts`(`paintCursor` 반환형), `src/edit/note-text-controller.ts`(`_positionTextareaAtCaret`), `docs/EDITING_TEXT.md` note 절.  
+**검증:** `scripts/verify-note-entry-browser.mjs` 11항목(프레임 최상단이 화면 밖인 상태에서 신뢰 키 타이핑 — 스크롤 불변·캐럿 가시·textarea 앵커), `note-text-controller.test.ts` 캐럿 이동 후 배치 갱신.
+
+#### 0.9.2 장문 레지스트리 — 문서 재조판의 엔진 단일 소스
+
+**현행 계약:** `LayoutDocumentElement._layoutStructure`와 `_rawData`는 장문 레지스트리(`textAnchors`, `crossReferences`, `crossReferenceFormats`, `tocStyles`, `tocInstances`, `indexTopics`, `indexMarkers`, `indexOptions`, `footnotes`, `footnoteOptions`, `endnotes`, `endnoteOptions`)를 **엔진이 존재하면 `engine.data`에서** 읽고, 엔진 미생성 시에만 요소 스냅샷 `_longDocData`를 폴백으로 읽는다. `tableStories`의 기존 engine-first 계약과 동일하다.
+
+**이유:** 각주 본문 커밋(`updateFootnoteContent` → `engine.updateFootnoteBody`)은 엔진만 갱신한다. 문서 재조판이 요소 스냅샷을 퍼 올리면 커밋 본문이 revert되어 엔터가 만든 빈 라인·라인 앞 타이핑이 유실되고 커서 슬롯도 소실된다(실측: layout 후 `"첫째줄\n\n둘째줄"` → `"첫째줄\n둘째줄"`).
+
+**근거:** `ced60de`; `src/components/layout/document.element.ts`, `docs/ENGINE.md` §29.  
+**검증:** `note-text-controller.test.ts`(엔터 빈 라인·라인 앞 타이핑 × `docEl.layout` 생존 — 스냅샷 읽기 복원 시 FAIL).
+
+#### 0.9.3 개행 슬롯 주차 + 라인 밴드 수직 이동
+
+**현행 계약:**
+- `FootnoteGlyphBlock.newlineSlots: number[]` — 렌더 라인(빈 라인 제외)이 소유한 개행 `\n` 슬롯의 체인 로컬 표시 오프셋. `getFootnoteCaretRectFromAreas`는 표시 오프셋이 이 슬롯이면 **bias와 무관하게 이전 라인 마지막 glyph 우측**에 주차한다(본문 `getCursorPlacement`의 개행 경계 예외와 동일).
+- 빈 라인의 `\n` 슬롯은 `FootnoteGlyphBlock.emptyLines`가 단일 소유한다(캐럿 = 빈 라인 시작, `xMm = colLeftMm + hangIndentMm`).
+- `enumerateFootnoteNoteLines`/`enumerateTableFootnoteNoteLines`는 glyph baseline 키 그룹 + 빈 라인 0폭 밴드를 병합한 **라인 밴드 목록**을 반환한다. `NoteTextController._computeVerticalNoteOffset`은 이 목록의 인접 인덱스 이동이며, carry 공식은 본문과 동일 `min(offset − lineStart, targetPastLast − targetStart)`, 본문 오프셋 공간 클램프를 적용한다. `getLineAt`의 glyph 갭 스냅은 Home/End용으로만 유지된다.
+- 개행 슬롯 주차는 인쇄를 바꾸지 않는다(인쇄는 glyph 기하를 소비).
+
+**근거:** `ced60de`; `src/engine/footnote-layout.ts`, `src/edit/note-text-controller.ts`, `docs/ENGINE.md` · `docs/EDITING_TEXT.md` note 절.  
+**검증:** `footnote-layout.test.ts`(개행 슬롯 bias 무관 주차 — 무효화 시 FAIL), `note-text-controller.test.ts`(라인 끝 주차 캐럿·빈 라인 위/아래 이동·중간/끝 엔터 커밋·캐럿).
+
+#### 0.9.4 렌더 오버플로 경계 = 배치 경계
+
+**현행 계약:** 캔버스 `buildTextFrameDrawList`와 인쇄 `buildTextFramePrintPostData`는 각주 밴드로 축소된 **본문 높이 한계**를 엔진 단일 소스(`TextFrameEngine._effectiveColumnHeightMm(colIdx)`·`_bodyColumnHeightMm(colIdx)` — 공개 메서드)로 소비한다. `_effectiveColumnHeightMm`은 제한 0이면 `Number.NEGATIVE_INFINITY`(배치 불가), 제한 미설정·부모 높이 없음이면 `Number.POSITIVE_INFINITY`(무제한), 그 외에는 `max(0, limit) + (lineHeight − fontSize)`를 반환한다. 렌더는 `-Infinity`를 0으로 클램프해 오버플로 경계로 쓴다.
+
+**이유:** 이전에는 렌더가 프레임 전체 높이(`parentHeight`)로 오버플로 경계를 재산출해, 각주 밴드가 본문 하단을 점유한 상태에서 첫 오버플로 라인이 밴드 구간에 그려졌다(본문이 각주 영역 침범 — 화면·인쇄 동시). 각주 없음(한계 미설정)이면 기존 산식과 byte-identical.
+
+**근거:** `8503d90`; `src/engine/paragraph-canvas.ts`, `src/engine/paragraph-print.ts`, `src/engine/text-frame-engine.ts`, `docs/ENGINE.md`.  
+**검증:** `footnote-layout.test.ts`(각주 + 본문 오버플로 → drawList·print 본문 글자 수 = `visibleChars` — 오버플로 라인 제외 단언).
+
+#### 0.9.5 단일(비스레드) 각주 찾기/바꾸기 폴백
+
+**현행 계약:** `collectDocumentTextMatches`의 노트 채널은 먼저 스토리·표 채널에서 커버리지를 수집한다. `collectNoteCoverageEntries`가 빈 배열이면 **단일(비스레드) 문단 폴백**으로 `documentEngine.pageEngines` × `collectVisibleTextFrameEngines()` × `enumerateFootnoteBlocks(textFrame, footnoteId)`를 순회하고, `getFootnotePrefix`가 있는 프레임을 `{ frameId, channel: "text", engine, chainBase, absLeft, absTop, absTransform, blocks, prefix }`로 수집한다. `chainBase`는 블록 `chars` 합으로 누적한다. 이 폴백이 없으면 레거시 단일 페이지 등 스토리 없는 텍스트 프레임의 각주가 검색·하이라이트·치환에서 통째로 누락된다.
+
+**근거:** `c274ebf`; `src/edit/find-replace.ts`.  
+**검증:** `find-replace-document.test.ts` 8번(단일 비스레드 각주 검색 — noteId/frameId/pageId, storyId undefined), `find-highlight-overlay.test.ts` 9번(하이라이트 rect).
+
+#### 0.9.6 각주 편집 중 문서 undo
+
+**현행 계약:** `layout-editor.tsx`의 undo/redo 키다운 가드는 `focusedTextFrame`뿐 아니라 `focusedNote`일 때도 문서 단위 undo/redo를 실행한다(입력 필드 native undo로 빠지지 않음). `preventDefault` 후 `handleUndo`/`handleRedo`를 호출한다. 코드 주석은 각주 편집 중 문서 undo 후 세션 textarea를 **resync로 재동기**한다고 명시한다. 각주 편집이 문서 undo를 가로막지 않는다.
+
+**근거:** `7127ce1e`; `packages/layout-editor/src/components/layout-editor.tsx`.  
+**검증:** 해당 커밋에 전용 테스트는 없다. 각주 포커스 + Ctrl/Cmd+Z·Shift+Ctrl/Cmd+Z 실표면 재검증이 필요하다.
+
+#### 0.9.7 각주 hanging indent — 구현 확인 + 호스트 토글
+
+**현행 계약:** `FootnoteOptions.hangingIndent?: boolean` 기본 false. `measureFootnoteWithEngine` 2-pass: 1차 레이아웃에서 `footnotePrefixLength(noteNumberText, separator)`와 `getCharRect(prefixSlots).left − absLeft`로 마커 폭 W를 실측하고, 2차 엔진에 블록별 `leftIndent = 유효 leftIndent + W`, 첫 블록 `firstLineIndent = 유효 firstLineIndent − W`, 이후 블록 `firstLineIndent = 0`을 주입한다. `MeasuredFootnote.hangIndentMm`, `LaidOutFootnoteBlock.hangIndentMm`, `FootnoteGlyphBlock.emptyLines[].xMm = colLeftMm + hangIndentMm`가 단일 소스다. `TextFrameEngine.getBlockEffectiveParagraphStyle(blockIndex)`가 명명 문단 스타일·블록 주입을 이중 적용 없이 합산한다.
+
+**호스트:** `FootnoteOptionsDialog`에 `hangingIndent` 체크박스가 추가되어 `updateFootnoteOptions` 패치로 전파된다(`9cbddaa4`). 라벨: "각주 본문 내어쓰기 — 래핑·개행 라인을 참조 번호 너비만큼 정렬".
+
+**근거/검증:** Part VIII §16(원문) + `ced60de`·`9cbddaa4`; `note.type.ts`, `footnote-layout.ts`, `text-frame-engine.ts`, `footnote-options-dialog.tsx`; `footnote-layout.test.ts` hang 테스트, 기본 false byte-identical, pdf-gen 94/94. 호스트 토글 전용 테스트는 커밋에 없다 — UI 재검증 필요.
+
+#### 0.9.8 Part IX WU-1~WU-5 구현 확인
+
+| WU | 현행 구현 | 근거·검증 |
+|---|---|---|
+| WU-1 조합 밑줄 | `Z_INDEX_NOTE_UNDERLINE = 9995`; `_paintCompositionUnderline`이 `_compositionUnderlineRects`의 라인별 rect에 1px 밑줄을 그리고 삽입점 유효 색을 사용 | `note-text-controller.ts`, `defaults.ts`; `note-text-controller.test.ts` 밑줄 오버레이 |
+| WU-2 Enter nextStyle/목록 탈출 | `_handleKeydown` Enter 인터셉트(조합 중·Shift 제외), `_handleEnter`: 선택 삭제 → 빈 목록 블록 `listStyle` 해제 → `_resolveNoteNextStyleName`(`resolveNextParagraphStyleName` + `_noteDocumentStyles`) → `setNoteBodyText`에 `nextStyleName` 전달 | `note-text-controller.ts`, `note-content-splice.ts`; `note-content-splice.test.ts`, `note-text-controller.test.ts` |
+| WU-3 textChange payload | `EditManagerEvent.footnoteId?: string`; `updateFootnoteContent`가 `textChange`를 `controller: null` + `{ footnoteId }`로 발행; `notifyNoteTextChange` 동일 | `edit-manager.ts`, `EDITING_EVENTS.md` §5.2; `note-edit-manager.test.ts` |
+| WU-4 cursorMove | `_notifyNoteCursorMove(footnoteId)`가 `cursorMove`를 `controller: null` + `{ footnoteId }`로 발행 — 입력 커밋·클릭·드래그 종료·화살표/Home/End·조합 update/cancel·Enter·붙여넣기 | `edit-manager.ts`, `note-text-controller.ts`, `EDITING_EVENTS.md` §5.6; `note-text-controller.test.ts` |
+| WU-5 Enter bias/개행 커서 | `_handleEnter` 인터셉트 + `_handleInput` 개행 수 안전망(개행이면 bias `start`, 타이핑이면 boundary bias) + §0.9.3 개행 슬롯 주차·라인 밴드 이동 | `note-text-controller.ts`, `footnote-layout.ts`; `verify-note-caret-boundary-browser.mjs` 10항목, `note-text-controller.test.ts` |
+
+#### 0.9.9 설계상 한계의 해소·정정
+
+| Appendix C 항목 | 현재 소스 판정 |
+|---|---|
+| note 문단 필드 주입(표시는 currentStyle 제공) | **해소** — `applyNoteParagraphStyle`/`applyNoteParagraphStyleName` + `applyTextStyle` note 라우팅(B-4a), D9 WU-2 nextStyle·목록 탈출. 목록·번호 매기기 **생성 UI**는 리본 비활성(A-8) 유지 |
+| D8 §15.3 각주 내 목록·들여쓰기 등 완전한 문단·라인 파이프라인 | **부분 해소** — 문단 속성·명명 문단 스타일·nextStyle·목록 탈출 지원. 목록 생성 UI는 여전히 비활성. 완전한 목록 파이프라인 요구 시 §8.2 재평가 |
+| D9 §9 Enter bias/다중 라인 커서 이탈 | **구현 확인** — §0.9.3·§0.9.8. 현재 HEAD 재검증 필요 |
+| D9 §2·§8 WU 표에 WU-5 누락 | **해소** — 실제 구현은 WU-5 포함 |
+| D9 §1.2 `note-text-adapter.ts` 신설 vs controller 수정 | **해소(실제 구조 확정)** — `note-text-controller.ts` 수정 경로. `note-text-adapter.ts` 파일 없음 |
+| D9 §4.3 nextStyle 체인 | **해소** — `_resolveNoteNextStyleName` + `resolveNextParagraphStyleName(_noteDocumentStyles)` |
+| D9 §5.2 textChange payload | **해소** — `EditManagerEvent.footnoteId` + `updateFootnoteContent` dispatch |
+| D9 §6.3 cursorMove null payload | **해소** — `_notifyNoteCursorMove`가 null + `footnoteId`, 호스트 null-safe |
+
+**신규·잔여 검증 항목:** textarea 앵커(0.9.1), 레지스트리 엔진 단일 소스(0.9.2), 개행 슬롯/라인 밴드(0.9.3), 렌더 오버플로 경계(0.9.4), 단일 비스레드 찾기(0.9.5), 문서 undo(0.9.6), hanging indent 호스트 토글(0.9.7). 0.9.1~0.9.5는 커밋에 테스트가 포함되어 있고, 0.9.6·0.9.7은 전용 테스트가 커밋에 없으므로 실표면 재검증이 필요하다.
+
+#### 0.9.10 각주·미주·목차 구분자 기본값 — `NORMAL_TAB_CHAR` (설계 계약 변경)
+
+**현행 계약:** 각주/미주/목차의 "번호 + 구분자 + 본문" 구분자 기본값은 `NORMAL_TAB_CHAR`(`""`, Private Use Area)다. `DEFAULT_FOOTNOTE_OPTIONS.separator`·`DEFAULT_ENDNOTE_OPTIONS.separator`가 `NORMAL_TAB_CHAR`이고, `TocEntryMapping.betweenEntryAndNumber`도 미설정 시 `NORMAL_TAB_CHAR`를 쓴다(`toc-engine`).
+
+- `NORMAL_TAB_CHAR`는 공백과 같은 고정폭(`spaceRatio × fontSize`)으로 조판되며, `RIGHT_INDENT_TAB_CHAR`(`	`)와 달리 **좌우 밀기 세그먼트 분할을 유발하지 않는다**. 일반 본문에 등장하지 않는 비인쇄 마커라 미주 스토리 역매핑(`endnote-sync.ts` `findSeparatorInBlock`)의 항목 경계 검출에도 안전하다.
+- `	`는 `RIGHT_INDENT_TAB_CHAR`(우측 들여쓰기 탭)로 남는다. 이를 각주/미주/목차 구분자로 쓰면 마커와 본문이 좌우 끝으로 밀려나는 결함이 재발한다.
+- **원문 정정:** Part I WU-NOTE-1의 `separator: string; // 기본 '	'`, WU-TOC-1의 `betweenEntryAndNumber?: string; // 기본 '	'`, Part II의 `makeFootnoteInverse` 스케치 `separator: base.separator ?? "	"`는 작성 당시 표기다. 현재 계약은 `NORMAL_TAB_CHAR`이며, 역연산 기본값은 `DEFAULT_FOOTNOTE_OPTIONS`/`DEFAULT_ENDNOTE_OPTIONS`에서 읽는다(원문도 "매직 값 금지"를 명시한다). Part I의 TOC 테스트 설명 `betweenEntryAndNumber: '	'`는 예시일 뿐 기본값이 아니다.
+
+**근거:** `4498e48`; `src/constants/defaults.ts`(`NORMAL_TAB_CHAR`, `RIGHT_INDENT_TAB_CHAR`), `src/types/layout/note.type.ts`, `src/types/layout/toc.type.ts`, `src/engine/toc-engine.ts`, `src/engine/endnote-sync.ts`, `packages/layout-editor/src/lib/editor-commands.ts`(`buildNoteOptionsInversePatch` + `DEFAULT_FOOTNOTE_OPTIONS`).  
+**검증:** `endnote-sync-typing.test.ts`, `footnote-layout.test.ts`, `toc-engine.test.ts`가 `4498e48`에서 갱신되었다. 현재 HEAD에서 미주 역매핑·각주 프리픽스·목차 구분자 테스트를 재실행한다.
+
+#### 0.9.11 기타 후속 결함 수정 (설계 계약 변경 없음)
+
+| 커밋 | 수정 | 설계와의 관계 |
+|---|---|---|
+| `eeec6cc` | 각주 참조 번호 상첨자를 **첫 레이아웃**부터 적용 | Part I WU-NOTE-2의 `referencePosition: 'superscript'` 계약을 구현. 계약 변경 아님 |
+| `d81a9c7` | 각주 본문 변경 시 **소유 스레드만** 재배치 + 캐럿 기하 보정 | Part VIII A-1의 소유 체인 한정 재배치 계약을 구현. 계약 변경 아님 |
+| `6dd8ea6` | note 히트 오프셋의 **침묵 폴백 제거** | Part IV WU-B의 히트→오프셋 단일 매핑을 강화. 계약 변경 아님 |
+| `002c640` | 각주 히트/캐럿 변환 단일 소스화 + 표면 디스패치 중복 제거, 파리티 코퍼스·벤치마크 추가 | Part IV WU-B·D8 공유 코어 계약을 구현. 계약 변경 아님 |
+
+> 위 커밋들은 현재 소스의 각주 품질을 보강하지만, §0.9.1~§0.9.10에서 정리한 주요 계약(스크롤 앵커·엔진 단일 소스·개행 슬롯·렌더 경계·검색 범위·undo·hanging indent·구분자)을 바꾸지는 않는다.
+
 ---
 
 
@@ -234,7 +358,8 @@ pnpm vitest run
 > **원본:** `docs/LONG_DOCUMENT_FEATURES_IMPLEMENTATION_PLAN.md` (2026-12-07)  
 > **성격:** 자동 목차(TOC)·각주/미주·색인·상호 참조의 기반 구현 계획. 이후 모든 각주 편집 문서의 상위 계약이다.  
 > **현행 기준:** 이 Part는 4대 기능의 기반 계획으로 유지된다. 각주 편집의 세부 메커니즘은 Part III~IX에서 확장·대체된다.  
-> **원문 보존:** 아래는 원문 전체다. 문서 제목과 메타데이터도 원문 그대로 포함한다.
+> **원문 보존:** 아래는 원문 전체다. 문서 제목과 메타데이터도 원문 그대로 포함한다.  
+> **현행 소스 정정:** WU-NOTE-1의 `separator`와 WU-TOC-1의 `betweenEntryAndNumber` 기본값은 현재 `NORMAL_TAB_CHAR`(U+E000)다. `\t`는 `RIGHT_INDENT_TAB_CHAR`로 좌우 밀기를 유발하므로 기본값으로 쓰지 않는다 — §0.9.10.
 
 # 긴 문서 출판 기능 구현 계획 (그린필드 에이전트 실행용 상세 설계서)
 
@@ -831,7 +956,8 @@ pnpm vitest run
 > **원본:** `docs/LONG_DOC_AGENT_INVERSE_OPS_IMPLEMENTATION_PLAN.md` (2026-12-08)  
 > **성격:** 장문 op의 `ApplyResult.inverseOps`를 실행 가능한 보상 배치로 만드는 계획. D-17(클라이언트 히스토리 롤백 권위)을 유지한다.  
 > **현행 기준:** 이 Part는 현행이다. Part I의 4대 기능 op 표면을 확장한다.  
-> **원문 보존:** 아래는 원문 전체다.
+> **원문 보존:** 아래는 원문 전체다.  
+> **현행 소스 정정:** `footnote.setOptions` 역연산의 separator 기본값은 `DEFAULT_FOOTNOTE_OPTIONS`(=`NORMAL_TAB_CHAR`)에서 읽는다. 원문 코드 스케치의 `"\t"`는 설명용이며, `\t`는 `RIGHT_INDENT_TAB_CHAR`로 쓰지 않는다 — §0.9.10.
 
 # 장문 기능 에이전트 보상 역연산(op) 구현 계획 (그린필드 에이전트 실행용 상세 설계서)
 
@@ -3171,6 +3297,8 @@ Phase C  C-1~C-4  → 마일스톤 3
 - [x] 인쇄: glyph 기하 재소비 구조라 별도 코드 없음 — pdf-gen 94/94 무변경.
 - [x] 문서 재조판 revert 방지(`_layoutStructure`/`_rawData` 장문 레지스트리 엔진 단일 소스 — §15.4 후속)와 함께 본문 커밋이 문서 전 수명주기에서 유실 없이 유지된다.
 
+> **2026-12-12 소스 대조:** `FootnoteOptions.hangingIndent`와 2-pass/`getBlockEffectiveParagraphStyle`/`emptyLines.xMm`는 현재 소스에 구현되어 있다(`note.type.ts`, `footnote-layout.ts`, `text-frame-engine.ts`). 호스트 토글은 `9cbddaa4`에서 추가되었다. 후속 `ced60de`는 개행 슬롯/라인 밴드/레지스트리 엔진 단일 소스를 함께 보강했다 — §0.9.2·§0.9.3·§0.9.7 참조.
+
 
 ---
 
@@ -3178,8 +3306,8 @@ Phase C  C-1~C-4  → 마일스톤 3
 
 > **원본:** `packages/layout-element/docs/NOTE_EDITING_PARITY_ROADMAP.md` (2026-12-11~12)  
 > **성격:** 배치 1~3에서 해소되지 않은 각주 편집 표면의 남은 계약 차이와 잔여 증상을, `TextEditController`의 검증된 루틴을 재사용하는 얇은 어댑터 구조로 재구성하는 최종 로드맵.  
-> **현행 기준:** 이 Part는 9개 원문 중 **최종 현행**이다. 원문에 별도 완료/검증 보고 절은 없으므로, 구현 커밋(`fd4ad95`, `8503d90`, `7531b731`, `e76cd529`)과 §8·§10의 수용 조건을 재검증 기준으로 사용한다.  
-> **검증 상태:** 원문 §2의 WU 표에는 WU-5가 없지만 §8은 WU-5(P0)를 먼저 실행하도록 지시한다. §1.2는 `note-text-adapter.ts` 신설·기존 컨트롤러 삭제를 제안하지만 §3~§9의 구현 스케치와 실제 커밋 `fd4ad95`는 `note-text-controller.ts` 수정 경로를 다룬다. 재검증 시 실제 파일 구조와 WU 범위를 먼저 확정한다.  
+> **현행 기준:** 이 Part는 9개 원문 중 **최종 현행**이다. 원문에 별도 완료/검증 보고 절은 없으므로, 구현 커밋(`fd4ad95`, `8503d90`, `7531b731`, `e76cd529` 및 §0.9의 후속 `48775d6`, `ced60de`, `c274ebf`, `9cbddaa4`, `7127ce1e`)과 §8·§10의 수용 조건을 재검증 기준으로 사용한다.  
+> **검증 상태 (2026-12-12 소스 대조):** WU-1~WU-5는 현재 소스에 구현되어 있다 — WU-1 `Z_INDEX_NOTE_UNDERLINE`/`_paintCompositionUnderline`, WU-2 `_handleEnter`·`_resolveNoteNextStyleName`·`spliceNoteContent(nextStyleName)`, WU-3 `EditManagerEvent.footnoteId`(`updateFootnoteContent`), WU-4 `_notifyNoteCursorMove`, WU-5 `_handleEnter`+개행 슬롯 주차+`_handleInput` 안전망. §1.2의 `note-text-adapter.ts` 신설은 채택되지 않았고, 실제 구현은 `note-text-controller.ts` 수정 + 공유 코어 소비다. 후속 수정·한계 해소·검증 공백은 §0.9를 현행 기준으로 본다.  
 > **원문 보존:** 아래는 원문 전체다.
 
 # NOTE_EDITING_PARITY_ROADMAP — 각주 편집 표면 남은 계약 차이 구현 설계
@@ -4046,7 +4174,7 @@ bias 'start'가 이미 올바른 값입니다. 수정 불필요(bias 보존이 �
 | VI | `table-story-footnote.test.ts`, `apps/pdf-gen/src/document-pdf/footnote-pdf.test.ts`, `scripts/verify-engine-node.mjs` |
 | VII | `note-area-numbering-element-path.test.ts`, `endnote-sync-typing.test.ts`, `note-numbering.test.ts`, `footnote-pdf.test.ts`, `note-edit-manager.test.ts`, `note-text-controller.test.ts`, `long-doc-edit-commands.test.ts`, `long-doc-remove.test.ts` |
 | VIII | `update-footnote-body.test.ts`, `core-purity.test.ts`, `surface-parity.test.ts`, `note-edit-manager.test.ts`, `note-text-controller.test.ts`, `scripts/verify-note-entry-browser.mjs`, `scripts/verify-engine-node.mjs`, `scripts/verify-note-edit.mjs`, `scripts/benchmark-note-typing.mjs`, `scripts/check-dist-stamp.mjs` |
-| IX | `note-text-controller.test.ts`, `note-content-splice.test.ts`, `scripts/verify-note-edit.mjs`, `scripts/verify-note-caret-boundary-browser.mjs` |
+| IX | `note-text-controller.test.ts`, `note-content-splice.test.ts`, `footnote-layout.test.ts`, `find-replace-document.test.ts`, `find-highlight-overlay.test.ts`, `scripts/verify-note-edit.mjs`, `scripts/verify-note-caret-boundary-browser.mjs`, `scripts/verify-note-entry-browser.mjs` |
 
 ### B.2 재검증 시 확인할 구조적 금지 위반
 
@@ -4061,7 +4189,7 @@ bias 'start'가 이미 올바른 값입니다. 수정 불필요(bias 보존이 �
 
 ### B.3 우선 재검증 순서(권장)
 
-1. **Part IX** — 최종 문서이나 원문 검증 보고가 없고, WU 표/파일 구조의 내부 불일치가 있다. WU-1~WU-5를 실표면에서 먼저 확인한다.
+1. **Part IX** — 최종 문서이며 WU-1~WU-5 구현은 확인되었지만, 후속 0.9.6(문서 undo)·0.9.7(hanging indent UI)은 전용 테스트가 없다. WU-1~WU-5와 §0.9의 신규 계약을 실표면에서 먼저 확인한다.
 2. **Part VII** — 번호 매김·미주 동기화 결함 A/B의 재현 회귀와 byte-identity를 확인한다.
 3. **Part VI** — 표 스트림·조각 carry·standalone 셀 밴드·pdf-gen 패리티를 확인한다.
 4. **Part II** — `inverseOps` 재제출과 DESTRUCTIVE_OPS 승인 흐름을 확인한다.
@@ -4077,36 +4205,55 @@ bias 'start'가 이미 올바른 값입니다. 수정 불필요(bias 보존이 �
 | D5 재차 검증 명령·판정 | Part V §6.3 | tsc, vitest, verify-note-edit, check-dist-stamp, 역반전 검출력 |
 | D8 결과 보고 | Part VIII §15.1~§15.4 | Phase A/C 구현, Phase B 실제 구현 차이, phantom end/문단 파이프라인, V1~V11 검증 수정 |
 | D8 hanging indent | Part VIII §16.3 | hang ON/W 스케일/기본 false/인쇄/재조판 revert 방지 |
+| 후속 textarea 앵커 | §0.9.1 | `48775d6`; `verify-note-entry-browser` 11항목, `note-text-controller.test.ts` |
+| 후속 레지스트리/개행 슬롯 | §0.9.2·§0.9.3 | `ced60de`; `note-text-controller.test.ts`, `footnote-layout.test.ts` |
+| 후속 단일 비스레드 찾기 | §0.9.5 | `c274ebf`; `find-replace-document.test.ts` 8번, `find-highlight-overlay.test.ts` 9번 |
+| 후속 렌더 오버플로 경계 | §0.9.4 | `8503d90`; `footnote-layout.test.ts` overflow 테스트 |
+| 후속 문서 undo/hanging UI | §0.9.6·§0.9.7 | `7127ce1e`·`9cbddaa4`; 전용 테스트 없음 — 실표면 재검증 필요 |
 
 ## Appendix C. 알려진 한계·후속 과제
 
-> 원문이 "한계" 또는 "후속"으로 명시한 항목만 모은다. 해소된 항목은 해소 기록을 함께 표시한다.
+> 원문이 "한계" 또는 "후속"으로 명시한 항목과, 2026-12-12 소스 대조에서 판정이 바뀐 항목을 함께 기록한다. 해소된 항목은 해소 근거를 표시한다.
 
 | 구분 | 항목 | 상태/근거 |
 |---|---|---|
-| D5 §6.2 | 오버셋 꼬리 커서(표시 컨텐츠 밖 — 소유 프레임 부재) | 정의 동작 — 해소 대상 아님 |
-| D5 §6.2 | note 문단 필드 주입(표시는 currentStyle 제공) | 별도 계획 과제 |
+| D5 §6.2 | 오버셋 꼬리 커서(표시 컨텐츠 밖 — 소유 프레임 부재) | 정의 동작 — 해소 대상 아님. 현재 소스도 past-end/오버셋 계약 유지 |
+| D5 §6.2 | note 문단 필드 주입(표시는 currentStyle 제공) | **해소** — B-4a `applyNoteParagraphStyle`/`applyNoteParagraphStyleName` + `applyTextStyle` note 라우팅, D9 WU-2 nextStyle·목록 탈출. 목록·번호 매기기 **생성 UI**는 리본 비활성(A-8) 유지. §0.9.9 |
+| 후속 `4498e48` | 각주·미주·목차 구분자 기본값 | **계약 변경** — `\t`(`RIGHT_INDENT_TAB_CHAR`, 좌우 밀기) → `NORMAL_TAB_CHAR`(U+E000, 일반 탭). `DEFAULT_FOOTNOTE_OPTIONS`/`DEFAULT_ENDNOTE_OPTIONS`/TOC 기본값. §0.9.10 |
 | D6 NF6(b) | 행 블록 원자성(row-span 경계 스냅) | 계약 고정 — InDesign도 row-span 페이지 분할 방지 |
-| D6 NF6(d) | `measureContentHeightMm`의 `_columnBodyHeightMm` stash/restore | 측정 계약 — 해소 대상 아님 |
+| D6 NF6(d) | `measureContentHeightMm`의 `_columnBodyHeightMm` stash/restore | 측정 계약 — 해소 대상 아님. 렌더 경로는 §0.9.4의 `_effectiveColumnHeightMm`/`_bodyColumnHeightMm` 공개 메서드를 소비 |
 | D6 NF6 standalone | standalone 표 프레임의 셀 하단 밴드 유지 | 설계 결정 — 스트림 전환 시 각주 가시성 손실 방지 |
 | D8 §8.2 | 각주 밴드의 실제 텍스트 프레임 승격 | 트리거 충족 전까지 하지 않음 |
-| D8 §15.3 | 각주 내 목록·들여쓰기 등 완전한 문단·라인 파이프라인 | 요구 시 §8.2 재평가 |
+| D8 §15.3 | 각주 내 목록·들여쓰기 등 완전한 문단·라인 파이프라인 | **부분 해소** — 문단 속성·명명 문단 스타일·nextStyle·목록 탈출 지원. 목록 생성 UI는 비활성. 완전한 목록 파이프라인 요구 시 §8.2 재평가. §0.9.9 |
 | D7 §1.3 | 각주 flavor의 다이얼로그 조회 지연 잔여 의심 | WU-F 엔진 조회 소스화로 제거. 잔여 관측 시 앱 표면 후속 조사 |
-| D9 §9 | Enter bias/다중 라인 커서 이탈 | WU-5 P0로 해소 설계. 원문 별도 검증 보고 없음 — 재검증 필요 |
-| D9 §2·§8 | WU 표에는 WU-5가 없고, §8은 WU-5(P0)를 먼저 실행하도록 지시 | 구현 순서·범위 확인 필요 |
-| D9 §1.2·§3~§9 | §1.2는 `note-text-adapter.ts` 신설·기존 컨트롤러 삭제를 제안하지만, §3~§9 스케치와 실제 커밋은 `note-text-controller.ts` 수정 경로 | 실제 파일 구조(adapter vs controller) 확인 필요 |
-| D9 §4.3 | nextStyle 체인 해석의 각주 컨텍스트 확인 | 구현 시 `resolveNextParagraphStyleName` 재사용 여부 확인 필요 |
-| D9 §5.2 | `textChange` payload의 `footnoteId` 추가 | WU-3. 호스트 하위 호환 확인 필요 |
-| D9 §6.3 | `cursorMove` null payload 호스트 안전성 | WU-4. 호스트 구독자 null-safe 확인 필요 |
+| D9 §9 | Enter bias/다중 라인 커서 이탈 | **구현 확인** — `_handleEnter` + 개행 슬롯 주차 + 라인 밴드 이동. `verify-note-caret-boundary-browser` 10항목. §0.9.3·§0.9.8. 현재 HEAD 재검증 필요 |
+| D9 §2·§8 | WU 표에는 WU-5가 없고, §8은 WU-5(P0)를 먼저 실행하도록 지시 | **해소** — 실제 구현은 WU-5 포함. §0.9.8 |
+| D9 §1.2·§3~§9 | §1.2는 `note-text-adapter.ts` 신설·기존 컨트롤러 삭제를 제안하지만, §3~§9 스케치와 실제 커밋은 `note-text-controller.ts` 수정 경로 | **해소(실제 구조 확정)** — `note-text-controller.ts` 수정 경로, `note-text-adapter.ts` 파일 없음. §0.9.8 |
+| D9 §4.3 | nextStyle 체인 해석의 각주 컨텍스트 확인 | **해소** — `_resolveNoteNextStyleName` + `resolveNextParagraphStyleName(_noteDocumentStyles)`. §0.9.8 |
+| D9 §5.2 | `textChange` payload의 `footnoteId` 추가 | **해소** — `EditManagerEvent.footnoteId` + `updateFootnoteContent` dispatch. §0.9.8 |
+| D9 §6.3 | `cursorMove` null payload 호스트 안전성 | **해소** — `_notifyNoteCursorMove`가 null + `footnoteId`, 호스트 null-safe. §0.9.8 |
+| 후속 `48775d6` | textarea 캐럿 앵커(네이티브 스크롤 추적) | **구현** — `_paintCaret`이 `getCursorRect` rect에 textarea 배치. `verify-note-entry-browser` 11항목. §0.9.1 |
+| 후속 `ced60de` | 장문 레지스트리 엔진 단일 소스 / `newlineSlots` / 라인 밴드 | **구현** — `_layoutStructure`/`_rawData`가 `engine.data` 우선, `FootnoteGlyphBlock.newlineSlots`, `enumerateFootnoteNoteLines`. §0.9.2·§0.9.3 |
+| 후속 `c274ebf` | 단일(비스레드) 각주 찾기/하이라이트 | **구현** — `collectNoteCoverageEntries` 폴백. `find-replace-document.test.ts` 8번·`find-highlight-overlay.test.ts` 9번. §0.9.5 |
+| 후속 `8503d90` | 렌더 오버플로 경계 = 배치 경계 | **구현** — `paragraph-canvas`/`paragraph-print`가 `_effectiveColumnHeightMm`/`_bodyColumnHeightMm` 소비. `footnote-layout.test.ts` overflow 테스트. §0.9.4 |
+| host `9cbddaa4` | 각주 옵션 hanging indent 토글 | **구현** — `footnote-options-dialog.tsx` 체크박스. 전용 테스트 없음 — UI 재검증 필요. §0.9.7 |
+| host `7127ce1e` | 각주 편집 중 문서 undo 허용 | **구현** — `layout-editor.tsx`가 `focusedNote`에서 문서 undo/redo. 전용 테스트 없음 — 실표면 재검증 필요. §0.9.6 |
+
+### C.1 검증 공백
+
+- `7127ce1e`(문서 undo)와 `9cbddaa4`(hanging indent UI 토글)는 커밋에 전용 테스트가 없다. 각각 각주 포커스 + undo/redo, 옵션 다이얼로그 토글 저장/재로드를 실표면에서 확인해야 한다.
+- `48775d6`·`ced60de`·`c274ebf`·`8503d90`은 커밋에 테스트가 포함되어 있으나, 현재 HEAD에서 전체 회귀(tsc/vitest/verify-note-edit/verify-note-entry-browser/pdf-gen)를 재실행해야 한다.
+- §0.9.8의 WU-1~WU-5 구현 확인은 코드 대조 결과이며, 실제 브라우저 IME·조합 밑줄·Enter nextStyle은 `verify-note-edit`/`verify-note-caret-boundary-browser`/`note-text-controller.test.ts`로 재검증한다.
 
 ## Appendix D. 문서 사용 시 주의
 
 1. **원문 링크:** 각 Part의 `[링크](./...)`는 원문 위치 기준이다. 통합 문서에서 링크를 따라갈 때는 저장소 루트와 원본 문서 경로를 함께 확인한다.
 2. **기준선 혼동:** Part VIII §3은 `2879d7b` 기준선, Part V §6.3은 2026-12-09 검증 기준, Part IX는 2026-12-12 구현 기준이다. 서로 다른 시점의 수치를 직접 비교하지 않는다.
-3. **검증 수치:** 원문에 기록된 테스트 수치는 그 시점의 기준선이다. 현재 HEAD에서 재실행한 수치와 다를 수 있으며, 현재 HEAD의 결과를 현행 판정으로 삼는다.
-4. **커밋 금지:** 이 문서는 통합 문서이며, 어떤 구현 변경도 포함하지 않는다. `git commit`은 사용자 명시 요청 시에만 수행한다.
-5. **layout-element 승인:** `packages/layout-element/` 수정과 `pnpm build`는 사용자 명시 승인이 필요하다.
+3. **소스 대조 업데이트:** §0.9는 2026-12-12 현재 소스와 설계 문서의 차이를 기록한다. 원문 계약과 §0.9가 다르면 §0.9를 현행 기준으로 본다. 특히 Part IX의 WU-1~WU-5는 구현 확인되었고, 후속 6건(`48775d6`, `ced60de`, `c274ebf`, `8503d90`, `9cbddaa4`, `7127ce1e`)이 추가되었다.
+4. **검증 수치:** 원문에 기록된 테스트 수치는 그 시점의 기준선이다. 현재 HEAD에서 재실행한 수치와 다를 수 있으며, 현재 HEAD의 결과를 현행 판정으로 삼는다.
+5. **커밋 금지:** 이 문서는 통합 문서이며, 어떤 구현 변경도 포함하지 않는다. `git commit`은 사용자 명시 요청 시에만 수행한다.
+6. **layout-element 승인:** `packages/layout-element/` 수정과 `pnpm build`는 사용자 명시 승인이 필요하다.
 
 ---
 
-*문서 끝. 원문 9개(2026-12-07~2026-12-12)의 계획·검증 기록을 통합했다.*
+*문서 끝. 원문 9개(2026-12-07~2026-12-12)의 계획·검증 기록과 2026-12-12 현재 소스 대조 업데이트(§0.9)를 통합했다.*
