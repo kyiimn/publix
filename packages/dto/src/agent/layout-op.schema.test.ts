@@ -159,3 +159,13 @@ describe('frame.align / frame.distribute ops', () => {
     expect(() => LayoutOpSchema.parse({ op: 'frame.align', frameIds: ['f1'], kind: 'bogus' })).toThrow();
   });
 });
+
+describe('footnote.setOptions hangingIndent', () => {
+  it('accepts hangingIndent and keeps it optional', () => {
+    const withFlag = LayoutOpSchema.parse({ op: 'footnote.setOptions', hangingIndent: true });
+    expect(withFlag.op).toBe('footnote.setOptions');
+    expect('hangingIndent' in withFlag && withFlag.hangingIndent).toBe(true);
+    const withoutFlag = LayoutOpSchema.parse({ op: 'footnote.setOptions', restartEvery: 'page' });
+    expect('hangingIndent' in withoutFlag).toBe(false);
+  });
+});

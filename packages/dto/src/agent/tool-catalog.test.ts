@@ -16,6 +16,14 @@ describe("@publix/dto tool-catalog", () => {
     expect(new Set(names).size).toBe(66);
   });
 
+  it("exposes hangingIndent on layout.footnote.setOptions through the schema", () => {
+    const spec = EDITOR_TOOL_SPECS.find((s) => s.name === "layout.footnote.setOptions");
+    expect(spec?.kind).toBe("op");
+    if (spec?.kind !== "op") throw new Error("footnote.setOptions op spec missing");
+    expect(JSON.stringify(toWebMcpJsonSchema(spec))).toContain('"hangingIndent"');
+    expect(spec.paramsSchema.parse({ hangingIndent: true })).toMatchObject({ hangingIndent: true });
+  });
+
   it("feature-gates the long-document compensation tools", () => {
     const expectedGates: Readonly<Record<string, string>> = {
       "layout.anchor.remove": "crossReferences",

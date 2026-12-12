@@ -3189,7 +3189,9 @@ export const applyLayoutOps = (
           const { patch: inversePatch, unexpressibleKeys } = buildNoteOptionsInversePatch(
             Object.keys(patch) as (keyof FootnoteOptions)[],
             priorOptions,
-            DEFAULT_FOOTNOTE_OPTIONS,
+            // hangingIndent 기본값(false)을 명시한다 — 빌드된 layout-element 기본값이
+            // 갱신되기 전에도 역연산이 미설정 필드를 복원할 수 있게 한다.
+            { ...DEFAULT_FOOTNOTE_OPTIONS, hangingIndent: false },
           );
           inverseOps.unshift({ op: "footnote.setOptions", ...inversePatch });
           for (const key of unexpressibleKeys) {

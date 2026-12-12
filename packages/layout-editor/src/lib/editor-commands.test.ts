@@ -2929,6 +2929,21 @@ describe("long-document ops & undo/redo", () => {
       if (!rFnOpt2.ok) throw new Error("unreachable");
       expect(rFnOpt2.result.inverseOps).toEqual([{ op: "footnote.setOptions", numberingStyle: "arabic", separator: NORMAL_TAB_CHAR }]);
 
+      // footnote.setOptions hangingIndent → inverse restores the default (false) and stores omit it.
+      const rHang = applyLayoutOps(
+        deps,
+        [{ op: "footnote.setOptions", hangingIndent: true }],
+        "test",
+        "ag_test",
+      );
+      expect(rHang.ok).toBe(true);
+      if (!rHang.ok) throw new Error("unreachable");
+      expect(deps.element.data.footnoteOptions?.hangingIndent).toBe(true);
+      expect(rHang.result.inverseOps).toEqual([{ op: "footnote.setOptions", hangingIndent: false }]);
+      const rHangUndo = applyLayoutOps(deps, rHang.result.inverseOps, "test", "ag_test");
+      expect(rHangUndo.ok).toBe(true);
+      expect(deps.element.data.footnoteOptions?.hangingIndent).toBeUndefined();
+
       // endnote.setOptions touching a key without prior/default/unset channel → explicit unset-gap warning.
       const rEnOpt = applyLayoutOps(
         deps,

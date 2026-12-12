@@ -707,6 +707,7 @@ export const FootnoteSetOptionsOpSchema = z.object({
   referenceCharacterStyleName: z.string().min(1).optional(),
   footnoteParagraphStyleName: z.string().min(1).optional(),
   separator: z.string().optional(),
+  hangingIndent: z.boolean().optional(),
   spanFootnotesAcrossColumns: z.boolean().optional(),
   minGapBeforeFirstFootnoteMm: z.number().nonnegative().optional(),
   spaceBetweenFootnotesMm: z.number().nonnegative().optional(),
