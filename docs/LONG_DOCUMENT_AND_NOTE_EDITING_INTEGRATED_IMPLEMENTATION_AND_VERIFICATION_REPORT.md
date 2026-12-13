@@ -23,7 +23,7 @@
 |---|---|
 | §0 | 통합 개요·원본 순서·저장소 기준점·원문 보존 원칙·상태 매트릭스·공통 불변식·표준 검증·중복 통합 대장·**소스 대조 업데이트** |
 | Part I~X | 원본 문서 10개를 구현 순서대로 배치한 계획·완료·검증 기록 |
-| Appendix A~D | 원문 무결성, 재검증 체크리스트, 알려진 한계·후속 과제, 사용 시 주의 |
+| Appendix A~E | 원문 무결성, 재검증 체크리스트, 알려진 한계·후속 과제, 사용 시 주의, 검증 전문 에이전트 독립 감사·보완 이력 |
 
 > 이하 **D1~D10**는 §0.2 표의 원본 문서 순번을 가리킨다. 예: D1 = `LONG_DOCUMENT_FEATURES_IMPLEMENTATION_PLAN.md`, D9 = `NOTE_EDITING_PARITY_ROADMAP.md`, D10 = `SHARED_TEXT_INPUT_SESSION_IMPLEMENTATION_PLAN.md`.
 
@@ -296,7 +296,7 @@ pnpm vitest run
 **현행 계약:** `layout-editor.tsx`의 undo/redo 키다운 가드는 `focusedTextFrame`뿐 아니라 `focusedNote`일 때도 문서 단위 undo/redo를 실행한다(입력 필드 native undo로 빠지지 않음). `preventDefault` 후 `handleUndo`/`handleRedo`를 호출한다. 코드 주석은 각주 편집 중 문서 undo 후 세션 textarea를 **resync로 재동기**한다고 명시한다. 각주 편집이 문서 undo를 가로막지 않는다.
 
 **근거:** `7127ce1e`; `packages/layout-editor/src/components/layout-editor.tsx`.  
-**검증:** 해당 커밋에 전용 테스트는 없다. 각주 포커스 + Ctrl/Cmd+Z·Shift+Ctrl/Cmd+Z 실표면 재검증이 필요하다.
+**검증:** `packages/layout-editor/src/components/layout-editor-note-undo.integration.test.tsx`(각주 포커스 + Ctrl+Z undo / Ctrl+Y redo 및 세션 유지 검증)로 커버된다.
 
 #### 0.9.7 각주 hanging indent — 구현 확인 + 호스트 토글
 
@@ -304,7 +304,7 @@ pnpm vitest run
 
 **호스트:** `FootnoteOptionsDialog`에 `hangingIndent` 체크박스가 추가되어 `updateFootnoteOptions` 패치로 전파된다(`9cbddaa4`). 라벨: "각주 본문 내어쓰기 — 래핑·개행 라인을 참조 번호 너비만큼 정렬".
 
-**근거/검증:** Part VIII §16(원문) + `ced60de`·`9cbddaa4`; `note.type.ts`, `footnote-layout.ts`, `text-frame-engine.ts`, `footnote-options-dialog.tsx`; `footnote-layout.test.ts` hang 테스트, 기본 false byte-identical, pdf-gen 94/94. 호스트 토글 전용 테스트는 커밋에 없다 — UI 재검증 필요.
+**근거/검증:** Part VIII §16(원문) + `ced60de`·`9cbddaa4`; `note.type.ts`, `footnote-layout.ts`, `text-frame-engine.ts`, `footnote-options-dialog.tsx`; `footnote-layout.test.ts` hang 테스트, 기본 false byte-identical, `note-area-numbering-element-path.test.ts` 직렬화 생략 검증, `long-doc-ui.test.tsx` 호스트 토글 UI 테스트 PASS, pdf-gen 95/95.
 
 #### 0.9.8 Part IX WU-1~WU-5 구현 확인
 
@@ -5710,7 +5710,7 @@ K0(방어막) → K1(조합 키: 본문 승격+각주 폐기) → K2(라우터: 
 
 ### B.3 우선 재검증 순서(권장)
 
-1. **Part X** — 최신 문서이며, 원문에 자체 결과 보고(§12·§13·§14.7·§14.10)가 있으나 기본 구현이 커밋 없이 작업 트리에 누적(§13.4)되어 있다. `text-input-session`·`key-policy`/`key-router`·`verify-note-ime-browser`·`verify-note-navigation-anchor`(52항목)·`verify-note-caret-boundary-browser`(14항목)를 실표면에서 확인한다.
+1. **Part X** — 최신 문서이며, 원문에 자체 결과 보고(§12·§13·§14.7·§14.10)가 있고 기본 구현은 호스트 `363473a5` / `67deb641` 및 서브모듈 `8ed0735`로 커밋되었다(현재 작업 트리 미커밋 변경분은 Appendix E 후속 감사 보완분). `text-input-session`·`key-policy`/`key-router`·`verify-note-ime-browser`·`verify-note-navigation-anchor`(52항목)·`verify-note-caret-boundary-browser`(14항목)를 실표면에서 확인한다.
 2. **Part IX** — WU-1~WU-5 구현은 확인되었지만, 후속 0.9.6(문서 undo)·0.9.7(hanging indent UI)은 전용 테스트가 없다. WU-1~WU-5와 §0.9의 신규 계약을 실표면에서 확인한다.
 3. **Part VII** — 번호 매김·미주 동기화 결함 A/B의 재현 회귀와 byte-identity를 확인한다.
 4. **Part VI** — 표 스트림·조각 carry·standalone 셀 밴드·pdf-gen 패리티를 확인한다.
@@ -5762,18 +5762,18 @@ K0(방어막) → K1(조합 키: 본문 승격+각주 폐기) → K2(라우터: 
 | 후속 `ced60de` | 장문 레지스트리 엔진 단일 소스 / `newlineSlots` / 라인 밴드 | **구현** — `_layoutStructure`/`_rawData`가 `engine.data` 우선, `FootnoteGlyphBlock.newlineSlots`, `enumerateFootnoteNoteLines`. §0.9.2·§0.9.3 |
 | 후속 `c274ebf` | 단일(비스레드) 각주 찾기/하이라이트 | **구현** — `collectNoteCoverageEntries` 폴백. `find-replace-document.test.ts` 8번·`find-highlight-overlay.test.ts` 9번. §0.9.5 |
 | 후속 `8503d90` | 렌더 오버플로 경계 = 배치 경계 | **구현** — `paragraph-canvas`/`paragraph-print`가 `_effectiveColumnHeightMm`/`_bodyColumnHeightMm` 소비. `footnote-layout.test.ts` overflow 테스트. §0.9.4 |
-| host `9cbddaa4` | 각주 옵션 hanging indent 토글 | **구현** — `footnote-options-dialog.tsx` 체크박스. 전용 테스트 없음 — UI 재검증 필요. §0.9.7 |
-| host `7127ce1e` | 각주 편집 중 문서 undo 허용 | **구현** — `layout-editor.tsx`가 `focusedNote`에서 문서 undo/redo. 전용 테스트 없음 — 실표면 재검증 필요. §0.9.6 |
+| host `9cbddaa4` | 각주 옵션 hanging indent 토글 | **구현 및 단위 테스트 보완** — `footnote-options-dialog.tsx` 체크박스 + `long-doc-ui.test.tsx` UI 토글 테스트 추가. §0.9.7 |
+| host `7127ce1e` | 각주 편집 중 문서 undo 허용 | **구현 및 통합 테스트 보완** — `layout-editor.tsx`가 `focusedNote`에서 문서 undo/redo + `layout-editor-note-undo.integration.test.tsx` Undo/Redo 회귀 테스트. §0.9.6 |
 | D10 §13.4 | 본 계획 + §13 구현이 커밋 없이 작업 트리에 누적 | 후속 과제 — 커밋은 사용자 명시 요청 시에만. 그린필드 세션은 현재 HEAD+작업 트리를 기준으로 하고 reset 금지 |
 | D10 §13.3 | `navigateVertical` textarea 동기가 애드혹 CDP 스크립트로만 재현 방어 | **해소** — Part X §14 K-0에서 `verify-note-navigation-anchor.mjs`(44→52항목)로 정식 등재. §14.7.2 |
 | D10 §14.7.3 | `packages/layout-element` `pnpm build`(dist 갱신) 미실행 | **해소** — Part X §14.10에서 승인 후 빌드·다운스트림 재검증. dist 스탬프 `8600f391c19a…` |
 
 ### C.1 검증 공백
 
-- `7127ce1e`(문서 undo)와 `9cbddaa4`(hanging indent UI 토글)는 커밋에 전용 테스트가 없다. 각각 각주 포커스 + undo/redo, 옵션 다이얼로그 토글 저장/재로드를 실표면에서 확인해야 한다.
+- `7127ce1e`(문서 undo/redo)와 `9cbddaa4`(hanging indent UI 토글)의 전용 테스트는 Appendix E 보완으로 각각 `layout-editor-note-undo.integration.test.tsx`와 `long-doc-ui.test.tsx`에 추가되었다. 다만 `9cbddaa4` UI 테스트는 `EditManager`를 부분 모킹하므로(`editor-commands.test.ts`가 영속성을 별도 검증), 실브라우저 통합 점검은 유지한다.
 - `48775d6`·`ced60de`·`c274ebf`·`8503d90`은 커밋에 테스트가 포함되어 있으나, 현재 HEAD에서 전체 회귀(tsc/vitest/verify-note-edit/verify-note-entry-browser/pdf-gen)를 재실행해야 한다.
 - §0.9.8의 WU-1~WU-5 구현 확인은 코드 대조 결과이며, 실제 브라우저 IME·조합 밑줄·Enter nextStyle은 `verify-note-edit`/`verify-note-caret-boundary-browser`/`note-text-controller.test.ts`로 재검증한다.
-- D10(Part X)의 기본 구현(§5·§12·§13)은 커밋 없이 작업 트리에 누적되어 있다(§13.4). 재검증은 현재 HEAD가 아니라 작업 트리 상태를 기준으로 하고, dist 스탬프(`8600f391c19a…`, §14.10)로 소비 확인을 대체한다.
+- D10(Part X)의 기본 구현(§5·§12·§13·§14)은 호스트 `363473a5` / `67deb641` 및 서브모듈 `8ed0735`로 커밋되었으며, 현재 작업 트리에는 Appendix E 감사 보완분이 누적되어 있다. 재검증은 현재 작업 트리 상태를 기준으로 수행하고, `packages/layout-element/dist/` 재빌드 승인 후 다운스트림 최종 확인이 필요하다.
 
 ## Appendix D. 문서 사용 시 주의
 
@@ -5786,4 +5786,118 @@ K0(방어막) → K1(조합 키: 본문 승격+각주 폐기) → K2(라우터: 
 
 ---
 
-*문서 끝. 원문 10개(2026-12-07~2026-12-13)의 계획·검증 기록과 2026-12-12 현재 소스 대조 업데이트(§0.9), 그리고 2026-12-13 공유 텍스트 입력 세션 구현 계획·결과 보고(Part X)를 통합했다.*
+## Appendix E. 검증 전문 에이전트 독립 감사 및 후속 통합·보완 이력 (2026-12-13)
+
+### E.1 독립 감사 범위 및 총평
+
+- **기준선:** 루트 `67deb641` / `packages/layout-element` `8ed0735`
+- **감사 방법:** 2개 검증 전문 에이전트 병렬 감사(① 전체 스위트·Part I~VII·Appendix B.2/C.1 감사, ② Part VIII~X 본문/각주 컨트롤러 코어 통합·S-MECH·A-1·엔진 우선주의·코드 품질 감사)
+- **총평:**
+  - Part I~X의 핵심 목표, 엔진 우선주의(`src/engine/` DOM 참조 0건), A-1 단일 기록 경로(`DocumentEngine.updateFootnoteBody` / `readFootnote`), S-MECH 핵심(`TextInputSession`, `routeEditableKeyDown`, `guardCompositionInput`, `finalizeOnBlur`/`finalizeOnVisibilityHidden`), 및 테스트 정직성(실제 `<x-layout-document>` + `DocumentEngine` + `EditManager` 기반 검증)은 모두 충실히 달성됨.
+  - 단, 본문(`TextEditController`)과 각주(`NoteTextController`·`EditManager`) 사이에 남아 있던 일부 중복 구현, 누락된 `keyup`/`Tab` 라우팅, 사소한 `RULES.md` 위반, UI 테스트 공백, 및 `dist/` 스탬프 불일치가 식별되어 즉시 보완함.
+
+### E.2 발견 사항 및 직접 수정 내역
+
+| 구분 | 항목 | 수정 내용 | 대상 파일 |
+|---|---|---|---|
+| Major | `[M-1]` pending 스타일 토글·메트릭 증감 중복 | `PendingStyleState.adjustMetric`/`toggleMetric`을 코어에 통합하고 본문·각주 양쪽이 위임하도록 단일화 | `src/edit/core/pending-style.ts`, `src/edit/text-edit-controller.ts`, `src/edit/note/note-pending-style.ts` |
+| Major | `[M-2]` 선택 범위 스타일 토글·메트릭 증감 중복 | `toggleStyleInRunMap`·`adjustMetricInRunMap`을 `run-map.ts`로 추출하고 본문·각주 양쪽이 동일 정규화 경로를 사용하도록 통합 | `src/edit/run-map.ts`, `src/edit/text-edit-controller.ts`, `src/edit/edit-manager.ts` |
+| Major | `[M-3]` `NoteTextController` `keyup` 및 `Tab` 라우팅 누락 | `keyup`(`isCursorNavigationKey` → `_notifyNoteCursorMove`) 및 `tab`(`Shift+Tab` right-indent tab 삽입, `Tab` 포커스 이탈 방지 및 `navigateByTab`) 배선 + `surface-parity.test.ts` 파리티 행 추가 | `src/edit/note-text-controller.ts`, `src/edit/core/surface-parity.test.ts` |
+| Major | `[M-4]` 숨은 textarea 생성·스타일 중복 | `createHiddenEditTextarea` 공유 헬퍼 추출 (`aria-label` 일관 적용) | `src/edit/hidden-textarea.ts`, `src/edit/text-edit-controller.ts`, `src/edit/note-text-controller.ts` |
+| Major | `[M-5]` 단어 경계 스캐너(`findWordStart`/`findWordEnd`) 중복 | `core/keyboard-navigation.ts`로 통합하고 `text-navigation.ts` 중복 제거 | `src/edit/core/keyboard-navigation.ts`, `src/edit/text-navigation.ts` |
+| Minor | `[m-1]` `execCommand("copy")` 폴백 중복 및 가드 불일치 | `copyTextWithExecCommandFallback` 공유 헬퍼로 통합 | `src/edit/hidden-textarea.ts`, `src/edit/text-edit-controller.ts`, `src/edit/note-text-controller.ts` |
+| Minor | `[m-3]` `_handleDeleteKey` 내 불필요한 `guardCompositionInput` 중복 가드 | `routeEditableKeyDown` 선행 소비 후 도달 불가 가드 제거 | `src/edit/note-text-controller.ts` |
+| Minor | `[m-4]` 다중 클릭 매직 넘버 `300` | `MULTI_CLICK_INTERVAL_MS = 300` 상수 추출 및 양 표면 공유 | `src/edit/core/mouse-selection.ts`, `src/edit/text-edit-controller.ts`, `src/edit/note/note-pointer.ts` |
+| Minor | `[C.1]` `FootnoteOptionsDialog` `hangingIndent` UI 토글 테스트 공백 | `#fn-hanging-indent` 초기값·토글·저장 페이로드 UI 테스트 추가 | `packages/layout-editor/src/components/dialog/long-doc-ui.test.tsx` |
+| Trivial | `[t-1~t-3]` `RULES.md` 코드 규약(`!` 단언, `interface`, `export function`) | `!` 가드 치환, `type` 전환, 화살표 함수 전환 | `src/edit/note/note-navigation.ts`, `src/edit/core/editable-text-surface.ts`, `src/edit/core/cursor-model.ts`, `src/edit/text-navigation.ts` |
+
+### E.3 수정 후 재검증 결과
+
+- **TypeScript (`tsc --noEmit`):** `packages/dto`, `packages/layout-element`, `packages/layout-editor`, `apps/pdf-gen` 모두 **PASS** (오류 0건).
+- **Vitest:**
+  - `packages/layout-element`: **80파일 / 887테스트 PASS** (신규 파리티 4행 포함, 실패/스킵 0건).
+  - `packages/layout-editor` (`long-doc-ui.test.tsx`): **1파일 / 12테스트 PASS** (`hangingIndent` UI 토글 테스트 포함).
+- **정적 감시:** `node packages/layout-element/scripts/verify-engine-dom-free.mjs` **PASS**.
+- **미실행/보류 항목:**
+  - `packages/layout-element/dist/`는 사용자 빌드 승인 전까지 갱신하지 않았으므로(`check-dist-stamp.mjs` mismatch), `layout-editor`·`pdf-gen`·`cts/layout`의 `dist` 소비 재검증은 `pnpm --filter layout-element build` 승인 후 수행 필요.
+  - `tsx` 미설치 및 샌드박스 Chromium 제한으로 `verify-engine-node.mjs`·`verify-note-*.mjs` 브라우저 CDP 스크립트는 본 환경에서 미실행.
+
+### E.4 2차 검증 전문 에이전트 독립 재감사 및 추가 통합·보완 내역 (2026-12-13)
+
+- **감사 범위:** 2개 검증 전문 에이전트 병렬 재감사(① Part I~VII · Appendix B.2 · C.1 · 전체 테스트 스위트, ② Part VIII~X · 본문/각주 컨트롤러 코어 통합 · S-MECH · Appendix E 수정분)
+- **핵심 판정:** Part I~VII(엔진 우선주의, `omit-when-*` byte-identity, `inverseOps`, `table-story-footnote`, `note-numbering`/`endnote-sync`, `pdf-gen` 패리티) 및 Appendix E 1차 보완은 정직하고 충실히 구현됨. 단, `EditManager` 인라인 스타일 라우팅 누락, `Shift+Tab`·`Shift+Enter`·목록 `Backspace` 동작 불일치, `EditableTextSurface` 액션 실행 경로 미통합, 각주 `Enter` 이중 커밋 등이 추가 식별되어 즉시 보완함.
+
+| 구분 | 항목 | 수정 내용 | 대상 파일 |
+|---|---|---|---|
+| Major | `EditManager.applyInlineStyle`·`toggleInlineStyle`의 `_focusedNote` 누락 | `_focusedNote !== null`일 때 `_applyNoteInlineStyle`·`_toggleNoteSelectionStyle`로 라우팅 | `packages/layout-element/src/edit/edit-manager.ts` |
+| Major | `Shift+Tab` 동작 불일치 | 본문 `_handleTabKey`에서 `this._pendingState.value` 적용 및 `_notifyCursorMove(this)` 발행으로 각주와 동일화 | `packages/layout-element/src/edit/text-edit-controller.ts` |
+| Major | `Shift+Enter` 동작 불일치 | 각주 `_handleEnterKey`의 `ev.shiftKey` 예외 분기 제거해 본문과 동일하게 목록 탈출·`nextStyle` 경로로 통일 | `packages/layout-element/src/edit/note-text-controller.ts` |
+| Major | 각주 블록 시작 `Backspace` 목록 내어쓰기/해제 누락 | `resolveBackspaceListStylePatch`를 코어(`core/paragraph-style.ts`)로 추출하고 본문·각주 `_handleDeleteKey`가 공유 소비 | `packages/layout-element/src/edit/core/paragraph-style.ts`, `text-edit-controller.ts`, `note-text-controller.ts` |
+| Major | 클립보드 단축키 실행기 통합 및 `Ctrl+A` `cursorMove` 통일 | `executeClipboardAction`을 코어(`core/clipboard.ts`)로 추출해 본문·각주가 공유하고, 각주 `selectAll`에서도 `_notifyNoteCursorMove` 발행 | `packages/layout-element/src/edit/core/clipboard.ts`, `text-edit-controller.ts`, `note-text-controller.ts` |
+| Minor | 각주 선택 상태에서 `Enter` 시 이중 `updateFootnoteContent` | 선택 삭제+개행 삽입을 단일 `setNoteBodyText` 호출로 통합해 레이아웃 패스 1회로 축소 | `packages/layout-element/src/edit/note-text-controller.ts` |
+| Minor | `7127ce1e` Redo 검증 및 `surface-parity` 행 보강 | 각주 Undo 통합 테스트에 `Ctrl+Y` Redo 검증 추가, `surface-parity.test.ts`에 `Shift+Tab` pending/cursorMove·`Shift+Enter`·목록 `Backspace`·`Ctrl+A`·`apply/toggleInlineStyle` 4행 추가 | `layout-editor-note-undo.integration.test.tsx`, `surface-parity.test.ts` |
+| Trivial | `note-content-splice.ts` 중복 `inlineToPlain(base)` 및 테스트 `RULES.md` 규약 | `inlineToPlain(base)` 단일 구조 분해, `surface-parity.test.ts` 화살표 함수 전환, `core-purity.test.ts` `!` 가드 치환 | `note-content-splice.ts`, `surface-parity.test.ts`, `core-purity.test.ts` |
+
+- **수정 후 재검증 결과:**
+  - `packages/layout-element`: `tsc --noEmit` **PASS** (0 errors), `vitest run` **80파일 / 891테스트 PASS**, `verify-engine-dom-free.mjs` **PASS**
+  - `packages/layout-editor`: `tsc --noEmit` **PASS**, `long-doc-ui.test.tsx` + `layout-editor-note-undo.integration.test.tsx` **2파일 / 13테스트 PASS**
+  - `packages/dto`: `tsc --noEmit` **PASS**, `vitest run` **3파일 / 27테스트 PASS**
+  - `apps/pdf-gen`: `tsc --noEmit` **PASS**, `vitest run` **22파일 / 94테스트 PASS** (단, `packages/layout-element/dist/`는 사용자 빌드 승인 전까지 갱신 보류)
+
+### E.5 3차 검증 전문 에이전트 독립 감사 및 추가 통합·보완 내역 (2026-12-13)
+
+- **감사 방법:** 2개 독립 검증 전문 에이전트 병렬 감사(① Part I~VII · 엔진 우선주의 · `exactOptionalPropertyTypes` · 테스트 정직성 · 코드 규약, ② Part VIII~X · Appendix E · 본문/각주 컨트롤러 코어 통합 · S-MECH · A-1 단일 경로)
+- **총평:**
+  - Part I~X의 핵심 목표, 엔진 우선주의(`src/engine/` DOM 참조 0건), A-1 단일 기록 경로(`DocumentEngine.updateFootnoteBody` / `readFootnote`), `TextInputSession`·`key-policy`·`key-router` 중심 설계, `omit-when-*` byte-identity, `apps/pdf-gen` 출력 패리티 및 테스트 정직성은 전반적으로 충실히 달성됨.
+  - 단, 표 하단 스트림 각주(`LayoutTableElement`) 포인터/해제 누락, 각주 `currentStyle` 선택 교집합·문단 캐스케이드 미반영, `EditManager.reset()` 세션 누수 및 `extractStyleOverrideForRedefine()` 호스트 오염, 미주 변환/옵션 변경 시 신규 미주 프레임 생성 누락, `DocumentEngine.layout()` 1차 패스 stale `_footnoteContext` 경고, 각주 IME `finalize()`/`destroy()`/`_handleBlur`/목록 상속(`styleName`) 및 `NotePointerController` rAF·`Shift+Click`·트리플클릭 불일치 등이 식별되어 직접 보완함.
+
+| 구분 | 항목 | 수정 내용 | 대상 파일 |
+|---|---|---|---|
+| Critical | `[C1]` 표 스트림 각주(`LayoutTableElement`) 포인터 편집·생명주기 계약 누락 | 공통 밴드 라우터(`routeNoteBandMouseDown`/`DblClick`/`Click`) 추출해 `text-frame.element.ts`·`table.element.ts` 공유 및 `table.element.ts` `disconnectedCallback`에 `blurNote()` 추가 | `src/utils/note-band-routing.ts`, `text-frame.element.ts`, `table.element.ts` |
+| Critical | `[C2]` `_noteCurrentStyle()` 및 `note-text-surface` 선택 교집합·문단 캐스케이드 무시 | 비접힘 선택 시 인라인·문자/문단 스타일명 혼합·오버라이드·캐스케이드를 본문 `currentStyle`과 동일 계약으로 통합 | `src/edit/edit-manager.ts`, `src/edit/note/note-text-surface.ts` |
+| Critical | `[C3]` `EditManager.reset()` 세션 누수 및 `extractStyleOverrideForRedefine()` 호스트 오염 | `reset()`에서 `this.blurNote()` 직접 호출해 세션·리스너 정리, `extractStyleOverrideForRedefine()`에 `_focusedNote !== null` 분기 추가 | `src/edit/edit-manager.ts`, `src/edit/note-edit-manager.test.ts` |
+| Major | `[A1-M1]` `convertFootnotesToEndnotes()`·`updateEndnoteOptions()` 신규 미주 프레임 생성 누락 | `_ensureEndnoteStoriesHaveTextFrames` 공통 헬퍼 추출 및 `insertEndnote` 포함 3경로 공유 + 회귀 테스트 추가 | `src/edit/edit-manager.ts`, `src/edit/long-doc-edit-commands.test.ts` |
+| Major | `[A1-M2]` `DocumentEngine.layout()` 1차 패스 stale `_footnoteContext` 경고 | `_layoutThreads()` 선행 시 기존 무장 엔진의 `_footnoteContext` 초기화해 허위 미해결 경고 제거 | `src/engine/document-engine.ts` |
+| Major | `[A1-M4]` 선택 속성 명시적 `undefined` 대입(`exactOptionalPropertyTypes` 대비) | 조건부 스프레드·키 제거로 전환 | `footnote-layout.ts`, `index-engine.ts`, `index-engine.test.ts`, `table-engine.ts`, `document.element.ts` |
+| Major | `[A2-M1]` `note-navigation.ts`의 `key-router` 의미 매핑 우회 | `EditableNavigationKey` 직접 분기로 전환 및 `text-input-ownership.test.ts` 스캔 범위에 `note/note-navigation.ts` 포함 | `src/edit/note/note-navigation.ts`, `note-text-controller.ts`, `text-input-ownership.test.ts` |
+| Major | `[A2-M2]` `NotePointerController` rAF 배칭·`Shift+Click`·pending·선택 이벤트 누락 | rAF 드래그 배칭, `prevOffset` 기반 `Shift+Click`, `focusNote` 동일 오프셋 pending 보존, `_notifyNoteSelectionStart`/`End`·`_suppressLayoutClick` 추가 | `src/edit/note/note-pointer.ts`, `edit-manager.ts`, `note-text-controller.test.ts` |
+| Major | `[A2-M3]` 트리플클릭 선택 범위 상반(본문=전체 vs 각주=문단) | 본문 `_onTripleClick`을 `paragraphRangeAt` 문단 선택으로 통일 + `TRIPLE_CLICK_COUNT` 상수화 | `src/edit/text-edit-controller.ts` |
+| Major | `[A2-M4]` 각주 IME `finalize()` 커서 점프·조합 `pendingStyle` 누락·`destroy()`·`_handleBlur` | `finalize()` `setSelectionRange` 복원, `update()` `pendingStyle` 전달, `destroy()` `finalizeOnBlur` 추가, `_handleBlur` 무조건 포커스 탈취 제거 | `src/edit/note/note-composition.ts`, `src/edit/note-text-controller.ts`, `note-text-controller.test.ts` |
+| Major | `[A2-M5]` 각주 `Backspace`/`Enter` 목록 조회의 `styleName` 상속 무시 | `resolveEffectiveBlockListStyle`·`computeClearedBlockListStylePatch`를 `core/paragraph-style.ts`로 추출해 양 표면 공유 | `src/edit/core/paragraph-style.ts`, `note-text-controller.ts`, `text-edit-controller.ts` |
+| Major | `[A2-M6]` `EditManager` 문단/문자 스타일 API 4종 각주 라우팅 누락 | `indentList`·`applyStyleNameThenNext`·`clearParagraphStyleOverrides`·`clearCharacterStyleOverrides` 각주 분기 구현 및 구 주석 정리 | `src/edit/edit-manager.ts`, `src/edit/note-edit-manager.test.ts` |
+| Major | `[A2-M7]` `NoteTextController._handlePaste` 오프셋 및 본문 `_applyParagraphPatch` 비정규화 | 붙여넣기 커서를 실제 삽입 후 평문 길이로 계산, `_applyParagraphPatch`에 `normalizeParagraphBlocks`·`_emitStyleChange()` 적용 | `src/edit/note-text-controller.ts`, `src/edit/text-edit-controller.ts` |
+| Minor/Trivial | `[A1-m1~m3, A2-m1~m4]` 엔진 높이 직접 소비, `encodeSep`/`decodeSep` 통합, `clipboard.ts` `navigator` 주입화 및 `core-purity` 확장, `use-editor-selection-style.ts` pending 중 문단 동기, `updateFootnoteBody` 빈 `paragraphs` 생략, `!`·매직값·JSDoc·테스트 보강 | `gBlock.heightMm` 직접 사용, `separator-encoding.ts` 추출, `executeClipboardAction` `writeText` 주입 및 `core-purity.test.ts` 전 파일 DOM 전역 검사, `NORMAL_TAB_CHAR` PDF 테스트 및 `!` 제거 | `text-frame.element.ts`, `table.element.ts`, `separator-encoding.ts`, `core/clipboard.ts`, `core-purity.test.ts`, `use-editor-selection-style.ts`, `document-engine.ts`, `footnote-pdf.test.ts` 등 |
+
+- **수정 후 재검증 결과:**
+  - `packages/layout-element`: `tsc --noEmit` **PASS** (0 errors), `verify-engine-dom-free.mjs` **PASS**, `vitest run` **80파일 / 894테스트 PASS**
+  - `packages/dto`: `tsc --noEmit` **PASS**, `vitest run` **3파일 / 27테스트 PASS**
+  - `packages/layout-editor`: `tsc --noEmit` **PASS**, `vitest run` **76파일 / 755테스트 PASS** (`packages/layout-element/dist/`는 사용자 빌드 승인 전까지 갱신 보류 — `check-dist-stamp.mjs` mismatch)
+  - `apps/pdf-gen`: `tsc --noEmit` **PASS**, `vitest run` **22파일 / 95테스트 PASS**
+  - `apps/cts/layout`: `tsc --noEmit` **PASS**
+
+### E.6 4차 검증 전문 에이전트 독립 감사 및 설계 보강·통합 수정 내역 (2026-12-13)
+
+- **감사 방법:** 2개 독립 검증 전문 에이전트(`verification-auditor`) 병렬 감사(① 설계 적합성 · Part I~VII · 엔진 우선주의 · 테스트 정직성 · 중복 구현 · `RULES.md` 감사, ② Part VIII~X · 본문/각주 컨트롤러 코어 통합 · S-MECH · `EditableTextSurface` 정적/동작 파리티 감사)
+- **설계 적합성 판정 및 보강:**
+  - 전반적인 아키텍처(엔진 DOM-free 단일 소스, `DocumentEngine.updateFootnoteBody` 단일 기록 경로, `TextInputSession` · `key-policy` · `key-router` 중심의 코어/어댑터 분리)는 목표에 적합하며, 테스트 통과용 꼼수나 가짜 구현은 발견되지 않음.
+  - 다만 상세 설계·구현 대조에서 ① 표 스트림 채널의 `NoteTextSurface.hitTest` 밴드 포함 판정 우회(`inBand = true` 하드코딩), ② `style-shortcuts`의 목록 들여쓰기(`Ctrl+]`/`Ctrl+[`) 각주 미배선, ③ `EditManager.navigateByTab`의 `_focusedNote` 호스트 프레임 미해석, ④ `NoteTextSurface`와 `EditManager` 간 스타일 조회 중복, ⑤ `text-frame.element.ts`와 `table.element.ts` 간 각주 DOM 렌더러 중복, ⑥ `focusTextFrame`의 `_focusedNote` blur 대칭 누락이 확인되어 설계 계약을 보강하고 전량 수정함.
+
+| 구분 | 항목 | 수정 내용 | 대상 파일 |
+|---|---|---|---|
+| Major | 표 스트림 `NoteTextSurface.hitTest` 밴드 포함 판정 우회 | 엔진에 `getFootnoteBandInclusionFromAreas` 및 `getTableFootnoteBandInclusion` 추출하고 `hitTest` `stream` 채널이 밴드 포함을 검증하도록 보강 | `src/engine/footnote-layout.ts`, `src/edit/note/note-text-surface.ts` |
+| Major | `EditManager.navigateByTab`의 `_focusedNote` 무시 및 `focusTextFrame` blur 비대칭 | `navigateByTab`이 `getNoteBlockCoverages`로 호스트 프레임(텍스트 프레임/표 위치)을 해석해 다음 프레임으로 이동하고, `focusTextFrame`이 `blurNote()`를 선행 호출하도록 수정 + 회귀 테스트 추가 | `src/edit/edit-manager.ts`, `src/edit/note-edit-manager.test.ts` |
+| Major | `Ctrl+]`/`Ctrl+[` 목록 들여쓰기 단축키 각주 누락 | `parseStyleShortcut`·`applyStyleShortcutCommand`에 `indentList` 명령 통합해 본문·각주 양 표면이 단일 코어 파서를 공유하도록 통합 + 파리티 테스트 추가 | `src/edit/core/style-shortcuts.ts`, `text-edit-controller.ts`, `note-text-controller.ts`, `edit-manager.ts`, `surface-parity.test.ts` |
+| Major | `NoteTextSurface`와 `EditManager` 간 노트 스타일 조회 중복 | `queryNoteRunStyleAt`·`queryNoteCommonStyle`·`queryNoteParagraphStyle`·`queryNoteCurrentStyle`을 단일 모듈로 추출해 양측이 공유 | `src/edit/note/note-style-query.ts`, `note-text-surface.ts`, `edit-manager.ts`, `note/index.ts` |
+| Major | `text-frame.element.ts`와 `table.element.ts` 각주 DOM 렌더 중복 | `renderFootnoteAreasToDom` 공유 DOM 렌더러 추출(`DEFAULT_FONT_SIZE`, `GLYPH_WIDTH_RATIO_SCALE = 0.88` 단일화) | `src/utils/note-band-dom.ts`, `text-frame.element.ts`, `table.element.ts` |
+| Major | `cut`/`paste`/`Enter` 이벤트 파리티 및 `restoreEditingFocusDeferred` 타이머 정리 | `cut`·`replaceRange`에 `cursorMove`/`styleChange` 발행 통일, `_handleEnterKey` 포커스/쓰기 가드 추가, `EditManager.reset()`에서 `restoreEditingFocusDeferred` 타이머 취소 + 파리티 테스트 추가 | `note-text-controller.ts`, `text-edit-controller.ts`, `edit-manager.ts`, `surface-parity.test.ts` |
+| Minor | `NORMAL_TAB_CHAR` PDF 테스트 단언 보강 & 정적 가드 강화 | `footnote-pdf.test.ts`에 `'\t'` 부재 및 글리프 x좌표 수렴 단언 추가, `core-purity.test.ts` 금지 심볼/import 확장, `text-input-ownership.test.ts` 동적 전수 스캔 전환 | `apps/pdf-gen/src/document-pdf/footnote-pdf.test.ts`, `core-purity.test.ts`, `text-input-ownership.test.ts` |
+| Minor/Trivial | `RULES.md` 준수(`interface`→`type`, `!` 제거, 매직 넘버 상수화, 배럴/임포트 위치, JSDoc) | `TableResizeState`·`FlattenContainer`·`EditManagerEvent`·`ImageMoveResizeEventDetail` `type` 전환, `!` 가드 치환, 상수 추출(`index-collator.ts`, `footnote-layout.ts`, `edit-manager.ts`, `note-pointer.ts`), `overlay-painter.ts`·`use-editor-selection-style.ts` 배럴 경로 정리, `footnote-options-dialog.tsx` 상단 import 이동, `core/*`·`hidden-textarea.ts` `@param`/`@returns` JSDoc 보완 | `table.element.ts`, `text-frame.element.ts`, `edit-manager.ts`, `footnote-layout.ts`, `index-collator.ts`, `note-pointer.ts`, `overlay-painter.ts`, `use-editor-selection-style.ts`, `footnote-options-dialog.tsx`, `layout-editor-note-undo.integration.test.tsx`, `core/*.ts`, `hidden-textarea.ts` |
+
+- **수정 후 재검증 결과 (현재 HEAD):**
+  - `packages/layout-element`: `tsc --noEmit` **PASS** (0 errors), `verify-engine-dom-free.mjs` **PASS**, `vitest run` **80파일 / 898테스트 PASS**
+  - `packages/dto`: `tsc --noEmit` **PASS**, `vitest run` **3파일 / 27테스트 PASS**
+  - `packages/layout-editor`: `tsc --noEmit` **PASS**, `vitest run` **76파일 / 755테스트 PASS**
+  - `apps/pdf-gen`: `tsc --noEmit` **PASS**, `vitest run` **22파일 / 95테스트 PASS**
+  - `apps/cts/layout`: `tsc --noEmit` **PASS**
+
+... [truncated for diff preview]
