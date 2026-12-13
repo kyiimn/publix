@@ -43,7 +43,7 @@ export const CrossRefInsertDialog: React.FC<CrossRefInsertDialogProps> = ({
   const [destType, setDestType] = React.useState<CrossReferenceDestinationType>('paragraph');
   const [selectedParaKey, setSelectedParaKey] = React.useState('');
   const [selectedAnchorId, setSelectedAnchorId] = React.useState('');
-  const [formatId, setFormatId] = React.useState(DEFAULT_CROSS_REF_FORMATS[0]!.id);
+  const [formatId, setFormatId] = React.useState(DEFAULT_CROSS_REF_FORMATS[0]?.id ?? '');
   const [charStyleName, setCharStyleName] = React.useState('__none__');
   const [formatDialogOpen, setFormatDialogOpen] = React.useState(false);
 
@@ -71,7 +71,7 @@ export const CrossRefInsertDialog: React.FC<CrossRefInsertDialogProps> = ({
       anchors.some((a) => a.id === prev) ? prev : (anchors[0]?.id ?? ''),
     );
     setFormatId((prev) =>
-      formats.some((f) => f.id === prev) ? prev : (formats[0]?.id ?? DEFAULT_CROSS_REF_FORMATS[0]!.id),
+      formats.some((f) => f.id === prev) ? prev : (formats[0]?.id ?? DEFAULT_CROSS_REF_FORMATS[0]?.id ?? ''),
     );
     setCharStyleName((prev) =>
       prev === '__none__' || charStyles.includes(prev) ? prev : '__none__',
@@ -226,7 +226,7 @@ export const CrossRefInsertDialog: React.FC<CrossRefInsertDialogProps> = ({
               <Select
                 value={formatId}
                 items={formatItems}
-                onValueChange={(v) => setFormatId(v ?? DEFAULT_CROSS_REF_FORMATS[0]!.id)}
+                onValueChange={(v) => setFormatId(v ?? DEFAULT_CROSS_REF_FORMATS[0]?.id ?? '')}
               >
                 <SelectTrigger>
                   <SelectValue />

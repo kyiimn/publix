@@ -177,10 +177,12 @@ import { EditorContextMenu } from './context-menu/editor-context-menu';
 import { beginMutationBatch, endMutationBatch, isMutationBatching } from './util/mutation-batch';
 import { ElementPatternDialog } from './pattern/element-pattern-dialog';
 import { StylePatternDialog } from './pattern/style-pattern-dialog';
+import {
+  NamedStyleDialog,
+  CmykSwatchDialog,
+  DefineListsDialog,
+} from './dialog';
 import { TableInsertDialog } from './dialog/table-insert-dialog';
-import { NamedStyleDialog } from './dialog/named-style-dialog';
-import { CmykSwatchDialog } from './dialog/cmyk-swatch-dialog';
-import { DefineListsDialog } from './dialog/define-lists-dialog';
 import { DocumentResourcesProvider } from '../contexts';
 import type { NamedStyleDefinition, CMYKColorSet, ListDefinition, EditingFocusRef } from 'layout-element/react';
 import type { TableBorderSide, TableBorderFaceValue, TableDiagonalSide } from './frame/table-border-utils';
@@ -1335,10 +1337,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const findReplaceDeps = React.useMemo<FindReplaceSessionDeps>(
     () => ({
       get docElement() {
-        return (layoutPageRef.current ?? lastFindReplaceDocElementRef.current)!;
+        return (layoutPageRef.current ?? lastFindReplaceDocElementRef.current) as LayoutDocumentElement;
       },
       get manager() {
-        return (editManagerRef.current ?? lastFindReplaceManagerRef.current)!;
+        return (editManagerRef.current ?? lastFindReplaceManagerRef.current) as EditManager;
       },
       syncPageData: (): DocumentData => {
         syncPageDataFromElement();
@@ -2754,7 +2756,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
           'not-found': '프레임을 찾을 수 없습니다.',
           invalid: '잘못된 연결 위치입니다.',
         };
-        console.warn(`[스레드 연결 실패] ${messages[reason ?? ''] ?? reason ?? '알 수 없는 사유'}`);
+        logger.warn(`[스레드 연결 실패] ${messages[reason ?? ''] ?? reason ?? '알 수 없는 사유'}`);
         return;
       }
       handleMutation(event);

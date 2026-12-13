@@ -24,13 +24,14 @@ import type {
   TocStyleDefinition,
 } from 'layout-element/react';
 import { useEditManagerContext } from '../../contexts';
+import { encodeSep, decodeSep } from '../../lib/separator-encoding';
 import { Plus, Trash2 } from 'lucide-react';
 
 export type TocStyleDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   pageData?: DocumentData;
-  initialStyle?: TocStyleDefinition | undefined;
+  initialStyle?: TocStyleDefinition;
 };
 
 const PAGE_NUMBER_POSITION_ITEMS: readonly { value: TocPageNumberPosition; label: string }[] = [
@@ -38,9 +39,6 @@ const PAGE_NUMBER_POSITION_ITEMS: readonly { value: TocPageNumberPosition; label
   { value: 'before', label: '항목 앞' },
   { value: 'none', label: '번호 없음' },
 ];
-
-const encodeSep = (s: string): string => s.replace(/\t/g, '\\t').replaceAll(NORMAL_TAB_CHAR, '\\t');
-const decodeSep = (s: string): string => s.replace(/\\t/g, NORMAL_TAB_CHAR);
 
 type DraftTocEntry = TocEntryMapping & { _key: string };
 

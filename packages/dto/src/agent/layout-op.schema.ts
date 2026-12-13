@@ -893,7 +893,7 @@ export type LayoutOp = z.infer<typeof LayoutOpSchema>;
  * // => ["f1", "f2", "f0"]
  * ```
  */
-export function layoutOpTargetIds(op: LayoutOp): string[] {
+export const layoutOpTargetIds = (op: LayoutOp): string[] => {
   switch (op.op) {
     case "frame.create":
       return [op.parentId];

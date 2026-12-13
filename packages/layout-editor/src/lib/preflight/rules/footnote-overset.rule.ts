@@ -37,7 +37,11 @@ export const footnoteOversetRule: PreflightRuleDefinition = {
     for (const story of doc.stories ?? []) {
       const ids = story.textFrameIds ?? [];
       for (let i = 0; i < ids.length - 1; i++) {
-        nextFrameByFrameId.set(ids[i]!, ids[i + 1]!);
+        const cur = ids[i];
+        const next = ids[i + 1];
+        if (cur !== undefined && next !== undefined) {
+          nextFrameByFrameId.set(cur, next);
+        }
       }
     }
 

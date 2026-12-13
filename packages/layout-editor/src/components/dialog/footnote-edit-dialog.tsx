@@ -9,8 +9,7 @@ import {
   Label,
   Textarea,
 } from '@publix/ui';
-import type { DocumentData } from 'layout-element/react';
-import { inlineToPlain, spliceNoteContent } from 'layout-element';
+import { inlineToPlain, spliceNoteContent, type DocumentData } from 'layout-element';
 import { useEditManagerContext } from '../../contexts';
 
 export type FootnoteEditDialogProps = {

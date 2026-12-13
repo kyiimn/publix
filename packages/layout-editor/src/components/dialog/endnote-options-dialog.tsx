@@ -17,7 +17,6 @@ import {
 } from '@publix/ui';
 import {
   DEFAULT_ENDNOTE_OPTIONS,
-  NORMAL_TAB_CHAR,
   type DocumentData,
   type EndnoteOptions,
   type EndnoteRestartEvery,
@@ -27,6 +26,8 @@ import {
 } from 'layout-element/react';
 import { inlineToPlain } from 'layout-element';
 import { useEditManagerContext } from '../../contexts';
+import { encodeSep, decodeSep } from '../../lib/separator-encoding';
+import { NOTE_NUMBERING_STYLES, NOTE_REFERENCE_POSITIONS } from './note-options-constants';
 
 export type EndnoteOptionsDialogProps = {
   open: boolean;
@@ -38,16 +39,6 @@ export type EndnoteOptionsDialogProps = {
 
 type EndnoteScope = EndnoteOptions['scope'];
 
-const NUMBERING_STYLES: readonly { value: NoteNumberingStyle; label: string }[] = [
-  { value: 'arabic', label: '1, 2, 3, ...' },
-  { value: 'upperRoman', label: 'I, II, III, ...' },
-  { value: 'lowerRoman', label: 'i, ii, iii, ...' },
-  { value: 'upperAlpha', label: 'A, B, C, ...' },
-  { value: 'lowerAlpha', label: 'a, b, c, ...' },
-  { value: 'koreanHangul', label: '가, 나, 다, ...' },
-  { value: 'symbols', label: '*, †, ‡, §, ¶, #' },
-];
-
 const RESTART_OPTIONS: readonly { value: EndnoteRestartEvery; label: string }[] = [
   { value: 'continuous', label: '문서 전체 연속' },
   { value: 'story', label: '스토리마다' },
@@ -58,21 +49,12 @@ const SCOPE_OPTIONS: readonly { value: EndnoteScope; label: string }[] = [
   { value: 'story', label: '각 스토리 끝' },
 ];
 
-const REF_POSITIONS: readonly { value: NoteReferencePosition; label: string }[] = [
-  { value: 'superscript', label: '위첨자' },
-  { value: 'subscript', label: '아래첨자' },
-  { value: 'normal', label: '일반' },
-];
-
 const PREFIX_SUFFIX_SCOPES: readonly { value: NotePrefixSuffixScope; label: string }[] = [
   { value: 'none', label: '표시 안 함' },
   { value: 'reference', label: '미주 참조만' },
   { value: 'text', label: '미주 본문만' },
   { value: 'both', label: '모두(참조 + 본문)' },
 ];
-
-const encodeSep = (s: string): string => s.replace(/\t/g, '\\t').replaceAll(NORMAL_TAB_CHAR, '\\t');
-const decodeSep = (s: string): string => s.replace(/\\t/g, NORMAL_TAB_CHAR);
 
 export const EndnoteOptionsDialog: React.FC<EndnoteOptionsDialogProps> = ({
   open,
@@ -104,7 +86,7 @@ export const EndnoteOptionsDialog: React.FC<EndnoteOptionsDialogProps> = ({
   const [prefix, setPrefix] = React.useState(cur.prefix ?? '');
   const [suffix, setSuffix] = React.useState(cur.suffix ?? '');
   const [showPrefixSuffixIn, setShowPrefixSuffixIn] = React.useState<NotePrefixSuffixScope>(
-    cur.showPrefixSuffixIn ?? 'both',
+    cur.showPrefixSuffixIn ?? DEFAULT_ENDNOTE_OPTIONS.showPrefixSuffixIn ?? 'none',
   );
   const [separator, setSeparator] = React.useState(encodeSep(cur.separator));
 
@@ -119,7 +101,7 @@ export const EndnoteOptionsDialog: React.FC<EndnoteOptionsDialogProps> = ({
     setReferencePosition(latest.referencePosition);
     setPrefix(latest.prefix ?? '');
     setSuffix(latest.suffix ?? '');
-    setShowPrefixSuffixIn(latest.showPrefixSuffixIn ?? 'both');
+    setShowPrefixSuffixIn(latest.showPrefixSuffixIn ?? DEFAULT_ENDNOTE_OPTIONS.showPrefixSuffixIn ?? 'none');
     setSeparator(encodeSep(latest.separator));
   }, [open, pageData?.endnoteOptions]);
 
@@ -181,14 +163,14 @@ export const EndnoteOptionsDialog: React.FC<EndnoteOptionsDialogProps> = ({
               <Label className="text-xs">번호 스타일</Label>
               <Select
                 value={numberingStyle}
-                items={NUMBERING_STYLES}
+                items={NOTE_NUMBERING_STYLES}
                 onValueChange={(v) => setNumberingStyle(v as NoteNumberingStyle)}
               >
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {NUMBERING_STYLES.map((opt) => (
+                  {NOTE_NUMBERING_STYLES.map((opt) => (
                     <SelectItem key={opt.value} value={opt.value}>
                       {opt.label}
                     </SelectItem>
@@ -251,14 +233,14 @@ export const EndnoteOptionsDialog: React.FC<EndnoteOptionsDialogProps> = ({
               <Label className="text-xs">참조 위치</Label>
               <Select
                 value={referencePosition}
-                items={REF_POSITIONS}
+                items={NOTE_REFERENCE_POSITIONS}
                 onValueChange={(v) => setReferencePosition(v as NoteReferencePosition)}
               >
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {REF_POSITIONS.map((opt) => (
+                  {NOTE_REFERENCE_POSITIONS.map((opt) => (
                     <SelectItem key={opt.value} value={opt.value}>
                       {opt.label}
                     </SelectItem>

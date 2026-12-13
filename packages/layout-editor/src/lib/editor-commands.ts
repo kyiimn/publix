@@ -256,7 +256,8 @@ const recordFrameMoveInverses = (
   inverseOps: LayoutOp[],
 ): void => {
   for (let i = prevStates.length - 1; i >= 0; i -= 1) {
-    const s = prevStates[i]!;
+    const s = prevStates[i];
+    if (s === undefined) continue;
     inverseOps.unshift({ op: "frame.move", id: s.id, left: s.left, top: s.top });
   }
 };
@@ -275,8 +276,8 @@ const recordPositionRestoreInverses = (
   inverseOps: LayoutOp[],
 ): void => {
   for (let i = prevStates.length - 1; i >= 0; i -= 1) {
-    const s = prevStates[i]!;
-    if (s.position === "static" && !s.isSpan) {
+    const s = prevStates[i];
+    if (s !== undefined && s.position === "static" && !s.isSpan) {
       inverseOps.unshift({ op: "frame.setProps", id: s.id, convertPosition: "static" });
     }
   }
@@ -658,7 +659,8 @@ function buildRowspanCoverage(
       for (let dr = 1; dr < rs; dr += 1) {
         for (let dc = 0; dc < cs; dc += 1) {
           if (r + dr < rows.length && logicalCol + dc < colCount) {
-            covered[r + dr]![logicalCol + dc] = true;
+            const targetRow = covered[r + dr];
+            if (targetRow !== undefined) targetRow[logicalCol + dc] = true;
           }
         }
       }
@@ -842,8 +844,10 @@ function insertTableColumn(
   // absorb it too.
   const absorbed = new Array<boolean>(newRows.length).fill(false);
   for (let r = 0; r < newRows.length; r += 1) {
+    const row = newRows[r];
+    if (row === undefined) continue;
     let logicalCol = 0;
-    for (const td of newRows[r]!.children) {
+    for (const td of row.children) {
       while (logicalCol < colCount && covered[r]?.[logicalCol]) logicalCol += 1;
       const cs = td.colspan ?? 1;
       const rs = td.rowspan ?? 1;
@@ -859,7 +863,8 @@ function insertTableColumn(
   // column only in rows that did NOT absorb it (home rows of cut cells and rows
   // covered by a cut cell's rowspan absorb it and must not receive a new cell).
   for (let r = 0; r < newRows.length; r += 1) {
-    const row = newRows[r]!;
+    const row = newRows[r];
+    if (row === undefined) continue;
     let logicalCol = 0;
     const newChildren: TableCellData[] = [];
     let inserted = false;
@@ -1479,7 +1484,7 @@ export const applyLayoutOps = (
                 kind: "row.insert",
                 index: edit.index,
                 count: edit.count ?? 1,
-                height: edit.height,
+                ...(edit.height !== undefined && { height: edit.height }),
               },
             });
           } else if (edit.kind === "row.delete") {
@@ -1934,7 +1939,14 @@ export const applyLayoutOps = (
             deps.revision,
           );
         }
-        const target = op.pageIds ?? op.startPageId!;
+        const target = op.pageIds ?? op.startPageId;
+        if (target === undefined) {
+          return fail(
+            ErrorCode.OP_INVALID,
+            "master.connectPrimaryTextFlow requires pageIds or startPageId",
+            deps.revision,
+          );
+        }
         const simRes = connectPrimaryTextFlow(docSnap, target, {
           ...(op.autoAddPages !== undefined && { autoAddPages: op.autoAddPages }),
         });
@@ -3000,7 +3012,11 @@ export const applyLayoutOps = (
         }
         case "masterConnectPrimaryTextFlow": {
           const cur = readDocSnapshotForMaster(deps.element);
-          const target = item.op.pageIds ?? item.op.startPageId!;
+          const target = item.op.pageIds ?? item.op.startPageId;
+          if (target === undefined) {
+            abort(ErrorCode.OP_INVALID, "master.connectPrimaryTextFlow requires pageIds or startPageId");
+            break;
+          }
           const res = connectPrimaryTextFlow(cur, target, {
             ...(item.op.autoAddPages !== undefined && { autoAddPages: item.op.autoAddPages }),
           });
@@ -3104,12 +3120,16 @@ export const applyLayoutOps = (
           if (item.op.levels && item.op.levels.length > 0) {
             const [l1, l2, l3, l4] = item.op.levels;
             if (l1) {
+              const levels: [string, string?, string?, string?] = [l1];
+              if (l2 !== undefined && l2.length > 0) levels.push(l2);
+              if (l3 !== undefined && l3.length > 0) levels.push(l3);
+              if (l4 !== undefined && l4.length > 0) levels.push(l4);
               // 배치 전 스냅샷의 토픽 존재 여부로 "이 배치가 생성한 엔티티"를 판정한다.
               const priorTopicExisted = (deps.element.data.indexTopics ?? []).some(
                 (t) => t.id === item.op.topicId,
               );
               const marker = deps.manager.upsertIndexTopicAndInsertMarker(
-                { id: item.op.topicId, levels: [l1, l2, l3, l4] },
+                { id: item.op.topicId, levels },
                 {
                   pageRangeType: item.op.pageRangeType ?? "currentPage",
                   ...(item.op.pageRangeStyleName !== undefined && { pageRangeStyleName: item.op.pageRangeStyleName }),
@@ -3247,6 +3267,7 @@ export const applyLayoutOps = (
             abort(ErrorCode.OP_INVALID, `Unknown text anchor: ${item.op.anchorId}`);
             break;
           }
+          pushSnapshotRollbackWarning(warnings);
           break;
         }
         case "xrefRemove": {
@@ -3255,6 +3276,7 @@ export const applyLayoutOps = (
             abort(ErrorCode.OP_INVALID, `Unknown cross-reference: ${item.op.xrefId}`);
             break;
           }
+          pushSnapshotRollbackWarning(warnings);
           break;
         }
         case "footnoteRemove": {
@@ -3263,6 +3285,7 @@ export const applyLayoutOps = (
             abort(ErrorCode.OP_INVALID, `Unknown footnote: ${item.op.footnoteId}`);
             break;
           }
+          pushSnapshotRollbackWarning(warnings);
           break;
         }
         case "endnoteRemove": {
@@ -3271,21 +3294,50 @@ export const applyLayoutOps = (
             abort(ErrorCode.OP_INVALID, `Unknown endnote: ${item.op.endnoteId}`);
             break;
           }
+          pushSnapshotRollbackWarning(warnings);
           break;
         }
         case "footnoteSetContent": {
+          const prev = deps.manager.readFootnote(item.op.footnoteId);
           const ok = deps.manager.updateFootnoteContent(item.op.footnoteId, item.op.content);
           if (!ok) {
             abort(ErrorCode.OP_INVALID, `Unknown footnote: ${item.op.footnoteId}`);
             break;
           }
+          if (
+            prev !== undefined &&
+            typeof prev.content === "string" &&
+            (prev.paragraphs === undefined || prev.paragraphs.length === 0)
+          ) {
+            inverseOps.unshift({
+              op: "footnote.setContent",
+              footnoteId: item.op.footnoteId,
+              content: prev.content,
+            });
+          } else {
+            pushSnapshotRollbackWarning(warnings);
+          }
           break;
         }
         case "endnoteSetContent": {
+          const prev = deps.manager.readEndnote(item.op.endnoteId);
           const ok = deps.manager.updateEndnoteContent(item.op.endnoteId, item.op.content);
           if (!ok) {
             abort(ErrorCode.OP_INVALID, `Unknown endnote: ${item.op.endnoteId}`);
             break;
+          }
+          if (
+            prev !== undefined &&
+            typeof prev.content === "string" &&
+            (prev.paragraphs === undefined || prev.paragraphs.length === 0)
+          ) {
+            inverseOps.unshift({
+              op: "endnote.setContent",
+              endnoteId: item.op.endnoteId,
+              content: prev.content,
+            });
+          } else {
+            pushSnapshotRollbackWarning(warnings);
           }
           break;
         }
@@ -3295,6 +3347,7 @@ export const applyLayoutOps = (
             abort(ErrorCode.OP_INVALID, `Unknown index marker: ${item.op.markerId}`);
             break;
           }
+          pushSnapshotRollbackWarning(warnings);
           break;
         }
         case "tocDeleteStyle": {
@@ -3303,6 +3356,7 @@ export const applyLayoutOps = (
             abort(ErrorCode.OP_INVALID, `Unknown TOC style: ${item.op.tocStyleId}`);
             break;
           }
+          pushSnapshotRollbackWarning(warnings);
           break;
         }
         case "xrefDeleteFormat": {
@@ -3311,6 +3365,7 @@ export const applyLayoutOps = (
             abort(ErrorCode.OP_INVALID, `Unknown cross-reference format: ${item.op.formatId}`);
             break;
           }
+          pushSnapshotRollbackWarning(warnings);
           break;
         }
         default:

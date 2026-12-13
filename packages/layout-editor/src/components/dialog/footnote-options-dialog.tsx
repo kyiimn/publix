@@ -18,7 +18,6 @@ import {
 } from '@publix/ui';
 import {
   DEFAULT_FOOTNOTE_OPTIONS,
-  NORMAL_TAB_CHAR,
   type DocumentData,
   type FootnoteOptions,
   type FootnoteRestartEvery,
@@ -27,22 +26,14 @@ import {
   type NoteReferencePosition,
 } from 'layout-element/react';
 import { useEditManagerContext } from '../../contexts';
+import { encodeSep, decodeSep } from '../../lib/separator-encoding';
+import { NOTE_NUMBERING_STYLES, NOTE_REFERENCE_POSITIONS } from './note-options-constants';
 
 export type FootnoteOptionsDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   pageData?: DocumentData;
 };
-
-const NUMBERING_STYLES: readonly { value: NoteNumberingStyle; label: string }[] = [
-  { value: 'arabic', label: '1, 2, 3, ...' },
-  { value: 'upperRoman', label: 'I, II, III, ...' },
-  { value: 'lowerRoman', label: 'i, ii, iii, ...' },
-  { value: 'upperAlpha', label: 'A, B, C, ...' },
-  { value: 'lowerAlpha', label: 'a, b, c, ...' },
-  { value: 'koreanHangul', label: '가, 나, 다, ...' },
-  { value: 'symbols', label: '*, †, ‡, §, ¶, #' },
-];
 
 const RESTART_OPTIONS: readonly { value: FootnoteRestartEvery; label: string }[] = [
   { value: 'none', label: '재시작 안 함 (문서 전체 연속)' },
@@ -51,21 +42,12 @@ const RESTART_OPTIONS: readonly { value: FootnoteRestartEvery; label: string }[]
   { value: 'page', label: '페이지마다' },
 ];
 
-const REF_POSITIONS: readonly { value: NoteReferencePosition; label: string }[] = [
-  { value: 'superscript', label: '위첨자' },
-  { value: 'subscript', label: '아래첨자' },
-  { value: 'normal', label: '일반' },
-];
-
 const PREFIX_SUFFIX_SCOPES: readonly { value: NotePrefixSuffixScope; label: string }[] = [
   { value: 'none', label: '표시 안 함' },
   { value: 'reference', label: '각주 참조만' },
   { value: 'text', label: '각주 본문만' },
   { value: 'both', label: '모두(참조 + 본문)' },
 ];
-
-const encodeSep = (s: string): string => s.replace(/\t/g, '\\t').replaceAll(NORMAL_TAB_CHAR, '\\t');
-const decodeSep = (s: string): string => s.replace(/\\t/g, NORMAL_TAB_CHAR);
 
 export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
   open,
@@ -81,7 +63,7 @@ export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
   const [prefix, setPrefix] = React.useState(cur.prefix ?? '');
   const [suffix, setSuffix] = React.useState(cur.suffix ?? '');
   const [showPrefixSuffixIn, setShowPrefixSuffixIn] = React.useState<NotePrefixSuffixScope>(
-    cur.showPrefixSuffixIn ?? 'both',
+    cur.showPrefixSuffixIn ?? DEFAULT_FOOTNOTE_OPTIONS.showPrefixSuffixIn ?? 'none',
   );
   const [separator, setSeparator] = React.useState(encodeSep(cur.separator));
   const [referencePosition, setReferencePosition] = React.useState<NoteReferencePosition>(
@@ -103,7 +85,7 @@ export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
     setRestartEvery(latest.restartEvery);
     setPrefix(latest.prefix ?? '');
     setSuffix(latest.suffix ?? '');
-    setShowPrefixSuffixIn(latest.showPrefixSuffixIn ?? 'both');
+    setShowPrefixSuffixIn(latest.showPrefixSuffixIn ?? DEFAULT_FOOTNOTE_OPTIONS.showPrefixSuffixIn ?? 'none');
     setSeparator(encodeSep(latest.separator));
     setReferencePosition(latest.referencePosition);
     setMinGap(latest.minGapBeforeFirstFootnoteMm);
@@ -154,14 +136,14 @@ export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
               <Label className="text-xs">번호 스타일</Label>
               <Select
                 value={numberingStyle}
-                items={NUMBERING_STYLES}
+                items={NOTE_NUMBERING_STYLES}
                 onValueChange={(v) => setNumberingStyle(v as NoteNumberingStyle)}
               >
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {NUMBERING_STYLES.map((opt) => (
+                  {NOTE_NUMBERING_STYLES.map((opt) => (
                     <SelectItem key={opt.value} value={opt.value}>
                       {opt.label}
                     </SelectItem>
@@ -205,14 +187,14 @@ export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
               <Label className="text-xs">본문 참조 위치</Label>
               <Select
                 value={referencePosition}
-                items={REF_POSITIONS}
+                items={NOTE_REFERENCE_POSITIONS}
                 onValueChange={(v) => setReferencePosition(v as NoteReferencePosition)}
               >
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {REF_POSITIONS.map((opt) => (
+                  {NOTE_REFERENCE_POSITIONS.map((opt) => (
                     <SelectItem key={opt.value} value={opt.value}>
                       {opt.label}
                     </SelectItem>

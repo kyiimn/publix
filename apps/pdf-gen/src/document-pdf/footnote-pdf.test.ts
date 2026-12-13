@@ -194,7 +194,8 @@ describe('footnote-pdf', () => {
     expect(pdfDoc.getPageCount()).toBe(2);
     const outlinesRef = pdfDoc.catalog.get(PDFName.of('Outlines'));
     expect(outlinesRef).toBeDefined();
-    const outlinesDict = pdfDoc.context.lookup(outlinesRef!, PDFDict);
+    if (outlinesRef === undefined) throw new Error('Outlines missing');
+    const outlinesDict = pdfDoc.context.lookup(outlinesRef, PDFDict);
     const firstItem = pdfDoc.context.lookup(outlinesDict.get(PDFName.of('First')), PDFDict);
     const titleObj = firstItem.get(PDFName.of('Title'));
     expect(titleObj).toBeInstanceOf(PDFHexString);
@@ -267,7 +268,8 @@ describe('footnote-pdf', () => {
       if ('kind' in page) continue;
       for (const item of page.postData) {
         if (!('footnoteRules' in item) || !item.footnoteRules) continue;
-        const rule = item.footnoteRules[0]!;
+        const rule = item.footnoteRules[0];
+        if (rule === undefined) continue;
         fnRuleY = rule.y1;
         fnRuleX = rule.x;
         fnGlyphTexts = (item.chars ?? []).map((c) => c.char).join('');
@@ -347,7 +349,8 @@ describe('footnote-pdf', () => {
     }
     expect(fnGlyphTexts).toContain('1각주본문하나');
     expect(fnGlyphTexts).toContain('2각주본문둘');
-    expect(fnGlyphTexts!.indexOf('1각주본문하나')).toBeLessThan(fnGlyphTexts!.indexOf('2각주본문둘'));
+    const texts = fnGlyphTexts ?? '';
+    expect(texts.indexOf('1각주본문하나')).toBeLessThan(texts.indexOf('2각주본문둘'));
   });
 
   it('extractPostData renders a table story fragment footnote stream as a fn-stream text-frame entry (rule + chars)', async () => {
@@ -465,6 +468,72 @@ describe('footnote-pdf', () => {
     // 각주가 없는 동일 문서(G4) — 스트림 엔트리는 방출되지 않는다(omit-when-empty).
     const plainEntry = await extractStreamEntry(makeDoc(false));
     expect(plainEntry).toBeUndefined();
+  });
+
+  it('extractPostData renders footnotes with default NORMAL_TAB_CHAR separator', async () => {
+    const extracted = await extractPostData({
+      documentData: {
+        id: 'doc-fn-default-sep',
+        width: 120,
+        height: 150,
+        columns: 1,
+        gap: 0,
+        paragraphStyle: {},
+        textStyle: { fontFamily: 'TestFont', fontSize: 10 },
+        footnotes: [{ id: 'fn-def-1', content: '기본 구분자 각주' }],
+        pages: [
+          {
+            id: 'p1',
+            pageNumber: 1,
+            width: 120,
+            height: 150,
+            columns: 1,
+            gap: 0,
+            paragraphStyle: {},
+            textStyle: {},
+            children: [
+              {
+                type: 'frame',
+                id: 'f1',
+                position: 'absolute',
+                left: 10,
+                top: 10,
+                width: 100,
+                height: 120,
+                children: {
+                  type: 'text-frame',
+                  id: 'tf1',
+                  content: ['본문', { content: '1', footnoteId: 'fn-def-1' }],
+                },
+              },
+            ],
+          },
+        ],
+      },
+      fonts: [FONT_ENTRY],
+      colorSet: { K100: { c: 0, m: 0, y: 0, k: 255 } },
+    });
+    const allChars: string[] = [];
+    const fnGlyphXs: number[] = [];
+    for await (const page of extracted.pages) {
+      if ('kind' in page) continue;
+      for (const item of page.postData) {
+        const chars = item.chars ?? [];
+        allChars.push(...chars.map((c) => c.char));
+        if ('footnoteRules' in item && item.footnoteRules && item.footnoteRules.length > 0) {
+          fnGlyphXs.push(...chars.map((c) => c.rect.x));
+        }
+      }
+    }
+    const joined = allChars.join('');
+    expect(joined).toContain('기본 구분자 각주');
+    // NORMAL_TAB_CHAR(U+E000)은 고정폭 공백으로 조판되며 RIGHT_INDENT_TAB_CHAR('\t')처럼
+    // 좌우 끝으로 밀어내지 않는다 — fnGlyphXs 전체가 본문 컬럼 폭 안에 수렴해야 한다.
+    expect(joined).not.toContain('\t');
+    expect(fnGlyphXs.length).toBeGreaterThan(0);
+    // frame left=10mm, width=100mm (mm 단위). RIGHT_INDENT_TAB_CHAR면 본문 글자가 우측 끝(~95-110mm)으로 밀린다.
+    const maxFnX = Math.max(...fnGlyphXs);
+    expect(maxFnX).toBeLessThan(60);
   });
   it('extractPostData keeps a feature-free CTS document identity-clean (no new keys)', async () => {
     const plainDoc: DocumentData = {

@@ -92,18 +92,21 @@ export const IndexReferenceDialog: React.FC<IndexReferenceDialogProps> = ({
         (t.levels[3] ?? '') === l4,
     );
 
-    const levels: [string, string?, string?, string?] = [
-      l1,
-      l2 || undefined,
-      l3 || undefined,
-      l4 || undefined,
-    ];
+    const levels: [string, string?, string?, string?] = [l1];
+    if (l2) levels.push(l2);
+    if (l3) levels.push(l3);
+    if (l4) levels.push(l4);
+    const buildSortBy = (base?: [string?, string?, string?, string?]): [string?, string?, string?, string?] => {
+      const next: [string?, string?, string?, string?] = [s1];
+      if (base?.[1] !== undefined) next[1] = base[1];
+      if (base?.[2] !== undefined) next[2] = base[2];
+      if (base?.[3] !== undefined) next[3] = base[3];
+      return next;
+    };
     const topic: IndexTopicData = existing
       ? {
           ...existing,
-          ...(s1.length > 0 && {
-            sortBy: [s1, existing.sortBy?.[1], existing.sortBy?.[2], existing.sortBy?.[3]],
-          }),
+          ...(s1.length > 0 && { sortBy: buildSortBy(existing.sortBy) }),
         }
       : {
           id: `it-${crypto.randomUUID()}`,

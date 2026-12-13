@@ -98,9 +98,12 @@ const waitForManager = async (
   const docEl = await waitFor(() => {
     const el = container.querySelector<LayoutDocumentElement>('x-layout-document');
     expect(el?.editManager).toBeTruthy();
-    return el!;
+    if (el === null) throw new Error('x-layout-document not found');
+    return el;
   }, { timeout: 15000 });
-  return { docEl, manager: docEl.editManager! };
+  const manager = docEl.editManager;
+  if (!manager) throw new Error('editManager not found');
+  return { docEl, manager };
 };
 
 const noteContent = (docEl: LayoutDocumentElement): string => {
@@ -134,16 +137,16 @@ describe('LayoutEditor — 각주 편집 중 문서 Undo (7127ce1e 회귀)', () 
     const textarea = tfEl.shadowRoot?.querySelector<HTMLTextAreaElement>('textarea[data-footnote-edit]');
     expect(textarea).toBeTruthy();
 
-    textarea!.value = `X${textarea!.value}`;
-    textarea!.setSelectionRange(1, 1);
-    textarea!.dispatchEvent(new Event('input', { bubbles: true }));
-    session!.commit('input');
+    if (!textarea) throw new Error('note textarea not found');
+    textarea.value = `X${textarea.value}`;
+    textarea.setSelectionRange(1, 1);
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
     await waitFor(() => {
       expect(noteContent(docEl)).toContain('X');
     });
 
     // 각주 textarea는 editable target이지만 focusedNote가 있으면 문서 undo가 우선한다.
-    fireEvent.keyDown(textarea!, { key: 'z', ctrlKey: true });
+    fireEvent.keyDown(textarea, { key: 'z', ctrlKey: true });
 
     await waitFor(() => {
       expect(noteContent(docEl)).not.toContain('X');
@@ -151,5 +154,12 @@ describe('LayoutEditor — 각주 편집 중 문서 Undo (7127ce1e 회귀)', () 
     // 세션은 유지되고 undo된 본문으로 재동기된다.
     expect(manager.focusedNote?.footnoteId).toBe('fn-1');
     expect(noteContent(docEl)).toContain('기존 각주');
+
+    // Ctrl+Y redo도 각주 textarea에서 문서 redo로 동작하며 세션을 유지한다.
+    fireEvent.keyDown(textarea, { key: 'y', ctrlKey: true });
+    await waitFor(() => {
+      expect(noteContent(docEl)).toContain('X');
+    });
+    expect(manager.focusedNote?.footnoteId).toBe('fn-1');
   }, 30000);
 });

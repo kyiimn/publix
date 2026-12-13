@@ -330,13 +330,16 @@ const extractTocPdfOutlines = (
 
     for (const entry of entries) {
       const node: PdfOutlineNodeSpec = { title: entry.text, pageIndex: entry.pageIndex };
-      while (stack.length > 0 && stack[stack.length - 1]!.level >= entry.level) {
+      while (stack.length > 0) {
+        const top = stack[stack.length - 1];
+        if (top === undefined || top.level < entry.level) break;
         stack.pop();
       }
-      if (stack.length === 0) {
+      const parentEntry = stack[stack.length - 1];
+      if (parentEntry === undefined) {
         outlines.push(node);
       } else {
-        const parent = stack[stack.length - 1]!.node;
+        const parent = parentEntry.node;
         if (!parent.children) parent.children = [];
         parent.children.push(node);
       }

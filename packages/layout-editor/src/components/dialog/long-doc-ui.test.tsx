@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EditManagerProvider } from '../../contexts';
 import { FeaturesProvider } from '../features/features-context';
 import { resolveFeatures } from '../features/features';
@@ -7,11 +7,15 @@ import { LongDocRibbonGroup } from '../ribbon/long-doc-ribbon-group';
 import { CrossReferencesPane } from '../pane/cross-references-pane';
 import { IndexPane } from '../pane/index-pane';
 import { FootnoteEditDialog } from './footnote-edit-dialog';
+import { FootnoteOptionsDialog } from './footnote-options-dialog';
 import { EndnoteOptionsDialog } from './endnote-options-dialog';
 import { resolveTocPlacedTargetFrameId } from './toc-dialog';
-import type { DocumentData } from 'layout-element/react';
-import type { EditManager } from 'layout-element/react';
+import { DEFAULT_FOOTNOTE_OPTIONS, type DocumentData, type EditManager } from 'layout-element/react';
 import type { ParagraphBlockStyle, TextInlineData } from 'layout-element';
+
+afterEach(() => {
+  cleanup();
+});
 
 describe('Long-Document UI components', () => {
   it('renders LongDocRibbonGroup controls and respects feature flags', () => {
@@ -452,6 +456,44 @@ describe('Long-Document UI components', () => {
     expect(calledId).toBe('fn-1');
     expect(calledContent).toEqual(['엔진 노트 내용2']);
     expect(calledParagraphs).toBeUndefined();
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('FootnoteOptionsDialog에서 각주 본문 내어쓰기(hangingIndent) 토글이 초기값 반영·저장 페이로드로 전달된다', () => {
+    const updateFootnoteOptions = vi.fn();
+    const editManager = { updateFootnoteOptions } as unknown as EditManager;
+    const onOpenChange = vi.fn();
+
+    render(
+      <EditManagerProvider editManager={editManager}>
+        <FootnoteOptionsDialog
+          open={true}
+          onOpenChange={onOpenChange}
+          pageData={{
+            width: 100,
+            height: 100,
+            columns: 1,
+            gap: 0,
+            paragraphStyle: {},
+            textStyle: {},
+            pages: [],
+            footnoteOptions: {
+              ...DEFAULT_FOOTNOTE_OPTIONS,
+              hangingIndent: false,
+            },
+          }}
+        />
+      </EditManagerProvider>,
+    );
+
+    const checkbox = screen.getByRole('checkbox', { name: /각주 본문 내어쓰기/ });
+    expect(checkbox.getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(checkbox);
+    expect(checkbox.getAttribute('aria-checked')).toBe('true');
+
+    fireEvent.click(screen.getByRole('button', { name: '적용' }));
+    expect(updateFootnoteOptions).toHaveBeenCalledTimes(1);
+    expect(updateFootnoteOptions.mock.calls[0]?.[0]).toMatchObject({ hangingIndent: true });
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });

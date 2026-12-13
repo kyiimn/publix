@@ -3263,6 +3263,49 @@ describe("long-document compensation inverse ops (re-submittable via ApplyResult
       );
       expect(setRes.ok).toBe(true);
       expect(deps.element.data.footnotes?.find((f) => f.id === fnId)?.content).toBe("각주수정");
+      if (setRes.ok) {
+        expect(setRes.result.inverseOps).toEqual([
+          { op: "footnote.setContent", footnoteId: fnId, content: "각주원본" },
+        ]);
+      }
+
+      // 배치 [footnote.insert, footnote.setContent]의 inverseOps는 역순이어야 한다 (unshift)
+      const batchRes = applyLayoutOps(
+        deps,
+        [
+          { op: "footnote.insert", frameId: "tf1", offset: 0, content: "초기" },
+          { op: "footnote.setContent", footnoteId: fnId, content: "배치수정" },
+        ],
+        "test",
+        "ag_test",
+      );
+      expect(batchRes.ok).toBe(true);
+      if (batchRes.ok) {
+        expect(batchRes.result.inverseOps.map((o) => o.op)).toEqual([
+          "footnote.setContent",
+          "footnote.remove",
+        ]);
+        const undoRes = applyLayoutOps(deps, batchRes.result.inverseOps, "test", "ag_undo");
+        expect(undoRes.ok).toBe(true);
+        expect(deps.element.data.footnotes?.find((f) => f.id === fnId)?.content).toBe("각주수정");
+      }
+
+      // 리치 문단이 있는 각주는 inverseOps 대신 스냅샷 롤백 경고를 기록한다
+      const richFn = deps.element.data.footnotes?.find((f) => f.id === fnId);
+      if (richFn) {
+        richFn.paragraphs = [{ paragraphStyle: { textAlign: "center" } }];
+      }
+      const richSetRes = applyLayoutOps(
+        deps,
+        [{ op: "footnote.setContent", footnoteId: fnId, content: "단순화" }],
+        "test",
+        "ag_test",
+      );
+      expect(richSetRes.ok).toBe(true);
+      if (richSetRes.ok) {
+        expect(richSetRes.result.inverseOps).toEqual([]);
+        expect(richSetRes.result.warnings.some((w) => w.includes("snapshot"))).toBe(true);
+      }
 
       const enRes = applyLayoutOps(
         deps,
@@ -3279,6 +3322,11 @@ describe("long-document compensation inverse ops (re-submittable via ApplyResult
         "ag_test",
       );
       expect(enSet.ok).toBe(true);
+      if (enSet.ok) {
+        expect(enSet.result.inverseOps).toEqual([
+          { op: "endnote.setContent", endnoteId: enId, content: "미주원본" },
+        ]);
+      }
       expect(deps.element.data.endnotes?.find((e) => e.id === enId)?.content).toBe("미주수정");
       const enStory = deps.element.data.stories?.find((s) => s.role === "endnote");
       const enPlain =

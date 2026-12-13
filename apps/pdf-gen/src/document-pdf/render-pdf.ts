@@ -918,11 +918,17 @@ export const applyPdfOutlines = (
     if (valid.length === 0) return null;
 
     const refs = valid.map(() => pdfDoc.context.nextRef());
+    const firstRef = refs[0];
+    const lastRef = refs[refs.length - 1];
+    if (firstRef === undefined || lastRef === undefined) return null;
     let visibleCount = valid.length;
 
     for (let i = 0; i < valid.length; i++) {
-      const node = valid[i]!;
-      const page = pages[node.pageIndex]!;
+      const node = valid[i];
+      const ref = refs[i];
+      if (node === undefined || ref === undefined) continue;
+      const page = pages[node.pageIndex];
+      if (page === undefined) continue;
       const itemDict = PDFDict.withContext(pdfDoc.context);
       itemDict.set(PDFName.of('Title'), PDFHexString.fromText(node.title));
       itemDict.set(PDFName.of('Parent'), parentRef);
@@ -930,11 +936,13 @@ export const applyPdfOutlines = (
         PDFName.of('Dest'),
         pdfDoc.context.obj([page.ref, PDFName.of('XYZ'), null, null, null]),
       );
-      if (i > 0) itemDict.set(PDFName.of('Prev'), refs[i - 1]!);
-      if (i < valid.length - 1) itemDict.set(PDFName.of('Next'), refs[i + 1]!);
+      const prevRef = i > 0 ? refs[i - 1] : undefined;
+      const nextRef = i < valid.length - 1 ? refs[i + 1] : undefined;
+      if (prevRef !== undefined) itemDict.set(PDFName.of('Prev'), prevRef);
+      if (nextRef !== undefined) itemDict.set(PDFName.of('Next'), nextRef);
 
       if (node.children && node.children.length > 0) {
-        const sub = buildLevel(node.children, refs[i]!);
+        const sub = buildLevel(node.children, ref);
         if (sub) {
           itemDict.set(PDFName.of('First'), sub.firstRef);
           itemDict.set(PDFName.of('Last'), sub.lastRef);
@@ -942,12 +950,12 @@ export const applyPdfOutlines = (
           visibleCount += sub.visibleCount;
         }
       }
-      pdfDoc.context.assign(refs[i]!, itemDict);
+      pdfDoc.context.assign(ref, itemDict);
     }
 
     return {
-      firstRef: refs[0]!,
-      lastRef: refs[refs.length - 1]!,
+      firstRef,
+      lastRef,
       visibleCount,
     };
   };
@@ -1139,11 +1147,17 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
     chunkPageIndex++;
     totalPageIndex++;
   }
-  const hasLinkAnnots = options.linkAnnotations !== undefined && options.linkAnnotations.length > 0;
-  const hasOutlines = options.outlines !== undefined && options.outlines.length > 0;
+  const linkAnnotations = options.linkAnnotations;
+  const outlines = options.outlines;
+  const hasLinkAnnots = linkAnnotations !== undefined && linkAnnotations.length > 0;
+  const hasOutlines = outlines !== undefined && outlines.length > 0;
   if (chunkPaths.length === 0) {
-    if (hasLinkAnnots) applyPdfLinkAnnotations(pdfDoc, options.linkAnnotations!, pageOffsetsMm);
-    if (hasOutlines) applyPdfOutlines(pdfDoc, options.outlines!);
+    if (linkAnnotations !== undefined && linkAnnotations.length > 0) {
+      applyPdfLinkAnnotations(pdfDoc, linkAnnotations, pageOffsetsMm);
+    }
+    if (outlines !== undefined && outlines.length > 0) {
+      applyPdfOutlines(pdfDoc, outlines);
+    }
   }
   await flushChunk();
 
@@ -1163,8 +1177,12 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
     if (hasLinkAnnots || hasOutlines) {
       const mergedBytes = fs.readFileSync(outputPath);
       const mergedDoc = await PDFDocument.load(mergedBytes);
-      if (hasLinkAnnots) applyPdfLinkAnnotations(mergedDoc, options.linkAnnotations!, pageOffsetsMm);
-      if (hasOutlines) applyPdfOutlines(mergedDoc, options.outlines!);
+      if (linkAnnotations !== undefined && linkAnnotations.length > 0) {
+        applyPdfLinkAnnotations(mergedDoc, linkAnnotations, pageOffsetsMm);
+      }
+      if (outlines !== undefined && outlines.length > 0) {
+        applyPdfOutlines(mergedDoc, outlines);
+      }
       const updatedBytes = await mergedDoc.save({ useObjectStreams: false });
       fs.writeFileSync(outputPath, updatedBytes);
     }

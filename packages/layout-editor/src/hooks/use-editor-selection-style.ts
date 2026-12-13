@@ -11,7 +11,7 @@ import {
   computeSelectionTdStyle,
   resolveTdsFromLayouts,
   type ColumnSetting,
-} from '../components/index';
+} from '../components';
 import type { PartialFrameStyle } from '../components/frame';
 import type { PartialImageStyle, PartialTdStyle } from '../components/dialog';
 import type { LayoutTableCellElement, LayoutTextFrameElement } from 'layout-element';
@@ -180,7 +180,8 @@ export const useEditorSelectionStyle = ({
   const recomputeAllStyles = React.useCallback((): void => {
     const manager = editManagerRef.current;
     const focused = manager?.focusedTextFrame;
-    if (focused && manager?.currentStyle) {
+    const focusedNote = manager?.focusedNote ?? null;
+    if ((focused || focusedNote !== null) && manager?.currentStyle) {
       const cur = manager.currentStyle;
       setSelectionTextStyle(cur.textStyle);
       setSelectionParagraphStyle(cur.paragraphStyle);
@@ -194,8 +195,13 @@ export const useEditorSelectionStyle = ({
         setSelectionCharacterStyleNameMixed(cur.characterStyleNameMixed ?? false);
         setSelectionCharacterStyleNameOverride(cur.characterStyleNameOverride ?? false);
       }
-      const norm = manager.selection?.normalized();
-      setHasTextSelection(norm !== undefined && norm.start.textOffset < norm.end.textOffset);
+      if (focusedNote !== null) {
+        const noteSel = focusedNote.selection;
+        setHasTextSelection(noteSel !== null && noteSel.start < noteSel.end);
+      } else {
+        const norm = manager.selection?.normalized();
+        setHasTextSelection(norm !== undefined && norm.start.textOffset < norm.end.textOffset);
+      }
       return;
     }
     const textFrames = resolveTextFramesFromLayouts(selectedLayoutsRef.current);
@@ -314,6 +320,12 @@ export const useEditorSelectionStyle = ({
         setSelectionTextStyle((prev) =>
           shallowEqualStyle(prev, event.pendingStyle as Partial<TextStyle>) ? prev : event.pendingStyle as Partial<TextStyle>,
         );
+        const cur = manager.currentStyle;
+        if (cur) {
+          setSelectionParagraphStyle((prev) =>
+            shallowEqualStyle(prev, cur.paragraphStyle) ? prev : cur.paragraphStyle,
+          );
+        }
         return;
       }
       if (manager.pendingNextStyle !== undefined) return;
@@ -323,9 +335,13 @@ export const useEditorSelectionStyle = ({
     };
 
     const handleCursorMove = (): void => {
-      if (!manager.focusedController) return;
-      const norm = manager.selection?.normalized();
-      setHasTextSelection(norm !== undefined && norm.start.textOffset < norm.end.textOffset);
+      if (!manager.focusedController && manager.focusedNote === null) return;
+      const noteSel = manager.focusedNote?.selection;
+      const norm = noteSel === undefined || noteSel === null ? manager.selection?.normalized() : undefined;
+      const hasSelection = noteSel !== null && noteSel !== undefined
+        ? noteSel.start < noteSel.end
+        : norm !== undefined && norm.start.textOffset < norm.end.textOffset;
+      setHasTextSelection(hasSelection);
       const cur = manager.currentStyle;
       if (cur && manager.pendingNextStyle === undefined) {
         syncFromCurrentStyle(cur);

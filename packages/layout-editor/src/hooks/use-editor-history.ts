@@ -21,7 +21,7 @@ export type SnapshotMeta = {
  * undo 복원 시 사용자가 편집 위치로 자연스럽게 돌아가도록 한다.
  * zoom은 의도적으로 제외 — 하이브리드 방식으로 현재 zoom을 유지한다.
  */
-export interface EditorSnapshot {
+export type EditorSnapshot = {
   /** 스냅샷 고유 id — 에이전트 undo 소유권 판정에 사용 (D-17). */
   readonly id: string;
   /** 편집 주체 구분자 (D-16). */
@@ -40,6 +40,13 @@ export interface EditorSnapshot {
   readonly cursorOffset: number | null;
   /** 텍스트 선택 영역 (anchor/focus 오프셋). 없으면 null. */
   readonly selectionOffsets: { readonly anchor: number; readonly focus: number } | null;
+  /** 포커스된 각주 상태. 없으면 null. */
+  readonly focusedNote?: {
+    readonly footnoteId: string;
+    readonly noteOffset: number;
+    readonly selection: { readonly start: number; readonly end: number } | null;
+    readonly bias: "start" | "end";
+  } | null;
   /** 프리뷰 컨테이너의 스크롤 위치 (top/left). */
   readonly scrollTop: number;
   readonly scrollLeft: number;
@@ -71,15 +78,16 @@ function deserializeSelection(offsets: { readonly anchor: number; readonly focus
  * @example
  * const snapshot = captureSnapshot(element.data, manager, 'text-edit', scrollEl);
  */
-function captureSnapshot(
+const captureSnapshot = (
   pageData: DocumentData,
   manager: EditManager,
   toolbarMode: ToolbarMode,
   scrollContainer: HTMLElement | null,
   meta: SnapshotMeta,
-): EditorSnapshot {
+): EditorSnapshot => {
   const focusedTextFrame = manager.focusedTextFrame;
   const selection = manager.selection;
+  const focusedNote = manager.focusedNote;
   return {
     id: crypto.randomUUID(),
     actor: meta.actor,
@@ -92,10 +100,18 @@ function captureSnapshot(
     selectionOffsets: selection
       ? { anchor: selection.anchor.textOffset, focus: selection.focus.textOffset }
       : null,
+    focusedNote: focusedNote
+      ? {
+          footnoteId: focusedNote.footnoteId,
+          noteOffset: focusedNote.noteOffset,
+          selection: focusedNote.selection ? { ...focusedNote.selection } : null,
+          bias: focusedNote.bias,
+        }
+      : null,
     scrollTop: scrollContainer?.scrollTop ?? 0,
     scrollLeft: scrollContainer?.scrollLeft ?? 0,
   };
-}
+};
 
 /**
  * 스냅샷을 EditManager + LayoutDocumentElement에 복원한다.
@@ -116,18 +132,26 @@ function captureSnapshot(
  * restoreSnapshot(snapshot, element, manager, setToolbarMode, scrollEl);
  * requestAnimationFrame(() => { isRestoringRef.current = false; });
  */
-function restoreSnapshot(
+const restoreSnapshot = (
   snapshot: EditorSnapshot,
   element: LayoutDocumentElement,
   manager: EditManager,
   setToolbarMode: (mode: ToolbarMode) => void,
   scrollContainer: HTMLElement | null,
   projectForElement?: (doc: DocumentData) => DocumentData,
-): boolean {
+): boolean => {
   // 0. 텍스트 포커스 해제 — textFrame.data setter의 isEditingThis 가드를 해제한다.
   // 포커스 유지 상태에서 data 복원 시 _model.textContent(런 배열 포함) 반영이
   // 스킵되어 undo 내용이 반영되지 않는다 (docs/EDITING_TEXT.md § 6A.5.1).
   manager.blurTextFrame();
+  const activeNoteId = manager.focusedNote?.footnoteId;
+  if (
+    !snapshot.focusedNote &&
+    activeNoteId !== undefined &&
+    !(snapshot.pageData.footnotes ?? []).some((fn) => fn.id === activeNoteId)
+  ) {
+    manager.blurNote();
+  }
 
   // 1. pageData 복원 — data setter가 전체 트리 재구축 (런 배열 포함).
   //    주입 직전에 대형 문서 표시 패스 시분할을 토글한다.
@@ -147,8 +171,26 @@ function restoreSnapshot(
       manager.clearLayoutSelection(false);
     }
 
-    // 3-2. 텍스트 포커스 + 커서/선택 복원
-    if (snapshot.focusedTextFrameId) {
+    // 3-2. 텍스트/각주 포커스 + 커서/선택 복원
+    if (snapshot.focusedNote) {
+      const fnExists = (snapshot.pageData.footnotes ?? []).some(
+        (fn) => fn.id === snapshot.focusedNote?.footnoteId,
+      );
+      if (fnExists) {
+        manager.restoreEditingFocus({
+          kind: "note",
+          footnoteId: snapshot.focusedNote.footnoteId,
+          noteOffset: snapshot.focusedNote.noteOffset,
+        });
+        if (snapshot.focusedNote.selection !== null || snapshot.focusedNote.bias !== "start") {
+          manager.moveNoteCaret(
+            snapshot.focusedNote.noteOffset,
+            snapshot.focusedNote.selection ? { ...snapshot.focusedNote.selection } : null,
+            snapshot.focusedNote.bias,
+          );
+        }
+      }
+    } else if (snapshot.focusedTextFrameId) {
       const selection = snapshot.selectionOffsets
         ? deserializeSelection(snapshot.selectionOffsets)
         : undefined;
@@ -373,7 +415,8 @@ export function useEditorHistory({
 
   const getLastHistoryId = React.useCallback((): string | null => {
     const stack = undoStackRef.current;
-    return stack.length > 0 ? stack[stack.length - 1]!.id : null;
+    const top = stack[stack.length - 1];
+    return top !== undefined ? top.id : null;
   }, []);
 
   const getLastSnapshot = React.useCallback((): { id: string; actor: SnapshotActor; label?: string } | null => {
@@ -396,11 +439,13 @@ export function useEditorHistory({
     if (!element || !manager) return;
 
     // 현재 상태(스택 top)를 redo로 이동
-    const currentSnapshot = undoStackRef.current.pop()!;
+    const currentSnapshot = undoStackRef.current.pop();
+    if (currentSnapshot === undefined) return;
     redoStackRef.current.push(currentSnapshot);
 
     // 그 이전 상태를 복원
-    const snapshot = undoStackRef.current[undoStackRef.current.length - 1]!;
+    const snapshot = undoStackRef.current[undoStackRef.current.length - 1];
+    if (snapshot === undefined) return;
 
     isRestoringRef.current = true;
     restoreSnapshot(snapshot, element, manager, setToolbarMode, scrollContainerRef.current, projectForElement);
@@ -421,7 +466,8 @@ export function useEditorHistory({
     const manager = managerRef.current;
     if (!element || !manager) return;
 
-    const snapshot = redoStackRef.current.pop()!;
+    const snapshot = redoStackRef.current.pop();
+    if (snapshot === undefined) return;
 
     isRestoringRef.current = true;
     restoreSnapshot(snapshot, element, manager, setToolbarMode, scrollContainerRef.current, projectForElement);
