@@ -862,6 +862,14 @@ Phase C  C-1~C-4  → 마일스톤 3
 
 - dist 재빌드(호스트 `pnpm build` — layout-editor 소비 반영) 후 관련 회귀 전부 재실행: layout-element vitest **771/771**, layout-editor vitest **753/753**, pdf-gen **94/94**, `verify-engine-node` 36, `verify-note-edit` 21, `verify-note-entry-browser` 7, `verify-ime`, §9.6 벤치마크 PASS.
 
+### 15.5 후속 결과 — 공유 텍스트 입력 세션(IME 조합·textarea 소유권 — §2.13/§18.6)
+
+- **계획**: `docs/SHARED_TEXT_INPUT_SESSION_IMPLEMENTATION_PLAN.md`(2026-12-13 구현 완료). 본 계획의 S-MECH 공유 메커니즘 목록에 "IME 조합·textarea 소유권·보류 sync"가 추가되었다(§2.13-1·새 규칙 8 — 코어 세션 밖 조합 중 textarea 쓰기 금지). `EDITING_TEXT.md` §18.6이 계약 절이다.
+- **결함**: 각주 표면이 조합 중에도 `resync`(`_mountInOwnedFrame` + `_syncTextareaFromNote`)로 textarea value/selection을 덮어 한국어 IME 조합 글자가 중복되는 결함 — 본 계획 §15.2의 Phase B 코퍼스(합성 composition 이벤트 + 수동 value 설정)가 이 결함을 **잡지 못해** 브라우저(IME·textarea 소유권) 검증이 없다는 것이 원인으로 명시되었다.
+- **구현**: `src/edit/core/text-input-session.ts` — 본문·각주 두 컨트롤러가 같은 `TextInputSession`(조합 상태 + textarea 소유권/보류 정책 + 최신 1개 보류 큐)을 소비. `ime-composition.ts`(조합 상태 기계)가 `src/edit/note/` → `src/edit/core/`로 이동. 각주 `resync`/`mountIn`·본문 `postRender`/`applyExternalContent`/host 이관이 모두 세션 정책을 따른다.
+- **검증**: CDP 실사 코퍼스 `scripts/verify-note-ime-browser.mjs` 신설 — 세션 가드 제거 시 FAIL(조합 중 sync 6회·"하나다다나하" 중복 재현). 파리티 IME 소유권 행(`surface-parity.test.ts`), 정적 소유권 검사(`text-input-ownership.test.ts`), 코어 세션 단위 테스트(`text-input-session.test.ts`).
+- **관련 문서**: `packages/layout-element/RULES.md` §2.13(8번 규칙) · `packages/layout-element/docs/EDITING_TEXT.md` §18.2/§18.6 · `packages/layout-element/scripts/README.md`.
+
 ---
 
 ## 16. 각주 본문 hanging indent — 마커 너비 자동 들여쓰기 (의뢰 조건: "엔터 개행이든 줄넘침이든 마커 너비만큼 들여쓰기")
