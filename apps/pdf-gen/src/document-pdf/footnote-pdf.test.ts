@@ -585,4 +585,238 @@ describe('footnote-pdf', () => {
     }
   });
 
+  it('maxAreaPercent caps footnote band height in pdf-gen output (parity with engine)', async () => {
+    const longNote = '각주본문이길어서여러줄로래핑됩니다'.repeat(4);
+    const makeFnDoc = (maxAreaPercent: number): DocumentData => ({
+      width: 100,
+      height: 100,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: { lineGap: 1.25 },
+      textStyle: { fontFamily: 'Myoungjo', fontSize: 4 },
+      footnoteOptions: {
+        numberingStyle: 'arabic',
+        startAt: 1,
+        restartEvery: 'none',
+        separator: ' ',
+        spanFootnotesAcrossColumns: false,
+        minGapBeforeFirstFootnoteMm: 1,
+        spaceBetweenFootnotesMm: 1,
+        placeEndOfStoryAtBottom: true,
+        allowSplitFootnotes: true,
+        maxAreaPercent,
+        ruleAbove: { enabled: true, weightMm: 0.25, style: 'solid', color: 'K100', widthMm: 40, leftIndentMm: 0, offsetMm: 1 },
+        continuationRuleAbove: { enabled: true, weightMm: 0.25, style: 'solid', color: 'K100', widthMm: 40, leftIndentMm: 0, offsetMm: 1 },
+        referencePosition: 'superscript',
+        showPrefixSuffixIn: 'none',
+      },
+      footnotes: [{ id: 'fn-1', content: [longNote] }],
+      colors: { K100: { c: 0, m: 0, y: 0, k: 255 } },
+      pages: [
+        {
+          id: 'p1',
+          pageNumber: 1,
+          width: 100,
+          height: 100,
+          columns: 1,
+          gap: 0,
+          paragraphStyle: { lineGap: 1.25 },
+          textStyle: { fontFamily: 'Myoungjo', fontSize: 4 },
+          children: [
+            {
+              type: 'frame',
+              id: 'f1',
+              position: 'absolute',
+              left: 10,
+              top: 10,
+              width: 40,
+              height: 50,
+              children: {
+                type: 'text-frame',
+                id: 'tf1',
+                content: ['본문', { content: '1', footnoteId: 'fn-1' }],
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+    const collectFnChars = async (maxAreaPercent: number): Promise<number> => {
+      const extracted = await extractPostData({
+        documentData: makeFnDoc(maxAreaPercent),
+        fonts: [FONT_ENTRY],
+        colorSet: { K100: { c: 0, m: 0, y: 0, k: 255 } },
+      });
+      let count = 0;
+      for await (const page of extracted.pages) {
+        if ('kind' in page) continue;
+        for (const item of page.postData) {
+          if ('footnoteRules' in item && item.footnoteRules) count += (item.chars ?? []).length;
+        }
+      }
+      return count;
+    };
+
+    const fullCount = await collectFnChars(100);
+    const cappedCount = await collectFnChars(25);
+    expect(fullCount).toBeGreaterThan(cappedCount);
+    expect(cappedCount).toBeGreaterThan(0);
+  });
+
+  it('hangingIndent aligns wrapped footnote continuation lines with marker width in pdf-gen', async () => {
+    const doc: DocumentData = {
+      width: 100,
+      height: 100,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: { lineGap: 1.25 },
+      textStyle: { fontFamily: 'Myoungjo', fontSize: 4 },
+      footnoteOptions: {
+        numberingStyle: 'arabic',
+        startAt: 1,
+        restartEvery: 'none',
+        separator: ' ',
+        spanFootnotesAcrossColumns: false,
+        minGapBeforeFirstFootnoteMm: 1,
+        spaceBetweenFootnotesMm: 1,
+        placeEndOfStoryAtBottom: false,
+        allowSplitFootnotes: true,
+        hangingIndent: true,
+        ruleAbove: { enabled: true, weightMm: 0.25, style: 'solid', color: 'K100', widthMm: 40, leftIndentMm: 0, offsetMm: 1 },
+        continuationRuleAbove: { enabled: true, weightMm: 0.25, style: 'solid', color: 'K100', widthMm: 40, leftIndentMm: 0, offsetMm: 1 },
+        referencePosition: 'superscript',
+        showPrefixSuffixIn: 'none',
+      },
+      footnotes: [{ id: 'fn-1', content: ['첫째줄이라길어서다음줄로래핑됩니다'] }],
+      colors: { K100: { c: 0, m: 0, y: 0, k: 255 } },
+      pages: [
+        {
+          id: 'p1',
+          pageNumber: 1,
+          width: 100,
+          height: 100,
+          columns: 1,
+          gap: 0,
+          paragraphStyle: { lineGap: 1.25 },
+          textStyle: { fontFamily: 'Myoungjo', fontSize: 4 },
+          children: [
+            {
+              type: 'frame',
+              id: 'f1',
+              position: 'absolute',
+              left: 10,
+              top: 10,
+              width: 32,
+              height: 45,
+              children: {
+                type: 'text-frame',
+                id: 'tf1',
+                content: ['본문', { content: '1', footnoteId: 'fn-1' }],
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const extracted = await extractPostData({
+      documentData: doc,
+      fonts: [FONT_ENTRY],
+      colorSet: { K100: { c: 0, m: 0, y: 0, k: 255 } },
+    });
+    const fnChars: { char: string; x: number; y: number }[] = [];
+    for await (const page of extracted.pages) {
+      if ('kind' in page) continue;
+      for (const item of page.postData) {
+        if ('footnoteRules' in item && item.footnoteRules) {
+          for (const c of item.chars ?? []) fnChars.push({ char: c.char, x: c.rect.x, y: c.rect.y });
+        }
+      }
+    }
+    const bodyFirstChar = fnChars.find((c) => c.char === '첫');
+    expect(bodyFirstChar).toBeDefined();
+    if (!bodyFirstChar) throw new Error('footnote body char missing');
+    const wrappedLineChars = fnChars.filter((c) => c.y > bodyFirstChar.y + 0.5);
+    expect(wrappedLineChars.length).toBeGreaterThan(0);
+    // hangingIndent: true이면 래핑된 2번째 줄이 프레임 좌측(10mm)이 아니라 본문 첫 글자('첫') x좌표에 정렬된다.
+    expect(wrappedLineChars[0]?.x ?? 0).toBeCloseTo(bodyFirstChar.x, 1);
+  });
+
+  it('spanFootnotesAcrossColumns spans footnote band across all columns in pdf-gen', async () => {
+    const doc: DocumentData = {
+      width: 120,
+      height: 100,
+      columns: 2,
+      gap: 4,
+      paragraphStyle: { lineGap: 1.25 },
+      textStyle: { fontFamily: 'Myoungjo', fontSize: 4 },
+      footnoteOptions: {
+        numberingStyle: 'arabic',
+        startAt: 1,
+        restartEvery: 'none',
+        separator: ' ',
+        spanFootnotesAcrossColumns: true,
+        minGapBeforeFirstFootnoteMm: 1,
+        spaceBetweenFootnotesMm: 1,
+        placeEndOfStoryAtBottom: false,
+        allowSplitFootnotes: true,
+        ruleAbove: { enabled: true, weightMm: 0.25, style: 'solid', color: 'K100', widthMm: 40, leftIndentMm: 0, offsetMm: 1 },
+        continuationRuleAbove: { enabled: true, weightMm: 0.25, style: 'solid', color: 'K100', widthMm: 40, leftIndentMm: 0, offsetMm: 1 },
+        referencePosition: 'superscript',
+        showPrefixSuffixIn: 'none',
+      },
+      footnotes: [{ id: 'fn-1', content: ['다단스팬각주본문테스트입니다'.repeat(2)] }],
+      colors: { K100: { c: 0, m: 0, y: 0, k: 255 } },
+      pages: [
+        {
+          id: 'p1',
+          pageNumber: 1,
+          width: 120,
+          height: 100,
+          columns: 2,
+          gap: 4,
+          paragraphStyle: { lineGap: 1.25 },
+          textStyle: { fontFamily: 'Myoungjo', fontSize: 4 },
+          children: [
+            {
+              type: 'frame',
+              id: 'f1',
+              position: 'absolute',
+              left: 10,
+              top: 10,
+              width: 100,
+              height: 50,
+              children: {
+                type: 'text-frame',
+                id: 'tf1',
+                column: [48, 48],
+                gap: [4],
+                content: ['본문', { content: '1', footnoteId: 'fn-1' }],
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const extracted = await extractPostData({
+      documentData: doc,
+      fonts: [FONT_ENTRY],
+      colorSet: { K100: { c: 0, m: 0, y: 0, k: 255 } },
+    });
+    const fnXs: number[] = [];
+    for await (const page of extracted.pages) {
+      if ('kind' in page) continue;
+      for (const item of page.postData) {
+        if ('footnoteRules' in item && item.footnoteRules) {
+          for (const c of item.chars ?? []) fnXs.push(c.rect.x);
+        }
+      }
+    }
+    expect(fnXs.length).toBeGreaterThan(0);
+    // 1컬럼 끝(10 + 48 = 58mm)을 넘어 2컬럼 영역까지 스팬되어야 한다.
+    expect(Math.max(...fnXs)).toBeGreaterThan(58);
+  });
+
 });

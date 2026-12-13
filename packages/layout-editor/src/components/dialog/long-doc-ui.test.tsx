@@ -496,4 +496,42 @@ describe('Long-Document UI components', () => {
     expect(updateFootnoteOptions.mock.calls[0]?.[0]).toMatchObject({ hangingIndent: true });
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
+
+  it('FootnoteOptionsDialog에서 최대 각주 영역 비율(maxAreaPercent)이 초기값 반영·저장 페이로드로 전달된다', () => {
+    const updateFootnoteOptions = vi.fn();
+    const editManager = { updateFootnoteOptions } as unknown as EditManager;
+
+    render(
+      <EditManagerProvider editManager={editManager}>
+        <FootnoteOptionsDialog
+          open
+          onOpenChange={() => {}}
+          pageData={{
+            width: 210,
+            height: 297,
+            columns: 1,
+            gap: 0,
+            paragraphStyle: {},
+            textStyle: {},
+            pages: [],
+            footnoteOptions: {
+              ...DEFAULT_FOOTNOTE_OPTIONS,
+              maxAreaPercent: 40,
+            },
+          }}
+        />
+      </EditManagerProvider>,
+    );
+
+    const input = document.getElementById('fn-max-area-percent') as HTMLInputElement | null;
+    expect(input).not.toBeNull();
+    if (!input) return;
+    expect(input.value).toBe('40');
+    fireEvent.change(input, { target: { value: '25' } });
+    fireEvent.blur(input);
+    fireEvent.click(screen.getByRole('button', { name: '적용' }));
+
+    expect(updateFootnoteOptions).toHaveBeenCalledTimes(1);
+    expect(updateFootnoteOptions.mock.calls[0]?.[0]).toMatchObject({ maxAreaPercent: 25 });
+  });
 });

@@ -49,6 +49,10 @@ const PREFIX_SUFFIX_SCOPES: readonly { value: NotePrefixSuffixScope; label: stri
   { value: 'both', label: '모두(참조 + 본문)' },
 ];
 
+const DEFAULT_MAX_AREA_PERCENT = 100;
+const MIN_MAX_AREA_PERCENT = 1;
+const MAX_MAX_AREA_PERCENT = 100;
+
 export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
   open,
   onOpenChange,
@@ -76,6 +80,7 @@ export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
   const [spanCols, setSpanCols] = React.useState(cur.spanFootnotesAcrossColumns);
   const [placeAtBottom, setPlaceAtBottom] = React.useState(cur.placeEndOfStoryAtBottom);
   const [hangingIndent, setHangingIndent] = React.useState(cur.hangingIndent ?? false);
+  const [maxAreaPercent, setMaxAreaPercent] = React.useState(cur.maxAreaPercent ?? DEFAULT_MAX_AREA_PERCENT);
 
   React.useEffect(() => {
     if (!open) return;
@@ -95,6 +100,7 @@ export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
     setSpanCols(latest.spanFootnotesAcrossColumns);
     setPlaceAtBottom(latest.placeEndOfStoryAtBottom);
     setHangingIndent(latest.hangingIndent ?? false);
+    setMaxAreaPercent(latest.maxAreaPercent ?? DEFAULT_MAX_AREA_PERCENT);
   }, [open, pageData?.footnoteOptions]);
 
   const handleSave = (): void => {
@@ -102,6 +108,10 @@ export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
     const startAtValue = Math.max(1, Math.round(startAt) || 1);
     const minGapBeforeFirstMm = Math.max(0, minGap);
     const gapBetweenMm = Math.max(0, betweenGap);
+    const maxAreaPct = Math.min(
+      MAX_MAX_AREA_PERCENT,
+      Math.max(MIN_MAX_AREA_PERCENT, Math.round(maxAreaPercent) || DEFAULT_MAX_AREA_PERCENT),
+    );
     const patch: Partial<FootnoteOptions> = {
       numberingStyle,
       startAt: startAtValue,
@@ -118,6 +128,7 @@ export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
       spanFootnotesAcrossColumns: spanCols,
       placeEndOfStoryAtBottom: placeAtBottom,
       hangingIndent,
+      maxAreaPercent: maxAreaPct,
     };
     editManager?.updateFootnoteOptions(patch);
     onOpenChange(false);
@@ -270,6 +281,22 @@ export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
                 unit="mm"
                 step={0.5}
                 min={0}
+                showStepButtons2
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <Label htmlFor="fn-max-area-percent" className="text-xs">최대 각주 영역 비율 (100%=제한 없음)</Label>
+              <UnitInput
+                id="fn-max-area-percent"
+                value={maxAreaPercent}
+                onChange={(e) => setMaxAreaPercent(Number(e.target.value))}
+                unit="%"
+                step={5}
+                min={MIN_MAX_AREA_PERCENT}
+                max={MAX_MAX_AREA_PERCENT}
                 showStepButtons2
               />
             </div>

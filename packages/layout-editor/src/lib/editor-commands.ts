@@ -137,6 +137,8 @@ export type ApplyOpsDeps = {
   isRestoring: () => boolean;
   /** Currently focused text frame id — text injection on it is rejected (R-5). */
   focusedTextFrameId: string | null;
+  /** Currently focused footnote id — note mutation/removal/conversion on it is rejected (R-5). */
+  focusedNoteId?: string | null;
   /** Current client-owned revision before this batch. */
   revision: number;
   /** Reads the client revision AFTER the batch (snapshot push may bump it). */
@@ -554,6 +556,10 @@ const buildFrameData = (
   return { data };
 };
 
+const ALPHABET_LETTER_COUNT = 26;
+const ASCII_BEFORE_UPPER_A = 64;
+const DEFAULT_TABLE_DIMENSION_MM = 10;
+
 /** Parses `cellLabel` ("A1") into a zero-based grid coordinate. */
 const parseCellLabel = (label: string): { row: number; col: number } | null => {
   const match = /^([A-Za-z]+)(\d+)$/.exec(label);
@@ -563,7 +569,7 @@ const parseCellLabel = (label: string): { row: number; col: number } | null => {
   if (letters === undefined || digits === undefined) return null;
   let row = 0;
   for (const char of letters.toUpperCase()) {
-    row = row * 26 + (char.charCodeAt(0) - 64);
+    row = row * ALPHABET_LETTER_COUNT + (char.charCodeAt(0) - ASCII_BEFORE_UPPER_A);
   }
   return { row: row - 1, col: Number(digits) - 1 };
 };
@@ -573,10 +579,10 @@ const normalizeColWidths = (table: LayoutTableElement, columnCount: number): num
   if (Array.isArray(raw) && raw.length === columnCount) return [...raw];
   if (Array.isArray(raw)) {
     const widths = [...raw];
-    while (widths.length < columnCount) widths.push(widths[widths.length - 1] ?? 10);
+    while (widths.length < columnCount) widths.push(widths[widths.length - 1] ?? DEFAULT_TABLE_DIMENSION_MM);
     return widths.slice(0, columnCount);
   }
-  return Array.from({ length: columnCount }, () => 10);
+  return Array.from({ length: columnCount }, () => DEFAULT_TABLE_DIMENSION_MM);
 };
 
 /** Creates a table cell with a text-editable frame (engine `_createEmptyFrame` contract). */
@@ -611,7 +617,7 @@ const cloneRows = (rows: readonly TableRowData[]): TableRowData[] =>
  * @param rows - Table row data (plain `TableRowData[]`).
  * @returns The maximum logical column index end across all rows (0 for empty).
  */
-function computeColumnCount(rows: readonly TableRowData[]): number {
+const computeColumnCount = (rows: readonly TableRowData[]): number => {
   let maxCol = 0;
   const occupied: boolean[][] = rows.map(() => []);
   for (let r = 0; r < rows.length; r += 1) {
@@ -645,10 +651,10 @@ function computeColumnCount(rows: readonly TableRowData[]): number {
  * // r0: [A(rowspan 2), B] / r1: [C] (colCount 2) →
  * // covered[0] = [false, false], covered[1] = [true, false]
  */
-function buildRowspanCoverage(
+const buildRowspanCoverage = (
   rows: readonly TableRowData[],
   colCount: number,
-): boolean[][] {
+): boolean[][] => {
   const covered: boolean[][] = rows.map(() => new Array<boolean>(colCount).fill(false));
   for (let r = 0; r < rows.length; r += 1) {
     let logicalCol = 0;
@@ -692,7 +698,7 @@ function buildRowspanCoverage(
  * auto-grow (`heightMode: 'at-least'`) table stays uniformly auto-grow under
  * agent edits (InDesign: inserted rows take the adjacent row's height mode).
  */
-function insertTableRows(
+const insertTableRows = (
   rows: readonly TableRowData[],
   colCount: number,
   index: number,
@@ -700,7 +706,7 @@ function insertTableRows(
   height: number,
   templateHeightMode?: TableRowHeightMode,
   templateMaxHeight?: number,
-): TableRowData[] {
+): TableRowData[] => {
   const covered = buildRowspanCoverage(rows, colCount);
   const newRows = cloneRows(rows);
   const inserted: TableRowData[] = [];
@@ -740,11 +746,11 @@ function insertTableRows(
  * @param index - Row index to delete (validated in `[0, rows.length - 1]`).
  * @returns The new row data (input rows are not mutated).
  */
-function deleteTableRow(
+const deleteTableRow = (
   rows: readonly TableRowData[],
   colCount: number,
   index: number,
-): TableRowData[] {
+): TableRowData[] => {
   const newRows = cloneRows(rows);
 
   const occupiedForRow = new Array<boolean>(colCount).fill(false);
@@ -831,11 +837,11 @@ function deleteTableRow(
  * // A(rowspan 2, colspan 2) at r0c0, B at r0c2, C at r1c2, insert at index 1:
  * // A absorbs the column (colspan 3), r1 stays [C] (no empty cell added).
  */
-function insertTableColumn(
+const insertTableColumn = (
   rows: readonly TableRowData[],
   colCount: number,
   index: number,
-): TableRowData[] {
+): TableRowData[] => {
   const covered = buildRowspanCoverage(rows, colCount);
   const newRows = cloneRows(rows);
   // Pass 1 (old-grid walk): find every cell the insert position cuts STRICTLY
@@ -900,11 +906,11 @@ function insertTableColumn(
  * @param index - Column index to delete (validated in `[0, colCount - 1]`).
  * @returns The new row data (input rows are not mutated).
  */
-function deleteTableColumn(
+const deleteTableColumn = (
   rows: readonly TableRowData[],
   colCount: number,
   index: number,
-): TableRowData[] {
+): TableRowData[] => {
   const newRows = cloneRows(rows);
   const rowspanRemaining = new Array<number>(colCount).fill(0);
   for (const tr of newRows) {
@@ -1105,6 +1111,8 @@ const readDocSnapshotForMaster = (element: LayoutDocumentElement): DocumentData 
  */
 const SNAPSHOT_ROLLBACK_WARNING =
   "document-level op: no op-level inverse; the batch commits one snapshot — layout.undo reverts it";
+
+const DEFAULT_MAX_AREA_PERCENT_UNLIMITED = 100;
 
 const pushSnapshotRollbackWarning = (warnings: string[]): void => {
   if (!warnings.includes(SNAPSHOT_ROLLBACK_WARNING)) warnings.push(SNAPSHOT_ROLLBACK_WARNING);
@@ -2064,6 +2072,9 @@ export const applyLayoutOps = (
         break;
       }
       case "note.convert": {
+        if (deps.focusedNoteId !== undefined && deps.focusedNoteId !== null) {
+          return fail(ErrorCode.TEXT_FOCUSED, `Footnote is being edited: ${deps.focusedNoteId}`, deps.revision);
+        }
         planned.push({ kind: "noteConvert", op });
         break;
       }
@@ -2085,6 +2096,9 @@ export const applyLayoutOps = (
         if (!(deps.element.data.footnotes ?? []).some((f) => f.id === op.footnoteId)) {
           return fail(ErrorCode.OP_INVALID, `Unknown footnote: ${op.footnoteId}`, deps.revision);
         }
+        if (deps.focusedNoteId === op.footnoteId) {
+          return fail(ErrorCode.TEXT_FOCUSED, `Footnote is being edited: ${op.footnoteId}`, deps.revision);
+        }
         planned.push({ kind: "footnoteRemove", op });
         break;
       }
@@ -2098,6 +2112,9 @@ export const applyLayoutOps = (
       case "footnote.setContent": {
         if (!(deps.element.data.footnotes ?? []).some((f) => f.id === op.footnoteId)) {
           return fail(ErrorCode.OP_INVALID, `Unknown footnote: ${op.footnoteId}`, deps.revision);
+        }
+        if (deps.focusedNoteId === op.footnoteId) {
+          return fail(ErrorCode.TEXT_FOCUSED, `Footnote is being edited: ${op.footnoteId}`, deps.revision);
         }
         planned.push({ kind: "footnoteSetContent", op });
         break;
@@ -2567,7 +2584,7 @@ export const applyLayoutOps = (
 
               if (plan.kind === "row.insert") {
                 const templateRow = rows[plan.index - 1] ?? rows[plan.index];
-                const templateHeight = plan.height ?? templateRow?.height ?? 10;
+                const templateHeight = plan.height ?? templateRow?.height ?? DEFAULT_TABLE_DIMENSION_MM;
                 nextRows = insertTableRows(rows, colCount, plan.index, plan.count, templateHeight, templateRow?.heightMode, templateRow?.maxHeight);
                 for (let i = 0; i < plan.count; i += 1) {
                   inverseOps.unshift({
@@ -2577,7 +2594,7 @@ export const applyLayoutOps = (
                   });
                 }
               } else if (plan.kind === "row.delete") {
-                const capturedHeight = rows[plan.index]?.height ?? 10;
+                const capturedHeight = rows[plan.index]?.height ?? DEFAULT_TABLE_DIMENSION_MM;
                 nextRows = deleteTableRow(rows, colCount, plan.index);
                 inverseOps.unshift({
                   op: "table.edit",
@@ -2586,7 +2603,7 @@ export const applyLayoutOps = (
                 });
                 warnings.push("row contents recoverable via client history only");
               } else if (plan.kind === "column.insert") {
-                const width = plan.width ?? widths[plan.index] ?? 10;
+                const width = plan.width ?? widths[plan.index] ?? DEFAULT_TABLE_DIMENSION_MM;
                 nextRows = insertTableColumn(rows, colCount, plan.index);
                 nextWidths = [...widths.slice(0, plan.index), width, ...widths.slice(plan.index)];
                 inverseOps.unshift({
@@ -2595,7 +2612,7 @@ export const applyLayoutOps = (
                   edit: { kind: "column.delete", index: plan.index },
                 });
               } else {
-                const capturedWidth = widths[plan.index] ?? 10;
+                const capturedWidth = widths[plan.index] ?? DEFAULT_TABLE_DIMENSION_MM;
                 nextRows = deleteTableColumn(rows, colCount, plan.index);
                 nextWidths = widths.filter((_, i) => i !== plan.index);
                 inverseOps.unshift({
@@ -3206,12 +3223,13 @@ export const applyLayoutOps = (
           const priorOptions = deps.element.data.footnoteOptions;
           const changed = deps.manager.updateFootnoteOptions(patch);
           if (!changed) break;
+          const defaultFootnoteMaxAreaPercent = DEFAULT_FOOTNOTE_OPTIONS.maxAreaPercent ?? DEFAULT_MAX_AREA_PERCENT_UNLIMITED;
           const { patch: inversePatch, unexpressibleKeys } = buildNoteOptionsInversePatch(
             Object.keys(patch) as (keyof FootnoteOptions)[],
             priorOptions,
-            // hangingIndent 기본값(false)을 명시한다 — 빌드된 layout-element 기본값이
+            // hangingIndent/maxAreaPercent 기본값을 명시한다 — 빌드된 layout-element 기본값이
             // 갱신되기 전에도 역연산이 미설정 필드를 복원할 수 있게 한다.
-            { ...DEFAULT_FOOTNOTE_OPTIONS, hangingIndent: false },
+            { ...DEFAULT_FOOTNOTE_OPTIONS, hangingIndent: false, maxAreaPercent: defaultFootnoteMaxAreaPercent },
           );
           inverseOps.unshift({ op: "footnote.setOptions", ...inversePatch });
           for (const key of unexpressibleKeys) {

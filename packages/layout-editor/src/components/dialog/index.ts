@@ -23,3 +23,5 @@ export * from './index-generate-dialog';
 export * from './footnote-edit-dialog';
 export * from './footnote-options-dialog';
 export * from './endnote-options-dialog';
+export * from './agent-approval-dialogs';
+export * from './table-insert-dialog';

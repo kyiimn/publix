@@ -3426,4 +3426,51 @@ describe("long-document compensation inverse ops (re-submittable via ApplyResult
       dispose(deps, restoreRectSpy);
     }
   });
+
+  it("rejects footnote.setContent, footnote.remove, and note.convert with TEXT_FOCUSED when focusedNoteId is active", () => {
+    const { deps, restoreRectSpy } = buildLongDocDeps(["본문 문단"]);
+    try {
+      const ins = applyLayoutOps(
+        deps,
+        [{ op: "footnote.insert", frameId: "tf1", offset: 4, content: "초기 각주" }],
+        "test",
+        "ag_test",
+      );
+      expect(ins.ok).toBe(true);
+      const fnId = ins.ok ? ins.result.createdIds[0] : undefined;
+      expect(fnId).toBeDefined();
+      if (fnId === undefined) return;
+
+      deps.focusedNoteId = fnId;
+
+      const setContentRes = applyLayoutOps(
+        deps,
+        [{ op: "footnote.setContent", footnoteId: fnId, content: "덮어쓰기" }],
+        "test",
+        "ag_test",
+      );
+      expect(setContentRes.ok).toBe(false);
+      expect(setContentRes.ok === false ? setContentRes.code : undefined).toBe(ErrorCode.TEXT_FOCUSED);
+
+      const removeRes = applyLayoutOps(
+        deps,
+        [{ op: "footnote.remove", footnoteId: fnId }],
+        "test",
+        "ag_test",
+      );
+      expect(removeRes.ok).toBe(false);
+      expect(removeRes.ok === false ? removeRes.code : undefined).toBe(ErrorCode.TEXT_FOCUSED);
+
+      const convertRes = applyLayoutOps(
+        deps,
+        [{ op: "note.convert", direction: "footnotesToEndnotes" }],
+        "test",
+        "ag_test",
+      );
+      expect(convertRes.ok).toBe(false);
+      expect(convertRes.ok === false ? convertRes.code : undefined).toBe(ErrorCode.TEXT_FOCUSED);
+    } finally {
+      dispose(deps, restoreRectSpy);
+    }
+  });
 });

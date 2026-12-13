@@ -713,6 +713,7 @@ export const FootnoteSetOptionsOpSchema = z.object({
   spaceBetweenFootnotesMm: z.number().nonnegative().optional(),
   placeEndOfStoryAtBottom: z.boolean().optional(),
   allowSplitFootnotes: z.boolean().optional(),
+  maxAreaPercent: z.number().min(1).max(100).optional(),
   ruleAbove: NoteRuleOptionsSchema.optional(),
   continuationRuleAbove: NoteRuleOptionsSchema.optional(),
 });

@@ -38,6 +38,8 @@ export type EditorSnapshot = {
   readonly focusedTextFrameId: string | null;
   /** 커서 문자 오프셋. 포커스 없으면 null. */
   readonly cursorOffset: number | null;
+  /** 본문 커서 bias ('start' | 'end'). 포커스 없으면 생략. */
+  readonly cursorBias?: "start" | "end";
   /** 텍스트 선택 영역 (anchor/focus 오프셋). 없으면 null. */
   readonly selectionOffsets: { readonly anchor: number; readonly focus: number } | null;
   /** 포커스된 각주 상태. 없으면 null. */
@@ -62,9 +64,9 @@ export type EditorSnapshot = {
  * const range = deserializeSelection({ anchor: 5, focus: 10 });
  * manager.focusTextFrame(id, { selection: range });
  */
-function deserializeSelection(offsets: { readonly anchor: number; readonly focus: number }): SelectionRange {
+const deserializeSelection = (offsets: { readonly anchor: number; readonly focus: number }): SelectionRange => {
   return SelectionRange.fromOffsets(offsets.anchor, offsets.focus);
-}
+};
 
 /**
  * EditManager에서 현재 편집 상태를 읽어 스냅샷을 생성한다.
@@ -88,6 +90,8 @@ const captureSnapshot = (
   const focusedTextFrame = manager.focusedTextFrame;
   const selection = manager.selection;
   const focusedNote = manager.focusedNote;
+  const editingFocus = manager.captureEditingFocus();
+  const cursorBias = editingFocus?.kind === "text" ? (editingFocus as { bias?: "start" | "end" }).bias : undefined;
   return {
     id: crypto.randomUUID(),
     actor: meta.actor,
@@ -97,6 +101,7 @@ const captureSnapshot = (
     toolbarMode,
     focusedTextFrameId: focusedTextFrame?.id ?? null,
     cursorOffset: manager.cursorOffset,
+    ...(cursorBias !== undefined && { cursorBias }),
     selectionOffsets: selection
       ? { anchor: selection.anchor.textOffset, focus: selection.focus.textOffset }
       : null,
@@ -146,9 +151,8 @@ const restoreSnapshot = (
   manager.blurTextFrame();
   const activeNoteId = manager.focusedNote?.footnoteId;
   if (
-    !snapshot.focusedNote &&
     activeNoteId !== undefined &&
-    !(snapshot.pageData.footnotes ?? []).some((fn) => fn.id === activeNoteId)
+    (snapshot.focusedNote || !(snapshot.pageData.footnotes ?? []).some((fn) => fn.id === activeNoteId))
   ) {
     manager.blurNote();
   }
@@ -181,22 +185,18 @@ const restoreSnapshot = (
           kind: "note",
           footnoteId: snapshot.focusedNote.footnoteId,
           noteOffset: snapshot.focusedNote.noteOffset,
+          selection: snapshot.focusedNote.selection ? { ...snapshot.focusedNote.selection } : null,
+          bias: snapshot.focusedNote.bias,
         });
-        if (snapshot.focusedNote.selection !== null || snapshot.focusedNote.bias !== "start") {
-          manager.moveNoteCaret(
-            snapshot.focusedNote.noteOffset,
-            snapshot.focusedNote.selection ? { ...snapshot.focusedNote.selection } : null,
-            snapshot.focusedNote.bias,
-          );
-        }
       }
     } else if (snapshot.focusedTextFrameId) {
       const selection = snapshot.selectionOffsets
         ? deserializeSelection(snapshot.selectionOffsets)
         : undefined;
       manager.focusTextFrame(snapshot.focusedTextFrameId, {
-        cursorOffset: snapshot.cursorOffset ?? undefined,
-        selection,
+        ...(snapshot.cursorOffset !== null && { cursorOffset: snapshot.cursorOffset }),
+        ...(snapshot.cursorBias !== undefined && { cursorBias: snapshot.cursorBias }),
+        ...(selection !== undefined && { selection }),
       });
     }
   });
@@ -229,7 +229,7 @@ const restoreSnapshot = (
  * @example
  * if (pageDataEqual(lastPushed, current)) return; // 가드 통과
  */
-function pageDataEqual(a: DocumentData, b: DocumentData): boolean {
+const pageDataEqual = (a: DocumentData, b: DocumentData): boolean => {
   // 1단계 — 스칼라 필드 비교 (빠른 거르기)
   if (
     a.width !== b.width ||
@@ -348,7 +348,7 @@ type UseEditorHistoryResult = {
  * pushSnapshot();
  * ```
  */
-export function useEditorHistory({
+export const useEditorHistory = ({
   elementRef,
   managerRef,
   scrollContainerRef,
@@ -358,7 +358,7 @@ export function useEditorHistory({
   onSnapshotPushed,
   readDocumentData,
   projectForElement,
-}: UseEditorHistoryOptions): UseEditorHistoryResult {
+}: UseEditorHistoryOptions): UseEditorHistoryResult => {
   const undoStackRef = React.useRef<EditorSnapshot[]>([]);
   const redoStackRef = React.useRef<EditorSnapshot[]>([]);
   const isRestoringRef = React.useRef(false);

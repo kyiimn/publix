@@ -217,6 +217,9 @@ export const replaceMatch = (
   if (deps.manager.focusedTextFrame !== null) {
     deps.manager.blurTextFrame();
   }
+  if (deps.manager.focusedNote !== null) {
+    deps.manager.blurNote();
+  }
 
   if (match.noteId !== undefined) {
     const note = deps.manager.readFootnote(match.noteId);
@@ -302,6 +305,9 @@ export const replaceAllMatches = (
 
   if (deps.manager.focusedTextFrame !== null) {
     deps.manager.blurTextFrame();
+  }
+  if (deps.manager.focusedNote !== null) {
+    deps.manager.blurNote();
   }
 
   type PlannedCommit = {

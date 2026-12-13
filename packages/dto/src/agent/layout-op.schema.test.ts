@@ -168,4 +168,11 @@ describe('footnote.setOptions hangingIndent', () => {
     const withoutFlag = LayoutOpSchema.parse({ op: 'footnote.setOptions', restartEvery: 'page' });
     expect('hangingIndent' in withoutFlag).toBe(false);
   });
+
+  it('accepts maxAreaPercent within 1..100 and rejects out-of-range values', () => {
+    const valid = LayoutOpSchema.parse({ op: 'footnote.setOptions', maxAreaPercent: 35 });
+    expect('maxAreaPercent' in valid && valid.maxAreaPercent).toBe(35);
+    expect(() => LayoutOpSchema.parse({ op: 'footnote.setOptions', maxAreaPercent: 0 })).toThrow();
+    expect(() => LayoutOpSchema.parse({ op: 'footnote.setOptions', maxAreaPercent: 101 })).toThrow();
+  });
 });

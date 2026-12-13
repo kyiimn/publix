@@ -15,7 +15,7 @@ import { ColorRegistry, FontLoader, LayoutFrameElement } from 'layout-element';
 import { readPageDataFlushed } from '../lib/read-page-data';
 import { createLogger, ErrorCode } from '@publix/core';
 import type { LayoutOp, ProposalMessage, LayoutSessionScope, PlaceGunPlaceOp } from '@publix/dto';
-import { AgentApprovalDialogs } from './dialog/agent-approval-dialogs';
+import { AgentApprovalDialogs } from './dialog';
 import { applyLayoutOps } from '../lib/editor-commands';
 import { buildDocumentSummary, findPageIdOf } from '../lib/layout-summary';
 import { LayoutAgentExecutor } from '../lib/layout-agent-executor';
@@ -181,8 +181,8 @@ import {
   NamedStyleDialog,
   CmykSwatchDialog,
   DefineListsDialog,
+  TableInsertDialog,
 } from './dialog';
-import { TableInsertDialog } from './dialog/table-insert-dialog';
 import { DocumentResourcesProvider } from '../contexts';
 import type { NamedStyleDefinition, CMYKColorSet, ListDefinition, EditingFocusRef } from 'layout-element/react';
 import type { TableBorderSide, TableBorderFaceValue, TableDiagonalSide } from './frame/table-border-utils';
@@ -1006,6 +1006,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
           pushSnapshot,
           isRestoring: (): boolean => isRestoringRef.current,
           focusedTextFrameId: manager.focusedTextFrame?.id ?? null,
+          focusedNoteId: manager.focusedNote?.footnoteId ?? null,
           revision: revisionRef.current,
           getRevision: (): number => revisionRef.current,
           ensureMounted: (id: string): void => ensureMountedRef.current(id),
@@ -1393,9 +1394,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       setMasterActivePageId((prev) => (prev === page.id ? prev : page.id));
     };
 
+    const MASTER_SCROLL_DEBOUNCE_MS = 150;
     const handleManagerFocus = (): void => {
       if (!manager) return;
-      const source: Element | null = manager.focusedTextFrame ?? manager.selectedLayouts[0] ?? null;
+      const noteHost = manager.focusedNote !== null ? (manager.noteEditSession?.hostFrame ?? null) : null;
+      const source: Element | null = manager.focusedTextFrame ?? noteHost ?? manager.selectedLayouts[0] ?? null;
       const page = source?.closest('x-layout-page') ?? null;
       if (page !== null) applyMasterFocus(page as LayoutPageElement);
     };
@@ -1412,7 +1415,12 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       if (scrollTimer !== null) window.clearTimeout(scrollTimer);
       scrollTimer = window.setTimeout(() => {
         scrollTimer = null;
-        if (manager && (manager.focusedTextFrame !== null || manager.selectedLayouts.length > 0)) return;
+        if (
+          manager &&
+          (manager.focusedTextFrame !== null || manager.focusedNote !== null || manager.selectedLayouts.length > 0)
+        ) {
+          return;
+        }
         const doc = layoutPageRef.current;
         if (!doc) return;
         const containerRect = container.getBoundingClientRect();
@@ -1428,7 +1436,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         const idx = pickNearestCenterIndex(rects, center);
         const page = idx === null ? null : items[idx];
         if (page) applyMasterFocus(page);
-      }, 150);
+      }, MASTER_SCROLL_DEBOUNCE_MS);
     };
 
     if (manager) {
@@ -2032,16 +2040,9 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const handleSelectCloseRestoreFocus = React.useCallback((): void => {
     const manager = editManagerRef.current;
     if (!manager) return;
-    const textFrame = manager.focusedTextFrame;
-    if (textFrame === null) return;
-    const cursorOffset = manager.cursorOffset ?? 0;
-    const savedSelection = manager.selection;
-    window.setTimeout(() => {
-      manager.focusTextFrame(textFrame, {
-        cursorOffset,
-        ...(savedSelection !== null && { selection: savedSelection }),
-      });
-    });
+    const ref = manager.captureEditingFocus();
+    if (ref === null) return;
+    manager.restoreEditingFocusDeferred(ref);
   }, [editManagerRef]);
 
   /**

@@ -5,6 +5,8 @@ import type { ZIndexOrder } from 'layout-element';
 import { deriveLockupActionState } from '../lib/lockup-actions';
 import { useEditorFeatures } from '../components/features/features-context';
 
+const ZOOM_DEFAULT_PERCENT = 100;
+
 type UseEditorKeyboardOptions = {
   /** EditManager ref — 포커스/모드/단축키 동작 제어용. */
   editManagerRef: React.RefObject<EditManager | null>;
@@ -133,7 +135,7 @@ export const useEditorKeyboard = ({
           active instanceof HTMLTextAreaElement ||
           active instanceof HTMLSelectElement ||
           (active instanceof HTMLElement && active.isContentEditable);
-        if (!inInput && !manager?.focusedTextFrame && onOverrideAllMasterFrames) {
+        if (!inInput && !manager?.focusedTextFrame && !manager?.focusedNote && onOverrideAllMasterFrames) {
           e.preventDefault();
           onOverrideAllMasterFrames();
           return;
@@ -231,14 +233,14 @@ export const useEditorKeyboard = ({
           setZoomMode('auto');
         } else if (key === '1') {
           e.preventDefault();
-          setCustomZoom(100);
+          setCustomZoom(ZOOM_DEFAULT_PERCENT);
           setZoomMode('custom');
         }
       }
       if (e.key === 'Escape') {
         const manager = editManagerRef.current;
         if (manager) {
-          if (manager.focusedTextFrame && manager.selection) {
+          if ((manager.focusedTextFrame && manager.selection) || (manager.focusedNote && manager.focusedNote.selection)) {
             return;
           }
           if (manager.textEditMode) {
