@@ -334,12 +334,95 @@ describe('Long-Document UI components', () => {
     const nameInput = screen.getAllByRole('textbox')[0];
     if (!nameInput) throw new Error('name input missing');
     fireEvent.change(nameInput, { target: { value: '내 고정 형식' } });
-    const trigger = screen.getByRole('combobox');
+    const trigger = screen.getAllByRole('combobox')[0];
+    if (!trigger) throw new Error('combobox trigger missing');
     fireEvent.click(trigger);
     fireEvent.click(screen.getByRole('option', { name: '고정 텍스트' }));
     fireEvent.click(screen.getByRole('button', { name: '새 형식 저장' }));
     expect(upsertCrossReferenceFormat).toHaveBeenCalledTimes(1);
     const saved = upsertCrossReferenceFormat.mock.calls[0]?.[0] as { buildingBlocks: Array<{ type: string }> };
     expect(saved.buildingBlocks.some((b) => b.type === 'text')).toBe(true);
+  });
+
+  it('CrossRefFormatDialog assigns characterStyleName per building block on save', () => {
+    const upsertCrossReferenceFormat = vi.fn().mockReturnValue(true);
+    const editManager = { upsertCrossReferenceFormat } as unknown as EditManager;
+    render(
+      <EditManagerProvider editManager={editManager}>
+        <CrossRefFormatDialog
+          open
+          onOpenChange={() => {}}
+          pageData={{
+            width: 210,
+            height: 297,
+            columns: 1,
+            gap: 0,
+            paragraphStyle: {},
+            textStyle: {},
+            styles: [{ name: '강조', type: 'character' }],
+            pages: [],
+          }}
+        />
+      </EditManagerProvider>,
+    );
+
+    const nameInput = screen.getAllByRole('textbox')[0];
+    if (!nameInput) throw new Error('name input missing');
+    fireEvent.change(nameInput, { target: { value: '내 형식' } });
+
+    // comboboxes: index 0 = "블록 추가", index 1+ = 블록별 문자 스타일 선택기
+    const charStyleTrigger = screen.getAllByRole('combobox')[1];
+    if (!charStyleTrigger) throw new Error('char style trigger missing');
+    fireEvent.click(charStyleTrigger);
+    const option = screen.getByRole('option', { name: '강조' });
+    fireEvent.pointerDown(option);
+    fireEvent.click(option);
+
+    fireEvent.click(screen.getByRole('button', { name: '새 형식 저장' }));
+    expect(upsertCrossReferenceFormat).toHaveBeenCalledTimes(1);
+    const saved = upsertCrossReferenceFormat.mock.calls[0]?.[0] as {
+      buildingBlocks: Array<{ type: string; characterStyleName?: string }>;
+    };
+    expect(saved.buildingBlocks.some((b) => b.characterStyleName === '강조')).toBe(true);
+  });
+
+  it('CrossReferencesPane convert button calls convertCrossReferenceToText', () => {
+    const convertCrossReferenceToText = vi.fn().mockReturnValue(true);
+    const editManager = {
+      convertCrossReferenceToText,
+      deleteCrossReference: vi.fn(),
+      updateCrossReferences: vi.fn(),
+      focusedTextFrame: null,
+      focusedNote: null,
+    } as unknown as EditManager;
+
+    render(
+      <EditManagerProvider editManager={editManager}>
+        <CrossReferencesPane
+          pageData={{
+            width: 100,
+            height: 100,
+            columns: 1,
+            gap: 0,
+            paragraphStyle: {},
+            textStyle: {},
+            textAnchors: [{ id: 'ta-1', name: '도입부' }],
+            crossReferences: [
+              {
+                id: 'xr-1',
+                destinationType: 'textAnchor',
+                targetAnchorId: 'ta-1',
+                formatId: 'preset-full-para',
+                lastResolvedText: '도입부',
+              },
+            ],
+            pages: [],
+          }}
+        />
+      </EditManagerProvider>,
+    );
+
+    fireEvent.click(screen.getByTitle('일반 텍스트로 변환'));
+    expect(convertCrossReferenceToText).toHaveBeenCalledWith('xr-1');
   });
 });

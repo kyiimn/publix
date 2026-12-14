@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { Button } from '@publix/ui';
 import { evaluateCrossReference, type DocumentData, type DocumentEngine } from 'layout-element/react';
-import { AlertCircle, CheckCircle2, RefreshCw, Plus, Anchor, Trash2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, RefreshCw, Plus, Anchor, Trash2, Unlink } from 'lucide-react';
 import { useEditManagerContext } from '../../contexts';
 import { CrossRefInsertDialog } from '../dialog';
 
@@ -102,6 +102,15 @@ export const CrossReferencesPane: React.FC<CrossReferencesPaneProps> = ({ pageDa
                 {ev.status === 'unresolved' && (
                   <AlertCircle className="size-3.5 text-destructive" />
                 )}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="size-5 p-0 text-muted-foreground hover:text-primary"
+                  title="일반 텍스트로 변환"
+                  onClick={() => editManager?.convertCrossReferenceToText(xref.id)}
+                >
+                  <Unlink className="size-3" />
+                </Button>
                 <Button
                   size="sm"
                   variant="ghost"

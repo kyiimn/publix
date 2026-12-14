@@ -45,6 +45,8 @@ const BLOCK_LABEL_BY_TYPE = new Map<BlockType, string>(
   BLOCK_TYPES.map((b) => [b.value, b.label]),
 );
 
+const NONE_CHAR_STYLE_VALUE = '__none__';
+
 type DraftBlock = CrossReferenceBuildingBlock & { _key: string };
 
 const makeDefaultBlocks = (): DraftBlock[] => [
@@ -62,6 +64,17 @@ export const CrossRefFormatDialog: React.FC<CrossRefFormatDialogProps> = ({
 }) => {
   const editManager = useEditManagerContext();
   const formats = pageData?.crossReferenceFormats ?? DEFAULT_CROSS_REF_FORMATS;
+  const charStyles = React.useMemo(
+    () => (pageData?.styles ?? []).filter((s) => s.type === 'character').map((s) => s.name),
+    [pageData?.styles],
+  );
+  const charStyleItems = React.useMemo(
+    () => [
+      { value: NONE_CHAR_STYLE_VALUE, label: '없음(참조 기본)' },
+      ...charStyles.map((n) => ({ value: n, label: n })),
+    ],
+    [charStyles],
+  );
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [name, setName] = React.useState('새 사용자 형식');
   const [blocks, setBlocks] = React.useState<DraftBlock[]>(makeDefaultBlocks);
@@ -90,6 +103,19 @@ export const CrossRefFormatDialog: React.FC<CrossRefFormatDialogProps> = ({
           ? { _key, type: 'partialPara', delimiter: ':' }
           : { _key, type };
     setBlocks((prev) => [...prev, added]);
+  };
+
+  const updateBlockCharStyle = (key: string, styleName: string | null): void => {
+    setBlocks((prev) =>
+      prev.map((x) => {
+        if (x._key !== key) return x;
+        if (styleName === null) {
+          const { characterStyleName: _omit, ...rest } = x;
+          return rest as DraftBlock;
+        }
+        return { ...x, characterStyleName: styleName };
+      }),
+    );
   };
 
   const handleSaveFormat = (): void => {
@@ -216,6 +242,24 @@ export const CrossRefFormatDialog: React.FC<CrossRefFormatDialogProps> = ({
                       </label>
                     </div>
                   )}
+                  <Select
+                    value={b.characterStyleName ?? NONE_CHAR_STYLE_VALUE}
+                    items={charStyleItems}
+                    onValueChange={(v) =>
+                      updateBlockCharStyle(b._key, v && v !== NONE_CHAR_STYLE_VALUE ? v : null)
+                    }
+                  >
+                    <SelectTrigger className="w-32 text-[11px]">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {charStyleItems.map((it) => (
+                        <SelectItem key={it.value} value={it.value}>
+                          {it.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                   <Button
                     type="button"
                     size="sm"
