@@ -170,16 +170,16 @@ export const useEditorDialogHandlers = ({
    * @returns 반환값 없음 — 주입 결과는 selectionTextStyle 갱신으로 반영됨
    * @throws 발생시키지 않음 — EditManager 미연결 또는 빈 patch는 조기 반환
    */
-   const handlePopoverTextStyleChange = React.useCallback(
-     (partial: Partial<TextStyle>): void => {
-       const manager = editManagerRef.current;
-       if (!manager) return;
-       // pickDefined를 사용하지 않는다 — undefined 값은 '오버라이드 제거'를 의미하므로
-       // _applyTextFrameLevelStyle이 hasOwnProperty로 명시적 전달을 감지한다.
-       // pickDefined가 undefined 값을 제거하면 italic/underline/breakline/outline의
-       // 토글 해제가 동작하지 않는다.
-        if (Object.keys(partial as Record<string, unknown>).length < 1) return;
-        manager.applyTextStyle(partial);
+  const handlePopoverTextStyleChange = React.useCallback(
+    (partial: Partial<TextStyle>): void => {
+      const manager = editManagerRef.current;
+      if (!manager) return;
+      // pickDefined를 사용하지 않는다 — undefined 값은 '오버라이드 제거'를 의미하므로
+      // _applyTextFrameLevelStyle이 hasOwnProperty로 명시적 전달을 감지한다.
+      // pickDefined가 undefined 값을 제거하면 italic/underline/breakline/outline의
+      // 토글 해제가 동작하지 않는다.
+      if (Object.keys(partial).length < 1) return;
+      manager.applyTextStyle(partial);
       syncPageDataFromElement();
       pushSnapshot();
       const focusedStyle = manager.currentStyle;

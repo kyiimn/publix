@@ -399,4 +399,27 @@ describe("WebMcpBridge", () => {
       delete (document as Document & { modelContext?: unknown }).modelContext;
     }
   });
+
+  it("returns structured VALIDATION_ERROR instead of throwing ZodError on conditional op failure", async () => {
+    const { executor } = makeExecutor();
+    const tools = buildWebMcpTools({
+      executor,
+      features: resolveFeatures(DEFAULT_FEATURES),
+      isViewer: false,
+    });
+    const xrefTool = tools.find((t) => t.name === "layout.xref.insert");
+    expect(xrefTool).toBeDefined();
+    if (!xrefTool) return;
+
+    const result = await xrefTool.execute({
+      intent: "insert xref without targetAnchorId",
+      frameId: "tf-1",
+      offset: 0,
+      destinationType: "textAnchor",
+      formatId: "fmt-page",
+    });
+    expect(result.isError).toBe(true);
+    const payload = JSON.parse(result.content[0]?.text ?? "{}") as { code?: string };
+    expect(payload.code).toBe("VALIDATION_ERROR");
+  });
 });

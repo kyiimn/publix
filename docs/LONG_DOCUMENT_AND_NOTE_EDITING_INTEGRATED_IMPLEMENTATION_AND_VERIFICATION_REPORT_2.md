@@ -4583,7 +4583,7 @@ K0(방어막) → K1(조합 키: 본문 승격+각주 폐기) → K2(라우터: 
 | Part | 핵심 테스트·검증 파일 |
 |---|---|
 | I | `number-formatting.test.ts`, `run-map-tokens.test.ts`, `document-cleanup.test.ts`, `features.test.ts`, `panel-registry.test.ts`, `cross-ref-engine.test.ts`, `toc-engine.test.ts`, `index-engine.test.ts`, `note-numbering.test.ts`, `footnote-layout.test.ts`, `apps/pdf-gen/src/document-pdf/footnote-pdf.test.ts`, `long-doc-byte-identity.test.ts` |
-| II | `long-doc-remove.test.ts`, `layout-op.schema.test.ts`, `tool-catalog.test.ts`, `editor-commands.test.ts` |
+| II | `long-doc-remove.test.ts`, `layout-op.schema.test.ts`, `tool-catalog.test.ts`, `editor-commands.test.ts`, `editor-commands-deleted-ids.test.ts` |
 | III | `note-content-splice.test.ts`, `long-doc-ui.test.tsx` |
 | IV | `footnote-layout.test.ts`, `note-text-controller.test.ts`, `scripts/verify-note-edit.mjs`, `scripts/verify-note-caret-boundary-browser.mjs` |
 | V | `note-edit-manager.test.ts`, `note-text-controller.test.ts`, `long-doc-ui.test.tsx`, `note-edit-dialog-entry.integration.test.tsx`, `scripts/verify-note-edit.mjs`, `scripts/check-dist-stamp.mjs` |
@@ -4591,7 +4591,7 @@ K0(방어막) → K1(조합 키: 본문 승격+각주 폐기) → K2(라우터: 
 | VII | `note-area-numbering-element-path.test.ts`, `endnote-sync-typing.test.ts`, `note-numbering.test.ts`, `footnote-pdf.test.ts`, `note-edit-manager.test.ts`, `note-text-controller.test.ts`, `long-doc-edit-commands.test.ts`, `long-doc-remove.test.ts` |
 | VIII | `update-footnote-body.test.ts`, `core-purity.test.ts`, `surface-parity.test.ts`, `note-edit-manager.test.ts`, `note-text-controller.test.ts`, `scripts/verify-note-entry-browser.mjs`, `scripts/verify-engine-node.mjs`, `scripts/verify-note-edit.mjs`, `scripts/benchmark-note-typing.mjs`, `scripts/check-dist-stamp.mjs` |
 | IX | `note-text-controller.test.ts`, `note-content-splice.test.ts`, `footnote-layout.test.ts`, `find-replace-document.test.ts`, `find-highlight-overlay.test.ts`, `scripts/verify-note-edit.mjs`, `scripts/verify-note-caret-boundary-browser.mjs`, `scripts/verify-note-entry-browser.mjs` |
-| X | `text-input-session.test.ts`, `text-input-ownership.test.ts`, `key-policy.test.ts`, `key-router.test.ts`, `mouse-selection.test.ts`, `core-purity.test.ts`, `surface-parity.test.ts`, `note-text-controller.test.ts`, `text-edit-composition-cursor.test.ts`, `scripts/verify-note-ime-browser.mjs`, `scripts/verify-note-navigation-anchor.mjs`, `scripts/verify-note-caret-boundary-browser.mjs` |
+| X | `text-input-session.test.ts`, `text-input-ownership.test.ts`, `key-policy.test.ts`, `key-router.test.ts`, `mouse-selection.test.ts`, `core-purity.test.ts`, `surface-parity.test.ts`, `note-text-controller.test.ts`, `text-edit-composition-cursor.test.ts`, `text-edit-composition-ownership.test.ts`, `scripts/verify-ime.mjs`, `scripts/verify-note-ime-browser.mjs`, `scripts/verify-caret-parking.mjs`, `scripts/verify-interaction-parity.mjs`, `scripts/verify-text-click-focus.mjs`, `scripts/verify-pending-style.mjs`, `scripts/verify-thread-selection-browser.mjs`, `scripts/verify-threading.mjs`, `scripts/verify-note-entry-browser.mjs`, `scripts/verify-note-edit.mjs`, `scripts/verify-note-navigation-anchor.mjs`, `scripts/verify-note-caret-boundary-browser.mjs`, `scripts/verify-engine-node.mjs`, `scripts/benchmark-note-typing.mjs`, `scripts/check-dist-stamp.mjs` |
 
 ### B.2 재검증 시 확인할 구조적 금지 위반
 
@@ -4774,4 +4774,218 @@ K0(방어막) → K1(조합 키: 본문 승격+각주 폐기) → K2(라우터: 
 
 - `packages/layout-element`: `pnpm tsc --noEmit` **PASS**(0건) · `pnpm vitest run` **81파일 / 955테스트 PASS**(실패/스킵 0건) · `verify-engine-dom-free.mjs` **PASS** · `pnpm build` **PASS** · `check-dist-stamp.mjs` **PASS**(`c59a2f9a7a4b…`, 303파일).
 - 다운스트림(최신 `dist` 기준): `packages/dto` `tsc` 0 · **3파일/28 PASS** · `packages/layout-editor` `tsc` 0 · **76파일/757 PASS** · `apps/pdf-gen` `tsc` 0 · **22파일/99 PASS** · `apps/cts/layout` `tsc` 0 · **16파일/108 PASS**.
+
 - 미실행(도구 제약): `tsx` 미설치 및 샌드박스 Chromium 제한으로 `verify-engine-node.mjs`·`verify-note-*.mjs` 브라우저 CDP 스크립트는 본 환경에서 미실행.
+
+### E.6 독립 검증 및 보완 로그 (2026-12-14, 13차)
+
+> **기준선:** 루트 `822619d0` / `packages/layout-element` `2291263`. 2개 검증 전문 에이전트(`Layout-Element Deep Auditor`, `Host & Cross-Package Deep Auditor`)의 병렬 독립 감사 후 사용자 승인을 받아 `packages/layout-element`·`packages/layout-editor`·`apps/pdf-gen` 수정 및 `dist/` 재빌드까지 완료했다.
+
+| 구분 | 발견 사항 | 조치 내역 | 대상 파일 |
+|---|---|---|---|
+| Moderate | 커밋 `2291263`(`_flushMouseDragSelection` 동일 글자 내 미세 드래그 커서 보존)의 회귀 테스트 부재 | `surface-parity.test.ts`에 `body`/`note` 양 표면 미세 드래그(`focusOffset === anchor`) 시 선택 미생성·커서 유지 파리티 행 추가 | `packages/layout-element/src/edit/core/surface-parity.test.ts` |
+| Minor | `mapEndnoteBlocksFromStory`에서 다문단 미주 내부의 빈 연속 문단(`contPlain.length === 0`)이 건너뛰어져 소실됨 | 빈 연속 문단을 `"\n"`으로 보존하고 인접 문자열을 병합하도록 보완 + 회귀 테스트 추가 | `packages/layout-element/src/engine/endnote-sync.ts`, `endnote-sync-typing.test.ts` |
+| Minor | `packages/layout-element` 내 `console.warn`/`console.error` 직접 호출 (`RULES.md#logger`) | `createLogger` (`@/utils/logger`)로 교체 | `packages/layout-element/src/engine/bleed.ts`, `document-normalize.ts`, `document-engine.ts`, `utils/thread-relayout-coordinator.ts`, `edit/layout-edit-controller.ts`, `resource/color-registry.ts`, `font-loader.ts` |
+| Minor | `packages/layout-element` 편집/엔진 공유 모듈의 비확장 `interface` 및 내부 `function` 선언 (`RULES.md#code-standards`) | `StoryFrameSlot`·`EditManagerHost`·`ThreadtextFrameHit`를 `type`으로, `_textFrameCoverage`를 arrow function으로 전환 | `packages/layout-element/src/engine/thread-edit.ts`, `edit/edit-manager-host.ts`, `edit/thread-selection.ts` |
+| Minor | `TocDialog`에서 `<TocStyleDialog />`에 명시적 `undefined` prop 전달 (`RULES.md#code-standards`) | 조건부 스프레드 `{...(styleDialogMode === 'edit' && selectedStyle !== undefined && { initialStyle: selectedStyle })}`로 교체 | `packages/layout-editor/src/components/dialog/toc-dialog.tsx` |
+| Minor | `text-style-ribbon-group.tsx` 내부 `function` 선언 4건 및 `apps/pdf-gen/src/app.ts` `console.error` (`RULES.md`) | 4개 헬퍼를 arrow function으로 전환, `app.ts` CLI 오류 출력을 `logger.error`로 교체 | `packages/layout-editor/src/components/ribbon/text-style-ribbon-group.tsx`, `apps/pdf-gen/src/app.ts` |
+
+**최종 재검증 결과(13차 보완 후, `dist` 재빌드 반영):**
+
+- `packages/layout-element`: `pnpm tsc --noEmit` **PASS**(0건) · `pnpm vitest run` **81파일 / 957테스트 PASS**(실패/스킵 0건) · `verify-engine-dom-free.mjs` **PASS** · `pnpm build` **PASS** · `check-dist-stamp.mjs` **PASS**(`112f4726d19d…`, 303파일).
+- 다운스트림(최신 `dist` 기준): `packages/dto` `tsc` 0 · **3파일/28 PASS** · `packages/layout-editor` `tsc` 0 · **76파일/757 PASS** · `apps/pdf-gen` `tsc` 0 · **22파일/99 PASS** · `apps/cts/layout` `tsc` 0 · **16파일/108 PASS**.
+
+- 미실행(도구 제약): `tsx` 미설치 및 샌드박스 Chromium 제한으로 `verify-engine-node.mjs`·`verify-note-*.mjs` 브라우저 CDP 스크립트는 본 환경에서 미실행.
+
+### E.7 독립 검증 및 보완 로그 (2026-12-14, 14차)
+
+> **기준선:** 루트 `822619d0` + 13차 보완 작업 트리 / `packages/layout-element` `2291263` + 13차 보완 작업 트리. 2개 검증 전문 에이전트(`Layout-Element Verification Auditor`, `Host & Cross-Package Verification Auditor`)의 병렬 정밀 감사 후 사용자 승인을 받아 `packages/layout-element` 수정 및 `dist/` 재빌드까지 완료했다. 호스트·다운스트림 패키지(`dto`, `layout-editor`, `pdf-gen`, `cts/layout`)에서는 신규 결함이 발견되지 않았다(0건).
+
+| 구분 | 발견 사항 | 조치 내역 | 대상 파일 |
+|---|---|---|---|
+| Moderate | `NoteCompositionController.start()`가 `focused.selection`의 역방향(`start > end`)을 정규화·가드하지 않고 `deleteRangeFromRunMap`에 전달 | `selStart`/`selEnd` 정규화 및 `selStart < selEnd` 가드 추가 + 역방향 선택 IME `compositionstart` 회귀 테스트 추가 | `packages/layout-element/src/edit/note/note-composition.ts`, `note-text-controller.test.ts` |
+| Moderate | 엔진·편집·컴포넌트 계층에 `JSON.stringify` 기반 깊은 동등성 비교 잔존 | `areStructuredValuesEqual`(`@/engine/style-resolver`)로 전면 교체 | `packages/layout-element/src/engine/text-frame-engine.ts`, `frame-engine.ts`, `edit/text-edit-controller.ts`, `edit/edit-manager.ts`, `components/layout/frame.element.ts` |
+| Minor | `EditManager.setNoteBodyText`가 `spliceNoteContent`의 `null`(no-op) 확인 전에 `this._focusedNote`를 선행 변경 | `spliced !== null` 확인 후 `_focusedNote`를 갱신하도록 순서 정정, `_handleInput` 무변경 시 커서/bias 반영 분리 + 회귀 테스트 추가 | `packages/layout-element/src/edit/edit-manager.ts`, `note-text-controller.ts`, `note-text-controller.test.ts` |
+| Minor | `_handleEnter` / `_handleEnterKey`가 활성 선택 영역 내 부분 선택된 원자 토큰을 `deleteRangeFromRunMap`으로 확장하지 않음 | `normalizedSel !== null`일 때 `deleteRangeFromRunMap`으로 범위 확장 후 `\n` 치환하도록 양 컨트롤러 통일 + 회귀 테스트 추가 | `packages/layout-element/src/edit/note-text-controller.ts`, `text-edit-controller.ts`, `note-text-controller.test.ts` |
+| Minor | `packages/layout-element/src/` 내 비확장 `interface` 선언(`RULES.md#code-standards` `type-first`) | 비확장 `interface` 73건을 `type ... = { ... }`로 일괄 전환 | `packages/layout-element/src/` (`engine/types.ts`, `thread-relayout-coordinator.ts`, `layout-edit-controller.ts` 등) |
+| Minor | `packages/layout-element/src/` 내 호이스팅 불필요 내부 `function` 선언(`RULES.md#code-standards` `arrow-first`) | 내부 `function` 38건을 화살표 함수로 전환(호이스팅 필수 35건 제외) | `packages/layout-element/src/` (`page-engine.ts`, `cross-page-geometry.ts`, `canvas.element.ts`, `layout-edit-controller.ts` 등) |
+
+**최종 재검증 결과(14차 보완 후, `dist` 재빌드 반영):**
+
+- `packages/layout-element`: `pnpm tsc --noEmit` **PASS**(0건) · `pnpm vitest run` **81파일 / 960테스트 PASS**(실패/스킵 0건) · `verify-engine-dom-free.mjs` **PASS** · `pnpm build` **PASS** · `check-dist-stamp.mjs` **PASS**(`a6201771c029…`, 303파일).
+- 다운스트림(최신 `dist` 기준): `packages/dto` `tsc` 0 · **3파일/28 PASS** · `packages/layout-editor` `tsc` 0 · **76파일/757 PASS** · `apps/pdf-gen` `tsc` 0 · **22파일/99 PASS** · `apps/cts/layout` `tsc` 0 · **16파일/108 PASS**.
+
+### E.8 독립 검증 및 보완 로그 (2026-12-14, 15차)
+
+> **기준선:** 루트 `822619d0` + 14차 보완 작업 트리 / `packages/layout-element` `2291263` + 14차 보완 작업 트리. 2개 검증 전문 에이전트(`Layout-Element Deep Auditor`, `Host & Cross-Package Deep Auditor`)의 병렬 독립 감사 후 사용자 승인을 받아 `packages/layout-element`·`packages/layout-editor` 수정 및 `dist/` 재빌드까지 완료했다.
+
+| 구분 | 발견 사항 | 조치 내역 | 대상 파일 |
+|---|---|---|---|
+| Moderate | `NoteTextController._handleEnter`에서 선택 영역 치환 후 평문이 `prevPlain`과 동일한 경우(예: `"\n\n"`에서 `[0, 1]` 선택 후 Enter) `spliceNoteContent`의 `prevPlain === nextText` 조기 종료로 선택 해제·캐럿 이동·`nextStyleName` 적용이 누락됨 | `NoteContentSpliceOptions.replaceRange` 추가, `EditManager.setNoteBodyText`·`NoteTextController._handleEnter`에서 명시적 치환 범위 전달, `_applyNoteInlineStyle` 역방향 선택(`selection.start === selection.end`) 가드 보완 + 회귀 테스트 추가 | `packages/layout-element/src/edit/note-content-splice.ts`, `edit-manager.ts`, `note-text-controller.ts`, `note-text-controller.test.ts` |
+| Moderate | `use-editor-history.ts` `restoreSnapshot`에서 각주 편집 중 본문 텍스트 스냅샷(`snapshot.focusedTextFrameId` non-null)으로 Undo 시 `blurNote()` 누락 가능 및 `endnotes` 존재 확인 누락 | `snapshot.focusedTextFrameId !== null` 조건 추가 및 `footnotes`/`endnotes` 공통 존재 확인(`noteExistsInSnapshot`)으로 보완 | `packages/layout-editor/src/hooks/use-editor-history.ts` |
+| Minor | `NoteTextController.replaceRange`와 `NoteTextSurface.replaceRange` 간 `deleteRangeFromRunMap` 중복 실행 및 고아 토큰 정리(`_pruneOrphanedNoteTokens`)·역방향 범위(`start > end`) 정규화 비대칭 | `NoteTextSurface.replaceRangeResolved`에 정규화·런 경계 확장·고아 토큰 정리를 일원화하고 `NoteTextController.replaceRange`가 단일 경로로 위임 + 회귀 테스트 추가 | `packages/layout-element/src/edit/note/note-text-surface.ts`, `note-text-controller.ts`, `note-text-controller.test.ts` |
+| Minor | `queryNoteCurrentStyle`가 `selection.start < selection.end` 가드로 역방향 선택(`start > end`)을 collapsed로 처리 | `selection.start !== selection.end`로 수정 + 회귀 테스트 추가 | `packages/layout-element/src/edit/note/note-style-query.ts`, `note-text-controller.test.ts` |
+| Minor | `packages/layout-element` 내 비확장 `interface` 선언 4건 (`RULES.md#code-standards` `type-first`) | `StoryCommitRecord`, `StoryLayoutOptions`, `Slot`, `Row`를 `type` 선언으로 전환 | `packages/layout-element/src/engine/thread-engine.ts`, `components/layout/document.element.ts` |
+| Minor | `index-out-of-date` preflight 규칙의 `JSON.stringify` 기반 비교 | `areStructuredValuesEqual`(`layout-element/engine`) 구조적 동등성 비교로 교체 | `packages/layout-editor/src/lib/preflight/rules/index-out-of-date.rule.ts` |
+| Minor | `packages/layout-editor` 다이얼로그 내 내부 `function` 선언 (`RULES.md#code-standards` `arrow-first`) | `AttachApprovalDialog`, `ProposalApprovalDialog`, `sectionId`, `filterCategories`, `KeyToken`, `ShortcutRow`, `ShortcutColumn`을 `const` 화살표 함수로 전환 | `packages/layout-editor/src/components/dialog/agent-approval-dialogs.tsx`, `shortcut-help-dialog.tsx` |
+| Trivial | `PendingStyleState.emitStyleChangeIfChanged`의 `JSON.stringify` dedupe 비교 및 `DEFAULT_FRAME_SCHEDULER`의 `as unknown as number` 이중 단언 | `areStructuredValuesEqual` 기반 스냅샷 비교로 교체, 타이머 ID 맵 기반 `DEFAULT_FRAME_SCHEDULER`로 이중 단언 제거 | `packages/layout-element/src/edit/core/pending-style.ts`, `mouse-selection.ts` |
+
+**최종 재검증 결과(15차 보완 후, `dist` 재빌드 반영):**
+
+- `packages/layout-element`: `pnpm tsc --noEmit` **PASS**(0건) · `pnpm vitest run` **81파일 / 963테스트 PASS**(실패/스킵 0건) · `verify-engine-dom-free.mjs` **PASS** · `pnpm build` **PASS** · `check-dist-stamp.mjs` **PASS**(`a25046938542…`, 303파일).
+- 다운스트림(최신 `dist` 기준): `packages/dto` `tsc` 0 · **3파일/28 PASS** · `packages/layout-editor` `tsc` 0 · **76파일/757 PASS** · `apps/pdf-gen` `tsc` 0 · **22파일/99 PASS** · `apps/cts/layout` `tsc` 0 · **16파일/108 PASS**.
+
+### E.9 독립 검증 및 보완 로그 (2026-12-14, 16차)
+
+> **기준선:** 루트 `822619d0` + 15차 보완 작업 트리 / `packages/layout-element` `2291263` + 15차 보완 작업 트리. 2개 검증 전문 에이전트(`Layout-Element Verification Auditor`, `Host & Cross-Package Verification Auditor`)의 병렬 정밀 감사 및 `JSON.stringify` 비교 전수 조사 후 사용자 승인을 받아 `packages/layout-element`·`packages/layout-editor` 수정 및 `dist/` 재빌드까지 완료했다. Critical/Major 결함은 0건이었다.
+
+| 구분 | 발견 사항 | 조치 내역 | 대상 파일 |
+|---|---|---|---|
+| Moderate | `NoteTextController._handleInput`이 활성 선택 영역 위 타이핑 시 `replaceRange`를 전달하지 않아(S-MECH 비대칭) 동일 문자 반복 구간 선택 시 `spliceNoteContent` prefix/suffix diff가 선택 밖 인접 런을 침범할 수 있음 | `_handleInput`에서 `_normalizeNoteSelection`으로 이전 선택 범위를 추출해 `_commit` → `EditManager.setNoteBodyText`에 `{ replaceRange }`로 전달 + 회귀 테스트 추가 | `packages/layout-element/src/edit/note-text-controller.ts`, `note-text-controller.test.ts` |
+| Moderate | `NoteTextSurface.replaceRange`와 `replaceRangeResolved` 간 19줄 중복 구현 | 공통 `replaceRangeResolved` 헬퍼로 일원화하고 `replaceRange`가 위임하도록 정리 | `packages/layout-element/src/edit/note/note-text-surface.ts` |
+| Moderate | `packages/layout-editor` 프레임 스타일 유틸 및 `PageEngine.setMasterContext`의 `JSON.stringify` 기반 깊은 동등성 비교 잔존 | `areStructuredValuesEqual`(`layout-element/engine`) 구조적 동등성 비교로 전면 교체(`PageEngine` `_masterProjectedSig` 제거 포함) | `packages/layout-editor/src/components/util/layout-editor-utils.ts`, `packages/layout-editor/src/components/frame/use-frame-draft-state.ts`, `packages/layout-element/src/engine/page-engine.ts` |
+| Minor | `LayoutEditController`의 `lockup!.uid` non-null 단언(`!`) 사용 (`RULES.md#code-standards`) | `lockupUid` 지역 변수 null 가드로 교체 | `packages/layout-element/src/edit/layout-edit-controller.ts` |
+| Minor | `use-editor-history.ts`의 중복 `arePlainValuesEqual` 헬퍼 및 구식 `JSON.stringify` 언급 JSDoc 주석 | `areStructuredValuesEqual`(`layout-element/engine`) 재사용으로 대체 및 JSDoc 정정 | `packages/layout-editor/src/hooks/use-editor-history.ts` |
+
+**최종 재검증 결과(16차 보완 후, `dist` 재빌드 반영):**
+
+- `packages/layout-element`: `pnpm tsc --noEmit` **PASS**(0건) · `pnpm vitest run` **81파일 / 964테스트 PASS**(실패/스킵 0건) · `verify-engine-dom-free.mjs` **PASS** · `pnpm build` **PASS** · `check-dist-stamp.mjs` **PASS**(`4a6092c3e503…`, 303파일).
+- 다운스트림(최신 `dist` 기준): `packages/dto` `tsc` 0 · **3파일/28 PASS** · `packages/layout-editor` `tsc` 0 · **76파일/757 PASS** · `apps/pdf-gen` `tsc` 0 · **22파일/99 PASS** · `apps/cts/layout` `tsc` 0 · **16파일/108 PASS**.
+
+- 미실행(도구 제약): `tsx` 미설치 및 샌드박스 Chromium 제한(`SIGTRAP`)으로 `verify-note-edit.mjs`·`verify-hanging-punctuation.mjs`·`verify-note-navigation-anchor.mjs` 브라우저 CDP 스크립트는 본 환경에서 미실행.
+
+### E.10 독립 검증 및 보완 로그 (2026-12-14, 17차)
+
+> **기준선:** 루트 `822619d0` + 16차 보완 작업 트리 / `packages/layout-element` `2291263` + 16차 보완 작업 트리. 2개 검증 전문 에이전트(`Layout-Element Verification Auditor`, `Host & Cross-Package Verification Auditor`)의 병렬 정밀 감사 후 사용자 승인을 받아 `packages/layout-element`·`packages/layout-editor` 수정 및 `dist/` 재빌드까지 완료했다.
+
+| 구분 | 발견 사항 | 조치 내역 | 대상 파일 |
+|---|---|---|---|
+| Major | `measureFootnoteWithEngine`의 `hangingIndent` 2패스 `hangParagraphs` 생성 시 블록별 `styleName`, `textStyle`, 기타 `paragraphStyle` 오버라이드가 유실됨 | `params.note.paragraphs?.[blockIndex]`와 기존 `paragraphStyle`을 스프레드로 보존하고 `leftIndent`·`firstLineIndent`만 갱신 + 회귀 테스트 추가 | `packages/layout-element/src/engine/footnote-layout.ts`, `footnote-layout.test.ts` |
+| Moderate | `TextEditController._onCompositionCancel`이 선택 삭제 후 변형된 `_runMap` + 평문 스냅샷으로 `plainToInline` 복원을 수행해 선택 구간 내 인라인 런/원자 토큰이 유실됨(S-MECH 비대칭) | `_onCompositionStart`에서 선택 삭제 전 `_compositionBeforeInlineContent = model.textContent` 스냅샷 저장 및 `_onCompositionCancel`에서 원복 + `_runMap` 재계산 + 회귀 테스트 추가 | `packages/layout-element/src/edit/text-edit-controller.ts`, `text-edit-composition-cursor.test.ts` |
+| Minor | `paragraph-hash.ts` 내 호이스팅 불필요 `export function` 선언 2건 (`RULES.md#code-standards` `arrow-first`) | `textContentSegs`, `computePrefixHashKey`를 `export const` 화살표 함수로 전환 | `packages/layout-element/src/engine/paragraph-hash.ts` |
+| Minor | `document-engine.ts` 내 느슨한 동등성 비교 `cellFrame == null` | 엄격 비교(`cellFrame === undefined \|\| cellFrame === null`)로 교체 | `packages/layout-element/src/engine/document-engine.ts` |
+| Minor | `CrossReferencesPane`, `IndexPane`의 `hasFocusedTextFrame`에 `!editManager?.focusedNote` 가드 누락 | 양 패널에 `&& !editManager?.focusedNote` 추가(`LongDocRibbonGroup`과 일관성 확보) | `packages/layout-editor/src/components/pane/cross-references-pane.tsx`, `index-pane.tsx` |
+| Minor | `EditorRibbon`에서 `onFindReplace`, `alignActions`에 명시적 `undefined` 전달 (`RULES.md#code-standards` `exactOptionalPropertyTypes`) | 조건부 스프레드(`{...(cond && { prop })}`)로 교체 | `packages/layout-editor/src/components/toolbar/editor-ribbon.tsx` |
+| Minor | `use-editor-history.ts`의 `EditingFocus` 불필요 타입 단언(`as { bias?: "start" \| "end" }`) | `editingFocus.bias` 직접 접근으로 정리 | `packages/layout-editor/src/hooks/use-editor-history.ts` |
+
+**최종 재검증 결과(17차 보완 후, `dist` 재빌드 반영):**
+
+- `packages/layout-element`: `pnpm tsc --noEmit` **PASS**(0건) · `pnpm vitest run` **81파일 / 966테스트 PASS**(실패/스킵 0건) · `verify-engine-dom-free.mjs` **PASS** · `pnpm build` **PASS** · `check-dist-stamp.mjs` **PASS**(`525309fd832c…`, 303파일).
+- 다운스트림(최신 `dist` 기준): `packages/dto` `tsc` 0 · **3파일/28 PASS** · `packages/layout-editor` `tsc` 0 · **76파일/757 PASS** · `apps/pdf-gen` `tsc` 0 · **22파일/99 PASS** · `apps/cts/layout` `tsc` 0 · **16파일/108 PASS**.
+
+### E.11 독립 검증 및 보완 로그 (2026-12-14, 18차)
+
+> **기준선:** 루트 `822619d0` + 17차 보완 작업 트리 / `packages/layout-element` `2291263` + 17차 보완 작업 트리. 2개 검증 전문 에이전트(`Layout-Element Verification Specialist`, `Host & Cross-Package Verification Specialist`)의 병렬 정밀 감사 후 사용자 승인을 받아 `packages/layout-element`·`packages/dto`·`packages/layout-editor`·`apps/pdf-gen`·`apps/cts/layout` 수정 및 `dist/` 재빌드까지 완료했다. Critical 결함은 0건이었다.
+
+| 구분 | 발견 사항 | 조치 내역 | 대상 파일 |
+|---|---|---|---|
+| Major | `TextEditController` `_onMouseDown(shiftKey)`·`_extendSelection`이 역방향 `SelectionRange`를 `.normalized()` 없이 전달하고 `mouseup` 후 `this._selectionAnchor(null)`을 넘겨 역방향 드래그 후 `Shift+Arrow`/`Shift+Click` 시 앵커가 붕괴·반전됨(S-MECH 비대칭) | `sel.normalized()` 및 `this._selectionAnchor ?? offset` 적용, `_onMouseDown(shiftKey)` 이중 앵커 계산 제거 + `surface-parity.test.ts` 역방향 선택 파리티 행 추가 | `packages/layout-element/src/edit/text-edit-controller.ts`, `surface-parity.test.ts` |
+| Moderate | `routeNoteBandMouseDown`에 `ev.button !== 0` 가드 누락(우클릭·휠 클릭 시 각주 포커스·드래그/클릭 이벤트 발생, S-MECH 비대칭) | 진입부에 `if (ev.button !== 0) return false;` 추가 + `surface-parity.test.ts` 우클릭 가드 행 추가 | `packages/layout-element/src/utils/note-band-routing.ts`, `surface-parity.test.ts` |
+| Moderate | `TextEditController._onMouseDown(shiftKey)`에서 선택 생성 시 `selectionStart`/`selectionEnd` 이벤트 미발행(S-MECH 비대칭) | `selection !== null`일 때 `_notifySelectionStart`/`_notifySelectionEnd` 호출 추가 + `surface-parity.test.ts` 검증 추가 | `packages/layout-element/src/edit/text-edit-controller.ts`, `surface-parity.test.ts` |
+| Moderate | `editor-commands.ts` 장문 삭제 연산 7종(`anchorRemove`, `xrefRemove`, `footnoteRemove`, `endnoteRemove`, `indexRemoveMarker`, `tocDeleteStyle`, `xrefDeleteFormat`)에서 `ApplyResult.deletedIds` 미기록 | 각 삭제 성공 분기에 `deletedIds.push(...)` 추가 | `packages/layout-editor/src/lib/editor-commands.ts` |
+| Moderate(확인) | `text-style-ribbon-group.tsx` `buildPartialTextStyle`/`buildPartialParagraphStyle`의 `undefined` 대입 | 스타일 오버라이드 해제(`null` 전달 시 `field in partial` 키 존재 필요)용 의도적 센티넬임을 확인하여 유지 | `packages/layout-editor/src/components/ribbon/text-style-ribbon-group.tsx` |
+| Minor | `packages/layout-element` 내 느슨한 `!= null`/`== null` 비교 잔존 (`RULES.md#code-standards`) | 엄격 비교(`!== undefined && !== null` / `=== undefined \|\| === null`)로 교체 | `packages/layout-element/src/edit/edit-manager.ts`, `engine/page-engine.ts`, `engine/frame-engine.ts` |
+| Minor | `packages/layout-element` `src/edit/` 내 `!` non-null 단언 잔존 (`RULES.md#code-standards`) | 명시적 `undefined` 가드로 교체 | `packages/layout-element/src/edit/table-structure-plan.ts`, `frame-geometry-strategy.ts` |
+| Minor | `NotePointerController.detach()`에서 `_wasDragged`·`_handledDoubleClickInClick` 미초기화 | `detach()`에서 두 플래그를 `false`로 초기화 | `packages/layout-element/src/edit/note/note-pointer.ts` |
+| Minor | `layout-editor`·`cts/layout` 내 비확장 `interface` 및 비호이스팅 `function` 선언 (`RULES.md#code-standards`) | `EditManagerProviderProps`, `ColumnSettingPanelProps`, `ShortcutEntry`, `ShortcutCategory`, `LockState`를 `type`으로, `LayoutEditor` `forwardRef` 콜백·`closeEndpoint`·`openEndpoint`·`sendClose`를 화살표 함수로 전환 | `packages/layout-editor/src/contexts/edit-manager-context.tsx`, `column-setting-panel.tsx`, `editor-shortcut-data.ts`, `layout-editor.tsx`, `apps/cts/layout/src/lib/layout-lock.ts` |
+| Minor | `apps/pdf-gen` `CMYK_PLATES[0]!` non-null 단언 (`RULES.md#code-standards`) | `firstCmykPlate !== undefined` 명시적 가드로 교체 | `apps/pdf-gen/src/tiff/tiff.ts`, `tiff2.ts` |
+| Trivial | `packages/layout-element` 옵셔널 필드/변수 `= undefined` 대입 및 `dto`/`layout-editor` JSDoc `console.log` 표기 | `delete`/`...()` 조건부 스프레드/초기화 제거 및 JSDoc `logger.log` 정정 | `packages/layout-element/src/edit/layout-edit-controller.ts`, `note-text-controller.ts`, `pending-style.ts`, `note-composition.ts`, `packages/dto/src/agent/layout-session.schema.ts`, `packages/layout-editor/src/components/pane/frame-tree-model.ts` |
+
+**최종 재검증 결과(18차 보완 후, `dist` 재빌드 반영):**
+
+- `packages/layout-element`: `pnpm tsc --noEmit` **PASS**(0건) · `pnpm vitest run` **81파일 / 968테스트 PASS**(실패/스킵 0건) · `verify-engine-dom-free.mjs` **PASS** · `pnpm build` **PASS** · `check-dist-stamp.mjs` **PASS**(`43d1280a1efd…`, 303파일).
+- 다운스트림(최신 `dist` 기준): `packages/dto` `tsc` 0 · **3파일/28 PASS** · `packages/layout-editor` `tsc` 0 · **76파일/757 PASS** · `apps/pdf-gen` `tsc` 0 · **22파일/99 PASS** · `apps/cts/layout` `tsc` 0 · **16파일/108 PASS**.
+- 미실행(도구 제약): `tsx`·`vite-node` 미설치로 `verify-engine-node.mjs`·`verify-note-edit.mjs`는 본 환경에서 미실행.
+
+### E.12 독립 검증 및 보완 로그 (2026-12-14, 19차)
+
+> **범위:** 통합 계획의 현행 기준(Part X·Appendix B)과 장문/각주 핵심 경로를 현재 작업 트리에서 다시 대조했다. `layout-element` 엔진·공유 편집 코어, `layout-editor` 문서 상태/undo/장문 op, DTO 보상 op, PDF 추출/출력 경로를 소스·테스트로 확인하고, 본문·각주 IME 브라우저 코퍼스를 실제 Chromium에서 실행했다. 기존 E.11의 결과는 과거 기록으로 보존하며 아래는 이번 실행 결과다.
+
+| 구분 | 발견 사항 | 조치 내역 | 근거 |
+|---|---|---|---|
+| Moderate | E.11에서 장문 삭제 op 7종의 `ApplyResult.deletedIds` 누락을 고쳤으나, 당시 테스트는 레지스트리/토큰 삭제만 확인하고 반환 ID를 검증하지 않았다. 이 필드가 빠져도 기존 회귀 테스트가 통과할 수 있었다. | 새 `editor-commands-deleted-ids.test.ts`에서 실제 `applyLayoutOps`로 `anchor.remove`, `xref.remove`, `footnote.remove`, `endnote.remove`, `index.removeMarker`, `toc.deleteStyle`, `xref.deleteFormat`을 실행하고 batch 순서의 정확한 ID 목록을 단언한다. | `packages/layout-editor/src/lib/editor-commands-deleted-ids.test.ts` |
+| Minor | 인라인 런 조합 취소 회귀 테스트가 rich-content 배열을 string fixture 인자로 넘기기 위해 `as unknown as string`을 사용했다. 타입이 입력 자료의 실제 모양과 달랐다. | 조합 fixture를 공유 test-only 모듈로 분리해 입력을 `string | (string | TextInlineData)[]`로 선언했다. 본문 커서 테스트와 세션 소유권 테스트를 각각 파일로 나누고, rich-run 취소 단언을 별도 소유권 테스트에 유지했다. 파일별 pure LOC는 cursor 87, ownership 86, fixture 150이다. | `packages/layout-element/src/edit/text-edit-composition.test-fixture.ts`, `text-edit-composition-cursor.test.ts`, `text-edit-composition-ownership.test.ts` |
+| Minor | Appendix B.1 Part II/X 표에 E.11 삭제 ID 계약과 Part X의 본문 회귀 코퍼스가 빠져 있어 재검증 체크리스트가 구속력 있는 AC 목록보다 좁았다. | 장문 삭제 ID 테스트와 AC-BODY-1/2·AC-ALL-3의 현재 스크립트들을 B.1 표에 추가했다. | Appendix B.1, Part X §6.3/§6.5 |
+| Minor (문서 정합) | Part X §14.4·§14.7의 당시 코퍼스 수치 44와 현재 코퍼스 52가 문서에서 혼재한다. | §0.4 원문 보존 원칙에 따라 당시 결과 수치는 고치지 않았다. 현행 수치는 Appendix B.1/B.3 및 E.2의 44→52 기록과 이번 실행 결과 52항목을 기준으로 읽는다. | Part X §14.4·§14.7, Appendix B, Appendix E.2/E.12 |
+
+**검증 및 검출력**
+
+- 의도적 변이 검증에서 `endnote.remove`의 ID 기록을 제거/누락하면 새 계약 테스트가 `deletedIds`의 endnote ID 누락으로 실패했다. 변이를 복원하는 중 감사자의 첫 복원 패치가 해당 ID 기록을 `xref.updateAll` 분기에 잘못 놓아 타입 오류와 같은 단언 실패가 발생했다. 이를 `endnote.remove` 성공 분기로 바로잡은 뒤 전체 `layout-editor` 타입 검사·테스트가 통과했다. 이 일시 오류는 현재 작업 트리에 남아 있지 않다.
+- 최종 타입 검사 및 전체 Vitest: `layout-element` **82파일/968 테스트 PASS**, `layout-editor` **77파일/758 테스트 PASS**, `dto` **3파일/28 테스트 PASS**, `pdf-gen` **22파일/99 테스트 PASS**, `cts/layout` **16파일/108 테스트 PASS**. 각 패키지 `pnpm tsc --noEmit` 오류 0건.
+- 브라우저 코퍼스(Chromium, 실제 Vite 개발 surface): `verify-note-ime-browser.mjs` **25/25**, `verify-note-navigation-anchor.mjs` **52/52**, `verify-note-caret-boundary-browser.mjs` **14/14**, `verify-note-entry-browser.mjs` **11/11** ALL PASS. IME 표본은 둘째 줄 오프셋 6에서 `하나다`를 확정해 본문 `첫째줄\n둘째하나다줄\n셋째줄`, note offset 9, textarea selection `[9,9]`가 일치했다.
+- 수동 surface 기록: seeded `LayoutDocumentElement` 각주 편집 상태의 캡처는 `.playwright-mcp/long-doc-note-editing-fixture.png`, CDP IME 입력 후 캡처는 `.playwright-mcp/long-doc-note-editing-ime-after.png`다. 캡처 전후 테스트 데이터는 임시 브라우저 문서에만 기록했다.
+- `node scripts/verify-engine-dom-free.mjs` **PASS**. `node scripts/check-dist-stamp.mjs` **PASS** — `43d1280a1efd…`, 303파일. `git diff --check` 및 layout-element 하위 저장소 diff 검사도 **PASS**.
+- `packages/layout-element` `pnpm build`는 실행하지 않았다(루트 `AGENTS.md`의 명시적 승인 조건). 기존 dist stamp가 현재 엔진 소스와 일치한다.
+
+**미실행 및 관찰된 비차단 출력**
+
+- `verify-engine-node.mjs`와 `verify-note-edit.mjs`는 실행하지 못했다. 환경에 `tsx`와 `vite-node`가 없고, Node 26 직접 실행은 TS alias/extensionless import에서 실패했다. Bun 기반 `check-test-junk.ts`도 Bun 미설치로 실행하지 못했다. `verify-engine-dom-free.mjs`와 전체 엔진 Vitest는 통과했으나 이 두 개의 명령별 검증을 대체한다고 간주하지 않는다.
+- `layout-editor` jsdom 테스트에서 `canvas-ruler.tsx:78`의 Canvas `getContext` 미구현 로그와 장문 fixture의 note-numbering 진단 로그가 출력됐지만 전체 테스트는 통과했다. 로컬 benchmark 페이지 콘솔의 favicon 404도 관찰했으며, 편집 동작과 무관하다.
+
+**현재 판정:** 소스 대조와 실행한 전체 패키지/브라우저 코퍼스에서 엔진 우선·본문/각주 공유 세션·각주 본문 단일 기록 경로·화면/인쇄 엔진 경로를 위반하는 미해결 구현 결함은 확인하지 못했다. 다만 위의 `verify-engine-node`, `verify-note-edit`, test-junk 실행 공백은 남겨 두며 이를 실행 완료로 표현하지 않는다.
+
+### E.13 독립 검증 및 보완 로그 (2026-12-14, 20차)
+
+> **범위:** 2개 검증 전문 에이전트(`Layout-Element Verification Specialist`, `Host & Cross-Package Verification Specialist`)의 병렬 독립 감사 후 사용자 승인을 받아 `packages/layout-element`·`packages/layout-editor`·`apps/cts/layout` 수정 및 `packages/layout-element/dist/` 재빌드까지 완료했다. Critical/Major 결함은 0건이었다.
+
+| 구분 | 발견 사항 | 조치 내역 | 대상 파일 |
+|---|---|---|---|
+| Moderate(유지 확인) | `use-editor-history.ts` `restoreSnapshot`의 조건부 `blurNote()` | 각주 편집 중 `Ctrl+Z` 실행 시 세션 유지 계약(E.5)을 보존하기 위한 의도적 조건임을 회귀 테스트(`layout-editor-note-undo.integration.test.tsx`)로 재확인하여 유지 | `packages/layout-editor/src/hooks/use-editor-history.ts` |
+| Moderate | `endnote.remove`, `endnote.setContent`, `note.convert`가 미주 스토리 프레임(`role === 'endnote'`, `focusedTextFrameId`) 편집 중 가드 누락 | `isFocusedInEndnoteStory` 헬퍼 추가 및 3개 op 사전 검사에서 `ErrorCode.TEXT_FOCUSED` 차단 + 회귀 테스트 추가 | `packages/layout-editor/src/lib/editor-commands.ts`, `editor-commands.test.ts` |
+| Minor | `NoteTextController` IME 조합 밑줄 색상에서 `underlineColor` 우선 fallback 누락(S-MECH 비대칭) | `style.underlineColor ?? style.color ?? ""` 순으로 통일 + 회귀 테스트 추가 | `packages/layout-element/src/edit/note-text-controller.ts`, `note-text-controller.test.ts` |
+| Minor | `packages/layout-element` 엔진/런맵 내 호이스팅 불필요 내부 `function` 선언(`RULES.md#code-standards` `arrow-first`) | `page-engine.ts`·`auto-thread-splitter.ts`·`cross-page-geometry.ts`·`run-map.ts` 내부 헬퍼를 `const` 화살표 함수로 전환 | `packages/layout-element/src/engine/page-engine.ts`, `auto-thread-splitter.ts`, `cross-page-geometry.ts`, `edit/run-map.ts` |
+| Minor | `KinsokuRibbonGroup` 동적 텍스트 변수 삽입의 `!noteFocused` 게이팅 누락 | `EditorRibbon`에서 `isTextEditing={isTextEditing && !noteFocused}` 전달 | `packages/layout-editor/src/components/toolbar/editor-ribbon.tsx` |
+| Minor | `packages/layout-editor` 내 `!` non-null 단언, 느슨한 `!= null` 비교, 옵셔널 `\| undefined` 표기 잔존(`RULES.md#code-standards`) | 명시적 null/undefined 가드, 엄격 비교(`!== undefined` / `!== null`), 옵셔널 `basedOn?: string`·`selectedFrameContentType` 정리 | `packages/layout-editor/src/components/toolbar/editor-ribbon.tsx`, `text-style-ribbon-group.tsx`, `layout-editor.tsx`, `layout-editor-utils.ts` |
+| Minor | `packages/layout-editor`·`apps/cts/layout` 내 `export function` 선언(`RULES.md#code-standards` `arrow-first`) | `ColumnSettingPanel`, `AgentApprovalDialogs`, `ShortcutHelpDialog`, `EditManagerProvider`, `useEditManagerContext`, `layout-lock.ts` 6개 함수를 `const` 화살표 함수로 전환 | `packages/layout-editor/src/components/frame/column-setting-panel.tsx`, `agent-approval-dialogs.tsx`, `shortcut-help-dialog.tsx`, `edit-manager-context.tsx`, `apps/cts/layout/src/lib/layout-lock.ts` |
+| Trivial | `composition-underline.ts` 로컬 상수 및 통합 테스트 헬퍼 중복 | `COMPOSITION_UNDERLINE_OPACITY`·`COMPOSITION_UNDERLINE_HEIGHT_PX`를 `defaults.ts`로 이관, 통합 테스트 공통 헬퍼를 `note-edit-integration.test-helper.tsx`로 추출 | `packages/layout-element/src/constants/defaults.ts`, `edit/note/composition-underline.ts`, `packages/layout-editor/src/components/note-edit-integration.test-helper.tsx`, `layout-editor-note-undo.integration.test.tsx`, `note-edit-dialog-entry.integration.test.tsx` |
+
+**최종 재검증 결과(20차 보완 후, `dist` 재빌드 반영):**
+
+- `packages/layout-element`: `pnpm tsc --noEmit` **PASS**(0건) · `pnpm vitest run` **82파일 / 969테스트 PASS**(실패/스킵 0건) · `verify-engine-dom-free.mjs` **PASS** · `pnpm build` **PASS** · `check-dist-stamp.mjs` **PASS**(`c265f392cb77…`, 305파일).
+- 다운스트림(최신 `dist` 기준): `packages/dto` `tsc` 0 · **3파일/28 PASS** · `packages/layout-editor` `tsc` 0 · **77파일/758 PASS** · `apps/pdf-gen` `tsc` 0 · **22파일/99 PASS** · `apps/cts/layout` `tsc` 0 · **16파일/108 PASS**.
+
+### E.13 재검증 보완 로그 (2026-12-14, 20차)
+
+> E.12 이후 이전 gate review가 현재 트리에서 Part X의 본문 회귀 코퍼스·엔진 Node 검사·각주 Node 경로·타이핑 성능 기준이 미검증이라고 판정했다. 이 차수는 그 항목들을 저장소의 Vite SSR 모듈 로더와 실제 Chromium 브라우저로 실행하고, 검증 스크립트의 두 번째 프레임 클릭이 `SKIP`되던 빈 fixture를 보완했다.
+
+| 구분 | 발견 사항 | 조치 내역 | 근거 |
+|---|---|---|---|
+| Moderate | Part X가 요구하는 `verify-text-click-focus.mjs`의 두 번째 문단 포커스 이관 사례가 fixture에 textFrame이 하나뿐이라 실행되지 않고 `SKIP`으로 끝남 | `LayoutPageElement.appendChildData()`로 두 번째 실제 프레임을 추가하고, 공통 visible-point helper로 좌표를 구해 CDP 신뢰 클릭을 수행한다. `waitForFunction`으로 새 프레임 포커스·이전 프레임 해제·새 `text-focused` 속성을 각각 단언한다. 검증 명령 수를 README에 8개로 기록 | `packages/layout-element/scripts/verify-text-click-focus.mjs`, `scripts/README.md` |
+
+**현재 트리 검증 결과**
+
+- Part X 본문 회귀 브라우저 코퍼스: `verify-ime.mjs` **25/25**, `verify-caret-parking.mjs` **62/62**, `verify-interaction-parity.mjs` **21/21**, `verify-text-click-focus.mjs` **8/8 (SKIP 없음)**, `verify-pending-style.mjs` **31/31**, `verify-thread-selection-browser.mjs` **21/21**. Node 엔진/각주 코퍼스는 Vite SSR 모듈 로더로 실행해 `verify-engine-node.mjs` **36/36**, `verify-note-edit.mjs` **21/21**을 통과했다.
+- `benchmark-note-typing.mjs` **PASS**: 측정 p50은 단일 페이지 0.189ms, 8페이지·무관 스토리 0.096ms, 32페이지 0.083ms, 이월 체인 2프레임 0.010ms, 4프레임 0.009ms였다. 계획의 1.5× 문서 규모 기준을 만족한다.
+- E.12에 기록한 각주 코퍼스(`verify-note-ime-browser` 25, `verify-note-navigation-anchor` 52, `verify-note-caret-boundary-browser` 14, `verify-note-entry-browser` 11), 전체 패키지 타입 검사/Vitest, 엔진 DOM-free 검사와 dist stamp 결과는 변경 없이 유효하다.
+- 첫 gate review의 미실행 판정에 대응해 위 스크립트를 실행했다. fresh gate review는 이 결과와 E.13 스크립트 보완을 기준으로 별도로 수행한다.
+
+**남은 도구 한계:** Bun 기반 `check-test-junk.ts`는 Bun이 설치되지 않아 실행하지 못했다. 새 테스트는 전체 Vitest와 타입 검사, mutation 검출력 확인을 통과했으며, test-junk 스크립트 실행 여부를 통과로 기록하지 않는다. `pnpm build`는 승인 조건 때문에 실행하지 않았다. 기존 303파일 dist stamp는 `43d1280a1efd…`로 현재 엔진 소스와 일치한다.
+
+### E.14 공유 작업 트리의 note editor 통합 테스트 정리 확인 (2026-12-14)
+
+> E.13 이후 공유 작업 트리에 `layout-editor-note-undo.integration.test.tsx`와 `note-edit-dialog-entry.integration.test.tsx`의 반복 fixture를 `note-edit-integration.test-helper.tsx`로 모으는 변경이 추가된 것을 확인했다. 이 audit는 해당 세 파일을 편집하지 않았으며, 사용자/다른 작업자의 변경으로 보존했다.
+
+- 현재 helper는 두 integration test가 함께 사용하는 실 `LayoutEditor` 문서 fixture, 리소스 stub, `EditManager` 대기를 한곳에 둔다. 새 source/API seam은 추가하지 않는다.
+- 현재 트리에서 두 관련 테스트를 재실행: **2파일 / 6테스트 PASS**; `packages/layout-editor` `pnpm tsc --noEmit` **PASS**.
+- `layout-editor` 전체 suite **77파일/758테스트**는 해당 helper 이동 전 수행됐다. 이 후속 변경은 test-only fixture 이동이지만, 이 변경 후 전체 suite 재실행은 하지 않았다. 이 항목은 targeted tests와 typecheck로만 현재 확인했다.
+
+### E.15 독립 검증 및 보완 로그 (2026-12-14, 21차)
+
+> **범위:** 2개 검증 전문 에이전트(`Layout-Element Verification Auditor`, `Host & Cross-Package Verification Auditor`)의 병렬 정밀 감사 후 사용자 승인을 받아 `packages/layout-element`·`packages/dto`·`packages/layout-editor`·`apps/pdf-gen`·`apps/cts/layout` 수정 및 `packages/layout-element/dist/` 재빌드까지 완료했다.
+
+| 구분 | 발견 사항 | 조치 내역 | 대상 파일 |
+|---|---|---|---|
+| Critical | `TextEditController._onCompositionCancel`/`_onCompositionEnd`가 조합 정리 중 `_finalizeInputOnBlur(false)`를 오호출해 `textChange`/`cursorMove` 중복 발행 및 diff 전 `textarea.value` 덮어쓰기 위험 | `_finalizeInputOnBlur(false)` 제거, `_commitScheduler.cancel()` 선행 및 `normalizeNow()`·단일 `flush()` 순서 정정 + 회귀 테스트 추가 | `packages/layout-element/src/edit/text-edit-controller.ts`, `text-edit-composition-ownership.test.ts` |
+| Major | 다단 각주(`spanFootnotesAcrossColumns: false`) 수직 내비게이션(`ArrowUp`/`ArrowDown`) 시 동일 엔진 라인이 단 수만큼 중복 수집됨 | `computeVerticalNoteOffset`에서 엔진별 1회만 열거하도록 `seenEngines` 중복 제거 + 회귀 테스트 추가 | `packages/layout-element/src/edit/note/note-navigation.ts`, `note-text-controller.test.ts` |
+| Major | `compositionstart` 시점에 `pruneOrphanedLongDocEntries()` 조기 실행으로 `compositioncancel` 시 복원된 원자 토큰의 레지스트리 엔트리 소실 | 본문·각주 모두 `_compositionPendingPrune`/`_pendingPrune`으로 지연하고 `compositionend`/finalize에서만 정리(취소 시 폐기) + 회귀 테스트 수정·추가 | `packages/layout-element/src/edit/text-edit-controller.ts`, `note-composition.ts`, `note-text-controller.test.ts` |
+| Major | `TextStyleInspectorPane`·`ParagraphSpacingSection`·`TextStyleRibbonGroup`에 `noteFocused` 게이팅 누락(목록·`nextStyle`·`verticalAlign` 비활성화 누락) | `noteFocused` 및 `verticalAlignDisabled` prop 배선으로 각주 편집 중 비지원 UI 비활성화 | `packages/layout-editor/src/components/pane/text-style-inspector-pane.tsx`, `layout-editor.tsx`, `paragraph-spacing-section.tsx`, `text-style-ribbon-group.tsx` |
+| Major | WebMCP `executeCatalogSpec`가 `layout.xref.insert`·`layout.index.addMarker` 조건부 검증 실패 시 `ZodError` 미처리 예외 발생 | `buildOpFromCatalogInput`을 `try/catch`로 감싸 `ErrorCode.VALIDATION_ERROR` 반환 + 회귀 테스트 추가 | `packages/layout-editor/src/lib/web-mcp-bridge.ts`, `web-mcp-bridge.test.ts` |
+| Major | `CrossRefFormatDialog`의 `<Select value="text">` 하드코딩으로 `'고정 텍스트'` 블록 추가 불가 | `value={null}` + `placeholder="블록 추가"`로 변경 및 회귀 테스트 추가 | `packages/layout-editor/src/components/dialog/cross-ref-format-dialog.tsx`, `long-doc-ui.test.tsx` |
+| Moderate | 본문/각주 역방향 선택(`start > end`) 가드·`Shift+Click` 이벤트 이중 발행·`restoreEditingFocus` 스타일/프레임 선택 순서·`NoteTextController` 커밋 실패 무시·`updateEndnoteContent` 빈 `paragraphs: []` 저장·`TableStoryEngine` 각주 스타일 병합 중복·`_noteFootnoteEffectiveStyles` parked 프레임 스킵·`consumeCompositionKey` stale `parkOffset` | 역방향 정규화(`start !== end`), `Shift+Click` 중복 억제, `focusNote` options 전달로 `styleChange` 1회·프레임 선택 보장, `committed` 가드, 빈 `paragraphs` 생략, `resolveFootnoteEffectiveStylesFromBase` 공유 추출, parked 폴백, `session.isComposing` 가드 적용 | `paragraph-style.ts`, `text-frame-engine.ts`, `text-edit-controller.ts`, `edit-manager.ts`, `note-pointer.ts`, `note-band-routing.ts`, `note-text-controller.ts`, `note-text-surface.ts`, `style-resolver.ts`, `table-story-engine.ts`, `key-policy.ts`, `note-edit-manager.test.ts` |
+| Moderate | 호스트 역방향 각주 선택 `hasTextSelection`, `LongDocRibbonGroup`/`CrossRefInsertDialog`/`IndexReferenceDialog` `noteFocused` 가드, `restoreSnapshot` `toolbarMode !== 'text-edit'`·`scrollContainer` 복원, `editor-commands.ts` `toc.setStyle`/`index.generate` 실패 처리 | `hasActiveNoteSelection` 추출, `noteFocused` 게이팅 일관화, `restoreSnapshot` 가드·스크롤 복원, `abort(ErrorCode.OP_INVALID)` 추가 + 회귀 테스트 추가 | `use-editor-selection-style.ts`, `long-doc-ribbon-group.tsx`, `cross-ref-insert-dialog.tsx`, `index-reference-dialog.tsx`, `use-editor-history.ts`, `editor-commands.ts`, `editor-commands.test.ts` |
+| Minor / Trivial | `!` non-null 단언, `JSON.stringify` 스타일/키 캐시, 내부 `function` 선언, `exactOptionalPropertyTypes`·상수·오타·JSDoc·`maxAreaPercent=0` 클램핑·`styleNamesEqual`·`closest('x-layout-document')`·테스트 단언 보완 | 해당 파일 전반 정리(`resetLastStyleJson` → `resetLastStyleSnapshot`, `TestFont` → `Myoungjo`, `surface-parity.test.ts` `Shift+Click`/`finally`/`blur` 단언 보강, `layout-editor-note-undo.integration.test.tsx` textarea resync 단언 추가 등) | `packages/layout-element/src/*`, `packages/dto/src/agent/*`, `packages/layout-editor/src/*`, `apps/pdf-gen/src/*`, `apps/cts/layout/src/lib/layout-lock.ts` |
+
+**최종 재검증 결과(21차 보완 후, `dist` 재빌드 반영):**
+
+- `packages/layout-element`: `pnpm tsc --noEmit` **PASS**(0건) · `verify-engine-dom-free.mjs` **PASS** · `pnpm vitest run` **82파일 / 974테스트 PASS**(실패/스킵 0건) · `pnpm build` **PASS** · `check-dist-stamp.mjs` **PASS**(`37f1f6310132…`, 305파일).
+- 다운스트림(최신 `dist` 기준): `packages/dto` `tsc` 0 · **3파일/28 PASS** · `packages/layout-editor` `tsc` 0 · **77파일/761 PASS** · `apps/pdf-gen` `tsc` 0 · **22파일/99 PASS** · `apps/cts/layout` `tsc` 0 · **16파일/108 PASS**.

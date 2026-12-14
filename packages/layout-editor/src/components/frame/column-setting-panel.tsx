@@ -18,7 +18,7 @@ import {
 
 const ALL_COLUMN_INDICES = Array.from({ length: MAX_COLUMNS }, (_, i) => i);
 
-export interface ColumnSettingPanelProps {
+export type ColumnSettingPanelProps = {
   /** 현재 단 수 (1–10) */
   columnCount: number;
   /** 현재 단 간격 (mm) */
@@ -42,13 +42,13 @@ export interface ColumnSettingPanelProps {
   showSummary?: boolean;
   /** 단별 너비 UnitInput의 step. 미지정 시 0.1 */
   widthStep?: number;
-}
+};
 
 /**
  * 단 설정 편집 공통 패널.
  * 단 수, 단 간격, 단별 너비 입력과 (옵션) 너비 요약을 렌더링한다.
  */
-export function ColumnSettingPanel({
+export const ColumnSettingPanel = ({
   columnCount,
   gap,
   columnWidths,
@@ -59,7 +59,7 @@ export function ColumnSettingPanel({
   onColumnWidthChange,
   showSummary = true,
   widthStep = 0.1,
-}: ColumnSettingPanelProps): React.ReactElement {
+}: ColumnSettingPanelProps): React.ReactElement => {
   const totalUsedWidth = React.useMemo(() => {
     const totalGaps = columnCount > 1 ? gap * (columnCount - 1) : 0;
     let sum = 0;

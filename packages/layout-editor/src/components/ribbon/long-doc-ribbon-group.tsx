@@ -174,10 +174,10 @@ export const LongDocRibbonGroup: React.FC<LongDocRibbonGroupProps> = ({
                   문서 미주 옵션…
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => onConvertFootnotesToEndnotes?.()}>
+                <DropdownMenuItem disabled={noteFocused} onClick={() => onConvertFootnotesToEndnotes?.()}>
                   각주를 미주로 변환
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => onConvertEndnotesToFootnotes?.()}>
+                <DropdownMenuItem disabled={noteFocused} onClick={() => onConvertEndnotesToFootnotes?.()}>
                   미주를 각주로 변환
                 </DropdownMenuItem>
               </DropdownMenuContent>

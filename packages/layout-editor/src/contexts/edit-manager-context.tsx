@@ -10,23 +10,23 @@ import type { EditManager } from 'layout-element/react';
  */
 const EditManagerContext = React.createContext<EditManager | null>(null);
 
-export interface EditManagerProviderProps {
+export type EditManagerProviderProps = {
   editManager: EditManager | null;
   children: React.ReactNode;
-}
+};
 
 /**
  * @param props.editManager - 제공할 EditManager 인스턴스. `null`이면 자식에게 `null`이 전달된다.
  * @param props.children - Context 내부에 렌더링할 자식 노드.
  * @returns Context Provider JSX.
  */
-export function EditManagerProvider({ editManager, children }: EditManagerProviderProps): React.ReactElement {
+export const EditManagerProvider = ({ editManager, children }: EditManagerProviderProps): React.ReactElement => {
   return (
     <EditManagerContext.Provider value={editManager}>
       {children}
     </EditManagerContext.Provider>
   );
-}
+};
 
 /**
  * 현재 Context의 EditManager를 반환한다.
@@ -34,6 +34,6 @@ export function EditManagerProvider({ editManager, children }: EditManagerProvid
  * @returns EditManager 인스턴스. LayoutEditor 외부에서 호출하면 `null`.
  * @throws {never} Context가 설정되지 않은 경우 에러를 던지지 않고 `null`을 반환한다.
  */
-export function useEditManagerContext(): EditManager | null {
+export const useEditManagerContext = (): EditManager | null => {
   return React.useContext(EditManagerContext);
-}
+};

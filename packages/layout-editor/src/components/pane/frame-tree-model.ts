@@ -656,7 +656,7 @@ const buildInboundNode = (
  * @example
  * ```ts
  * const model = buildFrameTreeModel({ pageData, focusedPageId, inbound });
- * model.roots.forEach((node) => console.log(node.label, node.renderZ));
+ * model.roots.forEach((node) => logger.log(node.label, node.renderZ));
  * ```
  */
 export const buildFrameTreeModel = (input: BuildFrameTreeModelInput): FrameTreeModel => {

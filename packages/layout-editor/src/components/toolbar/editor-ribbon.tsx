@@ -96,7 +96,7 @@ type EditorRibbonProps = {
   imageStyle: PartialImageStyle | undefined;
   onImageStyleChange: (partial: PartialImageStyle) => void;
   imageFrameCount: number;
-  selectedFrameContentType?: 'frame' | 'image' | 'text-frame' | 'table' | null | undefined;
+  selectedFrameContentType?: 'frame' | 'image' | 'text-frame' | 'table' | null;
   // 표
   tdStyle: PartialTdStyle | undefined;
   onTdStyleChange: (partial: PartialTdStyle) => void;
@@ -262,7 +262,8 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
       if (colorOptions.length === 0) {
         if (tableBrushColor !== null) setTableBrushColor(null);
       } else if (tableBrushColor === null || !colorOptions.some((c) => c.name === tableBrushColor)) {
-        setTableBrushColor(colorOptions[0]!.name);
+        const firstColor = colorOptions[0];
+        if (firstColor !== undefined) setTableBrushColor(firstColor.name);
       }
     }, [colorOptions, tableBrushColor]);
 
@@ -300,7 +301,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
                   canCopy={canCopy}
                   onCopy={onCopy}
                   onPaste={onPaste}
-                  onFindReplace={features.findReplace ? onOpenFindReplace : undefined}
+                  {...(features.findReplace && onOpenFindReplace !== undefined && { onFindReplace: onOpenFindReplace })}
                 />
               </RibbonGroup>
               <FrameRibbonGroup
@@ -323,7 +324,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
                 frameDimensions={frameDimensions}
                 onFrameDimensionChange={onFrameDimensionChange}
                 onPaddingChange={onPaddingChange}
-                alignActions={features.alignAndDistribute !== false ? alignActions : undefined}
+                {...(features.alignAndDistribute !== false && alignActions !== undefined && { alignActions })}
               />
             </div>
           );
@@ -373,11 +374,11 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
                 paragraphStyle={paragraphStyle}
                 onParagraphStyleChange={onParagraphStyleChange}
                 textStyleDisabled={textStyle === undefined}
-                isTextEditing={isTextEditing}
+                isTextEditing={isTextEditing && !noteFocused}
                 onInsertTextVariable={onInsertTextVariable}
               />
               <LongDocRibbonGroup
-                isTextEditing={isTextEditing}
+                isTextEditing={isTextEditing && !noteFocused}
                 noteFocused={noteFocused}
                 {...(onOpenTocDialog !== undefined && { onOpenTocDialog })}
                 {...(onUpdateToc !== undefined && { onUpdateToc })}

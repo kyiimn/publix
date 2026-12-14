@@ -48,7 +48,7 @@ export const CrossRefInsertDialog: React.FC<CrossRefInsertDialogProps> = ({
   const [formatDialogOpen, setFormatDialogOpen] = React.useState(false);
 
   const liveDocEngine = (
-    editManager?.pageEl?.parentElement as { engine?: DocumentEngine } | null | undefined
+    editManager?.pageEl?.closest('x-layout-document') as { engine?: DocumentEngine } | null | undefined
   )?.engine;
 
   const paraTargets = React.useMemo(
@@ -100,6 +100,7 @@ export const CrossRefInsertDialog: React.FC<CrossRefInsertDialogProps> = ({
 
   const canInsert =
     Boolean(editManager?.focusedTextFrame) &&
+    !editManager?.focusedNote &&
     (destType === 'textAnchor' ? selectedAnchorId.length > 0 : paraTargets.some((t) => t.key === selectedParaKey));
 
   const handleInsert = (): void => {

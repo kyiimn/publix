@@ -9,6 +9,7 @@ import { IndexPane } from '../pane/index-pane';
 import { FootnoteEditDialog } from './footnote-edit-dialog';
 import { FootnoteOptionsDialog } from './footnote-options-dialog';
 import { EndnoteOptionsDialog } from './endnote-options-dialog';
+import { CrossRefFormatDialog } from './cross-ref-format-dialog';
 import { resolveTocPlacedTargetFrameId } from './toc-dialog';
 import { DEFAULT_FOOTNOTE_OPTIONS, type DocumentData, type EditManager } from 'layout-element/react';
 import type { ParagraphBlockStyle, TextInlineData } from 'layout-element';
@@ -37,6 +38,8 @@ describe('Long-Document UI components', () => {
     );
     expect((screen.getByRole('button', { name: '각주' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: '미주' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: '상호 참조' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: '색인' }) as HTMLButtonElement).disabled).toBe(false);
 
     rerender(
       <FeaturesProvider features={resolveFeatures({ toc: false, crossReferences: false, index: false, footnotes: false })}>
@@ -541,5 +544,38 @@ describe('Long-Document UI components', () => {
 
     expect(updateFootnoteOptions).toHaveBeenCalledTimes(1);
     expect(updateFootnoteOptions.mock.calls[0]?.[0]).toMatchObject({ maxAreaPercent: 25 });
+  });
+
+  it('CrossRefFormatDialog allows adding fixed text ("고정 텍스트") blocks without sticky Select value', () => {
+    const upsertCrossReferenceFormat = vi.fn().mockReturnValue(true);
+    const editManager = { upsertCrossReferenceFormat } as unknown as EditManager;
+    render(
+      <EditManagerProvider editManager={editManager}>
+        <CrossRefFormatDialog
+          open
+          onOpenChange={() => {}}
+          pageData={{
+            width: 210,
+            height: 297,
+            columns: 1,
+            gap: 0,
+            paragraphStyle: {},
+            textStyle: {},
+            pages: [],
+          }}
+        />
+      </EditManagerProvider>,
+    );
+
+    const nameInput = screen.getAllByRole('textbox')[0];
+    if (!nameInput) throw new Error('name input missing');
+    fireEvent.change(nameInput, { target: { value: '내 고정 형식' } });
+    const trigger = screen.getByRole('combobox');
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('option', { name: '고정 텍스트' }));
+    fireEvent.click(screen.getByRole('button', { name: '새 형식 저장' }));
+    expect(upsertCrossReferenceFormat).toHaveBeenCalledTimes(1);
+    const saved = upsertCrossReferenceFormat.mock.calls[0]?.[0] as { buildingBlocks: Array<{ type: string }> };
+    expect(saved.buildingBlocks.some((b) => b.type === 'text')).toBe(true);
   });
 });

@@ -298,8 +298,9 @@ const generateTiffPlates = async (target: PrintControlTarget): Promise<void> => 
 
   // --- Step 3: Halftoning ---
   logger.log('Step 3: Halftoning (screening)', { uid: target.uid, screeningMode: SCREENING_MODE });
-  const dimPath = mode === CMYK_MODE
-    ? join(workDir, `temp_plate_${CMYK_PLATES[0]!.name}.tif`)
+  const firstCmykPlate = CMYK_PLATES[0];
+  const dimPath = mode === CMYK_MODE && firstCmykPlate !== undefined
+    ? join(workDir, `temp_plate_${firstCmykPlate.name}.tif`)
     : join(workDir, 'temp_plate.tif');
   const { width, height } = await getTiffDimensions(dimPath);
 

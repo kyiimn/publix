@@ -174,7 +174,9 @@ export const TocDialog: React.FC<TocDialogProps> = ({ open, onOpenChange, pageDa
           if (!nextOpen) setStyleDialogMode('closed');
         }}
         pageData={pageData}
-        initialStyle={styleDialogMode === 'edit' ? selectedStyle : undefined}
+        {...(styleDialogMode === 'edit' && selectedStyle !== undefined && {
+          initialStyle: selectedStyle,
+        })}
       />
     </>
   );

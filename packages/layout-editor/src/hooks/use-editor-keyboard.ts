@@ -308,7 +308,9 @@ export const useEditorKeyboard = ({
       // 도구 단축키: V/M/T/B/Shift+B/P/I — 텍스트 편집/입력 필드에서는 무시
       if (!e.ctrlKey && !e.metaKey && !e.altKey) {
         const manager = editManagerRef.current;
-        const inTextEdit = manager?.focusedTextFrame != null || manager?.focusedNote != null;
+        const inTextEdit =
+          (manager?.focusedTextFrame !== undefined && manager.focusedTextFrame !== null) ||
+          (manager?.focusedNote !== undefined && manager.focusedNote !== null);
         const active = document.activeElement;
         const inInput =
           active instanceof HTMLInputElement ||

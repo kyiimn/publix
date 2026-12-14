@@ -113,10 +113,10 @@ const extractTextTypingState = (
   prop: PartialTextStyle | undefined,
   units: ReturnType<typeof useUnits>,
 ): TextTypingState => ({
-  fontSize: prop?.fontSize != null ? units.fontSizeToUi(prop.fontSize) : null,
-  letterSpacing: prop?.letterSpacing != null ? units.letterSpacingToUi(prop.letterSpacing) : null,
-  widthRatio: prop?.widthRatio != null ? prop.widthRatio * 100 : null,
-  spaceRatio: prop?.spaceRatio != null ? prop.spaceRatio * 100 : null,
+  fontSize: prop?.fontSize !== undefined ? units.fontSizeToUi(prop.fontSize) : null,
+  letterSpacing: prop?.letterSpacing !== undefined ? units.letterSpacingToUi(prop.letterSpacing) : null,
+  widthRatio: prop?.widthRatio !== undefined ? prop.widthRatio * 100 : null,
+  spaceRatio: prop?.spaceRatio !== undefined ? prop.spaceRatio * 100 : null,
 });
 
 /**
@@ -133,7 +133,7 @@ const extractParagraphTypingState = (
   fontSizeMm: number,
   units: ReturnType<typeof useUnits>,
 ): ParagraphTypingState => ({
-  lineGap: prop?.lineGap != null
+  lineGap: prop?.lineGap !== undefined
     ? units.lineGapToUi(prop.lineGap, prop.lineGapMode ?? 'ratio', fontSizeMm)
     : null,
   spaceBefore: prop !== undefined ? (prop.spaceBefore ?? 0) : null,
@@ -161,20 +161,23 @@ const setParagraphTypingField = (
   [field]: value,
 });
 
-function buildPartialTextStyle(field: keyof TextStyle, value: number | string | boolean | null | undefined): PartialTextStyle {
+const buildPartialTextStyle = (
+  field: keyof TextStyle,
+  value: number | string | boolean | null | undefined,
+): PartialTextStyle => {
   const partial: PartialTextStyle = {};
   (partial as Record<string, number | string | boolean | undefined>)[field] = value ?? undefined;
   return partial;
-}
+};
 
-function buildPartialParagraphStyle(
+const buildPartialParagraphStyle = (
   field: keyof ParagraphStyle,
   value: number | string | null,
-): PartialParagraphStyle {
+): PartialParagraphStyle => {
   const partial: PartialParagraphStyle = {};
   (partial as Record<string, number | string | undefined>)[field] = value === null ? undefined : value;
   return partial;
-}
+};
 
 const getNextBooleanStyleToggle = (
   current: boolean | undefined,
@@ -185,10 +188,10 @@ const getNextBooleanStyleToggle = (
   return allowNull ? null : false;
 };
 
-function preventFocus(e: React.MouseEvent): void {
+const preventFocus = (e: React.MouseEvent): void => {
   e.preventDefault();
   e.stopPropagation();
-}
+};
 
 /**
  * 증감 단축키 툴팁 내용 — 라벨 + 공통 키 + 차이 키 두 개를 한 줄로 렌더링한다.
@@ -206,7 +209,7 @@ function preventFocus(e: React.MouseEvent): void {
  * @param props.variantKeys - 증감 차이 키 2개, 물리 키 왼쪽→오른쪽 순서 (예: [',', '.'])
  * @returns 라벨 + 키 조합 한 줄 구조의 툴팁 콘텐츠 요소
  */
-function AdjustableTooltipContent({
+const AdjustableTooltipContent = ({
   label,
   commonKeys,
   variantKeys,
@@ -214,8 +217,7 @@ function AdjustableTooltipContent({
   label: string;
   commonKeys: readonly string[];
   variantKeys: readonly [string, string];
-}): React.ReactElement {
-  return (
+}): React.ReactElement => (
     <div className="flex items-center gap-1.5">
       <span>{label}</span>
       <KbdGroup>
@@ -227,8 +229,7 @@ function AdjustableTooltipContent({
         <Kbd>{variantKeys[1]}</Kbd>
       </KbdGroup>
     </div>
-  );
-}
+);
 
 type TextStyleRibbonGroupProps = {
   textStyle: PartialTextStyle | undefined;
@@ -399,7 +400,7 @@ const TextStyleRibbonGroupImpl = ({
               hasNextStyle={Boolean(
                 styleName &&
                   !styleNameMixed &&
-                  docResources.styles.some((s) => s.type !== 'character' && s.name === styleName && Boolean(s.nextStyle)),
+                  docResources.styles.some((s) => s.type !== 'character' && styleNamesEqual(s.name, styleName) && Boolean(s.nextStyle)),
               ) && !noteFocused}
               onOpenStyleManager={() => docResources.openNamedStyleDialog?.('paragraph', styleName ?? undefined)}
               onOpenColorManager={() => docResources.openCmykSwatchDialog?.()}
@@ -640,7 +641,7 @@ const TextStyleRibbonGroupImpl = ({
                       {...props}
                       active={paragraphStyleProp?.verticalAlign === undefined ? undefined : paragraphStyleProp.verticalAlign === opt.value}
                       onClick={() => handleParagraphStyleChange('verticalAlign', paragraphStyleProp?.verticalAlign === opt.value ? null : opt.value)}
-                      disabled={paragraphStyleDisabled}
+                      disabled={paragraphStyleDisabled || noteFocused}
                       onMouseDown={preventFocus}
                       aria-label={opt.label}
                     >

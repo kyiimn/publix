@@ -125,6 +125,7 @@ export const CrossRefFormatDialog: React.FC<CrossRefFormatDialogProps> = ({
                   </button>
                   {!DEFAULT_CROSS_REF_FORMATS.some((d) => d.id === f.id) && (
                     <Button
+                      type="button"
                       size="sm"
                       variant="ghost"
                       className="size-5 p-0 text-muted-foreground hover:text-destructive"
@@ -143,7 +144,6 @@ export const CrossRefFormatDialog: React.FC<CrossRefFormatDialogProps> = ({
             <Input
               value={name}
               onChange={(e) => setName(e.target.value)}
-             
             />
           </div>
 
@@ -151,7 +151,7 @@ export const CrossRefFormatDialog: React.FC<CrossRefFormatDialogProps> = ({
             <div className="flex items-center justify-between">
               <Label className="text-xs">구성 블록</Label>
               <Select
-                value="text"
+                value={null}
                 items={BLOCK_TYPES}
                 onValueChange={(v) => {
                   if (v) handleAddBlock(v as BlockType);
@@ -159,7 +159,7 @@ export const CrossRefFormatDialog: React.FC<CrossRefFormatDialogProps> = ({
               >
                 <SelectTrigger className="w-40 text-[11px]">
                   <Plus className="mr-1 size-3" />
-                  <SelectValue />
+                  <SelectValue placeholder="블록 추가" />
                 </SelectTrigger>
                 <SelectContent>
                   {BLOCK_TYPES.map((bt) => (
@@ -217,6 +217,7 @@ export const CrossRefFormatDialog: React.FC<CrossRefFormatDialogProps> = ({
                     </div>
                   )}
                   <Button
+                    type="button"
                     size="sm"
                     variant="ghost"
                     className="size-6 p-0"

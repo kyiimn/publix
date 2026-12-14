@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { normalizeBorderRadius } from 'layout-element/react';
+import { areStructuredValuesEqual } from 'layout-element/engine';
 import {
   buildCategoryResetPatch,
   clampZIndex,
@@ -62,17 +63,16 @@ export const useFrameDraftState = ({
 
   const prevOpenRef = React.useRef(open);
   const prevKeyRef = React.useRef(selectionKey);
-  const prevInitialJsonRef = React.useRef<string>(JSON.stringify(initialFrameStyle ?? null));
+  const prevInitialStyleRef = React.useRef<PartialFrameStyle | undefined>(initialFrameStyle);
 
   React.useEffect(() => {
     const openChanged = prevOpenRef.current !== open;
     const keyChanged = prevKeyRef.current !== selectionKey;
-    const nextInitialJson = JSON.stringify(initialFrameStyle ?? null);
-    const initialChanged = prevInitialJsonRef.current !== nextInitialJson;
+    const initialChanged = !areStructuredValuesEqual(prevInitialStyleRef.current ?? null, initialFrameStyle ?? null);
     if (!openChanged && !keyChanged && !initialChanged) return;
     prevOpenRef.current = open;
     prevKeyRef.current = selectionKey;
-    prevInitialJsonRef.current = nextInitialJson;
+    prevInitialStyleRef.current = initialFrameStyle;
     setDraft({ ...(initialFrameStyle ?? {}) });
     setDimensionPatch({});
   }, [open, selectionKey, initialFrameStyle]);
@@ -107,7 +107,7 @@ export const useFrameDraftState = ({
 
     const nextRadius = normalizeBorderRadius(draft.borderRadius);
     const prevRadius = normalizeBorderRadius(initialFrameStyle?.borderRadius);
-    if (JSON.stringify(nextRadius) !== JSON.stringify(prevRadius)) {
+    if (!areStructuredValuesEqual(nextRadius, prevRadius)) {
       patch.borderRadius = nextRadius ?? 0;
     }
 

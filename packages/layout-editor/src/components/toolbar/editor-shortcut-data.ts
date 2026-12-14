@@ -11,7 +11,7 @@
  */
 
 /** 단축키 항목 — 키/구분자 배열과 동작 설명. */
-export interface ShortcutEntry {
+export type ShortcutEntry = {
   /**
    * 키와 구분자 토큰 배열.
    * `'+'`는 동시 조합, `'/'`는 대체 키를 나타낸다.
@@ -20,15 +20,15 @@ export interface ShortcutEntry {
   readonly keys: readonly string[];
   /** 동작 설명. */
   readonly action: string;
-}
+};
 
 /** 단축키 카테고리 — 제목과 항목 목록. */
-export interface ShortcutCategory {
+export type ShortcutCategory = {
   /** 카테고리 제목 (예: "전역"). */
   readonly title: string;
   /** 단축키 항목 목록. */
   readonly entries: readonly ShortcutEntry[];
-}
+};
 
 /** 카테고리별 단축키 목록 — 도움말 Dialog 렌더링 순서. */
 export const SHORTCUT_CATEGORIES: readonly ShortcutCategory[] = [

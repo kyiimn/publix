@@ -455,7 +455,6 @@ export const TextSetPropsOpSchema = z.object({
   columnRule: TextFrameColumnRuleSchema.nullable().optional(),
 });
 
-/** Any layout op accepted by `cmd.apply`. */
 /**
  * Apply (or clear) a master page on one or more pages.
  */
@@ -808,6 +807,7 @@ export const XrefDeleteFormatOpSchema = z.object({
   formatId: z.string().min(1),
 });
 
+/** Any layout op accepted by `cmd.apply`. */
 export const LayoutOpSchema = z.discriminatedUnion("op", [
   FrameMoveOpSchema,
   FrameResizeOpSchema,

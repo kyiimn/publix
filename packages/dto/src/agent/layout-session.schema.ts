@@ -18,7 +18,7 @@ import { z } from "zod";
  *
  * const parsed = ClientMessageSchema.safeParse(rawFrame);
  * if (parsed.success && parsed.data.t === "hello") {
- *   console.log(parsed.data.layoutUid, parsed.data.revision);
+ *   logger.log(parsed.data.layoutUid, parsed.data.revision);
  * }
  * ```
  */

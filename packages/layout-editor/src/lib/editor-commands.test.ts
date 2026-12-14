@@ -3336,6 +3336,36 @@ describe("long-document compensation inverse ops (re-submittable via ApplyResult
               .map((item) => (typeof item === "string" ? item : item.content))
               .join("");
       expect(enPlain).toContain("미주수정");
+
+      if (enStory !== undefined && enStory.textFrameIds?.[0] !== undefined) {
+        const focusedDeps = { ...deps, focusedTextFrameId: enStory.textFrameIds[0] };
+        const blockedSet = applyLayoutOps(
+          focusedDeps,
+          [{ op: "endnote.setContent", endnoteId: enId, content: "충돌" }],
+          "test",
+          "ag_test",
+        );
+        expect(blockedSet.ok).toBe(false);
+        if (!blockedSet.ok) expect(blockedSet.code).toBe(ErrorCode.TEXT_FOCUSED);
+
+        const blockedRemove = applyLayoutOps(
+          focusedDeps,
+          [{ op: "endnote.remove", endnoteId: enId }],
+          "test",
+          "ag_test",
+        );
+        expect(blockedRemove.ok).toBe(false);
+        if (!blockedRemove.ok) expect(blockedRemove.code).toBe(ErrorCode.TEXT_FOCUSED);
+
+        const blockedConvert = applyLayoutOps(
+          focusedDeps,
+          [{ op: "note.convert", direction: "endnotesToFootnotes" }],
+          "test",
+          "ag_test",
+        );
+        expect(blockedConvert.ok).toBe(false);
+        if (!blockedConvert.ok) expect(blockedConvert.code).toBe(ErrorCode.TEXT_FOCUSED);
+      }
     } finally {
       dispose(deps, restoreRectSpy);
     }
@@ -3469,6 +3499,41 @@ describe("long-document compensation inverse ops (re-submittable via ApplyResult
       );
       expect(convertRes.ok).toBe(false);
       expect(convertRes.ok === false ? convertRes.code : undefined).toBe(ErrorCode.TEXT_FOCUSED);
+    } finally {
+      dispose(deps, restoreRectSpy);
+    }
+  });
+
+  it("aborts with OP_INVALID when toc.setStyle or index.generate fails", () => {
+    const { deps, restoreRectSpy } = buildLongDocDeps(["본문 문단"]);
+    try {
+      vi.spyOn(deps.manager, "upsertTocStyle").mockReturnValue(false);
+      const tocRes = applyLayoutOps(
+        deps,
+        [{ op: "toc.setStyle", id: "toc-fail", name: "Fail", title: "목차", entries: [] }],
+        "test",
+        "ag_test",
+      );
+      expect(tocRes.ok).toBe(false);
+      expect(tocRes.ok === false ? tocRes.code : undefined).toBe(ErrorCode.OP_INVALID);
+
+      vi.spyOn(deps.manager, "generateIndex").mockReturnValue(null);
+      const idxRes = applyLayoutOps(
+        deps,
+        [
+          {
+            op: "index.generate",
+            title: "색인",
+            format: "run-in",
+            includeSectionHeadings: false,
+            targetFrameId: "f-missing",
+          },
+        ],
+        "test",
+        "ag_test",
+      );
+      expect(idxRes.ok).toBe(false);
+      expect(idxRes.ok === false ? idxRes.code : undefined).toBe(ErrorCode.OP_INVALID);
     } finally {
       dispose(deps, restoreRectSpy);
     }

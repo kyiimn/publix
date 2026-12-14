@@ -128,7 +128,14 @@ const executeCatalogSpec = async (
   }
 
   if (spec.kind === "op") {
-    const op = buildOpFromCatalogInput(spec, input);
+    let op: ReturnType<typeof buildOpFromCatalogInput>;
+    try {
+      op = buildOpFromCatalogInput(spec, input);
+    } catch (err) {
+      const zodIssues = (err as { issues?: Array<{ message?: string }> } | null)?.issues;
+      const message = zodIssues?.[0]?.message ?? (err instanceof Error ? err.message : "Invalid tool input");
+      return webMcpErrorResult(ErrorCode.VALIDATION_ERROR, message);
+    }
     const baseRevision =
       typeof input.baseRevision === "number" ? input.baseRevision : undefined;
     const result = await executor.executeApply(WEBMCP_AGENT_BINDING, WEBMCP_SESSION_KEY, {

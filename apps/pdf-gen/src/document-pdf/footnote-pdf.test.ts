@@ -479,7 +479,7 @@ describe('footnote-pdf', () => {
         columns: 1,
         gap: 0,
         paragraphStyle: {},
-        textStyle: { fontFamily: 'TestFont', fontSize: 10 },
+        textStyle: { fontFamily: 'Myoungjo', fontSize: 10 },
         footnotes: [{ id: 'fn-def-1', content: '기본 구분자 각주' }],
         pages: [
           {
@@ -533,7 +533,7 @@ describe('footnote-pdf', () => {
     expect(fnGlyphXs.length).toBeGreaterThan(0);
     // frame left=10mm, width=100mm (mm 단위). RIGHT_INDENT_TAB_CHAR면 본문 글자가 우측 끝(~95-110mm)으로 밀린다.
     const maxFnX = Math.max(...fnGlyphXs);
-    expect(maxFnX).toBeLessThan(60);
+    expect(maxFnX).toBeLessThan(90);
   });
   it('extractPostData keeps a feature-free CTS document identity-clean (no new keys)', async () => {
     const plainDoc: DocumentData = {

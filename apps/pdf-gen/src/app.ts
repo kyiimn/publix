@@ -16,12 +16,12 @@ const parseArgs = (): CliArgs => {
   const arg = process.argv[2];
 
   if (arg === undefined) {
-    console.error(`Usage: pdf-gen <${VALID_OPERATIONS.join('|')}>`);
+    logger.error(`Usage: pdf-gen <${VALID_OPERATIONS.join('|')}>`);
     process.exit(1);
   }
 
   if (!VALID_OPERATIONS.includes(arg as (typeof VALID_OPERATIONS)[number])) {
-    console.error(`Invalid operation: "${arg}". Must be one of: ${VALID_OPERATIONS.join(', ')}`);
+    logger.error(`Invalid operation: "${arg}". Must be one of: ${VALID_OPERATIONS.join(', ')}`);
     process.exit(1);
   }
 

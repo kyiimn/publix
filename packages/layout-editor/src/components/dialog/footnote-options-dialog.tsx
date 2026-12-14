@@ -108,9 +108,12 @@ export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
     const startAtValue = Math.max(1, Math.round(startAt) || 1);
     const minGapBeforeFirstMm = Math.max(0, minGap);
     const gapBetweenMm = Math.max(0, betweenGap);
+    const normalizedMaxArea = Number.isFinite(maxAreaPercent)
+      ? Math.round(maxAreaPercent)
+      : DEFAULT_MAX_AREA_PERCENT;
     const maxAreaPct = Math.min(
       MAX_MAX_AREA_PERCENT,
-      Math.max(MIN_MAX_AREA_PERCENT, Math.round(maxAreaPercent) || DEFAULT_MAX_AREA_PERCENT),
+      Math.max(MIN_MAX_AREA_PERCENT, normalizedMaxArea),
     );
     const patch: Partial<FootnoteOptions> = {
       numberingStyle,

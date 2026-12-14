@@ -1,6 +1,7 @@
 import * as React from 'react';
 import type { DocumentData, EditManager } from 'layout-element/react';
 import { SelectionRange, type LayoutDocumentElement } from 'layout-element';
+import { areStructuredValuesEqual } from 'layout-element/engine';
 import { readPageDataFlushed } from '../lib/read-page-data';
 import { applyProgressiveRendering } from '../components/util/layout-editor-utils';
 import type { ToolbarMode } from '../components/index';
@@ -91,7 +92,7 @@ const captureSnapshot = (
   const selection = manager.selection;
   const focusedNote = manager.focusedNote;
   const editingFocus = manager.captureEditingFocus();
-  const cursorBias = editingFocus?.kind === "text" ? (editingFocus as { bias?: "start" | "end" }).bias : undefined;
+  const cursorBias = editingFocus?.kind === "text" ? editingFocus.bias : undefined;
   return {
     id: crypto.randomUUID(),
     actor: meta.actor,
@@ -150,11 +151,15 @@ const restoreSnapshot = (
   // 스킵되어 undo 내용이 반영되지 않는다 (docs/EDITING_TEXT.md § 6A.5.1).
   manager.blurTextFrame();
   const activeNoteId = manager.focusedNote?.footnoteId;
+  const noteExistsInSnapshot = (id: string): boolean =>
+    (snapshot.pageData.footnotes ?? []).some((fn) => fn.id === id) ||
+    (snapshot.pageData.endnotes ?? []).some((en) => en.id === id);
   if (
     activeNoteId !== undefined &&
     (snapshot.focusedNote ||
-      !(snapshot.pageData.footnotes ?? []).some((fn) => fn.id === activeNoteId) ||
-      (!snapshot.focusedTextFrameId && snapshot.toolbarMode === 'layout-edit'))
+      snapshot.focusedTextFrameId !== null ||
+      !noteExistsInSnapshot(activeNoteId) ||
+      (!snapshot.focusedTextFrameId && snapshot.toolbarMode !== 'text-edit'))
   ) {
     manager.blurNote();
   }
@@ -179,9 +184,7 @@ const restoreSnapshot = (
 
     // 3-2. 텍스트/각주 포커스 + 커서/선택 복원
     if (snapshot.focusedNote) {
-      const fnExists = (snapshot.pageData.footnotes ?? []).some(
-        (fn) => fn.id === snapshot.focusedNote?.footnoteId,
-      );
+      const fnExists = noteExistsInSnapshot(snapshot.focusedNote.footnoteId);
       if (fnExists) {
         manager.restoreEditingFocus({
           kind: "note",
@@ -201,6 +204,10 @@ const restoreSnapshot = (
         ...(selection !== undefined && { selection }),
       });
     }
+    if (scrollContainer !== null) {
+      scrollContainer.scrollTop = snapshot.scrollTop;
+      scrollContainer.scrollLeft = snapshot.scrollLeft;
+    }
   });
 
   return true;
@@ -216,8 +223,8 @@ const restoreSnapshot = (
  * 매 편집 이벤트마다 O(n) 직렬화 비용이 발생하여 렌더링 병목의 원인이 되었다.
  * 현재는 shallow 단계(스칼라 필드 + children 길이 + 자식 id 순서) 비교로
  * 대부분의 동일 케이스를 빠르게 걸러내고, shallow가 동일하면 최종적으로
- * `JSON.stringify`로 확정한다. shallow가 다르면 즉시 다르다고 판단하여
- * 직렬화 비용을 회피한다.
+ * `areStructuredValuesEqual`로 확정한다. shallow가 다르면 즉시 다르다고 판단하여
+ * 불필요한 깊은 순회 비용을 회피한다.
  *
  * `dataVersion` 기반 O(1) 가드는 `LayoutDocumentElement.data` setter를
  * 거치지 않는 변경(textFrame 스타일 직접 수정, frame 프로퍼티 직접 setter 등)을
@@ -231,28 +238,6 @@ const restoreSnapshot = (
  * @example
  * if (pageDataEqual(lastPushed, current)) return; // 가드 통과
  */
-const arePlainValuesEqual = (a: unknown, b: unknown): boolean => {
-  if (Object.is(a, b)) return true;
-  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
-  if (Array.isArray(a) || Array.isArray(b)) {
-    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
-    for (let i = 0; i < a.length; i++) {
-      if (!arePlainValuesEqual(a[i], b[i])) return false;
-    }
-    return true;
-  }
-  const recA = a as Record<string, unknown>;
-  const recB = b as Record<string, unknown>;
-  const keysA = Object.keys(recA).filter((k) => recA[k] !== undefined);
-  const keysB = Object.keys(recB).filter((k) => recB[k] !== undefined);
-  if (keysA.length !== keysB.length) return false;
-  for (const key of keysA) {
-    if (!Object.prototype.hasOwnProperty.call(recB, key)) return false;
-    if (!arePlainValuesEqual(recA[key], recB[key])) return false;
-  }
-  return true;
-};
-
 const pageDataEqual = (a: DocumentData, b: DocumentData): boolean => {
   // 1단계 — 스칼라 필드 비교 (빠른 거르기)
   if (
@@ -287,7 +272,7 @@ const pageDataEqual = (a: DocumentData, b: DocumentData): boolean => {
   }
 
   // 4단계 — shallow가 동일하면 키 순서 무관 구조적 깊은 비교
-  return arePlainValuesEqual(a, b);
+  return areStructuredValuesEqual(a, b);
 };
 
 type UseEditorHistoryOptions = {

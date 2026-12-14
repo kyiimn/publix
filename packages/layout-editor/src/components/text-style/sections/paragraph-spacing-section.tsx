@@ -60,6 +60,8 @@ export type ParagraphSpacingSectionProps = CommonSectionProps & {
   emptyUndefinedParagraphFields?: boolean;
   /** 'all' (기본): 전체, 'core': 정렬+행간, 'indents': 들여쓰기+앞뒤간격 */
   scope?: 'all' | 'core' | 'indents';
+  /** 각주 편집 등 세로 정렬 비지원 표면에서 세로 정렬만 비활성화한다. */
+  verticalAlignDisabled?: boolean;
 };
 
 /**
@@ -71,6 +73,7 @@ export const ParagraphSpacingSection = ({
   baseFontSizeMm = DEFAULT_FONT_SIZE,
   emptyUndefinedParagraphFields = false,
   scope = 'all',
+  verticalAlignDisabled = false,
   disabled = false,
   allowUnset = false,
   layout = 'form',
@@ -95,7 +98,7 @@ export const ParagraphSpacingSection = ({
                 multiple={false}
                 variant="outline"
                 spacing={0}
-                disabled={disabled}
+                disabled={disabled || verticalAlignDisabled}
                 value={ps.textAlign ? [ps.textAlign] : []}
                 onValueChange={(next): void => {
                   const picked = next[0] as TextAlign | undefined;
@@ -133,7 +136,7 @@ export const ParagraphSpacingSection = ({
                 multiple={false}
                 variant="outline"
                 spacing={0}
-                disabled={disabled}
+                disabled={disabled || verticalAlignDisabled}
                 value={ps.verticalAlign ? [ps.verticalAlign] : []}
                 onValueChange={(next): void => {
                   const picked = next[0] as VerticalAlign | undefined;
@@ -171,7 +174,7 @@ export const ParagraphSpacingSection = ({
               <FieldLabel label="행간" htmlFor={`${idPrefix}-line-gap`} className="w-20" />
               <UnitInput
                 id={`${idPrefix}-line-gap`}
-                disabled={disabled}
+                disabled={disabled || verticalAlignDisabled}
                 value={
                   ps.lineGap != null
                     ? lineGapToUi(ps.lineGap, ps.lineGapMode ?? 'ratio', baseFontSizeMm)
@@ -206,7 +209,7 @@ export const ParagraphSpacingSection = ({
               <FieldLabel label={item.label} htmlFor={`${idPrefix}-${item.key}`} className="w-20" />
               <UnitInput
                 id={`${idPrefix}-${item.key}`}
-                disabled={disabled}
+                disabled={disabled || verticalAlignDisabled}
                 value={disabled ? null : (ps[item.key] ?? paragraphFieldDefault)}
                 onChange={(e): void => {
                   const raw = e.target.value;

@@ -58,6 +58,7 @@ export type TextStyleInspectorPaneProps = {
   onClearCharacterOverrides?: () => void;
   onRedefineCharacterStyle?: () => void;
   resourcesVersion?: number;
+  noteFocused?: boolean;
 };
 
 /**
@@ -86,6 +87,7 @@ export const TextStyleInspectorPane = ({
   onClearCharacterOverrides,
   onRedefineCharacterStyle,
   resourcesVersion = 0,
+  noteFocused = false,
 }: TextStyleInspectorPaneProps): React.ReactElement => {
   const idPrefix = React.useId();
   const { styleAndColorEditing: styleAndColorEditingFlag, lists: listsFeatureEnabled } = useEditorFeatures();
@@ -131,11 +133,12 @@ export const TextStyleInspectorPane = ({
   const hasNextStyle = React.useMemo(
     () =>
       Boolean(
+        !noteFocused &&
         styleName &&
         !styleNameMixed &&
         docResources.styles.some((s) => s.type !== 'character' && styleNamesEqual(s.name, styleName) && Boolean(s.nextStyle)),
       ),
-    [styleName, styleNameMixed, docResources.styles],
+    [noteFocused, styleName, styleNameMixed, docResources.styles],
   );
 
   return (
@@ -334,6 +337,7 @@ export const TextStyleInspectorPane = ({
                   baseFontSizeMm={baseFontSizeMm}
                   scope="core"
                   disabled={paragraphStyleDisabled}
+                  verticalAlignDisabled={noteFocused}
                   allowUnset={allowUnset}
                   layout="compact"
                   idPrefix={`${idPrefix}-para-core`}
@@ -395,7 +399,7 @@ export const TextStyleInspectorPane = ({
                     onChange={(nextListStyle: ParagraphStyle['listStyle']): void => {
                       onParagraphStyleChange({ listStyle: nextListStyle });
                     }}
-                    disabled={paragraphStyleDisabled}
+                    disabled={paragraphStyleDisabled || noteFocused}
                     allowUnset={allowUnset}
                     layout="compact"
                     idPrefix={`${idPrefix}-list`}

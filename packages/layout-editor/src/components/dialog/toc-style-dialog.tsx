@@ -146,7 +146,6 @@ export const TocStyleDialog: React.FC<TocStyleDialogProps> = ({
               <Input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-               
               />
             </div>
             <div className="space-y-1">
@@ -154,7 +153,6 @@ export const TocStyleDialog: React.FC<TocStyleDialogProps> = ({
               <Input
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-               
               />
             </div>
           </div>
@@ -285,10 +283,10 @@ export const TocStyleDialog: React.FC<TocStyleDialogProps> = ({
                           ),
                         );
                       }}
-                     
                     />
 
                     <Button
+                      type="button"
                       size="sm"
                       variant="ghost"
                       className="size-6 p-0"

@@ -1172,6 +1172,14 @@ const buildNoteOptionsInversePatch = <P extends object>(
  * return { ok: true, revision: outcome.result.revision, historyId: outcome.result.historyId };
  * ```
  */
+const isFocusedInEndnoteStory = (deps: ApplyOpsDeps): boolean => {
+  const focusedId = deps.focusedTextFrameId;
+  if (focusedId === null || focusedId === undefined) return false;
+  return (deps.element.data.stories ?? []).some(
+    (s) => s.role === "endnote" && (s.textFrameIds ?? []).includes(focusedId),
+  );
+};
+
 export const applyLayoutOps = (
   deps: ApplyOpsDeps,
   ops: LayoutOp[],
@@ -2075,6 +2083,9 @@ export const applyLayoutOps = (
         if (deps.focusedNoteId !== undefined && deps.focusedNoteId !== null) {
           return fail(ErrorCode.TEXT_FOCUSED, `Footnote is being edited: ${deps.focusedNoteId}`, deps.revision);
         }
+        if (isFocusedInEndnoteStory(deps)) {
+          return fail(ErrorCode.TEXT_FOCUSED, `Endnote story is being edited: ${deps.focusedTextFrameId}`, deps.revision);
+        }
         planned.push({ kind: "noteConvert", op });
         break;
       }
@@ -2106,6 +2117,9 @@ export const applyLayoutOps = (
         if (!(deps.element.data.endnotes ?? []).some((e) => e.id === op.endnoteId)) {
           return fail(ErrorCode.OP_INVALID, `Unknown endnote: ${op.endnoteId}`, deps.revision);
         }
+        if (isFocusedInEndnoteStory(deps)) {
+          return fail(ErrorCode.TEXT_FOCUSED, `Endnote story is being edited: ${deps.focusedTextFrameId}`, deps.revision);
+        }
         planned.push({ kind: "endnoteRemove", op });
         break;
       }
@@ -2122,6 +2136,9 @@ export const applyLayoutOps = (
       case "endnote.setContent": {
         if (!(deps.element.data.endnotes ?? []).some((e) => e.id === op.endnoteId)) {
           return fail(ErrorCode.OP_INVALID, `Unknown endnote: ${op.endnoteId}`, deps.revision);
+        }
+        if (isFocusedInEndnoteStory(deps)) {
+          return fail(ErrorCode.TEXT_FOCUSED, `Endnote story is being edited: ${deps.focusedTextFrameId}`, deps.revision);
         }
         planned.push({ kind: "endnoteSetContent", op });
         break;
@@ -3125,7 +3142,10 @@ export const applyLayoutOps = (
         case "tocSetStyle": {
           const { op: _opKind, ...styleDef } = item.op;
           const priorStyle = deps.element.data.tocStyles?.find((s) => s.id === styleDef.id);
-          if (!deps.manager.upsertTocStyle(styleDef)) break;
+          if (!deps.manager.upsertTocStyle(styleDef)) {
+            abort(ErrorCode.OP_INVALID, `Failed to update TOC style: ${styleDef.id}`);
+            break;
+          }
           if (priorStyle !== undefined) {
             inverseOps.unshift({ op: "toc.setStyle", ...priorStyle });
           } else {
@@ -3201,7 +3221,11 @@ export const applyLayoutOps = (
             },
             item.op.targetFrameId,
           );
-          if (story?.id) createdIds.push(story.id);
+          if (!story) {
+            abort(ErrorCode.OP_INVALID, "Failed to generate index");
+            break;
+          }
+          if (story.id) createdIds.push(story.id);
           pushSnapshotRollbackWarning(warnings);
           break;
         }
@@ -3283,6 +3307,7 @@ export const applyLayoutOps = (
             abort(ErrorCode.OP_INVALID, `Unknown text anchor: ${item.op.anchorId}`);
             break;
           }
+          deletedIds.push(item.op.anchorId);
           pushSnapshotRollbackWarning(warnings);
           break;
         }
@@ -3292,6 +3317,7 @@ export const applyLayoutOps = (
             abort(ErrorCode.OP_INVALID, `Unknown cross-reference: ${item.op.xrefId}`);
             break;
           }
+          deletedIds.push(item.op.xrefId);
           pushSnapshotRollbackWarning(warnings);
           break;
         }
@@ -3301,6 +3327,7 @@ export const applyLayoutOps = (
             abort(ErrorCode.OP_INVALID, `Unknown footnote: ${item.op.footnoteId}`);
             break;
           }
+          deletedIds.push(item.op.footnoteId);
           pushSnapshotRollbackWarning(warnings);
           break;
         }
@@ -3310,6 +3337,7 @@ export const applyLayoutOps = (
             abort(ErrorCode.OP_INVALID, `Unknown endnote: ${item.op.endnoteId}`);
             break;
           }
+          deletedIds.push(item.op.endnoteId);
           pushSnapshotRollbackWarning(warnings);
           break;
         }
@@ -3363,6 +3391,7 @@ export const applyLayoutOps = (
             abort(ErrorCode.OP_INVALID, `Unknown index marker: ${item.op.markerId}`);
             break;
           }
+          deletedIds.push(item.op.markerId);
           pushSnapshotRollbackWarning(warnings);
           break;
         }
@@ -3372,6 +3401,7 @@ export const applyLayoutOps = (
             abort(ErrorCode.OP_INVALID, `Unknown TOC style: ${item.op.tocStyleId}`);
             break;
           }
+          deletedIds.push(item.op.tocStyleId);
           pushSnapshotRollbackWarning(warnings);
           break;
         }
@@ -3381,6 +3411,7 @@ export const applyLayoutOps = (
             abort(ErrorCode.OP_INVALID, `Unknown cross-reference format: ${item.op.formatId}`);
             break;
           }
+          deletedIds.push(item.op.formatId);
           pushSnapshotRollbackWarning(warnings);
           break;
         }

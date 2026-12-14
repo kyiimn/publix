@@ -16,6 +16,10 @@ import type { PartialFrameStyle } from '../components/frame';
 import type { PartialImageStyle, PartialTdStyle } from '../components/dialog';
 import type { LayoutTableCellElement, LayoutTextFrameElement } from 'layout-element';
 
+const hasActiveNoteSelection = (
+  noteSel: { start: number; end: number } | null | undefined,
+): boolean => noteSel !== null && noteSel !== undefined && noteSel.start !== noteSel.end;
+
 /**
  * 두 부분 스타일 객체를 필드 단위로 비교한다.
  * 커서 이동마다 발화하는 `styleChange` 이벤트에서 동일 값 재렌더를 막기 위함이다.
@@ -196,8 +200,7 @@ export const useEditorSelectionStyle = ({
         setSelectionCharacterStyleNameOverride(cur.characterStyleNameOverride ?? false);
       }
       if (focusedNote !== null) {
-        const noteSel = focusedNote.selection;
-        setHasTextSelection(noteSel !== null && noteSel.start < noteSel.end);
+        setHasTextSelection(hasActiveNoteSelection(focusedNote.selection));
       } else {
         const norm = manager.selection?.normalized();
         setHasTextSelection(norm !== undefined && norm.start.textOffset < norm.end.textOffset);
@@ -310,7 +313,7 @@ export const useEditorSelectionStyle = ({
       const noteSel = manager.focusedNote?.selection;
       const bodyNorm = noteSel === undefined || noteSel === null ? manager.selection?.normalized() : undefined;
       const hasSelection = noteSel !== null && noteSel !== undefined
-        ? noteSel.start < noteSel.end
+        ? hasActiveNoteSelection(noteSel)
         : bodyNorm !== undefined && bodyNorm.start.textOffset < bodyNorm.end.textOffset;
       setHasTextSelection(hasSelection);
     };
@@ -339,7 +342,7 @@ export const useEditorSelectionStyle = ({
       const noteSel = manager.focusedNote?.selection;
       const norm = noteSel === undefined || noteSel === null ? manager.selection?.normalized() : undefined;
       const hasSelection = noteSel !== null && noteSel !== undefined
-        ? noteSel.start < noteSel.end
+        ? hasActiveNoteSelection(noteSel)
         : norm !== undefined && norm.start.textOffset < norm.end.textOffset;
       setHasTextSelection(hasSelection);
       const cur = manager.currentStyle;
@@ -386,7 +389,7 @@ export const useEditorSelectionStyle = ({
     const handleNoteFocusChange = (event: EditManagerEvent): void => {
       const noteId = event.noteFocusDetail?.footnoteId;
       setNoteFocused(noteId !== null && noteId !== undefined);
-      if (noteId === null) {
+      if (noteId === null || noteId === undefined) {
         // note 편집 종료 — 본문 포커스 없음 경로와 동일 정리
         handleFocusChange();
         return;

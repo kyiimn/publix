@@ -134,13 +134,13 @@ type AttachApprovalDialogProps = {
  * @param props - Pending request, candidate ids, and decision handlers.
  * @returns The approval dialog.
  */
-function AttachApprovalDialog({
+const AttachApprovalDialog = ({
   request,
   pageIds,
   frameIds,
   onApprove,
   onReject,
-}: AttachApprovalDialogProps): React.ReactElement {
+}: AttachApprovalDialogProps): React.ReactElement => {
   const [kind, setKind] = React.useState<ScopeKind>("document");
   const [selected, setSelected] = React.useState<ReadonlySet<string>>(new Set());
 
@@ -203,7 +203,7 @@ function AttachApprovalDialog({
       </DialogContent>
     </Dialog>
   );
-}
+};
 
 type ProposalApprovalDialogProps = {
   proposal: ProposalMessage;
@@ -216,10 +216,10 @@ type ProposalApprovalDialogProps = {
  * @param props - Pending proposal and the decision handler.
  * @returns The approval dialog.
  */
-function ProposalApprovalDialog({
+const ProposalApprovalDialog = ({
   proposal,
   onDecision,
-}: ProposalApprovalDialogProps): React.ReactElement {
+}: ProposalApprovalDialogProps): React.ReactElement => {
   return (
     <Dialog
       open
@@ -276,7 +276,7 @@ export type AgentApprovalDialogsProps = {
  * />
  * ```
  */
-export function AgentApprovalDialogs({
+export const AgentApprovalDialogs = ({
   attachRequest,
   onApproveAttach,
   onRejectAttach,
@@ -284,7 +284,7 @@ export function AgentApprovalDialogs({
   onProposalDecision,
   pageIds,
   frameIds,
-}: AgentApprovalDialogsProps): React.ReactElement {
+}: AgentApprovalDialogsProps): React.ReactElement => {
   return (
     <>
       {attachRequest !== null && (

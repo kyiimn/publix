@@ -1,49 +1,13 @@
-import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
-import { LayoutEditor } from './layout-editor';
-import { ColorRegistry, FontLoader, LayoutDocumentElement, LayoutTextFrameElement } from 'layout-element';
-import { EditorResourceRegistry } from '../lib/editor-resources';
-import { UnitProvider } from '../contexts/unit-context';
+import { screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { LayoutTextFrameElement } from 'layout-element';
 import type { DocumentData } from 'layout-element/react';
-
-const makeDoc = (): DocumentData => ({
-  width: 210,
-  height: 297,
-  columns: 1,
-  gap: 0,
-  paragraphStyle: {},
-  textStyle: {},
-  footnotes: [{ id: 'fn-1', content: '기존 각주' }],
-  pages: [
-    {
-      id: 'p1',
-      pageNumber: 1,
-      width: 210,
-      height: 297,
-      columns: 1,
-      gap: 0,
-      paragraphStyle: {},
-      textStyle: {},
-      children: [
-        {
-          type: 'frame',
-          id: 'f1',
-          position: 'absolute',
-          left: 15,
-          top: 15,
-          width: 120,
-          height: 60,
-          children: {
-            type: 'text-frame',
-            id: 'tf1',
-            content: ['본문 문단', { content: '1', footnoteId: 'fn-1' }],
-          },
-        },
-      ],
-    },
-  ],
-});
+import { EditorResourceRegistry } from '../lib/editor-resources';
+import {
+  renderNoteEditorShell as renderShell,
+  stubNoteIntegrationResources as stubResources,
+  waitForEditorManager as waitForManager,
+} from './note-edit-integration.test-helper';
 
 const makeEndnoteDoc = (): DocumentData => ({
   width: 210,
@@ -82,67 +46,6 @@ const makeEndnoteDoc = (): DocumentData => ({
     },
   ],
 });
-
-const stubResources = (): void => {
-  const fl = FontLoader.getInstance();
-  vi.spyOn(fl, 'ready', 'get').mockReturnValue(true);
-  vi.spyOn(fl, 'init').mockResolvedValue([]);
-  vi.spyOn(fl, 'getParsedFont').mockReturnValue(null);
-  vi.spyOn(fl, 'getFontFamily').mockReturnValue('sans-serif');
-  const cr = ColorRegistry.getInstance();
-  vi.spyOn(cr, 'ready', 'get').mockReturnValue(true);
-  vi.spyOn(cr, 'init').mockResolvedValue([]);
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
-
-  globalThis.IntersectionObserver = class {
-    readonly root = null;
-    readonly rootMargin = '';
-    readonly thresholds: ReadonlyArray<number> = [];
-    observe = (): void => {};
-    unobserve = (): void => {};
-    disconnect = (): void => {};
-    takeRecords = (): IntersectionObserverEntry[] => [];
-  } as unknown as typeof IntersectionObserver;
-
-  globalThis.ResizeObserver = class {
-    observe = (): void => {};
-    unobserve = (): void => {};
-    disconnect = (): void => {};
-  } as unknown as typeof ResizeObserver;
-
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 600));
-  EditorResourceRegistry.register({
-    loadFonts: async () => [],
-    loadColors: async () => [],
-    loadStylePresets: async () => [],
-    loadUnitConfig: async () => undefined,
-  });
-};
-
-const renderShell = (doc: DocumentData = makeDoc()): { container: HTMLElement } => {
-  return render(
-    <UnitProvider companyUid="test-company">
-      <LayoutEditor
-        initialPageData={doc}
-        initialEditorMetadata={{ toolbarMode: 'text-edit' }}
-        webMcpEnabled={false}
-      />
-    </UnitProvider>,
-  );
-};
-
-const waitForManager = async (
-  container: HTMLElement,
-): Promise<{ docEl: LayoutDocumentElement; manager: NonNullable<LayoutDocumentElement['editManager']> }> => {
-  const docEl = await waitFor(() => {
-    const el = container.querySelector<LayoutDocumentElement>('x-layout-document');
-    expect(el?.editManager).toBeTruthy();
-    if (el === null) throw new Error('x-layout-document not found');
-    return el;
-  }, { timeout: 15000 });
-  if (!docEl.editManager) throw new Error('editManager not initialized');
-  return { docEl, manager: docEl.editManager };
-};
 
 describe('LayoutEditor — 미주·각주 편집 다이얼로그 개시 wiring', () => {
   beforeEach(() => {
@@ -280,7 +183,7 @@ describe('LayoutEditor — 미주·각주 편집 다이얼로그 개시 wiring',
     fireEvent.click(screen.getByRole('button', { name: '취소' }));
     await waitFor(() => {
       // 상태 복원 — 머터리얼라이즈 판정이 포커스 상태를 읽으므로 상태 우선, 세션은 그 후
-      expect(focusNoteSpy).toHaveBeenCalledWith('fn-1', 2);
+      expect(focusNoteSpy).toHaveBeenCalledWith('fn-1', 2, undefined, { selection: null, bias: 'start' });
     });
     // 상태만이 아니라 커밋 DOM(세션)까지 같은 표면으로 복원된다
     await waitFor(() => {

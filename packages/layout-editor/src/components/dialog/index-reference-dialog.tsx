@@ -73,6 +73,7 @@ export const IndexReferenceDialog: React.FC<IndexReferenceDialogProps> = ({
 
   const canSubmit =
     Boolean(editManager?.focusedTextFrame) &&
+    !editManager?.focusedNote &&
     level1.trim().length > 0 &&
     (pageRangeType !== 'toNextUseOfStyle' || pageRangeStyleName.length > 0);
 

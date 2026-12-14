@@ -1,4 +1,5 @@
 import type { LayoutOp } from "./layout-op.schema.js";
+import type { LayoutSessionScope } from "./layout-session.schema.js";
 
 /**
  * Result of applying a batch of layout ops in one client round trip.
@@ -26,5 +27,5 @@ export type ApplyResult = {
 export type LayoutSessionAttachResult = {
   /** Client-issued, memory-only key; never persisted server-side. */
   sessionKey: string;
-  scope: import("./layout-session.schema.js").LayoutSessionScope;
+  scope: LayoutSessionScope;
 };

@@ -216,7 +216,8 @@ export const useFindReplace = (
   const findNext = React.useCallback((): void => {
     if (!enabled || matches.length === 0) return;
     const nextIndex = (activeIndex + 1) % matches.length;
-    const match = matches[nextIndex]!;
+    const match = matches[nextIndex];
+    if (match === undefined) return;
     setActiveIndex(nextIndex);
     depsRef.current.navigateToFrame(match.pageId, match.frameId);
     applyHighlights(depsRef.current, matches, nextIndex);
@@ -225,7 +226,8 @@ export const useFindReplace = (
   const findPrev = React.useCallback((): void => {
     if (!enabled || matches.length === 0) return;
     const nextIndex = (activeIndex - 1 + matches.length) % matches.length;
-    const match = matches[nextIndex]!;
+    const match = matches[nextIndex];
+    if (match === undefined) return;
     setActiveIndex(nextIndex);
     depsRef.current.navigateToFrame(match.pageId, match.frameId);
     applyHighlights(depsRef.current, matches, nextIndex);
@@ -234,7 +236,8 @@ export const useFindReplace = (
   const replaceCurrent = React.useCallback((): void => {
     if (!enabled || matches.length === 0) return;
     if (activeIndex < 0 || activeIndex >= matches.length) return;
-    const replacedMatch = matches[activeIndex]!;
+    const replacedMatch = matches[activeIndex];
+    if (replacedMatch === undefined) return;
     const current = depsRef.current;
 
     suppressDocChangeRef.current = true;
@@ -271,7 +274,8 @@ export const useFindReplace = (
     const cutoff = replacedMatch.start + replacement.length;
     let otherBeforeRemaining = 0;
     for (let i = 0; i < activeIndex; i++) {
-      if (targetOf(matches[i]!) !== anchorTarget) {
+      const m = matches[i];
+      if (m !== undefined && targetOf(m) !== anchorTarget) {
         otherBeforeRemaining++;
       }
     }

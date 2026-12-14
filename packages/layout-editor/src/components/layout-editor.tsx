@@ -192,6 +192,8 @@ import { useEditorContextMenu, type SavePatternRequest } from '../hooks/use-edit
 import { useInsertContextMenu } from '../hooks/use-insert-context-menu';
 import type { EditorMetadata } from '../lib/editor-metadata';
 
+const TEXT_DEBOUNCE_MS = 2000;
+
 const logger = createLogger('LayoutEditor');
 
 
@@ -465,7 +467,7 @@ const selectPreflightIssueTarget = (
   return null;
 };
 
-export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorProps>(function LayoutEditor({
+export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorProps>(({
   initialPageData,
   onDirtyChange,
   role = 'layout',
@@ -482,7 +484,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   defaultSidebarTab,
   webMcpEnabled,
   webMcpExtraTools,
-}, ref): React.ReactElement {
+}, ref): React.ReactElement => {
   const isViewer = role === 'viewer';
   const resolvedFeatures = React.useMemo(() => resolveFeatures(features), [features]);
   const [panelStates, setPanelStates] = React.useState<Record<string, unknown>>(
@@ -554,7 +556,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    * 비텍스트 mutation이나 undo/redo/getPageData 호출 시 즉시 flush된다.
    */
   const textDebounceTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-  const TEXT_DEBOUNCE_MS = 2000;
   /** textChange debounce가 대기 중인지 여부. flush 분기용. */
   const textDebouncingRef = React.useRef(false);
   const width = pageData.width;
@@ -4186,6 +4187,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                     onClearCharacterOverrides: handleClearCharacterOverrides,
                     onRedefineCharacterStyle: handleRedefineCharacterStyle,
                     resourcesVersion,
+                    noteFocused,
                   }}
                 />
               )}
@@ -4215,7 +4217,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                   }
                   return pageSettingTargetIds
                     .map((id) => focusPages.find((page) => page.id === id)?.pageNumber)
-                    .filter((n): n is number => n != null);
+                    .filter((n): n is number => n !== undefined && n !== null);
                 })()}
                 pageWidth={pageSettingTarget?.width ?? width}
                 pageHeight={pageSettingTarget?.height ?? height}
@@ -4761,3 +4763,5 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     </FeaturesProvider>
   );
 });
+
+LayoutEditor.displayName = 'LayoutEditor';

@@ -1,3 +1,4 @@
+import { areStructuredValuesEqual } from 'layout-element/engine';
 import { buildIndexStoryPayload } from 'layout-element/react';
 import type {
   PreflightEvaluationContext,
@@ -26,16 +27,14 @@ export const indexOutOfDateRule: PreflightRuleDefinition = {
       opts,
       ctx.documentEngine ?? undefined,
     );
-    const currentSig = JSON.stringify({
-      content: indexStory.content ?? '',
-      paragraphs: indexStory.paragraphs ?? [],
-    });
-    const expectedSig = JSON.stringify({
-      content: expected.content,
-      paragraphs: expected.paragraphs,
-    });
-
-    if (currentSig === expectedSig) return [];
+    if (
+      areStructuredValuesEqual(
+        { content: indexStory.content ?? '', paragraphs: indexStory.paragraphs ?? [] },
+        { content: expected.content, paragraphs: expected.paragraphs },
+      )
+    ) {
+      return [];
+    }
 
     const loc = findTextFrameLocationInContext(ctx, indexStory.textFrameIds?.[0]);
     return [

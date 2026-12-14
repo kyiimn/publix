@@ -19,7 +19,7 @@ export const IndexPane: React.FC<IndexPaneProps> = ({ pageData }) => {
     [pageData?.indexTopics],
   );
   const markers = pageData?.indexMarkers ?? [];
-  const hasFocusedTextFrame = Boolean(editManager?.focusedTextFrame);
+  const hasFocusedTextFrame = Boolean(editManager?.focusedTextFrame) && !editManager?.focusedNote;
 
   const markerListByTopic = React.useMemo(() => {
     const map = new Map<string, typeof markers>();

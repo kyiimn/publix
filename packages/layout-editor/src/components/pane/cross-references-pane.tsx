@@ -14,12 +14,12 @@ export const CrossReferencesPane: React.FC<CrossReferencesPaneProps> = ({ pageDa
   const [insertOpen, setInsertOpen] = React.useState(false);
 
   const liveDocEngine = (
-    editManager?.pageEl?.parentElement as { engine?: DocumentEngine } | null | undefined
+    editManager?.pageEl?.closest('x-layout-document') as { engine?: DocumentEngine } | null | undefined
   )?.engine;
 
   const crossReferences = pageData?.crossReferences ?? [];
   const textAnchors = pageData?.textAnchors ?? [];
-  const hasFocusedTextFrame = Boolean(editManager?.focusedTextFrame);
+  const hasFocusedTextFrame = Boolean(editManager?.focusedTextFrame) && !editManager?.focusedNote;
 
   const evaluations = React.useMemo(() => {
     if (!pageData) return [];

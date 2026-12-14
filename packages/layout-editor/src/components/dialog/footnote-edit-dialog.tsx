@@ -71,7 +71,11 @@ export const FootnoteEditDialog: React.FC<FootnoteEditDialogProps> = ({
       onOpenChange(false);
       return;
     }
-    if (!footnoteId || !note) return;
+    if (!footnoteId || !note) {
+      onClose?.({ created: false });
+      onOpenChange(false);
+      return;
+    }
     const spliced = spliceNoteContent(note, text);
     if (spliced === null) {
       onClose?.({ created: false });

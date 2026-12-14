@@ -40,6 +40,7 @@ import {
   LayoutTableCellElement,
   Z_INDEX_MAX_LAYOUT,
 } from 'layout-element';
+import { areStructuredValuesEqual } from 'layout-element/engine';
 import {
   DEFAULT_COLUMN_SETTING,
   type ColumnSetting,
@@ -227,7 +228,7 @@ export const isFrameData = (child: FrameData[] | unknown): child is FrameData[] 
   Array.isArray(child) && child.length > 0 && (child[0] as { type?: string }).type === 'frame';
 
 export const isTableData = (child: unknown): child is TableData =>
-  child != null && typeof child === 'object' && (child as { type?: string }).type === 'table';
+  child !== null && child !== undefined && typeof child === 'object' && (child as { type?: string }).type === 'table';
 
 export const setFrameLockDeep = (frame: FrameData, lock: boolean): FrameData => {
   const next: FrameData = { ...frame };
@@ -1011,7 +1012,7 @@ export const computeSelectionFrameStyle = (layouts: readonly LayoutElement[]): P
     if (next.borderLeftWidth !== b.borderLeftWidth) delete next.borderLeftWidth;
     if (next.borderStyle !== b.borderStyle) delete next.borderStyle;
     if (next.borderColor !== b.borderColor) delete next.borderColor;
-    if (JSON.stringify(next.borderRadius) !== JSON.stringify(b.borderRadius)) delete next.borderRadius;
+    if (!areStructuredValuesEqual(next.borderRadius, b.borderRadius)) delete next.borderRadius;
     if (next.shape !== b.shape) delete next.shape;
     if (b.shape === 'line') {
       const bLine = resolveLineStyle(b.lineStyle);
@@ -1060,7 +1061,7 @@ export const computeSelectionImageStyle = (layouts: readonly LayoutElement[]): P
   if (imageFramees.length < 1) return undefined;
   const imageElements = imageFramees
     .map((b) => b.items[0])
-    .filter((item): item is LayoutImageElement => item != null && item.type === 'image');
+    .filter((item): item is LayoutImageElement => item !== undefined && item !== null && item.type === 'image');
   if (imageElements.length < 1) return undefined;
   const first = imageElements[0]!;
   const firstFrame = imageFramees[0]!;
@@ -1098,7 +1099,7 @@ export const computeSelectionImageStyle = (layouts: readonly LayoutElement[]): P
     if (next.width !== elW) delete next.width;
     if (next.height !== elH) delete next.height;
     const elNormPadding = normalizeTextWrapOffset(el.textWrapOffset);
-    if (next.textWrapOffset != null) {
+    if (next.textWrapOffset !== undefined) {
       const cur = next.textWrapOffset;
       const allSidesMatch = cur.top === elNormPadding.top
         && cur.right === elNormPadding.right
@@ -1124,10 +1125,10 @@ export const applyPopoverColumnSetting = (
 ): void => {
   const columnValue: number[] = setting.columnWidths;
   const gapValue: number | number[] = setting.gap;
-  for (let i = 0; i < textFrameLayouts.length; i++) {
-    textFrameLayouts[i]!.column = columnValue;
-    textFrameLayouts[i]!.gap = gapValue;
-    textFrameLayouts[i]!.columnRule = setting.columnRule;
+  for (const tf of textFrameLayouts) {
+    tf.column = columnValue;
+    tf.gap = gapValue;
+    tf.columnRule = setting.columnRule;
   }
 };
 
@@ -1231,7 +1232,7 @@ export const applyPopoverImageStyle = (
   if (imageFramees.length < 1) return;
   const imageElements = imageFramees
     .map((b) => b.items[0])
-    .filter((item): item is LayoutImageElement => item != null && item.type === 'image');
+    .filter((item): item is LayoutImageElement => item !== undefined && item !== null && item.type === 'image');
   const pKeys = Object.keys(partial) as (keyof PartialImageStyle)[];
   for (let i = 0; i < imageElements.length; i++) {
     const el = imageElements[i]!;
@@ -1878,7 +1879,7 @@ export const renameListInDocumentData = (
 export const wouldCreateBasedOnCycle = (
   candidateParent: string,
   targetName: string,
-  sameTypeStyles: readonly { name: string; basedOn?: string | undefined }[],
+  sameTypeStyles: readonly { name: string; basedOn?: string }[],
 ): boolean => {
   if (styleNamesEqual(candidateParent, targetName)) return true;
   const visited = new Set<string>();
