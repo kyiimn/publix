@@ -220,9 +220,41 @@ WU-XREF-6 (통합 검증: pdf-gen 동일성 + 전체 회귀)
 
 ## 4. 완료 정의 (Definition of Done)
 
-- [ ] `WU-XREF-1` ~ `WU-XREF-6`의 모든 코드·테스트 산출물이 존재하고 통과한다.
-- [ ] 본문(`text-edit-controller.ts`)과 각주(`edit/note/`)가 동일한 원자 토큰 스냅/확장/차단 함수를 공유한다(S-MECH).
-- [ ] `spliceTextIntoRuns`에 원자 토큰 "뒤로 붙이기" 소프트 리다이렉트가 남아있지 않다.
-- [ ] `CrossRefFormatDialog`에서 빌딩 블록별 `characterStyleName` 설정 및 저장이 동작한다.
-- [ ] `CrossReferencesPane`에서 `convertCrossReferenceToText`가 1 Undo 스냅샷으로 동작한다.
-- [ ] `packages/layout-element`, `packages/layout-editor`, `apps/pdf-gen` 모두 `tsc --noEmit` 및 `vitest run` 전부 통과한다.
+- [x] `WU-XREF-1` ~ `WU-XREF-6`의 모든 코드·테스트 산출물이 존재하고 통과한다.
+- [x] 본문(`text-edit-controller.ts`)과 각주(`edit/note/`)가 동일한 원자 토큰 스냅/확장/차단 함수를 공유한다(S-MECH).
+- [x] `spliceTextIntoRuns`에 원자 토큰 "뒤로 붙이기" 소프트 리다이렉트가 남아있지 않다.
+- [x] `CrossRefFormatDialog`에서 빌딩 블록별 `characterStyleName` 설정 및 저장이 동작한다.
+- [x] `CrossReferencesPane`에서 `convertCrossReferenceToText`가 1 Undo 스냅샷으로 동작한다.
+- [x] `packages/layout-element`, `packages/layout-editor`, `apps/pdf-gen` 모두 `tsc --noEmit` 및 `vitest run` 전부 통과한다.
+
+---
+
+## 5. 검증 및 결함 수정 기록 (Verification & Fix Log)
+
+검증 전문 에이전트(`Cross-Reference Implementation Verifier`)가 구현 완료분을 전수 검증한 뒤 발견된 결함·미흡·중복·테스트 갭을 모두 수정하고 재검증하였다.
+
+### 5.1 검증에서 발견된 결함 및 수정 내역
+
+| 구분 | 대상 파일 | 발견된 결함 | 수정 내용 |
+|---|---|---|---|
+| **WU-XREF-1** | `packages/layout-element/src/edit/run-map.ts` | `expandRangeOutsideAtomicTokens`가 `start > end` 역방향 입력을 내부에서 정규화하지 않음 | 함수 진입부에서 `Math.min(start, end)` / `Math.max(start, end)`로 정규화 |
+| **WU-XREF-2** | `packages/layout-element/src/edit/text-edit-controller.ts` | 1) `_onDoubleClick`에서 구두점 포함 원자 토큰(`"3.2절"`) 더블클릭 시 토큰 전체가 아닌 일부만 선택됨<br>2) `_onCompositionStart`에 원자 토큰 내부 진입 방어 가드 부재 | 1) 더블클릭 오프셋이 원자 토큰 내부면 토큰 전체 선택 + `expandRangeOutsideAtomicTokens` 적용<br>2) 조합 시작 시 `snapOffsetOutsideAtomicToken`으로 경계 스냅 |
+| **WU-XREF-3 (S-MECH)** | `packages/layout-element/src/edit/note/note-pointer.ts` | 1) `_flushDrag`에서 `selection`만 확장하고 `moveNoteCaret`에 raw `hit.offset`을 전달해 커서가 토큰 내부에 머무름<br>2) `beginDrag` Shift+Click 및 `handleClick`/`handleDoubleClick`에 `_expandNoteSelection` 미적용 | 1) 확장된 `focusOffset`을 `moveNoteCaret`에 전달<br>2) Shift+Click 및 더블클릭 경로에 `_expandNoteSelection` 적용 |
+| **WU-XREF-3 (S-MECH)** | `packages/layout-element/src/edit/note/note-text-surface.ts` | `resolveCoverageHit`가 반환하는 `noteOffset`에 `snapOffsetOutsideAtomicToken` 미적용 | `snapOffsetOutsideAtomicToken(runMapFromContent(note.content), resolved.noteOffset, "nearest")` 적용 |
+| **WU-XREF-3 (S-MECH)** | `packages/layout-element/src/edit/note-text-controller.ts` | `_handleInput`에 본문 `_onInput`과 동등한 `isOffsetInsideAtomicToken` 차단 가드 부재 | `prevSel === null`이고 커서가 원자 토큰 내부면 경계로 스냅 후 조기 반환(삽입 차단) |
+| **WU-XREF-4 (중복 제거)** | `packages/layout-element/src/engine/cross-ref-engine.ts` | `updateAllCrossReferences`와 `convertCrossReferenceToTextInDocument`가 동일한 프레임/문서 순회 워커(`updateCrossRefTokensInFrames` vs `stripCrossRefTokensInFrames`)를 중복 구현함 | 공용 `mapFramesContent` / `mapDocumentContents` 단일 워커로 통합 |
+| **WU-XREF-5** | `packages/layout-editor/src/components/dialog/cross-ref-format-dialog.tsx` | `'__none__'` 매직 문자열이 3곳에 산재 | `NONE_CHAR_STYLE_VALUE = '__none__'` 상수로 추출 |
+| **WU-XREF-3/6 (테스트 갭)** | `packages/layout-element/src/edit/cross-ref-atomic-editing.test.ts`, `packages/layout-element/src/engine/cross-ref-engine.test.ts` | 1) 각주 방향키·Shift 선택·`_handleInput` 차단 테스트 부재<br>2) 빌딩 블록 `characterStyleName`의 `printPostData` 출력 및 `convertCrossReferenceToTextInDocument` 전후 인쇄 동일성 테스트 부재 | 1) 각주 방향키/Shift+ArrowRight 및 `_handleInput` 차단 회귀 테스트 추가<br>2) `PageEngine.printPostData`에서 빌딩 블록 스타일(`fontWeight: 700`, CMYK `color`) 및 변환 전후 출력 동일성 검증 테스트 추가 |
+
+| **WU-XREF-3 (S-MECH)** | `packages/layout-element/src/edit/note/note-composition.ts`, `packages/layout-element/src/edit/edit-manager.ts` | 1) `NoteCompositionController.start()`에 원자 토큰 경계 스냅 가드 누락(2차 `update` 시 토큰 삭제 가능성)<br>2) `EditManager.focusNote`의 `options.selection`에 `expandRangeOutsideAtomicTokens` 미적용 | 1) `NoteCompositionController.start()`에 `snapOffsetOutsideAtomicToken` 스냅 추가<br>2) `focusNote`에서 `options.selection`에 `expandRangeOutsideAtomicTokens` 적용 |
+| **WU-XREF-2/3 (경미)** | `packages/layout-element/src/edit/text-edit-controller.ts`, `packages/layout-element/src/edit/note/note-pointer.ts` | 1) `_onDoubleClick`이 스냅 후 오프셋을 사용해 `insideToken` 분기에 도달하지 못함<br>2) `note-pointer.ts` `handleClick` 더블클릭에 `word.end > word.start` 가드 누락 | 1) `_onDoubleClick`이 raw `getNearestOffsetFromPoint`를 사용해 토큰 내부 더블클릭 시 토큰 전체 선택<br>2) `word.end > word.start` 가드 추가 |
+
+### 5.2 최종 검증 결과
+
+- `pnpm --dir packages/layout-element tsc --noEmit`: 0 errors
+- `pnpm --dir packages/layout-editor tsc --noEmit`: 0 errors
+- `pnpm --dir apps/pdf-gen tsc --noEmit`: 0 errors
+- `pnpm --dir packages/layout-element vitest run`: 90개 파일, 1013개 테스트 통과
+- `pnpm --dir packages/layout-editor vitest run`: 77개 파일, 758개 테스트 통과
+- `pnpm --dir apps/pdf-gen vitest run`: 22개 파일, 99개 테스트 통과
+
