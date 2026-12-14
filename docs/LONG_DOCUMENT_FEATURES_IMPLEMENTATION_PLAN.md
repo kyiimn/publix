@@ -1,7 +1,7 @@
 # 긴 문서 출판 기능 구현 계획 (그린필드 에이전트 실행용 상세 설계서)
 
 > **작성일:** 2026-12-07  
-> **대상 기능:** 자동 목차(TOC) · 색인(Index) · 상호 참조(Cross-Reference)  
+> **대상 기능:** 자동 목차(TOC) · 색인(Index)  
 > **대상 패키지:** `packages/layout-element`, `packages/layout-editor`, `packages/dto`, `packages/imaging`, `packages/ui`, `apps/pdf-gen`  
 > **기준 문서:** [`DTP_INDESIGN_GAP_ANALYSIS.md`](./DTP_INDESIGN_GAP_ANALYSIS.md) §5.1 · [`RULES.md`](../RULES.md) · [`AGENTS.md`](../AGENTS.md)  
 > **최우선 원칙:** 모든 동작·옵션·예외·경계 사례는 **Adobe InDesign 표준**을 최우선 기준으로 따른다. 구현 중 의문점이 발생하면 임의로 추측하거나 축약하지 말고 반드시 InDesign의 실제 동작을 기준으로 결정한다.
@@ -14,7 +14,7 @@
 
 ### 0.1 품질 및 설계 수칙
 1. **근사 구현(Approximation) 절대 금지**:
-   - 정규식 문자열 치환으로 목차/상호참조를 대충 조립하거나, 프레임 첫 페이지 번호로 스레드 내부 제목의 페이지 번호를 대체하는 등 **실제 조판 수학·동적 계산을 생략한 근사 구현을 금지**한다.
+   - 정규식 문자열 치환으로 목차를 대충 조립하거나, 프레임 첫 페이지 번호로 스레드 내부 제목의 페이지 번호를 대체하는 등 **실제 조판 수학·동적 계산을 생략한 근사 구현을 금지**한다.
 2. **최소 수정 덮어쓰기(Patch-over / Workaround) 금지**:
    - 기존 코드의 구조적 한계를 피하기 위해 임시 플래그, 예외 분기, 하드코딩을 덧붙여 덮어쓰지 않는다. 책임이 맞지 않으면 기존 코드를 정직하게 리팩터링한 뒤 기능을 얹는다.
 3. **중복 구현 금지 (기존 유틸리티 재사용 필수)**:
@@ -24,7 +24,7 @@
    - 오버랩 판정: `packages/layout-element/src/engine/paragraph-overlap.ts`의 `computeFreeRegions`를 사용한다.
    - 페이지 번호/섹션 해석: `resolvePageEffectiveNumbers()`, `resolvePageEffectiveSections()` (`page-engine.ts` / `master-resolver.ts`)를 사용한다.
 4. **리팩터링 수칙**:
-   - `text-frame-engine.ts`나 `edit-manager.ts`에 거대한 로직을 직접 추가하지 않는다. 순수 계산/레이아웃 로직은 반드시 독립 모듈(`toc-engine.ts`, `index-engine.ts`, `cross-ref-engine.ts`, `document-cleanup.ts`)로 분리하고 클래스는 위임만 수행한다.
+   - `text-frame-engine.ts`나 `edit-manager.ts`에 거대한 로직을 직접 추가하지 않는다. 순수 계산/레이아웃 로직은 반드시 독립 모듈(`toc-engine.ts`, `index-engine.ts`, `document-cleanup.ts`)로 분리하고 클래스는 위임만 수행한다.
 5. **엔진-우선 & DOM–Node(`apps/pdf-gen`) 100% 패리티**:
    - 브라우저 DOM/Canvas 측정에 의존하는 로직을 금지한다. 모든 좌표·줄바꿈·마커 해석은 `packages/layout-element/src/engine/`(DOM-free)에서 계산하고 `apps/pdf-gen`이 동일 `PrintPostData`를 소비한다.
 
@@ -41,8 +41,8 @@
 ### 0.3 Undo / Redo · 오버랩 · PDF-Gen 불변식
 1. **Undo / Redo 단일 스냅샷 배선**:
    - `packages/layout-editor/src/hooks/use-editor-history.ts`의 `EditorSnapshot`은 `pageData: DocumentData` 전체를 저장하고 `pageDataEqual()`로 변경을 감지한다.
-   - 따라서 모든 영속 데이터(목차 스타일·인스턴스, 색인 토픽·마커·옵션, 상호참조·형식·텍스트 앵커)는 React 로컬 `useState`가 아니라 **`DocumentData` 내부**에 저장해야 한다.
-   - 복합 작업(예: 본문 마커 삭제 + 고아 엔트리 제거, 목차/색인 생성·갱신, 전체 상호참조 일괄 갱신)은 **반드시 1회의 `EditManager` 커밋 = 1회의 Undo 스냅샷**으로 원자적 실행한다.
+   - 따라서 모든 영속 데이터(목차 스타일·인스턴스, 색인 토픽·마커·옵션)는 React 로컬 `useState`가 아니라 **`DocumentData` 내부**에 저장해야 한다.
+   - 복합 작업(예: 본문 마커 삭제 + 고아 엔트리 제거, 목차/색인 생성·갱신)은 **반드시 1회의 `EditManager` 커밋 = 1회의 Undo 스냅샷**으로 원자적 실행한다.
 2. **오버랩(텍스트 회피) 정합성**:
    - 목차·색인 프레임은 표준 `TextFrameData`/`StoryData`를 사용하므로 기존 오버랩·스레딩·마스터 규칙을 그대로 따른다.
 
@@ -50,7 +50,7 @@
 
 ## 1. Phase 0 — 공통 기반 인프라 (선행 필수)
 
-> **목표:** 3대 기능이 공유하는 인라인 원자 토큰(`RunMap`), 0폭 센티넬, 원자적 고아 정리, 피처 게이팅을 한 번에 정직하게 구축한다.
+> **목표:** 2대 기능이 공유하는 인라인 원자 토큰(`RunMap`), 0폭 센티넬, 원자적 고아 정리, 피처 게이팅을 한 번에 정직하게 구축한다.
 
 ### WU-0.1: 공통 숫자 포맷터 추출 (`number-formatting.ts`)
 - **목적:** `list-numbering.ts`에 있는 로마 숫자·알파벳 변환 로직을 중복 구현 없이 공통 모듈로 추출해 재사용한다.
@@ -65,7 +65,7 @@
 - **검증:** `packages/layout-element/src/engine/number-formatting.test.ts` (`n = 1, 6, 7, 13, 27, 1999` 등 경계값 검증) + 기존 `list-numbering.test.ts` 통과.
 
 ### WU-0.2: `TextInlineData` & `RunMap` 통합 인라인 마커/필드 확장
-- **목적:** 본문 텍스트 흐름 내에 상호참조/색인마커/텍스트앵커를 원자적 런으로 삽입·편집·직렬화한다.
+- **목적:** 본문 텍스트 흐름 내에 색인마커를 원자적 런으로 삽입·편집·직렬화한다.
 - **파일:**
   - [MODIFY] `packages/layout-element/src/constants/defaults.ts`
   - [MODIFY] `packages/layout-element/src/types/layout/text/text-inline.type.ts`
@@ -80,26 +80,22 @@
     characterStyleName?: string;
     textInlineStyle?: TextInlineStyle;
     variable?: TextVariableKind;
-    /** 상호 참조 필드 ID (`DocumentData.crossReferences[].id`). omit-when-undefined */
-    crossReferenceId?: string;
     /** 색인 마커 ID 목록 (`DocumentData.indexMarkers[].id`). omit-when-empty */
     indexMarkerIds?: string[];
-    /** 텍스트 앵커 ID (`DocumentData.textAnchors[].id`). omit-when-undefined */
-    textAnchorId?: string;
   };
   ```
 - **구현 상세:**
   1. `defaults.ts`에 `export const INLINE_MARKER_SENTINEL = '\uFFFC';` 추가.
   2. `run-map.ts`:
-     - `RunEntry`에 위 3개 옵셔널 필드 추가.
-     - `isAtomicTokenRun(entry: RunEntry): boolean` 헬퍼 작성: `variable !== undefined || crossReferenceId !== undefined || (indexMarkerIds !== undefined && indexMarkerIds.length > 0) || textAnchorId !== undefined`.
+     - `RunEntry`에 위 1개 옵셔널 필드 추가.
+     - `isAtomicTokenRun(entry: RunEntry): boolean` 헬퍼 작성: `variable !== undefined || (indexMarkerIds !== undefined && indexMarkerIds.length > 0)`.
      - `mergeAdjacentSameStyle()`: 양쪽 중 하나라도 `isAtomicTokenRun`이 `true`면 절대 병합하지 않는다.
-     - `plainToInline()` / `inlineToPlain()` / `runMapFromContent()`: 위 3개 필드를 무손실 왕복 직렬화(`omit-when-undefined` / `omit-when-empty`).
+     - `plainToInline()` / `inlineToPlain()` / `runMapFromContent()`: 위 1개 필드를 무손실 왕복 직렬화(`omit-when-undefined` / `omit-when-empty`).
      - `deleteRangeFromRunMap()` / `spliceRunMap()`: 삭제 범위 `[delStart, delEnd)`가 원자 토큰 `[entry.start, entry.end)`와 1글자라도 겹치면 해당 원자 토큰 전체를 삭제하고, 삭제된 `RunEntry[]` 목록을 반환하는 `spliceRunMapWithRemovedTokens()`를 추가한다.
   3. **0폭 센티넬 처리 (`text-frame-engine.ts`, `paragraph-print.ts`)**:
-     - `indexMarkerIds` 또는 `textAnchorId`만 가진 런(`content === '\uFFFC'`)은 조판 시 `charWidth = 0 mm`로 처리하여 줄바꿈·자간·행간에 0의 영향만 준다.
+     - `indexMarkerIds`만 가진 런(`content === '\uFFFC'`)은 조판 시 `charWidth = 0 mm`로 처리하여 줄바꿈·자간·행간에 0의 영향만 준다.
      - `paragraph-print.ts`: `\uFFFC` 문자는 `PrintPostDataChar`에 포함하지 않는다(비인쇄).
-     - `visibleGuide === true`일 때 DOM 캔버스 오버레이에서 색인 마커(`^`) / 텍스트 앵커(`⚓` 또는 세로 틸드) 인디케이터를 `TextVariableRect`와 유사한 `markerRects`로 그린다.
+     - `visibleGuide === true`일 때 DOM 캔버스 오버레이에서 색인 마커(`^`) 인디케이터를 `TextVariableRect`와 유사한 `markerRects`로 그린다.
   4. **찾기/바꾸기 (`find-replace.ts`)**:
      - `\uFFFC` 0폭 마커가 문자열 매칭을 방해하지 않도록 매칭 전 평문 매핑에서 0폭 마커 오프셋 테이블을 유지한다.
 - **검증:** `packages/layout-element/src/edit/run-map-tokens.test.ts` (병합 차단, 원자 삭제, `omit-when-*` 직렬화 byte-identity, `\uFFFC` 0폭 조판·PDF 비출력 검증).
@@ -112,11 +108,9 @@
   - [MODIFY] `packages/layout-element/src/edit/text-edit-controller.ts`
   - [MODIFY] `packages/layout-element/src/edit/edit-manager.ts`
 - **구현 상세:**
-  - `collectReferencedInlineIds(doc: DocumentData): { indexMarkerIds: Set<string>; textAnchorIds: Set<string>; crossReferenceIds: Set<string> }`
+  - `collectReferencedInlineIds(doc: DocumentData): { indexMarkerIds: Set<string> }`
   - `pruneOrphanedLongDocEntries(doc: DocumentData): DocumentData`:
     - `indexMarkers`: 본문에서 참조되지 않는 항목 제거.
-    - `textAnchors`: 본문에서 참조되지 않는 항목 제거 (**단, 이를 가리키던 `crossReferences`는 삭제하지 않고 유지**하여 InDesign 표준대로 `unresolved` 상태가 되게 한다).
-    - `crossReferences`: 본문에서 `crossReferenceId` 토큰이 지워진 항목만 제거.
     - 모든 배열이 비면 `undefined`로 정리(`omit-when-empty`).
   - `EditManager`는 텍스트 삭제/프레임 삭제/페이지 삭제 커밋 시 `pruneOrphanedLongDocEntries()`를 호출해 **1 커밋 = 1 Undo 스냅샷**에 포함시킨다.
 - **검증:** `packages/layout-element/src/engine/document-cleanup.test.ts`.
@@ -126,115 +120,14 @@
   - [MODIFY] `packages/layout-editor/src/components/features/features.ts`
   - [MODIFY] `packages/layout-editor/src/components/panel/panel-registry.ts`
 - **구현 상세:**
-  - `LayoutEditorFeatures`에 `toc?: boolean`, `index?: boolean`, `crossReferences?: boolean` 추가.
-  - `NEWSPAPER_PROFILE`: 3개 모두 `false`. `DTP_PROFILE` / `DEFAULT_FEATURES`: 3개 모두 `true`.
-  - `BUILTIN_PANELS`에 `'index'`(색인), `'cross-references'`(상호 참조) 등록 추가(게이트 OFF 시 `EditorSidebar`에서 조건부 렌더링으로 제외).
+  - `LayoutEditorFeatures`에 `toc?: boolean`, `index?: boolean` 추가.
+  - `NEWSPAPER_PROFILE`: 2개 모두 `false`. `DTP_PROFILE` / `DEFAULT_FEATURES`: 2개 모두 `true`.
+  - `BUILTIN_PANELS`에 `'index'`(색인) 등록 추가(게이트 OFF 시 `EditorSidebar`에서 조건부 렌더링으로 제외).
 - **검증:** `features.test.ts`, `panel-registry.test.ts` 업데이트 및 통과.
 
 ---
 
-## 2. Phase 1 — 상호 참조 (Cross-Reference)
-
-> **선행 구현 이유:** 상호 참조의 **텍스트 앵커(`TextAnchorData`)**와 **단락 대상 조회** 인프라를 먼저 완성하면, Phase 2(자동 목차)의 `createTextAnchors` 및 PDF 링크/북마크가 중복 없이 이를 그대로 재사용할 수 있다.
-
-### WU-XREF-1: 데이터 모델 및 정규화
-- **파일:**
-  - [NEW] `packages/layout-element/src/types/layout/cross-reference.type.ts`
-  - [MODIFY] `packages/layout-element/src/types/layout/index.ts`
-  - [MODIFY] `packages/layout-element/src/types/layout/document.type.ts`
-- **정확한 타입 정의:**
-  ```typescript
-  export type TextAnchorData = {
-    id: string;
-    name: string;
-  };
-
-  export type CrossReferenceBuildingBlock =
-    | { type: 'text'; value: string; characterStyleName?: string }
-    | { type: 'fullPara'; characterStyleName?: string }
-    | { type: 'paraText'; characterStyleName?: string }
-    | { type: 'paraNum'; characterStyleName?: string }
-    | { type: 'pageNum'; characterStyleName?: string }
-    | { type: 'sectionName'; characterStyleName?: string }
-    | { type: 'partialPara'; delimiter: string; includeDelimiter?: boolean; characterStyleName?: string };
-
-  export type CrossReferenceFormatData = {
-    id: string;
-    name: string;
-    buildingBlocks: CrossReferenceBuildingBlock[];
-  };
-
-  export type CrossReferenceDestinationType = 'paragraph' | 'textAnchor';
-
-  export type CrossReferenceData = {
-    id: string;
-    destinationType: CrossReferenceDestinationType;
-    /** destinationType === 'paragraph' 일 때 대상 프레임 또는 스토리 ID */
-    targetFrameId?: string;
-    targetStoryId?: string;
-    /** 대상 스토리/프레임 내 0-기반 문단 블록 인덱스 */
-    targetParagraphIndex?: number;
-    /** destinationType === 'textAnchor' 일 때 대상 TextAnchorData.id */
-    targetAnchorId?: string;
-    /** 적용된 CrossReferenceFormatData.id */
-    formatId: string;
-    /** 전체 상호 참조 필드에 적용할 문자 스타일. omit-when-undefined */
-    characterStyleName?: string;
-    /** 마지막 갱신 시 산출된 평문 문자열 (outOfDate 판별 기준) */
-    lastResolvedText: string;
-    /** 마지막 갱신 시 산출된 대상 페이지 번호 */
-    lastResolvedPage?: string;
-  };
-  ```
-- **`DocumentData` 추가 필드 (`omit-when-empty`):**
-  - `textAnchors?: TextAnchorData[]`
-  - `crossReferenceFormats?: CrossReferenceFormatData[]`
-  - `crossReferences?: CrossReferenceData[]`
-- **기본 내장 형식 프리셋 상수 (`DEFAULT_CROSS_REF_FORMATS`):**
-  1. `"전체 단락 및 페이지 번호"` (`<fullPara /> (<pageNum />쪽)`)
-  2. `"전체 단락"` (`<fullPara />`)
-  3. `"단락 텍스트 및 페이지 번호"` (`"<paraText />" (<pageNum />쪽)`)
-  4. `"단락 텍스트"` (`<paraText />`)
-  5. `"단락 번호"` (`<paraNum />`)
-  6. `"페이지 번호"` (`<pageNum />쪽`)
-
-### WU-XREF-2: 순수 상호 참조 평가·갱신 엔진 (`cross-ref-engine.ts`)
-- **파일:**
-  - [NEW] `packages/layout-element/src/engine/cross-ref-engine.ts`
-  - [MODIFY] `packages/layout-element/src/engine/index.ts`
-- **핵심 함수 및 알고리즘:**
-  1. `resolveParagraphLocationInDocument(doc, engine?, frameId?, storyId?, paragraphIndex)`:
-     - `DocumentEngine`이 주어진 경우 `TextFrameEngine.columnContents`의 실제 라인 매핑으로 **해당 문단 블록 첫 글자가 실제로 배치된 페이지 인덱스**를 산출한다(스레딩 중간 페이지 정확 귀속).
-     - `resolvePageEffectiveNumbers(doc.pages)`와 `resolvePageEffectiveSections(doc.pages)`로 최종 페이지 번호 문자열과 섹션명 산출.
-  2. `resolveTextAnchorLocationInDocument(doc, engine?, anchorId)`:
-     - 본문 내 `textAnchorId === anchorId` 런이 속한 문단 블록 및 실제 배치 페이지 인덱스 산출.
-  3. `evaluateCrossReference(doc, xref, engine?)`:
-     - 대상이 없으면 `{ status: 'unresolved', text: xref.lastResolvedText, runs: [] }` 반환.
-     - 대상이 존재하면 `CrossReferenceFormatData.buildingBlocks`를 순회:
-       - `paraNum`: `list-numbering.ts`의 `computeBlockListMarkers()` 결과를 재사용해 해당 문단의 실제 목록 번호(예: `1.2`) 추출.
-       - `paraText`: 목록 번호가 인라인이 아닌 블록 속성이므로 문단 순수 텍스트 추출 (`\uFFFC` 0폭 마커 제외, `variable`/`crossRef`는 해석된 문자열 사용).
-       - `fullPara`: `paraNum` + `paraText`.
-       - `partialPara`: `paraText`에서 `delimiter` 이전 문자열 추출.
-       - `pageNum` / `sectionName`: 대상 페이지의 유효 번호/섹션명.
-     - 생성된 `TextInlineData[]`의 평문과 `xref.lastResolvedText` 및 대상 페이지 번호를 비교해 `'ok' | 'outOfDate'` 판정.
-  4. `updateAllCrossReferences(doc, engine?)`:
-     - 모든 `crossReferences`를 재평가해 본문 내 `{ crossReferenceId === xref.id }` 런의 `content`를 갱신하고 `lastResolvedText`/`lastResolvedPage`를 업데이트한 새 `DocumentData`를 반환.
-- **검증:** `packages/layout-element/src/engine/cross-ref-engine.test.ts` (스레드 2페이지 문단 참조, 목록 번호 `paraNum`, `partialPara`, `outOfDate` / `unresolved` 전이, `updateAllCrossReferences` 후 `ok` 복귀).
-
-### WU-XREF-3: 편집기 명령 · UI 패널/다이얼로그 · Preflight · PDF 링크 · Agent Ops
-- **파일:**
-  - [MODIFY] `packages/layout-element/src/edit/edit-manager.ts` (`insertTextAnchor`, `insertCrossReference`, `updateCrossReferences`, `upsertCrossReferenceFormat`, `deleteCrossReferenceFormat`)
-  - [NEW] `packages/layout-editor/src/components/pane/cross-references-pane.tsx` + `index.ts`
-  - [NEW] `packages/layout-editor/src/components/dialog/cross-ref-insert-dialog.tsx`
-  - [NEW] `packages/layout-editor/src/components/dialog/cross-ref-format-dialog.tsx`
-  - [NEW] `packages/layout-editor/src/lib/preflight/rules/cross-ref-status.rule.ts` (`unresolved` → `error`, `outOfDate` → `warning`)
-  - [MODIFY] `packages/dto/src/agent/layout-op.schema.ts` + `tool-catalog.ts` (`anchor.insert`, `xref.insert`, `xref.updateAll`)
-  - [MODIFY] `apps/pdf-gen/src/document-pdf/render-pdf.ts` (상호 참조 소스 rect → 대상 페이지 `/GoTo` PDF Link Annotation 생성)
-- **Undo/Redo 검증:** 삽입·갱신·형식 삭제 모두 1 Undo 스냅샷으로 복원 확인.
-
----
-
-## 3. Phase 2 — 자동 목차 (TOC — Table of Contents)
+## 2. Phase 1 — 자동 목차 (TOC — Table of Contents)
 
 ### WU-TOC-1: 데이터 모델 및 정규화
 - **파일:**
@@ -274,7 +167,6 @@
     replaceExisting?: boolean;
     includeHidden?: boolean;
     includeListNumbering?: boolean;
-    createTextAnchors?: boolean;
     createPdfBookmarks?: boolean;
   };
 
@@ -299,8 +191,7 @@
      - 동일 레벨에서 `sortAlphabetically === true`인 연속 블록은 `Intl.Collator('ko-KR')`로 정렬.
   2. `buildTocStoryPayload(doc, tocStyle, documentEngine?)`:
      - `title` 문단(`titleStyleName`) + 각 엔트리의 `(string | TextInlineData)[]` 및 `ParagraphBlockStyle[]` 생성.
-     - `createTextAnchors === true`면 원본 제목 문단 시작에 `textAnchorId`를 부여(이미 있으면 재사용)하고 엔트리에 `targetAnchorId` 연결.
-     - `sourceHash` 계산(엔트리 텍스트 + 페이지 번호 + 스타일 매핑 기반 결정론적 해시).
+      - `sourceHash` 계산(엔트리 텍스트 + 페이지 번호 + 스타일 매핑 기반 결정론적 해시).
   3. `generateOrUpdateToc(doc, tocStyleId, targetStoryOrFrameId?, documentEngine?)`:
      - `replaceExisting === true`이고 `doc.tocInstances`에 동일 `tocStyleId` 인스턴스가 있으면 해당 `StoryData.content`/`paragraphs`를 제자리 교체.
      - 없으면 새 `StoryData` (`role: 'toc'`)를 반환해 Place Gun 또는 지정 프레임에 배치.
@@ -314,11 +205,11 @@
   - [NEW] `packages/layout-editor/src/lib/preflight/rules/toc-out-of-date.rule.ts`
   - [MODIFY] `packages/dto/src/agent/layout-op.schema.ts` + `tool-catalog.ts` (`toc.generate`, `toc.update`, `toc.setStyle`)
   - [MODIFY] `apps/pdf-gen/src/document-pdf/render-pdf.ts` (`tocInstances` + `createPdfBookmarks` 활성 시 `pdf-lib` PDF Outlines/Bookmarks 계층 트리 기록).
-- **Undo/Redo 검증:** 목차 생성·제자리 갱신·텍스트 앵커 자동 삽입 모두 1 Undo 스냅샷으로 원자 복원.
+- **Undo/Redo 검증:** 목차 생성·제자리 갱신 모두 1 Undo 스냅샷으로 원자 복원.
 
 ---
 
-## 4. Phase 3 — 색인 (Index)
+## 3. Phase 2 — 색인 (Index)
 
 ### WU-IDX-1: 데이터 모델 및 정렬기 (`index-collator.ts`)
 - **파일:**
@@ -419,7 +310,7 @@
 
 ---
 
-## 6. 단계별 완료 검증 체크리스트
+## 4. 단계별 완료 검증 체크리스트
 
 각 Phase 종료 시 그린필드 에이전트는 아래 명령을 **직접 실행**하고 모든 항목이 0 에러로 통과함을 확인한 뒤 다음 Phase로 넘어간다.
 
@@ -433,4 +324,4 @@
 3. **단위·통합 테스트**:
    - 각 WU에 명시된 신규 테스트 파일 전부 존재 및 `pnpm vitest run {path}` PASS
    - 기존 전체 테스트 `pnpm vitest run` 회귀 0건 확인.
-4. **Byte-Identity 검증**: 3대 기능을 전혀 사용하지 않은 기존 CTS 문서 fixture의 `JSON.stringify(normalizeDocumentData(doc))` 및 `extractPostData` 결과가 변경 전과 1바이트도 다르지 않음을 테스트로 고정.
+4. **Byte-Identity 검증**: 2대 기능을 전혀 사용하지 않은 기존 CTS 문서 fixture의 `JSON.stringify(normalizeDocumentData(doc))` 및 `extractPostData` 결과가 변경 전과 1바이트도 다르지 않음을 테스트로 고정.
