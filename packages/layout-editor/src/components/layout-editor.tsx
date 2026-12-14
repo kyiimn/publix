@@ -313,7 +313,7 @@ export type LayoutEditorHandle = {
    * @example
    * editorRef.current?.updateStyleResources(presetStyles, colorSet);
    */
-  updateStyleResources: (styles: import('layout-element/react').NamedStyleDefinition[], colors: import('layout-element/react').CMYKColorSet) => void;
+  updateStyleResources: (styles: NamedStyleDefinition[], colors: CMYKColorSet) => void;
 };
 
 type LayoutEditorProps = {

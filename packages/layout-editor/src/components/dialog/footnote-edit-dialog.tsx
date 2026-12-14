@@ -93,7 +93,16 @@ export const FootnoteEditDialog: React.FC<FootnoteEditDialogProps> = ({
   };
 
   return (
-    <Dialog open={footnoteId !== null || isCreate} onOpenChange={onOpenChange}>
+    <Dialog
+      open={footnoteId !== null || isCreate}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) {
+          handleCancel();
+        } else {
+          onOpenChange(true);
+        }
+      }}
+    >
       <DialogContent className="sm:max-w-[440px]">
         <DialogHeader>
           <DialogTitle>{isEndnote ? '미주 본문 편집' : '각주 본문 편집'}</DialogTitle>

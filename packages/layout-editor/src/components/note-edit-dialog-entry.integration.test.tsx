@@ -137,9 +137,11 @@ const waitForManager = async (
   const docEl = await waitFor(() => {
     const el = container.querySelector<LayoutDocumentElement>('x-layout-document');
     expect(el?.editManager).toBeTruthy();
-    return el!;
+    if (el === null) throw new Error('x-layout-document not found');
+    return el;
   }, { timeout: 15000 });
-  return { docEl, manager: docEl.editManager! };
+  if (!docEl.editManager) throw new Error('editManager not initialized');
+  return { docEl, manager: docEl.editManager };
 };
 
 describe('LayoutEditor — 미주·각주 편집 다이얼로그 개시 wiring', () => {
@@ -180,7 +182,7 @@ describe('LayoutEditor — 미주·각주 편집 다이얼로그 개시 wiring',
     });
     // 적용 후 원래 편집 포커스가 참조 토큰 뒤로 복원된다 (offset 1 + 토큰 1자)
     await waitFor(() => {
-      expect(restoreSpy).toHaveBeenCalledWith('tf1', { cursorOffset: 2 });
+      expect(restoreSpy).toHaveBeenCalledWith('tf1', { cursorOffset: 2, cursorBias: 'start' });
     });
     await waitFor(() => {
       expect(manager.focusedTextFrame?.id).toBe('tf1');
@@ -209,7 +211,7 @@ describe('LayoutEditor — 미주·각주 편집 다이얼로그 개시 wiring',
     expect((docEl.data as DocumentData).footnotes?.length).toBe(1);
     // 취소는 문서를 바꾸지 않고 편집 포커스만 원래 위치로 되돌린다
     await waitFor(() => {
-      expect(restoreSpy).toHaveBeenCalledWith('tf1', { cursorOffset: 1 });
+      expect(restoreSpy).toHaveBeenCalledWith('tf1', { cursorOffset: 1, cursorBias: 'start' });
     });
     await waitFor(() => {
       expect(manager.focusedTextFrame?.id).toBe('tf1');
@@ -236,7 +238,7 @@ describe('LayoutEditor — 미주·각주 편집 다이얼로그 개시 wiring',
     const restoreSpy = vi.spyOn(manager, 'focusTextFrame');
     fireEvent.click(screen.getByRole('button', { name: '취소' }));
     await waitFor(() => {
-      expect(restoreSpy).toHaveBeenCalledWith('tf1', { cursorOffset: 2 });
+      expect(restoreSpy).toHaveBeenCalledWith('tf1', { cursorOffset: 2, cursorBias: 'start' });
     });
   });
 

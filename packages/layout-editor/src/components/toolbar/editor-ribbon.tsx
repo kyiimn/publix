@@ -378,6 +378,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
               />
               <LongDocRibbonGroup
                 isTextEditing={isTextEditing}
+                noteFocused={noteFocused}
                 {...(onOpenTocDialog !== undefined && { onOpenTocDialog })}
                 {...(onUpdateToc !== undefined && { onUpdateToc })}
                 {...(onInsertFootnote !== undefined && { onInsertFootnote })}

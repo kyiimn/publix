@@ -31,6 +31,14 @@ describe('Long-Document UI components', () => {
     expect(screen.getByText('미주')).toBeDefined();
 
     rerender(
+      <FeaturesProvider features={resolveFeatures({ toc: true, crossReferences: true, index: true, footnotes: true })}>
+        <LongDocRibbonGroup isTextEditing={true} noteFocused={true} />
+      </FeaturesProvider>,
+    );
+    expect((screen.getByRole('button', { name: '각주' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: '미주' }) as HTMLButtonElement).disabled).toBe(true);
+
+    rerender(
       <FeaturesProvider features={resolveFeatures({ toc: false, crossReferences: false, index: false, footnotes: false })}>
         <LongDocRibbonGroup isTextEditing={true} />
       </FeaturesProvider>,

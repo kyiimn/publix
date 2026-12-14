@@ -152,7 +152,9 @@ const restoreSnapshot = (
   const activeNoteId = manager.focusedNote?.footnoteId;
   if (
     activeNoteId !== undefined &&
-    (snapshot.focusedNote || !(snapshot.pageData.footnotes ?? []).some((fn) => fn.id === activeNoteId))
+    (snapshot.focusedNote ||
+      !(snapshot.pageData.footnotes ?? []).some((fn) => fn.id === activeNoteId) ||
+      (!snapshot.focusedTextFrameId && snapshot.toolbarMode === 'layout-edit'))
   ) {
     manager.blurNote();
   }
@@ -229,6 +231,28 @@ const restoreSnapshot = (
  * @example
  * if (pageDataEqual(lastPushed, current)) return; // 가드 통과
  */
+const arePlainValuesEqual = (a: unknown, b: unknown): boolean => {
+  if (Object.is(a, b)) return true;
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!arePlainValuesEqual(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  const recA = a as Record<string, unknown>;
+  const recB = b as Record<string, unknown>;
+  const keysA = Object.keys(recA).filter((k) => recA[k] !== undefined);
+  const keysB = Object.keys(recB).filter((k) => recB[k] !== undefined);
+  if (keysA.length !== keysB.length) return false;
+  for (const key of keysA) {
+    if (!Object.prototype.hasOwnProperty.call(recB, key)) return false;
+    if (!arePlainValuesEqual(recA[key], recB[key])) return false;
+  }
+  return true;
+};
+
 const pageDataEqual = (a: DocumentData, b: DocumentData): boolean => {
   // 1단계 — 스칼라 필드 비교 (빠른 거르기)
   if (
@@ -262,10 +286,9 @@ const pageDataEqual = (a: DocumentData, b: DocumentData): boolean => {
     }
   }
 
-  // 4단계 — shallow가 동일하면 최종 JSON 직렬화 비교
-  // (id가 같아도 내용이 바뀔 수 있으므로 한 번 더 확인)
-  return JSON.stringify(a) === JSON.stringify(b);
-}
+  // 4단계 — shallow가 동일하면 키 순서 무관 구조적 깊은 비교
+  return arePlainValuesEqual(a, b);
+};
 
 type UseEditorHistoryOptions = {
   /** LayoutDocumentElement ref — data getter/setter 접근용. */

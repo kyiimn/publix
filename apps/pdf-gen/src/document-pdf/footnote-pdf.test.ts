@@ -819,4 +819,101 @@ describe('footnote-pdf', () => {
     expect(Math.max(...fnXs)).toBeGreaterThan(58);
   });
 
+  it('endnotes와 role: endnote 스토리 문서를 extractPostData + renderPdf로 정상 출력한다', async () => {
+    const doc: DocumentData = {
+      width: 100,
+      height: 100,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: { lineGap: 1.4 },
+      textStyle: { fontFamily: 'Myoungjo', fontSize: 4 },
+      endnotes: [
+        { id: 'en-1', content: '미주 본문 첫째' },
+      ],
+      stories: [
+        { id: 'story-endnotes', role: 'endnote', textFrameIds: ['tf-endnote'], content: '1\t미주 본문 첫째' },
+      ],
+      pages: [
+        {
+          id: 'p1',
+          pageNumber: 1,
+          width: 100,
+          height: 100,
+          columns: 1,
+          gap: 0,
+          paragraphStyle: { lineGap: 1.4 },
+          textStyle: { fontFamily: 'Myoungjo', fontSize: 4 },
+          children: [
+            {
+              type: 'frame',
+              id: 'f1',
+              position: 'absolute',
+              left: 10,
+              top: 10,
+              width: 80,
+              height: 40,
+              children: {
+                type: 'text-frame',
+                id: 'tf-body',
+                content: ['본문', { content: '1', endnoteId: 'en-1' }],
+              },
+            },
+            {
+              type: 'frame',
+              id: 'f2',
+              position: 'absolute',
+              left: 10,
+              top: 55,
+              width: 80,
+              height: 35,
+              children: {
+                type: 'text-frame',
+                id: 'tf-endnote',
+                content: '1\t미주 본문 첫째',
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const extracted = await extractPostData({
+      documentData: doc,
+      fonts: [FONT_ENTRY],
+      colorSet: { K100: { c: 0, m: 0, y: 0, k: 255 } },
+    });
+
+    const collectedPages: PagePostData[] = [];
+    let endnoteText = '';
+    for await (const page of extracted.pages) {
+      if ('kind' in page) continue;
+      collectedPages.push(page);
+      for (const item of page.postData) {
+        if ('chars' in item && item.chars) {
+          endnoteText += item.chars.map((c) => c.char).join('');
+        }
+      }
+    }
+    expect(endnoteText).toContain('미주');
+    expect(endnoteText).toContain('1');
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'en-pdf-test-'));
+    try {
+      async function* replayPages() {
+        for (const p of collectedPages) yield p;
+      }
+      const res = await renderPdf({
+        pages: replayPages(),
+        fonts: [FONT_ENTRY],
+        realImages: new Map(),
+        outputDir: tmpDir,
+      });
+      const bytes = fs.readFileSync(res.finalPdfPath);
+      expect(bytes.byteLength).toBeGreaterThan(0);
+      expect(Buffer.from(bytes.subarray(0, 5)).toString('ascii')).toBe('%PDF-');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
 });

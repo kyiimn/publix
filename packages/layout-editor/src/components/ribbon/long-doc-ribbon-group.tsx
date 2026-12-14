@@ -13,6 +13,7 @@ import { useEditorFeatures } from '../features/features-context';
 
 export type LongDocRibbonGroupProps = {
   isTextEditing: boolean;
+  noteFocused?: boolean;
   onOpenTocDialog?: () => void;
   onUpdateToc?: () => void;
   onInsertFootnote?: () => void;
@@ -33,6 +34,7 @@ export type LongDocRibbonGroupProps = {
  */
 export const LongDocRibbonGroup: React.FC<LongDocRibbonGroupProps> = ({
   isTextEditing,
+  noteFocused = false,
   onOpenTocDialog,
   onUpdateToc,
   onInsertFootnote,
@@ -61,6 +63,8 @@ export const LongDocRibbonGroup: React.FC<LongDocRibbonGroupProps> = ({
     e.preventDefault();
     e.stopPropagation();
   };
+
+  const bodyInsertDisabled = !isTextEditing || noteFocused;
 
   return (
     <RibbonGroup label="참조">
@@ -99,10 +103,10 @@ export const LongDocRibbonGroup: React.FC<LongDocRibbonGroupProps> = ({
               }
             />
             <DropdownMenuContent align="start">
-              <DropdownMenuItem disabled={!isTextEditing} onClick={() => onOpenCrossRefInsert?.()}>
+              <DropdownMenuItem disabled={bodyInsertDisabled} onClick={() => onOpenCrossRefInsert?.()}>
                 상호 참조 삽입…
               </DropdownMenuItem>
-              <DropdownMenuItem disabled={!isTextEditing} onClick={() => onInsertTextAnchor?.()}>
+              <DropdownMenuItem disabled={bodyInsertDisabled} onClick={() => onInsertTextAnchor?.()}>
                 <Anchor className="mr-1.5 size-3.5" />
                 텍스트 앵커 삽입
               </DropdownMenuItem>
@@ -126,7 +130,7 @@ export const LongDocRibbonGroup: React.FC<LongDocRibbonGroupProps> = ({
               }
             />
             <DropdownMenuContent align="start">
-              <DropdownMenuItem disabled={!isTextEditing} onClick={() => onOpenIndexReference?.()}>
+              <DropdownMenuItem disabled={bodyInsertDisabled} onClick={() => onOpenIndexReference?.()}>
                 색인 항목 추가…
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => onOpenIndexGenerate?.()}>
@@ -141,14 +145,14 @@ export const LongDocRibbonGroup: React.FC<LongDocRibbonGroupProps> = ({
             <RibbonLargeButton
               icon={<BookMarked className="size-4" />}
               label="각주"
-              disabled={!isTextEditing}
+              disabled={bodyInsertDisabled}
               onMouseDown={preventFocus}
               onClick={() => onInsertFootnote?.()}
             />
             <RibbonLargeButton
               icon={<BookMarked className="size-4" />}
               label="미주"
-              disabled={!isTextEditing}
+              disabled={bodyInsertDisabled}
               onMouseDown={preventFocus}
               onClick={() => onInsertEndnote?.()}
             />
