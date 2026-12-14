@@ -90,7 +90,7 @@ export const CrossReferencesPane: React.FC<CrossReferencesPaneProps> = ({ pageDa
               className="flex cursor-pointer items-start justify-between gap-2 rounded border px-2 py-1.5 hover:bg-muted/40"
               onMouseEnter={() => editManager?.setCrossReferenceHighlight({ type: 'reference', id: xref.id })}
               onMouseLeave={() => editManager?.setCrossReferenceHighlight(null)}
-              onDoubleClick={() => editManager?.focusCrossReferenceTarget(xref.id)}
+              onDoubleClick={() => editManager?.focusCrossReferenceSource(xref.id)}
             >
               <div
                 role="button"
@@ -99,7 +99,7 @@ export const CrossReferencesPane: React.FC<CrossReferencesPaneProps> = ({ pageDa
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
-                    editManager?.focusCrossReferenceTarget(xref.id);
+                    editManager?.focusCrossReferenceSource(xref.id);
                   }
                 }}
               >

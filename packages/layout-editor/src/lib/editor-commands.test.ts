@@ -3170,7 +3170,7 @@ describe("long-document compensation inverse ops (re-submittable via ApplyResult
     }
   });
 
-  it("anchor.remove keeps crossReferences pointing at the removed anchor unresolved", () => {
+  it("anchor.remove converts pointing crossReferences to plain text and drops the anchor", () => {
     const { deps, restoreRectSpy } = buildLongDocDeps(["본문 문단"]);
     try {
       const anchorRes = applyLayoutOps(
@@ -3201,8 +3201,9 @@ describe("long-document compensation inverse ops (re-submittable via ApplyResult
       const undone = applyLayoutOps(deps, anchorRemove, "test", "ag_test");
       expect(undone.ok).toBe(true);
       expect(deps.element.data.textAnchors).toBeUndefined();
-      expect(deps.element.data.crossReferences).toHaveLength(1);
+      expect(deps.element.data.crossReferences).toBeUndefined();
       expect(longDocTokens(longDocTfContent(deps), (item) => item.textAnchorId)).toHaveLength(0);
+      expect(longDocTokens(longDocTfContent(deps), (item) => item.crossReferenceId)).toHaveLength(0);
     } finally {
       dispose(deps, restoreRectSpy);
     }

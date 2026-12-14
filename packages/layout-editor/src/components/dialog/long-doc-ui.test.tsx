@@ -393,7 +393,7 @@ describe('Long-Document UI components', () => {
       deleteCrossReference: vi.fn(),
       updateCrossReferences: vi.fn(),
       setCrossReferenceHighlight: vi.fn(),
-      focusCrossReferenceTarget: vi.fn(),
+      focusCrossReferenceSource: vi.fn(),
       focusTextAnchorInBody: vi.fn(),
       focusedTextFrame: null,
       focusedNote: null,
@@ -431,11 +431,11 @@ describe('Long-Document UI components', () => {
 
   it('CrossReferencesPane highlights body token on hover and navigates on double-click', () => {
     const setCrossReferenceHighlight = vi.fn();
-    const focusCrossReferenceTarget = vi.fn();
+    const focusCrossReferenceSource = vi.fn();
     const focusTextAnchorInBody = vi.fn();
     const editManager = {
       setCrossReferenceHighlight,
-      focusCrossReferenceTarget,
+      focusCrossReferenceSource,
       focusTextAnchorInBody,
       deleteCrossReference: vi.fn(),
       updateCrossReferences: vi.fn(),
@@ -472,7 +472,7 @@ describe('Long-Document UI components', () => {
     fireEvent.mouseOver(refRow);
     expect(setCrossReferenceHighlight).toHaveBeenCalledWith({ type: 'reference', id: 'xr-1' });
     fireEvent.doubleClick(refRow);
-    expect(focusCrossReferenceTarget).toHaveBeenCalledWith('xr-1');
+    expect(focusCrossReferenceSource).toHaveBeenCalledWith('xr-1');
     fireEvent.mouseOut(refRow);
     expect(setCrossReferenceHighlight).toHaveBeenCalledWith(null);
 
