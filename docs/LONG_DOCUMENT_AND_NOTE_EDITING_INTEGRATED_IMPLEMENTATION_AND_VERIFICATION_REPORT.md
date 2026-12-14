@@ -25,6 +25,47 @@
 - 각 Part의 본문은 원본 문서의 문장·표·코드 블록을 그대로 옮긴다.
 - 원문의 상대 링크는 원문 위치 기준이며, 저장소 루트를 기준으로 읽는다.
 
+### 0.3 추가 구현 내역 (2026-12-14)
+
+상호 참조 편집 가이드(비인쇄 하이라이트)와 라인 재사용 캐시의 마커 유실 근본 원인 수정이 추가로 구현·검증되었다. 두 변경 모두 §0.1에서 "실증 필요"로 남겨둔 상호 참조 범위의 실증 구현이며, 인쇄/PDF 출력은 1바이트도 변경하지 않는다.
+
+#### 0.3.1 상호 참조 편집 가이드 (비인쇄 하이라이트)
+
+**목적:** 상호 참조 필드가 본문에서 일반 텍스트와 구분되지 않는 문제를 해소한다. 인디자인(InDesign) 편집 UX와 동일하게 편집 화면(`visibleGuide === true`)에서만 배경 틴트 + 점선 밑줄로 상호 참조 런을 표시하고, 인쇄/PDF 출력에는 노출하지 않는다.
+
+**동작:**
+
+- `TextInlineData.crossReferenceId` 런을 스팬 가이드로 표시 — 동적 변수(`variableRects`)와 동일 계열이며, 색인 마커(`^`)·텍스트 앵커(`⚓`)의 0폭 마커와 구분된다.
+- 색상: 앰버(`CROSS_REFERENCE_GUIDE_*`) — 변수(인디고)·색인(파랑)·앵커(초록)와 구분.
+- `visibleGuide === true`일 때만 표시 (인덱스 마커·텍스트 앵커와 동일 게이트).
+- `paragraph-print.ts` 미수정 → `PrintPostData`에 `crossReferenceRects` 미포함 (byte-identity 유지).
+
+**파일:**
+
+| 파일 | 변경 |
+|---|---|
+| `packages/layout-element/src/types/layout/text/text-line.type.ts` | `TextCrossReferenceRect` 타입 + `TextPartData.crossReferenceRects` 필드 |
+| `packages/layout-element/src/constants/defaults.ts` | `CROSS_REFERENCE_GUIDE_BG_COLOR` / `CROSS_REFERENCE_GUIDE_BORDER_COLOR` |
+| `packages/layout-element/src/engine/text-frame-engine.ts` | `_computeVariableRects()` / `_clearAllVariableRects()`에서 상호 참조 스팬 rect 산출·정리 |
+| `packages/layout-element/src/components/layout/column.element.ts` | DOM 가이드 렌더 (`_syncSpanGuideRects` 공용화) |
+| `packages/layout-element/src/engine/paragraph-canvas.ts` | `DrawCommand` 종류 + `drawList.crossReferences` + `lineEquals`/`LineSpan`/라인 재사용 반영 |
+| `packages/layout-element/src/components/layout/canvas.element.ts` | `_paintSpanGuide` 공용 페인트 (변수·상호 참조) |
+
+**검증:** `packages/layout-element/src/engine/cross-reference-guide.test.ts` — rect 산출·라인 재사용 보존·인쇄 미노출·초기화.
+
+#### 0.3.2 라인 재사용 캐시 마커 유실 근본 원인 수정
+
+**근본 원인:** 레이아웃/프리픽스 캐시 키(`textContentSegs` / `computePrefixHashKey`)가 인라인 원자 토큰 필드(`variable`·`footnoteId`·`endnoteId`·`crossReferenceId`·`indexMarkerIds`·`textAnchorId`)를 직렬화에 포함하지 않았다. 색인 마커 → 텍스트 앵커로 종류만 변경하면(동일 `\uFFFC` 센티널 content) 해시가 동일 → 레이아웃 캐시 히트 → `_refreshInlineStylesOnly`가 공유 `_columnContents`를 제자리 변이 → 이전 drawList의 `lineSpans[].lineData`(live 참조)가 오염 → `lineEquals`가 구/신 마커를 구분하지 못한다.
+
+**수정:**
+
+| 파일 | 변경 |
+|---|---|
+| `packages/layout-element/src/engine/paragraph-hash.ts` | `pushAtomicTokenSeg` 추가 — 원자 토큰 필드를 조건부 해시 포함(필드 존재 시에만, byte-identity 유지) |
+| `packages/layout-element/src/engine/paragraph-canvas.ts` | 마커 1급 추적 — `LineSpan.markerStart`/`markerEnd`, `lineEquals`의 `markerRects` 비교, 재사용 복사 |
+
+**검증:** `packages/layout-element/src/engine/paragraph-canvas-marker-reuse.test.ts` — 재사용 보존 + 종류 변경(index→anchor) 시 재사용 무효화.
+
 ---
 
 ## Part I. 장문 문서 기반 기능 구현 계획
