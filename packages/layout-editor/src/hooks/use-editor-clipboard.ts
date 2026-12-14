@@ -1,15 +1,21 @@
 import * as React from 'react';
 import {
   genUUID,
+  remapNoteReferences,
   type FrameData,
   type PlaceGunItem,
   type EditManager,
   type LayoutTextFrameElement,
+  type NoteItemData,
 } from 'layout-element/react';
 import { beginMutationBatch, endMutationBatch } from '../components/util/mutation-batch';
 
 /** 프레임 직렬화 데이터를 일반 텍스트 클립보드와 구분하는 접두사. */
-const FRAME_CLIPBOARD_PREFIX = 'publix-layout-frames:v1\n';
+const FRAME_CLIPBOARD_PREFIX = 'publix-layout-frames:v2\n';
+
+type FrameClipboardNotes = { footnotes: NoteItemData[]; endnotes: NoteItemData[] };
+
+type FrameClipboardData = { frames: FrameData[]; notes: FrameClipboardNotes };
 
 type UseEditorClipboardOptions = {
   /** EditManager ref — selection/clipboard/place gun 제어용. */
@@ -92,28 +98,38 @@ const isFrameData = (value: unknown): value is FrameData => {
 };
 
 /**
- * 프레임 배열을 시스템 클립보드에 저장할 문자열로 직렬화한다.
+ * 프레임 배열과 참조 각주/미주 본문을 시스템 클립보드에 저장할 문자열로 직렬화한다.
  *
- * @param frames - 직렬화할 프레임 데이터 배열
+ * @param data - 직렬화할 프레임·노트 데이터
  * @returns 접두사가 포함된 JSON 문자열
  * @throws 없음 — 예외를 던지지 않는다.
  */
-const serializeFrames = (frames: FrameData[]): string =>
-  `${FRAME_CLIPBOARD_PREFIX}${JSON.stringify(frames)}`;
+const serializeFrames = (data: FrameClipboardData): string =>
+  `${FRAME_CLIPBOARD_PREFIX}${JSON.stringify(data)}`;
 
 /**
- * 시스템 클립보드 문자열에서 프레임 배열을 복원한다.
+ * 시스템 클립보드 문자열에서 프레임 배열과 노트 본문을 복원한다.
  *
  * @param text - 클립보드 문자열
- * @returns 복원된 프레임 배열, 프레임 데이터가 아니면 null
+ * @returns 복원된 프레임·노트 데이터, 프레임 데이터가 아니면 null
  * @throws 없음 — JSON 파싱에 실패하면 null을 반환한다.
  */
-const parseFrameClipboard = (text: string): FrameData[] | null => {
+const parseFrameClipboard = (text: string): FrameClipboardData | null => {
   if (!text.startsWith(FRAME_CLIPBOARD_PREFIX)) return null;
   try {
     const parsed: unknown = JSON.parse(text.slice(FRAME_CLIPBOARD_PREFIX.length));
-    if (!Array.isArray(parsed) || parsed.length === 0) return null;
-    return parsed.every(isFrameData) ? parsed : null;
+    if (typeof parsed !== 'object' || parsed === null) return null;
+    const data = parsed as Partial<FrameClipboardData>;
+    const frames = data.frames;
+    if (!Array.isArray(frames) || frames.length === 0 || !frames.every(isFrameData)) return null;
+    const notes = data.notes;
+    return {
+      frames,
+      notes: {
+        footnotes: Array.isArray(notes?.footnotes) ? notes.footnotes : [],
+        endnotes: Array.isArray(notes?.endnotes) ? notes.endnotes : [],
+      },
+    };
   } catch {
     return null;
   }
@@ -221,9 +237,20 @@ export const useEditorClipboard = ({
   syncPageDataFromElement,
   pushSnapshot,
 }: UseEditorClipboardOptions): UseEditorClipboardResult => {
-  const clipboardRef = React.useRef<FrameData[]>([]);
+  const clipboardRef = React.useRef<FrameClipboardData | null>(null);
   const frameWriteRef = React.useRef<Promise<void> | null>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = React.useState(false);
+
+  const copyFramesToClipboard = React.useCallback(
+    (manager: EditManager, targets: ReturnType<EditManager['getTopLevelDragTargets']>): void => {
+      const frames = targets.map((frame) => frame.data);
+      const notes = manager.collectReferencedNotes(frames);
+      const data: FrameClipboardData = { frames, notes };
+      clipboardRef.current = data;
+      frameWriteRef.current = writeClipboardText(serializeFrames(data));
+    },
+    [],
+  );
 
   /**
    * 선택된 프레임 또는 텍스트 편집 중인 선택 텍스트를 시스템 클립보드에 복사한다.
@@ -234,10 +261,20 @@ export const useEditorClipboard = ({
    */
   const handleCopy = React.useCallback((): void => {
     const manager = editManagerRef.current;
-    if (!manager) return;
+    if (!manager || manager.focusedNote) return;
 
     const textFrame = manager.focusedTextFrame;
     if (textFrame) {
+      const controller = textFrame.editController;
+      const selection = controller?.selection?.normalized();
+      if (controller && selection) {
+        const start = selection.start.textOffset;
+        const end = selection.end.textOffset;
+        if (start >= end) return;
+        const selected = controller.getPlainText(start, end);
+        if (selected.length > 0) void writeClipboardText(selected, false);
+        return;
+      }
       const textarea = textFrame.shadowRoot?.querySelector('textarea');
       if (!textarea || textarea.selectionStart === textarea.selectionEnd) return;
       const selected = textarea.value.slice(textarea.selectionStart, textarea.selectionEnd);
@@ -248,13 +285,11 @@ export const useEditorClipboard = ({
 
     const targets = manager.getTopLevelDragTargets();
     if (targets.length === 0) return;
-    const frames = targets.map((frame) => frame.data);
-    clipboardRef.current = frames;
-    frameWriteRef.current = writeClipboardText(serializeFrames(frames));
-  }, [editManagerRef]);
+    copyFramesToClipboard(manager, targets);
+  }, [editManagerRef, copyFramesToClipboard]);
 
   /**
-   * 선택된 프레임를 잘라내기한다 (복사 후 삭제).
+   * 선택된 프레임 또는 텍스트를 잘라내기한다 (복사 후 삭제).
    *
    * @example
    * handleCut(); // 3개 프레임 선택 → 클립보드 저장 후 DOM에서 제거
@@ -262,18 +297,29 @@ export const useEditorClipboard = ({
    */
   const handleCut = React.useCallback((): void => {
     const manager = editManagerRef.current;
-    if (!manager) return;
-    if (manager.focusedTextFrame) return;
+    if (!manager || manager.focusedNote) return;
+
+    const textFrame = manager.focusedTextFrame;
+    if (textFrame) {
+      const controller = textFrame.editController;
+      const selection = controller?.selection?.normalized();
+      if (!controller || !selection) return;
+      const start = selection.start.textOffset;
+      const end = selection.end.textOffset;
+      if (start >= end) return;
+      const cutText = controller.cutRange(start, end);
+      if (cutText.length > 0) void writeClipboardText(cutText, false);
+      return;
+    }
+
     const targets = manager.getTopLevelDragTargets();
     if (targets.length === 0) return;
-    const frames = targets.map((frame) => frame.data);
-    clipboardRef.current = frames;
-    frameWriteRef.current = writeClipboardText(serializeFrames(frames));
+    copyFramesToClipboard(manager, targets);
     removeFramesAndPruneLongDoc(manager, targets);
     manager.clearLayoutSelection(false);
     syncPageDataFromElement();
     pushSnapshot();
-  }, [editManagerRef, syncPageDataFromElement, pushSnapshot]);
+  }, [editManagerRef, copyFramesToClipboard, syncPageDataFromElement, pushSnapshot]);
 
   /**
    * 시스템 클립보드의 프레임 데이터를 Place Gun에 장전하거나, 텍스트 편집 중이면 텍스트를 붙여넣는다.
@@ -285,11 +331,12 @@ export const useEditorClipboard = ({
    */
   const handlePaste = React.useCallback((): void => {
     const manager = editManagerRef.current;
-    if (!manager) return;
+    if (!manager || manager.focusedNote) return;
 
     void (async (): Promise<void> => {
       if (frameWriteRef.current) await frameWriteRef.current;
       const clipboardText = await readClipboardText();
+      if (manager.focusedNote) return;
       const textFrame = manager.focusedTextFrame;
 
       if (textFrame) {
@@ -298,14 +345,16 @@ export const useEditorClipboard = ({
         return;
       }
 
-      const frames = clipboardText === null
+      const data = clipboardText === null
         ? clipboardRef.current
-        : parseFrameClipboard(clipboardText) ?? [];
-      if (frames.length === 0) return;
+        : parseFrameClipboard(clipboardText);
+      if (data === null || data.frames.length === 0) return;
 
-      const items: PlaceGunItem[] = frames.map((data) => {
+      const remapped = remapNoteReferences(data.frames, data.notes.footnotes, data.notes.endnotes);
+
+      const items: PlaceGunItem[] = remapped.frames.map((frameData) => {
         const normalized: FrameData = {
-          ...stripLockupIds(data),
+          ...stripLockupIds(frameData),
           id: undefined,
           left: 0,
           top: 0,
@@ -318,12 +367,13 @@ export const useEditorClipboard = ({
           content: {
             uid: genUUID(),
             frameData: normalized,
-            position: data.position ?? 'static',
+            position: frameData.position ?? 'static',
           },
         };
       });
 
       manager.loadPlaceGun(items);
+      manager.setPendingNoteEntries(remapped.footnotes, remapped.endnotes);
     })();
   }, [editManagerRef]);
 
