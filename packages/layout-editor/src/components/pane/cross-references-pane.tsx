@@ -161,21 +161,41 @@ export const CrossReferencesPane: React.FC<CrossReferencesPaneProps> = ({ pageDa
               {textAnchors.map((anc) => (
                 <div
                   key={anc.id}
-                  role="button"
-                  tabIndex={0}
-                  className="flex cursor-pointer items-center justify-between rounded border px-2 py-1 text-[11px] hover:bg-muted/40"
+                  className="flex cursor-pointer items-center justify-between gap-1 rounded border px-2 py-1 text-[11px] hover:bg-muted/40"
                   onMouseEnter={() => editManager?.setCrossReferenceHighlight({ type: 'anchor', id: anc.id })}
                   onMouseLeave={() => editManager?.setCrossReferenceHighlight(null)}
                   onDoubleClick={() => editManager?.focusTextAnchorInBody(anc.id)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      editManager?.focusTextAnchorInBody(anc.id);
-                    }
-                  }}
                 >
-                  <span className="truncate">{anc.name}</span>
-                  <span className="text-muted-foreground">{anc.id.slice(0, 8)}</span>
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    className="min-w-0 flex-1 truncate outline-none focus-visible:underline"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        editManager?.focusTextAnchorInBody(anc.id);
+                      }
+                    }}
+                  >
+                    {anc.name}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <span className="text-muted-foreground">{anc.id.slice(0, 8)}</span>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="size-5 p-0 text-muted-foreground hover:text-destructive"
+                      title="텍스트 앵커 삭제"
+                      onDoubleClick={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        editManager?.setCrossReferenceHighlight(null);
+                        editManager?.deleteTextAnchor(anc.id);
+                      }}
+                    >
+                      <Trash2 className="size-3" />
+                    </Button>
+                  </div>
                 </div>
               ))}
             </div>

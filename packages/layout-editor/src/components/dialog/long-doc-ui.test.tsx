@@ -482,4 +482,44 @@ describe('Long-Document UI components', () => {
     fireEvent.doubleClick(anchorRow);
     expect(focusTextAnchorInBody).toHaveBeenCalledWith('ta-1');
   });
+
+  it('CrossReferencesPane anchor delete button calls deleteTextAnchor without triggering row focus', () => {
+    const deleteTextAnchor = vi.fn();
+    const setCrossReferenceHighlight = vi.fn();
+    const focusTextAnchorInBody = vi.fn();
+    const editManager = {
+      deleteTextAnchor,
+      setCrossReferenceHighlight,
+      focusTextAnchorInBody,
+      focusedTextFrame: null,
+      focusedNote: null,
+    } as unknown as EditManager;
+
+    render(
+      <EditManagerProvider editManager={editManager}>
+        <CrossReferencesPane
+          pageData={{
+            width: 100,
+            height: 100,
+            columns: 1,
+            gap: 0,
+            paragraphStyle: {},
+            textStyle: {},
+            textAnchors: [{ id: 'ta-1', name: '앵커명' }],
+            crossReferences: [],
+            pages: [],
+          }}
+        />
+      </EditManagerProvider>,
+    );
+
+    const deleteBtn = screen.getByTitle('텍스트 앵커 삭제');
+    fireEvent.keyDown(deleteBtn, { key: 'Enter' });
+    fireEvent.keyDown(deleteBtn, { key: ' ' });
+    expect(focusTextAnchorInBody).not.toHaveBeenCalled();
+
+    fireEvent.click(deleteBtn);
+    expect(setCrossReferenceHighlight).toHaveBeenCalledWith(null);
+    expect(deleteTextAnchor).toHaveBeenCalledWith('ta-1');
+  });
 });
