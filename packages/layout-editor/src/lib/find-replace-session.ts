@@ -443,7 +443,7 @@ export const applyHighlights = (
   for (const pageEl of mountedPages) {
     if (!(pageEl instanceof LayoutPageElement)) continue;
     const pageItems = itemsByPage.get(pageEl.id);
-    pageEl.textHighlights = pageItems !== undefined && pageItems.length > 0 ? pageItems : null;
+    pageEl.replaceTextHighlights(["find", "find-active"], pageItems ?? null);
   }
 };
 
@@ -458,7 +458,7 @@ export const clearHighlights = (deps: FindReplaceSessionDeps): void => {
   const pages = deps.docElement.querySelectorAll("x-layout-page");
   for (const page of pages) {
     if (page instanceof LayoutPageElement) {
-      page.textHighlights = null;
+      page.replaceTextHighlights(["find", "find-active"], null);
     }
   }
 };

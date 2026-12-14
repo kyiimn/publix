@@ -274,6 +274,7 @@ export const useEditorContextMenu = ({
   const [anchorRect, setAnchorRect] = React.useState<DOMRect | null>(null);
   const targetRef = React.useRef<EditorContextMenuTarget>(null);
   const footnoteIdRef = React.useRef<string | null>(null);
+  const crossReferenceIdRef = React.useRef<string | null>(null);
   const masterOverrideRef = React.useRef<{ pageId: string; masterOriginId: string; allowMasterOverride: boolean } | null>(null);
   const [contentType, setContentType] = React.useState<'frame' | 'text-frame' | 'image' | 'table'>('frame');
   const [singleSelection, setSingleSelection] = React.useState(false);
@@ -354,6 +355,7 @@ export const useEditorContextMenu = ({
       const detail = event.contextMenuDetail;
       if (!detail) return;
       footnoteIdRef.current = detail.footnoteId ?? null;
+      crossReferenceIdRef.current = detail.crossReferenceId ?? null;
       const originId = detail.rootMasterOriginId ?? detail.masterOriginId;
       if (originId && detail.pageId && onOverrideMasterFrame) {
         masterOverrideRef.current = {
@@ -426,6 +428,7 @@ export const useEditorContextMenu = ({
   const close = React.useCallback((): void => {
     targetRef.current = null;
     footnoteIdRef.current = null;
+    crossReferenceIdRef.current = null;
     setOpen(false);
     setAnchorRect(null);
     setSingleSelection(false);
@@ -1260,6 +1263,21 @@ export const useEditorContextMenu = ({
           label: '본문으로 이동',
           onSelect: () => {
             editManager.current?.focusNoteReferenceInBody(footnoteId);
+            setOpen(false);
+          },
+        },
+        { type: 'separator' },
+      );
+    }
+
+    const crossReferenceId = crossReferenceIdRef.current;
+    if (crossReferenceId !== null) {
+      menuItems.unshift(
+        {
+          type: 'item',
+          label: '본문으로 이동',
+          onSelect: () => {
+            editManager.current?.focusCrossReferenceTarget(crossReferenceId);
             setOpen(false);
           },
         },

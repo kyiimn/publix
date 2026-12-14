@@ -392,6 +392,9 @@ describe('Long-Document UI components', () => {
       convertCrossReferenceToText,
       deleteCrossReference: vi.fn(),
       updateCrossReferences: vi.fn(),
+      setCrossReferenceHighlight: vi.fn(),
+      focusCrossReferenceTarget: vi.fn(),
+      focusTextAnchorInBody: vi.fn(),
       focusedTextFrame: null,
       focusedNote: null,
     } as unknown as EditManager;
@@ -424,5 +427,59 @@ describe('Long-Document UI components', () => {
 
     fireEvent.click(screen.getByTitle('일반 텍스트로 변환'));
     expect(convertCrossReferenceToText).toHaveBeenCalledWith('xr-1');
+  });
+
+  it('CrossReferencesPane highlights body token on hover and navigates on double-click', () => {
+    const setCrossReferenceHighlight = vi.fn();
+    const focusCrossReferenceTarget = vi.fn();
+    const focusTextAnchorInBody = vi.fn();
+    const editManager = {
+      setCrossReferenceHighlight,
+      focusCrossReferenceTarget,
+      focusTextAnchorInBody,
+      deleteCrossReference: vi.fn(),
+      updateCrossReferences: vi.fn(),
+      focusedTextFrame: null,
+      focusedNote: null,
+    } as unknown as EditManager;
+
+    render(
+      <EditManagerProvider editManager={editManager}>
+        <CrossReferencesPane
+          pageData={{
+            width: 100,
+            height: 100,
+            columns: 1,
+            gap: 0,
+            paragraphStyle: {},
+            textStyle: {},
+            textAnchors: [{ id: 'ta-1', name: '앵커명' }],
+            crossReferences: [
+              {
+                id: 'xr-1',
+                destinationType: 'paragraph',
+                formatId: 'preset-page-num',
+                lastResolvedText: '12쪽',
+              },
+            ],
+            pages: [],
+          }}
+        />
+      </EditManagerProvider>,
+    );
+
+    const refRow = screen.getByText('12쪽').parentElement!.parentElement as HTMLElement;
+    fireEvent.mouseOver(refRow);
+    expect(setCrossReferenceHighlight).toHaveBeenCalledWith({ type: 'reference', id: 'xr-1' });
+    fireEvent.doubleClick(refRow);
+    expect(focusCrossReferenceTarget).toHaveBeenCalledWith('xr-1');
+    fireEvent.mouseOut(refRow);
+    expect(setCrossReferenceHighlight).toHaveBeenCalledWith(null);
+
+    const anchorRow = screen.getByText('앵커명').parentElement as HTMLElement;
+    fireEvent.mouseOver(anchorRow);
+    expect(setCrossReferenceHighlight).toHaveBeenCalledWith({ type: 'anchor', id: 'ta-1' });
+    fireEvent.doubleClick(anchorRow);
+    expect(focusTextAnchorInBody).toHaveBeenCalledWith('ta-1');
   });
 });

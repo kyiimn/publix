@@ -29,6 +29,12 @@ export const CrossReferencesPane: React.FC<CrossReferencesPaneProps> = ({ pageDa
     }));
   }, [pageData, crossReferences, liveDocEngine]);
 
+  React.useEffect(() => {
+    return () => {
+      editManager?.setCrossReferenceHighlight(null);
+    };
+  }, [editManager]);
+
   return (
     <div className="flex h-full flex-col gap-2 p-2 text-xs">
       <div className="flex items-center justify-between gap-1 border-b pb-2">
@@ -81,9 +87,22 @@ export const CrossReferencesPane: React.FC<CrossReferencesPaneProps> = ({ pageDa
           evaluations.map(({ xref, eval: ev }) => (
             <div
               key={xref.id}
-              className="flex items-start justify-between gap-2 rounded border px-2 py-1.5 hover:bg-muted/40"
+              className="flex cursor-pointer items-start justify-between gap-2 rounded border px-2 py-1.5 hover:bg-muted/40"
+              onMouseEnter={() => editManager?.setCrossReferenceHighlight({ type: 'reference', id: xref.id })}
+              onMouseLeave={() => editManager?.setCrossReferenceHighlight(null)}
+              onDoubleClick={() => editManager?.focusCrossReferenceTarget(xref.id)}
             >
-              <div className="min-w-0 flex-1">
+              <div
+                role="button"
+                tabIndex={0}
+                className="min-w-0 flex-1 outline-none focus-visible:underline"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    editManager?.focusCrossReferenceTarget(xref.id);
+                  }
+                }}
+              >
                 <div className="truncate font-medium">
                   {ev.text || xref.lastResolvedText || '(빈 참조)'}
                 </div>
@@ -107,7 +126,11 @@ export const CrossReferencesPane: React.FC<CrossReferencesPaneProps> = ({ pageDa
                   variant="ghost"
                   className="size-5 p-0 text-muted-foreground hover:text-primary"
                   title="일반 텍스트로 변환"
-                  onClick={() => editManager?.convertCrossReferenceToText(xref.id)}
+                  onDoubleClick={(e) => e.stopPropagation()}
+                  onClick={() => {
+                    editManager?.setCrossReferenceHighlight(null);
+                    editManager?.convertCrossReferenceToText(xref.id);
+                  }}
                 >
                   <Unlink className="size-3" />
                 </Button>
@@ -116,7 +139,11 @@ export const CrossReferencesPane: React.FC<CrossReferencesPaneProps> = ({ pageDa
                   variant="ghost"
                   className="size-5 p-0 text-muted-foreground hover:text-destructive"
                   title="상호 참조 삭제"
-                  onClick={() => editManager?.deleteCrossReference(xref.id)}
+                  onDoubleClick={(e) => e.stopPropagation()}
+                  onClick={() => {
+                    editManager?.setCrossReferenceHighlight(null);
+                    editManager?.deleteCrossReference(xref.id);
+                  }}
                 >
                   <Trash2 className="size-3" />
                 </Button>
@@ -134,7 +161,18 @@ export const CrossReferencesPane: React.FC<CrossReferencesPaneProps> = ({ pageDa
               {textAnchors.map((anc) => (
                 <div
                   key={anc.id}
-                  className="flex items-center justify-between rounded border px-2 py-1 text-[11px]"
+                  role="button"
+                  tabIndex={0}
+                  className="flex cursor-pointer items-center justify-between rounded border px-2 py-1 text-[11px] hover:bg-muted/40"
+                  onMouseEnter={() => editManager?.setCrossReferenceHighlight({ type: 'anchor', id: anc.id })}
+                  onMouseLeave={() => editManager?.setCrossReferenceHighlight(null)}
+                  onDoubleClick={() => editManager?.focusTextAnchorInBody(anc.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      editManager?.focusTextAnchorInBody(anc.id);
+                    }
+                  }}
                 >
                   <span className="truncate">{anc.name}</span>
                   <span className="text-muted-foreground">{anc.id.slice(0, 8)}</span>
