@@ -88,3 +88,11 @@ if (typeof HTMLStyleElement !== "undefined") {
     },
   });
 }
+
+/**
+ * jsdom lacks `Element.scrollIntoView`. Production code (노트 마커 이동·프레임
+ * 탐색)가 스크롤을 요청하므로 no-op 폴리필을 제공한다.
+ */
+if (typeof Element.prototype.scrollIntoView !== "function") {
+  Element.prototype.scrollIntoView = (): void => {};
+}

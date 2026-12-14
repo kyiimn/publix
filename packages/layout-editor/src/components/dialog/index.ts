@@ -20,7 +20,6 @@ export * from './toc-dialog';
 export * from './toc-style-dialog';
 export * from './index-reference-dialog';
 export * from './index-generate-dialog';
-export * from './footnote-edit-dialog';
 export * from './footnote-options-dialog';
 export * from './endnote-options-dialog';
 export * from './agent-approval-dialogs';
