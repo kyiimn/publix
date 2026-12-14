@@ -4989,3 +4989,57 @@ K0(방어막) → K1(조합 키: 본문 승격+각주 폐기) → K2(라우터: 
 
 - `packages/layout-element`: `pnpm tsc --noEmit` **PASS**(0건) · `verify-engine-dom-free.mjs` **PASS** · `pnpm vitest run` **82파일 / 974테스트 PASS**(실패/스킵 0건) · `pnpm build` **PASS** · `check-dist-stamp.mjs` **PASS**(`37f1f6310132…`, 305파일).
 - 다운스트림(최신 `dist` 기준): `packages/dto` `tsc` 0 · **3파일/28 PASS** · `packages/layout-editor` `tsc` 0 · **77파일/761 PASS** · `apps/pdf-gen` `tsc` 0 · **22파일/99 PASS** · `apps/cts/layout` `tsc` 0 · **16파일/108 PASS**.
+
+### E.16 독립 검증 및 보완 로그 (2026-12-14, 22차 — 직접 감사)
+
+> **범위:** 21차(E.15)가 커밋된 현재 트리(루트 `5f5bc697` / `packages/layout-element` `b5e41cc`)를 기준으로, 검증 에이전트 위임 없이 조정자가 직접 정밀 감사했다. 계획의 핵심 우려 항목 — **테스트만 통과하는 오버핏 구현 여부, 저질 구현, 중복 구현, 엔진우선주의 위배, 전반 품질, 목표 달성 여부** — 을 소스·테스트 실측으로 확인했다.
+
+**1) 기준선 재실행 (현재 HEAD 실측)**
+
+| 패키지 | `tsc --noEmit` | vitest |
+|---|---|---|
+| `packages/layout-element` | PASS(0건) | 82파일 / 974 PASS |
+| `packages/layout-editor` | PASS(0건) | 77파일 / 761 PASS |
+| `packages/dto` | PASS(0건) | 3파일 / 28 PASS |
+| `apps/pdf-gen` | PASS(0건) | 22파일 / 99 PASS |
+| `apps/cts/layout` | PASS(0건) | 16파일 / 108 PASS |
+
+- `node scripts/verify-engine-dom-free.mjs` **PASS** · `node scripts/check-dist-stamp.mjs` **PASS**(`37f1f6310132…`, 305파일 — 엔진 소스와 dist 일치).
+
+**2) 직접 소스 감사 결과 (grep + 정독 실측)**
+
+| 검증 항목 | 결과 |
+|---|---|
+| 엔진우선주의 — `src/engine/` 내 `window`/`document`/`HTMLElement`/`getComputedStyle` | **0건 실사용** (전부 JSDoc 주석의 "DOM 미사용" 설명) |
+| 표면→코어 누수 — `src/edit/core/` 내 `LayoutTextFrameElement`/`StoryEngine`/`footnoteId`/`TextFrameEngine` | **0건 실사용** (`core-purity.test.ts`의 정적 검사 정규식 + 파리티 테스트 픽스처만) |
+| `any`/`@ts-ignore`/`@ts-expect-error`/`as any` | **0건** (오탐: 테스트 설명·주석·`expect.any()` 매처만) |
+| `console.log`/`error`/`warn` (layout-element·layout-editor·pdf-gen 소스) | **0건** (`utils/logger.ts` 로거 모듈 + JSDoc 예제 주석만) |
+| 느슨한 동등성 `==`/`!=` (layout-element edit/engine) | **0건 실사용** (전부 주석) |
+| non-null `!` 단언 (note 코드·layout-editor) | **0건** |
+| 내부 `function` 선언 (arrow-first 위반) | **0건** |
+| `TODO`/`FIXME`/빈 catch (장문·각주 파일) | **0건** |
+| 중복 구현 — 본문(`text-edit-controller.ts`) vs 각주(`note-text-controller.ts`) | **위임 정상** — 각주 컨트롤러(975줄)는 공유 코어(`./core`)의 `createTextInputSession`/`routeEditableKeyDown`/`resolveDeleteKeyAction`/`resolveEnterAction`/`applyStyleShortcutCommand`/`executeClipboardAction`을 소비하고, `run-map.ts`/`footnote-layout.ts`/`endnote-sync.ts` 단일 소스 재사용. 새 run 맵·새 각주 조판·새 미러 없음 |
+
+**3) 발견·수정 사항**
+
+| 구분 | 발견 사항 | 조치 내역 | 대상 파일 |
+|---|---|---|---|
+| Trivial | `master-edit.test.ts`의 테스트 로컬 `FakeLine`이 비확장 `interface` 선언(`type-first` 위반 — `RULES.md#code-standards` "interface는 확장 시에만") | `type FakeLine = { ... }`으로 전환. 수정 후 `pnpm tsc --noEmit` PASS, `master-edit.test.ts` 11테스트 PASS | `packages/layout-element/src/edit/master-edit.test.ts` |
+
+**4) 문서 정합 관찰 (코드 아님, 수정 불요)**
+
+- E.12·E.13은 "Bun 미설치로 `check-test-junk.ts` 미실행"이라고 기록하나, 해당 스크립트는 저장소에 **존재하지 않는다**(전 저장소 `find`/`grep` 결과 문서 언급뿐). 기록상의 "미실행" 표현은 "스크립트 부재"가 정확하다. 이는 검증 공백으로 남겨 두되, "실행 완료"로 간주하지 않는다.
+
+**5) 범위 밖 사전 존재(별도 기록, 이번 감사에서 수정하지 않음)**
+
+- `packages/layout-editor`·`apps/cts/layout`의 일반 다이얼로그/섹션 파일(`section-dialog.tsx`, `user-dialog.tsx`, `text-style-briefing.tsx`, `frame-*-section.tsx` 등)에 `!= null`/`== null` 관용 표현이 다수 잔존한다. 이는 장문/각주 편집 구현과 무관한 기존 코드이며, 루트 `RULES.md#code-standards`의 "Don't" 목록이 `==`를 명시 금지하지 않으므로 이번 범위에서 수정하지 않았다. 장문/각주 관련 파일과 `layout-element` 엔진·편집 계층에는 없음을 확인했다.
+
+**6) 정직 판정**
+
+- **테스트만 통과하는 오버핏 구현 아님**: 핵심 테스트가 실측 수치·엔진 배치·byte-identity·mutant 검출을 단언하며(장문/각주 82파일), 플레이스홀더·스텁·no-op 분기·빈 catch·`any` 억제가 없다.
+- **저질 구현 아님**: type-first/arrow-first/logger/엄격 비교/`!` 최소화 규약이 준수된다.
+- **중복 구현 아님**: 공유 코어·단일 소스(런 맵·각주 조판·미주 동기화·번호 포맷)를 재사용하고 본문/각주는 S-MECH 계약대로 짝 변경·검증된다.
+- **엔진우선주의 위배 아님**: 엔진 계층이 DOM-free이며(`verify-engine-dom-free` PASS), 렌더 오버플로 경계·레지스트리 읽기·화면/인쇄 기하가 엔진 단일 소스를 소비한다.
+- **목표 달성**: 4대 장문 기능·각주/미주 편집 공유 메커니즘·표 스트림 각주·번호 매김 동기화·IME/textarea 공유 세션이 실제 조판 수학으로 구현되었고 byte-identity·인쇄 패리티가 유지된다.
+
+**최종 재검증 결과(22차 보완 후):** 위 1건의 Trivial 수정은 테스트 파일 전용이므로 `dist` 재빌드·다운스트림 재실행을 요구하지 않는다. `pnpm tsc --noEmit`·`master-edit.test.ts`·전체 vitest가 수정 후에도 PASS임을 확인했다.
