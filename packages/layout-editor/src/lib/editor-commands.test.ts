@@ -3170,7 +3170,7 @@ describe("long-document compensation inverse ops (re-submittable via ApplyResult
     }
   });
 
-  it("anchor.remove converts pointing crossReferences to plain text and drops the anchor", () => {
+  it("anchor.remove keeps pointing crossReferences unresolved and drops the anchor", () => {
     const { deps, restoreRectSpy } = buildLongDocDeps(["본문 문단"]);
     try {
       const anchorRes = applyLayoutOps(
@@ -3197,13 +3197,16 @@ describe("long-document compensation inverse ops (re-submittable via ApplyResult
         "ag_test",
       );
       expect(xrefRes.ok).toBe(true);
+      const xrefId = xrefRes.ok ? xrefRes.result.createdIds[0] : undefined;
       const anchorRemove = anchorRes.ok ? anchorRes.result.inverseOps : [];
       const undone = applyLayoutOps(deps, anchorRemove, "test", "ag_test");
       expect(undone.ok).toBe(true);
       expect(deps.element.data.textAnchors).toBeUndefined();
-      expect(deps.element.data.crossReferences).toBeUndefined();
+      expect(deps.element.data.crossReferences?.length).toBe(1);
+      expect(deps.element.data.crossReferences?.[0]?.id).toBe(xrefId);
+      expect(deps.element.data.crossReferences?.[0]?.targetAnchorId).toBe(anchorId);
       expect(longDocTokens(longDocTfContent(deps), (item) => item.textAnchorId)).toHaveLength(0);
-      expect(longDocTokens(longDocTfContent(deps), (item) => item.crossReferenceId)).toHaveLength(0);
+      expect(longDocTokens(longDocTfContent(deps), (item) => item.crossReferenceId)).toHaveLength(1);
     } finally {
       dispose(deps, restoreRectSpy);
     }
