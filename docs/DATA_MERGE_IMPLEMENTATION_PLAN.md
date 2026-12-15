@@ -1,0 +1,474 @@
+# 데이터 병합(Data Merge) 구현 계획 (그린필드 에이전트 실행용 상세 설계서)
+
+> **작성일:** 2026-12-15
+> **대상 기능:** 데이터 병합(Data Merge) — 스프레드시트/DB 레코드를 문서의 빈칸(필드 자리표시자)에 채우는 기능 (Adobe InDesign "데이터 병합" 대응)
+> **대상 패키지:** `packages/layout-element` (엔진 전용 — 호스트 UI·CSV 파싱·데이터 소스 저장은 범위 외)
+> **기준 문서:** [`DTP_INDESIGN_GAP_ANALYSIS.md`](./DTP_INDESIGN_GAP_ANALYSIS.md) · [`RULES.md`](../RULES.md) · [`AGENTS.md`](../AGENTS.md) · `packages/layout-element/docs/MASTER_PAGE.md` (동적 텍스트 변수 선례)
+> **최우선 원칙:** 모든 동작·옵션·예외·경계 사례는 **Adobe InDesign의 "데이터 병합(Data Merge)" 표준**을 최우선 기준으로 따른다. 구현 중 의문점이 발생하면 임의로 추측·축약하지 말고 InDesign의 실제 동작을 기준으로 결정한다.
+
+---
+
+## 0. 구현 에이전트 필수 행동 수칙 (MANDATORY)
+
+그린필드 상태의 구현 에이전트는 작업 착수 전 아래 수칙을 **예외 없이** 숙지하고 준수해야 한다.
+
+### 0.1 품질 및 설계 수칙
+
+1. **근사 구현(Approximation) 절대 금지**:
+   - 정규식 문자열 치환으로 필드를 대충 치환하거나, `content` 문자열을 직접 `String.replace`로 조작하는 등 **런 모델(원자 토큰)을 우회한 근사 구현을 금지**한다. 반드시 기존 `resolveContentVariables`의 런 단위 분기와 동일한 메커니즘으로 치환한다.
+2. **최소 수정 덮어쓰기(Patch-over / Workaround) 금지**:
+   - 기존 코드의 구조적 한계를 피하기 위해 임시 플래그·예외 분기·하드코딩을 덧붙여 덮어쓰지 않는다. 책임이 맞지 않으면 기존 코드를 정직하게 리팩터링한 뒤 기능을 얹는다.
+3. **중복 구현 금지 (기존 유틸리티 재사용 필수)**:
+   - 변수 치환: `packages/layout-element/src/engine/master-resolver.ts`의 `resolveContentVariables`/`canonicalizeVariablePlaceholder`를 **확장**한다 (신규 치환 함수를 별도로 만들지 않는다).
+   - 페이지/프레임 복제: `packages/layout-element/src/utils/clone-layout-data.ts`의 `cloneFrameDataWithNewIds`를 **재사용**한다 (id 재발급 로직을 재구현하지 않는다).
+   - id 발급: `packages/layout-element/src/utils/gen-uuid.ts`의 `genUUID`, `packages/layout-element/src/engine/page-engine.ts`의 `generateEngineId`.
+   - 문단 블록 분리(빈 줄 제거용): `packages/layout-element/src/engine/document-walker.ts`의 문단 블록 분할 로직(`\n` 기준)과 동일한 규칙을 따른다 (중복 분할 로직 신설 금지 — 필요한 경우 기존 로직을 재사용 가능한 순수 함수로 추출).
+   - 값 비교: `packages/layout-element/src/utils/value-equal.ts`의 `valueEqual` 또는 `page-engine.ts`의 `areStructuredValuesEqual`.
+4. **리팩터링 수칙**:
+   - `text-frame-engine.ts`·`document-engine.ts`·`master-resolver.ts`에 거대한 로직을 직접 누적하지 않는다. 병합 전용 순수 로직은 **독립 모듈 `src/engine/data-merge.ts`** 로 분리하고, 기존 resolver는 위임/분기만 수행한다.
+5. **엔진-우선 & DOM–Node(`apps/pdf-gen`) 100% 패리티**:
+   - 브라우저 DOM/Canvas 측정에 의존하는 로직을 금지한다. 모든 필드 치환·페이지 복제·빈 줄 제거는 `packages/layout-element/src/engine/`(DOM-free)에서 계산하고 `apps/pdf-gen`이 동일 결과를 소비한다.
+
+### 0.2 `RULES.md` / `AGENTS.md` 코드 규약
+
+- **TypeScript**: `strict: true`, **`any` 전면 금지** (`unknown` + 타입 가드), 명시적 반환 타입, `!` 최소화.
+- **`exactOptionalPropertyTypes`**: 옵셔널 필드에 `undefined`를 직접 대입하지 않고 조건부 스프레드 `{ ...(v !== undefined && { key: v }) }`를 사용한다.
+- **선언 스타일**: `type-first` (`interface`는 확장 시에만), `arrow-first` (호이스팅이 필요한 최상위 export 함수 제외), `createLogger('ContextName')` 사용(`console.log` 금지), 매직 넘버/문자열 상수화.
+- **배럴(`index.ts`) 규약**: 디렉터리 내 모듈은 `index.ts`로만 집계한다. 일반 파일에서 타 모듈 심볼을 `export { X } from '...'` 형태로 패스스루 재수출하지 않는다 (`RULES.md#barrels`).
+- **직렬화 Byte-Identity (`omit-when-*`)**: 신규 필드가 비어 있거나 기본값이면 직렬화 키를 생략(`omit-when-empty` / `omit-when-undefined`)해, **데이터 병합을 전혀 사용하지 않은 기존 CTS/DTP 문서의 JSON·렌더·PDF 출력이 단 1바이트도 변하지 않게** 유지한다.
+- **패키지 변경 승인 및 검증**: `packages/layout-element/` 수정은 사용자 승인 후 착수하며, 각 Phase 완료 시 `pnpm tsc --noEmit` + 관련 `pnpm vitest run`을 실행해 0 에러를 확인한다. (`git commit`은 사용자 명시 요청 시에만 실행)
+
+### 0.3 Undo/Redo · 오버랩 · PDF-Gen 불변식
+
+1. **Undo/Redo**: 본 계획은 엔진 전용이다. 편집 레이어(`EditManager.insertTextVariable`의 `dataField` 확장, 리본/패널 UI)는 **호스트 범위**이며, 영속 데이터는 호스트가 `DocumentData`에 기록한다. 엔진 계층은 순수 함수·불변 반환만 제공하고 어떤 상태도 내부에 영속하지 않는다.
+2. **오버랩(텍스트 회피) 정합성**: 데이터 필드 치환은 런의 `content`만 바꾸고 프레임 기하·오버랩 엔진 입력에는 관여하지 않는다. 기존 오버랩·스레딩·마스터 규칙을 그대로 따른다.
+3. **PDF-Gen 패리티**: `resolveContentVariables`가 치환한 결과는 `TextFrameEngine._textContent`이며, `printPostData`는 이를 소비하므로 화면·PDF가 동일하다. 병합 출력(`mergeDocumentData`)은 새 `DocumentData`를 생성하므로 기존 `apps/pdf-gen` 경로에 그대로 주입 가능하다.
+
+---
+
+## 1. 인디자인 데이터 병합 → publix 매핑 및 설계 결정
+
+### 1.1 인디자인 표준 동작 (Adobe 공식 문서 기준 — 검증 완료)
+
+출처: Adobe HelpX "Merge data in InDesign" / "Data merge overview" / "Data source files overview" / "Merge records" (2026-06~07 기준).
+
+| # | InDesign 표준 동작 | 비고 |
+|---|---|---|
+| 1 | 데이터 소스는 **쉼표(CSV)/탭(TXT)/세미콜론** 구분 텍스트 파일. 첫 행 = 필드명(열 헤더), 각 행 = 레코드 1건 | DB·엑셀 직접 연결이 아니라 **구분자 텍스트로 내보낸 파일**을 읽음 |
+| 2 | 필드 자리표시자는 `«필드명»` (이중 꺾쇠). **반드시 데이터 병합 패널에서 삽입**, 직접 타이핑 불가 | 엔진 토큰으로 대응 |
+| 3 | 이미지 필드는 열 이름 앞 `@` (예: `@Photo`), 값은 이미지 파일 경로 | 엔진 v1 범위 외 (§4) |
+| 4 | **미리 보기**: 병합 없이 레코드별 실제 데이터로 치환·순회 | 라이브 해석 경로로 대응 |
+| 5 | **병합**: 새 문서 생성. "Records Per Document Page" = **Single Record**(레코드 1건 = 페이지 1장) / **Multiple Records**(페이지당 N건, 라벨·카드) | `mergeDocumentData`로 대응 |
+| 6 | **Remove Blank Lines For Empty Fields**: 빈 필드로만 이루어진 줄 제거 | `removeBlankLines` 옵션으로 대응 |
+| 7 | 데이터 소스 **업데이트**: 소스 수정 후 필드 재로드 | 호스트 범위 (엔진은 순수 치환만) |
+| 8 | **Export to PDF**: 중간 문서 없이 PDF 직접 생성 | 병합 결과 `DocumentData` → 기존 pdf-gen 경로 |
+
+### 1.2 publix 대응 매핑
+
+| InDesign | publix 엔진 |
+|---|---|
+| 데이터 소스(CSV/구분자 텍스트) | **호스트 소유** (CSV 파싱·레코드 저장은 엔진 밖). 엔진은 이미 파싱된 `DataRecord`만 소비 |
+| 필드 `«필드명»` | `TextInlineData` 런: `variable: 'dataField'` + `dataFieldName: string` |
+| 대상 문서 | `DocumentData` (필드 자리표시자를 포함한 템플릿) |
+| 미리 보기 (레코드 순회) | 라이브 해석: `PageVariableContext.dataRecord` 주입 + `resolveContentVariables` 치환 |
+| 병합 (Single/Multiple Records) | 순수 함수 `mergeDocumentData(template, records, options)` → 새 `DocumentData` |
+| 빈 필드 빈 줄 제거 | `DataMergeOptions.removeBlankLines` |
+| 이미지 필드 `@` | 범위 외 (§4 — 호스트가 `ImageData.url`을 레코드 값으로 설정) |
+
+### 1.3 핵심 설계 결정 (확정)
+
+- **D1. 토큰 모델 = A안**: `TextVariableKind` 유니온에 `'dataField'`를 추가하고, `TextInlineData`에 `dataFieldName?: string`을 추가한다. **필드명은 `content`가 아닌 별도 `dataFieldName` 필드에 저장**한다. 근거: `TextFrameEngine.extractData`(text-frame-engine.ts:8417-8422)가 모든 `variable` 런의 `content`를 `canonicalizeVariablePlaceholder(item.variable)`로 **덮어쓰므로**, 필드명을 `content`에만 넣으면 직렬화 시 소실된다. 필드명은 `canonicalizeVariablePlaceholder`가 건드리지 않는 별도 필드로 보존한다.
+- **D2. 컨텍스트 = 기존 스레딩 재사용**: `PageVariableContext`에 `dataRecord?: DataRecord`를 추가한다. 이 문맥은 이미 `DocumentEngine._resolveMasterPages()` → `PageEngine.setMasterContext()` → `FrameEngine._getPageVariableContext()` → `TextFrameEngine.updateVariableContext()` 경로로 모든 텍스트 프레임에 전파되므로, **신규 스레딩을 만들지 않고** 데이터 레코드를 동일 경로에 얹는다. (`DataRecord = Record<string, string>`)
+- **D3. 라이브 해석 = 단일 레코드 채우기/미리 보기**: 활성 레코드 1건을 `DocumentEngine`에 런타임 주입(`dataRecordContext` 세터)하면 `_resolveMasterPages()`가 각 페이지의 `varCtx.dataRecord`에 복사한다. `resolveContentVariables`는 `variable === 'dataField'` 런을 이 레코드 값으로 치환한다.
+- **D4. 병합 = 순수 함수 (다중 레코드 복제)**: `mergeDocumentData(template, records, options)`는 새 `DocumentData`를 반환한다. 레코드별로 템플릿 페이지를 복제(`cloneFrameDataWithNewIds` 재사용)하고, `dataField` 런을 **평문으로 구체화(token 필드 제거)**한다. 페이지 번호/섹션 등 기존 변수 토큰은 유지(출력 문서에서도 자동 번호로 동작).
+- **D5. 데이터 소스 소유권 = 호스트**: `DocumentData`에 `dataSource` 필드를 추가하지 않는다. 데이터 소스(CSV·필드 목록·레코드)는 호스트의 메타데이터/DB에 저장하고, 호스트가 (a) 미리 보기용 활성 레코드 1건, (b) 병합용 레코드 배열을 엔진에 전달한다. 엔진은 `DataRecord` 타입만 정의·소비한다.
+- **D6. 병합 단위**: v1 병합 템플릿은 **단일 페이지 문서**(`template.pages.length === 1`)로 한정한다(레코드 단위 = `template.pages[0]`). `pages.length !== 1` 입력은 명시적 에러를 throw한다. (실제 InDesign은 Single Record 모드에서 다중 페이지 템플릿을 지원하나 v1에서는 범위 외로 둔다.) 또한 v1 `mergeDocumentData`는 문서 페이지 `children`(중첩 프레임·테이블 셀 포함) 내 `dataField`만 구체화하며, 마스터 페이지 슬롯 내부 `dataField`의 병합 구체화는 범위 외로 둔다(Phase 1 라이브 미리보기에서는 마스터 투영 프레임도 `PageVariableContext.dataRecord`로 정상 치환됨).
+
+### 1.4 추적된 접점 (정확한 파일:라인)
+
+| 접점 | 위치 | 역할 |
+|---|---|---|
+| `TextVariableKind` 정의 | `src/types/layout/master-page.type.ts:11` | 유니온에 `'dataField'` 추가 |
+| `PageVariableContext` 정의 | `src/types/layout/master-page.type.ts:25-32` | `dataRecord?: DataRecord` 추가 |
+| `TextInlineData.variable` | `src/types/layout/text/text-inline.type.ts:35, 54-57` | `dataFieldName?: string` 추가 + `AtomicInlineTokenFields`에 `dataFieldName` 포함 |
+| `RunEntry` / `pickAtomicTokenFields` | `src/edit/run-map.ts:14-35, 116-125` | `dataFieldName` 보존 추가 (미반영 시 편집/런 분할 시 소실) |
+| `resolveContentVariables` | `src/engine/master-resolver.ts:174-205` | `'dataField'` 분기 추가 |
+| `canonicalizeVariablePlaceholder` | `src/engine/master-resolver.ts:211-220` | 시그니처에 `fieldName?` 추가 + `'dataField'` 분기 (`«필드명»`) |
+| `insertTextVariable` 타입 가드 | `src/edit/text-edit-controller.ts:3985-3987`, `src/edit/edit-manager.ts:1428-1430` | `Record<TextVariableKind, string>` 캐스팅을 `PageVariableContext` 기준으로 수정 (`tsc --noEmit` 필수) |
+| `extractData` 캐노니컬라이즈 호출 | `src/engine/text-frame-engine.ts:8417-8422` | 2번째 인자 `item.dataFieldName` 전달 |
+| `updateVariableContext` 변경감지 | `src/engine/text-frame-engine.ts:7222-7239` | `dataRecord` 비교 추가 |
+| `PageEngine.setMasterContext` 변경감지 | `src/engine/page-engine.ts:257-298` | `dataRecord` 비교 추가 |
+| `DocumentEngine._resolveMasterPages` varCtx 산출 | `src/engine/document-engine.ts:1139-1181` | `dataRecord` 주입 |
+| `DocumentEngine.masterVariableContext` 세터 선례 | `src/engine/document-engine.ts:280-283` | `dataRecordContext` 세터 추가 위치 |
+| `extractPlainParagraphText` 시그니처 | `src/engine/document-walker.ts:92-111` | `variableCtx` 타입에 `dataRecord` 반영 |
+| 프레임 복제 유틸 (재사용) | `src/utils/clone-layout-data.ts:37-50` | 병합 페이지 복제 시 `cloneFrameDataWithNewIds` 재사용 |
+| id 발급 | `src/utils/gen-uuid.ts` / `src/engine/page-engine.ts:45-54` | 병합 복제 시 새 id 발급 |
+
+---
+
+## 2. 작업 단위 (Work Units)
+
+> 각 WU는 **원자적**이며, 하나의 파일(또는 한 파일의 한 응집 변경)을 완료 단위로 삼는다. 순서대로 진행하고, 각 WU 완료 시 §3의 해당 검증을 통과한 뒤 다음으로 넘어간다.
+
+### Phase 1 — 핵심 토큰 · 컨텍스트 · 라이브 해석 (단일 레코드 채우기/미리 보기)
+
+#### WU-DM-1: 데이터 병합 타입 정의 + 토큰 모델
+
+- **파일:**
+  - [NEW] `packages/layout-element/src/types/layout/data-merge.type.ts`
+  - [MODIFY] `packages/layout-element/src/types/layout/master-page.type.ts`
+  - [MODIFY] `packages/layout-element/src/types/layout/text/text-inline.type.ts`
+  - [MODIFY] `packages/layout-element/src/types/layout/index.ts` (배럴: `data-merge.type` 재수출)
+  - [MODIFY] `packages/layout-element/src/types/index.ts` (상위 배럴에 `data-merge.type` 반영 여부 확인 후 필요 시)
+
+- **정확한 타입 정의 (신규 파일):**
+
+```typescript
+// packages/layout-element/src/types/layout/data-merge.type.ts
+/**
+ * 데이터 병합 레코드 1건 — 필드명 → 문자열 값.
+ * 필드가 없거나 값이 비어 있으면 해석 시 빈 문자열('')로 폴백한다.
+ */
+export type DataRecord = Record<string, string>;
+
+/**
+ * 데이터 병합 옵션.
+ *
+ * - `recordsPerPage: 'single'` (기본) — 레코드 1건당 페이지 1장 (폼레터/메일머지)
+ * - `recordsPerPage: number` — 페이지당 N건 (라벨/카드 타일링)
+ * - `removeBlankLines` — 빈 필드로만 이루어진 줄 제거 (InDesign "Remove Blank Lines For Empty Fields")
+ */
+export type DataMergeOptions = {
+  /** 'single' = 레코드당 1페이지. number N = 페이지당 N레코드. 기본 'single'. */
+  recordsPerPage?: 'single' | number;
+  /** 빈 필드만으로 구성된 줄 제거. 기본 false. */
+  removeBlankLines?: boolean;
+};
+```
+
+- **`master-page.type.ts` 변경:**
+
+```typescript
+import type { DataRecord } from "./data-merge.type";
+
+// line 11 확장:
+export type TextVariableKind = 'pageNumber' | 'pageCount' | 'sectionName' | 'dataField';
+
+// PageVariableContext에 추가 (line 25-32):
+export type PageVariableContext = {
+  pageNumber: string;
+  pageCount: string;
+  sectionName: string;
+  /**
+   * 현재 페이지에 바인딩된 데이터 병합 레코드. omit-when-undefined.
+   * 지정 시 `variable: 'dataField'` 런을 이 레코드 값으로 치환한다.
+   * 지정되지 않으면(`undefined`) 데이터 필드 런은 자리표시자 상태를 유지한다.
+   */
+  dataRecord?: DataRecord;
+};
+```
+
+- **`text-inline.type.ts` 변경:**
+
+```typescript
+// TextInlineData에 추가 (variable 필드 옆):
+  /**
+   * 데이터 병합 필드명 (열 이름). `variable === 'dataField'`일 때만 의미를 가진다.
+   * omit-when-undefined. `content`는 표시용 자리표시자로만 쓰이고,
+   * 필드의 정체성은 이 필드가 보존한다 (extractData의 캐노니컬라이즈가 content를 덮어써도 유지).
+   */
+  dataFieldName?: string;
+```
+
+- **`index.ts` 배럴**: `export * from './data-merge.type';` 추가. `data-merge.type.ts`가 `master-page.type.ts`에 import되므로 순환 import가 생기지 않는지 확인한다 — `data-merge.type.ts`는 다른 레이아웃 타입을 import하지 않는 **독립 타입 모듈**로 유지한다 (순환 방지).
+
+- **원자 토큰 판정 및 필드 보존 (`AtomicInlineTokenFields` · `run-map.ts`)**:
+  - `hasAtomicTokenFields`는 `variable !== undefined`를 이미 검사하므로 `variable: 'dataField'` 런은 원자 토큰으로 판정된다.
+  - **단, 필드 보존은 별개다.** `TextInlineData`에 추가된 `dataFieldName`은 `AtomicInlineTokenFields` (`text-inline.type.ts:54-57`) 및 `RunEntry`·`pickAtomicTokenFields` (`src/edit/run-map.ts:14-35, 116-125`)에 **반드시 포함**해야 한다. 누락 시 `runMapFromContent`·런 분할/병합·스타일 편집 과정에서 `dataFieldName`이 소실된다.
+
+- **검증:** `packages/layout-element/src/types/layout/data-merge.type.test.ts` — `DataRecord`/`DataMergeOptions`/`PageVariableContext.dataRecord`/`TextVariableKind` 타입이 컴파일되는지, `dataFieldName`이 `omit-when-undefined`로 직렬화에서 생략되는지(런 데이터 라운드트립) 확인.
+
+#### WU-DM-2: `PageVariableContext.dataRecord` 변경감지 갱신
+
+- **파일:**
+  - [MODIFY] `packages/layout-element/src/engine/page-engine.ts` (`setMasterContext` 257-298)
+  - [MODIFY] `packages/layout-element/src/engine/text-frame-engine.ts` (`updateVariableContext` 7222-7239)
+
+- **구현 상세:**
+  1. `PageEngine.setMasterContext`의 `ctxChanged` 비교에 `dataRecord` 추가 (현재 263-266이 `pageNumber/pageCount/sectionName`만 비교). `dataRecord`는 객체이므로 **얕은 비교**로 판정한다. 기존 `areStructuredValuesEqual`(page-engine.ts 내) 또는 `valueEqual`을 재사용해 `prevCtx?.dataRecord`와 `variableContext.dataRecord`를 비교한다.
+  2. `TextFrameEngine.updateVariableContext`의 조기 반환 비교(7224-7228)에 동일한 `dataRecord` 얕은 비교를 추가한다. **비교 로직이 두 곳에서 중복되지 않도록**, `dataRecord` 비교 헬퍼는 `data-merge.ts`(또는 `master-resolver.ts`)의 단일 순수 함수로 추출한다.
+
+```typescript
+// src/engine/data-merge.ts (WU-DM-6에서 본격 구현, 여기서는 헬퍼만 선점)
+export const dataRecordsEqual = (a: DataRecord | undefined, b: DataRecord | undefined): boolean => {
+  if (a === undefined || b === undefined) return a === b;
+  const ak = Object.keys(a);
+  const bk = Object.keys(b);
+  if (ak.length !== bk.length) return false;
+  return ak.every((k) => a[k] === b[k]);
+};
+```
+
+- **검증:** 기존 `master-page.test.ts`·`master-edit.test.ts` 회귀 통과. `dataRecord`가 없는 기존 문서는 `dataRecordsEqual(undefined, undefined) === true`로 기존 동작과 byte-identical해야 한다.
+
+#### WU-DM-3: `resolveContentVariables` `'dataField'` 분기 + 캐노니컬라이즈 확장
+
+- **파일:**
+  - [MODIFY] `packages/layout-element/src/engine/master-resolver.ts`
+  - [MODIFY] `packages/layout-element/src/engine/text-frame-engine.ts` (8417-8422 호출부)
+  - [MODIFY] `packages/layout-element/src/engine/document-walker.ts` (92-111)
+
+- **`resolveContentVariables` 변경 (master-resolver.ts:174-205):**
+
+```typescript
+export const resolveContentVariables = (
+  content: string | (string | TextInlineData)[] | undefined,
+  ctx: PageVariableContext | undefined,
+): string | (string | TextInlineData)[] | undefined => {
+  if (content === undefined || typeof content === 'string' || ctx === undefined) {
+    return content;
+  }
+  // hasVariable fast-path는 기존 유지 (variable !== undefined 감지)
+  // ...
+  return content.map((item) => {
+    if (typeof item !== 'object' || item === null || item.variable === undefined) {
+      return item;
+    }
+    if (item.variable === 'dataField') {
+      // 활성 레코드가 없으면 자리표시자를 유지한다 (InDesign 미리보기 OFF와 동일).
+      const record = ctx.dataRecord;
+      if (record === undefined) return item;
+      return { ...item, content: record[item.dataFieldName ?? ''] ?? '' };
+    }
+    const resolved =
+      item.variable === 'pageNumber'
+        ? ctx.pageNumber
+        : item.variable === 'pageCount'
+          ? ctx.pageCount
+          : ctx.sectionName;
+    return { ...item, content: resolved };
+  });
+};
+```
+
+  - **주의**: `ctx.dataRecord === undefined`(활성 레코드 없음)와 `record[field] === ''`(빈 값)을 구분한다. 전자는 런을 그대로(자리표시자 유지), 후자는 빈 문자열로 치환한다.
+
+- **`canonicalizeVariablePlaceholder` 변경 (master-resolver.ts:211-220):**
+
+```typescript
+export const canonicalizeVariablePlaceholder = (
+  kind: TextVariableKind,
+  fieldName?: string,
+): string => {
+  switch (kind) {
+    case 'pageNumber': return '#';
+    case 'pageCount': return '##';
+    case 'sectionName': return '§';
+    case 'dataField': return fieldName ? `«${fieldName}»` : '';
+  }
+};
+```
+
+  - InDesign 표준에 맞춰 데이터 필드 자리표시자는 이중 꺾쇠(`«필드명»`)로 표기해 미리보기 OFF 상태에서 일반 본문 텍스트와 시각적으로 구분되도록 한다.
+
+- **편집 레이어 타입 정합성 수정 (`text-edit-controller.ts:3985-3987`, `edit-manager.ts:1428-1430`)**:
+  - 두 위치 모두 `variableContext?: Record<TextVariableKind, string>`로 캐스팅하고 `variableContext?.[kind]`로 접근하고 있다. `TextVariableKind`에 `'dataField'`가 추가되면 `PageVariableContext`와 불일치하므로 `PageVariableContext` 타입을 직접 사용하고 `'dataField'`일 때는 `canonicalizeVariablePlaceholder`를 사용하도록 분기하여 `tsc --noEmit` 오류를 방지한다.
+
+- **`extractData` 호출부 변경 (text-frame-engine.ts:8417-8422):**
+
+```typescript
+return rawContent.map((item) => {
+  if (typeof item === 'object' && item !== null && item.variable !== undefined) {
+    return { ...item, content: canonicalizeVariablePlaceholder(item.variable, item.dataFieldName) };
+  }
+  return item;
+});
+```
+
+  - 기존 `pageNumber/pageCount/sectionName` 런은 `item.dataFieldName`이 `undefined`이므로 `canonicalizeVariablePlaceholder(kind, undefined)`가 기존 `#/##/§`를 그대로 반환 → **byte-identity 유지**.
+
+- **`document-walker.ts` 변경 (extractPlainParagraphText):** `variableCtx` 파라미터 타입을 `PageVariableContext`(또는 `{ pageNumber; pageCount; sectionName; dataRecord? }`)로 확장하고, `resolveContentVariables` 호출 시 `dataRecord`가 전달되도록 한다. 데이터 필드 런이 평문 추출(찾기/바꾸기 등)에서도 올바르게 치환되게 한다.
+
+- **검증:** `packages/layout-element/src/engine/master-resolver.test.ts`(신규 또는 기존 확장) — (a) `dataField` 런이 `ctx.dataRecord` 값으로 치환, (b) 레코드 없음→자리표시자 유지, (c) 빈 필드→빈 문자열, (d) `pageNumber/pageCount/sectionName` 기존 동작 회귀.
+
+#### WU-DM-4: `DocumentEngine` 활성 레코드 주입
+
+- **파일:**
+  - [MODIFY] `packages/layout-element/src/engine/document-engine.ts`
+
+- **구현 상세:**
+  1. `DocumentEngine`에 private 필드 `private _dataRecordContext: DataRecord | undefined = undefined;` 추가.
+  2. public 세터 `set dataRecordContext(record: DataRecord | undefined) { this._dataRecordContext = record; }` 추가 (선례: `masterVariableContext` 세터, 280-283).
+  3. `_resolveMasterPages()`(1139-1181)에서 `varCtx` 산출 후, **마스터 편집 뷰가 아닐 때** 활성 레코드를 주입한다:
+
+```typescript
+const varCtx: PageVariableContext = overrideCtx ?? {
+  pageNumber: String(effNum),
+  pageCount: String(this._pageEngines.length),
+  sectionName: effectiveSections[i] ?? '',
+};
+// 마스터 편집 뷰(overrideCtx 존재)에서는 데이터 필드를 해석하지 않는다 (InDesign 패리티).
+if (overrideCtx === undefined && this._dataRecordContext !== undefined) {
+  varCtx.dataRecord = this._dataRecordContext;
+}
+```
+
+  - `overrideCtx`는 `PageVariableContext` 전체를 교체하는 마스터 뷰 오버라이드이므로, `overrideCtx !== undefined`일 때는 `dataRecord`를 주입하지 않는다(마스터 뷰에서 데이터 필드는 자리표시자로 보임).
+  4. `_resolveMasterPages` 외 다른 `varCtx` 산출 지점(예: `document-walker`/노트 번호 등)이 있다면 `dataRecord` 누락 여부를 점검한다 — 단, `dataRecord`는 **텍스트 프레임 콘텐츠 치환 전용**이므로 `resolvePageEffectiveNumbers`/`resolvePageEffectiveSections` 기반 경로에는 관여하지 않는다.
+
+- **검증:** `packages/layout-element/src/engine/document-engine.test.ts`(신규 또는 기존 확장) — 활성 레코드 주입 시 각 페이지 `variableContext.dataRecord`가 해당 레코드를 참조하고, `dataField` 런이 치환된 `_textContent`를 산출하는지. 마스터 편집 뷰에서는 `dataRecord`가 주입되지 않는지.
+
+#### WU-DM-5: Phase 1 통합 검증 (byte-identity + 라운드트립)
+
+- **파일:**
+  - [NEW] `packages/layout-element/src/engine/data-merge.test.ts` (Phase 1 범위만)
+- **검증 항목:**
+  1. 데이터 병합 미사용 기존 CTS 문서 fixture의 `JSON.stringify(normalizeDocumentData(doc))`·`extractData`·`printPostData`가 변경 전과 **1바이트도 다르지 않음** (byte-identity 고정).
+  2. `dataField` 런의 직렬화 라운드트립: `content`가 `canonicalizeVariablePlaceholder('dataField', fieldName)`로 저장되고, `dataFieldName`이 보존된다.
+  3. 활성 레코드 주입 → 치환 → 해제 시 원본 `_rawTextContent`(자리표시자)가 소실되지 않는다.
+
+---
+
+### Phase 2 — 병합 출력 (순수 함수, 다중 레코드 복제)
+
+#### WU-DM-6: `resolveRecordContent` (레코드별 필드 구체화 + 빈 줄 제거)
+
+- **파일:**
+  - [NEW] `packages/layout-element/src/engine/data-merge.ts`
+  - [MODIFY] `packages/layout-element/src/engine/index.ts` (배럴: `data-merge` 재수출)
+
+- **구현 상세 (DOM-free):**
+
+```typescript
+import type { DataRecord, DataMergeOptions } from "@/types/layout/data-merge.type";
+import type { TextInlineData } from "@/types";
+
+/**
+ * 런 배열의 `dataField` 토큰을 레코드 값으로 구체화한다.
+ * 구체화된 런은 평문 런이 되며(`variable`/`dataFieldName` 제거), 이후 렌더 시 더 이상
+ * 치환되지 않는다 (InDesign 병합 출력의 "실제 데이터"와 동일).
+ * `pageNumber`/`pageCount`/`sectionName` 등 기존 변수 토큰은 그대로 유지한다.
+ */
+export const resolveRecordContent = (
+  content: string | (string | TextInlineData)[] | undefined,
+  record: DataRecord,
+  options?: { removeBlankLines?: boolean },
+): string | (string | TextInlineData)[] | undefined => {
+  // 1. 토큰 구체화
+  const resolved: string | (string | TextInlineData)[] =
+    typeof content === 'string' || content === undefined
+      ? (content as string)
+      : content.map((item) => {
+          if (typeof item !== 'object' || item === null || item.variable !== 'dataField') {
+            return item;
+          }
+          const { variable: _v, dataFieldName: _d, ...rest } = item;
+          return { ...rest, content: record[item.dataFieldName ?? ''] ?? '' };
+        });
+
+  // 2. 빈 줄 제거 (선택)
+  if (options?.removeBlankLines && Array.isArray(resolved)) {
+    return removeBlankLines(resolved);
+  }
+  return resolved;
+};
+```
+
+  - **빈 줄 제거(`removeBlankLines`)** 는 독립 순수 함수로 분리한다. 실제 InDesign의 **"Remove Blank Lines For Empty Fields"** 표준에 맞춰 다음 규칙을 엄격히 따른다:
+    1. **원본 문단 블록에 `variable === 'dataField'` 토큰이 1개 이상 포함되어 있었고**, 치환 후 해당 블록의 평문(정적 텍스트 및 치환된 필드 값)이 비어 있는 경우에만 그 문단 블록을 제거한다.
+    2. **원래 데이터 필드가 전혀 없던 빈 문단(예: 문단 사이 간격용 의도적 빈 줄 `\n\n`)은 절대 제거하지 않는다.**
+    3. 블록 내에 정적 텍스트(예: `"Tel: «Phone»"`)가 남아 있으면 `Phone`이 빈 값이어도 해당 줄을 유지한다.
+    4. 런이 `\n`을 포함할 수 있으므로 `document-walker.ts`의 `splitInlineContentIntoBlocks` 규칙을 재사용/확장하여 런 경계·스타일을 보존한 채 블록 단위로 판정 후 재결합한다. (단, 치환 **전** 블록별 `dataField` 포함 여부를 먼저 기록한 뒤 치환·제거를 수행해야 원래 빈 줄과 구분된다.)
+
+```typescript
+export const removeBlankLines = (
+  content: (string | TextInlineData)[],
+): (string | TextInlineData)[] => {
+  // 문단 블록 분할(런을 \n 기준으로 분해) → 블록별 비어있음 판정 → 빈 블록 제거 → 재결합.
+  // document-walker.ts의 블록 분할과 동일 규칙. 구현 상세는 해당 로직을 재사용/추출.
+};
+```
+
+- **검증:** `packages/layout-element/src/engine/data-merge.test.ts` — (a) `dataField` 런 → 평문 런으로 구체화(token 필드 제거), (b) `pageNumber` 런 유지, (c) `removeBlankLines`: 빈 필드 라인 제거, 정적 텍스트가 섞인 라인 유지, 스타일 런 보존.
+
+#### WU-DM-7: `mergeDocumentData` — `recordsPerPage: 'single'` (페이지 복제 + ID 재발급)
+
+- **파일:**
+  - [MODIFY] `packages/layout-element/src/engine/data-merge.ts`
+
+- **구현 상세 (DOM-free):**
+
+```typescript
+import type { DocumentData, PageData, FrameData } from "@/types";
+import { cloneFrameDataWithNewIds } from "@/utils/clone-layout-data";
+import { genUUID } from "@/utils/gen-uuid";
+
+/**
+ * 템플릿 문서를 레코드 배열로 병합해 새 문서를 생성한다.
+ *
+ * - 'single' (기본): 레코드 1건 = 페이지 1장. 템플릿 `pages[0]`을 레코드 단위로 사용.
+ *   각 레코드마다 템플릿 페이지를 복제(id 재발급)하고 `dataField` 토큰을 구체화한다.
+ * - 페이지 레벨 참조(masterId/overriddenMasterFrameIds/detachedMasterFrameIds/guides/lockups)는
+ *   복제본에서 원본과의 id 충돌을 피하도록 정리한다 (gap analysis §4.2의 규칙과 동일).
+ *
+ * v1 제약: 템플릿은 단일 페이지(`pages.length === 1`)여야 한다. 다중 페이지 템플릿은 범위 외.
+ */
+export const mergeDocumentData = (
+  template: DocumentData,
+  records: DataRecord[],
+  options?: DataMergeOptions,
+): DocumentData => {
+  const recordsPerPage = options?.recordsPerPage ?? 'single';
+  // 'single' 경로 (Phase 2a). number 경로는 WU-DM-8.
+  // ...
+};
+```
+
+  - **페이지 복제 규칙 (honest — 근사 금지):**
+    1. 입력 검증 및 레코드 단위: `template.pages.length !== 1`이면 명시적 에러를 throw한다(D6). `records.length === 0`이면 `{ ...template, pages: [] }`를 반환한다. 레코드 단위 = `template.pages[0]`. 각 레코드 `i`마다 템플릿 페이지를 복제한다.
+    2. 페이지 자체 id는 `genUUID()`로 새 발급. `pageNumber`는 `auto`(미저장) 유지 — 출력 문서에서 `resolvePageEffectiveNumbers()`가 순서대로 재산출한다.
+    3. `children`의 각 `FrameData`는 `cloneFrameDataWithNewIds`로 깊은 복제(모든 자손 id 재발급)한다. `resolveRecordContent`는 **최상위 프레임뿐 아니라 중첩 `FrameData[]` 및 `TableData`의 `rows[].cells[].children` 내부 `TextFrameData`까지 재귀 순회**하여 적용한다.
+    4. 페이지 레벨 참조 정리: 복제본에서 `masterId`·`overriddenMasterFrameIds`·`detachedMasterFrameIds`·`marginOverridden`·`guides`·`lockups` 중 **id를 참조하는 필드**는 원본 마스터/프레임 id와의 충돌을 피하도록 처리한다. 정확한 규칙은 `DTP_INDESIGN_GAP_ANALYSIS.md` §4.2의 `duplicatePage` 요구(내부 프레임 ID 재발급, 마스터 override/detach 상태 정리, 스레드 분리)를 따른다. 스레드(`stories`) 및 마스터 슬롯 내 `dataField` 구체화는 v1 범위 외로 명시한다.
+    5. 문서 레벨: `paragraphStyle`/`textStyle`/`styles`/`colors`/`masters` 등 템플릿의 공유 자산은 그대로 유지한다. `pages`는 병합된 페이지 배열로 교체한다. `lockups`·`stories` 등 id 참조 레지스트리는 병합 출력에서 **재매핑하거나 제거**하되, v1은 단일 페이지·비스레드 템플릿 전제로 그 처리 범위를 명확히 한다.
+  - **결과**: `records.length`개의 페이지를 가진 단일 `DocumentData` 반환.
+
+- **검증:** `packages/layout-element/src/engine/data-merge.test.ts` — (a) 레코드 3건 → 페이지 3장, (b) 각 페이지의 `dataField` 런이 해당 레코드 값으로 구체화·평문화, (c) 복제 페이지의 모든 자손 id가 원본과 중복되지 않음, (d) `pageNumber` 토큰은 유지, (e) 원본 템플릿 데이터 불변.
+
+#### WU-DM-8: `mergeDocumentData` — `recordsPerPage: number` (라벨/카드 타일링)
+
+> **고위험 단위.** 페이지당 N건의 레코드를 격자 타일로 배치하는 것은 InDesign "Multiple Records" 대응이며, 레코드 단위 프레임을 페이지 격자에 정렬하는 별도 기하 로직이 필요하다. (실제 InDesign은 페이지당 개수 `N`을 고정 지정하는 대신, 템플릿 프레임 바운딩 박스와 페이지 여백·행/열 간격·배치 순서(`Rows First` / `Columns First`)로부터 페이지당 수용 개수를 자동 산출한다.) Phase 2a(WU-DM-7)와 독립적으로 진행하고, 기하 요구가 명확하지 않으면 **별도 후속 계획으로 분리**한다.
+
+- **파일:**
+  - [MODIFY] `packages/layout-element/src/engine/data-merge.ts`
+
+- **구현 상세 (개요 — 상세는 착수 전 확정):**
+  1. 레코드 단위(템플릿 `pages[0]`의 콘텐츠)를 페이지 격자(`columns × rows`)에 타일로 배치한다. 여백·간격·행/열 순서는 InDesign "Multiple Records"의 옵션(margins, spacing, row/column order)을 따른다.
+  2. 타일 배치는 mm 좌표 연산(엔진-우선)으로 수행하며, `FrameEngine`/`PageEngine` 기하 규칙(static/absolute 배치)을 재사용한다.
+  3. 각 타일의 자손 id는 `cloneFrameDataWithNewIds`로 재발급한다.
+  - **범위 주의**: 이 단위는 기하 레이아웃 엔진(`align-distribute.ts`·`page-engine.ts` 배치)과의 상호작용이 크다. v1 MVP에서는 `recordsPerPage: 'single'`(WU-DM-7)을 우선 완성하고, 타일링은 **별도 승인·계획** 후 착수한다.
+
+---
+
+## 3. 단계별 완료 검증 체크리스트
+
+각 Phase 종료 시 그린필드 에이전트는 아래 명령을 **직접 실행**하고 모든 항목이 0 에러로 통과함을 확인한 뒤 다음 Phase로 넘어간다.
+
+1. **엔진 순수성 검증**: `packages/layout-element/src/engine/` 내 신규/변경 파일에 `window`, `document`, `HTMLElement` 참조가 0건인지 확인 (`pnpm run verify:engine-dom-free` 실행).
+2. **타입 체크 및 토폴로지 프리플라이트**:
+   - `packages/layout-element`: `pnpm tsc --noEmit`
+   - (소비처 회귀) `apps/pdf-gen`: `apps/pdf-gen`은 `layout-element`의 `dist/` (`exports["./engine"]`)를 소비하므로, 사용자 승인 하에 `packages/layout-element`에서 `pnpm build`를 선행한 뒤 `apps/pdf-gen`에서 `pnpm tsc --noEmit`을 실행한다(빌드 승인 전에는 `apps/pdf-gen` 검증 보류로 보고).
+3. **단위·통합 테스트**:
+   - 각 WU에 명시된 신규 테스트 파일 전부 존재 및 `pnpm vitest run {path}` PASS
+   - 기존 회귀: `pnpm vitest run` (특히 `master-page.test.ts`·`master-edit.test.ts`·`master-resolver` 관련) 0건 확인.
+4. **Byte-Identity 검증**: 데이터 병합을 전혀 사용하지 않은 기존 CTS 문서 fixture의 `JSON.stringify(normalizeDocumentData(doc))`·`extractData`·`printPostData` 결과가 변경 전과 1바이트도 다르지 않음을 테스트로 고정.
+
+---
+
+## 4. 명시적 범위 제외 / 후속 과제 / 의존성
+
+1. **호스트 UI·CSV 파싱·데이터 소스 저장 (범위 외)**: 데이터 병합 패널, CSV/구분자 텍스트 파싱, 데이터 소스의 DB·메타데이터 저장, "데이터 소스 업데이트" UI는 호스트(`apps/cts/layout` 또는 향후 DTP 호스트) 영역이다. 엔진은 `DataRecord` 타입과 순수 함수만 제공한다.
+2. **이미지 필드(`@Photo`) (범위 외)**: InDesign의 `@` 접두 이미지 필드는 v1 엔진 범위에서 제외한다. 호스트가 `ImageData.url`을 레코드 값(파일 경로)으로 직접 설정하면 동일 효과를 낼 수 있으므로, 엔진에 이미지 전용 토큰을 추가하지 않는다.
+3. **다중 페이지 템플릿 및 마스터 슬롯 내 `dataField` 병합 (범위 외)**: v1 병합 템플릿은 단일 페이지로 한정하며(D6), `mergeDocumentData`는 문서 페이지 `children` 내 필드만 구체화한다(마스터 페이지 슬롯 위 `dataField`의 병합 시 페이지별 오버라이드/구체화는 v1 범위 외 — Phase 1 라이브 미리보기에서는 정상 동작).
+4. **스레드(stories) 포함 템플릿 병합 및 오버셋 리포트 (범위 외)**: 병합 출력의 스레드 id 재매핑·분리, 병합 후 오버셋 텍스트(Overset Text) 경고 리포트는 v1 범위에서 제외하고 문서화한다.
+5. **타일링(`recordsPerPage: number`) (의존성·고위험)**: WU-DM-8은 `DTP_INDESIGN_GAP_ANALYSIS.md` §4.2의 "일반 페이지 복제·문서 템플릿 체계"와 기하 레이아웃 의존성이 있어 별도 계획이 필요하다. `recordsPerPage: 'single'` 완성 후 재평가한다.
+6. **패키지 변경 승인**: `packages/layout-element/`는 다수 앱이 공유하는 핵심 엔진이므로, 착수 전 사용자 승인이 필요하다(`AGENTS.md` "Require approval for `packages/layout-element/`").
