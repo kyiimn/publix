@@ -47,6 +47,8 @@ type KinsokuRibbonGroupProps = {
   isTextEditing: boolean;
   /** 동적 텍스트 변수 토큰 삽입 콜백 (`masterPages` 피처 활성 시 노출). */
   onInsertTextVariable?: (kind: TextVariableKind) => void;
+  /** 변수 삽입 드롭다운이 닫힐 때 텍스트 편집 포커스를 복원하는 리본 공용 콜백. */
+  onSelectClose?: () => void;
 };
 
 /**
@@ -62,6 +64,7 @@ type KinsokuRibbonGroupProps = {
  * @param props.textStyleDisabled - 글자 스타일 미선택 여부
  * @param props.isTextEditing - 텍스트 편집 모드 활성 여부
  * @param props.onInsertTextVariable - 텍스트 변수 토큰 삽입 콜백
+ * @param props.onSelectClose - 변수 삽입 드롭다운 닫힘 시 편집 포커스 복원 콜백
  * @returns 금칙처리 리본 그룹
  *
  * @example
@@ -82,6 +85,7 @@ export function KinsokuRibbonGroup(props: KinsokuRibbonGroupProps): React.ReactE
     textStyleDisabled,
     isTextEditing,
     onInsertTextVariable,
+    onSelectClose,
   } = props;
 
   const { masterPages: masterPagesEnabled } = useEditorFeatures();
@@ -171,7 +175,11 @@ export function KinsokuRibbonGroup(props: KinsokuRibbonGroupProps): React.ReactE
         <TooltipContent>워드랩 (영문·숫자 단위 줄바꿈)</TooltipContent>
       </Tooltip>
       {masterPagesEnabled && onInsertTextVariable && (
-        <DropdownMenu>
+        <DropdownMenu
+          onOpenChange={(open: boolean): void => {
+            if (!open) onSelectClose?.();
+          }}
+        >
           <DropdownMenuTrigger
             disabled={textStyleDisabled || !isTextEditing}
             render={(props) => (

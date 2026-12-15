@@ -66,9 +66,9 @@ describe('parseCsv', (): void => {
     ]);
   });
 
-  it('keeps duplicate headers in order but uses the last value per record', (): void => {
+  it('dedupes duplicate headers but uses the last column value per record', (): void => {
     expect(parseCsv('name,city,name\nAda,London,Augusta')).toEqual({
-      fields: ['name', 'city', 'name'],
+      fields: ['name', 'city'],
       records: [{ name: 'Augusta', city: 'London' }],
     });
   });

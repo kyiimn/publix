@@ -31,12 +31,13 @@ src/
 │   ├── frame/              # frame-style, use-frame-draft-state, frame-style-category-editor, sections/, frame-position, frame-role, column-setting(+panel), paper-size, table-border-utils
 │   ├── util/               # layout-editor-utils, mutation-batch
 │   ├── pane/               # editor-sidebar(셸), page-pane, frame-tree-*, frame-style-inspector-pane, text-style-inspector-pane, preflight-pane, place-gun-panel, sidebar-resizer
+│   ├── data-merge/         # DataMergeProvider(세션 상태), MergeDialog, PlacementOptionsDialog, OversetReportDialog, 배치 옵션 공용 필드
 │   ├── dialog/             # 각종 다이얼로그 + agent-approval/shortcut-help/table-insert
 │   └── ribbon/             # 리본 그룹
 ├── hooks/                  # 에디터 훅 (use-*.ts, build-role-menu-items.ts)
 ├── icons/                  # 에디터 툴바 전용 아이콘 (비공개)
 ├── lib/                    # units, editor-commands, editor-metadata, editor-resources,
-│                           # layout-session-*, place-gun-source-error, ...
+│                           # layout-session-*, place-gun-source-error, data-merge(CSV 파서·DataMergeSource), ...
 └── contexts/               # edit-manager-context, unit-context
 ```
 
@@ -49,6 +50,7 @@ src/
 - **`onSavePattern`** — 우클릭 컨텍스트 메뉴의 요소/스타일 패턴 저장(`SavePatternRequest`)을 호스트 도메인(예: 신문 `mediaUid` 포함 `/editor/page-pattern` POST)이 수행하도록 주입한다.
 - **`resolvePlaceGunItem`** — `placeGun.place` op의 콘텐츠 fetch(desk 도메인)를 주입. 미주입 시 place op는 에러로 강등된다.
 - **`layoutSessionResolveWsUrl`** — layout 세션 WS URL 리졸버(배포 origin 주입). 미주입 시 위치 기반 기본값.
+- **데이터 병합(`features.dataMerge`)** — `onMergeOutput`(병합 문서의 저장·현재 문서 교체·내보내기 결정), `onReportOverset`(호스트 폰트·색상 리소스로 엔진 `detectOversetText`를 실행해 리포트 반환), 선택으로 `onSelectDataSource`(로컬 CSV 대신 서버 데이터 소스)를 주입한다. 리본 진입이므로 패널 등록은 불필요하다. 상세는 `docs/HOST_INTEGRATION.md` §12.
 - **`@source` 지시문** — 앱 `index.css`에 `@source "../../../packages/layout-editor/src";` 필수(누락 시 패키지 스타일 무실현).
 
 ## PANEL REGISTRY CONTRACT (D-1)
@@ -62,7 +64,7 @@ src/
 
 ## FEATURE CONFIGURATION (D-7)
 
-- `LayoutEditorFeatures = { pages?, crossPageSpan?, bleed?, masterPages?, absoluteInsertDefault?, rulersAndGuides?, alignAndDistribute?, styleAndColorEditing?, lineTool?, lists?, findReplace? }` — 전체 필드·게이팅 포인트는 `docs/FEATURES.md`가 단일 소스다.
+- `LayoutEditorFeatures = { pages?, crossPageSpan?, bleed?, masterPages?, absoluteInsertDefault?, rulersAndGuides?, alignAndDistribute?, styleAndColorEditing?, lineTool?, lists?, findReplace?, tableAutoGrowAndSplit?, toc?, footnotes?, index?, crossReferences?, dataMerge? }` — 전체 필드·게이팅 포인트는 `docs/FEATURES.md`가 단일 소스다.
 - `resolveFeatures(features)` — 유일한 병합 지점(미지정 필드는 기본값).
 - 프로파일: `NEWSPAPER_PROFILE`(DTP성 기능 OFF·정적 기본) / `DTP_PROFILE`(전체 ON·절대 기본) / `DEFAULT_FEATURES`(전체 ON·정적 기본 — 현행 기본). `absoluteInsertDefault`만 프로파일별로 값이 갈린다(신문=false, DTP=true, 기본=false).
 - `features.pages === false` → 사이드바 'page' 패널 비노출. `features.crossPageSpan === false` → 엔진 `crossPageSpan` 플래그 OFF(걸침 UI는 엔진 플래그를 따라온다). `features.findReplace === false`(또는 뷰어 모드) → `Ctrl/Cmd+F`·홈 리본 버튼·찾기/바꾸기 다이얼로그 비노출. 나머지 피처는 진입점 비노출로 국소 게이팅한다(`docs/FEATURES.md` §3).

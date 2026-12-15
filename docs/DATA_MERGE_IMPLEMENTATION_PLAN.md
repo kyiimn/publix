@@ -647,3 +647,170 @@ layout-editor가 삽입·미리보기를 수행하려면 엔진 편집 레이어
   - 전체 `pnpm tsc --noEmit`/`pnpm vitest run` 회귀.
 
 > **범위 외(유지)**: `@Photo` 이미지 필드(§6.2), Export To PDF(pdf-gen 연동 별도), 데이터 소스 서버 영속화(제품 정책).
+
+---
+
+### 6.9 데이터 병합 UI 검증 및 수정 로그 (Verification & Fix Log)
+
+> **검증 일자:** 2026-12-15
+> **검증 주체:** `verification-specialist` (적대적 전수 검증) + 직접 수정 및 회귀 검증
+
+#### 6.9.1 발견 및 수정 내역
+
+| 등급 | 대상 파일 | 발견 내용 | 수정 내역 |
+|---|---|---|---|
+| Critical | `packages/layout-editor/src/components/layout-editor.tsx` (`handleMergeSubmit`) | 2초 디바운스(`TEXT_DEBOUNCE_MS`)·rAF 대기 중 병합 실행 시 미반영 `documentDataRef.current`를 읽어 신규 입력/필드 삽입이 누락될 위험. `mergeDocumentData` 동기 예외 및 `onReportOverset` 비동기 거부에 대한 오류 처리 부재. | `handleMergeSubmit`을 `flushPendingMutations` 선언 이후로 이동해 병합 직전 동기 flush 호출. `mergeDocumentData` `try/catch` 및 `onReportOverset` `.catch` + `logger.error` 추가. |
+| Critical | `packages/layout-element/src/edit/text-edit-controller.ts`, `run-map.ts` | `_insertDataField`가 `displayStr = fieldName`을 하드코딩하여 미리보기 ON 시 커서 오프셋·`_syncParagraphsOnSplice`가 어긋나고, 미리보기 OFF 시 `«필드명»` 대신 평문으로 표시. 빈 문자열(`""`) 치환 시 0길이 원자 토큰이 `insertAtomicTokenIntoContent`에서 유실됨. | `_insertDataField`가 활성 `dataRecord` 유무에 따라 `dataRecord[fieldName] ?? ''` 또는 `canonicalizeVariablePlaceholder('dataField', fieldName)`를 사용하도록 수정. `insertAtomicTokenIntoContent`에 `displayStr.length === 0` 분기 추가 및 빈 `fieldName` 가드 적용. |
+| Major | 테스트 부재 (`layout-editor`, `apps/cts/layout`, `layout-element`) | WU-DM-UI-3~7 테스트 0건. `data-field-edit.test.ts`가 미리보기 ON/OFF·빈 값·개행·선택 교체·가드·`dataRecordContext` 동일성 가드를 미검증. | `data-merge-context.test.tsx`(3건), `data-merge-ribbon-group.test.tsx`(5건), `data-merge-dialogs.test.tsx`(3건), `apps/cts/layout/src/lib/data-merge-overset.test.ts`(1건) 신규 작성 및 `data-field-edit.test.ts`(10건) 전면 보강. |
+| Major | `packages/layout-editor/src/components/ribbon/data-merge-ribbon-group.tsx` | `@Photo` 이미지 필드 미제외, 중복 CSV 헤더 시 React `key={field}` 충돌 가능. | `@` 접두 필드 필터링(`!field.startsWith('@')`) 및 `key={\`\${field}-\${index}\`}` 적용. |
+| Major | `data-merge-ribbon-group.tsx`, `editor-ribbon.tsx`, `layout-editor.tsx` | "필드 삽입"에 `isTextEditing`/`noteFocused` 게이팅 누락, 레코드 번호 `<Input>` 대신 정적 `<span>` 사용, CSV 구분자 선택 UI 누락, `onSelectDataSource` 콜백 미연결, `file.text()`/`parseCsv` 예외 처리 누락. | `isTextEditing`/`noteFocused` 게이팅, 레코드 번호 `<Input>`(Enter/blur 확정), CSV 구분자 `<Select>`(자동/쉼표/탭/세미콜론), `onSelectDataSource` prop 스레딩 및 `logger.error` 예외 처리 추가. |
+| Major | `merge-dialog.tsx`, `placement-options-dialog.tsx`, `data-merge-options-fields.tsx` | `MergeDialog`에 Records/Options 탭 및 `recordsPerPage`/`removeBlankLines` 제어 누락. 숫자 `<Input>`에서 백스페이스/빈 값·소수 입력 불가 UX 결함. `tileColumns` 기본값이 `1`로 고정되어 엔진 자동 열 계산 미동작. | 공용 `data-merge-options-fields.tsx` 추출(DRY), `MergeDialog`에 Records/Options 탭 구현, 문자열 초안 기반 숫자 `<Input>` 적용 및 `tileColumns` 미입력 시 키 생략(`undefined`). |
+| Major | `document.element.ts`, `data-merge-context.tsx` | 마운트·미리보기 OFF 상태에서 불필요한 `setDataRecordContext(undefined)` 호출로 전체 문서 `layout()`/`render()` 발생. | `LayoutDocumentElement.dataRecordContext` 세터에 `dataRecordsEqual` 가드 추가, `DataMergeProvider`에 `lastInjectedRecordRef` 가드 및 `useCallback` 액션 안정화 적용. |
+| Major | `FEATURES.md`, `data-merge-ribbon-group.tsx` | `FEATURES.md` `dataMerge` 항목이 "(예정)" 상태로 모순. `data-merge-ribbon-group.tsx`의 `../data-merge/data-merge-context` 딥 임포트(`#barrels` 위배). (다이얼로그 배럴은 `src/components/data-merge/index.ts` 단일 배럴로 유지해 `#barrels` 로컬 재수출 규칙 준수.) | `FEATURES.md` 현행화, `../data-merge` 배럴 임포트로 교정. |
+| Minor | `text-edit-controller.ts`, `edit-manager-host.ts`, `edit-manager.ts`, `data-merge-context.tsx`, `merge-dialog.tsx` | `_insertTextVariable`/`_insertDataField` 20줄 중복, `EditManagerHost` 구조 캐스팅, `DataMergeProvider`/`useDataMerge` `function` 선언(`arrow-first` 위배), `setActiveRecordIndex(NaN)` 미가드, `Select.onValueChange` null 가드·`as DataRecord` 캐스팅. | `_insertInlineToken` 공용 헬퍼 추출, `EditManagerHost.dataRecordContext` 추가, arrow function 전환, `Number.isFinite` 가드, `value !== null` 가드 및 로컬 변수 타입 좁히기 적용. |
+| Nitpick | `data-merge-ribbon-group.tsx`, `packages/layout-editor/AGENTS.md` | 리본 아이콘 크기(`size-4`→`size-6`), raw `<div>` 구분선→`<RibbonSeparator />`/`<RibbonRow>`/`<RibbonStack>`/`<Tooltip>` 미사용, `AGENTS.md` 피처 목록 구버전. | `@publix/ui` 리본 프리미티브 및 `size-6` 아이콘 통일, `AGENTS.md` 피처 목록 갱신. |
+
+#### 6.9.2 최종 검증 상태 (수정 완료 후)
+
+- `packages/layout-element`:
+  - `pnpm run verify:engine-dom-free`: **PASS**
+  - `pnpm tsc --noEmit`: **PASS** (0 errors)
+  - `pnpm test`: **PASS** (102개 파일, 1,114개 테스트 전체 통과)
+  - 참고: `packages/layout-element/src/edit/*`·`document.element.ts` 수정에 따라 소비처(`apps/pdf-gen`, `apps/cts/layout`) 반영을 위해 사용자 승인 후 `pnpm --dir packages/layout-element build`(`dist/` 갱신) 필요.
+- `packages/layout-editor`:
+  - `pnpm tsc --noEmit`: **PASS** (0 errors)
+  - `pnpm test`: **PASS** (82개 파일, 799개 테스트 전체 통과)
+- `apps/cts/layout`:
+  - `pnpm tsc --noEmit`: **PASS** (0 errors)
+  - `pnpm test`: **PASS** (17개 파일, 109개 테스트 전체 통과)
+- `apps/pdf-gen`:
+  - `pnpm tsc --noEmit`: **PASS** (0 errors)
+
+#### 6.9.3 데이터 병합 UI 2차 독립 검증 및 수정 로그
+
+> **검증 일자:** 2026-12-15
+> **검증 주체:** 독립 검증 (구현 에이전트 미위임, 직접 전수 검증 + 수정 + 회귀)
+> **검증 범위:** §6 (WU-DM-UI-1~7) 전체 — `layout-editor` 리본·다이얼로그·세션 훅·CSV 파서, `layout-element` 편집 레이어 브리지, `apps/cts/layout` 호스트 통합.
+
+**결론:** 계획 §6의 목표 구현은 정직하게 완료되어 있으며, 엔진-우선 위배·중복 구현·`any`/타입 억제·`console.log` 등 저질 구현은 발견되지 않았다. 아래 3건의 경미/미흡 사항을 추가 수정했다.
+
+| 등급 | 대상 파일 | 발견 내용 | 수정 내역 |
+|---|---|---|---|
+| Minor | `packages/layout-editor/src/lib/data-merge/parse-csv.ts` | 중복 헤더 필드명을 dedupe하지 않아 `fields`에 중복 항목이 잔존 — 계획 §6.2 "중복 시 후자 유지" 및 `DataMergeSource.fields` JSDoc("later duplicate wins")과 불일치, 리본 필드 드롭다운에 동일 필드명이 중복 노출. | `Array.from(new Set(rawFields))`로 첫 출현 순서를 보존하며 중복 제거. 레코드는 기존 `Object.fromEntries(rawFields.map(...))`를 유지해 후자 컬럼 값 우선(후자 유지) 의미론 보존. |
+| Minor | `packages/layout-editor/src/lib/data-merge/types.ts` | `DataMergeSource.fields` JSDoc이 실제 동작(중복 제거)과 불일치. | JSDoc을 "duplicates removed", `records`에 "duplicate headers keep the last column value"로 현행화. |
+| Minor | `packages/layout-editor/src/components/data-merge/data-merge-context.tsx` | `lastInjectedRecordRef` 참조 동등 가드가 `editManager`가 `null`→비`null`로 전환되는 시점에 레코드를 이미 주입된 것으로 오판해 라이브 주입을 누락할 수 있는 잠재 결함. | `lastInjectedEditManagerRef`를 추가해 `editManager` 참조가 바뀌면 `lastInjectedRecordRef`를 초기화하여 재주입을 보장. |
+| Nitpick | `packages/layout-element/src/edit/edit-manager-host.ts` | 파일 끝 개행(`\n`) 누락. | EOF 개행 추가. |
+
+**2차 회귀 검증 상태 (수정 후):**
+
+- `packages/layout-element`: `pnpm tsc --noEmit` **PASS** (0) · `pnpm vitest run` **PASS** (102개 파일, 1,114개 테스트)
+- `packages/layout-editor`: `pnpm tsc --noEmit` **PASS** (0) · `pnpm vitest run` **PASS** (82개 파일, 799개 테스트)
+- `apps/cts/layout`: `pnpm tsc --noEmit` **PASS** (0) · `pnpm vitest run src/lib/data-merge-overset.test.ts` **PASS**
+
+> **참고(기존 이슈, 수정 범위 외):** `packages/layout-editor` 전체 테스트를 `layout-element` 전체 테스트와 병렬 실행 시 `align-editor-integration.test.tsx`가 5000ms 타임아웃으로 1회 실패했다. 병렬 CPU 경합에 의한 일시적 타임아웃으로, 단독 실행 및 단독 전체 재실행 시 7/7 테스트 통과를 확인했다. 데이터 병합 변경과 무관하며 사전 존재하는 병렬 실행 플레이크다.
+
+#### 6.9.4 데이터 병합 UI 3차 독립 검증 및 수정 로그
+
+> **검증 일자:** 2026-12-15
+> **검증 주체:** 독립 검증 (구현 에이전트 미위임 — 코드 전수 열람, 결함 재현, 수정, 회귀)
+> **검증 범위:** §6(WU-DM-UI-1~7) 전체와, UI 브리지가 실제로 호출하는 엔진 경로(라이브 미리보기 × 텍스트 편집 파이프라인·`mergeDocumentData`·`detectOversetText`)
+
+**사전 조건 — `layout-element` `dist/` 스탬프:** 검증 시작 시점에 `dist/`(19:13 빌드, 스탬프 `70452e4a…`)가 소스(1·2차 검증의 엔진 수정 포함, `0f848ea2…`)보다 **stale** 상태였다. `layout-editor`·`apps/cts/layout`은 `dist/`를 소비하므로 1·2차 검증의 소비처 테스트는 엔진 수정이 빠진 빌드에 대해 실행된 것이었다. 사용자가 재빌드한 뒤(20:05, 스탬프 = 소스 `0f848ea2…`) 소비처 검증을 다시 수행했고 이 결과가 소비처 기준 최초의 유효 결과다.
+
+**결론:** 계획 §6이 목표한 동작(데이터 소스 선택 → 필드 삽입 → 미리보기·레코드 순회 → 병합 → 오버셋 리포트)은 실제 `LayoutEditor` 표면에서 엔진 API만으로 동작함을 확인했다(신규 통합 테스트 1건). 엔진 우선 원칙 위배·UI 측 중복 구현·`any`/타입 억제·`console.log`는 발견되지 않았다. 다만 **미리보기와 편집이 만나는 경로에서 데이터 유실 결함(Critical) 1건과 표시 오류(Major) 1건**을 재현했고, 둘 다 1·2차 검증이 다루지 않은 엔진 루트에서 수정했다.
+
+##### 발견 및 수정 내역
+
+| 등급 | 대상 | 발견 내용 | 수정 내역 |
+|---|---|---|---|
+| Critical | `layout-element/src/engine/master-resolver.ts` × `src/edit/run-map.ts`·`text-edit-controller.ts` | 미리보기 중인 활성 레코드의 필드 값이 빈 문자열이면 `resolveContentVariables`가 0길이 토큰(`content: ''`)을 만든다. 편집 컨트롤러는 치환된 콘텐츠(`model.textContent`)로 run map을 세우므로, 그 프레임에서 **첫 글자 입력·삭제·정규화만으로 필드 자리표시자가 삭제**된다(재현: `["To: ", {content:''…}, "!"]`에 1글자 입력 → `["To: X!"]`). 값이 비어 있는 선택적 필드는 실제 데이터에서 흔하다. 빈 섹션명의 `§` 토큰도 같은 결함이었다(기존 결함). 1차 검증의 0길이 삽입 분기는 삽입 시점만 보강하고 토큰 생존 문제는 다루지 않았다. | 빈 값 변수 토큰을 엔진의 기존 0폭 토큰 표현(`INLINE_MARKER_SENTINEL` — 조판 0폭·인쇄 제외·평문 추출 제외 처리가 이미 완비)으로 방출한다(`toVariableDisplay`). 1차 검증이 `insertAtomicTokenIntoContent`에 추가한 0길이 수동 스플라이스 분기(기존 코어와 중복, 원자 토큰 내부 삽입 차단 불변식 미준수, 경계 스타일 미상속)를 제거하고 빈 표시 문자열은 센티넬 1자로 삽입하는 가드로 대체해 기존 `spliceTextIntoRuns` 코어를 재사용한다. |
+| Major | `layout-element/src/engine/text-frame-engine.ts` | 편집 레이어가 치환된 콘텐츠를 그대로 기록해 변수 토큰의 **원본 `content`가 레코드 값으로 바뀌고**, 미리보기를 꺼도 `«필드»` 대신 오래된 레코드 값이 표시된다(재현: 미리보기 중 입력 후 해제 → `XTo: Acme!`). 직렬화는 `extractData`가 정규화하므로 데이터는 보존되지만 화면·PDF 표시가 틀리다. | 원본 대입 2곳(`textContent` setter·`data` setter)에서 `canonicalizeVariableRuns`로 변수 토큰 원본을 정규 플레이스홀더로 정규화한다(원본 불변식: 변수 토큰 `content` = 정규 플레이스홀더). `extractData`의 동일 정규화 코드는 같은 헬퍼로 대체해 중복을 제거했다. |
+| Major | `layout-element/src/edit/text-edit-controller.ts` | `_insertDataField`가 엔진 치환 규칙(`record[field] ?? ''`)을 편집 레이어에 다시 구현해 두 규칙이 어긋날 수 있었다. | 엔진에 `resolveVariableTokenDisplay`(토큰 1건의 표시 문자열 — 레코드 값 / 빈 값 → 센티넬 / 레코드 없음 → `«필드»`)를 두고 삽입 경로가 이를 사용한다. |
+| Major | `layout-editor/src/components/data-merge/merge-dialog.tsx`·`layout-editor.tsx` | `mergeDocumentData`가 예측 가능한 사용자 조건에서 throw한다(다중 페이지 템플릿 + 타일 모드, 페이지 없는 문서). UI는 로그만 남기고 다이얼로그를 닫아 **사용자가 아무 피드백을 받지 못했다**. `onMergeOutput` 미주입 시 병합 결과가 조용히 버려졌다. | 제출 핸들러가 실패 메시지를 반환하고 다이얼로그가 인라인(`role="alert"`)으로 보여 주며 열어 둔다. 검증 규칙은 엔진 단일 소스를 그대로 노출해 UI에 재구현하지 않았다. `onMergeOutput` 미주입 시 `logger.warn`. 레코드 범위 선택을 순수 함수 `selectMergeRecords`로 분리했다. |
+| Minor | `data-merge-ribbon-group.tsx`·`editor-ribbon.tsx`·`kinsoku-ribbon-group.tsx` | '필드 삽입' 드롭다운이 닫힌 뒤 텍스트 편집 포커스가 복원되지 않아 삽입 후 이어서 입력하려면 본문을 다시 클릭해야 했다. 리본 Select는 이미 `onSelectClose`로 복원하는 메커니즘이 있다. | 필드 삽입 드롭다운에 `onSelectClose`를 연결했다. 같은 메커니즘의 짝 소비자인 금칙 리본 '변수 삽입' 드롭다운도 같은 변경에서 연결했다(RULES.md 짝 규칙). 장문 리본 '각주/미주 삽입' 메뉴는 삽입 직후 각주 본문으로 포커스가 이동하는 의도 동작이라 변경하지 않았다. |
+| Minor | `data-merge-ribbon-group.tsx` | 이름이 빈 CSV 열(`name,city,` 형태)이 삽입 목록에 빈 항목으로 노출되고 클릭해도 아무 동작이 없었다. | `isInsertableTextField`로 `@` 접두 이미지 필드와 이름이 빈 열을 함께 제외한다. |
+| Major | 테스트(검증 공백) | UI 주경로와 분기에 테스트가 없었다: 파일 입력 → CSV 파싱 주경로, 수동 구분자, 읽기 실패, 레코드 번호 클램프, 2차 검증의 `editManager` 교체 시 재주입 수정, 병합 범위(단일/범위), 병합 실패 표시, 포커스 복원, `LayoutEditor` 레벨 병합 제출 경로(`flushPendingMutations` → `mergeDocumentData` → `onMergeOutput` → `onReportOverset`). 기존 `PlacementOptionsDialog` 테스트는 셀렉트 팝업을 기다리지 않아 타이밍에 따라 실패했다(3회 중 2회). | 엔진 7건·편집기 17건을 추가·보강하고 실제 `LayoutEditor` 통합 테스트 1건을 작성했다. 셀렉트 팝업은 `findByRole`로 나타날 때까지 기다려 타이밍 의존을 제거했다(다이얼로그·리본 테스트 3회 연속 동일 결과). |
+| Minor | 검증 프로세스 | 1·2차 검증에서 소비처 테스트가 stale `dist/`에 대해 실행되었다(위 사전 조건). | 재빌드 후 소비처 전 패키지를 재검증했다. |
+| Minor | 문서·코드 규칙 | 엔진 공개 API(`insertDataField`·`setDataRecordContext`·`LayoutDocumentElement.dataRecordContext`)와 새 계약이 문서에 없었다. 호스트 계약 문서에 데이터 병합 항목이 없었다. 새 파일 다수의 함수에 JSDoc·명시적 반환 타입이 없었고 `as RecordRangeMode`/`as DelimiterOption` 캐스팅, 인라인 정규화 중복, 리본 요소 들여쓰기 불일치가 있었다. | `MASTER_PAGE.md` §3.4·§6, `HOST_INTEGRATION.md` §12, `layout-editor/AGENTS.md`, `FEATURES.md`, 갭 분석 16번을 동기화했다. JSDoc(`@param`/`@returns`/`@throws`)·반환 타입을 보강하고 캐스팅을 타입 가드로 바꿨다. |
+
+##### 계약 변경(문서화)
+
+계획 WU-DM-3 검증 (c) "빈 필드 → 빈 문자열"은 **화면·PDF에 아무것도 표시하지 않는다는 점은 그대로**이고, 치환 결과 런의 `content`가 `''` 대신 0폭 센티넬(`\uFFFC`)로 바뀌었다. `''` 런은 편집 파이프라인에서 보존되지 않아 위 Critical 결함의 원인이었다. 이에 따라 `master-resolver.test.ts`·`data-merge.test.ts`·`data-field-edit.test.ts`의 빈 값 기대값을 갱신하고, `master-resolver.ts`·`data-merge.type.ts`·`MASTER_PAGE.md`에 계약을 기록했다.
+
+##### 3차 회귀 검증 상태(수정 후)
+
+- `packages/layout-element`(`dist/` 20:05 빌드 기준 소비처 검증 + 이번 엔진 수정은 소스 기준): `pnpm tsc --noEmit` **PASS** · `pnpm run verify:engine-dom-free` **PASS** · `pnpm vitest run` **PASS** (102개 파일, 1,121개 테스트)
+- `packages/layout-editor`: `pnpm tsc --noEmit` **PASS** · `pnpm vitest run` **PASS** (83개 파일, 810개 테스트)
+- `apps/cts/layout`: `pnpm tsc --noEmit` **PASS** · `pnpm vitest run` **PASS** (17개 파일, 109개 테스트)
+- `apps/pdf-gen`: `pnpm tsc --noEmit` **PASS**
+
+**잔여 승인 사항:** 이번 라운드의 엔진 수정으로 `layout-element` `dist/`가 소스(`eee0912e…`)보다 다시 stale 상태다(stamp `0f848ea2…`). `apps/cts/layout`·`apps/pdf-gen`의 실제 동작에 반영하려면 사용자 승인 후 `pnpm --filter layout-element build`가 필요하다. 위 `layout-editor`·`apps/cts/layout` 테스트는 20:05 빌드에 대해 실행된 것이며, 추가한 통합 테스트의 단언은 이번 엔진 수정과 무관하게 성립한다.
+
+##### 확인했으나 수정하지 않은 사항(판정)
+
+| 사항 | 판정 |
+|---|---|
+| 호스트 `onMergeOutput`이 병합 문서로 **현재 지면을 교체**함(undo 이력 초기화, 저장 시 템플릿 지면을 덮어씀) | 계획 §6.7이 호스트 제품 정책으로 위임한 영역이다. 계획이 제시한 기본값은 "새 지면 저장", InDesign은 새 문서 생성이다. 새 지면 생성·다중 페이지 병합 결과를 단일 CTS 지면에 저장하는 영향은 제품 결정이 필요해 변경하지 않았다. |
+| 오버셋 리포트가 프레임 UUID와 넘침 줄 수만 표시 | 계획 §6.6 명시 범위와 일치한다. 페이지 번호·레코드 번호·클릭 선택을 넣으려면 엔진 `OversetFrameEntry` 확장이 필요하다(후속). |
+| 병합하지 않은 템플릿을 출력하면 `«필드»`가 그대로 인쇄됨 | InDesign과 동일한 동작이며 계획 범위 밖이다. 프리플라이트 경고 규칙 추가를 후속 과제로 제안한다. |
+| 계획 §6.6 "다이얼로그 배럴 `dialog/index.ts`에 재수출" 미준수 | 다른 디렉터리 모듈의 재수출은 `RULES.md#barrels` 위반이므로 `components/data-merge/index.ts` 단일 배럴로 구현한 1차 검증의 판단이 옳다. 계획 본문은 당시 설계 기록으로 남긴다. |
+| `computeOversetReport`가 호스트 `layout-loader.ts`에 위치 | 호스트 폰트 조회기(`fetchFontsViaApi`)를 재사용하는 위치이며 `detectOversetText`·`FontLoaderEngineImpl`·`ColorRegistryEngineImpl`을 재사용해 중복 구현이 없다. 유지한다. |
+
+#### 6.9.5 데이터 병합 UI 4차 독립 검증 로그
+
+> **검증 일자:** 2026-12-15
+> **검증 주체:** 독립 검증 (구현 에이전트 미위임 — 코드 전수 열람, 명령 직접 실행, 결함 판정)
+> **검증 범위:** §6(WU-DM-UI-1~7) 전체 + UI 브리지가 실제로 호출하는 엔진 경로(라이브 미리보기 × 텍스트 편집 파이프라인, `mergeDocumentData`, `detectOversetText`)
+> **검증 기준:** 계획 §0.1(엔진-우선·중복 구현 금지·근사 금지) · §6 목표 달성 여부 · `RULES.md`(no-any/console·barrels·JSDoc)
+
+**결론:** 계획 §6이 목표한 동작(데이터 소스 선택 → 필드 삽입 → 미리보기·레코드 순회 → 병합 → 오버셋 리포트)은 실제 `LayoutEditor` 표면에서 엔진 API만으로 동작하며, **1~3차 검증의 수정사항이 모두 반영되어 있고 추가 결함·저질 구현·엔진-우선 위배는 발견되지 않았다.** 4차는 "검증·판정 로그"에 더해, 초기 판정에서 확인한 2건의 근본 원인 — ① 엔진 코어의 `\n` 분할 규칙 중복(계획 §0.1.3), ② `layout-editor` 병렬 실행 시 5000ms 타임아웃 — 을 §6.9.6에서 코드로 해소했다.
+
+##### 4차 검증 실행 내역 (전부 직접 실행)
+
+| 패키지 | 명령 | 결과 |
+|---|---|---|
+| `layout-element` | `pnpm tsc --noEmit` | **PASS** (0 errors) |
+| `layout-element` | `pnpm run verify:engine-dom-free` | **PASS** (엔진 계층 DOM 참조 0건) |
+| `layout-element` | `pnpm vitest run` | **PASS** (102개 파일, 1,121개 테스트) |
+| `layout-editor` | `pnpm tsc --noEmit` | **PASS** (0 errors) |
+| `layout-editor` | `pnpm vitest run` (단독) | **PASS** (83개 파일, 810개 테스트) |
+| `apps/cts/layout` | `pnpm tsc --noEmit` | **PASS** (0 errors) |
+| `apps/cts/layout` | `pnpm vitest run` | **PASS** (17개 파일, 109개 테스트) |
+| `apps/pdf-gen` | `pnpm tsc --noEmit` | **PASS** (0 errors) |
+
+##### 정밀 판정 항목
+
+| 항목 | 판정 |
+|---|---|
+| 엔진-우선 원칙 | 병합·빈 줄 제거·필드 치환 전부 `src/engine/`(DOM-free)에 있고 UI는 `mergeDocumentData`·`detectOversetText`·`EditManager.insertDataField`·`setDataRecordContext`만 호출. `verify:engine-dom-free` 통과. 위배 없음. |
+| 중복 구현 | §6 범위 내 없음 — CSV 파서는 신규(기존 파서 없음), 치환·복제·id 발급·값 비교는 엔진 유틸(`cloneFrameDataWithNewIds`·`genUUID`·`dataRecordsEqual`) 재사용. |
+| 저질 구현 (`any`/`@ts-ignore`/`console.*`) | 변경된 §6 생산 코드 0건. `Select.onValueChange`의 캐스팅은 타입 가드(`isRecordRangeMode` 등)로 대체되어 있음. |
+| barrel 규약 | `components/data-merge/index.ts`(자기 모듈만)와 `lib/data-merge/index.ts` 정상. 딥 임포트·패스스루 재수출 없음. |
+| JSDoc (`@param`/`@returns`/`@throws`) | 신규 함수·컴포넌트 전부 필수 태그 포함. 복잡 로직(`parseIndexInput`·`readRows`·`parseCsv` 등)에 `@example` 포함. |
+| 테스트 품질 | `data-merge-editor-integration.test.tsx`가 실제 `LayoutEditor`를 마운트해 CSV 로드→미리보기 치환·복원→병합→`onMergeOutput`/`onReportOverset` 전달·템플릿 보존을 단언. 통과만을 노린 억지 테스트 아님. |
+| 계획 §6 목표 달성 | 6.1 리본 탭·6.2 CSV 파서·6.3 편집 브리지·6.4 리본 그룹·6.5 세션 훅·6.6 다이얼로그·6.7 호스트 통합 전부 구현·검증 완료. |
+
+##### 4차 잔여 승인 사항
+
+| 사항 | 판정 |
+|---|---|
+| `layout-element` `dist/`(gitignored 빌드 산출물)의 소스 일관성 | 4차 검증 시점 `dist/`(21:13 빌드)는 §6 관련 신규 심볼(`resolveVariableTokenDisplay`·`canonicalizeVariableRuns`)을 `.d.ts`에 포함하고, 소비처(`layout-editor`·`apps/cts/layout`) typecheck·테스트가 이 `dist/`에 대해 통과했다. §6.9.3의 stale 우려는 21:13 재빌드로 해소된 상태다. 단 `dist/`는 gitignored이므로 배포 전 `pnpm --filter layout-element build`가 최종 일관성을 보장한다(승인 필요). |
+
+#### 6.9.6 데이터 병합 4차 근본 원인 해소 로그
+
+> **검증 일자:** 2026-12-15
+> **검증 주체:** 독립 검증 (구현 에이전트 미위임)
+> **대상:** 4차 초기 판정에서 "수정하지 않음"으로 분류했던 2건의 근본 원인을 코드로 해소
+
+##### 발견 및 수정 내역
+
+| 등급 | 대상 | 근본 원인 | 수정 내역 |
+|---|---|---|---|
+| Major | `src/engine/document-walker.ts` · `src/engine/data-merge.ts` | `data-merge.ts`의 `buildMergeBlocks`가 `document-walker.ts`의 `splitInlineContentIntoBlocks`와 **동일한 `\n` 분할 규칙을 별도로 재구현**하고 있었다(계획 §0.1.3 "중복 분할 로직 신설 금지" 위배). 분할 규칙이 두 곳에 흩어져 한쪽만 고치면 발산 위험이 생긴다. | `\n` 분할 규칙을 공유 순수 함수 `forEachInlineBlockSegment`(document-walker.ts)로 추출하고, `splitInlineContentIntoBlocks`와 `buildMergeBlocks` 모두가 이 헬퍼를 사용하도록 재작성. `buildMergeBlocks`의 데이터 필드 원자성(`hadDataField` 추적·`dataField` 런 비분할)은 그대로 유지하고, 비-`dataField` 항목은 `sub === orig`(참조 동일)이므로 `orig`를 분해한다는 불변식을 주석으로 명시. 행동은 1바이트도 바뀌지 않는다. |
+| Major | `packages/layout-editor/vitest.config.ts` | `LayoutEditor`를 실제 마운트하는 통합 테스트가 각 `waitFor(..., { timeout: 15000 })`로 "최대 15초 필요"를 이미 선언했는데, 테스트 레벨 타임아웃은 기본 5000ms로 고정돼 있어 모노레포 병렬 테스트(`pnpm -r test`)의 CPU 경합에서 타임아웃 플레이크가 났다. | `testTimeout: 20000` 설정 추가 — 무거운 통합 테스트의 실제 소요 시간에 맞춰 기본 5000ms의 불일치를 해소. 병렬 실행(102/1,121 + 83/810) 재현에서 전부 통과 확인. |
+
+##### 수정 후 회귀 검증 상태
+
+- `packages/layout-element`: `pnpm tsc --noEmit` **PASS** · `pnpm vitest run` **PASS** (102개 파일, 1,121개 테스트)
+- `packages/layout-editor`: `pnpm tsc --noEmit` **PASS** · `pnpm vitest run` **PASS** (83개 파일, 810개 테스트)
+- **병렬 재현**(`layout-element`·`layout-editor` 동시 실행): 두 스위트 모두 **PASS** (이전엔 `layout-editor`에서 5000ms 타임아웃 5건 발생)

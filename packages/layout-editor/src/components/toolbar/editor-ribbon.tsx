@@ -28,6 +28,7 @@ import type { ZIndexOrder } from 'layout-element';
 import type { PartialFrameStyle, TableBorderSide, TableBorderFaceValue, TableDiagonalSide } from '../frame';
 import type { PartialImageStyle, PartialTdStyle } from '../dialog';
 import { EditorResourceRegistry } from '../../lib/editor-resources';
+import type { DataMergeSource } from '../../lib/data-merge';
 import type { FrameDimensions } from '../util/layout-editor-utils';
 
 type RibbonTab = 'home' | 'text' | 'image' | 'table' | 'data-merge' | 'master';
@@ -166,6 +167,7 @@ type EditorRibbonProps = {
   onOpenIndexReference?: () => void;
   onOpenIndexGenerate?: () => void;
   // 데이터 병합
+  onSelectDataSource?: () => Promise<DataMergeSource | null | undefined>;
   onOpenMergeDialog?: () => void;
   onOpenPlacementOptions?: () => void;
 };
@@ -233,6 +235,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
       onInsertTextAnchor,
       onOpenIndexReference,
       onOpenIndexGenerate,
+      onSelectDataSource,
       onOpenMergeDialog,
       onOpenPlacementOptions,
     } = props;
@@ -383,6 +386,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
                 textStyleDisabled={textStyle === undefined}
                 isTextEditing={isTextEditing && !noteFocused}
                 onInsertTextVariable={onInsertTextVariable}
+                onSelectClose={onSelectClose}
               />
               <LongDocRibbonGroup
                 isTextEditing={isTextEditing && !noteFocused}
@@ -470,8 +474,12 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
           return (
             <div className="flex items-stretch">
               <DataMergeRibbonGroup
+                isTextEditing={isTextEditing}
+                noteFocused={noteFocused}
+                onSelectDataSource={onSelectDataSource}
                 onOpenMergeDialog={onOpenMergeDialog}
                 onOpenPlacementOptions={onOpenPlacementOptions}
+                onSelectClose={onSelectClose}
               />
             </div>
           );

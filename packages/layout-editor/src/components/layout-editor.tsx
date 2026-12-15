@@ -119,6 +119,7 @@ import {
 } from 'layout-element/react';
 import { EditorSidebar, PlaceGunPanel, type EditorSidebarHandle, type PagePaneProps, type PreflightHostProps } from './pane';
 import { DataMergeProvider, MergeDialog, OversetReportDialog, PlacementOptionsDialog } from './data-merge';
+import type { DataMergeSource } from '../lib/data-merge';
 import type { PreflightIssue } from '../lib/preflight';
 import { ZoomBar, type ZoomMode } from './toolbar/zoom-bar';
 import { ThreadStatusChip } from './toolbar/thread-status-chip';
@@ -197,6 +198,7 @@ import { useInsertContextMenu } from '../hooks/use-insert-context-menu';
 import type { EditorMetadata } from '../lib/editor-metadata';
 
 const TEXT_DEBOUNCE_MS = 2000;
+const MERGE_FAILED_MESSAGE = '병합을 실행할 수 없습니다.';
 
 const logger = createLogger('LayoutEditor');
 
@@ -337,6 +339,11 @@ type LayoutEditorProps = {
    * 호스트 도메인(예: 신문 매체 스코프 `/editor/page-pattern`)이 주입한다.
    */
   onSavePattern?: (request: SavePatternRequest) => Promise<void>;
+  /**
+   * 데이터 소스 선택 핸들러(선택). 주입 시 리본의 "데이터 소스 선택" 버튼이
+   * 로컬 CSV 파일 피커 대신 이 콜백을 호출한다.
+   */
+  onSelectDataSource?: () => Promise<DataMergeSource | null | undefined>;
   /**
    * 데이터 병합 출력 핸들러. 병합 다이얼로그 제출 시 `mergeDocumentData` 결과를 전달한다.
    * 호스트가 새 지면 저장·현재 문서 교체·내보내기를 결정한다 (InDesign "새 문서 생성" 대응).
@@ -496,6 +503,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   panels,
   resolvePlaceGunItem,
   features,
+  onSelectDataSource,
   onMergeOutput,
   onReportOverset,
   defaultSidebarTab,
@@ -756,20 +764,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const [placementDialogOpen, setPlacementDialogOpen] = React.useState(false);
   const [oversetDialogOpen, setOversetDialogOpen] = React.useState(false);
   const [oversetReport, setOversetReport] = React.useState<OversetTextReport | null>(null);
-
-  const handleMergeSubmit = React.useCallback(
-    (records: DataRecord[], options: DataMergeOptions, checkOverset: boolean): void => {
-      const merged = mergeDocumentData(documentDataRef.current, records, options);
-      onMergeOutput?.(merged, { recordCount: records.length });
-      if (checkOverset && onReportOverset !== undefined) {
-        void Promise.resolve(onReportOverset(merged)).then((report) => {
-          setOversetReport(report);
-          setOversetDialogOpen(true);
-        });
-      }
-    },
-    [onMergeOutput, onReportOverset],
-  );
   const [footnoteOptionsDialogOpen, setFootnoteOptionsDialogOpen] = React.useState(false);
   const [endnoteOptionsDialogOpen, setEndnoteOptionsDialogOpen] = React.useState(false);
   const [crossRefInsertDialogOpen, setCrossRefInsertDialogOpen] = React.useState(false);
@@ -996,6 +990,47 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     pushSnapshot(currentData);
     onDirtyChange?.();
   }, [readMergedDocumentData, syncDocumentStateRefs, pushSnapshot, onDirtyChange]);
+
+  /**
+   * 병합 다이얼로그 제출을 처리한다 — 대기 중인 편집을 확정한 뒤 엔진 `mergeDocumentData`로
+   * 병합 문서를 만들어 호스트에 전달하고, 선택 시 오버셋 리포트를 요청한다.
+   *
+   * @param records - 병합할 레코드
+   * @param options - 병합 옵션
+   * @param checkOverset - 병합 후 오버셋 리포트 생성 여부
+   * @returns 병합에 실패했을 때 다이얼로그에 보여 줄 메시지. 성공하면 `null`
+   */
+  const handleMergeSubmit = React.useCallback(
+    (records: DataRecord[], options: DataMergeOptions, checkOverset: boolean): string | null => {
+      flushPendingMutations();
+      let merged: DocumentData;
+      try {
+        merged = mergeDocumentData(documentDataRef.current, records, options);
+      } catch (err: unknown) {
+        logger.error('Failed to merge document data', err);
+        return err instanceof Error && err.message.length > 0
+          ? `${MERGE_FAILED_MESSAGE} (${err.message})`
+          : MERGE_FAILED_MESSAGE;
+      }
+      if (onMergeOutput === undefined) {
+        logger.warn('onMergeOutput is not provided; the merged document is discarded');
+      } else {
+        onMergeOutput(merged, { recordCount: records.length });
+      }
+      if (checkOverset && onReportOverset !== undefined) {
+        void Promise.resolve(onReportOverset(merged))
+          .then((report) => {
+            setOversetReport(report);
+            setOversetDialogOpen(true);
+          })
+          .catch((err: unknown) => {
+            logger.error('Failed to compute overset report', err);
+          });
+      }
+      return null;
+    },
+    [flushPendingMutations, onMergeOutput, onReportOverset],
+  );
 
   React.useEffect(() => {
     documentDataRef.current = pageData;
@@ -3774,6 +3809,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 onInsertTextVariable={(kind) => { editManagerRef.current?.insertTextVariable(kind); }}
                 isTextEditing={toolbarMode === 'text-edit'}
                 onOpenTocDialog={() => setTocDialogOpen(true)}
+                onSelectDataSource={onSelectDataSource}
                 onOpenMergeDialog={() => setMergeDialogOpen(true)}
                 onOpenPlacementOptions={() => setPlacementDialogOpen(true)}
                 onUpdateToc={() => { editManagerRef.current?.updateToc(); }}

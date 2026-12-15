@@ -20,6 +20,13 @@ export type OversetReportDialogProps = {
  *
  * `detectOversetText`(엔진) 결과를 표시한다. 호스트가 폰트·색상 리소스를 주입해
  * 실제 조판 후 `TextFrameEngine.overflow`를 집계한 `OversetTextReport`를 전달한다.
+ *
+ * @param props - 다이얼로그 열림 상태와 리포트
+ * @param props.open - 열림 여부
+ * @param props.onOpenChange - 열림 상태 변경 핸들러
+ * @param props.report - 엔진 오버셋 리포트. `null`이면 빈 상태로 표시한다
+ * @returns 오버셋 리포트 다이얼로그
+ * @throws 없음
  */
 export const OversetReportDialog: React.FC<OversetReportDialogProps> = ({ open, onOpenChange, report }) => {
   const frames = report?.frames ?? [];

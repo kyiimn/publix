@@ -90,7 +90,7 @@ export const resolveFeatures = (features?: LayoutEditorFeatures): Required<Layou
 | `footnotes` | 각주·미주 삽입/옵션 다이얼로그·변환·`footnote.*`/`endnote.*` op | `features.footnotes === false`이면 다이얼로그·리본 진입점 비노출 |
 | `index` | 색인 패널(`IndexPane`)·마커/생성 다이얼로그·`index.*` op | `features.index === false`이면 사이드바 '색인' 패널·다이얼로그 비노출 |
 | `crossReferences` | 상호 참조 패널(`CrossReferencesPane`)·삽입/형식 다이얼로그·`xref.*` op | `features.crossReferences === false`이면 사이드바 '상호 참조' 패널·다이얼로그 비노출 |
-| `dataMerge` | 데이터 병합 리본 진입점(예정) | 기본 OFF, DTP 프로파일 ON. 현재는 플래그만 제공하며 리본·다이얼로그는 연결하지 않는다 |
+| `dataMerge` | '데이터 병합' 리본 탭(`DataMergeRibbonGroup`)·`MergeDialog`·`PlacementOptionsDialog`·`OversetReportDialog` | `features.dataMerge === false`이면 '데이터 병합' 리본 탭·리본 그룹·다이얼로그 전부 비노출. 기본 OFF, DTP 프로파일 ON |
 | `findReplace` | `Ctrl/Cmd+F` 단축키·홈 리본 '찾기/바꾸기' 버튼·다이얼로그 | `features.findReplace === false`(또는 뷰어 모드)이면 단축키·리본 진입점·다이얼로그 전부 비노출. 게이팅은 `findReplaceEnabled = resolveFeatures().findReplace && !isViewer` 단일 조건으로 묶여 단축키(`onOpenFindReplace`)·리본(`onFindReplace`)·다이얼로그 렌더가 함께 꺼진다 |
 | `tableAutoGrowAndSplit` | 표 리본의 자동 확장(`At Least`)·최소/최대 높이·반복 머리글/바닥글·유지/분할시작·표 자동 분할 버튼 + 새 표 생성 기본값(`resolveEditState` → `insertMode.tableHeightMode`) | `features.tableAutoGrowAndSplit === false`이면 표 리본의 DTP 자동 확장·분할 컨트롤만 비노출(생성 기본값도 고정 유지). `true`면 새 표 생성 시 모든 행이 `heightMode: 'at-least'` 기본(인디자인 "최소/At Least" 기본값과 동일). 행 삽입(에이전트 세션 `row.insert` 포함)은 삽입 지점 인접 템플릿 행의 `heightMode`·`maxHeight`를 상속해 표가 균일하게 유지된다 — 엔진 UI 경로(`TableStructureEditor._cloneRow`)와 동일하며 상속은 플래그와 무관. 엔진(`heightMode`, `tableStories`) 데이터 해석은 항상 유지되므로 기록된 `at-least` 행은 플래그와 무관하게 확장한다 |
 
@@ -117,6 +117,7 @@ export const resolveFeatures = (features?: LayoutEditorFeatures): Required<Layou
 ## 6. 적용 현황
 
 - 패키지 기본값: **데이터 병합 OFF** — 기존 피처의 기본값은 그대로 유지.
+- `apps/cts/layout` 지면 편집기는 `dataMerge: true`를 명시적으로 켠다(호스트 계약 — [`HOST_INTEGRATION.md`](./HOST_INTEGRATION.md) §12).
 - **`layout-ui`에 `NEWSPAPER_PROFILE`을 실제 전달하는 것은 제품 동작 변경**이므로 별도 사용자 승인 후 적용한다 (적용 시 신문 화면에서 면 관리·걸침 진입점 비노출 수동 확인 필요).
 - 추후 DTP 앱은 `features={DTP_PROFILE}`(또는 부분 지정)을 전달한다.
 
@@ -126,3 +127,7 @@ export const resolveFeatures = (features?: LayoutEditorFeatures): Required<Layou
 | --- | --- |
 | `src/components/features/features.test.ts` | `resolveFeatures()` 기본값 · 부분 지정 오버라이드 · 프로파일 2종 |
 | `src/components/features/features-context.test.tsx` | Provider 공급 값 전달 · Provider 밖 소비 시 `DEFAULT_FEATURES` 반환 |
+| `src/components/ribbon/data-merge-ribbon-group.test.tsx` | `dataMerge` OFF 시 리본 그룹 미렌더 · 필드 삽입 게이트(`isTextEditing`·`noteFocused`) · `@` 이미지 필드·빈 필드명 제외 · 로컬 CSV 로드·수동 구분자·읽기 실패 · 레코드 내비게이션·번호 클램프 · 호스트 `onSelectDataSource` |
+| `src/components/data-merge/data-merge-context.test.tsx` | 미리보기 주입·해제 · 인덱스 클램프(NaN 포함) · `EditManager` 교체 시 재주입 |
+| `src/components/data-merge/data-merge-dialogs.test.tsx` | 병합 범위(전체/단일/범위, 뒤집힌 범위 교환) · 병합 실패 메시지 표시 · 배치 옵션 확정(빈 입력·`tileColumns` 자동) · 오버셋 리포트 표시 |
+| `src/components/data-merge-editor-integration.test.tsx` | 실제 `LayoutEditor`: CSV 로드 → 미리보기 치환·복원 → 병합 제출 → 호스트 `onMergeOutput`·`onReportOverset` 전달, 템플릿 보존 |

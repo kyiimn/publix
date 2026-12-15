@@ -17,6 +17,9 @@
 | 패턴 저장 | `onSavePattern` prop | 패턴 저장 UI 사용 시 |
 | 플레이스건 조회 | `resolvePlaceGunItem` prop | `placeGun.place` op 사용 시 |
 | WS URL | `layoutSessionResolveWsUrl` prop | MCP 레이아웃 세션 사용 시 |
+| 데이터 병합 출력 | `onMergeOutput` prop | `features.dataMerge` 사용 시 (§12) |
+| 오버셋 리포트 | `onReportOverset` prop (호스트 폰트·색상으로 `detectOversetText` 실행) | 병합 후 오버셋 리포트 사용 시 (§12) |
+| 서버 데이터 소스 | `onSelectDataSource` prop | 로컬 CSV 대신 서버 소스를 쓸 때 (§12) |
 | 지면 컨텍스트 | `<PageInfoProvider>` (호스트 소유 모듈) | desk 패널 사용 시 |
 | WebMCP 제어/확장 | `webMcpEnabled` · `webMcpExtraTools` props | 호스트 도메인 WebMCP 툴 추가 시 |
 
@@ -147,3 +150,13 @@ grep -rn "process.env" apps/cts/layout/src packages/layout-editor/src
 - **호스트(`apps/cts/layout`)**: `routes/editor/{-$uid}.tsx`의 `injectHostStyleResources(pageData)`가 `seedStyleResourcesIfMissing`으로 문서 열기 시 1회 조건부 시드를 수행하고, 결과를 `ColorRegistry.getInstance().init()`로 동기화한다. 개판(`handleCopyToEdition`) 경로도 동일하게 시드한다.
 - **자동 재주입 제거**: 기존 `window focus` / `document visibilitychange` 기반의 어드민 값 자동 재주입(`reloadStyleResources`)은 제거되었다. 편집 세션 중 어드민 값을 가져오는 유일한 경로는 인앱 다이얼로그의 명시적 버튼(색상 `초기화` / 스타일 `어드민 기본값 불러오기`)이다.
 - **피처 게이팅**: 호스트는 `features={{ styleAndColorEditing: import.meta.env.DEV }}`를 전달해 운영 빌드에서는 인앱 스타일/색상 편집 UI를 비노출하고, 개발/테스트에서 활성화한다.
+
+## 12. 데이터 병합 — `onMergeOutput` · `onReportOverset` · `onSelectDataSource`
+
+데이터 병합은 `features.dataMerge`로 켠다(기본 OFF — [`FEATURES.md`](./FEATURES.md)). 리본 '데이터 병합' 탭, 세션 상태(`DataMergeProvider`), CSV 파서(`parseCsv`), 병합·배치·오버셋 다이얼로그는 패키지가 소유하고 호스트는 **출력 저장과 리소스**만 주입한다. 필드 삽입·미리보기·병합은 모두 엔진 API(`EditManager.insertDataField`·`setDataRecordContext`, `mergeDocumentData`, `detectOversetText`)를 호출한다.
+
+- **`LayoutEditorProps.onMergeOutput?: (merged: DocumentData, meta: { recordCount: number }) => void`** — 병합 다이얼로그 제출 시 패키지가 `mergeDocumentData(현재 문서, 선택 레코드, 옵션)`으로 만든 병합 문서를 전달한다. 새 지면 저장·현재 문서 교체·내보내기 중 무엇을 할지는 호스트 정책이다(InDesign "새 문서 생성" 대응). 미주입 시 병합 결과는 버려지고 경고 로그를 남긴다.
+- **`LayoutEditorProps.onReportOverset?: (merged: DocumentData) => OversetTextReport | Promise<OversetTextReport>`** — 호스트가 폰트·색상 리소스로 엔진 `detectOversetText(doc, fontLoader, colorRegistry)`를 실행한 리포트를 반환한다. 미주입 시 병합 다이얼로그의 오버셋 체크가 비노출된다. 신문 호스트의 구현은 `apps/cts/layout/src/lib/layout-loader.ts`의 `computeOversetReport`다.
+- **`LayoutEditorProps.onSelectDataSource?: () => Promise<DataMergeSource | null | undefined>`** — 로컬 CSV 파일 피커(`File.text()` + 패키지 `parseCsv`)를 대체해 서버·DB 데이터 소스를 제공한다. `null`/`undefined` 반환은 선택 취소다. 호스트는 패키지가 내보내는 `parseCsv`·`DataMergeSource`를 재사용해 같은 형식으로 넘긴다.
+- 데이터 소스(CSV 원문·전체 레코드)는 어디에도 영속되지 않는다(세션 전용). 문서에는 필드명(`dataFieldName`)만 남으므로, 문서를 다시 열어 데이터 소스를 다시 선택하면 미리보기가 복원된다.
+- 병합 실패(예: 타일 모드에 다중 페이지 템플릿)는 패키지가 엔진 오류 메시지를 병합 다이얼로그에 인라인으로 보여 주고 다이얼로그를 열어 둔다.
