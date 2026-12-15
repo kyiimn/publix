@@ -472,3 +472,39 @@ export const mergeDocumentData = (
 4. **스레드(stories) 포함 템플릿 병합 및 오버셋 리포트 (범위 외)**: 병합 출력의 스레드 id 재매핑·분리, 병합 후 오버셋 텍스트(Overset Text) 경고 리포트는 v1 범위에서 제외하고 문서화한다.
 5. **타일링(`recordsPerPage: number`) (의존성·고위험)**: WU-DM-8은 `DTP_INDESIGN_GAP_ANALYSIS.md` §4.2의 "일반 페이지 복제·문서 템플릿 체계"와 기하 레이아웃 의존성이 있어 별도 계획이 필요하다. `recordsPerPage: 'single'` 완성 후 재평가한다.
 6. **패키지 변경 승인**: `packages/layout-element/`는 다수 앱이 공유하는 핵심 엔진이므로, 착수 전 사용자 승인이 필요하다(`AGENTS.md` "Require approval for `packages/layout-element/`").
+
+---
+
+## 5. 구현 검증 및 수정 로그 (Verification & Fix Log)
+
+> **검증 일자:** 2026-12-15
+> **검증 주체:** `verification-specialist` (3차에 걸친 코드·아키텍처·회귀 전수 검증)
+
+### 5.1 1차 검증 발견 및 수정 내역
+
+| 등급 | 대상 파일 | 발견 내용 | 수정 내역 |
+|---|---|---|---|
+| Critical | `src/engine/data-merge.ts` (`removeBlankLines`) | `origBlocks`/`subBlocks` 별도 분할 후 단일 인덱스 순회로 다중 줄 `dataField` 값(`\n` 포함) 시 인덱스 불일치·후행 블록 탈락 발생. `kept.length > 0` 조건으로 선행 의도적 빈 줄(`['\n', 'Hello']`) 유실. | 비-`dataField` 항목의 `\n`만 블록 경계로 삼아 원본/치환본을 동기 순회하는 `buildMergeBlocks` 도입, `keptBlockCount > 0` 기반 개행 결합, 빈 런 필터링 및 `verify:engine-dom-free` 준수(`.runs`) 적용. |
+| Critical | `src/engine/data-merge.ts` (`mergeDocumentData`) | 복제 페이지에 `sourcePage.pageNumber` 잔존(`auto` 규칙 위배), `sourcePage.guides` 얕은 복사로 `guide.id` 중복, `lockups`·`frame.lockupId`·`stories`·`tableStories` 댕글링 참조 잔존. | `pageNumber`·`stories` 제거, `guides` 항목별 `genUUID()` 재발급, `template.lockups`/`stories`/`tableStories` 및 `stripLockupIdsFromFrame`으로 프레임 트리 `lockupId` 정리. |
+| Major | 테스트 파일 누락 | 계획서 §3.3 명시 테스트 파일 3건(`data-merge.type.test.ts`, `master-resolver.test.ts`, `document-engine.test.ts`) 미생성 및 `data-merge.test.ts` 경계 케이스(마스터 뷰 제외, 미리보기 ON→OFF, 중첩 프레임/테이블 셀, 스타일 보존, byte-identity) 누락. | 누락된 3개 테스트 파일 신규 작성 및 `data-merge.test.ts` 확장. |
+| Minor | `src/engine/text-frame-engine.ts` | `_contents` 런 빌더에서 `dataFieldName` 복사 누락. | `curRun` 조립 시 `dataFieldName` 포함 추가. |
+| Minor | `src/engine/endnote-sync.ts` | `areInlineItemsEqual`에서 `dataFieldName` 비교 누락. | `itemA.dataFieldName !== itemB.dataFieldName` 비교 추가. |
+| Minor | `src/edit/edit-manager.ts` | `_insertInlineTokenInDocument` `tokenFields` 타입이 수동 `Pick`으로 `dataFieldName` 누락. | `Partial<AtomicInlineTokenFields & Pick<TextInlineData, "characterStyleName">>`로 통합. |
+| Minor | `src/engine/data-merge.ts` | `resolveFrameTreeContent`에서 `content === undefined`일 때 `undefined` 직접 대입, `dataRecordsEqual`의 `a === b` fast-path 누락. | `content === undefined` 조기 반환 가드 및 `if (a === b) return true;` 추가. |
+| Nitpick | `src/engine/master-resolver.ts` | `'«'` / `'»'` 매직 문자열 직접 사용. | `DATA_FIELD_PLACEHOLDER_OPEN` / `DATA_FIELD_PLACEHOLDER_CLOSE` 상수 추출. |
+
+### 5.2 2차·3차 검증 발견 및 수정 내역
+
+| 등급 | 대상 파일 | 발견 내용 | 수정 내역 |
+|---|---|---|---|
+| Major | `src/engine/data-merge.ts` (`resolveFrameTreeContent`) | `removeBlankLines`로 빈 필드 문단 제거 또는 다중 줄 `dataField` 값(`\n` 포함) 확장 시 `TextFrameData.paragraphs` 배열 인덱스가 어긋나 후속 문단 스타일이 밀리는 결함 발견. | `remapParagraphBlocks` 헬퍼를 추가해 삭제된 블록의 스타일은 제거하고 다중 줄 분할 블록에는 원래 `paragraphs[i]`를 확장 적용한 뒤 `normalizeParagraphBlocks`로 정규화(`omit-when-empty`). `data-merge.test.ts`에 검증 테스트 추가. |
+| Clean | 3차 최종 감사 | `buildMergeBlocks`·`remapParagraphBlocks`·`TextData`·후행 개행 등 경계 조건 재감사 결과 **Critical / Major / Minor 0건**. | — |
+
+### 5.3 최종 검증 상태
+
+- `packages/layout-element`:
+  - `pnpm tsc --noEmit`: **PASS** (0 errors)
+  - `pnpm run verify:engine-dom-free`: **PASS** (엔진 계층 DOM 참조 0건)
+  - `pnpm vitest run`: **PASS** (101개 파일, 1,096개 테스트 전체 통과)
+- `apps/pdf-gen`:
+  - `packages/layout-element`의 `dist/` (`exports["./engine"]`) 갱신(`pnpm build`, 사용자 승인 필요) 후 `pnpm tsc --noEmit` 실행 필요 (현재 보류).
