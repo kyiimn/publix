@@ -9,6 +9,7 @@
 export * from './ribbon-group';
 export * from './ribbon-tabs';
 export * from './ribbon-button';
+export * from './ribbon-label-button';
 export * from './ribbon-input';
 export * from './ribbon-number-input';
 export * from './ribbon-radio-group';
