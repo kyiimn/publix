@@ -1,7 +1,7 @@
 # 긴 문서 출판 기능 구현 계획 (그린필드 에이전트 실행용 상세 설계서)
 
 > **작성일:** 2026-12-07  
-> **대상 기능:** 자동 목차(TOC) · 색인(Index)  
+> **대상 기능:** 자동 목차(TOC)  
 > **대상 패키지:** `packages/layout-element`, `packages/layout-editor`, `packages/dto`, `packages/imaging`, `packages/ui`, `apps/pdf-gen`  
 > **기준 문서:** [`DTP_INDESIGN_GAP_ANALYSIS.md`](./DTP_INDESIGN_GAP_ANALYSIS.md) §5.1 · [`RULES.md`](../RULES.md) · [`AGENTS.md`](../AGENTS.md)  
 > **최우선 원칙:** 모든 동작·옵션·예외·경계 사례는 **Adobe InDesign 표준**을 최우선 기준으로 따른다. 구현 중 의문점이 발생하면 임의로 추측하거나 축약하지 말고 반드시 InDesign의 실제 동작을 기준으로 결정한다.
@@ -18,13 +18,13 @@
 2. **최소 수정 덮어쓰기(Patch-over / Workaround) 금지**:
    - 기존 코드의 구조적 한계를 피하기 위해 임시 플래그, 예외 분기, 하드코딩을 덧붙여 덮어쓰지 않는다. 책임이 맞지 않으면 기존 코드를 정직하게 리팩터링한 뒤 기능을 얹는다.
 3. **중복 구현 금지 (기존 유틸리티 재사용 필수)**:
-   - 번호 변환(로마/알파벳): `packages/layout-element/src/engine/list-numbering.ts`의 `ROMAN_PAIRS`, `toBijectiveAlpha` 로직을 공통 모듈(`number-formatting.ts`)로 추출해 재사용한다.
+   - 번호 변환(로마/알파벳): `packages/layout-element/src/engine/list-numbering.ts`의 `ROMAN_PAIRS`, `toBijectiveAlpha` 로직을 재사용한다.
    - 인라인 런 조작: `packages/layout-element/src/edit/run-map.ts`의 `inlineToPlain`, `plainToInline`, `runMapFromContent`, `mergeAdjacentSameStyle`을 그대로 사용한다.
    - 스타일 해석: `packages/layout-element/src/engine/style-resolver.ts`를 사용한다.
    - 오버랩 판정: `packages/layout-element/src/engine/paragraph-overlap.ts`의 `computeFreeRegions`를 사용한다.
    - 페이지 번호/섹션 해석: `resolvePageEffectiveNumbers()`, `resolvePageEffectiveSections()` (`page-engine.ts` / `master-resolver.ts`)를 사용한다.
 4. **리팩터링 수칙**:
-   - `text-frame-engine.ts`나 `edit-manager.ts`에 거대한 로직을 직접 추가하지 않는다. 순수 계산/레이아웃 로직은 반드시 독립 모듈(`toc-engine.ts`, `index-engine.ts`, `document-cleanup.ts`)로 분리하고 클래스는 위임만 수행한다.
+   - `text-frame-engine.ts`나 `edit-manager.ts`에 거대한 로직을 직접 추가하지 않는다. 순수 계산/레이아웃 로직은 반드시 독립 모듈(`toc-engine.ts`)로 분리하고 클래스는 위임만 수행한다.
 5. **엔진-우선 & DOM–Node(`apps/pdf-gen`) 100% 패리티**:
    - 브라우저 DOM/Canvas 측정에 의존하는 로직을 금지한다. 모든 좌표·줄바꿈·마커 해석은 `packages/layout-element/src/engine/`(DOM-free)에서 계산하고 `apps/pdf-gen`이 동일 `PrintPostData`를 소비한다.
 
@@ -41,100 +41,21 @@
 ### 0.3 Undo / Redo · 오버랩 · PDF-Gen 불변식
 1. **Undo / Redo 단일 스냅샷 배선**:
    - `packages/layout-editor/src/hooks/use-editor-history.ts`의 `EditorSnapshot`은 `pageData: DocumentData` 전체를 저장하고 `pageDataEqual()`로 변경을 감지한다.
-   - 따라서 모든 영속 데이터(목차 스타일·인스턴스, 색인 토픽·마커·옵션)는 React 로컬 `useState`가 아니라 **`DocumentData` 내부**에 저장해야 한다.
-   - 복합 작업(예: 본문 마커 삭제 + 고아 엔트리 제거, 목차/색인 생성·갱신)은 **반드시 1회의 `EditManager` 커밋 = 1회의 Undo 스냅샷**으로 원자적 실행한다.
+   - 따라서 모든 영속 데이터(목차 스타일·인스턴스)는 React 로컬 `useState`가 아니라 **`DocumentData` 내부**에 저장해야 한다.
+   - 복합 작업(예: 목차 생성·갱신)은 **반드시 1회의 `EditManager` 커밋 = 1회의 Undo 스냅샷**으로 원자적 실행한다.
 2. **오버랩(텍스트 회피) 정합성**:
-   - 목차·색인 프레임은 표준 `TextFrameData`/`StoryData`를 사용하므로 기존 오버랩·스레딩·마스터 규칙을 그대로 따른다.
+   - 목차 프레임은 표준 `TextFrameData`/`StoryData`를 사용하므로 기존 오버랩·스레딩·마스터 규칙을 그대로 따른다.
 
 ---
 
-## 1. Phase 0 — 공통 기반 인프라 (선행 필수)
-
-> **목표:** 2대 기능이 공유하는 인라인 원자 토큰(`RunMap`), 0폭 센티넬, 원자적 고아 정리, 피처 게이팅을 한 번에 정직하게 구축한다.
-
-### WU-0.1: 공통 숫자 포맷터 추출 (`number-formatting.ts`)
-- **목적:** `list-numbering.ts`에 있는 로마 숫자·알파벳 변환 로직을 중복 구현 없이 공통 모듈로 추출해 재사용한다.
-- **파일:**
-  - [NEW] `packages/layout-element/src/engine/number-formatting.ts`
-  - [MODIFY] `packages/layout-element/src/engine/list-numbering.ts`
-  - [MODIFY] `packages/layout-element/src/engine/index.ts`
-- **구현 상세:**
-  - `toRoman(n: number, upper: boolean): string`
-  - `toBijectiveAlpha(n: number, upper: boolean): string`
-  - `toKoreanHangul(n: number): string` (`가, 나, 다, ..., 하, 거, 너, ...` — InDesign 한글 자모/음절 순환 표준)
-- **검증:** `packages/layout-element/src/engine/number-formatting.test.ts` (`n = 1, 6, 7, 13, 27, 1999` 등 경계값 검증) + 기존 `list-numbering.test.ts` 통과.
-
-### WU-0.2: `TextInlineData` & `RunMap` 통합 인라인 마커/필드 확장
-- **목적:** 본문 텍스트 흐름 내에 색인마커를 원자적 런으로 삽입·편집·직렬화한다.
-- **파일:**
-  - [MODIFY] `packages/layout-element/src/constants/defaults.ts`
-  - [MODIFY] `packages/layout-element/src/types/layout/text/text-inline.type.ts`
-  - [MODIFY] `packages/layout-element/src/edit/run-map.ts`
-  - [MODIFY] `packages/layout-element/src/engine/text-frame-engine.ts`
-  - [MODIFY] `packages/layout-element/src/engine/paragraph-print.ts`
-  - [MODIFY] `packages/layout-element/src/edit/find-replace.ts`
-- **타입 정의 (`text-inline.type.ts`):**
-  ```typescript
-  export type TextInlineData = {
-    content: string;
-    characterStyleName?: string;
-    textInlineStyle?: TextInlineStyle;
-    variable?: TextVariableKind;
-    /** 색인 마커 ID 목록 (`DocumentData.indexMarkers[].id`). omit-when-empty */
-    indexMarkerIds?: string[];
-  };
-  ```
-- **구현 상세:**
-  1. `defaults.ts`에 `export const INLINE_MARKER_SENTINEL = '\uFFFC';` 추가.
-  2. `run-map.ts`:
-     - `RunEntry`에 위 1개 옵셔널 필드 추가.
-     - `isAtomicTokenRun(entry: RunEntry): boolean` 헬퍼 작성: `variable !== undefined || (indexMarkerIds !== undefined && indexMarkerIds.length > 0)`.
-     - `mergeAdjacentSameStyle()`: 양쪽 중 하나라도 `isAtomicTokenRun`이 `true`면 절대 병합하지 않는다.
-     - `plainToInline()` / `inlineToPlain()` / `runMapFromContent()`: 위 1개 필드를 무손실 왕복 직렬화(`omit-when-undefined` / `omit-when-empty`).
-     - `deleteRangeFromRunMap()` / `spliceRunMap()`: 삭제 범위 `[delStart, delEnd)`가 원자 토큰 `[entry.start, entry.end)`와 1글자라도 겹치면 해당 원자 토큰 전체를 삭제하고, 삭제된 `RunEntry[]` 목록을 반환하는 `spliceRunMapWithRemovedTokens()`를 추가한다.
-  3. **0폭 센티넬 처리 (`text-frame-engine.ts`, `paragraph-print.ts`)**:
-     - `indexMarkerIds`만 가진 런(`content === '\uFFFC'`)은 조판 시 `charWidth = 0 mm`로 처리하여 줄바꿈·자간·행간에 0의 영향만 준다.
-     - `paragraph-print.ts`: `\uFFFC` 문자는 `PrintPostDataChar`에 포함하지 않는다(비인쇄).
-     - `visibleGuide === true`일 때 DOM 캔버스 오버레이에서 색인 마커(`^`) 인디케이터를 `TextVariableRect`와 유사한 `markerRects`로 그린다.
-  4. **찾기/바꾸기 (`find-replace.ts`)**:
-     - `\uFFFC` 0폭 마커가 문자열 매칭을 방해하지 않도록 매칭 전 평문 매핑에서 0폭 마커 오프셋 테이블을 유지한다.
-- **검증:** `packages/layout-element/src/edit/run-map-tokens.test.ts` (병합 차단, 원자 삭제, `omit-when-*` 직렬화 byte-identity, `\uFFFC` 0폭 조판·PDF 비출력 검증).
-
-### WU-0.3: 고아 레지스트리 원자적 정리 및 Undo 배선 (`document-cleanup.ts`)
-- **목적:** 본문에서 마커/참조 토큰이 삭제(Backspace, Delete, Cut, 프레임 삭제, 페이지 삭제)될 때 `DocumentData`의 고아 엔트리를 같은 커밋에서 정리하고 Undo로 완벽 복원한다.
-- **파일:**
-  - [NEW] `packages/layout-element/src/engine/document-cleanup.ts`
-  - [MODIFY] `packages/layout-element/src/engine/index.ts`
-  - [MODIFY] `packages/layout-element/src/edit/text-edit-controller.ts`
-  - [MODIFY] `packages/layout-element/src/edit/edit-manager.ts`
-- **구현 상세:**
-  - `collectReferencedInlineIds(doc: DocumentData): { indexMarkerIds: Set<string> }`
-  - `pruneOrphanedLongDocEntries(doc: DocumentData): DocumentData`:
-    - `indexMarkers`: 본문에서 참조되지 않는 항목 제거.
-    - 모든 배열이 비면 `undefined`로 정리(`omit-when-empty`).
-  - `EditManager`는 텍스트 삭제/프레임 삭제/페이지 삭제 커밋 시 `pruneOrphanedLongDocEntries()`를 호출해 **1 커밋 = 1 Undo 스냅샷**에 포함시킨다.
-- **검증:** `packages/layout-element/src/engine/document-cleanup.test.ts`.
-
-### WU-0.4: 피처 게이팅 및 패널 레지스트리 (`@publix/layout-editor`)
-- **파일:**
-  - [MODIFY] `packages/layout-editor/src/components/features/features.ts`
-  - [MODIFY] `packages/layout-editor/src/components/panel/panel-registry.ts`
-- **구현 상세:**
-  - `LayoutEditorFeatures`에 `toc?: boolean`, `index?: boolean` 추가.
-  - `NEWSPAPER_PROFILE`: 2개 모두 `false`. `DTP_PROFILE` / `DEFAULT_FEATURES`: 2개 모두 `true`.
-  - `BUILTIN_PANELS`에 `'index'`(색인) 등록 추가(게이트 OFF 시 `EditorSidebar`에서 조건부 렌더링으로 제외).
-- **검증:** `features.test.ts`, `panel-registry.test.ts` 업데이트 및 통과.
-
----
-
-## 2. Phase 1 — 자동 목차 (TOC — Table of Contents)
+## 1. 자동 목차 (TOC — Table of Contents)
 
 ### WU-TOC-1: 데이터 모델 및 정규화
 - **파일:**
   - [NEW] `packages/layout-element/src/types/layout/toc.type.ts`
   - [MODIFY] `packages/layout-element/src/types/layout/index.ts`
   - [MODIFY] `packages/layout-element/src/types/layout/document.type.ts`
-  - [MODIFY] `packages/layout-element/src/types/layout/thread.type.ts` (`StoryData.role?: 'body' | 'toc' | 'index'`)
+  - [MODIFY] `packages/layout-element/src/types/layout/thread.type.ts` (`StoryData.role?: 'body' | 'toc'`)
 - **정확한 타입 정의:**
   ```typescript
   export type TocPageNumberPosition = 'after' | 'before' | 'none';
@@ -209,108 +130,7 @@
 
 ---
 
-## 3. Phase 2 — 색인 (Index)
-
-### WU-IDX-1: 데이터 모델 및 정렬기 (`index-collator.ts`)
-- **파일:**
-  - [NEW] `packages/layout-element/src/types/layout/index-entry.type.ts`
-  - [MODIFY] `packages/layout-element/src/types/layout/index.ts`
-  - [MODIFY] `packages/layout-element/src/types/layout/document.type.ts`
-  - [NEW] `packages/layout-element/src/engine/index-collator.ts`
-- **정확한 타입 정의:**
-  ```typescript
-  export type IndexPageRangeType =
-    | 'currentPage'
-    | 'toNextStyleChange'
-    | 'toNextUseOfStyle'
-    | 'toEndOfStory'
-    | 'toEndOfDocument'
-    | 'forNextParagraphs'
-    | 'forNextPages'
-    | 'suppressPageNumber';
-
-  export type IndexCrossRefType = 'see' | 'seeAlso' | 'seeHerein' | 'seeAlsoHerein';
-
-  export type IndexTopicCrossRef = {
-    type: IndexCrossRefType;
-    targetTopicId: string;
-  };
-
-  export type IndexTopicData = {
-    id: string;
-    /** 최대 4단계 계층 토픽 (Level 1은 필수) */
-    levels: [string, string?, string?, string?];
-    /** 각 레벨별 정렬 기준 문자열. 생략 시 levels[i] 사용 */
-    sortBy?: [string?, string?, string?, string?];
-    crossRefs?: IndexTopicCrossRef[];
-  };
-
-  export type IndexMarkerData = {
-    id: string;
-    topicId: string;
-    pageRangeType: IndexPageRangeType;
-    /** pageRangeType === 'toNextUseOfStyle'일 때 대상 문단 스타일 이름 */
-    pageRangeStyleName?: string;
-    /** pageRangeType === 'forNextParagraphs' | 'forNextPages'일 때 카운트 */
-    pageRangeCount?: number;
-    /** 페이지 번호 문자 스타일 오버라이드 */
-    numberStyleOverride?: string;
-  };
-
-  export type IndexGenerateOptions = {
-    title: string;
-    titleStyleName?: string;
-    format: 'nested' | 'run-in';
-    includeSectionHeadings: boolean;
-    includeEmptySections?: boolean;
-    sectionHeadingStyleName?: string;
-    levelStyleNames?: [string?, string?, string?, string?];
-    pageNumberStyleName?: string;
-    crossRefStyleName?: string;
-    crossRefTopicStyleName?: string;
-    separators?: {
-      followingTopic?: string;      // 기본 ', '
-      betweenPageNumbers?: string;  // 기본 ', '
-      betweenEntries?: string;      // 기본 '; ' (Run-in)
-      pageRange?: string;           // 기본 '–'
-      beforeCrossRef?: string;      // 기본 '. '
-      entryEnd?: string;            // 기본 ''
-    };
-  };
-  ```
-- **정렬기 (`index-collator.ts`):**
-  - 한글 초성 섹션(`ㄱ, ㄴ, ㄷ, ㄹ, ㅁ, ㅂ, ㅅ, ㅇ, ㅈ, ㅊ, ㅋ, ㅌ, ㅍ, ㅎ`), 영문 알파벳 섹션(`A..Z`), 기호/숫자 섹션(`기호` / `숫자`) 판별 및 `sortBy ?? levels[i]` 우선 비교기 구현.
-
-### WU-IDX-2: 색인 수집·페이지 범위 계산·생성 엔진 (`index-engine.ts`)
-- **파일:**
-  - [NEW] `packages/layout-element/src/engine/index-engine.ts`
-  - [MODIFY] `packages/layout-element/src/engine/index.ts`
-- **핵심 알고리즘:**
-  1. 모든 `indexMarkerIds`를 본문 순회하며 `(markerId, startPageIdx, frameId, storyId, blockIdx)` 수집.
-  2. `pageRangeType`에 따른 `endPageIdx` 산출:
-     - `currentPage`: `endPageIdx = startPageIdx`
-     - `toNextStyleChange`: 동일 스토리/프레임에서 `blockIdx + 1`부터 스캔해 유효 `styleName`이 달라지는 직전 문단의 마지막 페이지 인덱스.
-     - `toNextUseOfStyle`: `pageRangeStyleName`과 일치하는 다음 문단 직전까지의 페이지.
-     - `forNextParagraphs`: `blockIdx + pageRangeCount` 문단 끝 페이지.
-     - `forNextPages`: `Math.min(lastPageIdx, startPageIdx + pageRangeCount)`.
-     - `toEndOfStory` / `toEndOfDocument`: 스토리 끝 / 문서 끝 페이지.
-  3. **연속 페이지 병합 (`mergePageRanges`)**: 동일 토픽 내 페이지 번호 집합 `[10, 11, 12, 15, 16, 16]` → 중복 제거 후 연속 구간 병합 → `10–12, 15–16` (유효 번호 오름차순, `numberStyleOverride`가 다르면 스타일 보존).
-  4. `Nested`(계층별 독립 문단) vs `Run-in`(Level 1 문단 뒤에 `;`로 하위 레벨 연결) 조립.
-- **검증:** `packages/layout-element/src/engine/index-engine.test.ts` (8종 페이지 범위 유형, 연속 병합, `Nested`/`Run-in`, `See`/`See also`, `Suppress Page Number`).
-
-### WU-IDX-3: 색인 패널 · 다이얼로그 · Preflight · Agent Ops
-- **파일:**
-  - [MODIFY] `packages/layout-element/src/edit/edit-manager.ts` (`insertIndexMarker`, `updateIndexMarker`, `deleteIndexMarker`, `upsertIndexTopic`, `generateIndex`)
-  - [NEW] `packages/layout-editor/src/components/pane/index-pane.tsx` + `index.ts`
-  - [NEW] `packages/layout-editor/src/components/dialog/index-reference-dialog.tsx`
-  - [NEW] `packages/layout-editor/src/components/dialog/index-generate-dialog.tsx`
-  - [NEW] `packages/layout-editor/src/lib/preflight/rules/index-out-of-date.rule.ts`
-  - [MODIFY] `packages/dto/src/agent/layout-op.schema.ts` + `tool-catalog.ts` (`index.addMarker`, `index.generate`)
-- **Undo/Redo 검증:** 마커 삽입/삭제/토픽 편집/색인 생성 모두 1 Undo 스냅샷.
-
----
-
-## 4. 단계별 완료 검증 체크리스트
+## 2. 단계별 완료 검증 체크리스트
 
 각 Phase 종료 시 그린필드 에이전트는 아래 명령을 **직접 실행**하고 모든 항목이 0 에러로 통과함을 확인한 뒤 다음 Phase로 넘어간다.
 
@@ -324,4 +144,4 @@
 3. **단위·통합 테스트**:
    - 각 WU에 명시된 신규 테스트 파일 전부 존재 및 `pnpm vitest run {path}` PASS
    - 기존 전체 테스트 `pnpm vitest run` 회귀 0건 확인.
-4. **Byte-Identity 검증**: 2대 기능을 전혀 사용하지 않은 기존 CTS 문서 fixture의 `JSON.stringify(normalizeDocumentData(doc))` 및 `extractPostData` 결과가 변경 전과 1바이트도 다르지 않음을 테스트로 고정.
+4. **Byte-Identity 검증**: 목차 기능을 전혀 사용하지 않은 기존 CTS 문서 fixture의 `JSON.stringify(normalizeDocumentData(doc))` 및 `extractPostData` 결과가 변경 전과 1바이트도 다르지 않음을 테스트로 고정.

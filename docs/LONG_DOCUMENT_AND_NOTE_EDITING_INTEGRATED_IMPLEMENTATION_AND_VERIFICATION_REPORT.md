@@ -1,7 +1,7 @@
 # 장문 문서 출판 기능 통합 구현 계획 및 완료·검증 보고서
 
 > **문서 성격:** 구현 계획 + 완료/검증 보고 통합본
-> **통합 작성일:** 2026-12-12 (Asia/Seoul) · 각주/미주·상호참조 정리 반영 2026-12-14
+> **통합 작성일:** 2026-12-12 (Asia/Seoul) · 각주/미주·상호참조·색인 정리 반영 2026-12-15
 > **원본 문서:** 2개
 > **구현 순서:** Part I → Part II
 > **대상 패키지:** `packages/layout-element`, `packages/layout-editor`, `packages/dto`, `packages/imaging`, `packages/ui`, `apps/pdf-gen`, `apps/cts/layout`
@@ -11,14 +11,14 @@
 
 ## 0. 통합 문서 개요
 
-### 0.1 정리 내역 (2026-12-14)
+### 0.1 정리 내역 (2026-12-15)
 
-각주/미주(Footnotes/Endnotes)와 상호 참조(Cross-Reference) 기능은 구현·검증이 완료되어 안정화되었다. 이에 따라 두 기능의 전용 구현 계획 문서와 본 보고서의 해당 Part를 제거했다. 남은 범위는 **자동 목차(TOC)·색인(Index)** 로, 아직 실증(검증)이 필요한 기능이다.
+각주/미주(Footnotes/Endnotes)·상호 참조(Cross-Reference)·색인(Index) 기능은 구현·검증이 완료되어 안정화되었다. 이에 따라 세 기능의 전용 구현 계획 문서와 본 보고서의 해당 Part를 제거했다. 남은 범위는 **자동 목차(TOC)** 로, 아직 실증(검증)이 필요한 기능이다.
 
 | 구간 | 내용 |
 |---|---|
-| Part I | 장문 기반 기능(목차·색인) 구현 계획 — 각주/미주·상호참조 Phase 제거 |
-| Part II | 장문 op의 에이전트 보상 역연산 구현 계획 — 각주/미주·상호참조 역연산 제거 |
+| Part I | 장문 기반 기능(목차) 구현 계획 — 각주/미주·상호참조·색인 Phase 제거 |
+| Part II | 장문 op의 에이전트 보상 역연산 구현 계획 — 각주/미주·상호참조·색인 역연산 제거 |
 
 ### 0.2 원문 보존 원칙
 
@@ -30,13 +30,13 @@
 ## Part I. 장문 문서 기반 기능 구현 계획
 
 > **원본:** `docs/LONG_DOCUMENT_FEATURES_IMPLEMENTATION_PLAN.md` (2026-12-07)
-> **성격:** 자동 목차(TOC)·색인(Index) 기반 구현 계획. 각주/미주·상호참조 Phase는 안정화에 따라 제거되었다.
-> **원문 보존:** 아래는 원문에서 각주/미주·상호참조 내용을 제거한 나머지 전체다.
+> **성격:** 자동 목차(TOC) 기반 구현 계획. 각주/미주·상호참조·색인 Phase는 안정화에 따라 제거되었다.
+> **원문 보존:** 아래는 원문에서 각주/미주·상호참조·색인 내용을 제거한 나머지 전체다.
 
 # 긴 문서 출판 기능 구현 계획 (그린필드 에이전트 실행용 상세 설계서)
 
 > **작성일:** 2026-12-07  
-> **대상 기능:** 자동 목차(TOC) · 색인(Index)  
+> **대상 기능:** 자동 목차(TOC)  
 > **대상 패키지:** `packages/layout-element`, `packages/layout-editor`, `packages/dto`, `packages/imaging`, `packages/ui`, `apps/pdf-gen`  
 > **기준 문서:** [`DTP_INDESIGN_GAP_ANALYSIS.md`](./DTP_INDESIGN_GAP_ANALYSIS.md) §5.1 · [`RULES.md`](../RULES.md) · [`AGENTS.md`](../AGENTS.md)  
 > **최우선 원칙:** 모든 동작·옵션·예외·경계 사례는 **Adobe InDesign 표준**을 최우선 기준으로 따른다. 구현 중 의문점이 발생하면 임의로 추측하거나 축약하지 말고 반드시 InDesign의 실제 동작을 기준으로 결정한다.
@@ -53,13 +53,13 @@
 2. **최소 수정 덮어쓰기(Patch-over / Workaround) 금지**:
    - 기존 코드의 구조적 한계를 피하기 위해 임시 플래그, 예외 분기, 하드코딩을 덧붙여 덮어쓰지 않는다. 책임이 맞지 않으면 기존 코드를 정직하게 리팩터링한 뒤 기능을 얹는다.
 3. **중복 구현 금지 (기존 유틸리티 재사용 필수)**:
-   - 번호 변환(로마/알파벳): `packages/layout-element/src/engine/list-numbering.ts`의 `ROMAN_PAIRS`, `toBijectiveAlpha` 로직을 공통 모듈(`number-formatting.ts`)로 추출해 재사용한다.
+   - 번호 변환(로마/알파벳): `packages/layout-element/src/engine/list-numbering.ts`의 `ROMAN_PAIRS`, `toBijectiveAlpha` 로직을 재사용한다.
    - 인라인 런 조작: `packages/layout-element/src/edit/run-map.ts`의 `inlineToPlain`, `plainToInline`, `runMapFromContent`, `mergeAdjacentSameStyle`을 그대로 사용한다.
    - 스타일 해석: `packages/layout-element/src/engine/style-resolver.ts`를 사용한다.
    - 오버랩 판정: `packages/layout-element/src/engine/paragraph-overlap.ts`의 `computeFreeRegions`를 사용한다.
    - 페이지 번호/섹션 해석: `resolvePageEffectiveNumbers()`, `resolvePageEffectiveSections()` (`page-engine.ts` / `master-resolver.ts`)를 사용한다.
 4. **리팩터링 수칙**:
-   - `text-frame-engine.ts`나 `edit-manager.ts`에 거대한 로직을 직접 추가하지 않는다. 순수 계산/레이아웃 로직은 반드시 독립 모듈(`toc-engine.ts`, `index-engine.ts`, `document-cleanup.ts`)로 분리하고 클래스는 위임만 수행한다.
+   - `text-frame-engine.ts`나 `edit-manager.ts`에 거대한 로직을 직접 추가하지 않는다. 순수 계산/레이아웃 로직은 반드시 독립 모듈(`toc-engine.ts`)로 분리하고 클래스는 위임만 수행한다.
 5. **엔진-우선 & DOM–Node(`apps/pdf-gen`) 100% 패리티**:
    - 브라우저 DOM/Canvas 측정에 의존하는 로직을 금지한다. 모든 좌표·줄바꿈·마커 해석은 `packages/layout-element/src/engine/`(DOM-free)에서 계산하고 `apps/pdf-gen`이 동일 `PrintPostData`를 소비한다.
 
@@ -76,100 +76,21 @@
 ### 0.3 Undo / Redo · 오버랩 · PDF-Gen 불변식
 1. **Undo / Redo 단일 스냅샷 배선**:
    - `packages/layout-editor/src/hooks/use-editor-history.ts`의 `EditorSnapshot`은 `pageData: DocumentData` 전체를 저장하고 `pageDataEqual()`로 변경을 감지한다.
-   - 따라서 모든 영속 데이터(목차 스타일·인스턴스, 색인 토픽·마커·옵션)는 React 로컬 `useState`가 아니라 **`DocumentData` 내부**에 저장해야 한다.
-   - 복합 작업(예: 본문 마커 삭제 + 고아 엔트리 제거, 목차/색인 생성·갱신)은 **반드시 1회의 `EditManager` 커밋 = 1회의 Undo 스냅샷**으로 원자적 실행한다.
+   - 따라서 모든 영속 데이터(목차 스타일·인스턴스)는 React 로컬 `useState`가 아니라 **`DocumentData` 내부**에 저장해야 한다.
+   - 복합 작업(예: 목차 생성·갱신)은 **반드시 1회의 `EditManager` 커밋 = 1회의 Undo 스냅샷**으로 원자적 실행한다.
 2. **오버랩(텍스트 회피) 정합성**:
-   - 목차·색인 프레임은 표준 `TextFrameData`/`StoryData`를 사용하므로 기존 오버랩·스레딩·마스터 규칙을 그대로 따른다.
+   - 목차 프레임은 표준 `TextFrameData`/`StoryData`를 사용하므로 기존 오버랩·스레딩·마스터 규칙을 그대로 따른다.
 
 ---
 
-## 1. Phase 0 — 공통 기반 인프라 (선행 필수)
-
-> **목표:** 2대 기능이 공유하는 인라인 원자 토큰(`RunMap`), 0폭 센티넬, 원자적 고아 정리, 피처 게이팅을 한 번에 정직하게 구축한다.
-
-### WU-0.1: 공통 숫자 포맷터 추출 (`number-formatting.ts`)
-- **목적:** `list-numbering.ts`에 있는 로마 숫자·알파벳 변환 로직을 중복 구현 없이 공통 모듈로 추출해 재사용한다.
-- **파일:**
-  - [NEW] `packages/layout-element/src/engine/number-formatting.ts`
-  - [MODIFY] `packages/layout-element/src/engine/list-numbering.ts`
-  - [MODIFY] `packages/layout-element/src/engine/index.ts`
-- **구현 상세:**
-  - `toRoman(n: number, upper: boolean): string`
-  - `toBijectiveAlpha(n: number, upper: boolean): string`
-  - `toKoreanHangul(n: number): string` (`가, 나, 다, ..., 하, 거, 너, ...` — InDesign 한글 자모/음절 순환 표준)
-- **검증:** `packages/layout-element/src/engine/number-formatting.test.ts` (`n = 1, 6, 7, 13, 27, 1999` 등 경계값 검증) + 기존 `list-numbering.test.ts` 통과.
-
-### WU-0.2: `TextInlineData` & `RunMap` 통합 인라인 마커/필드 확장
-- **목적:** 본문 텍스트 흐름 내에 색인마커를 원자적 런으로 삽입·편집·직렬화한다.
-- **파일:**
-  - [MODIFY] `packages/layout-element/src/constants/defaults.ts`
-  - [MODIFY] `packages/layout-element/src/types/layout/text/text-inline.type.ts`
-  - [MODIFY] `packages/layout-element/src/edit/run-map.ts`
-  - [MODIFY] `packages/layout-element/src/engine/text-frame-engine.ts`
-  - [MODIFY] `packages/layout-element/src/engine/paragraph-print.ts`
-  - [MODIFY] `packages/layout-element/src/edit/find-replace.ts`
-- **타입 정의 (`text-inline.type.ts`):**
-  ```typescript
-  export type TextInlineData = {
-    content: string;
-    characterStyleName?: string;
-    textInlineStyle?: TextInlineStyle;
-    variable?: TextVariableKind;
-    /** 색인 마커 ID 목록 (`DocumentData.indexMarkers[].id`). omit-when-empty */
-    indexMarkerIds?: string[];
-  };
-  ```
-- **구현 상세:**
-  1. `defaults.ts`에 `export const INLINE_MARKER_SENTINEL = '\uFFFC';` 추가.
-  2. `run-map.ts`:
-     - `RunEntry`에 위 1개 옵셔널 필드 추가.
-     - `isAtomicTokenRun(entry: RunEntry): boolean` 헬퍼 작성: `variable !== undefined || (indexMarkerIds !== undefined && indexMarkerIds.length > 0)`.
-     - `mergeAdjacentSameStyle()`: 양쪽 중 하나라도 `isAtomicTokenRun`이 `true`면 절대 병합하지 않는다.
-     - `plainToInline()` / `inlineToPlain()` / `runMapFromContent()`: 위 1개 필드를 무손실 왕복 직렬화(`omit-when-undefined` / `omit-when-empty`).
-     - `deleteRangeFromRunMap()` / `spliceRunMap()`: 삭제 범위 `[delStart, delEnd)`가 원자 토큰 `[entry.start, entry.end)`와 1글자라도 겹치면 해당 원자 토큰 전체를 삭제하고, 삭제된 `RunEntry[]` 목록을 반환하는 `spliceRunMapWithRemovedTokens()`를 추가한다.
-  3. **0폭 센티넬 처리 (`text-frame-engine.ts`, `paragraph-print.ts`)**:
-     - `indexMarkerIds`만 가진 런(`content === '\uFFFC'`)은 조판 시 `charWidth = 0 mm`로 처리하여 줄바꿈·자간·행간에 0의 영향만 준다.
-     - `paragraph-print.ts`: `\uFFFC` 문자는 `PrintPostDataChar`에 포함하지 않는다(비인쇄).
-     - `visibleGuide === true`일 때 DOM 캔버스 오버레이에서 색인 마커(`^`) 인디케이터를 `TextVariableRect`와 유사한 `markerRects`로 그린다.
-  4. **찾기/바꾸기 (`find-replace.ts`)**:
-     - `\uFFFC` 0폭 마커가 문자열 매칭을 방해하지 않도록 매칭 전 평문 매핑에서 0폭 마커 오프셋 테이블을 유지한다.
-- **검증:** `packages/layout-element/src/edit/run-map-tokens.test.ts` (병합 차단, 원자 삭제, `omit-when-*` 직렬화 byte-identity, `\uFFFC` 0폭 조판·PDF 비출력 검증).
-
-### WU-0.3: 고아 레지스트리 원자적 정리 및 Undo 배선 (`document-cleanup.ts`)
-- **목적:** 본문에서 마커/참조 토큰이 삭제(Backspace, Delete, Cut, 프레임 삭제, 페이지 삭제)될 때 `DocumentData`의 고아 엔트리를 같은 커밋에서 정리하고 Undo로 완벽 복원한다.
-- **파일:**
-  - [NEW] `packages/layout-element/src/engine/document-cleanup.ts`
-  - [MODIFY] `packages/layout-element/src/engine/index.ts`
-  - [MODIFY] `packages/layout-element/src/edit/text-edit-controller.ts`
-  - [MODIFY] `packages/layout-element/src/edit/edit-manager.ts`
-- **구현 상세:**
-  - `collectReferencedInlineIds(doc: DocumentData): { indexMarkerIds: Set<string> }`
-  - `pruneOrphanedLongDocEntries(doc: DocumentData): DocumentData`:
-    - `indexMarkers`: 본문에서 참조되지 않는 항목 제거.
-    - 모든 배열이 비면 `undefined`로 정리(`omit-when-empty`).
-  - `EditManager`는 텍스트 삭제/프레임 삭제/페이지 삭제 커밋 시 `pruneOrphanedLongDocEntries()`를 호출해 **1 커밋 = 1 Undo 스냅샷**에 포함시킨다.
-- **검증:** `packages/layout-element/src/engine/document-cleanup.test.ts`.
-
-### WU-0.4: 피처 게이팅 및 패널 레지스트리 (`@publix/layout-editor`)
-- **파일:**
-  - [MODIFY] `packages/layout-editor/src/components/features/features.ts`
-  - [MODIFY] `packages/layout-editor/src/components/panel/panel-registry.ts`
-- **구현 상세:**
-  - `LayoutEditorFeatures`에 `toc?: boolean`, `index?: boolean` 추가.
-  - `NEWSPAPER_PROFILE`: 2개 모두 `false`. `DTP_PROFILE` / `DEFAULT_FEATURES`: 2개 모두 `true`.
-  - `BUILTIN_PANELS`에 `'index'`(색인) 등록 추가(게이트 OFF 시 `EditorSidebar`에서 조건부 렌더링으로 제외).
-- **검증:** `features.test.ts`, `panel-registry.test.ts` 업데이트 및 통과.
-
----
-
-## 2. Phase 1 — 자동 목차 (TOC — Table of Contents)
+## 1. 자동 목차 (TOC — Table of Contents)
 
 ### WU-TOC-1: 데이터 모델 및 정규화
 - **파일:**
   - [NEW] `packages/layout-element/src/types/layout/toc.type.ts`
   - [MODIFY] `packages/layout-element/src/types/layout/index.ts`
   - [MODIFY] `packages/layout-element/src/types/layout/document.type.ts`
-  - [MODIFY] `packages/layout-element/src/types/layout/thread.type.ts` (`StoryData.role?: 'body' | 'toc' | 'index'`)
+  - [MODIFY] `packages/layout-element/src/types/layout/thread.type.ts` (`StoryData.role?: 'body' | 'toc'`)
 - **정확한 타입 정의:**
   ```typescript
   export type TocPageNumberPosition = 'after' | 'before' | 'none';
@@ -244,108 +165,7 @@
 
 ---
 
-## 3. Phase 2 — 색인 (Index)
-
-### WU-IDX-1: 데이터 모델 및 정렬기 (`index-collator.ts`)
-- **파일:**
-  - [NEW] `packages/layout-element/src/types/layout/index-entry.type.ts`
-  - [MODIFY] `packages/layout-element/src/types/layout/index.ts`
-  - [MODIFY] `packages/layout-element/src/types/layout/document.type.ts`
-  - [NEW] `packages/layout-element/src/engine/index-collator.ts`
-- **정확한 타입 정의:**
-  ```typescript
-  export type IndexPageRangeType =
-    | 'currentPage'
-    | 'toNextStyleChange'
-    | 'toNextUseOfStyle'
-    | 'toEndOfStory'
-    | 'toEndOfDocument'
-    | 'forNextParagraphs'
-    | 'forNextPages'
-    | 'suppressPageNumber';
-
-  export type IndexCrossRefType = 'see' | 'seeAlso' | 'seeHerein' | 'seeAlsoHerein';
-
-  export type IndexTopicCrossRef = {
-    type: IndexCrossRefType;
-    targetTopicId: string;
-  };
-
-  export type IndexTopicData = {
-    id: string;
-    /** 최대 4단계 계층 토픽 (Level 1은 필수) */
-    levels: [string, string?, string?, string?];
-    /** 각 레벨별 정렬 기준 문자열. 생략 시 levels[i] 사용 */
-    sortBy?: [string?, string?, string?, string?];
-    crossRefs?: IndexTopicCrossRef[];
-  };
-
-  export type IndexMarkerData = {
-    id: string;
-    topicId: string;
-    pageRangeType: IndexPageRangeType;
-    /** pageRangeType === 'toNextUseOfStyle'일 때 대상 문단 스타일 이름 */
-    pageRangeStyleName?: string;
-    /** pageRangeType === 'forNextParagraphs' | 'forNextPages'일 때 카운트 */
-    pageRangeCount?: number;
-    /** 페이지 번호 문자 스타일 오버라이드 */
-    numberStyleOverride?: string;
-  };
-
-  export type IndexGenerateOptions = {
-    title: string;
-    titleStyleName?: string;
-    format: 'nested' | 'run-in';
-    includeSectionHeadings: boolean;
-    includeEmptySections?: boolean;
-    sectionHeadingStyleName?: string;
-    levelStyleNames?: [string?, string?, string?, string?];
-    pageNumberStyleName?: string;
-    crossRefStyleName?: string;
-    crossRefTopicStyleName?: string;
-    separators?: {
-      followingTopic?: string;      // 기본 ', '
-      betweenPageNumbers?: string;  // 기본 ', '
-      betweenEntries?: string;      // 기본 '; ' (Run-in)
-      pageRange?: string;           // 기본 '–'
-      beforeCrossRef?: string;      // 기본 '. '
-      entryEnd?: string;            // 기본 ''
-    };
-  };
-  ```
-- **정렬기 (`index-collator.ts`):**
-  - 한글 초성 섹션(`ㄱ, ㄴ, ㄷ, ㄹ, ㅁ, ㅂ, ㅅ, ㅇ, ㅈ, ㅊ, ㅋ, ㅌ, ㅍ, ㅎ`), 영문 알파벳 섹션(`A..Z`), 기호/숫자 섹션(`기호` / `숫자`) 판별 및 `sortBy ?? levels[i]` 우선 비교기 구현.
-
-### WU-IDX-2: 색인 수집·페이지 범위 계산·생성 엔진 (`index-engine.ts`)
-- **파일:**
-  - [NEW] `packages/layout-element/src/engine/index-engine.ts`
-  - [MODIFY] `packages/layout-element/src/engine/index.ts`
-- **핵심 알고리즘:**
-  1. 모든 `indexMarkerIds`를 본문 순회하며 `(markerId, startPageIdx, frameId, storyId, blockIdx)` 수집.
-  2. `pageRangeType`에 따른 `endPageIdx` 산출:
-     - `currentPage`: `endPageIdx = startPageIdx`
-     - `toNextStyleChange`: 동일 스토리/프레임에서 `blockIdx + 1`부터 스캔해 유효 `styleName`이 달라지는 직전 문단의 마지막 페이지 인덱스.
-     - `toNextUseOfStyle`: `pageRangeStyleName`과 일치하는 다음 문단 직전까지의 페이지.
-     - `forNextParagraphs`: `blockIdx + pageRangeCount` 문단 끝 페이지.
-     - `forNextPages`: `Math.min(lastPageIdx, startPageIdx + pageRangeCount)`.
-     - `toEndOfStory` / `toEndOfDocument`: 스토리 끝 / 문서 끝 페이지.
-  3. **연속 페이지 병합 (`mergePageRanges`)**: 동일 토픽 내 페이지 번호 집합 `[10, 11, 12, 15, 16, 16]` → 중복 제거 후 연속 구간 병합 → `10–12, 15–16` (유효 번호 오름차순, `numberStyleOverride`가 다르면 스타일 보존).
-  4. `Nested`(계층별 독립 문단) vs `Run-in`(Level 1 문단 뒤에 `;`로 하위 레벨 연결) 조립.
-- **검증:** `packages/layout-element/src/engine/index-engine.test.ts` (8종 페이지 범위 유형, 연속 병합, `Nested`/`Run-in`, `See`/`See also`, `Suppress Page Number`).
-
-### WU-IDX-3: 색인 패널 · 다이얼로그 · Preflight · Agent Ops
-- **파일:**
-  - [MODIFY] `packages/layout-element/src/edit/edit-manager.ts` (`insertIndexMarker`, `updateIndexMarker`, `deleteIndexMarker`, `upsertIndexTopic`, `generateIndex`)
-  - [NEW] `packages/layout-editor/src/components/pane/index-pane.tsx` + `index.ts`
-  - [NEW] `packages/layout-editor/src/components/dialog/index-reference-dialog.tsx`
-  - [NEW] `packages/layout-editor/src/components/dialog/index-generate-dialog.tsx`
-  - [NEW] `packages/layout-editor/src/lib/preflight/rules/index-out-of-date.rule.ts`
-  - [MODIFY] `packages/dto/src/agent/layout-op.schema.ts` + `tool-catalog.ts` (`index.addMarker`, `index.generate`)
-- **Undo/Redo 검증:** 마커 삽입/삭제/토픽 편집/색인 생성 모두 1 Undo 스냅샷.
-
----
-
-## 4. 단계별 완료 검증 체크리스트
+## 2. 단계별 완료 검증 체크리스트
 
 각 Phase 종료 시 그린필드 에이전트는 아래 명령을 **직접 실행**하고 모든 항목이 0 에러로 통과함을 확인한 뒤 다음 Phase로 넘어간다.
 
@@ -359,20 +179,20 @@
 3. **단위·통합 테스트**:
    - 각 WU에 명시된 신규 테스트 파일 전부 존재 및 `pnpm vitest run {path}` PASS
    - 기존 전체 테스트 `pnpm vitest run` 회귀 0건 확인.
-4. **Byte-Identity 검증**: 2대 기능을 전혀 사용하지 않은 기존 CTS 문서 fixture의 `JSON.stringify(normalizeDocumentData(doc))` 및 `extractPostData` 결과가 변경 전과 1바이트도 다르지 않음을 테스트로 고정.
+4. **Byte-Identity 검증**: 목차 기능을 전혀 사용하지 않은 기존 CTS 문서 fixture의 `JSON.stringify(normalizeDocumentData(doc))` 및 `extractPostData` 결과가 변경 전과 1바이트도 다르지 않음을 테스트로 고정.
 
 ---
 
 ## Part II. 장문 기능 에이전트 보상 역연산(op) 구현 계획
 
 > **원본:** `docs/LONG_DOC_AGENT_INVERSE_OPS_IMPLEMENTATION_PLAN.md` (2026-12-08)
-> **성격:** 장문 op의 op 표현 가능 역연산 구현 계획. 각주/미주·상호참조 역연산은 안정화에 따라 제거되었다.
-> **원문 보존:** 아래는 원문에서 각주/미주·상호참조 내용을 제거한 나머지 전체다.
+> **성격:** 장문 op의 op 표현 가능 역연산 구현 계획. 각주/미주·상호참조·색인 역연산은 안정화에 따라 제거되었다.
+> **원문 보존:** 아래는 원문에서 각주/미주·상호참조·색인 내용을 제거한 나머지 전체다.
 
 # 장문 기능 에이전트 보상 역연산(op) 구현 계획 (그린필드 에이전트 실행용 상세 설계서)
 
 > **작성일:** 2026-12-08
-> **대상 기능:** 장문(목차/색인) op의 **op 표현 가능 역연산** — 에이전트가 `ApplyResult.inverseOps`를 그대로 배치 재제출하여 op 수준으로 되돌릴 수 있게 한다
+> **대상 기능:** 장문(목차) op의 **op 표현 가능 역연산** — 에이전트가 `ApplyResult.inverseOps`를 그대로 배치 재제출하여 op 수준으로 되돌릴 수 있게 한다
 > **대상 패키지:** `packages/layout-element`(EditManager), `packages/dto`(op 스키마·tool-catalog), `packages/layout-editor`(editor-commands·테스트)
 > **기준 문서:** [`LONG_DOCUMENT_FEATURES_IMPLEMENTATION_PLAN.md`](./LONG_DOCUMENT_FEATURES_IMPLEMENTATION_PLAN.md) · [`packages/dto/src/agent/layout-op.response.ts`](../packages/dto/src/agent/layout-op.response.ts) · [`RULES.md`](../RULES.md)
 > **상태:** 2026-12-08 검증 시 확인된 제3 한계(장문 명령 역연산 미표현)의 해소 계획
@@ -382,8 +202,8 @@
 ## 0. 구현 에이전트 필수 행동 수칙 (MANDATORY)
 
 1. **D-17 계약 불변**: `ApplyResult.inverseOps` 복원의 **정식 경로는 여전히 클라이언트 히스토리 롤백**이다. 이 계획은 역연산이 "기록 전용"에서 **실행 가능**이 되게 할 뿐, 스냅샷 undo(`use-editor-history.ts`, `historyId` 소유권 판정)를 대체하지 않는다. `layout-op.response.ts`의 `inverseOps` 주석을 "audit/trace only" → "executable compensation batch (agent may re-submit); client history rollback remains authoritative (D-17)"로 갱신한다.
-2. **근사 구현 금지**: "삭제는 prune에 맡긴다"는 식의 우회 금지. 각 remove op는 **본문 토큰 + 레지스트리를 같은 커밋(1 Undo 스냅샷)에서 함께 제거**한다. `EditManager._commitDocumentMutation` 순수 변이 패턴을 그대로 따른다.
-3. **중복 구현 금지**: 토큰 제거는 기존 `_mapInlineItemsInDocument`(edit-manager.ts)를 재사용하고, 필요 시 `pruneOrphanedLongDocEntries` 순서를 유지한다. 새 순회를 작성 금지.
+2. **근사 구현 금지**: "삭제는 prune에 맡긴다"는 식의 우회 금지. 각 remove op는 **레지스트리를 같은 커밋(1 Undo 스냅샷)에서 제거**한다. `EditManager._commitDocumentMutation` 순수 변이 패턴을 그대로 따른다.
+3. **중복 구현 금지**: 기존 EditManager 메서드를 재사용한다. 새 순회를 작성 금지.
 4. **RULES.md 준수**: type-first·arrow-first, `exactOptionalPropertyTypes` 조건부 스프레드, `"any"` 금지, `createLogger` 사용, 배럴 규약(새 op는 `layout-op.schema.ts`에만 정의하고 배럴/카탈로그로 노출).
 5. **검증 명령** (각 단계 종료 시 수행, 0 에러 확인):
    - `packages/dto`: `pnpm tsc --noEmit` + `pnpm vitest run`
@@ -397,7 +217,7 @@
 
 - `packages/layout-editor/src/lib/editor-commands.ts` — 장문 op의 execute 브랜치(행 2899~3054)는 전부 `warnings.push("... inverse is not expressible as ops; client history owns rollback")`만 수행. `inverseOps` 배열(행 1981)은 `frame.move` 등에서만 채워지며 `ApplyResult.inverseOps`로 반환된다(역적용 순서: `unshift` — 배열[0]이 가장 먼저 되돌릴 op).
 - `packages/dto/src/agent/layout-op.response.ts` — `ApplyResult = { revision, historyId, appliedOps, inverseOps, warnings, createdIds, deletedIds }`.
-- **EditManager에 이미 존재**(`src/edit/edit-manager.ts`): `deleteIndexMarker(markerId)` · `deleteIndexMarkersForTopic(topicId)` · `deleteTocStyle(id)` · `upsertIndexTopicAndInsertMarker` · `_mapInlineItemsInDocument` · `_dropIndexMarkerTokensInDocument`.
+- **EditManager에 이미 존재**(`src/edit/edit-manager.ts`): `deleteTocStyle(id)`.
 - `layout-op.schema.ts` 행 964: `DESTRUCTIVE_OPS = ["frame.delete", "press", "copy", "requestSave"]`. 제거 계열 신규 op는 여기에 추가해 인간 승인(D-8)을 유지한다.
 - `tool-catalog.test.ts` 행 13: `expect(EDITOR_TOOL_SPECS).toHaveLength(53)` — 신규 op 추가 시 갱신.
 - `layoutOpTargetIds`(layout-op.schema.ts) — 신규 remove op는 대상 프레임이 없으므로 `[]`.
@@ -408,9 +228,8 @@
 
 | 원 op | 역연산 | 실행 주체 | 비고 |
 |---|---|---|---|
-| `index.addMarker` | **`index.removeMarker`** (신규) | `deleteIndexMarker` (기존) | 마커만 제거. `levels` 제공으로 생성된 토픽은 남는다(색인 토픽은 InDesign에서도 독립 엔티티) — 경고 1행 남김 |
 | `toc.setStyle` | `toc.setStyle(이전 정의)` 또는 **`toc.deleteStyle`** (신규) | `upsertTocStyle`/`deleteTocStyle` (기존) | 이전 정의 존재 여부로 분기 |
-| `toc.generate` / `toc.update` / `index.generate` | 역연산 **미표현 (유지)** | — | 다중 엔티티(스토리+인스턴스+자동 프레임). 클라이언트 히스토리 롤백 경고 유지 |
+| `toc.generate` / `toc.update` | 역연산 **미표현 (유지)** | — | 다중 엔티티(스토리+인스턴스+자동 프레임). 클라이언트 히스토리 롤백 경고 유지 |
 
 역연산이 필요한 원 op가 **동일 배치 내 여러 개**면 `unshift` 규칙(적용 역순)이 자연히 처리한다.
 
@@ -428,34 +247,28 @@
 ### 3.1 스키마 정의 (정확 코드)
 
 ```ts
-export const IndexRemoveMarkerOpSchema = z.object({
-  op: z.literal("index.removeMarker"),
-  markerId: z.string().min(1),
-});
-
 export const TocDeleteStyleOpSchema = z.object({
   op: z.literal("toc.deleteStyle"),
   tocStyleId: z.string().min(1),
 });
 ```
 
-- `LayoutOpSchema` discriminatedUnion에 2개 추가. `layoutOpTargetIds`: 전부 `[]`.
-- **Params 스키마**(`tool-catalog.ts`): `export const IndexRemoveMarkerParamsSchema = IndexRemoveMarkerOpSchema.omit({ op: true });` … 2개 동일 패턴.
+- `LayoutOpSchema` discriminatedUnion에 1개 추가. `layoutOpTargetIds`: 전부 `[]`.
+- **Params 스키마**(`tool-catalog.ts`): `export const TocDeleteStyleParamsSchema = TocDeleteStyleOpSchema.omit({ op: true });` … 1개 동일 패턴.
 - **EDITOR_TOOL_SPECS** 추가(이름/게이트):
 
 | tool name | op | paramsSchema | featureGate |
 |---|---|---|---|
-| `layout.index.removeMarker` | `index.removeMarker` | IndexRemoveMarkerParamsSchema | index |
 | `layout.toc.deleteStyle` | `toc.deleteStyle` | TocDeleteStyleParamsSchema | toc |
 
-- **DESTRUCTIVE_OPS**: `"index.removeMarker", "toc.deleteStyle"` 추가(`frame.delete` 선례 — 콘텐츠 파괴 = D-8 인간 승인).
-- **타입 내보내기**: 각 스키마에 `z.infer` 타입 + JSDoc 1행(기존 형식 `/** Parsed \`index.removeMarker\` op. */`).
+- **DESTRUCTIVE_OPS**: `"toc.deleteStyle"` 추가(`frame.delete` 선례 — 콘텐츠 파괴 = D-8 인간 승인).
+- **타입 내보내기**: 각 스키마에 `z.infer` 타입 + JSDoc 1행(기존 형식 `/** Parsed \`toc.deleteStyle\` op. */`).
 - `layout-op.response.ts` `inverseOps` 주석 갱신(§0.1).
 
 ### 3.2 검증
 
 - `layout-op.schema.test.ts`: 각 신규 op의 parse 성공 + id 공백/누락 실패.
-- `tool-catalog.test.ts`: 카운트 `53 → 55`(신규 2), 고유 이름 검증, `featureGate` 검증(스펙의 featureGate가 EditorFeatureFlag 유니언에 존재).
+- `tool-catalog.test.ts`: 카운트 `53 → 54`(신규 1), 고유 이름 검증, `featureGate` 검증(스펙의 featureGate가 EditorFeatureFlag 유니언에 존재).
 
 ---
 
@@ -467,16 +280,14 @@ export const TocDeleteStyleOpSchema = z.object({
 
 ### 4.1 Preflight(검증) 분기
 
-신규 op 2개의 `PlannedOp` 유니언 추가:
+신규 op 1개의 `PlannedOp` 유니언 추가:
 
 ```ts
-| { kind: "indexRemoveMarker"; op: IndexRemoveMarkerOp }
 | { kind: "tocDeleteStyle"; op: TocDeleteStyleOp }
 ```
 
 preflight 스위치에 추가 — **대상 존재 검증**:
 
-- `indexRemoveMarker`: `(doc.indexMarkers ?? [])`.
 - `tocDeleteStyle`: `(doc.tocStyles ?? [])`.
 
 ### 4.2 Execute 분기 (정확 코드)
@@ -484,11 +295,6 @@ preflight 스위치에 추가 — **대상 존재 검증**:
 기존 장문 브랜치의 warning 제거와 병행한다. **캡처 규칙**: execute에서 문서 직접 읽기는 `readElementDataSafe`/`readPageDataFlushed(deps.element)` 사용(배치 시작 직후 상태).
 
 ```ts
-case "indexRemoveMarker": {
-  const ok = deps.manager.deleteIndexMarker(item.op.markerId);
-  if (!ok) { abort(ErrorCode.OP_INVALID, `Unknown index marker: ${item.op.markerId}`); break; }
-  break;
-}
 case "tocDeleteStyle": {
   const ok = deps.manager.deleteTocStyle(item.op.tocStyleId);
   if (!ok) { abort(ErrorCode.OP_INVALID, `Unknown TOC style: ${item.op.tocStyleId}`); break; }
@@ -496,31 +302,21 @@ case "tocDeleteStyle": {
 }
 ```
 
-`deleteIndexMarker` 등의 반환값은 `boolean` — 현재 몇몇 기존 메서드가 `boolean`을 반환하므로 그대로 사용. `void` 반환인 경우(확인 후) 구현에서 boolean을 반환하도록 EditManager 서명을 통일한다(계획이 요구하는 규약: 삭제 계열은 모두 `boolean`).
+`deleteTocStyle` 등의 반환값은 `boolean` — 현재 몇몇 기존 메서드가 `boolean`을 반환하므로 그대로 사용. `void` 반환인 경우(확인 후) 구현에서 boolean을 반환하도록 EditManager 서명을 통일한다(계획이 요구하는 규약: 삭제 계열은 모두 `boolean`).
 
-### 4.3 원 op 측 역연산 기록 (기존 브랜치 수정)
-
-`createdIds`에 id를 push한 **직후** 역연산을 `inverseOps.unshift(...)`로 기록한다. warning은 표현 가능해졌으므로 **삭제**:
-
-| 기존 execute 브랜치 | 추가 코드 (manager 호출 직후) |
-|---|---|
-| `indexAddMarker` | `inverseOps.unshift({ op: "index.removeMarker", markerId: marker.id });` + **경고 1행 유지**: `"index.addMarker inverse removes only the marker; a topic supplied via levels remains"` (원자적 경로 `upsertIndexTopicAndInsertMarker` 사용 중 — 마커 id 반환 동일) |
-
-주의: `createdIds`에 이미 push된 id와 역연산의 id는 동일해야 한다.
-
-### 4.4 toc.setStyle 역연산 (이전값 캡처)
+### 4.3 toc.setStyle 역연산 (이전값 캡처)
 
 execute에서 **적용 직전** 문서를 읽어 이전 정의를 구성한다:
 
 - `tocSetStyle`: prev = `docs.tocStyles.find(s => s.id === op.id)` → 존재하면 `inverseOps.unshift({ op: "toc.setStyle", ...prev })`(prev 객체에 `deleteTocStyle`의 delete 경로는 필요 없음 — setStyle이 존재하지 않으면 생성이므로 prev 존재 시 setStyle-prev로 충분), **prev 부재 시** `inverseOps.unshift({ op: "toc.deleteStyle", tocStyleId: item.op.id })`.
-- `tocDeleteStyle`/`indexRemoveMarker`/각 remove 원 op의 역연산: 원 op가 새 op이므로 여기서는 배선 불필요(에이전트는 `createdIds` 없이 id를 알고 재제출 가능 — insert의 inverse로 충분).
-- **유지되는 경고**(기존 그대로): `tocGenerate`, `tocUpdate`, `indexGenerate` — "inverse is not expressible as ops; client history owns rollback".
+- `tocDeleteStyle`/각 remove 원 op의 역연산: 원 op가 새 op이므로 여기서는 배선 불필요(에이전트는 `createdIds` 없이 id를 알고 재제출 가능 — insert의 inverse로 충분).
+- **유지되는 경고**(기존 그대로): `tocGenerate`, `tocUpdate` — "inverse is not expressible as ops; client history owns rollback".
 
-### 4.5 검증
+### 4.4 검증
 
 - [MODIFY] `packages/layout-editor/src/lib/editor-commands.test.ts`:
   1. **toc.setStyle 신규 → toc.deleteStyle 역연산**.
-  2. **DESTRUCTIVE_OPS 승인 흐름**: agent 모드에서 `index.removeMarker`가 D-8 승인 요구 — 기존 destructive 테스트 패턴 참조(`layout-session-policy.test.ts` 또는 destructive 관련 기존 케이스).
+  2. **DESTRUCTIVE_OPS 승인 흐름**: agent 모드에서 `toc.deleteStyle`가 D-8 승인 요구 — 기존 destructive 테스트 패턴 참조(`layout-session-policy.test.ts` 또는 destructive 관련 기존 케이스).
 - 기존 테스트 수정: "inverse is not expressible" 경고를 단언한 케이스가 있다면 expressible로 갱신(경고 제거분).
 
 ---
@@ -537,6 +333,6 @@ execute에서 **적용 직전** 문서를 읽어 이전 정의를 구성한다:
 
 ## 6. 금지 사항
 
-- `toc.generate`/`toc.update`/`index.generate`를 억지로 op-역연산화 금지(다중 엔티티 — 클라이언트 히스토리 경고 유지).
+- `toc.generate`/`toc.update`를 억지로 op-역연산화 금지(다중 엔티티 — 클라이언트 히스토리 경고 유지).
 - 역연산 배치 적용 시 새 스냅샷 push를 억제하거나 히스토리를 조작하는 금지(D-17 계약) — 보상 배치도 정상 커밋(1 스냅샷)이다. 라벨은 `AI: Undo (compensation)` 권장(`applyLayoutOps`의 `intent` 인자로 에이전트가 넘기므로, `applyOpsFromInverse` 헬퍼를 둘 필요 없음 — 클라이언트가 intent를 직접 넘긴다).
 - EditManager에 `EditManagerEventType` 변화 없음(신규 이벤트 없음) — `_commitDocumentMutation` 재사용.
