@@ -12,7 +12,7 @@ export function FeaturesProvider({ features, children }: {
 }
 
 /**
- * 확정된 편집기 피처 집합을 읽는다. Provider 밖에서는 기본값(전부 ON)을 반환한다.
+ * 확정된 편집기 피처 집합을 읽는다. Provider 밖에서는 기본값을 반환한다.
  *
  * @returns 모든 피처가 확정된 값
  */

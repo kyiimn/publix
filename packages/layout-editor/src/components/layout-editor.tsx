@@ -84,6 +84,7 @@ import {
   genUUID,
   hasOverridableMasterFramesOnPage,
   hasOverriddenMasterFramesOnPage,
+  mergeDocumentData,
   mergeMasterCanvasData,
   overrideAllMasterFramesOnPage,
   overrideMasterFrameOnPage,
@@ -97,6 +98,8 @@ import {
   suggestNextMasterPrefix,
   syncDocumentSpreadMargins,
   updateMasterPage,
+  type DataMergeOptions,
+  type DataRecord,
   type DocumentData,
   type EdgeMode,
   type EditManagerEvent,
@@ -109,11 +112,13 @@ import {
   type LayoutPageElement,
   type LayoutTextFrameElement,
   type MasterPageData,
+  type OversetTextReport,
   type ParagraphStyle,
   type PlaceGunItem,
   type TextStyle,
 } from 'layout-element/react';
 import { EditorSidebar, PlaceGunPanel, type EditorSidebarHandle, type PagePaneProps, type PreflightHostProps } from './pane';
+import { DataMergeProvider, MergeDialog, OversetReportDialog, PlacementOptionsDialog } from './data-merge';
 import type { PreflightIssue } from '../lib/preflight';
 import { ZoomBar, type ZoomMode } from './toolbar/zoom-bar';
 import { ThreadStatusChip } from './toolbar/thread-status-chip';
@@ -333,6 +338,17 @@ type LayoutEditorProps = {
    */
   onSavePattern?: (request: SavePatternRequest) => Promise<void>;
   /**
+   * 데이터 병합 출력 핸들러. 병합 다이얼로그 제출 시 `mergeDocumentData` 결과를 전달한다.
+   * 호스트가 새 지면 저장·현재 문서 교체·내보내기를 결정한다 (InDesign "새 문서 생성" 대응).
+   */
+  onMergeOutput?: (mergedDocument: DocumentData, meta: { recordCount: number }) => void;
+  /**
+   * 병합 결과의 오버셋(넘침) 리포트 계산 콜백. 호스트가 폰트·색상 리소스로
+   * `detectOversetText`를 실행해 정확한 리포트를 반환한다. 미주입 시 병합 다이얼로그의
+   * 오버셋 체크박스를 비노출한다.
+   */
+  onReportOverset?: (mergedDocument: DocumentData) => OversetTextReport | Promise<OversetTextReport>;
+  /**
    * 시작 시 줌 모드. 마운트 시점에만 참조한다.
    * - `'width'` (기본값): 너비 맞춤
    * - `'auto'`: 화면 맞춤
@@ -480,6 +496,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   panels,
   resolvePlaceGunItem,
   features,
+  onMergeOutput,
+  onReportOverset,
   defaultSidebarTab,
   webMcpEnabled,
   webMcpExtraTools,
@@ -734,6 +752,24 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const [cmykSwatchDialogOpen, setCmykSwatchDialogOpen] = React.useState(false);
   const [defineListsDialogOpen, setDefineListsDialogOpen] = React.useState(false);
   const [tocDialogOpen, setTocDialogOpen] = React.useState(false);
+  const [mergeDialogOpen, setMergeDialogOpen] = React.useState(false);
+  const [placementDialogOpen, setPlacementDialogOpen] = React.useState(false);
+  const [oversetDialogOpen, setOversetDialogOpen] = React.useState(false);
+  const [oversetReport, setOversetReport] = React.useState<OversetTextReport | null>(null);
+
+  const handleMergeSubmit = React.useCallback(
+    (records: DataRecord[], options: DataMergeOptions, checkOverset: boolean): void => {
+      const merged = mergeDocumentData(documentDataRef.current, records, options);
+      onMergeOutput?.(merged, { recordCount: records.length });
+      if (checkOverset && onReportOverset !== undefined) {
+        void Promise.resolve(onReportOverset(merged)).then((report) => {
+          setOversetReport(report);
+          setOversetDialogOpen(true);
+        });
+      }
+    },
+    [onMergeOutput, onReportOverset],
+  );
   const [footnoteOptionsDialogOpen, setFootnoteOptionsDialogOpen] = React.useState(false);
   const [endnoteOptionsDialogOpen, setEndnoteOptionsDialogOpen] = React.useState(false);
   const [crossRefInsertDialogOpen, setCrossRefInsertDialogOpen] = React.useState(false);
@@ -3661,6 +3697,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       <DocumentResourcesProvider value={documentResourcesValue}>
         <PanelsStateProvider panelStates={panelStates} onPanelStateChange={handlePanelStateChange}>
         <EditManagerProvider editManager={editManagerForProvider}>
+          <DataMergeProvider>
           <div
             ref={rootRef}
             data-layout-editor-root
@@ -3737,6 +3774,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 onInsertTextVariable={(kind) => { editManagerRef.current?.insertTextVariable(kind); }}
                 isTextEditing={toolbarMode === 'text-edit'}
                 onOpenTocDialog={() => setTocDialogOpen(true)}
+                onOpenMergeDialog={() => setMergeDialogOpen(true)}
+                onOpenPlacementOptions={() => setPlacementDialogOpen(true)}
                 onUpdateToc={() => { editManagerRef.current?.updateToc(); }}
                 onInsertFootnote={() => {
                   const target = getFootnoteInsertTarget();
@@ -4605,6 +4644,19 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
               />
             )}
 
+            {!isViewer && resolvedFeatures.dataMerge !== false && (
+              <>
+                <MergeDialog
+                  open={mergeDialogOpen}
+                  onOpenChange={setMergeDialogOpen}
+                  canReportOverset={onReportOverset !== undefined}
+                  onSubmit={handleMergeSubmit}
+                />
+                <PlacementOptionsDialog open={placementDialogOpen} onOpenChange={setPlacementDialogOpen} />
+                <OversetReportDialog open={oversetDialogOpen} onOpenChange={setOversetDialogOpen} report={oversetReport} />
+              </>
+            )}
+
             {!isViewer && resolvedFeatures.footnotes !== false && (
               <>
                 <FootnoteOptionsDialog
@@ -4684,6 +4736,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
               />
             )}
           </div>
+          </DataMergeProvider>
         </EditManagerProvider>
       </PanelsStateProvider>
       </DocumentResourcesProvider>

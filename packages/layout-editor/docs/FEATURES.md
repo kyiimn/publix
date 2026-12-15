@@ -1,6 +1,6 @@
 # @publix/layout-editor — 피처 구성 (Feature Configuration)
 
-패키지는 신문편집(`layout-ui`)과 추후 DTP 앱이 공유한다. 멀티 페이지·걸침프레임(cross-page span)·재단 여백(bleed)·마스터 페이지·눈금자/가이드·정렬/분배·인앱 스타일/색상·직선 도구·목록·찾기/바꾸기 등 DTP성 기능을 호스트가 `features` prop으로 on/off 한다. **미전달 시 기본값은 전부 ON(현행 동작 유지)** — 프로파일 적용은 각 호스트의 명시적 결정이다.
+패키지는 신문편집(`layout-ui`)과 추후 DTP 앱이 공유한다. 멀티 페이지·걸침프레임(cross-page span)·재단 여백(bleed)·마스터 페이지·눈금자/가이드·정렬/분배·인앱 스타일/색상·직선 도구·목록·찾기/바꾸기·데이터 병합 등 DTP성 기능을 호스트가 `features` prop으로 on/off 한다. **미전달 시 `DEFAULT_FEATURES`로 현행 동작을 유지한다** — 프로파일 적용은 각 호스트의 명시적 결정이다.
 
 ---
 
@@ -41,16 +41,18 @@ export type LayoutEditorFeatures = {
   index?: boolean;
   /** 상호 참조(Cross-Reference) 패널·삽입·갱신·형식 편집 UI */
   crossReferences?: boolean;
+  /** 인쇄용 데이터 병합(Data Merge) 기능. */
+  dataMerge?: boolean;
 };
 
 /** 신문편집 프로파일 — DTP성 기능(페이지·걸침·bleed·마스터·가이드·정렬·스타일/색상·직선·목록·찾기/바꾸기) OFF, 드로잉은 정적 기본. */
-export const NEWSPAPER_PROFILE: LayoutEditorFeatures = { pages: false, crossPageSpan: false, bleed: false, masterPages: false, absoluteInsertDefault: false, rulersAndGuides: false, alignAndDistribute: false, styleAndColorEditing: false, lineTool: false, lists: false, findReplace: false, tableAutoGrowAndSplit: false, toc: false, footnotes: false, index: false, crossReferences: false };
+export const NEWSPAPER_PROFILE: LayoutEditorFeatures = { pages: false, crossPageSpan: false, bleed: false, masterPages: false, absoluteInsertDefault: false, rulersAndGuides: false, alignAndDistribute: false, styleAndColorEditing: false, lineTool: false, lists: false, findReplace: false, tableAutoGrowAndSplit: false, toc: false, footnotes: false, index: false, crossReferences: false, dataMerge: false };
 
 /** DTP 프로파일 — 전체 기능 ON, 드로잉은 절대 기본. */
-export const DTP_PROFILE: LayoutEditorFeatures = { pages: true, crossPageSpan: true, bleed: true, masterPages: true, absoluteInsertDefault: true, rulersAndGuides: true, alignAndDistribute: true, styleAndColorEditing: true, lineTool: true, lists: true, findReplace: true, tableAutoGrowAndSplit: true, toc: true, footnotes: true, index: true, crossReferences: true };
+export const DTP_PROFILE: LayoutEditorFeatures = { pages: true, crossPageSpan: true, bleed: true, masterPages: true, absoluteInsertDefault: true, rulersAndGuides: true, alignAndDistribute: true, styleAndColorEditing: true, lineTool: true, lists: true, findReplace: true, tableAutoGrowAndSplit: true, toc: true, footnotes: true, index: true, crossReferences: true, dataMerge: true };
 
-/** 기본값 — 현행 동작 유지(전부 ON, 드로잉 정적 기본). 호스트가 프로파일을 명시 전달할 때까지의 하위호환 기본값. */
-export const DEFAULT_FEATURES: LayoutEditorFeatures = { pages: true, crossPageSpan: true, bleed: true, masterPages: true, absoluteInsertDefault: false, rulersAndGuides: true, alignAndDistribute: true, styleAndColorEditing: true, lineTool: true, lists: true, findReplace: true, tableAutoGrowAndSplit: true, toc: true, footnotes: true, index: true, crossReferences: true };
+/** 기본값 — 현행 동작 유지(데이터 병합 OFF, 드로잉 정적 기본). 호스트가 프로파일을 명시 전달할 때까지의 하위호환 기본값. */
+export const DEFAULT_FEATURES: LayoutEditorFeatures = { pages: true, crossPageSpan: true, bleed: true, masterPages: true, absoluteInsertDefault: false, rulersAndGuides: true, alignAndDistribute: true, styleAndColorEditing: true, lineTool: true, lists: true, findReplace: true, tableAutoGrowAndSplit: true, toc: true, footnotes: true, index: true, crossReferences: true, dataMerge: false };
 
 /** 수신 features를 기본값과 병합해 확정 피처 집합을 만든다 — 유일한 병합 지점. */
 export const resolveFeatures = (features?: LayoutEditorFeatures): Required<LayoutEditorFeatures> => ({
@@ -59,7 +61,7 @@ export const resolveFeatures = (features?: LayoutEditorFeatures): Required<Layou
 });
 ```
 
-프로파일 3종 요약: `NEWSPAPER_PROFILE`(DTP성 기능 OFF·정적 기본) / `DTP_PROFILE`(전체 ON·절대 기본) / `DEFAULT_FEATURES`(전체 ON·정적 기본 — 미전달 시 하위호환 기본). `absoluteInsertDefault`만 세 프로파일에서 값이 갈린다(신문=false, DTP=true, 기본=false).
+프로파일 3종 요약: `NEWSPAPER_PROFILE`(DTP성 기능 OFF·정적 기본) / `DTP_PROFILE`(전체 ON·절대 기본) / `DEFAULT_FEATURES`(데이터 병합 OFF·정적 기본 — 미전달 시 하위호환 기본). `dataMerge`는 신문과 기본값에서 `false`, DTP에서 `true`다.
 
 - `LayoutEditorProps.features?: LayoutEditorFeatures` — `LayoutEditor`가 `resolveFeatures(features)`를 **1회만 호출**해 결과를 `FeaturesProvider`로 하부 트리에 공급한다.
 - 하부 컴포넌트는 `useEditorFeatures(): Required<LayoutEditorFeatures>`(`features-context.tsx`)로 읽는다. Provider 밖 소비 시 throw하지 않고 기본값을 반환한다.
@@ -88,6 +90,7 @@ export const resolveFeatures = (features?: LayoutEditorFeatures): Required<Layou
 | `footnotes` | 각주·미주 삽입/옵션 다이얼로그·변환·`footnote.*`/`endnote.*` op | `features.footnotes === false`이면 다이얼로그·리본 진입점 비노출 |
 | `index` | 색인 패널(`IndexPane`)·마커/생성 다이얼로그·`index.*` op | `features.index === false`이면 사이드바 '색인' 패널·다이얼로그 비노출 |
 | `crossReferences` | 상호 참조 패널(`CrossReferencesPane`)·삽입/형식 다이얼로그·`xref.*` op | `features.crossReferences === false`이면 사이드바 '상호 참조' 패널·다이얼로그 비노출 |
+| `dataMerge` | 데이터 병합 리본 진입점(예정) | 기본 OFF, DTP 프로파일 ON. 현재는 플래그만 제공하며 리본·다이얼로그는 연결하지 않는다 |
 | `findReplace` | `Ctrl/Cmd+F` 단축키·홈 리본 '찾기/바꾸기' 버튼·다이얼로그 | `features.findReplace === false`(또는 뷰어 모드)이면 단축키·리본 진입점·다이얼로그 전부 비노출. 게이팅은 `findReplaceEnabled = resolveFeatures().findReplace && !isViewer` 단일 조건으로 묶여 단축키(`onOpenFindReplace`)·리본(`onFindReplace`)·다이얼로그 렌더가 함께 꺼진다 |
 | `tableAutoGrowAndSplit` | 표 리본의 자동 확장(`At Least`)·최소/최대 높이·반복 머리글/바닥글·유지/분할시작·표 자동 분할 버튼 + 새 표 생성 기본값(`resolveEditState` → `insertMode.tableHeightMode`) | `features.tableAutoGrowAndSplit === false`이면 표 리본의 DTP 자동 확장·분할 컨트롤만 비노출(생성 기본값도 고정 유지). `true`면 새 표 생성 시 모든 행이 `heightMode: 'at-least'` 기본(인디자인 "최소/At Least" 기본값과 동일). 행 삽입(에이전트 세션 `row.insert` 포함)은 삽입 지점 인접 템플릿 행의 `heightMode`·`maxHeight`를 상속해 표가 균일하게 유지된다 — 엔진 UI 경로(`TableStructureEditor._cloneRow`)와 동일하며 상속은 플래그와 무관. 엔진(`heightMode`, `tableStories`) 데이터 해석은 항상 유지되므로 기록된 `at-least` 행은 플래그와 무관하게 확장한다 |
 
@@ -113,7 +116,7 @@ export const resolveFeatures = (features?: LayoutEditorFeatures): Required<Layou
 
 ## 6. 적용 현황
 
-- 패키지 기본값: **전부 ON** — 라우트 무변경으로 현행 동작 유지.
+- 패키지 기본값: **데이터 병합 OFF** — 기존 피처의 기본값은 그대로 유지.
 - **`layout-ui`에 `NEWSPAPER_PROFILE`을 실제 전달하는 것은 제품 동작 변경**이므로 별도 사용자 승인 후 적용한다 (적용 시 신문 화면에서 면 관리·걸침 진입점 비노출 수동 확인 필요).
 - 추후 DTP 앱은 `features={DTP_PROFILE}`(또는 부분 지정)을 전달한다.
 

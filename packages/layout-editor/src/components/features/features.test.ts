@@ -7,21 +7,21 @@ import {
 } from '../features/features';
 
 describe('resolveFeatures', () => {
-  it('returns all-ON defaults when called with no args', () => {
-    expect(resolveFeatures()).toEqual({ pages: true, crossPageSpan: true, bleed: true, masterPages: true, absoluteInsertDefault: false, rulersAndGuides: true, alignAndDistribute: true, styleAndColorEditing: true, lineTool: true, lists: true, findReplace: true, tableAutoGrowAndSplit: true, toc: true, footnotes: true, index: true, crossReferences: true });
+  it('returns defaults with data merge off when called with no args', (): void => {
+    expect(resolveFeatures()).toEqual({ pages: true, crossPageSpan: true, bleed: true, masterPages: true, absoluteInsertDefault: false, rulersAndGuides: true, alignAndDistribute: true, styleAndColorEditing: true, lineTool: true, lists: true, findReplace: true, tableAutoGrowAndSplit: true, toc: true, footnotes: true, index: true, crossReferences: true, dataMerge: false });
   });
 
-  it('overrides only the specified fields (partial override)', () => {
-    expect(resolveFeatures({ pages: false })).toEqual({ pages: false, crossPageSpan: true, bleed: true, masterPages: true, absoluteInsertDefault: false, rulersAndGuides: true, alignAndDistribute: true, styleAndColorEditing: true, lineTool: true, lists: true, findReplace: true, tableAutoGrowAndSplit: true, toc: true, footnotes: true, index: true, crossReferences: true });
+  it('overrides only the specified fields (partial override)', (): void => {
+    expect(resolveFeatures({ pages: false })).toEqual({ pages: false, crossPageSpan: true, bleed: true, masterPages: true, absoluteInsertDefault: false, rulersAndGuides: true, alignAndDistribute: true, styleAndColorEditing: true, lineTool: true, lists: true, findReplace: true, tableAutoGrowAndSplit: true, toc: true, footnotes: true, index: true, crossReferences: true, dataMerge: false });
   });
 
-  it('resolves NEWSPAPER_PROFILE (all false) and DTP_PROFILE (all true)', () => {
-    expect(resolveFeatures(NEWSPAPER_PROFILE)).toEqual({ pages: false, crossPageSpan: false, bleed: false, masterPages: false, absoluteInsertDefault: false, rulersAndGuides: false, alignAndDistribute: false, styleAndColorEditing: false, lineTool: false, lists: false, findReplace: false, tableAutoGrowAndSplit: false, toc: false, footnotes: false, index: false, crossReferences: false });
-    expect(resolveFeatures(DTP_PROFILE)).toEqual({ pages: true, crossPageSpan: true, bleed: true, masterPages: true, absoluteInsertDefault: true, rulersAndGuides: true, alignAndDistribute: true, styleAndColorEditing: true, lineTool: true, lists: true, findReplace: true, tableAutoGrowAndSplit: true, toc: true, footnotes: true, index: true, crossReferences: true });
+  it('resolves NEWSPAPER_PROFILE (all false) and DTP_PROFILE (all true)', (): void => {
+    expect(resolveFeatures(NEWSPAPER_PROFILE)).toEqual({ pages: false, crossPageSpan: false, bleed: false, masterPages: false, absoluteInsertDefault: false, rulersAndGuides: false, alignAndDistribute: false, styleAndColorEditing: false, lineTool: false, lists: false, findReplace: false, tableAutoGrowAndSplit: false, toc: false, footnotes: false, index: false, crossReferences: false, dataMerge: false });
+    expect(resolveFeatures(DTP_PROFILE)).toEqual({ pages: true, crossPageSpan: true, bleed: true, masterPages: true, absoluteInsertDefault: true, rulersAndGuides: true, alignAndDistribute: true, styleAndColorEditing: true, lineTool: true, lists: true, findReplace: true, tableAutoGrowAndSplit: true, toc: true, footnotes: true, index: true, crossReferences: true, dataMerge: true });
     expect(resolveFeatures({ ...NEWSPAPER_PROFILE, styleAndColorEditing: true }).styleAndColorEditing).toBe(true);
   });
 
-  it('exports DEFAULT_FEATURES as all-ON', () => {
-    expect(DEFAULT_FEATURES).toEqual({ pages: true, crossPageSpan: true, bleed: true, masterPages: true, absoluteInsertDefault: false, rulersAndGuides: true, alignAndDistribute: true, styleAndColorEditing: true, lineTool: true, lists: true, findReplace: true, tableAutoGrowAndSplit: true, toc: true, footnotes: true, index: true, crossReferences: true });
+  it('exports DEFAULT_FEATURES with data merge off', (): void => {
+    expect(DEFAULT_FEATURES).toEqual({ pages: true, crossPageSpan: true, bleed: true, masterPages: true, absoluteInsertDefault: false, rulersAndGuides: true, alignAndDistribute: true, styleAndColorEditing: true, lineTool: true, lists: true, findReplace: true, tableAutoGrowAndSplit: true, toc: true, footnotes: true, index: true, crossReferences: true, dataMerge: false });
   });
 });

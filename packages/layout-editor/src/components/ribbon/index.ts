@@ -1,4 +1,5 @@
 export * from './align-ribbon-group';
+export * from './data-merge-ribbon-group';
 export * from './frame-ribbon-group';
 export * from './edit-ribbon-group';
 export * from './image-style-ribbon-group';

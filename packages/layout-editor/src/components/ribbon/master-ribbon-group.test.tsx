@@ -4,6 +4,7 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { TooltipProvider } from '@publix/ui';
 import { MasterRibbonGroup } from './master-ribbon-group';
 import type { PartialFrameStyle } from '../frame';
+import type { TextVariableKind } from 'layout-element/react';
 
 type RenderOptions = {
   selectedLayoutCount?: number;
@@ -11,7 +12,7 @@ type RenderOptions = {
   frameStyle?: PartialFrameStyle;
   selectedFrameContentType?: 'frame' | 'image' | 'text-frame' | 'table' | null;
   onFrameStyleChange?: (partial: PartialFrameStyle) => void;
-  onInsertTextVariable?: (kind: 'pageNumber' | 'pageCount' | 'sectionName') => void;
+  onInsertTextVariable?: (kind: TextVariableKind) => void;
   onEditMasterOptions?: () => void;
   onCreateMaster?: () => void;
   onDuplicateMaster?: () => void;

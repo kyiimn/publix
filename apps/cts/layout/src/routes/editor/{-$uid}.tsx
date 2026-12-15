@@ -47,6 +47,7 @@ import { useEditorUidParamSync } from '@/hooks/use-editor-uid-param-sync';
 import { SidebarAutoToggle } from '@/hooks/use-sidebar-auto-toggle';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage, createLogger } from '@publix/core';
 import { setLock, clearLock, transitionLock, peekLock } from '@/lib/layout-lock';
+import { computeOversetReport } from '@/lib/layout-loader';
 import { formatPubDate } from '@/lib/utils';
 import { shouldConnectLayoutSession } from '@publix/layout-editor';
 import type { DocumentData, NamedStyleDefinition, CMYKColorSet } from 'layout-element/react';
@@ -146,6 +147,7 @@ const injectHostStyleResources = async (pageData: DocumentData): Promise<Documen
 
 const CTS_EDITOR_FEATURES = {
   styleAndColorEditing: import.meta.env.DEV,
+  dataMerge: true,
 } as const;
 
 function EditorPage(): React.ReactElement {
@@ -822,6 +824,11 @@ function EditorPage(): React.ReactElement {
                         panels={editorPanels}
                         defaultSidebarTab={editorDefaultTab}
                         features={CTS_EDITOR_FEATURES}
+                        onMergeOutput={(merged): void => {
+                          setInjectedPageData(merged);
+                          setIsDirty(true);
+                        }}
+                        onReportOverset={(merged) => computeOversetReport(merged)}
                         resolvePlaceGunItem={resolvePlaceGunItem}
                         webMcpEnabled={!isPressed}
                         {...(webMcpExtraTools !== undefined && { webMcpExtraTools })}

@@ -22,4 +22,5 @@ export * from './text-style';
 export * from './toolbar/zoom-bar';
 export * from './pane';
 export * from './dialog';
+export * from './data-merge';
 export * from './ribbon';

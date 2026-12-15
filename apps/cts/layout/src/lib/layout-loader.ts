@@ -18,6 +18,13 @@ import {
   type Font,
   type CMYKColorSet,
 } from 'layout-element';
+import {
+  ColorRegistryEngineImpl,
+  FontLoaderEngineImpl,
+  detectOversetText,
+  type DocumentData,
+  type OversetTextReport,
+} from 'layout-element/react';
 import type {
   FontInfoListResponse,
   ColorInfoListResponse,
@@ -145,6 +152,26 @@ const fetchColorsViaApi = async (): Promise<CMYKColorSet> => {
   cachedColorSet = colorSet;
   cachedColorUpdatedAt = metaUpdatedAt;
   return colorSet;
+};
+
+/**
+ * 병합 결과 문서의 오버셋(넘침) 리포트를 계산한다.
+ *
+ * 호스트가 소유한 실제 폰트(`fetchFontsViaApi` — base64Data 포함)를 엔진 폰트 로더에
+ * 주입해 정확한 문자 폭으로 조판한 뒤 `detectOversetText`로 넘침 프레임을 집계한다.
+ * 색상은 문서 자체 `colors`를 사용한다(오버셋은 문자 폭·줄바꿈에만 의존).
+ *
+ * @param doc - 병합 결과 `DocumentData`
+ * @returns 넘침 프레임 리포트
+ * @throws 폰트 API 요청 실패 시
+ */
+export const computeOversetReport = async (doc: DocumentData): Promise<OversetTextReport> => {
+  const fonts = await fetchFontsViaApi();
+  const fontLoader = FontLoaderEngineImpl.create();
+  await fontLoader.init(fonts);
+  const colorRegistry = ColorRegistryEngineImpl.create();
+  colorRegistry.init(doc.colors ?? {});
+  return detectOversetText(doc, fontLoader, colorRegistry);
 };
 
 /**

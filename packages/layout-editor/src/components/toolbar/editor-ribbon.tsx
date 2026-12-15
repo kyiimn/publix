@@ -7,6 +7,7 @@ import {
 import type { TextVariableKind } from 'layout-element/react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import {
+  DataMergeRibbonGroup,
   FrameRibbonGroup,
   TableRibbonGroup,
   EditRibbonGroup,
@@ -29,7 +30,7 @@ import type { PartialImageStyle, PartialTdStyle } from '../dialog';
 import { EditorResourceRegistry } from '../../lib/editor-resources';
 import type { FrameDimensions } from '../util/layout-editor-utils';
 
-type RibbonTab = 'home' | 'text' | 'image' | 'table' | 'master';
+type RibbonTab = 'home' | 'text' | 'image' | 'table' | 'data-merge' | 'master';
 
 type PaddingField = 'pt' | 'pr' | 'pb' | 'pl';
 
@@ -164,6 +165,9 @@ type EditorRibbonProps = {
   onInsertTextAnchor?: () => void;
   onOpenIndexReference?: () => void;
   onOpenIndexGenerate?: () => void;
+  // 데이터 병합
+  onOpenMergeDialog?: () => void;
+  onOpenPlacementOptions?: () => void;
 };
 
 const RIBBON_TABS: ReadonlyArray<{ value: RibbonTab; label: string }> = [
@@ -171,6 +175,7 @@ const RIBBON_TABS: ReadonlyArray<{ value: RibbonTab; label: string }> = [
   { value: 'text', label: '텍스트' },
   { value: 'image', label: '이미지' },
   { value: 'table', label: '표' },
+  { value: 'data-merge', label: '데이터 병합' },
 ];
 
 const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
@@ -228,6 +233,8 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
       onInsertTextAnchor,
       onOpenIndexReference,
       onOpenIndexGenerate,
+      onOpenMergeDialog,
+      onOpenPlacementOptions,
     } = props;
 
     const features = useEditorFeatures();
@@ -282,10 +289,10 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
       }
     }, [isMasterEditing]);
 
-    const visibleTabs = React.useMemo(
-      () => (isMasterEditing ? [...RIBBON_TABS, { value: 'master' as const, label: '마스터' }] : RIBBON_TABS),
-      [isMasterEditing],
-    );
+    const visibleTabs = React.useMemo(() => {
+      const base = RIBBON_TABS.filter((tab) => tab.value !== 'data-merge' || features.dataMerge);
+      return isMasterEditing ? [...base, { value: 'master' as const, label: '마스터' }] : base;
+    }, [isMasterEditing, features.dataMerge]);
 
     const renderTabContent = (tab: RibbonTab): React.ReactElement => {
       switch (tab) {
@@ -456,6 +463,15 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
                 diagonalWidth={tableDiagonalWidth}
                 onDiagonalWidthChange={setTableDiagonalWidth}
                 diagonalColor={tdStyle?.diagonalColor ?? null}
+              />
+            </div>
+          );
+        case 'data-merge':
+          return (
+            <div className="flex items-stretch">
+              <DataMergeRibbonGroup
+                onOpenMergeDialog={onOpenMergeDialog}
+                onOpenPlacementOptions={onOpenPlacementOptions}
               />
             </div>
           );
