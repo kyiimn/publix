@@ -225,6 +225,59 @@ describe('long-document preflight rules', () => {
     expect(issue?.frameId).toBe('f-idx');
   });
 
+  it('detects index-out-of-date across multiple index stories (replaceExisting: false)', () => {
+    const doc: DocumentData = {
+      width: 100,
+      height: 150,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: {},
+      textStyle: {},
+      indexTopics: [{ id: 'top-1', levels: ['항목'] }],
+      indexMarkers: [{ id: 'mk-1', topicId: 'top-1', pageRangeType: 'currentPage' }],
+      indexOptions: { title: '색인', format: 'nested', includeSectionHeadings: true, replaceExisting: false },
+      stories: [
+        { id: 's-idx-1', role: 'index', textFrameIds: ['tf-idx-1'], content: ['색인'] },
+        { id: 's-idx-2', role: 'index', textFrameIds: ['tf-idx-2'], content: ['색인'] },
+      ],
+      pages: [
+        {
+          id: 'p1',
+          pageNumber: 1,
+          width: 100,
+          height: 150,
+          columns: 1,
+          gap: 0,
+          paragraphStyle: {},
+          textStyle: {},
+          children: [
+            { type: 'frame', id: 'f-idx-1', position: 'absolute', left: 10, top: 10, width: 40, height: 30, children: { type: 'text-frame', id: 'tf-idx-1' } },
+            { type: 'frame', id: 'f-idx-2', position: 'absolute', left: 55, top: 10, width: 40, height: 30, children: { type: 'text-frame', id: 'tf-idx-2' } },
+            {
+              type: 'frame',
+              id: 'f-body',
+              position: 'absolute',
+              left: 10,
+              top: 60,
+              width: 80,
+              height: 40,
+              children: {
+                type: 'text-frame',
+                id: 'tf-body',
+                content: ['본문', { content: INLINE_MARKER_SENTINEL, indexMarkerIds: ['mk-1'] }],
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const report = runPreflight(doc);
+    const indexIssues = report.issues.filter((i) => i.ruleId === 'index-out-of-date');
+    expect(indexIssues.length).toBe(2);
+    expect(indexIssues.map((i) => i.frameId)).toEqual(['f-idx-1', 'f-idx-2']);
+  });
+
   it('detects footnote-overset for dangling footnote tokens and carryOverOut', () => {
     const docDangling: DocumentData = {
       width: 100,

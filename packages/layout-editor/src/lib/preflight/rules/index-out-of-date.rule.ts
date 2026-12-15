@@ -18,27 +18,29 @@ export const indexOutOfDateRule: PreflightRuleDefinition = {
   defaultSeverity: 'warning',
   profiles: ['dtp', 'web'],
   evaluate: (ctx: PreflightEvaluationContext): PreflightIssue[] => {
-    const indexStory = ctx.documentData.stories?.find((s) => s.role === 'index');
     const opts = ctx.documentData.indexOptions;
-    if (!indexStory || !opts) return [];
+    const indexStories = (ctx.documentData.stories ?? []).filter((s) => s.role === 'index');
+    if (indexStories.length === 0 || !opts) return [];
 
     const expected = buildIndexStoryPayload(
       ctx.documentData,
       opts,
       ctx.documentEngine ?? undefined,
     );
-    if (
-      areStructuredValuesEqual(
-        { content: indexStory.content ?? '', paragraphs: indexStory.paragraphs ?? [] },
-        { content: expected.content, paragraphs: expected.paragraphs },
-      )
-    ) {
-      return [];
-    }
+    const expectedShape = { content: expected.content, paragraphs: expected.paragraphs };
 
-    const loc = findTextFrameLocationInContext(ctx, indexStory.textFrameIds?.[0]);
-    return [
-      {
+    const issues: PreflightIssue[] = [];
+    for (const indexStory of indexStories) {
+      if (
+        areStructuredValuesEqual(
+          { content: indexStory.content ?? '', paragraphs: indexStory.paragraphs ?? [] },
+          expectedShape,
+        )
+      ) {
+        continue;
+      }
+      const loc = findTextFrameLocationInContext(ctx, indexStory.textFrameIds?.[0]);
+      issues.push({
         id: `index-out-of-date:${indexStory.id ?? 'story-index'}`,
         ruleId: 'index-out-of-date',
         category: 'document-reference',
@@ -49,7 +51,8 @@ export const indexOutOfDateRule: PreflightRuleDefinition = {
         pageNumber: loc.pageNumber,
         frameId: loc.frameId,
         selectableFrameId: loc.frameId,
-      },
-    ];
+      });
+    }
+    return issues;
   },
 };

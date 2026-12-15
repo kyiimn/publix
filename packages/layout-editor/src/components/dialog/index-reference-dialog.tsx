@@ -16,24 +16,16 @@ import {
   UnitInput,
 } from '@publix/ui';
 import type { DocumentData, IndexPageRangeType, IndexTopicData } from 'layout-element/react';
+import { buildProperNameIndexKey } from 'layout-element/react';
 import { useEditManagerContext } from '../../contexts';
+import { PAGE_RANGE_OPTIONS } from './index-page-range-options';
+import { NONE_STYLE_VALUE, getDocumentStyleItems, toOptionalStyleName } from './index-style-options';
 
 export type IndexReferenceDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   pageData?: DocumentData;
 };
-
-const PAGE_RANGE_TYPES: readonly { value: IndexPageRangeType; label: string }[] = [
-  { value: 'currentPage', label: '현재 페이지' },
-  { value: 'toNextStyleChange', label: '다음 스타일 변경까지' },
-  { value: 'toNextUseOfStyle', label: '지정 스타일 다음 사용까지' },
-  { value: 'toEndOfStory', label: '스토리 끝까지' },
-  { value: 'toEndOfDocument', label: '문서 끝까지' },
-  { value: 'forNextParagraphs', label: '다음 N개 단락' },
-  { value: 'forNextPages', label: '다음 N페이지' },
-  { value: 'suppressPageNumber', label: '페이지 번호 표시 안 함' },
-];
 
 export const IndexReferenceDialog: React.FC<IndexReferenceDialogProps> = ({
   open,
@@ -45,31 +37,35 @@ export const IndexReferenceDialog: React.FC<IndexReferenceDialogProps> = ({
   const [level2, setLevel2] = React.useState('');
   const [level3, setLevel3] = React.useState('');
   const [level4, setLevel4] = React.useState('');
-  const [sortBy1, setSortBy1] = React.useState('');
+  const [sortBy, setSortBy] = React.useState<[string, string, string, string]>(['', '', '', '']);
   const [pageRangeType, setPageRangeType] = React.useState<IndexPageRangeType>('currentPage');
   const [pageRangeStyleName, setPageRangeStyleName] = React.useState('');
   const [pageRangeCount, setPageRangeCount] = React.useState(1);
+  const [numberStyleOverride, setNumberStyleOverride] = React.useState(NONE_STYLE_VALUE);
+  const [addAllNotice, setAddAllNotice] = React.useState<string | null>(null);
 
-  const paragraphStyles = React.useMemo(
-    () => (pageData?.styles ?? []).filter((s) => s.type !== 'character').map((s) => s.name),
-    [pageData?.styles],
-  );
   const paragraphStyleItems = React.useMemo(
-    () => paragraphStyles.map((n) => ({ value: n, label: n })),
-    [paragraphStyles],
+    () => getDocumentStyleItems(pageData, 'paragraph'),
+    [pageData],
+  );
+  const characterStyleItems = React.useMemo(
+    () => getDocumentStyleItems(pageData, 'character', { includeNone: true, noneLabel: '기본 문자 스타일' }),
+    [pageData],
   );
 
   React.useEffect(() => {
     if (!open) return;
-    setLevel1('');
+    setLevel1(editManager?.focusedSelectionText ?? '');
     setLevel2('');
     setLevel3('');
     setLevel4('');
-    setSortBy1('');
+    setSortBy(['', '', '', '']);
     setPageRangeType('currentPage');
-    setPageRangeStyleName(paragraphStyles[0] ?? '');
+    setPageRangeStyleName(paragraphStyleItems[0]?.value ?? '');
     setPageRangeCount(1);
-  }, [open, paragraphStyles]);
+    setNumberStyleOverride(NONE_STYLE_VALUE);
+    setAddAllNotice(null);
+  }, [open, paragraphStyleItems, editManager]);
 
   const canSubmit =
     Boolean(editManager?.focusedTextFrame) &&
@@ -77,13 +73,16 @@ export const IndexReferenceDialog: React.FC<IndexReferenceDialogProps> = ({
     level1.trim().length > 0 &&
     (pageRangeType !== 'toNextUseOfStyle' || pageRangeStyleName.length > 0);
 
-  const handleSubmit = (): void => {
+  const buildTopic = (): IndexTopicData | null => {
     const l1 = level1.trim();
-    if (!l1 || !canSubmit) return;
+    if (l1.length === 0) return null;
     const l2 = level2.trim();
     const l3 = level3.trim();
     const l4 = level4.trim();
-    const s1 = sortBy1.trim();
+    const s1 = sortBy[0].trim();
+    const s2 = sortBy[1].trim();
+    const s3 = sortBy[2].trim();
+    const s4 = sortBy[3].trim();
 
     const existing = (pageData?.indexTopics ?? []).find(
       (t) =>
@@ -97,24 +96,34 @@ export const IndexReferenceDialog: React.FC<IndexReferenceDialogProps> = ({
     if (l2) levels.push(l2);
     if (l3) levels.push(l3);
     if (l4) levels.push(l4);
-    const buildSortBy = (base?: [string?, string?, string?, string?]): [string?, string?, string?, string?] => {
-      const next: [string?, string?, string?, string?] = [s1];
-      if (base?.[1] !== undefined) next[1] = base[1];
-      if (base?.[2] !== undefined) next[2] = base[2];
-      if (base?.[3] !== undefined) next[3] = base[3];
-      return next;
+    const buildSortBy = (base?: [string?, string?, string?, string?]): [string?, string?, string?, string?] | undefined => {
+      const next: [string?, string?, string?, string?] = [
+        s1 || base?.[0],
+        s2 || base?.[1],
+        s3 || base?.[2],
+        s4 || base?.[3],
+      ];
+      return next.some((v) => v !== undefined) ? next : undefined;
     };
-    const topic: IndexTopicData = existing
+    const nextSortBy = buildSortBy(existing?.sortBy);
+    return existing
       ? {
           ...existing,
-          ...(s1.length > 0 && { sortBy: buildSortBy(existing.sortBy) }),
+          ...(nextSortBy !== undefined && { sortBy: nextSortBy }),
         }
       : {
           id: `it-${crypto.randomUUID()}`,
           levels,
-          ...(s1.length > 0 && { sortBy: [s1] }),
+          ...(nextSortBy !== undefined && { sortBy: nextSortBy }),
         };
+  };
 
+  const handleSubmit = (): void => {
+    if (!canSubmit) return;
+    const topic = buildTopic();
+    if (topic === null) return;
+
+    const nextNumberStyle = toOptionalStyleName(numberStyleOverride);
     const pageRangeCountValue = Math.max(1, Math.round(pageRangeCount) || 1);
     editManager?.upsertIndexTopicAndInsertMarker(topic, {
       pageRangeType,
@@ -123,8 +132,33 @@ export const IndexReferenceDialog: React.FC<IndexReferenceDialogProps> = ({
       ...((pageRangeType === 'forNextParagraphs' || pageRangeType === 'forNextPages') && {
         pageRangeCount: pageRangeCountValue,
       }),
+      ...(nextNumberStyle !== undefined && { numberStyleOverride: nextNumberStyle }),
     });
 
+    onOpenChange(false);
+  };
+
+  const handleProperName = (): void => {
+    const key = buildProperNameIndexKey(level1.trim());
+    if (key === null) return;
+    setLevel1(key.display);
+    setSortBy((prev) => [key.sortBy, prev[1], prev[2], prev[3]]);
+  };
+
+  const handleAddAll = (): void => {
+    const l1 = level1.trim();
+    if (!l1) return;
+    const topic = buildTopic();
+    if (topic === null) return;
+    const count =
+      editManager?.upsertIndexTopicAndInsertMarkersForAllOccurrences(topic, l1, {
+        wholeWord: true,
+        caseSensitive: true,
+      }) ?? 0;
+    if (count === 0) {
+      setAddAllNotice(`"${l1}"와 일치하는 본문 텍스트를 찾지 못했습니다.`);
+      return;
+    }
     onOpenChange(false);
   };
 
@@ -169,27 +203,65 @@ export const IndexReferenceDialog: React.FC<IndexReferenceDialogProps> = ({
             </div>
           </div>
 
-          <div className="space-y-1">
-            <Label className="text-xs">정렬 기준 (선택, 비워두면 수준 1 기준)</Label>
-            <Input
-              value={sortBy1}
-              onChange={(e) => setSortBy1(e.target.value)}
-              placeholder="예: 한글 발음/정렬 키"
-            />
+          <div className="grid grid-cols-2 gap-3">
+            {([0, 1, 2, 3] as const).map((i) => (
+              <div className="space-y-1" key={`ref-sb-${i}`}>
+                <Label className="text-xs">
+                  정렬 기준 {i + 1} {i === 0 ? '(선택)' : ''}
+                </Label>
+                <Input
+                  value={sortBy[i]}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSortBy((prev) => {
+                      const next: [string, string, string, string] = [...prev];
+                      next[i] = val;
+                      return next;
+                    });
+                  }}
+                  placeholder={i === 0 ? '예: 한글 발음/정렬 키' : undefined}
+                />
+              </div>
+            ))}
           </div>
+
+          <div className="space-y-1">
+            <Label className="text-xs">페이지 번호 문자 스타일 (선택)</Label>
+            <Select
+              value={numberStyleOverride}
+              items={characterStyleItems}
+              onValueChange={(v) => setNumberStyleOverride(v ?? NONE_STYLE_VALUE)}
+            >
+              <SelectTrigger>
+                <SelectValue placeholder="기본 문자 스타일" />
+              </SelectTrigger>
+              <SelectContent>
+                {characterStyleItems.map((it) => (
+                  <SelectItem key={it.value} value={it.value}>
+                    {it.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {addAllNotice !== null && (
+            <div className="rounded border border-destructive/40 bg-destructive/10 px-2 py-1 text-[11px] text-destructive">
+              {addAllNotice}
+            </div>
+          )}
 
           <div className="space-y-1">
             <Label className="text-xs">페이지 범위 유형</Label>
             <Select
               value={pageRangeType}
-              items={PAGE_RANGE_TYPES}
+              items={PAGE_RANGE_OPTIONS}
               onValueChange={(v) => setPageRangeType(v as IndexPageRangeType)}
             >
               <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {PAGE_RANGE_TYPES.map((opt) => (
+                {PAGE_RANGE_OPTIONS.map((opt) => (
                   <SelectItem key={opt.value} value={opt.value}>
                     {opt.label}
                   </SelectItem>
@@ -243,6 +315,18 @@ export const IndexReferenceDialog: React.FC<IndexReferenceDialogProps> = ({
         <DialogFooter>
           <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
             취소
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={level1.trim().length === 0}
+            onClick={handleProperName}
+            title="성 뒤집기 정렬"
+          >
+            고유명사
+          </Button>
+          <Button variant="outline" size="sm" disabled={level1.trim().length === 0} onClick={handleAddAll}>
+            전체 추가
           </Button>
           <Button size="sm" disabled={!canSubmit} onClick={handleSubmit}>
             추가
