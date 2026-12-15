@@ -41,7 +41,7 @@ export const CrossReferencesPane: React.FC<CrossReferencesPaneProps> = ({ pageDa
         <Button
           size="sm"
           variant="outline"
-          className="h-7 px-2 text-xs"
+          className="h-6 px-2 text-xs"
           disabled={!hasFocusedTextFrame}
           onClick={() => setInsertOpen(true)}
         >
@@ -51,7 +51,7 @@ export const CrossReferencesPane: React.FC<CrossReferencesPaneProps> = ({ pageDa
         <Button
           size="sm"
           variant="ghost"
-          className="h-7 px-2 text-xs"
+          className="h-6 px-2 text-xs"
           disabled={crossReferences.length === 0}
           onClick={() => editManager?.updateCrossReferences()}
           title="모든 상호 참조 갱신"
@@ -66,14 +66,14 @@ export const CrossReferencesPane: React.FC<CrossReferencesPaneProps> = ({ pageDa
         <Button
           size="sm"
           variant="outline"
-          className="h-6 px-2 text-[11px]"
+          className="h-6 px-2 text-xs"
           disabled={!hasFocusedTextFrame}
           onClick={() => {
             const name = `앵커 ${textAnchors.length + 1}`;
             editManager?.insertTextAnchor(name);
           }}
         >
-          <Anchor className="mr-1 size-3" />
+          <Anchor className="mr-1 size-3.5" />
           앵커 삽입
         </Button>
       </div>

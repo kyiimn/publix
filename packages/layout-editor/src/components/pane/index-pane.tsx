@@ -368,7 +368,7 @@ export const IndexPane: React.FC<IndexPaneProps> = ({ pageData }) => {
           <Button
             size="sm"
             variant={mode === 'reference' ? 'default' : 'outline'}
-            className="h-7 px-2 text-xs"
+            className="h-6 px-2 text-xs"
             onClick={() => setPanel({ mode: 'reference' })}
           >
             참조
@@ -376,7 +376,7 @@ export const IndexPane: React.FC<IndexPaneProps> = ({ pageData }) => {
           <Button
             size="sm"
             variant={mode === 'topic' ? 'default' : 'outline'}
-            className="h-7 px-2 text-xs"
+            className="h-6 px-2 text-xs"
             onClick={() => setPanel({ mode: 'topic' })}
           >
             토픽
@@ -386,7 +386,7 @@ export const IndexPane: React.FC<IndexPaneProps> = ({ pageData }) => {
           <Button
             size="sm"
             variant="outline"
-            className="h-7 px-2 text-xs"
+            className="h-6 px-2 text-xs"
             onClick={() => setSortOpen(true)}
             title="정렬 옵션"
           >
@@ -395,7 +395,7 @@ export const IndexPane: React.FC<IndexPaneProps> = ({ pageData }) => {
           <Button
             size="sm"
             variant="outline"
-            className="h-7 px-2 text-xs"
+            className="h-6 px-2 text-xs"
             onClick={() => setGenOpen(true)}
           >
             <BookOpen className="mr-1 size-3.5" />
@@ -408,7 +408,7 @@ export const IndexPane: React.FC<IndexPaneProps> = ({ pageData }) => {
         <div className="relative flex-1">
           <Search className="absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
-            className="h-7 pl-7 text-xs"
+            className="h-6 pl-7 text-xs"
             placeholder="항목 찾기"
             value={findQuery}
             onChange={(e) => setPanel({ findQuery: e.target.value })}
@@ -454,7 +454,7 @@ export const IndexPane: React.FC<IndexPaneProps> = ({ pageData }) => {
         <Button
           size="sm"
           variant="outline"
-          className="h-7 flex-1 px-2 text-xs"
+          className="h-6 flex-1 px-2 text-xs"
           disabled={!hasFocusedTextFrame}
           onClick={() => setRefOpen(true)}
         >
@@ -465,18 +465,18 @@ export const IndexPane: React.FC<IndexPaneProps> = ({ pageData }) => {
           <Button
             size="sm"
             variant="outline"
-            className="h-7 px-2 text-xs"
+            className="h-6 px-2 text-xs"
             onClick={handleUpdatePreview}
             title="마커 상태 미리보기 갱신 (HL/PN/PB)"
           >
-            <RefreshCw className="mr-1 size-3" />
+            <RefreshCw className="mr-1 size-3.5" />
             미리보기 갱신{isPreviewStale ? ' *' : ''}
           </Button>
         ) : (
           <Button
             size="sm"
             variant="outline"
-            className="h-7 px-2 text-xs"
+            className="h-6 px-2 text-xs"
             onClick={() => editManager?.removeUnusedIndexTopics()}
             title="미사용 토픽 제거"
           >
@@ -492,7 +492,7 @@ export const IndexPane: React.FC<IndexPaneProps> = ({ pageData }) => {
             items={CAPITALIZE_SCOPE_OPTIONS}
             onValueChange={(v) => setCapitalizeScope(v as IndexCapitalizeScope)}
           >
-            <SelectTrigger className="h-7 flex-1 text-xs">
+            <SelectTrigger className="h-6 flex-1 text-xs">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -506,7 +506,7 @@ export const IndexPane: React.FC<IndexPaneProps> = ({ pageData }) => {
           <Button
             size="sm"
             variant="outline"
-            className="h-7 px-2 text-xs"
+            className="h-6 px-2 text-xs"
             disabled={!canApplyCapitalize}
             onClick={() => editManager?.capitalizeIndexTopics(capitalizeScope, selectedTopicId)}
             title="첫 영문자 대문자화 적용"
@@ -607,9 +607,9 @@ export const IndexPane: React.FC<IndexPaneProps> = ({ pageData }) => {
                           }
                         >
                           {isExpanded ? (
-                            <ChevronDown className="size-3.5" />
+                            <ChevronDown className="size-3" />
                           ) : (
-                            <ChevronRight className="size-3.5" />
+                            <ChevronRight className="size-3" />
                           )}
                         </Button>
                       )}
@@ -641,30 +641,30 @@ export const IndexPane: React.FC<IndexPaneProps> = ({ pageData }) => {
                           <Button
                             size="sm"
                             variant="ghost"
-                            className="size-6 p-0 text-muted-foreground"
+                            className="size-5 p-0 text-muted-foreground"
                             onClick={() => editManager?.goToIndexMarker(firstMarker.id)}
                             title="선택한 마커로 이동"
                           >
-                            <ArrowRight className="size-3.5" />
+                            <ArrowRight className="size-3" />
                           </Button>
                         )}
                         <Button
                           size="sm"
                           variant="ghost"
-                          className="size-6 p-0 text-muted-foreground"
+                          className="size-5 p-0 text-muted-foreground"
                           onClick={() => editManager?.duplicateIndexTopic(topic.id)}
                           title="토픽 복제"
                         >
-                          <Copy className="size-3.5" />
+                          <Copy className="size-3" />
                         </Button>
                         <Button
                           size="sm"
                           variant="ghost"
-                          className="size-6 p-0 text-muted-foreground hover:text-destructive"
+                          className="size-5 p-0 text-muted-foreground hover:text-destructive"
                           onClick={() => editManager?.deleteIndexTopic(topic.id)}
                           title="토픽 삭제"
                         >
-                          <Trash2 className="size-3.5" />
+                          <Trash2 className="size-3" />
                         </Button>
                       </div>
                     </div>
