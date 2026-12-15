@@ -523,3 +523,127 @@ export const mergeDocumentData = (
   - `pnpm vitest run`: **PASS** (101개 파일, 1,104개 테스트 전체 통과)
 - `apps/pdf-gen`:
   - `packages/layout-element` 빌드(`dist/` 갱신) 후 `pnpm tsc --noEmit`: **PASS** (0 errors)
+
+---
+
+## 6. 데이터 병합 UI 구현 설계 (packages/layout-editor 리본 진입)
+
+> 엔진 코어(§1~§5)는 완료 상태다. 본 장은 데이터 병합 UI를 **공유 패키지 `packages/layout-editor`에 리본 진입으로** 구현하는 설계다.
+> 아키텍처 원칙(HOST_INTEGRATION): UI·상태·CSV 파싱·병합 로직은 `layout-editor`가 소유하고, 호스트(`apps/cts/layout`)는 **파일/서버 데이터 소스 제공·병합 출력 저장·피처 플래그·오버셋용 폰트/색상 리소스**만 주입한다.
+> 엔진이 이미 제공하는 것: `dataField` 토큰(`TextInlineData.variable: 'dataField'` + `dataFieldName`), 라이브 미리보기(`PageVariableContext.dataRecord` + `DocumentEngine.dataRecordContext`), 순수 병합(`mergeDocumentData` — `recordsPerPage: 'single' | number`, `removeBlankLines`, `tileColumns`, `tileSpacing`), 오버셋 리포트(`detectOversetText`).
+
+### 6.1 인디자인 UI → layout-editor 리본 매핑 (Adobe 공식 문서 기준)
+
+| InDesign | layout-editor (공유 패키지) |
+|---|---|
+| 데이터 병합 패널 (`창 > 유틸리티 > 데이터 병합`) | **"데이터 병합" 리본 탭** + `DataMergeRibbonGroup` |
+| Select Data Source (패널 메뉴) | 파일 선택(`<input type="file">` → `File.text()` → `parseCsv`) |
+| Show Import Options (구분자·인코딩) | 파싱 옵션 (구분자 자동 감지 + 수동 지정) |
+| 필드 목록 (텍스트/이미지 아이콘) | 리본 내 필드 드롭다운/목록 (v1 **텍스트 필드만**, `@` 제외) |
+| 필드 클릭 → 자리표시자 삽입 | 필드 선택 → `insertDataField(fieldName)` |
+| 미리보기 체크 + 레코드 내비게이션(이전/다음/번호) | 리본 내 미리보기 토글 + 레코드 이전/다음 + 번호 입력 |
+| Content Placement Options | 배치 옵션 다이얼로그 |
+| Create Merged Document (Records/Options 탭) | 병합 다이얼로그 |
+| Generate Overset Text Report | 오버셋 리포트 (호스트 폰트/색상 콜백) |
+| Export To PDF | 호스트 범위 — pdf-gen 연동 (별도) |
+
+### 6.2 데이터 소스 모델 · CSV 파싱 (`packages/layout-editor` 내부)
+
+**타입 (layout-editor 소유)** — 엔진의 `DataRecord = Record<string, string>`를 재사용:
+
+```typescript
+// packages/layout-editor/src/lib/data-merge/types.ts (NEW)
+import type { DataRecord } from 'layout-element/react';
+
+export type DataMergeSource = {
+  /** 첫 행(헤더)에서 파싱한 필드명 목록 (순서 보존, 중복 시 후자 유지) */
+  fields: string[];
+  /** 각 레코드 (필드명 → 문자열 값) */
+  records: DataRecord[];
+};
+```
+
+**CSV 파싱 (의존성 없음, `packages/layout-editor/src/lib/data-merge/parse-csv.ts` [NEW])** — RFC 4180 파서:
+- 구분자 쉼표/탭/세미콜론 자동 감지 + 수동 지정. 이중 인용·이스케이프(`""`)·인용 내 `\n` 다중 줄 필드 보존, UTF-8/BOM, 첫 행 = 필드명. `parse-csv.test.ts` 검증.
+
+**파일 읽기**: 브라우저 `<input type="file">` + `File.text()`로 로컬 CSV를 읽는다(브라우저 API, 도메인 무관 → layout-editor가 직접 처리). 서버 소스는 호스트가 `onSelectDataSource?: () => Promise<DataMergeSource>` 콜백으로 대체 제공한다.
+
+**이미지 필드(`@Photo`)**: 엔진이 텍스트 필드만 지원 → 범위 외. `@` 접두 필드명은 목록에서 제외/비활성.
+
+### 6.3 엔진 편집 레이어 브리지 (선행 의존 — `packages/layout-element`)
+
+layout-editor가 삽입·미리보기를 수행하려면 엔진 편집 레이어에 다음 2개 API가 필요하다:
+
+1. **`EditManager.insertDataField(fieldName: string): boolean`** — 현재 커서/선택에 `{ variable: 'dataField', dataFieldName: fieldName, content: fieldName }` 원자 토큰 삽입. 기존 `_insertTextVariable` 경로(`insertAtomicTokenIntoContent` + `runMapFromContent` + `_syncParagraphsOnSplice`) 재사용, `tokenFields`에 `dataFieldName` 포함.
+2. **`EditManager.setDataRecordContext(record: DataRecord | undefined): void`** — `LayoutDocumentElement.dataRecordContext` 세터 → `DocumentEngine.dataRecordContext` 전달 + 재레이아웃. 기존 `masterVariableContext` 패턴(`document.element.ts:408,414`) 복제.
+
+### 6.4 리본 탭 · DataMergeRibbonGroup
+
+- **리본 탭 등록**: `packages/layout-editor/src/components/toolbar/editor-ribbon.tsx`의 탭 목록(`visibleTabs`, 169–174)에 `{ key: 'data-merge', label: '데이터 병합' }` 추가, `renderTabContent()` switch(290+)에 `data-merge` 케이스 추가 → `DataMergeRibbonGroup` 렌더. (탭은 하드코딩 조합이며 레지스트리가 없음 — 기존 "마스터" 탭과 동일 패턴.)
+- **파일**:
+  - [NEW] `packages/layout-editor/src/components/ribbon/data-merge-ribbon-group.tsx`
+  - [NEW] `packages/layout-editor/src/components/data-merge/` (세션 훅·파서·다이얼로그 서브 모듈)
+  - [MODIFY] `packages/layout-editor/src/components/toolbar/editor-ribbon.tsx`
+  - [MODIFY] `packages/layout-editor/src/components/features/features.ts` (`dataMerge` 플래그)
+- **그룹 구성** (`@publix/ui` 리본 프리미티브 `RibbonGroup`/`RibbonRow`/`RibbonStack`/`RibbonLargeButton`):
+  - **데이터 소스**: "데이터 소스 선택" 버튼 → 파일 선택/파싱 → `useDataMerge()` 상태에 source 설정. "제거" 버튼.
+  - **필드 삽입**: `source.fields` 드롭다운 + 필드 목록 — 선택 시 `insertDataField(fieldName)` 호출(§6.3).
+  - **미리보기**: 토글(`previewEnabled`) + 이전/다음 화살표 + 번호 입력 — `setDataRecordContext(records[i])` 연동.
+  - **병합**: "병합 문서 생성" 버튼 → 병합 다이얼로그 열기. "배치 옵션" 버튼.
+- **게이팅**: `useEditorFeatures().dataMerge === false`면 그룹을 렌더하지 않는다(기존 `long-doc-ribbon-group.tsx`의 피처 게이트 패턴).
+
+### 6.5 데이터 병합 세션 상태 (`useDataMerge` 훅/컨텍스트)
+
+- **파일**: [NEW] `packages/layout-editor/src/components/data-merge/data-merge-context.tsx` (`DataMergeProvider` + `useDataMerge()`).
+- `LayoutEditor`가 `DataMergeProvider`를 에디터 서브트리에 마운트(기존 `FeaturesProvider`/`PanelsStateProvider` 옆, `layout-editor.tsx:3660–3663`).
+- **상태**: `{ source: DataMergeSource | null, activeRecordIndex: number, previewEnabled: boolean, options: DataMergeOptions }` + 액션(`selectSource`, `clearSource`, `setPreview`, `setRecord`, `setOptions`).
+- **비영속(세션)**: CSV 원문·전체 레코드는 문서 JSON을 오염시키지 않도록 어디에도 영속하지 않는다(InDesign도 데이터 소스는 병합 시점까지 트랜지언트). 필드명은 `dataFieldName`으로 문서에 이미 영속되어 재선택 시 미리보기가 복원된다.
+- **미리보기 부수 효과**: `setPreview`/`setRecord` 액션이 `setDataRecordContext(records[activeRecordIndex] ?? undefined)`를 호출해 엔진 라이브 치환을 트리거한다.
+
+### 6.6 병합 다이얼로그 · 배치 옵션 · 오버셋 리포트
+
+- **병합 다이얼로그** [NEW] `packages/layout-editor/src/components/data-merge/merge-dialog.tsx` — 제어 컴포넌트(`open`/`onOpenChange`/콜백, `@publix/ui` `Dialog`). `LayoutEditor`가 다이얼로그 열림 상태를 소유하고 리본 `onOpenMergeDialog` 콜백으로 전달(기존 `onOpenTocDialog` 패턴, `layout-editor.tsx:3739`/`editor-ribbon.tsx:380–396`).
+  - **Records 탭**: Records To Merge(전체/단일/범위), Records Per Document Page(`'single'` / `number` + `tileColumns`/`tileSpacing`).
+  - **Options 탭**: `Remove Blank Lines For Empty Fields`(`removeBlankLines`). 이미지 맞춤 옵션 v1 제외.
+  - **오버셋 리포트 체크**: 병합 후 오버셋 분석.
+  - **제출**: 폼 상태만 보유하고, 실제 병합은 호출부가 `mergeDocumentData(getDocumentData(), recordsSubset, options)` 수행(순수 로직 분리).
+- **배치 옵션 다이얼로그** [NEW] `placement-options-dialog.tsx` — `removeBlankLines`·타일링 기본값(`tileColumns`/`tileSpacing`).
+- **오버셋 리포트 다이얼로그** [NEW] `overset-report-dialog.tsx` — `detectOversetText(merged, fontLoader, colorRegistry)` 결과(프레임 id·넘침 라인 수) 표시. 폰트·색상은 호스트가 주입(`onReportOverset` 콜백으로 위임해도 무방).
+- **다이얼로그 배럴**: `packages/layout-editor/src/components/dialog/index.ts`에 병합/배치/오버셋 다이얼로그 재수출 추가.
+
+### 6.7 병합 출력 · 호스트 통합
+
+- **병합 실행**: 다이얼로그 제출 → `mergeDocumentData(currentDocumentData, records, options)` 호출(`layout-element/react` import). `currentDocumentData`는 `LayoutEditor`가 소유한 현재 문서 스냅샷(`getDocumentData` 내부 접근자).
+- **출력 콜백 (호스트 주입)**: `onMergeOutput(mergedDocumentData, meta)` prop — 호스트가 새 지면 저장(기본)·현재 문서 교체·내보내기 중 결정한다(InDesign "새 문서 생성" 대응). 정확한 대상은 호스트 제품 정책.
+- **피처 플래그**: `LayoutEditorFeatures.dataMerge?: boolean` 추가(`features.ts` 타입 + `DEFAULT_FEATURES` + `NEWSPAPER_PROFILE`/`DTP_PROFILE` + 문서). 호스트가 `CTS_EDITOR_FEATURES`에서 켜/끔.
+- **호스트 최소 구현 범위**: `apps/cts/layout`은 `features.dataMerge` 활성화 + `onMergeOutput`(저장/교체) + (오버셋용) 폰트/색상 리소스 콜백만 제공. 패널 등록·역할 조합은 불필요(리본 진입).
+
+### 6.8 작업 단위 (WU-DM-UI-*)
+
+> 각 WU는 원자적이며 순서대로 진행한다. 완료 기준은 해당 패키지 `pnpm tsc --noEmit` 0 에러 + 신규 테스트(`pnpm vitest run`) 통과다.
+
+- **WU-DM-UI-1: CSV 파서 + 소스 타입 (layout-editor)**
+  - [NEW] `packages/layout-editor/src/lib/data-merge/types.ts` + `parse-csv.ts` + `parse-csv.test.ts`
+- **WU-DM-UI-2: 엔진 편집 레이어 브리지 (선행, layout-element)**
+  - [MODIFY] `packages/layout-element/src/edit/edit-manager.ts` (`insertDataField`, `setDataRecordContext`)
+  - [MODIFY] `packages/layout-element/src/edit/text-edit-controller.ts` (`_insertDataField`)
+  - [MODIFY] `packages/layout-element/src/components/layout/document.element.ts` (`dataRecordContext` 세터)
+  - [NEW] 테스트 (`insertDataField` 원자 삽입·`dataFieldName` 보존, `setDataRecordContext` 라이브 치환)
+- **WU-DM-UI-3: 데이터 병합 세션 상태 훅 (layout-editor)**
+  - [NEW] `packages/layout-editor/src/components/data-merge/data-merge-context.tsx` (`DataMergeProvider` + `useDataMerge`)
+  - `LayoutEditor` 마운트 통합.
+- **WU-DM-UI-4: 리본 탭 · DataMergeRibbonGroup (layout-editor)**
+  - [NEW] `packages/layout-editor/src/components/ribbon/data-merge-ribbon-group.tsx`
+  - [MODIFY] `packages/layout-editor/src/components/toolbar/editor-ribbon.tsx` (탭 + renderTabContent)
+  - 데이터 소스 선택·필드 삽입·미리보기 컨트롤·병합/배치 버튼.
+- **WU-DM-UI-5: 피처 플래그 `dataMerge` (layout-editor)**
+  - [MODIFY] `packages/layout-editor/src/components/features/features.ts` (타입 + 프로파일 + 기본값)
+  - 리본 게이트 + FEATURES.md 문서.
+- **WU-DM-UI-6: 병합·배치·오버셋 다이얼로그 (layout-editor)**
+  - [NEW] `merge-dialog.tsx` + `placement-options-dialog.tsx` + `overset-report-dialog.tsx`
+  - [MODIFY] `dialog/index.ts` 배럴. `LayoutEditor` 다이얼로그 열림 상태/콜백 통합.
+- **WU-DM-UI-7: 호스트 통합 + 회귀 (apps/cts/layout)**
+  - `features.dataMerge` 활성화 + `onMergeOutput` 저장/교체 콜백.
+  - 전체 `pnpm tsc --noEmit`/`pnpm vitest run` 회귀.
+
+> **범위 외(유지)**: `@Photo` 이미지 필드(§6.2), Export To PDF(pdf-gen 연동 별도), 데이터 소스 서버 영속화(제품 정책).
