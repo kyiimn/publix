@@ -464,13 +464,18 @@ export const mergeDocumentData = (
 
 ---
 
-## 4. 명시적 범위 제외 / 후속 과제 / 의존성
+## 4. 명시적 범위 제외 / 후속 과제 / 구현 완료 항목
 
 1. **호스트 UI·CSV 파싱·데이터 소스 저장 (범위 외)**: 데이터 병합 패널, CSV/구분자 텍스트 파싱, 데이터 소스의 DB·메타데이터 저장, "데이터 소스 업데이트" UI는 호스트(`apps/cts/layout` 또는 향후 DTP 호스트) 영역이다. 엔진은 `DataRecord` 타입과 순수 함수만 제공한다.
-2. **이미지 필드(`@Photo`) (범위 외)**: InDesign의 `@` 접두 이미지 필드는 v1 엔진 범위에서 제외한다. 호스트가 `ImageData.url`을 레코드 값(파일 경로)으로 직접 설정하면 동일 효과를 낼 수 있으므로, 엔진에 이미지 전용 토큰을 추가하지 않는다.
-3. **다중 페이지 템플릿 및 마스터 슬롯 내 `dataField` 병합 (범위 외)**: v1 병합 템플릿은 단일 페이지로 한정하며(D6), `mergeDocumentData`는 문서 페이지 `children` 내 필드만 구체화한다(마스터 페이지 슬롯 위 `dataField`의 병합 시 페이지별 오버라이드/구체화는 v1 범위 외 — Phase 1 라이브 미리보기에서는 정상 동작).
-4. **스레드(stories) 포함 템플릿 병합 및 오버셋 리포트 (범위 외)**: 병합 출력의 스레드 id 재매핑·분리, 병합 후 오버셋 텍스트(Overset Text) 경고 리포트는 v1 범위에서 제외하고 문서화한다.
-5. **타일링(`recordsPerPage: number`) (의존성·고위험)**: WU-DM-8은 `DTP_INDESIGN_GAP_ANALYSIS.md` §4.2의 "일반 페이지 복제·문서 템플릿 체계"와 기하 레이아웃 의존성이 있어 별도 계획이 필요하다. `recordsPerPage: 'single'` 완성 후 재평가한다.
+2. **이미지 필드(`@Photo`) (범위 외)**: InDesign의 `@` 접두 이미지 필드는 엔진 범위에서 제외한다. 호스트가 `ImageData.url`을 레코드 값(파일 경로)으로 직접 설정하면 동일 효과를 낼 수 있으므로, 엔진에 이미지 전용 토큰을 추가하지 않는다.
+3. **다중 페이지 템플릿 및 마스터 슬롯 내 `dataField` 병합 (구현 완료 — 2026-12-15)**:
+   - `mergeDocumentData` `'single'` 모드가 레코드당 템플릿 전체 페이지를 복제한다.
+   - `resolvePageContentForRecord`가 `collectEffectiveMasterFramesForSlot` + `resolvePageSlotPosMap`으로 마스터 프레임을 투영(`overriddenMasterFrameIds`/`detachedMasterFrameIds` 억제)하고 `dataField` 구체화 후 마스터 마커를 재귀 제거해 페이지 `children`(`underlay` → `own` → `overlay`)에 베이킹한다.
+4. **스레드(`stories`) 병합 및 오버셋 리포트 (구현 완료 — 2026-12-15)**:
+   - `cloneFrameDataWithNewIds(frame, remap)`의 ID 리매핑 맵을 활용해 `cloneStoriesForRecord`가 레코드별 `StoryData.id` 재발급, `textFrameIds` 리매핑, `story.content` 구체화 및 `story.paragraphs` 재정렬을 수행한다.
+   - `src/engine/overset-report.ts`의 `detectOversetText`가 실제 조판 후 `TextFrameEngine.overflow`를 집계해 오버셋 리포트를 반환한다.
+5. **타일링(`recordsPerPage: number`) (구현 완료 — 2026-12-15, WU-DM-8)**:
+   - `DataMergeOptions.tileColumns`(기본 `ceil(√N)`)·`tileSpacing`(mm, 기본 `0`) 기반으로 템플릿 단일 페이지 콘텐츠를 `tileColumns × tileRows` 그리드 래퍼 프레임에 배치한다(고정 N개/페이지).
 6. **패키지 변경 승인**: `packages/layout-element/`는 다수 앱이 공유하는 핵심 엔진이므로, 착수 전 사용자 승인이 필요하다(`AGENTS.md` "Require approval for `packages/layout-element/`").
 
 ---
@@ -500,11 +505,21 @@ export const mergeDocumentData = (
 | Major | `src/engine/data-merge.ts` (`resolveFrameTreeContent`) | `removeBlankLines`로 빈 필드 문단 제거 또는 다중 줄 `dataField` 값(`\n` 포함) 확장 시 `TextFrameData.paragraphs` 배열 인덱스가 어긋나 후속 문단 스타일이 밀리는 결함 발견. | `remapParagraphBlocks` 헬퍼를 추가해 삭제된 블록의 스타일은 제거하고 다중 줄 분할 블록에는 원래 `paragraphs[i]`를 확장 적용한 뒤 `normalizeParagraphBlocks`로 정규화(`omit-when-empty`). `data-merge.test.ts`에 검증 테스트 추가. |
 | Clean | 3차 최종 감사 | `buildMergeBlocks`·`remapParagraphBlocks`·`TextData`·후행 개행 등 경계 조건 재감사 결과 **Critical / Major / Minor 0건**. | — |
 
-### 5.3 최종 검증 상태
+### 5.3 후속 과제(다중 페이지·타일링·마스터 베이킹·스레드/오버셋) 4차·5차 검증 및 수정 내역
+
+| 등급 | 대상 파일 | 발견 내용 | 수정 내역 |
+|---|---|---|---|
+| Critical | `src/engine/data-merge.ts` (`buildTiledPages`) | 타일 내부에 마스터 프레임을 베이킹했음에도 출력 페이지에서 `masterId`·`overriddenMasterFrameIds`·`detachedMasterFrameIds`·`marginOverridden`을 제거하지 않아 레이아웃 시 마스터가 이중 투영되는 버그. | `stripPageMergeMeta` 공용 헬퍼를 추출해 `clonePageForRecord`와 `buildTiledPages` 모두에서 마스터/페이지 메타를 일관 제거. |
+| Major | `src/engine/data-merge.ts` (`cloneStoriesForRecord`) | `remapParagraphBlocks` 결과가 `undefined`일 때 기존 `story.paragraphs`가 제거되지 않고 잔존하는 버그. | `paragraphs`를 먼저 구조 분해 분리 후 `remapParagraphBlocks` 결과가 있을 때만 할당. |
+| Major | `src/engine/data-merge.test.ts` | 스레드 리매핑·`story.paragraphs` 정리, 마스터 억제/`underlay`→`own`→`overlay` 순서, 타일링 마스터 메타 제거 테스트 누락. | 4개 신규 검증 테스트 추가 및 통과 확인. |
+| Minor | `src/engine/data-merge.ts` (`stripMasterMarkers`, `buildTiledPages`, `mergeDocumentData`) | `stripMasterMarkers`가 중첩 프레임/테이블 셀에 미적용, `tileColumns`/`tileSpacing` 및 빈 `template.pages` 입력 검증 누락. | `stripMasterMarkers` 재귀화 및 양의 정수/`>= 0`/빈 페이지 명시적 에러 throw 추가. |
+| Minor | `src/engine/overset-report.ts` | `collectVisibleTextFrameEngines()` 사용으로 `visible === false` 프레임 제외 사실이 JSDoc에 미기재. | JSDoc에 숨김 프레임 제외 명시. |
+
+### 5.4 최종 검증 상태
 
 - `packages/layout-element`:
   - `pnpm tsc --noEmit`: **PASS** (0 errors)
   - `pnpm run verify:engine-dom-free`: **PASS** (엔진 계층 DOM 참조 0건)
-  - `pnpm vitest run`: **PASS** (101개 파일, 1,096개 테스트 전체 통과)
+  - `pnpm vitest run`: **PASS** (101개 파일, 1,104개 테스트 전체 통과)
 - `apps/pdf-gen`:
-  - `packages/layout-element`의 `dist/` (`exports["./engine"]`) 갱신(`pnpm build`, 사용자 승인 필요) 후 `pnpm tsc --noEmit` 실행 필요 (현재 보류).
+  - `packages/layout-element` 빌드(`dist/` 갱신) 후 `pnpm tsc --noEmit`: **PASS** (0 errors)

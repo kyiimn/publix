@@ -126,6 +126,12 @@ InDesign 관점에서 보았을 때, 일반적인 웹 디자인 툴(SVG/HTML 캔
     - **편집기(`@publix/layout-editor`)**: `find-replace-session.ts`(콘텐츠 타깃 그룹핑 — 스레드=storyId·단일=frameId, 역방향 순수 합성, 그룹당 1 커밋·1 Undo, 커밋 후 재검색), `use-find-replace.ts`(250ms 라이브 검색·다음/이전·진행 앵커 치환·모두 바꾸기), `FindReplaceDialog`(`Ctrl/Cmd+F`), `findReplace` 피처 플래그. 검색 옵션: 대소문자 구분·전체 단어
     - 계약·검증: `EDITING_TEXT.md` §16, `API.md` "찾기/바꾸기 API", `FEATURES.md`. 검증 `find-replace.test.ts`·`find-replace-document.test.ts`·`mm-rect-transform.test.ts`·`find-replace-session.test.ts`·`use-find-replace.test.ts`
 
+16. **데이터 병합 (Data Merge — 엔진 코어)** (2026-12-15)
+    - **토큰 · 라이브 미리보기 (`master-resolver.ts`, `document-engine.ts`)**: `TextVariableKind`에 `'dataField'` 추가, `TextInlineData.dataFieldName` 보존(`AtomicInlineTokenFields`·`RunEntry`·`TextFrameEngine`·`endnote-sync.ts` 통합), `PageVariableContext.dataRecord` 및 `DocumentEngine.dataRecordContext`를 통한 라이브 미리보기 치환(마스터 편집 뷰 제외, 미지정 시 `«필드명»` 유지)
+    - **일괄 병합 (`src/engine/data-merge.ts`, 순수·DOM-free)**: `resolveRecordContent`·`removeBlankLines`(원본 필드 블록 기준 빈 줄 제거 및 `TextFrameData.paragraphs`·`StoryData.paragraphs` 인덱스 재정렬), `mergeDocumentData` (`recordsPerPage: 'single'` 다중 페이지 템플릿 복제, `recordsPerPage: number` + `tileColumns`/`tileSpacing` 라벨 타일링, 마스터 슬롯 `underlay`/`overlay` 베이킹 및 `overriddenMasterFrameIds`/`detachedMasterFrameIds` 억제, `cloneFrameDataWithNewIds` ID 리매핑 기반 `StoryData` 복제·스레드 연결 유지)
+    - **오버셋 리포트 (`src/engine/overset-report.ts`)**: `detectOversetText(doc, fontLoader, colorRegistry, ppm?)`로 병합 후 실제 조판 기준 넘침 프레임 및 라인 수 집계
+    - 계약·검증: [`DATA_MERGE_IMPLEMENTATION_PLAN.md`](./DATA_MERGE_IMPLEMENTATION_PLAN.md), `MASTER_PAGE.md` §3.4. 검증 `data-merge.type.test.ts`·`master-resolver.test.ts`·`document-engine.test.ts`·`data-merge.test.ts` (호스트 CSV/UI 및 `@Photo` 이미지 필드는 호스트 범위)
+
 ---
 
 ## 3. MVP 오픈 필수 추가 기능 (P0)
