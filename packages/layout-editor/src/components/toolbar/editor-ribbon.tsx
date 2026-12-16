@@ -168,7 +168,6 @@ type EditorRibbonProps = {
   onOpenIndexGenerate?: () => void;
   // 데이터 병합
   onSelectDataSource?: () => Promise<DataMergeSource | null | undefined>;
-  onOpenMergeDialog?: () => void;
   onOpenPlacementOptions?: () => void;
 };
 
@@ -177,7 +176,7 @@ const RIBBON_TABS: ReadonlyArray<{ value: RibbonTab; label: string }> = [
   { value: 'text', label: '텍스트' },
   { value: 'image', label: '이미지' },
   { value: 'table', label: '표' },
-  { value: 'data-merge', label: '데이터 병합' },
+  { value: 'data-merge', label: '데이터' },
 ];
 
 const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
@@ -236,7 +235,6 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
       onOpenIndexReference,
       onOpenIndexGenerate,
       onSelectDataSource,
-      onOpenMergeDialog,
       onOpenPlacementOptions,
     } = props;
 
@@ -474,12 +472,8 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
           return (
             <div className="flex items-stretch">
               <DataMergeRibbonGroup
-                isTextEditing={isTextEditing}
-                noteFocused={noteFocused}
                 onSelectDataSource={onSelectDataSource}
-                onOpenMergeDialog={onOpenMergeDialog}
                 onOpenPlacementOptions={onOpenPlacementOptions}
-                onSelectClose={onSelectClose}
               />
             </div>
           );

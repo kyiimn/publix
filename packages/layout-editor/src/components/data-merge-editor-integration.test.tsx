@@ -143,7 +143,7 @@ describe('LayoutEditor data merge integration', () => {
     );
     expect(textFrame.model?.plainText).toBe('성명: «Name»\n도시: «City»');
 
-    fireEvent.click(screen.getByRole('tab', { name: '데이터 병합' }));
+    fireEvent.click(screen.getByRole('tab', { name: '데이터' }));
     const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]');
     if (!fileInput) throw new Error('CSV file input is missing');
     const csvFile = new File([CSV_TEXT], 'source.csv', { type: 'text/csv' });
@@ -185,5 +185,98 @@ describe('LayoutEditor data merge integration', () => {
       current = editorRef.current?.getPageData() ?? null;
     });
     expect(JSON.stringify(current)).toContain('"variable":"dataField"');
+  });
+
+  describe('replaceDocument', () => {
+    const undoButton = (): HTMLButtonElement => screen.getByRole('button', { name: '실행 취소' }) as HTMLButtonElement;
+    const redoButton = (): HTMLButtonElement => screen.getByRole('button', { name: '다시 실행' }) as HTMLButtonElement;
+
+    const mountEditor = async (
+      template: DocumentData,
+      role?: 'layout' | 'viewer',
+    ): Promise<{ editorRef: React.RefObject<LayoutEditorHandle | null>; rerender: (nextRole: 'layout' | 'viewer') => void }> => {
+      const editorRef = React.createRef<LayoutEditorHandle>();
+      const element = (r?: 'layout' | 'viewer'): React.ReactElement => (
+        <UnitProvider companyUid="test-company">
+          <LayoutEditor
+            ref={editorRef}
+            initialPageData={template}
+            webMcpEnabled={false}
+            features={resolveFeatures({ dataMerge: true })}
+            {...(r !== undefined && { role: r })}
+          />
+        </UnitProvider>
+      );
+      const { container, rerender } = render(element(role));
+      const docEl = await waitFor((): LayoutDocumentElement => {
+        const el = container.querySelector<LayoutDocumentElement>('x-layout-document');
+        if (!el) throw new Error('Layout document is not mounted');
+        return el;
+      });
+      // 리소스 로드(resourcesReady)와 baseline snapshot push가 끝날 때까지 대기한다.
+      await waitFor((): void => {
+        const el = docEl.querySelector<TextFrameModelHost>(`#${TEXT_FRAME_ID}`);
+        if (!el?.model) throw new Error('Merge text frame is not laid out');
+      });
+      return { editorRef, rerender: (nextRole): void => rerender(element(nextRole)) };
+    };
+
+    it('replaces the document, notifies dirty, and supports undo and redo', async (): Promise<void> => {
+      const { editorRef } = await mountEditor(makeTemplate());
+      expect(editorRef.current?.getPageData()?.width).toBe(200);
+      expect(undoButton().disabled).toBe(true);
+
+      act((): void => {
+        editorRef.current?.replaceDocument({ ...makeTemplate(), width: 300 });
+      });
+      await waitFor(() => expect(editorRef.current?.getPageData()?.width).toBe(300));
+      expect(undoButton().disabled).toBe(false);
+      expect(redoButton().disabled).toBe(true);
+
+      fireEvent.click(undoButton());
+      await waitFor(() => expect(editorRef.current?.getPageData()?.width).toBe(200));
+      expect(redoButton().disabled).toBe(false);
+
+      fireEvent.click(redoButton());
+      await waitFor(() => expect(editorRef.current?.getPageData()?.width).toBe(300));
+    });
+
+    it('keeps the replaced document when role changes re-run the document load effect', async (): Promise<void> => {
+      const { editorRef, rerender } = await mountEditor(makeTemplate(), 'layout');
+      act((): void => {
+        editorRef.current?.replaceDocument({ ...makeTemplate(), width: 300 });
+      });
+      await waitFor(() => expect(editorRef.current?.getPageData()?.width).toBe(300));
+
+      rerender('viewer');
+      await act(async (): Promise<void> => {
+        await Promise.resolve();
+      });
+      expect(editorRef.current?.getPageData()?.width).toBe(300);
+    });
+
+    it('re-collects user locks for the replaced document and strips role-forced locks on read', async (): Promise<void> => {
+      const { editorRef } = await mountEditor(makeTemplate(), 'layout');
+      const replaced = makeTemplate();
+      const page = replaced.pages?.[0];
+      const frame = page?.children?.[0];
+      if (!page || !frame) throw new Error('template shape changed');
+      page.children = [
+        { ...frame, id: 'user-locked', lock: true },
+        { ...frame, id: 'ad-forced', role: 'ad', top: 100 },
+        { ...frame, id: 'ad-user-locked', role: 'ad', top: 150, lock: true },
+      ];
+      act((): void => {
+        editorRef.current?.replaceDocument(replaced);
+      });
+
+      await waitFor((): void => {
+        const children = editorRef.current?.getPageData()?.pages?.[0]?.children ?? [];
+        const byId = new Map(children.map((c) => [c.id, c]));
+        expect(byId.get('user-locked')?.lock).toBe(true);
+        expect(byId.get('ad-forced')?.lock).not.toBe(true);
+        expect(byId.get('ad-user-locked')?.lock).toBe(true);
+      });
+    });
   });
 });

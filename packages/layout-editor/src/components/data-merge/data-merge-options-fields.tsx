@@ -127,7 +127,7 @@ export type PlacementRecordFieldsProps = {
 };
 
 /**
- * `MergeDialog`(Records 탭)와 `PlacementOptionsDialog`가 공유하는
+ * `MergeDialog`(Records 탭)와 `DataMergeOptionsDialog`가 공유하는
  * 레코드당 페이지·타일 열/간격 입력 필드.
  *
  * @param props - 배치 옵션 초안과 변경 핸들러

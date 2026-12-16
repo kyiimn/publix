@@ -117,8 +117,8 @@ import {
   type PlaceGunItem,
   type TextStyle,
 } from 'layout-element/react';
-import { EditorSidebar, PlaceGunPanel, type EditorSidebarHandle, type PagePaneProps, type PreflightHostProps } from './pane';
-import { DataMergeProvider, MergeDialog, OversetReportDialog, PlacementOptionsDialog } from './data-merge';
+import { DataMergePanel, EditorSidebar, PlaceGunPanel, type EditorSidebarHandle, type PagePaneProps, type PreflightHostProps } from './pane';
+import { DataMergeProvider, DataMergeOptionsDialog, MergeDialog, OversetReportDialog } from './data-merge';
 import type { DataMergeSource } from '../lib/data-merge';
 import type { PreflightIssue } from '../lib/preflight';
 import { ZoomBar, type ZoomMode } from './toolbar/zoom-bar';
@@ -199,6 +199,21 @@ import type { EditorMetadata } from '../lib/editor-metadata';
 
 const TEXT_DEBOUNCE_MS = 2000;
 const MERGE_FAILED_MESSAGE = '병합을 실행할 수 없습니다.';
+
+/** 엔진 `mergeDocumentData` 오류(영문)를 화면 표시용 한글 문구로 매핑한다. */
+const MERGE_ERROR_DETAILS: ReadonlyArray<{ match: string; message: string }> = [
+  { match: 'tileColumns must be a positive integer', message: '타일 열 수는 1 이상의 정수여야 합니다.' },
+  { match: 'tileSpacing must be a non-negative finite number', message: '타일 간격은 0 이상의 숫자여야 합니다.' },
+  { match: 'template must have at least 1 page', message: '병합할 템플릿에 페이지가 하나 이상 있어야 합니다.' },
+  { match: 'recordsPerPage as a number requires a single-page template', message: '페이지당 여러 레코드(타일) 모드는 단일 페이지 템플릿에서만 사용할 수 있습니다.' },
+  { match: 'recordsPerPage must be a positive integer', message: '페이지당 레코드 수는 1 이상의 정수여야 합니다.' },
+];
+
+const toMergeFailureMessage = (err: unknown): string => {
+  if (!(err instanceof Error) || err.message.length === 0) return MERGE_FAILED_MESSAGE;
+  const detail = MERGE_ERROR_DETAILS.find(({ match }) => err.message.includes(match));
+  return detail ? `${MERGE_FAILED_MESSAGE} ${detail.message}` : MERGE_FAILED_MESSAGE;
+};
 
 const logger = createLogger('LayoutEditor');
 
@@ -322,6 +337,23 @@ export type LayoutEditorHandle = {
    * editorRef.current?.updateStyleResources(presetStyles, colorSet);
    */
   updateStyleResources: (styles: NamedStyleDefinition[], colors: CMYKColorSet) => void;
+
+  /**
+   * 현재 문서를 주어진 전체 문서로 교체한다(undo 가능).
+   *
+   * `initialPageData` prop을 갈아끼우지 않으므로 `resetHistory()`가 호출되지 않고,
+   * 직전 문서가 undo 스택에 남아 병합 결과 교체 등을 undo/redo로 되돌릴 수 있다.
+   * 데이터 병합의 "현재 문서 교체"처럼 호스트가 문서를 통째로 교체할 때 사용한다.
+   * 문서 로드와 같은 관문(id 보장·역할 적용·사용자 잠금 수집)을 거치며, 교체 전 문서의
+   * 선택/포커스는 해제되고 dirty 신호(`onDirtyChange`)가 발화된다.
+   *
+   * @param data - 교체할 전체 문서
+   * @returns 없음
+   *
+   * @example
+   * editorRef.current?.replaceDocument(merged);
+   */
+  replaceDocument: (data: DocumentData) => void;
 };
 
 type LayoutEditorProps = {
@@ -340,7 +372,7 @@ type LayoutEditorProps = {
    */
   onSavePattern?: (request: SavePatternRequest) => Promise<void>;
   /**
-   * 데이터 소스 선택 핸들러(선택). 주입 시 리본의 "데이터 소스 선택" 버튼이
+   * 데이터 소스 선택 핸들러(선택). 주입 시 리본의 "데이터소스" 버튼이
    * 로컬 CSV 파일 피커 대신 이 콜백을 호출한다.
    */
   onSelectDataSource?: () => Promise<DataMergeSource | null | undefined>;
@@ -530,6 +562,12 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const [resourcesVersion, setResourcesVersion] = React.useState(0);
   /** 역할 적용 전 원본에서 사용자 잠금이던 프레임 id (주입 데이터와 같은 id 기준). */
   const userLockedFrameIdsRef = React.useRef<ReadonlySet<string>>(new Set());
+  /**
+   * `replaceDocument`로 교체된 문서와 그 시점의 `initialPageData` 참조.
+   * `initialPageData` effect가 `role`/`resourcesReady` 변화로 재실행될 때 교체 이전의 prop
+   * 문서로 되돌아가지 않도록, 같은 prop 아래에서는 교체된 문서를 기준 문서로 사용한다.
+   */
+  const replacedDocumentRef = React.useRef<{ initial: DocumentData; doc: DocumentData } | null>(null);
   const layoutPageRef = React.useRef<LayoutDocumentElement>(null);
   const editManagerRef = React.useRef<EditManager | null>(null);
   const [editManagerForProvider, setEditManagerForProvider] = React.useState<EditManager | null>(null);
@@ -817,6 +855,45 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   }, [projectDocumentForElement, readMergedDocumentData, syncDocumentStateRefs]);
 
   /**
+   * 호스트 문서를 편집기 주입용으로 준비한다 — id 보장 → (역할 적용 전) 사용자 잠금 수집 → 역할 적용.
+   *
+   * 문서 로드(`initialPageData` effect)와 문서 교체({@link replaceDocument})의 단일 관문이다.
+   * 역할이 강제하는 잠금은 세션 중 값이 덮어써지므로, 저장 시 사용자 잠금만 복원할 수 있도록
+   * 역할 적용 전 문서에서 잠금 id를 수집한다.
+   *
+   * @param data - 역할 강제 잠금이 없는 호스트 문서
+   * @returns `applied`: 엔진에 주입할 문서, `userLockedIds`: 역할 적용 전 사용자 잠금 프레임 id
+   */
+  const prepareHostDocument = React.useCallback((data: DocumentData): { applied: DocumentData; userLockedIds: Set<string> } => {
+    const base = ensureIdsDeep(data);
+    const userLockedIds = new Set<string>();
+    for (const page of base.pages ?? []) {
+      if (Array.isArray(page.children)) collectUserLockedFrameIds(page.children, userLockedIds);
+    }
+    return { applied: applyRoleToDocumentData(base, role), userLockedIds };
+  }, [role]);
+
+  /**
+   * 역할 강제 잠금을 제거한 호스트 문서를 만든다 (저장·병합 입력 경계).
+   *
+   * 다중 페이지 문서의 모든 페이지를 그대로 유지한다 — `pages[0]`만 쓰면 2번째 이후
+   * 페이지가 유실된다. 역할 강제 잠금은 로드 시 {@link prepareHostDocument}가 재계산하므로
+   * 호스트로 나가는 문서에서는 제거하고, 사용자 잠금만 남긴다.
+   *
+   * @param doc - 엔진에서 읽은 현재 문서
+   * @returns 강제 잠금이 제거된 문서
+   */
+  const stripForcedLocksFromDocument = React.useCallback((doc: DocumentData): DocumentData => {
+    const pages = (doc.pages ?? []).map((page) => ({
+      ...page,
+      ...(Array.isArray(page.children) && {
+        children: stripRoleForcedLocks(page.children, role, userLockedFrameIdsRef.current),
+      }),
+    }));
+    return { ...doc, pages };
+  }, [role]);
+
+  /**
    * `initialPageData` prop이 변경되면 LayoutDocumentElement의 data를
    * 업데이트하여 외부 상태 변경이 즉시 반영되도록 한다.
    *
@@ -829,15 +906,12 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     if (!resourcesReady) return;
     const element = layoutPageRef.current;
     if (!element) return;
-    const base = ensureIdsDeep(initialPageData);
-    const applied = applyRoleToDocumentData(base, role);
     // 저장 시 강제 잠금을 제거하면서도 원래 사용자 잠금을 복원할 수 있도록,
     // 역할 적용 전(같은 id 기준) 잠금 id를 기록한다.
-    const lockedIds = new Set<string>();
-    for (const page of base.pages ?? []) {
-      if (Array.isArray(page.children)) collectUserLockedFrameIds(page.children, lockedIds);
-    }
-    userLockedFrameIdsRef.current = lockedIds;
+    const replaced = replacedDocumentRef.current;
+    const source = replaced !== null && replaced.initial === initialPageData ? replaced.doc : initialPageData;
+    const { applied, userLockedIds } = prepareHostDocument(source);
+    userLockedFrameIdsRef.current = userLockedIds;
     if (lastSyncedElementDataRef.current === applied) return;
     writeDocumentToElement(element, applied);
     if (applied.colors !== undefined) {
@@ -874,7 +948,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     })();
 
     return () => { cancelled = true; };
-  }, [initialPageData, resourcesReady, role, isViewer, writeDocumentToElement, syncDocumentStateRefs]);
+  }, [initialPageData, resourcesReady, isViewer, prepareHostDocument, writeDocumentToElement, syncDocumentStateRefs]);
 
   /**
    * EditManager 이벤트로부터 LayoutDocumentElement의 현재 data를 읽어와
@@ -1005,12 +1079,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       flushPendingMutations();
       let merged: DocumentData;
       try {
-        merged = mergeDocumentData(documentDataRef.current, records, options);
+        merged = mergeDocumentData(stripForcedLocksFromDocument(documentDataRef.current), records, options);
       } catch (err: unknown) {
         logger.error('Failed to merge document data', err);
-        return err instanceof Error && err.message.length > 0
-          ? `${MERGE_FAILED_MESSAGE} (${err.message})`
-          : MERGE_FAILED_MESSAGE;
+        return toMergeFailureMessage(err);
       }
       if (onMergeOutput === undefined) {
         logger.warn('onMergeOutput is not provided; the merged document is discarded');
@@ -1029,7 +1101,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       }
       return null;
     },
-    [flushPendingMutations, onMergeOutput, onReportOverset],
+    [flushPendingMutations, stripForcedLocksFromDocument, onMergeOutput, onReportOverset],
   );
 
   React.useEffect(() => {
@@ -1898,6 +1970,66 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     [flushPendingMutations, readMergedDocumentData, writeDocumentToElement, syncDocumentStateRefs, pushSnapshot, recomputeAllStyles, onDirtyChange],
   );
 
+  /**
+   * 전체 문서를 엔진에 주입하고 1 Undo 스냅샷으로 커밋한다 — 문서 단위 변경의 단일 관문.
+   *
+   * 엔진이 정규화한 결과를 다시 읽어 스냅샷/React state에 반영하고 dirty 신호를 발화한다.
+   * `pruneLongDoc`이면 본문에서 참조가 사라진 긴 문서 고아 엔트리(각주·미주·색인·앵커·
+   * 상호참조) 정리를 같은 커밋에 포함한다 — 정리 단계의 `documentMutation` 스냅샷은
+   * 배치로 억제하고 최종 상태를 한 번만 push한다.
+   *
+   * @param nextDoc - 주입할 전체 문서
+   * @param options - `pruneLongDoc`: 고아 엔트리 정리 포함 여부
+   * @returns 없음
+   */
+  const commitDocument = React.useCallback((nextDoc: DocumentData, options?: { pruneLongDoc?: boolean }): void => {
+    const element = layoutPageRef.current;
+    if (!element) return;
+    let applied = writeDocumentToElement(element, nextDoc, { reReadFromElement: true });
+    if (options?.pruneLongDoc === true) {
+      beginMutationBatch();
+      try {
+        if (editManagerRef.current?.pruneOrphanedLongDocEntries() === true) {
+          applied = readMergedDocumentData(element);
+        }
+      } finally {
+        endMutationBatch();
+      }
+    }
+    pushSnapshot(applied);
+    onDirtyChange?.();
+  }, [writeDocumentToElement, readMergedDocumentData, pushSnapshot, onDirtyChange]);
+
+  /**
+   * 호스트가 만든 전체 문서로 현재 문서를 교체한다 (`LayoutEditorHandle.replaceDocument`).
+   *
+   * 문서 로드(`initialPageData` effect)와 같은 관문({@link prepareHostDocument})으로 id 보장·
+   * 역할 적용·사용자 잠금 수집을 수행한 뒤 {@link commitDocument}로 1 Undo 스냅샷에 커밋한다.
+   * `resetHistory()`를 호출하지 않으므로 직전 문서가 undo 스택에 남는다. 교체 전 문서의
+   * 선택/포커스는 새 문서에 존재하지 않을 수 있어 해제하며, 이전 선택은 이전 스냅샷에 보존되어
+   * undo 시 복원된다.
+   *
+   * @param data - 교체할 전체 문서 (역할 강제 잠금이 없는 호스트 문서)
+   * @returns 없음
+   */
+  const replaceDocument = React.useCallback((data: DocumentData): void => {
+    if (!layoutPageRef.current) return;
+    flushPendingMutations();
+    const { applied, userLockedIds } = prepareHostDocument(data);
+    userLockedFrameIdsRef.current = userLockedIds;
+    replacedDocumentRef.current = { initial: initialPageData, doc: data };
+    const manager = editManagerRef.current;
+    manager?.blurTextFrame();
+    manager?.blurNote();
+    manager?.clearLayoutSelection(false);
+    if (applied.colors !== undefined) {
+      void ColorRegistry.getInstance().init(applied.colors);
+    }
+    commitDocument(applied);
+    recomputeAllStyles();
+    setResourcesVersion((v) => v + 1);
+  }, [initialPageData, flushPendingMutations, prepareHostDocument, commitDocument, recomputeAllStyles]);
+
   const cancelScheduledDataSync = React.useCallback((): void => {
     if (pendingSyncRafRef.current !== null) {
       cancelAnimationFrame(pendingSyncRafRef.current);
@@ -2005,13 +2137,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       // 다중 페이지 문서의 모든 페이지를 그대로 반환한다 — `pages[0]`만 반환하면
       // 2번째 이후 페이지가 유실된다. 역할 강제 잠금은 로드 시 재계산되므로
       // 저장 데이터에서는 제거하고, 사용자 잠금만 문서에 남긴다.
-      const pages = (currentData.pages ?? []).map((page) => ({
-        ...page,
-        ...(Array.isArray(page.children) && {
-          children: stripRoleForcedLocks(page.children, role, userLockedFrameIdsRef.current),
-        }),
-      }));
-      return { ...currentData, pages };
+      return stripForcedLocksFromDocument(currentData);
     },
     getEditorMetadata: (): EditorMetadata => {
       const scrollContainer = previewScrollRef.current;
@@ -2059,7 +2185,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       // 4. 리본 색상/폰트 옵션 재로드 트리거 (신규 색상 이름 등 반영).
       setResourcesVersion((v) => v + 1);
     },
-  }), [readMergedDocumentData, syncDocumentStateRefs, role, zoomMode, customZoom, sidebarOpen, panelStates, snapEnabled, absoluteInsertDefault, showPlaceholderBorders, showThreadConnectors, showRulers, selectedLayoutsRef, pageFocusMode, activePageId, activePageNumber, recomputeAllStyles]);
+    replaceDocument,
+  }), [readMergedDocumentData, syncDocumentStateRefs, role, zoomMode, customZoom, sidebarOpen, panelStates, snapEnabled, absoluteInsertDefault, showPlaceholderBorders, showThreadConnectors, showRulers, selectedLayoutsRef, pageFocusMode, activePageId, activePageNumber, recomputeAllStyles, replaceDocument, stripForcedLocksFromDocument]);
 
   // ── Popover/툴바 change 핸들러 ─────────────────────────────────
   const {
@@ -2985,24 +3112,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
    * (각주·미주·색인·앵커·상호참조) 정리를 같은 커밋에 포함한다 — 정리 단계의
    * `documentMutation` 스냅샷은 배치로 억제하고 최종 상태를 한 번만 push한다.
    */
-  const commitDocument = React.useCallback((nextDoc: DocumentData, options?: { pruneLongDoc?: boolean }): void => {
-    const element = layoutPageRef.current;
-    if (!element) return;
-    let applied = writeDocumentToElement(element, nextDoc, { reReadFromElement: true });
-    if (options?.pruneLongDoc === true) {
-      beginMutationBatch();
-      try {
-        if (editManagerRef.current?.pruneOrphanedLongDocEntries() === true) {
-          applied = readMergedDocumentData(element);
-        }
-      } finally {
-        endMutationBatch();
-      }
-    }
-    pushSnapshot(applied);
-    onDirtyChange?.();
-  }, [writeDocumentToElement, readMergedDocumentData, pushSnapshot, onDirtyChange]);
-
   const commitPages = React.useCallback((nextPages: PageData[], options?: { pruneLongDoc?: boolean }): void => {
     const element = layoutPageRef.current;
     if (!element) return;
@@ -3810,7 +3919,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 isTextEditing={toolbarMode === 'text-edit'}
                 onOpenTocDialog={() => setTocDialogOpen(true)}
                 onSelectDataSource={onSelectDataSource}
-                onOpenMergeDialog={() => setMergeDialogOpen(true)}
                 onOpenPlacementOptions={() => setPlacementDialogOpen(true)}
                 onUpdateToc={() => { editManagerRef.current?.updateToc(); }}
                 onInsertFootnote={() => {
@@ -4080,6 +4188,15 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 )}
 
                 {!isViewer && <PlaceGunPanel />}
+
+                {!isViewer && resolvedFeatures.dataMerge !== false && (
+                  <DataMergePanel
+                    isTextEditing={toolbarMode === 'text-edit'}
+                    noteFocused={noteFocused}
+                    onOpenMergeDialog={() => setMergeDialogOpen(true)}
+                    onSelectClose={handleSelectCloseRestoreFocus}
+                  />
+                )}
               </div>
 
               {!isViewer && (
@@ -4688,7 +4805,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                   canReportOverset={onReportOverset !== undefined}
                   onSubmit={handleMergeSubmit}
                 />
-                <PlacementOptionsDialog open={placementDialogOpen} onOpenChange={setPlacementDialogOpen} />
+                <DataMergeOptionsDialog
+                  open={placementDialogOpen}
+                  onOpenChange={setPlacementDialogOpen}
+                  showDelimiter={onSelectDataSource === undefined}
+                />
                 <OversetReportDialog open={oversetDialogOpen} onOpenChange={setOversetDialogOpen} report={oversetReport} />
               </>
             )}

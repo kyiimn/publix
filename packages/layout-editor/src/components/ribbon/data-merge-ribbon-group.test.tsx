@@ -1,12 +1,11 @@
 import * as React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@publix/ui';
 import { EditManagerProvider } from '../../contexts/edit-manager-context';
 import { FeaturesProvider } from '../features/features-context';
 import { resolveFeatures } from '../features/features';
-import { DataMergeProvider, useDataMerge } from '../data-merge';
+import { DataMergeProvider, useDataMerge, type DelimiterOption } from '../data-merge';
 import { DataMergeRibbonGroup } from './data-merge-ribbon-group';
 import type { DataMergeSource } from '../../lib/data-merge';
 
@@ -30,38 +29,33 @@ const makeCsvFile = (text: string): File => {
   return file;
 };
 
-const SourceSeeder: React.FC<{ source: DataMergeSource | null }> = ({ source }) => {
-  const { selectSource } = useDataMerge();
+const DelimiterSeeder: React.FC<{ delimiter: DelimiterOption }> = ({ delimiter }) => {
+  const { setDelimiter } = useDataMerge();
   React.useEffect(() => {
-    if (source !== null) selectSource(source);
-  }, [source, selectSource]);
+    setDelimiter(delimiter);
+  }, [delimiter, setDelimiter]);
   return null;
 };
 
 type RenderOptions = {
   dataMerge?: boolean;
-  isTextEditing?: boolean;
-  noteFocused?: boolean;
-  source?: DataMergeSource | null;
-  insertDataField?: (name: string) => boolean;
+  delimiter?: DelimiterOption;
   onSelectDataSource?: () => Promise<DataMergeSource | null | undefined>;
-  onSelectClose?: () => void;
+  /** 데이터 소스 상태를 관찰할 프로브 (예: 파싱 결과 필드 검증). */
+  probe?: React.ReactNode;
 };
 
 const renderRibbon = (opts: RenderOptions = {}): ReturnType<typeof render> => {
   const setDataRecordContext = vi.fn();
-  const insertDataField = opts.insertDataField ?? vi.fn(() => true);
   return render(
     <TooltipProvider>
       <FeaturesProvider features={resolveFeatures({ dataMerge: opts.dataMerge ?? true })}>
-        <EditManagerProvider editManager={{ setDataRecordContext, insertDataField } as never}>
+        <EditManagerProvider editManager={{ setDataRecordContext } as never}>
           <DataMergeProvider>
-            <SourceSeeder source={opts.source ?? null} />
+            <DelimiterSeeder delimiter={opts.delimiter ?? 'auto'} />
+            {opts.probe}
             <DataMergeRibbonGroup
-              isTextEditing={opts.isTextEditing ?? true}
-              noteFocused={opts.noteFocused ?? false}
               {...(opts.onSelectDataSource !== undefined && { onSelectDataSource: opts.onSelectDataSource })}
-              {...(opts.onSelectClose !== undefined && { onSelectClose: opts.onSelectClose })}
             />
           </DataMergeProvider>
         </EditManagerProvider>
@@ -76,83 +70,43 @@ const fileInput = (container: HTMLElement): HTMLInputElement => {
   return input;
 };
 
-const openFieldMenu = async (): Promise<void> => {
-  fireEvent.click(screen.getByRole('button', { name: /필드 삽입/ }));
-  await screen.findByRole('menu');
-};
-
 describe('DataMergeRibbonGroup', () => {
   it('renders nothing when features.dataMerge is false', (): void => {
     const { container } = renderRibbon({ dataMerge: false });
     expect(container.textContent).toBe('');
   });
 
-  it('disables field insertion when not text-editing or when note is focused', (): void => {
-    renderRibbon({ isTextEditing: false, source: SOURCE_WITH_IMAGE_FIELD });
-    expect(screen.getByRole('button', { name: /필드 삽입/ })).toHaveProperty('disabled', true);
-
-    cleanup();
-    renderRibbon({ isTextEditing: true, noteFocused: true, source: SOURCE_WITH_IMAGE_FIELD });
-    expect(screen.getByRole('button', { name: /필드 삽입/ })).toHaveProperty('disabled', true);
-  });
-
-  it('excludes @-prefixed image fields and inserts selected text field', async (): Promise<void> => {
-    const insertDataField = vi.fn(() => true);
-    renderRibbon({ source: SOURCE_WITH_IMAGE_FIELD, insertDataField });
-
-    const insertBtn = screen.getByRole('button', { name: /필드 삽입/ });
-    expect(insertBtn).toHaveProperty('disabled', false);
-    await openFieldMenu();
-
-    expect(await screen.findByText('Name')).toBeTruthy();
-    expect(screen.getByText('City')).toBeTruthy();
-    expect(screen.queryByText('@Photo')).toBeNull();
-
-    fireEvent.click(screen.getByText('City'));
-    expect(insertDataField).toHaveBeenCalledWith('City');
-  });
-
-  it('excludes blank field names from the insertion list', async (): Promise<void> => {
-    const fields = ['Name', '', '   ', 'City'];
-    renderRibbon({ source: { fields, records: fields.map((name) => ({ [name]: name === '' ? '' : 'x' })) } });
-    await openFieldMenu();
-
-    expect(await screen.findByText('Name')).toBeTruthy();
-    expect(screen.getByText('City')).toBeTruthy();
-    expect(screen.getAllByRole('menuitem')).toHaveLength(2);
-  });
-
   it('loads a local CSV file through the hidden file input and resets it for reuse', async (): Promise<void> => {
-    const { container } = renderRibbon();
+    let latestSource: DataMergeSource | null = null;
+    const Probe = (): null => {
+      latestSource = useDataMerge().source;
+      return null;
+    };
+
+    const { container } = renderRibbon({ probe: <Probe /> });
     const input = fileInput(container);
 
     fireEvent.change(input, { target: { files: [makeCsvFile('name,city\nAda,London\nLin,Taipei')] } });
 
-    await waitFor(() => expect(screen.getByText('/ 2')).toBeTruthy());
-    expect(screen.getByRole('button', { name: '데이터 소스 변경' })).toBeTruthy();
+    await waitFor(() => expect(latestSource?.records).toHaveLength(2));
+    expect(screen.getByRole('button', { name: '데이터소스' })).toBeTruthy();
     expect(input.value).toBe('');
-    await openFieldMenu();
-    expect(await screen.findByText('city')).toBeTruthy();
-    expect(screen.getByText('name')).toBeTruthy();
   });
 
   it('parses with the manually selected delimiter', async (): Promise<void> => {
-    const user = userEvent.setup();
-    const { container } = renderRibbon();
-    const delimiterTrigger = screen.getByRole('combobox', { name: 'CSV 구분자' });
+    let latestSource: DataMergeSource | null = null;
+    const Probe = (): null => {
+      latestSource = useDataMerge().source;
+      return null;
+    };
 
-    await user.click(delimiterTrigger);
-    await user.click(await screen.findByRole('option', { name: '구분자: 쉼표 (,)' }));
-    await waitFor(() => expect(delimiterTrigger.textContent).toContain('쉼표'));
+    const { container } = renderRibbon({ delimiter: ',', probe: <Probe /> });
 
     fireEvent.change(fileInput(container), {
       target: { files: [makeCsvFile('name;note,tag\nAda;hello,first')] },
     });
-    await waitFor(() => expect(screen.getByText('/ 1')).toBeTruthy());
 
-    await openFieldMenu();
-    expect(await screen.findByText('name;note')).toBeTruthy();
-    expect(screen.getByText('tag')).toBeTruthy();
+    await waitFor(() => expect(latestSource?.fields).toEqual(['name;note', 'tag']));
   });
 
   it('keeps the previous state when the CSV file cannot be read', async (): Promise<void> => {
@@ -165,58 +119,22 @@ describe('DataMergeRibbonGroup', () => {
     fireEvent.change(input, { target: { files: [file] } });
 
     await waitFor(() => expect(input.value).toBe(''));
-    expect(screen.getByRole('button', { name: '데이터 소스 선택' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '병합 문서 생성' })).toHaveProperty('disabled', true);
+    expect(screen.getByRole('button', { name: '데이터소스' })).toBeTruthy();
     loggerError.mockRestore();
   });
 
-  it('supports record navigation via buttons and numeric record input', (): void => {
-    renderRibbon({ source: SOURCE_WITH_IMAGE_FIELD });
+  it('invokes host onSelectDataSource callback when provided', async (): Promise<void> => {
+    let latestSource: DataMergeSource | null = null;
+    const Probe = (): null => {
+      latestSource = useDataMerge().source;
+      return null;
+    };
 
-    const input = screen.getByRole('spinbutton', { name: '레코드 번호' }) as HTMLInputElement;
-    expect(input.value).toBe('1');
-
-    fireEvent.click(screen.getByRole('button', { name: '다음 레코드' }));
-    expect(input.value).toBe('2');
-
-    fireEvent.change(input, { target: { value: '3' } });
-    fireEvent.keyDown(input, { key: 'Enter' });
-    expect(input.value).toBe('3');
-    expect(screen.getByRole('button', { name: '다음 레코드' })).toHaveProperty('disabled', true);
-  });
-
-  it('clamps an out-of-range record number to the nearest record', (): void => {
-    renderRibbon({ source: SOURCE_WITH_IMAGE_FIELD });
-    const input = screen.getByRole('spinbutton', { name: '레코드 번호' }) as HTMLInputElement;
-
-    fireEvent.change(input, { target: { value: '99' } });
-    fireEvent.blur(input);
-    expect(input.value).toBe('3');
-
-    fireEvent.change(input, { target: { value: '' } });
-    fireEvent.blur(input);
-    expect(input.value).toBe('3');
-  });
-
-  it('invokes host onSelectDataSource callback when provided and hides the delimiter selector', async (): Promise<void> => {
     const onSelectDataSource = vi.fn(async () => SOURCE_WITH_IMAGE_FIELD);
-    renderRibbon({ onSelectDataSource });
+    renderRibbon({ onSelectDataSource, probe: <Probe /> });
 
-    expect(screen.queryByRole('combobox', { name: 'CSV 구분자' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /데이터 소스 선택/ }));
+    fireEvent.click(screen.getByRole('button', { name: /데이터소스/ }));
     await waitFor(() => expect(onSelectDataSource).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(screen.getByText('/ 3')).toBeTruthy());
-  });
-
-  it('restores text editing focus when the field menu closes', async (): Promise<void> => {
-    const onSelectClose = vi.fn();
-    const insertDataField = vi.fn(() => true);
-    renderRibbon({ source: SOURCE_WITH_IMAGE_FIELD, insertDataField, onSelectClose });
-
-    await openFieldMenu();
-    fireEvent.click(await screen.findByText('Name'));
-
-    expect(insertDataField).toHaveBeenCalledWith('Name');
-    await waitFor(() => expect(onSelectClose).toHaveBeenCalled());
+    await waitFor(() => expect(latestSource?.records).toHaveLength(3));
   });
 });

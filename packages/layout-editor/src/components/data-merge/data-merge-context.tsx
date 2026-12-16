@@ -10,6 +10,9 @@ import type { DataMergeSource } from '../../lib/data-merge';
  * 필드명만 `dataFieldName` 토큰으로 문서에 이미 영속된다. 미리보기·레코드 내비게이션은
  * `EditManager.setDataRecordContext`를 통해 엔진 라이브 치환을 트리거한다.
  */
+/** 로컬 CSV 파싱 구분자 (`auto` = 자동 감지). */
+export type DelimiterOption = 'auto' | ',' | '\t' | ';';
+
 export type DataMergeContextValue = {
   /** 현재 선택된 데이터 소스 (미선택 시 null) */
   source: DataMergeSource | null;
@@ -19,6 +22,8 @@ export type DataMergeContextValue = {
   previewEnabled: boolean;
   /** 병합 기본 옵션 (배치 옵션 다이얼로그에서 편집) */
   options: DataMergeOptions;
+  /** 로컬 CSV 파싱 구분자 (데이터 병합 옵션 다이얼로그에서 편집) */
+  delimiter: DelimiterOption;
   /** 데이터 소스를 교체하고 활성 레코드를 첫 레코드로 초기화한다. */
   selectSource: (source: DataMergeSource) => void;
   /** 데이터 소스와 미리보기를 해제한다. */
@@ -29,6 +34,8 @@ export type DataMergeContextValue = {
   setActiveRecordIndex: (index: number) => void;
   /** 병합 기본 옵션을 교체한다. */
   setOptions: (options: DataMergeOptions) => void;
+  /** 로컬 CSV 파싱 구분자를 교체한다. */
+  setDelimiter: (delimiter: DelimiterOption) => void;
 };
 
 const DataMergeContext = React.createContext<DataMergeContextValue | null>(null);
@@ -52,6 +59,7 @@ export const DataMergeProvider: React.FC<DataMergeProviderProps> = ({ children }
   const [activeRecordIndex, setActiveRecordIndexState] = React.useState(0);
   const [previewEnabled, setPreviewEnabledState] = React.useState(false);
   const [options, setOptionsState] = React.useState<DataMergeOptions>({});
+  const [delimiter, setDelimiterState] = React.useState<DelimiterOption>('auto');
   const lastInjectedRecordRef = React.useRef<DataRecord | undefined>(undefined);
   const lastInjectedEditManagerRef = React.useRef<EditManager | null | undefined>(undefined);
 
@@ -101,19 +109,25 @@ export const DataMergeProvider: React.FC<DataMergeProviderProps> = ({ children }
     setOptionsState(next);
   }, []);
 
+  const setDelimiter = React.useCallback((next: DelimiterOption): void => {
+    setDelimiterState(next);
+  }, []);
+
   const value = React.useMemo<DataMergeContextValue>(
     () => ({
       source,
       activeRecordIndex,
       previewEnabled,
       options,
+      delimiter,
       selectSource,
       clearSource,
       setPreviewEnabled,
       setActiveRecordIndex,
       setOptions,
+      setDelimiter,
     }),
-    [source, activeRecordIndex, previewEnabled, options, selectSource, clearSource, setPreviewEnabled, setActiveRecordIndex, setOptions],
+    [source, activeRecordIndex, previewEnabled, options, delimiter, selectSource, clearSource, setPreviewEnabled, setActiveRecordIndex, setOptions, setDelimiter],
   );
 
   return <DataMergeContext.Provider value={value}>{children}</DataMergeContext.Provider>;

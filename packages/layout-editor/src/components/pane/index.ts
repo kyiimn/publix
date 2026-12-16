@@ -1,3 +1,4 @@
+export * from './data-merge-panel';
 export * from './editor-sidebar';
 export * from './frame-style-inspector-pane';
 export * from './frame-tree-pane';

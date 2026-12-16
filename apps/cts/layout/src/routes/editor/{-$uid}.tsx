@@ -824,10 +824,7 @@ function EditorPage(): React.ReactElement {
                         panels={editorPanels}
                         defaultSidebarTab={editorDefaultTab}
                         features={CTS_EDITOR_FEATURES}
-                        onMergeOutput={(merged): void => {
-                          setInjectedPageData(merged);
-                          setIsDirty(true);
-                        }}
+                        onMergeOutput={(merged): void => editorRef.current?.replaceDocument(merged)}
                         onReportOverset={(merged) => computeOversetReport(merged)}
                         resolvePlaceGunItem={resolvePlaceGunItem}
                         webMcpEnabled={!isPressed}

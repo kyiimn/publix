@@ -153,9 +153,9 @@ grep -rn "process.env" apps/cts/layout/src packages/layout-editor/src
 
 ## 12. 데이터 병합 — `onMergeOutput` · `onReportOverset` · `onSelectDataSource`
 
-데이터 병합은 `features.dataMerge`로 켠다(기본 OFF — [`FEATURES.md`](./FEATURES.md)). 리본 '데이터 병합' 탭, 세션 상태(`DataMergeProvider`), CSV 파서(`parseCsv`), 병합·배치·오버셋 다이얼로그는 패키지가 소유하고 호스트는 **출력 저장과 리소스**만 주입한다. 필드 삽입·미리보기·병합은 모두 엔진 API(`EditManager.insertDataField`·`setDataRecordContext`, `mergeDocumentData`, `detectOversetText`)를 호출한다.
+데이터 병합은 `features.dataMerge`로 켠다(기본 OFF — [`FEATURES.md`](./FEATURES.md)). 리본 '데이터' 탭, 세션 상태(`DataMergeProvider`), CSV 파서(`parseCsv`), 병합·배치·오버셋 다이얼로그는 패키지가 소유하고 호스트는 **출력 저장과 리소스**만 주입한다. 필드 삽입·미리보기·병합은 모두 엔진 API(`EditManager.insertDataField`·`setDataRecordContext`, `mergeDocumentData`, `detectOversetText`)를 호출한다.
 
-- **`LayoutEditorProps.onMergeOutput?: (merged: DocumentData, meta: { recordCount: number }) => void`** — 병합 다이얼로그 제출 시 패키지가 `mergeDocumentData(현재 문서, 선택 레코드, 옵션)`으로 만든 병합 문서를 전달한다. 새 지면 저장·현재 문서 교체·내보내기 중 무엇을 할지는 호스트 정책이다(InDesign "새 문서 생성" 대응). 미주입 시 병합 결과는 버려지고 경고 로그를 남긴다.
+- **`LayoutEditorProps.onMergeOutput?: (merged: DocumentData, meta: { recordCount: number }) => void`** — 병합 다이얼로그 제출 시 패키지가 `mergeDocumentData(현재 문서, 선택 레코드, 옵션)`으로 만든 병합 문서를 전달한다. 새 지면 저장·현재 문서 교체·내보내기 중 무엇을 할지는 호스트 정책이다(InDesign "새 문서 생성" 대응). 미주입 시 병합 결과는 버려지고 경고 로그를 남긴다. 현재 문서 교체는 `initialPageData`를 갈아끼우지 말고 `LayoutEditorHandle.replaceDocument(merged)`를 호출한다 — `resetHistory()` 없이 1 Undo 스냅샷으로 커밋되어 직전 문서를 undo로 복원할 수 있고, dirty 신호(`onDirtyChange`)도 함께 발화한다. 전달되는 병합 문서는 `getPageData()`와 같이 역할 강제 잠금이 제거된 호스트 문서이며, `replaceDocument`가 문서 로드와 동일한 관문(id 보장·역할 적용·사용자 잠금 수집)을 거쳐 주입한다.
 - **`LayoutEditorProps.onReportOverset?: (merged: DocumentData) => OversetTextReport | Promise<OversetTextReport>`** — 호스트가 폰트·색상 리소스로 엔진 `detectOversetText(doc, fontLoader, colorRegistry)`를 실행한 리포트를 반환한다. 미주입 시 병합 다이얼로그의 오버셋 체크가 비노출된다. 신문 호스트의 구현은 `apps/cts/layout/src/lib/layout-loader.ts`의 `computeOversetReport`다.
 - **`LayoutEditorProps.onSelectDataSource?: () => Promise<DataMergeSource | null | undefined>`** — 로컬 CSV 파일 피커(`File.text()` + 패키지 `parseCsv`)를 대체해 서버·DB 데이터 소스를 제공한다. `null`/`undefined` 반환은 선택 취소다. 호스트는 패키지가 내보내는 `parseCsv`·`DataMergeSource`를 재사용해 같은 형식으로 넘긴다.
 - 데이터 소스(CSV 원문·전체 레코드)는 어디에도 영속되지 않는다(세션 전용). 문서에는 필드명(`dataFieldName`)만 남으므로, 문서를 다시 열어 데이터 소스를 다시 선택하면 미리보기가 복원된다.

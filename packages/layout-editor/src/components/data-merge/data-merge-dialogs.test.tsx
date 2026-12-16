@@ -6,7 +6,7 @@ import type { DataMergeOptions, DataRecord } from 'layout-element/react';
 import { EditManagerProvider } from '../../contexts/edit-manager-context';
 import { DataMergeProvider, useDataMerge } from './data-merge-context';
 import { MergeDialog } from './merge-dialog';
-import { PlacementOptionsDialog } from './placement-options-dialog';
+import { DataMergeOptionsDialog } from './placement-options-dialog';
 import { OversetReportDialog } from './overset-report-dialog';
 import type { DataMergeSource } from '../../lib/data-merge';
 
@@ -112,7 +112,7 @@ describe('Data Merge Dialogs', () => {
     expect(onOpenChange).not.toHaveBeenCalled();
   });
 
-  it('PlacementOptionsDialog allows clearing numeric inputs and omits empty tileColumns', async (): Promise<void> => {
+  it('DataMergeOptionsDialog allows clearing numeric inputs and omits empty tileColumns', async (): Promise<void> => {
     let latestOptions: unknown;
     const Probe: React.FC = () => {
       latestOptions = useDataMerge().options;
@@ -122,7 +122,7 @@ describe('Data Merge Dialogs', () => {
     renderWithSource(
       <>
         <Probe />
-        <PlacementOptionsDialog open onOpenChange={vi.fn()} />
+        <DataMergeOptionsDialog open onOpenChange={vi.fn()} />
       </>,
     );
 
@@ -146,6 +146,27 @@ describe('Data Merge Dialogs', () => {
         removeBlankLines: false,
       });
     });
+  });
+
+  it('DataMergeOptionsDialog edits the CSV delimiter only in local mode', async (): Promise<void> => {
+    let latestDelimiter: unknown;
+    const Probe: React.FC = () => {
+      latestDelimiter = useDataMerge().delimiter;
+      return null;
+    };
+
+    renderWithSource(
+      <>
+        <Probe />
+        <DataMergeOptionsDialog open showDelimiter onOpenChange={vi.fn()} />
+      </>,
+    );
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('combobox', { name: 'CSV 구분자' }));
+    await user.click(await screen.findByRole('option', { name: '세미콜론 (;)' }));
+
+    await waitFor(() => expect(latestDelimiter).toBe(';'));
   });
 
   it('OversetReportDialog renders empty state and overflow frames', (): void => {

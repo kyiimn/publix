@@ -536,7 +536,7 @@ export const mergeDocumentData = (
 
 | InDesign | layout-editor (공유 패키지) |
 |---|---|
-| 데이터 병합 패널 (`창 > 유틸리티 > 데이터 병합`) | **"데이터 병합" 리본 탭** + `DataMergeRibbonGroup` |
+| 데이터 병합 패널 (`창 > 유틸리티 > 데이터 병합`) | **"데이터" 리본 탭** + `DataMergeRibbonGroup` |
 | Select Data Source (패널 메뉴) | 파일 선택(`<input type="file">` → `File.text()` → `parseCsv`) |
 | Show Import Options (구분자·인코딩) | 파싱 옵션 (구분자 자동 감지 + 수동 지정) |
 | 필드 목록 (텍스트/이미지 아이콘) | 리본 내 필드 드롭다운/목록 (v1 **텍스트 필드만**, `@` 제외) |
@@ -579,17 +579,17 @@ layout-editor가 삽입·미리보기를 수행하려면 엔진 편집 레이어
 
 ### 6.4 리본 탭 · DataMergeRibbonGroup
 
-- **리본 탭 등록**: `packages/layout-editor/src/components/toolbar/editor-ribbon.tsx`의 탭 목록(`visibleTabs`, 169–174)에 `{ key: 'data-merge', label: '데이터 병합' }` 추가, `renderTabContent()` switch(290+)에 `data-merge` 케이스 추가 → `DataMergeRibbonGroup` 렌더. (탭은 하드코딩 조합이며 레지스트리가 없음 — 기존 "마스터" 탭과 동일 패턴.)
+- **리본 탭 등록**: `packages/layout-editor/src/components/toolbar/editor-ribbon.tsx`의 탭 목록(`visibleTabs`, 169–174)에 `{ key: 'data-merge', label: '데이터' }` 추가, `renderTabContent()` switch(290+)에 `data-merge` 케이스 추가 → `DataMergeRibbonGroup` 렌더. (탭은 하드코딩 조합이며 레지스트리가 없음 — 기존 "마스터" 탭과 동일 패턴.)
 - **파일**:
   - [NEW] `packages/layout-editor/src/components/ribbon/data-merge-ribbon-group.tsx`
   - [NEW] `packages/layout-editor/src/components/data-merge/` (세션 훅·파서·다이얼로그 서브 모듈)
   - [MODIFY] `packages/layout-editor/src/components/toolbar/editor-ribbon.tsx`
   - [MODIFY] `packages/layout-editor/src/components/features/features.ts` (`dataMerge` 플래그)
 - **그룹 구성** (`@publix/ui` 리본 프리미티브 `RibbonGroup`/`RibbonRow`/`RibbonStack`/`RibbonLargeButton`):
-  - **데이터 소스**: "데이터 소스 선택" 버튼 → 파일 선택/파싱 → `useDataMerge()` 상태에 source 설정. "제거" 버튼.
+  - **데이터 소스**: "데이터소스" 버튼 → 파일 선택/파싱 → `useDataMerge()` 상태에 source 설정. "제거" 버튼.
   - **필드 삽입**: `source.fields` 드롭다운 + 필드 목록 — 선택 시 `insertDataField(fieldName)` 호출(§6.3).
   - **미리보기**: 토글(`previewEnabled`) + 이전/다음 화살표 + 번호 입력 — `setDataRecordContext(records[i])` 연동.
-  - **병합**: "병합 문서 생성" 버튼 → 병합 다이얼로그 열기. "배치 옵션" 버튼.
+  - **병합**: "병합 문서 생성" 버튼 → 병합 다이얼로그 열기. "옵션" 버튼 → 데이터 병합 옵션 다이얼로그(배치 옵션·구분자).
 - **게이팅**: `useEditorFeatures().dataMerge === false`면 그룹을 렌더하지 않는다(기존 `long-doc-ribbon-group.tsx`의 피처 게이트 패턴).
 
 ### 6.5 데이터 병합 세션 상태 (`useDataMerge` 훅/컨텍스트)
@@ -607,7 +607,7 @@ layout-editor가 삽입·미리보기를 수행하려면 엔진 편집 레이어
   - **Options 탭**: `Remove Blank Lines For Empty Fields`(`removeBlankLines`). 이미지 맞춤 옵션 v1 제외.
   - **오버셋 리포트 체크**: 병합 후 오버셋 분석.
   - **제출**: 폼 상태만 보유하고, 실제 병합은 호출부가 `mergeDocumentData(getDocumentData(), recordsSubset, options)` 수행(순수 로직 분리).
-- **배치 옵션 다이얼로그** [NEW] `placement-options-dialog.tsx` — `removeBlankLines`·타일링 기본값(`tileColumns`/`tileSpacing`).
+- **데이터 병합 옵션 다이얼로그** [NEW] `placement-options-dialog.tsx` — `removeBlankLines`·타일링 기본값(`tileColumns`/`tileSpacing`)·로컬 CSV 구분자.
 - **오버셋 리포트 다이얼로그** [NEW] `overset-report-dialog.tsx` — `detectOversetText(merged, fontLoader, colorRegistry)` 결과(프레임 id·넘침 라인 수) 표시. 폰트·색상은 호스트가 주입(`onReportOverset` 콜백으로 위임해도 무방).
 - **다이얼로그 배럴**: `packages/layout-editor/src/components/dialog/index.ts`에 병합/배치/오버셋 다이얼로그 재수출 추가.
 
@@ -750,7 +750,7 @@ layout-editor가 삽입·미리보기를 수행하려면 엔진 편집 레이어
 
 | 사항 | 판정 |
 |---|---|
-| 호스트 `onMergeOutput`이 병합 문서로 **현재 지면을 교체**함(undo 이력 초기화, 저장 시 템플릿 지면을 덮어씀) | 계획 §6.7이 호스트 제품 정책으로 위임한 영역이다. 계획이 제시한 기본값은 "새 지면 저장", InDesign은 새 문서 생성이다. 새 지면 생성·다중 페이지 병합 결과를 단일 CTS 지면에 저장하는 영향은 제품 결정이 필요해 변경하지 않았다. |
+| 호스트 `onMergeOutput`이 병합 문서로 **현재 지면을 교체**함(`replaceDocument` — undo 이력 보존, 저장 시 템플릿 지면을 덮어씀) | 계획 §6.7이 호스트 제품 정책으로 위임한 영역이다. 계획이 제시한 기본값은 "새 지면 저장", InDesign은 새 문서 생성이다. 새 지면 생성·다중 페이지 병합 결과를 단일 CTS 지면에 저장하는 영향은 제품 결정이 필요해 변경하지 않았다. |
 | 오버셋 리포트가 프레임 UUID와 넘침 줄 수만 표시 | 계획 §6.6 명시 범위와 일치한다. 페이지 번호·레코드 번호·클릭 선택을 넣으려면 엔진 `OversetFrameEntry` 확장이 필요하다(후속). |
 | 병합하지 않은 템플릿을 출력하면 `«필드»`가 그대로 인쇄됨 | InDesign과 동일한 동작이며 계획 범위 밖이다. 프리플라이트 경고 규칙 추가를 후속 과제로 제안한다. |
 | 계획 §6.6 "다이얼로그 배럴 `dialog/index.ts`에 재수출" 미준수 | 다른 디렉터리 모듈의 재수출은 `RULES.md#barrels` 위반이므로 `components/data-merge/index.ts` 단일 배럴로 구현한 1차 검증의 판단이 옳다. 계획 본문은 당시 설계 기록으로 남긴다. |
