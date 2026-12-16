@@ -142,7 +142,7 @@ export const TocDialog: React.FC<TocDialogProps> = ({ open, onOpenChange, pageDa
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="sm:max-w-[640px]">
           <DialogHeader>
-            <DialogTitle>목차 (Table of Contents)</DialogTitle>
+            <DialogTitle>목차</DialogTitle>
           </DialogHeader>
 
           <div className="space-y-1.5 py-2 text-xs">

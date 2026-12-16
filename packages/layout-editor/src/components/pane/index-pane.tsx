@@ -76,7 +76,7 @@ const CROSS_REF_LABELS: Record<IndexCrossRefType, string> = {
   seeAlso: '함께 보기',
   seeHerein: '이 항목 참고',
   seeAlsoHerein: '이 항목 함께 보기',
-  seeAlsoAuto: 'See [also]',
+  seeAlsoAuto: '참고/함께 보기 (자동)',
   custom: '사용자 정의',
 };
 

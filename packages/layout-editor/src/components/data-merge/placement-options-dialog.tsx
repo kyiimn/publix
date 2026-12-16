@@ -25,7 +25,7 @@ import {
 const DELIMITER_OPTIONS: ReadonlyArray<{ value: DelimiterOption; label: string }> = [
   { value: 'auto', label: '자동' },
   { value: ',', label: '쉼표 (,)' },
-  { value: '\t', label: '탭 (Tab)' },
+  { value: '\t', label: '탭' },
   { value: ';', label: '세미콜론 (;)' },
 ];
 

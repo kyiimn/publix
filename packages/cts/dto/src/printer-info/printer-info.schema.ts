@@ -42,7 +42,7 @@ export const createPrinterInfoSchema = z.object({
 }).refine(
   (data) => data.type !== NetworkPrinterType.LPD || (data.queueName !== undefined && data.queueName.length > 0),
   {
-    message: "LPD 프로토콜에서는 원격 큐명(queueName)이 필수입니다.",
+    message: "LPD 프로토콜에서는 원격 큐명이 필수입니다.",
     path: ["queueName"],
   },
 );
@@ -68,7 +68,7 @@ export const updatePrinterInfoSchema = z.object({
 }).refine(
   (data) => data.type !== NetworkPrinterType.LPD || (data.queueName !== undefined && data.queueName !== null && data.queueName.length > 0),
   {
-    message: "LPD 프로토콜에서는 원격 큐명(queueName)이 필수입니다.",
+    message: "LPD 프로토콜에서는 원격 큐명이 필수입니다.",
     path: ["queueName"],
   },
 );

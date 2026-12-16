@@ -33,8 +33,8 @@ export type IndexGenerateDialogProps = {
 };
 
 const FORMAT_OPTIONS: readonly { value: IndexFormat; label: string }[] = [
-  { value: 'nested', label: '들여쓰기 (Nested)' },
-  { value: 'run-in', label: '이어쓰기 (Run-in)' },
+  { value: 'nested', label: '들여쓰기' },
+  { value: 'run-in', label: '이어쓰기' },
 ];
 
 const NONE = NONE_STYLE_VALUE;

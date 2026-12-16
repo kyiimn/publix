@@ -13,7 +13,7 @@ export const crossRefUnresolvedRule: PreflightRuleDefinition = {
   id: 'cross-ref-unresolved',
   category: 'document-reference',
   title: '미해결 상호 참조',
-  description: '대상이 삭제되거나 누락된 상호 참조(error)를 검출합니다.',
+  description: '대상이 삭제되거나 누락된 상호 참조를 검출합니다.',
   defaultSeverity: 'error',
   profiles: ['dtp', 'web'],
   evaluate: (ctx: PreflightEvaluationContext): PreflightIssue[] => {
@@ -50,7 +50,7 @@ export const crossRefOutOfDateRule: PreflightRuleDefinition = {
   id: 'cross-ref-out-of-date',
   category: 'document-reference',
   title: '갱신 필요한 상호 참조',
-  description: '대상 내용이나 페이지 번호가 변경되어 갱신이 필요한 상호 참조(warning)를 검출합니다.',
+  description: '대상 내용이나 페이지 번호가 변경되어 갱신이 필요한 상호 참조를 검출합니다.',
   defaultSeverity: 'warning',
   profiles: ['dtp', 'web'],
   evaluate: (ctx: PreflightEvaluationContext): PreflightIssue[] => {

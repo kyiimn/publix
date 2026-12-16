@@ -184,10 +184,10 @@ export const MergeDialog: React.FC<MergeDialogProps> = ({ open, onOpenChange, ca
         <Tabs defaultValue="records">
           <TabsList className="w-full">
             <TabsTrigger value="records" className="flex-1">
-              레코드 (Records)
+              레코드
             </TabsTrigger>
             <TabsTrigger value="options" className="flex-1">
-              옵션 (Options)
+              옵션
             </TabsTrigger>
           </TabsList>
 

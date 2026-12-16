@@ -25,11 +25,11 @@ export type IndexTopicDialogProps = {
 };
 
 const CROSS_REF_TYPES: readonly { value: IndexCrossRefType; label: string }[] = [
-  { value: 'see', label: '참고 (See)' },
-  { value: 'seeAlso', label: '함께 보기 (See also)' },
-  { value: 'seeHerein', label: '이 항목 참고 (See herein)' },
-  { value: 'seeAlsoHerein', label: '이 항목 함께 보기 (See also herein)' },
-  { value: 'seeAlsoAuto', label: 'See [also] (자동)' },
+  { value: 'see', label: '참고' },
+  { value: 'seeAlso', label: '함께 보기' },
+  { value: 'seeHerein', label: '이 항목 참고' },
+  { value: 'seeAlsoHerein', label: '이 항목 함께 보기' },
+  { value: 'seeAlsoAuto', label: '참고/함께 보기 (자동)' },
   { value: 'custom', label: '사용자 정의' },
 ];
 

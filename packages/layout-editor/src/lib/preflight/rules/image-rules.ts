@@ -488,8 +488,8 @@ export const tableCellIssueRule: PreflightRuleDefinition = {
 export const tableOversetRule: PreflightRuleDefinition = {
   id: 'table-overset',
   category: 'image',
-  title: '표 높이 넘침 (Overset)',
-  description: '자연 높이 모드(At Least) 표의 전체 높이가 컨테이너 프레임 높이를 초과했거나 다중 페이지 표 분할에서 미배치 행이 남은 경우를 검출합니다.',
+  title: '표 높이 넘침',
+  description: '자연 높이 모드 표의 전체 높이가 컨테이너 프레임 높이를 초과했거나 다중 페이지 표 분할에서 미배치 행이 남은 경우를 검출합니다.',
   defaultSeverity: 'warning',
   profiles: ['newspaper', 'dtp', 'web'],
   evaluate: (ctx: PreflightEvaluationContext): PreflightIssue[] => {
@@ -509,7 +509,7 @@ export const tableOversetRule: PreflightRuleDefinition = {
         ruleId: 'table-overset',
         category: 'image',
         severity: 'warning',
-        title: '표 높이 초과 (Overset)',
+        title: '표 높이 초과',
         message: '표의 전체 높이가 프레임 높이를 초과했습니다. 프레임을 확장하거나 다음 페이지로 표를 분할하세요.',
         pageId: entry.pageId,
         pageNumber: entry.pageNumber,
@@ -536,7 +536,7 @@ export const tableOversetRule: PreflightRuleDefinition = {
         ruleId: 'table-overset',
         category: 'image',
         severity: 'warning',
-        title: '표 분할 미배치 행 (Overset)',
+        title: '표 분할 미배치 행',
         message: `다중 페이지 표 스레드에 배치되지 못한 행이 ${res.overflowRowCount}개 남았습니다. 프레임을 추가하거나 크기를 확장하세요.`,
         pageId: entry.pageId,
         pageNumber: entry.pageNumber,

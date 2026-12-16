@@ -333,7 +333,7 @@ export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
                 onCheckedChange={(v) => setSpanCols(v === true)}
               />
               <Label htmlFor="fn-span-cols" className="text-xs font-normal">
-                다단 프레임 하단 전체에 각주 걸침(Span across columns)
+                다단 프레임 하단 전체에 각주 걸침
               </Label>
             </div>
             <div className="flex items-center gap-2">

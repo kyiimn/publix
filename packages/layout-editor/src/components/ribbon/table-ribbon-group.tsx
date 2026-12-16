@@ -799,7 +799,7 @@ const TableRibbonGroupImpl = ({
                       </RibbonToggleButton>
                     )}
                   />
-                  <TooltipContent>다음 행과 같은 프레임에 유지 (Keep with Next)</TooltipContent>
+                  <TooltipContent>다음 행과 같은 프레임에 유지</TooltipContent>
                 </Tooltip>
               </RibbonRow>
             )}
