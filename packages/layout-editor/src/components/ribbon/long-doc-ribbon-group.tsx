@@ -6,7 +6,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   RibbonGroup,
-  RibbonLargeButton,
+  RibbonGrid,
+  RibbonLabelButton,
 } from '@publix/ui';
 import { Anchor, BookMarked, BookOpen, Link2, ListTree, Settings2 } from 'lucide-react';
 import { useEditorFeatures } from '../features/features-context';
@@ -31,6 +32,10 @@ export type LongDocRibbonGroupProps = {
 
 /**
  * 텍스트 탭의 장문(목차·각주·미주·상호 참조·색인) 리본 그룹.
+ *
+ * 2×3 그리드로 배치한다(목차·각주 / 색인·미주 / 상호 참조·주석 설정).
+ * 목차·색인·상호 참조·주석 설정은 아이콘+라벨 드롭다운 버튼,
+ * 각주·미주는 아이콘+라벨 삽입 버튼이다.
  */
 export const LongDocRibbonGroup: React.FC<LongDocRibbonGroupProps> = ({
   isTextEditing,
@@ -59,26 +64,22 @@ export const LongDocRibbonGroup: React.FC<LongDocRibbonGroupProps> = ({
     return null;
   }
 
-  const preventFocus = (e: React.MouseEvent): void => {
-    e.preventDefault();
-    e.stopPropagation();
-  };
-
   const bodyInsertDisabled = !isTextEditing || noteFocused;
 
   return (
     <RibbonGroup label="참조">
-      <div className="flex items-center gap-0.5">
+      <RibbonGrid cols={2}>
         {tocEnabled && (
           <DropdownMenu>
             <DropdownMenuTrigger
-              render={
-                <RibbonLargeButton
+              render={(props) => (
+                <RibbonLabelButton
+                  {...props}
                   icon={<ListTree className="size-4" />}
                   label="목차"
-                  onMouseDown={preventFocus}
+                  chevron
                 />
-              }
+              )}
             />
             <DropdownMenuContent align="start">
               <DropdownMenuItem onClick={() => onOpenTocDialog?.()}>
@@ -91,16 +92,58 @@ export const LongDocRibbonGroup: React.FC<LongDocRibbonGroupProps> = ({
           </DropdownMenu>
         )}
 
+        {footnotesEnabled && (
+          <RibbonLabelButton
+            icon={<BookMarked className="size-4" />}
+            label="각주"
+            disabled={bodyInsertDisabled}
+            onClick={() => onInsertFootnote?.()}
+          />
+        )}
+
+        {indexEnabled && (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={(props) => (
+                <RibbonLabelButton
+                  {...props}
+                  icon={<BookOpen className="size-4" />}
+                  label="색인"
+                  chevron
+                />
+              )}
+            />
+            <DropdownMenuContent align="start">
+              <DropdownMenuItem disabled={bodyInsertDisabled} onClick={() => onOpenIndexReference?.()}>
+                색인 항목 추가…
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => onOpenIndexGenerate?.()}>
+                색인 생성 / 갱신…
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+
+        {footnotesEnabled && (
+          <RibbonLabelButton
+            icon={<BookMarked className="size-4" />}
+            label="미주"
+            disabled={bodyInsertDisabled}
+            onClick={() => onInsertEndnote?.()}
+          />
+        )}
+
         {xrefEnabled && (
           <DropdownMenu>
             <DropdownMenuTrigger
-              render={
-                <RibbonLargeButton
+              render={(props) => (
+                <RibbonLabelButton
+                  {...props}
                   icon={<Link2 className="size-4" />}
                   label="상호 참조"
-                  onMouseDown={preventFocus}
+                  chevron
                 />
-              }
+              )}
             />
             <DropdownMenuContent align="start">
               <DropdownMenuItem disabled={bodyInsertDisabled} onClick={() => onOpenCrossRefInsert?.()}>
@@ -118,73 +161,36 @@ export const LongDocRibbonGroup: React.FC<LongDocRibbonGroupProps> = ({
           </DropdownMenu>
         )}
 
-        {indexEnabled && (
+        {footnotesEnabled && (
           <DropdownMenu>
             <DropdownMenuTrigger
-              render={
-                <RibbonLargeButton
-                  icon={<BookOpen className="size-4" />}
-                  label="색인"
-                  onMouseDown={preventFocus}
+              render={(props) => (
+                <RibbonLabelButton
+                  {...props}
+                  icon={<Settings2 className="size-4" />}
+                  label="주석 설정"
+                  chevron
                 />
-              }
+              )}
             />
             <DropdownMenuContent align="start">
-              <DropdownMenuItem disabled={bodyInsertDisabled} onClick={() => onOpenIndexReference?.()}>
-                색인 항목 추가…
+              <DropdownMenuItem onClick={() => onOpenFootnoteOptions?.()}>
+                문서 각주 옵션…
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => onOpenIndexGenerate?.()}>
-                색인 생성 / 갱신…
+              <DropdownMenuItem onClick={() => onOpenEndnoteOptions?.()}>
+                문서 미주 옵션…
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem disabled={noteFocused} onClick={() => onConvertFootnotesToEndnotes?.()}>
+                각주를 미주로 변환
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={noteFocused} onClick={() => onConvertEndnotesToFootnotes?.()}>
+                미주를 각주로 변환
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         )}
-
-        {footnotesEnabled && (
-          <>
-            <RibbonLargeButton
-              icon={<BookMarked className="size-4" />}
-              label="각주"
-              disabled={bodyInsertDisabled}
-              onMouseDown={preventFocus}
-              onClick={() => onInsertFootnote?.()}
-            />
-            <RibbonLargeButton
-              icon={<BookMarked className="size-4" />}
-              label="미주"
-              disabled={bodyInsertDisabled}
-              onMouseDown={preventFocus}
-              onClick={() => onInsertEndnote?.()}
-            />
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <RibbonLargeButton
-                    icon={<Settings2 className="size-4" />}
-                    label="주석 설정"
-                    onMouseDown={preventFocus}
-                  />
-                }
-              />
-              <DropdownMenuContent align="start">
-                <DropdownMenuItem onClick={() => onOpenFootnoteOptions?.()}>
-                  문서 각주 옵션…
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => onOpenEndnoteOptions?.()}>
-                  문서 미주 옵션…
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem disabled={noteFocused} onClick={() => onConvertFootnotesToEndnotes?.()}>
-                  각주를 미주로 변환
-                </DropdownMenuItem>
-                <DropdownMenuItem disabled={noteFocused} onClick={() => onConvertEndnotesToFootnotes?.()}>
-                  미주를 각주로 변환
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </>
-        )}
-      </div>
+      </RibbonGrid>
     </RibbonGroup>
   );
 };
