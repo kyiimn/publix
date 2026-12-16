@@ -13,53 +13,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@publix/ui';
-import type { DocumentData, FrameData, TocStyleDefinition } from 'layout-element/react';
-import {
-  canonicalizeTocStyle,
-  extractPlainParagraphText,
-  splitInlineContentIntoBlocks,
-} from 'layout-element/react';
+import type { DocumentData, TocStyleDefinition } from 'layout-element/react';
+import { canonicalizeTocStyle } from 'layout-element/react';
 import { useEditManagerContext } from '../../contexts';
 import { TocStyleManagerDialog } from './toc-style-manager-dialog';
 import { TocStyleForm, type TocStyleDraft, defaultTocStyleDraft, toTocStyleDraft } from './toc-style-form';
+import { resolvePlacedTargetFrameId } from './resolve-placed-target-frame';
 
 export type TocDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   pageData?: DocumentData;
-};
-
-/**
- * 포커스된 프레임이 "비어 있고 스토리 할당이 없는" 프레임일 때만 목차 배치 대상으로
- * 사용한다 — 본문 문단이 남아 있는 프레임이 목차 스토리에 흡수되지 않게 하는 게이트다.
- * 그 외에는 대상을 생략해 EditManager가 Place Gun 배치를 장전하게 둔다.
- */
-export const resolveTocPlacedTargetFrameId = (
-  pageData: DocumentData | undefined,
-  focusedFrameId: string | undefined,
-): string | undefined => {
-  if (focusedFrameId === undefined || pageData === undefined) return undefined;
-  const claimedByStory = (pageData.stories ?? []).some((s) => s.textFrameIds?.includes(focusedFrameId));
-  if (claimedByStory) return undefined;
-  const hasPlainContent = (frames: readonly FrameData[]): boolean =>
-    frames.some((frame) => {
-      const ch = frame.children;
-      if (ch === undefined) return false;
-      if (Array.isArray(ch)) return hasPlainContent(ch);
-      if (ch.type === 'text-frame') {
-        return ch.id === focusedFrameId && splitInlineContentIntoBlocks(ch.content).some(
-          (block) => extractPlainParagraphText(block).trim().length > 0,
-        );
-      }
-      if (ch.type === 'table') {
-        return (ch.children ?? []).some((row) =>
-          (row.children ?? []).some((cell) => cell.children !== undefined && hasPlainContent(cell.children)),
-        );
-      }
-      return false;
-    });
-  const onPage = (pageData.pages ?? []).some((p) => p.children !== undefined && hasPlainContent(p.children));
-  return onPage ? undefined : focusedFrameId;
 };
 
 export const TocDialog: React.FC<TocDialogProps> = ({ open, onOpenChange, pageData }) => {
@@ -127,7 +91,7 @@ export const TocDialog: React.FC<TocDialogProps> = ({ open, onOpenChange, pageDa
   const handleConfirm = (): void => {
     const canonical = buildCanonicalStyle();
     if (!canonical) return;
-    const target = resolveTocPlacedTargetFrameId(pageData, editManager?.focusedTextFrame?.id);
+    const target = resolvePlacedTargetFrameId(pageData, editManager?.focusedTextFrame?.id);
     // 배치 대상 프레임이 없으면 Place Gun 대기가 되며, 캔버스 클릭 배치를 위해 다이얼로그는 닫는다.
     editManager?.saveTocStyleAndGenerateToc(
       canonical,

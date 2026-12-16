@@ -23,6 +23,7 @@ import {
   toOptionalStyleName,
   type IndexStyleItem,
 } from './index-style-options';
+import { resolvePlacedTargetFrameId } from './resolve-placed-target-frame';
 
 type IndexFormat = IndexGenerateOptions['format'];
 
@@ -136,7 +137,10 @@ export const IndexGenerateDialog: React.FC<IndexGenerateDialogProps> = ({
       ...(nextCrossRefStyle !== undefined && { crossRefStyleName: nextCrossRefStyle }),
       ...(nextCrossRefTopicStyle !== undefined && { crossRefTopicStyleName: nextCrossRefTopicStyle }),
     };
-    editManager?.generateIndex(nextOptions);
+    const target = resolvePlacedTargetFrameId(pageData, editManager?.focusedTextFrame?.id);
+    editManager?.generateIndex(nextOptions, target, {
+      placement: target !== undefined ? 'auto' : 'place-gun',
+    });
     onOpenChange(false);
   };
 

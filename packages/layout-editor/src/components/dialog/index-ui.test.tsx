@@ -119,13 +119,43 @@ describe('Index UI components', () => {
 
     // 기본 상태에서 생성 시 기존 스타일 유지, 기본 boolean(replaceExisting: true 등) 생략
     fireEvent.click(screen.getByRole('button', { name: '색인 생성' }));
-    expect(em.generateIndex).toHaveBeenCalledWith({
-      title: '기존색인',
-      format: 'nested',
-      includeSectionHeadings: true,
-      titleStyleName: '본문',
-      pageNumberStyleName: '강조',
+    expect(em.generateIndex).toHaveBeenCalledWith(
+      {
+        title: '기존색인',
+        format: 'nested',
+        includeSectionHeadings: true,
+        titleStyleName: '본문',
+        pageNumberStyleName: '강조',
+      },
+      'tf-1',
+      { placement: 'auto' },
+    );
+  });
+
+  it('IndexGenerateDialog requests Place Gun placement when no empty focused text frame is available', () => {
+    const em = mockEditManager({ focusedTextFrame: undefined });
+    const doc = baseDoc({
+      indexOptions: {
+        title: '색인',
+        format: 'nested',
+        includeSectionHeadings: true,
+      },
     });
+    const onOpenChange = vi.fn();
+
+    render(
+      <EditManagerProvider editManager={em}>
+        <IndexGenerateDialog open onOpenChange={onOpenChange} pageData={doc} />
+      </EditManagerProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '색인 생성' }));
+    expect(em.generateIndex).toHaveBeenCalledWith(
+      { title: '색인', format: 'nested', includeSectionHeadings: true },
+      undefined,
+      { placement: 'place-gun' },
+    );
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it('IndexTopicDialog clears sortBy and crossRefs when emptied', () => {

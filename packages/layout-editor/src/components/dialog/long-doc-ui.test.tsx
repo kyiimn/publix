@@ -9,7 +9,7 @@ import { IndexPane } from '../pane/index-pane';
 import { FootnoteOptionsDialog } from './footnote-options-dialog';
 import { EndnoteOptionsDialog } from './endnote-options-dialog';
 import { CrossRefFormatDialog } from './cross-ref-format-dialog';
-import { resolveTocPlacedTargetFrameId } from './toc-dialog';
+import { resolvePlacedTargetFrameId } from './resolve-placed-target-frame';
 import {
   DEFAULT_FOOTNOTE_OPTIONS,
   type DocumentData,
@@ -232,10 +232,10 @@ describe('Long-Document UI components', () => {
       stories: [{ id: 's-body', textFrameIds: ['tf-body'], content: '[본문 기사 내용]' }],
     };
 
-    expect(resolveTocPlacedTargetFrameId(emptyTargetPage, 'tf-empty')).toBe('tf-empty');
-    expect(resolveTocPlacedTargetFrameId(emptyTargetPage, 'tf-body')).toBeUndefined();
-    expect(resolveTocPlacedTargetFrameId(emptyTargetPage, undefined)).toBeUndefined();
-    expect(resolveTocPlacedTargetFrameId(undefined, 'tf-empty')).toBeUndefined();
+    expect(resolvePlacedTargetFrameId(emptyTargetPage, 'tf-empty')).toBe('tf-empty');
+    expect(resolvePlacedTargetFrameId(emptyTargetPage, 'tf-body')).toBeUndefined();
+    expect(resolvePlacedTargetFrameId(emptyTargetPage, undefined)).toBeUndefined();
+    expect(resolvePlacedTargetFrameId(undefined, 'tf-empty')).toBeUndefined();
   });
 
   it('FootnoteOptionsDialog에서 각주 본문 내어쓰기(hangingIndent) 토글이 초기값 반영·저장 페이로드로 전달된다', () => {

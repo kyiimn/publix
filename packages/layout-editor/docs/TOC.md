@@ -260,13 +260,13 @@ const buildCanonicalStyle = (): TocStyleDefinition | null => {
 - 확인 로직:
 
 ```ts
-const target = resolveTocPlacedTargetFrameId(pageData, editManager?.focusedTextFrame?.id);
+const target = resolvePlacedTargetFrameId(pageData, editManager?.focusedTextFrame?.id);
 editManager?.saveTocStyleAndGenerateToc(canonical, target,
   { placement: target !== undefined ? 'auto' : 'place-gun' });
 onOpenChange(false);
 ```
 
-  - `resolveTocPlacedTargetFrameId(pageData, focusedFrameId)`: 포커스 프레임이 **비어 있고 스토리 미할당**일
+  - `resolvePlacedTargetFrameId(pageData, focusedFrameId)`: 포커스 프레임이 **비어 있고 스토리 미할당**일
     때만 배치 대상. 본문 문단이 남아 있거나 스토리에 점유된 프레임은 대상에서 제외(목차 스토리 흡수 방지).
     그 외엔 `undefined` → Place Gun 배치 대기.
 
@@ -419,7 +419,7 @@ pnpm vitest run        # layout-editor
 | `components/dialog/toc-style-form.test.tsx` | 수준 = 직전+1, [같은 스타일] → sameAsSource, 특수문자 `^y` → `\t`, 북 문서 disabled |
 | `components/dialog/toc-dialog.test.tsx` | 스타일 선택 → draft 로드, 확인 시 `saveTocStyleAndGenerateToc` 호출, 스타일 없음 안내 |
 | `components/dialog/toc-style-manager-dialog.test.tsx` | 목록 렌더, 삭제 → `deleteTocStyle`, 편집 → initialStyle 전달 |
-| `components/dialog/long-doc-ui.test.tsx` | 리본 렌더·피처 게이팅, `resolveTocPlacedTargetFrameId` 게이트 |
+| `components/dialog/long-doc-ui.test.tsx` | 리본 렌더·피처 게이팅, `resolvePlacedTargetFrameId` 게이트 |
 | `components/layout-editor-toc-undo.integration.test.tsx` | 자동 배치·Place Gun·업데이트/삭제의 Undo/Redo |
 | `lib/editor-commands.test.ts` | `toc.setStyle` 신규 필드 전달, 역연산(신규→deleteStyle/수정→setStyle) |
 
