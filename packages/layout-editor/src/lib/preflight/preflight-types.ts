@@ -30,7 +30,7 @@ export type PreflightRuleCategory =
   | 'page-layout'
   | 'document-reference';
 
-/** 기본 제공 34개 규칙 식별자 + 확장 가능한 커스텀 규칙 문자열 */
+/** 기본 제공 35개 규칙 식별자 + 확장 가능한 커스텀 규칙 문자열 */
 export type BuiltinPreflightRuleId =
   // A. Text & Typography (8)
   | 'text-overset'
@@ -69,6 +69,7 @@ export type BuiltinPreflightRuleId =
   | 'cross-ref-unresolved'
   | 'cross-ref-out-of-date'
   | 'toc-out-of-date'
+  | 'toc-style-missing'
   | 'index-out-of-date'
   | 'footnote-overset';
 

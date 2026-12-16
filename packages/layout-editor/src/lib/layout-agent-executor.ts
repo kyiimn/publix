@@ -348,15 +348,22 @@ export class LayoutAgentExecutor {
         this._deps.ensureMounted?.(op.targetFrameId);
         const plan = manager.planPlaceGunItem(op.targetFrameId, item);
         if (!plan.ok) continue;
-        const affectedIds =
-          plan.kind === "text" || plan.kind === "image"
-            ? [
-                ...plan.targets.map((target) => target.frame.id),
-                ...(plan.groupFrame !== undefined ? [plan.groupFrame.id] : []),
-              ]
-            : plan.kind === "element"
-              ? [plan.container.id]
-              : [plan.target.frame.id];
+        let affectedIds: string[];
+        if (plan.kind === "text" || plan.kind === "image") {
+          affectedIds = [
+            ...plan.targets.map((target) => target.frame.id),
+            ...(plan.groupFrame !== undefined ? [plan.groupFrame.id] : []),
+          ];
+        } else if (plan.kind === "element") {
+          affectedIds = [plan.container.id];
+        } else if (plan.kind === "style") {
+          affectedIds = [plan.target.frame.id];
+        } else if (plan.kind === "story") {
+          affectedIds = plan.mode === "story-bind" ? [plan.frame.id] : [plan.container.id];
+        } else {
+          const _exhaustive: never = plan;
+          affectedIds = _exhaustive;
+        }
         for (const id of affectedIds) {
           if (id === "") continue;
           if (!isInScopeData(scopeData, id, binding.scope)) {

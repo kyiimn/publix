@@ -51,9 +51,9 @@ const buildCleanDoc = (): DocumentData => ({
 });
 
 describe('preflight-runner & DEFAULT_PREFLIGHT_RULES', () => {
-  it('registers all 34 unique builtin rules in DEFAULT_PREFLIGHT_RULES', () => {
-    expect(DEFAULT_PREFLIGHT_RULES).toHaveLength(34);
-    expect(PREFLIGHT_RULES_BY_ID.size).toBe(34);
+  it('registers all 35 unique builtin rules in DEFAULT_PREFLIGHT_RULES', () => {
+    expect(DEFAULT_PREFLIGHT_RULES).toHaveLength(35);
+    expect(PREFLIGHT_RULES_BY_ID.size).toBe(35);
   });
 
   it('passes with 0 issues on a clean document across all 3 profiles', () => {
@@ -76,10 +76,10 @@ describe('preflight-runner & DEFAULT_PREFLIGHT_RULES', () => {
 
     // newspaper has 25 rules (excludes 4 dtp-only rules: layout-insufficient-bleed, layout-safe-margin-violation, doc-mixed-page-sizes, doc-page-number-anomaly)
     expect(newspaperReport.evaluatedRuleCount).toBe(25);
-    // dtp has 33 rules (excludes 1 newspaper-only rule: layout-newspaper-column-grid-mismatch)
-    expect(dtpReport.evaluatedRuleCount).toBe(33);
-    // web has 24 rules
-    expect(webReport.evaluatedRuleCount).toBe(24);
+    // dtp has 34 rules (excludes 1 newspaper-only rule: layout-newspaper-column-grid-mismatch)
+    expect(dtpReport.evaluatedRuleCount).toBe(34);
+    // web has 25 rules
+    expect(webReport.evaluatedRuleCount).toBe(25);
   });
 
   it('supports adding custom rules via additionalRules and disabling rules via disabledRuleIds', () => {

@@ -598,7 +598,8 @@ export const EDITOR_TOOL_SPECS: readonly EditorToolSpec[] = [
   },
   {
     name: "layout.toc.setStyle",
-    description: "Create or update a Table of Contents style definition.",
+    description:
+      "Create or update a Table of Contents style definition. Entries accept an InDesign Entry Style (`entryStyle: { type: 'sameAsSource' }` or `{ type: 'named', styleName }`), a 3-way Numbered Paragraphs mode (`numberedParagraphs: 'includeFullParagraph' | 'includeNumbersOnly' | 'excludeNumbers'`), `runIn`, and `includeBookDocuments`.",
     kind: "op",
     op: "toc.setStyle",
     paramsSchema: TocSetStyleParamsSchema,

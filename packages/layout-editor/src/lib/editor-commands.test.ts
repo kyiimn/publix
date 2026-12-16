@@ -16,7 +16,7 @@ import {
   type TextInlineData,
 } from "layout-element";
 import { ErrorCode } from "@publix/core";
-import type { LayoutOp } from "@publix/dto";
+import { TocSetStyleOpSchema, type LayoutOp } from "@publix/dto";
 
 /**
  * Builds an un-upgraded-but-real DOM tree (document > page > frame > text frame)
@@ -3540,6 +3540,185 @@ describe("long-document compensation inverse ops (re-submittable via ApplyResult
       expect(idxRes.ok === false ? idxRes.code : undefined).toBe(ErrorCode.OP_INVALID);
     } finally {
       dispose(deps, restoreRectSpy);
+    }
+  });
+
+  it("toc.setStyle forwards InDesign-parity fields (numberedParagraphs / entryStyle / runIn) to upsertTocStyle", () => {
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue({
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right: 378,
+        bottom: 378,
+        width: 378,
+        height: 378,
+        toJSON: () => ({}),
+      } as DOMRect);
+    const root = new LayoutDocumentElement();
+    root.data = {
+      width: 210,
+      height: 297,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: {},
+      textStyle: {},
+      styles: [{ name: "H1", textStyle: { fontSize: 6 } }],
+      pages: [
+        {
+          id: "page-1",
+          pageNumber: 1,
+          width: 210,
+          height: 297,
+          columns: 1,
+          gap: 0,
+          paragraphStyle: {},
+          textStyle: {},
+          children: [],
+        },
+      ],
+    };
+    document.body.appendChild(root);
+    const deps: ApplyOpsDeps = {
+      element: root,
+      manager: root.editManager,
+      pushSnapshot: vi.fn((): string | null => "h-1"),
+      isRestoring: (): boolean => false,
+      focusedTextFrameId: null,
+      revision: 5,
+      getRevision: (): number => 5,
+      ensureMounted: vi.fn(),
+    };
+    try {
+      const res = applyLayoutOps(
+        deps,
+        [
+          {
+            op: "toc.setStyle",
+            id: "toc-1",
+            name: "목차",
+            title: "목차",
+            entries: [{ sourceStyleName: "H1", level: 1, entryStyle: { type: "sameAsSource" } }],
+            numberedParagraphs: "includeNumbersOnly",
+            runIn: true,
+            includeBookDocuments: true,
+          },
+        ],
+        "test",
+        "ag_test",
+      );
+      expect(res.ok).toBe(true);
+      const saved = deps.element.data.tocStyles?.find((s) => s.id === "toc-1");
+      expect(saved?.numberedParagraphs).toBe("includeNumbersOnly");
+      expect(saved?.entries[0]?.entryStyle).toEqual({ type: "sameAsSource" });
+      expect(saved?.runIn).toBe(true);
+      expect(saved?.includeBookDocuments).toBe(true);
+    } finally {
+      root.remove();
+      rectSpy.mockRestore();
+    }
+  });
+
+  it("toc.setStyle inverse canonicalizes a legacy prior style so it survives the op schema round trip", () => {
+    const rectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      left: 0,
+      right: 378,
+      bottom: 378,
+      width: 378,
+      height: 378,
+      toJSON: () => ({}),
+    } as DOMRect);
+    const root = new LayoutDocumentElement();
+    root.data = {
+      width: 210,
+      height: 297,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: {},
+      textStyle: {},
+      styles: [{ name: "H1", textStyle: { fontSize: 6 } }],
+      pages: [
+        {
+          id: "page-1",
+          pageNumber: 1,
+          width: 210,
+          height: 297,
+          columns: 1,
+          gap: 0,
+          paragraphStyle: {},
+          textStyle: {},
+          children: [],
+        },
+      ],
+      tocStyles: [
+        {
+          id: "toc-legacy",
+          name: "목차",
+          title: "목차",
+          includeListNumbering: false,
+          entries: [{ sourceStyleName: "H1", level: 1, entryStyleName: "Toc1" }],
+        },
+      ],
+    };
+    document.body.appendChild(root);
+    const deps: ApplyOpsDeps = {
+      element: root,
+      manager: root.editManager,
+      pushSnapshot: vi.fn((): string | null => "h-1"),
+      isRestoring: (): boolean => false,
+      focusedTextFrameId: null,
+      revision: 5,
+      getRevision: (): number => 5,
+      ensureMounted: vi.fn(),
+    };
+    try {
+      const res = applyLayoutOps(
+        deps,
+        [
+          {
+            op: "toc.setStyle",
+            id: "toc-legacy",
+            name: "목차",
+            title: "개정 목차",
+            entries: [{ sourceStyleName: "H1", level: 1 }],
+          },
+        ],
+        "test",
+        "ag_toc_legacy",
+      );
+      expect(res.ok).toBe(true);
+      if (!res.ok) throw new Error("unreachable");
+      const inverse = res.result.inverseOps[0];
+      expect(inverse).toMatchObject({
+        op: "toc.setStyle",
+        id: "toc-legacy",
+        title: "목차",
+        numberedParagraphs: "excludeNumbers",
+        entries: [{ sourceStyleName: "H1", level: 1, entryStyle: { type: "named", styleName: "Toc1" } }],
+      });
+      expect(JSON.stringify(inverse)).not.toMatch(/entryStyleName|includeListNumbering/);
+
+      const reparsed = TocSetStyleOpSchema.safeParse(inverse);
+      expect(reparsed.success).toBe(true);
+      if (!reparsed.success) throw new Error("unreachable");
+      expect(reparsed.data.numberedParagraphs).toBe("excludeNumbers");
+      expect(reparsed.data.entries[0]?.entryStyle).toEqual({ type: "named", styleName: "Toc1" });
+
+      const rollback = applyLayoutOps(deps, res.result.inverseOps, "test", "ag_toc_legacy");
+      expect(rollback.ok).toBe(true);
+      expect(deps.element.data.tocStyles?.find((s) => s.id === "toc-legacy")).toMatchObject({
+        title: "목차",
+        numberedParagraphs: "excludeNumbers",
+        entries: [{ sourceStyleName: "H1", level: 1, entryStyle: { type: "named", styleName: "Toc1" } }],
+      });
+    } finally {
+      root.remove();
+      rectSpy.mockRestore();
     }
   });
 });

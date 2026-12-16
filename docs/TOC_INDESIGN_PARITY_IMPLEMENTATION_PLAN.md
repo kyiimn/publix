@@ -6,7 +6,7 @@
 > **대상 패키지:** `packages/layout-element`, `packages/layout-editor`, `packages/dto`, `apps/pdf-gen`
 > **기준 문서:** `docs/DTP_INDESIGN_GAP_ANALYSIS.md` §5 · `docs/LONG_DOCUMENT_AND_NOTE_EDITING_INTEGRATED_IMPLEMENTATION_AND_VERIFICATION_REPORT.md` · `RULES.md` · `AGENTS.md` · `packages/layout-element/RULES.md` · `packages/ui/RULES.md`
 > **최우선 원칙:** 모든 동작·옵션·예외·경계 사례는 **Adobe InDesign 표준**을 최우선 기준으로 따른다. 구현 중 의문이 생기면 추측·축약하지 말고 InDesign 실제 동작을 기준으로 결정한다.
-> **상태:** 계획(미착수). 구현 착수 전 승인 절차는 §5를 따른다.
+> **상태:** 구현·2차 독립 검증 보완 완료 (`verify:engine` 통과, `packages/layout-element` dist 재빌드 완료 — 브라우저 수동 확인·커밋 대기).
 
 ---
 
@@ -1396,14 +1396,15 @@ P7(WU-32) — 최종
 
 ## 7. 완료 체크리스트 (전 단계 통과 시에만 완료 선언)
 
-- [ ] WU-00 기준선·승인 2건 기록
-- [ ] P1~P3: 엔진 타입·함수·Place Gun 전부 구현 + `verify:engine`·`verify:engine-dom-free` 통과
-- [ ] P3 말미: `packages/layout-element` `pnpm build`(승인) 성공
-- [ ] P4: `toc-pdf.test.ts` PASS(북마크 계층·링크 어노테이션 정확 값)
-- [ ] P5: dto 스키마·카탈로그 갱신 + 카운트 62 유지
-- [ ] P6: 다이얼로그·리본·Place Gun 패널·프리플라이트 구현 + `toc-style-missing`(34→35)
-- [ ] P7: 전 패키지 tsc·테스트 0 실패 + byte-identity + 수동 확인
-- [ ] 문서 동기화(ENGINE.md·API.md·EDITING_PLACE_GUN.md·FEATURES.md·PREFLIGHT.md·AGENTS.md)
+- [x] WU-00 기준선·승인 2건 기록 (구현 세션에서 ① `layout-element` 수정·② dist 빌드 승인을 소비, 2차 검증에서 dist 재빌드를 재승인·실행)
+- [x] P1~P3: 엔진 타입·함수·Place Gun 전부 구현 + `verify:engine-dom-free`·`verify:engine`(36항목) 통과
+- [x] P3 말미: `packages/layout-element` `pnpm build`(2차 검증에서 승인·실행, `check-dist-stamp` OK `5a302a7359a4`)
+- [x] P4: `toc-pdf.test.ts` PASS(북마크 계층·링크 어노테이션 정확 값 — 재빌드된 `dist` 기준으로 재확인)
+- [x] P5: dto 스키마·카탈로그 갱신 + 카운트 62 유지
+- [x] P6: 다이얼로그·리본·Place Gun 패널·프리플라이트 구현 + `toc-style-missing`(34→35)
+- [x] P7: 전 패키지 tsc·테스트 0 실패 + byte-identity 완료 (2차 검증 기준, 재빌드된 `dist` 기준)
+   - [ ] P7 수동 확인: 브라우저에서 TOC 생성 → Place Gun 배치 → 목차 업데이트 → 스타일 삭제(프리플라이트 경고) → PDF 북마크/링크 — **미실행**(jsdom·엔진·PDF e2e 테스트로만 대체 확인). 사용자 수동 확인에서 "옵션 더 보기" 결함 1건이 발견되어 수정했다(§11 7항).
+- [x] 문서 동기화(ENGINE.md·API.md·EDITING_PLACE_GUN.md·FEATURES.md·PREFLIGHT.md·AGENTS.md)
 - [ ] 커밋: 사용자 명시 요청 시에만, Conventional Commits(`feat(toc): ...`)
 
 ---
@@ -1462,3 +1463,87 @@ P7(WU-32) — 최종
 - Place Gun 좌표 변환: `place-gun-controller.ts` `_screenToContainerMm`(1273).
 - pdf-gen 매퍼: `extract-post-data.ts` `extractCrossRefLinkAnnotations`(300)·`extractTocPdfOutlines`(317).
 - 스타일 목록 헬퍼: `packages/layout-editor/src/components/dialog/index-style-options.ts`.
+
+---
+
+## 11. 작업 로그
+
+### 2026-12-16 — 구현 검증 및 결함 보완 완료
+
+1. **전수 검증(엔진·에디터 UI/DTO·PDF 출력 3개 트랙 병렬 감사)**
+   - **적발된 주요 결함**:
+     - `apps/pdf-gen/src/document-pdf/toc-pdf.test.ts(148)`: `PDFNumber.numberValue` private 접근으로 `tsc --noEmit` 실패(BLOCKER) 및 `/Link /GoTo`, `bookmarks=false`, U-3(스타일 삭제 후 아웃라인 유지), 임시 디렉터리 정리 단언 미흡.
+     - `packages/layout-element`: Run-in 제목 뒤 `"\n"` 누락(블록 수·문단 수 불일치) 및 이를 단언하는 테스트, Place Gun 스토리 배치(`_planStory`/`_placeTocStory`/`_resolveTocStoryRect`) 테스트 부재, `placeItem` 실패 시 `placed: true` 반환, 기존 인스턴스 `story-bind` 프레임 미연결, `generateToc(place-gun)` 중복 장전 시 자동 배치 폴백, `_placeTocStory` 프레임 리터럴 중복, `isTocPdfInteractive` 빈 스냅샷 일관성 결함, `ENGINE.md` `isTocOutOfDate` 오기 및 `§ 29.x` 표기.
+     - `packages/layout-editor` & `packages/dto`: 계획서 명시 테스트(`toc-dialog.test.tsx`, `toc-style-manager-dialog.test.tsx`, `long-doc-ui.test.tsx` 리본 항목) 누락, `disabledIncludeBookDocumentsReason` 미전달, `toc-dialog` 객체 참조 의존 초안 초기화 및 `void inst;` 데드코드, 스타일 0개일 때 인라인 생성 불가, `canonicalizeTocStyle` 미호출, 구분자 Select 코드 단독 표기 및 정규식 중복, 접근성(`Button`/`Label`/`listbox`/`option`) 미흡, `PREFLIGHT.md` 행 번호 `"0"` 오기.
+2. **수정 적용**
+   - `packages/layout-element`: `toc-engine.ts` Run-in 개행 보완, `place-gun-controller.ts`·`edit-manager.ts`·`place-gun.type.ts` Place Gun 스토리 커밋 결과·계획 거부·중복 장전 가드·`buildAutoStoryFrame` rectOverride 재사용·여백 기본 사각형 적용, `toc.type.ts` `isTocPdfInteractive` 빈 스냅샷 일관화, `cross-ref-engine.ts` `CrossRefLinkRect["rects"]` 재사용, `toc-engine.test.ts`·`long-doc-edit-commands.test.ts`·`toc.type.test.ts` 테스트 보강, `ENGINE.md`·`API.md` 동기화.
+   - `packages/layout-editor` & `packages/dto`: `toc-dialog.test.tsx`·`toc-style-manager-dialog.test.tsx` 신설 및 `long-doc-ui.test.tsx` 보강, `toc-style-form.tsx`·`toc-dialog.tsx`·`toc-style-dialog.tsx`·`toc-style-manager-dialog.tsx`·`separator-encoding.ts`·`layout-agent-executor.ts` 수정, `PREFLIGHT.md`·`long-doc-preflight.test.ts`·`editor-commands.test.ts`·`layout-op.schema.test.ts` 보강.
+   - `apps/pdf-gen`: `toc-pdf.test.ts` `.asNumber()` 수정 및 `/Link /GoTo`·`/Outlines`·`bookmarks=false`·레거시·U-3·`afterEach` 정리 검증 추가, `extract-post-data.ts` `TocEntryLinkRect` 타입 재사용.
+3. **검증 결과 (2026-12-16 수정 후)**
+   - `pnpm tsc --noEmit` 통과: `apps/cts/layout`, `packages/layout-element`, `packages/dto`, `packages/layout-editor`, `apps/pdf-gen` 모두 0 에러.
+   - `vitest run` 통과:
+     - `packages/layout-element` (TOC/장문/타입/byte-identity 4개 파일): 38개 테스트 통과, `verify:engine-dom-free` 통과.
+     - `packages/dto`: 3개 파일, 32개 테스트 통과.
+     - `packages/layout-editor`: 88개 파일, 837개 테스트 통과.
+     - `apps/pdf-gen`: 23개 파일, 102개 테스트 통과.
+4. **미검증·대기 항목**
+   - `packages/layout-element` `pnpm verify:engine`: 샌드박스 네트워크 제한(`EAI_AGAIN`)으로 미실행.
+   - `packages/layout-element` `pnpm build`: 사용자 승인 대기 중(미실행으로 인해 하위 소비 패키지는 직전 `dist` 기준 검증 상태).
+   - 수동 UI/PDF 확인 및 `git commit` 대기.
+
+### 2026-12-16 — 2차 독립 검증 및 보완 (에이전트 위임 없이 직접 검증)
+
+1. **검증 방법**: WU별 인수 조건(파일·함수·테스트·완료 명령)을 실제 코드·테스트·명령 결과와 대조했다. 테스트가 통과만 하는지는 실험으로 확인했다.
+   - 해시 안정: 변경 전 `toc-engine.ts`(git HEAD)와 변경 후 코드로 같은 레거시 스타일 3종(`includeListNumbering` true/false/생략)의 `sourceHash`를 계산해 동일함을 확인.
+   - 우측 들여쓰기 탭: `^y` 구분자 목차에서 페이지 번호 rect의 우측 끝이 목차 프레임 우측 끝(95mm)과 일치함을 확인.
+   - Place Gun 클릭 경로: 실제 `EditManager`로 페이지/프레임 mousedown을 호출해 `placeGunBefore → layoutAdd → placeGunAfter` 순서와 커밋 결과를 확인.
+   - `verify:engine`은 이 환경에서 36항목 전부 통과했다(1차 로그의 "네트워크 차단으로 미실행"은 더 이상 해당 없음).
+
+2. **발견하여 수정한 결함**
+   - `packages/layout-element`
+     - **WU-07 검증 공백**: `attachTextAnchorsForToc`가 비공개라 `documentIndex` 필터를 검사하는 테스트가 단일 문서 경로만 되풀이했다(필터를 지워도 통과). 함수를 export하고 2-문서 범위에서 문서별 앵커 생성을 직접 단언했다.
+     - **수동 편집 후 하이퍼링크 어긋남**: 갱신 없이 목차 텍스트를 편집하면 스냅샷 `textRange`가 현재 스토리 본문과 어긋나 PDF 링크가 잘못된 위치에 나왔다. `collectTocEntryLinkRects`가 스토리 평문 구간이 스냅샷 텍스트와 다른 항목의 링크를 내보내지 않도록 했다(갱신하면 복원). 엔진 테스트와 문서 라운드트립(`LayoutDocumentElement`) 테스트로 고정.
+     - **Place Gun 목차 rect 중복**: 클릭점 rect가 DOM 요소 getter를 읽고 기본 rect 수식을 `buildAutoStoryFrame`과 따로 반복했다. 문서 데이터(`PageData`) 기반 `buildTocStoryFrameAtPoint` 하나로 정리했다.
+     - **클릭 경로 중복**: `handleDocumentMouseDown`의 story 분기가 element 배치 흐름을 그대로 복제했고 주석도 "element 항목만 처리"로 낡았다. `_placeFromDocumentClick` 하나로 합쳤다.
+     - **클릭 경로 테스트 부재**: 사용자가 쓰는 페이지/프레임 클릭 배치에 테스트가 없었다(headless 경로만 있음). 실패 시 큐 유지·이벤트 순서·클릭점 좌표·`story-bind`를 단언하는 테스트를 추가했다.
+     - **문서 누락**: `docs/API.md`의 `PlaceGunItem` 타입 목록과 `docs/EDITING_PLACE_GUN.md`의 컨텐츠 종류·실패 사유·헬퍼 목록에 `story`가 빠져 있었다. §4.7을 추가하고 목록을 맞췄으며, `AGENTS.md` 문서 로딩 표에 TOC 행을 두었다.
+   - `packages/layout-editor`
+     - **역연산 op 필드 누락**: `toc.setStyle`의 역연산이 이전 스타일을 그대로 담아, 스키마에서 제거된 레거시 필드(`entryStyleName`·`includeListNumbering`)가 재제출 때 조용히 사라졌다. `canonicalizeTocStyle`로 정규화하고 스키마 재파싱·롤백을 단언했다.
+     - **자기참조 테스트**: `long-doc-ui.test.tsx`의 `onUpdateToc` 케이스가 테스트 안에서 핸들러를 다시 구현해 운영 배선을 검증하지 않았다. 제거했다(엔진 단위 `findTocInstanceForFrame` 검증은 유지).
+     - **문구 고정 단언**: 관리 대화상자 안내 문구를 정규식으로 고정한 단언을 제거했다.
+     - **중복·정리**: `toc-dialog` 확인의 같은 동작 이중 분기, 기본값과 같은 `disabledIncludeBookDocumentsReason` 재전달, 미사용 export(`TOC_MIN_LEVEL`·`TOC_MAX_LEVEL`), `[없음]` 문자 스타일 항목 수동 조립(`getDocumentStyleItems`로 대체).
+
+3. **계획과 다른 점 중 그대로 둔 것**
+   - Run-in에서 제목 뒤 `\n`: 계획 코드에는 없었지만 블록 수와 문단 수가 어긋나므로 1차 수정(개행 추가)이 맞다.
+   - Place Gun 경로의 확인: 계획 §4.4는 "OK 시점에는 커밋하지 않음"이지만, 스타일이 문서에 있어야 배치 시 생성할 수 있어 확인 시 스타일을 먼저 1 커밋으로 저장하고 배치 때 다시 1 커밋한다(2 Undo). 채택 편차(확인 = 스타일 저장 + 생성)와 일치한다.
+   - 목차 텍스트를 수동 편집한 상태는 `toc-out-of-date`에 잡히지 않는다(스냅샷 설계). 링크는 안전하게 만들지 않을 뿐 갱신 안내는 하지 않는다.
+
+4. **검증 결과 (2차 검증·dist 재빌드 후)**
+   - `pnpm tsc --noEmit` 0 에러: `apps/cts/layout`, `packages/layout-element`, `packages/dto`, `packages/layout-editor`, `apps/pdf-gen`.
+   - `vitest run`: `layout-element` 103파일 1150개, `layout-editor` 89파일 840개(6항 테스트 포함), `pdf-gen` 23파일 102개, `dto` 3파일 32개 — 전부 통과.
+   - `layout-element`: `verify:engine` 36항목, `verify:engine-dom-free`, `check-dist-stamp`(OK `5a302a7359a4`) 통과. `long-doc-byte-identity`(layout-element·pdf-gen) 포함.
+
+5. **남은 항목**
+   - 브라우저 수동 확인(WU-32 4항)은 실행하지 않았다.
+   - `packages/layout-editor/src/hooks/use-page-focus.test.ts`의 타이머가 테스트 종료 후 남아 병렬 부하에서 `DOMRect is not defined` 미처리 예외를 1회 냈다(목차 변경과 무관한 기존 문제, 단독 실행에서는 통과).
+   - 우측 들여쓰기 탭 앞 글자의 선택 rect는 탭 위치까지 넓어져 링크 rect가 항목과 번호 사이 공백까지 포함한다(엔진 `getSelectionRects`의 기존 동작).
+   - `git commit` 대기.
+
+6. **Undo/Redo 배선 확인 (추가 질문)**
+   - 배선: 목차 명령(스타일 저장·생성·갱신·스타일 삭제)은 `_commitDocumentMutation` → `documentMutation` → 호스트 `pushSnapshot`으로 각각 1 스냅샷이다. Place Gun 클릭 배치는 `placeGunBefore`~`placeGunAfter` 배치 구간으로 중간 이벤트를 묶고 배치 후 1 스냅샷을 push한다. 에이전트 op는 `applyLayoutOps`가 배치 단위로 1 스냅샷을 push한다.
+   - 실제 편집기 마운트 검증을 `layout-editor-toc-undo.integration.test.tsx`로 추가했다(자동 배치·Place Gun 배치·업데이트/스타일 삭제의 Undo/Redo 복원). Place Gun 경로는 스타일 저장과 배치가 두 Undo 단계다.
+   - `layout-editor` 테스트 수가 837개에서 840개로 늘었다(통과).
+
+7. **목차 스타일 대화상자 "옵션 더 보기" (사용자 수동 확인에서 지적)**
+   - 증상: 포함된 단락 스타일이 없으면 토글을 펼쳐도 표시되는 것이 없었다(라벨과 화살표만 바뀜). "옵션 더 보기"는 "포함됨" 목록에서 선택한 스타일의 항목별 옵션(항목 문단 스타일·수준·페이지 번호 위치와 문자 스타일·항목과 번호 사이 구분자와 문자 스타일·가나다순 정렬)을 펼치는 토글이다.
+   - 수정: 펼치면 항상 옵션 영역이 표시되고, 선택된 포함 스타일이 없으면 컨트롤을 비활성화한 채 안내 문구를 함께 보여준다. 문서에 단락 스타일 자체가 없을 때는 "다른 스타일" 목록에 그 사실을 따로 알린다.
+   - 검증: `toc-style-form.test.tsx`에 "포함 스타일 없이 펼쳐도 옵션이 표시되고 비활성이다가 스타일을 포함하면 활성된다" 단언 추가(수정 전 코드에서 실패 확인).
+
+8. **목차 대화상자 표시 문제 2건 (사용자 수동 확인에서 지적) — 실제 브라우저로 확인**
+   - `번호 문단` 라벨 줄바꿈: 같은 행의 Select 트리거가 `width: 100%`라 라벨이 함께 줄어들어 마지막 글자가 다음 줄로 넘어갔다. 라벨에 `shrink-0`을 추가했다. 실측(폭 1000px, 라벨과 트리거가 같은 행): 수정 전 라벨 높이 32px·두 줄, 수정 후 16px·한 줄.
+   - `스타일 관리…` 버튼: 테두리 없는 버튼이라 라벨처럼 보였다. 테두리가 있는 버전으로 바꿨다. 같은 이유로 `<< 제거`·`추가 >>`도 테두리가 있는 버전으로 통일했다.
+   - 확인 방법: `apps/cts/layout`의 Vite 개발 서버에 임시 페이지를 띄워 실제 `TocDialog`를 렌더하고 계산된 크기와 스크린샷으로 확인했다(임시 페이지는 삭제). `layout-editor` 타입 검사 오류 0, 테스트 841개 통과.
+
+9. **목차 스타일 목록 대화상자 버튼 배치 (사용자 지적)**
+   - `새 스타일…`·`편집…`·`삭제`는 목록에 대한 작업 버튼인데 하단 버튼 영역(`DialogFooter`)에 놓여 있어, `DialogFooter`가 직접 자식 버튼에만 강제하는 높이(h-8)와 어긋나 `닫기`와 높이가 달랐다. 세 버튼을 본문(목록 아래)의 한 줄로 옮기고 하단 영역에는 `닫기`만 남겼다.
+   - 확인: 임시 브라우저 페이지에서 실측 — `새 스타일…/편집…/삭제`는 본문에서 높이 20px 한 줄(top 동일), `닫기`는 하단 영역 오른쪽에 높이 32px. `layout-editor` 타입 검사 오류 0, 테스트 841개 통과.

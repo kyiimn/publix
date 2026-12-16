@@ -155,6 +155,7 @@ type EditorRibbonProps = {
   // 장문(목차·각주·미주)
   onOpenTocDialog?: () => void;
   onUpdateToc?: () => void;
+  onOpenTocStyles?: () => void;
   onInsertFootnote?: () => void;
   onInsertEndnote?: () => void;
   onOpenFootnoteOptions?: () => void;
@@ -223,6 +224,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
       alignActions,
       onOpenTocDialog,
       onUpdateToc,
+      onOpenTocStyles,
       onInsertFootnote,
       onInsertEndnote,
       onOpenFootnoteOptions,
@@ -391,6 +393,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
                 noteFocused={noteFocused}
                 {...(onOpenTocDialog !== undefined && { onOpenTocDialog })}
                 {...(onUpdateToc !== undefined && { onUpdateToc })}
+                {...(onOpenTocStyles !== undefined && { onOpenTocStyles })}
                 {...(onInsertFootnote !== undefined && { onInsertFootnote })}
                 {...(onInsertEndnote !== undefined && { onInsertEndnote })}
                 {...(onOpenFootnoteOptions !== undefined && { onOpenFootnoteOptions })}

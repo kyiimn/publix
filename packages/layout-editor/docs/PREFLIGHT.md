@@ -39,7 +39,7 @@ src/lib/preflight/
 ├── preflight-context.ts      # 평가 컨텍스트 빌더 + extractFrameCharacterBoxes/formatPreflightTargetLabel
 ├── preflight-runner.ts       # runPreflight / resolveActivePreflightRules
 └── rules/
-    ├── index.ts              # DEFAULT_PREFLIGHT_RULES(34종) + PREFLIGHT_RULES_BY_ID
+    ├── index.ts              # DEFAULT_PREFLIGHT_RULES(35종) + PREFLIGHT_RULES_BY_ID
     ├── content-guards.ts     # isTextFrameChild/isImageChild/isTableChild 공용 타입 가드
     ├── text-rules.ts         # A. 텍스트·조판 8종
     ├── image-rules.ts        # B. 이미지·표 7종
@@ -60,7 +60,7 @@ src/lib/preflight/
 const report = runPreflight(pageData, {
   profileId: 'dtp',                       // 'newspaper' | 'dtp' | 'web' (기본 'dtp')
   thresholds: { minEffectiveDpi: 250 },   // 부분 임계값 오버라이드
-  additionalRules: [customRule],          // 기본 34종에 합류
+  additionalRules: [customRule],          // 기본 35종에 합류
   disabledRuleIds: ['text-faux-bold-italic'],
   liveDocumentEngine,                     // 라이브 엔진 재사용(재구축 비용 절감)
   registeredFontFamilies, registeredColors, failedImageUrls,
@@ -99,15 +99,10 @@ const report = runPreflight(pageData, {
 
 ---
 
-## 5. 29개 규칙
+## 5. 35개 규칙
 
 | # | Rule ID | 카테고리 | 심각도 | 프로파일 | 검출 내용 |
 | --- | --- | --- | --- | --- | --- |
-| 0 | `cross-ref-unresolved` | document-reference | error | dtp·web | 미해결 상호 참조(대상 문단/앵커 부재) |
-| 0 | `cross-ref-out-of-date` | document-reference | warning | dtp·web | 갱신 필요 상호 참조 |
-| 0 | `toc-out-of-date` | document-reference | warning | dtp·web | 목차 소스해시 불일치 |
-| 0 | `index-out-of-date` | document-reference | warning | dtp·web | 색인 스토리 내용 불일치 |
-| 0 | `footnote-overset` | document-reference | warning | dtp·web | 미정의/미배치 각주·체인 회수 실패 분할 잔여·미주 프레임 부재 |
 | 1 | `text-overset` | text | error | 전부 | 단일/스레드 tail 텍스트 넘침(`hasOverflow`) |
 | 2 | `text-clipped-pages-mode` | text | error | 전부 | `pages` 모드 글자 단위 재단선·면 경계 잘림 |
 | 3 | `text-clipped-spreads-mode` | text | error | 전부 | `spreads` 모드 스프레드 외곽 잘림(내부 접힘 허용) |
@@ -137,6 +132,12 @@ const report = runPreflight(pageData, {
 | 27 | `ref-dangling-master` | document-reference | error | 전부 | 깨진/순환 마스터 페이지 참조 |
 | 28 | `doc-mixed-page-sizes` | document-reference | info | dtp | 문서 내 페이지 규격·방향 혼재 |
 | 29 | `doc-page-number-anomaly` | document-reference | warning | dtp | 페이지 번호 중복·누락(Gap) |
+| 30 | `cross-ref-unresolved` | document-reference | error | dtp·web | 미해결 상호 참조(대상 문단/앵커 부재) |
+| 31 | `cross-ref-out-of-date` | document-reference | warning | dtp·web | 갱신 필요 상호 참조 |
+| 32 | `toc-out-of-date` | document-reference | warning | dtp·web | 목차 소스해시 불일치 |
+| 33 | `toc-style-missing` | document-reference | warning | dtp·web | 생성된 목차의 스타일 정의 삭제(자동 갱신 불가) |
+| 34 | `index-out-of-date` | document-reference | warning | dtp·web | 색인 스토리 내용 불일치 |
+| 35 | `footnote-overset` | document-reference | warning | dtp·web | 미정의/미배치 각주·체인 회수 실패 분할 잔여·미주 프레임 부재 |
 
 > **`ref-dangling-style` — `nextStyle` 확장** (`document-reference-rules.ts` `refDanglingStyleRule`): `style.type !== 'character' && style.nextStyle`인데 `nextStyle`이 유효 문단 스타일 이름이 아니면 `ref-dangling-style:nextStyle:doc:${style.name}` 이슈를 방출한다. **순환 검사는 의도적으로 하지 않는다**(`질문` ↔ `답변` 상호 순환이 유효한 실무 패턴). `ListStyleConfig.listName`은 미등록 시에도 기본 연속 규칙(`continueAcrossStories: true`, `continueAcrossPages: true`)으로 동작하므로 dangling 에러가 아니다(필요 시 별도 정보성 체크 제외).
 

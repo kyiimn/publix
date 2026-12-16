@@ -41,6 +41,7 @@ import {
   MasterPageDialog,
   FindReplaceDialog,
   TocDialog,
+  TocStyleManagerDialog,
   FootnoteOptionsDialog,
   EndnoteOptionsDialog,
   CrossRefInsertDialog,
@@ -67,6 +68,7 @@ import {
 } from './page/page-edit-ops';
 import {
   EditManager,
+  findTocInstanceForFrame,
   LayoutDocument,
   LayoutProvider,
   applyMasterToPages,
@@ -798,6 +800,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const [cmykSwatchDialogOpen, setCmykSwatchDialogOpen] = React.useState(false);
   const [defineListsDialogOpen, setDefineListsDialogOpen] = React.useState(false);
   const [tocDialogOpen, setTocDialogOpen] = React.useState(false);
+  const [tocStylesDialogOpen, setTocStylesDialogOpen] = React.useState(false);
   const [mergeDialogOpen, setMergeDialogOpen] = React.useState(false);
   const [placementDialogOpen, setPlacementDialogOpen] = React.useState(false);
   const [oversetDialogOpen, setOversetDialogOpen] = React.useState(false);
@@ -3918,9 +3921,15 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 onInsertTextVariable={(kind) => { editManagerRef.current?.insertTextVariable(kind); }}
                 isTextEditing={toolbarMode === 'text-edit'}
                 onOpenTocDialog={() => setTocDialogOpen(true)}
+                onOpenTocStyles={() => setTocStylesDialogOpen(true)}
                 onSelectDataSource={onSelectDataSource}
                 onOpenPlacementOptions={() => setPlacementDialogOpen(true)}
-                onUpdateToc={() => { editManagerRef.current?.updateToc(); }}
+                onUpdateToc={() => {
+                  const manager = editManagerRef.current;
+                  if (!manager) return;
+                  const styleId = findTocInstanceForFrame(pageData, manager.focusedTextFrame?.id)?.tocStyleId;
+                  manager.updateToc(styleId);
+                }}
                 onInsertFootnote={() => {
                   const target = getFootnoteInsertTarget();
                   if (target === null) return;
@@ -4790,11 +4799,18 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             )}
 
             {!isViewer && resolvedFeatures.toc !== false && (
-              <TocDialog
-                open={tocDialogOpen}
-                onOpenChange={setTocDialogOpen}
-                pageData={pageData}
-              />
+              <>
+                <TocDialog
+                  open={tocDialogOpen}
+                  onOpenChange={setTocDialogOpen}
+                  pageData={pageData}
+                />
+                <TocStyleManagerDialog
+                  open={tocStylesDialogOpen}
+                  onOpenChange={setTocStylesDialogOpen}
+                  pageData={pageData}
+                />
+              </>
             )}
 
             {!isViewer && resolvedFeatures.dataMerge !== false && (

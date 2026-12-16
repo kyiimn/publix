@@ -10,7 +10,11 @@ import { FootnoteOptionsDialog } from './footnote-options-dialog';
 import { EndnoteOptionsDialog } from './endnote-options-dialog';
 import { CrossRefFormatDialog } from './cross-ref-format-dialog';
 import { resolveTocPlacedTargetFrameId } from './toc-dialog';
-import { DEFAULT_FOOTNOTE_OPTIONS, type DocumentData, type EditManager } from 'layout-element/react';
+import {
+  DEFAULT_FOOTNOTE_OPTIONS,
+  type DocumentData,
+  type EditManager,
+} from 'layout-element/react';
 
 afterEach(() => {
   cleanup();
@@ -521,5 +525,21 @@ describe('Long-Document UI components', () => {
     fireEvent.click(deleteBtn);
     expect(setCrossReferenceHighlight).toHaveBeenCalledWith(null);
     expect(deleteTextAnchor).toHaveBeenCalledWith('ta-1');
+  });
+
+  it('shows "목차 스타일…" in LongDocRibbonGroup TOC menu and invokes onOpenTocStyles', () => {
+    const onOpenTocStyles = vi.fn();
+    render(
+      <FeaturesProvider features={resolveFeatures({ toc: true, crossReferences: false, index: false, footnotes: false })}>
+        <LongDocRibbonGroup isTextEditing={false} onOpenTocStyles={onOpenTocStyles} />
+      </FeaturesProvider>,
+    );
+
+    const tocTrigger = screen.getByRole('button', { name: '목차' });
+    fireEvent.click(tocTrigger);
+    const stylesItem = screen.getByText('목차 스타일…');
+    expect(stylesItem).toBeDefined();
+    fireEvent.click(stylesItem);
+    expect(onOpenTocStyles).toHaveBeenCalledTimes(1);
   });
 });

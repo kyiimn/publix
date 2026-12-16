@@ -580,6 +580,19 @@ export const TocUpdateOpSchema = z.object({
   tocStyleId: z.string().min(1).optional(),
 });
 
+/** TOC 항목 문단 스타일 참조 (InDesign Entry Style — [Same Style] 또는 명명 스타일). */
+export const TocEntryStyleSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("sameAsSource") }),
+  z.object({ type: z.literal("named"), styleName: z.string().min(1) }),
+]);
+
+/** TOC 번호 문단 처리 3분기 (InDesign Numbered Paragraphs). */
+export const TocNumberedParagraphsSchema = z.enum([
+  "includeFullParagraph",
+  "includeNumbersOnly",
+  "excludeNumbers",
+]);
+
 /** Upsert a TOC style definition. */
 export const TocSetStyleOpSchema = z.object({
   op: z.literal("toc.setStyle"),
@@ -591,7 +604,7 @@ export const TocSetStyleOpSchema = z.object({
     z.object({
       sourceStyleName: z.string().min(1),
       level: z.number().int().min(1).max(9),
-      entryStyleName: z.string().optional(),
+      entryStyle: TocEntryStyleSchema.optional(),
       pageNumberPosition: z.enum(["after", "before", "none"]).optional(),
       pageNumberStyleName: z.string().optional(),
       betweenEntryAndNumber: z.string().optional(),
@@ -601,9 +614,11 @@ export const TocSetStyleOpSchema = z.object({
   ).min(1),
   replaceExisting: z.boolean().optional(),
   includeHidden: z.boolean().optional(),
-  includeListNumbering: z.boolean().optional(),
+  numberedParagraphs: TocNumberedParagraphsSchema.optional(),
   createTextAnchors: z.boolean().optional(),
   createPdfBookmarks: z.boolean().optional(),
+  runIn: z.boolean().optional(),
+  includeBookDocuments: z.boolean().optional(),
 });
 
 const IndexAddMarkerObjectSchema = z.object({

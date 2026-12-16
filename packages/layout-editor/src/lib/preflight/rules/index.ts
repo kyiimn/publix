@@ -5,12 +5,14 @@ export * from './page-layout-rules';
 export * from './document-reference-rules';
 export * from './cross-ref-status.rule';
 export * from './toc-out-of-date.rule';
+export * from './toc-style-missing.rule';
 export * from './index-out-of-date.rule';
 export * from './footnote-overset.rule';
 
 import { COLOR_PREFLIGHT_RULES } from './color-rules';
 import { crossRefOutOfDateRule, crossRefUnresolvedRule } from './cross-ref-status.rule';
 import { tocOutOfDateRule } from './toc-out-of-date.rule';
+import { tocStyleMissingRule } from './toc-style-missing.rule';
 import { indexOutOfDateRule } from './index-out-of-date.rule';
 import { footnoteOversetRule } from './footnote-overset.rule';
 import { DOCUMENT_REFERENCE_PREFLIGHT_RULES } from './document-reference-rules';
@@ -20,7 +22,7 @@ import { TEXT_PREFLIGHT_RULES } from './text-rules';
 import type { PreflightRuleDefinition, PreflightRuleId } from '../preflight-types';
 
 /**
- * 기본 내장 프리플라이트 규칙 34종 전체 레지스트리.
+ * 기본 내장 프리플라이트 규칙 35종 전체 레지스트리.
  *
  * 새로운 검사 항목을 추가하거나 제거할 때는 각 카테고리 모듈 또는
  * `runPreflight(doc, { rules, additionalRules, disabledRuleIds })` 옵션으로 제어한다.
@@ -34,6 +36,7 @@ export const DEFAULT_PREFLIGHT_RULES: readonly PreflightRuleDefinition[] = [
   crossRefUnresolvedRule,
   crossRefOutOfDateRule,
   tocOutOfDateRule,
+  tocStyleMissingRule,
   indexOutOfDateRule,
   footnoteOversetRule,
 ];

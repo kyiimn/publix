@@ -86,7 +86,7 @@ export const resolveFeatures = (features?: LayoutEditorFeatures): Required<Layou
 | `styleAndColorEditing` | 리본 문단/문자 스타일 관리·Clear Overrides·Redefine Style·색상 관리 진입점 및 인앱 다이얼로그 | `features.styleAndColorEditing === false`면 진입점 전부 비노출(운영 CTS 리본 UI 동일 유지). 호스트는 개발 모드(`import.meta.env.DEV`)에서만 활성화 |
 | `lists` | 문단 영역 목록 컨트롤(글머리/번호 토글·목록 유형·계층·시작 번호·레벨 증감·마커 정렬/간격·`listName`) 및 목록 정의 관리 진입점 | `features.lists === false`면 목록 관련 UI 비노출(신문 CTS 격리). 이미 기록된 `listStyle` 데이터의 렌더·인쇄는 유지 |
 | `lineTool` | 좌측 도구바 `선 그리기(L)` 버튼 및 `L` 단축키 | `features.lineTool === false`면 도구바 버튼과 `L` 단축키 비노출(기존 `NEWSPAPER_PROFILE` CTS UI 격리). 이미 존재하는 `shape: 'line'` 프레임의 선택·리본·다이얼로그 편집과 인쇄는 유지 |
-| `toc` | 목차 다이얼로그(`TocDialog`)·TOC 스타일 편집·`toc.generate`/`toc.update` op | `features.toc === false`이면 다이얼로그·리본 진입점 비노출 |
+| `toc` | 목차 다이얼로그(`TocDialog`)·TOC 스타일 관리(`TocStyleManagerDialog`)·Place Gun 배치·`toc.generate`/`toc.update`/`toc.setStyle`/`toc.deleteStyle` op | `features.toc === false`이면 다이얼로그·리본 진입점 비노출 |
 | `footnotes` | 각주·미주 삽입/옵션 다이얼로그·변환·`footnote.*`/`endnote.*` op | `features.footnotes === false`이면 다이얼로그·리본 진입점 비노출 |
 | `index` | 색인 패널(`IndexPane`)·마커/생성 다이얼로그·`index.*` op | `features.index === false`이면 사이드바 '색인' 패널·다이얼로그 비노출 |
 | `crossReferences` | 상호 참조 패널(`CrossReferencesPane`)·삽입/형식 다이얼로그·`xref.*` op | `features.crossReferences === false`이면 사이드바 '상호 참조' 패널·다이얼로그 비노출 |

@@ -159,6 +159,133 @@ describe('long-document preflight rules', () => {
     expect(issue?.frameId).toBe('f-toc');
   });
 
+  it('detects toc-style-missing when the TOC style definition is deleted', () => {
+    const doc: DocumentData = {
+      width: 100,
+      height: 150,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: {},
+      textStyle: {},
+      tocStyles: [],
+      tocInstances: [
+        { id: 'toc-i1', tocStyleId: 'toc-gone', storyId: 's-toc', sourceHash: 'hash' },
+      ],
+      stories: [
+        { id: 's-toc', role: 'toc', textFrameIds: ['tf-toc'], content: ['목차\n항목\t1'] },
+      ],
+      pages: [
+        {
+          id: 'p1',
+          pageNumber: 1,
+          width: 100,
+          height: 150,
+          columns: 1,
+          gap: 0,
+          paragraphStyle: {},
+          textStyle: {},
+          children: [
+            {
+              type: 'frame',
+              id: 'f-toc',
+              position: 'absolute',
+              left: 10,
+              top: 10,
+              width: 80,
+              height: 40,
+              children: { type: 'text-frame', id: 'tf-toc' },
+            },
+          ],
+        },
+      ],
+    };
+
+    const report = runPreflight(doc);
+    const issue = report.issues.find((i) => i.ruleId === 'toc-style-missing');
+    expect(issue).toBeDefined();
+    expect(issue?.pageId).toBe('p1');
+    expect(issue?.frameId).toBe('f-toc');
+  });
+
+  it('does not emit toc-style-missing when the referenced TOC style is present', () => {
+    const doc: DocumentData = {
+      width: 100,
+      height: 150,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: {},
+      textStyle: {},
+      tocStyles: [
+        {
+          id: 'toc-s1',
+          name: '기본 목차',
+          title: '목차',
+          entries: [{ sourceStyleName: 'H1', level: 1, pageNumberPosition: 'after', betweenEntryAndNumber: '\t', sortAlphabetically: false }],
+          createPdfBookmarks: true,
+        },
+      ],
+      tocInstances: [
+        { id: 'toc-i1', tocStyleId: 'toc-s1', storyId: 's-toc', sourceHash: 'hash' },
+      ],
+      stories: [
+        { id: 's-toc', role: 'toc', textFrameIds: ['tf-toc'], content: ['목차\n항목\t1'] },
+      ],
+      pages: [
+        {
+          id: 'p1',
+          pageNumber: 1,
+          width: 100,
+          height: 150,
+          columns: 1,
+          gap: 0,
+          paragraphStyle: {},
+          textStyle: {},
+          children: [
+            {
+              type: 'frame',
+              id: 'f-toc',
+              position: 'absolute',
+              left: 10,
+              top: 10,
+              width: 80,
+              height: 40,
+              children: { type: 'text-frame', id: 'tf-toc' },
+            },
+          ],
+        },
+      ],
+    };
+
+    const report = runPreflight(doc);
+    expect(report.issues.filter((i) => i.ruleId === 'toc-style-missing')).toHaveLength(0);
+  });
+
+  it('emits toc-style-missing with null location fallback when story has no mounted frame', () => {
+    const doc: DocumentData = {
+      width: 100,
+      height: 150,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: {},
+      textStyle: {},
+      tocStyles: [],
+      tocInstances: [
+        { id: 'toc-i1', tocStyleId: 'toc-gone', storyId: 's-toc', sourceHash: 'hash' },
+      ],
+      stories: [
+        { id: 's-toc', role: 'toc', textFrameIds: [], content: ['목차'] },
+      ],
+      pages: [],
+    };
+
+    const report = runPreflight(doc);
+    const issue = report.issues.find((i) => i.ruleId === 'toc-style-missing');
+    expect(issue).toBeDefined();
+    expect(issue?.pageId).toBeNull();
+    expect(issue?.pageNumber).toBeNull();
+    expect(issue?.frameId).toBeNull();
+  });
+
   it('detects index-out-of-date when markers change after index generation', () => {
     const doc: DocumentData = {
       width: 100,

@@ -7,6 +7,7 @@ import {
   FrameCreateOpSchema,
   FrameAlignOpSchema,
   FrameDistributeOpSchema,
+  TocSetStyleOpSchema,
 } from './layout-op.schema.js';
 
 describe('@publix/dto agent contract', () => {
@@ -174,5 +175,69 @@ describe('footnote.setOptions hangingIndent', () => {
     expect('maxAreaPercent' in valid && valid.maxAreaPercent).toBe(35);
     expect(() => LayoutOpSchema.parse({ op: 'footnote.setOptions', maxAreaPercent: 0 })).toThrow();
     expect(() => LayoutOpSchema.parse({ op: 'footnote.setOptions', maxAreaPercent: 101 })).toThrow();
+  });
+});
+
+describe('toc.setStyle InDesign parity fields', () => {
+  it('parses new entryStyle / numberedParagraphs / runIn / includeBookDocuments fields', () => {
+    const op = TocSetStyleOpSchema.parse({
+      op: 'toc.setStyle',
+      id: 'toc-1',
+      name: '목차',
+      title: '목차',
+      entries: [
+        {
+          sourceStyleName: 'H1',
+          level: 1,
+          entryStyle: { type: 'sameAsSource' },
+        },
+        { sourceStyleName: 'H2', level: 2, entryStyle: { type: 'named', styleName: 'TocEntry' } },
+      ],
+      numberedParagraphs: 'includeNumbersOnly',
+      runIn: true,
+      includeBookDocuments: false,
+    });
+    const entry0 = op.entries[0];
+    expect(entry0?.entryStyle).toEqual({ type: 'sameAsSource' });
+    expect(op.numberedParagraphs).toBe('includeNumbersOnly');
+    expect(op.runIn).toBe(true);
+  });
+
+  it('allows entryStyle omitted (paragraph style unspecified)', () => {
+    const op = TocSetStyleOpSchema.parse({
+      op: 'toc.setStyle',
+      id: 'toc-1',
+      name: '목차',
+      title: '목차',
+      entries: [{ sourceStyleName: 'H1', level: 1 }],
+    });
+    expect(op.entries[0]?.entryStyle).toBeUndefined();
+  });
+
+  it('rejects entry levels outside 1..9', () => {
+    const base = { op: 'toc.setStyle', id: 'toc-1', name: '목차', title: '목차' };
+    expect(() =>
+      LayoutOpSchema.parse({ ...base, entries: [{ sourceStyleName: 'H1', level: 0 }] }),
+    ).toThrow();
+    expect(() =>
+      LayoutOpSchema.parse({ ...base, entries: [{ sourceStyleName: 'H1', level: 10 }] }),
+    ).toThrow();
+  });
+
+  it('rejects empty named entryStyle.styleName and invalid numberedParagraphs', () => {
+    const base = { op: 'toc.setStyle', id: 'toc-1', name: '목차', title: '목차' };
+    expect(() =>
+      LayoutOpSchema.parse({
+        ...base,
+        entries: [{ sourceStyleName: 'H1', level: 1, entryStyle: { type: 'named', styleName: '' } }],
+      }),
+    ).toThrow();
+    expect(() =>
+      LayoutOpSchema.parse({
+        ...base,
+        entries: [{ sourceStyleName: 'H1', level: 1 }],
+        numberedParagraphs: 'invalidOption',
+      }),
+    ).toThrow();
   });
 });

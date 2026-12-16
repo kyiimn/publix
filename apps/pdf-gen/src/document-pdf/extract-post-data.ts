@@ -8,8 +8,9 @@ import {
   resolvePageEffectiveNumbers,
   resolveEffectiveBleed,
   buildRowTable,
-  collectTocEntries,
+  collectTocEntryLinkRects,
   collectCrossReferenceLinkRects,
+  resolveTocOutlineNodes,
   type DocumentData,
   type PageData,
   type PrintPostData,
@@ -17,6 +18,7 @@ import {
   type Font,
   type CrossPagePrintSnippet,
   type RowPageEntry,
+  type TocEntryLinkRect,
 } from 'layout-element/engine';
 import type { PdfLinkAnnotationSpec, PdfOutlineNodeSpec } from './render-pdf.js';
 import type { FontEntry } from './types.js';
@@ -297,22 +299,32 @@ const createSpreadStream = (
     }
   })();
 
-const extractCrossRefLinkAnnotations = (
-  doc: DocumentData,
-  docEngine: DocumentEngine,
+/** 페이지별 rect 그룹을 `/Link /GoTo` 어노테이션으로 평탄화한다 (목차·상호 참조 공용 단일 매퍼). */
+const linkRectsToAnnotations = (
+  groups: readonly TocEntryLinkRect[],
 ): PdfLinkAnnotationSpec[] => {
   const links: PdfLinkAnnotationSpec[] = [];
-  for (const linkRect of collectCrossReferenceLinkRects(doc, docEngine)) {
-    for (const rect of linkRect.rects) {
+  for (const g of groups) {
+    for (const rect of g.rects) {
       links.push({
-        sourcePageIndex: linkRect.sourcePageIndex,
+        sourcePageIndex: g.sourcePageIndex,
         rectMm: { x: rect.absLeft, y: rect.absTop, width: rect.absWidth, height: rect.absHeight },
-        targetPageIndex: linkRect.targetPageIndex,
+        targetPageIndex: g.targetPageIndex,
       });
     }
   }
   return links;
 };
+
+const extractCrossRefLinkAnnotations = (
+  doc: DocumentData,
+  docEngine: DocumentEngine,
+): PdfLinkAnnotationSpec[] => linkRectsToAnnotations(collectCrossReferenceLinkRects(doc, docEngine));
+
+const extractTocLinkAnnotations = (
+  doc: DocumentData,
+  docEngine: DocumentEngine,
+): PdfLinkAnnotationSpec[] => linkRectsToAnnotations(collectTocEntryLinkRects(doc, docEngine));
 
 const extractTocPdfOutlines = (
   doc: DocumentData,
@@ -323,13 +335,12 @@ const extractTocPdfOutlines = (
   const outlines: PdfOutlineNodeSpec[] = [];
 
   for (const inst of instances) {
-    const style = doc.tocStyles?.find((s) => s.id === inst.tocStyleId);
-    if (!style || style.createPdfBookmarks !== true) continue;
-    const entries = collectTocEntries(doc, style, docEngine);
+    const nodes = resolveTocOutlineNodes(doc, inst, docEngine);
+    if (nodes.length === 0) continue;
     const stack: { level: number; node: PdfOutlineNodeSpec }[] = [];
 
-    for (const entry of entries) {
-      const node: PdfOutlineNodeSpec = { title: entry.text, pageIndex: entry.pageIndex };
+    for (const entry of nodes) {
+      const node: PdfOutlineNodeSpec = { title: entry.title, pageIndex: entry.pageIndex };
       while (stack.length > 0) {
         const top = stack[stack.length - 1];
         if (top === undefined || top.level < entry.level) break;
@@ -457,7 +468,10 @@ export const extractPostData = async (options: ExtractPostDataOptions): Promise<
   //    printPostData는 dirty 상태에서 DirtyPendingError를 throw한다.
   docEngine.ensureCommitted();
 
-  const linkAnnotations = extractCrossRefLinkAnnotations(doc, docEngine);
+  const linkAnnotations = [
+    ...extractCrossRefLinkAnnotations(doc, docEngine),
+    ...extractTocLinkAnnotations(doc, docEngine),
+  ];
   const outlines = extractTocPdfOutlines(doc, docEngine);
 
   // ④′ 걸침 프레임 인쇄 스니펫을 1회 추출한다(§12) — 소유 면 엔진이 스트리밍

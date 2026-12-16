@@ -21,6 +21,7 @@ import {
   DEFAULT_ENDNOTE_OPTIONS,
   DEFAULT_FOOTNOTE_OPTIONS,
   applyMasterToPages,
+  canonicalizeTocStyle,
   collectTextFramesInReadingOrder,
   collectEffectiveMasterFramesForSlot,
   connectPrimaryTextFlow,
@@ -3147,7 +3148,7 @@ export const applyLayoutOps = (
             break;
           }
           if (priorStyle !== undefined) {
-            inverseOps.unshift({ op: "toc.setStyle", ...priorStyle });
+            inverseOps.unshift({ op: "toc.setStyle", ...canonicalizeTocStyle(priorStyle) });
           } else {
             inverseOps.unshift({ op: "toc.deleteStyle", tocStyleId: styleDef.id });
           }

@@ -18,6 +18,8 @@ export * from './cross-ref-insert-dialog';
 export * from './cross-ref-format-dialog';
 export * from './toc-dialog';
 export * from './toc-style-dialog';
+export * from './toc-style-manager-dialog';
+export * from './toc-style-form';
 export * from './index-reference-dialog';
 export * from './index-generate-dialog';
 export * from './index-topic-dialog';

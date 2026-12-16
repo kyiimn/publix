@@ -2,7 +2,7 @@ import * as React from 'react';
 import { cn, Button } from '@publix/ui';
 import type { PlaceGunItem, EditManagerEvent } from 'layout-element/react';
 import { useEditManagerContext } from '../../contexts/edit-manager-context';
-import { PauseIcon, PlayIcon, Trash2Icon, XIcon, GripVerticalIcon, TypeIcon, ImageIcon, BoxesIcon, PaletteIcon } from 'lucide-react';
+import { PauseIcon, PlayIcon, Trash2Icon, XIcon, GripVerticalIcon, TypeIcon, ImageIcon, BoxesIcon, PaletteIcon, ListTreeIcon } from 'lucide-react';
 
 type PlaceGunPanelProps = {
   /** 추가 CSS 클래스. */
@@ -154,6 +154,8 @@ export function PlaceGunPanel({ className }: PlaceGunPanelProps): React.ReactEle
                   <ImageIcon className="size-3.5 text-muted-foreground" />
                 ) : item.contentType === 'element' ? (
                   <BoxesIcon className="size-3.5 text-muted-foreground" />
+                ) : item.contentType === 'story' ? (
+                  <ListTreeIcon className="size-3.5 text-muted-foreground" />
                 ) : (
                   <PaletteIcon className="size-3.5 text-muted-foreground" />
                 )}

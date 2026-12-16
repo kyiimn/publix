@@ -17,6 +17,7 @@ export type LongDocRibbonGroupProps = {
   noteFocused?: boolean;
   onOpenTocDialog?: () => void;
   onUpdateToc?: () => void;
+  onOpenTocStyles?: () => void;
   onInsertFootnote?: () => void;
   onInsertEndnote?: () => void;
   onOpenFootnoteOptions?: () => void;
@@ -42,6 +43,7 @@ export const LongDocRibbonGroup: React.FC<LongDocRibbonGroupProps> = ({
   noteFocused = false,
   onOpenTocDialog,
   onUpdateToc,
+  onOpenTocStyles,
   onInsertFootnote,
   onInsertEndnote,
   onOpenFootnoteOptions,
@@ -83,10 +85,14 @@ export const LongDocRibbonGroup: React.FC<LongDocRibbonGroupProps> = ({
             />
             <DropdownMenuContent align="start">
               <DropdownMenuItem onClick={() => onOpenTocDialog?.()}>
-                목차 생성 / 스타일…
+                목차 생성…
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => onUpdateToc?.()}>
                 목차 업데이트
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => onOpenTocStyles?.()}>
+                목차 스타일…
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
