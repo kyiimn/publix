@@ -131,19 +131,20 @@ describe('LayoutEditor — 목차 Undo/Redo 배선', () => {
     expect(tocStateOf(docEl, manager)).toEqual({ styles: 1, instances: 1, tocStories: 1, tocFrames: 1, placeGun: 0 });
   }, 30000);
 
-  it('Place Gun 배치: 확인(스타일 저장)과 클릭 배치가 두 단계로 기록되고 각 단계가 정확히 복원된다', async () => {
+  it('Place Gun 배치: 확인(장전)은 커밋하지 않고 클릭 배치 시 스타일 저장+목차 생성이 1 Undo 단계로 기록된다', async () => {
     const { container } = renderShell(makeTocDoc());
     const { docEl, manager } = await waitForManager(container);
 
     expect(manager.saveTocStyleAndGenerateToc(TOC_STYLE, undefined, { placement: 'place-gun' })).toBeNull();
     await settle();
-    expect(tocStateOf(docEl, manager)).toEqual({ styles: 1, instances: 0, tocStories: 0, tocFrames: 0, placeGun: 1 });
+    expect(tocStateOf(docEl, manager)).toEqual({ styles: 0, instances: 0, tocStories: 0, tocFrames: 0, placeGun: 1 });
 
     const pageEl = docEl.querySelector('x-layout-page') as LayoutPageElement | null;
     expect(pageEl).not.toBeNull();
+    if (!pageEl) return;
     expect(
       manager.handlePlaceGunDocumentMouseDown(
-        pageEl!,
+        pageEl,
         new MouseEvent('mousedown', { button: 0, clientX: 40, clientY: 150, bubbles: true, cancelable: true }),
       ),
     ).toBe(true);
@@ -151,12 +152,8 @@ describe('LayoutEditor — 목차 Undo/Redo 배선', () => {
     expect(tocStateOf(docEl, manager)).toEqual({ styles: 1, instances: 1, tocStories: 1, tocFrames: 1, placeGun: 0 });
 
     await undo();
-    expect(tocStateOf(docEl, manager)).toEqual({ styles: 1, instances: 0, tocStories: 0, tocFrames: 0, placeGun: 0 });
-    await undo();
     expect(tocStateOf(docEl, manager)).toEqual({ styles: 0, instances: 0, tocStories: 0, tocFrames: 0, placeGun: 0 });
 
-    await redo();
-    expect(tocStateOf(docEl, manager)).toEqual({ styles: 1, instances: 0, tocStories: 0, tocFrames: 0, placeGun: 0 });
     await redo();
     expect(tocStateOf(docEl, manager)).toEqual({ styles: 1, instances: 1, tocStories: 1, tocFrames: 1, placeGun: 0 });
   }, 30000);

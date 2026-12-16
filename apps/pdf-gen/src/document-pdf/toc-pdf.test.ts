@@ -20,10 +20,12 @@ const FONT_ENTRY: ExtractPostDataOptions['fonts'][number] = {
 const COLOR_SET = { K100: { c: 0, m: 0, y: 0, k: 255 } };
 
 const TOC_FRAME_MM = { left: 10, top: 60, width: 80, height: 80 };
+const PAGE_WIDTH_MM = 100;
 const PAGE_HEIGHT_MM = 200;
+const RIGHT_INDENT_TAB = '\t';
 
 const buildTocDoc = (createPdfBookmarks?: boolean): DocumentData => ({
-  width: 100,
+  width: PAGE_WIDTH_MM,
   height: PAGE_HEIGHT_MM,
   columns: 1,
   gap: 0,
@@ -42,9 +44,8 @@ const buildTocDoc = (createPdfBookmarks?: boolean): DocumentData => ({
       titleStyleName: 'H1',
       ...(createPdfBookmarks !== undefined && { createPdfBookmarks }),
       entries: [
-        // RIGHT_INDENT_TAB_CHAR ('\t')
-        { sourceStyleName: 'H1', level: 1, pageNumberPosition: 'after', betweenEntryAndNumber: '\t' },
-        { sourceStyleName: 'H2', level: 2, pageNumberPosition: 'after', betweenEntryAndNumber: '\t' },
+        { sourceStyleName: 'H1', level: 1, pageNumberPosition: 'after', betweenEntryAndNumber: RIGHT_INDENT_TAB },
+        { sourceStyleName: 'H2', level: 2, pageNumberPosition: 'after', betweenEntryAndNumber: RIGHT_INDENT_TAB },
       ],
     },
   ],
@@ -52,7 +53,7 @@ const buildTocDoc = (createPdfBookmarks?: boolean): DocumentData => ({
     {
       id: 'p1',
       pageNumber: 1,
-      width: 100,
+      width: PAGE_WIDTH_MM,
       height: PAGE_HEIGHT_MM,
       columns: 1,
       gap: 0,
@@ -81,7 +82,7 @@ const buildTocDoc = (createPdfBookmarks?: boolean): DocumentData => ({
     {
       id: 'p2',
       pageNumber: 2,
-      width: 100,
+      width: PAGE_WIDTH_MM,
       height: PAGE_HEIGHT_MM,
       columns: 1,
       gap: 0,
@@ -112,8 +113,8 @@ const createTmpDir = (): string => {
 
 afterEach(() => {
   while (tmpDirs.length > 0) {
-    const dir = tmpDirs.pop()!;
-    fs.rmSync(dir, { recursive: true, force: true });
+    const dir = tmpDirs.pop();
+    if (dir !== undefined) fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -121,26 +122,28 @@ describe('toc-pdf', () => {
   it('renders snapshot outlines hierarchy and /Link /GoTo annotations for generated TOC entries', async () => {
     const gen = generateOrUpdateToc(buildTocDoc(true), 'toc-s1', 'tf-toc');
     expect(gen).not.toBeNull();
-    expect(gen!.tocInstance.bookmarks).not.toBe(false);
+    if (gen === null) throw new Error('gen is null');
+    expect(gen.tocInstance.bookmarks).not.toBe(false);
 
     const extracted = await extractPostData({
-      documentData: gen!.doc,
+      documentData: gen.doc,
       fonts: [FONT_ENTRY],
       colorSet: COLOR_SET,
     });
 
     // 스냅샷 기반 아웃라인 — 레벨 계층 (H1 루트 + H2 자식).
     expect(extracted.outlines).toHaveLength(1);
-    expect(extracted.outlines![0]!.title).toBe('서론');
-    expect(extracted.outlines![0]!.pageIndex).toBe(0);
-    expect(extracted.outlines![0]!.children).toHaveLength(1);
-    expect(extracted.outlines![0]!.children![0]!.title).toBe('세부');
-    expect(extracted.outlines![0]!.children![0]!.pageIndex).toBe(1);
+    const rootOutline = extracted.outlines?.[0];
+    expect(rootOutline?.title).toBe('서론');
+    expect(rootOutline?.pageIndex).toBe(0);
+    expect(rootOutline?.children).toHaveLength(1);
+    expect(rootOutline?.children?.[0]?.title).toBe('세부');
+    expect(rootOutline?.children?.[0]?.pageIndex).toBe(1);
 
     // 링크 어노테이션 — 항목별 source(목차 페이지)/target(원본 제목 페이지) 정확.
     expect(extracted.linkAnnotations).toHaveLength(2);
     expect(
-      extracted.linkAnnotations!.map((l) => ({
+      extracted.linkAnnotations?.map((l) => ({
         source: l.sourcePageIndex,
         target: l.targetPageIndex,
       })),
@@ -172,7 +175,8 @@ describe('toc-pdf', () => {
 
     const firstRef = outlinesDict.get(PDFName.of('First'));
     expect(firstRef).toBeDefined();
-    const firstItem = pdfDoc.context.lookup(firstRef!, PDFDict);
+    if (firstRef === undefined) throw new Error('First missing');
+    const firstItem = pdfDoc.context.lookup(firstRef, PDFDict);
     expect((firstItem.get(PDFName.of('Title')) as PDFHexString).decodeText()).toBe('서론');
     expect(firstItem.get(PDFName.of('Parent'))).toBe(outlinesRef);
     expect((firstItem.get(PDFName.of('Count')) as PDFNumber).asNumber()).toBe(1);
@@ -181,7 +185,8 @@ describe('toc-pdf', () => {
 
     const childRef = firstItem.get(PDFName.of('First'));
     expect(childRef).toBeDefined();
-    const childItem = pdfDoc.context.lookup(childRef!, PDFDict);
+    if (childRef === undefined) throw new Error('Child missing');
+    const childItem = pdfDoc.context.lookup(childRef, PDFDict);
     expect((childItem.get(PDFName.of('Title')) as PDFHexString).decodeText()).toBe('세부');
     expect(childItem.get(PDFName.of('Parent'))).toBe(firstRef);
     const childDest = childItem.lookup(PDFName.of('Dest'), PDFArray);
@@ -236,17 +241,18 @@ describe('toc-pdf', () => {
       { source: 0, target: 0 },
       { source: 0, target: 1 },
     ]);
-    expect(rects[0]!.y1).not.toBe(rects[1]!.y1);
-    expect(rects[0]!.y2).not.toBe(rects[1]!.y2);
+    expect(rects[0]?.y1).not.toBe(rects[1]?.y1);
+    expect(rects[0]?.y2).not.toBe(rects[1]?.y2);
   });
 
   it('createPdfBookmarks=false suppresses outlines and /Annots end-to-end via generateOrUpdateToc', async () => {
     const gen = generateOrUpdateToc(buildTocDoc(false), 'toc-s1', 'tf-toc');
     expect(gen).not.toBeNull();
-    expect(gen!.tocInstance.bookmarks).toBe(false);
+    if (gen === null) throw new Error('gen is null');
+    expect(gen.tocInstance.bookmarks).toBe(false);
 
     const extracted = await extractPostData({
-      documentData: gen!.doc,
+      documentData: gen.doc,
       fonts: [FONT_ENTRY],
       colorSet: COLOR_SET,
     });
@@ -282,8 +288,8 @@ describe('toc-pdf', () => {
       colorSet: COLOR_SET,
     });
     expect(extractedLegacy.outlines).toHaveLength(1);
-    expect(extractedLegacy.outlines![0]!.title).toBe('서론');
-    expect(extractedLegacy.outlines![0]!.children?.[0]!.title).toBe('세부');
+    expect(extractedLegacy.outlines?.[0]?.title).toBe('서론');
+    expect(extractedLegacy.outlines?.[0]?.children?.[0]?.title).toBe('세부');
     expect(extractedLegacy.linkAnnotations).toBeUndefined();
 
     // 레거시 + createPdfBookmarks: false → outlines/linkAnnotations 없음.
@@ -311,8 +317,9 @@ describe('toc-pdf', () => {
     // 스타일 삭제 후에도 인스턴스 스냅샷 기반 아웃라인은 유지된다 (U-3).
     const gen = generateOrUpdateToc(buildTocDoc(true), 'toc-s1', 'tf-toc');
     expect(gen).not.toBeNull();
+    if (gen === null) throw new Error('gen is null');
     const deletedStyleDoc: DocumentData = {
-      ...gen!.doc,
+      ...gen.doc,
       tocStyles: [],
     };
     const extractedDeletedStyle = await extractPostData({
@@ -321,8 +328,8 @@ describe('toc-pdf', () => {
       colorSet: COLOR_SET,
     });
     expect(extractedDeletedStyle.outlines).toHaveLength(1);
-    expect(extractedDeletedStyle.outlines![0]!.title).toBe('서론');
-    expect(extractedDeletedStyle.outlines![0]!.children).toHaveLength(1);
-    expect(extractedDeletedStyle.outlines![0]!.children![0]!.title).toBe('세부');
+    expect(extractedDeletedStyle.outlines?.[0]?.title).toBe('서론');
+    expect(extractedDeletedStyle.outlines?.[0]?.children).toHaveLength(1);
+    expect(extractedDeletedStyle.outlines?.[0]?.children?.[0]?.title).toBe('세부');
   });
 });

@@ -109,7 +109,10 @@ describe('TocDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: '확인' }));
 
     expect(saveTocStyleAndGenerateToc).toHaveBeenCalledTimes(1);
-    const [savedStyle, targetFrameId, options] = saveTocStyleAndGenerateToc.mock.calls[0]!;
+    const firstCall = saveTocStyleAndGenerateToc.mock.calls[0];
+    expect(firstCall).toBeDefined();
+    if (!firstCall) return;
+    const [savedStyle, targetFrameId, options] = firstCall;
     expect(savedStyle).toMatchObject({ id: 's-1', name: '기본 목차', title: '목차' });
     expect(targetFrameId).toBeUndefined();
     expect(options).toEqual({ placement: 'place-gun' });
@@ -142,11 +145,40 @@ describe('TocDialog', () => {
     fireEvent.click(confirmButton);
 
     expect(saveTocStyleAndGenerateToc).toHaveBeenCalledTimes(1);
-    const [savedStyle] = saveTocStyleAndGenerateToc.mock.calls[0]!;
+    const firstCall = saveTocStyleAndGenerateToc.mock.calls[0];
+    expect(firstCall).toBeDefined();
+    if (!firstCall) return;
+    const [savedStyle] = firstCall;
     expect(savedStyle).toMatchObject({
       name: '새 목차 스타일',
       entries: [{ sourceStyleName: 'H1', level: 1 }],
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('refreshes draft when returning from 스타일 관리… after editing the selected style', () => {
+    const saveTocStyleAndGenerateToc = vi.fn<EditManager['saveTocStyleAndGenerateToc']>(() => null);
+    const editManager = {
+      focusedTextFrame: undefined,
+      saveTocStyleAndGenerateToc,
+    } as unknown as EditManager;
+    const initialDoc = makeDoc([makeStyle('s-1', '기본 목차', '목차')]);
+
+    const { rerender } = render(
+      <EditManagerProvider editManager={editManager}>
+        <TocDialog open onOpenChange={vi.fn()} pageData={initialDoc} />
+      </EditManagerProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '스타일 관리…' }));
+    const updatedDoc = makeDoc([makeStyle('s-1', '기본 목차', '차례 (수정됨)')]);
+    rerender(
+      <EditManagerProvider editManager={editManager}>
+        <TocDialog open onOpenChange={vi.fn()} pageData={updatedDoc} />
+      </EditManagerProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }));
+    expect((screen.getByLabelText('제목') as HTMLInputElement).value).toBe('차례 (수정됨)');
   });
 });

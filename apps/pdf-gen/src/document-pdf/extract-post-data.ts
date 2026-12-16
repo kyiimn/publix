@@ -299,9 +299,15 @@ const createSpreadStream = (
     }
   })();
 
+type LinkRectGroup = {
+  sourcePageIndex: number;
+  rects: { absLeft: number; absTop: number; absWidth: number; absHeight: number }[];
+  targetPageIndex: number;
+};
+
 /** 페이지별 rect 그룹을 `/Link /GoTo` 어노테이션으로 평탄화한다 (목차·상호 참조 공용 단일 매퍼). */
 const linkRectsToAnnotations = (
-  groups: readonly TocEntryLinkRect[],
+  groups: readonly LinkRectGroup[],
 ): PdfLinkAnnotationSpec[] => {
   const links: PdfLinkAnnotationSpec[] = [];
   for (const g of groups) {

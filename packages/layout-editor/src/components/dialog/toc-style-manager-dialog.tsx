@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@publix/ui';
+import { Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, cn } from '@publix/ui';
 import type { DocumentData } from 'layout-element/react';
 import { useEditManagerContext } from '../../contexts';
 import { TocStyleDialog } from './toc-style-dialog';
@@ -51,7 +51,10 @@ export const TocStyleManagerDialog: React.FC<TocStyleManagerDialogProps> = ({
                     variant="ghost"
                     role="option"
                     aria-selected={s.id === selectedId}
-                    className={`h-auto w-full justify-start rounded px-2 py-1.5 text-left font-normal ${s.id === selectedId ? 'bg-accent text-accent-foreground' : ''}`}
+                    className={cn(
+                      'h-auto w-full justify-start rounded px-2 py-1.5 text-left font-normal',
+                      s.id === selectedId && 'bg-accent text-accent-foreground',
+                    )}
                     onClick={() => setSelectedId(s.id)}
                   >
                     {s.name}

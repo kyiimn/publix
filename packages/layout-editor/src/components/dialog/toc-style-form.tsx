@@ -14,6 +14,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
   UnitInput,
+  cn,
 } from '@publix/ui';
 import { TOC_SEPARATOR_PRESETS, NORMAL_TAB_CHAR, resolveTocEntryStyle, resolveTocNumberedParagraphs } from 'layout-element/react';
 import type {
@@ -83,6 +84,18 @@ const entryStyleFromSelectValue = (v: string): TocEntryStyle | undefined => {
   return { type: 'named', styleName: v };
 };
 
+const setOptionalProp = <T extends Record<string, unknown>, K extends keyof T>(
+  obj: T,
+  key: K,
+  val: T[K] | undefined,
+): T => {
+  if (val === undefined) {
+    const { [key]: _omitted, ...rest } = obj;
+    return rest as T;
+  }
+  return { ...obj, [key]: val };
+};
+
 const normalizeEntry = (e: TocEntryMapping): TocEntryMapping => {
   const resolved = resolveTocEntryStyle(e);
   const { entryStyleName: _legacyName, entryStyle: _old, ...rest } = e;
@@ -146,7 +159,19 @@ export const TocStyleForm: React.FC<TocStyleFormProps> = ({
   }, [value.entries.length, selectedIndex]);
 
   const patchEntry = (index: number, patch: Partial<TocEntryMapping>): void => {
-    const entries = value.entries.map((e, i) => (i === index ? { ...e, ...patch } : e));
+    const entries = value.entries.map((e, i) => {
+      if (i !== index) return e;
+      let next: TocEntryMapping = { ...e };
+      for (const [k, v] of Object.entries(patch)) {
+        if (v === undefined) {
+          const { [k]: _omitted, ...rest } = next as Record<string, unknown>;
+          next = rest as TocEntryMapping;
+        } else {
+          next = { ...next, [k]: v };
+        }
+      }
+      return next;
+    });
     onChange({ ...value, entries });
   };
 
@@ -162,6 +187,7 @@ export const TocStyleForm: React.FC<TocStyleFormProps> = ({
     };
     onChange({ ...value, entries: [...value.entries, entry] });
     setSelectedIndex(value.entries.length);
+    setOtherSelection('');
   };
 
   const removeEntry = (index: number): void => {
@@ -171,14 +197,20 @@ export const TocStyleForm: React.FC<TocStyleFormProps> = ({
   const selectedEntry = value.entries[selectedIndex];
   const noSelectedEntry = selectedEntry === undefined;
 
-  const entryStyleItems = React.useMemo(
-    () => [
+  const entryStyleItems = React.useMemo(() => {
+    const items = [
       { value: SAME_AS_SOURCE_VALUE, label: '[같은 스타일]' },
       { value: DEFAULT_ENTRY_STYLE_VALUE, label: '[기본 문단 스타일]' },
       ...paragraphStyleItems,
-    ],
-    [paragraphStyleItems],
-  );
+    ];
+    if (selectedEntry?.entryStyle?.type === 'named') {
+      const missingName = selectedEntry.entryStyle.styleName;
+      if (!items.some((it) => it.value === missingName)) {
+        items.push({ value: missingName, label: `${missingName} (누락됨)` });
+      }
+    }
+    return items;
+  }, [paragraphStyleItems, selectedEntry?.entryStyle]);
 
   return (
     <div className="space-y-3 py-2 text-xs">
@@ -207,7 +239,9 @@ export const TocStyleForm: React.FC<TocStyleFormProps> = ({
           <Select
             value={value.titleStyleName ?? NONE_STYLE_VALUE}
             items={titleStyleItems}
-            onValueChange={(v) => onChange({ ...value, titleStyleName: toOptionalStyleName(v ?? NONE_STYLE_VALUE) })}
+            onValueChange={(v) =>
+              onChange(setOptionalProp(value, 'titleStyleName', toOptionalStyleName(v ?? NONE_STYLE_VALUE)))
+            }
           >
             <SelectTrigger id={`${formId}-title-style`} aria-label="제목 단락 스타일">
               <SelectValue />
@@ -250,7 +284,10 @@ export const TocStyleForm: React.FC<TocStyleFormProps> = ({
                     variant="ghost"
                     role="option"
                     aria-selected={index === selectedIndex}
-                    className={`h-auto w-full justify-start rounded px-2 py-1 text-left font-normal ${index === selectedIndex ? 'bg-accent text-accent-foreground' : ''}`}
+                    className={cn(
+                      'h-auto w-full justify-start rounded px-2 py-1 text-left font-normal',
+                      index === selectedIndex && 'bg-accent text-accent-foreground',
+                    )}
                     onClick={() => setSelectedIndex(index)}
                   >
                     {entry.sourceStyleName} <span className="text-muted-foreground">(수준 {entry.level})</span>
@@ -285,7 +322,10 @@ export const TocStyleForm: React.FC<TocStyleFormProps> = ({
                     variant="ghost"
                     role="option"
                     aria-selected={otherSelection === it.value}
-                    className={`h-auto w-full justify-start rounded px-2 py-1 text-left font-normal ${otherSelection === it.value ? 'bg-accent text-accent-foreground' : ''}`}
+                    className={cn(
+                      'h-auto w-full justify-start rounded px-2 py-1 text-left font-normal',
+                      otherSelection === it.value && 'bg-accent text-accent-foreground',
+                    )}
                     onClick={() => setOtherSelection(it.value)}
                     onDoubleClick={() => addStyle(it.value)}
                   >

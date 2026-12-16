@@ -58,10 +58,11 @@ describe('TocStyleForm', () => {
     render(<Harness pageData={paraDoc()} onDraft={onDraft} />);
 
     addStyle('H1');
+    expect((screen.getByRole('button', { name: '추가 >>' }) as HTMLButtonElement).disabled).toBe(true);
     addStyle('H2');
 
-    const last = onDraft.mock.calls[onDraft.mock.calls.length - 1]![0] as TocStyleDraft;
-    expect(last.entries.map((e) => e.level)).toEqual([1, 2]);
+    const last = onDraft.mock.calls.at(-1)?.[0] as TocStyleDraft | undefined;
+    expect(last?.entries.map((e) => e.level)).toEqual([1, 2]);
   });
 
   it('selects [Same Style] and records entryStyle as sameAsSource', () => {
@@ -76,8 +77,8 @@ describe('TocStyleForm', () => {
     fireEvent.pointerDown(entryStyleOption);
     fireEvent.click(entryStyleOption);
 
-    const last = onDraft.mock.calls[onDraft.mock.calls.length - 1]![0] as TocStyleDraft;
-    expect(last.entries[0]?.entryStyle).toEqual({ type: 'sameAsSource' });
+    const last = onDraft.mock.calls.at(-1)?.[0] as TocStyleDraft | undefined;
+    expect(last?.entries[0]?.entryStyle).toEqual({ type: 'sameAsSource' });
   });
 
   it('selects ^y special character and records RIGHT_INDENT_TAB_CHAR', () => {
@@ -92,8 +93,8 @@ describe('TocStyleForm', () => {
     fireEvent.pointerDown(specialCharOption);
     fireEvent.click(specialCharOption);
 
-    const last = onDraft.mock.calls[onDraft.mock.calls.length - 1]![0] as TocStyleDraft;
-    expect(last.entries[0]?.betweenEntryAndNumber).toBe(RIGHT_INDENT_TAB_CHAR);
+    const last = onDraft.mock.calls.at(-1)?.[0] as TocStyleDraft | undefined;
+    expect(last?.entries[0]?.betweenEntryAndNumber).toBe(RIGHT_INDENT_TAB_CHAR);
   });
 
   it('disables the Include Book Documents checkbox and shows default disabled reason', () => {

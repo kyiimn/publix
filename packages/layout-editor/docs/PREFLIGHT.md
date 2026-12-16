@@ -1,6 +1,6 @@
 # @publix/layout-editor — 프리플라이트 엔진 및 검수 패널 (PREFLIGHT)
 
-지면 저장·출력 전 인쇄 사고를 사전 차단하기 위한 **플러그형 29규칙 프리플라이트 엔진**과
+지면 저장·출력 전 인쇄 사고를 사전 차단하기 위한 **플러그형 35규칙 프리플라이트 엔진**과
 사이드바 **`검수` 패널**의 설계 참조. 신문(CTS)·일반 DTP·웹/디지털 3대 프로파일을 내장하며,
 `pages` 출력 모드에서는 재단선(TrimBox)·도련(Bleed)·면 간 거터/경계에 걸린 글자를 **글자 단위**로 검출한다.
 
@@ -95,7 +95,7 @@ const report = runPreflight(pageData, {
 | `maxAspectDistortionPct` / `maxImageScalePct` | 5 / 200 | 5 / 200 | 5 / 250 |
 | `trimClipEpsilonMm` / `columnGridSnapToleranceMm` | 0.05 / 0.5 | 0.05 / 0.5 | 0.05 / 0.5 |
 
-규칙 활성 프로파일 수: newspaper **24**, dtp **27**, web **18**.
+규칙 활성 프로파일 수: newspaper **25**, dtp **34**, web **25**.
 
 ---
 

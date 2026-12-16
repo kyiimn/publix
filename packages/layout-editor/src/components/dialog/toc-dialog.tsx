@@ -52,8 +52,19 @@ export const TocDialog: React.FC<TocDialogProps> = ({ open, onOpenChange, pageDa
   const selectedStyle = tocStyles.find((s) => s.id === selectedStyleId);
   const isCreatingInline = tocStyles.length === 0;
 
+  const prevOpenRef = React.useRef(false);
+  const prevSelectedStyleIdRef = React.useRef(selectedStyleId);
+  const prevManagerOpenRef = React.useRef(false);
+
   React.useEffect(() => {
+    const justOpened = !prevOpenRef.current && open;
+    const styleChanged = prevSelectedStyleIdRef.current !== selectedStyleId;
+    const justClosedManager = prevManagerOpenRef.current && !managerOpen;
+    prevOpenRef.current = open;
+    prevSelectedStyleIdRef.current = selectedStyleId;
+    prevManagerOpenRef.current = managerOpen;
     if (!open) return;
+    if (!justOpened && !styleChanged && !justClosedManager) return;
     const style = tocStylesRef.current.find((s) => s.id === selectedStyleId);
     if (style) {
       setDraft(toTocStyleDraft(style));
@@ -61,7 +72,7 @@ export const TocDialog: React.FC<TocDialogProps> = ({ open, onOpenChange, pageDa
       inlineNewIdRef.current = `toc-${crypto.randomUUID()}`;
       setDraft(defaultTocStyleDraft());
     }
-  }, [open, selectedStyleId]);
+  }, [open, selectedStyleId, managerOpen]);
 
   const styleItems = React.useMemo(
     () => tocStyles.map((s) => ({ value: s.id, label: s.name })),

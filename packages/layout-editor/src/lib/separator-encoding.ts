@@ -1,4 +1,4 @@
-import { NORMAL_TAB_CHAR, TOC_SEPARATOR_PRESETS } from 'layout-element';
+import { NORMAL_TAB_CHAR, TOC_SEPARATOR_PRESETS } from 'layout-element/react';
 
 export const encodeSep = (s: string): string =>
   s.replace(/\t/g, '\\t').replaceAll(NORMAL_TAB_CHAR, '\\t');

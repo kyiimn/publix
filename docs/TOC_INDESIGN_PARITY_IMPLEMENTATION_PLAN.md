@@ -1547,3 +1547,32 @@ P7(WU-32) — 최종
 9. **목차 스타일 목록 대화상자 버튼 배치 (사용자 지적)**
    - `새 스타일…`·`편집…`·`삭제`는 목록에 대한 작업 버튼인데 하단 버튼 영역(`DialogFooter`)에 놓여 있어, `DialogFooter`가 직접 자식 버튼에만 강제하는 높이(h-8)와 어긋나 `닫기`와 높이가 달랐다. 세 버튼을 본문(목록 아래)의 한 줄로 옮기고 하단 영역에는 `닫기`만 남겼다.
    - 확인: 임시 브라우저 페이지에서 실측 — `새 스타일…/편집…/삭제`는 본문에서 높이 20px 한 줄(top 동일), `닫기`는 하단 영역 오른쪽에 높이 32px. `layout-editor` 타입 검사 오류 0, 테스트 841개 통과.
+
+
+### 2026-12-16 — 3차 전문 에이전트 검증 및 전체 미흡 사항 수정
+
+1. **검증 방식**: 검증 전문 에이전트(`toc-verifier`) 3개 트랙(`packages/layout-element`, `packages/dto`+`packages/layout-editor`, `apps/pdf-gen`+`apps/cts/layout`)을 병렬 투입해 목표 달성 여부, 테스트 정직성, 코드 품질(`RULES.md`), 중복 구현, 엔진-우선주의 준수 여부를 전수 감사.
+2. **수정 내역**
+   - **Place Gun 1-Undo 단일 커밋화(사용자 요청 반영)**:
+     - `packages/layout-element/src/types/edit/place-gun.type.ts`: `TocStoryPlaceContent`에 선택 필드 `tocStyle?: TocStyleDefinition` 추가.
+     - `packages/layout-element/src/edit/edit-manager.ts`: `saveTocStyleAndGenerateToc(..., { placement: "place-gun" })`는 장전 시 커밋하지 않고 `tocStyle` 스냅샷을 item에 보관, `_placeTocStory` 배치 시점에 스타일 저장+프레임/스토리/인스턴스 생성을 단일 `_commitDocumentMutation`(1 Undo)으로 수행하도록 변경(ESC/취소 시 잔여 스타일 없음).
+     - `packages/layout-element/src/edit/long-doc-edit-commands.test.ts`: `WU-TOC-14d` 추가(장전 시 0 커밋, 배치 시 1 커밋, 복원 시 스타일·인스턴스 일괄 원복).
+     - `packages/layout-editor/src/components/layout-editor-toc-undo.integration.test.tsx`: Place Gun 배치 통합 테스트를 1-Undo/1-Redo 검증으로 갱신.
+   - **`packages/layout-element` 품질·중복 보완**:
+     - `edit-manager.ts`: `generateToc`·`saveTocStyleAndGenerateToc`의 중복 Place Gun 장전 가드를 `_loadTocPlaceGun`으로 통합, `updateToc(tocStyleId?)`의 `_ensureStoryHasTextFrame` 루프를 대상 `ids`로 한정.
+     - `toc-engine.ts`: Run-in 루프 `entries[i]` undefined 가드 추가, `canonicalizeTocStyle`에서 기본값 `pageNumberPosition: "after"`·`betweenEntryAndNumber: NORMAL_TAB_CHAR` omit 처리.
+     - `place-gun.type.ts`·`toc.type.ts`·`defaults.ts`: 구식 JSDoc 및 계획서 내부 절 번호 주석 현행화.
+   - **`packages/layout-editor` 결함·품질 보완**:
+     - `toc-dialog.tsx`: `TocStyleManagerDialog`(`스타일 관리…`) 닫힘 시 현재 `selectedStyleId`의 `draft`를 최신 스타일로 재동기화(편집 후 덮어쓰기 방지).
+     - `toc-style-form.tsx`: `addStyle` 후 `otherSelection` 초기화(`추가 >>` 비활성화), `setOptionalProp`·`patchEntry`로 optional 속성에 명시적 `undefined` 대입 제거(`exactOptionalPropertyTypes`), `cn()` 사용, 삭제된 `entryStyle` 폴백 라벨(`${missingName} (누락됨)`) 추가.
+     - `toc-style-manager-dialog.tsx`: `cn()` 사용. `separator-encoding.ts`: `layout-element/react` import 통일.
+     - `PREFLIGHT.md`: 상단 규칙 수(`29→35`) 및 프로파일별 규칙 수(`newspaper 25, dtp 34, web 25`) 현행화.
+     - `toc-dialog.test.tsx`·`toc-style-form.test.tsx`·`layout-editor-toc-undo.integration.test.tsx`: `!` non-null 단언 제거 및 회귀 테스트 보강.
+   - **`apps/pdf-gen` 품질 보완**:
+     - `extract-post-data.ts`: `linkRectsToAnnotations` 파라미터를 공용 구조 타입 `LinkRectGroup[]`으로 일반화.
+     - `toc-pdf.test.ts`: `PAGE_WIDTH_MM`/`RIGHT_INDENT_TAB` 상수화 및 `!` non-null 단언 제거.
+3. **재검증 결과 (사용자 승인 하에 `layout-element` `dist/` 재빌드 후)**
+   - `packages/layout-element`: `tsc --noEmit` 0 에러, `toc-engine.test.ts`+`long-doc-edit-commands.test.ts` 2파일 36/36 통과, `pnpm build` + `check-dist-stamp` OK(`65a0f443c070…`, 337 files). (`verify:engine`은 샌드박스 내 로컬 `tsx` 미설치 및 네트워크 제한으로 미실행.)
+   - `packages/layout-editor`: `tsc --noEmit` 0 에러, TOC 관련 4파일(`toc-dialog.test.tsx`, `toc-style-form.test.tsx`, `toc-style-manager-dialog.test.tsx`, `layout-editor-toc-undo.integration.test.tsx`) 16/16 통과.
+   - `apps/pdf-gen`: `tsc --noEmit` 0 에러, `toc-pdf.test.ts` 3/3 통과(전체 스위트 중 TOC와 무관한 기존 8개 파일은 `/tmp/opencode` 미존재 환경 이슈).
+   - `packages/dto`·`apps/cts/layout`: `tsc --noEmit` 0 에러(`dto` vitest 3파일 32/32 통과).
