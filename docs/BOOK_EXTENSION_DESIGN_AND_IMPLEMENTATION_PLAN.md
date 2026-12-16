@@ -292,7 +292,7 @@ export type BookData = {
 
 ### 3.4 북 범위 자동 목차(TOC) 확장 (`toc-engine.ts`)
 
-기존 `docs/TOC_INDESIGN_PARITY_IMPLEMENTATION_PLAN.md` §9 계약을 그대로 계승·완성한다:
+기존 TOC 스펙(`packages/layout-element/docs/TOC.md` §4.1 소스 범위·`documentIndex` 북 확장 심) 계약을 그대로 계승·완성한다:
 
 1. **`TocSourceDocument` 확장:**
    ```typescript

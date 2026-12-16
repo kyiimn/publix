@@ -131,7 +131,7 @@ InDesign 관점에서 보았을 때, 일반적인 웹 디자인 툴(SVG/HTML 캔
     - **일괄 병합 (`src/engine/data-merge.ts`, 순수·DOM-free)**: `resolveRecordContent`·`removeBlankLines`(원본 필드 블록 기준 빈 줄 제거 및 `TextFrameData.paragraphs`·`StoryData.paragraphs` 인덱스 재정렬), `mergeDocumentData` (`recordsPerPage: 'single'` 다중 페이지 템플릿 복제, `recordsPerPage: number` + `tileColumns`/`tileSpacing` 라벨 타일링, 마스터 슬롯 `underlay`/`overlay` 베이킹 및 `overriddenMasterFrameIds`/`detachedMasterFrameIds` 억제, `cloneFrameDataWithNewIds` ID 리매핑 기반 `StoryData` 복제·스레드 연결 유지)
     - **오버셋 리포트 (`src/engine/overset-report.ts`)**: `detectOversetText(doc, fontLoader, colorRegistry, ppm?)`로 병합 후 실제 조판 기준 넘침 프레임 및 라인 수 집계
     - **편집기 UI (`@publix/layout-editor` 리본 진입)**: '데이터' 리본 탭(`DataMergeRibbonGroup` — 로컬 CSV/서버 소스 선택, 텍스트 필드 삽입, 미리보기·레코드 내비게이션, 병합·배치·오버셋 다이얼로그, `features.dataMerge` 기본 OFF). 편집 레이어 브리지는 `EditManager.insertDataField`·`setDataRecordContext`를 쓰고, 병합 출력은 호스트 `onMergeOutput`으로 전달한다. 계약은 `packages/layout-editor/docs/HOST_INTEGRATION.md` §12, `@Photo` 이미지 필드와 Export To PDF 연동은 여전히 범위 외다.
-    - 계약·검증: [`DATA_MERGE_IMPLEMENTATION_PLAN.md`](./DATA_MERGE_IMPLEMENTATION_PLAN.md), `MASTER_PAGE.md` §3.4. 검증 `data-merge.type.test.ts`·`master-resolver.test.ts`·`document-engine.test.ts`·`data-merge.test.ts`·`data-field-edit.test.ts`(엔진), `parse-csv.test.ts`·`data-merge-*.test.tsx`·`data-merge-editor-integration.test.tsx`(편집기)
+    - 계약·검증: `MASTER_PAGE.md` §3.4 · `HOST_INTEGRATION.md` §12 · `FEATURES.md`. 검증 `data-merge.type.test.ts`·`master-resolver.test.ts`·`document-engine.test.ts`·`data-merge.test.ts`·`data-field-edit.test.ts`(엔진), `parse-csv.test.ts`·`data-merge-*.test.tsx`·`data-merge-editor-integration.test.tsx`(편집기)
 
 ---
 
