@@ -1,0 +1,836 @@
+// publix — 웹DTP Prisma schema
+// Single source of truth for the DTP (book/magazine) product.
+// CTS (newspaper) tables live in packages/cts/db and are intentionally separate.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// WU-B02 — Tenant · Organization · Auth · OAuth · Audit
+// ─────────────────────────────────────────────────────────────────────
+
+enum CompanyRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+model Company {
+  uid       String   @id @default(uuid())
+  name      String   @db.VarChar(200)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  depts           Dept[]
+  users           User[]
+  fonts           Font[]
+  colors          Color[]
+  units           Unit[]
+  outputPresets   OutputPreset[]
+  titles          Title[]
+  assets          Asset[]
+  articles        Article[]
+  documents       Document[]
+  editions        Edition[]
+  books           Book[]
+  outputJobs      OutputJob[]
+  roleAssignments RoleAssignment[]
+  limit           CompanyLimit?
+  logs            Log[]
+
+  @@map("dtp_company")
+}
+
+model CompanyLimit {
+  uid                  String   @id @default(uuid())
+  companyUid           String   @unique @map("company_uid")
+  maxTitles            Int      @default(10) @map("max_titles")
+  maxUsers             Int      @default(10) @map("max_users")
+  storageBytes         BigInt   @default(10000000000) @map("storage_bytes")
+  maxConcurrentOutputs Int      @default(1) @map("max_concurrent_outputs")
+  mcpLimit             Int      @default(0) @map("mcp_limit") // -1 = MCP 비활성화(CTS 동일 의미론)
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  company Company @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
+
+  @@map("dtp_company_limit")
+}
+
+model Dept {
+  uid        String   @id @default(uuid())
+  companyUid String   @map("company_uid")
+  name       String   @db.VarChar(100)
+  sort       Int      @default(0)
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  company         Company          @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
+  users           User[]
+  roleAssignments RoleAssignment[]
+
+  @@unique([companyUid, name])
+  @@index([companyUid])
+  @@map("dtp_dept")
+}
+
+model User {
+  uid         String      @id @default(uuid())
+  companyUid  String      @map("company_uid")
+  deptUid     String?     @map("dept_uid")
+  loginId     String      @map("login_id") @db.VarChar(100)
+  password    String      @db.VarChar(255)
+  name        String      @db.VarChar(100)
+  email       String?     @db.VarChar(255)
+  companyRole CompanyRole @default(MEMBER) @map("company_role")
+  isUse       Boolean     @default(true) @map("is_use")
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+
+  company         Company          @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
+  dept            Dept?            @relation(fields: [deptUid], references: [uid], onDelete: SetNull)
+  tokens          UserToken[]
+  roleAssignments RoleAssignment[]
+
+  // Back-relations for attributed content/audit rows
+  titlesCreated        Title[]        @relation("title_created_user")
+  titlesUpdated        Title[]        @relation("title_updated_user")
+  editionsCreated      Edition[]      @relation("edition_created_user")
+  editionsUpdated      Edition[]      @relation("edition_updated_user")
+  documentsLocked      Document[]     @relation("document_lock_user")
+  documentsCreated     Document[]     @relation("document_created_user")
+  documentsUpdated     Document[]     @relation("document_updated_user")
+  outputJobsCreated    OutputJob[]    @relation("output_job_created_user")
+  assetsCreated        Asset[]        @relation("asset_created_user")
+  assetVersionsCreated AssetVersion[] @relation("asset_version_created_user")
+  articlesCreated      Article[]      @relation("article_created_user")
+  articlesUpdated      Article[]      @relation("article_updated_user")
+  logs                 Log[]          @relation("log_user")
+
+  @@unique([companyUid, loginId])
+  @@index([companyUid])
+  @@map("dtp_user")
+}
+
+model UserToken {
+  uid          String   @id @default(uuid())
+  userUid      String   @map("user_uid")
+  refreshToken String   @unique @map("refresh_token") @db.VarChar(512)
+  sessionId    String   @map("session_id") @db.VarChar(36)
+  expiresAt    DateTime @map("expires_at")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userUid], references: [uid], onDelete: Cascade)
+
+  @@index([userUid, sessionId])
+  @@map("dtp_user_token")
+}
+
+/// OAuth 2.1 클라이언트(커넥터). 대화형(public + PKCE) 전용.
+/// client 는 전역 엔티티이며 회사 귀속은 grant 가 담당한다.
+model OAuthClient {
+  uid          String   @id @default(uuid())
+  clientId     String   @unique @map("client_id")
+  name         String
+  redirectUris String[] @map("redirect_uris")
+  grantTypes   String[] @map("grant_types")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@map("dtp_oauth_client")
+}
+
+/// 위임 단위 — (클라이언트, 사용자) 조합.
+/// uid 는 MCP 계층의 안정 식별자(agentKey)로 쓰인다.
+model AgentGrant {
+  uid           String    @id @default(uuid())
+  clientUid     String    @map("client_uid")
+  companyUid    String    @map("company_uid")
+  userUid       String    @map("user_uid")
+  scopes        String[]
+  isUse         Boolean   @default(true) @map("is_use")
+  expiresAt     DateTime? @map("expires_at")
+  lastUsedAt    DateTime? @map("last_used_at")
+  consentedAt   DateTime  @map("consented_at")
+  revokedAt     DateTime? @map("revoked_at")
+  revokedReason String?   @map("revoked_reason")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  @@unique([clientUid, userUid])
+  @@index([companyUid, isUse])
+  @@index([userUid])
+  @@map("dtp_agent_grant")
+}
+
+/// 인가 코드 — 평문은 저장하지 않고 SHA-256 해시만 보관한다.
+model OAuthAuthorizationCode {
+  codeHash            String    @unique @map("code_hash")
+  clientUid           String    @map("client_uid")
+  grantUid            String    @map("grant_uid")
+  redirectUri         String    @map("redirect_uri")
+  scopes              String[]
+  codeChallenge       String    @map("code_challenge")
+  codeChallengeMethod String    @map("code_challenge_method")
+  resource            String
+  expiresAt           DateTime  @map("expires_at")
+  usedAt              DateTime? @map("used_at")
+  createdAt           DateTime  @default(now()) @map("created_at")
+
+  @@index([expiresAt])
+  @@map("dtp_oauth_authorization_code")
+}
+
+/// 발급된 토큰 1쌍(발급 1회 = 1행). opaque 토큰이며 평문 대신 SHA-256 해시를 저장한다.
+/// tokenFamilyId 로 refresh 재사용 감지·일괄 폐기를 수행한다.
+model OAuthToken {
+  uid              String    @id @default(uuid())
+  tokenFamilyId    String    @map("token_family_id")
+  grantUid         String    @map("grant_uid")
+  clientUid        String    @map("client_uid")
+  accessTokenHash  String    @unique @map("access_token_hash")
+  accessExpiresAt  DateTime  @map("access_expires_at")
+  refreshTokenHash String?   @unique @map("refresh_token_hash")
+  refreshExpiresAt DateTime? @map("refresh_expires_at")
+  scopes           String[]
+  resource         String
+  lastUsedAt       DateTime? @map("last_used_at")
+  rotatedAt        DateTime? @map("rotated_at")
+  revokedAt        DateTime? @map("revoked_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  @@index([grantUid, revokedAt])
+  @@index([tokenFamilyId])
+  @@index([accessExpiresAt])
+  @@map("dtp_oauth_token")
+}
+
+enum LogAction {
+  CREATE
+  UPDATE
+  DELETE
+  LOGIN
+  LOGOUT
+  STATUS_CHANGE
+  FORK
+  LOCK
+  UNLOCK
+  FORCE_UNLOCK
+  EXPORT
+  CANCEL
+  AGENT_DETACHED
+}
+
+enum LogModule {
+  AUTH
+  ADMIN
+  TITLE
+  EDITION
+  DOCUMENT
+  BOOK
+  ASSET
+  ARTICLE
+  OUTPUT
+  OAUTH
+}
+
+/// 시스템 감사 로그 — 성공한 주요 이벤트만 기록 (실패는 로깅하지 않음)
+model Log {
+  uid String @id @default(uuid())
+
+  // ── Actor (who) ──────────────────────────────────
+  companyUid  String  @map("company_uid")
+  userUid     String? @map("user_uid")
+  userLoginId String? @map("user_login_id")
+  userName    String? @map("user_name") @db.VarChar(100)
+  userRoles   Json?   @map("user_roles")
+
+  // ── Target (what) ───────────────────────────────
+  module     LogModule
+  action     LogAction
+  entityType String    @map("entity_type") @db.VarChar(64)
+  entityUid  String?   @map("entity_uid")
+
+  // ── Request context (how) ───────────────────────
+  method       String?
+  route        String?
+  clientSource String? @map("client_source") @db.VarChar(32)
+  requestId    String? @map("request_id") @db.VarChar(64)
+  ipAddress    String? @map("ip_address")
+
+  // ── Data snapshot ────────────────────────────────
+  before   Json?
+  after    Json?
+  metadata Json?
+
+  // ── Timestamp ───────────────────────────────────
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // ── Relations ────────────────────────────────────
+  company Company @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
+  user    User?   @relation("log_user", fields: [userUid], references: [uid], onDelete: SetNull)
+
+  // ── Indexes ──────────────────────────────────────
+  @@index([companyUid, createdAt(sort: Desc)], name: "dtp_log_company_created_idx")
+  @@index([userUid, createdAt(sort: Desc)], name: "dtp_log_user_created_idx")
+  @@index([entityType, entityUid, createdAt(sort: Desc)], name: "dtp_log_entity_type_uid_created_idx")
+  @@index([entityUid, createdAt(sort: Desc)], name: "dtp_log_entity_created_idx")
+  @@index([action, createdAt(sort: Desc)], name: "dtp_log_action_created_idx")
+  @@index([module, createdAt(sort: Desc)], name: "dtp_log_module_created_idx")
+  @@index([requestId], name: "dtp_log_request_idx")
+  @@index([companyUid, action, createdAt(sort: Desc)], name: "dtp_log_company_action_created_idx")
+  @@map("dtp_log")
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// WU-B03 — Title · Edition · RoleAssignment (XOR)
+// ─────────────────────────────────────────────────────────────────────
+
+enum PublicationType {
+  BOOK
+  MAGAZINE
+}
+
+enum EditionStatus {
+  DRAFT
+  IN_REVIEW
+  APPROVED
+  PUBLISHED
+  ARCHIVED
+}
+
+enum ForkReason {
+  NEW
+  REPRINT
+  REVISION
+}
+
+enum BindingType {
+  PERFECT
+  SADDLE_STITCH
+  HARDCOVER
+}
+
+enum DtpRole {
+  VIEWER
+  EDITOR
+  REVIEWER
+  APPROVER
+  OUTPUT
+}
+
+enum PermissionEffect {
+  ALLOW
+  DENY
+}
+
+model Title {
+  uid             String          @id @default(uuid())
+  companyUid      String          @map("company_uid")
+  publicationType PublicationType @default(BOOK) @map("publication_type")
+  name            String          @db.VarChar(200)
+  subtitle        String?         @db.VarChar(255)
+  imprint         String?         @db.VarChar(100)
+  series          String?         @db.VarChar(100)
+  authorsJson     Json?           @map("authors_json")
+  issn            String?         @db.VarChar(9)
+  onixMetadata    Json?           @map("onix_metadata")
+  sort            Int             @default(0)
+  isUse           Boolean         @default(true) @map("is_use")
+  createdUserUid  String?         @map("created_user_uid")
+  updatedUserUid  String?         @map("updated_user_uid")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  company         Company             @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
+  createdUser     User?               @relation("title_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
+  updatedUser     User?               @relation("title_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
+  editions        Edition[]
+  articles        Article[]
+  assets          Asset[]
+  fonts           Font[]
+  fontPolicy      TitleFontPolicy?
+  colorOverride   TitleColorOverride?
+  roleAssignments RoleAssignment[]
+
+  @@unique([companyUid, name])
+  @@index([companyUid])
+  @@map("dtp_title")
+}
+
+model Edition {
+  uid             String        @id @default(uuid())
+  companyUid      String        @map("company_uid")
+  titleUid        String        @map("title_uid")
+  name            String        @db.VarChar(200)
+  status          EditionStatus @default(DRAFT)
+  dueDate         DateTime?     @map("due_date")
+  printRun        Int?          @map("print_run")
+  outputPresetUid String?       @map("output_preset_uid")
+
+  // 도서 선택 필드
+  editionNo  Int?
+  printingNo Int?
+  isbn13     String? @db.VarChar(17)
+
+  // 잡지 선택 필드
+  volumeNo  Int?
+  issueNo   Int?
+  coverDate DateTime? @map("cover_date")
+
+  // 계보
+  parentEditionUid String?     @map("parent_edition_uid")
+  forkReason       ForkReason?
+
+  // 인쇄·제본 사양 (설계 §6.2-3)
+  trimWidthMm      Decimal?     @map("trim_width_mm") @db.Decimal(6, 2)
+  trimHeightMm     Decimal?     @map("trim_height_mm") @db.Decimal(6, 2)
+  bindingType      BindingType?
+  paperThicknessMm Decimal?     @map("paper_thickness_mm") @db.Decimal(6, 3)
+  boardThicknessMm Decimal?     @map("board_thickness_mm") @db.Decimal(6, 3)
+
+  createdUserUid String?  @map("created_user_uid")
+  updatedUserUid String?  @map("updated_user_uid")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  company           Company            @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
+  title             Title              @relation(fields: [titleUid], references: [uid], onDelete: Cascade)
+  parentEdition     Edition?           @relation("edition_fork_lineage", fields: [parentEditionUid], references: [uid], onDelete: SetNull)
+  forkChildren      Edition[]          @relation("edition_fork_lineage")
+  createdUser       User?              @relation("edition_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
+  updatedUser       User?              @relation("edition_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
+  documents         Document[]
+  books             Book[]
+  outputJobs        OutputJob[]
+  articlePlacements ArticlePlacement[]
+  roleAssignments   RoleAssignment[]
+
+  @@index([companyUid, titleUid])
+  @@index([titleUid, status])
+  @@map("dtp_edition")
+}
+
+model RoleAssignment {
+  uid        String           @id @default(uuid())
+  companyUid String           @map("company_uid")
+  userUid    String?          @map("user_uid")
+  deptUid    String?          @map("dept_uid")
+  titleUid   String?          @map("title_uid")
+  editionUid String?          @map("edition_uid")
+  role       DtpRole
+  effect     PermissionEffect @default(ALLOW)
+  createdAt  DateTime         @default(now()) @map("created_at")
+
+  company Company  @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
+  user    User?    @relation(fields: [userUid], references: [uid], onDelete: Cascade)
+  dept    Dept?    @relation(fields: [deptUid], references: [uid], onDelete: Cascade)
+  title   Title?   @relation(fields: [titleUid], references: [uid], onDelete: Cascade)
+  edition Edition? @relation(fields: [editionUid], references: [uid], onDelete: Cascade)
+
+  // 마이그레이션 SQL에 아래 2개 CHECK 제약을 반드시 추가한다 (WU-B07):
+  //   chk_subject_xor: CHECK ((user_uid IS NOT NULL) <> (dept_uid IS NOT NULL))
+  //   chk_scope_xor:    CHECK ((title_uid IS NOT NULL) <> (edition_uid IS NOT NULL))
+
+  @@index([companyUid, userUid])
+  @@index([companyUid, deptUid])
+  @@index([companyUid, titleUid])
+  @@index([companyUid, editionUid])
+  @@map("dtp_role_assignment")
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// WU-B04 — Company resources & Title overrides
+// ─────────────────────────────────────────────────────────────────────
+
+model Font {
+  uid         String   @id @default(uuid())
+  companyUid  String   @map("company_uid")
+  titleUid    String?  @map("title_uid") // null = 업체 공용, 값 = 제목 전용 (하이브리드 스코프)
+  name        String   @db.VarChar(128)
+  description String?  @db.VarChar(4096)
+  fileName    String   @map("file_name") @db.VarChar(256)
+  fileSize    Int      @map("file_size")
+  extension   String
+  sort        Int
+  isUse       Boolean  @default(true) @map("is_use")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  company        Company         @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
+  title          Title?          @relation(fields: [titleUid], references: [uid], onDelete: SetNull)
+  titleFontItems TitleFontItem[]
+
+  @@unique([companyUid, name])
+  @@unique([companyUid, fileName, extension])
+  @@index([companyUid, updatedAt])
+  @@index([companyUid, titleUid])
+  @@map("dtp_font")
+}
+
+model Color {
+  uid         String   @id @default(uuid())
+  companyUid  String   @map("company_uid")
+  name        String   @db.VarChar(128)
+  description String?  @db.VarChar(4096)
+  c           Int
+  m           Int
+  y           Int
+  k           Int
+  sort        Int
+  isUse       Boolean  @default(true) @map("is_use")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  company Company @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
+
+  @@unique([companyUid, name])
+  @@index([companyUid, updatedAt])
+  @@map("dtp_color")
+}
+
+model Unit {
+  uid           String @id @default(uuid())
+  companyUid    String @unique @map("company_uid")
+  fontSize      String @default("mm") @map("font_size") @db.VarChar(10)
+  lineGap       String @default("percent") @map("line_gap") @db.VarChar(10)
+  letterSpacing String @default("percent") @map("letter_spacing") @db.VarChar(10)
+
+  company Company @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
+
+  @@map("dtp_unit")
+}
+
+model OutputPreset {
+  uid              String   @id @default(uuid())
+  companyUid       String   @map("company_uid")
+  name             String   @db.VarChar(128)
+  enablePdf        Boolean  @default(false) @map("enable_pdf")
+  enablePressPdf   Boolean  @default(false) @map("enable_press_pdf")
+  enableTiff       Boolean  @default(false) @map("enable_tiff")
+  enableCropMarks  Boolean  @default(false) @map("enable_crop_marks")
+  enableBleedMarks Boolean  @default(false) @map("enable_bleed_marks")
+  pdfTarget        Json?    @map("pdf_target")
+  pressPdfTarget   Json?    @map("press_pdf_target")
+  tiffTarget       Json?    @map("tiff_target")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  company Company @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
+
+  @@map("dtp_output_preset")
+}
+
+enum TitleFontPolicyMode {
+  INHERIT_ALL
+  ALLOWLIST
+  EXTEND
+}
+
+model TitleFontPolicy {
+  uid        String              @id @default(uuid())
+  titleUid   String              @unique @map("title_uid")
+  policyMode TitleFontPolicyMode @default(INHERIT_ALL) @map("policy_mode")
+  createdAt  DateTime            @default(now()) @map("created_at")
+  updatedAt  DateTime            @updatedAt @map("updated_at")
+
+  title Title           @relation(fields: [titleUid], references: [uid], onDelete: Cascade)
+  items TitleFontItem[]
+
+  @@map("dtp_title_font_policy")
+}
+
+model TitleFontItem {
+  uid       String @id @default(uuid())
+  policyUid String @map("policy_uid")
+  fontUid   String @map("font_uid")
+  sort      Int    @default(0)
+
+  policy TitleFontPolicy @relation(fields: [policyUid], references: [uid], onDelete: Cascade)
+  font   Font            @relation(fields: [fontUid], references: [uid], onDelete: Cascade)
+
+  @@unique([policyUid, fontUid])
+  @@map("dtp_title_font_item")
+}
+
+enum TitleColorOperation {
+  OVERRIDE
+  EXTEND
+  HIDE
+}
+
+model TitleColorOverride {
+  uid       String   @id @default(uuid())
+  titleUid  String   @unique @map("title_uid")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  title Title            @relation(fields: [titleUid], references: [uid], onDelete: Cascade)
+  items TitleColorItem[]
+
+  @@map("dtp_title_color_override")
+}
+
+/// `swatchKey`는 `Color.name`(회사 스와치명) 기준 매칭.
+/// `OVERRIDE`/`EXTEND`는 c/m/y/k 필수, `HIDE`는 c/m/y/k null(서비스 레벨 검증 — WU-C08).
+model TitleColorItem {
+  uid         String              @id @default(uuid())
+  overrideUid String              @map("override_uid")
+  swatchKey   String              @map("swatch_key") @db.VarChar(100)
+  operation   TitleColorOperation
+  c           Int?
+  m           Int?
+  y           Int?
+  k           Int?
+  sort        Int                 @default(0)
+
+  override TitleColorOverride @relation(fields: [overrideUid], references: [uid], onDelete: Cascade)
+
+  @@unique([overrideUid, swatchKey])
+  @@map("dtp_title_color_item")
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// WU-B05 — Document · Book · BookDocument · OutputJob
+// ─────────────────────────────────────────────────────────────────────
+
+enum OutputJobStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum OutputJobTargetType {
+  BOOK
+  DOCUMENT
+}
+
+model Document {
+  uid            String    @id @default(uuid())
+  companyUid     String    @map("company_uid")
+  editionUid     String    @map("edition_uid")
+  title          String    @db.VarChar(200)
+  storageUid     String    @map("storage_uid") // 'dtp-doc' 저장 상대경로 (uid가 아님 — §WU-B09)
+  version        Int       @default(1)
+  isLock         Boolean   @default(false) @map("is_lock")
+  lockUserUid    String?   @map("lock_user_uid")
+  lockExpiresAt  DateTime? @map("lock_expires_at")
+  createdUserUid String?   @map("created_user_uid")
+  updatedUserUid String?   @map("updated_user_uid")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  company             Company            @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
+  edition             Edition            @relation(fields: [editionUid], references: [uid], onDelete: Cascade)
+  lockUser            User?              @relation("document_lock_user", fields: [lockUserUid], references: [uid], onDelete: SetNull)
+  createdUser         User?              @relation("document_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
+  updatedUser         User?              @relation("document_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
+  bookDocuments       BookDocument[]
+  assetPlacements     AssetPlacement[]
+  articlePlacements   ArticlePlacement[]
+  styleSourceForBooks Book[]             @relation("book_style_source")
+  outputJobs          OutputJob[]
+
+  @@index([companyUid, editionUid])
+  @@index([isLock, lockExpiresAt])
+  @@map("dtp_document")
+}
+
+model Book {
+  uid               String   @id @default(uuid())
+  companyUid        String   @map("company_uid")
+  editionUid        String   @map("edition_uid")
+  name              String   @db.VarChar(200)
+  description       String?  @db.VarChar(4096)
+  version           Int      @default(1)
+  styleSourceDocUid String?  @map("style_source_doc_uid")
+  numberingOptions  Json?    @map("numbering_options") // BookNumberingOptions (엔진 WU-02)
+  syncOptions       Json?    @map("sync_options") // BookSyncOptions (엔진 WU-05)
+  createdUserUid    String?  @map("created_user_uid")
+  updatedUserUid    String?  @map("updated_user_uid")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  company        Company        @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
+  edition        Edition        @relation(fields: [editionUid], references: [uid], onDelete: Cascade)
+  styleSourceDoc Document?      @relation("book_style_source", fields: [styleSourceDocUid], references: [uid], onDelete: SetNull)
+  documents      BookDocument[]
+  outputJobs     OutputJob[]
+
+  @@index([companyUid, editionUid])
+  @@map("dtp_book")
+}
+
+model BookDocument {
+  uid               String   @id @default(uuid())
+  bookUid           String   @map("book_uid")
+  documentUid       String   @map("document_uid")
+  sortOrder         Int      @default(0) @map("sort_order")
+  numberingOverride Json?    @map("numbering_override") // BookDocumentNumberingOverride
+  cachedPageRange   Json?    @map("cached_page_range") // UI 즉시 표시용 캐시
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  book     Book     @relation(fields: [bookUid], references: [uid], onDelete: Cascade)
+  document Document @relation(fields: [documentUid], references: [uid], onDelete: Cascade)
+
+  @@unique([bookUid, sortOrder])
+  @@unique([bookUid, documentUid])
+  @@index([bookUid])
+  @@map("dtp_book_document")
+}
+
+model OutputJob {
+  uid             String              @id @default(uuid())
+  companyUid      String              @map("company_uid")
+  editionUid      String              @map("edition_uid")
+  targetType      OutputJobTargetType @map("target_type")
+  bookUid         String?             @map("book_uid")
+  documentUid     String?             @map("document_uid")
+  outputPresetUid String?             @map("output_preset_uid")
+  options         Json? // printMarks, outputMode('pages'|'spreads'), includeBookmarks 등
+  status          OutputJobStatus     @default(QUEUED)
+  progress        Int                 @default(0) // 0..100
+  workerId        String?             @map("worker_id") @db.VarChar(100)
+  heartbeatAt     DateTime?           @map("heartbeat_at")
+  pdfStorageUid   String?             @map("pdf_storage_uid") // 'dtp-book-pdf' 저장 상대경로
+  totalPdfPages   Int?                @map("total_pdf_pages")
+  bytes           BigInt?
+  errorCode       String?             @map("error_code") @db.VarChar(64)
+  errorMessage    String?             @map("error_message") @db.Text
+  createdUserUid  String?             @map("created_user_uid")
+  startedAt       DateTime?           @map("started_at")
+  finishedAt      DateTime?           @map("finished_at")
+  createdAt       DateTime            @default(now()) @map("created_at")
+  updatedAt       DateTime            @updatedAt @map("updated_at")
+
+  company     Company   @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
+  edition     Edition   @relation(fields: [editionUid], references: [uid], onDelete: Cascade)
+  book        Book?     @relation(fields: [bookUid], references: [uid], onDelete: SetNull)
+  document    Document? @relation(fields: [documentUid], references: [uid], onDelete: SetNull)
+  createdUser User?     @relation("output_job_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([companyUid, editionUid, createdAt])
+  @@index([status, targetType, createdAt]) // 데몬 클레임 쿼리 경로 (설계 외 신규 — WU-C16)
+  @@index([status, heartbeatAt]) // Reaper 쿼리 경로 (설계 외 신규 — WU-C16)
+  @@map("dtp_output_job")
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// WU-B06 — Asset · AssetVersion · AssetPlacement · Article
+// ─────────────────────────────────────────────────────────────────────
+
+model Asset {
+  uid              String   @id @default(uuid())
+  companyUid       String   @map("company_uid")
+  titleUid         String?  @map("title_uid") // null = 업체 공용, 값 = 제목 전용 (하이브리드 DAM)
+  name             String   @db.VarChar(255)
+  mimeType         String   @map("mime_type") @db.VarChar(100)
+  currentVersionNo Int      @default(1) @map("current_version_no")
+  tags             String[] @default([])
+  createdUserUid   String?  @map("created_user_uid")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  company     Company          @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
+  title       Title?           @relation(fields: [titleUid], references: [uid], onDelete: SetNull) // 제목 삭제 시 업체 공용으로 전환
+  createdUser User?            @relation("asset_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
+  versions    AssetVersion[]
+  placements  AssetPlacement[]
+
+  @@index([companyUid, titleUid])
+  @@map("dtp_asset")
+}
+
+model AssetVersion {
+  uid             String   @id @default(uuid())
+  assetUid        String   @map("asset_uid")
+  versionNo       Int      @map("version_no")
+  origStorageUid  String   @map("orig_storage_uid") // 'dtp-asset-orig' 상대경로 (인쇄 원본)
+  proxyStorageUid String   @map("proxy_storage_uid") // 'dtp-asset-proxy' 상대경로 (웹 편집)
+  widthPx         Int      @map("width_px")
+  heightPx        Int      @map("height_px")
+  dpiX            Int?     @map("dpi_x")
+  dpiY            Int?     @map("dpi_y")
+  colorSpace      String?  @map("color_space") @db.VarChar(32) // CMYK | RGB | GRAY
+  iccProfileName  String?  @map("icc_profile_name") @db.VarChar(128)
+  bytes           BigInt
+  sha256          String   @db.Char(64)
+  createdUserUid  String?  @map("created_user_uid")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  asset       Asset @relation(fields: [assetUid], references: [uid], onDelete: Cascade)
+  createdUser User? @relation("asset_version_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
+
+  @@unique([assetUid, versionNo])
+  @@map("dtp_asset_version")
+}
+
+model AssetPlacement {
+  uid             String   @id @default(uuid())
+  companyUid      String   @map("company_uid")
+  documentUid     String   @map("document_uid")
+  frameId         String   @map("frame_id") @db.VarChar(100)
+  assetUid        String   @map("asset_uid")
+  placedVersionNo Int      @map("placed_version_no")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  document Document @relation(fields: [documentUid], references: [uid], onDelete: Cascade)
+  asset    Asset    @relation(fields: [assetUid], references: [uid], onDelete: Cascade)
+
+  @@unique([documentUid, frameId])
+  @@index([companyUid, assetUid])
+  @@map("dtp_asset_placement")
+}
+
+model Article {
+  uid            String   @id @default(uuid())
+  companyUid     String   @map("company_uid")
+  titleUid       String   @map("title_uid")
+  name           String   @db.VarChar(255)
+  body           String?  @db.Text // v1: 플레인 텍스트 (빈 줄로 문단 구분)
+  version        Int      @default(1)
+  createdUserUid String?  @map("created_user_uid")
+  updatedUserUid String?  @map("updated_user_uid")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  company     Company            @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
+  title       Title              @relation(fields: [titleUid], references: [uid], onDelete: Cascade)
+  createdUser User?              @relation("article_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
+  updatedUser User?              @relation("article_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
+  placements  ArticlePlacement[]
+
+  @@index([companyUid, titleUid])
+  @@map("dtp_article")
+}
+
+model ArticlePlacement {
+  uid             String   @id @default(uuid())
+  companyUid      String   @map("company_uid")
+  editionUid      String   @map("edition_uid")
+  documentUid     String   @map("document_uid")
+  storyId         String   @map("story_id") @db.VarChar(100)
+  articleUid      String   @map("article_uid")
+  placedVersionNo Int      @map("placed_version_no")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  edition  Edition  @relation(fields: [editionUid], references: [uid], onDelete: Cascade)
+  document Document @relation(fields: [documentUid], references: [uid], onDelete: Cascade)
+  article  Article  @relation(fields: [articleUid], references: [uid], onDelete: Cascade)
+
+  @@unique([documentUid, storyId])
+  @@index([companyUid, articleUid])
+  @@map("dtp_article_placement")
+}

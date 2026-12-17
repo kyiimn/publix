@@ -1,0 +1,26 @@
+{
+  "name": "@publix/dtp-db",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "db:generate": "prisma generate --schema prisma/schema.prisma",
+    "db:push": "prisma db push --schema prisma/schema.prisma",
+    "db:migrate": "prisma migrate dev --schema prisma/schema.prisma"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "^7.4.2",
+    "@prisma/client": "^7.4.1",
+    "dotenv": "^17.2.3",
+    "pg": "^8.19.0"
+  },
+  "devDependencies": {
+    "@prisma/config": "^7.4.1",
+    "@types/pg": "^8.16.0",
+    "prisma": "^7.4.1",
+    "typescript": "^7.0.2"
+  }
+}
