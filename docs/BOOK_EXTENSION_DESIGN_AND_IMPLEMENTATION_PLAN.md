@@ -950,7 +950,7 @@ BookDataSourceAdapter (DB 또는 .pubxbook 로컬 파일) + PdfResourceProvider
     * **`book-pdf/`와 `extractPostData`의 `bookContext`/`bookCrossRefContext` 확장은 WU-10a 시점에서 미구현이며 WU-10b/WU-11 범위다.** (`packages/pdf-renderer/src/book-pdf/`는 아직 없음)
     * **`BookDataSourceAdapter`의 타입:** `layout-element`의 `BookData`/`BookDocumentEntry`(WU-01)가 아직 없어, 현재는 최소 구조 타입 `PdfBookManifest`/`PdfBookDocumentEntry`로 정의되어 있다. WU-10b/WU-11에서 실제 북 타입으로 확장해야 한다.
     * **`pnpm-workspace.yaml`의 `apps/dtp/*`·`packages/dtp/*` 글롭은 아직 추가하지 않았다**(WU-10a 선행 조건 중 이 항목은 미충족). 현재 `apps/cts/*`·`packages/*` 글롭이 이번 산출물을 포괄한다. Phase B/C에서 DTP 디렉터리 생성 시 추가.
-    * 참고: `packages/pdf-renderer`의 이동된 테스트 중 `document-pdf/long-doc-byte-identity.test.ts` 1건은 `layout-element` 서브모듈 bump(`e860f4ef`)에 따른 기존 골든 해시 불일치(90010 vs 89306)로 실패한다(테스트 이동 외 변경 없음).
+    * 참고: `packages/pdf-renderer`의 `document-pdf/long-doc-byte-identity.test.ts`는 `layout-element` 서브모듈 bump(`e860f4ef`)에 맞춰 현재 엔진 기준 골든(89,306자 / `1040bcd9…`)으로 갱신되었으며 통과한다.
 
 #### WU-10b: `extractPostData`의 `bookContext` / `bookCrossRefContext` 지원 확장
 

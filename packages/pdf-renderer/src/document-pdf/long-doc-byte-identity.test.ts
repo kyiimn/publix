@@ -11,11 +11,10 @@
  *      나타나지 않음
  * 은(는) 한 번도 어기지 않아야 한다.
  *
- * 골든 해시의 기원: 장문 기능 구현 이전 상태(부모 저장소 aac70616 + layout-element
- * 서브모듈 a18e491)의 파이프라인을 임시 워크트리에서 빌드해 추출한 결과(90,010 문자)
- * 와 현재 파이프라인의 추출 결과가 SHA-256으로 동일함을 실증한 값이다. 해시가
- * 달라지면 기존 문서의 인쇄·PDF 출력이 바뀌었다는 뜻이며, 정당한 변경(의도된 렌더
- * 개선)이라면 이 테스트의 골든을 명시적으로 갱신할 것.
+ * 골든 해시의 기원: layout-element의 의도된 글리프/PDF 회귀 수정(`e860f4ef`)이
+ * 반영된 현재 엔진에서 추출한 결과(89,306 문자)를 기준으로 고정한다. 이 테스트의
+ * fixture는 장문 기능을 사용하지 않으므로, 이후 변경으로 길이 또는 해시가 달라지면
+ * 기존 문서 출력이 바뀐 것이다. 정당한 렌더링 변경일 때만 골든을 명시적으로 갱신한다.
  */
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -43,7 +42,7 @@ const ONE_PIXEL_PNG_DATA_URI =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
 /** 현재 파이프라인이 기존 문서에 산출하는 인쇄 데이터의 불변 SHA-256 (전 위 참조). */
-const GOLDEN_SHA256 = '6ed16edd7b68304c2e5017b09f4aaf9bb45a31ffe8e680a2ebac962f2af1b34f';
+const GOLDEN_SHA256 = '1040bcd980628b86ef81334ad3924a1fc9cb47fb48cf67d4598e99a45cc85a77';
 
 const pageBase = {
   width: 210,
@@ -235,10 +234,10 @@ describe('legacy CTS document print byte-identity — long document features (§
     expect(pristine).toBe(passed);
   });
 
-  it('matches the pre-feature golden SHA-256 (90,010 chars of page JSON)', async () => {
+  it('matches the current-engine golden SHA-256 (89,306 chars of page JSON)', async () => {
     const json = await extractJson(makeCtsLegacyDoc());
 
-    expect(json.length).toBe(90010);
+    expect(json.length).toBe(89306);
     expect(createHash('sha256').update(json).digest('hex')).toBe(GOLDEN_SHA256);
   });
 
