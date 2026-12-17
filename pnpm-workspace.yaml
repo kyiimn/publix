@@ -1,8 +1,10 @@
 packages:
   - "apps/*"
   - "apps/cts/*"
+  - "apps/dtp/*"
   - "packages/*"
   - "packages/cts/*"
+  - "packages/dtp/*"
 allowBuilds:
   '@google/genai': true
   '@prisma/engines': true
