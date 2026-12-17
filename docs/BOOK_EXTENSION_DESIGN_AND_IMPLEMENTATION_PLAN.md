@@ -1,6 +1,6 @@
 # publix — InDesign Book 확장 아키텍처 설계 및 그린필드 구현 계획서
 
-> **대상 저장소:** `kyiimn/publix` (`packages/layout-element`, `packages/layout-editor`, `packages/dto`, `packages/pdf-renderer`, `apps/dtp/pdf-gen`, `packages/dtp/*`, `apps/dtp/*` + `apps/cts/pdf-gen` 호환 유지) — **진행 상태: WU-10a ✅ 완료(2026-12-17); WU-10b 이후 미착수** **상위 설계 문서:** [DTP_ARCHITECTURE_DESIGN.md](./DTP_ARCHITECTURE_DESIGN.md) (2026-12-17 확정 — D1\~D8 반영) **준수 규칙:** 루트 `RULES.md`, `AGENTS.md`, `packages/layout-element/RULES.md`, `packages/layout-editor/docs/ARCHITECTURE.md` **핵심 원칙:** 엔진-우선(Engine-First) · 단일 소스(Single Source of Truth) · 화면↔인쇄(PDF) 100% 동일성 · **저장소 중립 어댑터(DB·로컬 파일 무관)** · 비-북 문서 Byte-Identical 보존
+> **대상 저장소:** `kyiimn/publix` (`packages/layout-element`, `packages/layout-editor`, `packages/dto`, `packages/pdf-renderer`, `apps/dtp/pdf-gen`, `packages/dtp/*`, `apps/dtp/*` + `apps/cts/pdf-gen` 호환 유지) — **진행 상태: WU-10a ✅ 완료(2026-12-17); DTP Phase B(WU-B00~B15) ✅ 완료(2026-12-18, WU-19 스키마·스토리지 선반영·DB 마이그레이션 적용 포함); WU-10b 이후 미착수** **상위 설계 문서:** [DTP_ARCHITECTURE_DESIGN.md](./DTP_ARCHITECTURE_DESIGN.md) (2026-12-17 확정 — D1\~D8 반영) **준수 규칙:** 루트 `RULES.md`, `AGENTS.md`, `packages/layout-element/RULES.md`, `packages/layout-editor/docs/ARCHITECTURE.md` **핵심 원칙:** 엔진-우선(Engine-First) · 단일 소스(Single Source of Truth) · 화면↔인쇄(PDF) 100% 동일성 · **저장소 중립 어댑터(DB·로컬 파일 무관)** · 비-북 문서 Byte-Identical 보존
 
 ## 1. Adobe InDesign Book(`.indb`) 개념 조사 및 publix 매핑
 
@@ -949,7 +949,7 @@ BookDataSourceAdapter (DB 또는 .pubxbook 로컬 파일) + PdfResourceProvider
   * **후속/주의(구현 에이전트 필독):**
     * **`book-pdf/`와 `extractPostData`의 `bookContext`/`bookCrossRefContext` 확장은 WU-10a 시점에서 미구현이며 WU-10b/WU-11 범위다.** (`packages/pdf-renderer/src/book-pdf/`는 아직 없음)
     * **`BookDataSourceAdapter`의 타입:** `layout-element`의 `BookData`/`BookDocumentEntry`(WU-01)가 아직 없어, 현재는 최소 구조 타입 `PdfBookManifest`/`PdfBookDocumentEntry`로 정의되어 있다. WU-10b/WU-11에서 실제 북 타입으로 확장해야 한다.
-    * **`pnpm-workspace.yaml`의 `apps/dtp/*`·`packages/dtp/*` 글롭은 아직 추가하지 않았다**(WU-10a 선행 조건 중 이 항목은 미충족). 현재 `apps/cts/*`·`packages/*` 글롭이 이번 산출물을 포괄한다. Phase B/C에서 DTP 디렉터리 생성 시 추가.
+    * **`pnpm-workspace.yaml`의 `apps/dtp/*`·`packages/dtp/*` 글롭 — ✅ 2026-12-18 해소:** Phase B WU-B00에서 두 글롭을 추가 완료했다(WU-10a 선행 조건 충족).
     * 참고: `packages/pdf-renderer`의 `document-pdf/long-doc-byte-identity.test.ts`는 `layout-element` 서브모듈 bump(`e860f4ef`)에 맞춰 현재 엔진 기준 골든(89,306자 / `1040bcd9…`)으로 갱신되었으며 통과한다.
 
 #### WU-10b: `extractPostData`의 `bookContext` / `bookCrossRefContext` 지원 확장
@@ -1451,7 +1451,12 @@ my-book/
 
 ### 6.4 Phase 6: DTP 호스트 저장소 및 저장소 중립 어댑터 구현 단계 (WU-19 \~ WU-22)
 
-#### WU-19: DTP Prisma 스키마(`Document`, `Book`, `BookDocument`, `OutputJob`) & DTP 스토리지 타입 추가
+#### WU-19: DTP Prisma 스키마(`Document`, `Book`, `BookDocument`, `OutputJob`) & DTP 스토리지 타입 추가 — ✅ 선반영 완료 (2026-12-18, Phase B)
+
+* **구현 상태: ✅ 선반영 완료 (2026-12-18, Phase B)**
+  * `packages/dtp/db/prisma/schema.prisma`에 `Document`·`Book`·`BookDocument`·`OutputJob`(및 `AssetPlacement`/`ArticlePlacement` 등 §6~§8 전체 모델) 반영, `packages/dtp/db/docs/db-schema.md` 동기화 완료(30모델).
+  * `packages/dtp/storage/src/file-types.ts`에 5종 파일타입(`dtp-doc`, `dtp-book-pdf`, `dtp-asset-orig`, `dtp-asset-proxy`, `dtp-font`) 등록, 경로/프로바이더 테스트는 `packages/dtp/storage/src/storage.test.ts`(6/6 GREEN)로 사전 충족(별도 `book-storage.test.ts` 파일은 생성하지 않음).
+  * **DB 적용:** `publix_dtp` DB 생성 및 마이그레이션 2건(`init`, `add_font_title_scope`) 적용·`migrate status` drift 없음·XOR CHECK 제약 검증 완료(2026-12-18, WU-B07).
 
 * **목표:** `packages/dtp/db` 스키마에 북·문서(잠금 TTL 포함)·출력 작업 모델을 추가하고 `db-schema.md`를 동기화하며, `packages/dtp/storage`에 `'dtp-doc'`·`'dtp-book-pdf'`·`'dtp-asset-orig'`·`'dtp-asset-proxy'` 파일 타입을 등록한다.
 

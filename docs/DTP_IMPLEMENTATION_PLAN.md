@@ -6,6 +6,7 @@
 > **준수 규칙:** 루트 `RULES.md`, `AGENTS.md`, 각 패키지 `RULES.md`/`docs/`
 > **독자:** 웹DTP를 구현하는 그린필드 에이전트. **본 문서의 WU(Work Unit) 하나를 읽으면 참조 파일 목록 + 검증 명령 + 완료 기준까지 모두 주어져 있어, 추가 질문 없이 구현을 착수·완료할 수 있어야 한다.**
 > **범위:** Phase B(데이터·스토리지·DTO) ~ Phase E(관리 UI·통합 검증). Phase A(공유 인프라 추출)는 2026-12-17 완료(§3 참조).
+> **진행 상태 (2026-12-18):** Phase A 완료(2026-12-17) · **Phase B 완료(WU-B00~B15)** — Prisma validate/generate, 타입체크, 지정 테스트 GREEN, `publix_dtp` DB 마이그레이션 2건 적용·`migrate status` drift 없음·XOR CHECK 제약 검증 완료. Phase C~E 미착수.
 > **하드 제약:** 웹CTS는 북(book)을 사용하지 않는다 — 본 계획의 어떤 변경도 CTS의 동작·직렬화·렌더 결과·e2e 기준선을 깨뜨려서는 안 된다(§1.6 CTS 무회귀 계약).
 
 ---
@@ -302,19 +303,19 @@ cors({ credentials: true, origin: true })
 | `@publix/core`의 `HttpError`/`readIntEnv`/`createTokenBucket` | ✅ 공용화 완료 | DTP API/데몬에서 직접 import |
 | `packages/dto`의 중립 DTO(`AGENT_SCOPES`, MCP envelope 등) | ✅ 이동 완료 | DTP MCP 카탈로그가 `RemoteEditorCatalogEntry`를 import |
 
-### 3.2 DTP 신규 구축 대상 (전부 미착수 — 본 문서의 범위)
+### 3.2 DTP 신규 구축 대상 (Phase B 완료 · Phase C~E 미착수 — 본 문서의 범위)
 
 ```
-pnpm-workspace.yaml            # WU-B00: 'apps/dtp/*', 'packages/dtp/*' 글롭 추가
+pnpm-workspace.yaml            # ✅ WU-B00 완료: 'apps/dtp/*', 'packages/dtp/*' 글롭 추가
 packages/dtp/
-├── db/        # @publix/dtp-db   — Prisma 스키마(§6~8 전체) + resolveEffectiveResources + db-schema.md
-├── dto/       # @publix/dtp-dto  — Zod 요청/응답 + 권한 평가 순수 함수
-└── storage/   # @publix/dtp-storage — 파일타입 5종 + 경로 빌더 + LocalStorageProvider
+├── db/        # ✅ WU-B01~B08 완료 — Prisma 스키마(§6~8 전체) + resolveEffectiveResources + db-schema.md + 마이그레이션 적용 완료(publix_dtp)
+├── dto/       # ✅ WU-B10~B14 완료 — Zod 요청/응답 + 권한 평가 순수 함수
+└── storage/   # ✅ WU-B09 완료 — 파일타입 5종 + 경로 빌더 + LocalStorageProvider
 apps/dtp/
-├── api/       # @publix/dtp-api  — Express 5 Flat Module + WS/MCP/OAuth 마운트
-├── pdf-gen/   # @publix/dtp-pdf-gen — OutputJob 폴링 출력 데몬
-├── layout/    # @publix/dtp-layout — 편집기 호스트(DTP_PROFILE)
-└── system/    # @publix/dtp-system — 관리 콘솔(선택, Phase E)
+├── api/       # ⬜ Phase C 미착수 — Express 5 Flat Module + WS/MCP/OAuth 마운트
+├── pdf-gen/   # ⬜ Phase C 미착수 — OutputJob 폴링 출력 데몬
+├── layout/    # ⬜ Phase D 미착수 — 편집기 호스트(DTP_PROFILE)
+└── system/    # ⬜ Phase E 미착수(선택) — 관리 콘솔
 ```
 
 ### 3.3 핵심 도메인 규칙 인덱스 (구현 중 수시 대조 — 전문은 설계 문서 해당 절)
@@ -358,10 +359,11 @@ apps/dtp/
 # Phase B — 데이터·스토리지·DTO 기반
 
 > **Phase B 공통 선순:** WU-B00. **공통 완료 조건(Phase B 끝):** `pnpm -r typecheck`에서 신규 4패키지 GREEN(단, `@publix/dtp-db`는 B07의 `prisma generate` 이후), Phase B 지정 테스트 전부 GREEN, 마이그레이션 적용 + `db-schema.md` 동기화.
+> **진행 상태 (2026-12-18):** WU-B00~B15 **완료**(Prisma validate/generate·타입체크·지정 테스트 GREEN, `db-schema.md` 30모델 동기화, `publix_dtp` DB 생성 + 마이그레이션 2건 적용 + `migrate status` drift 없음 + XOR CHECK 제약 검증 완료).
 
 ---
 
-## WU-B00: 워크스페이스 등록 및 디렉터리 골격
+## WU-B00: 워크스페이스 등록 및 디렉터리 골격 — ✅ 완료 (2026-12-18)
 
 - **목표:** `packages/dtp/*`, `apps/dtp/*`가 pnpm 워크스페이스에 등록되어 이후 WU의 `workspace:*` 의존성이 해석된다.
 - **선순 조건:** 없음.
@@ -391,13 +393,13 @@ apps/dtp/
   ```
 
 - **완료 기준:**
-  - [ ] 글롭 2개 추가, 기존 항목 무변경
-  - [ ] 사용자 승인 후 `pnpm install` 성공(신규 workspace 멤버 0개 시점이므로 변경 없음이 정상)
-  - [ ] `pnpm -r exec pwd` 등으로 `apps/cts/*`가 여전히 인식됨을 확인(회귀 없음)
+  - [x] 글롭 2개 추가, 기존 항목 무변경
+  - [x] 사용자 승인 후 `pnpm install` 성공(신규 workspace 멤버 0개 시점이므로 변경 없음이 정상) — pnpm v12 워크스페이스 자동 동기화로 락파일 갱신 완료(외부 의존성 추가 없음)
+  - [x] `pnpm -r exec pwd` 등으로 `apps/cts/*`가 여전히 인식됨을 확인(회귀 없음)
 
 ---
 
-## WU-B01: `@publix/dtp-db` 패키지 스캐폴딩
+## WU-B01: `@publix/dtp-db` 패키지 스캐폴딩 — ✅ 완료 (2026-12-18)
 
 - **목표:** Prisma 7 설정·클라이언트 싱글턴·배럴을 갖춘 빈 `packages/dtp/db`가 생성되고, `prisma validate`가 통과하는 최소 스키마(제너레이터·데이터소스만)가 준비된다.
 - **선순 조건:** WU-B00.
@@ -535,13 +537,13 @@ apps/dtp/
   ```
 
 - **완료 기준:**
-  - [ ] `prisma validate`·`prisma generate`·`tsc --noEmit` GREEN
-  - [ ] `src/generated/`가 gitignore되었는지 확인
-  - [ ] 스키마 datasource에 `url` 필드 없음(config 주입 방식)
+  - [x] `prisma validate`·`prisma generate`·`tsc --noEmit` GREEN
+  - [x] `src/generated/`가 gitignore되었는지 확인
+  - [x] 스키마 datasource에 `url` 필드 없음(config 주입 방식)
 
 ---
 
-## WU-B02: 스키마 ① — 테넌트·조직·인증·감사
+## WU-B02: 스키마 ① — 테넌트·조직·인증·감사 — ✅ 완료 (2026-12-18)
 
 - **목표:** `Company`/`CompanyLimit`/`Dept`/`User`(+`CompanyRole` enum), 인증(`UserToken`), OAuth 4종 모델, 감사(`Log`)가 `schema.prisma`에 정의된다.
 - **선순 조건:** WU-B01.
@@ -703,13 +705,13 @@ apps/dtp/
 - **필수 테스트:** 없음(`prisma validate`로 판정 — 생성 가능 테스트는 B07 이후).
 - **검증 명령:** `pnpm --filter @publix/dtp-db exec prisma validate && pnpm --filter @publix/dtp-db exec prisma format`
 - **완료 기준:**
-  - [ ] validate/format GREEN
-  - [ ] OAuth 4종·UserToken이 CTS와 필드 단위 동일(원천 대조 완료)
-  - [ ] 모든 모델 `uid @id @default(uuid())` + `@@map("dtp_*")`
+  - [x] validate/format GREEN
+  - [x] OAuth 4종·UserToken이 CTS와 필드 단위 동일(원천 대조 완료)
+  - [x] 모든 모델 `uid @id @default(uuid())` + `@@map("dtp_*")` (CTS 원형 유지 예외: `OAuthAuthorizationCode`는 `code_hash` unique·`uid` 없음)
 
 ---
 
-## WU-B03: 스키마 ② — Title·Edition·RoleAssignment (XOR)
+## WU-B03: 스키마 ② — Title·Edition·RoleAssignment (XOR) — ✅ 완료 (2026-12-18)
 
 - **목표:** 설계 §6.2~§6.3의 콘텐츠 계층·권한 모델이 스키마로 확정된다. **설계 문서의 필드 목록은 하나도 누락·변경 금지.**
 - **선순 조건:** WU-B02.
@@ -870,13 +872,13 @@ apps/dtp/
 - **필수 테스트:** 없음(validate).
 - **검증 명령:** `pnpm --filter @publix/dtp-db exec prisma validate && pnpm --filter @publix/dtp-db exec prisma format`
 - **완료 기준:**
-  - [ ] 설계 §6.2의 Edition 필드 전부 존재(공통 5종 + 도서 3종 + 잡지 3종 + 계보 2종 + 제본 5종)
-  - [ ] `Title`의 도서/잡지 선택 필드가 nullable(선택 컬럼 방식 — D2)
-  - [ ] CHECK 제약 주석이 스키마에 명시되어 있음
+  - [x] 설계 §6.2의 Edition 필드 전부 존재(공통 5종 + 도서 3종 + 잡지 3종 + 계보 2종 + 제본 5종)
+  - [x] `Title`의 도서/잡지 선택 필드가 nullable(선택 컬럼 방식 — D2)
+  - [x] CHECK 제약 주석이 스키마에 명시되어 있음
 
 ---
 
-## WU-B04: 스키마 ③ — 업체 자원·Title 오버라이드
+## WU-B04: 스키마 ③ — 업체 자원·Title 오버라이드 — ✅ 완료 (2026-12-18)
 
 - **목표:** 업체 공용 자원(Font/Color/Unit/OutputPreset)과 제목 단위 폰트 정책·색상 오버라이드(설계 §6.4)가 정의된다.
 - **선순 조건:** WU-B03.
@@ -967,12 +969,12 @@ apps/dtp/
 - **필수 테스트:** 없음(validate).
 - **검증 명령:** `pnpm --filter @publix/dtp-db exec prisma validate && pnpm --filter @publix/dtp-db exec prisma format`
 - **완료 기준:**
-  - [ ] CTS 자원 4모델과 필드 단위 대조 완료(누락 0건 — 대조 결과를 WU 보고에 기록)
-  - [ ] 오버라이드 2세트의 enum이 설계 §6.4와 정확히 일치
+  - [x] CTS 자원 4모델과 필드 단위 대조 완료(누락 0건 — 대조 결과를 WU 보고에 기록)
+  - [x] 오버라이드 2세트의 enum이 설계 §6.4와 정확히 일치
 
 ---
 
-## WU-B05: 스키마 ④ — Document·Book·BookDocument·OutputJob
+## WU-B05: 스키마 ④ — Document·Book·BookDocument·OutputJob — ✅ 완료 (2026-12-18)
 
 - **목표:** 설계 §6.2-5·§7.5의 문서·북·출력작업 모델이 정의된다. 이 WU는 BOOK_EXTENSION WU-19의 스키마 부분을 **선반영**한다(§12 조정 명세).
 - **선순 조건:** WU-B03.
@@ -1110,12 +1112,12 @@ apps/dtp/
 - **필수 테스트:** 없음(validate).
 - **검증 명령:** `pnpm --filter @publix/dtp-db exec prisma validate && pnpm --filter @publix/dtp-db exec prisma format`
 - **완료 기준:**
-  - [ ] 설계 원문 대조: OutputJob 20개 필드·Document 13개 필드·Book 11개 필드·BookDocument 7개 필드 전부 존재
-  - [ ] `BookDocument`의 `@@unique([bookUid, sortOrder])` 존재(재정렬 2단계 갱신의 전제)
+  - [x] 설계 원문 대조: OutputJob 20개 필드·Document 13개 필드·Book 11개 필드·BookDocument 7개 필드 전부 존재 (`OutputJob.bytes`는 설계 원문·B13 DTO 계약에 맞춰 nullable `BigInt?`)
+  - [x] `BookDocument`의 `@@unique([bookUid, sortOrder])` 존재(재정렬 2단계 갱신의 전제)
 
 ---
 
-## WU-B06: 스키마 ⑤ — Asset·Article·배치 인덱스
+## WU-B06: 스키마 ⑤ — Asset·Article·배치 인덱스 — ✅ 완료 (2026-12-18)
 
 - **목표:** 설계 §8의 하이브리드 DAM·불변 버전·파생 배치 인덱스·원고 모델이 정의된다. 이 WU로 스키마 전체가 완성된다.
 - **선순 조건:** WU-B05.
@@ -1244,12 +1246,12 @@ apps/dtp/
 - **필수 테스트:** 없음(validate).
 - **검증 명령:** `pnpm --filter @publix/dtp-db exec prisma validate && pnpm --filter @publix/dtp-db exec prisma format`
 - **완료 기준:**
-  - [ ] 설계 §8.2 원문 대조: AssetVersion 15개 필드 전부 존재, `@@unique([assetUid, versionNo])`
-  - [ ] `Asset.titleUid` 선택(하이브리드) — D5/O3
+  - [x] 설계 §8.2 원문 대조: AssetVersion 15개 필드 전부 존재, `@@unique([assetUid, versionNo])`
+  - [x] `Asset.titleUid` 선택(하이브리드) — D5/O3
 
 ---
 
-## WU-B07: 초기 마이그레이션 + XOR CHECK 제약 + db-schema.md
+## WU-B07: 초기 마이그레이션 + XOR CHECK 제약 + db-schema.md — ✅ 완료 (2026-12-18)
 
 - **목표:** 스키마가 실제 DB에 적용되고, `RoleAssignment`의 2개 CHECK 제약이 마이그레이션 SQL에 반영되며, 스키마 문서가 동기화된다.
 - **선순 조건:** WU-B02~B06 전체. **사용자 승인 필요**(`db:migrate` — 실제 DB 스키마 변경). 로컬 PostgreSQL에 `publix_dtp` DB가 존재해야 한다(없으면 생성 후 진행).
@@ -1294,14 +1296,14 @@ apps/dtp/
   ```
 
 - **완료 기준:**
-  - [ ] `migrate status` — 적용된 마이그레이션 1건, drift 없음
-  - [ ] `tsc --noEmit` GREEN(생성 클라이언트 포함 전체 export 정상)
-  - [ ] 수동 검증: `INSERT INTO dtp_role_assignment (uid, company_uid, role, effect, created_at) VALUES (...)` 실행 시 `chk_subject_xor` 위반으로 거부되는 것을 psql 등에서 확인(스코프도 동일)
-  - [ ] `db-schema.md`에 전 모델·제약 기재
+  - [x] `migrate status` — 적용된 마이그레이션 2건(`init`, `add_font_title_scope`), drift 없음
+  - [x] `tsc --noEmit` GREEN(생성 클라이언트 포함 전체 export 정상)
+  - [x] 수동 검증: `INSERT INTO dtp_role_assignment (uid, company_uid, role, effect, created_at) VALUES (...)` 실행 시 `chk_subject_xor` 위반으로 거부되는 것을 psql 등에서 확인(스코프도 동일)
+  - [x] `db-schema.md`에 전 모델·제약 기재
 
 ---
 
-## WU-B08: `resolveEffectiveResources` 단일 해석 함수
+## WU-B08: `resolveEffectiveResources` 단일 해석 함수 — ✅ 완료 (2026-12-18)
 
 - **목표:** 화면(편집기)과 PDF 데몬 양쪽이 호출하는 **유일한** 폰트·색상 해석 함수(설계 §6.4)가 `@publix/dtp-db`에 구현된다.
 - **선순 조건:** WU-B07(generated client).
@@ -1380,13 +1382,13 @@ apps/dtp/
   ```
 
 - **완료 기준:**
-  - [ ] 타입체크 + 순수 함수 테스트 7시나리오 GREEN
-  - [ ] `db-schema.md`에 Font.titleUid 추가 반영(스키마 변경 발생 시)
-  - [ ] 함수 doc 주석에 "문서 내 로컬 스냅샷 우선" 계층 명시
+  - [x] 타입체크 + 순수 함수 테스트 7시나리오 GREEN
+  - [x] `db-schema.md`에 Font.titleUid 추가 반영(스키마 변경 발생 시)
+  - [x] 함수 doc 주석에 "문서 내 로컬 스냅샷 우선" 계층 명시
 
 ---
 
-## WU-B09: `@publix/dtp-storage` 패키지
+## WU-B09: `@publix/dtp-storage` 패키지 — ✅ 완료 (2026-12-18)
 
 - **목표:** DTP 파일타입 5종·경로 빌더·`LocalStorageProvider`를 갖춘 스토리지 패키지가 완성된다. BOOK WU-19의 스토리지 부분을 선반영한다.
 - **선순 조건:** WU-B00.
@@ -1471,12 +1473,12 @@ apps/dtp/
   ```
 
 - **완료 기준:**
-  - [ ] 타입체크 + 테스트 GREEN
-  - [ ] BOOK WU-19의 저장소 요구사항(4종 등록 + 경로 테스트)이 본 WU로 사전 충족되었음을 WU 보고에 명시
+  - [x] 타입체크 + 테스트 GREEN
+  - [x] BOOK WU-19의 저장소 요구사항(4종 등록 + 경로 테스트)이 본 WU로 사전 충족되었음을 WU 보고에 명시
 
 ---
 
-## WU-B10: `@publix/dtp-dto` 스캐폴딩 + 공용·enum
+## WU-B10: `@publix/dtp-dto` 스캐폴딩 + 공용·enum — ✅ 완료 (2026-12-18)
 
 - **목표:** DTO 단일 소스 패키지가 생성되고, 공용 페이지네이션 스키마와 DTP 전체 enum이 정의된다.
 - **선순 조건:** WU-B00.
@@ -1504,11 +1506,11 @@ apps/dtp/
   2. enum 값은 WU-B02~B06의 Prisma enum과 **철자까지 동일**(스키마↔DTO 이중 정의, 서버에서 매핑 금지).
 - **필수 테스트:** `index.test.ts`(스모크).
 - **검증 명령:** `pnpm --filter @publix/dtp-dto exec tsc --noEmit && pnpm --filter @publix/dtp-dto exec vitest run`
-- **완료 기준:** [ ] 타입체크·테스트 GREEN [ ] 프레임워크 import 0건(Express/Prisma/React)
+- **완료 기준:** [x] 타입체크·테스트 GREEN [x] 프레임워크 import 0건(Express/Prisma/React)
 
 ---
 
-## WU-B11: dtp-dto ① — auth·company·dept·user·role 스키마·응답
+## WU-B11: dtp-dto ① — auth·company·dept·user·role 스키마·응답 — ✅ 완료 (2026-12-18)
 
 - **목표:** 테넌트·조직·권한 관리 API의 요청 Zod 스키마·응답 타입이 정의된다.
 - **선순 조건:** WU-B10.
@@ -1534,11 +1536,11 @@ apps/dtp/
   1. userUid+deptUid 둘 다 → parse 실패. 2. 둘 다 없음 → 실패. 3. userUid만 → 성공.
   4. titleUid+editionUid 둘 다 → 실패. 5. editionUid만 → 성공. 6. role·effect enum 외값 → 실패.
 - **검증 명령:** `pnpm --filter @publix/dtp-dto exec tsc --noEmit && pnpm --filter @publix/dtp-dto exec vitest run`
-- **완료 기준:** [ ] XOR 6케이스 GREEN [ ] 모든 타입 `z.infer` 파생(수기 interface 병행 0건)
+- **완료 기준:** [x] XOR 6케이스 GREEN [x] 모든 타입 `z.infer` 파생(수기 interface 병행 0건)
 
 ---
 
-## WU-B12: dtp-dto ② — title·edition 스키마·응답
+## WU-B12: dtp-dto ② — title·edition 스키마·응답 — ✅ 완료 (2026-12-18)
 
 - **목표:** 제목·발행단위(생성 검증·fork·상태 전이·인쇄 사양) 스키마가 정의된다.
 - **선순 조건:** WU-B10.
@@ -1558,11 +1560,11 @@ apps/dtp/
   4. `forkEditionSchema`의 `forkReason`은 `NEW` 허용하지 않음(`NEW`는 최초 생성 시 서버 내부값).
 - **필수 테스트 (`edition.schema.test.ts`):** BOOK 성공/잡지필드 혼입 거부/MAGAZINE 성공/도서필드 혼입 거부/`printingNo` 0 거부/`isbn13` 12자리 거부/fork의 `NEW` 거부.
 - **검증 명령:** `pnpm --filter @publix/dtp-dto exec tsc --noEmit && pnpm --filter @publix/dtp-dto exec vitest run`
-- **완료 기준:** [ ] 테스트 GREEN [ ] mm 필드 응답 타입 `number`
+- **완료 기준:** [x] 테스트 GREEN [x] mm 필드 응답 타입 `number`
 
 ---
 
-## WU-B13: dtp-dto ③ — document·asset·article·output-job 스키마·응답
+## WU-B13: dtp-dto ③ — document·asset·article·output-job 스키마·응답 — ✅ 완료 (2026-12-18)
 
 - **목표:** 문서(콘텐츠·잠금)·에셋(버전)·원고(배치)·출력작업 스키마가 정의된다.
 - **선순 조건:** WU-B10.
@@ -1583,11 +1585,11 @@ apps/dtp/
   3. `AssetPlacementResponse.isOutdated` = `placedVersionNo < currentVersionNo`(설계 §8.3 드리프트 경고).
 - **필수 테스트:** `document.schema.test.ts` — `contentPutSchema`의 `data`에 비객체 전달 거부, `baseVersion` 0 거부. `output-job` 응답 타입은 타입 단언(컴파일 게이트).
 - **검증 명령:** `pnpm --filter @publix/dtp-dto exec tsc --noEmit && pnpm --filter @publix/dtp-dto exec vitest run`
-- **완료 기준:** [ ] GREEN [ ] book 도메인은 생성하지 않음(BOOK WU-20의 영역 — 파일 충돌 방지)
+- **완료 기준:** [x] GREEN [x] book 도메인은 생성하지 않음(BOOK WU-20의 영역 — 파일 충돌 방지)
 
 ---
 
-## WU-B14: 권한 5단계 평가기 + 워크플로 매트릭스 (순수 함수)
+## WU-B14: 권한 5단계 평가기 + 워크플로 매트릭스 (순수 함수) — ✅ 완료 (2026-12-18)
 
 - **목표:** 설계 §6.3의 권한 평가 알고리즘과 상태×역할 매트릭스가 **순수 데이터+함수**로 구현되어 API·UI 양쪽이 재사용한다.
 - **선순 조건:** WU-B11(enum).
@@ -1682,12 +1684,12 @@ apps/dtp/
 
   (`edition-workflow.test.ts` 파일도 본 WU에서 생성한다.)
 - **완료 기준:**
-  - [ ] 설계 §6.3의 모든 예시가 테스트로 존재하고 GREEN
-  - [ ] 평가기에 비동기·Prisma import 0건(순수성)
+  - [x] 설계 §6.3의 모든 예시가 테스트로 존재하고 GREEN
+  - [x] 평가기에 비동기·Prisma import 0건(순수성)
 
 ---
 
-## WU-B15: 책등 폭 계산 순수 함수 (`packages/dto` — 제품 중립)
+## WU-B15: 책등 폭 계산 순수 함수 (`packages/dto` — 제품 중립) — ✅ 완료 (2026-12-18)
 
 - **목표:** 설계 §6.2-3의 책등 폭 공식과 중철 4배수 검사가 제품 무관 공유 패키지에 추가된다. Phase D의 북 프리플라이트(WU-16)와 북 패널 UI가 소비한다.
 - **선순 조건:** WU-B00. (`packages/dto`는 이미 워크스페이스에 있음 — 신규 의존성 없음)
@@ -1741,9 +1743,9 @@ apps/dtp/
   ```
 
 - **완료 기준:**
-  - [ ] 신규 테스트 GREEN + `packages/dto` 기존 테스트 전체 무회귀(§1.6 Tier 1)
-  - [ ] CTS 소비자(`@publix/cts-dto`·`@publix/cts-api`) 타입체크 GREEN
-  - [ ] 공식이 설계 원문과 수치 일치(1e-9)
+  - [x] 신규 테스트 GREEN + `packages/dto` 기존 테스트 전체 무회귀(§1.6 Tier 1)
+  - [x] CTS 소비자(`@publix/cts-dto`·`@publix/cts-api`) 타입체크 GREEN
+  - [x] 공식이 설계 원문과 수치 일치(1e-9)
 
 ---
 
