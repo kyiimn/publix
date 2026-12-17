@@ -1,6 +1,5 @@
 import { prisma } from "@publix/cts-db";
-import { createLogger, ErrorCode } from "@publix/core";
-import { HttpError } from "@/lib/http-error";
+import { createLogger, ErrorCode, HttpError } from "@publix/core";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { getCompanyLimits, withCompanyQuotaLock } from "@/lib/scope-assertions";
 import { DEFAULT_LIMIT, type CreateMediaRequest, type UpdateMediaRequest, type MediaListQuery } from "@publix/cts-dto";

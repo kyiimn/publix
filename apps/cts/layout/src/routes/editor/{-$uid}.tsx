@@ -80,7 +80,7 @@ import type {
   PrinterInfoListResponse,
   PrinterInfoResponse,
 } from '@publix/cts-dto';
-import { MCP_LIMIT_DISABLED } from '@publix/cts-dto';
+import { MCP_LIMIT_DISABLED } from '@publix/dto';
 
 const logger = createLogger('Editor');
 

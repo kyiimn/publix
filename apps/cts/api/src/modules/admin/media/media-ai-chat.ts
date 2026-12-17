@@ -2,8 +2,7 @@ import OpenAI from "openai";
 import Anthropic from "@anthropic-ai/sdk";
 import { GoogleGenAI } from "@google/genai";
 import { prisma } from "@publix/cts-db";
-import { createLogger } from "@publix/core";
-import { HttpError } from "@/lib/http-error";
+import { createLogger, HttpError } from "@publix/core";
 import type { AiChatMessage, AiChatOptions, AiChatResponse } from "@publix/cts-dto";
 
 const logger = createLogger("MediaAiChatClient");

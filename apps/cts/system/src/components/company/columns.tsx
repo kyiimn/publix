@@ -1,5 +1,6 @@
 import { type ColumnDef } from '@tanstack/react-table';
-import { MCP_LIMIT_DISABLED, MCP_LIMIT_UNLIMITED, type CompanyResponse } from '@publix/cts-dto';
+import { MCP_LIMIT_DISABLED, MCP_LIMIT_UNLIMITED } from '@publix/dto';
+import type { CompanyResponse } from '@publix/cts-dto';
 import { DataTableColumnHeader } from '@publix/ui';
 
 export const formatMcpLimit = (value: number): string =>

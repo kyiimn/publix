@@ -1,6 +1,6 @@
 # publix — InDesign Book 확장 아키텍처 설계 및 그린필드 구현 계획서
 
-> **대상 저장소:** `kyiimn/publix` (`packages/layout-element`, `packages/layout-editor`, `packages/dto`, `packages/pdf-renderer`, `apps/dtp/pdf-gen`, `packages/dtp/*`, `apps/dtp/*` + `apps/cts/pdf-gen` 호환 유지) **상위 설계 문서:** [DTP_ARCHITECTURE_DESIGN.md](./DTP_ARCHITECTURE_DESIGN.md) (2026-12-17 확정 — D1\~D8 반영) **준수 규칙:** 루트 `RULES.md`, `AGENTS.md`, `packages/layout-element/RULES.md`, `packages/layout-editor/docs/ARCHITECTURE.md` **핵심 원칙:** 엔진-우선(Engine-First) · 단일 소스(Single Source of Truth) · 화면↔인쇄(PDF) 100% 동일성 · **저장소 중립 어댑터(DB·로컬 파일 무관)** · 비-북 문서 Byte-Identical 보존
+> **대상 저장소:** `kyiimn/publix` (`packages/layout-element`, `packages/layout-editor`, `packages/dto`, `packages/pdf-renderer`, `apps/dtp/pdf-gen`, `packages/dtp/*`, `apps/dtp/*` + `apps/cts/pdf-gen` 호환 유지) — **진행 상태: WU-10a ✅ 완료(2026-12-17); WU-10b 이후 미착수** **상위 설계 문서:** [DTP_ARCHITECTURE_DESIGN.md](./DTP_ARCHITECTURE_DESIGN.md) (2026-12-17 확정 — D1\~D8 반영) **준수 규칙:** 루트 `RULES.md`, `AGENTS.md`, `packages/layout-element/RULES.md`, `packages/layout-editor/docs/ARCHITECTURE.md` **핵심 원칙:** 엔진-우선(Engine-First) · 단일 소스(Single Source of Truth) · 화면↔인쇄(PDF) 100% 동일성 · **저장소 중립 어댑터(DB·로컬 파일 무관)** · 비-북 문서 Byte-Identical 보존
 
 ## 1. Adobe InDesign Book(`.indb`) 개념 조사 및 publix 매핑
 
@@ -40,7 +40,7 @@ Adobe InDesign의 Book(`.indb`)은 여러 개의 독립 문서(`.indd`)를 하�
 | 북 범위 목차(TOC) 수집·생성·앵커 분산·갱신 | `packages/layout-element` | `src/engine/toc-engine.ts` (기존 `TocSourceScope` 심 완성) |
 | 북 범위 상호 참조 평가·갱신·링크 좌표 | `packages/layout-element` | `src/engine/cross-ref-engine.ts` (`targetDocumentId` + `BookCrossRefContext`) |
 | 북 범위 색인 토픽 병합·마커 수집·범위 병합 | `packages/layout-element` | `src/engine/index-engine.ts` (`IndexSourceScope`) |
-| 북 통합 PDF 추출·링크/북마크 오프셋 보정·단일 PDF 렌더링 코어 | `packages/pdf-renderer` (`@publix/pdf-renderer`) | `src/book-pdf/generate-book-pdf.ts`, `extract-post-data.ts`, `BookDataSourceAdapter` · `PdfResourceProvider` IoC (DB·파일 무관) |
+| 북 통합 PDF 추출·링크/북마크 오프셋 보정·단일 PDF 렌더링 코어 | `packages/pdf-renderer` (`@publix/pdf-renderer`) | ✅ WU-10a 추출 완료(2026-12-17; 도메인 무관 PDF 코어 + IoC). `src/book-pdf/generate-book-pdf.ts`는 WU-11에서 구현 |
 | DTP 서버 비동기 PDF 출력 데몬 | `apps/dtp/pdf-gen` (`@publix/dtp-pdf-gen`) | `OutputJob` 큐 폴링 → `DbBookDataSourceAdapter` + `@publix/pdf-renderer` → `@publix/dtp-storage` 저장 → DB 피드백 |
 | 북 프리플라이트 집계 + 북 전용 4규칙 | `packages/layout-editor` | `src/lib/preflight/book-preflight.ts` |
 | 북 패널(`BookPane`)·번호/동기화 다이얼로그·호스트 어댑터 | `packages/layout-editor` | `src/components/pane/book-pane.tsx`, `src/components/dialog/book-*.tsx`, `src/contexts/book-context.tsx` |
@@ -913,7 +913,7 @@ BookDataSourceAdapter (DB 또는 .pubxbook 로컬 파일) + PdfResourceProvider
 
 ### Phase 3: `packages/pdf-renderer` & `apps/dtp/pdf-gen` — PDF 코어 분리 및 북 통합 데몬 파이프라인 (화면↔인쇄 동일성)
 
-#### WU-10a: `apps/pdf-gen` → `apps/cts/pdf-gen` 이동 및 `packages/pdf-renderer` 추출
+#### WU-10a: `apps/pdf-gen` → `apps/cts/pdf-gen` 이동 및 `packages/pdf-renderer` 추출 — ✅ 완료 (2026-12-17)
 
 * **목표:** 기존 `apps/pdf-gen`에서 도메인 무관 PDF 렌더링 코어를 `packages/pdf-renderer` (`@publix/pdf-renderer`)로 추출하고 `PdfResourceProvider` · `BookDataSourceAdapter` IoC 경계를 도입한다. 기존 CTS 전용 코드는 `apps/cts/pdf-gen`으로 이동해 100% 무회귀를 보장한다.
 
@@ -940,6 +940,17 @@ BookDataSourceAdapter (DB 또는 .pubxbook 로컬 파일) + PdfResourceProvider
 * **검증 명령:** `pnpm --filter @publix/pdf-renderer exec tsc --noEmit && pnpm --filter @publix/cts-pdf-gen exec tsc --noEmit && pnpm --filter @publix/cts-pdf-gen test`
 
 * **완료 기준:** `@publix/pdf-renderer` 도메인 무의존 빌드 + `apps/cts/pdf-gen` 기존 테스트 100% 무회귀.
+
+* **구현 상태: ✅ 완료 (2026-12-17)**
+  * `apps/pdf-gen/` → `apps/cts/pdf-gen/` 이동 완료(`@publix/cts-pdf-gen`), `packages/pdf-renderer`(`@publix/pdf-renderer`) 생성 완료. `packages/pdf-renderer` 내부 `@publix/cts-db`/`@publix/cts-storage`/`@publix/dtp-db`/`@publix/dtp-storage` import 0건.
+  * 이동한 코어: `extract-post-data`, `render-pdf`, `merge-pdfs`, `print-marks`(신규 분리 파일), `xref-tokenizer`, `overlay-image`, `image-to-pdf-snippet`, `inline-images`, `generate-document-pdf`, `resolve-color-set`, `types` + 기존 테스트 21개.
+  * IoC: `src/adapters/book-data-source.adapter.ts`의 `PdfResourceProvider`(`loadFonts`/`loadColors`/`resolveWorkImage`/`resolveOriginalImage`)·`BookDataSourceAdapter`. CTS는 `CtsPdfResourceProvider`로 DB/스토리지 리소스를 주입한다.
+  * 검증 결과: `@publix/pdf-renderer` tsc ✅ / 테스트 93/94 (아래 참고), `@publix/cts-pdf-gen` tsc ✅ / 테스트 9/9 ✅.
+  * **후속/주의(구현 에이전트 필독):**
+    * **`book-pdf/`와 `extractPostData`의 `bookContext`/`bookCrossRefContext` 확장은 WU-10a 시점에서 미구현이며 WU-10b/WU-11 범위다.** (`packages/pdf-renderer/src/book-pdf/`는 아직 없음)
+    * **`BookDataSourceAdapter`의 타입:** `layout-element`의 `BookData`/`BookDocumentEntry`(WU-01)가 아직 없어, 현재는 최소 구조 타입 `PdfBookManifest`/`PdfBookDocumentEntry`로 정의되어 있다. WU-10b/WU-11에서 실제 북 타입으로 확장해야 한다.
+    * **`pnpm-workspace.yaml`의 `apps/dtp/*`·`packages/dtp/*` 글롭은 아직 추가하지 않았다**(WU-10a 선행 조건 중 이 항목은 미충족). 현재 `apps/cts/*`·`packages/*` 글롭이 이번 산출물을 포괄한다. Phase B/C에서 DTP 디렉터리 생성 시 추가.
+    * 참고: `packages/pdf-renderer`의 이동된 테스트 중 `document-pdf/long-doc-byte-identity.test.ts` 1건은 `layout-element` 서브모듈 bump(`e860f4ef`)에 따른 기존 골든 해시 불일치(90010 vs 89306)로 실패한다(테스트 이동 외 변경 없음).
 
 #### WU-10b: `extractPostData`의 `bookContext` / `bookCrossRefContext` 지원 확장
 

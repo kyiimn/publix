@@ -2,15 +2,9 @@ import { Request } from "express";
 import { createLogger } from "@publix/core";
 import { AuthService } from "@/modules/auth/auth.service";
 import type { AuthUserEntity } from "@/modules/auth/auth.types";
+import type { ProbedSession } from "@publix/layout-session";
 
 const logger = createLogger("OAuthSessionProbe");
-
-/** Identity resolved from the browser's existing publix session. */
-export type ProbedSession = {
-  userUid: string;
-  userName: string;
-  companyUid: string;
-};
 
 const authService = new AuthService();
 

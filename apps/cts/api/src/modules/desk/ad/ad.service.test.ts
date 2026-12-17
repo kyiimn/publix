@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { CreateAdRequest } from "@publix/cts-dto";
-import { HttpError } from "@/lib/http-error";
+import { HttpError } from "@publix/core";
 
 const mocks = vi.hoisted(() => ({
   adCreate: vi.fn(),

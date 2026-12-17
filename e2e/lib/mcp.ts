@@ -50,20 +50,20 @@ export const connectMcp = async (apiUrl: string, accessToken: string): Promise<M
  * @param browser - Playwright browser used for the consent context.
  * @param apiUrl - API server origin.
  * @param credentials - Human login id and password for the approving session.
- * @param options - Optional overrides (e.g. `scopes`).
+ * @param options - Optional overrides (`scopes`, or a pre-acquired human `accessToken`).
  * @returns The connected client, grant uid, public client id, and a close handle.
  * @throws {Error} When consent or the MCP connection fails.
  *
  * @example
  * ```typescript
- * const { mcp, grantUid } = await connectMcpViaConsent(browser, apiUrl, credentials);
+ * const { mcp, grantUid } = await connectMcpViaConsent(browser, apiUrl, credentials, { accessToken });
  * ```
  */
 export const connectMcpViaConsent = async (
   browser: Browser,
   apiUrl: string,
   credentials: AgentCredentials,
-  options?: { scopes?: string },
+  options?: { scopes?: string; accessToken?: string },
 ): Promise<{
   mcp: McpClient;
   grantUid: string;

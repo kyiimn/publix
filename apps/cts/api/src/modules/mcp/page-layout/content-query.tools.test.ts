@@ -28,7 +28,7 @@ vi.mock("@/modules/desk/image/image.service", () => ({
 const { normalizeConditions, registerContentQueryTools, resolveLayoutConditions } = await import(
   "./tools/content-query.tools"
 );
-type McpToolContext = import("./tool-utils").McpToolContext;
+type McpToolContext = import("@publix/layout-session").McpToolContext;
 
 const CONDITIONS = {
   mediaUid: "media-1",

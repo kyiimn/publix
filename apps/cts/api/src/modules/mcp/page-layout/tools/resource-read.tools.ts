@@ -11,7 +11,6 @@ import {
   layoutColorsListSchema,
   layoutEditionsListSchema,
   layoutFontsListSchema,
-  layoutLayoutsListSchema,
   layoutStylesListSchema,
   layoutUnitsGetSchema,
   pageListQuerySchema,
@@ -20,9 +19,8 @@ import {
   textStylePresetListQuerySchema,
   type MediaScopedCodeListInput,
 } from "@publix/cts-dto";
-import { EDITOR_RESOURCE_TOOL_SPECS, type LockedLayoutCandidate } from "@publix/dto";
-import { ErrorCode } from "@publix/core";
-import { HttpError } from "@/lib/http-error";
+import { EDITOR_RESOURCE_TOOL_SPECS, layoutLayoutsListSchema, type LockedLayoutCandidate } from "@publix/dto";
+import { ErrorCode, HttpError } from "@publix/core";
 import { FontInfoService } from "@/modules/admin/font-info/font-info.service";
 import { ColorInfoService } from "@/modules/admin/color-info/color-info.service";
 import { TextStylePresetService } from "@/modules/admin/text-style-preset/text-style-preset.service";
@@ -31,7 +29,7 @@ import { EditionService } from "@/modules/admin/edition/edition.service";
 import { PageService } from "@/modules/admin/page/page.service";
 import { RegionService } from "@/modules/admin/region/region.service";
 import { SectionService } from "@/modules/admin/section/section.service";
-import { assertAgentScope, errorContent, toolContent, type McpToolContext } from "../tool-utils";
+import { assertAgentScope, errorContent, toolContent, type McpToolContext } from "@publix/layout-session";
 import { resolveLayoutConditions } from "./content-query.tools";
 
 const fontInfoService = new FontInfoService();

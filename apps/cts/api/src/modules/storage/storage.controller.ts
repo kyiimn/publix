@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import { join } from "node:path";
 import { uidParamSchema } from "@publix/cts-dto";
 import { requireUser } from "@/lib/request-guards";
-import { HttpError } from "@/lib/http-error";
+import { HttpError } from "@publix/core";
 import { buildStoragePath, buildStorageDir, STORAGE_TYPES, type StorageType } from "@publix/cts-storage";
 import { storage } from "@/lib/storage";
 import { FontInfoService } from "@/modules/admin/font-info/font-info.service";

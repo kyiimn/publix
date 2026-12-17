@@ -1,8 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { ErrorCode } from "@publix/core";
+import { ErrorCode, HttpError } from "@publix/core";
 import { CTS_PLACE_GUN_TOOL_SPEC, layoutPlaceGunPlaceSchema } from "@publix/cts-dto";
 import type { LayoutOp } from "@publix/dto";
-import { HttpError } from "@/lib/http-error";
 import {
   assertAgentScope,
   errorContent,
@@ -10,7 +9,7 @@ import {
   requireSession,
   toolContent,
   type McpToolContext,
-} from "../tool-utils";
+} from "@publix/layout-session";
 import { resolveLayoutConditions, type LayoutConditions } from "./content-query.tools";
 
 /**

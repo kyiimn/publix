@@ -44,6 +44,16 @@ type ContentListSummary = {
   total: number;
 };
 
+const openSidebarPanel = async (page: Page, label: string): Promise<void> => {
+  const tab = page.getByRole("tab", { name: label });
+  if ((await tab.count()) > 0) {
+    await tab.click();
+    return;
+  }
+  await page.getByRole("button", { name: "더 많은 패널 탭" }).click();
+  await page.getByRole("menuitem", { name: label }).click();
+};
+
 test.describe.serial("MCP 콘텐츠 조회·Place Gun 배치", () => {
   let cfg: E2eConfig;
   let mcp: McpClient;
@@ -211,10 +221,14 @@ test.describe.serial("MCP 콘텐츠 조회·Place Gun 배치", () => {
     accessToken = await login(cfg.apiUrl, cfg.loginId, cfg.password);
     await releaseLayoutLock(cfg.apiUrl, accessToken, cfg.layoutUid);
 
-    const consent = await connectMcpViaConsent(browser, cfg.apiUrl, {
-      loginId: cfg.loginId,
-      password: cfg.password,
-    });
+    // Reuse the human session acquired above — a second login would invalidate it
+    // under the single-session policy.
+    const consent = await connectMcpViaConsent(
+      browser,
+      cfg.apiUrl,
+      { loginId: cfg.loginId, password: cfg.password },
+      { accessToken },
+    );
     mcp = consent.mcp;
     grantUid = consent.grantUid;
 
@@ -393,7 +407,7 @@ test.describe.serial("MCP 콘텐츠 조회·Place Gun 배치", () => {
   // 1. 빈 지면 → role 프레임 생성 → 기사 조회(UI 동일 조건 기본값) → UID 배치 → text.get 검증
   test("기사 조회 후 body 프레임 배치 → title/body 주입 검증", async () => {
     // 실제 UI 기사 탭으로 전환 후 기본(비고정) 필터 조회 응답 캡처
-    await page.getByRole("tab", { name: "기사" }).click();
+    await openSidebarPanel(page, "기사");
     const uiArticleListPromise = page.waitForResponse(
       (res) =>
         res.url().includes("/desk/article?") &&

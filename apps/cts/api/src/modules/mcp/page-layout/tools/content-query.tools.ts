@@ -9,11 +9,10 @@ import {
   type ImageConditionOverrides,
   type ImageListQuery,
 } from "@publix/cts-dto";
-import { ErrorCode } from "@publix/core";
-import { HttpError } from "@/lib/http-error";
+import { ErrorCode, HttpError } from "@publix/core";
 import { ArticleService } from "@/modules/desk/article/article.service";
 import { ImageService } from "@/modules/desk/image/image.service";
-import { assertAgentScope, errorContent, toolContent, type McpToolContext } from "../tool-utils";
+import { assertAgentScope, errorContent, toolContent, type McpToolContext } from "@publix/layout-session";
 
 const articleService = new ArticleService();
 const imageService = new ImageService();

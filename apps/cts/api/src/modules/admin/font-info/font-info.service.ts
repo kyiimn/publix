@@ -1,6 +1,5 @@
 import { prisma } from "@publix/cts-db";
-import { createLogger } from "@publix/core";
-import { HttpError } from "@/lib/http-error";
+import { createLogger, HttpError } from "@publix/core";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { DEFAULT_LIMIT, type CreateFontInfoRequest, type UpdateFontInfoRequest, type FontInfoListQuery } from "@publix/cts-dto";
 import { getExtension, buildStoragePath } from "@publix/cts-storage";

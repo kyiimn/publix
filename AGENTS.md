@@ -11,11 +11,11 @@
 ```
 publix/
 ├── apps/
-│   ├── cts/
-│   │   ├── api/            # API server (Express + DDD + Prisma)
-│   │   ├── layout/         # 지면 편집 UI (React + shadcn/ui + Tailwind 4)
-│   │   └── system/         # 시스템 관리 UI (React + TanStack Router) — /system API 모듈 전용, 업체 스코프 밖, IP 제어
-│   └── pdf-gen/            # PDF/TIFF generator CLI (LOCAL/FTP transfer)
+│   └── cts/
+│       ├── api/            # API server (Express + flat module + Prisma)
+│       ├── layout/         # 지면 편집 UI (React + shadcn/ui + Tailwind 4)
+│       ├── system/         # 시스템 관리 UI (React + TanStack Router) — /system API 모듈 전용, 업체 스코프 밖, IP 제어
+│       └── pdf-gen/        # @publix/cts-pdf-gen — PDF/TIFF generator CLI (LOCAL/FTP transfer; consumes @publix/pdf-renderer)
 ├── packages/
 │   ├── cts/
 │   │   ├── db/              # CTS Prisma client + generated types (single source of truth)
@@ -30,6 +30,10 @@ publix/
 │   │   └── src/             # Shared types/utils entry point
 │   ├── imaging/             # Image processing library for print workflows (Node.js)
 │   │   └── src/             # Clip path extraction, mask rendering, color conversion
+│   ├── layout-session/      # @publix/layout-session — shared WS session hub + MCP/OAuth core (host-injected ports)
+│   │   └── src/             # session (hub/gateway), mcp (server/tools/resources), oauth (OAuth 2.1 core), http
+│   ├── pdf-renderer/        # @publix/pdf-renderer — domain-agnostic PDF rendering core (IoC providers)
+│   │   └── src/             # document-pdf (extractPostData/renderPdf/mergePdfs/print-marks/xref), adapters
 │   ├── layout-element/     # Custom layout engine (Web Components + React wrapper)
 │   │   └── docs/            # API & component docs (API.md, REACT_COMPONENT.md)
 │   ├── layout-editor/      # 지면 편집기 공유 패키지 (React — LayoutEditor, 에디터 훅, 메타데이터, 세션 클라이언트)
@@ -131,6 +135,8 @@ Load only the relevant section anchor:
 | DTO / API types      | `RULES.md#dto`                           |
 | Implementing API     | `RULES.md#contract-compliance`           |
 | Error codes          | `packages/core/src/lib/error-codes.ts`  |
+| PDF renderer / IoC  | `packages/pdf-renderer/src/adapters/book-data-source.adapter.ts` |
+| Layout session WS/MCP/OAuth core | `packages/layout-session/src/` |
 | z-index change/verification | `RULES.md#z-index`                       |
 | Typesetting unit conversion (Q·H·Em·U) | `RULES.md#units`              |
 | API structure/layers | package `ARCHITECTURE.md`                |
@@ -149,7 +155,7 @@ Load only the relevant section anchor:
 | Frame rotation & cross-page span (회전·면 걸침) | `packages/layout-element/docs/ENGINE.md` § 13·§ 14 + `docs/FRAME_HISTORY.md` (이력) |
 | Frame lockup (프레임 묶음) | `packages/layout-element/docs/ENGINE.md` § 15 + `docs/EDITING_LAYOUT.md` § 14 + `docs/FRAME_HISTORY.md` § 5 |
 | Frame visibility (표시/숨김, visible) | `packages/layout-element/docs/ENGINE.md` §16 (데이터·인쇄·오버랩·스레딩) + `packages/layout-element/docs/EDITING_LAYOUT.md` §15 (편집·UI) — 이력 §9 |
-| 재단 여백(bleed) · 출력 모드 | `packages/layout-element/docs/ENGINE.md` §18 · pdf-gen `extract-post-data.ts`/`render-pdf.ts` · layout-editor `PAGE_MANAGEMENT.md` §4.6 |
+| 재단 여백(bleed) · 출력 모드 | `packages/layout-element/docs/ENGINE.md` §18 · `packages/pdf-renderer/src/document-pdf/` `extract-post-data.ts`/`render-pdf.ts` · layout-editor `PAGE_MANAGEMENT.md` §4.6 |
 | EditManager events          | `packages/layout-element/docs/EDITING_EVENTS.md` |
 | 지면 편집기 공유 패키지 (LayoutEditor) | `packages/layout-editor/AGENTS.md` — 패널 레지스트리(D-1)·피처 구성(D-7) 계약 |
 | LayoutEditor 아키텍처·호스트 계약·편집기 UI 설계 | `packages/layout-editor/docs/` — ARCHITECTURE · HOST_INTEGRATION · PANEL_REGISTRY · PREFLIGHT · FEATURES · STYLE_AND_COLOR_EDITING · FRAME_PROPERTIES · THREAD_EDITING · LOCKUP · FRAME_TREE_PANEL · PAGE_MANAGEMENT · AGENT_SESSION |

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AGENT_SCOPES } from "./scopes.js";
+import { AGENT_SCOPES } from "@publix/dto";
 
 /**
  * Delegation grant contracts.

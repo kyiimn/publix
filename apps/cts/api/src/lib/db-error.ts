@@ -1,6 +1,5 @@
 import { isPrismaError } from "@publix/cts-db";
-import { createLogger } from "@publix/core";
-import { HttpError } from "./http-error";
+import { createLogger, HttpError } from "@publix/core";
 
 const logger = createLogger("db-error");
 

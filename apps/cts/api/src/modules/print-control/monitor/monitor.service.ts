@@ -1,5 +1,5 @@
 import { prisma } from "@publix/cts-db";
-import { createLogger } from "@publix/core";
+import { createLogger, HttpError } from "@publix/core";
 import {
   ProofPrintStatus,
   type PrintControlListQuery,
@@ -12,7 +12,6 @@ import {
   type ProofPrintMonitorQuery,
   type PageStatusValue,
 } from "@publix/cts-dto";
-import { HttpError } from "@/lib/http-error";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { InitialLayoutBuilder } from "@/modules/editor/page-layout/initial-layout-builder";
 import { assertEditionOwnership } from "@/lib/scope-assertions";

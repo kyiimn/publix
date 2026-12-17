@@ -283,7 +283,9 @@ export const fetchUserId = async (apiUrl: string, accessToken: string): Promise<
  * @param browser - Playwright browser to open the consent context from.
  * @param apiUrl - API origin.
  * @param credentials - Human login id and password for the approving session.
- * @param options - Optional overrides (e.g. `scopes`, default `"layout:read layout:write"`).
+ * @param options - Optional overrides (`scopes`, or a pre-acquired human `accessToken`
+ *   to avoid a second login, which the single-session policy would use to invalidate
+ *   the caller's existing session).
  * @returns The agent access token, public client id, grant uid, and an idempotent close handle.
  * @throws {Error} When consent does not complete, the callback times out, or no grant row appears.
  *
@@ -296,7 +298,7 @@ export const obtainAgentToken = async (
   browser: Browser,
   apiUrl: string,
   credentials: AgentCredentials,
-  options?: { scopes?: string },
+  options?: { scopes?: string; accessToken?: string },
 ): Promise<{
   accessToken: string;
   clientId: string;
@@ -316,7 +318,8 @@ export const obtainAgentToken = async (
   };
 
   try {
-    const accessToken = await login(apiUrl, credentials.loginId, credentials.password);
+    const accessToken =
+      options?.accessToken ?? (await login(apiUrl, credentials.loginId, credentials.password));
     const userUid = await fetchUserId(apiUrl, accessToken);
     const resource = await discoverResource(apiUrl);
 

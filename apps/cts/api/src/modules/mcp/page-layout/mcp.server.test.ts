@@ -1,14 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { buildMcpServer, type AgentAuditEntry, type AgentAuditFunction } from "./mcp.server";
-import type { AgentContext } from "../agent-context";
-import type {
-  LiveRequestResult,
-  LayoutSession,
-  LayoutSessionHub,
-} from "../../editor/page-layout/layout-session.gateway";
-import { layoutSessionHub } from "../../editor/page-layout/layout-session.gateway";
+import {
+  buildMcpServer,
+  layoutSessionHub,
+  type AgentAuditEntry,
+  type AgentAuditFunction,
+  type AgentContext,
+  type LayoutSession,
+  type LayoutSessionHub,
+  type LiveRequestResult,
+  type McpServerConfig,
+} from "@publix/layout-session";
+import { ctsMcpServerConfig } from "./cts-mcp.config";
 import { ErrorCode } from "@publix/core";
 import type { ReqMessage } from "@publix/dto";
 
@@ -31,7 +35,8 @@ const connect = async (
   hub: LayoutSessionHub = layoutSessionHub,
   audit?: AgentAuditFunction,
 ): Promise<{ client: Client; close: () => Promise<void> }> => {
-  const server = buildMcpServer(agent, hub, audit);
+  const config: McpServerConfig = { ...ctsMcpServerConfig, hub };
+  const server = buildMcpServer(agent, config, audit);
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "mcp-surface-test", version: "0.0.0" });
   await server.connect(serverTransport);

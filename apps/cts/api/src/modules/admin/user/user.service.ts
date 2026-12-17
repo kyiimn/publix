@@ -1,7 +1,6 @@
 import * as bcrypt from "bcrypt";
 import { prisma } from "@publix/cts-db";
-import { createLogger, ErrorCode } from "@publix/core";
-import { HttpError } from "@/lib/http-error";
+import { createLogger, ErrorCode, HttpError } from "@publix/core";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { acquireCompanyQuotaLock, getCompanyLimits } from "@/lib/scope-assertions";
 import { DEFAULT_LIMIT, type CreateUserRequest, type UpdateUserRequest, type UserListQuery } from "@publix/cts-dto";

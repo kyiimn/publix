@@ -1,8 +1,8 @@
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 import { ErrorCode } from "@publix/core";
-import { MCP_LIMIT_DISABLED } from "@publix/cts-dto";
+import { MCP_LIMIT_DISABLED } from "@publix/dto";
+import { requireAgent } from "@publix/layout-session";
 import { getCompanyLimits } from "@/lib/scope-assertions";
-import { requireAgent } from "./agent-context";
 
 /**
  * 업체 MCP 차단 가드 — `CompanyRole.mcpLimit === -1`인 업체의 모든 MCP 요청을 403으로

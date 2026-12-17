@@ -1,7 +1,6 @@
 import { Request, Response, NextFunction } from "express";
-import { HttpError } from "@/lib/http-error";
 import { AUTH_CODES } from "@/modules/auth/auth-codes";
-import { ErrorCode } from "@publix/core";
+import { ErrorCode, HttpError } from "@publix/core";
 
 /**
  * Ensure the authenticated user has a company context (companyUid in JWT).

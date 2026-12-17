@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from "express";
-import { HttpError } from "@/lib/http-error";
+import { HttpError } from "@publix/core";
 import { AUTH_CODES } from "@/modules/auth/auth-codes";
 
 /**

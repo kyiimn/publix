@@ -588,7 +588,7 @@ The children function finds and displays the label corresponding to the current 
 ## TYPESSETTING UNITS {#units}
 
 > The unit system used by the typesetting engine. All numeric calculations must follow the conversion formulas in this section.
-> The rendering engine in `packages/layout-element` and the UI/PDF output in `apps/cts/layout` and `apps/pdf-gen` depend on this system.
+> The rendering engine in `packages/layout-element` and the UI/PDF output in `apps/cts/layout` and `packages/pdf-renderer` (`apps/cts/pdf-gen`) depend on this system.
 
 ### Unit definitions
 

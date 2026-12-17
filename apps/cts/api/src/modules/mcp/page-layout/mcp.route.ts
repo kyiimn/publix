@@ -4,13 +4,17 @@ import { ErrorCode } from "@publix/core";
 import { LogAction, LogModule } from "@publix/cts-db";
 import { logService } from "@/modules/log/log.service";
 import type { ActorContext } from "@/modules/log/log-context";
-import { preAuthRateLimit } from "@/middlewares/pre-auth-rate-limit.middleware";
-import { oauthBearerAuth } from "@/modules/oauth/bearer";
+import {
+  buildMcpServer,
+  layoutSessionHub,
+  preAuthRateLimit,
+  requireAgent,
+  type AgentAuditFunction,
+} from "@publix/layout-session";
 import { agentRateLimit } from "@/modules/agent/agent-rate-limit.middleware";
-import { requireAgent } from "../agent-context";
+import { ctsOAuthCore } from "@/modules/oauth/oauth.wiring";
 import { companyMcpGuard } from "../company-mcp-guard.middleware";
-import { buildMcpServer, type AgentAuditFunction } from "./mcp.server";
-import { layoutSessionHub } from "@/modules/editor/page-layout/layout-session.gateway";
+import { ctsMcpServerConfig } from "./cts-mcp.config";
 
 const router = Router();
 
@@ -102,7 +106,7 @@ const handleMcpRequest = async (
     // flight on id "1". Prefix with the authenticated agent key to keep each
     // agent's correlation keys (and its cancel lookups) isolated.
     const correlationKey = rawId == null ? undefined : `${agent.agentKey}:${String(rawId)}`;
-    const server = buildMcpServer(agent, undefined, buildAudit(req, agent), {
+    const server = buildMcpServer(agent, ctsMcpServerConfig, buildAudit(req, agent), {
       ...(correlationKey !== undefined && { correlationKey }),
     });
 
@@ -135,8 +139,8 @@ const rejectStatelessStream = (_req: Request, res: Response): void => {
   });
 };
 
-router.post("/", preAuthRateLimit, oauthBearerAuth, agentRateLimit, companyMcpGuard, handleMcpRequest);
-router.get("/", preAuthRateLimit, oauthBearerAuth, agentRateLimit, rejectStatelessStream);
-router.delete("/", preAuthRateLimit, oauthBearerAuth, agentRateLimit, rejectStatelessStream);
+router.post("/", preAuthRateLimit, ctsOAuthCore.bearerAuth, agentRateLimit, companyMcpGuard, handleMcpRequest);
+router.get("/", preAuthRateLimit, ctsOAuthCore.bearerAuth, agentRateLimit, rejectStatelessStream);
+router.delete("/", preAuthRateLimit, ctsOAuthCore.bearerAuth, agentRateLimit, rejectStatelessStream);
 
 export default router;

@@ -1,0 +1,24 @@
+{
+  "name": "@publix/pdf-renderer",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@pdf-lib/fontkit": "^1.1.1",
+    "@publix/core": "workspace:*",
+    "@publix/imaging": "workspace:*",
+    "layout-element": "workspace:*",
+    "pdf-lib": "^1.17.1",
+    "pngjs": "^7.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "typescript": "^7.0.2",
+    "vitest": "^3.2.4"
+  }
+}

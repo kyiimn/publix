@@ -1,0 +1,50 @@
+import { createLogger } from '@publix/core';
+import { prisma } from '@publix/cts-db';
+import type { ColorSet } from '@publix/pdf-renderer';
+
+const logger = createLogger('LoadColors');
+
+/**
+ * Load all active colors for a company from the database.
+ *
+ * Queries `ColorInfo` rows where `isUse = true` for the given company
+ * and returns them as a `{ name: { c, m, y, k } }` dictionary
+ * with values in 0-255 range (matching `layout-element`'s `CMYKColor` type).
+ *
+ * @param companyUid - Company UID to load colors for.
+ * @returns A {@link ColorSet} dictionary.
+ *
+ * @example
+ * ```ts
+ * const colors = await loadColors('company-001');
+ * // → { black: { c: 0, m: 0, y: 0, k: 255 }, red: { c: 0, m: 255, y: 255, k: 0 } }
+ * ```
+ */
+export const loadColors = async (companyUid: string): Promise<ColorSet> => {
+  const colorInfos = await prisma.colorInfo.findMany({
+    where: { companyUid, isUse: true },
+    orderBy: { sort: 'asc' },
+    select: {
+      name: true,
+      cyan: true,
+      magenta: true,
+      yellow: true,
+      black: true,
+    },
+  });
+
+  logger.log('Loading colors', { count: colorInfos.length, companyUid });
+
+  const colorSet: ColorSet = {};
+
+  for (const color of colorInfos) {
+    colorSet[color.name] = {
+      c: color.cyan,
+      m: color.magenta,
+      y: color.yellow,
+      k: color.black,
+    };
+  }
+
+  return colorSet;
+};

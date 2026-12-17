@@ -16,13 +16,11 @@ import printControlRouter from "@/modules/print-control/print-control.route";
 import codeRouter from "@/modules/code/code.route";
 import deskRouter from "@/modules/desk/desk.route";
 import storageRouter from "@/modules/storage/storage.route";
+import { attachLayoutSessionGateway } from "@publix/layout-session";
 import mcpRouter from "@/modules/mcp/page-layout/mcp.route";
-import { attachLayoutSessionGateway } from "@/modules/editor/page-layout/layout-session.ws";
-import { assertOAuthConfig } from "@/modules/oauth/config";
-import { createAuthorizationServerRouter, oauthConfirmRouter } from "@/modules/oauth/oauth.route";
-import { dcrRateLimit, oauthPreAuthRateLimit } from "@/modules/oauth/rate-limit";
+import { ctsLayoutSessionPorts } from "@/modules/editor/page-layout/layout-session-ports";
+import { ctsOAuthCore } from "@/modules/oauth/oauth.wiring";
 import { selfGrantRouter } from "@/modules/oauth/grant.route";
-import { startOAuthSweep } from "@/modules/oauth/sweep";
 
 const logger = createLogger("app");
 const app: Application = express();
@@ -66,18 +64,18 @@ app.use("/print-control", printControlRouter);
 app.use("/code", codeRouter);
 app.use("/desk", deskRouter);
 app.use("/storage", storageRouter);
-assertOAuthConfig();
+ctsOAuthCore.assertConfig();
 
 // OAuth 2.1 authorization server (MCP). Order is load-bearing:
 // the consent form must run before the SDK router, which owns /authorize and
 // /token. The SDK rejects `client_credentials` itself (interactive consent
 // only), so no interceptor is needed ahead of it.
-app.use("/authorize/confirm", oauthPreAuthRateLimit, oauthConfirmRouter);
-app.use("/register", dcrRateLimit);
-app.use("/token", oauthPreAuthRateLimit);
-app.use("/revoke", oauthPreAuthRateLimit);
-app.use(createAuthorizationServerRouter());
-startOAuthSweep();
+app.use("/authorize/confirm", ctsOAuthCore.oauthPreAuthRateLimit, ctsOAuthCore.confirmRouter);
+app.use("/register", ctsOAuthCore.dcrRateLimit);
+app.use("/token", ctsOAuthCore.oauthPreAuthRateLimit);
+app.use("/revoke", ctsOAuthCore.oauthPreAuthRateLimit);
+app.use(ctsOAuthCore.createAuthorizationServerRouter());
+ctsOAuthCore.startSweep();
 
 app.use("/agent/grants", selfGrantRouter);
 app.use("/mcp/layout", mcpRouter);
@@ -116,6 +114,6 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
 
 const PORT: number = Number(process.env.PORT) || 3000;
 const server = app.listen(PORT, () => logger.log(`Server ready → http://localhost:${String(PORT)}`));
-attachLayoutSessionGateway(server);
+attachLayoutSessionGateway(server, ctsLayoutSessionPorts);
 
 export default app;

@@ -1,6 +1,6 @@
 # publix — 웹DTP 아키텍처·도메인 모델 설계
 
-> **작성일:** 2026-12-16 (개정: 2026-12-17 — 코드베이스 정합성 반영, D7\~D8 추가, O1\~O3 최종 확정 및 그린필드 구현 의도·기대 동작 상술) **독자:** 웹DTP 구축에 투입되는 그린필드 에이전트·개발자 (**본 문서만 읽고 설계 의도 전체, "왜 이렇게 설계했는지(Why)", "무엇을 어떻게 구현해야 하는지(What/How)", "구현 후 어떤 동작과 불변식을 만족해야 하는지(Expected Outcome)"를 완전히 이해할 수 있어야 한다.** 설계 논의에 참여하지 않은 사람을 기준으로 배경 지식과 근거를 생략 없이 기술했다.) **대상:** 도서·잡지 출판용 웹DTP 시스템 — 신문용 웹CTS와 **별개의 제품** **목적:** 웹CTS(신문)와 분리되는 웹DTP의 **제품 정의, 도메인 모델, 권한·워크플로·생명주기, 북(Book) 관리, 에셋·원고·배치, PDF 데몬 출력, CTS↔DTP 분리·공유 패키지 전략**과 그 **결정 근거**를 단일 결정 문서로 고정한다.
+> **작성일:** 2026-12-16 (개정: 2026-12-17 — 코드베이스 정합성 반영, D7\~D8 추가, O1\~O3 최종 확정 및 그린필드 구현 의도·기대 동작 상술 · **선과제 진행: 2026-12-17 Phase A 선과제 3건 완료** — `apps/cts/pdf-gen` 이동 ✅ · `packages/pdf-renderer` 추출 ✅ · `packages/layout-session` 추출 ✅. 상세는 §3.6·§9.2·§11.2) **독자:** 웹DTP 구축에 투입되는 그린필드 에이전트·개발자 (**본 문서만 읽고 설계 의도 전체, "왜 이렇게 설계했는지(Why)", "무엇을 어떻게 구현해야 하는지(What/How)", "구현 후 어떤 동작과 불변식을 만족해야 하는지(Expected Outcome)"를 완전히 이해할 수 있어야 한다.** 설계 논의에 참여하지 않은 사람을 기준으로 배경 지식과 근거를 생략 없이 기술했다.) **대상:** 도서·잡지 출판용 웹DTP 시스템 — 신문용 웹CTS와 **별개의 제품** **목적:** 웹CTS(신문)와 분리되는 웹DTP의 **제품 정의, 도메인 모델, 권한·워크플로·생명주기, 북(Book) 관리, 에셋·원고·배치, PDF 데몬 출력, CTS↔DTP 분리·공유 패키지 전략**과 그 **결정 근거**를 단일 결정 문서로 고정한다.
 
 ## 문서 계층 — 이 문서가 담당하는 범위
 
@@ -37,6 +37,9 @@
 | D7 | PDF 파이프라인 분리 & 데몬 출력 | 기존 `apps/pdf-gen`(CTS DB/스토리지 결합)을 \*\*`apps/cts/pdf-gen`\*\*으로 이동하고, 도메인 무관 렌더링 코어를 \*\*`packages/pdf-renderer`\*\*로 추출한다. \*\*`apps/dtp/pdf-gen`\*\*을 **서버 데몬**으로 신설해 HTTP 요청과 무관하게 DB `OutputJob` 큐를 폴링·렌더링·저장하고 결과를 DB에 피드백한다. | 수백 페이지 북 PDF 출력 시 HTTP 타임아웃·API 메모리 고갈이 발생하지 않으며, CTS와 DTP가 동일한 렌더링 코어로 화면↔PDF 100% 동일성을 유지한다. | §6.2, §9.2 |
 | D8 | 인쇄 사양·동시성 안전장치 | `Edition`에 인쇄·제본 메타데이터(판형·제본방식·종이두께 → 책등 폭 자동 계산)를 포함하고, 북 문서 재정렬은 2단계 음수 오프셋 트랜잭션으로 유니크 제약 충돌을 방지하며, 문서 잠금은 `lockExpiresAt` TTL + heartbeat + 관리자 강제 해제를 적용한다. | 인쇄 사고(책등 오차·중철 4배수 위반), DB 재정렬 에러, 브라우저 비정상 종료로 인한 영구 좀비 잠금을 구조적으로 차단한다. | §6.2, §7.5 |
 
+> **진행 상태 메모 (2026-12-17):** Phase A 선과제 3건 **완료** — `apps/cts/pdf-gen` 이동(✅), `packages/pdf-renderer` 추출(✅), `packages/layout-session` 추출(✅). 상세는 §3.6·§9.2·§11.2.
+> **미착수(후속):** `packages/pdf-renderer`의 `book-pdf`/`bookContext` 확장(WU-10b·WU-11), `apps/dtp/pdf-gen` 데몬, `packages/dtp/*`·`apps/dtp/*`, `pnpm-workspace.yaml`의 `apps/dtp/*`·`packages/dtp/*` 글롭.
+
 ---
 
 ## 3. 배경 지식
@@ -54,12 +57,12 @@ publix는 TypeScript(strict) + pnpm workspaces 모노레포로, **브라우저�
 | --- | --- | --- |
 | `packages/layout-element` | 구현 완료(북 확장 예정) | 순수 조판 엔진(Web Components + React 래퍼). 문서·스프레드·페이지·마스터 페이지·문단/문자 스타일·표·이미지·스레딩·목차/색인·CMYK PDF 추출. **DOM/window 참조 금지 원칙**으로 브라우저와 Node.js에서 동일한 mm 좌표를 산출 |
 | `packages/layout-editor` | 구현 완료(북 확장 예정) | 편집기 공유 패키지. `NEWSPAPER_PROFILE` / `DTP_PROFILE` 피처 게이트로 신문/일반 DTP UI를 분기. `EditorResourceRegistry` IoC, 35규칙 Preflight, 백엔드 API 직접 호출 0건 |
-| `packages/dto` | 구현 완료(북 Op 확장) | 제품 무관 중립 DTO — 에이전트(`layout-op`, `session`, `summary`, `apply-result`)와 Zod 스키마 |
+| `packages/dto` | 구현 완료(북 Op 확장, Phase A 중립 DTO 이동 포함) | 제품 무관 중립 DTO — 에이전트(`layout-op`, `session`, `summary`, `apply-result`)와 Zod 스키마 + Phase A에서 이동한 중립 항목(`AGENT_SCOPES`/`AgentScope`, `MCP_LIMIT_*`, 원격 MCP envelope·세션 툴 스키마, `RemoteEditorCatalogEntry`/`toRemoteMcpInputSchema`) |
 | `packages/imaging` | 구현 완료 | 인쇄용 이미지 처리(클리핑 패스, 마스크, CMYK PDF 오퍼레이터) |
 | `packages/ui` | 구현 완료 | shadcn/ui 프리미티브 + 데이터테이블. 모든 UI 컴포넌트의 단일 소스 |
-| `packages/core` | 구현 완료 | 공유 tsconfig, 로거, 에러코드 |
-| `packages/pdf-renderer` | **신규 추출(D7)** | `apps/pdf-gen`에서 도메인 무관 PDF 렌더링 코어(`extractPostData`, `renderPdf`, `mergePdfs`, `xref-tokenizer`, `print-marks`, `book-pdf`) + `PdfResourceProvider`/`BookDataSourceAdapter` IoC 추출 |
-| `packages/layout-session` | **신규 추출(D6)** | `apps/cts/api`의 실시간 편집 WS(`/ws/layout`, `LayoutSessionHub`) 및 MCP(`/mcp/layout`, OAuth 2.1 + 툴 핸들러) 코어 추출 |
+| `packages/core` | 구현 완료(Phase A 공용 유틸 포함) | 공유 tsconfig, 로거, 에러코드 + Phase A에서 공용화한 `HttpError`, `readIntEnv`, `createTokenBucket` |
+| `packages/pdf-renderer` | **✅ 추출 완료 (2026-12-17, D7)** | `apps/pdf-gen`에서 도메인 무관 PDF 렌더링 코어(`extractPostData`, `renderPdf`, `mergePdfs`, `xref-tokenizer`, `print-marks`, `overlay-image`, `image-to-pdf-snippet`, `inline-images`, `generate-document-pdf`) + `PdfResourceProvider`/`BookDataSourceAdapter` IoC 추출. **`book-pdf`는 WU-11 범위(미구현)** |
+| `packages/layout-session` | **✅ 추출 완료 (2026-12-17, D6)** | `apps/cts/api`의 실시간 편집 WS(`/ws/layout`, `LayoutSessionHub`) 및 MCP(`/mcp/layout`, OAuth 2.1 + 툴 핸들러) 코어 추출 완료. CTS는 인증·권한·문서 로더 어댑터를 주입(무회귀 검증 + e2e 49/49 통과) |
 
 ### 3.2 신문 CTS 도메인과 도서/잡지 DTP 도메인은 어떻게 다른가
 
@@ -136,8 +139,12 @@ CompanyInfo (업체 = 멀티테넌트 루트)
 * **조판 엔진(`layout-element`):** 문서·스프레드·페이지·마스터 페이지·문단/문자 스타일·표(다중 면 분할)·이미지(크롭/반전/회전)·텍스트 스레딩·목차/색인/상호참조(단일 문서)·명명 목록·정렬/분배·눈금자/가이드/스냅·CMYK PDF(재단선/도련선, MediaBox/BleedBox/TrimBox)까지 구축 완료. 잔여 갭은 [DTP_INDESIGN_GAP_ANALYSIS.md](./DTP_INDESIGN_GAP_ANALYSIS.md).
 * **편집기(`layout-editor`):** 규격/마스터/페이지 편집 UI, 명명 스타일·CMYK 스와치 관리, 35규칙 Preflight를 갖추었고 `DTP_PROFILE` 피처 게이트로 일반 DTP UI 전환이 가능하다.
 * **북은 미구현:** 다문서 묶음은 구현 전이며, [BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md)(WU-01\~22)에 DTP 타깃 + 저장소 중립 어댑터 명세가 완성되어 있다.
-* **PDF 생성기(`apps/pdf-gen`):** 현재 `@publix/cts-db`와 `@publix/cts-storage`에 직접 결합되어 있어 DTP에서 그대로 재사용할 수 없다 → D7에 따라 `apps/cts/pdf-gen` 이동 + `packages/pdf-renderer` 추출 + `apps/dtp/pdf-gen` 데몬 신설로 해소한다.
-* **웹DTP 서버·프론트(`packages/dtp/*`, `apps/dtp/*`):** 신규 구축 대상.
+* **✅ 선과제 완료 (2026-12-17, Phase A):**
+  * **✅ `apps/pdf-gen` → `apps/cts/pdf-gen` 이동 완료** (`@publix/cts-pdf-gen`). CTS 전용 코드는 `CtsPdfResourceProvider`로 `@publix/cts-db`/`@publix/cts-storage` 리소스를 주입해 `@publix/pdf-renderer`를 호출한다. CTS 테스트 9/9 통과.
+  * **✅ `packages/pdf-renderer` 추출 완료** (`@publix/pdf-renderer`). 도메인 무관 PDF 코어 + `PdfResourceProvider`/`BookDataSourceAdapter` IoC. CTS·DTP DB/스토리지 import 0건. **`book-pdf`와 `bookContext` 확장은 WU-10b·WU-11로 후속(미구현)**.
+  * **✅ `packages/layout-session` 추출 완료** (`@publix/layout-session`). WS hub/gateway + MCP 코어(세션 툴/카탈로그 어댑터/프롬프트/리소스) + OAuth 2.1 코어(`OAuthStore`/`OAuthQuotaPort`/`SessionProbe`/`OAuthAuditPort` 포트 주입). CTS API 무회귀 + MCP e2e 49/49 통과.
+* **PDF 생성기 — 남은 작업:** `apps/dtp/pdf-gen` 데몬(`@publix/dtp-pdf-gen`)과 `packages/pdf-renderer`의 `book-pdf`/`bookContext` 확장(WU-10b·WU-11)은 아직 미구축이다.
+* **웹DTP 서버·프론트(`packages/dtp/*`, `apps/dtp/*`):** 신규 구축 대상(미착수).
 
 ---
 
@@ -707,9 +714,9 @@ model AssetVersion {
 | `packages/dto` | `@publix/dto` | **재사용 + 확장** | 제품 무관 중립 DTO(에이전트 `layout-op` + 북 Op 스키마 추가) |
 | `packages/layout-element` | `layout-element` | **재사용 + 확장** | 순수 조판 엔진(북 확장 WU-01\~09) |
 | `packages/layout-editor` | `@publix/layout-editor` | **재사용 + 확장** | 공유 편집기(`DTP_PROFILE` + 북 UI WU-12\~16) |
-| **`packages/pdf-renderer`** | **`@publix/pdf-renderer`** | **신규 추출 (D7)** | `apps/pdf-gen`에서 도메인 무관 PDF 코어(`extractPostData`, `renderPdf`, `mergePdfs`, `xref-tokenizer`, `print-marks`, `book-pdf`) + `PdfResourceProvider`/`BookDataSourceAdapter` IoC 추출 |
-| **`packages/layout-session`** | **`@publix/layout-session`** | **신규 추출 (D6)** | `apps/cts/api`에서 실시간 WS(`/ws/layout`, `LayoutSessionHub`) 및 MCP(`/mcp/layout`, OAuth 2.1 + 툴 핸들러) 코어 추출. CTS/DTP API가 각각 인증·권한·문서 로더 어댑터 주입 |
-| **`apps/cts/pdf-gen`** | `@publix/cts-pdf-gen` | **이동 (D7)** | 기존 `apps/pdf-gen` 이동. `@publix/pdf-renderer` + `@publix/cts-db` + `@publix/cts-storage` 조합(CTS 100% 무회귀) |
+| **`packages/pdf-renderer`** | **`@publix/pdf-renderer`** | **✅ 추출 완료 (D7, 2026-12-17)** | `apps/pdf-gen`에서 도메인 무관 PDF 코어(`extractPostData`, `renderPdf`, `mergePdfs`, `xref-tokenizer`, `print-marks`, `overlay-image`, `image-to-pdf-snippet`, `inline-images`, `generate-document-pdf`) + `PdfResourceProvider`/`BookDataSourceAdapter` IoC 추출 완료. **`book-pdf`는 WU-11 범위(미구현)** |
+| **`packages/layout-session`** | **`@publix/layout-session`** | **✅ 추출 완료 (D6, 2026-12-17)** | `apps/cts/api`에서 실시간 WS(`/ws/layout`, `LayoutSessionHub`) 및 MCP(`/mcp/layout`, OAuth 2.1 + 툴 핸들러) 코어 추출 완료. CTS/DTP API가 각각 인증·권한·문서 로더 어댑터 주입(CTS 어댑터 구현·무회귀 완료, DTP 어댑터는 Phase C) |
+| **`apps/cts/pdf-gen`** | `@publix/cts-pdf-gen` | **✅ 이동 완료 (D7, 2026-12-17)** | 기존 `apps/pdf-gen` 이동 완료. `@publix/pdf-renderer` + `@publix/cts-db` + `@publix/cts-storage` 조합(CTS 테스트 9/9 무회귀) |
 | **`apps/dtp/pdf-gen`** | **`@publix/dtp-pdf-gen`** | **신규 구축 (D7)** | **DTP 전용 서버 출력 데몬.** DB `OutputJob` 큐 폴링 → `@publix/pdf-renderer`(`DbBookDataSourceAdapter` + `resolveEffectiveResources`) 실행 → `@publix/dtp-storage` 저장 → DB 피드백 |
 | `packages/dtp/db` | `@publix/dtp-db` | **신규 구축** | DTP Prisma 스키마(§6\~§8) + `resolveEffectiveResources` 단일 리소스 해석 함수 |
 | `packages/dtp/dto` | `@publix/dtp-dto` | **신규 구축** | DTP 전용 Zod 요청 스키마 및 응답 타입 |
@@ -740,7 +747,7 @@ apps/
 │   ├── api/
 │   ├── layout/
 │   ├── system/
-│   └── pdf-gen/          # 기존 apps/pdf-gen 이동 (CTS 전용)
+│   └── pdf-gen/          # ✅ 이동 완료: 기존 apps/pdf-gen → apps/cts/pdf-gen (@publix/cts-pdf-gen, CTS 전용)
 └── dtp/
     ├── api/              # Express + Flat Module + @publix/layout-session(WS/MCP)
     ├── layout/           # layout-editor(DTP_PROFILE) + BookHostAdapter(DB/Local)
@@ -752,8 +759,8 @@ packages/
 ├── imaging/
 ├── layout-element/
 ├── layout-editor/
-├── layout-session/       # 신규 추출: WS(/ws/layout) + MCP(/mcp/layout) 코어
-├── pdf-renderer/         # 신규 추출: 도메인 무관 PDF/Book PDF 코어 + IoC 어댑터
+├── layout-session/       # ✅ 추출 완료(2026-12-17): WS(/ws/layout) + MCP(/mcp/layout) 코어 + OAuth 2.1
+├── pdf-renderer/         # ✅ 추출 완료(2026-12-17): 도메인 무관 PDF 코어 + IoC 어댑터 (book-pdf는 WU-11에서 추가)
 ├── ui/
 ├── cts/
 │   ├── db/
@@ -772,7 +779,7 @@ CTS에서 다음 **검증된 패턴**을 DTP에 맞게 계승한다(`packages/ct
 * **Flat Module 아키텍처 (`apps/cts/api/ARCHITECTURE.md` 계승):**
   * **왜 Flat Module인가:** `cts-api`는 초기 DDD 4계층을 시도했으나 도메인 매퍼·포트 보일러플레이트만 과도하게 늘어나 현행 Flat Module 구조(`src/modules/{module}/{module}.{route,controller,service,types}.ts`, `Route → Controller → Service → Prisma + Types`)로 정리되었다. DTP API도 동일한 Flat Module 패턴을 사용해 일관성과 생산성을 유지한다. (과거 `AGENTS.md`의 DDD 언급은 폐기됨)
 * **Company Isolation + 권한/상태 가드:** 모든 쿼리에 `companyUid` 격리(`requireCompanyScope`) + 단건/하위 리소스 소유권 및 `RoleAssignment` 5단계 평가 + `EditionStatus` 검증(`assertEditionPermission`, `assertBookPermission`).
-* **실시간 WS & MCP 공유 (`@publix/layout-session`):** CTS API의 `/ws/layout`(`LayoutSessionHub`)과 `/mcp/layout`(OAuth 2.1 Bearer + MCP 툴)을 공유 패키지로 추출해, DTP API는 DTP용 인증·권한·문서 로더 어댑터만 주입해 동일한 실시간 협업 및 AI 에이전트 조판 기능을 제공한다.
+* **실시간 WS & MCP 공유 (`@publix/layout-session`):** ✅ **추출 완료(2026-12-17)** — CTS API의 `/ws/layout`(`LayoutSessionHub`)과 `/mcp/layout`(OAuth 2.1 Bearer + MCP 툴)을 공유 패키지로 추출했다. CTS API는 인증·권한·문서 로더 어댑터(`ctsLayoutSessionPorts`/`ctsOAuthStore`/`ctsOAuthQuota`/`ctsMcpServerConfig`)를 주입해 무회귀 동작한다. DTP API는 DTP용 어댑터만 주입하면 동일한 실시간 협업 및 AI 에이전트 조판 기능을 제공한다(Phase C에서 구현).
 * **인증·세션:** JWT + refresh token 회전(`UserToken`), OAuth 2.1(`OAuthClient`/`AgentGrant`) 패턴 계승.
 * **감사 로그:** `Log` 모델(주체·대상·모듈·액션·before/after 스냅샷) + 컨트롤러 `logService` 기록.
 * **프록시/원본 분리:** CTS 이미지 파이프라인의 웹 프록시 + 인쇄용 원본 분리 패턴 계승.
@@ -810,10 +817,11 @@ CTS에서 다음 **검증된 패턴**을 DTP에 맞게 계승한다(`packages/ct
 
 ### 11.2 권장 구현 순서 (로드맵)
 
-1. **Phase A — 공유 인프라 추출 (D6·D7 선행):**
-   * `pnpm-workspace.yaml`에 `apps/dtp/*`, `packages/dtp/*` 추가.
-   * `apps/pdf-gen` → `apps/cts/pdf-gen` 이동 및 **`packages/pdf-renderer`** 추출(`BOOK_EXTENSION` WU-10a, `apps/cts/pdf-gen` 무회귀 검증).
-   * `apps/cts/api`의 WS/MCP 코어를 \*\*`packages/layout-session`\*\*으로 추출하고 `apps/cts/api` 무회귀 검증.
+1. **Phase A — 공유 인프라 추출 (D6·D7 선행) — ✅ 2026-12-17 완료(아래 1개 항목 제외):**
+   * ☐ `pnpm-workspace.yaml`에 `apps/dtp/*`, `packages/dtp/*` 추가 — **미완(의도적 보류)**: 현 `apps/cts/*`·`packages/*` 글롭이 `apps/cts/pdf-gen`·`packages/pdf-renderer`·`packages/layout-session`을 이미 포괄한다. DTP 디렉터리 생성 시(Phase B/C) 추가한다.
+   * ✅ `apps/pdf-gen` → `apps/cts/pdf-gen` 이동 및 **`packages/pdf-renderer`** 추출(`BOOK_EXTENSION` WU-10a, `apps/cts/pdf-gen` 테스트 9/9 무회귀). **`book-pdf`/`bookContext`(WU-10b·11)는 후속.**
+   * ✅ `apps/cts/api`의 WS/MCP/OAuth 코어를 **`packages/layout-session`**으로 추출하고 `apps/cts/api` 무회귀 검증(타입체크 ✅, 단위 테스트 통과, MCP e2e 49/49 통과; `packages/layout-session` 테스트 88/88).
+   * 참고(Phase A에서 함께 정리): `HttpError`·`readIntEnv`·`createTokenBucket` → `@publix/core`, 중립 세션/OAuth DTO → `@publix/dto`.
 2. **Phase B — DTP 데이터·스토리지·DTO 기반 구축:**
    * `packages/dtp/db` Prisma 스키마 작성(§6\~§8 전체 + XOR CHECK 마이그레이션 + `resolveEffectiveResources` + `db-schema.md`).
    * `packages/dtp/storage`(프록시/원본·문서·북 PDF 경로 빌더) 및 `packages/dtp/dto` 스캐폴딩.

@@ -1,15 +1,13 @@
 import { z } from "zod";
 import {
   EDITOR_TOOL_SPECS,
-  isWriteEditorToolSpec,
-  type EditorToolSpec,
+  toRemoteMcpInputSchema,
+  type RemoteEditorCatalogEntry,
   type ToolAnnotationSpec,
 } from "@publix/dto";
 import {
   ContentArticlesParamsSchema,
   ContentImagesParamsSchema,
-  RemoteReadEnvelopeSchema,
-  RemoteWriteEnvelopeSchema,
   WebMcpMediaCodeListSchema,
   WebMcpPlaceGunPlaceSchema,
   layoutContentArticlesSchema,
@@ -29,32 +27,6 @@ import {
  * (code lists, content queries, Place Gun) between `apps/cts/api` and
  * `apps/cts/layout`.
  */
-
-/** Paired catalog entry + composed remote MCP input schema. */
-export type RemoteEditorCatalogEntry = {
-  spec: EditorToolSpec;
-  inputSchema: z.ZodType;
-};
-
-/**
- * Composes a product-neutral `EditorToolSpec` with CTS remote MCP envelopes
- * (`layoutUid`, `sessionKey`, and write preconditions when applicable).
- */
-export const toRemoteMcpInputSchema = (spec: EditorToolSpec): z.ZodType => {
-  const envelope = isWriteEditorToolSpec(spec)
-    ? RemoteWriteEnvelopeSchema
-    : RemoteReadEnvelopeSchema;
-  const extended = envelope.extend(spec.paramsSchema.shape);
-  if (spec.validation?.kind === "exactlyOne") {
-    const [first, second] = spec.validation.fields;
-    const message = spec.validation.message;
-    return extended.refine(
-      (value) => (value[first] === undefined) !== (value[second] === undefined),
-      { message },
-    );
-  }
-  return extended;
-};
 
 /** All core editor tools bound with CTS remote MCP schemas. */
 export const CTS_REMOTE_EDITOR_CATALOG: readonly RemoteEditorCatalogEntry[] =

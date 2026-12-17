@@ -1,7 +1,7 @@
 import type { Request } from "express";
 import type { AuthUserEntity } from "@/modules/auth/auth.types";
 import type { CompanyInfo } from "@publix/cts-db";
-import { HttpError } from "./http-error";
+import { HttpError } from "@publix/core";
 import { AUTH_CODES } from "@/modules/auth/auth-codes";
 
 type MediaInfoWithCompany = import("@publix/cts-db").MediaInfo & {

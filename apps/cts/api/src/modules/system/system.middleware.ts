@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { prisma } from "@publix/cts-db";
 import { companyScopeParamSchema, mediaScopeParamSchema } from "@publix/cts-dto";
-import { HttpError } from "@/lib/http-error";
+import { HttpError } from "@publix/core";
 
 /**
  * Validate that the companyUid in route params exists in the database.

@@ -40,7 +40,7 @@ vi.mock("@/modules/admin/section/section.service", () => ({
 }));
 
 const { registerResourceReadTools } = await import("./tools/resource-read.tools");
-type McpToolContext = import("./tool-utils").McpToolContext;
+type McpToolContext = import("@publix/layout-session").McpToolContext;
 type ToolHandler = (input: Record<string, unknown>) => Promise<unknown>;
 type ToolResult = { isError?: boolean; content?: { text?: string }[] };
 

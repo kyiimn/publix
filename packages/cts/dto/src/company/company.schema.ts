@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MCP_LIMIT_DISABLED, MCP_LIMIT_UNLIMITED } from "./company.enum.js";
+import { MCP_LIMIT_DISABLED, MCP_LIMIT_UNLIMITED } from "@publix/dto";
 
 // ── Create ────────────────────────────────────────────────────────────
 

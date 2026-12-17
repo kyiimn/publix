@@ -226,7 +226,7 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
     const result = await write("layout.frame.create", {
       parentId: pageId,
       type,
-      rect: { left: 10, top: 10 + offset * 30, width: 40, height: 20 },
+      rect: { left: 330, top: 20 + offset * 30, width: 40, height: 20 },
       position: "absolute",
       ...(content !== undefined && { content }),
     });
@@ -244,10 +244,14 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
     accessToken = await login(cfg.apiUrl, cfg.loginId, cfg.password);
     await releaseLayoutLock(cfg.apiUrl, accessToken, cfg.layoutUid);
 
-    const consent = await connectMcpViaConsent(browser, cfg.apiUrl, {
-      loginId: cfg.loginId,
-      password: cfg.password,
-    });
+    // Reuse the human session acquired above — a second login would invalidate it
+    // under the single-session policy.
+    const consent = await connectMcpViaConsent(
+      browser,
+      cfg.apiUrl,
+      { loginId: cfg.loginId, password: cfg.password },
+      { accessToken },
+    );
     mcp = consent.mcp;
     grantUid = consent.grantUid;
 

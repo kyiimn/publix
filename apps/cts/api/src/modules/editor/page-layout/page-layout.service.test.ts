@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { CreateNewPageLayoutRequest } from "@publix/cts-dto";
-import { HttpError } from "@/lib/http-error";
+import { HttpError } from "@publix/core";
 
 const mocks = vi.hoisted(() => ({
   publishFindFirst: vi.fn(),

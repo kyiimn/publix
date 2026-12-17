@@ -21,7 +21,7 @@ vi.mock("@publix/cts-db", () => ({
   prisma: { userInfo: { findMany: mocks.userFindMany } },
 }));
 
-vi.mock("./token.service", () => ({ revokeGrant: mocks.revokeGrant }));
+vi.mock("@publix/layout-session", () => ({ revokeGrant: mocks.revokeGrant }));
 
 vi.mock("@/lib/scope-assertions", () => ({
   getCompanyLimits: mocks.getCompanyLimits,
@@ -129,7 +129,7 @@ describe("AgentGrantService.update", () => {
 
     await service().update("company-1", { uid: "gr_1" }, { isUse: false });
 
-    expect(mocks.revokeGrant).toHaveBeenCalledWith("gr_1", "admin");
+    expect(mocks.revokeGrant).toHaveBeenCalledWith(expect.any(Object), "gr_1", "admin");
   });
 
   it("re-enables via the transaction when under mcpLimit", async () => {
@@ -227,7 +227,7 @@ describe("AgentGrantService.update", () => {
 
     await service().update("company-1", { uid: "gr_1" }, { isUse: false });
 
-    expect(mocks.revokeGrant).toHaveBeenCalledWith("gr_1", "admin");
+    expect(mocks.revokeGrant).toHaveBeenCalledWith(expect.any(Object), "gr_1", "admin");
     expect(mocks.countValidMcpGrants).not.toHaveBeenCalled();
     expect(mocks.txGrantUpdate).not.toHaveBeenCalled();
   });

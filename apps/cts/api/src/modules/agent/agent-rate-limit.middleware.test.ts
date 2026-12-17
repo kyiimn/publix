@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { NextFunction, Request, Response } from "express";
-import { ErrorCode } from "@publix/core";
-import { readIntEnv } from "@/lib/env";
+import { ErrorCode, readIntEnv } from "@publix/core";
 import { agentRateLimit } from "./agent-rate-limit.middleware";
 
 type JsonCall = { status: number; body: unknown };

@@ -1,6 +1,5 @@
 import { prisma } from "@publix/cts-db";
-import { ErrorCode } from "@publix/core";
-import { HttpError } from "@/lib/http-error";
+import { ErrorCode, HttpError } from "@publix/core";
 import type {
   AgentGrantListQuery,
   AgentGrantResponse,
@@ -8,8 +7,9 @@ import type {
   UpdateAgentGrantInput,
 } from "@publix/cts-dto";
 import { countValidMcpGrants, getCompanyLimits, withCompanyQuotaLock } from "@/lib/scope-assertions";
+import { revokeGrant } from "@publix/layout-session";
+import { ctsOAuthStore } from "./cts-oauth-store";
 import { oauthDb } from "./db";
-import { revokeGrant } from "./token.service";
 
 /** Revocation reasons recorded on a grant. */
 export type GrantRevocationReason = "user" | "admin";
@@ -133,7 +133,7 @@ export class AgentGrantService {
     }
 
     if (dto.isUse === false) {
-      await revokeGrant(param.uid, "admin");
+      await revokeGrant(ctsOAuthStore, param.uid, "admin");
     }
 
     const [response] = await this.buildResponses([row]);
@@ -165,7 +165,7 @@ export class AgentGrantService {
     scopeUserUid?: string,
   ): Promise<void> => {
     await this.requireGrant(companyUid, param.uid, scopeUserUid);
-    await revokeGrant(param.uid, reason);
+    await revokeGrant(ctsOAuthStore, param.uid, reason);
   };
 
   /**

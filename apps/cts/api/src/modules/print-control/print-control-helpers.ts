@@ -1,5 +1,5 @@
 import { prisma } from "@publix/cts-db";
-import { HttpError } from "@/lib/http-error";
+import { HttpError } from "@publix/core";
 import { assertEditionOwnership } from "@/lib/scope-assertions";
 
 type LayoutRow = {
