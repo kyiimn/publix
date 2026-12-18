@@ -53,6 +53,7 @@ Phase C (API & 데몬)  ← Phase B 전체 선행
   WU-C01 API 스캐폴딩+bigint-json 인프라
   WU-C02 공통 lib·에러코드 등록
   WU-C03 auth 모듈
+  WU-C04a system: company 부트스트랩 + 기본 계정 (IP 화이트리스트)
   WU-C04 admin: company/dept/user
   WU-C05 admin: role-assignment
   WU-C06 admin: resource(font/color/unit/output-preset)
@@ -75,7 +76,7 @@ Phase D (호스트 & BOOK_EXTENSION)  ← Phase C 선행
   WU-D07 BOOK WU-22 (ApiBookAdapter/LocalFileBookAdapter)
   WU-D08 BOOK WU-19 사전충족 확인 + WU-18 통합 검증
 Phase E  ← Phase D 선행
-  WU-E01 apps/dtp/system (선택)
+  WU-E01 apps/dtp/system (필수 — 부트스트랩 진입점)
   WU-E02 전체 통합 검증(화면↔PDF 동일성 E2E 포함)
 ```
 
@@ -280,7 +281,7 @@ cors({ credentials: true, origin: true })
 → (DTP: bigintJsonMiddleware 가 JSON 파서를 대체 — 상기 참조)
 → requestIdMiddleware
 → TRUST_PROXY 처리
-→ 라우트 마운트: /auth → /admin(권한) → 콘텐츠 라우트들 → /storage(에셋 스트림) →
+→ 라우트 마운트: /auth → /system(IP 화이트리스트, 업체 스코프 밖) → /admin(권한) → 콘텐츠 라우트들 → /storage(에셋 스트림) →
    OAuth( /authorize/confirm → /register → /token → /revoke → createAuthorizationServerRouter() ) →
    /agent/grants → /mcp/layout → /ping
 → 404 핸들러 → 에러 핸들러(ZodError→422 VALIDATION_ERROR, HttpError→status+code, 기타→500)
@@ -315,7 +316,7 @@ apps/dtp/
 ├── api/       # ⬜ Phase C 미착수 — Express 5 Flat Module + WS/MCP/OAuth 마운트
 ├── pdf-gen/   # ⬜ Phase C 미착수 — OutputJob 폴링 출력 데몬
 ├── layout/    # ⬜ Phase D 미착수 — 편집기 호스트(DTP_PROFILE)
-└── system/    # ⬜ Phase E 미착수(선택) — 관리 콘솔
+└── system/    # ⬜ Phase E 미착수(필수) — 관리 콘솔(company·기본 계정 부트스트랩 진입점)
 ```
 
 ### 3.3 핵심 도메인 규칙 인덱스 (구현 중 수시 대조 — 전문은 설계 문서 해당 절)
@@ -1871,6 +1872,44 @@ apps/dtp/
 
 ---
 
+## WU-C04a: system 모듈 — company 부트스트랩 + 기본 계정 (IP 화이트리스트)
+
+- **목표:** 업체 스코프 **밖**에서 첫 `Company`와 기본 계정(`OWNER`)을 만드는 **부트스트랩 진입점**이 마련된다. DTP의 `/admin`·콘텐츠 API는 전부 `authenticate` + `requireCompanyScope`(이미 업체 내부 인증)를 전제하므로, 이 모듈이 없으면 최초 company·사용자를 만들 수 없다(닭-달걀). CTS와 동일하게 IP 화이트리스트로 보호하며 JWT를 거치지 않는다.
+- **선순 조건:** WU-C02(공통 lib·로그·에러코드), WU-B11(DTO). (auth C03 미의존 — `/system`은 JWT 없음)
+- **원천 패턴:** `apps/cts/api/src/modules/system/{system.route.ts, system.middleware.ts, company/*, dept/*, user/*}` + `apps/cts/api/src/middlewares/ip-filter.middleware.ts` + `apps/cts/api/src/app.ts`(`ADMIN_ALLOWED_IPS` + `app.use("/system", allowIP(...), systemRouter)`).
+- **대상 파일:**
+  - `[MODIFY]` `packages/dtp/dto/src/company/company.schema.ts` — `createCompanySchema { name, maxTitles?, maxUsers?, storageBytes?(z.bigint()), maxConcurrentOutputs?, mcpLimit? }`(Company+CompanyLimit 동시 생성; 생략 시 모델 기본값)
+  - `[MODIFY]` `packages/dtp/dto/src/index.ts` — `createCompanySchema` 재수출
+  - `[CREATE]` `apps/dtp/api/src/modules/system/system.route.ts` — company·dept·user 서브라우터 묶음
+  - `[CREATE]` `apps/dtp/api/src/modules/system/system.middleware.ts` — `validateSystemCompanyScope`(URL param `companyUid` → 존재 확인 → `req.scopeCompany`)
+  - `[CREATE]` `apps/dtp/api/src/modules/system/company/company.{route,controller,service}.ts` — `GET/POST /system/companies` + `GET/PATCH/DELETE /system/companies/:uid`
+  - `[CREATE]` `apps/dtp/api/src/modules/system/user/user.{route,controller,service}.ts` — `GET/POST /system/companies/:companyUid/users` + `GET/PATCH/DELETE .../:uid`(기본 계정 생성 — `companyRole`)
+  - `[CREATE]` `apps/dtp/api/src/modules/system/dept/dept.{route,controller,service}.ts` — `GET/POST /system/companies/:companyUid/depts` + `PATCH/DELETE .../:uid`
+  - `[MODIFY]` `apps/dtp/api/src/app.ts` — `ADMIN_ALLOWED_IPS` 상수 + `app.use("/system", allowIP(ADMIN_ALLOWED_IPS), systemRouter)`(`/auth` 다음, `/admin` 이전)
+  - `[MODIFY]` `apps/dtp/api/.env.example` — `ADMIN_ALLOWED_IPS="127.0.0.1,::1"`
+  - `[CREATE]` `apps/dtp/api/src/modules/system/company/company.service.test.ts`
+- **구현 명세:**
+  1. IP 화이트리스트: `@publix/core`의 `allowIP`(기등록 `ErrorCode.IP_NOT_DETECTED`/`IP_NOT_ALLOWED`)를 그대로 계승. `/system`은 `authenticate` 미장착(업체 스코프 밖, JWT 없음).
+  2. `POST /system/companies` — `prisma.$transaction`: `Company` 생성 + `CompanyLimit` 생성(생략 필드는 WU-B02 기본값). **기본 계정은 별도 `POST /system/companies/:companyUid/users`로 생성**(CTS 2단계와 동일).
+  3. `POST /system/companies/:companyUid/users` — DTP `createUserSchema`(WU-B11) 재사용(`companyUid`는 URL param): bcrypt(`PASSWORD_HASH_SALT`) 해시 → `User` 생성. **이 계정(`companyRole: OWNER`)이 최초 로그인 진입점**(`/auth/login` → `/admin` → `layout`).
+  4. dept·user CRUD는 CTS `SystemUserController`·`SystemDeptController` 원형(URL param `companyUid` + `validateSystemCompanyScope`; JWT의 companyUid를 쓰지 않음).
+  5. 감사: `logService.log(extractSystemActor(...))` — `LogModule.ADMIN`, `entityType` `Company`/`User`/`Dept`.
+- **필수 테스트 (`company.service.test.ts`, DB):**
+  1. `POST /system/companies` → `Company` + `CompanyLimit`(기본 한도) 생성.
+  2. `POST /system/companies/:companyUid/users`(OWNER) → 생성 계정으로 bcrypt 검증 성공(로그인 가능 전제).
+  3. `allowIP` 단위: 비허용 IP → 403 `IP_NOT_ALLOWED`.
+- **검증 명령:**
+
+  ```bash
+  pnpm --filter @publix/dtp-dto exec tsc --noEmit && pnpm --filter @publix/dtp-dto exec vitest run
+  pnpm --filter @publix/dtp-api exec tsc --noEmit
+  pnpm --filter @publix/dtp-api exec vitest run src/modules/system/
+  ```
+
+- **완료 기준:** [ ] 테스트 GREEN [ ] `/system`이 `authenticate`를 거치지 않음(업체 스코프 밖) [ ] 부록 B `/system` 엔드포인트와 일치
+
+---
+
 ## WU-C04: admin 모듈 ① — company·dept·user
 
 - **목표:** 테넌트 관리(회사 설정·한도·부서·사용자)가 `requireDtpAdmin` 하에 동작한다.
@@ -2486,23 +2525,26 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
 
 # Phase E — 관리 UI & 통합 검증
 
-## WU-E01: `@publix/dtp-system` 관리 콘솔 (선택)
+## WU-E01: `@publix/dtp-system` 관리 콘솔 (필수 — 부트스트랩 진입점)
 
-- **목표:** 필요 시 테넌트·조직·권한·자원·출력 작업 관리 UI가 제공된다. **트리거:** 사용자가 관리 콘솔 요청 시에만 착수(설계 §11.2 Phase E "필요시").
-- **선순 조건:** Phase C.
-- **원천 패턴:** `apps/cts/system/{ARCHITECTURE.md, package.json, src/...}`(관리 콘솔 앱 구조·3-file 페이지 분할).
+- **목표:** 시스템 관리자가 업체 스코프 **밖**에서 company를 생성하고 기본 계정을 만드는 관리 콘솔이 제공된다. **`/admin`은 이미 업체 내부 사용자만 접근할 수 있으므로, 이 콘솔(과 WU-C04a의 `/system` API)이 DTP의 유일한 부트스트랩 진입점이다.** (설계 §11.2 "필요시"에서 본 계획이 필수로 승격.)
+- **선순 조건:** WU-C04a(`/system` API), Phase C.
+- **원천 패턴:** `apps/cts/system/{ARCHITECTURE.md, package.json, src/...}`(관리 콘솔 앱 구조·3-file 페이지 분할) + `apps/cts/system/src/routes/{company,user,dept}/*` + `apps/cts/system/src/components/{company,user,dept}/*`.
 - **구현 명세:**
-  1. `apps/dtp/system` — CTS system 원형의 앱 구조(TanStack Router + `@publix/ui` + `src/index.css` 2줄). **CTS와 달리 IP 화이트리스트 `/system` API 모듈은 사용하지 않는다** — DTP 관리는 Phase C의 JWT 기반 `/admin` 엔드포인트를 그대로 소비한다(업체 스코프 관리).
-  2. 페이지(3-file 분할 — `RULES.md`와 CTS 관례): 회사/한도·부서·사용자·역할 부여(`RoleAssignment` 관리 — `ALLOW/DENY`·주체·스코프 시각화)·자원(폰트/색상/단위/출력 프리셋)·출력 작업 모니터(진행률·상태 필터·다운로드).
-  3. `OutputJob.bytes` 표기는 `bigintFetch` 결과(`bigint`)를 문자열 포맷 — `Number()` 캐스팅 금지.
-- **완료 기준:** [ ] 타입체크 GREEN + 각 페이지 수동 동작 확인 기록
+  1. `apps/dtp/system` — CTS system 원형의 앱 구조(TanStack Router + `@publix/ui` + `src/index.css` 2줄). **CTS와 동일하게 업체 스코프 밖(IP 화이트리스트) `/system` API 모듈을 소비한다** — JWT 기반 `/admin`이 아니라(부트스트랩은 `/admin` 인증을 전제할 수 없음).
+  2. 페이지(3-file 분할 — `RULES.md`와 CTS 관례):
+     - **회사 목록/생성**(`createCompanySchema` — name + 한도) — 생성 후 즉시 기본 계정 생성으로 안내.
+     - **회사별 사용자**(기본 계정 생성 — `loginId`/`password`/`name`/`companyRole`(OWNER/ADMIN/MEMBER)/부서).
+     - **회사별 부서** CRUD.
+  3. (선택 확장 — 부트스트랩 범위 외) 역할 부여·자원(폰트/색상/단위/출력 프리셋)·출력 작업 모니터 페이지는 JWT 기반 `/admin` 소비 페이지로 병행 제공 가능. 존재 시 `OutputJob.bytes` 표기는 `bigintFetch` 결과(`bigint`)를 문자열 포맷 — `Number()` 캐스팅 금지.
+- **완료 기준:** [ ] 타입체크 GREEN [ ] company 생성 → 기본 계정 생성 → `/auth/login` → `layout` 접근의 부트스트랩 경로 수동 동작 확인 기록
 
 ---
 
 ## WU-E02: 전체 통합 검증 — 화면↔PDF 동일성·저장소 중립·MCP E2E
 
 - **목표:** 웹DTP 전 스택이 설계의 기대 동작(§6~§8 "기대 동작" 전부)을 만족함을 검증한다.
-- **선순 조건:** Phase D 전체(+선택 WU-E01).
+- **선순 조건:** Phase D 전체(+필수 WU-E01).
 - **대상 파일:**
   - `[CREATE]` `e2e/dtp/`(또는 루트 `e2e/` 설정에 DTP 프로젝트 추가 — CTS `e2e/` 구조 확인 후 계승. **루트 설정 변경은 순수 추가만 허용** — CTS 프로젝트 정의·시나리오 무변경; 순수 추가가 불가능한 구조면 `e2e/dtp/playwright.config.ts`를 별도로 만든다) — Playwright 설정·시나리오
   - `[MODIFY]` 필요 시 시드 스크립트(`apps/dtp/api/src/scripts/` — 관리자·제목·발행단위·문서·북 시드)
@@ -2634,6 +2676,17 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
 | `POST /books/:uid/batch-update` | 문서 배치 원자 저장(잠금 위반 시 전체 롤백 `BOOK_BATCH_CONFLICT`) |
 | `POST /books/:uid/export-pdf` | `OutputJob(BOOK)` 생성 → **202** |
 
+### `/system` (IP 화이트리스트 `ADMIN_ALLOWED_IPS` — 업체 스코프 밖, JWT 없음 — WU-C04a)
+
+| 메서드/경로 | 성공 | 주요 오류 |
+| --- | --- | --- |
+| `GET/POST /system/companies` | 200/201 | 403 `IP_NOT_ALLOWED` |
+| `GET/PATCH/DELETE /system/companies/:uid` | 200/204 | 404 `NOT_FOUND` |
+| `GET/POST /system/companies/:companyUid/depts` | 200/201 | 404/422 `DUPLICATE` |
+| `PATCH/DELETE /system/companies/:companyUid/depts/:uid` | 200/204 | 409 `ENTITY_IN_USE` |
+| `GET/POST /system/companies/:companyUid/users` | 200/201 | 422 `USER_LIMIT_EXCEEDED` |
+| `PATCH/DELETE /system/companies/:companyUid/users/:uid` | 200/204 | 404 `NOT_FOUND` |
+
 ### 시스템 레벨
 
 | 경로 | 요약 |
@@ -2652,7 +2705,7 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
 | | `JWT_ACCESS_SECRET`·`JWT_REFRESH_SECRET`·`JWT_ACCESS_EXPIRE`(3600)·`JWT_REFRESH_EXPIRE`(1209600)·`PASSWORD_HASH_SALT` | 인증 |
 | | `OAUTH_ISSUER`·`MCP_RESOURCE_URL`(빈 값 → `${OAUTH_ISSUER}/mcp/layout`)·`OAUTH_ACCESS_EXPIRE_SEC`(900)·`OAUTH_REFRESH_EXPIRE_SEC`(1209600)·`OAUTH_CONSENT_HMAC_SECRET`·`OAUTH_MAX_CLIENTS`(200)·`OAUTH_DCR_IP_PER_HOUR`(10) | OAuth 2.1 / MCP |
 | | `PREAUTH_RATE_LIMIT_BURST`·`PREAUTH_RATE_LIMIT_PER_MIN`(300)·`AGENT_RATE_LIMIT_BURST`·`AGENT_RATE_LIMIT_PER_MIN`(60) | 레이트리밋 |
-| | `TRUST_PROXY`·`STORAGE_BASE_DIR`(권장 `./storage-dtp`)·`PUBLIX_TEMP_DIR` | 인프라 |
+| | `TRUST_PROXY`·`STORAGE_BASE_DIR`(권장 `./storage-dtp`)·`PUBLIX_TEMP_DIR`·`ADMIN_ALLOWED_IPS`(`127.0.0.1,::1`) | 인프라(ADMIN_ALLOWED_IPS = `/system` IP 화이트리스트) |
 | `apps/dtp/pdf-gen` | `DTP_DATABASE_URL`·`STORAGE_BASE_DIR`·`PUBLIX_TEMP_DIR` | 데몬 인프라 |
 | | `DTP_PDFGEN_WORKER_ID`(dtp-pdf-gen-1)·`DTP_PDFGEN_POLL_INTERVAL_MS`(2000)·`DTP_PDFGEN_HEARTBEAT_INTERVAL_MS`(30000)·`DTP_PDFGEN_REAPER_INTERVAL_MS`(60000)·`DTP_PDFGEN_REAPER_THRESHOLD_MS`(300000) | 데몬 튜닝 |
 | `apps/dtp/layout`·`apps/dtp/system` | `VITE_API_ORIGIN`(`http://localhost:3100`) | API origin |
@@ -2702,7 +2755,6 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
 | 광고 도메인(광고 지역·규격·지면) | 설계 §3.2 — DTP 도메인 외 |
 | 스토리지 고아 파일 GC(수집·압축) | 본 문서 §WU-C09 각주 — 무해, 후속 |
 | 자산 소프트 삭제·휴지통 | 설계 §8 미기술 — 하드 삭제만 |
-| IP 화이트리스트 `/system` API 모듈(CTS 전용 패턴) | 루트 `apps/cts/api/AGENTS.md` — DTP는 JWT `/admin`만 |
 | `packages/cts/*`·`apps/cts/*` 재사용 import | 설계 D1 — 패턴만 계승, 코드·스키마 직접 재사용 금지 |
 
 ---
