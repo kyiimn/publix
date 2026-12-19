@@ -2410,6 +2410,16 @@ apps/dtp/
 
 Phase C 사후 CTS 제약 정렬(2026-12-19)에서 위 loginId 문제를 해결했다. WU-B02의 원문 schema block은 초기 계획 기록이며 현재 기준은 본 문서의 「2026-12-19 독립 재검증 및 수정 기록」과 `packages/dtp/db/prisma/schema.prisma`다.
 
+### 2026-12-19 2차 CTS 정렬 (재대조 — 동일 기능 구현 이격 수정)
+
+> Phase C 공유 관심사 모듈(auth·system·admin·lib·middleware·oauth·mcp·agent·log)을 CTS와 파일 단위로 재대조했다. 동일 기능인데 다르게 구현·제약된 이격 2건을 CTS 원형으로 정렬했다. 나머지는 도메인 모델 차이(CTS media/멀티롤 ↔ DTP 단일 `companyRole`) 또는 위 검증 기록에 이미 문서화된 의도적 보완(JWT 시크릿 강화·`AuthService` 싱글턴 통합 등)이어서 유지했다.
+
+- **`AuthService.refresh()`의 소모된 토큰 처리**: CTS는 refresh 토큰이 이미 회전(소모)되어 `deleteMany`가 0건일 때, 활성 세션의 access 토큰을 재발급해 반환하는 grace fallback을 갖는다(멀티인스턴스·멀티탭 유지). DTP는 `SESSION_REVOKED`(401)로 거부해 로그아웃시키는 회귀였다. CTS 구조(기존 활성 토큰 `sessionId`로 access 재서명, `refreshToken`은 현재 활성 토큰 반환)를 DTP 모델에 맞게 복원했다. `auth.service.test.ts`의 "재사용 시 SESSION_REVOKED 거부" 테스트를 grace 동작 단언으로 교체했다.
+- **`acquireCompanyQuotaLock` advisory lock 키**: CTS는 `('x' || substr(md5(companyUid), 1, 16))::bit(64)::bigint`(64비트), DTP는 `hashtext(...)`(32비트)로 달랐다. 동일 함수명·동일 목적이므로 CTS 64비트 md5 관용구로 일치시켰다(로컬 PostgreSQL에서 동작 확인).
+- **stale generated client 교정**: 스키마는 loginId 전역 유니크 등으로 갱신돼 있었으나 `src/generated/`가 구버전이라 `tsc`가 깨져 있었다. `prisma generate` 재실행으로 정렬(생성 결과는 gitignore됨).
+
+검증: `pnpm --filter @publix/dtp-api exec tsc --noEmit` GREEN, dtp-api 전체 테스트 83/83 GREEN(로컬 DTP DB). CTS 코드 및 `packages/layout-element` 변경 없음.
+
 ---
 
 # Phase D — 편집기 호스트 & BOOK 확장 실행

@@ -79,13 +79,29 @@ export class AuthService {
       if (deleted.count === 0) {
         const existing = await tx.userToken.findFirst({
           where: { userUid, expiresAt: { gt: new Date() } },
-          select: { uid: true },
+          select: { refreshToken: true, sessionId: true },
           orderBy: { createdAt: "desc" },
         });
-        if (existing) {
-          throw new HttpError(401, "Session revoked by a newer login", ErrorCode.SESSION_REVOKED);
+        if (!existing) {
+          throw new HttpError(401, "Invalid or expired refresh token", ErrorCode.TOKEN_EXPIRED);
         }
-        throw new HttpError(401, "Invalid or expired refresh token", ErrorCode.TOKEN_EXPIRED);
+
+        const user = await tx.user.findUnique({
+          where: { uid: userUid },
+          include: USER_INCLUDE,
+        });
+        if (!user) {
+          throw new HttpError(401, "User not found", ErrorCode.USER_NOT_FOUND);
+        }
+        this._assertActive(user);
+
+        const accessToken = await this.signAccess({
+          sub: user.uid,
+          sid: existing.sessionId,
+          companyUid: user.companyUid,
+          companyRole: user.companyRole,
+        });
+        return { accessToken, refreshToken: existing.refreshToken };
       }
 
       const user = await tx.user.findUnique({

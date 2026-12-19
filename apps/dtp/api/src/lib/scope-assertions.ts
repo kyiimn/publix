@@ -44,7 +44,7 @@ export const acquireCompanyQuotaLock = async (
   tx: Prisma.TransactionClient,
   companyUid: string,
 ): Promise<void> => {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${companyUid}::text))`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(('x' || substr(md5(${companyUid}), 1, 16))::bit(64)::bigint)`;
 };
 
 export const withCompanyQuotaLock = async <T>(
