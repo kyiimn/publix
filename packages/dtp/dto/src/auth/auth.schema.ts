@@ -9,6 +9,11 @@ export const loginSchema = z.object({
   password: z.string().min(1),
 });
 
+/** Schema for token refresh requests. */
+export const refreshSchema = z.object({
+  refreshToken: z.string().min(1),
+});
+
 /**
  * Schema for self-service password change requests.
  *
@@ -26,4 +31,5 @@ export const changePasswordSchema = z
   });
 
 export type LoginRequest = z.infer<typeof loginSchema>;
+export type RefreshRequest = z.infer<typeof refreshSchema>;
 export type ChangePasswordRequest = z.infer<typeof changePasswordSchema>;

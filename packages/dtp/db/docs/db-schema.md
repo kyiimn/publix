@@ -89,7 +89,7 @@ dtp_output_job ── dtp_book (nullable) / dtp_document (nullable)
 | 컬럼 | 타입 | 제약 | 설명 |
 |------|------|------|------|
 | uid | varchar(36) | PK, uuid | |
-| name | varchar(200) | | 업체명 |
+| name | varchar(128) | | 업체명 (CTS와 동일한 최대 길이) |
 | created_at / updated_at | timestamp | | |
 
 #### `dtp_company_limit` (CompanyLimit)
@@ -99,7 +99,7 @@ dtp_output_job ── dtp_book (nullable) / dtp_document (nullable)
 | uid | varchar(36) | PK, uuid | |
 | company_uid | varchar(36) | **unique**, FK → dtp_company, Cascade | 1:1 |
 | max_titles | int | default 10 | 최대 제목 수 |
-| max_users | int | default 10 | 최대 사용자 수 |
+| max_users | int | default 0 | 최대 사용자 수 (0 = 무제한, CTS 의미와 동일) |
 | storage_bytes | bigint | default 10000000000 | 저장 쿼터 |
 | max_concurrent_outputs | int | default 1 | 동시 출력 수 |
 | mcp_limit | int | default 0 | -1 = MCP 비활성화 |
@@ -111,11 +111,10 @@ dtp_output_job ── dtp_book (nullable) / dtp_document (nullable)
 |------|------|------|------|
 | uid | varchar(36) | PK, uuid | |
 | company_uid | varchar(36) | FK → dtp_company, Cascade | |
-| name | varchar(100) | | |
+| name | varchar(128) | | CTS와 동일한 최대 길이 |
 | sort | int | default 0 | |
 | created_at / updated_at | timestamp | | |
 
-- **Unique:** `[company_uid, name]`
 - **Index:** `[company_uid]`
 
 #### `dtp_user` (User)
@@ -125,15 +124,14 @@ dtp_output_job ── dtp_book (nullable) / dtp_document (nullable)
 | uid | varchar(36) | PK, uuid | |
 | company_uid | varchar(36) | FK → dtp_company, Cascade | |
 | dept_uid | varchar(36)? | FK → dtp_dept, SetNull | 소속 부서 |
-| login_id | varchar(100) | | 회사 내 로그인 ID |
+| login_id | varchar(128) | **unique** | CTS와 동일하게 전역 유니크 |
 | password | varchar(255) | | bcrypt 해시 |
-| name | varchar(100) | | |
+| name | varchar(128) | | CTS와 동일한 최대 길이 |
 | email | varchar(255)? | nullable | |
 | company_role | enum CompanyRole | default MEMBER | 테넌트 역할 |
 | is_use | boolean | default true | 비활성화 플래그 |
 | created_at / updated_at | timestamp | | |
 
-- **Unique:** `[company_uid, login_id]`
 - **Index:** `[company_uid]`
 
 #### `dtp_user_token` (UserToken)

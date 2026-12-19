@@ -1,0 +1,97 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, describe, expect, it } from "vitest";
+import { prisma } from "@publix/dtp-db";
+import { ErrorCode } from "@publix/core";
+import { createRoleAssignmentSchema } from "@publix/dtp-dto";
+import { RoleAssignmentService } from "./role-assignment.service";
+
+const companyUids: string[] = [];
+const service = new RoleAssignmentService();
+
+const createCompany = async (label: string): Promise<string> => {
+  const company = await prisma.company.create({ data: { name: `${label}-${randomUUID()}` } });
+  companyUids.push(company.uid);
+  return company.uid;
+};
+
+afterAll(async () => {
+  await prisma.company.deleteMany({ where: { uid: { in: companyUids } } });
+});
+
+describe("RoleAssignmentService", () => {
+  it("creates and lists a valid user+title assignment", async () => {
+    const companyUid = await createCompany("ra");
+    const user = await prisma.user.create({
+      data: { companyUid, loginId: `ra-${randomUUID()}`, password: "x", name: "RA User" },
+    });
+    const title = await prisma.title.create({
+      data: { companyUid, name: `RA Title ${randomUUID()}` },
+    });
+
+    const created = await service.create(companyUid, {
+      userUid: user.uid,
+      titleUid: title.uid,
+      role: "EDITOR",
+      effect: "ALLOW",
+    });
+
+    expect(created.userUid).toBe(user.uid);
+    expect(created.titleUid).toBe(title.uid);
+    expect(created.role).toBe("EDITOR");
+
+    const listed = await service.getAll(companyUid, { titleUid: title.uid });
+    expect(listed.items.map((item) => item.uid)).toContain(created.uid);
+    await expect(service.getByUid(companyUid, created.uid)).resolves.toMatchObject({ uid: created.uid });
+  });
+
+  it("rejects another company's titleUid with SCOPE_MISMATCH", async () => {
+    const companyA = await createCompany("ra-a");
+    const companyB = await createCompany("ra-b");
+    const user = await prisma.user.create({
+      data: { companyUid: companyA, loginId: `ra-${randomUUID()}`, password: "x", name: "RA User" },
+    });
+    const titleB = await prisma.title.create({
+      data: { companyUid: companyB, name: `RA Title ${randomUUID()}` },
+    });
+
+    await expect(
+      service.create(companyA, {
+        userUid: user.uid,
+        titleUid: titleB.uid,
+        role: "VIEWER",
+        effect: "ALLOW",
+      }),
+    ).rejects.toMatchObject({ status: 403, code: ErrorCode.SCOPE_MISMATCH });
+  });
+
+  it("rejects DTO XOR violation at schema level with 422 semantics", () => {
+    const userUid = randomUUID();
+    const titleUid = randomUUID();
+    expect(
+      createRoleAssignmentSchema.safeParse({ userUid, deptUid: userUid, titleUid, role: "EDITOR" }).success,
+    ).toBe(false);
+    expect(
+      createRoleAssignmentSchema.safeParse({ titleUid, role: "EDITOR" }).success,
+    ).toBe(false);
+  });
+
+  it("cascades assignment deletion when the target user is deleted", async () => {
+    const companyUid = await createCompany("ra-cascade");
+    const user = await prisma.user.create({
+      data: { companyUid, loginId: `ra-${randomUUID()}`, password: "x", name: "RA Cascade" },
+    });
+    const title = await prisma.title.create({
+      data: { companyUid, name: `RA Title ${randomUUID()}` },
+    });
+    const created = await service.create(companyUid, {
+      userUid: user.uid,
+      titleUid: title.uid,
+      role: "VIEWER",
+      effect: "ALLOW",
+    });
+
+    await prisma.user.delete({ where: { uid: user.uid } });
+
+    expect(await prisma.roleAssignment.findUnique({ where: { uid: created.uid } })).toBeNull();
+  });
+});

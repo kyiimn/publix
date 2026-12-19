@@ -6,7 +6,7 @@
 > **준수 규칙:** 루트 `RULES.md`, `AGENTS.md`, 각 패키지 `RULES.md`/`docs/`
 > **독자:** 웹DTP를 구현하는 그린필드 에이전트. **본 문서의 WU(Work Unit) 하나를 읽으면 참조 파일 목록 + 검증 명령 + 완료 기준까지 모두 주어져 있어, 추가 질문 없이 구현을 착수·완료할 수 있어야 한다.**
 > **범위:** Phase B(데이터·스토리지·DTO) ~ Phase E(관리 UI·통합 검증). Phase A(공유 인프라 추출)는 2026-12-17 완료(§3 참조).
-> **진행 상태 (2026-12-18):** Phase A 완료(2026-12-17) · **Phase B 완료(WU-B00~B15)** — Prisma validate/generate, 타입체크, 지정 테스트 GREEN, `publix_dtp` DB 마이그레이션 2건 적용·`migrate status` drift 없음·XOR CHECK 제약 검증 완료. Phase C~E 미착수.
+> **진행 상태 (2026-12-19):** Phase A 완료(2026-12-17) · **Phase B 완료(WU-B00~B15)** — 초기 Prisma validate/generate, 타입체크, 지정 테스트 GREEN, `publix_dtp` 초기 마이그레이션 2건 적용·당시 `migrate status` drift 없음·XOR CHECK 제약 검증 완료. **Phase C 완료(WU-C01~C17, 독립 재검증 및 수정 포함 — 판정·알려진 제약은 §「Phase C 구현 검증 기록」)**. CTS 제약 정렬 migration 1건은 작성했으나 DB 규칙상 적용 승인 대기. Phase D~E 미착수.
 > **하드 제약:** 웹CTS는 북(book)을 사용하지 않는다 — 본 계획의 어떤 변경도 CTS의 동작·직렬화·렌더 결과·e2e 기준선을 깨뜨려서는 안 된다(§1.6 CTS 무회귀 계약).
 
 ---
@@ -304,7 +304,7 @@ cors({ credentials: true, origin: true })
 | `@publix/core`의 `HttpError`/`readIntEnv`/`createTokenBucket` | ✅ 공용화 완료 | DTP API/데몬에서 직접 import |
 | `packages/dto`의 중립 DTO(`AGENT_SCOPES`, MCP envelope 등) | ✅ 이동 완료 | DTP MCP 카탈로그가 `RemoteEditorCatalogEntry`를 import |
 
-### 3.2 DTP 신규 구축 대상 (Phase B 완료 · Phase C~E 미착수 — 본 문서의 범위)
+### 3.2 DTP 신규 구축 대상 (Phase B·C 완료 · Phase D~E 미착수 — 본 문서의 범위)
 
 ```
 pnpm-workspace.yaml            # ✅ WU-B00 완료: 'apps/dtp/*', 'packages/dtp/*' 글롭 추가
@@ -313,8 +313,8 @@ packages/dtp/
 ├── dto/       # ✅ WU-B10~B14 완료 — Zod 요청/응답 + 권한 평가 순수 함수
 └── storage/   # ✅ WU-B09 완료 — 파일타입 5종 + 경로 빌더 + LocalStorageProvider
 apps/dtp/
-├── api/       # ⬜ Phase C 미착수 — Express 5 Flat Module + WS/MCP/OAuth 마운트
-├── pdf-gen/   # ⬜ Phase C 미착수 — OutputJob 폴링 출력 데몬
+├── api/       # ✅ Phase C 완료 — Express 5 Flat Module + WS/MCP/OAuth 마운트
+├── pdf-gen/   # ✅ Phase C 완료 — OutputJob 폴링 출력 데몬
 ├── layout/    # ⬜ Phase D 미착수 — 편집기 호스트(DTP_PROFILE)
 └── system/    # ⬜ Phase E 미착수(필수) — 관리 콘솔(company·기본 계정 부트스트랩 진입점)
 ```
@@ -552,6 +552,8 @@ apps/dtp/
 - **대상 파일:**
   - `[MODIFY]` `packages/dtp/db/prisma/schema.prisma`
 - **구현 명세:**
+  > 아래 블록은 WU-B02 초기 계획 원문이다. 업체·부서·사용자 공통 제약과 `maxUsers` 기본값은 Phase C 사후 CTS 정렬(2026-12-19)에서 변경했다. 현재 기준은 §「Phase C 구현 검증 기록」과 `packages/dtp/db/prisma/schema.prisma`다.
+
   1. 다음을 정의한다(전체 원문 — 이 블록을 그대로 사용한다):
 
      ```prisma
@@ -1447,6 +1449,8 @@ apps/dtp/
      } satisfies Record<string, FileTypeDef>;
      ```
 
+      > **정정(2026-12-18, Phase C 검증):** 위 `dtp-asset-orig`의 `'.pdf'`는 `ALLOWED_IMAGE_EXTENSIONS`에 이미 포함된 중복 항목(원문 오기)이다. 실제 구현은 `[...ALLOWED_IMAGE_EXTENSIONS, '.png']` — `.pdf`는 그대로 허용되며 `.png` 원본 업로드가 추가로 허용된다. 근거·판정은 §「Phase C 구현 검증 기록」 판단 유지 항목 1. 후속 WU는 원문대로 되돌리지 않는다.
+
      결과 경로(계약 — 테스트가 단언):
 
      | 타입 | 경로 형식 |
@@ -1759,6 +1763,7 @@ apps/dtp/
 > - 요청 검증은 컨트롤러에서 `@publix/dtp-dto` 스키마 `.parse()`(실패 → 전역 에러 핸들러 422).
 > - 응답 봉투: 성공 `{ ok: true, data }`, 삭제 `204` 본문 없음.
 > - 콘텐츠 모듈(`titles`/`editions`/`documents`/`assets`/`articles`/`output-jobs`)의 라우트는 `authenticate` + `requireCompanyScope` + WU-C07 게이트를 통해서만 접근한다.
+> **진행 상태 (2026-12-18):** WU-C01~C17 **완료** — 6패키지 타입체크·`pnpm -r typecheck`(CTS 포함 전체 워크스페이스) GREEN, dtp-api 69/69 · dtp-pdf-gen 9/9(실렌더 포함, 로컬 DTP DB) · dtp-dto 33/33 · dtp-storage 6/6 · dtp-db 8/8 · core 32/32, §1.6 Tier 1 CTS 게이트(cts-api·cts-dto·cts-pdf-gen 타입체크 + cts-pdf-gen 9/9, CTS 파일 수정 0건), 수동 스모크(부트·`/ping`·MCP 405·WS 부착) 통과. 구현 검증 중 수정 5건 반영 완료 — 판단 유지 항목·알려진 제약은 §「Phase C 구현 검증 기록」.
 
 ---
 
@@ -1802,6 +1807,7 @@ apps/dtp/
 
   2. **Decimal 처리(중요):** DTP에는 BigInt(bytes)와 Prisma `Decimal`(mm 필드)가 공존한다. `bigintJsonMiddleware`는 BigInt만 담당하고, **mm 등 Decimal 응답 필드는 서비스 응답 매퍼에서 `Number(row.trimWidthMm)`로 명시 변환**한다(응답 타입은 `number` — WU-B12 계약). Decimal을 클라이언트에 그대로 노출하지 않는다.
   3. `ts-bigint-json` 스킬이 Express 미들웨어를 생성하는 위치가 `@/common/infrastructure/http/...`(RULES.md 예시)라 하더라도 **본 저장소 규칙에 맞춰 `src/middlewares/`에 배치**하고 배럴 규칙을 따른다.
+  4. JSON request body는 `application/json`과 `application/*+json`을 받고, **25 MiB 상한**을 초과하면 413으로 거절한다(기본 JSON parser의 크기 제한이 사라지지 않도록 한다).
 - **필수 테스트 (`bigint-json.middleware.test.ts`):**
   1. `res.json`에 `{ bytes: 900719254740993n }` 전달 시 본문에 `{"__bigint__":"900719254740993"}` 포함.
   2. 요청 본문에 태그 객체 전달 시 `req.body.bytes === 900719254740993n`.
@@ -1857,7 +1863,8 @@ apps/dtp/
      - `login(loginId, password)` → bcrypt 검증 → `_assertActive(isUse)` → `UserToken` 단일 세션 정책(로그인 시 기존 토큰 전부 삭제) → `issueTokens`.
      - `refresh(refreshToken)` → `prisma.$transaction` + `SELECT pg_advisory_xact_lock(hashtext(${userUid}::text))` 회전(CTS 원형 로직 그대로 — 재사용 시 `SESSION_REVOKED`).
      - `verifyAccessToken(token)` → `sid`와 최신 `UserToken.sessionId` 대조(CTS 원형).
-     - `changePassword`, `releaseAllLocks(userUid)`(문서 잠금 해제 — `dtp_document` `lockUserUid` 초기화, 로그아웃 시 호출).
+     - `changePassword`, `releaseAllLocks(userUid)`(문서 잠금 해제 — `dtp_document` `lockUserUid` 초기화, 로그아웃·비밀번호 변경 시 호출).
+     - 로그인·refresh·비밀번호 변경은 같은 user advisory transaction lock을 공유해 단일 세션 규칙을 동시 요청에서도 지킨다. JWT secrets는 비테스트 환경에서 필수이며 각각 32자 이상이어야 한다(테스트에는 전용 테스트 키만 허용).
   2. `createAuthenticate(authService)` — CTS 미들웨어 원형(진행중 refresh dedup + grace cache + 401 `UNAUTHORIZED`).
   3. `auth.route.ts`: `POST /auth/login`(200 + 쿠키)·`POST /auth/refresh`·`POST /auth/logout`(204)·`GET /auth/me`·`POST /auth/change-password`(204). `export const authenticate = createAuthenticate(authService)`.
   4. `express.d.ts` — `req.user?: AuthUserEntity`(DTP: uid/loginId/name/email/companyUid/companyName/deptName/companyRole), `req.requestId?: string`.
@@ -1867,6 +1874,8 @@ apps/dtp/
   2. 비밀번호 오류 → 401 `INVALID_CREDENTIALS`.
   3. refresh 회전: 1회 성공 후 **소비된 refreshToken 재사용 → `SESSION_REVOKED`**.
   4. 로그아웃 후 access 검증 실패.
+  5. 동시 로그인 → `UserToken`은 1행만 남고 한 세션만 유효.
+  6. 비밀번호 변경 → 기존 세션 무효화 + 해당 사용자의 문서 잠금 해제.
 - **검증 명령:** `pnpm --filter @publix/dtp-api exec tsc --noEmit && pnpm --filter @publix/dtp-api exec vitest run src/modules/auth/`
 - **완료 기준:** [ ] 테스트 GREEN [ ] `AuthUserEntity`에 매체 스코프 필드 0건
 
@@ -2089,6 +2098,7 @@ apps/dtp/
   - `[CREATE]` `apps/dtp/api/src/modules/document/content-scanner.ts` (+ `.test.ts`)
   - `[CREATE]` `apps/dtp/api/src/modules/document/document.service.test.ts`
   - `[CREATE]` `apps/dtp/api/src/modules/document/lock.ts`(상수·순수 유틸: `LOCK_TTL_MINUTES = 15`, `isLockValid(doc, now)`)
+  - `[CREATE]` `packages/dtp/db/src/lib/document-content-lock.ts` — API GET/PUT과 출력 worker가 동일 advisory transaction lock으로 파일 read·pointer swap·구버전 정리를 직렬화
 - **구현 명세:**
   1. **이미지 URL 규약(전 제품 계약):** 편집기가 이미지 프레임에 저장하는 `imageUrl`은 `dtp-asset/{assetUid}/{placedVersionNo}` (예: `dtp-asset/abc123/2`). 프록시 로더(WU-D01)·배치 스캐너(본 WU)·`DtpPdfResourceProvider`(WU-C15) 전부 이 형식을 파싱한다.
   2. `POST /documents { editionUid, title }` — `assertEditionAction(user, editionUid, 'EDIT')` + `assertEditionEditable` → Document 행 + 초기 콘텐츠 `Buffer.from('{}')` 저장 → `storageUid` = 반환 상대경로. 감사 CREATE.
@@ -2098,13 +2108,14 @@ apps/dtp/
      1. `loadEditionOwned` → `assertEditionAction(user, ..., 'EDIT')` → `assertEditionEditable` → `assertEditionMutable`(이중: PUBLISHED면 IMMUTABLE 우선 노출).
      2. 잠금 검사: `isLockValid(doc, now)` = `isLock === true && lockExpiresAt !== null && lockExpiresAt > now()`. 유효 잠금이고 `lockUserUid !== user.uid` → 409 `DOCUMENT_LOCKED`. 만료 잠금은 통과(설계 §7.5).
      3. `baseVersion !== doc.version` → 409 `VERSION_CONFLICT`.
-     4. `storage.writeRaw(doc.storageUid, Buffer.from(JSON.stringify(data)))`.
-     5. `contentScanner.scanAssetPlacements(data)` → 트랜잭션: AssetPlacement upsert/삭제 동기화(§8.3) + `version+1`·`updatedUserUid`.
+     4. 새 콘텐츠를 고유 storage path에 기록한다(기존 파일을 먼저 덮어쓰지 않는다).
+     5. `contentScanner.scanAssetPlacements(data)` → 트랜잭션에서 `companyUid + baseVersion + lock 조건`으로 문서 포인터/version을 조건부 갱신하고, AssetPlacement upsert/삭제를 함께 반영한다. 조건부 갱신 0행이면 최신 상태를 다시 판별해 409를 반환한다. 실패 시 새 파일을 삭제하고 성공 시 이전 파일을 정리한다.
      - 스캐너: 모든 레이아웃 컨테이너(엔진 타입 실사 후 pages·spreads 등 전부)를 순회해 `ImageData.imageUrl`이 규약 정규식에 매칭되면 `(frameId, assetUid, placedVersionNo)` 추출. **회사에 존재하지 않는 assetUid는 스킵 + `logger.warn`**(미싱 링크 허용 — Links 패널/프리플라이트가 담당). 추출 집합 기준 upsert, 집합 밖 행 delete.
   6. **잠금 엔드포인트(설계 §7.5):**
-     - `POST /documents/:uid/lock` — `assertEditionAction(user, ..., 'EDIT')`. 유효 잠금+타인 → 409 `DOCUMENT_LOCKED`; 그 외 → `isLock=true`, `lockUserUid=user.uid`, `lockExpiresAt = now()+15분`. 응답 `{ lockExpiresAt }`.
-     - `POST /documents/:uid/lock/heartbeat` — 유효 잠금+본인 → `+15분` 연장; 아니면 409 `DOCUMENT_LOCKED`.
+     - `POST /documents/:uid/lock` — `assertEditionAction(user, ..., 'EDIT')`. 조건부 갱신으로 유효 잠금+타인을 덮어쓰지 않는다; 경합에서 진 요청은 409 `DOCUMENT_LOCKED`. 성공 시 `isLock=true`, `lockUserUid=user.uid`, `lockExpiresAt = now()+15분`. 응답 `{ lockExpiresAt }`.
+     - `POST /documents/:uid/lock/heartbeat` — 유효 잠금+본인 조건부 갱신으로 `+15분` 연장; 만료/탈취 경합에서 갱신되지 않으면 409 `DOCUMENT_LOCKED`.
      - `DELETE /documents/:uid/lock` — 본인 잠금 해제. `?force=true`는 `assertEditionAction(user, ..., 'FORCE_UNLOCK')`(APPROVER/관리자) + 감사 `FORCE_UNLOCK`(metadata: 사유는 쿼리 `reason` 파라미터).
+     - 잠금 취득·heartbeat·해제는 읽기 후 무조건 쓰기가 아니라 현재 잠금 조건을 포함한 조건부 DB 갱신이어야 한다.
   7. `POST /documents/:uid/export-pdf { outputPresetUid?, options? }` — `OUTPUT` 역할 + 상태별 행위(`DRAFT|IN_REVIEW`→`EXPORT_PROOF`, `APPROVED`→`EXPORT_FINAL`, `PUBLISHED`→`EXPORT_RERUN`, `ARCHIVED`→409) — **`OutputJob(status=QUEUED)` 1행 생성만 하고 즉시 `202 Accepted` `{ jobUid, status: 'QUEUED' }`**. 렌더링은 데몬(WU-C16). `maxConcurrentOutputs`는 데몬 클레임 시 적용. 감사 `EXPORT`.
 - **필수 테스트:**
   - `content-scanner.test.ts`(순수): (1) 이미지 프레임 2개 → 2 배치 추출(규약 파싱 정확), (2) 비규약 imageUrl → 스킵, (3) 컨테이너 전부 순회(엔진 타입 실사 기준 fixture).
@@ -2116,9 +2127,11 @@ apps/dtp/
     5. IN_REVIEW 저장 → 409 `EDITION_NOT_EDITABLE`; PUBLISHED 저장 → 409 `EDITION_IMMUTABLE`(ADMIN도).
     6. lock→heartbeat→만료→타인 lock 획득→force=true 해제(APPROVER) 흐름 + 감사 `FORCE_UNLOCK` 행.
     7. export-pdf → **202 + OutputJob 1행(QUEUED)만**(동기 렌더 파일·표시 0건 — pdfStorageUid null 단언).
+    8. 같은 `baseVersion`으로 동시 PUT → 하나만 200, 다른 요청은 409; 파일 내용과 저장된 version이 승리 요청과 일치.
+    9. 서로 다른 사용자 동시 lock → 하나만 200, 다른 요청은 409.
 - **검증 명령:** `pnpm --filter @publix/dtp-api exec tsc --noEmit && pnpm --filter @publix/dtp-api exec vitest run src/modules/document/`
 - **완료 기준:**
-  - [ ] 테스트 10케이스 GREEN
+  - [ ] 테스트 12케이스 GREEN(순수 스캐너 3 + DB 9)
   - [ ] `LOCK_TTL_MINUTES = 15` 상수 사용(매직넘버 금지)
   - [ ] `content PUT`의 placement 동기화가 트랜잭션 내부(부분 동기화 0건)
 
@@ -2137,6 +2150,7 @@ apps/dtp/
      3. 프록시: CTS 파이프라인 방식으로 웹용 PNG 생성 → `storage.save('dtp-asset-proxy', companyUid, assetVersionUid, 'png', { createdAt })` → `proxyStorageUid`.
      4. `Asset`(currentVersionNo=1) + `AssetVersion(versionNo=1, orig/proxy 경로, widthPx/heightPx/dpi/colorSpace, bytes=원본 크기 BigInt, sha256=원본 해시)` 생성. 감사 CREATE.
   2. `POST /assets/:uid/versions`(multipart) — 동일 파이프라인(쿼터 검사 포함), `versionNo = currentVersionNo + 1`로 **새 행 추가**. 기존 `AssetVersion` 행·스토리지 파일 **절대 덮어쓰지 않는다**(설계 §8.2 불변식). `Asset.currentVersionNo`만 갱신. 감사 UPDATE.
+     - 쿼터는 파일 처리 전 빠른 거절에 더해, DB 반영 시점에 `withCompanyQuotaLock` 안에서 다시 계산한다. 동시 업로드가 함께 한도를 넘기지 않도록 이 최종 검사를 직렬화한다.
   3. `GET /assets?titleUid=&scope=` — `scope=TITLE`: `titleUid` 필수 + 해당 title `VIEWER` → **제목 전용 + 업체 공용 함께**(타 제목 전용 격리 — 설계 §8.1). `scope=COMPANY`: 공용만(멤버 이상). `isUse` 필터 없음(에셋은 소프트 삭제 없음 — 삭제는 하드).
   4. `GET /assets/:uid`·`GET /assets/:uid/versions` — `VIEWER`(title 스코프) 또는 멤버(공용).
   5. `GET /assets/:uid/versions/:no/proxy` — 스트림(`storage.read` → `res` — `VIEWER`).
@@ -2185,10 +2199,12 @@ apps/dtp/
   2. `GET /output-jobs/:uid` — 소유 회사 한정. COMPLETED면 `pdfStorageUid`·`totalPdfPages`·`bytes`(bigint) 포함.
   3. `GET /output-jobs/:uid/download` — 상태 `COMPLETED` + **`OUTPUT` 역할**(행위는 상태 무관 — 최종 출력물) → `storage.read(pdfStorageUid)` 스트림(`Content-Type: application/pdf`, `Content-Disposition: attachment; filename="<job.uid>.pdf"`).
   4. `POST /output-jobs/:uid/cancel` — 생성자 본인 또는 ADMIN; `status=QUEUED`만 → `CANCELLED`(아니면 409 `OUTPUT_JOB_NOT_CANCELABLE`); 감사 `CANCEL`.
+     - 취소는 조회 후 무조건 갱신하지 않고 `uid + companyUid + status=QUEUED` 조건부 갱신으로 worker claim과 원자적으로 경합시킨다.
 - **필수 테스트 (DB):**
   1. 시드 COMPLETED 작업 → GET에 `bytes` bigint 직렬화(`__bigint__` 태그) 포함.
   2. download: OUTPUT 역할 성공 / VIEWER 403 / QUEUED 상태 409.
   3. cancel: QUEUED→CANCELLED 성공 / RUNNING→409.
+  4. 같은 QUEUED 작업을 동시 취소 → 하나만 성공하고 다른 요청은 409.
 - **검증 명령:** `pnpm --filter @publix/dtp-api exec tsc --noEmit && pnpm --filter @publix/dtp-api exec vitest run src/modules/output-job/`
 - **완료 기준:** [ ] 3케이스 GREEN
 
@@ -2205,7 +2221,7 @@ apps/dtp/
   - `[CREATE]` `apps/dtp/api/src/modules/mcp/dtp-mcp.config.ts`·`mcp.route.ts`·`company-mcp-guard.middleware.ts` — CTS 원형(스테이트리스 `StreamableHTTPServerTransport({ sessionIdGenerator: undefined })`, GET/DELETE 405)
   - `[CREATE]` `apps/dtp/api/src/modules/agent/agent-rate-limit.middleware.ts` — `createTokenBucket`·`readIntEnv`(@publix/core)
   - `[CREATE]` `packages/dtp/dto/src/agent/dtp-tool-catalog.ts` — `RemoteEditorCatalogEntry[]`(CTS 카탈로그 원형 — 엔진 Op는 제품 중립이므로 동일 Op 세트로 시작, `skillSections`는 DTP용 텍스트)
-  - `[MODIFY]` `apps/dtp/api/src/app.ts` — §2.3 순서로 마운트: `/authorize/confirm` → `/register` → `/token` → `/revoke` → `createAuthorizationServerRouter()` → `/agent/grants`(선택 — CTS 대응 자기 그랜트 관리 라우트가 있으면 계승, 없으면 생략 가능) → `/mcp/layout`; `dtpOAuthCore.assertConfig()`·`startSweep()`; `attachLayoutSessionGateway(server, dtpLayoutSessionPorts)`
+  - `[MODIFY]` `apps/dtp/api/src/app.ts` — §2.3 순서로 마운트: `/authorize/confirm` → `/register` → `/token` → `/revoke` → `createAuthorizationServerRouter()` → `/agent/grants`(선택 — CTS 대응 자기 그랜트 관리 라우트가 있으면 계승, 없으면 생략 가능) → `/mcp/layout`; 비테스트 프로세스 부트스트랩에서 `dtpOAuthCore.assertConfig()`·`startSweep()`; `attachLayoutSessionGateway(server, dtpLayoutSessionPorts)`. `createApp()` 자체는 OAuth 설정검증/스케줄러 시작 부작용 없이 테스트에서 호출 가능해야 한다.
 - **구현 명세:**
   1. **마운트 순서는 로드 베어링**(§2.3 원문 순서 그대로 — consent 라우터가 SDK 인가 서버 라우터보다 먼저).
   2. `OAUTH_ISSUER`(DTP API 공개 origin)·`MCP_RESOURCE_URL`(기본 `${OAUTH_ISSUER}/mcp/layout`) env — `.env.example` 갱신.
@@ -2260,8 +2276,11 @@ apps/dtp/
 - **대상 파일:**
   - `[CREATE]` `apps/dtp/pdf-gen/src/daemon/output-job-worker.ts` (+ `output-job-worker.test.ts`)
   - `[MODIFY]` `apps/dtp/pdf-gen/src/index.ts` — 폴링 루프 + Reaper 타이머 시작·종료(graceful shutdown 시 현재 작업 완료 후 종료)
+  - `[MODIFY]` `packages/dtp/db/src/index.ts` — `acquireDocumentContentLock` 로컬 export(C10에서 정의한 단일 잠금 구현 재사용)
 - **구현 명세:**
   1. **원자 클레임(원문 SQL — `target_type`은 Phase C에서 `DOCUMENT` 고정; WU-D04에서 `BOOK` 확장):**
+
+     실행은 짧은 DB 트랜잭션으로 감싼다. 먼저 실행 가능 작업의 회사(`maxConcurrentOutputs` 슬롯이 남은 회사)를 결정하고 회사별 advisory transaction lock을 얻은 다음, 해당 회사만 대상으로 아래 `FOR UPDATE SKIP LOCKED` 갱신을 수행한다. 이 lock은 서로 다른 작업 행을 두 워커가 동시에 잠그더라도 동일 회사의 동시 실행 한도를 넘지 않게 한다.
 
      ```ts
      const rows = await prisma.$queryRaw<ClaimedRow[]>`
@@ -2288,9 +2307,9 @@ apps/dtp/
      - `max_concurrent_outputs` 가드는 회사별 동시 RUNNING 한도를 클레임 시점에 적용.
   2. **작업 실행(DOCUMENT):**
      1. `Document` + 소속 `Edition.titleUid` 로드 → 스토리지에서 콘텐츠 read → JSON parse → `generateDtpDocumentPdf({ companyUid, titleUid, pageData, printMarks: options?.printMarks })`.
-     2. 진행: `heartbeatAt`을 `DTP_PDFGEN_HEARTBEAT_INTERVAL_MS` 주기 타이머로 갱신(작업 중). `progress`: DOCUMENT 작업은 완료 시 0→100(중간값 없음 — BOOK 확장 시 문서 단위 갱신, WU-D04).
-     3. 완료: 결과 PDF를 `storage.save('dtp-book-pdf', companyUid, job.uid, 'pdf', { createdAt: job.createdAt })` → `pdfStorageUid`; `totalPdfPages` 산출(pdf-lib `PDFDocument.load(...).getPageCount()` — 결과 파일 기준); `bytes = BigInt(파일 크기)`; 트랜잭션 없이 단일 `update`(status COMPLETED, finishedAt).
-     4. 실패: `status=FAILED`, `errorCode`(예: `RENDER_FAILED`/`CONTENT_INVALID`), `errorMessage`(첫 2000자), `finishedAt`. 로그 `logger.error`.
+     2. 진행: `heartbeatAt`을 `DTP_PDFGEN_HEARTBEAT_INTERVAL_MS` 주기 타이머로 갱신하되 `uid + status=RUNNING + workerId` 조건을 건다. `progress`: DOCUMENT 작업은 완료 시 0→100(중간값 없음 — BOOK 확장 시 문서 단위 갱신, WU-D04).
+     3. 완료: 결과 PDF를 `storage.save('dtp-book-pdf', companyUid, job.uid, 'pdf', { createdAt: job.createdAt })` → `pdfStorageUid`; `totalPdfPages` 산출(pdf-lib `PDFDocument.load(...).getPageCount()` — 결과 파일 기준); `bytes = BigInt(파일 크기)`; `uid + status=RUNNING + workerId` 조건부 갱신. 갱신 0행이면 소유권을 잃은 것이므로 결과 파일을 삭제하고 상태를 덮어쓰지 않는다.
+     4. 실패: 결과 파일이 이미 저장됐다면 삭제한 뒤 `uid + status=RUNNING + workerId` 조건으로 `status=FAILED`, `errorCode`(예: `RENDER_FAILED`/`CONTENT_INVALID`), `errorMessage`(첫 2000자), `finishedAt`을 갱신한다. 로그 `logger.error`.
      5. 임시 렌더 파일은 작업 종료 후 정리(`getTempDir()` 사용 — `@publix/core`).
   3. **Reaper(좀비 회수 — 설계 §6.2-5 ⑥):** `DTP_PDFGEN_REAPER_INTERVAL_MS` 주기:
 
@@ -2311,9 +2330,10 @@ apps/dtp/
   3. Reaper: `RUNNING` + `heartbeatAt` 과거 시드 → reap 후 `FAILED`·`WORKER_TIMEOUT`.
   4. `maxConcurrentOutputs = 0` 회사의 QUEUED 작업 → 클레임되지 않음(재시도 후에도 QUEUED 유지).
   5. 두 워커가 동시 claim-once → 정확히 하나만 행 획득(서로 다른 행 없이).
+  6. 회사 한도 1 + QUEUED 작업 2개 + 동시 claim-once → RUNNING 1개, QUEUED 1개.
 - **검증 명령:** `pnpm --filter @publix/dtp-pdf-gen exec tsc --noEmit && pnpm --filter @publix/dtp-pdf-gen exec vitest run src/daemon/`
 - **완료 기준:**
-  - [ ] 5케이스 GREEN
+  - [ ] 6케이스 GREEN
   - [ ] 클레임 SQL이 원문(`FOR UPDATE SKIP LOCKED`)과 동일
   - [ ] `workerId`·모든 env가 `readIntEnv`/`process.env`로 주입(매직넘버 상수 추출)
 
@@ -2346,6 +2366,49 @@ apps/dtp/
   - [ ] 검증 명령 전부 GREEN(CTS 무회귀 포함)
   - [ ] ENDPOINT.md가 부록 B와 100% 일치(상태코드·에러코드 포함)
   - [ ] Phase C 동안 `packages/cts/*`·`apps/cts/*` 수정 0건(`git status` 확인)
+
+---
+
+## Phase C 구현 검증 기록 (2026-12-18)
+
+> Phase C(WU-C01~C17) 구현 완료 후, 전 WU 계약 대조 + 검증 게이트 전량 재실행으로 검증했다. 최초 게이트: 6패키지 타입체크 + `pnpm -r typecheck`(CTS 포함 전체 워크스페이스) + dtp-api 69/69 · dtp-pdf-gen 9/9(실렌더 포함) · dtp-dto 33/33 · dtp-storage 6/6 · dtp-db 8/8 · core 32/32 + §1.6 Tier 1 CTS 게이트(cts-api·cts-dto·cts-pdf-gen 타입체크 + cts-pdf-gen 9/9, `packages/cts/*`·`apps/cts/*` 수정 0건) + 수동 스모크(부트·`/ping`→`pong`·MCP GET 405·WS 게이트웨이 부착) — **전부 GREEN**. 검증 중 발견된 5건은 즉시 수정·재검증했다: ① MCP `skillSections` 누락 → `apps/dtp/api/src/modules/mcp/layout-skill.content.ts` 작성·`dtp-mcp.config.ts` 연결, ② font-policy PUT의 fontUid 소유권 미검증 → `assertFontOwnership` 선행 추가, ③ `AuthService` 3중 인스턴스 → 싱글턴 통합, ④ unlock 감사 `before`-스냅샷 부정확 → 실제 이전 잠금 상태 반환·기록, ⑤ font delete 순서(파일→DB) → DB→파일로 교정(document 삭제와 일관).
+>
+> 이하 항목들은 검증 결과 **의도적으로 수정하지 않고 유지**한 내역과, 계획 스키마 결정에서 비롯한 알려진 제약이다. **후속 WU(Phase D/E) 에이전트는 이 판정을 계승하며, 별도 사용자 승인 없이 재수정하거나 되돌리지 않는다.**
+
+### 판단 유지 항목 (계획 텍스트와의 의도적 차이)
+
+| # | 대상 | 차이 | 유지 사유 | 참조 |
+| --- | --- | --- | --- | --- |
+| 1 | `packages/dtp/storage/src/file-types.ts` — `dtp-asset-orig` 확장자 | 계획 원문 `[...ALLOWED_IMAGE_EXTENSIONS, '.pdf']` → 구현 `[...ALLOWED_IMAGE_EXTENSIONS, '.png']` | 원문의 `.pdf`는 `ALLOWED_IMAGE_EXTENSIONS`에 이미 포함된 **중복 항목(원문 오기)**. `.pdf`는 여전히 허용되며, `.png`는 도서 DTP 원본 업로드(스크린샷·표지 등)에 기능적으로 필수라 WU-C11 파이프라인에서 정정함. 원문으로 되돌리면 PNG 업로드가 거부됨 | WU-B09 원문(정정 주석 삽입됨), WU-C11, WU-D01 |
+| 2 | 콘텐츠 list 엔드포인트의 비관리자 스코프 폴백 | `GET /editions`·`/documents`·`/articles`·`/output-jobs`를 스코프 파라미터(titleUid/editionUid) 없이 호출 시, 비관리자는 본인 RoleAssignment가 닿는 스코프만 조회(관리자는 전체) | 부록 B에 명시되지 않은 확장이나 **회사 격리를 유지하는 방향**이며 문서 브라우저 UI에 필요. 호스트(WU-D01)는 이 폴백 계약에 맞춰 소비한다 | WU-C09·C10·C12·C13, WU-D01 |
+| 3 | `GET /output-jobs/:uid/download`의 미완료 상태 409 | COMPLETED가 아닌 상태의 다운로드 → `EDITION_STATUS_CONFLICT`(409) | 부록 A 에러코드 세트에 출력 상태 전용 코드가 없어 최선의 선택. 상태 전용 코드 신규 추가 시 부록 A·ENDPOINT.md 동시 갱신 필요(사용자 승인) | WU-C13, 부록 A |
+| 4 | `GET /titles/:uid/font-policy`·`/color-override`의 정책 행 부재 응답 | 행이 없을 때 `uid: ""`, `createdAt`/`updatedAt`: EPOCH 합성 값(`policyMode: 'INHERIT_ALL'`, `items: []`) | Phase B DTO 계약(`FontPolicyResponse.uid: string` — null 불가)을 준수하는 방식. 정책 uid를 받는 엔드포인트가 없어(PUT은 titleUid 기준) 소비 부작용 없음 | WU-C08, WU-B12 |
+
+### 알려진 제약 (계획 스키마 결정에서 비롯 — 구현 결함 아님)
+
+- (해결됨, 2026-12-19) **동일 `loginId`의 회사 판별 불가**: 최초 WU-B02 스키마는 업체별 복합 유니크였지만 CTS 기준에 맞춰 전역 유니크로 변경했다. 후속 migration은 기존 업체 간 중복 `loginId`가 있으면 적용 전에 데이터를 정리해야 한다.
+
+### 2026-12-19 독립 재검증 및 수정 기록
+
+> Phase C 코드와 승인 계약을 다시 대조하고, 검증 전문 에이전트 리뷰 + 독립 소스 점검을 수행했다. 아래 결함을 확인해 구현·필수 회귀 테스트·본 계약을 함께 수정했다.
+
+- JSON 요청 파서가 기본 parser의 본문 크기 제한을 우회하던 문제: `application/*+json` 지원과 25 MiB 제한(초과 시 413)을 추가했다.
+- 문서 콘텐츠 저장의 파일 선덮어쓰기와 읽기-후-쓰기 경합: 고유 파일에 먼저 stage하고 `baseVersion`·잠금·회사 조건부 갱신과 배치 동기화를 한 트랜잭션으로 처리하도록 바꿨다. 잠금 취득·heartbeat·해제도 조건부 갱신으로 경합을 막는다.
+- API GET·PUT과 PDF worker read가 파일 교체/정리와 경합하지 않도록 `@publix/dtp-db`의 동일 문서 콘텐츠 advisory lock을 함께 사용한다.
+- 에셋 용량 한도 검사의 동시 업로드 초과 가능성: 실제 DB 반영 직전 업체 쿼터 advisory lock 안에서 다시 합계를 검증한다.
+- 출력 작업의 worker 소유권 없는 heartbeat/종료 갱신과 저장 PDF 고아 파일: `RUNNING + workerId` 조건부 갱신, 소유권 상실 시 산출물 정리, document/edition/company 관계 검증을 추가했다.
+- 회사별 동시 출력 상한이 서로 다른 작업의 병렬 claim으로 초과할 수 있던 문제: 회사별 advisory transaction lock으로 claim을 직렬화하고, 한도 1에서 서로 다른 QUEUED 작업 두 개를 동시에 claim하는 회귀 테스트를 추가했다.
+- 출력 취소와 worker claim 경합: `QUEUED` 조건부 갱신 및 동시 취소 회귀 테스트를 추가했다.
+- 제목·문서·원고 목록에서 단순 RoleAssignment 행 존재만으로 DENY를 무시하던 경로와 출력 작업 단건 조회의 VIEW 가드 누락: 권한 평가기/행위 가드를 통한 범위 필터링을 추가했다. 제목 스코프 `minRole`은 설계대로 역할 간 상속 없이 정확히 평가한다.
+- 기본 JWT secret(`change-me`) 사용 위험, 로그인 동시 요청의 다중 세션 가능성, 비밀번호 변경 후 문서 잠금 잔존: 비테스트 secret 누락/짧음 시 시작을 거부하고, 로그인·refresh·비밀번호 변경을 같은 user lock으로 직렬화하며, 비밀번호 변경에서 토큰·잠금을 함께 해제하고 감사 기록한다.
+- OAuth 설정 검증을 `createApp()`에서 프로세스 bootstrap으로 옮겨 앱 factory가 설정검증 부작용 없이 호출되게 했다. `.env.example`에는 복사해 쓸 수 있는 고정 인증 비밀값을 두지 않는다.
+- 업체명·부서명·사용자명과 loginId의 길이를 CTS 128자로 일치시키고, loginId를 전역 유니크로 바꿨다. CTS와 달랐던 업체별 부서명 유니크 제약을 제거해 같은 업체에서도 이름이 같은 부서를 허용한다. DTO·DB migration·설계 문서·로그인 조회 경로를 함께 갱신했다.
+- 업체 사용자 한도도 CTS 의미와 일치시켰다. `maxUsers = 0`은 무제한이며 신규 기본값도 0이다. migration은 기존 업체별 저장 한도 값을 유지하고 이후 생성되는 한도의 기본값만 바꾼다.
+- `ENDPOINT.md`가 구현을 계약보다 우선한다고 선언하던 문구를 부록 B 승인 계약 우선으로 바로잡았다.
+
+최종 게이트: `pnpm -r typecheck` GREEN, dtp-api 82/82, dtp-pdf-gen 10/10(실렌더), dtp-dto 33/33, dtp-storage 6/6, dtp-db 8/8, core 32/32, CTS 소비자 타입체크 전체 GREEN 및 CTS pdf-gen 9/9. 모든 DTP API DB 통합 테스트는 로컬 DTP DB에서 실행했다. 수동 부트 스모크도 재실행해 API 시작·`/ping`→`pong`·MCP GET→405·WS gateway 부착 및 PDF worker 시작/정상 종료를 확인했다. 수정 범위에 CTS 코드 및 `packages/layout-element` 변경은 없다.
+
+Phase C 사후 CTS 제약 정렬(2026-12-19)에서 위 loginId 문제를 해결했다. WU-B02의 원문 schema block은 초기 계획 기록이며 현재 기준은 본 문서의 「2026-12-19 독립 재검증 및 수정 기록」과 `packages/dtp/db/prisma/schema.prisma`다.
 
 ---
 

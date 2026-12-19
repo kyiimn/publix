@@ -349,6 +349,143 @@ importers:
         specifier: ^3
         version: 3.2.6(@types/node@22.20.0)(jiti@2.7.0)(jsdom@26.1.0(supports-color@7.2.0))(lightningcss@1.32.0)(supports-color@7.2.0)
 
+  apps/dtp/api:
+    dependencies:
+      '@modelcontextprotocol/sdk':
+        specifier: ^1.32.2
+        version: 1.32.2(supports-color@7.2.0)(zod@4.4.3)
+      '@prisma/adapter-pg':
+        specifier: ^7.4.2
+        version: 7.8.0
+      '@prisma/client':
+        specifier: ^7.4.1
+        version: 7.8.0(prisma@7.8.0(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(magicast@0.3.5)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(typescript@7.0.2))(typescript@7.0.2)
+      '@publix/core':
+        specifier: workspace:*
+        version: link:../../../packages/core
+      '@publix/dto':
+        specifier: workspace:*
+        version: link:../../../packages/dto
+      '@publix/dtp-db':
+        specifier: workspace:*
+        version: link:../../../packages/dtp/db
+      '@publix/dtp-dto':
+        specifier: workspace:*
+        version: link:../../../packages/dtp/dto
+      '@publix/dtp-storage':
+        specifier: workspace:*
+        version: link:../../../packages/dtp/storage
+      '@publix/imaging':
+        specifier: workspace:*
+        version: link:../../../packages/imaging
+      '@publix/layout-session':
+        specifier: workspace:*
+        version: link:../../../packages/layout-session
+      bcrypt:
+        specifier: ^6.0.0
+        version: 6.0.0
+      cookie-parser:
+        specifier: ^1.4.7
+        version: 1.4.7
+      cors:
+        specifier: ^2.8.5
+        version: 2.8.6
+      express:
+        specifier: ^5.1.0
+        version: 5.2.1(supports-color@7.2.0)
+      ip-range-check:
+        specifier: ^0.2.0
+        version: 0.2.0
+      jose:
+        specifier: ^6.1.0
+        version: 6.2.3
+      layout-element:
+        specifier: workspace:*
+        version: link:../../../packages/layout-element
+      multer:
+        specifier: ^2.2.0
+        version: 2.2.0
+      pg:
+        specifier: ^8.19.0
+        version: 8.22.0
+      zod:
+        specifier: ^4
+        version: 4.4.3
+    devDependencies:
+      '@types/bcrypt':
+        specifier: ^6.0.0
+        version: 6.0.0
+      '@types/cookie-parser':
+        specifier: ^1.4.10
+        version: 1.4.10(@types/express@5.0.6)
+      '@types/cors':
+        specifier: ^2.8.19
+        version: 2.8.19
+      '@types/express':
+        specifier: ^5.0.3
+        version: 5.0.6
+      '@types/multer':
+        specifier: ^2.2.0
+        version: 2.2.0
+      '@types/node':
+        specifier: ^22
+        version: 22.20.0
+      '@types/supertest':
+        specifier: ^7.2.0
+        version: 7.2.0
+      supertest:
+        specifier: ^7.2.2
+        version: 7.2.2(supports-color@7.2.0)
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vite:
+        specifier: ^8
+        version: 8.1.3(@types/node@22.20.0)(esbuild@0.28.1)(jiti@2.7.0)
+      vite-node:
+        specifier: ^6
+        version: 6.0.0(@types/node@22.20.0)(esbuild@0.28.1)(jiti@2.7.0)
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.6(@types/node@22.20.0)(jiti@2.7.0)(jsdom@26.1.0(supports-color@7.2.0))(lightningcss@1.32.0)(supports-color@7.2.0)
+
+  apps/dtp/pdf-gen:
+    dependencies:
+      '@publix/core':
+        specifier: workspace:*
+        version: link:../../../packages/core
+      '@publix/dtp-db':
+        specifier: workspace:*
+        version: link:../../../packages/dtp/db
+      '@publix/dtp-storage':
+        specifier: workspace:*
+        version: link:../../../packages/dtp/storage
+      '@publix/pdf-renderer':
+        specifier: workspace:*
+        version: link:../../../packages/pdf-renderer
+      layout-element:
+        specifier: workspace:*
+        version: link:../../../packages/layout-element
+      pdf-lib:
+        specifier: ^1.17.1
+        version: 1.17.1
+    devDependencies:
+      '@types/node':
+        specifier: ^22
+        version: 22.20.0
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vite:
+        specifier: ^8
+        version: 8.1.3(@types/node@22.20.0)(esbuild@0.28.1)(jiti@2.7.0)
+      vite-node:
+        specifier: ^6
+        version: 6.0.0(@types/node@22.20.0)(esbuild@0.28.1)(jiti@2.7.0)
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.6(@types/node@22.20.0)(jiti@2.7.0)(jsdom@26.1.0(supports-color@7.2.0))(lightningcss@1.32.0)(supports-color@7.2.0)
+
   packages/core:
     devDependencies:
       '@types/node':
@@ -458,6 +595,9 @@ importers:
 
   packages/dtp/dto:
     dependencies:
+      '@publix/dto':
+        specifier: workspace:*
+        version: link:../../dto
       zod:
         specifier: ^4
         version: 4.4.3

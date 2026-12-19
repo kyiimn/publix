@@ -22,7 +22,7 @@ export const FILE_TYPES = {
     dateSource: "createdAt",
   },
   "dtp-asset-orig": {
-    extensions: [...ALLOWED_IMAGE_EXTENSIONS, ".pdf"],
+    extensions: [...ALLOWED_IMAGE_EXTENSIONS, ".png"],
     partitionByDate: true,
     pathPrefix: "asset-orig",
     dateSource: "createdAt",

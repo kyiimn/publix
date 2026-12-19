@@ -282,6 +282,7 @@ Asset (하이브리드 DAM: companyUid 필수 + titleUid? 선택)             [�
   * 모든 도메인 테이블은 `companyUid`를 직접 보유하거나 상위 `Company`에 FK로 종속된다.
   * `CompanyLimit`은 CTS `CompanyRole`의 한도 체계 패턴을 계승한다.
   * `User`는 테넌트 관리 권한으로 `companyRole: 'OWNER' | 'ADMIN' | 'MEMBER'`를 가진다.
+  * CTS 공통 조직 규칙을 따른다: 업체명·부서명·사용자명·loginId는 최대 128자이고, loginId는 전역 유니크이며, 부서명은 중복될 수 있다. 사용자 한도 `0`은 무제한이다. DTP 전용 제목·스토리지·동시 출력 쿼터와 `companyRole` 역할 모델은 별도 도메인 규칙으로 유지한다.
 * **기대 동작(불변식):** 모든 API 서비스는 `requireCompanyScope`로 요청자의 `companyUid`를 강제 필터링하며, 타 업체 리소스 접근 시 존재 여부조차 노출하지 않고 `403`/`404`로 차단한다.
 
 #### 2) Title (제목) & Edition (발행 단위 — 구 O1 확정)
@@ -755,9 +756,9 @@ apps/
 │   ├── system/
 │   └── pdf-gen/          # ✅ 이동 완료: 기존 apps/pdf-gen → apps/cts/pdf-gen (@publix/cts-pdf-gen, CTS 전용)
 └── dtp/
-    ├── api/              # (Phase C 미착수) Express + Flat Module + @publix/layout-session(WS/MCP)
+    ├── api/              # ✅ Phase C 완료(2026-12-19 재검증) Express + Flat Module + @publix/layout-session(WS/MCP)
     ├── layout/           # (Phase D 미착수) layout-editor(DTP_PROFILE) + BookHostAdapter(DB/Local)
-    ├── pdf-gen/          # (Phase C 미착수) 서버 출력 데몬 (OutputJob 폴링 → @publix/pdf-renderer → DB 피드백)
+    ├── pdf-gen/          # ✅ Phase C 완료(2026-12-19 재검증) 서버 출력 데몬 (OutputJob 폴링 → @publix/pdf-renderer → DB 피드백)
     └── system/           # (Phase E 미착수) 관리 UI (필요시)
 packages/
 ├── core/
@@ -832,11 +833,53 @@ CTS에서 다음 **검증된 패턴**을 DTP에 맞게 계승한다(`packages/ct
    * ✅ `packages/dtp/db` Prisma 스키마(§6\~§8 전체, 30모델·13 enum) + XOR CHECK 마이그레이션 2건 + `resolveEffectiveResources` + `db-schema.md`. **`publix_dtp` DB 적용·`migrate status` drift 없음·XOR CHECK 수동 검증 완료.**
    * ✅ `packages/dtp/storage`(파일타입 5종·경로 빌더·`LocalStorageProvider`) 및 `packages/dtp/dto`(Zod 스키마·응답·enum·권한 5단계 평가기·워크플로 매트릭스).
    * ✅ `packages/dto` 책등 폭 계산·중철 4배수 순수 함수(WU-B15). 검증: Prisma validate/generate, 신규 패키지 타입체크·테스트 GREEN, CTS Tier 1 소비자 타입체크 GREEN.
-3. **Phase C — DTP API & 출력 데몬 스캐폴딩:**
-   * `apps/dtp/api` Flat Module 스캐폴딩(Company isolation, `RoleAssignment` 5단계 평가기, Title/Edition/Fork/Asset/Article/Document/Lock-TTL, `@publix/layout-session` WS·MCP 마운트).
-   * `apps/dtp/pdf-gen` 출력 데몬 스캐폴딩(`OutputJob` `FOR UPDATE SKIP LOCKED` 폴링 루프 + `@publix/pdf-renderer` 연결 + DB 피드백 + 스테일 회수기).
+3. **Phase C — DTP API & 출력 데몬 — ✅ 구현·독립 재검증 완료 (2026-12-19):**
+   * `apps/dtp/api` Flat Module(Company isolation, `RoleAssignment` 권한 평가, 콘텐츠·문서 잠금, `@publix/layout-session` WS·MCP/OAuth)과 `apps/dtp/pdf-gen` 출력 데몬(`OutputJob` claim·렌더·피드백·stale 회수).
+   * 결함 수정 및 CTS 조직 제약 정렬 내역은 §12 작업 이력과 `docs/DTP_IMPLEMENTATION_PLAN.md`의 Phase C 검증 기록 참조. CTS 제약 정렬 DB migration은 작성 완료, 실제 DB 적용은 승인 대기.
 4. **Phase D — DTP 편집기 호스트 & 북(Book) 확장 실행:**
    * `apps/dtp/layout` 호스트 구축(`layout-editor` + `DTP_PROFILE`).
    * [BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) **WU-01 \~ WU-22** 순차 실행(엔진 → `@publix/pdf-renderer` + `apps/dtp/pdf-gen` 데몬 → `layout-editor` 북 UI → DTP DB/API + 저장소 중립 `ApiBookAdapter` & `LocalFileBookAdapter`).
 5. **Phase E — 관리 UI & 통합 검증:**
    * `apps/dtp/system` 구축(필요시) 및 전체 모노레포 타입체크·화면↔PDF 동일성 E2E 검증.
+
+---
+
+## 12. 작업 이력 (2026-12-19)
+
+> 이번 세션에서 수행한 Phase C 구현 검증 및 CTS 조직 제약 정렬의 변경·검증 기록이다. 계획별 acceptance 결과와 변경 근거는 `docs/DTP_IMPLEMENTATION_PLAN.md`의 「Phase C 구현 검증 기록」도 참조한다.
+
+### 12.1 Phase C 독립 구현 검증 및 수정
+
+Phase C 구현을 계획의 명세와 검증 계약에 대조하고, 테스트 통과 여부에 그치지 않도록 경쟁 조건, 회사 경계, 권한, 데이터 일관성을 확인했다. 확인한 결함을 구현·회귀 테스트·계획 기록과 함께 수정했다.
+
+* JSON body parser의 기본 크기 제한 우회 경로를 막고 `application/*+json` 지원과 25 MiB 초과 요청의 413 응답을 적용했다.
+* 문서 콘텐츠 저장에서 파일 교체와 DB 버전 갱신의 경합을 막도록 staging 파일, `baseVersion`·잠금·회사 조건부 갱신 및 트랜잭션 동기화를 적용했다. API와 PDF worker도 동일한 document content advisory lock을 사용한다.
+* 에셋 쿼터는 업체별 quota lock 안에서 DB 반영 직전에 다시 검사하도록 고쳐 동시 업로드 한도 초과를 막았다.
+* 출력 작업 heartbeat·종료는 `RUNNING + workerId` 조건으로 갱신하고, worker 소유권 상실 시 산출물을 정리한다. document/edition/company 관계도 검증한다.
+* 회사별 동시 출력 claim과 취소/claim 경합을 직렬화·조건부 갱신으로 처리하고 회귀 테스트를 추가했다.
+* 콘텐츠 목록·단건 조회의 RoleAssignment 권한 누락을 권한 평가기로 수정하고 제목 최소 역할을 정확히 평가한다.
+* 비테스트 JWT secret 검증, 로그인·refresh·비밀번호 변경의 사용자별 직렬화, 비밀번호 변경 시 토큰·문서 잠금 정리 및 감사 기록을 반영했다.
+* MCP skill 콘텐츠 누락, font 정책 소유권 검사, AuthService 중복 인스턴스, unlock 감사 스냅샷, font 삭제 순서, OAuth 설정 검증 위치도 수정했다.
+* `packages/layout-element`와 CTS 코드는 수정하지 않았다. 엔진 변경 및 Phase D 빌드 검증은 이번 작업 범위에 포함하지 않았다.
+
+### 12.2 CTS 업체·사용자·부서 제약 정렬
+
+CTS Prisma 스키마·DTO·사용자 한도 서비스와 DTP 구현의 차이를 확인하고 공통 제약을 일치시켰다.
+
+| 항목 | CTS 기준 | DTP 반영 |
+| --- | --- | --- |
+| 업체명·부서명·사용자명 | 최대 128자 | DTO와 DB 컬럼 모두 128자로 통일 |
+| loginId | 최대 128자, 전역 유니크 | DTO·DB 전역 유니크 적용, 로그인 단건 조회로 변경 |
+| 부서명 유니크 | 유니크 제약 없음 | 업체별 부서명 유니크 인덱스 제거 |
+| 업체 사용자 한도 | `0`은 무제한, 신규 기본값 `0` | 한도 서비스와 Prisma 신규 기본값을 동일 의미로 변경 |
+| 저장 용량 입력 | 0 이상 | DTP create/update DTO에서 음수 거부 |
+
+* 업체·사용자·부서 DTO 경계 테스트를 추가하고 Prisma 스키마, `db-schema.md`, 구현 계획, 이 설계 문서를 함께 갱신했다.
+* DTP 전용 제목·스토리지·동시 출력 한도와 `CompanyRole`은 유지한다. `User.deptUid` 선택 여부도 DTP의 기존 계약으로 유지했으며 CTS처럼 필수 부서 소속으로 바꾸지 않았다.
+* `20261219000000_align_tenant_identity_constraints` migration은 기존 이름이 128자를 초과하거나 업체 간 loginId가 중복되면 사전 검사에서 실패한다. migration은 컬럼 길이와 유니크 인덱스를 변경하고 `max_users`의 신규 기본값을 0으로 바꾸며, 기존 업체에 저장된 한도 값은 보존한다.
+
+### 12.3 검증 및 적용 상태
+
+* CTS 제약 정렬 검증: DTP DTO **40/40**, AuthService **6/6**, 관리자 사용자 한도 **4/4**, `pnpm -r typecheck`, DTP API·DB 타입체크, Prisma schema validate, `git diff --check` 통과.
+* Phase C 전체 독립 재검증: DTP API **82/82**, PDF generator **10/10**(실렌더 포함), DTO **33/33**, storage **6/6**, DB **8/8**, core **32/32**, CTS 소비자 타입체크 및 CTS PDF generator **9/9**, API·MCP·WS·worker 부트 스모크 통과.
+* DB migration은 파일 작성과 Prisma schema 검증까지만 완료했다. `packages/dtp/db/AGENTS.md`가 실제 `prisma migrate dev` 실행에 사용자 승인을 요구하므로 로컬 `publix_dtp`에는 적용하지 않았다. 승인을 받고 적용하기 전까지 로컬 DB의 인덱스와 기본값은 migration 이전 상태다.

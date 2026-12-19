@@ -3,6 +3,7 @@ import { publicationTypeSchema } from "./title.enum.js";
 import {
   booleanFilterSchema,
   paginationSchema,
+  searchSchema,
 } from "../shared/pagination.schema.js";
 
 /** Schema for creating a title. */
@@ -21,9 +22,9 @@ export const createTitleSchema = z.object({
 export const updateTitleSchema = createTitleSchema.partial();
 
 /** Schema for listing titles (`mine=true` filters to assigned titles). */
-export const titleListQuerySchema = paginationSchema.extend({
-  mine: booleanFilterSchema,
-});
+export const titleListQuerySchema = paginationSchema
+  .extend({ mine: booleanFilterSchema })
+  .merge(searchSchema);
 
 export type CreateTitleRequest = z.infer<typeof createTitleSchema>;
 export type UpdateTitleRequest = z.infer<typeof updateTitleSchema>;

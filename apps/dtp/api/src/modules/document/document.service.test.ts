@@ -1,0 +1,310 @@
+import * as bcrypt from "bcrypt";
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import request from "supertest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { prisma, type EditionStatus } from "@publix/dtp-db";
+import { ErrorCode } from "@publix/core";
+import { storage } from "@/lib/storage";
+import { createApp } from "@/app";
+
+const companyUids: string[] = [];
+let companyUid = "";
+let titleUid = "";
+let adminUid = "";
+let editor2Uid = "";
+let approverUid = "";
+let assetUid = "";
+let adminAgent: ReturnType<typeof request.agent>;
+let editor2Agent: ReturnType<typeof request.agent>;
+let approverAgent: ReturnType<typeof request.agent>;
+
+const password = "password-1234";
+
+const makeUser = async (
+  role: "ADMIN" | "MEMBER",
+  label: string,
+): Promise<{ uid: string; loginId: string }> => {
+  const loginId = `${label}-${randomUUID()}`;
+  const row = await prisma.user.create({
+    data: {
+      companyUid,
+      loginId,
+      password: await bcrypt.hash(password, 4),
+      name: label,
+      companyRole: role,
+    },
+  });
+  return { uid: row.uid, loginId };
+};
+
+const loginAgent = async (loginId: string): Promise<ReturnType<typeof request.agent>> => {
+  const agent = request.agent(createApp());
+  const response = await agent.post("/auth/login").send({ loginId, password });
+  expect(response.status).toBe(200);
+  return agent;
+};
+
+const createEdition = async (status: EditionStatus = "DRAFT"): Promise<string> => {
+  const row = await prisma.edition.create({
+    data: { companyUid, titleUid, name: `Doc Edition ${randomUUID()}`, status },
+  });
+  return row.uid;
+};
+
+const createSeededDoc = async (editionUid: string, label: string, version = 1): Promise<{ uid: string; storageUid: string }> => {
+  const uid = randomUUID();
+  const storageUid = await storage.save("dtp-doc", companyUid, uid, Buffer.from("{}"), "json");
+  await prisma.document.create({
+    data: { uid, companyUid, editionUid, title: label, storageUid, version },
+  });
+  return { uid, storageUid };
+};
+
+beforeAll(async () => {
+  const company = await prisma.company.create({ data: { name: `Doc Test ${randomUUID()}` } });
+  companyUid = company.uid;
+  companyUids.push(company.uid);
+  await prisma.companyLimit.create({ data: { companyUid } });
+  const title = await prisma.title.create({ data: { companyUid, name: `Doc Title ${randomUUID()}` } });
+  titleUid = title.uid;
+
+  const admin = await makeUser("ADMIN", "doc-admin");
+  adminUid = admin.uid;
+  const editor2 = await makeUser("MEMBER", "doc-editor");
+  editor2Uid = editor2.uid;
+  const approver = await makeUser("MEMBER", "doc-approver");
+  approverUid = approver.uid;
+
+  await prisma.roleAssignment.createMany({
+    data: [
+      { companyUid, userUid: editor2Uid, titleUid, role: "EDITOR" },
+      { companyUid, userUid: approverUid, titleUid, role: "APPROVER" },
+    ],
+  });
+
+  const asset = await prisma.asset.create({
+    data: { companyUid, name: "Placement Asset", mimeType: "image/png" },
+  });
+  assetUid = asset.uid;
+
+  adminAgent = await loginAgent(admin.loginId);
+  editor2Agent = await loginAgent(editor2.loginId);
+  approverAgent = await loginAgent(approver.loginId);
+});
+
+afterAll(async () => {
+  await prisma.company.deleteMany({ where: { uid: { in: companyUids } } });
+});
+
+describe("document module", () => {
+  it("saves content with optimistic version increment and storage read-back", async () => {
+    const editionUid = await createEdition();
+    const created = await adminAgent.post("/documents").send({ editionUid, title: "Doc A" });
+    expect(created.status).toBe(201);
+    const docUid = created.body.data.uid as string;
+    const initialStorageUid = created.body.data.storageUid as string;
+
+    const initial = await adminAgent.get(`/documents/${docUid}/content`);
+    expect(initial.status).toBe(200);
+    expect(initial.body.data.version).toBe(1);
+    expect(initial.body.data.data).toEqual({});
+
+    const data = { pages: [{ id: "p1", children: [] }] };
+    const put = await adminAgent.put(`/documents/${docUid}/content`).send({ data, baseVersion: 1 });
+    expect(put.status).toBe(200);
+    expect(put.body.data.version).toBe(2);
+
+    const content = await adminAgent.get(`/documents/${docUid}/content`);
+    expect(content.body.data.version).toBe(2);
+    expect(content.body.data.data).toEqual(data);
+    const currentDocument = await prisma.document.findUniqueOrThrow({ where: { uid: docUid } });
+    expect(currentDocument.storageUid).not.toBe(initialStorageUid);
+    const stored = JSON.parse((await readFile(storage.getPath(currentDocument.storageUid))).toString("utf-8")) as unknown;
+    expect(stored).toEqual(data);
+  });
+
+  it("rejects stale baseVersion with 409 VERSION_CONFLICT", async () => {
+    const editionUid = await createEdition();
+    const created = await adminAgent.post("/documents").send({ editionUid, title: "Doc Version" });
+    const docUid = created.body.data.uid as string;
+    await adminAgent.put(`/documents/${docUid}/content`).send({ data: { v: 1 }, baseVersion: 1 });
+
+    const stale = await adminAgent.put(`/documents/${docUid}/content`).send({ data: { v: 2 }, baseVersion: 1 });
+    expect(stale.status).toBe(409);
+    expect(stale.body.code).toBe(ErrorCode.VERSION_CONFLICT);
+  });
+
+  it("allows only one concurrent save for the same baseVersion", async () => {
+    const editionUid = await createEdition();
+    const doc = await createSeededDoc(editionUid, "Concurrent Save Doc");
+    const [first, second] = await Promise.all([
+      adminAgent.put(`/documents/${doc.uid}/content`).send({
+        data: { value: "first" },
+        baseVersion: 1,
+      }),
+      adminAgent.put(`/documents/${doc.uid}/content`).send({
+        data: { value: "second" },
+        baseVersion: 1,
+      }),
+    ]);
+
+    expect([first.status, second.status].sort()).toEqual([200, 409]);
+    const content = await adminAgent.get(`/documents/${doc.uid}/content`);
+    expect(content.status).toBe(200);
+    expect(content.body.data.data).toEqual({ value: first.status === 200 ? "first" : "second" });
+    expect(content.body.data.version).toBe(2);
+  });
+
+  it("rejects saves on a lock held by another user and allows saves after lock expiry", async () => {
+    const editionUid = await createEdition();
+    const doc = await createSeededDoc(editionUid, "Locked Doc");
+    await prisma.document.update({
+      where: { uid: doc.uid },
+      data: { isLock: true, lockUserUid: editor2Uid, lockExpiresAt: new Date(Date.now() + 60_000) },
+    });
+
+    const locked = await adminAgent.put(`/documents/${doc.uid}/content`).send({ data: { v: 1 }, baseVersion: 1 });
+    expect(locked.status).toBe(409);
+    expect(locked.body.code).toBe(ErrorCode.DOCUMENT_LOCKED);
+
+    await prisma.document.update({
+      where: { uid: doc.uid },
+      data: { lockExpiresAt: new Date(Date.now() - 1_000) },
+    });
+    const expired = await adminAgent.put(`/documents/${doc.uid}/content`).send({ data: { v: 1 }, baseVersion: 1 });
+    expect(expired.status).toBe(200);
+    expect(expired.body.data.version).toBe(2);
+  });
+
+  it("synchronizes AssetPlacement rows to valid assets only and removes stale rows", async () => {
+    const editionUid = await createEdition();
+    const created = await adminAgent.post("/documents").send({ editionUid, title: "Placement Doc" });
+    const docUid = created.body.data.uid as string;
+    const unknownAssetUid = randomUUID();
+    const data = {
+      pages: [
+        {
+          id: "page-1",
+          children: [
+            {
+              type: "frame",
+              id: "frame-valid",
+              children: { type: "image", url: `dtp-asset/${assetUid}/1`, dpi: 72 },
+            },
+            {
+              type: "frame",
+              id: "frame-unknown",
+              children: { type: "image", url: `dtp-asset/${unknownAssetUid}/1`, dpi: 72 },
+            },
+          ],
+        },
+      ],
+    };
+
+    const put = await adminAgent.put(`/documents/${docUid}/content`).send({ data, baseVersion: 1 });
+    expect(put.status).toBe(200);
+    const placements = await prisma.assetPlacement.findMany({ where: { documentUid: docUid } });
+    expect(placements).toHaveLength(1);
+    expect(placements[0]?.assetUid).toBe(assetUid);
+    expect(placements[0]?.frameId).toBe("frame-valid");
+    expect(placements[0]?.placedVersionNo).toBe(1);
+
+    const removed = await adminAgent.put(`/documents/${docUid}/content`).send({
+      data: { pages: [{ id: "page-1", children: [] }] },
+      baseVersion: 2,
+    });
+    expect(removed.status).toBe(200);
+    expect(await prisma.assetPlacement.count({ where: { documentUid: docUid } })).toBe(0);
+  });
+
+  it("blocks saves in IN_REVIEW (EDITION_NOT_EDITABLE) and PUBLISHED (EDITION_IMMUTABLE)", async () => {
+    const inReviewEdition = await createEdition("IN_REVIEW");
+    const inReviewDoc = await createSeededDoc(inReviewEdition, "In Review Doc");
+    const reviewSave = await adminAgent
+      .put(`/documents/${inReviewDoc.uid}/content`)
+      .send({ data: { v: 1 }, baseVersion: 1 });
+    expect(reviewSave.status).toBe(409);
+    expect(reviewSave.body.code).toBe(ErrorCode.EDITION_NOT_EDITABLE);
+
+    const publishedEdition = await createEdition("PUBLISHED");
+    const publishedDoc = await createSeededDoc(publishedEdition, "Published Doc");
+    const publishedSave = await adminAgent
+      .put(`/documents/${publishedDoc.uid}/content`)
+      .send({ data: { v: 1 }, baseVersion: 1 });
+    expect(publishedSave.status).toBe(409);
+    expect(publishedSave.body.code).toBe(ErrorCode.EDITION_IMMUTABLE);
+  });
+
+  it("runs lock → heartbeat → expiry takeover → forced unlock with FORCE_UNLOCK audit", async () => {
+    const editionUid = await createEdition();
+    const doc = await createSeededDoc(editionUid, "Lock Flow Doc");
+
+    const locked = await adminAgent.post(`/documents/${doc.uid}/lock`).send({});
+    expect(locked.status).toBe(200);
+    expect(typeof locked.body.data.lockExpiresAt).toBe("string");
+
+    const heartbeat = await adminAgent.post(`/documents/${doc.uid}/lock/heartbeat`).send({});
+    expect(heartbeat.status).toBe(200);
+    expect(new Date(heartbeat.body.data.lockExpiresAt).getTime()).toBeGreaterThanOrEqual(
+      new Date(locked.body.data.lockExpiresAt).getTime(),
+    );
+
+    await prisma.document.update({
+      where: { uid: doc.uid },
+      data: { lockExpiresAt: new Date(Date.now() - 1_000) },
+    });
+    const takeover = await editor2Agent.post(`/documents/${doc.uid}/lock`).send({});
+    expect(takeover.status).toBe(200);
+    const afterTakeover = await prisma.document.findUnique({ where: { uid: doc.uid } });
+    expect(afterTakeover?.lockUserUid).toBe(editor2Uid);
+
+    const forced = await approverAgent
+      .delete(`/documents/${doc.uid}/lock?force=true&reason=stuck`)
+      .send();
+    expect(forced.status).toBe(204);
+    const unlocked = await prisma.document.findUnique({ where: { uid: doc.uid } });
+    expect(unlocked?.isLock).toBe(false);
+    expect(unlocked?.lockUserUid).toBeNull();
+    expect(unlocked?.lockExpiresAt).toBeNull();
+
+    const audit = await prisma.log.findFirst({
+      where: { entityUid: doc.uid, action: "FORCE_UNLOCK" },
+    });
+    expect(audit).not.toBeNull();
+    expect((audit?.metadata as { reason?: string } | null)?.reason).toBe("stuck");
+  });
+
+  it("grants a fresh document lock to only one concurrent editor", async () => {
+    const editionUid = await createEdition();
+    const doc = await createSeededDoc(editionUid, "Concurrent Lock Doc");
+    const [first, second] = await Promise.all([
+      adminAgent.post(`/documents/${doc.uid}/lock`).send({}),
+      editor2Agent.post(`/documents/${doc.uid}/lock`).send({}),
+    ]);
+
+    expect([first.status, second.status].sort()).toEqual([200, 409]);
+    const persisted = await prisma.document.findUniqueOrThrow({ where: { uid: doc.uid } });
+    expect(persisted.lockUserUid).toBe(first.status === 200 ? adminUid : editor2Uid);
+  });
+
+  it("queues a DOCUMENT OutputJob and returns 202 without rendering", async () => {
+    const editionUid = await createEdition();
+    const doc = await createSeededDoc(editionUid, "Export Doc");
+    await prisma.assetPlacement.deleteMany({ where: { documentUid: doc.uid } });
+
+    const response = await adminAgent.post(`/documents/${doc.uid}/export-pdf`).send({});
+    expect(response.status).toBe(202);
+    expect(response.body.data.status).toBe("QUEUED");
+    const jobUid = response.body.data.jobUid as string;
+
+    const job = await prisma.outputJob.findUnique({ where: { uid: jobUid } });
+    expect(job?.status).toBe("QUEUED");
+    expect(job?.targetType).toBe("DOCUMENT");
+    expect(job?.documentUid).toBe(doc.uid);
+    expect(job?.pdfStorageUid).toBeNull();
+    expect(job?.createdUserUid).toBe(adminUid);
+    const audit = await prisma.log.findFirst({ where: { entityUid: jobUid, action: "EXPORT" } });
+    expect(audit).not.toBeNull();
+  });
+});

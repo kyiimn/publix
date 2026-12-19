@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { publicationTypeSchema } from "../title/title.enum.js";
+import { paginationSchema } from "../shared/pagination.schema.js";
 import {
   bindingTypeSchema,
   editionStatusSchema,
@@ -131,6 +132,13 @@ export const forkEditionSchema = z.object({
   issueNo: z.number().int().min(1).optional(),
   coverDate: z.coerce.date().optional(),
 });
+
+/** Schema for listing editions (optionally scoped to a title). */
+export const editionListQuerySchema = paginationSchema.extend({
+  titleUid: z.string().uuid().optional(),
+});
+
+export type EditionListQuery = z.infer<typeof editionListQuerySchema>;
 
 export type CreateEditionRequest = z.infer<typeof createEditionSchema>;
 export type UpdateEditionRequest = z.infer<typeof updateEditionSchema>;

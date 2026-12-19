@@ -7,13 +7,13 @@ import {
 
 /** Schema for creating a department within a company. */
 export const createDeptSchema = z.object({
-  name: z.string().min(1).max(100),
+  name: z.string().min(1).max(128),
   sort: z.number().int().default(0),
 });
 
 /** Schema for updating a department. */
 export const updateDeptSchema = z.object({
-  name: z.string().min(1).max(100).optional(),
+  name: z.string().min(1).max(128).optional(),
   sort: z.number().int().optional(),
 });
 

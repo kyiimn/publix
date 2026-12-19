@@ -143,6 +143,25 @@ export const ErrorCode = {
   MCP_DISABLED: 'MCP_DISABLED',
   MCP_LIMIT_EXCEEDED: 'MCP_LIMIT_EXCEEDED',
 
+  // DTP (web DTP — books/magazines)
+  SCOPE_MISMATCH: 'SCOPE_MISMATCH',
+  ROLE_DENIED: 'ROLE_DENIED',
+  EDITION_IMMUTABLE: 'EDITION_IMMUTABLE',
+  EDITION_NOT_EDITABLE: 'EDITION_NOT_EDITABLE',
+  EDITION_STATUS_CONFLICT: 'EDITION_STATUS_CONFLICT',
+  FORK_SOURCE_INVALID: 'FORK_SOURCE_INVALID',
+  ENTITY_IN_USE: 'ENTITY_IN_USE',
+  DOCUMENT_LOCKED: 'DOCUMENT_LOCKED',
+  VERSION_CONFLICT: 'VERSION_CONFLICT',
+  BOOK_BATCH_CONFLICT: 'BOOK_BATCH_CONFLICT',
+  ASSET_IN_USE: 'ASSET_IN_USE',
+  OUTPUT_JOB_NOT_CANCELABLE: 'OUTPUT_JOB_NOT_CANCELABLE',
+  TITLE_LIMIT_EXCEEDED: 'TITLE_LIMIT_EXCEEDED',
+  STORAGE_QUOTA_EXCEEDED: 'STORAGE_QUOTA_EXCEEDED',
+  WORKER_TIMEOUT: 'WORKER_TIMEOUT',
+  RENDER_FAILED: 'RENDER_FAILED',
+  CONTENT_INVALID: 'CONTENT_INVALID',
+
   // GENERIC
   NOT_FOUND: 'NOT_FOUND',
   DUPLICATE: 'DUPLICATE',
@@ -270,6 +289,25 @@ export const ERROR_MESSAGES_KR: Readonly<Record<ErrorCode, string>> = {
   [ErrorCode.STORAGE_LIMIT_EXCEEDED]: '데이터 용량 한도를 초과했습니다.',
   [ErrorCode.MCP_DISABLED]: '이 업체는 AI 서비스 연결이 허용되지 않았습니다. 관리자에게 문의해주세요.',
   [ErrorCode.MCP_LIMIT_EXCEEDED]: 'MCP 연결 수 한도를 초과했습니다.',
+
+  // DTP (web DTP — books/magazines)
+  [ErrorCode.SCOPE_MISMATCH]: '요청한 자원이 소속 회사에 속하지 않습니다.',
+  [ErrorCode.ROLE_DENIED]: '이 작업에 필요한 권한이 없습니다.',
+  [ErrorCode.EDITION_IMMUTABLE]: '발행 완료/보관된 발행 단위는 변경할 수 없습니다.',
+  [ErrorCode.EDITION_NOT_EDITABLE]: '현재 상태에서는 편집할 수 없습니다.',
+  [ErrorCode.EDITION_STATUS_CONFLICT]: '허용되지 않는 상태 전이입니다.',
+  [ErrorCode.FORK_SOURCE_INVALID]: '발행 완료/보관 상태의 발행 단위만 복제할 수 있습니다.',
+  [ErrorCode.ENTITY_IN_USE]: '하위 리소스가 있어 삭제할 수 없습니다.',
+  [ErrorCode.DOCUMENT_LOCKED]: '다른 사용자가 편집 중인 문서입니다.',
+  [ErrorCode.VERSION_CONFLICT]: '문서가 이미 갱신되었습니다. 다시 불러오세요.',
+  [ErrorCode.BOOK_BATCH_CONFLICT]: '일괄 저장 대상 문서 중 잠금·버전 충돌이 있습니다.',
+  [ErrorCode.ASSET_IN_USE]: '문서에 배치되어 있는 자산은 삭제할 수 없습니다.',
+  [ErrorCode.OUTPUT_JOB_NOT_CANCELABLE]: '현재 상태의 출력 작업은 취소할 수 없습니다.',
+  [ErrorCode.TITLE_LIMIT_EXCEEDED]: '회사 제목 생성 한도를 초과했습니다.',
+  [ErrorCode.STORAGE_QUOTA_EXCEEDED]: '회사 저장 용량 한도를 초과했습니다.',
+  [ErrorCode.WORKER_TIMEOUT]: '출력 작업이 응답하지 않아 실패 처리되었습니다.',
+  [ErrorCode.RENDER_FAILED]: 'PDF 렌더링에 실패했습니다.',
+  [ErrorCode.CONTENT_INVALID]: '문서 콘텐츠가 유효하지 않습니다.',
 
   // GENERIC
   [ErrorCode.NOT_FOUND]: '대상을 찾을 수 없습니다.',

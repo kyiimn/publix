@@ -1,0 +1,230 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { prisma, type EditionStatus } from "@publix/dtp-db";
+import { ErrorCode } from "@publix/core";
+import type { EditionAction } from "@publix/dtp-dto";
+import type { AuthUserEntity } from "@/modules/auth/auth.types";
+import {
+  assertEditionAction,
+  assertEditionMutable,
+  assertTitleRole,
+  loadEditionOwned,
+} from "./edition-guard";
+
+const companyUids: string[] = [];
+const roleAssignmentUids: string[] = [];
+
+let companyA = "";
+let companyB = "";
+let titleA = "";
+let titleB = "";
+let adminUser: AuthUserEntity;
+let editorUser: AuthUserEntity;
+let noRoleUser: AuthUserEntity;
+let viewerUser: AuthUserEntity;
+let deptUid = "";
+let deniedUser: AuthUserEntity;
+const editions: Record<string, string> = {};
+
+const makeAuthUser = (
+  uid: string,
+  companyUid: string,
+  companyRole: "OWNER" | "ADMIN" | "MEMBER",
+  deptUid: string | null = null,
+): AuthUserEntity => ({
+  uid,
+  loginId: `u-${uid.slice(0, 8)}`,
+  name: "Test",
+  email: null,
+  companyUid,
+  deptUid,
+  companyName: "Test Company",
+  deptName: null,
+  companyRole,
+  isUse: true,
+  createdAt: new Date(),
+  updatedAt: new Date(),
+});
+
+const createUser = async (
+  companyUid: string,
+  companyRole: "ADMIN" | "MEMBER",
+  deptUidValue: string | null = null,
+): Promise<AuthUserEntity> => {
+  const row = await prisma.user.create({
+    data: {
+      companyUid,
+      deptUid: deptUidValue ?? undefined,
+      loginId: `guard-${randomUUID()}`,
+      password: "x",
+      name: "Guard User",
+      companyRole,
+    },
+  });
+  return makeAuthUser(row.uid, companyUid, companyRole, deptUidValue);
+};
+
+const assign = async (
+  userUid: string | null,
+  deptUidValue: string | null,
+  titleUidValue: string,
+  role: "VIEWER" | "EDITOR",
+  effect: "ALLOW" | "DENY",
+): Promise<void> => {
+  const row = await prisma.roleAssignment.create({
+    data: {
+      companyUid: companyA,
+      userUid,
+      deptUid: deptUidValue,
+      titleUid: titleUidValue,
+      role,
+      effect,
+    },
+  });
+  roleAssignmentUids.push(row.uid);
+};
+
+const createEdition = async (status: EditionStatus): Promise<string> => {
+  const row = await prisma.edition.create({
+    data: {
+      companyUid: companyA,
+      titleUid: titleA,
+      name: `Edition ${status} ${randomUUID()}`,
+      status,
+    },
+  });
+  return row.uid;
+};
+
+beforeAll(async () => {
+  const a = await prisma.company.create({ data: { name: `Guard A ${randomUUID()}` } });
+  const b = await prisma.company.create({ data: { name: `Guard B ${randomUUID()}` } });
+  companyA = a.uid;
+  companyB = b.uid;
+  companyUids.push(a.uid, b.uid);
+
+  const tA = await prisma.title.create({ data: { companyUid: companyA, name: `Guard Title A ${randomUUID()}` } });
+  const tB = await prisma.title.create({ data: { companyUid: companyB, name: `Guard Title B ${randomUUID()}` } });
+  titleA = tA.uid;
+  titleB = tB.uid;
+
+  const dept = await prisma.dept.create({ data: { companyUid: companyA, name: `Guard Dept ${randomUUID()}` } });
+  deptUid = dept.uid;
+
+  adminUser = await createUser(companyA, "ADMIN");
+  editorUser = await createUser(companyA, "MEMBER");
+  noRoleUser = await createUser(companyA, "MEMBER");
+  viewerUser = await createUser(companyA, "MEMBER");
+  deniedUser = await createUser(companyA, "MEMBER", deptUid);
+
+  await assign(editorUser.uid, null, titleA, "EDITOR", "ALLOW");
+  await assign(viewerUser.uid, null, titleA, "VIEWER", "ALLOW");
+  await assign(deniedUser.uid, null, titleA, "EDITOR", "DENY");
+  await assign(null, deptUid, titleA, "EDITOR", "ALLOW");
+
+  for (const status of ["DRAFT", "IN_REVIEW", "APPROVED", "PUBLISHED", "ARCHIVED"] as const) {
+    editions[status] = await createEdition(status);
+  }
+});
+
+afterAll(async () => {
+  await prisma.company.deleteMany({ where: { uid: { in: companyUids } } });
+});
+
+describe("edition guard", () => {
+  it("lets ADMIN perform every matrix-permitted action and reports IMMUTABLE for PUBLISHED EDIT", async () => {
+    const permittedByStatus: Record<EditionStatus, readonly EditionAction[]> = {
+      DRAFT: ["VIEW", "EDIT", "REQUEST_REVIEW", "COMMENT", "FORCE_UNLOCK", "EXPORT_PROOF"],
+      IN_REVIEW: ["VIEW", "COMMENT", "REJECT", "APPROVE", "FORCE_UNLOCK", "EXPORT_PROOF"],
+      APPROVED: ["VIEW", "REJECT", "PUBLISH", "FORCE_UNLOCK", "EXPORT_FINAL"],
+      PUBLISHED: ["VIEW", "ARCHIVE", "FORK", "FORCE_UNLOCK", "EXPORT_RERUN"],
+      ARCHIVED: ["VIEW", "RESTORE", "FORCE_UNLOCK"],
+    };
+    for (const [status, actions] of Object.entries(permittedByStatus) as Array<
+      [EditionStatus, readonly EditionAction[]]
+    >) {
+      const editionUid = editions[status];
+      if (editionUid === undefined) continue;
+      for (const action of actions) {
+        const result = await assertEditionAction(adminUser, editionUid, action);
+        expect(result.edition.uid).toBe(editionUid);
+      }
+    }
+
+    const draft = editions["DRAFT"]!;
+    const passed = await assertEditionAction(adminUser, draft, "EDIT");
+    expect(passed.roles.size).toBe(5);
+
+    await expect(assertEditionAction(noRoleUser, editions["DRAFT"]!, "VIEW")).rejects.toMatchObject({
+      status: 403,
+      code: ErrorCode.ROLE_DENIED,
+    });
+    await expect(assertEditionAction(editorUser, editions["IN_REVIEW"]!, "EDIT")).rejects.toMatchObject({
+      status: 409,
+      code: ErrorCode.EDITION_NOT_EDITABLE,
+    });
+    await expect(assertEditionAction(adminUser, editions["PUBLISHED"]!, "EDIT")).rejects.toMatchObject({
+      status: 409,
+      code: ErrorCode.EDITION_IMMUTABLE,
+    });
+    const published = await loadEditionOwned(companyA, editions["PUBLISHED"]!);
+    let caught: unknown;
+    try {
+      assertEditionMutable(published);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toMatchObject({ status: 409, code: ErrorCode.EDITION_IMMUTABLE });
+  });
+
+  it("returns 403 ROLE_DENIED for a user with no role", async () => {
+    await expect(assertEditionAction(noRoleUser, editions["DRAFT"]!, "EDIT")).rejects.toMatchObject({
+      status: 403,
+      code: ErrorCode.ROLE_DENIED,
+    });
+  });
+
+  it("lets DENY at the same level override ALLOW", async () => {
+    await expect(assertEditionAction(deniedUser, editions["DRAFT"]!, "EDIT")).rejects.toMatchObject({
+      status: 403,
+      code: ErrorCode.ROLE_DENIED,
+    });
+  });
+
+  it("returns 409 EDITION_NOT_EDITABLE for EDITOR EDIT in IN_REVIEW", async () => {
+    await expect(assertEditionAction(editorUser, editions["IN_REVIEW"]!, "EDIT")).rejects.toMatchObject({
+      status: 409,
+      code: ErrorCode.EDITION_NOT_EDITABLE,
+    });
+  });
+
+  it("returns 409 EDITION_IMMUTABLE for ADMIN EDIT in PUBLISHED", async () => {
+    await expect(assertEditionAction(adminUser, editions["PUBLISHED"]!, "EDIT")).rejects.toMatchObject({
+      status: 409,
+      code: ErrorCode.EDITION_IMMUTABLE,
+    });
+  });
+
+  it("assertTitleRole enforces title-scoped roles", async () => {
+    await expect(assertTitleRole(viewerUser, titleA, "VIEWER")).resolves.toBeUndefined();
+    await expect(assertTitleRole(editorUser, titleA, "VIEWER")).rejects.toMatchObject({
+      status: 403,
+      code: ErrorCode.ROLE_DENIED,
+    });
+    await expect(assertTitleRole(editorUser, titleB, "VIEWER")).rejects.toMatchObject({
+      status: 404,
+      code: ErrorCode.NOT_FOUND,
+    });
+    await expect(assertTitleRole(deniedUser, titleA, "VIEWER")).rejects.toMatchObject({
+      status: 403,
+      code: ErrorCode.ROLE_DENIED,
+    });
+    const otherTitle = await prisma.title.create({
+      data: { companyUid: companyA, name: `Guard Other ${randomUUID()}` },
+    });
+    await expect(assertTitleRole(editorUser, otherTitle.uid, "VIEWER")).rejects.toMatchObject({
+      status: 403,
+      code: ErrorCode.ROLE_DENIED,
+    });
+  });
+});

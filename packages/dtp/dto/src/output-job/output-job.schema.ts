@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { outputJobStatusSchema } from "../edition/edition.enum.js";
+import { paginationSchema } from "../shared/pagination.schema.js";
 
 /** Schema for requesting an asynchronous document PDF export. */
 export const createDocumentExportSchema = z.object({
@@ -8,7 +9,7 @@ export const createDocumentExportSchema = z.object({
 });
 
 /** Schema for listing output jobs. */
-export const outputJobListQuerySchema = z.object({
+export const outputJobListQuerySchema = paginationSchema.extend({
   editionUid: z.string().uuid().optional(),
   status: outputJobStatusSchema.optional(),
 });

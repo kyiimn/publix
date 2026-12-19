@@ -19,5 +19,12 @@ export const assetMetadataSchema = z.object({
   tags: z.array(z.string()).default([]),
 });
 
+/** Schema for asset version path params (`/assets/:uid/versions/:no/...`). */
+export const assetVersionParamSchema = z.object({
+  uid: z.string().uuid(),
+  no: z.coerce.number().int().min(1),
+});
+
 export type AssetListQuery = z.infer<typeof assetListQuerySchema>;
 export type AssetMetadataRequest = z.infer<typeof assetMetadataSchema>;
+export type AssetVersionParam = z.infer<typeof assetVersionParamSchema>;

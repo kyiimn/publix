@@ -1,0 +1,216 @@
+# ENDPOINT.md — publix DTP API
+
+Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-api`.
+**Approved contract:** `docs/DTP_IMPLEMENTATION_PLAN.md` 부록 B. Implementation and this reference must match that contract.
+
+---
+
+## Overview
+
+| Property | Value |
+|----------|-------|
+| Framework | Express 5 (Flat Module) |
+| Base URL | `http://localhost:3100` |
+| Auth | HttpOnly cookie-based JWT (`access_token` + `refresh_token`) |
+| Body parsing | `bigintJsonMiddleware()` replaces `express.json()` |
+| BigInt fields | `bytes` / `storageBytes` serialize as `{ "__bigint__": "<digits>" }` |
+| Decimal fields | mm values are mapped to `number` by response mappers |
+| IP Filter | `allowIP(ADMIN_ALLOWED_IPS)` on `/system` only |
+
+### Response Envelope
+
+```json
+// Success
+{ "ok": true, "data": { ... } }
+
+// Error
+{ "ok": false, "message": "Error description", "code": "ERROR_CODE" }
+
+// Validation error (422)
+{ "ok": false, "message": "Validation error", "code": "VALIDATION_ERROR", "errors": { ... } }
+```
+
+- Delete endpoints return `204 No Content` with an empty body.
+- Every response carries an `X-Request-Id` header.
+- Audit logs are best-effort and never affect the response.
+
+### Authentication
+
+- `POST /auth/login` and `POST /auth/refresh` set `access_token` and `refresh_token` cookies.
+- All `/admin/*` and content routes use `authenticate` + `requireCompanyScope`; `/admin/*` additionally requires `requireDtpAdmin` (`companyRole` OWNER/ADMIN).
+- `/system/*` is outside company scope and uses no JWT — it is protected only by the `ADMIN_ALLOWED_IPS` IP whitelist.
+- Content permission checks go through `assertEditionAction` / `assertTitleRole` (`ErrorCode.ROLE_DENIED` 403, `EDITION_NOT_EDITABLE` 409, `EDITION_IMMUTABLE` 409).
+
+---
+
+## `/auth` (public + cookies)
+
+| Method / Path | Auth | Success | Main errors |
+|---|---|---|---|
+| `POST /auth/login` | public | `200` + cookies, `data: null` | `401 INVALID_CREDENTIALS`, `401 USER_DISABLED` |
+| `POST /auth/refresh` | public (refresh cookie or body) | `200` + cookies, `data: null` | `401 SESSION_REVOKED`, `401 TOKEN_EXPIRED`, `401 UNAUTHORIZED` |
+| `POST /auth/logout` | `authenticate` | `204` | `401` |
+| `GET /auth/me` | `authenticate` | `200 AuthUserResponse` | `401` |
+| `POST /auth/change-password` | `authenticate` | `204` | `401 INVALID_CREDENTIALS`, `422 VALIDATION_ERROR` |
+
+---
+
+## `/admin/*` (`authenticate` + `requireDtpAdmin` + `requireCompanyScope`)
+
+| Method / Path | Success | Main errors |
+|---|---|---|
+| `GET /admin/company` | `200 CompanyResponse` | `404 NOT_FOUND` |
+| `PATCH /admin/company` | `200 CompanyResponse` | `422 DUPLICATE` |
+| `GET /admin/company/limits` | `200 CompanyLimitResponse` (`storageBytes` bigint) | `404 NOT_FOUND` |
+| `PATCH /admin/company/limits` | `200 CompanyLimitResponse` (`storageBytes` bigint) | `422 VALIDATION_ERROR` |
+| `GET /admin/depts` · `GET /admin/depts/:uid` | `200` | `404 NOT_FOUND` |
+| `POST /admin/depts` | `201 DeptResponse` | `422 DUPLICATE` |
+| `PATCH /admin/depts/:uid` | `200 DeptResponse` | `404 NOT_FOUND`, `422 DUPLICATE` |
+| `DELETE /admin/depts/:uid` | `204` | `404`, `409 ENTITY_IN_USE` |
+| `GET /admin/users` · `GET /admin/users/:uid` | `200` | `404 NOT_FOUND` |
+| `POST /admin/users` | `201 UserResponse` | `422 USER_LIMIT_EXCEEDED`, `422 DUPLICATE` |
+| `PATCH /admin/users/:uid` | `200 UserResponse` | `404`, `403 SCOPE_MISMATCH`, `422 VALIDATION_ERROR` |
+| `DELETE /admin/users/:uid` | `204` | `404 NOT_FOUND` |
+| `GET /admin/role-assignments` | `200` | — |
+| `POST /admin/role-assignments` | `201 RoleAssignmentResponse` | `422 VALIDATION_ERROR`(XOR), `403 SCOPE_MISMATCH`, `404` |
+| `PATCH /admin/role-assignments/:uid` | `200 RoleAssignmentResponse` | `404`, `422 VALIDATION_ERROR`(XOR) |
+| `DELETE /admin/role-assignments/:uid` | `204` | `404` |
+| `POST /admin/fonts/upload` (multipart `file`) | `201 FontResponse` | `400 VALIDATION_ERROR`(extension/file), `403 SCOPE_MISMATCH` |
+| `GET /admin/fonts` · `GET /admin/fonts/:uid` | `200` | `404` |
+| `POST /admin/fonts` (multipart, alias of upload) | `201 FontResponse` | `400`, `422 DUPLICATE` |
+| `PATCH /admin/fonts/:uid` · `DELETE /admin/fonts/:uid` | `200` / `204` | `404` |
+| `GET/POST /admin/colors` · `GET/PATCH/DELETE /admin/colors/:uid` | `200`/`201` | `422 DUPLICATE`, `404` |
+| `GET/POST /admin/units` · `GET/PATCH/DELETE /admin/units/:uid` | `200`/`201` | `422 DUPLICATE`, `404` |
+| `GET/POST /admin/output-presets` · `GET/PATCH/DELETE /admin/output-presets/:uid` | `200`/`201` | `422 DUPLICATE`, `404` |
+
+---
+
+## Content routes (`authenticate` + `requireCompanyScope`)
+
+### Resources
+
+| Method / Path | Permission | Success | Main errors |
+|---|---|---|---|
+| `GET /resources?titleUid=` | title `VIEWER`+ when `titleUid` present, member otherwise | `200 ResourceBundleResponse` | `403 ROLE_DENIED`, `404` |
+
+### Titles
+
+| Method / Path | Permission | Success | Main errors |
+|---|---|---|---|
+| `GET /titles?mine=&page=&limit=&search=` | member (`mine=true` default → assigned titles; ADMIN sees all) | `200` | — |
+| `POST /titles` | member | `201 TitleResponse` | `422 TITLE_LIMIT_EXCEEDED`, `422 DUPLICATE` |
+| `GET /titles/:uid` | title role holder or ADMIN | `200 TitleResponse` | `404`, `403 ROLE_DENIED` |
+| `PATCH /titles/:uid` | `EDITOR` or ADMIN | `200 TitleResponse` | `403`, `404`, `422` |
+| `DELETE /titles/:uid` | ADMIN | `204` | `403 ROLE_DENIED`, `409 ENTITY_IN_USE` |
+| `GET /titles/:uid/font-policy` | `EDITOR` | `200 FontPolicyResponse` | `403`, `404` |
+| `PUT /titles/:uid/font-policy` | `EDITOR` | `200 FontPolicyResponse` | `403`, `422` |
+| `GET /titles/:uid/color-override` | `EDITOR` | `200 ColorOverrideResponse` | `403`, `404` |
+| `PUT /titles/:uid/color-override` | `EDITOR` | `200 ColorOverrideResponse` | `403`, `422` (cmyk) |
+
+### Editions
+
+| Method / Path | Permission / state | Success | Main errors |
+|---|---|---|---|
+| `GET /editions?titleUid=` | title `VIEWER` (or assigned scope) | `200` | `403`, `404` |
+| `POST /editions` | title `EDITOR` | `201 EditionResponse` (status DRAFT, forkReason NEW) | `422 VALIDATION_ERROR` (BOOK/MAGAZINE fields) |
+| `GET /editions/:uid` | `VIEW` | `200 EditionResponse` | `404`, `403` |
+| `PATCH /editions/:uid` | `EDIT` + DRAFT | `200 EditionResponse` | `409 EDITION_NOT_EDITABLE`, `409 EDITION_IMMUTABLE` |
+| `PATCH /editions/:uid/status { to }` | transition role | `200 EditionResponse` | `409 EDITION_STATUS_CONFLICT`, `403 ROLE_DENIED` |
+| `POST /editions/:uid/fork` | `FORK`, source PUBLISHED/ARCHIVED | `201 EditionResponse` | `409 FORK_SOURCE_INVALID`, `403` |
+| `DELETE /editions/:uid` | `EDIT` + DRAFT | `204` | `409 ENTITY_IN_USE`, `409 EDITION_NOT_EDITABLE` |
+
+### Documents
+
+| Method / Path | Permission / state | Success | Main errors |
+|---|---|---|---|
+| `GET /documents?editionUid=` | `VIEW` | `200` | `403`, `404` |
+| `POST /documents` | `EDIT` + DRAFT | `201 DocumentResponse` | `409 EDITION_NOT_EDITABLE` |
+| `GET /documents/:uid` | `VIEW` | `200 DocumentResponse` | `404` |
+| `PATCH /documents/:uid` | `EDIT` + DRAFT | `200 DocumentResponse` | `409 EDITION_NOT_EDITABLE` |
+| `DELETE /documents/:uid` | `EDIT` + DRAFT | `204` | `409 EDITION_NOT_EDITABLE` |
+| `GET /documents/:uid/content` | `VIEW` | `200 { data, version }` | `404` |
+| `PUT /documents/:uid/content { data, baseVersion }` | `EDIT` + DRAFT | `200 { version }` | `409 DOCUMENT_LOCKED`, `409 VERSION_CONFLICT`, `409 EDITION_IMMUTABLE`, `409 EDITION_NOT_EDITABLE` |
+| `POST /documents/:uid/lock` | `EDIT` | `200 { lockExpiresAt }` | `409 DOCUMENT_LOCKED` |
+| `POST /documents/:uid/lock/heartbeat` | lock holder | `200 { lockExpiresAt }` | `409 DOCUMENT_LOCKED` |
+| `DELETE /documents/:uid/lock` (`?force=true&reason=`) | 본인 / `FORCE_UNLOCK` | `204` | `409`, `403` |
+| `POST /documents/:uid/export-pdf { outputPresetUid?, options? }` | `OUTPUT` + status action | `202 { jobUid, status: "QUEUED" }` | `409 EDITION_STATUS_CONFLICT`, `403` |
+
+### Assets
+
+| Method / Path | Permission | Success | Main errors |
+|---|---|---|---|
+| `POST /assets` (multipart: `file`, `name`, `titleUid?`, `tags`) | title `EDITOR` / ADMIN(company) | `201 AssetResponse` | `422 STORAGE_QUOTA_EXCEEDED`, `400`, `403` |
+| `GET /assets?titleUid=&scope=` | title `VIEWER` / member | `200` (`scope=TITLE`: title assets + company assets; `scope=COMPANY` or unscoped: company assets only) | `403`, `422` |
+| `GET /assets/:uid` · `GET /assets/:uid/versions` | `VIEWER` | `200` (versions include `bytes` bigint) | `404`, `403` |
+| `POST /assets/:uid/versions` (multipart: `file`) | title `EDITOR` / ADMIN | `201 AssetVersionResponse` (`bytes` bigint) | `404`, `422 STORAGE_QUOTA_EXCEEDED` |
+| `GET /assets/:uid/versions/:no/proxy` | `VIEWER` | `200` PNG stream | `404` |
+| `GET /assets/:uid/versions/:no/original` | `EDITOR` / ADMIN | `200` original stream | `403`, `404` |
+| `GET /assets/:uid/placements` | `VIEWER` | `200` (`isOutdated` included) | `404` |
+| `DELETE /assets/:uid` | title `EDITOR` / ADMIN | `204` | `409 ASSET_IN_USE` |
+
+### Articles
+
+| Method / Path | Permission | Success | Main errors |
+|---|---|---|---|
+| `GET /articles?titleUid=&page=&limit=` | title `VIEWER` | `200` | `403` |
+| `POST /articles` | title `EDITOR` | `201 ArticleResponse` | `403` |
+| `GET /articles/:uid` | title `VIEWER` | `200 ArticleResponse` | `404` |
+| `PATCH /articles/:uid` | title `EDITOR` (increments version) | `200 ArticleResponse` | `404` |
+| `DELETE /articles/:uid` | title `EDITOR` | `204` | `404` |
+| `POST /articles/:uid/place { editionUid, documentUid, storyId }` | title `EDITOR` | `200 { body, placedVersionNo }` | `404`, `422 VALIDATION_ERROR` |
+| `GET /articles/:uid/placements` | title `VIEWER` | `200` (`isOutdated` included) | `404` |
+| `DELETE /article-placements/:uid` | edition `EDIT` | `204` | `404` |
+
+### Output jobs
+
+| Method / Path | Permission / state | Success | Main errors |
+|---|---|---|---|
+| `GET /output-jobs?editionUid=&status=&page=&limit=` | `VIEW` (scoped list) | `200` (`bytes` bigint) | `403` |
+| `GET /output-jobs/:uid` | company + `VIEW` | `200 OutputJobResponse` | `404`, `403` |
+| `GET /output-jobs/:uid/download` | `OUTPUT` + COMPLETED | `200` PDF stream (`Content-Disposition: attachment; filename="<uid>.pdf"`) | `403 ROLE_DENIED`, `409 EDITION_STATUS_CONFLICT` |
+| `POST /output-jobs/:uid/cancel` | creator / ADMIN, QUEUED | `200 OutputJobResponse` (CANCELLED) | `403`, `409 OUTPUT_JOB_NOT_CANCELABLE` |
+
+---
+
+## `/system` (IP whitelist `ADMIN_ALLOWED_IPS` — outside company scope, no JWT)
+
+| Method / Path | Success | Main errors |
+|---|---|---|
+| `GET /system/companies` · `POST /system/companies` | `200` / `201` | `403 IP_NOT_ALLOWED`, `403 IP_NOT_DETECTED` |
+| `GET /system/companies/:uid` · `PATCH /system/companies/:uid` · `DELETE /system/companies/:uid` | `200` / `200` / `204` | `404 NOT_FOUND` |
+| `GET/POST /system/companies/:companyUid/depts` · `GET/PATCH/DELETE .../:uid` | `200`/`201`/`204` | `404`, `422 DUPLICATE`, `409 ENTITY_IN_USE` |
+| `GET/POST /system/companies/:companyUid/users` · `GET/PATCH/DELETE .../:uid` | `200`/`201`/`204` | `404`, `422 USER_LIMIT_EXCEEDED` |
+
+---
+
+## System level
+
+| Path | Description |
+|---|---|
+| `GET /ping` | Public `200 pong` |
+| `GET /ws/layout` (upgrade) | Layout session WS — cookie `access_token` → `verifyAccessToken` |
+| `POST /mcp/layout` | OAuth Bearer → stateless MCP stream; `GET`/`DELETE` → `405 NOT_IMPLEMENTED` |
+| `/authorize/confirm`, `/register`, `/token`, `/revoke`, authorization server router | OAuth 2.1 (mount order is load-bearing) |
+
+---
+
+## Error codes (DTP additions)
+
+| Code | HTTP | Meaning |
+|---|---|---|
+| `SCOPE_MISMATCH` | 403 | Requested resource belongs to another company |
+| `ROLE_DENIED` | 403 | Required role/action is not permitted |
+| `EDITION_IMMUTABLE` | 409 | PUBLISHED/ARCHIVED edition cannot be changed |
+| `EDITION_NOT_EDITABLE` | 409 | Current edition status does not allow editing |
+| `EDITION_STATUS_CONFLICT` | 409 | Invalid status transition / output state |
+| `FORK_SOURCE_INVALID` | 409 | Fork source must be PUBLISHED or ARCHIVED |
+| `ENTITY_IN_USE` | 409 | Child resources still reference the target |
+| `DOCUMENT_LOCKED` | 409 | Another user holds a valid document lock |
+| `VERSION_CONFLICT` | 409 | Stale `baseVersion` on content save |
+| `BOOK_BATCH_CONFLICT` | 409 | Batch save conflict (Phase D) |
+| `ASSET_IN_USE` | 409 | Asset still placed in a document |
+| `OUTPUT_JOB_NOT_CANCELABLE` | 409 | Only QUEUED jobs can be cancelled |
+| `TITLE_LIMIT_EXCEEDED` | 422 | Company title limit reached |
+| `USER_LIMIT_EXCEEDED` | 422 | Company user limit reached |
+| `STORAGE_QUOTA_EXCEEDED` | 422 | Company storage quota exceeded |
+| `WORKER_TIMEOUT` / `RENDER_FAILED` / `CONTENT_INVALID` | — | Daemon `OutputJob.errorCode` values |

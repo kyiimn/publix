@@ -23,7 +23,7 @@ enum CompanyRole {
 
 model Company {
   uid       String   @id @default(uuid())
-  name      String   @db.VarChar(200)
+  name      String   @db.VarChar(128)
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -51,7 +51,7 @@ model CompanyLimit {
   uid                  String   @id @default(uuid())
   companyUid           String   @unique @map("company_uid")
   maxTitles            Int      @default(10) @map("max_titles")
-  maxUsers             Int      @default(10) @map("max_users")
+  maxUsers             Int      @default(0) @map("max_users")
   storageBytes         BigInt   @default(10000000000) @map("storage_bytes")
   maxConcurrentOutputs Int      @default(1) @map("max_concurrent_outputs")
   mcpLimit             Int      @default(0) @map("mcp_limit") // -1 = MCP 비활성화(CTS 동일 의미론)
@@ -66,7 +66,7 @@ model CompanyLimit {
 model Dept {
   uid        String   @id @default(uuid())
   companyUid String   @map("company_uid")
-  name       String   @db.VarChar(100)
+  name       String   @db.VarChar(128)
   sort       Int      @default(0)
   createdAt  DateTime @default(now()) @map("created_at")
   updatedAt  DateTime @updatedAt @map("updated_at")
@@ -75,7 +75,6 @@ model Dept {
   users           User[]
   roleAssignments RoleAssignment[]
 
-  @@unique([companyUid, name])
   @@index([companyUid])
   @@map("dtp_dept")
 }
@@ -84,9 +83,9 @@ model User {
   uid         String      @id @default(uuid())
   companyUid  String      @map("company_uid")
   deptUid     String?     @map("dept_uid")
-  loginId     String      @map("login_id") @db.VarChar(100)
+  loginId     String      @unique @map("login_id") @db.VarChar(128)
   password    String      @db.VarChar(255)
-  name        String      @db.VarChar(100)
+  name        String      @db.VarChar(128)
   email       String?     @db.VarChar(255)
   companyRole CompanyRole @default(MEMBER) @map("company_role")
   isUse       Boolean     @default(true) @map("is_use")
@@ -113,7 +112,6 @@ model User {
   articlesUpdated      Article[]      @relation("article_updated_user")
   logs                 Log[]          @relation("log_user")
 
-  @@unique([companyUid, loginId])
   @@index([companyUid])
   @@map("dtp_user")
 }

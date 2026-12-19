@@ -10,9 +10,9 @@ import {
 /** Schema for creating a user. `password` is bcrypt-hashed by the service. */
 export const createUserSchema = z.object({
   deptUid: z.string().uuid().optional(),
-  loginId: z.string().min(1).max(100),
+  loginId: z.string().min(1).max(128),
   password: z.string().min(8).max(128),
-  name: z.string().min(1).max(100),
+  name: z.string().min(1).max(128),
   email: z.string().email().optional(),
   companyRole: companyRoleSchema,
 });
@@ -21,7 +21,7 @@ export const createUserSchema = z.object({
 export const updateUserSchema = z.object({
   deptUid: z.string().uuid().nullable().optional(),
   password: z.string().min(8).max(128).optional(),
-  name: z.string().min(1).max(100).optional(),
+  name: z.string().min(1).max(128).optional(),
   email: z.string().email().nullable().optional(),
   companyRole: companyRoleSchema.optional(),
   isUse: z.boolean().optional(),

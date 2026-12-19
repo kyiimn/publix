@@ -4,6 +4,7 @@ export * from './lib/logger.js';
 export * from './lib/temp-dir.js';
 export * from './lib/file-constants.js';
 export * from './lib/error-codes.js';
+export * from './lib/bigint-json.js';
 export * from './lib/http-error.js';
 export * from './lib/env.js';
 export * from './lib/token-bucket.js';

@@ -1,5 +1,6 @@
 // Shared
 export * from "./shared/pagination.schema.js";
+export * from "./shared/scope.schema.js";
 
 // Company
 export * from "./company/company.enum.js";
@@ -49,3 +50,10 @@ export * from "./role/role.enum.js";
 export * from "./role/role-evaluator.js";
 export * from "./role/role.schema.js";
 export * from "./role/role.response.js";
+
+// Company resources
+export * from "./resource/resource.schema.js";
+export * from "./resource/resource.response.js";
+
+// Agent catalog
+export * from "./agent/dtp-tool-catalog.js";
