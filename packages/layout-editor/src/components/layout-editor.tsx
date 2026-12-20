@@ -2,6 +2,7 @@ import * as React from 'react';
 import {
   Button,
   cn,
+  DensityProvider,
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -4100,6 +4101,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         };
 
   return (
+    <DensityProvider density="compact">
     <FeaturesProvider features={resolvedFeatures}>
       <BookProvider
         adapter={effectiveBookAdapter}
@@ -4119,6 +4121,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
           <div
             ref={rootRef}
             data-layout-editor-root
+            data-density="compact"
             data-role={role}
             data-toolbar-mode={toolbarMode}
             className={cn('w-full h-full flex flex-col overflow-hidden border', className)}
@@ -5186,6 +5189,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       </DocumentResourcesProvider>
       </BookProvider>
     </FeaturesProvider>
+    </DensityProvider>
   );
 });
 

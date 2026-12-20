@@ -70,6 +70,7 @@ export * from './lib/cmyk-to-rgb';
 export * from './lib/utils';
 
 // ── Contexts ───────────────────────────────────────────────────────────────
+export * from './contexts/density-context';
 export * from './contexts/route-search-memory-context';
 
 // ── Layout ─────────────────────────────────────────────────────────────────

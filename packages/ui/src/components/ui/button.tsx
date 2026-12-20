@@ -1,9 +1,10 @@
 import { Button as ButtonPrimitive } from "@base-ui/react/button"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "../../lib/utils"
+import { type UiDensity } from "../../contexts/density-context"
 
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 cursor-pointer items-center justify-center rounded-sm border border-transparent bg-clip-padding text-xs font-medium whitespace-nowrap transition-colors outline-none select-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40 active:not-aria-[haspopup]:translate-y-px disabled:cursor-not-allowed disabled:opacity-45 aria-invalid:border-destructive aria-invalid:ring-1 aria-invalid:ring-destructive/30 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
+  "group/button inline-flex shrink-0 cursor-pointer items-center justify-center rounded-sm border border-transparent bg-clip-padding text-[length:var(--control-font)] font-medium whitespace-nowrap transition-colors outline-none select-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40 active:not-aria-[haspopup]:translate-y-px disabled:cursor-not-allowed disabled:opacity-45 aria-invalid:border-destructive aria-invalid:ring-1 aria-invalid:ring-destructive/30 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-(--icon-size)",
   {
     variants: {
       variant: {
@@ -21,14 +22,14 @@ const buttonVariants = cva(
       },
       size: {
         default:
-          "h-6 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
-        xs: "h-5 gap-1 rounded-sm px-1.5 text-[11px] has-data-[icon=inline-end]:pr-1 has-data-[icon=inline-start]:pl-1 [&_svg:not([class*='size-'])]:size-3",
-        sm: "h-5 gap-1 rounded-sm px-2 text-[11px] has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
-        lg: "h-7 gap-1.5 rounded-sm px-3 has-data-[icon=inline-end]:pr-2.5 has-data-[icon=inline-start]:pl-2.5 [&_svg:not([class*='size-'])]:size-3.5",
-        icon: "size-6 rounded-sm",
-        "icon-xs": "size-5 rounded-sm [&_svg:not([class*='size-'])]:size-3",
-        "icon-sm": "size-5 rounded-sm [&_svg:not([class*='size-'])]:size-3",
-        "icon-lg": "size-7 rounded-sm [&_svg:not([class*='size-'])]:size-3.5",
+          "h-(--control-h) gap-1.5 px-(--control-px) has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
+        xs: "h-(--control-h-xs) gap-1 rounded-sm px-(--control-px-xs) text-[length:var(--control-font-sm)] has-data-[icon=inline-end]:pr-1 has-data-[icon=inline-start]:pl-1 [&_svg:not([class*='size-'])]:size-3",
+        sm: "h-(--control-h-sm) gap-1 rounded-sm px-(--control-px-sm) text-[length:var(--control-font-sm)] has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3.5",
+        lg: "h-(--control-h-lg) gap-1.5 rounded-sm px-3.5 has-data-[icon=inline-end]:pr-2.5 has-data-[icon=inline-start]:pl-2.5 [&_svg:not([class*='size-'])]:size-4",
+        icon: "size-(--control-h) rounded-sm",
+        "icon-xs": "size-(--control-h-xs) rounded-sm [&_svg:not([class*='size-'])]:size-3",
+        "icon-sm": "size-(--control-h-sm) rounded-sm [&_svg:not([class*='size-'])]:size-3.5",
+        "icon-lg": "size-(--control-h-lg) rounded-sm [&_svg:not([class*='size-'])]:size-4",
       },
     },
     defaultVariants: {
@@ -42,11 +43,16 @@ function Button({
   className,
   variant = "default",
   size = "default",
+  density,
   ...props
-}: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
+}: ButtonPrimitive.Props &
+  VariantProps<typeof buttonVariants> & {
+    density?: UiDensity;
+  }) {
   return (
     <ButtonPrimitive
       data-slot="button"
+      data-density={density}
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
     />

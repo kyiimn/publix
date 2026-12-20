@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { cn } from "../../lib/utils";
+import { useDensity, type UiDensity } from "../../contexts/density-context";
 
 /**
  * 아이콘/색상 견본을 선택하기 위한 콤보 컴포넌트.
@@ -42,6 +43,7 @@ function IconCombo<T extends string>({
   renderNullTrigger,
   columns = 3,
   disabled = false,
+  density,
   className,
 }: {
   value: T | null;
@@ -54,9 +56,11 @@ function IconCombo<T extends string>({
   renderNullTrigger?: () => React.ReactNode;
   columns?: number;
   disabled?: boolean;
+  density?: UiDensity;
   className?: string;
 }): React.ReactElement {
   const [open, setOpen] = React.useState(false);
+  const resolvedDensity = useDensity(density);
   const current = options.find((o) => o.value === value);
 
   const handleChange = React.useCallback(
@@ -71,8 +75,9 @@ function IconCombo<T extends string>({
     <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
       <PopoverPrimitive.Trigger
         data-slot="icon-combo-trigger"
+        data-density={density}
         className={cn(
-          "inline-flex size-6 items-center justify-center rounded-sm border border-input bg-popover shadow-2xs transition-colors hover:border-foreground/35 hover:bg-accent hover:text-accent-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-background/70",
+          "inline-flex size-(--control-h) items-center justify-center rounded-sm border border-input bg-popover shadow-2xs transition-colors hover:border-foreground/35 hover:bg-accent hover:text-accent-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-background/70",
           className,
         )}
         disabled={disabled}
@@ -89,6 +94,7 @@ function IconCombo<T extends string>({
         <PopoverPrimitive.Positioner className="z-100001" sideOffset={4} align="start">
           <PopoverPrimitive.Popup
             data-slot="icon-combo-popup"
+            data-density={resolvedDensity}
             className="rounded-lg border border-border bg-popover p-1.5 shadow-xl data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2"
           >
             <div

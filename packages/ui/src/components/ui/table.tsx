@@ -9,7 +9,7 @@ function Table({ className, ...props }: React.ComponentProps<"table">) {
     >
       <table
         data-slot="table"
-        className={cn("w-full caption-bottom text-xs", className)}
+        className={cn("w-full caption-bottom text-[length:var(--control-font)]", className)}
         {...props}
       />
     </div>
@@ -67,7 +67,7 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
     <th
       data-slot="table-head"
       className={cn(
-        "h-7 bg-muted/60 px-2.5 text-left align-middle text-[11px] font-semibold whitespace-nowrap text-muted-foreground [&:has([role=checkbox])]:pr-0",
+        "h-(--table-head-h) bg-muted/60 px-(--table-cell-px) text-left align-middle text-[length:var(--label-font)] font-semibold whitespace-nowrap text-muted-foreground [&:has([role=checkbox])]:pr-0",
         className
       )}
       {...props}
@@ -80,7 +80,7 @@ function TableCell({ className, ...props }: React.ComponentProps<"td">) {
     <td
       data-slot="table-cell"
       className={cn(
-        "px-2.5 py-1.5 align-middle text-xs whitespace-nowrap [&:has([role=checkbox])]:pr-0",
+        "px-(--table-cell-px) py-(--table-cell-py) align-middle text-[length:var(--control-font)] whitespace-nowrap [&:has([role=checkbox])]:pr-0",
         className
       )}
       {...props}

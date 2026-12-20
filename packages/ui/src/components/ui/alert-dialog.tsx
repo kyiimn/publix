@@ -3,6 +3,7 @@ import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog
 import { cn } from "../../lib/utils"
 
 import { Button } from "./button"
+import { useDensity, type UiDensity } from "../../contexts/density-context"
 
 function AlertDialog({ ...props }: AlertDialogPrimitive.Root.Props) {
   return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />
@@ -39,18 +40,22 @@ function AlertDialogOverlay({
 function AlertDialogContent({
   className,
   size = "default",
+  density,
   ...props
 }: AlertDialogPrimitive.Popup.Props & {
   size?: "default" | "sm"
+  density?: UiDensity
 }) {
+  const resolvedDensity = useDensity(density);
   return (
     <AlertDialogPortal>
       <AlertDialogOverlay />
       <AlertDialogPrimitive.Popup
         data-slot="alert-dialog-content"
+        data-density={resolvedDensity}
         data-size={size}
         className={cn(
-          "group/alert-dialog-content fixed top-1/2 left-1/2 z-100000 grid w-full -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-2xl duration-100 outline-none data-[size=default]:max-w-xs data-[size=sm]:max-w-xs data-[size=default]:sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "group/alert-dialog-content fixed top-1/2 left-1/2 z-100000 grid w-full -translate-x-1/2 -translate-y-1/2 gap-(--dialog-gap) rounded-xl border border-border bg-popover p-(--dialog-p) text-popover-foreground shadow-2xl duration-100 outline-none data-[size=default]:max-w-xs data-[size=sm]:max-w-xs data-[size=default]:sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className
         )}
         {...props}
@@ -83,7 +88,7 @@ function AlertDialogFooter({
     <div
       data-slot="alert-dialog-footer"
       className={cn(
-        "flex flex-col-reverse gap-2 group-data-[size=sm]/alert-dialog-content:grid group-data-[size=sm]/alert-dialog-content:grid-cols-2 sm:flex-row sm:justify-end *:data-[slot=button]:h-8 *:data-[slot=button]:px-3 *:data-[slot=alert-dialog-action]:h-8 *:data-[slot=alert-dialog-action]:px-3 *:data-[slot=alert-dialog-cancel]:h-8 *:data-[slot=alert-dialog-cancel]:px-3",
+        "flex flex-col-reverse gap-2 group-data-[size=sm]/alert-dialog-content:grid group-data-[size=sm]/alert-dialog-content:grid-cols-2 sm:flex-row sm:justify-end *:data-[slot=button]:h-(--control-h) *:data-[slot=button]:px-(--control-px) *:data-[slot=alert-dialog-action]:h-(--control-h) *:data-[slot=alert-dialog-action]:px-(--control-px) *:data-[slot=alert-dialog-cancel]:h-(--control-h) *:data-[slot=alert-dialog-cancel]:px-(--control-px)",
         className
       )}
       {...props}
@@ -115,7 +120,7 @@ function AlertDialogTitle({
     <AlertDialogPrimitive.Title
       data-slot="alert-dialog-title"
       className={cn(
-        "font-heading text-sm font-semibold tracking-tight text-foreground sm:group-data-[size=default]/alert-dialog-content:group-has-data-[slot=alert-dialog-media]/alert-dialog-content:col-start-2",
+        "font-heading text-[length:var(--dialog-title-font)] font-semibold tracking-tight text-foreground sm:group-data-[size=default]/alert-dialog-content:group-has-data-[slot=alert-dialog-media]/alert-dialog-content:col-start-2",
         className
       )}
       {...props}

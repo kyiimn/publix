@@ -183,8 +183,6 @@ function UnitInput({
       ref={containerRef}
       data-disabled={disabled || undefined}
       className={cn(
-        showStepButtons ? '' : 'h-6',
-        showStepButtons2 ? '' : 'h-6',
         'overflow-hidden transition-colors',
         'data-[disabled=true]:bg-muted/60 data-[disabled=true]:cursor-not-allowed data-[disabled=true]:**:pointer-events-none',
         variant === 'compact' && [

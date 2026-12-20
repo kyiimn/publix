@@ -98,6 +98,53 @@
   --ribbon-active: #EBF3FC;
   --ribbon-active-border: #B4D6FA;
   --ribbon-divider: #E0E0E0;
+  /* Density tokens — default (App / Admin / External dialogs: comfortable h-8 / 32px) */
+  --control-h: 2rem; /* 32px */
+  --control-h-sm: 1.75rem; /* 28px */
+  --control-h-xs: 1.5rem; /* 24px */
+  --control-h-lg: 2.25rem; /* 36px */
+  --control-px: 0.75rem; /* 12px */
+  --control-px-sm: 0.625rem; /* 10px */
+  --control-px-xs: 0.5rem; /* 8px */
+  --control-font: 0.875rem; /* 14px */
+  --control-font-sm: 0.8125rem; /* 13px */
+  --label-font: 0.8125rem; /* 13px */
+  --icon-size: 1rem; /* 16px */
+  --check-size: 1rem; /* 16px */
+  --dialog-p: 1.25rem; /* 20px */
+  --dialog-gap: 1rem; /* 16px */
+  --dialog-title-font: 1rem; /* 16px */
+  --table-head-h: 2.25rem; /* 36px */
+  --table-cell-px: 0.75rem; /* 12px */
+  --table-cell-py: 0.5rem; /* 8px */
+  --menu-item-py: 0.375rem; /* 6px */
+  --menu-item-px: 0.625rem; /* 10px */
+  --card-spacing-token: 1.25rem; /* 20px */
+}
+
+/* Compact density scope — used exclusively by LayoutEditor and its portaled overlays */
+[data-density="compact"] {
+  --control-h: 1.5rem; /* 24px */
+  --control-h-sm: 1.25rem; /* 20px */
+  --control-h-xs: 1.25rem; /* 20px */
+  --control-h-lg: 1.75rem; /* 28px */
+  --control-px: 0.5rem; /* 8px */
+  --control-px-sm: 0.375rem; /* 6px */
+  --control-px-xs: 0.25rem; /* 4px */
+  --control-font: 0.75rem; /* 12px */
+  --control-font-sm: 0.6875rem; /* 11px */
+  --label-font: 0.6875rem; /* 11px */
+  --icon-size: 0.875rem; /* 14px */
+  --check-size: 0.875rem; /* 14px */
+  --dialog-p: 1rem; /* 16px */
+  --dialog-gap: 0.75rem; /* 12px */
+  --dialog-title-font: 0.875rem; /* 14px */
+  --table-head-h: 1.75rem; /* 28px */
+  --table-cell-px: 0.625rem; /* 10px */
+  --table-cell-py: 0.25rem; /* 4px */
+  --menu-item-py: 0.25rem; /* 4px */
+  --menu-item-px: 0.5rem; /* 8px */
+  --card-spacing-token: 1rem; /* 16px */
 }
 
 /* Dark palette = Adobe InDesign / Spectrum 2 "Medium Dark" chrome:

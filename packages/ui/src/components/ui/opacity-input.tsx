@@ -4,6 +4,7 @@ import * as React from "react";
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { Slider } from "./slider";
 import { cn } from "../../lib/utils";
+import { useDensity, type UiDensity } from "../../contexts/density-context";
 
 /**
  * 숫자 입력 + 포커스 시 하단 슬라이더 팝오버.
@@ -22,14 +23,17 @@ function OpacityInput({
   value,
   onValueChange,
   disabled = false,
+  density,
   className,
 }: {
   value: number;
   onValueChange: (value: number) => void;
   disabled?: boolean;
+  density?: UiDensity;
   className?: string;
 }): React.ReactElement {
   const [open, setOpen] = React.useState(false);
+  const resolvedDensity = useDensity(density);
 
   const clamp = (v: number): number => Math.min(100, Math.max(0, Math.round(v)));
 
@@ -37,9 +41,10 @@ function OpacityInput({
     <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
       <PopoverPrimitive.Trigger
         data-slot="opacity-input-trigger"
+        data-density={density}
         nativeButton={false}
         className={cn(
-          "inline-flex h-6 w-12 items-center rounded-sm border border-input bg-popover px-1.5 text-xs text-foreground shadow-2xs tabular-nums transition-colors hover:border-foreground/35 dark:bg-background/70",
+          "inline-flex h-(--control-h) w-12 items-center rounded-sm border border-input bg-popover px-1.5 text-[length:var(--control-font)] text-foreground shadow-2xs tabular-nums transition-colors hover:border-foreground/35 dark:bg-background/70",
           "focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35",
           "disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-50",
           className,
@@ -68,6 +73,7 @@ function OpacityInput({
         <PopoverPrimitive.Positioner sideOffset={4} align="center" side="bottom">
           <PopoverPrimitive.Popup
             data-slot="opacity-input-popup"
+            data-density={resolvedDensity}
             className="z-50 flex w-36 flex-col gap-2 rounded-lg border border-border bg-popover p-2.5 shadow-xl"
             onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }}
           >

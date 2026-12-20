@@ -4,6 +4,7 @@ import { cn } from "../../lib/utils"
 
 import { Button } from "./button"
 import { XIcon } from "lucide-react"
+import { useDensity, type UiDensity } from "../../contexts/density-context"
 
 const DialogModalContext = React.createContext<boolean>(true);
 
@@ -50,6 +51,7 @@ function DialogContent({
   showOverlay = true,
   draggable,
   disablePointerDismissal = false,
+  density,
   style,
   onPointerDown,
   ...props
@@ -59,6 +61,8 @@ function DialogContent({
   showOverlay?: boolean
   /** 타이틀 바(`DialogHeader`) 드래그 이동 허용 여부. 기본값은 비모달(`modal={false}`)일 때 true. */
   draggable?: boolean
+  /** 밀도 변형 오버라이드. 미지정 시 가장 가까운 DensityProvider(기본 `'default'`)를 따른다. */
+  density?: UiDensity
   /**
    * Accepted for API compatibility — pointer dismissal is disabled on the
    * `Dialog` root (`<Dialog disablePointerDismissal>`), which is where
@@ -68,6 +72,7 @@ function DialogContent({
 }) {
   void disablePointerDismissal;
   const isModal = React.useContext(DialogModalContext);
+  const resolvedDensity = useDensity(density);
   const canDrag = draggable ?? !isModal;
   const popupRef = React.useRef<HTMLDivElement | null>(null);
   const [dragOffset, setDragOffset] = React.useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -138,11 +143,12 @@ function DialogContent({
       <DialogPrimitive.Popup
         ref={popupRef}
         data-slot="dialog-content"
+        data-density={resolvedDensity}
         data-draggable={canDrag ? 'true' : undefined}
         style={mergedStyle}
         onPointerDown={handlePointerDown}
         className={cn(
-          "fixed top-1/2 left-1/2 z-100000 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-3.5 rounded-xl border border-border bg-popover p-4 text-xs/relaxed text-popover-foreground shadow-2xl duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "fixed top-1/2 left-1/2 z-100000 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-(--dialog-gap) rounded-xl border border-border bg-popover p-(--dialog-p) text-[length:var(--control-font)]/relaxed text-popover-foreground shadow-2xl duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           canDrag && "**:data-[slot=dialog-header]:cursor-move **:data-[slot=dialog-header]:select-none",
           className
         )}
@@ -192,7 +198,7 @@ function DialogFooter({
     <div
       data-slot="dialog-footer"
       className={cn(
-        "flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end *:data-[slot=button]:h-7 *:data-[slot=button]:px-3 *:data-[slot=dialog-close]:h-7 *:data-[slot=dialog-close]:px-3",
+        "flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end *:data-[slot=button]:h-(--control-h) *:data-[slot=button]:px-(--control-px) *:data-[slot=dialog-close]:h-(--control-h) *:data-[slot=dialog-close]:px-(--control-px)",
         className
       )}
       {...props}
@@ -211,7 +217,7 @@ function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn("font-heading text-sm font-semibold tracking-tight text-foreground", className)}
+      className={cn("font-heading text-[length:var(--dialog-title-font)] font-semibold tracking-tight text-foreground", className)}
       {...props}
     />
   )
