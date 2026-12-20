@@ -75,6 +75,29 @@ export const reorderBookDocuments = (
 };
 
 /**
+ * Move one document entry to a target index (after removing it from its original position).
+ *
+ * @param book - Source book manifest.
+ * @param documentId - Document ID to move.
+ * @param targetIndex - Desired index in the resulting list (clamped).
+ * @returns New manifest with the document moved, or the same manifest when the ID is absent.
+ * @throws This function does not throw.
+ */
+export const moveBookDocument = (
+  book: BookData,
+  documentId: string,
+  targetIndex: number,
+): BookData => {
+  const orderedIds = book.documents.map((doc) => doc.id);
+  const fromIndex = orderedIds.indexOf(documentId);
+  if (fromIndex === -1) return book;
+  orderedIds.splice(fromIndex, 1);
+  const clampedIndex = Math.max(0, Math.min(orderedIds.length, Math.floor(targetIndex)));
+  orderedIds.splice(clampedIndex, 0, documentId);
+  return reorderBookDocuments(book, orderedIds);
+};
+
+/**
  * Set the style source document after validating membership.
  *
  * @param book - Source book manifest.

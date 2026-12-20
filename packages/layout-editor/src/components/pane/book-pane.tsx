@@ -22,8 +22,8 @@ import {
 } from '../../lib/book-document-status';
 import {
   addBookDocument,
+  moveBookDocument,
   removeBookDocument,
-  reorderBookDocuments,
   setBookStyleSource,
 } from '../../lib/book-ops';
 import { loadBookDocsMap, saveBookChangedDocs } from '../../lib/book-io';
@@ -46,6 +46,7 @@ import type { PanelSlotProps } from '../panel/panel-registry';
 const MAX_VISIBLE_PREFLIGHT_ISSUES = 20;
 /** 출력 작업 완료 폴링 주기(ms) — BookPane·호스트 인쇄 헬퍼 공용 단일 소스. */
 export const EXPORT_POLL_INTERVAL_MS = 2000;
+const BOOK_DOCUMENT_DRAG_MIME = 'application/x-publix-book-document-id';
 
 const STATUS_LABELS: Readonly<Record<BookDocumentStatus, string>> = {
   open: '열림',
@@ -172,6 +173,8 @@ export const BookPane: React.FC<BookPaneProps> = () => {
   const [selectedDocumentIds, setSelectedDocumentIds] = React.useState<ReadonlySet<string>>(
     () => new Set(),
   );
+  const [draggedDocumentId, setDraggedDocumentId] = React.useState<string | null>(null);
+  const [dragOverDocumentId, setDragOverDocumentId] = React.useState<string | null>(null);
 
   const toggleDocumentSelection = (documentId: string, selected: boolean): void => {
     setSelectedDocumentIds((prev) => {
@@ -283,16 +286,66 @@ export const BookPane: React.FC<BookPaneProps> = () => {
   const handleMove = async (index: number, delta: -1 | 1): Promise<void> => {
     const target = index + delta;
     if (target < 0 || target >= book.documents.length) return;
-    const orderedIds = book.documents.map((doc) => doc.id);
-    const currentId = orderedIds[index];
-    const swapId = orderedIds[target];
-    if (currentId === undefined || swapId === undefined) return;
-    orderedIds[index] = swapId;
-    orderedIds[target] = currentId;
+    const currentId = book.documents[index]?.id;
+    if (currentId === undefined) return;
     await runAction(
-      () => saveBook(reorderBookDocuments(book, orderedIds)),
+      () => saveBook(moveBookDocument(book, currentId, target)),
       '문서 순서를 변경하지 못했습니다.',
     );
+  };
+
+  const handleDragStart = (event: React.DragEvent<HTMLElement>, documentId: string): void => {
+    if (busy) {
+      event.preventDefault();
+      return;
+    }
+    setDraggedDocumentId(documentId);
+    setDragOverDocumentId(null);
+    setErrorMessage(null);
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData(BOOK_DOCUMENT_DRAG_MIME, documentId);
+      event.dataTransfer.setData('text/plain', documentId);
+    }
+  };
+
+  const readDraggedDocumentId = (event: React.DragEvent<HTMLElement>): string | null => {
+    if (draggedDocumentId !== null) return draggedDocumentId;
+    if (!event.dataTransfer) return null;
+    const payload = event.dataTransfer.getData(BOOK_DOCUMENT_DRAG_MIME);
+    return payload.length > 0 ? payload : null;
+  };
+
+  const handleDragOver = (event: React.DragEvent<HTMLElement>, documentId: string): void => {
+    if (busy) return;
+    const sourceId = readDraggedDocumentId(event);
+    if (sourceId === null || sourceId === documentId) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    if (dragOverDocumentId !== documentId) setDragOverDocumentId(documentId);
+  };
+
+  const handleDrop = async (
+    event: React.DragEvent<HTMLElement>,
+    targetIndex: number,
+  ): Promise<void> => {
+    event.preventDefault();
+    const sourceId = readDraggedDocumentId(event);
+    const targetEntry = book.documents[targetIndex];
+    setDraggedDocumentId(null);
+    setDragOverDocumentId(null);
+    if (busy || sourceId === null || targetEntry === undefined || sourceId === targetEntry.id) {
+      return;
+    }
+    await runAction(
+      () => saveBook(moveBookDocument(book, sourceId, targetIndex)),
+      '문서 순서를 변경하지 못했습니다.',
+    );
+  };
+
+  const handleDragEnd = (): void => {
+    setDraggedDocumentId(null);
+    setDragOverDocumentId(null);
   };
 
   const handleRemove = async (documentId: string): Promise<void> => {
@@ -588,9 +641,25 @@ export const BookPane: React.FC<BookPaneProps> = () => {
             <li
               key={entry.id}
               data-book-document-id={entry.id}
-              className="flex flex-col gap-1 rounded border border-border/60 px-2 py-1"
+              data-book-drop-target={dragOverDocumentId === entry.id ? 'true' : undefined}
+              onDragOver={(event) => handleDragOver(event, entry.id)}
+              onDrop={(event) => void handleDrop(event, index)}
+              className={`flex flex-col gap-1 rounded border px-2 py-1 ${
+                dragOverDocumentId === entry.id ? 'border-primary bg-primary/5' : 'border-border/60'
+              }${draggedDocumentId === entry.id ? ' opacity-50' : ''}`}
             >
               <div className="flex items-center gap-1">
+                <span
+                  draggable={!busy}
+                  data-book-drag-handle={entry.id}
+                  aria-label={`드래그하여 순서 변경 ${entry.title}`}
+                  title="드래그하여 순서 변경"
+                  onDragStart={(event) => handleDragStart(event, entry.id)}
+                  onDragEnd={handleDragEnd}
+                  className="cursor-grab select-none px-0.5 text-muted-foreground"
+                >
+                  ⋮⋮
+                </span>
                 <Checkbox
                   aria-label={`문서 선택 ${entry.title}`}
                   checked={selectedDocumentIds.has(entry.id)}

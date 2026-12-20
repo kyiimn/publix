@@ -117,6 +117,72 @@ describe('BookPane', () => {
     });
   });
 
+  it('reorders documents via drag and drop on the drag handle', async () => {
+    const adapter = makeAdapter(makeBook());
+    render(
+      <BookProvider adapter={adapter}>
+        <BookPane sidebarOpen />
+      </BookProvider>,
+    );
+    const handle = screen.getByLabelText('드래그하여 순서 변경 D1');
+    expect(handle.getAttribute('draggable')).toBe('true');
+    const dataTransfer = {
+      effectAllowed: '',
+      dropEffect: '',
+      setData: vi.fn(),
+      getData: vi.fn(() => ''),
+    };
+    fireEvent.dragStart(handle, { dataTransfer });
+    expect(dataTransfer.setData).toHaveBeenCalledWith(
+      'application/x-publix-book-document-id',
+      'd1',
+    );
+    const rowD2 = document.querySelector('[data-book-document-id="d2"]') as HTMLElement;
+    fireEvent.dragOver(rowD2, { dataTransfer });
+    expect(rowD2.getAttribute('data-book-drop-target')).toBe('true');
+    fireEvent.drop(rowD2, { dataTransfer });
+    await waitFor(() => {
+      const saved = (adapter.saveBook as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as BookData;
+      expect(saved.documents.map((doc) => doc.id)).toEqual(['d2', 'd1']);
+    });
+    await waitFor(() => {
+      expect(screen.getByText('1–3')).toBeTruthy();
+      expect(screen.getByText('4–5')).toBeTruthy();
+    });
+    expect(
+      document.querySelector('[data-book-document-id="d2"]')?.getAttribute('data-book-drop-target'),
+    ).toBeNull();
+  });
+
+  it('accepts drop reordering from the drag payload and ignores dropping on the same row', async () => {
+    const adapter = makeAdapter(makeBook());
+    render(
+      <BookProvider adapter={adapter}>
+        <BookPane sidebarOpen />
+      </BookProvider>,
+    );
+    const rowD1 = document.querySelector('[data-book-document-id="d1"]') as HTMLElement;
+    const rowD2 = document.querySelector('[data-book-document-id="d2"]') as HTMLElement;
+    const payload = {
+      effectAllowed: '',
+      dropEffect: '',
+      setData: vi.fn(),
+      getData: vi.fn((type: string) =>
+        type === 'application/x-publix-book-document-id' ? 'd2' : '',
+      ),
+    };
+    fireEvent.drop(rowD2, { dataTransfer: payload });
+    expect(adapter.saveBook).not.toHaveBeenCalled();
+
+    fireEvent.dragOver(rowD1, { dataTransfer: payload });
+    expect(rowD1.getAttribute('data-book-drop-target')).toBe('true');
+    fireEvent.drop(rowD1, { dataTransfer: payload });
+    await waitFor(() => {
+      const saved = (adapter.saveBook as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as BookData;
+      expect(saved.documents.map((doc) => doc.id)).toEqual(['d2', 'd1']);
+    });
+  });
+
   it('supports multi-select rows and exports selected documents as a subset', async () => {
     const adapter = makeAdapter(makeBook());
     adapter.exportBookPdf = vi.fn(async () => ({ jobUid: 'job-9' }));
