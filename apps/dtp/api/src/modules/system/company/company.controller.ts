@@ -69,15 +69,11 @@ export class SystemCompanyController {
   delete = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { uid } = companyUidParamSchema.parse(req.params);
+      // The company delete cascades to dtp_log (company_uid FK ON DELETE CASCADE),
+      // so writing a Company-scoped DELETE audit row after the company is gone
+      // would violate dtp_log_company_uid_fkey. Company-scoped audit rows are
+      // removed with the tenant by design; deletion is recorded by the service logger.
       await this._service.delete(uid);
-      const actor = extractSystemActor(uid, req);
-      actor.requestId = req.requestId;
-      await logService.log(actor, {
-        action: LogAction.DELETE,
-        module: LogModule.ADMIN,
-        entityType: "Company",
-        entityUid: uid,
-      });
       res.status(204).send();
     } catch (error) {
       next(error);
