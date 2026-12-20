@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -37,6 +38,14 @@ export type AuthProviderProps = { children: ReactNode };
 export const AuthProvider = ({ children }: AuthProviderProps): ReactNode => {
   const [user, setUser] = useState<AuthUserResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+
+  const prevIsLoading = useRef(isLoading);
+  useEffect(() => {
+    if (prevIsLoading.current && !isLoading) {
+      routerInstance?.invalidate();
+    }
+    prevIsLoading.current = isLoading;
+  }, [isLoading]);
 
   useEffect(() => {
     let cancelled = false;

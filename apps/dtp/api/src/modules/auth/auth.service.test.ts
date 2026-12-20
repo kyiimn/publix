@@ -58,20 +58,26 @@ describe("AuthService", () => {
     });
   });
 
-  it("rotates refresh tokens and rejects reuse of a consumed refresh token", async () => {
+  it("rotates refresh tokens and reissues from the current token on stale reuse", async () => {
     const tokens = await service.login({ loginId, password: "password123" });
     const rotated = await service.refresh(tokens.refreshToken);
     expect(rotated.refreshToken).not.toBe(tokens.refreshToken);
     await expect(service.verifyAccessToken(rotated.accessToken)).resolves.toMatchObject({ uid: userUid });
 
-    // Reusing an already-consumed refresh token must be rejected with SESSION_REVOKED.
-    await expect(service.refresh(tokens.refreshToken)).rejects.toMatchObject({
-      status: 401,
-      code: ErrorCode.SESSION_REVOKED,
-    });
-    // Multi-hop replay (R1 after R1 -> R2 -> R3) must also fail.
+    // A stale/cross-instance reuse of the consumed token must NOT revoke the
+    // session: it reissues from the user's current (already-rotated) token.
+    const reissued = await service.refresh(tokens.refreshToken);
+    expect(reissued.refreshToken).toBe(rotated.refreshToken);
+    await expect(service.verifyAccessToken(reissued.accessToken)).resolves.toMatchObject({ uid: userUid });
+
     const rotatedAgain = await service.refresh(rotated.refreshToken);
+    expect(rotatedAgain.refreshToken).not.toBe(rotated.refreshToken);
     await expect(service.verifyAccessToken(rotatedAgain.accessToken)).resolves.toMatchObject({ uid: userUid });
+  });
+
+  it("rejects a refresh token once no active session remains", async () => {
+    const tokens = await service.login({ loginId, password: "password123" });
+    await service.logout(tokens.refreshToken, userUid);
     await expect(service.refresh(tokens.refreshToken)).rejects.toMatchObject({
       status: 401,
       code: ErrorCode.SESSION_REVOKED,

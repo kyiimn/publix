@@ -95,7 +95,31 @@ export class AuthService {
       });
 
       if (deleted.count === 0) {
-        throw new HttpError(401, "Session revoked", ErrorCode.SESSION_REVOKED);
+        // Stale cookie: token was already rotated — reissue from the current refresh token instead of revoking (CTS parity).
+        const existing = await tx.userToken.findFirst({
+          where: { userUid, expiresAt: { gt: new Date() } },
+          orderBy: { createdAt: "desc" },
+        });
+        if (existing === null) {
+          throw new HttpError(401, "Session revoked", ErrorCode.SESSION_REVOKED);
+        }
+
+        const user = await tx.user.findUnique({
+          where: { uid: userUid },
+          include: USER_INCLUDE,
+        });
+        if (!user) {
+          throw new HttpError(401, "User not found", ErrorCode.USER_NOT_FOUND);
+        }
+        this._assertActive(user);
+
+        const accessToken = await this.signAccess({
+          sub: user.uid,
+          sid: existing.sessionId,
+          companyUid: user.companyUid,
+          companyRole: user.companyRole,
+        });
+        return { accessToken, refreshToken: existing.refreshToken };
       }
 
       const user = await tx.user.findUnique({
