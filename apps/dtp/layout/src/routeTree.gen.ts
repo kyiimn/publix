@@ -25,6 +25,7 @@ import { Route as AdminEditionIndexRouteImport } from './routes/admin/edition/in
 import { Route as AdminDocumentIndexRouteImport } from './routes/admin/document/index'
 import { Route as AdminDeptIndexRouteImport } from './routes/admin/dept/index'
 import { Route as AdminColorIndexRouteImport } from './routes/admin/color/index'
+import { Route as AdminBookIndexRouteImport } from './routes/admin/book/index'
 import { Route as PublisherEditionsTitleUidRouteImport } from './routes/_publisher/editions.$titleUid'
 
 const LoginRoute = LoginRouteImport.update({
@@ -107,6 +108,11 @@ const AdminColorIndexRoute = AdminColorIndexRouteImport.update({
   path: '/color/',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminBookIndexRoute = AdminBookIndexRouteImport.update({
+  id: '/book/',
+  path: '/book/',
+  getParentRoute: () => AdminRoute,
+} as any)
 const PublisherEditionsTitleUidRoute =
   PublisherEditionsTitleUidRouteImport.update({
     id: '/editions/$titleUid',
@@ -121,6 +127,7 @@ export interface FileRoutesByFullPath {
   '/editor/$documentUid': typeof EditorDocumentUidRoute
   '/admin/': typeof AdminIndexRoute
   '/editions/$titleUid': typeof PublisherEditionsTitleUidRoute
+  '/admin/book/': typeof AdminBookIndexRoute
   '/admin/color/': typeof AdminColorIndexRoute
   '/admin/dept/': typeof AdminDeptIndexRoute
   '/admin/document/': typeof AdminDocumentIndexRoute
@@ -138,6 +145,7 @@ export interface FileRoutesByTo {
   '/': typeof PublisherIndexRoute
   '/admin': typeof AdminIndexRoute
   '/editions/$titleUid': typeof PublisherEditionsTitleUidRoute
+  '/admin/book': typeof AdminBookIndexRoute
   '/admin/color': typeof AdminColorIndexRoute
   '/admin/dept': typeof AdminDeptIndexRoute
   '/admin/document': typeof AdminDocumentIndexRoute
@@ -158,6 +166,7 @@ export interface FileRoutesById {
   '/_publisher/': typeof PublisherIndexRoute
   '/admin/': typeof AdminIndexRoute
   '/_publisher/editions/$titleUid': typeof PublisherEditionsTitleUidRoute
+  '/admin/book/': typeof AdminBookIndexRoute
   '/admin/color/': typeof AdminColorIndexRoute
   '/admin/dept/': typeof AdminDeptIndexRoute
   '/admin/document/': typeof AdminDocumentIndexRoute
@@ -178,6 +187,7 @@ export interface FileRouteTypes {
     | '/editor/$documentUid'
     | '/admin/'
     | '/editions/$titleUid'
+    | '/admin/book/'
     | '/admin/color/'
     | '/admin/dept/'
     | '/admin/document/'
@@ -195,6 +205,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/editions/$titleUid'
+    | '/admin/book'
     | '/admin/color'
     | '/admin/dept'
     | '/admin/document'
@@ -214,6 +225,7 @@ export interface FileRouteTypes {
     | '/_publisher/'
     | '/admin/'
     | '/_publisher/editions/$titleUid'
+    | '/admin/book/'
     | '/admin/color/'
     | '/admin/dept/'
     | '/admin/document/'
@@ -347,6 +359,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminColorIndexRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/book/': {
+      id: '/admin/book/'
+      path: '/book'
+      fullPath: '/admin/book/'
+      preLoaderRoute: typeof AdminBookIndexRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/_publisher/editions/$titleUid': {
       id: '/_publisher/editions/$titleUid'
       path: '/editions/$titleUid'
@@ -373,6 +392,7 @@ const PublisherRouteWithChildren = PublisherRoute._addFileChildren(
 
 interface AdminRouteChildren {
   AdminIndexRoute: typeof AdminIndexRoute
+  AdminBookIndexRoute: typeof AdminBookIndexRoute
   AdminColorIndexRoute: typeof AdminColorIndexRoute
   AdminDeptIndexRoute: typeof AdminDeptIndexRoute
   AdminDocumentIndexRoute: typeof AdminDocumentIndexRoute
@@ -387,6 +407,7 @@ interface AdminRouteChildren {
 
 const AdminRouteChildren: AdminRouteChildren = {
   AdminIndexRoute: AdminIndexRoute,
+  AdminBookIndexRoute: AdminBookIndexRoute,
   AdminColorIndexRoute: AdminColorIndexRoute,
   AdminDeptIndexRoute: AdminDeptIndexRoute,
   AdminDocumentIndexRoute: AdminDocumentIndexRoute,

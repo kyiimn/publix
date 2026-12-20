@@ -2,6 +2,7 @@ import * as React from 'react';
 import {
   ArrowLeft,
   BookCopy,
+  BookMarked,
   BookOpen,
   FileOutput,
   FileText,
@@ -64,6 +65,7 @@ export const AdminShell = ({ children }: AdminShellProps): React.ReactElement =>
         { label: '출판물', icon: BookOpen, to: '/admin/title' } satisfies NavItem,
         { label: '발행 단위', icon: BookCopy, to: '/admin/edition' } satisfies NavItem,
         { label: '문서', icon: FileText, to: '/admin/document' } satisfies NavItem,
+        { label: '북', icon: BookMarked, to: '/admin/book' } satisfies NavItem,
       ],
     },
     {

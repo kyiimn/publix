@@ -35,6 +35,8 @@ export type ApiBookAdapterOptions = {
   /** Optional callback fired whenever the adapter learns a newer document version. */
   onDocumentVersionChange?: (documentId: string, version: number) => void;
   onOpenDocument?: (documentId: string) => void | Promise<void>;
+  /** Host-provided document picker for the BookPane "문서 추가" flow. */
+  pickDocumentsToAdd?: () => Promise<BookDocumentEntry[] | null>;
 };
 
 /**
@@ -341,6 +343,9 @@ export const createApiBookAdapter = async (
       adapter.activeDocumentId = documentId;
       await options.onOpenDocument?.(documentId);
     },
+    ...(options.pickDocumentsToAdd !== undefined && {
+      pickDocumentsToAdd: options.pickDocumentsToAdd,
+    }),
     exportBookPdf: async (
       _book?: BookData,
       documentUids?: string[],
