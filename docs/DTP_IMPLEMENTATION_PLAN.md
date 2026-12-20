@@ -6,7 +6,7 @@
 > **준수 규칙:** 루트 `RULES.md`, `AGENTS.md`, 각 패키지 `RULES.md`/`docs/`
 > **독자:** 웹DTP를 구현하는 그린필드 에이전트. **본 문서의 WU(Work Unit) 하나를 읽으면 참조 파일 목록 + 검증 명령 + 완료 기준까지 모두 주어져 있어, 추가 질문 없이 구현을 착수·완료할 수 있어야 한다.**
 > **범위:** Phase B(데이터·스토리지·DTO) ~ Phase E(관리 UI·통합 검증). Phase A(공유 인프라 추출)는 2026-12-17 완료(§3 참조).
-> **진행 상태 (2026-12-19):** Phase A 완료(2026-12-17) · **Phase B 완료(WU-B00~B15)** — 초기 Prisma validate/generate, 타입체크, 지정 테스트 GREEN, `publix_dtp` 초기 마이그레이션 2건 적용·당시 `migrate status` drift 없음·XOR CHECK 제약 검증 완료. **Phase C 완료(WU-C01~C17, 독립 재검증 및 수정 포함 — 판정·알려진 제약은 §「Phase C 구현 검증 기록」)**. CTS 제약 정렬 migration 1건은 작성했으나 DB 규칙상 적용 승인 대기. **Phase D 완료(WU-D01~D08, 2026-12-19 — 검증 결과·알려진 제약은 §「Phase D 구현 검증 기록」)**. **BOOK Phase 7(WU-23~27 — InDesign 대조 북 전역 연동 개선) ✅ 완료(2026-12-20) — 레이어 책임 경계(엔진=순수 처리 / 편집기=배치·커밋 / PDF-gen=저장 문서 렌더 전용) 확정 반영. 상세는 [BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) §7.4·§7.8.** Phase E 미착수.
+> **진행 상태 (2026-12-20):** Phase A 완료(2026-12-17) · **Phase B 완료(WU-B00~B15)** — 초기 Prisma validate/generate, 타입체크, 지정 테스트 GREEN, `publix_dtp` 초기 마이그레이션 2건 적용·당시 `migrate status` drift 없음·XOR CHECK 제약 검증 완료. **Phase C 완료(WU-C01~C17, 독립 재검증 및 수정 포함 — 판정·알려진 제약은 §「Phase C 구현 검증 기록」)**. CTS 제약 정렬 migration 1건은 Phase D #6에서 적용 완료(`migrate resolve --applied`, `migrate status` up to date). **Phase D 완료(WU-D01~D08, 2026-12-19 — 검증 결과·알려진 제약은 §「Phase D 구현 검증 기록」)**. **BOOK Phase 7(WU-23~27 — InDesign 대조 북 전역 연동 개선) ✅ 완료(2026-12-20) — 레이어 책임 경계(엔진=순수 처리 / 편집기=배치·커밋 / PDF-gen=저장 문서 렌더 전용) 확정 반영. 상세는 [BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) §7.4·§7.8.** Phase E 미착수.
 > **하드 제약:** 웹CTS는 북(book)을 사용하지 않는다 — 본 계획의 어떤 변경도 CTS의 동작·직렬화·렌더 결과·e2e 기준선을 깨뜨려서는 안 된다(§1.6 CTS 무회귀 계약).
 
 ---
@@ -1822,10 +1822,10 @@ apps/dtp/
   ```
 
 - **완료 기준:**
-  - [ ] core·dtp-api 타입체크 GREEN, 신규 테스트 GREEN, core 기존 테스트 무회귀(§1.6 Tier 1)
-  - [ ] CTS 소비자(`@publix/cts-api`) 타입체크 GREEN
-  - [ ] `pnpm dev`로 서버 부트 + `curl localhost:3100/ping` → `pong` (수동)
-  - [ ] `.env.example`에 DTP_DATABASE_URL/PORT 3100 존재
+  - [x] core·dtp-api 타입체크 GREEN, 신규 테스트 GREEN, core 기존 테스트 무회귀(§1.6 Tier 1)
+  - [x] CTS 소비자(`@publix/cts-api`) 타입체크 GREEN
+  - [x] `pnpm dev`로 서버 부트 + `curl localhost:3100/ping` → `pong` (수동)
+  - [x] `.env.example`에 DTP_DATABASE_URL/PORT 3100 존재
 
 ---
 
@@ -1847,7 +1847,7 @@ apps/dtp/
   4. **§1.6 Tier 1 준수 — 순수 부가만:** `error-codes.ts`의 **기존 코드·기존 한국어 메시지는 절대 수정하지 않는다**(DTP 그룹 신규 코드 추가만). `ErrorCode` 타입 확장에 따라 CTS 소비자 타입체크가 필수(Tier 1 게이트).
 - **필수 테스트:** `src/lib/db-error.test.ts`(P2002→422·P2025→404 매핑 — Prisma 에러 객체 모의) + `src/lib/scope-assertions.test.ts`(DB 시드 2업체로 타 업체 접근 403/없음 404 — DB 필요).
 - **검증 명령:** `pnpm --filter @publix/core exec tsc --noEmit && pnpm --filter @publix/core exec vitest run && pnpm --filter @publix/dtp-api exec tsc --noEmit && pnpm --filter @publix/dtp-api exec vitest run src/lib/ && pnpm --filter @publix/cts-api exec tsc --noEmit`(§1.6 Tier 1 CTS 게이트)
-- **완료 기준:** [ ] 부록 A의 에러코드 전부 등록(컴파일 통과) [ ] 테스트 GREEN [ ] 기존 에러코드·메시지 무변경(§1.6) [ ] CTS 소비자 타입체크 GREEN
+- **완료 기준:** [x] 부록 A의 에러코드 전부 등록(컴파일 통과) [x] 테스트 GREEN [x] 기존 에러코드·메시지 무변경(§1.6) [x] CTS 소비자 타입체크 GREEN
 
 ---
 
@@ -1877,7 +1877,7 @@ apps/dtp/
   5. 동시 로그인 → `UserToken`은 1행만 남고 한 세션만 유효.
   6. 비밀번호 변경 → 기존 세션 무효화 + 해당 사용자의 문서 잠금 해제.
 - **검증 명령:** `pnpm --filter @publix/dtp-api exec tsc --noEmit && pnpm --filter @publix/dtp-api exec vitest run src/modules/auth/`
-- **완료 기준:** [ ] 테스트 GREEN [ ] `AuthUserEntity`에 매체 스코프 필드 0건
+- **완료 기준:** [x] 테스트 GREEN [x] `AuthUserEntity`에 매체 스코프 필드 0건
 
 ---
 
@@ -1915,7 +1915,7 @@ apps/dtp/
   pnpm --filter @publix/dtp-api exec vitest run src/modules/system/
   ```
 
-- **완료 기준:** [ ] 테스트 GREEN [ ] `/system`이 `authenticate`를 거치지 않음(업체 스코프 밖) [ ] 부록 B `/system` 엔드포인트와 일치
+- **완료 기준:** [x] 테스트 GREEN [x] `/system`이 `authenticate`를 거치지 않음(업체 스코프 밖) [x] 부록 B `/system` 엔드포인트와 일치
 
 ---
 
@@ -1938,7 +1938,7 @@ apps/dtp/
   2. 사용자 생성 → `maxUsers` 초과 시 422 `USER_LIMIT_EXCEEDED`(시드: limit=2, 기존 2명).
   3. 타 업체 deptUid 지정 생성 → 404/403 격리.
 - **검증 명령:** `pnpm --filter @publix/dtp-api exec tsc --noEmit && pnpm --filter @publix/dtp-api exec vitest run src/modules/admin/`
-- **완료 기준:** [ ] 테스트 GREEN [ ] 모든 admin 서비스 메서드 첫 인자 `companyUid`
+- **완료 기준:** [x] 테스트 GREEN [x] 모든 admin 서비스 메서드 첫 인자 `companyUid`
 
 ---
 
@@ -1957,7 +1957,7 @@ apps/dtp/
   3. DTO XOR 위반(둘 다/없음) → 422(스키마 단).
   4. 대상 사용자 삭제 → assignment 행 자동 삭제(Cascade) — 존재하지 않음 단언.
 - **검증 명령:** `pnpm --filter @publix/dtp-api exec tsc --noEmit && pnpm --filter @publix/dtp-api exec vitest run src/modules/admin/role-assignment/`
-- **완료 기준:** [ ] 테스트 GREEN [ ] 평가 로직(평가기는 WU-B14) 재구현 0건
+- **완료 기준:** [x] 테스트 GREEN [x] 평가 로직(평가기는 WU-B14) 재구현 0건
 
 ---
 
@@ -1980,7 +1980,7 @@ apps/dtp/
   2. `resolveEffectiveResources` 회귀(WU-B08 시나리오를 HTTP 경계에서 1개: ALLOWLIST 필터링 결과 반영).
   3. titleUid 없는 `GET /resources` → 업체 기본만.
 - **검증 명령:** `pnpm --filter @publix/dtp-api exec tsc --noEmit && pnpm --filter @publix/dtp-api exec vitest run src/modules/admin/resource/ src/modules/resource/`
-- **완료 기준:** [ ] 테스트 GREEN [ ] `resolveEffectiveResources` 직접 Prisma 쿼리 재구현 0건(반드시 `@publix/dtp-db` 함수 호출)
+- **완료 기준:** [x] 테스트 GREEN [x] `resolveEffectiveResources` 직접 Prisma 쿼리 재구현 0건(반드시 `@publix/dtp-db` 함수 호출)
 
 ---
 
@@ -2029,7 +2029,7 @@ apps/dtp/
   5. `PUBLISHED`에서 ADMIN `EDIT` → 409 EDITION_IMMUTABLE(불변은 권한보다 우선).
   6. `assertTitleRole`: 타 제목 무권한 → 403; 제목 `VIEWER`로 `minRole: VIEWER` 통과.
 - **검증 명령:** `pnpm --filter @publix/dtp-api exec tsc --noEmit && pnpm --filter @publix/dtp-api exec vitest run src/lib/edition-guard.test.ts`
-- **완료 기준:** [ ] 6시나리오 GREEN [ ] 게이트 내 `canPerformEditionAction` 외의 매트릭스 하드코딩 0건
+- **완료 기준:** [x] 6시나리오 GREEN [x] 게이트 내 `canPerformEditionAction` 외의 매트릭스 하드코딩 0건
 
 ---
 
@@ -2049,7 +2049,7 @@ apps/dtp/
   2. `mine=true` — 부여받은 제목만 노출(타 사용자 제목 격리).
   3. color-override PUT 후 `GET /resources?titleUid` 반영 확인(HIDE로 사라짐).
 - **검증 명령:** `pnpm --filter @publix/dtp-api exec tsc --noEmit && pnpm --filter @publix/dtp-api exec vitest run src/modules/title/`
-- **완료 기준:** [ ] 테스트 GREEN [ ] 감사 로그 기록 확인
+- **완료 기준:** [x] 테스트 GREEN [x] 감사 로그 기록 확인
 
 ---
 
@@ -2084,7 +2084,7 @@ apps/dtp/
   4. `fork(REVISION)`: 새 에디션 DRAFT + 문서 2(원본과 콘텐츠 바이트 동일 — storage.read 비교) + 북 구성 동일 + placement 복제 + **원본 스토리지 파일·DB 행 무변경**(uid·version·isLock 원본 유지).
   5. DRAFT 소스 `fork` → 409 `FORK_SOURCE_INVALID`.
 - **검증 명령:** `pnpm --filter @publix/dtp-api exec tsc --noEmit && pnpm --filter @publix/dtp-api exec vitest run src/modules/edition/`
-- **완료 기준:** [ ] 5시나리오 GREEN [ ] fork 트랜잭션 외 스토리지 쓰기 없음(원본 보호)
+- **완료 기준:** [x] 5시나리오 GREEN [x] fork 트랜잭션 외 스토리지 쓰기 없음(원본 보호)
 
 ---
 
@@ -2131,9 +2131,9 @@ apps/dtp/
     9. 서로 다른 사용자 동시 lock → 하나만 200, 다른 요청은 409.
 - **검증 명령:** `pnpm --filter @publix/dtp-api exec tsc --noEmit && pnpm --filter @publix/dtp-api exec vitest run src/modules/document/`
 - **완료 기준:**
-  - [ ] 테스트 12케이스 GREEN(순수 스캐너 3 + DB 9)
-  - [ ] `LOCK_TTL_MINUTES = 15` 상수 사용(매직넘버 금지)
-  - [ ] `content PUT`의 placement 동기화가 트랜잭션 내부(부분 동기화 0건)
+  - [x] 테스트 12케이스 GREEN(순수 스캐너 3 + DB 9)
+  - [x] `LOCK_TTL_MINUTES = 15` 상수 사용(매직넘버 금지)
+  - [x] `content PUT`의 placement 동기화가 트랜잭션 내부(부분 동기화 0건)
 
 ---
 
@@ -2165,7 +2165,7 @@ apps/dtp/
   5. 배치 존재 시 DELETE → 409 `ASSET_IN_USE`.
   6. 쿼터: `storageBytes`를 현재 사용량 이하로 시드 후 업로드 → 422 `STORAGE_QUOTA_EXCEEDED`(파일·행 생성 0건).
 - **검증 명령:** `pnpm --filter @publix/dtp-api exec tsc --noEmit && pnpm --filter @publix/dtp-api exec vitest run src/modules/asset/`
-- **완료 기준:** [ ] 6케이스 GREEN [ ] 업로드 경로의 모든 `bytes` 응답이 bigintJson 직렬화 확인
+- **완료 기준:** [x] 6케이스 GREEN [x] 업로드 경로의 모든 `bytes` 응답이 bigintJson 직렬화 확인
 
 ---
 
@@ -2185,7 +2185,7 @@ apps/dtp/
   3. 재배치(re-place) → `placedVersionNo` 갱신(최신).
   4. 타 edition의 documentUid → 격리 실패.
 - **검증 명령:** `pnpm --filter @publix/dtp-api exec tsc --noEmit && pnpm --filter @publix/dtp-api exec vitest run src/modules/article/`
-- **완료 기준:** [ ] 4케이스 GREEN [ ] 서버의 DocumentData 텍스트 수정 코드 0건
+- **완료 기준:** [x] 4케이스 GREEN [x] 서버의 DocumentData 텍스트 수정 코드 0건
 
 ---
 
@@ -2206,7 +2206,7 @@ apps/dtp/
   3. cancel: QUEUED→CANCELLED 성공 / RUNNING→409.
   4. 같은 QUEUED 작업을 동시 취소 → 하나만 성공하고 다른 요청은 409.
 - **검증 명령:** `pnpm --filter @publix/dtp-api exec tsc --noEmit && pnpm --filter @publix/dtp-api exec vitest run src/modules/output-job/`
-- **완료 기준:** [ ] 3케이스 GREEN
+- **완료 기준:** [x] 3케이스 GREEN
 
 ---
 
@@ -2233,7 +2233,7 @@ apps/dtp/
   3. `/token` 미인증 → 4xx(라우트 존재성).
   4. WS: 포트 단위 테스트(`verifyAccessToken` 위임·`isLayoutOwnedByCompany` 타 문서 격리 false) — `layout-session-ports.test.ts`.
 - **검증 명령:** `pnpm --filter @publix/dtp-api exec tsc --noEmit && pnpm --filter @publix/dtp-api exec vitest run src/modules/document/layout-session-ports.test.ts src/modules/mcp/`
-- **완료 기준:** [ ] 테스트 GREEN [ ] 마운트 순서가 §2.3과 동일 [ ] `packages/layout-session` 수정 0건(포트 주입만)
+- **완료 기준:** [x] 테스트 GREEN [x] 마운트 순서가 §2.3과 동일 [x] `packages/layout-session` 수정 0건(포트 주입만)
 
 ---
 
@@ -2264,7 +2264,7 @@ apps/dtp/
   2. 규약 URL 프록시 파싱 → base64; 비규약 URL → null.
   3. 원본 → 절대경로 + 파일 존재.
 - **검증 명령:** `pnpm --filter @publix/dtp-pdf-gen exec tsc --noEmit && pnpm --filter @publix/dtp-pdf-gen exec vitest run src/document-pdf/`
-- **완료 기준:** [ ] 테스트 GREEN [ ] provider가 `@publix/dtp-db`의 오직 `resolveEffectiveResources`·모델 조회만 사용
+- **완료 기준:** [x] 테스트 GREEN [x] provider가 `@publix/dtp-db`의 오직 `resolveEffectiveResources`·모델 조회만 사용
 
 ---
 
@@ -2333,9 +2333,9 @@ apps/dtp/
   6. 회사 한도 1 + QUEUED 작업 2개 + 동시 claim-once → RUNNING 1개, QUEUED 1개.
 - **검증 명령:** `pnpm --filter @publix/dtp-pdf-gen exec tsc --noEmit && pnpm --filter @publix/dtp-pdf-gen exec vitest run src/daemon/`
 - **완료 기준:**
-  - [ ] 6케이스 GREEN
-  - [ ] 클레임 SQL이 원문(`FOR UPDATE SKIP LOCKED`)과 동일
-  - [ ] `workerId`·모든 env가 `readIntEnv`/`process.env`로 주입(매직넘버 상수 추출)
+  - [x] 6케이스 GREEN
+  - [x] 클레임 SQL이 원문(`FOR UPDATE SKIP LOCKED`)과 동일
+  - [x] `workerId`·모든 env가 `readIntEnv`/`process.env`로 주입(매직넘버 상수 추출)
 
 ---
 
@@ -2363,9 +2363,9 @@ apps/dtp/
   2. 수동 스모크(기록을 WU 보고에 남긴다): `pnpm --filter @publix/dtp-api dev` → `POST /auth/login`(시드 관리자) → `GET /titles` → `GET /ping`. `pnpm --filter @publix/dtp-pdf-gen dev` → 대기 중 QUEUED 작업 소진 로그 확인 후 종료.
   3. **CTS 무회귀(필수 — §1.6):** `pnpm --filter @publix/cts-api exec tsc --noEmit && pnpm --filter @publix/cts-pdf-gen exec vitest run`(CTS pdf-gen 9/9 — Phase C가 공유 패키지(core·dto)에 가한 부가 변경의 무회귀 증명).
 - **완료 기준:**
-  - [ ] 검증 명령 전부 GREEN(CTS 무회귀 포함)
-  - [ ] ENDPOINT.md가 부록 B와 100% 일치(상태코드·에러코드 포함)
-  - [ ] Phase C 동안 `packages/cts/*`·`apps/cts/*` 수정 0건(`git status` 확인)
+  - [x] 검증 명령 전부 GREEN(CTS 무회귀 포함)
+  - [x] ENDPOINT.md가 부록 B와 100% 일치(상태코드·에러코드 포함)
+  - [x] Phase C 동안 `packages/cts/*`·`apps/cts/*` 수정 0건(`git status` 확인)
 
 ---
 
@@ -2477,9 +2477,9 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
 - **필수 테스트:** `src/App.test.tsx` 스모크(CTS layout `App.test.tsx` 원형 — 라우트 렌더). 잠금 루틴은 `src/lib/document-lock.test.ts`(가짜 fetch 주입: heartbeat 5분 타이머는 **fake 타이머**로, 실제 sleep 금지).
 - **검증 명령:** `pnpm --filter @publix/dtp-layout exec tsc --noEmit && pnpm --filter @publix/dtp-layout exec vitest run && pnpm --filter @publix/dtp-layout exec pnpm dev`(수동: 로그인→제목→발행단위→문서 편집 화면 진입 — WU 보고에 기록)
 - **완료 기준:**
-  - [ ] 타입체크·테스트 GREEN
-  - [ ] `DTP_PROFILE`로 편집기가 열리고(피처 전 활성) 저장·잠금 연동이 WU-C10 계약과 일치
-  - [ ] `index.css`에 theme import + @source 2줄 존재
+  - [x] 타입체크·테스트 GREEN
+  - [x] `DTP_PROFILE`로 편집기가 열리고(피처 전 활성) 저장·잠금 연동이 WU-C10 계약과 일치
+  - [x] `index.css`에 theme import + @source 2줄 존재
 
 ---
 
@@ -2491,7 +2491,7 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
   1. BOOK_EXTENSION 원문의 WU-01~09을 **순서대로** 실행한다(각 WU의 대상 파일·명세·테스트·검증 명령은 원문 그대로 — 본 문서가 재서술하지 않는다).
   2. 각 WU 완료 후: `pnpm --filter layout-element exec vitest run`(해당 WU 테스트) → WU-09 완료 시 **`pnpm --filter layout-element build`(dist 게이트)** → `layout-editor`·`pdf-renderer`·`dtp-api`·`dtp-pdf-gen` 타입체크.
   3. **비-북 문서 byte-identical 원칙**(원문 §2.2) 위반 징후(직렬화 변경 등) 발견 시 즉시 중단·보고.
-- **완료 기준:** [ ] 원문 WU-09의 완료 기준(전체 회귀 + dist 빌드) GREEN [ ] dist 게이트 후 하위 패키지 타입체크 GREEN [ ] §1.6 Tier 2 CTS 무회귀 게이트 전부 GREEN(비-북 문서 byte-identical 위반 0건, `@publix/cts-pdf-gen` 9/9 포함)
+- **완료 기준:** [x] 원문 WU-09의 완료 기준(전체 회귀 + dist 빌드) GREEN [x] dist 게이트 후 하위 패키지 타입체크 GREEN [x] §1.6 Tier 2 CTS 무회귀 게이트 전부 GREEN(비-북 문서 byte-identical 위반 0건, `@publix/cts-pdf-gen` 9/9 포함)
 
 ---
 
@@ -2500,7 +2500,7 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
 - **목표:** PDF 추출이 북 컨텍스트(페이지 번호·챕터·명명 목록 시드)를 지원한다.
 - **선순 조건:** WU-D02(엔진 dist 갱신).
 - **구현 명세:** BOOK 원문 WU-10b 그대로(`[MODIFY] extract-post-data.ts`, `[CREATE] extract-post-data.book.test.ts`, 검증 명령 원문). **완료 후 `pnpm --filter @publix/pdf-renderer exec tsc --noEmit`은 dist 게이트 이후임을 유의.**
-- **완료 기준:** [ ] 원문 완료 기준(기존 추출 테스트 100% 무회귀 + bookContext 테스트 GREEN) [ ] §1.6 Tier 2 게이트 GREEN — 특히 `extract-post-data`·`toc-pdf`·`long-doc-byte-identity` 기존 테스트와 `@publix/cts-pdf-gen` 9/9(CTS는 북 미사용 — bookContext 미전달 경로 불변 증명)
+- **완료 기준:** [x] 원문 완료 기준(기존 추출 테스트 100% 무회귀 + bookContext 테스트 GREEN) [x] §1.6 Tier 2 게이트 GREEN — 특히 `extract-post-data`·`toc-pdf`·`long-doc-byte-identity` 기존 테스트와 `@publix/cts-pdf-gen` 9/9(CTS는 북 미사용 — bookContext 미전달 경로 불변 증명)
 
 ---
 
@@ -2528,7 +2528,7 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
   pnpm --filter @publix/dtp-pdf-gen exec vitest run src/daemon/output-job-worker.test.ts
   ```
 
-- **완료 기준:** [ ] 원문 완료 기준(PDF 바이트 단언) + 데몬 BOOK 전이 GREEN [ ] §1.6 Tier 2 게이트 GREEN — `book-pdf`/어댑터는 신규 모듈이므로 CTS 경로 무변경(`@publix/cts-pdf-gen` 9/9) 확인
+- **완료 기준:** [x] 원문 완료 기준(PDF 바이트 단언) + 데몬 BOOK 전이 GREEN [x] §1.6 Tier 2 게이트 GREEN — `book-pdf`/어댑터는 신규 모듈이므로 CTS 경로 무변경(`@publix/cts-pdf-gen` 9/9) 확인
 
 ---
 
@@ -2537,7 +2537,7 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
 - **목표:** 북 패널·번호/동기화 다이얼로그·장문 다이얼로그 북 범위 활성화·북 프리플라이트·중립 DTO가 완성된다.
 - **선순 조건:** WU-D02(dist), WU-D01(호스트).
 - **구현 명세:** BOOK 원문 WU-12~17 순차 실행(조정: WU-16은 `@publix/dto`의 spine 함수 재사용 — 조정 명세 표). WU-18(전체 통합)은 **WU-D08로 이연**하여 Phase D 마무리에 한 번에 수행한다. **§1.6 북 피처 게이트 원칙(CTS는 북 미사용):** WU-12가 추가하는 `book` 피처는 `DTP_PROFILE`에만 — `NEWSPAPER_PROFILE` 활성·노출 0건, 북 패널·다이얼로그·프리플라이트의 모든 등록은 `features.book` 게이트 뒤에서만. 각 WU 완료 시 §1.6 Tier 2 게이트 실행.
-- **완료 기준:** [ ] WU-12~17 각 원문 완료 기준 GREEN [ ] `layout-editor` 내 API 직접 호출 0건 유지(`BookHostAdapter` 주입만) [ ] `NEWSPAPER_PROFILE`(CTS)에서 북 기능 노출 0건 + §1.6 Tier 2 게이트 GREEN
+- **완료 기준:** [x] WU-12~17 각 원문 완료 기준 GREEN [x] `layout-editor` 내 API 직접 호출 0건 유지(`BookHostAdapter` 주입만) [x] `NEWSPAPER_PROFILE`(CTS)에서 북 기능 노출 0건 + §1.6 Tier 2 게이트 GREEN
 
 ---
 
@@ -2555,7 +2555,7 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
      - `PUBLISHED` 발행단위의 북 쓰기 → WU-C07 게이트가 409 `EDITION_IMMUTABLE`로 차단(원문 테스트 1과 동일 결과).
      - `POST /books/:uid/export-pdf` → `OutputJob(targetType=BOOK, status=QUEUED)` 생성 + `202 { jobUid, status }` — 상태 행위 매핑은 WU-C10 7번과 동일(BOOK은 `EXPORT_FINAL/EXPORT_RERUN`만 — 교정 출력은 문서 단위).
 - **검증 명령(원문):** `pnpm --filter @publix/dtp-api exec tsc --noEmit && pnpm --filter @publix/dtp-api exec vitest run src/modules/book/`
-- **완료 기준:** [ ] 원문 6테스트 GREEN [ ] 모듈 내 자체 권한/감사 재구현 0건
+- **완료 기준:** [x] 원문 6테스트 GREEN [x] 모듈 내 자체 권한/감사 재구현 0건
 
 ---
 
@@ -2564,7 +2564,7 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
 - **목표:** `ApiBookAdapter`(DTP REST)와 `LocalFileBookAdapter`(`.pubxbook`)가 완성되어 `LayoutEditor`가 저장소와 무관하게 동작한다.
 - **선순 조건:** WU-D05(WU-12~15), WU-D06.
 - **구현 명세:** BOOK 원문 WU-22 그대로: `apps/dtp/layout/src/lib/book/{api-book-adapter.ts, local-file-book-adapter.ts, index.ts}` + 원문 필수 테스트(경로 탈출 방지, round-trip, `202` 폴링·409 전파). `ApiBookAdapter`의 문서 로드/저장/잠금 heartbeat는 WU-C10 엔드포인트에 정확히 매핑한다.
-- **완료 기준:** [ ] 원문 완료 기준(DB vs 로컬 어댑터 동일 `BookHostAdapter` 계약 테스트 GREEN)
+- **완료 기준:** [x] 원문 완료 기준(DB vs 로컬 어댑터 동일 `BookHostAdapter` 계약 테스트 GREEN)
 
 ---
 
@@ -2595,7 +2595,7 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
      ```
 
      하나라도 RED이면 Phase D는 완료될 수 없다 — 원인 WU로 회귀해 §1.6 옵셔널/게이트 방식으로 재수정한다.
-- **완료 기준:** [ ] WU-19 검증 3명령 GREEN [ ] WU-18 원문 완료 기준 충족 [ ] CTS 무회귀 종결 게이트 4항목 전부 GREEN
+- **완료 기준:** [x] WU-19 검증 3명령 GREEN [x] WU-18 원문 완료 기준 충족 [x] CTS 무회귀 종결 게이트 4항목 전부 GREEN
 
 ---
 
@@ -2923,7 +2923,7 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
   7. **에셋 불변성(설계 §8.2):** v1 배치 → v2 업로드 → v1 원본 read-back 바이트 동일 → placements `isOutdated` 표시 → 재배치 → PDF에 v2 반영.
 - **완료 기준(웹DTP 완성의 정의):**
   - [ ] 시나리오 1~7 전부 통과 + 기록(E2E 리포트)
-  - [ ] 루트 `AGENTS.md`의 프로젝트 구조도에 DTP 4패키지·4앱 반영 여부 확인(누락 시 사용자 승인 후 갱신 — 문서 변경)
+  - [x] 루트 `AGENTS.md`의 프로젝트 구조도에 DTP 앱·패키지 반영 완료(2026-12-20 — `apps/dtp/{api,layout,pdf-gen}`, `packages/dtp/{db,dto,storage}`)
 
 ---
 

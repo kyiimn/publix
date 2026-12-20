@@ -949,10 +949,10 @@ BookDataSourceAdapter (DB 또는 .pubxbook 로컬 파일) + PdfResourceProvider
   * `apps/pdf-gen/` → `apps/cts/pdf-gen/` 이동 완료(`@publix/cts-pdf-gen`), `packages/pdf-renderer`(`@publix/pdf-renderer`) 생성 완료. `packages/pdf-renderer` 내부 `@publix/cts-db`/`@publix/cts-storage`/`@publix/dtp-db`/`@publix/dtp-storage` import 0건.
   * 이동한 코어: `extract-post-data`, `render-pdf`, `merge-pdfs`, `print-marks`(신규 분리 파일), `xref-tokenizer`, `overlay-image`, `image-to-pdf-snippet`, `inline-images`, `generate-document-pdf`, `resolve-color-set`, `types` + 기존 테스트 21개.
   * IoC: `src/adapters/book-data-source.adapter.ts`의 `PdfResourceProvider`(`loadFonts`/`loadColors`/`resolveWorkImage`/`resolveOriginalImage`)·`BookDataSourceAdapter`. CTS는 `CtsPdfResourceProvider`로 DB/스토리지 리소스를 주입한다.
-  * 검증 결과: `@publix/pdf-renderer` tsc ✅ / 테스트 93/94 (아래 참고), `@publix/cts-pdf-gen` tsc ✅ / 테스트 9/9 ✅.
+  * 검증 결과: `@publix/pdf-renderer` tsc ✅ / 테스트 93/94 → 아래 골든 갱신 후 통과, `@publix/cts-pdf-gen` tsc ✅ / 테스트 9/9 ✅.
   * **후속/주의(구현 에이전트 필독):**
-    * **`book-pdf/`와 `extractPostData`의 `bookContext`/`bookCrossRefContext` 확장은 WU-10a 시점에서 미구현이며 WU-10b/WU-11 범위다.** (`packages/pdf-renderer/src/book-pdf/`는 아직 없음)
-    * **`BookDataSourceAdapter`의 타입:** `layout-element`의 `BookData`/`BookDocumentEntry`(WU-01)가 아직 없어, 현재는 최소 구조 타입 `PdfBookManifest`/`PdfBookDocumentEntry`로 정의되어 있다. WU-10b/WU-11에서 실제 북 타입으로 확장해야 한다.
+    * **✅ 해소(2026-12-19): `book-pdf/`와 `extractPostData`의 `bookContext`/`bookCrossRefContext` 확장은 WU-10b/WU-11에서 구현 완료.** (WU-10a 시점에는 미구현이었고 `packages/pdf-renderer/src/book-pdf/`가 아직 없었음)
+    * **✅ 해소(2026-12-19): `BookDataSourceAdapter`의 타입은 WU-10b/WU-11에서 실제 북 타입으로 확장 완료.** (WU-10a 시점에는 `layout-element`의 `BookData`/`BookDocumentEntry`가 없어 최소 구조 타입 `PdfBookManifest`/`PdfBookDocumentEntry`로 정의)
     * **`pnpm-workspace.yaml`의 `apps/dtp/*`·`packages/dtp/*` 글롭 — ✅ 2026-12-18 해소:** Phase B WU-B00에서 두 글롭을 추가 완료했다(WU-10a 선행 조건 충족).
     * 참고: `packages/pdf-renderer`의 `document-pdf/long-doc-byte-identity.test.ts`는 `layout-element` 서브모듈 bump(`e860f4ef`)에 맞춰 현재 엔진 기준 골든(89,306자 / `1040bcd9…`)으로 갱신되었으며 통과한다.
 
@@ -1661,18 +1661,18 @@ my-book/
 | # | InDesign 기능 | 본 구현 현황 | 판정 |
 | --- | --- | --- | --- |
 | 1 | `.indb` = 포인터 목록(본문 미포함) | `BookData`(`documents` + 정책만) | ✅ |
-| 2 | 북 패널 페이지 범위 자동 갱신 | `cachedPageRange` 산출부 없음 + 라이브 번호 계산이 비활성 문서를 `0`페이지 처리(§7.3-1) | ❌ → WU-23 |
-| 3 | 문서 상태 아이콘(open/missing/modified/in use) + missing 시 `?` 표시 | 북 패널에 문서 상태 표시 없음 | ❌ → WU-27 |
+| 2 | 북 패널 페이지 범위 자동 갱신 | `useBookDocumentPageCounts`로 문서별 실제 페이지 수를 로딩하고 활성 문서는 라이브 `pageData` 우선으로 페이지 범위를 자동 계산·표시(WU-23) | ✅ |
+| 3 | 문서 상태 아이콘(open/missing/modified/in use) + missing 시 `?` 표시 | 북 패널이 로드 결과 기반 `open`/`missing` 상태 배지와 누락 문서 `?` 페이지 범위를 표시(WU-27). `modified`/`in use` 세부 구분은 WU-27 범위에서 제외(§7.8) | ✅(open/missing) |
 | 4 | Continue/odd/even + `Insert Blank Page`(이전 문서 끝 빈 페이지) | `pageOrder` + `insertBlankPage` + `trailingBlankPages`(엔진·PDF) | ✅ |
-| 5 | `Automatically Update Page & Section Numbers` 토글 + 수동 갱신 커맨드 3종 | 옵션(`autoUpdatePageAndSectionNumbers`)은 존재하나 소비처 없음. 수동 = "북 전체 갱신"(TOC·xref만, 색인 제외) | 부분 → WU-23·25·27 |
+| 5 | `Automatically Update Page & Section Numbers` 토글 + 수동 갱신 커맨드 3종 | `autoUpdatePageAndSectionNumbers` 소비(라이브 재계산/스냅샷) + 북 패널 "번호 갱신"·"북 전체 갱신"(TOC·색인·xref) 버튼(WU-23·25·27) | ✅ (수동 커맨드는 2개 진입점으로 통합) |
 | 6 | 문서별 `Start Page Numbering At`(역행 리셋 + 이후 전체 재번호) | `numbering.pageMode: 'start-at'` | ✅ |
-| 7 | Section Prefix(8자) + `Include Prefix When Numbering Pages` 토글 | `pageNumberPrefix`(길이 제한·포함 토글 없음 — TOC·색인에 항상 포함). `sectionName`/섹션 마커는 별개 지원 | 부분 → WU-27(정책 확정) |
+| 7 | Section Prefix(8자) + `Include Prefix When Numbering Pages` 토글 | `pageNumberPrefix` 8자 제한 적용, 접두사는 TOC·색인에 항상 포함. `Include Prefix` 별도 토글은 의도적으로 미도입(§7.8 정책 확정 — WU-27). `sectionName`/섹션 마커는 별개 지원 | ✅ (정책 확정 — Include Prefix 토글 미도입) |
 | 8 | 챕터 번호 continue / start-at / same-as-previous + 포맷 | `chapterMode` + `chapterNumberFormat` + `{{chapterNumber}}` 변수 | ✅ |
-| 9 | TOC `Include Book Documents`(전 문서 수집 + 재번호 + PDF 북마크 + 앵커) | 엔진 `generateOrUpdateBookToc`/`refreshBookTocInstances` ✅ — 편집기 다이얼로그는 단일 문서 `generateOrUpdateToc` 경로(§7.3-2) | ❌(UI) → WU-24 |
-| 10 | TOC 스냅샷 갱신(재생성) | 북 패널 수동 "북 전체 갱신"만 존재 | 부분 → WU-25 |
-| 11 | 색인 `Include Book Documents`(전 북 토픽 + 재번호) | 엔진 `generateOrUpdateBookIndex` ✅ — 편집기 다이얼로그는 bookScope 없는 `generateOrUpdateIndex`, 북 갱신에도 색인 미포함(§7.3-3) | ❌(UI) → WU-24 |
-| 12 | 타 문서 상호참조 + `Update All Cross-References` | 삽입 다이얼로그(타 문서 로드·`targetDocumentId`) ✅ — 갱신은 수동 "북 전체 갱신"만 | 부분 → WU-25 |
-| 13 | 명명 목록 북 연속(`Continue Numbers From Previous Document In Book`) | `ListDefinition.continueAcrossBook` + 엔진/PDF 시드 승계 ✅ — **편집기 런타임에 시드 미주입**(§7.3-1) | 부분 → WU-23 |
+| 9 | TOC `Include Book Documents`(전 문서 수집 + 재번호 + PDF 북마크 + 앵커) | 엔진 `generateOrUpdateBookToc`/`refreshBookTocInstances` + 편집기 `TocDialog`가 `bookScope`로 전 문서를 로드해 북 스코프 생성·저장(WU-24·26) | ✅ |
+| 10 | TOC 스냅샷 갱신(재생성) | 북 패널 "북 전체 갱신"이 엔진 `processBookDocuments`로 TOC·색인·상호참조를 갱신(명시적 갱신 전용, WU-25·26) | ✅ |
+| 11 | 색인 `Include Book Documents`(전 북 토픽 + 재번호) | 엔진 `generateOrUpdateBookIndex` + 편집기 `IndexGenerateDialog` `bookScope` 연결 + `processBookDocuments` 색인 갱신 포함(WU-24·25·26) | ✅ |
+| 12 | 타 문서 상호참조 + `Update All Cross-References` | 삽입 다이얼로그(타 문서 로드·`targetDocumentId`) + 명시적 갱신 시 `refreshBookCrossReferences`/`processBookDocuments`로 재해석(WU-25·26). 저장 시 자동 갱신 없음(§7.8) | ✅ |
+| 13 | 명명 목록 북 연속(`Continue Numbers From Previous Document In Book`) | `ListDefinition.continueAcrossBook` + 엔진/PDF 시드 승계 + 편집기 세션 캐시 시드 주입(WU-23). 영속 시드 저장은 후속(§7.8 조정) | ✅ |
 | 14 | 동기화(스타일·색상·마스터·TOC 스타일·xref 포맷·리스트 = 이름 교체·추가·보존) | `book-sync.ts` 전항목 + 마스터 id 보존/basedOn 리매핑 ✅ (+각주/미주 옵션은 본 제품 확장) | ✅ |
 | 15 | Smart Match Style Groups·Trap Presets·Conditional Text·Text Variables·Object/Table/Cell 스타일 동기화 | 본 제품 모델에 해당 개념 없음(명명 스타일 = 문단/글자만) | 범위 외(§7.6) |
 | 16 | Export Book to PDF(단일 PDF + 북마크 + 하이퍼링크) | `generateBookPdf`(단일 렌더 + `/Outlines` + `/Link /GoTo` 리매핑) | ✅ |
@@ -1683,13 +1683,15 @@ my-book/
 | 21 | 각주 번호 북 연속 없음(InDesign 제약) | 동일(문서 단위) + `footnoteOptions` 동기화는 본 제품 확장 | 일치/확장(§7.7) |
 | 22 | Endnotes 북 미지원(InDesign 제약) | 동일(문서 단위 endnote) | 일치 |
 
-### 7.3 현재 미연동 갭 상세 (2026-12-20 코드 검증 근거)
+### 7.3 Phase 7 이전 미연동 갭 상세 — ✅ WU-23~27로 해소 (2026-12-20 초 코드 검증 근거)
 
-1. **편집기 페이지 번호 라이브 미연동** — `packages/layout-editor/src/hooks/use-book-runtime-context.ts`의 `buildBookNumberingDocs`가 비활성 문서를 `entry.cachedPageRange?.pageCount ?? 0`으로 처리하나, `cachedPageRange`를 산출·저장하는 코드가 전 저장소에 없다(`apps/dtp/api/src/modules/book/book.service.ts`는 PATCH 수신만). 결과: 편집 중 활성 문서의 시작 페이지 번호·`{{pageCount}}`·홀짝 패리티·자동 빈 페이지 판정이 선행 문서 실제 페이지 수와 무관하게 계산되고, 북 패널의 페이지 범위 배지가 사실상 `—`로 표시된다. `LayoutEditor`가 `bookAdapter.book`을 직접 참조(`layout-editor.tsx` `computeBookRuntimeContext` 호출부)해 `saveBook`(번호 옵션 변경) 후 재계산이 보장되지 않는다. `computeBookRuntimeContext`는 `initialNamedListSeeds`를 전달하지 않아 `continueAcrossBook` 목록의 화면 라이브 연속도 끊긴다.
-2. **편집기 목차 북 스코프 생성 미연동** — `TocDialog` 확인 → `editManager.saveTocStyleAndGenerateToc` → 단일 문서 `generateOrUpdateToc`. 북 스코프 `generateOrUpdateBookToc`의 엔진 외 호출부가 0건이다. `includeBookDocuments` 체크는 스타일 플래그만 저장하고 실제 수집 범위에 영향을 주지 않는다.
-3. **편집기 색인 북 스코프 생성 미연동** — `IndexGenerateDialog` → `editManager.generateIndex` → bookScope 없는 `generateOrUpdateIndex`. `generateOrUpdateBookIndex` 엔진 외 호출부 0건. 북 패널 "북 전체 갱신"(`book-pane.tsx`)도 목차(`refreshBookTocInstances`)·상호참조(`refreshBookCrossReferences`)만 갱신하고 색인은 갱신하지 않는다.
-4. **상호참조 자동 갱신 부재** — 타 문서 상호참조의 본문(페이지 번호 등)은 저장된 스냅샷(`lastResolvedText`)이며, 페이지 변경 후 재해석은 수동 "북 전체 갱신"에만 존재한다(InDesign은 `Update All Cross-References` 수동 커맨드와 동일 구조이나, 저장 시점 자동 갱신 정책이 없다).
-5. **편집기 북 전체 갱신 파이프라인 부재** — PDF-gen은 렌더러이므로 렌더 시점에 문서를 갱신하면 안 된다(엔진·편집기·PDF-gen 책임 경계, §7.4). 목차·색인·상호참조 최신화는 **편집기**가 엔진 처리 함수(`processBookDocuments`)를 호출해 저장/반영해야 하나, 종전 북 패널 "북 전체 갱신"은 목차·상호참조만 개별 갱신하고 색인 갱신이 누락됐으며 자동 갱신 시점 정책(`autoUpdatePageAndSectionNumbers`)도 소비되지 않았다.
+> **상태(2026-12-20): ✅ 해소됨** — 아래 1~5는 Phase 7(WU-23~27) 착수 전 실사 기록이며, 현재는 §7.5·§7.8의 구현·검증으로 모두 해소됐다(역사 기록으로만 보존).
+
+1. **편집기 페이지 번호 라이브 미연동 — ✅ 해소: WU-23** — `packages/layout-editor/src/hooks/use-book-runtime-context.ts`의 `buildBookNumberingDocs`가 비활성 문서를 `entry.cachedPageRange?.pageCount ?? 0`으로 처리하나, `cachedPageRange`를 산출·저장하는 코드가 전 저장소에 없다(`apps/dtp/api/src/modules/book/book.service.ts`는 PATCH 수신만). 결과: 편집 중 활성 문서의 시작 페이지 번호·`{{pageCount}}`·홀짝 패리티·자동 빈 페이지 판정이 선행 문서 실제 페이지 수와 무관하게 계산되고, 북 패널의 페이지 범위 배지가 사실상 `—`로 표시된다. `LayoutEditor`가 `bookAdapter.book`을 직접 참조(`layout-editor.tsx` `computeBookRuntimeContext` 호출부)해 `saveBook`(번호 옵션 변경) 후 재계산이 보장되지 않는다. `computeBookRuntimeContext`는 `initialNamedListSeeds`를 전달하지 않아 `continueAcrossBook` 목록의 화면 라이브 연속도 끊긴다.
+2. **편집기 목차 북 스코프 생성 미연동 — ✅ 해소: WU-24** — `TocDialog` 확인 → `editManager.saveTocStyleAndGenerateToc` → 단일 문서 `generateOrUpdateToc`. 북 스코프 `generateOrUpdateBookToc`의 엔진 외 호출부가 0건이다. `includeBookDocuments` 체크는 스타일 플래그만 저장하고 실제 수집 범위에 영향을 주지 않는다.
+3. **편집기 색인 북 스코프 생성 미연동 — ✅ 해소: WU-24·25** — `IndexGenerateDialog` → `editManager.generateIndex` → bookScope 없는 `generateOrUpdateIndex`. `generateOrUpdateBookIndex` 엔진 외 호출부 0건. 북 패널 "북 전체 갱신"(`book-pane.tsx`)도 목차(`refreshBookTocInstances`)·상호참조(`refreshBookCrossReferences`)만 갱신하고 색인은 갱신하지 않는다.
+4. **상호참조 자동 갱신 부재 — ✅ 해소: WU-25·26** — 타 문서 상호참조의 본문(페이지 번호 등)은 저장된 스냅샷(`lastResolvedText`)이며, 페이지 변경 후 재해석은 수동 "북 전체 갱신"에만 존재한다(InDesign은 `Update All Cross-References` 수동 커맨드와 동일 구조이나, 저장 시점 자동 갱신 정책이 없다).
+5. **편집기 북 전체 갱신 파이프라인 부재 — ✅ 해소: WU-24~26** — PDF-gen은 렌더러이므로 렌더 시점에 문서를 갱신하면 안 된다(엔진·편집기·PDF-gen 책임 경계, §7.4). 목차·색인·상호참조 최신화는 **편집기**가 엔진 처리 함수(`processBookDocuments`)를 호출해 저장/반영해야 하나, 종전 북 패널 "북 전체 갱신"은 목차·상호참조만 개별 갱신하고 색인 갱신이 누락됐으며 자동 갱신 시점 정책(`autoUpdatePageAndSectionNumbers`)도 소비되지 않았다.
 
 ### 7.4 개선 원칙 및 레이어 책임 경계 (Phase 7 공통)
 
@@ -1736,7 +1738,7 @@ my-book/
   4. 명명 목록 시드: `computeBookRuntimeContext`가 활성 문서보다 **앞선** 문서들의 `cachedListSeeds`를 병합해 `initialNamedListSeeds`로 주입한다. 캐시 미보유 시 시드 없이 계산(종전 동작).
 * **필수 테스트:** 3문서 북에서 (a) 비활성 문서 실제 페이지 수 반영 여부(시작 페이지 번호·`{{pageCount}}`), (b) 로드 실패 시 `?`·폴백, (c) `cachedListSeeds` 주입 여부, (d) `autoUpdate=false` 시 자동 재계산 부재, (e) 비-북 경로 무변경.
 * **검증 명령:** `pnpm --filter layout-element exec vitest run src/engine/book-normalize.test.ts && pnpm --filter layout-element build && pnpm --filter @publix/layout-editor exec tsc --noEmit && pnpm --filter @publix/layout-editor exec vitest run src/hooks src/contexts src/components/pane/book-pane.test.tsx && pnpm --filter @publix/dtp-layout exec tsc --noEmit`
-* **완료 기준:** [ ] 전 테스트 GREEN [ ] 비-북 문서 직렬화 byte-identical [ ] §1.6 Tier 2 CTS 게이트 GREEN [ ] 편집기에서 3문서 북의 활성 문서 페이지 번호가 선행 문서 실제 페이지 수를 반영함을 수동 확인 기록
+* **완료 기준:** [x] 전 테스트 GREEN [x] 비-북 문서 직렬화 byte-identical [x] §1.6 Tier 2 CTS 게이트 GREEN [ ] 편집기에서 3문서 북의 활성 문서 페이지 번호가 선행 문서 실제 페이지 수를 반영함을 수동 확인 기록 (실제 브라우저 수동 실사는 미수행 — 자동 테스트로 대체, §7.8)
 
 #### WU-24: 편집기 북 스코프 목차·색인 생성 연동 — ✅ 완료 (2026-12-20, Phase 7)
 
@@ -1754,7 +1756,7 @@ my-book/
   4. `processBookDocuments`는 배치된 TOC 인스턴스·색인 스토리·상호참조의 내용만 갱신하고, 프레임/스토리를 생성·배치하지 않는다(배치·생성은 편집기 책임).
 * **필수 테스트:** (a) 북 스코프 TOC 생성이 전 문서 항목·북 번호 페이지 번호를 포함, (b) 비활성 문서 저장 호출·활성 문서 `EditManager` 커밋, (c) 색인 동일, (d) "북 전체 갱신" 후 색인 페이지 번호 갱신, (e) 북 미열림 시 기존 단일 문서 경로 무변경, (f) 엔진 `processBookDocuments`가 프레임 배치·미배치 스토리 생성을 하지 않음.
 * **검증 명령:** `pnpm --filter layout-element exec vitest run src/engine/book-process.test.ts src/edit/long-doc-edit-commands.test.ts && pnpm --filter layout-element build && pnpm --filter @publix/layout-editor exec tsc --noEmit && pnpm --filter @publix/layout-editor exec vitest run src/components/dialog/toc-dialog.test.tsx src/components/dialog/index-generate-dialog.test.tsx src/components/dialog/book-long-doc-dialogs.test.tsx src/components/pane/book-pane.test.tsx`
-* **완료 기준:** [ ] 전 테스트 GREEN [ ] `generateOrUpdateBookToc`·`generateOrUpdateBookIndex`의 UI 소비 경로 확보 [ ] 단일 문서 회귀 무변경 [ ] §1.6 Tier 2 게이트 GREEN
+* **완료 기준:** [x] 전 테스트 GREEN [x] `generateOrUpdateBookToc`·`generateOrUpdateBookIndex`의 UI 소비 경로 확보 [x] 단일 문서 회귀 무변경 [x] §1.6 Tier 2 게이트 GREEN
 
 #### WU-25: 북 상호 참조 자동 갱신 + autoUpdate 정책 통일 — ✅ 완료 (2026-12-20, Phase 7)
 
@@ -1770,7 +1772,7 @@ my-book/
   2. 갱신 처리는 엔진 `processBookDocuments`(순수)만 수행하고, **커밋·저장·배치는 편집기**가 수행한다.
 * **필수 테스트:** (a) 저장 후 xref `lastResolvedText` 갱신, (b) `autoUpdate=false` 시 자동 갱신 부재 + 수동 갱신 동작, (c) 북 전체 갱신 1회로 목차·색인·xref·번호 갱신, (d) 엔진 처리 결과의 활성 문서 커밋/비활성 저장 분리.
 * **검증 명령:** `pnpm --filter @publix/layout-editor exec tsc --noEmit && pnpm --filter @publix/layout-editor exec vitest run src/components/pane/book-pane.test.tsx src/contexts/book-context.test.tsx src/components/dialog/book-long-doc-dialogs.test.tsx`
-* **완료 기준:** [ ] 전 테스트 GREEN [ ] 갱신 파이프라인이 엔진 단일 소스를 호출해 목차·색인·xref 내용을 갱신 [ ] §1.6 Tier 2 게이트 GREEN
+* **완료 기준:** [x] 전 테스트 GREEN [x] 갱신 파이프라인이 엔진 단일 소스를 호출해 목차·색인·xref 내용을 갱신 [x] §1.6 Tier 2 게이트 GREEN
 
 #### WU-26: 북 처리 엔진 통합 + PDF-gen 렌더 전용 경계 — ✅ 완료 (2026-12-20, Phase 7)
 
@@ -1787,7 +1789,7 @@ my-book/
   3. 처리 결과는 구조적 동등성 비교로 실제 변경 문서만 `changedDocumentIds`에 기록한다(거짓 dirty 방지).
 * **필수 테스트:** 엔진 `book-process.test.ts`(내용 갱신·배치 없음·미배치 색인 스토리 미생성·반복 처리 무변경·파트 선택) + PDF `generate-book-pdf.test.ts`(저장된 TOC 스냅샷 제목을 그대로 아웃라인으로 렌더해 처리하지 않음을 고정) + 기존 3문서 북 파리티 테스트 100% 유지.
 * **검증 명령:** `pnpm --filter layout-element exec vitest run src/engine/book-process.test.ts && pnpm --filter @publix/pdf-renderer exec tsc --noEmit && pnpm --filter @publix/pdf-renderer exec vitest run src/book-pdf/generate-book-pdf.test.ts && pnpm --filter @publix/cts-pdf-gen exec vitest run`
-* **완료 기준:** [ ] 전 테스트 GREEN [ ] PDF-gen의 문서 처리 호출 0건 [ ] 엔진 배치·프레임 생성 0건 [ ] `@publix/cts-pdf-gen` 9/9 무회귀 [ ] 저장소 중립 파리티 유지
+* **완료 기준:** [x] 전 테스트 GREEN [x] PDF-gen의 문서 처리 호출 0건 [x] 엔진 배치·프레임 생성 0건 [x] `@publix/cts-pdf-gen` 9/9 무회귀 [x] 저장소 중립 파리티 유지
 
 #### WU-27: 북 패널 문서 상태·수동 갱신 커맨드·동기화/번호 정책 정리 — ✅ 완료 (2026-12-20, Phase 7)
 
@@ -1803,7 +1805,7 @@ my-book/
   2. 수동 갱신 커맨드는 §WU-25 파이프라인의 단계별 진입점으로 구현한다.
 * **필수 테스트:** 상태 배지 렌더(열림/missing), 수동 커맨드 단계별 동작, 문구 스냅샷.
 * **검증 명령:** `pnpm --filter @publix/layout-editor exec tsc --noEmit && pnpm --filter @publix/layout-editor exec vitest run src/components/pane/book-pane.test.tsx src/components/dialog/book-dialogs.test.tsx`
-* **완료 기준:** [ ] 전 테스트 GREEN [ ] §7.2 대조표 항목 3·5·7의 UI 반영 [ ] §1.6 Tier 2 게이트 GREEN
+* **완료 기준:** [x] 전 테스트 GREEN [x] §7.2 대조표 항목 3·5·7의 UI 반영 [x] §1.6 Tier 2 게이트 GREEN
 
 ### 7.6 의도적 미구현 (InDesign 기능 중 범위 외 — 계획에 명시적으로 제외)
 
