@@ -6,8 +6,11 @@ import {
   assertEditionAction,
   assertEditionEditable,
   assertTitleRole,
+  listViewableEditionUids,
   loadEditionOwned,
+  resolveEditionRoles,
 } from "@/lib/edition-guard";
+import { isAdmin } from "@/lib/request-guards";
 import { assertOutputPresetOwnership } from "@/lib/scope-assertions";
 import { storage } from "@/lib/storage";
 import {
@@ -54,15 +57,50 @@ export const formatEdition = (edition: Edition): EditionResponse => ({
   updatedAt: edition.updatedAt.toISOString(),
 });
 
-const isAdmin = (user: AuthUserEntity): boolean =>
-  user.companyRole === "OWNER" || user.companyRole === "ADMIN";
-
 const resolveStatusAction = (from: EditionStatus, to: EditionStatus): EditionAction => {
   if (to === "DRAFT") return "REJECT";
   if (to === "IN_REVIEW") return "REQUEST_REVIEW";
   if (to === "APPROVED") return "APPROVE";
   if (to === "PUBLISHED") return from === "ARCHIVED" ? "RESTORE" : "PUBLISH";
   return "ARCHIVE";
+};
+
+const assertPublicationTypeFields = (
+  publicationType: "BOOK" | "MAGAZINE",
+  fields: {
+    editionNo?: number | undefined;
+    printingNo?: number | undefined;
+    isbn13?: string | undefined;
+    volumeNo?: number | undefined;
+    issueNo?: number | undefined;
+    coverDate?: Date | undefined;
+  },
+): void => {
+  if (publicationType === "BOOK") {
+    if (
+      fields.volumeNo !== undefined ||
+      fields.issueNo !== undefined ||
+      fields.coverDate !== undefined
+    ) {
+      throw new HttpError(
+        422,
+        "Magazine-only fields (volumeNo, issueNo, coverDate) cannot be set on a BOOK edition",
+        ErrorCode.VALIDATION_ERROR,
+      );
+    }
+    return;
+  }
+  if (
+    fields.editionNo !== undefined ||
+    fields.printingNo !== undefined ||
+    fields.isbn13 !== undefined
+  ) {
+    throw new HttpError(
+      422,
+      "Book-only fields (editionNo, printingNo, isbn13) cannot be set on a MAGAZINE edition",
+      ErrorCode.VALIDATION_ERROR,
+    );
+  }
 };
 
 export class EditionService {
@@ -72,6 +110,20 @@ export class EditionService {
     dto: CreateEditionRequest,
   ): Promise<EditionResponse> => {
     await assertTitleRole(user, dto.titleUid, "EDITOR");
+    const title = await prisma.title.findFirst({
+      where: { uid: dto.titleUid, companyUid },
+      select: { publicationType: true },
+    });
+    if (title === null) {
+      throw new HttpError(404, "Title not found", ErrorCode.NOT_FOUND);
+    }
+    if (title.publicationType !== dto.publicationType) {
+      throw new HttpError(
+        422,
+        `Edition publicationType (${dto.publicationType}) does not match title publicationType (${title.publicationType})`,
+        ErrorCode.VALIDATION_ERROR,
+      );
+    }
     if (dto.outputPresetUid !== undefined) {
       await assertOutputPresetOwnership(companyUid, dto.outputPresetUid);
     }
@@ -109,7 +161,16 @@ export class EditionService {
     }
   };
 
-  list = async (companyUid: string, user: AuthUserEntity, query: EditionListQuery) => {
+  list = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    query: EditionListQuery,
+  ): Promise<{
+    items: EditionResponse[];
+    total: number;
+    page: number | undefined;
+    limit: number | undefined;
+  }> => {
     const { page, limit, titleUid } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
 
@@ -118,34 +179,16 @@ export class EditionService {
       await assertTitleRole(user, titleUid, "VIEWER");
       where = { companyUid, titleUid };
     } else if (!isAdmin(user)) {
-      const subjectOr = [
-        { userUid: user.uid },
-        ...(user.deptUid !== null ? [{ deptUid: user.deptUid }] : []),
-      ];
-      const assignments = await prisma.roleAssignment.findMany({
-        where: { companyUid, OR: subjectOr },
-        select: { titleUid: true, editionUid: true },
-      });
-      const titleUids = new Set<string>();
-      const editionUids = new Set<string>();
-      for (const row of assignments) {
-        if (row.titleUid !== null) titleUids.add(row.titleUid);
-        if (row.editionUid !== null) editionUids.add(row.editionUid);
-      }
-      where = {
-        companyUid,
-        OR: [
-          ...(titleUids.size > 0 ? [{ titleUid: { in: [...titleUids] } }] : []),
-          ...(editionUids.size > 0 ? [{ uid: { in: [...editionUids] } }] : []),
-        ],
-      };
+      const viewableUids = await listViewableEditionUids(companyUid, user);
+      where = { companyUid, uid: { in: viewableUids } };
     }
 
-    const rows = effectiveLimit
+    const skip = page !== undefined && effectiveLimit !== undefined ? (page - 1) * effectiveLimit : undefined;
+    const rows = effectiveLimit !== undefined && skip !== undefined
       ? await prisma.edition.findMany({
           where,
           orderBy: { createdAt: "desc" },
-          skip: (page! - 1) * effectiveLimit,
+          skip,
           take: effectiveLimit,
         })
       : await prisma.edition.findMany({ where, orderBy: { createdAt: "desc" } });
@@ -170,27 +213,52 @@ export class EditionService {
   ): Promise<EditionResponse> => {
     const { edition } = await assertEditionAction(user, uid, "EDIT");
     assertEditionEditable(edition);
+    const title = await prisma.title.findFirst({
+      where: { uid: edition.titleUid, companyUid },
+      select: { publicationType: true },
+    });
+    if (title === null) {
+      throw new HttpError(404, "Title not found", ErrorCode.NOT_FOUND);
+    }
+    assertPublicationTypeFields(title.publicationType, dto);
+    if (typeof dto.outputPresetUid === "string") {
+      await assertOutputPresetOwnership(companyUid, dto.outputPresetUid);
+    }
     try {
-      const updated = await prisma.edition.update({
-        where: { uid },
-        data: {
-          ...(dto.name !== undefined && { name: dto.name }),
-          ...(dto.dueDate !== undefined && { dueDate: dto.dueDate }),
-          ...(dto.printRun !== undefined && { printRun: dto.printRun }),
-          ...(dto.outputPresetUid !== undefined && { outputPresetUid: dto.outputPresetUid }),
-          ...(dto.editionNo !== undefined && { editionNo: dto.editionNo }),
-          ...(dto.printingNo !== undefined && { printingNo: dto.printingNo }),
-          ...(dto.isbn13 !== undefined && { isbn13: dto.isbn13 }),
-          ...(dto.volumeNo !== undefined && { volumeNo: dto.volumeNo }),
-          ...(dto.issueNo !== undefined && { issueNo: dto.issueNo }),
-          ...(dto.coverDate !== undefined && { coverDate: dto.coverDate }),
-          ...(dto.trimWidthMm !== undefined && { trimWidthMm: dto.trimWidthMm }),
-          ...(dto.trimHeightMm !== undefined && { trimHeightMm: dto.trimHeightMm }),
-          ...(dto.bindingType !== undefined && { bindingType: dto.bindingType }),
-          ...(dto.paperThicknessMm !== undefined && { paperThicknessMm: dto.paperThicknessMm }),
-          ...(dto.boardThicknessMm !== undefined && { boardThicknessMm: dto.boardThicknessMm }),
-          updatedUserUid: user.uid,
-        },
+      const updated = await prisma.$transaction(async (tx) => {
+        const result = await tx.edition.updateMany({
+          where: { uid, companyUid, status: "DRAFT" },
+          data: {
+            ...(dto.name !== undefined && { name: dto.name }),
+            ...(dto.dueDate !== undefined && { dueDate: dto.dueDate }),
+            ...(dto.printRun !== undefined && { printRun: dto.printRun }),
+            ...(dto.outputPresetUid !== undefined && { outputPresetUid: dto.outputPresetUid }),
+            ...(dto.editionNo !== undefined && { editionNo: dto.editionNo }),
+            ...(dto.printingNo !== undefined && { printingNo: dto.printingNo }),
+            ...(dto.isbn13 !== undefined && { isbn13: dto.isbn13 }),
+            ...(dto.volumeNo !== undefined && { volumeNo: dto.volumeNo }),
+            ...(dto.issueNo !== undefined && { issueNo: dto.issueNo }),
+            ...(dto.coverDate !== undefined && { coverDate: dto.coverDate }),
+            ...(dto.trimWidthMm !== undefined && { trimWidthMm: dto.trimWidthMm }),
+            ...(dto.trimHeightMm !== undefined && { trimHeightMm: dto.trimHeightMm }),
+            ...(dto.bindingType !== undefined && { bindingType: dto.bindingType }),
+            ...(dto.paperThicknessMm !== undefined && { paperThicknessMm: dto.paperThicknessMm }),
+            ...(dto.boardThicknessMm !== undefined && { boardThicknessMm: dto.boardThicknessMm }),
+            updatedUserUid: user.uid,
+          },
+        });
+        if (result.count === 0) {
+          const latest = await tx.edition.findFirst({ where: { uid, companyUid } });
+          if (latest === null) {
+            throw new HttpError(404, "Edition not found", ErrorCode.NOT_FOUND);
+          }
+          assertEditionEditable(latest);
+        }
+        const row = await tx.edition.findFirst({ where: { uid, companyUid } });
+        if (row === null) {
+          throw new HttpError(404, "Edition not found", ErrorCode.NOT_FOUND);
+        }
+        return row;
       });
       return formatEdition(updated);
     } catch (error) {
@@ -205,15 +273,30 @@ export class EditionService {
     to: EditionStatus,
   ): Promise<{ before: EditionResponse; after: EditionResponse }> => {
     const edition = await loadEditionOwned(companyUid, uid);
-    const from = edition.status as EditionStatus;
+    const from = edition.status;
+    // Authorize before revealing transition conflicts so unauthorized callers receive 403.
+    const roles = await resolveEditionRoles(user, edition);
+    if (roles.size === 0) {
+      throw new HttpError(403, "Role denied", ErrorCode.ROLE_DENIED);
+    }
     if (!canTransitionEditionStatus(from, to)) {
       throw new HttpError(409, "Invalid edition status transition", ErrorCode.EDITION_STATUS_CONFLICT);
     }
     const action = resolveStatusAction(from, to);
     await assertEditionAction(user, uid, action);
-    const updated = await prisma.edition.update({
-      where: { uid },
-      data: { status: to, updatedUserUid: user.uid },
+    const updated = await prisma.$transaction(async (tx) => {
+      const result = await tx.edition.updateMany({
+        where: { uid, companyUid, status: from },
+        data: { status: to, updatedUserUid: user.uid },
+      });
+      if (result.count === 0) {
+        throw new HttpError(409, "Edition status changed concurrently", ErrorCode.EDITION_STATUS_CONFLICT);
+      }
+      const row = await tx.edition.findFirst({ where: { uid, companyUid } });
+      if (row === null) {
+        throw new HttpError(404, "Edition not found", ErrorCode.NOT_FOUND);
+      }
+      return row;
     });
     logger.log("Edition status changed", { uid, from, to });
     return { before: formatEdition(edition), after: formatEdition(updated) };
@@ -226,11 +309,25 @@ export class EditionService {
     dto: ForkEditionRequest,
   ): Promise<EditionResponse> => {
     const source = await loadEditionOwned(companyUid, sourceUid);
+    // Check role membership first so unauthorized users cannot probe source status via 409.
+    const roles = await resolveEditionRoles(user, source);
+    if (roles.size === 0) {
+      throw new HttpError(403, "Role denied", ErrorCode.ROLE_DENIED);
+    }
     if (source.status !== "PUBLISHED" && source.status !== "ARCHIVED") {
       throw new HttpError(409, "Fork source must be PUBLISHED or ARCHIVED", ErrorCode.FORK_SOURCE_INVALID);
     }
     await assertEditionAction(user, sourceUid, "FORK");
+    const title = await prisma.title.findFirst({
+      where: { uid: source.titleUid, companyUid },
+      select: { publicationType: true },
+    });
+    if (title === null) {
+      throw new HttpError(404, "Title not found", ErrorCode.NOT_FOUND);
+    }
+    assertPublicationTypeFields(title.publicationType, dto);
 
+    const savedStorageUids: string[] = [];
     try {
       const created = await prisma.$transaction(async (tx) => {
         const newEdition = await tx.edition.create({
@@ -267,6 +364,7 @@ export class EditionService {
           const newDocUid = randomUUID();
           const content = await storage.read(doc.storageUid);
           const newStorageUid = await storage.save("dtp-doc", companyUid, newDocUid, content, "json");
+          savedStorageUids.push(newStorageUid);
           await tx.document.create({
             data: {
               uid: newDocUid,
@@ -377,22 +475,39 @@ export class EditionService {
       logger.log("Edition forked", { sourceUid, newUid: created.uid });
       return formatEdition(created);
     } catch (error) {
+      await Promise.all(
+        savedStorageUids.map((storageUid) =>
+          storage.delete(storageUid).catch((deleteErr: unknown) => {
+            logger.warn("Failed to clean up forked document file", { storageUid, error: deleteErr });
+          }),
+        ),
+      );
       return throwPrismaAsHttpError(error);
     }
   };
 
   delete = async (companyUid: string, user: AuthUserEntity, uid: string): Promise<void> => {
-    const edition = await loadEditionOwned(companyUid, uid);
-    await assertEditionAction(user, uid, "EDIT");
+    const { edition } = await assertEditionAction(user, uid, "EDIT");
     assertEditionEditable(edition);
-    const [documents, books] = await Promise.all([
-      prisma.document.count({ where: { editionUid: uid } }),
-      prisma.book.count({ where: { editionUid: uid } }),
-    ]);
-    if (documents > 0 || books > 0) {
-      throw new HttpError(409, "Edition is in use", ErrorCode.ENTITY_IN_USE);
-    }
-    await prisma.edition.delete({ where: { uid } });
+    await prisma.$transaction(async (tx) => {
+      const [documents, books] = await Promise.all([
+        tx.document.count({ where: { editionUid: uid } }),
+        tx.book.count({ where: { editionUid: uid } }),
+      ]);
+      if (documents > 0 || books > 0) {
+        throw new HttpError(409, "Edition is in use", ErrorCode.ENTITY_IN_USE);
+      }
+      const deleted = await tx.edition.deleteMany({
+        where: { uid, companyUid, status: "DRAFT" },
+      });
+      if (deleted.count === 0) {
+        const latest = await tx.edition.findFirst({ where: { uid, companyUid } });
+        if (latest === null) {
+          throw new HttpError(404, "Edition not found", ErrorCode.NOT_FOUND);
+        }
+        assertEditionEditable(latest);
+      }
+    });
     logger.log("Edition deleted", { uid });
   };
 }

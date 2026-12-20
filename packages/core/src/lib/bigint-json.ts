@@ -12,15 +12,19 @@
  */
 
 const BIGINT_TAG = "__bigint__" as const;
+const BIGINT_STRING_PATTERN = /^-?\d+$/;
 
 type BigIntTagged = { readonly [BIGINT_TAG]: string };
 
 const isBigIntTagged = (value: unknown): value is BigIntTagged => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record);
   return (
-    typeof value === "object" &&
-    value !== null &&
-    BIGINT_TAG in value &&
-    typeof (value as Record<string, unknown>)[BIGINT_TAG] === "string"
+    keys.length === 1 &&
+    keys[0] === BIGINT_TAG &&
+    typeof record[BIGINT_TAG] === "string" &&
+    BIGINT_STRING_PATTERN.test(record[BIGINT_TAG])
   );
 };
 

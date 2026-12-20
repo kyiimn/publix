@@ -9,3 +9,4 @@ export * from './sidebar-resizer';
 export * from './text-style-inspector-pane';
 export * from './cross-references-pane';
 export * from './index-pane';
+export * from './book-pane';

@@ -67,7 +67,7 @@ export type UsePageMountManagerResult = {
  * 1. **수명** — 문서 요소가 준비되면({@link UsePageMountManagerOptions.editManager} 주입)
  *    매니저를 생성·attach하고 `doc.setMountManager()`로 걸침 소유 면 pin을 배선한다
  *    (crossPageSpan 활성 배선). 언마운트 시 detach + 배선 해제.
- * 2. **스프레드 그룹** — 페이지 구조(체이닝된 id·면 번호·`spreadPages`·`pageStart`)
+ * 2. **스프레드 그룹** — 페이지 구조(체이닝된 id·면 번호·`spreadPages`·`slotMode`)
  *    시그니처가 변할 때만 `buildPageSpreadGroups`로 그룹을 재계산해
  *    `manager.setGroups()` + `manager.refresh()`한다. 타이핑 등 콘텐츠 편집에는
  *    재계산되지 않는다 (구조 시그니처 기준).
@@ -108,12 +108,12 @@ export const usePageMountManager = ({
   );
   const structureKey = React.useMemo(
     (): string =>
-      `${pageData.spreadPages ?? 1}:${pageData.pageStart ?? 'right'}#` +
+      `${pageData.spreadPages ?? 1}:${pageData.slotMode ?? 'page-number'}#` +
       pages.map((page) => `${page.id}:${page.pageNumber}`).join('|'),
-    [pages, pageData.spreadPages, pageData.pageStart],
+    [pages, pageData.spreadPages, pageData.slotMode],
   );
   const spreadGroups = React.useMemo<string[][]>(
-    () => buildPageSpreadGroups(pages, pageData.spreadPages ?? 1, pageData.pageStart ?? 'right'),
+    () => buildPageSpreadGroups(pages, pageData.spreadPages ?? 1, pageData.slotMode ?? 'page-number'),
     [structureKey],
   );
 

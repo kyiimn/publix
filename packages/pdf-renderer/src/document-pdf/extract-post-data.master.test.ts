@@ -107,7 +107,6 @@ const makeMasterDoc = (outputMode: 'pages' | 'spreads'): DocumentData => {
     paragraphStyle: { lineGap: 1.2 },
     textStyle: { fontFamily: FONT_FAMILY, fontSize: 4 },
     spreadPages: 2,
-    pageStart: 'right',
     outputMode,
     masters: [master],
     pages: [

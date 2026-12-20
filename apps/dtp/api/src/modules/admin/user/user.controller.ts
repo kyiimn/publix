@@ -34,7 +34,7 @@ export class UserController {
     try {
       const user = requireUser(req);
       const dto = createUserSchema.parse(req.body);
-      const created = await this._service.create(user.companyUid, dto);
+      const created = await this._service.create(user.companyUid, dto, user.companyRole);
       const actor = extractActor(user, req);
       actor.requestId = req.requestId;
       await logService.log(actor, {
@@ -55,7 +55,7 @@ export class UserController {
       const user = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
       const dto = updateUserSchema.parse(req.body);
-      const updated = await this._service.update(user.companyUid, uid, dto, user.uid);
+      const updated = await this._service.update(user.companyUid, uid, dto, user.uid, user.companyRole);
       const actor = extractActor(user, req);
       actor.requestId = req.requestId;
       await logService.log(actor, {
@@ -75,7 +75,7 @@ export class UserController {
     try {
       const user = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
-      await this._service.delete(user.companyUid, uid);
+      await this._service.delete(user.companyUid, uid, user.companyRole);
       const actor = extractActor(user, req);
       actor.requestId = req.requestId;
       await logService.log(actor, {

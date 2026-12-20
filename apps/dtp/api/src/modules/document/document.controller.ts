@@ -13,6 +13,8 @@ import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
 import { LogAction, LogModule } from "@publix/dtp-db";
 
+const MAX_FORCE_UNLOCK_REASON_LENGTH = 500;
+
 export class DocumentController {
   constructor(private readonly _service: DocumentService) {}
 
@@ -163,7 +165,9 @@ export class DocumentController {
       const user = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
       const force = req.query.force === "true";
-      const reason = typeof req.query.reason === "string" ? req.query.reason : undefined;
+      const rawReason = typeof req.query.reason === "string" ? req.query.reason : undefined;
+      const reason =
+        rawReason !== undefined ? rawReason.slice(0, MAX_FORCE_UNLOCK_REASON_LENGTH) : undefined;
       const before = await this._service.unlock(user.companyUid, user, uid, force);
       const actor = extractActor(user, req);
       actor.requestId = req.requestId;

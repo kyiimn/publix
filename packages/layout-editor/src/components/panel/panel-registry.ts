@@ -1,6 +1,6 @@
 import * as React from 'react';
 import type { DocumentData } from 'layout-element/react';
-import { CrossReferencesPane, IndexPane } from '../pane';
+import { BookPane, CrossReferencesPane, IndexPane } from '../pane';
 
 /** 등록 패널이 받는 범용 props — 컨텍스트(EditManager/Units/Features 및 호스트 컨텍스트)는 Provider로 공급된다. */
 export type PanelSlotProps = {
@@ -44,4 +44,5 @@ export const BUILTIN_PANELS: readonly PanelRegistration[] = [
   { key: 'preflight', label: '검수', component: builtinPassThroughMarker },
   { key: 'index', label: '색인', component: IndexPane },
   { key: 'cross-references', label: '상호 참조', component: CrossReferencesPane },
+  { key: 'book', label: '북', component: BookPane },
 ];

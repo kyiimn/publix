@@ -60,7 +60,7 @@ const ROLE_ACTION_RULES: Record<DtpRole, readonly ActionRule[]> = {
     { action: "APPROVE", statuses: ["IN_REVIEW"] },
     { action: "PUBLISH", statuses: ["APPROVED"] },
     { action: "ARCHIVE", statuses: ["PUBLISHED"] },
-    { action: "FORK", statuses: ["PUBLISHED"] },
+    { action: "FORK", statuses: ["PUBLISHED", "ARCHIVED"] },
     { action: "RESTORE", statuses: ["ARCHIVED"] },
     { action: "REJECT", statuses: ["IN_REVIEW", "APPROVED"] },
     { action: "FORCE_UNLOCK", statuses: ALL_STATUSES },

@@ -37,3 +37,5 @@ export type { ImageResourceResolver } from './inline-images.js';
 export { resolveColorSet } from './resolve-color-set.js';
 export { overlayImageOnPdf } from './overlay-image.js';
 export { imageToPdfSnippet } from './image-to-pdf-snippet.js';
+export { isValidDocumentData } from './validate-document-data.js';
+export type { ValidateDocumentDataOptions } from './validate-document-data.js';

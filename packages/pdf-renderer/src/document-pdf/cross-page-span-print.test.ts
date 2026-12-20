@@ -145,7 +145,7 @@ describe('cross-page span print — real document end-to-end', () => {
       height: 260,
       columns: 6,
       gap: 3,
-      pageStart: 'left',
+      slotMode: 'positional',
       spreadPages: 2,
       paragraphStyle: { lineGap: 1.2 },
       textStyle: { fontSize: 4, fontFamily: FONT_FAMILY },
@@ -260,7 +260,7 @@ describe('cross-page span print — 회전 프레임은 descriptor 없이 걸침
       children,
     });
     const documentData = {
-      id: 'e2e-rot', width: 190, height: 260, columns: 6, gap: 3, pageStart: 'left', spreadPages: 2,
+      id: 'e2e-rot', width: 190, height: 260, columns: 6, gap: 3, slotMode: 'positional', spreadPages: 2,
       paragraphStyle: { lineGap: 1.2 }, textStyle: { fontSize: 4, fontFamily: FONT_FAMILY },
       pages: [
         mkPage(1, []),

@@ -1,6 +1,6 @@
 import * as bcrypt from "bcrypt";
 import { prisma, type User } from "@publix/dtp-db";
-import { createLogger, ErrorCode, HttpError } from "@publix/core";
+import { createLogger, ErrorCode, HttpError, readIntEnv } from "@publix/core";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { assertDeptOwnership, getCompanyLimits, withCompanyQuotaLock } from "@/lib/scope-assertions";
 import {
@@ -12,7 +12,7 @@ import {
 } from "@publix/dtp-dto";
 
 const logger = createLogger("UserService");
-const SALT_ROUNDS = Number(process.env.PASSWORD_HASH_SALT ?? 10);
+const SALT_ROUNDS = readIntEnv("PASSWORD_HASH_SALT", 10);
 
 type UserWithRelations = User & {
   company: { name: string };
@@ -35,7 +35,10 @@ const formatUser = (user: UserWithRelations): UserResponse => ({
 });
 
 export class UserService {
-  getAll = async (companyUid: string, query: UserListQuery) => {
+  getAll = async (
+    companyUid: string,
+    query: UserListQuery,
+  ): Promise<{ items: UserResponse[]; total: number; page: number | undefined; limit: number | undefined }> => {
     const { page, limit, sortBy, sortOrder, search, isUse, companyRole } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
     const where = {
@@ -58,7 +61,7 @@ export class UserService {
       ? await prisma.user.findMany({
           where,
           orderBy: { [sortBy]: sortOrder },
-          skip: (page! - 1) * effectiveLimit,
+          skip: ((page ?? 1) - 1) * effectiveLimit,
           take: effectiveLimit,
           include,
         })
@@ -82,7 +85,14 @@ export class UserService {
     return formatUser(user);
   };
 
-  create = async (companyUid: string, dto: CreateUserRequest): Promise<UserResponse> => {
+  create = async (
+    companyUid: string,
+    dto: CreateUserRequest,
+    actorRole?: string,
+  ): Promise<UserResponse> => {
+    if (dto.companyRole === "OWNER" && actorRole !== undefined && actorRole !== "OWNER") {
+      throw new HttpError(403, "Only OWNER can create an OWNER account", ErrorCode.ADMIN_REQUIRED);
+    }
     if (dto.deptUid !== undefined) {
       await assertDeptOwnership(companyUid, dto.deptUid);
     }
@@ -119,8 +129,16 @@ export class UserService {
     uid: string,
     dto: UpdateUserRequest,
     actorUid?: string,
+    actorRole?: string,
   ): Promise<UserResponse> => {
-    await this.getByUid(companyUid, uid);
+    const existing = await this.getByUid(companyUid, uid);
+    if (
+      actorRole !== undefined &&
+      actorRole !== "OWNER" &&
+      (existing.companyRole === "OWNER" || dto.companyRole === "OWNER")
+    ) {
+      throw new HttpError(403, "Only OWNER can modify or grant OWNER role", ErrorCode.ADMIN_REQUIRED);
+    }
     if (typeof dto.deptUid === "string") {
       await assertDeptOwnership(companyUid, dto.deptUid);
     }
@@ -131,17 +149,27 @@ export class UserService {
       ? await bcrypt.hash(dto.password, SALT_ROUNDS)
       : undefined;
     try {
-      const updated = await prisma.user.update({
-        where: { uid },
-        data: {
-          ...(dto.deptUid !== undefined && { deptUid: dto.deptUid }),
-          ...(hashedPassword !== undefined && { password: hashedPassword }),
-          ...(dto.name !== undefined && { name: dto.name }),
-          ...(dto.email !== undefined && { email: dto.email }),
-          ...(dto.companyRole !== undefined && { companyRole: dto.companyRole }),
-          ...(dto.isUse !== undefined && { isUse: dto.isUse }),
-        },
-        include: { company: { select: { name: true } }, dept: { select: { name: true } } },
+      const updated = await prisma.$transaction(async (tx) => {
+        const user = await tx.user.update({
+          where: { uid },
+          data: {
+            ...(dto.deptUid !== undefined && { deptUid: dto.deptUid }),
+            ...(hashedPassword !== undefined && { password: hashedPassword }),
+            ...(dto.name !== undefined && { name: dto.name }),
+            ...(dto.email !== undefined && { email: dto.email }),
+            ...(dto.companyRole !== undefined && { companyRole: dto.companyRole }),
+            ...(dto.isUse !== undefined && { isUse: dto.isUse }),
+          },
+          include: { company: { select: { name: true } }, dept: { select: { name: true } } },
+        });
+        if (hashedPassword !== undefined || dto.isUse === false) {
+          await tx.userToken.deleteMany({ where: { userUid: uid } });
+          await tx.document.updateMany({
+            where: { companyUid, lockUserUid: uid, isLock: true },
+            data: { isLock: false, lockUserUid: null, lockExpiresAt: null },
+          });
+        }
+        return user;
       });
       logger.log("User updated", { uid });
       return formatUser(updated);
@@ -150,8 +178,11 @@ export class UserService {
     }
   };
 
-  delete = async (companyUid: string, uid: string): Promise<void> => {
-    await this.getByUid(companyUid, uid);
+  delete = async (companyUid: string, uid: string, actorRole?: string): Promise<void> => {
+    const existing = await this.getByUid(companyUid, uid);
+    if (actorRole !== undefined && actorRole !== "OWNER" && existing.companyRole === "OWNER") {
+      throw new HttpError(403, "Only OWNER can delete an OWNER account", ErrorCode.ADMIN_REQUIRED);
+    }
     await prisma.user.delete({ where: { uid } });
     logger.log("User deleted", { uid });
   };

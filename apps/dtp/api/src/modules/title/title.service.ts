@@ -2,6 +2,7 @@ import { Prisma, prisma, type Title } from "@publix/dtp-db";
 import { createLogger, ErrorCode, HttpError } from "@publix/core";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { assertTitleRole, listAssignedTitleUids, resolveTitleRoles } from "@/lib/edition-guard";
+import { isAdmin } from "@/lib/request-guards";
 import { assertFontOwnership, getCompanyLimits, withCompanyQuotaLock } from "@/lib/scope-assertions";
 import {
   DEFAULT_LIMIT,
@@ -44,9 +45,6 @@ export const formatTitle = (title: Title): TitleResponse => ({
   createdAt: title.createdAt.toISOString(),
   updatedAt: title.updatedAt.toISOString(),
 });
-
-const isAdmin = (user: AuthUserEntity): boolean =>
-  user.companyRole === "OWNER" || user.companyRole === "ADMIN";
 
 const formatFontPolicy = (
   titleUid: string,
@@ -116,7 +114,11 @@ const formatColorOverride = (
       };
 
 export class TitleService {
-  list = async (companyUid: string, user: AuthUserEntity, query: TitleListQuery) => {
+  list = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    query: TitleListQuery,
+  ): Promise<{ items: TitleResponse[]; total: number; page: number | undefined; limit: number | undefined }> => {
     const { page, limit, mine, search } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
     const useMine = (mine ?? true) && !isAdmin(user);
@@ -135,7 +137,7 @@ export class TitleService {
       ? await prisma.title.findMany({
           where,
           orderBy: [{ sort: "asc" }, { createdAt: "desc" }],
-          skip: (page! - 1) * effectiveLimit,
+          skip: ((page ?? 1) - 1) * effectiveLimit,
           take: effectiveLimit,
         })
       : await prisma.title.findMany({ where, orderBy: [{ sort: "asc" }, { createdAt: "desc" }] });
@@ -201,6 +203,22 @@ export class TitleService {
     dto: UpdateTitleRequest,
   ): Promise<TitleResponse> => {
     await assertTitleRole(user, uid, "EDITOR");
+    if (dto.publicationType !== undefined) {
+      const existing = await prisma.title.findUnique({ where: { uid } });
+      if (existing === null || existing.companyUid !== companyUid) {
+        throw new HttpError(404, "Title not found", ErrorCode.NOT_FOUND);
+      }
+      if (existing.publicationType !== dto.publicationType) {
+        const editionCount = await prisma.edition.count({ where: { titleUid: uid } });
+        if (editionCount > 0) {
+          throw new HttpError(
+            409,
+            "Cannot change publicationType while editions exist",
+            ErrorCode.ENTITY_IN_USE,
+          );
+        }
+      }
+    }
     try {
       const title = await prisma.title.update({
         where: { uid },
@@ -230,14 +248,16 @@ export class TitleService {
     if (!title || title.companyUid !== companyUid) {
       throw new HttpError(404, "Title not found", ErrorCode.NOT_FOUND);
     }
-    const [editions, articles] = await Promise.all([
-      prisma.edition.count({ where: { titleUid: uid } }),
-      prisma.article.count({ where: { titleUid: uid } }),
-    ]);
-    if (editions > 0 || articles > 0) {
-      throw new HttpError(409, "Title is in use", ErrorCode.ENTITY_IN_USE);
-    }
-    await prisma.title.delete({ where: { uid } });
+    await prisma.$transaction(async (tx) => {
+      const [editions, articles] = await Promise.all([
+        tx.edition.count({ where: { titleUid: uid } }),
+        tx.article.count({ where: { titleUid: uid } }),
+      ]);
+      if (editions > 0 || articles > 0) {
+        throw new HttpError(409, "Title is in use", ErrorCode.ENTITY_IN_USE);
+      }
+      await tx.title.delete({ where: { uid } });
+    });
     logger.log("Title deleted", { uid });
   };
 
@@ -259,30 +279,53 @@ export class TitleService {
     dto: FontPolicyRequest,
   ): Promise<FontPolicyResponse> => {
     await assertTitleRole(user, titleUid, "EDITOR");
-    const distinctFontUids = [...new Set(dto.items.map((item) => item.fontUid))];
-    await Promise.all(distinctFontUids.map((fontUid) => assertFontOwnership(user.companyUid, fontUid)));
-    const policy = await prisma.$transaction(async (tx) => {
-      const saved = await tx.titleFontPolicy.upsert({
-        where: { titleUid },
-        create: { titleUid, policyMode: dto.policyMode },
-        update: { policyMode: dto.policyMode },
-      });
-      await tx.titleFontItem.deleteMany({ where: { policyUid: saved.uid } });
-      if (dto.items.length > 0) {
-        await tx.titleFontItem.createMany({
-          data: dto.items.map((item) => ({
-            policyUid: saved.uid,
-            fontUid: item.fontUid,
-            sort: item.sort,
-          })),
+    const fontUidSet = new Set(dto.items.map((item) => item.fontUid));
+    if (fontUidSet.size !== dto.items.length) {
+      throw new HttpError(422, "Duplicate fontUid in font policy items", ErrorCode.VALIDATION_ERROR);
+    }
+    const distinctFontUids = [...fontUidSet];
+    await Promise.all(
+      distinctFontUids.map(async (fontUid) => {
+        await assertFontOwnership(user.companyUid, fontUid);
+        const font = await prisma.font.findUnique({
+          where: { uid: fontUid },
+          select: { titleUid: true },
         });
-      }
-      return tx.titleFontPolicy.findUnique({
-        where: { uid: saved.uid },
-        include: { items: true },
+        if (font !== null && font.titleUid !== null && font.titleUid !== titleUid) {
+          throw new HttpError(
+            422,
+            "Font belongs to a different title",
+            ErrorCode.VALIDATION_ERROR,
+          );
+        }
+      }),
+    );
+    try {
+      const policy = await prisma.$transaction(async (tx) => {
+        const saved = await tx.titleFontPolicy.upsert({
+          where: { titleUid },
+          create: { titleUid, policyMode: dto.policyMode },
+          update: { policyMode: dto.policyMode },
+        });
+        await tx.titleFontItem.deleteMany({ where: { policyUid: saved.uid } });
+        if (dto.items.length > 0) {
+          await tx.titleFontItem.createMany({
+            data: dto.items.map((item) => ({
+              policyUid: saved.uid,
+              fontUid: item.fontUid,
+              sort: item.sort,
+            })),
+          });
+        }
+        return tx.titleFontPolicy.findUnique({
+          where: { uid: saved.uid },
+          include: { items: true },
+        });
       });
-    });
-    return formatFontPolicy(titleUid, policy);
+      return formatFontPolicy(titleUid, policy);
+    } catch (error) {
+      return throwPrismaAsHttpError(error);
+    }
   };
 
   getColorOverride = async (
@@ -303,32 +346,40 @@ export class TitleService {
     dto: ColorOverrideRequest,
   ): Promise<ColorOverrideResponse> => {
     await assertTitleRole(user, titleUid, "EDITOR");
-    const override = await prisma.$transaction(async (tx) => {
-      const saved = await tx.titleColorOverride.upsert({
-        where: { titleUid },
-        create: { titleUid },
-        update: {},
-      });
-      await tx.titleColorItem.deleteMany({ where: { overrideUid: saved.uid } });
-      if (dto.items.length > 0) {
-        await tx.titleColorItem.createMany({
-          data: dto.items.map((item) => ({
-            overrideUid: saved.uid,
-            swatchKey: item.swatchKey,
-            operation: item.operation,
-            c: item.c ?? null,
-            m: item.m ?? null,
-            y: item.y ?? null,
-            k: item.k ?? null,
-            sort: item.sort,
-          })),
+    const swatchKeySet = new Set(dto.items.map((item) => item.swatchKey));
+    if (swatchKeySet.size !== dto.items.length) {
+      throw new HttpError(422, "Duplicate swatchKey in color override items", ErrorCode.VALIDATION_ERROR);
+    }
+    try {
+      const override = await prisma.$transaction(async (tx) => {
+        const saved = await tx.titleColorOverride.upsert({
+          where: { titleUid },
+          create: { titleUid },
+          update: {},
         });
-      }
-      return tx.titleColorOverride.findUnique({
-        where: { uid: saved.uid },
-        include: { items: true },
+        await tx.titleColorItem.deleteMany({ where: { overrideUid: saved.uid } });
+        if (dto.items.length > 0) {
+          await tx.titleColorItem.createMany({
+            data: dto.items.map((item) => ({
+              overrideUid: saved.uid,
+              swatchKey: item.swatchKey,
+              operation: item.operation,
+              c: item.c ?? null,
+              m: item.m ?? null,
+              y: item.y ?? null,
+              k: item.k ?? null,
+              sort: item.sort,
+            })),
+          });
+        }
+        return tx.titleColorOverride.findUnique({
+          where: { uid: saved.uid },
+          include: { items: true },
+        });
       });
-    });
-    return formatColorOverride(titleUid, override);
+      return formatColorOverride(titleUid, override);
+    } catch (error) {
+      return throwPrismaAsHttpError(error);
+    }
   };
 }

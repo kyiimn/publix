@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { stat } from "node:fs/promises";
 import { prisma, type Font } from "@publix/dtp-db";
 import { createLogger, ErrorCode, HttpError } from "@publix/core";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
@@ -32,7 +31,10 @@ export const formatFont = (font: Font): FontResponse => ({
 });
 
 export class FontService {
-  getAll = async (companyUid: string, query: FontListQuery) => {
+  getAll = async (
+    companyUid: string,
+    query: FontListQuery,
+  ): Promise<{ items: FontResponse[]; total: number; page: number | undefined; limit: number | undefined }> => {
     const { page, limit, sortBy, sortOrder, search, isUse } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
     const where = {
@@ -44,7 +46,7 @@ export class FontService {
       ? await prisma.font.findMany({
           where,
           orderBy: { [sortBy]: sortOrder },
-          skip: (page! - 1) * effectiveLimit,
+          skip: ((page ?? 1) - 1) * effectiveLimit,
           take: effectiveLimit,
         })
       : await prisma.font.findMany({ where, orderBy: { [sortBy]: sortOrder } });
@@ -99,7 +101,9 @@ export class FontService {
       logger.log("Font uploaded", { uid, relativePath });
       return formatFont(font);
     } catch (error) {
-      await storage.delete(relativePath);
+      await storage.delete(relativePath).catch((err: unknown) => {
+        logger.warn("Failed to clean up font file", { err, relativePath });
+      });
       return throwPrismaAsHttpError(error, { name: "name", fileName: "fileName" });
     }
   };
@@ -130,16 +134,9 @@ export class FontService {
     const existing = await this.getByUid(companyUid, uid);
     await prisma.font.delete({ where: { uid } });
     const relativePath = buildStoragePath("dtp-font", companyUid, uid, existing.extension);
-    await storage.delete(relativePath);
+    await storage.delete(relativePath).catch((err: unknown) => {
+      logger.warn("Failed to delete font file", { err, relativePath });
+    });
     logger.log("Font deleted", { uid });
-  };
-
-  assertFileExists = async (relativePath: string): Promise<boolean> => {
-    try {
-      await stat(storage.getPath(relativePath));
-      return true;
-    } catch {
-      return false;
-    }
   };
 }

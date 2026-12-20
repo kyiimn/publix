@@ -2,7 +2,7 @@ import express, { Application, Request, Response, NextFunction } from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import { ZodError } from "zod";
-import { createLogger, ErrorCode } from "@publix/core";
+import { createLogger, ErrorCode, HttpError } from "@publix/core";
 import { attachLayoutSessionGateway } from "@publix/layout-session";
 import { bigintJsonMiddleware } from "@/middlewares/bigint-json.middleware";
 import { allowIP } from "@/middlewares/ip-filter.middleware";
@@ -14,6 +14,7 @@ import resourceRouter from "@/modules/resource/resource.route";
 import titleRouter from "@/modules/title/title.route";
 import editionRouter from "@/modules/edition/edition.route";
 import documentRouter from "@/modules/document/document.route";
+import bookRouter from "@/modules/book/book.route";
 import assetRouter from "@/modules/asset/asset.route";
 import articleRouter, { articlePlacementRouter } from "@/modules/article/article.route";
 import outputJobRouter from "@/modules/output-job/output-job.route";
@@ -53,6 +54,7 @@ export const createApp = (): Application => {
   app.use("/titles", titleRouter);
   app.use("/editions", editionRouter);
   app.use("/documents", documentRouter);
+  app.use("/books", bookRouter);
   app.use("/assets", assetRouter);
   app.use("/articles", articleRouter);
   app.use("/article-placements", articlePlacementRouter);
@@ -84,13 +86,24 @@ export const createApp = (): Application => {
       return;
     }
 
-    const error = err as { status?: number; message?: string; stack?: string; code?: string };
-    logger.error("Unhandled error", { stack: error.stack });
+    if (err instanceof HttpError) {
+      if (err.status >= 500) {
+        logger.error("Unhandled HTTP error", { stack: err.stack, code: err.code });
+      }
+      res.status(err.status).json({
+        ok: false,
+        message: err.message,
+        ...(err.code ? { code: err.code } : {}),
+      });
+      return;
+    }
 
-    res.status(error.status ?? 500).json({
+    const fallback = err instanceof Error ? err : new Error("Internal server error");
+    logger.error("Unhandled error", { stack: fallback.stack });
+
+    res.status(500).json({
       ok: false,
-      message: error.message ?? "Internal server error",
-      ...(error.code ? { code: error.code } : {}),
+      message: "Internal server error",
     });
   });
 

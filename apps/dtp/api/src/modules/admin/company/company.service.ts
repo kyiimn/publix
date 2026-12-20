@@ -56,10 +56,12 @@ export class AdminCompanyService {
 
   getLimits = async (companyUid: string): Promise<CompanyLimitResponse> => {
     await this.get(companyUid);
-    const existing = await prisma.companyLimit.findUnique({ where: { companyUid } });
-    if (existing) return formatCompanyLimit(existing);
-    const created = await prisma.companyLimit.create({ data: { companyUid } });
-    return formatCompanyLimit(created);
+    const limit = await prisma.companyLimit.upsert({
+      where: { companyUid },
+      create: { companyUid },
+      update: {},
+    });
+    return formatCompanyLimit(limit);
   };
 
   updateLimits = async (

@@ -60,7 +60,7 @@ const ReadyPagePreview = ({
   }, [pageWidth, pageHeight, bleedLeft, bleedRight, bleedTop, bleedBottom]);
 
   const singlePageData = React.useMemo(
-    () => ({ ...data, spreadPages: 1, pageStart: 'left' as const }),
+    () => ({ ...data, spreadPages: 1 }),
     [data],
   );
 

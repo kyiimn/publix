@@ -1,41 +1,29 @@
-import type { DocumentData } from 'layout-element/engine';
+import type { BookData, BookDocumentEntry, DocumentData } from 'layout-element/engine';
 import type { ColorSet, FontEntry, RealImageInfo } from '../document-pdf/types.js';
 
 /**
- * Minimal book manifest entry consumed by the PDF core.
- *
- * The full book model (`BookData` / `BookDocumentEntry`) is owned by
- * `layout-element` (book extension). Until that lands, the adapter boundary
- * only requires the ordered document entries and the opaque `sourceRef`.
+ * Book manifest entry consumed by the PDF core (full `layout-element` book type).
  *
  * @property id        - Book-local document identifier.
  * @property title     - Display title (e.g. "01_서문.pubx").
  * @property sourceRef - Opaque host storage reference (DB UID, file path).
  */
-export type PdfBookDocumentEntry = {
-  id: string;
-  title: string;
-  sourceRef: string;
-};
+export type PdfBookDocumentEntry = BookDocumentEntry;
 
 /**
- * Minimal book manifest consumed by the PDF core (ordered document list).
+ * Book manifest consumed by the PDF core (full `layout-element` `BookData`).
  *
  * @property id        - Book identifier.
  * @property name      - Book title.
  * @property documents - Ordered document entries.
  */
-export type PdfBookManifest = {
-  id: string;
-  name: string;
-  documents: PdfBookDocumentEntry[];
-};
+export type PdfBookManifest = BookData;
 
 /**
  * Book data-source adapter — DB implementation and local `.pubxbook` file
  * implementation satisfy the same contract.
  *
- * @typeParam TBook - Host book manifest shape (defaults to {@link PdfBookManifest}).
+ * @typeParam TBook - Host book manifest shape (defaults to {@link BookData}).
  *
  * @example
  * ```ts
@@ -45,7 +33,7 @@ export type PdfBookManifest = {
  * };
  * ```
  */
-export type BookDataSourceAdapter<TBook extends PdfBookManifest = PdfBookManifest> = {
+export type BookDataSourceAdapter<TBook extends BookData = BookData> = {
   /**
    * Loads the book manifest.
    *
@@ -61,7 +49,7 @@ export type BookDataSourceAdapter<TBook extends PdfBookManifest = PdfBookManifes
    * @returns The document data, or `null` when absent.
    * @throws {Error} When the document cannot be loaded.
    */
-  loadDocument: (entry: PdfBookDocumentEntry) => Promise<DocumentData | null>;
+  loadDocument: (entry: BookDocumentEntry) => Promise<DocumentData | null>;
 };
 
 /**

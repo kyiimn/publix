@@ -60,7 +60,7 @@ const buildBleedPageDocument = (bleed: { bleedLeft?: number; bleedTop?: number; 
 /** 2면 스프레드 + 걸침 프레임 문서 (spreads 모드). */
 const buildSpreadDocument = (): DocumentData => ({
   width: 190, height: 260, columns: 6, gap: 3,
-  pageStart: 'left', spreadPages: 2,
+  slotMode: 'positional', spreadPages: 2,
   outputMode: 'spreads',
   ...PAGE_STYLE,
   pages: [
@@ -161,7 +161,7 @@ const collectTranslateMatrices = (content: string): Array<{ x: number; y: number
 /** 2면 스프레드 행 + 걸침 프레임 문서 (pages 모드 — outputMode 미지정, S4/S5). */
 const buildSpanPagesDocument = (bleedInternal: number): DocumentData => ({
   width: 190, height: 260, columns: 6, gap: 3,
-  pageStart: 'left', spreadPages: 2,
+  slotMode: 'positional', spreadPages: 2,
   ...PAGE_STYLE,
   pages: [
     {

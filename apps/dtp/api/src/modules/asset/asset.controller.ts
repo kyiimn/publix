@@ -114,7 +114,7 @@ export class AssetController {
     try {
       const user = requireUser(req);
       const { uid, no } = assetVersionParamSchema.parse(req.params);
-      const { buffer, contentType } = await this._service.readVersionFile(
+      const { filePath, contentType } = await this._service.readVersionFile(
         user.companyUid,
         user,
         uid,
@@ -122,7 +122,9 @@ export class AssetController {
         "proxy",
       );
       res.setHeader("Content-Type", contentType);
-      res.status(200).send(buffer);
+      res.status(200).sendFile(filePath, (err) => {
+        if (err && !res.headersSent) next(err);
+      });
     } catch (error) {
       next(error);
     }
@@ -132,7 +134,7 @@ export class AssetController {
     try {
       const user = requireUser(req);
       const { uid, no } = assetVersionParamSchema.parse(req.params);
-      const { buffer, contentType } = await this._service.readVersionFile(
+      const { filePath, contentType } = await this._service.readVersionFile(
         user.companyUid,
         user,
         uid,
@@ -140,7 +142,9 @@ export class AssetController {
         "original",
       );
       res.setHeader("Content-Type", contentType);
-      res.status(200).send(buffer);
+      res.status(200).sendFile(filePath, (err) => {
+        if (err && !res.headersSent) next(err);
+      });
     } catch (error) {
       next(error);
     }

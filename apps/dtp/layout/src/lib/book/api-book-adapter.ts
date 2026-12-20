@@ -1,0 +1,318 @@
+import { ApiError, createLogger, fetchApi, isPlainEqual } from '@publix/core';
+import type { BookHostAdapter, BookPrintSpec } from '@publix/layout-editor';
+import type {
+  BookDetailResponse,
+  BookDocumentItemResponse,
+  DocumentContentResponse,
+  EditionResponse,
+  OutputJobCreatedResponse,
+  OutputJobResponse,
+} from '@publix/dtp-dto';
+import type { BookData, BookDocumentEntry, DocumentData } from 'layout-element/react';
+import { bigintFetch } from '../bigint-fetch';
+
+const logger = createLogger('ApiBookAdapter');
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export type ApiBookAdapterOptions = {
+  bookUid: string;
+  activeDocumentId?: string | null;
+  /** Pre-fetched edition to avoid an extra `GET /editions/:uid` call when the caller already loaded it. */
+  edition?: EditionResponse | null;
+  /** Optional shared document version cache so editor saves and book saves stay aligned. */
+  documentVersions?: Map<string, number>;
+  /** Optional callback fired whenever the adapter learns a newer document version. */
+  onDocumentVersionChange?: (documentId: string, version: number) => void;
+  onOpenDocument?: (documentId: string) => void | Promise<void>;
+};
+
+const toBookData = (detail: BookDetailResponse): BookData => ({
+  id: detail.uid,
+  name: detail.name,
+  documents: detail.documents.map((doc) => ({
+    id: doc.documentUid,
+    title: doc.title,
+    sourceRef: doc.sourceRef,
+    ...(doc.numbering !== undefined && { numbering: doc.numbering }),
+    ...(doc.cachedPageRange !== undefined && { cachedPageRange: doc.cachedPageRange }),
+  })),
+  ...(detail.styleSourceDocUid !== null && { styleSourceDocumentId: detail.styleSourceDocUid }),
+  ...(detail.numberingOptions !== null && { numberingOptions: detail.numberingOptions }),
+  ...(detail.syncOptions !== null && { syncOptions: detail.syncOptions }),
+});
+
+/**
+ * `GET /output-jobs/:jobUid`로 출력 작업 상태를 조회한다 (BigInt-safe).
+ *
+ * @param jobUid - 출력 작업 UID
+ * @returns 출력 작업 상태 응답
+ */
+export const getOutputJob = async (jobUid: string): Promise<OutputJobResponse | undefined> =>
+  bigintFetch<OutputJobResponse>(`/output-jobs/${encodeURIComponent(jobUid)}`);
+
+/**
+ * DTP REST API 기반 `BookHostAdapter`를 생성한다.
+ *
+ * 잠금·낙관적 버전(409) 오류는 `ApiError`로 그대로 전파된다.
+ *
+ * @param options - 북 UID·활성 문서·문서 전환 콜백
+ * @returns 북 컨텍스트에 주입할 `BookHostAdapter`
+ * @throws {ApiError} 북 로드 실패 시
+ */
+export const createApiBookAdapter = async (
+  options: ApiBookAdapterOptions,
+): Promise<BookHostAdapter> => {
+  const { bookUid } = options;
+  const encodedBookUid = encodeURIComponent(bookUid);
+  const detail = await fetchApi<BookDetailResponse>(`/books/${encodedBookUid}`);
+  if (detail === undefined) throw new Error(`Book not found: ${bookUid}`);
+  let bookVersion = detail.version;
+  let bookSnapshotDirty = false;
+  const versions = options.documentVersions ?? new Map<string, number>();
+  const recordVersion = (documentId: string, nextVersion: number): void => {
+    versions.set(documentId, nextVersion);
+    options.onDocumentVersionChange?.(documentId, nextVersion);
+  };
+
+  const edition =
+    options.edition !== undefined
+      ? options.edition ?? undefined
+      : await fetchApi<EditionResponse>(`/editions/${encodeURIComponent(detail.editionUid)}`);
+  const printSpec: BookPrintSpec | null =
+    edition !== undefined
+      ? {
+          bindingType: edition.bindingType,
+          paperThicknessMm: edition.paperThicknessMm,
+          boardThicknessMm: edition.boardThicknessMm,
+        }
+      : null;
+
+  const refreshBookSnapshot = async (): Promise<BookDetailResponse | undefined> => {
+    const latest = await fetchApi<BookDetailResponse>(`/books/${encodedBookUid}`);
+    if (latest !== undefined) {
+      bookVersion = latest.version;
+      adapter.book = toBookData(latest);
+      bookSnapshotDirty = false;
+    }
+    return latest;
+  };
+
+  const initialBook = toBookData(detail);
+  const adapter: BookHostAdapter = {
+    book: initialBook,
+    activeDocumentId: options.activeDocumentId ?? initialBook.documents[0]?.id ?? null,
+    printSpec,
+    loadDocument: async (documentId: string): Promise<DocumentData | null> => {
+      try {
+        const response = await fetchApi<DocumentContentResponse>(
+          `/documents/${encodeURIComponent(documentId)}/content`,
+        );
+        if (response === undefined) return null;
+        recordVersion(documentId, response.version);
+        return response.data as DocumentData;
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+          return null;
+        }
+        throw error;
+      }
+    },
+    saveDocument: async (documentId: string, data: DocumentData): Promise<void> => {
+      const encodedDocUid = encodeURIComponent(documentId);
+      const baseVersion = versions.get(documentId);
+      if (baseVersion === undefined) {
+        throw new Error(
+          `Cannot save document "${documentId}" before loading its current version`,
+        );
+      }
+      const response = await fetchApi<{ version: number }>(`/documents/${encodedDocUid}/content`, {
+        method: 'PUT',
+        body: JSON.stringify({ data, baseVersion }),
+      });
+      if (response !== undefined) recordVersion(documentId, response.version);
+    },
+    saveBook: async (next: BookData): Promise<void> => {
+      if (bookSnapshotDirty) {
+        await refreshBookSnapshot();
+      }
+      const prev = adapter.book;
+      if (prev === null) throw new Error('No book open');
+      const nextIds = new Set(next.documents.map((doc) => doc.id));
+      const prevIds = new Set(prev.documents.map((doc) => doc.id));
+      const idMap = new Map<string, string>();
+      let structuralChanged = false;
+      let styleSourceDeleted = false;
+
+      try {
+        for (const doc of prev.documents) {
+          if (nextIds.has(doc.id)) continue;
+          await fetchApi<void>(
+            `/books/${encodedBookUid}/documents/${encodeURIComponent(doc.id)}`,
+            { method: 'DELETE' },
+          );
+          versions.delete(doc.id);
+          if (prev.styleSourceDocumentId === doc.id) {
+            styleSourceDeleted = true;
+          }
+          structuralChanged = true;
+        }
+        for (const doc of next.documents) {
+          if (prevIds.has(doc.id)) continue;
+          const payload = UUID_PATTERN.test(doc.sourceRef)
+            ? {
+                documentUid: doc.sourceRef,
+                ...(doc.numbering !== undefined && { numberingOverride: doc.numbering }),
+              }
+            : {
+                title: doc.title,
+                ...(doc.numbering !== undefined && { numberingOverride: doc.numbering }),
+              };
+          const created = await fetchApi<BookDocumentItemResponse>(
+            `/books/${encodedBookUid}/documents`,
+            {
+              method: 'POST',
+              body: JSON.stringify(payload),
+            },
+          );
+          if (created === undefined) {
+            throw new Error(`Failed to add book document: empty response for "${doc.title}"`);
+          }
+          idMap.set(doc.id, created.documentUid);
+          structuralChanged = true;
+        }
+
+        const resolvedNext: BookData =
+          idMap.size === 0
+            ? next
+            : {
+                ...next,
+                documents: next.documents.map((doc) => {
+                  const mappedId = idMap.get(doc.id);
+                  if (mappedId === undefined) return doc;
+                  return { ...doc, id: mappedId, sourceRef: mappedId };
+                }),
+                ...(next.styleSourceDocumentId !== undefined && {
+                  styleSourceDocumentId:
+                    idMap.get(next.styleSourceDocumentId) ?? next.styleSourceDocumentId,
+                }),
+              };
+
+        const prevById = new Map(prev.documents.map((doc) => [doc.id, doc]));
+        for (const doc of resolvedNext.documents) {
+          const previous = prevById.get(doc.id);
+          if (previous === undefined) continue;
+          const docPatch: Record<string, unknown> = {};
+          if (doc.title !== previous.title) docPatch.title = doc.title;
+          if (!isPlainEqual(doc.numbering ?? null, previous.numbering ?? null)) {
+            docPatch.numberingOverride = doc.numbering ?? null;
+          }
+          if (!isPlainEqual(doc.cachedPageRange ?? null, previous.cachedPageRange ?? null)) {
+            docPatch.cachedPageRange = doc.cachedPageRange ?? null;
+          }
+          if (Object.keys(docPatch).length > 0) {
+            await fetchApi<BookDocumentItemResponse>(
+              `/books/${encodedBookUid}/documents/${encodeURIComponent(doc.id)}`,
+              {
+                method: 'PATCH',
+                body: JSON.stringify(docPatch),
+              },
+            );
+            structuralChanged = true;
+          }
+        }
+
+        const prevCommonOrder = prev.documents.map((doc) => doc.id).filter((id) => nextIds.has(id));
+        const nextCommonOrder = next.documents
+          .map((doc) => doc.id)
+          .filter((id) => prevIds.has(id));
+        const orderChanged =
+          prevCommonOrder.length !== nextCommonOrder.length ||
+          prevCommonOrder.some((id, index) => nextCommonOrder[index] !== id);
+        const firstAddedIndex = next.documents.findIndex((doc) => !prevIds.has(doc.id));
+        const addedBeforeExisting =
+          firstAddedIndex !== -1 &&
+          next.documents.slice(firstAddedIndex + 1).some((doc) => prevIds.has(doc.id));
+        if ((orderChanged || addedBeforeExisting) && resolvedNext.documents.length > 0) {
+          await fetchApi<unknown>(`/books/${encodedBookUid}/documents/reorder`, {
+            method: 'PATCH',
+            body: JSON.stringify({ orderedDocUids: resolvedNext.documents.map((doc) => doc.id) }),
+          });
+          structuralChanged = true;
+        }
+
+        let serverSnapshot: BookDetailResponse | undefined;
+        if (structuralChanged) {
+          serverSnapshot = await fetchApi<BookDetailResponse>(`/books/${encodedBookUid}`);
+          if (serverSnapshot !== undefined) bookVersion = serverSnapshot.version;
+        }
+
+        const patch: Record<string, unknown> = {};
+        if (resolvedNext.name !== prev.name) patch.name = resolvedNext.name;
+        const preserveAutoHealedStyleSource =
+          styleSourceDeleted && resolvedNext.styleSourceDocumentId === undefined;
+        if (
+          !preserveAutoHealedStyleSource &&
+          (resolvedNext.styleSourceDocumentId ?? null) !== (prev.styleSourceDocumentId ?? null)
+        ) {
+          patch.styleSourceDocUid = resolvedNext.styleSourceDocumentId ?? null;
+        }
+        if (!isPlainEqual(resolvedNext.numberingOptions ?? null, prev.numberingOptions ?? null)) {
+          patch.numberingOptions = resolvedNext.numberingOptions ?? null;
+        }
+        if (!isPlainEqual(resolvedNext.syncOptions ?? null, prev.syncOptions ?? null)) {
+          patch.syncOptions = resolvedNext.syncOptions ?? null;
+        }
+        if (Object.keys(patch).length > 0) {
+          const updated = await fetchApi<BookDetailResponse>(`/books/${encodedBookUid}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ ...patch, version: bookVersion }),
+          });
+          if (updated !== undefined) {
+            bookVersion = updated.version;
+            adapter.book = toBookData(updated);
+            return;
+          }
+        }
+        adapter.book = serverSnapshot !== undefined ? toBookData(serverSnapshot) : resolvedNext;
+      } catch (error) {
+        if (structuralChanged) {
+          bookSnapshotDirty = true;
+          await refreshBookSnapshot().catch((refreshError: unknown) => {
+            logger.warn('Failed to refresh book snapshot after partial saveBook failure', {
+              bookUid,
+              error: refreshError,
+            });
+          });
+        }
+        throw error;
+      }
+    },
+    openDocument: async (documentId: string): Promise<void> => {
+      adapter.activeDocumentId = documentId;
+      await options.onOpenDocument?.(documentId);
+    },
+    exportBookPdf: async (_book?: BookData): Promise<{ jobUid?: string } | void> => {
+      const created = await fetchApi<OutputJobCreatedResponse>(
+        `/books/${encodedBookUid}/export-pdf`,
+        {
+          method: 'POST',
+          body: JSON.stringify({}),
+        },
+      );
+      if (created === undefined) throw new Error('Empty export response');
+      return { jobUid: created.jobUid };
+    },
+    heartbeatDocumentLock: async (documentId: string): Promise<void> => {
+      await fetchApi<{ lockExpiresAt: string }>(
+        `/documents/${encodeURIComponent(documentId)}/lock/heartbeat`,
+        {
+          method: 'POST',
+          body: JSON.stringify({}),
+        },
+      );
+    },
+  };
+  return adapter;
+};
+
+export type { BookDocumentEntry };

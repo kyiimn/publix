@@ -1,6 +1,7 @@
 import type { CookieOptions } from "express";
+import { readIntEnv } from "@publix/core";
 
-const REFRESH_COOKIE_MAX_AGE = Number(process.env.JWT_REFRESH_EXPIRE ?? 1209600) * 1000;
+const REFRESH_COOKIE_MAX_AGE = readIntEnv("JWT_REFRESH_EXPIRE", 1209600) * 1000;
 const IS_PRODUCTION = process.env.NODE_ENV === "production";
 
 export const REFRESH_COOKIE_OPTIONS: CookieOptions = {

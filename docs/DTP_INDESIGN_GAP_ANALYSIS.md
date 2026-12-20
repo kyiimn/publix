@@ -46,10 +46,10 @@
 InDesign 관점에서 보았을 때, 일반적인 웹 디자인 툴(SVG/HTML 캔버스 기반)이 가장 어려워하는 출판 코어 영역 대부분은 이미 엔진과 편집기에 구현되어 있다. 아래 **1~5**는 핵심 조판 엔진·편집 생태계 기반이며, **6~15**는 본 갭 분석에서 도출되어 이후 **구현 완료**된 기능들이다.
 
 1. **문서·스프레드·페이지·여백·도련 기하 모델** ([document.type.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/types/layout/document.type.ts), [page.type.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/types/layout/page.type.ts), [spread-facing.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/engine/spread-facing.ts))
-   - `DocumentData.pages` 다중 페이지, `spreadPages` 및 `pageStart: 'left' | 'right'`(recto/verso 시작) 기반 펼침면(Spread) 레이아웃
+   - `DocumentData.pages` 다중 페이지, `spreadPages` 및 페이지 번호 홀짝(홀수=우/recto, 짝수=좌/verso) 단일 소스 기반 펼침면(Spread) 레이아웃 — `pageStart` 필드는 폐기(deprecated, 미판독·round-trip 보존), 마스터 투영은 `slotMode: 'positional'`(`docs/SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md`)
    - `PageData.pageNumber`의 `auto`(미저장, `resolvePageEffectiveNumbers()`로 산출) / `explicit`(고정 번호 및 gap 생성) 공존 모델 ([PAGE_MANAGEMENT.md](file:///home/kyiimn/Projects/publix/packages/layout-editor/docs/PAGE_MANAGEMENT.md))
    - 면 단위 재단 여백(`bleedTop/Right/Bottom/Left`)과 출력 모드(`outputMode: 'pages' | 'spreads'`, 면 간 bleed 거터·접힘 변 클램프·미리보기 포함)
-   - **인디자인 표준 `안쪽/바깥쪽` 여백·도련 및 대칭 동기화**: `spreadPages === 1`은 좌/우, `spreadPages >= 2`는 안쪽/바깥쪽으로 자동 전환(1:1 무손실 매핑)되며, 페이지 삽입·삭제·재정렬·면번호 변경·`spreadPages`/`pageStart` 전환 시 `syncDocumentSpreadMargins()`가 왼면/오른면 대칭과 `marginOverridden` 로컬 보호를 자동 유지
+   - **인디자인 표준 `안쪽/바깥쪽` 여백·도련 및 대칭 동기화**: `spreadPages === 1`은 좌/우, `spreadPages >= 2`는 안쪽/바깥쪽으로 자동 전환(1:1 무손실 매핑)되며, 페이지 삽입·삭제·재정렬·면번호 변경·`spreadPages`/`slotMode` 전환 시 `syncDocumentSpreadMargins()`가 왼면/오른면 대칭과 `marginOverridden` 로컬 보호를 자동 유지
    - 편집 영역 여백 점선 가이드(`MARGIN_GUIDE_BORDER`) 및 페이지별 도련 trim/bleed 가이드(`visibleGuide` 연동, `@media print` 비출력)
    - 대용량 문서 대응용 스프레드 단위 가상화 마운트(`parked` 페이지) 및 이미지 픽셀 해제(`PageEngine.releaseImagePixels()`)
 

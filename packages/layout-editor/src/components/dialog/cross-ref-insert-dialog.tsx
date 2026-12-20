@@ -20,7 +20,7 @@ import {
   type DocumentData,
   type DocumentEngine,
 } from 'layout-element/react';
-import { useEditManagerContext } from '../../contexts';
+import { useBookContext, useEditManagerContext } from '../../contexts';
 import { CrossRefFormatDialog } from './cross-ref-format-dialog';
 
 export type CrossRefInsertDialogProps = {
@@ -40,7 +40,15 @@ export const CrossRefInsertDialog: React.FC<CrossRefInsertDialogProps> = ({
   pageData,
 }) => {
   const editManager = useEditManagerContext();
+  const bookCtx = useBookContext();
+  const book = bookCtx?.book ?? null;
+  const adapter = bookCtx?.adapter ?? null;
+  const activeDocumentId = bookCtx?.activeDocumentId ?? null;
   const [destType, setDestType] = React.useState<CrossReferenceDestinationType>('paragraph');
+  const [targetDocumentId, setTargetDocumentId] = React.useState('');
+  const [externalDoc, setExternalDoc] = React.useState<DocumentData | null>(null);
+  const [loadingExternal, setLoadingExternal] = React.useState(false);
+  const [externalError, setExternalError] = React.useState<string | null>(null);
   const [selectedParaKey, setSelectedParaKey] = React.useState('');
   const [selectedAnchorId, setSelectedAnchorId] = React.useState('');
   const [formatId, setFormatId] = React.useState(DEFAULT_CROSS_REF_FORMATS[0]?.id ?? '');
@@ -51,11 +59,64 @@ export const CrossRefInsertDialog: React.FC<CrossRefInsertDialogProps> = ({
     editManager?.pageEl?.closest('x-layout-document') as { engine?: DocumentEngine } | null | undefined
   )?.engine;
 
-  const paraTargets = React.useMemo(
-    () => (pageData ? collectCrossReferenceParagraphTargets(pageData, liveDocEngine) : []),
-    [pageData, liveDocEngine],
+  React.useEffect(() => {
+    if (targetDocumentId === '' || adapter === null) {
+      setExternalDoc(null);
+      setLoadingExternal(false);
+      setExternalError(null);
+      return;
+    }
+    let cancelled = false;
+    // Clear stale doc synchronously so paragraphs/anchors from the previous target cannot be inserted.
+    setExternalDoc(null);
+    setSelectedParaKey('');
+    setSelectedAnchorId('');
+    setLoadingExternal(true);
+    setExternalError(null);
+    void adapter
+      .loadDocument(targetDocumentId)
+      .then((doc) => {
+        if (cancelled) return;
+        setExternalDoc(doc);
+        if (doc === null) {
+          setExternalError('대상 문서를 불러올 수 없습니다.');
+        }
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setExternalDoc(null);
+        const detail = error instanceof Error ? `: ${error.message}` : '';
+        setExternalError(`대상 문서 로드 중 오류가 발생했습니다${detail}`);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingExternal(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [targetDocumentId, adapter]);
+
+  const isExternalTarget = targetDocumentId !== '';
+  const targetDoc = isExternalTarget ? externalDoc : pageData;
+
+  const targetDocItems = React.useMemo(
+    () => [
+      { value: '', label: '현재 문서' },
+      ...(book?.documents ?? [])
+        .filter((doc) => doc.id !== activeDocumentId)
+        .map((doc) => ({ value: doc.id, label: doc.title })),
+    ],
+    [book, activeDocumentId],
   );
-  const anchors = pageData?.textAnchors ?? [];
+
+  const paraTargets = React.useMemo(
+    () =>
+      targetDoc
+        ? collectCrossReferenceParagraphTargets(targetDoc, isExternalTarget ? undefined : liveDocEngine)
+        : [],
+    [targetDoc, isExternalTarget, liveDocEngine],
+  );
+  const anchors = targetDoc?.textAnchors ?? [];
   const formats = pageData?.crossReferenceFormats ?? DEFAULT_CROSS_REF_FORMATS;
   const charStyles = React.useMemo(
     () => (pageData?.styles ?? []).filter((s) => s.type === 'character').map((s) => s.name),
@@ -78,6 +139,13 @@ export const CrossRefInsertDialog: React.FC<CrossRefInsertDialogProps> = ({
     );
   }, [open, paraTargets, anchors, formats, charStyles]);
 
+  React.useEffect(() => {
+    if (!open) {
+      setTargetDocumentId('');
+      setExternalDoc(null);
+    }
+  }, [open]);
+
   const paraItems = React.useMemo(
     () => paraTargets.map((t) => ({ value: t.key, label: t.label })),
     [paraTargets],
@@ -99,18 +167,21 @@ export const CrossRefInsertDialog: React.FC<CrossRefInsertDialogProps> = ({
   );
 
   const canInsert =
+    !loadingExternal &&
     Boolean(editManager?.focusedTextFrame) &&
     !editManager?.focusedNote &&
     (destType === 'textAnchor' ? selectedAnchorId.length > 0 : paraTargets.some((t) => t.key === selectedParaKey));
 
   const handleInsert = (): void => {
     if (!editManager || !canInsert) return;
+    const externalTarget = targetDocumentId !== '' ? { targetDocumentId } : {};
     if (destType === 'textAnchor') {
       if (!selectedAnchorId) return;
       editManager.insertCrossReference({
         destinationType: 'textAnchor',
         targetAnchorId: selectedAnchorId,
         formatId,
+        ...externalTarget,
         ...(charStyleName !== '__none__' && { characterStyleName: charStyleName }),
       });
     } else {
@@ -122,6 +193,7 @@ export const CrossRefInsertDialog: React.FC<CrossRefInsertDialogProps> = ({
         ...(target.frameId !== undefined && { targetFrameId: target.frameId }),
         targetParagraphIndex: target.paragraphIndex,
         formatId,
+        ...externalTarget,
         ...(charStyleName !== '__none__' && { characterStyleName: charStyleName }),
       });
     }
@@ -156,6 +228,28 @@ export const CrossRefInsertDialog: React.FC<CrossRefInsertDialogProps> = ({
                 </SelectContent>
               </Select>
             </div>
+
+            {book !== null && (
+              <div className="space-y-1">
+                <Label className="text-xs">대상 문서</Label>
+                <Select
+                  value={targetDocumentId}
+                  items={targetDocItems}
+                  onValueChange={(v) => setTargetDocumentId(v ?? '')}
+                >
+                  <SelectTrigger aria-label="대상 문서">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {targetDocItems.map((it) => (
+                      <SelectItem key={it.value} value={it.value}>
+                        {it.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
 
             {destType === 'paragraph' ? (
               <div className="space-y-1">
@@ -264,11 +358,14 @@ export const CrossRefInsertDialog: React.FC<CrossRefInsertDialogProps> = ({
           </div>
 
           <DialogFooter>
+            {externalError !== null && (
+              <span className="mr-auto text-xs text-destructive">{externalError}</span>
+            )}
             <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
               취소
             </Button>
             <Button size="sm" disabled={!canInsert} onClick={handleInsert}>
-              삽입
+              {loadingExternal ? '불러오는 중…' : '삽입'}
             </Button>
           </DialogFooter>
         </DialogContent>

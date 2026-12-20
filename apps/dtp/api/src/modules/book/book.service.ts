@@ -1,0 +1,842 @@
+import { randomUUID } from "node:crypto";
+import {
+  acquireAdvisoryLock,
+  acquireDocumentContentLock,
+  Prisma,
+  prisma,
+  type Book,
+  type BookDocument,
+  type Document,
+} from "@publix/dtp-db";
+import { createLogger, ErrorCode, HttpError } from "@publix/core";
+import { throwPrismaAsHttpError } from "@/lib/db-error";
+import {
+  assertEditionAction,
+  assertEditionEditable,
+  assertEditionMutable,
+  listViewableEditionUids,
+  loadEditionOwned,
+} from "@/lib/edition-guard";
+import { assertOutputPresetOwnership } from "@/lib/scope-assertions";
+import { storage } from "@/lib/storage";
+import {
+  type AddBookDocumentRequest,
+  type BatchUpdateBookDocumentsRequest,
+  type BookBatchUpdateResponse,
+  type BookCachedPageRangeDto,
+  type BookDetailResponse,
+  type BookDocumentItemResponse,
+  type BookDocumentNumberingOverrideDto,
+  type BookListQuery,
+  type BookListResponse,
+  type BookNumberingOptionsDto,
+  type BookSummaryResponse,
+  type BookSyncOptionsDto,
+  type CreateBookRequest,
+  type EditionStatus,
+  type EnqueueBookPdfRequest,
+  type OutputJobCreatedResponse,
+  type ReorderBookDocumentsRequest,
+  type UpdateBookDocumentRequest,
+  type UpdateBookRequest,
+} from "@publix/dtp-dto";
+import type { AuthUserEntity } from "@/modules/auth/auth.types";
+import { scanAssetPlacements } from "@/modules/document/content-scanner";
+import { isLockValid } from "@/modules/document/lock";
+import {
+  acquireSortedAssetLocks,
+  buildMinimalDocumentData,
+  buildWritableLockWhere,
+  syncAssetPlacements,
+} from "@/modules/document/placement-sync";
+import { BookBatchConflictError } from "./book.types";
+
+const logger = createLogger("BookService");
+
+type BookDocumentWithDocument = BookDocument & {
+  document: Document & { lockUser: { name: string } | null };
+};
+
+type BookDetailRow = Book & { documents: BookDocumentWithDocument[] };
+
+const toInputJson = (value: unknown): Prisma.InputJsonValue => value as Prisma.InputJsonValue;
+
+const formatSummary = (
+  book: Book & { _count: { documents: number } },
+): BookSummaryResponse => ({
+  uid: book.uid,
+  companyUid: book.companyUid,
+  editionUid: book.editionUid,
+  name: book.name,
+  description: book.description,
+  version: book.version,
+  styleSourceDocUid: book.styleSourceDocUid,
+  documentCount: book._count.documents,
+  createdAt: book.createdAt.toISOString(),
+  updatedAt: book.updatedAt.toISOString(),
+});
+
+const formatDocumentItem = (bd: BookDocumentWithDocument): BookDocumentItemResponse => ({
+  uid: bd.uid,
+  documentUid: bd.documentUid,
+  title: bd.document.title,
+  sourceRef: bd.documentUid,
+  sortOrder: bd.sortOrder,
+  ...(bd.numberingOverride !== null && {
+    numbering: bd.numberingOverride as unknown as BookDocumentNumberingOverrideDto,
+  }),
+  ...(bd.cachedPageRange !== null && {
+    cachedPageRange: bd.cachedPageRange as unknown as BookCachedPageRangeDto,
+  }),
+  version: bd.document.version,
+  isLock: bd.document.isLock,
+  lockUserUid: bd.document.lockUserUid,
+  lockUserName: bd.document.lockUser?.name ?? null,
+  lockExpiresAt: bd.document.lockExpiresAt !== null ? bd.document.lockExpiresAt.toISOString() : null,
+});
+
+const formatDetail = (book: BookDetailRow): BookDetailResponse => ({
+  uid: book.uid,
+  companyUid: book.companyUid,
+  editionUid: book.editionUid,
+  name: book.name,
+  description: book.description,
+  version: book.version,
+  styleSourceDocUid: book.styleSourceDocUid,
+  numberingOptions:
+    book.numberingOptions !== null
+      ? (book.numberingOptions as unknown as BookNumberingOptionsDto)
+      : null,
+  syncOptions:
+    book.syncOptions !== null ? (book.syncOptions as unknown as BookSyncOptionsDto) : null,
+  documents: book.documents.map(formatDocumentItem),
+  createdAt: book.createdAt.toISOString(),
+  updatedAt: book.updatedAt.toISOString(),
+});
+
+const resolveBookExportAction = (
+  status: EditionStatus,
+): "EXPORT_FINAL" | "EXPORT_RERUN" => {
+  if (status === "APPROVED") return "EXPORT_FINAL";
+  if (status === "PUBLISHED") return "EXPORT_RERUN";
+  throw new HttpError(
+    409,
+    "Book export is available only for APPROVED or PUBLISHED editions",
+    ErrorCode.EDITION_STATUS_CONFLICT,
+  );
+};
+
+const assertEditionEditableInTx = async (
+  tx: Prisma.TransactionClient,
+  companyUid: string,
+  editionUid: string,
+): Promise<void> => {
+  const currentEdition = await tx.edition.findFirst({
+    where: { uid: editionUid, companyUid },
+  });
+  if (!currentEdition) {
+    throw new HttpError(404, "Edition not found", ErrorCode.NOT_FOUND);
+  }
+  assertEditionMutable(currentEdition);
+  assertEditionEditable(currentEdition);
+};
+
+export class BookService {
+  private loadBookOwned = async (companyUid: string, uid: string): Promise<Book> => {
+    const book = await prisma.book.findUnique({ where: { uid } });
+    if (!book || book.companyUid !== companyUid) {
+      throw new HttpError(404, "Book not found", ErrorCode.NOT_FOUND);
+    }
+    return book;
+  };
+
+  private loadBookDetail = async (
+    companyUid: string,
+    uid: string,
+  ): Promise<BookDetailResponse> => {
+    const book = await prisma.book.findUnique({
+      where: { uid },
+      include: {
+        documents: {
+          orderBy: { sortOrder: "asc" },
+          include: {
+            document: { include: { lockUser: { select: { name: true } } } },
+          },
+        },
+      },
+    });
+    if (!book || book.companyUid !== companyUid) {
+      throw new HttpError(404, "Book not found", ErrorCode.NOT_FOUND);
+    }
+    return formatDetail(book);
+  };
+
+  list = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    query: BookListQuery,
+  ): Promise<BookListResponse> => {
+    let editionIds: string[];
+    if (query.editionUid !== undefined) {
+      await assertEditionAction(user, query.editionUid, "VIEW");
+      editionIds = [query.editionUid];
+    } else {
+      editionIds = await listViewableEditionUids(companyUid, user);
+    }
+    if (editionIds.length === 0) return { items: [], total: 0 };
+    const books = await prisma.book.findMany({
+      where: { companyUid, editionUid: { in: editionIds } },
+      orderBy: { createdAt: "asc" },
+      include: { _count: { select: { documents: true } } },
+    });
+    return { items: books.map(formatSummary), total: books.length };
+  };
+
+  getByUid = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    uid: string,
+  ): Promise<BookDetailResponse> => {
+    const book = await this.loadBookOwned(companyUid, uid);
+    await assertEditionAction(user, book.editionUid, "VIEW");
+    return this.loadBookDetail(companyUid, uid);
+  };
+
+  create = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    dto: CreateBookRequest,
+  ): Promise<BookDetailResponse> => {
+    const { edition } = await assertEditionAction(user, dto.editionUid, "EDIT");
+    assertEditionMutable(edition);
+    assertEditionEditable(edition);
+    const book = await prisma.book.create({
+      data: {
+        companyUid,
+        editionUid: dto.editionUid,
+        name: dto.name,
+        ...(dto.description !== undefined && { description: dto.description }),
+        createdUserUid: user.uid,
+        updatedUserUid: user.uid,
+      },
+    });
+    logger.log("Book created", { uid: book.uid, editionUid: book.editionUid });
+    return this.loadBookDetail(companyUid, book.uid);
+  };
+
+  update = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    uid: string,
+    dto: UpdateBookRequest,
+  ): Promise<BookDetailResponse> => {
+    const book = await this.loadBookOwned(companyUid, uid);
+    const { edition } = await assertEditionAction(user, book.editionUid, "EDIT");
+    assertEditionMutable(edition);
+    assertEditionEditable(edition);
+    await prisma.$transaction(async (tx) => {
+      await acquireAdvisoryLock(tx, `dtp-book:${uid}`);
+      await assertEditionEditableInTx(tx, companyUid, book.editionUid);
+      if (dto.styleSourceDocUid !== undefined && dto.styleSourceDocUid !== null) {
+        const link = await tx.bookDocument.findUnique({
+          where: { bookUid_documentUid: { bookUid: uid, documentUid: dto.styleSourceDocUid } },
+          select: { uid: true },
+        });
+        if (!link) {
+          throw new HttpError(
+            422,
+            "Style source document is not part of this book",
+            ErrorCode.VALIDATION_ERROR,
+          );
+        }
+      }
+      const updated = await tx.book.updateMany({
+        where: { uid, companyUid, version: dto.version },
+        data: {
+          ...(dto.name !== undefined && { name: dto.name }),
+          ...(dto.description !== undefined && { description: dto.description }),
+          ...(dto.styleSourceDocUid !== undefined && { styleSourceDocUid: dto.styleSourceDocUid }),
+          ...(dto.numberingOptions !== undefined && {
+            numberingOptions:
+              dto.numberingOptions === null ? Prisma.DbNull : toInputJson(dto.numberingOptions),
+          }),
+          ...(dto.syncOptions !== undefined && {
+            syncOptions: dto.syncOptions === null ? Prisma.DbNull : toInputJson(dto.syncOptions),
+          }),
+          version: { increment: 1 },
+          updatedUserUid: user.uid,
+        },
+      });
+      if (updated.count === 0) {
+        const current = await tx.book.findUnique({
+          where: { uid },
+          select: { version: true, companyUid: true },
+        });
+        if (!current || current.companyUid !== companyUid) {
+          throw new HttpError(404, "Book not found", ErrorCode.NOT_FOUND);
+        }
+        throw new HttpError(409, "Book version conflict", ErrorCode.VERSION_CONFLICT);
+      }
+    });
+    return this.loadBookDetail(companyUid, uid);
+  };
+
+  delete = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    uid: string,
+  ): Promise<void> => {
+    const book = await this.loadBookOwned(companyUid, uid);
+    const { edition } = await assertEditionAction(user, book.editionUid, "EDIT");
+    assertEditionMutable(edition);
+    assertEditionEditable(edition);
+    await prisma.$transaction(async (tx) => {
+      await acquireAdvisoryLock(tx, `dtp-book:${uid}`);
+      await assertEditionEditableInTx(tx, companyUid, book.editionUid);
+      const activeJobs = await tx.outputJob.count({
+        where: { bookUid: uid, status: { in: ["QUEUED", "RUNNING"] } },
+      });
+      if (activeJobs > 0) {
+        throw new HttpError(
+          409,
+          "Cannot delete book while output jobs are queued or running",
+          ErrorCode.ENTITY_IN_USE,
+        );
+      }
+      await tx.book.delete({ where: { uid } });
+    });
+    logger.log("Book deleted", { uid });
+  };
+
+  addDocument = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    bookUid: string,
+    dto: AddBookDocumentRequest,
+  ): Promise<BookDocumentItemResponse> => {
+    const book = await this.loadBookOwned(companyUid, bookUid);
+    const { edition } = await assertEditionAction(user, book.editionUid, "EDIT");
+    assertEditionMutable(edition);
+    assertEditionEditable(edition);
+
+    if (dto.documentUid !== undefined) {
+      const targetDocUid = dto.documentUid;
+      const doc = await prisma.document.findUnique({
+        where: { uid: targetDocUid },
+        select: { uid: true, companyUid: true, editionUid: true },
+      });
+      if (!doc || doc.companyUid !== companyUid) {
+        throw new HttpError(404, "Document not found", ErrorCode.NOT_FOUND);
+      }
+      if (doc.editionUid !== book.editionUid) {
+        throw new HttpError(
+          422,
+          "Document belongs to another edition",
+          ErrorCode.VALIDATION_ERROR,
+        );
+      }
+      try {
+        const link = await prisma.$transaction(async (tx) => {
+          await acquireAdvisoryLock(tx, `dtp-book:${bookUid}`);
+          await assertEditionEditableInTx(tx, companyUid, book.editionUid);
+          const maxRow = await tx.bookDocument.aggregate({
+            where: { bookUid },
+            _max: { sortOrder: true },
+          });
+          const nextSort = (maxRow._max.sortOrder ?? -1) + 1;
+          const created = await tx.bookDocument.create({
+            data: {
+              bookUid,
+              documentUid: doc.uid,
+              sortOrder: nextSort,
+              ...(dto.numberingOverride !== undefined && {
+                numberingOverride: toInputJson(dto.numberingOverride),
+              }),
+            },
+            include: { document: { include: { lockUser: { select: { name: true } } } } },
+          });
+          await tx.book.update({
+            where: { uid: bookUid },
+            data: { version: { increment: 1 }, updatedUserUid: user.uid },
+          });
+          return created;
+        });
+        return formatDocumentItem(link);
+      } catch (error) {
+        return throwPrismaAsHttpError(error, {
+          bookUid: "bookUid",
+          documentUid: "documentUid",
+        });
+      }
+    }
+
+    const title = dto.title;
+    if (title === undefined) {
+      throw new HttpError(422, "Title is required for a new document", ErrorCode.VALIDATION_ERROR);
+    }
+    const documentUid = randomUUID();
+    const initialData = buildMinimalDocumentData(
+      edition.trimWidthMm !== null ? Number(edition.trimWidthMm) : null,
+      edition.trimHeightMm !== null ? Number(edition.trimHeightMm) : null,
+    );
+    const storageUid = await storage.save(
+      "dtp-doc",
+      companyUid,
+      documentUid,
+      Buffer.from(JSON.stringify(initialData)),
+      "json",
+    );
+    try {
+      const link = await prisma.$transaction(async (tx) => {
+        await acquireAdvisoryLock(tx, `dtp-book:${bookUid}`);
+        await assertEditionEditableInTx(tx, companyUid, book.editionUid);
+        const maxRow = await tx.bookDocument.aggregate({
+          where: { bookUid },
+          _max: { sortOrder: true },
+        });
+        const nextSort = (maxRow._max.sortOrder ?? -1) + 1;
+        await tx.document.create({
+          data: {
+            uid: documentUid,
+            companyUid,
+            editionUid: book.editionUid,
+            title,
+            storageUid,
+            version: 1,
+            createdUserUid: user.uid,
+            updatedUserUid: user.uid,
+          },
+        });
+        const created = await tx.bookDocument.create({
+          data: {
+            bookUid,
+            documentUid,
+            sortOrder: nextSort,
+            ...(dto.numberingOverride !== undefined && {
+              numberingOverride: toInputJson(dto.numberingOverride),
+            }),
+          },
+          include: { document: { include: { lockUser: { select: { name: true } } } } },
+        });
+        await tx.book.update({
+          where: { uid: bookUid },
+          data: { version: { increment: 1 }, updatedUserUid: user.uid },
+        });
+        return created;
+      });
+      return formatDocumentItem(link);
+    } catch (error) {
+      await storage.delete(storageUid).catch((err: unknown) => {
+        logger.warn("Failed to clean up staged book document file", { err, storageUid });
+      });
+      return throwPrismaAsHttpError(error);
+    }
+  };
+
+  reorder = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    bookUid: string,
+    dto: ReorderBookDocumentsRequest,
+  ): Promise<BookDetailResponse> => {
+    const book = await this.loadBookOwned(companyUid, bookUid);
+    const { edition } = await assertEditionAction(user, book.editionUid, "EDIT");
+    assertEditionMutable(edition);
+    assertEditionEditable(edition);
+    const ordered = dto.orderedDocUids;
+    if (new Set(ordered).size !== ordered.length) {
+      throw new HttpError(
+        422,
+        "orderedDocUids must contain every book document exactly once",
+        ErrorCode.VALIDATION_ERROR,
+      );
+    }
+
+    try {
+      await prisma.$transaction(async (tx) => {
+        await acquireAdvisoryLock(tx, `dtp-book:${bookUid}`);
+        await assertEditionEditableInTx(tx, companyUid, book.editionUid);
+        const existing = await tx.bookDocument.findMany({
+          where: { bookUid },
+          select: { documentUid: true },
+        });
+        const existingSet = new Set(existing.map((bd) => bd.documentUid));
+        if (
+          ordered.length !== existingSet.size ||
+          ordered.some((documentUid) => !existingSet.has(documentUid))
+        ) {
+          throw new HttpError(
+            422,
+            "orderedDocUids must contain every book document exactly once",
+            ErrorCode.VALIDATION_ERROR,
+          );
+        }
+        // Phase 1: negative offsets to avoid @@unique([bookUid, sortOrder]) collisions.
+        for (const [idx, documentUid] of ordered.entries()) {
+          await tx.bookDocument.update({
+            where: { bookUid_documentUid: { bookUid, documentUid } },
+            data: { sortOrder: -(idx + 1) },
+          });
+        }
+        // Phase 2: final 0..N-1 ordering.
+        for (const [idx, documentUid] of ordered.entries()) {
+          await tx.bookDocument.update({
+            where: { bookUid_documentUid: { bookUid, documentUid } },
+            data: { sortOrder: idx },
+          });
+        }
+        await tx.book.update({
+          where: { uid: bookUid },
+          data: { version: { increment: 1 }, updatedUserUid: user.uid },
+        });
+      });
+    } catch (error) {
+      return throwPrismaAsHttpError(error);
+    }
+    return this.loadBookDetail(companyUid, bookUid);
+  };
+
+  updateDocument = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    bookUid: string,
+    docUid: string,
+    dto: UpdateBookDocumentRequest,
+  ): Promise<BookDocumentItemResponse> => {
+    const book = await this.loadBookOwned(companyUid, bookUid);
+    const { edition } = await assertEditionAction(user, book.editionUid, "EDIT");
+    assertEditionMutable(edition);
+    assertEditionEditable(edition);
+    const link = await prisma.bookDocument.findUnique({
+      where: { bookUid_documentUid: { bookUid, documentUid: docUid } },
+    });
+    if (!link) {
+      throw new HttpError(404, "Book document not found", ErrorCode.NOT_FOUND);
+    }
+    const updated = await prisma.$transaction(async (tx) => {
+      await acquireAdvisoryLock(tx, `dtp-book:${bookUid}`);
+      await assertEditionEditableInTx(tx, companyUid, book.editionUid);
+      const liveLink = await tx.bookDocument.findUnique({
+        where: { bookUid_documentUid: { bookUid, documentUid: docUid } },
+      });
+      if (!liveLink) {
+        throw new HttpError(404, "Book document not found", ErrorCode.NOT_FOUND);
+      }
+      if (dto.title !== undefined) {
+        await acquireDocumentContentLock(tx, docUid);
+        const now = new Date();
+        const renamed = await tx.document.updateMany({
+          where: {
+            uid: docUid,
+            companyUid,
+            editionUid: book.editionUid,
+            ...buildWritableLockWhere(user.uid, now),
+          },
+          data: { title: dto.title, version: { increment: 1 }, updatedUserUid: user.uid },
+        });
+        if (renamed.count === 0) {
+          const currentDoc = await tx.document.findFirst({
+            where: { uid: docUid, companyUid, editionUid: book.editionUid },
+            select: { uid: true },
+          });
+          if (currentDoc === null) {
+            throw new HttpError(404, "Document not found", ErrorCode.NOT_FOUND);
+          }
+          throw new HttpError(409, "Document is locked by another user", ErrorCode.DOCUMENT_LOCKED);
+        }
+      }
+      await tx.bookDocument.update({
+        where: { uid: liveLink.uid },
+        data: {
+          ...(dto.numberingOverride !== undefined && {
+            numberingOverride:
+              dto.numberingOverride === null
+                ? Prisma.DbNull
+                : toInputJson(dto.numberingOverride),
+          }),
+          ...(dto.cachedPageRange !== undefined && {
+            cachedPageRange:
+              dto.cachedPageRange === null ? Prisma.DbNull : toInputJson(dto.cachedPageRange),
+          }),
+        },
+      });
+      await tx.book.update({
+        where: { uid: bookUid },
+        data: { version: { increment: 1 }, updatedUserUid: user.uid },
+      });
+      return tx.bookDocument.findUniqueOrThrow({
+        where: { uid: liveLink.uid },
+        include: { document: { include: { lockUser: { select: { name: true } } } } },
+      });
+    });
+    return formatDocumentItem(updated);
+  };
+
+  deleteDocument = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    bookUid: string,
+    docUid: string,
+  ): Promise<void> => {
+    const book = await this.loadBookOwned(companyUid, bookUid);
+    const { edition } = await assertEditionAction(user, book.editionUid, "EDIT");
+    assertEditionMutable(edition);
+    assertEditionEditable(edition);
+    await prisma.$transaction(async (tx) => {
+      await acquireAdvisoryLock(tx, `dtp-book:${bookUid}`);
+      await assertEditionEditableInTx(tx, companyUid, book.editionUid);
+      const liveBook = await tx.book.findFirst({
+        where: { uid: bookUid, companyUid },
+        select: { styleSourceDocUid: true },
+      });
+      if (!liveBook) {
+        throw new HttpError(404, "Book not found", ErrorCode.NOT_FOUND);
+      }
+      const link = await tx.bookDocument.findUnique({
+        where: { bookUid_documentUid: { bookUid, documentUid: docUid } },
+      });
+      if (!link) {
+        throw new HttpError(404, "Book document not found", ErrorCode.NOT_FOUND);
+      }
+      await tx.bookDocument.delete({ where: { uid: link.uid } });
+      const nextStyleSource =
+        liveBook.styleSourceDocUid === docUid
+          ? (
+              await tx.bookDocument.findFirst({
+                where: { bookUid },
+                orderBy: { sortOrder: "asc" },
+                select: { documentUid: true },
+              })
+            )?.documentUid ?? null
+          : liveBook.styleSourceDocUid;
+      await tx.book.update({
+        where: { uid: bookUid },
+        data: {
+          ...(nextStyleSource !== liveBook.styleSourceDocUid && {
+            styleSourceDocUid: nextStyleSource,
+          }),
+          version: { increment: 1 },
+          updatedUserUid: user.uid,
+        },
+      });
+    });
+  };
+
+  batchUpdate = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    bookUid: string,
+    dto: BatchUpdateBookDocumentsRequest,
+  ): Promise<BookBatchUpdateResponse> => {
+    const book = await this.loadBookOwned(companyUid, bookUid);
+    const { edition } = await assertEditionAction(user, book.editionUid, "EDIT");
+    assertEditionMutable(edition);
+    assertEditionEditable(edition);
+
+    const requestedUids = dto.documents.map((item) => item.documentUid);
+    if (new Set(requestedUids).size !== requestedUids.length) {
+      throw new HttpError(422, "Duplicate documentUid in batch update", ErrorCode.VALIDATION_ERROR);
+    }
+
+    const links = await prisma.bookDocument.findMany({
+      where: { bookUid },
+      select: { documentUid: true },
+    });
+    const linkSet = new Set(links.map((link) => link.documentUid));
+    const docs = await prisma.document.findMany({
+      where: { uid: { in: requestedUids }, companyUid, editionUid: book.editionUid },
+    });
+    const docMap = new Map(docs.map((doc) => [doc.uid, doc]));
+    const precheckNow = new Date();
+    const missingFromBook: string[] = [];
+    const conflicts: string[] = [];
+    for (const item of dto.documents) {
+      const doc = docMap.get(item.documentUid);
+      if (!doc || !linkSet.has(item.documentUid)) {
+        missingFromBook.push(item.documentUid);
+        continue;
+      }
+      if (isLockValid(doc, precheckNow) && doc.lockUserUid !== user.uid) {
+        conflicts.push(item.documentUid);
+        continue;
+      }
+      if (doc.version !== item.baseVersion) {
+        conflicts.push(item.documentUid);
+      }
+    }
+    if (missingFromBook.length > 0) {
+      throw new HttpError(
+        404,
+        `Documents not found in book: ${missingFromBook.join(", ")}`,
+        ErrorCode.NOT_FOUND,
+      );
+    }
+    if (conflicts.length > 0) {
+      throw new BookBatchConflictError([...new Set(conflicts)]);
+    }
+
+    const scanned = dto.documents.map((item) => ({
+      item,
+      refs: scanAssetPlacements(item.data),
+    }));
+    const allAssetUids = [...new Set(scanned.flatMap((entry) => entry.refs.map((r) => r.assetUid)))];
+    const existingAssets = allAssetUids.length > 0
+      ? await prisma.asset.findMany({
+          where: { companyUid, uid: { in: allAssetUids } },
+          select: { uid: true },
+        })
+      : [];
+    const existingAssetSet = new Set(existingAssets.map((asset) => asset.uid));
+
+    const staged: { documentUid: string; stagedStorageUid: string; baseVersion: number; refs: ReturnType<typeof scanAssetPlacements> }[] = [];
+    try {
+      for (const { item, refs } of scanned) {
+        const stagedStorageUid = await storage.save(
+          "dtp-doc",
+          companyUid,
+          randomUUID(),
+          Buffer.from(JSON.stringify(item.data)),
+          "json",
+        );
+        staged.push({
+          documentUid: item.documentUid,
+          stagedStorageUid,
+          baseVersion: item.baseVersion,
+          refs,
+        });
+      }
+
+      const sortedStaged = [...staged].sort((a, b) => a.documentUid.localeCompare(b.documentUid));
+      await prisma.$transaction(async (tx) => {
+        await acquireAdvisoryLock(tx, `dtp-book:${bookUid}`);
+        await assertEditionEditableInTx(tx, companyUid, book.editionUid);
+        const liveBook = await tx.book.findFirst({
+          where: { uid: bookUid, companyUid },
+          select: { uid: true },
+        });
+        if (!liveBook) {
+          throw new HttpError(404, "Book not found", ErrorCode.NOT_FOUND);
+        }
+        const txNow = new Date();
+        for (const entry of sortedStaged) {
+          await acquireDocumentContentLock(tx, entry.documentUid);
+        }
+        const batchAssetUids = sortedStaged.flatMap((entry) =>
+          entry.refs.filter((ref) => existingAssetSet.has(ref.assetUid)).map((ref) => ref.assetUid),
+        );
+        let liveAssetSet = existingAssetSet;
+        if (batchAssetUids.length > 0) {
+          await acquireSortedAssetLocks(tx, batchAssetUids);
+          const liveAssets = await tx.asset.findMany({
+            where: { companyUid, uid: { in: [...new Set(batchAssetUids)] } },
+            select: { uid: true },
+          });
+          liveAssetSet = new Set(liveAssets.map((asset) => asset.uid));
+        }
+        const txConflicts: string[] = [];
+        for (const entry of sortedStaged) {
+          const updated = await tx.document.updateMany({
+            where: {
+              uid: entry.documentUid,
+              companyUid,
+              editionUid: book.editionUid,
+              version: entry.baseVersion,
+              ...buildWritableLockWhere(user.uid, txNow),
+            },
+            data: {
+              storageUid: entry.stagedStorageUid,
+              version: { increment: 1 },
+              updatedUserUid: user.uid,
+            },
+          });
+          if (updated.count === 0) {
+            txConflicts.push(entry.documentUid);
+            continue;
+          }
+          const validRefs = entry.refs.filter((ref) => liveAssetSet.has(ref.assetUid));
+          await syncAssetPlacements(tx, companyUid, entry.documentUid, validRefs);
+        }
+        if (txConflicts.length > 0) {
+          throw new BookBatchConflictError(txConflicts);
+        }
+        await tx.book.update({
+          where: { uid: bookUid },
+          data: { version: { increment: 1 }, updatedUserUid: user.uid },
+        });
+      });
+    } catch (error) {
+      for (const entry of staged) {
+        await storage.delete(entry.stagedStorageUid).catch((err: unknown) => {
+          logger.warn("Failed to clean up staged batch document file", { err, path: entry.stagedStorageUid });
+        });
+      }
+      throw error;
+    }
+
+    for (const entry of staged) {
+      const previous = docMap.get(entry.documentUid);
+      if (previous !== undefined) {
+        await storage.delete(previous.storageUid).catch((err: unknown) => {
+          logger.warn("Failed to clean up previous batch document file", { err, path: previous.storageUid });
+        });
+      }
+    }
+
+    return {
+      documents: staged.map((entry) => ({
+        documentUid: entry.documentUid,
+        version: entry.baseVersion + 1,
+      })),
+    };
+  };
+
+  exportPdf = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    bookUid: string,
+    dto: EnqueueBookPdfRequest,
+  ): Promise<OutputJobCreatedResponse> => {
+    const book = await this.loadBookOwned(companyUid, bookUid);
+    const edition = await loadEditionOwned(companyUid, book.editionUid);
+    const action = resolveBookExportAction(edition.status);
+    await assertEditionAction(user, book.editionUid, action);
+    if (dto.outputPresetUid !== undefined) {
+      await assertOutputPresetOwnership(companyUid, dto.outputPresetUid);
+    }
+    try {
+      const job = await prisma.$transaction(async (tx) => {
+        const latestEdition = await tx.edition.findFirst({
+          where: { uid: book.editionUid, companyUid },
+          select: { status: true },
+        });
+        if (!latestEdition) {
+          throw new HttpError(404, "Edition not found", ErrorCode.NOT_FOUND);
+        }
+        const latestAction = resolveBookExportAction(latestEdition.status);
+        if (latestAction !== action) {
+          throw new HttpError(
+            409,
+            "Edition status changed concurrently",
+            ErrorCode.EDITION_STATUS_CONFLICT,
+          );
+        }
+        return tx.outputJob.create({
+          data: {
+            companyUid,
+            editionUid: book.editionUid,
+            targetType: "BOOK",
+            bookUid: book.uid,
+            outputPresetUid: dto.outputPresetUid ?? null,
+            ...(dto.options !== undefined && { options: toInputJson(dto.options) }),
+            status: "QUEUED",
+            createdUserUid: user.uid,
+          },
+        });
+      });
+      logger.log("Book OutputJob queued", { jobUid: job.uid, bookUid: book.uid });
+      return { jobUid: job.uid, status: "QUEUED" };
+    } catch (error) {
+      return throwPrismaAsHttpError(error);
+    }
+  };
+}

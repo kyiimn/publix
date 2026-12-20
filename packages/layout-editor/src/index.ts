@@ -45,5 +45,7 @@ export * from './lib/web-mcp-types';
 export * from './lib/web-mcp-bridge';
 
 // ── Contexts ─────────────────────────────────────────────────────────────────
+export * from './contexts/book-context';
+export * from './hooks/use-book-runtime-context';
 export * from './contexts/edit-manager-context';
 export * from './contexts/unit-context';

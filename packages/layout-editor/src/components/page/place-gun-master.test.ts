@@ -33,7 +33,7 @@ const syncProjectedForJsdom = (docEl: LayoutDocumentElement, rawDoc: DocumentDat
   const pages = rawDoc.pages ?? [];
   const masters = rawDoc.masters ?? [];
   const table = buildRowTable(
-    { width: rawDoc.width, height: rawDoc.height, spread: rawDoc.spreadPages ?? 1, pageStart: rawDoc.pageStart ?? 'right' },
+    { width: rawDoc.width, height: rawDoc.height, spread: rawDoc.spreadPages ?? 1, ...(rawDoc.slotMode !== undefined && { slotMode: rawDoc.slotMode }) },
     pages,
   );
   pages.forEach((p, idx) => {

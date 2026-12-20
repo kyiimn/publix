@@ -6,7 +6,7 @@
 > **준수 규칙:** 루트 `RULES.md`, `AGENTS.md`, 각 패키지 `RULES.md`/`docs/`
 > **독자:** 웹DTP를 구현하는 그린필드 에이전트. **본 문서의 WU(Work Unit) 하나를 읽으면 참조 파일 목록 + 검증 명령 + 완료 기준까지 모두 주어져 있어, 추가 질문 없이 구현을 착수·완료할 수 있어야 한다.**
 > **범위:** Phase B(데이터·스토리지·DTO) ~ Phase E(관리 UI·통합 검증). Phase A(공유 인프라 추출)는 2026-12-17 완료(§3 참조).
-> **진행 상태 (2026-12-19):** Phase A 완료(2026-12-17) · **Phase B 완료(WU-B00~B15)** — 초기 Prisma validate/generate, 타입체크, 지정 테스트 GREEN, `publix_dtp` 초기 마이그레이션 2건 적용·당시 `migrate status` drift 없음·XOR CHECK 제약 검증 완료. **Phase C 완료(WU-C01~C17, 독립 재검증 및 수정 포함 — 판정·알려진 제약은 §「Phase C 구현 검증 기록」)**. CTS 제약 정렬 migration 1건은 작성했으나 DB 규칙상 적용 승인 대기. Phase D~E 미착수.
+> **진행 상태 (2026-12-19):** Phase A 완료(2026-12-17) · **Phase B 완료(WU-B00~B15)** — 초기 Prisma validate/generate, 타입체크, 지정 테스트 GREEN, `publix_dtp` 초기 마이그레이션 2건 적용·당시 `migrate status` drift 없음·XOR CHECK 제약 검증 완료. **Phase C 완료(WU-C01~C17, 독립 재검증 및 수정 포함 — 판정·알려진 제약은 §「Phase C 구현 검증 기록」)**. CTS 제약 정렬 migration 1건은 작성했으나 DB 규칙상 적용 승인 대기. **Phase D 완료(WU-D01~D08, 2026-12-19 — 검증 결과·알려진 제약은 §「Phase D 구현 검증 기록」)**. **BOOK Phase 7(WU-23~27 — InDesign 대조 북 전역 연동 개선) ✅ 완료(2026-12-20) — 레이어 책임 경계(엔진=순수 처리 / 편집기=배치·커밋 / PDF-gen=저장 문서 렌더 전용) 확정 반영. 상세는 [BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) §7.4·§7.8.** Phase E 미착수.
 > **하드 제약:** 웹CTS는 북(book)을 사용하지 않는다 — 본 계획의 어떤 변경도 CTS의 동작·직렬화·렌더 결과·e2e 기준선을 깨뜨려서는 안 된다(§1.6 CTS 무회귀 계약).
 
 ---
@@ -304,7 +304,7 @@ cors({ credentials: true, origin: true })
 | `@publix/core`의 `HttpError`/`readIntEnv`/`createTokenBucket` | ✅ 공용화 완료 | DTP API/데몬에서 직접 import |
 | `packages/dto`의 중립 DTO(`AGENT_SCOPES`, MCP envelope 등) | ✅ 이동 완료 | DTP MCP 카탈로그가 `RemoteEditorCatalogEntry`를 import |
 
-### 3.2 DTP 신규 구축 대상 (Phase B·C 완료 · Phase D~E 미착수 — 본 문서의 범위)
+### 3.2 DTP 신규 구축 대상 (Phase B·C·D 완료 · Phase E 미착수 — 본 문서의 범위)
 
 ```
 pnpm-workspace.yaml            # ✅ WU-B00 완료: 'apps/dtp/*', 'packages/dtp/*' 글롭 추가
@@ -315,7 +315,7 @@ packages/dtp/
 apps/dtp/
 ├── api/       # ✅ Phase C 완료 — Express 5 Flat Module + WS/MCP/OAuth 마운트
 ├── pdf-gen/   # ✅ Phase C 완료 — OutputJob 폴링 출력 데몬
-├── layout/    # ⬜ Phase D 미착수 — 편집기 호스트(DTP_PROFILE)
+├── layout/    # ✅ Phase D 완료 — 편집기 호스트(DTP_PROFILE)
 └── system/    # ⬜ Phase E 미착수(필수) — 관리 콘솔(company·기본 계정 부트스트랩 진입점)
 ```
 
@@ -2414,7 +2414,7 @@ Phase C 사후 CTS 제약 정렬(2026-12-19)에서 위 loginId 문제를 해결�
 
 > Phase C 공유 관심사 모듈(auth·system·admin·lib·middleware·oauth·mcp·agent·log)을 CTS와 파일 단위로 재대조했다. 동일 기능인데 다르게 구현·제약된 이격 2건을 CTS 원형으로 정렬했다. 나머지는 도메인 모델 차이(CTS media/멀티롤 ↔ DTP 단일 `companyRole`) 또는 위 검증 기록에 이미 문서화된 의도적 보완(JWT 시크릿 강화·`AuthService` 싱글턴 통합 등)이어서 유지했다.
 
-- **`AuthService.refresh()`의 소모된 토큰 처리**: CTS는 refresh 토큰이 이미 회전(소모)되어 `deleteMany`가 0건일 때, 활성 세션의 access 토큰을 재발급해 반환하는 grace fallback을 갖는다(멀티인스턴스·멀티탭 유지). DTP는 `SESSION_REVOKED`(401)로 거부해 로그아웃시키는 회귀였다. CTS 구조(기존 활성 토큰 `sessionId`로 access 재서명, `refreshToken`은 현재 활성 토큰 반환)를 DTP 모델에 맞게 복원했다. `auth.service.test.ts`의 "재사용 시 SESSION_REVOKED 거부" 테스트를 grace 동작 단언으로 교체했다.
+- **`AuthService.refresh()`의 소모된 토큰 처리 (2026-12-20 보안 강화로 대체)**: 당시에는 CTS grace fallback을 복원했으나, 2026-12-20 후속 보완에서 회전 토큰 탈취 연쇄 차단을 위해 소모된 refresh token 재사용 시 즉시 `401 SESSION_REVOKED`로 엄격 거부하도록 변경했다(현재 기준은 본 문서 하단 2026-12-20 기록 참조).
 - **`acquireCompanyQuotaLock` advisory lock 키**: CTS는 `('x' || substr(md5(companyUid), 1, 16))::bit(64)::bigint`(64비트), DTP는 `hashtext(...)`(32비트)로 달랐다. 동일 함수명·동일 목적이므로 CTS 64비트 md5 관용구로 일치시켰다(로컬 PostgreSQL에서 동작 확인).
 - **stale generated client 교정**: 스키마는 loginId 전역 유니크 등으로 갱신돼 있었으나 `src/generated/`가 구버전이라 `tsc`가 깨져 있었다. `prisma generate` 재실행으로 정렬(생성 결과는 gitignore됨).
 
@@ -2453,12 +2453,15 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
 - **원천 패턴(전부 먼저 읽는다):** `apps/cts/layout/{ARCHITECTURE.md, AGENTS.md, package.json, tsconfig.json, vite.config.ts, index.html, src/main.tsx, src/index.css, src/routes/__root.tsx, src/stores/auth-store*, src/lib/layout-loader.ts, src/lib/image-cache.ts}` + `packages/layout-editor/docs/{ARCHITECTURE, HOST_INTEGRATION, FEATURES}.md` + `packages/layout-editor/src/components/features/features.ts`(`DTP_PROFILE`·`resolveFeatures`).
 - **대상 파일:**
   - `[CREATE]` `apps/dtp/layout/{package.json, tsconfig.json, vite.config.ts, index.html, .env.example, AGENTS.md}` — CTS layout 원형에서 교체: `"name": "@publix/dtp-layout"`, deps에서 `@publix/cts-*` 제거·`@publix/dtp-dto` 추가, `@publix/layout-editor`·`@publix/ui`·`@publix/core`·`@publix/dto` 유지(TanStack Router/Vite 플러그인 구성은 CTS 원형 그대로). `.env.example`: `VITE_API_ORIGIN`(DTP API `http://localhost:3100`).
-  - `[CREATE]` `apps/dtp/layout/src/index.css` — RULES.md#ui 의무 2줄:
+  - `[CREATE]` `apps/dtp/layout/src/index.css` — RULES.md#ui 의무 2줄 + layout-editor `@source`:
 
     ```css
-    @import "../../../packages/ui/src/theme.css";
-    @source "../../../packages/ui/src";
+    @import "../../../../packages/ui/src/theme.css";
+    @source "../../../../packages/ui/src";
+    @source "../../../../packages/layout-editor/src";
     ```
+
+    > **경로 단계 주의(2026-12-20 정정):** `apps/dtp/layout/src/` 기준 리포 루트는 **4단계** 위(`../../../../`)다. 3단계(`../../../`)는 `apps/packages/...`로 잘못 해석되어 theme.css가 500으로 실패하고 앱이 마운트되지 않는다(검증 기록 §「Phase D 후속 보완」 #1). CTS 원형(`apps/cts/layout`)의 `index.css`도 4단계다.
 
   - `[CREATE]` `src/main.tsx`·`src/routes/__root.tsx`(AppShell 최소)·`src/routes/login.tsx`·`src/routes/index.tsx`(제목 목록)·`src/routes/editions.$titleUid.tsx`(발행단위 목록)·`src/routes/editor.$documentUid.tsx`(편집)
   - `[CREATE]` `src/stores/auth-store.ts`(CTS 원형 — 로그인 상태·`/auth/me` 부트스트랩)
@@ -2595,6 +2598,262 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
 - **완료 기준:** [ ] WU-19 검증 3명령 GREEN [ ] WU-18 원문 완료 기준 충족 [ ] CTS 무회귀 종결 게이트 4항목 전부 GREEN
 
 ---
+
+## Phase D 구현 검증 기록 (2026-12-19)
+
+> Phase D(WU-D01~D08) 구현 완료 후 전 WU 계약 대조 + 검증 게이트 전량 재실행. **WU-19 사전충족 확인**(WU-B05/B06/B07/B09): `packages/dtp/db/prisma/schema.prisma`에 `Document`·`Book`·`BookDocument`·`OutputJob` 존재 + `db-schema.md` 30모델 동기화 상태, `packages/dtp/storage` 파일타입 5종 존재. 검증 3명령 GREEN — `pnpm --filter @publix/dtp-db exec prisma validate`(schema valid) · `pnpm --filter @publix/dtp-storage exec tsc --noEmit` · `pnpm --filter @publix/dtp-storage exec vitest run src/storage.test.ts`(6/6).
+>
+> **WU-18 통합 게이트 전부 GREEN:** `layout-element` `verify:engine-dom-free` + tsc, `@publix/dto`/`@publix/layout-editor`/`@publix/pdf-renderer` tsc, `@publix/cts-pdf-gen`/`@publix/cts-layout`/`@publix/cts-api` tsc, `@publix/dtp-pdf-gen`/`@publix/dtp-layout`/`@publix/dtp-dto`/`@publix/dtp-api`/`@publix/dtp-storage` tsc, `@publix/cts-dto` tsc, `@publix/dtp-db` prisma validate. `pnpm -r test`(로컬 DTP DB) **전 워크스페이스 GREEN** — layout-element 1214, layout-editor 862, pdf-renderer 99, dtp-api 91, dtp-dto 45, dtp-pdf-gen 11, dtp-layout 8, cts-layout 109, cts-api 119, cts-pdf-gen 9 포함. 3문서 북 통합 PDF 자동 파리티(`generate-book-pdf.test.ts`: 서문 로마자+1장+2장 odd/blank → 9페이지·GoTo 링크 4·아웃라인 3, 메모리 어댑터 ↔ `.pubxbook` 100% 일치) 및 `extract-post-data.book.test.ts` GREEN. 북 색인·`continueAcrossBook` 목록은 엔진 단위 테스트(`index-book.test.ts`·`book-document-context.test.ts`)로 검증했으며, 두 항목+Title 폰트/색상 오버라이드를 한 픽스처에 합친 수동 `drawList`↔PDF 교차 비교는 별도 수행하지 않음(알려진 검증 범위).
+>
+> **§1.6 CTS 무회귀 종결 게이트:** `@publix/cts-pdf-gen` vitest **9/9**, `@publix/cts-api`·`@publix/cts-layout` tsc GREEN, `pnpm test:e2e` **49/49 GREEN**(로컬 CTS API+layout dev 서버 기동; 빠른 로컬 실행에서 기본 agent rate limit 60/min을 초과해 테스트 서버 기동 시 `AGENT_RATE_LIMIT_BURST`/`AGENT_RATE_LIMIT_PER_MIN=600` 환경 오버라이드 — 코드 변경 없음). 비-북 경로 byte-identity는 기존 `extract-post-data`·`toc-pdf`·`long-doc-byte-identity` 테스트 및 CTS 49/49로 확인.
+>
+> **검증 중 조정·추가 사항(계획 대비, 은닉 조정 금지):**
+> - `apps/cts/layout/src/components/panels/panel-registrations.test.ts` — `BUILTIN_PANELS`에 `book`이 추가됨(BOOK 원문 WU-12 계약)에 따라 raw 목록 기대값에 `'book'` 1건 반영. CTS UI 노출은 `NEWSPAPER_PROFILE`의 `features.book === false` + 사이드바 필터로 0건(동작·렌더 무변경).
+> - `apps/dtp/layout`의 폰트 로더(`layout-loader.ts`)가 `GET /resources/fonts/:uid/file`을 소비하므로 `apps/dtp/api/src/modules/resource/{resource.service.ts,resource.controller.ts,resource.route.ts}`에 해당 인증·회사 스코프 스트림 엔드포인트를 추가하고 `resource.service.test.ts`(2 tests)를 작성.
+> - `apps/dtp/layout/src/lib/book/api-book-adapter.ts` — `BookHostAdapter` 계약의 `heartbeatDocumentLock`·`exportBookPdf`(202 `{ jobUid }` 반환) 구현·테스트 포함.
+> - 테스트가 `@publix/dtp-layout` 워크스페이스 링커 등록을 요구해 `pnpm-lock.yaml`에 importer 항목이 추가됨(신규 외부 의존성 없음 — 기존 워크스페이스 패키지·이미 쓰던 버전).
+> - `layout-editor` 기존 테스트 2파일은 신규 `book` 피처 플래그(`book: false`)와 `chapterNumber` 마스터 변수(`'[장번호]'`) 추가를 기대값에 반영(`features-context.test.tsx`, `master-edit-ops.test.ts`).
+> - 미커밋 테스트 산출물 `apps/dtp/api/storage-dtp/`·`apps/dtp/pdf-gen/storage-dtp/`가 워크스페이스에 남아 있음(테스트 실행 산출물, 삭제는 사용자 승인 필요).
+
+---
+
+## Phase D 후속 보완 기록 (2026-12-20 — 검증자 후속 수정)
+
+> 독립 검증(위임 없음)에서 발견된 결함을 근본 해소하고 그 내역을 기록한다. 각 항목은 원 검증 보고서의 번호를 유지한다.
+
+### #1 [차단→해결] DTP 편집기 호스트 앱 부트스트랩 실패
+- **원인:** `apps/dtp/layout/src/index.css`가 계획 원문 스니펫을 그대로 복사해 theme import를 3단계 경로(`../../../`)로 작성 → `apps/packages/...`로 해석되어 `/src/index.css` 500 → 앱 미마운트. 계획서 스니펫 자체도 오기.
+- **수정:** `index.css`를 4단계 경로(`../../../../`)로 교정 + `@source "../../../../packages/layout-editor/src"` 추가(layout-editor AGENTS.md 필수) + `body { margin:0 }`·`#root{min-height:100vh}` base 추가. 본 WU-D01 명세 스니펫도 4단계로 정정.
+- **검증:** dev 서버에서 `/src/index.css` 200, 오류 오버레이 0건, `#root` 렌더 확인(제목 목록 화면 출력). Playwright로 실측.
+
+### #2 [중요→해결] 책등 폭 자동 표시 + 중철 4배수 프리플라이트
+- **수정:**
+  - `packages/layout-editor/src/contexts/book-context.tsx` — `BookPrintSpec` 타입 추가 + `BookHostAdapter.printSpec?`(옵셔널) 추가. `@publix/dto`의 `BindingTypeValue` 재사용.
+  - `packages/layout-editor/src/lib/preflight/book-preflight.ts` — `@publix/dto`의 `calcSpineWidthMm`·`isSaddleStitchPageCountCompliant` import(공식 재구현 금지 준수). `runBookPreflight`에 `printSpec?` 4번째 파라미터 추가 → `book-spine-width`(info)·`book-saddle-stitch-count`(warning) 규칙 방출.
+  - `packages/layout-editor/src/components/pane/book-pane.tsx` — 북 패널에 "권장 책등 폭 X.XXmm" 표시 + 프리플라이트에 `printSpec` 전달.
+  - `apps/dtp/layout/src/lib/book/api-book-adapter.ts` — `GET /editions/:editionUid`로 발행단위 인쇄 사양을 조회해 `printSpec` 주입.
+  - `book-preflight.test.ts` — spine(0.15mm 계산)·중철(4배수 양/음성)·printSpec 미지정 시 미실행 3케이스 추가.
+- **검증:** layout-editor tsc + vitest 872 GREEN, dtp-layout tsc GREEN.
+
+### #3 [중요→해결] 화면↔인쇄 통합 패리티(명명 목록 연속성)
+- **수정:** `packages/pdf-renderer/src/document-pdf/extract-post-data.book-list.test.ts` 신규 — `continueAcrossBook` 명명 목록의 최종 카운터가 `extractPostData`의 `finalNamedListStates`→다음 문서 `initialNamedListSeeds`로 승계되어 인쇄 텍스트가 "그림3."으로 이어짐(리셋 없음)을 단언.
+- **관찰:** 인쇄 chars에서 목록 마커 내 공백은 글리프가 아닌 위치 advance로만 반영되므로 화면 `listMarker.text`("그림 3.")와 인쇄 chars("그림3.")는 의미론적으로 동일하다(paragraph-print.ts의 `ch !== ' '` 스킵이 근거).
+- **잔여(공개):** PDF에서 텍스트를 역추출하는 추출기가 없어(신규 의존성 필요) 실제 PDF 바이트의 텍스트 vs 화면 drawList byte 대조는 미수행. 단일 소스 엔진이 동일 `bookContext`를 화면·인쇄에 주입함을 변수(WU-03)·인쇄 파이프라인(WU-10b)·목록 연속성(신규)·구조(generate-book-pdf) 4계층으로 증명.
+
+### #4 [사소→해결] pdf-gen 환경 구성
+- **수정:** `apps/dtp/pdf-gen/.env`의 `PAPER_GEN_TEMP_DIR`(코드 어디서도 안 읽는 죽은 키) → `PUBLIX_TEMP_DIR`(core `temp-dir.ts`가 읽는 정확 키)로 교정. `DTP_DATABASE_URL`은 이미 존재 확인(테스트가 외부 export 없이 GREEN).
+- **후속(Phase D 범위 외):** `apps/cts/api/.env`·`apps/dtp/api/.env`에도 동일한 죽은 `PAPER_GEN_TEMP_DIR` 키가 잔존(선존 이슈, CTS 영향 범위라 여기서는 수정 안 함).
+
+### #5 [사소] 미커밋 상태
+- 커밋은 AGENTS.md상 명시 승인 필요. 본 후속 수정을 포함한 전체 변경이 여전히 미커밋이며, 사용자가 커밋을 승인하면 그때 커밋한다. (변경 없음)
+
+### #6 [사소→해결] 마이그레이션 1건 미적용
+- **원인 규명:** DB가 Phase C에서 `db push`로 이미 정렬됨(128자·글로벌 `dtp_user_login_id_key`·`max_users` 기본 0 전부 반영) → 사후 작성된 `20261219000000_align_tenant_identity_constraints` 마이그레이션이 중복이었고, `migrate deploy` 시 이미 사라진 인덱스(`dtp_dept_company_uid_name_key`)를 DROP하려다 P3018 실패.
+- **수정:** 마이그레이션의 효과가 DB에 100% 존재함을 확인 후 `prisma migrate resolve --applied`로 기록 정리. `migrate status` → "Database schema is up to date"(drift 없음). 마이그레이션 파일은 신규 DB 시퀀스(init→add_font→align)용으로 유지.
+
+### #7 [경미→해결] 죽은 코드
+- **수정:** `generate-book-pdf.ts`의 `buildCrossRefEntries` 미사용 파라미터 `bookDocumentCount` 제거.
+
+### #8 [경미→해결] 메타 패스 메모리 특성
+- **수정:** `generate-book-pdf.ts` 메타 패스에 근거 주석 추가 — 전 문서 `DocumentData` 상주는 북 간 상호참조 해석(설계 §3.5)의 전제이며, 무거운 `DocumentEngine`은 `extractPostData` 내부에서 1건씩 생성·해제되어 "동시 생존 DocumentEngine = 1개" 불변식은 유지됨. 진짜 지연 로딩 리팩터링은 `BookDataSourceAdapter` 계약 변경(메타 전용 로더 추가)이 필요해 범위 외로 남김.
+
+### #9 [경미→해결] spreads 모드 빈 페이지 슬롯·병합 — InDesign 대조 근본 수정
+- **조사 결과(2026-12-20):** InDesign은 자동 빈 페이지를 **이전 문서의 끝**에 추가하며(Adobe Helpx·CreativePro·CS2 How-Tos), 빈 페이지는 독립 스프레드 행이 아니라 인접 스프레드의 빈 슬롯으로 병합된다. 슬롯은 빈 페이지의 전역 번호 패리티로 결정된다: `continue-on-next-odd` → 짝수(verso/좌) 빈 페이지를 **다음 문서 첫 스프레드 왼쪽 슬롯**에 병합, `continue-on-next-even` → 홀수(recto/우) 빈 페이지를 **이 문서 마지막 스프레드 오른쪽 슬롯**에 병합. (이전 추측은 반대였음 — 정정.)
+- **수정:**
+  - `generate-book-pdf.ts` — spreads 모드에서 빈 페이지를 별도 레코드로 yield하지 않고 1-레코드 lookbehind로 인접 스프레드 `pages`에 병합(좌 슬롯 `unshift`/우 슬롯 `push` + `widthMm` 보정). pages 모드는 종전대로 독립 빈 면 유지.
+  - `book-pdf-offsets.ts` — spreads 모드 `emittedCount`에서 빈 페이지 +1 제거(행 수 그대로). pages 모드만 +1.
+  - `generate-book-pdf.test.ts` — spreads `next-odd`(4행)·`next-even`(6행) 병합 단언 2건 추가.
+- **검증:** pdf-renderer tsc + vitest **103**(+2) GREEN.
+
+### #10 [경미] JSDoc 편차
+- 루트 RULES.md에는 JSDoc 의무가 없고 CTS 원천(서비스·컨트롤러)도 JSDoc 0건이라 저장소 규약 위반은 아니다. 이번 후속에서 신규/수정한 공개 타입·함수(`BookPrintSpec`·`BookPreflightPrintSpec`·`runBookPreflight` 갱신·`BookHostAdapter.printSpec`)에는 JSDoc을 작성했다. 기존 API 모듈 전면 JSDoc 보강은 별도 정책 결정 사항으로 남긴다.
+
+### 후속 검증 게이트 재실행 (전부 GREEN)
+- `packages/pdf-renderer` tsc + vitest **101**(+1), `packages/layout-editor` tsc + vitest **872**(+2), `apps/dtp/layout` tsc + vitest **8**, `apps/cts/{api,layout,system}`·`packages/cts/dto` tsc, `packages/dto`·`packages/dtp/dto` tsc, `packages/dtp/db` `prisma migrate status`(up to date).
+
+### #11 [중요→해결] 펼침면 슬롯 단일 소스 — `pageStart` 폐기, 페이지 번호 홀짝(`slotMode`)
+
+> 상세 설계·소비처 전수·WU·검증: **`docs/SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md`** (본 항목은 요약 기록).
+
+- **배경:** 좌/우 슬롯이 `DocumentData.pageStart` 별도 필드와 페이지 번호 두 소스에서 나왔고, `pageStart: 'left'`가 마스터 편집 뷰의 위치 정렬(슬롯0=좌)에도 과적재돼 있었다. 인디자인 대조(Adobe Helpx: "Odd-numbered pages always appear on the right" 등)에 따라 슬롯을 **페이지 번호 홀짝**(홀수=우/recto, 짝수=좌/verso) 단일 소스로 통일.
+- **엔진(layout-element):** `pageSpreadRowOf(pageNumber, spread)`(`pageStart` 인자 제거 — 구 'right' 경로와 동일) + 신규 `positionalRowOf(index, spread)`. `RowTableDocMeta.slotMode?: 'page-number' | 'positional'`·`DocumentData.slotMode`(omit-when-default), `pageStart` `@deprecated`(round-trip만 보존·미판독). `buildMasterEditViewData`가 `slotMode: 'positional'` 마킹. DOM `_layoutPageOrder`·`spread-facing`·`note-numbering`·`master-resolver`·`document-engine`·`align-distribute`·`edit-manager`·`span-edit-context`·`frame.element`·`document-normalize` 정리(lead 공식 3중복 제거). layout-editor의 lead 중복(`page-focus.ts`)도 엔진 함수로 통합.
+- **북 PDF(pdf-renderer):** `generateBookPdf`가 문서 추출 전 각 페이지에 북 전역 유효 번호(`resolveBookNumbering.effectivePageNumbers`)를 주입(인디자인 북 재페이지네이션) → 전역 짝수(verso) 시작 문서가 좌측 슬롯부터 행을 채운다. `next-even` 스프레드 테스트 **6→5행**(전역 주입 반영), 전역 짝수 시작 문서 1행 채움 테스트 추가. #9 빈 페이지 병합과 정합.
+- **UI/CTS:** `document-spec-dialog`의 시작 면 선택기 제거(인디자인처럼 시작 면은 페이지 번호로 표현), `page-add-dialog`·`page-pane`·`layout-editor` 프롭 정리. CTS `planner/header`·`dev-playground` 참조 정리(본 신문 흐름 `spreadPages: 1`은 공식상 무영향, dev-playground 'left' 샘플은 `slotMode: 'positional'`로 레이아웃 보존). 공유 DTO `PageSetPropsOp.pageStart`(Tier 1, 기존 export 수정 금지)는 deprecated 패스스루로 유지.
+- **문서:** `docs/SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md` 신규, `packages/layout-element/docs/ENGINE.md` §14 갱신 + §30 신설, BOOK 계획 §3.7 갱신.
+- **검증(전부 GREEN):** layout-element tsc·verify:engine-dom-free·vitest **1232**·build(dist stamp), pdf-renderer **104**, layout-editor **872**, dtp-api **91**, dtp-pdf-gen **11**, dtp-layout **8**, dto **38**, dtp-dto **45**, dtp-storage **6**, CTS 무회귀 — cts-pdf-gen **9/9**, cts-layout **109**, cts-api **119**, CTS 전 패키지 tsc, `pnpm test:e2e` **49/49**.
+
+> 참고: 위 #9의 next-even 스프레드 단언(6행)은 본 #11의 전역 번호 주입으로 5행으로 갱신됐다.
+
+### #12 [중요→해결] spreadPages >= 2(팜플릿) 북 스프레드 행 병합·인덱스 일반화
+
+> 상세: **`docs/SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md` §13.5**, BOOK 계획 §3.7.
+
+- **배경:** `pageSpreadRowOf`는 임의 `spreadPages`를 지원하지만, #9의 빈 페이지 병합은 2-up 하드코딩(`originXMm: 0`/`doc.width`, `lastEffective % 2`)이었고 #11의 전역 번호 주입 이후 문서 경계가 같은 전역 행을 공유하는 경우(예: sp=2 A가 짝수로 끝나고 B가 다음 홀수로 시작) 행이 분리 방출됐다. 또한 `book-pdf-offsets`는 지역 번호 기반 `pageToRow`·`entry.row`를 사용해 전역 번호/공유 행과 불일치했다.
+- **수정(pdf-renderer):** 신규 `spread-row-plan.ts`(`applyGlobalPageNumbers`·`normalizeSpreadRecordBleed`·`mergeSpreadRecords`·`appendBlankPageToSpreadRecord`·`createBlankSpreadRecord`·`resolveBookBlankBleed`). `generate-book-pdf.ts`는 전역 행 `carry`로 문서 경계 공유 행을 병합하고, 빈 페이지를 `pageSpreadRowOf(lastEffective+1, spread)` 슬롯(`originXMm = pos × width`)에 배치(2+면은 인접 행 병합, 1면은 독립 행), 번호 재시작(`start-at`) 경계에서는 병합하지 않는다. `extract-post-data.ts`는 스프레드 링크·아웃라인을 방출 순서 0-based 로컬 행 인덱스로 변환하고 타 문서 목차 아웃라인의 페이지 인덱스를 보존한다. `book-pdf-offsets.ts`는 동일 병합 규칙을 시뮬레이션해 `rowToPdfIndex`/`pageToPdfIndex`를 산출하고 링크·아웃라인을 글로벌 레코드로 리매핑한다.
+- **검증(전부 GREEN):** pdf-renderer tsc + vitest **125**(+21), dtp/pdf-gen tsc + vitest **11**, cts/pdf-gen tsc + vitest **9**, layout-element **1232** + `verify-row-table.mjs` ALL PASS(spread 1/2/4), layout-editor **874**. 신규 테스트: `spread-row-plan.test.ts`(8) · `book-pdf-offsets.test.ts`(7) · `generate-book-pdf.test.ts` +6(sp=2 공유 행 · sp=3/4 빈 슬롯 · sp=1 독립 · start-at 재시작 · 스프레드 TOC/상호참조 링크·아웃라인).
+
+### #13 [보안·동시성·정합→해결] Phase C·D·펼침면 2차 독립 재검증 및 수정 (2026-12-20)
+
+> 병렬 검증 에이전트 3개(Phase C · Phase D · 펼침면/엔진우선주의)로 2차례 정밀 감사를 수행하고, 1차 수정에서 발생한 회귀와 미발견 핵심 결함까지 해소했다.
+
+- **보안·격리·환경설정:**
+  - `apps/dtp/pdf-gen/.env`에 잘못 삽입된 외부 `curl` 명령 및 `X-API-KEY` 제거(실제 키인 경우 별도 로테이션 필요). `apps/dtp/api/.env`의 `PAPER_GEN_TEMP_DIR` → `PUBLIX_TEMP_DIR` 정정·미사용 `JWT_HASH_SALT` 제거·JWT/OAuth 시크릿 분리.
+  - `edition.service.ts`: `update()`에 `assertOutputPresetOwnership` 추가(타 업체 IDOR 차단), `list()`를 `listViewableEditionUids()`로 교체(`DENY` 무시 차단), 중복 `loadEditionOwned` 제거.
+  - `resource.service.ts`·`resource.controller.ts`: 타이틀 전용 폰트 다운로드 시 `assertTitleRole(user, font.titleUid, "VIEWER")` 추가 + `resource.service.test.ts` 403 테스트 추가.
+  - `user.service.ts`·`user.controller.ts`: `ADMIN`의 `OWNER` 생성/승격/수정/삭제 차단, 관리자 비밀번호 재설정 시 `userToken` 폐기.
+  - `auth.service.ts`: `login()`/`changePassword()`에서 느린 `bcrypt.compare`를 트랜잭션 밖으로 이동(트랜잭션 내에서는 해시 변경 여부만 재검증), `refresh()` grace 조회를 동일 `sessionId` + 30초(`REFRESH_GRACE_MS`) 시간 창으로 제한.
+- **동시성·데드락·데이터 무결성:**
+  - `packages/dtp/db/src/lib/document-content-lock.ts`: 32-bit `hashtext` → 64-bit `md5` 기반 `acquireAdvisoryLock` 공용화(`auth.service.ts`·`output-job-worker.ts`·`asset.service.ts` 적용).
+  - `asset.service.ts`: `addVersion()` `versionNo` 계산을 `acquireAdvisoryLock` + `withCompanyQuotaLock` 내부로 이동, `delete()` placement 검사·삭제 단일 트랜잭션화, `storage.delete` 예외 보호, 미사용 `getVersionPath` 제거.
+  - `placement-sync.ts` (신규): `document.service.ts`·`book.service.ts` 공용 `buildWritableLockWhere`(`{ lockExpiresAt: null }` 포함)·`syncAssetPlacements`·`acquireSortedAssetLocks`·유효한 최소 `DocumentData`/`PageData` 생성기 `buildMinimalDocumentData`(`columns: 1`, `pages[0]` 필수 필드 + `children: []`) 단일화.
+  - `document.service.ts`·`book.service.ts`: `putContent`/`batchUpdate`에서 정렬된 `dtp-asset:{uid}` 락 획득 및 트랜잭션 내 에셋 존재 재검증(`asset.delete` 경합 차단). `book.service.ts` `batchUpdate`는 `documentUid` 정렬 후 lock 획득(데드락 방지), `updateDocument`/`deleteDocument`에 `assertEditionMutable`/`assertEditionEditable` 추가, `updateDocument` 제목 변경 시 `buildWritableLockWhere` 및 `version` 증가 적용. `document.service.ts`·`font.service.ts`·`book.service.ts`의 `storage.delete` 예외 보호 및 `document.service.ts` `page!` 제거.
+  - `db-book-data-source.adapter.ts`: `loadDocument()`에 `acquireDocumentContentLock` 적용, 스토리지/파싱 오류 시 `null` 침묵 스킵 대신 예외 전파, 파싱된 `DocumentData` 기본 구조 검증 추가.
+  - `output-job-worker.ts`: `isValidDocumentData` 검증 강화(`columns`/`gap` 타입 및 페이지별 `width`/`height`/`id` 타입 검사; `id` 선택 허용), `cleanupSavedPdf` 예외 보호, `onProgress` 순차 체이닝(`progressChain`) + `progress: { lt: progress.percent }` 단조 증가 가드.
+- **중복 제거·단일 소스·호스트/UI 수정:**
+  - `packages/dtp/storage/src/asset-url.ts` (신규): `parseAssetImageUrl` 통합(`content-scanner.ts`·`dtp-pdf-resource.provider.ts` 재사용, `placedVersionNo < 1`·비안전 정수 거부).
+  - `request-guards.ts`: `isAdmin(user)` 공용화(`edition`·`document`·`asset`·`title`·`output-job`·`edition-guard` 적용). `edition-guard.ts` N+1 쿼리 루프를 배치 조회 + 인메모리 평가로 전환.
+  - `api-book-adapter.ts`: `POST /books/:uid/documents` 빈 응답(`undefined`) throw 및 반환 `documentUid` `idMap` 매핑 반영, 기존 문서 `title`/`numbering`/`cachedPageRange` diff → `PATCH /books/:uid/documents/:docUid` 호출 추가, 말미 추가 시 불필요한 `reorder` 생략, 키 순서 무관 `isPlainEqual` 적용.
+  - `book-context.tsx`: `BookProvider.saveBook` 완료 후 어댑터가 `adapter.book`을 갱신한 경우 React 상태 동기화, 실패 시 이전 상태로 롤백 후 rethrow.
+  - `editor.$documentUid.tsx`: 전체 북 목록에서 소속 북 탐색, `VERSION_CONFLICT` 시 자동 덮어쓰기 대신 `다시 불러오기` 버튼 제공, `instanceof ApiError`·화살표 함수 전환, `handleReload` `status` 초기화. `local-file-book-adapter.ts` `saveBook` 경로 탈출 검증 추가.
+  - `book-document-numbering-dialog.tsx`: `import`를 `type` 선언 위로 이동. `book-sync-dialog.tsx`: 리포트에 UUID 대신 문서 제목 표시.
+  - `bigint-json.ts`: `isBigIntTagged` 엄격 검증(키 1개 + `/^-?\d+$/`). `app.ts`: `err instanceof HttpError` 내로잉. `auth.controller.ts`: `AuthUserEntity` 직접 import. `font.service.ts`: 미사용 `assertFileExists`·`stat` 제거.
+  - 펼침면·북 PDF 관련 정리는 `docs/SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md` §13.6 참조.
+- **검증(전부 GREEN):**
+  - `tsc --noEmit`: `@publix/core`·`@publix/dto`·`@publix/dtp-db`·`@publix/dtp-storage`·`@publix/pdf-renderer`·`layout-editor`·`@publix/dtp-api`·`@publix/dtp-pdf-gen`·`@publix/dtp-layout`·`@publix/cts-api`·`@publix/cts-layout`·`@publix/cts-system`·`@publix/cts-dto` — **0 에러**
+  - `vitest run`: `@publix/core` 32/32 · `@publix/dto` 38/38 · `@publix/dtp-storage` 6/6 · `@publix/pdf-renderer` 125/125 · `layout-editor` 874/874(2차 수정 후 북 테스트 재확인 GREEN) · `@publix/dtp-layout` 8/8 · `@publix/dtp-api` **22/22 파일(92/92)** · `@publix/dtp-pdf-gen` 11/11.
+
+### #14 [전수 재검증 및 전체 결함 수정→해결] Phase C·D·펼침면·엔진 3차 독립 감사 및 일괄 수정 (2026-12-20)
+
+> 병렬 읽기 전용 감사 에이전트 4개(Spread Slot & Engine 22건 · Phase C 37건 · Phase D Backend/PDF 27건 · Phase D Host/Editor 40건)로 전수 재검증을 수행하고, 경미·사소 항목 및 `packages/layout-element` 내부 결함까지 일괄 수정 후 승인된 `layout-element`·`apps/cts/api` 빌드를 완료했다.
+
+- **공용 패키지(`packages/core` · `packages/dto` · `packages/dtp/*`):**
+  - `packages/core/src/lib/safe-relative-path.ts`(+ `.test.ts`, `index.ts`): `\0`·`\`·`:`·선행/후행 `/`·`.`·`..`·빈 문자열을 거부하는 POSIX 상대 경로 검증 단일 소스 신설(`local-file-book-data-source.adapter.ts`·`local-file-book-adapter.ts` 재사용). `api-client.ts`에서 `getApiOrigin`·`normalizeHeaders`·`parseErrorResponse` export(추가만).
+  - `packages/dto/src/agent/book-op.schema.ts`: `BOOK_PAGE_ORDER_POLICIES`·`BOOK_NUMBER_FORMATS`·`BOOK_CHAPTER_MODES` 및 대응 Zod 스키마 export.
+  - `packages/dtp/storage`: `local-storage-provider.ts`에 `_resolveSafePath`(resolve + sep 검사 + null-byte/루트 거부) 및 `save()` `assertSafeSegment` 추가. `path-builder.ts` `formatDatePath()`를 UTC(`getUTCFullYear`/`getUTCMonth`/`getUTCDate`) 기준으로 전환. `storage.test.ts`에 경로 탈출·UTC 테스트 추가.
+  - `packages/dtp/db/src/lib/resolve-effective-resources.ts`: `scopedTitleUid !== null`일 때 타이틀의 `companyUid` 소속 검증 추가.
+  - `packages/dtp/dto`: `edition-workflow.ts` `FORK` 허용 상태를 `["PUBLISHED", "ARCHIVED"]`로 수정(`ARCHIVED` 누락 보정). `output-job.schema.ts`에 엄격한 `exportPrintMarksSchema`·`exportPdfOptionsSchema`(`outputMode?: 'pages' | 'spreads'`, `printMarks`) 추가. `book.enum.ts`의 `OUTPUT_JOB_STATUSES` pass-through 재export 제거 및 `@publix/dto` 추론 타입 통일. `book.schema.ts`에서 `@publix/dto` `BookOp*Schema` 및 `exportPdfOptionsSchema` 재사용, `ReorderBookDocumentsSchema`·`BatchUpdateBookDocumentsSchema` 중복 UID `.refine()` 추가. `book.schema.test.ts` 갱신.
+
+- **Phase C 백엔드(`apps/dtp/api`):**
+  - **인증·보안 정책 변경(#13 보정):** `auth.service.ts`의 `refresh()`가 이미 소비된 refresh token 재사용을 **30초 grace 없이** 즉시 `401 SESSION_REVOKED`로 엄격 거부하도록 강화(회전 토큰 탈취 연쇄 차단; #13의 `REFRESH_GRACE_MS` grace 동작 대체). `JWT_ACCESS_SECRET === JWT_REFRESH_SECRET`를 테스트 외 환경에서 거부하고 `auth.service.ts`·`cookie-options.ts`·`user.service.ts` 환경변수 파싱을 `readIntEnv`로 통일. `auth.service.test.ts`에 다단계 재사용 차단 테스트 추가.
+  - **로그·에러·락:** `log.service.ts` `toJsonSafe()`(`bigintJson`) 적용으로 `BigInt` 감사 페이로드 유실 방지. `log-context.ts` `resolveRequestPath`를 `originalUrl`/`baseUrl + path` 기준으로 교정(`/system/*` `clientSource: "system"`). `scope-assertions.ts` `acquireCompanyQuotaLock`이 `acquireAdvisoryLock` 재사용. `db-error.ts` `extractDuplicateFields`에 Prisma 7 `driverAdapterError.cause.constraint.fields` 폴백 추가. `apps/dtp/api/src/modules/` 내 모든 `page!` non-null assertion(10건) 제거.
+  - **발행단위·문서·콘텐츠 스캐너:** `edition.service.ts` — `create()` 상위 타이틀 `publicationType` 검증, `update()`/`fork()` `assertPublicationTypeFields` 검증, `changeStatus()`(`roles.size === 0` → 403, `canTransitionEditionStatus` → 409, `assertEditionAction`)·`fork()` 상태 충돌 전 인가 수행(409 누출 방지), 조건부 `updateMany`(`status: "DRAFT"` / `status: from`), `delete()` 트랜잭션화. `edition.service.test.ts`에 `ARCHIVED` fork 테스트, `edition-guard.test.ts`에 `ARCHIVED` `FORK` 및 테스트명 교정. `document.service.ts` — `create()`에서 `"{}"` 대신 유효한 `buildMinimalDocumentData` 저장(`document.service.test.ts` 기대값 동기화), `update()`/`delete()` `acquireDocumentContentLock`·`EDITION_IMMUTABLE`/`EDITION_NOT_EDITABLE`·`buildWritableLockWhere`·`version` 증가, `delete()` 시 `Book.styleSourceDocUid` 자동 치유, `unlock(force=false)` 역할 검사(본인 잠금은 상태 무관 해제, 비잠금 문서 무권한 MEMBER 차단), `exportPdf()` 트랜잭션 내 `edition.status` 확인. `document.controller.ts` `force` 해제 `reason` 500자 상한(`MAX_FORCE_UNLOCK_REASON_LENGTH`). `content-scanner.ts`(+ `.test.ts`) pass-through 재export 제거·빈 문자열 무시·`MAX_SCAN_DEPTH = 64` + `WeakSet` 순환 가드. `layout-session-ports.ts` `verifyAccessToken` 비-`HttpError` 로깅.
+  - **에셋·출력·원고·타이틀·관리자·시스템:** `asset.service.ts`(+ `.controller.ts`, `.test.ts`) 프록시 저장 실패 시 `origStorageUid` 정리, `res.sendFile` 스트리밍, `BigInt` 감사 로그 테스트 추가. `output-job.service.ts`(+ `.controller.ts`) `res.sendFile` 스트리밍. `article.service.ts` 원자적 `version: { increment: 1 }`. `title.service.ts` 발행단위 존재 시 `publicationType` 변경 차단, 트랜잭션 `delete()`, `putFontPolicy`/`putColorOverride` `throwPrismaAsHttpError`·중복 거부·타 타이틀 폰트 거부. `user.service.ts` 비밀번호 초기화·`isUse === false` 시 `userToken` 폐기 및 문서 잠금 해제. `dept.service.ts` 트랜잭션 `delete()`. `company.service.ts` `getLimits()` `upsert` 적용(동시 P2002 방지). `role-assignment.service.ts`(+ `.test.ts`) 부분 `PATCH` 병합 후 subject/scope XOR 검증(422). `font.controller.ts` `coerceIsUse` 엄격 `"true"`/`"false"` 변환. `resource.service.ts` 미사용 `woff`/`woff2` 제거. `mcp.route.ts` 엄격 동등 비교 전환. `system/company/company.service.ts` 삭제 시 `FILE_TYPES` prefix별 best-effort 스토리지 정리. 주요 서비스 명시적 반환 타입 보강. `apps/dtp/api/ENDPOINT.md`에 `GET /resources/fonts/:uid/file` 및 `Books (Phase D)` 섹션 추가.
+
+- **Phase D 백엔드·PDF(`apps/dtp/api/src/modules/book` · `packages/pdf-renderer` · `apps/dtp/pdf-gen`):**
+  - `book.service.ts`: `getByUid` 조인 전 RBAC 검증, `update`/`delete`/`addDocument`/`reorder`/`updateDocument`/`deleteDocument`/`batchUpdate` `acquireAdvisoryLock(tx, 'dtp-book:' + bookUid)` 직렬화, `QUEUED`/`RUNNING` `OutputJob` 존재 시 `delete` 거부, `reorder` tx 내 조회 + `throwPrismaAsHttpError`, `updateDocument` `acquireDocumentContentLock` + 0건 시 행 확인, `deleteDocument` tx 내 `styleSourceDocUid` 재조회, `batchUpdate` 미존재/비-북 UID(404)와 잠금/버전 충돌(409) 분리·`txNow` tx 내부 계산·전체 충돌 수집·북 생존 확인·`as EditionStatus` 캐스트 제거. `book.service.test.ts`에 `PUBLISHED` `EDITION_IMMUTABLE` 테스트 추가.
+  - `packages/pdf-renderer`: `document-pdf/validate-document-data.ts` 신설(`isValidDocumentData` 단일 소스). `local-file-book-data-source.adapter.ts` `@publix/core` `resolveSafeRelativePath` 재사용(중복 재export 제거)·`realpath` 심볼릭 링크 이탈 차단·`isValidDocumentData` 검증. `extract-post-data.ts` `spreads` 모드 `buildRowTable` 1회 계산 후 `createSpreadStream` 주입(`Map<number, RowPageEntry>`). 북 스프레드 행 계획·오프셋 상세는 `docs/SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md` §13.7 참조.
+  - `apps/dtp/pdf-gen`: `db-book-data-source.adapter.ts` `BookContentInvalidError` 신설, `editionUid` 검증 및 업체/발행단위 격리 위반 fail-loud, `isValidDocumentData` 재사용. `output-job-worker.ts` `claimNextJob` 후보 회사 최대 20개 순회, `options.outputMode`(`pages`/`spreads`)를 `generateBookPdf`·`generateDtpDocumentPdf`로 전달, 명시적 `job.targetType === "DOCUMENT"` 분기, `storage.copyRaw` + `stat` 복사(페이지 수 불필요 시 전체 `readFile` 생략), `BookContentInvalidError` → `CONTENT_INVALID` 매핑. `dtp-pdf-resource.provider.ts` 인스턴스별 `resolveEffectiveResources` Promise 캐시 및 원본 이미지 디스크 `access()` 확인.
+  - `output-job-worker.test.ts`에 `outputMode: "spreads"`(2면→1면 병합) 및 손상 BOOK JSON `CONTENT_INVALID` 검증 추가. `dtp-pdf-resource.provider.test.ts`에 타 업체 에셋 격리 테스트 추가 및 취약한 경로 슬라이싱 제거.
+
+- **Phase D 호스트·편집기·CTS(`apps/dtp/layout` · `packages/layout-editor` · `apps/cts/layout`):**
+  - `apps/dtp/layout`: `document-lock.ts`(+ `.test.ts`) 엄격 `409 DOCUMENT_LOCKED` 판정, `409 EDITION_IMMUTABLE` `'immutable'` 상태 분리, StrictMode 안전 `generation` 카운터, heartbeat 일시 오류 3회 허용, `encodeURIComponent`. `editor.$documentUid.tsx` `pagehide`/`beforeunload` `keepalive: true` 잠금 해제, 문서 전환·언마운트 시 상태 및 `releaseAssetImageCache()` 정리, 재로딩 성공 전까지 `versionConflict` 유지, `'immutable'`/`'error'` 배너, 사전 조회 `edition` 주입. `api-book-adapter.ts`(+ `.test.ts`) `encodeURIComponent`·`instanceof ApiError`·`isPlainEqual` `undefined` 키 무시·삭제 시 `versions` 정리·서버 자동 치유 `styleSourceDocUid` 보존·부분 실패 시 `adapter.book` 갱신·`PATCH` 응답 채택. `local-file-book-adapter.ts`(+ `.test.ts`) `resolveSafeRelativePath` 재사용·`isNotFoundError`·쓰기 실패 시 `writable.abort()`·`onOpenDocument` 옵션·`saveBook` 정규화. `layout-loader.ts` `activeTitleUid` 키 Promise 캐시/중복 제거. `asset-image-loader.ts` 안전 양의 정수 검증·in-flight dedup·`cacheGeneration` 누수 방지. `bigint-fetch.ts` `@publix/core` 헬퍼 재사용·`ok: false` 거부·미사용 `bigintBody` 제거. `main.tsx`·`routes/{__root,login,index,editions.$titleUid}.tsx` 화살표 함수(`createFileRoute` TDZ 방지)·`INITIAL_AUTH_CONTEXT` 도입(`undefined!` 제거)·`page=1&limit=100` 명시.
+  - `packages/layout-editor`: `lib/book-io.ts` 신설(`loadBookDocsMap`·`saveBookChangedDocs` 단일화 — `book-pane`·`toc-dialog`·`index-generate-dialog`·`book-sync-dialog`·`layout-editor` 재사용). `book-preflight.ts`(+ `.test.ts`) `book-saddle-stitch-count`를 `paperThicknessMm !== null`에서 분리, `loadDocument` `try/catch`, 키 순서 무관 `isCanonicalEqual`, `Set` 기반 중복 제거·O(1) 조회, UUID 대신 제목 표기. `book-context.tsx` `lastCommittedBookRef` 롤백·반응형 `activeDocumentId`·선택 `pageCounts`/`missingDocumentIds`. `book-pane.tsx` 컨텍스트 `pageCounts` 재사용(단독 마운트 시 `useBookDocumentPageCounts` 폴백)·오류 UI·내보내기 불가 시 버튼 비활성·`{ jobUid }` 표기·20건 초과 카운트·단일 페이지 표기 정리·barrel import 정리. `cross-ref-insert-dialog.tsx`·`book-sync-dialog.tsx`·`book-numbering-dialog.tsx`·`book-document-numbering-dialog.tsx`·`toc-dialog.tsx`·`index-generate-dialog.tsx` 상태 초기화·검증·오류 표기·`busy`·툴팁·barrel import 정리. `layout-editor.tsx` `features.book` 엄격 게이팅(`effectiveBookAdapter`)·`bookRuntimeContext` 메모이제이션·마스터 편집 진입 시 `setPageAddOpen(false)`. `use-book-runtime-context.ts`·`use-book-document-page-counts.ts`·`page-focus.ts`·`page-pane.tsx` 의존성·JSDoc 정리.
+  - `apps/cts/layout`: `panel-registrations.ts`(+ `.test.ts`) CTS `buildEditorPanels()`에서 `'book'` 패널 제외 유지.
+
+- **`packages/layout-element` 엔진 수정(16건) 및 빌드 게이트:**
+  - `document-engine.ts`: `cloneIncomingBookSeeds()` 추가로 중간 무사용 문서를 통과해도 3개 경로 모두에서 `initialNamedListSeeds` 보존.
+  - `index-engine.ts`: `mergeBookPageRanges`에 `seg.globalOrderIndex === prev.last.globalOrderIndex + 1` 연속성 조건 강제(`docs/BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md` §3.6 동기화), `mergeBookTopics` `usedCanonicalIds`로 중복 정규화 ID 덮어쓰기 차단, `collectBookIndexEntries`/`buildIndexStoryPayload` `pageRangeSep` 전달.
+  - `toc-engine.ts`: 공용 `upsertTocStory` 추출(`ReturnType<typeof buildTocStoryPayload>`), `refreshBookTocInstances` 다중 인스턴스 루프 내 즉시 `working.set(entry.id, doc)`.
+  - `book-numbering.ts`: `pendingPrevBlankFlag` 대입을 `if (pageCount > 0)` 내부로 이동. `book-normalize.ts`: `normalizePositiveInt`로 `startPageNumber`/`startChapterNumber` `>= 1` 클램프.
+  - `book-sync.ts`: 로컬 `deepEqual` 전량 제거 → `areStructuredValuesEqual` 재사용, `!` 제거, 마스터·명명 레지스트리 `allocateUniqueId` 추가.
+  - `cross-ref-engine.ts`: `refreshBookCrossReferences` 루프 밖으로 `buildBookCrossRefEntries` 호이스팅(변경 시 in-place 갱신).
+  - `master-ops.ts`·`align-distribute.ts`·`document.element.ts`·`cross-page-span.ts` 수정은 `docs/SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md` §13.7 참조.
+  - 회귀 테스트 추가: `book-document-context.test.ts`, `index-book.test.ts`, `book-sync.test.ts`, `toc-book.test.ts`, `spread-slot.test.ts`.
+  - **빌드 완료(승인):** `packages/layout-element` `dist` 재빌드(스탬프 `08368424eff2…`, 355 파일) + `@publix/cts-api` `dist/app.js` 재빌드.
+
+- **최종 검증 결과(재빌드 후 실측 GREEN):**
+  - `packages/layout-element`: `tsc --noEmit` 0 · `verify:engine-dom-free` PASS · `vitest run` **114/114 파일(1238/1238)** · `build` SUCCESS.
+  - `@publix/pdf-renderer`: `tsc --noEmit` 0 · `vitest run` **26/26 파일(128/128)** (`spread-row-plan.test.ts` 중복 import 1건 수정 포함).
+  - `layout-editor`: `tsc --noEmit` 0 · `vitest run` **95/95 파일(874/874)**.
+  - `@publix/dtp-api`: `tsc --noEmit` 0 · `vitest run` **22/22 파일(95/95)**.
+  - `@publix/dtp-pdf-gen`: `tsc --noEmit` 0 · `vitest run` **2/2 파일(12/12)**.
+  - `@publix/dtp-layout`: `tsc --noEmit` 0 · `vitest run` **4/4 파일(10/10)**.
+  - `@publix/cts-pdf-gen`: `tsc --noEmit` 0 · `vitest run` **3/3 파일(9/9)**.
+  - `@publix/cts-layout`: `tsc --noEmit` 0 · `vitest run` **17/17 파일(109/109)**.
+  - `@publix/cts-api`: `tsc --noEmit` 0 · `build` SUCCESS.
+  - (수정 이후 변동 없는 선행 GREEN: `@publix/core` 34/34 · `@publix/dto` 38/38 · `@publix/dtp-db` 8/8 · `@publix/dtp-storage` 8/8 · `@publix/dtp-dto` GREEN).
+
+- **잔여 참고 사항(범위 외/후속):**
+  - `output-job-worker.ts`의 `outputPresetUid` 프리셋 상세 옵션 매핑은 현 워커 경로에서 미적용 상태(향후 프리셋 매핑 설계/구현 대상).
+  - `git commit`은 사용자 명시 요청 전까지 수행하지 않음.
+
+### #14 [전체 재검증→수정 완료] 4개 영역 검증 전문 에이전트 감사 및 후속 수정 (2026-12-20)
+
+> Phase C·D·펼침면 슬롯 단일 소스 설계에 대해 4개 검증 전문 에이전트(Phase C 백엔드 · 엔진/펼침면 슬롯 · PDF 렌더러/데몬 · 편집기/호스트 및 CTS 무회귀)를 병렬 투입해 읽기 전용 감사를 수행하고, 확인된 수정 가능 항목을 전부 수정한 뒤 `layout-element` `dist` 재빌드·전 패키지 타입체크·회귀 테스트를 GREEN으로 재확인했다.
+
+- **감사 결과 요약:**
+  - Phase C 백엔드 & 공유 패키지: `[CRITICAL]` 0 · `[MAJOR]` 8 · `[MINOR]` 10
+  - 엔진 & 펼침면 슬롯(`layout-element`): `[CRITICAL]` 0 · `[MAJOR]` 0 · `[MINOR]` 5 · `[TRIVIAL]` 1
+  - PDF 렌더러 & 데몬(`pdf-renderer`, `dtp-pdf-gen`): `[CRITICAL]` 0 · `[MAJOR]` 1 · `[MINOR]` 7 · `[TRIVIAL]` 4
+  - 편집기/호스트 & CTS 무회귀(`layout-editor`, `dtp-layout`, `cts-layout`): `[CRITICAL]` 0 · `[MAJOR]` 6 · `[MINOR]` 9 · `[TRIVIAL]` 4
+  - 공통 확인: `pageStart` 미판독(0건), `features.book` 게이팅(CTS `NEWSPAPER_PROFILE` 노출 0건), 엔진우선주의(DOM-free), `any`/`console.*` 0건 통과.
+
+- **엔진 & 펼침면 슬롯(`packages/layout-element`):**
+  - `engine/cross-page-geometry.ts`: `pageSpreadRowOf` · `positionalRowOf`에 `Number.isFinite` 가드 추가(`docs/SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md` §13.8 참조).
+  - `engine/book-sync.ts`: `syncMasters`에 `claimedTargetIndices` `Set`을 추가해 두 소스 마스터가 동일 타깃 마스터를 덮어쓰는 충돌 방지.
+  - `engine/index-engine.ts`: `mergeBookPageRanges` 연속 조건을 `seg.numericPageNum === prev.last.numericPageNum + 1`로 엄격화(`start-at` 중복 번호 오병합 방지) 및 동일 페이지의 다른 `styleOverride` 세그먼트 보존. `generateOrUpdateBookIndex` 반환 맵 계약 JSDoc 명시.
+  - `engine/toc-engine.ts`: `includeBookDocuments === true`일 때 1문서 북도 `index-engine`과 동일하게 북 스코프(`length > 0`)로 처리하도록 통일, 반환 맵 계약 JSDoc 명시.
+  - `engine/cross-ref-engine.ts`: `refreshBookCrossReferences` 반환 맵(변경분만 포함) JSDoc 명시.
+  - `edit/edit-manager.ts`: `_generateTocScoped` · `_generateIndexScoped`에 중복되던 변경 문서 통지 루프를 `_notifyChangedBookDocuments`로 추출.
+
+- **공유 패키지(`packages/core` · `packages/dtp/storage` · `packages/dtp/dto`):**
+  - `packages/core/src/lib/plain-equal.ts`(신규) · `src/index.ts`: `api-book-adapter.ts`와 `book-preflight.ts`에 중복됐던 `isPlainEqual`을 단일 소스로 통합.
+  - `packages/core/src/lib/api-client.ts`: `arrayBufferToBase64` 내 `uint8Array[i]!` non-null assertion 제거.
+  - `packages/dtp/storage/src/providers/local-storage-provider.ts` · `src/storage.test.ts`: `_resolveSafePath`가 `@publix/core`의 `resolveSafeRelativePath`를 재사용하도록 통합(`\`, `:` 거부 테스트 추가), `read()`/`delete()`에서 `ENOENT` 외 오류(`EACCES`/`EPERM`)를 삼키지 않고 전파, `getPath()` JSDoc 정정.
+  - `packages/dtp/dto/src/book/book.schema.ts` · `src/document/document.schema.ts`: `SaveDocumentContentSchema` 중복 정의를 `contentPutSchema` 재사용으로 교체, 오래된 `{}` JSDoc 정정.
+
+- **Phase C 백엔드(`apps/dtp/api`):**
+  - `modules/document/document.service.ts`: `putContent` 트랜잭션 내 `edition.status` 재검증(`assertEditionMutable` + `assertEditionEditable`) 추가로 TOCTOU 경합 차단. `lock`/`unlock`에서 `buildWritableLockWhere` 재사용.
+  - `modules/book/book.service.ts`: 공용 `assertEditionEditableInTx` 도입해 모든 변경 메서드 트랜잭션 내부에서 `edition.status` 재검증, `exportPdf`를 `$transaction`으로 감싸 동시 상태 변경(`409 EDITION_STATUS_CONFLICT`) 차단.
+  - `modules/article/article.service.ts`: `assertEditionMutable`/`assertEditionEditable` import 추가 및 `place`를 `$transaction`으로 감싸 에디션 상태·문서 소속 검증 및 `upsert` 원자화.
+  - `modules/edition/edition.service.ts`: `fork`에서 저장된 `savedStorageUids`를 추적해 트랜잭션 롤백 시 best-effort 삭제(고아 파일 방지).
+  - `middlewares/bigint-json.middleware.ts`: `JSON.parse` + `originalJson` 이중 직렬화를 제거하고 `Content-Type: application/json; charset=utf-8` + `res.send(serialized)`로 직접 응답.
+  - `middlewares/ip-filter.middleware.ts`: `: RequestHandler` 명시적 반환 타입 추가 및 403 응답에서 `ip` 필드 제거(표준 봉투 통일).
+  - `modules/log/request-id.middleware.ts`: `X-Request-Id` 배열·64자 초과 입력 가드 추가.
+  - `modules/log/log.service.ts`: nullable JSON 필드에 `Prisma.DbNull` 사용하여 타입 캐스트 정리.
+  - `modules/asset/asset.controller.ts` · `modules/output-job/output-job.controller.ts`: `sendFile` 콜백에 `!res.headersSent` 가드 추가.
+  - `lib/edition-guard.ts`: `assertTitleRole`의 `minRole` 파라미터를 실제 정확한 역할 매칭 의미에 맞게 `requiredRole`로 개명.
+  - `modules/document/layout-session-ports.ts`: `isLayoutOwnedByCompany`의 업체 스코프 경계 주석 추가.
+  - `apps/dtp/api/ENDPOINT.md` · 본 문서: `POST /auth/refresh` 오류 코드(`INVALID_TOKEN`), 엄격 `SESSION_REVOKED` 보안 강화 이력(2026-12-19 grace fallback 대체), `409 BOOK_BATCH_CONFLICT`의 `conflicts: string[]` 응답 계약 동기화.
+
+- **PDF 렌더러 & 데몬(`packages/pdf-renderer` · `apps/dtp/pdf-gen`):**
+  - `apps/dtp/pdf-gen/src/daemon/output-job-worker.ts`: 광범위한 `phase === "content"` 오분류를 제거하고 실제 콘텐츠/입력/고립 오류에만 `BookContentInvalidError`를 throw(일시적 DB/I/O 오류는 `RENDER_FAILED`로 정확히 분류). heartbeat `count === 0` 시 `ownershipLost` 플래그를 세워 완료/복사 조기 중단.
+  - `apps/dtp/pdf-gen/src/adapters/db-book-data-source.adapter.ts`: Prisma `Json` 옵션 필드에 `asJsonObject` 런타임 가드 추가.
+  - `packages/pdf-renderer/src/document-pdf/extract-post-data.ts`: `createSpreadStream`에서 `builtPages[entry.pageIndex]` undefined 가드 추가(`as BuiltPage` 제거).
+  - `packages/pdf-renderer/src/book-pdf/generate-book-pdf.ts` · `spread-row-plan.ts`: 명시적 `= undefined` 초기화 및 중복 `inferredUnitWidth` 별칭 제거.
+  - 테스트 정리: `generate-book-pdf.test.ts`(미사용 `PDFNumber` 제거), `dtp-pdf-resource.provider.test.ts`(미사용 `mkdir`·`!` 제거), `output-job-worker.test.ts`(`!` 제거).
+
+- **편집기 & 호스트(`packages/layout-editor` · `apps/dtp/layout`):**
+  - `apps/dtp/layout/src/lib/document-lock.ts` · `document-lock.test.ts`: `buildDocumentLockPath` 공용화, 문서별 `lockQueues`로 `acquire`/`release` 직렬화(StrictMode 경합 차단), 큐 대기 중 취소·연속 3회 heartbeat 실패·heartbeat 중 `409 DOCUMENT_LOCKED` 테스트 3건 추가.
+  - `apps/dtp/layout/src/lib/book/api-book-adapter.ts`: `@publix/core` `isPlainEqual` 재사용, `documentVersions` 공유 맵 및 `onDocumentVersionChange` 콜백 지원, 미로드 문서의 무음 최신 버전 조회 제거(명시 오류), `refreshBookSnapshot` 실패 로깅 및 `bookSnapshotDirty` 플래그 추가.
+  - `apps/dtp/layout/src/routes/editor.$documentUid.tsx`: 헤더 저장과 `api-book-adapter` 간 낙관적 `version` 단일화, `saving` 중복 클릭 가드, `buildDocumentLockPath` 재사용, 잠금 오류 배너에 `잠금 다시 시도` 버튼 추가, 북 탐색 시 비-404 오류 노출.
+  - `apps/dtp/layout/src/lib/book/local-file-book-adapter.ts`: JSON 파싱 오류 메시지에 상대 경로 포함.
+  - `apps/dtp/layout/src/lib/layout-loader.ts`: 개별 폰트 로드 실패 시 전체가 깨지지 않도록 `Promise.allSettled` + 경고 로그로 전환.
+  - `apps/dtp/layout/src/routes/index.tsx` · `editions.$titleUid.tsx`: `loading` 상태 추가 및 `total > items.length` 절삭 안내 추가.
+  - `packages/layout-editor/src/components/pane/book-pane.tsx`: `busy` 중복 클릭 가드 추가, 프리플라이트가 활성 문서의 미저장 라이브 데이터(`getActiveDocumentData`)를 읽도록 수정.
+  - `packages/layout-editor/src/lib/preflight/book-preflight.ts`: 중복 `isCanonicalEqual` 제거 → `@publix/core` `isPlainEqual` 재사용.
+  - `packages/layout-editor/src/lib/book-io.ts` · `toc-dialog.tsx` · `index-generate-dialog.tsx`: 중복 북 범위 오케스트레이션을 `runBookScopedEdit`으로 통합 및 부분 커밋 안내 문구 명확화.
+  - `packages/layout-editor/src/components/dialog/cross-ref-insert-dialog.tsx`: 외부 문서 로드 실패 시 오류 상세 메시지 유지.
+
+- **검증 결과 (전부 GREEN):**
+  - 빌드 & 정적 감시: `packages/layout-element` `build` SUCCESS(dist stamp `cbdbe31113bf…`, 355 파일), `verify:engine-dom-free` PASS.
+  - 타입체크(`tsc --noEmit` 0 에러): `layout-element`, `@publix/core`, `@publix/dtp-storage`, `@publix/dtp-dto`, `@publix/pdf-renderer`, `@publix/dtp-pdf-gen`, `@publix/dtp-api`, `@publix/layout-editor`, `@publix/dtp-layout`, `@publix/cts-api`, `@publix/cts-layout`.
+  - 테스트(`vitest run`):
+    - `layout-element`(북/슬롯 집중 5파일): **39/39**
+    - `@publix/pdf-renderer`: **26/26 (128/128)**
+    - `@publix/core`: **7/7 (34/34)**
+    - `@publix/dtp-storage`: **1/1 (8/8)**
+    - `@publix/dtp-dto`: **10/10 (45/45)**
+    - `@publix/dtp-api`: **22/22 (95/95)** (로컬 DTP DB)
+    - `@publix/dtp-pdf-gen`: **2/2 (12/12)** (로컬 DTP DB)
+    - `@publix/layout-editor`: **95/95 (874/874)**
+    - `@publix/dtp-layout` (`document-lock.test.ts` 신규 3건 포함): **8/8**
+    - `@publix/cts-pdf-gen` (CTS 무회귀): **3/3 (9/9)**
+
+- **범위 외 / 설계 결정 유지 항목:**
+  - `outputPresetUid` 프리셋 상세 옵션 매핑(향후 과제).
+  - `PATCH /admin/company/limits`의 `/admin` vs `/system` 권한 정책, `output-job-worker` 후보 회사 20개 상한, `DOCUMENT` 작업 페이지 수 산출 시 `generateDocumentPdf` 시그니처 확장 등은 현 계약 범위 내 유지.
+  - `git commit`은 사용자 명시 요청 전까지 수행하지 않음.
 
 # Phase E — 관리 UI & 통합 검증
 

@@ -127,7 +127,7 @@ export const getErrorMessage = (
  * normalizeHeaders(new Headers({ Accept: 'application/json' })); // { accept: 'application/json' }
  * ```
  */
-const normalizeHeaders = (headers: HeadersInit | undefined): Record<string, string> => {
+export const normalizeHeaders = (headers: HeadersInit | undefined): Record<string, string> => {
   if (!headers) return {};
   if (headers instanceof Headers) return Object.fromEntries(headers.entries());
   if (Array.isArray(headers)) return Object.fromEntries(headers as [string, string][]);
@@ -145,7 +145,7 @@ const normalizeHeaders = (headers: HeadersInit | undefined): Record<string, stri
  * throw parseErrorResponse(422, '{"message":"Invalid","errors":{"email":["bad"]}}');
  * ```
  */
-const parseErrorResponse = (status: number, text: string): ApiError => {
+export const parseErrorResponse = (status: number, text: string): ApiError => {
   let parsed: ErrorEnvelope | null = null;
   try {
     parsed = JSON.parse(text) as ErrorEnvelope | null;
@@ -207,6 +207,13 @@ export type ApiConfigOptions = {
 
 /** Resolved origin provider; apps override it once at bootstrap. */
 let resolveOrigin: () => string = () => '';
+
+/**
+ * Return the configured API origin prefix (empty string for same-origin).
+ *
+ * @returns Current origin string resolved from {@link configureApi}.
+ */
+export const getApiOrigin = (): string => resolveOrigin();
 
 /**
  * Configure the shared API client origin.
@@ -305,8 +312,8 @@ export const fetchBlob = async (endpoint: string): Promise<ArrayBuffer> => {
 export const arrayBufferToBase64 = (buffer: ArrayBuffer): string => {
   const uint8Array = new Uint8Array(buffer);
   let binary = '';
-  for (let i = 0; i < uint8Array.length; i += 1) {
-    binary += String.fromCharCode(uint8Array[i]!);
+  for (const byte of uint8Array) {
+    binary += String.fromCharCode(byte);
   }
   return btoa(binary);
 };

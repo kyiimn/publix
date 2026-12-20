@@ -15,7 +15,8 @@ import {
 } from '@publix/ui';
 import type { DocumentData, TocStyleDefinition } from 'layout-element/react';
 import { canonicalizeTocStyle } from 'layout-element/react';
-import { useEditManagerContext } from '../../contexts';
+import { useBookContext, useEditManagerContext } from '../../contexts';
+import { runBookScopedEdit } from '../../lib/book-io';
 import { TocStyleManagerDialog } from './toc-style-manager-dialog';
 import { TocStyleForm, type TocStyleDraft, defaultTocStyleDraft, toTocStyleDraft } from './toc-style-form';
 import { resolvePlacedTargetFrameId } from './resolve-placed-target-frame';
@@ -29,6 +30,10 @@ export type TocDialogProps = {
 export const TocDialog: React.FC<TocDialogProps> = ({ open, onOpenChange, pageData }) => {
   const formId = React.useId();
   const editManager = useEditManagerContext();
+  const bookCtx = useBookContext();
+  const bookOpen = bookCtx !== null;
+  const [busy, setBusy] = React.useState(false);
+  const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const tocStyles = pageData?.tocStyles ?? [];
   const tocStylesRef = React.useRef(tocStyles);
   tocStylesRef.current = tocStyles;
@@ -99,10 +104,56 @@ export const TocDialog: React.FC<TocDialogProps> = ({ open, onOpenChange, pageDa
     }
   };
 
-  const handleConfirm = (): void => {
+  const handleConfirm = async (): Promise<void> => {
     const canonical = buildCanonicalStyle();
     if (!canonical) return;
     const target = resolvePlacedTargetFrameId(pageData, editManager?.focusedTextFrame?.id);
+    const book = bookCtx?.book ?? null;
+    const adapter = bookCtx?.adapter ?? null;
+    const activeDocumentId = bookCtx?.activeDocumentId ?? null;
+    if (
+      bookOpen &&
+      book !== null &&
+      adapter !== null &&
+      activeDocumentId !== null &&
+      canonical.includeBookDocuments === true &&
+      editManager !== null &&
+      editManager !== undefined &&
+      pageData !== undefined
+    ) {
+      setBusy(true);
+      setErrorMessage(null);
+      try {
+        const { failedIds } = await runBookScopedEdit(
+          book,
+          { adapter, activeDocumentId, notifyChanged: bookCtx.notifyChanged },
+          pageData,
+          ({ docsById, onOtherDocumentsChanged }) => {
+            editManager.saveTocStyleAndGenerateToc(canonical, target, {
+              placement: 'auto',
+              bookScope: {
+                book,
+                docsById,
+                documentId: activeDocumentId,
+                onOtherDocumentsChanged,
+              },
+            });
+          },
+        );
+        if (failedIds.length > 0) {
+          setErrorMessage(
+            `현재 문서는 갱신되었으나 다른 북 문서 ${failedIds.length}건을 저장하지 못했습니다.`,
+          );
+          return;
+        }
+        onOpenChange(false);
+      } catch (error) {
+        setErrorMessage(error instanceof Error ? error.message : '목차 생성 중 오류가 발생했습니다.');
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     // 배치 대상 프레임이 없으면 Place Gun 대기가 되며, 캔버스 클릭 배치를 위해 다이얼로그는 닫는다.
     editManager?.saveTocStyleAndGenerateToc(
       canonical,
@@ -162,17 +213,24 @@ export const TocDialog: React.FC<TocDialogProps> = ({ open, onOpenChange, pageDa
               onChange={setDraft}
               pageData={pageData}
               showName={isCreatingInline}
+              includeBookDocumentsEnabled={bookOpen}
             />
           )}
 
+          {errorMessage !== null && (
+            <div role="alert" className="py-1 text-xs text-destructive">
+              {errorMessage}
+            </div>
+          )}
+
           <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => onOpenChange(false)}>
               취소
             </Button>
-            <Button size="sm" variant="outline" disabled={!canSaveOrConfirm} onClick={handleSaveStyle}>
+            <Button size="sm" variant="outline" disabled={busy || !canSaveOrConfirm} onClick={handleSaveStyle}>
               스타일 저장
             </Button>
-            <Button size="sm" disabled={!canSaveOrConfirm} onClick={handleConfirm}>
+            <Button size="sm" disabled={busy || !canSaveOrConfirm} onClick={() => void handleConfirm()}>
               확인
             </Button>
           </DialogFooter>

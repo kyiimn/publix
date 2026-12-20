@@ -1943,7 +1943,6 @@ describe("applyLayoutOps — master & section ops", () => {
       columns: 2,
       gap: 5,
       spreadPages: 1,
-      pageStart: "right",
       paragraphStyle: {},
       textStyle: {},
       masters: [

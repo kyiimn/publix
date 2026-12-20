@@ -8,8 +8,9 @@ import { requireUser } from "@/lib/request-guards";
 import { logService } from "@/modules/log/log.service";
 import { extractActor, type ActorContext } from "@/modules/log/log-context";
 import { LogAction, LogModule } from "@publix/dtp-db";
+import type { AuthUserEntity } from "./auth.types";
 
-const toAuthUserResponse = (user: ReturnType<typeof requireUser>): AuthUserResponse => ({
+const toAuthUserResponse = (user: AuthUserEntity): AuthUserResponse => ({
   uid: user.uid,
   loginId: user.loginId,
   name: user.name,

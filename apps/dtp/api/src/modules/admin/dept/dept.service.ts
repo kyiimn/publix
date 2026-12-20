@@ -24,7 +24,10 @@ const formatDept = (dept: DeptWithCompany): DeptResponse => ({
 });
 
 export class DeptService {
-  getAll = async (companyUid: string, query: DeptListQuery) => {
+  getAll = async (
+    companyUid: string,
+    query: DeptListQuery,
+  ): Promise<{ items: DeptResponse[]; total: number; page: number | undefined; limit: number | undefined }> => {
     const { page, limit, sortBy, sortOrder, search } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
     const where = {
@@ -35,7 +38,7 @@ export class DeptService {
       ? await prisma.dept.findMany({
           where,
           orderBy: { [sortBy]: sortOrder },
-          skip: (page! - 1) * effectiveLimit,
+          skip: ((page ?? 1) - 1) * effectiveLimit,
           take: effectiveLimit,
           include: { company: { select: { name: true } } },
         })
@@ -96,14 +99,16 @@ export class DeptService {
 
   delete = async (companyUid: string, uid: string): Promise<void> => {
     await this.getByUid(companyUid, uid);
-    const [userCount, assignmentCount] = await Promise.all([
-      prisma.user.count({ where: { deptUid: uid } }),
-      prisma.roleAssignment.count({ where: { deptUid: uid } }),
-    ]);
-    if (userCount > 0 || assignmentCount > 0) {
-      throw new HttpError(409, "Dept is still referenced", ErrorCode.ENTITY_IN_USE);
-    }
-    await prisma.dept.delete({ where: { uid } });
+    await prisma.$transaction(async (tx) => {
+      const [userCount, assignmentCount] = await Promise.all([
+        tx.user.count({ where: { deptUid: uid } }),
+        tx.roleAssignment.count({ where: { deptUid: uid } }),
+      ]);
+      if (userCount > 0 || assignmentCount > 0) {
+        throw new HttpError(409, "Dept is still referenced", ErrorCode.ENTITY_IN_USE);
+      }
+      await tx.dept.delete({ where: { uid } });
+    });
     logger.log("Dept deleted", { uid });
   };
 }

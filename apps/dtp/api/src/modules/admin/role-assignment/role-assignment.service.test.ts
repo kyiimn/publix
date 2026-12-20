@@ -94,4 +94,30 @@ describe("RoleAssignmentService", () => {
 
     expect(await prisma.roleAssignment.findUnique({ where: { uid: created.uid } })).toBeNull();
   });
+
+  it("rejects partial PATCH that would violate subject/scope XOR with 422", async () => {
+    const companyUid = await createCompany("ra-partial-xor");
+    const user = await prisma.user.create({
+      data: { companyUid, loginId: `ra-u-${randomUUID()}`, password: "x", name: "RA User" },
+    });
+    const dept = await prisma.dept.create({
+      data: { companyUid, name: `RA Dept ${randomUUID()}` },
+    });
+    const title = await prisma.title.create({
+      data: { companyUid, name: `RA Title ${randomUUID()}` },
+    });
+    const created = await service.create(companyUid, {
+      deptUid: dept.uid,
+      titleUid: title.uid,
+      role: "VIEWER",
+      effect: "ALLOW",
+    });
+
+    await expect(
+      service.update(companyUid, created.uid, { userUid: user.uid }),
+    ).rejects.toMatchObject({
+      status: 422,
+      code: "VALIDATION_ERROR",
+    });
+  });
 });

@@ -1,8 +1,18 @@
-import { prisma, type Prisma } from "@publix/dtp-db";
-import { createLogger } from "@publix/core";
+import { Prisma, prisma } from "@publix/dtp-db";
+import { bigintJson, createLogger } from "@publix/core";
 import type { ActorContext, LogEntryInput } from "./log-context";
 
 const logger = createLogger("LogService");
+
+/**
+ * Convert arbitrary log payloads into Prisma-safe JSON values, encoding any
+ * nested `bigint` values with the monorepo's `{ __bigint__: string }` format
+ * so audit rows never silently fail serialization.
+ */
+const toJsonSafe = (value: unknown): Prisma.InputJsonValue | typeof Prisma.DbNull => {
+  if (value === undefined || value === null) return Prisma.DbNull;
+  return JSON.parse(bigintJson.stringify(value)) as Prisma.InputJsonValue;
+};
 
 const toLogData = (
   actor: ActorContext,
@@ -12,7 +22,7 @@ const toLogData = (
   userUid: actor.userUid ?? null,
   userLoginId: actor.userLoginId ?? null,
   userName: actor.userName ?? null,
-  userRoles: (actor.userRoles ?? null) as unknown as Prisma.InputJsonValue,
+  userRoles: actor.userRoles ? (actor.userRoles as Prisma.InputJsonValue) : Prisma.DbNull,
   module: entry.module,
   action: entry.action,
   entityType: entry.entityType,
@@ -22,9 +32,9 @@ const toLogData = (
   clientSource: actor.clientSource ?? null,
   requestId: actor.requestId ?? null,
   ipAddress: actor.ipAddress ?? null,
-  before: (entry.before ?? null) as unknown as Prisma.InputJsonValue,
-  after: (entry.after ?? null) as unknown as Prisma.InputJsonValue,
-  metadata: (entry.metadata ?? null) as unknown as Prisma.InputJsonValue,
+  before: toJsonSafe(entry.before),
+  after: toJsonSafe(entry.after),
+  metadata: toJsonSafe(entry.metadata),
 });
 
 export class LogService {

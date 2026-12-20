@@ -77,7 +77,6 @@ export type DocumentSpec = {
   columns: number[];
   gap: number;
   spreadPages: number;
-  pageStart: 'left' | 'right';
   outputMode: 'pages' | 'spreads';
   paragraphStyle: ParagraphStyle;
   textStyle: TextStyle;
@@ -89,7 +88,6 @@ type DocumentSpecDialogProps = {
   onOpenChange: (open: boolean) => void;
   defaults: PageAddDefaults;
   spreadPages: number;
-  pageStart?: 'left' | 'right';
   outputMode: 'pages' | 'spreads';
   onSubmit: (spec: DocumentSpec) => void;
 };
@@ -106,7 +104,6 @@ export const DocumentSpecDialog = ({
   onOpenChange,
   defaults,
   spreadPages: initialSpreadPages,
-  pageStart: initialPageStart = 'right',
   outputMode: initialOutputMode,
   onSubmit,
 }: DocumentSpecDialogProps): React.ReactElement => {
@@ -120,7 +117,6 @@ export const DocumentSpecDialog = ({
     },
   });
   const [spreadPages, setSpreadPages] = React.useState<number>(initialSpreadPages);
-  const [pageStart, setPageStart] = React.useState<'left' | 'right'>(initialPageStart);
   const [outputMode, setOutputMode] = React.useState<'pages' | 'spreads'>(initialOutputMode);
   const [activeTab, setActiveTab] = React.useState<string>('basic');
 
@@ -142,8 +138,6 @@ export const DocumentSpecDialog = ({
   defaultsRef.current = defaults;
   const spreadPagesRef = React.useRef(initialSpreadPages);
   spreadPagesRef.current = initialSpreadPages;
-  const pageStartRef = React.useRef(initialPageStart);
-  pageStartRef.current = initialPageStart;
   const outputModeRef = React.useRef(initialOutputMode);
   outputModeRef.current = initialOutputMode;
   const editableWidth = computeEditableWidth(form.width, form.paddingLeft, form.paddingRight);
@@ -159,7 +153,6 @@ export const DocumentSpecDialog = ({
       paragraphStyle: next.styleName !== undefined ? (next.paragraphStyle ?? {}) : { ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...next.paragraphStyle },
     });
     setSpreadPages(spreadPagesRef.current);
-    setPageStart(pageStartRef.current);
     setOutputMode(outputModeRef.current);
   }, [open, styleDraft.reset]);
 
@@ -241,8 +234,8 @@ export const DocumentSpecDialog = ({
   const previewPageData = React.useMemo(() => {
     const base = buildPageAddPreviewData(form, styleDraft.textStyle as TextStyle, styleDraft.paragraphStyle as ParagraphStyle);
     if (base === null) return null;
-    // 미리보기는 1면·왼쪽 시작을 강제해 펼침/시작면 오프셋 없이 단일 면으로 표시한다(제출값은 폼 상태 유지).
-    return { ...base, spreadPages: 1, pageStart: 'left' as const };
+    // 미리보기는 1면을 강제해 펼침 오프셋 없이 단일 면으로 표시한다(제출값은 폼 상태 유지).
+    return { ...base, spreadPages: 1 };
   }, [form, styleDraft.textStyle, styleDraft.paragraphStyle]);
 
   const pagePreviewScale = React.useMemo(() => {
@@ -272,14 +265,6 @@ export const DocumentSpecDialog = ({
     [],
   );
 
-  const pageStartItems = React.useMemo(
-    () => [
-      { value: 'right', label: '오른면 시작 (일반 책자)' },
-      { value: 'left', label: '왼면 시작' },
-    ],
-    [],
-  );
-
   const handleConfirm = React.useCallback(() => {
     if (validationError !== null) return;
     const submitted = styleDraft.toSubmittedStyles();
@@ -297,14 +282,13 @@ export const DocumentSpecDialog = ({
       columns: form.columnWidths.slice(0, form.columnCount),
       gap: form.gap,
       spreadPages,
-      pageStart,
       outputMode,
       paragraphStyle: submitted.paragraphStyle,
       textStyle: submitted.textStyle,
       ...(submitted.styleName !== null && { styleName: submitted.styleName }),
     });
     onOpenChange(false);
-  }, [validationError, form, styleDraft, spreadPages, pageStart, outputMode, onSubmit, onOpenChange]);
+  }, [validationError, form, styleDraft, spreadPages, outputMode, onSubmit, onOpenChange]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -375,29 +359,6 @@ export const DocumentSpecDialog = ({
                   </Select>
                 </div>
               </div>
-              {spreadPages >= 2 && (
-                <div className="grid gap-2">
-                  <Label htmlFor="document-spec-page-start">시작 면</Label>
-                  <Select
-                    value={pageStart}
-                    items={pageStartItems}
-                    onValueChange={(value): void => {
-                      if (value !== null) setPageStart(value as 'left' | 'right');
-                    }}
-                  >
-                    <SelectTrigger id="document-spec-page-start" className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {pageStartItems.map((item) => (
-                        <SelectItem key={item.value} value={item.value}>
-                          {item.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
             </TabsContent>
 
             <TabsContent value="columns" className="flex flex-col gap-4">

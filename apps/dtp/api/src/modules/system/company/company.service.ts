@@ -1,6 +1,9 @@
+import { rm } from "node:fs/promises";
 import { prisma, type Company, type CompanyLimit } from "@publix/dtp-db";
 import { createLogger, ErrorCode, HttpError } from "@publix/core";
+import { FILE_TYPES } from "@publix/dtp-storage";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
+import { storage } from "@/lib/storage";
 import {
   DEFAULT_LIMIT,
   type CompanyLimitResponse,
@@ -35,7 +38,9 @@ const formatCompany = (company: Company, limit: CompanyLimit | null): SystemComp
 });
 
 export class SystemCompanyService {
-  getAll = async (query: CompanyListQuery) => {
+  getAll = async (
+    query: CompanyListQuery,
+  ): Promise<{ items: SystemCompanyResponse[]; total: number; page: number | undefined; limit: number | undefined }> => {
     const { page, limit, sortBy, sortOrder, search } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
     const where = {
@@ -45,7 +50,7 @@ export class SystemCompanyService {
       ? await prisma.company.findMany({
           where,
           orderBy: { [sortBy]: sortOrder },
-          skip: (page! - 1) * effectiveLimit,
+          skip: ((page ?? 1) - 1) * effectiveLimit,
           take: effectiveLimit,
           include: { limit: true },
         })
@@ -116,6 +121,21 @@ export class SystemCompanyService {
   delete = async (uid: string): Promise<void> => {
     await this.getByUid(uid);
     await prisma.company.delete({ where: { uid } });
+    // Best-effort cleanup of per-company storage directories after DB cascade succeeds.
+    await Promise.all(
+      Object.values(FILE_TYPES).map(async (def) => {
+        try {
+          const dirPath = storage.getPath(`${def.pathPrefix}/${uid}`);
+          await rm(dirPath, { recursive: true, force: true });
+        } catch (error) {
+          logger.warn("Failed to clean up company storage directory", {
+            uid,
+            prefix: def.pathPrefix,
+            error,
+          });
+        }
+      }),
+    );
     logger.log("Company deleted", { uid });
   };
 }

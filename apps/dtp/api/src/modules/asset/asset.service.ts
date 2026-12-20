@@ -1,13 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { prisma, type Asset, type AssetVersion } from "@publix/dtp-db";
+import { acquireAdvisoryLock, prisma, type Asset, type AssetVersion } from "@publix/dtp-db";
 import { createLogger, ErrorCode, getTempDir, HttpError } from "@publix/core";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { assertTitleRole } from "@/lib/edition-guard";
+import { isAdmin } from "@/lib/request-guards";
 import { getCompanyLimits, withCompanyQuotaLock } from "@/lib/scope-assertions";
 import { storage } from "@/lib/storage";
-import { buildStoragePath, getExtension } from "@publix/dtp-storage";
+import { getExtension } from "@publix/dtp-storage";
 import { getImageMetaExtended, renderMaskedPng } from "@publix/imaging";
 import type {
   AssetListQuery,
@@ -31,9 +32,6 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   bmp: "image/bmp",
   pdf: "application/pdf",
 };
-
-const isAdmin = (user: AuthUserEntity): boolean =>
-  user.companyRole === "OWNER" || user.companyRole === "ADMIN";
 
 export const formatAsset = (asset: Asset): AssetResponse => ({
   uid: asset.uid,
@@ -150,14 +148,25 @@ export class AssetService {
         extension,
         { createdAt },
       );
-      const proxyStorageUid = await storage.save(
-        "dtp-asset-proxy",
-        companyUid,
-        versionUid,
-        proxyBuffer,
-        "png",
-        { createdAt },
-      );
+      let proxyStorageUid: string;
+      try {
+        proxyStorageUid = await storage.save(
+          "dtp-asset-proxy",
+          companyUid,
+          versionUid,
+          proxyBuffer,
+          "png",
+          { createdAt },
+        );
+      } catch (proxyError) {
+        await storage.delete(origStorageUid).catch((err: unknown) => {
+          logger.warn("Failed to clean up original asset file after proxy save error", {
+            err,
+            origStorageUid,
+          });
+        });
+        throw proxyError;
+      }
       return {
         extension,
         origStorageUid,
@@ -235,8 +244,12 @@ export class AssetService {
       return formatAsset(asset);
     } catch (error) {
       await Promise.all([
-        storage.delete(processed.origStorageUid),
-        storage.delete(processed.proxyStorageUid),
+        storage.delete(processed.origStorageUid).catch((err: unknown) => {
+          logger.warn("Failed to cleanup asset orig file", { err, path: processed.origStorageUid });
+        }),
+        storage.delete(processed.proxyStorageUid).catch((err: unknown) => {
+          logger.warn("Failed to cleanup asset proxy file", { err, path: processed.proxyStorageUid });
+        }),
       ]);
       return throwPrismaAsHttpError(error);
     }
@@ -255,12 +268,20 @@ export class AssetService {
     await this.assertCanEdit(user, asset);
     await this.assertQuota(companyUid, BigInt(file.buffer.length));
 
-    const versionNo = asset.currentVersionNo + 1;
     const versionUid = randomUUID();
     const now = new Date();
     const processed = await this.processAndSave(companyUid, versionUid, file, now);
     try {
       const version = await withCompanyQuotaLock(companyUid, async (tx) => {
+        await acquireAdvisoryLock(tx, `dtp-asset:${assetUid}`);
+        const latest = await tx.asset.findUnique({
+          where: { uid: assetUid },
+          select: { companyUid: true, currentVersionNo: true },
+        });
+        if (!latest || latest.companyUid !== companyUid) {
+          throw new HttpError(404, "Asset not found", ErrorCode.NOT_FOUND);
+        }
+        const versionNo = latest.currentVersionNo + 1;
         await this.assertQuota(companyUid, processed.bytes, tx);
         const created = await tx.assetVersion.create({
           data: {
@@ -286,18 +307,26 @@ export class AssetService {
         });
         return created;
       });
-      logger.log("Asset version added", { assetUid, versionNo });
+      logger.log("Asset version added", { assetUid, versionNo: version.versionNo });
       return formatAssetVersion(version);
     } catch (error) {
       await Promise.all([
-        storage.delete(processed.origStorageUid),
-        storage.delete(processed.proxyStorageUid),
+        storage.delete(processed.origStorageUid).catch((err: unknown) => {
+          logger.warn("Failed to cleanup asset orig file", { err, path: processed.origStorageUid });
+        }),
+        storage.delete(processed.proxyStorageUid).catch((err: unknown) => {
+          logger.warn("Failed to cleanup asset proxy file", { err, path: processed.proxyStorageUid });
+        }),
       ]);
       return throwPrismaAsHttpError(error);
     }
   };
 
-  list = async (companyUid: string, user: AuthUserEntity, query: AssetListQuery) => {
+  list = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    query: AssetListQuery,
+  ): Promise<{ items: AssetResponse[]; total: number }> => {
     let where: { companyUid: string; titleUid?: string | null; OR?: Array<{ titleUid: string | null }> } = {
       companyUid,
     };
@@ -333,7 +362,11 @@ export class AssetService {
     return formatAsset(asset);
   };
 
-  listVersions = async (companyUid: string, user: AuthUserEntity, assetUid: string) => {
+  listVersions = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    assetUid: string,
+  ): Promise<{ items: AssetVersionResponse[]; total: number }> => {
     const asset = await this.loadAssetOwned(companyUid, assetUid);
     await this.assertCanView(user, asset);
     const versions = await prisma.assetVersion.findMany({
@@ -349,7 +382,7 @@ export class AssetService {
     assetUid: string,
     versionNo: number,
     kind: "proxy" | "original",
-  ): Promise<{ buffer: Buffer; contentType: string }> => {
+  ): Promise<{ filePath: string; contentType: string }> => {
     const asset = await this.loadAssetOwned(companyUid, assetUid);
     if (kind === "proxy") {
       await this.assertCanView(user, asset);
@@ -363,16 +396,20 @@ export class AssetService {
       throw new HttpError(404, "AssetVersion not found", ErrorCode.NOT_FOUND);
     }
     if (kind === "proxy") {
-      return { buffer: await storage.read(version.proxyStorageUid), contentType: "image/png" };
+      return { filePath: storage.getPath(version.proxyStorageUid), contentType: "image/png" };
     }
     const extension = getExtension(version.origStorageUid);
     return {
-      buffer: await storage.read(version.origStorageUid),
+      filePath: storage.getPath(version.origStorageUid),
       contentType: MIME_BY_EXTENSION[extension] ?? "application/octet-stream",
     };
   };
 
-  listPlacements = async (companyUid: string, user: AuthUserEntity, assetUid: string) => {
+  listPlacements = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    assetUid: string,
+  ): Promise<{ items: AssetPlacementResponse[]; total: number }> => {
     const asset = await this.loadAssetOwned(companyUid, assetUid);
     await this.assertCanView(user, asset);
     const placements = await prisma.assetPlacement.findMany({ where: { companyUid, assetUid } });
@@ -394,21 +431,26 @@ export class AssetService {
   delete = async (companyUid: string, user: AuthUserEntity, assetUid: string): Promise<void> => {
     const asset = await this.loadAssetOwned(companyUid, assetUid);
     await this.assertCanEdit(user, asset);
-    const placementCount = await prisma.assetPlacement.count({ where: { assetUid } });
-    if (placementCount > 0) {
-      throw new HttpError(409, "Asset is placed in documents", ErrorCode.ASSET_IN_USE);
-    }
-    const versions = await prisma.assetVersion.findMany({ where: { assetUid } });
-    await prisma.asset.delete({ where: { uid: assetUid } });
+    const versions = await prisma.$transaction(async (tx) => {
+      await acquireAdvisoryLock(tx, `dtp-asset:${assetUid}`);
+      const placementCount = await tx.assetPlacement.count({ where: { assetUid } });
+      if (placementCount > 0) {
+        throw new HttpError(409, "Asset is placed in documents", ErrorCode.ASSET_IN_USE);
+      }
+      const rows = await tx.assetVersion.findMany({ where: { assetUid } });
+      await tx.asset.delete({ where: { uid: assetUid } });
+      return rows;
+    });
     for (const version of versions) {
       await Promise.all([
-        storage.delete(version.origStorageUid),
-        storage.delete(version.proxyStorageUid),
+        storage.delete(version.origStorageUid).catch((err: unknown) => {
+          logger.warn("Failed to delete asset orig file", { err, path: version.origStorageUid });
+        }),
+        storage.delete(version.proxyStorageUid).catch((err: unknown) => {
+          logger.warn("Failed to delete asset proxy file", { err, path: version.proxyStorageUid });
+        }),
       ]);
     }
     logger.log("Asset deleted", { assetUid });
   };
-
-  getVersionPath = (companyUid: string, versionUid: string, extension: string, createdAt: Date): string =>
-    buildStoragePath("dtp-asset-orig", companyUid, versionUid, extension, { createdAt });
 }

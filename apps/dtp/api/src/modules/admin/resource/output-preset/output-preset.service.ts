@@ -42,7 +42,10 @@ export const formatOutputPreset = (preset: OutputPreset): OutputPresetResponse =
 });
 
 export class OutputPresetService {
-  getAll = async (companyUid: string, query: OutputPresetListQuery) => {
+  getAll = async (
+    companyUid: string,
+    query: OutputPresetListQuery,
+  ): Promise<{ items: OutputPresetResponse[]; total: number; page: number | undefined; limit: number | undefined }> => {
     const { page, limit, sortBy, sortOrder, search } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
     const where = {
@@ -53,7 +56,7 @@ export class OutputPresetService {
       ? await prisma.outputPreset.findMany({
           where,
           orderBy: { [sortBy]: sortOrder },
-          skip: (page! - 1) * effectiveLimit,
+          skip: ((page ?? 1) - 1) * effectiveLimit,
           take: effectiveLimit,
         })
       : await prisma.outputPreset.findMany({ where, orderBy: { [sortBy]: sortOrder } });

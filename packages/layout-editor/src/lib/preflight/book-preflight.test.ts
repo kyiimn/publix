@@ -1,0 +1,285 @@
+import { describe, expect, it } from 'vitest';
+import type { BookData, DocumentData } from 'layout-element/react';
+import { runBookPreflight } from './book-preflight';
+
+const makeDoc = (id: string, over: Partial<DocumentData> = {}): DocumentData => ({
+  id,
+  width: 200,
+  height: 280,
+  columns: 4,
+  gap: 4,
+  paragraphStyle: {},
+  textStyle: { fontSize: 3.5, fontFamily: 'NotoSans', color: 'K100' },
+  colors: { K100: { c: 0, m: 0, y: 0, k: 255 } },
+  pages: [
+    {
+      id: `${id}-p1`,
+      width: 200,
+      height: 280,
+      columns: 4,
+      gap: 4,
+      paragraphStyle: {},
+      textStyle: {},
+      children: [],
+    },
+  ],
+  ...over,
+});
+
+const makeBook = (
+  documents: BookData['documents'],
+  extra: Partial<BookData> = {},
+): BookData => ({
+  id: 'book-1',
+  name: 'Book',
+  documents,
+  ...extra,
+});
+
+describe('runBookPreflight', () => {
+  it('reports book-missing-document for documents that fail to load', async () => {
+    const book = makeBook([
+      { id: 'd1', title: 'D1', sourceRef: 'd1' },
+      { id: 'd2', title: 'D2', sourceRef: 'd2' },
+    ]);
+    const docs = new Map<string, DocumentData>([['d1', makeDoc('d1')]]);
+    const report = await runBookPreflight(book, async (id) => docs.get(id) ?? null);
+    expect(report.issues.some((i) => i.ruleId === 'book-missing-document' && i.severity === 'error')).toBe(true);
+    expect(report.issues.find((i) => i.ruleId === 'book-missing-document')?.details?.documentId).toBe('d2');
+    expect(report.documents.find((d) => d.documentId === 'd2')?.report).toBeNull();
+
+    const okReport = await runBookPreflight(book, async () => makeDoc('x'));
+    expect(okReport.issues.some((i) => i.ruleId === 'book-missing-document')).toBe(false);
+  });
+
+  it('reports book-numbering-conflict when start-at creates duplicate formatted page numbers', async () => {
+    const book = makeBook([
+      { id: 'd1', title: 'D1', sourceRef: 'd1', numbering: { pageMode: 'start-at', startPageNumber: 1 } },
+      { id: 'd2', title: 'D2', sourceRef: 'd2', numbering: { pageMode: 'start-at', startPageNumber: 1 } },
+    ]);
+    const docs = new Map<string, DocumentData>([
+      ['d1', makeDoc('d1')],
+      ['d2', makeDoc('d2')],
+    ]);
+    const report = await runBookPreflight(book, async (id) => docs.get(id) ?? null);
+    expect(report.issues.some((i) => i.ruleId === 'book-numbering-conflict' && i.severity === 'warning')).toBe(true);
+
+    const uniqueBook = makeBook([
+      { id: 'd1', title: 'D1', sourceRef: 'd1', numbering: { pageMode: 'start-at', startPageNumber: 1 } },
+      { id: 'd2', title: 'D2', sourceRef: 'd2', numbering: { pageMode: 'start-at', startPageNumber: 2 } },
+    ]);
+    const uniqueReport = await runBookPreflight(uniqueBook, async (id) => docs.get(id) ?? null);
+    expect(uniqueReport.issues.some((i) => i.ruleId === 'book-numbering-conflict')).toBe(false);
+  });
+
+  it('reports book-cross-ref-broken-external for references to missing documents and not for valid targets', async () => {
+    const brokenDoc = makeDoc('d1', {
+      crossReferenceFormats: [{ id: 'fmt', name: '페이지', buildingBlocks: [{ type: 'pageNum' }] }],
+      crossReferences: [
+        {
+          id: 'x1',
+          destinationType: 'paragraph',
+          targetDocumentId: 'missing-doc',
+          targetStoryId: 's2',
+          targetParagraphIndex: 0,
+          formatId: 'fmt',
+          lastResolvedText: 'old',
+        },
+      ],
+    });
+    const book = makeBook([
+      { id: 'd1', title: 'D1', sourceRef: 'd1' },
+      { id: 'd2', title: 'D2', sourceRef: 'd2' },
+    ]);
+    const docs = new Map<string, DocumentData>([
+      ['d1', brokenDoc],
+      ['d2', makeDoc('d2')],
+    ]);
+    const report = await runBookPreflight(book, async (id) => docs.get(id) ?? null);
+    expect(report.issues.some((i) => i.ruleId === 'book-cross-ref-broken-external' && i.severity === 'error')).toBe(true);
+
+    const validTargetDoc = {
+      ...makeDoc('d2'),
+      stories: [
+        { id: 's2', role: 'body' as const, textFrameIds: ['tf2'], content: '타깃', paragraphs: [{}] },
+      ],
+      pages: [
+        {
+          id: 'd2-p1',
+          width: 200,
+          height: 280,
+          columns: 4,
+          gap: 4,
+          paragraphStyle: {},
+          textStyle: {},
+          children: [
+            {
+              id: 'f2',
+              type: 'frame' as const,
+              position: 'absolute' as const,
+              left: 10,
+              top: 10,
+              width: 80,
+              height: 20,
+              children: { type: 'text-frame' as const, id: 'tf2', content: '' },
+            },
+          ],
+        },
+      ],
+    };
+    const validDoc = makeDoc('d1', {
+      crossReferenceFormats: [{ id: 'fmt', name: '페이지', buildingBlocks: [{ type: 'pageNum' }] }],
+      crossReferences: [
+        {
+          id: 'x1',
+          destinationType: 'paragraph',
+          targetDocumentId: 'd2',
+          targetStoryId: 's2',
+          targetParagraphIndex: 0,
+          formatId: 'fmt',
+          lastResolvedText: 'old',
+        },
+      ],
+    });
+    const validDocs = new Map<string, DocumentData>([
+      ['d1', validDoc],
+      ['d2', validTargetDoc],
+    ]);
+    const validReport = await runBookPreflight(book, async (id) => validDocs.get(id) ?? null);
+    expect(validReport.issues.some((i) => i.ruleId === 'book-cross-ref-broken-external')).toBe(false);
+  });
+
+  it('reports book-style-drift-warning when target styles differ from the style source', async () => {
+    const book = makeBook(
+      [
+        { id: 'd1', title: 'D1', sourceRef: 'd1' },
+        { id: 'd2', title: 'D2', sourceRef: 'd2' },
+      ],
+      { styleSourceDocumentId: 'd1' },
+    );
+    const source = makeDoc('d1', { styles: [{ name: '본문', textStyle: { fontSize: 4 } }] });
+    const drifted = makeDoc('d2', { styles: [{ name: '본문', textStyle: { fontSize: 3 } }] });
+    const docs = new Map<string, DocumentData>([
+      ['d1', source],
+      ['d2', drifted],
+    ]);
+    const report = await runBookPreflight(book, async (id) => docs.get(id) ?? null);
+    const drift = report.issues.find((i) => i.ruleId === 'book-style-drift-warning');
+    expect(drift?.severity).toBe('info');
+    expect(drift?.details?.documentId).toBe('d2');
+
+    const same = makeDoc('d2', { styles: [{ name: '본문', textStyle: { fontSize: 4 } }] });
+    const sameDocs = new Map<string, DocumentData>([
+      ['d1', source],
+      ['d2', same],
+    ]);
+    const sameReport = await runBookPreflight(book, async (id) => sameDocs.get(id) ?? null);
+    expect(sameReport.issues.some((i) => i.ruleId === 'book-style-drift-warning')).toBe(false);
+  });
+
+  it('aggregates per-document preflight counts accurately', async () => {
+    const book = makeBook([
+      { id: 'd1', title: 'D1', sourceRef: 'd1' },
+      { id: 'd2', title: 'D2', sourceRef: 'd2' },
+    ]);
+    const docs = new Map<string, DocumentData>([
+      ['d1', makeDoc('d1')],
+      ['d2', makeDoc('d2')],
+    ]);
+    const report = await runBookPreflight(book, async (id) => docs.get(id) ?? null);
+    expect(report.documents).toHaveLength(2);
+    for (const docReport of report.documents) {
+      expect(docReport.report).not.toBeNull();
+      const docCounts = docReport.report!.counts;
+      expect(docCounts.error).toBe(docReport.report!.issues.filter((i) => i.severity === 'error').length);
+      expect(docCounts.warning).toBe(docReport.report!.issues.filter((i) => i.severity === 'warning').length);
+      expect(docCounts.info).toBe(docReport.report!.issues.filter((i) => i.severity === 'info').length);
+      expect(docReport.report!.passed).toBe(docCounts.error === 0);
+    }
+    expect(report.counts.error).toBe(report.issues.filter((i) => i.severity === 'error').length);
+    expect(report.counts.warning).toBe(report.issues.filter((i) => i.severity === 'warning').length);
+    expect(report.counts.info).toBe(report.issues.filter((i) => i.severity === 'info').length);
+    expect(report.counts.passed).toBe(report.counts.error === 0);
+  });
+
+  it('reports book-spine-width (info) from print spec using @publix/dto calcSpineWidthMm', async () => {
+    const book = makeBook([
+      { id: 'd1', title: 'D1', sourceRef: 'd1' },
+      { id: 'd2', title: 'D2', sourceRef: 'd2' },
+      { id: 'd3', title: 'D3', sourceRef: 'd3' },
+    ]);
+    const docs = new Map<string, DocumentData>([
+      ['d1', makeDoc('d1')],
+      ['d2', makeDoc('d2')],
+      ['d3', makeDoc('d3')],
+    ]);
+    const report = await runBookPreflight(
+      book,
+      async (id) => docs.get(id) ?? null,
+      undefined,
+      { bindingType: 'PERFECT', paperThicknessMm: 0.1, boardThicknessMm: null },
+    );
+    const spine = report.issues.find((i) => i.ruleId === 'book-spine-width');
+    // totalPdfPages 3 → (3/2) * 0.1 = 0.15mm
+    expect(spine?.severity).toBe('info');
+    expect(spine?.details?.totalPdfPages).toBe(3);
+    expect(spine?.details?.spineWidthMm).toBeCloseTo(0.15);
+  });
+
+  it('reports book-saddle-stitch-count (warning) only for non-multiple-of-4 saddle-stitch books', async () => {
+    const book = makeBook([
+      { id: 'd1', title: 'D1', sourceRef: 'd1' },
+      { id: 'd2', title: 'D2', sourceRef: 'd2' },
+      { id: 'd3', title: 'D3', sourceRef: 'd3' },
+    ]);
+    const docs = new Map<string, DocumentData>([
+      ['d1', makeDoc('d1')],
+      ['d2', makeDoc('d2')],
+      ['d3', makeDoc('d3')],
+    ]);
+    const nonCompliant = await runBookPreflight(
+      book,
+      async (id) => docs.get(id) ?? null,
+      undefined,
+      { bindingType: 'SADDLE_STITCH', paperThicknessMm: 0.1, boardThicknessMm: null },
+    );
+    expect(nonCompliant.issues.some((i) => i.ruleId === 'book-saddle-stitch-count' && i.severity === 'warning')).toBe(true);
+
+    // paperThicknessMm가 없어도(null) 중철 4배수 위반 경고는 실행되어야 한다.
+    const withoutThickness = await runBookPreflight(
+      book,
+      async (id) => docs.get(id) ?? null,
+      undefined,
+      { bindingType: 'SADDLE_STITCH', paperThicknessMm: null, boardThicknessMm: null },
+    );
+    expect(withoutThickness.issues.some((i) => i.ruleId === 'book-saddle-stitch-count' && i.severity === 'warning')).toBe(true);
+    expect(withoutThickness.issues.some((i) => i.ruleId === 'book-spine-width')).toBe(false);
+
+    // 4페이지 북(중철 4배수 충족)이면 경고 없음
+    const fourPageDoc = makeDoc('d4', {
+      pages: ['a', 'b', 'c', 'd'].map((p) => ({
+        id: `d4-${p}`,
+        width: 200,
+        height: 280,
+        columns: 4,
+        gap: 4,
+        paragraphStyle: {},
+        textStyle: {},
+        children: [],
+      })),
+    });
+    const compliantBook = makeBook([{ id: 'd4', title: 'D4', sourceRef: 'd4' }]);
+    const compliant = await runBookPreflight(
+      compliantBook,
+      async () => fourPageDoc,
+      undefined,
+      { bindingType: 'SADDLE_STITCH', paperThicknessMm: 0.1, boardThicknessMm: null },
+    );
+    expect(compliant.issues.some((i) => i.ruleId === 'book-saddle-stitch-count')).toBe(false);
+
+    // printSpec 미지정 시 두 규칙 모두 미실행
+    const noSpec = await runBookPreflight(book, async (id) => docs.get(id) ?? null);
+    expect(noSpec.issues.some((i) => i.ruleId === 'book-spine-width')).toBe(false);
+    expect(noSpec.issues.some((i) => i.ruleId === 'book-saddle-stitch-count')).toBe(false);
+  });
+});

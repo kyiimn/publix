@@ -8,8 +8,10 @@ import {
   assertEditionMutable,
   listViewableEditionUids,
   loadEditionOwned,
+  resolveEditionRoles,
 } from "@/lib/edition-guard";
 import { assertOutputPresetOwnership } from "@/lib/scope-assertions";
+import { isAdmin } from "@/lib/request-guards";
 import { storage } from "@/lib/storage";
 import {
   DEFAULT_LIMIT,
@@ -26,6 +28,12 @@ import {
 import type { AuthUserEntity } from "@/modules/auth/auth.types";
 import { scanAssetPlacements } from "./content-scanner";
 import { calcLockExpiresAt, isLockValid } from "./lock";
+import {
+  acquireSortedAssetLocks,
+  buildMinimalDocumentData,
+  buildWritableLockWhere,
+  syncAssetPlacements,
+} from "./placement-sync";
 
 const logger = createLogger("DocumentService");
 
@@ -45,13 +53,12 @@ export const formatDocument = (doc: Document): DocumentResponse => ({
   updatedAt: doc.updatedAt.toISOString(),
 });
 
-const isAdmin = (user: AuthUserEntity): boolean =>
-  user.companyRole === "OWNER" || user.companyRole === "ADMIN";
-
-const resolveExportAction = (status: EditionStatus) => {
-  if (status === "DRAFT" || status === "IN_REVIEW") return "EXPORT_PROOF" as const;
-  if (status === "APPROVED") return "EXPORT_FINAL" as const;
-  if (status === "PUBLISHED") return "EXPORT_RERUN" as const;
+const resolveExportAction = (
+  status: EditionStatus,
+): "EXPORT_PROOF" | "EXPORT_FINAL" | "EXPORT_RERUN" => {
+  if (status === "DRAFT" || status === "IN_REVIEW") return "EXPORT_PROOF";
+  if (status === "APPROVED") return "EXPORT_FINAL";
+  if (status === "PUBLISHED") return "EXPORT_RERUN";
   throw new HttpError(409, "Archived editions cannot be exported", ErrorCode.EDITION_STATUS_CONFLICT);
 };
 
@@ -72,7 +79,17 @@ export class DocumentService {
     const { edition } = await assertEditionAction(user, dto.editionUid, "EDIT");
     assertEditionEditable(edition);
     const uid = randomUUID();
-    const storageUid = await storage.save("dtp-doc", companyUid, uid, Buffer.from("{}"), "json");
+    const initialContent = buildMinimalDocumentData(
+      edition.trimWidthMm === null ? null : Number(edition.trimWidthMm),
+      edition.trimHeightMm === null ? null : Number(edition.trimHeightMm),
+    );
+    const storageUid = await storage.save(
+      "dtp-doc",
+      companyUid,
+      uid,
+      Buffer.from(JSON.stringify(initialContent)),
+      "json",
+    );
     try {
       const doc = await prisma.document.create({
         data: {
@@ -89,12 +106,23 @@ export class DocumentService {
       logger.log("Document created", { uid });
       return formatDocument(doc);
     } catch (error) {
-      await storage.delete(storageUid);
+      await storage.delete(storageUid).catch((err: unknown) => {
+        logger.warn("Failed to clean up document file", { err, storageUid });
+      });
       return throwPrismaAsHttpError(error);
     }
   };
 
-  list = async (companyUid: string, user: AuthUserEntity, query: DocumentListQuery) => {
+  list = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    query: DocumentListQuery,
+  ): Promise<{
+    items: DocumentResponse[];
+    total: number;
+    page: number | undefined;
+    limit: number | undefined;
+  }> => {
     const { page, limit, editionUid } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
 
@@ -107,11 +135,12 @@ export class DocumentService {
       where = { companyUid, editionUid: { in: editionUids } };
     }
 
-    const rows = effectiveLimit
+    const skip = page !== undefined && effectiveLimit !== undefined ? (page - 1) * effectiveLimit : undefined;
+    const rows = effectiveLimit !== undefined && skip !== undefined
       ? await prisma.document.findMany({
           where,
           orderBy: { createdAt: "desc" },
-          skip: (page! - 1) * effectiveLimit,
+          skip,
           take: effectiveLimit,
         })
       : await prisma.document.findMany({ where, orderBy: { createdAt: "desc" } });
@@ -137,13 +166,39 @@ export class DocumentService {
   ): Promise<DocumentResponse> => {
     const doc = await this.loadDocumentOwned(companyUid, uid);
     const { edition } = await assertEditionAction(user, doc.editionUid, "EDIT");
+    assertEditionMutable(edition);
     assertEditionEditable(edition);
-    const updated = await prisma.document.update({
-      where: { uid },
-      data: {
-        ...(dto.title !== undefined && { title: dto.title }),
-        updatedUserUid: user.uid,
-      },
+    const updated = await prisma.$transaction(async (tx) => {
+      await acquireDocumentContentLock(tx, uid);
+      const currentEdition = await tx.edition.findFirst({
+        where: { uid: doc.editionUid, companyUid },
+      });
+      if (currentEdition === null) {
+        throw new HttpError(404, "Edition not found", ErrorCode.NOT_FOUND);
+      }
+      assertEditionMutable(currentEdition);
+      assertEditionEditable(currentEdition);
+      const now = new Date();
+      const result = await tx.document.updateMany({
+        where: { uid, companyUid, ...buildWritableLockWhere(user.uid, now) },
+        data: {
+          ...(dto.title !== undefined && { title: dto.title }),
+          version: { increment: 1 },
+          updatedUserUid: user.uid,
+        },
+      });
+      if (result.count === 0) {
+        const latest = await tx.document.findFirst({ where: { uid, companyUid } });
+        if (latest === null) {
+          throw new HttpError(404, "Document not found", ErrorCode.NOT_FOUND);
+        }
+        throw new HttpError(409, "Document is locked by another user", ErrorCode.DOCUMENT_LOCKED);
+      }
+      const row = await tx.document.findFirst({ where: { uid, companyUid } });
+      if (row === null) {
+        throw new HttpError(404, "Document not found", ErrorCode.NOT_FOUND);
+      }
+      return row;
     });
     return formatDocument(updated);
   };
@@ -151,9 +206,49 @@ export class DocumentService {
   delete = async (companyUid: string, user: AuthUserEntity, uid: string): Promise<void> => {
     const doc = await this.loadDocumentOwned(companyUid, uid);
     const { edition } = await assertEditionAction(user, doc.editionUid, "EDIT");
+    assertEditionMutable(edition);
     assertEditionEditable(edition);
-    await prisma.document.delete({ where: { uid } });
-    await storage.delete(doc.storageUid);
+    await prisma.$transaction(async (tx) => {
+      await acquireDocumentContentLock(tx, uid);
+      const currentEdition = await tx.edition.findFirst({
+        where: { uid: doc.editionUid, companyUid },
+      });
+      if (currentEdition === null) {
+        throw new HttpError(404, "Edition not found", ErrorCode.NOT_FOUND);
+      }
+      assertEditionMutable(currentEdition);
+      assertEditionEditable(currentEdition);
+
+      const affectedBooks = await tx.book.findMany({
+        where: { companyUid, styleSourceDocUid: uid },
+        select: { uid: true },
+      });
+      const now = new Date();
+      const deleted = await tx.document.deleteMany({
+        where: { uid, companyUid, ...buildWritableLockWhere(user.uid, now) },
+      });
+      if (deleted.count === 0) {
+        const latest = await tx.document.findFirst({ where: { uid, companyUid } });
+        if (latest === null) {
+          throw new HttpError(404, "Document not found", ErrorCode.NOT_FOUND);
+        }
+        throw new HttpError(409, "Document is locked by another user", ErrorCode.DOCUMENT_LOCKED);
+      }
+      for (const book of affectedBooks) {
+        const firstRemaining = await tx.bookDocument.findFirst({
+          where: { bookUid: book.uid },
+          orderBy: { sortOrder: "asc" },
+          select: { documentUid: true },
+        });
+        await tx.book.update({
+          where: { uid: book.uid },
+          data: { styleSourceDocUid: firstRemaining?.documentUid ?? null },
+        });
+      }
+    });
+    await storage.delete(doc.storageUid).catch((err: unknown) => {
+      logger.warn("Failed to delete document file", { err, storageUid: doc.storageUid });
+    });
     logger.log("Document deleted", { uid });
   };
 
@@ -183,8 +278,7 @@ export class DocumentService {
     dto: ContentPutRequest,
   ): Promise<{ version: number }> => {
     const doc = await this.loadDocumentOwned(companyUid, uid);
-    const edition = await loadEditionOwned(companyUid, doc.editionUid);
-    await assertEditionAction(user, doc.editionUid, "EDIT");
+    const { edition } = await assertEditionAction(user, doc.editionUid, "EDIT");
     assertEditionMutable(edition);
     assertEditionEditable(edition);
 
@@ -212,7 +306,6 @@ export class DocumentService {
     }
     const validRefs = refs.filter((ref) => existingSet.has(ref.assetUid));
     const newVersion = dto.baseVersion + 1;
-    const validFrameIds = validRefs.map((ref) => ref.frameId);
     const stagedStorageUid = await storage.save(
       "dtp-doc",
       companyUid,
@@ -223,16 +316,31 @@ export class DocumentService {
     try {
       await prisma.$transaction(async (tx) => {
         await acquireDocumentContentLock(tx, uid);
+        const currentEdition = await tx.edition.findFirst({
+          where: { uid: doc.editionUid, companyUid },
+        });
+        if (!currentEdition) {
+          throw new HttpError(404, "Edition not found", ErrorCode.NOT_FOUND);
+        }
+        assertEditionMutable(currentEdition);
+        assertEditionEditable(currentEdition);
+        let refsToSync = validRefs;
+        if (validRefs.length > 0) {
+          const assetUidsToLock = validRefs.map((ref) => ref.assetUid);
+          await acquireSortedAssetLocks(tx, assetUidsToLock);
+          const liveAssets = await tx.asset.findMany({
+            where: { companyUid, uid: { in: assetUidsToLock } },
+            select: { uid: true },
+          });
+          const liveSet = new Set(liveAssets.map((asset) => asset.uid));
+          refsToSync = validRefs.filter((ref) => liveSet.has(ref.assetUid));
+        }
         const updated = await tx.document.updateMany({
           where: {
             uid,
             companyUid,
             version: dto.baseVersion,
-            OR: [
-              { isLock: false },
-              { lockExpiresAt: { lte: now } },
-              { lockUserUid: user.uid },
-            ],
+            ...buildWritableLockWhere(user.uid, now),
           },
           data: {
             storageUid: stagedStorageUid,
@@ -254,37 +362,19 @@ export class DocumentService {
           }
           throw new HttpError(409, "Document version conflict", ErrorCode.VERSION_CONFLICT);
         }
-        for (const ref of validRefs) {
-          await tx.assetPlacement.upsert({
-            where: { documentUid_frameId: { documentUid: uid, frameId: ref.frameId } },
-            create: {
-              companyUid,
-              documentUid: uid,
-              frameId: ref.frameId,
-              assetUid: ref.assetUid,
-              placedVersionNo: ref.placedVersionNo,
-            },
-            update: {
-              assetUid: ref.assetUid,
-              placedVersionNo: ref.placedVersionNo,
-              companyUid,
-            },
-          });
-        }
-        await tx.assetPlacement.deleteMany({
-          where: {
-            documentUid: uid,
-            ...(validFrameIds.length > 0 && { frameId: { notIn: validFrameIds } }),
-          },
-        });
+        await syncAssetPlacements(tx, companyUid, uid, refsToSync);
       });
     } catch (error) {
-      await storage.delete(stagedStorageUid);
+      await storage.delete(stagedStorageUid).catch((err: unknown) => {
+        logger.warn("Failed to clean up staged document content", { err, stagedStorageUid });
+      });
       throw error;
     }
     // The new immutable content file is already referenced by the committed row.
     // Remove the previous file only after the pointer and placements commit.
-    await storage.delete(doc.storageUid);
+    await storage.delete(doc.storageUid).catch((err: unknown) => {
+      logger.warn("Failed to clean up previous document content", { err, storageUid: doc.storageUid });
+    });
 
     return { version: newVersion };
   };
@@ -305,12 +395,7 @@ export class DocumentService {
       where: {
         uid,
         companyUid,
-        OR: [
-          { isLock: false },
-          { lockExpiresAt: null },
-          { lockExpiresAt: { lte: now } },
-          { lockUserUid: user.uid },
-        ],
+        ...buildWritableLockWhere(user.uid, now),
       },
       data: { isLock: true, lockUserUid: user.uid, lockExpiresAt, updatedUserUid: user.uid },
     });
@@ -352,9 +437,14 @@ export class DocumentService {
     const previousLockUserUid = doc.lockUserUid;
     if (force) {
       await assertEditionAction(user, doc.editionUid, "FORCE_UNLOCK");
-    } else {
+    } else if (doc.lockUserUid !== user.uid) {
+      const edition = await loadEditionOwned(companyUid, doc.editionUid);
+      const roles = await resolveEditionRoles(user, edition);
+      if (roles.size === 0) {
+        throw new HttpError(403, "Role denied", ErrorCode.ROLE_DENIED);
+      }
       const now = new Date();
-      if (isLockValid(doc, now) && doc.lockUserUid !== user.uid) {
+      if (isLockValid(doc, now)) {
         throw new HttpError(409, "Document is locked by another user", ErrorCode.DOCUMENT_LOCKED);
       }
     }
@@ -362,16 +452,7 @@ export class DocumentService {
       where: {
         uid,
         companyUid,
-        ...(force
-          ? {}
-          : {
-              OR: [
-                { isLock: false },
-                { lockExpiresAt: null },
-                { lockExpiresAt: { lte: new Date() } },
-                { lockUserUid: user.uid },
-              ],
-            }),
+        ...(force ? {} : buildWritableLockWhere(user.uid, new Date())),
       },
       data: { isLock: false, lockUserUid: null, lockExpiresAt: null },
     });
@@ -395,19 +476,31 @@ export class DocumentService {
       await assertOutputPresetOwnership(companyUid, dto.outputPresetUid);
     }
     try {
-      const job = await prisma.outputJob.create({
-        data: {
-          companyUid,
-          editionUid: doc.editionUid,
-          targetType: "DOCUMENT",
-          documentUid: doc.uid,
-          outputPresetUid: dto.outputPresetUid ?? null,
-          ...(dto.options !== undefined && {
-            options: dto.options as Prisma.InputJsonValue,
-          }),
-          status: "QUEUED",
-          createdUserUid: user.uid,
-        },
+      const job = await prisma.$transaction(async (tx) => {
+        const latestEdition = await tx.edition.findFirst({
+          where: { uid: doc.editionUid, companyUid },
+        });
+        if (latestEdition === null) {
+          throw new HttpError(404, "Edition not found", ErrorCode.NOT_FOUND);
+        }
+        const latestAction = resolveExportAction(latestEdition.status);
+        if (latestAction !== action) {
+          throw new HttpError(409, "Edition status changed concurrently", ErrorCode.EDITION_STATUS_CONFLICT);
+        }
+        return tx.outputJob.create({
+          data: {
+            companyUid,
+            editionUid: doc.editionUid,
+            targetType: "DOCUMENT",
+            documentUid: doc.uid,
+            outputPresetUid: dto.outputPresetUid ?? null,
+            ...(dto.options !== undefined && {
+              options: dto.options as Prisma.InputJsonValue,
+            }),
+            status: "QUEUED",
+            createdUserUid: user.uid,
+          },
+        });
       });
       logger.log("OutputJob queued", { jobUid: job.uid, documentUid: doc.uid });
       return { jobUid: job.uid, status: "QUEUED" };

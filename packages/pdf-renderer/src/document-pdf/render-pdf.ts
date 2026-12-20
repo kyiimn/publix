@@ -72,12 +72,16 @@ export type PdfOutlineNodeSpec = {
   title: string;
   pageIndex: number;
   children?: PdfOutlineNodeSpec[];
+  /** 북 통합 PDF에서 소속 문서 ID. omit-when-undefined. */
+  documentId?: string;
 };
 
 export type PdfLinkAnnotationSpec = {
   sourcePageIndex: number;
   rectMm: { x: number; y: number; width: number; height: number };
   targetPageIndex: number;
+  /** 북 통합 PDF에서 대상 문서 ID. omit-when-undefined. */
+  targetDocumentId?: string;
 };
 
 export type RenderPdfResult = {

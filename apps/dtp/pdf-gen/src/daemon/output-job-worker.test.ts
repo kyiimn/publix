@@ -102,8 +102,11 @@ describe("output-job-worker", () => {
     expect((job?.bytes ?? 0n) > 0n).toBe(true);
     expect(job?.finishedAt).not.toBeNull();
     expect(job?.pdfStorageUid).not.toBeNull();
-    const pdfStat = await stat(storage.getPath(job!.pdfStorageUid!));
-    expect(pdfStat.size).toBe(Number(job!.bytes));
+    if (job === null || job.pdfStorageUid === null || job.bytes === null) {
+      throw new Error("Expected completed job with pdfStorageUid and bytes");
+    }
+    const pdfStat = await stat(storage.getPath(job.pdfStorageUid));
+    expect(pdfStat.size).toBe(Number(job.bytes));
   });
 
   it("fails broken content with CONTENT_INVALID and records error fields", async () => {
@@ -157,6 +160,149 @@ describe("output-job-worker", () => {
 
     const job = await prisma.outputJob.findUnique({ where: { uid: seeded.jobUid } });
     expect(job?.status).toBe("RUNNING");
+  });
+
+  it("claims and completes a valid BOOK job with PDF output and progress 100", async () => {
+    const company = await prisma.company.create({ data: { name: `Book Worker ${randomUUID()}` } });
+    companyUids.push(company.uid);
+    await prisma.companyLimit.create({
+      data: { companyUid: company.uid, maxConcurrentOutputs: 1 },
+    });
+    const title = await prisma.title.create({
+      data: { companyUid: company.uid, name: `Book Title ${randomUUID()}` },
+    });
+    const edition = await prisma.edition.create({
+      data: { companyUid: company.uid, titleUid: title.uid, name: `Book Edition ${randomUUID()}` },
+    });
+    const book = await prisma.book.create({
+      data: { companyUid: company.uid, editionUid: edition.uid, name: `Book ${randomUUID()}` },
+    });
+    for (const order of [0, 1]) {
+      const documentUid = randomUUID();
+      const storageUid = await storage.save(
+        "dtp-doc",
+        company.uid,
+        documentUid,
+        Buffer.from(JSON.stringify(documentFixture())),
+        "json",
+      );
+      await prisma.document.create({
+        data: {
+          uid: documentUid,
+          companyUid: company.uid,
+          editionUid: edition.uid,
+          title: `Book Doc ${order}`,
+          storageUid,
+        },
+      });
+      await prisma.bookDocument.create({
+        data: { bookUid: book.uid, documentUid, sortOrder: order },
+      });
+    }
+    const job = await prisma.outputJob.create({
+      data: {
+        companyUid: company.uid,
+        editionUid: edition.uid,
+        targetType: "BOOK",
+        bookUid: book.uid,
+        status: "QUEUED",
+      },
+    });
+
+    const claimedUid = await runOnce("worker-test-book");
+    expect(claimedUid).toBe(job.uid);
+
+    const done = await prisma.outputJob.findUnique({ where: { uid: job.uid } });
+    expect(done?.status).toBe("COMPLETED");
+    expect(done?.progress).toBe(100);
+    expect(done?.totalPdfPages).toBe(2);
+    expect(done?.bytes).not.toBeNull();
+    expect(done?.pdfStorageUid).not.toBeNull();
+    if (done === null || done.pdfStorageUid === null || done.bytes === null) {
+      throw new Error("Expected completed book job with pdfStorageUid and bytes");
+    }
+    const pdfStat = await stat(storage.getPath(done.pdfStorageUid));
+    expect(pdfStat.size).toBe(Number(done.bytes));
+  });
+
+  it("forwards options.outputMode ('spreads') to generateBookPdf and reports CONTENT_INVALID for corrupt BOOK JSON", async () => {
+    const company = await prisma.company.create({ data: { name: `Book Mode Worker ${randomUUID()}` } });
+    companyUids.push(company.uid);
+    await prisma.companyLimit.create({
+      data: { companyUid: company.uid, maxConcurrentOutputs: 1 },
+    });
+    const title = await prisma.title.create({
+      data: { companyUid: company.uid, name: `Book Mode Title ${randomUUID()}` },
+    });
+    const edition = await prisma.edition.create({
+      data: { companyUid: company.uid, titleUid: title.uid, name: `Book Mode Edition ${randomUUID()}` },
+    });
+    const book = await prisma.book.create({
+      data: { companyUid: company.uid, editionUid: edition.uid, name: `Book Mode ${randomUUID()}` },
+    });
+    const twoPageDoc = {
+      ...documentFixture(),
+      spreadPages: 2,
+      pages: [
+        { ...documentFixture().pages[0], id: "p1", pageNumber: 2 },
+        { ...documentFixture().pages[0], id: "p2", pageNumber: 3 },
+      ],
+    };
+    const docUid = randomUUID();
+    const docStorage = await storage.save(
+      "dtp-doc",
+      company.uid,
+      docUid,
+      Buffer.from(JSON.stringify(twoPageDoc)),
+      "json",
+    );
+    await prisma.document.create({
+      data: { uid: docUid, companyUid: company.uid, editionUid: edition.uid, title: "Spread Doc", storageUid: docStorage },
+    });
+    await prisma.bookDocument.create({
+      data: { bookUid: book.uid, documentUid: docUid, sortOrder: 0 },
+    });
+    const spreadJob = await prisma.outputJob.create({
+      data: {
+        companyUid: company.uid,
+        editionUid: edition.uid,
+        targetType: "BOOK",
+        bookUid: book.uid,
+        options: { outputMode: "spreads" },
+        status: "QUEUED",
+      },
+    });
+    expect(await runOnce("worker-test-spreads")).toBe(spreadJob.uid);
+    const spreadDone = await prisma.outputJob.findUnique({ where: { uid: spreadJob.uid } });
+    expect(spreadDone?.status).toBe("COMPLETED");
+    // Pages 2 & 3 merge into a single 2-up spread record when outputMode='spreads' is honored.
+    expect(spreadDone?.totalPdfPages).toBe(1);
+
+    // Corrupt book doc content must fail with CONTENT_INVALID, not RENDER_FAILED.
+    const badBook = await prisma.book.create({
+      data: { companyUid: company.uid, editionUid: edition.uid, name: `Bad Book ${randomUUID()}` },
+    });
+    const badDocUid = randomUUID();
+    const badStorage = await storage.save("dtp-doc", company.uid, badDocUid, Buffer.from("{bad json"), "json");
+    await prisma.document.create({
+      data: { uid: badDocUid, companyUid: company.uid, editionUid: edition.uid, title: "Bad Doc", storageUid: badStorage },
+    });
+    await prisma.bookDocument.create({
+      data: { bookUid: badBook.uid, documentUid: badDocUid, sortOrder: 0 },
+    });
+    const badJob = await prisma.outputJob.create({
+      data: {
+        companyUid: company.uid,
+        editionUid: edition.uid,
+        targetType: "BOOK",
+        bookUid: badBook.uid,
+        status: "QUEUED",
+      },
+    });
+    expect(await runOnce("worker-test-bad-book")).toBe(badJob.uid);
+    const badDone = await prisma.outputJob.findUnique({ where: { uid: badJob.uid } });
+    expect(badDone?.status).toBe("FAILED");
+    expect(badDone?.errorCode).toBe("CONTENT_INVALID");
   });
 
   it("enforces maxConcurrentOutputs across different queued jobs", async () => {

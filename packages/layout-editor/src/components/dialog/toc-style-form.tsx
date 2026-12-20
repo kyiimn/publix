@@ -37,6 +37,8 @@ export type TocStyleFormProps = {
   pageData?: DocumentData;
   showName?: boolean;
   disabledIncludeBookDocumentsReason?: string;
+  /** 북이 열려 있어 includeBookDocuments 체크박스를 활성화할지 여부 */
+  includeBookDocumentsEnabled?: boolean;
 };
 
 const SAME_AS_SOURCE_VALUE = '__same__';
@@ -126,6 +128,7 @@ export const TocStyleForm: React.FC<TocStyleFormProps> = ({
   pageData,
   showName,
   disabledIncludeBookDocumentsReason = DEFAULT_DISABLED_BOOK_DOCUMENTS_REASON,
+  includeBookDocumentsEnabled = false,
 }) => {
   const formId = React.useId();
   const paragraphStyleItems = React.useMemo(
@@ -563,25 +566,38 @@ export const TocStyleForm: React.FC<TocStyleFormProps> = ({
           />
           <Label htmlFor={`${formId}-include-hidden`} className="text-xs font-normal">숨겨진 프레임의 텍스트 포함</Label>
         </div>
-        <TooltipProvider>
-          <Tooltip>
-            <TooltipTrigger
-              render={(props) => (
-                <div {...props} className="flex items-center gap-2" title={disabledIncludeBookDocumentsReason}>
-                  <Checkbox
-                    id={`${formId}-include-book-docs`}
-                    checked={value.includeBookDocuments === true}
-                    disabled
-                  />
-                  <Label htmlFor={`${formId}-include-book-docs`} className="text-xs font-normal text-muted-foreground">
-                    북 문서 포함
-                  </Label>
-                </div>
-              )}
+        {includeBookDocumentsEnabled ? (
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id={`${formId}-include-book-docs`}
+              checked={value.includeBookDocuments === true}
+              onCheckedChange={(v) => onChange({ ...value, includeBookDocuments: v === true })}
             />
-            <TooltipContent>{disabledIncludeBookDocumentsReason}</TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
+            <Label htmlFor={`${formId}-include-book-docs`} className="text-xs font-normal">
+              북 문서 포함
+            </Label>
+          </div>
+        ) : (
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <div {...props} className="flex items-center gap-2" title={disabledIncludeBookDocumentsReason}>
+                    <Checkbox
+                      id={`${formId}-include-book-docs`}
+                      checked={value.includeBookDocuments === true}
+                      disabled
+                    />
+                    <Label htmlFor={`${formId}-include-book-docs`} className="text-xs font-normal text-muted-foreground">
+                      북 문서 포함
+                    </Label>
+                  </div>
+                )}
+              />
+              <TooltipContent>{disabledIncludeBookDocumentsReason}</TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        )}
         <div className="col-span-2 flex items-center gap-2">
           <Label htmlFor={`${formId}-numbered-paragraphs`} className="shrink-0 text-xs">번호 문단</Label>
           <Select

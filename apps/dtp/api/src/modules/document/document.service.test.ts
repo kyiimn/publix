@@ -108,7 +108,12 @@ describe("document module", () => {
     const initial = await adminAgent.get(`/documents/${docUid}/content`);
     expect(initial.status).toBe(200);
     expect(initial.body.data.version).toBe(1);
-    expect(initial.body.data.data).toEqual({});
+    expect(initial.body.data.data).toMatchObject({
+      width: 210,
+      height: 297,
+      columns: 1,
+      pages: [{ id: "page-1", width: 210, height: 297, children: [] }],
+    });
 
     const data = { pages: [{ id: "p1", children: [] }] };
     const put = await adminAgent.put(`/documents/${docUid}/content`).send({ data, baseVersion: 1 });

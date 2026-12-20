@@ -294,7 +294,7 @@ routing 또는 (b) pub/sub(Redis 도입은 별도 결정) 중 선택한다.
 
 | 도구 | 설명 |
 |---|---|
-| `layout.page.setProps` | 페이지 크기·여백·단(`columns`)·`gap`·`pageStart`·`spreadPages` |
+| `layout.page.setProps` | 페이지 크기·여백·단(`columns`)·`gap`·`pageNumber`·`spreadPages` (`pageStart`는 폐기 — 허용되나 슬롯 영향 없음) |
 | `layout.text.replace` | 프레임 id로 **재구성된 전체 컨텐츠 모델** 주입 (D-11) |
 | `layout.text.style` | 스타일 포함 전체 컨텐츠 재구성 주입 — `text.replace`와 동일 경로 |
 | `layout.text.setProps` | 프레임 내부 단 그리드(`column`, `gap`) |

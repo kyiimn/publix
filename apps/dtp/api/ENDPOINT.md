@@ -48,7 +48,7 @@ Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-a
 | Method / Path | Auth | Success | Main errors |
 |---|---|---|---|
 | `POST /auth/login` | public | `200` + cookies, `data: null` | `401 INVALID_CREDENTIALS`, `401 USER_DISABLED` |
-| `POST /auth/refresh` | public (refresh cookie or body) | `200` + cookies, `data: null` | `401 SESSION_REVOKED`, `401 TOKEN_EXPIRED`, `401 UNAUTHORIZED` |
+| `POST /auth/refresh` | public (refresh cookie or body) | `200` + cookies, `data: null` | `401 SESSION_REVOKED`, `401 INVALID_TOKEN`, `401 UNAUTHORIZED` |
 | `POST /auth/logout` | `authenticate` | `204` | `401` |
 | `GET /auth/me` | `authenticate` | `200 AuthUserResponse` | `401` |
 | `POST /auth/change-password` | `authenticate` | `204` | `401 INVALID_CREDENTIALS`, `422 VALIDATION_ERROR` |
@@ -92,6 +92,7 @@ Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-a
 | Method / Path | Permission | Success | Main errors |
 |---|---|---|---|
 | `GET /resources?titleUid=` | title `VIEWER`+ when `titleUid` present, member otherwise | `200 ResourceBundleResponse` | `403 ROLE_DENIED`, `404` |
+| `GET /resources/fonts/:uid/file` | company member (title `VIEWER`+ for title-scoped font) | `200` font binary stream (`font/ttf` or `font/otf`) | `403 ROLE_DENIED`, `404 NOT_FOUND` |
 
 ### Titles
 
@@ -160,6 +161,22 @@ Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-a
 | `POST /articles/:uid/place { editionUid, documentUid, storyId }` | title `EDITOR` | `200 { body, placedVersionNo }` | `404`, `422 VALIDATION_ERROR` |
 | `GET /articles/:uid/placements` | title `VIEWER` | `200` (`isOutdated` included) | `404` |
 | `DELETE /article-placements/:uid` | edition `EDIT` | `204` | `404` |
+
+### Books (Phase D)
+
+| Method / Path | Permission / state | Success | Main errors |
+|---|---|---|---|
+| `GET /books?editionUid=` | `VIEW` (scoped list when unscoped) | `200 BookListResponse` | `403 ROLE_DENIED`, `404` |
+| `POST /books` | `EDIT` + DRAFT | `201 BookDetailResponse` | `409 EDITION_NOT_EDITABLE`, `409 EDITION_IMMUTABLE` |
+| `GET /books/:uid` | `VIEW` | `200 BookDetailResponse` | `404`, `403` |
+| `PATCH /books/:uid` | `EDIT` + DRAFT + optimistic `version` | `200 BookDetailResponse` | `409 VERSION_CONFLICT`, `409 EDITION_IMMUTABLE`, `422` |
+| `DELETE /books/:uid` | `EDIT` + DRAFT (no QUEUED/RUNNING output jobs) | `204` | `409 ENTITY_IN_USE`, `409 EDITION_IMMUTABLE` |
+| `POST /books/:uid/documents` | `EDIT` + DRAFT | `201 BookDocumentItemResponse` | `422`, `404`, `409` |
+| `PATCH /books/:uid/documents/reorder` | `EDIT` + DRAFT (2-phase negative offset) | `200 BookDetailResponse` | `422 VALIDATION_ERROR`, `409` |
+| `PATCH /books/:uid/documents/:docUid` | `EDIT` + DRAFT | `200 BookDocumentItemResponse` | `404`, `409 DOCUMENT_LOCKED` |
+| `DELETE /books/:uid/documents/:docUid` | `EDIT` + DRAFT (auto-heals `styleSourceDocUid`) | `204` | `404`, `409` |
+| `POST /books/:uid/batch-update` | `EDIT` + DRAFT (atomic transaction) | `200 BookBatchUpdateResponse` | `404`, `409 BOOK_BATCH_CONFLICT` (`conflicts: string[]`), `422` |
+| `POST /books/:uid/export-pdf` | `OUTPUT` + APPROVED/PUBLISHED | `202 { jobUid, status: "QUEUED" }` | `409 EDITION_STATUS_CONFLICT`, `403` |
 
 ### Output jobs
 

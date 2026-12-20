@@ -1,5 +1,6 @@
+import { parseAssetImageUrl } from "@publix/dtp-storage";
 import { describe, expect, it } from "vitest";
-import { parseAssetImageUrl, scanAssetPlacements } from "./content-scanner";
+import { scanAssetPlacements } from "./content-scanner";
 
 const imageFrame = (frameId: string, url: string): Record<string, unknown> => ({
   type: "frame",

@@ -370,7 +370,7 @@ describe('DocumentSpecDialog', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it('펼침을 단면(1) → 2면(2)으로 동적 전환 시 라벨 즉시 전환, 시작 면 노출, paddingLeft/Right 1:1 보존을 검증한다', () => {
+  it('펼침을 단면(1) → 2면(2)으로 동적 전환 시 라벨 즉시 전환, paddingLeft/Right 1:1 보존을 검증한다(시작 면 선택기 없음 — 번호로 표현)', () => {
     const origPointerEvent = window.PointerEvent;
     if (!window.PointerEvent) {
       (window as unknown as { PointerEvent: typeof MouseEvent }).PointerEvent = window.MouseEvent;
@@ -385,7 +385,6 @@ describe('DocumentSpecDialog', () => {
               onOpenChange={vi.fn()}
               defaults={{ ...baseDefaults, paddingLeft: 24, paddingRight: 12, bleedLeft: 0, bleedRight: 3, columns: [174] }}
               spreadPages={1}
-              pageStart="right"
               outputMode="pages"
               onSubmit={onSubmit}
             />
@@ -411,7 +410,8 @@ describe('DocumentSpecDialog', () => {
       expect(screen.getByLabelText('바깥쪽 여백')).toBeTruthy();
       expect(screen.getByLabelText('안쪽 도련')).toBeTruthy();
       expect(screen.getByLabelText('바깥쪽 도련')).toBeTruthy();
-      expect(screen.getByLabelText('시작 면')).toBeTruthy();
+      // 시작 면 선택기는 인디자인 대조로 제거됐다(좌/우=페이지 번호 홀짝).
+      expect(screen.queryByLabelText('시작 면')).toBeNull();
       expect(screen.getByTestId('page-dialog-helper-note').textContent).toContain(
         '안쪽/바깥쪽 여백·도련은 오른면(1면) 기준으로 미리보기되며',
       );
@@ -420,7 +420,6 @@ describe('DocumentSpecDialog', () => {
       expect(onSubmit).toHaveBeenCalledWith(
         expect.objectContaining({
           spreadPages: 2,
-          pageStart: 'right',
           paddingLeft: 24,
           paddingRight: 12,
           bleedLeft: 0,
@@ -540,7 +539,6 @@ describe('인디자인 대칭 여백·도련 (PageSpecDialog & PageAddDialog)', 
             masters={[facingMaster]}
             defaultMasterId="m-facing"
             spreadPages={2}
-            pageStart="right"
             existingPages={[existingPage1]}
             activePageId="p1"
             onSubmit={onSubmitLeft}
@@ -570,7 +568,6 @@ describe('인디자인 대칭 여백·도련 (PageSpecDialog & PageAddDialog)', 
             masters={[facingMaster]}
             defaultMasterId="m-facing"
             spreadPages={2}
-            pageStart="right"
             existingPages={[existingPage1, existingPage2]}
             activePageId="p2"
             onSubmit={onSubmitRight}
@@ -653,7 +650,6 @@ describe('인디자인 대칭 여백·도련 (PageSpecDialog & PageAddDialog)', 
             masters={[facingMaster]}
             defaultMasterId="m-facing-dyn"
             spreadPages={2}
-            pageStart="right"
             existingPages={[existingPage1]}
             activePageId="p1"
             onSubmit={onSubmit}
@@ -713,7 +709,6 @@ describe('인디자인 대칭 여백·도련 (PageSpecDialog & PageAddDialog)', 
             }}
             masters={[]}
             spreadPages={2}
-            pageStart="right"
             existingPages={[existingPage1]}
             activePageId="p1"
             onSubmit={onSubmit}
@@ -774,7 +769,6 @@ describe('인디자인 대칭 여백·도련 (PageSpecDialog & PageAddDialog)', 
             onOpenChange={vi.fn()}
             defaults={{ ...baseDefaults, width: 100, paddingLeft: 60, paddingRight: 50 }}
             spreadPages={2}
-            pageStart="right"
             outputMode="spreads"
             onSubmit={vi.fn()}
           />
@@ -850,7 +844,6 @@ describe('인디자인 대칭 여백·도련 (PageSpecDialog & PageAddDialog)', 
             masters={[facingMaster]}
             defaultMasterId="m-reopen"
             spreadPages={2}
-            pageStart="right"
             existingPages={[existingPage1]}
             activePageId="p1"
             onSubmit={onSubmit}
@@ -871,7 +864,6 @@ describe('인디자인 대칭 여백·도련 (PageSpecDialog & PageAddDialog)', 
             masters={[facingMaster]}
             defaultMasterId="m-reopen"
             spreadPages={2}
-            pageStart="right"
             existingPages={[existingPage1]}
             activePageId="p1"
             onSubmit={onSubmit}
@@ -890,7 +882,6 @@ describe('인디자인 대칭 여백·도련 (PageSpecDialog & PageAddDialog)', 
             masters={[facingMaster]}
             defaultMasterId="m-reopen"
             spreadPages={2}
-            pageStart="right"
             existingPages={[existingPage1]}
             activePageId="p1"
             onSubmit={onSubmit}

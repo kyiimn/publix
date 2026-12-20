@@ -1,6 +1,6 @@
 export { prisma } from "./lib/client.js";
 export { isPrismaError } from "./lib/prisma-errors.js";
-export { acquireDocumentContentLock } from "./lib/document-content-lock.js";
+export { acquireAdvisoryLock, acquireDocumentContentLock } from "./lib/document-content-lock.js";
 export {
   applyColorOverride,
   applyFontPolicy,

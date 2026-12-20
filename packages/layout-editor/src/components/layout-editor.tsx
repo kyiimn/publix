@@ -91,6 +91,7 @@ import {
   overrideAllMasterFramesOnPage,
   overrideMasterFrameOnPage,
   reapplyMasterPreservingContent,
+  processBookDocuments,
   removeMasterLocalOverrides,
   resolveMasterSpecTargetContext,
   resolvePageSlotPos,
@@ -113,6 +114,7 @@ import {
   type LayoutImageElement,
   type LayoutPageElement,
   type LayoutTextFrameElement,
+  type ListCounterState,
   type MasterPageData,
   type OversetTextReport,
   type ParagraphStyle,
@@ -121,6 +123,10 @@ import {
 } from 'layout-element/react';
 import { DataMergePanel, EditorSidebar, PlaceGunPanel, type EditorSidebarHandle, type PagePaneProps, type PreflightHostProps } from './pane';
 import { DataMergeProvider, DataMergeOptionsDialog, MergeDialog, OversetReportDialog } from './data-merge';
+import { BookProvider, type BookHostAdapter } from '../contexts';
+import { loadBookDocsMap, saveBookChangedDocs } from '../lib/book-io';
+import { computeBookRuntimeContext } from '../hooks/use-book-runtime-context';
+import { useBookDocumentPageCounts } from '../hooks/use-book-document-page-counts';
 import type { DataMergeSource } from '../lib/data-merge';
 import type { PreflightIssue } from '../lib/preflight';
 import { ZoomBar, type ZoomMode } from './toolbar/zoom-bar';
@@ -356,6 +362,21 @@ export type LayoutEditorHandle = {
    * editorRef.current?.replaceDocument(merged);
    */
   replaceDocument: (data: DocumentData) => void;
+
+  /**
+   * 북 전체 장문(목차·색인·상호참조) 갱신을 수행한다.
+   *
+   * 비활성 문서는 `BookHostAdapter`로 로드해 갱신 후 저장하고, 활성 문서는 현재 편집
+   * 데이터를 기준으로 갱신해 `replaceDocument`로 편집기에 반영한다(1 Undo 스냅샷).
+   * 호스트 저장 핸들러에서 `autoUpdatePageAndSectionNumbers !== false`일 때 호출한다.
+   *
+   * @returns 갱신된 문서 수
+   * @throws 없음 — 문서 로드 실패(누락)는 건너뛴다
+   *
+   * @example
+   * await editorRef.current?.refreshBookDocuments();
+   */
+  refreshBookDocuments: () => Promise<number>;
 };
 
 type LayoutEditorProps = {
@@ -447,6 +468,11 @@ type LayoutEditorProps = {
   webMcpExtraTools?:
     | readonly WebMcpToolDefinition[]
     | ((executor: LayoutAgentExecutor) => readonly WebMcpToolDefinition[]);
+  /**
+   * 북 호스트 어댑터. 전달 시 북 패널·런타임 번호 컨텍스트가 활성화된다.
+   * 미전달 시 기존 단일 문서 동작과 100% 동일하다.
+   */
+  bookAdapter?: BookHostAdapter;
 };
 
 /**
@@ -543,6 +569,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   defaultSidebarTab,
   webMcpEnabled,
   webMcpExtraTools,
+  bookAdapter,
 }, ref): React.ReactElement => {
   const isViewer = role === 'viewer';
   const resolvedFeatures = React.useMemo(() => resolveFeatures(features), [features]);
@@ -668,7 +695,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const [documentSpecDefaults, setDocumentSpecDefaults] = React.useState<PageAddDefaults | null>(null);
   /** 문서 규격 다이얼로그의 펼침면·출력 모드 초기값 (열릴 때 flush하여 채운다). */
   const [documentSpecSpreadPages, setDocumentSpecSpreadPages] = React.useState(1);
-  const [documentSpecPageStart, setDocumentSpecPageStart] = React.useState<'left' | 'right'>('right');
   const [documentSpecOutputMode, setDocumentSpecOutputMode] = React.useState<'pages' | 'spreads'>('pages');
   /** 단일 페이지 번호 수정 대상 (id·현재 번호·최소 허용 번호). */
   const [pageNumberTarget, setPageNumberTarget] = React.useState<PageNumberSingleTarget | null>(null);
@@ -1611,17 +1637,17 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     if (dragSpanPageIds.length > 0) return dragSpanPageIds;
     if (effectiveActivePageId === null) return [];
     if (editingContext.kind === 'master') {
+      // 마스터 슬롯은 위치 객체 — positional(슬롯 인덱스=위치)로 그룹화한다.
       return collectCrossPageSpanGroupForPage(
         activeMasterSlots,
         Math.max(1, activeMasterSlots.length),
-        'left',
         effectiveActivePageId,
+        'positional',
       );
     }
     return collectCrossPageSpanGroupForPage(
       pageData.pages ?? [],
       pageData.spreadPages ?? 1,
-      pageData.pageStart ?? 'right',
       effectiveActivePageId,
     );
   }, [
@@ -1629,7 +1655,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     dragSpanPageIds,
     editingContext.kind,
     effectiveActivePageId,
-    pageData.pageStart,
     pageData.pages,
     pageData.spreadPages,
   ]);
@@ -2033,6 +2058,37 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     setResourcesVersion((v) => v + 1);
   }, [initialPageData, flushPendingMutations, prepareHostDocument, commitDocument, recomputeAllStyles]);
 
+  /**
+   * 북 전체 장문(목차·색인·상호참조) 갱신을 실행한다 (`LayoutEditorHandle.refreshBookDocuments`).
+   *
+   * 활성 문서는 `documentDataRef`의 라이브 데이터를 사용하고, 비활성 문서는 어댑터로
+   * 로드한다. 변경된 활성 문서는 `replaceDocument`로 반영하고 나머지는 어댑터로 저장한다.
+   */
+  const handleRefreshBookDocuments = React.useCallback(async (): Promise<number> => {
+    const adapter = resolvedFeatures.book ? bookAdapter : undefined;
+    const book = adapter?.book ?? null;
+    if (book === null || adapter === undefined) return 0;
+    const activeDocumentId = adapter.activeDocumentId;
+    const bookIoCtx = {
+      adapter,
+      activeDocumentId,
+      getActiveDocumentData: (): DocumentData | undefined => documentDataRef.current,
+      applyActiveDocument: replaceDocument,
+    };
+    const { docsById } = await loadBookDocsMap(book, bookIoCtx);
+    const result = processBookDocuments({ book, docsById });
+    const { savedIds } = await saveBookChangedDocs(
+      result.changedDocumentIds,
+      result.documents,
+      bookIoCtx,
+    );
+    if (savedIds.length > 0) {
+      setBookRevision((r) => r + 1);
+      setNumberingRevision((r) => r + 1);
+    }
+    return savedIds.length;
+  }, [resolvedFeatures.book, bookAdapter, replaceDocument]);
+
   const cancelScheduledDataSync = React.useCallback((): void => {
     if (pendingSyncRafRef.current !== null) {
       cancelAnimationFrame(pendingSyncRafRef.current);
@@ -2189,7 +2245,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       setResourcesVersion((v) => v + 1);
     },
     replaceDocument,
-  }), [readMergedDocumentData, syncDocumentStateRefs, role, zoomMode, customZoom, sidebarOpen, panelStates, snapEnabled, absoluteInsertDefault, showPlaceholderBorders, showThreadConnectors, showRulers, selectedLayoutsRef, pageFocusMode, activePageId, activePageNumber, recomputeAllStyles, replaceDocument, stripForcedLocksFromDocument]);
+    refreshBookDocuments: handleRefreshBookDocuments,
+  }), [readMergedDocumentData, syncDocumentStateRefs, role, zoomMode, customZoom, sidebarOpen, panelStates, snapEnabled, absoluteInsertDefault, showPlaceholderBorders, showThreadConnectors, showRulers, selectedLayoutsRef, pageFocusMode, activePageId, activePageNumber, recomputeAllStyles, replaceDocument, handleRefreshBookDocuments, stripForcedLocksFromDocument]);
 
   // ── Popover/툴바 change 핸들러 ─────────────────────────────────
   const {
@@ -3140,6 +3197,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     if (!element) return;
     const currentDoc = readMergedDocumentData(element);
     if (!buildMasterEditViewData(currentDoc, masterId)) return;
+    setPageAddOpen(false);
     editingContextRef.current = { kind: 'master', masterId };
     setEditingContext({ kind: 'master', masterId });
     writeDocumentToElement(element, currentDoc);
@@ -3398,7 +3456,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     const involved = collectCrossPageInvolvedPageIds(
       pages.map((page) => ({ id: page.id ?? '', ...(page.pageNumber !== undefined && { pageNumber: page.pageNumber }), children: page.children })),
       current.spreadPages ?? 1,
-      current.pageStart ?? 'right',
     );
     const pageNumbers = toPageListItems(pages)
       .filter((item) => idsSet.has(item.id))
@@ -3487,7 +3544,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     const involved = collectCrossPageInvolvedPageIds(
       pages.map((page) => ({ id: page.id ?? '', ...(page.pageNumber !== undefined && { pageNumber: page.pageNumber }), children: page.children })),
       current.spreadPages ?? 1,
-      current.pageStart ?? 'right',
     );
     if (involved.has(draggedPageId)) {
       setPendingReorder({ orderedIds, draggedPageId });
@@ -3647,7 +3703,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     const current = element ? readMergedDocumentData(element) : pageData;
     setDocumentSpecDefaults(buildPageAddDefaults(current));
     setDocumentSpecSpreadPages(current.spreadPages ?? 1);
-    setDocumentSpecPageStart(current.pageStart ?? 'right');
     setDocumentSpecOutputMode(current.outputMode ?? 'pages');
     setDocumentSpecOpen(true);
   }, [readMergedDocumentData, pageData]);
@@ -3671,7 +3726,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       columns: spec.columns,
       gap: spec.gap,
       spreadPages: spec.spreadPages,
-      pageStart: spec.pageStart,
       outputMode: spec.outputMode,
       ...(spec.styleName !== undefined && { styleName: spec.styleName }),
       paragraphStyle: spec.paragraphStyle,
@@ -3839,8 +3893,90 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     };
   }, [selectionKey, selectedLayouts, threadRevision]);
 
+  const [bookRevision, setBookRevision] = React.useState(0);
+  const [numberingRevision, setNumberingRevision] = React.useState(0);
+  const bookListSeedsCacheRef = React.useRef<Map<string, ReadonlyMap<string, ListCounterState>>>(new Map());
+  const effectiveBookAdapter = resolvedFeatures.book ? bookAdapter : undefined;
+  const activeBookDocumentId = effectiveBookAdapter?.activeDocumentId ?? null;
+  const bookAutoUpdateNumbers =
+    effectiveBookAdapter?.book?.numberingOptions?.autoUpdatePageAndSectionNumbers !== false;
+  const bookDocumentCounts = useBookDocumentPageCounts(
+    effectiveBookAdapter?.book ?? null,
+    effectiveBookAdapter?.loadDocument,
+    {
+      activeDocumentId: activeBookDocumentId,
+      activePageData: pageData,
+      useLiveActive: bookAutoUpdateNumbers,
+      revision: bookAutoUpdateNumbers ? bookRevision : numberingRevision,
+    },
+  );
+  React.useEffect(() => {
+    if (activeBookDocumentId === null) return;
+    const engine = layoutPageRef.current?.engine;
+    if (!engine) return;
+    const states = engine.getFinalNamedListStates();
+    if (states.size > 0) {
+      bookListSeedsCacheRef.current.set(activeBookDocumentId, states);
+    } else {
+      bookListSeedsCacheRef.current.delete(activeBookDocumentId);
+    }
+  }, [activeBookDocumentId, pageData]);
+  const bookInitialListSeeds = React.useMemo(
+    (): ReadonlyMap<string, ListCounterState> | undefined => {
+      const book = effectiveBookAdapter?.book ?? null;
+      if (book === null || activeBookDocumentId === null) return undefined;
+      const merged = new Map<string, ListCounterState>();
+      for (const entry of book.documents) {
+        if (entry.id === activeBookDocumentId) break;
+        const cached = bookListSeedsCacheRef.current.get(entry.id);
+        if (cached === undefined) continue;
+        for (const [name, state] of cached) {
+          merged.set(name, {
+            counters: [...state.counters],
+            levelTypes: [...state.levelTypes],
+            prevLevel: state.prevLevel,
+          });
+        }
+      }
+      return merged.size > 0 ? merged : undefined;
+    },
+    [effectiveBookAdapter?.book, activeBookDocumentId, bookRevision],
+  );
+  const handleBookChange = React.useCallback((): void => {
+    setBookRevision((r) => r + 1);
+  }, []);
+  const handleNumberingChange = React.useCallback((): void => {
+    setNumberingRevision((r) => r + 1);
+  }, []);
+  const getActiveBookDocumentData = React.useCallback(
+    (): DocumentData | undefined => documentDataRef.current,
+    [],
+  );
+  const bookRuntimeContext = React.useMemo(
+    () =>
+      computeBookRuntimeContext(
+        effectiveBookAdapter?.book ?? null,
+        activeBookDocumentId,
+        pageData,
+        {
+          pageCounts: bookDocumentCounts.pageCounts,
+          ...(bookInitialListSeeds !== undefined && { initialNamedListSeeds: bookInitialListSeeds }),
+        },
+      ),
+    [effectiveBookAdapter?.book, activeBookDocumentId, pageData, bookDocumentCounts.pageCounts, bookInitialListSeeds],
+  );
+
   return (
     <FeaturesProvider features={resolvedFeatures}>
+      <BookProvider
+        adapter={effectiveBookAdapter}
+        onBookChange={handleBookChange}
+        onNumberingChange={handleNumberingChange}
+        pageCounts={bookDocumentCounts.pageCounts}
+        missingDocumentIds={bookDocumentCounts.missingDocumentIds}
+        getActiveDocumentData={getActiveBookDocumentData}
+        applyActiveDocument={replaceDocument}
+      >
       <DocumentResourcesProvider value={documentResourcesValue}>
         <PanelsStateProvider panelStates={panelStates} onPanelStateChange={handlePanelStateChange}>
         <EditManagerProvider editManager={editManagerForProvider}>
@@ -4142,7 +4278,10 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                         }}
                       >
                         <LayoutProvider>
-                          <LayoutDocument ref={handleLayoutDocumentRef} />
+                          <LayoutDocument
+                            ref={handleLayoutDocumentRef}
+                            {...(bookRuntimeContext !== undefined && { bookContext: bookRuntimeContext })}
+                          />
                         </LayoutProvider>
                       </div>
                     </div>
@@ -4220,7 +4359,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                   pagePane={{
                     pages: focusPages,
                     spreadPages: pageData.spreadPages ?? 1,
-                    pageStart: pageData.pageStart ?? 'right',
                     ghostAspect: pageData.width > 0 ? pageData.height / pageData.width : 1,
                     activePageId,
                     selectedPageIds,
@@ -4389,7 +4527,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 masters={pageData.masters ?? []}
                 {...(pageData.defaultMasterId !== undefined && { defaultMasterId: pageData.defaultMasterId })}
                 spreadPages={pageData.spreadPages ?? 1}
-                pageStart={pageData.pageStart ?? 'right'}
                 existingPages={pageData.pages ?? []}
                 activePageId={activePageId}
                 onSubmit={handleAddPage}
@@ -4402,7 +4539,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 onOpenChange={setDocumentSpecOpen}
                 defaults={documentSpecDefaults ?? fallbackAddDefaults}
                 spreadPages={documentSpecSpreadPages}
-                pageStart={documentSpecPageStart}
                 outputMode={documentSpecOutputMode}
                 onSubmit={handleDocumentSpecConfirm}
               />
@@ -4913,6 +5049,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         </EditManagerProvider>
       </PanelsStateProvider>
       </DocumentResourcesProvider>
+      </BookProvider>
     </FeaturesProvider>
   );
 });

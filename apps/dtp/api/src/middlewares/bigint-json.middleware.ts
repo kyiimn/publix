@@ -28,7 +28,10 @@ export const bigintJsonMiddleware = (): RequestHandler => {
         return originalJson(body);
       }
       const serialized = bigintJson.stringify(body);
-      return originalJson(JSON.parse(serialized) as unknown);
+      if (!res.getHeader("Content-Type")) {
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+      }
+      return res.send(serialized);
     };
 
     if (!isJsonRequest(req) || req.body !== undefined) {

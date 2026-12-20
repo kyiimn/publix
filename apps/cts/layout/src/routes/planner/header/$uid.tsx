@@ -268,7 +268,6 @@ function HeaderFormPage(): React.ReactElement {
       };
       const data: DocumentData = {
         ...pageGeom,
-        pageStart: 'right',
         spreadPages: 1,
         pages: [{
           ...pageGeom,

@@ -318,20 +318,19 @@ describe('buildPageStripRows', () => {
     rows.map((row) => row.map((cell) => cell?.id ?? null));
 
   it('spreadPages=1이면 행마다 한 페이지씩 배치한다', () => {
-    const rows = buildPageStripRows([page('p1', 1), page('p2', 2)], 1, 'right');
+    const rows = buildPageStripRows([page('p1', 1), page('p2', 2)], 1);
     expect(cellIds(rows)).toEqual([['p1'], ['p2']]);
   });
 
-  it('spreadPages=3, pageStart=left — 첫 행이 1·2·3면으로 가득 찬다 (verso 시작)', () => {
-    const rows = buildPageStripRows([page('p1', 1), page('p2', 2), page('p3', 3)], 3, 'left');
-    expect(cellIds(rows)).toEqual([['p1', 'p2', 'p3']]);
+  it('spreadPages=3 — 1면은 첫 행 우측 끝, 2면부터 다음 행 좌측부터 채운다 (recto 시작)', () => {
+    const rows = buildPageStripRows([page('p1', 1), page('p2', 2), page('p3', 3)], 3);
+    expect(cellIds(rows)).toEqual([[null, null, 'p1'], ['p2', 'p3', null]]);
   });
 
-  it('spreadPages=3, pageStart=right — 1면은 첫 행 우측 끝, 끝행은 꼬리 ghost (recto 시작)', () => {
+  it('spreadPages=3 — 1면은 첫 행 우측 끝, 끝행은 꼬리 ghost (recto 시작)', () => {
     const rows = buildPageStripRows(
       [page('p1', 1), page('p2', 2), page('p3', 3), page('p4', 4), page('p5', 5), page('p6', 6)],
       3,
-      'right',
     );
     expect(cellIds(rows)).toEqual([
       [null, null, 'p1'],
@@ -340,23 +339,23 @@ describe('buildPageStripRows', () => {
     ]);
   });
 
-  it('spreadPages=3, pageStart=left — 건너뛴 번호(2·3면)는 ghost 슬롯로 남는다', () => {
-    const rows = buildPageStripRows([page('p1', 1), page('p4', 4), page('p5', 5)], 3, 'left');
-    expect(cellIds(rows)).toEqual([['p1', null, null], ['p4', 'p5', null]]);
+  it('spreadPages=3 — 건너뛴 번호(2·3면)는 ghost 슬롯로 남는다', () => {
+    const rows = buildPageStripRows([page('p1', 1), page('p4', 4), page('p5', 5)], 3);
+    expect(cellIds(rows)).toEqual([[null, null, 'p1'], [null, null, 'p4'], ['p5', null, null]]);
   });
 
-  it('spreadPages=2, pageStart=right — 1면은 첫 행 우측 끝에 배치한다 (recto 시작)', () => {
-    const rows = buildPageStripRows([page('p1', 1), page('p2', 2), page('p3', 3)], 2, 'right');
+  it('spreadPages=2 — 1면은 첫 행 우측 끝에 배치한다 (recto 시작)', () => {
+    const rows = buildPageStripRows([page('p1', 1), page('p2', 2), page('p3', 3)], 2);
     expect(cellIds(rows)).toEqual([[null, 'p1'], ['p2', 'p3']]);
   });
 
   it('번호 건너뛰기로 통째로 비는 행은 제외한다', () => {
-    const rows = buildPageStripRows([page('p1', 1), page('p5', 5)], 2, 'left');
-    expect(cellIds(rows)).toEqual([['p1', null], ['p5', null]]);
+    const rows = buildPageStripRows([page('p1', 1), page('p5', 5)], 2);
+    expect(cellIds(rows)).toEqual([[null, 'p1'], [null, 'p5']]);
   });
 
   it('spreadPages가 1 미만이면 1로 클램프한다', () => {
-    const rows = buildPageStripRows([page('p1', 1)], 0, 'left');
+    const rows = buildPageStripRows([page('p1', 1)], 0);
     expect(cellIds(rows)).toEqual([['p1']]);
   });
 });
@@ -404,26 +403,18 @@ describe('buildPageSpreadGroups', () => {
     height: 545,
   });
 
-  it('spreadPages=2, pageStart=right — 1면 단독 그룹 + 페어 그룹 (recto 시작)', () => {
-    const groups = buildPageSpreadGroups(
-      [page('p1', 1), page('p2', 2), page('p3', 3)],
-      2,
-      'right',
-    );
+  it('spreadPages=2 — 1면 단독 그룹 + 페어 그룹 (recto 시작)', () => {
+    const groups = buildPageSpreadGroups([page('p1', 1), page('p2', 2), page('p3', 3)], 2);
     expect(groups).toEqual([['p1'], ['p2', 'p3']]);
   });
 
   it('ghost 슬롯은 제외하고 실존 페이지 id만 남긴다 (건너뛴 번호 행)', () => {
-    const groups = buildPageSpreadGroups(
-      [page('p1', 1), page('p4', 4), page('p5', 5)],
-      3,
-      'left',
-    );
-    expect(groups).toEqual([['p1'], ['p4', 'p5']]);
+    const groups = buildPageSpreadGroups([page('p1', 1), page('p4', 4), page('p5', 5)], 3);
+    expect(groups).toEqual([['p1'], ['p4'], ['p5']]);
   });
 
   it('spreadPages=1 — 페이지별 1인 그룹 (단일 페이지 문서 no-op 대응)', () => {
-    const groups = buildPageSpreadGroups([page('p1', 1), page('p2', 2)], 1, 'right');
+    const groups = buildPageSpreadGroups([page('p1', 1), page('p2', 2)], 1);
     expect(groups).toEqual([['p1'], ['p2']]);
   });
 });

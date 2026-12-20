@@ -30,7 +30,10 @@ const formatRoleAssignment = (row: RoleAssignment): RoleAssignmentResponse => ({
 });
 
 export class RoleAssignmentService {
-  getAll = async (companyUid: string, query: RoleAssignmentListQuery) => {
+  getAll = async (
+    companyUid: string,
+    query: RoleAssignmentListQuery,
+  ): Promise<{ items: RoleAssignmentResponse[]; total: number; page: number | undefined; limit: number | undefined }> => {
     const { page, limit, userUid, deptUid, titleUid, editionUid, role, effect } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
     const where = {
@@ -46,7 +49,7 @@ export class RoleAssignmentService {
       ? await prisma.roleAssignment.findMany({
           where,
           orderBy: { createdAt: "desc" },
-          skip: (page! - 1) * effectiveLimit,
+          skip: ((page ?? 1) - 1) * effectiveLimit,
           take: effectiveLimit,
         })
       : await prisma.roleAssignment.findMany({ where, orderBy: { createdAt: "desc" } });
@@ -66,10 +69,18 @@ export class RoleAssignmentService {
     companyUid: string,
     dto: CreateRoleAssignmentRequest,
   ): Promise<RoleAssignmentResponse> => {
-    if (dto.userUid != null) await assertUserOwnership(companyUid, dto.userUid);
-    if (dto.deptUid != null) await assertDeptOwnership(companyUid, dto.deptUid);
-    if (dto.titleUid != null) await assertTitleOwnership(companyUid, dto.titleUid);
-    if (dto.editionUid != null) await assertEditionOwnership(companyUid, dto.editionUid);
+    if (dto.userUid !== undefined && dto.userUid !== null) {
+      await assertUserOwnership(companyUid, dto.userUid);
+    }
+    if (dto.deptUid !== undefined && dto.deptUid !== null) {
+      await assertDeptOwnership(companyUid, dto.deptUid);
+    }
+    if (dto.titleUid !== undefined && dto.titleUid !== null) {
+      await assertTitleOwnership(companyUid, dto.titleUid);
+    }
+    if (dto.editionUid !== undefined && dto.editionUid !== null) {
+      await assertEditionOwnership(companyUid, dto.editionUid);
+    }
 
     try {
       const row = await prisma.roleAssignment.create({
@@ -95,11 +106,39 @@ export class RoleAssignmentService {
     uid: string,
     dto: UpdateRoleAssignmentRequest,
   ): Promise<RoleAssignmentResponse> => {
-    await this.getByUid(companyUid, uid);
-    if (dto.userUid != null) await assertUserOwnership(companyUid, dto.userUid);
-    if (dto.deptUid != null) await assertDeptOwnership(companyUid, dto.deptUid);
-    if (dto.titleUid != null) await assertTitleOwnership(companyUid, dto.titleUid);
-    if (dto.editionUid != null) await assertEditionOwnership(companyUid, dto.editionUid);
+    const existing = await this.getByUid(companyUid, uid);
+    const nextUserUid = dto.userUid !== undefined ? dto.userUid : existing.userUid;
+    const nextDeptUid = dto.deptUid !== undefined ? dto.deptUid : existing.deptUid;
+    const subjectCount = (nextUserUid !== null ? 1 : 0) + (nextDeptUid !== null ? 1 : 0);
+    if (subjectCount !== 1) {
+      throw new HttpError(
+        422,
+        "userUid와 deptUid 중 정확히 하나를 지정해야 합니다",
+        ErrorCode.VALIDATION_ERROR,
+      );
+    }
+    const nextTitleUid = dto.titleUid !== undefined ? dto.titleUid : existing.titleUid;
+    const nextEditionUid = dto.editionUid !== undefined ? dto.editionUid : existing.editionUid;
+    const scopeCount = (nextTitleUid !== null ? 1 : 0) + (nextEditionUid !== null ? 1 : 0);
+    if (scopeCount !== 1) {
+      throw new HttpError(
+        422,
+        "titleUid와 editionUid 중 정확히 하나를 지정해야 합니다",
+        ErrorCode.VALIDATION_ERROR,
+      );
+    }
+    if (dto.userUid !== undefined && dto.userUid !== null) {
+      await assertUserOwnership(companyUid, dto.userUid);
+    }
+    if (dto.deptUid !== undefined && dto.deptUid !== null) {
+      await assertDeptOwnership(companyUid, dto.deptUid);
+    }
+    if (dto.titleUid !== undefined && dto.titleUid !== null) {
+      await assertTitleOwnership(companyUid, dto.titleUid);
+    }
+    if (dto.editionUid !== undefined && dto.editionUid !== null) {
+      await assertEditionOwnership(companyUid, dto.editionUid);
+    }
 
     try {
       const row = await prisma.roleAssignment.update({

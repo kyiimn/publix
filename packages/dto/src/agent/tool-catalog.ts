@@ -390,7 +390,7 @@ export const EDITOR_TOOL_SPECS: readonly EditorToolSpec[] = [
   {
     name: "layout.page.setProps",
     description:
-      "Update page geometry/columns/gap/padding, page number, pageStart and spreadPages by page id.",
+      "Update page geometry/columns/gap/padding, page number, spreadPages, and pageStart (deprecated, ignored for slot layout) by page id.",
     kind: "op",
     op: "page.setProps",
     paramsSchema: PageSetPropsParamsSchema,

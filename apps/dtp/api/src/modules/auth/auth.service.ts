@@ -1,8 +1,8 @@
 import * as bcrypt from "bcrypt";
 import { randomUUID } from "node:crypto";
 import { SignJWT, jwtVerify } from "jose";
-import { prisma, type Prisma } from "@publix/dtp-db";
-import { createLogger, ErrorCode, HttpError } from "@publix/core";
+import { acquireAdvisoryLock, prisma, type Prisma } from "@publix/dtp-db";
+import { createLogger, ErrorCode, HttpError, readIntEnv } from "@publix/core";
 import type { LoginRequest, ChangePasswordRequest } from "@publix/dtp-dto";
 import type { AuthUserEntity, TokenPair } from "./auth.types";
 
@@ -24,9 +24,15 @@ const readJwtSecret = (name: "JWT_ACCESS_SECRET" | "JWT_REFRESH_SECRET"): Uint8A
 
 const ACCESS_SECRET = readJwtSecret("JWT_ACCESS_SECRET");
 const REFRESH_SECRET = readJwtSecret("JWT_REFRESH_SECRET");
-const ACCESS_EXPIRE_SEC = Number(process.env.JWT_ACCESS_EXPIRE ?? 3600);
-const REFRESH_EXPIRE_SEC = Number(process.env.JWT_REFRESH_EXPIRE ?? 1209600);
-const SALT_ROUNDS = Number(process.env.PASSWORD_HASH_SALT ?? 10);
+if (
+  process.env.NODE_ENV !== "test" &&
+  Buffer.from(ACCESS_SECRET).equals(Buffer.from(REFRESH_SECRET))
+) {
+  throw new Error("JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be distinct");
+}
+const ACCESS_EXPIRE_SEC = readIntEnv("JWT_ACCESS_EXPIRE", 3600);
+const REFRESH_EXPIRE_SEC = readIntEnv("JWT_REFRESH_EXPIRE", 1209600);
+const SALT_ROUNDS = readIntEnv("PASSWORD_HASH_SALT", 10);
 
 type AccessPayload = {
   sub: string;
@@ -44,19 +50,31 @@ export class AuthService {
   login = async (dto: LoginRequest): Promise<TokenPair> => {
     const user = await prisma.user.findUnique({
       where: { loginId: dto.loginId },
-      include: USER_INCLUDE,
+      select: { uid: true, password: true, isUse: true, companyUid: true, companyRole: true },
     });
     if (user === null || !(await bcrypt.compare(dto.password, user.password))) {
       throw new HttpError(401, "Invalid credentials", ErrorCode.INVALID_CREDENTIALS);
     }
     this._assertActive(user);
 
-    return this.issueTokens({
-      sub: user.uid,
-      sid: randomUUID(),
-      companyUid: user.companyUid,
-      companyRole: user.companyRole,
-    }, dto.password);
+    return prisma.$transaction(async (tx) => {
+      await acquireAdvisoryLock(tx, `dtp-auth-user:${user.uid}`);
+      const currentUser = await tx.user.findUnique({
+        where: { uid: user.uid },
+        select: { uid: true, password: true, isUse: true, companyUid: true, companyRole: true },
+      });
+      if (currentUser === null || currentUser.password !== user.password) {
+        throw new HttpError(401, "Invalid credentials", ErrorCode.INVALID_CREDENTIALS);
+      }
+      this._assertActive(currentUser);
+      await tx.userToken.deleteMany({ where: { userUid: currentUser.uid } });
+      return this.issueTokensWithinTx(tx, {
+        sub: currentUser.uid,
+        sid: randomUUID(),
+        companyUid: currentUser.companyUid,
+        companyRole: currentUser.companyRole,
+      });
+    });
   };
 
   refresh = async (token: string): Promise<TokenPair> => {
@@ -70,38 +88,14 @@ export class AuthService {
     const sessionSid = typeof payload.sid === "string" ? payload.sid : null;
 
     return prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${userUid}::text))`;
+      await acquireAdvisoryLock(tx, `dtp-auth-user:${userUid}`);
 
       const deleted = await tx.userToken.deleteMany({
         where: { refreshToken: token, expiresAt: { gt: new Date() } },
       });
 
       if (deleted.count === 0) {
-        const existing = await tx.userToken.findFirst({
-          where: { userUid, expiresAt: { gt: new Date() } },
-          select: { refreshToken: true, sessionId: true },
-          orderBy: { createdAt: "desc" },
-        });
-        if (!existing) {
-          throw new HttpError(401, "Invalid or expired refresh token", ErrorCode.TOKEN_EXPIRED);
-        }
-
-        const user = await tx.user.findUnique({
-          where: { uid: userUid },
-          include: USER_INCLUDE,
-        });
-        if (!user) {
-          throw new HttpError(401, "User not found", ErrorCode.USER_NOT_FOUND);
-        }
-        this._assertActive(user);
-
-        const accessToken = await this.signAccess({
-          sub: user.uid,
-          sid: existing.sessionId,
-          companyUid: user.companyUid,
-          companyRole: user.companyRole,
-        });
-        return { accessToken, refreshToken: existing.refreshToken };
+        throw new HttpError(401, "Session revoked", ErrorCode.SESSION_REVOKED);
       }
 
       const user = await tx.user.findUnique({
@@ -184,22 +178,30 @@ export class AuthService {
     userUid: string,
     dto: ChangePasswordRequest,
   ): Promise<{ entityType: string; entityUid: string }[]> => {
-    const user = await prisma.user.findUnique({
+    const preUser = await prisma.user.findUnique({
       where: { uid: userUid },
       select: { uid: true, password: true },
     });
-    if (!user) {
+    if (!preUser) {
       throw new HttpError(401, "User not found", ErrorCode.USER_NOT_FOUND);
     }
-
-    const valid = await bcrypt.compare(dto.currentPassword, user.password);
+    const valid = await bcrypt.compare(dto.currentPassword, preUser.password);
     if (!valid) {
       throw new HttpError(401, "Invalid credentials", ErrorCode.INVALID_CREDENTIALS);
     }
-
     const hashedPassword = await bcrypt.hash(dto.newPassword, SALT_ROUNDS);
     const releasedLocks = await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${userUid}::text))`;
+      await acquireAdvisoryLock(tx, `dtp-auth-user:${userUid}`);
+      const user = await tx.user.findUnique({
+        where: { uid: userUid },
+        select: { uid: true, password: true },
+      });
+      if (!user) {
+        throw new HttpError(401, "User not found", ErrorCode.USER_NOT_FOUND);
+      }
+      if (user.password !== preUser.password) {
+        throw new HttpError(401, "Invalid credentials", ErrorCode.INVALID_CREDENTIALS);
+      }
       await tx.user.update({
         where: { uid: userUid },
         data: { password: hashedPassword },
@@ -267,26 +269,6 @@ export class AuthService {
       data: { isLock: false, lockUserUid: null, lockExpiresAt: null },
     });
     return documents.map((doc) => ({ entityType: "Document", entityUid: doc.uid }));
-  };
-
-  private issueTokens = async (payload: AccessPayload, password: string): Promise<TokenPair> => {
-    return prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${payload.sub}::text))`;
-      const currentUser = await tx.user.findUnique({
-        where: { uid: payload.sub },
-        select: { password: true, isUse: true, companyUid: true, companyRole: true },
-      });
-      if (currentUser === null || !(await bcrypt.compare(password, currentUser.password))) {
-        throw new HttpError(401, "Invalid credentials", ErrorCode.INVALID_CREDENTIALS);
-      }
-      this._assertActive(currentUser);
-      await tx.userToken.deleteMany({ where: { userUid: payload.sub } });
-      return this.issueTokensWithinTx(tx, {
-        ...payload,
-        companyUid: currentUser.companyUid,
-        companyRole: currentUser.companyRole,
-      });
-    });
   };
 
   private issueTokensWithinTx = async (

@@ -14,7 +14,7 @@ export const formatUnit = (unit: Unit): UnitResponse => ({
 });
 
 export class UnitService {
-  getAll = async (companyUid: string) => {
+  getAll = async (companyUid: string): Promise<{ items: UnitResponse[]; total: number }> => {
     const rows = await prisma.unit.findMany({ where: { companyUid } });
     return { items: rows.map(formatUnit), total: rows.length };
   };

@@ -78,7 +78,7 @@ const buildSpreadDoc = (): DocumentData => ({
   height: 260,
   columns: 6,
   gap: 3,
-  pageStart: 'left',
+  slotMode: 'positional',
   spreadPages: 2,
   outputMode: 'spreads',
   ...PAGE_STYLE,

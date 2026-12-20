@@ -1,5 +1,4 @@
 import { stat } from "node:fs/promises";
-import { mkdir } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@publix/dtp-db";
@@ -134,13 +133,16 @@ describe("DtpPdfResourceProvider", () => {
     expect(colors["Brand"]).toEqual({ c: 10, m: 20, y: 30, k: 40 });
   });
 
-  it("resolves contract asset URLs to proxy base64 and returns null for invalid URLs", async () => {
+  it("resolves contract asset URLs to proxy base64 and returns null for invalid or cross-company URLs", async () => {
     const provider = new DtpPdfResourceProvider(companyUid);
-    await mkdir(storage.getPath("asset-proxy"), { recursive: true });
     const base64 = await provider.resolveWorkImage(`dtp-asset/${assetUid}/1`);
     expect(base64).toBe(Buffer.from("proxy-png-bytes").toString("base64"));
     await expect(provider.resolveWorkImage(`dtp-asset/${assetUid}/99`)).resolves.toBeNull();
     await expect(provider.resolveWorkImage("IMAGE/legacy")).resolves.toBeNull();
+
+    const otherCompanyProvider = new DtpPdfResourceProvider(randomUUID());
+    await expect(otherCompanyProvider.resolveWorkImage(`dtp-asset/${assetUid}/1`)).resolves.toBeNull();
+    await expect(otherCompanyProvider.resolveOriginalImage(`dtp-asset/${assetUid}/1`)).resolves.toBeNull();
   });
 
   it("resolves original images to an existing absolute path", async () => {
@@ -149,13 +151,15 @@ describe("DtpPdfResourceProvider", () => {
     expect(info).not.toBeNull();
     expect(info?.absolutePath).toBe(storage.getPath(origStorageUid));
     expect(info?.skipPathExtraction).toBe(false);
-    const fileStat = await stat(info!.absolutePath);
+    if (info === null) throw new Error("Expected resolved original image info");
+    const fileStat = await stat(info.absolutePath);
     expect(fileStat.isFile()).toBe(true);
+    const versionRow = await prisma.assetVersion.findUniqueOrThrow({
+      where: { assetUid_versionNo: { assetUid, versionNo: 1 } },
+    });
     expect(origStorageUid).toBe(
-      buildStoragePath("dtp-asset-orig", companyUid, info!.absolutePath.split("/").pop()!.replace(".png", ""), "png", {
-        createdAt: (await prisma.assetVersion.findUnique({
-          where: { assetUid_versionNo: { assetUid, versionNo: 1 } },
-        }))!.createdAt,
+      buildStoragePath("dtp-asset-orig", companyUid, versionRow.uid, "png", {
+        createdAt: versionRow.createdAt,
       }),
     );
     expect(proxyStorageUid.length).toBeGreaterThan(0);

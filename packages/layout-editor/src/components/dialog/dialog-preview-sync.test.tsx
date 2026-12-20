@@ -160,7 +160,7 @@ describe('DocumentSpecDialog 미리보기 동기화', () => {
     });
   });
 
-  it('펼침=2면·시작면=right 설정 시에도 미리보기는 spreadPages=1, pageStart=left로 고정되고 확인 시 폼 값을 제출한다', async () => {
+  it('펼침=2면 설정 시에도 미리보기는 spreadPages=1로 고정되고 확인 시 폼 값을 제출한다', async () => {
     stubResourceInit();
     const onSubmit = vi.fn();
 
@@ -172,7 +172,6 @@ describe('DocumentSpecDialog 미리보기 동기화', () => {
             onOpenChange={vi.fn()}
             defaults={baseDefaults}
             spreadPages={2}
-            pageStart="right"
             outputMode="pages"
             onSubmit={onSubmit}
           />
@@ -184,14 +183,12 @@ describe('DocumentSpecDialog 미리보기 동기화', () => {
     await waitFor(() => {
       expect(docEl.querySelectorAll('x-layout-page').length).toBe(1);
       expect(docEl.data.spreadPages).toBe(1);
-      expect(docEl.data.pageStart).toBe('left');
     });
 
     fireEvent.click(screen.getByRole('button', { name: '확인' }));
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({
         spreadPages: 2,
-        pageStart: 'right',
       }),
     );
   });

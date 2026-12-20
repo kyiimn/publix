@@ -51,7 +51,6 @@ const baseDoc = (): DocumentData => ({
   paragraphStyle: {},
   textStyle: {},
   spreadPages: 2,
-  pageStart: 'right',
   pages: [basePage('p1'), basePage('p2')],
 });
 
@@ -244,6 +243,7 @@ describe('master-edit-ops', () => {
       pageNumber: '[쪽번호]',
       pageCount: '[전체쪽수]',
       sectionName: '[섹션이름]',
+      chapterNumber: '[장번호]',
     });
 
     // 마스터 편집 캔버스에서 프레임 추가 후 병합해도 원본 doc.pages(2면)와 doc.lockups는 보존된다

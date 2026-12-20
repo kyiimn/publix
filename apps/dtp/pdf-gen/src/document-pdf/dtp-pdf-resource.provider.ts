@@ -1,32 +1,29 @@
+import { access } from "node:fs/promises";
 import { createLogger } from "@publix/core";
-import { prisma, resolveEffectiveResources } from "@publix/dtp-db";
-import { buildStoragePath } from "@publix/dtp-storage";
+import { prisma, resolveEffectiveResources, type EffectiveResources } from "@publix/dtp-db";
+import { buildStoragePath, parseAssetImageUrl } from "@publix/dtp-storage";
 import type { ColorSet, FontEntry, PdfResourceProvider, RealImageInfo } from "@publix/pdf-renderer";
 import { storage } from "../lib/storage.js";
 
 const logger = createLogger("DtpPdfResourceProvider");
 
-const ASSET_URL_PATTERN = /^dtp-asset\/([^/]+)\/(\d+)$/;
-
-const parseAssetImageUrl = (url: string): { assetUid: string; versionNo: number } | null => {
-  const match = ASSET_URL_PATTERN.exec(url);
-  if (!match) return null;
-  const assetUid = match[1];
-  const versionText = match[2];
-  if (assetUid === undefined || versionText === undefined) return null;
-  const versionNo = Number.parseInt(versionText, 10);
-  if (!Number.isFinite(versionNo)) return null;
-  return { assetUid, versionNo };
-};
-
 export class DtpPdfResourceProvider implements PdfResourceProvider {
+  private _resourcesPromise: Promise<EffectiveResources> | null = null;
+
   constructor(
     private readonly _companyUid: string,
     private readonly _titleUid: string | null = null,
   ) {}
 
+  private _getEffectiveResources = (): Promise<EffectiveResources> => {
+    if (this._resourcesPromise === null) {
+      this._resourcesPromise = resolveEffectiveResources(this._companyUid, this._titleUid);
+    }
+    return this._resourcesPromise;
+  };
+
   loadFonts = async (): Promise<FontEntry[]> => {
-    const { fonts } = await resolveEffectiveResources(this._companyUid, this._titleUid);
+    const { fonts } = await this._getEffectiveResources();
     const entries: FontEntry[] = [];
     for (const font of fonts) {
       const relativePath = buildStoragePath("dtp-font", this._companyUid, font.uid, font.extension);
@@ -41,7 +38,7 @@ export class DtpPdfResourceProvider implements PdfResourceProvider {
   };
 
   loadColors = async (): Promise<ColorSet> => {
-    const { colors } = await resolveEffectiveResources(this._companyUid, this._titleUid);
+    const { colors } = await this._getEffectiveResources();
     const colorSet: ColorSet = {};
     for (const color of colors) {
       colorSet[color.name] = { c: color.c, m: color.m, y: color.y, k: color.k };
@@ -56,7 +53,7 @@ export class DtpPdfResourceProvider implements PdfResourceProvider {
       return null;
     }
     const version = await prisma.assetVersion.findUnique({
-      where: { assetUid_versionNo: { assetUid: parsed.assetUid, versionNo: parsed.versionNo } },
+      where: { assetUid_versionNo: { assetUid: parsed.assetUid, versionNo: parsed.placedVersionNo } },
       include: { asset: { select: { companyUid: true } } },
     });
     if (!version || version.asset.companyUid !== this._companyUid) {
@@ -76,14 +73,21 @@ export class DtpPdfResourceProvider implements PdfResourceProvider {
     const parsed = parseAssetImageUrl(imageUrl);
     if (parsed === null) return null;
     const version = await prisma.assetVersion.findUnique({
-      where: { assetUid_versionNo: { assetUid: parsed.assetUid, versionNo: parsed.versionNo } },
+      where: { assetUid_versionNo: { assetUid: parsed.assetUid, versionNo: parsed.placedVersionNo } },
       include: { asset: { select: { companyUid: true } } },
     });
     if (!version || version.asset.companyUid !== this._companyUid) {
       return null;
     }
+    const absolutePath = storage.getPath(version.origStorageUid);
+    try {
+      await access(absolutePath);
+    } catch {
+      logger.warn("Original image file missing", { origStorageUid: version.origStorageUid });
+      return null;
+    }
     return {
-      absolutePath: storage.getPath(version.origStorageUid),
+      absolutePath,
       skipPathExtraction: false,
     };
   };

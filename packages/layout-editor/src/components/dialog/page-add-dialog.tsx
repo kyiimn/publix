@@ -131,8 +131,6 @@ type PageAddDialogProps = {
   defaultMasterId?: string;
   /** 문서 펼침 수 (마스터 슬롯 매칭용, 기본 1) */
   spreadPages?: number;
-  /** 문서 시작 면 (마스터 슬롯 매칭용, 기본 'right') */
-  pageStart?: 'left' | 'right';
   /** 현재 문서 페이지 목록 (착지 슬롯 계산용) */
   existingPages?: ReadonlyArray<PageData>;
   /** 현재 활성 페이지 ID (착지 슬롯 계산용) */
@@ -158,7 +156,6 @@ export const PageAddDialog = ({
   masters,
   defaultMasterId,
   spreadPages = 1,
-  pageStart = 'right',
   existingPages = [],
   activePageId = null,
   onSubmit,
@@ -192,11 +189,10 @@ export const PageAddDialog = ({
       resolveInsertedPageSlotPos({
         pages: existingPages,
         spreadPages,
-        pageStart,
         activePageId,
         ...(parsedPageNumber !== undefined && { requestedPageNumber: parsedPageNumber }),
       }),
-    [existingPages, spreadPages, pageStart, activePageId, parsedPageNumber],
+    [existingPages, spreadPages, activePageId, parsedPageNumber],
   );
 
   const applyMasterGeometry = React.useCallback((masterId: string, slotPosOverride?: number) => {
@@ -269,10 +265,9 @@ export const PageAddDialog = ({
   const initContextRef = React.useRef({
     existingPages,
     spreadPages,
-    pageStart,
     activePageId,
   });
-  initContextRef.current = { existingPages, spreadPages, pageStart, activePageId };
+  initContextRef.current = { existingPages, spreadPages, activePageId };
 
   const prevSlotPosRef = React.useRef<number>(insertedSlotInfo.slotPos);
   React.useEffect(() => {
@@ -300,7 +295,6 @@ export const PageAddDialog = ({
     const initSlot = resolveInsertedPageSlotPos({
       pages: initContextRef.current.existingPages,
       spreadPages: initContextRef.current.spreadPages,
-      pageStart: initContextRef.current.pageStart,
       activePageId: initContextRef.current.activePageId,
     });
     prevSlotPosRef.current = initSlot.slotPos;

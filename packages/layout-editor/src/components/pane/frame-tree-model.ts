@@ -701,7 +701,7 @@ export const buildFrameTreeModel = (input: BuildFrameTreeModelInput): FrameTreeM
         width: pageData.width,
         height: pageData.height,
         spread: pageData.spreadPages ?? 1,
-        pageStart: pageData.pageStart ?? 'right',
+        ...(pageData.slotMode !== undefined && { slotMode: pageData.slotMode }),
       },
       pages,
     );

@@ -27,7 +27,10 @@ export const formatColor = (color: Color): ColorResponse => ({
 });
 
 export class ColorService {
-  getAll = async (companyUid: string, query: ColorListQuery) => {
+  getAll = async (
+    companyUid: string,
+    query: ColorListQuery,
+  ): Promise<{ items: ColorResponse[]; total: number; page: number | undefined; limit: number | undefined }> => {
     const { page, limit, sortBy, sortOrder, search, isUse } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
     const where = {
@@ -39,7 +42,7 @@ export class ColorService {
       ? await prisma.color.findMany({
           where,
           orderBy: { [sortBy]: sortOrder },
-          skip: (page! - 1) * effectiveLimit,
+          skip: ((page ?? 1) - 1) * effectiveLimit,
           take: effectiveLimit,
         })
       : await prisma.color.findMany({ where, orderBy: { [sortBy]: sortOrder } });

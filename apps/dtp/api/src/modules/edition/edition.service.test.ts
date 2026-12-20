@@ -204,6 +204,25 @@ describe("edition module", () => {
     expect(response.body.code).toBe(ErrorCode.EDITION_IMMUTABLE);
   });
 
+  it("allows forking an ARCHIVED edition into a new DRAFT edition", async () => {
+    const archived = await prisma.edition.create({
+      data: {
+        companyUid,
+        titleUid,
+        name: `Archived Fork Source ${randomUUID()}`,
+        status: "ARCHIVED",
+      },
+    });
+    const response = await agent.post(`/editions/${archived.uid}/fork`).send({
+      forkReason: "REPRINT",
+      name: "아카이브 복제판",
+    });
+    expect(response.status).toBe(201);
+    expect(response.body.data.status).toBe("DRAFT");
+    expect(response.body.data.parentEditionUid).toBe(archived.uid);
+    expect(response.body.data.forkReason).toBe("REPRINT");
+  });
+
   it("forks a PUBLISHED edition preserving content, book composition, and placements while keeping the source intact", async () => {
     const sourceDocsBefore = await prisma.document.findMany({
       where: { editionUid: sourceEditionUid },

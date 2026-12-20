@@ -223,15 +223,25 @@ export const resolveEffectiveResources = async (
   titleUid?: string | null,
 ): Promise<EffectiveResources> => {
   const scopedTitleUid = titleUid ?? null;
+  let validatedTitleUid: string | null = null;
+  if (scopedTitleUid !== null) {
+    const title = await prisma.title.findFirst({
+      where: { uid: scopedTitleUid, companyUid },
+      select: { uid: true },
+    });
+    if (title !== null) {
+      validatedTitleUid = title.uid;
+    }
+  }
 
   const fontRows = await prisma.font.findMany({
     where:
-      scopedTitleUid === null
+      validatedTitleUid === null
         ? { companyUid, isUse: true, titleUid: null }
         : {
             companyUid,
             isUse: true,
-            OR: [{ titleUid: null }, { titleUid: scopedTitleUid }],
+            OR: [{ titleUid: null }, { titleUid: validatedTitleUid }],
           },
     orderBy: { sort: "asc" },
   });
@@ -250,15 +260,15 @@ export const resolveEffectiveResources = async (
     };
     if (row.titleUid === null) {
       companyFonts.push(font);
-    } else if (row.titleUid === scopedTitleUid) {
+    } else if (row.titleUid === validatedTitleUid) {
       titleFonts.push(font);
     }
   }
 
   let fonts: EffectiveFont[] = companyFonts;
-  if (scopedTitleUid !== null) {
+  if (validatedTitleUid !== null) {
     const policy = await prisma.titleFontPolicy.findUnique({
-      where: { titleUid: scopedTitleUid },
+      where: { titleUid: validatedTitleUid },
       include: { items: true },
     });
     if (policy !== null) {
@@ -287,9 +297,9 @@ export const resolveEffectiveResources = async (
   }));
 
   let colors: EffectiveColor[] = companyColors;
-  if (scopedTitleUid !== null) {
+  if (validatedTitleUid !== null) {
     const colorOverride = await prisma.titleColorOverride.findUnique({
-      where: { titleUid: scopedTitleUid },
+      where: { titleUid: validatedTitleUid },
       include: { items: true },
     });
     if (colorOverride !== null) {

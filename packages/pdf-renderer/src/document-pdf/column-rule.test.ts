@@ -202,7 +202,7 @@ describe('TextFrameData.columnRule — PDF rendering & cross-page span', () => {
       columns: 2,
       gap: 4,
       spreadPages: 2,
-      pageStart: 'left',
+      slotMode: 'positional',
       paragraphStyle: { lineGap: 1.2 },
       textStyle: { fontSize: 4, fontFamily: FONT_FAMILY },
       pages: [

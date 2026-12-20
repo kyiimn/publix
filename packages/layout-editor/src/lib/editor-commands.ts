@@ -3421,22 +3421,27 @@ export const applyLayoutOps = (
       }
     }
 
-    if (
-      firstFailure === null &&
-      (docPatch.pageStart !== undefined || docPatch.spreadPages !== undefined || pageNumberChanged)
-    ) {
+    const needsSpreadMarginSync = docPatch.spreadPages !== undefined || pageNumberChanged;
+    if (firstFailure === null && (docPatch.pageStart !== undefined || needsSpreadMarginSync)) {
       const current = readPageDataFlushed(deps.element);
-      const nextDoc: DocumentData = {
+      const patched: DocumentData = {
         ...current,
         ...(docPatch.pageStart !== undefined && { pageStart: docPatch.pageStart }),
         ...(docPatch.spreadPages !== undefined && { spreadPages: docPatch.spreadPages }),
       };
-      deps.element.data = syncDocumentSpreadMargins(before, nextDoc, {
-        syncDocumentToggleToPages: true,
-        ...(explicitlyEditedMarginPageIds.size > 0 && {
-          skipPageIds: explicitlyEditedMarginPageIds,
-        }),
-      });
+      if (docPatch.pageStart !== undefined) {
+        warnings.push(
+          'pageStart is deprecated and ignored for spread slot layout; use pageNumber parity instead.',
+        );
+      }
+      deps.element.data = needsSpreadMarginSync
+        ? syncDocumentSpreadMargins(before, patched, {
+            syncDocumentToggleToPages: true,
+            ...(explicitlyEditedMarginPageIds.size > 0 && {
+              skipPageIds: explicitlyEditedMarginPageIds,
+            }),
+          })
+        : patched;
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

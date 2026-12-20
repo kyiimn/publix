@@ -1,4 +1,4 @@
-import { prisma, type Prisma } from "@publix/dtp-db";
+import { acquireAdvisoryLock, prisma, type Prisma } from "@publix/dtp-db";
 import { ErrorCode, HttpError } from "@publix/core";
 
 type QuotaDb = Pick<typeof prisma, "companyLimit">;
@@ -44,7 +44,7 @@ export const acquireCompanyQuotaLock = async (
   tx: Prisma.TransactionClient,
   companyUid: string,
 ): Promise<void> => {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(('x' || substr(md5(${companyUid}), 1, 16))::bit(64)::bigint)`;
+  await acquireAdvisoryLock(tx, `dtp-company-quota:${companyUid}`);
 };
 
 export const withCompanyQuotaLock = async <T>(

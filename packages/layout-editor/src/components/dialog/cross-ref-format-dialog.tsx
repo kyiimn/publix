@@ -38,6 +38,7 @@ const BLOCK_TYPES: readonly { value: BlockType; label: string }[] = [
   { value: 'paraNum', label: '단락 번호' },
   { value: 'pageNum', label: '페이지 번호' },
   { value: 'sectionName', label: '섹션 이름' },
+  { value: 'chapterNum', label: '챕터 번호' },
   { value: 'partialPara', label: '부분 단락(구분자)' },
 ];
 

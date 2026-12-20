@@ -3,6 +3,8 @@ import { createLogger, ErrorCode, HttpError } from "@publix/core";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import {
   assertEditionAction,
+  assertEditionEditable,
+  assertEditionMutable,
   assertTitleRole,
   listViewableTitleUids,
   loadEditionOwned,
@@ -43,7 +45,11 @@ export class ArticleService {
     return article;
   };
 
-  list = async (companyUid: string, user: AuthUserEntity, query: ArticleListQuery) => {
+  list = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    query: ArticleListQuery,
+  ): Promise<{ items: ArticleResponse[]; total: number; page: number | undefined; limit: number | undefined }> => {
     const { page, limit, titleUid } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
     let where: Prisma.ArticleWhereInput = { companyUid };
@@ -60,7 +66,7 @@ export class ArticleService {
       ? await prisma.article.findMany({
           where,
           orderBy: { createdAt: "desc" },
-          skip: (page! - 1) * effectiveLimit,
+          skip: ((page ?? 1) - 1) * effectiveLimit,
           take: effectiveLimit,
         })
       : await prisma.article.findMany({ where, orderBy: { createdAt: "desc" } });
@@ -116,7 +122,7 @@ export class ArticleService {
       data: {
         ...(dto.name !== undefined && { name: dto.name }),
         ...(dto.body !== undefined && { body: dto.body }),
-        version: article.version + 1,
+        version: { increment: 1 },
         updatedUserUid: user.uid,
       },
     });
@@ -144,37 +150,51 @@ export class ArticleService {
     }
     await assertEditionAction(user, dto.editionUid, "EDIT");
     await assertDocumentOwnership(companyUid, dto.documentUid);
-    const document = await prisma.document.findUnique({
-      where: { uid: dto.documentUid },
-      select: { editionUid: true },
-    });
-    if (!document || document.editionUid !== dto.editionUid) {
-      throw new HttpError(422, "Document does not belong to this edition", ErrorCode.VALIDATION_ERROR);
-    }
 
     const placedVersionNo = article.version;
-    await prisma.articlePlacement.upsert({
-      where: { documentUid_storyId: { documentUid: dto.documentUid, storyId: dto.storyId } },
-      create: {
-        companyUid,
-        editionUid: dto.editionUid,
-        documentUid: dto.documentUid,
-        storyId: dto.storyId,
-        articleUid,
-        placedVersionNo,
-      },
-      update: {
-        companyUid,
-        editionUid: dto.editionUid,
-        articleUid,
-        placedVersionNo,
-      },
+    await prisma.$transaction(async (tx) => {
+      const currentEdition = await tx.edition.findFirst({
+        where: { uid: dto.editionUid, companyUid },
+      });
+      if (!currentEdition) {
+        throw new HttpError(404, "Edition not found", ErrorCode.NOT_FOUND);
+      }
+      assertEditionMutable(currentEdition);
+      assertEditionEditable(currentEdition);
+      const document = await tx.document.findFirst({
+        where: { uid: dto.documentUid, companyUid },
+        select: { editionUid: true },
+      });
+      if (!document || document.editionUid !== dto.editionUid) {
+        throw new HttpError(422, "Document does not belong to this edition", ErrorCode.VALIDATION_ERROR);
+      }
+      await tx.articlePlacement.upsert({
+        where: { documentUid_storyId: { documentUid: dto.documentUid, storyId: dto.storyId } },
+        create: {
+          companyUid,
+          editionUid: dto.editionUid,
+          documentUid: dto.documentUid,
+          storyId: dto.storyId,
+          articleUid,
+          placedVersionNo,
+        },
+        update: {
+          companyUid,
+          editionUid: dto.editionUid,
+          articleUid,
+          placedVersionNo,
+        },
+      });
     });
     logger.log("Article placed", { articleUid, documentUid: dto.documentUid });
     return { body: article.body, placedVersionNo };
   };
 
-  listPlacements = async (companyUid: string, user: AuthUserEntity, articleUid: string) => {
+  listPlacements = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    articleUid: string,
+  ): Promise<{ items: ArticlePlacementResponse[]; total: number }> => {
     const article = await this.loadArticleOwned(companyUid, articleUid);
     await assertTitleRole(user, article.titleUid, "VIEWER");
     const placements = await prisma.articlePlacement.findMany({ where: { companyUid, articleUid } });

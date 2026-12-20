@@ -33,7 +33,7 @@ const pageOf = (id: string, pageNumber: number, children: readonly FrameData[]):
   children: [...children],
 });
 
-/** 맞닿은 2면 스프레드 문서 (pageStart left → 1·2면이 같은 행). */
+/** 맞닿은 2면 스프레드 문서 (slotMode positional → 1·2면이 같은 행). */
 const docOf = (pages: readonly PageData[]): DocumentData => ({
   pages: [...pages],
   width: 100,
@@ -43,7 +43,7 @@ const docOf = (pages: readonly PageData[]): DocumentData => ({
   paragraphStyle: {},
   textStyle: {},
   spreadPages: 2,
-  pageStart: 'left',
+  slotMode: 'positional',
 });
 
 const spanFrame = (): FrameData => ({

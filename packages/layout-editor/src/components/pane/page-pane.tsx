@@ -28,8 +28,6 @@ export type PagePaneProps = {
   pages: PageListItem[];
   /** 스프레드 구성 페이지 수 (문서 spreadPages). */
   spreadPages: number;
-  /** 첫 페이지 시작 방향 (문서 pageStart). */
-  pageStart: 'left' | 'right';
   /** 빈 슬롯(ghost) 셀의 종횡비(h/w). 문서 기준 크기에서 계산해 전달한다. */
   ghostAspect: number;
   /** 포커스 페이지 id. */
@@ -250,8 +248,8 @@ const PageCell = ({
 /**
  * 페이지 패널 — 우측 사이드바의 문서 구조 탭.
  *
- * - 스프레드 스트립: 문서의 실제 페이지 배치(spreadPages·pageStart 기반,
- *   문서 요소 `_layoutPageOrder` 컨벤션과 동일)로 행을 구성하고 페이지
+ * - 스프레드 스트립: 문서의 실제 페이지 배치(엔진 `pageSpreadRowOf` 홀짝 슬롯 —
+ *   문서 요소 `_layoutPageOrder`와 동일)로 행을 구성하고 페이지
  *   종횡비를 미니 셀에 반영한다. 빈 슬롯은 ghost로 표시한다 (InDesign
  *   Pages panel 배치).
  * - 선택: 클릭 단일 선택, Ctrl/Cmd+클릭 토글, Shift+클릭 범위 선택.
@@ -273,7 +271,6 @@ const PageCell = ({
  * <PagePane
  *   pages={focus.pages}
  *   spreadPages={doc.spreadPages ?? 1}
- *   pageStart={doc.pageStart ?? 'right'}
  *   ghostAspect={doc.height / doc.width}
  *   activePageId={focus.activePageId}
  *   selectedPageIds={focus.selectedPageIds}
@@ -290,7 +287,6 @@ const PageCell = ({
 export const PagePane = ({
   pages,
   spreadPages,
-  pageStart,
   ghostAspect,
   activePageId,
   selectedPageIds,
@@ -329,8 +325,8 @@ export const PagePane = ({
   );
   const modeDescription = PAGE_FOCUS_MODE_OPTIONS.find((option) => option.value === mode)?.description;
   const rows = React.useMemo(
-    () => buildPageStripRows(pages, spreadPages, pageStart),
-    [pages, spreadPages, pageStart],
+    () => buildPageStripRows(pages, spreadPages),
+    [pages, spreadPages],
   );
   const rootRef = React.useRef<HTMLDivElement>(null);
 
@@ -548,7 +544,7 @@ export const PagePane = ({
       ? cellRect.top - rootRect.top
       : cellRect.bottom - rootRect.bottom;
     root.scrollBy({ top: delta, behavior: 'smooth' });
-  }, [activePageId]);
+  }, [activePageId, isMasterEditing]);
 
   const removeDisabled = selectedPageIds.length === 0 || selectedPageIds.length >= pages.length;
   const dragPreviewHeight =

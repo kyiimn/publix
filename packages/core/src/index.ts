@@ -11,3 +11,5 @@ export * from './lib/token-bucket.js';
 export * from './lib/api-client.js';
 export * from './lib/mime.js';
 export * from './lib/px-to-mm.js';
+export * from './lib/safe-relative-path.js';
+export * from './lib/plain-equal.js';

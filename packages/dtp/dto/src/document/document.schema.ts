@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { paginationSchema } from "../shared/pagination.schema.js";
 
-/** Schema for creating a document. Initial content is stored as `{}` by the server. */
+/** Schema for creating a document. Initial content is initialized with minimal DocumentData by the server. */
 export const createDocumentSchema = z.object({
   editionUid: z.string().uuid(),
   title: z.string().min(1).max(200),

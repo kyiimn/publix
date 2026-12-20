@@ -34,7 +34,8 @@ export const HOST_PANELS: readonly PanelRegistration[] = [
  * ```
  */
 export const buildEditorPanels = (role: LayoutEditorRole): PanelRegistration[] => {
-  const all = [...BUILTIN_PANELS, ...HOST_PANELS];
+  // CTS (NEWSPAPER_PROFILE) never uses the book panel; exclude it even from the raw array.
+  const all = [...BUILTIN_PANELS, ...HOST_PANELS].filter((panel) => panel.key !== 'book');
   if (role === 'ad') return all.filter((panel) => panel.key === 'page' || panel.key === 'ad');
   return all;
 };

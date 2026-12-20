@@ -7,6 +7,7 @@ import {
   resolveEditionRoles,
 } from "@/lib/edition-guard";
 import { storage } from "@/lib/storage";
+import { isAdmin } from "@/lib/request-guards";
 import {
   DEFAULT_LIMIT,
   type OutputJobListQuery,
@@ -15,9 +16,6 @@ import {
 import type { AuthUserEntity } from "@/modules/auth/auth.types";
 
 const logger = createLogger("OutputJobService");
-
-const isAdmin = (user: AuthUserEntity): boolean =>
-  user.companyRole === "OWNER" || user.companyRole === "ADMIN";
 
 export const formatOutputJob = (job: OutputJob): OutputJobResponse => ({
   uid: job.uid,
@@ -53,7 +51,11 @@ export class OutputJobService {
     return job;
   };
 
-  list = async (companyUid: string, user: AuthUserEntity, query: OutputJobListQuery) => {
+  list = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    query: OutputJobListQuery,
+  ): Promise<{ items: OutputJobResponse[]; total: number; page: number | undefined; limit: number | undefined }> => {
     const { page, limit, editionUid, status } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
 
@@ -74,7 +76,7 @@ export class OutputJobService {
       ? await prisma.outputJob.findMany({
           where,
           orderBy: { createdAt: "desc" },
-          skip: (page! - 1) * effectiveLimit,
+          skip: ((page ?? 1) - 1) * effectiveLimit,
           take: effectiveLimit,
         })
       : await prisma.outputJob.findMany({ where, orderBy: { createdAt: "desc" } });
@@ -97,7 +99,7 @@ export class OutputJobService {
     companyUid: string,
     user: AuthUserEntity,
     uid: string,
-  ): Promise<{ buffer: Buffer; filename: string }> => {
+  ): Promise<{ filePath: string; filename: string }> => {
     const job = await this.loadJobOwned(companyUid, uid);
     const edition = await loadEditionOwned(companyUid, job.editionUid);
     const roles = await resolveEditionRoles(user, edition);
@@ -107,8 +109,8 @@ export class OutputJobService {
     if (job.status !== "COMPLETED" || job.pdfStorageUid === null) {
       throw new HttpError(409, "Output job is not completed", ErrorCode.EDITION_STATUS_CONFLICT);
     }
-    const buffer = await storage.read(job.pdfStorageUid);
-    return { buffer, filename: `${job.uid}.pdf` };
+    const filePath = storage.getPath(job.pdfStorageUid);
+    return { filePath, filename: `${job.uid}.pdf` };
   };
 
   cancel = async (

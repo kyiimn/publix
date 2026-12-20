@@ -153,6 +153,16 @@ describe("asset module", () => {
 
     const asset = await prisma.asset.findUnique({ where: { uid: assetUid } });
     expect(asset?.currentVersionNo).toBe(2);
+
+    const auditLog = await prisma.log.findFirst({
+      where: { entityType: "AssetVersion", entityUid: v2!.uid, action: "UPDATE" },
+    });
+    expect(auditLog).not.toBeNull();
+    expect(auditLog?.after).toMatchObject({
+      assetUid,
+      versionNo: 2,
+      bytes: { __bigint__: String(pngBuffer2.length) },
+    });
   });
 
   it("marks v1 placements as outdated after v2 exists", async () => {

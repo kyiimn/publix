@@ -92,6 +92,33 @@ describe("LocalStorageProvider", () => {
     const copied = await readFile(storage.getPath("copied/file.bin"));
     expect(copied).toEqual(content);
   });
+
+  it("rejects path traversal and unsafe save segments", async () => {
+    const baseDir = await createTempDir();
+    const storage = new LocalStorageProvider(baseDir);
+
+    expect(() => storage.getPath("../escape.json")).toThrow(/traversal/i);
+    expect(() => storage.getPath("/etc/passwd")).toThrow(/absolute path/i);
+    expect(() => storage.getPath(".")).toThrow(/empty path/i);
+    expect(() => storage.getPath("doc/a\0b.json")).toThrow(/null byte/i);
+    expect(() => storage.getPath("doc\\escape.json")).toThrow(/backslash/i);
+    expect(() => storage.getPath("C:escape.json")).toThrow(/colon/i);
+    await expect(
+      storage.save("dtp-doc", "../c1", "doc-1", Buffer.from("{}"), "json"),
+    ).rejects.toThrow(/Unsafe storage companyUid/);
+    await expect(
+      storage.save("dtp-doc", "c1", "a/b", Buffer.from("{}"), "json"),
+    ).rejects.toThrow(/Unsafe storage uid/);
+  });
+
+  it("formats date-partitioned paths using UTC regardless of local timezone", () => {
+    const lateUtc = new Date("2026-12-31T23:30:00.000Z");
+    expect(
+      buildStoragePath("dtp-book-pdf", "c1", "u1", "pdf", {
+        createdAt: lateUtc,
+      }),
+    ).toBe("book-pdf/c1/2026/12/31/u1.pdf");
+  });
 });
 
 describe("validateExtension", () => {

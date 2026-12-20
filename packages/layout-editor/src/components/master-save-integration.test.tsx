@@ -26,7 +26,6 @@ const makeDocWithMaster = (): DocumentData => ({
   height: 300,
   columns: 4,
   gap: 10,
-  pageStart: 'left',
   spreadPages: 1,
   paragraphStyle: { lineGap: 1.25 },
   textStyle: { fontFamily: 'sans-serif', fontSize: 4 },

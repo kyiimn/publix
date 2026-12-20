@@ -138,7 +138,7 @@ describe("edition guard", () => {
       IN_REVIEW: ["VIEW", "COMMENT", "REJECT", "APPROVE", "FORCE_UNLOCK", "EXPORT_PROOF"],
       APPROVED: ["VIEW", "REJECT", "PUBLISH", "FORCE_UNLOCK", "EXPORT_FINAL"],
       PUBLISHED: ["VIEW", "ARCHIVE", "FORK", "FORCE_UNLOCK", "EXPORT_RERUN"],
-      ARCHIVED: ["VIEW", "RESTORE", "FORCE_UNLOCK"],
+      ARCHIVED: ["VIEW", "RESTORE", "FORK", "FORCE_UNLOCK"],
     };
     for (const [status, actions] of Object.entries(permittedByStatus) as Array<
       [EditionStatus, readonly EditionAction[]]
@@ -184,7 +184,7 @@ describe("edition guard", () => {
     });
   });
 
-  it("lets DENY at the same level override ALLOW", async () => {
+  it("lets higher-specificity User DENY override Dept ALLOW", async () => {
     await expect(assertEditionAction(deniedUser, editions["DRAFT"]!, "EDIT")).rejects.toMatchObject({
       status: 403,
       code: ErrorCode.ROLE_DENIED,

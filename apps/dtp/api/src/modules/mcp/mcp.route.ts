@@ -86,14 +86,16 @@ const handleMcpRequest = async (
   try {
     const agent = requireAgent(req);
     const rawId = req.body?.id;
-    const correlationKey = rawId == null ? undefined : `${agent.agentKey}:${String(rawId)}`;
+    const correlationKey =
+      rawId === null || rawId === undefined ? undefined : `${agent.agentKey}:${String(rawId)}`;
     const server = buildMcpServer(agent, dtpMcpServerConfig, buildAudit(req, agent), {
       ...(correlationKey !== undefined && { correlationKey }),
     });
 
     if (
       req.body?.method === "notifications/cancelled" &&
-      req.body?.params?.requestId != null
+      req.body?.params?.requestId !== null &&
+      req.body?.params?.requestId !== undefined
     ) {
       layoutSessionHub.cancelCorrelated(
         `${agent.agentKey}:${String(req.body.params.requestId)}`,

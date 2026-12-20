@@ -33,6 +33,9 @@ export * from "./edition/edition-workflow.js";
 export * from "./document/document.schema.js";
 export * from "./document/document.response.js";
 
+// Book
+export * from "./book/index.js";
+
 // Asset
 export * from "./asset/asset.schema.js";
 export * from "./asset/asset.response.js";

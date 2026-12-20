@@ -14,9 +14,14 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
 } from '@publix/ui';
 import type { DocumentData, IndexGenerateOptions } from 'layout-element/react';
-import { useEditManagerContext } from '../../contexts';
+import { useBookContext, useEditManagerContext } from '../../contexts';
+import { runBookScopedEdit } from '../../lib/book-io';
 import {
   NONE_STYLE_VALUE,
   getDocumentStyleItems,
@@ -50,6 +55,10 @@ export const IndexGenerateDialog: React.FC<IndexGenerateDialogProps> = ({
   pageData,
 }) => {
   const editManager = useEditManagerContext();
+  const bookCtx = useBookContext();
+  const bookOpen = bookCtx !== null;
+  const [busy, setBusy] = React.useState(false);
+  const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const prevOpts = pageData?.indexOptions;
 
   const paragraphItems = React.useMemo(
@@ -89,6 +98,9 @@ export const IndexGenerateDialog: React.FC<IndexGenerateDialogProps> = ({
   const [includeHiddenEntries, setIncludeHiddenEntries] = React.useState(
     prevOpts?.includeHiddenEntries ?? false,
   );
+  const [includeBookDocuments, setIncludeBookDocuments] = React.useState(
+    prevOpts?.includeBookDocuments ?? false,
+  );
 
   React.useEffect(() => {
     if (!open) return;
@@ -105,9 +117,10 @@ export const IndexGenerateDialog: React.FC<IndexGenerateDialogProps> = ({
     setIncludeEmptySections(latest?.includeEmptySections ?? false);
     setReplaceExisting(latest?.replaceExisting ?? true);
     setIncludeHiddenEntries(latest?.includeHiddenEntries ?? false);
+    setIncludeBookDocuments(latest?.includeBookDocuments ?? false);
   }, [open, pageData?.indexOptions]);
 
-  const handleGenerate = (): void => {
+  const handleGenerate = async (): Promise<void> => {
     const latest = pageData?.indexOptions;
     const rawLevelStyles: [string?, string?, string?, string?] = [
       toStyleName(levelStyles[0] ?? NONE),
@@ -130,6 +143,7 @@ export const IndexGenerateDialog: React.FC<IndexGenerateDialogProps> = ({
       ...(includeEmptySections && { includeEmptySections: true }),
       ...(!replaceExisting && { replaceExisting: false }),
       ...(includeHiddenEntries && { includeHiddenEntries: true }),
+      ...(includeBookDocuments && bookOpen && { includeBookDocuments: true }),
       ...(nextTitleStyle !== undefined && { titleStyleName: nextTitleStyle }),
       ...(hasLevelStyle && { levelStyleNames: rawLevelStyles }),
       ...(nextSectionStyle !== undefined && { sectionHeadingStyleName: nextSectionStyle }),
@@ -138,6 +152,52 @@ export const IndexGenerateDialog: React.FC<IndexGenerateDialogProps> = ({
       ...(nextCrossRefTopicStyle !== undefined && { crossRefTopicStyleName: nextCrossRefTopicStyle }),
     };
     const target = resolvePlacedTargetFrameId(pageData, editManager?.focusedTextFrame?.id);
+    const book = bookCtx?.book ?? null;
+    const adapter = bookCtx?.adapter ?? null;
+    const activeDocumentId = bookCtx?.activeDocumentId ?? null;
+    if (
+      nextOptions.includeBookDocuments === true &&
+      bookOpen &&
+      book !== null &&
+      adapter !== null &&
+      activeDocumentId !== null &&
+      editManager !== null &&
+      editManager !== undefined &&
+      pageData !== undefined
+    ) {
+      setBusy(true);
+      setErrorMessage(null);
+      try {
+        const { failedIds } = await runBookScopedEdit(
+          book,
+          { adapter, activeDocumentId, notifyChanged: bookCtx.notifyChanged },
+          pageData,
+          ({ docsById, onOtherDocumentsChanged }) => {
+            editManager.generateIndex(nextOptions, target, {
+              placement: 'auto',
+              bookScope: {
+                book,
+                docsById,
+                documentId: activeDocumentId,
+                onOtherDocumentsChanged,
+              },
+            });
+          },
+        );
+        if (failedIds.length > 0) {
+          setErrorMessage(
+            `현재 문서는 갱신되었으나 다른 북 문서 ${failedIds.length}건을 저장하지 못했습니다.`,
+          );
+          return;
+        }
+        onOpenChange(false);
+      } catch (error) {
+        setErrorMessage(error instanceof Error ? error.message : '색인 생성 중 오류가 발생했습니다.');
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     editManager?.generateIndex(nextOptions, target, {
       placement: target !== undefined ? 'auto' : 'place-gun',
     });
@@ -272,13 +332,45 @@ export const IndexGenerateDialog: React.FC<IndexGenerateDialogProps> = ({
               숨김 프레임 항목 포함
             </Label>
           </div>
+
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      id="idx-book-docs"
+                      checked={includeBookDocuments && bookOpen}
+                      disabled={!bookOpen}
+                      onCheckedChange={(v) => setIncludeBookDocuments(v === true)}
+                    />
+                    <Label
+                      htmlFor="idx-book-docs"
+                      className={bookOpen ? 'text-xs font-normal' : 'text-xs font-normal text-muted-foreground'}
+                    >
+                      북 문서 포함
+                    </Label>
+                  </div>
+                }
+              />
+              {!bookOpen && (
+                <TooltipContent>북이 열려 있을 때만 사용할 수 있습니다.</TooltipContent>
+              )}
+            </Tooltip>
+          </TooltipProvider>
         </div>
 
+        {errorMessage !== null && (
+          <div role="alert" className="py-1 text-xs text-destructive">
+            {errorMessage}
+          </div>
+        )}
+
         <DialogFooter>
-          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => onOpenChange(false)}>
             취소
           </Button>
-          <Button size="sm" onClick={handleGenerate}>
+          <Button size="sm" disabled={busy} onClick={() => void handleGenerate()}>
             색인 생성
           </Button>
         </DialogFooter>

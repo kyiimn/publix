@@ -58,16 +58,24 @@ describe("AuthService", () => {
     });
   });
 
-  it("rotates refresh tokens and reissues access from the active session on reuse", async () => {
+  it("rotates refresh tokens and rejects reuse of a consumed refresh token", async () => {
     const tokens = await service.login({ loginId, password: "password123" });
     const rotated = await service.refresh(tokens.refreshToken);
     expect(rotated.refreshToken).not.toBe(tokens.refreshToken);
     await expect(service.verifyAccessToken(rotated.accessToken)).resolves.toMatchObject({ uid: userUid });
 
-    // Reusing the already-consumed token returns the active session's tokens (grace fallback).
-    const grace = await service.refresh(tokens.refreshToken);
-    expect(grace.refreshToken).toBe(rotated.refreshToken);
-    await expect(service.verifyAccessToken(grace.accessToken)).resolves.toMatchObject({ uid: userUid });
+    // Reusing an already-consumed refresh token must be rejected with SESSION_REVOKED.
+    await expect(service.refresh(tokens.refreshToken)).rejects.toMatchObject({
+      status: 401,
+      code: ErrorCode.SESSION_REVOKED,
+    });
+    // Multi-hop replay (R1 after R1 -> R2 -> R3) must also fail.
+    const rotatedAgain = await service.refresh(rotated.refreshToken);
+    await expect(service.verifyAccessToken(rotatedAgain.accessToken)).resolves.toMatchObject({ uid: userUid });
+    await expect(service.refresh(tokens.refreshToken)).rejects.toMatchObject({
+      status: 401,
+      code: ErrorCode.SESSION_REVOKED,
+    });
   });
 
   it("fails access verification after logout", async () => {

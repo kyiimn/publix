@@ -1,0 +1,155 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+  fetchApi: vi.fn(),
+  bigintFetch: vi.fn(),
+}));
+
+vi.mock('@publix/core', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@publix/core')>()),
+  fetchApi: (...args: unknown[]) => mocks.fetchApi(...args),
+}));
+vi.mock('../bigint-fetch', () => ({
+  bigintFetch: (...args: unknown[]) => mocks.bigintFetch(...args),
+}));
+
+const { createApiBookAdapter, getOutputJob } = await import('./api-book-adapter');
+const { ApiError } = await import('@publix/core');
+
+const detail = {
+  uid: 'b1',
+  companyUid: 'c1',
+  editionUid: 'e1',
+  name: 'Book',
+  description: null,
+  version: 1,
+  styleSourceDocUid: 'd1',
+  numberingOptions: null,
+  syncOptions: null,
+  documents: [
+    {
+      uid: 'bd1',
+      documentUid: 'd1',
+      title: 'D1',
+      sourceRef: 'd1',
+      sortOrder: 0,
+      version: 1,
+      isLock: false,
+      lockUserUid: null,
+      lockUserName: null,
+      lockExpiresAt: null,
+    },
+    {
+      uid: 'bd2',
+      documentUid: 'd2',
+      title: 'D2',
+      sourceRef: 'd2',
+      sortOrder: 1,
+      version: 1,
+      isLock: false,
+      lockUserUid: null,
+      lockUserName: null,
+      lockExpiresAt: null,
+    },
+  ],
+  createdAt: '2026-12-19T00:00:00.000Z',
+  updatedAt: '2026-12-19T00:00:00.000Z',
+};
+
+describe('createApiBookAdapter', () => {
+  beforeEach(() => {
+    mocks.fetchApi.mockReset();
+    mocks.bigintFetch.mockReset();
+  });
+
+  it('maps loadDocument/saveDocument/saveBook/heartbeat/export endpoints', async () => {
+    mocks.fetchApi.mockImplementation(async (endpoint: string, options?: RequestInit) => {
+      const method = options?.method ?? 'GET';
+      if (endpoint === '/books/b1' && method === 'GET') return detail;
+      if (endpoint === '/documents/d1/content' && method === 'GET') {
+        return { data: { id: 'd1', pages: [] }, version: 3 };
+      }
+      if (endpoint === '/documents/d1/content' && method === 'PUT') return { version: 4 };
+      if (endpoint === '/documents/d1/lock/heartbeat') return { lockExpiresAt: '2026-12-19T01:05:00.000Z' };
+      if (endpoint === '/books/b1/export-pdf' && method === 'POST') {
+        return { jobUid: 'job-1', status: 'QUEUED' };
+      }
+      if (endpoint === '/books/b1' && method === 'PATCH') {
+        const body = JSON.parse((options?.body as string | undefined) ?? '{}') as Record<string, unknown>;
+        return {
+          ...detail,
+          ...(body.styleSourceDocUid !== undefined && { styleSourceDocUid: body.styleSourceDocUid }),
+          version: 2,
+        };
+      }
+      return undefined;
+    });
+
+    const adapter = await createApiBookAdapter({ bookUid: 'b1', activeDocumentId: 'd1' });
+    expect(adapter.book?.id).toBe('b1');
+    expect(adapter.book?.documents.map((d) => d.id)).toEqual(['d1', 'd2']);
+    expect(adapter.activeDocumentId).toBe('d1');
+
+    const doc = await adapter.loadDocument('d1');
+    expect(doc?.id).toBe('d1');
+    expect(mocks.fetchApi).toHaveBeenCalledWith('/documents/d1/content');
+
+    await adapter.saveDocument('d1', { id: 'd1', pages: [] } as unknown as Parameters<typeof adapter.saveDocument>[1]);
+    const putCall = mocks.fetchApi.mock.calls.find(
+      ([endpoint, options]) => endpoint === '/documents/d1/content' && (options as RequestInit | undefined)?.method === 'PUT',
+    );
+    expect(putCall).toBeTruthy();
+    expect(JSON.parse((putCall?.[1] as RequestInit).body as string)).toMatchObject({
+      baseVersion: 3,
+      data: { id: 'd1', pages: [] },
+    });
+
+    await adapter.heartbeatDocumentLock?.('d1');
+    expect(mocks.fetchApi).toHaveBeenCalledWith('/documents/d1/lock/heartbeat', expect.objectContaining({ method: 'POST' }));
+
+    const exported = await adapter.exportBookPdf?.(adapter.book!);
+    expect(exported).toEqual({ jobUid: 'job-1' });
+
+    await adapter.saveBook({ ...adapter.book!, styleSourceDocumentId: 'd2' });
+    const patchCall = mocks.fetchApi.mock.calls.find(
+      ([endpoint, options]) => endpoint === '/books/b1' && (options as RequestInit | undefined)?.method === 'PATCH',
+    );
+    expect(patchCall).toBeTruthy();
+    expect(JSON.parse((patchCall?.[1] as RequestInit).body as string)).toMatchObject({
+      styleSourceDocUid: 'd2',
+      version: 1,
+    });
+    expect(adapter.book?.styleSourceDocumentId).toBe('d2');
+
+    mocks.bigintFetch.mockResolvedValueOnce({ uid: 'job-1', status: 'COMPLETED', bytes: 10n });
+    const job = await getOutputJob('job-1');
+    expect(mocks.bigintFetch).toHaveBeenCalledWith('/output-jobs/job-1');
+    expect(job?.status).toBe('COMPLETED');
+  });
+
+  it('propagates 409 DOCUMENT_LOCKED and EDITION_IMMUTABLE errors', async () => {
+    mocks.fetchApi.mockImplementation(async (endpoint: string, options?: RequestInit) => {
+      const method = options?.method ?? 'GET';
+      if (endpoint === '/books/b1' && method === 'GET') return detail;
+      if (endpoint === '/documents/d1/content' && method === 'GET') {
+        return { data: { id: 'd1', pages: [] }, version: 1 };
+      }
+      if (endpoint === '/documents/d1/content' && method === 'PUT') {
+        throw new ApiError(409, 'locked', {}, 'DOCUMENT_LOCKED');
+      }
+      if (endpoint === '/books/b1' && method === 'PATCH') {
+        throw new ApiError(409, 'immutable', {}, 'EDITION_IMMUTABLE');
+      }
+      return undefined;
+    });
+
+    const adapter = await createApiBookAdapter({ bookUid: 'b1', activeDocumentId: 'd1' });
+    await adapter.loadDocument('d1');
+    await expect(
+      adapter.saveDocument('d1', { id: 'd1', pages: [] } as unknown as Parameters<typeof adapter.saveDocument>[1]),
+    ).rejects.toMatchObject({ status: 409, code: 'DOCUMENT_LOCKED' });
+    await expect(
+      adapter.saveBook({ ...adapter.book!, name: '새 북' }),
+    ).rejects.toMatchObject({ status: 409, code: 'EDITION_IMMUTABLE' });
+  });
+});

@@ -29,3 +29,6 @@ export * from './footnote-options-dialog';
 export * from './endnote-options-dialog';
 export * from './agent-approval-dialogs';
 export * from './table-insert-dialog';
+export * from './book-numbering-dialog';
+export * from './book-document-numbering-dialog';
+export * from './book-sync-dialog';

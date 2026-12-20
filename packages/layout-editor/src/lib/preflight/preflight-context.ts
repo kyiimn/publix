@@ -299,7 +299,7 @@ export const buildPreflightContext = (
     width: normalizedDoc.width,
     height: normalizedDoc.height,
     spread: normalizedDoc.spreadPages ?? 1,
-    pageStart: normalizedDoc.pageStart ?? 'right',
+    ...(normalizedDoc.slotMode !== undefined && { slotMode: normalizedDoc.slotMode }),
     paragraphStyle: normalizedDoc.paragraphStyle ?? {},
     textStyle: normalizedDoc.textStyle ?? {},
   };

@@ -6,10 +6,17 @@ import { logService } from "@/modules/log/log.service";
 import { extractActor } from "@/modules/log/log-context";
 import { LogAction, LogModule } from "@publix/dtp-db";
 
+const coerceIsUse = (value: unknown): unknown => {
+  if (typeof value !== "string") return value;
+  if (value === "true") return true;
+  if (value === "false") return false;
+  return value;
+};
+
 const coerceFontBody = (raw: Record<string, unknown>): Record<string, unknown> => ({
   ...raw,
   sort: typeof raw.sort === "string" ? Number(raw.sort) : raw.sort,
-  isUse: typeof raw.isUse === "string" ? raw.isUse === "true" : raw.isUse,
+  isUse: coerceIsUse(raw.isUse),
   description: raw.description === "" ? undefined : raw.description,
   titleUid: raw.titleUid === "" ? undefined : raw.titleUid,
 });

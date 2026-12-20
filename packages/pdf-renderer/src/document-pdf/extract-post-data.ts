@@ -16,6 +16,8 @@ import {
   type PrintPostData,
   type CMYKColorSet,
   type Font,
+  type BookDocumentRuntimeContext,
+  type BookCrossRefContext,
   type CrossPagePrintSnippet,
   type RowPageEntry,
   type TocEntryLinkRect,
@@ -47,6 +49,10 @@ export type ExtractPostDataOptions = {
   documentData: DocumentData;
   fonts: FontEntry[];
   colorSet: CMYKColorSet;
+  /** 북 런타임 컨텍스트(페이지 번호·전체 쪽수·챕터 번호·명명 목록 시드). omit-when-undefined. */
+  bookContext?: BookDocumentRuntimeContext;
+  /** 북 상호 참조 컨텍스트(타 문서 참조 해석). omit-when-undefined. */
+  bookCrossRefContext?: BookCrossRefContext;
 };
 
 /** 이 면에 그릴 걸침 프레임 스니펫 배치 (§12). */
@@ -78,10 +84,16 @@ export type PagePostData = {
   crossPageSnippets?: PageCrossPageSnippet[];
 };
 
+type NamedListStateMap = NonNullable<BookDocumentRuntimeContext['initialNamedListSeeds']>;
+
 export type ExtractPostDataResult = {
   pages: AsyncIterable<PagePostData | ExtractedSpreadRecord>;
   linkAnnotations?: PdfLinkAnnotationSpec[];
   outlines?: PdfOutlineNodeSpec[];
+  /** 북 연속(`continueAcrossBook`) 명명 목록의 최종 카운터 상태. omit-when-empty. */
+  finalNamedListStates?: NamedListStateMap;
+  /** 이 추출 결과가 방출하는 레코드 수(페이지 모드=페이지 수, 스프레드 모드=행 수). */
+  emittedPageCount: number;
 };
 
 /**
@@ -198,24 +210,15 @@ const createPageStream = (
  *
  * @param builtPages - 빌드된 면 배열 (행을 소진하며 참조를 해제한다)
  * @param rawSnippets - 걸침 프레임 스니펫 원본 (소유 면 번호 포함)
- * @param doc - 정규화된 문서 데이터 (spread·pageStart·기본 스타일 소스)
+ * @param doc - 정규화된 문서 데이터 (spread·slotMode·기본 스타일 소스)
  * @returns 행 순서를 보존한 ExtractedSpreadRecord 비동기 제너레이터
  */
 const createSpreadStream = (
   builtPages: (BuiltPage | undefined)[],
   rawSnippets: CrossPagePrintSnippet[],
-  doc: DocumentData,
+  table: Map<number, RowPageEntry>,
 ): AsyncGenerator<ExtractedSpreadRecord> =>
   (async function* spreadStream(): AsyncGenerator<ExtractedSpreadRecord> {
-    const table = buildRowTable({
-      width: doc.width,
-      height: doc.height,
-      ...(doc.spreadPages !== undefined && { spread: doc.spreadPages }),
-      ...(doc.pageStart !== undefined && { pageStart: doc.pageStart }),
-      paragraphStyle: doc.paragraphStyle ?? {},
-      textStyle: doc.textStyle ?? {},
-    }, builtPages.map((built) => (built as BuiltPage).page));
-
     const rows = new Map<number, RowPageEntry[]>();
     for (const entry of table.values()) {
       const list = rows.get(entry.row) ?? [];
@@ -253,6 +256,10 @@ const createSpreadStream = (
 
       // 페이지별 postData + 내부 bleed 클램프(접힘 → 0).
       const pages = entries.map((entry, i) => {
+        const built = builtPages[entry.pageIndex];
+        if (built === undefined) {
+          throw new Error(`Missing built page at index ${String(entry.pageIndex)} for spread row ${String(row)}`);
+        }
         const innerEdges: ('left' | 'right')[] = [];
         if (i > 0) innerEdges.push('left');
         if (i < entries.length - 1) innerEdges.push('right');
@@ -260,7 +267,7 @@ const createSpreadStream = (
         return {
           originXMm: entry.leftMm,
           bleedMm: clamped,
-          postData: (builtPages[entry.pageIndex] as BuiltPage).engine.printPostData,
+          postData: built.engine.printPostData,
         };
       });
 
@@ -303,6 +310,7 @@ type LinkRectGroup = {
   sourcePageIndex: number;
   rects: { absLeft: number; absTop: number; absWidth: number; absHeight: number }[];
   targetPageIndex: number;
+  targetDocumentId?: string;
 };
 
 /** 페이지별 rect 그룹을 `/Link /GoTo` 어노테이션으로 평탄화한다 (목차·상호 참조 공용 단일 매퍼). */
@@ -316,6 +324,7 @@ const linkRectsToAnnotations = (
         sourcePageIndex: g.sourcePageIndex,
         rectMm: { x: rect.absLeft, y: rect.absTop, width: rect.absWidth, height: rect.absHeight },
         targetPageIndex: g.targetPageIndex,
+        ...(g.targetDocumentId !== undefined && { targetDocumentId: g.targetDocumentId }),
       });
     }
   }
@@ -325,7 +334,9 @@ const linkRectsToAnnotations = (
 const extractCrossRefLinkAnnotations = (
   doc: DocumentData,
   docEngine: DocumentEngine,
-): PdfLinkAnnotationSpec[] => linkRectsToAnnotations(collectCrossReferenceLinkRects(doc, docEngine));
+  bookCrossRefContext?: BookCrossRefContext,
+): PdfLinkAnnotationSpec[] =>
+  linkRectsToAnnotations(collectCrossReferenceLinkRects(doc, docEngine, bookCrossRefContext));
 
 const extractTocLinkAnnotations = (
   doc: DocumentData,
@@ -346,7 +357,11 @@ const extractTocPdfOutlines = (
     const stack: { level: number; node: PdfOutlineNodeSpec }[] = [];
 
     for (const entry of nodes) {
-      const node: PdfOutlineNodeSpec = { title: entry.title, pageIndex: entry.pageIndex };
+      const node: PdfOutlineNodeSpec = {
+        title: entry.title,
+        pageIndex: entry.pageIndex,
+        ...(entry.documentId !== undefined && { documentId: entry.documentId }),
+      };
       while (stack.length > 0) {
         const top = stack[stack.length - 1];
         if (top === undefined || top.level < entry.level) break;
@@ -461,6 +476,9 @@ export const extractPostData = async (options: ExtractPostDataOptions): Promise<
   // 인쇄 파이프라인은 걸침 프레임을 스니펫으로 렌더한다 — 플래그 ON.
   // descriptor가 없는 문서는 해석이 no-op이라 출력이 byte-identical하다.
   docEngine.crossPageSpan = true;
+  if (options.bookContext !== undefined) {
+    docEngine.setBookContext(options.bookContext);
+  }
   // ③ stories 체인의 크로스 페이지 텍스트 분배 — 체인 후보가 없으면 no-op라
   //    기존(무스레드) 문서의 출력은 전환 전과 동일하다.
   docEngine.layout();
@@ -475,10 +493,13 @@ export const extractPostData = async (options: ExtractPostDataOptions): Promise<
   docEngine.ensureCommitted();
 
   const linkAnnotations = [
-    ...extractCrossRefLinkAnnotations(doc, docEngine),
+    ...extractCrossRefLinkAnnotations(doc, docEngine, options.bookCrossRefContext),
     ...extractTocLinkAnnotations(doc, docEngine),
   ];
   const outlines = extractTocPdfOutlines(doc, docEngine);
+  const bookFinalListStates = docEngine.getFinalNamedListStates();
+  const finalNamedListStates: NamedListStateMap | undefined =
+    bookFinalListStates.size > 0 ? bookFinalListStates : undefined;
 
   // ④′ 걸침 프레임 인쇄 스니펫을 1회 추출한다(§12) — 소유 면 엔진이 스트리밍
   //    중 GC된 뒤에도 대상 면에서 그릴 수 있도록 아이템·배치를 미리 확정한다.
@@ -520,34 +541,67 @@ export const extractPostData = async (options: ExtractPostDataOptions): Promise<
         width: doc.width,
         height: doc.height,
         ...(doc.spreadPages !== undefined && { spread: doc.spreadPages }),
-        ...(doc.pageStart !== undefined && { pageStart: doc.pageStart }),
+        ...(doc.slotMode !== undefined && { slotMode: doc.slotMode }),
+        paragraphStyle: doc.paragraphStyle ?? {},
+        textStyle: doc.textStyle ?? {},
       },
-      doc.pages ?? [],
+      builtPages.map((built) => built.page),
     );
+    // 스트림은 점유된 행을 오름차순으로 1행당 1레코드로 방출한다. 링크·아웃라인의
+    // 인덱스는 그 방출 순서(0-based 로컬 행 인덱스)여야 한다 — 페이지 번호에서
+    // 파생된 전역 행 번호(`entry.row`)는 번호 공백·전역 오프셋에서 레코드 인덱스와 다르다.
+    const sortedRows = [...new Set([...rowTable.values()].map((entry) => entry.row))].sort(
+      (a, b) => a - b,
+    );
+    const localRowIndex = new Map(sortedRows.map((row, index) => [row, index] as const));
     const pageToSpread = new Map<number, { rowIdx: number; originXMm: number }>();
     for (const entry of rowTable.values()) {
-      pageToSpread.set(entry.pageIndex, { rowIdx: entry.row, originXMm: entry.leftMm });
+      pageToSpread.set(entry.pageIndex, {
+        rowIdx: localRowIndex.get(entry.row) ?? 0,
+        originXMm: entry.leftMm,
+      });
     }
     const spreadLinks: PdfLinkAnnotationSpec[] = [];
     for (const l of linkAnnotations) {
       const src = pageToSpread.get(l.sourcePageIndex);
-      const dst = pageToSpread.get(l.targetPageIndex);
-      if (!src || !dst) continue;
-      spreadLinks.push({
-        sourcePageIndex: src.rowIdx,
-        targetPageIndex: dst.rowIdx,
-        rectMm: { ...l.rectMm, x: l.rectMm.x + src.originXMm },
-      });
+      if (!src) continue;
+      if (l.targetDocumentId === undefined) {
+        const dst = pageToSpread.get(l.targetPageIndex);
+        if (!dst) continue;
+        spreadLinks.push({
+          sourcePageIndex: src.rowIdx,
+          targetPageIndex: dst.rowIdx,
+          rectMm: { ...l.rectMm, x: l.rectMm.x + src.originXMm },
+        });
+      } else {
+        // 타 문서 대상은 로컬 페이지 인덱스를 유지한다 — 북 파이프라인이 대상 문서
+        // 오프셋과 대상 문서의 페이지→글로벌 레코드 매핑으로 글로벌 인덱스를 계산한다.
+        spreadLinks.push({
+          sourcePageIndex: src.rowIdx,
+          targetPageIndex: l.targetPageIndex,
+          rectMm: { ...l.rectMm, x: l.rectMm.x + src.originXMm },
+          targetDocumentId: l.targetDocumentId,
+        });
+      }
     }
+    const currentDocId = options.bookContext?.documentId ?? doc.id;
     const mapOutlinesToSpread = (nodes: PdfOutlineNodeSpec[]): PdfOutlineNodeSpec[] =>
-      nodes.map((n) => ({
-        ...n,
-        pageIndex: pageToSpread.get(n.pageIndex)?.rowIdx ?? n.pageIndex,
-        ...(n.children !== undefined && { children: mapOutlinesToSpread(n.children) }),
-      }));
+      nodes.map((n) => {
+        // 타 문서를 가리키는 북 목차 항목의 pageIndex는 대상 문서의 로컬 페이지
+        // 인덱스다 — 이 문서의 행 매핑으로 변환하면 안 된다.
+        const sameDocument = n.documentId === undefined || n.documentId === currentDocId;
+        return {
+          ...n,
+          pageIndex: sameDocument ? (pageToSpread.get(n.pageIndex)?.rowIdx ?? n.pageIndex) : n.pageIndex,
+          ...(n.children !== undefined && { children: mapOutlinesToSpread(n.children) }),
+        };
+      });
     const spreadOutlines = mapOutlinesToSpread(outlines);
+    const emittedSpreadCount = sortedRows.length;
     return {
-      pages: createSpreadStream(builtPages, rawSnippets, doc),
+      pages: createSpreadStream(builtPages, rawSnippets, rowTable),
+      emittedPageCount: emittedSpreadCount,
+      ...(finalNamedListStates !== undefined && { finalNamedListStates }),
       ...(spreadLinks.length > 0 && { linkAnnotations: spreadLinks }),
       ...(spreadOutlines.length > 0 && { outlines: spreadOutlines }),
     };
@@ -560,6 +614,8 @@ export const extractPostData = async (options: ExtractPostDataOptions): Promise<
   );
   return {
     pages: createPageStream(builtPages, snippetsByPage, pageNumbers),
+    emittedPageCount: builtPages.length,
+    ...(finalNamedListStates !== undefined && { finalNamedListStates }),
     ...(linkAnnotations.length > 0 && { linkAnnotations }),
     ...(outlines.length > 0 && { outlines }),
   };

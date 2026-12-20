@@ -10,7 +10,7 @@
  * 갱신할 수 있는가"만 결정한다 — 모드가 달라져도 페이지 패널의 수동 지정은
  * 항상 동작한다.
  */
-import { resolvePageEffectiveNumbers, resolvePageEffectiveSections } from 'layout-element/react';
+import { pageSpreadRowOf, positionalRowOf, resolvePageEffectiveNumbers, resolvePageEffectiveSections } from 'layout-element/react';
 import type { DocumentData, FrameData, MasterPageData } from 'layout-element/react';
 
 /**
@@ -162,46 +162,44 @@ export const pickNearestCenterIndex = (
 /** 스프레드 행의 셀 — 페이지 또는 빈 슬롯(ghost). */
 export type PageStripCell = PageListItem | null;
 
+/** 슬롯 단일 소스 선택 — 문서 페이지는 'page-number'(홀짝), 마스터 슬롯은 'positional'(인덱스). */
+export type PageFocusSlotMode = 'page-number' | 'positional';
+
 /**
  * 페이지 패널 스트립의 행(스프레드) 배치를 계산한다.
  *
- * 문서 요소의 `_layoutPageOrder`와 같은 오프셋 컨벤션을 따른다
- * (recto/verso 시작): `pageStart`는 페이지 흐름이 그리드의 어느 쪽에서
- * 시작하는지를 결정한다 — `'left'`이면 1페이지가 첫 슬롯을 채우고 각 행이
- * `spreadPages`개씩 가득 차게 이어지며 (verso 시작), `'right'`이면 1페이지
- * 앞에 `spreadPages - 1`개의 빈 슬롯을 두어 첫 행 우측 끝에서 시작한다
- * (recto 시작). 선형 인덱스 `lead + (pageNumber - 1)`을 행/열로 나눈다.
+ * 슬롯은 엔진 단일 소스 `pageSpreadRowOf`(페이지 번호 홀짝 — 인디자인 대조:
+ * 홀수=우/recto, 짝수=좌/verso, 1페이지=첫 행 우측 끝) 또는
+ * `slotMode === 'positional'`일 때 `positionalRowOf`(배열 인덱스)를 사용한다.
  * 비어 있는 슬롯은 `null`(ghost 셀)로 표시되고, 페이지가 하나도
  * 없는 행(번호 건너뛰기로 발생)은 결과에서 제외한다.
  *
  * @param pages - 페이지 목록 (문서 순서)
  * @param spreadPages - 스프레드 구성 페이지 수 (1 이상으로 클램프)
- * @param pageStart - 첫 페이지 시작 방향
  * @returns 행 배열. 각 행은 `spreadPages`개의 셀을 갖는다 (빈 행 제외)
  *
  * @example
- * buildPageStripRows([p1, p2, p3], 3, 'left');
- * // → [[p1, p2, p3]] — 첫 행이 가득 찬다 (verso 시작)
+ * buildPageStripRows([p1, p2, p3], 3);
+ * // → [[null, null, p1], [p2, p3, null]] — 1면은 첫 행 우측 끝 (recto 시작)
  *
- * buildPageStripRows([p1, p2, p3], 2, 'right');
+ * buildPageStripRows([p1, p2, p3], 2);
  * // → [[null, p1], [p2, p3]] — 1면은 첫 행 우측 끝 (recto 시작)
  */
 export const buildPageStripRows = (
   pages: ReadonlyArray<PageListItem>,
   spreadPages: number,
-  pageStart: 'left' | 'right',
+  slotMode: PageFocusSlotMode = 'page-number',
 ): Array<Array<PageStripCell>> => {
   const spread = Math.max(1, Math.floor(spreadPages));
-  const lead = pageStart === 'right' ? spread - 1 : 0;
   const grid = new Map<number, Array<PageStripCell>>();
-  for (const page of pages) {
+  for (let index = 0; index < pages.length; index++) {
+    const page = pages[index];
+    if (page === undefined) continue;
     const slot = Math.max(1, Math.floor(page.pageNumber));
-    const linear = lead + slot - 1;
-    const row = Math.floor(linear / spread);
-    const pos = linear % spread;
-    const cells = grid.get(row) ?? new Array<PageStripCell>(spread).fill(null);
-    cells[pos] = page;
-    grid.set(row, cells);
+    const point = slotMode === 'positional' ? positionalRowOf(index, spread) : pageSpreadRowOf(slot, spread);
+    const cells = grid.get(point.row) ?? new Array<PageStripCell>(spread).fill(null);
+    cells[point.pos] = page;
+    grid.set(point.row, cells);
   }
   return [...grid.keys()]
     .sort((a, b) => a - b)
@@ -276,19 +274,18 @@ export const toPageListItems = (
  *
  * @param pages - 페이지 목록 (문서 순서)
  * @param spreadPages - 스프레드 구성 페이지 수 (1 이상으로 클램프)
- * @param pageStart - 첫 페이지 시작 방향
  * @returns 스프레드 행별 페이지 id 목록
  *
  * @example
- * buildPageSpreadGroups([p1, p2, p3], 2, 'right');
+ * buildPageSpreadGroups([p1, p2, p3], 2);
  * // → [['p1'], ['p2', 'p3']] — 1면은 첫 스프레드 단독 (recto 시작)
  */
 export const buildPageSpreadGroups = (
   pages: ReadonlyArray<PageListItem>,
   spreadPages: number,
-  pageStart: 'left' | 'right',
+  slotMode: PageFocusSlotMode = 'page-number',
 ): string[][] =>
-  buildPageStripRows(pages, spreadPages, pageStart).map((row) =>
+  buildPageStripRows(pages, spreadPages, slotMode).map((row) =>
     row
       .filter((cell): cell is PageListItem => cell !== null)
       .map((cell) => cell.id),
@@ -299,8 +296,8 @@ export const buildPageSpreadGroups = (
  *
  * 소유 면(owner): 직속 프레임에 crossPage descriptor가 있는 페이지.
  * 걸침 대상 면(target): 같은 스프레드 행에서 소유 면 우측 destCount 슬롯 범위의 페이지.
- * 행/슬롯 공식은 엔진과 동일하다: `lead = pageStart === 'right' ? spread - 1 : 0`,
- * `row = floor((lead + eff - 1) / spread)`.
+ * 행/슬롯 공식은 엔진 단일 소스 `pageSpreadRowOf(eff, spread)` 또는
+ * `slotMode === 'positional'`일 때 `positionalRowOf(index, spread)`를 사용한다.
  *
  * 유효 번호는 `resolvePageEffectiveNumbers`로 계산한다. owner 판별은 직속
  * 자식 프레임만 대상으로 하며(중첩 프레임의 descriptor는 소거된다),
@@ -310,56 +307,56 @@ export const buildPageSpreadGroups = (
  *
  * @param pages - 문서 배열 순서 페이지(면번호는 auto/explicit 혼합)
  * @param spreadPages - 펼침면 구성 페이지 수
- * @param pageStart - 첫 페이지 시작 방향
  * @returns 경고 대상 페이지 id 집합 (엔진 소거 규칙과 무관한 UX 사전 경고용 —
  *          과잉 경고는 허용, 누락은 불허)
  * @throws 없음 — 입력이 비어 있으면 빈 집합
  *
  * @example
- * // spread=3, left 시작: 페이지 [1,2,3]이 한 행. 1번이 destCount=2 걸침 owner면
+ * // spread=3, 페이지 [2,3,4]가 한 행(row 1). 2번이 destCount=2 걸침 owner면
  * collectCrossPageInvolvedPageIds(
  *   [
- *     { id: 'p1', pageNumber: 1, children: [{ type: 'frame', left: 0, top: 0, width: 1, height: 1, crossPage: { direction: 'next', destCount: 2 } }] },
- *     { id: 'p2', pageNumber: 2, children: [] },
+ *     { id: 'p2', pageNumber: 2, children: [{ type: 'frame', left: 0, top: 0, width: 1, height: 1, crossPage: { direction: 'next', destCount: 2 } }] },
  *     { id: 'p3', pageNumber: 3, children: [] },
+ *     { id: 'p4', pageNumber: 4, children: [] },
  *   ],
  *   3,
- *   'left',
- * ); // → Set { 'p1', 'p2', 'p3' } — owner + 2개의 대상 면
+ * ); // → Set { 'p2', 'p3', 'p4' } — owner + 2개의 대상 면
  */
 export const collectCrossPageInvolvedPageIds = (
   pages: ReadonlyArray<{ id: string; pageNumber?: number; children?: FrameData[] }>,
   spreadPages: number,
-  pageStart: 'left' | 'right',
+  slotMode: PageFocusSlotMode = 'page-number',
 ): Set<string> => {
   const result = new Set<string>();
   if (pages.length === 0) return result;
 
   const spread = Math.max(1, Math.floor(spreadPages));
-  const lead = pageStart === 'right' ? spread - 1 : 0;
   const effective = resolvePageEffectiveNumbers(
     pages.map((page) => ({ id: page.id, ...(page.pageNumber !== undefined && { pageNumber: page.pageNumber }) })),
   );
 
-  // 유효 번호 기준 행(row)별 페이지 그룹(유효 번호 오름차순 정렬).
-  const rowGroups = new Map<number, Array<{ id: string; eff: number }>>();
+  // 유효 번호(또는 positional 인덱스) 기준 행(row)별 페이지 그룹(오름차순 정렬).
+  const rowByIndex: Array<number | undefined> = [];
+  const rowGroups = new Map<number, Array<{ id: string; order: number }>>();
   for (let i = 0; i < pages.length; i++) {
     const page = pages[i];
     const eff = effective[i];
     if (!page || eff === undefined) continue;
-    const row = Math.floor((lead + eff - 1) / spread);
+    const row = slotMode === 'positional' ? positionalRowOf(i, spread).row : pageSpreadRowOf(eff, spread).row;
+    rowByIndex[i] = row;
+    const order = slotMode === 'positional' ? i : eff;
     const group = rowGroups.get(row) ?? [];
-    group.push({ id: page.id, eff });
+    group.push({ id: page.id, order });
     rowGroups.set(row, group);
   }
   for (const group of rowGroups.values()) {
-    group.sort((a, b) => a.eff - b.eff);
+    group.sort((a, b) => a.order - b.order);
   }
 
   for (let i = 0; i < pages.length; i++) {
     const page = pages[i];
-    const eff = effective[i];
-    if (!page || eff === undefined) continue;
+    const row = rowByIndex[i];
+    if (!page || row === undefined) continue;
     const children = page.children ?? [];
     // 한 페이지에 걸침 프레임이 여럿이면 최대 destCount를 사용한다(누락 불허).
     let destCount = 0;
@@ -371,7 +368,6 @@ export const collectCrossPageInvolvedPageIds = (
     }
     if (destCount === 0) continue;
 
-    const row = Math.floor((lead + eff - 1) / spread);
     const group = rowGroups.get(row) ?? [];
     const ownerPos = group.findIndex((entry) => entry.id === page.id);
     result.add(page.id);
@@ -395,44 +391,43 @@ export const collectCrossPageInvolvedPageIds = (
  *
  * @param pages - 문서 또는 마스터 슬롯 페이지 배열
  * @param spreadPages - 펼침면 구성 페이지 수
- * @param pageStart - 첫 페이지 시작 방향
  * @param focusedPageId - 현재 포커스 페이지 ID
  * @returns 눈금자에 표시할 페이지 ID 배열
  */
 export const collectCrossPageSpanGroupForPage = (
   pages: ReadonlyArray<{ id?: string; pageNumber?: number; children?: FrameData[] }>,
   spreadPages: number,
-  pageStart: 'left' | 'right',
   focusedPageId: string,
+  slotMode: PageFocusSlotMode = 'page-number',
 ): string[] => {
   if (!focusedPageId) return [];
   const validPages = pages.filter((p): p is { id: string; pageNumber?: number; children?: FrameData[] } => Boolean(p.id));
   if (validPages.length === 0) return [focusedPageId];
 
   const spread = Math.max(1, Math.floor(spreadPages));
-  const lead = pageStart === 'right' ? spread - 1 : 0;
   const effective = resolvePageEffectiveNumbers(
     validPages.map((page) => ({ id: page.id, ...(page.pageNumber !== undefined && { pageNumber: page.pageNumber }) })),
   );
 
-  const rowGroups = new Map<number, Array<{ id: string; eff: number; children: FrameData[] }>>();
+  const rowGroups = new Map<number, Array<{ id: string; order: number; children: FrameData[] }>>();
   let focusedRow: number | null = null;
   for (let i = 0; i < validPages.length; i++) {
     const page = validPages[i];
     const eff = effective[i];
     if (!page || eff === undefined) continue;
-    const row = Math.floor((lead + eff - 1) / spread);
+    const row = slotMode === 'positional' ? positionalRowOf(i, spread).row : pageSpreadRowOf(eff, spread).row;
+    const order = slotMode === 'positional' ? i : eff;
     if (page.id === focusedPageId) {
       focusedRow = row;
     }
     const group = rowGroups.get(row) ?? [];
-    group.push({ id: page.id, eff, children: page.children ?? [] });
+    group.push({ id: page.id, order, children: page.children ?? [] });
     rowGroups.set(row, group);
   }
 
   if (focusedRow === null) return [focusedPageId];
   const group = rowGroups.get(focusedRow) ?? [];
-  group.sort((a, b) => a.eff - b.eff);
+  group.sort((a, b) => a.order - b.order);
 
   const focusedPos = group.findIndex((entry) => entry.id === focusedPageId);
   if (focusedPos < 0) return [focusedPageId];

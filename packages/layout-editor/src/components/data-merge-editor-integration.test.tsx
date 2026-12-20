@@ -19,7 +19,6 @@ const makeTemplate = (): DocumentData => ({
   height: 300,
   columns: 1,
   gap: 0,
-  pageStart: 'left',
   spreadPages: 1,
   paragraphStyle: { lineGap: 1.25 },
   textStyle: { fontFamily: 'sans-serif', fontSize: 4 },

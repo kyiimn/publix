@@ -145,7 +145,6 @@ const VIRTUALIZATION_SAMPLE: DocumentData = normalizeDocumentData({
   columns: 3,
   gap: 5,
   spreadPages: 2,
-  pageStart: 'right',
   paragraphStyle: { lineGap: 1.5 },
   textStyle: { fontSize: 4 },
   pages: Array.from({ length: VIRTUALIZATION_PAGE_COUNT }, (_, index) => ({
@@ -192,7 +191,7 @@ const FRAME_TREE_SAMPLE: DocumentData = normalizeDocumentData({
   width: 210,
   height: 297,
   spreadPages: 2,
-  pageStart: 'left',
+  slotMode: 'positional',
   paddingTop: 10,
   paddingBottom: 10,
   paddingLeft: 10,

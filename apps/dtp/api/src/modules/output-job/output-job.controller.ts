@@ -34,10 +34,12 @@ export class OutputJobController {
     try {
       const user = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
-      const { buffer, filename } = await this._service.download(user.companyUid, user, uid);
+      const { filePath, filename } = await this._service.download(user.companyUid, user, uid);
       res.setHeader("Content-Type", "application/pdf");
       res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
-      res.status(200).send(buffer);
+      res.status(200).sendFile(filePath, (err) => {
+        if (err && !res.headersSent) next(err);
+      });
     } catch (error) {
       next(error);
     }

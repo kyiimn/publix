@@ -1,0 +1,14 @@
+@import "../../../../packages/ui/src/theme.css";
+@source "../../../../packages/ui/src";
+@source "../../../../packages/layout-editor/src";
+
+@layer base {
+  body {
+    margin: 0;
+    @apply bg-background text-foreground;
+  }
+
+  #root {
+    min-height: 100vh;
+  }
+}
