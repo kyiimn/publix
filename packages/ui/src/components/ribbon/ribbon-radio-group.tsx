@@ -75,11 +75,11 @@ export function RibbonRadioItem({ value, disabled, children, className }: Ribbon
       disabled={disabled}
       onMouseDown={(e): void => e.preventDefault()}
       className={cn(
-        'inline-flex h-[22px] cursor-pointer items-center justify-center px-1.5 text-xs',
-        'border border-border transition-colors outline-none select-none',
-        'hover:bg-foreground/10 disabled:hover:bg-transparent focus-visible:ring-2 focus-visible:ring-ring',
-        'data-checked:bg-[color-mix(in_oklab,var(--muted),black_15%)] data-checked:text-foreground',
-        'disabled:cursor-not-allowed disabled:opacity-50',
+        'inline-flex h-[22px] cursor-pointer items-center justify-center first:rounded-l-[4px] last:rounded-r-[4px] px-2 text-xs not-first:-ml-px',
+        'border border-input bg-popover transition-colors outline-none select-none dark:bg-background/60',
+        'hover:bg-ribbon-hover disabled:hover:bg-transparent focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring/40',
+        'data-checked:z-10 data-checked:border-ribbon-active-border data-checked:bg-ribbon-active data-checked:font-medium data-checked:text-foreground',
+        'disabled:cursor-not-allowed disabled:opacity-45',
         className,
       )}
     >

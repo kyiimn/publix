@@ -502,7 +502,7 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
     };
 
     return (
-      <div ref={ref} className="relative flex flex-col bg-card">
+      <div ref={ref} className="relative flex flex-col bg-ribbon-shell border-b border-border/70">
         <div className="flex items-end">
           <RibbonTabList aria-label="리본 탭" className="flex-1">
             {visibleTabs.map((tab) => (
@@ -519,14 +519,21 @@ const EditorRibbonImpl = React.forwardRef<HTMLDivElement, EditorRibbonProps>(
             ))}
           </RibbonTabList>
         </div>
-        {!collapsed && <div className="min-h-16 py-1 pl-1 pr-6 rounded-sm bg-muted m-2 mt-1">{renderTabContent(activeTab)}</div>}
+        {!collapsed && (
+          <div
+            className="mx-2 mb-2 mt-1 min-h-16 overflow-x-auto rounded-[8px] border border-ribbon-border bg-ribbon-surface py-1.5 pl-1 pr-7"
+            style={{ boxShadow: 'var(--ribbon-shadow)' }}
+          >
+            {renderTabContent(activeTab)}
+          </div>
+        )}
         <button
           type="button"
           onClick={() => setCollapsed((prev) => !prev)}
           onMouseDown={(e: React.MouseEvent<HTMLButtonElement>): void => e.preventDefault()}
           aria-label={collapsed ? '리본 펼치기' : '리본 접기'}
           title={collapsed ? '리본 펼치기' : '리본 접기'}
-          className="absolute bottom-2 right-2 flex h-6 shrink-0 cursor-pointer items-center justify-center rounded-sm px-1.5 text-muted-foreground hover:text-foreground"
+          className="absolute bottom-3 right-3 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-[4px] text-muted-foreground transition-colors hover:bg-ribbon-hover hover:text-foreground"
         >
           {collapsed ? <ChevronDown className="size-4" /> : <ChevronUp className="size-4" />}
         </button>

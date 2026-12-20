@@ -57,9 +57,9 @@ export function RibbonButton({
       }}
       style={style}
       className={cn(
-        'inline-flex size-[22px] shrink-0 cursor-pointer items-center justify-center rounded-none text-foreground',
-        'transition-colors hover:bg-foreground/10 disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-        'disabled:cursor-not-allowed disabled:opacity-50',
+        'inline-flex size-[22px] shrink-0 cursor-pointer items-center justify-center rounded-[4px] text-foreground',
+        'transition-colors hover:bg-ribbon-hover disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        'disabled:cursor-not-allowed disabled:opacity-45',
         destructive && 'text-destructive hover:text-destructive',
         className,
       )}
@@ -136,12 +136,12 @@ export function RibbonToggleButton({
       }}
       style={style}
       className={cn(
-        'inline-flex size-[22px] shrink-0 cursor-pointer items-center justify-center rounded-none',
+        'inline-flex size-[22px] shrink-0 cursor-pointer items-center justify-center rounded-[4px]',
         'transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-        'disabled:cursor-not-allowed disabled:opacity-50',
-        active === true && 'bg-[color-mix(in_oklab,var(--muted),black_15%)] text-foreground',
-        active === false && 'text-foreground hover:bg-foreground/10 disabled:hover:bg-transparent',
-        active === undefined && 'bg-secondary text-secondary-foreground hover:bg-secondary/70',
+        'disabled:cursor-not-allowed disabled:opacity-45',
+        active === true && 'bg-ribbon-active text-foreground ring-1 ring-inset ring-ribbon-active-border',
+        active === false && 'text-foreground hover:bg-ribbon-hover disabled:hover:bg-transparent',
+        active === undefined && 'bg-secondary/80 text-secondary-foreground hover:bg-ribbon-hover',
         className,
       )}
       {...props}

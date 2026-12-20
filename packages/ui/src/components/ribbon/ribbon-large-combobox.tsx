@@ -104,9 +104,9 @@ export function RibbonLargeComboBox<T extends string>({
         disabled={disabled}
         onMouseDown={onMouseDown}
         className={cn(
-          'flex h-[70px] min-w-[48px] max-w-[96px] shrink-0 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-none px-1 text-foreground',
-          'transition-colors hover:bg-foreground/10 disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-          'disabled:cursor-not-allowed disabled:opacity-50',
+          'flex h-[68px] min-w-[50px] max-w-[96px] shrink-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-[6px] px-1.5 text-foreground',
+          'transition-colors hover:bg-ribbon-hover disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          'disabled:cursor-not-allowed disabled:opacity-45',
           className,
         )}
       >
@@ -124,15 +124,15 @@ export function RibbonLargeComboBox<T extends string>({
         <PopoverPrimitive.Positioner className="z-100000" sideOffset={4} align="start">
           <PopoverPrimitive.Popup
             data-slot="ribbon-large-combobox-popup"
-            className="border bg-popover p-1 shadow-md data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2"
+            className="rounded-lg border border-border bg-popover p-1 shadow-xl data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2"
           >
             <div className="flex flex-col gap-0.5">
               {nullable && (
                 <button
                   type="button"
                   className={cn(
-                    'flex items-center gap-2 px-2 py-1 text-xs transition-colors hover:bg-accent hover:text-accent-foreground',
-                    value === null && 'bg-accent text-accent-foreground',
+                    'flex items-center gap-2 rounded-[4px] px-2 py-1 text-xs transition-colors hover:bg-accent hover:text-accent-foreground',
+                    value === null && 'bg-ribbon-active text-foreground',
                   )}
                   onClick={() => handleChange(null)}
                 >
@@ -146,8 +146,8 @@ export function RibbonLargeComboBox<T extends string>({
                     key={option.value}
                     type="button"
                     className={cn(
-                      'flex items-center gap-2 px-2 py-1 text-xs transition-colors hover:bg-accent hover:text-accent-foreground',
-                      isSelected && 'bg-accent text-accent-foreground',
+                      'flex items-center gap-2 rounded-[4px] px-2 py-1 text-xs transition-colors hover:bg-accent hover:text-accent-foreground',
+                      isSelected && 'bg-ribbon-active text-foreground',
                     )}
                     onClick={() => handleChange(option.value)}
                   >

@@ -189,8 +189,8 @@ export function RibbonNumberInput({ className, ...props }: RibbonNumberInputProp
   return (
     <div
       className={cn(
-        'inline-flex h-[22px] items-center overflow-hidden rounded-none border border-input bg-background',
-        'focus-within:border-ring focus-within:ring-1 focus-within:ring-ring/50',
+        'inline-flex h-[22px] items-center overflow-hidden rounded-[4px] border border-input bg-popover shadow-2xs transition-colors hover:border-foreground/35 dark:bg-background/70',
+        'focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/35',
         'has-[:disabled]:bg-muted/40 has-[:disabled]:opacity-60 has-[:disabled]:cursor-not-allowed',
         className,
       )}
@@ -222,8 +222,8 @@ export function RibbonUnitInput({ unit = '', className, ...props }: RibbonUnitIn
   return (
     <div
       className={cn(
-        'inline-flex h-[22px] items-center overflow-hidden rounded-none border border-input bg-background',
-        'focus-within:border-ring focus-within:ring-1 focus-within:ring-ring/50',
+        'inline-flex h-[22px] items-center overflow-hidden rounded-[4px] border border-input bg-popover shadow-2xs transition-colors hover:border-foreground/35 dark:bg-background/70',
+        'focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/35',
         'has-[:disabled]:bg-muted/40 has-[:disabled]:opacity-60 has-[:disabled]:cursor-not-allowed',
         className,
       )}

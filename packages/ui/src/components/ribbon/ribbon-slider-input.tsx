@@ -109,8 +109,8 @@ export function RibbonSliderInput({
         nativeButton={false}
         disabled={disabled}
         className={cn(
-          'inline-flex h-[22px] w-12 items-center border border-input bg-background px-0.5 text-xs tabular-nums',
-          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          'inline-flex h-[22px] w-12 items-center rounded-[4px] border border-input bg-popover px-1 text-xs tabular-nums shadow-2xs transition-colors hover:border-foreground/35 dark:bg-background/70',
+          'focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35',
           'disabled:cursor-not-allowed disabled:bg-muted/40 disabled:text-muted-foreground disabled:opacity-60',
           className,
         )}
@@ -146,7 +146,7 @@ export function RibbonSliderInput({
           <PopoverPrimitive.Popup
             data-slot="ribbon-slider-input-popup"
             ref={popupRef}
-            className="flex w-40 flex-col gap-2 border bg-popover p-2 shadow-md"
+            className="flex w-40 flex-col gap-2 rounded-lg border border-border bg-popover p-2.5 shadow-xl"
             onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); }}
           >
             <Slider

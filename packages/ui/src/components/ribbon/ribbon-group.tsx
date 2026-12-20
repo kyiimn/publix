@@ -36,14 +36,14 @@ export function RibbonGroup({ label, children, className }: RibbonGroupProps): R
   return (
     <div
       className={cn(
-        'relative flex shrink-0 flex-col gap-1 px-2.5',
-        'after:absolute after:right-0 after:top-1 after:h-[90%] after:w-px after:bg-muted-foreground/20',
+        'relative flex shrink-0 flex-col gap-0.5 px-2.5',
+        'after:absolute after:right-0 after:top-1.5 after:h-[calc(100%-12px)] after:w-px after:bg-ribbon-divider',
         'last:after:hidden',
         className,
       )}
     >
       <div className="flex h-[70px] items-center gap-1.5">{children}</div>
-      <div className="h-[15px] truncate text-center text-[11px] leading-[15px] text-muted-foreground">{label}</div>
+      <div className="h-[15px] truncate text-center text-[10.5px] font-medium leading-[15px] text-muted-foreground">{label}</div>
     </div>
   );
 }
@@ -130,7 +130,7 @@ type RibbonSeparatorProps = {
  * @throws 없음 — 예외를 던지지 않는다.
  */
 export function RibbonSeparator({ className }: RibbonSeparatorProps): React.ReactElement {
-  return <div className={cn('mx-0.5 w-px self-stretch mt-1', className)} />;
+  return <div className={cn('mx-1 my-1 w-px self-stretch bg-ribbon-divider', className)} />;
 }
 
 type RibbonLargeButtonProps = React.ComponentProps<'button'> & {
@@ -189,12 +189,12 @@ export function RibbonLargeButton({
         onMouseDown?.(e);
       }}
       className={cn(
-        'flex h-[70px] min-w-[48px] max-w-[96px] shrink-0 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-none px-1 text-foreground',
+        'flex h-[68px] min-w-[50px] max-w-[96px] shrink-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-[6px] px-1.5 text-foreground',
         'transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-        'disabled:cursor-not-allowed disabled:opacity-50',
+        'disabled:cursor-not-allowed disabled:opacity-45',
         active
-          ? 'bg-[color-mix(in_oklab,var(--muted),black_15%)] text-foreground'
-          : 'hover:bg-foreground/10 disabled:hover:bg-transparent',
+          ? 'bg-ribbon-active text-foreground ring-1 ring-inset ring-ribbon-active-border'
+          : 'hover:bg-ribbon-hover disabled:hover:bg-transparent',
         destructive && 'text-destructive hover:text-destructive',
         className,
       )}

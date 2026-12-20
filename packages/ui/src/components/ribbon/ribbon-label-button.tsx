@@ -56,12 +56,12 @@ export function RibbonLabelButton({
         onMouseDown?.(e);
       }}
       className={cn(
-        'flex h-[22px] w-full shrink-0 cursor-pointer items-center gap-1 rounded-none px-1.5 text-foreground',
+        'flex h-[22px] w-full shrink-0 cursor-pointer items-center gap-1 rounded-[4px] px-1.5 text-foreground',
         'transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-        'disabled:cursor-not-allowed disabled:opacity-50',
+        'disabled:cursor-not-allowed disabled:opacity-45',
         active
-          ? 'bg-[color-mix(in_oklab,var(--muted),black_15%)] text-foreground'
-          : 'hover:bg-foreground/10 disabled:hover:bg-transparent',
+          ? 'bg-ribbon-active text-foreground ring-1 ring-inset ring-ribbon-active-border'
+          : 'hover:bg-ribbon-hover disabled:hover:bg-transparent',
         className,
       )}
       {...props}

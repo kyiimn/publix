@@ -109,10 +109,10 @@ export function RibbonComboBox<T extends string>({
         aria-label={ariaLabel}
         className={cn(
           isIconMode
-            ? 'inline-flex size-[22px] items-center justify-center border border-input bg-background'
-            : 'inline-flex h-[22px] items-center justify-between gap-1 border border-input bg-background px-1 text-xs',
-          'hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-          'disabled:cursor-not-allowed disabled:opacity-50',
+            ? 'inline-flex size-[22px] items-center justify-center rounded-[4px] border border-input bg-popover shadow-2xs dark:bg-background/70'
+            : 'inline-flex h-[22px] items-center justify-between gap-1 rounded-[4px] border border-input bg-popover px-1.5 text-xs shadow-2xs dark:bg-background/70',
+          'transition-colors hover:border-foreground/35 hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35',
+          'disabled:cursor-not-allowed disabled:opacity-45',
           widthClass,
           className,
         )}
@@ -132,15 +132,15 @@ export function RibbonComboBox<T extends string>({
         <PopoverPrimitive.Positioner className="z-100000" sideOffset={4} align="start">
           <PopoverPrimitive.Popup
             data-slot="ribbon-combobox-popup"
-            className="border bg-popover p-1 shadow-md data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2"
+            className="rounded-lg border border-border bg-popover p-1 shadow-xl data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2"
           >
             <div className="grid gap-0.5" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
               {nullable && (
                 <button
                   type="button"
                   className={cn(
-                    'flex items-center justify-center px-2 py-1 text-xs transition-colors hover:bg-accent hover:text-accent-foreground',
-                    value === null && 'bg-accent text-accent-foreground',
+                    'flex items-center justify-center rounded-[4px] px-2 py-1 text-xs transition-colors hover:bg-accent hover:text-accent-foreground',
+                    value === null && 'bg-ribbon-active text-foreground',
                   )}
                   onClick={() => handleChange(null)}
                 >
@@ -155,9 +155,9 @@ export function RibbonComboBox<T extends string>({
                     type="button"
                     disabled={option.disabled === true}
                     className={cn(
-                      'flex items-center justify-center px-2 py-1 text-xs transition-colors hover:bg-accent hover:text-accent-foreground',
-                      'disabled:cursor-not-allowed disabled:opacity-50',
-                      isSelected && 'bg-accent text-accent-foreground',
+                      'flex items-center justify-center rounded-[4px] px-2 py-1 text-xs transition-colors hover:bg-accent hover:text-accent-foreground',
+                      'disabled:cursor-not-allowed disabled:opacity-45',
+                      isSelected && 'bg-ribbon-active text-foreground',
                     )}
                     onClick={() => handleChange(option.value)}
                   >

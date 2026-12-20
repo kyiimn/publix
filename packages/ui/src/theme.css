@@ -36,86 +36,115 @@
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  --color-ribbon-shell: var(--ribbon-shell);
+  --color-ribbon-surface: var(--ribbon-surface);
+  --color-ribbon-border: var(--ribbon-border);
+  --color-ribbon-hover: var(--ribbon-hover);
+  --color-ribbon-active: var(--ribbon-active);
+  --color-ribbon-active-border: var(--ribbon-active-border);
+  --color-ribbon-divider: var(--ribbon-divider);
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+  --radius-3xl: 20px;
+  --radius-4xl: 24px;
 }
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.147 0.004 49.25);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.147 0.004 49.25);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.147 0.004 49.25);
-  --primary: oklch(0.52 0.105 223.128);
-  --primary-foreground: oklch(0.984 0.019 200.873);
-  --secondary: oklch(0.967 0.001 286.375);
-  --secondary-foreground: oklch(0.21 0.006 285.885);
-  --muted: oklch(0.97 0.001 106.424);
-  --muted-foreground: oklch(0.553 0.013 58.071);
-  --accent: oklch(0.97 0.001 106.424);
-  --accent-foreground: oklch(0.216 0.006 56.043);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.923 0.003 48.717);
-  --input: oklch(0.923 0.003 48.717);
-  --ring: oklch(0.709 0.01 56.259);
-  --chart-1: oklch(0.785 0.115 274.713);
-  --chart-2: oklch(0.585 0.233 277.117);
-  --chart-3: oklch(0.511 0.262 276.966);
-  --chart-4: oklch(0.457 0.24 277.023);
-  --chart-5: oklch(0.398 0.195 277.366);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0.001 106.423);
-  --sidebar-foreground: oklch(0.147 0.004 49.25);
-  --sidebar-primary: oklch(0.609 0.126 221.723);
-  --sidebar-primary-foreground: oklch(0.984 0.019 200.873);
-  --sidebar-accent: oklch(0.97 0.001 106.424);
-  --sidebar-accent-foreground: oklch(0.216 0.006 56.043);
-  --sidebar-border: oklch(0.923 0.003 48.717);
-  --sidebar-ring: oklch(0.709 0.01 56.259);
+  /* Light palette = Adobe InDesign / Spectrum 2 "Light" chrome:
+     app canvas #E8E8E8, panel #F5F5F5, elevated/input #FFFFFF,
+     subtle border #D1D1D1, strong input border #B1B1B1,
+     text #222222 / #5C5C5C, Adobe Spectrum blue accent #1473E6. */
+  --background: #EBEBEB;
+  --foreground: #222222;
+  --card: #F5F5F5;
+  --card-foreground: #222222;
+  --popover: #FFFFFF;
+  --popover-foreground: #222222;
+  --primary: #1473E6;
+  --primary-foreground: #FFFFFF;
+  --secondary: #E1E1E1;
+  --secondary-foreground: #222222;
+  --muted: #EDEDED;
+  --muted-foreground: #5C5C5C;
+  --accent: #E5E5E5;
+  --accent-foreground: #111111;
+  --destructive: #D7373F;
+  --border: #D1D1D1;
+  --input: #B5B5B5;
+  --ring: #1473E6;
+  --chart-1: #1473E6;
+  --chart-2: #E68619;
+  --chart-3: #268E6C;
+  --chart-4: #D7373F;
+  --chart-5: #8E65C7;
+  --radius: 0.25rem; /* 4px Spectrum 2 compact base radius */
+  --sidebar: #EFEFEF;
+  --sidebar-foreground: #222222;
+  --sidebar-primary: #1473E6;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #FFFFFF;
+  --sidebar-accent-foreground: #111111;
+  --sidebar-border: #CACACA;
+  --sidebar-ring: #1473E6;
+  /* Ribbon (MS Office Web / Fluent 2 Light) */
+  --ribbon-shell: #F5F5F5;
+  --ribbon-surface: #FFFFFF;
+  --ribbon-border: #E0E0E0;
+  --ribbon-shadow: 0 2px 8px rgba(0, 0, 0, 0.06), 0 0 1px rgba(0, 0, 0, 0.08);
+  --ribbon-hover: rgba(0, 0, 0, 0.05);
+  --ribbon-active: #EBF3FC;
+  --ribbon-active-border: #B4D6FA;
+  --ribbon-divider: #E0E0E0;
 }
 
-/* Dark palette = Photoshop "Dark" shipped chrome (Required/UIColors.txt):
-   canvas #282828, panel #535353, frame #3B3B3B, divider #3E3E3E,
-   text #F0F0F0 / #D6D6D6, accent #378EF0. Accent/status text uses the
-   lighter stops so it stays readable on the #535353 panel. */
+/* Dark palette = Adobe InDesign / Spectrum 2 "Medium Dark" chrome:
+   pasteboard/canvas #1E1E1E, panel #2C2C2C, frame #252525, elevated #323232,
+   control fill #3A3A3A, border #444444, input border #545454,
+   text #EBEBEB / #A8A8A8, Adobe Spectrum blue accent #378EF0. */
 .dark {
-  --background: oklch(0.2768 0 0); /* #282828 CanvasColor */
-  --foreground: oklch(0.9551 0 0); /* #F0F0F0 DefaultText */
-  --card: oklch(0.4423 0 0); /* #535353 PaletteFill */
-  --card-foreground: oklch(0.9551 0 0);
-  --popover: oklch(0.4423 0 0); /* #535353 */
-  --popover-foreground: oklch(0.9551 0 0);
-  --primary: oklch(0.6435 0.1683 254.061); /* #378EF0 IconBlue */
-  --primary-foreground: oklch(1 0 0); /* #ffffff */
-  --secondary: oklch(0.3979 0 0); /* #474747 WidgetFill */
-  --secondary-foreground: oklch(0.9551 0 0);
-  --muted: oklch(0.3979 0 0); /* #474747 */
-  --muted-foreground: oklch(0.8761 0 0); /* #D6D6D6 WidgetLabelText */
-  --accent: oklch(0.4712 0 0); /* #5B5B5B hover */
-  --accent-foreground: oklch(1 0 0);
-  --destructive: oklch(0.8376 0.0898 29.231); /* #FFB4A8, 4.5:1 on #535353 */
-  --border: oklch(0.3639 0 0); /* #3E3E3E WidgetDivider */
-  --input: oklch(0.5382 0 0); /* #6E6E6E */
-  --ring: oklch(0.7602 0.1185 248.61); /* #72B7F9 focus */
-  --chart-1: oklch(0.6435 0.1683 254.061); /* #378EF0 */
-  --chart-2: oklch(0.7482 0.1599 63.831); /* #F29423 */
-  --chart-3: oklch(0.6654 0.1204 166.913); /* #33AB84 */
-  --chart-4: oklch(0.6617 0.1792 20.628); /* #EC5B62 */
-  --chart-5: oklch(0.6147 0.2237 300.547); /* #9D57F3 */
-  --sidebar: oklch(0.3523 0 0); /* #3B3B3B PaletteFrame */
-  --sidebar-foreground: oklch(0.9551 0 0);
-  --sidebar-primary: oklch(0.6435 0.1683 254.061);
-  --sidebar-primary-foreground: oklch(1 0 0);
-  --sidebar-accent: oklch(0.4423 0 0); /* #535353 selected */
-  --sidebar-accent-foreground: oklch(1 0 0);
-  --sidebar-border: oklch(0.2308 0 0); /* #1D1D1D appframe border */
-  --sidebar-ring: oklch(0.7602 0.1185 248.61);
+  --background: #1E1E1E;
+  --foreground: #EBEBEB;
+  --card: #2C2C2C;
+  --card-foreground: #EBEBEB;
+  --popover: #323232;
+  --popover-foreground: #F0F0F0;
+  --primary: #378EF0;
+  --primary-foreground: #FFFFFF;
+  --secondary: #3A3A3A;
+  --secondary-foreground: #EBEBEB;
+  --muted: #252525;
+  --muted-foreground: #A8A8A8;
+  --accent: #3F3F3F;
+  --accent-foreground: #FFFFFF;
+  --destructive: #E34850;
+  --border: #3E3E3E;
+  --input: #545454;
+  --ring: #4B9CF5;
+  --chart-1: #378EF0;
+  --chart-2: #F29423;
+  --chart-3: #33AB84;
+  --chart-4: #EC5B62;
+  --chart-5: #9D57F3;
+  --sidebar: #252525;
+  --sidebar-foreground: #EBEBEB;
+  --sidebar-primary: #378EF0;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #323232;
+  --sidebar-accent-foreground: #FFFFFF;
+  --sidebar-border: #1A1A1A;
+  --sidebar-ring: #4B9CF5;
+  /* Ribbon (MS Office Web / Fluent 2 Dark) */
+  --ribbon-shell: #252525;
+  --ribbon-surface: #2F2F2F;
+  --ribbon-border: #3F3F3F;
+  --ribbon-shadow: 0 4px 12px rgba(0, 0, 0, 0.35), 0 0 1px rgba(255, 255, 255, 0.08);
+  --ribbon-hover: rgba(255, 255, 255, 0.08);
+  --ribbon-active: rgba(55, 142, 240, 0.24);
+  --ribbon-active-border: rgba(75, 156, 245, 0.55);
+  --ribbon-divider: #424242;
 }
 
 /* Non-token base CSS — kept outside the CLI-managed :root/.dark/@theme blocks
@@ -124,8 +153,27 @@
 @layer base {
   html {
     color-scheme: light;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
   html.dark {
     color-scheme: dark;
+  }
+  /* Subtle InDesign / Spectrum 2 scrollbars */
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  *::-webkit-scrollbar-thumb {
+    background-color: color-mix(in srgb, var(--muted-foreground) 32%, transparent);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in srgb, var(--muted-foreground) 55%, transparent);
   }
 }
