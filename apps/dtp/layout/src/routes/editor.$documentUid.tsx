@@ -1,23 +1,41 @@
 import * as React from 'react';
-import { createFileRoute, Link, redirect, useNavigate } from '@tanstack/react-router';
+import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
+import { Save, X } from 'lucide-react';
 import { ApiError, fetchApi, getApiOrigin, getErrorMessage } from '@publix/core';
-import { Button } from '@publix/ui';
+import {
+  Button,
+  SidebarProvider,
+  TooltipProvider,
+  toast,
+  type NavGroup,
+} from '@publix/ui';
 import {
   LayoutEditor,
   DTP_PROFILE,
   UnitProvider,
   type BookHostAdapter,
   type LayoutEditorHandle,
+  type LayoutEditorRole,
 } from '@publix/layout-editor';
 import type {
   BookListResponse,
   DocumentContentResponse,
   DocumentResponse,
   EditionResponse,
+  TitleResponse,
 } from '@publix/dtp-dto';
 import type { DocumentData } from 'layout-element/react';
+import { useDocumentPicker } from '@/components/book';
+import { formatEditionStatus } from '@/components/edition';
+import { AppShell } from '@/components/layout';
+import { EditorContextProvider } from '@/components/panels';
+import {
+  buildDefaultSidebarTab,
+  buildEditorPanels,
+} from '@/components/panels/panel-registrations';
 import { releaseAssetImageCache } from '@/lib/asset-image-loader';
 import { createApiBookAdapter } from '@/lib/book';
+import { resolvePlaceGunItem } from '@/lib/place-gun-resolver';
 import {
   buildDocumentLockPath,
   createDocumentLockApi,
@@ -43,11 +61,15 @@ const EditorPage = (): React.ReactElement => {
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [versionConflict, setVersionConflict] = React.useState(false);
-  const [status, setStatus] = React.useState<string | null>(null);
+  const [edition, setEdition] = React.useState<EditionResponse | null>(null);
+  const [documentTitle, setDocumentTitle] = React.useState<string>('');
+  const [titleName, setTitleName] = React.useState<string>('');
   const [lockState, setLockState] = React.useState<DocumentLockState>({
     status: 'idle',
     lockExpiresAt: null,
   });
+
+  const { pickDocumentsToAdd, pickerElement } = useDocumentPicker(edition?.uid ?? '');
 
   React.useEffect(() => {
     mountedRef.current = true;
@@ -109,6 +131,18 @@ const EditorPage = (): React.ReactElement => {
           return false;
         }
         setLayoutResourceTitleUid(edition.titleUid);
+        setEdition(edition);
+        setDocumentTitle(meta.title);
+        let title: TitleResponse | undefined;
+        try {
+          title = await fetchApi<TitleResponse>(
+            `/titles/${encodeURIComponent(edition.titleUid)}`,
+          );
+        } catch {
+          title = undefined;
+        }
+        if (cancelled()) return false;
+        if (title !== undefined) setTitleName(title.name);
         documentVersionsRef.current.set(documentUid, content.version);
         setVersion(content.version);
         setDocumentData(content.data as DocumentData);
@@ -131,6 +165,7 @@ const EditorPage = (): React.ReactElement => {
               onOpenDocument: async (id) => {
                 await navigate({ to: '/editor/$documentUid', params: { documentUid: id } });
               },
+              pickDocumentsToAdd,
             });
             if (!cancelled() && adapter.book?.documents.some((doc) => doc.id === documentUid)) {
               setBookAdapter(adapter);
@@ -149,7 +184,7 @@ const EditorPage = (): React.ReactElement => {
         if (!cancelled()) setLoading(false);
       }
     },
-    [documentUid, navigate],
+    [documentUid, navigate, pickDocumentsToAdd],
   );
 
   React.useEffect(() => {
@@ -159,8 +194,10 @@ const EditorPage = (): React.ReactElement => {
     setVersion(0);
     setError(null);
     setVersionConflict(false);
-    setStatus(null);
     setBookAdapter(null);
+    setEdition(null);
+    setDocumentTitle('');
+    setTitleName('');
     setLayoutResourceTitleUid(null);
     void loadDocument(() => cancelled);
     return () => {
@@ -174,7 +211,6 @@ const EditorPage = (): React.ReactElement => {
     if (data === undefined) return;
     const baseVersion = documentVersionsRef.current.get(documentUid) ?? version;
     setSaving(true);
-    setStatus(null);
     setVersionConflict(false);
     try {
       const response = await fetchApi<{ version: number }>(
@@ -188,7 +224,7 @@ const EditorPage = (): React.ReactElement => {
         documentVersionsRef.current.set(documentUid, response.version);
         setVersion(response.version);
       }
-      setStatus('저장되었습니다');
+      toast.add({ type: 'success', description: '저장되었습니다.' });
     } catch (err) {
       if (err instanceof ApiError && err.status === 409 && err.code === 'VERSION_CONFLICT') {
         setVersionConflict(true);
@@ -196,7 +232,7 @@ const EditorPage = (): React.ReactElement => {
           '문서가 이미 갱신되었습니다. 현재 편집 내용이 덮어쓰이지 않도록 자동 새로고침을 보류했습니다.',
         );
       } else {
-        setError(getErrorMessage(err));
+        toast.add({ type: 'error', description: getErrorMessage(err, '저장에 실패했습니다.') });
       }
     } finally {
       if (mountedRef.current) setSaving(false);
@@ -205,7 +241,6 @@ const EditorPage = (): React.ReactElement => {
 
   const handleReload = async (): Promise<void> => {
     setLoading(true);
-    setStatus(null);
     const ok = await loadDocument(() => !mountedRef.current);
     if (ok && mountedRef.current) {
       setError(null);
@@ -214,66 +249,100 @@ const EditorPage = (): React.ReactElement => {
   };
 
   const readOnly = lockState.status === 'locked-by-other' || lockState.status === 'immutable';
+  const editorRole: LayoutEditorRole = readOnly ? 'viewer' : 'layout';
+
+  const editorNavItems: NavGroup['items'] = [
+    { label: '닫기', icon: X, onClick: (): void => { void navigate({ to: '/' }); } },
+    ...(readOnly
+      ? []
+      : [{ label: '저장', icon: Save, onClick: (): void => { void handleSave(); } }]),
+  ];
+  const groups: readonly NavGroup[] = [{ items: editorNavItems }];
+
+  const infoItems = [
+    { label: '출판물', value: titleName },
+    { label: '발행 단위', value: edition?.name ?? '' },
+    { label: '상태', value: edition !== null ? formatEditionStatus(edition.status) : '' },
+    { label: '문서', value: documentTitle },
+    { label: '버전', value: String(version) },
+  ];
 
   return (
     <UnitProvider companyUid={user?.companyUid ?? ''}>
-    <div className="flex h-screen flex-col">
-      <header className="flex shrink-0 items-center gap-2 border-b px-3 py-2 text-sm">
-        <Link to="/" className="underline-offset-2 hover:underline">← 출판물 목록</Link>
-        <div className="flex-1" />
-        {status !== null && <span className="text-xs text-muted-foreground">{status}</span>}
-        <Button size="sm" onClick={() => void handleSave()} disabled={readOnly || saving}>
-          저장
-        </Button>
-      </header>
-      {lockState.status === 'locked-by-other' && (
-        <div role="alert" className="shrink-0 border-b bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
-          다른 사용자가 편집 중인 문서입니다. 읽기 전용으로 표시됩니다.
-        </div>
-      )}
-      {lockState.status === 'immutable' && (
-        <div role="alert" className="shrink-0 border-b bg-muted px-3 py-1.5 text-xs text-muted-foreground">
-          발행 완료 또는 보관된 발행 단위의 문서입니다. 읽기 전용으로 표시됩니다.
-        </div>
-      )}
-      {lockState.status === 'error' && (
-        <div role="alert" className="flex shrink-0 items-center gap-2 border-b bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
-          <span className="flex-1">편집 잠금 상태를 유지할 수 없습니다. 저장 전 네트워크 상태를 확인하세요.</span>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => void lockControllerRef.current?.acquire()}
-          >
-            잠금 다시 시도
-          </Button>
-        </div>
-      )}
-      {error !== null && (
-        <div role="alert" className="flex shrink-0 items-center justify-between gap-2 border-b bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
-          <span>{error}</span>
-          {versionConflict && (
-            <Button size="sm" variant="outline" onClick={() => void handleReload()}>
-              다시 불러오기
-            </Button>
-          )}
-        </div>
-      )}
-      <div className="min-h-0 flex-1">
-        {loading && (
-          <div className="flex h-full items-center justify-center text-sm text-muted-foreground">문서를 불러오는 중…</div>
-        )}
-        {!loading && documentData !== null && (
-          <LayoutEditor
-            ref={editorRef}
-            initialPageData={documentData}
-            features={DTP_PROFILE}
-            role={readOnly ? 'viewer' : 'layout'}
-            layoutSessionLayoutUid={documentUid}
-            {...(bookAdapter !== null && { bookAdapter })}
-          />
-        )}
+      <div className="flex h-svh overflow-hidden">
+        <SidebarProvider>
+          <TooltipProvider>
+            <AppShell roleLabel="문서편집" groups={groups}>
+              <div className="flex h-full flex-col">
+                <div className="flex items-center gap-4 px-4 pb-2 text-sm">
+                  {infoItems.map((item) => (
+                    <div key={item.label} className="flex items-center gap-1.5">
+                      <span className="text-muted-foreground">{item.label}</span>
+                      <span className="font-medium">{item.value}</span>
+                    </div>
+                  ))}
+                </div>
+                {lockState.status === 'locked-by-other' && (
+                  <div role="alert" className="shrink-0 border-b bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
+                    다른 사용자가 편집 중인 문서입니다. 읽기 전용으로 표시됩니다.
+                  </div>
+                )}
+                {lockState.status === 'immutable' && (
+                  <div role="alert" className="shrink-0 border-b bg-muted px-3 py-1.5 text-xs text-muted-foreground">
+                    발행 완료 또는 보관된 발행 단위의 문서입니다. 읽기 전용으로 표시됩니다.
+                  </div>
+                )}
+                {lockState.status === 'error' && (
+                  <div role="alert" className="flex shrink-0 items-center gap-2 border-b bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
+                    <span className="flex-1">편집 잠금 상태를 유지할 수 없습니다. 저장 전 네트워크 상태를 확인하세요.</span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void lockControllerRef.current?.acquire()}
+                    >
+                      잠금 다시 시도
+                    </Button>
+                  </div>
+                )}
+                {error !== null && (
+                  <div role="alert" className="flex shrink-0 items-center justify-between gap-2 border-b bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
+                    <span>{error}</span>
+                    {versionConflict && (
+                      <Button size="sm" variant="outline" onClick={() => void handleReload()}>
+                        다시 불러오기
+                      </Button>
+                    )}
+                  </div>
+                )}
+                <div className="min-h-0 flex-1">
+                  {loading && (
+                    <div className="flex h-full items-center justify-center text-sm text-muted-foreground">문서를 불러오는 중…</div>
+                  )}
+                  {!loading && documentData !== null && edition !== null && (
+                    <EditorContextProvider
+                      value={{ titleUid: edition.titleUid, editionUid: edition.uid, documentUid }}
+                    >
+                      <LayoutEditor
+                        key={documentUid}
+                        ref={editorRef}
+                        initialPageData={documentData}
+                        features={DTP_PROFILE}
+                        role={editorRole}
+                        layoutSessionLayoutUid={documentUid}
+                        panels={buildEditorPanels(editorRole)}
+                        defaultSidebarTab={buildDefaultSidebarTab(editorRole)}
+                        resolvePlaceGunItem={resolvePlaceGunItem}
+                        {...(bookAdapter !== null && { bookAdapter })}
+                      />
+                    </EditorContextProvider>
+                  )}
+                </div>
+                {pickerElement}
+              </div>
+            </AppShell>
+          </TooltipProvider>
+        </SidebarProvider>
       </div>
-    </div>
     </UnitProvider>
   );
 };
