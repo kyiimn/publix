@@ -1,4 +1,11 @@
-import { ApiError, createLogger, fetchApi, getApiOrigin, isPlainEqual } from '@publix/core';
+import {
+  ApiError,
+  bigintFetch,
+  createLogger,
+  fetchApi,
+  getApiOrigin,
+  isPlainEqual,
+} from '@publix/core';
 import type {
   BookDocumentStatusInfo,
   BookHostAdapter,
@@ -13,7 +20,6 @@ import type {
   OutputJobResponse,
 } from '@publix/dtp-dto';
 import type { BookData, BookDocumentEntry, DocumentData } from 'layout-element/react';
-import { bigintFetch } from '../bigint-fetch';
 import { printBook as printBookJob } from '../print-book';
 
 const logger = createLogger('ApiBookAdapter');

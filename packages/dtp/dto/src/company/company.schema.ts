@@ -13,6 +13,7 @@ export const updateCompanySchema = z.object({
 /**
  * Schema for creating a company together with its limits (system bootstrap).
  * Omitted limit fields fall back to the Prisma model defaults.
+ * `maxTitles` and `maxUsers` of `0` mean unlimited.
  */
 export const createCompanySchema = z.object({
   name: z.string().min(1).max(128),

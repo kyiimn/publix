@@ -19,7 +19,8 @@ publix/
 │   └── dtp/
 │       ├── api/            # DTP API server (Express + flat module + Prisma; Phase C)
 │       ├── layout/         # DTP 편집기 호스트 (React + DTP_PROFILE + BookHostAdapter; Phase D)
-│       └── pdf-gen/        # @publix/dtp-pdf-gen — OutputJob 폴링 출력 데몬 (Phase C)
+│       ├── pdf-gen/        # @publix/dtp-pdf-gen — OutputJob 폴링 출력 데몬 (Phase C)
+│       └── system/         # DTP 관리 콘솔 (React + TanStack Router) — /system 부트스트랩 API, 업체 스코프 밖, IP 제어 (Phase E)
 ├── packages/
 │   ├── cts/
 │   │   ├── db/              # CTS Prisma client + generated types (single source of truth)

@@ -31,7 +31,7 @@ const TitleListPage = (): React.ReactElement => {
   return (
     <div className="mx-auto max-w-3xl space-y-4 p-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">제목 목록</h1>
+        <h1 className="text-xl font-semibold">출판물 목록</h1>
         <span className="text-sm text-muted-foreground">{auth.user?.name ?? ''}</span>
       </div>
       {error !== null && <div role="alert" className="text-sm text-destructive">{error}</div>}
@@ -52,7 +52,7 @@ const TitleListPage = (): React.ReactElement => {
           <li className="px-3 py-6 text-center text-sm text-muted-foreground">불러오는 중...</li>
         )}
         {!loading && titles.length === 0 && (
-          <li className="px-3 py-6 text-center text-sm text-muted-foreground">제목이 없습니다.</li>
+          <li className="px-3 py-6 text-center text-sm text-muted-foreground">출판물이 없습니다.</li>
         )}
       </ul>
     </div>

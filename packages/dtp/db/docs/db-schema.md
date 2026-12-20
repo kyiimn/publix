@@ -13,8 +13,8 @@
 4. [도메인별 테이블](#도메인별-테이블)
    - [테넌트 / 조직 / 인증](#테넌트--조직--인증)
    - [OAuth 2.1 / 감사 로그](#oauth-21--감사-로그)
-   - [제목 / 발행단위 / 권한](#제목--발행단위--권한)
-   - [업체 자원 / 제목 오버라이드](#업체-자원--제목-오버라이드)
+   - [출판물 / 발행단위 / 권한](#출판물--발행단위--권한)
+   - [업체 자원 / 출판물 오버라이드](#업체-자원--출판물-오버라이드)
    - [문서 / 북 / 출력 작업](#문서--북--출력-작업)
    - [에셋 / 원고 / 배치](#에셋--원고--배치)
 5. [Enum 정의](#enum-정의)
@@ -29,9 +29,9 @@
 | 테넌트 / 조직 / 인증 | 5 | `dtp_company`, `dtp_company_limit`, `dtp_dept`, `dtp_user`, `dtp_user_token` |
 | OAuth 2.1 | 4 | `dtp_oauth_client`, `dtp_agent_grant`, `dtp_oauth_authorization_code`, `dtp_oauth_token` |
 | 감사 로그 | 1 | `dtp_log` |
-| 제목 / 발행단위 / 권한 | 3 | `dtp_title`, `dtp_edition`, `dtp_role_assignment` |
+| 출판물 / 발행단위 / 권한 | 3 | `dtp_title`, `dtp_edition`, `dtp_role_assignment` |
 | 업체 자원 | 4 | `dtp_font`, `dtp_color`, `dtp_unit`, `dtp_output_preset` |
-| 제목 오버라이드 | 4 | `dtp_title_font_policy`, `dtp_title_font_item`, `dtp_title_color_override`, `dtp_title_color_item` |
+| 출판물 오버라이드 | 4 | `dtp_title_font_policy`, `dtp_title_font_item`, `dtp_title_color_override`, `dtp_title_color_item` |
 | 문서 / 북 / 출력 작업 | 4 | `dtp_document`, `dtp_book`, `dtp_book_document`, `dtp_output_job` |
 | 에셋 / 원고 / 배치 | 5 | `dtp_asset`, `dtp_asset_version`, `dtp_asset_placement`, `dtp_article`, `dtp_article_placement` |
 | **합계** | **30** | |
@@ -68,7 +68,7 @@ dtp_company ─┬─ dtp_company_limit (1:1, company_uid unique)
              │             │               ├─ dtp_output_job
              │             │               └─ dtp_role_assignment
              │             ├─ dtp_article
-             │             ├─ dtp_asset (title_uid nullable → 업체 공용/제목 전용)
+             │             ├─ dtp_asset (title_uid nullable → 업체 공용/출판물 전용)
              │             ├─ dtp_title_font_policy ──< dtp_title_font_item ── dtp_font
              │             └─ dtp_title_color_override ──< dtp_title_color_item
              ├─ dtp_asset ──< dtp_asset_version (원본/프록시 불변 버전)
@@ -98,7 +98,7 @@ dtp_output_job ── dtp_book (nullable) / dtp_document (nullable)
 |------|------|------|------|
 | uid | varchar(36) | PK, uuid | |
 | company_uid | varchar(36) | **unique**, FK → dtp_company, Cascade | 1:1 |
-| max_titles | int | default 10 | 최대 제목 수 |
+| max_titles | int | default 10 | 최대 출판물 수 (0 = 무제한) |
 | max_users | int | default 0 | 최대 사용자 수 (0 = 무제한, CTS 의미와 동일) |
 | storage_bytes | bigint | default 10000000000 | 저장 쿼터 |
 | max_concurrent_outputs | int | default 1 | 동시 출력 수 |
@@ -243,7 +243,7 @@ dtp_output_job ── dtp_book (nullable) / dtp_document (nullable)
 
 - **Index:** `[company_uid, created_at DESC]`(`dtp_log_company_created_idx`), `[user_uid, created_at DESC]`, `[entity_type, entity_uid, created_at DESC]`, `[entity_uid, created_at DESC]`, `[action, created_at DESC]`, `[module, created_at DESC]`, `[request_id]`, `[company_uid, action, created_at DESC]`
 
-### 제목 / 발행단위 / 권한
+### 출판물 / 발행단위 / 권한
 
 #### `dtp_title` (Title)
 
@@ -321,7 +321,7 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
   CHECK ((title_uid IS NOT NULL) <> (edition_uid IS NOT NULL));
 ```
 
-### 업체 자원 / 제목 오버라이드
+### 업체 자원 / 출판물 오버라이드
 
 #### `dtp_font` (Font)
 
@@ -329,7 +329,7 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
 |------|------|------|------|
 | uid | varchar(36) | PK, uuid | |
 | company_uid | varchar(36) | FK → dtp_company, Cascade | |
-| title_uid | varchar(36)? | FK → dtp_title, SetNull | null = 업체 공용, 값 = 제목 전용 (`20261218001000_add_font_title_scope`) |
+| title_uid | varchar(36)? | FK → dtp_title, SetNull | null = 업체 공용, 값 = 출판물 전용 (`20261218001000_add_font_title_scope`) |
 | name | varchar(128) | | `FontEntry.family`과 동일 값 |
 | description | varchar(4096)? | nullable | |
 | file_name | varchar(256) | | 원본 파일명 |
@@ -515,7 +515,7 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
 |------|------|------|------|
 | uid | varchar(36) | PK, uuid | |
 | company_uid | varchar(36) | FK → dtp_company, Cascade | |
-| title_uid | varchar(36)? | FK → dtp_title, SetNull | null = 업체 공용, 값 = 제목 전용 |
+| title_uid | varchar(36)? | FK → dtp_title, SetNull | null = 업체 공용, 값 = 출판물 전용 |
 | name | varchar(255) | | |
 | mime_type | varchar(100) | | |
 | current_version_no | int | default 1 | 최신 불변 버전 번호 |
@@ -566,7 +566,7 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
 |------|------|------|------|
 | uid | varchar(36) | PK, uuid | |
 | company_uid | varchar(36) | FK → dtp_company, Cascade | |
-| title_uid | varchar(36) | FK → dtp_title, Cascade | 제목 소속 |
+| title_uid | varchar(36) | FK → dtp_title, Cascade | 출판물 소속 |
 | name | varchar(255) | | |
 | body | text? | nullable | v1 플레인 텍스트 |
 | version | int | default 1 | |

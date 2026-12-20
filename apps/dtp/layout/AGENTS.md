@@ -13,8 +13,7 @@ src/
 ├── routes/                  # __root, login, index, editions.$titleUid, editor.$documentUid
 ├── stores/auth-store.tsx    # Cookie-based auth context (/auth/me, login, logout)
 ├── lib/
-│   ├── bigint-fetch.ts      # bigintJson-safe fetch wrapper (RULES.md#bigint-json)
-│   ├── layout-loader.ts     # EditorResourceRegistry / FontLoader / ColorRegistry
+│   ├── layout-loader.ts     # EditorResourceRegistry / FontLoader / ColorRegistry (cmykPercentToByte)
 │   ├── asset-image-loader.ts# dtp-asset/{assetUid}/{versionNo} proxy blob cache
 │   ├── document-lock.ts     # lock acquire/heartbeat (5m)/release controller
 │   └── book/                # ApiBookAdapter + LocalFileBookAdapter (BookHostAdapter IoC)

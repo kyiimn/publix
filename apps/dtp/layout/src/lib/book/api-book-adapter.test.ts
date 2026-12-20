@@ -10,8 +10,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@publix/core', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@publix/core')>()),
   fetchApi: (...args: unknown[]) => mocks.fetchApi(...args),
-}));
-vi.mock('../bigint-fetch', () => ({
   bigintFetch: (...args: unknown[]) => mocks.bigintFetch(...args),
 }));
 

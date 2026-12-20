@@ -1,18 +1,24 @@
 import {
-  bigintJson,
   getApiOrigin,
   normalizeHeaders,
   parseErrorResponse,
-} from '@publix/core';
+} from './api-client.js';
+import { bigintJson } from './bigint-json.js';
 
 /**
  * BigInt-safe fetch wrapper using the `@publix/core` tagged wire format and
  * shared API client helpers (`getApiOrigin`, `normalizeHeaders`, `parseErrorResponse`).
  *
- * @param endpoint - API path (origin is prepended via configured API origin)
- * @param options - fetch options
- * @returns unwrapped `data` (or `undefined` for 204)
- * @throws {ApiError} on non-OK responses or `ok: false` envelopes
+ * @template T - Expected response data type.
+ * @param endpoint - API path (origin is prepended via configured API origin).
+ * @param options - Fetch options.
+ * @returns Unwrapped `data` (or `undefined` for 204 No Content).
+ * @throws {ApiError} On non-OK responses or `ok: false` envelopes.
+ *
+ * @example
+ * ```ts
+ * const job = await bigintFetch<OutputJobResponse>('/output-jobs/job-1');
+ * ```
  */
 export const bigintFetch = async <T>(
   endpoint: string,

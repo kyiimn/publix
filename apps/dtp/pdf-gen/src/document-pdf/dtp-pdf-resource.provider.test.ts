@@ -128,9 +128,9 @@ describe("DtpPdfResourceProvider", () => {
     expect(font2Uid.length).toBeGreaterThan(0);
   });
 
-  it("loads colors from resolveEffectiveResources", async () => {
+  it("loads colors from resolveEffectiveResources on the renderer 0-255 byte scale", async () => {
     const colors = await new DtpPdfResourceProvider(companyUid).loadColors();
-    expect(colors["Brand"]).toEqual({ c: 10, m: 20, y: 30, k: 40 });
+    expect(colors["Brand"]).toEqual({ c: 26, m: 51, y: 77, k: 102 });
   });
 
   it("resolves contract asset URLs to proxy base64 and returns null for invalid or cross-company URLs", async () => {

@@ -305,7 +305,7 @@ export const ERROR_MESSAGES_KR: Readonly<Record<ErrorCode, string>> = {
   [ErrorCode.BOOK_BATCH_CONFLICT]: '일괄 저장 대상 문서 중 잠금·버전 충돌이 있습니다.',
   [ErrorCode.ASSET_IN_USE]: '문서에 배치되어 있는 자산은 삭제할 수 없습니다.',
   [ErrorCode.OUTPUT_JOB_NOT_CANCELABLE]: '현재 상태의 출력 작업은 취소할 수 없습니다.',
-  [ErrorCode.TITLE_LIMIT_EXCEEDED]: '회사 제목 생성 한도를 초과했습니다.',
+  [ErrorCode.TITLE_LIMIT_EXCEEDED]: '회사 출판물 생성 한도를 초과했습니다.',
   [ErrorCode.STORAGE_QUOTA_EXCEEDED]: '회사 저장 용량 한도를 초과했습니다.',
   [ErrorCode.WORKER_TIMEOUT]: '출력 작업이 응답하지 않아 실패 처리되었습니다.',
   [ErrorCode.RENDER_FAILED]: 'PDF 렌더링에 실패했습니다.',

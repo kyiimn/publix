@@ -5,6 +5,7 @@ import { Button } from '@publix/ui';
 import {
   LayoutEditor,
   DTP_PROFILE,
+  UnitProvider,
   type BookHostAdapter,
   type LayoutEditorHandle,
 } from '@publix/layout-editor';
@@ -25,10 +26,12 @@ import {
   type DocumentLockState,
 } from '@/lib/document-lock';
 import { setLayoutResourceTitleUid } from '@/lib/layout-loader';
+import { useAuth } from '@/stores/auth-store';
 
 const EditorPage = (): React.ReactElement => {
   const { documentUid } = Route.useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const editorRef = React.useRef<LayoutEditorHandle | null>(null);
   const mountedRef = React.useRef(true);
   const lockControllerRef = React.useRef<DocumentLockController | null>(null);
@@ -213,9 +216,10 @@ const EditorPage = (): React.ReactElement => {
   const readOnly = lockState.status === 'locked-by-other' || lockState.status === 'immutable';
 
   return (
+    <UnitProvider companyUid={user?.companyUid ?? ''}>
     <div className="flex h-screen flex-col">
       <header className="flex shrink-0 items-center gap-2 border-b px-3 py-2 text-sm">
-        <Link to="/" className="underline-offset-2 hover:underline">← 제목 목록</Link>
+        <Link to="/" className="underline-offset-2 hover:underline">← 출판물 목록</Link>
         <div className="flex-1" />
         {status !== null && <span className="text-xs text-muted-foreground">{status}</span>}
         <Button size="sm" onClick={() => void handleSave()} disabled={readOnly || saving}>
@@ -270,6 +274,7 @@ const EditorPage = (): React.ReactElement => {
         )}
       </div>
     </div>
+    </UnitProvider>
   );
 };
 

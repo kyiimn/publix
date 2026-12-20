@@ -54,7 +54,7 @@ const EditionListPage = (): React.ReactElement => {
     <div className="mx-auto max-w-4xl space-y-4 p-6">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold">발행 단위</h1>
-        <Link to="/" className="text-sm underline-offset-2 hover:underline">← 제목 목록</Link>
+        <Link to="/" className="text-sm underline-offset-2 hover:underline">← 출판물 목록</Link>
       </div>
       {error !== null && <div role="alert" className="text-sm text-destructive">{error}</div>}
       {truncatedNotice !== null && (

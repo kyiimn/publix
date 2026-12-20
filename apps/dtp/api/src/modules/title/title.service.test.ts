@@ -57,6 +57,20 @@ describe("TitleService", () => {
     expect(await prisma.title.count({ where: { companyUid } })).toBe(1);
   });
 
+  it("treats maxTitles 0 as unlimited", async () => {
+    const companyUid = await createCompany(0);
+    const admin = await createUser(companyUid, "ADMIN");
+
+    for (let i = 0; i < 11; i += 1) {
+      await service.create(companyUid, admin, {
+        name: `Unlimited Title ${i} ${randomUUID()}`,
+        publicationType: "BOOK",
+      });
+    }
+
+    expect(await prisma.title.count({ where: { companyUid } })).toBe(11);
+  });
+
   it("shows only assigned titles with mine=true and isolates other users", async () => {
     const companyUid = await createCompany();
     const member = await createUser(companyUid, "MEMBER");

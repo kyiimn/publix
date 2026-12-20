@@ -6,7 +6,7 @@
 > **준수 규칙:** 루트 `RULES.md`, `AGENTS.md`, 각 패키지 `RULES.md`/`docs/`
 > **독자:** 웹DTP를 구현하는 그린필드 에이전트. **본 문서의 WU(Work Unit) 하나를 읽으면 참조 파일 목록 + 검증 명령 + 완료 기준까지 모두 주어져 있어, 추가 질문 없이 구현을 착수·완료할 수 있어야 한다.**
 > **범위:** Phase B(데이터·스토리지·DTO) ~ Phase E(관리 UI·통합 검증). Phase A(공유 인프라 추출)는 2026-12-17 완료(§3 참조).
-> **진행 상태 (2026-12-20):** Phase A 완료(2026-12-17) · **Phase B 완료(WU-B00~B15)** — 초기 Prisma validate/generate, 타입체크, 지정 테스트 GREEN, `publix_dtp` 초기 마이그레이션 2건 적용·당시 `migrate status` drift 없음·XOR CHECK 제약 검증 완료. **Phase C 완료(WU-C01~C17, 독립 재검증 및 수정 포함 — 판정·알려진 제약은 §「Phase C 구현 검증 기록」)**. CTS 제약 정렬 migration 1건은 Phase D #6에서 적용 완료(`migrate resolve --applied`, `migrate status` up to date). **Phase D 완료(WU-D01~D08, 2026-12-19 — 검증 결과·알려진 제약은 §「Phase D 구현 검증 기록」)**. **BOOK Phase 7(WU-23~27 — InDesign 대조 북 전역 연동 개선) ✅ 완료(2026-12-20) — 레이어 책임 경계(엔진=순수 처리 / 편집기=배치·커밋 / PDF-gen=저장 문서 렌더 전용) 확정 반영. 상세는 [BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) §7.4·§7.8.** **DTP 잔여 갭 해소(Track A~I) ✅ 완료(2026-12-20) — [DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md](./DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md) 참조(프리셋 매핑·시드 영속화·각주/미주 북 연속·Book MCP·상태 배지·수동 갱신 3종·Export Selected/Print/Package·Include Prefix 토글·공식 N/A 처분).** **DTP 잔여 갭 독립 검증·후속 해소 ✅ 완료(2026-12-20) — 검증 중 결함 4건 수정 + `book.*` intent 전달·`book-edit` 감사·`BookAgentBridge` 정리, 전 워크스페이스 `typecheck`·`test` GREEN, CTS e2e 49/49 (상세 §「DTP 잔여 갭 해소 검증·후속 해소 기록」·상위 계획 §16.3·§16.8).** Phase E 미착수.
+> **진행 상태 (2026-12-20):** Phase A 완료(2026-12-17) · **Phase B 완료(WU-B00~B15)** — 초기 Prisma validate/generate, 타입체크, 지정 테스트 GREEN, `publix_dtp` 초기 마이그레이션 2건 적용·당시 `migrate status` drift 없음·XOR CHECK 제약 검증 완료. **Phase C 완료(WU-C01~C17, 독립 재검증 및 수정 포함 — 판정·알려진 제약은 §「Phase C 구현 검증 기록」)**. CTS 제약 정렬 migration 1건은 Phase D #6에서 적용 완료(`migrate resolve --applied`, `migrate status` up to date). **Phase D 완료(WU-D01~D08, 2026-12-19 — 검증 결과·알려진 제약은 §「Phase D 구현 검증 기록」)**. **BOOK Phase 7(WU-23~27 — InDesign 대조 북 전역 연동 개선) ✅ 완료(2026-12-20) — 레이어 책임 경계(엔진=순수 처리 / 편집기=배치·커밋 / PDF-gen=저장 문서 렌더 전용) 확정 반영. 상세는 [BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) §7.4·§7.8.** **DTP 잔여 갭 해소(Track A~I) ✅ 완료(2026-12-20) — [DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md](./DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md) 참조(프리셋 매핑·시드 영속화·각주/미주 북 연속·Book MCP·상태 배지·수동 갱신 3종·Export Selected/Print/Package·Include Prefix 토글·공식 N/A 처분).** **DTP 잔여 갭 독립 검증·후속 해소 ✅ 완료(2026-12-20) — 검증 중 결함 4건 수정 + `book.*` intent 전달·`book-edit` 감사·`BookAgentBridge` 정리, 전 워크스페이스 `typecheck`·`test` GREEN, CTS e2e 49/49 (상세 §「DTP 잔여 갭 해소 검증·후속 해소 기록」·상위 계획 §16.3·§16.8).** **Phase E 완료(WU-E01~E02, 2026-12-20) — `apps/dtp/system` 관리 콘솔 + `e2e/dtp` 통합 검증 시나리오 1~7·CTS 무회귀 49/49(상세 §「Phase E 구현 검증 기록」).**
 > **하드 제약:** 웹CTS는 북(book)을 사용하지 않는다 — 본 계획의 어떤 변경도 CTS의 동작·직렬화·렌더 결과·e2e 기준선을 깨뜨려서는 안 된다(§1.6 CTS 무회귀 계약).
 
 ---
@@ -304,7 +304,7 @@ cors({ credentials: true, origin: true })
 | `@publix/core`의 `HttpError`/`readIntEnv`/`createTokenBucket` | ✅ 공용화 완료 | DTP API/데몬에서 직접 import |
 | `packages/dto`의 중립 DTO(`AGENT_SCOPES`, MCP envelope 등) | ✅ 이동 완료 | DTP MCP 카탈로그가 `RemoteEditorCatalogEntry`를 import |
 
-### 3.2 DTP 신규 구축 대상 (Phase B·C·D 완료 · Phase E 미착수 — 본 문서의 범위)
+### 3.2 DTP 신규 구축 대상 (Phase B·C·D·E 완료 — 본 문서의 범위)
 
 ```
 pnpm-workspace.yaml            # ✅ WU-B00 완료: 'apps/dtp/*', 'packages/dtp/*' 글롭 추가
@@ -316,7 +316,8 @@ apps/dtp/
 ├── api/       # ✅ Phase C 완료 — Express 5 Flat Module + WS/MCP/OAuth 마운트
 ├── pdf-gen/   # ✅ Phase C 완료 — OutputJob 폴링 출력 데몬
 ├── layout/    # ✅ Phase D 완료 — 편집기 호스트(DTP_PROFILE)
-└── system/    # ⬜ Phase E 미착수(필수) — 관리 콘솔(company·기본 계정 부트스트랩 진입점)
+└── system/    # ✅ Phase E 완료(필수) — 관리 콘솔(company·기본 계정 부트스트랩 진입점)
+e2e/dtp/        # ✅ Phase E 완료 — DTP 통합 E2E Playwright 스위트(부트스트랩 UI + 시나리오 2~7)
 ```
 
 ### 3.3 핵심 도메인 규칙 인덱스 (구현 중 수시 대조 — 전문은 설계 문서 해당 절)
@@ -334,7 +335,7 @@ apps/dtp/
 | 리소스 단일 해석 `resolveEffectiveResources` (문서 스냅샷 > Title 오버라이드 > Company 기본) | 설계 §6.4 | B08, C06, C15 |
 | 북 DB 모델 + 2단계 음수 오프셋 재정렬 + 잠금 TTL(15분·heartbeat·강제 해제) | 설계 §7.5 | B05, C10, D06 |
 | 하이브리드 DAM + 불변 `AssetVersion`(원본/프록시 분리) + 파생 `AssetPlacement` | 설계 §8.1~8.3 | B06, C10, C11 |
-| `Article` 제목 소속 + v1 단방향 배치 + 수동 갱신 | 설계 §8.4 | B06, C12 |
+| `Article` 출판물 소속 + v1 단방향 배치 + 수동 갱신 | 설계 §8.4 | B06, C12 |
 | HTTP 핸들러 내 동기 북 PDF 생성 금지(202 + 큐) | 설계 §10-5 | C10, C13, D06 |
 | `storageUid`/`origStorageUid`/`proxyStorageUid`/`pdfStorageUid` = **storage 상대경로**(uid 아님) | 본 문서 확정(§WU-B09) | B05, B06, C09~C13 |
 
@@ -871,7 +872,7 @@ apps/dtp/
      }
      ```
 
-  2. 제약 해설(구현 에이전트 필독): XOR은 PostgreSQL `CHECK`로만 강제 가능(Prisma DSL 미지원) — `WU-B07`에서 마이그레이션 SQL에 수기 추가한다. 주체/스코프 FK는 모두 `onDelete: Cascade`(사용자·부서·제목·발행단위 삭제 시 고아 행 원천 차단 — 설계 §6.3).
+  2. 제약 해설(구현 에이전트 필독): XOR은 PostgreSQL `CHECK`로만 강제 가능(Prisma DSL 미지원) — `WU-B07`에서 마이그레이션 SQL에 수기 추가한다. 주체/스코프 FK는 모두 `onDelete: Cascade`(사용자·부서·출판물·발행단위 삭제 시 고아 행 원천 차단 — 설계 §6.3).
 - **필수 테스트:** 없음(validate).
 - **검증 명령:** `pnpm --filter @publix/dtp-db exec prisma validate && pnpm --filter @publix/dtp-db exec prisma format`
 - **완료 기준:**
@@ -883,7 +884,7 @@ apps/dtp/
 
 ## WU-B04: 스키마 ③ — 업체 자원·Title 오버라이드 — ✅ 완료 (2026-12-18)
 
-- **목표:** 업체 공용 자원(Font/Color/Unit/OutputPreset)과 제목 단위 폰트 정책·색상 오버라이드(설계 §6.4)가 정의된다.
+- **목표:** 업체 공용 자원(Font/Color/Unit/OutputPreset)과 출판물 단위 폰트 정책·색상 오버라이드(설계 §6.4)가 정의된다.
 - **선순 조건:** WU-B03.
 - **원천 패턴:** `packages/cts/db/prisma/schema.prisma`의 `FontInfo`·`ColorInfo`·`UnitInfo`·`OutputInfo` — **읽고 나서 DTP 모델명으로 이관(필드는 원본 유지)**. 설계 §6.4(오버라이드 의미론).
 - **대상 파일:** `[MODIFY]` `packages/dtp/db/prisma/schema.prisma`
@@ -1133,7 +1134,7 @@ apps/dtp/
      model Asset {
        uid              String    @id @default(uuid())
        companyUid       String    @map("company_uid")
-       titleUid         String?   @map("title_uid") // null = 업체 공용, 값 = 제목 전용 (하이브리드 DAM)
+       titleUid         String?   @map("title_uid") // null = 업체 공용, 값 = 출판물 전용 (하이브리드 DAM)
        name             String    @db.VarChar(255)
        mimeType         String    @map("mime_type") @db.VarChar(100)
        currentVersionNo Int       @default(1) @map("current_version_no")
@@ -1143,7 +1144,7 @@ apps/dtp/
        updatedAt        DateTime  @updatedAt @map("updated_at")
 
        company  Company   @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
-       title    Title?    @relation(fields: [titleUid], references: [uid], onDelete: SetNull) // 제목 삭제 시 업체 공용으로 전환
+       title    Title?    @relation(fields: [titleUid], references: [uid], onDelete: SetNull) // 출판물 삭제 시 업체 공용으로 전환
        createdUser User? @relation("asset_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
        versions AssetVersion[]
        placements AssetPlacement[]
@@ -1199,7 +1200,7 @@ apps/dtp/
      }
      ```
 
-  3. `Article` + `ArticlePlacement` (설계 §8.4 v1 — 제목 소속·단방향 배치·수동 갱신):
+  3. `Article` + `ArticlePlacement` (설계 §8.4 v1 — 출판물 소속·단방향 배치·수동 갱신):
 
      ```prisma
      model Article {
@@ -1336,7 +1337,7 @@ apps/dtp/
      /** 폰트 정책 병합 — 순수 함수 (단위 테스트 대상). */
      export const applyFontPolicy = (
        companyFonts: readonly EffectiveFont[],
-       titleFonts: readonly EffectiveFont[],   // Font.titleUid = titleUid인 제목 전용 폰트
+       titleFonts: readonly EffectiveFont[],   // Font.titleUid = titleUid인 출판물 전용 폰트
        policyMode: TitleFontPolicyMode,
        policyItems: ReadonlyMap<string, number>, // fontUid -> sort (TitleFontItem)
      ): EffectiveFont[];
@@ -1359,19 +1360,19 @@ apps/dtp/
      ```
 
   2. `resolveEffectiveResources` 로더 동작:
-     1. `prisma.font.findMany({ where: { companyUid, isUse: true }, orderBy: { sort: 'asc' } })` — `titleUid: null`(업체 기본)과 `titleUid = titleUid`(제목 전용, `titleUid` 인자가 있을 때)를 **모두** 조회.
+     1. `prisma.font.findMany({ where: { companyUid, isUse: true }, orderBy: { sort: 'asc' } })` — `titleUid: null`(업체 기본)과 `titleUid = titleUid`(출판물 전용, `titleUid` 인자가 있을 때)를 **모두** 조회.
      2. `titleUid`가 있으면 `titleFontPolicy`(items 포함)·`titleColorOverride`(items 포함)를 조회해 순수 병합 함수 호출. 없으면 업체 기본만.
      3. 색상은 `prisma.color.findMany({ where: { companyUid, isUse: true }, orderBy: { sort: 'asc' } })`.
   3. **폰트 정책 의미론(정확히):**
      - 정책 행 자체가 없음 → 업체 기본(`titleUid: null`) 전체.
-     - `INHERIT_ALL` → 업체 기본 전체 (제목 전용 폰트는 **노출하지 않음**).
-     - `ALLOWLIST` → `policyItems`에 매핑된 폰트만(업체 기본 + 제목 전용 폰트 모두 항목이 될 수 있음), `policyItems.sort` 순서.
-     - `EXTEND` → 업체 기본 전체 + 제목 전용 폰트 추가(뒤에 append).
-     - 본 함수는 제목 전용 폰트 스코프(`Font.titleUid`)를 지원하기 위해 WU-B04의 `Font` 모델에 `titleUid String?`를 추가한다 — **하이브리드 스코프는 설계 §8.1의 Asset 패턴 계승(§6.4 EXTEND 의미론의 구현 수단)**. 이에 따라 `[MODIFY] schema.prisma`(Font에 `titleUid` + `@@index([companyUid, titleUid])` + `title Title?` 관계 SetNull)와 재마이그레이션(`--name add_font_title_scope`)이 본 WU에 포함된다. **스키마 변경은 사용자 승인 필요.**
+     - `INHERIT_ALL` → 업체 기본 전체 (출판물 전용 폰트는 **노출하지 않음**).
+     - `ALLOWLIST` → `policyItems`에 매핑된 폰트만(업체 기본 + 출판물 전용 폰트 모두 항목이 될 수 있음), `policyItems.sort` 순서.
+     - `EXTEND` → 업체 기본 전체 + 출판물 전용 폰트 추가(뒤에 append).
+     - 본 함수는 출판물 전용 폰트 스코프(`Font.titleUid`)를 지원하기 위해 WU-B04의 `Font` 모델에 `titleUid String?`를 추가한다 — **하이브리드 스코프는 설계 §8.1의 Asset 패턴 계승(§6.4 EXTEND 의미론의 구현 수단)**. 이에 따라 `[MODIFY] schema.prisma`(Font에 `titleUid` + `@@index([companyUid, titleUid])` + `title Title?` 관계 SetNull)와 재마이그레이션(`--name add_font_title_scope`)이 본 WU에 포함된다. **스키마 변경은 사용자 승인 필요.**
   4. **색상 오버라이드 의미론(정확히):** `swatchKey` = `Color.name` 매칭. `OVERRIDE` = 동일 키의 cmyk 교체, `EXTEND` = 신규 키 추가(cmyk 필수), `HIDE` = 제거. 결과는 회사 `sort`순 유지, `EXTEND` 항목은 뒤에 append.
 - **필수 테스트 (`resolve-effective-resources.test.ts`) — 순수 함수 대상, 아래 시나리오 전부:**
-  1. `INHERIT_ALL`: 업체 기본 2개 + 제목 전용 1개 → 기본 2개만.
-  2. `ALLOWLIST`: 기본 3개 중 2개 매핑 + 제목 전용 1개 매핑 → 3개가 sort 순서대로.
+  1. `INHERIT_ALL`: 업체 기본 2개 + 출판물 전용 1개 → 기본 2개만.
+  2. `ALLOWLIST`: 기본 3개 중 2개 매핑 + 출판물 전용 1개 매핑 → 3개가 sort 순서대로.
   3. `EXTEND`: 기본 2개 + 전용 1개 → 3개(전용이 마지막).
   4. `OVERRIDE`: `swatchKey` 일치 색상의 cmyk 교체(미일치 키는 그대로).
   5. `EXTEND`(색상): 회사에 없는 키 추가 — cmyk 값 정확.
@@ -1547,7 +1548,7 @@ apps/dtp/
 
 ## WU-B12: dtp-dto ② — title·edition 스키마·응답 — ✅ 완료 (2026-12-18)
 
-- **목표:** 제목·발행단위(생성 검증·fork·상태 전이·인쇄 사양) 스키마가 정의된다.
+- **목표:** 출판물·발행단위(생성 검증·fork·상태 전이·인쇄 사양) 스키마가 정의된다.
 - **선순 조건:** WU-B10.
 - **원천 패턴:** `packages/cts/dto/src/{media,page-layout}/*.schema.ts`(superRefine·discriminated 관례).
 - **대상 파일:**
@@ -1625,7 +1626,7 @@ apps/dtp/
 
      /**
       * 5단계 평가(설계 §6.3). `assignments`는 호출자(서비스)가 대상 스코프
-      * (editionUid = 대상 또는 titleUid = 대상 제목)로 미리 필터링한 후보 행 전부.
+      * (editionUid = 대상 또는 titleUid = 대상 출판물)로 미리 필터링한 후보 행 전부.
       * 순수 함수 — DB/비동기 금지.
       */
      export const evaluateEffectiveRoles = (
@@ -2014,7 +2015,7 @@ apps/dtp/
      /** 편집 가능(DRAFT만) — 409 EDITION_NOT_EDITABLE. */
      export const assertEditionEditable = (edition: Edition): void;
 
-     /** 제목 스코프 최소 역할 게이트 (title 소속 자원·원고용). 403 ROLE_DENIED. */
+     /** 출판물 스코프 최소 역할 게이트 (title 소속 자원·원고용). 403 ROLE_DENIED. */
      export const assertTitleRole = async (user: AuthUserEntity, titleUid: string, minRole: DtpRole): Promise<void>;
      ```
 
@@ -2027,7 +2028,7 @@ apps/dtp/
   3. DENY가 ALLOW 덮음(Title+User DENY vs Title+Dept ALLOW) → 403.
   4. `IN_REVIEW`에서 EDITOR `EDIT` → 409 EDITION_NOT_EDITABLE.
   5. `PUBLISHED`에서 ADMIN `EDIT` → 409 EDITION_IMMUTABLE(불변은 권한보다 우선).
-  6. `assertTitleRole`: 타 제목 무권한 → 403; 제목 `VIEWER`로 `minRole: VIEWER` 통과.
+  6. `assertTitleRole`: 타 출판물 무권한 → 403; 출판물 `VIEWER`로 `minRole: VIEWER` 통과.
 - **검증 명령:** `pnpm --filter @publix/dtp-api exec tsc --noEmit && pnpm --filter @publix/dtp-api exec vitest run src/lib/edition-guard.test.ts`
 - **완료 기준:** [x] 6시나리오 GREEN [x] 게이트 내 `canPerformEditionAction` 외의 매트릭스 하드코딩 0건
 
@@ -2035,7 +2036,7 @@ apps/dtp/
 
 ## WU-C08: title 모듈
 
-- **목표:** 제목 CRUD·한도·오버라이드 정책 API가 동작한다.
+- **목표:** 출판물 CRUD·한도·오버라이드 정책 API가 동작한다.
 - **선순 조건:** WU-C07, WU-B12.
 - **대상 파일:** `[CREATE]` `apps/dtp/api/src/modules/title/title.{route,controller,service}.ts` (+ `title.service.test.ts`) — 라우트: `authenticate` + `requireCompanyScope`.
 - **구현 명세:**
@@ -2046,7 +2047,7 @@ apps/dtp/
   5. `GET/PUT /titles/:uid/font-policy`·`GET/PUT /titles/:uid/color-override` — 권한은 3과 동일(EDITOR+). PUT은 정책 행 upsert + 항목 전량 치환(차등 patch 없음). `OVERRIDE/EXTEND`의 cmyk 필수 검증은 DTO(WU-B12)가 담당. 감사 UPDATE(after 스냅샷).
 - **필수 테스트 (DB):**
   1. 생성 한도 초과 → 422 `TITLE_LIMIT_EXCEEDED`.
-  2. `mine=true` — 부여받은 제목만 노출(타 사용자 제목 격리).
+  2. `mine=true` — 부여받은 출판물만 노출(타 사용자 출판물 격리).
   3. color-override PUT 후 `GET /resources?titleUid` 반영 확인(HIDE로 사라짐).
 - **검증 명령:** `pnpm --filter @publix/dtp-api exec tsc --noEmit && pnpm --filter @publix/dtp-api exec vitest run src/modules/title/`
 - **완료 기준:** [x] 테스트 GREEN [x] 감사 로그 기록 확인
@@ -2151,7 +2152,7 @@ apps/dtp/
      4. `Asset`(currentVersionNo=1) + `AssetVersion(versionNo=1, orig/proxy 경로, widthPx/heightPx/dpi/colorSpace, bytes=원본 크기 BigInt, sha256=원본 해시)` 생성. 감사 CREATE.
   2. `POST /assets/:uid/versions`(multipart) — 동일 파이프라인(쿼터 검사 포함), `versionNo = currentVersionNo + 1`로 **새 행 추가**. 기존 `AssetVersion` 행·스토리지 파일 **절대 덮어쓰지 않는다**(설계 §8.2 불변식). `Asset.currentVersionNo`만 갱신. 감사 UPDATE.
      - 쿼터는 파일 처리 전 빠른 거절에 더해, DB 반영 시점에 `withCompanyQuotaLock` 안에서 다시 계산한다. 동시 업로드가 함께 한도를 넘기지 않도록 이 최종 검사를 직렬화한다.
-  3. `GET /assets?titleUid=&scope=` — `scope=TITLE`: `titleUid` 필수 + 해당 title `VIEWER` → **제목 전용 + 업체 공용 함께**(타 제목 전용 격리 — 설계 §8.1). `scope=COMPANY`: 공용만(멤버 이상). `isUse` 필터 없음(에셋은 소프트 삭제 없음 — 삭제는 하드).
+  3. `GET /assets?titleUid=&scope=` — `scope=TITLE`: `titleUid` 필수 + 해당 title `VIEWER` → **출판물 전용 + 업체 공용 함께**(타 출판물 전용 격리 — 설계 §8.1). `scope=COMPANY`: 공용만(멤버 이상). `isUse` 필터 없음(에셋은 소프트 삭제 없음 — 삭제는 하드).
   4. `GET /assets/:uid`·`GET /assets/:uid/versions` — `VIEWER`(title 스코프) 또는 멤버(공용).
   5. `GET /assets/:uid/versions/:no/proxy` — 스트림(`storage.read` → `res` — `VIEWER`).
   6. `GET /assets/:uid/versions/:no/original` — 스트림 — **`EDITOR` 이상**(인쇄 원본 보호).
@@ -2161,7 +2162,7 @@ apps/dtp/
   1. 업로드 → 원본/프록시 파일 존재 + `sha256`·`bytes` 일치 + v1.
   2. 버전 추가 → v2 행 + **v1 원본 바이트 read-back 동일**(불변).
   3. placements의 `isOutdated`: v2 추가 후 v1 배치 목록에서 true.
-  4. `scope=TITLE`에서 타 제목 전용 자산 미노출 + 공용 자산 노출.
+  4. `scope=TITLE`에서 타 출판물 전용 자산 미노출 + 공용 자산 노출.
   5. 배치 존재 시 DELETE → 409 `ASSET_IN_USE`.
   6. 쿼터: `storageBytes`를 현재 사용량 이하로 시드 후 업로드 → 422 `STORAGE_QUOTA_EXCEEDED`(파일·행 생성 0건).
 - **검증 명령:** `pnpm --filter @publix/dtp-api exec tsc --noEmit && pnpm --filter @publix/dtp-api exec vitest run src/modules/asset/`
@@ -2171,7 +2172,7 @@ apps/dtp/
 
 ## WU-C12: article 모듈 — 원고·v1 단방향 배치
 
-- **목표:** 제목 소속 원고 CRUD와 배치(Provenance 기록 + 텍스트 반환, 수동 갱신)가 동작한다.
+- **목표:** 출판물 소속 원고 CRUD와 배치(Provenance 기록 + 텍스트 반환, 수동 갱신)가 동작한다.
 - **선순 조건:** WU-C07, WU-B13.
 - **대상 파일:** `[CREATE]` `apps/dtp/api/src/modules/article/article.{route,controller,service}.ts` (+ `article.service.test.ts`)
 - **구현 명세:**
@@ -2399,7 +2400,7 @@ apps/dtp/
 - 출력 작업의 worker 소유권 없는 heartbeat/종료 갱신과 저장 PDF 고아 파일: `RUNNING + workerId` 조건부 갱신, 소유권 상실 시 산출물 정리, document/edition/company 관계 검증을 추가했다.
 - 회사별 동시 출력 상한이 서로 다른 작업의 병렬 claim으로 초과할 수 있던 문제: 회사별 advisory transaction lock으로 claim을 직렬화하고, 한도 1에서 서로 다른 QUEUED 작업 두 개를 동시에 claim하는 회귀 테스트를 추가했다.
 - 출력 취소와 worker claim 경합: `QUEUED` 조건부 갱신 및 동시 취소 회귀 테스트를 추가했다.
-- 제목·문서·원고 목록에서 단순 RoleAssignment 행 존재만으로 DENY를 무시하던 경로와 출력 작업 단건 조회의 VIEW 가드 누락: 권한 평가기/행위 가드를 통한 범위 필터링을 추가했다. 제목 스코프 `minRole`은 설계대로 역할 간 상속 없이 정확히 평가한다.
+- 출판물·문서·원고 목록에서 단순 RoleAssignment 행 존재만으로 DENY를 무시하던 경로와 출력 작업 단건 조회의 VIEW 가드 누락: 권한 평가기/행위 가드를 통한 범위 필터링을 추가했다. 출판물 스코프 `minRole`은 설계대로 역할 간 상속 없이 정확히 평가한다.
 - 기본 JWT secret(`change-me`) 사용 위험, 로그인 동시 요청의 다중 세션 가능성, 비밀번호 변경 후 문서 잠금 잔존: 비테스트 secret 누락/짧음 시 시작을 거부하고, 로그인·refresh·비밀번호 변경을 같은 user lock으로 직렬화하며, 비밀번호 변경에서 토큰·잠금을 함께 해제하고 감사 기록한다.
 - OAuth 설정 검증을 `createApp()`에서 프로세스 bootstrap으로 옮겨 앱 factory가 설정검증 부작용 없이 호출되게 했다. `.env.example`에는 복사해 쓸 수 있는 고정 인증 비밀값을 두지 않는다.
 - 업체명·부서명·사용자명과 loginId의 길이를 CTS 128자로 일치시키고, loginId를 전역 유니크로 바꿨다. CTS와 달랐던 업체별 부서명 유니크 제약을 제거해 같은 업체에서도 이름이 같은 부서를 허용한다. DTO·DB migration·설계 문서·로그인 조회 경로를 함께 갱신했다.
@@ -2448,7 +2449,7 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
 
 ## WU-D01: `@publix/dtp-layout` 편집기 호스트 스캐폴딩
 
-- **목표:** `DTP_PROFILE` 편집기 호스트 앱(로그인·제목/발행단위 브라우저·문서 편집·리소스 로딩·WS 세션)이 뜬다.
+- **목표:** `DTP_PROFILE` 편집기 호스트 앱(로그인·출판물/발행단위 브라우저·문서 편집·리소스 로딩·WS 세션)이 뜬다.
 - **선순 조건:** Phase C.
 - **원천 패턴(전부 먼저 읽는다):** `apps/cts/layout/{ARCHITECTURE.md, AGENTS.md, package.json, tsconfig.json, vite.config.ts, index.html, src/main.tsx, src/index.css, src/routes/__root.tsx, src/stores/auth-store*, src/lib/layout-loader.ts, src/lib/image-cache.ts}` + `packages/layout-editor/docs/{ARCHITECTURE, HOST_INTEGRATION, FEATURES}.md` + `packages/layout-editor/src/components/features/features.ts`(`DTP_PROFILE`·`resolveFeatures`).
 - **대상 파일:**
@@ -2463,7 +2464,7 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
 
     > **경로 단계 주의(2026-12-20 정정):** `apps/dtp/layout/src/` 기준 리포 루트는 **4단계** 위(`../../../../`)다. 3단계(`../../../`)는 `apps/packages/...`로 잘못 해석되어 theme.css가 500으로 실패하고 앱이 마운트되지 않는다(검증 기록 §「Phase D 후속 보완」 #1). CTS 원형(`apps/cts/layout`)의 `index.css`도 4단계다.
 
-  - `[CREATE]` `src/main.tsx`·`src/routes/__root.tsx`(AppShell 최소)·`src/routes/login.tsx`·`src/routes/index.tsx`(제목 목록)·`src/routes/editions.$titleUid.tsx`(발행단위 목록)·`src/routes/editor.$documentUid.tsx`(편집)
+  - `[CREATE]` `src/main.tsx`·`src/routes/__root.tsx`(AppShell 최소)·`src/routes/login.tsx`·`src/routes/index.tsx`(출판물 목록)·`src/routes/editions.$titleUid.tsx`(발행단위 목록)·`src/routes/editor.$documentUid.tsx`(편집)
   - `[CREATE]` `src/stores/auth-store.ts`(CTS 원형 — 로그인 상태·`/auth/me` 부트스트랩)
   - `[CREATE]` `src/lib/bigint-fetch.ts` — RULES.md#bigint-json의 클라이언트 래퍼(`bigintFetch`, `bigintJson` — WU-C01 인프라와 동일 와이어 형식)
   - `[CREATE]` `src/lib/layout-loader.ts` — `EditorResourceRegistry` 등록: `GET /resources?titleUid=`의 fonts/colors → 엔진 `FontLoader`·`ColorRegistry` + `UnitProvider` 단위 (WU-C06 계약)
@@ -2475,7 +2476,7 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
   3. 북(Book) UI는 본 WU 범위 아님(WU-12~16·WU-22가 담당) — 호스트는 문서 편집만.
   4. 감사 로그·`AGENTS.md`(CTS layout 원형 편집: 파일 참조 경로 교체) 작성.
 - **필수 테스트:** `src/App.test.tsx` 스모크(CTS layout `App.test.tsx` 원형 — 라우트 렌더). 잠금 루틴은 `src/lib/document-lock.test.ts`(가짜 fetch 주입: heartbeat 5분 타이머는 **fake 타이머**로, 실제 sleep 금지).
-- **검증 명령:** `pnpm --filter @publix/dtp-layout exec tsc --noEmit && pnpm --filter @publix/dtp-layout exec vitest run && pnpm --filter @publix/dtp-layout exec pnpm dev`(수동: 로그인→제목→발행단위→문서 편집 화면 진입 — WU 보고에 기록)
+- **검증 명령:** `pnpm --filter @publix/dtp-layout exec tsc --noEmit && pnpm --filter @publix/dtp-layout exec vitest run && pnpm --filter @publix/dtp-layout exec pnpm dev`(수동: 로그인→출판물→발행단위→문서 편집 화면 진입 — WU 보고에 기록)
 - **완료 기준:**
   - [x] 타입체크·테스트 GREEN
   - [x] `DTP_PROFILE`로 편집기가 열리고(피처 전 활성) 저장·잠금 연동이 WU-C10 계약과 일치
@@ -2624,7 +2625,7 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
 ### #1 [차단→해결] DTP 편집기 호스트 앱 부트스트랩 실패
 - **원인:** `apps/dtp/layout/src/index.css`가 계획 원문 스니펫을 그대로 복사해 theme import를 3단계 경로(`../../../`)로 작성 → `apps/packages/...`로 해석되어 `/src/index.css` 500 → 앱 미마운트. 계획서 스니펫 자체도 오기.
 - **수정:** `index.css`를 4단계 경로(`../../../../`)로 교정 + `@source "../../../../packages/layout-editor/src"` 추가(layout-editor AGENTS.md 필수) + `body { margin:0 }`·`#root{min-height:100vh}` base 추가. 본 WU-D01 명세 스니펫도 4단계로 정정.
-- **검증:** dev 서버에서 `/src/index.css` 200, 오류 오버레이 0건, `#root` 렌더 확인(제목 목록 화면 출력). Playwright로 실측.
+- **검증:** dev 서버에서 `/src/index.css` 200, 오류 오버레이 0건, `#root` 렌더 확인(출판물 목록 화면 출력). Playwright로 실측.
 
 ### #2 [중요→해결] 책등 폭 자동 표시 + 중철 4배수 프리플라이트
 - **수정:**
@@ -2890,7 +2891,7 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
 
 # Phase E — 관리 UI & 통합 검증
 
-## WU-E01: `@publix/dtp-system` 관리 콘솔 (필수 — 부트스트랩 진입점)
+## WU-E01: `@publix/dtp-system` 관리 콘솔 (필수 — 부트스트랩 진입점) — ✅ 완료 (2026-12-20)
 
 - **목표:** 시스템 관리자가 업체 스코프 **밖**에서 company를 생성하고 기본 계정을 만드는 관리 콘솔이 제공된다. **`/admin`은 이미 업체 내부 사용자만 접근할 수 있으므로, 이 콘솔(과 WU-C04a의 `/system` API)이 DTP의 유일한 부트스트랩 진입점이다.** (설계 §11.2 "필요시"에서 본 계획이 필수로 승격.)
 - **선순 조건:** WU-C04a(`/system` API), Phase C.
@@ -2902,28 +2903,54 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
      - **회사별 사용자**(기본 계정 생성 — `loginId`/`password`/`name`/`companyRole`(OWNER/ADMIN/MEMBER)/부서).
      - **회사별 부서** CRUD.
   3. (선택 확장 — 부트스트랩 범위 외) 역할 부여·자원(폰트/색상/단위/출력 프리셋)·출력 작업 모니터 페이지는 JWT 기반 `/admin` 소비 페이지로 병행 제공 가능. 존재 시 `OutputJob.bytes` 표기는 `bigintFetch` 결과(`bigint`)를 문자열 포맷 — `Number()` 캐스팅 금지.
-- **완료 기준:** [ ] 타입체크 GREEN [ ] company 생성 → 기본 계정 생성 → `/auth/login` → `layout` 접근의 부트스트랩 경로 수동 동작 확인 기록
+- **완료 기준:** [x] 타입체크 GREEN [x] company 생성 → 기본 계정 생성 → `/auth/login` → `layout` 접근의 부트스트랩 경로 동작 확인 기록(API + `e2e/dtp/tests/bootstrap-console.spec.ts`)
+- **구현 기록:** `apps/dtp/system` (company·user·dept 3-file 페이지 + dialog/columns 테스트, `bigintFetch`/`bigintJson` 사용, 생성 후 `/user?companyUid=`로 기본 계정 생성 안내). DTO에 `SystemCompanyResponse`·`CompanyListResponse` 추가.
 
 ---
 
-## WU-E02: 전체 통합 검증 — 화면↔PDF 동일성·저장소 중립·MCP E2E
+## WU-E02: 전체 통합 검증 — 화면↔PDF 동일성·저장소 중립·MCP E2E — ✅ 완료 (2026-12-20)
 
 - **목표:** 웹DTP 전 스택이 설계의 기대 동작(§6~§8 "기대 동작" 전부)을 만족함을 검증한다.
 - **선순 조건:** Phase D 전체(+필수 WU-E01).
 - **대상 파일:**
   - `[CREATE]` `e2e/dtp/`(또는 루트 `e2e/` 설정에 DTP 프로젝트 추가 — CTS `e2e/` 구조 확인 후 계승. **루트 설정 변경은 순수 추가만 허용** — CTS 프로젝트 정의·시나리오 무변경; 순수 추가가 불가능한 구조면 `e2e/dtp/playwright.config.ts`를 별도로 만든다) — Playwright 설정·시나리오
-  - `[MODIFY]` 필요 시 시드 스크립트(`apps/dtp/api/src/scripts/` — 관리자·제목·발행단위·문서·북 시드)
+  - `[MODIFY]` 필요 시 시드 스크립트(`apps/dtp/api/src/scripts/` — 관리자·출판물·발행단위·문서·북 시드)
 - **구현 명세(검증 시나리오 — 전부 통과해야 웹DTP 완성 선언):**
   1. **모노레포 게이트:** `pnpm -r typecheck` + `pnpm -r test` — 전 패키지 GREEN. **CTS 무회귀 종결:** `@publix/cts-api`·`@publix/cts-layout`·`@publix/cts-system`·`@publix/cts-pdf-gen` 타입체크·테스트 및 `pnpm test:e2e` CTS 스위트(기준선 49/49)가 변경 없이 통과 — §1.6.
-  2. **상태·권한 E2E(설계 §6.3 기대 동작):** 로그인 → 제목 생성 → 발행단위(DRAFT) → 문서 편집 저장 → 검토 요청(`IN_REVIEW`) → EDITOR 저장 거부(409) → 승인(`APPROVED`) → 발행 확정(`PUBLISHED`) → 저장 거부(409 `EDITION_IMMUTABLE`) → fork → 새 판 편집 가능. 각 단계에서 무권한 사용자 차단(403) 확인.
+  2. **상태·권한 E2E(설계 §6.3 기대 동작):** 로그인 → 출판물 생성 → 발행단위(DRAFT) → 문서 편집 저장 → 검토 요청(`IN_REVIEW`) → EDITOR 저장 거부(409) → 승인(`APPROVED`) → 발행 확정(`PUBLISHED`) → 저장 거부(409 `EDITION_IMMUTABLE`) → fork → 새 판 편집 가능. 각 단계에서 무권한 사용자 차단(403) 확인.
   3. **비동기 출력 E2E(설계 §6.2-5 기대 동작):** 3문서 북 `POST /books/:uid/export-pdf` → 202 수신 응답시간 기록 → `GET /output-jobs/:uid` 폴링으로 `RUNNING`(progress 증가) → `COMPLETED` → 다운로드 PDF의 페이지 수·책등 폭(§WU-B15 공식)·중철 4배수 확인.
   4. **저장소 중립 파리티(설계 §7.2 기대 동작):** 동일 3문서 북을 (a) DB 어댑터 경유 데몬 출력, (b) `.pubxbook` + `LocalFileBookDataSourceAdapter` CLI 출력 — **페이지 수·링크·아웃라인 100% 일치** 단언(BOOK WU-11 원문 테스트의 전 스택 확장).
   5. **화면↔PDF 동일성(설계 §6.4 기대 동작):** 편집기에서 Title 폰트 ALLOWLIST·색상 OVERRIDE 적용 상태로 저장 → 데몬 PDF의 폰트 임베드·CMYK 값이 `resolveEffectiveResources` 결과와 일치(원본 대조).
   6. **MCP E2E:** CTS e2e(49/49) 구조를 계승 — 브라우저 consent(login→register→authorize→token)→`/mcp/layout` 툴 호출 → 문서 화면(DOM) 반영. DTP 카탈로그(`dtp-tool-catalog`) 기준.
   7. **에셋 불변성(설계 §8.2):** v1 배치 → v2 업로드 → v1 원본 read-back 바이트 동일 → placements `isOutdated` 표시 → 재배치 → PDF에 v2 반영.
 - **완료 기준(웹DTP 완성의 정의):**
-  - [ ] 시나리오 1~7 전부 통과 + 기록(E2E 리포트)
-  - [x] 루트 `AGENTS.md`의 프로젝트 구조도에 DTP 앱·패키지 반영 완료(2026-12-20 — `apps/dtp/{api,layout,pdf-gen}`, `packages/dtp/{db,dto,storage}`)
+  - [x] 시나리오 1~7 전부 통과 + 기록(E2E 리포트 — §「Phase E 구현 검증 기록」, [`e2e/dtp/README.md`](../e2e/dtp/README.md))
+  - [x] 루트 `AGENTS.md`의 프로젝트 구조도에 DTP 앱·패키지 반영 완료(2026-12-20 — `apps/dtp/{api,layout,pdf-gen,system}`, `packages/dtp/{db,dto,storage}`)
+
+---
+
+## Phase E 구현 검증 기록 (2026-12-20)
+
+### WU-E01 — `@publix/dtp-system` 관리 콘솔 ✅
+- 생성: `apps/dtp/system` (TanStack Router + `@publix/ui`, company/user/dept 3-file 페이지 + dialog/columns + `bigint-fetch`). `/system/companies*` API 소비, `bigintFetch`/`bigintJson`로 `storageBytes` bigint 처리. 업체 생성 후 `/user?companyUid=`로 이동해 기본 계정(OWNER) 생성을 안내하고, 계정이 없는 업체에는 안내 배너를 표시한다.
+- DTO 보강: `SystemCompanyResponse`·`CompanyListResponse` (`packages/dtp/dto/src/company/company.response.ts`).
+- 검증: `tsc --noEmit` GREEN, `vitest` **20/20** (company/dept/user dialog·column formatter·bigintFetch). 부트스트랩 경로는 API 검증 + `e2e/dtp/tests/bootstrap-console.spec.ts`(관리 콘솔 UI에서 업체/OWNER 생성 → layout 로그인 → 출판물 목록)로 확인.
+
+### WU-E02 — 전체 통합 검증 ✅
+- E2E 스위트: `e2e/dtp/`(별도 `playwright.config.ts`, 루트 스크립트 `test:e2e:dtp` 추가). 실제 API(:3100)·PDF 데몬·layout(:5273)·system(:5274)을 사용하며 각 스펙이 `/system` 부트스트랩으로 격리 업체를 생성·정리한다. `lib/pdf.ts`는 `pdf-lib`를 `apps/dtp/pdf-gen`에서 로드해 페이지/링크/아웃라인/임베드 폰트/이미지 XObject/CMYK 연산자를 검증한다(신규 e2e 의존성 0).
+- 결과 — `pnpm test:e2e:dtp`: **8/8 통과** (7 spec, 35.7s).
+  - 시나리오 2: DRAFT→IN_REVIEW→APPROVED→PUBLISHED→fork. IN_REVIEW EDITOR 저장 409 `EDITION_NOT_EDITABLE`, PUBLISHED 저장 409 `EDITION_IMMUTABLE`, 무권한 사용자 403 `ROLE_DENIED`, fork 새 판 편집 가능(원본 문서 불변).
+  - 시나리오 3: 3문서 북(60 pages) `POST /books/:uid/export-pdf` **202 ≈ 14–18ms**(<100ms 단언). 폴링에서 `RUNNING` progress `0→66` 관찰 후 `COMPLETED` 100%. 다운로드 PDF 60페이지·중철 60%4=0·책등 폭 `(60/2)*0.095 = 2.85mm`(§WU-B15 공식) 확인.
+  - 시나리오 4: BOOK_PACKAGE zip의 `.pubxbook`을 `apps/dtp/pdf-gen/src/scripts/render-pubxbook-cli.ts`(`LocalFileBookDataSourceAdapter` CLI)로 렌더 → 데몬 DB 어댑터 PDF와 **페이지 수 9·`/Link /GoTo` 4개·`/Outlines` 3개(서문/제1장/제2장 → 0/2/6)·페이지 폭 100% 일치**.
+  - 시나리오 5: Title 폰트 ALLOWLIST(임베드 폰트 1종만 — KMIBMyoungjo/SabmlM, Pretendard 미임베드)·색상 OVERRIDE(C100 M0 Y0 K0 → PDF `1 0 0 0 k`)가 `/resources`(= `resolveEffectiveResources`) 결과와 일치.
+  - 시나리오 6: 브라우저 consent(`/register`→`/authorize`→승인→`/token`) → `/mcp/layout` `layout.session.attach`(편집기 승인) → `layout.frame.create` → 편집기 DOM(`x-layout-frame`/`x-layout-text-frame`) 반영 및 `layout.frame.get` 기하 일치.
+  - 시나리오 7: v1 8×8 배치 PDF(8×8 image XObject) → v2 12×12 업로드(v1/v2 원본 read-back 바이트 동일) → placements `isOutdated` true → 재배치(placed=2, `isOutdated` false) → PDF가 12×12 XObject를 포함하고 8×8은 부재.
+- 모노레포 게이트(시나리오 1): `pnpm -r typecheck` GREEN · `pnpm -r --workspace-concurrency=1 test` exit 0 (전 패키지 GREEN: core 37·dto 42·dtp-db 8·layout-element 1252·layout-editor 911·pdf-renderer 133·layout-session 88·dtp-dto 59·@publix/dto 42·dtp-api 109·dtp-pdf-gen 14·dtp-system 20·cts-api 119·cts-layout 109·cts-system 21·cts-pdf-gen 9 등) · CTS 소비자 타입체크(`cts-api`·`cts-dto`·`cts-pdf-gen`·`cts-layout`·`cts-system`) GREEN · core/dto Tier 1 기존 테스트 GREEN. `pnpm test:e2e` CTS 스위트 **49/49** — 단일 MCP 클라이언트 스위트가 기본 `AGENT_RATE_LIMIT_BURST=60`을 1분 내 초과해 말미 1건이 간헐 `RATE_LIMITED`로 실패하므로, CTS API 프로세스를 `AGENT_RATE_LIMIT_BURST=300`·`AGENT_RATE_LIMIT_PER_MIN=600` 환경변수로 기동해 통과(코드·`.env` 무변경).
+- **E2E 중 발견·수정한 결함 2건(Phase E 검증 결과):**
+  1. **DTP CMYK 스케일 불일치(화면↔PDF):** DTP `Color`/`TitleColorItem` 계약은 c/m/y/k **0~100(퍼센트)**인데 `DtpPdfResourceProvider.loadColors()`와 `apps/dtp/layout/src/lib/layout-loader.ts`가 값을 0~255 바이트로 변환하지 않아 100% 색이 100/255(≈39%)로 렌더되었다. `@publix/core`에 `cmykPercentToByte`/`cmykByteToPercent`(신규 파일 + 배럴 1줄 — Tier 1)를 추가하고 두 소비자에서 변환하도록 수정, provider 테스트 기대값 갱신(10/20/30/40 → 26/51/77/102).
+  2. **DTP 편집기 호스트 `UnitProvider` 누락:** `apps/dtp/layout` 편집기 route가 `LayoutEditor`를 `UnitProvider` 없이 렌더해 실제 화면에서 `useUnits must be used within a UnitProvider` 오류로 편집기가 열리지 않았다. CTS layout route와 동일하게 `useAuth().user.companyUid` 기반 `<UnitProvider>`로 감싸 수정.
+- **추가 구현:** `apps/dtp/pdf-gen/src/scripts/render-pubxbook-cli.ts`(시나리오 4 `.pubxbook` + `LocalFileBookDataSourceAdapter` CLI — 데몬과 동일한 `generateBookPdf`·`DtpPdfResourceProvider` 사용), `e2e/dtp/README.md`(실행 조건·환경변수·기록), 루트 `AGENTS.md` 구조도 `apps/dtp/system` 반영.
+- **알려진 제약:** DTP API는 CTS의 `/admin/oauth/grants` 라우트를 마운트하지 않아(WU-C14 선택 사항) E2E는 그랜트 조회 없이 consent→token 흐름을 검증하고 `/revoke`를 best-effort로 호출한다. E2E 스위트는 외부 기동 서버(API·PDF 데몬·layout/system dev 서버)를 전제로 한다(README 참조).
 
 ---
 
@@ -2949,7 +2976,7 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
 | `BOOK_BATCH_CONFLICT` | 409 | 일괄 저장 대상 문서 중 잠금·버전 충돌이 있습니다 | WU-D06(BOOK WU-21) |
 | `ASSET_IN_USE` | 409 | 문서에 배치되어 있는 자산은 삭제할 수 없습니다 | WU-C11 |
 | `OUTPUT_JOB_NOT_CANCELABLE` | 409 | 현재 상태의 출력 작업은 취소할 수 없습니다 | WU-C13 |
-| `TITLE_LIMIT_EXCEEDED` | 422 | 회사 제목 생성 한도를 초과했습니다 | WU-C08 |
+| `TITLE_LIMIT_EXCEEDED` | 422 | 회사 출판물 생성 한도를 초과했습니다 | WU-C08 |
 | `USER_LIMIT_EXCEEDED` | 422 | 회사 사용자 생성 한도를 초과했습니다 | WU-C04 |
 | `STORAGE_QUOTA_EXCEEDED` | 422 | 회사 저장 용량 한도를 초과했습니다 | WU-C11 |
 | `WORKER_TIMEOUT` | — | 출력 작업이 응답하지 않아 실패 처리되었습니다 (데몬 `errorCode` 전용) | WU-C16 |
@@ -3105,7 +3132,7 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
 | 재정렬 유니크 충돌 0건(§7.5) | WU-D06(WU-21 원문 테스트 2) |
 | 잠금 TTL 15분·heartbeat·강제 해제·좀비 탈취(§7.5) | WU-C10-3·6 + D01 잠금 루틴 |
 | 저장소 중립 파리티(DB vs `.pubxbook` 100%)(§7.2) | WU-D04(교차 테스트) + WU-E02-4 |
-| 제목 자산 + 업체 공용 동시 노출·타 제목 격리(§8.1) | WU-C11-4 |
+| 출판물 자산 + 업체 공용 동시 노출·타 출판물 격리(§8.1) | WU-C11-4 |
 | `AssetVersion` 불변(원본 덮어쓰기 0)(§8.2) | WU-C11-2 |
 | 파생 `AssetPlacement` 자동 동기화 + 드리프트 경고(§8.3) | WU-C10-4 + C11-3 |
 | 원고 v1 단방향 배치 + 수동 갱신(§8.4) | WU-C12-1~3 |

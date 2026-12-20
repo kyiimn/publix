@@ -9,7 +9,14 @@ import {
 import { EditorResourceRegistry } from '@publix/layout-editor';
 import type { CompanyUnitConfig } from '@publix/layout-editor';
 import type { ResourceBundleResponse } from '@publix/dtp-dto';
-import { arrayBufferToBase64, createLogger, fetchApi, fetchBlob, getApiOrigin } from '@publix/core';
+import {
+  arrayBufferToBase64,
+  cmykPercentToByte,
+  createLogger,
+  fetchApi,
+  fetchBlob,
+  getApiOrigin,
+} from '@publix/core';
 
 const logger = createLogger('LayoutLoader');
 
@@ -85,7 +92,12 @@ export const fetchColors = async (): Promise<CMYKColorSet> => {
   const bundle = await fetchBundle(activeTitleUid);
   const colorSet: CMYKColorSet = {};
   for (const color of bundle.colors) {
-    colorSet[color.name] = { c: color.c, m: color.m, y: color.y, k: color.k };
+    colorSet[color.name] = {
+      c: cmykPercentToByte(color.c),
+      m: cmykPercentToByte(color.m),
+      y: cmykPercentToByte(color.y),
+      k: cmykPercentToByte(color.k),
+    };
   }
   return colorSet;
 };
@@ -123,10 +135,10 @@ export const registerLayoutLoaders = (assetLoader: AssetImageUrlLoaderOptions): 
       const bundle = await fetchBundle(activeTitleUid);
       return bundle.colors.map((color) => ({
         name: color.name,
-        cyan: color.c,
-        magenta: color.m,
-        yellow: color.y,
-        black: color.k,
+        cyan: cmykPercentToByte(color.c),
+        magenta: cmykPercentToByte(color.m),
+        yellow: cmykPercentToByte(color.y),
+        black: cmykPercentToByte(color.k),
       }));
     },
     loadUnitConfig: async () => {

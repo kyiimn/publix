@@ -170,7 +170,7 @@ export class TitleService {
       const title = await withCompanyQuotaLock(companyUid, async (tx) => {
         const limits = await getCompanyLimits(companyUid, tx);
         const count = await tx.title.count({ where: { companyUid } });
-        if (count >= limits.maxTitles) {
+        if (limits.maxTitles > 0 && count >= limits.maxTitles) {
           throw new HttpError(422, "Title limit exceeded", ErrorCode.TITLE_LIMIT_EXCEEDED);
         }
         return tx.title.create({

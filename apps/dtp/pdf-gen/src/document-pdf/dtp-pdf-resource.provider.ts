@@ -1,5 +1,5 @@
 import { access } from "node:fs/promises";
-import { createLogger } from "@publix/core";
+import { cmykPercentToByte, createLogger } from "@publix/core";
 import { prisma, resolveEffectiveResources, type EffectiveResources } from "@publix/dtp-db";
 import { buildStoragePath, parseAssetImageUrl } from "@publix/dtp-storage";
 import type { ColorSet, FontEntry, PdfResourceProvider, RealImageInfo } from "@publix/pdf-renderer";
@@ -41,7 +41,12 @@ export class DtpPdfResourceProvider implements PdfResourceProvider {
     const { colors } = await this._getEffectiveResources();
     const colorSet: ColorSet = {};
     for (const color of colors) {
-      colorSet[color.name] = { c: color.c, m: color.m, y: color.y, k: color.k };
+      colorSet[color.name] = {
+        c: cmykPercentToByte(color.c),
+        m: cmykPercentToByte(color.m),
+        y: cmykPercentToByte(color.y),
+        k: cmykPercentToByte(color.k),
+      };
     }
     return colorSet;
   };
