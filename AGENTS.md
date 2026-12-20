@@ -11,11 +11,15 @@
 ```
 publix/
 ├── apps/
-│   └── cts/
-│       ├── api/            # API server (Express + flat module + Prisma)
-│       ├── layout/         # 지면 편집 UI (React + shadcn/ui + Tailwind 4)
-│       ├── system/         # 시스템 관리 UI (React + TanStack Router) — /system API 모듈 전용, 업체 스코프 밖, IP 제어
-│       └── pdf-gen/        # @publix/cts-pdf-gen — PDF/TIFF generator CLI (LOCAL/FTP transfer; consumes @publix/pdf-renderer)
+│   ├── cts/
+│   │   ├── api/            # API server (Express + flat module + Prisma)
+│   │   ├── layout/         # 지면 편집 UI (React + shadcn/ui + Tailwind 4)
+│   │   ├── system/         # 시스템 관리 UI (React + TanStack Router) — /system API 모듈 전용, 업체 스코프 밖, IP 제어
+│   │   └── pdf-gen/        # @publix/cts-pdf-gen — PDF/TIFF generator CLI (LOCAL/FTP transfer; consumes @publix/pdf-renderer)
+│   └── dtp/
+│       ├── api/            # DTP API server (Express + flat module + Prisma; Phase C)
+│       ├── layout/         # DTP 편집기 호스트 (React + DTP_PROFILE + BookHostAdapter; Phase D)
+│       └── pdf-gen/        # @publix/dtp-pdf-gen — OutputJob 폴링 출력 데몬 (Phase C)
 ├── packages/
 │   ├── cts/
 │   │   ├── db/              # CTS Prisma client + generated types (single source of truth)
@@ -25,6 +29,10 @@ publix/
 │   │   │   └── src/         # DTO interfaces, Zod schemas, request/response types, enums
 │   │   └── storage/         # CTS storage provider + path builders (single source of truth)
 │   │       └── src/         # LocalStorageProvider, buildStoragePath, parsePubDateToDate
+│   ├── dtp/
+│   │   ├── db/              # @publix/dtp-db — DTP Prisma client + schema + resolveEffectiveResources
+│   │   ├── dto/             # @publix/dtp-dto — DTP Zod schemas, responses, permission evaluator
+│   │   └── storage/         # @publix/dtp-storage — DTP storage provider + path builders
 │   ├── core/                # Shared configs and libraries
 │   │   ├── tsconfig/        # Base tsconfig variants (base, app, react-lib)
 │   │   └── src/             # Shared types/utils entry point
