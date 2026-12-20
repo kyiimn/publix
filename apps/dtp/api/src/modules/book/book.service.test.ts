@@ -133,6 +133,8 @@ describe("book module", () => {
     const detail = await editorAgent.get(`/books/${bookUid}`);
     expect(detail.status).toBe(200);
     expect(detail.body.data.documents).toHaveLength(2);
+    expect(typeof detail.body.data.documents[0].documentUpdatedAt).toBe("string");
+    expect(typeof detail.body.data.documents[0].bookEntryUpdatedAt).toBe("string");
 
     const denied = await deniedAgent.get(`/books/${bookUid}`);
     expect(denied.status).toBe(403);
@@ -183,6 +185,48 @@ describe("book module", () => {
     expect(stale.body.code).toBe("VERSION_CONFLICT");
   });
 
+  it("PATCH /books/:uid/documents/:docUid saves cached seeds and clears them with null", async () => {
+    const editionUid = await createEdition();
+    const bookUid = await createBook(editionUid, "시드 북");
+    const seeded = await createSeededDoc(editionUid, "시드 문서");
+    await addDocToBook(bookUid, seeded.uid);
+
+    const seeds = {
+      cachedListSeeds: {
+        ol: { counters: [2, 1], levelTypes: ["decimal", "lower-alpha"], prevLevel: 1 },
+      },
+      cachedNoteSeeds: { footnote: 4, endnote: 2 },
+    };
+    const patched = await adminAgent
+      .patch(`/books/${bookUid}/documents/${seeded.uid}`)
+      .send(seeds);
+    expect(patched.status).toBe(200);
+    expect(patched.body.data.cachedListSeeds).toEqual(seeds.cachedListSeeds);
+    expect(patched.body.data.cachedNoteSeeds).toEqual(seeds.cachedNoteSeeds);
+
+    const detail = await adminAgent.get(`/books/${bookUid}`);
+    expect(detail.body.data.documents[0].cachedListSeeds).toEqual(seeds.cachedListSeeds);
+    expect(detail.body.data.documents[0].cachedNoteSeeds).toEqual(seeds.cachedNoteSeeds);
+
+    const audit = await prisma.log.findFirst({
+      where: { entityUid: seeded.uid, action: "UPDATE", entityType: "BookDocument" },
+      orderBy: { createdAt: "desc" },
+    });
+    expect(audit?.after).toMatchObject(seeds);
+
+    const cleared = await adminAgent
+      .patch(`/books/${bookUid}/documents/${seeded.uid}`)
+      .send({ cachedListSeeds: null, cachedNoteSeeds: null });
+    expect(cleared.status).toBe(200);
+    expect("cachedListSeeds" in cleared.body.data).toBe(false);
+    expect("cachedNoteSeeds" in cleared.body.data).toBe(false);
+    const stored = await prisma.bookDocument.findFirstOrThrow({
+      where: { bookUid, documentUid: seeded.uid },
+    });
+    expect(stored.cachedListSeeds).toBeNull();
+    expect(stored.cachedNoteSeeds).toBeNull();
+  });
+
   it("reorder persists exact order via 2-phase negative offsets without unique collisions", async () => {
     const editionUid = await createEdition();
     const bookUid = await createBook(editionUid, "재정렬");
@@ -205,9 +249,11 @@ describe("book module", () => {
       reordered.body.data.documents.map((d: { sortOrder: number }) => d.sortOrder),
     ).toEqual([0, 1, 2]);
 
+    const firstDocUid = docs[0]?.uid;
+    expect(firstDocUid).toBeDefined();
     const invalid = await adminAgent
       .patch(`/books/${bookUid}/documents/reorder`)
-      .send({ orderedDocUids: [docs[0]!.uid] });
+      .send({ orderedDocUids: [firstDocUid] });
     expect(invalid.status).toBe(422);
   });
 
@@ -310,6 +356,8 @@ describe("book module", () => {
   it("exportPdf queues a BOOK OutputJob and returns 202 only for APPROVED/PUBLISHED", async () => {
     const editionUid = await createEdition("DRAFT");
     const bookUid = await createBook(editionUid, "출력");
+    const exportDoc = await createSeededDoc(editionUid, "내보낼 문서");
+    await addDocToBook(bookUid, exportDoc.uid);
 
     const draft = await adminAgent.post(`/books/${bookUid}/export-pdf`).send({});
     expect(draft.status).toBe(409);
@@ -336,6 +384,122 @@ describe("book module", () => {
     await prisma.edition.update({ where: { uid: editionUid }, data: { status: "PUBLISHED" } });
     const rerun = await adminAgent.post(`/books/${bookUid}/export-pdf`).send({});
     expect(rerun.status).toBe(202);
+  });
+
+  it("applies edition default output preset and rejects unsupported preset fields", async () => {
+    const editionUid = await createEdition("DRAFT");
+    const bookUid = await createBook(editionUid, "프리셋 북");
+    const presetDoc = await createSeededDoc(editionUid, "프리셋 문서");
+    await addDocToBook(bookUid, presetDoc.uid);
+    await prisma.edition.update({ where: { uid: editionUid }, data: { status: "APPROVED" } });
+    const preset = await prisma.outputPreset.create({
+      data: {
+        companyUid,
+        name: `Book Preset ${randomUUID()}`,
+        enablePressPdf: true,
+        enableCropMarks: true,
+        enableBleedMarks: false,
+      },
+    });
+    await prisma.edition.update({
+      where: { uid: editionUid },
+      data: { outputPresetUid: preset.uid },
+    });
+
+    const response = await adminAgent.post(`/books/${bookUid}/export-pdf`).send({});
+    expect(response.status).toBe(202);
+    const job = await prisma.outputJob.findUniqueOrThrow({
+      where: { uid: response.body.data.jobUid as string },
+    });
+    expect(job.outputPresetUid).toBe(preset.uid);
+    expect(job.options).toEqual({
+      printMarks: { cropMarks: true },
+      resolvedFromPresetUid: preset.uid,
+    });
+
+    const tiffPreset = await prisma.outputPreset.create({
+      data: { companyUid, name: `Book Tiff ${randomUUID()}`, enableTiff: true },
+    });
+    const rejected = await adminAgent
+      .post(`/books/${bookUid}/export-pdf`)
+      .send({ outputPresetUid: tiffPreset.uid });
+    expect(rejected.status).toBe(422);
+    expect(rejected.body.code).toBe("PRESET_OPTION_UNSUPPORTED");
+    expect(rejected.body.message).toContain("enableTiff");
+  });
+
+  it("stores book export documentUids subset and rejects non-member or empty arrays", async () => {
+    const editionUid = await createEdition("DRAFT");
+    const bookUid = await createBook(editionUid, "서브셋 북");
+    const docA = await createSeededDoc(editionUid, "A");
+    const docB = await createSeededDoc(editionUid, "B");
+    await addDocToBook(bookUid, docA.uid);
+    await addDocToBook(bookUid, docB.uid);
+    await prisma.edition.update({ where: { uid: editionUid }, data: { status: "APPROVED" } });
+
+    const subset = await adminAgent
+      .post(`/books/${bookUid}/export-pdf`)
+      .send({ documentUids: [docA.uid] });
+    expect(subset.status).toBe(202);
+    const job = await prisma.outputJob.findUniqueOrThrow({
+      where: { uid: subset.body.data.jobUid as string },
+    });
+    expect(job.options).toMatchObject({ documentUids: [docA.uid] });
+
+    const otherDoc = await createSeededDoc(editionUid, "outside");
+    const invalid = await adminAgent
+      .post(`/books/${bookUid}/export-pdf`)
+      .send({ documentUids: [otherDoc.uid] });
+    expect(invalid.status).toBe(422);
+    expect(invalid.body.code).toBe("VALIDATION_ERROR");
+
+    const empty = await adminAgent
+      .post(`/books/${bookUid}/export-pdf`)
+      .send({ documentUids: [] });
+    expect(empty.status).toBe(422);
+
+    const all = await adminAgent
+      .post(`/books/${bookUid}/export-pdf`)
+      .send({ documentUids: [docA.uid, docB.uid] });
+    expect(all.status).toBe(202);
+    const allJob = await prisma.outputJob.findUniqueOrThrow({
+      where: { uid: all.body.data.jobUid as string },
+    });
+    expect(allJob.options).toMatchObject({ documentUids: [docA.uid, docB.uid] });
+  });
+
+  it("queues a BOOK_PACKAGE job and rejects empty books, invalid subsets and duplicate package jobs", async () => {
+    const emptyEditionUid = await createEdition("DRAFT");
+    const emptyBookUid = await createBook(emptyEditionUid, "빈 패키지 북");
+    await prisma.edition.update({ where: { uid: emptyEditionUid }, data: { status: "APPROVED" } });
+    const empty = await adminAgent.post(`/books/${emptyBookUid}/package`).send({});
+    expect(empty.status).toBe(422);
+
+    const editionUid = await createEdition("DRAFT");
+    const bookUid = await createBook(editionUid, "패키지 북");
+    const doc = await createSeededDoc(editionUid, "패키지 문서");
+    await addDocToBook(bookUid, doc.uid);
+    await prisma.edition.update({ where: { uid: editionUid }, data: { status: "APPROVED" } });
+
+    const invalid = await adminAgent
+      .post(`/books/${bookUid}/package`)
+      .send({ documentUids: [randomUUID()] });
+    expect(invalid.status).toBe(422);
+    expect(invalid.body.code).toBe("VALIDATION_ERROR");
+
+    const created = await adminAgent
+      .post(`/books/${bookUid}/package`)
+      .send({ documentUids: [doc.uid] });
+    expect(created.status).toBe(202);
+    const job = await prisma.outputJob.findUniqueOrThrow({
+      where: { uid: created.body.data.jobUid as string },
+    });
+    expect(job.targetType).toBe("BOOK_PACKAGE");
+    expect(job.options).toMatchObject({ documentUids: [doc.uid] });
+
+    const duplicate = await adminAgent.post(`/books/${bookUid}/package`).send({});
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.body.code).toBe("EDITION_STATUS_CONFLICT");
   });
 
   it("rejects book write endpoints on PUBLISHED editions with 409 EDITION_IMMUTABLE", async () => {

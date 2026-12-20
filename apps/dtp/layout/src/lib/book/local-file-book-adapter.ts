@@ -208,6 +208,7 @@ export const createLocalFileBookAdapter = async (
       adapter.activeDocumentId = documentId;
       await options.onOpenDocument?.(documentId);
     },
+    getBookVersion: (): number => 1,
   };
   return adapter;
 };

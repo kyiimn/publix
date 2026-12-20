@@ -21,7 +21,7 @@ afterEach(async () => {
 });
 
 describe("buildStoragePath", () => {
-  it("builds all five DTP storage type paths", () => {
+  it("builds all six DTP storage type paths", () => {
     expect(buildStoragePath("dtp-doc", "c1", "u1", "json")).toBe(
       "doc/c1/u1.json",
     );
@@ -43,6 +43,11 @@ describe("buildStoragePath", () => {
     expect(buildStoragePath("dtp-font", "c1", "u1", "ttf")).toBe(
       "font/c1/u1.ttf",
     );
+    expect(
+      buildStoragePath("dtp-book-package", "c1", "u1", "zip", {
+        createdAt: CREATED_AT,
+      }),
+    ).toBe("dtp-book-package/c1/2026/12/18/u1.zip");
   });
 });
 

@@ -10,7 +10,7 @@ import {
   loadEditionOwned,
   resolveEditionRoles,
 } from "@/lib/edition-guard";
-import { assertOutputPresetOwnership } from "@/lib/scope-assertions";
+import { resolveEffectivePresetOptions } from "@/lib/scope-assertions";
 import { isAdmin } from "@/lib/request-guards";
 import { storage } from "@/lib/storage";
 import {
@@ -467,7 +467,7 @@ export class DocumentService {
     user: AuthUserEntity,
     uid: string,
     dto: CreateDocumentExportRequest,
-  ): Promise<OutputJobCreatedResponse> => {
+  ): Promise<OutputJobCreatedResponse & { resolvedPresetUid: string | null }> => {
     const doc = await this.loadDocumentOwned(companyUid, uid);
     const edition = await loadEditionOwned(companyUid, doc.editionUid);
     const roles = await resolveEditionRoles(user, edition);
@@ -476,9 +476,14 @@ export class DocumentService {
     }
     const action = resolveExportAction(edition.status as EditionStatus);
     await assertEditionAction(user, doc.editionUid, action);
-    if (dto.outputPresetUid !== undefined) {
-      await assertOutputPresetOwnership(companyUid, dto.outputPresetUid);
-    }
+    const effectivePresetUid = dto.outputPresetUid ?? edition.outputPresetUid;
+    const { resolvedPresetUid, resolvedOptions } = await resolveEffectivePresetOptions(
+      companyUid,
+      effectivePresetUid,
+      dto.options,
+    );
+    const resolvedOptionsJson: Prisma.InputJsonValue | undefined =
+      resolvedOptions !== undefined ? (resolvedOptions as unknown as Prisma.InputJsonValue) : undefined;
     try {
       const job = await prisma.$transaction(async (tx) => {
         const latestEdition = await tx.edition.findFirst({
@@ -497,17 +502,15 @@ export class DocumentService {
             editionUid: doc.editionUid,
             targetType: "DOCUMENT",
             documentUid: doc.uid,
-            outputPresetUid: dto.outputPresetUid ?? null,
-            ...(dto.options !== undefined && {
-              options: dto.options as Prisma.InputJsonValue,
-            }),
+            outputPresetUid: effectivePresetUid,
+            ...(resolvedOptionsJson !== undefined && { options: resolvedOptionsJson }),
             status: "QUEUED",
             createdUserUid: user.uid,
           },
         });
       });
       logger.log("OutputJob queued", { jobUid: job.uid, documentUid: doc.uid });
-      return { jobUid: job.uid, status: "QUEUED" };
+      return { jobUid: job.uid, status: "QUEUED", resolvedPresetUid };
     } catch (error) {
       return throwPrismaAsHttpError(error);
     }

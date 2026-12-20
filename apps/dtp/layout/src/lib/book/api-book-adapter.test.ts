@@ -1,3 +1,5 @@
+import type { BookDocumentItemResponse } from '@publix/dtp-dto';
+import type { BookDocumentEntry } from 'layout-element/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -38,6 +40,8 @@ const detail = {
       lockUserUid: null,
       lockUserName: null,
       lockExpiresAt: null,
+      documentUpdatedAt: '2026-12-19T01:00:00.000Z',
+      bookEntryUpdatedAt: '2026-12-19T02:00:00.000Z',
     },
     {
       uid: 'bd2',
@@ -46,10 +50,12 @@ const detail = {
       sourceRef: 'd2',
       sortOrder: 1,
       version: 1,
-      isLock: false,
-      lockUserUid: null,
-      lockUserName: null,
-      lockExpiresAt: null,
+      isLock: true,
+      lockUserUid: 'u9',
+      lockUserName: '다른 편집자',
+      lockExpiresAt: '2026-12-19T03:00:00.000Z',
+      documentUpdatedAt: '2026-12-19T01:30:00.000Z',
+      bookEntryUpdatedAt: '2026-12-19T01:00:00.000Z',
     },
   ],
   createdAt: '2026-12-19T00:00:00.000Z',
@@ -89,6 +95,13 @@ describe('createApiBookAdapter', () => {
     expect(adapter.book?.id).toBe('b1');
     expect(adapter.book?.documents.map((d) => d.id)).toEqual(['d1', 'd2']);
     expect(adapter.activeDocumentId).toBe('d1');
+    expect(adapter.documentStatus?.get('d2')).toEqual({
+      isLock: true,
+      lockUserName: '다른 편집자',
+      lockExpiresAt: '2026-12-19T03:00:00.000Z',
+      documentUpdatedAt: '2026-12-19T01:30:00.000Z',
+      bookEntryUpdatedAt: '2026-12-19T01:00:00.000Z',
+    });
 
     const doc = await adapter.loadDocument('d1');
     expect(doc?.id).toBe('d1');
@@ -109,6 +122,22 @@ describe('createApiBookAdapter', () => {
 
     const exported = await adapter.exportBookPdf?.(adapter.book!);
     expect(exported).toEqual({ jobUid: 'job-1' });
+    const exportBody = JSON.parse(
+      (mocks.fetchApi.mock.calls.find(
+        ([endpoint, options]) =>
+          endpoint === '/books/b1/export-pdf' && (options as RequestInit | undefined)?.method === 'POST',
+      )?.[1] as RequestInit).body as string,
+    ) as Record<string, unknown>;
+    expect(exportBody).toEqual({});
+
+    await adapter.exportBookPdf?.(adapter.book!, ['d2']);
+    const subsetBody = JSON.parse(
+      (mocks.fetchApi.mock.calls.filter(
+        ([endpoint, options]) =>
+          endpoint === '/books/b1/export-pdf' && (options as RequestInit | undefined)?.method === 'POST',
+      ).at(-1)?.[1] as RequestInit).body as string,
+    ) as Record<string, unknown>;
+    expect(subsetBody).toEqual({ documentUids: ['d2'] });
 
     await adapter.saveBook({ ...adapter.book!, styleSourceDocumentId: 'd2' });
     const patchCall = mocks.fetchApi.mock.calls.find(
@@ -191,6 +220,74 @@ describe('createApiBookAdapter', () => {
     });
     const job = await adapter.getOutputJob?.('job-2');
     expect(job).toEqual({ status: 'RUNNING', progress: 50, errorMessage: null });
+  });
+
+  it('maps cached seeds and PATCHes changed or cleared seeds', async () => {
+    const seeds: Pick<BookDocumentEntry, 'cachedListSeeds' | 'cachedNoteSeeds'> = {
+      cachedListSeeds: {
+        ol: { counters: [2], levelTypes: ['decimal'], prevLevel: 0 },
+      },
+      cachedNoteSeeds: { footnote: 3 },
+    };
+    const detailWithSeeds = {
+      ...detail,
+      documents: detail.documents.map(
+        (doc, index): BookDocumentItemResponse =>
+          index === 0 ? { ...doc, ...seeds } : doc,
+      ),
+    };
+    let serverDetail: typeof detailWithSeeds = detailWithSeeds;
+    const patchBodies: Array<Record<string, unknown>> = [];
+    mocks.fetchApi.mockImplementation(async (endpoint: string, options?: RequestInit) => {
+      const method = options?.method ?? 'GET';
+      if (endpoint === '/books/b1' && method === 'GET') return serverDetail;
+      if (endpoint === '/books/b1/documents/d1' && method === 'PATCH') {
+        const body = JSON.parse((options?.body as string | undefined) ?? '{}') as Record<string, unknown>;
+        patchBodies.push(body);
+        serverDetail = {
+          ...serverDetail,
+          documents: serverDetail.documents.map((doc, index): BookDocumentItemResponse => {
+            if (index !== 0) return doc;
+            const { cachedListSeeds: _oldList, cachedNoteSeeds: _oldNote, ...rest } = doc;
+            const listBody = body['cachedListSeeds'] as typeof seeds.cachedListSeeds | null | undefined;
+            const noteBody = body['cachedNoteSeeds'] as typeof seeds.cachedNoteSeeds | null | undefined;
+            return {
+              ...rest,
+              ...(listBody !== undefined && listBody !== null && { cachedListSeeds: listBody }),
+              ...(noteBody !== undefined && noteBody !== null && { cachedNoteSeeds: noteBody }),
+            };
+          }),
+        };
+        return { ...serverDetail.documents[0]! };
+      }
+      return undefined;
+    });
+
+    const adapter = await createApiBookAdapter({ bookUid: 'b1', activeDocumentId: 'd1' });
+    expect(adapter.book?.documents[0]?.cachedListSeeds).toEqual(seeds.cachedListSeeds);
+    expect(adapter.book?.documents[0]?.cachedNoteSeeds).toEqual(seeds.cachedNoteSeeds);
+
+    const nextSeeds: Pick<BookDocumentEntry, 'cachedListSeeds'> = {
+      cachedListSeeds: {
+        ol: { counters: [3, 1], levelTypes: ['decimal', 'lower-alpha'], prevLevel: 1 },
+      },
+    };
+    await adapter.saveBook({
+      ...adapter.book!,
+      documents: adapter.book!.documents.map((doc, index) => {
+        if (index !== 0) return doc;
+        const { cachedNoteSeeds: _removedNote, ...rest } = doc;
+        return { ...rest, ...nextSeeds };
+      }),
+    });
+    expect(patchBodies).toHaveLength(1);
+    expect(patchBodies[0]).toMatchObject({
+      cachedListSeeds: nextSeeds.cachedListSeeds,
+      cachedNoteSeeds: null,
+    });
+
+    await adapter.saveBook(adapter.book!);
+    expect(patchBodies).toHaveLength(1);
   });
 
   it('loads printSpec from edition response when provided', async () => {

@@ -293,6 +293,104 @@ describe("document module", () => {
     expect(persisted.lockUserUid).toBe(first.status === 200 ? adminUid : editor2Uid);
   });
 
+  it("resolves output preset options into the OutputJob and rejects unsupported presets", async () => {
+    const editionUid = await createEdition();
+    const doc = await createSeededDoc(editionUid, "Preset Doc");
+    const preset = await prisma.outputPreset.create({
+      data: {
+        companyUid,
+        name: `Preset ${randomUUID()}`,
+        enablePressPdf: true,
+        enableCropMarks: true,
+        enableBleedMarks: true,
+      },
+    });
+
+    const response = await adminAgent
+      .post(`/documents/${doc.uid}/export-pdf`)
+      .send({ outputPresetUid: preset.uid });
+    expect(response.status).toBe(202);
+    const job = await prisma.outputJob.findUniqueOrThrow({
+      where: { uid: response.body.data.jobUid as string },
+    });
+    expect(job.outputPresetUid).toBe(preset.uid);
+    expect(job.options).toEqual({
+      printMarks: { cropMarks: true, bleedMarks: true },
+      resolvedFromPresetUid: preset.uid,
+    });
+    const audit = await prisma.log.findFirst({
+      where: { entityUid: job.uid, action: "EXPORT" },
+    });
+    expect(audit?.after).toMatchObject({ resolvedPresetUid: preset.uid });
+
+    const overridden = await adminAgent
+      .post(`/documents/${doc.uid}/export-pdf`)
+      .send({ outputPresetUid: preset.uid, options: { printMarks: { cropMarks: false } } });
+    expect(overridden.status).toBe(202);
+    const overriddenJob = await prisma.outputJob.findUniqueOrThrow({
+      where: { uid: overridden.body.data.jobUid as string },
+    });
+    expect(overriddenJob.options).toEqual({
+      printMarks: { cropMarks: false },
+      resolvedFromPresetUid: preset.uid,
+    });
+
+    const tiffPreset = await prisma.outputPreset.create({
+      data: { companyUid, name: `Tiff ${randomUUID()}`, enableTiff: true },
+    });
+    const unsupported = await adminAgent
+      .post(`/documents/${doc.uid}/export-pdf`)
+      .send({ outputPresetUid: tiffPreset.uid });
+    expect(unsupported.status).toBe(422);
+    expect(unsupported.body.code).toBe(ErrorCode.PRESET_OPTION_UNSUPPORTED);
+    expect(unsupported.body.message).toContain("enableTiff");
+
+    const ftpPreset = await prisma.outputPreset.create({
+      data: {
+        companyUid,
+        name: `Ftp ${randomUUID()}`,
+        enablePressPdf: true,
+        pdfTarget: { type: "FTP", filename: "ftp.pdf", ftp_port: 21 },
+      },
+    });
+    const ftpRejected = await adminAgent
+      .post(`/documents/${doc.uid}/export-pdf`)
+      .send({ outputPresetUid: ftpPreset.uid });
+    expect(ftpRejected.status).toBe(422);
+    expect(ftpRejected.body.code).toBe(ErrorCode.PRESET_OPTION_UNSUPPORTED);
+    expect(ftpRejected.body.message).toContain("ftpDelivery");
+
+    await prisma.edition.update({
+      where: { uid: editionUid },
+      data: { outputPresetUid: preset.uid },
+    });
+    const defaultPreset = await adminAgent
+      .post(`/documents/${doc.uid}/export-pdf`)
+      .send({});
+    expect(defaultPreset.status).toBe(202);
+    const defaultJob = await prisma.outputJob.findUniqueOrThrow({
+      where: { uid: defaultPreset.body.data.jobUid as string },
+    });
+    expect(defaultJob.outputPresetUid).toBe(preset.uid);
+    expect(defaultJob.options).toEqual({
+      printMarks: { cropMarks: true, bleedMarks: true },
+      resolvedFromPresetUid: preset.uid,
+    });
+
+    const otherCompany = await prisma.company.create({
+      data: { name: `Other Preset Company ${randomUUID()}` },
+    });
+    companyUids.push(otherCompany.uid);
+    const otherPreset = await prisma.outputPreset.create({
+      data: { companyUid: otherCompany.uid, name: `Other ${randomUUID()}` },
+    });
+    const denied = await adminAgent
+      .post(`/documents/${doc.uid}/export-pdf`)
+      .send({ outputPresetUid: otherPreset.uid });
+    expect(denied.status).toBe(403);
+    expect(denied.body.code).toBe(ErrorCode.SCOPE_MISMATCH);
+  });
+
   it("queues a DOCUMENT OutputJob and returns 202 without rendering", async () => {
     const editionUid = await createEdition();
     const doc = await createSeededDoc(editionUid, "Export Doc");

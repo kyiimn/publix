@@ -1,8 +1,9 @@
 import { z } from "zod";
+import { BookOpSchema } from "./book-op.schema.js";
 
 /**
- * Layout session WebSocket protocol shared by `apps/cts/api` (gateway) and
- * `apps/cts/layout` (client host).
+ * Layout session WebSocket protocol shared by API gateways (`apps/cts/api`,
+ * `apps/dtp/api`) and editor client hosts (`apps/cts/layout`, `apps/dtp/layout`).
  *
  * The protocol is request/response correlated by server-issued `id` values.
  * Both directions are declared here so the server can validate client frames
@@ -28,6 +29,7 @@ export const LAYOUT_SESSION_OPS = [
   "doc.get",
   "thread.get",
   "cmd.apply",
+  "book.apply",
   "session.attach",
   "session.detach",
   "session.ping",
@@ -36,6 +38,26 @@ export const LAYOUT_SESSION_OPS = [
 
 /** Union of layout session operation names. */
 export type LayoutSessionOp = (typeof LAYOUT_SESSION_OPS)[number];
+
+/** Arguments for the `book.apply` session op (book manifest / pipeline operations). */
+export const BookApplyArgsSchema = z.object({
+  sessionKey: z.string().min(1),
+  intent: z.string().min(1),
+  bookUid: z.string().uuid(),
+  ops: z.array(BookOpSchema).min(1),
+  baseRevision: z.number().int().min(1),
+  idempotencyKey: z.string().min(1),
+});
+
+/** Parsed `book.apply` arguments. */
+export type BookApplyArgs = z.infer<typeof BookApplyArgsSchema>;
+
+/** Result payload returned by `book.apply` when the book ops were applied. */
+export type BookApplyResult = {
+  ok: true;
+  bookVersion: number;
+  changedDocumentIds: string[];
+};
 
 /** Access scope granted by a human at pairing time (D-15). */
 export const LayoutSessionScopeSchema = z.discriminatedUnion("kind", [

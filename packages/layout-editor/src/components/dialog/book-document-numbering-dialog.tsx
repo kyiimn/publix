@@ -1,6 +1,7 @@
 import * as React from 'react';
 import {
   Button,
+  Checkbox,
   Dialog,
   DialogContent,
   DialogFooter,
@@ -29,6 +30,8 @@ const FORMAT_ITEMS: readonly { value: NumberFormat; label: string }[] = [
   { value: 'lower-alpha', label: 'a, b, c' },
   { value: 'upper-alpha', label: 'A, B, C' },
 ];
+
+const MAX_PAGE_PREFIX_LENGTH = 8;
 
 const PAGE_MODE_ITEMS: readonly { value: 'auto' | 'start-at'; label: string }[] = [
   { value: 'auto', label: '자동' },
@@ -62,6 +65,7 @@ export const BookDocumentNumberingDialog: React.FC<BookDocumentNumberingDialogPr
   const [startPageNumber, setStartPageNumber] = React.useState('1');
   const [pageNumberFormat, setPageNumberFormat] = React.useState<NumberFormat>('decimal');
   const [pageNumberPrefix, setPageNumberPrefix] = React.useState('');
+  const [includePrefix, setIncludePrefix] = React.useState(true);
   const [chapterMode, setChapterMode] = React.useState<BookChapterMode>('continue');
   const [startChapterNumber, setStartChapterNumber] = React.useState('1');
   const [chapterNumberFormat, setChapterNumberFormat] = React.useState<NumberFormat>('decimal');
@@ -78,6 +82,7 @@ export const BookDocumentNumberingDialog: React.FC<BookDocumentNumberingDialogPr
     setStartPageNumber(String(n?.startPageNumber ?? 1));
     setPageNumberFormat(n?.pageNumberFormat ?? 'decimal');
     setPageNumberPrefix(n?.pageNumberPrefix ?? '');
+    setIncludePrefix(n?.includePrefixInPageNumbers !== false);
     setChapterMode(n?.chapterMode ?? 'continue');
     setStartChapterNumber(String(n?.startChapterNumber ?? 1));
     setChapterNumberFormat(n?.chapterNumberFormat ?? 'decimal');
@@ -106,6 +111,7 @@ export const BookDocumentNumberingDialog: React.FC<BookDocumentNumberingDialogPr
         }),
         ...(pageNumberFormat !== 'decimal' && { pageNumberFormat }),
         ...(pageNumberPrefix.trim().length > 0 && { pageNumberPrefix: pageNumberPrefix.trim() }),
+        ...(includePrefix === false && { includePrefixInPageNumbers: false }),
         ...(chapterMode !== 'continue' && { chapterMode }),
         ...(chapterMode === 'start-at' && { startChapterNumber: startChapter }),
         ...(chapterNumberFormat !== 'decimal' && { chapterNumberFormat }),
@@ -186,10 +192,20 @@ export const BookDocumentNumberingDialog: React.FC<BookDocumentNumberingDialogPr
               <Input
                 id="book-doc-page-prefix"
                 value={pageNumberPrefix}
-                maxLength={8}
+                maxLength={MAX_PAGE_PREFIX_LENGTH}
                 onChange={(e) => setPageNumberPrefix(e.target.value)}
               />
             </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id="book-doc-include-prefix"
+              checked={includePrefix}
+              onCheckedChange={(v) => setIncludePrefix(v === true)}
+            />
+            <Label htmlFor="book-doc-include-prefix" className="text-xs">
+              페이지 번호에 접두사 포함
+            </Label>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">

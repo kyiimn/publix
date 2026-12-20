@@ -551,6 +551,8 @@ if (releasedLocks.length > 0) {
 | `AI_OAUTH_CONSENT`   | `AgentGrant`  | grantUid  | (없음) | `{ scopes, [userUid] }`                             | `{ agentGrantUid, oauthClientId, scopes, via: "consent" }`                                   |
 | `AI_OAUTH_REVOKE`    | `AgentGrant`  | grantUid  | (없음) | (없음)                                              | `{ agentGrantUid, oauthClientId?, reason }`                                                  |
 
+**DTP 북 도구 (`book.*` / `book.apply`)**: DTP MCP의 북 도구 7종이 성공하면 `AgentAuditEntry(kind: "book-edit")`를 발행한다. DTP API(`apps/dtp/api`)는 `LogModule.BOOK` + `LogAction.UPDATE`, `entityType: "Book"`, `entityUid: bookUid`, `after: { bookVersion, ops, changedDocumentIds }`, `metadata: { agentKey, oauthClientId, kind: "book-edit", tool, intent, baseRevision, layoutUid }`로 기록한다(CTS `buildAudit`도 변형 totality를 위해 동일 분기를 처리하나 CTS에는 북 도구가 없다). 실패한 호출은 기록하지 않는다(성공한 이벤트만 로깅).
+
 **마스킹 (필수)**: access/refresh token, 세션 키는 **어떤 필드에도 기록하지 않는다**. 텍스트는 미리보기 80자 + 길이만 기록하고, `inverseOps` 내부 텍스트도 동일하게 축약한다.
 
 ---

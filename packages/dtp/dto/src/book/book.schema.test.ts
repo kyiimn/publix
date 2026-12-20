@@ -106,4 +106,66 @@ describe("book DTO schemas", () => {
       }).success,
     ).toBe(false);
   });
+
+  it("validates cached list and note seeds and allows nullable PATCH clearing", () => {
+    expect(
+      UpdateBookDocumentSchema.safeParse({
+        cachedListSeeds: {
+          ol: { counters: [2, 1], levelTypes: ["decimal", "lower-alpha"], prevLevel: 1 },
+        },
+        cachedNoteSeeds: { footnote: 3, endnote: 1 },
+      }).success,
+    ).toBe(true);
+    expect(
+      UpdateBookDocumentSchema.safeParse({ cachedListSeeds: null, cachedNoteSeeds: null }).success,
+    ).toBe(true);
+    expect(
+      UpdateBookDocumentSchema.safeParse({
+        cachedListSeeds: {
+          ol: { counters: [1], levelTypes: ["bullet"], prevLevel: 0 },
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      UpdateBookDocumentSchema.safeParse({
+        cachedListSeeds: {
+          ol: { counters: [-1], levelTypes: ["decimal"], prevLevel: 0 },
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      UpdateBookDocumentSchema.safeParse({
+        cachedListSeeds: {
+          ol: { counters: [1], levelTypes: ["decimal"], prevLevel: -2 },
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      UpdateBookDocumentSchema.safeParse({
+        cachedListSeeds: {
+          ol: { counters: [0], levelTypes: ["decimal"], prevLevel: -1 },
+        },
+      }).success,
+    ).toBe(true);
+    expect(
+      UpdateBookDocumentSchema.safeParse({
+        cachedNoteSeeds: { footnote: 0 },
+      }).success,
+    ).toBe(false);
+    expect(
+      UpdateBookDocumentSchema.safeParse({
+        cachedNoteSeeds: { endnote: -1 },
+      }).success,
+    ).toBe(false);
+    expect(
+      EnqueueBookPdfSchema.safeParse({ documentUids: [UUID_A] }).success,
+    ).toBe(true);
+    expect(EnqueueBookPdfSchema.safeParse({ documentUids: [] }).success).toBe(false);
+    expect(
+      EnqueueBookPdfSchema.safeParse({ documentUids: [UUID_A, UUID_A] }).success,
+    ).toBe(false);
+    const omitted = UpdateBookDocumentSchema.parse({ title: "제목" });
+    expect("cachedListSeeds" in omitted).toBe(false);
+    expect("cachedNoteSeeds" in omitted).toBe(false);
+  });
 });

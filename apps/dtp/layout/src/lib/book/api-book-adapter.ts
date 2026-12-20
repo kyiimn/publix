@@ -1,5 +1,9 @@
-import { ApiError, createLogger, fetchApi, isPlainEqual } from '@publix/core';
-import type { BookHostAdapter, BookPrintSpec } from '@publix/layout-editor';
+import { ApiError, createLogger, fetchApi, getApiOrigin, isPlainEqual } from '@publix/core';
+import type {
+  BookDocumentStatusInfo,
+  BookHostAdapter,
+  BookPrintSpec,
+} from '@publix/layout-editor';
 import type {
   BookDetailResponse,
   BookDocumentItemResponse,
@@ -10,6 +14,7 @@ import type {
 } from '@publix/dtp-dto';
 import type { BookData, BookDocumentEntry, DocumentData } from 'layout-element/react';
 import { bigintFetch } from '../bigint-fetch';
+import { printBook as printBookJob } from '../print-book';
 
 const logger = createLogger('ApiBookAdapter');
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,6 +31,29 @@ export type ApiBookAdapterOptions = {
   onOpenDocument?: (documentId: string) => void | Promise<void>;
 };
 
+/**
+ * Build the per-document lock/timestamp status map from a book detail response.
+ *
+ * @param detail - Book detail response fetched from the API.
+ * @returns Map keyed by document UID for `in use`/`modified` badge evaluation.
+ * @throws This function does not throw.
+ */
+const buildDocumentStatus = (
+  detail: BookDetailResponse,
+): ReadonlyMap<string, BookDocumentStatusInfo> =>
+  new Map(
+    detail.documents.map((doc) => [
+      doc.documentUid,
+      {
+        isLock: doc.isLock,
+        lockUserName: doc.lockUserName,
+        lockExpiresAt: doc.lockExpiresAt,
+        documentUpdatedAt: doc.documentUpdatedAt ?? null,
+        bookEntryUpdatedAt: doc.bookEntryUpdatedAt ?? null,
+      },
+    ]),
+  );
+
 const toBookData = (detail: BookDetailResponse): BookData => ({
   id: detail.uid,
   name: detail.name,
@@ -35,6 +63,8 @@ const toBookData = (detail: BookDetailResponse): BookData => ({
     sourceRef: doc.sourceRef,
     ...(doc.numbering !== undefined && { numbering: doc.numbering }),
     ...(doc.cachedPageRange !== undefined && { cachedPageRange: doc.cachedPageRange }),
+    ...(doc.cachedListSeeds !== undefined && { cachedListSeeds: doc.cachedListSeeds }),
+    ...(doc.cachedNoteSeeds !== undefined && { cachedNoteSeeds: doc.cachedNoteSeeds }),
   })),
   ...(detail.styleSourceDocUid !== null && { styleSourceDocumentId: detail.styleSourceDocUid }),
   ...(detail.numberingOptions !== null && { numberingOptions: detail.numberingOptions }),
@@ -92,6 +122,7 @@ export const createApiBookAdapter = async (
     if (latest !== undefined) {
       bookVersion = latest.version;
       adapter.book = toBookData(latest);
+      adapter.documentStatus = buildDocumentStatus(latest);
       bookSnapshotDirty = false;
     }
     return latest;
@@ -100,6 +131,7 @@ export const createApiBookAdapter = async (
   const initialBook = toBookData(detail);
   const adapter: BookHostAdapter = {
     book: initialBook,
+    documentStatus: buildDocumentStatus(detail),
     activeDocumentId: options.activeDocumentId ?? initialBook.documents[0]?.id ?? null,
     printSpec,
     loadDocument: async (documentId: string): Promise<DocumentData | null> => {
@@ -209,6 +241,12 @@ export const createApiBookAdapter = async (
           if (!isPlainEqual(doc.cachedPageRange ?? null, previous.cachedPageRange ?? null)) {
             docPatch.cachedPageRange = doc.cachedPageRange ?? null;
           }
+          if (!isPlainEqual(doc.cachedListSeeds ?? null, previous.cachedListSeeds ?? null)) {
+            docPatch.cachedListSeeds = doc.cachedListSeeds ?? null;
+          }
+          if (!isPlainEqual(doc.cachedNoteSeeds ?? null, previous.cachedNoteSeeds ?? null)) {
+            docPatch.cachedNoteSeeds = doc.cachedNoteSeeds ?? null;
+          }
           if (Object.keys(docPatch).length > 0) {
             await fetchApi<BookDocumentItemResponse>(
               `/books/${encodedBookUid}/documents/${encodeURIComponent(doc.id)}`,
@@ -270,10 +308,16 @@ export const createApiBookAdapter = async (
           if (updated !== undefined) {
             bookVersion = updated.version;
             adapter.book = toBookData(updated);
+            adapter.documentStatus = buildDocumentStatus(updated);
             return;
           }
         }
-        adapter.book = serverSnapshot !== undefined ? toBookData(serverSnapshot) : resolvedNext;
+        if (serverSnapshot !== undefined) {
+          adapter.book = toBookData(serverSnapshot);
+          adapter.documentStatus = buildDocumentStatus(serverSnapshot);
+        } else {
+          adapter.book = resolvedNext;
+        }
       } catch (error) {
         if (structuralChanged) {
           bookSnapshotDirty = true;
@@ -291,18 +335,29 @@ export const createApiBookAdapter = async (
       adapter.activeDocumentId = documentId;
       await options.onOpenDocument?.(documentId);
     },
-    exportBookPdf: async (_book?: BookData): Promise<{ jobUid?: string } | void> => {
+    exportBookPdf: async (
+      _book?: BookData,
+      documentUids?: string[],
+    ): Promise<{ jobUid?: string } | void> => {
+      const body =
+        documentUids !== undefined && documentUids.length > 0 ? { documentUids } : {};
       const created = await fetchApi<OutputJobCreatedResponse>(
         `/books/${encodedBookUid}/export-pdf`,
-        {
-          method: 'POST',
-          body: JSON.stringify({}),
-        },
+        { method: 'POST', body: JSON.stringify(body) },
       );
       if (created === undefined) throw new Error('Empty export response');
       return { jobUid: created.jobUid };
     },
-    getOutputJob: async (jobUid: string) => {
+    getOutputJob: async (
+      jobUid: string,
+    ): Promise<
+      | {
+          status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
+          progress?: number;
+          errorMessage?: string | null;
+        }
+      | undefined
+    > => {
       const job = await getOutputJob(jobUid);
       if (job === undefined) return undefined;
       return {
@@ -311,6 +366,25 @@ export const createApiBookAdapter = async (
         errorMessage: job.errorMessage,
       };
     },
+    printBook: async (nextBook: BookData, documentUids?: string[]): Promise<void> => {
+      await printBookJob(adapter, nextBook, documentUids);
+    },
+    packageBook: async (
+      _book?: BookData,
+      documentUids?: string[],
+    ): Promise<{ jobUid?: string } | void> => {
+      const body =
+        documentUids !== undefined && documentUids.length > 0 ? { documentUids } : {};
+      const created = await fetchApi<OutputJobCreatedResponse>(
+        `/books/${encodedBookUid}/package`,
+        { method: 'POST', body: JSON.stringify(body) },
+      );
+      if (created === undefined) throw new Error('Empty package response');
+      return { jobUid: created.jobUid };
+    },
+    getOutputDownloadUrl: (jobUid: string): string =>
+      `${getApiOrigin()}/output-jobs/${encodeURIComponent(jobUid)}/download`,
+    getBookVersion: (): number => bookVersion,
     heartbeatDocumentLock: async (documentId: string): Promise<void> => {
       await fetchApi<{ lockExpiresAt: string }>(
         `/documents/${encodeURIComponent(documentId)}/lock/heartbeat`,

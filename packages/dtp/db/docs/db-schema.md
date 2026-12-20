@@ -472,6 +472,8 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
 | sort_order | int | default 0 | |
 | numbering_override | jsonb? | nullable | |
 | cached_page_range | jsonb? | nullable | UI 캐시 |
+| cached_list_seeds | jsonb? | nullable | BookListSeeds — continueAcrossBook 명명 목록 시드 캐시 |
+| cached_note_seeds | jsonb? | nullable | BookNoteSeeds — 각주/미주 북 연속 시드 캐시 |
 | created_at / updated_at | timestamp | | |
 
 - **Unique:** `[book_uid, sort_order]` — **재정렬 시 2단계 음수 오프셋 갱신의 전제(반드시 유지)**
@@ -485,7 +487,7 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
 | uid | varchar(36) | PK, uuid | |
 | company_uid | varchar(36) | FK → dtp_company, Cascade | |
 | edition_uid | varchar(36) | FK → dtp_edition, Cascade | |
-| target_type | enum OutputJobTargetType | | BOOK/DOCUMENT |
+| target_type | enum OutputJobTargetType | | BOOK/DOCUMENT/BOOK_PACKAGE |
 | book_uid | varchar(36)? | FK → dtp_book, SetNull | |
 | document_uid | varchar(36)? | FK → dtp_document, SetNull | |
 | output_preset_uid | varchar(36)? | nullable | |
@@ -494,7 +496,7 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
 | progress | int | default 0 | 0..100 |
 | worker_id | varchar(100)? | nullable | |
 | heartbeat_at | timestamp? | nullable | Reaper 기준 |
-| pdf_storage_uid | text? | nullable | `dtp-book-pdf` 상대경로 |
+| pdf_storage_uid | text? | nullable | `dtp-book-pdf`/`dtp-book-package` 상대경로 |
 | total_pdf_pages | int? | nullable | |
 | bytes | bigint? | nullable | 완료 시 기록 (`bigintJson` 직렬화) |
 | error_code | varchar(64)? | nullable | |
@@ -607,7 +609,7 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
 | `TitleFontPolicyMode` | `INHERIT_ALL`, `ALLOWLIST`, `EXTEND` |
 | `TitleColorOperation` | `OVERRIDE`, `EXTEND`, `HIDE` |
 | `OutputJobStatus` | `QUEUED`, `RUNNING`, `COMPLETED`, `FAILED`, `CANCELLED` |
-| `OutputJobTargetType` | `BOOK`, `DOCUMENT` |
+| `OutputJobTargetType` | `BOOK`, `DOCUMENT`, `BOOK_PACKAGE` |
 
 ## 주요 워크플로우와 테이블 관계
 

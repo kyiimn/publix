@@ -184,9 +184,9 @@ MCP tool call
 {"t":"cancel","id":"c2"}
 ```
 
-- 메시지 계약은 `packages/cts/dto/src/agent/layout-session.schema.ts`(Zod)가 단일 진실 소스다.
-- 서버→클라이언트 `req.op` 종류: `doc.get` · `cmd.apply` · `session.attach` ·
-  `session.detach` · `session.ping`.
+- 메시지 계약은 `packages/dto/src/agent/layout-session.schema.ts`(Zod)가 단일 진실 소스다.
+- 서버→클라이언트 `req.op` 종류: `doc.get` · `thread.get` · `cmd.apply` · `book.apply`(DTP) · `session.attach` ·
+  `session.detach` · `session.ping`. `book.apply`는 `BookApplyArgsSchema`(`sessionKey`, `intent`, `bookUid`, `ops: BookOp[]`, `baseRevision`, `idempotencyKey`)를 받아 `BookApplyResult`(`{ ok, bookVersion, changedDocumentIds }`)를 반환한다(DTP 전용 — §4.2 후반).
 
 ### 3.3 프로토콜 규칙
 
@@ -317,6 +317,22 @@ routing 또는 (b) pub/sub(Redis 도입은 별도 결정) 중 선택한다.
 |---|---|
 | `layout.batch.apply` | `{ops[], atomic}` — 논리적으로 묶인 여러 변경을 **undo 1건 단위**로 원자 적용. 정적 검증을 preflight로 옮기고 실행 실패 시 사전 데이터 롤백 |
 | `layout.undo` | `{historyId?}` — 최상단 히스토리가 **자신의 편집**일 때만 승인 (`UNDO_NOT_OWNED` 거부). 클라 idempotency 캐시 적용 |
+
+**DTP 북 도구 (7종 — `extraRegistrars` 주입)** — DTP MCP(`/mcp/layout`, `dtpMcpServerConfig`)는 `registerBookTools`를 `extraRegistrars`로 등록해 `book.*` 도구를 노출한다. CTS 카탈로그(44종)는 불변.
+
+| 도구 | 설명 |
+|---|---|
+| `book.addDocument` | 북 매니페스트에 문서 엔트리 추가(`document: BookOpDocumentEntry`, `index?`) |
+| `book.removeDocument` | 북 매니페스트에서 문서 엔트리 제거(스타일 소스 자동 치유 포함 — `book-ops.ts` 공유 변환) |
+| `book.reorderDocuments` | 문서 순서 변경(`orderedDocumentIds`) |
+| `book.setStyleSource` | 스타일 소스 문서 지정(`documentId` — 북 소속 검증) |
+| `book.setNumberingOptions` | 북 전역 번호 옵션 갱신(`numberingOptions`) |
+| `book.synchronize` | 스타일 소스 동기화 — 기존 편집기 파이프라인 `synchronizeBook` + `saveBookChangedDocs` 재사용 |
+| `book.updateAll` | TOC·색인·상호참조 전체 갱신 — 기존 편집기 파이프라인 `processBookDocuments` + `saveBookChangedDocs` 재사용 |
+
+- 입력 래퍼: `layoutUid`(=documentUid, 세션 소유 검증) · `sessionKey` · `bookUid` · `baseRevision`(북 매니페스트 `version` 낙관 검증 — 불일치 `VERSION_CONFLICT`) · `idempotencyKey` · `intent` + op별 필드. 모든 도구는 `layout:write` 스코프를 명시 검사한다(`forward`는 `cmd.apply`만 write 게이트하므로 등록기에서 직접 `assertAgentScope`).
+- 실행 경로: `book.apply` → `LayoutAgentExecutor.executeBookApply`(호스트 `BookAgentBridge` 주입) → 매니페스트 op는 `book-ops.ts` 공유 변환 후 `BookHostAdapter.saveBook`, 파이프라인 op는 `loadDocsMap` → 기존 함수 → `saveBookChangedDocs`(활성 문서는 `applyActiveDocument` 경유). 북 op은 EditManager Undo 스냅샷을 만들지 않는다(어댑터 영속 — InDesign 동기화와 동일).
+- `intent`는 `book.apply` 인자로 전달되어 idempotency payload 해시에 포함되고, 성공 시 `book-edit` 감사로 남는다(§8).
 
 ### 4.3 리소스·프롬프트
 
@@ -663,12 +679,14 @@ model AgentGrant {
 | 페어링 승인 (attach) | `AGENT` | `AI_SESSION_ATTACH` | scope 포함 |
 | 세션 종료 (detach) | `AGENT` | `AI_SESSION_DETACH` | 전체 페어링 에이전트 순회 + `reason` 기록 |
 | 쓰기 도구 1회 | `AGENT` | `AI_EDIT` | metadata: `tool`·`intent`·`baseRevision`·`appliedRevision`·`historyId`·`targetIds`·`textPreview`(80자+길이) |
+| 북 도구 1회 (DTP `book.*`) | `BOOK`(DTP) | `UPDATE`(DTP) | `AgentAuditEntry(kind: "book-edit")` — `entityType: "Book"`·`entityUid: bookUid`·`after: { bookVersion, ops, changedDocumentIds }`·metadata: `agentKey`·`oauthClientId`·`kind: "book-edit"`·`tool`·`intent`·`baseRevision`·`layoutUid` |
 | 에이전트 undo | `AGENT` | `AI_UNDO` | `historyId` 기록 |
 | OAuth 동의 | `AGENT` | `AI_OAUTH_CONSENT` | metadata: `agentGrantUid`·`oauthClientId`·`scopes`·`via` |
 | 연결 해제 | `AGENT` | `AI_OAUTH_REVOKE` | metadata: `agentGrantUid`/`oauthClientId`·`reason` |
 | 읽기 도구 | — | — | **로깅 안 함** (기존 "읽기 로깅 안 함" 규약) |
 
 - actor: `userUid` = 위임 사용자(`AgentGrant.userUid`), 에이전트 식별은 `metadata.agentKey`/`oauthClientId`.
+- `book-edit`는 `packages/layout-session` `AgentAuditEntry`의 가산 변형이다. DTP `buildAudit`은 `LogModule.BOOK`/`LogAction.UPDATE`로 기록하고, CTS `buildAudit`도 변형 totality를 위해 동일 분기를 처리한다(CTS에는 북 도구가 없다). 실패한 도구 호출은 로깅하지 않는다(성공한 이벤트만 기록).
 - 감사 `inverseOps`는 전 op에 대해 기록된다 (frame.delete 재생성 op, page.setProps 이전값,
   thread prevId 재링크, lockup 멤버 보존 등). 비표현 가능 op는 명시적 warning으로 남긴다.
 

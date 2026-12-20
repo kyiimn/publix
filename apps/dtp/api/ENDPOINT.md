@@ -81,7 +81,7 @@ Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-a
 | `PATCH /admin/fonts/:uid` · `DELETE /admin/fonts/:uid` | `200` / `204` | `404` |
 | `GET/POST /admin/colors` · `GET/PATCH/DELETE /admin/colors/:uid` | `200`/`201` | `422 DUPLICATE`, `404` |
 | `GET/POST /admin/units` · `GET/PATCH/DELETE /admin/units/:uid` | `200`/`201` | `422 DUPLICATE`, `404` |
-| `GET/POST /admin/output-presets` · `GET/PATCH/DELETE /admin/output-presets/:uid` | `200`/`201` | `422 DUPLICATE`, `404` |
+| `GET/POST /admin/output-presets` · `GET/PATCH/DELETE /admin/output-presets/:uid` | `200`/`201` | `422 DUPLICATE`, `422 PRESET_OPTION_CONFLICT`, `404` |
 
 ---
 
@@ -134,7 +134,7 @@ Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-a
 | `POST /documents/:uid/lock` | `EDIT` | `200 { lockExpiresAt }` | `409 DOCUMENT_LOCKED` |
 | `POST /documents/:uid/lock/heartbeat` | lock holder | `200 { lockExpiresAt }` | `409 DOCUMENT_LOCKED` |
 | `DELETE /documents/:uid/lock` (`?force=true&reason=`) | 본인 / `FORCE_UNLOCK` | `204` | `409`, `403` |
-| `POST /documents/:uid/export-pdf { outputPresetUid?, options? }` | `OUTPUT` + status action | `202 { jobUid, status: "QUEUED" }` | `409 EDITION_STATUS_CONFLICT`, `403` |
+| `POST /documents/:uid/export-pdf { outputPresetUid?, options? }` | `OUTPUT` + status action | `202 { jobUid, status: "QUEUED" }` | `409 EDITION_STATUS_CONFLICT`, `403`, `403 SCOPE_MISMATCH`, `422 PRESET_OPTION_UNSUPPORTED`, `422 PRESET_OPTION_CONFLICT` |
 
 ### Assets
 
@@ -176,7 +176,8 @@ Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-a
 | `PATCH /books/:uid/documents/:docUid` | `EDIT` + DRAFT | `200 BookDocumentItemResponse` | `404`, `409 DOCUMENT_LOCKED` |
 | `DELETE /books/:uid/documents/:docUid` | `EDIT` + DRAFT (auto-heals `styleSourceDocUid`) | `204` | `404`, `409` |
 | `POST /books/:uid/batch-update` | `EDIT` + DRAFT (atomic transaction) | `200 BookBatchUpdateResponse` | `404`, `409 BOOK_BATCH_CONFLICT` (`conflicts: string[]`), `422` |
-| `POST /books/:uid/export-pdf` | `OUTPUT` + APPROVED/PUBLISHED | `202 { jobUid, status: "QUEUED" }` | `409 EDITION_STATUS_CONFLICT`, `403` |
+| `POST /books/:uid/export-pdf { outputPresetUid?, options?, documentUids? }` | `OUTPUT` + APPROVED/PUBLISHED | `202 { jobUid, status: "QUEUED" }` | `409 EDITION_STATUS_CONFLICT`, `403`, `403 SCOPE_MISMATCH`, `422 PRESET_OPTION_UNSUPPORTED`, `422 PRESET_OPTION_CONFLICT`, `422 VALIDATION_ERROR` (empty book / non-member or duplicate `documentUids`) |
+| `POST /books/:uid/package { documentUids? }` | `OUTPUT` + APPROVED/PUBLISHED | `202 { jobUid, status: "QUEUED" }` (`OutputJob.targetType = BOOK_PACKAGE`) | `409 EDITION_STATUS_CONFLICT` (duplicate active package), `403`, `422 VALIDATION_ERROR` (empty book / non-member or duplicate `documentUids`) |
 
 ### Output jobs
 
@@ -184,8 +185,17 @@ Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-a
 |---|---|---|---|
 | `GET /output-jobs?editionUid=&status=&page=&limit=` | `VIEW` (scoped list) | `200` (`bytes` bigint) | `403` |
 | `GET /output-jobs/:uid` | company + `VIEW` | `200 OutputJobResponse` | `404`, `403` |
-| `GET /output-jobs/:uid/download` | `OUTPUT` + COMPLETED | `200` PDF stream (`Content-Disposition: attachment; filename="<uid>.pdf"`) | `403 ROLE_DENIED`, `409 EDITION_STATUS_CONFLICT` |
+| `GET /output-jobs/:uid/download` | `OUTPUT` + COMPLETED | `200` PDF stream for BOOK/DOCUMENT (`Content-Disposition: attachment; filename="<preset target filename>"`, fallback `<uid>.pdf`) or `application/zip` for BOOK_PACKAGE (`<bookName>.zip`) | `403 ROLE_DENIED`, `409 EDITION_STATUS_CONFLICT` |
 | `POST /output-jobs/:uid/cancel` | creator / ADMIN, QUEUED | `200 OutputJobResponse` (CANCELLED) | `403`, `409 OUTPUT_JOB_NOT_CANCELABLE` |
+
+### Output preset resolution (export contract)
+
+- Effective preset UID: request `outputPresetUid` → edition default `edition.outputPresetUid` → none. Ownership is verified for the effective preset (`404 NOT_FOUND`, `403 SCOPE_MISMATCH`).
+- Preset fields are resolved at job creation and stored in `OutputJob.options`: `enableCropMarks`/`enableBleedMarks` → `printMarks` (`cropMarks`/`bleedMarks`), request `options.printMarks` overrides preset marks, `options.outputMode` passes through, and `resolvedFromPresetUid` records the preset UID. The job's `outputPresetUid` stores the effective preset UID.
+- Unsupported active preset fields are rejected with `422 PRESET_OPTION_UNSUPPORTED` (message lists fields: `enableTiff`, `enablePdf`, `ftpDelivery`). `enablePressPdf` + `enableTiff` together is rejected on preset create/update and on export with `422 PRESET_OPTION_CONFLICT`.
+- Download filename: `pressPdfTarget.filename` → `pdfTarget.filename` (basename sanitized; traversal neutralized; ASCII `filename="..."` with RFC 5987 `filename*=UTF-8''...` fallback for non-ASCII names), fallback `<jobUid>.pdf`.
+- Book export subset: `documentUids` (non-empty, unique, all members of the book) is stored in `OutputJob.options.documentUids`. The rendered PDF contains only the selected documents while preserving full-book folio numbering and seed continuation; links/outlines targeting excluded documents are omitted.
+- Book package: `POST /books/:uid/package` enqueues `BOOK_PACKAGE`; the worker produces `{bookName}.pubxbook + chapters/*.pubx + fonts/* + assets/* + Instructions.txt` zip stored under `dtp-book-package` and downloadable as `<bookName>.zip`.
 
 ---
 
@@ -231,3 +241,5 @@ Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-a
 | `USER_LIMIT_EXCEEDED` | 422 | Company user limit reached |
 | `STORAGE_QUOTA_EXCEEDED` | 422 | Company storage quota exceeded |
 | `WORKER_TIMEOUT` / `RENDER_FAILED` / `CONTENT_INVALID` | — | Daemon `OutputJob.errorCode` values |
+| `PRESET_OPTION_UNSUPPORTED` | 422 | Active output preset fields not supported by the DTP pipeline |
+| `PRESET_OPTION_CONFLICT` | 422 | Press PDF and TIFF cannot both be enabled |

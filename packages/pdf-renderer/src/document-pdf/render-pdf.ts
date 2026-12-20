@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { unlink } from 'node:fs/promises';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { createLogger } from '@publix/core';
 import { drawBorder, drawBackground, drawLine, drawTableBorderEdges, drawDiagonals, drawTextDecorations, drawColumnRules, buildOpacityGraphicsStateOperator } from '@publix/imaging';
 import {
@@ -1008,7 +1009,7 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
   }
   await flushChunk();
 
-  const outputPath = path.join(outputDir, 'step4-final-lib.pdf');
+  const outputPath = path.join(outputDir, `step4-final-lib-${randomUUID()}.pdf`);
   const [singleChunkPath] = chunkPaths;
   if (singleChunkPath !== undefined && chunkPaths.length === 1) {
     // 단일 청크 — 결합 없이 기존 산출물을 그대로 쓴다 (종전과 동일한 결과).

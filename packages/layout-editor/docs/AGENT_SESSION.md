@@ -10,8 +10,9 @@
 
 | 역할 | 경로 |
 |---|---|
-| 전송 중립 실행 엔진 (`doc.get` · `thread.get` · `cmd.apply` · `undo` · 스코프/승인/멱등성) | `src/lib/layout-agent-executor.ts` |
+| 전송 중립 실행 엔진 (`doc.get` · `thread.get` · `cmd.apply` · `book.apply` · `undo` · 스코프/승인/멱등성) | `src/lib/layout-agent-executor.ts` |
 | WS 클라이언트 (접속·재연결·pairing·`LayoutAgentExecutor` 위임) | `src/lib/layout-session-client.ts` |
+| 북 op 매니페스트 공유 변환 (`book.addDocument`/`removeDocument`/`reorderDocuments`/`setStyleSource`/`setNumberingOptions`) | `src/lib/book-ops.ts` |
 | WebMCP 브릿지 (`navigator.modelContext` 등록/해제 · `EditorResourceRegistry` 연결) | `src/lib/web-mcp-bridge.ts` · `src/lib/web-mcp-types.ts` · `src/hooks/use-web-mcp.ts` |
 | op → 엔진 API 어댑터 (id 주소 지정, 배치 1회 push) | `src/lib/editor-commands.ts` |
 | 요약 빌더 (페이지·프레임 인덱스, 80자 미리보기) | `src/lib/layout-summary.ts` |
@@ -34,7 +35,8 @@
 - 스냅샷에는 `id`/`actor`(`user` 또는 `agent:<agentKey>`)/`label` 메타가 추가되며, 기존 사람 undo/redo 본체는 변경하지 않는다.
 - `revision` 은 `onSnapshotPushed` 에서 단조 증가하고, 사람 undo/redo도 +1 한다(에이전트 `baseRevision` 충돌 감지).
 - 승인 범위(document/pages/frames) 밖 대상은 클라이언트가 `OP_NOT_ALLOWED` 로 거부한다.
+- **`book.apply` (DTP 북 도구)**: `LayoutAgentExecutor.executeBookApply`가 호스트 주입 `BookAgentBridge`(`getBook`·`getBookVersion`·`saveBook`·`loadDocsMap`·`saveBookChangedDocs`·`notifyChanged`·`notifyNumberingChanged`) 경유로 북 매니페스트 op을 `book-ops.ts` 공유 변환으로 적용한다. `synchronize`/`updateAll`은 기존 편집기 파이프라인(`synchronizeBook`/`processBookDocuments` + `saveBookChangedDocs`)을 그대로 재사용하고, 활성 문서 교체는 `saveBookChangedDocs`(book-io → `ctx.applyActiveDocument`) 단일 경로다. `baseRevision`은 북 매니페스트 `version` 낙관 검증(불일치 `VERSION_CONFLICT`), `idempotencyKey`는 payload 해시(`intent` 포함)로 재전송·충돌(`IDEMPOTENCY_CONFLICT`)을 판정하며, 북 op은 EditManager undo 스냅샷을 만들지 않는다.
 
 ## 검증
 
-`pnpm vitest run` (패키지) — `layout-session-client.test.ts`(WS 리졸버 주입/기본값, `resolvePlaceGunItem` 주입/에러 강등 포함) · `web-mcp-bridge.test.ts` · `editor-commands.test.ts` · `layout-session-policy.test.ts`.
+`pnpm vitest run` (패키지) — `layout-session-client.test.ts`(WS 리졸버 주입/기본값, `resolvePlaceGunItem` 주입/에러 강등 포함) · `book-agent-executor.test.ts`(북 op·파이프라인·버전 충돌·멱등성) · `web-mcp-bridge.test.ts` · `editor-commands.test.ts` · `layout-session-policy.test.ts`.

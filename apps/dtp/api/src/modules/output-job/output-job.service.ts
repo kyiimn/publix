@@ -1,5 +1,5 @@
 import { prisma, type OutputJob } from "@publix/dtp-db";
-import { createLogger, ErrorCode, HttpError } from "@publix/core";
+import { createLogger, ErrorCode, HttpError, resolveSafeRelativePath } from "@publix/core";
 import {
   assertEditionAction,
   listViewableEditionUids,
@@ -16,6 +16,74 @@ import {
 import type { AuthUserEntity } from "@/modules/auth/auth.types";
 
 const logger = createLogger("OutputJobService");
+
+const isJsonRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * Read the `filename` field from a stored output target JSON value.
+ *
+ * @param target - Stored target JSON value.
+ * @returns The filename string when present and valid.
+ * @throws This function does not throw.
+ */
+const extractTargetFilename = (target: unknown): string | null => {
+  if (!isJsonRecord(target)) return null;
+  const filename = target["filename"];
+  return typeof filename === "string" ? filename : null;
+};
+
+/**
+ * Reduce an untrusted preset filename to a safe single-segment download name.
+ *
+ * @param raw - Untrusted filename from a preset target.
+ * @returns Safe basename, or `null` when nothing usable remains.
+ * @throws This function does not throw; unsafe values yield `null`.
+ */
+const sanitizeDownloadFilename = (raw: string): string | null => {
+  const normalized = raw.replace(/\\/g, "/");
+  const base = (normalized.split("/").pop() ?? "").replace(/;/g, "_");
+  if (base === "" || base === "." || base === "..") return null;
+  if (/[\u0000-\u001f\u007f"]/.test(base)) return null;
+  try {
+    return resolveSafeRelativePath(base, "download filename");
+  } catch {
+    return null;
+  }
+};
+
+const UNSAFE_SEGMENT_CHARS = /[\\/:*?"<>|;\u0000-\u001f\u007f]/g;
+
+/**
+ * Reduce a book display name to a safe zip download basename, matching the
+ * worker's inner `.pubxbook` segment sanitizer.
+ */
+const sanitizePackageBaseName = (raw: string): string | null => {
+  const cleaned = raw.replace(UNSAFE_SEGMENT_CHARS, "_").trim();
+  if (cleaned.length === 0 || cleaned === "." || cleaned === "..") return null;
+  return cleaned;
+};
+
+/**
+ * Resolve a preset target filename for the Content-Disposition header.
+ *
+ * @param companyUid - Caller company UID.
+ * @param outputPresetUid - Preset referenced by the job, if any.
+ * @returns Sanitized filename from pressPdfTarget or pdfTarget, or `null`.
+ * @throws This function does not throw.
+ */
+const resolvePresetDownloadFilename = async (
+  companyUid: string,
+  outputPresetUid: string | null,
+): Promise<string | null> => {
+  if (outputPresetUid === null) return null;
+  const preset = await prisma.outputPreset.findUnique({ where: { uid: outputPresetUid } });
+  if (preset === null || preset.companyUid !== companyUid) return null;
+  const raw =
+    extractTargetFilename(preset.pressPdfTarget) ??
+    extractTargetFilename(preset.pdfTarget);
+  return raw === null ? null : sanitizeDownloadFilename(raw);
+};
 
 export const formatOutputJob = (job: OutputJob): OutputJobResponse => ({
   uid: job.uid,
@@ -98,7 +166,7 @@ export class OutputJobService {
     companyUid: string,
     user: AuthUserEntity,
     uid: string,
-  ): Promise<{ filePath: string; filename: string }> => {
+  ): Promise<{ filePath: string; filename: string; contentType: string }> => {
     const job = await this.loadJobOwned(companyUid, uid);
     const edition = await loadEditionOwned(companyUid, job.editionUid);
     const roles = await resolveEditionRoles(user, edition);
@@ -109,7 +177,23 @@ export class OutputJobService {
       throw new HttpError(409, "Output job is not completed", ErrorCode.EDITION_STATUS_CONFLICT);
     }
     const filePath = storage.getPath(job.pdfStorageUid);
-    return { filePath, filename: `${job.uid}.pdf` };
+    if (job.targetType === "BOOK_PACKAGE") {
+      const book = job.bookUid !== null
+        ? await prisma.book.findUnique({ where: { uid: job.bookUid }, select: { name: true } })
+        : null;
+      const baseName = book !== null ? sanitizePackageBaseName(book.name) : null;
+      return {
+        filePath,
+        filename: `${baseName ?? job.uid}.zip`,
+        contentType: "application/zip",
+      };
+    }
+    const presetFilename = await resolvePresetDownloadFilename(companyUid, job.outputPresetUid);
+    return {
+      filePath,
+      filename: presetFilename ?? `${job.uid}.pdf`,
+      contentType: "application/pdf",
+    };
   };
 
   cancel = async (

@@ -56,6 +56,29 @@ const buildAudit = (req: Request, agent: ReturnType<typeof requireAgent>): Agent
       return;
     }
 
+    if (entry.kind === "book-edit") {
+      await logService.log(actor, {
+        action: LogAction.UPDATE,
+        module: LogModule.BOOK,
+        entityType: "Book",
+        entityUid: entry.bookUid,
+        after: {
+          bookVersion: entry.bookVersion,
+          ops: entry.ops,
+          changedDocumentIds: entry.targetIds,
+        },
+        metadata: {
+          ...agentMeta,
+          kind: "book-edit",
+          tool: entry.tool,
+          intent: entry.intent,
+          baseRevision: entry.baseRevision,
+          layoutUid: entry.layoutUid,
+        },
+      });
+      return;
+    }
+
     await logService.log(actor, {
       action: LogAction.UPDATE,
       module: LogModule.DOCUMENT,

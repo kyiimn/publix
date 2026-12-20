@@ -21,6 +21,12 @@ export const FILE_TYPES = {
     pathPrefix: "book-pdf",
     dateSource: "createdAt",
   },
+  "dtp-book-package": {
+    extensions: [".zip"],
+    partitionByDate: true,
+    pathPrefix: "dtp-book-package",
+    dateSource: "createdAt",
+  },
   "dtp-asset-orig": {
     extensions: [...ALLOWED_IMAGE_EXTENSIONS, ".png"],
     partitionByDate: true,

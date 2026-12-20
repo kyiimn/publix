@@ -30,7 +30,20 @@ export type AgentAuditEntry =
       sourceUids?: string[];
       inverseOps?: string[];
     }
-  | { kind: "undo"; layoutUid: string; revision: number; historyId: string | null };
+  | { kind: "undo"; layoutUid: string; revision: number; historyId: string | null }
+  | {
+      kind: "book-edit";
+      layoutUid: string;
+      bookUid: string;
+      tool: string;
+      intent: string;
+      baseRevision: number;
+      bookVersion: number;
+      /** Book op names applied by this batch (no document content). */
+      ops: string[];
+      /** Document IDs changed by manifest/pipeline operations. */
+      targetIds: string[];
+    };
 
 /** Sink for audit records; failures are swallowed by the caller. */
 export type AgentAuditFunction = (entry: AgentAuditEntry) => Promise<void>;

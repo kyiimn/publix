@@ -19,5 +19,6 @@ router.patch("/:uid/documents/:docUid", controller.updateDocument);
 router.delete("/:uid/documents/:docUid", controller.deleteDocument);
 router.post("/:uid/batch-update", controller.batchUpdate);
 router.post("/:uid/export-pdf", controller.exportPdf);
+router.post("/:uid/package", controller.packageBook);
 
 export default router;

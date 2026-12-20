@@ -30,6 +30,21 @@ describe('BookOpSchema', () => {
     }
   });
 
+  it('round-trips includePrefixInPageNumbers in document numbering overrides', () => {
+    const parsed = BookOpSchema.parse({
+      op: 'book.addDocument',
+      document: {
+        id: 'd1',
+        title: '1장',
+        sourceRef: 'doc-1',
+        numbering: { pageNumberPrefix: 'A-', includePrefixInPageNumbers: false },
+      },
+    });
+    expect(parsed).toMatchObject({
+      document: { numbering: { pageNumberPrefix: 'A-', includePrefixInPageNumbers: false } },
+    });
+  });
+
   it('rejects invalid or incomplete ops', () => {
     expect(() => BookOpSchema.parse({ op: 'book.removeDocument' })).toThrow();
     expect(() =>

@@ -64,7 +64,42 @@ export type GenerateBookPdfInput = {
   resourceProvider: PdfResourceProvider;
   printMarks?: PrintMarksOptions;
   outputMode?: 'pages' | 'spreads';
+  /** Optional subset of book document UIDs to render (book folio numbering preserved). */
+  documentUids?: readonly string[];
   onProgress?: (progress: BookPdfProgress) => void;
+};
+
+/**
+ * Recursively drop outline nodes whose target document is outside the render subset.
+ *
+ * @param nodes - Outline nodes in document-local indexing.
+ * @param sourceDocumentId - Owning document ID for nodes without an explicit `documentId`.
+ * @param isRendered - Predicate telling whether a document ID is part of the subset.
+ * @returns Filtered outline nodes.
+ * @throws This function does not throw.
+ */
+const filterOutlinesForSubset = (
+  nodes: readonly PdfOutlineNodeSpec[],
+  sourceDocumentId: string,
+  isRendered: (documentId: string) => boolean,
+): PdfOutlineNodeSpec[] => {
+  const out: PdfOutlineNodeSpec[] = [];
+  for (const node of nodes) {
+    const targetDocumentId = node.documentId ?? sourceDocumentId;
+    const children =
+      node.children !== undefined
+        ? filterOutlinesForSubset(node.children, sourceDocumentId, isRendered)
+        : undefined;
+    if (!isRendered(targetDocumentId)) {
+      if (children !== undefined) out.push(...children);
+      continue;
+    }
+    out.push({
+      ...node,
+      ...(children !== undefined && { children }),
+    });
+  }
+  return out;
 };
 
 export type GenerateBookPdfResult = {
@@ -137,7 +172,19 @@ export const generateBookPdf = async (
   }
 
   const numbering = resolveBookNumbering(book, docsById);
-  const offsets: BookPdfOffsetTable = buildBookPdfOffsetTable(numbering, docsById, input.outputMode);
+  const subsetIds =
+    input.documentUids === undefined ? null : new Set<string>(input.documentUids);
+  const isRendered = (documentId: string): boolean =>
+    subsetIds === null || subsetIds.has(documentId);
+  const offsetDocsById = new Map<string, DocumentData>();
+  for (const [documentId, doc] of docsById) {
+    if (isRendered(documentId)) offsetDocsById.set(documentId, doc);
+  }
+  const offsets: BookPdfOffsetTable = buildBookPdfOffsetTable(
+    numbering,
+    offsetDocsById,
+    input.outputMode,
+  );
   const crossRefEntries = buildCrossRefEntries(docsById, numbering);
 
   const fonts: FontEntry[] = await resourceProvider.loadFonts();
@@ -150,7 +197,7 @@ export const generateBookPdf = async (
   const realImages = new Map<string, RealImageInfo>();
   const linkAnnotations: PdfLinkAnnotationSpec[] = [];
   const outlines: PdfOutlineNodeSpec[] = [];
-  const totalDocs = book.documents.length;
+  const totalDocs = book.documents.filter((entry) => isRendered(entry.id)).length;
   let completedDocs = 0;
   let emittedRecordCount = 0;
 
@@ -168,6 +215,7 @@ export const generateBookPdf = async (
       return;
     }
     let namedListSeeds: BookDocumentRuntimeContext['initialNamedListSeeds'];
+    let noteSeeds: BookDocumentRuntimeContext['initialNoteSeeds'];
     // spreads 모드 전역 행 carry — 문서 경계·자동 빈 페이지를 넘어 같은 전역 행의
     // 레코드를 병합한다(인디자인 대조). 커서 판정은 `spread-row-plan.ts`가 단일 소스다.
     let carry: ExtractedSpreadRecord | null = null;
@@ -185,37 +233,71 @@ export const generateBookPdf = async (
         }
         resetOpenSpreadRow(cursor);
         cursor.expectedNextNumber = null;
-        completedDocs++;
-        reportProgress();
+        if (isRendered(entry.id)) {
+          completedDocs++;
+          reportProgress();
+        }
+        continue;
+      }
+
+      const buildDocExtractionBase = async (): Promise<{
+        doc: DocumentData;
+        colorSet: Awaited<ReturnType<typeof resolveColorSet>>;
+        bookContext: BookDocumentRuntimeContext;
+      }> => {
+        const preparedDoc: DocumentData = {
+          ...applyGlobalPageNumbers(
+            cloneDocumentForExtraction(sourceDoc),
+            result.effectivePageNumbers,
+          ),
+          ...(input.outputMode !== undefined && { outputMode: input.outputMode }),
+        };
+        const preparedColorSet = await resolveColorSet(preparedDoc.colors, undefined, loadColors);
+        const pageCountText =
+          (book.numberingOptions?.pageCountScope ?? 'book') === 'document'
+            ? String((preparedDoc.pages ?? []).length)
+            : String(numbering.totalContentPages);
+        const preparedContext: BookDocumentRuntimeContext = {
+          documentId: entry.id,
+          formattedPageNumbers: result.formattedPageNumbers,
+          effectivePageNumbers: result.effectivePageNumbers,
+          pageCountText,
+          chapterNumberText: result.formattedChapterNumber,
+          ...(namedListSeeds !== undefined && { initialNamedListSeeds: namedListSeeds }),
+          ...(noteSeeds !== undefined && { initialNoteSeeds: noteSeeds }),
+        };
+        return { doc: preparedDoc, colorSet: preparedColorSet, bookContext: preparedContext };
+      };
+
+      if (!isRendered(entry.id)) {
+        const { doc: seedDoc, colorSet: seedColorSet, bookContext: seedContext } =
+          await buildDocExtractionBase();
+        const seedExtracted = await extractPostData({
+          documentData: seedDoc,
+          fonts,
+          colorSet: seedColorSet,
+          bookContext: seedContext,
+        });
+        namedListSeeds = seedExtracted.finalNamedListStates;
+        noteSeeds = seedExtracted.finalNoteSeeds;
+        if (carry !== null) {
+          emittedRecordCount++;
+          yield carry;
+          carry = null;
+        }
+        resetOpenSpreadRow(cursor);
+        cursor.expectedNextNumber = null;
         continue;
       }
 
       // 북 전역 유효 번호를 각 페이지에 주입하고 깊은 사본을 만들어
       // `extractPostData`/`inlineImages`의 제자리 변이(`image.url = ''`)로부터
       // `docsById`/`crossRefEntries` 원본을 보호한다.
-      const doc: DocumentData = {
-        ...applyGlobalPageNumbers(cloneDocumentForExtraction(sourceDoc), result.effectivePageNumbers),
-        ...(input.outputMode !== undefined && { outputMode: input.outputMode }),
-      };
+      const { doc, colorSet, bookContext } = await buildDocExtractionBase();
       const mode = resolveDocumentRecordMode(sourceDoc, input.outputMode);
       const uniformWidth = docHasUniformWidth(doc);
-
-      const colorSet = await resolveColorSet(doc.colors, undefined, loadColors);
       const { realImages: docRealImages } = await inlineImages(doc, resourceProvider);
       for (const [key, value] of docRealImages) realImages.set(key, value);
-
-      const pageCountText =
-        (book.numberingOptions?.pageCountScope ?? 'book') === 'document'
-          ? String((doc.pages ?? []).length)
-          : String(numbering.totalContentPages);
-      const bookContext: BookDocumentRuntimeContext = {
-        documentId: entry.id,
-        formattedPageNumbers: result.formattedPageNumbers,
-        effectivePageNumbers: result.effectivePageNumbers,
-        pageCountText,
-        chapterNumberText: result.formattedChapterNumber,
-        ...(namedListSeeds !== undefined && { initialNamedListSeeds: namedListSeeds }),
-      };
       const bookCrossRefContext: BookCrossRefContext = {
         sourceDocumentId: entry.id,
         documentsById: crossRefEntries,
@@ -230,14 +312,26 @@ export const generateBookPdf = async (
       };
       const extracted = await extractPostData(extractOptions);
       namedListSeeds = extracted.finalNamedListStates;
+      noteSeeds = extracted.finalNoteSeeds;
 
       if (extracted.linkAnnotations !== undefined) {
+        const subsetLinks = extracted.linkAnnotations.filter(
+          (link) =>
+            link.targetDocumentId === undefined ||
+            link.targetDocumentId === entry.id ||
+            isRendered(link.targetDocumentId),
+        );
         linkAnnotations.push(
-          ...remapBookPdfLinkAnnotations(extracted.linkAnnotations, offsets, entry.id),
+          ...remapBookPdfLinkAnnotations(subsetLinks, offsets, entry.id),
         );
       }
       if (extracted.outlines !== undefined) {
-        outlines.push(...remapBookPdfOutlines(extracted.outlines, offsets, entry.id));
+        const subsetOutlines = filterOutlinesForSubset(
+          extracted.outlines,
+          entry.id,
+          isRendered,
+        );
+        outlines.push(...remapBookPdfOutlines(subsetOutlines, offsets, entry.id));
       }
 
       const lastEffective = result.effectivePageNumbers[result.effectivePageNumbers.length - 1];

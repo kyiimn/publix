@@ -17,7 +17,7 @@ import {
   listViewableEditionUids,
   loadEditionOwned,
 } from "@/lib/edition-guard";
-import { assertOutputPresetOwnership } from "@/lib/scope-assertions";
+import { resolveEffectivePresetOptions } from "@/lib/scope-assertions";
 import { storage } from "@/lib/storage";
 import {
   type AddBookDocumentRequest,
@@ -27,8 +27,10 @@ import {
   type BookDetailResponse,
   type BookDocumentItemResponse,
   type BookDocumentNumberingOverrideDto,
+  type BookListSeedsDto,
   type BookListQuery,
   type BookListResponse,
+  type BookNoteSeedsDto,
   type BookNumberingOptionsDto,
   type BookSummaryResponse,
   type BookSyncOptionsDto,
@@ -36,6 +38,7 @@ import {
   type EditionStatus,
   type EnqueueBookPdfRequest,
   type OutputJobCreatedResponse,
+  type PackageBookRequest,
   type ReorderBookDocumentsRequest,
   type UpdateBookDocumentRequest,
   type UpdateBookRequest,
@@ -88,11 +91,19 @@ const formatDocumentItem = (bd: BookDocumentWithDocument): BookDocumentItemRespo
   ...(bd.cachedPageRange !== null && {
     cachedPageRange: bd.cachedPageRange as unknown as BookCachedPageRangeDto,
   }),
+  ...(bd.cachedListSeeds !== null && {
+    cachedListSeeds: bd.cachedListSeeds as unknown as BookListSeedsDto,
+  }),
+  ...(bd.cachedNoteSeeds !== null && {
+    cachedNoteSeeds: bd.cachedNoteSeeds as unknown as BookNoteSeedsDto,
+  }),
   version: bd.document.version,
   isLock: bd.document.isLock,
   lockUserUid: bd.document.lockUserUid,
   lockUserName: bd.document.lockUser?.name ?? null,
   lockExpiresAt: bd.document.lockExpiresAt !== null ? bd.document.lockExpiresAt.toISOString() : null,
+  documentUpdatedAt: bd.document.updatedAt.toISOString(),
+  bookEntryUpdatedAt: bd.updatedAt.toISOString(),
 });
 
 const formatDetail = (book: BookDetailRow): BookDetailResponse => ({
@@ -564,6 +575,14 @@ export class BookService {
             cachedPageRange:
               dto.cachedPageRange === null ? Prisma.DbNull : toInputJson(dto.cachedPageRange),
           }),
+          ...(dto.cachedListSeeds !== undefined && {
+            cachedListSeeds:
+              dto.cachedListSeeds === null ? Prisma.DbNull : toInputJson(dto.cachedListSeeds),
+          }),
+          ...(dto.cachedNoteSeeds !== undefined && {
+            cachedNoteSeeds:
+              dto.cachedNoteSeeds === null ? Prisma.DbNull : toInputJson(dto.cachedNoteSeeds),
+          }),
         },
       });
       await tx.book.update({
@@ -796,19 +815,126 @@ export class BookService {
     };
   };
 
-  exportPdf = async (
+  /**
+   * Verify every given document UID belongs to the book manifest.
+   *
+   * @param bookUid - Book UID.
+   * @param documentUids - Requested document UID subset.
+   * @returns Nothing when all UIDs are members.
+   * @throws {HttpError} 422 `VALIDATION_ERROR` listing non-member UIDs.
+   */
+  private assertDocumentUidsInBook = async (
+    tx: Prisma.TransactionClient,
+    bookUid: string,
+    documentUids: readonly string[],
+  ): Promise<void> => {
+    const memberRows = await tx.bookDocument.findMany({
+      where: { bookUid },
+      select: { documentUid: true },
+    });
+    const memberSet = new Set(memberRows.map((row) => row.documentUid));
+    const invalidUids = documentUids.filter((uid) => !memberSet.has(uid));
+    if (invalidUids.length > 0) {
+      throw new HttpError(
+        422,
+        `Book does not contain documents: ${invalidUids.join(", ")}`,
+        ErrorCode.VALIDATION_ERROR,
+      );
+    }
+  };
+
+  packageBook = async (
     companyUid: string,
     user: AuthUserEntity,
     bookUid: string,
-    dto: EnqueueBookPdfRequest,
+    dto: PackageBookRequest,
   ): Promise<OutputJobCreatedResponse> => {
     const book = await this.loadBookOwned(companyUid, bookUid);
     const edition = await loadEditionOwned(companyUid, book.editionUid);
     const action = resolveBookExportAction(edition.status);
     await assertEditionAction(user, book.editionUid, action);
-    if (dto.outputPresetUid !== undefined) {
-      await assertOutputPresetOwnership(companyUid, dto.outputPresetUid);
+    try {
+      const job = await prisma.$transaction(async (tx) => {
+        await acquireAdvisoryLock(tx, `dtp-book-package:${book.uid}`);
+        const latestEdition = await tx.edition.findFirst({
+          where: { uid: book.editionUid, companyUid },
+          select: { status: true },
+        });
+        if (!latestEdition) {
+          throw new HttpError(404, "Edition not found", ErrorCode.NOT_FOUND);
+        }
+        const latestAction = resolveBookExportAction(latestEdition.status);
+        if (latestAction !== action) {
+          throw new HttpError(
+            409,
+            "Edition status changed concurrently",
+            ErrorCode.EDITION_STATUS_CONFLICT,
+          );
+        }
+        if (dto.documentUids !== undefined) {
+          await this.assertDocumentUidsInBook(tx, book.uid, dto.documentUids);
+        }
+        const documentCount = await tx.bookDocument.count({ where: { bookUid: book.uid } });
+        if (documentCount === 0) {
+          throw new HttpError(422, "Cannot package an empty book", ErrorCode.VALIDATION_ERROR);
+        }
+        const activePackageJobs = await tx.outputJob.count({
+          where: {
+            bookUid: book.uid,
+            targetType: "BOOK_PACKAGE",
+            status: { in: ["QUEUED", "RUNNING"] },
+          },
+        });
+        if (activePackageJobs > 0) {
+          throw new HttpError(
+            409,
+            "Book package job is already queued or running",
+            ErrorCode.EDITION_STATUS_CONFLICT,
+          );
+        }
+        return tx.outputJob.create({
+          data: {
+            companyUid,
+            editionUid: book.editionUid,
+            targetType: "BOOK_PACKAGE",
+            bookUid: book.uid,
+            ...(dto.documentUids !== undefined && {
+              options: toInputJson({ documentUids: dto.documentUids }),
+            }),
+            status: "QUEUED",
+            createdUserUid: user.uid,
+          },
+        });
+      });
+      logger.log("Book package OutputJob queued", { jobUid: job.uid, bookUid: book.uid });
+      return { jobUid: job.uid, status: "QUEUED" };
+    } catch (error) {
+      return throwPrismaAsHttpError(error);
     }
+  };
+
+  exportPdf = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    bookUid: string,
+    dto: EnqueueBookPdfRequest,
+  ): Promise<OutputJobCreatedResponse & { resolvedPresetUid: string | null }> => {
+    const book = await this.loadBookOwned(companyUid, bookUid);
+    const edition = await loadEditionOwned(companyUid, book.editionUid);
+    const action = resolveBookExportAction(edition.status);
+    await assertEditionAction(user, book.editionUid, action);
+    const requestOptions =
+      dto.documentUids !== undefined
+        ? { ...(dto.options ?? {}), documentUids: dto.documentUids }
+        : dto.options;
+    const effectivePresetUid = dto.outputPresetUid ?? edition.outputPresetUid;
+    const { resolvedPresetUid, resolvedOptions } = await resolveEffectivePresetOptions(
+      companyUid,
+      effectivePresetUid,
+      requestOptions,
+    );
+    const resolvedOptionsJson: Prisma.InputJsonValue | undefined =
+      resolvedOptions !== undefined ? toInputJson(resolvedOptions) : undefined;
     try {
       const job = await prisma.$transaction(async (tx) => {
         const latestEdition = await tx.edition.findFirst({
@@ -826,6 +952,9 @@ export class BookService {
             ErrorCode.EDITION_STATUS_CONFLICT,
           );
         }
+        if (dto.documentUids !== undefined) {
+          await this.assertDocumentUidsInBook(tx, book.uid, dto.documentUids);
+        }
         const documentCount = await tx.bookDocument.count({ where: { bookUid: book.uid } });
         if (documentCount === 0) {
           throw new HttpError(422, "Cannot export an empty book", ErrorCode.VALIDATION_ERROR);
@@ -836,15 +965,15 @@ export class BookService {
             editionUid: book.editionUid,
             targetType: "BOOK",
             bookUid: book.uid,
-            outputPresetUid: dto.outputPresetUid ?? null,
-            ...(dto.options !== undefined && { options: toInputJson(dto.options) }),
+            outputPresetUid: effectivePresetUid,
+            ...(resolvedOptionsJson !== undefined && { options: resolvedOptionsJson }),
             status: "QUEUED",
             createdUserUid: user.uid,
           },
         });
       });
       logger.log("Book OutputJob queued", { jobUid: job.uid, bookUid: book.uid });
-      return { jobUid: job.uid, status: "QUEUED" };
+      return { jobUid: job.uid, status: "QUEUED", resolvedPresetUid };
     } catch (error) {
       return throwPrismaAsHttpError(error);
     }

@@ -117,6 +117,60 @@ describe('BookPane', () => {
     });
   });
 
+  it('supports multi-select rows and exports selected documents as a subset', async () => {
+    const adapter = makeAdapter(makeBook());
+    adapter.exportBookPdf = vi.fn(async () => ({ jobUid: 'job-9' }));
+    render(
+      <BookProvider adapter={adapter}>
+        <BookPane sidebarOpen />
+      </BookProvider>,
+    );
+    const subsetButton = screen.getByRole('button', { name: '선택 문서 PDF 내보내기' });
+    expect((subsetButton as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('checkbox', { name: '문서 선택 D2' }));
+    expect((subsetButton as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(subsetButton);
+    await waitFor(() => {
+      expect(adapter.exportBookPdf).toHaveBeenCalledWith(expect.objectContaining({ id: 'b1' }), ['d2']);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'PDF 내보내기' }));
+    await waitFor(() => {
+      expect(adapter.exportBookPdf).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'b1' }));
+    });
+  });
+
+  it('calls host printBook with the selected subset or whole book', async () => {
+    const noPrintAdapter = makeAdapter(makeBook());
+    const first = render(
+      <BookProvider adapter={noPrintAdapter}>
+        <BookPane sidebarOpen />
+      </BookProvider>,
+    );
+    expect(
+      (screen.getByRole('button', { name: '인쇄' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    first.unmount();
+
+    const adapter = makeAdapter(makeBook());
+    adapter.printBook = vi.fn(async () => undefined);
+    render(
+      <BookProvider adapter={adapter}>
+        <BookPane sidebarOpen />
+      </BookProvider>,
+    );
+    fireEvent.click(screen.getByRole('checkbox', { name: '문서 선택 D2' }));
+    fireEvent.click(screen.getByRole('button', { name: '인쇄' }));
+    await waitFor(() => {
+      expect(adapter.printBook).toHaveBeenCalledWith(expect.objectContaining({ id: 'b1' }), ['d2']);
+    });
+    fireEvent.click(screen.getByRole('checkbox', { name: '문서 선택 D2' }));
+    fireEvent.click(screen.getByRole('button', { name: '인쇄' }));
+    await waitFor(() => {
+      expect(adapter.printBook).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'b1' }));
+    });
+  });
+
   it('calls openDocument on document title double-click', async () => {
     const adapter = makeAdapter(makeBook());
     render(
@@ -143,6 +197,114 @@ describe('BookPane', () => {
     expect(document.querySelectorAll('[data-book-doc-status="missing"]').length).toBe(2);
   });
 
+  it('renders open/in-use/modified/missing badges and no badge for closed documents (InDesign 원형)', async () => {
+    const book: BookData = {
+      id: 'b1',
+      name: 'Status Book',
+      documents: [
+        { id: 'd1', title: '열림 문서', sourceRef: 'd1' },
+        { id: 'd2', title: '사용 중 문서', sourceRef: 'd2' },
+        { id: 'd3', title: '수정 문서', sourceRef: 'd3' },
+        { id: 'd4', title: '닫힘 문서', sourceRef: 'd4' },
+        { id: 'd5', title: '누락 문서', sourceRef: 'd5' },
+      ],
+    };
+    const loadDocument = vi.fn(async (id: string) =>
+      id === 'd5' ? null : makeDoc(id, 1),
+    );
+    const adapter = makeAdapter(book, loadDocument);
+    adapter.documentStatus = new Map([
+      [
+        'd2',
+        {
+          isLock: true,
+          lockUserName: '편집자',
+          lockExpiresAt: '2999-01-01T00:00:00.000Z',
+          documentUpdatedAt: null,
+          bookEntryUpdatedAt: null,
+        },
+      ],
+      [
+        'd3',
+        {
+          isLock: false,
+          lockUserName: null,
+          lockExpiresAt: null,
+          documentUpdatedAt: '2026-12-20T11:00:00.000Z',
+          bookEntryUpdatedAt: '2026-12-20T10:00:00.000Z',
+        },
+      ],
+      [
+        'd4',
+        {
+          isLock: false,
+          lockUserName: null,
+          lockExpiresAt: null,
+          documentUpdatedAt: '2026-12-20T09:00:00.000Z',
+          bookEntryUpdatedAt: '2026-12-20T10:00:00.000Z',
+        },
+      ],
+    ]);
+    render(
+      <BookProvider adapter={adapter}>
+        <BookPane sidebarOpen />
+      </BookProvider>,
+    );
+    await waitFor(() => {
+      expect(document.querySelectorAll('[data-book-doc-status="missing"]').length).toBe(1);
+    });
+    expect(document.querySelectorAll('[data-book-doc-status="open"]').length).toBe(1);
+    expect(document.querySelectorAll('[data-book-doc-status="in-use"]').length).toBe(1);
+    expect(document.querySelectorAll('[data-book-doc-status="modified"]').length).toBe(1);
+    expect(document.querySelectorAll('[data-book-doc-status="closed"]').length).toBe(0);
+    const inUseBadge = document.querySelector('[data-book-doc-status="in-use"]');
+    expect(inUseBadge?.getAttribute('title')).toContain('in use: 편집자');
+    expect(inUseBadge?.textContent).toBe('사용 중');
+  });
+
+  it('propagates ? page range from the first missing document to the end of the book', async () => {
+    const book: BookData = {
+      id: 'b1',
+      name: 'Missing Book',
+      documents: [
+        {
+          id: 'd1',
+          title: 'D1',
+          sourceRef: 'd1',
+          cachedPageRange: { startPageLabel: '1', endPageLabel: '2', pageCount: 2, chapterLabel: '1' },
+        },
+        {
+          id: 'd2',
+          title: 'D2',
+          sourceRef: 'd2',
+          cachedPageRange: { startPageLabel: '3', endPageLabel: '4', pageCount: 2, chapterLabel: '2' },
+        },
+        {
+          id: 'd3',
+          title: 'D3',
+          sourceRef: 'd3',
+          cachedPageRange: { startPageLabel: '5', endPageLabel: '6', pageCount: 2, chapterLabel: '3' },
+        },
+      ],
+    };
+    const loadDocument = vi.fn(async (id: string) =>
+      id === 'd2' ? null : makeDoc(id, 2),
+    );
+    render(
+      <BookProvider adapter={makeAdapter(book, loadDocument)}>
+        <BookPane sidebarOpen />
+      </BookProvider>,
+    );
+    await waitFor(() => {
+      expect(document.querySelectorAll('[data-book-doc-status="missing"]').length).toBe(1);
+    });
+    const ranges = Array.from(document.querySelectorAll('[data-book-page-range]')).map(
+      (el) => el.textContent,
+    );
+    expect(ranges).toEqual(['1–2', '?', '?']);
+    expect(document.querySelectorAll('[data-book-doc-status="closed"]').length).toBe(0);
+  });
+
   it('manual numbering refresh reloads document counts and notifies the host', async () => {
     const adapter = makeAdapter(makeBook());
     const onBookChange = vi.fn();
@@ -155,11 +317,22 @@ describe('BookPane', () => {
     await waitFor(() => {
       expect(adapter.loadDocument).toHaveBeenCalledTimes(2);
     });
-    fireEvent.click(screen.getByRole('button', { name: '번호 갱신' }));
-    expect(onNumberingChange).toHaveBeenCalledTimes(1);
-    expect(onBookChange).toHaveBeenCalledTimes(1);
+    const trigger = screen.getByRole('button', { name: '번호 갱신' });
+    fireEvent.pointerDown(trigger, { button: 0 });
+    fireEvent.click(trigger);
+    const menuItems = await screen.findAllByRole('menuitem');
+    expect(menuItems.map((item) => item.textContent)).toEqual([
+      '전체 번호 갱신',
+      '페이지·섹션 번호 갱신',
+      '챕터·문단 번호 갱신',
+    ]);
+    fireEvent.click(screen.getByRole('menuitem', { name: '페이지·섹션 번호 갱신' }));
     await waitFor(() => {
-      expect(adapter.loadDocument).toHaveBeenCalledTimes(4);
+      expect(onNumberingChange).toHaveBeenCalledTimes(1);
+      expect(onBookChange).toHaveBeenCalledTimes(1);
+    });
+    await waitFor(() => {
+      expect(adapter.loadDocument).toHaveBeenCalledTimes(6);
     });
   });
 
@@ -235,5 +408,72 @@ describe('BookPane', () => {
       .join('');
     expect(text).toContain('가나다');
     expect(text).not.toContain('STALE');
+  });
+
+  it('triggers packageBook with subset/whole selection, handles polling completion and undefined job error', async () => {
+    const getOutputJob = vi
+      .fn()
+      .mockResolvedValueOnce({ status: 'COMPLETED' as const })
+      .mockResolvedValueOnce(undefined);
+    const packageBook = vi.fn().mockResolvedValueOnce({ jobUid: 'pkg-1' }).mockResolvedValueOnce({ jobUid: 'pkg-2' });
+    const adapter: BookHostAdapter = {
+      ...makeAdapter(makeBook()),
+      packageBook,
+      getOutputJob,
+      getOutputDownloadUrl: (uid: string) => `/output-jobs/${uid}/download`,
+    };
+    render(
+      <BookProvider adapter={adapter}>
+        <BookPane sidebarOpen />
+      </BookProvider>,
+    );
+    await waitFor(() => {
+      expect(adapter.loadDocument).toHaveBeenCalledTimes(2);
+    });
+    fireEvent.click(screen.getByRole('checkbox', { name: '문서 선택 D2' }));
+    fireEvent.click(screen.getByRole('button', { name: '패키지 내보내기' }));
+    await waitFor(() => {
+      expect(packageBook).toHaveBeenCalledWith(expect.anything(), ['d2']);
+    });
+    await waitFor(
+      () => {
+        expect(screen.getByText('패키지 생성 완료')).toBeTruthy();
+      },
+      { timeout: 5000 },
+    );
+    expect(screen.getByRole('link', { name: '패키지 다운로드' }).getAttribute('href')).toBe(
+      '/output-jobs/pkg-1/download',
+    );
+
+    // Second run returns undefined status -> must surface error instead of stalling forever.
+    fireEvent.click(screen.getByRole('button', { name: '패키지 내보내기' }));
+    await waitFor(
+      () => {
+        expect(screen.getByText('출력 작업 상태를 조회할 수 없습니다.')).toBeTruthy();
+      },
+      { timeout: 5000 },
+    );
+  });
+
+  it('clears selected document ID when that document is removed', async () => {
+    const adapter: BookHostAdapter = {
+      ...makeAdapter(makeBook()),
+      exportBookPdf: vi.fn(async () => ({ jobUid: 'exp-1' })),
+    };
+    render(
+      <BookProvider adapter={adapter}>
+        <BookPane sidebarOpen />
+      </BookProvider>,
+    );
+    await waitFor(() => {
+      expect(adapter.loadDocument).toHaveBeenCalledTimes(2);
+    });
+    fireEvent.click(screen.getByRole('checkbox', { name: '문서 선택 D2' }));
+    const exportBtn = screen.getByRole('button', { name: '선택 문서 PDF 내보내기' }) as HTMLButtonElement;
+    expect(exportBtn.disabled).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: '문서 제거 D2' }));
+    await waitFor(() => {
+      expect((screen.getByRole('button', { name: '선택 문서 PDF 내보내기' }) as HTMLButtonElement).disabled).toBe(true);
+    });
   });
 });

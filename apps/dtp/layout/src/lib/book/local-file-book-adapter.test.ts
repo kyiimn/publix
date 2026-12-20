@@ -36,7 +36,15 @@ describe('createLocalFileBookAdapter', () => {
       id: 'b1',
       name: 'Book',
       documents: [
-        { id: 'd1', title: 'D1', sourceRef: 'chapters/01.json' },
+        {
+          id: 'd1',
+          title: 'D1',
+          sourceRef: 'chapters/01.json',
+          cachedListSeeds: {
+            ol: { counters: [2], levelTypes: ['decimal'], prevLevel: 0 },
+          },
+          cachedNoteSeeds: { footnote: 3, endnote: 1 },
+        },
         { id: 'd2', title: 'D2', sourceRef: 'chapters/02.json' },
       ],
       styleSourceDocumentId: 'd1',
@@ -52,6 +60,7 @@ describe('createLocalFileBookAdapter', () => {
     const adapter = await createLocalFileBookAdapter(fs, { manifestPath: 'my-book/my-book.pubxbook' });
     expect(adapter.book?.id).toBe('b1');
     expect(adapter.book?.documents).toHaveLength(2);
+    expect(adapter.documentStatus).toBeUndefined();
 
     const loadedSource = await adapter.loadDocument('d1');
     expect(loadedSource?.id).toBe('d1');
@@ -64,6 +73,10 @@ describe('createLocalFileBookAdapter', () => {
 
     const roundTripped = await createLocalFileBookAdapter(fs, { manifestPath: 'my-book/my-book.pubxbook' });
     expect(roundTripped.book?.styleSourceDocumentId).toBe('d2');
+    expect(roundTripped.book?.documents[0]?.cachedListSeeds).toEqual({
+      ol: { counters: [2], levelTypes: ['decimal'], prevLevel: 0 },
+    });
+    expect(roundTripped.book?.documents[0]?.cachedNoteSeeds).toEqual({ footnote: 3, endnote: 1 });
     const reread = await roundTripped.loadDocument('d2');
     expect(reread?.styles?.[0]?.textStyle?.fontSize).toBe(4);
     const manifest = JSON.parse(fs.files.get('my-book/my-book.pubxbook') ?? '{}') as { schemaVersion: number };

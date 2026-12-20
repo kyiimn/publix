@@ -10,11 +10,23 @@ export const exportPrintMarksSchema = z
   })
   .strict();
 
+/** Shared book document UID subset schema (non-empty, unique UUIDs). */
+export const BookDocumentUidsSchema = z
+  .array(z.string().uuid())
+  .min(1)
+  .refine((uids) => new Set(uids).size === uids.length, {
+    message: "documentUids에 중복된 문서 UID가 있습니다",
+  });
+
 /** Output options accepted by async document/book PDF export endpoints. */
 export const exportPdfOptionsSchema = z
   .object({
     printMarks: exportPrintMarksSchema.optional(),
     outputMode: z.enum(["pages", "spreads"]).optional(),
+    /** Preset UID the stored options were resolved from (server metadata). */
+    resolvedFromPresetUid: z.string().uuid().optional(),
+    /** Optional book document UID subset for subset rendering. */
+    documentUids: BookDocumentUidsSchema.optional(),
   })
   .strict();
 

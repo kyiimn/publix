@@ -10,14 +10,23 @@ import {
   type TextFrameEngine,
   type TextStyle,
 } from "layout-element";
-import type { DocumentData, EditManager, PlaceGunItem } from "layout-element/react";
+import {
+  processBookDocuments,
+  synchronizeBook,
+  type BookData,
+  type DocumentData,
+  type EditManager,
+  type PlaceGunItem,
+} from "layout-element/react";
 import { ErrorCode } from "@publix/core";
 import {
+  BookApplyArgsSchema,
   DEFAULT_CHAR_RECT_RANGE,
   DESTRUCTIVE_OPS,
   LayoutOpSchema,
   MAX_CHAR_RECT_RANGE,
   layoutOpTargetIds,
+  type BookApplyResult,
   type DocumentSummary,
   type LayoutOp,
   type LayoutSessionScope,
@@ -25,6 +34,7 @@ import {
   type ProposalMessage,
   type ResMessage,
 } from "@publix/dto";
+import { applyBookManifestOp } from "./book-ops";
 import type { ApplyOpsOutcome } from "./editor-commands";
 import { findNodeById, findNodeContextIn } from "./document-walk";
 import { PlaceGunSourceError } from "./place-gun-source-error";
@@ -49,6 +59,23 @@ export type LayoutAgentBinding = {
   agentName: string;
 };
 
+/** Host bridge for book-level MCP ops (`book.apply`). */
+export type BookAgentBridge = {
+  getBook: () => BookData | null;
+  getBookVersion: () => number;
+  saveBook: (book: BookData) => Promise<void>;
+  loadDocsMap: () => Promise<{
+    docsById: Map<string, DocumentData>;
+    missingIds: string[];
+  }>;
+  saveBookChangedDocs: (
+    changedIds: readonly string[],
+    docsById: ReadonlyMap<string, DocumentData>,
+  ) => Promise<{ savedIds: string[]; failedIds: string[] }>;
+  notifyChanged: () => void;
+  notifyNumberingChanged: () => void;
+};
+
 /** Host editor callbacks required to read/mutate the live document. */
 export type LayoutAgentExecutorDeps = {
   getElement: () => LayoutDocumentElement | null;
@@ -68,6 +95,8 @@ export type LayoutAgentExecutorDeps = {
   undo: () => void;
   getLastSnapshot: () => { id: string; actor: string } | null;
   ensureMounted?: (id: string) => void;
+  /** Optional host bridge enabling `book.apply` session ops. */
+  bookBridge?: BookAgentBridge;
 };
 
 type IdempotentEntry = { payloadHash: string; response: AgentExecutionResult };
@@ -403,6 +432,172 @@ export class LayoutAgentExecutor {
       this._recordIdempotency(idempotencyKey, payloadHash, response);
     }
     return response;
+  };
+
+  /**
+   * Canonicalize JSON values by sorting object keys recursively so idempotency
+   * hashes are independent of key insertion order.
+   */
+  private _canonicalJson = (value: unknown): string => {
+    if (Array.isArray(value)) {
+      return `[${value.map((item) => this._canonicalJson(item)).join(",")}]`;
+    }
+    if (typeof value === "object" && value !== null) {
+      const entries = Object.entries(value as Record<string, unknown>)
+        .filter(([, entryValue]) => entryValue !== undefined)
+        .sort(([a], [b]) => a.localeCompare(b));
+      return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${this._canonicalJson(v)}`).join(",")}}`;
+    }
+    return JSON.stringify(value);
+  };
+
+  /**
+   * Execute book-level agent ops (`book.apply`) against the live book bridge.
+   *
+   * Requires `document` scope. Validates all manifest ops against a dry-run copy
+   * before flushing persistence, and reports partial document save failures as
+   * errors rather than silent success.
+   */
+  executeBookApply = async (
+    binding: LayoutAgentBinding,
+    _sessionKey: string,
+    params: unknown,
+  ): Promise<AgentExecutionResult> => {
+    if (binding.scope.kind !== "document") {
+      return {
+        ok: false,
+        code: ErrorCode.OP_NOT_ALLOWED,
+        message: "book.apply requires document scope",
+        revision: this._deps.getRevision(),
+      };
+    }
+    const parsedArgs = BookApplyArgsSchema.safeParse(params);
+    if (!parsedArgs.success) {
+      return { ok: false, code: ErrorCode.OP_INVALID, revision: this._deps.getRevision() };
+    }
+    const args = parsedArgs.data;
+    const bridge = this._deps.bookBridge;
+    if (bridge === undefined) {
+      return {
+        ok: false,
+        code: ErrorCode.SESSION_UNAVAILABLE,
+        revision: this._deps.getRevision(),
+      };
+    }
+    const book = bridge.getBook();
+    if (book === null || book.id !== args.bookUid) {
+      return { ok: false, code: ErrorCode.OP_INVALID, revision: this._deps.getRevision() };
+    }
+    const idemKey = `book.apply:${args.idempotencyKey}`;
+    const payloadHash = this._canonicalJson(args);
+    const cached = this._idempotency.get(idemKey);
+    if (cached !== undefined) {
+      if (cached.payloadHash !== payloadHash) {
+        return {
+          ok: false,
+          code: ErrorCode.IDEMPOTENCY_CONFLICT,
+          revision: this._deps.getRevision(),
+        };
+      }
+      return cached.response;
+    }
+    if (bridge.getBookVersion() !== args.baseRevision) {
+      return {
+        ok: false,
+        code: ErrorCode.VERSION_CONFLICT,
+        revision: this._deps.getRevision(),
+      };
+    }
+
+    let workingBook = book;
+    let manifestDirty = false;
+    let pipelineRan = false;
+    const changedDocumentIds = new Set<string>();
+    try {
+      // Pre-validate manifest ops against a dry-run copy so an invalid later op
+      // cannot leave an earlier op persisted.
+      let previewBook = book;
+      for (const op of args.ops) {
+        if (op.op !== "book.synchronize" && op.op !== "book.updateAll") {
+          previewBook = applyBookManifestOp(previewBook, op);
+        }
+      }
+
+      for (const op of args.ops) {
+        if (op.op === "book.synchronize" || op.op === "book.updateAll") {
+          if (manifestDirty) {
+            await bridge.saveBook(workingBook);
+            manifestDirty = false;
+          }
+          const { docsById, missingIds } = await bridge.loadDocsMap();
+          const result =
+            op.op === "book.synchronize"
+              ? synchronizeBook(
+                  workingBook,
+                  docsById,
+                  op.options ?? {},
+                  op.targetDocumentIds,
+                )
+              : processBookDocuments({ book: workingBook, docsById });
+          const { savedIds, failedIds } = await bridge.saveBookChangedDocs(
+            result.changedDocumentIds,
+            result.documents,
+          );
+          for (const id of savedIds) changedDocumentIds.add(id);
+          if (failedIds.length > 0) {
+            return {
+              ok: false,
+              code: ErrorCode.INTERNAL_ERROR,
+              message: `Failed to save updated book documents: ${failedIds.join(", ")}${missingIds.length > 0 ? ` (missing: ${missingIds.join(", ")})` : ""}`,
+              revision: this._deps.getRevision(),
+            };
+          }
+          pipelineRan = true;
+          continue;
+        }
+        const existedBefore =
+          op.op === "book.removeDocument" &&
+          workingBook.documents.some((entry) => entry.id === op.documentId);
+        workingBook = applyBookManifestOp(workingBook, op);
+        manifestDirty = true;
+        if (op.op === "book.addDocument") {
+          changedDocumentIds.add(op.document.id);
+        } else if (existedBefore && op.op === "book.removeDocument") {
+          changedDocumentIds.add(op.documentId);
+        }
+      }
+      if (manifestDirty) await bridge.saveBook(workingBook);
+      if (pipelineRan) {
+        bridge.notifyChanged();
+        bridge.notifyNumberingChanged();
+      }
+      const data: BookApplyResult = {
+        ok: true,
+        bookVersion: bridge.getBookVersion(),
+        changedDocumentIds: [...changedDocumentIds],
+      };
+      const response: AgentExecutionResult = {
+        ok: true,
+        revision: this._deps.getRevision(),
+        data,
+      };
+      this._recordIdempotency(idemKey, payloadHash, response);
+      return response;
+    } catch (error) {
+      const code =
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        typeof (error as { code?: unknown }).code === "string"
+          ? (error as { code: string }).code
+          : ErrorCode.OP_INVALID;
+      return {
+        ok: false,
+        code,
+        ...(error instanceof Error && error.message !== "" && { message: error.message }),
+        revision: this._deps.getRevision(),
+      };
+    }
   };
 
   /** Undoes the agent's own most recent snapshot when it sits at the top of history. */

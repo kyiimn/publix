@@ -1,0 +1,124 @@
+import type { BookOp } from '@publix/dto';
+import type { BookData, BookDocumentEntry } from 'layout-element/react';
+
+/**
+ * Insert a document entry into the book manifest at the given index (or appended).
+ *
+ * @param book - Source book manifest.
+ * @param entry - Entry to insert.
+ * @param index - Optional target index (clamped).
+ * @returns New manifest with the entry inserted.
+ * @throws This function does not throw.
+ */
+export const addBookDocument = (
+  book: BookData,
+  entry: BookDocumentEntry,
+  index?: number,
+): BookData => {
+  const withoutExisting = book.documents.filter((doc) => doc.id !== entry.id);
+  const targetIndex =
+    index === undefined
+      ? withoutExisting.length
+      : Math.max(0, Math.min(withoutExisting.length, Math.floor(index)));
+  const documents = [
+    ...withoutExisting.slice(0, targetIndex),
+    entry,
+    ...withoutExisting.slice(targetIndex),
+  ];
+  return { ...book, documents };
+};
+
+/**
+ * Remove a document entry and heal `styleSourceDocumentId` to the first remaining document.
+ *
+ * @param book - Source book manifest.
+ * @param documentId - Document ID to remove.
+ * @returns New manifest without the document.
+ * @throws This function does not throw.
+ */
+export const removeBookDocument = (book: BookData, documentId: string): BookData => {
+  const documents = book.documents.filter((doc) => doc.id !== documentId);
+  const next: BookData = { ...book, documents };
+  if (book.styleSourceDocumentId === documentId) {
+    const firstId = documents[0]?.id;
+    if (firstId !== undefined) next.styleSourceDocumentId = firstId;
+    else delete next.styleSourceDocumentId;
+  }
+  return next;
+};
+
+/**
+ * Reorder book documents according to the given ordered ID list.
+ *
+ * @param book - Source book manifest.
+ * @param orderedDocumentIds - Desired full or partial order.
+ * @returns New manifest with reordered documents.
+ * @throws This function does not throw; unknown IDs are ignored and missing documents are appended.
+ */
+export const reorderBookDocuments = (
+  book: BookData,
+  orderedDocumentIds: readonly string[],
+): BookData => {
+  const byId = new Map(book.documents.map((doc) => [doc.id, doc]));
+  const ordered: BookDocumentEntry[] = [];
+  const seen = new Set<string>();
+  for (const id of orderedDocumentIds) {
+    const doc = byId.get(id);
+    if (doc === undefined || seen.has(id)) continue;
+    seen.add(id);
+    ordered.push(doc);
+  }
+  for (const doc of book.documents) {
+    if (!seen.has(doc.id)) ordered.push(doc);
+  }
+  return { ...book, documents: ordered };
+};
+
+/**
+ * Set the style source document after validating membership.
+ *
+ * @param book - Source book manifest.
+ * @param documentId - Target document ID.
+ * @returns New manifest with the style source updated.
+ * @throws {Error} When the document is not part of the book.
+ */
+export const setBookStyleSource = (book: BookData, documentId: string): BookData => {
+  if (!book.documents.some((doc) => doc.id === documentId)) {
+    throw new Error(`Style source document is not part of the book: ${documentId}`);
+  }
+  return { ...book, styleSourceDocumentId: documentId };
+};
+
+/**
+ * Apply a manifest-only book operation to a book manifest.
+ *
+ * Pipeline operations (`synchronize`/`updateAll`) are returned unchanged.
+ *
+ * @param book - Source book manifest.
+ * @param op - Book operation to apply.
+ * @returns New manifest with the operation applied.
+ * @throws {Error} When a manifest invariant is violated.
+ */
+export const applyBookManifestOp = (book: BookData, op: BookOp): BookData => {
+  switch (op.op) {
+    case 'book.addDocument': {
+      const document: BookDocumentEntry = {
+        id: op.document.id,
+        title: op.document.title,
+        sourceRef: op.document.sourceRef,
+        ...(op.document.numbering !== undefined && { numbering: op.document.numbering }),
+      };
+      return addBookDocument(book, document, op.index);
+    }
+    case 'book.removeDocument':
+      return removeBookDocument(book, op.documentId);
+    case 'book.reorderDocuments':
+      return reorderBookDocuments(book, op.orderedDocumentIds);
+    case 'book.setStyleSource':
+      return setBookStyleSource(book, op.documentId);
+    case 'book.setNumberingOptions':
+      return { ...book, numberingOptions: op.numberingOptions };
+    default:
+      return book;
+  }
+};

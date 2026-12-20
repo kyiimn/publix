@@ -3,7 +3,14 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BookData, DocumentData } from 'layout-element/react';
 import { BookProvider, useBookContext, type BookHostAdapter } from './book-context';
-import { computeBookRuntimeContext, useBookRuntimeContext } from '../hooks/use-book-runtime-context';
+import {
+  computeBookRuntimeContext,
+  resolveInitialNamedListSeeds,
+  resolveInitialNoteSeeds,
+  useBookRuntimeContext,
+  withActiveDocumentListSeeds,
+  withActiveDocumentNoteSeeds,
+} from '../hooks/use-book-runtime-context';
 
 afterEach(() => {
   cleanup();
@@ -75,6 +82,16 @@ const ContextProbe: React.FC = () => {
   );
 };
 
+const StatusProbe: React.FC = () => {
+  const ctx = useBookContext();
+  const info = ctx?.documentStatus?.get('d2');
+  return (
+    <div data-testid="status">
+      {info === undefined ? 'none' : `${info.isLock}:${info.lockUserName ?? ''}`}
+    </div>
+  );
+};
+
 const RuntimeProbe: React.FC<{ pageData: DocumentData }> = ({ pageData }) => {
   const ctx = useBookRuntimeContext(pageData);
   return (
@@ -102,6 +119,52 @@ describe('BookProvider & useBookContext', () => {
       </BookProvider>,
     );
     expect(screen.getByTestId('ctx').textContent).toBe('b1:d1');
+  });
+
+  it('propagates documentStatus from the adapter and provider override', () => {
+    const adapter = makeAdapter(makeBook(2, 3), 'd1');
+    adapter.documentStatus = new Map([
+      [
+        'd2',
+        {
+          isLock: true,
+          lockUserName: '다른 사용자',
+          lockExpiresAt: '2026-12-20T00:00:00.000Z',
+          documentUpdatedAt: null,
+          bookEntryUpdatedAt: null,
+        },
+      ],
+    ]);
+    const first = render(
+      <BookProvider adapter={adapter}>
+        <StatusProbe />
+      </BookProvider>,
+    );
+    expect(screen.getByTestId('status').textContent).toBe('true:다른 사용자');
+    first.unmount();
+
+    render(
+      <BookProvider
+        adapter={makeAdapter(makeBook(2, 3), 'd1')}
+        documentStatus={
+          new Map([
+            [
+              'd2',
+              {
+                isLock: false,
+                lockUserName: null,
+                lockExpiresAt: null,
+                documentUpdatedAt: '2026-12-20T00:00:00.000Z',
+                bookEntryUpdatedAt: '2026-12-19T00:00:00.000Z',
+              },
+            ],
+          ])
+        }
+      >
+        <StatusProbe />
+      </BookProvider>,
+    );
+    expect(screen.getByTestId('status').textContent).toBe('false:');
   });
 
   it('treats a null book as no open book', () => {
@@ -149,6 +212,130 @@ describe('useBookRuntimeContext', () => {
     expect(value).toContain('"formatted":["3","4","5"]');
     expect(value).toContain('"chapter":"2"');
     expect(value).toContain('"pageCount":"5"');
+  });
+
+  it('injects persisted cachedListSeeds for an unvisited preceding document', () => {
+    const book: BookData = {
+      id: 'b1',
+      name: 'Seed Book',
+      documents: [
+        {
+          id: 'd1',
+          title: 'D1',
+          sourceRef: 'd1',
+          cachedListSeeds: {
+            ol: { counters: [2], levelTypes: ['decimal'], prevLevel: 0 },
+          },
+        },
+        { id: 'd2', title: 'D2', sourceRef: 'd2' },
+      ],
+    };
+    const seeds = resolveInitialNamedListSeeds(book, 'd2', new Map());
+    expect(seeds?.get('ol')).toEqual({ counters: [2], levelTypes: ['decimal'], prevLevel: 0 });
+    const ctx = computeBookRuntimeContext(book, 'd2', makePageData(1), {
+      initialNamedListSeeds: seeds,
+    });
+    expect(ctx?.initialNamedListSeeds?.get('ol')?.counters).toEqual([2]);
+  });
+
+  it('prefers newer session list seeds over persisted seeds for the same document', () => {
+    const book: BookData = {
+      id: 'b1',
+      name: 'Seed Book',
+      documents: [
+        {
+          id: 'd1',
+          title: 'D1',
+          sourceRef: 'd1',
+          cachedListSeeds: {
+            ol: { counters: [2], levelTypes: ['decimal'], prevLevel: 0 },
+          },
+        },
+        { id: 'd2', title: 'D2', sourceRef: 'd2' },
+      ],
+    };
+    const session = new Map([
+      ['d1', new Map([['ol', { counters: [5], levelTypes: ['decimal' as const], prevLevel: 0 }]])],
+    ]);
+    const seeds = resolveInitialNamedListSeeds(book, 'd2', session);
+    expect(seeds?.get('ol')?.counters).toEqual([5]);
+  });
+
+  it('builds an updated book when active list seeds change and returns null when unchanged', () => {
+    const book: BookData = {
+      id: 'b1',
+      name: 'Seed Book',
+      documents: [
+        {
+          id: 'd1',
+          title: 'D1',
+          sourceRef: 'd1',
+          cachedListSeeds: { ol: { counters: [2], levelTypes: ['decimal'], prevLevel: 0 } },
+        },
+        { id: 'd2', title: 'D2', sourceRef: 'd2' },
+      ],
+    };
+    const sameStates = new Map([
+      ['ol', { counters: [2], levelTypes: ['decimal' as const], prevLevel: 0 }],
+    ]);
+    expect(withActiveDocumentListSeeds(book, 'd1', sameStates)).toBeNull();
+    const changed = withActiveDocumentListSeeds(
+      book,
+      'd1',
+      new Map([['ol', { counters: [3], levelTypes: ['lower-alpha' as const], prevLevel: 0 }]]),
+    );
+    expect(changed?.documents[0]?.cachedListSeeds?.['ol']?.counters).toEqual([3]);
+    const cleared = withActiveDocumentListSeeds(book, 'd1', new Map());
+    expect('cachedListSeeds' in (cleared?.documents[0] ?? {})).toBe(false);
+    expect(withActiveDocumentListSeeds(book, 'missing', sameStates)).toBeNull();
+  });
+
+  it('injects persisted note seeds for unvisited documents and prefers newer session seeds', () => {
+    const book: BookData = {
+      id: 'b1',
+      name: 'Note Seed Book',
+      documents: [
+        {
+          id: 'd1',
+          title: 'D1',
+          sourceRef: 'd1',
+          cachedNoteSeeds: { footnote: 3, endnote: 1 },
+        },
+        { id: 'd2', title: 'D2', sourceRef: 'd2' },
+      ],
+    };
+    expect(resolveInitialNoteSeeds(book, 'd2', new Map())).toEqual({
+      footnote: 3,
+      endnote: 1,
+    });
+    const session = new Map([['d1', { footnote: 5 }]]);
+    expect(resolveInitialNoteSeeds(book, 'd2', session)).toEqual({
+      footnote: 5,
+      endnote: 1,
+    });
+    const ctx = computeBookRuntimeContext(book, 'd2', makePageData(1), {
+      initialNoteSeeds: resolveInitialNoteSeeds(book, 'd2', new Map()),
+    });
+    expect(ctx?.initialNoteSeeds).toEqual({ footnote: 3, endnote: 1 });
+  });
+
+  it('records/clears active note seeds and returns null when unchanged', () => {
+    const book: BookData = {
+      id: 'b1',
+      name: 'Note Seed Book',
+      documents: [
+        { id: 'd1', title: 'D1', sourceRef: 'd1', cachedNoteSeeds: { footnote: 3 } },
+        { id: 'd2', title: 'D2', sourceRef: 'd2' },
+      ],
+    };
+    expect(withActiveDocumentNoteSeeds(book, 'd1', { footnote: 3 })).toBeNull();
+    const changed = withActiveDocumentNoteSeeds(book, 'd1', { footnote: 4, endnote: 2 });
+    expect(changed?.documents[0]?.cachedNoteSeeds).toEqual({ footnote: 4, endnote: 2 });
+    const cleared = withActiveDocumentNoteSeeds(book, 'd1', undefined);
+    expect('cachedNoteSeeds' in (cleared?.documents[0] ?? {})).toBe(false);
+    const added = withActiveDocumentNoteSeeds(book, 'd2', { footnote: 7 });
+    expect(added?.documents[1]?.cachedNoteSeeds).toEqual({ footnote: 7 });
+    expect(withActiveDocumentNoteSeeds(book, 'missing', { footnote: 1 })).toBeNull();
   });
 
   it('prefers actual pageCounts over cachedPageRange and passes list seeds', () => {

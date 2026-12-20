@@ -273,6 +273,12 @@ export class LayoutSessionClient {
         this._respond(req.id, result);
         break;
       }
+      case "book.apply": {
+        const args = isRecord(req.args) ? req.args : {};
+        const result = await this._executor.executeBookApply(binding, sessionKey as string, args);
+        this._respond(req.id, result);
+        break;
+      }
       case "session.ping":
         this._respond(req.id, {
           ok: true,

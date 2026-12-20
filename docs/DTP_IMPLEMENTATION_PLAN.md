@@ -6,7 +6,7 @@
 > **준수 규칙:** 루트 `RULES.md`, `AGENTS.md`, 각 패키지 `RULES.md`/`docs/`
 > **독자:** 웹DTP를 구현하는 그린필드 에이전트. **본 문서의 WU(Work Unit) 하나를 읽으면 참조 파일 목록 + 검증 명령 + 완료 기준까지 모두 주어져 있어, 추가 질문 없이 구현을 착수·완료할 수 있어야 한다.**
 > **범위:** Phase B(데이터·스토리지·DTO) ~ Phase E(관리 UI·통합 검증). Phase A(공유 인프라 추출)는 2026-12-17 완료(§3 참조).
-> **진행 상태 (2026-12-20):** Phase A 완료(2026-12-17) · **Phase B 완료(WU-B00~B15)** — 초기 Prisma validate/generate, 타입체크, 지정 테스트 GREEN, `publix_dtp` 초기 마이그레이션 2건 적용·당시 `migrate status` drift 없음·XOR CHECK 제약 검증 완료. **Phase C 완료(WU-C01~C17, 독립 재검증 및 수정 포함 — 판정·알려진 제약은 §「Phase C 구현 검증 기록」)**. CTS 제약 정렬 migration 1건은 Phase D #6에서 적용 완료(`migrate resolve --applied`, `migrate status` up to date). **Phase D 완료(WU-D01~D08, 2026-12-19 — 검증 결과·알려진 제약은 §「Phase D 구현 검증 기록」)**. **BOOK Phase 7(WU-23~27 — InDesign 대조 북 전역 연동 개선) ✅ 완료(2026-12-20) — 레이어 책임 경계(엔진=순수 처리 / 편집기=배치·커밋 / PDF-gen=저장 문서 렌더 전용) 확정 반영. 상세는 [BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) §7.4·§7.8.** Phase E 미착수.
+> **진행 상태 (2026-12-20):** Phase A 완료(2026-12-17) · **Phase B 완료(WU-B00~B15)** — 초기 Prisma validate/generate, 타입체크, 지정 테스트 GREEN, `publix_dtp` 초기 마이그레이션 2건 적용·당시 `migrate status` drift 없음·XOR CHECK 제약 검증 완료. **Phase C 완료(WU-C01~C17, 독립 재검증 및 수정 포함 — 판정·알려진 제약은 §「Phase C 구현 검증 기록」)**. CTS 제약 정렬 migration 1건은 Phase D #6에서 적용 완료(`migrate resolve --applied`, `migrate status` up to date). **Phase D 완료(WU-D01~D08, 2026-12-19 — 검증 결과·알려진 제약은 §「Phase D 구현 검증 기록」)**. **BOOK Phase 7(WU-23~27 — InDesign 대조 북 전역 연동 개선) ✅ 완료(2026-12-20) — 레이어 책임 경계(엔진=순수 처리 / 편집기=배치·커밋 / PDF-gen=저장 문서 렌더 전용) 확정 반영. 상세는 [BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) §7.4·§7.8.** **DTP 잔여 갭 해소(Track A~I) ✅ 완료(2026-12-20) — [DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md](./DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md) 참조(프리셋 매핑·시드 영속화·각주/미주 북 연속·Book MCP·상태 배지·수동 갱신 3종·Export Selected/Print/Package·Include Prefix 토글·공식 N/A 처분).** **DTP 잔여 갭 독립 검증·후속 해소 ✅ 완료(2026-12-20) — 검증 중 결함 4건 수정 + `book.*` intent 전달·`book-edit` 감사·`BookAgentBridge` 정리, 전 워크스페이스 `typecheck`·`test` GREEN, CTS e2e 49/49 (상세 §「DTP 잔여 갭 해소 검증·후속 해소 기록」·상위 계획 §16.3·§16.8).** Phase E 미착수.
 > **하드 제약:** 웹CTS는 북(book)을 사용하지 않는다 — 본 계획의 어떤 변경도 CTS의 동작·직렬화·렌더 결과·e2e 기준선을 깨뜨려서는 안 된다(§1.6 CTS 무회귀 계약).
 
 ---
@@ -3121,6 +3121,18 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
 | 스토리지 고아 파일 GC(수집·압축) | 본 문서 §WU-C09 각주 — 무해, 후속 |
 | 자산 소프트 삭제·휴지통 | 설계 §8 미기술 — 하드 삭제만 |
 | `packages/cts/*`·`apps/cts/*` 재사용 import | 설계 D1 — 패턴만 계승, 코드·스키마 직접 재사용 금지 |
+
+---
+
+## DTP 잔여 갭 해소 검증·후속 해소 기록 (2026-12-20)
+
+> [DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md](./DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md) Track A~I 구현 완료 보고 이후, 위임 없는 독립 검증으로 전 WU를 명세 대조하고 결함을 수정·후속 해소했다. 상세 기록은 해당 계획서 **§16**(§16.3 수정 4건·§16.4 계획 외 변경 판정·§16.5 e2e 검증·§16.8 후속 해소).
+
+- **구현 검증 결과:** G1~G11(프리셋 매핑·명명 목록/각주·미주 시드 영속화·각주/미주 북 연속·Book MCP 7도구·상태 배지·수동 갱신 3종·Export Selected/Print/Package·Include Prefix 토글·공식 N/A 처분) 전부 명세대로 구현 확인. 중복 구현 0건, 엔진우선 위반 0건, "테스트만 통과할 수준" 구현 없음, `packages/layout-session` 수정은 후속 해소의 가산적 1건(`AgentAuditEntry` `book-edit` 변형)뿐.
+- **검증 중 수정 4건:** ① `apps/dtp/pdf-gen` `output-job-worker.ts` 중복 JSDoc 정리 ② 북 패널 `closed` 배지 미렌더(InDesign 원형 §3.5 무아이콘) ③ `assertPresetFieldConflicts` 파라미터 협소화로 가짜 객체 조립 제거 ④ `apps/dtp/api/ENDPOINT.md` package 409/422 설명 정정.
+- **계획 외 변경 판정 3건:** `layout-element` `page-engine.ts` dirty 가드 교정(동일 `_dirty` 플래그 부정 → 죽은 조건, Include Prefix 화면 반영에 필수), `pdf-renderer` `render-pdf.ts` 중간 산출물 UUID 파일명(동시 렌더 충돌 방지), `apps/dtp/layout` `print-book.ts` blob 다운로드 plain `fetch`(JSON 전용 `bigintFetch` 부적합) — 모두 타당.
+- **후속 해소 2건(§16.8):** `book.*` MCP 도구 `intent`를 `book.apply` 인자(`BookApplyArgsSchema`)로 전달·idempotency 해시에 포함하고 성공 시 `book-edit` 감사 엔트리 발행(DTP `LogModule.BOOK`/`UPDATE`, `AgentAuditEntry` 가산 변형); 미사용 `BookAgentBridge.applyActiveDocument` 멤버 제거(활성 문서 교체는 `saveBookChangedDocs` 단일 경로).
+- **게이트(최종):** `pnpm -r typecheck` GREEN · `pnpm -r --workspace-concurrency=1 test` exit 0(layout-element 1252, layout-editor 903, dtp-api 107, pdf-renderer 133, layout-session 88, dtp-dto 59, @publix/dto 42 등) · `prisma migrate status` up to date · CTS MCP e2e 49/49 · `git diff --check` clean.
 
 ---
 

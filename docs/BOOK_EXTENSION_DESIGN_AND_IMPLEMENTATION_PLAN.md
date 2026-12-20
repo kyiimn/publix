@@ -1,6 +1,6 @@
 # publix — InDesign Book 확장 아키텍처 설계 및 그린필드 구현 계획서
 
-> **대상 저장소:** `kyiimn/publix` (`packages/layout-element`, `packages/layout-editor`, `packages/dto`, `packages/pdf-renderer`, `apps/dtp/pdf-gen`, `packages/dtp/*`, `apps/dtp/*` + `apps/cts/pdf-gen` 호환 유지) — **진행 상태: WU-01~WU-22 ✅ 완료(2026-12-19, DTP Phase D — WU-D01~D08; 검증 기록은 [DTP_IMPLEMENTATION_PLAN.md](./DTP_IMPLEMENTATION_PLAN.md) §「Phase D 구현 검증 기록」); DTP Phase B(WU-B00~B15) ✅ 완료(2026-12-18, WU-19 스키마·스토리지 선반영·DB 마이그레이션 적용 포함)** · **Phase 7(WU-23~27) ✅ 완료(2026-12-20) — InDesign Book 대조 기반 북 전역 연동 개선(§7 구현·검증 기록 포함)** **상위 설계 문서:** [DTP_ARCHITECTURE_DESIGN.md](./DTP_ARCHITECTURE_DESIGN.md) (2026-12-17 확정 — D1\~D8 반영) **준수 규칙:** 루트 `RULES.md`, `AGENTS.md`, `packages/layout-element/RULES.md`, `packages/layout-editor/docs/ARCHITECTURE.md` **핵심 원칙:** 엔진-우선(Engine-First) · 단일 소스(Single Source of Truth) · 화면↔인쇄(PDF) 100% 동일성 · **저장소 중립 어댑터(DB·로컬 파일 무관)** · 비-북 문서 Byte-Identical 보존
+> **대상 저장소:** `kyiimn/publix` (`packages/layout-element`, `packages/layout-editor`, `packages/dto`, `packages/pdf-renderer`, `apps/dtp/pdf-gen`, `packages/dtp/*`, `apps/dtp/*` + `apps/cts/pdf-gen` 호환 유지) — **진행 상태: WU-01~WU-22 ✅ 완료(2026-12-19, DTP Phase D — WU-D01~D08; 검증 기록은 [DTP_IMPLEMENTATION_PLAN.md](./DTP_IMPLEMENTATION_PLAN.md) §「Phase D 구현 검증 기록」); DTP Phase B(WU-B00~B15) ✅ 완료(2026-12-18, WU-19 스키마·스토리지 선반영·DB 마이그레이션 적용 포함)** · **Phase 7(WU-23~27) ✅ 완료(2026-12-20) — InDesign Book 대조 기반 북 전역 연동 개선(§7 구현·검증 기록 포함)** · **DTP 잔여 갭 해소(Track A~I) ✅ 완료(2026-12-20) — §7.9(§16 독립 검증·결함 4건 수정·후속 해소 포함)** **상위 설계 문서:** [DTP_ARCHITECTURE_DESIGN.md](./DTP_ARCHITECTURE_DESIGN.md) (2026-12-17 확정 — D1\~D8 반영) **준수 규칙:** 루트 `RULES.md`, `AGENTS.md`, `packages/layout-element/RULES.md`, `packages/layout-editor/docs/ARCHITECTURE.md` **핵심 원칙:** 엔진-우선(Engine-First) · 단일 소스(Single Source of Truth) · 화면↔인쇄(PDF) 100% 동일성 · **저장소 중립 어댑터(DB·로컬 파일 무관)** · 비-북 문서 Byte-Identical 보존
 
 ## 1. Adobe InDesign Book(`.indb`) 개념 조사 및 publix 매핑
 
@@ -529,6 +529,8 @@ BookDataSourceAdapter (DB 또는 .pubxbook 로컬 파일) + PdfResourceProvider
   export type BookHostAdapter = {
     /** 현재 열린 북 데이터 (없으면 null) */
     book: BookData | null;
+    /** (선택) 문서 ID별 잠금·타임스탬프 상태 맵 — `in use`/`modified` 배지 판정 입력 */
+    documentStatus?: ReadonlyMap<string, BookDocumentStatusInfo>;
     /** 현재 편집기에서 열려 있는 문서 ID */
     activeDocumentId: string | null;
     /** 문서 ID로 최신 DocumentData 로드 (열려 있는 문서는 에디터 라이브 상태 우선) */
@@ -541,21 +543,37 @@ BookDataSourceAdapter (DB 또는 .pubxbook 로컬 파일) + PdfResourceProvider
     openDocument: (documentId: string) => Promise<void>;
     /** 새 문서 추가 피커(호스트가 파일/DB 선택 UI 제공) */
     pickDocumentsToAdd?: () => Promise<BookDocumentEntry[] | null>;
-    /** 북 통합 PDF 내보내기 트리거 (DB 호스트는 OutputJob 생성 후 jobUid 반환/폴링, 로컬 호스트는 CLI/무상태 렌더링) */
-    exportBookPdf?: (book: BookData) => Promise<{ jobUid?: string } | void>;
+    /** 북 통합 PDF 내보내기 트리거 — 선택 문서 UID 서브셋 지정 가능 (DB 호스트는 OutputJob 생성 후 jobUid 반환/폴링, 로컬 호스트는 CLI/무상태 렌더링) */
+    exportBookPdf?: (book: BookData, documentUids?: string[]) => Promise<{ jobUid?: string } | void>;
+    /** 인쇄 트리거 — 출력 Job 완료 후 브라우저 인쇄 다이얼로그로 PDF 전달 */
+    printBook?: (book: BookData, documentUids?: string[]) => Promise<void>;
+    /** 패키지 내보내기 트리거 — 북 핸드오프 zip OutputJob 생성 */
+    packageBook?: (book: BookData, documentUids?: string[]) => Promise<{ jobUid?: string } | void>;
+    /** 완료된 출력 Job 다운로드 URL */
+    getOutputDownloadUrl?: (jobUid: string) => string;
+    /** (선택) 호스트가 보유한 북 매니페스트 낙관 버전 */
+    getBookVersion?: () => number;
+    /** (선택) 비동기 출력 작업 상태 조회 — 완료/실패/진행률 폴링용 */
+    getOutputJob?: (jobUid: string) => Promise<{
+      status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
+      progress?: number;
+      errorMessage?: string | null;
+    } | undefined>;
     /** (선택) 현재 열린 문서의 편집 잠금 TTL 연장(heartbeat) */
     heartbeatDocumentLock?: (documentId: string) => Promise<void>;
+    /** (선택) 발행단위 인쇄·제본 사양 — 책등 폭 표시·중철 4배수 프리플라이트 입력 */
+    printSpec?: BookPrintSpec | null;
   };
   
   ```
 
 * **UI 컴포넌트 목록 (`packages/layout-editor/src/components/`):**
 
-  * `pane/book-pane.tsx`: 문서 목록(드래그/버튼 재정렬, 스타일 소스 아이콘 토글, 페이지 범위 배지 `1–12` / `i–iv`, 챕터 배지 `Ch.1`, 누락/미갱신 상태 아이콘), 하단 액션 바(문서 추가/제거, 동기화, 번호 갱신, 프리플라이트, PDF 내보내기).
+  * `pane/book-pane.tsx`: 문서 목록(체크박스 다중 선택, 드래그/버튼 재정렬, 스타일 소스 아이콘 토글, 페이지 범위 배지 `1–12` / `i–iv`, 챕터 배지 `Ch.1`, 5상태 배지 `open`/`missing`/`in use`/`modified`(닫힘은 무아이콘) + 첫 missing 행부터 책 끝까지 `?` 전파), 하단 액션 바(문서 추가/제거, 동기화, "번호 갱신" 드롭다운 3종(`전체 번호 갱신`/`페이지·섹션 번호 갱신`/`챕터·문단 번호 갱신`), "북 전체 갱신", 프리플라이트, PDF 내보내기/선택 문서 PDF 내보내기, 인쇄, 패키지 내보내기).
 
   * `dialog/book-numbering-dialog.tsx`: 북 전역 번호 매기기 옵션 (`pageOrder`, `insertBlankPage`, `autoUpdatePageAndSectionNumbers`, `pageCountScope`).
 
-  * `dialog/book-document-numbering-dialog.tsx`: 개별 문서 번호 오버라이드 (`pageMode`, `startPageNumber`, `pageNumberFormat`, `pageNumberPrefix`, `chapterMode`, `startChapterNumber`, `chapterNumberFormat`).
+  * `dialog/book-document-numbering-dialog.tsx`: 개별 문서 번호 오버라이드 (`pageMode`, `startPageNumber`, `pageNumberFormat`, `pageNumberPrefix`, `includePrefixInPageNumbers`(기본 ON, false만 저장), `chapterMode`, `startChapterNumber`, `chapterNumberFormat`).
 
   * `dialog/book-sync-dialog.tsx`: 동기화 옵션 체크박스 + 동기화 실행 + 결과 Diff 요약 표시.
 
@@ -1662,26 +1680,26 @@ my-book/
 | --- | --- | --- | --- |
 | 1 | `.indb` = 포인터 목록(본문 미포함) | `BookData`(`documents` + 정책만) | ✅ |
 | 2 | 북 패널 페이지 범위 자동 갱신 | `useBookDocumentPageCounts`로 문서별 실제 페이지 수를 로딩하고 활성 문서는 라이브 `pageData` 우선으로 페이지 범위를 자동 계산·표시(WU-23) | ✅ |
-| 3 | 문서 상태 아이콘(open/missing/modified/in use) + missing 시 `?` 표시 | 북 패널이 로드 결과 기반 `open`/`missing` 상태 배지와 누락 문서 `?` 페이지 범위를 표시(WU-27). `modified`/`in use` 세부 구분은 WU-27 범위에서 제외(§7.8) | ✅(open/missing) |
+| 3 | 문서 상태 아이콘(open/missing/modified/in use) + missing 시 `?` 표시 | 북 패널이 `resolveBookDocumentStatus` 단일 함수로 5상태(`open`/`closed`/`missing`/`in-use`/`modified`) 배지를 렌더하고, 첫 missing 행부터 책 끝까지 페이지 범위 `?`를 전파한다(2026-12-20 잔여 갭 해소). `in-use`는 만료되지 않은 잠금만 인정하고 사용자명 툴팁(`in use: <name>`)을 표시 | ✅ |
 | 4 | Continue/odd/even + `Insert Blank Page`(이전 문서 끝 빈 페이지) | `pageOrder` + `insertBlankPage` + `trailingBlankPages`(엔진·PDF) | ✅ |
-| 5 | `Automatically Update Page & Section Numbers` 토글 + 수동 갱신 커맨드 3종 | `autoUpdatePageAndSectionNumbers` 소비(라이브 재계산/스냅샷) + 북 패널 "번호 갱신"·"북 전체 갱신"(TOC·색인·xref) 버튼(WU-23·25·27) | ✅ (수동 커맨드는 2개 진입점으로 통합) |
+| 5 | `Automatically Update Page & Section Numbers` 토글 + 수동 갱신 커맨드 3종 | `autoUpdatePageAndSectionNumbers` 소비(라이브 재계산/스냅샷) + 북 패널 "번호 갱신" 드롭다운 3종(`전체 번호 갱신`/`페이지·섹션 번호 갱신`/`챕터·문단 번호 갱신`, `refreshBookNumbering` 오케스트레이터) + 별도 "북 전체 갱신"(TOC·색인·xref). 파생 번호 아키텍처상 계산은 항상 전체, 스코프는 영속 대상(`cachedPageRange` vs 시드)을 구분한다 | ✅ |
 | 6 | 문서별 `Start Page Numbering At`(역행 리셋 + 이후 전체 재번호) | `numbering.pageMode: 'start-at'` | ✅ |
-| 7 | Section Prefix(8자) + `Include Prefix When Numbering Pages` 토글 | `pageNumberPrefix` 8자 제한 적용, 접두사는 TOC·색인에 항상 포함. `Include Prefix` 별도 토글은 의도적으로 미도입(§7.8 정책 확정 — WU-27). `sectionName`/섹션 마커는 별개 지원 | ✅ (정책 확정 — Include Prefix 토글 미도입) |
+| 7 | Section Prefix(8자) + `Include Prefix When Numbering Pages` 토글 | `pageNumberPrefix` 8자 제한 + 문서별 `includePrefixInPageNumbers` 토글(기본 ON, omit-when-true) 도입(2026-12-20). OFF 시 엔진 `formatBookNumber` 단일 결합 지점에서 접두사를 라벨에서 제외해 TOC·색인·상호참조·패널·PDF 전면 자동 적용(편차는 §7.7). `sectionName`/섹션 마커는 별개 지원 | ✅ |
 | 8 | 챕터 번호 continue / start-at / same-as-previous + 포맷 | `chapterMode` + `chapterNumberFormat` + `{{chapterNumber}}` 변수 | ✅ |
 | 9 | TOC `Include Book Documents`(전 문서 수집 + 재번호 + PDF 북마크 + 앵커) | 엔진 `generateOrUpdateBookToc`/`refreshBookTocInstances` + 편집기 `TocDialog`가 `bookScope`로 전 문서를 로드해 북 스코프 생성·저장(WU-24·26) | ✅ |
 | 10 | TOC 스냅샷 갱신(재생성) | 북 패널 "북 전체 갱신"이 엔진 `processBookDocuments`로 TOC·색인·상호참조를 갱신(명시적 갱신 전용, WU-25·26) | ✅ |
 | 11 | 색인 `Include Book Documents`(전 북 토픽 + 재번호) | 엔진 `generateOrUpdateBookIndex` + 편집기 `IndexGenerateDialog` `bookScope` 연결 + `processBookDocuments` 색인 갱신 포함(WU-24·25·26) | ✅ |
 | 12 | 타 문서 상호참조 + `Update All Cross-References` | 삽입 다이얼로그(타 문서 로드·`targetDocumentId`) + 명시적 갱신 시 `refreshBookCrossReferences`/`processBookDocuments`로 재해석(WU-25·26). 저장 시 자동 갱신 없음(§7.8) | ✅ |
-| 13 | 명명 목록 북 연속(`Continue Numbers From Previous Document In Book`) | `ListDefinition.continueAcrossBook` + 엔진/PDF 시드 승계 + 편집기 세션 캐시 시드 주입(WU-23). 영속 시드 저장은 후속(§7.8 조정) | ✅ |
+| 13 | 명명 목록 북 연속(`Continue Numbers From Previous Document In Book`) | `ListDefinition.continueAcrossBook` + 엔진/PDF 시드 승계 + `BookDocumentEntry.cachedListSeeds`/`cachedNoteSeeds` 전 계층 영속화(DB·DTO·API PATCH·REST diff·`.pubxbook`·편집기 주입/기록 — 2026-12-20 잔여 갭 해소). 선행 문서 미방문·라우트 리마운트에서도 번호 연속 | ✅ |
 | 14 | 동기화(스타일·색상·마스터·TOC 스타일·xref 포맷·리스트 = 이름 교체·추가·보존) | `book-sync.ts` 전항목 + 마스터 id 보존/basedOn 리매핑 ✅ (+각주/미주 옵션은 본 제품 확장) | ✅ |
-| 15 | Smart Match Style Groups·Trap Presets·Conditional Text·Text Variables·Object/Table/Cell 스타일 동기화 | 본 제품 모델에 해당 개념 없음(명명 스타일 = 문단/글자만) | 범위 외(§7.6) |
+| 15 | Smart Match Style Groups·Trap Presets·Conditional Text·Text Variables·Object/Table/Cell 스타일 동기화 | 본 제품 모델에 해당 개념 없음(명명 스타일 = 문단/글자만) | **공식 N/A(2026-12-20 처분, §7.6)** |
 | 16 | Export Book to PDF(단일 PDF + 북마크 + 하이퍼링크) | `generateBookPdf`(단일 렌더 + `/Outlines` + `/Link /GoTo` 리매핑) | ✅ |
 | 17 | 출력 시점 TOC·색인·xref 최신성(북 패널에서 재생성 후 출력하는 워크플로) | PDF-gen은 렌더러 — 저장 문서를 그대로 렌더(처리·변이 없음). 최신화는 편집기가 엔진 `processBookDocuments`/생성 함수를 호출해 저장/반영하는 시점에 수행(§7.4 책임 경계) | ✅ (경계 확정 — WU-24·25·26) |
 | 18 | Preflight Book(전 문서 pass/fail + 리포트) | `runBookPreflight` | ✅ |
-| 19 | Package Book · Print Book · Export Selected Documents to PDF | 미구현(스토리지·출력 모델 상이) | 범위 외(§7.6) |
+| 19 | Package Book · Print Book · Export Selected Documents to PDF | `documentUids` 서브셋 출력(북 배번 유지·제외 문서 링크/아웃라인 필터), 브라우저 인쇄 다이얼로그 등가 인쇄, `BOOK_PACKAGE` zip 패키지(매니페스트+챕터+폰트·에셋 중복 제거+Instructions.txt) 구현(2026-12-20) | ✅ |
 | 20 | `Last Page Number` 변수 = 문서 단위(InDesign 제약) | `pageCountScope: 'book' \| 'document'` — `'book'`은 본 제품 확장 | 의도적 확장(§7.7) |
-| 21 | 각주 번호 북 연속 없음(InDesign 제약) | 동일(문서 단위) + `footnoteOptions` 동기화는 본 제품 확장 | 일치/확장(§7.7) |
-| 22 | Endnotes 북 미지원(InDesign 제약) | 동일(문서 단위 endnote) | 일치 |
+| 21 | 각주 번호 북 연속 없음(InDesign 제약) | `footnoteOptions.continueAcrossBook`(기본 false) 제품 확장 구현 — 화면·PDF·`.pubxbook` 동일, `cachedNoteSeeds` 영속화. `footnoteOptions` 동기화도 확장 | 의도적 확장(§7.7) |
+| 22 | Endnotes 북 미지원(InDesign 제약) | 스토리는 문서 단위 유지, 번호 연속만 제품 확장(`endnoteOptions.continueAcrossBook`, `cachedNoteSeeds`) | 확장(§7.7) |
 
 ### 7.3 Phase 7 이전 미연동 갭 상세 — ✅ WU-23~27로 해소 (2026-12-20 초 코드 검증 근거)
 
@@ -1809,15 +1827,15 @@ my-book/
 
 ### 7.6 의도적 미구현 (InDesign 기능 중 범위 외 — 계획에 명시적으로 제외)
 
-| InDesign 기능 | 제외 근거 |
+| InDesign 기능 | 처분 (2026-12-20 DTP 잔여 갭 해소) |
 | --- | --- |
-| 사용자 정의 Text Variables 동기화·Conditional Text·Trap Presets·Smart Match Style Groups·Object/Table/Cell 스타일 동기화 | 본 제품 문서 모델에 해당 개념이 없음(명명 스타일 = 문단/글자, 색상, 마스터, TOC/xref 포맷, 리스트, 각주/미주 옵션 한정). 개념 도입 시 별도 설계 필요 |
-| Endnotes 북 통합 | InDesign 자체도 미지원(§7.1.9). 본 제품도 문서 단위 유지 — 일치 |
-| 각주 번호 북 연속 | InDesign 미지원(§7.1.9). 본 제품도 문서 단위 유지 — 일치. 필요 시 WU-26 자동 갱신과 별개로 후속 설계 |
-| Package Book for Handoff | 본 제품은 DB+스토리지/에셋 프록시 모델(링크 파일 수집 개념 상이). 원본·프록시 저장소가 이미 중앙화되어 있어 중복 패키지 불필요 |
-| Print Book / Print Selected Documents | 인쇄 직접 출력 경로 미지원(데몬 PDF·TIFF 출력만) — DTP 계획 범위 외 |
-| Export Selected Documents to PDF | `OutputJob(BOOK)` 전체 출력 모델. 문서 서브셋 출력이 필요해지면 `OutputJob` 대상 문서 목록 확장(API 변경)으로 별도 WU화 |
-| Merge Identically Named Layers On Export | 레이어 모델 부재(DTP는 z-index 기반) |
+| 사용자 정의 Text Variables 동기화·Conditional Text·Trap Presets·Smart Match Style Groups·Object/Table/Cell 스타일 동기화 | **공식 N/A(2026-12-20 처분): 모델 무개념** — 명명 스타일 = 문단/글자만, 표 스타일은 `TableData` 필드 수준, 트랩·조건부 텍스트·사용자 정의 변수·스타일 그룹 모델 부재. 개념 도입 시 별도 설계 |
+| Endnotes 북 통합 | 스토리는 **문서 단위 유지**(InDesign과 일치) — 번호 연속만 제품 확장으로 구현(Track C) |
+| 각주 번호 북 연속 | InDesign 미지원 — **제품 확장으로 구현**(`continueAcrossBook` + `cachedNoteSeeds`; §7.7) |
+| Package Book for Handoff | **구현**: `BOOK_PACKAGE` zip(`{bookName}.pubxbook` + `chapters/*.pubx` + `fonts/*`(중복 제거) + `assets/*`(중복 제거) + `Instructions.txt`), 선택 서브셋 지원 |
+| Print Book / Print Selected Documents | **웹 등가 구현**: 출력 Job 완료 후 PDF blob을 브라우저 인쇄 다이얼로그로 전달. 서버→프린터 직접 출력(IPP/드라이버 인프라)은 범위 외 |
+| Export Selected Documents to PDF | **구현**: `OutputJob.options.documentUids` 서브셋 렌더(전체 북 기준 배번 유지, 제외 문서 링크/아웃라인 미방출) |
+| Merge Identically Named Layers On Export | **공식 N/A(2026-12-20 처분): z-index 모델, 레이어 개념 부재** — 레이어 모델 도입 시 별도 설계 |
 
 ### 7.7 InDesign 대비 본 제품 확장 (우위·의도적 차이)
 
@@ -1829,6 +1847,9 @@ my-book/
 | 마스터 동기화 안전성 | 동일 이름 교체(override detach 위험 + 단일 소스 권고) | 이름 매칭 + **대상 문서 기존 `id` 보존** + `basedOnMasterId` 리매핑으로 기존 참조 무손상(구조적 안전) |
 | 저장소 중립 | `.indb` 로컬 파일 단일 | DB(REST+데몬) ↔ `.pubxbook` 파일이 동일 `BookData`/`DocumentData` 계약으로 100% 파리티(WU-11·22) |
 | TOC/색인/xref·번호의 화면↔인쇄 동일성 | 애플리케이션 내 일관성 | 엔진 단일 소스(번호·수집·스냅샷) + 편집기 배치·저장 + PDF-gen은 저장된 스냅샷/엔진 컨텍스트를 읽기 전용으로 렌더(처리·변이 없음) |
+| 각주/미주 번호 북 전역 연속 | InDesign 미지원(문서/스토리 단위) | `FootnoteOptions.continueAcrossBook`·`EndnoteOptions.continueAcrossBook`으로 번호 연속 제품 확장. 미주 스토리는 문서 단위 유지, `cachedNoteSeeds`로 화면·PDF·`.pubxbook` 동일 결과(§7.8) |
+| Include Prefix When Numbering Pages | UI 표시와 인쇄/TOC/색인 숨김이 이원 동작 | 단일 동작 확정: `includePrefixInPageNumbers=false`면 엔진 `formatBookNumber` 라벨에서 접두사를 제외해 UI·TOC·색인·상호참조·PDF 전면 일괄 적용(편차 명시) |
+| Print Book 출력 경로 | 인쇄 대화상자로 직접 출력 | 출력 Job 완료 PDF blob을 숨은 iframe으로 브라우저 인쇄 다이얼로그에 전달. 서버→프린터 직접 출력은 범위 외 |
 
 > **Phase 7 완료 선언 조건:** WU-23~27 전 완료 기준 GREEN + §1.6 Tier 2 CTS 게이트 전량 GREEN + `pnpm test:e2e` 49/49 + 3문서 북 실사 시나리오(번호 자동 갱신 → 북 스코프 목차/색인 생성 → 문서 편집·저장 → 북 PDF 출력에서 목차·색인·xref 페이지 번호 일치) 수동 확인 기록.
 
@@ -1878,12 +1899,34 @@ my-book/
 
 | 항목 | 내용 |
 | --- | --- |
-| WU-23 명명 목록 시드 영속화 | `continueAcrossBook` 명명 목록 최종 상태는 편집기 **세션 내 런타임 캐시**로 후속 문서에 주입한다. `BookDocumentEntry.cachedListSeeds`/API/DB 저장은 이번 범위에서 도입하지 않았다 — 저장소를 넘는 영속 시드와 DTP 호스트의 문서별 라우트 리마운트에는 전파되지 않으며, PDF 출력은 `finalNamedListStates` 승계로 항상 정확하다. 후속 저장소 확장(WU-E 이후) 후보. |
+| WU-23 명명 목록 시드 영속화 | ~~`continueAcrossBook` 명명 목록 최종 상태는 편집기 **세션 내 런타임 캐시**로 후속 문서에 주입한다. `BookDocumentEntry.cachedListSeeds`/API/DB 저장은 이번 범위에서 도입하지 않았다 — 저장소를 넘는 영속 시드와 DTP 호스트의 문서별 라우트 리마운트에는 전파되지 않으며, PDF 출력은 `finalNamedListStates` 승계로 항상 정확하다. 후속 저장소 확장(WU-E 이후) 후보.~~ → **✅ 해소(2026-12-20, §7.9 Track B):** `BookDocumentEntry.cachedListSeeds`/`cachedNoteSeeds`가 엔진 normalize→DB→DTO→API PATCH→REST 어댑터 diff→`.pubxbook`→편집기 주입/기록까지 전 계층 영속화되어 선행 문서 미방문·라우트 리마운트에서도 번호가 연속한다. |
 | 레이어 책임 경계 (2026-12-20 확정) | **엔진**(`src/engine/`, DOM-free) = 순수 계산·정리(번호 매기기, TOC 항목 수집·스냅샷·링크 rect, 색인 토픽/마커 정리, 상호참조 해석, 스타일 동기화 데이터 변환). **편집기**(`src/edit/` EditManager·`layout-editor`·호스트 레이아웃 앱) = 배치(프레임/스토리 생성·바인딩, Place Gun, 자동 배치)·Undo 커밋·UI·어댑터 IO. **PDF-gen** = 저장된 문서 렌더링 전용(문서 처리·변이·생성·역쓰기 없음). **호스트/API** = 인증·영속화·출력 작업 큐. (§7.4 표) |
 | WU-24 북 스코프 Place Gun·배치 | `bookScope` 경로의 배치(대상 프레임 바인딩·대상 프레임이 없을 때 첫/마지막 페이지 자동 프레임 생성)는 편집기 `EditManager._ensureStoryHasTextFrame`가 수행한다. 엔진 생성 함수는 콘텐츠(스토리 데이터) 계산만 한다. Place Gun 대기 없이 자동 배치되는 것은 편집기 정책이며 단일 문서 경로의 Place Gun 동작은 무변경. |
 | WU-24~26 북 처리 단일 소스(엔진) | 북 전역 내용 처리(배치된 TOC 인스턴스 갱신·상호참조 갱신·배치된 색인 스토리 갱신)는 엔진 `processBookDocuments` 단일 함수로 통합했다. 편집기(`BookPane`·`LayoutEditorHandle.refreshBookDocuments`)가 이 함수를 호출해 결과를 커밋/저장한다. 엔진은 프레임/스토리를 배치·생성하지 않는다. TOC 스타일 정의는 동기화로 모든 문서에 공유되므로 생성 의도 신호는 배치된 TOC 인스턴스/story이며(인디자인과 동일), `processBookDocuments`는 미배치 색인 스토리를 자동 생성하지 않는다 — 색인 배치는 편집기 생성 흐름(`generateIndex`→엔진 `generateOrUpdateBookIndex`→EditManager 배치)이 담당한다. |
 | WU-26 PDF-gen 렌더 전용 | `generateBookPdf`는 엔진 `processBookDocuments`를 호출하지 않고 저장된 문서(편집된 TOC/색인 스토리·상호참조 텍스트)를 그대로 렌더링한다. 렌더링 시 엔진의 `resolveBookNumbering`·`BookCrossRefContext`·`extractPostData`·`resolveEffectiveTocEntries`를 읽기 전용 계산에만 사용한다(수동 편집 TOC 텍스트·스타일이 본문·링크·아웃라인에 반영). 저장 문서 최신화는 편집기가 엔진 처리 함수를 호출하는 시점에 완료되어야 한다(PDF-gen 책임 아님). |
 | TOC·색인 수동 편집 보존 (InDesign 채택) | TOC/색인 생성 후 사용자가 스토리 텍스트·스타일을 직접 편집한 내용은 문서 데이터에 보존된다. 덮어쓰기는 [목차 업데이트]·색인 생성·[북 전체 갱신]·`refreshBookDocuments` 명시 호출 시에만 발생한다. 문서 저장 시 자동 북 갱신 호출은 제거했다. |
-| WU-27 Include Prefix 토글 | InDesign의 `Include Prefix When Numbering Pages`에 해당하는 별도 토글은 도입하지 않고, 기존 계약(접두사는 TOC·색인에 항상 포함)을 유지했다. 접두사 입력은 8자로 제한. |
+| WU-27 Include Prefix 토글 | ~~InDesign의 `Include Prefix When Numbering Pages`에 해당하는 별도 토글은 도입하지 않고, 기존 계약(접두사는 TOC·색인에 항상 포함)을 유지했다. 접두사 입력은 8자로 제한.~~ → **✅ 해소(2026-12-20, §7.9 Track D/G10):** 문서별 `includePrefixInPageNumbers`(기본 ON·omit-when-true) 토글 도입. OFF면 엔진 `formatBookNumber`가 접두사를 라벨에서 제외해 TOC·색인·상호참조·패널·PDF 전면 자동 적용. 접두사 입력 8자 제한은 유지. |
 | WU-25 갱신 트리거 | TOC·색인·상호참조 갱신은 명시적 사용자 동작(리본 [목차 업데이트]·TOC/색인 다이얼로그 확인·BookPane [북 전체 갱신]) 또는 명시적 `LayoutEditorHandle.refreshBookDocuments()` 호출로만 수행한다. `autoUpdatePageAndSectionNumbers`는 편집기 번호(페이지·섹션·챕터) 라이브 계산/스냅샷 여부만 제어한다. |
 | Phase 7 완료 선언 조건 중 수동 실사 | 3문서 북 브라우저 UI 수동 실사(번호 갱신 → 목차/색인 생성 → 저장 → PDF 일치)는 자동 테스트(편집기 핸들·다이얼로그·BookPane·PDF 편집 TOC 렌더 경계·엔진 1219건)로 대체 검증했으며, 실제 브라우저 수동 실사는 미수행이다. |
+
+
+### 7.9 DTP 잔여 갭 해소 기록 (2026-12-20)
+
+[DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md](./DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md)의 Track A~I로 §7.6·§7.8에 남았던 7개 갭을 모두 해소했다.
+
+- **G1 프리셋 매핑(Track A)**: `@publix/dtp-dto` `resolveOutputPresetOptions`/`findUnsupportedPresetFields`/`assertPresetFieldConflicts`, 문서·북 export 생성 시점 해석(요청 → Edition 기본), 422 `PRESET_OPTION_UNSUPPORTED`/`PRESET_OPTION_CONFLICT`, 다운로드 `Content-Disposition` 프리셋 파일명.
+- **G2/G3 시드 영속화·각주/미주 북 연속(Track B·C)**: `BookDocumentEntry.cachedListSeeds`/`cachedNoteSeeds` 엔진→normalize→DB(migration `20261220000000_add_book_document_seed_caches`)→DTO→API PATCH→REST diff→`.pubxbook`→편집기. `computeDocumentNoteNumbers` 시드 확장·`getFinalNoteSeeds`·PDF 시드 체인.
+- **G4 Book MCP(Track H)**: `book.apply` 세션 op(`@publix/dto`), `LayoutAgentExecutor.executeBookApply`(BookAgentBridge), DTP MCP `registerBookTools` 7종, DTP 호스트 WS 세션 개통. `packages/layout-session`은 `AgentAuditEntry`에 `book-edit` 감사 변형 1건만 가산적 추가(§16.8).
+- **G5 상태 배지(Track E)**: `resolveBookDocumentStatus` 단일 함수 + 5상태 배지 + missing `?` 전파.
+- **G6 수동 갱신 3종(Track E)**: `refreshBookNumbering` 오케스트레이터 + 북 패널 드롭다운 3종.
+- **G7~G9 Export Selected/Print/Package(Track F)**: `documentUids` 서브셋 계약·PDF 서브셋 렌더(전체 북 배번·시드 유지·제외 링크/아웃라인 필터), `printBook` 브라우저 인쇄 등가, `BOOK_PACKAGE` zip(jszip·storage `dtp-book-package`·migration `20261220001000_add_book_package_target_type`), 패키지 다운로드.
+- **G10 Include Prefix 토글(Track D)**: `BookDocumentNumberingOverride.includePrefixInPageNumbers`(omit-when-true) + `formatBookNumber` 소비 + 번호 다이얼로그 체크박스.
+- **G11 공식 N/A 처분**: Merge Identically Named Layers + 고급 스타일 동기화 6종을 §7.6에 "공식 N/A(2026-12-20 처분)"로 확정.
+
+#### 독립 검증·후속 해소 (2026-12-20 — 상세: DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md §16)
+
+- **독립 검증(위임 없음):** Track A~I 전 WU를 명세 대비 대조하고, 중복 구현 0건·엔진우선 위반 0건·"테스트만 통과할 수준" 구현 없음을 확인. 계획 명시 단언(프리셋 marks 4케이스, 미방문 직접 진입 연속, 무각주 문서 시드 통과, 서브셋 folio 전체 북 기준 `3P`, 패키지 fonts/assets 1중복 제거, Include Prefix 다이얼로그 미방출 등)이 테스트에 실재함을 대조.
+- **검증 중 수정 4건(§16.3):** ① `output-job-worker.ts` 중복 JSDoc 정리 ② 북 패널 `closed` 배지 → InDesign 원형(§3.5 무아이콘)에 맞춰 미렌더(+테스트 2건 갱신) ③ `assertPresetFieldConflicts` 파라미터를 `Pick<OutputPresetResponse, 'enablePressPdf' | 'enableTiff'>`로 협소화해 가짜 객체 조립 제거 ④ `ENDPOINT.md` package 409/422 설명 정정.
+- **계획 외 변경 판정(§16.4):** `page-engine.ts` dirty 가드 수정(동일 `_dirty` 플래그를 부정하던 죽은 조건 교정 — Include Prefix 토글의 화면 반영에 필수), `render-pdf.ts` 중간 파일명 UUID화(병행 렌더 충돌 방지), `print-book.ts` blob 다운로드에 plain `fetch`(JSON 전용 `bigintFetch` 부적합) — 모두 타당 판정.
+- **후속 해소 2건(§16.8, 사용자 요청):** ① `book.*` 도구 `intent`를 `book.apply` 인자로 전달(`BookApplyArgsSchema` 확장 — idempotency payload 해시 포함, 다른 intent 재전송은 `IDEMPOTENCY_CONFLICT`)하고 성공 시 `book-edit` 감사 엔트리 발행(DTP `LogModule.BOOK`/`UPDATE`; `packages/layout-session` `AgentAuditEntry`에 `book-edit` 변형 1건 가산) ② 미사용 `BookAgentBridge.applyActiveDocument` 제거(활성 문서 교체는 `saveBookChangedDocs` → `ctx.applyActiveDocument` 단일 경로).
+- **게이트(수정·후속 해소 후):** `pnpm -r typecheck` GREEN · `pnpm -r --workspace-concurrency=1 test` exit 0(layout-element 1252, layout-editor 903, dtp-api 107, pdf-renderer 133, layout-session 88, @publix/dto 42, dtp-dto 59 등) · `prisma migrate status` up to date · CTS MCP e2e **49/49**(검증 서버만 버스트 예산 상향 — 기본 예산 실패는 기준선 대칭 실험으로 사전 존재 환경 조건임을 확인).

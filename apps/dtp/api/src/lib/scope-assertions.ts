@@ -1,5 +1,13 @@
 import { acquireAdvisoryLock, prisma, type Prisma } from "@publix/dtp-db";
 import { ErrorCode, HttpError } from "@publix/core";
+import {
+  assertPresetFieldConflicts,
+  findUnsupportedPresetFields,
+  resolveOutputPresetOptions,
+  type ExportPdfOptionsDto,
+  type OutputPresetResponse,
+} from "@publix/dtp-dto";
+import { formatOutputPreset } from "@/modules/admin/resource/output-preset/output-preset.service";
 
 type QuotaDb = Pick<typeof prisma, "companyLimit">;
 
@@ -104,6 +112,65 @@ export const assertUserOwnership = (companyUid: string, uid: string): Promise<vo
 
 export const assertOutputPresetOwnership = (companyUid: string, uid: string): Promise<void> =>
   assertEntityOwnership(prisma.outputPreset, companyUid, uid, "OutputPreset");
+
+/**
+ * Verify a preset belongs to the company and load its response shape.
+ *
+ * @param companyUid - Caller company UID.
+ * @param uid - Output preset UID.
+ * @returns The formatted output preset response.
+ * @throws {HttpError} 404 when missing, 403 `SCOPE_MISMATCH` when owned by another company.
+ */
+export const loadOwnedOutputPreset = async (
+  companyUid: string,
+  uid: string,
+): Promise<OutputPresetResponse> => {
+  const row = await prisma.outputPreset.findUnique({ where: { uid } });
+  if (row === null) {
+    throw new HttpError(404, "OutputPreset not found", ErrorCode.NOT_FOUND);
+  }
+  if (row.companyUid !== companyUid) {
+    throw new HttpError(403, "OutputPreset belongs to another company", ErrorCode.SCOPE_MISMATCH);
+  }
+  return formatOutputPreset(row);
+};
+
+/**
+ * Load an owned output preset (when specified), validate conflicts/unsupported options,
+ * and merge its supported flags with the request export options.
+ *
+ * @param companyUid - Caller company UID.
+ * @param effectivePresetUid - Resolved preset UID (request override or edition default), or `null`.
+ * @param requestOptions - Optional request-level export options.
+ * @returns Resolved preset UID and merged export options.
+ * @throws {HttpError} 404/403 for preset ownership, 422 for preset conflicts or unsupported options.
+ */
+export const resolveEffectivePresetOptions = async (
+  companyUid: string,
+  effectivePresetUid: string | null,
+  requestOptions: ExportPdfOptionsDto | undefined,
+): Promise<{
+  resolvedPresetUid: string | null;
+  resolvedOptions: ExportPdfOptionsDto | undefined;
+}> => {
+  if (effectivePresetUid === null) {
+    return { resolvedPresetUid: null, resolvedOptions: requestOptions };
+  }
+  const preset = await loadOwnedOutputPreset(companyUid, effectivePresetUid);
+  assertPresetFieldConflicts(preset);
+  const unsupported = findUnsupportedPresetFields(preset);
+  if (unsupported.length > 0) {
+    throw new HttpError(
+      422,
+      `Output preset contains unsupported options: ${unsupported.join(", ")}`,
+      ErrorCode.PRESET_OPTION_UNSUPPORTED,
+    );
+  }
+  return {
+    resolvedPresetUid: preset.uid,
+    resolvedOptions: resolveOutputPresetOptions(preset, requestOptions),
+  };
+};
 
 export const assertFontOwnership = (companyUid: string, uid: string): Promise<void> =>
   assertEntityOwnership(prisma.font, companyUid, uid, "Font");

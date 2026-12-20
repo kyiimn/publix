@@ -32,6 +32,7 @@ export * from './hooks/use-find-replace';
 export * from './hooks/build-role-menu-items';
 
 // ── Lib ─────────────────────────────────────────────────────────────────────
+export * from './lib/book-document-status';
 export * from './lib/data-merge';
 export * from './lib/units';
 export * from './lib/editor-metadata';

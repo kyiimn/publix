@@ -191,7 +191,8 @@ export class DocumentController {
       const user = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
       const dto = createDocumentExportSchema.parse(req.body ?? {});
-      const result = await this._service.exportPdf(user.companyUid, user, uid, dto);
+      const serviceResult = await this._service.exportPdf(user.companyUid, user, uid, dto);
+      const { resolvedPresetUid, ...result } = serviceResult;
       const actor = extractActor(user, req);
       actor.requestId = req.requestId;
       await logService.log(actor, {
@@ -199,7 +200,11 @@ export class DocumentController {
         module: LogModule.OUTPUT,
         entityType: "OutputJob",
         entityUid: result.jobUid,
-        after: { documentUid: uid, status: result.status },
+        after: {
+          documentUid: uid,
+          status: result.status,
+          ...(resolvedPresetUid !== null && { resolvedPresetUid }),
+        },
       });
       res.status(202).json({ ok: true, data: result });
     } catch (error) {

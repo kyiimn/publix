@@ -49,7 +49,7 @@ export type OutputJobStatus = (typeof OUTPUT_JOB_STATUS)[number];
 export const outputJobStatusSchema = z.enum(OUTPUT_JOB_STATUS);
 
 /** Target type of an asynchronous output job. */
-export const OUTPUT_JOB_TARGET_TYPE = ["BOOK", "DOCUMENT"] as const;
+export const OUTPUT_JOB_TARGET_TYPE = ["BOOK", "DOCUMENT", "BOOK_PACKAGE"] as const;
 
 /** Target type of an asynchronous output job. */
 export type OutputJobTargetType = (typeof OUTPUT_JOB_TARGET_TYPE)[number];

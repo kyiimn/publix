@@ -609,6 +609,7 @@ enum OutputJobStatus {
 enum OutputJobTargetType {
   BOOK
   DOCUMENT
+  BOOK_PACKAGE
 }
 
 model Document {
@@ -674,6 +675,8 @@ model BookDocument {
   sortOrder         Int      @default(0) @map("sort_order")
   numberingOverride Json?    @map("numbering_override") // BookDocumentNumberingOverride
   cachedPageRange   Json?    @map("cached_page_range") // UI 즉시 표시용 캐시
+  cachedListSeeds   Json?    @map("cached_list_seeds") // BookListSeeds — continueAcrossBook 명명 목록 시드 캐시
+  cachedNoteSeeds   Json?    @map("cached_note_seeds") // BookNoteSeeds — 각주/미주 북 연속 시드 캐시
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
 

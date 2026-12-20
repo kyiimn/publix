@@ -97,6 +97,28 @@ describe('BookDocumentNumberingDialog', () => {
       });
     });
   });
+
+  it('omits includePrefixInPageNumbers by default and saves false when unchecked', async () => {
+    const book = makeBook();
+    const adapter = makeAdapter(book);
+    render(
+      <BookProvider adapter={adapter}>
+        <BookDocumentNumberingDialog open onOpenChange={vi.fn()} documentId="d1" />
+      </BookProvider>,
+    );
+    const checkbox = screen.getByRole('checkbox', { name: '페이지 번호에 접두사 포함' });
+    expect(checkbox.getAttribute('aria-checked')).toBe('true');
+    fireEvent.change(screen.getByLabelText('페이지 번호 접두사'), { target: { value: 'A-' } });
+    fireEvent.click(checkbox);
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    await waitFor(() => {
+      const saved = (adapter.saveBook as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as BookData;
+      expect(saved.documents[0]?.numbering).toEqual({
+        pageNumberPrefix: 'A-',
+        includePrefixInPageNumbers: false,
+      });
+    });
+  });
 });
 
 describe('BookSyncDialog', () => {

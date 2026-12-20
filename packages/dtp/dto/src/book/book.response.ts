@@ -1,6 +1,8 @@
 import type {
   BookCachedPageRangeDto,
   BookDocumentNumberingOverrideDto,
+  BookListSeedsDto,
+  BookNoteSeedsDto,
   BookNumberingOptionsDto,
   BookSyncOptionsDto,
 } from "./book.schema.js";
@@ -28,11 +30,15 @@ export type BookDocumentItemResponse = {
   sortOrder: number;
   numbering?: BookDocumentNumberingOverrideDto;
   cachedPageRange?: BookCachedPageRangeDto;
+  cachedListSeeds?: BookListSeedsDto;
+  cachedNoteSeeds?: BookNoteSeedsDto;
   version: number;
   isLock: boolean;
   lockUserUid: string | null;
   lockUserName: string | null;
   lockExpiresAt: string | null;
+  documentUpdatedAt: string | null;
+  bookEntryUpdatedAt: string | null;
 };
 
 /** Response type for GET /books/:uid (book manifest + document lock state). */

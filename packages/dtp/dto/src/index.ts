@@ -47,6 +47,7 @@ export * from "./article/article.response.js";
 // Output job
 export * from "./output-job/output-job.schema.js";
 export * from "./output-job/output-job.response.js";
+export * from "./output-job/preset-resolution.js";
 
 // Role
 export * from "./role/role.enum.js";

@@ -85,6 +85,7 @@ export type PagePostData = {
 };
 
 type NamedListStateMap = NonNullable<BookDocumentRuntimeContext['initialNamedListSeeds']>;
+type NoteSeedMap = NonNullable<BookDocumentRuntimeContext['initialNoteSeeds']>;
 
 export type ExtractPostDataResult = {
   pages: AsyncIterable<PagePostData | ExtractedSpreadRecord>;
@@ -92,6 +93,8 @@ export type ExtractPostDataResult = {
   outlines?: PdfOutlineNodeSpec[];
   /** 북 연속(`continueAcrossBook`) 명명 목록의 최종 카운터 상태. omit-when-empty. */
   finalNamedListStates?: NamedListStateMap;
+  /** 북 연속 각주/미주 다음 번호 시드. omit-when-empty. */
+  finalNoteSeeds?: NoteSeedMap;
   /** 이 추출 결과가 방출하는 레코드 수(페이지 모드=페이지 수, 스프레드 모드=행 수). */
   emittedPageCount: number;
 };
@@ -500,6 +503,16 @@ export const extractPostData = async (options: ExtractPostDataOptions): Promise<
   const bookFinalListStates = docEngine.getFinalNamedListStates();
   const finalNamedListStates: NamedListStateMap | undefined =
     bookFinalListStates.size > 0 ? bookFinalListStates : undefined;
+  const incomingNoteSeeds = options.bookContext?.initialNoteSeeds;
+  const hasNoteItems =
+    (doc.footnotes?.length ?? 0) > 0 ||
+    (doc.endnotes?.length ?? 0) > 0 ||
+    doc.footnoteOptions !== undefined ||
+    doc.endnoteOptions !== undefined;
+  const finalNoteSeeds: NoteSeedMap | undefined =
+    options.bookContext !== undefined && (hasNoteItems || incomingNoteSeeds !== undefined)
+      ? docEngine.getFinalNoteSeeds()
+      : undefined;
 
   // ④′ 걸침 프레임 인쇄 스니펫을 1회 추출한다(§12) — 소유 면 엔진이 스트리밍
   //    중 GC된 뒤에도 대상 면에서 그릴 수 있도록 아이템·배치를 미리 확정한다.
@@ -602,6 +615,7 @@ export const extractPostData = async (options: ExtractPostDataOptions): Promise<
       pages: createSpreadStream(builtPages, rawSnippets, rowTable),
       emittedPageCount: emittedSpreadCount,
       ...(finalNamedListStates !== undefined && { finalNamedListStates }),
+      ...(finalNoteSeeds !== undefined && { finalNoteSeeds }),
       ...(spreadLinks.length > 0 && { linkAnnotations: spreadLinks }),
       ...(spreadOutlines.length > 0 && { outlines: spreadOutlines }),
     };
@@ -616,6 +630,7 @@ export const extractPostData = async (options: ExtractPostDataOptions): Promise<
     pages: createPageStream(builtPages, snippetsByPage, pageNumbers),
     emittedPageCount: builtPages.length,
     ...(finalNamedListStates !== undefined && { finalNamedListStates }),
+    ...(finalNoteSeeds !== undefined && { finalNoteSeeds }),
     ...(linkAnnotations.length > 0 && { linkAnnotations }),
     ...(outlines.length > 0 && { outlines }),
   };

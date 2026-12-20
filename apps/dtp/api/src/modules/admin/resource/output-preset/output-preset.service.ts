@@ -2,6 +2,7 @@ import { Prisma, prisma, type OutputPreset } from "@publix/dtp-db";
 import { createLogger, ErrorCode, HttpError } from "@publix/core";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import {
+  assertPresetFieldConflicts,
   DEFAULT_LIMIT,
   type CreateOutputPresetRequest,
   type OutputPresetListQuery,
@@ -76,6 +77,7 @@ export class OutputPresetService {
     companyUid: string,
     dto: CreateOutputPresetRequest,
   ): Promise<OutputPresetResponse> => {
+    assertPresetFieldConflicts(dto);
     try {
       const preset = await prisma.outputPreset.create({
         data: {
@@ -109,7 +111,11 @@ export class OutputPresetService {
     uid: string,
     dto: UpdateOutputPresetRequest,
   ): Promise<OutputPresetResponse> => {
-    await this.getByUid(companyUid, uid);
+    const existing = await this.getByUid(companyUid, uid);
+    assertPresetFieldConflicts({
+      enablePressPdf: dto.enablePressPdf ?? existing.enablePressPdf,
+      enableTiff: dto.enableTiff ?? existing.enableTiff,
+    });
     try {
       const preset = await prisma.outputPreset.update({
         where: { uid },

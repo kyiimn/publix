@@ -9,6 +9,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@publix/core": "workspace:*",
     "@publix/dto": "workspace:*",
     "zod": "^4"
   },

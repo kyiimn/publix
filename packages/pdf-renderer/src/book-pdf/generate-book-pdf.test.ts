@@ -1,6 +1,8 @@
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName } from 'pdf-lib';
 import {
@@ -12,6 +14,15 @@ import {
   type PageData,
   type TextInlineData,
 } from 'layout-element/engine';
+
+const execFileAsync = promisify(execFile);
+
+const extractTextViaGhostscript = async (pdfPath: string): Promise<string> => {
+  const txtPath = `${pdfPath}.txt`;
+  await execFileAsync('gs', ['-sDEVICE=txtwrite', '-o', txtPath, pdfPath]);
+  const text = fs.readFileSync(txtPath, 'utf-8');
+  return text.replace(/\s+/g, '');
+};
 
 type StoryData = NonNullable<DocumentData['stories']>[number];
 type TocStyleDefinition = NonNullable<DocumentData['tocStyles']>[number];
@@ -654,5 +665,248 @@ describe('generateBookPdf — 북 통합 PDF', () => {
       { title: '제1장', page: 2 },
       { title: '제2장', page: 4 },
     ]);
+  });
+
+  it('renders a document subset while preserving full-book folio and filtering excluded links and outlines', async () => {
+    const { book, docs } = buildBookDocs();
+    const dataSource: BookDataSourceAdapter = {
+      loadBook: async () => book,
+      loadDocument: async (entry) => docs.get(entry.id) ?? null,
+    };
+    const ch1Only = await generateBookPdf({
+      dataSource,
+      resourceProvider: createProvider(),
+      documentUids: ['ch1'],
+    });
+    // ch1 has 3 pages + 1 automatic blank page.
+    expect(ch1Only.totalPdfPages).toBe(4);
+    const parsedCh1 = await readPdfLinks(ch1Only.pdfPath);
+    expect(parsedCh1.pageCount).toBe(4);
+    expect(parsedCh1.links).toHaveLength(0);
+    expect(parsedCh1.outlines).toHaveLength(0);
+
+    const prefaceAndCh2 = await generateBookPdf({
+      dataSource,
+      resourceProvider: createProvider(),
+      documentUids: ['preface', 'ch2'],
+    });
+    expect(prefaceAndCh2.totalPdfPages).toBe(5);
+    const parsedCh2 = await readPdfLinks(prefaceAndCh2.pdfPath);
+    expect(parsedCh2.outlines).toEqual([
+      { title: '서문', page: 0 },
+      { title: '제2장', page: 2 },
+    ]);
+    expect(parsedCh2.links).toEqual(
+      expect.arrayContaining([
+        { source: 0, target: 0 },
+        { source: 0, target: 2 },
+      ]),
+    );
+    expect(parsedCh2.links).toHaveLength(2);
+  });
+
+  it('keeps full-book page folio and footnote seeds for a subset that skips earlier documents', async () => {
+    const pageNumberDoc = (id: string, footnoteIds: string[]): DocumentData => ({
+      id,
+      width: PAGE_W,
+      height: PAGE_H,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: { lineGap: 1.25 },
+      textStyle: { fontFamily: 'Myoungjo', fontSize: 4, color: 'K100' },
+      colors: COLOR_SET,
+      footnoteOptions: {
+        numberingStyle: 'arabic',
+        startAt: 1,
+        restartEvery: 'none',
+        showPrefixSuffixIn: 'none',
+        referencePosition: 'superscript',
+        hangingIndent: false,
+        separator: '\uE000',
+        spanFootnotesAcrossColumns: true,
+        minGapBeforeFirstFootnoteMm: 2,
+        spaceBetweenFootnotesMm: 1,
+        placeEndOfStoryAtBottom: false,
+        allowSplitFootnotes: true,
+        ruleAbove: {
+          enabled: true,
+          weightMm: 0.25,
+          style: 'solid',
+          color: 'black',
+          widthMm: 30,
+          leftIndentMm: 0,
+          offsetMm: 1,
+        },
+        continuationRuleAbove: {
+          enabled: true,
+          weightMm: 0.25,
+          style: 'solid',
+          color: 'black',
+          widthMm: 60,
+          leftIndentMm: 0,
+          offsetMm: 1,
+        },
+        continueAcrossBook: true,
+      },
+      footnotes: footnoteIds.map((footnoteId) => ({ id: footnoteId, content: `${footnoteId}-body` })),
+      pages: [
+        makePage(`${id}-p0`, [
+          {
+            id: `f-${id}`,
+            type: 'frame',
+            position: 'absolute',
+            left: 10,
+            top: 10,
+            width: 80,
+            height: 20,
+            children: {
+              type: 'text-frame',
+              id: `tf-${id}`,
+              content: [{ content: '#', variable: 'pageNumber' }, 'P'],
+            },
+          },
+          {
+            id: `f-fn-${id}`,
+            type: 'frame',
+            position: 'absolute',
+            left: 10,
+            top: 40,
+            width: 80,
+            height: 40,
+            children: {
+              type: 'text-frame',
+              id: `tf-fn-${id}`,
+              content: footnoteIds.flatMap((footnoteId) => [
+                'X',
+                { content: 'x', footnoteId },
+              ]),
+            },
+          },
+        ]),
+      ],
+    });
+    const docs = new Map<string, DocumentData>([
+      ['d1', pageNumberDoc('d1', ['fn1', 'fn2'])],
+      ['d2', pageNumberDoc('d2', ['fn3'])],
+      ['d3', pageNumberDoc('d3', ['fn4'])],
+    ]);
+    const book: BookData = {
+      id: 'book-subset-seed',
+      name: '서브셋 북',
+      documents: [
+        { id: 'd1', title: 'D1', sourceRef: 'd1' },
+        { id: 'd2', title: 'D2', sourceRef: 'd2' },
+        { id: 'd3', title: 'D3', sourceRef: 'd3' },
+      ],
+    };
+    const dataSource: BookDataSourceAdapter = {
+      loadBook: async () => book,
+      loadDocument: async (entry) => docs.get(entry.id) ?? null,
+    };
+    const result = await generateBookPdf({
+      dataSource,
+      resourceProvider: createProvider(),
+      documentUids: ['d3'],
+    });
+    expect(result.totalPdfPages).toBe(1);
+    const text = await extractTextViaGhostscript(result.pdfPath);
+    // Full-book folio for d3 is 3; footnote continues from d1(2) + d2(1) = 4.
+    expect(text).toContain('3P');
+    expect(text).toContain('X4fn4-body');
+  });
+
+  it('continues footnote numbering across documents with continueAcrossBook in the rendered PDF text', async () => {
+    const makeFootnoteDoc = (id: string, footnoteIds: string[]): DocumentData => ({
+      id,
+      width: PAGE_W,
+      height: PAGE_H,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: { lineGap: 1.25 },
+      textStyle: { fontFamily: 'Myoungjo', fontSize: 4, color: 'K100' },
+      colors: COLOR_SET,
+      footnoteOptions: {
+        numberingStyle: 'arabic',
+        startAt: 1,
+        restartEvery: 'none',
+        showPrefixSuffixIn: 'none',
+        referencePosition: 'superscript',
+        hangingIndent: false,
+        separator: '\uE000',
+        spanFootnotesAcrossColumns: true,
+        minGapBeforeFirstFootnoteMm: 2,
+        spaceBetweenFootnotesMm: 1,
+        placeEndOfStoryAtBottom: false,
+        allowSplitFootnotes: true,
+        ruleAbove: {
+          enabled: true,
+          weightMm: 0.25,
+          style: 'solid',
+          color: 'black',
+          widthMm: 30,
+          leftIndentMm: 0,
+          offsetMm: 1,
+        },
+        continuationRuleAbove: {
+          enabled: true,
+          weightMm: 0.25,
+          style: 'solid',
+          color: 'black',
+          widthMm: 60,
+          leftIndentMm: 0,
+          offsetMm: 1,
+        },
+        continueAcrossBook: true,
+      },
+      footnotes: footnoteIds.map((footnoteId) => ({
+        id: footnoteId,
+        content: `${footnoteId}-body`,
+      })),
+      pages: [
+        makePage(`${id}-p0`, [
+          {
+            id: `f-${id}`,
+            type: 'frame',
+            position: 'absolute',
+            left: 10,
+            top: 10,
+            width: 80,
+            height: 60,
+            children: {
+              type: 'text-frame',
+              id: `tf-${id}`,
+              content: footnoteIds.flatMap((footnoteId, index) => [
+                String.fromCharCode(65 + index),
+                { content: 'x', footnoteId },
+              ]),
+            },
+          },
+        ]),
+      ],
+    });
+    const docs = new Map<string, DocumentData>([
+      ['fa', makeFootnoteDoc('fa', ['fn-a1', 'fn-a2'])],
+      ['fb', makeFootnoteDoc('fb', ['fn-b1', 'fn-b2'])],
+    ]);
+    const book: BookData = {
+      id: 'book-notes',
+      name: '각주 북',
+      documents: [
+        { id: 'fa', title: 'FA', sourceRef: 'fa' },
+        { id: 'fb', title: 'FB', sourceRef: 'fb' },
+      ],
+    };
+    const dataSource: BookDataSourceAdapter = {
+      loadBook: async () => book,
+      loadDocument: async (entry) => docs.get(entry.id) ?? null,
+    };
+    const result = await generateBookPdf({
+      dataSource,
+      resourceProvider: createProvider(),
+    });
+    expect(result.totalPdfPages).toBe(2);
+    const text = await extractTextViaGhostscript(result.pdfPath);
+    expect(text).toContain('12AB1fn-a1-body2fn-a2-body');
+    expect(text).toContain('34AB3fn-b1-body4fn-b2-body');
   });
 });

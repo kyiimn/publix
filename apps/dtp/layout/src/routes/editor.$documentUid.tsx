@@ -264,6 +264,7 @@ const EditorPage = (): React.ReactElement => {
             initialPageData={documentData}
             features={DTP_PROFILE}
             role={readOnly ? 'viewer' : 'layout'}
+            layoutSessionLayoutUid={documentUid}
             {...(bookAdapter !== null && { bookAdapter })}
           />
         )}

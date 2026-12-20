@@ -18,7 +18,7 @@ import type { LayoutOp, ProposalMessage, LayoutSessionScope, PlaceGunPlaceOp } f
 import { AgentApprovalDialogs } from './dialog';
 import { applyLayoutOps } from '../lib/editor-commands';
 import { buildDocumentSummary, findPageIdOf } from '../lib/layout-summary';
-import { LayoutAgentExecutor } from '../lib/layout-agent-executor';
+import { LayoutAgentExecutor, type BookAgentBridge } from '../lib/layout-agent-executor';
 import { LayoutSessionClient, type AttachApprovalRequest } from '../lib/layout-session-client';
 import { useWebMcp } from '../hooks/use-web-mcp';
 import type { WebMcpToolDefinition } from '../lib/web-mcp-types';
@@ -101,6 +101,7 @@ import {
   suggestNextMasterPrefix,
   syncDocumentSpreadMargins,
   updateMasterPage,
+  type BookData,
   type DataMergeOptions,
   type DataRecord,
   type DocumentData,
@@ -125,7 +126,15 @@ import { DataMergePanel, EditorSidebar, PlaceGunPanel, type EditorSidebarHandle,
 import { DataMergeProvider, DataMergeOptionsDialog, MergeDialog, OversetReportDialog } from './data-merge';
 import { BookProvider, type BookHostAdapter } from '../contexts';
 import { loadBookDocsMap, saveBookChangedDocs } from '../lib/book-io';
-import { computeBookRuntimeContext } from '../hooks/use-book-runtime-context';
+import {
+  computeBookRuntimeContext,
+  hasDocumentNoteActivity,
+  resolveInitialNamedListSeeds,
+  resolveInitialNoteSeeds,
+  withActiveDocumentListSeeds,
+  withActiveDocumentNoteSeeds,
+  type BookNoteSeedSession,
+} from '../hooks/use-book-runtime-context';
 import { useBookDocumentPageCounts } from '../hooks/use-book-document-page-counts';
 import type { DataMergeSource } from '../lib/data-merge';
 import type { PreflightIssue } from '../lib/preflight';
@@ -1212,6 +1221,30 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   applyAgentOpsRef.current = applyAgentOps;
   const resolvePlaceGunItemRef = React.useRef(resolvePlaceGunItem);
   resolvePlaceGunItemRef.current = resolvePlaceGunItem;
+  const bookBridgeRef = React.useRef<BookAgentBridge | null>(null);
+  const stableBookBridge = React.useMemo<BookAgentBridge>(
+    () => ({
+      getBook: () => bookBridgeRef.current?.getBook() ?? null,
+      getBookVersion: () => bookBridgeRef.current?.getBookVersion() ?? 0,
+      saveBook: async (next): Promise<void> => {
+        if (bookBridgeRef.current !== null) await bookBridgeRef.current.saveBook(next);
+      },
+      loadDocsMap: async () =>
+        bookBridgeRef.current?.loadDocsMap() ?? { docsById: new Map(), missingIds: [] },
+      saveBookChangedDocs: async (changedIds, docsById) =>
+        bookBridgeRef.current?.saveBookChangedDocs(changedIds, docsById) ?? {
+          savedIds: [],
+          failedIds: [],
+        },
+      notifyChanged: (): void => {
+        bookBridgeRef.current?.notifyChanged();
+      },
+      notifyNumberingChanged: (): void => {
+        bookBridgeRef.current?.notifyNumberingChanged();
+      },
+    }),
+    [],
+  );
 
   const agentExecutor = React.useMemo(
     () =>
@@ -1245,6 +1278,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         undo: (): void => undoRef.current(),
         getLastSnapshot: () => lastSnapshotRef.current(),
         ensureMounted: (id: string): void => ensureMountedRef.current(id),
+        bookBridge: stableBookBridge,
       }),
     [],
   );
@@ -3896,6 +3930,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const [bookRevision, setBookRevision] = React.useState(0);
   const [numberingRevision, setNumberingRevision] = React.useState(0);
   const bookListSeedsCacheRef = React.useRef<Map<string, ReadonlyMap<string, ListCounterState>>>(new Map());
+  const bookNoteSeedsCacheRef = React.useRef<Map<string, BookNoteSeedSession>>(new Map());
   const effectiveBookAdapter = resolvedFeatures.book ? bookAdapter : undefined;
   const activeBookDocumentId = effectiveBookAdapter?.activeDocumentId ?? null;
   const bookAutoUpdateNumbers =
@@ -3914,32 +3949,78 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     if (activeBookDocumentId === null) return;
     const engine = layoutPageRef.current?.engine;
     if (!engine) return;
+    if (engine.bookContext?.documentId !== activeBookDocumentId) return;
     const states = engine.getFinalNamedListStates();
     if (states.size > 0) {
       bookListSeedsCacheRef.current.set(activeBookDocumentId, states);
     } else {
       bookListSeedsCacheRef.current.delete(activeBookDocumentId);
     }
-  }, [activeBookDocumentId, pageData]);
+    const adapter = effectiveBookAdapter;
+    const book = adapter?.book ?? null;
+    if (adapter === undefined || book === null) return;
+    const incomingNoteSeeds = resolveInitialNoteSeeds(
+      book,
+      activeBookDocumentId,
+      bookNoteSeedsCacheRef.current,
+    );
+    const activeEntry = book.documents.find((entry) => entry.id === activeBookDocumentId);
+    const hasNoteActivity = hasDocumentNoteActivity(
+      pageData,
+      incomingNoteSeeds ?? engine.bookContext?.initialNoteSeeds,
+      activeEntry?.cachedNoteSeeds,
+    );
+    const noteSeeds = hasNoteActivity ? engine.getFinalNoteSeeds() : undefined;
+    if (noteSeeds !== undefined) {
+      bookNoteSeedsCacheRef.current.set(activeBookDocumentId, noteSeeds);
+    } else {
+      bookNoteSeedsCacheRef.current.delete(activeBookDocumentId);
+    }
+    let synced: BookData | null = withActiveDocumentListSeeds(
+      book,
+      activeBookDocumentId,
+      states,
+    );
+    const noteSynced = withActiveDocumentNoteSeeds(
+      synced ?? book,
+      activeBookDocumentId,
+      noteSeeds,
+    );
+    if (noteSynced !== null) synced = noteSynced;
+    if (synced === null) return;
+    let cancelled = false;
+    void adapter
+      .saveBook(synced)
+      .then(() => {
+        if (!cancelled) setBookRevision((r) => r + 1);
+      })
+      .catch((error: unknown) => {
+        logger.warn('Failed to persist book list/note seeds', {
+          bookId: book.id,
+          documentId: activeBookDocumentId,
+          error,
+        });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeBookDocumentId, pageData, effectiveBookAdapter]);
   const bookInitialListSeeds = React.useMemo(
-    (): ReadonlyMap<string, ListCounterState> | undefined => {
-      const book = effectiveBookAdapter?.book ?? null;
-      if (book === null || activeBookDocumentId === null) return undefined;
-      const merged = new Map<string, ListCounterState>();
-      for (const entry of book.documents) {
-        if (entry.id === activeBookDocumentId) break;
-        const cached = bookListSeedsCacheRef.current.get(entry.id);
-        if (cached === undefined) continue;
-        for (const [name, state] of cached) {
-          merged.set(name, {
-            counters: [...state.counters],
-            levelTypes: [...state.levelTypes],
-            prevLevel: state.prevLevel,
-          });
-        }
-      }
-      return merged.size > 0 ? merged : undefined;
-    },
+    (): ReadonlyMap<string, ListCounterState> | undefined =>
+      resolveInitialNamedListSeeds(
+        effectiveBookAdapter?.book ?? null,
+        activeBookDocumentId,
+        bookListSeedsCacheRef.current,
+      ),
+    [effectiveBookAdapter?.book, activeBookDocumentId, bookRevision],
+  );
+  const bookInitialNoteSeeds = React.useMemo(
+    (): BookNoteSeedSession | undefined =>
+      resolveInitialNoteSeeds(
+        effectiveBookAdapter?.book ?? null,
+        activeBookDocumentId,
+        bookNoteSeedsCacheRef.current,
+      ),
     [effectiveBookAdapter?.book, activeBookDocumentId, bookRevision],
   );
   const handleBookChange = React.useCallback((): void => {
@@ -3952,6 +4033,20 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     (): DocumentData | undefined => documentDataRef.current,
     [],
   );
+  const getActiveBookNamedListStates = React.useCallback(
+    (): ReadonlyMap<string, ListCounterState> | undefined => {
+      const engine = layoutPageRef.current?.engine;
+      return engine === undefined || engine === null ? undefined : engine.getFinalNamedListStates();
+    },
+    [],
+  );
+  const getActiveBookNoteSeeds = React.useCallback(
+    (): Readonly<{ footnote?: number; endnote?: number }> | undefined => {
+      const engine = layoutPageRef.current?.engine;
+      return engine === undefined || engine === null ? undefined : engine.getFinalNoteSeeds();
+    },
+    [],
+  );
   const bookRuntimeContext = React.useMemo(
     () =>
       computeBookRuntimeContext(
@@ -3961,10 +4056,48 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         {
           pageCounts: bookDocumentCounts.pageCounts,
           ...(bookInitialListSeeds !== undefined && { initialNamedListSeeds: bookInitialListSeeds }),
+          ...(bookInitialNoteSeeds !== undefined && { initialNoteSeeds: bookInitialNoteSeeds }),
         },
       ),
-    [effectiveBookAdapter?.book, activeBookDocumentId, pageData, bookDocumentCounts.pageCounts, bookInitialListSeeds],
+    [
+      effectiveBookAdapter?.book,
+      activeBookDocumentId,
+      pageData,
+      bookDocumentCounts.pageCounts,
+      bookInitialListSeeds,
+      bookInitialNoteSeeds,
+    ],
   );
+
+  bookBridgeRef.current =
+    effectiveBookAdapter === undefined
+      ? null
+      : {
+          getBook: () => effectiveBookAdapter.book,
+          getBookVersion: () => effectiveBookAdapter.getBookVersion?.() ?? 1,
+          saveBook: async (next) => {
+            await effectiveBookAdapter.saveBook(next);
+            setBookRevision((r) => r + 1);
+            setNumberingRevision((r) => r + 1);
+          },
+          loadDocsMap: async () => {
+            const currentBook = effectiveBookAdapter.book;
+            if (currentBook === null) return { docsById: new Map(), missingIds: [] };
+            return loadBookDocsMap(currentBook, {
+              adapter: effectiveBookAdapter,
+              activeDocumentId: effectiveBookAdapter.activeDocumentId,
+              getActiveDocumentData: () => documentDataRef.current,
+            });
+          },
+          saveBookChangedDocs: async (changedIds, docsById) =>
+            saveBookChangedDocs(changedIds, docsById, {
+              adapter: effectiveBookAdapter,
+              activeDocumentId: effectiveBookAdapter.activeDocumentId,
+              applyActiveDocument: replaceDocument,
+            }),
+          notifyChanged: handleBookChange,
+          notifyNumberingChanged: handleNumberingChange,
+        };
 
   return (
     <FeaturesProvider features={resolvedFeatures}>
@@ -3975,6 +4108,8 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
         pageCounts={bookDocumentCounts.pageCounts}
         missingDocumentIds={bookDocumentCounts.missingDocumentIds}
         getActiveDocumentData={getActiveBookDocumentData}
+        getActiveNamedListStates={getActiveBookNamedListStates}
+        getActiveNoteSeeds={getActiveBookNoteSeeds}
         applyActiveDocument={replaceDocument}
       >
       <DocumentResourcesProvider value={documentResourcesValue}>

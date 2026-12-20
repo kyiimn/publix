@@ -5,7 +5,10 @@ import {
 } from "@publix/dto";
 import { z } from "zod";
 import { contentPutSchema } from "../document/document.schema.js";
-import { exportPdfOptionsSchema } from "../output-job/output-job.schema.js";
+import {
+  BookDocumentUidsSchema,
+  exportPdfOptionsSchema,
+} from "../output-job/output-job.schema.js";
 
 /** Schema for book-level numbering options (single source in `@publix/dto`). */
 export const BookNumberingOptionsSchema = BookOpNumberingOptionsSchema;
@@ -24,6 +27,24 @@ export const BookCachedPageRangeSchema = z.object({
   pageCount: z.number().int().min(0),
   chapterLabel: z.string().max(50),
   blankPageInserted: z.boolean().optional(),
+});
+
+/** Schema for a single named-list counter state cached across a book. */
+export const ListCounterStateDtoSchema = z.object({
+  counters: z.array(z.number().int().min(0)),
+  levelTypes: z.array(
+    z.enum(["decimal", "lower-alpha", "upper-alpha", "lower-roman", "upper-roman"]),
+  ),
+  prevLevel: z.number().int().min(-1),
+});
+
+/** Schema for the cached named-list seeds map on a book document entry. */
+export const BookListSeedsSchema = z.record(z.string(), ListCounterStateDtoSchema);
+
+/** Schema for cached footnote/endnote next numbers on a book document entry. */
+export const BookNoteSeedsSchema = z.object({
+  footnote: z.number().int().min(1).optional(),
+  endnote: z.number().int().min(1).optional(),
 });
 
 /** Schema for creating a book inside an edition. */
@@ -69,6 +90,8 @@ export const UpdateBookDocumentSchema = z.object({
   title: z.string().min(1).max(200).optional(),
   numberingOverride: BookDocumentNumberingOverrideSchema.nullable().optional(),
   cachedPageRange: BookCachedPageRangeSchema.nullable().optional(),
+  cachedListSeeds: BookListSeedsSchema.nullable().optional(),
+  cachedNoteSeeds: BookNoteSeedsSchema.nullable().optional(),
 });
 
 /** Schema for saving one document's content (optimistic version check). */
@@ -92,10 +115,16 @@ export const BatchUpdateBookDocumentsSchema = z.object({
     ),
 });
 
-/** Schema for enqueueing a book PDF export. */
+/** Schema for enqueueing a book PDF export (optional document subset). */
 export const EnqueueBookPdfSchema = z.object({
   outputPresetUid: z.string().uuid().optional(),
   options: exportPdfOptionsSchema.optional(),
+  documentUids: BookDocumentUidsSchema.optional(),
+});
+
+/** Schema for requesting a book handoff package job (optional document subset). */
+export const PackageBookSchema = z.object({
+  documentUids: BookDocumentUidsSchema.optional(),
 });
 
 /** Schema for listing books. */
@@ -116,6 +145,9 @@ export type BookDocumentNumberingOverrideDto = z.infer<
 >;
 export type BookSyncOptionsDto = z.infer<typeof BookSyncOptionsSchema>;
 export type BookCachedPageRangeDto = z.infer<typeof BookCachedPageRangeSchema>;
+export type ListCounterStateDto = z.infer<typeof ListCounterStateDtoSchema>;
+export type BookListSeedsDto = z.infer<typeof BookListSeedsSchema>;
+export type BookNoteSeedsDto = z.infer<typeof BookNoteSeedsSchema>;
 export type CreateBookRequest = z.infer<typeof CreateBookSchema>;
 export type UpdateBookRequest = z.infer<typeof UpdateBookSchema>;
 export type AddBookDocumentRequest = z.infer<typeof AddBookDocumentSchema>;
@@ -126,5 +158,6 @@ export type BatchUpdateBookDocumentsRequest = z.infer<
   typeof BatchUpdateBookDocumentsSchema
 >;
 export type EnqueueBookPdfRequest = z.infer<typeof EnqueueBookPdfSchema>;
+export type PackageBookRequest = z.infer<typeof PackageBookSchema>;
 export type BookListQuery = z.infer<typeof BookListQuerySchema>;
 export type BookDocumentParam = z.infer<typeof BookDocumentParamSchema>;

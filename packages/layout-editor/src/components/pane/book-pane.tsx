@@ -1,15 +1,36 @@
 import * as React from 'react';
-import { Button } from '@publix/ui';
+import {
+  Button,
+  Checkbox,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@publix/ui';
 import {
   processBookDocuments,
   resolveBookNumbering,
   type BookData,
   type BookDocumentEntry,
 } from 'layout-element/react';
-import { useBookContext } from '../../contexts';
+import { useBookContext, type BookHostAdapter } from '../../contexts';
 import { useBookDocumentPageCounts } from '../../hooks/use-book-document-page-counts';
 import { buildBookNumberingDocs } from '../../hooks/use-book-runtime-context';
+import {
+  resolveBookDocumentStatus,
+  type BookDocumentStatus,
+} from '../../lib/book-document-status';
+import {
+  addBookDocument,
+  removeBookDocument,
+  reorderBookDocuments,
+  setBookStyleSource,
+} from '../../lib/book-ops';
 import { loadBookDocsMap, saveBookChangedDocs } from '../../lib/book-io';
+import {
+  refreshBookNumbering,
+  type RefreshBookNumberingScope,
+} from '../../lib/refresh-book-numbering';
 import {
   resolveBookSpineWidthMm,
   runBookPreflight,
@@ -23,7 +44,110 @@ import {
 import type { PanelSlotProps } from '../panel/panel-registry';
 
 const MAX_VISIBLE_PREFLIGHT_ISSUES = 20;
-const EXPORT_POLL_INTERVAL_MS = 2000;
+/** 출력 작업 완료 폴링 주기(ms) — BookPane·호스트 인쇄 헬퍼 공용 단일 소스. */
+export const EXPORT_POLL_INTERVAL_MS = 2000;
+
+const STATUS_LABELS: Readonly<Record<BookDocumentStatus, string>> = {
+  open: '열림',
+  closed: '닫힘',
+  missing: '누락',
+  'in-use': '사용 중',
+  modified: '수정됨',
+};
+
+const statusTooltip = (status: BookDocumentStatus, lockUserName: string | null): string => {
+  switch (status) {
+    case 'missing':
+      return '문서를 불러올 수 없습니다';
+    case 'in-use':
+      return lockUserName !== null && lockUserName.length > 0
+        ? `in use: ${lockUserName}`
+        : 'in use';
+    case 'open':
+      return '현재 열린 문서';
+    case 'modified':
+      return '북이 닫힌 동안 문서가 수정되었습니다';
+    case 'closed':
+      return '닫힘';
+  }
+};
+
+const statusClassName = (status: BookDocumentStatus): string => {
+  switch (status) {
+    case 'missing':
+      return 'rounded bg-destructive/10 px-1 text-destructive';
+    case 'in-use':
+      return 'rounded bg-amber-100 px-1 text-amber-800';
+    case 'modified':
+      return 'rounded bg-blue-100 px-1 text-blue-800';
+    case 'open':
+    case 'closed':
+      return 'rounded bg-muted px-1';
+  }
+};
+
+type OutputJobPollingHandlers = {
+  onCompleted: (uid: string) => void;
+  onFailed: (message: string) => void;
+  onCancelled: () => void;
+  onProgress: (progress: number | undefined) => void;
+  fallbackError: string;
+};
+
+/**
+ * Poll a queued/running DTP output job until terminal state or unmount.
+ */
+const useOutputJobPolling = (
+  adapter: BookHostAdapter | null,
+  jobUid: string | null,
+  handlers: OutputJobPollingHandlers,
+): void => {
+  const handlersRef = React.useRef(handlers);
+  handlersRef.current = handlers;
+  React.useEffect(() => {
+    if (jobUid === null || adapter?.getOutputJob === undefined) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const poll = async (): Promise<void> => {
+      try {
+        const job = await adapter.getOutputJob?.(jobUid);
+        if (cancelled) return;
+        if (job === undefined) {
+          handlersRef.current.onFailed('출력 작업 상태를 조회할 수 없습니다.');
+          return;
+        }
+        if (job.status === 'COMPLETED') {
+          handlersRef.current.onCompleted(jobUid);
+          return;
+        }
+        if (job.status === 'FAILED') {
+          handlersRef.current.onFailed(job.errorMessage ?? handlersRef.current.fallbackError);
+          return;
+        }
+        if (job.status === 'CANCELLED') {
+          handlersRef.current.onCancelled();
+          return;
+        }
+        handlersRef.current.onProgress(job.progress);
+      } catch (err) {
+        if (!cancelled) {
+          handlersRef.current.onFailed(
+            err instanceof Error ? err.message : '출력 상태 조회에 실패했습니다.',
+          );
+          return;
+        }
+      }
+      if (!cancelled) {
+        timer = setTimeout(() => void poll(), EXPORT_POLL_INTERVAL_MS);
+      }
+    };
+    timer = setTimeout(() => void poll(), EXPORT_POLL_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [jobUid, adapter]);
+};
 
 export type BookPaneProps = PanelSlotProps;
 
@@ -43,49 +167,60 @@ export const BookPane: React.FC<BookPaneProps> = () => {
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [exportJobUid, setExportJobUid] = React.useState<string | null>(null);
+  const [packageJobUid, setPackageJobUid] = React.useState<string | null>(null);
+  const [packageDownloadUrl, setPackageDownloadUrl] = React.useState<string | null>(null);
+  const [selectedDocumentIds, setSelectedDocumentIds] = React.useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
 
-  React.useEffect(() => {
-    if (exportJobUid === null || adapter?.getOutputJob === undefined) return;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const poll = async (): Promise<void> => {
-      try {
-        const job = await adapter.getOutputJob?.(exportJobUid);
-        if (cancelled || job === undefined) return;
-        if (job.status === 'COMPLETED') {
-          setStatusMessage('PDF 출력 완료');
-          setExportJobUid(null);
-          return;
-        }
-        if (job.status === 'FAILED') {
-          setErrorMessage(job.errorMessage ?? 'PDF 출력에 실패했습니다.');
-          setExportJobUid(null);
-          return;
-        }
-        if (job.status === 'CANCELLED') {
-          setStatusMessage('PDF 출력 작업이 취소되었습니다.');
-          setExportJobUid(null);
-          return;
-        }
-        const progressLabel = job.progress !== undefined ? ` (${job.progress}%)` : '';
-        setStatusMessage(`PDF 출력 진행 중${progressLabel}`);
-      } catch (err) {
-        if (!cancelled) {
-          setErrorMessage(err instanceof Error ? err.message : '출력 상태 조회에 실패했습니다.');
-          setExportJobUid(null);
-          return;
-        }
-      }
-      if (!cancelled) {
-        timer = setTimeout(() => void poll(), EXPORT_POLL_INTERVAL_MS);
-      }
-    };
-    timer = setTimeout(() => void poll(), EXPORT_POLL_INTERVAL_MS);
-    return () => {
-      cancelled = true;
-      if (timer !== null) clearTimeout(timer);
-    };
-  }, [exportJobUid, adapter]);
+  const toggleDocumentSelection = (documentId: string, selected: boolean): void => {
+    setSelectedDocumentIds((prev) => {
+      const next = new Set(prev);
+      if (selected) next.add(documentId);
+      else next.delete(documentId);
+      return next;
+    });
+  };
+
+  useOutputJobPolling(adapter, exportJobUid, {
+    onCompleted: () => {
+      setStatusMessage('PDF 출력 완료');
+      setExportJobUid(null);
+    },
+    onFailed: (message) => {
+      setErrorMessage(message);
+      setExportJobUid(null);
+    },
+    onCancelled: () => {
+      setStatusMessage('PDF 출력 작업이 취소되었습니다.');
+      setExportJobUid(null);
+    },
+    onProgress: (progress) => {
+      const progressLabel = progress !== undefined ? ` (${progress}%)` : '';
+      setStatusMessage(`PDF 출력 진행 중${progressLabel}`);
+    },
+    fallbackError: 'PDF 출력에 실패했습니다.',
+  });
+
+  useOutputJobPolling(adapter, packageJobUid, {
+    onCompleted: (uid) => {
+      setStatusMessage('패키지 생성 완료');
+      setPackageDownloadUrl(adapter?.getOutputDownloadUrl?.(uid) ?? null);
+      setPackageJobUid(null);
+    },
+    onFailed: (message) => {
+      setErrorMessage(message);
+      setPackageJobUid(null);
+    },
+    onCancelled: () => {
+      setStatusMessage('패키지 작업이 취소되었습니다.');
+      setPackageJobUid(null);
+    },
+    onProgress: () => {
+      setStatusMessage('패키지 생성 중');
+    },
+    fallbackError: '패키지 생성에 실패했습니다.',
+  });
 
   const [localRefreshRevision, setLocalRefreshRevision] = React.useState(0);
   const activeDocumentId = ctx?.activeDocumentId ?? null;
@@ -120,6 +255,11 @@ export const BookPane: React.FC<BookPaneProps> = () => {
     );
   }
 
+  const documentStatus = ctx.documentStatus ?? adapter.documentStatus;
+  const firstMissingIndex = book.documents.findIndex(
+    (entry) => missingDocumentIds?.has(entry.id) === true,
+  );
+
   const runAction = async (action: () => Promise<void>, fallbackMessage: string): Promise<void> => {
     if (busy) return;
     setBusy(true);
@@ -135,7 +275,7 @@ export const BookPane: React.FC<BookPaneProps> = () => {
 
   const handleSetStyleSource = async (documentId: string): Promise<void> => {
     await runAction(
-      () => saveBook({ ...book, styleSourceDocumentId: documentId }),
+      () => saveBook(setBookStyleSource(book, documentId)),
       '스타일 소스를 변경하지 못했습니다.',
     );
   };
@@ -143,24 +283,28 @@ export const BookPane: React.FC<BookPaneProps> = () => {
   const handleMove = async (index: number, delta: -1 | 1): Promise<void> => {
     const target = index + delta;
     if (target < 0 || target >= book.documents.length) return;
-    const documents = [...book.documents];
-    const current = documents[index];
-    const swap = documents[target];
-    if (current === undefined || swap === undefined) return;
-    documents[index] = swap;
-    documents[target] = current;
-    await runAction(() => saveBook({ ...book, documents }), '문서 순서를 변경하지 못했습니다.');
+    const orderedIds = book.documents.map((doc) => doc.id);
+    const currentId = orderedIds[index];
+    const swapId = orderedIds[target];
+    if (currentId === undefined || swapId === undefined) return;
+    orderedIds[index] = swapId;
+    orderedIds[target] = currentId;
+    await runAction(
+      () => saveBook(reorderBookDocuments(book, orderedIds)),
+      '문서 순서를 변경하지 못했습니다.',
+    );
   };
 
   const handleRemove = async (documentId: string): Promise<void> => {
-    const documents = book.documents.filter((doc) => doc.id !== documentId);
-    const next: BookData = { ...book, documents };
-    if (book.styleSourceDocumentId === documentId) {
-      const firstId = documents[0]?.id;
-      if (firstId !== undefined) next.styleSourceDocumentId = firstId;
-      else delete next.styleSourceDocumentId;
-    }
-    await runAction(() => saveBook(next), '문서를 제거하지 못했습니다.');
+    await runAction(async () => {
+      await saveBook(removeBookDocument(book, documentId));
+      setSelectedDocumentIds((prev) => {
+        if (!prev.has(documentId)) return prev;
+        const next = new Set(prev);
+        next.delete(documentId);
+        return next;
+      });
+    }, '문서를 제거하지 못했습니다.');
   };
 
   const handleAdd = async (): Promise<void> => {
@@ -170,7 +314,9 @@ export const BookPane: React.FC<BookPaneProps> = () => {
       const existing = new Set(book.documents.map((doc) => doc.id));
       const added = picked.filter((entry) => !existing.has(entry.id));
       if (added.length === 0) return;
-      await saveBook({ ...book, documents: [...book.documents, ...added] });
+      let next = book;
+      for (const entry of added) next = addBookDocument(next, entry);
+      await saveBook(next);
     }, '문서를 추가하지 못했습니다.');
   };
 
@@ -198,12 +344,44 @@ export const BookPane: React.FC<BookPaneProps> = () => {
     }, '북 전체 갱신에 실패했습니다.');
   };
 
-  const handleRefreshNumbers = (): void => {
-    setErrorMessage(null);
-    if (!hasSharedCounts) setLocalRefreshRevision((r) => r + 1);
-    ctx.notifyNumberingChanged();
-    ctx.notifyChanged();
-    setStatusMessage('번호를 갱신했습니다');
+  const handleRefreshNumbers = async (scope: RefreshBookNumberingScope): Promise<void> => {
+    await runAction(async () => {
+      const result = await refreshBookNumbering(
+        book,
+        {
+          adapter,
+          activeDocumentId,
+          ...(ctx.getActiveDocumentData !== undefined && {
+            getActiveDocumentData: ctx.getActiveDocumentData,
+          }),
+          saveBook,
+          notifyChanged: ctx.notifyChanged,
+          notifyNumberingChanged: ctx.notifyNumberingChanged,
+          ...(ctx.getActiveNamedListStates !== undefined && {
+            getActiveNamedListStates: ctx.getActiveNamedListStates,
+          }),
+          ...(ctx.getActiveNoteSeeds !== undefined && {
+            getActiveNoteSeeds: ctx.getActiveNoteSeeds,
+          }),
+        },
+        scope,
+      );
+      if (!hasSharedCounts) setLocalRefreshRevision((r) => r + 1);
+      const scopeLabel =
+        scope === 'all'
+          ? '전체 번호'
+          : scope === 'page-section'
+            ? '페이지·섹션 번호'
+            : '챕터·문단 번호';
+      setStatusMessage(
+        result.updatedDocumentIds.length > 0
+          ? `${scopeLabel} 갱신 (${result.updatedDocumentIds.length}개 문서)`
+          : `${scopeLabel} 갱신 완료`,
+      );
+      if (result.missingDocumentIds.length > 0) {
+        setErrorMessage(`누락 문서 ${result.missingDocumentIds.length}건 제외`);
+      }
+    }, '번호 갱신에 실패했습니다.');
   };
 
   const handleRunPreflight = async (): Promise<void> => {
@@ -224,10 +402,13 @@ export const BookPane: React.FC<BookPaneProps> = () => {
     }, '프리플라이트 실행에 실패했습니다.');
   };
 
-  const handleExportPdf = async (): Promise<void> => {
+  const handleExportPdf = async (documentUids?: string[]): Promise<void> => {
     if (adapter.exportBookPdf === undefined) return;
     await runAction(async () => {
-      const result = await adapter.exportBookPdf?.(book);
+      const result =
+        documentUids !== undefined
+          ? await adapter.exportBookPdf?.(book, documentUids)
+          : await adapter.exportBookPdf?.(book);
       if (result !== undefined && result.jobUid !== undefined) {
         setStatusMessage(`PDF 출력 작업 등록됨 (${result.jobUid})`);
         if (adapter.getOutputJob !== undefined) {
@@ -237,6 +418,41 @@ export const BookPane: React.FC<BookPaneProps> = () => {
         setStatusMessage('PDF 출력 작업을 등록했습니다');
       }
     }, 'PDF 내보내기에 실패했습니다.');
+  };
+
+  const selectedUidsInBookOrder = book.documents
+    .filter((entry) => selectedDocumentIds.has(entry.id))
+    .map((entry) => entry.id);
+
+  const handlePrint = async (): Promise<void> => {
+    if (adapter.printBook === undefined) return;
+    await runAction(async () => {
+      if (selectedUidsInBookOrder.length > 0) {
+        await adapter.printBook?.(book, selectedUidsInBookOrder);
+      } else {
+        await adapter.printBook?.(book);
+      }
+      setStatusMessage('인쇄 대화상자를 열었습니다');
+    }, '인쇄에 실패했습니다.');
+  };
+
+  const handlePackage = async (): Promise<void> => {
+    if (adapter.packageBook === undefined) return;
+    await runAction(async () => {
+      setPackageDownloadUrl(null);
+      const result =
+        selectedUidsInBookOrder.length > 0
+          ? await adapter.packageBook?.(book, selectedUidsInBookOrder)
+          : await adapter.packageBook?.(book);
+      if (result !== undefined && result.jobUid !== undefined) {
+        setStatusMessage(`패키지 작업 등록됨 (${result.jobUid})`);
+        if (adapter.getOutputJob !== undefined) {
+          setPackageJobUid(result.jobUid);
+        } else if (adapter.getOutputDownloadUrl !== undefined) {
+          setPackageDownloadUrl(adapter.getOutputDownloadUrl(result.jobUid));
+        }
+      }
+    }, '패키지 내보내기에 실패했습니다.');
   };
 
   const visibleIssues = preflightReport?.issues.slice(0, MAX_VISIBLE_PREFLIGHT_ISSUES) ?? [];
@@ -260,9 +476,27 @@ export const BookPane: React.FC<BookPaneProps> = () => {
         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void handleRefreshAll()}>
           북 전체 갱신
         </Button>
-        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={handleRefreshNumbers}>
-          번호 갱신
-        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            disabled={busy}
+            render={(props) => (
+              <Button {...props} type="button" size="sm" variant="outline" disabled={busy}>
+                번호 갱신
+              </Button>
+            )}
+          />
+          <DropdownMenuContent align="start">
+            <DropdownMenuItem onClick={() => void handleRefreshNumbers('all')}>
+              전체 번호 갱신
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => void handleRefreshNumbers('page-section')}>
+              페이지·섹션 번호 갱신
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => void handleRefreshNumbers('chapter-paragraph')}>
+              챕터·문단 번호 갱신
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void handleRunPreflight()}>
           프리플라이트
         </Button>
@@ -275,7 +509,44 @@ export const BookPane: React.FC<BookPaneProps> = () => {
         >
           PDF 내보내기
         </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={
+            busy ||
+            adapter.exportBookPdf === undefined ||
+            selectedUidsInBookOrder.length === 0
+          }
+          onClick={() => void handleExportPdf(selectedUidsInBookOrder)}
+        >
+          선택 문서 PDF 내보내기
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={busy || adapter.printBook === undefined}
+          onClick={() => void handlePrint()}
+        >
+          인쇄
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={busy || adapter.packageBook === undefined}
+          onClick={() => void handlePackage()}
+        >
+          패키지 내보내기
+        </Button>
       </div>
+
+      {packageDownloadUrl !== null && (
+        <a href={packageDownloadUrl} download className="text-[11px] underline">
+          패키지 다운로드
+        </a>
+      )}
 
       {statusMessage !== null && <div className="text-[11px] text-muted-foreground">{statusMessage}</div>}
       {errorMessage !== null && <div role="alert" className="text-[11px] text-destructive">{errorMessage}</div>}
@@ -290,11 +561,19 @@ export const BookPane: React.FC<BookPaneProps> = () => {
         {book.documents.map((entry, index) => {
           const result = numbering?.documents.find((d) => d.documentId === entry.id);
           const isMissing = missingDocumentIds?.has(entry.id) === true;
+          const status = resolveBookDocumentStatus({
+            entryId: entry.id,
+            activeDocumentId,
+            loadState: isMissing ? 'missing' : 'loaded',
+            info: documentStatus?.get(entry.id),
+          });
+          const statusInfo = documentStatus?.get(entry.id);
           const labels = result?.formattedPageNumbers ?? [];
           const firstLabel = labels[0];
           const lastLabel = labels[labels.length - 1];
           const cached = entry.cachedPageRange;
-          const pageRange = isMissing
+          const isAtOrAfterMissing = firstMissingIndex !== -1 && index >= firstMissingIndex;
+          const pageRange = isAtOrAfterMissing
             ? '?'
             : labels.length > 0
               ? (firstLabel === lastLabel ? String(firstLabel) : `${String(firstLabel)}–${String(lastLabel)}`)
@@ -305,7 +584,6 @@ export const BookPane: React.FC<BookPaneProps> = () => {
                 : '—';
           const chapterNumber = result?.chapterNumber ?? null;
           const isSource = book.styleSourceDocumentId === entry.id;
-          const isActive = entry.id === activeDocumentId;
           return (
             <li
               key={entry.id}
@@ -313,6 +591,11 @@ export const BookPane: React.FC<BookPaneProps> = () => {
               className="flex flex-col gap-1 rounded border border-border/60 px-2 py-1"
             >
               <div className="flex items-center gap-1">
+                <Checkbox
+                  aria-label={`문서 선택 ${entry.title}`}
+                  checked={selectedDocumentIds.has(entry.id)}
+                  onCheckedChange={(value) => toggleDocumentSelection(entry.id, value === true)}
+                />
                 <Button
                   type="button"
                   size="sm"
@@ -331,24 +614,15 @@ export const BookPane: React.FC<BookPaneProps> = () => {
                 >
                   {entry.title}
                 </button>
-                {isMissing && (
+                {/* InDesign 원형(§3.5): 닫힘 문서는 배지 없음(무아이콘). */}
+                {status !== 'closed' && (
                   <span
-                    data-book-doc-status="missing"
-                    title="문서를 불러올 수 없습니다"
-                    aria-label="누락"
-                    className="rounded bg-destructive/10 px-1 text-destructive"
+                    data-book-doc-status={status}
+                    title={statusTooltip(status, statusInfo?.lockUserName ?? null)}
+                    aria-label={STATUS_LABELS[status]}
+                    className={statusClassName(status)}
                   >
-                    누락
-                  </span>
-                )}
-                {!isMissing && isActive && (
-                  <span
-                    data-book-doc-status="open"
-                    title="현재 열린 문서"
-                    aria-label="열림"
-                    className="rounded bg-muted px-1"
-                  >
-                    열림
+                    {STATUS_LABELS[status]}
                   </span>
                 )}
                 <span className="rounded bg-muted px-1" data-book-page-range>

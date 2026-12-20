@@ -17,7 +17,8 @@
     "@publix/dtp-storage": "workspace:*",
     "@publix/pdf-renderer": "workspace:*",
     "layout-element": "workspace:*",
-    "pdf-lib": "^1.17.1"
+    "pdf-lib": "^1.17.1",
+    "jszip": "^3.10.1"
   },
   "devDependencies": {
     "@types/node": "^22",

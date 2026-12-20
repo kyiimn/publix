@@ -117,6 +117,24 @@ describe("admin resource routes", () => {
     ).toBe(true);
   });
 
+  it("rejects a preset with both press PDF and TIFF enabled on create and update", async () => {
+    const invalidCreate = await adminAgent
+      .post("/admin/output-presets")
+      .send({ name: "Conflict Preset", enablePressPdf: true, enableTiff: true });
+    expect(invalidCreate.status).toBe(422);
+    expect(invalidCreate.body.code).toBe(ErrorCode.PRESET_OPTION_CONFLICT);
+
+    const created = await adminAgent
+      .post("/admin/output-presets")
+      .send({ name: "Press Preset", enablePressPdf: true });
+    expect(created.status).toBe(201);
+    const conflictUpdate = await adminAgent
+      .patch(`/admin/output-presets/${created.body.data.uid as string}`)
+      .send({ enableTiff: true });
+    expect(conflictUpdate.status).toBe(422);
+    expect(conflictUpdate.body.code).toBe(ErrorCode.PRESET_OPTION_CONFLICT);
+  });
+
   it("rejects MEMBER access to /admin resource routes with 403 ADMIN_REQUIRED at mount level", async () => {
     const response = await memberAgent.get("/admin/fonts");
     expect(response.status).toBe(403);

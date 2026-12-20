@@ -151,7 +151,7 @@ CompanyInfo (업체 = 멀티테넌트 루트)
   * **✅ `packages/layout-session` 추출 완료** (`@publix/layout-session`). WS hub/gateway + MCP 코어(세션 툴/카탈로그 어댑터/프롬프트/리소스) + OAuth 2.1 코어(`OAuthStore`/`OAuthQuotaPort`/`SessionProbe`/`OAuthAuditPort` 포트 주입). CTS API 무회귀 + MCP e2e 49/49 통과.
 * **✅ PDF 생성기 완료 (2026-12-19):** `apps/dtp/pdf-gen` 데몬(`@publix/dtp-pdf-gen`)과 `packages/pdf-renderer`의 `book-pdf`/`bookContext` 확장(WU-10b·WU-11) 구현 완료.
 * **✅ Phase B 데이터·스토리지·DTO 기반 완료 (2026-12-18):** `pnpm-workspace.yaml` DTP 글롭, `packages/dtp/db`(Prisma 스키마·`resolveEffectiveResources`·마이그레이션 파일·`db-schema.md`), `packages/dtp/storage`, `packages/dtp/dto`(Zod 스키마·권한 평가기·워크플로 매트릭스), `packages/dto` 책등 폭 함수. WU-B00~B15 GREEN. **WU-B07의 `publix_dtp` DB 마이그레이션 2건 적용·`migrate status` drift 없음·XOR CHECK 제약 검증 완료.**
-* **✅ 웹DTP 서버·프론트(`apps/dtp/*`):** Phase C·D 완료(2026-12-19) — `apps/dtp/api`·`apps/dtp/pdf-gen`·`apps/dtp/layout`. `apps/dtp/system`과 Phase E(전 스택 E2E)는 미착수.
+* **✅ 웹DTP 서버·프론트(`apps/dtp/*`):** Phase C·D 완료(2026-12-19) — `apps/dtp/api`·`apps/dtp/pdf-gen`·`apps/dtp/layout`. **DTP 잔여 갭 해소(Track A~I) ✅ 완료(2026-12-20)** — 프리셋 매핑, 명명 목록/각주·미주 시드 영속화, 각주·미주 북 연속(제품 확장), Book MCP 7도구, 상태 배지, 수동 갱신 3종, Export Selected/Print/Package, Include Prefix 토글, 공식 N/A 처분 + 독립 검증·후속 해소(§12.4). `apps/dtp/system`과 Phase E(전 스택 E2E)는 미착수.
 
 ---
 
@@ -885,3 +885,14 @@ CTS Prisma 스키마·DTO·사용자 한도 서비스와 DTP 구현의 차이를
 * CTS 제약 정렬 검증: DTP DTO **40/40**, AuthService **6/6**, 관리자 사용자 한도 **4/4**, `pnpm -r typecheck`, DTP API·DB 타입체크, Prisma schema validate, `git diff --check` 통과.
 * Phase C 전체 독립 재검증: DTP API **82/82**, PDF generator **10/10**(실렌더 포함), DTO **33/33**, storage **6/6**, DB **8/8**, core **32/32**, CTS 소비자 타입체크 및 CTS PDF generator **9/9**, API·MCP·WS·worker 부트 스모크 통과.
 * ~~DB migration은 파일 작성과 Prisma schema 검증까지만 완료했다. `packages/dtp/db/AGENTS.md`가 실제 `prisma migrate dev` 실행에 사용자 승인을 요구하므로 로컬 `publix_dtp`에는 적용하지 않았다.~~ → **해소(Phase D #6):** DB에 migration 효과(128자·전역 `dtp_user_login_id_key`·`max_users` 기본값 0 등)가 반영된 것을 확인한 뒤 `prisma migrate resolve --applied`로 기록을 정리했고 `migrate status`는 up to date다. migration 파일은 신규 DB 시퀀스(init→add_font→align)용으로 유지한다.
+
+
+### 12.4 잔여 갭 해소 반영 (2026-12-20)
+
+* **출력 프리셋**: `outputPresetUid`(요청 우선, Edition 기본)는 생성 시점에 `job.options`로 해석된다. 지원 불가 프리셋 필드(`enableTiff`·`enablePdf`·FTP 타깃)는 422 `PRESET_OPTION_UNSUPPORTED`, press/TIFF 동시 활성은 422 `PRESET_OPTION_CONFLICT`로 명시 거부한다.
+* **북 출력 확장**: `OutputJob.targetType`에 `BOOK_PACKAGE`를 추가했다. `OutputJob.options.documentUids`로 서브셋을 지정하면 전체 북 기준 배번·시드 연속을 유지한 채 선택 문서만 렌더링한다.
+* **북 시드 영속화**: `BookDocument`가 `cachedListSeeds`·`cachedNoteSeeds`를 저장해 선행 문서 미방문·라우트 리마운트에서도 명명 목록/각주/미주 번호 연속을 유지한다. 각주/미주 `continueAcrossBook`은 InDesign에 없는 제품 확장이며 스토리는 문서 단위를 유지한다.
+* **북 MCP**: `book.apply` 세션 op가 추가됐다(`packages/layout-session`은 `AgentAuditEntry`에 `book-edit` 감사 변형 1건만 가산적 추가 — 기존 동작 무변경). DTP MCP는 `book.*` 7개 도구를 등록하며, 매니페스트 op는 `BookHostAdapter.saveBook`, `synchronize`/`updateAll`은 기존 편집기 파이프라인을 재사용한다.
+* **북 MCP 의도·감사(후속 해소 — `DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md` §16.8)**: `book.*` 도구의 `intent`는 `BookApplyArgsSchema`/`book.apply` 인자로 편집기 실행기에 전달되어 idempotency payload 해시에 포함된다(동일 `idempotencyKey`·다른 `intent`는 `IDEMPOTENCY_CONFLICT`). 성공 시 `book-edit` 감사 엔트리(`layoutUid`·`bookUid`·`tool`·`intent`·`baseRevision`·`bookVersion`·`ops`·`changedDocumentIds`)를 발행하고 DTP 감사 로그(`LogModule.BOOK`/`LogAction.UPDATE`, `entityType: "Book"`)에 기록한다. `BookAgentBridge`의 미사용 `applyActiveDocument` 멤버는 제거되어 활성 문서 교체가 `saveBookChangedDocs` → `ctx.applyActiveDocument` 단일 경로다.
+* **검증**: 독립 검증(위임 없음)으로 결함 4건을 수정하고 전 게이트를 재확인했다 — `pnpm -r typecheck` GREEN, `pnpm -r --workspace-concurrency=1 test` exit 0(layout-element 1252, layout-editor 903, dtp-api 107, pdf-renderer 133 등), CTS MCP e2e 49/49. 상세는 `DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md` §16.
+* **공식 N/A**: Merge Identically Named Layers(레이어 모델 부재)와 고급 스타일 동기화 6종(모델 무개념)은 `BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md` §7.6에 공식 N/A로 처분됐다.

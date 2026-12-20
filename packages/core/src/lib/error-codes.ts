@@ -161,6 +161,8 @@ export const ErrorCode = {
   WORKER_TIMEOUT: 'WORKER_TIMEOUT',
   RENDER_FAILED: 'RENDER_FAILED',
   CONTENT_INVALID: 'CONTENT_INVALID',
+  PRESET_OPTION_UNSUPPORTED: 'PRESET_OPTION_UNSUPPORTED',
+  PRESET_OPTION_CONFLICT: 'PRESET_OPTION_CONFLICT',
 
   // GENERIC
   NOT_FOUND: 'NOT_FOUND',
@@ -308,6 +310,8 @@ export const ERROR_MESSAGES_KR: Readonly<Record<ErrorCode, string>> = {
   [ErrorCode.WORKER_TIMEOUT]: '출력 작업이 응답하지 않아 실패 처리되었습니다.',
   [ErrorCode.RENDER_FAILED]: 'PDF 렌더링에 실패했습니다.',
   [ErrorCode.CONTENT_INVALID]: '문서 콘텐츠가 유효하지 않습니다.',
+  [ErrorCode.PRESET_OPTION_UNSUPPORTED]: '이 출력 프리셋의 다음 옵션은 아직 지원하지 않습니다.',
+  [ErrorCode.PRESET_OPTION_CONFLICT]: 'press PDF와 TIFF 출력은 동시에 활성화할 수 없습니다.',
 
   // GENERIC
   [ErrorCode.NOT_FOUND]: '대상을 찾을 수 없습니다.',

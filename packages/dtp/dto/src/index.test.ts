@@ -39,7 +39,7 @@ describe("packages/dtp/dto barrel smoke test", () => {
       "FAILED",
       "CANCELLED",
     ]);
-    expect(OUTPUT_JOB_TARGET_TYPE).toEqual(["BOOK", "DOCUMENT"]);
+    expect(OUTPUT_JOB_TARGET_TYPE).toEqual(["BOOK", "DOCUMENT", "BOOK_PACKAGE"]);
     expect(DTP_ROLE).toEqual([
       "VIEWER",
       "EDITOR",

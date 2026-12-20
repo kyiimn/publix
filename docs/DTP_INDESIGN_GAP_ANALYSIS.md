@@ -1,6 +1,6 @@
 # `layout-element` DTP 확장 갭 분석 — Adobe InDesign 기준 웹서비스 MVP 요건
 
-> **작성일:** 2026-11-23 · **최종 갱신:** 2026-12-06  
+> **작성일:** 2026-11-23 · **최종 갱신:** 2026-12-20
 > **대상 범위:** `packages/layout-element`, `packages/layout-editor`, `packages/dto`, `packages/imaging`, `apps/pdf-gen`  
 > **목적:** CTS(신문 제작) 기반 레이아웃 엔진을 범용 **DTP 웹서비스**로 오픈하기 위해, Adobe InDesign을 기준으로 현재 확보된 역량과 아직 부족한 MVP·후속 기능을 항목별로 정밀 비교·정리한다.
 
@@ -37,7 +37,7 @@
 | **시각 효과** | 객체 불투명도, 이미지 반전/개별 회전, 드롭 섀도우 | **객체 전체 `opacity`(DOM/PDF) + 이미지 좌우·상하 반전·개별 회전 완료** | — | **P1 완료** |
 | **생산성** | 찾기/바꾸기, 글머리 기호/번호, 다단 구분선, 템플릿 | **찾기/바꾸기, 목록(Bullets/Numbering·정의 목록·다음 스타일), 다단 구분선(Column Rule) 완료** + Place Gun, Lockup, Frame Tree, 마스터 복제 | 일반 페이지 복제·템플릿 | **P1 (부분 완료)** |
 | **표(Table)** | 자동 행 높이 확장, 페이지 넘어가는 다중 면 표 | **행 높이 자동 확장(`heightMode: 'at-least'`), 다중 페이지 표 분할(`TableStoryEngine`, `headerRowCount`/`footerRowCount` 반복, `keepWithNext`) 엔진·DOM·PDF·Preflight 완료** | — | **P1 완료** |
-| **고급 출판** | 각주, 목차/색인, 베지어 펜, 패스 위 텍스트, GREP, 별색 | 미지원 | MVP 이후 단계적 확장 | **P2** |
+| **고급 출판** | 각주, 목차/색인, 베지어 펜, 패스 위 텍스트, GREP, 별색 | **각주·미주(Footnote/Endnote) + 자동 목차(TOC)·색인(Index)·상호 참조(Cross-reference) + 북 스코프(Include Book Documents)·각주/미주 북 연속 확장 완료**(2026-12-20) | 베지어 펜, 패스 위 텍스트, GREP, 별색 | **P2 (일부 완료)** |
 
 ---
 
@@ -189,9 +189,9 @@ MVP 오픈 시점에는 워크어라운드로 넘길 수 있으나, 실제 디�
 
 InDesign의 전문 출판·인쇄 엔터프라이즈 기능으로, 초기 웹서비스 오픈 이후 고객군(단행본 출판사, 고급 그래픽 디자이너, 대형 인쇄소)에 따라 순차 도입한다.
 
-1. **긴 문서 출판 기능**: 자동 목차(TOC) 생성, 각주/미주(Footnotes), 색인(Index), 상호 참조(Cross-reference)
+1. **긴 문서 출판 기능 — ✅ 구현 완료(2026-12-20):** 자동 목차(TOC) 생성, 각주/미주(Footnotes/Endnotes), 색인(Index), 상호 참조(Cross-reference) — 단일 문서 + 북 스코프(`Include Book Documents`)·각주/미주 북 연속(`continueAcrossBook`, 제품 확장)·북 전역 번호(`resolveBookNumbering`) 포함. 상세는 [BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) §7.
 2. **벡터·타이포그래피 고급 기능**: 베지어 펜 툴(자유 패스), 패스 위 텍스트(Type on a Path), 다국어 하이프네이션(Hyphenation), 광학 커닝(Optical Kerning), 합자(Ligatures)/OpenType 기능, 앵커드 오브젝트(글줄 안에 끼워 넣는 인라인 이미지/프레임), Drop Cap(첫 글자 장식)
-3. **고급 컬러·이펙트·인쇄**: 별색(Spot Color / Pantone), 녹아웃/오버프린트(Overprint), 그라데이션 채우기, 블렌드 모드(Multiply 등), 드롭 섀도우/페더(Feather), 패키지 내보내기(문서 JSON + 사용 폰트 + 원본 이미지 ZIP 아카이브), GREP 정규식 스타일
+3. **고급 컬러·이펙트·인쇄**: 별색(Spot Color / Pantone), 녹아웃/오버프린트(Overprint), 그라데이션 채우기, 블렌드 모드(Multiply 등), 드롭 섀도우/페더(Feather), **패키지 내보내기 — ✅ 구현 완료(2026-12-20, DTP `BOOK_PACKAGE` zip: `.pubxbook` 매니페스트 + 챕터 + 폰트/에셋 중복 제거 + `Instructions.txt`, 선택 서브셋 지원)**, GREP 정규식 스타일
 
 ---
 

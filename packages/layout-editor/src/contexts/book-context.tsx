@@ -3,6 +3,7 @@ import type {
   BookData,
   BookDocumentEntry,
   DocumentData,
+  ListCounterState,
 } from 'layout-element/react';
 import type { BindingTypeValue } from '@publix/dto';
 
@@ -22,6 +23,19 @@ export type BookPrintSpec = {
 };
 
 /**
+ * 북 패널 상태 배지 판정에 쓰는 문서별 잠금·타임스탬프 정보.
+ *
+ * 로컬 `.pubxbook`처럼 서버 상태가 없는 저장소는 이 맵을 제공하지 않는다.
+ */
+export type BookDocumentStatusInfo = {
+  isLock: boolean;
+  lockUserName: string | null;
+  lockExpiresAt: string | null;
+  documentUpdatedAt: string | null;
+  bookEntryUpdatedAt: string | null;
+};
+
+/**
  * 호스트가 주입하는 북 어댑터 계약.
  *
  * `layout-editor`는 백엔드 API를 직접 호출하지 않으며, 북 저장·문서 로딩·
@@ -30,6 +44,8 @@ export type BookPrintSpec = {
 export type BookHostAdapter = {
   /** 현재 열린 북 데이터 (없으면 null) */
   book: BookData | null;
+  /** (선택) 문서 ID별 잠금·타임스탬프 상태 맵 — `in use`/`modified` 배지 판정 입력 */
+  documentStatus?: ReadonlyMap<string, BookDocumentStatusInfo>;
   /** 현재 편집기에서 열려 있는 문서 ID */
   activeDocumentId: string | null;
   /** 문서 ID로 최신 DocumentData 로드 (열려 있는 문서는 에디터 라이브 상태 우선) */
@@ -42,8 +58,16 @@ export type BookHostAdapter = {
   openDocument: (documentId: string) => Promise<void>;
   /** 새 문서 추가 피커(호스트가 파일/DB 선택 UI 제공) */
   pickDocumentsToAdd?: () => Promise<BookDocumentEntry[] | null>;
-  /** 북 통합 PDF 내보내기 트리거 */
-  exportBookPdf?: (book: BookData) => Promise<{ jobUid?: string } | void>;
+  /** 북 통합 PDF 내보내기 트리거 (선택 문서 UID 서브셋 지정 가능) */
+  exportBookPdf?: (book: BookData, documentUids?: string[]) => Promise<{ jobUid?: string } | void>;
+  /** 인쇄 트리거 — 출력 Job 완료 후 브라우저 인쇄 다이얼로그로 PDF 전달 */
+  printBook?: (book: BookData, documentUids?: string[]) => Promise<void>;
+  /** 패키지 내보내기 트리거 — 북 핸드오프 zip OutputJob 생성 */
+  packageBook?: (book: BookData, documentUids?: string[]) => Promise<{ jobUid?: string } | void>;
+  /** 완료된 출력 Job 다운로드 URL */
+  getOutputDownloadUrl?: (jobUid: string) => string;
+  /** (선택) 호스트가 보유한 북 매니페스트 낙관 버전 */
+  getBookVersion?: () => number;
   /** (선택) 비동기 출력 작업 상태 조회 — 완료/실패/진행률 폴링용 */
   getOutputJob?: (jobUid: string) => Promise<{
     status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
@@ -70,8 +94,14 @@ export type BookContextValue = {
   pageCounts?: ReadonlyMap<string, number>;
   /** 공유 누락 문서 ID 집합 */
   missingDocumentIds?: ReadonlySet<string>;
+  /** (선택) 문서 ID별 잠금·타임스탬프 상태 맵 */
+  documentStatus?: ReadonlyMap<string, BookDocumentStatusInfo>;
   /** 현재 활성 문서 라이브 데이터 조회 (선택 — 없으면 어댑터 로드본 사용) */
   getActiveDocumentData?: () => DocumentData | undefined;
+  /** 활성 문서 엔진의 최종 명명 목록 시드 조회 (수동 번호 갱신용) */
+  getActiveNamedListStates?: () => ReadonlyMap<string, ListCounterState> | undefined;
+  /** 활성 문서 엔진의 최종 각주/미주 다음 번호 시드 조회 (수동 번호 갱신용) */
+  getActiveNoteSeeds?: () => Readonly<{ footnote?: number; endnote?: number }> | undefined;
   /** 활성 문서 편집기 반영 (선택 — 북 전체 갱신 결과 적용) */
   applyActiveDocument?: (doc: DocumentData) => void;
 };
@@ -88,8 +118,14 @@ export type BookProviderProps = {
   pageCounts?: ReadonlyMap<string, number>;
   /** 공유 누락 문서 ID 집합 */
   missingDocumentIds?: ReadonlySet<string>;
+  /** 문서 ID별 잠금·타임스탬프 상태 맵 (어댑터 값 덮어쓰기) */
+  documentStatus?: ReadonlyMap<string, BookDocumentStatusInfo>;
   /** 현재 활성 문서 라이브 데이터 조회(북 전체 갱신 시 서버 저장본 대신 사용) */
   getActiveDocumentData?: () => DocumentData | undefined;
+  /** 활성 문서 엔진의 최종 명명 목록 시드 조회 */
+  getActiveNamedListStates?: () => ReadonlyMap<string, ListCounterState> | undefined;
+  /** 활성 문서 엔진의 최종 각주/미주 다음 번호 시드 조회 */
+  getActiveNoteSeeds?: () => Readonly<{ footnote?: number; endnote?: number }> | undefined;
   /** 활성 문서 편집기 반영(북 전체 갱신 결과) */
   applyActiveDocument?: (doc: DocumentData) => void;
   children: React.ReactNode;
@@ -104,7 +140,10 @@ export const BookProvider: React.FC<BookProviderProps> = ({
   onNumberingChange,
   pageCounts,
   missingDocumentIds,
+  documentStatus,
   getActiveDocumentData,
+  getActiveNamedListStates,
+  getActiveNoteSeeds,
   applyActiveDocument,
   children,
 }) => {
@@ -161,6 +200,7 @@ export const BookProvider: React.FC<BookProviderProps> = ({
 
   const value = React.useMemo<BookContextValue | null>(() => {
     if (adapter === null || adapter === undefined || book === null) return null;
+    const resolvedDocumentStatus = documentStatus ?? adapter.documentStatus;
     return {
       adapter,
       book,
@@ -170,11 +210,15 @@ export const BookProvider: React.FC<BookProviderProps> = ({
       notifyNumberingChanged,
       ...(pageCounts !== undefined && { pageCounts }),
       ...(missingDocumentIds !== undefined && { missingDocumentIds }),
+      ...(resolvedDocumentStatus !== undefined && { documentStatus: resolvedDocumentStatus }),
       ...(getActiveDocumentData !== undefined && { getActiveDocumentData }),
+      ...(getActiveNamedListStates !== undefined && { getActiveNamedListStates }),
+      ...(getActiveNoteSeeds !== undefined && { getActiveNoteSeeds }),
       ...(applyActiveDocument !== undefined && { applyActiveDocument }),
     };
   }, [
     adapter,
+    adapter?.documentStatus,
     book,
     activeDocumentId,
     saveBook,
@@ -182,7 +226,10 @@ export const BookProvider: React.FC<BookProviderProps> = ({
     notifyNumberingChanged,
     pageCounts,
     missingDocumentIds,
+    documentStatus,
     getActiveDocumentData,
+    getActiveNamedListStates,
+    getActiveNoteSeeds,
     applyActiveDocument,
   ]);
 

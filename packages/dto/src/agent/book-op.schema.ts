@@ -47,6 +47,7 @@ export const BookOpDocumentNumberingOverrideSchema = z.object({
   startPageNumber: z.number().int().min(1).optional(),
   pageNumberFormat: BookNumberFormatSchema.optional(),
   pageNumberPrefix: z.string().max(50).optional(),
+  includePrefixInPageNumbers: z.boolean().optional(),
   chapterMode: BookChapterModeSchema.optional(),
   startChapterNumber: z.number().int().min(1).optional(),
   chapterNumberFormat: BookNumberFormatSchema.optional(),
@@ -73,41 +74,55 @@ export const BookOpDocumentEntrySchema = z.object({
   numbering: BookOpDocumentNumberingOverrideSchema.optional(),
 });
 
-export const BookAddDocumentOpSchema = z.object({
-  op: z.literal("book.addDocument"),
-  document: BookOpDocumentEntrySchema,
-  index: z.number().int().min(0).optional(),
-});
+export const BookAddDocumentOpSchema = z
+  .object({
+    op: z.literal("book.addDocument"),
+    document: BookOpDocumentEntrySchema,
+    index: z.number().int().min(0).optional(),
+  })
+  .strict();
 
-export const BookRemoveDocumentOpSchema = z.object({
-  op: z.literal("book.removeDocument"),
-  documentId: z.string().min(1),
-});
+export const BookRemoveDocumentOpSchema = z
+  .object({
+    op: z.literal("book.removeDocument"),
+    documentId: z.string().min(1),
+  })
+  .strict();
 
-export const BookReorderDocumentsOpSchema = z.object({
-  op: z.literal("book.reorderDocuments"),
-  orderedDocumentIds: z.array(z.string().min(1)).min(1),
-});
+export const BookReorderDocumentsOpSchema = z
+  .object({
+    op: z.literal("book.reorderDocuments"),
+    orderedDocumentIds: z.array(z.string().min(1)).min(1),
+  })
+  .strict();
 
-export const BookSetStyleSourceOpSchema = z.object({
-  op: z.literal("book.setStyleSource"),
-  documentId: z.string().min(1),
-});
+export const BookSetStyleSourceOpSchema = z
+  .object({
+    op: z.literal("book.setStyleSource"),
+    documentId: z.string().min(1),
+  })
+  .strict();
 
-export const BookSetNumberingOptionsOpSchema = z.object({
-  op: z.literal("book.setNumberingOptions"),
-  numberingOptions: BookOpNumberingOptionsSchema,
-});
+export const BookSetNumberingOptionsOpSchema = z
+  .object({
+    op: z.literal("book.setNumberingOptions"),
+    numberingOptions: BookOpNumberingOptionsSchema,
+  })
+  .strict();
 
-export const BookSynchronizeOpSchema = z.object({
-  op: z.literal("book.synchronize"),
-  options: BookOpSyncOptionsSchema.optional(),
-  targetDocumentIds: z.array(z.string().min(1)).optional(),
-});
+export const BookSynchronizeOpSchema = z
+  .object({
+    op: z.literal("book.synchronize"),
+    options: BookOpSyncOptionsSchema.optional(),
+    targetDocumentIds: z.array(z.string().min(1)).optional(),
+  })
+  .strict();
 
-export const BookUpdateAllOpSchema = z.object({
-  op: z.literal("book.updateAll"),
-});
+export const BookUpdateAllOpSchema = z
+  .object({
+    op: z.literal("book.updateAll"),
+  })
+  .strict();
 
 /** Discriminated union of all book agent operations. */
 export const BookOpSchema = z.discriminatedUnion("op", [
