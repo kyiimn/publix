@@ -58,6 +58,7 @@ export * from './components/ribbon';
 
 // ── Data table (TanStack Table) ────────────────────────────────────────────
 export * from './components/data-table';
+export type { ColumnDef, OnChangeFn, SortingState } from '@tanstack/react-table';
 
 // ── Hooks ──────────────────────────────────────────────────────────────────
 export * from './hooks/use-debounced-search';
