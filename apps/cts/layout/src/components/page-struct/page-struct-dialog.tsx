@@ -41,7 +41,6 @@ import {
 } from '@publix/ui';
 import { fetchApi } from '@publix/core';
 import {
-  LayoutEditor,
   TextStyleSetting,
   ParagraphStyleSetting,
   DEFAULT_PREVIEW_TEXT,
@@ -49,6 +48,7 @@ import {
   DEFAULT_PARAGRAPH_STYLE_SETTING,
   TextStyleCategoryEditor,
   NamedStyleSelector,
+  TextStylePreviewBox,
   useStyleDraftState,
   sanitizePartialStyle,
   ColumnSettingPanel,
@@ -59,8 +59,9 @@ import {
   type ColorOption,
 } from '@publix/layout-editor';
 import { PAPER_SIZE_PRESETS, CUSTOM_PRESET_VALUE, findPresetName } from '@publix/layout-editor';
-import { normalizeDocumentData, resolveNamedStyle } from 'layout-element/react';
+import { LayoutDocument, LayoutProvider, normalizeDocumentData, resolveNamedStyle, useLayoutContext } from 'layout-element/react';
 import type {
+  CMYKColorSet,
   DocumentData,
   NamedStyleDefinition,
   TextStyle,
@@ -147,6 +148,7 @@ export function PageStructDialog({
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
   const [presetStyles, setPresetStyles] = React.useState<NamedStyleDefinition[]>([]);
+  const [activeTab, setActiveTab] = React.useState<string>('basic');
 
   const styleDraft = useStyleDraftState({
     initial: {
@@ -400,15 +402,19 @@ export function PageStructDialog({
   const isOverflow = totalUsedWidth > editableWidth;
   const remainingWidth = editableWidth - totalUsedWidth;
 
+  const previewColors = React.useMemo<CMYKColorSet>(() => {
+    const next: CMYKColorSet = {};
+    for (const color of colorOptions) {
+      next[color.name] = { c: color.cyan, m: color.magenta, y: color.yellow, k: color.black };
+    }
+    return next;
+  }, [colorOptions]);
+
   const previewPageData = React.useMemo((): DocumentData | null => {
     if (columnCount < 1) return null;
     const activeWidths = columnWidths.slice(0, columnCount);
     const previewTextStyle = sanitizePartialStyle(styleDraft.textStyle) as TextStyle;
     const previewParagraphStyle = sanitizePartialStyle(styleDraft.paragraphStyle) as ParagraphStyle;
-    const previewColors: Record<string, { c: number; m: number; y: number; k: number }> = {};
-    for (const color of colorOptions) {
-      previewColors[color.name] = { c: color.cyan, m: color.magenta, y: color.yellow, k: color.black };
-    }
     return normalizeDocumentData({
       width: form.width,
       height: form.height,
@@ -438,7 +444,7 @@ export function PageStructDialog({
         },
       }],
     });
-  }, [form.width, form.height, form.paddingTop, form.paddingBottom, form.paddingLeft, form.paddingRight, columnWidths, columnCount, form.gap, styleDraft.styleName, styleDraft.textStyle, styleDraft.paragraphStyle, presetStyles, colorOptions]);
+  }, [form.width, form.height, form.paddingTop, form.paddingBottom, form.paddingLeft, form.paddingRight, columnWidths, columnCount, form.gap, styleDraft.styleName, styleDraft.textStyle, styleDraft.paragraphStyle, presetStyles, previewColors]);
 
   const syncColumnWidthsOnPaddingOrWidthChange = React.useCallback(() => {
     const nextEditableWidth = computeEditableWidth(form.width, form.paddingLeft, form.paddingRight);
@@ -475,9 +481,9 @@ export function PageStructDialog({
           {loading ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">불러오는 중...</div>
           ) : (
-            <form id="page-struct-form" onSubmit={handleSubmit} className="grid grid-cols-[2fr_3fr] gap-6 py-2">
+            <form id="page-struct-form" onSubmit={handleSubmit} className={`grid ${activeTab === 'style' ? 'grid-cols-[6fr_3fr]' : 'grid-cols-[2fr_3fr]'} gap-6 py-2`}>
               {/* 왼쪽 열: Tabs */}
-              <Tabs defaultValue="basic" className="flex flex-col">
+              <Tabs value={activeTab} onValueChange={setActiveTab} className="flex flex-col">
                 <TabsList>
                   <TabsTrigger value="basic">기본 설정</TabsTrigger>
                   <TabsTrigger value="columns">단 설정</TabsTrigger>
@@ -746,39 +752,51 @@ export function PageStructDialog({
               </Tabs>
 
               {/* 오른쪽 열: 미리보기 + 요약 */}
-              <div className="flex flex-col gap-2">
-                <Label className="text-sm font-medium">미리보기</Label>
-                {previewPageData ? (
-                  <LayoutEditor
-                    initialPageData={previewPageData}
-                    role="viewer"
-                    className="w-125 h-130"
-                    features={{ styleAndColorEditing: import.meta.env.DEV }}
+              {activeTab === 'style' ? (
+                <div className="flex flex-col gap-2" data-testid="page-struct-text-preview">
+                  <Label className="text-sm font-medium">미리보기</Label>
+                  <TextStylePreviewBox
+                    textStyle={styleDraft.textStyle}
+                    paragraphStyle={styleDraft.paragraphStyle}
+                    styleName={styleDraft.styleName}
+                    styles={presetStyles}
+                    colors={previewColors}
+                    idPrefix="page-struct-text-preview"
+                    className="flex-1"
                   />
-                ) : (
-                  <div className="rounded-none border bg-muted/50 p-3 flex items-center justify-center h-130">
-                    <span className="text-sm text-muted-foreground">단 수를 설정하세요</span>
-                  </div>
-                )}
-                <div className="text-xs text-muted-foreground">
-                  <div className="flex justify-between px-6 gap-4">
-                    <span>편집 가능 <span className="font-mono">{editableWidth.toFixed(1)}</span>mm</span>
-                    <span>단 너비 <span className="font-mono">{columnWidths.slice(0, columnCount).reduce((sum, w) => sum + w, 0).toFixed(1)}</span>mm</span>
-                    <span>간격 <span className="font-mono">{columnCount > 1 ? (form.gap * (columnCount - 1)).toFixed(1) : '0'}</span>mm</span>
-                  </div>
-                  <div className="px-6 font-medium">
-                    <span className={isOverflow ? 'text-destructive' : ''}>
-                      총 사용 <span className="font-mono">{totalUsedWidth.toFixed(1)}</span>mm
-                    </span>
-                    {isOverflow && (
-                      <span className="text-destructive">초과 {(remainingWidth * -1).toFixed(1)}mm</span>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  <Label className="text-sm font-medium">미리보기</Label>
+                  <div className="rounded-none border bg-muted/50 p-3 flex items-center justify-center overflow-auto h-130">
+                    {previewPageData ? (
+                      <LayoutProvider>
+                        <PageStructPagePreview data={previewPageData} />
+                      </LayoutProvider>
+                    ) : (
+                      <span className="text-sm text-muted-foreground">단 수를 설정하세요</span>
                     )}
-                    {!isOverflow && remainingWidth > 0 && (
-                      <span>남은 여백 <span className="font-mono">{remainingWidth.toFixed(1)}</span>mm</span>
-                    )}
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    <div className="flex justify-between px-6 gap-4">
+                      <span>편집 가능 <span className="font-mono">{editableWidth.toFixed(1)}</span>mm</span>
+                      <span>단 너비 <span className="font-mono">{columnWidths.slice(0, columnCount).reduce((sum, w) => sum + w, 0).toFixed(1)}</span>mm</span>
+                      <span>간격 <span className="font-mono">{columnCount > 1 ? (form.gap * (columnCount - 1)).toFixed(1) : '0'}</span>mm</span>
+                    </div>
+                    <div className="px-6 font-medium">
+                      <span className={isOverflow ? 'text-destructive' : ''}>
+                        총 사용 <span className="font-mono">{totalUsedWidth.toFixed(1)}</span>mm
+                      </span>
+                      {isOverflow && (
+                        <span className="text-destructive">초과 {(remainingWidth * -1).toFixed(1)}mm</span>
+                      )}
+                      {!isOverflow && remainingWidth > 0 && (
+                        <span>남은 여백 <span className="font-mono">{remainingWidth.toFixed(1)}</span>mm</span>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
             </form>
           )}
           <DialogFooter>
@@ -816,3 +834,69 @@ export function PageStructDialog({
     </>
   );
 }
+
+const PAGE_PREVIEW_WIDTH = 400;
+const PAGE_PREVIEW_HEIGHT = 500;
+const PAGE_PREVIEW_PADDING = 16;
+const MM_TO_PX = 3.7795275591;
+
+type PageStructPagePreviewProps = {
+  /** 미리보기할 문서 데이터. */
+  data: DocumentData;
+};
+
+/**
+ * 지면구조 다이얼로그의 지면 전체 미리보기.
+ *
+ * `LayoutEditor`(줌바·툴바 포함) 대신 `LayoutProvider` + `LayoutDocument`를 직접
+ * 렌더링해 문서규격설정 다이얼로그와 동일한 경량 지면 미리보기를 제공한다.
+ * 여백·단 가이드(`visibleGuide`)를 표시하고, 리소스 초기화 전에는 해당 영역에서만
+ * "불러오는 중..."을 표시해 다이얼로그 전체를 차단하지 않는다.
+ *
+ * @param props - {@link PageStructPagePreviewProps}
+ * @returns 미리보기 React 요소
+ * @throws 이 컴포넌트는 렌더링 중 예외를 던지지 않는다.
+ */
+const PageStructPagePreview = ({ data }: PageStructPagePreviewProps): React.ReactElement => {
+  const { ready } = useLayoutContext();
+  const page = data.pages?.[0];
+  const pageWidth = page?.width ?? data.width ?? 210;
+  const pageHeight = page?.height ?? data.height ?? 297;
+
+  const scale = React.useMemo(() => {
+    const maxW = PAGE_PREVIEW_WIDTH - PAGE_PREVIEW_PADDING * 2;
+    const maxH = PAGE_PREVIEW_HEIGHT - PAGE_PREVIEW_PADDING * 2;
+    const totalW = Math.max(1, pageWidth);
+    const totalH = Math.max(1, pageHeight);
+    return Math.max(0.05, Math.min(maxW / (totalW * MM_TO_PX), maxH / (totalH * MM_TO_PX)));
+  }, [pageWidth, pageHeight]);
+
+  const singlePageData = React.useMemo(() => ({ ...data, spreadPages: 1 }), [data]);
+
+  if (!ready) {
+    return <span className="text-sm text-muted-foreground">불러오는 중...</span>;
+  }
+
+  return (
+    <div
+      style={{
+        boxShadow: '0 0 1px #000000, 4px 4px 24px #00000040',
+        width: `${pageWidth * scale}mm`,
+        height: `${pageHeight * scale}mm`,
+        overflow: 'hidden',
+        flexShrink: 0,
+      }}
+    >
+      <div
+        style={{
+          width: `${pageWidth}mm`,
+          height: `${pageHeight}mm`,
+          transform: `scale(${scale})`,
+          transformOrigin: 'top left',
+        }}
+      >
+        <LayoutDocument data={singlePageData} visibleGuide bleedGuideVisible />
+      </div>
+    </div>
+  );
+};
