@@ -72,7 +72,7 @@ function IconCombo<T extends string>({
       <PopoverPrimitive.Trigger
         data-slot="icon-combo-trigger"
         className={cn(
-          "inline-flex size-6 items-center justify-center border border-input bg-background hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50",
+          "inline-flex size-6 items-center justify-center rounded-sm border border-input bg-popover shadow-2xs transition-colors hover:border-foreground/35 hover:bg-accent hover:text-accent-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-background/70",
           className,
         )}
         disabled={disabled}
@@ -89,7 +89,7 @@ function IconCombo<T extends string>({
         <PopoverPrimitive.Positioner className="z-100001" sideOffset={4} align="start">
           <PopoverPrimitive.Popup
             data-slot="icon-combo-popup"
-            className="border bg-popover p-1 shadow-md data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2"
+            className="rounded-lg border border-border bg-popover p-1.5 shadow-xl data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2"
           >
             <div
               className="grid gap-1"
@@ -99,8 +99,8 @@ function IconCombo<T extends string>({
                 <button
                   type="button"
                   className={cn(
-                    "flex items-center justify-center px-1.5 py-1 text-xs hover:bg-accent hover:text-accent-foreground transition-colors",
-                    value === null && "bg-accent text-accent-foreground",
+                    "flex items-center justify-center rounded-sm px-1.5 py-1 text-xs hover:bg-accent hover:text-accent-foreground transition-colors",
+                    value === null && "bg-ribbon-active text-foreground",
                   )}
                   onClick={() => handleChange(null)}
                 >
@@ -114,8 +114,8 @@ function IconCombo<T extends string>({
                     key={option.value}
                     type="button"
                     className={cn(
-                      "flex items-center justify-center px-1.5 py-1 text-xs hover:bg-accent hover:text-accent-foreground transition-colors",
-                      isSelected && "bg-accent text-accent-foreground",
+                      "flex items-center justify-center rounded-sm px-1.5 py-1 text-xs hover:bg-accent hover:text-accent-foreground transition-colors",
+                      isSelected && "bg-ribbon-active text-foreground",
                     )}
                     onClick={() => handleChange(option.value)}
                   >

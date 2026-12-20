@@ -185,8 +185,8 @@ function UnitInput({
       className={cn(
         showStepButtons ? '' : 'h-6',
         showStepButtons2 ? '' : 'h-6',
-        'shadow-none hover:bg-muted overflow-hidden transition-colors',
-        'data-[disabled=true]:bg-input/25 data-[disabled=true]:cursor-not-allowed data-[disabled=true]:**:pointer-events-none',
+        'overflow-hidden transition-colors',
+        'data-[disabled=true]:bg-muted/60 data-[disabled=true]:cursor-not-allowed data-[disabled=true]:**:pointer-events-none',
         variant === 'compact' && [
           'h-5 text-[11px]',
           '**:data-[slot=input-group-addon]:py-0 **:data-[slot=input-group-addon]:px-1 **:data-[slot=input-group-addon]:text-[10px]',
@@ -250,7 +250,7 @@ function UnitInput({
           <InputGroupButton
             type="button"
             variant="ghost"
-            className="h-auto w-full flex-1 rounded-none border-0 p-0 text-[9px] leading-none text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-0"
+            className="h-auto w-full flex-1 rounded-none rounded-tr-[3px] border-0 p-0 text-[9px] leading-none text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-0"
             onClick={handleIncrement}
             disabled={disabled || isNull || (max !== undefined && value >= max)}
             aria-label="증가"
@@ -260,7 +260,7 @@ function UnitInput({
           <InputGroupButton
             type="button"
             variant="ghost"
-            className="h-auto w-full flex-1 rounded-none border-0 p-0 text-[9px] leading-none text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-0"
+            className="h-auto w-full flex-1 rounded-none rounded-br-[3px] border-0 border-t border-input/40 p-0 text-[9px] leading-none text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-0"
             onClick={handleDecrement}
             disabled={disabled || isNull || (min !== undefined && value <= min)}
             aria-label="감소"
