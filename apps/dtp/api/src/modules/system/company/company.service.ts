@@ -4,6 +4,7 @@ import { createLogger, ErrorCode, HttpError } from "@publix/core";
 import { FILE_TYPES } from "@publix/dtp-storage";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import { storage } from "@/lib/storage";
+import { formatCompany as formatBaseCompany, formatCompanyLimit } from "@/modules/admin/company/company.service";
 import {
   DEFAULT_LIMIT,
   type CompanyLimitResponse,
@@ -18,23 +19,8 @@ const logger = createLogger("SystemCompanyService");
 export type SystemCompanyResponse = CompanyResponse & { limit: CompanyLimitResponse | null };
 
 const formatCompany = (company: Company, limit: CompanyLimit | null): SystemCompanyResponse => ({
-  uid: company.uid,
-  name: company.name,
-  createdAt: company.createdAt.toISOString(),
-  updatedAt: company.updatedAt.toISOString(),
-  limit: limit === null
-    ? null
-    : {
-        uid: limit.uid,
-        companyUid: limit.companyUid,
-        maxTitles: limit.maxTitles,
-        maxUsers: limit.maxUsers,
-        storageBytes: limit.storageBytes,
-        maxConcurrentOutputs: limit.maxConcurrentOutputs,
-        mcpLimit: limit.mcpLimit,
-        createdAt: limit.createdAt.toISOString(),
-        updatedAt: limit.updatedAt.toISOString(),
-      },
+  ...formatBaseCompany(company),
+  limit: limit === null ? null : formatCompanyLimit(limit),
 });
 
 export class SystemCompanyService {

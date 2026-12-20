@@ -490,3 +490,11 @@ pnpm --filter @publix/pdf-renderer exec vitest run src/book-pdf/generate-book-pd
 
 - `layout-element/src/engine/cross-page-geometry.ts`: `pageSpreadRowOf` · `positionalRowOf`에 `Number.isFinite` 가드를 추가해 `NaN` 입력 시 기본값(`spread=1`, `pageNumber=1`, `index=0`)으로 정규화.
 - **검증:** `layout-element` `build` SUCCESS(스탬프 `cbdbe31113bf…`, 355 파일) · `verify:engine-dom-free` PASS · `spread-slot.test.ts` 포함 북/슬롯 집중 5파일 **39/39** GREEN.
+
+### 13.9 5차 병렬 검증 보정 (2026-12-20)
+
+- `layout-element/src/engine/cross-page-geometry.ts`: `normalizeSpread`(`Number.isFinite`) 헬퍼 추출로 `pageSpreadRowOf` · `positionalRowOf` · `buildRowTable` 통일, `effectiveNumbers[pageIndex]!` 제거.
+- `layout-element/src/engine/spread-slot.test.ts`: `NaN` · `Infinity` 정규화 단언 추가 및 `buildMasterEditViewData` 비-null 단언(`!`) 제거.
+- `layout-element/src/components/layout/document.element.ts` · `engine/spread-facing.ts` · `layout-editor/src/components/page/page-focus.ts` · `pdf-renderer/src/book-pdf/spread-row-plan.ts`: `Number.isFinite` / `Math.floor` 일관화.
+- `document.element.ts` `get pageStart()` JSDoc `@deprecated` 갱신, `ENGINE.md` `+ lead` → `+ (spread − 1)` 교정, `packages/dto/src/agent/layout-op.schema.ts` `pageStart` `.describe("Deprecated: ...")` 추가.
+- **검증:** `layout-element` `tsc --noEmit` · `verify:engine-dom-free` · `build`(스탬프 `d6ba3995d8e4…`, 356 파일) · `spread-slot.test.ts` **14/14**, `layout-editor` `page-focus.test.ts` **15/15**, `pdf-renderer` `src/book-pdf/` **31/31**.

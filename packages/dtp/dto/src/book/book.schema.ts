@@ -101,6 +101,7 @@ export const EnqueueBookPdfSchema = z.object({
 /** Schema for listing books. */
 export const BookListQuerySchema = z.object({
   editionUid: z.string().uuid().optional(),
+  documentUid: z.string().uuid().optional(),
 });
 
 /** Schema for book-document route params. */

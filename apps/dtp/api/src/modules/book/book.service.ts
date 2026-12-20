@@ -185,7 +185,13 @@ export class BookService {
     }
     if (editionIds.length === 0) return { items: [], total: 0 };
     const books = await prisma.book.findMany({
-      where: { companyUid, editionUid: { in: editionIds } },
+      where: {
+        companyUid,
+        editionUid: { in: editionIds },
+        ...(query.documentUid !== undefined && {
+          documents: { some: { documentUid: query.documentUid } },
+        }),
+      },
       orderBy: { createdAt: "asc" },
       include: { _count: { select: { documents: true } } },
     });
@@ -819,6 +825,10 @@ export class BookService {
             "Edition status changed concurrently",
             ErrorCode.EDITION_STATUS_CONFLICT,
           );
+        }
+        const documentCount = await tx.bookDocument.count({ where: { bookUid: book.uid } });
+        if (documentCount === 0) {
+          throw new HttpError(422, "Cannot export an empty book", ErrorCode.VALIDATION_ERROR);
         }
         return tx.outputJob.create({
           data: {

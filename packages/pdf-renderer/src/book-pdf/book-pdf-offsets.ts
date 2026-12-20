@@ -140,7 +140,13 @@ export const buildBookPdfOffsetTable = (
         doc,
         result.effectivePageNumbers,
       );
-      if (shouldFlushCarryBeforeDocument(cursor, firstEffective)) {
+      const flushEffective =
+        firstEffective !== undefined
+          ? firstEffective
+          : result.trailingBlankPages === 1 && cursor.expectedNextNumber !== null
+            ? cursor.expectedNextNumber
+            : undefined;
+      if (shouldFlushCarryBeforeDocument(cursor, flushEffective)) {
         resetOpenSpreadRow(cursor);
       }
 

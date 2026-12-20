@@ -56,9 +56,11 @@ export const bigintJsonMiddleware = (): RequestHandler => {
     };
 
     req.on("data", (chunk: Buffer | string) => {
+      if (finished) return;
       const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       receivedBytes += buffer.length;
       if (receivedBytes > MAX_JSON_BODY_BYTES) {
+        chunks.length = 0;
         finish(() => {
           req.resume();
           next(new HttpError(413, "JSON body is too large", ErrorCode.VALIDATION_ERROR));

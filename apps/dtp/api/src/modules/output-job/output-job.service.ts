@@ -90,8 +90,7 @@ export class OutputJobService {
     uid: string,
   ): Promise<OutputJobResponse> => {
     const job = await this.loadJobOwned(companyUid, uid);
-    const edition = await loadEditionOwned(companyUid, job.editionUid);
-    await assertEditionAction(user, edition.uid, "VIEW");
+    await assertEditionAction(user, job.editionUid, "VIEW");
     return formatOutputJob(job);
   };
 

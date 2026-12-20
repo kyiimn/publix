@@ -246,7 +246,13 @@ export const generateBookPdf = async (
 
       if (mode === 'spreads') {
         const spread = Math.max(1, Math.floor(doc.spreadPages ?? 1));
-        if (shouldFlushCarryBeforeDocument(cursor, firstEffective) && carry !== null) {
+        const flushEffective =
+          firstEffective !== undefined
+            ? firstEffective
+            : hasTrailingBlank && cursor.expectedNextNumber !== null
+              ? cursor.expectedNextNumber
+              : undefined;
+        if (shouldFlushCarryBeforeDocument(cursor, flushEffective) && carry !== null) {
           emittedRecordCount++;
           yield carry;
           carry = null;

@@ -44,6 +44,12 @@ export type BookHostAdapter = {
   pickDocumentsToAdd?: () => Promise<BookDocumentEntry[] | null>;
   /** 북 통합 PDF 내보내기 트리거 */
   exportBookPdf?: (book: BookData) => Promise<{ jobUid?: string } | void>;
+  /** (선택) 비동기 출력 작업 상태 조회 — 완료/실패/진행률 폴링용 */
+  getOutputJob?: (jobUid: string) => Promise<{
+    status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
+    progress?: number;
+    errorMessage?: string | null;
+  } | undefined>;
   /** 현재 열린 문서의 편집 잠금 TTL 연장(heartbeat) */
   heartbeatDocumentLock?: (documentId: string) => Promise<void>;
   /** (선택) 발행단위 인쇄·제본 사양 — 책등 폭 표시·중철 4배수 프리플라이트 입력 */

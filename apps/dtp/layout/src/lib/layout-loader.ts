@@ -9,7 +9,7 @@ import {
 import { EditorResourceRegistry } from '@publix/layout-editor';
 import type { CompanyUnitConfig } from '@publix/layout-editor';
 import type { ResourceBundleResponse } from '@publix/dtp-dto';
-import { arrayBufferToBase64, createLogger, fetchApi, fetchBlob } from '@publix/core';
+import { arrayBufferToBase64, createLogger, fetchApi, fetchBlob, getApiOrigin } from '@publix/core';
 
 const logger = createLogger('LayoutLoader');
 
@@ -57,7 +57,7 @@ const fetchFontBase64 = async (uid: string): Promise<string> => {
 const fetchFonts = async (): Promise<Font[]> => {
   const titleUid = activeTitleUid;
   const bundle = await fetchBundle(titleUid);
-  const origin = import.meta.env.VITE_API_ORIGIN || '';
+  const origin = getApiOrigin();
   const settled = await Promise.allSettled(
     bundle.fonts.map(async (font): Promise<Font> => ({
       family: font.name,

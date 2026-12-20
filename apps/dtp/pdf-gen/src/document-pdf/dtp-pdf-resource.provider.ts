@@ -46,10 +46,15 @@ export class DtpPdfResourceProvider implements PdfResourceProvider {
     return colorSet;
   };
 
-  resolveWorkImage = async (imageUrl: string): Promise<string | null> => {
+  private _loadVersionOwned = async (
+    imageUrl: string,
+    options?: { warnMissing?: boolean },
+  ): Promise<{ origStorageUid: string; proxyStorageUid: string } | null> => {
     const parsed = parseAssetImageUrl(imageUrl);
     if (parsed === null) {
-      logger.debug("Unrecognized image URL, skipping", { imageUrl });
+      if (options?.warnMissing) {
+        logger.debug("Unrecognized image URL, skipping", { imageUrl });
+      }
       return null;
     }
     const version = await prisma.assetVersion.findUnique({
@@ -57,9 +62,17 @@ export class DtpPdfResourceProvider implements PdfResourceProvider {
       include: { asset: { select: { companyUid: true } } },
     });
     if (!version || version.asset.companyUid !== this._companyUid) {
-      logger.warn("Asset version not found for company", { imageUrl });
+      if (options?.warnMissing) {
+        logger.warn("Asset version not found for company", { imageUrl });
+      }
       return null;
     }
+    return version;
+  };
+
+  resolveWorkImage = async (imageUrl: string): Promise<string | null> => {
+    const version = await this._loadVersionOwned(imageUrl, { warnMissing: true });
+    if (version === null) return null;
     try {
       const buffer = await storage.read(version.proxyStorageUid);
       return buffer.toString("base64");
@@ -70,15 +83,8 @@ export class DtpPdfResourceProvider implements PdfResourceProvider {
   };
 
   resolveOriginalImage = async (imageUrl: string): Promise<RealImageInfo | null> => {
-    const parsed = parseAssetImageUrl(imageUrl);
-    if (parsed === null) return null;
-    const version = await prisma.assetVersion.findUnique({
-      where: { assetUid_versionNo: { assetUid: parsed.assetUid, versionNo: parsed.placedVersionNo } },
-      include: { asset: { select: { companyUid: true } } },
-    });
-    if (!version || version.asset.companyUid !== this._companyUid) {
-      return null;
-    }
+    const version = await this._loadVersionOwned(imageUrl);
+    if (version === null) return null;
     const absolutePath = storage.getPath(version.origStorageUid);
     try {
       await access(absolutePath);

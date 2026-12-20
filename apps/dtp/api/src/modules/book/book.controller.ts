@@ -19,6 +19,12 @@ import { extractActor } from "@/modules/log/log-context";
 import { BookService } from "./book.service";
 import { BookBatchConflictError } from "./book.types";
 
+const parseOrThrow = <T>(schema: { safeParse: (input: unknown) => { success: true; data: T } | { success: false; error: unknown } }, input: unknown): T => {
+  const result = schema.safeParse(input);
+  if (!result.success) throw result.error;
+  return result.data;
+};
+
 export class BookController {
   constructor(private readonly _service: BookService) {}
 
@@ -38,7 +44,7 @@ export class BookController {
   list = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const user = requireUser(req);
-      const query = BookListQuerySchema.parse(req.query);
+      const query = parseOrThrow(BookListQuerySchema, req.query);
       const result = await this._service.list(user.companyUid, user, query);
       res.status(200).json({ ok: true, data: result });
     } catch (error) {
@@ -49,7 +55,7 @@ export class BookController {
   getByUid = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const user = requireUser(req);
-      const { uid } = uidParamSchema.parse(req.params);
+      const { uid } = parseOrThrow(uidParamSchema, req.params);
       res.status(200).json({ ok: true, data: await this._service.getByUid(user.companyUid, user, uid) });
     } catch (error) {
       next(error);
@@ -59,7 +65,7 @@ export class BookController {
   create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const user = requireUser(req);
-      const dto = CreateBookSchema.parse(req.body);
+      const dto = parseOrThrow(CreateBookSchema, req.body);
       const book = await this._service.create(user.companyUid, user, dto);
       const actor = extractActor(user, req);
       actor.requestId = req.requestId;
@@ -79,8 +85,8 @@ export class BookController {
   update = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const user = requireUser(req);
-      const { uid } = uidParamSchema.parse(req.params);
-      const dto = UpdateBookSchema.parse(req.body);
+      const { uid } = parseOrThrow(uidParamSchema, req.params);
+      const dto = parseOrThrow(UpdateBookSchema, req.body);
       const book = await this._service.update(user.companyUid, user, uid, dto);
       const actor = extractActor(user, req);
       actor.requestId = req.requestId;
@@ -100,7 +106,7 @@ export class BookController {
   delete = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const user = requireUser(req);
-      const { uid } = uidParamSchema.parse(req.params);
+      const { uid } = parseOrThrow(uidParamSchema, req.params);
       await this._service.delete(user.companyUid, user, uid);
       const actor = extractActor(user, req);
       actor.requestId = req.requestId;
@@ -119,8 +125,8 @@ export class BookController {
   addDocument = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const user = requireUser(req);
-      const { uid } = uidParamSchema.parse(req.params);
-      const dto = AddBookDocumentSchema.parse(req.body);
+      const { uid } = parseOrThrow(uidParamSchema, req.params);
+      const dto = parseOrThrow(AddBookDocumentSchema, req.body);
       const item = await this._service.addDocument(user.companyUid, user, uid, dto);
       const actor = extractActor(user, req);
       actor.requestId = req.requestId;
@@ -140,8 +146,8 @@ export class BookController {
   reorder = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const user = requireUser(req);
-      const { uid } = uidParamSchema.parse(req.params);
-      const dto = ReorderBookDocumentsSchema.parse(req.body);
+      const { uid } = parseOrThrow(uidParamSchema, req.params);
+      const dto = parseOrThrow(ReorderBookDocumentsSchema, req.body);
       const book = await this._service.reorder(user.companyUid, user, uid, dto);
       const actor = extractActor(user, req);
       actor.requestId = req.requestId;
@@ -161,8 +167,8 @@ export class BookController {
   updateDocument = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const user = requireUser(req);
-      const { uid, docUid } = BookDocumentParamSchema.parse(req.params);
-      const dto = UpdateBookDocumentSchema.parse(req.body);
+      const { uid, docUid } = parseOrThrow(BookDocumentParamSchema, req.params);
+      const dto = parseOrThrow(UpdateBookDocumentSchema, req.body);
       const item = await this._service.updateDocument(user.companyUid, user, uid, docUid, dto);
       const actor = extractActor(user, req);
       actor.requestId = req.requestId;
@@ -182,7 +188,7 @@ export class BookController {
   deleteDocument = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const user = requireUser(req);
-      const { uid, docUid } = BookDocumentParamSchema.parse(req.params);
+      const { uid, docUid } = parseOrThrow(BookDocumentParamSchema, req.params);
       await this._service.deleteDocument(user.companyUid, user, uid, docUid);
       const actor = extractActor(user, req);
       actor.requestId = req.requestId;
@@ -202,8 +208,8 @@ export class BookController {
   batchUpdate = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const user = requireUser(req);
-      const { uid } = uidParamSchema.parse(req.params);
-      const dto = BatchUpdateBookDocumentsSchema.parse(req.body);
+      const { uid } = parseOrThrow(uidParamSchema, req.params);
+      const dto = parseOrThrow(BatchUpdateBookDocumentsSchema, req.body);
       const result = await this._service.batchUpdate(user.companyUid, user, uid, dto);
       const actor = extractActor(user, req);
       actor.requestId = req.requestId;
@@ -223,8 +229,8 @@ export class BookController {
   exportPdf = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const user = requireUser(req);
-      const { uid } = uidParamSchema.parse(req.params);
-      const dto = EnqueueBookPdfSchema.parse(req.body ?? {});
+      const { uid } = parseOrThrow(uidParamSchema, req.params);
+      const dto = parseOrThrow(EnqueueBookPdfSchema, req.body ?? {});
       const result = await this._service.exportPdf(user.companyUid, user, uid, dto);
       const actor = extractActor(user, req);
       actor.requestId = req.requestId;

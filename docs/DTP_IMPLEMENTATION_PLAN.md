@@ -2855,6 +2855,39 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
   - `PATCH /admin/company/limits`의 `/admin` vs `/system` 권한 정책, `output-job-worker` 후보 회사 20개 상한, `DOCUMENT` 작업 페이지 수 산출 시 `generateDocumentPdf` 시그니처 확장 등은 현 계약 범위 내 유지.
   - `git commit`은 사용자 명시 요청 전까지 수행하지 않음.
 
+### #14 [검증·보안·중복·정합→해결] Phase C·D·펼침면 3차 병렬 검증 및 수정 (2026-12-20)
+
+> 병렬 검증 에이전트 3개(Phase C · Phase D · 펼침면/엔진우선주의)로 재검증 후 발견 사항을 모두 수정했다. 허위/껍데기 구현·CTS 무회귀 위반·`pageStart` 무단 판독·`lead` 공식 중복·`layout-editor` 직접 API 호출·`pdf-renderer` DB/스토리지 의존은 **0건**.
+
+- **Phase C (`apps/dtp/api` · `apps/dtp/pdf-gen`):**
+  - `middlewares/bigint-json.middleware.ts`: 413 거절 후에도 청크를 적재하던 문제 수정(`if (finished) return;` + `chunks.length = 0`).
+  - `daemon/output-job-worker.ts`: 잘못된 `options.printMarks`를 `BookContentInvalidError`(`CONTENT_INVALID`)로 분류, `isCompleted` 플래그 및 `COMPLETED` 갱신 직후 `clearInterval(heartbeatTimer)`로 완료 직후 경합 경고 방지.
+  - `modules/document/document.service.ts`: `exportPdf()`에서 `resolveExportAction()` 전에 `resolveEditionRoles()` 검사(`403 ROLE_DENIED`)를 선행해 `ARCHIVED` 상태 오라클 차단.
+  - `modules/system/company/company.service.ts`: `formatCompany`·`formatCompanyLimit` 중복 제거 → `@/modules/admin/company/company.service` 재사용.
+  - `lib/edition-guard.ts`: `resolveEditionRoles`·`resolveTitleRoles`의 인라인 select → `ASSIGNMENT_SELECT` 재사용.
+  - `modules/output-job/output-job.service.ts`: `getByUid()`의 중복 `loadEditionOwned()` 호출 제거.
+  - `document-pdf/dtp-pdf-resource.provider.ts`: `resolveWorkImage`·`resolveOriginalImage` 공통 조회를 `_loadVersionOwned` 헬퍼로 추출.
+- **Phase D (`packages/dtp/dto` · `apps/dtp/api` · `apps/dtp/layout` · `packages/layout-editor` · `packages/pdf-renderer`):**
+  - `BookListQuerySchema`·`BookService.list()`·`editor.$documentUid.tsx`: `documentUid` 필터 추가로 에디터 진입 시 북 탐색 N+1 제거(1회 요청).
+  - `BookHostAdapter.getOutputJob?`·`ApiBookAdapter`·`BookPane`: 202 `exportBookPdf` 작업의 진행률/완료/실패/취소 폴링(언마운트 정리 포함) 연결.
+  - `BookService.exportPdf()`: 문서 0개 빈 북 `OutputJob` 등록 차단(`422 VALIDATION_ERROR`).
+  - `BookController`: `.parse()` → `parseOrThrow`(`.safeParse()`) 일원화.
+  - `generate-book-pdf.ts`·`book-pdf-offsets.ts`: 0페이지 문서 + `trailingBlankPages === 1`일 때 `cursor.expectedNextNumber`로 `shouldFlushCarryBeforeDocument`를 판정해 불필요한 `carry` flush 방지.
+  - `book-preflight.ts`·`book-pane.tsx`: `resolveBookSpineWidthMm` 공용 헬퍼 추출로 책등 폭 래퍼 소중복 제거.
+  - `apps/dtp/layout/src/lib/layout-loader.ts`: `import.meta.env.VITE_API_ORIGIN` 직접 접근 → `@publix/core` `getApiOrigin()` 사용.
+  - 테스트 보강: `book-preflight.test.ts`(0페이지 북 + `printSpec` 미방출), `api-book-adapter.test.ts`(`saveBook` 부분 실패 스냅샷 복구, `adapter.getOutputJob` 매핑, `edition` 기반 `printSpec` 로딩).
+- **펼침면 단일 소스 & 엔진 (`packages/layout-element` · `packages/layout-editor` · `packages/pdf-renderer` · `packages/dto`):**
+  - `cross-page-geometry.ts`: `normalizeSpread`(`Number.isFinite`) 헬퍼로 `pageSpreadRowOf`·`positionalRowOf`·`buildRowTable` 통일 및 `effectiveNumbers[pageIndex]!` 제거.
+  - `spread-slot.test.ts`: `NaN`/`Infinity` 정규화 단언 추가 및 `buildMasterEditViewData` 비-null 단언(`!`) 제거.
+  - `document.element.ts`·`spread-facing.ts`·`page-focus.ts`·`spread-row-plan.ts`: `Number.isFinite`/`Math.floor` 일관화.
+  - `document.element.ts` `get pageStart()` JSDoc `@deprecated` 갱신, `ENGINE.md` `+ lead` → `+ (spread − 1)` 교정, `layout-op.schema.ts` `pageStart` `.describe("Deprecated: ...")` 추가.
+- **검증 결과:**
+  - `packages/layout-element`: `tsc --noEmit` · `verify:engine-dom-free` · `build`(dist stamp `d6ba3995d8e4…`, 356 파일) · `spread-slot.test.ts` **14/14**.
+  - 타입체크 GREEN: `@publix/dto`, `@publix/dtp-dto`, `layout-editor`, `@publix/pdf-renderer`, `@publix/dtp-api`, `@publix/dtp-pdf-gen`, `@publix/dtp-layout`, `@publix/cts-api`, `@publix/cts-layout`.
+  - 테스트 GREEN: `layout-editor`(`book-preflight`·`page-focus` **22/22**), `pdf-renderer`(`src/book-pdf/` **31/31**), `dtp-layout`(`api-book-adapter` **4/4**), `dtp-api`(`bigint-json.middleware` **5/5**), `cts-pdf-gen` **9/9**.
+  - 미검증(샌드박스 제약): 로컬 PostgreSQL TCP 접속 차단으로 `dtp-api`/`dtp-pdf-gen` DB 통합 테스트는 미실행.
+  - 알려진 설계 제약: `layout-editor.tsx` `bookListSeedsCacheRef`는 세션 내 방문 문서의 `finalNamedListStates`만 캐시하므로, 선행 문서 미방문 직접 오픈 시 화면상 명명 목록이 1부터 시작할 수 있음(전체 선행 문서 레이아웃 즉시 연산 비용으로 현행 유지).
+
 # Phase E — 관리 UI & 통합 검증
 
 ## WU-E01: `@publix/dtp-system` 관리 콘솔 (필수 — 부트스트랩 진입점)

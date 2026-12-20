@@ -470,6 +470,10 @@ export class DocumentService {
   ): Promise<OutputJobCreatedResponse> => {
     const doc = await this.loadDocumentOwned(companyUid, uid);
     const edition = await loadEditionOwned(companyUid, doc.editionUid);
+    const roles = await resolveEditionRoles(user, edition);
+    if (roles.size === 0) {
+      throw new HttpError(403, "Role denied for edition action", ErrorCode.ROLE_DENIED);
+    }
     const action = resolveExportAction(edition.status as EditionStatus);
     await assertEditionAction(user, doc.editionUid, action);
     if (dto.outputPresetUid !== undefined) {

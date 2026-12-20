@@ -190,7 +190,7 @@ export const buildPageStripRows = (
   spreadPages: number,
   slotMode: PageFocusSlotMode = 'page-number',
 ): Array<Array<PageStripCell>> => {
-  const spread = Math.max(1, Math.floor(spreadPages));
+  const spread = Number.isFinite(spreadPages) ? Math.max(1, Math.floor(spreadPages)) : 1;
   const grid = new Map<number, Array<PageStripCell>>();
   for (let index = 0; index < pages.length; index++) {
     const page = pages[index];
@@ -330,7 +330,7 @@ export const collectCrossPageInvolvedPageIds = (
   const result = new Set<string>();
   if (pages.length === 0) return result;
 
-  const spread = Math.max(1, Math.floor(spreadPages));
+  const spread = Number.isFinite(spreadPages) ? Math.max(1, Math.floor(spreadPages)) : 1;
   const effective = resolvePageEffectiveNumbers(
     pages.map((page) => ({ id: page.id, ...(page.pageNumber !== undefined && { pageNumber: page.pageNumber }) })),
   );
@@ -404,7 +404,7 @@ export const collectCrossPageSpanGroupForPage = (
   const validPages = pages.filter((p): p is { id: string; pageNumber?: number; children?: FrameData[] } => Boolean(p.id));
   if (validPages.length === 0) return [focusedPageId];
 
-  const spread = Math.max(1, Math.floor(spreadPages));
+  const spread = Number.isFinite(spreadPages) ? Math.max(1, Math.floor(spreadPages)) : 1;
   const effective = resolvePageEffectiveNumbers(
     validPages.map((page) => ({ id: page.id, ...(page.pageNumber !== undefined && { pageNumber: page.pageNumber }) })),
   );

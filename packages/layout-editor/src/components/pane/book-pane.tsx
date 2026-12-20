@@ -1,6 +1,5 @@
 import * as React from 'react';
 import { Button } from '@publix/ui';
-import { calcSpineWidthMm } from '@publix/dto';
 import {
   processBookDocuments,
   resolveBookNumbering,
@@ -11,7 +10,11 @@ import { useBookContext } from '../../contexts';
 import { useBookDocumentPageCounts } from '../../hooks/use-book-document-page-counts';
 import { buildBookNumberingDocs } from '../../hooks/use-book-runtime-context';
 import { loadBookDocsMap, saveBookChangedDocs } from '../../lib/book-io';
-import { runBookPreflight, type BookPreflightReport } from '../../lib/preflight';
+import {
+  resolveBookSpineWidthMm,
+  runBookPreflight,
+  type BookPreflightReport,
+} from '../../lib/preflight';
 import {
   BookDocumentNumberingDialog,
   BookNumberingDialog,
@@ -20,6 +23,7 @@ import {
 import type { PanelSlotProps } from '../panel/panel-registry';
 
 const MAX_VISIBLE_PREFLIGHT_ISSUES = 20;
+const EXPORT_POLL_INTERVAL_MS = 2000;
 
 export type BookPaneProps = PanelSlotProps;
 
@@ -38,6 +42,50 @@ export const BookPane: React.FC<BookPaneProps> = () => {
   const [statusMessage, setStatusMessage] = React.useState<string | null>(null);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
+  const [exportJobUid, setExportJobUid] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (exportJobUid === null || adapter?.getOutputJob === undefined) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const poll = async (): Promise<void> => {
+      try {
+        const job = await adapter.getOutputJob?.(exportJobUid);
+        if (cancelled || job === undefined) return;
+        if (job.status === 'COMPLETED') {
+          setStatusMessage('PDF 출력 완료');
+          setExportJobUid(null);
+          return;
+        }
+        if (job.status === 'FAILED') {
+          setErrorMessage(job.errorMessage ?? 'PDF 출력에 실패했습니다.');
+          setExportJobUid(null);
+          return;
+        }
+        if (job.status === 'CANCELLED') {
+          setStatusMessage('PDF 출력 작업이 취소되었습니다.');
+          setExportJobUid(null);
+          return;
+        }
+        const progressLabel = job.progress !== undefined ? ` (${job.progress}%)` : '';
+        setStatusMessage(`PDF 출력 진행 중${progressLabel}`);
+      } catch (err) {
+        if (!cancelled) {
+          setErrorMessage(err instanceof Error ? err.message : '출력 상태 조회에 실패했습니다.');
+          setExportJobUid(null);
+          return;
+        }
+      }
+      if (!cancelled) {
+        timer = setTimeout(() => void poll(), EXPORT_POLL_INTERVAL_MS);
+      }
+    };
+    timer = setTimeout(() => void poll(), EXPORT_POLL_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [exportJobUid, adapter]);
 
   const [localRefreshRevision, setLocalRefreshRevision] = React.useState(0);
   const activeDocumentId = ctx?.activeDocumentId ?? null;
@@ -61,18 +109,10 @@ export const BookPane: React.FC<BookPaneProps> = () => {
   }, [book, activeDocumentId, ctx, pageCounts]);
 
   const printSpec = adapter?.printSpec ?? null;
-  const spineWidthMm = React.useMemo(() => {
-    if (printSpec === null || printSpec.paperThicknessMm === null || numbering === null) {
-      return null;
-    }
-    if (numbering.totalPdfPages <= 0) return null;
-    return calcSpineWidthMm({
-      totalPdfPages: numbering.totalPdfPages,
-      paperThicknessMm: printSpec.paperThicknessMm,
-      bindingType: printSpec.bindingType ?? 'PERFECT',
-      ...(printSpec.boardThicknessMm !== null && { boardThicknessMm: printSpec.boardThicknessMm }),
-    });
-  }, [printSpec, numbering]);
+  const spineWidthMm = React.useMemo(
+    () => resolveBookSpineWidthMm(printSpec, numbering?.totalPdfPages ?? 0),
+    [printSpec, numbering],
+  );
 
   if (ctx === null || adapter === null || book === null || saveBook === undefined) {
     return (
@@ -190,6 +230,9 @@ export const BookPane: React.FC<BookPaneProps> = () => {
       const result = await adapter.exportBookPdf?.(book);
       if (result !== undefined && result.jobUid !== undefined) {
         setStatusMessage(`PDF 출력 작업 등록됨 (${result.jobUid})`);
+        if (adapter.getOutputJob !== undefined) {
+          setExportJobUid(result.jobUid);
+        }
       } else {
         setStatusMessage('PDF 출력 작업을 등록했습니다');
       }

@@ -98,6 +98,24 @@ const SEVERITY_RANK: Record<PreflightIssue['severity'], number> = {
  * @returns 문서별 리포트와 집계된 북 프리플라이트 리포트
  * @throws 없음 — 문서 로드 오류는 `null`로 간주한다
  */
+/**
+ * 인쇄 사양과 총 페이지 수로부터 권장 책등 폭(mm)을 계산한다.
+ * `@publix/dto`의 `calcSpineWidthMm`을 재사용하는 단일 래퍼.
+ */
+export const resolveBookSpineWidthMm = (
+  printSpec: BookPreflightPrintSpec | null | undefined,
+  totalPdfPages: number,
+): number | null => {
+  if (printSpec === null || printSpec === undefined) return null;
+  if (printSpec.paperThicknessMm === null || totalPdfPages <= 0) return null;
+  return calcSpineWidthMm({
+    totalPdfPages,
+    paperThicknessMm: printSpec.paperThicknessMm,
+    bindingType: printSpec.bindingType ?? 'PERFECT',
+    ...(printSpec.boardThicknessMm !== null && { boardThicknessMm: printSpec.boardThicknessMm }),
+  });
+};
+
 export const runBookPreflight = async (
   book: BookData,
   loadDocument: (documentId: string) => Promise<DocumentData | null>,
@@ -247,13 +265,8 @@ export const runBookPreflight = async (
 
   const totalPdfPages = numbering.totalPdfPages;
   if (printSpec !== undefined && totalPdfPages > 0) {
-    if (printSpec.paperThicknessMm !== null) {
-      const spineWidthMm = calcSpineWidthMm({
-        totalPdfPages,
-        paperThicknessMm: printSpec.paperThicknessMm,
-        bindingType: printSpec.bindingType ?? 'PERFECT',
-        ...(printSpec.boardThicknessMm !== null && { boardThicknessMm: printSpec.boardThicknessMm }),
-      });
+    const spineWidthMm = resolveBookSpineWidthMm(printSpec, totalPdfPages);
+    if (spineWidthMm !== null) {
       bookIssues.push(
         makeBookIssue({
           id: 'book-spine-width',

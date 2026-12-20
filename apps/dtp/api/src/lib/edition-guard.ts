@@ -60,7 +60,7 @@ export const resolveEditionRoles = async (
         { OR: [{ editionUid: edition.uid }, { titleUid: edition.titleUid }] },
       ],
     },
-    select: { userUid: true, deptUid: true, titleUid: true, editionUid: true, role: true, effect: true },
+    select: ASSIGNMENT_SELECT,
   });
   return evaluateEffectiveRoles(rows.map(toAssignmentLike), {
     userUid: user.uid,
@@ -122,7 +122,7 @@ export const resolveTitleRoles = async (
       companyUid: user.companyUid,
       AND: [{ OR: buildSubjectOr(user) }, { titleUid }],
     },
-    select: { userUid: true, deptUid: true, titleUid: true, editionUid: true, role: true, effect: true },
+    select: ASSIGNMENT_SELECT,
   });
   return evaluateEffectiveRoles(rows.map(toAssignmentLike), {
     userUid: user.uid,

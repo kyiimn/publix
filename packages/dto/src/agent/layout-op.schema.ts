@@ -309,7 +309,10 @@ export const PageSetPropsOpSchema = z.object({
   paddingBottom: z.number().nonnegative().optional(),
   paddingLeft: z.number().nonnegative().optional(),
   pageNumber: z.number().int().positive().optional(),
-  pageStart: z.enum(["left", "right"]).optional(),
+  pageStart: z
+    .enum(["left", "right"])
+    .optional()
+    .describe("Deprecated: ignored for spread slot layout; use pageNumber parity."),
   spreadPages: z.number().int().positive().optional(),
 });
 

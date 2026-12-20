@@ -294,7 +294,9 @@ export const createBlankSpreadRecord = (params: {
   spread?: number;
 }): ExtractedSpreadRecord => {
   const minSpreadWidth =
-    params.spread !== undefined ? Math.max(1, Math.floor(params.spread)) * params.docWidth : 0;
+    params.spread !== undefined && Number.isFinite(params.spread)
+      ? Math.max(1, Math.floor(params.spread)) * params.docWidth
+      : 0;
   return normalizeSpreadRecordBleed({
     kind: 'spread',
     widthMm: Math.max(minSpreadWidth, params.originXMm + params.docWidth),

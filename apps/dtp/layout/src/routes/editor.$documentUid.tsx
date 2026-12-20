@@ -111,10 +111,10 @@ const EditorPage = (): React.ReactElement => {
         setDocumentData(content.data as DocumentData);
         try {
           const books = await fetchApi<BookListResponse>(
-            `/books?editionUid=${encodeURIComponent(meta.editionUid)}`,
+            `/books?editionUid=${encodeURIComponent(meta.editionUid)}&documentUid=${encodeURIComponent(documentUid)}`,
           );
-          for (const summary of books?.items ?? []) {
-            if (cancelled()) break;
+          const summary = books?.items?.[0];
+          if (summary !== undefined && !cancelled()) {
             const adapter = await createApiBookAdapter({
               bookUid: summary.uid,
               activeDocumentId: documentUid,
@@ -131,7 +131,6 @@ const EditorPage = (): React.ReactElement => {
             });
             if (!cancelled() && adapter.book?.documents.some((doc) => doc.id === documentUid)) {
               setBookAdapter(adapter);
-              break;
             }
           }
         } catch (bookErr) {

@@ -302,6 +302,15 @@ export const createApiBookAdapter = async (
       if (created === undefined) throw new Error('Empty export response');
       return { jobUid: created.jobUid };
     },
+    getOutputJob: async (jobUid: string) => {
+      const job = await getOutputJob(jobUid);
+      if (job === undefined) return undefined;
+      return {
+        status: job.status,
+        progress: job.progress,
+        errorMessage: job.errorMessage,
+      };
+    },
     heartbeatDocumentLock: async (documentId: string): Promise<void> => {
       await fetchApi<{ lockExpiresAt: string }>(
         `/documents/${encodeURIComponent(documentId)}/lock/heartbeat`,

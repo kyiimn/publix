@@ -152,4 +152,70 @@ describe('createApiBookAdapter', () => {
       adapter.saveBook({ ...adapter.book!, name: '새 북' }),
     ).rejects.toMatchObject({ status: 409, code: 'EDITION_IMMUTABLE' });
   });
+
+  it('refreshes snapshot after partial saveBook failure and maps adapter.getOutputJob', async () => {
+    let getCount = 0;
+    const updatedDetail = { ...detail, version: 2, documents: [detail.documents[1]!] };
+    mocks.fetchApi.mockImplementation(async (endpoint: string, options?: RequestInit) => {
+      const method = options?.method ?? 'GET';
+      if (endpoint === '/books/b1' && method === 'GET') {
+        getCount += 1;
+        return getCount === 1 ? detail : updatedDetail;
+      }
+      if (endpoint === '/books/b1/documents/d1' && method === 'DELETE') {
+        return undefined;
+      }
+      if (endpoint === '/books/b1' && method === 'PATCH') {
+        throw new ApiError(409, 'version conflict', {}, 'VERSION_CONFLICT');
+      }
+      return undefined;
+    });
+
+    const adapter = await createApiBookAdapter({ bookUid: 'b1', activeDocumentId: 'd1' });
+    await expect(
+      adapter.saveBook({
+        ...adapter.book!,
+        documents: adapter.book!.documents.filter((d) => d.id !== 'd1'),
+        name: 'Updated',
+      }),
+    ).rejects.toMatchObject({ status: 409, code: 'VERSION_CONFLICT' });
+    expect(getCount).toBe(3);
+    expect(adapter.book?.documents.map((d) => d.id)).toEqual(['d2']);
+
+    mocks.bigintFetch.mockResolvedValueOnce({
+      uid: 'job-2',
+      status: 'RUNNING',
+      progress: 50,
+      errorMessage: null,
+      bytes: 0n,
+    });
+    const job = await adapter.getOutputJob?.('job-2');
+    expect(job).toEqual({ status: 'RUNNING', progress: 50, errorMessage: null });
+  });
+
+  it('loads printSpec from edition response when provided', async () => {
+    mocks.fetchApi.mockImplementation(async (endpoint: string) => {
+      if (endpoint === '/books/b1') return detail;
+      return undefined;
+    });
+    const adapter = await createApiBookAdapter({
+      bookUid: 'b1',
+      edition: {
+        uid: 'e1',
+        companyUid: 'c1',
+        titleUid: 't1',
+        name: 'Ed 1',
+        status: 'DRAFT',
+        publicationType: 'BOOK',
+        bindingType: 'SADDLE_STITCH',
+        paperThicknessMm: 0.12,
+        boardThicknessMm: null,
+      } as unknown as Parameters<typeof createApiBookAdapter>[0]['edition'],
+    });
+    expect(adapter.printSpec).toEqual({
+      bindingType: 'SADDLE_STITCH',
+      paperThicknessMm: 0.12,
+      boardThicknessMm: null,
+    });
+  });
 });

@@ -281,5 +281,17 @@ describe('runBookPreflight', () => {
     const noSpec = await runBookPreflight(book, async (id) => docs.get(id) ?? null);
     expect(noSpec.issues.some((i) => i.ruleId === 'book-spine-width')).toBe(false);
     expect(noSpec.issues.some((i) => i.ruleId === 'book-saddle-stitch-count')).toBe(false);
+
+    // 0페이지 북은 printSpec이 있어도 책등·중철 규칙을 방출하지 않는다
+    const emptyDoc = makeDoc('d0', { pages: [] });
+    const emptyBook = makeBook([{ id: 'd0', title: 'Empty', sourceRef: 'd0' }]);
+    const emptyReport = await runBookPreflight(
+      emptyBook,
+      async () => emptyDoc,
+      undefined,
+      { bindingType: 'SADDLE_STITCH', paperThicknessMm: 0.1, boardThicknessMm: 2 },
+    );
+    expect(emptyReport.issues.some((i) => i.ruleId === 'book-spine-width')).toBe(false);
+    expect(emptyReport.issues.some((i) => i.ruleId === 'book-saddle-stitch-count')).toBe(false);
   });
 });

@@ -126,7 +126,7 @@ const extractOutputOptions = (options: unknown): ParsedOutputOptions => {
   const rawMarks = record["printMarks"];
   if (rawMarks !== null && rawMarks !== undefined) {
     if (typeof rawMarks !== "object" || Array.isArray(rawMarks)) {
-      throw new Error("Output options contain invalid printMarks");
+      throw new BookContentInvalidError("Output options contain invalid printMarks");
     }
     const values = rawMarks as Record<string, unknown>;
     if (
@@ -134,7 +134,7 @@ const extractOutputOptions = (options: unknown): ParsedOutputOptions => {
       (values["bleedMarks"] !== undefined && typeof values["bleedMarks"] !== "boolean") ||
       Object.keys(values).some((key) => key !== "cropMarks" && key !== "bleedMarks")
     ) {
-      throw new Error("Output options contain invalid printMarks");
+      throw new BookContentInvalidError("Output options contain invalid printMarks");
     }
     result.printMarks = {
       ...(values["cropMarks"] !== undefined && { cropMarks: values["cropMarks"] as boolean }),
@@ -162,14 +162,16 @@ export const runClaimedJob = async (
 ): Promise<void> => {
   const heartbeatIntervalMs = options.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS;
   let ownershipLost = false;
+  let isCompleted = false;
   const heartbeatTimer = setInterval(() => {
+    if (isCompleted) return;
     void prisma.outputJob
       .updateMany({
         where: { uid: job.uid, status: "RUNNING", workerId: options.workerId },
         data: { heartbeatAt: new Date() },
       })
       .then((res) => {
-        if (res.count === 0 && !ownershipLost) {
+        if (res.count === 0 && !ownershipLost && !isCompleted) {
           ownershipLost = true;
           logger.warn("OutputJob ownership lost during heartbeat", {
             jobUid: job.uid,
@@ -243,6 +245,8 @@ export const runClaimedJob = async (
       });
       return;
     }
+    isCompleted = true;
+    clearInterval(heartbeatTimer);
     logger.log("OutputJob completed", { jobUid: job.uid, totalPdfPages });
   };
 
