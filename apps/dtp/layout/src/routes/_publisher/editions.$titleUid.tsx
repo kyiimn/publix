@@ -1,14 +1,36 @@
 import * as React from 'react';
-import { createFileRoute, Link, redirect } from '@tanstack/react-router';
+import { createFileRoute, Link, redirect, useNavigate } from '@tanstack/react-router';
 import { fetchApi, getErrorMessage } from '@publix/core';
 import type { DocumentListResponse, EditionListResponse } from '@publix/dtp-dto';
+import { DataTable } from '@publix/ui';
+import {
+  createPublisherDocumentColumns,
+  type PublisherDocumentRow,
+} from '@/components/document';
 
+/**
+ * Renders the documents for one title (`/editions/$titleUid`).
+ *
+ * Loads the title's editions, then each edition's documents, and flattens the
+ * join into a single `DataTable` with an "편집기 열기" row action. The notice
+ * stays visible when the API caps a list at 100 rows.
+ *
+ * @returns The publisher edition/document list page element.
+ * @throws This component does not throw; fetch errors are rendered inline.
+ *
+ * @example
+ * ```tsx
+ * <Route component={EditionListPage} />
+ * ```
+ */
 const EditionListPage = (): React.ReactElement => {
   const { titleUid } = Route.useParams();
+  const navigate = useNavigate();
   const [editions, setEditions] = React.useState<EditionListResponse['items']>([]);
-  const [documentsByEdition, setDocumentsByEdition] = React.useState<Record<string, DocumentListResponse['items']>>({});
+  const [documentsByEdition, setDocumentsByEdition] = React.useState<
+    Record<string, DocumentListResponse['items']>
+  >({});
   const [truncatedNotice, setTruncatedNotice] = React.useState<string | null>(null);
-  const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
@@ -40,8 +62,6 @@ const EditionListPage = (): React.ReactElement => {
         }
       } catch (err) {
         if (!cancelled) setError(getErrorMessage(err));
-      } finally {
-        if (!cancelled) setLoading(false);
       }
     };
     void load();
@@ -50,43 +70,61 @@ const EditionListPage = (): React.ReactElement => {
     };
   }, [titleUid]);
 
+  const rows = React.useMemo<PublisherDocumentRow[]>(() => {
+    const flattened: PublisherDocumentRow[] = [];
+    for (const edition of editions) {
+      for (const document of documentsByEdition[edition.uid] ?? []) {
+        flattened.push({
+          document,
+          editionName: edition.name,
+          editionStatus: edition.status,
+        });
+      }
+    }
+    return flattened;
+  }, [editions, documentsByEdition]);
+
+  const handleOpenEditor = React.useCallback(
+    (document: PublisherDocumentRow['document']): void => {
+      void navigate({
+        to: '/editor/$documentUid',
+        params: { documentUid: document.uid },
+      });
+    },
+    [navigate],
+  );
+
+  const columns = React.useMemo(
+    () => createPublisherDocumentColumns({ onOpenEditor: handleOpenEditor }),
+    [handleOpenEditor],
+  );
+
   return (
-    <div className="mx-auto max-w-4xl space-y-4 p-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">발행 단위</h1>
-        <Link to="/" className="text-sm underline-offset-2 hover:underline">← 출판물 목록</Link>
+    <div className="flex min-h-0 flex-1 flex-col space-y-4 overflow-hidden">
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="text-2xl font-bold">발행 단위</h1>
+        <Link to="/" className="text-sm text-muted-foreground underline-offset-2 hover:underline">
+          ← 출판물 목록
+        </Link>
       </div>
-      {error !== null && <div role="alert" className="text-sm text-destructive">{error}</div>}
-      {truncatedNotice !== null && (
-        <div role="status" className="text-xs text-muted-foreground">{truncatedNotice}</div>
+      {error !== null && (
+        <div
+          role="alert"
+          className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
+          {error}
+        </div>
       )}
-      <div className="space-y-3">
-        {editions.map((edition) => (
-          <section key={edition.uid} className="rounded border p-3">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="text-sm font-medium">{edition.name}</span>
-              <span className="text-xs text-muted-foreground">{edition.status}</span>
-            </div>
-            <ul className="space-y-1">
-              {(documentsByEdition[edition.uid] ?? []).map((doc) => (
-                <li key={doc.uid}>
-                  <Link
-                    to="/editor/$documentUid"
-                    params={{ documentUid: doc.uid }}
-                    className="text-sm underline-offset-2 hover:underline"
-                  >
-                    {doc.title}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
-        {loading && <div className="text-sm text-muted-foreground">불러오는 중...</div>}
-        {!loading && editions.length === 0 && (
-          <div className="text-sm text-muted-foreground">발행 단위가 없습니다.</div>
-        )}
-      </div>
+      {truncatedNotice !== null && (
+        <div role="status" className="text-xs text-muted-foreground">
+          {truncatedNotice}
+        </div>
+      )}
+      <DataTable
+        columns={columns}
+        data={rows}
+        onRowDoubleClick={(row) => handleOpenEditor(row.document)}
+      />
     </div>
   );
 };

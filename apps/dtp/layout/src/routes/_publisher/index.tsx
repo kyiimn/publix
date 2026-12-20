@@ -1,60 +1,223 @@
 import * as React from 'react';
-import { createFileRoute, Link, redirect } from '@tanstack/react-router';
-import { fetchApi, getErrorMessage } from '@publix/core';
+import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
+import { z } from 'zod';
+import { ApiError, buildQueryString, fetchApi } from '@publix/core';
 import type { TitleResponse } from '@publix/dtp-dto';
+import {
+  Button,
+  DataTable,
+  Input,
+  useDebouncedSearch,
+  useSaveRouteSearch,
+  type OnChangeFn,
+  type SortingState,
+} from '@publix/ui';
+import { Plus } from 'lucide-react';
+import {
+  TitleDialog,
+  createPublisherColumns,
+  toTitlePayload,
+  type TitleFormData,
+} from '@/components/title';
+import { resolveSubmitError } from '@/lib/resolve-submit-error';
+import type { TitleListResponse } from '@/lib/list-responses';
 
+const publisherTitleSearchSchema = z.object({
+  search: z.string().default('').catch(''),
+  page: z.coerce.number().int().min(1).default(1).catch(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20).catch(20),
+});
+
+/**
+ * Renders the publisher home title list (`/`).
+ *
+ * Mirrors the admin title page idiom: a page header, inline error banner,
+ * server-side paginated `DataTable`, debounced title search, and a create
+ * dialog. `mine=true` keeps the API-side assignment filter (admins see all).
+ *
+ * @returns The publisher title list page element.
+ * @throws This component does not throw; fetch errors are rendered inline.
+ *
+ * @example
+ * ```tsx
+ * <Route component={TitleListPage} />
+ * ```
+ */
 const TitleListPage = (): React.ReactElement => {
-  const [titles, setTitles] = React.useState<TitleResponse[]>([]);
-  const [loading, setLoading] = React.useState(true);
+  useSaveRouteSearch();
+  const { search, page, limit } = Route.useSearch();
+  const navigate = useNavigate();
+
+  const [data, setData] = React.useState<TitleListResponse>({
+    items: [],
+    total: 0,
+    page: 1,
+    limit: 20,
+  });
   const [error, setError] = React.useState<string | null>(null);
+  const [sorting, setSorting] = React.useState<SortingState>([]);
+  const [dialogOpen, setDialogOpen] = React.useState(false);
+
+  const { inputValue, setInputValue } = useDebouncedSearch({
+    value: search,
+    onDebouncedChange: (debouncedValue) => {
+      void navigate({
+        to: '/',
+        search: { search: debouncedValue, page: 1, limit },
+      });
+    },
+  });
+
+  const refreshData = React.useCallback(async (): Promise<void> => {
+    try {
+      setError(null);
+      const qs = buildQueryString({
+        mine: true,
+        page,
+        limit,
+        search: search || undefined,
+      });
+      const result = await fetchApi<TitleListResponse>(`/titles${qs}`);
+      if (result) setData(result);
+    } catch (err) {
+      const message =
+        err instanceof ApiError
+          ? `출판물 목록을 불러올 수 없습니다. (HTTP ${err.status})`
+          : '출판물 목록을 불러올 수 없습니다.';
+      setError(message);
+    }
+  }, [page, limit, search]);
 
   React.useEffect(() => {
-    let cancelled = false;
-    const load = async (): Promise<void> => {
+    void refreshData();
+  }, [refreshData]);
+
+  const handleOpenEditions = React.useCallback(
+    (title: TitleResponse): void => {
+      void navigate({
+        to: '/editions/$titleUid',
+        params: { titleUid: title.uid },
+      });
+    },
+    [navigate],
+  );
+
+  const columns = React.useMemo(
+    () => createPublisherColumns({ onOpenEditions: handleOpenEditions }),
+    [handleOpenEditions],
+  );
+
+  const pageCount = Math.ceil(data.total / limit);
+
+  const handlePageIndexChange = React.useCallback(
+    (updater: number | ((old: number) => number)): void => {
+      const next = typeof updater === 'function' ? updater(page - 1) : updater;
+      void navigate({
+        to: '/',
+        search: { search, page: next + 1, limit },
+      });
+    },
+    [page, search, limit, navigate],
+  );
+
+  const handlePageSizeChange: OnChangeFn<number> = React.useCallback(
+    (updater) => {
+      const next = typeof updater === 'function' ? updater(limit) : updater;
+      void navigate({
+        to: '/',
+        search: { search, page: 1, limit: next },
+      });
+    },
+    [search, limit, navigate],
+  );
+
+  const handleLoadData = React.useCallback(async (uid: string): Promise<TitleResponse> => {
+    const result = await fetchApi<TitleResponse>(`/titles/${encodeURIComponent(uid)}`);
+    if (!result) throw new Error('출판물을 불러올 수 없습니다.');
+    return result;
+  }, []);
+
+  const handleSubmit = React.useCallback(
+    async (formData: TitleFormData, isEdit: boolean, titleUid?: string): Promise<void> => {
       try {
-        const data = await fetchApi<{ items: TitleResponse[]; total: number }>('/titles?mine=true');
-        if (!cancelled) setTitles(data?.items ?? []);
+        const payload = toTitlePayload(formData);
+        if (isEdit && titleUid) {
+          await fetchApi<TitleResponse>(`/titles/${encodeURIComponent(titleUid)}`, {
+            method: 'PATCH',
+            body: JSON.stringify(payload),
+          });
+        } else {
+          await fetchApi<TitleResponse>('/titles', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          });
+        }
       } catch (err) {
-        if (!cancelled) setError(getErrorMessage(err));
-      } finally {
-        if (!cancelled) setLoading(false);
+        throw new Error(
+          resolveSubmitError(err, `출판물 ${isEdit ? '수정' : '생성'}에 실패했습니다.`),
+        );
       }
-    };
-    void load();
-    return () => {
-      cancelled = true;
-    };
+    },
+    [],
+  );
+
+  const handleDelete = React.useCallback(async (titleUid: string): Promise<void> => {
+    await fetchApi(`/titles/${encodeURIComponent(titleUid)}`, { method: 'DELETE' });
   }, []);
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4 p-6">
-      <h1 className="text-xl font-semibold">출판물 목록</h1>
-      {error !== null && <div role="alert" className="text-sm text-destructive">{error}</div>}
-      <ul className="divide-y rounded border">
-        {titles.map((title) => (
-          <li key={title.uid} className="flex items-center justify-between px-3 py-2">
-            <Link
-              to="/editions/$titleUid"
-              params={{ titleUid: title.uid }}
-              className="text-sm font-medium underline-offset-2 hover:underline"
-            >
-              {title.name}
-            </Link>
-            <span className="text-xs text-muted-foreground">{title.publicationType}</span>
-          </li>
-        ))}
-        {loading && (
-          <li className="px-3 py-6 text-center text-sm text-muted-foreground">불러오는 중...</li>
+    <div className="flex min-h-0 flex-1 flex-col space-y-4 overflow-hidden">
+      <h1 className="text-2xl font-bold">출판물 목록</h1>
+      {error !== null && (
+        <div
+          role="alert"
+          className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
+          {error}
+        </div>
+      )}
+      <DataTable
+        columns={columns}
+        data={data.items}
+        serverSide
+        total={data.total}
+        pageCount={pageCount}
+        sorting={sorting}
+        onSortingChange={setSorting}
+        pageIndex={page - 1}
+        onPageIndexChange={handlePageIndexChange}
+        pageSize={limit}
+        onPageSizeChange={handlePageSizeChange}
+        onRowDoubleClick={handleOpenEditions}
+        toolbar={() => (
+          <div className="flex items-center gap-2">
+            <Input
+              placeholder="출판물명으로 검색..."
+              value={inputValue}
+              onChange={(event) => setInputValue(event.target.value)}
+              className="max-w-52"
+            />
+            <Button className="ml-auto" onClick={() => setDialogOpen(true)}>
+              <Plus />
+              출판물 추가
+            </Button>
+          </div>
         )}
-        {!loading && titles.length === 0 && (
-          <li className="px-3 py-6 text-center text-sm text-muted-foreground">출판물이 없습니다.</li>
-        )}
-      </ul>
+      />
+      <TitleDialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        onSaved={refreshData}
+        onLoadData={handleLoadData}
+        onSubmit={handleSubmit}
+        onDelete={handleDelete}
+      />
     </div>
   );
 };
 
 export const Route = createFileRoute('/_publisher/')({
+  validateSearch: publisherTitleSearchSchema,
   beforeLoad: ({ context }) => {
     if (context.auth.isLoading) return;
     if (!context.auth.isAuthenticated) throw redirect({ to: '/login' });
