@@ -91,7 +91,7 @@ const EditionListPage = (): React.ReactElement => {
   );
 };
 
-export const Route = createFileRoute('/editions/$titleUid')({
+export const Route = createFileRoute('/_publisher/editions/$titleUid')({
   beforeLoad: ({ context }) => {
     if (context.auth.isLoading) return;
     if (!context.auth.isAuthenticated) throw redirect({ to: '/login' });

@@ -1,0 +1,240 @@
+import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import * as React from 'react';
+import { z } from 'zod';
+import {
+  ColorOverrideDialog,
+  FontPolicyDialog,
+  TitleDialog,
+  createColumns,
+  toTitlePayload,
+  type TitleFormData,
+} from '@/components/title';
+import type { TitleResponse } from '@publix/dtp-dto';
+import { fetchApi, ApiError, buildQueryString } from '@publix/core';
+import {
+  DataTable,
+  type OnChangeFn,
+  type SortingState,
+  Input,
+  useDebouncedSearch,
+  Button,
+  useSaveRouteSearch,
+} from '@publix/ui';
+import { Plus } from 'lucide-react';
+import { resolveSubmitError } from '@/lib/resolve-submit-error';
+import type { TitleListResponse } from '@/lib/list-responses';
+
+const titleSearchSchema = z.object({
+  search: z.string().default('').catch(''),
+  page: z.coerce.number().int().min(1).default(1).catch(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20).catch(20),
+});
+
+export const Route = createFileRoute('/admin/title/')({
+  validateSearch: titleSearchSchema,
+  component: TitlePage,
+});
+
+/**
+ * Renders the publication title management page (`/titles`).
+ *
+ * @returns The title management page element.
+ * @throws This component does not throw; fetch errors are rendered inline.
+ *
+ * @example
+ * ```tsx
+ * <Route component={TitlePage} />
+ * ```
+ */
+function TitlePage(): React.ReactElement {
+  useSaveRouteSearch();
+  const { search, page, limit } = Route.useSearch();
+  const navigate = useNavigate();
+
+  const [data, setData] = React.useState<TitleListResponse>({
+    items: [],
+    total: 0,
+    page: 1,
+    limit: 20,
+  });
+  const [error, setError] = React.useState<string | null>(null);
+  const [sorting, setSorting] = React.useState<SortingState>([]);
+  const [dialogOpen, setDialogOpen] = React.useState(false);
+  const [editTitle, setEditTitle] = React.useState<TitleResponse | undefined>(undefined);
+  const [policyTitle, setPolicyTitle] = React.useState<TitleResponse | undefined>(undefined);
+  const [colorTitle, setColorTitle] = React.useState<TitleResponse | undefined>(undefined);
+
+  const { inputValue, setInputValue } = useDebouncedSearch({
+    value: search,
+    onDebouncedChange: (debouncedValue) => {
+      void navigate({
+        to: '/admin/title',
+        search: { search: debouncedValue, page: 1, limit },
+      });
+    },
+  });
+
+  const refreshData = React.useCallback(async (): Promise<void> => {
+    try {
+      setError(null);
+      const qs = buildQueryString({
+        page,
+        limit,
+        search: search || undefined,
+      });
+      const result = await fetchApi<TitleListResponse>(`/titles${qs}`);
+      if (result) setData(result);
+    } catch (err) {
+      const message =
+        err instanceof ApiError
+          ? `출판물 목록을 불러올 수 없습니다. (HTTP ${err.status})`
+          : '출판물 목록을 불러올 수 없습니다.';
+      setError(message);
+    }
+  }, [page, limit, search]);
+
+  React.useEffect(() => {
+    void refreshData();
+  }, [refreshData]);
+
+  const columns = React.useMemo(
+    () =>
+      createColumns({
+        onFontPolicy: (title) => setPolicyTitle(title),
+        onColorOverride: (title) => setColorTitle(title),
+      }),
+    [],
+  );
+
+  const pageCount = Math.ceil(data.total / limit);
+
+  const handlePageIndexChange = React.useCallback(
+    (updater: number | ((old: number) => number)): void => {
+      const next = typeof updater === 'function' ? updater(page - 1) : updater;
+      void navigate({
+        to: '/admin/title',
+        search: { search, page: next + 1, limit },
+      });
+    },
+    [page, search, limit, navigate],
+  );
+
+  const handlePageSizeChange: OnChangeFn<number> = React.useCallback(
+    (updater) => {
+      const next = typeof updater === 'function' ? updater(limit) : updater;
+      void navigate({
+        to: '/admin/title',
+        search: { search, page: 1, limit: next },
+      });
+    },
+    [search, limit, navigate],
+  );
+
+  const handleLoadData = React.useCallback(async (uid: string): Promise<TitleResponse> => {
+    const result = await fetchApi<TitleResponse>(`/titles/${encodeURIComponent(uid)}`);
+    if (!result) throw new Error('출판물을 불러올 수 없습니다.');
+    return result;
+  }, []);
+
+  const handleSubmit = React.useCallback(
+    async (formData: TitleFormData, isEdit: boolean, titleUid?: string): Promise<void> => {
+      try {
+        const payload = toTitlePayload(formData);
+        if (isEdit && titleUid) {
+          await fetchApi<TitleResponse>(`/titles/${encodeURIComponent(titleUid)}`, {
+            method: 'PATCH',
+            body: JSON.stringify(payload),
+          });
+        } else {
+          await fetchApi<TitleResponse>('/titles', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          });
+        }
+      } catch (err) {
+        throw new Error(
+          resolveSubmitError(err, `출판물 ${isEdit ? '수정' : '생성'}에 실패했습니다.`),
+        );
+      }
+    },
+    [],
+  );
+
+  const handleDelete = React.useCallback(async (titleUid: string): Promise<void> => {
+    await fetchApi(`/titles/${encodeURIComponent(titleUid)}`, { method: 'DELETE' });
+  }, []);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col space-y-4 overflow-hidden">
+      <h1 className="text-2xl font-bold">출판물 관리</h1>
+      {error && (
+        <div
+          role="alert"
+          className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
+          {error}
+        </div>
+      )}
+      <DataTable
+        columns={columns}
+        data={data.items}
+        serverSide
+        total={data.total}
+        pageCount={pageCount}
+        sorting={sorting}
+        onSortingChange={setSorting}
+        pageIndex={page - 1}
+        onPageIndexChange={handlePageIndexChange}
+        pageSize={limit}
+        onPageSizeChange={handlePageSizeChange}
+        onRowDoubleClick={(title) => {
+          setEditTitle(title);
+          setDialogOpen(true);
+        }}
+        toolbar={() => (
+          <div className="flex items-center gap-2">
+            <Input
+              placeholder="출판물명으로 검색..."
+              value={inputValue}
+              onChange={(event) => setInputValue(event.target.value)}
+              className="max-w-52"
+            />
+            <Button
+              className="ml-auto"
+              onClick={() => {
+                setEditTitle(undefined);
+                setDialogOpen(true);
+              }}
+            >
+              <Plus />
+              출판물 추가
+            </Button>
+          </div>
+        )}
+      />
+      <TitleDialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        onSaved={refreshData}
+        title={editTitle}
+        onLoadData={handleLoadData}
+        onSubmit={handleSubmit}
+        onDelete={handleDelete}
+      />
+      <FontPolicyDialog
+        open={policyTitle !== undefined}
+        onOpenChange={(open) => {
+          if (!open) setPolicyTitle(undefined);
+        }}
+        title={policyTitle}
+      />
+      <ColorOverrideDialog
+        open={colorTitle !== undefined}
+        onOpenChange={(open) => {
+          if (!open) setColorTitle(undefined);
+        }}
+        title={colorTitle}
+      />
+    </div>
+  );
+}

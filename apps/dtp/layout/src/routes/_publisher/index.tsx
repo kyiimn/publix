@@ -2,10 +2,8 @@ import * as React from 'react';
 import { createFileRoute, Link, redirect } from '@tanstack/react-router';
 import { fetchApi, getErrorMessage } from '@publix/core';
 import type { TitleResponse } from '@publix/dtp-dto';
-import { useAuth } from '@/stores/auth-store';
 
 const TitleListPage = (): React.ReactElement => {
-  const auth = useAuth();
   const [titles, setTitles] = React.useState<TitleResponse[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
@@ -30,10 +28,7 @@ const TitleListPage = (): React.ReactElement => {
 
   return (
     <div className="mx-auto max-w-3xl space-y-4 p-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">출판물 목록</h1>
-        <span className="text-sm text-muted-foreground">{auth.user?.name ?? ''}</span>
-      </div>
+      <h1 className="text-xl font-semibold">출판물 목록</h1>
       {error !== null && <div role="alert" className="text-sm text-destructive">{error}</div>}
       <ul className="divide-y rounded border">
         {titles.map((title) => (
@@ -59,7 +54,7 @@ const TitleListPage = (): React.ReactElement => {
   );
 };
 
-export const Route = createFileRoute('/')({
+export const Route = createFileRoute('/_publisher/')({
   beforeLoad: ({ context }) => {
     if (context.auth.isLoading) return;
     if (!context.auth.isAuthenticated) throw redirect({ to: '/login' });

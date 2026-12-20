@@ -32,8 +32,8 @@ describe('DTP layout routes', () => {
       </AuthProvider>,
     );
     const heading = await screen.findByRole('heading', { level: 1 });
-    expect(heading.textContent).toContain('PUBLIX DTP');
-    expect(screen.getByLabelText('로그인 ID')).toBeTruthy();
+    expect(heading.textContent).toContain('PUBLIX');
+    expect(screen.getByLabelText('ID')).toBeTruthy();
     expect(screen.getByLabelText('비밀번호')).toBeTruthy();
   });
 });

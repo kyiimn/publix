@@ -26,6 +26,22 @@ const bundleCache = new Map<string, Promise<ResourceBundleResponse>>();
 const cacheKeyFor = (titleUid: string | null): string => titleUid ?? '__company__';
 
 /**
+ * Clears the cached resource bundle so the next `loadFonts`/`loadColors`/
+ * `loadUnitConfig` call refetches `/resources` (used after admin resource edits).
+ *
+ * @returns Nothing.
+ * @throws This function does not throw.
+ *
+ * @example
+ * ```ts
+ * clearResourceBundleCache();
+ * ```
+ */
+export const clearResourceBundleCache = (): void => {
+  bundleCache.clear();
+};
+
+/**
  * 현재 편집 중인 titleUid를 기억해 `/resources?titleUid=` 요청에 사용한다.
  *
  * @param titleUid - 편집기에서 열린 Title UID (없으면 null)

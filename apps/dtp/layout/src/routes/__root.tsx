@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { createRootRouteWithContext, Outlet } from '@tanstack/react-router';
-import { Toaster } from '@publix/ui';
+import { RouteSearchMemoryProvider, Toaster } from '@publix/ui';
 import { useAuth, type AuthContextType } from '@/stores/auth-store';
 
 export type AuthRouterContext = {
@@ -17,10 +17,10 @@ const RootComponent = (): React.ReactElement => {
   const { isLoading } = useAuth();
   if (isLoading) return <LoadingSpinner />;
   return (
-    <>
+    <RouteSearchMemoryProvider>
       <Outlet />
       <Toaster />
-    </>
+    </RouteSearchMemoryProvider>
   );
 };
 
