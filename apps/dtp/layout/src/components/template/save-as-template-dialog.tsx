@@ -1,6 +1,9 @@
 import * as React from 'react';
 import { fetchApi, getErrorMessage } from '@publix/core';
-import type { CreateDocumentTemplateRequest } from '@publix/dtp-dto';
+import type {
+  CreateDocumentTemplateRequest,
+  DocumentTemplateResponse,
+} from '@publix/dtp-dto';
 import {
   Button,
   Dialog,
@@ -75,7 +78,13 @@ type SaveAsTemplateDialogProps = {
   onOpenChange: (open: boolean) => void;
   data: Record<string, unknown> | null;
   titleUid: string;
+  initialName?: string;
+  defaultScope?: SaveAsTemplateScope;
+  closeOnSuccess?: boolean;
+  dialogTitle?: string;
+  dialogDescription?: string;
   onSaved?: () => void;
+  onCreated?: (template: DocumentTemplateResponse) => void;
 };
 
 export const SaveAsTemplateDialog = ({
@@ -83,13 +92,21 @@ export const SaveAsTemplateDialog = ({
   onOpenChange,
   data,
   titleUid,
+  initialName = '',
+  defaultScope = 'company',
+  closeOnSuccess = false,
+  dialogTitle = '템플릿으로 저장',
+  dialogDescription = '현재 문서를 새 문서의 씨앗 템플릿으로 저장합니다. 규격과 스타일이 함께 보존됩니다.',
   onSaved,
+  onCreated,
 }: SaveAsTemplateDialogProps): React.ReactElement => {
   const hasTitleUid = titleUid.trim() !== '';
+  const resolvedDefaultScope: SaveAsTemplateScope =
+    hasTitleUid && defaultScope === 'title' ? 'title' : 'company';
   const [form, setForm] = React.useState<SaveAsTemplateForm>({
-    name: '',
+    name: initialName,
     description: '',
-    scope: 'company',
+    scope: resolvedDefaultScope,
   });
   const [error, setError] = React.useState<string | null>(null);
   const [success, setSuccess] = React.useState<string | null>(null);
@@ -97,11 +114,11 @@ export const SaveAsTemplateDialog = ({
 
   React.useEffect(() => {
     if (!open) return;
-    setForm({ name: '', description: '', scope: 'company' });
+    setForm({ name: initialName, description: '', scope: resolvedDefaultScope });
     setError(null);
     setSuccess(null);
     setSubmitting(false);
-  }, [open]);
+  }, [open, initialName, resolvedDefaultScope]);
 
   const handleSubmit = React.useCallback(
     async (event: React.FormEvent): Promise<void> => {
@@ -119,29 +136,29 @@ export const SaveAsTemplateDialog = ({
       setSubmitting(true);
       try {
         const payload = buildSaveAsTemplatePayload(form, data, titleUid);
-        await fetchApi('/document-templates', {
+        const created = await fetchApi<DocumentTemplateResponse>('/document-templates', {
           method: 'POST',
           body: JSON.stringify(payload),
         });
         setSuccess('템플릿으로 저장되었습니다.');
+        if (created !== undefined) onCreated?.(created);
         onSaved?.();
+        if (closeOnSuccess) onOpenChange(false);
       } catch (err) {
         setError(getErrorMessage(err, '템플릿 저장에 실패했습니다.'));
       } finally {
         setSubmitting(false);
       }
     },
-    [form, data, titleUid, hasTitleUid, onSaved],
+    [form, data, titleUid, hasTitleUid, closeOnSuccess, onSaved, onCreated, onOpenChange],
   );
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
       <DialogContent className="sm:max-w-lg" showCloseButton={false}>
         <DialogHeader>
-          <DialogTitle>템플릿으로 저장</DialogTitle>
-          <DialogDescription>
-            현재 문서를 새 문서의 씨앗 템플릿으로 저장합니다. 규격과 스타일이 함께 보존됩니다.
-          </DialogDescription>
+          <DialogTitle>{dialogTitle}</DialogTitle>
+          <DialogDescription>{dialogDescription}</DialogDescription>
         </DialogHeader>
         {error !== null && (
           <div

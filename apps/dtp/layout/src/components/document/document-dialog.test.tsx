@@ -67,7 +67,7 @@ describe('DocumentDialog template selection', () => {
       />,
     );
 
-    await user.click(screen.getByLabelText('문서 템플릿'));
+    await user.click(screen.getByLabelText(/문서 템플릿/));
     await user.click(await screen.findByText('A4 본문'));
     expect(await screen.findByText('규격: 이 템플릿 (A4 본문)')).toBeTruthy();
     await user.type(screen.getByLabelText(/문서명/), '1장');
@@ -80,5 +80,31 @@ describe('DocumentDialog template selection', () => {
         undefined,
       );
     });
+  });
+
+  it('requires a document template on create instead of falling back to A4', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn(async () => undefined);
+    render(
+      <DocumentDialog
+        open
+        onOpenChange={vi.fn()}
+        onSaved={vi.fn()}
+        editions={[edition]}
+        defaultEditionUid={edition.uid}
+        templates={[]}
+        onLoadData={vi.fn()}
+        onSubmit={onSubmit}
+        onDelete={vi.fn(async () => undefined)}
+      />,
+    );
+
+    expect(screen.queryByText(/빈 문서 \(A4/)).toBeNull();
+    await user.type(screen.getByLabelText(/문서명/), '1장');
+    await user.click(screen.getByRole('button', { name: '저장' }));
+    expect(
+      await screen.findByText('문서 템플릿을 선택하거나 새 용지 규격으로 만드세요.'),
+    ).toBeTruthy();
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 });

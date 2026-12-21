@@ -53,12 +53,20 @@ describe("book DTO schemas", () => {
     ).toBe(true);
   });
 
-  it("requires documentUid or title in AddBookDocumentSchema", () => {
+  it("requires documentUid or title+documentTemplateUid in AddBookDocumentSchema", () => {
     expect(AddBookDocumentSchema.safeParse({}).success).toBe(false);
     expect(AddBookDocumentSchema.safeParse({ documentUid: UUID_A }).success).toBe(true);
-    expect(AddBookDocumentSchema.safeParse({ title: "새 문서" }).success).toBe(true);
+    expect(AddBookDocumentSchema.safeParse({ title: "새 문서" }).success).toBe(false);
     expect(
-      AddBookDocumentSchema.safeParse({ title: "새 문서", numberingOverride: { pageMode: "start-at", startPageNumber: 1 } }).success,
+      AddBookDocumentSchema.safeParse({ title: "새 문서", documentTemplateUid: UUID_B })
+        .success,
+    ).toBe(true);
+    expect(
+      AddBookDocumentSchema.safeParse({
+        title: "새 문서",
+        documentTemplateUid: UUID_B,
+        numberingOverride: { pageMode: "start-at", startPageNumber: 1 },
+      }).success,
     ).toBe(true);
   });
 

@@ -30,6 +30,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@publix/ui';
+import { CreateTemplateFromSpecDialogs } from '@/components/template';
 
 const documentFormSchema = z.object({
   editionUid: z.string().uuid('발행 단위를 선택하세요'),
@@ -38,8 +39,6 @@ const documentFormSchema = z.object({
 });
 
 export type DocumentFormData = z.infer<typeof documentFormSchema>;
-
-const NO_TEMPLATE_VALUE = '__none__';
 
 type DocumentDialogProps = {
   open: boolean;
@@ -95,9 +94,24 @@ export function DocumentDialog({
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
+  const [createdTemplates, setCreatedTemplates] = React.useState<DocumentTemplateResponse[]>([]);
+  const [specOpen, setSpecOpen] = React.useState(false);
+
+  const displayTemplates = React.useMemo(() => {
+    const seen = new Set<string>();
+    const merged: DocumentTemplateResponse[] = [];
+    for (const template of [...templates, ...createdTemplates]) {
+      if (seen.has(template.uid)) continue;
+      seen.add(template.uid);
+      merged.push(template);
+    }
+    return merged;
+  }, [templates, createdTemplates]);
 
   React.useEffect(() => {
     if (!open) return;
+    setCreatedTemplates([]);
+    setSpecOpen(false);
     if (document) {
       setLoading(true);
       void (async () => {
@@ -125,6 +139,12 @@ export function DocumentDialog({
       const parsed = documentFormSchema.safeParse(form);
       if (!parsed.success) {
         setFieldErrors(parsed.error.flatten().fieldErrors as Record<string, string[]>);
+        return;
+      }
+      if (!isEdit && parsed.data.documentTemplateUid.trim() === '') {
+        setFieldErrors({
+          documentTemplateUid: ['문서 템플릿을 선택하거나 새 용지 규격으로 만드세요.'],
+        });
         return;
       }
       setFieldErrors({});
@@ -161,11 +181,12 @@ export function DocumentDialog({
     }
   }, [document, onDelete, onOpenChange, onSaved]);
 
-  const selectedEditionName =
-    editions.find((edition) => edition.uid === form.editionUid)?.name ?? '발행 단위를 선택하세요';
+  const selectedEdition = editions.find((edition) => edition.uid === form.editionUid);
+  const selectedEditionName = selectedEdition?.name ?? '발행 단위를 선택하세요';
   const selectedTemplateName =
-    templates.find((template) => template.uid === form.documentTemplateUid)?.name ??
-    '빈 문서 (A4 기본)';
+    displayTemplates.find((template) => template.uid === form.documentTemplateUid)?.name ??
+    '문서 템플릿을 선택하세요';
+  const specTitleUid = selectedEdition?.titleUid ?? editions[0]?.titleUid ?? '';
 
   return (
     <>
@@ -225,26 +246,33 @@ export function DocumentDialog({
               </div>
               {!isEdit && (
                 <div className="grid gap-2">
-                  <Label htmlFor="document-template">문서 템플릿</Label>
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="document-template">
+                      문서 템플릿 <span className="text-destructive">*</span>
+                    </Label>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setSpecOpen(true)}
+                    >
+                      새 용지 규격으로 만들기
+                    </Button>
+                  </div>
                   <Select
-                    value={
-                      form.documentTemplateUid === ''
-                        ? NO_TEMPLATE_VALUE
-                        : form.documentTemplateUid
-                    }
+                    value={form.documentTemplateUid === '' ? null : form.documentTemplateUid}
                     onValueChange={(value) => {
-                      const next = value === NO_TEMPLATE_VALUE ? '' : (value ?? '');
-                      setForm((prev) => ({ ...prev, documentTemplateUid: next }));
+                      if (value === null) return;
+                      setForm((prev) => ({ ...prev, documentTemplateUid: value }));
                     }}
                   >
                     <SelectTrigger id="document-template" className="w-full">
-                      <SelectValue placeholder="빈 문서 (A4 기본)">
+                      <SelectValue placeholder="문서 템플릿을 선택하세요">
                         {selectedTemplateName}
                       </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value={NO_TEMPLATE_VALUE}>빈 문서 (A4 기본)</SelectItem>
-                      {templates.map((template) => (
+                      {displayTemplates.map((template) => (
                         <SelectItem key={template.uid} value={template.uid}>
                           {template.name}
                         </SelectItem>
@@ -254,6 +282,11 @@ export function DocumentDialog({
                   {form.documentTemplateUid !== '' && (
                     <p className="text-xs text-muted-foreground">
                       규격: 이 템플릿 ({selectedTemplateName})
+                    </p>
+                  )}
+                  {fieldErrors.documentTemplateUid && (
+                    <p className="text-sm text-destructive">
+                      {fieldErrors.documentTemplateUid.join(', ')}
                     </p>
                   )}
                 </div>
@@ -316,6 +349,16 @@ export function DocumentDialog({
           </AlertDialogContent>
         </AlertDialog>
       )}
+      <CreateTemplateFromSpecDialogs
+        specOpen={specOpen}
+        onSpecOpenChange={setSpecOpen}
+        titleUid={specTitleUid}
+        defaultScope="title"
+        onCreated={(template) => {
+          setCreatedTemplates((prev) => [...prev, template]);
+          setForm((prev) => ({ ...prev, documentTemplateUid: template.uid }));
+        }}
+      />
     </>
   );
 }

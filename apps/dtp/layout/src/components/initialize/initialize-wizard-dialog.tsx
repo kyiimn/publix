@@ -48,6 +48,7 @@ import {
   type EditionForm,
 } from '@/components/edition';
 import { formatPublicationType } from '@/components/title';
+import { CreateTemplateFromSpecDialogs } from '@/components/template';
 import type { OutputPresetListResponse, TitleListResponse } from '@/lib/list-responses';
 
 const MANUAL_COMPOSITION_VALUE = '__manual__';
@@ -62,6 +63,7 @@ export type InitializeWizardState = {
   newTitleType: PublicationType;
   edition: EditionForm;
   bookName: string;
+  baseTemplateUid: string;
   items: CompositionItemForm[];
 };
 
@@ -91,6 +93,7 @@ export const createInitialInitializeState = (): InitializeWizardState => ({
   newTitleType: 'BOOK',
   edition: createEmptyEditionForm(),
   bookName: '',
+  baseTemplateUid: '',
   items: [],
 });
 
@@ -194,7 +197,7 @@ type InitializeWizardDialogProps = {
   onOpenChange: (open: boolean) => void;
 };
 
-const STEP_LABELS = ['출판물', '발행 단위', '구성·배정', '검토'] as const;
+const STEP_LABELS = ['출판물', '발행 단위', '용지 규격', '구성·배정', '검토'] as const;
 
 export const InitializeWizardDialog = ({
   open,
@@ -212,6 +215,7 @@ export const InitializeWizardDialog = ({
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const [submitError, setSubmitError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
+  const [specOpen, setSpecOpen] = React.useState(false);
 
   const selectedTitle = titles.find((title) => title.uid === state.titleUid);
   const publicationType: PublicationType =
@@ -227,6 +231,7 @@ export const InitializeWizardDialog = ({
     setErrors({});
     setSubmitError(null);
     setSubmitting(false);
+    setSpecOpen(false);
   }, [open]);
 
   React.useEffect(() => {
@@ -320,6 +325,37 @@ export const InitializeWizardDialog = ({
     [compositions],
   );
 
+  const handleSpecTemplateCreated = React.useCallback(
+    (template: DocumentTemplateResponse): void => {
+      setTemplates((prev) =>
+        prev.some((entry) => entry.uid === template.uid) ? prev : [...prev, template],
+      );
+      setState((prev) => {
+        if (step === 4) {
+          return {
+            ...prev,
+            baseTemplateUid: template.uid,
+            items: [
+              ...prev.items,
+              {
+                ...createEmptyCompositionItem(),
+                documentTemplateUid: template.uid,
+                documentName: `${String(prev.items.length + 1)}장`,
+              },
+            ],
+          };
+        }
+        return { ...prev, baseTemplateUid: template.uid };
+      });
+    },
+    [step],
+  );
+
+  const handleBaseTemplateSelect = React.useCallback((value: string | null): void => {
+    if (value === null) return;
+    setState((prev) => ({ ...prev, baseTemplateUid: value }));
+  }, []);
+
   const goNext = (): void => {
     setErrors({});
     if (step === 1) {
@@ -353,12 +389,34 @@ export const InitializeWizardDialog = ({
       return;
     }
     if (step === 3) {
+      if (state.baseTemplateUid.trim() === '') {
+        setErrors({ baseTemplateUid: '기본 문서 템플릿을 선택하거나 새 용지 규격으로 만드세요.' });
+        return;
+      }
+      setState((prev) =>
+        prev.items.length > 0
+          ? prev
+          : {
+              ...prev,
+              items: [
+                {
+                  ...createEmptyCompositionItem(),
+                  documentTemplateUid: prev.baseTemplateUid,
+                  documentName: '1장',
+                },
+              ],
+            },
+      );
+      setStep(4);
+      return;
+    }
+    if (step === 4) {
       const itemError = validateCompositionItems(state.items);
       if (itemError !== null) {
         setErrors({ items: itemError });
         return;
       }
-      setStep(4);
+      setStep(5);
     }
   };
 
@@ -374,7 +432,7 @@ export const InitializeWizardDialog = ({
         built.errors.items !== undefined &&
         Object.keys(built.errors).length === 1
       ) {
-        setStep(3);
+        setStep(4);
       } else {
         setStep(2);
       }
@@ -416,6 +474,7 @@ export const InitializeWizardDialog = ({
       : compositions.find((entry) => entry.uid === selectedCompositionUid)?.name ?? '수동 구성';
 
   return (
+    <>
     <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
       <DialogContent className="sm:max-w-3xl" showCloseButton={false}>
         <DialogHeader>
@@ -771,6 +830,53 @@ export const InitializeWizardDialog = ({
 
           {step === 3 && (
             <div className="flex flex-col gap-4">
+              <p className="text-sm text-muted-foreground">
+                새 문서의 기본 용지 규격(재단 크기·여백·도련·단·서식)을 문서 템플릿에서 선택하거나
+                새로 설정합니다. 이 규격이 이후 문서 생성의 단일 소스가 됩니다.
+              </p>
+              <div className="grid gap-2">
+                <Label htmlFor="init-base-template">
+                  기본 문서 템플릿 <span className="text-destructive">*</span>
+                </Label>
+                <Select
+                  value={state.baseTemplateUid === '' ? null : state.baseTemplateUid}
+                  onValueChange={handleBaseTemplateSelect}
+                >
+                  <SelectTrigger id="init-base-template" className="w-full">
+                    <SelectValue placeholder="문서 템플릿을 선택하세요">
+                      {templates.find((template) => template.uid === state.baseTemplateUid)?.name ??
+                        '문서 템플릿을 선택하세요'}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {templates.map((template) => (
+                      <SelectItem key={template.uid} value={template.uid}>
+                        {template.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {errors.baseTemplateUid !== undefined && (
+                  <p className="text-sm text-destructive">{errors.baseTemplateUid}</p>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setSpecOpen(true)}
+                >
+                  새 용지 규격 설정…
+                </Button>
+                <span className="text-xs text-muted-foreground">
+                  프리셋·여백·도련·단·서식을 설정하고 미리보기로 확인한 뒤 템플릿으로 저장합니다.
+                </span>
+              </div>
+            </div>
+          )}
+
+          {step === 4 && (
+            <div className="flex flex-col gap-4">
               <div className="grid gap-2">
                 <Label htmlFor="init-composition">구성 템플릿</Label>
                 <Select value={selectedCompositionUid} onValueChange={handleCompositionSelect}>
@@ -787,10 +893,24 @@ export const InitializeWizardDialog = ({
                   </SelectContent>
                 </Select>
               </div>
+              <div className="flex justify-end">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setSpecOpen(true)}
+                >
+                  새 용지 규격으로 템플릿 만들기
+                </Button>
+              </div>
               <CompositionItemListEditor
                 items={state.items}
                 templates={templates}
                 users={users}
+                getNewItemDefaults={(nextIndex) => ({
+                  documentTemplateUid: state.baseTemplateUid,
+                  documentName: `${String(nextIndex)}장`,
+                })}
                 onChange={(updater) =>
                   setState((prev) => ({ ...prev, items: updater(prev.items) }))
                 }
@@ -798,7 +918,7 @@ export const InitializeWizardDialog = ({
             </div>
           )}
 
-          {step === 4 && (
+          {step === 5 && (
             <div className="flex flex-col gap-2 text-sm">
               <div className="flex gap-2">
                 <span className="w-28 text-muted-foreground">출판물</span>
@@ -811,6 +931,13 @@ export const InitializeWizardDialog = ({
               <div className="flex gap-2">
                 <span className="w-28 text-muted-foreground">발행 단위</span>
                 <span>{state.edition.name}</span>
+              </div>
+              <div className="flex gap-2">
+                <span className="w-28 text-muted-foreground">기본 용지 규격</span>
+                <span>
+                  {templates.find((template) => template.uid === state.baseTemplateUid)?.name ??
+                    state.baseTemplateUid}
+                </span>
               </div>
               <div className="flex gap-2">
                 <span className="w-28 text-muted-foreground">초기 상태</span>
@@ -849,7 +976,7 @@ export const InitializeWizardDialog = ({
               이전
             </Button>
           )}
-          {step < 4 ? (
+          {step < 5 ? (
             <Button type="button" onClick={goNext}>
               다음
             </Button>
@@ -861,5 +988,13 @@ export const InitializeWizardDialog = ({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    <CreateTemplateFromSpecDialogs
+      specOpen={specOpen}
+      onSpecOpenChange={setSpecOpen}
+      titleUid={state.titleMode === 'existing' ? state.titleUid : ''}
+      defaultScope={state.titleMode === 'existing' ? 'title' : 'company'}
+      onCreated={handleSpecTemplateCreated}
+    />
+  </>
   );
 }

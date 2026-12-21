@@ -201,7 +201,7 @@ Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-a
 | `GET /books/:uid` | `VIEW` | `200 BookDetailResponse` | `404`, `403` |
 | `PATCH /books/:uid` | `EDIT` + DRAFT + optimistic `version` | `200 BookDetailResponse` | `409 VERSION_CONFLICT`, `409 EDITION_IMMUTABLE`, `422` |
 | `DELETE /books/:uid` | `EDIT` + DRAFT (no QUEUED/RUNNING output jobs) | `204` | `409 ENTITY_IN_USE`, `409 EDITION_IMMUTABLE` |
-| `POST /books/:uid/documents` | `EDIT` + DRAFT | `201 BookDocumentItemResponse` | `422`, `404`, `409` |
+| `POST /books/:uid/documents` | `EDIT` + DRAFT | `201 BookDocumentItemResponse` (`documentUid` or `title`+`documentTemplateUid`; new doc clones template bytes) | `422 VALIDATION_ERROR`, `404`, `409` |
 | `PATCH /books/:uid/documents/reorder` | `EDIT` + DRAFT (2-phase negative offset) | `200 BookDetailResponse` | `422 VALIDATION_ERROR`, `409` |
 | `PATCH /books/:uid/documents/:docUid` | `EDIT` + DRAFT | `200 BookDocumentItemResponse` | `404`, `409 DOCUMENT_LOCKED` |
 | `DELETE /books/:uid/documents/:docUid` | `EDIT` + DRAFT (auto-heals `styleSourceDocUid`) | `204` | `404`, `409` |

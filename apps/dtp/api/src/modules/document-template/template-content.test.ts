@@ -83,7 +83,7 @@ describe("readDocumentTemplateContent", () => {
 
     await expect(
       readDocumentTemplateContent(otherCompanyUid, uid),
-    ).rejects.toMatchObject({ status: 404, code: ErrorCode.NOT_FOUND });
+    ).rejects.toMatchObject({ status: 403, code: ErrorCode.SCOPE_MISMATCH });
     await expect(
       readDocumentTemplateContent(companyUid, randomUUID()),
     ).rejects.toMatchObject({ status: 404, code: ErrorCode.NOT_FOUND });

@@ -46,9 +46,9 @@ import {
 import type { AuthUserEntity } from "@/modules/auth/auth.types";
 import { scanAssetPlacements } from "@/modules/document/content-scanner";
 import { isLockValid } from "@/modules/document/lock";
+import { readDocumentTemplateContent } from "@/modules/document-template";
 import {
   acquireSortedAssetLocks,
-  buildMinimalDocumentData,
   buildWritableLockWhere,
   syncAssetPlacements,
 } from "@/modules/document/placement-sync";
@@ -391,13 +391,24 @@ export class BookService {
     if (title === undefined) {
       throw new HttpError(422, "Title is required for a new document", ErrorCode.VALIDATION_ERROR);
     }
+    if (dto.documentTemplateUid === undefined) {
+      throw new HttpError(
+        422,
+        "documentTemplateUid is required for a new document",
+        ErrorCode.VALIDATION_ERROR,
+      );
+    }
+    const initialContent = await readDocumentTemplateContent(
+      companyUid,
+      dto.documentTemplateUid,
+      edition.titleUid,
+    );
     const documentUid = randomUUID();
-    const initialData = buildMinimalDocumentData();
     const storageUid = await storage.save(
       "dtp-doc",
       companyUid,
       documentUid,
-      Buffer.from(JSON.stringify(initialData)),
+      initialContent,
       "json",
     );
     try {

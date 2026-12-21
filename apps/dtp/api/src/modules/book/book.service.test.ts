@@ -1,5 +1,6 @@
 import * as bcrypt from "bcrypt";
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma, type EditionStatus } from "@publix/dtp-db";
@@ -7,6 +8,7 @@ import { storage } from "@/lib/storage";
 import { createApp } from "@/app";
 
 const companyUids: string[] = [];
+const templateStoragePaths: string[] = [];
 let companyUid = "";
 let titleUid = "";
 let adminUid = "";
@@ -108,8 +110,29 @@ beforeAll(async () => {
   deniedAgent = await loginAgent(denied.loginId);
 });
 
+const createDocumentTemplate = async (
+  bytes: Buffer,
+): Promise<{ uid: string; bytes: Buffer }> => {
+  const uid = randomUUID();
+  const storageUid = await storage.save("dtp-doc-template", companyUid, uid, bytes, "json");
+  templateStoragePaths.push(storageUid);
+  await prisma.documentTemplate.create({
+    data: { uid, companyUid, name: `Book Tpl ${uid}`, storageUid, isUse: true },
+  });
+  return { uid, bytes };
+};
+
 afterAll(async () => {
+  const documents = await prisma.document.findMany({
+    where: { companyUid: { in: companyUids } },
+    select: { storageUid: true },
+  });
   await prisma.company.deleteMany({ where: { uid: { in: companyUids } } });
+  await Promise.all(
+    [...templateStoragePaths, ...documents.map((doc) => doc.storageUid)].map((path) =>
+      storage.delete(path),
+    ),
+  );
 });
 
 describe("book module", () => {
@@ -121,9 +144,12 @@ describe("book module", () => {
     expect(list.status).toBe(200);
     expect(list.body.data.items.some((item: { uid: string }) => item.uid === bookUid)).toBe(true);
 
+    const template = await createDocumentTemplate(
+      Buffer.from(JSON.stringify({ width: 210, height: 297, pages: [] })),
+    );
     const createdDoc = await adminAgent
       .post(`/books/${bookUid}/documents`)
-      .send({ title: "새 문서" });
+      .send({ title: "새 문서", documentTemplateUid: template.uid });
     expect(createdDoc.status).toBe(201);
     expect(createdDoc.body.data.documentUid).toBeTruthy();
 
@@ -502,6 +528,38 @@ describe("book module", () => {
     expect(duplicate.body.code).toBe("EDITION_STATUS_CONFLICT");
   });
 
+  it("requires documentTemplateUid for new book documents and clones template bytes", async () => {
+    const editionUid = await createEdition();
+    const bookUid = await createBook(editionUid, "템플릿 북");
+    const bytes = Buffer.from(
+      JSON.stringify({
+        width: 152,
+        height: 225,
+        paddingTop: 12,
+        bleedTop: 3,
+        pages: [{ id: "page-1", width: 152, height: 225, paddingTop: 12, bleedTop: 3 }],
+      }),
+    );
+    const template = await createDocumentTemplate(bytes);
+
+    const created = await adminAgent.post(`/books/${bookUid}/documents`).send({
+      title: "템플릿 문서",
+      documentTemplateUid: template.uid,
+    });
+    expect(created.status).toBe(201);
+    const doc = await prisma.document.findUniqueOrThrow({
+      where: { uid: created.body.data.documentUid as string },
+    });
+    const stored = await readFile(storage.getPath(doc.storageUid));
+    expect(stored.equals(bytes)).toBe(true);
+
+    const missingTemplate = await adminAgent.post(`/books/${bookUid}/documents`).send({
+      title: "템플릿 없음",
+    });
+    expect(missingTemplate.status).toBe(422);
+    expect(missingTemplate.body.code).toBe("VALIDATION_ERROR");
+  });
+
   it("rejects book write endpoints on PUBLISHED editions with 409 EDITION_IMMUTABLE", async () => {
     const editionUid = await createEdition("DRAFT");
     const bookUid = await createBook(editionUid, "불변 북");
@@ -511,7 +569,10 @@ describe("book module", () => {
     expect(patchBook.status).toBe(409);
     expect(patchBook.body.code).toBe("EDITION_IMMUTABLE");
 
-    const addDoc = await adminAgent.post(`/books/${bookUid}/documents`).send({ title: "새 문서" });
+    const addDoc = await adminAgent.post(`/books/${bookUid}/documents`).send({
+      title: "새 문서",
+      documentTemplateUid: randomUUID(),
+    });
     expect(addDoc.status).toBe(409);
     expect(addDoc.body.code).toBe("EDITION_IMMUTABLE");
   });

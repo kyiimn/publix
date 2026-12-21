@@ -1205,3 +1205,59 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
 
 - DB 연결 가능한 환경에서 `pnpm --filter @publix/dtp-api exec vitest run` (특히 신설된 `edition-initialize.route.test.ts` 및 `template-content`·`document-template`·`edition-composition`·`edition-initialize` 통합 테스트) 재실행 권장.
 - 실행 서버 기동 환경에서 `pnpm test:e2e:dtp` 재실행 권장.
+
+---
+
+## 부록 G — 후속 변경: 용지 규격 필수 시작 플로우 (2026-12-22)
+
+> **배경:** 초기 구현의 `buildMinimalDocumentData()`는 A4(210×297mm)·여백 0·도련 0의 렌더러 최소 JSON fallback이었다. 실제 도서 제작은 여백·도련 없는 용지로 시작할 수 없으므로, 사용자 결정에 따라 **용지 규격(프리셋·입력값·여백·도련·단·미리보기)을 선택·설정한 뒤 문서 템플릿으로 저장해 시작**하는 플로우를 추가했다.
+
+### G.1 결정·원칙
+
+1. **시작 규격 필수화:** 마법사와 문서 추가에서 기존 문서 템플릿을 선택하거나 새 용지 규격을 설정해 템플릿을 생성해야 하며, "빈 문서(A4 기본)"로 시작하지 않는다.
+2. **A안 채택(규격 → 문서 템플릿 → 기존 `documentTemplateUid` 경로):** 규격 설정 결과를 호스트에서 `DocumentData` seed로 변환한 뒤 `POST /document-templates`로 저장하고, 초기화는 기존 `POST /editions/initialize`의 `documentTemplateUid` 경로를 그대로 사용한다. 이로써 C-1(서버 불투명 JSON)·C-2(바이트 보존)·C-3(규격 단일 소스 = 문서 템플릿)·D2를 유지한다.
+3. **엔진/layout-editor 무수정:** `@publix/layout-editor`의 `DocumentSpecDialog`는 편집기 폰트가 없는 발행 화면에서 엔진 미리보기(`LayoutDocument`)가 `fontFace` 오류를 발생시켰다. 엔진·layout-editor를 수정하지 않고, 공개된 `PAPER_SIZE_PRESETS`·`findPresetName`·`DocumentSpec` 타입을 재사용하는 **호스트 전용 `PaperSpecDialog`**로 구현했다.
+4. **기본값:** A4 210×297mm, 4면 여백 10mm, 4면 도련 3mm, 1단(편집 폭 190mm), 단 간격 5mm, 펼침 `spreads`. 초기 페이지 1장(`id: "page-1"`)이 같은 규격·여백·도련·단·스타일로 생성된다.
+5. **`buildMinimalDocumentData()` 역할 축소:** 테스트·레거시 API 호환 fallback으로만 유지하며, 마법사·문서 추가 UI·초기화·Book 새 문서 생성 경로에서는 사용하지 않는다.
+
+### G.2 변경 파일
+
+| 구분 | 파일 | 내용 |
+| --- | --- | --- |
+| CREATE | `apps/dtp/layout/src/lib/document-spec.ts` (+ `.test.ts`) | `DocumentSpec` → 불투명 `DocumentData` seed 변환, 기본 규격 상수 |
+| CREATE | `apps/dtp/layout/src/components/template/paper-spec-dialog.tsx` | 프리셋(A0~B4·Letter·Legal·Tabloid 등) + 폭/높이·여백·도련·단 입력 + 재단/도련/여백/단 가이드 미리보기 |
+| CREATE | `apps/dtp/layout/src/components/template/create-template-from-spec-dialogs.tsx` (+ `.test.tsx`) | 규격 다이얼로그 → 템플릿 이름/스코프 저장 → 생성 템플릿 콜백 |
+| MODIFY | `apps/dtp/layout/src/components/template/save-as-template-dialog.tsx` | `initialName`·`defaultScope`·`closeOnSuccess`·`dialogTitle/Description`·`onCreated` 추가, `POST /document-templates` 응답 전달 |
+| MODIFY | `apps/dtp/layout/src/components/initialize/initialize-wizard-dialog.tsx` (+ `.test.tsx`) | 5단계(출판물→발행 단위→**용지 규격**→구성·배정→검토), `baseTemplateUid` 필수, 새 규격 템플릿 생성/항목 추가 |
+| MODIFY | `apps/dtp/layout/src/components/document/document-dialog.tsx` (+ `.test.tsx`) | "빈 문서(A4 기본)" 제거, 템플릿 선택/새 규격 생성 필수 검증 |
+| MODIFY | `apps/dtp/layout/src/components/composition/composition-item-list-editor.tsx` | 신규 행 기본 템플릿·문서명 지정(`getNewItemDefaults`) 지원 |
+| MODIFY | `apps/dtp/layout/src/components/template/index.ts` | 신규 컴포넌트 배럴 export |
+| MODIFY | `packages/dtp/dto/src/book/book.schema.ts` (+ `.test.ts`) | `AddBookDocumentSchema`에 `documentTemplateUid` 추가 — 새 문서는 `title`+`documentTemplateUid` 필수 |
+| MODIFY | `apps/dtp/api/src/modules/book/book.service.ts` (+ `.test.ts`) | 새 Book 문서를 `readDocumentTemplateContent` 바이트 복제로 생성, 템플릿 누락 시 422 |
+| MODIFY | `apps/dtp/api/ENDPOINT.md` | `POST /books/:uid/documents` 계약 갱신 |
+| MODIFY | `e2e/dtp/tests/initialize-flow.spec.ts` | 5단계 마법사 대응 + **새 용지 규격 설정→템플릿 생성→초기화** E2E 시나리오 추가 |
+| FIX | `apps/dtp/api/src/modules/document-template/document-template.service.ts` | `create`에 `assertTitleOwnership` 복원 — 타사 Title 지정 시 `403 SCOPE_MISMATCH` (부록 F의 `template-content` 403 계약과 일관) |
+| FIX | `apps/dtp/api/src/modules/document-template/template-content.test.ts` | 타회사 템플릿 읽기 403 `SCOPE_MISMATCH` 계약에 맞춰 단언 갱신 |
+
+### G.3 API 계약 변경(부록 B 보강)
+
+- `POST /books/:uid/documents`
+  - 기존 문서 연결: `{ documentUid }` (기존과 동일)
+  - 새 문서 생성: `{ title, documentTemplateUid }` **필수** (`documentTemplateUid` 누락 시 `422 VALIDATION_ERROR`)
+  - 새 문서 본문은 템플릿 JSON 바이트 보존 복제(파싱·재직렬화 없음)
+- `POST /editions/initialize` 계약 변경 없음 (템플릿 생성은 `POST /document-templates`로 위임).
+- 문서 템플릿 읽기/초기화의 타회사 템플릿 접근은 `403 SCOPE_MISMATCH`, 타 Title 전용 템플릿은 `422 VALIDATION_ERROR`.
+
+### G.4 검증 결과
+
+| 대상 | 결과 |
+| --- | --- |
+| `@publix/dtp-dto` | typecheck PASS · **80 passed** (Book DTO 템플릿 필수 검증 포함) |
+| `@publix/dtp-layout` | typecheck PASS · **88 passed** (`document-spec`, `PaperSpecDialog`/템플릿 생성, 5단계 마법사, 문서 추가 필수 검증, 프리셋 변경→미리보기/페이로드 포함) |
+| `@publix/dtp-api` | typecheck PASS · **150 passed** (Book 새 문서 바이트 복제·템플릿 누락 422 포함) |
+| DTP E2E `initialize-flow` | **3/3 passed** — ① 기존 템플릿·구성 초기화, ② **마법사에서 새 용지 규격(여백 10·도련 3) 설정 → 템플릿 저장 → 초기화 → 생성 문서 규격 단언**, ③ `newTitle` API 초기화 |
+
+### G.5 후속 참고
+
+- `DocumentService.create` 직접 API 호출(`POST /documents`)은 기존 호환을 위해 `documentTemplateUid` 미지정 시 A4 fallback을 유지한다. UI 경로는 템플릿을 항상 전달한다. 향후 API에서도 fallback을 제거하려면 별도 동작 변경(422)으로 진행해야 한다.
+- `@publix/layout-editor`의 `BookHostAdapter`에서 `sourceRef`가 UUID가 아닌 새 문서를 서버에 생성하는 흐름은 아직 템플릿 선택 UI가 없다 — 호출 시 `documentTemplateUid`를 함께 전달하도록 후속 보강이 필요하다.

@@ -6,6 +6,7 @@ import {
   assertCompanyPlanner,
   assertTitleRole,
 } from "@/lib/edition-guard";
+import { assertTitleOwnership } from "@/lib/scope-assertions";
 import { storage } from "@/lib/storage";
 import {
   DEFAULT_LIMIT,
@@ -120,6 +121,9 @@ export class DocumentTemplateService {
     dto: CreateDocumentTemplateRequest,
   ): Promise<DocumentTemplateResponse> => {
     const titleUid = dto.titleUid ?? null;
+    if (titleUid !== null) {
+      await assertTitleOwnership(companyUid, titleUid);
+    }
     await this.assertWriteAccess(user, titleUid);
 
     const uid = randomUUID();

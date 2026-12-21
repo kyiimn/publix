@@ -179,6 +179,10 @@ test.describe.serial('발행 초기화 딥 플로우 E2E (D3·D5·D9)', () => {
     await wizard.locator('#init-book-name').fill('딥 초기화 북');
     await wizard.getByRole('button', { name: '다음' }).click();
 
+    await wizard.locator('#init-base-template').click();
+    await page.getByRole('option', { name: new RegExp(templateName) }).click();
+    await wizard.getByRole('button', { name: '다음' }).click();
+
     await wizard.locator('#init-composition').click();
     await page.getByRole('option', { name: new RegExp(compositionName) }).click();
     await expect(wizard.getByLabel('1번 문서명')).toHaveValue('1장');
@@ -237,6 +241,68 @@ test.describe.serial('발행 초기화 딥 플로우 E2E (D3·D5·D9)', () => {
     );
 
     await page.locator('x-layout-document').first().waitFor({ timeout: 30_000 });
+  });
+
+  test('마법사에서 새 용지 규격(여백·도련)을 설정해 템플릿을 만들고 초기화한다', async ({ page }) => {
+    await page.goto(`${cfg.uiUrl}/login`);
+    await page.locator('#id').fill(planner.loginId);
+    await page.locator('#password').fill(DEFAULT_E2E_PASSWORD);
+    await page.getByRole('button', { name: '로그인' }).click();
+    await page.waitForURL((url) => url.pathname === '/', { timeout: 20_000 });
+
+    await page.getByRole('heading', { name: '출판물 목록' }).waitFor({ timeout: 20_000 });
+    await page.getByRole('button', { name: '새 발행 만들기' }).click();
+    const wizard = page.getByRole('dialog');
+    await wizard.getByRole('heading', { name: '새 발행 만들기' }).waitFor();
+
+    await wizard.locator('#init-title').click();
+    await page.getByRole('option', { name: /Initialize Title/ }).click();
+    await wizard.getByRole('button', { name: '다음' }).click();
+
+    const editionName = `스펙 초판 ${ctx.unique}`;
+    await wizard.locator('#init-edition-name').fill(editionName);
+    await wizard.locator('#init-printing-no').fill('1');
+    await wizard.getByRole('button', { name: '다음' }).click();
+
+    await wizard.getByRole('button', { name: '새 용지 규격 설정…' }).click();
+    const specDialog = page.getByRole('dialog').filter({ hasText: '문서 규격 설정' });
+    await specDialog.getByRole('heading', { name: '문서 규격 설정' }).waitFor();
+    await specDialog.getByRole('button', { name: '확인' }).click();
+
+    const templateName = `스펙 템플릿 ${ctx.unique}`;
+    const templateDialog = page
+      .getByRole('dialog')
+      .filter({ hasText: '용지 규격으로 템플릿 만들기' });
+    await templateDialog.getByRole('heading', { name: '용지 규격으로 템플릿 만들기' }).waitFor();
+    await templateDialog.getByLabel('템플릿 이름').fill(templateName);
+    await templateDialog.getByRole('button', { name: '저장' }).click();
+    await templateDialog.waitFor({ state: 'hidden', timeout: 20_000 });
+    await expect(wizard.locator('#init-base-template')).toContainText(templateName);
+    await wizard.getByRole('button', { name: '다음' }).click();
+
+    await expect(wizard.getByLabel('1번 문서명')).toHaveValue('1장');
+    await wizard.getByRole('button', { name: '다음' }).click();
+    await wizard.getByRole('button', { name: '발행 만들기' }).click();
+    await page.waitForURL((url) => url.pathname.startsWith('/editor/'), { timeout: 30_000 });
+    const firstDocumentUid = page.url().split('/editor/')[1] ?? '';
+    expect(firstDocumentUid).not.toBe('');
+
+    const cookies = await page.context().cookies();
+    const accessToken = cookies.find((cookie) => cookie.name === 'access_token')?.value ?? '';
+    plannerToken = accessToken;
+    const content = await getDocumentContent(plannerToken, cfg.apiUrl, firstDocumentUid);
+    expect(content.data).toMatchObject({
+      width: 210,
+      height: 297,
+      paddingTop: 10,
+      paddingRight: 10,
+      paddingBottom: 10,
+      paddingLeft: 10,
+      bleedTop: 3,
+      bleedRight: 3,
+      bleedBottom: 3,
+      bleedLeft: 3,
+    });
   });
 
   test('newTitle 경로로 한 트랜잭션에서 새 출판물과 발행 단위를 초기화한다', async () => {

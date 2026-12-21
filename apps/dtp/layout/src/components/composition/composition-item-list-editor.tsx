@@ -80,6 +80,7 @@ type CompositionItemListEditorProps = {
   templates: readonly DocumentTemplateResponse[];
   users: UserOptionListResponse['items'];
   onChange: (updater: (prev: readonly CompositionItemForm[]) => CompositionItemForm[]) => void;
+  getNewItemDefaults?: (nextIndex: number) => Partial<Omit<CompositionItemForm, 'key'>>;
   listClassName?: string | undefined;
 };
 
@@ -88,6 +89,7 @@ export const CompositionItemListEditor = ({
   templates,
   users,
   onChange,
+  getNewItemDefaults,
   listClassName,
 }: CompositionItemListEditorProps): React.ReactElement => (
   <div className="grid gap-2">
@@ -97,7 +99,15 @@ export const CompositionItemListEditor = ({
         type="button"
         size="sm"
         variant="outline"
-        onClick={() => onChange((prev) => addCompositionItem(prev))}
+        onClick={() =>
+          onChange((prev) => {
+            const created: CompositionItemForm = {
+              ...createEmptyCompositionItem(),
+              ...(getNewItemDefaults?.(prev.length + 1) ?? {}),
+            };
+            return [...prev, created];
+          })
+        }
       >
         항목 추가
       </Button>

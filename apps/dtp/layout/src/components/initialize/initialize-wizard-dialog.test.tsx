@@ -161,12 +161,16 @@ describe('InitializeWizardDialog', () => {
     await user.type(screen.getByLabelText('쇄수'), '1');
     await user.click(screen.getByRole('button', { name: '다음' }));
 
+    await user.click(await screen.findByLabelText(/기본 문서 템플릿/));
+    await user.click(await screen.findByText('A4 본문'));
+    await user.click(screen.getByRole('button', { name: '다음' }));
+
     await user.click(await screen.findByLabelText('구성 템플릿'));
     await user.click(await screen.findByText('기본 구성 (1개 문서)'));
     expect(await screen.findByLabelText('1번 문서명')).toHaveProperty('value', '1장');
     await user.click(screen.getByRole('button', { name: '다음' }));
 
-    expect(await screen.findByText(/4\. 검토/)).toBeTruthy();
+    expect(await screen.findByText(/5\. 검토/)).toBeTruthy();
     await user.click(screen.getByRole('button', { name: '발행 만들기' }));
 
     await waitFor(() => {
@@ -194,7 +198,10 @@ describe('InitializeWizardDialog', () => {
       if (path.startsWith('/edition-compositions')) return { items: [composition] } as never;
       if (path.startsWith('/users')) return { items: [] } as never;
       if (path.startsWith('/admin/output-presets')) return { items: [] } as never;
-      if (path.startsWith('/document-templates')) return { items: [] } as never;
+      if (path.startsWith('/resources/output-presets')) return { items: [] } as never;
+      if (path.startsWith('/document-templates')) {
+        return { items: [{ uid: 'tpl-1', name: 'A4 본문' }] } as never;
+      }
       if (path === '/editions/initialize') throw new Error('서버 오류');
       return undefined as never;
     });
@@ -207,6 +214,9 @@ describe('InitializeWizardDialog', () => {
     await user.click(screen.getByRole('button', { name: '다음' }));
     await user.type(await screen.findByLabelText('발행 단위명'), '초판');
     await user.type(screen.getByLabelText('쇄수'), '1');
+    await user.click(screen.getByRole('button', { name: '다음' }));
+    await user.click(await screen.findByLabelText(/기본 문서 템플릿/));
+    await user.click(await screen.findByText('A4 본문'));
     await user.click(screen.getByRole('button', { name: '다음' }));
     await user.click(await screen.findByLabelText('구성 템플릿'));
     await user.click(await screen.findByText('기본 구성 (1개 문서)'));

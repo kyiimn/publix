@@ -69,11 +69,17 @@ export const AddBookDocumentSchema = z
   .object({
     documentUid: z.string().uuid().optional(),
     title: z.string().min(1).max(200).optional(),
+    documentTemplateUid: z.string().uuid().optional(),
     numberingOverride: BookDocumentNumberingOverrideSchema.optional(),
   })
-  .refine((data) => data.documentUid !== undefined || data.title !== undefined, {
-    message: "documentUid 또는 title 중 하나는 필요합니다",
-  });
+  .refine(
+    (data) =>
+      data.documentUid !== undefined ||
+      (data.title !== undefined && data.documentTemplateUid !== undefined),
+    {
+      message: "documentUid 또는 title+documentTemplateUid 조합이 필요합니다",
+    },
+  );
 
 /** Schema for reordering all book documents. */
 export const ReorderBookDocumentsSchema = z.object({
