@@ -23,3 +23,14 @@ export type UserListResponse = {
   page?: number;
   limit?: number;
 };
+
+/** Minimal user option for assignment pickers. */
+export type UserOptionResponse = {
+  uid: string;
+  name: string;
+};
+
+/** List wrapper for minimal user options. */
+export type UserOptionListResponse = {
+  items: UserOptionResponse[];
+};

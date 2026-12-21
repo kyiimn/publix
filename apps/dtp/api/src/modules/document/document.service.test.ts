@@ -7,8 +7,10 @@ import { prisma, type EditionStatus } from "@publix/dtp-db";
 import { ErrorCode } from "@publix/core";
 import { storage } from "@/lib/storage";
 import { createApp } from "@/app";
+import { buildMinimalDocumentData } from "./placement-sync";
 
 const companyUids: string[] = [];
+const storagePaths: string[] = [];
 let companyUid = "";
 let titleUid = "";
 let adminUid = "";
@@ -93,8 +95,34 @@ beforeAll(async () => {
   approverAgent = await loginAgent(approver.loginId);
 });
 
+const createTemplate = async (
+  content: Buffer,
+  isUse = true,
+): Promise<{ uid: string; storageUid: string }> => {
+  const uid = randomUUID();
+  const storageUid = await storage.save(
+    "dtp-doc-template",
+    companyUid,
+    uid,
+    content,
+    "json",
+  );
+  storagePaths.push(storageUid);
+  await prisma.documentTemplate.create({
+    data: {
+      uid,
+      companyUid,
+      name: `Doc Template ${uid}`,
+      storageUid,
+      isUse,
+    },
+  });
+  return { uid, storageUid };
+};
+
 afterAll(async () => {
   await prisma.company.deleteMany({ where: { uid: { in: companyUids } } });
+  await Promise.all(storagePaths.map((path) => storage.delete(path)));
 });
 
 describe("document module", () => {
@@ -127,6 +155,66 @@ describe("document module", () => {
     expect(currentDocument.storageUid).not.toBe(initialStorageUid);
     const stored = JSON.parse((await readFile(storage.getPath(currentDocument.storageUid))).toString("utf-8")) as unknown;
     expect(stored).toEqual(data);
+  });
+
+  it("clones document template content byte-for-byte and rejects inactive/missing templates", async () => {
+    const editionUid = await createEdition();
+    const templateBytes = Buffer.from(
+      JSON.stringify({ width: 152, height: 225, pages: [{ id: "tpl-page" }] }),
+    );
+    const template = await createTemplate(templateBytes);
+
+    const created = await adminAgent.post("/documents").send({
+      editionUid,
+      title: "Template Doc",
+      documentTemplateUid: template.uid,
+    });
+    expect(created.status).toBe(201);
+    const docStorageUid = created.body.data.storageUid as string;
+    storagePaths.push(docStorageUid);
+    const stored = await readFile(storage.getPath(docStorageUid));
+    expect(stored.equals(templateBytes)).toBe(true);
+
+    const inactive = await createTemplate(Buffer.from("{}"), false);
+    const rejected = await adminAgent.post("/documents").send({
+      editionUid,
+      title: "Inactive Template Doc",
+      documentTemplateUid: inactive.uid,
+    });
+    expect(rejected.status).toBe(422);
+
+    const missing = await adminAgent.post("/documents").send({
+      editionUid,
+      title: "Missing Template Doc",
+      documentTemplateUid: randomUUID(),
+    });
+    expect(missing.status).toBe(404);
+  });
+
+  it("uses A4 defaults for minimal documents and does not inherit edition trim", async () => {
+    const minimal = buildMinimalDocumentData();
+    expect(minimal).toMatchObject({ width: 210, height: 297 });
+    expect(minimal.pages).toEqual([
+      expect.objectContaining({ width: 210, height: 297 }),
+    ]);
+
+    const trimmedEdition = await prisma.edition.create({
+      data: {
+        companyUid,
+        titleUid,
+        name: `Trim Edition ${randomUUID()}`,
+        status: "DRAFT",
+        trimWidthMm: 152,
+        trimHeightMm: 225,
+      },
+    });
+    const created = await adminAgent.post("/documents").send({
+      editionUid: trimmedEdition.uid,
+      title: "No Inherit Spec",
+    });
+    expect(created.status).toBe(201);
+    const content = await adminAgent.get(`/documents/${created.body.data.uid}/content`);
+    expect(content.body.data.data).toMatchObject({ width: 210, height: 297 });
   });
 
   it("rejects stale baseVersion with 409 VERSION_CONFLICT", async () => {

@@ -15,17 +15,14 @@ import { Route as PublisherRouteImport } from './routes/_publisher'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
 import { Route as PublisherIndexRouteImport } from './routes/_publisher/index'
 import { Route as EditorDocumentUidRouteImport } from './routes/editor.$documentUid'
+import { Route as PublisherCompositionsRouteImport } from './routes/_publisher/compositions'
 import { Route as AdminUserIndexRouteImport } from './routes/admin/user/index'
-import { Route as AdminTitleIndexRouteImport } from './routes/admin/title/index'
 import { Route as AdminRoleAssignmentIndexRouteImport } from './routes/admin/role-assignment/index'
 import { Route as AdminOutputPresetIndexRouteImport } from './routes/admin/output-preset/index'
 import { Route as AdminOutputJobIndexRouteImport } from './routes/admin/output-job/index'
 import { Route as AdminFontIndexRouteImport } from './routes/admin/font/index'
-import { Route as AdminEditionIndexRouteImport } from './routes/admin/edition/index'
-import { Route as AdminDocumentIndexRouteImport } from './routes/admin/document/index'
 import { Route as AdminDeptIndexRouteImport } from './routes/admin/dept/index'
 import { Route as AdminColorIndexRouteImport } from './routes/admin/color/index'
-import { Route as AdminBookIndexRouteImport } from './routes/admin/book/index'
 import { Route as PublisherEditionsTitleUidRouteImport } from './routes/_publisher/editions.$titleUid'
 
 const LoginRoute = LoginRouteImport.update({
@@ -57,14 +54,14 @@ const EditorDocumentUidRoute = EditorDocumentUidRouteImport.update({
   path: '/editor/$documentUid',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PublisherCompositionsRoute = PublisherCompositionsRouteImport.update({
+  id: '/compositions',
+  path: '/compositions',
+  getParentRoute: () => PublisherRoute,
+} as any)
 const AdminUserIndexRoute = AdminUserIndexRouteImport.update({
   id: '/user/',
   path: '/user/',
-  getParentRoute: () => AdminRoute,
-} as any)
-const AdminTitleIndexRoute = AdminTitleIndexRouteImport.update({
-  id: '/title/',
-  path: '/title/',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminRoleAssignmentIndexRoute =
@@ -88,16 +85,6 @@ const AdminFontIndexRoute = AdminFontIndexRouteImport.update({
   path: '/font/',
   getParentRoute: () => AdminRoute,
 } as any)
-const AdminEditionIndexRoute = AdminEditionIndexRouteImport.update({
-  id: '/edition/',
-  path: '/edition/',
-  getParentRoute: () => AdminRoute,
-} as any)
-const AdminDocumentIndexRoute = AdminDocumentIndexRouteImport.update({
-  id: '/document/',
-  path: '/document/',
-  getParentRoute: () => AdminRoute,
-} as any)
 const AdminDeptIndexRoute = AdminDeptIndexRouteImport.update({
   id: '/dept/',
   path: '/dept/',
@@ -106,11 +93,6 @@ const AdminDeptIndexRoute = AdminDeptIndexRouteImport.update({
 const AdminColorIndexRoute = AdminColorIndexRouteImport.update({
   id: '/color/',
   path: '/color/',
-  getParentRoute: () => AdminRoute,
-} as any)
-const AdminBookIndexRoute = AdminBookIndexRouteImport.update({
-  id: '/book/',
-  path: '/book/',
   getParentRoute: () => AdminRoute,
 } as any)
 const PublisherEditionsTitleUidRoute =
@@ -124,37 +106,31 @@ export interface FileRoutesByFullPath {
   '/': typeof PublisherIndexRoute
   '/admin': typeof AdminRouteWithChildren
   '/login': typeof LoginRoute
+  '/compositions': typeof PublisherCompositionsRoute
   '/editor/$documentUid': typeof EditorDocumentUidRoute
   '/admin/': typeof AdminIndexRoute
   '/editions/$titleUid': typeof PublisherEditionsTitleUidRoute
-  '/admin/book/': typeof AdminBookIndexRoute
   '/admin/color/': typeof AdminColorIndexRoute
   '/admin/dept/': typeof AdminDeptIndexRoute
-  '/admin/document/': typeof AdminDocumentIndexRoute
-  '/admin/edition/': typeof AdminEditionIndexRoute
   '/admin/font/': typeof AdminFontIndexRoute
   '/admin/output-job/': typeof AdminOutputJobIndexRoute
   '/admin/output-preset/': typeof AdminOutputPresetIndexRoute
   '/admin/role-assignment/': typeof AdminRoleAssignmentIndexRoute
-  '/admin/title/': typeof AdminTitleIndexRoute
   '/admin/user/': typeof AdminUserIndexRoute
 }
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
+  '/compositions': typeof PublisherCompositionsRoute
   '/editor/$documentUid': typeof EditorDocumentUidRoute
   '/': typeof PublisherIndexRoute
   '/admin': typeof AdminIndexRoute
   '/editions/$titleUid': typeof PublisherEditionsTitleUidRoute
-  '/admin/book': typeof AdminBookIndexRoute
   '/admin/color': typeof AdminColorIndexRoute
   '/admin/dept': typeof AdminDeptIndexRoute
-  '/admin/document': typeof AdminDocumentIndexRoute
-  '/admin/edition': typeof AdminEditionIndexRoute
   '/admin/font': typeof AdminFontIndexRoute
   '/admin/output-job': typeof AdminOutputJobIndexRoute
   '/admin/output-preset': typeof AdminOutputPresetIndexRoute
   '/admin/role-assignment': typeof AdminRoleAssignmentIndexRoute
-  '/admin/title': typeof AdminTitleIndexRoute
   '/admin/user': typeof AdminUserIndexRoute
 }
 export interface FileRoutesById {
@@ -162,20 +138,17 @@ export interface FileRoutesById {
   '/_publisher': typeof PublisherRouteWithChildren
   '/admin': typeof AdminRouteWithChildren
   '/login': typeof LoginRoute
+  '/_publisher/compositions': typeof PublisherCompositionsRoute
   '/editor/$documentUid': typeof EditorDocumentUidRoute
   '/_publisher/': typeof PublisherIndexRoute
   '/admin/': typeof AdminIndexRoute
   '/_publisher/editions/$titleUid': typeof PublisherEditionsTitleUidRoute
-  '/admin/book/': typeof AdminBookIndexRoute
   '/admin/color/': typeof AdminColorIndexRoute
   '/admin/dept/': typeof AdminDeptIndexRoute
-  '/admin/document/': typeof AdminDocumentIndexRoute
-  '/admin/edition/': typeof AdminEditionIndexRoute
   '/admin/font/': typeof AdminFontIndexRoute
   '/admin/output-job/': typeof AdminOutputJobIndexRoute
   '/admin/output-preset/': typeof AdminOutputPresetIndexRoute
   '/admin/role-assignment/': typeof AdminRoleAssignmentIndexRoute
-  '/admin/title/': typeof AdminTitleIndexRoute
   '/admin/user/': typeof AdminUserIndexRoute
 }
 export interface FileRouteTypes {
@@ -184,57 +157,48 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/login'
+    | '/compositions'
     | '/editor/$documentUid'
     | '/admin/'
     | '/editions/$titleUid'
-    | '/admin/book/'
     | '/admin/color/'
     | '/admin/dept/'
-    | '/admin/document/'
-    | '/admin/edition/'
     | '/admin/font/'
     | '/admin/output-job/'
     | '/admin/output-preset/'
     | '/admin/role-assignment/'
-    | '/admin/title/'
     | '/admin/user/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/login'
+    | '/compositions'
     | '/editor/$documentUid'
     | '/'
     | '/admin'
     | '/editions/$titleUid'
-    | '/admin/book'
     | '/admin/color'
     | '/admin/dept'
-    | '/admin/document'
-    | '/admin/edition'
     | '/admin/font'
     | '/admin/output-job'
     | '/admin/output-preset'
     | '/admin/role-assignment'
-    | '/admin/title'
     | '/admin/user'
   id:
     | '__root__'
     | '/_publisher'
     | '/admin'
     | '/login'
+    | '/_publisher/compositions'
     | '/editor/$documentUid'
     | '/_publisher/'
     | '/admin/'
     | '/_publisher/editions/$titleUid'
-    | '/admin/book/'
     | '/admin/color/'
     | '/admin/dept/'
-    | '/admin/document/'
-    | '/admin/edition/'
     | '/admin/font/'
     | '/admin/output-job/'
     | '/admin/output-preset/'
     | '/admin/role-assignment/'
-    | '/admin/title/'
     | '/admin/user/'
   fileRoutesById: FileRoutesById
 }
@@ -289,18 +253,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EditorDocumentUidRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_publisher/compositions': {
+      id: '/_publisher/compositions'
+      path: '/compositions'
+      fullPath: '/compositions'
+      preLoaderRoute: typeof PublisherCompositionsRouteImport
+      parentRoute: typeof PublisherRoute
+    }
     '/admin/user/': {
       id: '/admin/user/'
       path: '/user'
       fullPath: '/admin/user/'
       preLoaderRoute: typeof AdminUserIndexRouteImport
-      parentRoute: typeof AdminRoute
-    }
-    '/admin/title/': {
-      id: '/admin/title/'
-      path: '/title'
-      fullPath: '/admin/title/'
-      preLoaderRoute: typeof AdminTitleIndexRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/role-assignment/': {
@@ -331,20 +295,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminFontIndexRouteImport
       parentRoute: typeof AdminRoute
     }
-    '/admin/edition/': {
-      id: '/admin/edition/'
-      path: '/edition'
-      fullPath: '/admin/edition/'
-      preLoaderRoute: typeof AdminEditionIndexRouteImport
-      parentRoute: typeof AdminRoute
-    }
-    '/admin/document/': {
-      id: '/admin/document/'
-      path: '/document'
-      fullPath: '/admin/document/'
-      preLoaderRoute: typeof AdminDocumentIndexRouteImport
-      parentRoute: typeof AdminRoute
-    }
     '/admin/dept/': {
       id: '/admin/dept/'
       path: '/dept'
@@ -359,13 +309,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminColorIndexRouteImport
       parentRoute: typeof AdminRoute
     }
-    '/admin/book/': {
-      id: '/admin/book/'
-      path: '/book'
-      fullPath: '/admin/book/'
-      preLoaderRoute: typeof AdminBookIndexRouteImport
-      parentRoute: typeof AdminRoute
-    }
     '/_publisher/editions/$titleUid': {
       id: '/_publisher/editions/$titleUid'
       path: '/editions/$titleUid'
@@ -377,11 +320,13 @@ declare module '@tanstack/react-router' {
 }
 
 interface PublisherRouteChildren {
+  PublisherCompositionsRoute: typeof PublisherCompositionsRoute
   PublisherIndexRoute: typeof PublisherIndexRoute
   PublisherEditionsTitleUidRoute: typeof PublisherEditionsTitleUidRoute
 }
 
 const PublisherRouteChildren: PublisherRouteChildren = {
+  PublisherCompositionsRoute: PublisherCompositionsRoute,
   PublisherIndexRoute: PublisherIndexRoute,
   PublisherEditionsTitleUidRoute: PublisherEditionsTitleUidRoute,
 }
@@ -392,31 +337,23 @@ const PublisherRouteWithChildren = PublisherRoute._addFileChildren(
 
 interface AdminRouteChildren {
   AdminIndexRoute: typeof AdminIndexRoute
-  AdminBookIndexRoute: typeof AdminBookIndexRoute
   AdminColorIndexRoute: typeof AdminColorIndexRoute
   AdminDeptIndexRoute: typeof AdminDeptIndexRoute
-  AdminDocumentIndexRoute: typeof AdminDocumentIndexRoute
-  AdminEditionIndexRoute: typeof AdminEditionIndexRoute
   AdminFontIndexRoute: typeof AdminFontIndexRoute
   AdminOutputJobIndexRoute: typeof AdminOutputJobIndexRoute
   AdminOutputPresetIndexRoute: typeof AdminOutputPresetIndexRoute
   AdminRoleAssignmentIndexRoute: typeof AdminRoleAssignmentIndexRoute
-  AdminTitleIndexRoute: typeof AdminTitleIndexRoute
   AdminUserIndexRoute: typeof AdminUserIndexRoute
 }
 
 const AdminRouteChildren: AdminRouteChildren = {
   AdminIndexRoute: AdminIndexRoute,
-  AdminBookIndexRoute: AdminBookIndexRoute,
   AdminColorIndexRoute: AdminColorIndexRoute,
   AdminDeptIndexRoute: AdminDeptIndexRoute,
-  AdminDocumentIndexRoute: AdminDocumentIndexRoute,
-  AdminEditionIndexRoute: AdminEditionIndexRoute,
   AdminFontIndexRoute: AdminFontIndexRoute,
   AdminOutputJobIndexRoute: AdminOutputJobIndexRoute,
   AdminOutputPresetIndexRoute: AdminOutputPresetIndexRoute,
   AdminRoleAssignmentIndexRoute: AdminRoleAssignmentIndexRoute,
-  AdminTitleIndexRoute: AdminTitleIndexRoute,
   AdminUserIndexRoute: AdminUserIndexRoute,
 }
 

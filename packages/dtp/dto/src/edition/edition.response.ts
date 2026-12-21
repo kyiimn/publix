@@ -3,6 +3,10 @@ import type {
   EditionStatus,
   ForkReason,
 } from "./edition.enum.js";
+import type { DocumentResponse } from "../document/document.response.js";
+import type { BookSummaryResponse } from "../book/book.response.js";
+import type { TitleResponse } from "../title/title.response.js";
+import type { RoleAssignmentResponse } from "../role/role.response.js";
 
 /** Response type for an edition (Decimal mm columns mapped to numbers). */
 export type EditionResponse = {
@@ -37,4 +41,13 @@ export type EditionListResponse = {
   total: number;
   page?: number;
   limit?: number;
+};
+
+/** Response type for POST /editions/initialize. */
+export type InitializeEditionResponse = {
+  edition: EditionResponse;
+  documents: DocumentResponse[];
+  book: BookSummaryResponse | null;
+  createdTitle: TitleResponse | null;
+  assignments: RoleAssignmentResponse[];
 };

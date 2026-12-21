@@ -12,6 +12,7 @@ describe('role-assignment helpers', () => {
     expect(formatDtpRole('REVIEWER')).toBe('검토자');
     expect(formatDtpRole('APPROVER')).toBe('승인자');
     expect(formatDtpRole('OUTPUT')).toBe('출력자');
+    expect(formatDtpRole('PLANNER')).toBe('기획자(PLANNER)');
     expect(formatPermissionEffect('ALLOW')).toBe('허용');
     expect(formatPermissionEffect('DENY')).toBe('거부');
   });
@@ -55,6 +56,27 @@ describe('role-assignment helpers', () => {
       editionUid: 'edition-1',
       role: 'OUTPUT',
       effect: 'DENY',
+    });
+  });
+
+  it('builds a company-scope payload with both scope fields null', (): void => {
+    const payload = buildRoleAssignmentPayload({
+      subjectType: 'user',
+      userUid: 'user-1',
+      deptUid: '',
+      scopeType: 'company',
+      titleUid: '',
+      editionUid: '',
+      role: 'PLANNER',
+      effect: 'ALLOW',
+    });
+    expect(payload).toEqual({
+      userUid: 'user-1',
+      deptUid: null,
+      titleUid: null,
+      editionUid: null,
+      role: 'PLANNER',
+      effect: 'ALLOW',
     });
   });
 });

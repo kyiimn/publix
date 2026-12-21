@@ -163,6 +163,7 @@ export const ErrorCode = {
   CONTENT_INVALID: 'CONTENT_INVALID',
   PRESET_OPTION_UNSUPPORTED: 'PRESET_OPTION_UNSUPPORTED',
   PRESET_OPTION_CONFLICT: 'PRESET_OPTION_CONFLICT',
+  TEMPLATE_IN_USE: 'TEMPLATE_IN_USE',
 
   // GENERIC
   NOT_FOUND: 'NOT_FOUND',
@@ -312,6 +313,7 @@ export const ERROR_MESSAGES_KR: Readonly<Record<ErrorCode, string>> = {
   [ErrorCode.CONTENT_INVALID]: '문서 콘텐츠가 유효하지 않습니다.',
   [ErrorCode.PRESET_OPTION_UNSUPPORTED]: '이 출력 프리셋의 다음 옵션은 아직 지원하지 않습니다.',
   [ErrorCode.PRESET_OPTION_CONFLICT]: 'press PDF와 TIFF 출력은 동시에 활성화할 수 없습니다.',
+  [ErrorCode.TEMPLATE_IN_USE]: '발행 구성 템플릿에서 참조 중인 문서 템플릿은 삭제할 수 없습니다.',
 
   // GENERIC
   [ErrorCode.NOT_FOUND]: '대상을 찾을 수 없습니다.',

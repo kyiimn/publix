@@ -25,6 +25,9 @@ describe("buildStoragePath", () => {
     expect(buildStoragePath("dtp-doc", "c1", "u1", "json")).toBe(
       "doc/c1/u1.json",
     );
+    expect(buildStoragePath("dtp-doc-template", "c1", "u1", "json")).toBe(
+      "doc-template/c1/u1.json",
+    );
     expect(
       buildStoragePath("dtp-book-pdf", "c1", "u1", "pdf", {
         createdAt: CREATED_AT,
@@ -134,6 +137,12 @@ describe("validateExtension", () => {
     expect(() => storage.validateExtension("dtp-doc", "pdf")).toThrow(
       /Invalid dtp-doc extension/,
     );
+    expect(() => storage.validateExtension("dtp-doc-template", "pdf")).toThrow(
+      /Invalid dtp-doc-template extension/,
+    );
+    expect(() =>
+      storage.validateExtension("dtp-doc-template", "json"),
+    ).not.toThrow();
     expect(() =>
       storage.validateExtension("dtp-asset-proxy", "png"),
     ).not.toThrow();

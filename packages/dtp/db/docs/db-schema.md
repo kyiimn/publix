@@ -16,6 +16,7 @@
    - [출판물 / 발행단위 / 권한](#출판물--발행단위--권한)
    - [업체 자원 / 출판물 오버라이드](#업체-자원--출판물-오버라이드)
    - [문서 / 북 / 출력 작업](#문서--북--출력-작업)
+   - [문서 템플릿 / 구성 템플릿](#문서-템플릿--구성-템플릿)
    - [에셋 / 원고 / 배치](#에셋--원고--배치)
 5. [Enum 정의](#enum-정의)
 6. [주요 워크플로우와 테이블 관계](#주요-워크플로우와-테이블-관계)
@@ -33,8 +34,9 @@
 | 업체 자원 | 4 | `dtp_font`, `dtp_color`, `dtp_unit`, `dtp_output_preset` |
 | 출판물 오버라이드 | 4 | `dtp_title_font_policy`, `dtp_title_font_item`, `dtp_title_color_override`, `dtp_title_color_item` |
 | 문서 / 북 / 출력 작업 | 4 | `dtp_document`, `dtp_book`, `dtp_book_document`, `dtp_output_job` |
+| 문서 템플릿 / 구성 템플릿 | 3 | `dtp_document_template`, `dtp_edition_composition_template`, `dtp_edition_composition_template_item` |
 | 에셋 / 원고 / 배치 | 5 | `dtp_asset`, `dtp_asset_version`, `dtp_asset_placement`, `dtp_article`, `dtp_article_placement` |
-| **합계** | **30** | |
+| **합계** | **33** | |
 
 - Prisma 모델명 ↔ 실제 테이블명은 `@@map("dtp_*")`으로 매핑된다.
 - 스칼라 컬럼은 `@map`으로 snake_case 매핑된다. **`@map`이 없는 필드는 camelCase DB 컬럼명을 유지한다** (예: `Edition.editionNo`, `OutputJob.options`, `OAuthToken.scopes`).
@@ -52,7 +54,7 @@
 | Decimal mm | `Edition.trimWidthMm`/`trimHeightMm`/`paperThicknessMm`/`boardThicknessMm`은 `Decimal(6,2)`/`Decimal(6,3)`이며, 응답 매퍼에서 `Number()`로 변환해 응답 타입 `number`로 노출한다 |
 | 불변 판 | `Edition.status`가 `PUBLISHED`/`ARCHIVED`이면 해당 Edition과 하위 Book·BookDocument·Document의 모든 쓰기 API가 관리자 포함 전원에게 `409 EDITION_IMMUTABLE`로 거부된다 |
 | onDelete 정책 | 회사 계층은 `Cascade`, 감사 추적 사용자 컬럼(created/updated/lock user)은 `SetNull`, `RoleAssignment`의 주체/스코프 FK는 `Cascade`로 고아 행을 차단한다 |
-| RoleAssignment XOR | 주체(`user_uid` XOR `dept_uid`)와 스코프(`title_uid` XOR `edition_uid`)는 PostgreSQL CHECK 제약으로 강제된다 (아래 상세) |
+| RoleAssignment XOR | 주체(`user_uid` XOR `dept_uid`)는 정확히 1, 스코프(`title_uid`, `edition_uid`)는 최대 1(둘 다 NULL = 회사 스코프)로 PostgreSQL CHECK 제약으로 강제된다 (아래 상세) |
 | 북 문서 재정렬 | `dtp_book_document`의 `@@unique([book_uid, sort_order])` 전제로, 재정렬 API는 단일 트랜잭션에서 2단계 음수 오프셋(-1,-2,…) → 0..N-1 갱신을 수행한다 |
 | 문서 잠금 | `is_lock`, `lock_user_uid`, `lock_expires_at`(TTL 15분) 조합. 유효 잠금은 `is_lock = true AND lock_expires_at IS NOT NULL AND lock_expires_at > now()`일 때만 인정한다 |
 
@@ -305,7 +307,7 @@ dtp_output_job ── dtp_book (nullable) / dtp_document (nullable)
 | company_uid | varchar(36) | FK → dtp_company, Cascade | |
 | user_uid | varchar(36)? | FK → dtp_user, Cascade | 주체 (user XOR dept) |
 | dept_uid | varchar(36)? | FK → dtp_dept, Cascade | 주체 |
-| title_uid | varchar(36)? | FK → dtp_title, Cascade | 스코프 (title XOR edition) |
+| title_uid | varchar(36)? | FK → dtp_title, Cascade | 스코프 (title/edition 최대 1, 둘 다 NULL = 회사 스코프) |
 | edition_uid | varchar(36)? | FK → dtp_edition, Cascade | 스코프 |
 | role | enum DtpRole | | |
 | effect | enum PermissionEffect | default ALLOW | ALLOW/DENY |
@@ -318,8 +320,11 @@ dtp_output_job ── dtp_book (nullable) / dtp_document (nullable)
 ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_subject_xor"
   CHECK ((user_uid IS NOT NULL) <> (dept_uid IS NOT NULL));
 ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
-  CHECK ((title_uid IS NOT NULL) <> (edition_uid IS NOT NULL));
+  CHECK (num_nonnulls(title_uid, edition_uid) <= 1);
 ```
+
+> 스코프 CHECK는 마이그레이션 `20261221000000_planner_role_company_scope`에서 "최대 1개"로 완화되었다
+> (둘 다 NULL = 회사 스코프 — 회사 전체 Title/전체 Edition에 적용).
 
 ### 업체 자원 / 출판물 오버라이드
 
@@ -507,6 +512,62 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
 
 - **Index:** `[status, created_at]`, `[company_uid, edition_uid, created_at]`, `[status, target_type, created_at]`(클레임 경로), `[status, heartbeat_at]`(Reaper 경로)
 
+### 문서 템플릿 / 구성 템플릿
+
+#### `dtp_document_template` (DocumentTemplate)
+
+씨앗 `DocumentData`(규격+마스터+스타일+프레임)의 컨테이너. 규격은 `storage_uid`가 가리키는 `DocumentData`가 소유하며, 별도 규격 컬럼을 두지 않는다.
+
+| 컬럼 | 타입 | 제약 | 설명 |
+|------|------|------|------|
+| uid | varchar(36) | PK, uuid | |
+| company_uid | varchar(36) | FK → dtp_company, Cascade | |
+| title_uid | varchar(36)? | FK → dtp_title, SetNull | null = 업체 공용, 값 = Title 전용 |
+| name | varchar(200) | | |
+| description | varchar(4096)? | | |
+| storage_uid | varchar(255) | | `dtp-doc-template` 저장 상대경로 (`doc-template/{companyUid}/{uid}.json`) |
+| sort | int | default 0 | |
+| is_use | boolean | default true | |
+| created_user_uid / updated_user_uid | varchar(36)? | FK → dtp_user, SetNull | |
+| created_at / updated_at | timestamp | | |
+
+- **Unique:** `[company_uid, name]`
+- **Index:** `[company_uid, title_uid]`
+- **사용처 (Usage):** `document-template.service.ts`, `template-content.ts`, `edition-initialize.ts`
+
+#### `dtp_edition_composition_template` (EditionCompositionTemplate)
+
+문서 템플릿의 순서 목록(구성) 컨테이너.
+
+| 컬럼 | 타입 | 제약 | 설명 |
+|------|------|------|------|
+| uid | varchar(36) | PK, uuid | |
+| company_uid | varchar(36) | FK → dtp_company, Cascade | |
+| title_uid | varchar(36)? | FK → dtp_title, SetNull | null = 업체 공용 |
+| name | varchar(200) | | |
+| description | varchar(4096)? | | |
+| sort | int | default 0 | |
+| is_use | boolean | default true | |
+| created_user_uid / updated_user_uid | varchar(36)? | FK → dtp_user, SetNull | |
+| created_at / updated_at | timestamp | | |
+
+- **Unique:** `[company_uid, name]`
+- **Index:** `[company_uid, title_uid]`
+
+#### `dtp_edition_composition_template_item` (EditionCompositionTemplateItem)
+
+| 컬럼 | 타입 | 제약 | 설명 |
+|------|------|------|------|
+| uid | varchar(36) | PK, uuid | |
+| composition_uid | varchar(36) | FK → dtp_edition_composition_template, Cascade | |
+| document_template_uid | varchar(36) | FK → dtp_document_template, Restrict | 참조 중 템플릿 삭제 차단(`TEMPLATE_IN_USE`) |
+| document_name | varchar(200) | | 생성 문서 제목 |
+| sort_order | int | default 0 | |
+| assignee_user_uid | varchar(36)? | FK → dtp_user, SetNull | 편집자 배정 |
+
+- **Unique:** `[composition_uid, sort_order]`
+- **Index:** `[document_template_uid]`
+
 ### 에셋 / 원고 / 배치
 
 #### `dtp_asset` (Asset)
@@ -604,7 +665,7 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
 | `EditionStatus` | `DRAFT`, `IN_REVIEW`, `APPROVED`, `PUBLISHED`, `ARCHIVED` |
 | `ForkReason` | `NEW`, `REPRINT`, `REVISION` |
 | `BindingType` | `PERFECT`, `SADDLE_STITCH`, `HARDCOVER` |
-| `DtpRole` | `VIEWER`, `EDITOR`, `REVIEWER`, `APPROVER`, `OUTPUT` |
+| `DtpRole` | `VIEWER`, `EDITOR`, `REVIEWER`, `APPROVER`, `OUTPUT`, `PLANNER` |
 | `PermissionEffect` | `ALLOW`, `DENY` |
 | `TitleFontPolicyMode` | `INHERIT_ALL`, `ALLOWLIST`, `EXTEND` |
 | `TitleColorOperation` | `OVERRIDE`, `EXTEND`, `HIDE` |

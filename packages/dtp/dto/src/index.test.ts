@@ -46,6 +46,7 @@ describe("packages/dtp/dto barrel smoke test", () => {
       "REVIEWER",
       "APPROVER",
       "OUTPUT",
+      "PLANNER",
     ]);
     expect(PERMISSION_EFFECT).toEqual(["ALLOW", "DENY"]);
   });
@@ -56,6 +57,7 @@ describe("packages/dtp/dto barrel smoke test", () => {
     expect(editionStatusSchema.parse("DRAFT")).toBe("DRAFT");
     expect(forkReasonSchema.parse("REVISION")).toBe("REVISION");
     expect(dtpRoleSchema.parse("EDITOR")).toBe("EDITOR");
+    expect(dtpRoleSchema.parse("PLANNER")).toBe("PLANNER");
     expect(permissionEffectSchema.parse("DENY")).toBe("DENY");
     expect(paginationSchema.parse({ page: "2", limit: "50" })).toEqual({
       page: 2,

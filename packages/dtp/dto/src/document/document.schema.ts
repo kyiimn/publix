@@ -1,10 +1,11 @@
 import { z } from "zod";
 import { paginationSchema } from "../shared/pagination.schema.js";
 
-/** Schema for creating a document. Initial content is initialized with minimal DocumentData by the server. */
+/** Schema for creating a document. Initial content is cloned from a template or minimal A4 data. */
 export const createDocumentSchema = z.object({
   editionUid: z.string().uuid(),
   title: z.string().min(1).max(200),
+  documentTemplateUid: z.string().uuid().optional(),
 });
 
 /** Schema for updating document metadata. */

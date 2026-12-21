@@ -53,6 +53,26 @@ describe("createRoleAssignmentSchema XOR validation", () => {
     expect(result.success).toBe(true);
   });
 
+  it("accepts company scope when neither titleUid nor editionUid is provided", () => {
+    const result = createRoleAssignmentSchema.safeParse({
+      userUid: USER_UID,
+      role: "PLANNER",
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.role).toBe("PLANNER");
+    }
+  });
+
+  it("accepts PLANNER as a valid role", () => {
+    const result = createRoleAssignmentSchema.safeParse({
+      userUid: USER_UID,
+      titleUid: TITLE_UID,
+      role: "PLANNER",
+    });
+    expect(result.success).toBe(true);
+  });
+
   it("rejects invalid role and effect enum values", () => {
     const invalidRole = createRoleAssignmentSchema.safeParse({
       userUid: USER_UID,

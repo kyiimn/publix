@@ -102,6 +102,28 @@ describe("TitleService", () => {
     expect(adminAll.items).toHaveLength(3);
   });
 
+  it("requires company PLANNER (or admin role) to create a title", async () => {
+    const companyUid = await createCompany();
+    const member = await createUser(companyUid, "MEMBER");
+    const planner = await createUser(companyUid, "MEMBER");
+    const admin = await createUser(companyUid, "OPERATOR");
+    await prisma.roleAssignment.create({
+      data: { companyUid, userUid: planner.uid, role: "PLANNER", effect: "ALLOW" },
+    });
+
+    await expect(
+      service.create(companyUid, member, { name: `Denied ${randomUUID()}`, publicationType: "BOOK" }),
+    ).rejects.toMatchObject({ status: 403, code: ErrorCode.ROLE_DENIED });
+
+    await expect(
+      service.create(companyUid, planner, { name: `Planner ${randomUUID()}`, publicationType: "BOOK" }),
+    ).resolves.toMatchObject({ name: expect.stringContaining("Planner") });
+
+    await expect(
+      service.create(companyUid, admin, { name: `Admin ${randomUUID()}`, publicationType: "BOOK" }),
+    ).resolves.toMatchObject({ name: expect.stringContaining("Admin") });
+  });
+
   it("reflects a HIDE color override in GET /resources?titleUid", async () => {
     const companyUid = await createCompany();
     const admin = await createUser(companyUid, "OPERATOR");

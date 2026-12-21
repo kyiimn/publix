@@ -22,6 +22,7 @@ import {
   type EditionResponse,
   type EditionStatus,
   type ForkEditionRequest,
+  type PublicationType,
   type UpdateEditionRequest,
 } from "@publix/dtp-dto";
 import type { AuthUserEntity } from "@/modules/auth/auth.types";
@@ -65,23 +66,28 @@ const resolveStatusAction = (from: EditionStatus, to: EditionStatus): EditionAct
   return "ARCHIVE";
 };
 
-const assertPublicationTypeFields = (
-  publicationType: "BOOK" | "MAGAZINE",
+/**
+ * Rejects edition fields that belong to the other publication type.
+ *
+ * @param publicationType - Resolved title publication type.
+ * @param fields - Edition fields to validate (null/undefined means unset).
+ * @returns Nothing.
+ * @throws {HttpError} 422 `VALIDATION_ERROR` when a forbidden field is set.
+ */
+export const assertPublicationTypeFields = (
+  publicationType: PublicationType,
   fields: {
-    editionNo?: number | undefined;
-    printingNo?: number | undefined;
-    isbn13?: string | undefined;
-    volumeNo?: number | undefined;
-    issueNo?: number | undefined;
-    coverDate?: Date | undefined;
+    editionNo?: number | null | undefined;
+    printingNo?: number | null | undefined;
+    isbn13?: string | null | undefined;
+    volumeNo?: number | null | undefined;
+    issueNo?: number | null | undefined;
+    coverDate?: Date | null | undefined;
   },
 ): void => {
+  const isSet = (value: unknown): boolean => value !== undefined && value !== null;
   if (publicationType === "BOOK") {
-    if (
-      fields.volumeNo !== undefined ||
-      fields.issueNo !== undefined ||
-      fields.coverDate !== undefined
-    ) {
+    if (isSet(fields.volumeNo) || isSet(fields.issueNo) || isSet(fields.coverDate)) {
       throw new HttpError(
         422,
         "Magazine-only fields (volumeNo, issueNo, coverDate) cannot be set on a BOOK edition",
@@ -90,11 +96,7 @@ const assertPublicationTypeFields = (
     }
     return;
   }
-  if (
-    fields.editionNo !== undefined ||
-    fields.printingNo !== undefined ||
-    fields.isbn13 !== undefined
-  ) {
+  if (isSet(fields.editionNo) || isSet(fields.printingNo) || isSet(fields.isbn13)) {
     throw new HttpError(
       422,
       "Book-only fields (editionNo, printingNo, isbn13) cannot be set on a MAGAZINE edition",
@@ -109,7 +111,7 @@ export class EditionService {
     user: AuthUserEntity,
     dto: CreateEditionRequest,
   ): Promise<EditionResponse> => {
-    await assertTitleRole(user, dto.titleUid, "EDITOR");
+    await assertTitleRole(user, dto.titleUid, "PLANNER");
     const title = await prisma.title.findFirst({
       where: { uid: dto.titleUid, companyUid },
       select: { publicationType: true },

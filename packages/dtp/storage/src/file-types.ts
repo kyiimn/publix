@@ -15,6 +15,12 @@ export const FILE_TYPES = {
     pathPrefix: "doc",
     dateSource: null,
   },
+  "dtp-doc-template": {
+    extensions: [".json"],
+    partitionByDate: false,
+    pathPrefix: "doc-template",
+    dateSource: null,
+  },
   "dtp-book-pdf": {
     extensions: [".pdf"],
     partitionByDate: true,

@@ -14,6 +14,7 @@ const DTP_ROLE_LABELS: Record<DtpRole, string> = {
   REVIEWER: '검토자',
   APPROVER: '승인자',
   OUTPUT: '출력자',
+  PLANNER: '기획자(PLANNER)',
 };
 
 const EFFECT_LABELS: Record<PermissionEffect, string> = {
@@ -93,7 +94,7 @@ export const createColumns = (lookups: RoleAssignmentLookups): ColumnDef<RoleAss
       const { titleUid, editionUid } = row.original;
       if (titleUid !== null) return `출판물: ${lookups.titleLabel(titleUid) ?? titleUid}`;
       if (editionUid !== null) return `발행 단위: ${lookups.editionLabel(editionUid) ?? editionUid}`;
-      return EMPTY_VALUE;
+      return '회사 전체';
     },
     enableSorting: false,
   },

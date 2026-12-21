@@ -392,10 +392,7 @@ export class BookService {
       throw new HttpError(422, "Title is required for a new document", ErrorCode.VALIDATION_ERROR);
     }
     const documentUid = randomUUID();
-    const initialData = buildMinimalDocumentData(
-      edition.trimWidthMm !== null ? Number(edition.trimWidthMm) : null,
-      edition.trimHeightMm !== null ? Number(edition.trimHeightMm) : null,
-    );
+    const initialData = buildMinimalDocumentData();
     const storageUid = await storage.save(
       "dtp-doc",
       companyUid,

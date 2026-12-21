@@ -1,6 +1,10 @@
 import * as React from 'react';
 import { z } from 'zod';
-import type { DocumentResponse, EditionResponse } from '@publix/dtp-dto';
+import type {
+  DocumentResponse,
+  DocumentTemplateResponse,
+  EditionResponse,
+} from '@publix/dtp-dto';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -30,9 +34,12 @@ import {
 const documentFormSchema = z.object({
   editionUid: z.string().uuid('발행 단위를 선택하세요'),
   title: z.string().trim().min(1, '문서명을 입력하세요').max(200, '문서명은 200자 이하여야 합니다'),
+  documentTemplateUid: z.string(),
 });
 
 export type DocumentFormData = z.infer<typeof documentFormSchema>;
+
+const NO_TEMPLATE_VALUE = '__none__';
 
 type DocumentDialogProps = {
   open: boolean;
@@ -40,6 +47,8 @@ type DocumentDialogProps = {
   onSaved: () => void;
   document?: DocumentResponse | undefined;
   editions: EditionResponse[];
+  defaultEditionUid?: string;
+  templates?: DocumentTemplateResponse[];
   onLoadData: (uid: string) => Promise<DocumentResponse>;
   onSubmit: (data: DocumentFormData, isEdit: boolean, documentUid?: string) => Promise<void>;
   onDelete: (documentUid: string) => Promise<void>;
@@ -68,13 +77,19 @@ export function DocumentDialog({
   onSaved,
   document,
   editions,
+  defaultEditionUid,
+  templates = [],
   onLoadData,
   onSubmit,
   onDelete,
 }: DocumentDialogProps): React.ReactElement {
   const isEdit = document !== undefined;
 
-  const [form, setForm] = React.useState<DocumentFormData>({ editionUid: '', title: '' });
+  const [form, setForm] = React.useState<DocumentFormData>({
+    editionUid: '',
+    title: '',
+    documentTemplateUid: '',
+  });
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
   const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
@@ -88,7 +103,7 @@ export function DocumentDialog({
       void (async () => {
         try {
           const fresh = await onLoadData(document.uid);
-          setForm({ editionUid: fresh.editionUid, title: fresh.title });
+          setForm({ editionUid: fresh.editionUid, title: fresh.title, documentTemplateUid: '' });
         } catch (err) {
           const message = err instanceof Error ? err.message : '요청을 처리할 수 없습니다.';
           setError(message);
@@ -97,12 +112,12 @@ export function DocumentDialog({
         }
       })();
     } else {
-      setForm({ editionUid: '', title: '' });
+      setForm({ editionUid: defaultEditionUid ?? '', title: '', documentTemplateUid: '' });
     }
     setFieldErrors({});
     setError(null);
     setSubmitting(false);
-  }, [open, document, onLoadData]);
+  }, [open, document, defaultEditionUid, onLoadData]);
 
   const handleSubmit = React.useCallback(
     async (event: React.FormEvent): Promise<void> => {
@@ -148,6 +163,9 @@ export function DocumentDialog({
 
   const selectedEditionName =
     editions.find((edition) => edition.uid === form.editionUid)?.name ?? '발행 단위를 선택하세요';
+  const selectedTemplateName =
+    templates.find((template) => template.uid === form.documentTemplateUid)?.name ??
+    '빈 문서 (A4 기본)';
 
   return (
     <>
@@ -205,6 +223,41 @@ export function DocumentDialog({
                   <p className="text-sm text-destructive">{fieldErrors.editionUid.join(', ')}</p>
                 )}
               </div>
+              {!isEdit && (
+                <div className="grid gap-2">
+                  <Label htmlFor="document-template">문서 템플릿</Label>
+                  <Select
+                    value={
+                      form.documentTemplateUid === ''
+                        ? NO_TEMPLATE_VALUE
+                        : form.documentTemplateUid
+                    }
+                    onValueChange={(value) => {
+                      const next = value === NO_TEMPLATE_VALUE ? '' : (value ?? '');
+                      setForm((prev) => ({ ...prev, documentTemplateUid: next }));
+                    }}
+                  >
+                    <SelectTrigger id="document-template" className="w-full">
+                      <SelectValue placeholder="빈 문서 (A4 기본)">
+                        {selectedTemplateName}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NO_TEMPLATE_VALUE}>빈 문서 (A4 기본)</SelectItem>
+                      {templates.map((template) => (
+                        <SelectItem key={template.uid} value={template.uid}>
+                          {template.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {form.documentTemplateUid !== '' && (
+                    <p className="text-xs text-muted-foreground">
+                      규격: 이 템플릿 ({selectedTemplateName})
+                    </p>
+                  )}
+                </div>
+              )}
               <div className="grid gap-2">
                 <Label htmlFor="document-title">
                   문서명 <span className="text-destructive">*</span>

@@ -1,11 +1,7 @@
 import * as React from 'react';
 import {
   ArrowLeft,
-  BookCopy,
-  BookMarked,
-  BookOpen,
   FileOutput,
-  FileText,
   Landmark,
   ListChecks,
   Palette,
@@ -26,6 +22,49 @@ import { UnitDialog } from '@/components/unit';
 type AdminShellProps = {
   children: React.ReactNode;
 };
+
+/**
+ * Builds admin navigation groups after title/edition/document/book moved to the publisher area.
+ *
+ * @param onOpenUnit - Handler opening the company unit dialog.
+ * @returns Admin navigation groups.
+ * @throws This function does not throw.
+ */
+export const createAdminNavGroups = (
+  onOpenUnit: () => void,
+): readonly NavGroup[] => [
+  {
+    label: '계정',
+    items: [
+      { label: '사용자', icon: Users, to: '/admin/user' } satisfies NavItem,
+      { label: '부서', icon: Landmark, to: '/admin/dept' } satisfies NavItem,
+      { label: '역할 부여', icon: ShieldCheck, to: '/admin/role-assignment' } satisfies NavItem,
+    ],
+  },
+  {
+    label: '조판',
+    items: [
+      { label: '글꼴', icon: Type, to: '/admin/font' } satisfies NavItem,
+      { label: '색상', icon: Palette, to: '/admin/color' } satisfies NavItem,
+      {
+        label: '단위',
+        icon: Ruler,
+        onClick: onOpenUnit,
+      } satisfies NavItem,
+    ],
+  },
+  {
+    label: '송출',
+    items: [
+      { label: '출력 프리셋', icon: FileOutput, to: '/admin/output-preset' } satisfies NavItem,
+      { label: '출력 작업', icon: ListChecks, to: '/admin/output-job' } satisfies NavItem,
+    ],
+  },
+  {
+    label: '편집기',
+    items: [{ label: '출판물 목록', icon: ArrowLeft, to: '/' } satisfies NavItem],
+  },
+];
 
 /**
  * DTP layout admin shell — the app `AppShell` wrapper configured with the
@@ -50,50 +89,9 @@ export const AdminShell = ({ children }: AdminShellProps): React.ReactElement =>
     return saved ? { to, search: saved } : { to };
   };
 
-  const groups: readonly NavGroup[] = [
-    {
-      label: '계정',
-      items: [
-        { label: '사용자', icon: Users, to: '/admin/user' } satisfies NavItem,
-        { label: '부서', icon: Landmark, to: '/admin/dept' } satisfies NavItem,
-        { label: '역할 부여', icon: ShieldCheck, to: '/admin/role-assignment' } satisfies NavItem,
-      ],
-    },
-    {
-      label: '게재',
-      items: [
-        { label: '출판물', icon: BookOpen, to: '/admin/title' } satisfies NavItem,
-        { label: '발행 단위', icon: BookCopy, to: '/admin/edition' } satisfies NavItem,
-        { label: '문서', icon: FileText, to: '/admin/document' } satisfies NavItem,
-        { label: '북', icon: BookMarked, to: '/admin/book' } satisfies NavItem,
-      ],
-    },
-    {
-      label: '조판',
-      items: [
-        { label: '글꼴', icon: Type, to: '/admin/font' } satisfies NavItem,
-        { label: '색상', icon: Palette, to: '/admin/color' } satisfies NavItem,
-        {
-          label: '단위',
-          icon: Ruler,
-          onClick: (): void => {
-            setUnitDialogOpen(true);
-          },
-        } satisfies NavItem,
-      ],
-    },
-    {
-      label: '송출',
-      items: [
-        { label: '출력 프리셋', icon: FileOutput, to: '/admin/output-preset' } satisfies NavItem,
-        { label: '출력 작업', icon: ListChecks, to: '/admin/output-job' } satisfies NavItem,
-      ],
-    },
-    {
-      label: '편집기',
-      items: [{ label: '출판물 목록', icon: ArrowLeft, to: '/' } satisfies NavItem],
-    },
-  ];
+  const groups = createAdminNavGroups(() => {
+    setUnitDialogOpen(true);
+  });
 
   return (
     <>

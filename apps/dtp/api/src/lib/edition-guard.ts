@@ -57,7 +57,13 @@ export const resolveEditionRoles = async (
       companyUid: user.companyUid,
       AND: [
         { OR: buildSubjectOr(user) },
-        { OR: [{ editionUid: edition.uid }, { titleUid: edition.titleUid }] },
+        {
+          OR: [
+            { editionUid: edition.uid },
+            { titleUid: edition.titleUid },
+            { titleUid: null, editionUid: null },
+          ],
+        },
       ],
     },
     select: ASSIGNMENT_SELECT,
@@ -120,7 +126,10 @@ export const resolveTitleRoles = async (
   const rows = await prisma.roleAssignment.findMany({
     where: {
       companyUid: user.companyUid,
-      AND: [{ OR: buildSubjectOr(user) }, { titleUid }],
+      AND: [
+        { OR: buildSubjectOr(user) },
+        { OR: [{ titleUid }, { titleUid: null, editionUid: null }] },
+      ],
     },
     select: ASSIGNMENT_SELECT,
   });
@@ -157,6 +166,18 @@ export const listViewableEditionUids = async (
               some: { companyUid, OR: buildSubjectOr(user), editionUid: { not: null } },
             },
           },
+          {
+            company: {
+              roleAssignments: {
+                some: {
+                  companyUid,
+                  OR: buildSubjectOr(user),
+                  titleUid: null,
+                  editionUid: null,
+                },
+              },
+            },
+          },
         ],
       }),
     },
@@ -173,7 +194,13 @@ export const listViewableEditionUids = async (
       companyUid,
       AND: [
         { OR: buildSubjectOr(user) },
-        { OR: [{ editionUid: { in: editionUids } }, { titleUid: { in: titleUids } }] },
+        {
+          OR: [
+            { editionUid: { in: editionUids } },
+            { titleUid: { in: titleUids } },
+            { titleUid: null, editionUid: null },
+          ],
+        },
       ],
     },
     select: ASSIGNMENT_SELECT,
@@ -181,6 +208,7 @@ export const listViewableEditionUids = async (
 
   const byEdition = new Map<string, RoleAssignmentLike[]>();
   const byTitle = new Map<string, RoleAssignmentLike[]>();
+  const companyRows: RoleAssignmentLike[] = [];
   for (const row of allRows) {
     if (row.editionUid !== null) {
       const list = byEdition.get(row.editionUid) ?? [];
@@ -192,13 +220,16 @@ export const listViewableEditionUids = async (
       list.push(row);
       byTitle.set(row.titleUid, list);
     }
+    if (row.titleUid === null && row.editionUid === null) {
+      companyRows.push(row);
+    }
   }
 
   const viewable: string[] = [];
   for (const edition of candidates) {
     const editionRows = byEdition.get(edition.uid) ?? [];
     const titleRows = byTitle.get(edition.titleUid) ?? [];
-    const roles = evaluateEffectiveRoles([...editionRows, ...titleRows], {
+    const roles = evaluateEffectiveRoles([...editionRows, ...titleRows, ...companyRows], {
       userUid: user.uid,
       deptUid: user.deptUid,
       companyRole: user.companyRole,
@@ -215,10 +246,26 @@ const resolveAssignedTitleRolesMap = async (
   companyUid: string,
   user: AuthUserEntity,
 ): Promise<Map<string, ReadonlySet<DtpRole>>> => {
-  const rows = await prisma.roleAssignment.findMany({
-    where: { companyUid, OR: buildSubjectOr(user), titleUid: { not: null } },
-    select: ASSIGNMENT_SELECT,
-  });
+  const [rows, companyRows] = await Promise.all([
+    prisma.roleAssignment.findMany({
+      where: { companyUid, OR: buildSubjectOr(user), titleUid: { not: null } },
+      select: ASSIGNMENT_SELECT,
+    }),
+    prisma.roleAssignment.findMany({
+      where: {
+        companyUid,
+        OR: buildSubjectOr(user),
+        titleUid: null,
+        editionUid: null,
+      },
+      select: ASSIGNMENT_SELECT,
+    }),
+  ]);
+  const subject = {
+    userUid: user.uid,
+    deptUid: user.deptUid,
+    companyRole: user.companyRole,
+  };
   const byTitle = new Map<string, RoleAssignmentLike[]>();
   for (const row of rows) {
     if (row.titleUid === null) continue;
@@ -227,15 +274,50 @@ const resolveAssignedTitleRolesMap = async (
     byTitle.set(row.titleUid, list);
   }
   const result = new Map<string, ReadonlySet<DtpRole>>();
-  for (const [titleUid, titleRows] of byTitle) {
-    const roles = evaluateEffectiveRoles(titleRows, {
-      userUid: user.uid,
-      deptUid: user.deptUid,
-      companyRole: user.companyRole,
+  if (companyRows.length > 0) {
+    const titles = await prisma.title.findMany({
+      where: { companyUid },
+      select: { uid: true },
     });
-    result.set(titleUid, roles);
+    for (const title of titles) {
+      const titleRows = byTitle.get(title.uid) ?? [];
+      result.set(
+        title.uid,
+        evaluateEffectiveRoles([...titleRows, ...companyRows], subject),
+      );
+    }
+  }
+  for (const [titleUid, titleRows] of byTitle) {
+    if (result.has(titleUid)) continue;
+    result.set(titleUid, evaluateEffectiveRoles(titleRows, subject));
   }
   return result;
+};
+
+export const resolveCompanyRoles = async (
+  user: AuthUserEntity,
+): Promise<ReadonlySet<DtpRole>> => {
+  const rows = await prisma.roleAssignment.findMany({
+    where: {
+      companyUid: user.companyUid,
+      AND: [
+        { OR: buildSubjectOr(user) },
+        { titleUid: null, editionUid: null },
+      ],
+    },
+    select: ASSIGNMENT_SELECT,
+  });
+  return evaluateEffectiveRoles(rows.map(toAssignmentLike), {
+    userUid: user.uid,
+    deptUid: user.deptUid,
+    companyRole: user.companyRole,
+  });
+};
+
+export const assertCompanyPlanner = async (user: AuthUserEntity): Promise<void> => {
+  if (!(await resolveCompanyRoles(user)).has("PLANNER")) {
+    throw new HttpError(403, "Company PLANNER role required", ErrorCode.ROLE_DENIED);
+  }
 };
 
 export const listAssignedTitleUids = async (

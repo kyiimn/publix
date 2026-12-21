@@ -33,28 +33,29 @@ const refineSubjectXor = (
   });
 };
 
-const refineScopeXor = (
+const refineScopeAtMostOne = (
   data: { titleUid?: string | null; editionUid?: string | null },
   ctx: RoleAssignmentSuperRefineContext,
 ): void => {
   const count =
     (data.titleUid !== undefined && data.titleUid !== null ? 1 : 0) +
     (data.editionUid !== undefined && data.editionUid !== null ? 1 : 0);
-  if (count === 1) {
+  if (count <= 1) {
+    // 0 = company scope (both null), 1 = title or edition scope
     return;
   }
   ctx.addIssue({
     code: z.ZodIssueCode.custom,
-    message: "titleUid와 editionUid 중 정확히 하나를 지정해야 합니다",
-    path: count === 0 ? ["titleUid"] : ["titleUid", "editionUid"],
+    message: "titleUid와 editionUid는 동시에 지정할 수 없습니다",
+    path: ["titleUid", "editionUid"],
   });
 };
 
-/** Schema for creating a role assignment (subject XOR + scope XOR). */
+/** Schema for creating a role assignment (subject XOR + scope at most one). */
 export const createRoleAssignmentSchema = roleAssignmentBaseSchema.superRefine(
   (data, ctx) => {
     refineSubjectXor(data, ctx);
-    refineScopeXor(data, ctx);
+    refineScopeAtMostOne(data, ctx);
   },
 );
 
@@ -66,7 +67,7 @@ export const updateRoleAssignmentSchema = roleAssignmentBaseSchema
       refineSubjectXor(data, ctx);
     }
     if (data.titleUid !== undefined || data.editionUid !== undefined) {
-      refineScopeXor(data, ctx);
+      refineScopeAtMostOne(data, ctx);
     }
   });
 

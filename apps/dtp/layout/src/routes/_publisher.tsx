@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { createFileRoute, Outlet, redirect } from '@tanstack/react-router';
-import { BookOpen, ShieldCheck } from 'lucide-react';
+import { BookOpen, Layers, ShieldCheck } from 'lucide-react';
 import { SidebarProvider, TooltipProvider, type NavGroup, type NavItem } from '@publix/ui';
 import { AppShell } from '@/components/layout';
 import { useAuth } from '@/stores/auth-store';
@@ -19,6 +19,7 @@ const PublisherLayout = (): React.ReactElement => {
 
   const items: readonly NavItem[] = [
     { label: '출판물 목록', icon: BookOpen, to: '/' },
+    { label: '구성 템플릿', icon: Layers, to: '/compositions' },
     ...(canManage ? [{ label: '관리', icon: ShieldCheck, to: '/admin' }] : []),
   ];
   const groups: readonly NavGroup[] = [{ items }];

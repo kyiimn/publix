@@ -95,6 +95,46 @@ describe("RoleAssignmentService", () => {
     expect(await prisma.roleAssignment.findUnique({ where: { uid: created.uid } })).toBeNull();
   });
 
+  it("creates a company-scoped assignment when titleUid and editionUid are null", async () => {
+    const companyUid = await createCompany("ra-company-scope");
+    const user = await prisma.user.create({
+      data: { companyUid, loginId: `ra-${randomUUID()}`, password: "x", name: "Company Planner" },
+    });
+    const created = await service.create(companyUid, {
+      userUid: user.uid,
+      role: "PLANNER",
+      effect: "ALLOW",
+    });
+    expect(created.titleUid).toBeNull();
+    expect(created.editionUid).toBeNull();
+    expect(created.role).toBe("PLANNER");
+  });
+
+  it("enforces at-most-one scope at the database level", async () => {
+    const companyUid = await createCompany("ra-scope-check");
+    const user = await prisma.user.create({
+      data: { companyUid, loginId: `ra-${randomUUID()}`, password: "x", name: "Scope User" },
+    });
+    const title = await prisma.title.create({
+      data: { companyUid, name: `Scope Title ${randomUUID()}` },
+    });
+    const edition = await prisma.edition.create({
+      data: { companyUid, titleUid: title.uid, name: "Scope Edition" },
+    });
+
+    await expect(
+      prisma.roleAssignment.create({
+        data: {
+          companyUid,
+          userUid: user.uid,
+          titleUid: title.uid,
+          editionUid: edition.uid,
+          role: "VIEWER",
+        },
+      }),
+    ).rejects.toThrow();
+  });
+
   it("rejects partial PATCH that would violate subject/scope XOR with 422", async () => {
     const companyUid = await createCompany("ra-partial-xor");
     const user = await prisma.user.create({

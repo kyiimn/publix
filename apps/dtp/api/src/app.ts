@@ -10,10 +10,13 @@ import { requestIdMiddleware } from "@/modules/log/request-id.middleware";
 import authRouter from "@/modules/auth/auth.route";
 import systemRouter from "@/modules/system/system.route";
 import adminRouter from "@/modules/admin/admin.route";
+import userRouter from "@/modules/user/user.route";
 import resourceRouter from "@/modules/resource/resource.route";
 import titleRouter from "@/modules/title/title.route";
 import editionRouter from "@/modules/edition/edition.route";
 import documentRouter from "@/modules/document/document.route";
+import documentTemplateRouter from "@/modules/document-template/document-template.route";
+import editionCompositionRouter from "@/modules/edition-composition/edition-composition.route";
 import bookRouter from "@/modules/book/book.route";
 import assetRouter from "@/modules/asset/asset.route";
 import articleRouter, { articlePlacementRouter } from "@/modules/article/article.route";
@@ -49,10 +52,13 @@ export const createApp = (): Application => {
 
   app.use("/auth", authRouter);
   app.use("/system", allowIP(ADMIN_ALLOWED_IPS), systemRouter);
+  app.use("/users", userRouter);
   app.use("/admin", adminRouter);
   app.use("/resources", resourceRouter);
   app.use("/titles", titleRouter);
   app.use("/editions", editionRouter);
+  app.use("/document-templates", documentTemplateRouter);
+  app.use("/edition-compositions", editionCompositionRouter);
   app.use("/documents", documentRouter);
   app.use("/books", bookRouter);
   app.use("/assets", assetRouter);

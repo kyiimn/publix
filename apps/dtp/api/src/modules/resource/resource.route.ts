@@ -9,6 +9,7 @@ const router = Router();
 
 router.use(authenticate, requireCompanyScope);
 router.get("/", controller.get);
+router.get("/output-presets", controller.listOutputPresets);
 router.get("/fonts/:uid/file", controller.downloadFont);
 
 export default router;

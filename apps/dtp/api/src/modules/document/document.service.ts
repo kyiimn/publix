@@ -26,6 +26,7 @@ import {
   type UpdateDocumentRequest,
 } from "@publix/dtp-dto";
 import type { AuthUserEntity } from "@/modules/auth/auth.types";
+import { readDocumentTemplateContent } from "@/modules/document-template";
 import { scanAssetPlacements } from "./content-scanner";
 import { calcLockExpiresAt, isLockValid } from "./lock";
 import {
@@ -79,15 +80,19 @@ export class DocumentService {
     const { edition } = await assertEditionAction(user, dto.editionUid, "EDIT");
     assertEditionEditable(edition);
     const uid = randomUUID();
-    const initialContent = buildMinimalDocumentData(
-      edition.trimWidthMm === null ? null : Number(edition.trimWidthMm),
-      edition.trimHeightMm === null ? null : Number(edition.trimHeightMm),
-    );
+    const initialContent =
+      dto.documentTemplateUid !== undefined
+        ? await readDocumentTemplateContent(
+            companyUid,
+            dto.documentTemplateUid,
+            edition.titleUid,
+          )
+        : Buffer.from(JSON.stringify(buildMinimalDocumentData()));
     const storageUid = await storage.save(
       "dtp-doc",
       companyUid,
       uid,
-      Buffer.from(JSON.stringify(initialContent)),
+      initialContent,
       "json",
     );
     try {

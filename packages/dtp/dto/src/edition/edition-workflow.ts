@@ -71,6 +71,10 @@ const ROLE_ACTION_RULES: Record<DtpRole, readonly ActionRule[]> = {
     { action: "EXPORT_FINAL", statuses: ["APPROVED"] },
     { action: "EXPORT_RERUN", statuses: ["PUBLISHED"] },
   ],
+  PLANNER: [
+    { action: "VIEW", statuses: ALL_STATUSES },
+    { action: "EDIT", statuses: ["DRAFT"] },
+  ],
 };
 
 /**

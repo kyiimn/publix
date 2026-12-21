@@ -1,10 +1,12 @@
 import { Request, Response, NextFunction } from "express";
 import { EditionService } from "./edition.service";
+import { EditionInitializeService } from "./edition-initialize";
 import {
   createEditionSchema,
   editionListQuerySchema,
   editionStatusChangeSchema,
   forkEditionSchema,
+  initializeEditionSchema,
   uidParamSchema,
   updateEditionSchema,
 } from "@publix/dtp-dto";
@@ -14,7 +16,10 @@ import { extractActor } from "@/modules/log/log-context";
 import { LogAction, LogModule } from "@publix/dtp-db";
 
 export class EditionController {
-  constructor(private readonly _service: EditionService) {}
+  constructor(
+    private readonly _service: EditionService,
+    private readonly _initializeService: EditionInitializeService = new EditionInitializeService(),
+  ) {}
 
   list = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
@@ -32,6 +37,25 @@ export class EditionController {
       const user = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
       res.status(200).json({ ok: true, data: await this._service.getByUid(user.companyUid, user, uid) });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  initialize = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const user = requireUser(req);
+      const parsed = initializeEditionSchema.safeParse(req.body);
+      if (!parsed.success) {
+        next(parsed.error);
+        return;
+      }
+      const result = await this._initializeService.initialize(
+        user.companyUid,
+        user,
+        parsed.data,
+      );
+      res.status(201).json({ ok: true, data: result });
     } catch (error) {
       next(error);
     }

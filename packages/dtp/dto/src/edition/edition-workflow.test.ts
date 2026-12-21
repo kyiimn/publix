@@ -72,6 +72,27 @@ describe("edition action matrix", () => {
       expect(canPerformEditionAction("VIEWER", "EDIT", status)).toBe(false);
     }
   });
+
+  it("allows PLANNER EDIT only on DRAFT", () => {
+    expect(canPerformEditionAction("PLANNER", "EDIT", "DRAFT")).toBe(true);
+    expect(canPerformEditionAction("PLANNER", "EDIT", "IN_REVIEW")).toBe(false);
+  });
+
+  it("allows PLANNER VIEW on every status but no approval or output actions", () => {
+    const statuses = [
+      "DRAFT",
+      "IN_REVIEW",
+      "APPROVED",
+      "PUBLISHED",
+      "ARCHIVED",
+    ] as const;
+    for (const status of statuses) {
+      expect(canPerformEditionAction("PLANNER", "VIEW", status)).toBe(true);
+      expect(canPerformEditionAction("PLANNER", "APPROVE", status)).toBe(false);
+      expect(canPerformEditionAction("PLANNER", "PUBLISH", status)).toBe(false);
+      expect(canPerformEditionAction("PLANNER", "FORK", status)).toBe(false);
+    }
+  });
 });
 
 describe("immutability and editability", () => {

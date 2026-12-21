@@ -9,6 +9,7 @@ const router = Router();
 
 router.use(authenticate, requireCompanyScope);
 router.get("/", controller.list);
+router.post("/initialize", controller.initialize);
 router.post("/", controller.create);
 router.get("/:uid", controller.getByUid);
 router.patch("/:uid", controller.update);

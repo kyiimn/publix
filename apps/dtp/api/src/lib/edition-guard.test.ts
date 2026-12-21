@@ -8,7 +8,11 @@ import {
   assertEditionAction,
   assertEditionMutable,
   assertTitleRole,
+  listAssignedTitleUids,
+  listViewableEditionUids,
   loadEditionOwned,
+  resolveCompanyRoles,
+  resolveEditionRoles,
 } from "./edition-guard";
 
 const companyUids: string[] = [];
@@ -24,6 +28,9 @@ let noRoleUser: AuthUserEntity;
 let viewerUser: AuthUserEntity;
 let deptUid = "";
 let deniedUser: AuthUserEntity;
+let companyViewerUser: AuthUserEntity;
+let companyPlannerUser: AuthUserEntity;
+let titleDeniedByCompanyUser: AuthUserEntity;
 const editions: Record<string, string> = {};
 
 const makeAuthUser = (
@@ -84,6 +91,25 @@ const assign = async (
   roleAssignmentUids.push(row.uid);
 };
 
+const assignCompany = async (
+  userUid: string | null,
+  deptUidValue: string | null,
+  role: "VIEWER" | "PLANNER",
+  effect: "ALLOW" | "DENY",
+  companyUid: string,
+): Promise<void> => {
+  const row = await prisma.roleAssignment.create({
+    data: {
+      companyUid,
+      userUid,
+      deptUid: deptUidValue,
+      role,
+      effect,
+    },
+  });
+  roleAssignmentUids.push(row.uid);
+};
+
 const createEdition = async (status: EditionStatus): Promise<string> => {
   const row = await prisma.edition.create({
     data: {
@@ -122,6 +148,14 @@ beforeAll(async () => {
   await assign(deniedUser.uid, null, titleA, "EDITOR", "DENY");
   await assign(null, deptUid, titleA, "EDITOR", "ALLOW");
 
+  companyViewerUser = await createUser(companyA, "MEMBER");
+  companyPlannerUser = await createUser(companyA, "MEMBER");
+  titleDeniedByCompanyUser = await createUser(companyA, "MEMBER");
+  await assignCompany(companyViewerUser.uid, null, "VIEWER", "ALLOW", companyA);
+  await assignCompany(companyPlannerUser.uid, null, "PLANNER", "ALLOW", companyA);
+  await assignCompany(titleDeniedByCompanyUser.uid, null, "VIEWER", "ALLOW", companyA);
+  await assign(titleDeniedByCompanyUser.uid, null, titleA, "VIEWER", "DENY");
+
   for (const status of ["DRAFT", "IN_REVIEW", "APPROVED", "PUBLISHED", "ARCHIVED"] as const) {
     editions[status] = await createEdition(status);
   }
@@ -153,7 +187,7 @@ describe("edition guard", () => {
 
     const draft = editions["DRAFT"]!;
     const passed = await assertEditionAction(adminUser, draft, "EDIT");
-    expect(passed.roles.size).toBe(5);
+    expect(passed.roles.size).toBe(6);
 
     await expect(assertEditionAction(noRoleUser, editions["DRAFT"]!, "VIEW")).rejects.toMatchObject({
       status: 403,
@@ -226,5 +260,42 @@ describe("edition guard", () => {
       status: 403,
       code: ErrorCode.ROLE_DENIED,
     });
+  });
+
+  it("lets a company-scoped VIEWER view every edition", async () => {
+    const edition = await loadEditionOwned(companyA, editions["DRAFT"]!);
+    const roles = await resolveEditionRoles(companyViewerUser, edition);
+    expect(roles.has("VIEWER")).toBe(true);
+    await expect(assertEditionAction(companyViewerUser, editions["DRAFT"]!, "VIEW")).resolves.toMatchObject({
+      edition: { uid: editions["DRAFT"] },
+    });
+    const viewable = await listViewableEditionUids(companyA, companyViewerUser);
+    expect(viewable).toContain(editions["DRAFT"]);
+  });
+
+  it("lets a company-scoped PLANNER edit DRAFT but not IN_REVIEW", async () => {
+    await expect(assertEditionAction(companyPlannerUser, editions["DRAFT"]!, "EDIT")).resolves.toMatchObject({
+      edition: { uid: editions["DRAFT"] },
+    });
+    await expect(assertEditionAction(companyPlannerUser, editions["IN_REVIEW"]!, "EDIT")).rejects.toMatchObject({
+      status: 409,
+      code: ErrorCode.EDITION_NOT_EDITABLE,
+    });
+  });
+
+  it("lets a title-scoped DENY override a company-scoped ALLOW", async () => {
+    const edition = await loadEditionOwned(companyA, editions["DRAFT"]!);
+    const roles = await resolveEditionRoles(titleDeniedByCompanyUser, edition);
+    expect(roles.has("VIEWER")).toBe(false);
+  });
+
+  it("resolves company-scoped roles only", async () => {
+    expect([...(await resolveCompanyRoles(companyPlannerUser))]).toEqual(["PLANNER"]);
+    expect((await resolveCompanyRoles(noRoleUser)).size).toBe(0);
+  });
+
+  it("lists all company titles for a member with a company-scoped assignment", async () => {
+    const assigned = await listAssignedTitleUids(companyA, companyViewerUser);
+    expect(assigned).toContain(titleA);
   });
 });

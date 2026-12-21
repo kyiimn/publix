@@ -26,12 +26,19 @@ export * from "./title/title.response.js";
 // Edition
 export * from "./edition/edition.enum.js";
 export * from "./edition/edition.schema.js";
+export * from "./edition/edition-initialize.schema.js";
 export * from "./edition/edition.response.js";
 export * from "./edition/edition-workflow.js";
 
 // Document
 export * from "./document/document.schema.js";
 export * from "./document/document.response.js";
+
+// Document template
+export * from "./document-template/index.js";
+
+// Edition composition template
+export * from "./edition-composition/index.js";
 
 // Book
 export * from "./book/index.js";

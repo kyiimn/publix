@@ -19,6 +19,7 @@ import {
   toTitlePayload,
   type TitleFormData,
 } from '@/components/title';
+import { InitializeWizardDialog } from '@/components/initialize';
 import { resolveSubmitError } from '@/lib/resolve-submit-error';
 import type { TitleListResponse } from '@/lib/list-responses';
 
@@ -57,6 +58,7 @@ const TitleListPage = (): React.ReactElement => {
   const [error, setError] = React.useState<string | null>(null);
   const [sorting, setSorting] = React.useState<SortingState>([]);
   const [dialogOpen, setDialogOpen] = React.useState(false);
+  const [wizardOpen, setWizardOpen] = React.useState(false);
 
   const { inputValue, setInputValue } = useDebouncedSearch({
     value: search,
@@ -197,7 +199,11 @@ const TitleListPage = (): React.ReactElement => {
               onChange={(event) => setInputValue(event.target.value)}
               className="max-w-52"
             />
-            <Button className="ml-auto" onClick={() => setDialogOpen(true)}>
+            <Button className="ml-auto" onClick={() => setWizardOpen(true)}>
+              <Plus />
+              새 발행 만들기
+            </Button>
+            <Button variant="outline" onClick={() => setDialogOpen(true)}>
               <Plus />
               출판물 추가
             </Button>
@@ -212,6 +218,7 @@ const TitleListPage = (): React.ReactElement => {
         onSubmit={handleSubmit}
         onDelete={handleDelete}
       />
+      <InitializeWizardDialog open={wizardOpen} onOpenChange={setWizardOpen} />
     </div>
   );
 };

@@ -68,7 +68,7 @@ test.describe.serial('WU-E01 부트스트랩 콘솔 UI — 업체 생성 → 기
 
     // Log in to the DTP layout app with the bootstrap account and reach the title list.
     await page.goto(`${cfg.uiUrl}/login`);
-    await page.locator('#login-id').fill(loginId);
+    await page.locator('#id').fill(loginId);
     await page.locator('#password').fill(DEFAULT_E2E_PASSWORD);
     await page.getByRole('button', { name: '로그인' }).click();
 

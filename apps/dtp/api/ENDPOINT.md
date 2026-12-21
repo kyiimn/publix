@@ -92,6 +92,7 @@ Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-a
 | Method / Path | Permission | Success | Main errors |
 |---|---|---|---|
 | `GET /resources?titleUid=` | title `VIEWER`+ when `titleUid` present, member otherwise | `200 ResourceBundleResponse` | `403 ROLE_DENIED`, `404` |
+| `GET /resources/output-presets` | company member | `200 { items, total, page?, limit? }` | `401`, `403` |
 | `GET /resources/fonts/:uid/file` | company member (title `VIEWER`+ for title-scoped font) | `200` font binary stream (`font/ttf` or `font/otf`) | `403 ROLE_DENIED`, `404 NOT_FOUND` |
 
 ### Titles
@@ -99,7 +100,7 @@ Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-a
 | Method / Path | Permission | Success | Main errors |
 |---|---|---|---|
 | `GET /titles?mine=&page=&limit=&search=` | member (`mine=true` default → assigned titles; ADMIN sees all) | `200` | — |
-| `POST /titles` | member | `201 TitleResponse` | `422 TITLE_LIMIT_EXCEEDED`, `422 DUPLICATE` |
+| `POST /titles` | company `PLANNER` (or ADMIN/OPERATOR) | `201 TitleResponse` | `403 ROLE_DENIED`, `422 TITLE_LIMIT_EXCEEDED`, `422 DUPLICATE` |
 | `GET /titles/:uid` | title role holder or ADMIN | `200 TitleResponse` | `404`, `403 ROLE_DENIED` |
 | `PATCH /titles/:uid` | `EDITOR` or ADMIN | `200 TitleResponse` | `403`, `404`, `422` |
 | `DELETE /titles/:uid` | ADMIN | `204` | `403 ROLE_DENIED`, `409 ENTITY_IN_USE` |
@@ -113,7 +114,8 @@ Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-a
 | Method / Path | Permission / state | Success | Main errors |
 |---|---|---|---|
 | `GET /editions?titleUid=` | title `VIEWER` (or assigned scope) | `200` | `403`, `404` |
-| `POST /editions` | title `EDITOR` | `201 EditionResponse` (status DRAFT, forkReason NEW) | `422 VALIDATION_ERROR` (BOOK/MAGAZINE fields) |
+| `POST /editions/initialize` | `PLANNER` (title or company) | `201 InitializeEditionResponse` | `403`, `404`, `409`, `422` |
+| `POST /editions` | title `PLANNER` | `201 EditionResponse` (status DRAFT, forkReason NEW) | `403 ROLE_DENIED`, `422 VALIDATION_ERROR` (BOOK/MAGAZINE fields) |
 | `GET /editions/:uid` | `VIEW` | `200 EditionResponse` | `404`, `403` |
 | `PATCH /editions/:uid` | `EDIT` + DRAFT | `200 EditionResponse` | `409 EDITION_NOT_EDITABLE`, `409 EDITION_IMMUTABLE` |
 | `PATCH /editions/:uid/status { to }` | transition role | `200 EditionResponse` | `409 EDITION_STATUS_CONFLICT`, `403 ROLE_DENIED` |
@@ -125,7 +127,7 @@ Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-a
 | Method / Path | Permission / state | Success | Main errors |
 |---|---|---|---|
 | `GET /documents?editionUid=` | `VIEW` | `200` | `403`, `404` |
-| `POST /documents` | `EDIT` + DRAFT | `201 DocumentResponse` | `409 EDITION_NOT_EDITABLE` |
+| `POST /documents` (`documentTemplateUid?`) | `EDIT` + DRAFT | `201 DocumentResponse` | `409 EDITION_NOT_EDITABLE`, `404`/`422` (template), `403 SCOPE_MISMATCH` |
 | `GET /documents/:uid` | `VIEW` | `200 DocumentResponse` | `404` |
 | `PATCH /documents/:uid` | `EDIT` + DRAFT | `200 DocumentResponse` | `409 EDITION_NOT_EDITABLE` |
 | `DELETE /documents/:uid` | `EDIT` + DRAFT | `204` | `409 EDITION_NOT_EDITABLE` |
@@ -135,6 +137,34 @@ Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-a
 | `POST /documents/:uid/lock/heartbeat` | lock holder | `200 { lockExpiresAt }` | `409 DOCUMENT_LOCKED` |
 | `DELETE /documents/:uid/lock` (`?force=true&reason=`) | 본인 / `FORCE_UNLOCK` | `204` | `409`, `403` |
 | `POST /documents/:uid/export-pdf { outputPresetUid?, options? }` | `OUTPUT` + status action | `202 { jobUid, status: "QUEUED" }` | `409 EDITION_STATUS_CONFLICT`, `403`, `403 SCOPE_MISMATCH`, `422 PRESET_OPTION_UNSUPPORTED`, `422 PRESET_OPTION_CONFLICT` |
+
+### Users
+
+| Method / Path | Permission / state | Success | Main errors |
+|---|---|---|---|
+| `GET /users` | authenticated + company scope + `PLANNER` (company/admin) | `200 { items: [{ uid, name }] }` | `403 ROLE_DENIED` |
+
+### Document templates
+
+| Method / Path | Permission / state | Success | Main errors |
+|---|---|---|---|
+| `POST /document-templates` | `PLANNER` (title or company) | `201 DocumentTemplateResponse` | `403`, `404`, `422` |
+| `GET /document-templates?titleUid=` | member (`titleUid` → title `VIEWER`) | `200` list | `403` |
+| `GET /document-templates/:uid` | member (title-scoped → title `VIEWER`) | `200 DocumentTemplateResponse` | `404`, `403` |
+| `PATCH /document-templates/:uid` | `PLANNER` | `200 DocumentTemplateResponse` | `404`, `403`, `422` |
+| `DELETE /document-templates/:uid` | `PLANNER` | `204` | `404`, `403`, `409 TEMPLATE_IN_USE` |
+| `PUT /document-templates/:uid/content { data }` | `PLANNER` | `200 DocumentTemplateResponse` | `404`, `403` |
+
+### Edition compositions
+
+| Method / Path | Permission / state | Success | Main errors |
+|---|---|---|---|
+| `POST /edition-compositions` | `PLANNER` (title or company) | `201 EditionCompositionResponse` | `403`, `404`, `422` |
+| `GET /edition-compositions?titleUid=` | member (`titleUid` → title `VIEWER`) | `200` list | `403` |
+| `GET /edition-compositions/:uid` | member (title-scoped → title `VIEWER`) | `200 EditionCompositionResponse` | `404`, `403` |
+| `PATCH /edition-compositions/:uid` | `PLANNER` | `200 EditionCompositionResponse` | `404`, `403`, `422` |
+| `DELETE /edition-compositions/:uid` | `PLANNER` | `204` | `404`, `403` |
+| `PUT /edition-compositions/:uid/items { items }` | `PLANNER` | `200 EditionCompositionResponse` | `404`, `403`, `422` |
 
 ### Assets
 

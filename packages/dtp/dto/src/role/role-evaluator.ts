@@ -18,18 +18,18 @@ export type RoleSubjectContext = {
   companyRole: CompanyRole;
 };
 
-type AssignmentLevel = 1 | 2 | 3 | 4;
+type AssignmentLevel = 0 | 1 | 2 | 3 | 4 | 5;
 
 const resolveAssignmentLevel = (
   assignment: RoleAssignmentLike,
-): AssignmentLevel | null => {
+): AssignmentLevel => {
   if (assignment.editionUid !== null) {
-    return assignment.userUid !== null ? 4 : 3;
+    return assignment.userUid !== null ? 5 : 4;
   }
   if (assignment.titleUid !== null) {
-    return assignment.userUid !== null ? 2 : 1;
+    return assignment.userUid !== null ? 3 : 2;
   }
-  return null;
+  return assignment.userUid !== null ? 1 : 0;
 };
 
 const matchesSubject = (
@@ -47,15 +47,16 @@ const matchesSubject = (
 };
 
 /**
- * 5-stage permission evaluator (design §6.3).
+ * 6-level permission evaluator including company scope (design §6.3).
  *
  * `assignments` is the candidate list pre-filtered by the caller (service) for
  * the target scope (`editionUid` = target edition or `titleUid` = target title).
  * Pure function — no DB or async work.
  *
- * 1. `ADMIN`/`OPERATOR` receive all five roles.
+ * 1. `ADMIN`/`OPERATOR` receive all roles.
  * 2. Only assignments whose subject matches the user (user or dept) are considered.
- * 3. More specific levels win: (Edition+User) > (Edition+Dept) > (Title+User) > (Title+Dept).
+ * 3. More specific levels win: (Edition+User 5) > (Edition+Dept 4) >
+ *    (Title+User 3) > (Title+Dept 2) > (Company+User 1) > (Company+Dept 0).
  * 4. At the highest matching level, any `DENY` denies the role; lower levels are ignored.
  * 5. Returns the union of allowed roles.
  *
@@ -96,9 +97,6 @@ export const evaluateEffectiveRoles = (
       }
 
       const level = resolveAssignmentLevel(assignment);
-      if (level === null) {
-        continue;
-      }
 
       if (highestLevel === null || level > highestLevel) {
         highestLevel = level;

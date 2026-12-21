@@ -40,11 +40,13 @@ import {
 } from '@publix/ui';
 import { formatDtpRole, formatPermissionEffect } from './columns';
 
+type ScopeType = 'company' | 'title' | 'edition';
+
 type RoleAssignmentForm = {
   subjectType: 'user' | 'dept';
   userUid: string;
   deptUid: string;
-  scopeType: 'title' | 'edition';
+  scopeType: ScopeType;
   titleUid: string;
   editionUid: string;
   role: DtpRole;
@@ -67,7 +69,7 @@ const roleAssignmentFormSchema = z
     subjectType: z.enum(['user', 'dept']),
     userUid: z.string(),
     deptUid: z.string(),
-    scopeType: z.enum(['title', 'edition']),
+    scopeType: z.enum(['company', 'title', 'edition']),
     titleUid: z.string(),
     editionUid: z.string(),
     role: dtpRoleSchema,
@@ -82,6 +84,7 @@ const roleAssignmentFormSchema = z
         message: data.subjectType === 'user' ? '사용자를 선택하세요' : '부서를 선택하세요',
       });
     }
+    if (data.scopeType === 'company') return;
     const scopeUid = data.scopeType === 'title' ? data.titleUid : data.editionUid;
     if (scopeUid.trim() === '') {
       ctx.addIssue({
@@ -95,8 +98,8 @@ const roleAssignmentFormSchema = z
 /**
  * Builds the API payload for a role assignment form value.
  *
- * Exactly one of `userUid`/`deptUid` and one of `titleUid`/`editionUid` is non-null,
- * matching the subject XOR and scope XOR contract.
+ * Exactly one of `userUid`/`deptUid` is non-null, and at most one of
+ * `titleUid`/`editionUid` is non-null (both null means company scope).
  *
  * @param form - Validated role assignment form value.
  * @returns Role assignment create/update request payload.
@@ -137,7 +140,7 @@ type RoleAssignmentDialogProps = {
 };
 
 /**
- * Renders the create/edit dialog for a role assignment (subject XOR + scope XOR).
+ * Renders the create/edit dialog for a role assignment (subject XOR + optional company/title/edition scope).
  *
  * @param props - Dialog state, lookup lists, target assignment, and submit/delete handlers.
  * @returns The dialog element (plus a delete confirmation dialog in edit mode).
@@ -176,7 +179,12 @@ export function RoleAssignmentDialog({
         subjectType: assignment.deptUid !== null ? 'dept' : 'user',
         userUid: assignment.userUid ?? '',
         deptUid: assignment.deptUid ?? '',
-        scopeType: assignment.editionUid !== null ? 'edition' : 'title',
+        scopeType:
+          assignment.editionUid !== null
+            ? 'edition'
+            : assignment.titleUid !== null
+              ? 'title'
+              : 'company',
         titleUid: assignment.titleUid ?? '',
         editionUid: assignment.editionUid ?? '',
         role: assignment.role,
@@ -237,10 +245,12 @@ export function RoleAssignmentDialog({
       ? users.find((user) => user.uid === form.userUid)?.name ?? '사용자를 선택하세요'
       : depts.find((dept) => dept.uid === form.deptUid)?.name ?? '부서를 선택하세요';
   const selectedScopeName =
-    form.scopeType === 'title'
-      ? titles.find((title) => title.uid === form.titleUid)?.name ?? '출판물을 선택하세요'
-      : editions.find((edition) => edition.uid === form.editionUid)?.name ??
-        '발행 단위를 선택하세요';
+    form.scopeType === 'company'
+      ? '회사 전체'
+      : form.scopeType === 'title'
+        ? titles.find((title) => title.uid === form.titleUid)?.name ?? '출판물을 선택하세요'
+        : editions.find((edition) => edition.uid === form.editionUid)?.name ??
+          '발행 단위를 선택하세요';
 
   const subjectErrors = fieldErrors.subjectUid ?? [];
   const scopeErrors = fieldErrors.scopeUid ?? [];
@@ -260,7 +270,7 @@ export function RoleAssignmentDialog({
           <DialogHeader>
             <DialogTitle>{isEdit ? '역할 부여 수정' : '역할 부여 추가'}</DialogTitle>
             <DialogDescription>
-              사용자 또는 부서에 출판물/발행 단위 범위의 콘텐츠 역할을 부여합니다.
+              사용자 또는 부서에 회사 전체·출판물·발행 단위 범위의 콘텐츠 역할을 부여합니다.
             </DialogDescription>
           </DialogHeader>
           {error && (
@@ -338,65 +348,72 @@ export function RoleAssignmentDialog({
               <Select
                 value={form.scopeType}
                 onValueChange={(value) => {
-                  if (value === 'title' || value === 'edition') {
+                  if (value === 'company' || value === 'title' || value === 'edition') {
                     setForm((prev) => ({ ...prev, scopeType: value }));
                   }
                 }}
               >
                 <SelectTrigger id="scopeType" className="w-full">
                   <SelectValue placeholder="범위 유형">
-                    {form.scopeType === 'title' ? '출판물' : '발행 단위'}
+                    {form.scopeType === 'company'
+                      ? '회사 전체'
+                      : form.scopeType === 'title'
+                        ? '출판물'
+                        : '발행 단위'}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
+                  <SelectItem value="company">회사 전체</SelectItem>
                   <SelectItem value="title">출판물</SelectItem>
                   <SelectItem value="edition">발행 단위</SelectItem>
                 </SelectContent>
               </Select>
             </div>
-            <div className="grid gap-2">
-              <Label htmlFor="scopeUid">범위</Label>
-              {form.scopeType === 'title' ? (
-                <Select
-                  value={form.titleUid === '' ? null : form.titleUid}
-                  onValueChange={(value) => {
-                    if (value !== null) setForm((prev) => ({ ...prev, titleUid: value }));
-                  }}
-                >
-                  <SelectTrigger id="scopeUid" className="w-full">
-                    <SelectValue placeholder="출판물을 선택하세요">{selectedScopeName}</SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {titles.map((title) => (
-                      <SelectItem key={title.uid} value={title.uid}>
-                        {title.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ) : (
-                <Select
-                  value={form.editionUid === '' ? null : form.editionUid}
-                  onValueChange={(value) => {
-                    if (value !== null) setForm((prev) => ({ ...prev, editionUid: value }));
-                  }}
-                >
-                  <SelectTrigger id="scopeUid" className="w-full">
-                    <SelectValue placeholder="발행 단위를 선택하세요">{selectedScopeName}</SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {editions.map((edition) => (
-                      <SelectItem key={edition.uid} value={edition.uid}>
-                        {edition.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-              {scopeErrors.length > 0 && (
-                <p className="text-sm text-destructive">{scopeErrors.join(', ')}</p>
-              )}
-            </div>
+            {form.scopeType !== 'company' && (
+              <div className="grid gap-2">
+                <Label htmlFor="scopeUid">범위</Label>
+                {form.scopeType === 'title' ? (
+                  <Select
+                    value={form.titleUid === '' ? null : form.titleUid}
+                    onValueChange={(value) => {
+                      if (value !== null) setForm((prev) => ({ ...prev, titleUid: value }));
+                    }}
+                  >
+                    <SelectTrigger id="scopeUid" className="w-full">
+                      <SelectValue placeholder="출판물을 선택하세요">{selectedScopeName}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {titles.map((title) => (
+                        <SelectItem key={title.uid} value={title.uid}>
+                          {title.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Select
+                    value={form.editionUid === '' ? null : form.editionUid}
+                    onValueChange={(value) => {
+                      if (value !== null) setForm((prev) => ({ ...prev, editionUid: value }));
+                    }}
+                  >
+                    <SelectTrigger id="scopeUid" className="w-full">
+                      <SelectValue placeholder="발행 단위를 선택하세요">{selectedScopeName}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {editions.map((edition) => (
+                        <SelectItem key={edition.uid} value={edition.uid}>
+                          {edition.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+                {scopeErrors.length > 0 && (
+                  <p className="text-sm text-destructive">{scopeErrors.join(', ')}</p>
+                )}
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-4">
               <div className="grid gap-2">
                 <Label htmlFor="role">역할</Label>

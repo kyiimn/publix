@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
-import { Save, X } from 'lucide-react';
+import { BookmarkPlus, Save, X } from 'lucide-react';
 import { ApiError, fetchApi, getApiOrigin, getErrorMessage } from '@publix/core';
 import {
   Button,
@@ -28,6 +28,7 @@ import type { DocumentData } from 'layout-element/react';
 import { useDocumentPicker } from '@/components/book';
 import { formatEditionStatus } from '@/components/edition';
 import { AppShell } from '@/components/layout';
+import { SaveAsTemplateDialog } from '@/components/template';
 import { EditorContextProvider } from '@/components/panels';
 import {
   buildDefaultSidebarTab,
@@ -64,6 +65,8 @@ const EditorPage = (): React.ReactElement => {
   const [edition, setEdition] = React.useState<EditionResponse | null>(null);
   const [documentTitle, setDocumentTitle] = React.useState<string>('');
   const [titleName, setTitleName] = React.useState<string>('');
+  const [templateOpen, setTemplateOpen] = React.useState(false);
+  const [templateData, setTemplateData] = React.useState<Record<string, unknown> | null>(null);
   const [lockState, setLockState] = React.useState<DocumentLockState>({
     status: 'idle',
     lockExpiresAt: null,
@@ -248,6 +251,12 @@ const EditorPage = (): React.ReactElement => {
     }
   };
 
+  const handleOpenSaveTemplate = (): void => {
+    const data = editorRef.current?.getPageData();
+    setTemplateData(data === null || data === undefined ? null : (data as unknown as Record<string, unknown>));
+    setTemplateOpen(true);
+  };
+
   const readOnly = lockState.status === 'locked-by-other' || lockState.status === 'immutable';
   const editorRole: LayoutEditorRole = readOnly ? 'viewer' : 'layout';
 
@@ -281,6 +290,16 @@ const EditorPage = (): React.ReactElement => {
                       <span className="font-medium">{item.value}</span>
                     </div>
                   ))}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="ml-auto"
+                    disabled={loading || documentData === null}
+                    onClick={handleOpenSaveTemplate}
+                  >
+                    <BookmarkPlus />
+                    템플릿으로 저장
+                  </Button>
                 </div>
                 {lockState.status === 'locked-by-other' && (
                   <div role="alert" className="shrink-0 border-b bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
@@ -338,6 +357,12 @@ const EditorPage = (): React.ReactElement => {
                   )}
                 </div>
                 {pickerElement}
+                <SaveAsTemplateDialog
+                  open={templateOpen}
+                  onOpenChange={setTemplateOpen}
+                  data={templateData}
+                  titleUid={edition?.titleUid ?? ''}
+                />
               </div>
             </AppShell>
           </TooltipProvider>

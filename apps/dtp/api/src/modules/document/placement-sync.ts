@@ -61,13 +61,17 @@ export const syncAssetPlacements = async (
 const DEFAULT_PAGE_WIDTH_MM = 210;
 const DEFAULT_PAGE_HEIGHT_MM = 297;
 
-/** Creates a minimal valid `DocumentData` JSON payload so newly created book docs are renderable. */
-export const buildMinimalDocumentData = (
-  trimWidthMm?: number | null,
-  trimHeightMm?: number | null,
-): Record<string, unknown> => {
-  const width = trimWidthMm ?? DEFAULT_PAGE_WIDTH_MM;
-  const height = trimHeightMm ?? DEFAULT_PAGE_HEIGHT_MM;
+/**
+ * Creates a minimal valid A4 `DocumentData` JSON payload so newly created
+ * documents are renderable. Page specs are owned by document templates, so the
+ * empty-document fallback always uses the A4 default rather than edition trim.
+ *
+ * @returns Minimal A4 `DocumentData` record.
+ * @throws This function does not throw.
+ */
+export const buildMinimalDocumentData = (): Record<string, unknown> => {
+  const width = DEFAULT_PAGE_WIDTH_MM;
+  const height = DEFAULT_PAGE_HEIGHT_MM;
   return {
     width,
     height,

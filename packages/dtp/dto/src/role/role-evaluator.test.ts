@@ -144,4 +144,85 @@ describe("evaluateEffectiveRoles", () => {
 
     expect(roles.size).toBe(0);
   });
+
+  it("allows a company-scoped user ALLOW", () => {
+    const assignments = [
+      makeAssignment({
+        userUid: "user-a",
+        role: "PLANNER",
+        effect: "ALLOW",
+      }),
+    ];
+    const roles = evaluateEffectiveRoles(assignments, {
+      userUid: "user-a",
+      deptUid: null,
+      companyRole: "MEMBER",
+    });
+    expect(roles.has("PLANNER")).toBe(true);
+  });
+
+  it("lets a title-scoped ALLOW override a company-scoped DENY", () => {
+    const assignments = [
+      makeAssignment({
+        userUid: "user-a",
+        role: "EDITOR",
+        effect: "DENY",
+      }),
+      makeAssignment({
+        userUid: "user-a",
+        titleUid: "title-1",
+        role: "EDITOR",
+        effect: "ALLOW",
+      }),
+    ];
+    const roles = evaluateEffectiveRoles(assignments, {
+      userUid: "user-a",
+      deptUid: null,
+      companyRole: "MEMBER",
+    });
+    expect(roles.has("EDITOR")).toBe(true);
+  });
+
+  it("lets a title-scoped DENY override a company-scoped ALLOW", () => {
+    const assignments = [
+      makeAssignment({
+        userUid: "user-a",
+        role: "EDITOR",
+        effect: "ALLOW",
+      }),
+      makeAssignment({
+        userUid: "user-a",
+        titleUid: "title-1",
+        role: "EDITOR",
+        effect: "DENY",
+      }),
+    ];
+    const roles = evaluateEffectiveRoles(assignments, {
+      userUid: "user-a",
+      deptUid: null,
+      companyRole: "MEMBER",
+    });
+    expect(roles.has("EDITOR")).toBe(false);
+  });
+
+  it("applies company User > company Dept priority", () => {
+    const assignments = [
+      makeAssignment({
+        deptUid: "dept-1",
+        role: "PLANNER",
+        effect: "DENY",
+      }),
+      makeAssignment({
+        userUid: "user-a",
+        role: "PLANNER",
+        effect: "ALLOW",
+      }),
+    ];
+    const roles = evaluateEffectiveRoles(assignments, {
+      userUid: "user-a",
+      deptUid: "dept-1",
+      companyRole: "MEMBER",
+    });
+    expect(roles.has("PLANNER")).toBe(true);
+  });
 });

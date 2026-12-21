@@ -61,4 +61,35 @@ describe("system bootstrap company/user", () => {
     expect(json).toHaveBeenCalledWith(expect.objectContaining({ code: ErrorCode.IP_NOT_ALLOWED }));
     expect(next).not.toHaveBeenCalled();
   });
+
+  it("deletes a company whose composition items reference its document templates", async () => {
+    const company = await prisma.company.create({ data: { name: `Cascade ${randomUUID()}` } });
+    const template = await prisma.documentTemplate.create({
+      data: {
+        companyUid: company.uid,
+        name: `Cascade Tpl ${randomUUID()}`,
+        storageUid: `doc-template/${company.uid}/${randomUUID()}.json`,
+      },
+    });
+    const composition = await prisma.editionCompositionTemplate.create({
+      data: { companyUid: company.uid, name: `Cascade Comp ${randomUUID()}` },
+    });
+    await prisma.editionCompositionTemplateItem.create({
+      data: {
+        compositionUid: composition.uid,
+        documentTemplateUid: template.uid,
+        documentName: "1장",
+        sortOrder: 0,
+      },
+    });
+
+    const service = new SystemCompanyService();
+    await service.delete(company.uid);
+
+    expect(await prisma.company.findUnique({ where: { uid: company.uid } })).toBeNull();
+    expect(await prisma.documentTemplate.count({ where: { companyUid: company.uid } })).toBe(0);
+    expect(
+      await prisma.editionCompositionTemplateItem.count({ where: { compositionUid: composition.uid } }),
+    ).toBe(0);
+  });
 });

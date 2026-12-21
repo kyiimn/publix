@@ -43,6 +43,8 @@ model Company {
   roleAssignments RoleAssignment[]
   limit           CompanyLimit?
   logs            Log[]
+  documentTemplates          DocumentTemplate[]
+  editionCompositionTemplates EditionCompositionTemplate[]
 
   @@map("dtp_company")
 }
@@ -111,6 +113,11 @@ model User {
   articlesCreated      Article[]      @relation("article_created_user")
   articlesUpdated      Article[]      @relation("article_updated_user")
   logs                 Log[]          @relation("log_user")
+  documentTemplatesCreated        DocumentTemplate[]             @relation("document_template_created_user")
+  documentTemplatesUpdated        DocumentTemplate[]             @relation("document_template_updated_user")
+  editionCompositionTemplatesCreated EditionCompositionTemplate[] @relation("edition_composition_template_created_user")
+  editionCompositionTemplatesUpdated EditionCompositionTemplate[] @relation("edition_composition_template_updated_user")
+  editionCompositionItemAssignments EditionCompositionTemplateItem[] @relation("edition_composition_item_assignee")
 
   @@index([companyUid])
   @@map("dtp_user")
@@ -321,6 +328,7 @@ enum DtpRole {
   REVIEWER
   APPROVER
   OUTPUT
+  PLANNER
 }
 
 enum PermissionEffect {
@@ -356,6 +364,8 @@ model Title {
   fontPolicy      TitleFontPolicy?
   colorOverride   TitleColorOverride?
   roleAssignments RoleAssignment[]
+  documentTemplates           DocumentTemplate[]
+  editionCompositionTemplates EditionCompositionTemplate[]
 
   @@unique([companyUid, name])
   @@index([companyUid])
@@ -434,7 +444,7 @@ model RoleAssignment {
 
   // 마이그레이션 SQL에 아래 2개 CHECK 제약을 반드시 추가한다 (WU-B07):
   //   chk_subject_xor: CHECK ((user_uid IS NOT NULL) <> (dept_uid IS NOT NULL))
-  //   chk_scope_xor:    CHECK ((title_uid IS NOT NULL) <> (edition_uid IS NOT NULL))
+  //   chk_scope_xor:    CHECK (num_nonnulls(title_uid, edition_uid) <= 1) — 둘 다 NULL = 회사 스코프
 
   @@index([companyUid, userUid])
   @@index([companyUid, deptUid])
@@ -592,6 +602,78 @@ model TitleColorItem {
 
   @@unique([overrideUid, swatchKey])
   @@map("dtp_title_color_item")
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// WU-B01 — DocumentTemplate · EditionCompositionTemplate (C01)
+// ─────────────────────────────────────────────────────────────────────
+
+/// 씨앗 DocumentData(규격+마스터+스타일+프레임)의 컨테이너.
+/// 규격은 storageUid가 가리키는 DocumentData가 소유한다 — 규격 컬럼을 두지 않는다.
+model DocumentTemplate {
+  uid            String   @id @default(uuid())
+  companyUid     String   @map("company_uid")
+  titleUid       String?  @map("title_uid")
+  name           String   @db.VarChar(200)
+  description    String?  @db.VarChar(4096)
+  storageUid     String   @map("storage_uid")
+  sort           Int      @default(0)
+  isUse          Boolean  @default(true) @map("is_use")
+  createdUserUid String?  @map("created_user_uid")
+  updatedUserUid String?  @map("updated_user_uid")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  company          Company            @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
+  title            Title?             @relation(fields: [titleUid], references: [uid], onDelete: SetNull)
+  createdUser      User?              @relation("document_template_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
+  updatedUser      User?              @relation("document_template_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
+  compositionItems EditionCompositionTemplateItem[]
+
+  @@unique([companyUid, name])
+  @@index([companyUid, titleUid])
+  @@map("dtp_document_template")
+}
+
+model EditionCompositionTemplate {
+  uid         String  @id @default(uuid())
+  companyUid  String  @map("company_uid")
+  titleUid    String? @map("title_uid")
+  name        String  @db.VarChar(200)
+  description String? @db.VarChar(4096)
+  sort        Int     @default(0)
+  isUse       Boolean @default(true) @map("is_use")
+  createdUserUid String? @map("created_user_uid")
+  updatedUserUid String? @map("updated_user_uid")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  company     Company @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
+  title       Title?  @relation(fields: [titleUid], references: [uid], onDelete: SetNull)
+  createdUser User?   @relation("edition_composition_template_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
+  updatedUser User?   @relation("edition_composition_template_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
+  items       EditionCompositionTemplateItem[]
+
+  @@unique([companyUid, name])
+  @@index([companyUid, titleUid])
+  @@map("dtp_edition_composition_template")
+}
+
+model EditionCompositionTemplateItem {
+  uid                 String  @id @default(uuid())
+  compositionUid      String  @map("composition_uid")
+  documentTemplateUid String  @map("document_template_uid")
+  documentName        String  @map("document_name") @db.VarChar(200)
+  assigneeUserUid     String? @map("assignee_user_uid")
+  sortOrder           Int     @default(0) @map("sort_order")
+
+  composition      EditionCompositionTemplate @relation(fields: [compositionUid], references: [uid], onDelete: Cascade)
+  documentTemplate DocumentTemplate            @relation(fields: [documentTemplateUid], references: [uid], onDelete: Restrict)
+  assigneeUser     User?                       @relation("edition_composition_item_assignee", fields: [assigneeUserUid], references: [uid], onDelete: SetNull)
+
+  @@unique([compositionUid, sortOrder])
+  @@index([documentTemplateUid])
+  @@map("dtp_edition_composition_template_item")
 }
 
 // ─────────────────────────────────────────────────────────────────────

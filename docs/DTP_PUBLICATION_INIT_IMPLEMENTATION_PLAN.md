@@ -1088,3 +1088,120 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
 | D7 재단=인쇄사양 | D03 | 문서 상속 제거, Edition 필드 유지 |
 | D8 Title 오버라이드 | B01, B03, C02 | `titleUid?` 스코프 |
 | D9 템플릿 작성 표면 | B06(편집기), C04(publisher) | layout-editor 0건 |
+
+---
+
+## 부록 E — 구현 검증·정돈 로그 (2026-12-22)
+
+> 구현 에이전트 완료 보고 후, 검증 에이전트가 WU-A01~G01 전 범위를 대상으로 계획 준수·중복·엔진우선·품질을 검증하고 발견된 결함을 직접 수정했다.
+
+### E.1 검증 게이트 결과 (수정 후 최종)
+
+- `pnpm -r typecheck` GREEN (전 워크스페이스, 오류 0건).
+- `pnpm -r --workspace-concurrency=1 test` GREEN (DB 통합·단위·jsdom 전체, 연속 2회 무실패).
+- `pnpm test:e2e:dtp` **10 passed** (8 스펙 파일 — 기존 7 + `initialize-flow` 2테스트).
+- `pnpm test:e2e` (CTS MCP E2E) **49/49** — CTS 무회귀.
+- 하드 제약 확인: `packages/layout-element`·`packages/layout-editor`·`packages/cts/*`·`apps/cts/*` 수정 **0건** (`git status` 확인).
+- WU-D03 단언 확인: `placement-sync.ts`·`document.service.ts`·`book.service.ts`에 `trimWidthMm`/`trimHeightMm` 참조 0건.
+
+### E.2 발견·수정한 결함 (검증 에이전트 직접 수정)
+
+1. **[결함] `DELETE /system/companies/:uid` FK 회귀 (500).** Phase C의 `EditionCompositionTemplateItem → DocumentTemplate` `ON DELETE RESTRICT`(§4.3 계획대로)가 회사 삭제 캐스케이드를 차단 — 구성 항목이 문서 템플릿을 참조한 회사는 삭제 시 `dtp_edition_composition_template_item_document_template_uid_fke` 위반으로 실패. E2E `afterAll`의 회사 정리가 조용히 실패해 잔여 회사 7건이 DB에 남아 있었다(결함의 실증). `system/company/company.service.ts`의 `delete`를 `prisma.$transaction`으로 감싸 **구성 템플릿 먼저 삭제(→ Item 캐스케이드) 후 회사 삭제**로 FK-세이프 순서화. `company.service.test.ts`에 회귀 테스트 추가(구성 항목이 템플릿을 참조하는 회사 삭제 → 204, 행 0건 단언). 잔여 회사 7건 전부 정리 완료, E2E 재실행 후 잔여 0건 확인.
+2. **[중복 제거] `toJsonInput`.** `edition-initialize.ts`가 `title.service.ts`의 동일 구현을 복제. `title.service.ts`에서 export(단일 소스화)하고 initialize는 import로 대체.
+3. **[중복 제거] `formatRoleAssignment`.** `edition-initialize.ts`의 `formatAssignment`가 `role-assignment.service.ts`의 포매터와 동일 매핑. 원본을 export해 재사용, 복제본 제거.
+4. **[중복 제거] 구성 아이템 검증.** `initialize-wizard-dialog.tsx`의 `validateInitializeItems`가 `composition-dialog.tsx`의 검증 로직과 동일. `composition-dialog.tsx`에 `validateCompositionItems`를 추출·export(단일 소스)하고, 다이얼로그의 `validateCompositionForm`과 마법사가 모두 이를 재사용. 마법사 테스트 import 경로 갱신.
+5. **[문서] `role.enum.ts` stale 주석.** "DTP 5-stage permission model" → PLANNER 추가 후 6역할 현실에 맞게 갱신(기획·편집·검토·승인·출력 + VIEWER).
+6. **[문서] `e2e/dtp/README.md` Last recorded run 갱신.** initialize-flow 포함 10 passed 기록으로 갱신.
+
+### E.3 계획 준수 확인 결과 (무결 판정 항목 발췌)
+
+- **C-1/C-2 (불투명 JSON·바이트 보존):** 서버의 `DocumentData` 파싱 0건, 템플릿→문서는 `storage.read`→`storage.save` Buffer 직통(`Buffer.equals` 단언 테스트 + E2E 규격 단언).
+- **C-3 (규격 단일 소스):** `DocumentTemplate`에 규격 컬럼 0건, 응답 타입에도 없음.
+- **C-4 (권한 단일 소스):** 게이트가 `evaluateEffectiveRoles`/`canPerformEditionAction`만 사용, 매트릭스 재구현 0건.
+- **C-9 (정직한 일반화):** 스코프 CHECK `num_nonnulls(title_uid, edition_uid) <= 1` 원문 그대로, 주체 XOR 유지.
+- **§4.4 시퀀스:** initialize 트랜잭션이 게이트→쿼터→Title→타입검증→Edition→문서(바이트복제)→Book→배정(중복제거)→감사→고아 정리 순서를 정확히 따름. 감사 로그는 WU-D04 명세대로 서비스 내부 best-effort(서비스 직접 호출 테스트가 감사 행을 단언하므로 서비스 레벨이 계약).
+- **WU-D01 도우미:** `refineEditionFieldsForType` 단일 소스를 `createEditionSchema`와 initialize가 공유, 기존 테스트 무회귀.
+- **라우트 순서:** `POST /editions/initialize`가 `POST /editions`보다 먼저 등록.
+- **SelectValue 라벨 규칙(RULES.md#select):** 마법사·다이얼로그 전 Select가 라벨 표기, raw UUID 노출 0건.
+- **필수 테스트:** 전 WU의 계획 명세 단언(PLANNER 매트릭스, 6레벨 평가, 스코프 최대1, TEMPLATE_IN_USE, 바이트 동일성, 롤백·고아 0, 쿼터 422, 배정 중복 제거, 감사 metadata, `_editorMetadata` 제거, 마법사 페이로드/navigate)이 실제 존재하고 GREEN.
+
+### E.4 참고 (코드 무결, 환경 기록)
+
+- 초기 E2E 실행에서 `initialize-flow`가 1회 실패했으나 원인은 **stale vite 캐시**(장기 구동 dev 서버가 마지막 파일 쓰기를 반영하지 않음 — 서버 재시작으로 해결, 이후 전 스펙 GREEN). 구현 코드 결함 아님.
+- `packages/layout-editor`의 TOC undo 통합 테스트가 풀 스위트 고부하 상황에서 1회 플래키하게 실패(격리 실행 3/3 통과, 전체 스위트 연속 2회 GREEN). 본 계획 무관 파일(수정 0건)이라 별도 처리하지 않음.
+- 검증 중 기동한 CTS API/CTS layout/DTP system/pdf-gen 데몬은 검증 후 정지, DTP API(3100)는 `--watch`로 재기동(잔여 테스트 회사·검증 회사 전부 정리 완료).
+
+---
+
+## 부록 F — 2차 독립 검증·전수 수정 로그 (2026-12-22)
+
+> 부록 E를 신뢰하지 않고 백엔드·공유 패키지 검증 에이전트와 프론트엔드·E2E 검증 에이전트 2개를 병렬로 실행해 독립 감사를 수행했다. 발견된 HIGH·MEDIUM·LOW·TRIVIAL 결함 전 건을 직접 수정하고 검증했다.
+
+### F.1 검증 게이트 결과 (수정 후)
+
+| 대상 | 타입체크 (`tsc --noEmit`) | 테스트 (`vitest run`) |
+| --- | --- | --- |
+| `@publix/dtp-dto` | PASS | PASS (14/14 파일, 80/80) |
+| `@publix/dtp-storage` | PASS | PASS (1/1 파일, 8/8) |
+| `@publix/dtp-api` | PASS | 샌드박스 내 PostgreSQL 미연결로 DB 통합 테스트 차단 (미실행) |
+| `@publix/dtp-layout` | PASS | PASS (23/23 파일, 82/82) |
+| `e2e/dtp` | — | 실행 서버·DB 필요로 정적 검토만 수행 |
+
+- 하드 제약 재확인: `packages/layout-element`·`packages/layout-editor`·`packages/cts/*`·`apps/cts/*` 수정 **0건**.
+
+### F.2 발견·수정한 결함 (백엔드·공유 패키지)
+
+1. **[HIGH / 보안·스코프] `DocumentService.create`의 `documentTemplateUid` 출판물 스코프(`titleUid`) 검증 누락.**
+   - 같은 회사 내 Title B 전용 템플릿을 Title A 문서로 복제할 수 있었고, 타 업체 템플릿도 `404`로만 반환되어 `ENDPOINT.md`의 `403 SCOPE_MISMATCH` 계약과 불일치했다.
+   - `apps/dtp/api/src/modules/document-template/template-content.ts`: `titleUid` 선택 인자 추가, 타 업체 템플릿 `403 SCOPE_MISMATCH`, 타 출판물 전용 템플릿 `422 VALIDATION_ERROR` 차단.
+   - `apps/dtp/api/src/modules/document/document.service.ts`: `readDocumentTemplateContent(companyUid, dto.documentTemplateUid, edition.titleUid)` 호출.
+2. **[HIGH / 데이터 유실 위험] `edition-initialize.ts` 커밋 후 감사 로그가 스토리지 롤백 `try/catch` 내부에 포함.**
+   - `prisma.$transaction` 커밋 뒤 `logService.log`·응답 포맷팅에서 예외가 발생하면 이미 커밋된 문서 JSON 파일이 `storage.delete`로 삭제될 위험이 있었다.
+   - `apps/dtp/api/src/modules/edition/edition-initialize.ts`: `logService.log` 및 응답 포맷팅을 롤백 `try/catch` 바깥으로 이동.
+3. **[HIGH / 권한·UX] `PLANNER`(MEMBER) 계정에서 `/admin/output-presets` 403 무음 실패.**
+   - `apps/dtp/api/src/modules/resource/resource.route.ts`·`resource.controller.ts`: 기존 `OutputPresetService`를 재사용해 멤버 접근 가능한 `GET /resources/output-presets` 추가.
+   - `apps/dtp/api/ENDPOINT.md`: 엔드포인트 계약 문서 동기화.
+4. **[MEDIUM / 경합·에러 계약] `DocumentTemplateService.delete` TOCTOU `P2003` 미매핑.**
+   - `apps/dtp/api/src/modules/document-template/document-template.service.ts`: `prisma.documentTemplate.delete`의 `P2003`을 `409 TEMPLATE_IN_USE`로 매핑.
+5. **[MEDIUM / 동시성·고아 파일] `DocumentTemplateService.replaceContent` 이전 `storageUid` 트랜잭션 외부 조회 경합.**
+   - 동시 호출 시 두 요청이 같은 `old` 경로를 읽어 먼저 커밋된 새 파일이 고아화될 수 있었다.
+   - 트랜잭션 내부에서 `current.storageUid`를 읽고 업데이트된 행을 반환하도록 수정(후속 `loadOwned` 중복 쿼리도 제거). `create`의 중복 `assertTitleOwnership` 호출도 제거.
+6. **[MEDIUM / N+1·검증 누락] `EditionCompositionService.validateItems`.**
+   - `apps/dtp/api/src/modules/edition-composition/edition-composition.service.ts`: `findMany` 단일 일괄 조회로 교체, `isUse` 활성 검증 추가, 누락 시 `404`(기존 `?? null` 폴백 제거), `assigneeUserUid` 중복 제거.
+7. **[MEDIUM / 중복] `parseOrNext` 컨트롤러 헬퍼 중복.**
+   - `apps/dtp/api/src/lib/parse-or-next.ts`로 추출하고 `document-template.controller.ts`·`edition-composition.controller.ts`에서 재사용. 목록 응답의 `page` 조건 스프레드도 `page !== undefined`로 교정.
+8. **[MEDIUM / 누락 테스트] WU-D05 `POST /editions/initialize` 라우트 레벨 테스트 신설.**
+   - `apps/dtp/api/src/modules/edition/edition-initialize.route.test.ts`: `supertest` 기반 `403 ROLE_DENIED`·`422 VALIDATION_ERROR`·`201 { ok: true, data }` 봉투 검증 추가(`bcrypt` + `createApp()` + `/auth/login` 패턴 준수).
+9. **[LOW/TRIVIAL] DTO·배럴·성능 정돈.**
+   - `packages/dtp/dto/src/edition/edition.schema.ts`: `isbn13Schema` export, `refineEditionFieldsForType`에 `pathPrefix` 선택 인자 추가.
+   - `packages/dtp/dto/src/edition/edition-initialize.schema.ts`: `isbn13Schema` 재사용, `["edition"]` pathPrefix 전달, `MAX_NAME_LENGTH` 상수화 (`edition-initialize.schema.test.ts`에 `["edition", "printingNo"]` 경로 단언 추가).
+   - `packages/dtp/dto/src/document-template/document-template.schema.ts`·`edition-composition.schema.ts`: `MAX_NAME_LENGTH`·`MAX_DESCRIPTION_LENGTH` 상수화.
+   - `packages/dtp/dto/src/document-template/index.ts`·`edition-composition/index.ts`: 순수 타입 응답에 `export type *` 배럴 규칙 적용.
+   - `apps/dtp/api/src/modules/edition/edition-initialize.ts`: `tx.bookDocument.createMany` 일괄 삽입.
+   - `apps/dtp/api/src/modules/edition/edition.service.ts`: `PublicationType` 타입 재사용.
+
+### F.3 발견·수정한 결함 (프론트엔드·호스트·E2E)
+
+1. **[HIGH / 권한·UX] `InitializeWizardDialog`·`EditionListPage`의 `/admin/output-presets` 호출.**
+   - `apps/dtp/layout/src/components/initialize/initialize-wizard-dialog.tsx`·`apps/dtp/layout/src/routes/_publisher/editions.$titleUid.tsx`: `/resources/output-presets`로 전환.
+2. **[HIGH / 기능·UX] `CompositionDialog` 삭제 부재·수정 시 스코프 무음 무시·부분 저장 안내 부족.**
+   - `apps/dtp/layout/src/components/composition/composition-dialog.tsx`: 수정 모드에서 `scope`/`titleUid` `<Select>` 비활성화 + 안내 문구, 삭제 버튼 + `AlertDialog` 확인 추가, `PATCH` 성공 후 `PUT /items` 실패 시 목록 갱신 및 부분 저장 안내 메시지 노출, 스코프/출판물 전환 시 비호환 `documentTemplateUid` 초기화, `disablePointerDismissal`·화살표 함수(`arrow-first`) 적용.
+3. **[MEDIUM / 중복] 구성 항목 행 UI ~140줄 중복 제거.**
+   - `apps/dtp/layout/src/components/composition/composition-item-list-editor.tsx` 신설 (`maxLength={200}` 통일, 비-널 단언 `!` 제거) → `composition-dialog.tsx`·`initialize-wizard-dialog.tsx`에서 재사용 (`composition-dialog.test.tsx` import 경로 갱신).
+4. **[MEDIUM / UX] `InitializeWizardDialog` 에러 무음 처리·단계 이동·초기화.**
+   - 필수 lookup(`titles`, `compositions`, `templates`) 실패 시 에러 배너 노출(`/users`는 `403`만 무시), 검증 실패 시 `errors.title`→1단계 / `errors.items` 단독→3단계 / 기타→2단계로 이동, `titleMode`/`titleUid` 전환 시 `selectedCompositionUid` 및 `documentTemplateUid` 초기화, `maxLength={200}` 추가, `disablePointerDismissal`·화살표 함수 적용.
+5. **[MEDIUM / UX] `SaveAsTemplateDialog` 빈 `titleUid` 가드 누락.**
+   - `apps/dtp/layout/src/components/template/save-as-template-dialog.tsx`: `titleUid.trim() === ''`일 때 `"이 출판물"` 옵션 비활성화 및 제출 가드, `disablePointerDismissal`·화살표 함수 적용.
+6. **[LOW/TRIVIAL] 정돈·테스트 보강.**
+   - `apps/dtp/layout/src/routes/_publisher/editions.$titleUid.tsx`: `title`/`templates` 로드 실패 에러 노출, `title === null`일 때 추가·복제 버튼 비활성화.
+   - `apps/dtp/layout/src/routes/_publisher/compositions.tsx`: 출판물 목록 조회 에러 노출.
+   - `apps/dtp/layout/src/components/composition/columns.tsx`: 미사용 `EMPTY_VALUE`·`describeItemCount` 제거.
+   - `apps/dtp/layout/src/components/role-assignment/role-assignment-dialog.tsx`: 구식 JSDoc·설명 문구에 회사 전체 반영.
+   - `apps/dtp/layout/src/components/role-assignment/role-assignment-dialog.test.tsx`: `PLANNER` + `회사 전체` 제출 시 `{ userUid, titleUid: null, editionUid: null, role: 'PLANNER', effect: 'ALLOW' }` 페이로드 단언 추가.
+   - `e2e/dtp/tests/initialize-flow.spec.ts`: 비-널 단언 `!` 3건 제거.
+   - `e2e/dtp/README.md`: 시나리오 8의 UI/API 경계 표기 정정 (`save template UI → composition API → wizard UI → editor; newTitle API`).
+
+### F.4 후속 확인 권장 (환경 의존)
+
+- DB 연결 가능한 환경에서 `pnpm --filter @publix/dtp-api exec vitest run` (특히 신설된 `edition-initialize.route.test.ts` 및 `template-content`·`document-template`·`edition-composition`·`edition-initialize` 통합 테스트) 재실행 권장.
+- 실행 서버 기동 환경에서 `pnpm test:e2e:dtp` 재실행 권장.

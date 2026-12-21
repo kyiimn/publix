@@ -1,0 +1,332 @@
+import {
+  prisma,
+  type EditionCompositionTemplate,
+  type EditionCompositionTemplateItem,
+} from "@publix/dtp-db";
+import { createLogger, ErrorCode, HttpError } from "@publix/core";
+import { throwPrismaAsHttpError } from "@/lib/db-error";
+import {
+  assertCompanyPlanner,
+  assertTitleRole,
+} from "@/lib/edition-guard";
+import {
+  assertTitleOwnership,
+  assertUserOwnership,
+} from "@/lib/scope-assertions";
+import {
+  DEFAULT_LIMIT,
+  type CreateEditionCompositionRequest,
+  type EditionCompositionItemRequest,
+  type EditionCompositionListQuery,
+  type EditionCompositionResponse,
+  type ReplaceEditionCompositionItemsRequest,
+  type UpdateEditionCompositionRequest,
+} from "@publix/dtp-dto";
+import type { AuthUserEntity } from "@/modules/auth/auth.types";
+
+const logger = createLogger("EditionCompositionService");
+
+type CompositionWithItems = EditionCompositionTemplate & {
+  items: EditionCompositionTemplateItem[];
+};
+
+const formatComposition = (
+  row: CompositionWithItems,
+): EditionCompositionResponse => ({
+  uid: row.uid,
+  companyUid: row.companyUid,
+  titleUid: row.titleUid,
+  name: row.name,
+  description: row.description,
+  sort: row.sort,
+  isUse: row.isUse,
+  items: [...row.items]
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+    .map((item) => ({
+      uid: item.uid,
+      compositionUid: item.compositionUid,
+      documentTemplateUid: item.documentTemplateUid,
+      documentName: item.documentName,
+      assigneeUserUid: item.assigneeUserUid,
+      sortOrder: item.sortOrder,
+    })),
+  createdAt: row.createdAt.toISOString(),
+  updatedAt: row.updatedAt.toISOString(),
+});
+
+const includeItems = { items: { orderBy: { sortOrder: "asc" as const } } };
+
+export class EditionCompositionService {
+  private loadOwned = async (
+    companyUid: string,
+    uid: string,
+  ): Promise<CompositionWithItems> => {
+    const row = await prisma.editionCompositionTemplate.findUnique({
+      where: { uid },
+      include: includeItems,
+    });
+    if (row === null || row.companyUid !== companyUid) {
+      throw new HttpError(404, "Edition composition not found", ErrorCode.NOT_FOUND);
+    }
+    return row;
+  };
+
+  private assertWriteAccess = async (
+    user: AuthUserEntity,
+    titleUid: string | null,
+  ): Promise<void> => {
+    if (titleUid !== null) {
+      await assertTitleRole(user, titleUid, "PLANNER");
+      return;
+    }
+    await assertCompanyPlanner(user);
+  };
+
+  private assertReadAccess = async (
+    user: AuthUserEntity,
+    titleUid: string | null,
+  ): Promise<void> => {
+    if (titleUid !== null) {
+      await assertTitleRole(user, titleUid, "VIEWER");
+    }
+  };
+
+  private validateItems = async (
+    companyUid: string,
+    compositionTitleUid: string | null,
+    items: readonly EditionCompositionItemRequest[],
+  ): Promise<void> => {
+    const distinctTemplateUids = [...new Set(items.map((item) => item.documentTemplateUid))];
+    const templates = await prisma.documentTemplate.findMany({
+      where: { uid: { in: distinctTemplateUids } },
+      select: { uid: true, companyUid: true, titleUid: true, isUse: true },
+    });
+    const templateMap = new Map(templates.map((template) => [template.uid, template]));
+
+    for (const templateUid of distinctTemplateUids) {
+      const template = templateMap.get(templateUid);
+      if (template === undefined) {
+        throw new HttpError(404, "Document template not found", ErrorCode.NOT_FOUND);
+      }
+      if (template.companyUid !== companyUid) {
+        throw new HttpError(
+          403,
+          "Document template does not belong to your company",
+          ErrorCode.SCOPE_MISMATCH,
+        );
+      }
+      if (!template.isUse) {
+        throw new HttpError(
+          422,
+          "Document template is inactive",
+          ErrorCode.VALIDATION_ERROR,
+        );
+      }
+      if (template.titleUid !== null && template.titleUid !== compositionTitleUid) {
+        throw new HttpError(
+          422,
+          "Document template belongs to a different title",
+          ErrorCode.VALIDATION_ERROR,
+        );
+      }
+    }
+
+    const distinctAssigneeUids = [
+      ...new Set(
+        items
+          .map((item) => item.assigneeUserUid)
+          .filter((uid): uid is string => uid !== undefined && uid !== null),
+      ),
+    ];
+    for (const assigneeUserUid of distinctAssigneeUids) {
+      await assertUserOwnership(companyUid, assigneeUserUid);
+    }
+  };
+
+  private toItemRows = (
+    compositionUid: string,
+    items: readonly EditionCompositionItemRequest[],
+  ): Array<{
+    compositionUid: string;
+    documentTemplateUid: string;
+    documentName: string;
+    assigneeUserUid: string | null;
+    sortOrder: number;
+  }> =>
+    items.map((item, index) => ({
+      compositionUid,
+      documentTemplateUid: item.documentTemplateUid,
+      documentName: item.documentName,
+      assigneeUserUid: item.assigneeUserUid ?? null,
+      sortOrder: index,
+    }));
+
+  list = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    query: EditionCompositionListQuery,
+  ): Promise<{
+    items: EditionCompositionResponse[];
+    total: number;
+    page: number | undefined;
+    limit: number | undefined;
+  }> => {
+    const { page, limit, titleUid, search } = query;
+    const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
+    if (titleUid !== undefined) {
+      await assertTitleRole(user, titleUid, "VIEWER");
+    }
+    const where = {
+      companyUid,
+      ...(titleUid === undefined
+        ? { titleUid: null }
+        : { OR: [{ titleUid: null }, { titleUid }] }),
+      ...(search !== undefined && { name: { contains: search, mode: "insensitive" as const } }),
+    };
+    const rows = effectiveLimit
+      ? await prisma.editionCompositionTemplate.findMany({
+          where,
+          orderBy: [{ sort: "asc" }, { createdAt: "desc" }],
+          skip: ((page ?? 1) - 1) * effectiveLimit,
+          take: effectiveLimit,
+          include: includeItems,
+        })
+      : await prisma.editionCompositionTemplate.findMany({
+          where,
+          orderBy: [{ sort: "asc" }, { createdAt: "desc" }],
+          include: includeItems,
+        });
+    const total = await prisma.editionCompositionTemplate.count({ where });
+    return { items: rows.map(formatComposition), total, page, limit: effectiveLimit };
+  };
+
+  getByUid = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    uid: string,
+  ): Promise<EditionCompositionResponse> => {
+    const row = await this.loadOwned(companyUid, uid);
+    await this.assertReadAccess(user, row.titleUid);
+    return formatComposition(row);
+  };
+
+  create = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    dto: CreateEditionCompositionRequest,
+  ): Promise<EditionCompositionResponse> => {
+    const titleUid = dto.titleUid ?? null;
+    if (titleUid !== null) {
+      await assertTitleOwnership(companyUid, titleUid);
+    }
+    await this.assertWriteAccess(user, titleUid);
+    await this.validateItems(companyUid, titleUid, dto.items);
+
+    try {
+      const created = await prisma.$transaction(async (tx) => {
+        const composition = await tx.editionCompositionTemplate.create({
+          data: {
+            companyUid,
+            titleUid,
+            name: dto.name,
+            description: dto.description ?? null,
+            createdUserUid: user.uid,
+            updatedUserUid: user.uid,
+          },
+        });
+        await tx.editionCompositionTemplateItem.createMany({
+          data: this.toItemRows(composition.uid, dto.items),
+        });
+        return tx.editionCompositionTemplate.findUnique({
+          where: { uid: composition.uid },
+          include: includeItems,
+        });
+      });
+      if (created === null) {
+        throw new HttpError(404, "Edition composition not found", ErrorCode.NOT_FOUND);
+      }
+      logger.log("EditionComposition created", { uid: created.uid });
+      return formatComposition(created);
+    } catch (error) {
+      return throwPrismaAsHttpError(error, { name: "name" });
+    }
+  };
+
+  update = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    uid: string,
+    dto: UpdateEditionCompositionRequest,
+  ): Promise<EditionCompositionResponse> => {
+    const existing = await this.loadOwned(companyUid, uid);
+    await this.assertWriteAccess(user, existing.titleUid);
+    try {
+      const updated = await prisma.editionCompositionTemplate.update({
+        where: { uid },
+        data: {
+          ...(dto.name !== undefined && { name: dto.name }),
+          ...(dto.description !== undefined && { description: dto.description }),
+          ...(dto.sort !== undefined && { sort: dto.sort }),
+          ...(dto.isUse !== undefined && { isUse: dto.isUse }),
+          updatedUserUid: user.uid,
+        },
+        include: includeItems,
+      });
+      return formatComposition(updated);
+    } catch (error) {
+      return throwPrismaAsHttpError(error, { name: "name" });
+    }
+  };
+
+  replaceItems = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    uid: string,
+    dto: ReplaceEditionCompositionItemsRequest,
+  ): Promise<EditionCompositionResponse> => {
+    const existing = await this.loadOwned(companyUid, uid);
+    await this.assertWriteAccess(user, existing.titleUid);
+    await this.validateItems(companyUid, existing.titleUid, dto.items);
+    try {
+      const updated = await prisma.$transaction(async (tx) => {
+        const current = await tx.editionCompositionTemplate.findFirst({
+          where: { uid, companyUid },
+        });
+        if (current === null) {
+          throw new HttpError(404, "Edition composition not found", ErrorCode.NOT_FOUND);
+        }
+        await tx.editionCompositionTemplateItem.deleteMany({
+          where: { compositionUid: uid },
+        });
+        await tx.editionCompositionTemplateItem.createMany({
+          data: this.toItemRows(uid, dto.items),
+        });
+        await tx.editionCompositionTemplate.update({
+          where: { uid },
+          data: { updatedUserUid: user.uid },
+        });
+        return tx.editionCompositionTemplate.findUnique({
+          where: { uid },
+          include: includeItems,
+        });
+      });
+      if (updated === null) {
+        throw new HttpError(404, "Edition composition not found", ErrorCode.NOT_FOUND);
+      }
+      return formatComposition(updated);
+    } catch (error) {
+      return throwPrismaAsHttpError(error);
+    }
+  };
+
+  delete = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    uid: string,
+  ): Promise<void> => {
+    const existing = await this.loadOwned(companyUid, uid);
+    await this.assertWriteAccess(user, existing.titleUid);
+    await prisma.editionCompositionTemplate.delete({ where: { uid } });
+    logger.log("EditionComposition deleted", { uid });
+  };
+}

@@ -8,6 +8,8 @@ import { createEditionSchema } from "@publix/dtp-dto";
 import { ErrorCode } from "@publix/core";
 import { storage } from "@/lib/storage";
 import { createApp } from "@/app";
+import type { AuthUserEntity } from "@/modules/auth/auth.types";
+import { EditionService } from "./edition.service";
 
 const companyUids: string[] = [];
 const storagePaths: string[] = [];
@@ -308,5 +310,70 @@ describe("edition module", () => {
     });
     expect(response.status).toBe(409);
     expect(response.body.code).toBe(ErrorCode.FORK_SOURCE_INVALID);
+  });
+
+  it("gates edition creation on PLANNER instead of EDITOR", async () => {
+    const makeMember = async (): Promise<AuthUserEntity> => {
+      const row = await prisma.user.create({
+        data: {
+          companyUid,
+          loginId: `member-${randomUUID()}`,
+          password: "x",
+          name: "Member",
+          companyRole: "MEMBER",
+        },
+      });
+      return {
+        uid: row.uid,
+        loginId: row.loginId,
+        name: row.name,
+        email: null,
+        companyUid,
+        deptUid: null,
+        companyName: "Test Company",
+        deptName: null,
+        companyRole: "MEMBER",
+        isUse: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+    };
+    const editor = await makeMember();
+    const titlePlanner = await makeMember();
+    const companyPlanner = await makeMember();
+    await prisma.roleAssignment.create({
+      data: { companyUid, userUid: editor.uid, titleUid, role: "EDITOR", effect: "ALLOW" },
+    });
+    await prisma.roleAssignment.create({
+      data: { companyUid, userUid: titlePlanner.uid, titleUid, role: "PLANNER", effect: "ALLOW" },
+    });
+    await prisma.roleAssignment.create({
+      data: { companyUid, userUid: companyPlanner.uid, role: "PLANNER", effect: "ALLOW" },
+    });
+    const service = new EditionService();
+
+    await expect(
+      service.create(companyUid, editor, {
+        titleUid,
+        publicationType: "BOOK",
+        name: `Editor Denied ${randomUUID()}`,
+      }),
+    ).rejects.toMatchObject({ status: 403, code: ErrorCode.ROLE_DENIED });
+
+    await expect(
+      service.create(companyUid, titlePlanner, {
+        titleUid,
+        publicationType: "BOOK",
+        name: `Title Planner ${randomUUID()}`,
+      }),
+    ).resolves.toMatchObject({ status: "DRAFT" });
+
+    await expect(
+      service.create(companyUid, companyPlanner, {
+        titleUid,
+        publicationType: "BOOK",
+        name: `Company Planner ${randomUUID()}`,
+      }),
+    ).resolves.toMatchObject({ status: "DRAFT" });
   });
 });

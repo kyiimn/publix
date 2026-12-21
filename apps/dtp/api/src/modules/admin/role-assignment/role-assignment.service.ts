@@ -17,7 +17,14 @@ import {
 
 const logger = createLogger("RoleAssignmentService");
 
-const formatRoleAssignment = (row: RoleAssignment): RoleAssignmentResponse => ({
+/**
+ * Maps a `RoleAssignment` row to its API response shape.
+ *
+ * @param row - Prisma `RoleAssignment` row.
+ * @returns `RoleAssignmentResponse` with ISO timestamps.
+ * @throws This function does not throw.
+ */
+export const formatRoleAssignment = (row: RoleAssignment): RoleAssignmentResponse => ({
   uid: row.uid,
   companyUid: row.companyUid,
   userUid: row.userUid,
@@ -120,10 +127,10 @@ export class RoleAssignmentService {
     const nextTitleUid = dto.titleUid !== undefined ? dto.titleUid : existing.titleUid;
     const nextEditionUid = dto.editionUid !== undefined ? dto.editionUid : existing.editionUid;
     const scopeCount = (nextTitleUid !== null ? 1 : 0) + (nextEditionUid !== null ? 1 : 0);
-    if (scopeCount !== 1) {
+    if (scopeCount > 1) {
       throw new HttpError(
         422,
-        "titleUid와 editionUid 중 정확히 하나를 지정해야 합니다",
+        "titleUid와 editionUid는 동시에 지정할 수 없습니다",
         ErrorCode.VALIDATION_ERROR,
       );
     }

@@ -98,6 +98,12 @@ export const assertEditionOwnership = (companyUid: string, uid: string): Promise
 export const assertDocumentOwnership = (companyUid: string, uid: string): Promise<void> =>
   assertEntityOwnership(prisma.document, companyUid, uid, "Document");
 
+export const assertDocumentTemplateOwnership = (
+  companyUid: string,
+  uid: string,
+): Promise<void> =>
+  assertEntityOwnership(prisma.documentTemplate, companyUid, uid, "DocumentTemplate");
+
 export const assertAssetOwnership = (companyUid: string, uid: string): Promise<void> =>
   assertEntityOwnership(prisma.asset, companyUid, uid, "Asset");
 

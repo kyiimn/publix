@@ -1,7 +1,12 @@
 import { Prisma, prisma, type Title } from "@publix/dtp-db";
 import { createLogger, ErrorCode, HttpError } from "@publix/core";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import { assertTitleRole, listAssignedTitleUids, resolveTitleRoles } from "@/lib/edition-guard";
+import {
+  assertCompanyPlanner,
+  assertTitleRole,
+  listAssignedTitleUids,
+  resolveTitleRoles,
+} from "@/lib/edition-guard";
 import { isAdmin } from "@/lib/request-guards";
 import { assertFontOwnership, getCompanyLimits, withCompanyQuotaLock } from "@/lib/scope-assertions";
 import {
@@ -21,7 +26,22 @@ const logger = createLogger("TitleService");
 
 const EPOCH_ISO = new Date(0).toISOString();
 
-const toJsonInput = (
+/**
+ * Converts a JSON column input to its Prisma input form.
+ *
+ * `undefined` leaves the column untouched, `null` becomes `Prisma.JsonNull`
+ * (explicit JSON NULL), and any other value is passed through as JSON input.
+ *
+ * @param value - Raw JSON column value from a parsed DTO.
+ * @returns Prisma JSON input, `Prisma.JsonNull`, or `undefined` when unset.
+ * @throws This function does not throw.
+ *
+ * @example
+ * ```ts
+ * authorsJson: toJsonInput(dto.authorsJson); // undefined → untouched, null → JsonNull
+ * ```
+ */
+export const toJsonInput = (
   value: unknown,
 ): Prisma.InputJsonValue | typeof Prisma.JsonNull | undefined => {
   if (value === undefined) return undefined;
@@ -166,6 +186,7 @@ export class TitleService {
     user: AuthUserEntity,
     dto: CreateTitleRequest,
   ): Promise<TitleResponse> => {
+    await assertCompanyPlanner(user);
     try {
       const title = await withCompanyQuotaLock(companyUid, async (tx) => {
         const limits = await getCompanyLimits(companyUid, tx);

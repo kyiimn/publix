@@ -1,111 +1,250 @@
 import * as React from 'react';
 import { createFileRoute, Link, redirect, useNavigate } from '@tanstack/react-router';
 import { fetchApi, getErrorMessage } from '@publix/core';
-import type { DocumentListResponse, EditionListResponse } from '@publix/dtp-dto';
-import { DataTable } from '@publix/ui';
+import type {
+  CreateEditionRequest,
+  DocumentListResponse,
+  DocumentResponse,
+  DocumentTemplateListResponse,
+  DocumentTemplateResponse,
+  EditionListResponse,
+  EditionResponse,
+  EditionStatus,
+  ForkEditionRequest,
+  OutputPresetResponse,
+  TitleResponse,
+  UpdateEditionRequest,
+} from '@publix/dtp-dto';
+import { Button } from '@publix/ui';
+import { Plus } from 'lucide-react';
+import { DocumentDialog, type DocumentFormData } from '@/components/document';
 import {
-  createPublisherDocumentColumns,
-  type PublisherDocumentRow,
-} from '@/components/document';
+  EditionDialog,
+  EditionStatusDialog,
+  ForkDialog,
+  formatEditionStatus,
+} from '@/components/edition';
+import { resolveSubmitError } from '@/lib/resolve-submit-error';
+import type { OutputPresetListResponse } from '@/lib/list-responses';
 
-/**
- * Renders the documents for one title (`/editions/$titleUid`).
- *
- * Loads the title's editions, then each edition's documents, and flattens the
- * join into a single `DataTable` with an "편집기 열기" row action. The notice
- * stays visible when the API caps a list at 100 rows.
- *
- * @returns The publisher edition/document list page element.
- * @throws This component does not throw; fetch errors are rendered inline.
- *
- * @example
- * ```tsx
- * <Route component={EditionListPage} />
- * ```
- */
 const EditionListPage = (): React.ReactElement => {
   const { titleUid } = Route.useParams();
   const navigate = useNavigate();
-  const [editions, setEditions] = React.useState<EditionListResponse['items']>([]);
+  const [title, setTitle] = React.useState<TitleResponse | null>(null);
+  const [editions, setEditions] = React.useState<EditionResponse[]>([]);
   const [documentsByEdition, setDocumentsByEdition] = React.useState<
-    Record<string, DocumentListResponse['items']>
+    Record<string, DocumentResponse[]>
   >({});
+  const [templates, setTemplates] = React.useState<DocumentTemplateResponse[]>([]);
+  const [outputPresets, setOutputPresets] = React.useState<OutputPresetResponse[]>([]);
   const [truncatedNotice, setTruncatedNotice] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const [editionDialogOpen, setEditionDialogOpen] = React.useState(false);
+  const [statusEdition, setStatusEdition] = React.useState<EditionResponse | undefined>(undefined);
+  const [forkEdition, setForkEdition] = React.useState<EditionResponse | undefined>(undefined);
+  const [documentDialogOpen, setDocumentDialogOpen] = React.useState(false);
+  const [documentEditionUid, setDocumentEditionUid] = React.useState('');
+
+  const refreshData = React.useCallback(async (): Promise<void> => {
+    try {
+      setError(null);
+      const data = await fetchApi<EditionListResponse>(
+        `/editions?titleUid=${encodeURIComponent(titleUid)}&page=1&limit=100`,
+      );
+      const items = data?.items ?? [];
+      setEditions(items);
+      let truncated = (data?.total ?? 0) > items.length;
+      const docsEntries = await Promise.all(
+        items.map(async (edition) => {
+          const docs = await fetchApi<DocumentListResponse>(
+            `/documents?editionUid=${encodeURIComponent(edition.uid)}&page=1&limit=100`,
+          );
+          const docItems = docs?.items ?? [];
+          if ((docs?.total ?? 0) > docItems.length) truncated = true;
+          return [edition.uid, docItems] as const;
+        }),
+      );
+      setDocumentsByEdition(Object.fromEntries(docsEntries));
+      setTruncatedNotice(truncated ? '항목이 많아 처음 100건만 표시하고 있습니다.' : null);
+    } catch (err) {
+      setError(getErrorMessage(err));
+    }
+  }, [titleUid]);
 
   React.useEffect(() => {
     let cancelled = false;
-    const load = async (): Promise<void> => {
+    void (async () => {
       try {
-        const data = await fetchApi<EditionListResponse>(
-          `/editions?titleUid=${encodeURIComponent(titleUid)}&page=1&limit=100`,
+        const titleRes = await fetchApi<TitleResponse>(
+          `/titles/${encodeURIComponent(titleUid)}`,
         );
-        if (cancelled) return;
-        const items = data?.items ?? [];
-        setEditions(items);
-        let truncated = (data?.total ?? 0) > items.length;
-        const docsEntries = await Promise.all(
-          items.map(async (edition) => {
-            const docs = await fetchApi<DocumentListResponse>(
-              `/documents?editionUid=${encodeURIComponent(edition.uid)}&page=1&limit=100`,
-            );
-            const docItems = docs?.items ?? [];
-            if ((docs?.total ?? 0) > docItems.length) truncated = true;
-            return [edition.uid, docItems] as const;
-          }),
-        );
-        if (!cancelled) {
-          setDocumentsByEdition(Object.fromEntries(docsEntries));
-          setTruncatedNotice(
-            truncated ? '항목이 많아 처음 100건만 표시하고 있습니다.' : null,
-          );
-        }
+        if (!cancelled && titleRes !== undefined) setTitle(titleRes);
       } catch (err) {
-        if (!cancelled) setError(getErrorMessage(err));
+        if (!cancelled) setError(getErrorMessage(err, '출판물 정보를 불러올 수 없습니다.'));
       }
-    };
-    void load();
+      try {
+        const templatesRes = await fetchApi<DocumentTemplateListResponse>(
+          `/document-templates?titleUid=${encodeURIComponent(titleUid)}`,
+        );
+        if (!cancelled) setTemplates(templatesRes?.items ?? []);
+      } catch (err) {
+        if (!cancelled) setError(getErrorMessage(err, '문서 템플릿 목록을 불러올 수 없습니다.'));
+      }
+      try {
+        const presetsRes = await fetchApi<OutputPresetListResponse>(
+          '/resources/output-presets?sortBy=name&sortOrder=asc',
+        );
+        if (!cancelled) setOutputPresets(presetsRes?.items ?? []);
+      } catch {
+        // Output preset list is optional when rendering editions.
+      }
+    })();
     return () => {
       cancelled = true;
     };
   }, [titleUid]);
 
-  const rows = React.useMemo<PublisherDocumentRow[]>(() => {
-    const flattened: PublisherDocumentRow[] = [];
-    for (const edition of editions) {
-      for (const document of documentsByEdition[edition.uid] ?? []) {
-        flattened.push({
-          document,
-          editionName: edition.name,
-          editionStatus: edition.status,
-        });
-      }
-    }
-    return flattened;
-  }, [editions, documentsByEdition]);
+  React.useEffect(() => {
+    void refreshData();
+  }, [refreshData]);
 
   const handleOpenEditor = React.useCallback(
-    (document: PublisherDocumentRow['document']): void => {
+    (documentUid: string): void => {
       void navigate({
         to: '/editor/$documentUid',
-        params: { documentUid: document.uid },
+        params: { documentUid },
       });
     },
     [navigate],
   );
 
-  const columns = React.useMemo(
-    () => createPublisherDocumentColumns({ onOpenEditor: handleOpenEditor }),
-    [handleOpenEditor],
+  const handleLoadEdition = React.useCallback(async (uid: string): Promise<EditionResponse> => {
+    const result = await fetchApi<EditionResponse>(`/editions/${encodeURIComponent(uid)}`);
+    if (result === undefined) throw new Error('발행 단위를 불러올 수 없습니다.');
+    return result;
+  }, []);
+
+  const handleEditionSubmit = React.useCallback(
+    async (
+      payload: { create: CreateEditionRequest; update: UpdateEditionRequest },
+      isEdit: boolean,
+      editionUid?: string,
+    ): Promise<void> => {
+      try {
+        if (isEdit && editionUid !== undefined) {
+          await fetchApi<EditionResponse>(`/editions/${encodeURIComponent(editionUid)}`, {
+            method: 'PATCH',
+            body: JSON.stringify(payload.update),
+          });
+        } else {
+          await fetchApi<EditionResponse>('/editions', {
+            method: 'POST',
+            body: JSON.stringify({ ...payload.create, titleUid }),
+          });
+        }
+        await refreshData();
+      } catch (err) {
+        throw new Error(resolveSubmitError(err, '발행 단위 생성에 실패했습니다.'));
+      }
+    },
+    [refreshData, titleUid],
+  );
+
+  const handleEditionDelete = React.useCallback(
+    async (editionUid: string): Promise<void> => {
+      await fetchApi(`/editions/${encodeURIComponent(editionUid)}`, { method: 'DELETE' });
+      await refreshData();
+    },
+    [refreshData],
+  );
+
+  const handleStatusChange = React.useCallback(
+    async (edition: EditionResponse, to: EditionStatus): Promise<void> => {
+      try {
+        await fetchApi<EditionResponse>(`/editions/${encodeURIComponent(edition.uid)}/status`, {
+          method: 'PATCH',
+          body: JSON.stringify({ to }),
+        });
+        await refreshData();
+      } catch (err) {
+        throw new Error(resolveSubmitError(err, '상태 변경에 실패했습니다.'));
+      }
+    },
+    [refreshData],
+  );
+
+  const handleFork = React.useCallback(
+    async (edition: EditionResponse, payload: ForkEditionRequest): Promise<void> => {
+      try {
+        await fetchApi<EditionResponse>(`/editions/${encodeURIComponent(edition.uid)}/fork`, {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        await refreshData();
+      } catch (err) {
+        throw new Error(resolveSubmitError(err, '발행 단위 복제에 실패했습니다.'));
+      }
+    },
+    [refreshData],
+  );
+
+  const handleLoadDocument = React.useCallback(async (uid: string): Promise<DocumentResponse> => {
+    const result = await fetchApi<DocumentResponse>(`/documents/${encodeURIComponent(uid)}`);
+    if (result === undefined) throw new Error('문서를 불러올 수 없습니다.');
+    return result;
+  }, []);
+
+  const handleDocumentSubmit = React.useCallback(
+    async (formData: DocumentFormData, isEdit: boolean, documentUid?: string): Promise<void> => {
+      try {
+        if (isEdit && documentUid !== undefined) {
+          await fetchApi<DocumentResponse>(`/documents/${encodeURIComponent(documentUid)}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ title: formData.title }),
+          });
+        } else {
+          await fetchApi<DocumentResponse>('/documents', {
+            method: 'POST',
+            body: JSON.stringify({
+              editionUid: formData.editionUid,
+              title: formData.title,
+              ...(formData.documentTemplateUid !== '' && {
+                documentTemplateUid: formData.documentTemplateUid,
+              }),
+            }),
+          });
+        }
+        await refreshData();
+      } catch (err) {
+        throw new Error(
+          resolveSubmitError(err, `문서 ${isEdit ? '수정' : '생성'}에 실패했습니다.`),
+        );
+      }
+    },
+    [refreshData],
+  );
+
+  const handleDocumentDelete = React.useCallback(
+    async (documentUid: string): Promise<void> => {
+      await fetchApi(`/documents/${encodeURIComponent(documentUid)}`, { method: 'DELETE' });
+      await refreshData();
+    },
+    [refreshData],
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col space-y-4 overflow-hidden">
+    <div className="flex min-h-0 flex-1 flex-col space-y-4 overflow-auto pr-1">
       <div className="flex items-center justify-between gap-2">
-        <h1 className="text-2xl font-bold">발행 단위</h1>
-        <Link to="/" className="text-sm text-muted-foreground underline-offset-2 hover:underline">
-          ← 출판물 목록
-        </Link>
+        <div className="flex items-center gap-3">
+          <h1 className="text-2xl font-bold">{title?.name ?? '발행 단위'}</h1>
+          <Link to="/" className="text-sm text-muted-foreground underline-offset-2 hover:underline">
+            ← 출판물 목록
+          </Link>
+        </div>
+        <Button onClick={() => setEditionDialogOpen(true)} disabled={title === null}>
+          <Plus />
+          발행 단위 추가
+        </Button>
       </div>
       {error !== null && (
         <div
@@ -120,10 +259,104 @@ const EditionListPage = (): React.ReactElement => {
           {truncatedNotice}
         </div>
       )}
-      <DataTable
-        columns={columns}
-        data={rows}
-        onRowDoubleClick={(row) => handleOpenEditor(row.document)}
+      {editions.length === 0 ? (
+        <p className="text-sm text-muted-foreground">발행 단위가 없습니다.</p>
+      ) : (
+        editions.map((edition) => {
+          const docs = documentsByEdition[edition.uid] ?? [];
+          return (
+            <section key={edition.uid} className="rounded border">
+              <header className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-4 py-2">
+                <h2 className="font-semibold">{edition.name}</h2>
+                <span className="rounded border px-2 py-0.5 text-xs text-muted-foreground">
+                  {formatEditionStatus(edition.status)}
+                </span>
+                <div className="ml-auto flex items-center gap-1">
+                  <Button size="sm" variant="outline" onClick={() => setStatusEdition(edition)}>
+                    상태 변경
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={title === null}
+                    onClick={() => setForkEdition(edition)}
+                  >
+                    복제
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setDocumentEditionUid(edition.uid);
+                      setDocumentDialogOpen(true);
+                    }}
+                  >
+                    문서 추가
+                  </Button>
+                </div>
+              </header>
+              <ul className="divide-y">
+                {docs.length === 0 ? (
+                  <li className="px-4 py-2 text-sm text-muted-foreground">문서가 없습니다.</li>
+                ) : (
+                  docs.map((doc) => (
+                    <li key={doc.uid} className="flex items-center gap-2 px-4 py-2 text-sm">
+                      <span>{doc.title}</span>
+                      <span className="text-xs text-muted-foreground">v{doc.version}</span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="ml-auto"
+                        onClick={() => handleOpenEditor(doc.uid)}
+                      >
+                        편집기 열기
+                      </Button>
+                    </li>
+                  ))
+                )}
+              </ul>
+            </section>
+          );
+        })
+      )}
+
+      <EditionDialog
+        open={editionDialogOpen}
+        onOpenChange={setEditionDialogOpen}
+        onSaved={() => undefined}
+        titles={title !== null ? [title] : []}
+        outputPresets={outputPresets}
+        onLoadData={handleLoadEdition}
+        onSubmit={handleEditionSubmit}
+        onDelete={handleEditionDelete}
+      />
+      <EditionStatusDialog
+        open={statusEdition !== undefined}
+        onOpenChange={(open) => {
+          if (!open) setStatusEdition(undefined);
+        }}
+        edition={statusEdition}
+        onSubmit={handleStatusChange}
+      />
+      <ForkDialog
+        open={forkEdition !== undefined}
+        onOpenChange={(open) => {
+          if (!open) setForkEdition(undefined);
+        }}
+        edition={forkEdition}
+        publicationType={title?.publicationType ?? 'BOOK'}
+        onSubmit={handleFork}
+      />
+      <DocumentDialog
+        open={documentDialogOpen}
+        onOpenChange={setDocumentDialogOpen}
+        onSaved={() => undefined}
+        editions={editions}
+        defaultEditionUid={documentEditionUid}
+        templates={templates}
+        onLoadData={handleLoadDocument}
+        onSubmit={handleDocumentSubmit}
+        onDelete={handleDocumentDelete}
       />
     </div>
   );
