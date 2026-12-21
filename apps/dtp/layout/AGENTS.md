@@ -13,7 +13,7 @@ src/
 ├── routes/                  # __root, login, editor.$documentUid
 │   ├── _publisher.tsx       # 출판물 섹션 레이아웃 (공유 AppShell + 사용자 푸터, auth 가드)
 │   ├── _publisher/          # / (출판물 목록), /editions/$titleUid
-│   └── admin.tsx + admin/   # 업체 자가관리 (OWNER/ADMIN 가드): user, dept, role-assignment,
+│   └── admin.tsx + admin/   # 업체 자가관리 (ADMIN/OPERATOR 가드): user, dept, role-assignment,
 │                            #   title, edition, document, font, color, output-preset, output-job
 ├── pages/                   # login-page.tsx — CTS 로그인 Card/Logo 미러
 ├── fonts/                   # WantedSansVariable.woff2 (@font-face)
@@ -47,4 +47,4 @@ src/
 - `@publix/layout-editor` is consumed with `features={DTP_PROFILE}`.
 - `bookAdapter` is injected from `lib/book` (REST API or local `.pubxbook`); the editor package never calls the API directly.
 - API calls use `configureApi({ getOrigin: () => import.meta.env.VITE_API_ORIGIN || '' })`.
-- `/admin` is the company self-service admin section (mirrors `apps/cts/layout` `/admin/*`): guarded by `companyRole` `OWNER`/`ADMIN` (same rule as API `requireDtpAdmin`) and consumes the company-scoped `/admin/*`, `/titles`, `/editions`, `/documents`, `/output-jobs` APIs. `apps/dtp/system` remains the system-admin bootstrap console (IP-whitelisted `/system/*`, cross-company support pages).
+- `/admin` is the company self-service admin section (mirrors `apps/cts/layout` `/admin/*`): guarded by `companyRole` `ADMIN`/`OPERATOR` (same rule as API `requireDtpAdmin`) and consumes the company-scoped `/admin/*`, `/titles`, `/editions`, `/documents`, `/output-jobs` APIs. `apps/dtp/system` remains the system-admin bootstrap console (IP-whitelisted `/system/*`, cross-company support pages).

@@ -597,7 +597,7 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
 
 | Enum | 값 |
 |------|----|
-| `CompanyRole` | `OWNER`, `ADMIN`, `MEMBER` |
+| `CompanyRole` | `ADMIN`, `OPERATOR`, `MEMBER` |
 | `LogAction` | `CREATE`, `UPDATE`, `DELETE`, `LOGIN`, `LOGOUT`, `STATUS_CHANGE`, `FORK`, `LOCK`, `UNLOCK`, `FORCE_UNLOCK`, `EXPORT`, `CANCEL`, `AGENT_DETACHED` |
 | `LogModule` | `AUTH`, `ADMIN`, `TITLE`, `EDITION`, `DOCUMENT`, `BOOK`, `ASSET`, `ARTICLE`, `OUTPUT`, `OAUTH` |
 | `PublicationType` | `BOOK`, `MAGAZINE` |

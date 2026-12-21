@@ -6,8 +6,8 @@ import { DataTableColumnHeader } from '@publix/ui';
 const EMPTY_VALUE = '—';
 
 const COMPANY_ROLE_LABELS: Record<CompanyRole, string> = {
-  OWNER: '소유자',
   ADMIN: '관리자',
+  OPERATOR: '운영자',
   MEMBER: '멤버',
 };
 
@@ -20,7 +20,7 @@ const COMPANY_ROLE_LABELS: Record<CompanyRole, string> = {
  *
  * @example
  * ```ts
- * formatCompanyRole('OWNER'); // '소유자'
+ * formatCompanyRole('ADMIN'); // '관리자'
  * ```
  */
 export const formatCompanyRole = (role: CompanyRole): string => COMPANY_ROLE_LABELS[role];

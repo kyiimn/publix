@@ -63,7 +63,7 @@ describe("ResourceService.readFontFile", () => {
     fontPaths.push(buildStoragePath("dtp-font", owner.uid, font.uid, "otf"));
 
     await expect(
-      resourceService.readFontFile(other.uid, makeTestUser(other.uid, "OWNER"), font.uid),
+      resourceService.readFontFile(other.uid, makeTestUser(other.uid, "ADMIN"), font.uid),
     ).rejects.toMatchObject({ status: 404 });
   });
 

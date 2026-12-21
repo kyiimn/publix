@@ -36,7 +36,7 @@ beforeAll(async () => {
       loginId,
       password: await bcrypt.hash(password, 4),
       name: "Edition Admin",
-      companyRole: "ADMIN",
+      companyRole: "OPERATOR",
     },
   });
   adminUid = admin.uid;
@@ -198,7 +198,7 @@ describe("edition module", () => {
     expect(direct.body.code).toBe(ErrorCode.EDITION_STATUS_CONFLICT);
   });
 
-  it("rejects PATCH on a PUBLISHED edition with EDITION_IMMUTABLE even for ADMIN", async () => {
+  it("rejects PATCH on a PUBLISHED edition with EDITION_IMMUTABLE even for OPERATOR", async () => {
     const response = await agent.patch(`/editions/${sourceEditionUid}`).send({ name: "Renamed" });
     expect(response.status).toBe(409);
     expect(response.body.code).toBe(ErrorCode.EDITION_IMMUTABLE);

@@ -6,7 +6,7 @@ console. Scenarios 1–7 of `docs/DTP_IMPLEMENTATION_PLAN.md` are covered:
 
 | Scenario | Spec |
 | --- | --- |
-| WU-E01 bootstrap console UI (`system` → OWNER account → `layout` login) | `tests/bootstrap-console.spec.ts` |
+| WU-E01 bootstrap console UI (`system` → ADMIN account → `layout` login) | `tests/bootstrap-console.spec.ts` |
 | 2. Status/permission E2E (409/403 blocks, fork → editable) | `tests/workflow-permissions.spec.ts` |
 | 3. Async output E2E (202 → RUNNING progress → COMPLETED → PDF page/spine/saddle) | `tests/async-output.spec.ts` |
 | 4. Storage-neutral parity (DB adapter daemon vs `.pubxbook` CLI) | `tests/storage-parity.spec.ts` |

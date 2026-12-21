@@ -17,9 +17,9 @@ const makeAssignment = (
 });
 
 describe("evaluateEffectiveRoles", () => {
-  it("returns all five roles for OWNER and ADMIN", () => {
+  it("returns all five roles for ADMIN and OPERATOR", () => {
     const expected = [...DTP_ROLE].sort();
-    for (const companyRole of ["OWNER", "ADMIN"] as const) {
+    for (const companyRole of ["ADMIN", "OPERATOR"] as const) {
       const roles = evaluateEffectiveRoles([], {
         userUid: "user-a",
         deptUid: null,

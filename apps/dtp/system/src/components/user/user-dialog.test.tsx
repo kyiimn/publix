@@ -15,7 +15,7 @@ const userResponse: UserResponse = {
   loginId: 'owner',
   name: 'Owner',
   email: null,
-  companyRole: 'OWNER',
+  companyRole: 'ADMIN',
   isUse: true,
   createdAt: '2026-01-01T00:00:00.000Z',
   updatedAt: '2026-01-01T00:00:00.000Z',
@@ -54,11 +54,11 @@ function renderDialog(options: RenderOptions): ReturnType<typeof userEvent.setup
 }
 
 describe('UserDialog create', () => {
-  it('defaults the role to OWNER for the bootstrap account', async (): Promise<void> => {
+  it('defaults the role to ADMIN for the bootstrap account', async (): Promise<void> => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     renderDialog({ onSubmit });
 
-    expect(screen.getByText('소유자')).toBeTruthy();
+    expect(screen.getByText('관리자')).toBeTruthy();
   });
 
   it('rejects a mismatched password confirmation', async (): Promise<void> => {
@@ -93,7 +93,7 @@ describe('UserDialog create', () => {
       passwordConfirm: 'password-1',
       name: 'Owner',
       email: 'owner@example.com',
-      companyRole: 'OWNER',
+      companyRole: 'ADMIN',
       deptUid: '',
       isUse: true,
     });
@@ -122,7 +122,7 @@ describe('UserDialog edit', () => {
       password: '',
       name: 'Owner',
       email: '',
-      companyRole: 'OWNER',
+      companyRole: 'ADMIN',
       deptUid: '',
       isUse: true,
     });

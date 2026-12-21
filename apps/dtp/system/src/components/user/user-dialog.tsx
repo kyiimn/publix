@@ -39,7 +39,7 @@ const createEmptyForm = (): UserFormData => ({
   passwordConfirm: '',
   name: '',
   email: EMPTY_EMAIL,
-  companyRole: 'OWNER',
+  companyRole: 'ADMIN',
   deptUid: EMPTY_DEPT,
   isUse: true,
 });
@@ -102,7 +102,7 @@ type UserDialogProps = {
  * Renders the create/edit dialog for a company account (basic account bootstrap).
  *
  * `loginId` is immutable after creation; the password field is optional on edit
- * (blank means unchanged). New accounts default to the `OWNER` role so the first
+ * (blank means unchanged). New accounts default to the `ADMIN` role so the first
  * account created after company bootstrap can administer the company.
  *
  * @param props - Dialog state, company context, target user, and submit/delete handlers.

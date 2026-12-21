@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import {
   addBookDocument,
-  bootstrapCompanyAndOwner,
+  bootstrapCompanyAndAdmin,
   changeEditionStatus,
   createBook,
   createColor,
@@ -39,7 +39,7 @@ test.describe.serial('비동기 출력 E2E (설계 §6.2-5)', () => {
 
   test.beforeAll(async () => {
     cfg = getDtpE2eConfig();
-    ctx = await bootstrapCompanyAndOwner(cfg.apiUrl, 'Async Output E2E', {
+    ctx = await bootstrapCompanyAndAdmin(cfg.apiUrl, 'Async Output E2E', {
       maxConcurrentOutputs: 2,
     });
   });
@@ -52,12 +52,12 @@ test.describe.serial('비동기 출력 E2E (설계 §6.2-5)', () => {
 
   test('3문서 북 202 응답 → RUNNING progress → COMPLETED → PDF 페이지/책등/중철 확인', async () => {
     const fontBytes = await loadExampleFont(cfg.workspaceRoot, 'myoungjo');
-    await uploadFont(ctx.ownerToken, cfg.apiUrl, {
+    await uploadFont(ctx.adminToken, cfg.apiUrl, {
       name: FONT_FAMILY,
       fileBuffer: fontBytes,
       fileName: 'e2e-myoungjo.ttf',
     });
-    await createColor(ctx.ownerToken, cfg.apiUrl, {
+    await createColor(ctx.adminToken, cfg.apiUrl, {
       name: COLOR_NAME,
       c: 0,
       m: 0,
@@ -65,11 +65,11 @@ test.describe.serial('비동기 출력 E2E (설계 §6.2-5)', () => {
       k: 100,
     });
 
-    const title = await createTitle(ctx.ownerToken, cfg.apiUrl, {
+    const title = await createTitle(ctx.adminToken, cfg.apiUrl, {
       name: `Async Output Title ${ctx.unique}`,
       publicationType: 'BOOK',
     });
-    const edition = await createEdition(ctx.ownerToken, cfg.apiUrl, {
+    const edition = await createEdition(ctx.adminToken, cfg.apiUrl, {
       titleUid: title.uid,
       publicationType: 'BOOK',
       name: 'Async Output Edition',
@@ -83,7 +83,7 @@ test.describe.serial('비동기 출력 E2E (설계 §6.2-5)', () => {
     const documentUids: string[] = [];
     for (let index = 0; index < PAGE_COUNTS.length; index += 1) {
       const pageCount = PAGE_COUNTS[index] ?? 1;
-      const doc = await createDocument(ctx.ownerToken, cfg.apiUrl, {
+      const doc = await createDocument(ctx.adminToken, cfg.apiUrl, {
         editionUid: edition.uid,
         title: `Output Doc ${index + 1}`,
       });
@@ -96,7 +96,7 @@ test.describe.serial('비동기 출력 E2E (설계 §6.2-5)', () => {
         text: `비동기 출력 검증 문서 ${index + 1} 본문 텍스트`,
       });
       const saved = await putDocumentContent(
-        ctx.ownerToken,
+        ctx.adminToken,
         cfg.apiUrl,
         doc.uid,
         content,
@@ -106,27 +106,27 @@ test.describe.serial('비동기 출력 E2E (설계 §6.2-5)', () => {
       documentUids.push(doc.uid);
     }
 
-    const book = await createBook(ctx.ownerToken, cfg.apiUrl, {
+    const book = await createBook(ctx.adminToken, cfg.apiUrl, {
       editionUid: edition.uid,
       name: `Async Book ${ctx.unique}`,
     });
     for (const documentUid of documentUids) {
-      await addBookDocument(ctx.ownerToken, cfg.apiUrl, book.uid, { documentUid });
+      await addBookDocument(ctx.adminToken, cfg.apiUrl, book.uid, { documentUid });
     }
-    const bookBeforeUpdate = await getBook(ctx.ownerToken, cfg.apiUrl, book.uid);
-    const updatedBook = await updateBook(ctx.ownerToken, cfg.apiUrl, book.uid, {
+    const bookBeforeUpdate = await getBook(ctx.adminToken, cfg.apiUrl, book.uid);
+    const updatedBook = await updateBook(ctx.adminToken, cfg.apiUrl, book.uid, {
       version: bookBeforeUpdate.version,
       styleSourceDocUid: documentUids[0] ?? null,
       numberingOptions: { pageOrder: 'continue-on-next-odd', insertBlankPage: true },
     });
     expect(updatedBook.version).toBeGreaterThan(book.version);
 
-    await changeEditionStatus(ctx.ownerToken, cfg.apiUrl, edition.uid, 'IN_REVIEW');
-    await changeEditionStatus(ctx.ownerToken, cfg.apiUrl, edition.uid, 'APPROVED');
+    await changeEditionStatus(ctx.adminToken, cfg.apiUrl, edition.uid, 'IN_REVIEW');
+    await changeEditionStatus(ctx.adminToken, cfg.apiUrl, edition.uid, 'APPROVED');
 
     // 202 must return immediately without rendering in the request handler.
     const { response: exportResponse, elapsedMs } = await exportBookPdf(
-      ctx.ownerToken,
+      ctx.adminToken,
       cfg.apiUrl,
       book.uid,
       {},
@@ -139,7 +139,7 @@ test.describe.serial('비동기 출력 E2E (설계 §6.2-5)', () => {
     expect(created.status).toBe('QUEUED');
     expect(elapsedMs).toBeLessThan(100);
 
-    const { job, samples } = await waitForOutputJob(ctx.ownerToken, cfg.apiUrl, created.jobUid, {
+    const { job, samples } = await waitForOutputJob(ctx.adminToken, cfg.apiUrl, created.jobUid, {
       timeoutMs: 120_000,
       intervalMs: 25,
     });
@@ -179,7 +179,7 @@ test.describe.serial('비동기 출력 E2E (설계 §6.2-5)', () => {
     // RUNNING must be observable with intermediate progress because the 3-doc book streams per document.
     expect(observedProgressIncrease).toBe(true);
 
-    const downloaded = await downloadOutputJob(ctx.ownerToken, cfg.apiUrl, created.jobUid);
+    const downloaded = await downloadOutputJob(ctx.adminToken, cfg.apiUrl, created.jobUid);
     expect(downloaded.contentType).toContain('application/pdf');
     expect(downloaded.buffer.subarray(0, 4).toString('latin1')).toBe('%PDF');
 

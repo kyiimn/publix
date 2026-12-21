@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import {
   assignTitleRole,
-  bootstrapCompanyAndOwner,
+  bootstrapCompanyAndAdmin,
   changeEditionStatus,
   createDocument,
   createEdition,
@@ -57,7 +57,7 @@ test.describe.serial('상태·권한 E2E (설계 §6.3)', () => {
 
   test.beforeAll(async () => {
     cfg = getDtpE2eConfig();
-    ctx = await bootstrapCompanyAndOwner(cfg.apiUrl, 'Workflow E2E');
+    ctx = await bootstrapCompanyAndAdmin(cfg.apiUrl, 'Workflow E2E');
     editor = await createSystemUser(cfg.apiUrl, ctx.company.uid, {
       loginId: `editor-${ctx.unique}`,
       password: DEFAULT_E2E_PASSWORD,
@@ -81,13 +81,13 @@ test.describe.serial('상태·권한 E2E (설계 §6.3)', () => {
   });
 
   test('로그인 → 출판물/발행단위/편집 → 상태 전이 → 409 차단 → fork → 새 판 편집', async () => {
-    const title = await createTitle(ctx.ownerToken, cfg.apiUrl, {
+    const title = await createTitle(ctx.adminToken, cfg.apiUrl, {
       name: `Workflow Title ${ctx.unique}`,
       publicationType: 'BOOK',
     });
     titleUid = title.uid;
 
-    const assignment = await assignTitleRole(ctx.ownerToken, cfg.apiUrl, {
+    const assignment = await assignTitleRole(ctx.adminToken, cfg.apiUrl, {
       userUid: editor.uid,
       titleUid,
       role: 'EDITOR',
@@ -96,7 +96,7 @@ test.describe.serial('상태·권한 E2E (설계 §6.3)', () => {
     expect(assignment.userUid).toBe(editor.uid);
     expect(assignment.effect).toBe('ALLOW');
 
-    const edition = await createEdition(ctx.ownerToken, cfg.apiUrl, {
+    const edition = await createEdition(ctx.adminToken, cfg.apiUrl, {
       titleUid,
       publicationType: 'BOOK',
       name: '1st Printing',
@@ -153,10 +153,10 @@ test.describe.serial('상태·권한 E2E (설계 §6.3)', () => {
     });
     expectError(editorApprove, 403, 'ROLE_DENIED');
 
-    const approved = await changeEditionStatus(ctx.ownerToken, cfg.apiUrl, editionUid, 'APPROVED');
+    const approved = await changeEditionStatus(ctx.adminToken, cfg.apiUrl, editionUid, 'APPROVED');
     expect(approved.status).toBe('APPROVED');
 
-    const published = await changeEditionStatus(ctx.ownerToken, cfg.apiUrl, editionUid, 'PUBLISHED');
+    const published = await changeEditionStatus(ctx.adminToken, cfg.apiUrl, editionUid, 'PUBLISHED');
     expect(published.status).toBe('PUBLISHED');
 
     // PUBLISHED: every save is rejected with 409 EDITION_IMMUTABLE.
@@ -171,13 +171,13 @@ test.describe.serial('상태·권한 E2E (설계 §6.3)', () => {
 
     const adminMetaPatch = await request(cfg.apiUrl, `/editions/${editionUid}`, {
       method: 'PATCH',
-      token: ctx.ownerToken,
+      token: ctx.adminToken,
       body: { name: 'Should Not Change' },
     });
     expectError(adminMetaPatch, 409, 'EDITION_IMMUTABLE');
 
     // FORK: new DRAFT edition copying the published source.
-    const forked = await forkEdition(ctx.ownerToken, cfg.apiUrl, editionUid, {
+    const forked = await forkEdition(ctx.adminToken, cfg.apiUrl, editionUid, {
       forkReason: 'REVISION',
       name: '2nd Printing',
       printingNo: 2,
@@ -186,7 +186,7 @@ test.describe.serial('상태·권한 E2E (설계 §6.3)', () => {
     expect(forked.parentEditionUid).toBe(editionUid);
     expect(forked.printingNo).toBe(2);
 
-    const forkedDocs = await listDocuments(ctx.ownerToken, cfg.apiUrl, forked.uid);
+    const forkedDocs = await listDocuments(ctx.adminToken, cfg.apiUrl, forked.uid);
     expect(forkedDocs.length).toBe(1);
     const forkedDoc = forkedDocs[0] as DocumentDto;
     expect(forkedDoc.uid).not.toBe(documentUid);
@@ -206,7 +206,7 @@ test.describe.serial('상태·권한 E2E (설계 §6.3)', () => {
     expect(forkedReloaded.data).toMatchObject({ pages: [{ id: 'page-forked' }] });
 
     // The published source document stays untouched.
-    const sourceAfterFork = await getDocumentContent(ctx.ownerToken, cfg.apiUrl, documentUid);
+    const sourceAfterFork = await getDocumentContent(ctx.adminToken, cfg.apiUrl, documentUid);
     expect(sourceAfterFork.version).toBe(2);
     expect(sourceAfterFork.data).toMatchObject({ pages: [{ id: 'page-draft' }] });
   });
@@ -278,10 +278,10 @@ test.describe.serial('상태·권한 E2E (설계 §6.3)', () => {
       'ROLE_DENIED',
     );
 
-    // Sanity: the owner can still read the title/edition.
-    const title = await getTitle(ctx.ownerToken, cfg.apiUrl, titleUid);
+    // Sanity: the admin can still read the title/edition.
+    const title = await getTitle(ctx.adminToken, cfg.apiUrl, titleUid);
     expect(title.uid).toBe(titleUid);
-    const edition = await getEdition(ctx.ownerToken, cfg.apiUrl, editionUid);
+    const edition = await getEdition(ctx.adminToken, cfg.apiUrl, editionUid);
     expect(edition.uid).toBe(editionUid);
   });
 });

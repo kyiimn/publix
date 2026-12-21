@@ -90,7 +90,7 @@ beforeAll(async () => {
 
   const admin = await makeUser(companyUid, `book-admin-${randomUUID()}`, "book-admin");
   adminUid = admin.uid;
-  await prisma.user.update({ where: { uid: adminUid }, data: { companyRole: "ADMIN" } });
+  await prisma.user.update({ where: { uid: adminUid }, data: { companyRole: "OPERATOR" } });
   const editor = await makeUser(companyUid, `book-editor-${randomUUID()}`, "book-editor");
   editorUid = editor.uid;
   const denied = await makeUser(companyUid, `book-denied-${randomUUID()}`, "book-denied");

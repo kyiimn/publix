@@ -37,7 +37,7 @@ Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-a
 ### Authentication
 
 - `POST /auth/login` and `POST /auth/refresh` set `access_token` and `refresh_token` cookies.
-- All `/admin/*` and content routes use `authenticate` + `requireCompanyScope`; `/admin/*` additionally requires `requireDtpAdmin` (`companyRole` OWNER/ADMIN).
+- All `/admin/*` and content routes use `authenticate` + `requireCompanyScope`; `/admin/*` additionally requires `requireDtpAdmin` (`companyRole` ADMIN/OPERATOR).
 - `/system/*` is outside company scope and uses no JWT — it is protected only by the `ADMIN_ALLOWED_IPS` IP whitelist.
 - Content permission checks go through `assertEditionAction` / `assertTitleRole` (`ErrorCode.ROLE_DENIED` 403, `EDITION_NOT_EDITABLE` 409, `EDITION_IMMUTABLE` 409).
 

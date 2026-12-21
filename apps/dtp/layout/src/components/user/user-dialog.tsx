@@ -95,6 +95,7 @@ type UserDialogProps = {
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
   user?: UserResponse | undefined;
+  canManageAdmin: boolean;
   onLoadData: (uid: string) => Promise<UserResponse>;
   onLoadDeptList: () => Promise<DeptResponse[]>;
   onSubmit: (data: UserFormData, isEdit: boolean, userUid?: string) => Promise<void>;
@@ -122,12 +123,16 @@ export function UserDialog({
   onOpenChange,
   onSaved,
   user,
+  canManageAdmin,
   onLoadData,
   onLoadDeptList,
   onSubmit,
   onDelete,
 }: UserDialogProps): React.ReactElement {
   const isEdit = user !== undefined;
+  const selectableRoles = canManageAdmin
+    ? COMPANY_ROLE
+    : COMPANY_ROLE.filter((role) => role !== 'ADMIN');
 
   const [depts, setDepts] = React.useState<DeptResponse[]>([]);
   const [form, setForm] = React.useState<UserFormData>(createEmptyForm);
@@ -395,7 +400,7 @@ export function UserDialog({
                         </SelectValue>
                       </SelectTrigger>
                       <SelectContent>
-                        {COMPANY_ROLE.map((role) => (
+                        {selectableRoles.map((role) => (
                           <SelectItem key={role} value={role}>
                             {formatCompanyRole(role)}
                           </SelectItem>

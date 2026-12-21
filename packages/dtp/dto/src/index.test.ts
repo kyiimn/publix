@@ -21,7 +21,7 @@ import {
 
 describe("packages/dtp/dto barrel smoke test", () => {
   it("re-exports all enums with the expected values", () => {
-    expect(COMPANY_ROLE).toEqual(["OWNER", "ADMIN", "MEMBER"]);
+    expect(COMPANY_ROLE).toEqual(["ADMIN", "OPERATOR", "MEMBER"]);
     expect(PUBLICATION_TYPE).toEqual(["BOOK", "MAGAZINE"]);
     expect(EDITION_STATUS).toEqual([
       "DRAFT",

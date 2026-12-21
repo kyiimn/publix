@@ -15,7 +15,7 @@ src/
 │   ├── layout/              # AppShell (nav groups) — @publix/ui AppShell wrapper
 │   ├── company/             # columns + CompanyDialog (company list/create/edit)
 │   ├── dept/                # columns + DeptDialog (per-company department CRUD)
-│   └── user/                # columns + UserDialog (basic account creation, OWNER/ADMIN/MEMBER)
+│   └── user/                # columns + UserDialog (basic account creation, ADMIN/OPERATOR/MEMBER)
 ├── lib/
 │   ├── fetch-system-companies.ts # Company dropdown loader (limit=100, warning log)
 │   ├── format-date.ts       # Shared Korean short-date formatter
@@ -35,6 +35,6 @@ src/
 ## BOOTSTRAP CONTRACT
 
 - `/admin` requires an authenticated company user, so this console (`/system` API, `ADMIN_ALLOWED_IPS`) is the **only** bootstrap entry point.
-- Flow: create company (`POST /system/companies`) → create its default account (`POST /system/companies/:companyUid/users`, `companyRole: OWNER`) → sign in at the DTP layout app (`/auth/login`) → edit.
+- Flow: create company (`POST /system/companies`) → create its default account (`POST /system/companies/:companyUid/users`, `companyRole: ADMIN`) → sign in at the DTP layout app (`/auth/login`) → edit.
 - `/system/*` is outside company scope and uses **no JWT** — requests rely on the server's IP whitelist.
 - Company endpoints return `CompanyLimitResponse.storageBytes` as a **bigint**; use `bigintFetch` (and `bigintJson.stringify` for request bodies with bigint). Never cast bigint to `Number`.

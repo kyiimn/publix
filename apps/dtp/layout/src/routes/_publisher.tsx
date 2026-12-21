@@ -15,7 +15,7 @@ import { useAuth } from '@/stores/auth-store';
  */
 const PublisherLayout = (): React.ReactElement => {
   const { user } = useAuth();
-  const canManage = user?.companyRole === 'OWNER' || user?.companyRole === 'ADMIN';
+  const canManage = user?.companyRole === 'ADMIN' || user?.companyRole === 'OPERATOR';
 
   const items: readonly NavItem[] = [
     { label: '출판물 목록', icon: BookOpen, to: '/' },

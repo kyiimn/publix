@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import {
   addBookDocument,
-  bootstrapCompanyAndOwner,
+  bootstrapCompanyAndAdmin,
   changeEditionStatus,
   createBook,
   createColor,
@@ -43,7 +43,7 @@ test.describe.serial('저장소 중립 파리티 — DB 어댑터 vs .pubxbook C
 
   test.beforeAll(async () => {
     cfg = getDtpE2eConfig();
-    ctx = await bootstrapCompanyAndOwner(cfg.apiUrl, 'Storage Parity E2E', {
+    ctx = await bootstrapCompanyAndAdmin(cfg.apiUrl, 'Storage Parity E2E', {
       maxConcurrentOutputs: 2,
     });
   });
@@ -59,12 +59,12 @@ test.describe.serial('저장소 중립 파리티 — DB 어댑터 vs .pubxbook C
 
   test('동일 3문서 북의 페이지 수·링크·아웃라인이 100% 일치한다', async () => {
     const fontBytes = await loadExampleFont(cfg.workspaceRoot, 'myoungjo');
-    await uploadFont(ctx.ownerToken, cfg.apiUrl, {
+    await uploadFont(ctx.adminToken, cfg.apiUrl, {
       name: FONT_FAMILY,
       fileBuffer: fontBytes,
       fileName: 'e2e-parity-myoungjo.ttf',
     });
-    await createColor(ctx.ownerToken, cfg.apiUrl, {
+    await createColor(ctx.adminToken, cfg.apiUrl, {
       name: COLOR_NAME,
       c: 0,
       m: 0,
@@ -72,11 +72,11 @@ test.describe.serial('저장소 중립 파리티 — DB 어댑터 vs .pubxbook C
       k: 100,
     });
 
-    const title = await createTitle(ctx.ownerToken, cfg.apiUrl, {
+    const title = await createTitle(ctx.adminToken, cfg.apiUrl, {
       name: `Parity Title ${ctx.unique}`,
       publicationType: 'BOOK',
     });
-    const edition = await createEdition(ctx.ownerToken, cfg.apiUrl, {
+    const edition = await createEdition(ctx.adminToken, cfg.apiUrl, {
       titleUid: title.uid,
       publicationType: 'BOOK',
       name: 'Parity Edition',
@@ -87,7 +87,7 @@ test.describe.serial('저장소 중립 파리티 — DB 어댑터 vs .pubxbook C
 
     const docs: Array<{ uid: string; title: string; version: number }> = [];
     for (const titleLabel of ['Preface', 'Chapter 1', 'Chapter 2']) {
-      const doc = await createDocument(ctx.ownerToken, cfg.apiUrl, {
+      const doc = await createDocument(ctx.adminToken, cfg.apiUrl, {
         editionUid: edition.uid,
         title: titleLabel,
       });
@@ -100,7 +100,7 @@ test.describe.serial('저장소 중립 파리티 — DB 어댑터 vs .pubxbook C
       throw new Error('Expected three documents');
     }
 
-    const book = await createBook(ctx.ownerToken, cfg.apiUrl, {
+    const book = await createBook(ctx.adminToken, cfg.apiUrl, {
       editionUid: edition.uid,
       name: `ParityBook-${ctx.unique}`,
     });
@@ -116,13 +116,13 @@ test.describe.serial('저장소 중립 파리티 — DB 어댑터 vs .pubxbook C
       { uid: ch2Doc.uid },
     ];
     for (const spec of docSpecs) {
-      await addBookDocument(ctx.ownerToken, cfg.apiUrl, book.uid, {
+      await addBookDocument(ctx.adminToken, cfg.apiUrl, book.uid, {
         documentUid: spec.uid,
         ...(spec.numberingOverride !== undefined && { numberingOverride: spec.numberingOverride }),
       });
     }
-    const bookBeforeUpdate = await getBook(ctx.ownerToken, cfg.apiUrl, book.uid);
-    await updateBook(ctx.ownerToken, cfg.apiUrl, book.uid, {
+    const bookBeforeUpdate = await getBook(ctx.adminToken, cfg.apiUrl, book.uid);
+    await updateBook(ctx.adminToken, cfg.apiUrl, book.uid, {
       version: bookBeforeUpdate.version,
       styleSourceDocUid: ch1Doc.uid,
       numberingOptions: { pageOrder: 'continue-on-next-odd', insertBlankPage: true },
@@ -141,21 +141,21 @@ test.describe.serial('저장소 중립 파리티 — DB 어댑터 vs .pubxbook C
     for (const doc of docs) {
       const content = fixture.docsById.get(doc.uid);
       if (content === undefined) throw new Error(`Fixture missing doc ${doc.uid}`);
-      await putDocumentContent(ctx.ownerToken, cfg.apiUrl, doc.uid, content, doc.version);
+      await putDocumentContent(ctx.adminToken, cfg.apiUrl, doc.uid, content, doc.version);
     }
 
-    await changeEditionStatus(ctx.ownerToken, cfg.apiUrl, edition.uid, 'IN_REVIEW');
-    await changeEditionStatus(ctx.ownerToken, cfg.apiUrl, edition.uid, 'APPROVED');
+    await changeEditionStatus(ctx.adminToken, cfg.apiUrl, edition.uid, 'IN_REVIEW');
+    await changeEditionStatus(ctx.adminToken, cfg.apiUrl, edition.uid, 'APPROVED');
 
     // (a) DB adapter + daemon BOOK export.
-    const exportResponse = await exportBookPdf(ctx.ownerToken, cfg.apiUrl, book.uid, {});
+    const exportResponse = await exportBookPdf(ctx.adminToken, cfg.apiUrl, book.uid, {});
     const exportJob = expectOk<OutputJobCreatedDto>(exportResponse.response, 'export parity book');
-    const exported = await waitForOutputJob(ctx.ownerToken, cfg.apiUrl, exportJob.jobUid, {
+    const exported = await waitForOutputJob(ctx.adminToken, cfg.apiUrl, exportJob.jobUid, {
       timeoutMs: 120_000,
       intervalMs: 50,
     });
     expect(exported.job.status).toBe('COMPLETED');
-    const daemonPdf = await downloadOutputJob(ctx.ownerToken, cfg.apiUrl, exportJob.jobUid);
+    const daemonPdf = await downloadOutputJob(ctx.adminToken, cfg.apiUrl, exportJob.jobUid);
     const daemonSummary = await readPdfSummary(daemonPdf.buffer);
 
     expect(exported.job.totalPdfPages).toBe(9);
@@ -176,13 +176,13 @@ test.describe.serial('저장소 중립 파리티 — DB 어댑터 vs .pubxbook C
     expect(daemonSummary.links).toHaveLength(4);
 
     // (b) BOOK_PACKAGE → extract .pubxbook → LocalFileBookDataSourceAdapter CLI render.
-    const packageJob = await packageBook(ctx.ownerToken, cfg.apiUrl, book.uid, {});
-    const packaged = await waitForOutputJob(ctx.ownerToken, cfg.apiUrl, packageJob.jobUid, {
+    const packageJob = await packageBook(ctx.adminToken, cfg.apiUrl, book.uid, {});
+    const packaged = await waitForOutputJob(ctx.adminToken, cfg.apiUrl, packageJob.jobUid, {
       timeoutMs: 120_000,
       intervalMs: 50,
     });
     expect(packaged.job.status).toBe('COMPLETED');
-    const zipDownload = await downloadOutputJob(ctx.ownerToken, cfg.apiUrl, packageJob.jobUid);
+    const zipDownload = await downloadOutputJob(ctx.adminToken, cfg.apiUrl, packageJob.jobUid);
     const extractDir = await mkdtemp(join(tmpdir(), 'dtp-parity-pkg-'));
     tempDirs.push(extractDir);
     const extracted = await extractZip(zipDownload.buffer, extractDir);

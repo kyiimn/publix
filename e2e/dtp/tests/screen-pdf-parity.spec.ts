@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import {
-  bootstrapCompanyAndOwner,
+  bootstrapCompanyAndAdmin,
   changeEditionStatus,
   colorsByName,
   createColor,
@@ -44,7 +44,7 @@ test.describe.serial('화면↔PDF 동일성 — Title 폰트 ALLOWLIST·색상 
 
   test.beforeAll(async () => {
     cfg = getDtpE2eConfig();
-    ctx = await bootstrapCompanyAndOwner(cfg.apiUrl, 'Screen PDF Parity E2E', {
+    ctx = await bootstrapCompanyAndAdmin(cfg.apiUrl, 'Screen PDF Parity E2E', {
       maxConcurrentOutputs: 2,
     });
   });
@@ -58,24 +58,24 @@ test.describe.serial('화면↔PDF 동일성 — Title 폰트 ALLOWLIST·색상 
   test('데몬 PDF의 폰트 임베드·CMYK가 resolveEffectiveResources 결과와 일치한다', async () => {
     const fontABytes = await loadExampleFont(cfg.workspaceRoot, 'myoungjo');
     const fontBBytes = await loadExampleFont(cfg.workspaceRoot, 'pretendard');
-    const fontA = await uploadFont(ctx.ownerToken, cfg.apiUrl, {
+    const fontA = await uploadFont(ctx.adminToken, cfg.apiUrl, {
       name: FONT_A_NAME,
       fileBuffer: fontABytes,
       fileName: 'e2e-parity-font-a.ttf',
       sort: 1,
     });
-    const fontB = await uploadFont(ctx.ownerToken, cfg.apiUrl, {
+    const fontB = await uploadFont(ctx.adminToken, cfg.apiUrl, {
       name: FONT_B_NAME,
       fileBuffer: fontBBytes,
       fileName: 'e2e-parity-font-b.ttf',
       sort: 2,
     });
-    await createColor(ctx.ownerToken, cfg.apiUrl, {
+    await createColor(ctx.adminToken, cfg.apiUrl, {
       name: ACCENT_COLOR,
       ...COMPANY_ACCENT,
       sort: 1,
     });
-    await createColor(ctx.ownerToken, cfg.apiUrl, {
+    await createColor(ctx.adminToken, cfg.apiUrl, {
       name: BODY_COLOR,
       c: 0,
       m: 0,
@@ -84,21 +84,21 @@ test.describe.serial('화면↔PDF 동일성 — Title 폰트 ALLOWLIST·색상 
       sort: 2,
     });
 
-    const title = await createTitle(ctx.ownerToken, cfg.apiUrl, {
+    const title = await createTitle(ctx.adminToken, cfg.apiUrl, {
       name: `Screen PDF Title ${ctx.unique}`,
       publicationType: 'BOOK',
     });
 
-    await setTitleFontPolicy(ctx.ownerToken, cfg.apiUrl, title.uid, {
+    await setTitleFontPolicy(ctx.adminToken, cfg.apiUrl, title.uid, {
       policyMode: 'ALLOWLIST',
       items: [{ fontUid: fontA.uid, sort: 0 }],
     });
-    await setTitleColorOverride(ctx.ownerToken, cfg.apiUrl, title.uid, [
+    await setTitleColorOverride(ctx.adminToken, cfg.apiUrl, title.uid, [
       { swatchKey: ACCENT_COLOR, operation: 'OVERRIDE', ...OVERRIDE_ACCENT, sort: 0 },
     ]);
 
     // API surface consumed by the editor's EditorResourceRegistry.
-    const resources = await getResources(ctx.ownerToken, cfg.apiUrl, title.uid);
+    const resources = await getResources(ctx.adminToken, cfg.apiUrl, title.uid);
     expect(resources.fonts.map((font) => font.name)).toEqual([FONT_A_NAME]);
     expect(resources.fonts.map((font) => font.uid)).toEqual([fontA.uid]);
     expect(resources.fonts.map((font) => font.uid)).not.toContain(fontB.uid);
@@ -112,7 +112,7 @@ test.describe.serial('화면↔PDF 동일성 — Title 폰트 ALLOWLIST·색상 
       k: 100,
     });
 
-    const edition = await createEdition(ctx.ownerToken, cfg.apiUrl, {
+    const edition = await createEdition(ctx.adminToken, cfg.apiUrl, {
       titleUid: title.uid,
       publicationType: 'BOOK',
       name: 'Screen PDF Edition',
@@ -120,7 +120,7 @@ test.describe.serial('화면↔PDF 동일성 — Title 폰트 ALLOWLIST·색상 
       trimWidthMm: 100,
       trimHeightMm: 150,
     });
-    const document = await createDocument(ctx.ownerToken, cfg.apiUrl, {
+    const document = await createDocument(ctx.adminToken, cfg.apiUrl, {
       editionUid: edition.uid,
       title: 'Parity Doc',
     });
@@ -132,21 +132,21 @@ test.describe.serial('화면↔PDF 동일성 — Title 폰트 ALLOWLIST·색상 
       colorName: ACCENT_COLOR,
       text: 'CMYK parity override',
     });
-    await putDocumentContent(ctx.ownerToken, cfg.apiUrl, document.uid, content, 1);
+    await putDocumentContent(ctx.adminToken, cfg.apiUrl, document.uid, content, 1);
 
-    await changeEditionStatus(ctx.ownerToken, cfg.apiUrl, edition.uid, 'IN_REVIEW');
-    await changeEditionStatus(ctx.ownerToken, cfg.apiUrl, edition.uid, 'APPROVED');
+    await changeEditionStatus(ctx.adminToken, cfg.apiUrl, edition.uid, 'IN_REVIEW');
+    await changeEditionStatus(ctx.adminToken, cfg.apiUrl, edition.uid, 'APPROVED');
 
-    const exportResult = await exportDocumentPdf(ctx.ownerToken, cfg.apiUrl, document.uid, {});
+    const exportResult = await exportDocumentPdf(ctx.adminToken, cfg.apiUrl, document.uid, {});
     const jobCreated = expectOk<OutputJobCreatedDto>(exportResult.response, 'export document pdf');
-    const { job } = await waitForOutputJob(ctx.ownerToken, cfg.apiUrl, jobCreated.jobUid, {
+    const { job } = await waitForOutputJob(ctx.adminToken, cfg.apiUrl, jobCreated.jobUid, {
       timeoutMs: 120_000,
       intervalMs: 50,
     });
     expect(job.status).toBe('COMPLETED');
     expect(job.totalPdfPages).toBe(1);
 
-    const downloaded = await downloadOutputJob(ctx.ownerToken, cfg.apiUrl, jobCreated.jobUid);
+    const downloaded = await downloadOutputJob(ctx.adminToken, cfg.apiUrl, jobCreated.jobUid);
     const pdf = await readPdfSummary(downloaded.buffer);
 
     // Font: only the ALLOWLIST font is embedded (the title-excluded font is absent).

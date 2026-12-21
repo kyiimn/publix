@@ -28,7 +28,7 @@ describe("system bootstrap company/user", () => {
     expect(limit?.storageBytes).toBe(10_000_000_000n);
   });
 
-  it("creates an OWNER account whose password verifies with bcrypt", async () => {
+  it("creates an ADMIN account whose password verifies with bcrypt", async () => {
     const company = await prisma.company.create({ data: { name: `Bootstrap User ${randomUUID()}` } });
     companyUids.push(company.uid);
     await prisma.companyLimit.create({ data: { companyUid: company.uid } });
@@ -39,13 +39,13 @@ describe("system bootstrap company/user", () => {
       loginId,
       password: "owner-password-1",
       name: "Owner",
-      companyRole: "OWNER",
+      companyRole: "ADMIN",
     });
 
     const row = await prisma.user.findUnique({ where: { uid: created.uid } });
     expect(row).not.toBeNull();
     expect(await bcrypt.compare("owner-password-1", row!.password)).toBe(true);
-    expect(row?.companyRole).toBe("OWNER");
+    expect(row?.companyRole).toBe("ADMIN");
   });
 
   it("blocks a non-whitelisted IP with 403 IP_NOT_ALLOWED", () => {

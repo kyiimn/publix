@@ -16,10 +16,10 @@ test.describe.serial('WU-E01 부트스트랩 콘솔 UI — 업체 생성 → 기
     }
   });
 
-  test('관리 콘솔에서 업체와 OWNER 계정을 만든 뒤 DTP 편집기에 로그인한다', async ({ page }) => {
+  test('관리 콘솔에서 업체와 ADMIN 계정을 만든 뒤 DTP 편집기에 로그인한다', async ({ page }) => {
     const unique = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
     const companyName = `UI Bootstrap Company ${unique}`;
-    const loginId = `ui-owner-${unique}`;
+    const loginId = `ui-admin-${unique}`;
 
     await page.goto(`${cfg.systemUrl}/company`);
     await page.getByRole('heading', { name: '업체 관리' }).waitFor({ timeout: 20_000 });
@@ -38,20 +38,20 @@ test.describe.serial('WU-E01 부트스트랩 콘솔 UI — 업체 생성 → 기
     expect(companyUid).not.toBe('');
 
     await page.getByRole('heading', { name: '사용자 관리' }).waitFor();
-    await expect(page.getByRole('status')).toContainText('기본 계정(OWNER)');
+    await expect(page.getByRole('status')).toContainText('기본 계정(ADMIN)');
 
     await page.getByRole('button', { name: '사용자 추가' }).click();
     await page.getByRole('heading', { name: '사용자 추가' }).waitFor();
-    await expect(page.locator('#companyRole')).toContainText('소유자');
+    await expect(page.locator('#companyRole')).toContainText('관리자');
     await page.locator('#loginId').fill(loginId);
     await page.locator('#password').fill(DEFAULT_E2E_PASSWORD);
     await page.locator('#passwordConfirm').fill(DEFAULT_E2E_PASSWORD);
-    await page.locator('#user-name').fill('UI Owner');
+    await page.locator('#user-name').fill('UI Admin');
     await page.getByRole('button', { name: '저장' }).click();
 
     await page.getByText(loginId).first().waitFor({ timeout: 20_000 });
 
-    // Cross-check through the system API: the account is an OWNER.
+    // Cross-check through the system API: the account is an ADMIN.
     const usersResponse = await request(
       cfg.apiUrl,
       `/system/companies/${companyUid}/users?sortBy=loginId&sortOrder=asc`,
@@ -62,7 +62,7 @@ test.describe.serial('WU-E01 부트스트랩 콘솔 UI — 업체 생성 → 기
     );
     expect(users.items).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ loginId, companyRole: 'OWNER' }),
+        expect.objectContaining({ loginId, companyRole: 'ADMIN' }),
       ]),
     );
 
@@ -74,6 +74,6 @@ test.describe.serial('WU-E01 부트스트랩 콘솔 UI — 업체 생성 → 기
 
     await page.waitForURL((url) => url.pathname === '/', { timeout: 20_000 });
     await page.getByRole('heading', { name: '출판물 목록' }).waitFor({ timeout: 20_000 });
-    await expect(page.getByText('UI Owner')).toBeVisible();
+    await expect(page.getByText('UI Admin')).toBeVisible();
   });
 });

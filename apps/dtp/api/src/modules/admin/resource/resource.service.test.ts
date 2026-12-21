@@ -52,7 +52,7 @@ describe("GET /resources", () => {
 
     const user: AuthUserEntity = {
       uid: (await prisma.user.create({
-        data: { companyUid: company.uid, loginId: `res-${randomUUID()}`, password: "x", name: "Admin", companyRole: "ADMIN" },
+        data: { companyUid: company.uid, loginId: `res-${randomUUID()}`, password: "x", name: "Admin", companyRole: "OPERATOR" },
       })).uid,
       loginId: "res",
       name: "Admin",
@@ -61,7 +61,7 @@ describe("GET /resources", () => {
       deptUid: null,
       companyName: "Test",
       deptName: null,
-      companyRole: "ADMIN",
+      companyRole: "OPERATOR",
       isUse: true,
       createdAt: new Date(),
       updatedAt: new Date(),

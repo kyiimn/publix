@@ -559,8 +559,8 @@ e2e/dtp/        # ✅ Phase E 완료 — DTP 통합 E2E Playwright 스위트(부
 
      ```prisma
      enum CompanyRole {
-       OWNER
        ADMIN
+       OPERATOR
        MEMBER
      }
 
@@ -1494,7 +1494,7 @@ e2e/dtp/        # ✅ Phase E 완료 — DTP 통합 E2E Playwright 스위트(부
   - `[CREATE]` `packages/dtp/dto/tsconfig.json` — `{ "extends": "../../core/tsconfig/base.json", "include": ["src/**/*.ts"] }`
   - `[CREATE]` `packages/dtp/dto/vitest.config.ts` — CTS dto 원형(globals false 등)
   - `[CREATE]` `packages/dtp/dto/src/shared/pagination.schema.ts` — CTS 원본을 읽어 동일 내용으로 작성(스키마명·필드 동일)
-  - `[CREATE]` `packages/dtp/dto/src/company/company.enum.ts` — `COMPANY_ROLE = ['OWNER','ADMIN','MEMBER'] as const`
+  - `[CREATE]` `packages/dtp/dto/src/company/company.enum.ts` — `COMPANY_ROLE = ['ADMIN','OPERATOR','MEMBER'] as const`
   - `[CREATE]` `packages/dtp/dto/src/title/title.enum.ts` — `PUBLICATION_TYPE = ['BOOK','MAGAZINE'] as const`
   - `[CREATE]` `packages/dtp/dto/src/edition/edition.enum.ts` — `EDITION_STATUS`, `FORK_REASON = ['NEW','REPRINT','REVISION']`, `BINDING_TYPE = ['PERFECT','SADDLE_STITCH','HARDCOVER']`, `OUTPUT_JOB_STATUS`, `OUTPUT_JOB_TARGET_TYPE = ['BOOK','DOCUMENT']`
   - `[CREATE]` `packages/dtp/dto/src/role/role.enum.ts` — `DTP_ROLE = ['VIEWER','EDITOR','REVIEWER','APPROVER','OUTPUT']`, `PERMISSION_EFFECT = ['ALLOW','DENY']`
@@ -1636,7 +1636,7 @@ e2e/dtp/        # ✅ Phase E 완료 — DTP 통합 E2E Playwright 스위트(부
      ```
 
   2. 알고리즘(정확한 순서):
-     1. `companyRole`이 `OWNER`|`ADMIN` → 5역할 전부 반환.
+     1. `companyRole`이 `ADMIN`|`OPERATOR` → 5역할 전부 반환.
      2. 후보 행 중 주체가 일치(`userUid === subject.userUid` 또는 `deptUid !== null && deptUid === subject.deptUid`)인 행만 대상.
      3. 역할별 우선순위 레벨: `(Edition+User) > (Edition+Dept) > (Title+User) > (Title+Dept)` — 레벨 판정: `editionUid !== null`이면 Edition 스코프, `titleUid !== null`이면 Title 스코프; 주체 판정: `userUid !== null`이면 User, `deptUid !== null`이면 Dept.
      4. 각 `DtpRole`에 대해 가장 높은(행이 존재하는) 레벨에서 판정: 그 레벨에 `DENY`가 하나라도 있으면 그 역할 거부, 아니면 허용. **하위 레벨은 그 역할에 대해 완전 무시(덮어쓰기).**
@@ -1672,7 +1672,7 @@ e2e/dtp/        # ✅ Phase E 완료 — DTP 통합 E2E Playwright 스위트(부
      - 상태 전이 수행 권한: `REQUEST_REVIEW`→EDITOR, `REJECT`→REVIEWER|APPROVER, `APPROVE`/`PUBLISH`/`ARCHIVE`/`RESTORE`/`FORK`→APPROVER(관리자 단축은 평가기가 처리).
   4. **API 가드와의 계약(WU-C07):** API는 `evaluateEffectiveRoles` → `canPerformEditionAction` → `isEditionImmutable`/`isEditionEditable` 순서로만 판정한다. 알고리즘 재구현 금지.
 - **필수 테스트 (`role-evaluator.test.ts` + `edition-workflow.test.ts`) — 설계 예시 전부:**
-  1. `OWNER`/`ADMIN` → 5역할 전부.
+  1. `ADMIN`/`OPERATOR` → 5역할 전부.
   2. "편집부(Dept)에 Title EDITOR ALLOW" + "사용자 A(User)에 Title EDITOR DENY" → A는 EDITOR 거부(User > Dept).
   3. 2의 상태에서 "사용자 A에게 Edition만 EDITOR ALLOW" 추가 → A는 그 Edition에서 EDITOR 허용(Edition+User > Title+User — Title 레벨 DENY는 무시됨).
   4. 동일 레벨(Title+User)에 ALLOW와 DENY 동시 존재 → DENY.
@@ -1884,7 +1884,7 @@ e2e/dtp/        # ✅ Phase E 완료 — DTP 통합 E2E Playwright 스위트(부
 
 ## WU-C04a: system 모듈 — company 부트스트랩 + 기본 계정 (IP 화이트리스트)
 
-- **목표:** 업체 스코프 **밖**에서 첫 `Company`와 기본 계정(`OWNER`)을 만드는 **부트스트랩 진입점**이 마련된다. DTP의 `/admin`·콘텐츠 API는 전부 `authenticate` + `requireCompanyScope`(이미 업체 내부 인증)를 전제하므로, 이 모듈이 없으면 최초 company·사용자를 만들 수 없다(닭-달걀). CTS와 동일하게 IP 화이트리스트로 보호하며 JWT를 거치지 않는다.
+- **목표:** 업체 스코프 **밖**에서 첫 `Company`와 기본 계정(`ADMIN`)을 만드는 **부트스트랩 진입점**이 마련된다. DTP의 `/admin`·콘텐츠 API는 전부 `authenticate` + `requireCompanyScope`(이미 업체 내부 인증)를 전제하므로, 이 모듈이 없으면 최초 company·사용자를 만들 수 없다(닭-달걀). CTS와 동일하게 IP 화이트리스트로 보호하며 JWT를 거치지 않는다.
 - **선순 조건:** WU-C02(공통 lib·로그·에러코드), WU-B11(DTO). (auth C03 미의존 — `/system`은 JWT 없음)
 - **원천 패턴:** `apps/cts/api/src/modules/system/{system.route.ts, system.middleware.ts, company/*, dept/*, user/*}` + `apps/cts/api/src/middlewares/ip-filter.middleware.ts` + `apps/cts/api/src/app.ts`(`ADMIN_ALLOWED_IPS` + `app.use("/system", allowIP(...), systemRouter)`).
 - **대상 파일:**
@@ -1901,12 +1901,12 @@ e2e/dtp/        # ✅ Phase E 완료 — DTP 통합 E2E Playwright 스위트(부
 - **구현 명세:**
   1. IP 화이트리스트: `@publix/core`의 `allowIP`(기등록 `ErrorCode.IP_NOT_DETECTED`/`IP_NOT_ALLOWED`)를 그대로 계승. `/system`은 `authenticate` 미장착(업체 스코프 밖, JWT 없음).
   2. `POST /system/companies` — `prisma.$transaction`: `Company` 생성 + `CompanyLimit` 생성(생략 필드는 WU-B02 기본값). **기본 계정은 별도 `POST /system/companies/:companyUid/users`로 생성**(CTS 2단계와 동일).
-  3. `POST /system/companies/:companyUid/users` — DTP `createUserSchema`(WU-B11) 재사용(`companyUid`는 URL param): bcrypt(`PASSWORD_HASH_SALT`) 해시 → `User` 생성. **이 계정(`companyRole: OWNER`)이 최초 로그인 진입점**(`/auth/login` → `/admin` → `layout`).
+  3. `POST /system/companies/:companyUid/users` — DTP `createUserSchema`(WU-B11) 재사용(`companyUid`는 URL param): bcrypt(`PASSWORD_HASH_SALT`) 해시 → `User` 생성. **이 계정(`companyRole: ADMIN`)이 최초 로그인 진입점**(`/auth/login` → `/admin` → `layout`).
   4. dept·user CRUD는 CTS `SystemUserController`·`SystemDeptController` 원형(URL param `companyUid` + `validateSystemCompanyScope`; JWT의 companyUid를 쓰지 않음).
   5. 감사: `logService.log(extractSystemActor(...))` — `LogModule.ADMIN`, `entityType` `Company`/`User`/`Dept`.
 - **필수 테스트 (`company.service.test.ts`, DB):**
   1. `POST /system/companies` → `Company` + `CompanyLimit`(기본 한도) 생성.
-  2. `POST /system/companies/:companyUid/users`(OWNER) → 생성 계정으로 bcrypt 검증 성공(로그인 가능 전제).
+  2. `POST /system/companies/:companyUid/users`(ADMIN) → 생성 계정으로 bcrypt 검증 성공(로그인 가능 전제).
   3. `allowIP` 단위: 비허용 IP → 403 `IP_NOT_ALLOWED`.
 - **검증 명령:**
 
@@ -1926,7 +1926,7 @@ e2e/dtp/        # ✅ Phase E 완료 — DTP 통합 E2E Playwright 스위트(부
 - **선순 조건:** WU-C03.
 - **원천 패턴:** `apps/cts/api/src/modules/admin/{admin.route.ts, admin.middleware.ts, dept/*, user/*}` + `section/*`(CRUD 원형).
 - **대상 파일:**
-  - `[CREATE]` `apps/dtp/api/src/modules/admin/admin.middleware.ts` — `requireCompanyScope`(CTS 원형) + `requireDtpAdmin`(`companyRole !== 'MEMBER'` → 403 `ADMIN_REQUIRED`; OWNER/ADMIN만 통과)
+  - `[CREATE]` `apps/dtp/api/src/modules/admin/admin.middleware.ts` — `requireCompanyScope`(CTS 원형) + `requireDtpAdmin`(`companyRole !== 'MEMBER'` → 403 `ADMIN_REQUIRED`; ADMIN/OPERATOR만 통과)
   - `[CREATE]` `apps/dtp/api/src/modules/admin/admin.route.ts` — `router.use(authenticate); router.use(requireDtpAdmin);` 후 서브라우터(`company`·`dept`·`user`·`role-assignment`·`resource`) 마운트(`requireCompanyScope` 포함)
   - `[CREATE]` `apps/dtp/api/src/modules/admin/company/company.{route,controller,service}.ts` — `GET/PATCH /admin/company`(설정), `GET/PATCH /admin/company/limits`(`CompanyLimit` upsert 포함)
   - `[CREATE]` `apps/dtp/api/src/modules/admin/{dept,user}/*.{route,controller,service}.ts` — CRUD(CTS dept/user 원형)
@@ -2701,7 +2701,7 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
   - `apps/dtp/pdf-gen/.env`에 잘못 삽입된 외부 `curl` 명령 및 `X-API-KEY` 제거(실제 키인 경우 별도 로테이션 필요). `apps/dtp/api/.env`의 `PAPER_GEN_TEMP_DIR` → `PUBLIX_TEMP_DIR` 정정·미사용 `JWT_HASH_SALT` 제거·JWT/OAuth 시크릿 분리.
   - `edition.service.ts`: `update()`에 `assertOutputPresetOwnership` 추가(타 업체 IDOR 차단), `list()`를 `listViewableEditionUids()`로 교체(`DENY` 무시 차단), 중복 `loadEditionOwned` 제거.
   - `resource.service.ts`·`resource.controller.ts`: 타이틀 전용 폰트 다운로드 시 `assertTitleRole(user, font.titleUid, "VIEWER")` 추가 + `resource.service.test.ts` 403 테스트 추가.
-  - `user.service.ts`·`user.controller.ts`: `ADMIN`의 `OWNER` 생성/승격/수정/삭제 차단, 관리자 비밀번호 재설정 시 `userToken` 폐기.
+  - `user.service.ts`·`user.controller.ts`: `OPERATOR`의 `ADMIN` 생성/승격/수정/삭제 차단, 관리자 비밀번호 재설정 시 `userToken` 폐기.
   - `auth.service.ts`: `login()`/`changePassword()`에서 느린 `bcrypt.compare`를 트랜잭션 밖으로 이동(트랜잭션 내에서는 해시 변경 여부만 재검증), `refresh()` grace 조회를 동일 `sessionId` + 30초(`REFRESH_GRACE_MS`) 시간 창으로 제한.
 - **동시성·데드락·데이터 무결성:**
   - `packages/dtp/db/src/lib/document-content-lock.ts`: 32-bit `hashtext` → 64-bit `md5` 기반 `acquireAdvisoryLock` 공용화(`auth.service.ts`·`output-job-worker.ts`·`asset.service.ts` 적용).
@@ -2900,7 +2900,7 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
   1. `apps/dtp/system` — CTS system 원형의 앱 구조(TanStack Router + `@publix/ui` + `src/index.css` 2줄). **CTS와 동일하게 업체 스코프 밖(IP 화이트리스트) `/system` API 모듈을 소비한다** — JWT 기반 `/admin`이 아니라(부트스트랩은 `/admin` 인증을 전제할 수 없음).
   2. 페이지(3-file 분할 — `RULES.md`와 CTS 관례):
      - **회사 목록/생성**(`createCompanySchema` — name + 한도) — 생성 후 즉시 기본 계정 생성으로 안내.
-     - **회사별 사용자**(기본 계정 생성 — `loginId`/`password`/`name`/`companyRole`(OWNER/ADMIN/MEMBER)/부서).
+      - **회사별 사용자**(기본 계정 생성 — `loginId`/`password`/`name`/`companyRole`(ADMIN/OPERATOR/MEMBER)/부서).
      - **회사별 부서** CRUD.
   3. (선택 확장 — 부트스트랩 범위 외) 역할 부여·자원(폰트/색상/단위/출력 프리셋)·출력 작업 모니터 페이지는 JWT 기반 `/admin` 소비 페이지로 병행 제공 가능. 존재 시 `OutputJob.bytes` 표기는 `bigintFetch` 결과(`bigint`)를 문자열 포맷 — `Number()` 캐스팅 금지.
 - **완료 기준:** [x] 타입체크 GREEN [x] company 생성 → 기본 계정 생성 → `/auth/login` → `layout` 접근의 부트스트랩 경로 동작 확인 기록(API + `e2e/dtp/tests/bootstrap-console.spec.ts`)
@@ -2932,9 +2932,9 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
 ## Phase E 구현 검증 기록 (2026-12-20)
 
 ### WU-E01 — `@publix/dtp-system` 관리 콘솔 ✅
-- 생성: `apps/dtp/system` (TanStack Router + `@publix/ui`, company/user/dept 3-file 페이지 + dialog/columns + `bigint-fetch`). `/system/companies*` API 소비, `bigintFetch`/`bigintJson`로 `storageBytes` bigint 처리. 업체 생성 후 `/user?companyUid=`로 이동해 기본 계정(OWNER) 생성을 안내하고, 계정이 없는 업체에는 안내 배너를 표시한다.
+- 생성: `apps/dtp/system` (TanStack Router + `@publix/ui`, company/user/dept 3-file 페이지 + dialog/columns + `bigint-fetch`). `/system/companies*` API 소비, `bigintFetch`/`bigintJson`로 `storageBytes` bigint 처리. 업체 생성 후 `/user?companyUid=`로 이동해 기본 계정(ADMIN) 생성을 안내하고, 계정이 없는 업체에는 안내 배너를 표시한다.
 - DTO 보강: `SystemCompanyResponse`·`CompanyListResponse` (`packages/dtp/dto/src/company/company.response.ts`).
-- 검증: `tsc --noEmit` GREEN, `vitest` **20/20** (company/dept/user dialog·column formatter·bigintFetch). 부트스트랩 경로는 API 검증 + `e2e/dtp/tests/bootstrap-console.spec.ts`(관리 콘솔 UI에서 업체/OWNER 생성 → layout 로그인 → 출판물 목록)로 확인.
+- 검증: `tsc --noEmit` GREEN, `vitest` **20/20** (company/dept/user dialog·column formatter·bigintFetch). 부트스트랩 경로는 API 검증 + `e2e/dtp/tests/bootstrap-console.spec.ts`(관리 콘솔 UI에서 업체/ADMIN 생성 → layout 로그인 → 출판물 목록)로 확인.
 
 ### WU-E02 — 전체 통합 검증 ✅
 - E2E 스위트: `e2e/dtp/`(별도 `playwright.config.ts`, 루트 스크립트 `test:e2e:dtp` 추가). 실제 API(:3100)·PDF 데몬·layout(:5273)·system(:5274)을 사용하며 각 스펙이 `/system` 부트스트랩으로 격리 업체를 생성·정리한다. `lib/pdf.ts`는 `pdf-lib`를 `apps/dtp/pdf-gen`에서 로드해 페이지/링크/아웃라인/임베드 폰트/이미지 XObject/CMYK 연산자를 검증한다(신규 e2e 의존성 0).

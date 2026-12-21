@@ -23,16 +23,17 @@ import {
 } from '@publix/ui';
 import { Plus } from 'lucide-react';
 import { resolveSubmitError } from '@/lib/resolve-submit-error';
+import { useAuth } from '@/stores/auth-store';
 
 type IsUseFilter = 'all' | 'active' | 'inactive';
-type RoleFilter = 'all' | 'OWNER' | 'ADMIN' | 'MEMBER';
+type RoleFilter = 'all' | 'ADMIN' | 'OPERATOR' | 'MEMBER';
 
 const userSearchSchema = z.object({
   search: z.string().default('').catch(''),
   page: z.coerce.number().int().min(1).default(1).catch(1),
   limit: z.coerce.number().int().min(1).max(100).default(20).catch(20),
   isUse: z.enum(['all', 'active', 'inactive']).default('all').catch('all'),
-  role: z.enum(['all', 'OWNER', 'ADMIN', 'MEMBER']).default('all').catch('all'),
+  role: z.enum(['all', 'ADMIN', 'OPERATOR', 'MEMBER']).default('all').catch('all'),
 });
 
 export const Route = createFileRoute('/admin/user/')({
@@ -70,6 +71,8 @@ function UserPage(): React.ReactElement {
   useSaveRouteSearch();
   const { search, page, limit, isUse, role } = Route.useSearch();
   const navigate = useNavigate();
+  const { user: currentUser } = useAuth();
+  const canManageAdmin = currentUser?.companyRole === 'ADMIN';
 
   const [data, setData] = React.useState<UserListResponse>({
     items: [],
@@ -269,8 +272,8 @@ function UserPage(): React.ReactElement {
             <Tabs value={role} onValueChange={(value) => handleRoleChange(value as RoleFilter)}>
               <TabsList>
                 <TabsTrigger value="all">모두</TabsTrigger>
-                <TabsTrigger value="OWNER">소유자</TabsTrigger>
                 <TabsTrigger value="ADMIN">관리자</TabsTrigger>
+                <TabsTrigger value="OPERATOR">운영자</TabsTrigger>
                 <TabsTrigger value="MEMBER">멤버</TabsTrigger>
               </TabsList>
             </Tabs>
@@ -293,6 +296,7 @@ function UserPage(): React.ReactElement {
         onOpenChange={setDialogOpen}
         onSaved={refreshData}
         user={editUser}
+        canManageAdmin={canManageAdmin}
         onLoadData={handleLoadData}
         onLoadDeptList={handleLoadDeptList}
         onSubmit={handleSubmit}

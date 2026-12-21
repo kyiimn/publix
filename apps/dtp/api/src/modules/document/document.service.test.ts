@@ -22,7 +22,7 @@ let approverAgent: ReturnType<typeof request.agent>;
 const password = "password-1234";
 
 const makeUser = async (
-  role: "ADMIN" | "MEMBER",
+  role: "OPERATOR" | "MEMBER",
   label: string,
 ): Promise<{ uid: string; loginId: string }> => {
   const loginId = `${label}-${randomUUID()}`;
@@ -69,7 +69,7 @@ beforeAll(async () => {
   const title = await prisma.title.create({ data: { companyUid, name: `Doc Title ${randomUUID()}` } });
   titleUid = title.uid;
 
-  const admin = await makeUser("ADMIN", "doc-admin");
+  const admin = await makeUser("OPERATOR", "doc-admin");
   adminUid = admin.uid;
   const editor2 = await makeUser("MEMBER", "doc-editor");
   editor2Uid = editor2.uid;

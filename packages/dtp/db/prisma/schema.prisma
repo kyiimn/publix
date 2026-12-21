@@ -16,8 +16,8 @@ datasource db {
 // ─────────────────────────────────────────────────────────────────────
 
 enum CompanyRole {
-  OWNER
   ADMIN
+  OPERATOR
   MEMBER
 }
 

@@ -38,7 +38,7 @@ export const Route = createFileRoute('/admin')({
     if (context.auth.isLoading) return;
     if (!context.auth.isAuthenticated) throw redirect({ to: '/login' });
     const role = context.auth.user?.companyRole;
-    if (role !== 'OWNER' && role !== 'ADMIN') throw redirect({ to: '/' });
+    if (role !== 'ADMIN' && role !== 'OPERATOR') throw redirect({ to: '/' });
   },
   component: AdminLayout,
 });

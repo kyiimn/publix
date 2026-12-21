@@ -30,7 +30,7 @@ import { Plus } from 'lucide-react';
 import { fetchSystemCompanies, resolveSubmitError } from '@/lib';
 
 type IsUseFilter = 'all' | 'active' | 'inactive';
-type RoleFilter = 'all' | 'OWNER' | 'ADMIN' | 'MEMBER';
+type RoleFilter = 'all' | 'ADMIN' | 'OPERATOR' | 'MEMBER';
 
 const userSearchSchema = z.object({
   companyUid: z.string().default('').catch(''),
@@ -38,7 +38,7 @@ const userSearchSchema = z.object({
   page: z.coerce.number().int().min(1).default(1).catch(1),
   limit: z.coerce.number().int().min(1).max(100).default(20).catch(20),
   isUse: z.enum(['all', 'active', 'inactive']).default('all').catch('all'),
-  role: z.enum(['all', 'OWNER', 'ADMIN', 'MEMBER']).default('all').catch('all'),
+  role: z.enum(['all', 'ADMIN', 'OPERATOR', 'MEMBER']).default('all').catch('all'),
 });
 
 export const Route = createFileRoute('/user/')({
@@ -311,7 +311,7 @@ function UserPage(): React.ReactElement {
           role="status"
           className="border border-border bg-muted/40 px-4 py-3 text-sm text-muted-foreground"
         >
-          이 업체에는 아직 계정이 없습니다. &apos;사용자 추가&apos;에서 기본 계정(OWNER)을
+          이 업체에는 아직 계정이 없습니다. &apos;사용자 추가&apos;에서 기본 계정(ADMIN)을
           생성하세요.
         </div>
       )}
@@ -368,8 +368,8 @@ function UserPage(): React.ReactElement {
             <Tabs value={role} onValueChange={(value) => handleRoleChange(value as RoleFilter)}>
               <TabsList>
                 <TabsTrigger value="all">모두</TabsTrigger>
-                <TabsTrigger value="OWNER">소유자</TabsTrigger>
                 <TabsTrigger value="ADMIN">관리자</TabsTrigger>
+                <TabsTrigger value="OPERATOR">운영자</TabsTrigger>
                 <TabsTrigger value="MEMBER">멤버</TabsTrigger>
               </TabsList>
             </Tabs>

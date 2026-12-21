@@ -222,29 +222,29 @@ export const expectError = (
 
 export type BootstrapResult = {
   company: CompanyDto;
-  owner: UserDto;
-  ownerToken: string;
+  admin: UserDto;
+  adminToken: string;
   loginId: string;
   password: string;
   unique: string;
 };
 
 /**
- * Creates an isolated company + OWNER account through the IP-whitelisted
- * `/system` bootstrap API and logs the owner in.
+ * Creates an isolated company + ADMIN account through the IP-whitelisted
+ * `/system` bootstrap API and logs the admin in.
  *
  * @param apiUrl - DTP API origin.
  * @param label - Human-readable label prefix for the company.
  * @param overrides - Optional company limit overrides.
- * @returns Company, owner user, and session token.
+ * @returns Company, admin user, and session token.
  * @throws {Error} When any bootstrap request fails.
  *
  * @example
  * ```ts
- * const ctx = await bootstrapCompanyAndOwner(apiUrl, "Workflow E2E");
+ * const ctx = await bootstrapCompanyAndAdmin(apiUrl, "Workflow E2E");
  * ```
  */
-export const bootstrapCompanyAndOwner = async (
+export const bootstrapCompanyAndAdmin = async (
   apiUrl: string,
   label: string,
   overrides: {
@@ -271,20 +271,20 @@ export const bootstrapCompanyAndOwner = async (
     'create company',
   );
   const loginId = `dtp-e2e-${unique}`;
-  const owner = expectOk<UserDto>(
+  const admin = expectOk<UserDto>(
     await request(apiUrl, `/system/companies/${company.uid}/users`, {
       method: 'POST',
       body: {
         loginId,
         password: DEFAULT_E2E_PASSWORD,
-        name: `${label} Owner`,
-        companyRole: 'OWNER',
+        name: `${label} Admin`,
+        companyRole: 'ADMIN',
       },
     }),
-    'create owner user',
+    'create admin user',
   );
-  const ownerToken = await loginUser(apiUrl, loginId, DEFAULT_E2E_PASSWORD);
-  return { company, owner, ownerToken, loginId, password: DEFAULT_E2E_PASSWORD, unique };
+  const adminToken = await loginUser(apiUrl, loginId, DEFAULT_E2E_PASSWORD);
+  return { company, admin, adminToken, loginId, password: DEFAULT_E2E_PASSWORD, unique };
 };
 
 /**
@@ -328,7 +328,7 @@ export const createSystemUser = async (
     loginId: string;
     password: string;
     name: string;
-    companyRole: 'OWNER' | 'ADMIN' | 'MEMBER';
+    companyRole: 'ADMIN' | 'OPERATOR' | 'MEMBER';
     email?: string;
     deptUid?: string;
   },

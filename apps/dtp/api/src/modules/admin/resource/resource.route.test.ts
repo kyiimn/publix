@@ -16,7 +16,7 @@ let adminAgent: ReturnType<typeof request.agent>;
 let memberAgent: ReturnType<typeof request.agent>;
 const storagePaths: string[] = [];
 
-const makeUser = async (role: "ADMIN" | "MEMBER", label: string): Promise<string> => {
+const makeUser = async (role: "OPERATOR" | "MEMBER", label: string): Promise<string> => {
   const loginId = `${label}-${randomUUID()}`;
   await prisma.user.create({
     data: {
@@ -41,7 +41,7 @@ beforeAll(async () => {
   const company = await prisma.company.create({ data: { name: `Admin Route Test ${randomUUID()}` } });
   companyUid = company.uid;
   await prisma.companyLimit.create({ data: { companyUid } });
-  adminAgent = await loginAgent(await makeUser("ADMIN", "route-admin"));
+  adminAgent = await loginAgent(await makeUser("OPERATOR", "route-admin"));
   memberAgent = await loginAgent(await makeUser("MEMBER", "route-member"));
 });
 

@@ -34,7 +34,7 @@ const SCREEN_OPTIONS: { value: ScreenPath; label: string }[] = [
 /**
  * Checks whether the authenticated user may open a screen.
  *
- * `/admin` requires the `OWNER`/`ADMIN` company role (matching the API
+ * `/admin` requires the `ADMIN`/`OPERATOR` company role (matching the API
  * `requireDtpAdmin` rule); every other screen only requires authentication.
  *
  * @param path - Screen path to check.
@@ -44,7 +44,7 @@ const SCREEN_OPTIONS: { value: ScreenPath; label: string }[] = [
 const canAccessScreen = (path: ScreenPath, user: AuthUserResponse | null): boolean => {
   if (user === null) return false;
   if (path === '/admin') {
-    return user.companyRole === 'OWNER' || user.companyRole === 'ADMIN';
+    return user.companyRole === 'ADMIN' || user.companyRole === 'OPERATOR';
   }
   return true;
 };

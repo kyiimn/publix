@@ -53,7 +53,7 @@ const matchesSubject = (
  * the target scope (`editionUid` = target edition or `titleUid` = target title).
  * Pure function — no DB or async work.
  *
- * 1. `OWNER`/`ADMIN` receive all five roles.
+ * 1. `ADMIN`/`OPERATOR` receive all five roles.
  * 2. Only assignments whose subject matches the user (user or dept) are considered.
  * 3. More specific levels win: (Edition+User) > (Edition+Dept) > (Title+User) > (Title+Dept).
  * 4. At the highest matching level, any `DENY` denies the role; lower levels are ignored.
@@ -77,7 +77,7 @@ export const evaluateEffectiveRoles = (
   assignments: readonly RoleAssignmentLike[],
   subject: RoleSubjectContext,
 ): ReadonlySet<DtpRole> => {
-  if (subject.companyRole === "OWNER" || subject.companyRole === "ADMIN") {
+  if (subject.companyRole === "ADMIN" || subject.companyRole === "OPERATOR") {
     return new Set<DtpRole>(DTP_ROLE);
   }
 

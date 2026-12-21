@@ -33,7 +33,7 @@ beforeAll(async () => {
       loginId: `article-admin-${randomUUID()}`,
       password: await bcrypt.hash(password, 4),
       name: "Article Admin",
-      companyRole: "ADMIN",
+      companyRole: "OPERATOR",
     },
   });
   const app = createApp();

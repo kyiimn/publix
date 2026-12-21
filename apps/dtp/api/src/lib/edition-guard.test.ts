@@ -29,7 +29,7 @@ const editions: Record<string, string> = {};
 const makeAuthUser = (
   uid: string,
   companyUid: string,
-  companyRole: "OWNER" | "ADMIN" | "MEMBER",
+  companyRole: "ADMIN" | "OPERATOR" | "MEMBER",
   deptUid: string | null = null,
 ): AuthUserEntity => ({
   uid,
@@ -48,7 +48,7 @@ const makeAuthUser = (
 
 const createUser = async (
   companyUid: string,
-  companyRole: "ADMIN" | "MEMBER",
+  companyRole: "OPERATOR" | "MEMBER",
   deptUidValue: string | null = null,
 ): Promise<AuthUserEntity> => {
   const row = await prisma.user.create({
@@ -111,7 +111,7 @@ beforeAll(async () => {
   const dept = await prisma.dept.create({ data: { companyUid: companyA, name: `Guard Dept ${randomUUID()}` } });
   deptUid = dept.uid;
 
-  adminUser = await createUser(companyA, "ADMIN");
+  adminUser = await createUser(companyA, "OPERATOR");
   editorUser = await createUser(companyA, "MEMBER");
   noRoleUser = await createUser(companyA, "MEMBER");
   viewerUser = await createUser(companyA, "MEMBER");
@@ -132,7 +132,7 @@ afterAll(async () => {
 });
 
 describe("edition guard", () => {
-  it("lets ADMIN perform every matrix-permitted action and reports IMMUTABLE for PUBLISHED EDIT", async () => {
+  it("lets OPERATOR perform every matrix-permitted action and reports IMMUTABLE for PUBLISHED EDIT", async () => {
     const permittedByStatus: Record<EditionStatus, readonly EditionAction[]> = {
       DRAFT: ["VIEW", "EDIT", "REQUEST_REVIEW", "COMMENT", "FORCE_UNLOCK", "EXPORT_PROOF"],
       IN_REVIEW: ["VIEW", "COMMENT", "REJECT", "APPROVE", "FORCE_UNLOCK", "EXPORT_PROOF"],
@@ -198,7 +198,7 @@ describe("edition guard", () => {
     });
   });
 
-  it("returns 409 EDITION_IMMUTABLE for ADMIN EDIT in PUBLISHED", async () => {
+  it("returns 409 EDITION_IMMUTABLE for OPERATOR EDIT in PUBLISHED", async () => {
     await expect(assertEditionAction(adminUser, editions["PUBLISHED"]!, "EDIT")).rejects.toMatchObject({
       status: 409,
       code: ErrorCode.EDITION_IMMUTABLE,

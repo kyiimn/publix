@@ -1,5 +1,5 @@
 // Standalone Playwright DTO mirrors — keep in sync with `@publix/dtp-dto` response types.
-export type CompanyRoleValue = 'OWNER' | 'ADMIN' | 'MEMBER';
+export type CompanyRoleValue = 'ADMIN' | 'OPERATOR' | 'MEMBER';
 export type DtpRoleValue = 'VIEWER' | 'EDITOR' | 'REVIEWER' | 'APPROVER' | 'OUTPUT';
 export type EditionStatusValue = 'DRAFT' | 'IN_REVIEW' | 'APPROVED' | 'PUBLISHED' | 'ARCHIVED';
 export type OutputJobStatusValue = 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';

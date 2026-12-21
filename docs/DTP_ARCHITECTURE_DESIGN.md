@@ -254,7 +254,7 @@ CompanyInfo (업체 = 멀티테넌트 루트)
 ```
 Company (업체 / 멀티테넌트 루트)
 ├── CompanyLimit (한도: 최대 출판물·사용자·스토리지·동시 출력·MCP 한도)
-├── Dept (부서) ──< User (사용자, companyRole: OWNER|ADMIN|MEMBER)   [조직 소속 — 콘텐츠 권한 아님]
+├── Dept (부서) ──< User (사용자, companyRole: ADMIN|OPERATOR|MEMBER)   [조직 소속 — 콘텐츠 권한 아님]
 ├── Font · Color · Unit · OutputPreset                               [업체 기본값 — 공용 자원]
 ├── Title (출판물: 도서·잡지 정체성, publicationType: BOOK | MAGAZINE)
 │   ├── ISBN/ISSN · 시리즈 · 임프린트 · 저자 · ONIX 메타데이터
@@ -282,7 +282,7 @@ Asset (하이브리드 DAM: companyUid 필수 + titleUid? 선택)             [�
 * **구현 명세:**
   * 모든 도메인 테이블은 `companyUid`를 직접 보유하거나 상위 `Company`에 FK로 종속된다.
   * `CompanyLimit`은 CTS `CompanyRole`의 한도 체계 패턴을 계승한다.
-  * `User`는 테넌트 관리 권한으로 `companyRole: 'OWNER' | 'ADMIN' | 'MEMBER'`를 가진다.
+  * `User`는 테넌트 관리 권한으로 `companyRole: 'ADMIN' | 'OPERATOR' | 'MEMBER'`를 가진다.
   * CTS 공통 조직 규칙을 따른다: 업체명·부서명·사용자명·loginId는 최대 128자이고, loginId는 전역 유니크이며, 부서명은 중복될 수 있다. 사용자 한도 `0`은 무제한이다. DTP 전용 출판물·스토리지·동시 출력 쿼터와 `companyRole` 역할 모델은 별도 도메인 규칙으로 유지한다.
 * **기대 동작(불변식):** 모든 API 서비스는 `requireCompanyScope`로 요청자의 `companyUid`를 강제 필터링하며, 타 업체 리소스 접근 시 존재 여부조차 노출하지 않고 `403`/`404`로 차단한다.
 
@@ -396,8 +396,8 @@ model OutputJob {
 
 #### 2계층 역할 체계 (O2 확정)
 
-* **테넌트 역할 (`User.companyRole`):** `OWNER | ADMIN | MEMBER`
-  * `OWNER` / `ADMIN`: 업체 설정(폰트·색상·단위·출력 프리셋·부서·사용자·한도), `RoleAssignment` 관리, 문서 잠금 강제 해제, 전체 출판물/발행 단위 관리.
+* **테넌트 역할 (`User.companyRole`):** `ADMIN | OPERATOR | MEMBER`
+  * `ADMIN` / `OPERATOR`: 업체 설정(폰트·색상·단위·출력 프리셋·부서·사용자·한도), `RoleAssignment` 관리, 문서 잠금 강제 해제, 전체 출판물/발행 단위 관리.
   * `MEMBER`: 명시적 `RoleAssignment`가 부여된 범위에서만 콘텐츠 접근.
 * **콘텐츠 역할 (`DtpRole` — 5종 확정):**
   * `VIEWER`: 읽기, 미리보기, 교정본 조회.
@@ -453,7 +453,7 @@ model RoleAssignment {
 
 그린필드 에이전트는 권한 판정 로직을 단일 순수 함수로 구현하고, 아래 5단계를 예외 없이 순서대로 적용해야 한다:
 
-1. **테넌트 관리자 단축:** `user.companyRole`이 `OWNER` 또는 `ADMIN`이면 5개 `DtpRole` 전부를 반환한다(단, `Edition.status === 'PUBLISHED'` 불변 규칙은 관리자도 우회 불가).
+1. **테넌트 관리자 단축:** `user.companyRole`이 `ADMIN` 또는 `OPERATOR`이면 5개 `DtpRole` 전부를 반환한다(단, `Edition.status === 'PUBLISHED'` 불변 규칙은 관리자도 우회 불가).
 2. **후보 행 수집:** 대상 `edition.uid`와 상위 `edition.titleUid`에 매칭되고, 주체가 `user.uid` 또는 `user.deptUid`인 모든 `RoleAssignment` 행을 조회한다.
 3. **구체 스코프 우선 (`Edition > Title`) 및 구체 주체 우선 (`User > Dept`):**
    * 각 `DtpRole`별로 우선순위 레벨을 `(Edition+User) > (Edition+Dept) > (Title+User) > (Title+Dept)` 순으로 평가한다.
@@ -820,7 +820,7 @@ CTS에서 다음 **검증된 패턴**을 DTP에 맞게 계승한다(`packages/ct
 | \# | 항목 | 최종 확정 (2026-12-17) | 반영 절 |
 | --- | --- | --- | --- |
 | O1 | 도서 판/쇄 vs 잡지 호 모델 | **단일 `Edition` 모델** + `Title.publicationType: 'BOOK' \| 'MAGAZINE'` + 도서/잡지 선택 필드 + 인쇄/제본 사양 | §6.2 |
-| O2 | `RoleAssignment` 역할 목록 | **5종 확정** (`VIEWER \| EDITOR \| REVIEWER \| APPROVER \| OUTPUT`) + 테넌트 `CompanyRole`(`OWNER \| ADMIN \| MEMBER`) + `ALLOW/DENY` + 5단계 평가 + 워크플로 상태 매트릭스 | §6.3 |
+| O2 | `RoleAssignment` 역할 목록 | **5종 확정** (`VIEWER \| EDITOR \| REVIEWER \| APPROVER \| OUTPUT`) + 테넌트 `CompanyRole`(`ADMIN \| OPERATOR \| MEMBER`) + `ALLOW/DENY` + 5단계 평가 + 워크플로 상태 매트릭스 | §6.3 |
 | O3 | 에셋 공유 스코프 | **하이브리드 DAM** (`Asset.companyUid` 필수 + `Asset.titleUid?` 선택) + 불변 `AssetVersion`(원본/프록시 분리) + 파생 인덱스 `AssetPlacement` + `Article` v1 단방향 배치 | §8 |
 
 ### 11.2 권장 구현 순서 (로드맵)

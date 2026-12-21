@@ -20,7 +20,7 @@ const createCompany = async (maxTitles?: number): Promise<string> => {
 
 const createUser = async (
   companyUid: string,
-  companyRole: "ADMIN" | "MEMBER",
+  companyRole: "OPERATOR" | "MEMBER",
 ): Promise<AuthUserEntity> => {
   const row = await prisma.user.create({
     data: { companyUid, loginId: `title-${randomUUID()}`, password: "x", name: "Title User", companyRole },
@@ -48,7 +48,7 @@ afterAll(async () => {
 describe("TitleService", () => {
   it("rejects creation over maxTitles with 422 TITLE_LIMIT_EXCEEDED", async () => {
     const companyUid = await createCompany(1);
-    const admin = await createUser(companyUid, "ADMIN");
+    const admin = await createUser(companyUid, "OPERATOR");
     await prisma.title.create({ data: { companyUid, name: `Existing ${randomUUID()}` } });
 
     await expect(
@@ -59,7 +59,7 @@ describe("TitleService", () => {
 
   it("treats maxTitles 0 as unlimited", async () => {
     const companyUid = await createCompany(0);
-    const admin = await createUser(companyUid, "ADMIN");
+    const admin = await createUser(companyUid, "OPERATOR");
 
     for (let i = 0; i < 11; i += 1) {
       await service.create(companyUid, admin, {
@@ -75,7 +75,7 @@ describe("TitleService", () => {
     const companyUid = await createCompany();
     const member = await createUser(companyUid, "MEMBER");
     const otherUser = await createUser(companyUid, "MEMBER");
-    const admin = await createUser(companyUid, "ADMIN");
+    const admin = await createUser(companyUid, "OPERATOR");
     const t1 = await prisma.title.create({ data: { companyUid, name: `T1 ${randomUUID()}` } });
     const t2 = await prisma.title.create({ data: { companyUid, name: `T2 ${randomUUID()}` } });
     await prisma.title.create({ data: { companyUid, name: `T3 ${randomUUID()}` } });
@@ -104,7 +104,7 @@ describe("TitleService", () => {
 
   it("reflects a HIDE color override in GET /resources?titleUid", async () => {
     const companyUid = await createCompany();
-    const admin = await createUser(companyUid, "ADMIN");
+    const admin = await createUser(companyUid, "OPERATOR");
     const title = await prisma.title.create({ data: { companyUid, name: `Color Title ${randomUUID()}` } });
     await prisma.color.createMany({
       data: [

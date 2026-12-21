@@ -71,7 +71,7 @@ beforeAll(async () => {
       loginId: `asset-admin-${randomUUID()}`,
       password: await bcrypt.hash(password, 4),
       name: "Asset Admin",
-      companyRole: "ADMIN",
+      companyRole: "OPERATOR",
     },
   });
   adminUid = admin.uid;
@@ -260,7 +260,7 @@ describe("asset module", () => {
       deptUid: null,
       companyName: "Quota",
       deptName: null,
-      companyRole: "ADMIN",
+      companyRole: "OPERATOR",
       isUse: true,
       createdAt: new Date(),
       updatedAt: new Date(),

@@ -18,4 +18,4 @@ export const requireScopeCompany = (req: Request): Company => {
 };
 
 export const isAdmin = (user: AuthUserEntity): boolean =>
-  user.companyRole === "OWNER" || user.companyRole === "ADMIN";
+  user.companyRole === "ADMIN" || user.companyRole === "OPERATOR";

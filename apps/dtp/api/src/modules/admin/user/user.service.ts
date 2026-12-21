@@ -90,8 +90,8 @@ export class UserService {
     dto: CreateUserRequest,
     actorRole?: string,
   ): Promise<UserResponse> => {
-    if (dto.companyRole === "OWNER" && actorRole !== undefined && actorRole !== "OWNER") {
-      throw new HttpError(403, "Only OWNER can create an OWNER account", ErrorCode.ADMIN_REQUIRED);
+    if (dto.companyRole === "ADMIN" && actorRole !== undefined && actorRole !== "ADMIN") {
+      throw new HttpError(403, "Only ADMIN can create an ADMIN account", ErrorCode.ADMIN_REQUIRED);
     }
     if (dto.deptUid !== undefined) {
       await assertDeptOwnership(companyUid, dto.deptUid);
@@ -134,10 +134,10 @@ export class UserService {
     const existing = await this.getByUid(companyUid, uid);
     if (
       actorRole !== undefined &&
-      actorRole !== "OWNER" &&
-      (existing.companyRole === "OWNER" || dto.companyRole === "OWNER")
+      actorRole !== "ADMIN" &&
+      (existing.companyRole === "ADMIN" || dto.companyRole === "ADMIN")
     ) {
-      throw new HttpError(403, "Only OWNER can modify or grant OWNER role", ErrorCode.ADMIN_REQUIRED);
+      throw new HttpError(403, "Only ADMIN can modify or grant ADMIN role", ErrorCode.ADMIN_REQUIRED);
     }
     if (typeof dto.deptUid === "string") {
       await assertDeptOwnership(companyUid, dto.deptUid);
@@ -180,8 +180,8 @@ export class UserService {
 
   delete = async (companyUid: string, uid: string, actorRole?: string): Promise<void> => {
     const existing = await this.getByUid(companyUid, uid);
-    if (actorRole !== undefined && actorRole !== "OWNER" && existing.companyRole === "OWNER") {
-      throw new HttpError(403, "Only OWNER can delete an OWNER account", ErrorCode.ADMIN_REQUIRED);
+    if (actorRole !== undefined && actorRole !== "ADMIN" && existing.companyRole === "ADMIN") {
+      throw new HttpError(403, "Only ADMIN can delete an ADMIN account", ErrorCode.ADMIN_REQUIRED);
     }
     await prisma.user.delete({ where: { uid } });
     logger.log("User deleted", { uid });

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import {
-  bootstrapCompanyAndOwner,
+  bootstrapCompanyAndAdmin,
   createColor,
   createDocument,
   createEdition,
@@ -32,15 +32,15 @@ test.describe.serial('MCP E2E — 브라우저 consent → 툴 호출 → 편집
 
   test.beforeAll(async ({ browser }) => {
     cfg = getDtpE2eConfig();
-    ctx = await bootstrapCompanyAndOwner(cfg.apiUrl, 'MCP Reflection E2E', { mcpLimit: 0 });
+    ctx = await bootstrapCompanyAndAdmin(cfg.apiUrl, 'MCP Reflection E2E', { mcpLimit: 0 });
 
     const fontBytes = await loadExampleFont(cfg.workspaceRoot, 'myoungjo');
-    await uploadFont(ctx.ownerToken, cfg.apiUrl, {
+    await uploadFont(ctx.adminToken, cfg.apiUrl, {
       name: FONT_FAMILY,
       fileBuffer: fontBytes,
       fileName: 'e2e-mcp-myoungjo.ttf',
     });
-    await createColor(ctx.ownerToken, cfg.apiUrl, {
+    await createColor(ctx.adminToken, cfg.apiUrl, {
       name: COLOR_NAME,
       c: 0,
       m: 0,
@@ -48,11 +48,11 @@ test.describe.serial('MCP E2E — 브라우저 consent → 툴 호출 → 편집
       k: 100,
     });
 
-    const title = await createTitle(ctx.ownerToken, cfg.apiUrl, {
+    const title = await createTitle(ctx.adminToken, cfg.apiUrl, {
       name: `MCP Title ${ctx.unique}`,
       publicationType: 'BOOK',
     });
-    const edition = await createEdition(ctx.ownerToken, cfg.apiUrl, {
+    const edition = await createEdition(ctx.adminToken, cfg.apiUrl, {
       titleUid: title.uid,
       publicationType: 'BOOK',
       name: 'MCP Edition',
@@ -60,7 +60,7 @@ test.describe.serial('MCP E2E — 브라우저 consent → 툴 호출 → 편집
       trimWidthMm: 100,
       trimHeightMm: 150,
     });
-    const document = await createDocument(ctx.ownerToken, cfg.apiUrl, {
+    const document = await createDocument(ctx.adminToken, cfg.apiUrl, {
       editionUid: edition.uid,
       title: 'MCP Document',
     });
@@ -73,20 +73,20 @@ test.describe.serial('MCP E2E — 브라우저 consent → 툴 호출 → 편집
       colorName: COLOR_NAME,
       text: 'Initial text',
     });
-    await putDocumentContent(ctx.ownerToken, cfg.apiUrl, documentUid, content, 1);
+    await putDocumentContent(ctx.adminToken, cfg.apiUrl, documentUid, content, 1);
 
     // Browser consent chain (register → authorize → consent → token) using the human session.
     agent = await obtainDtpAgentToken(
       browser,
       cfg.apiUrl,
       { loginId: ctx.loginId, password: ctx.password },
-      { accessToken: ctx.ownerToken },
+      { accessToken: ctx.adminToken },
     );
     mcp = await connectMcp(cfg.apiUrl, agent.accessToken);
 
     // Open the DTP editor with the human cookie so the layout session gateway pairs.
     context = await browser.newContext();
-    await context.addCookies([{ name: 'access_token', value: ctx.ownerToken, url: cfg.apiUrl }]);
+    await context.addCookies([{ name: 'access_token', value: ctx.adminToken, url: cfg.apiUrl }]);
     page = await context.newPage();
     await page.goto(`${cfg.uiUrl}/editor/${documentUid}`);
     await page.locator('x-layout-document').first().waitFor({ timeout: 30_000 });
@@ -101,7 +101,7 @@ test.describe.serial('MCP E2E — 브라우저 consent → 툴 호출 → 편집
     await context?.close().catch(() => undefined);
     if (ctx !== undefined) {
       if (documentUid !== '') {
-        await releaseDocumentLock(ctx.ownerToken, cfg.apiUrl, documentUid).catch(() => undefined);
+        await releaseDocumentLock(ctx.adminToken, cfg.apiUrl, documentUid).catch(() => undefined);
       }
       await deleteSystemCompany(cfg.apiUrl, ctx.company.uid).catch(() => undefined);
     }
