@@ -33,6 +33,7 @@ import { AppShell, MediaSelector } from '@/components/layout';
 import { OpenAdLayoutDialog, SetAdRegionDialog, type EditionOption } from '@/components/page-layout-ad';
 import { CopyLayoutDialog } from '@/components/page-layout';
 import { LayoutEditor, type LayoutEditorHandle, type ZoomMode } from '@publix/layout-editor';
+import { CTS_LAYOUT_FEATURES } from '@/lib/cts-layout-features';
 import { ProofPrinterSelectDialog } from '@/components/printer-info';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { AdEditorDialogProvider } from '@/contexts/ad-editor-dialog-context';
@@ -796,7 +797,7 @@ function AdEditorPage(): React.ReactElement {
                         initialEditorMetadata={editorMetadata}
                         panels={adEditorPanels}
                         defaultSidebarTab={adEditorDefaultTab}
-                        features={{ styleAndColorEditing: import.meta.env.DEV }}
+                        features={CTS_LAYOUT_FEATURES}
                       />
                     </PageInfoProvider>
                   </div>

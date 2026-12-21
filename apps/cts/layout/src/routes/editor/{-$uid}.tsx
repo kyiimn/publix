@@ -46,6 +46,7 @@ import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard';
 import { useEditorUidParamSync } from '@/hooks/use-editor-uid-param-sync';
 import { SidebarAutoToggle } from '@/hooks/use-sidebar-auto-toggle';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage, createLogger } from '@publix/core';
+import { CTS_LAYOUT_FEATURES } from '@/lib/cts-layout-features';
 import { setLock, clearLock, transitionLock, peekLock } from '@/lib/layout-lock';
 import { computeOversetReport } from '@/lib/layout-loader';
 import { formatPubDate } from '@/lib/utils';
@@ -144,11 +145,6 @@ const injectHostStyleResources = async (pageData: DocumentData): Promise<Documen
   await ColorRegistry.getInstance().init(seeded.colors ?? {});
   return seeded;
 };
-
-const CTS_EDITOR_FEATURES = {
-  styleAndColorEditing: import.meta.env.DEV,
-  dataMerge: true,
-} as const;
 
 function EditorPage(): React.ReactElement {
   const { mediaUid } = useWorkspace();
@@ -823,7 +819,7 @@ function EditorPage(): React.ReactElement {
                         initialEditorMetadata={editorMetadata}
                         panels={editorPanels}
                         defaultSidebarTab={editorDefaultTab}
-                        features={CTS_EDITOR_FEATURES}
+                        features={CTS_LAYOUT_FEATURES}
                         onMergeOutput={(merged): void => editorRef.current?.replaceDocument(merged)}
                         onReportOverset={(merged) => computeOversetReport(merged)}
                         resolvePlaceGunItem={resolvePlaceGunItem}

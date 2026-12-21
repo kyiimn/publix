@@ -25,6 +25,7 @@ import {
 } from '@publix/ui';
 import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { LayoutEditor } from '@publix/layout-editor';
+import { CTS_LAYOUT_FEATURES } from '@/lib/cts-layout-features';
 import type { DocumentData } from 'layout-element/react';
 import { Plus, Copy } from 'lucide-react';
 
@@ -316,7 +317,7 @@ function HeaderPage(): React.ReactElement {
                 initialPageData={previewPageData}
                 role="viewer"
                 className="h-full"
-                features={{ styleAndColorEditing: import.meta.env.DEV }}
+                features={CTS_LAYOUT_FEATURES}
               />
             )}
             {previewLoading && (

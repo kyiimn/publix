@@ -23,6 +23,7 @@ import {
 import { fetchApi, buildQueryString, ApiError, getErrorMessage } from '@publix/core';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 import { LayoutEditor } from '@publix/layout-editor';
+import { CTS_LAYOUT_FEATURES } from '@/lib/cts-layout-features';
 import type { DocumentData } from 'layout-element/react';
 import type { EditionListResponse, PrintControlRow, PrintControlListResponse } from '@publix/cts-dto';
 import { OutputSelectDialog, columns } from '@/components/sender';
@@ -371,6 +372,7 @@ function PrintControlSenderPage(): React.ReactElement {
                   initialPageData={previewPageData}
                   role="viewer"
                   className="h-full"
+                  features={CTS_LAYOUT_FEATURES}
                 />
               )}
               {previewLoading && (

@@ -30,6 +30,7 @@ import {
   useSelectDefault,
 } from '@publix/ui';
 import { LayoutEditor, type LayoutEditorHandle } from '@publix/layout-editor';
+import { CTS_LAYOUT_FEATURES } from '@/lib/cts-layout-features';
 import {
   buildEditorPanels,
   buildDefaultSidebarTab,
@@ -482,7 +483,7 @@ function TemplateFormPage(): React.ReactElement {
                 className="flex-1"
                 panels={buildEditorPanels('template')}
                 defaultSidebarTab={buildDefaultSidebarTab('template')}
-                features={{ styleAndColorEditing: import.meta.env.DEV }}
+                features={CTS_LAYOUT_FEATURES}
               />
             </PageInfoProvider>
           ) : (

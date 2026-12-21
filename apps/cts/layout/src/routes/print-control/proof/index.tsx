@@ -25,6 +25,7 @@ import {
 import { fetchApi, buildQueryString, getErrorMessage } from '@publix/core';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 import { LayoutEditor } from '@publix/layout-editor';
+import { CTS_LAYOUT_FEATURES } from '@/lib/cts-layout-features';
 import type { DocumentData } from 'layout-element/react';
 import type { ProofPrintControlRow, ProofPrintControlRowListResponse } from '@publix/cts-dto';
 import { proofColumns } from '@/components/monitor';
@@ -271,6 +272,7 @@ function PrintControlProofPage(): React.ReactElement {
                   initialPageData={previewPageData}
                   role="viewer"
                   className="h-full"
+                  features={CTS_LAYOUT_FEATURES}
                 />
               )}
               {previewLoading && (

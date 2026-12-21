@@ -21,6 +21,7 @@ import {
 import { fetchApi, buildQueryString, getErrorMessage } from '@publix/core';
 import { useAutoRefresh } from '@/hooks/use-auto-refresh';
 import { LayoutEditor } from '@publix/layout-editor';
+import { CTS_LAYOUT_FEATURES } from '@/lib/cts-layout-features';
 import type { DocumentData } from 'layout-element/react';
 import type { EditionListResponse, PrintControlRow, PrintControlListResponse } from '@publix/cts-dto';
 import { PageThumbnailGrid, rowKey, columns } from '@/components/monitor';
@@ -278,6 +279,7 @@ function PrintControlMonitorPage(): React.ReactElement {
                   initialPageData={previewPageData}
                   role="viewer"
                   className="h-full"
+                  features={CTS_LAYOUT_FEATURES}
                 />
               )}
               {previewLoading && (
