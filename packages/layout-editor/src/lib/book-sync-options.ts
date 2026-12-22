@@ -3,6 +3,7 @@ import type {
   BookSyncCategory,
   BookSyncDriftItem,
   BookSyncDriftResult,
+  DocumentData,
 } from 'layout-element/react';
 
 export type BookSyncOptionKey = keyof BookSyncOptions;
@@ -103,3 +104,31 @@ export const formatBookSyncDriftItems = (
   }
   return parts.join(' · ');
 };
+
+/**
+ * 문서의 동기화 관련 필드만 추려 안정 서명 문자열을 만든다.
+ *
+ * `detectBookSyncDrift`가 비교하는 카테고리(스타일·색상·마스터·목차 스타일·상호참조
+ * 형식·목록·각주/미주 옵션)만 직렬화하므로, 본문 프레임·페이지·텍스트 등 동기화와
+ * 무관한 편집으로는 서명이 바뀌지 않는다. 배지의 반응적 재계산 트리거로 사용해
+ * 지오메트리 전용 편집에서 불필요한 `detectBookSyncDrift`(구조 복제) 호출을 막는다.
+ *
+ * @param doc - 활성 문서 데이터
+ * @returns 동기화 관련 필드의 JSON 서명 (직렬화 순서 고정)
+ * @throws 없음
+ * @example
+ * ```ts
+ * resolveBookSyncSignature(doc); // '[[...styles],[...colors],...]'
+ * ```
+ */
+export const resolveBookSyncSignature = (doc: DocumentData): string =>
+  JSON.stringify([
+    doc.styles,
+    doc.colors,
+    doc.masters,
+    doc.tocStyles,
+    doc.crossReferenceFormats,
+    doc.lists,
+    doc.footnoteOptions,
+    doc.endnoteOptions,
+  ]);

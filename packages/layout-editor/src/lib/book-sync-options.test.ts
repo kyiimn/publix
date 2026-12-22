@@ -4,11 +4,13 @@ import type {
   BookSyncDriftItem,
   BookSyncDriftResult,
   BookSyncOptions,
+  DocumentData,
 } from 'layout-element/react';
 import {
   BOOK_SYNC_OPTION_ITEMS,
   DEFAULT_BOOK_SYNC_OPTIONS,
   formatBookSyncDriftItems,
+  resolveBookSyncSignature,
   resolveEffectiveBookSyncOptions,
   summarizeBookSyncDrift,
 } from './book-sync-options';
@@ -129,5 +131,32 @@ describe('book-sync-options', () => {
     expect(formatBookSyncDriftItems(items)).toBe(
       '문단 스타일 추가 1 · 문자 스타일 추가 1 · 색상 추가 1 · 마스터 페이지 추가 1 · 목차 스타일 추가 1 · 상호참조 형식 추가 1 · 목록 추가 1 · 각주 옵션 추가 1 · 미주 옵션 추가 1',
     );
+  });
+
+  it('resolveBookSyncSignature는 동기화 관련 필드만 반영해 지오메트리 편집에 불변이다', () => {
+    const makeDoc = (): DocumentData => ({
+      id: 'd1',
+      width: 210,
+      height: 297,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: {},
+      textStyle: {},
+      styles: [{ name: '본문', textStyle: { fontSize: 4 }, paragraphStyle: {} }],
+      colors: { Red: { c: 0, m: 255, y: 255, k: 0 } },
+    });
+    const base = makeDoc();
+    // 본문 페이지·프레임(동기화와 무관)만 바꿔도 서명은 같다.
+    const geometryChanged: DocumentData = {
+      ...makeDoc(),
+      pages: [{ id: 'p1', width: 210, height: 297, columns: 1, gap: 0, paragraphStyle: {}, textStyle: {} }],
+    };
+    expect(resolveBookSyncSignature(geometryChanged)).toBe(resolveBookSyncSignature(base));
+    // 스타일(동기화 관련)이 바뀌면 서명도 바뀐다.
+    const styleChanged: DocumentData = {
+      ...makeDoc(),
+      styles: [{ name: '본문', textStyle: { fontSize: 8 }, paragraphStyle: {} }],
+    };
+    expect(resolveBookSyncSignature(styleChanged)).not.toBe(resolveBookSyncSignature(base));
   });
 });
