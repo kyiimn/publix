@@ -78,6 +78,16 @@ export type BookHostAdapter = {
   heartbeatDocumentLock?: (documentId: string) => Promise<void>;
   /** (선택) 발행단위 인쇄·제본 사양 — 책등 폭 표시·중철 4배수 프리플라이트 입력 */
   printSpec?: BookPrintSpec | null;
+  /**
+   * 발행 단위가 현재 편집 가능(DRAFT)한지 여부. 미지정 시 true로 간주한다.
+   * false이면 BookPane은 출력 전 확인에서 "동기화 후 출력"을 제공하지 않고 안내만 표시한다.
+   */
+  canEditDocuments?: boolean;
+  /**
+   * 북 패널 "템플릿으로 저장" 액션의 호스트 구현(스타일 소스 문서를 문서 템플릿으로 저장).
+   * 미지정 시 BookPane은 해당 버튼을 렌더하지 않는다.
+   */
+  saveDocumentAsTemplate?: (documentId: string) => void | Promise<void>;
 };
 
 export type BookContextValue = {

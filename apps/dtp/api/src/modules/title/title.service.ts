@@ -3,9 +3,9 @@ import { createLogger, ErrorCode, HttpError } from "@publix/core";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import {
   assertCompanyPlanner,
+  assertTitleAnyRole,
   assertTitleRole,
   listAssignedTitleUids,
-  resolveTitleRoles,
 } from "@/lib/edition-guard";
 import { isAdmin } from "@/lib/request-guards";
 import { assertFontOwnership, getCompanyLimits, withCompanyQuotaLock } from "@/lib/scope-assertions";
@@ -174,10 +174,7 @@ export class TitleService {
     if (!title || title.companyUid !== companyUid) {
       throw new HttpError(404, "Title not found", ErrorCode.NOT_FOUND);
     }
-    const roles = await resolveTitleRoles(user, uid);
-    if (roles.size === 0) {
-      throw new HttpError(403, "Role denied for title", ErrorCode.ROLE_DENIED);
-    }
+    await assertTitleAnyRole(user, uid);
     return formatTitle(title);
   };
 

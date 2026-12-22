@@ -25,6 +25,8 @@ import {
 
 export type SaveAsTemplateScope = 'company' | 'title';
 
+export type SaveAsTemplateTitleOption = { uid: string; name: string };
+
 export type SaveAsTemplateForm = {
   name: string;
   description: string;
@@ -55,14 +57,14 @@ export const stripEditorMetadata = (
  *
  * @param form - Dialog form values.
  * @param data - Document data captured from the editor.
- * @param titleUid - Current edition's title UID.
+ * @param titleUid - Resolved title UID for the selected scope.
  * @returns Request payload for `POST /document-templates`.
  * @throws This function does not throw.
  */
 export const buildSaveAsTemplatePayload = (
   form: SaveAsTemplateForm,
   data: Record<string, unknown> | null,
-  titleUid: string,
+  titleUid: string | null,
 ): CreateDocumentTemplateRequest => {
   const description = form.description.trim();
   return {
@@ -78,6 +80,8 @@ type SaveAsTemplateDialogProps = {
   onOpenChange: (open: boolean) => void;
   data: Record<string, unknown> | null;
   titleUid: string;
+  titleOptions?: readonly SaveAsTemplateTitleOption[];
+  defaultTitleUid?: string;
   initialName?: string;
   defaultScope?: SaveAsTemplateScope;
   closeOnSuccess?: boolean;
@@ -85,6 +89,7 @@ type SaveAsTemplateDialogProps = {
   dialogDescription?: string;
   onSaved?: () => void;
   onCreated?: (template: DocumentTemplateResponse) => void;
+  createdActions?: (template: DocumentTemplateResponse) => React.ReactNode;
 };
 
 export const SaveAsTemplateDialog = ({
@@ -92,6 +97,8 @@ export const SaveAsTemplateDialog = ({
   onOpenChange,
   data,
   titleUid,
+  titleOptions,
+  defaultTitleUid,
   initialName = '',
   defaultScope = 'company',
   closeOnSuccess = false,
@@ -99,10 +106,20 @@ export const SaveAsTemplateDialog = ({
   dialogDescription = '현재 문서를 새 문서의 씨앗 템플릿으로 저장합니다. 규격과 스타일이 함께 보존됩니다.',
   onSaved,
   onCreated,
+  createdActions,
 }: SaveAsTemplateDialogProps): React.ReactElement => {
-  const hasTitleUid = titleUid.trim() !== '';
+  const hasTitleUid =
+    titleOptions !== undefined ? titleOptions.length > 0 : titleUid.trim() !== '';
   const resolvedDefaultScope: SaveAsTemplateScope =
     hasTitleUid && defaultScope === 'title' ? 'title' : 'company';
+  const firstTitleOptionUid = titleOptions?.[0]?.uid ?? '';
+  const initialSelectedTitleUid =
+    titleOptions !== undefined
+      ? (defaultTitleUid ?? firstTitleOptionUid)
+      : (defaultTitleUid ?? titleUid);
+  const [selectedTitleUid, setSelectedTitleUid] = React.useState<string>(
+    initialSelectedTitleUid,
+  );
   const [form, setForm] = React.useState<SaveAsTemplateForm>({
     name: initialName,
     description: '',
@@ -111,14 +128,22 @@ export const SaveAsTemplateDialog = ({
   const [error, setError] = React.useState<string | null>(null);
   const [success, setSuccess] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
+  const [createdTemplate, setCreatedTemplate] =
+    React.useState<DocumentTemplateResponse | null>(null);
 
   React.useEffect(() => {
     if (!open) return;
     setForm({ name: initialName, description: '', scope: resolvedDefaultScope });
+    setSelectedTitleUid(initialSelectedTitleUid);
     setError(null);
     setSuccess(null);
     setSubmitting(false);
-  }, [open, initialName, resolvedDefaultScope]);
+    setCreatedTemplate(null);
+  }, [open, initialName, resolvedDefaultScope, initialSelectedTitleUid]);
+
+  const selectedTitleName =
+    titleOptions?.find((option) => option.uid === selectedTitleUid)?.name ??
+    '출판물을 선택하세요';
 
   const handleSubmit = React.useCallback(
     async (event: React.FormEvent): Promise<void> => {
@@ -131,17 +156,30 @@ export const SaveAsTemplateDialog = ({
         setError('출판물 정보를 불러오지 못해 업체 공용으로만 저장할 수 있습니다.');
         return;
       }
+      if (form.scope === 'title' && titleOptions !== undefined && selectedTitleUid.trim() === '') {
+        setError('출판물을 선택하세요.');
+        return;
+      }
       setError(null);
       setSuccess(null);
       setSubmitting(true);
       try {
-        const payload = buildSaveAsTemplatePayload(form, data, titleUid);
+        const resolvedTitleUid =
+          form.scope === 'company'
+            ? null
+            : titleOptions !== undefined
+              ? selectedTitleUid
+              : titleUid;
+        const payload = buildSaveAsTemplatePayload(form, data, resolvedTitleUid);
         const created = await fetchApi<DocumentTemplateResponse>('/document-templates', {
           method: 'POST',
           body: JSON.stringify(payload),
         });
         setSuccess('템플릿으로 저장되었습니다.');
-        if (created !== undefined) onCreated?.(created);
+        if (created !== undefined) {
+          setCreatedTemplate(created);
+          onCreated?.(created);
+        }
         onSaved?.();
         if (closeOnSuccess) onOpenChange(false);
       } catch (err) {
@@ -150,7 +188,18 @@ export const SaveAsTemplateDialog = ({
         setSubmitting(false);
       }
     },
-    [form, data, titleUid, hasTitleUid, closeOnSuccess, onSaved, onCreated, onOpenChange],
+    [
+      form,
+      data,
+      titleUid,
+      titleOptions,
+      selectedTitleUid,
+      hasTitleUid,
+      closeOnSuccess,
+      onSaved,
+      onCreated,
+      onOpenChange,
+    ],
   );
 
   return (
@@ -169,8 +218,11 @@ export const SaveAsTemplateDialog = ({
           </div>
         )}
         {success !== null && (
-          <div role="status" className="border bg-muted px-4 py-3 text-sm">
-            {success}
+          <div className="flex flex-col gap-2">
+            <div role="status" className="border bg-muted px-4 py-3 text-sm">
+              {success}
+            </div>
+            {createdTemplate !== null && createdActions?.(createdTemplate)}
           </div>
         )}
         <form id="save-as-template-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
@@ -222,6 +274,30 @@ export const SaveAsTemplateDialog = ({
               </SelectContent>
             </Select>
           </div>
+          {titleOptions !== undefined && form.scope === 'title' && (
+            <div className="grid gap-2">
+              <Label htmlFor="templateTitleUid">출판물</Label>
+              <Select
+                value={selectedTitleUid}
+                onValueChange={(value) => {
+                  if (typeof value === 'string') setSelectedTitleUid(value);
+                }}
+              >
+                <SelectTrigger id="templateTitleUid" className="w-full">
+                  <SelectValue placeholder="출판물을 선택하세요">
+                    {selectedTitleName}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {titleOptions.map((option) => (
+                    <SelectItem key={option.uid} value={option.uid}>
+                      {option.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
         </form>
         <DialogFooter>
           <DialogClose render={<Button variant="outline" />}>닫기</DialogClose>

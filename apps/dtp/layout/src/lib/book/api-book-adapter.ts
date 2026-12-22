@@ -37,6 +37,10 @@ export type ApiBookAdapterOptions = {
   onOpenDocument?: (documentId: string) => void | Promise<void>;
   /** Host-provided document picker for the BookPane "문서 추가" flow. */
   pickDocumentsToAdd?: () => Promise<BookDocumentEntry[] | null>;
+  /** 북 패널 '템플릿으로 저장' 액션의 호스트 구현. */
+  saveDocumentAsTemplate?: (documentId: string) => void | Promise<void>;
+  /** 비UUID sourceRef 신규 문서 엔트리의 documentTemplateUid 조회(피커가 등록한 맵). */
+  resolveNewDocumentTemplateUid?: (entry: BookDocumentEntry) => string | undefined;
 };
 
 /**
@@ -62,7 +66,7 @@ const buildDocumentStatus = (
     ]),
   );
 
-const toBookData = (detail: BookDetailResponse): BookData => ({
+export const toBookData = (detail: BookDetailResponse): BookData => ({
   id: detail.uid,
   name: detail.name,
   documents: detail.documents.map((doc) => ({
@@ -142,6 +146,7 @@ export const createApiBookAdapter = async (
     documentStatus: buildDocumentStatus(detail),
     activeDocumentId: options.activeDocumentId ?? initialBook.documents[0]?.id ?? null,
     printSpec,
+    ...(edition !== undefined && { canEditDocuments: edition.status === 'DRAFT' }),
     loadDocument: async (documentId: string): Promise<DocumentData | null> => {
       try {
         const response = await fetchApi<DocumentContentResponse>(
@@ -203,10 +208,17 @@ export const createApiBookAdapter = async (
                 documentUid: doc.sourceRef,
                 ...(doc.numbering !== undefined && { numberingOverride: doc.numbering }),
               }
-            : {
-                title: doc.title,
-                ...(doc.numbering !== undefined && { numberingOverride: doc.numbering }),
-              };
+            : (() => {
+                const templateUid = options.resolveNewDocumentTemplateUid?.(doc);
+                if (templateUid === undefined) {
+                  throw new Error('새 문서 추가에는 문서 템플릿 선택이 필요합니다.');
+                }
+                return {
+                  title: doc.title,
+                  documentTemplateUid: templateUid,
+                  ...(doc.numbering !== undefined && { numberingOverride: doc.numbering }),
+                };
+              })();
           const created = await fetchApi<BookDocumentItemResponse>(
             `/books/${encodedBookUid}/documents`,
             {
@@ -345,6 +357,9 @@ export const createApiBookAdapter = async (
     },
     ...(options.pickDocumentsToAdd !== undefined && {
       pickDocumentsToAdd: options.pickDocumentsToAdd,
+    }),
+    ...(options.saveDocumentAsTemplate !== undefined && {
+      saveDocumentAsTemplate: options.saveDocumentAsTemplate,
     }),
     exportBookPdf: async (
       _book?: BookData,

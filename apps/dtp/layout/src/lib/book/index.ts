@@ -1,5 +1,7 @@
-export { createApiBookAdapter, getOutputJob } from './api-book-adapter';
+export { createApiBookAdapter, getOutputJob, toBookData } from './api-book-adapter';
 export type { ApiBookAdapterOptions } from './api-book-adapter';
+export { loadSourceDocumentTemplateData } from './source-document-template';
+export type { SourceDocumentTemplateData } from './source-document-template';
 export {
   createFileSystemAccessBookFs,
   createInMemoryLocalBookFs,

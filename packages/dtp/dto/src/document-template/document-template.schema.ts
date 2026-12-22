@@ -24,10 +24,21 @@ export const updateDocumentTemplateSchema = z.object({
 });
 
 /** Schema for listing document templates. */
-export const documentTemplateListQuerySchema = paginationSchema.extend({
-  titleUid: z.string().uuid().optional(),
-  search: z.string().optional(),
-});
+export const documentTemplateListQuerySchema = paginationSchema
+  .extend({
+    titleUid: z.string().uuid().optional(),
+    search: z.string().optional(),
+    scope: z.enum(["all"]).optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.scope === "all" && data.titleUid !== undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "scope='all'과 titleUid는 동시에 지정할 수 없습니다",
+        path: ["scope", "titleUid"],
+      });
+    }
+  });
 
 /** Schema for replacing document template content. */
 export const replaceDocumentTemplateContentSchema = z.object({

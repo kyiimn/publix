@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { acquireAdvisoryLock, prisma, type Asset, type AssetVersion } from "@publix/dtp-db";
 import { createLogger, ErrorCode, getTempDir, HttpError } from "@publix/core";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
-import { assertTitleRole } from "@/lib/edition-guard";
+import { assertTitleAnyRole, assertTitleRole } from "@/lib/edition-guard";
 import { isAdmin } from "@/lib/request-guards";
 import { getCompanyLimits, withCompanyQuotaLock } from "@/lib/scope-assertions";
 import { storage } from "@/lib/storage";
@@ -87,7 +87,7 @@ export class AssetService {
 
   private assertCanView = async (user: AuthUserEntity, asset: Asset): Promise<void> => {
     if (asset.titleUid !== null) {
-      await assertTitleRole(user, asset.titleUid, "VIEWER");
+      await assertTitleAnyRole(user, asset.titleUid);
     }
   };
 
@@ -335,7 +335,7 @@ export class AssetService {
       if (query.titleUid === undefined) {
         throw new HttpError(422, "titleUid is required for TITLE scope", ErrorCode.VALIDATION_ERROR);
       }
-      await assertTitleRole(user, query.titleUid, "VIEWER");
+      await assertTitleAnyRole(user, query.titleUid);
       where = {
         companyUid,
         OR: [{ titleUid: query.titleUid }, { titleUid: null }],
@@ -343,7 +343,7 @@ export class AssetService {
     } else if (query.scope === "COMPANY") {
       where = { companyUid, titleUid: null };
     } else if (query.titleUid !== undefined) {
-      await assertTitleRole(user, query.titleUid, "VIEWER");
+      await assertTitleAnyRole(user, query.titleUid);
       where = { companyUid, OR: [{ titleUid: query.titleUid }, { titleUid: null }] };
     } else {
       where = { companyUid, titleUid: null };

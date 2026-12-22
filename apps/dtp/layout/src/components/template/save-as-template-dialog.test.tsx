@@ -86,6 +86,120 @@ describe('SaveAsTemplateDialog', () => {
     expect(await screen.findByRole('status')).toBeTruthy();
   });
 
+  it('selects a title from titleOptions and sends its uid when scope is title', async () => {
+    vi.mocked(fetchApi).mockResolvedValueOnce({ uid: 'template-1' });
+    const user = userEvent.setup();
+    const titleOptions = [
+      { uid: '11111111-1111-4111-8111-111111111111', name: '출판물 A' },
+      { uid: '22222222-2222-4222-8222-222222222222', name: '출판물 B' },
+    ];
+    render(
+      <SaveAsTemplateDialog
+        open
+        onOpenChange={vi.fn()}
+        data={{ width: 210 }}
+        titleUid=""
+        titleOptions={titleOptions}
+        defaultScope="title"
+        initialName="제목"
+      />,
+    );
+    const titleCombobox = screen.getByRole('combobox', { name: '출판물' });
+    expect(titleCombobox.textContent).toContain('출판물 A');
+    expect(titleCombobox.textContent).not.toContain(titleOptions[0]!.uid);
+
+    await user.click(titleCombobox);
+    await user.click(await screen.findByRole('option', { name: '출판물 B' }));
+    expect(screen.getByRole('combobox', { name: '출판물' }).textContent).toContain('출판물 B');
+
+    await user.click(screen.getByRole('button', { name: '저장' }));
+    await waitFor(() => {
+      expect(fetchApi).toHaveBeenCalledWith('/document-templates', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: '제목',
+          titleUid: '22222222-2222-4222-8222-222222222222',
+          data: { width: 210 },
+        }),
+      });
+    });
+  });
+
+  it('sends titleUid null for company scope and preselects defaultTitleUid', async () => {
+    vi.mocked(fetchApi).mockResolvedValue({ uid: 'template-1' });
+    const user = userEvent.setup();
+    const titleOptions = [
+      { uid: '11111111-1111-4111-8111-111111111111', name: '출판물 A' },
+      { uid: '22222222-2222-4222-8222-222222222222', name: '출판물 B' },
+    ];
+    render(
+      <SaveAsTemplateDialog
+        open
+        onOpenChange={vi.fn()}
+        data={{ width: 210 }}
+        titleUid=""
+        titleOptions={titleOptions}
+        defaultTitleUid="22222222-2222-4222-8222-222222222222"
+        defaultScope="title"
+        initialName="공용 제목"
+      />,
+    );
+    expect(screen.getByRole('combobox', { name: '출판물' }).textContent).toContain('출판물 B');
+
+    await user.click(screen.getByRole('combobox', { name: '사용 범위' }));
+    await user.click(await screen.findByRole('option', { name: '업체 공용' }));
+    expect(screen.queryByRole('combobox', { name: '출판물' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: '저장' }));
+    await waitFor(() => {
+      expect(fetchApi).toHaveBeenCalledWith('/document-templates', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: '공용 제목',
+          titleUid: null,
+          data: { width: 210 },
+        }),
+      });
+    });
+  });
+
+  it('renders createdActions with the created template after saving', async () => {
+    const created = {
+      uid: 'created-template',
+      companyUid: 'company-1',
+      titleUid: null,
+      name: '본문 템플릿',
+      description: null,
+      sort: 0,
+      isUse: true,
+      createdAt: '2026-12-22T00:00:00.000Z',
+      updatedAt: '2026-12-22T00:00:00.000Z',
+    };
+    vi.mocked(fetchApi).mockResolvedValueOnce(created);
+    const onCreated = vi.fn();
+    const onOpenEditor = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <SaveAsTemplateDialog
+        open
+        onOpenChange={vi.fn()}
+        data={{ width: 210 }}
+        titleUid="title-1"
+        initialName="본문 템플릿"
+        onCreated={onCreated}
+        createdActions={(template) => (
+          <button type="button" onClick={() => onOpenEditor(template)}>
+            작성 화면에서 열기
+          </button>
+        )}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: '저장' }));
+    expect(await screen.findByRole('button', { name: '작성 화면에서 열기' })).toBeTruthy();
+    expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ uid: 'created-template' }));
+    await user.click(screen.getByRole('button', { name: '작성 화면에서 열기' }));
+    expect(onOpenEditor).toHaveBeenCalledWith(expect.objectContaining({ uid: 'created-template' }));
+  });
+
   it('shows an inline error when the server rejects', async () => {
     vi.mocked(fetchApi).mockRejectedValueOnce(
       new ApiError(403, 'Role denied', {}, 'ROLE_DENIED'),

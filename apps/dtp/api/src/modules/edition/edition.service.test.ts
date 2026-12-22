@@ -145,6 +145,32 @@ afterAll(async () => {
 });
 
 describe("edition module", () => {
+  it("allows a PLANNER-only title member to list editions by titleUid", async () => {
+    const planner = await prisma.user.create({
+      data: {
+        companyUid,
+        loginId: `edition-planner-${randomUUID()}`,
+        password: await bcrypt.hash(password, 4),
+        name: "Edition Planner",
+        companyRole: "MEMBER",
+      },
+    });
+    await prisma.roleAssignment.create({
+      data: { companyUid, userUid: planner.uid, titleUid, role: "PLANNER" },
+    });
+    const plannerAgent = request.agent(createApp());
+    const login = await plannerAgent.post("/auth/login").send({
+      loginId: planner.loginId,
+      password,
+    });
+    expect(login.status).toBe(200);
+    const list = await plannerAgent.get(`/editions?titleUid=${titleUid}`);
+    expect(list.status).toBe(200);
+    expect(list.body.data.items.map((item: { uid: string }) => item.uid)).toContain(
+      sourceEditionUid,
+    );
+  });
+
   it("rejects magazine fields on BOOK and creates a DRAFT edition", async () => {
     expect(
       createEditionSchema.safeParse({

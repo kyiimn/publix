@@ -11,6 +11,7 @@ router.use(authenticate, requireCompanyScope);
 router.get("/", controller.list);
 router.post("/", controller.create);
 router.get("/:uid", controller.getByUid);
+router.get("/:uid/content", controller.getContent);
 router.patch("/:uid", controller.update);
 router.delete("/:uid", controller.delete);
 router.put("/:uid/content", controller.replaceContent);

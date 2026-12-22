@@ -6,6 +6,7 @@ import { PaperSpecDialog } from './paper-spec-dialog';
 import {
   SaveAsTemplateDialog,
   type SaveAsTemplateScope,
+  type SaveAsTemplateTitleOption,
 } from './save-as-template-dialog';
 
 type CreateTemplateFromSpecDialogsProps = {
@@ -14,6 +15,9 @@ type CreateTemplateFromSpecDialogsProps = {
   titleUid: string;
   initialName?: string;
   defaultScope?: SaveAsTemplateScope;
+  titleOptions?: readonly SaveAsTemplateTitleOption[];
+  defaultTitleUid?: string;
+  createdActions?: (template: DocumentTemplateResponse) => React.ReactNode;
   onCreated: (template: DocumentTemplateResponse) => void;
 };
 
@@ -34,6 +38,9 @@ export const CreateTemplateFromSpecDialogs = ({
   titleUid,
   initialName,
   defaultScope,
+  titleOptions,
+  defaultTitleUid,
+  createdActions,
   onCreated,
 }: CreateTemplateFromSpecDialogsProps): React.ReactElement => {
   const [pendingData, setPendingData] = React.useState<Record<string, unknown> | null>(null);
@@ -74,11 +81,14 @@ export const CreateTemplateFromSpecDialogs = ({
         data={pendingData}
         titleUid={titleUid}
         initialName={initialName ?? '기본 용지 규격'}
-        closeOnSuccess
+        closeOnSuccess={createdActions === undefined}
         dialogTitle="용지 규격으로 템플릿 만들기"
         dialogDescription="설정한 용지 규격·여백·도련·단·서식을 문서 템플릿으로 저장합니다."
         onCreated={handleCreated}
         {...(defaultScope !== undefined && { defaultScope })}
+        {...(titleOptions !== undefined && { titleOptions })}
+        {...(defaultTitleUid !== undefined && { defaultTitleUid })}
+        {...(createdActions !== undefined && { createdActions })}
       />
     </>
   );

@@ -1,4 +1,5 @@
 import {
+  detectBookSyncDrift,
   evaluateCrossReference,
   normalizeBookData,
   resolveBookNumbering,
@@ -7,7 +8,7 @@ import {
   type BookData,
   type DocumentData,
 } from 'layout-element/react';
-import { isPlainEqual } from '@publix/core';
+import { formatBookSyncDriftItems } from '../book-sync-options';
 import {
   calcSpineWidthMm,
   isSaddleStitchPageCountCompliant,
@@ -87,7 +88,7 @@ const SEVERITY_RANK: Record<PreflightIssue['severity'], number> = {
  * - `book-missing-document` (error): 문서를 불러올 수 없음
  * - `book-numbering-conflict` (warning): `start-at` 등으로 인해 동일 포맷 페이지 번호 중복
  * - `book-cross-ref-broken-external` (error): 북에 없는 문서 참조 또는 unresolved 상호참조
- * - `book-style-drift-warning` (info): 스타일 소스와 동명 스타일 속성이 불일치하는 문서
+ * - `book-style-drift-warning` (info): 스타일 소스와의 동기화 불일치(활성 동기화 옵션 범위)
  * - `book-spine-width` (info): 권장 책등 폭(mm) — `@publix/dto` `calcSpineWidthMm` 재사용
  * - `book-saddle-stitch-count` (warning): 중철 제본인데 총 페이지 수가 4의 배수가 아님
  *
@@ -230,37 +231,25 @@ export const runBookPreflight = async (
     }
   }
 
-  const sourceId = normalized.styleSourceDocumentId ?? normalized.documents[0]?.id;
-  const sourceDoc = sourceId !== undefined ? docsById.get(sourceId) : undefined;
-  if (sourceDoc !== undefined) {
-    const sourceStyles = sourceDoc.styles ?? [];
-    for (const [docId, doc] of docsById) {
-      if (docId === sourceId) continue;
-      const targetStyles = doc.styles ?? [];
-      const drifted: string[] = [];
-      for (const sourceStyle of sourceStyles) {
-        const target = targetStyles.find(
-          (t) =>
-            t.name === sourceStyle.name &&
-            (t.type ?? 'paragraph') === (sourceStyle.type ?? 'paragraph'),
-        );
-        if (target === undefined || !isPlainEqual(target, sourceStyle)) {
-          drifted.push(sourceStyle.name);
-        }
-      }
-      if (drifted.length === 0) continue;
-      const docTitle = titleById.get(docId) ?? docId;
-      bookIssues.push(
-        makeBookIssue({
-          id: `book-style-drift:${docId}`,
-          ruleId: 'book-style-drift-warning',
-          severity: 'info',
-          title: '스타일 불일치',
-          message: `문서 "${docTitle}"의 스타일이 스타일 소스와 다릅니다: ${drifted.join(', ')}`,
-          details: { documentId: docId, styles: drifted.join(',') },
-        }),
-      );
-    }
+  const drift = detectBookSyncDrift(normalized, docsById, normalized.syncOptions);
+  for (const documentDrift of drift.documents) {
+    if (documentDrift.items.length === 0) continue;
+    const docTitle = titleById.get(documentDrift.documentId) ?? documentDrift.documentId;
+    bookIssues.push(
+      makeBookIssue({
+        id: `book-style-drift:${documentDrift.documentId}`,
+        ruleId: 'book-style-drift-warning',
+        severity: 'info',
+        title: '동기화 불일치',
+        message: `문서 "${docTitle}"가 스타일 소스와 동기화되지 않았습니다: ${formatBookSyncDriftItems(documentDrift.items)}`,
+        details: {
+          documentId: documentDrift.documentId,
+          added: documentDrift.counts.added,
+          updated: documentDrift.counts.updated,
+          categories: [...new Set(documentDrift.items.map((item) => item.category))].join(','),
+        },
+      }),
+    );
   }
 
   const totalPdfPages = numbering.totalPdfPages;

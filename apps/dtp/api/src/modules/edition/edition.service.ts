@@ -5,6 +5,7 @@ import { throwPrismaAsHttpError } from "@/lib/db-error";
 import {
   assertEditionAction,
   assertEditionEditable,
+  assertTitleAnyRole,
   assertTitleRole,
   listViewableEditionUids,
   loadEditionOwned,
@@ -178,7 +179,7 @@ export class EditionService {
 
     let where: Prisma.EditionWhereInput = { companyUid };
     if (titleUid !== undefined) {
-      await assertTitleRole(user, titleUid, "VIEWER");
+      await assertTitleAnyRole(user, titleUid);
       where = { companyUid, titleUid };
     } else if (!isAdmin(user)) {
       const viewableUids = await listViewableEditionUids(companyUid, user);

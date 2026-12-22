@@ -347,7 +347,7 @@ export const listViewableTitleUids = async (
   const rolesMap = await resolveAssignedTitleRolesMap(companyUid, user);
   const viewable: string[] = [];
   for (const [titleUid, roles] of rolesMap) {
-    if (roles.has("VIEWER")) viewable.push(titleUid);
+    if (roles.size > 0) viewable.push(titleUid);
   }
   return viewable;
 };
@@ -359,6 +359,22 @@ export const assertTitleRole = async (
 ): Promise<void> => {
   const roles = await resolveTitleRoles(user, titleUid);
   if (!roles.has(requiredRole)) {
+    throw new HttpError(403, "Role denied for title", ErrorCode.ROLE_DENIED);
+  }
+};
+
+/**
+ * 타이틀 스코프 읽기 게이트 — 해당 타이틀(또는 회사 공용)에 역할이 1개 이상 있으면 허용한다.
+ *
+ * @throws 404/NOT_FOUND — 타이틀 미존재 또는 타 회사 타이틀
+ * @throws 403/ROLE_DENIED — 유효 역할 없음
+ */
+export const assertTitleAnyRole = async (
+  user: AuthUserEntity,
+  titleUid: string,
+): Promise<void> => {
+  const roles = await resolveTitleRoles(user, titleUid);
+  if (roles.size === 0) {
     throw new HttpError(403, "Role denied for title", ErrorCode.ROLE_DENIED);
   }
 };

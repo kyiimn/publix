@@ -11,6 +11,11 @@ export type SaveBookChangedDocsResult = {
   failedIds: string[];
 };
 
+export type LoadBookDocsMapOptions = {
+  /** true(기본)면 활성 문서는 편집기 라이브 데이터(getActiveDocumentData)를 우선 사용. false면 저장본만 로드. */
+  preferActiveLive?: boolean;
+};
+
 /**
  * Load all documents in a book, preferring the active editor's live document
  * data when available.
@@ -18,11 +23,13 @@ export type SaveBookChangedDocsResult = {
 export const loadBookDocsMap = async (
   book: BookData,
   ctx: Pick<BookContextValue, 'adapter' | 'activeDocumentId' | 'getActiveDocumentData'>,
+  options?: LoadBookDocsMapOptions,
 ): Promise<LoadedBookDocsResult> => {
   const docsById = new Map<string, DocumentData>();
   const missingIds: string[] = [];
+  const preferActiveLive = options?.preferActiveLive !== false;
   for (const entry of book.documents) {
-    if (entry.id === ctx.activeDocumentId) {
+    if (preferActiveLive && entry.id === ctx.activeDocumentId) {
       const live = ctx.getActiveDocumentData?.();
       if (live !== undefined) {
         docsById.set(entry.id, live);

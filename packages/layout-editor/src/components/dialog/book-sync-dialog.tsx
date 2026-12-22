@@ -15,22 +15,14 @@ import {
   type BookSyncDocumentReport,
   type BookSyncOptions,
 } from 'layout-element/react';
+import { isPlainEqual } from '@publix/core';
 import { useBookContext } from '../../contexts';
 import { loadBookDocsMap, saveBookChangedDocs } from '../../lib/book-io';
-
-type SyncOptionKey = keyof BookSyncOptions;
-
-const SYNC_OPTION_ITEMS: readonly { key: SyncOptionKey; label: string; defaultValue: boolean }[] = [
-  { key: 'paragraphStyles', label: '문단 스타일', defaultValue: true },
-  { key: 'characterStyles', label: '문자 스타일', defaultValue: true },
-  { key: 'colors', label: '색상', defaultValue: true },
-  { key: 'masters', label: '마스터 페이지', defaultValue: true },
-  { key: 'tocStyles', label: '목차 스타일', defaultValue: true },
-  { key: 'crossReferenceFormats', label: '상호참조 형식', defaultValue: true },
-  { key: 'lists', label: '목록', defaultValue: true },
-  { key: 'footnoteOptions', label: '각주 옵션', defaultValue: false },
-  { key: 'endnoteOptions', label: '미주 옵션', defaultValue: false },
-];
+import {
+  BOOK_SYNC_OPTION_ITEMS,
+  resolveEffectiveBookSyncOptions,
+  type BookSyncOptionKey,
+} from '../../lib/book-sync-options';
 
 export type BookSyncDialogProps = {
   open: boolean;
@@ -42,19 +34,22 @@ export const BookSyncDialog: React.FC<BookSyncDialogProps> = ({ open, onOpenChan
   const ctx = useBookContext();
   const book = ctx?.book ?? null;
   const adapter = ctx?.adapter ?? null;
-  const sourceId = book?.styleSourceDocumentId ?? book?.documents[0]?.id ?? null;
+  // 스타일 소스 해석 — synchronizeBook과 동일 규칙(목록에 없는 id는 첫 문서로 폴백).
+  const sourceId =
+    book === null
+      ? null
+      : book.styleSourceDocumentId !== undefined &&
+          book.documents.some((doc) => doc.id === book.styleSourceDocumentId)
+        ? book.styleSourceDocumentId
+        : (book.documents[0]?.id ?? null);
   const targets = React.useMemo<readonly BookDocumentEntry[]>(
     () => (book?.documents ?? []).filter((doc) => doc.id !== sourceId),
     [book, sourceId],
   );
 
-  const [options, setOptions] = React.useState<BookSyncOptions>(() => {
-    const initial: BookSyncOptions = {};
-    for (const item of SYNC_OPTION_ITEMS) {
-      initial[item.key] = item.defaultValue;
-    }
-    return initial;
-  });
+  const [options, setOptions] = React.useState<BookSyncOptions>(() =>
+    resolveEffectiveBookSyncOptions(book?.syncOptions),
+  );
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
   const [reports, setReports] = React.useState<BookSyncDocumentReport[]>([]);
   const [error, setError] = React.useState<string | null>(null);
@@ -68,12 +63,10 @@ export const BookSyncDialog: React.FC<BookSyncDialogProps> = ({ open, onOpenChan
     setSelectedIds(targets.map((doc) => doc.id));
     setReports([]);
     setError(null);
-    const defaults: BookSyncOptions = {};
-    for (const item of SYNC_OPTION_ITEMS) defaults[item.key] = item.defaultValue;
-    setOptions(defaults);
-  }, [open, targets]);
+    setOptions(resolveEffectiveBookSyncOptions(book?.syncOptions));
+  }, [open, targets, book?.syncOptions]);
 
-  const toggleOption = (key: SyncOptionKey, value: boolean): void => {
+  const toggleOption = (key: BookSyncOptionKey, value: boolean): void => {
     setOptions((prev) => ({ ...prev, [key]: value }));
   };
 
@@ -88,12 +81,16 @@ export const BookSyncDialog: React.FC<BookSyncDialogProps> = ({ open, onOpenChan
     setError(null);
     setBusy(true);
     try {
+      const effectiveOptions = resolveEffectiveBookSyncOptions(options);
+      if (!isPlainEqual(book.syncOptions ?? {}, effectiveOptions)) {
+        await ctx.saveBook({ ...book, syncOptions: effectiveOptions });
+      }
       const { docsById, missingIds } = await loadBookDocsMap(book, ctx);
       if (!docsById.has(sourceId)) {
         setError('스타일 소스 문서를 불러올 수 없습니다.');
         return;
       }
-      const result = synchronizeBook(book, docsById, options, selectedIds);
+      const result = synchronizeBook(book, docsById, effectiveOptions, selectedIds);
       const { failedIds } = await saveBookChangedDocs(result.changedDocumentIds, result.documents, ctx);
       ctx.notifyChanged();
       setReports(result.reports);
@@ -146,7 +143,7 @@ export const BookSyncDialog: React.FC<BookSyncDialogProps> = ({ open, onOpenChan
           </p>
 
           <div className="grid grid-cols-2 gap-1">
-            {SYNC_OPTION_ITEMS.map((item) => (
+            {BOOK_SYNC_OPTION_ITEMS.map((item) => (
               <div key={item.key} className="flex items-center gap-2">
                 <Checkbox
                   id={`book-sync-opt-${item.key}`}

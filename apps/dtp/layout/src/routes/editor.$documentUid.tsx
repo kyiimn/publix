@@ -35,7 +35,7 @@ import {
   buildEditorPanels,
 } from '@/components/panels/panel-registrations';
 import { releaseAssetImageCache } from '@/lib/asset-image-loader';
-import { createApiBookAdapter } from '@/lib/book';
+import { createApiBookAdapter, loadSourceDocumentTemplateData } from '@/lib/book';
 import { resolvePlaceGunItem } from '@/lib/place-gun-resolver';
 import {
   buildDocumentLockPath,
@@ -67,12 +67,60 @@ const EditorPage = (): React.ReactElement => {
   const [titleName, setTitleName] = React.useState<string>('');
   const [templateOpen, setTemplateOpen] = React.useState(false);
   const [templateData, setTemplateData] = React.useState<Record<string, unknown> | null>(null);
+  const [templateInitialName, setTemplateInitialName] = React.useState('');
+  const [preferredTemplateUid, setPreferredTemplateUid] = React.useState<string | null>(null);
+  const newDocumentTemplatesRef = React.useRef(new Map<string, string>());
+  const documentUidRef = React.useRef(documentUid);
+  documentUidRef.current = documentUid;
+  const documentTitleRef = React.useRef(documentTitle);
+  documentTitleRef.current = documentTitle;
   const [lockState, setLockState] = React.useState<DocumentLockState>({
     status: 'idle',
     lockExpiresAt: null,
   });
 
-  const { pickDocumentsToAdd, pickerElement } = useDocumentPicker(edition?.uid ?? '');
+  const registerNewDocument = React.useCallback(
+    (entry: { id: string; title: string; templateUid: string }): void => {
+      newDocumentTemplatesRef.current.set(entry.id, entry.templateUid);
+    },
+    [],
+  );
+
+  const handleSaveDocumentAsTemplate = React.useCallback(
+    async (sourceDocumentId: string): Promise<void> => {
+      if (sourceDocumentId === documentUidRef.current) {
+        const data = editorRef.current?.getPageData();
+        if (data === null || data === undefined) {
+          toast.add({ type: 'error', description: '문서 데이터를 불러올 수 없습니다.' });
+          return;
+        }
+        setTemplateData(data as unknown as Record<string, unknown>);
+        setTemplateInitialName(documentTitleRef.current);
+        setTemplateOpen(true);
+        return;
+      }
+      try {
+        const source = await loadSourceDocumentTemplateData(sourceDocumentId);
+        if (source === null) {
+          setError('문서 내용을 불러올 수 없습니다.');
+          return;
+        }
+        setTemplateData(source.data);
+        setTemplateInitialName(source.title);
+        setTemplateOpen(true);
+      } catch (err) {
+        setError(getErrorMessage(err, '문서 내용을 불러올 수 없습니다.'));
+      }
+    },
+    [],
+  );
+
+  const { pickDocumentsToAdd, pickerElement } = useDocumentPicker({
+    editionUid: edition?.uid ?? '',
+    titleUid: edition?.titleUid ?? '',
+    preferredTemplateUid,
+    registerNewDocument,
+  });
 
   React.useEffect(() => {
     mountedRef.current = true;
@@ -169,6 +217,9 @@ const EditorPage = (): React.ReactElement => {
                 await navigate({ to: '/editor/$documentUid', params: { documentUid: id } });
               },
               pickDocumentsToAdd,
+              saveDocumentAsTemplate: handleSaveDocumentAsTemplate,
+              resolveNewDocumentTemplateUid: (entry) =>
+                newDocumentTemplatesRef.current.get(entry.id),
             });
             if (!cancelled() && adapter.book?.documents.some((doc) => doc.id === documentUid)) {
               setBookAdapter(adapter);
@@ -187,7 +238,7 @@ const EditorPage = (): React.ReactElement => {
         if (!cancelled()) setLoading(false);
       }
     },
-    [documentUid, navigate, pickDocumentsToAdd],
+    [documentUid, navigate, pickDocumentsToAdd, handleSaveDocumentAsTemplate],
   );
 
   React.useEffect(() => {
@@ -201,6 +252,7 @@ const EditorPage = (): React.ReactElement => {
     setEdition(null);
     setDocumentTitle('');
     setTitleName('');
+    setPreferredTemplateUid(null);
     setLayoutResourceTitleUid(null);
     void loadDocument(() => cancelled);
     return () => {
@@ -254,6 +306,7 @@ const EditorPage = (): React.ReactElement => {
   const handleOpenSaveTemplate = (): void => {
     const data = editorRef.current?.getPageData();
     setTemplateData(data === null || data === undefined ? null : (data as unknown as Record<string, unknown>));
+    setTemplateInitialName(documentTitle);
     setTemplateOpen(true);
   };
 
@@ -362,6 +415,22 @@ const EditorPage = (): React.ReactElement => {
                   onOpenChange={setTemplateOpen}
                   data={templateData}
                   titleUid={edition?.titleUid ?? ''}
+                  defaultScope="title"
+                  initialName={templateInitialName}
+                  onCreated={(created) => setPreferredTemplateUid(created.uid)}
+                  createdActions={(created) => (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        void navigate({
+                          href: `/template-editor/${encodeURIComponent(created.uid)}`,
+                        })
+                      }
+                    >
+                      작성 화면에서 열기
+                    </Button>
+                  )}
                 />
               </div>
             </AppShell>

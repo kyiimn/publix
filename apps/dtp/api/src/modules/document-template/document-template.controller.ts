@@ -48,6 +48,20 @@ export class DocumentTemplateController {
     }
   };
 
+  getContent = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const user = requireUser(req);
+      const params = parseOrNext(uidParamSchema.safeParse(req.params), next);
+      if (params === null) return;
+      res.status(200).json({
+        ok: true,
+        data: await this._service.getContent(user.companyUid, user, params.uid),
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const user = requireUser(req);

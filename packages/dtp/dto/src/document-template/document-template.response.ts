@@ -18,3 +18,7 @@ export type DocumentTemplateListResponse = {
   page?: number;
   limit?: number;
 };
+
+export type DocumentTemplateContentResponse = {
+  data: Record<string, unknown>;
+};

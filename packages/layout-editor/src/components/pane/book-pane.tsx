@@ -8,10 +8,13 @@ import {
   DropdownMenuTrigger,
 } from '@publix/ui';
 import {
+  detectBookSyncDrift,
   processBookDocuments,
   resolveBookNumbering,
+  synchronizeBook,
   type BookData,
   type BookDocumentEntry,
+  type BookSyncDriftResult,
 } from 'layout-element/react';
 import { useBookContext, type BookHostAdapter } from '../../contexts';
 import { useBookDocumentPageCounts } from '../../hooks/use-book-document-page-counts';
@@ -28,6 +31,12 @@ import {
 } from '../../lib/book-ops';
 import { loadBookDocsMap, saveBookChangedDocs } from '../../lib/book-io';
 import {
+  formatBookSyncDriftItems,
+  resolveEffectiveBookSyncOptions,
+  summarizeBookSyncDrift,
+  type BookSyncDriftLine,
+} from '../../lib/book-sync-options';
+import {
   refreshBookNumbering,
   type RefreshBookNumberingScope,
 } from '../../lib/refresh-book-numbering';
@@ -39,6 +48,7 @@ import {
 import {
   BookDocumentNumberingDialog,
   BookNumberingDialog,
+  BookSyncDriftConfirmDialog,
   BookSyncDialog,
 } from '../dialog';
 import type { PanelSlotProps } from '../panel/panel-registry';
@@ -150,6 +160,21 @@ const useOutputJobPolling = (
   }, [jobUid, adapter]);
 };
 
+type OutputKind = 'export' | 'print' | 'package';
+
+const OUTPUT_ERROR_MESSAGES: Readonly<Record<OutputKind, string>> = {
+  export: 'PDF 내보내기에 실패했습니다.',
+  print: '인쇄에 실패했습니다.',
+  package: '패키지 내보내기에 실패했습니다.',
+};
+
+type PendingOutput = {
+  kind: OutputKind;
+  documentUids: string[] | undefined;
+  lines: readonly BookSyncDriftLine[];
+  canSync: boolean;
+};
+
 export type BookPaneProps = PanelSlotProps;
 
 /**
@@ -175,6 +200,31 @@ export const BookPane: React.FC<BookPaneProps> = () => {
   );
   const [draggedDocumentId, setDraggedDocumentId] = React.useState<string | null>(null);
   const [dragOverDocumentId, setDragOverDocumentId] = React.useState<string | null>(null);
+  const [syncDrift, setSyncDrift] = React.useState<BookSyncDriftResult | null>(null);
+  const [pendingOutput, setPendingOutput] = React.useState<PendingOutput | null>(null);
+  const syncDriftSeqRef = React.useRef(0);
+
+  const refreshSyncDrift = React.useCallback(async (): Promise<void> => {
+    const seq = ++syncDriftSeqRef.current;
+    if (book === null || ctx === null) {
+      setSyncDrift(null);
+      return;
+    }
+    try {
+      const { docsById } = await loadBookDocsMap(book, ctx, { preferActiveLive: false });
+      if (seq !== syncDriftSeqRef.current) return;
+      setSyncDrift(
+        detectBookSyncDrift(book, docsById, resolveEffectiveBookSyncOptions(book.syncOptions)),
+      );
+    } catch {
+      if (seq !== syncDriftSeqRef.current) return;
+      setSyncDrift(null);
+    }
+  }, [book, ctx]);
+
+  React.useEffect(() => {
+    void refreshSyncDrift();
+  }, [refreshSyncDrift]);
 
   const toggleDocumentSelection = (documentId: string, selected: boolean): void => {
     setSelectedDocumentIds((prev) => {
@@ -262,6 +312,21 @@ export const BookPane: React.FC<BookPaneProps> = () => {
   const firstMissingIndex = book.documents.findIndex(
     (entry) => missingDocumentIds?.has(entry.id) === true,
   );
+  const titleById = new Map(book.documents.map((entry) => [entry.id, entry.title]));
+  const syncSummary =
+    syncDrift !== null ? summarizeBookSyncDrift(syncDrift, titleById) : null;
+  const driftLineByDocumentId = new Map(
+    (syncSummary?.lines ?? []).map((line) => [line.documentId, line]),
+  );
+  // 스타일 소스 해석 — synchronizeBook과 동일 규칙(목록에 없는 id는 첫 문서로 폴백).
+  const styleSourceId =
+    book.styleSourceDocumentId !== undefined &&
+    book.documents.some((entry) => entry.id === book.styleSourceDocumentId)
+      ? book.styleSourceDocumentId
+      : (book.documents[0]?.id ?? null);
+  const selectedUidsInBookOrder = book.documents
+    .filter((entry) => selectedDocumentIds.has(entry.id))
+    .map((entry) => entry.id);
 
   const runAction = async (action: () => Promise<void>, fallbackMessage: string): Promise<void> => {
     if (busy) return;
@@ -394,6 +459,7 @@ export const BookPane: React.FC<BookPaneProps> = () => {
       if (missingIds.length > 0) warnings.push(`누락 문서 ${missingIds.length}건 제외`);
       if (failedIds.length > 0) warnings.push(`저장 실패 ${failedIds.length}건`);
       if (warnings.length > 0) setErrorMessage(warnings.join(' · '));
+      await refreshSyncDrift();
     }, '북 전체 갱신에 실패했습니다.');
   };
 
@@ -452,12 +518,16 @@ export const BookPane: React.FC<BookPaneProps> = () => {
         printSpec ?? undefined,
       );
       setPreflightReport(report);
+      await refreshSyncDrift();
     }, '프리플라이트 실행에 실패했습니다.');
   };
 
-  const handleExportPdf = async (documentUids?: string[]): Promise<void> => {
-    if (adapter.exportBookPdf === undefined) return;
-    await runAction(async () => {
+  const performOutput = async (
+    kind: OutputKind,
+    documentUids?: string[],
+  ): Promise<void> => {
+    if (kind === 'export') {
+      if (adapter.exportBookPdf === undefined) return;
       const result =
         documentUids !== undefined
           ? await adapter.exportBookPdf?.(book, documentUids)
@@ -470,42 +540,78 @@ export const BookPane: React.FC<BookPaneProps> = () => {
       } else {
         setStatusMessage('PDF 출력 작업을 등록했습니다');
       }
-    }, 'PDF 내보내기에 실패했습니다.');
-  };
-
-  const selectedUidsInBookOrder = book.documents
-    .filter((entry) => selectedDocumentIds.has(entry.id))
-    .map((entry) => entry.id);
-
-  const handlePrint = async (): Promise<void> => {
-    if (adapter.printBook === undefined) return;
-    await runAction(async () => {
-      if (selectedUidsInBookOrder.length > 0) {
-        await adapter.printBook?.(book, selectedUidsInBookOrder);
+      return;
+    }
+    if (kind === 'print') {
+      if (adapter.printBook === undefined) return;
+      const targetUids = documentUids ?? selectedUidsInBookOrder;
+      if (targetUids.length > 0) {
+        await adapter.printBook?.(book, targetUids);
       } else {
         await adapter.printBook?.(book);
       }
       setStatusMessage('인쇄 대화상자를 열었습니다');
-    }, '인쇄에 실패했습니다.');
+      return;
+    }
+    if (adapter.packageBook === undefined) return;
+    setPackageDownloadUrl(null);
+    const targetUids = documentUids ?? selectedUidsInBookOrder;
+    const result =
+      targetUids.length > 0
+        ? await adapter.packageBook?.(book, targetUids)
+        : await adapter.packageBook?.(book);
+    if (result !== undefined && result.jobUid !== undefined) {
+      setStatusMessage(`패키지 작업 등록됨 (${result.jobUid})`);
+      if (adapter.getOutputJob !== undefined) {
+        setPackageJobUid(result.jobUid);
+      } else if (adapter.getOutputDownloadUrl !== undefined) {
+        setPackageDownloadUrl(adapter.getOutputDownloadUrl(result.jobUid));
+      }
+    }
   };
 
-  const handlePackage = async (): Promise<void> => {
-    if (adapter.packageBook === undefined) return;
-    await runAction(async () => {
-      setPackageDownloadUrl(null);
-      const result =
-        selectedUidsInBookOrder.length > 0
-          ? await adapter.packageBook?.(book, selectedUidsInBookOrder)
-          : await adapter.packageBook?.(book);
-      if (result !== undefined && result.jobUid !== undefined) {
-        setStatusMessage(`패키지 작업 등록됨 (${result.jobUid})`);
-        if (adapter.getOutputJob !== undefined) {
-          setPackageJobUid(result.jobUid);
-        } else if (adapter.getOutputDownloadUrl !== undefined) {
-          setPackageDownloadUrl(adapter.getOutputDownloadUrl(result.jobUid));
-        }
+  const executeOutput = async (
+    kind: OutputKind,
+    documentUids?: string[],
+  ): Promise<void> => {
+    await runAction(() => performOutput(kind, documentUids), OUTPUT_ERROR_MESSAGES[kind]);
+  };
+
+  const requestOutput = async (
+    kind: OutputKind,
+    documentUids?: string[],
+  ): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    setErrorMessage(null);
+    try {
+      const { docsById } = await loadBookDocsMap(book, ctx, { preferActiveLive: false });
+      const drift = detectBookSyncDrift(
+        book,
+        docsById,
+        resolveEffectiveBookSyncOptions(book.syncOptions),
+      );
+      const allLines = summarizeBookSyncDrift(drift, titleById).lines;
+      const lines =
+        documentUids === undefined
+          ? allLines
+          : allLines.filter((line) => documentUids.includes(line.documentId));
+      setSyncDrift(drift);
+      if (lines.length === 0) {
+        await performOutput(kind, documentUids);
+        return;
       }
-    }, '패키지 내보내기에 실패했습니다.');
+      setPendingOutput({
+        kind,
+        documentUids,
+        lines,
+        canSync: adapter.canEditDocuments !== false,
+      });
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : OUTPUT_ERROR_MESSAGES[kind]);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const visibleIssues = preflightReport?.issues.slice(0, MAX_VISIBLE_PREFLIGHT_ISSUES) ?? [];
@@ -513,6 +619,42 @@ export const BookPane: React.FC<BookPaneProps> = () => {
     preflightReport !== null
       ? Math.max(0, preflightReport.issues.length - MAX_VISIBLE_PREFLIGHT_ISSUES)
       : 0;
+
+  const handleProceedPendingOutput = (): void => {
+    if (pendingOutput === null) return;
+    const { kind, documentUids } = pendingOutput;
+    setPendingOutput(null);
+    void executeOutput(kind, documentUids);
+  };
+
+  const handleSyncAndProceedPendingOutput = (): void => {
+    if (pendingOutput === null) return;
+    const pending = pendingOutput;
+    void runAction(async () => {
+      const { docsById } = await loadBookDocsMap(book, ctx, { preferActiveLive: false });
+      const targetIds = pending.lines.map((line) => line.documentId);
+      const result = synchronizeBook(
+        book,
+        docsById,
+        resolveEffectiveBookSyncOptions(book.syncOptions),
+        targetIds,
+      );
+      const { failedIds } = await saveBookChangedDocs(
+        result.changedDocumentIds,
+        result.documents,
+        ctx,
+      );
+      if (failedIds.length > 0) {
+        throw new Error(
+          `동기화 저장에 실패한 문서가 있습니다: ${failedIds.join(', ')}`,
+        );
+      }
+      ctx.notifyChanged();
+      await refreshSyncDrift();
+      setPendingOutput(null);
+      await performOutput(pending.kind, pending.documentUids);
+    }, '동기화 후 출력에 실패했습니다.');
+  };
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-2 overflow-auto p-2 text-xs">
@@ -558,7 +700,7 @@ export const BookPane: React.FC<BookPaneProps> = () => {
           size="sm"
           variant="outline"
           disabled={busy || adapter.exportBookPdf === undefined}
-          onClick={() => void handleExportPdf()}
+          onClick={() => void requestOutput('export')}
         >
           PDF 내보내기
         </Button>
@@ -571,7 +713,7 @@ export const BookPane: React.FC<BookPaneProps> = () => {
             adapter.exportBookPdf === undefined ||
             selectedUidsInBookOrder.length === 0
           }
-          onClick={() => void handleExportPdf(selectedUidsInBookOrder)}
+          onClick={() => void requestOutput('export', selectedUidsInBookOrder)}
         >
           선택 문서 PDF 내보내기
         </Button>
@@ -580,7 +722,12 @@ export const BookPane: React.FC<BookPaneProps> = () => {
           size="sm"
           variant="outline"
           disabled={busy || adapter.printBook === undefined}
-          onClick={() => void handlePrint()}
+          onClick={() =>
+            void requestOutput(
+              'print',
+              selectedUidsInBookOrder.length > 0 ? selectedUidsInBookOrder : undefined,
+            )
+          }
         >
           인쇄
         </Button>
@@ -589,11 +736,46 @@ export const BookPane: React.FC<BookPaneProps> = () => {
           size="sm"
           variant="outline"
           disabled={busy || adapter.packageBook === undefined}
-          onClick={() => void handlePackage()}
+          onClick={() =>
+            void requestOutput(
+              'package',
+              selectedUidsInBookOrder.length > 0 ? selectedUidsInBookOrder : undefined,
+            )
+          }
         >
           패키지 내보내기
         </Button>
+        {adapter.saveDocumentAsTemplate !== undefined && styleSourceId !== null && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            title="스타일 소스 문서를 문서 템플릿으로 저장"
+            aria-label="스타일 소스 문서를 문서 템플릿으로 저장"
+            onClick={() =>
+              void runAction(
+                () => Promise.resolve(adapter.saveDocumentAsTemplate?.(styleSourceId)),
+                '템플릿으로 저장하지 못했습니다.',
+              )
+            }
+          >
+            템플릿으로 저장
+          </Button>
+        )}
       </div>
+
+      {syncSummary !== null && syncSummary.driftedCount > 0 && (
+        <span
+          data-book-sync-drift
+          className="self-start rounded bg-amber-100 px-1 text-amber-800"
+          title={syncSummary.lines
+            .map((line) => `${line.documentTitle}: ${formatBookSyncDriftItems(line.items)}`)
+            .join('\n')}
+        >
+          동기화 필요 {syncSummary.driftedCount}문서
+        </span>
+      )}
 
       {packageDownloadUrl !== null && (
         <a href={packageDownloadUrl} download className="text-[11px] underline">
@@ -683,6 +865,21 @@ export const BookPane: React.FC<BookPaneProps> = () => {
                 >
                   {entry.title}
                 </button>
+                {syncDrift?.driftedDocumentIds.includes(entry.id) === true && (
+                  <span
+                    data-book-doc-sync-drift
+                    className="rounded bg-amber-100 px-1 text-amber-800"
+                    title={
+                      driftLineByDocumentId.get(entry.id) !== undefined
+                        ? formatBookSyncDriftItems(
+                            driftLineByDocumentId.get(entry.id)?.items ?? [],
+                          )
+                        : '스타일 소스와 동기화되지 않았습니다'
+                    }
+                  >
+                    동기화
+                  </span>
+                )}
                 {/* InDesign 원형(§3.5): 닫힘 문서는 배지 없음(무아이콘). */}
                 {status !== 'closed' && (
                   <span
@@ -781,7 +978,24 @@ export const BookPane: React.FC<BookPaneProps> = () => {
       )}
 
       <BookNumberingDialog open={numberingOpen} onOpenChange={setNumberingOpen} />
-      <BookSyncDialog open={syncOpen} onOpenChange={setSyncOpen} />
+      <BookSyncDialog
+        open={syncOpen}
+        onOpenChange={(open) => {
+          setSyncOpen(open);
+          if (!open) void refreshSyncDrift();
+        }}
+      />
+      <BookSyncDriftConfirmDialog
+        open={pendingOutput !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingOutput(null);
+        }}
+        busy={busy}
+        lines={pendingOutput?.lines ?? []}
+        canSync={pendingOutput?.canSync ?? false}
+        onSyncAndProceed={handleSyncAndProceedPendingOutput}
+        onProceed={handleProceedPendingOutput}
+      />
       <BookDocumentNumberingDialog
         open={docNumberingId !== null}
         documentId={docNumberingId ?? ''}

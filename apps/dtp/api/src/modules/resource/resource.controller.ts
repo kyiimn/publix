@@ -6,7 +6,7 @@ import {
   uidParamSchema,
 } from "@publix/dtp-dto";
 import { requireUser } from "@/lib/request-guards";
-import { assertTitleRole } from "@/lib/edition-guard";
+import { assertTitleAnyRole } from "@/lib/edition-guard";
 import { OutputPresetService } from "@/modules/admin/resource/output-preset/output-preset.service";
 
 export class ResourceController {
@@ -40,7 +40,7 @@ export class ResourceController {
       const user = requireUser(req);
       const query = resourceQuerySchema.parse(req.query);
       if (query.titleUid !== undefined) {
-        await assertTitleRole(user, query.titleUid, "VIEWER");
+        await assertTitleAnyRole(user, query.titleUid);
       }
       const bundle = await this._service.getBundle(user.companyUid, query.titleUid);
       res.status(200).json({ ok: true, data: bundle });

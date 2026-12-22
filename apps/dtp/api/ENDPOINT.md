@@ -91,9 +91,9 @@ Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-a
 
 | Method / Path | Permission | Success | Main errors |
 |---|---|---|---|
-| `GET /resources?titleUid=` | title `VIEWER`+ when `titleUid` present, member otherwise | `200 ResourceBundleResponse` | `403 ROLE_DENIED`, `404` |
+| `GET /resources?titleUid=` | title role 1개 이상 when `titleUid` present, member otherwise | `200 ResourceBundleResponse` | `403 ROLE_DENIED`, `404` |
 | `GET /resources/output-presets` | company member | `200 { items, total, page?, limit? }` | `401`, `403` |
-| `GET /resources/fonts/:uid/file` | company member (title `VIEWER`+ for title-scoped font) | `200` font binary stream (`font/ttf` or `font/otf`) | `403 ROLE_DENIED`, `404 NOT_FOUND` |
+| `GET /resources/fonts/:uid/file` | company member (title role 1개 이상 for title-scoped font) | `200` font binary stream (`font/ttf` or `font/otf`) | `403 ROLE_DENIED`, `404 NOT_FOUND` |
 
 ### Titles
 
@@ -113,7 +113,7 @@ Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-a
 
 | Method / Path | Permission / state | Success | Main errors |
 |---|---|---|---|
-| `GET /editions?titleUid=` | title `VIEWER` (or assigned scope) | `200` | `403`, `404` |
+| `GET /editions?titleUid=` | title role 1개 이상 (or assigned scope) | `200` | `403`, `404` |
 | `POST /editions/initialize` | `PLANNER` (title or company) | `201 InitializeEditionResponse` | `403`, `404`, `409`, `422` |
 | `POST /editions` | title `PLANNER` | `201 EditionResponse` (status DRAFT, forkReason NEW) | `403 ROLE_DENIED`, `422 VALIDATION_ERROR` (BOOK/MAGAZINE fields) |
 | `GET /editions/:uid` | `VIEW` | `200 EditionResponse` | `404`, `403` |
@@ -149,8 +149,10 @@ Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-a
 | Method / Path | Permission / state | Success | Main errors |
 |---|---|---|---|
 | `POST /document-templates` | `PLANNER` (title or company) | `201 DocumentTemplateResponse` | `403`, `404`, `422` |
-| `GET /document-templates?titleUid=` | member (`titleUid` → title `VIEWER`) | `200` list | `403` |
-| `GET /document-templates/:uid` | member (title-scoped → title `VIEWER`) | `200 DocumentTemplateResponse` | `404`, `403` |
+| `GET /document-templates?titleUid=` | member (`titleUid` → title role 1개 이상) | `200` list | `403` |
+| `GET /document-templates?scope=all[&page&limit&search]` | 인증 + 회사 스코프. 공용 + 사용자 역할 보유 타이틀(admin 전사) | `200 DocumentTemplateListResponse` | `422 VALIDATION_ERROR`(스키마 위반·`scope='all'`+`titleUid` 동시) |
+| `GET /document-templates/:uid` | member (title-scoped → title role 1개 이상) | `200 DocumentTemplateResponse` | `404`, `403` |
+| `GET /document-templates/:uid/content` | 공용=회사 멤버, 타이틀 전용=타이틀 역할 1개 이상. `isUse` 무관 | `200 { data: Record<string, unknown> }` | `404 NOT_FOUND`, `403 ROLE_DENIED`, `500 INTERNAL_ERROR` |
 | `PATCH /document-templates/:uid` | `PLANNER` | `200 DocumentTemplateResponse` | `404`, `403`, `422` |
 | `DELETE /document-templates/:uid` | `PLANNER` | `204` | `404`, `403`, `409 TEMPLATE_IN_USE` |
 | `PUT /document-templates/:uid/content { data }` | `PLANNER` | `200 DocumentTemplateResponse` | `404`, `403` |
@@ -160,8 +162,8 @@ Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-a
 | Method / Path | Permission / state | Success | Main errors |
 |---|---|---|---|
 | `POST /edition-compositions` | `PLANNER` (title or company) | `201 EditionCompositionResponse` | `403`, `404`, `422` |
-| `GET /edition-compositions?titleUid=` | member (`titleUid` → title `VIEWER`) | `200` list | `403` |
-| `GET /edition-compositions/:uid` | member (title-scoped → title `VIEWER`) | `200 EditionCompositionResponse` | `404`, `403` |
+| `GET /edition-compositions?titleUid=` | member (`titleUid` → title role 1개 이상) | `200` list | `403` |
+| `GET /edition-compositions/:uid` | member (title-scoped → title role 1개 이상) | `200 EditionCompositionResponse` | `404`, `403` |
 | `PATCH /edition-compositions/:uid` | `PLANNER` | `200 EditionCompositionResponse` | `404`, `403`, `422` |
 | `DELETE /edition-compositions/:uid` | `PLANNER` | `204` | `404`, `403` |
 | `PUT /edition-compositions/:uid/items { items }` | `PLANNER` | `200 EditionCompositionResponse` | `404`, `403`, `422` |
@@ -171,25 +173,25 @@ Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-a
 | Method / Path | Permission | Success | Main errors |
 |---|---|---|---|
 | `POST /assets` (multipart: `file`, `name`, `titleUid?`, `tags`) | title `EDITOR` / ADMIN(company) | `201 AssetResponse` | `422 STORAGE_QUOTA_EXCEEDED`, `400`, `403` |
-| `GET /assets?titleUid=&scope=` | title `VIEWER` / member | `200` (`scope=TITLE`: title assets + company assets; `scope=COMPANY` or unscoped: company assets only) | `403`, `422` |
-| `GET /assets/:uid` · `GET /assets/:uid/versions` | `VIEWER` | `200` (versions include `bytes` bigint) | `404`, `403` |
+| `GET /assets?titleUid=&scope=` | title role 1개 이상 / member | `200` (`scope=TITLE`: title assets + company assets; `scope=COMPANY` or unscoped: company assets only) | `403`, `422` |
+| `GET /assets/:uid` · `GET /assets/:uid/versions` | title role 1개 이상 | `200` (versions include `bytes` bigint) | `404`, `403` |
 | `POST /assets/:uid/versions` (multipart: `file`) | title `EDITOR` / ADMIN | `201 AssetVersionResponse` (`bytes` bigint) | `404`, `422 STORAGE_QUOTA_EXCEEDED` |
-| `GET /assets/:uid/versions/:no/proxy` | `VIEWER` | `200` PNG stream | `404` |
+| `GET /assets/:uid/versions/:no/proxy` | title role 1개 이상 | `200` PNG stream | `404` |
 | `GET /assets/:uid/versions/:no/original` | `EDITOR` / ADMIN | `200` original stream | `403`, `404` |
-| `GET /assets/:uid/placements` | `VIEWER` | `200` (`isOutdated` included) | `404` |
+| `GET /assets/:uid/placements` | title role 1개 이상 | `200` (`isOutdated` included) | `404` |
 | `DELETE /assets/:uid` | title `EDITOR` / ADMIN | `204` | `409 ASSET_IN_USE` |
 
 ### Articles
 
 | Method / Path | Permission | Success | Main errors |
 |---|---|---|---|
-| `GET /articles?titleUid=&page=&limit=` | title `VIEWER` | `200` | `403` |
+| `GET /articles?titleUid=&page=&limit=` | title role 1개 이상 | `200` | `403` |
 | `POST /articles` | title `EDITOR` | `201 ArticleResponse` | `403` |
-| `GET /articles/:uid` | title `VIEWER` | `200 ArticleResponse` | `404` |
+| `GET /articles/:uid` | title role 1개 이상 | `200 ArticleResponse` | `404` |
 | `PATCH /articles/:uid` | title `EDITOR` (increments version) | `200 ArticleResponse` | `404` |
 | `DELETE /articles/:uid` | title `EDITOR` | `204` | `404` |
 | `POST /articles/:uid/place { editionUid, documentUid, storyId }` | title `EDITOR` | `200 { body, placedVersionNo }` | `404`, `422 VALIDATION_ERROR` |
-| `GET /articles/:uid/placements` | title `VIEWER` | `200` (`isOutdated` included) | `404` |
+| `GET /articles/:uid/placements` | title role 1개 이상 | `200` (`isOutdated` included) | `404` |
 | `DELETE /article-placements/:uid` | edition `EDIT` | `204` | `404` |
 
 ### Books (Phase D)

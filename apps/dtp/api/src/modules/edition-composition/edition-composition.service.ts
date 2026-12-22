@@ -7,6 +7,7 @@ import { createLogger, ErrorCode, HttpError } from "@publix/core";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import {
   assertCompanyPlanner,
+  assertTitleAnyRole,
   assertTitleRole,
 } from "@/lib/edition-guard";
 import {
@@ -87,7 +88,7 @@ export class EditionCompositionService {
     titleUid: string | null,
   ): Promise<void> => {
     if (titleUid !== null) {
-      await assertTitleRole(user, titleUid, "VIEWER");
+      await assertTitleAnyRole(user, titleUid);
     }
   };
 
@@ -174,7 +175,7 @@ export class EditionCompositionService {
     const { page, limit, titleUid, search } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
     if (titleUid !== undefined) {
-      await assertTitleRole(user, titleUid, "VIEWER");
+      await assertTitleAnyRole(user, titleUid);
     }
     const where = {
       companyUid,

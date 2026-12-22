@@ -121,6 +121,35 @@ describe('BookDocumentNumberingDialog', () => {
   });
 });
 
+const makeSyncDocs = (): {
+  sourceDoc: DocumentData;
+  targetDoc: DocumentData;
+  loadDocument: ReturnType<typeof vi.fn>;
+} => {
+  const sourceDoc: DocumentData = {
+    id: 'd1',
+    width: 100,
+    height: 100,
+    columns: 1,
+    gap: 0,
+    paragraphStyle: {},
+    textStyle: {},
+    styles: [{ name: '본문', textStyle: { fontSize: 4 }, paragraphStyle: {} }],
+  };
+  const targetDoc: DocumentData = {
+    id: 'd2',
+    width: 100,
+    height: 100,
+    columns: 1,
+    gap: 0,
+    paragraphStyle: {},
+    textStyle: {},
+    styles: [{ name: '본문', textStyle: { fontSize: 3 }, paragraphStyle: {} }],
+  };
+  const loadDocument = vi.fn(async (id: string) => (id === 'd1' ? sourceDoc : targetDoc));
+  return { sourceDoc, targetDoc, loadDocument };
+};
+
 describe('BookSyncDialog', () => {
   it('runs synchronizeBook and saves changed documents while showing the report', async () => {
     const book = makeBook();
@@ -163,5 +192,141 @@ describe('BookSyncDialog', () => {
     });
     expect(loadDocument).toHaveBeenCalledWith('d1');
     expect(loadDocument).toHaveBeenCalledWith('d2');
+  });
+
+  it('persists effective syncOptions to Book.syncOptions before synchronizing', async () => {
+    const book = makeBook();
+    const { loadDocument } = makeSyncDocs();
+    const adapter = makeAdapter(book, loadDocument);
+    render(
+      <BookProvider adapter={adapter}>
+        <BookSyncDialog open onOpenChange={vi.fn()} />
+      </BookProvider>,
+    );
+    fireEvent.click(screen.getByRole('checkbox', { name: '색상' }));
+    fireEvent.click(screen.getByRole('button', { name: '동기화 실행' }));
+    await waitFor(() => {
+      expect(adapter.saveBook).toHaveBeenCalledWith(
+        expect.objectContaining({
+          syncOptions: {
+            paragraphStyles: true,
+            characterStyles: true,
+            colors: false,
+            masters: true,
+            tocStyles: true,
+            crossReferenceFormats: true,
+            lists: true,
+            footnoteOptions: false,
+            endnoteOptions: false,
+          },
+        }),
+      );
+    });
+    await waitFor(() => {
+      expect(adapter.saveDocument).toHaveBeenCalledWith(
+        'd2',
+        expect.objectContaining({ id: 'd2' }),
+      );
+    });
+  });
+
+  it('does not call saveBook when book.syncOptions already equals current options', async () => {
+    const book: BookData = {
+      ...makeBook(),
+      syncOptions: {
+        paragraphStyles: true,
+        characterStyles: true,
+        colors: true,
+        masters: true,
+        tocStyles: true,
+        crossReferenceFormats: true,
+        lists: true,
+        footnoteOptions: false,
+        endnoteOptions: false,
+      },
+    };
+    const { loadDocument } = makeSyncDocs();
+    const adapter = makeAdapter(book, loadDocument);
+    render(
+      <BookProvider adapter={adapter}>
+        <BookSyncDialog open onOpenChange={vi.fn()} />
+      </BookProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '동기화 실행' }));
+    await waitFor(() => {
+      expect(adapter.saveDocument).toHaveBeenCalled();
+    });
+    expect(adapter.saveBook).not.toHaveBeenCalled();
+  });
+
+  it('shows an error and does not synchronize or save documents when saveBook fails', async () => {
+    const book = makeBook();
+    const { loadDocument } = makeSyncDocs();
+    const adapter = makeAdapter(book, loadDocument);
+    (adapter.saveBook as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new Error('정책 저장 실패'),
+    );
+    render(
+      <BookProvider adapter={adapter}>
+        <BookSyncDialog open onOpenChange={vi.fn()} />
+      </BookProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '동기화 실행' }));
+    await waitFor(() => {
+      expect(screen.getByText('정책 저장 실패')).toBeTruthy();
+    });
+    expect(adapter.saveDocument).not.toHaveBeenCalled();
+    expect(loadDocument).not.toHaveBeenCalled();
+  });
+
+  it('restores checked state from book.syncOptions when reopened', async () => {
+    const book: BookData = {
+      ...makeBook(),
+      syncOptions: { colors: false, footnoteOptions: true },
+    };
+    const adapter = makeAdapter(book);
+    const renderDialog = (open: boolean): React.ReactElement => (
+      <BookProvider adapter={adapter}>
+        <BookSyncDialog open={open} onOpenChange={vi.fn()} />
+      </BookProvider>
+    );
+    const { rerender } = render(renderDialog(true));
+    const colors = (): HTMLElement => screen.getByRole('checkbox', { name: '색상' });
+    const footnote = (): HTMLElement => screen.getByRole('checkbox', { name: '각주 옵션' });
+    expect(colors().getAttribute('aria-checked')).toBe('false');
+    expect(footnote().getAttribute('aria-checked')).toBe('true');
+
+    fireEvent.click(colors());
+    expect(colors().getAttribute('aria-checked')).toBe('true');
+    rerender(renderDialog(false));
+    rerender(renderDialog(true));
+    await waitFor(() => {
+      expect(colors().getAttribute('aria-checked')).toBe('false');
+      expect(footnote().getAttribute('aria-checked')).toBe('true');
+    });
+  });
+
+  it('falls back to the first document when styleSourceDocumentId is not in the book', async () => {
+    const book: BookData = {
+      ...makeBook(),
+      styleSourceDocumentId: 'removed-doc-id',
+    };
+    const { loadDocument } = makeSyncDocs();
+    const adapter = makeAdapter(book, loadDocument);
+    render(
+      <BookProvider adapter={adapter}>
+        <BookSyncDialog open onOpenChange={vi.fn()} />
+      </BookProvider>,
+    );
+
+    expect(screen.queryByRole('checkbox', { name: 'D1' })).toBeNull();
+    expect(screen.getByRole('checkbox', { name: 'D2' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '동기화 실행' }));
+    await waitFor(() => {
+      expect(screen.queryByText('스타일 소스 문서를 불러올 수 없습니다.')).toBeNull();
+      expect(adapter.saveDocument).toHaveBeenCalledTimes(1);
+    });
+    expect(vi.mocked(adapter.saveDocument).mock.calls[0]?.[0]).toBe('d2');
   });
 });

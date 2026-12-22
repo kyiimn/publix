@@ -2,7 +2,7 @@ import { resolveEffectiveResources, prisma } from "@publix/dtp-db";
 import { ErrorCode, HttpError } from "@publix/core";
 import type { ResourceBundleResponse } from "@publix/dtp-dto";
 import { storage } from "@/lib/storage";
-import { assertTitleRole } from "@/lib/edition-guard";
+import { assertTitleAnyRole } from "@/lib/edition-guard";
 import type { AuthUserEntity } from "@/modules/auth/auth.types";
 import { buildStoragePath } from "@publix/dtp-storage";
 import { formatUnit } from "@/modules/admin/resource/unit/unit.service";
@@ -41,7 +41,7 @@ export class ResourceService {
       throw new HttpError(404, "Font not found", ErrorCode.NOT_FOUND);
     }
     if (font.titleUid !== null) {
-      await assertTitleRole(user, font.titleUid, "VIEWER");
+      await assertTitleAnyRole(user, font.titleUid);
     }
     const relativePath = buildStoragePath("dtp-font", font.companyUid, font.uid, font.extension);
     const buffer = await storage.read(relativePath);

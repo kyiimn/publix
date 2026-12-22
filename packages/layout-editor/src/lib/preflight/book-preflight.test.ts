@@ -1,6 +1,34 @@
 import { describe, expect, it } from 'vitest';
-import type { BookData, DocumentData } from 'layout-element/react';
+import {
+  DEFAULT_FOOTNOTE_OPTIONS,
+  synchronizeBookDocument,
+  type BookData,
+  type DocumentData,
+  type MasterPageData,
+} from 'layout-element/react';
 import { runBookPreflight } from './book-preflight';
+
+const makeMaster = (
+  id: string,
+  prefix: string,
+  name: string,
+  width: number,
+): MasterPageData => ({
+  id,
+  prefix,
+  name,
+  pages: [
+    {
+      id: `${id}-slot`,
+      width,
+      height: 280,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: {},
+      textStyle: {},
+    },
+  ],
+});
 
 const makeDoc = (id: string, over: Partial<DocumentData> = {}): DocumentData => ({
   id,
@@ -166,7 +194,10 @@ describe('runBookPreflight', () => {
     const report = await runBookPreflight(book, async (id) => docs.get(id) ?? null);
     const drift = report.issues.find((i) => i.ruleId === 'book-style-drift-warning');
     expect(drift?.severity).toBe('info');
+    expect(drift?.title).toBe('동기화 불일치');
     expect(drift?.details?.documentId).toBe('d2');
+    expect(String(drift?.details?.categories)).toContain('paragraphStyles');
+    expect(drift?.message).toContain('D2');
 
     const same = makeDoc('d2', { styles: [{ name: '본문', textStyle: { fontSize: 4 } }] });
     const sameDocs = new Map<string, DocumentData>([
@@ -175,6 +206,132 @@ describe('runBookPreflight', () => {
     ]);
     const sameReport = await runBookPreflight(book, async (id) => sameDocs.get(id) ?? null);
     expect(sameReport.issues.some((i) => i.ruleId === 'book-style-drift-warning')).toBe(false);
+  });
+
+  it('reports color and master drift as one book-style-drift-warning per document', async () => {
+    const book = makeBook(
+      [
+        { id: 'd1', title: 'D1', sourceRef: 'd1' },
+        { id: 'd2', title: 'D2', sourceRef: 'd2' },
+      ],
+      { styleSourceDocumentId: 'd1' },
+    );
+    const source = makeDoc('d1', {
+      styles: [{ name: '본문', textStyle: { fontSize: 4 } }],
+      colors: {
+        K100: { c: 0, m: 0, y: 0, k: 255 },
+        Red: { c: 0, m: 255, y: 255, k: 0 },
+      },
+      masters: [makeMaster('src-m', 'A', '본문 마스터', 200)],
+    });
+    const drifted = makeDoc('d2', {
+      styles: [{ name: '본문', textStyle: { fontSize: 3 } }],
+      colors: {
+        K100: { c: 0, m: 0, y: 0, k: 255 },
+        Red: { c: 0, m: 0, y: 0, k: 100 },
+      },
+      masters: [makeMaster('tgt-m', 'A', '본문 마스터', 100)],
+    });
+    const docs = new Map<string, DocumentData>([
+      ['d1', source],
+      ['d2', drifted],
+    ]);
+    const report = await runBookPreflight(book, async (id) => docs.get(id) ?? null);
+    const driftIssues = report.issues.filter((i) => i.ruleId === 'book-style-drift-warning');
+    expect(driftIssues).toHaveLength(1);
+    expect(driftIssues[0]?.id).toBe('book-style-drift:d2');
+    expect(String(driftIssues[0]?.details?.categories)).toContain('paragraphStyles');
+    expect(String(driftIssues[0]?.details?.categories)).toContain('colors');
+    expect(String(driftIssues[0]?.details?.categories)).toContain('masters');
+    expect(driftIssues[0]?.details?.updated).toBe(3);
+  });
+
+  it('respects syncOptions and footnote opt-in in drift reporting', async () => {
+    const makeDriftBook = (syncOptions?: BookData['syncOptions']): BookData =>
+      makeBook(
+        [
+          { id: 'd1', title: 'D1', sourceRef: 'd1' },
+          { id: 'd2', title: 'D2', sourceRef: 'd2' },
+        ],
+        {
+          styleSourceDocumentId: 'd1',
+          ...(syncOptions !== undefined && { syncOptions }),
+        },
+      );
+    const source = makeDoc('d1', {
+      colors: { Red: { c: 0, m: 255, y: 255, k: 0 } },
+      footnoteOptions: { ...DEFAULT_FOOTNOTE_OPTIONS, startAt: 1 },
+    });
+    const target = makeDoc('d2', {
+      colors: { Red: { c: 0, m: 0, y: 0, k: 100 } },
+      footnoteOptions: { ...DEFAULT_FOOTNOTE_OPTIONS, startAt: 2 },
+    });
+    const docs = new Map<string, DocumentData>([
+      ['d1', source],
+      ['d2', target],
+    ]);
+
+    const colorsDisabled = await runBookPreflight(
+      makeDriftBook({ colors: false }),
+      async (id) => docs.get(id) ?? null,
+    );
+    expect(
+      colorsDisabled.issues.some((i) => i.ruleId === 'book-style-drift-warning'),
+    ).toBe(false);
+
+    const defaultReport = await runBookPreflight(
+      makeDriftBook(),
+      async (id) => docs.get(id) ?? null,
+    );
+    const defaultDrift = defaultReport.issues.find(
+      (i) => i.ruleId === 'book-style-drift-warning',
+    );
+    expect(String(defaultDrift?.details?.categories)).toContain('colors');
+    expect(String(defaultDrift?.details?.categories)).not.toContain('footnoteOptions');
+
+    const footnoteReport = await runBookPreflight(
+      makeDriftBook({ footnoteOptions: true }),
+      async (id) => docs.get(id) ?? null,
+    );
+    const footnoteDrift = footnoteReport.issues.find(
+      (i) => i.ruleId === 'book-style-drift-warning',
+    );
+    expect(String(footnoteDrift?.details?.categories)).toContain('footnoteOptions');
+  });
+
+  it('reports no drift immediately after synchronization with preserved master ids', async () => {
+    const book = makeBook(
+      [
+        { id: 'd1', title: 'D1', sourceRef: 'd1' },
+        { id: 'd2', title: 'D2', sourceRef: 'd2' },
+      ],
+      { styleSourceDocumentId: 'd1' },
+    );
+    const source = makeDoc('d1', {
+      styles: [{ name: '본문', textStyle: { fontSize: 4 } }],
+      colors: { Red: { c: 0, m: 255, y: 255, k: 0 } },
+      masters: [
+        makeMaster('src-m-a', 'A', '본문 마스터', 200),
+        {
+          ...makeMaster('src-m-b', 'B', '챕터 마스터', 200),
+          basedOnMasterId: 'src-m-a',
+        },
+      ],
+    });
+    const target = makeDoc('d2', {
+      styles: [{ name: '본문', textStyle: { fontSize: 3 } }],
+      colors: { Red: { c: 0, m: 0, y: 0, k: 100 } },
+      masters: [makeMaster('tgt-m-a', 'A', '본문 마스터', 100)],
+    });
+    const { document: synced } = synchronizeBookDocument(source, target, {});
+    const docs = new Map<string, DocumentData>([
+      ['d1', source],
+      ['d2', synced],
+    ]);
+    const report = await runBookPreflight(book, async (id) => docs.get(id) ?? null);
+    expect(
+      report.issues.some((i) => i.ruleId === 'book-style-drift-warning'),
+    ).toBe(false);
   });
 
   it('aggregates per-document preflight counts accurately', async () => {

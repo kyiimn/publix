@@ -67,4 +67,51 @@ describe("document-template schemas", () => {
       updateDocumentTemplateSchema.safeParse({ sort: 1, isUse: false }).success,
     ).toBe(true);
   });
+
+  it("parses list query with scope=all and pagination/search", () => {
+    const result = documentTemplateListQuerySchema.safeParse({
+      scope: "all",
+      search: "기본",
+      page: "3",
+      limit: "25",
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data).toEqual({
+        scope: "all",
+        search: "기본",
+        page: 3,
+        limit: 25,
+      });
+    }
+  });
+
+  it("rejects scope=all combined with titleUid", () => {
+    const result = documentTemplateListQuerySchema.safeParse({
+      scope: "all",
+      titleUid: TITLE_UID,
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      const issue = result.error.issues.find(
+        (candidate) =>
+          candidate.message === "scope='all'과 titleUid는 동시에 지정할 수 없습니다",
+      );
+      expect(issue).toBeDefined();
+      expect(issue?.path).toEqual(["scope", "titleUid"]);
+    }
+  });
+
+  it("rejects an unknown scope value and keeps existing titleUid parsing", () => {
+    expect(
+      documentTemplateListQuerySchema.safeParse({ scope: "mine" }).success,
+    ).toBe(false);
+    const existing = documentTemplateListQuerySchema.safeParse({
+      titleUid: TITLE_UID,
+    });
+    expect(existing.success).toBe(true);
+    if (existing.success) {
+      expect(existing.data).toEqual({ titleUid: TITLE_UID });
+    }
+  });
 });

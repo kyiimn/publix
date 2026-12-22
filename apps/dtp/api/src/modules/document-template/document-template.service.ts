@@ -4,13 +4,16 @@ import { createLogger, ErrorCode, HttpError } from "@publix/core";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import {
   assertCompanyPlanner,
+  assertTitleAnyRole,
   assertTitleRole,
+  listAssignedTitleUids,
 } from "@/lib/edition-guard";
 import { assertTitleOwnership } from "@/lib/scope-assertions";
 import { storage } from "@/lib/storage";
 import {
   DEFAULT_LIMIT,
   type CreateDocumentTemplateRequest,
+  type DocumentTemplateContentResponse,
   type DocumentTemplateListQuery,
   type DocumentTemplateResponse,
   type ReplaceDocumentTemplateContentRequest,
@@ -64,7 +67,7 @@ export class DocumentTemplateService {
     titleUid: string | null,
   ): Promise<void> => {
     if (titleUid !== null) {
-      await assertTitleRole(user, titleUid, "VIEWER");
+      await assertTitleAnyRole(user, titleUid);
     }
   };
 
@@ -78,18 +81,25 @@ export class DocumentTemplateService {
     page: number | undefined;
     limit: number | undefined;
   }> => {
-    const { page, limit, titleUid, search } = query;
+    const { page, limit, titleUid, search, scope } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
-    if (titleUid !== undefined) {
-      await assertTitleRole(user, titleUid, "VIEWER");
-    }
-    const where = {
+    const base: Prisma.DocumentTemplateWhereInput = {
       companyUid,
-      ...(titleUid === undefined
-        ? { titleUid: null }
-        : { OR: [{ titleUid: null }, { titleUid }] }),
       ...(search !== undefined && { name: { contains: search, mode: "insensitive" as const } }),
     };
+    let where: Prisma.DocumentTemplateWhereInput;
+    if (titleUid !== undefined) {
+      await assertTitleAnyRole(user, titleUid);
+      where = { ...base, OR: [{ titleUid: null }, { titleUid }] };
+    } else if (scope === "all") {
+      const assignedTitleUids = await listAssignedTitleUids(companyUid, user);
+      where = {
+        ...base,
+        OR: [{ titleUid: null }, { titleUid: { in: assignedTitleUids } }],
+      };
+    } else {
+      where = { ...base, titleUid: null };
+    }
     const rows = effectiveLimit
       ? await prisma.documentTemplate.findMany({
           where,
@@ -113,6 +123,22 @@ export class DocumentTemplateService {
     const row = await this.loadOwned(companyUid, uid);
     await this.assertReadAccess(user, row.titleUid);
     return formatDocumentTemplate(row);
+  };
+
+  getContent = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    uid: string,
+  ): Promise<DocumentTemplateContentResponse> => {
+    const row = await this.loadOwned(companyUid, uid);
+    await this.assertReadAccess(user, row.titleUid);
+    const buffer = await storage.read(row.storageUid);
+    const parsed: unknown = JSON.parse(buffer.toString("utf-8"));
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      logger.error("Document template content is not a JSON object", { uid });
+      throw new HttpError(500, "Document template content is corrupt", ErrorCode.INTERNAL_ERROR);
+    }
+    return { data: parsed as Record<string, unknown> };
   };
 
   create = async (

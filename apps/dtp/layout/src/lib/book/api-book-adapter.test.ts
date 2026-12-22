@@ -288,6 +288,133 @@ describe('createApiBookAdapter', () => {
     expect(patchBodies).toHaveLength(1);
   });
 
+  it('derives canEditDocuments from edition status and omits it when edition is absent', async () => {
+    mocks.fetchApi.mockImplementation(async (endpoint: string) => {
+      if (endpoint === '/books/b1') return detail;
+      return undefined;
+    });
+    const makeEdition = (status: string): Parameters<typeof createApiBookAdapter>[0]['edition'] =>
+      ({
+        uid: 'e1',
+        companyUid: 'c1',
+        titleUid: 't1',
+        name: 'Ed',
+        status,
+      }) as unknown as Parameters<typeof createApiBookAdapter>[0]['edition'];
+
+    const draft = await createApiBookAdapter({
+      bookUid: 'b1',
+      edition: makeEdition('DRAFT'),
+    });
+    expect(draft.canEditDocuments).toBe(true);
+    for (const status of ['IN_REVIEW', 'APPROVED', 'PUBLISHED', 'ARCHIVED']) {
+      const adapter = await createApiBookAdapter({
+        bookUid: 'b1',
+        edition: makeEdition(status),
+      });
+      expect(adapter.canEditDocuments).toBe(false);
+    }
+    const withoutEdition = await createApiBookAdapter({ bookUid: 'b1' });
+    expect(withoutEdition.canEditDocuments).toBeUndefined();
+  });
+
+  it('passes through saveDocumentAsTemplate only when provided', async () => {
+    mocks.fetchApi.mockImplementation(async (endpoint: string) => {
+      if (endpoint === '/books/b1') return detail;
+      return undefined;
+    });
+    const callback = vi.fn(async () => undefined);
+    const adapter = await createApiBookAdapter({
+      bookUid: 'b1',
+      saveDocumentAsTemplate: callback,
+    });
+    expect(adapter.saveDocumentAsTemplate).toBe(callback);
+    await adapter.saveDocumentAsTemplate?.('d1');
+    expect(callback).toHaveBeenCalledWith('d1');
+
+    const withoutCallback = await createApiBookAdapter({ bookUid: 'b1' });
+    expect('saveDocumentAsTemplate' in withoutCallback).toBe(false);
+  });
+
+  it('sends documentTemplateUid for non-UUID new entries and remaps idMap from the response', async () => {
+    let serverDetail = detail;
+    const postBodies: Array<Record<string, unknown>> = [];
+    mocks.fetchApi.mockImplementation(async (endpoint: string, options?: RequestInit) => {
+      const method = options?.method ?? 'GET';
+      if (endpoint === '/books/b1' && method === 'GET') return serverDetail;
+      if (endpoint === '/books/b1/documents' && method === 'POST') {
+        const body = JSON.parse((options?.body as string | undefined) ?? '{}') as Record<string, unknown>;
+        postBodies.push(body);
+        serverDetail = {
+          ...serverDetail,
+          version: serverDetail.version + 1,
+          documents: [
+            ...serverDetail.documents,
+            {
+              ...detail.documents[0]!,
+              uid: 'bd3',
+              documentUid: 'server-new-uid',
+              title: String(body.title),
+              sourceRef: 'server-new-uid',
+              sortOrder: 2,
+            },
+          ],
+        };
+        return { documentUid: 'server-new-uid' };
+      }
+      return undefined;
+    });
+
+    const adapter = await createApiBookAdapter({
+      bookUid: 'b1',
+      activeDocumentId: 'd1',
+      resolveNewDocumentTemplateUid: (entry) =>
+        entry.title === 'New Doc' ? 'template-uid-1' : undefined,
+    });
+    await adapter.saveBook({
+      ...adapter.book!,
+      documents: [
+        ...adapter.book!.documents,
+        { id: 'new-entry', title: 'New Doc', sourceRef: 'new-document:new-entry' },
+      ],
+    });
+
+    expect(postBodies).toHaveLength(1);
+    expect(postBodies[0]).toMatchObject({
+      title: 'New Doc',
+      documentTemplateUid: 'template-uid-1',
+    });
+    expect(adapter.book?.documents.map((doc) => doc.id)).toContain('server-new-uid');
+    expect(
+      adapter.book?.documents.find((doc) => doc.id === 'server-new-uid')?.sourceRef,
+    ).toBe('server-new-uid');
+    expect(adapter.book?.documents.some((doc) => doc.id === 'new-entry')).toBe(false);
+  });
+
+  it('throws before network calls when a non-UUID new entry has no template uid', async () => {
+    const postBodies: Array<Record<string, unknown>> = [];
+    mocks.fetchApi.mockImplementation(async (endpoint: string, options?: RequestInit) => {
+      const method = options?.method ?? 'GET';
+      if (endpoint === '/books/b1' && method === 'GET') return detail;
+      if (endpoint === '/books/b1/documents' && method === 'POST') {
+        postBodies.push(JSON.parse((options?.body as string | undefined) ?? '{}') as Record<string, unknown>);
+        return { documentUid: 'unexpected' };
+      }
+      return undefined;
+    });
+    const adapter = await createApiBookAdapter({ bookUid: 'b1' });
+    await expect(
+      adapter.saveBook({
+        ...adapter.book!,
+        documents: [
+          ...adapter.book!.documents,
+          { id: 'new-entry', title: 'New Doc', sourceRef: 'new-document:new-entry' },
+        ],
+      }),
+    ).rejects.toThrow('새 문서 추가에는 문서 템플릿 선택이 필요합니다.');
+    expect(postBodies).toHaveLength(0);
+  });
+
   it('loads printSpec from edition response when provided', async () => {
     mocks.fetchApi.mockImplementation(async (endpoint: string) => {
       if (endpoint === '/books/b1') return detail;

@@ -32,3 +32,4 @@ export * from './table-insert-dialog';
 export * from './book-numbering-dialog';
 export * from './book-document-numbering-dialog';
 export * from './book-sync-dialog';
+export * from './book-sync-drift-confirm-dialog';

@@ -90,6 +90,17 @@ Phase G — 통합 게이트
 
 **권장 실행 순서:** `EN01 → EN02 → EN03 → S01 → (S02 ∥ S03) → A01 → A02 → A03 → P01..P06 · H01..H04 · T01..T05 · C01..C04 · W01..W02(선행 충족 범위 내 병렬) → G01 → G02`.
 
+### 0.4 구현 완료 현황 (2026-12-22, 요청 범위: Phase EN ~ H)
+
+| Phase | WU | 상태 |
+| --- | --- | --- |
+| EN | EN01 · EN02 · EN03 | ✅ 완료 |
+| S | S01 · S02 · S03 | ✅ 완료 |
+| A | A01 · A02 · A03 | ✅ 완료 |
+| P | P01 · P02 · P03 · P04 · P05 · P06 | ✅ 완료 |
+| H | H01 · H02 · H03 · H04 | ✅ 완료 |
+| T · C · W · G | T01~T05 · C01~C04 · W01~W02 · G01~G02 | ⬜ 본 요청 범위 밖(미착수) |
+
 ---
 
 ## 1. 공통 준수 규칙
@@ -529,6 +540,8 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
 
 # Phase EN — 엔진 (packages/layout-element · 승인 P5)
 
+> **구현 상태:** ✅ WU-EN01 · WU-EN02 · WU-EN03 완료 (2026-12-22).
+
 ## WU-EN01: `book-sync.ts` 플랜 컬렉터 추출 리팩터링(동작 불변)
 
 - **목표:** `synchronizeBookDocument`의 카테고리별 비교·예상값 계산을 순수 플랜 함수로 추출해, 드리프트 판정(WU-EN02)이 동일 로직을 재사용할 수 있게 한다. **공개 동작·리포트 문자열·카운트는 1비트도 바뀌지 않는다.**
@@ -610,6 +623,8 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
 ---
 
 # Phase S — 동기화 정책 단일 소스 (packages/layout-editor)
+
+> **구현 상태:** ✅ WU-S01 · WU-S02 · WU-S03 완료 (2026-12-22).
 
 ## WU-S01: `lib/book-sync-options.ts` 신설 + `BookSyncDialog` 소비 전환
 
@@ -771,6 +786,8 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
 
 # Phase A — API·DTO·읽기 게이트 (packages/dtp/dto · apps/dtp/api)
 
+> **구현 상태:** ✅ WU-A01 · WU-A02 · WU-A03 완료 (2026-12-22).
+
 ## WU-A01: DTO — list `scope='all'` + `DocumentTemplateContentResponse`
 
 - **목표:** 전체 템플릿 목록 조회 파라미터와 템플릿 콘텐츠 응답 타입을 DTO 단일 소스에 추가한다.
@@ -926,6 +943,8 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
 ---
 
 # Phase P — 북 패널·프리플라이트 (packages/layout-editor)
+
+> **구현 상태:** ✅ WU-P01 · WU-P02 · WU-P03 · WU-P04 · WU-P05 · WU-P06 완료 (2026-12-22).
 
 ## WU-P01: `book-preflight` 드리프트 규칙 일반화
 
@@ -1174,6 +1193,8 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
 ---
 
 # Phase H — 호스트 어댑터·피커·편집기 배선 (apps/dtp/layout)
+
+> **구현 상태:** ✅ WU-H01 · WU-H02 · WU-H03 · WU-H04 완료 (2026-12-22).
 
 ## WU-H01: `api-book-adapter` 확장 (canEditDocuments · 템플릿 콜백 · 신규 문서 templateUid)
 
@@ -1889,28 +1910,89 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
 | (API) | content GET·scope=all | A01·A03 | 서비스·라우트 통합 테스트 |
 | (게이트) | CTS 무회귀·하드 제약 | EN03·G01 | 타입체크·테스트·git status 확인 |
 
-## 부록 D — 구현 검증 기록 (작성 예정)
+## 부록 D — 구현 검증 기록 (EN~H 범위, 2026-12-22)
 
-> 구현 완료 후 검증 에이전트가 아래를 채운다. (계획 수립 시점에는 비어 있음.)
+> 요청 범위(Phase EN·S·A·P·H) 구현 후 기록. T·C·W·G는 본 요청 범위 밖으로 미착수.
 
-### D.1 게이트 결과 (수정 후 최종)
+### D.1 게이트 결과 (EN~H 수정 후)
 
-- (작성 예정) `pnpm -r typecheck` 결과
-- (작성 예정) `pnpm -r --workspace-concurrency=1 test` 결과
-- (작성 예정) CTS 게이트 결과
-- (작성 예정) E2E 결과(G02 실행 시)
+- `pnpm -r typecheck`: ✅ GREEN (전 워크스페이스)
+- `packages/layout-element`: `tsc --noEmit` GREEN · `book-sync.test.ts` 9/9 + `book-sync-drift.test.ts` 6/6 GREEN · `verify:engine` 36/36 GREEN · `verify:engine-dom-free` GREEN · `build` 성공 · `check-dist-stamp.mjs` OK(`d7ae4d21349d…`, 357 files)
+- `packages/layout-editor` 지정 테스트: ✅ 60/60 GREEN (`book-sync-options`, `book-io`, `book-dialogs`, `book-sync-drift-confirm-dialog`, `book-preflight`, `book-pane`)
+- `packages/dtp/dto`: `tsc --noEmit` GREEN · `document-template/` 9/9 GREEN
+- `apps/dtp/api`: `tsc --noEmit` GREEN · A02/A03 지정 테스트 11 files 73/73 GREEN (`edition-guard`, `document-template`, `edition-composition`, `resource`, `title`, `edition`, `article`, `asset`)
+- `apps/dtp/layout`: `tsc --noEmit` GREEN · EN~H 관련 지정 테스트 31/31 GREEN (`lib/book/`, `components/book/`, `components/template/`). 전체 `apps/dtp/layout` 테스트 실행 시 기존 `initialize-wizard-dialog.test.tsx` 2건이 Base UI Select 옵션의 `pointer-events: none`으로 실패(본 변경 무관 파일·기존 실패로 판단; 103/105 통과)
+- CTS 무회귀: `@publix/cts-layout` `tsc --noEmit` GREEN · `vitest run` 17 files 109/109 GREEN · `@publix/cts-api` `tsc --noEmit` GREEN
+- E2E(G02): ⬜ 본 요청 범위 밖(미실행)
 
 ### D.2 의도된 계약 변경·테스트 갱신 (C-8)
 
-- (작성 예정) C-8-1 ~ C-8-5 각 갱신 파일·사유
+- C-8-1: `book-preflight.ts`의 `book-style-drift-warning`을 `detectBookSyncDrift` 기반 전 카테고리 규칙으로 일반화(규칙 ID·severity `info` 유지, 문서당 1건). `book-preflight.test.ts` 기대값 갱신.
+- C-8-2: `BookSyncDialog` 실행 시 유효 9키 `syncOptions`를 `ctx.saveBook`으로 영속. `book-dialogs.test.tsx` 영속·복원·실패 테스트 추가.
+- C-8-3: 타이틀 스코프 읽기 게이트를 `assertTitleAnyRole`(역할 1개 이상)로 치환. `edition-guard.test.ts` 및 각 서비스 테스트에 PLANNER-only/무역할 케이스 추가. `listViewableTitleUids`도 역할 1개 이상 기준으로 정렬.
+- C-8-4: `BookPane` 출력 액션(PDF/선택 PDF/인쇄/패키지)을 비차단 드리프트 확인 다이얼로그 경유로 변경. `book-pane.test.tsx` 기존 `loadDocument` 호출 횟수 기대값을 저장본 드리프트 조회(활성 문서 포함)에 맞게 갱신하고 가드 테스트 추가.
+- C-8-5: `title.service.getByUid` 인라인 `roles.size === 0` 검사를 `assertTitleAnyRole` 호출로 치환(동작 동일).
 
 ### D.3 발견·수정 결함
 
-- (작성 예정)
+- 기존 `useDocumentPicker` 기존 문서 선택이 `DataTable` 행 선택 키(행 인덱스) 대신 `doc.uid`로 필터링해 선택 결과가 비어 있던 결함을 수정(인덱스 키 사용).
+- H04의 `/template-editor/$templateUid` 이동은 해당 라우트(Phase C) 미생성 상태에서도 타입체크가 통과하도록 TanStack Router `href` 이동을 사용.
 
 ### D.4 잔여 참고
 
-- (작성 예정) LWW 한계, 템플릿 작성 화면 호스트 패널 미지원(별도 설계), E2E 미실행 시 사유 등.
+- LWW 한계(템플릿 동시 편집 시 마지막 저장 우선)는 Phase C 설계 그대로 유지.
+- Phase T(`/templates`), C(`/template-editor/$templateUid`), W(전이 경고), G(통합 게이트·E2E)는 본 작업에서 구현하지 않음.
+- 계획 수립 시 §1.6에 언급된 `admin-shell`·`_publisher` 미커밋 변경은 실제 워킹트리에 없었고, 기존 `docs/DTP_PUBLICATION_INIT_IMPLEMENTATION_PLAN.md` 변경 및 본 계획 문서는 보존함.
+
+### D.5 구현 완료 보고 독립 검증 및 수정 기록 (2026-12-22, 위임 없이 직접 수행)
+
+> 구현 에이전트의 "Phase EN~H 완료" 보고에 대해 **에이전트 위임 없이 직접 검증**한 기록. 검증 방법: 본 계획 전문 대조 + 변경 파일 전수 원문·diff 리뷰(EN01 동작 불변은 원본 diff 대조로 기계적 변환 확인 — 라벨·`allocateUniqueId` prefix·`next` 의미론 보존) + 전 게이트 재실행 + mutation 검증.
+
+#### D.5.1 검증 결과 — 적합 판정 항목
+
+- **엔진우선(C-1~C-3)**: 드리프트 판정은 `detectBookSyncDrift` 단일 소스이며 `layout-editor`·`apps/dtp/layout`에 스타일·색상·마스터 비교 재구현 0건. `book-preflight.ts`의 기존 `styles` 전용 루프·`isPlainEqual` import 제거 확인(diff 대조). `GET /document-templates/:uid/content`는 `JSON.parse` + 최상위 plain-object 형식 검사만(내용 해석 없음 — C-1 준수).
+- **중복 구현(C-10) 0건**: 옵션 라벨·기본값은 `book-sync-options.ts` 단일 소스(다른 사이트 라벨 잔존 0), 동기화 적용은 기존 `synchronizeBook`/`saveBookChangedDocs` 재사용, 가시 타이틀은 `listAssignedTitleUids` 재사용, 어댑터 패스스루 관례 준수.
+- **정직성**: D.3의 두 항목(피커 인덱스 키 결함 수정, `href` 이동)과 D.4의 §1.6 기술이 실제 코드·워킹트리와 일치함을 확인. 신규 의존성·마이그레이션·`/admin`·`apps/dtp/system` 변경 0건(`git status` 대조). `console.*`·`as any`·`@ts-ignore` 신규 도입 0건.
+- **하드 제약**: `book-sync.test.ts` 무수정 9/9 GREEN(EN01 동작 불변의 증거로 유효), dist 스탬프 `d7ae4d21349d…` 최신, `"VIEWER"` 읽기 게이트 잔존 0(§4.7 grep — 테스트 파일의 `assertTitleRole(..., "VIEWER")` 부정 케이스는 쓰기 게이트 헬퍼 검증용으로 정상 유지).
+
+#### D.5.2 발견·수정 결함 (검증 중 발견, 직접 수정)
+
+- **MOD-1 [P06 완료 기준 위반 — 소스 폴백 규칙 불일치]** `book-pane.tsx`의 `styleSourceId`가 `book.styleSourceDocumentId ?? book.documents[0]?.id ?? null` 단순 폴백이었음. 계획 P06의 완료 기준 "소스 폴백 규칙이 synchronizeBook와 동일"은 멤버십 검사(`documents.some(d => d.id === styleSourceDocumentId)`) 후 첫 문서 폴백을 요구 — 북에서 제거된 문서 id가 잔존하는 경우 버튼이 무효 id로 콜백하는 결함. **synchronizeBook과 동일한 멤버십 검사 규칙으로 수정**(주석 명시).
+- **MOD-2 [무변별 테스트 — P04 필수 테스트 3이 `preferActiveLive:false`를 검증하지 못함]** 기존 드리프트 테스트는 `BookProvider`에 `getActiveDocumentData`를 제공하지 않아 `loadDocument('d1')` 호출 단언이 라이브 데이터 부재 폴백과 구별되지 않았음(플래그를 `true`로 잘못 바꿔도 통과 — "테스트만 통과하는 구현"을 잡지 못하는 구조). **라이브 d1이 드리프트를 숨기는 fixture(`getActiveDocumentData` 전달)에서 저장본 기준 칩 렌더 + 출력 가드 다이얼로그를 단언하는 신규 테스트 추가**(`computes drift and the output guard from saved copies even when active live data differs (C-7-2)`). **mutation 검증 완료**: 플래그를 `true`로 훼손 시 이 테스트만 실패, 복원 시 통과 — 변별력 실증.
+- **MOD-3 [P06 테스트 갭]** `styleSourceDocumentId`가 북에 없는 id를 가리킬 때 첫 문서로 폴백하는 동작(MOD-1 수정분)을 고정하는 신규 테스트 추가(`falls back to the first document when styleSourceDocumentId is not in the book (synchronizeBook rule)`).
+- **MOD-4 [테스트 품질 — 엔진 드리프트 테스트]** ① `book-sync-drift.test.ts`의 `["items"]` 브래킷 접근 7건을 `.items` 도트 표기로 정리(파일 내 `documentId`·`counts`는 도트 표기였던 것과 불일치). ② PV1/PV2의 name-매칭 마스터("이름 마스터")가 집합 동등성 안에서 암시적으로만 커버되었음 → PV1에 `updatedLabels`가 `master:이름 마스터`를 포함함을, PV2에 name-매칭 시 대상 id(`tgt-m-c`)가 보존됨을 명시 단언 추가(계획 PV1 "prefix/name 매칭" 요구의 name 케이스 명시화).
+
+#### D.5.3 수정 후 게이트 결과 (재검증, 전부 직접 실행)
+
+- `pnpm -r typecheck`: ✅ GREEN (전 워크스페이스)
+- `packages/layout-element`: `tsc --noEmit` GREEN · `book-sync.test.ts` 9/9 + `book-sync-drift.test.ts` 6/6 GREEN (MOD-4 단언 포함)
+- `packages/layout-editor`: `tsc --noEmit` GREEN · 전체 **947/947** GREEN (기존 945 + MOD-2·MOD-3 신규 2건)
+- CTS 무회귀: `@publix/cts-layout` `tsc --noEmit` GREEN · 109/109 GREEN (MOD-1이 공유 패키지 변경이므로 CTS 소비 경로 재검증) · `@publix/cts-api` `tsc --noEmit` GREEN
+- `apps/dtp/layout` 전체: 103/105 (동일 2건 기존 실패 — `initialize-wizard-dialog.test.tsx`·본 변경 미수정 파일·변경 컴포넌트 미참조 확인으로 무관 확정)
+- 나머지 게이트(dtp-dto 9/9, dtp-api 73/73, dtp-layout 지정 31/31, dist 스탬프)는 D.1과 동일 GREEN 유지(본 검증에서 재실행 확인).
+
+#### D.5.4 결론
+
+Phase EN~H 구현은 계획 대비 충실하며, 근사 구현·중복 구현·엔진우선 위반·저품질 구현은 발견되지 않았음. 위 4건(명세 미충족 1건 + 무변별 테스트 1건 + 테스트 갭 1건 + 표기 불일치·암시적 단언 1건)은 본 검증에서 발견·수정했고 모두 게이트 GREEN으로 확인 완료.
+
+### D.6 추가 정밀 검증 및 수정 기록 (2026-12-22, 위임 없이 직접 수행)
+
+> D.5 이후 Phase EN~H 변경 파일 전수를 다시 원문·diff 기준으로 직접 재검증하며 발견한 잔여 결함·미흡 사항을 수정한 기록.
+
+#### D.6.1 발견·수정 결함 (전량 직접 수정)
+
+- **MOD-5 [중첩 `runAction`·`busy` 상태 우연 의존]** `packages/layout-editor/src/components/pane/book-pane.tsx` — `requestOutput`(드리프트 없음 분기)과 `handleSyncAndProceedPendingOutput`가 이미 `setBusy(true)` / 외부 `runAction` 블록 안에서 `executeOutput`(내부 `runAction`)을 중첩 호출하고 있었음. React `busy` 클로저가 아직 `false`라는 우연에 의존해 동작했으며, 내부 `runAction`이 에러·`busy` 해제를 이중 처리해 `handleSyncAndProceedPendingOutput`에서 출력 실패가 외부 `runAction`으로 일관되게 전파되지 않는 구조였음. **수정**: `OUTPUT_ERROR_MESSAGES` 상수 레코드 + 순수 `performOutput(kind, documentUids)` 추출. `executeOutput`는 `performOutput`을 `runAction`으로 감싸 `handleProceedPendingOutput`에서만 사용하고, `requestOutput`·`handleSyncAndProceedPendingOutput`는 단일 busy/try-catch 블록 안에서 `performOutput`을 직접 `await`하도록 정리.
+- **MOD-6 [비동기 경합 가드 누락]** `packages/layout-editor/src/components/pane/book-pane.tsx` — `refreshSyncDrift`가 `book`이 연속 변경되는 동안 이전 요청의 늦은 응답으로 최신 드리프트 상태를 덮어쓸 수 있었음. **수정**: `syncDriftSeqRef` 요청 순번 가드 추가(최신 요청만 `setSyncDrift` 반영).
+- **MOD-7 [`BookSyncDialog` 소스 폴백 규칙 불일치]** `packages/layout-editor/src/components/dialog/book-sync-dialog.tsx` — `sourceId`가 `book?.styleSourceDocumentId ?? book?.documents[0]?.id ?? null` 단순 폴백이어서, 북에서 제거된 문서 id가 `styleSourceDocumentId`에 남아 있을 때 ① 대상 체크박스 목록에서 실제 폴백 소스(`documents[0]`)가 제외되지 않고 ② 실행 시 `스타일 소스 문서를 불러올 수 없습니다.` 오류가 발생하는 불일치가 있었음(MOD-1은 `book-pane.tsx`만 수정했고 짝이 되는 `book-sync-dialog.tsx`는 누락). **수정**: `synchronizeBook`/`detectBookSyncDrift`/`book-pane.tsx`와 동일한 멤버십 검사 규칙으로 통일. `book-dialogs.test.tsx`에 회귀 테스트 추가(`falls back to the first document when styleSourceDocumentId is not in the book`).
+- **MOD-8 [`RULES.md#code-standards` 위반 및 다이얼로그 중첩/에러 정리]** `apps/dtp/layout/src/components/book/document-picker-dialog.tsx` — ① `fieldErrors` 클리어 시 `{ ...prev, title: undefined }` / `{ ...prev, templateUid: undefined }`로 optional 프로퍼티에 `undefined`를 명시 대입(`RULES.md#code-standards` 금지). ② `<CreateTemplateFromSpecDialogs>`가 `<Dialog>` 내부에 중첩 렌더되어 있었음. ③ `templateUid` 검증 에러 상태에서 "새 용지 규격으로 만들기"로 템플릿 생성 완료 시 `fieldErrors.templateUid`가 남는 UX 미흡. **수정**: 구조분해로 키 자체를 제거(`exactOptionalPropertyTypes` 준수), Fragment로 `<CreateTemplateFromSpecDialogs>`를 `<Dialog>` 형제로 분리, `onCreated`에서 `fieldErrors.templateUid` 제거.
+
+#### D.6.2 수정 후 게이트 결과 (전부 직접 실행)
+
+- `@publix/layout-editor`: `tsc --noEmit` GREEN · 지정 테스트 6 files **63/63** GREEN (`book-dialogs.test.tsx` 9/9, `book-pane.test.tsx` 31/31, `book-preflight.test.ts` 10/10, `book-sync-options.test.ts` 6/6, `book-io.test.ts` 3/3, `book-sync-drift-confirm-dialog.test.tsx` 4/4)
+- `@publix/dtp-layout`: `tsc --noEmit` GREEN · 지정 테스트 6 files **31/31** GREEN (`document-picker-dialog.test.tsx` 6/6, `create-template-from-spec-dialogs.test.tsx` 3/3, `save-as-template-dialog.test.tsx` 8/8, `api-book-adapter.test.ts` 9/9, `local-file-book-adapter.test.ts` 2/2, `source-document-template.test.ts` 3/3)
+- CTS 무회귀: `@publix/cts-layout` `tsc --noEmit` GREEN · **17 files 109/109** GREEN
+- Phase EN (`layout-element`)·Phase A (`dtp-dto`, `dtp-api`)는 본 추가 검증에서 소스 변경 없음(기존 D.1/D.5 게이트 유지).
+- 워킹트리: `apps/dtp/layout/src/components/book/document-picker-dialog.tsx`, `packages/layout-editor/src/components/pane/book-pane.tsx`, `packages/layout-editor/src/components/dialog/book-sync-dialog.tsx`, `packages/layout-editor/src/components/dialog/book-dialogs.test.tsx`, 본 계획 문서(로그).
 
 
 

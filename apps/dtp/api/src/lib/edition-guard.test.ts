@@ -7,9 +7,11 @@ import type { AuthUserEntity } from "@/modules/auth/auth.types";
 import {
   assertEditionAction,
   assertEditionMutable,
+  assertTitleAnyRole,
   assertTitleRole,
   listAssignedTitleUids,
   listViewableEditionUids,
+  listViewableTitleUids,
   loadEditionOwned,
   resolveCompanyRoles,
   resolveEditionRoles,
@@ -26,6 +28,7 @@ let adminUser: AuthUserEntity;
 let editorUser: AuthUserEntity;
 let noRoleUser: AuthUserEntity;
 let viewerUser: AuthUserEntity;
+let plannerTitleUser: AuthUserEntity;
 let deptUid = "";
 let deniedUser: AuthUserEntity;
 let companyViewerUser: AuthUserEntity;
@@ -75,7 +78,7 @@ const assign = async (
   userUid: string | null,
   deptUidValue: string | null,
   titleUidValue: string,
-  role: "VIEWER" | "EDITOR",
+  role: "VIEWER" | "EDITOR" | "PLANNER",
   effect: "ALLOW" | "DENY",
 ): Promise<void> => {
   const row = await prisma.roleAssignment.create({
@@ -141,10 +144,12 @@ beforeAll(async () => {
   editorUser = await createUser(companyA, "MEMBER");
   noRoleUser = await createUser(companyA, "MEMBER");
   viewerUser = await createUser(companyA, "MEMBER");
+  plannerTitleUser = await createUser(companyA, "MEMBER");
   deniedUser = await createUser(companyA, "MEMBER", deptUid);
 
   await assign(editorUser.uid, null, titleA, "EDITOR", "ALLOW");
   await assign(viewerUser.uid, null, titleA, "VIEWER", "ALLOW");
+  await assign(plannerTitleUser.uid, null, titleA, "PLANNER", "ALLOW");
   await assign(deniedUser.uid, null, titleA, "EDITOR", "DENY");
   await assign(null, deptUid, titleA, "EDITOR", "ALLOW");
 
@@ -260,6 +265,28 @@ describe("edition guard", () => {
       status: 403,
       code: ErrorCode.ROLE_DENIED,
     });
+  });
+
+  it("assertTitleAnyRole allows any title role and rejects no role or foreign titles", async () => {
+    await expect(assertTitleAnyRole(plannerTitleUser, titleA)).resolves.toBeUndefined();
+    await expect(assertTitleAnyRole(viewerUser, titleA)).resolves.toBeUndefined();
+    await expect(assertTitleAnyRole(editorUser, titleA)).resolves.toBeUndefined();
+    await expect(assertTitleAnyRole(noRoleUser, titleA)).rejects.toMatchObject({
+      status: 403,
+      code: ErrorCode.ROLE_DENIED,
+    });
+    await expect(assertTitleAnyRole(deniedUser, titleA)).rejects.toMatchObject({
+      status: 403,
+      code: ErrorCode.ROLE_DENIED,
+    });
+    await expect(assertTitleAnyRole(editorUser, titleB)).rejects.toMatchObject({
+      status: 404,
+      code: ErrorCode.NOT_FOUND,
+    });
+  });
+
+  it("lists PLANNER-only titles as viewable by any-role read semantics", async () => {
+    expect(await listViewableTitleUids(companyA, plannerTitleUser)).toContain(titleA);
   });
 
   it("lets a company-scoped VIEWER view every edition", async () => {

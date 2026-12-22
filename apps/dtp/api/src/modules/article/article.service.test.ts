@@ -124,6 +124,45 @@ describe("article module", () => {
     expect(placements.body.data.items[0].isOutdated).toBe(false);
   });
 
+  it("allows a PLANNER-only title member to list and read title articles", async () => {
+    const created = await agent.post("/articles").send({
+      titleUid,
+      name: "Planner Article",
+      body: "Planner body",
+    });
+    expect(created.status).toBe(201);
+    const plannerArticleUid = created.body.data.uid as string;
+
+    const planner = await prisma.user.create({
+      data: {
+        companyUid,
+        loginId: `article-planner-${randomUUID()}`,
+        password: await bcrypt.hash(password, 4),
+        name: "Article Planner",
+        companyRole: "MEMBER",
+      },
+    });
+    await prisma.roleAssignment.create({
+      data: { companyUid, userUid: planner.uid, titleUid, role: "PLANNER" },
+    });
+    const plannerAgent = request.agent(createApp());
+    const login = await plannerAgent.post("/auth/login").send({
+      loginId: planner.loginId,
+      password,
+    });
+    expect(login.status).toBe(200);
+
+    const list = await plannerAgent.get(`/articles?titleUid=${titleUid}`);
+    expect(list.status).toBe(200);
+    expect(list.body.data.items.map((item: { uid: string }) => item.uid)).toContain(
+      plannerArticleUid,
+    );
+    const detail = await plannerAgent.get(`/articles/${plannerArticleUid}`);
+    expect(detail.status).toBe(200);
+    const placements = await plannerAgent.get(`/articles/${plannerArticleUid}/placements`);
+    expect(placements.status).toBe(200);
+  });
+
   it("rejects placing a document from another edition", async () => {
     const response = await agent.post(`/articles/${articleUid}/place`).send({
       editionUid: edition1Uid,

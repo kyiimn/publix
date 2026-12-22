@@ -5,6 +5,7 @@ import {
   assertEditionAction,
   assertEditionEditable,
   assertEditionMutable,
+  assertTitleAnyRole,
   assertTitleRole,
   listViewableTitleUids,
   loadEditionOwned,
@@ -55,7 +56,7 @@ export class ArticleService {
     let where: Prisma.ArticleWhereInput = { companyUid };
 
     if (titleUid !== undefined) {
-      await assertTitleRole(user, titleUid, "VIEWER");
+      await assertTitleAnyRole(user, titleUid);
       where = { companyUid, titleUid };
     } else {
       const titleUids = await listViewableTitleUids(companyUid, user);
@@ -80,7 +81,7 @@ export class ArticleService {
     uid: string,
   ): Promise<ArticleResponse> => {
     const article = await this.loadArticleOwned(companyUid, uid);
-    await assertTitleRole(user, article.titleUid, "VIEWER");
+    await assertTitleAnyRole(user, article.titleUid);
     return formatArticle(article);
   };
 
@@ -196,7 +197,7 @@ export class ArticleService {
     articleUid: string,
   ): Promise<{ items: ArticlePlacementResponse[]; total: number }> => {
     const article = await this.loadArticleOwned(companyUid, articleUid);
-    await assertTitleRole(user, article.titleUid, "VIEWER");
+    await assertTitleAnyRole(user, article.titleUid);
     const placements = await prisma.articlePlacement.findMany({ where: { companyUid, articleUid } });
     const items: ArticlePlacementResponse[] = placements.map((placement) => ({
       uid: placement.uid,

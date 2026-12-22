@@ -241,6 +241,38 @@ describe("asset module", () => {
     expect(uids).not.toContain(titleAsset.body.data.uid);
   });
 
+  it("allows a PLANNER-only title member to list and read title assets", async () => {
+    const created = await adminAgent
+      .post("/assets")
+      .field("name", "Planner Readable Asset")
+      .field("titleUid", titleA)
+      .attach("file", pngBuffer, "planner-readable.png");
+    expect(created.status).toBe(201);
+    const plannerAssetUid = created.body.data.uid as string;
+
+    const planner = await prisma.user.create({
+      data: {
+        companyUid,
+        loginId: `asset-planner-${randomUUID()}`,
+        password: await bcrypt.hash(password, 4),
+        name: "Asset Planner",
+        companyRole: "MEMBER",
+      },
+    });
+    await prisma.roleAssignment.create({
+      data: { companyUid, userUid: planner.uid, titleUid: titleA, role: "PLANNER" },
+    });
+    const plannerAgent = await loginAgent(planner.loginId);
+
+    const list = await plannerAgent.get(`/assets?titleUid=${titleA}&scope=TITLE`);
+    expect(list.status).toBe(200);
+    expect(list.body.data.items.map((item: { uid: string }) => item.uid)).toContain(
+      plannerAssetUid,
+    );
+    const detail = await plannerAgent.get(`/assets/${plannerAssetUid}`);
+    expect(detail.status).toBe(200);
+  });
+
   it("rejects DELETE with 409 ASSET_IN_USE when placements exist", async () => {
     const response = await adminAgent.delete(`/assets/${assetUid}`);
     expect(response.status).toBe(409);

@@ -82,6 +82,38 @@ describe('CreateTemplateFromSpecDialogs', () => {
     );
   });
 
+  it('passes titleOptions and createdActions through to the save dialog', async () => {
+    const user = userEvent.setup();
+    const onOpenEditor = vi.fn();
+    render(
+      <CreateTemplateFromSpecDialogs
+        specOpen
+        onSpecOpenChange={vi.fn()}
+        titleUid=""
+        defaultScope="title"
+        titleOptions={[
+          { uid: '11111111-1111-4111-8111-111111111111', name: '출판물 A' },
+        ]}
+        onCreated={vi.fn()}
+        createdActions={(template) => (
+          <button type="button" onClick={() => onOpenEditor(template)}>
+            작성 화면에서 열기
+          </button>
+        )}
+      />,
+    );
+    expect(await screen.findByText('문서 규격 설정')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: '확인' }));
+    expect(await screen.findByText('용지 규격으로 템플릿 만들기')).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: '출판물' }).textContent).toContain('출판물 A');
+    await user.click(screen.getByRole('button', { name: '저장' }));
+    const action = await screen.findByRole('button', { name: '작성 화면에서 열기' });
+    await user.click(action);
+    expect(onOpenEditor).toHaveBeenCalledWith(
+      expect.objectContaining({ uid: 'template-1' }),
+    );
+  });
+
   it('applies a paper preset and reflects it in the preview and payload', async () => {
     const user = userEvent.setup();
     const onCreated = vi.fn();

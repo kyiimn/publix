@@ -161,6 +161,34 @@ describe("EditionCompositionService", () => {
     ).rejects.toMatchObject({ status: 403, code: ErrorCode.SCOPE_MISMATCH });
   });
 
+  it("allows a PLANNER-only title member to list and read title compositions", async () => {
+    const companyUid = await createCompany("comp-planner-read");
+    const admin = await createAdmin(companyUid);
+    const title = await prisma.title.create({
+      data: { companyUid, name: `Comp Planner ${randomUUID()}` },
+    });
+    const planner = await createAdmin(companyUid);
+    const plannerRow = await prisma.user.update({
+      where: { uid: planner.uid },
+      data: { companyRole: "MEMBER" },
+    });
+    const plannerUser: AuthUserEntity = { ...planner, companyRole: plannerRow.companyRole };
+    await prisma.roleAssignment.create({
+      data: { companyUid, userUid: plannerUser.uid, titleUid: title.uid, role: "PLANNER" },
+    });
+    const created = await service.create(companyUid, admin, {
+      name: `Planner Composition ${randomUUID()}`,
+      titleUid: title.uid,
+      items: [],
+    });
+
+    await expect(service.getByUid(companyUid, plannerUser, created.uid)).resolves.toMatchObject({
+      uid: created.uid,
+    });
+    const list = await service.list(companyUid, plannerUser, { titleUid: title.uid });
+    expect(list.items.map((item) => item.uid)).toContain(created.uid);
+  });
+
   it("blocks deleting a document template referenced by a composition item", async () => {
     const companyUid = await createCompany("comp-in-use");
     const admin = await createAdmin(companyUid);

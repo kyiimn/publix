@@ -1,8 +1,11 @@
+import * as bcrypt from "bcrypt";
 import { randomUUID } from "node:crypto";
-import { access } from "node:fs/promises";
+import { access, writeFile } from "node:fs/promises";
+import request from "supertest";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@publix/dtp-db";
 import { ErrorCode } from "@publix/core";
+import { createApp } from "@/app";
 import { storage } from "@/lib/storage";
 import type { AuthUserEntity } from "@/modules/auth/auth.types";
 import { DocumentTemplateService } from "./document-template.service";
@@ -168,6 +171,38 @@ describe("DocumentTemplateService", () => {
     expect(scopedList.items.map((item) => item.uid)).toContain(titleOnly.uid);
   });
 
+  it("allows a PLANNER-only title member to read title-scoped templates and denies no-role members", async () => {
+    const companyUid = await createCompany("tpl-planner-read");
+    const admin = await createMember(companyUid, "OPERATOR", "Admin");
+    const planner = await createMember(companyUid, "MEMBER", "Title Planner");
+    const noRole = await createMember(companyUid, "MEMBER", "No Role");
+    const title = await prisma.title.create({
+      data: { companyUid, name: `Planner Read ${randomUUID()}` },
+    });
+    await prisma.roleAssignment.create({
+      data: { companyUid, userUid: planner.uid, titleUid: title.uid, role: "PLANNER" },
+    });
+    const template = await service.create(companyUid, admin, {
+      name: `Title Template ${randomUUID()}`,
+      titleUid: title.uid,
+      data: {},
+    });
+
+    await expect(service.getByUid(companyUid, planner, template.uid)).resolves.toMatchObject({
+      uid: template.uid,
+    });
+    const list = await service.list(companyUid, planner, { titleUid: title.uid });
+    expect(list.items.map((item) => item.uid)).toContain(template.uid);
+
+    await expect(service.getByUid(companyUid, noRole, template.uid)).rejects.toMatchObject({
+      status: 403,
+      code: ErrorCode.ROLE_DENIED,
+    });
+    await expect(
+      service.list(companyUid, noRole, { titleUid: title.uid }),
+    ).rejects.toMatchObject({ status: 403, code: ErrorCode.ROLE_DENIED });
+  });
+
   it("rejects deletion with TEMPLATE_IN_USE when referenced by a composition item", async () => {
     const companyUid = await createCompany("tpl-in-use");
     const admin = await createMember(companyUid, "OPERATOR", "Admin");
@@ -255,5 +290,139 @@ describe("DocumentTemplateService", () => {
     await expect(
       service.replaceContent(companyB, adminB, template.uid, { data: { x: 1 } }),
     ).rejects.toMatchObject({ status: 404, code: ErrorCode.NOT_FOUND });
+  });
+
+  it("getContent returns stored JSON for active and inactive templates", async () => {
+    const companyUid = await createCompany("tpl-content");
+    const admin = await createMember(companyUid, "OPERATOR", "Admin");
+    const member = await createMember(companyUid, "MEMBER", "Member");
+    const data = { width: 210, height: 297, pages: [{ id: "p1" }] };
+    const template = await service.create(companyUid, admin, {
+      name: `Content ${randomUUID()}`,
+      data,
+    });
+
+    await expect(service.getContent(companyUid, member, template.uid)).resolves.toEqual({ data });
+    await service.update(companyUid, admin, template.uid, { isUse: false });
+    await expect(service.getContent(companyUid, member, template.uid)).resolves.toEqual({ data });
+  });
+
+  it("getContent enforces title any-role read access and company isolation", async () => {
+    const companyUid = await createCompany("tpl-content-gate");
+    const otherCompanyUid = await createCompany("tpl-content-other");
+    const admin = await createMember(companyUid, "OPERATOR", "Admin");
+    const planner = await createMember(companyUid, "MEMBER", "Title Planner");
+    const noRole = await createMember(companyUid, "MEMBER", "No Role");
+    const otherAdmin = await createMember(otherCompanyUid, "OPERATOR", "Other Admin");
+    const title = await prisma.title.create({
+      data: { companyUid, name: `Content Gate ${randomUUID()}` },
+    });
+    await prisma.roleAssignment.create({
+      data: { companyUid, userUid: planner.uid, titleUid: title.uid, role: "PLANNER" },
+    });
+    const template = await service.create(companyUid, admin, {
+      name: `Title Content ${randomUUID()}`,
+      titleUid: title.uid,
+      data: { titleOnly: true },
+    });
+
+    await expect(service.getContent(companyUid, planner, template.uid)).resolves.toEqual({
+      data: { titleOnly: true },
+    });
+    await expect(service.getContent(companyUid, noRole, template.uid)).rejects.toMatchObject({
+      status: 403,
+      code: ErrorCode.ROLE_DENIED,
+    });
+    await expect(
+      service.getContent(otherCompanyUid, otherAdmin, template.uid),
+    ).rejects.toMatchObject({ status: 404, code: ErrorCode.NOT_FOUND });
+  });
+
+  it("getContent rejects corrupt template JSON with 500 INTERNAL_ERROR", async () => {
+    const companyUid = await createCompany("tpl-content-corrupt");
+    const admin = await createMember(companyUid, "OPERATOR", "Admin");
+    const template = await service.create(companyUid, admin, {
+      name: `Corrupt ${randomUUID()}`,
+      data: { valid: true },
+    });
+    const row = await prisma.documentTemplate.findUnique({ where: { uid: template.uid } });
+    storagePaths.push(row!.storageUid);
+    await writeFile(storage.getPath(row!.storageUid), JSON.stringify([1, 2]));
+
+    await expect(service.getContent(companyUid, admin, template.uid)).rejects.toMatchObject({
+      status: 500,
+      code: ErrorCode.INTERNAL_ERROR,
+    });
+  });
+
+  it("list scope=all returns shared plus assigned title templates with admin and search support", async () => {
+    const companyUid = await createCompany("tpl-list-all");
+    const admin = await createMember(companyUid, "OPERATOR", "Admin");
+    const member = await createMember(companyUid, "MEMBER", "Member");
+    const titleA = await prisma.title.create({
+      data: { companyUid, name: `List All A ${randomUUID()}` },
+    });
+    const titleB = await prisma.title.create({
+      data: { companyUid, name: `List All B ${randomUUID()}` },
+    });
+    await prisma.roleAssignment.create({
+      data: { companyUid, userUid: member.uid, titleUid: titleA.uid, role: "PLANNER" },
+    });
+    const token = randomUUID();
+    const shared = await service.create(companyUid, admin, {
+      name: `Shared ${token}`,
+      data: {},
+    });
+    const titleATemplate = await service.create(companyUid, admin, {
+      name: `TitleA ${token}`,
+      titleUid: titleA.uid,
+      data: {},
+    });
+    const titleBTemplate = await service.create(companyUid, admin, {
+      name: `TitleB ${token}`,
+      titleUid: titleB.uid,
+      data: {},
+    });
+
+    const memberList = await service.list(companyUid, member, { scope: "all" });
+    const memberUids = memberList.items.map((item) => item.uid);
+    expect(memberUids).toContain(shared.uid);
+    expect(memberUids).toContain(titleATemplate.uid);
+    expect(memberUids).not.toContain(titleBTemplate.uid);
+
+    const adminList = await service.list(companyUid, admin, { scope: "all" });
+    const adminUids = adminList.items.map((item) => item.uid);
+    expect(adminUids).toContain(shared.uid);
+    expect(adminUids).toContain(titleATemplate.uid);
+    expect(adminUids).toContain(titleBTemplate.uid);
+
+    const searched = await service.list(companyUid, admin, {
+      scope: "all",
+      search: `TitleA ${token}`,
+    });
+    expect(searched.items.map((item) => item.uid)).toEqual([titleATemplate.uid]);
+  });
+
+  it("returns 422 VALIDATION_ERROR for scope=all combined with titleUid at the route", async () => {
+    const companyUid = await createCompany("tpl-list-route");
+    const loginId = `tpl-route-${randomUUID()}`;
+    const password = "password-1234";
+    await prisma.user.create({
+      data: {
+        companyUid,
+        loginId,
+        password: await bcrypt.hash(password, 4),
+        name: "Route Admin",
+        companyRole: "OPERATOR",
+      },
+    });
+    const agent = request.agent(createApp());
+    const login = await agent.post("/auth/login").send({ loginId, password });
+    expect(login.status).toBe(200);
+    const response = await agent.get(
+      `/document-templates?scope=all&titleUid=${randomUUID()}`,
+    );
+    expect(response.status).toBe(422);
+    expect(response.body.code).toBe(ErrorCode.VALIDATION_ERROR);
   });
 });
