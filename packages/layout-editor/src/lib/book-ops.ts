@@ -1,5 +1,9 @@
 import type { BookOp } from '@publix/dto';
-import type { BookData, BookDocumentEntry } from 'layout-element/react';
+import {
+  resolveBookStyleSourceId as resolveEngineBookStyleSourceId,
+  type BookData,
+  type BookDocumentEntry,
+} from 'layout-element/react';
 
 /**
  * Insert a document entry into the book manifest at the given index (or appended).
@@ -98,16 +102,23 @@ export const moveBookDocument = (
 };
 
 /**
- * Resolve the effective style source document ID using the same rule as
- * `synchronizeBook` and `detectBookSyncDrift`: return `styleSourceDocumentId`
- * when it is a member of `book.documents`, otherwise fall back to the first
- * document ID (or `null` when the book has no documents).
+ * Resolve the effective style source document ID.
+ *
+ * 엔진(`layout-element`의 `resolveBookStyleSourceId`)이 제공하는 단일 소스 규칙에
+ * 위임한다 — `synchronizeBook`·`detectBookSyncDrift`와 동일한 판정을 보장한다:
+ * `styleSourceDocumentId`가 북 문서 목록의 멤버면 그 값을, 아니면 첫 문서 ID를,
+ * 문서가 없으면 `null`을 반환한다.
+ *
+ * @param book - 북 매니페스트
+ * @returns 유효 스타일 소스 문서 ID (북 문서가 없으면 null)
+ * @throws 없음
+ * @example
+ * ```ts
+ * resolveBookStyleSourceId({ documents: [{ id: 'd1', title: 'D1', sourceRef: 'd1' }] }); // 'd1'
+ * ```
  */
 export const resolveBookStyleSourceId = (book: BookData): string | null =>
-  book.styleSourceDocumentId !== undefined &&
-  book.documents.some((entry) => entry.id === book.styleSourceDocumentId)
-    ? book.styleSourceDocumentId
-    : (book.documents[0]?.id ?? null);
+  resolveEngineBookStyleSourceId(book);
 
 /**
  * Set the style source document after validating membership.
