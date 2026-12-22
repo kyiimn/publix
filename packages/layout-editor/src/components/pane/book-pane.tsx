@@ -36,6 +36,7 @@ import {
   type BookData,
   type BookDocumentEntry,
   type BookSyncDriftResult,
+  type DocumentData,
 } from 'layout-element/react';
 import { useBookContext, type BookHostAdapter } from '../../contexts';
 import { useBookDocumentPageCounts } from '../../hooks/use-book-document-page-counts';
@@ -54,6 +55,7 @@ import {
 import { loadBookDocsMap, saveBookChangedDocs } from '../../lib/book-io';
 import {
   formatBookSyncDriftItems,
+  resolveBookSyncSignature,
   resolveEffectiveBookSyncOptions,
   summarizeBookSyncDrift,
   type BookSyncDriftLine,
@@ -216,9 +218,25 @@ export type BookPaneProps = PanelSlotProps;
  */
 export const BookPane: React.FC<BookPaneProps> = () => {
   const ctx = useBookContext();
+  const ctxRef = React.useRef(ctx);
+  ctxRef.current = ctx;
   const adapter = ctx?.adapter ?? null;
   const book = ctx?.book ?? null;
   const saveBook = ctx?.saveBook;
+  const activeDocumentId = ctx?.activeDocumentId ?? null;
+  const liveActiveDocumentData =
+    activeDocumentId !== null && ctx?.getActiveDocumentData !== undefined
+      ? ctx.getActiveDocumentData()
+      : undefined;
+  // 지오메트리·본문 등 동기화와 무관한 편집에서는 재계산하지 않도록, 활성 문서의
+  // 동기화 관련 필드 서명을 반응 트리거로 사용한다(커밋마다 구조 복제 호출 방지).
+  const liveSyncSignature = React.useMemo(
+    () =>
+      liveActiveDocumentData === undefined
+        ? undefined
+        : resolveBookSyncSignature(liveActiveDocumentData),
+    [liveActiveDocumentData],
+  );
   const [numberingOpen, setNumberingOpen] = React.useState(false);
   const [syncOpen, setSyncOpen] = React.useState(false);
   const [docNumberingId, setDocNumberingId] = React.useState<string | null>(null);
@@ -237,6 +255,11 @@ export const BookPane: React.FC<BookPaneProps> = () => {
   const [syncDrift, setSyncDrift] = React.useState<BookSyncDriftResult | null>(null);
   const [pendingOutput, setPendingOutput] = React.useState<PendingOutput | null>(null);
   const syncDriftSeqRef = React.useRef(0);
+  const loadedDocsRef = React.useRef<{
+    book: BookData;
+    activeDocumentId: string | null;
+    docsById: Map<string, DocumentData>;
+  } | null>(null);
 
   const refreshSyncDrift = React.useCallback(async (): Promise<void> => {
     const seq = ++syncDriftSeqRef.current;
@@ -245,12 +268,28 @@ export const BookPane: React.FC<BookPaneProps> = () => {
       return;
     }
     try {
+      // 배지는 활성 문서만 라이브 데이터 기준으로 계산한다(InDesign 원형: 열린 문서는
+      // 동기화돼도 저장 전이므로 편집기 상태가 진실). 다이얼로그 동기화가 활성 문서에
+      // 라이브로 반영된 뒤 서버본 기준 배지가 되살아나는 문제(F1)를 막는다.
+      // 출력 가드(requestOutput)는 여전히 저장본 기준이다(C-7-2).
+      const liveCtx = ctxRef.current;
       const { docsById } = await loadBookDocsMap(
         book,
-        { adapter, activeDocumentId: null },
-        { preferActiveLive: false },
+        {
+          adapter,
+          activeDocumentId: liveCtx?.activeDocumentId ?? null,
+          ...(liveCtx?.getActiveDocumentData !== undefined && {
+            getActiveDocumentData: liveCtx.getActiveDocumentData,
+          }),
+        },
+        { preferActiveLive: true },
       );
       if (seq !== syncDriftSeqRef.current) return;
+      loadedDocsRef.current = {
+        book,
+        activeDocumentId: liveCtx?.activeDocumentId ?? null,
+        docsById,
+      };
       setSyncDrift(
         detectBookSyncDrift(book, docsById, resolveEffectiveBookSyncOptions(book.syncOptions)),
       );
@@ -258,11 +297,32 @@ export const BookPane: React.FC<BookPaneProps> = () => {
       if (seq !== syncDriftSeqRef.current) return;
       setSyncDrift(null);
     }
-  }, [book, adapter]);
+  }, [book, adapter, activeDocumentId]);
 
   React.useEffect(() => {
     void refreshSyncDrift();
   }, [refreshSyncDrift]);
+
+  // 활성 문서의 라이브 편집에 배지가 즉시 반응하도록, 마지막 전체 로드 맵에서
+  // 활성 문서 엔트리만 현재 라이브 데이터로 교체해 재계산한다(저장본 재로드 없음).
+  // 트리거는 동기화 관련 필드 서명(`liveSyncSignature`) — 지오메트리 전용 편집은 무시.
+  React.useEffect(() => {
+    const loaded = loadedDocsRef.current;
+    if (
+      loaded === null ||
+      loaded.book !== book ||
+      loaded.activeDocumentId !== activeDocumentId ||
+      activeDocumentId === null ||
+      liveActiveDocumentData === undefined
+    ) {
+      return;
+    }
+    const docsById = new Map(loaded.docsById);
+    docsById.set(activeDocumentId, liveActiveDocumentData);
+    setSyncDrift(
+      detectBookSyncDrift(book, docsById, resolveEffectiveBookSyncOptions(book.syncOptions)),
+    );
+  }, [book, activeDocumentId, liveSyncSignature]);
 
   const toggleDocumentSelection = (documentId: string, selected: boolean): void => {
     setSelectedDocumentIds((prev) => {
@@ -314,7 +374,6 @@ export const BookPane: React.FC<BookPaneProps> = () => {
   });
 
   const [localRefreshRevision, setLocalRefreshRevision] = React.useState(0);
-  const activeDocumentId = ctx?.activeDocumentId ?? null;
   const hasSharedCounts = ctx?.pageCounts !== undefined;
   const localCounts = useBookDocumentPageCounts(
     hasSharedCounts ? null : book,
@@ -619,7 +678,6 @@ export const BookPane: React.FC<BookPaneProps> = () => {
     documentUids?: string[],
   ): Promise<void> => {
     if (busy) return;
-    const seq = ++syncDriftSeqRef.current;
     setBusy(true);
     setErrorMessage(null);
     try {
@@ -634,7 +692,6 @@ export const BookPane: React.FC<BookPaneProps> = () => {
         documentUids === undefined
           ? allLines
           : allLines.filter((line) => documentUids.includes(line.documentId));
-      if (seq === syncDriftSeqRef.current) setSyncDrift(drift);
       if (lines.length === 0) {
         await performOutput(kind, documentUids);
         return;
@@ -1235,7 +1292,12 @@ export const BookPane: React.FC<BookPaneProps> = () => {
       <BookSyncDriftConfirmDialog
         open={pendingOutput !== null}
         onOpenChange={(open) => {
-          if (!open) setPendingOutput(null);
+          if (!open) {
+            setPendingOutput(null);
+            // 가드가 저장본 기준으로 계산하는 동안 배지 상태가 오염되지 않도록
+            // 닫을 때 라이브 기준 배지를 다시 계산한다(F1).
+            void refreshSyncDrift();
+          }
         }}
         busy={busy}
         lines={pendingOutput?.lines ?? []}

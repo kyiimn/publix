@@ -602,13 +602,14 @@ describe('BookPane', () => {
     expect(document.querySelector('[data-book-doc-sync-drift]')).toBeNull();
   });
 
-  it('computes drift and the output guard from saved copies even when active live data differs (C-7-2)', async () => {
+  it('badge follows live active data while the output guard still follows saved copies (C-7-2)', async () => {
     const adapter = makeAdapter(
       makeBook(),
-      vi.fn(async (id: string) => makeStyledDoc(id, id === 'd1' ? 4 : 3)),
+      vi.fn(async (id: string) => makeStyledDoc(id, 4)),
     );
     adapter.exportBookPdf = vi.fn(async () => undefined);
-    // 라이브 d1(fontSize 3)은 d2와 동일 — 저장본(d1 fontSize 4) 기준이 아니면 드리프트가 숨겨진다.
+    // 라이브 d1(fontSize 3)은 d2와 다름 — 배지는 라이브 기준이라 d2 드리프트가 나타난다.
+    // 저장본은 전부 동기화(4)되어 있어 가드는 통과해야 한다.
     const liveD1 = makeStyledDoc('d1', 3);
     render(
       <BookProvider adapter={adapter} getActiveDocumentData={() => liveD1}>
@@ -620,10 +621,78 @@ describe('BookPane', () => {
         '동기화 필요 1문서',
       );
     });
-    expect(adapter.loadDocument).toHaveBeenCalledWith('d1');
     fireEvent.click(screen.getByRole('button', { name: 'PDF 내보내기' }));
-    await screen.findByRole('dialog');
-    expect(adapter.exportBookPdf).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(adapter.exportBookPdf).toHaveBeenCalled();
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(adapter.loadDocument).toHaveBeenCalledWith('d1');
+  });
+
+  it('shows drift badge for an active target document from its live data (F1)', async () => {
+    const adapter = makeAdapter(
+      makeBook(),
+      vi.fn(async (id: string) => makeStyledDoc(id, 4)),
+    );
+    // 저장본 d2는 동기화(4)되어 있지만 라이브 d2는 드리프트(3) — 배지는 라이브를 따른다.
+    const liveD2 = makeStyledDoc('d2', 3);
+    render(
+      <BookProvider
+        adapter={{ ...adapter, activeDocumentId: 'd2' }}
+        getActiveDocumentData={() => liveD2}
+      >
+        <BookPane sidebarOpen />
+      </BookProvider>,
+    );
+    await waitFor(() => {
+      expect(document.querySelector('[data-book-sync-drift]')?.textContent).toBe(
+        '동기화 필요 1문서',
+      );
+    });
+    const rowD2 = document.querySelector('[data-book-document-id="d2"]');
+    expect(rowD2?.querySelector('[data-book-doc-sync-drift]')).not.toBeNull();
+  });
+
+  it('recomputes the drift badge reactively when the active document live data changes', async () => {
+    const adapter = makeAdapter(
+      makeBook(),
+      vi.fn(async (id: string) => makeStyledDoc(id, 4)),
+    );
+    const liveRef: { current: DocumentData } = { current: makeStyledDoc('d2', 3) };
+    const Harness: React.FC = () => {
+      const [, bump] = React.useState(0);
+      return (
+        <div>
+          <button type="button" onClick={() => bump((v) => v + 1)}>
+            bump
+          </button>
+          <BookProvider
+            adapter={{ ...adapter, activeDocumentId: 'd2' }}
+            getActiveDocumentData={() => liveRef.current}
+          >
+            <BookPane sidebarOpen />
+          </BookProvider>
+        </div>
+      );
+    };
+    render(<Harness />);
+    await waitFor(() => {
+      expect(document.querySelector('[data-book-sync-drift]')?.textContent).toBe(
+        '동기화 필요 1문서',
+      );
+    });
+    const d2LoadCallsBefore = (
+      adapter.loadDocument as ReturnType<typeof vi.fn>
+    ).mock.calls.filter((call) => call[0] === 'd2').length;
+    liveRef.current = makeStyledDoc('d2', 4);
+    fireEvent.click(screen.getByRole('button', { name: 'bump' }));
+    await waitFor(() => {
+      expect(document.querySelector('[data-book-sync-drift]')).toBeNull();
+    });
+    const d2LoadCallsAfter = (
+      adapter.loadDocument as ReturnType<typeof vi.fn>
+    ).mock.calls.filter((call) => call[0] === 'd2').length;
+    expect(d2LoadCallsAfter).toBe(d2LoadCallsBefore);
   });
 
   it('exports immediately without a dialog when there is no drift', async () => {
