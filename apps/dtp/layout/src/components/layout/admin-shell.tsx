@@ -1,6 +1,5 @@
 import * as React from 'react';
 import {
-  ArrowLeft,
   FileOutput,
   Landmark,
   ListChecks,
@@ -59,10 +58,6 @@ export const createAdminNavGroups = (
       { label: '출력 프리셋', icon: FileOutput, to: '/admin/output-preset' } satisfies NavItem,
       { label: '출력 작업', icon: ListChecks, to: '/admin/output-job' } satisfies NavItem,
     ],
-  },
-  {
-    label: '편집기',
-    items: [{ label: '출판물 목록', icon: ArrowLeft, to: '/' } satisfies NavItem],
   },
 ];
 

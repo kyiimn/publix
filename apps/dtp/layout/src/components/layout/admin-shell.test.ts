@@ -22,5 +22,6 @@ describe('admin navigation', () => {
     expect(targets).not.toContain('/admin/edition');
     expect(targets).not.toContain('/admin/document');
     expect(targets).not.toContain('/admin/book');
+    expect(targets).not.toContain('/');
   });
 });
