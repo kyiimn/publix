@@ -192,7 +192,7 @@ export function TextStylePresetEditor({
         >
           {mode !== 'create' && uid && (
             <div className="grid gap-1.5">
-              <Label htmlFor="preset-uid" className="text-xs">UID</Label>
+              <Label htmlFor="preset-uid" className="text-xs">고유 ID</Label>
               <Input id="preset-uid" value={uid} disabled />
             </div>
           )}

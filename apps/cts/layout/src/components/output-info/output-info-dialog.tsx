@@ -34,6 +34,11 @@ const EMPTY_TARGET: OutputTarget = {
   ftp_port: 21,
 };
 
+const OUTPUT_TARGET_TYPE_ITEMS: ReadonlyArray<{ value: OutputTargetType; label: string }> = [
+  { value: 'LOCAL', label: '로컬' },
+  { value: 'FTP', label: 'FTP' },
+];
+
 const outputTargetSchema = z.object({
   type: z.enum(['LOCAL', 'FTP']),
   filename: z.string().min(1).max(512),
@@ -102,14 +107,18 @@ function TargetSection({ label, enabled, target, onTargetChange }: TargetSection
         <Label htmlFor={`${label}-type`}>전송 유형</Label>
         <Select
           value={current.type}
+          items={OUTPUT_TARGET_TYPE_ITEMS}
           onValueChange={(val) => update({ type: val as OutputTargetType })}
         >
           <SelectTrigger id={`${label}-type`}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="LOCAL">LOCAL</SelectItem>
-            <SelectItem value="FTP">FTP</SelectItem>
+            {OUTPUT_TARGET_TYPE_ITEMS.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
       </div>
@@ -341,7 +350,7 @@ export function OutputInfoDialog({
             <form id="output-info-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2 max-h-[70vh] overflow-y-auto">
               {isEdit && outputInfo && (
                 <div className="grid gap-2">
-                  <Label htmlFor="uid">UID</Label>
+                  <Label htmlFor="uid">고유 ID</Label>
                   <Input id="uid" value={outputInfo.uid} disabled />
                 </div>
               )}

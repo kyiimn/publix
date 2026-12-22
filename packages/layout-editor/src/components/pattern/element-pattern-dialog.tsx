@@ -96,7 +96,7 @@ export function ElementPatternDialog({
           <div className="flex shrink-0 flex-col gap-4">
             {mode === 'edit' && uid && (
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="element-pattern-uid">UID</Label>
+                <Label htmlFor="element-pattern-uid">고유 ID</Label>
                 <Input id="element-pattern-uid" value={uid} disabled />
               </div>
             )}

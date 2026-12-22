@@ -58,6 +58,12 @@ export type BookPreflightPrintSpec = {
 
 const BOOK_ISSUE_CATEGORY = 'document-reference' as const;
 
+const BINDING_TYPE_LABELS: Record<BindingTypeValue, string> = {
+  PERFECT: '무선철',
+  SADDLE_STITCH: '중철',
+  HARDCOVER: '양장',
+};
+
 const makeBookIssue = (params: {
   id: string;
   ruleId: string;
@@ -268,7 +274,7 @@ export const runBookPreflight = async (
           ruleId: 'book-spine-width',
           severity: 'info',
           title: '권장 책등 폭',
-          message: `권장 책등 폭은 약 ${spineWidthMm.toFixed(2)}mm입니다 (총 ${totalPdfPages}쪽, ${printSpec.bindingType ?? 'PERFECT'}).`,
+          message: `권장 책등 폭은 약 ${spineWidthMm.toFixed(2)}mm입니다 (총 ${totalPdfPages}쪽, ${BINDING_TYPE_LABELS[printSpec.bindingType ?? 'PERFECT']}).`,
           details: { totalPdfPages, spineWidthMm: Number(spineWidthMm.toFixed(2)) },
         }),
       );

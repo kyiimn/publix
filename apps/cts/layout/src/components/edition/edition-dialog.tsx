@@ -201,7 +201,7 @@ export function EditionDialog({
             <form id="edition-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
               {isEdit && edition && (
                 <div className="grid gap-2">
-                  <Label htmlFor="uid">UID</Label>
+                  <Label htmlFor="uid">고유 ID</Label>
                   <Input id="uid" value={edition.uid} disabled />
                 </div>
               )}

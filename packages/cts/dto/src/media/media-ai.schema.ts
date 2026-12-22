@@ -13,7 +13,7 @@ export const AI_TYPE_LABELS: Record<AIType, string> = {
   OPENAI: "OpenAI",
   CLAUDE: "Claude",
   GEMINI: "Gemini",
-  CUSTOM: "CUSTOM",
+  CUSTOM: "사용자 정의",
 };
 
 /**
@@ -52,7 +52,7 @@ export const upsertMediaAiSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["apiUrl"],
-        message: "CUSTOM 타입에서는 API URL이 필수입니다.",
+        message: "사용자 정의 유형에서는 API URL이 필수입니다.",
       });
     }
     if (data.type !== "NONE") {
@@ -60,14 +60,14 @@ export const upsertMediaAiSchema = z
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["apiKey"],
-          message: "AI 타입이 NONE이 아닌 경우 API Key가 필수입니다.",
+          message: "AI를 사용하는 경우 API Key가 필수입니다.",
         });
       }
       if (!data.apiModel || data.apiModel.trim() === "") {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["apiModel"],
-          message: "AI 타입이 NONE이 아닌 경우 API Model이 필수입니다.",
+          message: "AI를 사용하는 경우 API Model이 필수입니다.",
         });
       }
     }

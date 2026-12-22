@@ -201,7 +201,7 @@ export function SectionDialog({
             <form id="section-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
               {isEdit && section && (
                 <div className="grid gap-2">
-                  <Label htmlFor="uid">UID</Label>
+                  <Label htmlFor="uid">고유 ID</Label>
                   <Input id="uid" value={section.uid} disabled />
                 </div>
               )}

@@ -1,5 +1,7 @@
 import { isPrismaError } from "@publix/dtp-db";
-import { ErrorCode, HttpError } from "@publix/core";
+import { createLogger, ErrorCode, HttpError } from "@publix/core";
+
+const logger = createLogger("db-error");
 
 const extractDuplicateFields = (
   meta: unknown,
@@ -38,6 +40,14 @@ const extractDuplicateFields = (
   return "field";
 };
 
+/**
+ * Converts a known Prisma error into an HttpError with client-safe Korean messages.
+ *
+ * @param error - Caught error.
+ * @param fieldLabels - Optional human-readable labels for constrained fields.
+ * @returns This function never returns.
+ * @throws {HttpError} When the error is a known Prisma error.
+ */
 export const throwPrismaAsHttpError = (
   error: unknown,
   fieldLabels?: Record<string, string>,
@@ -45,12 +55,13 @@ export const throwPrismaAsHttpError = (
   if (isPrismaError(error)) {
     if (error.code === "P2002") {
       const fields = extractDuplicateFields(error.meta, fieldLabels);
-      throw new HttpError(422, `Duplicate value for: ${fields}`, ErrorCode.DUPLICATE);
+      throw new HttpError(422, `이미 존재하는 값입니다: ${fields}`, ErrorCode.DUPLICATE);
     }
     if (error.code === "P2025") {
-      throw new HttpError(404, "Record not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "대상을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
-    throw new HttpError(400, `Database error: ${error.message}`, ErrorCode.DB_ERROR);
+    logger.error("Prisma error", error);
+    throw new HttpError(400, "데이터베이스 오류가 발생했습니다.", ErrorCode.DB_ERROR);
   }
   throw error;
 };

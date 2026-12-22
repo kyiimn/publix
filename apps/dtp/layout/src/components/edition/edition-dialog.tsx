@@ -909,7 +909,7 @@ export function EditionStatusDialog({
             data-edition-sync-drift-warning
             className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
           >
-            <p>스타일 동기화가 필요한 문서가 있습니다. 비차단 안내이며, 계속 상태 변경하면 진행합니다.</p>
+            <p>스타일 동기화가 필요한 문서가 있습니다. 계속 상태 변경하면 진행됩니다.</p>
             {warning.books.map((book) => (
               <section key={book.bookUid} className="mt-2">
                 <p className="font-medium">{book.bookName}:</p>

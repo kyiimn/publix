@@ -183,7 +183,7 @@ export function MediaDialog({
 
               {isEdit && media && (
                 <div className="grid gap-2">
-                  <Label htmlFor="uid">UID</Label>
+                  <Label htmlFor="uid">고유 ID</Label>
                   <Input id="uid" value={media.uid} disabled />
                 </div>
               )}

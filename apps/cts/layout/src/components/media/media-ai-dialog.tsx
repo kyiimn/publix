@@ -31,7 +31,7 @@ const AI_TYPE_ITEMS: ReadonlyArray<{ value: AIType; label: string }> = [
   { value: 'OPENAI', label: 'OpenAI' },
   { value: 'CLAUDE', label: 'Claude' },
   { value: 'GEMINI', label: 'Gemini' },
-  { value: 'CUSTOM', label: 'CUSTOM' },
+  { value: 'CUSTOM', label: '사용자 정의' },
 ];
 
 const mediaAiFormSchema = upsertMediaAiSchema;
@@ -244,7 +244,7 @@ export function MediaAiDialog({
                 </SelectContent>
               </Select>
               <p className="text-xs text-muted-foreground">
-                CUSTOM 타입은 API URL이 필수입니다. NONE이 아닌 경우 API Key, API Model이 필수입니다.
+                사용자 정의 유형은 API URL이 필수입니다. AI를 사용하는 경우 API Key와 API Model이 필수입니다.
               </p>
             </div>
 

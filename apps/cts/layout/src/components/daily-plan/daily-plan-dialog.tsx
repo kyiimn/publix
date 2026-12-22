@@ -381,7 +381,7 @@ export function PagePlanDialog({
             <form id="daily-plan-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2 max-h-[70vh] overflow-y-auto pr-1">
               {isEdit && pagePlan && (
                 <div className="grid gap-2">
-                  <Label htmlFor="uid">UID</Label>
+                  <Label htmlFor="uid">고유 ID</Label>
                   <Input id="uid" value={pagePlan.uid} disabled />
                 </div>
               )}

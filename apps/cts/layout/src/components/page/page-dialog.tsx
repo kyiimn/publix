@@ -197,7 +197,7 @@ export function PageDialog({
             <form id="page-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
               {isEdit && page && (
                 <div className="grid gap-2">
-                  <Label htmlFor="uid">UID</Label>
+                  <Label htmlFor="uid">고유 ID</Label>
                   <Input id="uid" value={page.uid} disabled />
                 </div>
               )}

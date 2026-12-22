@@ -180,7 +180,7 @@ export function CompanyDialog({
             <form id="company-form" onSubmit={handleSubmit} className="grid gap-4 py-2">
               {isEdit && company && (
                 <div className="grid gap-2">
-                  <Label htmlFor="uid">UID</Label>
+                  <Label htmlFor="uid">고유 ID</Label>
                   <Input id="uid" value={company.uid} disabled />
                 </div>
               )}

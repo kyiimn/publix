@@ -131,11 +131,6 @@ export const BookSyncDialog: React.FC<BookSyncDialogProps> = ({ open, onOpenChan
             </div>
           )}
 
-          <p className="text-[11px] text-muted-foreground">
-            InDesign 동기화 옵션 대응: 문단·문자 스타일, 색상, 마스터 페이지, 목차 스타일, 상호참조 형식, 목록.
-            각주·미주 옵션은 본 제품 확장입니다. 상호참조 본문은 [북 전체 갱신]으로 재해석됩니다.
-          </p>
-
           <div className="grid grid-cols-2 gap-1">
             {BOOK_SYNC_OPTION_ITEMS.map((item) => (
               <div key={item.key} className="flex items-center gap-2">

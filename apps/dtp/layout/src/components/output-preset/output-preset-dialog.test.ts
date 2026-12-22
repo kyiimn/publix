@@ -112,7 +112,7 @@ describe('output preset helpers', () => {
         enableBleedMarks: false,
       }),
     ).toBe('—');
-    expect(formatOutputTarget({ type: 'LOCAL', filename: 'a.pdf', ftp_port: 21 })).toBe('LOCAL: a.pdf');
+    expect(formatOutputTarget({ type: 'LOCAL', filename: 'a.pdf', ftp_port: 21 })).toBe('로컬: a.pdf');
     expect(formatOutputTarget(null)).toBe('—');
   });
 });

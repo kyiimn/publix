@@ -149,7 +149,7 @@ describe('EditionStatusDialog sync drift warning', () => {
     });
     const warning = document.querySelector('[data-edition-sync-drift-warning]');
     expect(warning?.textContent).toContain(
-      '스타일 동기화가 필요한 문서가 있습니다. 비차단 안내이며, 계속 상태 변경하면 진행합니다.',
+      '스타일 동기화가 필요한 문서가 있습니다. 계속 상태 변경하면 진행됩니다.',
     );
     expect(warning?.textContent).toContain('본문 북');
     expect(warning?.textContent).toContain('2장');

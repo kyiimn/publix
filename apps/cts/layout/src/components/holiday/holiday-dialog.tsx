@@ -245,7 +245,7 @@ export function HolidayDialog({
             <form id="holiday-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
               {isEdit && holiday && (
                 <div className="grid gap-2">
-                  <Label htmlFor="uid">UID</Label>
+                  <Label htmlFor="uid">고유 ID</Label>
                   <Input id="uid" value={holiday.uid} disabled />
                 </div>
               )}

@@ -20,17 +20,29 @@ export function throwPrismaAsHttpError(
     if (error.code === "P2002") {
       const meta = error.meta as { target?: string[] } | undefined;
       const fields = meta?.target?.map((f) => fieldLabels?.[f] ?? f).join(", ") ?? "field";
-      throw new HttpError(422, `Duplicate value for: ${fields}`, "DUPLICATE");
+      throw new HttpError(422, `이미 존재하는 값입니다: ${fields}`, "DUPLICATE");
     }
     if (error.code === "P2025") {
-      throw new HttpError(404, "Record not found", "NOT_FOUND");
+      throw new HttpError(404, "대상을 찾을 수 없습니다.", "NOT_FOUND");
     }
-    throw new HttpError(400, `Database error: ${error.message}`, "DB_ERROR");
+    logger.error("Prisma error", error);
+    throw new HttpError(400, "데이터베이스 오류가 발생했습니다.", "DB_ERROR");
   }
   throw error;
 }
 
-export function handleControllerError(error: unknown, context: string): { status: number; response: { ok: false; message: string } } {
+/**
+ * Maps a controller error to a safe client response without leaking raw internals.
+ *
+ * @param error - Caught error.
+ * @param context - Log context label.
+ * @returns HTTP status and a client-safe response body.
+ * @throws This function does not throw.
+ */
+export function handleControllerError(
+  error: unknown,
+  context: string,
+): { status: number; response: { ok: false; message: string; code?: string } } {
   logger.error(`[${context}] Error`, error);
 
   if (error instanceof HttpError) {
@@ -42,11 +54,11 @@ export function handleControllerError(error: unknown, context: string): { status
   if (isPrismaError(error)) {
     return {
       status: 400,
-      response: { ok: false, message: `DB error: ${error.message}` },
+      response: { ok: false, message: "데이터베이스 오류가 발생했습니다.", code: "DB_ERROR" },
     };
   }
   if (error instanceof Error) {
-    return { status: 400, response: { ok: false, message: error.message } };
+    return { status: 400, response: { ok: false, message: "요청을 처리할 수 없습니다." } };
   }
-  return { status: 500, response: { ok: false, message: "Unknown error" } };
+  return { status: 500, response: { ok: false, message: "알 수 없는 오류가 발생했습니다." } };
 }

@@ -249,7 +249,7 @@ export const ColorDialog = ({
               <div className="flex flex-col gap-4">
                 {isEdit && color && (
                   <div className="grid gap-2">
-                    <Label htmlFor="uid">UID</Label>
+                    <Label htmlFor="uid">고유 ID</Label>
                     <Input id="uid" value={color.uid} disabled />
                   </div>
                 )}

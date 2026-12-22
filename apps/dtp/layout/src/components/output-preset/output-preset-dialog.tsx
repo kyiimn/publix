@@ -56,6 +56,11 @@ export type OutputPresetForm = {
   tiffTarget: TargetForm;
 };
 
+const OUTPUT_TARGET_TYPE_ITEMS: ReadonlyArray<{ value: TargetForm['type']; label: string }> = [
+  { value: 'LOCAL', label: '로컬' },
+  { value: 'FTP', label: 'FTP' },
+];
+
 const emptyTarget = (): TargetForm => ({
   enabled: false,
   type: 'LOCAL',
@@ -195,16 +200,20 @@ function TargetFields({ idPrefix, label, form, onChange }: TargetFieldsProps): R
               <Label htmlFor={`${idPrefix}-type`}>전송 방식</Label>
               <Select
                 value={form.type}
+                items={OUTPUT_TARGET_TYPE_ITEMS}
                 onValueChange={(value) => {
                   if (value === 'LOCAL' || value === 'FTP') onChange({ type: value });
                 }}
               >
                 <SelectTrigger id={`${idPrefix}-type`} className="w-full">
-                  <SelectValue placeholder="전송 방식">{form.type}</SelectValue>
+                  <SelectValue placeholder="전송 방식" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="LOCAL">LOCAL</SelectItem>
-                  <SelectItem value="FTP">FTP</SelectItem>
+                  {OUTPUT_TARGET_TYPE_ITEMS.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>

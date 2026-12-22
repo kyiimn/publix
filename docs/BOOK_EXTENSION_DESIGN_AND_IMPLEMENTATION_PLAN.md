@@ -1811,11 +1811,11 @@ my-book/
 
 #### WU-27: 북 패널 문서 상태·수동 갱신 커맨드·동기화/번호 정책 정리 — ✅ 완료 (2026-12-20, Phase 7)
 
-* **목표:** 북 패널이 InDesign 북 패널의 상태 표시·수동 갱신 커맨드 관례에 정렬하고, 동기화·번호 옵션의 InDesign 대조 결과를 UI 문구·정책에 반영한다.
+* **목표:** 북 패널이 InDesign 북 패널의 상태 표시·수동 갱신 커맨드 관례에 정렬하고, 동기화·번호 옵션의 InDesign 대조 결과를 정책에 반영하되 내부 대조 메모는 UI에 노출하지 않는다.
 * **선순 조건:** WU-23·24·25.
 * **대상 파일:**
   * `[MODIFY]` `packages/layout-editor/src/components/pane/book-pane.tsx` — 문서 상태 배지(열림/missing/변경됨·로딩), 수동 커맨드 분리("번호 갱신" = 페이지·섹션·챕터 재계산 / "장문 갱신" = TOC·색인·xref), `?` 페이지 범위 표기
-  * `[MODIFY]` `packages/layout-editor/src/components/dialog/book-sync-dialog.tsx` — 동기화 옵션 항목별 InDesign 대응 표기(각주/미주 옵션 = 본 제품 확장 명시, §7.6 범위 외 항목 안내)
+  * `[MODIFY]` `packages/layout-editor/src/components/dialog/book-sync-dialog.tsx` — 동기화 옵션 UI는 옵션 항목만 노출한다(InDesign 대응·본 제품 확장 같은 내부 대조 메모는 UI 문구로 넣지 않는다)
   * `[MODIFY]` `packages/layout-editor/src/components/dialog/book-numbering-dialog.tsx` — `pageNumberPrefix` 길이/문자 제한(InDesign 8자 관례 검토) 및 "TOC·색인에 prefix 포함" 기본 동작 문구화(Include Prefix 토글 추가 여부는 이 WU에서 정책 확정)
   * `[MODIFY]` `apps/dtp/layout/src/lib/book/api-book-adapter.ts` — 문서 상태(잠금 여부·수정 시각) 조회 매핑(선택)
 * **구현 명세:**
@@ -1881,7 +1881,7 @@ my-book/
   - `generate-book-pdf.test.ts` — 수동 편집된 TOC 스토리(`EDITED-1..3`)를 그대로 렌더링하고 아웃라인·링크에 반영됨을 단언(PDF-gen은 문서를 처리·변이하지 않음) + 기존 3문서 북 파리티 유지. `packages/layout-element/src/engine/book-process.test.ts` — 엔진 `processBookDocuments`의 내용 갱신·배치 없음·미배치 색인 스토리 미생성·반복 처리 무변경·파트 선택 검증.
 - **WU-27 (북 패널 상태·수동 갱신·정책 정리)**
   - `book-pane.tsx` — 상태 배지(`data-book-doc-status="open|missing"`), 누락 문서 `?`, 수동 "번호 갱신" 버튼(`notifyNumberingChanged`+`notifyChanged`+재로드).
-  - `book-numbering-dialog.tsx` — 자동 갱신 토글 동작 설명 문구. `book-document-numbering-dialog.tsx` — 페이지 번호 접두사 8자 제한(InDesign 관례). `book-sync-dialog.tsx` — InDesign 동기화 옵션 대응·확장 항목 안내.
+  - `book-numbering-dialog.tsx` — 자동 갱신 토글 동작 설명 문구. `book-document-numbering-dialog.tsx` — 페이지 번호 접두사 8자 제한. `book-sync-dialog.tsx` — 동기화 옵션만 노출(내부 InDesign 대조 메모 비노출).
 
 #### 검증 결과 (2026-12-20)
 

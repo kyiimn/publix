@@ -123,7 +123,7 @@ export class MediaAiModelsService {
     }
 
     if (!apiUrl) {
-      throw new HttpError(400, "CUSTOM 타입은 API URL이 필요합니다.", "AI_MODELS_URL_REQUIRED");
+      throw new HttpError(400, "사용자 정의 유형은 API URL이 필요합니다.", "AI_MODELS_URL_REQUIRED");
     }
     return { models: await fetchCustomModels(apiUrl, apiKey) };
   };

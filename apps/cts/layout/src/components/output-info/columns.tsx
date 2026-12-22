@@ -2,9 +2,14 @@ import { type ColumnDef } from '@tanstack/react-table';
 import type { OutputInfoResponse, OutputTarget } from '@publix/cts-dto';
 import { DataTableColumnHeader } from '@publix/ui';
 
+const OUTPUT_TARGET_TYPE_LABELS: Record<OutputTarget['type'], string> = {
+  LOCAL: '로컬',
+  FTP: 'FTP',
+};
+
 const renderTargetBadge = (target: OutputTarget | null, enabled: boolean): string => {
   if (!enabled || !target) return '—';
-  return target.type;
+  return OUTPUT_TARGET_TYPE_LABELS[target.type];
 };
 
 const renderPrintMarks = (row: OutputInfoResponse): string => {

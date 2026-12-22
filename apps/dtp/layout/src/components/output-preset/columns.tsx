@@ -4,6 +4,11 @@ import { formatDate } from '@/lib/format-date';
 
 const EMPTY_VALUE = '—';
 
+const OUTPUT_TARGET_TYPE_LABELS: Record<OutputTarget['type'], string> = {
+  LOCAL: '로컬',
+  FTP: 'FTP',
+};
+
 /**
  * Formats an output target as a compact display string.
  *
@@ -13,11 +18,13 @@ const EMPTY_VALUE = '—';
  *
  * @example
  * ```ts
- * formatOutputTarget({ type: 'LOCAL', filename: 'out.pdf', ftp_port: 21 }); // 'LOCAL: out.pdf'
+ * formatOutputTarget({ type: 'LOCAL', filename: 'out.pdf', ftp_port: 21 }); // '로컬: out.pdf'
  * ```
  */
 export const formatOutputTarget = (target: OutputTarget | null): string =>
-  target === null ? EMPTY_VALUE : `${target.type}: ${target.filename}`;
+  target === null
+    ? EMPTY_VALUE
+    : `${OUTPUT_TARGET_TYPE_LABELS[target.type]}: ${target.filename}`;
 
 /**
  * Lists the enabled output flags of a preset.

@@ -2,7 +2,7 @@ import express, { Application, Request, Response, NextFunction } from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import { ZodError } from "zod";
-import { createLogger, ErrorCode } from "@publix/core";
+import { createLogger, ErrorCode, HttpError } from "@publix/core";
 import { allowIP } from "@/middlewares/ip-filter.middleware";
 import { decimalJsonMiddleware } from "@/middlewares/decimal-json.middleware";
 import { requestIdMiddleware } from "@/modules/log/request-id.middleware";
@@ -105,10 +105,18 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   const error = err as { status?: number; message?: string; stack?: string; code?: string };
   logger.error("Unhandled error", { stack: error.stack });
 
+  if (err instanceof HttpError) {
+    res.status(err.status).json({
+      ok: false,
+      message: err.message,
+      ...(err.code ? { code: err.code } : {}),
+    });
+    return;
+  }
+
   res.status(error.status ?? 500).json({
     ok: false,
-    message: error.message ?? "Internal server error",
-    ...(error.code ? { code: error.code } : {}),
+    message: "Internal server error",
   });
 });
 

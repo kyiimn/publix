@@ -201,7 +201,7 @@ export function RegionDialog({
             <form id="region-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
               {isEdit && region && (
                 <div className="grid gap-2">
-                  <Label htmlFor="uid">UID</Label>
+                  <Label htmlFor="uid">고유 ID</Label>
                   <Input id="uid" value={region.uid} disabled />
                 </div>
               )}

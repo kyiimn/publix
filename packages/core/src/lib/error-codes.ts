@@ -259,7 +259,7 @@ export const ERROR_MESSAGES_KR: Readonly<Record<ErrorCode, string>> = {
   [ErrorCode.AI_CONFIG_INCOMPLETE]: 'AI API Key 또는 Model이 설정되지 않았습니다.',
   [ErrorCode.AI_CHAT_FAILED]: 'AI 호출에 실패했습니다. 잠시 후 다시 시도해주세요.',
   [ErrorCode.AI_MODELS_FETCH_FAILED]: '모델 목록을 불러올 수 없습니다. 잠시 후 다시 시도해주세요.',
-  [ErrorCode.AI_MODELS_URL_REQUIRED]: 'CUSTOM 타입은 API URL이 필요합니다.',
+  [ErrorCode.AI_MODELS_URL_REQUIRED]: '사용자 정의 유형은 API URL이 필요합니다.',
 
   // AGENT (layout session MCP gateway)
   [ErrorCode.SESSION_UNAVAILABLE]: '편집 세션에 연결할 수 없습니다. 지면을 연 상태인지 확인해주세요.',

@@ -128,8 +128,8 @@ export const BookNumberingDialog: React.FC<BookNumberingDialogProps> = ({ open, 
             </Label>
           </div>
           <p className="text-[11px] text-muted-foreground">
-            끄면 페이지·섹션·챕터 번호는 [번호 갱신]으로만 반영됩니다. TOC·색인·상호참조는
-            수동 편집이 보존되며 [목차 업데이트]·[북 전체 갱신]을 명시적으로 실행할 때만 재생성됩니다.
+            끄면 페이지·섹션·챕터 번호는 [번호 갱신]을 실행할 때만 반영됩니다. 목차·색인·상호참조는
+            [목차 업데이트] 또는 [북 전체 갱신]을 실행할 때 갱신됩니다.
           </p>
           <div className="space-y-1">
             <Label className="text-xs">전체 쪽수 기준</Label>

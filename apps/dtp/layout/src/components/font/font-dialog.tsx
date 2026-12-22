@@ -445,7 +445,7 @@ export const FontDialog = ({
                 <form id="font-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
                   {isEdit && font && (
                     <div className="grid gap-2">
-                      <Label htmlFor="uid">UID</Label>
+                      <Label htmlFor="uid">고유 ID</Label>
                       <Input id="uid" value={font.uid} disabled />
                     </div>
                   )}
