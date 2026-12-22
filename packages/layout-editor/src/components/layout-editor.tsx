@@ -4091,11 +4091,16 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
             });
           },
           saveBookChangedDocs: async (changedIds, docsById) =>
-            saveBookChangedDocs(changedIds, docsById, {
-              adapter: effectiveBookAdapter,
-              activeDocumentId: effectiveBookAdapter.activeDocumentId,
-              applyActiveDocument: replaceDocument,
-            }),
+            saveBookChangedDocs(
+              changedIds,
+              docsById,
+              {
+                adapter: effectiveBookAdapter,
+                activeDocumentId: effectiveBookAdapter.activeDocumentId,
+                applyActiveDocument: replaceDocument,
+              },
+              { persistActiveDocument: true },
+            ),
           notifyChanged: handleBookChange,
           notifyNumberingChanged: handleNumberingChange,
         };
