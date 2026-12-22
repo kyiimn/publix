@@ -283,7 +283,7 @@ describe('useDocumentPicker', () => {
     const newButton = screen.getByRole('button', { name: '새 문서 만들기' }) as HTMLButtonElement;
     expect(newButton.disabled).toBe(true);
     expect(
-      screen.getByText('새 문서를 만들려면 발행 단위와 출판물 정보가 필요합니다.'),
+      screen.getByText('새 문서를 만들려면 발행본와 출판물 정보가 필요합니다.'),
     ).toBeTruthy();
   });
 });

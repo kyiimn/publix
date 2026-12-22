@@ -77,13 +77,13 @@ const selectTitleAndEdition = async (user: ReturnType<typeof userEvent.setup>): 
       ),
     ).toBe(true);
   });
-  const editionTrigger = screen.getByRole('combobox', { name: '발행 단위' }) as HTMLButtonElement;
+  const editionTrigger = screen.getByRole('combobox', { name: '발행본' }) as HTMLButtonElement;
   await waitFor(() => {
     expect(editionTrigger.disabled).toBe(false);
   });
   await user.click(editionTrigger);
   await user.click(await screen.findByRole('option', { name: '1판' }));
-  expect(screen.getByRole('combobox', { name: '발행 단위' }).textContent).toContain('1판');
+  expect(screen.getByRole('combobox', { name: '발행본' }).textContent).toContain('1판');
   await waitFor(() => {
     expect(
       mocks.fetchApi.mock.calls.some(([endpoint]) =>
@@ -182,7 +182,7 @@ describe('CreateTemplateFromDocumentDialog', () => {
       expect(toastSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           type: 'error',
-          description: expect.stringContaining('발행 단위 목록을 불러올 수 없습니다'),
+          description: expect.stringContaining('발행본 목록을 불러올 수 없습니다'),
         }),
       );
     });
@@ -218,7 +218,7 @@ describe('CreateTemplateFromDocumentDialog', () => {
     await user.click(await screen.findByRole('option', { name: '출판물 A' }));
     await waitFor(() => {
       expect(
-        (screen.getByRole('combobox', { name: '발행 단위' }) as HTMLButtonElement).disabled,
+        (screen.getByRole('combobox', { name: '발행본' }) as HTMLButtonElement).disabled,
       ).toBe(false);
     });
 
@@ -229,7 +229,7 @@ describe('CreateTemplateFromDocumentDialog', () => {
         expect.objectContaining({ type: 'error', description: expect.any(String) }),
       );
     });
-    await user.click(screen.getByRole('combobox', { name: '발행 단위' }));
+    await user.click(screen.getByRole('combobox', { name: '발행본' }));
     expect(screen.queryByRole('option', { name: '1판' })).toBeNull();
   });
 });

@@ -91,7 +91,7 @@ const roleAssignmentFormSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['scopeUid'],
-        message: data.scopeType === 'title' ? '출판물을 선택하세요' : '발행 단위를 선택하세요',
+        message: data.scopeType === 'title' ? '출판물을 선택하세요' : '발행본를 선택하세요',
       });
     }
   });
@@ -248,7 +248,7 @@ export function RoleAssignmentDialog({
       : form.scopeType === 'title'
         ? titles.find((title) => title.uid === form.titleUid)?.name ?? '출판물을 선택하세요'
         : editions.find((edition) => edition.uid === form.editionUid)?.name ??
-          '발행 단위를 선택하세요';
+          '발행본를 선택하세요';
 
   const subjectErrors = fieldErrors.subjectUid ?? [];
   const scopeErrors = fieldErrors.scopeUid ?? [];
@@ -268,7 +268,7 @@ export function RoleAssignmentDialog({
           <DialogHeader>
             <DialogTitle>{isEdit ? '역할 부여 수정' : '역할 부여 추가'}</DialogTitle>
             <DialogDescription>
-              사용자 또는 부서에 회사 전체·출판물·발행 단위 범위의 콘텐츠 역할을 부여합니다.
+              사용자 또는 부서에 회사 전체·출판물·발행본 범위의 콘텐츠 역할을 부여합니다.
             </DialogDescription>
           </DialogHeader>
           <form id="role-assignment-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
@@ -352,13 +352,13 @@ export function RoleAssignmentDialog({
                       ? '회사 전체'
                       : form.scopeType === 'title'
                         ? '출판물'
-                        : '발행 단위'}
+                        : '발행본'}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="company">회사 전체</SelectItem>
                   <SelectItem value="title">출판물</SelectItem>
-                  <SelectItem value="edition">발행 단위</SelectItem>
+                  <SelectItem value="edition">발행본</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -391,7 +391,7 @@ export function RoleAssignmentDialog({
                     }}
                   >
                     <SelectTrigger id="scopeUid" className="w-full">
-                      <SelectValue placeholder="발행 단위를 선택하세요">{selectedScopeName}</SelectValue>
+                      <SelectValue placeholder="발행본를 선택하세요">{selectedScopeName}</SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       {editions.map((edition) => (

@@ -6,7 +6,7 @@ import { AppShell } from '@/components/layout';
 
 /**
  * Publisher section layout — the shared shell wrapping the publisher routes
- * (`/` title list and `/editions/$titleUid`). Mirrors the CTS section-layout
+ * (`/` title list; `/editions/$titleUid` is retained as a deep-link dialog entry). Mirrors the CTS section-layout
  * idiom with the DTP user footer injected by the app `AppShell` wrapper.
  *
  * @returns The publisher section element with the authenticated route outlet.

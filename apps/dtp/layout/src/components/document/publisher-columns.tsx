@@ -41,7 +41,7 @@ export const createPublisherDocumentColumns = (
   },
   {
     id: 'editionName',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="발행 단위명" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="발행본명" />,
     accessorFn: (row) => row.editionName,
     cell: ({ row }) => row.original.editionName,
     enableSorting: false,

@@ -149,7 +149,7 @@ const EditorPage = (): React.ReactElement => {
     } else if (lockState.status === 'immutable') {
       toast.add({
         type: 'info',
-        description: '발행 완료 또는 보관된 발행 단위의 문서입니다. 읽기 전용으로 표시됩니다.',
+        description: '발행 완료 또는 보관된 발행본의 문서입니다. 읽기 전용으로 표시됩니다.',
       });
     } else if (lockState.status === 'error') {
       toast.add({
@@ -212,7 +212,7 @@ const EditorPage = (): React.ReactElement => {
         );
         if (cancelled()) return false;
         if (edition === undefined) {
-          toast.add({ type: 'error', description: '발행 단위 정보를 찾을 수 없습니다.' });
+          toast.add({ type: 'error', description: '발행본 정보를 찾을 수 없습니다.' });
           return false;
         }
         setLayoutResourceTitleUid(edition.titleUid);
@@ -368,7 +368,7 @@ const EditorPage = (): React.ReactElement => {
 
   const infoItems = [
     { label: '출판물', value: titleName },
-    { label: '발행 단위', value: edition?.name ?? '' },
+    { label: '발행본', value: edition?.name ?? '' },
     { label: '상태', value: edition !== null ? formatEditionStatus(edition.status) : '' },
     { label: '문서', value: documentTitle },
     { label: '버전', value: String(version) },

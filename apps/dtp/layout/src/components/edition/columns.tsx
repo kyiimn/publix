@@ -83,7 +83,7 @@ export const createColumns = (
 ): ColumnDef<EditionResponse>[] => [
   {
     accessorKey: 'name',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="발행 단위명" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="발행본명" />,
     enableSorting: false,
   },
   {

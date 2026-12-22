@@ -30,7 +30,7 @@ export const createColumns = (lookups: BookColumnLookups): ColumnDef<BookSummary
   },
   {
     id: 'editionName',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="발행 단위" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="발행본" />,
     cell: ({ row }) => lookups.editionLabel(row.original.editionUid) ?? EMPTY_VALUE,
     enableSorting: false,
   },

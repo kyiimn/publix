@@ -14,14 +14,14 @@ import {
   type OnChangeFn,
   type SortingState,
 } from '@publix/ui';
-import { Plus } from 'lucide-react';
+import { BookPlus } from 'lucide-react';
 import {
   TitleDialog,
   createPublisherColumns,
   toTitlePayload,
   type TitleFormData,
 } from '@/components/title';
-import { InitializeWizardDialog } from '@/components/initialize';
+import { EditionsDialog } from '@/components/edition';
 import { resolveSubmitError } from '@/lib/resolve-submit-error';
 import type { TitleListResponse } from '@/lib/list-responses';
 
@@ -61,7 +61,7 @@ const TitleListPage = (): React.ReactElement => {
   const [sorting, setSorting] = React.useState<SortingState>([]);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editTitle, setEditTitle] = React.useState<TitleResponse | undefined>(undefined);
-  const [wizardOpen, setWizardOpen] = React.useState(false);
+  const [detailTitleUid, setDetailTitleUid] = React.useState<string | null>(null);
 
   const { inputValue, setInputValue } = useDebouncedSearch({
     value: search,
@@ -97,15 +97,9 @@ const TitleListPage = (): React.ReactElement => {
     void refreshData();
   }, [refreshData]);
 
-  const handleOpenEditions = React.useCallback(
-    (title: TitleResponse): void => {
-      void navigate({
-        to: '/editions/$titleUid',
-        params: { titleUid: title.uid },
-      });
-    },
-    [navigate],
-  );
+  const handleOpenEditions = React.useCallback((title: TitleResponse): void => {
+    setDetailTitleUid(title.uid);
+  }, []);
 
   const columns = React.useMemo(() => createPublisherColumns(), []);
 
@@ -180,7 +174,7 @@ const TitleListPage = (): React.ReactElement => {
     },
     extraItems: (title) => (
       <ContextMenuItem onClick={() => handleOpenEditions(title)}>
-        발행 단위 보기
+        발행본 보기
       </ContextMenuItem>
     ),
   });
@@ -219,19 +213,15 @@ const TitleListPage = (): React.ReactElement => {
                 onChange={(event) => setInputValue(event.target.value)}
                 className="max-w-52"
               />
-              <Button className="ml-auto" onClick={() => setWizardOpen(true)}>
-                <Plus />
-                새 발행 만들기
-              </Button>
               <Button
-                variant="outline"
+                className="ml-auto"
                 onClick={() => {
                   setEditTitle(undefined);
                   setDialogOpen(true);
                 }}
               >
-                <Plus />
-                출판물 추가
+                <BookPlus />
+                새 출판물
               </Button>
             </div>
           )}
@@ -250,7 +240,22 @@ const TitleListPage = (): React.ReactElement => {
         onSubmit={handleSubmit}
         onDelete={handleDelete}
       />
-      <InitializeWizardDialog open={wizardOpen} onOpenChange={setWizardOpen} />
+      {detailTitleUid !== null && (
+        <EditionsDialog
+          open
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setDetailTitleUid(null);
+          }}
+          titleUid={detailTitleUid}
+          onOpenEditor={(documentUid) => {
+            setDetailTitleUid(null);
+            void navigate({
+              to: '/editor/$documentUid',
+              params: { documentUid },
+            });
+          }}
+        />
+      )}
     </div>
   );
 };

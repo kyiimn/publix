@@ -34,7 +34,7 @@ import {
 import { CreateTemplateFromSpecDialogs } from '@/components/template';
 
 const documentFormSchema = z.object({
-  editionUid: z.string().uuid('발행 단위를 선택하세요'),
+  editionUid: z.string().uuid('발행본를 선택하세요'),
   title: z.string().trim().min(1, '문서명을 입력하세요').max(200, '문서명은 200자 이하여야 합니다'),
   documentTemplateUid: z.string(),
 });
@@ -180,7 +180,7 @@ export function DocumentDialog({
   }, [document, onDelete, onOpenChange, onSaved]);
 
   const selectedEdition = editions.find((edition) => edition.uid === form.editionUid);
-  const selectedEditionName = selectedEdition?.name ?? '발행 단위를 선택하세요';
+  const selectedEditionName = selectedEdition?.name ?? '발행본를 선택하세요';
   const selectedTemplateName =
     displayTemplates.find((template) => template.uid === form.documentTemplateUid)?.name ??
     '문서 템플릿을 선택하세요';
@@ -203,7 +203,7 @@ export function DocumentDialog({
             <DialogDescription>
               {isEdit
                 ? '문서명을 수정합니다.'
-                : '발행 단위 아래에 새 문서를 생성합니다. 내용은 편집기에서 작성합니다.'}
+                : '발행본 아래에 새 문서를 생성합니다. 내용은 편집기에서 작성합니다.'}
             </DialogDescription>
           </DialogHeader>
           {loading ? (
@@ -213,7 +213,7 @@ export function DocumentDialog({
           ) : (
             <form id="document-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
               <div className="grid gap-2">
-                <Label htmlFor="document-edition">발행 단위</Label>
+                <Label htmlFor="document-edition">발행본</Label>
                 <Select
                   value={form.editionUid === '' ? null : form.editionUid}
                   onValueChange={(value) => {
@@ -221,7 +221,7 @@ export function DocumentDialog({
                   }}
                 >
                   <SelectTrigger id="document-edition" className="w-full" disabled={isEdit}>
-                    <SelectValue placeholder="발행 단위를 선택하세요">
+                    <SelectValue placeholder="발행본를 선택하세요">
                       {selectedEditionName}
                     </SelectValue>
                   </SelectTrigger>

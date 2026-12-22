@@ -304,7 +304,7 @@ export const CompositionDialog = ({
           <DialogHeader>
             <DialogTitle>{isEdit ? '구성 템플릿 수정' : '구성 템플릿 추가'}</DialogTitle>
             <DialogDescription>
-              문서 템플릿을 순서대로 나열해 발행 단위 구성을 정의합니다.
+              문서 템플릿을 순서대로 나열해 발행본 구성을 정의합니다.
             </DialogDescription>
           </DialogHeader>
           <form id="composition-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
@@ -438,7 +438,7 @@ export const CompositionDialog = ({
             <AlertDialogTitle>구성 템플릿을 삭제하시겠습니까?</AlertDialogTitle>
             <AlertDialogDescription>
               &ldquo;{composition?.name}&rdquo; 구성 템플릿이 영구적으로 삭제됩니다. 이미 생성된
-              발행 단위나 문서에는 영향을 주지 않습니다.
+              발행본나 문서에는 영향을 주지 않습니다.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

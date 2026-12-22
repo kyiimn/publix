@@ -30,7 +30,7 @@ import {
 } from '@publix/ui';
 
 const bookFormSchema = z.object({
-  editionUid: z.string().uuid('발행 단위를 선택하세요'),
+  editionUid: z.string().uuid('발행본를 선택하세요'),
   name: z.string().trim().min(1, '북 이름을 입력하세요').max(200, '북 이름은 200자 이하여야 합니다'),
   description: z.string().max(4096, '설명은 4096자 이하여야 합니다'),
 });
@@ -155,7 +155,7 @@ export function BookDialog({
   }, [book, onDelete, onOpenChange, onSaved]);
 
   const selectedEditionName =
-    editions.find((edition) => edition.uid === form.editionUid)?.name ?? '발행 단위를 선택하세요';
+    editions.find((edition) => edition.uid === form.editionUid)?.name ?? '발행본를 선택하세요';
 
   return (
     <>
@@ -174,7 +174,7 @@ export function BookDialog({
             <DialogDescription>
               {isEdit
                 ? '북 이름과 설명을 수정합니다.'
-                : '발행 단위 아래에 새 북을 생성합니다. 문서는 북에서 추가합니다.'}
+                : '발행본 아래에 새 북을 생성합니다. 문서는 북에서 추가합니다.'}
             </DialogDescription>
           </DialogHeader>
           {loading ? (
@@ -185,7 +185,7 @@ export function BookDialog({
             <form id="book-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
               <div className="grid gap-2">
                 <Label htmlFor="book-edition">
-                  발행 단위 <span className="text-destructive">*</span>
+                  발행본 <span className="text-destructive">*</span>
                 </Label>
                 <Select
                   value={form.editionUid === '' ? null : form.editionUid}
@@ -194,7 +194,7 @@ export function BookDialog({
                   }}
                 >
                   <SelectTrigger id="book-edition" className="w-full" disabled={isEdit}>
-                    <SelectValue placeholder="발행 단위를 선택하세요">
+                    <SelectValue placeholder="발행본를 선택하세요">
                       {selectedEditionName}
                     </SelectValue>
                   </SelectTrigger>

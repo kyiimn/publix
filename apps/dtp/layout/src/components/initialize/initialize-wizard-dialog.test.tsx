@@ -159,7 +159,7 @@ describe('InitializeWizardDialog', () => {
     await user.click(await screen.findByText('테스트 출판물 (도서)'));
     await user.click(screen.getByRole('button', { name: '다음' }));
 
-    await user.type(await screen.findByLabelText('발행 단위명'), '초판');
+    await user.type(await screen.findByLabelText('발행본명'), '초판');
     await user.type(screen.getByLabelText('쇄수'), '1');
     await user.click(screen.getByRole('button', { name: '다음' }));
 
@@ -173,7 +173,7 @@ describe('InitializeWizardDialog', () => {
     await user.click(screen.getByRole('button', { name: '다음' }));
 
     expect(await screen.findByText(/5\. 검토/)).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: '발행 만들기' }));
+    await user.click(screen.getByRole('button', { name: '발행본 만들기' }));
 
     await waitFor(() => {
       expect(fetchApi).toHaveBeenCalledWith('/editions/initialize', {
@@ -215,7 +215,7 @@ describe('InitializeWizardDialog', () => {
     await user.click(screen.getByLabelText('출판물'));
     await user.click(await screen.findByText('테스트 출판물 (도서)'));
     await user.click(screen.getByRole('button', { name: '다음' }));
-    await user.type(await screen.findByLabelText('발행 단위명'), '초판');
+    await user.type(await screen.findByLabelText('발행본명'), '초판');
     await user.type(screen.getByLabelText('쇄수'), '1');
     await user.click(screen.getByRole('button', { name: '다음' }));
     await user.click(await screen.findByLabelText(/기본 문서 템플릿/));
@@ -224,13 +224,13 @@ describe('InitializeWizardDialog', () => {
     await user.click(await screen.findByLabelText('구성 템플릿'));
     await user.click(await screen.findByText('기본 구성 (1개 문서)'));
     await user.click(screen.getByRole('button', { name: '다음' }));
-    await user.click(await screen.findByRole('button', { name: '발행 만들기' }));
+    await user.click(await screen.findByRole('button', { name: '발행본 만들기' }));
 
     await waitFor(() => {
       expect(toastSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           type: 'error',
-          description: '발행 단위 초기화에 실패했습니다.',
+          description: '발행본 초기화에 실패했습니다.',
         }),
       );
     });

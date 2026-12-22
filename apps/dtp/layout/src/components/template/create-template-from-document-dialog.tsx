@@ -115,7 +115,7 @@ export const CreateTemplateFromDocumentDialog = ({
       } catch (err) {
         if (!cancelled) {
           setEditions([]);
-          toast.add({ type: 'error', description: getErrorMessage(err, '발행 단위 목록을 불러올 수 없습니다.') });
+          toast.add({ type: 'error', description: getErrorMessage(err, '발행본 목록을 불러올 수 없습니다.') });
         }
       } finally {
         if (!cancelled) setLoadingEditions(false);
@@ -182,7 +182,7 @@ export const CreateTemplateFromDocumentDialog = ({
   const selectedTitleName =
     titles.find((option) => option.uid === titleUid)?.name ?? '출판물을 선택하세요';
   const selectedEditionName =
-    editions.find((edition) => edition.uid === editionUid)?.name ?? '발행 단위를 선택하세요';
+    editions.find((edition) => edition.uid === editionUid)?.name ?? '발행본를 선택하세요';
   const selectedDocumentName =
     documents.find((document) => document.uid === documentUid)?.title ?? '문서를 선택하세요';
 
@@ -193,7 +193,7 @@ export const CreateTemplateFromDocumentDialog = ({
           <DialogHeader>
             <DialogTitle>기존 문서에서 템플릿 만들기</DialogTitle>
             <DialogDescription>
-              발행 단위의 문서를 선택해 그 내용으로 새 문서 템플릿을 만듭니다.
+              발행본의 문서를 선택해 그 내용으로 새 문서 템플릿을 만듭니다.
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-4 py-2">
@@ -225,7 +225,7 @@ export const CreateTemplateFromDocumentDialog = ({
               </Select>
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="template-from-doc-edition">발행 단위</Label>
+              <Label htmlFor="template-from-doc-edition">발행본</Label>
               <Select
                 value={editionUid === '' ? null : editionUid}
                 onValueChange={(value) => {
@@ -242,7 +242,7 @@ export const CreateTemplateFromDocumentDialog = ({
                   className="w-full"
                   disabled={titleUid === '' || loadingEditions}
                 >
-                  <SelectValue placeholder="발행 단위를 선택하세요">
+                  <SelectValue placeholder="발행본를 선택하세요">
                     {loadingEditions ? '불러오는 중...' : selectedEditionName}
                   </SelectValue>
                 </SelectTrigger>

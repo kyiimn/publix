@@ -202,7 +202,7 @@ export function TitleDialog({
             <DialogTitle>{isEdit ? '출판물 수정' : '출판물 추가'}</DialogTitle>
             <DialogDescription>
               {isEdit
-                ? '출판물 정보를 수정합니다. 발행 단위가 있으면 종류는 변경할 수 없습니다.'
+                ? '출판물 정보를 수정합니다. 발행본가 있으면 종류는 변경할 수 없습니다.'
                 : '새 출판물을 생성합니다.'}
             </DialogDescription>
           </DialogHeader>
@@ -331,7 +331,7 @@ export function TitleDialog({
             <AlertDialogHeader>
               <AlertDialogTitle>출판물 삭제</AlertDialogTitle>
               <AlertDialogDescription>
-                &quot;{title.name}&quot; 출판물을 삭제하시겠습니까? 발행 단위 또는 기사가 있으면
+                &quot;{title.name}&quot; 출판물을 삭제하시겠습니까? 발행본 또는 기사가 있으면
                 삭제할 수 없습니다.
               </AlertDialogDescription>
             </AlertDialogHeader>

@@ -201,7 +201,7 @@ type InitializeWizardDialogProps = {
   onOpenChange: (open: boolean) => void;
 };
 
-const STEP_LABELS = ['출판물', '발행 단위', '용지 규격', '구성·배정', '검토'] as const;
+const STEP_LABELS = ['출판물', '발행본', '용지 규격', '구성·배정', '검토'] as const;
 
 export const InitializeWizardDialog = ({
   open,
@@ -458,7 +458,7 @@ export const InitializeWizardDialog = ({
         });
       }
     } catch (err) {
-      toast.add({ type: 'error', description: getErrorMessage(err, '발행 단위 초기화에 실패했습니다.') });
+      toast.add({ type: 'error', description: getErrorMessage(err, '발행본 초기화에 실패했습니다.') });
     } finally {
       setSubmitting(false);
     }
@@ -483,7 +483,7 @@ export const InitializeWizardDialog = ({
     <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
       <DialogContent className="sm:max-w-3xl" showCloseButton={false}>
         <DialogHeader>
-          <DialogTitle>새 발행 만들기</DialogTitle>
+          <DialogTitle>새 발행본 만들기</DialogTitle>
           <DialogDescription>
             {STEP_LABELS.map((label, index) => (
               <span key={label} className={index + 1 === step ? 'font-semibold' : undefined}>
@@ -605,7 +605,7 @@ export const InitializeWizardDialog = ({
             <div className="flex flex-col gap-4">
               <div className="grid grid-cols-2 gap-4">
                 <div className="grid gap-2">
-                  <Label htmlFor="init-edition-name">발행 단위명</Label>
+                  <Label htmlFor="init-edition-name">발행본명</Label>
                   <Input
                     id="init-edition-name"
                     value={state.edition.name}
@@ -964,7 +964,7 @@ export const InitializeWizardDialog = ({
                 </span>
               </div>
               <div className="flex gap-2">
-                <span className="w-28 text-muted-foreground">발행 단위</span>
+                <span className="w-28 text-muted-foreground">발행본</span>
                 <span>{state.edition.name}</span>
               </div>
               <div className="flex gap-2">
@@ -1017,7 +1017,7 @@ export const InitializeWizardDialog = ({
             </Button>
           ) : (
             <Button type="button" disabled={submitting} onClick={() => void handleSubmit()}>
-              {submitting ? '생성 중...' : '발행 만들기'}
+              {submitting ? '생성 중...' : '발행본 만들기'}
             </Button>
           )}
         </DialogFooter>

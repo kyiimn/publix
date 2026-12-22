@@ -118,7 +118,7 @@ export const buildEditionPayload = (
 ): EditionPayloadResult => {
   const errors: Record<string, string> = {};
   const name = form.name.trim();
-  if (name === '') errors.name = '발행 단위명을 입력하세요';
+  if (name === '') errors.name = '발행본명을 입력하세요';
   if (form.titleUid.trim() === '') errors.titleUid = '출판물을 선택하세요';
   if (form.printRun.trim() !== '' && !isIntText(form.printRun)) {
     errors.printRun = '0 이상의 정수를 입력하세요';
@@ -233,7 +233,7 @@ export const buildForkPayload = (
 ): { ok: true; payload: ForkEditionRequest } | { ok: false; errors: Record<string, string> } => {
   const errors: Record<string, string> = {};
   const name = form.name.trim();
-  if (name === '') errors.name = '새 발행 단위명을 입력하세요';
+  if (name === '') errors.name = '새 발행본명을 입력하세요';
   if (publicationType === 'BOOK') {
     if (form.editionNo.trim() !== '' && (!isIntText(form.editionNo) || Number(form.editionNo) < 1)) {
       errors.editionNo = '1 이상의 정수를 입력하세요';
@@ -289,6 +289,7 @@ type EditionDialogProps = {
   edition?: EditionResponse | undefined;
   titles: TitleResponse[];
   outputPresets: OutputPresetResponse[];
+  fixedTitleUid?: string | undefined;
   onLoadData: (uid: string) => Promise<EditionResponse>;
   onSubmit: (
     payload: { create: CreateEditionRequest; update: UpdateEditionRequest },
@@ -323,6 +324,7 @@ export function EditionDialog({
   edition,
   titles,
   outputPresets,
+  fixedTitleUid,
   onLoadData,
   onSubmit,
   onDelete,
@@ -370,11 +372,14 @@ export function EditionDialog({
         }
       })();
     } else {
-      setForm(emptyForm());
+      setForm({
+        ...emptyForm(),
+        ...(fixedTitleUid !== undefined && { titleUid: fixedTitleUid }),
+      });
     }
     setFieldErrors({});
     setSubmitting(false);
-  }, [open, edition, onLoadData]);
+  }, [open, edition, fixedTitleUid, onLoadData]);
 
   const handleSubmit = React.useCallback(
     async (event: React.FormEvent): Promise<void> => {
@@ -433,11 +438,11 @@ export function EditionDialog({
       >
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl" disablePointerDismissal showCloseButton={false}>
           <DialogHeader>
-            <DialogTitle>{isEdit ? '발행 단위 수정' : '발행 단위 추가'}</DialogTitle>
+            <DialogTitle>{isEdit ? '발행본 수정' : '발행본 추가'}</DialogTitle>
             <DialogDescription>
               {isEdit
-                ? '초안 상태의 발행 단위 정보를 수정합니다.'
-                : '출판물 아래에 새 발행 단위를 생성합니다.'}
+                ? '초안 상태의 발행본 정보를 수정합니다.'
+                : '출판물 아래에 새 발행본을 생성합니다.'}
             </DialogDescription>
           </DialogHeader>
           {loading ? (
@@ -455,7 +460,7 @@ export function EditionDialog({
                       if (value !== null) setForm((prev) => ({ ...prev, titleUid: value }));
                     }}
                   >
-                    <SelectTrigger id="edition-title" className="w-full" disabled={isEdit}>
+                    <SelectTrigger id="edition-title" className="w-full" disabled={isEdit || fixedTitleUid !== undefined}>
                       <SelectValue placeholder="출판물을 선택하세요">
                         {selectedTitle?.name ?? '출판물을 선택하세요'}
                       </SelectValue>
@@ -472,7 +477,7 @@ export function EditionDialog({
                 </div>
                 <div className="grid gap-2">
                   <Label htmlFor="edition-name">
-                    발행 단위명 <span className="text-destructive">*</span>
+                    발행본명 <span className="text-destructive">*</span>
                   </Label>
                   <Input
                     id="edition-name"
@@ -738,9 +743,9 @@ export function EditionDialog({
         <AlertDialog open={deleteAlertOpen} onOpenChange={setDeleteAlertOpen}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>발행 단위 삭제</AlertDialogTitle>
+              <AlertDialogTitle>발행본 삭제</AlertDialogTitle>
               <AlertDialogDescription>
-                &quot;{edition.name}&quot; 발행 단위를 삭제하시겠습니까? 문서 또는 북이 있으면
+                &quot;{edition.name}&quot; 발행본를 삭제하시겠습니까? 문서 또는 북이 있으면
                 삭제할 수 없습니다.
               </AlertDialogDescription>
             </AlertDialogHeader>
@@ -887,7 +892,7 @@ export function EditionStatusDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>발행 단위 상태 변경</DialogTitle>
+          <DialogTitle>발행본 상태 변경</DialogTitle>
           <DialogDescription>
             {edition
               ? `"${edition.name}" — 현재 상태: ${formatEditionStatus(edition.status)}`
@@ -1045,10 +1050,10 @@ export function ForkDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>발행 단위 복제</DialogTitle>
+          <DialogTitle>발행본 복제</DialogTitle>
           <DialogDescription>
             {edition
-              ? `"${edition.name}" 발행 단위를 복제해 새 초안을 만듭니다.`
+              ? `"${edition.name}" 발행본를 복제해 새 초안을 만듭니다.`
               : ''}
           </DialogDescription>
         </DialogHeader>
@@ -1077,7 +1082,7 @@ export function ForkDialog({
             </div>
             <div className="grid gap-2">
               <Label htmlFor="fork-name">
-                새 발행 단위명 <span className="text-destructive">*</span>
+                새 발행본명 <span className="text-destructive">*</span>
               </Label>
               <Input
                 id="fork-name"

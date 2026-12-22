@@ -93,7 +93,7 @@ export const createColumns = (lookups: RoleAssignmentLookups): ColumnDef<RoleAss
     cell: ({ row }) => {
       const { titleUid, editionUid } = row.original;
       if (titleUid !== null) return `출판물: ${lookups.titleLabel(titleUid) ?? titleUid}`;
-      if (editionUid !== null) return `발행 단위: ${lookups.editionLabel(editionUid) ?? editionUid}`;
+      if (editionUid !== null) return `발행본: ${lookups.editionLabel(editionUid) ?? editionUid}`;
       return '회사 전체';
     },
     enableSorting: false,
