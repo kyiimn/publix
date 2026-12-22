@@ -16,9 +16,10 @@ import {
   useDebouncedSearch,
   Button,
   useSaveRouteSearch,
+  useCrudRowMenu,
 } from '@publix/ui';
 import { Plus } from 'lucide-react';
-import { resolveSubmitError } from '@/lib';
+import { gbToBytes, resolveSubmitError } from '@/lib';
 
 const companySearchSchema = z.object({
   search: z.string().default('').catch(''),
@@ -160,7 +161,7 @@ function CompanyPage(): React.ReactElement {
           name: formData.name,
           maxTitles: Number(formData.maxTitles),
           maxUsers: Number(formData.maxUsers),
-          storageBytes: BigInt(formData.storageBytes),
+          storageBytes: gbToBytes(formData.storageGb),
           maxConcurrentOutputs: Number(formData.maxConcurrentOutputs),
           mcpLimit: Number(formData.mcpLimit),
         };
@@ -190,6 +191,19 @@ function CompanyPage(): React.ReactElement {
     [navigate],
   );
 
+  const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<SystemCompanyResponse>({
+    subject: '업체',
+    triggerClassName: 'flex flex-col gap-4 flex-1 min-w-0 overflow-hidden',
+    onEdit: (company) => {
+      setEditCompany(company);
+      setDialogOpen(true);
+    },
+    onDelete: async (company) => {
+      await bigintFetch(`/system/companies/${encodeURIComponent(company.uid)}`, { method: 'DELETE' });
+      await refreshData();
+    },
+  });
+
   return (
     <div className="space-y-4 flex-1 flex flex-col overflow-hidden">
       <div className="flex items-center justify-between gap-2">
@@ -203,43 +217,47 @@ function CompanyPage(): React.ReactElement {
           {error}
         </div>
       )}
-      <DataTable
-        columns={columns}
-        data={data.items}
-        serverSide
-        total={data.total}
-        pageCount={pageCount}
-        sorting={sorting}
-        onSortingChange={setSorting}
-        pageIndex={page - 1}
-        onPageIndexChange={handlePageIndexChange}
-        pageSize={limit}
-        onPageSizeChange={handlePageSizeChange}
-        onRowDoubleClick={(company) => {
-          setEditCompany(company);
-          setDialogOpen(true);
-        }}
-        toolbar={() => (
-          <div className="flex items-center gap-2">
-            <Input
-              placeholder="업체명으로 검색..."
-              value={inputValue}
-              onChange={(event) => setInputValue(event.target.value)}
-              className="max-w-40"
-            />
-            <Button
-              className="ml-auto"
-              onClick={() => {
-                setEditCompany(undefined);
-                setDialogOpen(true);
-              }}
-            >
-              <Plus />
-              업체 추가
-            </Button>
-          </div>
-        )}
-      />
+      {contextMenuWrapper((onRowContextMenu) => (
+        <DataTable
+          columns={columns}
+          data={data.items}
+          serverSide
+          total={data.total}
+          pageCount={pageCount}
+          sorting={sorting}
+          onSortingChange={setSorting}
+          pageIndex={page - 1}
+          onPageIndexChange={handlePageIndexChange}
+          pageSize={limit}
+          onPageSizeChange={handlePageSizeChange}
+          onRowDoubleClick={(company) => {
+            setEditCompany(company);
+            setDialogOpen(true);
+          }}
+          onRowContextMenu={onRowContextMenu}
+          toolbar={() => (
+            <div className="flex items-center gap-2">
+              <Input
+                placeholder="업체명으로 검색..."
+                value={inputValue}
+                onChange={(event) => setInputValue(event.target.value)}
+                className="max-w-40"
+              />
+              <Button
+                className="ml-auto"
+                onClick={() => {
+                  setEditCompany(undefined);
+                  setDialogOpen(true);
+                }}
+              >
+                <Plus />
+                업체 추가
+              </Button>
+            </div>
+          )}
+        />
+      ))}
+      {deleteConfirmDialog}
       <CompanyDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}

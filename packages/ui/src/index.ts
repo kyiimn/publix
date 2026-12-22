@@ -61,6 +61,7 @@ export * from './components/data-table';
 export type { ColumnDef, OnChangeFn, SortingState } from '@tanstack/react-table';
 
 // ── Hooks ──────────────────────────────────────────────────────────────────
+export * from './hooks/use-crud-row-menu';
 export * from './hooks/use-debounced-search';
 export * from './hooks/use-mobile';
 export * from './hooks/use-select-default';

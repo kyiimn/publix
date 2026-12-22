@@ -1,7 +1,12 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import { z } from 'zod';
-import { createColumns, formatOutputJobStatus } from '@/components/output-job';
+import {
+  createColumns,
+  formatOutputJobStatus,
+  isOutputJobCancelable,
+  isOutputJobDownloadable,
+} from '@/components/output-job';
 import {
   OUTPUT_JOB_STATUS,
   type OutputJobListResponse,
@@ -19,6 +24,10 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
   useSaveRouteSearch,
 } from '@publix/ui';
 import { RefreshCw } from 'lucide-react';
@@ -62,6 +71,7 @@ function OutputJobPage(): React.ReactElement {
   const [error, setError] = React.useState<string | null>(null);
   const [sorting, setSorting] = React.useState<SortingState>([]);
   const [actionError, setActionError] = React.useState<string | null>(null);
+  const [contextMenuRow, setContextMenuRow] = React.useState<OutputJobResponse | null>(null);
 
   const refreshData = React.useCallback(async (): Promise<void> => {
     try {
@@ -148,6 +158,10 @@ function OutputJobPage(): React.ReactElement {
     [handleCancel, handleDownload],
   );
 
+  const handleRowContextMenu = React.useCallback((row: OutputJobResponse): void => {
+    setContextMenuRow(row);
+  }, []);
+
   const pageCount = Math.ceil(data.total / limit);
 
   const handlePageIndexChange = React.useCallback(
@@ -202,42 +216,66 @@ function OutputJobPage(): React.ReactElement {
           {actionError}
         </div>
       )}
-      <DataTable
-        columns={columns}
-        data={data.items}
-        serverSide
-        total={data.total}
-        pageCount={pageCount}
-        sorting={sorting}
-        onSortingChange={setSorting}
-        pageIndex={page - 1}
-        onPageIndexChange={handlePageIndexChange}
-        pageSize={limit}
-        onPageSizeChange={handlePageSizeChange}
-        toolbar={() => (
-          <div className="flex items-center gap-2">
-            <Select value={status} onValueChange={handleStatusFilter}>
-              <SelectTrigger className="w-40">
-                <SelectValue placeholder="상태">
-                  {status === 'all' ? '모든 상태' : formatOutputJobStatus(status as OutputJobStatus)}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">모든 상태</SelectItem>
-                {OUTPUT_JOB_STATUS.map((value) => (
-                  <SelectItem key={value} value={value}>
-                    {formatOutputJobStatus(value)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Button className="ml-auto" variant="outline" onClick={() => void refreshData()}>
-              <RefreshCw />
-              새로고침
-            </Button>
-          </div>
-        )}
-      />
+      <ContextMenu>
+        <ContextMenuTrigger className="flex flex-col flex-1 overflow-hidden">
+          <DataTable
+            columns={columns}
+            data={data.items}
+            serverSide
+            total={data.total}
+            pageCount={pageCount}
+            sorting={sorting}
+            onSortingChange={setSorting}
+            pageIndex={page - 1}
+            onPageIndexChange={handlePageIndexChange}
+            pageSize={limit}
+            onPageSizeChange={handlePageSizeChange}
+            onRowContextMenu={handleRowContextMenu}
+            toolbar={() => (
+              <div className="flex items-center gap-2">
+                <Select value={status} onValueChange={handleStatusFilter}>
+                  <SelectTrigger className="w-40">
+                    <SelectValue placeholder="상태">
+                      {status === 'all' ? '모든 상태' : formatOutputJobStatus(status as OutputJobStatus)}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">모든 상태</SelectItem>
+                    {OUTPUT_JOB_STATUS.map((value) => (
+                      <SelectItem key={value} value={value}>
+                        {formatOutputJobStatus(value)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Button className="ml-auto" variant="outline" onClick={() => void refreshData()}>
+                  <RefreshCw />
+                  새로고침
+                </Button>
+              </div>
+            )}
+          />
+        </ContextMenuTrigger>
+        <ContextMenuContent>
+          {contextMenuRow && (
+            <>
+              {isOutputJobCancelable(contextMenuRow) && (
+                <ContextMenuItem
+                  variant="destructive"
+                  onClick={() => { void handleCancel(contextMenuRow); }}
+                >
+                  취소
+                </ContextMenuItem>
+              )}
+              {isOutputJobDownloadable(contextMenuRow) && (
+                <ContextMenuItem onClick={() => { void handleDownload(contextMenuRow); }}>
+                  다운로드
+                </ContextMenuItem>
+              )}
+            </>
+          )}
+        </ContextMenuContent>
+      </ContextMenu>
     </div>
   );
 }

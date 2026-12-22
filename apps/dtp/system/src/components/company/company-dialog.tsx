@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { z } from 'zod';
 import type { SystemCompanyResponse } from '@publix/dtp-dto';
+import { formatBytesAsGb } from '@/lib';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -27,7 +28,7 @@ const DEFAULT_COMPANY_FORM: CompanyFormData = {
   name: '',
   maxTitles: '10',
   maxUsers: '0',
-  storageBytes: '10000000000',
+  storageGb: '10',
   maxConcurrentOutputs: '1',
   mcpLimit: '0',
 };
@@ -39,7 +40,10 @@ const companyFormSchema = z.object({
   name: z.string().min(1, '업체명을 입력하세요').max(128, '업체명은 128자 이하여야 합니다'),
   maxTitles: integerText('0 이상의 정수를 입력하세요'),
   maxUsers: integerText('0 이상의 정수를 입력하세요'),
-  storageBytes: integerText('0 이상의 정수를 입력하세요'),
+  storageGb: z
+    .string()
+    .trim()
+    .regex(/^\d+(?:\.\d{1,9})?$/, '0 이상의 숫자를 입력하세요'),
   maxConcurrentOutputs: integerText('0 이상의 정수를 입력하세요'),
   mcpLimit: z
     .string()
@@ -112,7 +116,9 @@ export function CompanyDialog({
             name: fresh.name,
             maxTitles: String(limit?.maxTitles ?? DEFAULT_COMPANY_FORM.maxTitles),
             maxUsers: String(limit?.maxUsers ?? DEFAULT_COMPANY_FORM.maxUsers),
-            storageBytes: limit?.storageBytes.toString() ?? DEFAULT_COMPANY_FORM.storageBytes,
+            storageGb: limit
+              ? formatBytesAsGb(limit.storageBytes)
+              : DEFAULT_COMPANY_FORM.storageGb,
             maxConcurrentOutputs: String(
               limit?.maxConcurrentOutputs ?? DEFAULT_COMPANY_FORM.maxConcurrentOutputs,
             ),
@@ -268,22 +274,20 @@ export function CompanyDialog({
                 )}
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="storageBytes">저장 용량 한도 (bytes)</Label>
+                <Label htmlFor="storageGb">저장 용량 한도 (GB)</Label>
                 <Input
-                  id="storageBytes"
-                  inputMode="numeric"
-                  value={form.storageBytes}
+                  id="storageGb"
+                  inputMode="decimal"
+                  value={form.storageGb}
                   disabled={isEdit}
                   onChange={(event) =>
-                    setForm((prev) => ({ ...prev, storageBytes: event.target.value }))
+                    setForm((prev) => ({ ...prev, storageGb: event.target.value }))
                   }
-                  placeholder="10000000000"
+                  placeholder="10"
                 />
-                <p className="text-xs text-muted-foreground">
-                  10,000,000,000 = 약 10 GB · BigInt 정밀도 유지
-                </p>
-                {fieldErrors.storageBytes && (
-                  <p className="text-sm text-destructive">{fieldErrors.storageBytes.join(', ')}</p>
+                <p className="text-xs text-muted-foreground">0 = 무제한</p>
+                {fieldErrors.storageGb && (
+                  <p className="text-sm text-destructive">{fieldErrors.storageGb.join(', ')}</p>
                 )}
               </div>
               <div className="grid gap-2">

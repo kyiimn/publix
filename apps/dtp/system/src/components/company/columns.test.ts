@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatCountLimit, formatMcpLimit, formatStorageBytes } from './columns';
+import { formatCountLimit, formatMcpLimit, formatStorageLimit } from './columns';
 
 describe('company column formatters', () => {
   it('renders MCP limit sentinels', (): void => {
@@ -13,9 +13,12 @@ describe('company column formatters', () => {
     expect(formatCountLimit(10)).toBe('10');
   });
 
-  it('formats bigint storage bytes without losing precision', (): void => {
-    expect(formatStorageBytes(9007199254740993n)).toBe('9,007,199,254,740,993 bytes');
-    expect(formatStorageBytes(null)).toBe('—');
-    expect(formatStorageBytes(undefined)).toBe('—');
+  it('formats bigint storage limits as GB without losing precision', (): void => {
+    expect(formatStorageLimit(0n)).toBe('무제한');
+    expect(formatStorageLimit(10_000_000_000n)).toBe('10GB');
+    expect(formatStorageLimit(1_500_000_000n)).toBe('1.5GB');
+    expect(formatStorageLimit(9007199254740993n)).toBe('9007199.254740993GB');
+    expect(formatStorageLimit(null)).toBe('—');
+    expect(formatStorageLimit(undefined)).toBe('—');
   });
 });

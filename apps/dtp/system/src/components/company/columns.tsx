@@ -1,4 +1,4 @@
-import { formatDate } from '@/lib';
+import { formatBytesAsGb, formatDate } from '@/lib';
 import { type ColumnDef } from '@tanstack/react-table';
 import { MCP_LIMIT_DISABLED, MCP_LIMIT_UNLIMITED } from '@publix/dto';
 import type { SystemCompanyResponse } from '@publix/dtp-dto';
@@ -30,19 +30,22 @@ export const formatMcpLimit = (value: number): string =>
       : String(value);
 
 /**
- * Formats a bigint storage limit without converting it to `Number`.
+ * Formats a bigint storage limit as GB without converting it to `Number`.
  *
  * @param value - Storage limit in bytes, or `null` when the limit row is absent.
- * @returns Locale-grouped byte string, or an em dash when absent.
+ * @returns `'무제한'` for `0`, a GB string otherwise, or an em dash when absent.
  * @throws This function does not throw.
  *
  * @example
  * ```ts
- * formatStorageBytes(10_000_000_000n); // '10,000,000,000 bytes'
+ * formatStorageLimit(10_000_000_000n); // '10GB'
+ * formatStorageLimit(0n);              // '무제한'
  * ```
  */
-export const formatStorageBytes = (value: bigint | null | undefined): string =>
-  value === null || value === undefined ? EMPTY_VALUE : `${value.toLocaleString('ko-KR')} bytes`;
+export const formatStorageLimit = (value: bigint | null | undefined): string => {
+  if (value === null || value === undefined) return EMPTY_VALUE;
+  return value === 0n ? UNLIMITED_USER_LABEL : `${formatBytesAsGb(value)}GB`;
+};
 
 /**
  * Formats a title/user count limit where `0` means unlimited.
@@ -86,7 +89,7 @@ export const columns: ColumnDef<SystemCompanyResponse>[] = [
   {
     id: 'storageBytes',
     header: ({ column }) => <DataTableColumnHeader column={column} title="저장 용량 한도" />,
-    cell: ({ row }) => formatStorageBytes(row.original.limit?.storageBytes),
+    cell: ({ row }) => formatStorageLimit(row.original.limit?.storageBytes),
     enableSorting: false,
   },
   {

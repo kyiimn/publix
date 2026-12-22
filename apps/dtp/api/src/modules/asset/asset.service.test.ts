@@ -250,7 +250,7 @@ describe("asset module", () => {
   it("rejects uploads over storageBytes before creating files or rows", async () => {
     const company = await prisma.company.create({ data: { name: `Quota Test ${randomUUID()}` } });
     companyUids.push(company.uid);
-    await prisma.companyLimit.create({ data: { companyUid: company.uid, storageBytes: 0n } });
+    await prisma.companyLimit.create({ data: { companyUid: company.uid, storageBytes: 1n } });
     const user: AuthUserEntity = {
       uid: randomUUID(),
       loginId: "quota",
@@ -280,5 +280,44 @@ describe("asset module", () => {
     expect(await prisma.asset.count({ where: { companyUid: company.uid } })).toBe(0);
     expect(await prisma.assetVersion.count({ where: { asset: { companyUid: company.uid } } })).toBe(0);
     expect(await countFilesRecursive(dir)).toBe(before);
+  });
+
+  it("treats storageBytes 0 as unlimited", async () => {
+    const company = await prisma.company.create({ data: { name: `Unlimited Quota ${randomUUID()}` } });
+    companyUids.push(company.uid);
+    await prisma.companyLimit.create({ data: { companyUid: company.uid, storageBytes: 0n } });
+    const userRow = await prisma.user.create({
+      data: {
+        companyUid: company.uid,
+        loginId: `quota-unlimited-${randomUUID()}`,
+        password: await bcrypt.hash(password, 4),
+        name: "Quota Unlimited",
+        companyRole: "OPERATOR",
+      },
+    });
+    const user: AuthUserEntity = {
+      uid: userRow.uid,
+      loginId: userRow.loginId,
+      name: userRow.name,
+      email: null,
+      companyUid: company.uid,
+      deptUid: null,
+      companyName: "Unlimited Quota",
+      deptName: null,
+      companyRole: "OPERATOR",
+      isUse: true,
+      createdAt: userRow.createdAt,
+      updatedAt: userRow.updatedAt,
+    };
+
+    const asset = await new AssetService().upload(
+      company.uid,
+      user,
+      { name: "Unlimited", tags: [] },
+      { buffer: pngBuffer, originalName: "unlimited.png" },
+    );
+
+    expect(asset.companyUid).toBe(company.uid);
+    expect(await prisma.asset.count({ where: { companyUid: company.uid } })).toBe(1);
   });
 });

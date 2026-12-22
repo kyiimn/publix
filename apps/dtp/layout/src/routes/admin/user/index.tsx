@@ -20,6 +20,7 @@ import {
   TabsList,
   TabsTrigger,
   useSaveRouteSearch,
+  useCrudRowMenu,
 } from '@publix/ui';
 import { Plus } from 'lucide-react';
 import { resolveSubmitError } from '@/lib/resolve-submit-error';
@@ -227,6 +228,19 @@ function UserPage(): React.ReactElement {
     await fetchApi(`/admin/users/${encodeURIComponent(userUid)}`, { method: 'DELETE' });
   }, []);
 
+  const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<UserResponse>({
+    subject: '사용자',
+    triggerClassName: 'flex flex-col gap-4 flex-1 min-w-0 overflow-hidden',
+    onEdit: (user) => {
+      setEditUser(user);
+      setDialogOpen(true);
+    },
+    onDelete: async (user) => {
+      await fetchApi(`/admin/users/${encodeURIComponent(user.uid)}`, { method: 'DELETE' });
+      await refreshData();
+    },
+  });
+
   return (
     <div className="flex min-h-0 flex-1 flex-col space-y-4 overflow-hidden">
       <h1 className="text-2xl font-bold">사용자 관리</h1>
@@ -238,58 +252,62 @@ function UserPage(): React.ReactElement {
           {error}
         </div>
       )}
-      <DataTable
-        columns={columns}
-        data={data.items}
-        serverSide
-        total={data.total}
-        pageCount={pageCount}
-        sorting={sorting}
-        onSortingChange={setSorting}
-        pageIndex={page - 1}
-        onPageIndexChange={handlePageIndexChange}
-        pageSize={limit}
-        onPageSizeChange={handlePageSizeChange}
-        onRowDoubleClick={(user) => {
-          setEditUser(user);
-          setDialogOpen(true);
-        }}
-        toolbar={() => (
-          <div className="flex items-center gap-2">
-            <Input
-              placeholder="이름·로그인 ID·이메일 검색..."
-              value={inputValue}
-              onChange={(event) => setInputValue(event.target.value)}
-              className="max-w-52"
-            />
-            <Tabs value={isUse} onValueChange={(value) => handleIsUseChange(value as IsUseFilter)}>
-              <TabsList>
-                <TabsTrigger value="all">전체</TabsTrigger>
-                <TabsTrigger value="active">활성</TabsTrigger>
-                <TabsTrigger value="inactive">비활성</TabsTrigger>
-              </TabsList>
-            </Tabs>
-            <Tabs value={role} onValueChange={(value) => handleRoleChange(value as RoleFilter)}>
-              <TabsList>
-                <TabsTrigger value="all">모두</TabsTrigger>
-                <TabsTrigger value="ADMIN">관리자</TabsTrigger>
-                <TabsTrigger value="OPERATOR">운영자</TabsTrigger>
-                <TabsTrigger value="MEMBER">멤버</TabsTrigger>
-              </TabsList>
-            </Tabs>
-            <Button
-              className="ml-auto"
-              onClick={() => {
-                setEditUser(undefined);
-                setDialogOpen(true);
-              }}
-            >
-              <Plus />
-              사용자 추가
-            </Button>
-          </div>
-        )}
-      />
+      {contextMenuWrapper((onRowContextMenu) => (
+        <DataTable
+          columns={columns}
+          data={data.items}
+          serverSide
+          total={data.total}
+          pageCount={pageCount}
+          sorting={sorting}
+          onSortingChange={setSorting}
+          pageIndex={page - 1}
+          onPageIndexChange={handlePageIndexChange}
+          pageSize={limit}
+          onPageSizeChange={handlePageSizeChange}
+          onRowDoubleClick={(user) => {
+            setEditUser(user);
+            setDialogOpen(true);
+          }}
+          onRowContextMenu={onRowContextMenu}
+          toolbar={() => (
+            <div className="flex items-center gap-2">
+              <Input
+                placeholder="이름·로그인 ID·이메일 검색..."
+                value={inputValue}
+                onChange={(event) => setInputValue(event.target.value)}
+                className="max-w-52"
+              />
+              <Tabs value={isUse} onValueChange={(value) => handleIsUseChange(value as IsUseFilter)}>
+                <TabsList>
+                  <TabsTrigger value="all">전체</TabsTrigger>
+                  <TabsTrigger value="active">활성</TabsTrigger>
+                  <TabsTrigger value="inactive">비활성</TabsTrigger>
+                </TabsList>
+              </Tabs>
+              <Tabs value={role} onValueChange={(value) => handleRoleChange(value as RoleFilter)}>
+                <TabsList>
+                  <TabsTrigger value="all">모두</TabsTrigger>
+                  <TabsTrigger value="ADMIN">관리자</TabsTrigger>
+                  <TabsTrigger value="OPERATOR">운영자</TabsTrigger>
+                  <TabsTrigger value="MEMBER">멤버</TabsTrigger>
+                </TabsList>
+              </Tabs>
+              <Button
+                className="ml-auto"
+                onClick={() => {
+                  setEditUser(undefined);
+                  setDialogOpen(true);
+                }}
+              >
+                <Plus />
+                사용자 추가
+              </Button>
+            </div>
+          )}
+        />
+      ))}
+      {deleteConfirmDialog}
       {loading && <div className="text-sm text-muted-foreground">불러오는 중...</div>}
       <UserDialog
         open={dialogOpen}

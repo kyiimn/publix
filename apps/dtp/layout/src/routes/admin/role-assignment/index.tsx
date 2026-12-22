@@ -28,6 +28,7 @@ import {
   SelectTrigger,
   SelectValue,
   useSaveRouteSearch,
+  useCrudRowMenu,
 } from '@publix/ui';
 import { Plus } from 'lucide-react';
 import { resolveSubmitError } from '@/lib/resolve-submit-error';
@@ -219,6 +220,19 @@ function RoleAssignmentPage(): React.ReactElement {
     await fetchApi(`/admin/role-assignments/${encodeURIComponent(uid)}`, { method: 'DELETE' });
   }, []);
 
+  const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<RoleAssignmentResponse>({
+    subject: '역할 부여',
+    triggerClassName: 'flex flex-col gap-4 flex-1 min-w-0 overflow-hidden',
+    onEdit: (assignment) => {
+      setEditAssignment(assignment);
+      setDialogOpen(true);
+    },
+    onDelete: async (assignment) => {
+      await fetchApi(`/admin/role-assignments/${encodeURIComponent(assignment.uid)}`, { method: 'DELETE' });
+      await refreshData();
+    },
+  });
+
   return (
     <div className="flex min-h-0 flex-1 flex-col space-y-4 overflow-hidden">
       <h1 className="text-2xl font-bold">역할 부여</h1>
@@ -230,67 +244,71 @@ function RoleAssignmentPage(): React.ReactElement {
           {error}
         </div>
       )}
-      <DataTable
-        columns={columns}
-        data={data.items}
-        serverSide
-        total={data.total}
-        pageCount={pageCount}
-        sorting={sorting}
-        onSortingChange={setSorting}
-        pageIndex={page - 1}
-        onPageIndexChange={handlePageIndexChange}
-        pageSize={limit}
-        onPageSizeChange={handlePageSizeChange}
-        onRowDoubleClick={(assignment) => {
-          setEditAssignment(assignment);
-          setDialogOpen(true);
-        }}
-        toolbar={() => (
-          <div className="flex items-center gap-2">
-            <Select value={role} onValueChange={handleRoleFilter}>
-              <SelectTrigger className="w-36">
-                <SelectValue placeholder="역할">
-                  {role === 'all' ? '모든 역할' : formatDtpRole(role)}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">모든 역할</SelectItem>
-                {DTP_ROLE.map((value) => (
-                  <SelectItem key={value} value={value}>
-                    {formatDtpRole(value)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Select value={effect} onValueChange={handleEffectFilter}>
-              <SelectTrigger className="w-32">
-                <SelectValue placeholder="효과">
-                  {effect === 'all' ? '모든 효과' : formatPermissionEffect(effect)}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">모든 효과</SelectItem>
-                {PERMISSION_EFFECT.map((value) => (
-                  <SelectItem key={value} value={value}>
-                    {formatPermissionEffect(value)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Button
-              className="ml-auto"
-              onClick={() => {
-                setEditAssignment(undefined);
-                setDialogOpen(true);
-              }}
-            >
-              <Plus />
-              역할 부여 추가
-            </Button>
-          </div>
-        )}
-      />
+      {contextMenuWrapper((onRowContextMenu) => (
+        <DataTable
+          columns={columns}
+          data={data.items}
+          serverSide
+          total={data.total}
+          pageCount={pageCount}
+          sorting={sorting}
+          onSortingChange={setSorting}
+          pageIndex={page - 1}
+          onPageIndexChange={handlePageIndexChange}
+          pageSize={limit}
+          onPageSizeChange={handlePageSizeChange}
+          onRowDoubleClick={(assignment) => {
+            setEditAssignment(assignment);
+            setDialogOpen(true);
+          }}
+          onRowContextMenu={onRowContextMenu}
+          toolbar={() => (
+            <div className="flex items-center gap-2">
+              <Select value={role} onValueChange={handleRoleFilter}>
+                <SelectTrigger className="w-36">
+                  <SelectValue placeholder="역할">
+                    {role === 'all' ? '모든 역할' : formatDtpRole(role)}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">모든 역할</SelectItem>
+                  {DTP_ROLE.map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {formatDtpRole(value)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select value={effect} onValueChange={handleEffectFilter}>
+                <SelectTrigger className="w-32">
+                  <SelectValue placeholder="효과">
+                    {effect === 'all' ? '모든 효과' : formatPermissionEffect(effect)}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">모든 효과</SelectItem>
+                  {PERMISSION_EFFECT.map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {formatPermissionEffect(value)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button
+                className="ml-auto"
+                onClick={() => {
+                  setEditAssignment(undefined);
+                  setDialogOpen(true);
+                }}
+              >
+                <Plus />
+                역할 부여 추가
+              </Button>
+            </div>
+          )}
+        />
+      ))}
+      {deleteConfirmDialog}
       <RoleAssignmentDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}

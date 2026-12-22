@@ -16,6 +16,7 @@ import {
   TabsList,
   TabsTrigger,
   useSaveRouteSearch,
+  useCrudRowMenu,
 } from '@publix/ui';
 import { Plus } from 'lucide-react';
 import { resolveSubmitError } from '@/lib/resolve-submit-error';
@@ -184,6 +185,19 @@ function ColorPage(): React.ReactElement {
     await fetchApi(`/admin/colors/${encodeURIComponent(colorUid)}`, { method: 'DELETE' });
   }, []);
 
+  const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<ColorResponse>({
+    subject: '색상',
+    triggerClassName: 'flex flex-col gap-4 flex-1 min-w-0 overflow-hidden',
+    onEdit: (color) => {
+      setEditColor(color);
+      setDialogOpen(true);
+    },
+    onDelete: async (color) => {
+      await fetchApi(`/admin/colors/${encodeURIComponent(color.uid)}`, { method: 'DELETE' });
+      await refreshData();
+    },
+  });
+
   return (
     <div className="flex min-h-0 flex-1 flex-col space-y-4 overflow-hidden">
       <h1 className="text-2xl font-bold">색상 관리</h1>
@@ -195,50 +209,54 @@ function ColorPage(): React.ReactElement {
           {error}
         </div>
       )}
-      <DataTable
-        columns={columns}
-        data={data.items}
-        serverSide
-        total={data.total}
-        pageCount={pageCount}
-        sorting={sorting}
-        onSortingChange={setSorting}
-        pageIndex={page - 1}
-        onPageIndexChange={handlePageIndexChange}
-        pageSize={limit}
-        onPageSizeChange={handlePageSizeChange}
-        onRowDoubleClick={(color) => {
-          setEditColor(color);
-          setDialogOpen(true);
-        }}
-        toolbar={() => (
-          <div className="flex items-center gap-2">
-            <Input
-              placeholder="색상명으로 검색..."
-              value={inputValue}
-              onChange={(event) => setInputValue(event.target.value)}
-              className="max-w-52"
-            />
-            <Tabs value={isUse} onValueChange={(value) => handleIsUseChange(value as IsUseFilter)}>
-              <TabsList>
-                <TabsTrigger value="all">전체</TabsTrigger>
-                <TabsTrigger value="active">활성</TabsTrigger>
-                <TabsTrigger value="inactive">비활성</TabsTrigger>
-              </TabsList>
-            </Tabs>
-            <Button
-              className="ml-auto"
-              onClick={() => {
-                setEditColor(undefined);
-                setDialogOpen(true);
-              }}
-            >
-              <Plus />
-              색상 추가
-            </Button>
-          </div>
-        )}
-      />
+      {contextMenuWrapper((onRowContextMenu) => (
+        <DataTable
+          columns={columns}
+          data={data.items}
+          serverSide
+          total={data.total}
+          pageCount={pageCount}
+          sorting={sorting}
+          onSortingChange={setSorting}
+          pageIndex={page - 1}
+          onPageIndexChange={handlePageIndexChange}
+          pageSize={limit}
+          onPageSizeChange={handlePageSizeChange}
+          onRowDoubleClick={(color) => {
+            setEditColor(color);
+            setDialogOpen(true);
+          }}
+          onRowContextMenu={onRowContextMenu}
+          toolbar={() => (
+            <div className="flex items-center gap-2">
+              <Input
+                placeholder="색상명으로 검색..."
+                value={inputValue}
+                onChange={(event) => setInputValue(event.target.value)}
+                className="max-w-52"
+              />
+              <Tabs value={isUse} onValueChange={(value) => handleIsUseChange(value as IsUseFilter)}>
+                <TabsList>
+                  <TabsTrigger value="all">전체</TabsTrigger>
+                  <TabsTrigger value="active">활성</TabsTrigger>
+                  <TabsTrigger value="inactive">비활성</TabsTrigger>
+                </TabsList>
+              </Tabs>
+              <Button
+                className="ml-auto"
+                onClick={() => {
+                  setEditColor(undefined);
+                  setDialogOpen(true);
+                }}
+              >
+                <Plus />
+                색상 추가
+              </Button>
+            </div>
+          )}
+        />
+      ))}
+      {deleteConfirmDialog}
       <ColorDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}

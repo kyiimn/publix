@@ -107,6 +107,7 @@ export class AssetService {
     db: Pick<typeof prisma, "assetVersion" | "companyLimit"> = prisma,
   ): Promise<void> => {
     const limits = await getCompanyLimits(companyUid, db);
+    if (limits.storageBytes <= 0n) return;
     const aggregate = await db.assetVersion.aggregate({
       _sum: { bytes: true },
       where: { asset: { companyUid } },

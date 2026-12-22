@@ -31,7 +31,9 @@ const companyResponse: SystemCompanyResponse = {
  * @returns The user-event instance used to drive interactions.
  * @throws This function does not throw.
  */
-function renderCreate(onSubmit: (data: unknown) => Promise<void>): ReturnType<typeof userEvent.setup> {
+async function renderCreate(
+  onSubmit: (data: unknown) => Promise<void>,
+): Promise<ReturnType<typeof userEvent.setup>> {
   const user = userEvent.setup();
   render(
     <CompanyDialog
@@ -43,13 +45,17 @@ function renderCreate(onSubmit: (data: unknown) => Promise<void>): ReturnType<ty
       onDelete={vi.fn()}
     />,
   );
+  await screen.findByRole('dialog');
+  await waitFor(() => {
+    expect(document.activeElement).toBe(screen.getByLabelText(/업체명/));
+  });
   return user;
 }
 
 describe('CompanyDialog create', () => {
   it('requires a company name', async (): Promise<void> => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    const user = renderCreate(onSubmit);
+    const user = await renderCreate(onSubmit);
 
     await user.click(screen.getByRole('button', { name: '저장' }));
 
@@ -59,7 +65,7 @@ describe('CompanyDialog create', () => {
 
   it('keeps a leading minus in the MCP draft and submits the form values', async (): Promise<void> => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    const user = renderCreate(onSubmit);
+    const user = await renderCreate(onSubmit);
 
     const mcpInput = screen.getByLabelText('MCP 제한') as HTMLInputElement;
     await user.clear(mcpInput);
@@ -76,7 +82,7 @@ describe('CompanyDialog create', () => {
       name: 'Publisher',
       maxTitles: '10',
       maxUsers: '0',
-      storageBytes: '10000000000',
+      storageGb: '10',
       maxConcurrentOutputs: '1',
       mcpLimit: '-1',
     });
@@ -85,7 +91,7 @@ describe('CompanyDialog create', () => {
 
   it('accepts 0 for the title limit as unlimited', async (): Promise<void> => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    const user = renderCreate(onSubmit);
+    const user = await renderCreate(onSubmit);
 
     const titleLimitInput = screen.getByLabelText('출판물 한도') as HTMLInputElement;
     await user.clear(titleLimitInput);
@@ -97,9 +103,23 @@ describe('CompanyDialog create', () => {
     expect(onSubmit.mock.calls[0]![0]).toMatchObject({ maxTitles: '0' });
   });
 
+  it('accepts 0 for the storage limit as unlimited', async (): Promise<void> => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    const user = await renderCreate(onSubmit);
+
+    const storageInput = screen.getByLabelText('저장 용량 한도 (GB)') as HTMLInputElement;
+    await user.clear(storageInput);
+    await user.type(storageInput, '0');
+    await user.type(screen.getByLabelText(/업체명/), 'Publisher');
+    await user.click(screen.getByRole('button', { name: '저장' }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0]![0]).toMatchObject({ storageGb: '0' });
+  });
+
   it('rejects an MCP limit below -1', async (): Promise<void> => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    const user = renderCreate(onSubmit);
+    const user = await renderCreate(onSubmit);
 
     const mcpInput = screen.getByLabelText('MCP 제한') as HTMLInputElement;
     await user.clear(mcpInput);
@@ -113,21 +133,21 @@ describe('CompanyDialog create', () => {
 
   it('rejects a non-numeric storage limit', async (): Promise<void> => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    const user = renderCreate(onSubmit);
+    const user = await renderCreate(onSubmit);
 
-    const storageInput = screen.getByLabelText('저장 용량 한도 (bytes)') as HTMLInputElement;
+    const storageInput = screen.getByLabelText('저장 용량 한도 (GB)') as HTMLInputElement;
     await user.clear(storageInput);
     await user.type(storageInput, '10GB');
     await user.type(screen.getByLabelText(/업체명/), 'Publisher');
     await user.click(screen.getByRole('button', { name: '저장' }));
 
-    expect(await screen.findByText('0 이상의 정수를 입력하세요')).toBeTruthy();
+    expect(await screen.findByText('0 이상의 숫자를 입력하세요')).toBeTruthy();
     expect(onSubmit).not.toHaveBeenCalled();
   });
 });
 
 describe('CompanyDialog edit', () => {
-  it('loads the bigint limit via toString and keeps limits read-only', async (): Promise<void> => {
+  it('loads the bigint storage limit as exact GB and keeps limits read-only', async (): Promise<void> => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     const user = userEvent.setup();
     render(
@@ -143,8 +163,8 @@ describe('CompanyDialog edit', () => {
     );
 
     await waitFor(() => {
-      const storageInput = screen.getByLabelText('저장 용량 한도 (bytes)') as HTMLInputElement;
-      expect(storageInput.value).toBe('9007199254740993');
+      const storageInput = screen.getByLabelText('저장 용량 한도 (GB)') as HTMLInputElement;
+      expect(storageInput.value).toBe('9007199.254740993');
       expect(storageInput.disabled).toBe(true);
     });
     expect((screen.getByLabelText('MCP 제한') as HTMLInputElement).disabled).toBe(true);

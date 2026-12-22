@@ -12,6 +12,7 @@ import {
   useDebouncedSearch,
   Button,
   useSaveRouteSearch,
+  useCrudRowMenu,
 } from '@publix/ui';
 import { Plus } from 'lucide-react';
 import { resolveSubmitError } from '@/lib/resolve-submit-error';
@@ -163,6 +164,19 @@ function DeptPage(): React.ReactElement {
     await fetchApi(`/admin/depts/${encodeURIComponent(deptUid)}`, { method: 'DELETE' });
   }, []);
 
+  const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<DeptResponse>({
+    subject: '부서',
+    triggerClassName: 'flex flex-col gap-4 flex-1 min-w-0 overflow-hidden',
+    onEdit: (dept) => {
+      setEditDept(dept);
+      setDialogOpen(true);
+    },
+    onDelete: async (dept) => {
+      await fetchApi(`/admin/depts/${encodeURIComponent(dept.uid)}`, { method: 'DELETE' });
+      await refreshData();
+    },
+  });
+
   return (
     <div className="flex min-h-0 flex-1 flex-col space-y-4 overflow-hidden">
       <h1 className="text-2xl font-bold">부서 관리</h1>
@@ -174,43 +188,47 @@ function DeptPage(): React.ReactElement {
           {error}
         </div>
       )}
-      <DataTable
-        columns={columns}
-        data={data.items}
-        serverSide
-        total={data.total}
-        pageCount={pageCount}
-        sorting={sorting}
-        onSortingChange={setSorting}
-        pageIndex={page - 1}
-        onPageIndexChange={handlePageIndexChange}
-        pageSize={limit}
-        onPageSizeChange={handlePageSizeChange}
-        onRowDoubleClick={(dept) => {
-          setEditDept(dept);
-          setDialogOpen(true);
-        }}
-        toolbar={() => (
-          <div className="flex items-center gap-2">
-            <Input
-              placeholder="부서명으로 검색..."
-              value={inputValue}
-              onChange={(event) => setInputValue(event.target.value)}
-              className="max-w-52"
-            />
-            <Button
-              className="ml-auto"
-              onClick={() => {
-                setEditDept(undefined);
-                setDialogOpen(true);
-              }}
-            >
-              <Plus />
-              부서 추가
-            </Button>
-          </div>
-        )}
-      />
+      {contextMenuWrapper((onRowContextMenu) => (
+        <DataTable
+          columns={columns}
+          data={data.items}
+          serverSide
+          total={data.total}
+          pageCount={pageCount}
+          sorting={sorting}
+          onSortingChange={setSorting}
+          pageIndex={page - 1}
+          onPageIndexChange={handlePageIndexChange}
+          pageSize={limit}
+          onPageSizeChange={handlePageSizeChange}
+          onRowDoubleClick={(dept) => {
+            setEditDept(dept);
+            setDialogOpen(true);
+          }}
+          onRowContextMenu={onRowContextMenu}
+          toolbar={() => (
+            <div className="flex items-center gap-2">
+              <Input
+                placeholder="부서명으로 검색..."
+                value={inputValue}
+                onChange={(event) => setInputValue(event.target.value)}
+                className="max-w-52"
+              />
+              <Button
+                className="ml-auto"
+                onClick={() => {
+                  setEditDept(undefined);
+                  setDialogOpen(true);
+                }}
+              >
+                <Plus />
+                부서 추가
+              </Button>
+            </div>
+          )}
+        />
+      ))}
+      {deleteConfirmDialog}
       <DeptDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}

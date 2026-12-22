@@ -86,6 +86,26 @@ export type OutputJobActionHandlers = {
 };
 
 /**
+ * Returns whether an output job can be cancelled.
+ *
+ * @param job - Output job row.
+ * @returns True when the job is queued or running.
+ * @throws This function does not throw.
+ */
+export const isOutputJobCancelable = (job: OutputJobResponse): boolean =>
+  job.status === 'QUEUED' || job.status === 'RUNNING';
+
+/**
+ * Returns whether an output job has a downloadable PDF.
+ *
+ * @param job - Output job row.
+ * @returns True when the job completed and has a stored PDF.
+ * @throws This function does not throw.
+ */
+export const isOutputJobDownloadable = (job: OutputJobResponse): boolean =>
+  job.status === 'COMPLETED' && job.pdfStorageUid !== null;
+
+/**
  * Builds column definitions for the output job monitor table.
  *
  * @param handlers - Row action callbacks for cancel and download.
@@ -153,8 +173,8 @@ export const createColumns = (handlers: OutputJobActionHandlers): ColumnDef<Outp
     header: ({ column }) => <DataTableColumnHeader column={column} title="작업" />,
     cell: ({ row }) => {
       const job = row.original;
-      const cancelable = job.status === 'QUEUED' || job.status === 'RUNNING';
-      const downloadable = job.status === 'COMPLETED' && job.pdfStorageUid !== null;
+      const cancelable = isOutputJobCancelable(job);
+      const downloadable = isOutputJobDownloadable(job);
       return (
         <div className="flex items-center gap-1">
           {cancelable && (

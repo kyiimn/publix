@@ -16,6 +16,7 @@ import {
   useDebouncedSearch,
   Button,
   useSaveRouteSearch,
+  useCrudRowMenu,
 } from '@publix/ui';
 import { Plus } from 'lucide-react';
 import { resolveSubmitError } from '@/lib/resolve-submit-error';
@@ -174,6 +175,19 @@ function OutputPresetPage(): React.ReactElement {
     await fetchApi(`/admin/output-presets/${encodeURIComponent(presetUid)}`, { method: 'DELETE' });
   }, []);
 
+  const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<OutputPresetResponse>({
+    subject: '출력 프리셋',
+    triggerClassName: 'flex flex-col gap-4 flex-1 min-w-0 overflow-hidden',
+    onEdit: (preset) => {
+      setEditPreset(preset);
+      setDialogOpen(true);
+    },
+    onDelete: async (preset) => {
+      await fetchApi(`/admin/output-presets/${encodeURIComponent(preset.uid)}`, { method: 'DELETE' });
+      await refreshData();
+    },
+  });
+
   return (
     <div className="flex min-h-0 flex-1 flex-col space-y-4 overflow-hidden">
       <h1 className="text-2xl font-bold">출력 프리셋 관리</h1>
@@ -185,43 +199,47 @@ function OutputPresetPage(): React.ReactElement {
           {error}
         </div>
       )}
-      <DataTable
-        columns={columns}
-        data={data.items}
-        serverSide
-        total={data.total}
-        pageCount={pageCount}
-        sorting={sorting}
-        onSortingChange={setSorting}
-        pageIndex={page - 1}
-        onPageIndexChange={handlePageIndexChange}
-        pageSize={limit}
-        onPageSizeChange={handlePageSizeChange}
-        onRowDoubleClick={(preset) => {
-          setEditPreset(preset);
-          setDialogOpen(true);
-        }}
-        toolbar={() => (
-          <div className="flex items-center gap-2">
-            <Input
-              placeholder="프리셋명으로 검색..."
-              value={inputValue}
-              onChange={(event) => setInputValue(event.target.value)}
-              className="max-w-52"
-            />
-            <Button
-              className="ml-auto"
-              onClick={() => {
-                setEditPreset(undefined);
-                setDialogOpen(true);
-              }}
-            >
-              <Plus />
-              프리셋 추가
-            </Button>
-          </div>
-        )}
-      />
+      {contextMenuWrapper((onRowContextMenu) => (
+        <DataTable
+          columns={columns}
+          data={data.items}
+          serverSide
+          total={data.total}
+          pageCount={pageCount}
+          sorting={sorting}
+          onSortingChange={setSorting}
+          pageIndex={page - 1}
+          onPageIndexChange={handlePageIndexChange}
+          pageSize={limit}
+          onPageSizeChange={handlePageSizeChange}
+          onRowDoubleClick={(preset) => {
+            setEditPreset(preset);
+            setDialogOpen(true);
+          }}
+          onRowContextMenu={onRowContextMenu}
+          toolbar={() => (
+            <div className="flex items-center gap-2">
+              <Input
+                placeholder="프리셋명으로 검색..."
+                value={inputValue}
+                onChange={(event) => setInputValue(event.target.value)}
+                className="max-w-52"
+              />
+              <Button
+                className="ml-auto"
+                onClick={() => {
+                  setEditPreset(undefined);
+                  setDialogOpen(true);
+                }}
+              >
+                <Plus />
+                프리셋 추가
+              </Button>
+            </div>
+          )}
+        />
+      ))}
+      {deleteConfirmDialog}
       <OutputPresetDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
