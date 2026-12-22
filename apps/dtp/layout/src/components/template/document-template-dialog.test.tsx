@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@publix/core';
 import type { DocumentTemplateResponse } from '@publix/dtp-dto';
+import { toast } from '@publix/ui';
 import {
   DocumentTemplateDeleteDialog,
   DocumentTemplateMetadataDialog,
@@ -36,6 +37,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
 });
 
 describe('DocumentTemplateMetadataDialog', () => {
@@ -149,6 +151,7 @@ describe('DocumentTemplateMetadataDialog', () => {
       new ApiError(422, 'validation', { name: ['이름이 중복됩니다'] }, 'VALIDATION_ERROR'),
     );
     const user = userEvent.setup();
+    const toastSpy = vi.spyOn(toast, 'add');
     render(
       <DocumentTemplateMetadataDialog
         open
@@ -159,8 +162,14 @@ describe('DocumentTemplateMetadataDialog', () => {
     );
 
     await user.click(screen.getByRole('button', { name: '저장' }));
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('이름이 중복됩니다');
+    await waitFor(() => {
+      expect(toastSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'error',
+          description: expect.stringContaining('이름이 중복됩니다'),
+        }),
+      );
+    });
   });
 });
 
@@ -194,6 +203,7 @@ describe('DocumentTemplateDeleteDialog', () => {
       new ApiError(409, 'in use', {}, 'TEMPLATE_IN_USE'),
     );
     const user = userEvent.setup();
+    const toastSpy = vi.spyOn(toast, 'add');
     const onDeleted = vi.fn();
     render(
       <DocumentTemplateDeleteDialog
@@ -205,8 +215,14 @@ describe('DocumentTemplateDeleteDialog', () => {
     );
 
     await user.click(screen.getByRole('button', { name: '삭제' }));
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toBe('구성 템플릿에서 사용 중이므로 삭제할 수 없습니다.');
+    await waitFor(() => {
+      expect(toastSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'error',
+          description: '구성 템플릿에서 사용 중이므로 삭제할 수 없습니다.',
+        }),
+      );
+    });
     expect(onDeleted).not.toHaveBeenCalled();
   });
 });

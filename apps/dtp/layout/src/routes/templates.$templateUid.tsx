@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
-import { ArrowLeft, Save } from 'lucide-react';
+import { Save, X } from 'lucide-react';
 import { ApiError, fetchApi, getErrorMessage } from '@publix/core';
 import {
   AlertDialog,
@@ -13,6 +13,7 @@ import {
   AlertDialogTitle,
   SidebarProvider,
   TooltipProvider,
+  toast,
   type NavGroup,
 } from '@publix/ui';
 import {
@@ -32,7 +33,11 @@ import { formatTemplateScope, stripEditorMetadata } from '@/components/template'
 import { releaseAssetImageCache } from '@/lib/asset-image-loader';
 import { loadTemplateForEditor, type TemplateEditorSource } from '@/lib/book';
 import { formatDate } from '@/lib/format-date';
-import { setLayoutResourceTitleUid } from '@/lib/layout-loader';
+import {
+  hasLayoutFonts,
+  LAYOUT_FONTS_REQUIRED_MESSAGE,
+  setLayoutResourceTitleUid,
+} from '@/lib/layout-loader';
 import { useAuth } from '@/stores/auth-store';
 
 const formatSaveError = (err: unknown): string => {
@@ -51,33 +56,35 @@ const TemplateEditorPage = (): React.ReactElement => {
   const [source, setSource] = React.useState<TemplateEditorSource | null>(null);
   const [titleName, setTitleName] = React.useState('');
   const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState<string | null>(null);
-  const [statusMessage, setStatusMessage] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [dirty, setDirty] = React.useState(false);
-  const [backConfirmOpen, setBackConfirmOpen] = React.useState(false);
+  const [closeConfirmOpen, setCloseConfirmOpen] = React.useState(false);
 
   React.useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setSource(null);
     setTitleName('');
-    setError(null);
-    setStatusMessage(null);
     setDirty(false);
     setSaving(false);
-    setBackConfirmOpen(false);
+    setCloseConfirmOpen(false);
     setLayoutResourceTitleUid(null);
     void (async () => {
       try {
         const loaded = await loadTemplateForEditor(templateUid);
         if (cancelled) return;
         if (loaded === null) {
-          setError('템플릿을 찾을 수 없습니다.');
+          toast.add({ type: 'error', description: '템플릿을 찾을 수 없습니다.' });
+          return;
+        }
+        setLayoutResourceTitleUid(loaded.template.titleUid);
+        if (!(await hasLayoutFonts())) {
+          if (cancelled) return;
+          toast.add({ type: 'error', description: LAYOUT_FONTS_REQUIRED_MESSAGE });
+          void navigate({ to: '/templates' });
           return;
         }
         setSource(loaded);
-        setLayoutResourceTitleUid(loaded.template.titleUid);
         if (loaded.template.titleUid !== null) {
           try {
             const title = await fetchApi<TitleResponse>(
@@ -89,7 +96,12 @@ const TemplateEditorPage = (): React.ReactElement => {
           }
         }
       } catch (err) {
-        if (!cancelled) setError(getErrorMessage(err, '템플릿을 불러올 수 없습니다.'));
+        if (!cancelled) {
+          toast.add({
+            type: 'error',
+            description: getErrorMessage(err, '템플릿을 불러올 수 없습니다.'),
+          });
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -97,7 +109,7 @@ const TemplateEditorPage = (): React.ReactElement => {
     return () => {
       cancelled = true;
     };
-  }, [templateUid]);
+  }, [templateUid, navigate]);
 
   React.useEffect(() => {
     mountedRef.current = true;
@@ -124,14 +136,12 @@ const TemplateEditorPage = (): React.ReactElement => {
     if (!dirty) {
       // 계획(WU-C03)은 저장 버튼을 !dirty 비활성로 명세했으나 AppShell NavItem에 disabled prop이
       // 없어(부록 D.7.2 편차) 항상 클릭 가능하므로, 클릭에 반응했음을 피드백한다.
-      setStatusMessage('변경 사항이 없습니다');
+      toast.add({ type: 'info', description: '변경 사항이 없습니다' });
       return;
     }
     const data = editorRef.current?.getPageData();
     if (data === null || data === undefined) return;
     setSaving(true);
-    setError(null);
-    setStatusMessage(null);
     try {
       const payload = stripEditorMetadata(data as unknown as Record<string, unknown>);
       const updated = await fetchApi<DocumentTemplateResponse>(
@@ -146,9 +156,11 @@ const TemplateEditorPage = (): React.ReactElement => {
         setSource((prev) => (prev !== null ? { ...prev, template: updated } : prev));
       }
       setDirty(false);
-      setStatusMessage('저장되었습니다');
+      toast.add({ type: 'success', description: '저장되었습니다' });
     } catch (err) {
-      if (mountedRef.current) setError(formatSaveError(err));
+      if (mountedRef.current) {
+        toast.add({ type: 'error', description: formatSaveError(err) });
+      }
     } finally {
       if (mountedRef.current) setSaving(false);
     }
@@ -158,18 +170,18 @@ const TemplateEditorPage = (): React.ReactElement => {
     void navigate({ to: '/templates' });
   }, [navigate]);
 
-  const handleBack = React.useCallback((): void => {
+  const handleClose = React.useCallback((): void => {
     if (saving) return;
     if (dirty) {
-      setBackConfirmOpen(true);
+      setCloseConfirmOpen(true);
       return;
     }
     leaveEditor();
   }, [saving, dirty, leaveEditor]);
 
   const navItems: NavGroup['items'] = [
-    { label: '뒤로', icon: ArrowLeft, onClick: handleBack },
     { label: '저장', icon: Save, onClick: (): void => { void handleSave(); } },
+    { label: '닫기', icon: X, onClick: handleClose },
   ];
   const groups: readonly NavGroup[] = [{ items: navItems }];
 
@@ -183,7 +195,7 @@ const TemplateEditorPage = (): React.ReactElement => {
   return (
     <UnitProvider companyUid={user?.companyUid ?? ''}>
       <div className="flex h-svh overflow-hidden">
-        <SidebarProvider>
+        <SidebarProvider defaultOpen={false}>
           <TooltipProvider>
             <AppShell roleLabel="템플릿작성" groups={groups}>
               <div className="flex h-full flex-col">
@@ -211,22 +223,6 @@ const TemplateEditorPage = (): React.ReactElement => {
                     </span>
                   )}
                 </div>
-                {error !== null && (
-                  <div
-                    role="alert"
-                    className="shrink-0 border-b bg-destructive/10 px-3 py-1.5 text-xs text-destructive"
-                  >
-                    {error}
-                  </div>
-                )}
-                {statusMessage !== null && (
-                  <div
-                    role="status"
-                    className="shrink-0 border-b bg-muted px-3 py-1.5 text-xs text-muted-foreground"
-                  >
-                    {statusMessage}
-                  </div>
-                )}
                 <div className="min-h-0 flex-1">
                   {loading && (
                     <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
@@ -245,7 +241,6 @@ const TemplateEditorPage = (): React.ReactElement => {
                       defaultSidebarTab={buildTemplateEditorDefaultTab()}
                       onDirtyChange={() => {
                         setDirty(true);
-                        setStatusMessage(null);
                       }}
                     />
                   )}
@@ -255,12 +250,12 @@ const TemplateEditorPage = (): React.ReactElement => {
           </TooltipProvider>
         </SidebarProvider>
       </div>
-      <AlertDialog open={backConfirmOpen} onOpenChange={setBackConfirmOpen}>
+      <AlertDialog open={closeConfirmOpen} onOpenChange={setCloseConfirmOpen}>
         <AlertDialogContent className="sm:max-w-md">
           <AlertDialogHeader>
             <AlertDialogTitle>저장하지 않은 변경</AlertDialogTitle>
             <AlertDialogDescription>
-              저장하지 않은 변경이 있습니다. 저장하지 않고 이동할까요?
+              저장하지 않은 변경이 있습니다. 저장하지 않고 닫을까요?
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -268,11 +263,11 @@ const TemplateEditorPage = (): React.ReactElement => {
             <AlertDialogAction
               variant="destructive"
               onClick={() => {
-                setBackConfirmOpen(false);
+                setCloseConfirmOpen(false);
                 leaveEditor();
               }}
             >
-              저장하지 않고 나가기
+              저장하지 않고 닫기
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

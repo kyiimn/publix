@@ -2,6 +2,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fetchApi } from '@publix/core';
+import { toast } from '@publix/ui';
 import type {
   EditionCompositionResponse,
   TitleResponse,
@@ -85,6 +86,7 @@ vi.mock('@publix/core', async (importOriginal) => ({
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.mocked(fetchApi).mockClear();
   navigateMock.mockClear();
 });
@@ -207,6 +209,7 @@ describe('InitializeWizardDialog', () => {
     });
 
     const user = userEvent.setup();
+    const toastSpy = vi.spyOn(toast, 'add');
     render(<InitializeWizardDialog open onOpenChange={vi.fn()} />);
     await screen.findByText('1. 출판물');
     await user.click(screen.getByLabelText('출판물'));
@@ -223,6 +226,13 @@ describe('InitializeWizardDialog', () => {
     await user.click(screen.getByRole('button', { name: '다음' }));
     await user.click(await screen.findByRole('button', { name: '발행 만들기' }));
 
-    expect(await screen.findByRole('alert')).toBeTruthy();
+    await waitFor(() => {
+      expect(toastSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'error',
+          description: '발행 단위 초기화에 실패했습니다.',
+        }),
+      );
+    });
   });
 });

@@ -261,7 +261,7 @@ describe('useDocumentPicker', () => {
     const nameInput = screen.getByLabelText('템플릿 이름');
     await user.clear(nameInput);
     await user.type(nameInput, '새 용지 템플릿');
-    await user.click(screen.getByRole('button', { name: '저장' }));
+    await user.click(screen.getByRole('button', { name: '만들기' }));
     await waitFor(() => {
       expect(
         screen.getByLabelText(/문서 템플릿/).textContent,

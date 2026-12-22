@@ -34,6 +34,7 @@ import {
   SelectTrigger,
   SelectValue,
   Textarea,
+  toast,
 } from '@publix/ui';
 import {
   CompositionItemListEditor,
@@ -167,12 +168,10 @@ export const CompositionDialog = ({
   const [submitting, setSubmitting] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (!open) return;
     setForm(toForm(composition));
-    setError(null);
     setSubmitting(false);
     setDeleting(false);
     setDeleteConfirmOpen(false);
@@ -193,11 +192,13 @@ export const CompositionDialog = ({
           if (userErr instanceof ApiError && userErr.status === 403) {
             if (!cancelled) setUsers([]);
           } else if (!cancelled) {
-            setError(getErrorMessage(userErr, '사용자 목록을 불러올 수 없습니다.'));
+            toast.add({ type: 'error', description: getErrorMessage(userErr, '사용자 목록을 불러올 수 없습니다.') });
           }
         }
       } catch (err) {
-        if (!cancelled) setError(getErrorMessage(err, '구성 템플릿 정보를 불러올 수 없습니다.'));
+        if (!cancelled) {
+          toast.add({ type: 'error', description: getErrorMessage(err, '구성 템플릿 정보를 불러올 수 없습니다.') });
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -219,7 +220,9 @@ export const CompositionDialog = ({
         if (!cancelled) setTemplates(result?.items ?? []);
       })
       .catch((err: unknown) => {
-        if (!cancelled) setError(getErrorMessage(err, '문서 템플릿 목록을 불러올 수 없습니다.'));
+        if (!cancelled) {
+          toast.add({ type: 'error', description: getErrorMessage(err, '문서 템플릿 목록을 불러올 수 없습니다.') });
+        }
       });
     return () => {
       cancelled = true;
@@ -231,10 +234,9 @@ export const CompositionDialog = ({
       event.preventDefault();
       const validationError = validateCompositionForm(form);
       if (validationError !== null) {
-        setError(validationError);
+        toast.add({ type: 'error', description: validationError });
         return;
       }
-      setError(null);
       setSubmitting(true);
       let metaSaved = false;
       try {
@@ -260,11 +262,12 @@ export const CompositionDialog = ({
       } catch (err) {
         if (metaSaved) {
           onSaved();
-          setError(
-            `기본 정보는 저장되었지만 문서 항목 저장에 실패했습니다: ${getErrorMessage(err, '다시 시도하세요.')}`,
-          );
+          toast.add({
+            type: 'error',
+            description: `기본 정보는 저장되었지만 문서 항목 저장에 실패했습니다: ${getErrorMessage(err, '다시 시도하세요.')}`,
+          });
         } else {
-          setError(getErrorMessage(err, '구성 템플릿 저장에 실패했습니다.'));
+          toast.add({ type: 'error', description: getErrorMessage(err, '구성 템플릿 저장에 실패했습니다.') });
         }
       } finally {
         setSubmitting(false);
@@ -275,7 +278,6 @@ export const CompositionDialog = ({
 
   const handleDelete = React.useCallback(async (): Promise<void> => {
     if (composition === undefined) return;
-    setError(null);
     setDeleting(true);
     try {
       await fetchApi(`/edition-compositions/${encodeURIComponent(composition.uid)}`, {
@@ -286,7 +288,7 @@ export const CompositionDialog = ({
       onSaved();
     } catch (err) {
       setDeleteConfirmOpen(false);
-      setError(getErrorMessage(err, '구성 템플릿 삭제에 실패했습니다.'));
+      toast.add({ type: 'error', description: getErrorMessage(err, '구성 템플릿 삭제에 실패했습니다.') });
     } finally {
       setDeleting(false);
     }
@@ -305,14 +307,6 @@ export const CompositionDialog = ({
               문서 템플릿을 순서대로 나열해 발행 단위 구성을 정의합니다.
             </DialogDescription>
           </DialogHeader>
-          {error !== null && (
-            <div
-              role="alert"
-              className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-            >
-              {error}
-            </div>
-          )}
           <form id="composition-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
             <div className="grid grid-cols-2 gap-4">
               <div className="grid gap-2">

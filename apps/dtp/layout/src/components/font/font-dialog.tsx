@@ -29,6 +29,7 @@ import {
   SelectTrigger,
   SelectValue,
   Textarea,
+  toast,
 } from '@publix/ui';
 import { formatFileSize } from './columns';
 
@@ -254,7 +255,6 @@ export const FontDialog = ({
   const [serverFileSize, setServerFileSize] = React.useState<number>(0);
   const [serverExtension, setServerExtension] = React.useState<string>('');
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
-  const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
@@ -288,7 +288,7 @@ export const FontDialog = ({
         } catch (err) {
           const message =
             err instanceof Error ? err.message : String(err) || '요청을 처리할 수 없습니다.';
-          setError(message);
+          toast.add({ type: 'error', description: message });
         } finally {
           setLoading(false);
         }
@@ -301,7 +301,6 @@ export const FontDialog = ({
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
     setFieldErrors({});
-    setError(null);
     setSubmitting(false);
   }, [open, font, onLoadData]);
 
@@ -314,14 +313,14 @@ export const FontDialog = ({
 
     const ext = `.${file.name.split('.').pop()?.toLowerCase() ?? ''}`;
     if (!ALLOWED_FONT_EXTENSIONS.has(ext)) {
-      setError('지원하지 않는 글꼴 형식입니다. .ttf 또는 .otf 형식만 가능합니다.');
+      toast.add({ type: 'error', description: '지원하지 않는 글꼴 형식입니다. .ttf 또는 .otf 형식만 가능합니다.' });
       event.target.value = '';
       setSelectedFile(null);
       return;
     }
 
     if (file.size > MAX_FONT_FILE_SIZE) {
-      setError(`파일 크기가 50MB를 초과합니다. 현재: ${formatFileSize(file.size)}`);
+      toast.add({ type: 'error', description: `파일 크기가 50MB를 초과합니다. 현재: ${formatFileSize(file.size)}` });
       event.target.value = '';
       setSelectedFile(null);
       return;
@@ -334,7 +333,7 @@ export const FontDialog = ({
         try {
           parsed = opentype.parse(buffer);
         } catch {
-          setError('유효하지 않은 글꼴 파일입니다. 파일이 손상되었을 수 있습니다.');
+          toast.add({ type: 'error', description: '유효하지 않은 글꼴 파일입니다. 파일이 손상되었을 수 있습니다.' });
           event.target.value = '';
           setSelectedFile(null);
           return;
@@ -342,7 +341,6 @@ export const FontDialog = ({
 
         const familyName = extractFamilyName(parsed);
 
-        setError(null);
         setSelectedFile(file);
         setForm((prev) => ({
           ...prev,
@@ -350,7 +348,7 @@ export const FontDialog = ({
         }));
       })
       .catch(() => {
-        setError('글꼴 파일을 읽을 수 없습니다.');
+        toast.add({ type: 'error', description: '글꼴 파일을 읽을 수 없습니다.' });
         event.target.value = '';
         setSelectedFile(null);
       });
@@ -361,7 +359,7 @@ export const FontDialog = ({
       event.preventDefault();
 
       if (!isEdit && !selectedFile) {
-        setError('글꼴 파일을 선택하세요.');
+        toast.add({ type: 'error', description: '글꼴 파일을 선택하세요.' });
         return;
       }
 
@@ -371,7 +369,6 @@ export const FontDialog = ({
         return;
       }
       setFieldErrors({});
-      setError(null);
       setSubmitting(true);
       try {
         await onSubmit(result.data, isEdit, font?.uid, selectedFile ?? undefined);
@@ -380,7 +377,7 @@ export const FontDialog = ({
       } catch (err) {
         const message =
           err instanceof Error ? err.message : String(err) || '요청을 처리할 수 없습니다.';
-        setError(message);
+        toast.add({ type: 'error', description: message });
       } finally {
         setSubmitting(false);
       }
@@ -401,7 +398,7 @@ export const FontDialog = ({
       setDeleteAlertOpen(false);
       const message =
         err instanceof Error ? err.message : String(err) || '요청을 처리할 수 없습니다.';
-      setError(message);
+      toast.add({ type: 'error', description: message });
     } finally {
       setSubmitting(false);
     }
@@ -438,11 +435,6 @@ export const FontDialog = ({
                 : '새로운 글꼴을 등록합니다. .ttf 또는 .otf 글꼴 파일을 선택하세요.'}
             </DialogDescription>
           </DialogHeader>
-          {error && (
-            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {error}
-            </div>
-          )}
           <div className={hasPreview ? 'grid grid-cols-1 md:grid-cols-[1fr_1fr] gap-6' : ''}>
             <div>
               {loading ? (

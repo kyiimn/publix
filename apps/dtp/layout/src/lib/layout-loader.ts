@@ -53,6 +53,20 @@ export const setLayoutResourceTitleUid = (titleUid: string | null): void => {
   }
 };
 
+export const LAYOUT_FONTS_REQUIRED_MESSAGE =
+  '등록된 글꼴이 없어 편집 화면을 열 수 없습니다. 글꼴을 먼저 등록하세요.';
+
+/**
+ * 현재 제목 범위에서 편집에 사용할 수 있는 글꼴이 하나 이상 있는지 확인한다.
+ *
+ * @returns 사용 가능한 글꼴이 있으면 true, 없으면 false
+ * @throws 리소스 번들 조회 실패 시 에러를 전파한다.
+ */
+export const hasLayoutFonts = async (): Promise<boolean> => {
+  const bundle = await fetchBundle(activeTitleUid);
+  return bundle.fonts.length > 0;
+};
+
 const fetchBundle = (titleUid: string | null = activeTitleUid): Promise<ResourceBundleResponse> => {
   const key = cacheKeyFor(titleUid);
   const existing = bundleCache.get(key);

@@ -36,7 +36,7 @@ afterEach(() => {
 });
 
 describe('TemplateCreateActions', () => {
-  it('passes titleOptions and createdActions through the spec flow and opens the template editor', async () => {
+  it('passes titleOptions and navigates to the template editor after creation', async () => {
     const user = userEvent.setup();
     const onCreated = vi.fn();
     const onOpenTemplateEditor = vi.fn();
@@ -60,7 +60,7 @@ describe('TemplateCreateActions', () => {
     const nameInput = screen.getByLabelText('템플릿 이름');
     await user.clear(nameInput);
     await user.type(nameInput, '새 용지 템플릿');
-    await user.click(screen.getByRole('button', { name: '저장' }));
+    await user.click(screen.getByRole('button', { name: '만들기' }));
 
     await waitFor(() => {
       const call = mocks.fetchApi.mock.calls.find(([path]) => path === '/document-templates');
@@ -75,8 +75,8 @@ describe('TemplateCreateActions', () => {
     expect(body).toMatchObject({ name: '새 용지 템플릿', titleUid: TITLE_UID });
     expect(body.data).toBeTruthy();
     expect(onCreated).toHaveBeenCalledWith(createdTemplate);
-    await user.click(await screen.findByRole('button', { name: '작성 화면에서 열기' }));
     expect(onOpenTemplateEditor).toHaveBeenCalledWith(createdTemplate);
+    expect(screen.queryByRole('button', { name: '작성 화면에서 열기' })).toBeNull();
   });
 
   it('sends titleUid null when the company scope is kept', async () => {
@@ -97,7 +97,7 @@ describe('TemplateCreateActions', () => {
     const nameInput = screen.getByLabelText('템플릿 이름');
     await user.clear(nameInput);
     await user.type(nameInput, '업체 공용 템플릿');
-    await user.click(screen.getByRole('button', { name: '저장' }));
+    await user.click(screen.getByRole('button', { name: '만들기' }));
 
     await waitFor(() => {
       const call = mocks.fetchApi.mock.calls.find(([path]) => path === '/document-templates');

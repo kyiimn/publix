@@ -17,6 +17,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  toast,
 } from '@publix/ui';
 import { resolveSubmitError } from '@/lib/resolve-submit-error';
 import { clearResourceBundleCache } from '@/lib/layout-loader';
@@ -78,13 +79,11 @@ export function UnitDialog({ open, onOpenChange }: UnitDialogProps): React.React
   const [form, setForm] = React.useState<UnitForm>(DEFAULTS);
   const [loading, setLoading] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (!open) return;
     let cancelled = false;
     setLoading(true);
-    setError(null);
     void (async () => {
       try {
         const result = await fetchApi<UnitListResponse>('/admin/units');
@@ -102,7 +101,9 @@ export function UnitDialog({ open, onOpenChange }: UnitDialogProps): React.React
           setForm(DEFAULTS);
         }
       } catch (err) {
-        if (!cancelled) setError(getErrorMessage(err, '단위 설정을 불러올 수 없습니다.'));
+        if (!cancelled) {
+          toast.add({ type: 'error', description: getErrorMessage(err, '단위 설정을 불러올 수 없습니다.') });
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -115,7 +116,6 @@ export function UnitDialog({ open, onOpenChange }: UnitDialogProps): React.React
   const handleSubmit = React.useCallback(
     async (event: React.FormEvent): Promise<void> => {
       event.preventDefault();
-      setError(null);
       setSubmitting(true);
       try {
         if (existingUid !== null) {
@@ -134,7 +134,7 @@ export function UnitDialog({ open, onOpenChange }: UnitDialogProps): React.React
         await reload();
         onOpenChange(false);
       } catch (err) {
-        setError(resolveSubmitError(err, '단위 설정 저장에 실패했습니다.'));
+        toast.add({ type: 'error', description: resolveSubmitError(err, '단위 설정 저장에 실패했습니다.') });
       } finally {
         setSubmitting(false);
       }
@@ -159,11 +159,6 @@ export function UnitDialog({ open, onOpenChange }: UnitDialogProps): React.React
             조판 화면에서 글자크기·행간·자간을 표시할 단위를 설정합니다. 업체별로 하나의 값이 적용됩니다.
           </DialogDescription>
         </DialogHeader>
-        {error !== null && (
-          <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            {error}
-          </div>
-        )}
         {loading ? (
           <div className="flex items-center justify-center py-8 text-muted-foreground">
             불러오는 중...

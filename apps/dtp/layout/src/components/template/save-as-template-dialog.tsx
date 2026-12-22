@@ -21,6 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
   Textarea,
+  toast,
 } from '@publix/ui';
 
 export type SaveAsTemplateScope = 'company' | 'title';
@@ -87,6 +88,10 @@ type SaveAsTemplateDialogProps = {
   closeOnSuccess?: boolean;
   dialogTitle?: string;
   dialogDescription?: string;
+  submitLabel?: string;
+  submittingLabel?: string;
+  preview?: React.ReactNode;
+  onBack?: () => void;
   onSaved?: () => void;
   onCreated?: (template: DocumentTemplateResponse) => void;
   createdActions?: (template: DocumentTemplateResponse) => React.ReactNode;
@@ -104,6 +109,10 @@ export const SaveAsTemplateDialog = ({
   closeOnSuccess = false,
   dialogTitle = '템플릿으로 저장',
   dialogDescription = '현재 문서를 새 문서의 씨앗 템플릿으로 저장합니다. 규격과 스타일이 함께 보존됩니다.',
+  submitLabel = '저장',
+  submittingLabel = '저장 중...',
+  preview,
+  onBack,
   onSaved,
   onCreated,
   createdActions,
@@ -128,8 +137,6 @@ export const SaveAsTemplateDialog = ({
     description: '',
     scope: resolvedDefaultScope,
   });
-  const [error, setError] = React.useState<string | null>(null);
-  const [success, setSuccess] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [createdTemplate, setCreatedTemplate] =
     React.useState<DocumentTemplateResponse | null>(null);
@@ -141,8 +148,6 @@ export const SaveAsTemplateDialog = ({
     if (!justOpened) return;
     setForm({ name: initialName, description: '', scope: resolvedDefaultScope });
     setSelectedTitleUid(initialSelectedTitleUid);
-    setError(null);
-    setSuccess(null);
     setSubmitting(false);
     setCreatedTemplate(null);
   }, [open, initialName, resolvedDefaultScope, initialSelectedTitleUid]);
@@ -155,19 +160,20 @@ export const SaveAsTemplateDialog = ({
     async (event: React.FormEvent): Promise<void> => {
       event.preventDefault();
       if (form.name.trim() === '') {
-        setError('템플릿 이름을 입력하세요.');
+        toast.add({ type: 'error', description: '템플릿 이름을 입력하세요.' });
         return;
       }
       if (form.scope === 'title' && !hasTitleUid) {
-        setError('출판물 정보를 불러오지 못해 업체 공용으로만 저장할 수 있습니다.');
+        toast.add({
+          type: 'error',
+          description: '출판물 정보를 불러오지 못해 업체 공용으로만 저장할 수 있습니다.',
+        });
         return;
       }
       if (form.scope === 'title' && titleOptions !== undefined && selectedTitleUid.trim() === '') {
-        setError('출판물을 선택하세요.');
+        toast.add({ type: 'error', description: '출판물을 선택하세요.' });
         return;
       }
-      setError(null);
-      setSuccess(null);
       setSubmitting(true);
       try {
         const resolvedTitleUid =
@@ -181,7 +187,7 @@ export const SaveAsTemplateDialog = ({
           method: 'POST',
           body: JSON.stringify(payload),
         });
-        setSuccess('템플릿으로 저장되었습니다.');
+        toast.add({ type: 'success', description: '템플릿으로 저장되었습니다.' });
         if (created !== undefined) {
           setCreatedTemplate(created);
           onCreated?.(created);
@@ -189,7 +195,7 @@ export const SaveAsTemplateDialog = ({
         onSaved?.();
         if (closeOnSuccess) onOpenChange(false);
       } catch (err) {
-        setError(getErrorMessage(err, '템플릿 저장에 실패했습니다.'));
+        toast.add({ type: 'error', description: getErrorMessage(err, '템플릿 저장에 실패했습니다.') });
       } finally {
         setSubmitting(false);
       }
@@ -210,27 +216,26 @@ export const SaveAsTemplateDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
-      <DialogContent className="sm:max-w-lg" showCloseButton={false}>
+      <DialogContent
+        className={
+          preview !== undefined
+            ? 'max-h-[90vh] overflow-y-auto sm:max-w-2xl'
+            : 'sm:max-w-lg'
+        }
+        showCloseButton={false}
+      >
         <DialogHeader>
           <DialogTitle>{dialogTitle}</DialogTitle>
           <DialogDescription>{dialogDescription}</DialogDescription>
         </DialogHeader>
-        {error !== null && (
-          <div
-            role="alert"
-            className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-          >
-            {error}
-          </div>
+        {createdTemplate !== null && createdActions !== undefined && (
+          <div className="flex flex-col gap-2">{createdActions(createdTemplate)}</div>
         )}
-        {success !== null && (
-          <div className="flex flex-col gap-2">
-            <div role="status" className="border bg-muted px-4 py-3 text-sm">
-              {success}
-            </div>
-            {createdTemplate !== null && createdActions?.(createdTemplate)}
-          </div>
-        )}
+        <div
+          className={
+            preview !== undefined ? 'grid grid-cols-[minmax(0,1fr)_auto] gap-4' : undefined
+          }
+        >
         <form id="save-as-template-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
           <div className="grid gap-2">
             <Label htmlFor="templateName">템플릿 이름</Label>
@@ -305,14 +310,34 @@ export const SaveAsTemplateDialog = ({
             </div>
           )}
         </form>
+        {preview !== undefined && (
+          <div
+            className="flex items-start justify-center rounded border bg-muted/20 p-3"
+            data-testid="save-template-preview"
+          >
+            {preview}
+          </div>
+        )}
+        </div>
         <DialogFooter>
+          {onBack !== undefined && (
+            <Button
+              type="button"
+              variant="outline"
+              className="mr-auto"
+              disabled={submitting}
+              onClick={onBack}
+            >
+              이전
+            </Button>
+          )}
           <DialogClose render={<Button variant="outline" />}>닫기</DialogClose>
           <Button
             type="submit"
             form="save-as-template-form"
             disabled={submitting || data === null}
           >
-            {submitting ? '저장 중...' : '저장'}
+            {submitting ? submittingLabel : submitLabel}
           </Button>
         </DialogFooter>
       </DialogContent>

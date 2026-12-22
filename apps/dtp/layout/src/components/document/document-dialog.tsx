@@ -29,6 +29,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  toast,
 } from '@publix/ui';
 import { CreateTemplateFromSpecDialogs } from '@/components/template';
 
@@ -90,7 +91,6 @@ export function DocumentDialog({
     documentTemplateUid: '',
   });
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
-  const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
@@ -120,7 +120,7 @@ export function DocumentDialog({
           setForm({ editionUid: fresh.editionUid, title: fresh.title, documentTemplateUid: '' });
         } catch (err) {
           const message = err instanceof Error ? err.message : '요청을 처리할 수 없습니다.';
-          setError(message);
+          toast.add({ type: 'error', description: message });
         } finally {
           setLoading(false);
         }
@@ -129,7 +129,6 @@ export function DocumentDialog({
       setForm({ editionUid: defaultEditionUid ?? '', title: '', documentTemplateUid: '' });
     }
     setFieldErrors({});
-    setError(null);
     setSubmitting(false);
   }, [open, document, defaultEditionUid, onLoadData]);
 
@@ -148,7 +147,6 @@ export function DocumentDialog({
         return;
       }
       setFieldErrors({});
-      setError(null);
       setSubmitting(true);
       try {
         await onSubmit(parsed.data, isEdit, document?.uid);
@@ -156,7 +154,7 @@ export function DocumentDialog({
         onSaved();
       } catch (err) {
         const message = err instanceof Error ? err.message : '요청을 처리할 수 없습니다.';
-        setError(message);
+        toast.add({ type: 'error', description: message });
       } finally {
         setSubmitting(false);
       }
@@ -175,7 +173,7 @@ export function DocumentDialog({
     } catch (err) {
       setDeleteAlertOpen(false);
       const message = err instanceof Error ? err.message : '요청을 처리할 수 없습니다.';
-      setError(message);
+      toast.add({ type: 'error', description: message });
     } finally {
       setSubmitting(false);
     }
@@ -208,11 +206,6 @@ export function DocumentDialog({
                 : '발행 단위 아래에 새 문서를 생성합니다. 내용은 편집기에서 작성합니다.'}
             </DialogDescription>
           </DialogHeader>
-          {error && (
-            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {error}
-            </div>
-          )}
           {loading ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">
               불러오는 중...

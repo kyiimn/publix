@@ -11,6 +11,7 @@ import {
   Button,
   Input,
   Label,
+  toast,
 } from '@publix/ui';
 import { fetchApi, getErrorMessage } from '@publix/core';
 import { useAuth } from '@/stores/auth-store';
@@ -70,14 +71,12 @@ export const ChangePasswordDialog = ({
     newPasswordConfirm: '',
   });
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
-  const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
 
   React.useEffect(() => {
     if (!open) return;
     setForm({ currentPassword: '', newPassword: '', newPasswordConfirm: '' });
     setFieldErrors({});
-    setError(null);
     setSubmitting(false);
   }, [open]);
 
@@ -85,7 +84,6 @@ export const ChangePasswordDialog = ({
     async (e: React.FormEvent): Promise<void> => {
       e.preventDefault();
       setFieldErrors({});
-      setError(null);
 
       const result = changePasswordFormSchema.safeParse(form);
       if (!result.success) {
@@ -105,7 +103,7 @@ export const ChangePasswordDialog = ({
         onOpenChange(false);
         await logout();
       } catch (err) {
-        setError(getErrorMessage(err, '비밀번호 변경에 실패했습니다. 다시 시도해주세요.'));
+        toast.add({ type: 'error', description: getErrorMessage(err, '비밀번호 변경에 실패했습니다. 다시 시도해주세요.') });
       } finally {
         setSubmitting(false);
       }
@@ -130,11 +128,6 @@ export const ChangePasswordDialog = ({
             현재 비밀번호와 새 비밀번호를 입력하세요.
           </DialogDescription>
         </DialogHeader>
-        {error && (
-          <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            {error}
-          </div>
-        )}
         <form id="change-password-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
           <div className="grid gap-2">
             <Label htmlFor="currentPassword">

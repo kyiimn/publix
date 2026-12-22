@@ -39,6 +39,7 @@ import {
   SelectTrigger,
   SelectValue,
   UnitInput,
+  toast,
 } from '@publix/ui';
 import { formatBookSyncDriftItems } from '@publix/layout-editor';
 import type { EditionBookSyncDriftSummary } from '@/lib/book';
@@ -329,7 +330,6 @@ export function EditionDialog({
   const isEdit = edition !== undefined;
   const [form, setForm] = React.useState<EditionForm>(emptyForm);
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string>>({});
-  const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
@@ -364,7 +364,7 @@ export function EditionDialog({
           });
         } catch (err) {
           const message = err instanceof Error ? err.message : '요청을 처리할 수 없습니다.';
-          setError(message);
+          toast.add({ type: 'error', description: message });
         } finally {
           setLoading(false);
         }
@@ -373,7 +373,6 @@ export function EditionDialog({
       setForm(emptyForm());
     }
     setFieldErrors({});
-    setError(null);
     setSubmitting(false);
   }, [open, edition, onLoadData]);
 
@@ -386,7 +385,6 @@ export function EditionDialog({
         return;
       }
       setFieldErrors({});
-      setError(null);
       setSubmitting(true);
       try {
         await onSubmit({ create: built.create, update: built.update }, isEdit, edition?.uid);
@@ -394,7 +392,7 @@ export function EditionDialog({
         onSaved();
       } catch (err) {
         const message = err instanceof Error ? err.message : '요청을 처리할 수 없습니다.';
-        setError(message);
+        toast.add({ type: 'error', description: message });
       } finally {
         setSubmitting(false);
       }
@@ -413,7 +411,7 @@ export function EditionDialog({
     } catch (err) {
       setDeleteAlertOpen(false);
       const message = err instanceof Error ? err.message : '요청을 처리할 수 없습니다.';
-      setError(message);
+      toast.add({ type: 'error', description: message });
     } finally {
       setSubmitting(false);
     }
@@ -442,11 +440,6 @@ export function EditionDialog({
                 : '출판물 아래에 새 발행 단위를 생성합니다.'}
             </DialogDescription>
           </DialogHeader>
-          {error && (
-            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {error}
-            </div>
-          )}
           {loading ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">
               불러오는 중...
@@ -805,7 +798,6 @@ export function EditionStatusDialog({
 }: EditionStatusDialogProps): React.ReactElement {
   const [target, setTarget] = React.useState<EditionStatus | ''>('');
   const [submitting, setSubmitting] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
   const [phase, setPhase] = React.useState<EditionStatusCheckPhase>('form');
   const [warning, setWarning] = React.useState<EditionBookSyncDriftSummary | null>(null);
   const checkSeqRef = React.useRef(0);
@@ -814,7 +806,6 @@ export function EditionStatusDialog({
     checkSeqRef.current += 1;
     if (open) {
       setTarget('');
-      setError(null);
       setSubmitting(false);
       setPhase('form');
       setWarning(null);
@@ -843,7 +834,7 @@ export function EditionStatusDialog({
     async (event: React.FormEvent): Promise<void> => {
       event.preventDefault();
       if (!edition || target === '') {
-        setError('변경할 상태를 선택하세요.');
+        toast.add({ type: 'error', description: '변경할 상태를 선택하세요.' });
         return;
       }
       if (submitting) return;
@@ -851,7 +842,6 @@ export function EditionStatusDialog({
         phase === 'form' &&
         checkSyncDrift !== undefined &&
         (target === 'IN_REVIEW' || target === 'APPROVED');
-      setError(null);
       setSubmitting(true);
       try {
         if (needsCheck && checkSyncDrift !== undefined) {
@@ -875,7 +865,7 @@ export function EditionStatusDialog({
         await submitTo(edition, target);
       } catch (err) {
         const message = err instanceof Error ? err.message : '상태 변경에 실패했습니다.';
-        setError(message);
+        toast.add({ type: 'error', description: message });
         setPhase((prev) => (prev === 'checking' ? 'form' : prev));
       } finally {
         setSubmitting(false);
@@ -904,11 +894,6 @@ export function EditionStatusDialog({
               : ''}
           </DialogDescription>
         </DialogHeader>
-        {error && (
-          <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            {error}
-          </div>
-        )}
         {phase === 'checking' && (
           <div role="status" className="text-sm text-muted-foreground">
             확인 중...
@@ -1011,7 +996,6 @@ export function ForkDialog({
     coverDate: '',
   });
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string>>({});
-  const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
 
   React.useEffect(() => {
@@ -1027,7 +1011,6 @@ export function ForkDialog({
       coverDate: '',
     });
     setFieldErrors({});
-    setError(null);
     setSubmitting(false);
   }, [open]);
 
@@ -1041,14 +1024,13 @@ export function ForkDialog({
         return;
       }
       setFieldErrors({});
-      setError(null);
       setSubmitting(true);
       try {
         await onSubmit(edition, built.payload);
         onOpenChange(false);
       } catch (err) {
         const message = err instanceof Error ? err.message : '복제에 실패했습니다.';
-        setError(message);
+        toast.add({ type: 'error', description: message });
       } finally {
         setSubmitting(false);
       }
@@ -1070,11 +1052,6 @@ export function ForkDialog({
               : ''}
           </DialogDescription>
         </DialogHeader>
-        {error && (
-          <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            {error}
-          </div>
-        )}
         <form id="edition-fork-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
           <div className="grid grid-cols-2 gap-4">
             <div className="grid gap-2">

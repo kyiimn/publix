@@ -24,9 +24,7 @@ import {
   UnitInput,
 } from '@publix/ui';
 import { DEFAULT_DOCUMENT_SPEC_DEFAULTS } from '@/lib/document-spec';
-
-const MAX_PREVIEW_WIDTH_PX = 300;
-const MAX_PREVIEW_HEIGHT_PX = 360;
+import { PaperSpecPreview } from './paper-spec-preview';
 
 type PaperSpecForm = {
   width: number;
@@ -56,6 +54,21 @@ const initialForm = (): PaperSpecForm => ({
   bleedLeft: DEFAULT_DOCUMENT_SPEC_DEFAULTS.bleedLeft,
   columnCount: Math.max(1, DEFAULT_DOCUMENT_SPEC_DEFAULTS.columns.length),
   gap: DEFAULT_DOCUMENT_SPEC_DEFAULTS.gap,
+});
+
+const formFromSpec = (spec: DocumentSpec): PaperSpecForm => ({
+  width: spec.width,
+  height: spec.height,
+  paddingTop: spec.paddingTop,
+  paddingRight: spec.paddingRight,
+  paddingBottom: spec.paddingBottom,
+  paddingLeft: spec.paddingLeft,
+  bleedTop: spec.bleedTop,
+  bleedRight: spec.bleedRight,
+  bleedBottom: spec.bleedBottom,
+  bleedLeft: spec.bleedLeft,
+  columnCount: Math.max(1, spec.columns.length),
+  gap: spec.gap,
 });
 
 const computeColumnWidths = (form: PaperSpecForm): number[] => {
@@ -115,6 +128,7 @@ const toDocumentSpec = (form: PaperSpecForm): DocumentSpec => ({
 type PaperSpecDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  initialSpec?: DocumentSpec | null;
   onSubmit: (spec: DocumentSpec) => void;
 };
 
@@ -132,6 +146,7 @@ type PaperSpecDialogProps = {
 export const PaperSpecDialog = ({
   open,
   onOpenChange,
+  initialSpec = null,
   onSubmit,
 }: PaperSpecDialogProps): React.ReactElement => {
   const [form, setForm] = React.useState<PaperSpecForm>(initialForm);
@@ -144,10 +159,10 @@ export const PaperSpecDialog = ({
 
   React.useEffect(() => {
     if (!open) return;
-    const next = initialForm();
+    const next = initialSpec === null ? initialForm() : formFromSpec(initialSpec);
     setForm(next);
     setPreset(findPresetName(next.width, next.height));
-  }, [open]);
+  }, [open, initialSpec]);
 
   const patch = React.useCallback((next: Partial<PaperSpecForm>): void => {
     setForm((prev) => ({ ...prev, ...next }));
@@ -161,15 +176,6 @@ export const PaperSpecDialog = ({
           const match = PAPER_SIZE_PRESETS.find(([name]) => name === preset);
           return match ? `${match[0]} (${match[1]}×${match[2]})` : '사용자 정의';
         })();
-
-  const totalWidth = form.width + form.bleedLeft + form.bleedRight;
-  const totalHeight = form.height + form.bleedTop + form.bleedBottom;
-  const scale =
-    totalWidth > 0 && totalHeight > 0
-      ? Math.min(MAX_PREVIEW_WIDTH_PX / totalWidth, MAX_PREVIEW_HEIGHT_PX / totalHeight)
-      : 1;
-  const columns = computeColumnWidths(form);
-  const editableWidth = form.width - form.paddingLeft - form.paddingRight;
 
   const handleConfirm = React.useCallback((): void => {
     if (validationError !== null) return;
@@ -335,96 +341,7 @@ export const PaperSpecDialog = ({
             </div>
           </div>
 
-          <div className="flex flex-col gap-2" data-testid="paper-spec-preview">
-            <Label className="text-sm font-medium">미리보기</Label>
-            <div className="flex h-[420px] w-[340px] items-center justify-center rounded border bg-muted/40 p-3">
-              <div
-                style={{
-                  position: 'relative',
-                  width: `${String(Math.max(1, totalWidth * scale))}px`,
-                  height: `${String(Math.max(1, totalHeight * scale))}px`,
-                  backgroundColor: '#e5e7eb',
-                  border: '1px dashed #9ca3af',
-                }}
-              >
-                <div
-                  style={{
-                    position: 'absolute',
-                    left: `${String(form.bleedLeft * scale)}px`,
-                    top: `${String(form.bleedTop * scale)}px`,
-                    width: `${String(Math.max(1, form.width * scale))}px`,
-                    height: `${String(Math.max(1, form.height * scale))}px`,
-                    backgroundColor: '#ffffff',
-                    border: '1px solid #111827',
-                  }}
-                />
-                <div
-                  style={{
-                    position: 'absolute',
-                    left: `${String((form.bleedLeft + form.paddingLeft) * scale)}px`,
-                    top: `${String((form.bleedTop + form.paddingTop) * scale)}px`,
-                    width: `${String(Math.max(1, editableWidth * scale))}px`,
-                    height: `${String(
-                      Math.max(
-                        1,
-                        (form.height - form.paddingTop - form.paddingBottom) * scale,
-                      ),
-                    )}px`,
-                    border: '1px dashed #2563eb',
-                  }}
-                >
-                  {columns.map((columnWidth, index) => {
-                    const offset = columns
-                      .slice(0, index)
-                      .reduce((sum, width) => sum + width + form.gap, 0);
-                    return (
-                      <div
-                        key={index}
-                        style={{
-                          position: 'absolute',
-                          left: `${String(offset * scale)}px`,
-                          top: 0,
-                          width: `${String(Math.max(1, columnWidth * scale))}px`,
-                          bottom: 0,
-                          border: '1px solid rgba(37, 99, 235, 0.35)',
-                        }}
-                      />
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-            <div className="w-[340px] text-xs text-muted-foreground">
-              <div className="flex justify-between gap-4">
-                <span>
-                  재단 <span className="font-mono">{form.width}×{form.height}</span>mm
-                </span>
-                <span>
-                  도련{' '}
-                  <span className="font-mono">
-                    {form.bleedTop}/{form.bleedRight}/{form.bleedBottom}/{form.bleedLeft}
-                  </span>
-                  mm
-                </span>
-              </div>
-              <div className="flex justify-between gap-4">
-                <span>
-                  여백{' '}
-                  <span className="font-mono">
-                    {form.paddingTop}/{form.paddingRight}/{form.paddingBottom}/{form.paddingLeft}
-                  </span>
-                  mm
-                </span>
-                <span>
-                  단 <span className="font-mono">{form.columnCount}</span>개 · 편집 가능{' '}
-                  <span className="font-mono">{editableWidth.toFixed(1)}</span>mm
-                </span>
-              </div>
-              {validationError !== null && (
-                <p className="pt-1 text-destructive">{validationError}</p>
-              )}
-            </div>
-          </div>
+          <PaperSpecPreview spec={toDocumentSpec(form)} error={validationError} />
         </div>
 
         <DialogFooter>

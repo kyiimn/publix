@@ -2,6 +2,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, fetchApi } from '@publix/core';
+import { toast } from '@publix/ui';
 import {
   SaveAsTemplateDialog,
   buildSaveAsTemplatePayload,
@@ -15,6 +16,7 @@ vi.mock('@publix/core', async (importOriginal) => ({
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.mocked(fetchApi).mockReset();
 });
 
@@ -62,6 +64,7 @@ describe('save-as-template helpers', () => {
 describe('SaveAsTemplateDialog', () => {
   it('submits the payload with _editorMetadata removed', async () => {
     const user = userEvent.setup();
+    const toastSpy = vi.spyOn(toast, 'add');
     render(
       <SaveAsTemplateDialog
         open
@@ -83,7 +86,11 @@ describe('SaveAsTemplateDialog', () => {
         }),
       });
     });
-    expect(await screen.findByRole('status')).toBeTruthy();
+    await waitFor(() => {
+      expect(toastSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'success', description: '템플릿으로 저장되었습니다.' }),
+      );
+    });
   });
 
   it('selects a title from titleOptions and sends its uid when scope is title', async () => {
@@ -200,11 +207,12 @@ describe('SaveAsTemplateDialog', () => {
     expect(onOpenEditor).toHaveBeenCalledWith(expect.objectContaining({ uid: 'created-template' }));
   });
 
-  it('shows an inline error when the server rejects', async () => {
+  it('shows an error toast when the server rejects', async () => {
     vi.mocked(fetchApi).mockRejectedValueOnce(
       new ApiError(403, 'Role denied', {}, 'ROLE_DENIED'),
     );
     const user = userEvent.setup();
+    const toastSpy = vi.spyOn(toast, 'add');
     render(
       <SaveAsTemplateDialog
         open
@@ -216,7 +224,13 @@ describe('SaveAsTemplateDialog', () => {
     await user.type(screen.getByLabelText('템플릿 이름'), '권한 없음');
     await user.click(screen.getByRole('button', { name: '저장' }));
 
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('권한');
+    await waitFor(() => {
+      expect(toastSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'error',
+          description: expect.stringContaining('권한'),
+        }),
+      );
+    });
   });
 });

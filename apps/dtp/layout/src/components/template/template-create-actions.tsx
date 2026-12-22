@@ -54,11 +54,7 @@ export const TemplateCreateActions = ({
         defaultScope="company"
         titleOptions={titles}
         onCreated={onCreated}
-        createdActions={(template) => (
-          <Button size="sm" variant="outline" onClick={() => onOpenTemplateEditor(template)}>
-            작성 화면에서 열기
-          </Button>
-        )}
+        onOpenTemplateEditor={onOpenTemplateEditor}
       />
       <CreateTemplateFromDocumentDialog
         open={fromDocumentOpen}

@@ -37,6 +37,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  toast,
 } from '@publix/ui';
 import { formatDtpRole, formatPermissionEffect } from './columns';
 
@@ -168,7 +169,6 @@ export function RoleAssignmentDialog({
   const isEdit = assignment !== undefined;
   const [form, setForm] = React.useState<RoleAssignmentForm>(defaultForm);
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
-  const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
 
@@ -194,7 +194,6 @@ export function RoleAssignmentDialog({
       setForm(defaultForm());
     }
     setFieldErrors({});
-    setError(null);
     setSubmitting(false);
   }, [open, assignment]);
 
@@ -207,7 +206,6 @@ export function RoleAssignmentDialog({
         return;
       }
       setFieldErrors({});
-      setError(null);
       setSubmitting(true);
       try {
         await onSubmit(buildRoleAssignmentPayload(parsed.data), isEdit, assignment?.uid);
@@ -215,7 +213,7 @@ export function RoleAssignmentDialog({
         onSaved();
       } catch (err) {
         const message = err instanceof Error ? err.message : '요청을 처리할 수 없습니다.';
-        setError(message);
+        toast.add({ type: 'error', description: message });
       } finally {
         setSubmitting(false);
       }
@@ -234,7 +232,7 @@ export function RoleAssignmentDialog({
     } catch (err) {
       setDeleteAlertOpen(false);
       const message = err instanceof Error ? err.message : '요청을 처리할 수 없습니다.';
-      setError(message);
+      toast.add({ type: 'error', description: message });
     } finally {
       setSubmitting(false);
     }
@@ -273,11 +271,6 @@ export function RoleAssignmentDialog({
               사용자 또는 부서에 회사 전체·출판물·발행 단위 범위의 콘텐츠 역할을 부여합니다.
             </DialogDescription>
           </DialogHeader>
-          {error && (
-            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {error}
-            </div>
-          )}
           <form id="role-assignment-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
             <div className="grid gap-2">
               <Label htmlFor="subjectType">주체 유형</Label>

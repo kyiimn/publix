@@ -19,6 +19,7 @@ import {
   useCrudRowMenu,
 } from '@publix/ui';
 import { Plus } from 'lucide-react';
+import { clearResourceBundleCache } from '@/lib/layout-loader';
 import { resolveSubmitError } from '@/lib/resolve-submit-error';
 
 type IsUseFilter = 'all' | 'active' | 'inactive';
@@ -208,6 +209,7 @@ function FontPage(): React.ReactElement {
               isUse: formData.isUse,
             }),
           });
+          clearResourceBundleCache();
           return;
         }
         const body = new FormData();
@@ -218,6 +220,7 @@ function FontPage(): React.ReactElement {
         body.append('isUse', String(formData.isUse));
         if (formData.titleUid !== '') body.append('titleUid', formData.titleUid);
         await fetchApi<FontResponse>('/admin/fonts/upload', { method: 'POST', body });
+        clearResourceBundleCache();
       } catch (err) {
         throw new Error(
           resolveSubmitError(err, `글꼴 ${isEdit ? '수정' : '업로드'}에 실패했습니다.`),
@@ -240,6 +243,7 @@ function FontPage(): React.ReactElement {
     },
     onDelete: async (font) => {
       await fetchApi(`/admin/fonts/${encodeURIComponent(font.uid)}`, { method: 'DELETE' });
+      clearResourceBundleCache();
       await refreshData();
     },
   });

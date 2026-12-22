@@ -18,6 +18,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  toast,
 } from '@publix/ui';
 import { resolveSubmitError } from '@/lib/resolve-submit-error';
 
@@ -61,13 +62,11 @@ export function FontPolicyDialog({
   const [selected, setSelected] = React.useState<Set<string>>(new Set());
   const [loading, setLoading] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (!open || !title) return;
     let cancelled = false;
     setLoading(true);
-    setError(null);
     void (async () => {
       try {
         const [fontsRes, policy] = await Promise.all([
@@ -79,7 +78,9 @@ export function FontPolicyDialog({
         setPolicyMode(policy?.policyMode ?? 'INHERIT_ALL');
         setSelected(new Set((policy?.items ?? []).map((item) => item.fontUid)));
       } catch (err) {
-        if (!cancelled) setError(getErrorMessage(err, '폰트 정책을 불러올 수 없습니다.'));
+        if (!cancelled) {
+          toast.add({ type: 'error', description: getErrorMessage(err, '폰트 정책을 불러올 수 없습니다.') });
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -102,7 +103,6 @@ export function FontPolicyDialog({
     async (event: React.FormEvent): Promise<void> => {
       event.preventDefault();
       if (!title) return;
-      setError(null);
       setSubmitting(true);
       try {
         const items = fonts
@@ -114,7 +114,7 @@ export function FontPolicyDialog({
         );
         onOpenChange(false);
       } catch (err) {
-        setError(resolveSubmitError(err, '폰트 정책 저장에 실패했습니다.'));
+        toast.add({ type: 'error', description: resolveSubmitError(err, '폰트 정책 저장에 실패했습니다.') });
       } finally {
         setSubmitting(false);
       }
@@ -141,11 +141,6 @@ export function FontPolicyDialog({
             {title ? `"${title.name}" 출판물에서 사용할 글꼴 정책을 설정합니다.` : ''}
           </DialogDescription>
         </DialogHeader>
-        {error && (
-          <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            {error}
-          </div>
-        )}
         {loading ? (
           <div className="flex items-center justify-center py-8 text-muted-foreground">
             불러오는 중...

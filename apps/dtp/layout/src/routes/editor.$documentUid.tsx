@@ -44,7 +44,11 @@ import {
   type DocumentLockController,
   type DocumentLockState,
 } from '@/lib/document-lock';
-import { setLayoutResourceTitleUid } from '@/lib/layout-loader';
+import {
+  hasLayoutFonts,
+  LAYOUT_FONTS_REQUIRED_MESSAGE,
+  setLayoutResourceTitleUid,
+} from '@/lib/layout-loader';
 import { useAuth } from '@/stores/auth-store';
 
 const EditorPage = (): React.ReactElement => {
@@ -212,6 +216,12 @@ const EditorPage = (): React.ReactElement => {
           return false;
         }
         setLayoutResourceTitleUid(edition.titleUid);
+        if (!(await hasLayoutFonts())) {
+          if (cancelled()) return false;
+          toast.add({ type: 'error', description: LAYOUT_FONTS_REQUIRED_MESSAGE });
+          void navigate({ to: '/' });
+          return false;
+        }
         setEdition(edition);
         setDocumentTitle(meta.title);
         let title: TitleResponse | undefined;

@@ -275,7 +275,7 @@ test.describe.serial('발행 초기화 딥 플로우 E2E (D3·D5·D9)', () => {
       .filter({ hasText: '용지 규격으로 템플릿 만들기' });
     await templateDialog.getByRole('heading', { name: '용지 규격으로 템플릿 만들기' }).waitFor();
     await templateDialog.getByLabel('템플릿 이름').fill(templateName);
-    await templateDialog.getByRole('button', { name: '저장' }).click();
+    await templateDialog.getByRole('button', { name: '만들기' }).click();
     await templateDialog.waitFor({ state: 'hidden', timeout: 20_000 });
     await expect(wizard.locator('#init-base-template')).toContainText(templateName);
     await wizard.getByRole('button', { name: '다음' }).click();

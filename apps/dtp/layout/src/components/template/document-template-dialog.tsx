@@ -31,6 +31,7 @@ import {
   SelectValue,
   Textarea,
   UnitInput,
+  toast,
 } from '@publix/ui';
 import { resolveSubmitError } from '@/lib/resolve-submit-error';
 import { formatTemplateScope } from './columns';
@@ -109,7 +110,6 @@ export const DocumentTemplateMetadataDialog = ({
     isUse: true,
   });
   const [fieldErrors, setFieldErrors] = React.useState<MetadataFieldErrors>({});
-  const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteOpen, setDeleteOpen] = React.useState(false);
   const wasOpenRef = React.useRef(false);
@@ -129,7 +129,6 @@ export const DocumentTemplateMetadataDialog = ({
       isUse: template?.isUse ?? true,
     });
     setFieldErrors({});
-    setError(null);
     setSubmitting(false);
     setDeleteOpen(false);
   }, [open, template]);
@@ -154,7 +153,6 @@ export const DocumentTemplateMetadataDialog = ({
         return;
       }
       setFieldErrors({});
-      setError(null);
       setSubmitting(true);
       try {
         const trimmedDescription = parsed.data.description.trim();
@@ -174,7 +172,7 @@ export const DocumentTemplateMetadataDialog = ({
         if (updated !== undefined) onSaved(updated);
         onOpenChange(false);
       } catch (err) {
-        setError(resolveSubmitError(err, '문서 템플릿 저장에 실패했습니다.'));
+        toast.add({ type: 'error', description: resolveSubmitError(err, '문서 템플릿 저장에 실패했습니다.') });
       } finally {
         setSubmitting(false);
       }
@@ -195,14 +193,6 @@ export const DocumentTemplateMetadataDialog = ({
           <DialogTitle>문서 템플릿 정보 수정</DialogTitle>
           <DialogDescription>문서 템플릿의 이름·설명·정렬·사용 여부를 수정합니다.</DialogDescription>
         </DialogHeader>
-        {error !== null && (
-          <div
-            role="alert"
-            className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-          >
-            {error}
-          </div>
-        )}
         {template !== undefined && (
           <form
             id="document-template-metadata-form"
@@ -354,17 +344,14 @@ export const DocumentTemplateDeleteDialog = ({
   onDeleted,
 }: DocumentTemplateDeleteDialogProps): React.ReactElement => {
   const [deleting, setDeleting] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (!open) return;
     setDeleting(false);
-    setError(null);
   }, [open, template]);
 
   const handleDelete = React.useCallback(async (): Promise<void> => {
     if (template === undefined) return;
-    setError(null);
     setDeleting(true);
     try {
       await fetchApi<void>(`/document-templates/${encodeURIComponent(template.uid)}`, {
@@ -374,9 +361,9 @@ export const DocumentTemplateDeleteDialog = ({
       onDeleted();
     } catch (err) {
       if (err instanceof ApiError && err.code === 'TEMPLATE_IN_USE') {
-        setError(TEMPLATE_IN_USE_MESSAGE);
+        toast.add({ type: 'error', description: TEMPLATE_IN_USE_MESSAGE });
       } else {
-        setError(getErrorMessage(err, '문서 템플릿 삭제에 실패했습니다.'));
+        toast.add({ type: 'error', description: getErrorMessage(err, '문서 템플릿 삭제에 실패했습니다.') });
       }
     } finally {
       setDeleting(false);
@@ -393,14 +380,6 @@ export const DocumentTemplateDeleteDialog = ({
             없습니다. 구성 템플릿에서 사용 중이면 삭제할 수 없습니다.
           </AlertDialogDescription>
         </AlertDialogHeader>
-        {error !== null && (
-          <div
-            role="alert"
-            className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-          >
-            {error}
-          </div>
-        )}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={deleting}>취소</AlertDialogCancel>
           <AlertDialogAction

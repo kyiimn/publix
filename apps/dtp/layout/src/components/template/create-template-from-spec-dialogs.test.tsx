@@ -1,7 +1,9 @@
+import * as React from 'react';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fetchApi } from '@publix/core';
+import type { DocumentTemplateResponse } from '@publix/dtp-dto';
 import { CreateTemplateFromSpecDialogs } from './create-template-from-spec-dialogs';
 
 vi.mock('@publix/core', async (importOriginal) => ({
@@ -24,6 +26,22 @@ afterEach(() => {
   vi.mocked(fetchApi).mockClear();
 });
 
+function ControlledFlow({
+  onCreated,
+}: {
+  onCreated: (template: DocumentTemplateResponse) => void;
+}): React.ReactElement {
+  const [open, setOpen] = React.useState(true);
+  return (
+    <CreateTemplateFromSpecDialogs
+      specOpen={open}
+      onSpecOpenChange={setOpen}
+      titleUid=""
+      onCreated={onCreated}
+    />
+  );
+}
+
 describe('CreateTemplateFromSpecDialogs', () => {
   it('opens the spec dialog, then saves the derived DocumentData as a template', async () => {
     const user = userEvent.setup();
@@ -42,10 +60,11 @@ describe('CreateTemplateFromSpecDialogs', () => {
     await user.click(screen.getByRole('button', { name: '확인' }));
 
     expect(await screen.findByText('용지 규격으로 템플릿 만들기')).toBeTruthy();
+    expect(screen.getByTestId('save-template-preview').textContent).toContain('210×297');
     const nameInput = screen.getByLabelText('템플릿 이름');
     await user.clear(nameInput);
     await user.type(nameInput, 'A4 본문');
-    await user.click(screen.getByRole('button', { name: '저장' }));
+    await user.click(screen.getByRole('button', { name: '만들기' }));
 
     await waitFor(() => {
       expect(fetchApi).toHaveBeenCalledWith('/document-templates', {
@@ -82,7 +101,7 @@ describe('CreateTemplateFromSpecDialogs', () => {
     );
   });
 
-  it('passes titleOptions and createdActions through to the save dialog', async () => {
+  it('passes titleOptions and opens the template editor after creation', async () => {
     const user = userEvent.setup();
     const onOpenEditor = vi.fn();
     render(
@@ -95,23 +114,18 @@ describe('CreateTemplateFromSpecDialogs', () => {
           { uid: '11111111-1111-4111-8111-111111111111', name: '출판물 A' },
         ]}
         onCreated={vi.fn()}
-        createdActions={(template) => (
-          <button type="button" onClick={() => onOpenEditor(template)}>
-            작성 화면에서 열기
-          </button>
-        )}
+        onOpenTemplateEditor={onOpenEditor}
       />,
     );
     expect(await screen.findByText('문서 규격 설정')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: '확인' }));
     expect(await screen.findByText('용지 규격으로 템플릿 만들기')).toBeTruthy();
     expect(screen.getByRole('combobox', { name: '출판물' }).textContent).toContain('출판물 A');
-    await user.click(screen.getByRole('button', { name: '저장' }));
-    const action = await screen.findByRole('button', { name: '작성 화면에서 열기' });
-    await user.click(action);
-    expect(onOpenEditor).toHaveBeenCalledWith(
-      expect.objectContaining({ uid: 'template-1' }),
-    );
+    await user.click(screen.getByRole('button', { name: '만들기' }));
+    await waitFor(() => {
+      expect(onOpenEditor).toHaveBeenCalledWith(expect.objectContaining({ uid: 'template-1' }));
+    });
+    expect(screen.queryByRole('button', { name: '작성 화면에서 열기' })).toBeNull();
   });
 
   it('applies a paper preset and reflects it in the preview and payload', async () => {
@@ -136,7 +150,8 @@ describe('CreateTemplateFromSpecDialogs', () => {
     await user.click(screen.getByRole('button', { name: '확인' }));
     const templateDialog = await screen.findByText('용지 규격으로 템플릿 만들기');
     expect(templateDialog).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: '저장' }));
+    expect(screen.getByTestId('save-template-preview').textContent).toContain('297×420');
+    await user.click(screen.getByRole('button', { name: '만들기' }));
 
     await waitFor(() => {
       expect(fetchApi).toHaveBeenCalledWith('/document-templates', {
@@ -157,5 +172,29 @@ describe('CreateTemplateFromSpecDialogs', () => {
       pages: [expect.objectContaining({ width: 297, height: 420 })],
     });
     expect(onCreated).toHaveBeenCalled();
+  });
+
+  it('returns to the spec dialog with the previous spec preserved', async () => {
+    const user = userEvent.setup();
+    render(<ControlledFlow onCreated={vi.fn()} />);
+
+    expect(await screen.findByText('문서 규격 설정')).toBeTruthy();
+    await user.click(screen.getByLabelText('용지 규격'));
+    await user.click(await screen.findByRole('option', { name: 'A3 (297×420)' }));
+    await user.click(screen.getByRole('button', { name: '확인' }));
+
+    expect(await screen.findByText('용지 규격으로 템플릿 만들기')).toBeTruthy();
+    expect(screen.getByTestId('save-template-preview').textContent).toContain('297×420');
+
+    await user.click(screen.getByRole('button', { name: '이전' }));
+
+    expect(await screen.findByText('문서 규격 설정')).toBeTruthy();
+    expect(screen.getByLabelText('폭 (재단)')).toHaveProperty('value', '297');
+    expect(screen.getByLabelText('높이 (재단)')).toHaveProperty('value', '420');
+    expect(screen.getByTestId('paper-spec-preview').textContent).toContain('297×420');
+
+    await user.click(screen.getByRole('button', { name: '확인' }));
+    expect(await screen.findByText('용지 규격으로 템플릿 만들기')).toBeTruthy();
+    expect(screen.getByTestId('save-template-preview').textContent).toContain('297×420');
   });
 });

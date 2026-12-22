@@ -31,6 +31,7 @@ import {
   SelectTrigger,
   SelectValue,
   UnitInput,
+  toast,
 } from '@publix/ui';
 
 type TargetForm = {
@@ -302,7 +303,6 @@ export function OutputPresetDialog({
   const isEdit = preset !== undefined;
 
   const [form, setForm] = React.useState<OutputPresetForm>(emptyForm);
-  const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
@@ -327,7 +327,7 @@ export function OutputPresetDialog({
           });
         } catch (err) {
           const message = err instanceof Error ? err.message : '요청을 처리할 수 없습니다.';
-          setError(message);
+          toast.add({ type: 'error', description: message });
         } finally {
           setLoading(false);
         }
@@ -335,7 +335,6 @@ export function OutputPresetDialog({
     } else {
       setForm(emptyForm());
     }
-    setError(null);
     setSubmitting(false);
   }, [open, preset, onLoadData]);
 
@@ -344,10 +343,9 @@ export function OutputPresetDialog({
       event.preventDefault();
       const built = buildOutputPresetPayload(form);
       if (!built.ok) {
-        setError(built.message);
+        toast.add({ type: 'error', description: built.message });
         return;
       }
-      setError(null);
       setSubmitting(true);
       try {
         await onSubmit(built.payload, isEdit, preset?.uid);
@@ -355,7 +353,7 @@ export function OutputPresetDialog({
         onSaved();
       } catch (err) {
         const message = err instanceof Error ? err.message : '요청을 처리할 수 없습니다.';
-        setError(message);
+        toast.add({ type: 'error', description: message });
       } finally {
         setSubmitting(false);
       }
@@ -374,7 +372,7 @@ export function OutputPresetDialog({
     } catch (err) {
       setDeleteAlertOpen(false);
       const message = err instanceof Error ? err.message : '요청을 처리할 수 없습니다.';
-      setError(message);
+      toast.add({ type: 'error', description: message });
     } finally {
       setSubmitting(false);
     }
@@ -398,11 +396,6 @@ export function OutputPresetDialog({
               PDF·인쇄 PDF·TIFF 출력 옵션과 전송 대상을 설정합니다.
             </DialogDescription>
           </DialogHeader>
-          {error && (
-            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {error}
-            </div>
-          )}
           {loading ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">
               불러오는 중...

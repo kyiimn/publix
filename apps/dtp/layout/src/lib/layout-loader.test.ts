@@ -32,9 +32,8 @@ vi.mock('@publix/layout-editor', () => ({
   },
 }));
 
-const { fetchColors, registerLayoutLoaders, setLayoutResourceTitleUid } = await import(
-  './layout-loader'
-);
+const { fetchColors, hasLayoutFonts, registerLayoutLoaders, setLayoutResourceTitleUid } =
+  await import('./layout-loader');
 
 const sampleBundle: ResourceBundleResponse = {
   fonts: [],
@@ -87,5 +86,26 @@ describe('layout-loader CMYK percent → byte conversion', () => {
       { name: 'Accent', cyan: 255, magenta: 128, yellow: 0, black: 0 },
       { name: 'Muted', cyan: 26, magenta: 51, yellow: 77, black: 102 },
     ]);
+  });
+
+  it('hasLayoutFonts reflects whether the resource bundle contains fonts', async () => {
+    setLayoutResourceTitleUid('title-no-fonts');
+    await expect(hasLayoutFonts()).resolves.toBe(false);
+
+    setLayoutResourceTitleUid('title-with-fonts');
+    mocks.fetchApi.mockResolvedValueOnce({
+      ...sampleBundle,
+      fonts: [
+        {
+          uid: 'font-1',
+          name: 'Noto Sans KR',
+          fileName: 'noto.ttf',
+          extension: 'ttf',
+          fileSize: 100,
+          sort: 0,
+        },
+      ],
+    });
+    await expect(hasLayoutFonts()).resolves.toBe(true);
   });
 });

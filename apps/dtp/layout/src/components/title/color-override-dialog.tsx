@@ -22,6 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
   UnitInput,
+  toast,
 } from '@publix/ui';
 import { resolveSubmitError } from '@/lib/resolve-submit-error';
 
@@ -141,13 +142,11 @@ export function ColorOverrideDialog({
   const [rows, setRows] = React.useState<OverrideRow[]>([]);
   const [loading, setLoading] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (!open || !title) return;
     let cancelled = false;
     setLoading(true);
-    setError(null);
     void (async () => {
       try {
         const override = await fetchApi<ColorOverrideResponse>(
@@ -165,7 +164,9 @@ export function ColorOverrideDialog({
           })),
         );
       } catch (err) {
-        if (!cancelled) setError(getErrorMessage(err, '색상 오버라이드를 불러올 수 없습니다.'));
+        if (!cancelled) {
+          toast.add({ type: 'error', description: getErrorMessage(err, '색상 오버라이드를 불러올 수 없습니다.') });
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -188,10 +189,9 @@ export function ColorOverrideDialog({
       if (!title) return;
       const payload = buildColorOverridePayload(rows);
       if (!payload.ok) {
-        setError(payload.message);
+        toast.add({ type: 'error', description: payload.message });
         return;
       }
-      setError(null);
       setSubmitting(true);
       try {
         await fetchApi<ColorOverrideResponse>(
@@ -200,7 +200,7 @@ export function ColorOverrideDialog({
         );
         onOpenChange(false);
       } catch (err) {
-        setError(resolveSubmitError(err, '색상 오버라이드 저장에 실패했습니다.'));
+        toast.add({ type: 'error', description: resolveSubmitError(err, '색상 오버라이드 저장에 실패했습니다.') });
       } finally {
         setSubmitting(false);
       }
@@ -225,11 +225,6 @@ export function ColorOverrideDialog({
             {title ? `"${title.name}" 출판물의 CMYK 색상 스와치를 재정의·추가·숨김 처리합니다.` : ''}
           </DialogDescription>
         </DialogHeader>
-        {error && (
-          <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            {error}
-          </div>
-        )}
         {loading ? (
           <div className="flex items-center justify-center py-8 text-muted-foreground">
             불러오는 중...

@@ -2,6 +2,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DocumentTemplateResponse } from '@publix/dtp-dto';
+import { toast } from '@publix/ui';
 import { CreateTemplateFromDocumentDialog } from './create-template-from-document-dialog';
 
 const mocks = vi.hoisted(() => ({
@@ -108,6 +109,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
 });
 
 describe('CreateTemplateFromDocumentDialog', () => {
@@ -169,14 +171,21 @@ describe('CreateTemplateFromDocumentDialog', () => {
     expect(button.disabled).toBe(true);
   });
 
-  it('shows an error when the edition list fails to load', async () => {
+  it('shows an error toast when the edition list fails to load', async () => {
     mocks.fetchApi.mockRejectedValueOnce(new Error('network down'));
     const user = userEvent.setup();
+    const toastSpy = vi.spyOn(toast, 'add');
     renderDialog();
     await user.click(screen.getByRole('combobox', { name: '출판물' }));
     await user.click(await screen.findByRole('option', { name: '출판물 A' }));
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('발행 단위 목록을 불러올 수 없습니다');
+    await waitFor(() => {
+      expect(toastSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'error',
+          description: expect.stringContaining('발행 단위 목록을 불러올 수 없습니다'),
+        }),
+      );
+    });
   });
 
   it('clears stale editions when switching to a title whose edition fetch fails', async () => {
@@ -191,6 +200,7 @@ describe('CreateTemplateFromDocumentDialog', () => {
       return undefined;
     });
     const user = userEvent.setup();
+    const toastSpy = vi.spyOn(toast, 'add');
     render(
       <CreateTemplateFromDocumentDialog
         open
@@ -214,7 +224,11 @@ describe('CreateTemplateFromDocumentDialog', () => {
 
     await user.click(screen.getByRole('combobox', { name: '출판물' }));
     await user.click(await screen.findByRole('option', { name: '출판물 B' }));
-    await screen.findByRole('alert');
+    await waitFor(() => {
+      expect(toastSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'error', description: expect.any(String) }),
+      );
+    });
     await user.click(screen.getByRole('combobox', { name: '발행 단위' }));
     expect(screen.queryByRole('option', { name: '1판' })).toBeNull();
   });

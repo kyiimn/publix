@@ -26,6 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
   Textarea,
+  toast,
 } from '@publix/ui';
 
 const bookFormSchema = z.object({
@@ -82,7 +83,6 @@ export function BookDialog({
     description: '',
   });
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
-  const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
@@ -101,7 +101,7 @@ export function BookDialog({
           });
         } catch (err) {
           const message = err instanceof Error ? err.message : '요청을 처리할 수 없습니다.';
-          setError(message);
+          toast.add({ type: 'error', description: message });
         } finally {
           setLoading(false);
         }
@@ -110,7 +110,6 @@ export function BookDialog({
       setForm({ editionUid: '', name: '', description: '' });
     }
     setFieldErrors({});
-    setError(null);
     setSubmitting(false);
   }, [open, book, onLoadData]);
 
@@ -123,7 +122,6 @@ export function BookDialog({
         return;
       }
       setFieldErrors({});
-      setError(null);
       setSubmitting(true);
       try {
         await onSubmit(parsed.data, isEdit, book?.uid);
@@ -131,7 +129,7 @@ export function BookDialog({
         onSaved();
       } catch (err) {
         const message = err instanceof Error ? err.message : '요청을 처리할 수 없습니다.';
-        setError(message);
+        toast.add({ type: 'error', description: message });
       } finally {
         setSubmitting(false);
       }
@@ -150,7 +148,7 @@ export function BookDialog({
     } catch (err) {
       setDeleteAlertOpen(false);
       const message = err instanceof Error ? err.message : '요청을 처리할 수 없습니다.';
-      setError(message);
+      toast.add({ type: 'error', description: message });
     } finally {
       setSubmitting(false);
     }
@@ -179,11 +177,6 @@ export function BookDialog({
                 : '발행 단위 아래에 새 북을 생성합니다. 문서는 북에서 추가합니다.'}
             </DialogDescription>
           </DialogHeader>
-          {error && (
-            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {error}
-            </div>
-          )}
           {loading ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">
               불러오는 중...

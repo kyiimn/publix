@@ -35,6 +35,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  toast,
   UnitInput,
 } from '@publix/ui';
 import {
@@ -216,7 +217,6 @@ export const InitializeWizardDialog = ({
   const [outputPresets, setOutputPresets] = React.useState<OutputPresetResponse[]>([]);
   const [selectedCompositionUid, setSelectedCompositionUid] = React.useState(MANUAL_COMPOSITION_VALUE);
   const [errors, setErrors] = React.useState<Record<string, string>>({});
-  const [submitError, setSubmitError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [specOpen, setSpecOpen] = React.useState(false);
 
@@ -232,7 +232,6 @@ export const InitializeWizardDialog = ({
     setState(createInitialInitializeState());
     setSelectedCompositionUid(MANUAL_COMPOSITION_VALUE);
     setErrors({});
-    setSubmitError(null);
     setSubmitting(false);
     setSpecOpen(false);
   }, [open]);
@@ -245,7 +244,9 @@ export const InitializeWizardDialog = ({
         const titlesRes = await fetchApi<TitleListResponse>('/titles?mine=true');
         if (!cancelled) setTitles(titlesRes?.items ?? []);
       } catch (err) {
-        if (!cancelled) setSubmitError(getErrorMessage(err, '출판물을 불러올 수 없습니다.'));
+        if (!cancelled) {
+          toast.add({ type: 'error', description: getErrorMessage(err, '출판물을 불러올 수 없습니다.') });
+        }
       }
       try {
         const usersRes = await fetchApi<UserOptionListResponse>('/users');
@@ -254,7 +255,7 @@ export const InitializeWizardDialog = ({
         if (userErr instanceof ApiError && userErr.status === 403) {
           if (!cancelled) setUsers([]);
         } else if (!cancelled) {
-          setSubmitError(getErrorMessage(userErr, '사용자 목록을 불러올 수 없습니다.'));
+          toast.add({ type: 'error', description: getErrorMessage(userErr, '사용자 목록을 불러올 수 없습니다.') });
         }
       }
       try {
@@ -285,7 +286,7 @@ export const InitializeWizardDialog = ({
       .catch((err: unknown) => {
         if (!cancelled) {
           setCompositions([]);
-          setSubmitError(getErrorMessage(err, '구성 템플릿을 불러올 수 없습니다.'));
+          toast.add({ type: 'error', description: getErrorMessage(err, '구성 템플릿을 불러올 수 없습니다.') });
         }
       });
     return () => {
@@ -305,7 +306,9 @@ export const InitializeWizardDialog = ({
         if (!cancelled) setTemplates(result?.items ?? []);
       })
       .catch((err: unknown) => {
-        if (!cancelled) setSubmitError(getErrorMessage(err, '문서 템플릿을 불러올 수 없습니다.'));
+        if (!cancelled) {
+          toast.add({ type: 'error', description: getErrorMessage(err, '문서 템플릿을 불러올 수 없습니다.') });
+        }
       });
     return () => {
       cancelled = true;
@@ -425,7 +428,6 @@ export const InitializeWizardDialog = ({
 
   const handleSubmit = async (): Promise<void> => {
     setErrors({});
-    setSubmitError(null);
     const built = buildInitializeRequest(state, publicationType);
     if (!built.ok) {
       setErrors(built.errors);
@@ -456,7 +458,7 @@ export const InitializeWizardDialog = ({
         });
       }
     } catch (err) {
-      setSubmitError(getErrorMessage(err, '발행 단위 초기화에 실패했습니다.'));
+      toast.add({ type: 'error', description: getErrorMessage(err, '발행 단위 초기화에 실패했습니다.') });
     } finally {
       setSubmitting(false);
     }
@@ -491,14 +493,6 @@ export const InitializeWizardDialog = ({
             ))}
           </DialogDescription>
         </DialogHeader>
-        {submitError !== null && (
-          <div
-            role="alert"
-            className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-          >
-            {submitError}
-          </div>
-        )}
         {errors.title !== undefined && (
           <p className="text-sm text-destructive">{errors.title}</p>
         )}

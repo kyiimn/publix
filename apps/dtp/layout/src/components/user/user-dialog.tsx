@@ -32,6 +32,7 @@ import {
   SelectTrigger,
   SelectValue,
   Separator,
+  toast,
 } from '@publix/ui';
 import { formatCompanyRole } from './columns';
 
@@ -137,7 +138,6 @@ export function UserDialog({
   const [depts, setDepts] = React.useState<DeptResponse[]>([]);
   const [form, setForm] = React.useState<UserFormData>(createEmptyForm);
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
-  const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
@@ -179,7 +179,7 @@ export function UserDialog({
           });
         } catch (err) {
           const message = err instanceof Error ? err.message : '요청을 처리할 수 없습니다.';
-          setError(message);
+          toast.add({ type: 'error', description: message });
         } finally {
           setLoading(false);
         }
@@ -188,7 +188,6 @@ export function UserDialog({
       setForm(createEmptyForm());
     }
     setFieldErrors({});
-    setError(null);
     setSubmitting(false);
   }, [open, user, onLoadData]);
 
@@ -196,7 +195,6 @@ export function UserDialog({
     async (event: React.FormEvent): Promise<void> => {
       event.preventDefault();
       setFieldErrors({});
-      setError(null);
       const result = isEdit ? userEditSchema.safeParse(form) : userCreateSchema.safeParse(form);
       if (!result.success) {
         setFieldErrors(result.error.flatten().fieldErrors as Record<string, string[]>);
@@ -209,7 +207,7 @@ export function UserDialog({
         onSaved();
       } catch (err) {
         const message = err instanceof Error ? err.message : '요청을 처리할 수 없습니다.';
-        setError(message);
+        toast.add({ type: 'error', description: message });
       } finally {
         setSubmitting(false);
       }
@@ -228,7 +226,7 @@ export function UserDialog({
     } catch (err) {
       setDeleteAlertOpen(false);
       const message = err instanceof Error ? err.message : '요청을 처리할 수 없습니다.';
-      setError(message);
+      toast.add({ type: 'error', description: message });
     } finally {
       setSubmitting(false);
     }
@@ -257,11 +255,6 @@ export function UserDialog({
                 : '업체 사용자를 생성합니다. 로그인 ID는 생성 후 변경할 수 없습니다.'}
             </DialogDescription>
           </DialogHeader>
-          {error && (
-            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {error}
-            </div>
-          )}
           {loading ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">
               불러오는 중...

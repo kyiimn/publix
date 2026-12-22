@@ -23,6 +23,7 @@ import {
   Label,
   Separator,
   UnitInput,
+  toast,
 } from '@publix/ui';
 
 const DEFAULT_COMPANY_FORM: CompanyFormData = {
@@ -100,7 +101,6 @@ export function CompanyDialog({
 
   const [form, setForm] = React.useState<CompanyFormData>(DEFAULT_COMPANY_FORM);
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
-  const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
@@ -127,7 +127,7 @@ export function CompanyDialog({
           });
         } catch (err) {
           const message = err instanceof Error ? err.message : '요청을 처리할 수 없습니다.';
-          setError(message);
+          toast.add({ type: 'error', description: message });
         } finally {
           setLoading(false);
         }
@@ -136,7 +136,6 @@ export function CompanyDialog({
       setForm(DEFAULT_COMPANY_FORM);
     }
     setFieldErrors({});
-    setError(null);
     setSubmitting(false);
   }, [open, company, onLoadData]);
 
@@ -149,7 +148,6 @@ export function CompanyDialog({
         return;
       }
       setFieldErrors({});
-      setError(null);
       setSubmitting(true);
       try {
         const created = await onSubmit(result.data, isEdit, company?.uid);
@@ -161,7 +159,7 @@ export function CompanyDialog({
         }
       } catch (err) {
         const message = err instanceof Error ? err.message : '요청을 처리할 수 없습니다.';
-        setError(message);
+        toast.add({ type: 'error', description: message });
       } finally {
         setSubmitting(false);
       }
@@ -180,7 +178,7 @@ export function CompanyDialog({
     } catch (err) {
       setDeleteAlertOpen(false);
       const message = err instanceof Error ? err.message : '요청을 처리할 수 없습니다.';
-      setError(message);
+      toast.add({ type: 'error', description: message });
     } finally {
       setSubmitting(false);
     }
@@ -206,11 +204,6 @@ export function CompanyDialog({
                 : '새 업체와 기본 한도를 생성합니다. 생성 후 기본 계정 생성으로 이동합니다.'}
             </DialogDescription>
           </DialogHeader>
-          {error && (
-            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {error}
-            </div>
-          )}
           {loading ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">
               불러오는 중...

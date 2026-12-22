@@ -22,6 +22,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  toast,
 } from '@publix/ui';
 import { loadSourceDocumentTemplateData } from '@/lib/book';
 import { SaveAsTemplateDialog, type SaveAsTemplateTitleOption } from './save-as-template-dialog';
@@ -76,7 +77,6 @@ export const CreateTemplateFromDocumentDialog = ({
   const [loadingEditions, setLoadingEditions] = React.useState(false);
   const [loadingDocuments, setLoadingDocuments] = React.useState(false);
   const [preparing, setPreparing] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
   const [saveOpen, setSaveOpen] = React.useState(false);
   const [pendingTemplate, setPendingTemplate] = React.useState<PendingTemplate | null>(null);
   const confirmSeqRef = React.useRef(0);
@@ -92,7 +92,6 @@ export const CreateTemplateFromDocumentDialog = ({
     setLoadingEditions(false);
     setLoadingDocuments(false);
     setPreparing(false);
-    setError(null);
     setSaveOpen(false);
     setPendingTemplate(null);
   }, [open]);
@@ -107,7 +106,6 @@ export const CreateTemplateFromDocumentDialog = ({
     if (!open || titleUid === '') return;
     let cancelled = false;
     setLoadingEditions(true);
-    setError(null);
     void (async () => {
       try {
         const result = await fetchApi<EditionListResponse>(
@@ -117,7 +115,7 @@ export const CreateTemplateFromDocumentDialog = ({
       } catch (err) {
         if (!cancelled) {
           setEditions([]);
-          setError(getErrorMessage(err, '발행 단위 목록을 불러올 수 없습니다.'));
+          toast.add({ type: 'error', description: getErrorMessage(err, '발행 단위 목록을 불러올 수 없습니다.') });
         }
       } finally {
         if (!cancelled) setLoadingEditions(false);
@@ -132,7 +130,6 @@ export const CreateTemplateFromDocumentDialog = ({
     if (!open || editionUid === '') return;
     let cancelled = false;
     setLoadingDocuments(true);
-    setError(null);
     void (async () => {
       try {
         const result = await fetchApi<DocumentListResponse>(
@@ -142,7 +139,7 @@ export const CreateTemplateFromDocumentDialog = ({
       } catch (err) {
         if (!cancelled) {
           setDocuments([]);
-          setError(getErrorMessage(err, '문서 목록을 불러올 수 없습니다.'));
+          toast.add({ type: 'error', description: getErrorMessage(err, '문서 목록을 불러올 수 없습니다.') });
         }
       } finally {
         if (!cancelled) setLoadingDocuments(false);
@@ -156,20 +153,19 @@ export const CreateTemplateFromDocumentDialog = ({
   const handleConfirm = React.useCallback(async (): Promise<void> => {
     if (documentUid === '') return;
     const seq = ++confirmSeqRef.current;
-    setError(null);
     setPreparing(true);
     try {
       const source = await loadSourceDocumentTemplateData(documentUid);
       if (seq !== confirmSeqRef.current) return;
       if (source === null) {
-        setError('문서 내용을 불러올 수 없습니다.');
+        toast.add({ type: 'error', description: '문서 내용을 불러올 수 없습니다.' });
         return;
       }
       setPendingTemplate({ data: source.data, title: source.title });
       setSaveOpen(true);
     } catch (err) {
       if (seq === confirmSeqRef.current) {
-        setError(getErrorMessage(err, '문서 내용을 불러올 수 없습니다.'));
+        toast.add({ type: 'error', description: getErrorMessage(err, '문서 내용을 불러올 수 없습니다.') });
       }
     } finally {
       if (seq === confirmSeqRef.current) {
@@ -200,14 +196,6 @@ export const CreateTemplateFromDocumentDialog = ({
               발행 단위의 문서를 선택해 그 내용으로 새 문서 템플릿을 만듭니다.
             </DialogDescription>
           </DialogHeader>
-          {error !== null && (
-            <div
-              role="alert"
-              className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-            >
-              {error}
-            </div>
-          )}
           <div className="flex flex-col gap-4 py-2">
             <div className="grid gap-2">
               <Label htmlFor="template-from-doc-title">출판물</Label>
