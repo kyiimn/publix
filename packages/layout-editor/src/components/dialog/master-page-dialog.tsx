@@ -36,6 +36,7 @@ import {
   computeTotalUsedWidth,
   createInitialValues,
   getPageAddValidationError,
+  resolvePagePreviewTextStyle,
 } from './page-add-spec';
 import { usePageStyleOptions } from './use-page-style-options';
 import type { PageAddDefaults } from './page-add-dialog';
@@ -240,9 +241,13 @@ export const MasterPageDialog = ({
 
   const totalUsedWidth = computeTotalUsedWidth(form);
   const validationError = getPageAddValidationError(form, editableWidth, totalUsedWidth);
+  const previewTextStyle = React.useMemo(
+    () => resolvePagePreviewTextStyle(styleDraft.textStyle as TextStyle, fontOptions),
+    [styleDraft.textStyle, fontOptions],
+  );
   const previewPageData = React.useMemo(
-    () => buildPageAddPreviewData(form, styleDraft.textStyle as TextStyle, styleDraft.paragraphStyle as ParagraphStyle),
-    [form, styleDraft.textStyle, styleDraft.paragraphStyle],
+    () => buildPageAddPreviewData(form, previewTextStyle, styleDraft.paragraphStyle as ParagraphStyle),
+    [form, previewTextStyle, styleDraft.paragraphStyle],
   );
 
   const handleConfirm = React.useCallback(() => {

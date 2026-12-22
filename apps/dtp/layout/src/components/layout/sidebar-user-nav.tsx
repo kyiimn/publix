@@ -28,7 +28,7 @@ type ScreenPath = '/' | '/admin';
 /** Available DTP screens for the navigation combobox. */
 const SCREEN_OPTIONS: { value: ScreenPath; label: string }[] = [
   { value: '/admin', label: '관리' },
-  { value: '/', label: '출판물 목록' },
+  { value: '/', label: '출판물' },
 ];
 
 /**

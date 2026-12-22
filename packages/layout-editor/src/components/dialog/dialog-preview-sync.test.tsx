@@ -160,6 +160,52 @@ describe('DocumentSpecDialog 미리보기 동기화', () => {
     });
   });
 
+  it('폰트가 하나도 없으면 미리보기가 FontLoader.getFontFamily를 호출하지 않는다', async () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      left: 0,
+      right: 378,
+      bottom: 378,
+      width: 378,
+      height: 378,
+      toJSON: () => ({}),
+    } as DOMRect);
+    vi.spyOn(ColorRegistry.getInstance(), 'init').mockResolvedValue([]);
+    vi.spyOn(ColorRegistry.getInstance(), 'getCSSColor').mockReturnValue('rgb(0, 0, 0)');
+    vi.spyOn(FontLoader.getInstance(), 'init').mockResolvedValue([]);
+    const getFontFamily = vi
+      .spyOn(FontLoader.getInstance(), 'getFontFamily')
+      .mockImplementation(() => {
+        throw new TypeError("Cannot read properties of undefined (reading 'fontFace')");
+      });
+    vi.spyOn(EditorResourceRegistry, 'loadFonts').mockResolvedValue([]);
+    vi.spyOn(EditorResourceRegistry, 'loadColors').mockResolvedValue([]);
+
+    render(
+      <FeaturesProvider features={resolveFeatures()}>
+        <UnitProvider companyUid="test-company">
+          <DocumentSpecDialog
+            open={true}
+            onOpenChange={vi.fn()}
+            defaults={baseDefaults}
+            spreadPages={1}
+            outputMode="pages"
+            onSubmit={vi.fn()}
+          />
+        </UnitProvider>
+      </FeaturesProvider>,
+    );
+
+    const docEl = screen.getByTestId('page-dialog-preview').querySelector('x-layout-document');
+    expect(docEl).not.toBeNull();
+    await waitFor(() => {
+      expect(docEl?.querySelectorAll('x-layout-page').length).toBe(1);
+    });
+    expect(getFontFamily).not.toHaveBeenCalled();
+  });
+
   it('펼침=2면 설정 시에도 미리보기는 spreadPages=1로 고정되고 확인 시 폼 값을 제출한다', async () => {
     stubResourceInit();
     const onSubmit = vi.fn();

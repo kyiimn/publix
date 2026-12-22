@@ -103,6 +103,26 @@ export const getPageAddValidationError = (
 };
 
 /**
+ * 미리보기용 글자 스타일을 폰트 가용성에 맞게 정리한다.
+ *
+ * 등록된 폰트가 하나도 없으면 `fontFamily` 필드를 제거해 미리보기가
+ * `FontLoader.getFontFamily()`를 호출하지 않도록 한다. 등록 폰트가 있으면 원본을 유지한다.
+ *
+ * @param textStyle - 다이얼로그의 글자 스타일 초안
+ * @param fontOptions - 호출 가능한 폰트 옵션 목록
+ * @returns 미리보기 렌더링에 사용할 글자 스타일
+ * @throws 이 함수는 예외를 발생시키지 않는다.
+ */
+export const resolvePagePreviewTextStyle = (
+  textStyle: TextStyle,
+  fontOptions: readonly { name: string }[],
+): TextStyle => {
+  if (fontOptions.length > 0 || textStyle.fontFamily === undefined) return textStyle;
+  const { fontFamily: _removed, ...rest } = textStyle;
+  return rest;
+};
+
+/**
  * 현재 사양으로 읽기 전용 미리보기 문서를 만든다.
  *
  * @param form - 현재 폼 상태

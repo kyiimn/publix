@@ -103,7 +103,7 @@ const TemplateCatalogPage = (): React.ReactElement => {
   const handleOpenTemplateEditor = React.useCallback(
     (template: DocumentTemplateResponse): void => {
       void navigate({
-        to: '/template-editor/$templateUid',
+        to: '/templates/$templateUid',
         params: { templateUid: template.uid },
       });
     },

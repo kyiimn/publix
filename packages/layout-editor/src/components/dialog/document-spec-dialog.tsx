@@ -53,6 +53,7 @@ import {
   computeTotalUsedWidth,
   createInitialValues,
   getPageAddValidationError,
+  resolvePagePreviewTextStyle,
 } from './page-add-spec';
 import { PageSpecForm, type PageSpecFormValues } from './page-spec-form';
 import { usePageStyleOptions } from './use-page-style-options';
@@ -231,12 +232,16 @@ export const DocumentSpecDialog = ({
   const totalUsedWidth = computeTotalUsedWidth(form);
   const edgeMode = resolveEdgeMode(spreadPages);
   const validationError = getPageAddValidationError(form, editableWidth, totalUsedWidth, edgeMode);
+  const previewTextStyle = React.useMemo(
+    () => resolvePagePreviewTextStyle(styleDraft.textStyle as TextStyle, fontOptions),
+    [styleDraft.textStyle, fontOptions],
+  );
   const previewPageData = React.useMemo(() => {
-    const base = buildPageAddPreviewData(form, styleDraft.textStyle as TextStyle, styleDraft.paragraphStyle as ParagraphStyle);
+    const base = buildPageAddPreviewData(form, previewTextStyle, styleDraft.paragraphStyle as ParagraphStyle);
     if (base === null) return null;
     // 미리보기는 1면을 강제해 펼침 오프셋 없이 단일 면으로 표시한다(제출값은 폼 상태 유지).
     return { ...base, spreadPages: 1 };
-  }, [form, styleDraft.textStyle, styleDraft.paragraphStyle]);
+  }, [form, previewTextStyle, styleDraft.paragraphStyle]);
 
   const pagePreviewScale = React.useMemo(() => {
     const maxW = PAGE_PREVIEW_WIDTH - PAGE_PREVIEW_PADDING * 2;

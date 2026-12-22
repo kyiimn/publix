@@ -281,7 +281,7 @@ const TemplateEditorPage = (): React.ReactElement => {
   );
 };
 
-export const Route = createFileRoute('/template-editor/$templateUid')({
+export const Route = createFileRoute('/templates/$templateUid')({
   beforeLoad: ({ context }) => {
     if (context.auth.isLoading) return;
     if (!context.auth.isAuthenticated) throw redirect({ to: '/login' });
