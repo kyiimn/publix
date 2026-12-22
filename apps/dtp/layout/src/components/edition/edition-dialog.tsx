@@ -38,6 +38,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@publix/ui';
+import { formatBookSyncDriftItems } from '@publix/layout-editor';
+import type { EditionBookSyncDriftSummary } from '@/lib/book';
 import { formatBindingType, formatEditionStatus } from './columns';
 import { formatPublicationType } from '@/components/title';
 
@@ -741,11 +743,17 @@ export function EditionDialog({
   );
 }
 
+type EditionStatusCheckPhase = 'form' | 'checking' | 'warned' | 'check-error';
+
 type EditionStatusDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   edition: EditionResponse | undefined;
   onSubmit: (edition: EditionResponse, to: EditionStatus) => Promise<void>;
+  checkSyncDrift?: (
+    edition: EditionResponse,
+    to: EditionStatus,
+  ) => Promise<EditionBookSyncDriftSummary | null>;
 };
 
 /**
@@ -768,22 +776,43 @@ export function EditionStatusDialog({
   onOpenChange,
   edition,
   onSubmit,
+  checkSyncDrift,
 }: EditionStatusDialogProps): React.ReactElement {
   const [target, setTarget] = React.useState<EditionStatus | ''>('');
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [phase, setPhase] = React.useState<EditionStatusCheckPhase>('form');
+  const [warning, setWarning] = React.useState<EditionBookSyncDriftSummary | null>(null);
+  const checkSeqRef = React.useRef(0);
 
   React.useEffect(() => {
+    checkSeqRef.current += 1;
     if (open) {
       setTarget('');
       setError(null);
       setSubmitting(false);
+      setPhase('form');
+      setWarning(null);
     }
   }, [open]);
+
+  React.useEffect(() => {
+    checkSeqRef.current += 1;
+    setPhase('form');
+    setWarning(null);
+  }, [target]);
 
   const allowedTargets = edition
     ? EDITION_STATUS.filter((status) => canTransitionEditionStatus(edition.status, status))
     : [];
+
+  const submitTo = React.useCallback(
+    async (selectedEdition: EditionResponse, selectedTarget: EditionStatus): Promise<void> => {
+      await onSubmit(selectedEdition, selectedTarget);
+      onOpenChange(false);
+    },
+    [onSubmit, onOpenChange],
+  );
 
   const handleSubmit = React.useCallback(
     async (event: React.FormEvent): Promise<void> => {
@@ -792,20 +821,52 @@ export function EditionStatusDialog({
         setError('변경할 상태를 선택하세요.');
         return;
       }
+      if (submitting) return;
+      const needsCheck =
+        phase === 'form' &&
+        checkSyncDrift !== undefined &&
+        (target === 'IN_REVIEW' || target === 'APPROVED');
       setError(null);
       setSubmitting(true);
       try {
-        await onSubmit(edition, target);
-        onOpenChange(false);
+        if (needsCheck && checkSyncDrift !== undefined) {
+          const seq = ++checkSeqRef.current;
+          setPhase('checking');
+          try {
+            const result = await checkSyncDrift(edition, target);
+            if (seq !== checkSeqRef.current) return;
+            if (result !== null && result.driftedCount > 0) {
+              setWarning(result);
+              setPhase('warned');
+              return;
+            }
+            setPhase('form');
+          } catch {
+            if (seq !== checkSeqRef.current) return;
+            setPhase('check-error');
+            return;
+          }
+        }
+        await submitTo(edition, target);
       } catch (err) {
         const message = err instanceof Error ? err.message : '상태 변경에 실패했습니다.';
         setError(message);
+        setPhase((prev) => (prev === 'checking' ? 'form' : prev));
       } finally {
         setSubmitting(false);
       }
     },
-    [edition, target, onSubmit, onOpenChange],
+    [edition, target, submitting, phase, checkSyncDrift, submitTo],
   );
+
+  const submitLabel =
+    phase === 'checking'
+      ? '확인 중...'
+      : submitting
+        ? '변경 중...'
+        : phase === 'warned' || phase === 'check-error'
+          ? '계속 상태 변경'
+          : '변경';
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -823,10 +884,41 @@ export function EditionStatusDialog({
             {error}
           </div>
         )}
+        {phase === 'checking' && (
+          <div role="status" className="text-sm text-muted-foreground">
+            확인 중...
+          </div>
+        )}
+        {phase === 'warned' && warning !== null && (
+          <div
+            data-edition-sync-drift-warning
+            className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+          >
+            <p>스타일 동기화가 필요한 문서가 있습니다. 비차단 안내이며, 계속 상태 변경하면 진행합니다.</p>
+            {warning.books.map((book) => (
+              <section key={book.bookUid} className="mt-2">
+                <p className="font-medium">{book.bookName}:</p>
+                <ul className="list-disc pl-5">
+                  {book.lines.map((line) => (
+                    <li key={line.documentId}>
+                      {line.documentTitle}: {formatBookSyncDriftItems(line.items)}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
+        )}
+        {phase === 'check-error' && (
+          <div role="status" className="border bg-muted px-4 py-3 text-sm">
+            동기화 상태를 확인할 수 없습니다. 계속 진행할 수 있습니다.
+          </div>
+        )}
         <form id="edition-status-form" onSubmit={handleSubmit} className="grid gap-2 py-2">
           <Label htmlFor="edition-status-target">변경할 상태</Label>
           <Select
             value={target}
+            disabled={submitting || phase === 'checking'}
             onValueChange={(value) => {
               if (value !== null) setTarget(value as EditionStatus);
             }}
@@ -848,7 +940,7 @@ export function EditionStatusDialog({
         <DialogFooter>
           <DialogClose render={<Button variant="outline" />}>취소</DialogClose>
           <Button type="submit" form="edition-status-form" disabled={submitting}>
-            {submitting ? '변경 중...' : '변경'}
+            {submitLabel}
           </Button>
         </DialogFooter>
       </DialogContent>

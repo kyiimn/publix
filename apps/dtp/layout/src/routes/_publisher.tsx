@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { createFileRoute, Outlet, redirect } from '@tanstack/react-router';
-import { BookOpen, Layers } from 'lucide-react';
+import { BookOpen, Layers, LayoutTemplate } from 'lucide-react';
 import { SidebarProvider, TooltipProvider, type NavGroup, type NavItem } from '@publix/ui';
 import { AppShell } from '@/components/layout';
 
@@ -16,6 +16,7 @@ const PublisherLayout = (): React.ReactElement => {
   const items: readonly NavItem[] = [
     { label: '출판물 목록', icon: BookOpen, to: '/' },
     { label: '구성 템플릿', icon: Layers, to: '/compositions' },
+    { label: '문서 템플릿', icon: LayoutTemplate, to: '/templates' },
   ];
   const groups: readonly NavGroup[] = [{ items }];
 

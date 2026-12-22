@@ -37,60 +37,60 @@
 ### 0.3 WU 목록 총괄 (의존 DAG)
 
 ```
-Phase EN — 엔진 (packages/layout-element · 승인 P5)
-  WU-EN01 book-sync 플랜 컬렉터 추출(동작 불변)
-  WU-EN02 detectBookSyncDrift + 타입 + 패리티 테스트          (EN01)
-  WU-EN03 엔진 게이트 + dist 빌드 + 하위 타입체크                (EN02)
+Phase EN — 엔진 (packages/layout-element · 승인 P5) — ✅ 완료
+  ✅ WU-EN01 book-sync 플랜 컬렉터 추출(동작 불변)
+  ✅ WU-EN02 detectBookSyncDrift + 타입 + 패리티 테스트          (EN01)
+  ✅ WU-EN03 엔진 게이트 + dist 빌드 + 하위 타입체크                (EN02)
 
-Phase S — 동기화 정책 단일 소스 (packages/layout-editor)
-  WU-S01 book-sync-options 단일 모듈 + BookSyncDialog 소비 전환 (EN03)
-  WU-S02 BookSyncDialog syncOptions 영속                       (S01)
-  WU-S03 loadBookDocsMap preferActiveLive 옵션                 (EN03)
+Phase S — 동기화 정책 단일 소스 (packages/layout-editor) — ✅ 완료
+  ✅ WU-S01 book-sync-options 단일 모듈 + BookSyncDialog 소비 전환 (EN03)
+  ✅ WU-S02 BookSyncDialog syncOptions 영속                       (S01)
+  ✅ WU-S03 loadBookDocsMap preferActiveLive 옵션                 (EN03)
 
-Phase A — API·DTO·읽기 게이트 (packages/dtp/dto · apps/dtp/api)
-  WU-A01 DTO — list scope='all' + DocumentTemplateContentResponse (없음)
-  WU-A02 타이틀 스코프 읽기 게이트 일반화(assertTitleAnyRole)      (없음)
-  WU-A03 GET /document-templates/:uid/content + scope=all list   (A01, A02)
+Phase A — API·DTO·읽기 게이트 (packages/dtp/dto · apps/dtp/api) — ✅ 완료
+  ✅ WU-A01 DTO — list scope='all' + DocumentTemplateContentResponse (없음)
+  ✅ WU-A02 타이틀 스코프 읽기 게이트 일반화(assertTitleAnyRole)      (없음)
+  ✅ WU-A03 GET /document-templates/:uid/content + scope=all list   (A01, A02)
 
-Phase P — 북 패널·프리플라이트 (packages/layout-editor)
-  WU-P01 book-preflight 드리프트 규칙 일반화                     (EN02, S01)
-  WU-P02 BookHostAdapter 선택 멤버 2개                           (EN03)
-  WU-P03 BookSyncDriftConfirmDialog                              (S01)
-  WU-P04 BookPane 드리프트 표시(칩·문서별 배지)                   (S01, S03, P02, EN02)
-  WU-P05 BookPane 출력 전 가드(전체/서브셋·DRAFT 분기·동기화 후 출력) (P03, P04, EN02)
-  WU-P06 BookPane "템플릿으로 저장" 버튼                          (P02)
+Phase P — 북 패널·프리플라이트 (packages/layout-editor) — ✅ 완료
+  ✅ WU-P01 book-preflight 드리프트 규칙 일반화                     (EN02, S01)
+  ✅ WU-P02 BookHostAdapter 선택 멤버 2개                           (EN03)
+  ✅ WU-P03 BookSyncDriftConfirmDialog                              (S01)
+  ✅ WU-P04 BookPane 드리프트 표시(칩·문서별 배지)                   (S01, S03, P02, EN02)
+  ✅ WU-P05 BookPane 출력 전 가드(전체/서브셋·DRAFT 분기·동기화 후 출력) (P03, P04, EN02)
+  ✅ WU-P06 BookPane "템플릿으로 저장" 버튼                          (P02)
 
-Phase H — 호스트 어댑터·피커·편집기 배선 (apps/dtp/layout)
-  WU-H01 api-book-adapter 확장                                   (P02)
-  WU-H02 SaveAsTemplateDialog/CreateTemplateFromSpecDialogs 확장 (없음)
-  WU-H03 useDocumentPicker 새 문서 모드                          (H02, A03)
-  WU-H04 editor 라우트 배선 + source-document-template 헬퍼       (H01, H03)
+Phase H — 호스트 어댑터·피커·편집기 배선 (apps/dtp/layout) — ✅ 완료
+  ✅ WU-H01 api-book-adapter 확장                                   (P02)
+  ✅ WU-H02 SaveAsTemplateDialog/CreateTemplateFromSpecDialogs 확장 (없음)
+  ✅ WU-H03 useDocumentPicker 새 문서 모드                          (H02, A03)
+  ✅ WU-H04 editor 라우트 배선 + source-document-template 헬퍼       (H01, H03)
 
-Phase T — 문서 템플릿 카탈로그 `/templates` (apps/dtp/layout)
-  WU-T01 components/template/columns.tsx                         (A03)
-  WU-T02 DocumentTemplateMetadataDialog + 삭제 흐름               (T01)
-  WU-T03 /templates 라우트 + 내비 + routeTree                    (T01, T02, A03)
-  WU-T04 새 템플릿 — 용지 규격 진입                               (T03, H02)
-  WU-T05 새 템플릿 — 기존 문서에서 진입                           (T03, H02)
+Phase T — 문서 템플릿 카탈로그 `/templates` (apps/dtp/layout) — ✅ 완료
+  ✅ WU-T01 components/template/columns.tsx                         (A03)
+  ✅ WU-T02 DocumentTemplateMetadataDialog + 삭제 흐름               (T01)
+  ✅ WU-T03 /templates 라우트 + 내비 + routeTree                    (T01, T02, A03)
+  ✅ WU-T04 새 템플릿 — 용지 규격 진입                               (T03, H02)
+  ✅ WU-T05 새 템플릿 — 기존 문서에서 진입                           (T03, H02)
 
-Phase C — 템플릿 작성 캔버스 `/template-editor/$templateUid` (apps/dtp/layout)
-  WU-C01 buildTemplateEditorPanels                               (EN03)
-  WU-C02 load-template-for-editor 헬퍼                           (A03)
-  WU-C03 template-editor 라우트                                  (C01, C02)
-  WU-C04 editions 페이지 진입(문서 행 저장·헤더 링크)              (H02, C03)
+Phase C — 템플릿 작성 캔버스 `/template-editor/$templateUid` (apps/dtp/layout) — ✅ 완료
+  ✅ WU-C01 buildTemplateEditorPanels                               (EN03)
+  ✅ WU-C02 load-template-for-editor 헬퍼                           (A03)
+  ✅ WU-C03 template-editor 라우트                                  (C01, C02)
+  ✅ WU-C04 editions 페이지 진입(문서 행 저장·헤더 링크)              (H02, C03)
 
-Phase W — 승인 전 전이 경고 (apps/dtp/layout)
-  WU-W01 edition-book-drift 헬퍼                                 (EN02, S01, A03, H01)
-  WU-W02 EditionStatusDialog 경고 + 라우트 배선                   (W01)
+Phase W — 승인 전 전이 경고 (apps/dtp/layout) — ✅ 완료
+  ✅ WU-W01 edition-book-drift 헬퍼                                 (EN02, S01, A03, H01)
+  ✅ WU-W02 EditionStatusDialog 경고 + 라우트 배선                   (W01)
 
-Phase G — 통합 게이트
-  WU-G01 전체 게이트 + 문서 동기화(확인)                          (전체)
-  WU-G02 (선택) E2E 시나리오 `book-sync-template-flow`            (G01)
+Phase G — 통합 게이트 — ✅ G01 완료 (G02 선택·미실행)
+  ✅ WU-G01 전체 게이트 + 문서 동기화(확인)                          (전체)
+  ⬜ WU-G02 (선택) E2E 시나리오 `book-sync-template-flow`            (G01)
 ```
 
 **권장 실행 순서:** `EN01 → EN02 → EN03 → S01 → (S02 ∥ S03) → A01 → A02 → A03 → P01..P06 · H01..H04 · T01..T05 · C01..C04 · W01..W02(선행 충족 범위 내 병렬) → G01 → G02`.
 
-### 0.4 구현 완료 현황 (2026-12-22, 요청 범위: Phase EN ~ H)
+### 0.4 구현 완료 현황 (2026-12-22, Phase EN ~ G)
 
 | Phase | WU | 상태 |
 | --- | --- | --- |
@@ -99,7 +99,10 @@ Phase G — 통합 게이트
 | A | A01 · A02 · A03 | ✅ 완료 |
 | P | P01 · P02 · P03 · P04 · P05 · P06 | ✅ 완료 |
 | H | H01 · H02 · H03 · H04 | ✅ 완료 |
-| T · C · W · G | T01~T05 · C01~C04 · W01~W02 · G01~G02 | ⬜ 본 요청 범위 밖(미착수) |
+| T | T01 · T02 · T03 · T04 · T05 | ✅ 완료 |
+| C | C01 · C02 · C03 · C04 | ✅ 완료 |
+| W | W01 · W02 | ✅ 완료 |
+| G | G01 · G02 | ✅ G01 완료 — 전 게이트 GREEN(D.8 ENV-1로 기존 DB 제약 이슈 해소) · ⬜ G02(선택) 환경 미충족으로 미실행 |
 
 ---
 
@@ -1384,9 +1387,13 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
 
 # Phase T — 문서 템플릿 카탈로그 `/templates` (apps/dtp/layout)
 
+> **구현 상태:** ✅ WU-T01 ~ WU-T05 완료 (2026-12-22). 검증 기록은 부록 D.7.
+
 > **테스트 관례 참고:** 이 저장소의 `apps/dtp/layout/src/routes/**` 페이지 라우트는 단위 테스트 대상이 아니다(기존 `_publisher/*` 페이지도 컴포넌트/헬퍼 테스트 + 타입체크 + E2E로 검증). 본 Phase는 페이지에서 추출한 **순수 헬퍼·컴포넌트**를 단위 테스트하고, 페이지 배선은 타입체크·수동 확인·G02 E2E로 검증한다.
 
 ## WU-T01: `components/template/columns.tsx` — 카탈로그 목록 컬럼
+
+> **구현 상태:** ✅ 완료 (2026-12-22).
 
 - **목표:** `/templates` DataTable 컬럼 정의와 범위 라벨 포매터를 만든다.
 - **선순 조건:** 없음(`DocumentTemplateResponse` 응답 타입·`DataTable`·`formatDate` 기존).
@@ -1429,6 +1436,8 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
 
 ## WU-T02: `DocumentTemplateMetadataDialog` + `DocumentTemplateDeleteDialog`
 
+> **구현 상태:** ✅ 완료 (2026-12-22).
+
 - **목표:** 템플릿 메타데이터 수정(PATCH)과 삭제(DELETE — `TEMPLATE_IN_USE` 안내) UI를 만든다.
 - **선순 조건:** WU-T01.
 - **원천 패턴:** `components/document/document-dialog.tsx`(로컬 zod 폼·에러 표시), `components/composition/composition-dialog.tsx`(삭제 확인 AlertDialog), `lib/resolve-submit-error.ts`.
@@ -1456,6 +1465,8 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
 - **완료 기준:** [x] GREEN [x] `@publix/ui` 프리미티브만 사용 [x] `TEMPLATE_IN_USE` 문구 정확.
 
 ## WU-T03: `/templates` 라우트 + publisher 내비 + `routeTree`
+
+> **구현 상태:** ✅ 완료 (2026-12-22).
 
 - **목표:** 문서 템플릿 카탈로그 페이지를 추가하고 publisher 내비에 노출한다(결정 P10·P14).
 - **선순 조건:** WU-T01, WU-T02, WU-A03.
@@ -1504,6 +1515,8 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
 
 ## WU-T04: "새 템플릿 — 용지 규격" 진입 + `TemplateCreateActions`
 
+> **구현 상태:** ✅ 완료 (2026-12-22).
+
 - **목표:** `/templates`에서 용지 규격 다이얼로그로 새 템플릿을 생성하고 작성 화면으로 이어지는 진입을 만든다(결정 P8).
 - **선순 조건:** WU-T03, WU-H02.
 - **원천 패턴:** `components/template/create-template-from-spec-dialogs.tsx`, `initialize-wizard-dialog.tsx`의 `handleSpecTemplateCreated`, `components/title/publisher-columns.tsx` 툴바.
@@ -1538,6 +1551,8 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
 
 ## WU-T05: "새 템플릿 — 기존 문서에서" 진입
 
+> **구현 상태:** ✅ 완료 (2026-12-22).
+
 - **목표:** 발행단위 문서를 선택해 그 내용으로 문서 템플릿을 생성하는 진입을 만든다(결정 P8).
 - **선순 조건:** WU-T03, WU-H02.
 - **원천 패턴:** `components/template/save-as-template-dialog.tsx`, `components/document/document-dialog.tsx`(Select 라벨), `lib/book/source-document-template.ts`(H04 헬퍼 재사용), `@publix/core` `fetchApi`/`buildQueryString`.
@@ -1568,7 +1583,11 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
 
 # Phase C — 문서 템플릿 작성 캔버스 `/template-editor/$templateUid` (apps/dtp/layout)
 
+> **구현 상태:** ✅ WU-C01 ~ WU-C04 완료 (2026-12-22). 검증 기록은 부록 D.7.
+
 ## WU-C01: `buildTemplateEditorPanels` + 기본 탭
+
+> **구현 상태:** ✅ 완료 (2026-12-22).
 
 - **목표:** 템플릿 작성 화면용 패널 목록(내장 패널 중 `book` 제외, 호스트 패널 제외)을 단일 헬퍼로 만든다(결정 P7).
 - **선순 조건:** WU-EN03.
@@ -1601,6 +1620,8 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
 - **완료 기준:** [x] GREEN [x] `BUILTIN_PANELS` 재사용(복제 0) [x] book 제외 이유 JSDoc 명시.
 
 ## WU-C02: `lib/book/load-template-for-editor.ts`
+
+> **구현 상태:** ✅ 완료 (2026-12-22).
 
 - **목표:** 작성 라우트가 템플릿 메타 + 콘텐츠를 병렬 로드하는 테스트 가능한 헬퍼를 만든다.
 - **선순 조건:** WU-A03.
@@ -1640,6 +1661,8 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
 - **완료 기준:** [x] GREEN [x] 응답 타입은 `@publix/dtp-dto` import(DTO 로컬 정의 0).
 
 ## WU-C03: `template-editor.$templateUid.tsx` 작성 라우트
+
+> **구현 상태:** ✅ 완료 (2026-12-22).
 
 - **목표:** 문서 템플릿 `DocumentData`를 편집해 저장하는 풀스크린 작성 캔버스를 만든다(결정 P6·P7·P9·P14).
 - **선순 조건:** WU-C01, WU-C02.
@@ -1683,6 +1706,8 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
 
 ## WU-C04: 발행단위 화면 진입(문서 행 템플릿 저장 + 헤더 링크)
 
+> **구현 상태:** ✅ 완료 (2026-12-22).
+
 - **목표:** 출판물 편집 흐름(`/editions/$titleUid`)에서 템플릿 저장과 카탈로그 진입을 제공한다(결정 P10·진입점 지도 §4.4).
 - **선순 조건:** WU-H02, WU-C03.
 - **원천 패턴:** `routes/_publisher/editions.$titleUid.tsx`(헤더 234~248행·문서 행 300~322행·`DocumentDialog`·`refreshData`), `components/template/save-as-template-dialog.tsx`, `lib/book/source-document-template.ts`(H04 헬퍼 재사용).
@@ -1708,7 +1733,11 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
 
 # Phase W — 승인 전 전이 경고 (apps/dtp/layout)
 
+> **구현 상태:** ✅ WU-W01 · WU-W02 완료 (2026-12-22). 검증 기록은 부록 D.7.
+
 ## WU-W01: `lib/book/edition-book-drift.ts`
+
+> **구현 상태:** ✅ 완료 (2026-12-22).
 
 - **목표:** 발행단위의 모든 북에 대해 저장본 기준 동기화 드리프트를 수집·요약하는 헬퍼를 만든다(§4.6).
 - **선순 조건:** WU-EN02, WU-S01, WU-A03, WU-H01(`toBookData` export).
@@ -1757,6 +1786,8 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
 - **완료 기준:** [x] GREEN [x] `toBookData` 단일 소스 재사용(변환 중복 0) [x] 저장본 기준(C-7-2) [x] 드리프트 판정 재구현 0.
 
 ## WU-W02: `EditionStatusDialog` 비차단 경고 + 발행단위 페이지 배선
+
+> **구현 상태:** ✅ 완료 (2026-12-22).
 
 - **목표:** `DRAFT→IN_REVIEW`·`IN_REVIEW→APPROVED` 전이 시 동기화 드리프트를 비차단 경고로 표시한다(결정 P4·§4.6).
 - **선순 조건:** WU-W01.
@@ -1807,7 +1838,11 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
 
 # Phase G — 통합 게이트
 
+> **구현 상태:** ✅ WU-G01 실행·기록 완료 — 독립 검증(D.8)까지 포함해 전 게이트 GREEN(기존 DB 제약 이슈는 D.8 ENV-1로 해소) · ⬜ WU-G02(선택)는 E2E 환경 미충족으로 미실행. 검증 기록은 부록 D.7·D.8.
+
 ## WU-G01: 전체 게이트 + 문서 동기화 확인
+
+> **구현 상태:** ✅ 완료 (2026-12-22). 게이트 실행 결과는 부록 D.7, 독립 검증·잔여 이슈 해소는 부록 D.8 참조.
 
 - **목표:** 전 워크스페이스 타입체크·테스트·CTS 무회귀·하드 제약을 확인하고 문서 동기화 상태를 검증한다.
 - **선순 조건:** 전체 WU 완료.
@@ -1833,6 +1868,8 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
 - **완료 기준:** [x] 모든 게이트 GREEN [x] 체크리스트 통과 [x] 결과를 부록 D에 기록.
 
 ## WU-G02 (선택): E2E 시나리오 `book-sync-template-flow`
+
+> **구현 상태:** ⬜ 미실행 (선택 — E2E 환경 미충족).
 
 - **목표:** 북 드리프트·동기화 후 출력·템플릿 카탈로그/작성·북 새 문서 템플릿 경로의 전 스택 통합 검증을 추가한다.
 - **선순 조건:** WU-G01. **환경:** `e2e/dtp/README.md` Prerequisites(DB·API 3100·pdf-gen·layout 5273·system 5274·`layout-element` build) 충족 시 실행.
@@ -1994,9 +2031,99 @@ Phase EN~H 구현은 계획 대비 충실하며, 근사 구현·중복 구현·�
 - Phase EN (`layout-element`)·Phase A (`dtp-dto`, `dtp-api`)는 본 추가 검증에서 소스 변경 없음(기존 D.1/D.5 게이트 유지).
 - 워킹트리: `apps/dtp/layout/src/components/book/document-picker-dialog.tsx`, `packages/layout-editor/src/components/pane/book-pane.tsx`, `packages/layout-editor/src/components/dialog/book-sync-dialog.tsx`, `packages/layout-editor/src/components/dialog/book-dialogs.test.tsx`, 본 계획 문서(로그).
 
+### D.7 Phase T·C·W·G 구현 및 검증 기록 (2026-12-22, 요청 범위: Phase T~G)
 
+#### D.7.1 구현 결과
 
+- **Phase T**
+  - WU-T01: `components/template/columns.tsx` (+ `columns.test.tsx`) — `formatTemplateScope`·`createColumns`(작업 셀: 작성/정보 수정/삭제).
+  - WU-T02: `components/template/document-template-dialog.tsx` (+ test) — `DocumentTemplateMetadataDialog`(PATCH, zod 검증, 422 처리) / `DocumentTemplateDeleteDialog`(DELETE, `TEMPLATE_IN_USE` 문구·미닫힘).
+  - WU-T03: `lib/template-list-query.ts` (+ test), `routes/_publisher/templates.tsx`, `_publisher.tsx` 내비(`LayoutTemplate`)·`routeTree.gen.ts` 재생성(vite dev 단기 기동).
+  - WU-T04: `components/template/template-create-actions.tsx` (+ test) + `/templates` 툴바 배선(`titleOptions`·`onCreated`·`onOpenTemplateEditor`).
+  - WU-T05: `components/template/create-template-from-document-dialog.tsx` (+ test) + `TemplateCreateActions`에 "새 템플릿 — 기존 문서에서" 버튼·다이얼로그.
+- **Phase C**
+  - WU-C01: `components/panels/panel-registrations.ts` — `buildTemplateEditorPanels`(book 제외) / `buildTemplateEditorDefaultTab`('page') + 테스트.
+  - WU-C02: `lib/book/load-template-for-editor.ts` (+ test: 404→null·403 전파) + `lib/book/index.ts` 배럴.
+  - WU-C03: `routes/template-editor.$templateUid.tsx` — `LayoutEditor`(DTP_PROFILE − book), 템플릿 패널 빌더, `PUT /document-templates/:uid/content`(`stripEditorMetadata`), dirty 뒤로 가드, LWW 안내, routeTree 반영.
+  - WU-C04: `routes/_publisher/editions.$titleUid.tsx` — 헤더 "문서 템플릿" 링크(`/templates?titleUid=`), 문서 행 "템플릿으로 저장" + `SaveAsTemplateDialog`(`createdActions` 작성 화면 이동).
+- **Phase W**
+  - WU-W01: `lib/book/edition-book-drift.ts` (+ test) — `collectEditionBookSyncDrift`; `toBookData`는 기존 export 재사용(변환 중복 0).
+  - WU-W02: `EditionStatusDialog`에 `checkSyncDrift` prop·`form/checking/warned/check-error` 단계·비차단 경고 패널 + `edition-status-dialog.test.tsx`(6 tests) + `editions.$titleUid.tsx` 배선.
 
+#### D.7.2 구현 편차 / 결정
 
+- `AppShell`의 `NavItem`(공유 `@publix/ui`)에는 `disabled` prop이 없어, C03의 "저장 버튼 `!dirty || saving` 비활성"은 `handleSave`의 `if (saving || !dirty) return` 가드로 구현했다(공유 UI 표면 무수정).
+- `template-editor` 라우트의 `LayoutEditor.initialPageData`는 `Record<string, unknown>` → `DocumentData` 단언(`as unknown as`)이 필요했다.
+- WU-T05의 `CreateTemplateFromDocumentDialog`는 T04 컴포넌트(`TemplateCreateActions`)와 같은 변경에서 통합 배선했다.
+- C02 404 처리는 `source-document-template.ts`의 `fetchOptional` 패턴과 동일하게 `ApiError(404)`를 null로 처리한다.
+
+#### D.7.3 게이트 결과 (직접 실행)
+
+- `pnpm -r typecheck`: ✅ GREEN (전 워크스페이스)
+- `@publix/dtp-layout`: `tsc --noEmit` GREEN · 전체 **35 files / 140 tests** GREEN (신규: columns 4, document-template-dialog 5, template-list-query 3, template-create-actions 2, create-template-from-document-dialog 4, panel-registrations +2, load-template-for-editor 3, edition-book-drift 6, edition-status-dialog 6).
+- `@publix/layout-editor`: **101 files / 948 tests** GREEN
+- `@publix/dtp-dto`: **14 files / 83 tests** GREEN
+- CTS 무회귀: `@publix/cts-layout` `tsc --noEmit` GREEN · **17 files / 109 tests** GREEN; `@publix/cts-api` `tsc --noEmit` GREEN(전 워크스페이스 typecheck 포함).
+- 문서 체크리스트: `ENDPOINT.md` A02/A03 반영 확인 · `db-schema.md` 변경 없음 · `routeTree.gen.ts`에 `/templates`·`/template-editor/$templateUid` 반영 · `layout-element` dist 스탬프 OK(`63151fb0783c…`, 357 files) · `git diff --stat -- apps/cts packages/cts apps/dtp/pdf-gen` 0 · `packages/layout-element` 변경 0 · `packages/dtp/db/prisma/migrations` 변경 0 · `/admin`·`apps/dtp/system` 변경 0.
+
+#### D.7.4 게이트 잔여 이슈 / 미실행
+
+- `pnpm -r --workspace-concurrency=1 test`는 `apps/dtp/api`의 기존 `role-assignment.service.test.ts > enforces at-most-one scope at the database level` 1건에서 실패(원인: 로컬 `PUBLIX_DTP` DB에 마이그레이션 SQL의 CHECK 제약(`chk_scope_xor`)이 적용되어 있지 않음 — `_prisma_migrations`에 20261219까지만 기록·테이블은 `db push` 상태). 본 변경 파일(`apps/dtp/layout`)과 무관한 기존 환경 상태이며 DB 스키마/마이그레이션은 수정하지 않았다. 나머지 dtp-api 테스트는 29 files / 163 tests GREEN. → **D.8 ENV-1에서 해소**(dtp-api 전체 164/164 GREEN).
+- WU-G02(선택) E2E `book-sync-template-flow`: `e2e/dtp/README.md` Prerequisites(pdf-gen·system 5274·layout 5273 등) 미기동 환경이라 미실행·스펙 미작성.
+
+### D.8 Phase T~G 구현 독립 검증 및 수정 기록 (2026-12-22, 위임 없이 직접 수행)
+
+> 구현 에이전트의 "Phase T~G 완료" 보고에 대해 **에이전트 위임 없이 직접 검증**한 기록. 검증 방법: 본 계획 전문 대조 + T~G 신규·수정 파일 전수 원문 리뷰(신규 20파일·수정 8파일) + 원천 패턴 파일 대조(`publisher-columns.tsx`·`composition/columns.tsx`·`compositions.tsx`·`editor.$documentUid.tsx`·`save-as-template-dialog.tsx`·`@publix/ui` `AppShell`/`NavItem`·`@publix/core` `ApiError`) + 계약·문서 파일 확인(`ENDPOINT.md`·`routeTree.gen.ts`·배럴 3종) + 전 게이트 재실행 + 로컬 DB 진단.
+
+#### D.8.1 검증 결과 — 적합 판정 항목
+
+- **엔진우선(C-1~C-3)**: W01 `collectEditionBookSyncDrift`는 `detectBookSyncDrift`(엔진)에 판정을 위임 — 드리프트 비교 재구현 0건. 옵션 해석도 `resolveEffectiveBookSyncOptions`(S01 단일 소스) 경유. 템플릿 콘텐츠는 불투명 JSON 그대로 저장·전송(C03 저장 = `stripEditorMetadata` 후 `JSON.stringify`만).
+- **중복 구현(C-10)**: 단일 소스 재사용 전면 확인 — `toBookData`(W01), `loadSourceDocumentTemplateData`(T05·C04), `SaveAsTemplateDialog`/`buildSaveAsTemplatePayload`/`stripEditorMetadata`(T04·T05·C03·C04), `CreateTemplateFromSpecDialogs`(T04), `formatBookSyncDriftItems`·`summarizeBookSyncDrift`(W02·W01), `resolveSubmitError`·`getErrorMessage`·`buildQueryString`(T02·T05·W01), `formatCompositionScope` 패턴 계승 `formatTemplateScope`(T01). `formatSaveError`(C03 403 PLANNER 안내)는 계획 C03이 명시한 신규 동작으로 editor 라우트와의 중복 아님.
+- **근사 구현(C-7)·명세 충실도**: T02 PATCH 본문(`description` trim 빈 문자열→`null`)·`TEMPLATE_IN_USE` 문구 바이트 일치·삭제 다이얼로그 미닫힘; T03 `scope=all`/`titleUid` 상호배제 쿼리 빌더·"전체 보기" search 리셋(`{search:'',page:1,limit:20}`)·`DataTable` serverSide·`onRowDoubleClick` 편집; T05 3단계 Select(`page=1&limit=100`)·확정 전 disabled·로딩/에러 인라인; C01 `BUILTIN_PANELS` − `book` 정확·JSDoc 명시; C02 병렬 로드·404→null·403 전파; C03 LWW 안내·dirty 뒤로 가드·`routeTree` 반영·`_editorMetadata` 제거 저장·403 PLANNER 안내; C04 헤더 링크(`/templates?titleUid=`)·문서 행 저장(전역 `templateLoading` 가드)·`createdActions` 작성 화면 이동; W02 `form/checking/warned/check-error` 4단계·`data-edition-sync-drift-warning`·"계속 상태 변경" 라벨·비차단(계속 진행 항상 가능) — 전부 계획 명세와 일치.
+- **D.7.2 편차 4건의 정당성 실증**: ① `@publix/ui` `NavItem`에 실제로 `disabled` prop 부재(원문 확인) — C03 저장 가드·W02 취소 불가 등 대체 구현이 불가피. ② C02의 `fetchApi` 404 throw 계약상 `fetchOptional` 404→undefined 매핑 필요(계획 의사코드의 `undefined` 반환 가정이 실제 계약과 불일치 — 구현이 올바름). ③ `DocumentData`→`Record<string, unknown>` 캐스팅(`as unknown as`)은 editor 라우트 기존 관례와 동일. ④ T04/T05 통합 배선은 T05 계획 자체가 "T04 컴포넌트에 추가"를 명세.
+- **정직성**: 신규 `any`·`console.*`·`@ts-ignore`·TODO 0건(grep 실증). `routeTree.gen.ts` diff 순수 증분 43줄(신규 2라우트만 — 재생성 부작용 0). `_publisher.tsx` 미커밋 변경 보존(D.4 기술대로 admin 내비 제거 상태 유지). 매직 상수 전부 추출(`EMPTY_VALUE`·`MAX_NAME_LENGTH`·`MAX_DESCRIPTION_LENGTH`·`TEMPLATE_IN_USE_MESSAGE`·`LIST_PAGE_SIZE`·`TEMPLATE_EDITOR_EXCLUDED_PANEL_KEYS`). `SelectValue` children 함수 라벨 규칙 전 신규 Select 사이트 준수(raw UUID 노출 0).
+- **계약·렌더 가능성 교차 확인**: `ApiError.status`·`AppShell roleLabel`/`NavItem onClick` 실제 계약과 일치. C03이 `EditorContextProvider` 없이 렌더 가능함을 정적 실증(DTP `EditorContextValue`는 article/image 호스트 패널 전용이며 `BUILTIN_PANELS` 컴포넌트는 무참조; layout-editor 내부 `useEditorContextMenu`는 별개 자체 훅). `edition-status-dialog.test.tsx`의 `PointerEvent` 목은 H03 `document-picker-dialog.test.tsx` 기존 관례와 동일(설정 파일 없는 인라인 폴리필 관례 준수).
+- **테스트 변별성("테스트만 통과하는 구현" 부재)**: 전 신규 테스트가 실구현을 고정하는 단언 사용 — T02 PATCH URL·본문 exact + zod 실패 시 API 미호출, T04/T05 `POST /document-templates` 본문(`titleUid` 해석·`_editorMetadata` 미포함) exact, W01 fetch URL(`/books?editionUid=`)·드리프트 items·문서 스킵, W02 단계 전이·콜백 호출순서·checking 중 disabled, C02 404/null·403 전파, C01 패널 키 목록 exact. 공허한 통과 단언 0건.
+
+#### D.8.2 발견·수정 결함 (전량 직접 수정)
+
+- **MOD-9 [C-10 중복 구현 — `fetchOptional` 사본 2벌]** `lib/book/load-template-for-editor.ts`(C02)와 `lib/book/source-document-template.ts`(H04)에 **바이트 동일한 private 헬퍼** `fetchOptional`(404→`undefined` 매핑)가 중복 정의되어 있었음. D.7.2가 "source-document-template.ts의 `fetchOptional` 패턴과 동일하게" 재작성했음을 스스로 기록 — 패턴을 복제했을 뿐 단일 소스로 추출하지 않은 것은 C-10(중복 구현 금지)·AGENTS.md("이미 export된 유틸리티를 재구현 금지") 위반. **수정**: `lib/book/fetch-optional.ts` 신규 단일 소스로 추출(JSDoc 포함), 양 모듈을 `./fetch-optional` 상대 import로 전환(디렉터리 내 상대 import 관례 — 배럴 경유 불필요, 미사용 가정의 배럴 export도 추가하지 않음). 동작 무변경 — 404→null·403 전파는 양쪽 기존 소비자 테스트(`source-document-template.test.ts` 3건·`load-template-for-editor.test.ts` 3건)로 계속 고정.
+- **MOD-10 [C03 저장 버튼 무음 no-op — 계획 의도의 피드백 상실]** AppShell `NavItem`에 `disabled`가 없어(D.7.2 편차) `!dirty` 상태의 [저장] 클릭이 **아무 피드백 없이** 무시되었음 — 계획 C03이 의도한 "`!dirty || saving` 비활성"의 사용자 인지 효과(버튼이 반응하지 않음을 시각적으로 전달)가 상실되고, 문서 편집기 관례(저장은 항상 유효 동작)와 달리 템플릿 작성 화면에서만 발생하는 UX 미흡. **수정**: `handleSave`의 `!dirty` 조기 반환에서 `setStatusMessage('변경 사항이 없습니다')` 피드백을 추가(기존 상태 메시지 영역 재사용·편차 근거 코멘트 포함).
+- **ENV-1 [G01 잔여 이슈 해소 — 로컬 DB CHECK 제약 미적용]** D.7.4의 dtp-api 1건 실패(`role-assignment.service.test.ts > enforces at-most-one scope at the database level`)에 대한 진단이 정확함을 재확증: 로컬 `PUBLIX_DTP` DB가 `db push` 상태라 `pg_constraint` CHECK 0건·위반 행 0건·`PLANNER` enum은 존재(마이그레이션 이력 `20261221000000_planner_role_company_scope`의 최종 상태와 제약만 불일치). **조치**: 마이그레이션 이력과 동일한 정의 `ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor" CHECK (num_nonnulls(title_uid, edition_uid) <= 1)`을 로컬 DB에 적용(스키마 파일·마이그레이션 파일 무수정 — 하드 제약 ② 유지, `prisma migrate deploy`는 선행 DROP 실패로 위험하여 DDL 직접 적용). 결과: dtp-api **30 files / 164 tests 전원 GREEN** — G01 "모든 게이트 GREEN" 완료.
+
+#### D.8.3 수정 후 게이트 결과 (전부 직접 실행)
+
+- `pnpm -r typecheck`: ✅ GREEN — 전 21 패키지(MOD-9·10·ENV-1 반영 후 재실행)
+- `@publix/dtp-layout`: `tsc --noEmit` GREEN · **35 files / 140 tests** GREEN(수정 후 재실행)
+- `@publix/dtp-api`: **30 files / 164 tests** GREEN(ENV-1 해소 — D.7.4 잔여 이슈 소멸)
+- 수정 전 본 검증에서 이미 GREEN 재실행 확인: `@publix/layout-editor` **101 files / 948 tests** · `@publix/dtp-dto` **14 files / 83 tests** · `@publix/cts-layout` `tsc --noEmit` GREEN + **17 files / 109 tests** GREEN · `@publix/cts-api` `tsc --noEmit` GREEN. 본 검증의 코드 수정은 `apps/dtp/layout` 로컬 파일(+로컬 DB 제약)에 한정되어 공유 패키지·CTS 소비 경로에 파급 없음(CTS는 `apps/dtp/layout`을 소비하지 않음).
+- 하드 제약 재확인: `git diff --stat -- apps/cts packages/cts apps/dtp/pdf-gen` 0 · `packages/layout-element` 변경 0 · `packages/dtp/db/prisma/migrations` 변경 0 · `/admin`·`apps/dtp/system` 변경 0 · 신규 외부 의존성 0.
+- 워킹트리 최종 변경 파일: T~G 구현 26파일(신규 19 + 수정 7) + 본 검증 수정 3파일(`lib/book/fetch-optional.ts` 신규, `lib/book/source-document-template.ts`, `routes/template-editor.$templateUid.tsx`) + 본 계획 문서(로그).
+
+#### D.8.4 결론
+
+Phase T~G 구현은 계획 대비 충실하며, "테스트만 통과하는 구현"·엔진우선 위반·저품질 구현은 발견되지 않았음. 중복 구현 1건(MOD-9)과 UX 미흡 1건(MOD-10)을 발견·수정했고, 구현 에이전트가 정직하게 보고했던 G01 잔여 DB 환경 이슈(ENV-1)까지 해소해 **전 게이트 GREEN**을 달성했다. WU-G02(선택 E2E)는 여전히 환경 미충족으로 미실행 상태다.
+
+### D.9 Phase T~G 2차 정밀 검증 및 수정 기록 (2026-12-22, 위임 없이 직접 수행)
+
+> D.8 이후 워킹트리의 Phase T~G 변경 파일 전수를 원문 기준으로 다시 직접 점검해, 1차 감사(D.8)에서 놓친 비동기 경합·스테일 상태·UX 결함 5건을 발견·수정하고 회귀 테스트 2건을 추가한 기록.
+
+#### D.9.1 발견·수정 결함 (전량 직접 수정)
+
+- **MOD-11 [비동기 경합 + Select 미비활성 — `EditionStatusDialog`]** `apps/dtp/layout/src/components/edition/edition-dialog.tsx` — `phase === 'checking'` 중에도 상태 선택 `<Select>`가 비활성화되지 않았고, `checkSyncDrift` 요청에 순번 가드가 없었다. 따라서 조회 진행 중 대상 상태를 변경하거나 다이얼로그를 닫아도 이전 프로미스가 resolve되면 `setWarning`/`setPhase('warned')` 또는 **`submitTo(edition, oldTarget)`가 그대로 실행되는 실결함**이 있었다. **수정**: `checkSeqRef` 요청 순번 가드 추가(`open`/`target` 변경 시 증가 — 이전 요청 결과·에러·제출 무시), `Select`에 `disabled={submitting || phase === 'checking'}` 적용. `edition-status-dialog.test.tsx`에 회귀 단언 추가(`checking` 중 Select trigger disabled + 다이얼로그 닫힘 후 stale resolve 시 `onSubmit` 미호출).
+- **MOD-12 [스테일 목록 잔존 — `CreateTemplateFromDocumentDialog`]** `apps/dtp/layout/src/components/template/create-template-from-document-dialog.tsx` — `titleUid` 변경 시 `editions`를, `editionUid` 변경 시 `documents`를 비우지 않았고, 각 목록 조회 실패(`catch`)에서도 이전 목록을 비우지 않았다. 결과적으로 출판물 A→B 전환 직후 또는 B 조회 실패 시 **출판물 A의 발행 단위가 그대로 선택 가능한 상태**가 되었다. **수정**: `titleUid` 변경·에러 시 `setEditions([])`, `editionUid` 변경·에러 시 `setDocuments([])`. `create-template-from-document-dialog.test.tsx`에 회귀 테스트 추가(`clears stale editions when switching to a title whose edition fetch fails`).
+- **MOD-13 [모순된 상태 문구 + 저장 후 수정일 미갱신 — `template-editor.$templateUid.tsx`]** `apps/dtp/layout/src/routes/template-editor.$templateUid.tsx` — ① 저장 성공(`statusMessage = '저장되었습니다'`) 뒤 재편집 시 `onDirtyChange`가 `statusMessage`를 지우지 않아 헤더에 `'저장되었습니다'`와 `'저장되지 않은 변경'`이 동시 노출되었다. ② `PUT /document-templates/:uid/content`가 갱신된 `DocumentTemplateResponse`를 반환함에도 무시해 헤더 수정일이 갱신되지 않았다. **수정**: `onDirtyChange`에서 `setStatusMessage(null)`, 저장 성공 시 반환값으로 `source.template` 갱신.
+- **MOD-14 [비동기 경합·언마운트 가드 누락 — `templates.tsx`]** `apps/dtp/layout/src/routes/_publisher/templates.tsx` — `refreshData`에 순번 가드가 없어 빠른 검색·페이지·스코프 전환 시 이전 응답이 최신 목록을 덮어쓸 수 있었고, `/titles?mine=true` effect에 `cancelled` 가드가 없었으며 실패 시 `refreshData`의 에러 메시지를 덮어썼다. **수정**: `listSeqRef` 순번 가드, `/titles?mine=true` `cancelled` 가드 및 `setError((prev) => prev ?? ...)`.
+- **MOD-15 [닫힘 후 데이터 잔존·출판물 전환 가드 누락 — `editions.$titleUid.tsx`]** `apps/dtp/layout/src/routes/_publisher/editions.$titleUid.tsx` — `SaveAsTemplateDialog` 닫힘 시 `templateData`가 메모리에 잔존했고, `titleUid` 전환 중 `handleOpenSaveTemplate` 응답이 도착하면 이전 출판물 문서로 다이얼로그가 열릴 수 있었다. **수정**: `templateSeqRef` 순번 가드 및 `titleUid` 변경 시 상태 초기화, 다이얼로그 닫힘 시 `setTemplateData(null)`.
+
+#### D.9.2 검증 게이트 결과 (직접 실행)
+
+- `pnpm --filter @publix/dtp-layout exec tsc --noEmit`: ✅ GREEN
+- `pnpm --filter @publix/dtp-layout exec vitest run`: ✅ **35 files / 142 tests GREEN** (기존 140 + MOD-11·MOD-12 회귀 2건)
+- 이번 수정은 모두 `apps/dtp/layout` 내부 파일에 한정(공유 패키지·엔진·DTO·API·CTS·DB 무변경).
+
+#### D.9.3 결론
+
+전반적으로 엔진우선(C-1~C-3)·중복 구현 금지(C-10)·정직한 구현 원칙은 D.8 시점에서 이미 충족되어 있었으며, 이번 2차 정밀 점검으로 비동기 경합·스테일 상태·UI 상태 모순 5건(MOD-11~MOD-15)까지 모두 수정 및 회귀 테스트로 고정 완료했다. WU-G02(선택 E2E)는 환경 미충족으로 미실행 상태를 유지한다.
 
 

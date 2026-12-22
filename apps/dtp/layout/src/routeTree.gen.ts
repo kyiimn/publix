@@ -14,7 +14,9 @@ import { Route as AdminRouteImport } from './routes/admin'
 import { Route as PublisherRouteImport } from './routes/_publisher'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
 import { Route as PublisherIndexRouteImport } from './routes/_publisher/index'
+import { Route as TemplateEditorTemplateUidRouteImport } from './routes/template-editor.$templateUid'
 import { Route as EditorDocumentUidRouteImport } from './routes/editor.$documentUid'
+import { Route as PublisherTemplatesRouteImport } from './routes/_publisher/templates'
 import { Route as PublisherCompositionsRouteImport } from './routes/_publisher/compositions'
 import { Route as AdminUserIndexRouteImport } from './routes/admin/user/index'
 import { Route as AdminRoleAssignmentIndexRouteImport } from './routes/admin/role-assignment/index'
@@ -49,10 +51,21 @@ const PublisherIndexRoute = PublisherIndexRouteImport.update({
   path: '/',
   getParentRoute: () => PublisherRoute,
 } as any)
+const TemplateEditorTemplateUidRoute =
+  TemplateEditorTemplateUidRouteImport.update({
+    id: '/template-editor/$templateUid',
+    path: '/template-editor/$templateUid',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const EditorDocumentUidRoute = EditorDocumentUidRouteImport.update({
   id: '/editor/$documentUid',
   path: '/editor/$documentUid',
   getParentRoute: () => rootRouteImport,
+} as any)
+const PublisherTemplatesRoute = PublisherTemplatesRouteImport.update({
+  id: '/templates',
+  path: '/templates',
+  getParentRoute: () => PublisherRoute,
 } as any)
 const PublisherCompositionsRoute = PublisherCompositionsRouteImport.update({
   id: '/compositions',
@@ -107,7 +120,9 @@ export interface FileRoutesByFullPath {
   '/admin': typeof AdminRouteWithChildren
   '/login': typeof LoginRoute
   '/compositions': typeof PublisherCompositionsRoute
+  '/templates': typeof PublisherTemplatesRoute
   '/editor/$documentUid': typeof EditorDocumentUidRoute
+  '/template-editor/$templateUid': typeof TemplateEditorTemplateUidRoute
   '/admin/': typeof AdminIndexRoute
   '/editions/$titleUid': typeof PublisherEditionsTitleUidRoute
   '/admin/color/': typeof AdminColorIndexRoute
@@ -121,7 +136,9 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/compositions': typeof PublisherCompositionsRoute
+  '/templates': typeof PublisherTemplatesRoute
   '/editor/$documentUid': typeof EditorDocumentUidRoute
+  '/template-editor/$templateUid': typeof TemplateEditorTemplateUidRoute
   '/': typeof PublisherIndexRoute
   '/admin': typeof AdminIndexRoute
   '/editions/$titleUid': typeof PublisherEditionsTitleUidRoute
@@ -139,7 +156,9 @@ export interface FileRoutesById {
   '/admin': typeof AdminRouteWithChildren
   '/login': typeof LoginRoute
   '/_publisher/compositions': typeof PublisherCompositionsRoute
+  '/_publisher/templates': typeof PublisherTemplatesRoute
   '/editor/$documentUid': typeof EditorDocumentUidRoute
+  '/template-editor/$templateUid': typeof TemplateEditorTemplateUidRoute
   '/_publisher/': typeof PublisherIndexRoute
   '/admin/': typeof AdminIndexRoute
   '/_publisher/editions/$titleUid': typeof PublisherEditionsTitleUidRoute
@@ -158,7 +177,9 @@ export interface FileRouteTypes {
     | '/admin'
     | '/login'
     | '/compositions'
+    | '/templates'
     | '/editor/$documentUid'
+    | '/template-editor/$templateUid'
     | '/admin/'
     | '/editions/$titleUid'
     | '/admin/color/'
@@ -172,7 +193,9 @@ export interface FileRouteTypes {
   to:
     | '/login'
     | '/compositions'
+    | '/templates'
     | '/editor/$documentUid'
+    | '/template-editor/$templateUid'
     | '/'
     | '/admin'
     | '/editions/$titleUid'
@@ -189,7 +212,9 @@ export interface FileRouteTypes {
     | '/admin'
     | '/login'
     | '/_publisher/compositions'
+    | '/_publisher/templates'
     | '/editor/$documentUid'
+    | '/template-editor/$templateUid'
     | '/_publisher/'
     | '/admin/'
     | '/_publisher/editions/$titleUid'
@@ -207,6 +232,7 @@ export interface RootRouteChildren {
   AdminRoute: typeof AdminRouteWithChildren
   LoginRoute: typeof LoginRoute
   EditorDocumentUidRoute: typeof EditorDocumentUidRoute
+  TemplateEditorTemplateUidRoute: typeof TemplateEditorTemplateUidRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -246,12 +272,26 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublisherIndexRouteImport
       parentRoute: typeof PublisherRoute
     }
+    '/template-editor/$templateUid': {
+      id: '/template-editor/$templateUid'
+      path: '/template-editor/$templateUid'
+      fullPath: '/template-editor/$templateUid'
+      preLoaderRoute: typeof TemplateEditorTemplateUidRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/editor/$documentUid': {
       id: '/editor/$documentUid'
       path: '/editor/$documentUid'
       fullPath: '/editor/$documentUid'
       preLoaderRoute: typeof EditorDocumentUidRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_publisher/templates': {
+      id: '/_publisher/templates'
+      path: '/templates'
+      fullPath: '/templates'
+      preLoaderRoute: typeof PublisherTemplatesRouteImport
+      parentRoute: typeof PublisherRoute
     }
     '/_publisher/compositions': {
       id: '/_publisher/compositions'
@@ -321,12 +361,14 @@ declare module '@tanstack/react-router' {
 
 interface PublisherRouteChildren {
   PublisherCompositionsRoute: typeof PublisherCompositionsRoute
+  PublisherTemplatesRoute: typeof PublisherTemplatesRoute
   PublisherIndexRoute: typeof PublisherIndexRoute
   PublisherEditionsTitleUidRoute: typeof PublisherEditionsTitleUidRoute
 }
 
 const PublisherRouteChildren: PublisherRouteChildren = {
   PublisherCompositionsRoute: PublisherCompositionsRoute,
+  PublisherTemplatesRoute: PublisherTemplatesRoute,
   PublisherIndexRoute: PublisherIndexRoute,
   PublisherEditionsTitleUidRoute: PublisherEditionsTitleUidRoute,
 }
@@ -364,6 +406,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminRoute: AdminRouteWithChildren,
   LoginRoute: LoginRoute,
   EditorDocumentUidRoute: EditorDocumentUidRoute,
+  TemplateEditorTemplateUidRoute: TemplateEditorTemplateUidRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -25,6 +25,8 @@ import {
   formatEditionStatus,
 } from '@/components/edition';
 import { resolveSubmitError } from '@/lib/resolve-submit-error';
+import { collectEditionBookSyncDrift, loadSourceDocumentTemplateData } from '@/lib/book';
+import { SaveAsTemplateDialog } from '@/components/template';
 import type { OutputPresetListResponse } from '@/lib/list-responses';
 
 const EditionListPage = (): React.ReactElement => {
@@ -44,6 +46,19 @@ const EditionListPage = (): React.ReactElement => {
   const [forkEdition, setForkEdition] = React.useState<EditionResponse | undefined>(undefined);
   const [documentDialogOpen, setDocumentDialogOpen] = React.useState(false);
   const [documentEditionUid, setDocumentEditionUid] = React.useState('');
+  const [templateOpen, setTemplateOpen] = React.useState(false);
+  const [templateData, setTemplateData] = React.useState<Record<string, unknown> | null>(null);
+  const [templateInitialName, setTemplateInitialName] = React.useState('');
+  const [templateLoading, setTemplateLoading] = React.useState(false);
+  const templateSeqRef = React.useRef(0);
+
+  React.useEffect(() => {
+    templateSeqRef.current += 1;
+    setTemplateOpen(false);
+    setTemplateData(null);
+    setTemplateInitialName('');
+    setTemplateLoading(false);
+  }, [titleUid]);
 
   const refreshData = React.useCallback(async (): Promise<void> => {
     try {
@@ -188,6 +203,41 @@ const EditionListPage = (): React.ReactElement => {
     [refreshData],
   );
 
+  const handleOpenTemplateCatalog = React.useCallback((): void => {
+    void navigate({
+      to: '/templates',
+      search: { search: '', page: 1, limit: 20, titleUid },
+    });
+  }, [navigate, titleUid]);
+
+  const handleOpenSaveTemplate = React.useCallback(
+    async (doc: DocumentResponse): Promise<void> => {
+      const seq = ++templateSeqRef.current;
+      setError(null);
+      setTemplateLoading(true);
+      try {
+        const source = await loadSourceDocumentTemplateData(doc.uid);
+        if (seq !== templateSeqRef.current) return;
+        if (source === null) {
+          setError('문서 내용을 불러올 수 없습니다.');
+          return;
+        }
+        setTemplateData(source.data);
+        setTemplateInitialName(doc.title);
+        setTemplateOpen(true);
+      } catch (err) {
+        if (seq === templateSeqRef.current) {
+          setError(getErrorMessage(err, '문서 내용을 불러올 수 없습니다.'));
+        }
+      } finally {
+        if (seq === templateSeqRef.current) {
+          setTemplateLoading(false);
+        }
+      }
+    },
+    [],
+  );
+
   const handleLoadDocument = React.useCallback(async (uid: string): Promise<DocumentResponse> => {
     const result = await fetchApi<DocumentResponse>(`/documents/${encodeURIComponent(uid)}`);
     if (result === undefined) throw new Error('문서를 불러올 수 없습니다.');
@@ -241,10 +291,15 @@ const EditionListPage = (): React.ReactElement => {
             ← 출판물 목록
           </Link>
         </div>
-        <Button onClick={() => setEditionDialogOpen(true)} disabled={title === null}>
-          <Plus />
-          발행 단위 추가
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="outline" onClick={handleOpenTemplateCatalog}>
+            문서 템플릿
+          </Button>
+          <Button onClick={() => setEditionDialogOpen(true)} disabled={title === null}>
+            <Plus />
+            발행 단위 추가
+          </Button>
+        </div>
       </div>
       {error !== null && (
         <div
@@ -303,14 +358,23 @@ const EditionListPage = (): React.ReactElement => {
                     <li key={doc.uid} className="flex items-center gap-2 px-4 py-2 text-sm">
                       <span>{doc.title}</span>
                       <span className="text-xs text-muted-foreground">v{doc.version}</span>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="ml-auto"
-                        onClick={() => handleOpenEditor(doc.uid)}
-                      >
-                        편집기 열기
-                      </Button>
+                      <div className="ml-auto flex items-center gap-1">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={templateLoading}
+                          onClick={() => void handleOpenSaveTemplate(doc)}
+                        >
+                          템플릿으로 저장
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => handleOpenEditor(doc.uid)}
+                        >
+                          편집기 열기
+                        </Button>
+                      </div>
                     </li>
                   ))
                 )}
@@ -337,6 +401,7 @@ const EditionListPage = (): React.ReactElement => {
         }}
         edition={statusEdition}
         onSubmit={handleStatusChange}
+        checkSyncDrift={(edition) => collectEditionBookSyncDrift(edition.uid)}
       />
       <ForkDialog
         open={forkEdition !== undefined}
@@ -357,6 +422,32 @@ const EditionListPage = (): React.ReactElement => {
         onLoadData={handleLoadDocument}
         onSubmit={handleDocumentSubmit}
         onDelete={handleDocumentDelete}
+      />
+      <SaveAsTemplateDialog
+        open={templateOpen}
+        onOpenChange={(open) => {
+          setTemplateOpen(open);
+          if (!open) setTemplateData(null);
+        }}
+        data={templateData}
+        titleUid={titleUid}
+        defaultScope="title"
+        initialName={templateInitialName}
+        onCreated={() => undefined}
+        createdActions={(created) => (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              void navigate({
+                to: '/template-editor/$templateUid',
+                params: { templateUid: created.uid },
+              })
+            }
+          >
+            작성 화면에서 열기
+          </Button>
+        )}
       />
     </div>
   );

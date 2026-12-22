@@ -1,18 +1,9 @@
-import { ApiError, fetchApi } from '@publix/core';
 import type { DocumentContentResponse, DocumentResponse } from '@publix/dtp-dto';
+import { fetchOptional } from './fetch-optional';
 
 export type SourceDocumentTemplateData = {
   data: Record<string, unknown>;
   title: string;
-};
-
-const fetchOptional = async <T>(endpoint: string): Promise<T | undefined> => {
-  try {
-    return await fetchApi<T>(endpoint);
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 404) return undefined;
-    throw error;
-  }
 };
 
 /** 문서 메타+저장본에서 템플릿 저장용 데이터를 로드한다. 404/빈 응답 시 null. */

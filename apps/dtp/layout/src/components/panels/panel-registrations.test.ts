@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   buildDefaultSidebarTab,
   buildEditorPanels,
+  buildTemplateEditorDefaultTab,
+  buildTemplateEditorPanels,
   HOST_PANELS,
 } from './panel-registrations';
 
@@ -23,5 +25,25 @@ describe('panel-registrations', () => {
     expect(buildDefaultSidebarTab('layout')).toBe('article');
     expect(buildDefaultSidebarTab('viewer')).toBe('article');
     expect(buildDefaultSidebarTab('template')).toBe('article');
+  });
+
+  it('builds template editor panels as built-ins minus book, without host panels', () => {
+    expect(buildTemplateEditorPanels().map((panel) => panel.key)).toEqual([
+      'page',
+      'frame',
+      'frame-props',
+      'style',
+      'preflight',
+      'index',
+      'cross-references',
+    ]);
+    const keys = buildTemplateEditorPanels().map((panel) => panel.key);
+    expect(keys).not.toContain('book');
+    expect(keys).not.toContain('article');
+    expect(keys).not.toContain('image');
+  });
+
+  it('defaults the template editor sidebar tab to page', () => {
+    expect(buildTemplateEditorDefaultTab()).toBe('page');
   });
 });

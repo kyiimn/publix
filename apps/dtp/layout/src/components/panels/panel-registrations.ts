@@ -49,3 +49,31 @@ export const buildEditorPanels = (role: LayoutEditorRole): PanelRegistration[] =
  * ```
  */
 export const buildDefaultSidebarTab = (role: LayoutEditorRole): string => 'article';
+
+const TEMPLATE_EDITOR_EXCLUDED_PANEL_KEYS: readonly string[] = ['book'];
+
+/**
+ * 문서 템플릿 작성 화면용 사이드바 패널 — 내장 패널 중 book 제외.
+ * 템플릿은 Edition/Document/Book 스코프가 없으므로 호스트 패널(기사·화상)은 포함하지 않는다.
+ *
+ * @returns 문서 템플릿 작성 캔버스의 `panels` prop 목록.
+ * @throws 없음.
+ * @example
+ * ```ts
+ * buildTemplateEditorPanels(); // → [...BUILTIN_PANELS without book]
+ * ```
+ */
+export const buildTemplateEditorPanels = (): PanelRegistration[] =>
+  BUILTIN_PANELS.filter((panel) => !TEMPLATE_EDITOR_EXCLUDED_PANEL_KEYS.includes(panel.key));
+
+/**
+ * 문서 템플릿 작성 화면의 기본 활성 탭 키를 반환한다.
+ *
+ * @returns 기본 활성 탭 키 (`'page'`).
+ * @throws 없음.
+ * @example
+ * ```ts
+ * buildTemplateEditorDefaultTab(); // → 'page'
+ * ```
+ */
+export const buildTemplateEditorDefaultTab = (): string => 'page';
