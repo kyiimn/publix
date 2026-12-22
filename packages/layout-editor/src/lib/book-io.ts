@@ -16,6 +16,15 @@ export type LoadBookDocsMapOptions = {
   preferActiveLive?: boolean;
 };
 
+export type SaveBookChangedDocsOptions = {
+  /**
+   * true이면 활성 문서도 `adapter.saveDocument`로 저장본에 영속한 뒤 성공 시
+   * `applyActiveDocument`로 편집기에 반영한다. 출력 직전 동기화처럼 서버 저장본
+   * 일치가 필수인 경로에서만 사용한다(기본 false — 기존 동작 보존).
+   */
+  persistActiveDocument?: boolean;
+};
+
 /**
  * Load all documents in a book, preferring the active editor's live document
  * data when available.
@@ -56,19 +65,25 @@ export const saveBookChangedDocs = async (
   changedIds: readonly string[],
   docsById: ReadonlyMap<string, DocumentData>,
   ctx: Pick<BookContextValue, 'adapter' | 'activeDocumentId' | 'applyActiveDocument'>,
+  options?: SaveBookChangedDocsOptions,
 ): Promise<SaveBookChangedDocsResult> => {
   const savedIds: string[] = [];
   const failedIds: string[] = [];
+  const persistActiveDocument = options?.persistActiveDocument === true;
   for (const id of changedIds) {
     const doc = docsById.get(id);
     if (doc === undefined) continue;
-    if (id === ctx.activeDocumentId && ctx.applyActiveDocument !== undefined) {
+    const isActive = id === ctx.activeDocumentId;
+    if (isActive && !persistActiveDocument && ctx.applyActiveDocument !== undefined) {
       ctx.applyActiveDocument(doc);
       savedIds.push(id);
       continue;
     }
     try {
       await ctx.adapter.saveDocument(id, doc);
+      if (isActive && ctx.applyActiveDocument !== undefined) {
+        ctx.applyActiveDocument(doc);
+      }
       savedIds.push(id);
     } catch {
       failedIds.push(id);

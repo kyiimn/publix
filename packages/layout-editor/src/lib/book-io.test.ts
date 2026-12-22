@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { BookData, DocumentData } from 'layout-element/react';
 import type { BookHostAdapter } from '../contexts';
-import { loadBookDocsMap } from './book-io';
+import { loadBookDocsMap, saveBookChangedDocs } from './book-io';
 
 const makeDoc = (id: string, fontSize: number): DocumentData => ({
   id,
@@ -96,5 +96,76 @@ describe('loadBookDocsMap', () => {
     });
     expect(nullResult.docsById.size).toBe(0);
     expect(nullResult.missingIds).toEqual(['d1', 'd2']);
+  });
+});
+
+describe('saveBookChangedDocs', () => {
+  it('기본 호출은 활성 문서에 applyActiveDocument만 호출하고 saveDocument는 생략한다', async () => {
+    const book = makeBook();
+    const saveDocument = vi.fn(async () => undefined);
+    const applyActiveDocument = vi.fn();
+    const doc1 = makeDoc('d1', 9);
+    const doc2 = makeDoc('d2', 9);
+    const result = await saveBookChangedDocs(
+      ['d1', 'd2'],
+      new Map([
+        ['d1', doc1],
+        ['d2', doc2],
+      ]),
+      {
+        adapter: { ...makeAdapter(book, async () => null), saveDocument },
+        activeDocumentId: 'd1',
+        applyActiveDocument,
+      },
+    );
+    expect(result).toEqual({ savedIds: ['d1', 'd2'], failedIds: [] });
+    expect(applyActiveDocument).toHaveBeenCalledWith(doc1);
+    expect(saveDocument).not.toHaveBeenCalledWith('d1', expect.anything());
+    expect(saveDocument).toHaveBeenCalledWith('d2', doc2);
+  });
+
+  it('persistActiveDocument=true이면 활성 문서도 saveDocument로 영속한 뒤 applyActiveDocument를 호출한다', async () => {
+    const book = makeBook();
+    const callOrder: string[] = [];
+    const saveDocument = vi.fn(async (id: string) => {
+      callOrder.push(`save:${id}`);
+    });
+    const applyActiveDocument = vi.fn((doc: DocumentData) => {
+      callOrder.push(`apply:${doc.id}`);
+    });
+    const doc1 = makeDoc('d1', 9);
+    const result = await saveBookChangedDocs(
+      ['d1'],
+      new Map([['d1', doc1]]),
+      {
+        adapter: { ...makeAdapter(book, async () => null), saveDocument },
+        activeDocumentId: 'd1',
+        applyActiveDocument,
+      },
+      { persistActiveDocument: true },
+    );
+    expect(result).toEqual({ savedIds: ['d1'], failedIds: [] });
+    expect(callOrder).toEqual(['save:d1', 'apply:d1']);
+  });
+
+  it('persistActiveDocument=true에서 활성 문서 저장 실패 시 failedIds에 포함하고 applyActiveDocument를 호출하지 않는다', async () => {
+    const book = makeBook();
+    const saveDocument = vi.fn(async () => {
+      throw new Error('save failed');
+    });
+    const applyActiveDocument = vi.fn();
+    const doc1 = makeDoc('d1', 9);
+    const result = await saveBookChangedDocs(
+      ['d1'],
+      new Map([['d1', doc1]]),
+      {
+        adapter: { ...makeAdapter(book, async () => null), saveDocument },
+        activeDocumentId: 'd1',
+        applyActiveDocument,
+      },
+      { persistActiveDocument: true },
+    );
+    expect(result).toEqual({ savedIds: [], failedIds: ['d1'] });
+    expect(applyActiveDocument).not.toHaveBeenCalled();
   });
 });

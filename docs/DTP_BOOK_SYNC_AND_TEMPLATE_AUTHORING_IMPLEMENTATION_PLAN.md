@@ -2126,4 +2126,77 @@ Phase T~G 구현은 계획 대비 충실하며, "테스트만 통과하는 구�
 
 전반적으로 엔진우선(C-1~C-3)·중복 구현 금지(C-10)·정직한 구현 원칙은 D.8 시점에서 이미 충족되어 있었으며, 이번 2차 정밀 점검으로 비동기 경합·스테일 상태·UI 상태 모순 5건(MOD-11~MOD-15)까지 모두 수정 및 회귀 테스트로 고정 완료했다. WU-G02(선택 E2E)는 환경 미충족으로 미실행 상태를 유지한다.
 
+### D.10 3차 전수 검증 및 수정 기록 (2026-12-22, 위임 없이 직접 수행)
+
+> 구현 에이전트 완료 보고 및 기존 기록(D.5~D.9)에 의존하지 않고 `packages/layout-element`·`packages/layout-editor`·`apps/dtp/api`·`apps/dtp/layout` 변경 파일을 직접 다시 읽어 실버그·중복 구현·단일 소스 위반을 점검하고 수정한 기록.
+
+#### D.10.1 발견·수정 결함 (전량 직접 수정)
+
+- **MOD-16 [실버그 — 활성 문서가 드리프트 대상일 때 "동기화 후 출력" 시 서버 저장 누락]** `packages/layout-editor/src/components/pane/book-pane.tsx` (`handleSyncAndProceedPendingOutput`) + `packages/layout-editor/src/lib/book-io.ts` (`saveBookChangedDocs`) — 출력(PDF/인쇄/패키지)은 서버 저장본을 렌더한다(C-7-2). 기존 `saveBookChangedDocs`는 활성 문서(`activeDocumentId`)에 대해 `ctx.applyActiveDocument(doc)`만 호출하고 `ctx.adapter.saveDocument(id, doc)`를 건너뛰므로, 활성 문서가 드리프트 대상일 때 [동기화 후 출력]을 눌러도 **서버에는 동기화되지 않은 구버전이 남아 출력·배지 모두 동기화되지 않은 상태**로 남는 결함이 있었다. **수정**: `saveBookChangedDocs`에 선택 옵션 `{ persistActiveDocument?: boolean }` 추가(기본 `false`로 기존 동작 보존). `true`일 때 활성 문서도 `adapter.saveDocument`로 먼저 영속한 뒤 성공 시에만 `applyActiveDocument`를 호출하고, 실패 시 `failedIds`에 포함해 출력을 차단한다. `handleSyncAndProceedPendingOutput`에서 `{ persistActiveDocument: true }`를 전달하도록 수정. **회귀 테스트**: `book-io.test.ts` 3건(기본 동작, `persistActiveDocument: true` 순서 단언, 저장 실패 시 `failedIds` 및 `applyActiveDocument` 미호출) + `book-pane.test.tsx` 1건(`persists a drifted active document before exporting on sync-and-proceed`, `save:d2 → apply:d2 → export` 순서 단언).
+- **MOD-17 [C-10 중복 구현 — `styleSourceId` 폴백 로직 복제]** `packages/layout-editor/src/components/pane/book-pane.tsx` · `packages/layout-editor/src/components/dialog/book-sync-dialog.tsx` — 두 파일에 동일한 `styleSourceDocumentId` 멤버십 검사 + 첫 문서 폴백 로직이 복제되어 있었다. **수정**: `packages/layout-editor/src/lib/book-ops.ts`에 `resolveBookStyleSourceId(book)` 순수 헬퍼를 추출하고 두 소비처가 이를 재사용하도록 통합.
+- **MOD-18 [C-4/C-10 단일 소스 일관화 — `book-preflight.ts`]** `packages/layout-editor/src/lib/preflight/book-preflight.ts` — `detectBookSyncDrift` 호출 시 `resolveEffectiveBookSyncOptions(normalized.syncOptions)`를 경유하도록 통일하고, 카테고리 순서·문서명·건수 집계를 수동 계산하는 대신 `summarizeBookSyncDrift(drift, titleById)`를 재사용하도록 정리(카테고리 순서가 `BOOK_SYNC_OPTION_ITEMS` 기준으로 고정).
+- **MOD-19 [C-10 중복 구현 — `edition-guard.ts`]** `apps/dtp/api/src/lib/edition-guard.ts` — `listAssignedTitleUids`와 `listViewableTitleUids`가 바이트 단위로 완전히 동일하게 중복 구현되어 있었다. **수정**: `listViewableTitleUids`가 `listAssignedTitleUids(companyUid, user)`에 위임하도록 정리(공개 계약 불변).
+
+#### D.10.2 미수정 사유 (의도적 유지)
+
+- `packages/layout-element/src/engine/book-sync.ts`: `synchronizeBook`·`detectBookSyncDrift` 내 `sourceId` 해석 4줄 중복이 있으나, 하드 제약 ①(`packages/layout-element` 수정 범위 한정·사용자 승인 필요)에 따라 변경하지 않음. 엔진 판정·패리티(PV1~PV7)·불변성·DOM-free는 원문 대조로 정상 확인.
+- `apps/dtp/layout/src/lib/book/edition-book-drift.ts`의 `loadStoredDocument`: 404만 `null`로 바꾸는 `fetch-optional.ts`와 달리 모든 오류를 `null`로 스킵하는 명세상 의도된 동작이므로 유지.
+
+#### D.10.3 수정 후 게이트 결과 (전부 직접 실행)
+
+- `@publix/layout-editor`: `tsc --noEmit` GREEN · 지정 테스트 4 files **57/57** GREEN (`book-io.test.ts` 6/6, `book-preflight.test.ts` 10/10, `book-dialogs.test.tsx` 9/9, `book-pane.test.tsx` 32/32)
+- `@publix/dtp-api`: `tsc --noEmit` GREEN · `src/lib/edition-guard.test.ts` **13/13** GREEN
+- `@publix/cts-layout`: `tsc --noEmit` GREEN · 전체 **17 files / 109 tests** GREEN (공유 패키지 `layout-editor` 수정 무회귀 확인)
+- `@publix/dtp-layout`: `tsc --noEmit` GREEN
+
+#### D.10.4 결론
+
+계획 목표(북 스타일 동기화 드리프트 엔진/프리플라이트/패널/출력 가드, `book.syncOptions` 영속, 타이틀 읽기 게이트 일반화, 템플릿 카탈로그·작성 캔버스·저장 진입점, 승인 전 전이 경고)가 엔진우선·단일소스 원칙을 지키며 정직하게 구현되었음을 확인했다. 이번 3차 전수 검증에서 **실버그 1건(MOD-16)**과 **중복 구현·단일 소스 미흡 3건(MOD-17~MOD-19)**을 추가 발견·수정했고, 회귀 테스트 4건을 추가해 전 관련 게이트 GREEN을 확인했다. WU-G02(선택 E2E)는 환경 미충족으로 미실행 상태다.
+
+### D.11 4차 — 전문 검증 에이전트 3개 병렬 재검증 및 수정 기록 (2026-12-22)
+
+> 사용자 요청에 따라 읽기 전용 전문 검증 에이전트 3개(**Engine & Editor Verifier**, **API & DTO Verifier**, **DTP Layout UI Verifier**)를 병렬 위임해 전수 재검증하고, 보고된 실결함·경합·중복·명세 불일치·테스트 허점을 직접 수정·검증한 기록.
+
+#### D.11.1 `packages/layout-editor` 발견·수정 (MOD-20~MOD-25)
+
+- **MOD-20 [HIGH — `book-pane.tsx:822`]** 문서 행 `isSource`가 `resolveBookStyleSourceId(book)` 대신 `book.styleSourceDocumentId === entry.id`를 직접 비교해, `styleSourceDocumentId` 미지정/목록 외 ID일 때 UI의 `소스` 버튼(`aria-pressed`)과 실제 동기화/드리프트/템플릿 저장 기준 문서(`documents[0]`)가 불일치했음. **수정**: `const isSource = styleSourceId === entry.id;` + 회귀 테스트 추가.
+- **MOD-21 [MEDIUM — `book-pane.tsx:205-221`]** `refreshSyncDrift` `useCallback` 의존성이 `[book, ctx]`여서 `pageCounts` 갱신·호스트 인라인 콜백 변경마다 불필요하게 전 문서를 재조회했음. **수정**: 의존성을 `[book, adapter]`로 좁히고 최소 필드(`{ adapter, activeDocumentId: null }`)만 전달.
+- **MOD-22 [MEDIUM — `book-pane.tsx:582-618`]** `requestOutput`이 `syncDriftSeqRef` 순번 가드 없이 `setSyncDrift(drift)`를 호출해, 느린 `refreshSyncDrift` 응답이 최신 `requestOutput` 결과를 덮어쓸 경합이 있었음. **수정**: `requestOutput` 시작 시 `syncDriftSeqRef` 증가 및 순번 가드 적용.
+- **MOD-23 [MEDIUM — `book-pane.tsx:620-646`]** `handleSyncAndProceedPendingOutput`가 `loadBookDocsMap`의 `missingIds`를 무시해 소스/대상 문서 로드 실패 시 미동기화 상태로 출력을 진행할 수 있었고, `failedIds` 오류 배너에 문서명 대신 raw ID가 노출되었음. **수정**: `styleSourceId` 누락 또는 `targetIds ∩ missingIds` 존재 시 throw로 출력 차단, 오류 문구에 `titleById.get(id) ?? id` 사용. 회귀 테스트 2건(`missingIds` 차단, `d3` 비드리프트 미저장) 추가.
+- **MOD-24 [LOW — `book-sync-options.ts`]** `DEFAULT_BOOK_SYNC_OPTIONS`·`BOOK_SYNC_CATEGORY_LABELS`가 `BOOK_SYNC_OPTION_ITEMS`와 3중 하드코딩되어 있었음. **수정**: `BOOK_SYNC_OPTION_ITEMS`에서 파생하도록 단일화.
+- **MOD-25 [NIT — `book-preflight.ts`]** `runBookPreflight` JSDoc 블록이 `resolveBookSpineWidthMm` 위에 어긋나 있던 위치 정리.
+
+#### D.11.2 `packages/dtp/dto` · `apps/dtp/api` 발견·수정 (MOD-26~MOD-29)
+
+- **MOD-26 [MEDIUM — `document-template.service.ts`]** `getContent`에서 `storage.read` 실패(`ENOENT` 등)와 `JSON.parse` 실패(`SyntaxError`)가 `HttpError(500, ..., ErrorCode.INTERNAL_ERROR)`로 매핑되지 않아 `app.ts` fallback 응답에서 `code: "INTERNAL_ERROR"`가 누락되었음. **수정**: 각각 `try/catch`로 감싸 `{ uid, storageUid, err }` 구조화 `logger.error` + `HttpError(500, ..., ErrorCode.INTERNAL_ERROR)` 반환.
+- **MOD-27 [LOW — `document-template.service.test.ts`]** 깨진 JSON(`{invalid-json`) 손상 테스트, `GET /document-templates/:uid/content` 및 `GET /document-templates?scope=all` 라우트 레벨 200 응답 봉투 supertest, `list scope='all'` 타회사 템플릿 격리 단언 추가.
+- **MOD-28 [LOW — `ENDPOINT.md`]** 44행 권한 설명에 `assertTitleAnyRole` 추가, `titleUid`를 받는 목록 엔드포인트 4곳(`document-templates`, `edition-compositions`, `assets`, `articles`)의 `Main errors`에 `404` 보완.
+- **MOD-29 [NIT — `document-template.response.ts`]** `DocumentTemplateContentResponse`에 JSDoc 추가.
+
+#### D.11.3 `apps/dtp/layout` 발견·수정 (MOD-30~MOD-37)
+
+- **MOD-30 [HIGH — `create-template-from-document-dialog.tsx`]** `handleConfirm`에 요청 순번/언마운트 가드가 없어 닫힘·선택 변경 후 이전 응답이 도착하면 닫힌 부모 위로 `SaveAsTemplateDialog`가 팝업되었음. **수정**: `confirmSeqRef` 가드 추가(`!open`, `titleUid`/`editionUid`/`documentUid` 변경, 언마운트 시 증가).
+- **MOD-31 [HIGH — `editions.$titleUid.tsx`]** `refreshData`에 `refreshSeqRef` 경합 가드가 없었고, `handleOpenSaveTemplate`이 최신 `source.title` 대신 목록 `doc.title`을 사용했으며, `SaveAsTemplateDialog` `onCreated`가 `templates` 상태를 갱신하지 않았음. **수정**: 3건 모두 수정.
+- **MOD-32 [HIGH — `editor.$documentUid.tsx`]** `createdActions`가 `navigate({ href: ... })`로 라우터 타입 검사를 우회하고 있었음. **수정**: `navigate({ to: '/template-editor/$templateUid', params: { templateUid: created.uid } })`로 통일.
+- **MOD-33 [HIGH — `document-picker-dialog.tsx`]** `!open || titleUid === ''`에서 `setTemplatesLoading(false)` 누락, `templates` 실패와 `documents` 실패가 단일 `error` 상태 공유, 열림 중 `preferredTemplateUid` 변경 시 입력값 초기화 버그가 있었음. **수정**: `templatesError` 분리, `setTemplatesLoading(false)` 추가, 초기화 `useEffect` 의존성에서 `preferredTemplateUid` 제거.
+- **MOD-34 [MEDIUM — `template-editor.$templateUid.tsx`]** `dirty` 시 `beforeunload` 가드, `handleBack`의 `saving` 가드, `handleSave` 언마운트 `mountedRef` 가드 누락 및 스코프 포매터 인라인 중복. **수정**: 가드 3건 추가 및 `formatTemplateScope` 재사용.
+- **MOD-35 [MEDIUM — `save-as-template-dialog.tsx`]** 열림 중 `titleOptions` 갱신 시 폼 초기화(`wasOpenRef` 도입), `defaultTitleUid`가 `titleOptions`에 없을 때 첫 옵션 폴백, `Select` `value={selectedTitleUid === '' ? null : selectedTitleUid}` 통일.
+- **MOD-36 [MEDIUM — `document-template-dialog.tsx`]** 열림 중 `template` 객체 참조 변경 시 폼 초기화 방지(`wasOpenRef` + `lastTemplateUidRef`), `submitting`/`deleting` 중 닫기·취소 버튼 `disabled` 적용.
+- **MOD-37 [MEDIUM — `api-book-adapter.ts` & LOW — `templates.tsx`]** `saveBook`이 `DELETE` 루프 실행 **전에** 비UUID 신규 엔트리의 `templateUid`를 preflight 검증하도록 수정(부분 뮤테이션 방지, non-null assertion 제거). `templates.tsx`의 중복 `handleAuthor`/`handleOpenTemplateEditor` 핸들러 통합.
+
+#### D.11.4 의도적 보류 항목 (변경 범위·기존 계약 유지)
+
+- `book-sync-dialog.tsx`의 `saveBook` → `loadBookDocsMap` 순서: WU-S02 명세가 명시한 순서 유지.
+- `book-pane.tsx`의 `handleRunPreflight`(라이브 선호)와 `refreshSyncDrift`(저장본 기준) 차이: WU-P04/P05 설계 의도 유지.
+- `resource.controller.ts`의 `.parse()` 사용: 이번 변경 범위 밖 기존 코드이므로 미수정.
+- `packages/layout-element/src/engine/book-sync.ts`의 `sourceId` 해석 4줄 중복 및 import 위치: 하드 제약 ①(승인 범위)에 따라 유지.
+
+#### D.11.5 수정 후 최종 게이트 결과 (전부 직접 실행)
+
+- `@publix/layout-editor`: `tsc --noEmit` GREEN · 지정 테스트 5 files **66/66** GREEN (`book-sync-options` 6, `book-io` 6, `book-preflight` 10, `book-dialogs` 9, `book-pane` 35)
+- `@publix/dtp-dto`: `tsc --noEmit` GREEN
+- `@publix/dtp-api`: `tsc --noEmit` GREEN · 지정 테스트 3 files **27/27** GREEN (`document-template.service` 13, `edition-guard` 13, `template-content` 1)
+- `@publix/dtp-layout`: `tsc --noEmit` GREEN · 전체 **35 files / 142 tests** GREEN
+- `@publix/cts-layout`: `tsc --noEmit` GREEN · 전체 **17 files / 109 tests** GREEN (공유 패키지 무회귀)
+
 

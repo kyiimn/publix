@@ -8,7 +8,11 @@ import {
   type BookData,
   type DocumentData,
 } from 'layout-element/react';
-import { formatBookSyncDriftItems } from '../book-sync-options';
+import {
+  formatBookSyncDriftItems,
+  resolveEffectiveBookSyncOptions,
+  summarizeBookSyncDrift,
+} from '../book-sync-options';
 import {
   calcSpineWidthMm,
   isSaddleStitchPageCountCompliant,
@@ -82,24 +86,6 @@ const SEVERITY_RANK: Record<PreflightIssue['severity'], number> = {
 };
 
 /**
- * 북 전체 문서에 기본 프리플라이트를 순차 실행하고 북 전용 규칙을 추가한다.
- *
- * 북 전용 규칙:
- * - `book-missing-document` (error): 문서를 불러올 수 없음
- * - `book-numbering-conflict` (warning): `start-at` 등으로 인해 동일 포맷 페이지 번호 중복
- * - `book-cross-ref-broken-external` (error): 북에 없는 문서 참조 또는 unresolved 상호참조
- * - `book-style-drift-warning` (info): 스타일 소스와의 동기화 불일치(활성 동기화 옵션 범위)
- * - `book-spine-width` (info): 권장 책등 폭(mm) — `@publix/dto` `calcSpineWidthMm` 재사용
- * - `book-saddle-stitch-count` (warning): 중철 제본인데 총 페이지 수가 4의 배수가 아님
- *
- * @param book - 북 매니페스트
- * @param loadDocument - 문서 로더 (문서 ID → DocumentData | null)
- * @param options - 기본 `runPreflight` 옵션
- * @param printSpec - 발행단위 인쇄·제본 사양 (생략 시 책등·중철 규칙 미실행)
- * @returns 문서별 리포트와 집계된 북 프리플라이트 리포트
- * @throws 없음 — 문서 로드 오류는 `null`로 간주한다
- */
-/**
  * 인쇄 사양과 총 페이지 수로부터 권장 책등 폭(mm)을 계산한다.
  * `@publix/dto`의 `calcSpineWidthMm`을 재사용하는 단일 래퍼.
  */
@@ -117,6 +103,24 @@ export const resolveBookSpineWidthMm = (
   });
 };
 
+/**
+ * 북 전체 문서에 기본 프리플라이트를 순차 실행하고 북 전용 규칙을 추가한다.
+ *
+ * 북 전용 규칙:
+ * - `book-missing-document` (error): 문서를 불러올 수 없음
+ * - `book-numbering-conflict` (warning): `start-at` 등으로 인해 동일 포맷 페이지 번호 중복
+ * - `book-cross-ref-broken-external` (error): 북에 없는 문서 참조 또는 unresolved 상호참조
+ * - `book-style-drift-warning` (info): 스타일 소스와의 동기화 불일치(활성 동기화 옵션 범위)
+ * - `book-spine-width` (info): 권장 책등 폭(mm) — `@publix/dto` `calcSpineWidthMm` 재사용
+ * - `book-saddle-stitch-count` (warning): 중철 제본인데 총 페이지 수가 4의 배수가 아님
+ *
+ * @param book - 북 매니페스트
+ * @param loadDocument - 문서 로더 (문서 ID → DocumentData | null)
+ * @param options - 기본 `runPreflight` 옵션
+ * @param printSpec - 발행단위 인쇄·제본 사양 (생략 시 책등·중철 규칙 미실행)
+ * @returns 문서별 리포트와 집계된 북 프리플라이트 리포트
+ * @throws 없음 — 문서 로드 오류는 `null`로 간주한다
+ */
 export const runBookPreflight = async (
   book: BookData,
   loadDocument: (documentId: string) => Promise<DocumentData | null>,
@@ -231,22 +235,24 @@ export const runBookPreflight = async (
     }
   }
 
-  const drift = detectBookSyncDrift(normalized, docsById, normalized.syncOptions);
-  for (const documentDrift of drift.documents) {
-    if (documentDrift.items.length === 0) continue;
-    const docTitle = titleById.get(documentDrift.documentId) ?? documentDrift.documentId;
+  const drift = detectBookSyncDrift(
+    normalized,
+    docsById,
+    resolveEffectiveBookSyncOptions(normalized.syncOptions),
+  );
+  for (const line of summarizeBookSyncDrift(drift, titleById).lines) {
     bookIssues.push(
       makeBookIssue({
-        id: `book-style-drift:${documentDrift.documentId}`,
+        id: `book-style-drift:${line.documentId}`,
         ruleId: 'book-style-drift-warning',
         severity: 'info',
         title: '동기화 불일치',
-        message: `문서 "${docTitle}"가 스타일 소스와 동기화되지 않았습니다: ${formatBookSyncDriftItems(documentDrift.items)}`,
+        message: `문서 "${line.documentTitle}"가 스타일 소스와 동기화되지 않았습니다: ${formatBookSyncDriftItems(line.items)}`,
         details: {
-          documentId: documentDrift.documentId,
-          added: documentDrift.counts.added,
-          updated: documentDrift.counts.updated,
-          categories: [...new Set(documentDrift.items.map((item) => item.category))].join(','),
+          documentId: line.documentId,
+          added: line.added,
+          updated: line.updated,
+          categories: line.categories.join(','),
         },
       }),
     );

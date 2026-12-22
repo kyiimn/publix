@@ -98,6 +98,18 @@ export const moveBookDocument = (
 };
 
 /**
+ * Resolve the effective style source document ID using the same rule as
+ * `synchronizeBook` and `detectBookSyncDrift`: return `styleSourceDocumentId`
+ * when it is a member of `book.documents`, otherwise fall back to the first
+ * document ID (or `null` when the book has no documents).
+ */
+export const resolveBookStyleSourceId = (book: BookData): string | null =>
+  book.styleSourceDocumentId !== undefined &&
+  book.documents.some((entry) => entry.id === book.styleSourceDocumentId)
+    ? book.styleSourceDocumentId
+    : (book.documents[0]?.id ?? null);
+
+/**
  * Set the style source document after validating membership.
  *
  * @param book - Source book manifest.

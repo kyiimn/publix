@@ -108,9 +108,16 @@ export const DocumentTemplateMetadataDialog = ({
   const [fieldErrors, setFieldErrors] = React.useState<MetadataFieldErrors>({});
   const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
+  const wasOpenRef = React.useRef(false);
+  const lastTemplateUidRef = React.useRef<string | undefined>(undefined);
 
   React.useEffect(() => {
-    if (!open) return;
+    const templateUid = template?.uid;
+    const justOpened = open && !wasOpenRef.current;
+    const templateChanged = open && templateUid !== lastTemplateUidRef.current;
+    wasOpenRef.current = open;
+    lastTemplateUidRef.current = templateUid;
+    if (!justOpened && !templateChanged) return;
     setForm({
       name: template?.name ?? '',
       description: template?.description ?? '',
@@ -272,7 +279,7 @@ export const DocumentTemplateMetadataDialog = ({
           </form>
         )}
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>취소</DialogClose>
+          <DialogClose render={<Button variant="outline" disabled={submitting} />}>취소</DialogClose>
           <Button
             type="submit"
             form="document-template-metadata-form"
@@ -367,7 +374,7 @@ export const DocumentTemplateDeleteDialog = ({
           </div>
         )}
         <AlertDialogFooter>
-          <AlertDialogCancel>취소</AlertDialogCancel>
+          <AlertDialogCancel disabled={deleting}>취소</AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
             disabled={deleting}

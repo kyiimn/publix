@@ -188,6 +188,16 @@ export const createApiBookAdapter = async (
       let structuralChanged = false;
       let styleSourceDeleted = false;
 
+      const newTemplateUids = new Map<string, string>();
+      for (const doc of next.documents) {
+        if (prevIds.has(doc.id) || UUID_PATTERN.test(doc.sourceRef)) continue;
+        const templateUid = options.resolveNewDocumentTemplateUid?.(doc);
+        if (templateUid === undefined) {
+          throw new Error('새 문서 추가에는 문서 템플릿 선택이 필요합니다.');
+        }
+        newTemplateUids.set(doc.id, templateUid);
+      }
+
       try {
         for (const doc of prev.documents) {
           if (nextIds.has(doc.id)) continue;
@@ -203,22 +213,17 @@ export const createApiBookAdapter = async (
         }
         for (const doc of next.documents) {
           if (prevIds.has(doc.id)) continue;
+          const templateUid = newTemplateUids.get(doc.id);
           const payload = UUID_PATTERN.test(doc.sourceRef)
             ? {
                 documentUid: doc.sourceRef,
                 ...(doc.numbering !== undefined && { numberingOverride: doc.numbering }),
               }
-            : (() => {
-                const templateUid = options.resolveNewDocumentTemplateUid?.(doc);
-                if (templateUid === undefined) {
-                  throw new Error('새 문서 추가에는 문서 템플릿 선택이 필요합니다.');
-                }
-                return {
-                  title: doc.title,
-                  documentTemplateUid: templateUid,
-                  ...(doc.numbering !== undefined && { numberingOverride: doc.numbering }),
-                };
-              })();
+            : {
+                title: doc.title,
+                documentTemplateUid: templateUid,
+                ...(doc.numbering !== undefined && { numberingOverride: doc.numbering }),
+              };
           const created = await fetchApi<BookDocumentItemResponse>(
             `/books/${encodedBookUid}/documents`,
             {

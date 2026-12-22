@@ -18,6 +18,7 @@ import {
 import { isPlainEqual } from '@publix/core';
 import { useBookContext } from '../../contexts';
 import { loadBookDocsMap, saveBookChangedDocs } from '../../lib/book-io';
+import { resolveBookStyleSourceId } from '../../lib/book-ops';
 import {
   BOOK_SYNC_OPTION_ITEMS,
   resolveEffectiveBookSyncOptions,
@@ -34,14 +35,7 @@ export const BookSyncDialog: React.FC<BookSyncDialogProps> = ({ open, onOpenChan
   const ctx = useBookContext();
   const book = ctx?.book ?? null;
   const adapter = ctx?.adapter ?? null;
-  // 스타일 소스 해석 — synchronizeBook과 동일 규칙(목록에 없는 id는 첫 문서로 폴백).
-  const sourceId =
-    book === null
-      ? null
-      : book.styleSourceDocumentId !== undefined &&
-          book.documents.some((doc) => doc.id === book.styleSourceDocumentId)
-        ? book.styleSourceDocumentId
-        : (book.documents[0]?.id ?? null);
+  const sourceId = book === null ? null : resolveBookStyleSourceId(book);
   const targets = React.useMemo<readonly BookDocumentEntry[]>(
     () => (book?.documents ?? []).filter((doc) => doc.id !== sourceId),
     [book, sourceId],

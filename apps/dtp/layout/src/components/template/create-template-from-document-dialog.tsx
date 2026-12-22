@@ -79,8 +79,10 @@ export const CreateTemplateFromDocumentDialog = ({
   const [error, setError] = React.useState<string | null>(null);
   const [saveOpen, setSaveOpen] = React.useState(false);
   const [pendingTemplate, setPendingTemplate] = React.useState<PendingTemplate | null>(null);
+  const confirmSeqRef = React.useRef(0);
 
   React.useEffect(() => {
+    confirmSeqRef.current += 1;
     if (!open) return;
     setTitleUid('');
     setEditionUid('');
@@ -94,6 +96,12 @@ export const CreateTemplateFromDocumentDialog = ({
     setSaveOpen(false);
     setPendingTemplate(null);
   }, [open]);
+
+  React.useEffect(() => {
+    return () => {
+      confirmSeqRef.current += 1;
+    };
+  }, []);
 
   React.useEffect(() => {
     if (!open || titleUid === '') return;
@@ -147,10 +155,12 @@ export const CreateTemplateFromDocumentDialog = ({
 
   const handleConfirm = React.useCallback(async (): Promise<void> => {
     if (documentUid === '') return;
+    const seq = ++confirmSeqRef.current;
     setError(null);
     setPreparing(true);
     try {
       const source = await loadSourceDocumentTemplateData(documentUid);
+      if (seq !== confirmSeqRef.current) return;
       if (source === null) {
         setError('문서 내용을 불러올 수 없습니다.');
         return;
@@ -158,9 +168,13 @@ export const CreateTemplateFromDocumentDialog = ({
       setPendingTemplate({ data: source.data, title: source.title });
       setSaveOpen(true);
     } catch (err) {
-      setError(getErrorMessage(err, '문서 내용을 불러올 수 없습니다.'));
+      if (seq === confirmSeqRef.current) {
+        setError(getErrorMessage(err, '문서 내용을 불러올 수 없습니다.'));
+      }
     } finally {
-      setPreparing(false);
+      if (seq === confirmSeqRef.current) {
+        setPreparing(false);
+      }
     }
   }, [documentUid]);
 
@@ -201,11 +215,13 @@ export const CreateTemplateFromDocumentDialog = ({
                 value={titleUid === '' ? null : titleUid}
                 onValueChange={(value) => {
                   if (value === null || value === titleUid) return;
+                  confirmSeqRef.current += 1;
                   setTitleUid(value);
                   setEditionUid('');
                   setDocumentUid('');
                   setEditions([]);
                   setDocuments([]);
+                  setPreparing(false);
                 }}
               >
                 <SelectTrigger id="template-from-doc-title" className="w-full">
@@ -226,9 +242,11 @@ export const CreateTemplateFromDocumentDialog = ({
                 value={editionUid === '' ? null : editionUid}
                 onValueChange={(value) => {
                   if (value === null || value === editionUid) return;
+                  confirmSeqRef.current += 1;
                   setEditionUid(value);
                   setDocumentUid('');
                   setDocuments([]);
+                  setPreparing(false);
                 }}
               >
                 <SelectTrigger
@@ -255,7 +273,9 @@ export const CreateTemplateFromDocumentDialog = ({
                 value={documentUid === '' ? null : documentUid}
                 onValueChange={(value) => {
                   if (value === null) return;
+                  confirmSeqRef.current += 1;
                   setDocumentUid(value);
+                  setPreparing(false);
                 }}
               >
                 <SelectTrigger

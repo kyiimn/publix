@@ -24,29 +24,14 @@ export const BOOK_SYNC_OPTION_ITEMS: readonly BookSyncOptionItem[] = [
   { key: 'endnoteOptions', label: '미주 옵션', defaultValue: false },
 ] as const;
 
-export const DEFAULT_BOOK_SYNC_OPTIONS: BookSyncOptions = {
-  paragraphStyles: true,
-  characterStyles: true,
-  colors: true,
-  masters: true,
-  tocStyles: true,
-  crossReferenceFormats: true,
-  lists: true,
-  footnoteOptions: false,
-  endnoteOptions: false,
-};
+export const DEFAULT_BOOK_SYNC_OPTIONS: BookSyncOptions = Object.fromEntries(
+  BOOK_SYNC_OPTION_ITEMS.map((item) => [item.key, item.defaultValue]),
+) as BookSyncOptions;
 
-export const BOOK_SYNC_CATEGORY_LABELS: Readonly<Record<BookSyncCategory, string>> = {
-  paragraphStyles: '문단 스타일',
-  characterStyles: '문자 스타일',
-  colors: '색상',
-  masters: '마스터 페이지',
-  tocStyles: '목차 스타일',
-  crossReferenceFormats: '상호참조 형식',
-  lists: '목록',
-  footnoteOptions: '각주 옵션',
-  endnoteOptions: '미주 옵션',
-};
+export const BOOK_SYNC_CATEGORY_LABELS: Readonly<Record<BookSyncCategory, string>> =
+  Object.fromEntries(
+    BOOK_SYNC_OPTION_ITEMS.map((item) => [item.key, item.label]),
+  ) as Record<BookSyncCategory, string>;
 
 const BOOK_SYNC_CATEGORY_ORDER = BOOK_SYNC_OPTION_ITEMS.map(
   (item) => item.key,

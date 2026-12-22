@@ -132,10 +132,41 @@ export class DocumentTemplateService {
   ): Promise<DocumentTemplateContentResponse> => {
     const row = await this.loadOwned(companyUid, uid);
     await this.assertReadAccess(user, row.titleUid);
-    const buffer = await storage.read(row.storageUid);
-    const parsed: unknown = JSON.parse(buffer.toString("utf-8"));
+    let buffer: Buffer;
+    try {
+      buffer = await storage.read(row.storageUid);
+    } catch (err) {
+      logger.error("Failed to read document template content file", {
+        uid,
+        storageUid: row.storageUid,
+        err,
+      });
+      throw new HttpError(
+        500,
+        "Document template content is corrupt",
+        ErrorCode.INTERNAL_ERROR,
+      );
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(buffer.toString("utf-8"));
+    } catch (err) {
+      logger.error("Document template content is invalid JSON", {
+        uid,
+        storageUid: row.storageUid,
+        err,
+      });
+      throw new HttpError(
+        500,
+        "Document template content is corrupt",
+        ErrorCode.INTERNAL_ERROR,
+      );
+    }
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-      logger.error("Document template content is not a JSON object", { uid });
+      logger.error("Document template content is not a JSON object", {
+        uid,
+        storageUid: row.storageUid,
+      });
       throw new HttpError(500, "Document template content is corrupt", ErrorCode.INTERNAL_ERROR);
     }
     return { data: parsed as Record<string, unknown> };

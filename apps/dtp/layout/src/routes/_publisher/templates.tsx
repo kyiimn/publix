@@ -100,7 +100,7 @@ const TemplateCatalogPage = (): React.ReactElement => {
     };
   }, []);
 
-  const handleAuthor = React.useCallback(
+  const handleOpenTemplateEditor = React.useCallback(
     (template: DocumentTemplateResponse): void => {
       void navigate({
         to: '/template-editor/$templateUid',
@@ -122,24 +122,14 @@ const TemplateCatalogPage = (): React.ReactElement => {
     () =>
       createColumns(
         { titleLabel: (uid) => titleNames.get(uid) },
-        { onAuthor: handleAuthor, onEdit: handleEdit, onDelete: handleDelete },
+        { onAuthor: handleOpenTemplateEditor, onEdit: handleEdit, onDelete: handleDelete },
       ),
-    [titleNames, handleAuthor, handleEdit, handleDelete],
+    [titleNames, handleOpenTemplateEditor, handleEdit, handleDelete],
   );
 
   const titleOptions = React.useMemo(
     () => Array.from(titleNames.entries()).map(([uid, name]) => ({ uid, name })),
     [titleNames],
-  );
-
-  const handleOpenTemplateEditor = React.useCallback(
-    (template: DocumentTemplateResponse): void => {
-      void navigate({
-        to: '/template-editor/$templateUid',
-        params: { templateUid: template.uid },
-      });
-    },
-    [navigate],
   );
 
   const pageCount = Math.ceil(data.total / limit);

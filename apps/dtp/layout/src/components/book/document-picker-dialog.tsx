@@ -75,6 +75,7 @@ export const useDocumentPicker = (params: UseDocumentPickerParams): DocumentPick
   const [loading, setLoading] = React.useState(false);
   const [templatesLoading, setTemplatesLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [templatesError, setTemplatesError] = React.useState<string | null>(null);
   const [rowSelection, setRowSelection] = React.useState<Record<string, boolean>>({});
   const [newTitle, setNewTitle] = React.useState('');
   const [selectedTemplateUid, setSelectedTemplateUid] = React.useState('');
@@ -101,6 +102,7 @@ export const useDocumentPicker = (params: UseDocumentPickerParams): DocumentPick
       setCreatedTemplates([]);
       setSpecOpen(false);
       setError(null);
+      setTemplatesError(null);
       setOpen(true);
     });
   }, []);
@@ -112,8 +114,9 @@ export const useDocumentPicker = (params: UseDocumentPickerParams): DocumentPick
     setNewTitle('');
     setSelectedTemplateUid('');
     setCreatedTemplates([]);
+    setTemplatesError(null);
     setSpecOpen(false);
-  }, [titleUid, preferredTemplateUid, editionUid]);
+  }, [titleUid, editionUid]);
 
   React.useEffect(() => {
     if (!open || editionUid === '') return;
@@ -140,10 +143,13 @@ export const useDocumentPicker = (params: UseDocumentPickerParams): DocumentPick
   React.useEffect(() => {
     if (!open || titleUid === '') {
       setTemplates([]);
+      setTemplatesLoading(false);
+      setTemplatesError(null);
       return;
     }
     let cancelled = false;
     setTemplatesLoading(true);
+    setTemplatesError(null);
     void (async () => {
       try {
         const result = await fetchApi<DocumentTemplateListResponse>(
@@ -161,7 +167,7 @@ export const useDocumentPicker = (params: UseDocumentPickerParams): DocumentPick
           setSelectedTemplateUid(preferred);
         }
       } catch {
-        if (!cancelled) setError('문서 템플릿 목록을 불러올 수 없습니다.');
+        if (!cancelled) setTemplatesError('문서 템플릿 목록을 불러올 수 없습니다.');
       } finally {
         if (!cancelled) setTemplatesLoading(false);
       }
@@ -280,12 +286,12 @@ export const useDocumentPicker = (params: UseDocumentPickerParams): DocumentPick
             새 문서를 만들려면 발행 단위와 출판물 정보가 필요합니다.
           </div>
         )}
-        {error && (
+        {(mode === 'new' ? templatesError : error) !== null && (
           <div
             role="alert"
             className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
           >
-            {error}
+            {mode === 'new' ? templatesError : error}
           </div>
         )}
         {mode === 'existing' ? (

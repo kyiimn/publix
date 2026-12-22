@@ -19,6 +19,7 @@ export type DocumentTemplateListResponse = {
   limit?: number;
 };
 
+/** Response type for `GET /document-templates/:uid/content`. */
 export type DocumentTemplateContentResponse = {
   data: Record<string, unknown>;
 };

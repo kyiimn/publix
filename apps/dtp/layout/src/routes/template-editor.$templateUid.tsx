@@ -28,7 +28,7 @@ import {
   buildTemplateEditorDefaultTab,
   buildTemplateEditorPanels,
 } from '@/components/panels';
-import { stripEditorMetadata } from '@/components/template';
+import { formatTemplateScope, stripEditorMetadata } from '@/components/template';
 import { releaseAssetImageCache } from '@/lib/asset-image-loader';
 import { loadTemplateForEditor, type TemplateEditorSource } from '@/lib/book';
 import { formatDate } from '@/lib/format-date';
@@ -47,6 +47,7 @@ const TemplateEditorPage = (): React.ReactElement => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const editorRef = React.useRef<LayoutEditorHandle | null>(null);
+  const mountedRef = React.useRef(true);
   const [source, setSource] = React.useState<TemplateEditorSource | null>(null);
   const [titleName, setTitleName] = React.useState('');
   const [loading, setLoading] = React.useState(true);
@@ -99,11 +100,24 @@ const TemplateEditorPage = (): React.ReactElement => {
   }, [templateUid]);
 
   React.useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       setLayoutResourceTitleUid(null);
       releaseAssetImageCache();
     };
   }, []);
+
+  React.useEffect(() => {
+    if (!dirty) return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent): void => {
+      event.preventDefault();
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, [dirty]);
 
   const handleSave = React.useCallback(async (): Promise<void> => {
     if (saving) return;
@@ -127,15 +141,16 @@ const TemplateEditorPage = (): React.ReactElement => {
           body: JSON.stringify({ data: payload }),
         },
       );
+      if (!mountedRef.current) return;
       if (updated !== undefined) {
         setSource((prev) => (prev !== null ? { ...prev, template: updated } : prev));
       }
       setDirty(false);
       setStatusMessage('저장되었습니다');
     } catch (err) {
-      setError(formatSaveError(err));
+      if (mountedRef.current) setError(formatSaveError(err));
     } finally {
-      setSaving(false);
+      if (mountedRef.current) setSaving(false);
     }
   }, [saving, dirty, templateUid]);
 
@@ -144,12 +159,13 @@ const TemplateEditorPage = (): React.ReactElement => {
   }, [navigate]);
 
   const handleBack = React.useCallback((): void => {
+    if (saving) return;
     if (dirty) {
       setBackConfirmOpen(true);
       return;
     }
     leaveEditor();
-  }, [dirty, leaveEditor]);
+  }, [saving, dirty, leaveEditor]);
 
   const navItems: NavGroup['items'] = [
     { label: '뒤로', icon: ArrowLeft, onClick: handleBack },
@@ -160,9 +176,9 @@ const TemplateEditorPage = (): React.ReactElement => {
   const scopeLabel =
     source === null
       ? ''
-      : source.template.titleUid === null
-        ? '업체 공용'
-        : `출판물: ${titleName !== '' ? titleName : source.template.titleUid}`;
+      : formatTemplateScope(source.template.titleUid, {
+          titleLabel: () => (titleName !== '' ? titleName : undefined),
+        });
 
   return (
     <UnitProvider companyUid={user?.companyUid ?? ''}>

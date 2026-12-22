@@ -424,7 +424,8 @@ const EditorPage = (): React.ReactElement => {
                       variant="outline"
                       onClick={() =>
                         void navigate({
-                          href: `/template-editor/${encodeURIComponent(created.uid)}`,
+                          to: '/template-editor/$templateUid',
+                          params: { templateUid: created.uid },
                         })
                       }
                     >

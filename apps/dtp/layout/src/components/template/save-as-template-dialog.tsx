@@ -115,7 +115,10 @@ export const SaveAsTemplateDialog = ({
   const firstTitleOptionUid = titleOptions?.[0]?.uid ?? '';
   const initialSelectedTitleUid =
     titleOptions !== undefined
-      ? (defaultTitleUid ?? firstTitleOptionUid)
+      ? defaultTitleUid !== undefined &&
+        titleOptions.some((option) => option.uid === defaultTitleUid)
+        ? defaultTitleUid
+        : firstTitleOptionUid
       : (defaultTitleUid ?? titleUid);
   const [selectedTitleUid, setSelectedTitleUid] = React.useState<string>(
     initialSelectedTitleUid,
@@ -130,9 +133,12 @@ export const SaveAsTemplateDialog = ({
   const [submitting, setSubmitting] = React.useState(false);
   const [createdTemplate, setCreatedTemplate] =
     React.useState<DocumentTemplateResponse | null>(null);
+  const wasOpenRef = React.useRef(false);
 
   React.useEffect(() => {
-    if (!open) return;
+    const justOpened = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!justOpened) return;
     setForm({ name: initialName, description: '', scope: resolvedDefaultScope });
     setSelectedTitleUid(initialSelectedTitleUid);
     setError(null);
@@ -278,7 +284,7 @@ export const SaveAsTemplateDialog = ({
             <div className="grid gap-2">
               <Label htmlFor="templateTitleUid">출판물</Label>
               <Select
-                value={selectedTitleUid}
+                value={selectedTitleUid === '' ? null : selectedTitleUid}
                 onValueChange={(value) => {
                   if (typeof value === 'string') setSelectedTitleUid(value);
                 }}

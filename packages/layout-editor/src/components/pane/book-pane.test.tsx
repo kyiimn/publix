@@ -840,10 +840,131 @@ describe('BookPane', () => {
     fireEvent.click(screen.getByRole('button', { name: '동기화 후 출력' }));
     await waitFor(() => {
       expect(document.querySelector('[role="alert"]')?.textContent).toContain(
-        '동기화 저장에 실패한 문서가 있습니다: d2',
+        '동기화 저장에 실패한 문서가 있습니다: D2',
       );
     });
     expect(adapter.exportBookPdf).not.toHaveBeenCalled();
+  });
+
+  it('blocks export when a drifted target document fails to load during sync-and-proceed', async () => {
+    let failD2Reload = false;
+    const adapter = makeAdapter(
+      makeBook(),
+      vi.fn(async (id: string) => {
+        if (failD2Reload && id === 'd2') return null;
+        return makeStyledDoc(id, id === 'd1' ? 4 : 3);
+      }),
+    );
+    adapter.exportBookPdf = vi.fn(async () => undefined);
+    render(
+      <BookProvider adapter={adapter}>
+        <BookPane sidebarOpen />
+      </BookProvider>,
+    );
+    await waitFor(() => {
+      expect(document.querySelector('[data-book-sync-drift]')).not.toBeNull();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'PDF 내보내기' }));
+    await screen.findByRole('dialog');
+    failD2Reload = true;
+    fireEvent.click(screen.getByRole('button', { name: '동기화 후 출력' }));
+    await waitFor(() => {
+      expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+        '동기화 대상 문서를 불러올 수 없습니다: D2',
+      );
+    });
+    expect(adapter.exportBookPdf).not.toHaveBeenCalled();
+  });
+
+  it('marks the fallback first document as style source when styleSourceDocumentId is invalid', async () => {
+    const book: BookData = {
+      id: 'b1',
+      name: 'Book',
+      documents: [
+        { id: 'd2', title: 'D2', sourceRef: 'd2' },
+        { id: 'd1', title: 'D1', sourceRef: 'd1' },
+      ],
+      styleSourceDocumentId: 'removed-doc',
+    };
+    render(
+      <BookProvider adapter={makeAdapter(book)}>
+        <BookPane sidebarOpen />
+      </BookProvider>,
+    );
+    expect(
+      screen.getByRole('button', { name: '스타일 소스 D2' }).getAttribute('aria-pressed'),
+    ).toBe('true');
+    expect(
+      screen.getByRole('button', { name: '스타일 소스 D1' }).getAttribute('aria-pressed'),
+    ).toBe('false');
+  });
+
+  it('does not save an in-sync third document during sync-and-proceed', async () => {
+    const book: BookData = {
+      id: 'b1',
+      name: 'Book',
+      documents: [
+        { id: 'd1', title: 'D1', sourceRef: 'd1' },
+        { id: 'd2', title: 'D2', sourceRef: 'd2' },
+        { id: 'd3', title: 'D3', sourceRef: 'd3' },
+      ],
+      styleSourceDocumentId: 'd1',
+    };
+    const adapter = makeAdapter(
+      book,
+      vi.fn(async (id: string) => makeStyledDoc(id, id === 'd2' ? 3 : 4)),
+    );
+    adapter.exportBookPdf = vi.fn(async () => undefined);
+    render(
+      <BookProvider adapter={adapter}>
+        <BookPane sidebarOpen />
+      </BookProvider>,
+    );
+    await waitFor(() => {
+      expect(document.querySelector('[data-book-sync-drift]')).not.toBeNull();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'PDF 내보내기' }));
+    await screen.findByRole('dialog');
+    fireEvent.click(screen.getByRole('button', { name: '동기화 후 출력' }));
+    await waitFor(() => {
+      expect(adapter.exportBookPdf).toHaveBeenCalledTimes(1);
+    });
+    expect(adapter.saveDocument).toHaveBeenCalledWith('d2', expect.anything());
+    expect(adapter.saveDocument).not.toHaveBeenCalledWith('d1', expect.anything());
+    expect(adapter.saveDocument).not.toHaveBeenCalledWith('d3', expect.anything());
+  });
+
+  it('persists a drifted active document before exporting on sync-and-proceed', async () => {
+    const callOrder: string[] = [];
+    const adapter = makeAdapter(
+      makeBook(),
+      vi.fn(async (id: string) => makeStyledDoc(id, id === 'd1' ? 4 : 3)),
+    );
+    adapter.activeDocumentId = 'd2';
+    adapter.saveDocument = vi.fn(async (id: string) => {
+      callOrder.push(`save:${id}`);
+    });
+    adapter.exportBookPdf = vi.fn(async () => {
+      callOrder.push('export');
+    });
+    const applyActiveDocument = vi.fn((doc: DocumentData) => {
+      callOrder.push(`apply:${doc.id}`);
+    });
+    render(
+      <BookProvider adapter={adapter} applyActiveDocument={applyActiveDocument}>
+        <BookPane sidebarOpen />
+      </BookProvider>,
+    );
+    await waitFor(() => {
+      expect(document.querySelector('[data-book-sync-drift]')).not.toBeNull();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'PDF 내보내기' }));
+    await screen.findByRole('dialog');
+    fireEvent.click(screen.getByRole('button', { name: '동기화 후 출력' }));
+    await waitFor(() => {
+      expect(adapter.exportBookPdf).toHaveBeenCalledTimes(1);
+    });
+    expect(callOrder).toEqual(['save:d2', 'apply:d2', 'export']);
   });
 
   it('renders the save-as-template button only when the host provides a callback', async () => {

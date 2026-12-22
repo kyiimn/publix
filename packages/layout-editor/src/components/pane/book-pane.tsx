@@ -27,6 +27,7 @@ import {
   addBookDocument,
   moveBookDocument,
   removeBookDocument,
+  resolveBookStyleSourceId,
   setBookStyleSource,
 } from '../../lib/book-ops';
 import { loadBookDocsMap, saveBookChangedDocs } from '../../lib/book-io';
@@ -206,12 +207,16 @@ export const BookPane: React.FC<BookPaneProps> = () => {
 
   const refreshSyncDrift = React.useCallback(async (): Promise<void> => {
     const seq = ++syncDriftSeqRef.current;
-    if (book === null || ctx === null) {
+    if (book === null || adapter === null) {
       setSyncDrift(null);
       return;
     }
     try {
-      const { docsById } = await loadBookDocsMap(book, ctx, { preferActiveLive: false });
+      const { docsById } = await loadBookDocsMap(
+        book,
+        { adapter, activeDocumentId: null },
+        { preferActiveLive: false },
+      );
       if (seq !== syncDriftSeqRef.current) return;
       setSyncDrift(
         detectBookSyncDrift(book, docsById, resolveEffectiveBookSyncOptions(book.syncOptions)),
@@ -220,7 +225,7 @@ export const BookPane: React.FC<BookPaneProps> = () => {
       if (seq !== syncDriftSeqRef.current) return;
       setSyncDrift(null);
     }
-  }, [book, ctx]);
+  }, [book, adapter]);
 
   React.useEffect(() => {
     void refreshSyncDrift();
@@ -318,12 +323,7 @@ export const BookPane: React.FC<BookPaneProps> = () => {
   const driftLineByDocumentId = new Map(
     (syncSummary?.lines ?? []).map((line) => [line.documentId, line]),
   );
-  // 스타일 소스 해석 — synchronizeBook과 동일 규칙(목록에 없는 id는 첫 문서로 폴백).
-  const styleSourceId =
-    book.styleSourceDocumentId !== undefined &&
-    book.documents.some((entry) => entry.id === book.styleSourceDocumentId)
-      ? book.styleSourceDocumentId
-      : (book.documents[0]?.id ?? null);
+  const styleSourceId = resolveBookStyleSourceId(book);
   const selectedUidsInBookOrder = book.documents
     .filter((entry) => selectedDocumentIds.has(entry.id))
     .map((entry) => entry.id);
@@ -446,6 +446,7 @@ export const BookPane: React.FC<BookPaneProps> = () => {
         result.changedDocumentIds,
         result.documents,
         ctx,
+        { persistActiveDocument: true },
       );
       ctx.notifyChanged();
       ctx.notifyNumberingChanged();
@@ -582,6 +583,7 @@ export const BookPane: React.FC<BookPaneProps> = () => {
     documentUids?: string[],
   ): Promise<void> => {
     if (busy) return;
+    const seq = ++syncDriftSeqRef.current;
     setBusy(true);
     setErrorMessage(null);
     try {
@@ -596,7 +598,7 @@ export const BookPane: React.FC<BookPaneProps> = () => {
         documentUids === undefined
           ? allLines
           : allLines.filter((line) => documentUids.includes(line.documentId));
-      setSyncDrift(drift);
+      if (seq === syncDriftSeqRef.current) setSyncDrift(drift);
       if (lines.length === 0) {
         await performOutput(kind, documentUids);
         return;
@@ -631,8 +633,18 @@ export const BookPane: React.FC<BookPaneProps> = () => {
     if (pendingOutput === null) return;
     const pending = pendingOutput;
     void runAction(async () => {
-      const { docsById } = await loadBookDocsMap(book, ctx, { preferActiveLive: false });
+      const { docsById, missingIds } = await loadBookDocsMap(book, ctx, {
+        preferActiveLive: false,
+      });
+      if (styleSourceId === null || !docsById.has(styleSourceId)) {
+        throw new Error('스타일 소스 문서를 불러올 수 없어 동기화할 수 없습니다.');
+      }
       const targetIds = pending.lines.map((line) => line.documentId);
+      const missingTargets = targetIds.filter((id) => missingIds.includes(id));
+      if (missingTargets.length > 0) {
+        const labels = missingTargets.map((id) => titleById.get(id) ?? id).join(', ');
+        throw new Error(`동기화 대상 문서를 불러올 수 없습니다: ${labels}`);
+      }
       const result = synchronizeBook(
         book,
         docsById,
@@ -643,10 +655,12 @@ export const BookPane: React.FC<BookPaneProps> = () => {
         result.changedDocumentIds,
         result.documents,
         ctx,
+        { persistActiveDocument: true },
       );
       if (failedIds.length > 0) {
+        const labels = failedIds.map((id) => titleById.get(id) ?? id).join(', ');
         throw new Error(
-          `동기화 저장에 실패한 문서가 있습니다: ${failedIds.join(', ')}`,
+          `동기화 저장에 실패한 문서가 있습니다: ${labels}`,
         );
       }
       ctx.notifyChanged();
@@ -814,11 +828,11 @@ export const BookPane: React.FC<BookPaneProps> = () => {
               ? (firstLabel === lastLabel ? String(firstLabel) : `${String(firstLabel)}–${String(lastLabel)}`)
               : cached !== undefined
                 ? (cached.startPageLabel === cached.endPageLabel
-                    ? cached.startPageLabel
-                    : `${cached.startPageLabel}–${cached.endPageLabel}`)
+                  ? cached.startPageLabel
+                  : `${cached.startPageLabel}–${cached.endPageLabel}`)
                 : '—';
           const chapterNumber = result?.chapterNumber ?? null;
-          const isSource = book.styleSourceDocumentId === entry.id;
+          const isSource = styleSourceId === entry.id;
           return (
             <li
               key={entry.id}
@@ -826,9 +840,8 @@ export const BookPane: React.FC<BookPaneProps> = () => {
               data-book-drop-target={dragOverDocumentId === entry.id ? 'true' : undefined}
               onDragOver={(event) => handleDragOver(event, entry.id)}
               onDrop={(event) => void handleDrop(event, index)}
-              className={`flex flex-col gap-1 rounded border px-2 py-1 ${
-                dragOverDocumentId === entry.id ? 'border-primary bg-primary/5' : 'border-border/60'
-              }${draggedDocumentId === entry.id ? ' opacity-50' : ''}`}
+              className={`flex flex-col gap-1 rounded border px-2 py-1 ${dragOverDocumentId === entry.id ? 'border-primary bg-primary/5' : 'border-border/60'
+                }${draggedDocumentId === entry.id ? ' opacity-50' : ''}`}
             >
               <div className="flex items-center gap-1">
                 <span
@@ -872,8 +885,8 @@ export const BookPane: React.FC<BookPaneProps> = () => {
                     title={
                       driftLineByDocumentId.get(entry.id) !== undefined
                         ? formatBookSyncDriftItems(
-                            driftLineByDocumentId.get(entry.id)?.items ?? [],
-                          )
+                          driftLineByDocumentId.get(entry.id)?.items ?? [],
+                        )
                         : '스타일 소스와 동기화되지 않았습니다'
                     }
                   >

@@ -353,11 +353,19 @@ describe("DocumentTemplateService", () => {
       status: 500,
       code: ErrorCode.INTERNAL_ERROR,
     });
+
+    await writeFile(storage.getPath(row!.storageUid), "{invalid-json");
+    await expect(service.getContent(companyUid, admin, template.uid)).rejects.toMatchObject({
+      status: 500,
+      code: ErrorCode.INTERNAL_ERROR,
+    });
   });
 
   it("list scope=all returns shared plus assigned title templates with admin and search support", async () => {
     const companyUid = await createCompany("tpl-list-all");
+    const otherCompanyUid = await createCompany("tpl-list-all-other");
     const admin = await createMember(companyUid, "OPERATOR", "Admin");
+    const otherAdmin = await createMember(otherCompanyUid, "OPERATOR", "Other Admin");
     const member = await createMember(companyUid, "MEMBER", "Member");
     const titleA = await prisma.title.create({
       data: { companyUid, name: `List All A ${randomUUID()}` },
@@ -383,18 +391,24 @@ describe("DocumentTemplateService", () => {
       titleUid: titleB.uid,
       data: {},
     });
+    const otherCompanyTemplate = await service.create(otherCompanyUid, otherAdmin, {
+      name: `Other ${token}`,
+      data: {},
+    });
 
     const memberList = await service.list(companyUid, member, { scope: "all" });
     const memberUids = memberList.items.map((item) => item.uid);
     expect(memberUids).toContain(shared.uid);
     expect(memberUids).toContain(titleATemplate.uid);
     expect(memberUids).not.toContain(titleBTemplate.uid);
+    expect(memberUids).not.toContain(otherCompanyTemplate.uid);
 
     const adminList = await service.list(companyUid, admin, { scope: "all" });
     const adminUids = adminList.items.map((item) => item.uid);
     expect(adminUids).toContain(shared.uid);
     expect(adminUids).toContain(titleATemplate.uid);
     expect(adminUids).toContain(titleBTemplate.uid);
+    expect(adminUids).not.toContain(otherCompanyTemplate.uid);
 
     const searched = await service.list(companyUid, admin, {
       scope: "all",
@@ -403,26 +417,41 @@ describe("DocumentTemplateService", () => {
     expect(searched.items.map((item) => item.uid)).toEqual([titleATemplate.uid]);
   });
 
-  it("returns 422 VALIDATION_ERROR for scope=all combined with titleUid at the route", async () => {
+  it("serves GET /document-templates/:uid/content and scope=all list envelopes at the route", async () => {
     const companyUid = await createCompany("tpl-list-route");
     const loginId = `tpl-route-${randomUUID()}`;
     const password = "password-1234";
-    await prisma.user.create({
-      data: {
-        companyUid,
-        loginId,
-        password: await bcrypt.hash(password, 4),
-        name: "Route Admin",
-        companyRole: "OPERATOR",
-      },
+    const admin = await createMember(companyUid, "OPERATOR", "Route Admin");
+    await prisma.user.update({
+      where: { uid: admin.uid },
+      data: { loginId, password: await bcrypt.hash(password, 4) },
+    });
+    const created = await service.create(companyUid, admin, {
+      name: `RouteTpl ${randomUUID()}`,
+      data: { pages: [1], ok: true },
     });
     const agent = request.agent(createApp());
     const login = await agent.post("/auth/login").send({ loginId, password });
     expect(login.status).toBe(200);
-    const response = await agent.get(
+
+    const contentRes = await agent.get(`/document-templates/${created.uid}/content`);
+    expect(contentRes.status).toBe(200);
+    expect(contentRes.body).toEqual({
+      ok: true,
+      data: { data: { pages: [1], ok: true } },
+    });
+
+    const listRes = await agent.get("/document-templates?scope=all");
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.ok).toBe(true);
+    expect(listRes.body.data.items.map((item: { uid: string }) => item.uid)).toContain(
+      created.uid,
+    );
+
+    const invalidRes = await agent.get(
       `/document-templates?scope=all&titleUid=${randomUUID()}`,
     );
-    expect(response.status).toBe(422);
-    expect(response.body.code).toBe(ErrorCode.VALIDATION_ERROR);
+    expect(invalidRes.status).toBe(422);
+    expect(invalidRes.body.code).toBe(ErrorCode.VALIDATION_ERROR);
   });
 });

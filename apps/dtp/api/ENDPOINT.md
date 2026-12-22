@@ -39,7 +39,7 @@ Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-a
 - `POST /auth/login` and `POST /auth/refresh` set `access_token` and `refresh_token` cookies.
 - All `/admin/*` and content routes use `authenticate` + `requireCompanyScope`; `/admin/*` additionally requires `requireDtpAdmin` (`companyRole` ADMIN/OPERATOR).
 - `/system/*` is outside company scope and uses no JWT — it is protected only by the `ADMIN_ALLOWED_IPS` IP whitelist.
-- Content permission checks go through `assertEditionAction` / `assertTitleRole` (`ErrorCode.ROLE_DENIED` 403, `EDITION_NOT_EDITABLE` 409, `EDITION_IMMUTABLE` 409).
+- Content permission checks go through `assertEditionAction` / `assertTitleRole` / `assertTitleAnyRole` (`ErrorCode.ROLE_DENIED` 403, `EDITION_NOT_EDITABLE` 409, `EDITION_IMMUTABLE` 409).
 
 ---
 
@@ -149,7 +149,7 @@ Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-a
 | Method / Path | Permission / state | Success | Main errors |
 |---|---|---|---|
 | `POST /document-templates` | `PLANNER` (title or company) | `201 DocumentTemplateResponse` | `403`, `404`, `422` |
-| `GET /document-templates?titleUid=` | member (`titleUid` → title role 1개 이상) | `200` list | `403` |
+| `GET /document-templates?titleUid=` | member (`titleUid` → title role 1개 이상) | `200` list | `403`, `404` |
 | `GET /document-templates?scope=all[&page&limit&search]` | 인증 + 회사 스코프. 공용 + 사용자 역할 보유 타이틀(admin 전사) | `200 DocumentTemplateListResponse` | `422 VALIDATION_ERROR`(스키마 위반·`scope='all'`+`titleUid` 동시) |
 | `GET /document-templates/:uid` | member (title-scoped → title role 1개 이상) | `200 DocumentTemplateResponse` | `404`, `403` |
 | `GET /document-templates/:uid/content` | 공용=회사 멤버, 타이틀 전용=타이틀 역할 1개 이상. `isUse` 무관 | `200 { data: Record<string, unknown> }` | `404 NOT_FOUND`, `403 ROLE_DENIED`, `500 INTERNAL_ERROR` |
@@ -162,7 +162,7 @@ Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-a
 | Method / Path | Permission / state | Success | Main errors |
 |---|---|---|---|
 | `POST /edition-compositions` | `PLANNER` (title or company) | `201 EditionCompositionResponse` | `403`, `404`, `422` |
-| `GET /edition-compositions?titleUid=` | member (`titleUid` → title role 1개 이상) | `200` list | `403` |
+| `GET /edition-compositions?titleUid=` | member (`titleUid` → title role 1개 이상) | `200` list | `403`, `404` |
 | `GET /edition-compositions/:uid` | member (title-scoped → title role 1개 이상) | `200 EditionCompositionResponse` | `404`, `403` |
 | `PATCH /edition-compositions/:uid` | `PLANNER` | `200 EditionCompositionResponse` | `404`, `403`, `422` |
 | `DELETE /edition-compositions/:uid` | `PLANNER` | `204` | `404`, `403` |
@@ -173,7 +173,7 @@ Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-a
 | Method / Path | Permission | Success | Main errors |
 |---|---|---|---|
 | `POST /assets` (multipart: `file`, `name`, `titleUid?`, `tags`) | title `EDITOR` / ADMIN(company) | `201 AssetResponse` | `422 STORAGE_QUOTA_EXCEEDED`, `400`, `403` |
-| `GET /assets?titleUid=&scope=` | title role 1개 이상 / member | `200` (`scope=TITLE`: title assets + company assets; `scope=COMPANY` or unscoped: company assets only) | `403`, `422` |
+| `GET /assets?titleUid=&scope=` | title role 1개 이상 / member | `200` (`scope=TITLE`: title assets + company assets; `scope=COMPANY` or unscoped: company assets only) | `403`, `404`, `422` |
 | `GET /assets/:uid` · `GET /assets/:uid/versions` | title role 1개 이상 | `200` (versions include `bytes` bigint) | `404`, `403` |
 | `POST /assets/:uid/versions` (multipart: `file`) | title `EDITOR` / ADMIN | `201 AssetVersionResponse` (`bytes` bigint) | `404`, `422 STORAGE_QUOTA_EXCEEDED` |
 | `GET /assets/:uid/versions/:no/proxy` | title role 1개 이상 | `200` PNG stream | `404` |
@@ -185,7 +185,7 @@ Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-a
 
 | Method / Path | Permission | Success | Main errors |
 |---|---|---|---|
-| `GET /articles?titleUid=&page=&limit=` | title role 1개 이상 | `200` | `403` |
+| `GET /articles?titleUid=&page=&limit=` | title role 1개 이상 | `200` | `403`, `404` |
 | `POST /articles` | title `EDITOR` | `201 ArticleResponse` | `403` |
 | `GET /articles/:uid` | title role 1개 이상 | `200 ArticleResponse` | `404` |
 | `PATCH /articles/:uid` | title `EDITOR` (increments version) | `200 ArticleResponse` | `404` |

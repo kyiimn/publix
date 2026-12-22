@@ -339,18 +339,7 @@ export const listAssignedTitleUids = async (
 export const listViewableTitleUids = async (
   companyUid: string,
   user: AuthUserEntity,
-): Promise<string[]> => {
-  if (isAdmin(user)) {
-    const titles = await prisma.title.findMany({ where: { companyUid }, select: { uid: true } });
-    return titles.map((title) => title.uid);
-  }
-  const rolesMap = await resolveAssignedTitleRolesMap(companyUid, user);
-  const viewable: string[] = [];
-  for (const [titleUid, roles] of rolesMap) {
-    if (roles.size > 0) viewable.push(titleUid);
-  }
-  return viewable;
-};
+): Promise<string[]> => listAssignedTitleUids(companyUid, user);
 
 export const assertTitleRole = async (
   user: AuthUserEntity,

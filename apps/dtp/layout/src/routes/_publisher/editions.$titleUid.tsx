@@ -51,9 +51,11 @@ const EditionListPage = (): React.ReactElement => {
   const [templateInitialName, setTemplateInitialName] = React.useState('');
   const [templateLoading, setTemplateLoading] = React.useState(false);
   const templateSeqRef = React.useRef(0);
+  const refreshSeqRef = React.useRef(0);
 
   React.useEffect(() => {
     templateSeqRef.current += 1;
+    refreshSeqRef.current += 1;
     setTemplateOpen(false);
     setTemplateData(null);
     setTemplateInitialName('');
@@ -61,11 +63,13 @@ const EditionListPage = (): React.ReactElement => {
   }, [titleUid]);
 
   const refreshData = React.useCallback(async (): Promise<void> => {
+    const seq = ++refreshSeqRef.current;
     try {
       setError(null);
       const data = await fetchApi<EditionListResponse>(
         `/editions?titleUid=${encodeURIComponent(titleUid)}&page=1&limit=100`,
       );
+      if (seq !== refreshSeqRef.current) return;
       const items = data?.items ?? [];
       setEditions(items);
       let truncated = (data?.total ?? 0) > items.length;
@@ -79,10 +83,11 @@ const EditionListPage = (): React.ReactElement => {
           return [edition.uid, docItems] as const;
         }),
       );
+      if (seq !== refreshSeqRef.current) return;
       setDocumentsByEdition(Object.fromEntries(docsEntries));
       setTruncatedNotice(truncated ? '항목이 많아 처음 100건만 표시하고 있습니다.' : null);
     } catch (err) {
-      setError(getErrorMessage(err));
+      if (seq === refreshSeqRef.current) setError(getErrorMessage(err));
     }
   }, [titleUid]);
 
@@ -223,7 +228,7 @@ const EditionListPage = (): React.ReactElement => {
           return;
         }
         setTemplateData(source.data);
-        setTemplateInitialName(doc.title);
+        setTemplateInitialName(source.title);
         setTemplateOpen(true);
       } catch (err) {
         if (seq === templateSeqRef.current) {
@@ -433,7 +438,11 @@ const EditionListPage = (): React.ReactElement => {
         titleUid={titleUid}
         defaultScope="title"
         initialName={templateInitialName}
-        onCreated={() => undefined}
+        onCreated={(created) =>
+          setTemplates((prev) =>
+            prev.some((item) => item.uid === created.uid) ? prev : [...prev, created],
+          )
+        }
         createdActions={(created) => (
           <Button
             size="sm"
