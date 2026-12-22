@@ -21,6 +21,7 @@ import {
   Input,
   Label,
   Separator,
+  UnitInput,
 } from '@publix/ui';
 
 const DEFAULT_DEPT_FORM: DeptFormData = { name: '', sort: '0' };
@@ -199,12 +200,14 @@ export function DeptDialog({
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="sort">정렬 순서</Label>
-                <Input
+                <UnitInput
                   id="sort"
-                  inputMode="numeric"
-                  value={form.sort}
-                  onChange={(event) => setForm((prev) => ({ ...prev, sort: event.target.value }))}
+                  min={0}
+                  step={1}
                   placeholder="0"
+                  value={form.sort === '' ? null : Number(form.sort)}
+                  onChange={(event) => setForm((prev) => ({ ...prev, sort: event.target.value }))}
+                  showStepButtons2
                 />
                 <p className="text-xs text-muted-foreground">0 이상의 정수를 입력하세요</p>
                 {fieldErrors.sort && (

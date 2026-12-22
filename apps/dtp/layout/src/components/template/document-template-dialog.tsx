@@ -30,6 +30,7 @@ import {
   SelectTrigger,
   SelectValue,
   Textarea,
+  UnitInput,
 } from '@publix/ui';
 import { resolveSubmitError } from '@/lib/resolve-submit-error';
 import { formatTemplateScope } from './columns';
@@ -69,6 +70,7 @@ export type DocumentTemplateMetadataDialogProps = {
   onOpenChange: (open: boolean) => void;
   template: DocumentTemplateResponse | undefined;
   onSaved: (updated: DocumentTemplateResponse) => void;
+  onDeleted?: () => void;
   titleLabel?: (uid: string) => string | undefined;
 };
 
@@ -97,6 +99,7 @@ export const DocumentTemplateMetadataDialog = ({
   onOpenChange,
   template,
   onSaved,
+  onDeleted,
   titleLabel,
 }: DocumentTemplateMetadataDialogProps): React.ReactElement => {
   const [form, setForm] = React.useState<MetadataForm>({
@@ -108,6 +111,7 @@ export const DocumentTemplateMetadataDialog = ({
   const [fieldErrors, setFieldErrors] = React.useState<MetadataFieldErrors>({});
   const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
+  const [deleteOpen, setDeleteOpen] = React.useState(false);
   const wasOpenRef = React.useRef(false);
   const lastTemplateUidRef = React.useRef<string | undefined>(undefined);
 
@@ -127,6 +131,7 @@ export const DocumentTemplateMetadataDialog = ({
     setFieldErrors({});
     setError(null);
     setSubmitting(false);
+    setDeleteOpen(false);
   }, [open, template]);
 
   const handleSubmit = React.useCallback(
@@ -183,6 +188,7 @@ export const DocumentTemplateMetadataDialog = ({
       : '';
 
   return (
+    <>
     <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
       <DialogContent className="sm:max-w-lg" showCloseButton={false}>
         <DialogHeader>
@@ -242,10 +248,11 @@ export const DocumentTemplateMetadataDialog = ({
             <div className="grid grid-cols-2 gap-4">
               <div className="grid gap-2">
                 <Label htmlFor="template-metadata-sort">정렬</Label>
-                <Input
+                <UnitInput
                   id="template-metadata-sort"
-                  type="number"
-                  value={form.sort}
+                  step={1}
+                  showStepButtons2
+                  value={form.sort === '' ? null : Number(form.sort)}
                   onChange={(event) => {
                     const value = event.target.value;
                     setForm((prev) => ({ ...prev, sort: value }));
@@ -279,6 +286,17 @@ export const DocumentTemplateMetadataDialog = ({
           </form>
         )}
         <DialogFooter>
+          {template !== undefined && (
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => setDeleteOpen(true)}
+              disabled={submitting}
+              className="mr-auto"
+            >
+              삭제
+            </Button>
+          )}
           <DialogClose render={<Button variant="outline" disabled={submitting} />}>취소</DialogClose>
           <Button
             type="submit"
@@ -290,6 +308,16 @@ export const DocumentTemplateMetadataDialog = ({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    <DocumentTemplateDeleteDialog
+      open={deleteOpen}
+      onOpenChange={setDeleteOpen}
+      template={template}
+      onDeleted={() => {
+        onOpenChange(false);
+        onDeleted?.();
+      }}
+    />
+    </>
   );
 };
 

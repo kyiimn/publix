@@ -60,8 +60,6 @@ const EditorPage = (): React.ReactElement => {
   const [saving, setSaving] = React.useState(false);
   const [bookAdapter, setBookAdapter] = React.useState<BookHostAdapter | null>(null);
   const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState<string | null>(null);
-  const [versionConflict, setVersionConflict] = React.useState(false);
   const [edition, setEdition] = React.useState<EditionResponse | null>(null);
   const [documentTitle, setDocumentTitle] = React.useState<string>('');
   const [titleName, setTitleName] = React.useState<string>('');
@@ -78,6 +76,7 @@ const EditorPage = (): React.ReactElement => {
     status: 'idle',
     lockExpiresAt: null,
   });
+  const previousLockStatusRef = React.useRef<DocumentLockState['status']>('idle');
 
   const registerNewDocument = React.useCallback(
     (entry: { id: string; title: string; templateUid: string }): void => {
@@ -102,14 +101,17 @@ const EditorPage = (): React.ReactElement => {
       try {
         const source = await loadSourceDocumentTemplateData(sourceDocumentId);
         if (source === null) {
-          setError('문서 내용을 불러올 수 없습니다.');
+          toast.add({ type: 'error', description: '문서 내용을 불러올 수 없습니다.' });
           return;
         }
         setTemplateData(source.data);
         setTemplateInitialName(source.title);
         setTemplateOpen(true);
       } catch (err) {
-        setError(getErrorMessage(err, '문서 내용을 불러올 수 없습니다.'));
+        toast.add({
+          type: 'error',
+          description: getErrorMessage(err, '문서 내용을 불러올 수 없습니다.'),
+        });
       }
     },
     [],
@@ -130,6 +132,34 @@ const EditorPage = (): React.ReactElement => {
       releaseAssetImageCache();
     };
   }, []);
+
+  React.useEffect(() => {
+    const previousStatus = previousLockStatusRef.current;
+    previousLockStatusRef.current = lockState.status;
+    if (previousStatus === lockState.status) return;
+    if (lockState.status === 'locked-by-other') {
+      toast.add({
+        type: 'warning',
+        description: '다른 사용자가 편집 중인 문서입니다. 읽기 전용으로 표시됩니다.',
+      });
+    } else if (lockState.status === 'immutable') {
+      toast.add({
+        type: 'info',
+        description: '발행 완료 또는 보관된 발행 단위의 문서입니다. 읽기 전용으로 표시됩니다.',
+      });
+    } else if (lockState.status === 'error') {
+      toast.add({
+        type: 'error',
+        description: '편집 잠금 상태를 유지할 수 없습니다. 저장 전 네트워크 상태를 확인하세요.',
+        actionProps: {
+          children: '잠금 다시 시도',
+          onClick: () => {
+            void lockControllerRef.current?.acquire();
+          },
+        },
+      });
+    }
+  }, [lockState.status]);
 
   React.useEffect(() => {
     const controller = createDocumentLockController(documentUid, createDocumentLockApi(), {
@@ -170,7 +200,7 @@ const EditorPage = (): React.ReactElement => {
         ]);
         if (cancelled()) return false;
         if (meta === undefined || content === undefined) {
-          setError('문서를 찾을 수 없습니다.');
+          toast.add({ type: 'error', description: '문서를 찾을 수 없습니다.' });
           return false;
         }
         const edition = await fetchApi<EditionResponse>(
@@ -178,7 +208,7 @@ const EditorPage = (): React.ReactElement => {
         );
         if (cancelled()) return false;
         if (edition === undefined) {
-          setError('발행 단위 정보를 찾을 수 없습니다.');
+          toast.add({ type: 'error', description: '발행 단위 정보를 찾을 수 없습니다.' });
           return false;
         }
         setLayoutResourceTitleUid(edition.titleUid);
@@ -227,12 +257,17 @@ const EditorPage = (): React.ReactElement => {
           }
         } catch (bookErr) {
           if (!(bookErr instanceof ApiError && bookErr.status === 404) && !cancelled()) {
-            setError(getErrorMessage(bookErr));
+            toast.add({
+              type: 'error',
+              description: getErrorMessage(bookErr, '북 정보를 불러올 수 없습니다.'),
+            });
           }
         }
         return true;
       } catch (err) {
-        if (!cancelled()) setError(getErrorMessage(err));
+        if (!cancelled()) {
+          toast.add({ type: 'error', description: getErrorMessage(err) });
+        }
         return false;
       } finally {
         if (!cancelled()) setLoading(false);
@@ -246,8 +281,6 @@ const EditorPage = (): React.ReactElement => {
     setLoading(true);
     setDocumentData(null);
     setVersion(0);
-    setError(null);
-    setVersionConflict(false);
     setBookAdapter(null);
     setEdition(null);
     setDocumentTitle('');
@@ -260,13 +293,17 @@ const EditorPage = (): React.ReactElement => {
     };
   }, [loadDocument]);
 
+  const handleReload = React.useCallback(async (): Promise<void> => {
+    setLoading(true);
+    await loadDocument(() => !mountedRef.current);
+  }, [loadDocument]);
+
   const handleSave = async (): Promise<void> => {
     if (saving) return;
     const data = editorRef.current?.getPageData();
     if (data === undefined) return;
     const baseVersion = documentVersionsRef.current.get(documentUid) ?? version;
     setSaving(true);
-    setVersionConflict(false);
     try {
       const response = await fetchApi<{ version: number }>(
         `/documents/${encodeURIComponent(documentUid)}/content`,
@@ -282,24 +319,22 @@ const EditorPage = (): React.ReactElement => {
       toast.add({ type: 'success', description: '저장되었습니다.' });
     } catch (err) {
       if (err instanceof ApiError && err.status === 409 && err.code === 'VERSION_CONFLICT') {
-        setVersionConflict(true);
-        setError(
-          '문서가 이미 갱신되었습니다. 현재 편집 내용이 덮어쓰이지 않도록 자동 새로고침을 보류했습니다.',
-        );
+        toast.add({
+          type: 'error',
+          description:
+            '문서가 이미 갱신되었습니다. 현재 편집 내용이 덮어쓰이지 않도록 자동 새로고침을 보류했습니다.',
+          actionProps: {
+            children: '다시 불러오기',
+            onClick: () => {
+              void handleReload();
+            },
+          },
+        });
       } else {
         toast.add({ type: 'error', description: getErrorMessage(err, '저장에 실패했습니다.') });
       }
     } finally {
       if (mountedRef.current) setSaving(false);
-    }
-  };
-
-  const handleReload = async (): Promise<void> => {
-    setLoading(true);
-    const ok = await loadDocument(() => !mountedRef.current);
-    if (ok && mountedRef.current) {
-      setError(null);
-      setVersionConflict(false);
     }
   };
 
@@ -354,38 +389,6 @@ const EditorPage = (): React.ReactElement => {
                     템플릿으로 저장
                   </Button>
                 </div>
-                {lockState.status === 'locked-by-other' && (
-                  <div role="alert" className="shrink-0 border-b bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
-                    다른 사용자가 편집 중인 문서입니다. 읽기 전용으로 표시됩니다.
-                  </div>
-                )}
-                {lockState.status === 'immutable' && (
-                  <div role="alert" className="shrink-0 border-b bg-muted px-3 py-1.5 text-xs text-muted-foreground">
-                    발행 완료 또는 보관된 발행 단위의 문서입니다. 읽기 전용으로 표시됩니다.
-                  </div>
-                )}
-                {lockState.status === 'error' && (
-                  <div role="alert" className="flex shrink-0 items-center gap-2 border-b bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
-                    <span className="flex-1">편집 잠금 상태를 유지할 수 없습니다. 저장 전 네트워크 상태를 확인하세요.</span>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void lockControllerRef.current?.acquire()}
-                    >
-                      잠금 다시 시도
-                    </Button>
-                  </div>
-                )}
-                {error !== null && (
-                  <div role="alert" className="flex shrink-0 items-center justify-between gap-2 border-b bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
-                    <span>{error}</span>
-                    {versionConflict && (
-                      <Button size="sm" variant="outline" onClick={() => void handleReload()}>
-                        다시 불러오기
-                      </Button>
-                    )}
-                  </div>
-                )}
                 <div className="min-h-0 flex-1">
                   {loading && (
                     <div className="flex h-full items-center justify-center text-sm text-muted-foreground">문서를 불러오는 중…</div>

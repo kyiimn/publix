@@ -48,7 +48,7 @@ describe('TemplateCreateActions', () => {
       />,
     );
 
-    await user.click(screen.getByRole('button', { name: '새 템플릿 — 용지 규격' }));
+    await user.click(screen.getByRole('button', { name: '새 템플릿' }));
     expect(await screen.findByText('문서 규격 설정')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: '확인' }));
     expect(await screen.findByText('용지 규격으로 템플릿 만들기')).toBeTruthy();
@@ -89,7 +89,7 @@ describe('TemplateCreateActions', () => {
       />,
     );
 
-    await user.click(screen.getByRole('button', { name: '새 템플릿 — 용지 규격' }));
+    await user.click(screen.getByRole('button', { name: '새 템플릿' }));
     await screen.findByText('문서 규격 설정');
     await user.click(screen.getByRole('button', { name: '확인' }));
     await screen.findByText('용지 규격으로 템플릿 만들기');

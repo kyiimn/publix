@@ -12,7 +12,7 @@ describe('role-assignment helpers', () => {
     expect(formatDtpRole('REVIEWER')).toBe('검토자');
     expect(formatDtpRole('APPROVER')).toBe('승인자');
     expect(formatDtpRole('OUTPUT')).toBe('출력자');
-    expect(formatDtpRole('PLANNER')).toBe('기획자(PLANNER)');
+    expect(formatDtpRole('PLANNER')).toBe('기획자');
     expect(formatPermissionEffect('ALLOW')).toBe('허용');
     expect(formatPermissionEffect('DENY')).toBe('거부');
   });

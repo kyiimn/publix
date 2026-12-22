@@ -30,6 +30,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DatePicker,
   Input,
   Label,
   Select,
@@ -37,9 +38,11 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  UnitInput,
 } from '@publix/ui';
 import { formatBookSyncDriftItems } from '@publix/layout-editor';
 import type { EditionBookSyncDriftSummary } from '@/lib/book';
+import { isoDateToPickerValue, pickerValueToIsoDate } from '@/lib/date-picker';
 import { formatBindingType, formatEditionStatus } from './columns';
 import { formatPublicationType } from '@/components/title';
 
@@ -435,8 +438,8 @@ export function EditionDialog({
             <DialogTitle>{isEdit ? '발행 단위 수정' : '발행 단위 추가'}</DialogTitle>
             <DialogDescription>
               {isEdit
-                ? '초안(DRAFT) 상태의 발행 단위 정보를 수정합니다.'
-                : '출판물 아래에 새 발행 단위(Edition)를 생성합니다.'}
+                ? '초안 상태의 발행 단위 정보를 수정합니다.'
+                : '출판물 아래에 새 발행 단위를 생성합니다.'}
             </DialogDescription>
           </DialogHeader>
           {error && (
@@ -488,21 +491,23 @@ export function EditionDialog({
                 </div>
                 <div className="grid gap-2">
                   <Label htmlFor="edition-dueDate">마감일</Label>
-                  <Input
+                  <DatePicker
                     id="edition-dueDate"
-                    type="date"
-                    value={form.dueDate}
-                    onChange={(event) =>
-                      setForm((prev) => ({ ...prev, dueDate: event.target.value }))
+                    value={isoDateToPickerValue(form.dueDate)}
+                    onChange={(value) =>
+                      setForm((prev) => ({ ...prev, dueDate: pickerValueToIsoDate(value) }))
                     }
+                    placeholder="마감일을 선택하세요"
                   />
                 </div>
                 <div className="grid gap-2">
                   <Label htmlFor="edition-printRun">인쇄 부수</Label>
-                  <Input
+                  <UnitInput
                     id="edition-printRun"
-                    inputMode="numeric"
-                    value={form.printRun}
+                    min={0}
+                    step={1}
+                    showStepButtons2
+                    value={form.printRun === '' ? null : Number(form.printRun)}
                     onChange={(event) =>
                       setForm((prev) => ({ ...prev, printRun: event.target.value }))
                     }
@@ -568,10 +573,12 @@ export function EditionDialog({
                     <Label htmlFor="edition-printingNo">
                       쇄수 <span className="text-destructive">*</span>
                     </Label>
-                    <Input
+                    <UnitInput
                       id="edition-printingNo"
-                      inputMode="numeric"
-                      value={form.printingNo}
+                      min={1}
+                      step={1}
+                      showStepButtons2
+                      value={form.printingNo === '' ? null : Number(form.printingNo)}
                       onChange={(event) =>
                         setForm((prev) => ({ ...prev, printingNo: event.target.value }))
                       }
@@ -580,10 +587,12 @@ export function EditionDialog({
                   </div>
                   <div className="grid gap-2">
                     <Label htmlFor="edition-editionNo">판수</Label>
-                    <Input
+                    <UnitInput
                       id="edition-editionNo"
-                      inputMode="numeric"
-                      value={form.editionNo}
+                      min={1}
+                      step={1}
+                      showStepButtons2
+                      value={form.editionNo === '' ? null : Number(form.editionNo)}
                       onChange={(event) =>
                         setForm((prev) => ({ ...prev, editionNo: event.target.value }))
                       }
@@ -608,10 +617,12 @@ export function EditionDialog({
                     <Label htmlFor="edition-issueNo">
                       호수 <span className="text-destructive">*</span>
                     </Label>
-                    <Input
+                    <UnitInput
                       id="edition-issueNo"
-                      inputMode="numeric"
-                      value={form.issueNo}
+                      min={1}
+                      step={1}
+                      showStepButtons2
+                      value={form.issueNo === '' ? null : Number(form.issueNo)}
                       onChange={(event) =>
                         setForm((prev) => ({ ...prev, issueNo: event.target.value }))
                       }
@@ -620,10 +631,12 @@ export function EditionDialog({
                   </div>
                   <div className="grid gap-2">
                     <Label htmlFor="edition-volumeNo">권수</Label>
-                    <Input
+                    <UnitInput
                       id="edition-volumeNo"
-                      inputMode="numeric"
-                      value={form.volumeNo}
+                      min={1}
+                      step={1}
+                      showStepButtons2
+                      value={form.volumeNo === '' ? null : Number(form.volumeNo)}
                       onChange={(event) =>
                         setForm((prev) => ({ ...prev, volumeNo: event.target.value }))
                       }
@@ -632,13 +645,13 @@ export function EditionDialog({
                   </div>
                   <div className="grid gap-2">
                     <Label htmlFor="edition-coverDate">표지 날짜</Label>
-                    <Input
+                    <DatePicker
                       id="edition-coverDate"
-                      type="date"
-                      value={form.coverDate}
-                      onChange={(event) =>
-                        setForm((prev) => ({ ...prev, coverDate: event.target.value }))
+                      value={isoDateToPickerValue(form.coverDate)}
+                      onChange={(value) =>
+                        setForm((prev) => ({ ...prev, coverDate: pickerValueToIsoDate(value) }))
                       }
+                      placeholder="표지 날짜를 선택하세요"
                     />
                   </div>
                 </div>
@@ -646,11 +659,14 @@ export function EditionDialog({
 
               <div className="grid grid-cols-4 gap-4">
                 <div className="grid gap-2">
-                  <Label htmlFor="edition-trimWidth">재단 폭(mm)</Label>
-                  <Input
+                  <Label htmlFor="edition-trimWidth">재단 폭</Label>
+                  <UnitInput
                     id="edition-trimWidth"
-                    inputMode="decimal"
-                    value={form.trimWidthMm}
+                    min={0}
+                    step={0.1}
+                    unit="mm"
+                    showStepButtons2
+                    value={form.trimWidthMm === '' ? null : Number(form.trimWidthMm)}
                     onChange={(event) =>
                       setForm((prev) => ({ ...prev, trimWidthMm: event.target.value }))
                     }
@@ -658,11 +674,14 @@ export function EditionDialog({
                   {err('trimWidthMm')}
                 </div>
                 <div className="grid gap-2">
-                  <Label htmlFor="edition-trimHeight">재단 높이(mm)</Label>
-                  <Input
+                  <Label htmlFor="edition-trimHeight">재단 높이</Label>
+                  <UnitInput
                     id="edition-trimHeight"
-                    inputMode="decimal"
-                    value={form.trimHeightMm}
+                    min={0}
+                    step={0.1}
+                    unit="mm"
+                    showStepButtons2
+                    value={form.trimHeightMm === '' ? null : Number(form.trimHeightMm)}
                     onChange={(event) =>
                       setForm((prev) => ({ ...prev, trimHeightMm: event.target.value }))
                     }
@@ -670,11 +689,14 @@ export function EditionDialog({
                   {err('trimHeightMm')}
                 </div>
                 <div className="grid gap-2">
-                  <Label htmlFor="edition-paper">내지 두께(mm)</Label>
-                  <Input
+                  <Label htmlFor="edition-paper">내지 두께</Label>
+                  <UnitInput
                     id="edition-paper"
-                    inputMode="decimal"
-                    value={form.paperThicknessMm}
+                    min={0}
+                    step={0.1}
+                    unit="mm"
+                    showStepButtons2
+                    value={form.paperThicknessMm === '' ? null : Number(form.paperThicknessMm)}
                     onChange={(event) =>
                       setForm((prev) => ({ ...prev, paperThicknessMm: event.target.value }))
                     }
@@ -682,11 +704,14 @@ export function EditionDialog({
                   {err('paperThicknessMm')}
                 </div>
                 <div className="grid gap-2">
-                  <Label htmlFor="edition-board">표지 두께(mm)</Label>
-                  <Input
+                  <Label htmlFor="edition-board">표지 두께</Label>
+                  <UnitInput
                     id="edition-board"
-                    inputMode="decimal"
-                    value={form.boardThicknessMm}
+                    min={0}
+                    step={0.1}
+                    unit="mm"
+                    showStepButtons2
+                    value={form.boardThicknessMm === '' ? null : Number(form.boardThicknessMm)}
                     onChange={(event) =>
                       setForm((prev) => ({ ...prev, boardThicknessMm: event.target.value }))
                     }
@@ -1022,7 +1047,7 @@ export function ForkDialog({
         await onSubmit(edition, built.payload);
         onOpenChange(false);
       } catch (err) {
-        const message = err instanceof Error ? err.message : '복제(Fork)에 실패했습니다.';
+        const message = err instanceof Error ? err.message : '복제에 실패했습니다.';
         setError(message);
       } finally {
         setSubmitting(false);
@@ -1038,10 +1063,10 @@ export function ForkDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>발행 단위 복제(Fork)</DialogTitle>
+          <DialogTitle>발행 단위 복제</DialogTitle>
           <DialogDescription>
             {edition
-              ? `"${edition.name}" 발행 단위를 복제해 새 초안(DRAFT)을 만듭니다.`
+              ? `"${edition.name}" 발행 단위를 복제해 새 초안을 만듭니다.`
               : ''}
           </DialogDescription>
         </DialogHeader>
@@ -1064,12 +1089,12 @@ export function ForkDialog({
               >
                 <SelectTrigger id="fork-reason" className="w-full">
                   <SelectValue placeholder="사유">
-                    {form.forkReason === 'REPRINT' ? '재쇄 (REPRINT)' : '개정 (REVISION)'}
+                    {form.forkReason === 'REPRINT' ? '재쇄' : '개정'}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="REPRINT">재쇄 (REPRINT)</SelectItem>
-                  <SelectItem value="REVISION">개정 (REVISION)</SelectItem>
+                  <SelectItem value="REPRINT">재쇄</SelectItem>
+                  <SelectItem value="REVISION">개정</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -1089,10 +1114,12 @@ export function ForkDialog({
             <div className="grid grid-cols-3 gap-4">
               <div className="grid gap-2">
                 <Label htmlFor="fork-editionNo">판수</Label>
-                <Input
+                <UnitInput
                   id="fork-editionNo"
-                  inputMode="numeric"
-                  value={form.editionNo}
+                  min={1}
+                  step={1}
+                  showStepButtons2
+                  value={form.editionNo === '' ? null : Number(form.editionNo)}
                   onChange={(event) =>
                     setForm((prev) => ({ ...prev, editionNo: event.target.value }))
                   }
@@ -1101,10 +1128,12 @@ export function ForkDialog({
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="fork-printingNo">쇄수</Label>
-                <Input
+                <UnitInput
                   id="fork-printingNo"
-                  inputMode="numeric"
-                  value={form.printingNo}
+                  min={1}
+                  step={1}
+                  showStepButtons2
+                  value={form.printingNo === '' ? null : Number(form.printingNo)}
                   onChange={(event) =>
                     setForm((prev) => ({ ...prev, printingNo: event.target.value }))
                   }
@@ -1125,10 +1154,12 @@ export function ForkDialog({
             <div className="grid grid-cols-3 gap-4">
               <div className="grid gap-2">
                 <Label htmlFor="fork-volumeNo">권수</Label>
-                <Input
+                <UnitInput
                   id="fork-volumeNo"
-                  inputMode="numeric"
-                  value={form.volumeNo}
+                  min={1}
+                  step={1}
+                  showStepButtons2
+                  value={form.volumeNo === '' ? null : Number(form.volumeNo)}
                   onChange={(event) =>
                     setForm((prev) => ({ ...prev, volumeNo: event.target.value }))
                   }
@@ -1137,23 +1168,25 @@ export function ForkDialog({
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="fork-issueNo">호수</Label>
-                <Input
+                <UnitInput
                   id="fork-issueNo"
-                  inputMode="numeric"
-                  value={form.issueNo}
+                  min={1}
+                  step={1}
+                  showStepButtons2
+                  value={form.issueNo === '' ? null : Number(form.issueNo)}
                   onChange={(event) => setForm((prev) => ({ ...prev, issueNo: event.target.value }))}
                 />
                 {err('issueNo')}
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="fork-coverDate">표지 날짜</Label>
-                <Input
+                <DatePicker
                   id="fork-coverDate"
-                  type="date"
-                  value={form.coverDate}
-                  onChange={(event) =>
-                    setForm((prev) => ({ ...prev, coverDate: event.target.value }))
+                  value={isoDateToPickerValue(form.coverDate)}
+                  onChange={(value) =>
+                    setForm((prev) => ({ ...prev, coverDate: pickerValueToIsoDate(value) }))
                   }
+                  placeholder="표지 날짜를 선택하세요"
                 />
               </div>
             </div>

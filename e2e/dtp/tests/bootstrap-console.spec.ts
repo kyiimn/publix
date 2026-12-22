@@ -38,7 +38,7 @@ test.describe.serial('WU-E01 부트스트랩 콘솔 UI — 업체 생성 → 기
     expect(companyUid).not.toBe('');
 
     await page.getByRole('heading', { name: '사용자 관리' }).waitFor();
-    await expect(page.getByRole('status')).toContainText('기본 계정(ADMIN)');
+    await expect(page.getByRole('status')).toContainText('기본 계정');
 
     await page.getByRole('button', { name: '사용자 추가' }).click();
     await page.getByRole('heading', { name: '사용자 추가' }).waitFor();
@@ -73,7 +73,7 @@ test.describe.serial('WU-E01 부트스트랩 콘솔 UI — 업체 생성 → 기
     await page.getByRole('button', { name: '로그인' }).click();
 
     await page.waitForURL((url) => url.pathname === '/', { timeout: 20_000 });
-    await page.getByRole('heading', { name: '출판물 목록' }).waitFor({ timeout: 20_000 });
+    await page.getByRole('heading', { name: '출판물' }).waitFor({ timeout: 20_000 });
     await expect(page.getByText('UI Admin')).toBeVisible();
   });
 });

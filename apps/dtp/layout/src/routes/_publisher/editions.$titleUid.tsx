@@ -293,7 +293,7 @@ const EditionListPage = (): React.ReactElement => {
         <div className="flex items-center gap-3">
           <h1 className="text-2xl font-bold">{title?.name ?? '발행 단위'}</h1>
           <Link to="/" className="text-sm text-muted-foreground underline-offset-2 hover:underline">
-            ← 출판물 목록
+            ← 출판물
           </Link>
         </div>
         <div className="flex items-center gap-2">

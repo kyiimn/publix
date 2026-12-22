@@ -127,7 +127,7 @@ function DeptPage(): React.ReactElement {
     } catch (err) {
       const message =
         err instanceof ApiError
-          ? `부서 목록을 불러올 수 없습니다. (HTTP ${err.status})`
+          ? `부서 목록을 불러올 수 없습니다. HTTP ${err.status}`
           : '부서 목록을 불러올 수 없습니다.';
       setError(message);
     }

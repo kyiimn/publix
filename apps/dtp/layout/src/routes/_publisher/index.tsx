@@ -5,8 +5,10 @@ import { ApiError, buildQueryString, fetchApi } from '@publix/core';
 import type { TitleResponse } from '@publix/dtp-dto';
 import {
   Button,
+  ContextMenuItem,
   DataTable,
   Input,
+  useCrudRowMenu,
   useDebouncedSearch,
   useSaveRouteSearch,
   type OnChangeFn,
@@ -58,6 +60,7 @@ const TitleListPage = (): React.ReactElement => {
   const [error, setError] = React.useState<string | null>(null);
   const [sorting, setSorting] = React.useState<SortingState>([]);
   const [dialogOpen, setDialogOpen] = React.useState(false);
+  const [editTitle, setEditTitle] = React.useState<TitleResponse | undefined>(undefined);
   const [wizardOpen, setWizardOpen] = React.useState(false);
 
   const { inputValue, setInputValue } = useDebouncedSearch({
@@ -84,8 +87,8 @@ const TitleListPage = (): React.ReactElement => {
     } catch (err) {
       const message =
         err instanceof ApiError
-          ? `출판물 목록을 불러올 수 없습니다. (HTTP ${err.status})`
-          : '출판물 목록을 불러올 수 없습니다.';
+          ? `출판물을 불러올 수 없습니다. HTTP ${err.status}`
+          : '출판물을 불러올 수 없습니다.';
       setError(message);
     }
   }, [page, limit, search]);
@@ -104,10 +107,7 @@ const TitleListPage = (): React.ReactElement => {
     [navigate],
   );
 
-  const columns = React.useMemo(
-    () => createPublisherColumns({ onOpenEditions: handleOpenEditions }),
-    [handleOpenEditions],
-  );
+  const columns = React.useMemo(() => createPublisherColumns(), []);
 
   const pageCount = Math.ceil(data.total / limit);
 
@@ -167,9 +167,27 @@ const TitleListPage = (): React.ReactElement => {
     await fetchApi(`/titles/${encodeURIComponent(titleUid)}`, { method: 'DELETE' });
   }, []);
 
+  const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<TitleResponse>({
+    subject: '출판물',
+    triggerClassName: 'flex flex-col gap-4 flex-1 min-w-0 overflow-hidden',
+    onEdit: (title) => {
+      setEditTitle(title);
+      setDialogOpen(true);
+    },
+    onDelete: async (title) => {
+      await fetchApi(`/titles/${encodeURIComponent(title.uid)}`, { method: 'DELETE' });
+      await refreshData();
+    },
+    extraItems: (title) => (
+      <ContextMenuItem onClick={() => handleOpenEditions(title)}>
+        발행 단위 보기
+      </ContextMenuItem>
+    ),
+  });
+
   return (
     <div className="flex min-h-0 flex-1 flex-col space-y-4 overflow-hidden">
-      <h1 className="text-2xl font-bold">출판물 목록</h1>
+      <h1 className="text-2xl font-bold">출판물</h1>
       {error !== null && (
         <div
           role="alert"
@@ -178,42 +196,56 @@ const TitleListPage = (): React.ReactElement => {
           {error}
         </div>
       )}
-      <DataTable
-        columns={columns}
-        data={data.items}
-        serverSide
-        total={data.total}
-        pageCount={pageCount}
-        sorting={sorting}
-        onSortingChange={setSorting}
-        pageIndex={page - 1}
-        onPageIndexChange={handlePageIndexChange}
-        pageSize={limit}
-        onPageSizeChange={handlePageSizeChange}
-        onRowDoubleClick={handleOpenEditions}
-        toolbar={() => (
-          <div className="flex items-center gap-2">
-            <Input
-              placeholder="출판물명으로 검색..."
-              value={inputValue}
-              onChange={(event) => setInputValue(event.target.value)}
-              className="max-w-52"
-            />
-            <Button className="ml-auto" onClick={() => setWizardOpen(true)}>
-              <Plus />
-              새 발행 만들기
-            </Button>
-            <Button variant="outline" onClick={() => setDialogOpen(true)}>
-              <Plus />
-              출판물 추가
-            </Button>
-          </div>
-        )}
-      />
+      {contextMenuWrapper((onRowContextMenu) => (
+        <DataTable
+          columns={columns}
+          data={data.items}
+          serverSide
+          total={data.total}
+          pageCount={pageCount}
+          sorting={sorting}
+          onSortingChange={setSorting}
+          pageIndex={page - 1}
+          onPageIndexChange={handlePageIndexChange}
+          pageSize={limit}
+          onPageSizeChange={handlePageSizeChange}
+          onRowDoubleClick={handleOpenEditions}
+          onRowContextMenu={onRowContextMenu}
+          toolbar={() => (
+            <div className="flex items-center gap-2">
+              <Input
+                placeholder="출판물명으로 검색..."
+                value={inputValue}
+                onChange={(event) => setInputValue(event.target.value)}
+                className="max-w-52"
+              />
+              <Button className="ml-auto" onClick={() => setWizardOpen(true)}>
+                <Plus />
+                새 발행 만들기
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setEditTitle(undefined);
+                  setDialogOpen(true);
+                }}
+              >
+                <Plus />
+                출판물 추가
+              </Button>
+            </div>
+          )}
+        />
+      ))}
+      {deleteConfirmDialog}
       <TitleDialog
         open={dialogOpen}
-        onOpenChange={setDialogOpen}
+        onOpenChange={(open) => {
+          setDialogOpen(open);
+          if (!open) setEditTitle(undefined);
+        }}
         onSaved={refreshData}
+        title={editTitle}
         onLoadData={handleLoadData}
         onSubmit={handleSubmit}
         onDelete={handleDelete}

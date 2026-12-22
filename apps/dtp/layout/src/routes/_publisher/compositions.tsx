@@ -7,6 +7,7 @@ import {
   Button,
   DataTable,
   Input,
+  useCrudRowMenu,
   useDebouncedSearch,
   useSaveRouteSearch,
   type OnChangeFn,
@@ -76,7 +77,7 @@ const CompositionPage = (): React.ReactElement => {
         setTitleNames(new Map(result.items.map((title) => [title.uid, title.name])));
       })
       .catch((err: unknown) => {
-        setError(err instanceof Error ? err.message : '출판물 목록을 불러올 수 없습니다.');
+        setError(err instanceof Error ? err.message : '출판물을 불러올 수 없습니다.');
       });
   }, []);
 
@@ -122,6 +123,18 @@ const CompositionPage = (): React.ReactElement => {
     setDialogOpen(true);
   }, []);
 
+  const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<EditionCompositionResponse>({
+    subject: '구성 템플릿',
+    triggerClassName: 'flex flex-col gap-4 flex-1 min-w-0 overflow-hidden',
+    onEdit: handleEdit,
+    onDelete: async (composition) => {
+      await fetchApi(`/edition-compositions/${encodeURIComponent(composition.uid)}`, {
+        method: 'DELETE',
+      });
+      await refreshData();
+    },
+  });
+
   return (
     <div className="flex min-h-0 flex-1 flex-col space-y-4 overflow-hidden">
       <h1 className="text-2xl font-bold">발행 구성 템플릿</h1>
@@ -133,34 +146,38 @@ const CompositionPage = (): React.ReactElement => {
           {error}
         </div>
       )}
-      <DataTable
-        columns={columns}
-        data={data.items}
-        serverSide
-        total={data.total}
-        pageCount={pageCount}
-        sorting={sorting}
-        onSortingChange={setSorting}
-        pageIndex={page - 1}
-        onPageIndexChange={handlePageIndexChange}
-        pageSize={limit}
-        onPageSizeChange={handlePageSizeChange}
-        onRowDoubleClick={handleEdit}
-        toolbar={() => (
-          <div className="flex items-center gap-2">
-            <Input
-              placeholder="구성 템플릿명으로 검색..."
-              value={inputValue}
-              onChange={(event) => setInputValue(event.target.value)}
-              className="max-w-52"
-            />
-            <Button className="ml-auto" onClick={handleCreate}>
-              <Plus />
-              구성 템플릿 추가
-            </Button>
-          </div>
-        )}
-      />
+      {contextMenuWrapper((onRowContextMenu) => (
+        <DataTable
+          columns={columns}
+          data={data.items}
+          serverSide
+          total={data.total}
+          pageCount={pageCount}
+          sorting={sorting}
+          onSortingChange={setSorting}
+          pageIndex={page - 1}
+          onPageIndexChange={handlePageIndexChange}
+          pageSize={limit}
+          onPageSizeChange={handlePageSizeChange}
+          onRowDoubleClick={handleEdit}
+          onRowContextMenu={onRowContextMenu}
+          toolbar={() => (
+            <div className="flex items-center gap-2">
+              <Input
+                placeholder="구성 템플릿명으로 검색..."
+                value={inputValue}
+                onChange={(event) => setInputValue(event.target.value)}
+                className="max-w-52"
+              />
+              <Button className="ml-auto" onClick={handleCreate}>
+                <Plus />
+                구성 템플릿 추가
+              </Button>
+            </div>
+          )}
+        />
+      ))}
+      {deleteConfirmDialog}
       <CompositionDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}

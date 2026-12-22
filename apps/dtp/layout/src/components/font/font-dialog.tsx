@@ -314,14 +314,14 @@ export const FontDialog = ({
 
     const ext = `.${file.name.split('.').pop()?.toLowerCase() ?? ''}`;
     if (!ALLOWED_FONT_EXTENSIONS.has(ext)) {
-      setError('지원하지 않는 글꼴 형식입니다. (.ttf, .otf만 가능)');
+      setError('지원하지 않는 글꼴 형식입니다. .ttf 또는 .otf 형식만 가능합니다.');
       event.target.value = '';
       setSelectedFile(null);
       return;
     }
 
     if (file.size > MAX_FONT_FILE_SIZE) {
-      setError(`파일 크기가 50MB를 초과합니다. (현재: ${formatFileSize(file.size)})`);
+      setError(`파일 크기가 50MB를 초과합니다. 현재: ${formatFileSize(file.size)}`);
       event.target.value = '';
       setSelectedFile(null);
       return;
@@ -435,7 +435,7 @@ export const FontDialog = ({
             <DialogDescription>
               {isEdit
                 ? '글꼴 정보를 수정합니다. 글꼴 파일은 변경할 수 없습니다.'
-                : '새로운 글꼴을 등록합니다. 글꼴 파일(.ttf, .otf)을 선택하세요.'}
+                : '새로운 글꼴을 등록합니다. .ttf 또는 .otf 글꼴 파일을 선택하세요.'}
             </DialogDescription>
           </DialogHeader>
           {error && (

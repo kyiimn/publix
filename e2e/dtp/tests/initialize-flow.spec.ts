@@ -165,7 +165,7 @@ test.describe.serial('발행 초기화 딥 플로우 E2E (D3·D5·D9)', () => {
     );
 
     await page.goto(`${cfg.uiUrl}/`);
-    await page.getByRole('heading', { name: '출판물 목록' }).waitFor({ timeout: 20_000 });
+    await page.getByRole('heading', { name: '출판물' }).waitFor({ timeout: 20_000 });
     await page.getByRole('button', { name: '새 발행 만들기' }).click();
     const wizard = page.getByRole('dialog');
     await wizard.getByRole('heading', { name: '새 발행 만들기' }).waitFor();
@@ -250,7 +250,7 @@ test.describe.serial('발행 초기화 딥 플로우 E2E (D3·D5·D9)', () => {
     await page.getByRole('button', { name: '로그인' }).click();
     await page.waitForURL((url) => url.pathname === '/', { timeout: 20_000 });
 
-    await page.getByRole('heading', { name: '출판물 목록' }).waitFor({ timeout: 20_000 });
+    await page.getByRole('heading', { name: '출판물' }).waitFor({ timeout: 20_000 });
     await page.getByRole('button', { name: '새 발행 만들기' }).click();
     const wizard = page.getByRole('dialog');
     await wizard.getByRole('heading', { name: '새 발행 만들기' }).waitFor();

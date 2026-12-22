@@ -1,5 +1,5 @@
 import { describe, expect, it, afterEach, vi } from 'vitest';
-import { render, screen, cleanup, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { SystemCompanyResponse } from '@publix/dtp-dto';
 import { CompanyDialog } from './company-dialog';
@@ -63,15 +63,13 @@ describe('CompanyDialog create', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it('keeps a leading minus in the MCP draft and submits the form values', async (): Promise<void> => {
+  it('submits a negative MCP limit and the default form values', async (): Promise<void> => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     const user = await renderCreate(onSubmit);
 
     const mcpInput = screen.getByLabelText('MCP 제한') as HTMLInputElement;
-    await user.clear(mcpInput);
-    await user.type(mcpInput, '-');
-    expect(mcpInput.value).toBe('-');
-    await user.type(mcpInput, '1');
+    fireEvent.change(mcpInput, { target: { value: '-1' } });
+    fireEvent.blur(mcpInput);
     expect(mcpInput.value).toBe('-1');
 
     await user.type(screen.getByLabelText(/업체명/), 'Publisher');
@@ -107,7 +105,7 @@ describe('CompanyDialog create', () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     const user = await renderCreate(onSubmit);
 
-    const storageInput = screen.getByLabelText('저장 용량 한도 (GB)') as HTMLInputElement;
+    const storageInput = screen.getByLabelText('저장 용량 한도') as HTMLInputElement;
     await user.clear(storageInput);
     await user.type(storageInput, '0');
     await user.type(screen.getByLabelText(/업체명/), 'Publisher');
@@ -117,32 +115,33 @@ describe('CompanyDialog create', () => {
     expect(onSubmit.mock.calls[0]![0]).toMatchObject({ storageGb: '0' });
   });
 
-  it('rejects an MCP limit below -1', async (): Promise<void> => {
+  it('clamps an MCP limit below -1 to -1', async (): Promise<void> => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     const user = await renderCreate(onSubmit);
 
     const mcpInput = screen.getByLabelText('MCP 제한') as HTMLInputElement;
-    await user.clear(mcpInput);
-    await user.type(mcpInput, '-2');
+    fireEvent.change(mcpInput, { target: { value: '-2' } });
+    fireEvent.blur(mcpInput);
+    expect(mcpInput.value).toBe('-1');
     await user.type(screen.getByLabelText(/업체명/), 'Publisher');
     await user.click(screen.getByRole('button', { name: '저장' }));
 
-    expect(await screen.findByText('-1 이상의 정수를 입력하세요')).toBeTruthy();
-    expect(onSubmit).not.toHaveBeenCalled();
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0]![0]).toMatchObject({ mcpLimit: '-1' });
   });
 
-  it('rejects a non-numeric storage limit', async (): Promise<void> => {
+  it('accepts a fractional storage limit in GB', async (): Promise<void> => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     const user = await renderCreate(onSubmit);
 
-    const storageInput = screen.getByLabelText('저장 용량 한도 (GB)') as HTMLInputElement;
+    const storageInput = screen.getByLabelText('저장 용량 한도') as HTMLInputElement;
     await user.clear(storageInput);
-    await user.type(storageInput, '10GB');
+    await user.type(storageInput, '1.5');
     await user.type(screen.getByLabelText(/업체명/), 'Publisher');
     await user.click(screen.getByRole('button', { name: '저장' }));
 
-    expect(await screen.findByText('0 이상의 숫자를 입력하세요')).toBeTruthy();
-    expect(onSubmit).not.toHaveBeenCalled();
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0]![0]).toMatchObject({ storageGb: '1.5' });
   });
 });
 
@@ -163,7 +162,7 @@ describe('CompanyDialog edit', () => {
     );
 
     await waitFor(() => {
-      const storageInput = screen.getByLabelText('저장 용량 한도 (GB)') as HTMLInputElement;
+      const storageInput = screen.getByLabelText('저장 용량 한도') as HTMLInputElement;
       expect(storageInput.value).toBe('9007199.254740993');
       expect(storageInput.disabled).toBe(true);
     });

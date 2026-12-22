@@ -122,7 +122,7 @@ function UserPage(): React.ReactElement {
     } catch (err) {
       const message =
         err instanceof ApiError
-          ? `사용자 목록을 불러올 수 없습니다. (HTTP ${err.status})`
+          ? `사용자 목록을 불러올 수 없습니다. HTTP ${err.status}`
           : '사용자 목록을 불러올 수 없습니다.';
       setError(message);
     } finally {

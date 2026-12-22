@@ -37,7 +37,7 @@ import { useAuth } from '@/stores/auth-store';
 
 const formatSaveError = (err: unknown): string => {
   if (err instanceof ApiError && err.status === 403) {
-    return '문서 템플릿을 저장할 권한이 없습니다. 기획자(PLANNER) 권한이 필요합니다.';
+    return '문서 템플릿을 저장할 권한이 없습니다. 기획자 권한이 필요합니다.';
   }
   return getErrorMessage(err, '저장에 실패했습니다.');
 };
@@ -203,7 +203,7 @@ const TemplateEditorPage = (): React.ReactElement => {
                     </span>
                   </div>
                   <span className="text-xs text-muted-foreground">
-                    동시 편집 시 마지막 저장이 우선합니다(LWW).
+                    동시 편집 시 마지막 저장이 우선합니다.
                   </span>
                   {dirty && (
                     <span data-template-dirty className="text-xs text-muted-foreground">

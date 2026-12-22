@@ -1,5 +1,5 @@
 import type { DocumentTemplateResponse } from '@publix/dtp-dto';
-import { Button, DataTableColumnHeader, type ColumnDef } from '@publix/ui';
+import { DataTableColumnHeader, type ColumnDef } from '@publix/ui';
 import { formatDate } from '@/lib/format-date';
 
 const EMPTY_VALUE = '—';
@@ -26,31 +26,20 @@ export const formatTemplateScope = (
   lookups: TemplateLookups,
 ): string => (titleUid === null ? '업체 공용' : `출판물: ${lookups.titleLabel(titleUid) ?? titleUid}`);
 
-export type TemplateActionHandlers = {
-  onAuthor: (template: DocumentTemplateResponse) => void;
-  onEdit: (template: DocumentTemplateResponse) => void;
-  onDelete: (template: DocumentTemplateResponse) => void;
-};
-
 /**
  * Builds column definitions for the document template catalog table.
  *
  * @param lookups - Lookup helpers for title names.
- * @param handlers - Row action callbacks for open-editor, metadata edit, and delete.
  * @returns Column definitions for document templates.
  * @throws This function does not throw.
  *
  * @example
  * ```ts
- * const columns = createColumns(
- *   { titleLabel: (uid) => titleNames.get(uid) },
- *   { onAuthor, onEdit, onDelete },
- * );
+ * const columns = createColumns({ titleLabel: (uid) => titleNames.get(uid) });
  * ```
  */
 export const createColumns = (
   lookups: TemplateLookups,
-  handlers: TemplateActionHandlers,
 ): ColumnDef<DocumentTemplateResponse>[] => [
   {
     accessorKey: 'name',
@@ -85,51 +74,6 @@ export const createColumns = (
     accessorKey: 'updatedAt',
     header: ({ column }) => <DataTableColumnHeader column={column} title="수정일" />,
     cell: ({ row }) => formatDate(row.original.updatedAt),
-    enableSorting: false,
-  },
-  {
-    id: 'actions',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="작업" />,
-    cell: ({ row }) => {
-      const template = row.original;
-      return (
-        <div className="flex items-center gap-1">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={(event) => {
-              event.stopPropagation();
-              handlers.onAuthor(template);
-            }}
-            onDoubleClick={(event) => event.stopPropagation()}
-          >
-            작성
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={(event) => {
-              event.stopPropagation();
-              handlers.onEdit(template);
-            }}
-            onDoubleClick={(event) => event.stopPropagation()}
-          >
-            정보 수정
-          </Button>
-          <Button
-            size="sm"
-            variant="destructive"
-            onClick={(event) => {
-              event.stopPropagation();
-              handlers.onDelete(template);
-            }}
-            onDoubleClick={(event) => event.stopPropagation()}
-          >
-            삭제
-          </Button>
-        </div>
-      );
-    },
     enableSorting: false,
   },
 ];

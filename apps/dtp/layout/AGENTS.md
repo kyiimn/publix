@@ -12,7 +12,7 @@ src/
 ├── routeTree.gen.ts         # TanStack Router route tree
 ├── routes/                  # __root, login, editor.$documentUid
 │   ├── _publisher.tsx       # 출판물 섹션 레이아웃 (공유 AppShell + 사용자 푸터, auth 가드)
-│   ├── _publisher/          # / (출판물 목록), /editions/$titleUid
+│   ├── _publisher/          # / (출판물), /editions/$titleUid
 │   └── admin.tsx + admin/   # 업체 자가관리 (ADMIN/OPERATOR 가드): user, dept, role-assignment,
 │                            #   title, edition, document, font, color, output-preset, output-job
 ├── pages/                   # login-page.tsx — CTS 로그인 Card/Logo 미러

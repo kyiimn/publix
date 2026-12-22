@@ -22,6 +22,7 @@ import {
   Input,
   Label,
   Separator,
+  UnitInput,
 } from '@publix/ui';
 
 const DEFAULT_COMPANY_FORM: CompanyFormData = {
@@ -241,10 +242,12 @@ export function CompanyDialog({
 
               <div className="grid gap-2">
                 <Label htmlFor="maxTitles">출판물 한도</Label>
-                <Input
+                <UnitInput
                   id="maxTitles"
-                  inputMode="numeric"
-                  value={form.maxTitles}
+                  min={0}
+                  step={1}
+                  showStepButtons2
+                  value={form.maxTitles === '' ? null : Number(form.maxTitles)}
                   disabled={isEdit}
                   onChange={(event) =>
                     setForm((prev) => ({ ...prev, maxTitles: event.target.value }))
@@ -258,10 +261,12 @@ export function CompanyDialog({
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="maxUsers">사용자 한도</Label>
-                <Input
+                <UnitInput
                   id="maxUsers"
-                  inputMode="numeric"
-                  value={form.maxUsers}
+                  min={0}
+                  step={1}
+                  showStepButtons2
+                  value={form.maxUsers === '' ? null : Number(form.maxUsers)}
                   disabled={isEdit}
                   onChange={(event) =>
                     setForm((prev) => ({ ...prev, maxUsers: event.target.value }))
@@ -274,11 +279,14 @@ export function CompanyDialog({
                 )}
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="storageGb">저장 용량 한도 (GB)</Label>
-                <Input
+                <Label htmlFor="storageGb">저장 용량 한도</Label>
+                <UnitInput
                   id="storageGb"
-                  inputMode="decimal"
-                  value={form.storageGb}
+                  min={0}
+                  step={0.1}
+                  unit="GB"
+                  showStepButtons2
+                  value={form.storageGb === '' ? null : Number(form.storageGb)}
                   disabled={isEdit}
                   onChange={(event) =>
                     setForm((prev) => ({ ...prev, storageGb: event.target.value }))
@@ -292,10 +300,12 @@ export function CompanyDialog({
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="maxConcurrentOutputs">동시 출력 한도</Label>
-                <Input
+                <UnitInput
                   id="maxConcurrentOutputs"
-                  inputMode="numeric"
-                  value={form.maxConcurrentOutputs}
+                  min={0}
+                  step={1}
+                  showStepButtons2
+                  value={form.maxConcurrentOutputs === '' ? null : Number(form.maxConcurrentOutputs)}
                   disabled={isEdit}
                   onChange={(event) =>
                     setForm((prev) => ({ ...prev, maxConcurrentOutputs: event.target.value }))
@@ -311,10 +321,12 @@ export function CompanyDialog({
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="mcpLimit">MCP 제한</Label>
-                <Input
+                <UnitInput
                   id="mcpLimit"
-                  inputMode="numeric"
-                  value={form.mcpLimit}
+                  min={-1}
+                  step={1}
+                  showStepButtons2
+                  value={form.mcpLimit === '' ? null : Number(form.mcpLimit)}
                   disabled={isEdit}
                   onChange={(event) =>
                     setForm((prev) => ({ ...prev, mcpLimit: event.target.value }))

@@ -146,7 +146,7 @@ function UserPage(): React.ReactElement {
     } catch (err) {
       const message =
         err instanceof ApiError
-          ? `사용자 목록을 불러올 수 없습니다. (HTTP ${err.status})`
+          ? `사용자 목록을 불러올 수 없습니다. HTTP ${err.status}`
           : '사용자 목록을 불러올 수 없습니다.';
       setError(message);
     } finally {
@@ -329,7 +329,7 @@ function UserPage(): React.ReactElement {
           role="status"
           className="border border-border bg-muted/40 px-4 py-3 text-sm text-muted-foreground"
         >
-          이 업체에는 아직 계정이 없습니다. &apos;사용자 추가&apos;에서 기본 계정(ADMIN)을
+          이 업체에는 아직 계정이 없습니다. &apos;사용자 추가&apos;에서 기본 계정을
           생성하세요.
         </div>
       )}

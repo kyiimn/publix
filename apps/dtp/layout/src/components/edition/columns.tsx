@@ -159,7 +159,7 @@ export const createColumns = (
             }}
             onDoubleClick={(event) => event.stopPropagation()}
           >
-            복제(Fork)
+            복제
           </Button>
         </div>
       );

@@ -102,7 +102,7 @@ function OutputPresetPage(): React.ReactElement {
     } catch (err) {
       const message =
         err instanceof ApiError
-          ? `출력 프리셋 목록을 불러올 수 없습니다. (HTTP ${err.status})`
+          ? `출력 프리셋 목록을 불러올 수 없습니다. HTTP ${err.status}`
           : '출력 프리셋 목록을 불러올 수 없습니다.';
       setError(message);
     }

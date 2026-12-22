@@ -34,6 +34,7 @@ import {
   DialogTitle,
   Input,
   Label,
+  toast,
 } from '@publix/ui';
 import {
   renderContextMenuItems,
@@ -142,12 +143,10 @@ export function AssetPane(_props: PanelSlotProps): React.ReactElement {
   const editManager = useEditManagerContext();
 
   const [data, setData] = React.useState<AssetListResponse>({ items: [], total: 0 });
-  const [listError, setListError] = React.useState<string | null>(null);
   const [selectedAsset, setSelectedAsset] = React.useState<AssetResponse | null>(null);
   const [uploadOpen, setUploadOpen] = React.useState(false);
   const [form, setForm] = React.useState<AssetFormState>(EMPTY_FORM);
   const [file, setFile] = React.useState<File | null>(null);
-  const [formError, setFormError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
 
@@ -157,7 +156,6 @@ export function AssetPane(_props: PanelSlotProps): React.ReactElement {
       return;
     }
     try {
-      setListError(null);
       const qs = buildQueryString({ titleUid, scope: 'TITLE' });
       const result = await fetchApi<AssetListResponse>(`/assets${qs}`);
       if (result) {
@@ -166,9 +164,9 @@ export function AssetPane(_props: PanelSlotProps): React.ReactElement {
     } catch (err) {
       const message =
         err instanceof ApiError
-          ? `화상 목록을 불러올 수 없습니다. (${getErrorMessage(err)})`
+          ? `화상 목록을 불러올 수 없습니다. ${getErrorMessage(err)}`
           : '화상 목록을 불러올 수 없습니다.';
-      setListError(message);
+      toast.add({ type: 'error', description: message });
       logger.error('Failed to load assets', { err });
     }
   }, [titleUid]);
@@ -180,7 +178,6 @@ export function AssetPane(_props: PanelSlotProps): React.ReactElement {
   const startUpload = React.useCallback((): void => {
     setForm(EMPTY_FORM);
     setFile(null);
-    setFormError(null);
     setUploadOpen(true);
   }, []);
 
@@ -188,7 +185,6 @@ export function AssetPane(_props: PanelSlotProps): React.ReactElement {
     setUploadOpen(false);
     setForm(EMPTY_FORM);
     setFile(null);
-    setFormError(null);
   }, []);
 
   const placeImage = React.useCallback(
@@ -200,12 +196,12 @@ export function AssetPane(_props: PanelSlotProps): React.ReactElement {
         );
         const version = versions?.items.find((item) => item.versionNo === asset.currentVersionNo);
         if (version === undefined) {
-          setFormError('최신 버전을 찾을 수 없습니다.');
+          toast.add({ type: 'error', description: '최신 버전을 찾을 수 없습니다.' });
           return;
         }
         addImageToPlaceGun(editManager, asset, version);
       } catch (err) {
-        setFormError(getErrorMessage(err));
+        toast.add({ type: 'error', description: getErrorMessage(err) });
         logger.error('Failed to place asset', { err });
       }
     },
@@ -263,18 +259,17 @@ export function AssetPane(_props: PanelSlotProps): React.ReactElement {
     async (event: React.FormEvent): Promise<void> => {
       event.preventDefault();
       if (!titleUid) {
-        setFormError('제목 정보가 없습니다.');
+        toast.add({ type: 'error', description: '제목 정보가 없습니다.' });
         return;
       }
       if (form.name.trim() === '') {
-        setFormError('이름을 입력하세요.');
+        toast.add({ type: 'error', description: '이름을 입력하세요.' });
         return;
       }
       if (file === null) {
-        setFormError('파일을 선택하세요.');
+        toast.add({ type: 'error', description: '파일을 선택하세요.' });
         return;
       }
-      setFormError(null);
       setSubmitting(true);
       try {
         const tags = form.tags
@@ -290,7 +285,7 @@ export function AssetPane(_props: PanelSlotProps): React.ReactElement {
         await refreshData();
         closeUpload();
       } catch (err) {
-        setFormError(getErrorMessage(err));
+        toast.add({ type: 'error', description: getErrorMessage(err) });
         logger.error('Failed to upload asset', { err });
       } finally {
         setSubmitting(false);
@@ -309,7 +304,7 @@ export function AssetPane(_props: PanelSlotProps): React.ReactElement {
       setDeleteAlertOpen(false);
       setSelectedAsset(null);
     } catch (err) {
-      setFormError(getErrorMessage(err));
+      toast.add({ type: 'error', description: getErrorMessage(err) });
       logger.error('Failed to delete asset', { err });
     } finally {
       setSubmitting(false);
@@ -325,11 +320,6 @@ export function AssetPane(_props: PanelSlotProps): React.ReactElement {
           업로드
         </Button>
       </div>
-      {listError && (
-        <div className="border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-          {listError}
-        </div>
-      )}
       <div className="min-h-0 flex-1">
         <ContextMenu>
           <ContextMenuTrigger className="flex h-full flex-col overflow-hidden">
@@ -351,11 +341,6 @@ export function AssetPane(_props: PanelSlotProps): React.ReactElement {
             <DialogTitle>화상 업로드</DialogTitle>
             <DialogDescription>제목 스코프에 새 화상(자산)을 업로드합니다.</DialogDescription>
           </DialogHeader>
-          {formError && (
-            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {formError}
-            </div>
-          )}
           <form id="asset-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
             <div className="grid gap-2">
               <Label htmlFor="asset-name">

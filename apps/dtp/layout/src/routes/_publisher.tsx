@@ -14,7 +14,7 @@ import { AppShell } from '@/components/layout';
  */
 const PublisherLayout = (): React.ReactElement => {
   const items: readonly NavItem[] = [
-    { label: '출판물 목록', icon: BookOpen, to: '/' },
+    { label: '출판물', icon: BookOpen, to: '/' },
     { label: '구성 템플릿', icon: Layers, to: '/compositions' },
     { label: '문서 템플릿', icon: LayoutTemplate, to: '/templates' },
   ];

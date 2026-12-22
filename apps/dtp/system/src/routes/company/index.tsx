@@ -98,7 +98,7 @@ function CompanyPage(): React.ReactElement {
     } catch (err) {
       const message =
         err instanceof ApiError
-          ? `업체 목록을 불러올 수 없습니다. (HTTP ${err.status})`
+          ? `업체 목록을 불러올 수 없습니다. HTTP ${err.status}`
           : '업체 목록을 불러올 수 없습니다.';
       setError(message);
     }

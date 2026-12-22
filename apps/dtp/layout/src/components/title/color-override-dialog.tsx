@@ -21,15 +21,16 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  UnitInput,
 } from '@publix/ui';
 import { resolveSubmitError } from '@/lib/resolve-submit-error';
 
 const COLOR_OPERATIONS = ['OVERRIDE', 'EXTEND', 'HIDE'] as const;
 
 const OPERATION_LABELS: Record<TitleColorOperation, string> = {
-  OVERRIDE: '덮어쓰기 (OVERRIDE)',
-  EXTEND: '추가 (EXTEND)',
-  HIDE: '숨김 (HIDE)',
+  OVERRIDE: '덮어쓰기',
+  EXTEND: '추가',
+  HIDE: '숨김',
 };
 
 type OverrideRow = {
@@ -273,12 +274,15 @@ export function ColorOverrideDialog({
                 {(['c', 'm', 'y', 'k'] as const).map((channel) => (
                   <div key={channel} className="col-span-1 grid gap-1">
                     <Label htmlFor={`override-${channel}-${index}`}>{channel.toUpperCase()}</Label>
-                    <Input
+                    <UnitInput
                       id={`override-${channel}-${index}`}
-                      inputMode="numeric"
-                      value={row[channel]}
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={row[channel] === '' ? null : Number(row[channel])}
                       disabled={row.operation === 'HIDE'}
                       onChange={(event) => updateRow(index, { [channel]: event.target.value })}
+                      showStepButtons2
                     />
                   </div>
                 ))}

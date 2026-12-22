@@ -54,7 +54,7 @@ describe('DeptDialog create', () => {
     expect(onSubmit.mock.calls[0]![1]).toBe(false);
   });
 
-  it('rejects a negative sort value', async (): Promise<void> => {
+  it('clamps a negative sort value to 0', async (): Promise<void> => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     const user = renderCreate(onSubmit);
 
@@ -64,7 +64,7 @@ describe('DeptDialog create', () => {
     await user.type(sortInput, '-1');
     await user.click(screen.getByRole('button', { name: '저장' }));
 
-    expect(await screen.findByText('정렬 순서는 0 이상의 정수를 입력하세요')).toBeTruthy();
-    expect(onSubmit).not.toHaveBeenCalled();
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0]![0]).toEqual({ name: 'Editorial', sort: '0' });
   });
 });

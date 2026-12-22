@@ -42,7 +42,7 @@ describe('RoleAssignmentDialog', () => {
 
     expect(screen.getByText('조회자')).toBeTruthy();
     await user.click(screen.getByLabelText('역할'));
-    const plannerOption = await screen.findByText('기획자(PLANNER)');
+    const plannerOption = await screen.findByText('기획자');
     await user.click(plannerOption);
 
     await user.click(screen.getByLabelText('범위 유형'));

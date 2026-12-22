@@ -20,6 +20,7 @@ import {
 } from '@publix/dtp-dto';
 import {
   Button,
+  DatePicker,
   Dialog,
   DialogClose,
   DialogContent,
@@ -34,6 +35,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  UnitInput,
 } from '@publix/ui';
 import {
   CompositionItemListEditor,
@@ -50,6 +52,7 @@ import {
 import { formatPublicationType } from '@/components/title';
 import { CreateTemplateFromSpecDialogs } from '@/components/template';
 import type { OutputPresetListResponse, TitleListResponse } from '@/lib/list-responses';
+import { isoDateToPickerValue, pickerValueToIsoDate } from '@/lib/date-picker';
 
 const MANUAL_COMPOSITION_VALUE = '__manual__';
 const NEW_TITLE_VALIDATION_UID = '__new_title__';
@@ -242,7 +245,7 @@ export const InitializeWizardDialog = ({
         const titlesRes = await fetchApi<TitleListResponse>('/titles?mine=true');
         if (!cancelled) setTitles(titlesRes?.items ?? []);
       } catch (err) {
-        if (!cancelled) setSubmitError(getErrorMessage(err, '출판물 목록을 불러올 수 없습니다.'));
+        if (!cancelled) setSubmitError(getErrorMessage(err, '출판물을 불러올 수 없습니다.'));
       }
       try {
         const usersRes = await fetchApi<UserOptionListResponse>('/users');
@@ -634,19 +637,21 @@ export const InitializeWizardDialog = ({
               <div className="grid grid-cols-3 gap-4">
                 <div className="grid gap-2">
                   <Label htmlFor="init-due-date">마감일</Label>
-                  <Input
+                  <DatePicker
                     id="init-due-date"
-                    type="date"
-                    value={state.edition.dueDate}
-                    onChange={(event) => updateEdition({ dueDate: event.target.value })}
+                    value={isoDateToPickerValue(state.edition.dueDate)}
+                    onChange={(value) => updateEdition({ dueDate: pickerValueToIsoDate(value) })}
+                    placeholder="마감일을 선택하세요"
                   />
                 </div>
                 <div className="grid gap-2">
                   <Label htmlFor="init-print-run">부수</Label>
-                  <Input
+                  <UnitInput
                     id="init-print-run"
-                    inputMode="numeric"
-                    value={state.edition.printRun}
+                    min={0}
+                    step={1}
+                    showStepButtons2
+                    value={state.edition.printRun === '' ? null : Number(state.edition.printRun)}
                     onChange={(event) => updateEdition({ printRun: event.target.value })}
                   />
                   {errors.printRun !== undefined && (
@@ -682,10 +687,14 @@ export const InitializeWizardDialog = ({
                 <div className="grid grid-cols-3 gap-4">
                   <div className="grid gap-2">
                     <Label htmlFor="init-edition-no">판수</Label>
-                    <Input
+                    <UnitInput
                       id="init-edition-no"
-                      inputMode="numeric"
-                      value={state.edition.editionNo}
+                      min={1}
+                      step={1}
+                      showStepButtons2
+                      value={
+                        state.edition.editionNo === '' ? null : Number(state.edition.editionNo)
+                      }
                       onChange={(event) => updateEdition({ editionNo: event.target.value })}
                     />
                     {errors.editionNo !== undefined && (
@@ -694,10 +703,14 @@ export const InitializeWizardDialog = ({
                   </div>
                   <div className="grid gap-2">
                     <Label htmlFor="init-printing-no">쇄수</Label>
-                    <Input
+                    <UnitInput
                       id="init-printing-no"
-                      inputMode="numeric"
-                      value={state.edition.printingNo}
+                      min={1}
+                      step={1}
+                      showStepButtons2
+                      value={
+                        state.edition.printingNo === '' ? null : Number(state.edition.printingNo)
+                      }
                       onChange={(event) => updateEdition({ printingNo: event.target.value })}
                     />
                     {errors.printingNo !== undefined && (
@@ -720,10 +733,12 @@ export const InitializeWizardDialog = ({
                 <div className="grid grid-cols-3 gap-4">
                   <div className="grid gap-2">
                     <Label htmlFor="init-volume-no">권수</Label>
-                    <Input
+                    <UnitInput
                       id="init-volume-no"
-                      inputMode="numeric"
-                      value={state.edition.volumeNo}
+                      min={1}
+                      step={1}
+                      showStepButtons2
+                      value={state.edition.volumeNo === '' ? null : Number(state.edition.volumeNo)}
                       onChange={(event) => updateEdition({ volumeNo: event.target.value })}
                     />
                     {errors.volumeNo !== undefined && (
@@ -732,10 +747,12 @@ export const InitializeWizardDialog = ({
                   </div>
                   <div className="grid gap-2">
                     <Label htmlFor="init-issue-no">호수</Label>
-                    <Input
+                    <UnitInput
                       id="init-issue-no"
-                      inputMode="numeric"
-                      value={state.edition.issueNo}
+                      min={1}
+                      step={1}
+                      showStepButtons2
+                      value={state.edition.issueNo === '' ? null : Number(state.edition.issueNo)}
                       onChange={(event) => updateEdition({ issueNo: event.target.value })}
                     />
                     {errors.issueNo !== undefined && (
@@ -744,11 +761,11 @@ export const InitializeWizardDialog = ({
                   </div>
                   <div className="grid gap-2">
                     <Label htmlFor="init-cover-date">표지 날짜</Label>
-                    <Input
+                    <DatePicker
                       id="init-cover-date"
-                      type="date"
-                      value={state.edition.coverDate}
-                      onChange={(event) => updateEdition({ coverDate: event.target.value })}
+                      value={isoDateToPickerValue(state.edition.coverDate)}
+                      onChange={(value) => updateEdition({ coverDate: pickerValueToIsoDate(value) })}
+                      placeholder="표지 날짜를 선택하세요"
                     />
                   </div>
                 </div>
@@ -775,11 +792,18 @@ export const InitializeWizardDialog = ({
                   </Select>
                 </div>
                 <div className="grid gap-2">
-                  <Label htmlFor="init-paper-thickness">종이 두께 (mm)</Label>
-                  <Input
+                  <Label htmlFor="init-paper-thickness">종이 두께</Label>
+                  <UnitInput
                     id="init-paper-thickness"
-                    inputMode="decimal"
-                    value={state.edition.paperThicknessMm}
+                    min={0}
+                    step={0.1}
+                    unit="mm"
+                    showStepButtons2
+                    value={
+                      state.edition.paperThicknessMm === ''
+                        ? null
+                        : Number(state.edition.paperThicknessMm)
+                    }
                     onChange={(event) => updateEdition({ paperThicknessMm: event.target.value })}
                   />
                   {errors.paperThicknessMm !== undefined && (
@@ -787,11 +811,18 @@ export const InitializeWizardDialog = ({
                   )}
                 </div>
                 <div className="grid gap-2">
-                  <Label htmlFor="init-board-thickness">표지 두께 (mm)</Label>
-                  <Input
+                  <Label htmlFor="init-board-thickness">표지 두께</Label>
+                  <UnitInput
                     id="init-board-thickness"
-                    inputMode="decimal"
-                    value={state.edition.boardThicknessMm}
+                    min={0}
+                    step={0.1}
+                    unit="mm"
+                    showStepButtons2
+                    value={
+                      state.edition.boardThicknessMm === ''
+                        ? null
+                        : Number(state.edition.boardThicknessMm)
+                    }
                     onChange={(event) => updateEdition({ boardThicknessMm: event.target.value })}
                   />
                   {errors.boardThicknessMm !== undefined && (
@@ -801,11 +832,16 @@ export const InitializeWizardDialog = ({
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="grid gap-2">
-                  <Label htmlFor="init-trim-width">재단 폭 (mm)</Label>
-                  <Input
+                  <Label htmlFor="init-trim-width">재단 폭</Label>
+                  <UnitInput
                     id="init-trim-width"
-                    inputMode="decimal"
-                    value={state.edition.trimWidthMm}
+                    min={0}
+                    step={0.1}
+                    unit="mm"
+                    showStepButtons2
+                    value={
+                      state.edition.trimWidthMm === '' ? null : Number(state.edition.trimWidthMm)
+                    }
                     onChange={(event) => updateEdition({ trimWidthMm: event.target.value })}
                   />
                   {errors.trimWidthMm !== undefined && (
@@ -813,11 +849,16 @@ export const InitializeWizardDialog = ({
                   )}
                 </div>
                 <div className="grid gap-2">
-                  <Label htmlFor="init-trim-height">재단 높이 (mm)</Label>
-                  <Input
+                  <Label htmlFor="init-trim-height">재단 높이</Label>
+                  <UnitInput
                     id="init-trim-height"
-                    inputMode="decimal"
-                    value={state.edition.trimHeightMm}
+                    min={0}
+                    step={0.1}
+                    unit="mm"
+                    showStepButtons2
+                    value={
+                      state.edition.trimHeightMm === '' ? null : Number(state.edition.trimHeightMm)
+                    }
                     onChange={(event) => updateEdition({ trimHeightMm: event.target.value })}
                   />
                   {errors.trimHeightMm !== undefined && (

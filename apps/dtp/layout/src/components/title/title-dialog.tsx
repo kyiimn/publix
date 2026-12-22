@@ -205,7 +205,7 @@ export function TitleDialog({
             <DialogDescription>
               {isEdit
                 ? '출판물 정보를 수정합니다. 발행 단위가 있으면 종류는 변경할 수 없습니다.'
-                : '새 출판물(Title)을 생성합니다.'}
+                : '새 출판물을 생성합니다.'}
             </DialogDescription>
           </DialogHeader>
           {error && (

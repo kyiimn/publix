@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@publix/core';
@@ -64,7 +64,10 @@ describe('DocumentTemplateMetadataDialog', () => {
     await user.type(nameInput, '새 이름');
     const descriptionInput = screen.getByLabelText('설명');
     await user.clear(descriptionInput);
-    fireEvent.change(screen.getByLabelText('정렬'), { target: { value: '5' } });
+    const sortInput = screen.getByLabelText('정렬');
+    await user.clear(sortInput);
+    await user.type(sortInput, '5');
+    await user.tab();
     await user.click(screen.getByRole('combobox', { name: '사용 여부' }));
     await user.click(await screen.findByRole('option', { name: '미사용' }));
     await user.click(screen.getByRole('button', { name: '저장' }));
@@ -101,10 +104,44 @@ describe('DocumentTemplateMetadataDialog', () => {
     expect(mocks.fetchApi).not.toHaveBeenCalled();
 
     await user.type(screen.getByLabelText('템플릿 이름'), '유효한 이름');
-    fireEvent.change(screen.getByLabelText('정렬'), { target: { value: '1.5' } });
+    const sortInput = screen.getByLabelText('정렬');
+    await user.clear(sortInput);
+    await user.type(sortInput, '1.5');
+    await user.tab();
     await user.click(screen.getByRole('button', { name: '저장' }));
     expect(await screen.findByText('정렬은 정수여야 합니다.')).toBeTruthy();
     expect(mocks.fetchApi).not.toHaveBeenCalled();
+  });
+
+  it('deletes the template from the footer delete button after confirmation', async () => {
+    mocks.fetchApi.mockResolvedValueOnce(undefined);
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    const onDeleted = vi.fn();
+    render(
+      <DocumentTemplateMetadataDialog
+        open
+        onOpenChange={onOpenChange}
+        template={baseTemplate()}
+        onSaved={vi.fn()}
+        onDeleted={onDeleted}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: '삭제' }));
+    const confirmTitle = await screen.findByText('문서 템플릿 삭제');
+    const confirmDialog = confirmTitle.closest('[role="alertdialog"]');
+    expect(confirmDialog).not.toBeNull();
+    if (!(confirmDialog instanceof HTMLElement)) return;
+    await user.click(within(confirmDialog).getByRole('button', { name: '삭제' }));
+
+    await waitFor(() => {
+      expect(mocks.fetchApi).toHaveBeenCalledWith('/document-templates/template-1', {
+        method: 'DELETE',
+      });
+    });
+    expect(onDeleted).toHaveBeenCalledTimes(1);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it('shows 422 field error messages', async () => {

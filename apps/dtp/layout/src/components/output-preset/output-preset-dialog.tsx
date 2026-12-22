@@ -30,6 +30,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  UnitInput,
 } from '@publix/ui';
 
 type TargetForm = {
@@ -227,11 +228,14 @@ function TargetFields({ idPrefix, label, form, onChange }: TargetFieldsProps): R
               </div>
               <div className="grid gap-1">
                 <Label htmlFor={`${idPrefix}-port`}>FTP 포트</Label>
-                <Input
+                <UnitInput
                   id={`${idPrefix}-port`}
-                  inputMode="numeric"
-                  value={form.ftp_port}
+                  min={1}
+                  max={65535}
+                  step={1}
+                  value={form.ftp_port === '' ? null : Number(form.ftp_port)}
                   onChange={(event) => onChange({ ftp_port: event.target.value })}
+                  showStepButtons2
                 />
               </div>
               <div className="grid gap-1">

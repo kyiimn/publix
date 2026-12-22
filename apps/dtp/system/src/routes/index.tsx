@@ -12,7 +12,7 @@ function IndexPage(): React.ReactElement {
     <div className="flex flex-col gap-2">
       <h1 className="text-2xl font-bold">PUBLIX DTP - System</h1>
       <p className="text-muted-foreground">
-        사이드바에서 메뉴를 선택하세요. 새 업체를 만든 뒤 기본 계정(ADMIN)을 생성하면 DTP 편집기에 로그인할 수 있습니다.
+        사이드바에서 메뉴를 선택하세요. 새 업체를 만든 뒤 기본 계정을 생성하면 DTP 편집기에 로그인할 수 있습니다.
       </p>
     </div>
   );

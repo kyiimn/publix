@@ -107,7 +107,7 @@ function ColorPage(): React.ReactElement {
     } catch (err) {
       const message =
         err instanceof ApiError
-          ? `색상 목록을 불러올 수 없습니다. (HTTP ${err.status})`
+          ? `색상 목록을 불러올 수 없습니다. HTTP ${err.status}`
           : '색상 목록을 불러올 수 없습니다.';
       setError(message);
     }

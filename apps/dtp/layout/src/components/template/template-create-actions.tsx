@@ -41,11 +41,11 @@ export const TemplateCreateActions = ({
     <div className="flex items-center gap-2">
       <Button type="button" size="sm" variant="outline" onClick={() => setSpecOpen(true)}>
         <Plus />
-        새 템플릿 — 용지 규격
+        새 템플릿
       </Button>
       <Button type="button" size="sm" variant="outline" onClick={() => setFromDocumentOpen(true)}>
         <Plus />
-        새 템플릿 — 기존 문서에서
+        문서에서 가져오기
       </Button>
       <CreateTemplateFromSpecDialogs
         specOpen={specOpen}

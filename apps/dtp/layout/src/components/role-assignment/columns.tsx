@@ -14,7 +14,7 @@ const DTP_ROLE_LABELS: Record<DtpRole, string> = {
   REVIEWER: '검토자',
   APPROVER: '승인자',
   OUTPUT: '출력자',
-  PLANNER: '기획자(PLANNER)',
+  PLANNER: '기획자',
 };
 
 const EFFECT_LABELS: Record<PermissionEffect, string> = {

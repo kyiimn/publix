@@ -1,6 +1,5 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { DocumentTemplateResponse } from '@publix/dtp-dto';
 import { DataTable } from '@publix/ui';
 import { createColumns, formatTemplateScope } from './columns';
@@ -38,10 +37,7 @@ describe('formatTemplateScope', () => {
 
 describe('createColumns', () => {
   it('renders 사용/미사용 and the em dash description fallback', () => {
-    const columns = createColumns(
-      { titleLabel: () => undefined },
-      { onAuthor: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn() },
-    );
+    const columns = createColumns({ titleLabel: () => undefined });
     render(
       <DataTable
         columns={columns}
@@ -69,24 +65,12 @@ describe('createColumns', () => {
     expect(within(unusedRow).getByText('설명 있음')).toBeTruthy();
   });
 
-  it('invokes each row action handler with the row template', async () => {
-    const user = userEvent.setup();
-    const template = makeTemplate();
-    const onAuthor = vi.fn();
-    const onEdit = vi.fn();
-    const onDelete = vi.fn();
-    const columns = createColumns(
-      { titleLabel: () => undefined },
-      { onAuthor, onEdit, onDelete },
-    );
-    render(<DataTable columns={columns} data={[template]} hidePagination />);
+  it('does not render row action buttons', () => {
+    const columns = createColumns({ titleLabel: () => undefined });
+    render(<DataTable columns={columns} data={[makeTemplate()]} hidePagination />);
 
-    await user.click(screen.getByRole('button', { name: '작성' }));
-    await user.click(screen.getByRole('button', { name: '정보 수정' }));
-    await user.click(screen.getByRole('button', { name: '삭제' }));
-
-    expect(onAuthor).toHaveBeenCalledWith(template);
-    expect(onEdit).toHaveBeenCalledWith(template);
-    expect(onDelete).toHaveBeenCalledWith(template);
+    expect(screen.queryByRole('button', { name: '작성' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '정보 수정' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '삭제' })).toBeNull();
   });
 });

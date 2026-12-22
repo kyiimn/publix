@@ -28,6 +28,7 @@ import {
   Input,
   Label,
   Textarea,
+  toast,
 } from '@publix/ui';
 import {
   renderContextMenuItems,
@@ -99,13 +100,11 @@ export function ArticlePane(_props: PanelSlotProps): React.ReactElement {
   const editManager = useEditManagerContext();
 
   const [data, setData] = React.useState<ArticleListResponse>({ items: [], total: 0 });
-  const [listError, setListError] = React.useState<string | null>(null);
   const [selectedArticle, setSelectedArticle] = React.useState<ArticleResponse | null>(null);
   const [editorOpen, setEditorOpen] = React.useState(false);
   const [mode, setMode] = React.useState<'create' | 'edit'>('create');
   const [editingArticle, setEditingArticle] = React.useState<ArticleResponse | null>(null);
   const [form, setForm] = React.useState<ArticleFormState>(EMPTY_FORM);
-  const [formError, setFormError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
 
@@ -115,7 +114,6 @@ export function ArticlePane(_props: PanelSlotProps): React.ReactElement {
       return;
     }
     try {
-      setListError(null);
       const qs = buildQueryString({ titleUid, page: 1, limit: LIST_LIMIT });
       const result = await fetchApi<ArticleListResponse>(`/articles${qs}`);
       if (result) {
@@ -124,9 +122,9 @@ export function ArticlePane(_props: PanelSlotProps): React.ReactElement {
     } catch (err) {
       const message =
         err instanceof ApiError
-          ? `기사 목록을 불러올 수 없습니다. (${getErrorMessage(err)})`
+          ? `기사 목록을 불러올 수 없습니다. ${getErrorMessage(err)}`
           : '기사 목록을 불러올 수 없습니다.';
-      setListError(message);
+      toast.add({ type: 'error', description: message });
       logger.error('Failed to load articles', { err });
     }
   }, [titleUid]);
@@ -139,7 +137,6 @@ export function ArticlePane(_props: PanelSlotProps): React.ReactElement {
     setMode('create');
     setEditingArticle(null);
     setForm(EMPTY_FORM);
-    setFormError(null);
     setEditorOpen(true);
   }, []);
 
@@ -147,7 +144,6 @@ export function ArticlePane(_props: PanelSlotProps): React.ReactElement {
     setMode('edit');
     setEditingArticle(article);
     setForm({ name: article.name, body: article.body ?? '' });
-    setFormError(null);
     setEditorOpen(true);
   }, []);
 
@@ -155,7 +151,6 @@ export function ArticlePane(_props: PanelSlotProps): React.ReactElement {
     setEditorOpen(false);
     setEditingArticle(null);
     setForm(EMPTY_FORM);
-    setFormError(null);
   }, []);
 
   const handleRowDoubleClick = React.useCallback(
@@ -217,14 +212,13 @@ export function ArticlePane(_props: PanelSlotProps): React.ReactElement {
     async (event: React.FormEvent): Promise<void> => {
       event.preventDefault();
       if (!titleUid) {
-        setFormError('제목 정보가 없습니다.');
+        toast.add({ type: 'error', description: '제목 정보가 없습니다.' });
         return;
       }
       if (form.name.trim() === '') {
-        setFormError('제목을 입력하세요.');
+        toast.add({ type: 'error', description: '제목을 입력하세요.' });
         return;
       }
-      setFormError(null);
       setSubmitting(true);
       try {
         if (mode === 'create') {
@@ -248,7 +242,7 @@ export function ArticlePane(_props: PanelSlotProps): React.ReactElement {
         await refreshData();
         closeEditor();
       } catch (err) {
-        setFormError(getErrorMessage(err));
+        toast.add({ type: 'error', description: getErrorMessage(err) });
         logger.error('Failed to save article', { err });
       } finally {
         setSubmitting(false);
@@ -268,7 +262,7 @@ export function ArticlePane(_props: PanelSlotProps): React.ReactElement {
       closeEditor();
       setSelectedArticle((prev) => (prev?.uid === target.uid ? null : prev));
     } catch (err) {
-      setFormError(getErrorMessage(err));
+      toast.add({ type: 'error', description: getErrorMessage(err) });
       logger.error('Failed to delete article', { err });
     } finally {
       setSubmitting(false);
@@ -284,11 +278,6 @@ export function ArticlePane(_props: PanelSlotProps): React.ReactElement {
           등록
         </Button>
       </div>
-      {listError && (
-        <div className="border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-          {listError}
-        </div>
-      )}
       <div className="min-h-0 flex-1">
         <ContextMenu>
           <ContextMenuTrigger className="flex h-full flex-col overflow-hidden">
@@ -310,11 +299,6 @@ export function ArticlePane(_props: PanelSlotProps): React.ReactElement {
             <DialogTitle>{mode === 'create' ? '기사 등록' : '기사 수정'}</DialogTitle>
             <DialogDescription>제목 스코프의 기사를 등록하거나 수정합니다.</DialogDescription>
           </DialogHeader>
-          {formError && (
-            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {formError}
-            </div>
-          )}
           <form id="article-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
             <div className="grid gap-2">
               <Label htmlFor="article-name">

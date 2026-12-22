@@ -14,7 +14,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  Input,
   Label,
   Select,
   SelectContent,
@@ -308,16 +307,17 @@ export const PaperSpecDialog = ({
             <div className="grid grid-cols-2 gap-4">
               <div className="grid gap-2">
                 <Label htmlFor="paper-spec-columns">단 수</Label>
-                <Input
+                <UnitInput
                   id="paper-spec-columns"
-                  type="number"
                   min={1}
                   max={12}
+                  step={1}
                   value={form.columnCount}
                   onChange={(event) => {
                     const next = Math.max(1, Math.min(12, Number(event.target.value) || 1));
                     patch({ columnCount: next });
                   }}
+                  showStepButtons2
                 />
               </div>
               <div className="grid gap-2">

@@ -35,21 +35,21 @@ type UnitForm = {
 };
 
 const FONT_SIZE_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
-  { value: 'Q', label: '급 (Q)' },
-  { value: 'pt', label: '포인트 (pt)' },
-  { value: 'mm', label: '밀리미터 (mm)' },
+  { value: 'Q', label: '급 Q' },
+  { value: 'pt', label: '포인트 pt' },
+  { value: 'mm', label: '밀리미터 mm' },
 ];
 
 const LINE_GAP_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
-  { value: 'H', label: '배 (H)' },
-  { value: 'pt', label: '포인트 (pt)' },
-  { value: 'mm', label: '밀리미터 (mm)' },
-  { value: 'percent', label: '퍼센트 (%)' },
+  { value: 'H', label: '배 H' },
+  { value: 'pt', label: '포인트 pt' },
+  { value: 'mm', label: '밀리미터 mm' },
+  { value: 'percent', label: '퍼센트 %' },
 ];
 
 const LETTER_SPACING_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
-  { value: 'U', label: 'U (1/32 em)' },
-  { value: 'percent', label: '퍼센트 (%)' },
+  { value: 'U', label: 'U 1/32 em' },
+  { value: 'percent', label: '퍼센트 %' },
 ];
 
 type UnitDialogProps = {

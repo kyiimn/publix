@@ -1,12 +1,15 @@
 import * as React from 'react';
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
+import { FilePenLine } from 'lucide-react';
 import { z } from 'zod';
-import { fetchApi, getErrorMessage } from '@publix/core';
+import { ApiError, fetchApi, getErrorMessage } from '@publix/core';
 import type { DocumentTemplateListResponse, DocumentTemplateResponse } from '@publix/dtp-dto';
 import {
   Button,
+  ContextMenuItem,
   DataTable,
   Input,
+  useCrudRowMenu,
   useDebouncedSearch,
   useSaveRouteSearch,
   type OnChangeFn,
@@ -14,7 +17,6 @@ import {
 } from '@publix/ui';
 import {
   createColumns,
-  DocumentTemplateDeleteDialog,
   DocumentTemplateMetadataDialog,
   TemplateCreateActions,
 } from '@/components/template';
@@ -43,7 +45,6 @@ const TemplateCatalogPage = (): React.ReactElement => {
   const [error, setError] = React.useState<string | null>(null);
   const [sorting, setSorting] = React.useState<SortingState>([]);
   const [editing, setEditing] = React.useState<DocumentTemplateResponse | undefined>(undefined);
-  const [deleting, setDeleting] = React.useState<DocumentTemplateResponse | undefined>(undefined);
   const listSeqRef = React.useRef(0);
 
   const { inputValue, setInputValue } = useDebouncedSearch({
@@ -93,7 +94,7 @@ const TemplateCatalogPage = (): React.ReactElement => {
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        setError((prev) => prev ?? getErrorMessage(err, '출판물 목록을 불러올 수 없습니다.'));
+        setError((prev) => prev ?? getErrorMessage(err, '출판물을 불러올 수 없습니다.'));
       });
     return () => {
       cancelled = true;
@@ -114,18 +115,36 @@ const TemplateCatalogPage = (): React.ReactElement => {
     setEditing(template);
   }, []);
 
-  const handleDelete = React.useCallback((template: DocumentTemplateResponse): void => {
-    setDeleting(template);
-  }, []);
-
   const columns = React.useMemo(
-    () =>
-      createColumns(
-        { titleLabel: (uid) => titleNames.get(uid) },
-        { onAuthor: handleOpenTemplateEditor, onEdit: handleEdit, onDelete: handleDelete },
-      ),
-    [titleNames, handleOpenTemplateEditor, handleEdit, handleDelete],
+    () => createColumns({ titleLabel: (uid) => titleNames.get(uid) }),
+    [titleNames],
   );
+
+  const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<DocumentTemplateResponse>({
+    subject: '문서 템플릿',
+    triggerClassName: 'flex flex-col gap-4 flex-1 min-w-0 overflow-hidden',
+    editLabel: '정보 수정',
+    onEdit: handleEdit,
+    onDelete: async (template) => {
+      try {
+        await fetchApi(`/document-templates/${encodeURIComponent(template.uid)}`, {
+          method: 'DELETE',
+        });
+        await refreshData();
+      } catch (err) {
+        if (err instanceof ApiError && err.code === 'TEMPLATE_IN_USE') {
+          throw new Error('구성 템플릿에서 사용 중이므로 삭제할 수 없습니다.');
+        }
+        throw new Error(getErrorMessage(err, '문서 템플릿 삭제에 실패했습니다.'));
+      }
+    },
+    extraItems: (template) => (
+      <ContextMenuItem onClick={() => handleOpenTemplateEditor(template)}>
+        <FilePenLine className="mr-2 h-4 w-4" />
+        템플릿 편집
+      </ContextMenuItem>
+    ),
+  });
 
   const titleOptions = React.useMemo(
     () => Array.from(titleNames.entries()).map(([uid, name]) => ({ uid, name })),
@@ -201,37 +220,41 @@ const TemplateCatalogPage = (): React.ReactElement => {
           {error}
         </div>
       )}
-      <DataTable
-        columns={columns}
-        data={data.items}
-        serverSide
-        total={data.total}
-        pageCount={pageCount}
-        sorting={sorting}
-        onSortingChange={setSorting}
-        pageIndex={page - 1}
-        onPageIndexChange={handlePageIndexChange}
-        pageSize={limit}
-        onPageSizeChange={handlePageSizeChange}
-        onRowDoubleClick={handleEdit}
-        toolbar={() => (
-          <div className="flex items-center gap-2">
-            <Input
-              placeholder="문서 템플릿명으로 검색..."
-              value={inputValue}
-              onChange={(event) => setInputValue(event.target.value)}
-              className="max-w-52"
-            />
-            <div className="ml-auto">
-              <TemplateCreateActions
-                titles={titleOptions}
-                onCreated={() => void refreshData()}
-                onOpenTemplateEditor={handleOpenTemplateEditor}
+      {contextMenuWrapper((onRowContextMenu) => (
+        <DataTable
+          columns={columns}
+          data={data.items}
+          serverSide
+          total={data.total}
+          pageCount={pageCount}
+          sorting={sorting}
+          onSortingChange={setSorting}
+          pageIndex={page - 1}
+          onPageIndexChange={handlePageIndexChange}
+          pageSize={limit}
+          onPageSizeChange={handlePageSizeChange}
+          onRowDoubleClick={handleEdit}
+          onRowContextMenu={onRowContextMenu}
+          toolbar={() => (
+            <div className="flex items-center gap-2">
+              <Input
+                placeholder="문서 템플릿명으로 검색..."
+                value={inputValue}
+                onChange={(event) => setInputValue(event.target.value)}
+                className="max-w-52"
               />
+              <div className="ml-auto">
+                <TemplateCreateActions
+                  titles={titleOptions}
+                  onCreated={() => void refreshData()}
+                  onOpenTemplateEditor={handleOpenTemplateEditor}
+                />
+              </div>
             </div>
-          </div>
-        )}
-      />
+          )}
+        />
+      ))}
+      {deleteConfirmDialog}
       <DocumentTemplateMetadataDialog
         open={editing !== undefined}
         onOpenChange={(open) => {
@@ -240,13 +263,6 @@ const TemplateCatalogPage = (): React.ReactElement => {
         template={editing}
         titleLabel={(uid) => titleNames.get(uid)}
         onSaved={() => void refreshData()}
-      />
-      <DocumentTemplateDeleteDialog
-        open={deleting !== undefined}
-        onOpenChange={(open) => {
-          if (!open) setDeleting(undefined);
-        }}
-        template={deleting}
         onDeleted={() => void refreshData()}
       />
     </div>

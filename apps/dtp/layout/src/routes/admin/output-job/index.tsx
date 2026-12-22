@@ -86,7 +86,7 @@ function OutputJobPage(): React.ReactElement {
     } catch (err) {
       const message =
         err instanceof ApiError
-          ? `출력 작업 목록을 불러올 수 없습니다. (HTTP ${err.status})`
+          ? `출력 작업 목록을 불러올 수 없습니다. HTTP ${err.status}`
           : '출력 작업 목록을 불러올 수 없습니다.';
       setError(message);
     }
@@ -119,7 +119,7 @@ function OutputJobPage(): React.ReactElement {
       } catch (err) {
         const message =
           err instanceof ApiError
-            ? `출력 작업 취소에 실패했습니다. (HTTP ${err.status})`
+            ? `출력 작업 취소에 실패했습니다. HTTP ${err.status}`
             : '출력 작업 취소에 실패했습니다.';
         setActionError(message);
       }
@@ -143,7 +143,7 @@ function OutputJobPage(): React.ReactElement {
     } catch (err) {
       const message =
         err instanceof ApiError
-          ? `출력 파일 다운로드에 실패했습니다. (HTTP ${err.status})`
+          ? `출력 파일 다운로드에 실패했습니다. HTTP ${err.status}`
           : '출력 파일 다운로드에 실패했습니다.';
       setActionError(message);
     }

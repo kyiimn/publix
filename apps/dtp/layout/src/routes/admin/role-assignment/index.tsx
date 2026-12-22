@@ -116,7 +116,7 @@ function RoleAssignmentPage(): React.ReactElement {
     } catch (err) {
       const message =
         err instanceof ApiError
-          ? `역할 부여 목록을 불러올 수 없습니다. (HTTP ${err.status})`
+          ? `역할 부여 목록을 불러올 수 없습니다. HTTP ${err.status}`
           : '역할 부여 목록을 불러올 수 없습니다.';
       setError(message);
     }

@@ -24,6 +24,7 @@ import {
   Input,
   Label,
   Textarea,
+  UnitInput,
 } from '@publix/ui';
 
 const percentText = z
@@ -291,14 +292,16 @@ export const ColorDialog = ({
                 </div>
                 <div className="grid gap-2">
                   <Label htmlFor="sort">정렬 순서</Label>
-                  <Input
+                  <UnitInput
                     id="sort"
-                    inputMode="numeric"
-                    value={form.sort}
+                    min={0}
+                    step={1}
+                    placeholder="0"
+                    value={form.sort === '' ? null : Number(form.sort)}
                     onChange={(event) =>
                       setForm((prev) => ({ ...prev, sort: event.target.value }))
                     }
-                    placeholder="0"
+                    showStepButtons2
                   />
                   <p className="text-xs text-muted-foreground">0 이상의 정수를 입력하세요</p>
                   {fieldErrors.sort && (
@@ -344,16 +347,16 @@ export const ColorDialog = ({
                       <Label htmlFor={channel} className="text-xs">
                         {channel.toUpperCase()}
                       </Label>
-                      <Input
+                      <UnitInput
                         id={channel}
-                        type="number"
                         min={0}
                         max={100}
-                        value={form[channel]}
+                        step={1}
+                        value={form[channel] === '' ? null : Number(form[channel])}
                         onChange={(event) =>
                           setForm((prev) => ({ ...prev, [channel]: event.target.value }))
                         }
-                        className="h-8 text-center"
+                        showStepButtons2
                       />
                     </div>
                   ))}
