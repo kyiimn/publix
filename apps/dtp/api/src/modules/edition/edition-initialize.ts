@@ -4,6 +4,7 @@ import {
   LogModule,
   prisma,
   type Book,
+  type BookCompositionTemplate,
   type Document,
   type Edition,
   type RoleAssignment,
@@ -37,6 +38,7 @@ import {
   formatEdition,
 } from "./edition.service";
 
+// D3: 인스턴스는 템플릿과 독립 — sourceUid는 정보성 기록(재적용 씨앗), 템플릿 후속 변경의 영향 없음.
 const logger = createLogger("EditionInitializeService");
 
 const formatBookSummary = (
@@ -50,6 +52,7 @@ const formatBookSummary = (
   description: book.description,
   version: book.version,
   styleSourceDocUid: book.styleSourceDocUid,
+  sourceCompositionUid: book.sourceCompositionUid,
   documentCount,
   createdAt: book.createdAt.toISOString(),
   updatedAt: book.updatedAt.toISOString(),
@@ -149,6 +152,50 @@ export class EditionInitializeService {
         const publicationType = titleRow.publicationType;
         assertPublicationTypeFields(publicationType, dto.edition);
 
+        let compositionTemplate: BookCompositionTemplate | null = null;
+        let compositionSlotUids: ReadonlySet<string> | null = null;
+        if (dto.bookCompositionUid !== undefined) {
+          compositionTemplate = await tx.bookCompositionTemplate.findUnique({
+            where: { uid: dto.bookCompositionUid },
+          });
+          if (compositionTemplate === null) {
+            throw new HttpError(
+              404,
+              "Book composition template not found",
+              ErrorCode.NOT_FOUND,
+            );
+          }
+          if (compositionTemplate.companyUid !== companyUid) {
+            throw new HttpError(
+              403,
+              "Book composition template does not belong to your company",
+              ErrorCode.SCOPE_MISMATCH,
+            );
+          }
+          if (!compositionTemplate.isUse) {
+            throw new HttpError(
+              422,
+              "Book composition template is inactive",
+              ErrorCode.VALIDATION_ERROR,
+            );
+          }
+          if (
+            compositionTemplate.titleUid !== null &&
+            compositionTemplate.titleUid !== titleUid
+          ) {
+            throw new HttpError(
+              422,
+              "Book composition template belongs to a different title",
+              ErrorCode.VALIDATION_ERROR,
+            );
+          }
+          const slotRows = await tx.bookCompositionTemplateItem.findMany({
+            where: { compositionUid: compositionTemplate.uid },
+            select: { uid: true },
+          });
+          compositionSlotUids = new Set(slotRows.map((row) => row.uid));
+        }
+
         const edition = await tx.edition.create({
           data: {
             companyUid,
@@ -205,6 +252,17 @@ export class EditionInitializeService {
               ErrorCode.VALIDATION_ERROR,
             );
           }
+          if (
+            compositionSlotUids !== null &&
+            item.sourceSlotUid !== undefined &&
+            !compositionSlotUids.has(item.sourceSlotUid)
+          ) {
+            throw new HttpError(
+              422,
+              "Book composition slot mismatch",
+              ErrorCode.VALIDATION_ERROR,
+            );
+          }
           const content = await storage.read(template.storageUid);
           const newDocUid = randomUUID();
           const newStorageUid = await storage.save(
@@ -226,12 +284,17 @@ export class EditionInitializeService {
               isLock: false,
               lockUserUid: null,
               lockExpiresAt: null,
+              assignedUserUid: item.assigneeUserUid ?? null,
               createdUserUid: user.uid,
               updatedUserUid: user.uid,
             },
           });
           documents.push(doc);
         }
+
+        const styleSourceIndex = dto.items.findIndex((item) => item.isStyleSource === true);
+        const styleSourceDocUid =
+          documents[styleSourceIndex >= 0 ? styleSourceIndex : 0]?.uid ?? null;
 
         let book: Book | null = null;
         if (dto.bookName !== undefined) {
@@ -240,7 +303,13 @@ export class EditionInitializeService {
               companyUid,
               editionUid: edition.uid,
               name: dto.bookName,
-              styleSourceDocUid: documents[0]?.uid ?? null,
+              styleSourceDocUid,
+              sourceCompositionUid: dto.bookCompositionUid ?? null,
+              ...(dto.bookCompositionUid !== undefined &&
+                compositionTemplate !== null &&
+                compositionTemplate.numberingOptions !== null && {
+                  numberingOptions: toJsonInput(compositionTemplate.numberingOptions),
+                }),
               createdUserUid: user.uid,
               updatedUserUid: user.uid,
             },
@@ -249,6 +318,7 @@ export class EditionInitializeService {
             data: documents.map((doc, index) => ({
               bookUid: createdBook.uid,
               documentUid: doc.uid,
+              sourceSlotUid: dto.items[index]?.sourceSlotUid ?? null,
               sortOrder: index,
             })),
           });
@@ -316,6 +386,9 @@ export class EditionInitializeService {
         initialize: true,
         documentCount: result.documents.length,
         bookCreated: result.book !== null,
+        ...(dto.bookCompositionUid !== undefined && {
+          bookCompositionUid: dto.bookCompositionUid,
+        }),
       },
     });
 

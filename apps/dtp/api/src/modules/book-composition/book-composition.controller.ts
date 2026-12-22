@@ -1,23 +1,23 @@
 import { Request, Response, NextFunction } from "express";
 import {
-  createEditionCompositionSchema,
-  editionCompositionListQuerySchema,
-  replaceEditionCompositionItemsSchema,
+  bookCompositionListQuerySchema,
+  createBookCompositionSchema,
+  replaceBookCompositionItemsSchema,
   uidParamSchema,
-  updateEditionCompositionSchema,
+  updateBookCompositionSchema,
 } from "@publix/dtp-dto";
 import { requireUser } from "@/lib/request-guards";
 import { parseOrNext } from "@/lib/parse-or-next";
-import { EditionCompositionService } from "./edition-composition.service";
+import { BookCompositionService } from "./book-composition.service";
 
-export class EditionCompositionController {
-  constructor(private readonly _service: EditionCompositionService) {}
+export class BookCompositionController {
+  constructor(private readonly _service: BookCompositionService) {}
 
   list = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const user = requireUser(req);
       const query = parseOrNext(
-        editionCompositionListQuerySchema.safeParse(req.query),
+        bookCompositionListQuerySchema.safeParse(req.query),
         next,
       );
       if (query === null) return;
@@ -51,7 +51,7 @@ export class EditionCompositionController {
   create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const user = requireUser(req);
-      const dto = parseOrNext(createEditionCompositionSchema.safeParse(req.body), next);
+      const dto = parseOrNext(createBookCompositionSchema.safeParse(req.body), next);
       if (dto === null) return;
       res.status(201).json({
         ok: true,
@@ -67,7 +67,7 @@ export class EditionCompositionController {
       const user = requireUser(req);
       const params = parseOrNext(uidParamSchema.safeParse(req.params), next);
       if (params === null) return;
-      const dto = parseOrNext(updateEditionCompositionSchema.safeParse(req.body), next);
+      const dto = parseOrNext(updateBookCompositionSchema.safeParse(req.body), next);
       if (dto === null) return;
       res.status(200).json({
         ok: true,
@@ -84,7 +84,7 @@ export class EditionCompositionController {
       const params = parseOrNext(uidParamSchema.safeParse(req.params), next);
       if (params === null) return;
       const dto = parseOrNext(
-        replaceEditionCompositionItemsSchema.safeParse(req.body),
+        replaceBookCompositionItemsSchema.safeParse(req.body),
         next,
       );
       if (dto === null) return;

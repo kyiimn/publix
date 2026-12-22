@@ -79,4 +79,34 @@ describe("initializeEditionSchema", () => {
       }).success,
     ).toBe(false);
   });
+
+  it("rejects more than one style source item and accepts source fields", () => {
+    const dualStyle = initializeEditionSchema.safeParse({
+      titleUid: TITLE_UID,
+      edition: { name: "발행", printingNo: 1 },
+      items: [
+        { ...baseItem, documentName: "1장", isStyleSource: true },
+        { ...baseItem, documentName: "2장", isStyleSource: true },
+      ],
+    });
+    expect(dualStyle.success).toBe(false);
+    if (!dualStyle.success) {
+      expect(dualStyle.error.issues[0]?.message).toBe("스타일 소스 슬롯은 최대 1개");
+      expect(dualStyle.error.issues[0]?.path).toEqual(["items"]);
+    }
+
+    const valid = initializeEditionSchema.safeParse({
+      titleUid: TITLE_UID,
+      edition: { name: "발행", printingNo: 1 },
+      bookCompositionUid: "33333333-3333-4333-8333-333333333333",
+      items: [
+        {
+          ...baseItem,
+          sourceSlotUid: "44444444-4444-4444-8444-444444444444",
+          isStyleSource: true,
+        },
+      ],
+    });
+    expect(valid.success).toBe(true);
+  });
 });

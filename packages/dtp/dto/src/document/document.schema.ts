@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { paginationSchema } from "../shared/pagination.schema.js";
+import { booleanFilterSchema, paginationSchema } from "../shared/pagination.schema.js";
 
 /** Schema for creating a document. Initial content is cloned from a template or minimal A4 data. */
 export const createDocumentSchema = z.object({
@@ -11,11 +11,13 @@ export const createDocumentSchema = z.object({
 /** Schema for updating document metadata. */
 export const updateDocumentSchema = z.object({
   title: z.string().min(1).max(200).optional(),
+  assignedUserUid: z.string().uuid().nullable().optional(),
 });
 
 /** Schema for listing documents. */
 export const documentListQuerySchema = paginationSchema.extend({
   editionUid: z.string().uuid().optional(),
+  assignedToMe: booleanFilterSchema,
 });
 
 /** Schema for PUT document content with optimistic version check. */

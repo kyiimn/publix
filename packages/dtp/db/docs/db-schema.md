@@ -16,7 +16,7 @@
    - [출판물 / 발행단위 / 권한](#출판물--발행단위--권한)
    - [업체 자원 / 출판물 오버라이드](#업체-자원--출판물-오버라이드)
    - [문서 / 북 / 출력 작업](#문서--북--출력-작업)
-   - [문서 템플릿 / 구성 템플릿](#문서-템플릿--구성-템플릿)
+   - [문서 템플릿 / 북 구성 템플릿](#문서-템플릿--북-구성-템플릿)
    - [에셋 / 원고 / 배치](#에셋--원고--배치)
 5. [Enum 정의](#enum-정의)
 6. [주요 워크플로우와 테이블 관계](#주요-워크플로우와-테이블-관계)
@@ -34,7 +34,7 @@
 | 업체 자원 | 4 | `dtp_font`, `dtp_color`, `dtp_unit`, `dtp_output_preset` |
 | 출판물 오버라이드 | 4 | `dtp_title_font_policy`, `dtp_title_font_item`, `dtp_title_color_override`, `dtp_title_color_item` |
 | 문서 / 북 / 출력 작업 | 4 | `dtp_document`, `dtp_book`, `dtp_book_document`, `dtp_output_job` |
-| 문서 템플릿 / 구성 템플릿 | 3 | `dtp_document_template`, `dtp_edition_composition_template`, `dtp_edition_composition_template_item` |
+| 문서 템플릿 / 북 구성 템플릿 | 3 | `dtp_document_template`, `dtp_book_composition_template`, `dtp_book_composition_template_item` |
 | 에셋 / 원고 / 배치 | 5 | `dtp_asset`, `dtp_asset_version`, `dtp_asset_placement`, `dtp_article`, `dtp_article_placement` |
 | **합계** | **33** | |
 
@@ -78,6 +78,10 @@ dtp_company ─┬─ dtp_company_limit (1:1, company_uid unique)
              └─ dtp_oauth_client ── dtp_agent_grant (OAuth 테이블은 회사/사용자 FK 없이 uid 참조)
 
 dtp_output_job ── dtp_book (nullable) / dtp_document (nullable)
+
+북 구성 템플릿: dtp_book_composition_template ──< dtp_book_composition_template_item ── dtp_document_template
+  dtp_book.source_composition_uid ── dtp_book_composition_template (SetNull)
+  dtp_document.assigned_user_uid ── dtp_user (SetNull, D7 배정)
 ```
 
 ---
@@ -444,10 +448,11 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
 | is_lock | boolean | default false | |
 | lock_user_uid | varchar(36)? | FK → dtp_user, SetNull | |
 | lock_expires_at | timestamp? | nullable | TTL 15분 |
+| assigned_user_uid | varchar(36)? | FK → dtp_user, SetNull | D7 — 북 구성 슬롯의 임무 배정(권한 아님, 인계/뱃지/카드 용도) |
 | created_user_uid / updated_user_uid | varchar(36)? | FK → dtp_user, SetNull | |
 | created_at / updated_at | timestamp | | |
 
-- **Index:** `[company_uid, edition_uid]`, `[is_lock, lock_expires_at]`
+- **Index:** `[company_uid, edition_uid]`, `[is_lock, lock_expires_at]`, `[company_uid, assigned_user_uid]`
 
 #### `dtp_book` (Book)
 
@@ -460,7 +465,8 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
 | description | varchar(4096)? | nullable | |
 | version | int | default 1 | |
 | style_source_doc_uid | varchar(36)? | FK → dtp_document, SetNull | 스타일 소스 문서 |
-| numbering_options | jsonb? | nullable | BookNumberingOptions |
+| source_composition_uid | varchar(36)? | FK → dtp_book_composition_template, SetNull | D3 — 생성 시점 북 구성 템플릿 출처(정보성) |
+| numbering_options | jsonb? | nullable | BookNumberingOptions (템플릿 기본값 전파) |
 | sync_options | jsonb? | nullable | BookSyncOptions |
 | created_user_uid / updated_user_uid | varchar(36)? | | |
 | created_at / updated_at | timestamp | | |
@@ -474,6 +480,7 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
 | uid | varchar(36) | PK, uuid | |
 | book_uid | varchar(36) | FK → dtp_book, Cascade | |
 | document_uid | varchar(36) | FK → dtp_document, Cascade | |
+| source_slot_uid | varchar(36)? | nullable | D3 — 생성 시점 슬롯 출처(FK 없음, 정보성 스냅샷) |
 | sort_order | int | default 0 | |
 | numbering_override | jsonb? | nullable | |
 | cached_page_range | jsonb? | nullable | UI 캐시 |
@@ -512,7 +519,7 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
 
 - **Index:** `[status, created_at]`, `[company_uid, edition_uid, created_at]`, `[status, target_type, created_at]`(클레임 경로), `[status, heartbeat_at]`(Reaper 경로)
 
-### 문서 템플릿 / 구성 템플릿
+### 문서 템플릿 / 북 구성 템플릿
 
 #### `dtp_document_template` (DocumentTemplate)
 
@@ -533,11 +540,11 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
 
 - **Unique:** `[company_uid, name]`
 - **Index:** `[company_uid, title_uid]`
-- **사용처 (Usage):** `document-template.service.ts`, `template-content.ts`, `edition-initialize.ts`
+- **사용처 (Usage):** `document-template.service.ts`, `template-content.ts`, `edition-initialize.ts`, `book-composition.service.ts`
 
-#### `dtp_edition_composition_template` (EditionCompositionTemplate)
+#### `dtp_book_composition_template` (BookCompositionTemplate)
 
-문서 템플릿의 순서 목록(구성) 컨테이너.
+북 구성 템플릿 — 문서 템플릿의 순서 목록(구성) 컨테이너. `numbering_options`는 인스턴스 북에 전파되는 번호매기기 기본값(D2)이며, `sync_options`는 인스턴스 전용으로 템플릿이 소유하지 않는다.
 
 | 컬럼 | 타입 | 제약 | 설명 |
 |------|------|------|------|
@@ -546,6 +553,7 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
 | title_uid | varchar(36)? | FK → dtp_title, SetNull | null = 업체 공용 |
 | name | varchar(200) | | |
 | description | varchar(4096)? | | |
+| numbering_options | jsonb? | nullable | BookNumberingOptions(@publix/dto 단일 소스) 기본값 |
 | sort | int | default 0 | |
 | is_use | boolean | default true | |
 | created_user_uid / updated_user_uid | varchar(36)? | FK → dtp_user, SetNull | |
@@ -553,19 +561,23 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
 
 - **Unique:** `[company_uid, name]`
 - **Index:** `[company_uid, title_uid]`
+- **사용처 (Usage):** `book-composition.service.ts`, `edition-initialize.ts`, `book.service.ts`(sourceComposition)
 
-#### `dtp_edition_composition_template_item` (EditionCompositionTemplateItem)
+#### `dtp_book_composition_template_item` (BookCompositionTemplateItem)
 
 | 컬럼 | 타입 | 제약 | 설명 |
 |------|------|------|------|
 | uid | varchar(36) | PK, uuid | |
-| composition_uid | varchar(36) | FK → dtp_edition_composition_template, Cascade | |
+| composition_uid | varchar(36) | FK → dtp_book_composition_template, Cascade | |
 | document_template_uid | varchar(36) | FK → dtp_document_template, Restrict | 참조 중 템플릿 삭제 차단(`TEMPLATE_IN_USE`) |
 | document_name | varchar(200) | | 생성 문서 제목 |
+| assignee_user_uid | varchar(36)? | FK → dtp_user, SetNull | 편집자 배정(Document.assigned_user_uid로 기록) |
+| is_style_source | boolean | default false | 스타일 소스 슬롯 — 최대 1(D2) |
+| expected_pages | int? | nullable | 예정 쪽수(D6 — P2 플랫플랜 씨앗) |
 | sort_order | int | default 0 | |
-| assignee_user_uid | varchar(36)? | FK → dtp_user, SetNull | 편집자 배정 |
 
 - **Unique:** `[composition_uid, sort_order]`
+- **Partial Unique Index (원시 SQL):** `dtp_book_composition_template_item_one_style_source` — `UNIQUE (composition_uid) WHERE is_style_source` (Prisma DSL 미지원, 서비스 사전 검증과 3중 방어)
 - **Index:** `[document_template_uid]`
 
 ### 에셋 / 원고 / 배치

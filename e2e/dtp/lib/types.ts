@@ -93,6 +93,7 @@ export type DocumentDto = {
   isLock: boolean;
   lockUserUid: string | null;
   lockExpiresAt: string | null;
+  assignedUserUid: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -107,6 +108,7 @@ export type BookDocumentDto = {
   documentUid: string;
   title: string;
   sourceRef: string;
+  sourceSlotUid: string | null;
   sortOrder: number;
   version: number;
   isLock: boolean;
@@ -123,6 +125,7 @@ export type BookDto = {
   description: string | null;
   version: number;
   styleSourceDocUid: string | null;
+  sourceCompositionUid: string | null;
   numberingOptions: Record<string, unknown> | null;
   syncOptions: Record<string, unknown> | null;
   documents: BookDocumentDto[];
@@ -138,6 +141,7 @@ export type BookSummaryDto = {
   description: string | null;
   version: number;
   styleSourceDocUid: string | null;
+  sourceCompositionUid: string | null;
   documentCount: number;
   createdAt: string;
   updatedAt: string;

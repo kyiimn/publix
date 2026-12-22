@@ -70,7 +70,7 @@ afterAll(async () => {
     where: { companyUid: { in: companyUids } },
     select: { storageUid: true },
   });
-  await prisma.editionCompositionTemplate.deleteMany({
+  await prisma.bookCompositionTemplate.deleteMany({
     where: { companyUid: { in: companyUids } },
   });
   await prisma.company.deleteMany({ where: { uid: { in: companyUids } } });
@@ -210,10 +210,10 @@ describe("DocumentTemplateService", () => {
       name: `Used ${randomUUID()}`,
       data: {},
     });
-    const composition = await prisma.editionCompositionTemplate.create({
+    const composition = await prisma.bookCompositionTemplate.create({
       data: { companyUid, name: `Composition ${randomUUID()}` },
     });
-    await prisma.editionCompositionTemplateItem.create({
+    await prisma.bookCompositionTemplateItem.create({
       data: {
         compositionUid: composition.uid,
         documentTemplateUid: template.uid,

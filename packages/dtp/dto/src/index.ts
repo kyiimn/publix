@@ -37,8 +37,8 @@ export * from "./document/document.response.js";
 // Document template
 export * from "./document-template/index.js";
 
-// Edition composition template
-export * from "./edition-composition/index.js";
+// Book composition template
+export * from "./book-composition/index.js";
 
 // Book
 export * from "./book/index.js";

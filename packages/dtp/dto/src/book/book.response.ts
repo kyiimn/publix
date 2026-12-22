@@ -16,6 +16,7 @@ export type BookSummaryResponse = {
   description: string | null;
   version: number;
   styleSourceDocUid: string | null;
+  sourceCompositionUid: string | null;
   documentCount: number;
   createdAt: string;
   updatedAt: string;
@@ -27,6 +28,8 @@ export type BookDocumentItemResponse = {
   documentUid: string;
   title: string;
   sourceRef: string;
+  sourceSlotUid: string | null;
+  assignedUserUid: string | null;
   sortOrder: number;
   numbering?: BookDocumentNumberingOverrideDto;
   cachedPageRange?: BookCachedPageRangeDto;
@@ -50,6 +53,7 @@ export type BookDetailResponse = {
   description: string | null;
   version: number;
   styleSourceDocUid: string | null;
+  sourceCompositionUid: string | null;
   numberingOptions: BookNumberingOptionsDto | null;
   syncOptions: BookSyncOptionsDto | null;
   documents: BookDocumentItemResponse[];

@@ -14,14 +14,16 @@ import {
   type OnChangeFn,
   type SortingState,
 } from '@publix/ui';
-import { BookPlus } from 'lucide-react';
+import { BookPlus, Wand2 } from 'lucide-react';
 import {
   TitleDialog,
   createPublisherColumns,
   toTitlePayload,
   type TitleFormData,
 } from '@/components/title';
+import { InitializeWizardDialog } from '@/components/initialize';
 import { EditionsDialog } from '@/components/edition';
+import { PublisherTodoSection } from '@/components/document';
 import { resolveSubmitError } from '@/lib/resolve-submit-error';
 import type { TitleListResponse } from '@/lib/list-responses';
 
@@ -61,6 +63,7 @@ const TitleListPage = (): React.ReactElement => {
   const [sorting, setSorting] = React.useState<SortingState>([]);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editTitle, setEditTitle] = React.useState<TitleResponse | undefined>(undefined);
+  const [wizardOpen, setWizardOpen] = React.useState(false);
   const [detailTitleUid, setDetailTitleUid] = React.useState<string | null>(null);
 
   const { inputValue, setInputValue } = useDebouncedSearch({
@@ -190,6 +193,14 @@ const TitleListPage = (): React.ReactElement => {
           {error}
         </div>
       )}
+      <PublisherTodoSection
+        onOpenDocument={(documentUid) => {
+          void navigate({
+            to: '/editor/$documentUid',
+            params: { documentUid },
+          });
+        }}
+      />
       {contextMenuWrapper((onRowContextMenu) => (
         <DataTable
           columns={columns}
@@ -216,6 +227,15 @@ const TitleListPage = (): React.ReactElement => {
               <Button
                 className="ml-auto"
                 onClick={() => {
+                  setWizardOpen(true);
+                }}
+              >
+                <Wand2 />
+                새 발행본 만들기
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => {
                   setEditTitle(undefined);
                   setDialogOpen(true);
                 }}
@@ -240,6 +260,7 @@ const TitleListPage = (): React.ReactElement => {
         onSubmit={handleSubmit}
         onDelete={handleDelete}
       />
+      <InitializeWizardDialog open={wizardOpen} onOpenChange={setWizardOpen} />
       {detailTitleUid !== null && (
         <EditionsDialog
           open

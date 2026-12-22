@@ -170,6 +170,7 @@ describe("document module", () => {
       documentTemplateUid: template.uid,
     });
     expect(created.status).toBe(201);
+    expect(created.body.data.assignedUserUid).toBeNull();
     const docStorageUid = created.body.data.storageUid as string;
     storagePaths.push(docStorageUid);
     const stored = await readFile(storage.getPath(docStorageUid));
@@ -497,5 +498,88 @@ describe("document module", () => {
     expect(job?.createdUserUid).toBe(adminUid);
     const audit = await prisma.log.findFirst({ where: { entityUid: jobUid, action: "EXPORT" } });
     expect(audit).not.toBeNull();
+  });
+
+  it("filters assignedToMe documents and updates/clears assignment via PATCH", async () => {
+    const editionUid = await createEdition();
+    const createdA = await adminAgent.post("/documents").send({ editionUid, title: "Assign A" });
+    const createdB = await adminAgent.post("/documents").send({ editionUid, title: "Assign B" });
+    const createdC = await adminAgent.post("/documents").send({ editionUid, title: "Assign C" });
+    expect(createdA.status).toBe(201);
+    expect(createdB.status).toBe(201);
+    expect(createdC.status).toBe(201);
+    const docA = createdA.body.data.uid as string;
+    const docB = createdB.body.data.uid as string;
+
+    const setA = await adminAgent
+      .patch(`/documents/${docA}`)
+      .send({ assignedUserUid: editor2Uid });
+    expect(setA.status).toBe(200);
+    expect(setA.body.data.assignedUserUid).toBe(editor2Uid);
+    const setB = await adminAgent
+      .patch(`/documents/${docB}`)
+      .send({ assignedUserUid: adminUid });
+    expect(setB.status).toBe(200);
+
+    const otherCompany = await prisma.company.create({
+      data: { name: `Assign Other ${randomUUID()}` },
+    });
+    companyUids.push(otherCompany.uid);
+    const otherTitle = await prisma.title.create({
+      data: { companyUid: otherCompany.uid, name: `Other Title ${randomUUID()}` },
+    });
+    const otherEdition = await prisma.edition.create({
+      data: { companyUid: otherCompany.uid, titleUid: otherTitle.uid, name: `Other Ed ${randomUUID()}` },
+    });
+    await prisma.document.create({
+      data: {
+        companyUid: otherCompany.uid,
+        editionUid: otherEdition.uid,
+        title: "Foreign Assigned",
+        storageUid: `other/${randomUUID()}.json`,
+        assignedUserUid: editor2Uid,
+      },
+    });
+    const otherUser = await prisma.user.create({
+      data: {
+        companyUid: otherCompany.uid,
+        loginId: `assign-other-${randomUUID()}`,
+        password: "x",
+        name: "Other User",
+      },
+    });
+
+    const mine = await editor2Agent
+      .get("/documents")
+      .query({ editionUid, assignedToMe: "true" });
+    expect(mine.status).toBe(200);
+    expect(mine.body.data.items.map((item: { uid: string }) => item.uid)).toEqual([docA]);
+
+    const allOmitted = await editor2Agent.get("/documents").query({ editionUid });
+    expect(allOmitted.status).toBe(200);
+    expect(allOmitted.body.data.items).toHaveLength(3);
+    const allFalse = await editor2Agent
+      .get("/documents")
+      .query({ editionUid, assignedToMe: "false" });
+    expect(allFalse.status).toBe(200);
+    expect(allFalse.body.data.items).toHaveLength(3);
+
+    const cleared = await adminAgent
+      .patch(`/documents/${docA}`)
+      .send({ assignedUserUid: null });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.data.assignedUserUid).toBeNull();
+
+    const foreignAssignee = await adminAgent
+      .patch(`/documents/${docA}`)
+      .send({ assignedUserUid: otherUser.uid });
+    expect(foreignAssignee.status).toBe(403);
+    expect(foreignAssignee.body.code).toBe(ErrorCode.SCOPE_MISMATCH);
+
+    const deniedActor = await approverAgent
+      .patch(`/documents/${docA}`)
+      .send({ assignedUserUid: editor2Uid });
+    expect(deniedActor.status).toBe(403);
+    expect(deniedActor.body.code).toBe(ErrorCode.ROLE_DENIED);
   });
 });

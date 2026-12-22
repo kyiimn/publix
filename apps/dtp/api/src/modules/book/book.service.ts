@@ -74,6 +74,7 @@ const formatSummary = (
   description: book.description,
   version: book.version,
   styleSourceDocUid: book.styleSourceDocUid,
+  sourceCompositionUid: book.sourceCompositionUid,
   documentCount: book._count.documents,
   createdAt: book.createdAt.toISOString(),
   updatedAt: book.updatedAt.toISOString(),
@@ -84,6 +85,8 @@ const formatDocumentItem = (bd: BookDocumentWithDocument): BookDocumentItemRespo
   documentUid: bd.documentUid,
   title: bd.document.title,
   sourceRef: bd.documentUid,
+  sourceSlotUid: bd.sourceSlotUid,
+  assignedUserUid: bd.document.assignedUserUid,
   sortOrder: bd.sortOrder,
   ...(bd.numberingOverride !== null && {
     numbering: bd.numberingOverride as unknown as BookDocumentNumberingOverrideDto,
@@ -114,6 +117,7 @@ const formatDetail = (book: BookDetailRow): BookDetailResponse => ({
   description: book.description,
   version: book.version,
   styleSourceDocUid: book.styleSourceDocUid,
+  sourceCompositionUid: book.sourceCompositionUid,
   numberingOptions:
     book.numberingOptions !== null
       ? (book.numberingOptions as unknown as BookNumberingOptionsDto)

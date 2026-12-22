@@ -126,10 +126,10 @@ Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-a
 
 | Method / Path | Permission / state | Success | Main errors |
 |---|---|---|---|
-| `GET /documents?editionUid=` | `VIEW` | `200` | `403`, `404` |
+| `GET /documents?editionUid=&assignedToMe=` | `VIEW` (editionUid) / 인증+회사 스코프 (`assignedToMe=true` → `assignedUserUid=user.uid` AND 필터) | `200` | `403`, `404` |
 | `POST /documents` (`documentTemplateUid?`) | `EDIT` + DRAFT | `201 DocumentResponse` | `409 EDITION_NOT_EDITABLE`, `404`/`422` (template), `403 SCOPE_MISMATCH` |
 | `GET /documents/:uid` | `VIEW` | `200 DocumentResponse` | `404` |
-| `PATCH /documents/:uid` | `EDIT` + DRAFT | `200 DocumentResponse` | `409 EDITION_NOT_EDITABLE` |
+| `PATCH /documents/:uid { title?, assignedUserUid? }` | `EDIT` + DRAFT. `assignedUserUid: null` 해제, 문자열은 회사 소속 검증(`assertUserOwnership`) | `200 DocumentResponse` | `409 EDITION_NOT_EDITABLE`, `403 SCOPE_MISMATCH`, `404`, `422` |
 | `DELETE /documents/:uid` | `EDIT` + DRAFT | `204` | `409 EDITION_NOT_EDITABLE` |
 | `GET /documents/:uid/content` | `VIEW` | `200 { data, version }` | `404` |
 | `PUT /documents/:uid/content { data, baseVersion }` | `EDIT` + DRAFT | `200 { version }` | `409 DOCUMENT_LOCKED`, `409 VERSION_CONFLICT`, `409 EDITION_IMMUTABLE`, `409 EDITION_NOT_EDITABLE` |
@@ -157,16 +157,18 @@ Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-a
 | `DELETE /document-templates/:uid` | `PLANNER` | `204` | `404`, `403`, `409 TEMPLATE_IN_USE` |
 | `PUT /document-templates/:uid/content { data }` | `PLANNER` | `200 DocumentTemplateResponse` | `404`, `403` |
 
-### Edition compositions
+### Book compositions
+
+북 구성 템플릿(Book composition template) — 문서 템플릿의 순서 목록 컨테이너. 템플릿 레벨 `numberingOptions`(nullable), 슬롯 레벨 `isStyleSource`(최대 1 — DTO·서비스 사전 검증·부분 유니크 인덱스 3중 방어)와 `expectedPages`(nullable)를 소유한다.
 
 | Method / Path | Permission / state | Success | Main errors |
 |---|---|---|---|
-| `POST /edition-compositions` | `PLANNER` (title or company) | `201 EditionCompositionResponse` | `403`, `404`, `422` |
-| `GET /edition-compositions?titleUid=` | member (`titleUid` → title role 1개 이상) | `200` list | `403`, `404` |
-| `GET /edition-compositions/:uid` | member (title-scoped → title role 1개 이상) | `200 EditionCompositionResponse` | `404`, `403` |
-| `PATCH /edition-compositions/:uid` | `PLANNER` | `200 EditionCompositionResponse` | `404`, `403`, `422` |
-| `DELETE /edition-compositions/:uid` | `PLANNER` | `204` | `404`, `403` |
-| `PUT /edition-compositions/:uid/items { items }` | `PLANNER` | `200 EditionCompositionResponse` | `404`, `403`, `422` |
+| `POST /book-compositions` | `PLANNER` (title or company) | `201 BookCompositionResponse` | `403`, `404`, `422` (스타일 소스 슬롯 최대 1) |
+| `GET /book-compositions?titleUid=` | member (`titleUid` → title role 1개 이상) | `200` list | `403`, `404` |
+| `GET /book-compositions/:uid` | member (title-scoped → title role 1개 이상) | `200 BookCompositionResponse` | `404`, `403` |
+| `PATCH /book-compositions/:uid` | `PLANNER` | `200 BookCompositionResponse` | `404`, `403`, `422` |
+| `DELETE /book-compositions/:uid` | `PLANNER` | `204` | `404`, `403` |
+| `PUT /book-compositions/:uid/items { items }` | `PLANNER` | `200 BookCompositionResponse` | `404`, `403`, `422` (스타일 소스 슬롯 최대 1) |
 
 ### Assets
 

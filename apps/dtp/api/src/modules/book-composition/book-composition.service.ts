@@ -1,7 +1,8 @@
 import {
+  Prisma,
   prisma,
-  type EditionCompositionTemplate,
-  type EditionCompositionTemplateItem,
+  type BookCompositionTemplate,
+  type BookCompositionTemplateItem,
 } from "@publix/dtp-db";
 import { createLogger, ErrorCode, HttpError } from "@publix/core";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
@@ -14,31 +15,37 @@ import {
   assertTitleOwnership,
   assertUserOwnership,
 } from "@/lib/scope-assertions";
+import { toJsonInput } from "@/modules/title/title.service";
 import {
   DEFAULT_LIMIT,
-  type CreateEditionCompositionRequest,
-  type EditionCompositionItemRequest,
-  type EditionCompositionListQuery,
-  type EditionCompositionResponse,
-  type ReplaceEditionCompositionItemsRequest,
-  type UpdateEditionCompositionRequest,
+  type BookCompositionItemRequest,
+  type BookCompositionListQuery,
+  type BookCompositionResponse,
+  type BookNumberingOptionsDto,
+  type CreateBookCompositionRequest,
+  type ReplaceBookCompositionItemsRequest,
+  type UpdateBookCompositionRequest,
 } from "@publix/dtp-dto";
 import type { AuthUserEntity } from "@/modules/auth/auth.types";
 
-const logger = createLogger("EditionCompositionService");
+const logger = createLogger("BookCompositionService");
 
-type CompositionWithItems = EditionCompositionTemplate & {
-  items: EditionCompositionTemplateItem[];
+type CompositionWithItems = BookCompositionTemplate & {
+  items: BookCompositionTemplateItem[];
 };
 
 const formatComposition = (
   row: CompositionWithItems,
-): EditionCompositionResponse => ({
+): BookCompositionResponse => ({
   uid: row.uid,
   companyUid: row.companyUid,
   titleUid: row.titleUid,
   name: row.name,
   description: row.description,
+  numberingOptions:
+    row.numberingOptions !== null
+      ? (row.numberingOptions as unknown as BookNumberingOptionsDto)
+      : null,
   sort: row.sort,
   isUse: row.isUse,
   items: [...row.items]
@@ -49,6 +56,8 @@ const formatComposition = (
       documentTemplateUid: item.documentTemplateUid,
       documentName: item.documentName,
       assigneeUserUid: item.assigneeUserUid,
+      isStyleSource: item.isStyleSource,
+      expectedPages: item.expectedPages,
       sortOrder: item.sortOrder,
     })),
   createdAt: row.createdAt.toISOString(),
@@ -57,17 +66,17 @@ const formatComposition = (
 
 const includeItems = { items: { orderBy: { sortOrder: "asc" as const } } };
 
-export class EditionCompositionService {
+export class BookCompositionService {
   private loadOwned = async (
     companyUid: string,
     uid: string,
   ): Promise<CompositionWithItems> => {
-    const row = await prisma.editionCompositionTemplate.findUnique({
+    const row = await prisma.bookCompositionTemplate.findUnique({
       where: { uid },
       include: includeItems,
     });
     if (row === null || row.companyUid !== companyUid) {
-      throw new HttpError(404, "Edition composition not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "Book composition not found", ErrorCode.NOT_FOUND);
     }
     return row;
   };
@@ -95,8 +104,17 @@ export class EditionCompositionService {
   private validateItems = async (
     companyUid: string,
     compositionTitleUid: string | null,
-    items: readonly EditionCompositionItemRequest[],
+    items: readonly BookCompositionItemRequest[],
   ): Promise<void> => {
+    const styleSourceCount = items.filter((item) => item.isStyleSource === true).length;
+    if (styleSourceCount > 1) {
+      throw new HttpError(
+        422,
+        "스타일 소스 슬롯은 최대 1개",
+        ErrorCode.VALIDATION_ERROR,
+      );
+    }
+
     const distinctTemplateUids = [...new Set(items.map((item) => item.documentTemplateUid))];
     const templates = await prisma.documentTemplate.findMany({
       where: { uid: { in: distinctTemplateUids } },
@@ -146,12 +164,14 @@ export class EditionCompositionService {
 
   private toItemRows = (
     compositionUid: string,
-    items: readonly EditionCompositionItemRequest[],
+    items: readonly BookCompositionItemRequest[],
   ): Array<{
     compositionUid: string;
     documentTemplateUid: string;
     documentName: string;
     assigneeUserUid: string | null;
+    isStyleSource: boolean;
+    expectedPages: number | null;
     sortOrder: number;
   }> =>
     items.map((item, index) => ({
@@ -159,15 +179,17 @@ export class EditionCompositionService {
       documentTemplateUid: item.documentTemplateUid,
       documentName: item.documentName,
       assigneeUserUid: item.assigneeUserUid ?? null,
+      isStyleSource: item.isStyleSource ?? false,
+      expectedPages: item.expectedPages ?? null,
       sortOrder: index,
     }));
 
   list = async (
     companyUid: string,
     user: AuthUserEntity,
-    query: EditionCompositionListQuery,
+    query: BookCompositionListQuery,
   ): Promise<{
-    items: EditionCompositionResponse[];
+    items: BookCompositionResponse[];
     total: number;
     page: number | undefined;
     limit: number | undefined;
@@ -185,19 +207,19 @@ export class EditionCompositionService {
       ...(search !== undefined && { name: { contains: search, mode: "insensitive" as const } }),
     };
     const rows = effectiveLimit
-      ? await prisma.editionCompositionTemplate.findMany({
+      ? await prisma.bookCompositionTemplate.findMany({
           where,
           orderBy: [{ sort: "asc" }, { createdAt: "desc" }],
           skip: ((page ?? 1) - 1) * effectiveLimit,
           take: effectiveLimit,
           include: includeItems,
         })
-      : await prisma.editionCompositionTemplate.findMany({
+      : await prisma.bookCompositionTemplate.findMany({
           where,
           orderBy: [{ sort: "asc" }, { createdAt: "desc" }],
           include: includeItems,
         });
-    const total = await prisma.editionCompositionTemplate.count({ where });
+    const total = await prisma.bookCompositionTemplate.count({ where });
     return { items: rows.map(formatComposition), total, page, limit: effectiveLimit };
   };
 
@@ -205,7 +227,7 @@ export class EditionCompositionService {
     companyUid: string,
     user: AuthUserEntity,
     uid: string,
-  ): Promise<EditionCompositionResponse> => {
+  ): Promise<BookCompositionResponse> => {
     const row = await this.loadOwned(companyUid, uid);
     await this.assertReadAccess(user, row.titleUid);
     return formatComposition(row);
@@ -214,8 +236,8 @@ export class EditionCompositionService {
   create = async (
     companyUid: string,
     user: AuthUserEntity,
-    dto: CreateEditionCompositionRequest,
-  ): Promise<EditionCompositionResponse> => {
+    dto: CreateBookCompositionRequest,
+  ): Promise<BookCompositionResponse> => {
     const titleUid = dto.titleUid ?? null;
     if (titleUid !== null) {
       await assertTitleOwnership(companyUid, titleUid);
@@ -225,28 +247,34 @@ export class EditionCompositionService {
 
     try {
       const created = await prisma.$transaction(async (tx) => {
-        const composition = await tx.editionCompositionTemplate.create({
+        const composition = await tx.bookCompositionTemplate.create({
           data: {
             companyUid,
             titleUid,
             name: dto.name,
             description: dto.description ?? null,
+            ...(dto.numberingOptions !== undefined && {
+              numberingOptions:
+                dto.numberingOptions === null
+                  ? Prisma.DbNull
+                  : toJsonInput(dto.numberingOptions),
+            }),
             createdUserUid: user.uid,
             updatedUserUid: user.uid,
           },
         });
-        await tx.editionCompositionTemplateItem.createMany({
+        await tx.bookCompositionTemplateItem.createMany({
           data: this.toItemRows(composition.uid, dto.items),
         });
-        return tx.editionCompositionTemplate.findUnique({
+        return tx.bookCompositionTemplate.findUnique({
           where: { uid: composition.uid },
           include: includeItems,
         });
       });
       if (created === null) {
-        throw new HttpError(404, "Edition composition not found", ErrorCode.NOT_FOUND);
+        throw new HttpError(404, "Book composition not found", ErrorCode.NOT_FOUND);
       }
-      logger.log("EditionComposition created", { uid: created.uid });
+      logger.log("BookComposition created", { uid: created.uid });
       return formatComposition(created);
     } catch (error) {
       return throwPrismaAsHttpError(error, { name: "name" });
@@ -257,16 +285,22 @@ export class EditionCompositionService {
     companyUid: string,
     user: AuthUserEntity,
     uid: string,
-    dto: UpdateEditionCompositionRequest,
-  ): Promise<EditionCompositionResponse> => {
+    dto: UpdateBookCompositionRequest,
+  ): Promise<BookCompositionResponse> => {
     const existing = await this.loadOwned(companyUid, uid);
     await this.assertWriteAccess(user, existing.titleUid);
     try {
-      const updated = await prisma.editionCompositionTemplate.update({
+      const updated = await prisma.bookCompositionTemplate.update({
         where: { uid },
         data: {
           ...(dto.name !== undefined && { name: dto.name }),
           ...(dto.description !== undefined && { description: dto.description }),
+          ...(dto.numberingOptions !== undefined && {
+            numberingOptions:
+              dto.numberingOptions === null
+                ? Prisma.DbNull
+                : toJsonInput(dto.numberingOptions),
+          }),
           ...(dto.sort !== undefined && { sort: dto.sort }),
           ...(dto.isUse !== undefined && { isUse: dto.isUse }),
           updatedUserUid: user.uid,
@@ -283,36 +317,36 @@ export class EditionCompositionService {
     companyUid: string,
     user: AuthUserEntity,
     uid: string,
-    dto: ReplaceEditionCompositionItemsRequest,
-  ): Promise<EditionCompositionResponse> => {
+    dto: ReplaceBookCompositionItemsRequest,
+  ): Promise<BookCompositionResponse> => {
     const existing = await this.loadOwned(companyUid, uid);
     await this.assertWriteAccess(user, existing.titleUid);
     await this.validateItems(companyUid, existing.titleUid, dto.items);
     try {
       const updated = await prisma.$transaction(async (tx) => {
-        const current = await tx.editionCompositionTemplate.findFirst({
+        const current = await tx.bookCompositionTemplate.findFirst({
           where: { uid, companyUid },
         });
         if (current === null) {
-          throw new HttpError(404, "Edition composition not found", ErrorCode.NOT_FOUND);
+          throw new HttpError(404, "Book composition not found", ErrorCode.NOT_FOUND);
         }
-        await tx.editionCompositionTemplateItem.deleteMany({
+        await tx.bookCompositionTemplateItem.deleteMany({
           where: { compositionUid: uid },
         });
-        await tx.editionCompositionTemplateItem.createMany({
+        await tx.bookCompositionTemplateItem.createMany({
           data: this.toItemRows(uid, dto.items),
         });
-        await tx.editionCompositionTemplate.update({
+        await tx.bookCompositionTemplate.update({
           where: { uid },
           data: { updatedUserUid: user.uid },
         });
-        return tx.editionCompositionTemplate.findUnique({
+        return tx.bookCompositionTemplate.findUnique({
           where: { uid },
           include: includeItems,
         });
       });
       if (updated === null) {
-        throw new HttpError(404, "Edition composition not found", ErrorCode.NOT_FOUND);
+        throw new HttpError(404, "Book composition not found", ErrorCode.NOT_FOUND);
       }
       return formatComposition(updated);
     } catch (error) {
@@ -327,7 +361,7 @@ export class EditionCompositionService {
   ): Promise<void> => {
     const existing = await this.loadOwned(companyUid, uid);
     await this.assertWriteAccess(user, existing.titleUid);
-    await prisma.editionCompositionTemplate.delete({ where: { uid } });
-    logger.log("EditionComposition deleted", { uid });
+    await prisma.bookCompositionTemplate.delete({ where: { uid } });
+    logger.log("BookComposition deleted", { uid });
   };
 }

@@ -4,18 +4,24 @@ import {
   Button,
   Input,
   Label,
+  RadioGroup,
+  RadioGroupItem,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
+  UnitInput,
 } from '@publix/ui';
 
-export type CompositionItemForm = {
+export type BookCompositionItemForm = {
   key: string;
   documentTemplateUid: string;
   documentName: string;
   assigneeUserUid: string;
+  isStyleSource: boolean;
+  sourceSlotUid: string;
+  expectedPages: string;
 };
 
 const NO_ASSIGNEE_VALUE = '__none__';
@@ -23,30 +29,33 @@ const NO_ASSIGNEE_VALUE = '__none__';
 let nextKeySeed = 0;
 const createItemKey = (): string => {
   nextKeySeed += 1;
-  return `composition-item-${String(nextKeySeed)}`;
+  return `book-composition-item-${String(nextKeySeed)}`;
 };
 
-export const createEmptyCompositionItem = (): CompositionItemForm => ({
+export const createEmptyBookCompositionItem = (): BookCompositionItemForm => ({
   key: createItemKey(),
   documentTemplateUid: '',
   documentName: '',
   assigneeUserUid: '',
+  isStyleSource: false,
+  sourceSlotUid: '',
+  expectedPages: '',
 });
 
-export const addCompositionItem = (
-  items: readonly CompositionItemForm[],
-): CompositionItemForm[] => [...items, createEmptyCompositionItem()];
+export const addBookCompositionItem = (
+  items: readonly BookCompositionItemForm[],
+): BookCompositionItemForm[] => [...items, createEmptyBookCompositionItem()];
 
-export const removeCompositionItem = (
-  items: readonly CompositionItemForm[],
+export const removeBookCompositionItem = (
+  items: readonly BookCompositionItemForm[],
   key: string,
-): CompositionItemForm[] => items.filter((item) => item.key !== key);
+): BookCompositionItemForm[] => items.filter((item) => item.key !== key);
 
-export const moveCompositionItem = (
-  items: readonly CompositionItemForm[],
+export const moveBookCompositionItem = (
+  items: readonly BookCompositionItemForm[],
   key: string,
   direction: -1 | 1,
-): CompositionItemForm[] => {
+): BookCompositionItemForm[] => {
   const index = items.findIndex((item) => item.key === key);
   const target = index + direction;
   if (index < 0 || target < 0 || target >= items.length) return [...items];
@@ -59,39 +68,45 @@ export const moveCompositionItem = (
   return next;
 };
 
-export const duplicateCompositionItem = (
-  items: readonly CompositionItemForm[],
+export const duplicateBookCompositionItem = (
+  items: readonly BookCompositionItemForm[],
   key: string,
-): CompositionItemForm[] => {
+): BookCompositionItemForm[] => {
   const index = items.findIndex((item) => item.key === key);
   if (index < 0) return [...items];
   const source = items[index];
   if (source === undefined) return [...items];
-  const duplicate: CompositionItemForm = {
+  const duplicate: BookCompositionItemForm = {
     ...source,
     key: createItemKey(),
     documentName: `${source.documentName} (복제)`,
+    isStyleSource: false,
+    sourceSlotUid: '',
   };
   return [...items.slice(0, index + 1), duplicate, ...items.slice(index + 1)];
 };
 
-type CompositionItemListEditorProps = {
-  items: readonly CompositionItemForm[];
+type BookCompositionItemListEditorProps = {
+  items: readonly BookCompositionItemForm[];
   templates: readonly DocumentTemplateResponse[];
   users: UserOptionListResponse['items'];
-  onChange: (updater: (prev: readonly CompositionItemForm[]) => CompositionItemForm[]) => void;
-  getNewItemDefaults?: (nextIndex: number) => Partial<Omit<CompositionItemForm, 'key'>>;
+  onChange: (updater: (prev: readonly BookCompositionItemForm[]) => BookCompositionItemForm[]) => void;
+  getNewItemDefaults?: (nextIndex: number) => Partial<Omit<BookCompositionItemForm, 'key'>>;
   listClassName?: string | undefined;
 };
 
-export const CompositionItemListEditor = ({
+export const BookCompositionItemListEditor = ({
   items,
   templates,
   users,
   onChange,
   getNewItemDefaults,
   listClassName,
-}: CompositionItemListEditorProps): React.ReactElement => (
+}: BookCompositionItemListEditorProps): React.ReactElement => {
+  const styleSourceKey =
+    items.find((item) => item.isStyleSource)?.key ?? items[0]?.key ?? '';
+
+  return (
   <div className="grid gap-2">
     <div className="flex items-center justify-between">
       <Label>문서 항목</Label>
@@ -101,8 +116,8 @@ export const CompositionItemListEditor = ({
         variant="outline"
         onClick={() =>
           onChange((prev) => {
-            const created: CompositionItemForm = {
-              ...createEmptyCompositionItem(),
+            const created: BookCompositionItemForm = {
+              ...createEmptyBookCompositionItem(),
               ...(getNewItemDefaults?.(prev.length + 1) ?? {}),
             };
             return [...prev, created];
@@ -115,7 +130,16 @@ export const CompositionItemListEditor = ({
     {items.length === 0 ? (
       <p className="text-sm text-muted-foreground">문서 항목이 없습니다.</p>
     ) : (
-      <ul className={`divide-y rounded border ${listClassName ?? ''}`}>
+      <RadioGroup
+        value={styleSourceKey}
+        onValueChange={(value) => {
+          if (typeof value !== 'string') return;
+          onChange((prev) =>
+            prev.map((row) => ({ ...row, isStyleSource: row.key === value })),
+          );
+        }}
+        className={`gap-0 divide-y rounded border ${listClassName ?? ''}`}
+      >
         {items.map((item, index) => {
           const templateName =
             templates.find((template) => template.uid === item.documentTemplateUid)?.name ??
@@ -123,10 +147,23 @@ export const CompositionItemListEditor = ({
           const assigneeName =
             users.find((user) => user.uid === item.assigneeUserUid)?.name ?? '배정 없음';
           return (
-            <li
+            <div
               key={item.key}
-              className="grid grid-cols-[1fr_1fr_1fr_auto] items-center gap-2 px-3 py-2"
+              className="grid grid-cols-[auto_1fr_1fr_1fr_5.5rem_auto] items-center gap-2 px-3 py-2"
             >
+              <div className="flex items-center gap-1.5">
+                <RadioGroupItem
+                  value={item.key}
+                  id={`book-composition-style-source-${item.key}`}
+                  aria-label={`${String(index + 1)}번 항목 스타일 소스`}
+                />
+                <Label
+                  htmlFor={`book-composition-style-source-${item.key}`}
+                  className="cursor-pointer text-xs"
+                >
+                  스타일 소스
+                </Label>
+              </div>
               <Select
                 value={item.documentTemplateUid === '' ? null : item.documentTemplateUid}
                 onValueChange={(value) => {
@@ -186,6 +223,29 @@ export const CompositionItemListEditor = ({
                   ))}
                 </SelectContent>
               </Select>
+              <div>
+                <Label
+                  htmlFor={`book-composition-expected-pages-${item.key}`}
+                  className="sr-only"
+                >
+                  예정 쪽수
+                </Label>
+                <UnitInput
+                  id={`book-composition-expected-pages-${item.key}`}
+                  min={1}
+                  step={1}
+                  placeholder="예정 쪽수"
+                  value={item.expectedPages === '' ? null : Number(item.expectedPages)}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    onChange((prev) =>
+                      prev.map((row) =>
+                        row.key === item.key ? { ...row, expectedPages: value } : row,
+                      ),
+                    );
+                  }}
+                />
+              </div>
               <div className="flex items-center gap-1">
                 <Button
                   type="button"
@@ -193,7 +253,7 @@ export const CompositionItemListEditor = ({
                   variant="ghost"
                   aria-label="위로 이동"
                   disabled={index === 0}
-                  onClick={() => onChange((prev) => moveCompositionItem(prev, item.key, -1))}
+                  onClick={() => onChange((prev) => moveBookCompositionItem(prev, item.key, -1))}
                 >
                   ↑
                 </Button>
@@ -203,7 +263,7 @@ export const CompositionItemListEditor = ({
                   variant="ghost"
                   aria-label="아래로 이동"
                   disabled={index === items.length - 1}
-                  onClick={() => onChange((prev) => moveCompositionItem(prev, item.key, 1))}
+                  onClick={() => onChange((prev) => moveBookCompositionItem(prev, item.key, 1))}
                 >
                   ↓
                 </Button>
@@ -212,7 +272,7 @@ export const CompositionItemListEditor = ({
                   size="sm"
                   variant="ghost"
                   aria-label="복제"
-                  onClick={() => onChange((prev) => duplicateCompositionItem(prev, item.key))}
+                  onClick={() => onChange((prev) => duplicateBookCompositionItem(prev, item.key))}
                 >
                   복제
                 </Button>
@@ -221,15 +281,16 @@ export const CompositionItemListEditor = ({
                   size="sm"
                   variant="ghost"
                   aria-label="삭제"
-                  onClick={() => onChange((prev) => removeCompositionItem(prev, item.key))}
+                  onClick={() => onChange((prev) => removeBookCompositionItem(prev, item.key))}
                 >
                   삭제
                 </Button>
               </div>
-            </li>
+            </div>
           );
         })}
-      </ul>
+      </RadioGroup>
     )}
   </div>
-);
+  );
+};

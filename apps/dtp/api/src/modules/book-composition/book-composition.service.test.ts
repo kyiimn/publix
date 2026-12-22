@@ -5,11 +5,11 @@ import { ErrorCode } from "@publix/core";
 import { storage } from "@/lib/storage";
 import type { AuthUserEntity } from "@/modules/auth/auth.types";
 import { DocumentTemplateService } from "@/modules/document-template/document-template.service";
-import { EditionCompositionService } from "./edition-composition.service";
+import { BookCompositionService } from "./book-composition.service";
 
 const companyUids: string[] = [];
 const storagePaths: string[] = [];
-const service = new EditionCompositionService();
+const service = new BookCompositionService();
 const templateService = new DocumentTemplateService();
 
 const createCompany = async (label: string): Promise<string> => {
@@ -61,14 +61,14 @@ const createTemplateRow = async (
 };
 
 afterAll(async () => {
-  await prisma.editionCompositionTemplate.deleteMany({
+  await prisma.bookCompositionTemplate.deleteMany({
     where: { companyUid: { in: companyUids } },
   });
   await prisma.company.deleteMany({ where: { uid: { in: companyUids } } });
   await Promise.all(storagePaths.map((path) => storage.delete(path)));
 });
 
-describe("EditionCompositionService", () => {
+describe("BookCompositionService", () => {
   it("creates a composition preserving item order and reads it back", async () => {
     const companyUid = await createCompany("comp-create");
     const admin = await createAdmin(companyUid);
@@ -89,6 +89,92 @@ describe("EditionCompositionService", () => {
     expect(readBack.items.map((item) => item.documentTemplateUid)).toEqual([t1, t2]);
   });
 
+  it("persists isStyleSource, expectedPages and numberingOptions on create", async () => {
+    const companyUid = await createCompany("comp-fields");
+    const admin = await createAdmin(companyUid);
+    const t1 = await createTemplateRow(companyUid, null, `F1 ${randomUUID()}`);
+    const t2 = await createTemplateRow(companyUid, null, `F2 ${randomUUID()}`);
+    const numberingOptions = {
+      pageOrder: "continue-from-previous" as const,
+      insertBlankPage: true,
+      autoUpdatePageAndSectionNumbers: false,
+      pageCountScope: "book" as const,
+    };
+
+    const created = await service.create(companyUid, admin, {
+      name: `Fields ${randomUUID()}`,
+      numberingOptions,
+      items: [
+        {
+          documentTemplateUid: t1,
+          documentName: "1장",
+          isStyleSource: true,
+          expectedPages: 16,
+        },
+        { documentTemplateUid: t2, documentName: "2장", expectedPages: null },
+      ],
+    });
+
+    expect(created.numberingOptions).toEqual(numberingOptions);
+    expect(created.items[0]).toMatchObject({ isStyleSource: true, expectedPages: 16 });
+    expect(created.items[1]).toMatchObject({ isStyleSource: false, expectedPages: null });
+
+    const stored = await prisma.bookCompositionTemplateItem.findMany({
+      where: { compositionUid: created.uid },
+      orderBy: { sortOrder: "asc" },
+      select: { isStyleSource: true, expectedPages: true },
+    });
+    expect(stored).toEqual([
+      { isStyleSource: true, expectedPages: 16 },
+      { isStyleSource: false, expectedPages: null },
+    ]);
+  });
+
+  it("updates numberingOptions and clears it with null", async () => {
+    const companyUid = await createCompany("comp-numbering-update");
+    const admin = await createAdmin(companyUid);
+    const t1 = await createTemplateRow(companyUid, null, `N1 ${randomUUID()}`);
+    const created = await service.create(companyUid, admin, {
+      name: `Numbering ${randomUUID()}`,
+      items: [{ documentTemplateUid: t1, documentName: "1장" }],
+    });
+    expect(created.numberingOptions).toBeNull();
+
+    const updated = await service.update(companyUid, admin, created.uid, {
+      numberingOptions: { insertBlankPage: true, pageCountScope: "document" },
+    });
+    expect(updated.numberingOptions).toEqual({
+      insertBlankPage: true,
+      pageCountScope: "document",
+    });
+
+    const cleared = await service.update(companyUid, admin, created.uid, {
+      numberingOptions: null,
+    });
+    expect(cleared.numberingOptions).toBeNull();
+  });
+
+  it("rejects more than one style source slot at the service layer", async () => {
+    const companyUid = await createCompany("comp-style-limit");
+    const admin = await createAdmin(companyUid);
+    const t1 = await createTemplateRow(companyUid, null, `S1 ${randomUUID()}`);
+    const t2 = await createTemplateRow(companyUid, null, `S2 ${randomUUID()}`);
+
+    await expect(
+      service.create(companyUid, admin, {
+        name: `Style Limit ${randomUUID()}`,
+        items: [
+          { documentTemplateUid: t1, documentName: "1장", isStyleSource: true },
+          { documentTemplateUid: t2, documentName: "2장", isStyleSource: true },
+        ],
+      }),
+    ).rejects.toMatchObject({
+      status: 422,
+      code: ErrorCode.VALIDATION_ERROR,
+      message: "스타일 소스 슬롯은 최대 1개",
+    });
+  });
+
   it("replaces all items atomically", async () => {
     const companyUid = await createCompany("comp-replace");
     const admin = await createAdmin(companyUid);
@@ -102,7 +188,7 @@ describe("EditionCompositionService", () => {
 
     const updated = await service.replaceItems(companyUid, admin, created.uid, {
       items: [
-        { documentTemplateUid: t2, documentName: "new-1" },
+        { documentTemplateUid: t2, documentName: "new-1", isStyleSource: true, expectedPages: 8 },
         { documentTemplateUid: t1, documentName: "new-2" },
       ],
     });
@@ -110,6 +196,7 @@ describe("EditionCompositionService", () => {
     expect(updated.items.map((item) => item.uid)).not.toContain(oldItemUid);
     expect(updated.items.map((item) => item.documentName)).toEqual(["new-1", "new-2"]);
     expect(updated.items.map((item) => item.sortOrder)).toEqual([0, 1]);
+    expect(updated.items[0]).toMatchObject({ isStyleSource: true, expectedPages: 8 });
   });
 
   it("rejects a title-scoped template from a different title", async () => {

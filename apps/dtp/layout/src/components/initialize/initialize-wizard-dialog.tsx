@@ -8,8 +8,8 @@ import {
   type CreateEditionRequest,
   type DocumentTemplateListResponse,
   type DocumentTemplateResponse,
-  type EditionCompositionListResponse,
-  type EditionCompositionResponse,
+  type BookCompositionListResponse,
+  type BookCompositionResponse,
   type InitializeEditionFieldsRequest,
   type InitializeEditionRequest,
   type InitializeEditionResponse,
@@ -39,11 +39,11 @@ import {
   UnitInput,
 } from '@publix/ui';
 import {
-  CompositionItemListEditor,
-  createEmptyCompositionItem,
-  validateCompositionItems,
-  type CompositionItemForm,
-} from '@/components/composition';
+  BookCompositionItemListEditor,
+  createEmptyBookCompositionItem,
+  validateBookCompositionItems,
+  type BookCompositionItemForm,
+} from '@/components/book-composition';
 import {
   buildEditionPayload,
   formatBindingType,
@@ -68,7 +68,8 @@ export type InitializeWizardState = {
   edition: EditionForm;
   bookName: string;
   baseTemplateUid: string;
-  items: CompositionItemForm[];
+  bookCompositionUid: string;
+  items: BookCompositionItemForm[];
 };
 
 export const createEmptyEditionForm = (): EditionForm => ({
@@ -98,6 +99,7 @@ export const createInitialInitializeState = (): InitializeWizardState => ({
   edition: createEmptyEditionForm(),
   bookName: '',
   baseTemplateUid: '',
+  bookCompositionUid: '',
   items: [],
 });
 
@@ -125,15 +127,25 @@ export const toInitializeEditionFields = (
   }),
 });
 
-export const expandCompositionItems = (
-  composition: EditionCompositionResponse,
-): CompositionItemForm[] =>
-  composition.items.map((item) => ({
-    ...createEmptyCompositionItem(),
+export const expandBookCompositionItems = (
+  composition: BookCompositionResponse,
+): BookCompositionItemForm[] => {
+  const rows = composition.items.map((item) => ({
+    ...createEmptyBookCompositionItem(),
     documentTemplateUid: item.documentTemplateUid,
     documentName: item.documentName,
     assigneeUserUid: item.assigneeUserUid ?? '',
+    isStyleSource: item.isStyleSource,
+    sourceSlotUid: item.uid,
+    expectedPages: item.expectedPages === null ? '' : String(item.expectedPages),
   }));
+  if (rows.length > 0 && !rows.some((row) => row.isStyleSource)) {
+    return rows.map((row, index) =>
+      index === 0 ? { ...row, isStyleSource: true } : row,
+    );
+  }
+  return rows;
+};
 
 export type InitializeRequestBuildResult =
   | { ok: true; payload: InitializeEditionRequest }
@@ -163,7 +175,7 @@ export const buildInitializeRequest = (
     Object.assign(errors, editionResult.errors);
   }
 
-  const itemError = validateCompositionItems(state.items);
+  const itemError = validateBookCompositionItems(state.items);
   if (itemError !== null) errors.items = itemError;
 
   if (Object.keys(errors).length > 0 || !editionResult.ok) {
@@ -172,16 +184,22 @@ export const buildInitializeRequest = (
 
   const edition = toInitializeEditionFields(editionResult.create);
   const bookName = state.bookName.trim();
-  const items = state.items.map((item) => ({
+  const hasStyleSource = state.items.some((item) => item.isStyleSource);
+  const items = state.items.map((item, index) => ({
     documentTemplateUid: item.documentTemplateUid,
     documentName: item.documentName.trim(),
     ...(item.assigneeUserUid !== '' && { assigneeUserUid: item.assigneeUserUid }),
+    ...((hasStyleSource ? item.isStyleSource : index === 0) && { isStyleSource: true }),
+    ...(item.sourceSlotUid !== '' && { sourceSlotUid: item.sourceSlotUid }),
   }));
+  const bookCompositionField =
+    state.bookCompositionUid !== '' ? { bookCompositionUid: state.bookCompositionUid } : {};
   const payload: InitializeEditionRequest = isExisting
     ? {
         titleUid: state.titleUid.trim(),
         edition,
         ...(bookName !== '' && { bookName }),
+        ...bookCompositionField,
         items,
       }
     : {
@@ -191,6 +209,7 @@ export const buildInitializeRequest = (
         },
         edition,
         ...(bookName !== '' && { bookName }),
+        ...bookCompositionField,
         items,
       };
   return { ok: true, payload };
@@ -201,7 +220,7 @@ type InitializeWizardDialogProps = {
   onOpenChange: (open: boolean) => void;
 };
 
-const STEP_LABELS = ['출판물', '발행본', '용지 규격', '구성·배정', '검토'] as const;
+const STEP_LABELS = ['출판물', '발행본', '용지 규격', '북 구성·배정', '검토'] as const;
 
 export const InitializeWizardDialog = ({
   open,
@@ -211,7 +230,7 @@ export const InitializeWizardDialog = ({
   const [step, setStep] = React.useState(1);
   const [state, setState] = React.useState<InitializeWizardState>(createInitialInitializeState);
   const [titles, setTitles] = React.useState<TitleResponse[]>([]);
-  const [compositions, setCompositions] = React.useState<EditionCompositionResponse[]>([]);
+  const [compositions, setCompositions] = React.useState<BookCompositionResponse[]>([]);
   const [templates, setTemplates] = React.useState<DocumentTemplateResponse[]>([]);
   const [users, setUsers] = React.useState<UserOptionListResponse['items']>([]);
   const [outputPresets, setOutputPresets] = React.useState<OutputPresetResponse[]>([]);
@@ -219,6 +238,9 @@ export const InitializeWizardDialog = ({
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const [submitting, setSubmitting] = React.useState(false);
   const [specOpen, setSpecOpen] = React.useState(false);
+  const [inlineSaveOpen, setInlineSaveOpen] = React.useState(false);
+  const [inlineSaveName, setInlineSaveName] = React.useState('현재 구성');
+  const [inlineSaving, setInlineSaving] = React.useState(false);
 
   const selectedTitle = titles.find((title) => title.uid === state.titleUid);
   const publicationType: PublicationType =
@@ -234,6 +256,9 @@ export const InitializeWizardDialog = ({
     setErrors({});
     setSubmitting(false);
     setSpecOpen(false);
+    setInlineSaveOpen(false);
+    setInlineSaveName('현재 구성');
+    setInlineSaving(false);
   }, [open]);
 
   React.useEffect(() => {
@@ -279,14 +304,14 @@ export const InitializeWizardDialog = ({
       state.titleMode === 'existing' && state.titleUid !== ''
         ? `?titleUid=${encodeURIComponent(state.titleUid)}`
         : '';
-    void fetchApi<EditionCompositionListResponse>(`/edition-compositions${query}`)
+    void fetchApi<BookCompositionListResponse>(`/book-compositions${query}`)
       .then((result) => {
         if (!cancelled) setCompositions(result?.items ?? []);
       })
       .catch((err: unknown) => {
         if (!cancelled) {
           setCompositions([]);
-          toast.add({ type: 'error', description: getErrorMessage(err, '구성 템플릿을 불러올 수 없습니다.') });
+          toast.add({ type: 'error', description: getErrorMessage(err, '북 구성 템플릿을 불러올 수 없습니다.') });
         }
       });
     return () => {
@@ -323,13 +348,71 @@ export const InitializeWizardDialog = ({
     (value: string | null): void => {
       if (value === null) return;
       setSelectedCompositionUid(value);
-      if (value === MANUAL_COMPOSITION_VALUE) return;
+      if (value === MANUAL_COMPOSITION_VALUE) {
+        setState((prev) => ({
+          ...prev,
+          bookCompositionUid: '',
+          items: prev.items.map((row) => ({
+            ...row,
+            sourceSlotUid: '',
+            isStyleSource: false,
+          })),
+        }));
+        return;
+      }
       const composition = compositions.find((entry) => entry.uid === value);
       if (composition === undefined) return;
-      setState((prev) => ({ ...prev, items: expandCompositionItems(composition) }));
+      setState((prev) => ({
+        ...prev,
+        bookCompositionUid: value,
+        items: expandBookCompositionItems(composition),
+      }));
     },
     [compositions],
   );
+
+  const handleSaveAsBookComposition = React.useCallback(async (): Promise<void> => {
+    if (state.titleMode !== 'existing' || state.titleUid === '') return;
+    const validationError = validateBookCompositionItems(state.items);
+    if (validationError !== null) {
+      toast.add({ type: 'error', description: validationError });
+      return;
+    }
+    const name = inlineSaveName.trim();
+    if (name === '') {
+      toast.add({ type: 'error', description: '북 구성 템플릿 이름을 입력하세요.' });
+      return;
+    }
+    setInlineSaving(true);
+    try {
+      const hasStyleSource = state.items.some((item) => item.isStyleSource);
+      const items = state.items.map((item, index) => ({
+        documentTemplateUid: item.documentTemplateUid,
+        documentName: item.documentName.trim(),
+        ...(item.assigneeUserUid !== '' && { assigneeUserUid: item.assigneeUserUid }),
+        ...((hasStyleSource ? item.isStyleSource : index === 0) && { isStyleSource: true }),
+        ...(item.expectedPages !== '' && { expectedPages: Number(item.expectedPages) }),
+      }));
+      const created = await fetchApi<BookCompositionResponse>('/book-compositions', {
+        method: 'POST',
+        body: JSON.stringify({ name, titleUid: state.titleUid, items }),
+      });
+      if (created !== undefined) {
+        setCompositions((prev) =>
+          prev.some((entry) => entry.uid === created.uid) ? prev : [...prev, created],
+        );
+      }
+      setInlineSaveOpen(false);
+      toast.add({ type: 'success', description: '북 구성 템플릿으로 저장되었습니다.' });
+    } catch (err) {
+      toast.add({
+        type: 'error',
+        description: getErrorMessage(err, '북 구성 템플릿 저장에 실패했습니다.'),
+      });
+    } finally {
+      setInlineSaving(false);
+    }
+  }, [inlineSaveName, state]);
 
   const handleSpecTemplateCreated = React.useCallback(
     (template: DocumentTemplateResponse): void => {
@@ -344,7 +427,7 @@ export const InitializeWizardDialog = ({
             items: [
               ...prev.items,
               {
-                ...createEmptyCompositionItem(),
+                ...createEmptyBookCompositionItem(),
                 documentTemplateUid: template.uid,
                 documentName: `${String(prev.items.length + 1)}장`,
               },
@@ -406,7 +489,7 @@ export const InitializeWizardDialog = ({
               ...prev,
               items: [
                 {
-                  ...createEmptyCompositionItem(),
+                  ...createEmptyBookCompositionItem(),
                   documentTemplateUid: prev.baseTemplateUid,
                   documentName: '1장',
                 },
@@ -417,7 +500,7 @@ export const InitializeWizardDialog = ({
       return;
     }
     if (step === 4) {
-      const itemError = validateCompositionItems(state.items);
+      const itemError = validateBookCompositionItems(state.items);
       if (itemError !== null) {
         setErrors({ items: itemError });
         return;
@@ -514,7 +597,13 @@ export const InitializeWizardDialog = ({
                         ...prev,
                         titleMode: value,
                         ...(value === 'new' ? { titleUid: '' } : {}),
-                        items: prev.items.map((row) => ({ ...row, documentTemplateUid: '' })),
+                        bookCompositionUid: '',
+                        items: prev.items.map((row) => ({
+                          ...row,
+                          documentTemplateUid: '',
+                          sourceSlotUid: '',
+                          isStyleSource: false,
+                        })),
                       }));
                     }
                   }}
@@ -541,7 +630,13 @@ export const InitializeWizardDialog = ({
                         setState((prev) => ({
                           ...prev,
                           titleUid: value,
-                          items: prev.items.map((row) => ({ ...row, documentTemplateUid: '' })),
+                          bookCompositionUid: '',
+                          items: prev.items.map((row) => ({
+                            ...row,
+                            documentTemplateUid: '',
+                            sourceSlotUid: '',
+                            isStyleSource: false,
+                          })),
                         }));
                       }
                     }}
@@ -913,7 +1008,7 @@ export const InitializeWizardDialog = ({
           {step === 4 && (
             <div className="flex flex-col gap-4">
               <div className="grid gap-2">
-                <Label htmlFor="init-composition">구성 템플릿</Label>
+                <Label htmlFor="init-composition">북 구성 템플릿</Label>
                 <Select value={selectedCompositionUid} onValueChange={handleCompositionSelect}>
                   <SelectTrigger id="init-composition" className="w-full">
                     <SelectValue placeholder="수동 구성">{selectedCompositionName}</SelectValue>
@@ -928,7 +1023,27 @@ export const InitializeWizardDialog = ({
                   </SelectContent>
                 </Select>
               </div>
-              <div className="flex justify-end">
+              <div className="flex justify-end gap-2">
+                <span
+                  title={
+                    state.titleMode === 'existing' && state.titleUid !== ''
+                      ? undefined
+                      : '출판물을 먼저 지정하세요'
+                  }
+                >
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!(state.titleMode === 'existing' && state.titleUid !== '')}
+                    onClick={() => {
+                      setInlineSaveName('현재 구성');
+                      setInlineSaveOpen(true);
+                    }}
+                  >
+                    이 구성을 북 구성 템플릿으로 저장
+                  </Button>
+                </span>
                 <Button
                   type="button"
                   size="sm"
@@ -938,7 +1053,7 @@ export const InitializeWizardDialog = ({
                   새 용지 규격으로 템플릿 만들기
                 </Button>
               </div>
-              <CompositionItemListEditor
+              <BookCompositionItemListEditor
                 items={state.items}
                 templates={templates}
                 users={users}
@@ -982,22 +1097,36 @@ export const InitializeWizardDialog = ({
                 <span className="w-28 text-muted-foreground">책 이름</span>
                 <span>{state.bookName.trim() === '' ? '생성 안 함' : state.bookName}</span>
               </div>
+              <div className="flex gap-2">
+                <span className="w-28 text-muted-foreground">출처 북 구성 템플릿</span>
+                <span>
+                  {selectedCompositionUid === MANUAL_COMPOSITION_VALUE
+                    ? '수동 구성'
+                    : selectedCompositionName}
+                </span>
+              </div>
               <div className="grid gap-1">
                 <span className="w-28 text-muted-foreground">문서 ({state.items.length})</span>
                 <ul className="list-disc pl-5">
-                  {state.items.map((item) => (
+                  {state.items.map((item, index) => {
+                    const assigneeName =
+                      item.assigneeUserUid !== ''
+                        ? users.find((user) => user.uid === item.assigneeUserUid)?.name ?? null
+                        : null;
+                    return (
                     <li key={item.key}>
                       {item.documentName} —{' '}
                       {templates.find((template) => template.uid === item.documentTemplateUid)
                         ?.name ?? item.documentTemplateUid}
-                      {item.assigneeUserUid !== ''
-                        ? ` / 편집자: ${
-                            users.find((user) => user.uid === item.assigneeUserUid)?.name ??
-                            item.assigneeUserUid
-                          }`
+                      {assigneeName !== null ? ` / 편집자: ${assigneeName}` : ''}
+                      {(state.items.some((row) => row.isStyleSource)
+                        ? item.isStyleSource
+                        : index === 0)
+                        ? ' ★ 스타일 소스'
                         : ''}
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
               </div>
             </div>
@@ -1020,6 +1149,35 @@ export const InitializeWizardDialog = ({
               {submitting ? '생성 중...' : '발행본 만들기'}
             </Button>
           )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    <Dialog open={inlineSaveOpen} onOpenChange={setInlineSaveOpen} disablePointerDismissal>
+      <DialogContent className="sm:max-w-md" showCloseButton={false}>
+        <DialogHeader>
+          <DialogTitle>북 구성 템플릿으로 저장</DialogTitle>
+          <DialogDescription>
+            현재 문서 구성을 북 구성 템플릿으로 저장합니다.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-2 py-2">
+          <Label htmlFor="init-save-composition-name">북 구성 템플릿 이름</Label>
+          <Input
+            id="init-save-composition-name"
+            value={inlineSaveName}
+            maxLength={200}
+            onChange={(event) => setInlineSaveName(event.target.value)}
+          />
+        </div>
+        <DialogFooter>
+          <DialogClose render={<Button variant="outline" />}>취소</DialogClose>
+          <Button
+            type="button"
+            disabled={inlineSaving}
+            onClick={() => void handleSaveAsBookComposition()}
+          >
+            {inlineSaving ? '저장 중...' : '저장'}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

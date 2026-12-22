@@ -14,7 +14,7 @@ initialization flow (`docs/DTP_PUBLICATION_INIT_IMPLEMENTATION_PLAN.md`) are cov
 | 5. Screen↔PDF parity (font ALLOWLIST + color OVERRIDE) | `tests/screen-pdf-parity.spec.ts` |
 | 6. MCP E2E (browser consent → tool call → editor DOM) | `tests/mcp-reflection.spec.ts` |
 | 7. Asset immutability (v1/v2 bytes, `isOutdated`, re-place → PDF v2) | `tests/asset-immutability.spec.ts` |
-| 8. Publication initialize (save template UI → composition API → wizard UI → editor; `newTitle` API) | `tests/initialize-flow.spec.ts` |
+| 8. Publication initialize (템플릿 저장 UI → 북 구성 템플릿 API → 마법사 UI → 편집기; `newTitle` API) | `tests/initialize-flow.spec.ts` |
 
 Scenario 1 (monorepo gates + CTS non-regression) is run with the workspace commands
 (`pnpm -r typecheck`, `pnpm -r --workspace-concurrency=1 test`, `pnpm test:e2e`).
@@ -79,8 +79,8 @@ through the `/system` bootstrap API. It requires no pre-seeded accounts.
 
 ## Last recorded run (2026-12-22)
 
-- `pnpm test:e2e:dtp`: **10 passed** (8 spec files, 53.1s) — includes the new
-  `initialize-flow` scenario (템플릿 저장 → 구성 템플릿 → 마법사 → 첫 문서 편집기 + newTitle 트랜잭션).
+- `pnpm test:e2e:dtp`: **11 passed** (8 spec files, 1.1m) — includes the new
+  `initialize-flow` scenario (템플릿 저장 UI → 북 구성 템플릿 API → 마법사 UI → 편집기 + newTitle 트랜잭션).
   - export `202` elapsed ≈ 14–18 ms (asserted < 100 ms).
   - 3-doc book (60 pages) observed `RUNNING` with intermediate progress (`66%`), then `COMPLETED` (100%).
   - Storage parity: daemon PDF and `.pubxbook` CLI PDF both produced 9 pages, 4 `/Link /GoTo` annotations, and 3 outlines (`서문`/`제1장`/`제2장` at pages 0/2/6).

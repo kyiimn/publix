@@ -219,7 +219,7 @@ describe('DocumentTemplateDeleteDialog', () => {
       expect(toastSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           type: 'error',
-          description: '구성 템플릿에서 사용 중이므로 삭제할 수 없습니다.',
+          description: '북 구성 템플릿에서 사용 중이므로 삭제할 수 없습니다.',
         }),
       );
     });

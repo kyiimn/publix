@@ -107,10 +107,10 @@ export class SystemCompanyService {
   delete = async (uid: string): Promise<void> => {
     await this.getByUid(uid);
     await prisma.$transaction(async (tx) => {
-      // dtp_edition_composition_template_item → dtp_document_template is ON DELETE RESTRICT
+      // dtp_book_composition_template_item → dtp_document_template is ON DELETE RESTRICT
       // (TEMPLATE_IN_USE last defense), so composition items must be removed before
       // the company cascade can delete the referenced document templates.
-      await tx.editionCompositionTemplate.deleteMany({ where: { companyUid: uid } });
+      await tx.bookCompositionTemplate.deleteMany({ where: { companyUid: uid } });
       await tx.company.delete({ where: { uid } });
     });
     // Best-effort cleanup of per-company storage directories after DB cascade succeeds.

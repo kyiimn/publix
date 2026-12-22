@@ -44,7 +44,7 @@ model Company {
   limit           CompanyLimit?
   logs            Log[]
   documentTemplates          DocumentTemplate[]
-  editionCompositionTemplates EditionCompositionTemplate[]
+  bookCompositionTemplates   BookCompositionTemplate[]
 
   @@map("dtp_company")
 }
@@ -113,11 +113,12 @@ model User {
   articlesCreated      Article[]      @relation("article_created_user")
   articlesUpdated      Article[]      @relation("article_updated_user")
   logs                 Log[]          @relation("log_user")
-  documentTemplatesCreated        DocumentTemplate[]             @relation("document_template_created_user")
-  documentTemplatesUpdated        DocumentTemplate[]             @relation("document_template_updated_user")
-  editionCompositionTemplatesCreated EditionCompositionTemplate[] @relation("edition_composition_template_created_user")
-  editionCompositionTemplatesUpdated EditionCompositionTemplate[] @relation("edition_composition_template_updated_user")
-  editionCompositionItemAssignments EditionCompositionTemplateItem[] @relation("edition_composition_item_assignee")
+  assignedDocuments                  Document[]                     @relation("document_assigned_user")
+  documentTemplatesCreated           DocumentTemplate[]             @relation("document_template_created_user")
+  documentTemplatesUpdated           DocumentTemplate[]             @relation("document_template_updated_user")
+  bookCompositionTemplatesCreated    BookCompositionTemplate[]      @relation("book_composition_template_created_user")
+  bookCompositionTemplatesUpdated    BookCompositionTemplate[]      @relation("book_composition_template_updated_user")
+  bookCompositionAssignments         BookCompositionTemplateItem[]  @relation("book_composition_item_assignee")
 
   @@index([companyUid])
   @@map("dtp_user")
@@ -365,7 +366,7 @@ model Title {
   colorOverride   TitleColorOverride?
   roleAssignments RoleAssignment[]
   documentTemplates           DocumentTemplate[]
-  editionCompositionTemplates EditionCompositionTemplate[]
+  bookCompositionTemplates    BookCompositionTemplate[]
 
   @@unique([companyUid, name])
   @@index([companyUid])
@@ -605,7 +606,7 @@ model TitleColorItem {
 }
 
 // ─────────────────────────────────────────────────────────────────────
-// WU-B01 — DocumentTemplate · EditionCompositionTemplate (C01)
+// DocumentTemplate · BookCompositionTemplate
 // ─────────────────────────────────────────────────────────────────────
 
 /// 씨앗 DocumentData(규격+마스터+스타일+프레임)의 컨테이너.
@@ -624,56 +625,62 @@ model DocumentTemplate {
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")
 
-  company          Company            @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
-  title            Title?             @relation(fields: [titleUid], references: [uid], onDelete: SetNull)
-  createdUser      User?              @relation("document_template_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
-  updatedUser      User?              @relation("document_template_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
-  compositionItems EditionCompositionTemplateItem[]
+  company              Company                       @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
+  title                Title?                        @relation(fields: [titleUid], references: [uid], onDelete: SetNull)
+  createdUser          User?                         @relation("document_template_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
+  updatedUser          User?                         @relation("document_template_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
+  bookCompositionItems BookCompositionTemplateItem[]
 
   @@unique([companyUid, name])
   @@index([companyUid, titleUid])
   @@map("dtp_document_template")
 }
 
-model EditionCompositionTemplate {
-  uid         String  @id @default(uuid())
-  companyUid  String  @map("company_uid")
-  titleUid    String? @map("title_uid")
-  name        String  @db.VarChar(200)
-  description String? @db.VarChar(4096)
-  sort        Int     @default(0)
-  isUse       Boolean @default(true) @map("is_use")
-  createdUserUid String? @map("created_user_uid")
-  updatedUserUid String? @map("updated_user_uid")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+/// 북 구성 템플릿 — 문서 템플릿의 순서 목록(구성) 컨테이너. numberingOptions는
+/// 인스턴스 북에 전파되는 번호매기기 기본값(D2). syncOptions는 인스턴스 전용(템플릿 소유 금지).
+model BookCompositionTemplate {
+  uid              String  @id @default(uuid())
+  companyUid       String  @map("company_uid")
+  titleUid         String? @map("title_uid")
+  name             String  @db.VarChar(200)
+  description      String? @db.VarChar(4096)
+  numberingOptions Json?   @map("numbering_options") // BookNumberingOptions(@publix/dto 단일 소스) 기본값
+  sort             Int     @default(0)
+  isUse            Boolean @default(true) @map("is_use")
+  createdUserUid   String? @map("created_user_uid")
+  updatedUserUid   String? @map("updated_user_uid")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
 
-  company     Company @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
-  title       Title?  @relation(fields: [titleUid], references: [uid], onDelete: SetNull)
-  createdUser User?   @relation("edition_composition_template_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
-  updatedUser User?   @relation("edition_composition_template_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
-  items       EditionCompositionTemplateItem[]
+  company           Company                       @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
+  title             Title?                        @relation(fields: [titleUid], references: [uid], onDelete: SetNull)
+  createdUser       User?                         @relation("book_composition_template_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
+  updatedUser       User?                         @relation("book_composition_template_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
+  items             BookCompositionTemplateItem[]
+  sourceBooks       Book[]                        @relation("book_source_composition")
 
   @@unique([companyUid, name])
   @@index([companyUid, titleUid])
-  @@map("dtp_edition_composition_template")
+  @@map("dtp_book_composition_template")
 }
 
-model EditionCompositionTemplateItem {
+model BookCompositionTemplateItem {
   uid                 String  @id @default(uuid())
   compositionUid      String  @map("composition_uid")
   documentTemplateUid String  @map("document_template_uid")
   documentName        String  @map("document_name") @db.VarChar(200)
   assigneeUserUid     String? @map("assignee_user_uid")
+  isStyleSource       Boolean @default(false) @map("is_style_source") // 스타일 소스 슬롯 — 최대 1(부분 유니크 인덱스 + 서비스 사전 검증)
+  expectedPages       Int?    @map("expected_pages") // 예정 쪽수(D6 — P2 플랫플랜 씨앗)
   sortOrder           Int     @default(0) @map("sort_order")
 
-  composition      EditionCompositionTemplate @relation(fields: [compositionUid], references: [uid], onDelete: Cascade)
-  documentTemplate DocumentTemplate            @relation(fields: [documentTemplateUid], references: [uid], onDelete: Restrict)
-  assigneeUser     User?                       @relation("edition_composition_item_assignee", fields: [assigneeUserUid], references: [uid], onDelete: SetNull)
+  composition      BookCompositionTemplate @relation(fields: [compositionUid], references: [uid], onDelete: Cascade)
+  documentTemplate DocumentTemplate        @relation(fields: [documentTemplateUid], references: [uid], onDelete: Restrict)
+  assigneeUser     User?                   @relation("book_composition_item_assignee", fields: [assigneeUserUid], references: [uid], onDelete: SetNull)
 
   @@unique([compositionUid, sortOrder])
   @@index([documentTemplateUid])
-  @@map("dtp_edition_composition_template_item")
+  @@map("dtp_book_composition_template_item")
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -704,6 +711,7 @@ model Document {
   isLock         Boolean   @default(false) @map("is_lock")
   lockUserUid    String?   @map("lock_user_uid")
   lockExpiresAt  DateTime? @map("lock_expires_at")
+  assignedUserUid String?  @map("assigned_user_uid") // D7 — 북 구성 슬롯의 임무 배정(권한 아님 — 인계/뱃지/카드 용도)
   createdUserUid String?   @map("created_user_uid")
   updatedUserUid String?   @map("updated_user_uid")
   createdAt      DateTime  @default(now()) @map("created_at")
@@ -712,6 +720,7 @@ model Document {
   company             Company            @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
   edition             Edition            @relation(fields: [editionUid], references: [uid], onDelete: Cascade)
   lockUser            User?              @relation("document_lock_user", fields: [lockUserUid], references: [uid], onDelete: SetNull)
+  assignedUser        User?              @relation("document_assigned_user", fields: [assignedUserUid], references: [uid], onDelete: SetNull)
   createdUser         User?              @relation("document_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
   updatedUser         User?              @relation("document_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
   bookDocuments       BookDocument[]
@@ -722,6 +731,7 @@ model Document {
 
   @@index([companyUid, editionUid])
   @@index([isLock, lockExpiresAt])
+  @@index([companyUid, assignedUserUid])
   @@map("dtp_document")
 }
 
@@ -733,6 +743,7 @@ model Book {
   description       String?  @db.VarChar(4096)
   version           Int      @default(1)
   styleSourceDocUid String?  @map("style_source_doc_uid")
+  sourceCompositionUid String? @map("source_composition_uid") // D3 — 생성 시점 북 구성 템플릿 출처(정보성; 템플릿 삭제 시 SetNull → 재적용 불가 의미)
   numberingOptions  Json?    @map("numbering_options") // BookNumberingOptions (엔진 WU-02)
   syncOptions       Json?    @map("sync_options") // BookSyncOptions (엔진 WU-05)
   createdUserUid    String?  @map("created_user_uid")
@@ -740,11 +751,12 @@ model Book {
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
 
-  company        Company        @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
-  edition        Edition        @relation(fields: [editionUid], references: [uid], onDelete: Cascade)
-  styleSourceDoc Document?      @relation("book_style_source", fields: [styleSourceDocUid], references: [uid], onDelete: SetNull)
-  documents      BookDocument[]
-  outputJobs     OutputJob[]
+  company           Company                  @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
+  edition           Edition                  @relation(fields: [editionUid], references: [uid], onDelete: Cascade)
+  styleSourceDoc    Document?                @relation("book_style_source", fields: [styleSourceDocUid], references: [uid], onDelete: SetNull)
+  sourceComposition BookCompositionTemplate? @relation("book_source_composition", fields: [sourceCompositionUid], references: [uid], onDelete: SetNull)
+  documents         BookDocument[]
+  outputJobs        OutputJob[]
 
   @@index([companyUid, editionUid])
   @@map("dtp_book")
@@ -754,6 +766,7 @@ model BookDocument {
   uid               String   @id @default(uuid())
   bookUid           String   @map("book_uid")
   documentUid       String   @map("document_uid")
+  sourceSlotUid     String?  @map("source_slot_uid") // D3 — 생성 시점 슬롯 출처(FK 없음 — 정보성 스냅샷)
   sortOrder         Int      @default(0) @map("sort_order")
   numberingOverride Json?    @map("numbering_override") // BookDocumentNumberingOverride
   cachedPageRange   Json?    @map("cached_page_range") // UI 즉시 표시용 캐시

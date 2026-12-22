@@ -132,6 +132,20 @@ describe("POST /editions/initialize route", () => {
     expect(res.body).toMatchObject({ ok: false, code: ErrorCode.VALIDATION_ERROR });
   });
 
+  it("returns 422 when more than one item is marked as style source", async () => {
+    const fx = await createFixture();
+    const res = await fx.plannerAgent.post("/editions/initialize").send({
+      titleUid: fx.titleUid,
+      edition: { name: "스타일 소스 중복", printingNo: 1 },
+      items: [
+        { documentTemplateUid: fx.templateUid, documentName: "1장", isStyleSource: true },
+        { documentTemplateUid: fx.templateUid, documentName: "2장", isStyleSource: true },
+      ],
+    });
+    expect(res.status).toBe(422);
+    expect(res.body).toMatchObject({ ok: false, code: ErrorCode.VALIDATION_ERROR });
+  });
+
   it("returns 201 envelope on valid initialize request", async () => {
     const fx = await createFixture();
     const res = await fx.plannerAgent.post("/editions/initialize").send({

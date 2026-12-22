@@ -1,32 +1,32 @@
-import type { EditionCompositionResponse } from '@publix/dtp-dto';
+import type { BookCompositionResponse } from '@publix/dtp-dto';
 import { DataTableColumnHeader, type ColumnDef } from '@publix/ui';
 import { formatDate } from '@/lib/format-date';
 
-export type CompositionLookups = {
+export type BookCompositionLookups = {
   titleLabel: (uid: string) => string | undefined;
 };
 
-export const formatCompositionScope = (
+export const formatBookCompositionScope = (
   titleUid: string | null,
-  lookups: CompositionLookups,
+  lookups: BookCompositionLookups,
 ): string => {
   if (titleUid === null) return '업체 공용';
-  return `출판물: ${lookups.titleLabel(titleUid) ?? titleUid}`;
+  return `출판물: ${lookups.titleLabel(titleUid) ?? '알 수 없는 출판물'}`;
 };
 
-export const createColumns = (
-  lookups: CompositionLookups,
-): ColumnDef<EditionCompositionResponse>[] => [
+export const createBookCompositionColumns = (
+  lookups: BookCompositionLookups,
+): ColumnDef<BookCompositionResponse>[] => [
   {
     accessorKey: 'name',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="구성 템플릿명" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="북 구성 템플릿명" />,
     cell: ({ row }) => row.original.name,
     enableSorting: false,
   },
   {
     id: 'scope',
     header: ({ column }) => <DataTableColumnHeader column={column} title="범위" />,
-    cell: ({ row }) => formatCompositionScope(row.original.titleUid, lookups),
+    cell: ({ row }) => formatBookCompositionScope(row.original.titleUid, lookups),
     enableSorting: false,
   },
   {

@@ -71,10 +71,10 @@ describe("system bootstrap company/user", () => {
         storageUid: `doc-template/${company.uid}/${randomUUID()}.json`,
       },
     });
-    const composition = await prisma.editionCompositionTemplate.create({
+    const composition = await prisma.bookCompositionTemplate.create({
       data: { companyUid: company.uid, name: `Cascade Comp ${randomUUID()}` },
     });
-    await prisma.editionCompositionTemplateItem.create({
+    await prisma.bookCompositionTemplateItem.create({
       data: {
         compositionUid: composition.uid,
         documentTemplateUid: template.uid,
@@ -89,7 +89,7 @@ describe("system bootstrap company/user", () => {
     expect(await prisma.company.findUnique({ where: { uid: company.uid } })).toBeNull();
     expect(await prisma.documentTemplate.count({ where: { companyUid: company.uid } })).toBe(0);
     expect(
-      await prisma.editionCompositionTemplateItem.count({ where: { compositionUid: composition.uid } }),
+      await prisma.bookCompositionTemplateItem.count({ where: { compositionUid: composition.uid } }),
     ).toBe(0);
   });
 });

@@ -9,6 +9,7 @@ export type DocumentResponse = {
   isLock: boolean;
   lockUserUid: string | null;
   lockExpiresAt: string | null;
+  assignedUserUid: string | null;
   createdUserUid: string | null;
   updatedUserUid: string | null;
   createdAt: string;

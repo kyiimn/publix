@@ -9,6 +9,8 @@ const initializeEditionItemSchema = z.object({
   documentTemplateUid: z.string().uuid(),
   documentName: z.string().trim().min(1).max(MAX_NAME_LENGTH),
   assigneeUserUid: z.string().uuid().optional(),
+  sourceSlotUid: z.string().uuid().optional(),
+  isStyleSource: z.boolean().optional(),
 });
 
 const initializeEditionFieldsSchema = z.object({
@@ -36,9 +38,17 @@ export const initializeEditionSchema = z
     newTitle: createTitleSchema.optional(),
     edition: initializeEditionFieldsSchema,
     bookName: z.string().trim().min(1).max(MAX_NAME_LENGTH).optional(),
+    bookCompositionUid: z.string().uuid().optional(),
     items: z.array(initializeEditionItemSchema).min(1),
   })
   .superRefine((data, ctx) => {
+    if (data.items.filter((item) => item.isStyleSource === true).length > 1) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "스타일 소스 슬롯은 최대 1개",
+        path: ["items"],
+      });
+    }
     const hasTitleUid = data.titleUid !== undefined;
     const hasNewTitle = data.newTitle !== undefined;
     if (hasTitleUid === hasNewTitle) {

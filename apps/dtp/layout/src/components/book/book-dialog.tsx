@@ -1,6 +1,10 @@
 import * as React from 'react';
 import { z } from 'zod';
-import type { BookSummaryResponse, EditionResponse } from '@publix/dtp-dto';
+import type {
+  BookDetailResponse,
+  BookSummaryResponse,
+  EditionResponse,
+} from '@publix/dtp-dto';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -30,7 +34,7 @@ import {
 } from '@publix/ui';
 
 const bookFormSchema = z.object({
-  editionUid: z.string().uuid('발행본를 선택하세요'),
+  editionUid: z.string().uuid('발행본을 선택하세요'),
   name: z.string().trim().min(1, '북 이름을 입력하세요').max(200, '북 이름은 200자 이하여야 합니다'),
   description: z.string().max(4096, '설명은 4096자 이하여야 합니다'),
 });
@@ -43,8 +47,14 @@ type BookDialogProps = {
   onSaved: () => void;
   book?: BookSummaryResponse | undefined;
   editions: EditionResponse[];
-  onLoadData: (uid: string) => Promise<BookSummaryResponse>;
-  onSubmit: (data: BookFormData, isEdit: boolean, bookUid?: string) => Promise<void>;
+  defaultEditionUid?: string | undefined;
+  onLoadData: (uid: string) => Promise<BookDetailResponse>;
+  onSubmit: (
+    data: BookFormData,
+    isEdit: boolean,
+    bookUid: string | undefined,
+    version: number | null,
+  ) => Promise<void>;
   onDelete: (bookUid: string) => Promise<void>;
 };
 
@@ -65,16 +75,17 @@ type BookDialogProps = {
  *   onSubmit={saveBook} onDelete={deleteBook} />
  * ```
  */
-export function BookDialog({
+export const BookDialog = ({
   open,
   onOpenChange,
   onSaved,
   book,
   editions,
+  defaultEditionUid,
   onLoadData,
   onSubmit,
   onDelete,
-}: BookDialogProps): React.ReactElement {
+}: BookDialogProps): React.ReactElement => {
   const isEdit = book !== undefined;
 
   const [form, setForm] = React.useState<BookFormData>({
@@ -82,6 +93,7 @@ export function BookDialog({
     name: '',
     description: '',
   });
+  const [version, setVersion] = React.useState<number | null>(null);
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
@@ -94,6 +106,7 @@ export function BookDialog({
       void (async () => {
         try {
           const fresh = await onLoadData(book.uid);
+          setVersion(fresh.version);
           setForm({
             editionUid: fresh.editionUid,
             name: fresh.name,
@@ -107,11 +120,12 @@ export function BookDialog({
         }
       })();
     } else {
-      setForm({ editionUid: '', name: '', description: '' });
+      setVersion(null);
+      setForm({ editionUid: defaultEditionUid ?? '', name: '', description: '' });
     }
     setFieldErrors({});
     setSubmitting(false);
-  }, [open, book, onLoadData]);
+  }, [open, book, defaultEditionUid, onLoadData]);
 
   const handleSubmit = React.useCallback(
     async (event: React.FormEvent): Promise<void> => {
@@ -124,7 +138,7 @@ export function BookDialog({
       setFieldErrors({});
       setSubmitting(true);
       try {
-        await onSubmit(parsed.data, isEdit, book?.uid);
+        await onSubmit(parsed.data, isEdit, book?.uid, isEdit ? version : null);
         onOpenChange(false);
         onSaved();
       } catch (err) {
@@ -134,7 +148,7 @@ export function BookDialog({
         setSubmitting(false);
       }
     },
-    [form, isEdit, book, onOpenChange, onSaved, onSubmit],
+    [form, isEdit, book, version, onOpenChange, onSaved, onSubmit],
   );
 
   const handleDelete = React.useCallback(async (): Promise<void> => {
@@ -155,14 +169,18 @@ export function BookDialog({
   }, [book, onDelete, onOpenChange, onSaved]);
 
   const selectedEditionName =
-    editions.find((edition) => edition.uid === form.editionUid)?.name ?? '발행본를 선택하세요';
+    editions.find((edition) => edition.uid === form.editionUid)?.name ?? '발행본을 선택하세요';
 
   return (
     <>
       <Dialog
         open={open}
         onOpenChange={(nextOpen, eventDetails) => {
-          if (nextOpen || eventDetails.reason === 'close-press') {
+          if (
+            nextOpen ||
+            (!submitting &&
+              (eventDetails.reason === 'close-press' || eventDetails.reason === 'escape-key'))
+          ) {
             onOpenChange(nextOpen);
           }
         }}
@@ -194,7 +212,7 @@ export function BookDialog({
                   }}
                 >
                   <SelectTrigger id="book-edition" className="w-full" disabled={isEdit}>
-                    <SelectValue placeholder="발행본를 선택하세요">
+                    <SelectValue placeholder="발행본을 선택하세요">
                       {selectedEditionName}
                     </SelectValue>
                   </SelectTrigger>
@@ -253,7 +271,11 @@ export function BookDialog({
               </Button>
             )}
             <DialogClose render={<Button variant="outline" />}>취소</DialogClose>
-            <Button type="submit" form="book-form" disabled={submitting || loading}>
+            <Button
+              type="submit"
+              form="book-form"
+              disabled={submitting || loading || (isEdit && version === null)}
+            >
               {submitting ? '저장 중...' : '저장'}
             </Button>
           </DialogFooter>
@@ -266,7 +288,8 @@ export function BookDialog({
             <AlertDialogHeader>
               <AlertDialogTitle>북 삭제</AlertDialogTitle>
               <AlertDialogDescription>
-                &quot;{book.name}&quot; 북을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
+                &quot;{book.name}&quot; 북을 삭제하시겠습니까? 북의 문서 목록 연결만 해제되며
+                문서 자체는 유지됩니다.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

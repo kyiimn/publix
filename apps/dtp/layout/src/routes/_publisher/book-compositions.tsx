@@ -2,7 +2,7 @@ import * as React from 'react';
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
 import { z } from 'zod';
 import { buildQueryString, fetchApi } from '@publix/core';
-import type { EditionCompositionListResponse, EditionCompositionResponse } from '@publix/dtp-dto';
+import type { BookCompositionListResponse, BookCompositionResponse } from '@publix/dtp-dto';
 import {
   Button,
   DataTable,
@@ -15,23 +15,23 @@ import {
 } from '@publix/ui';
 import { Plus } from 'lucide-react';
 import {
-  CompositionDialog,
-  createColumns,
-} from '@/components/composition';
+  BookCompositionDialog,
+  createBookCompositionColumns,
+} from '@/components/book-composition';
 import type { TitleListResponse } from '@/lib/list-responses';
 
-const publisherCompositionSearchSchema = z.object({
+const publisherBookCompositionSearchSchema = z.object({
   search: z.string().default('').catch(''),
   page: z.coerce.number().int().min(1).default(1).catch(1),
   limit: z.coerce.number().int().min(1).max(100).default(20).catch(20),
 });
 
-const CompositionPage = (): React.ReactElement => {
+const BookCompositionPage = (): React.ReactElement => {
   useSaveRouteSearch();
   const { search, page, limit } = Route.useSearch();
   const navigate = useNavigate();
 
-  const [data, setData] = React.useState<EditionCompositionListResponse>({
+  const [data, setData] = React.useState<BookCompositionListResponse>({
     items: [],
     total: 0,
     page: 1,
@@ -41,13 +41,13 @@ const CompositionPage = (): React.ReactElement => {
   const [error, setError] = React.useState<string | null>(null);
   const [sorting, setSorting] = React.useState<SortingState>([]);
   const [dialogOpen, setDialogOpen] = React.useState(false);
-  const [editing, setEditing] = React.useState<EditionCompositionResponse | undefined>(undefined);
+  const [editing, setEditing] = React.useState<BookCompositionResponse | undefined>(undefined);
 
   const { inputValue, setInputValue } = useDebouncedSearch({
     value: search,
     onDebouncedChange: (debouncedValue) => {
       void navigate({
-        to: '/compositions',
+        to: '/book-compositions',
         search: { search: debouncedValue, page: 1, limit },
       });
     },
@@ -57,12 +57,12 @@ const CompositionPage = (): React.ReactElement => {
     try {
       setError(null);
       const qs = buildQueryString({ page, limit, search: search || undefined });
-      const result = await fetchApi<EditionCompositionListResponse>(
-        `/edition-compositions${qs}`,
+      const result = await fetchApi<BookCompositionListResponse>(
+        `/book-compositions${qs}`,
       );
       if (result) setData(result);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '구성 템플릿 목록을 불러올 수 없습니다.');
+      setError(err instanceof Error ? err.message : '북 구성 템플릿 목록을 불러올 수 없습니다.');
     }
   }, [page, limit, search]);
 
@@ -83,7 +83,7 @@ const CompositionPage = (): React.ReactElement => {
 
   const columns = React.useMemo(
     () =>
-      createColumns({
+      createBookCompositionColumns({
         titleLabel: (uid) => titleNames.get(uid),
       }),
     [titleNames],
@@ -95,7 +95,7 @@ const CompositionPage = (): React.ReactElement => {
     (updater: number | ((old: number) => number)): void => {
       const next = typeof updater === 'function' ? updater(page - 1) : updater;
       void navigate({
-        to: '/compositions',
+        to: '/book-compositions',
         search: { search, page: next + 1, limit },
       });
     },
@@ -106,14 +106,14 @@ const CompositionPage = (): React.ReactElement => {
     (updater) => {
       const next = typeof updater === 'function' ? updater(limit) : updater;
       void navigate({
-        to: '/compositions',
+        to: '/book-compositions',
         search: { search, page: 1, limit: next },
       });
     },
     [search, limit, navigate],
   );
 
-  const handleEdit = React.useCallback((composition: EditionCompositionResponse): void => {
+  const handleEdit = React.useCallback((composition: BookCompositionResponse): void => {
     setEditing(composition);
     setDialogOpen(true);
   }, []);
@@ -123,12 +123,12 @@ const CompositionPage = (): React.ReactElement => {
     setDialogOpen(true);
   }, []);
 
-  const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<EditionCompositionResponse>({
-    subject: '구성 템플릿',
+  const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<BookCompositionResponse>({
+    subject: '북 구성 템플릿',
     triggerClassName: 'flex flex-col gap-4 flex-1 min-w-0 overflow-hidden',
     onEdit: handleEdit,
     onDelete: async (composition) => {
-      await fetchApi(`/edition-compositions/${encodeURIComponent(composition.uid)}`, {
+      await fetchApi(`/book-compositions/${encodeURIComponent(composition.uid)}`, {
         method: 'DELETE',
       });
       await refreshData();
@@ -137,7 +137,7 @@ const CompositionPage = (): React.ReactElement => {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col space-y-4 overflow-hidden">
-      <h1 className="text-2xl font-bold">발행 구성 템플릿</h1>
+      <h1 className="text-2xl font-bold">북 구성 템플릿</h1>
       {error !== null && (
         <div
           role="alert"
@@ -164,21 +164,21 @@ const CompositionPage = (): React.ReactElement => {
           toolbar={() => (
             <div className="flex items-center gap-2">
               <Input
-                placeholder="구성 템플릿명으로 검색..."
+                placeholder="북 구성 템플릿명으로 검색..."
                 value={inputValue}
                 onChange={(event) => setInputValue(event.target.value)}
                 className="max-w-52"
               />
               <Button className="ml-auto" onClick={handleCreate}>
                 <Plus />
-                구성 템플릿 추가
+                북 구성 템플릿 추가
               </Button>
             </div>
           )}
         />
       ))}
       {deleteConfirmDialog}
-      <CompositionDialog
+      <BookCompositionDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         onSaved={refreshData}
@@ -188,11 +188,11 @@ const CompositionPage = (): React.ReactElement => {
   );
 };
 
-export const Route = createFileRoute('/_publisher/compositions')({
-  validateSearch: publisherCompositionSearchSchema,
+export const Route = createFileRoute('/_publisher/book-compositions')({
+  validateSearch: publisherBookCompositionSearchSchema,
   beforeLoad: ({ context }) => {
     if (context.auth.isLoading) return;
     if (!context.auth.isAuthenticated) throw redirect({ to: '/login' });
   },
-  component: CompositionPage,
+  component: BookCompositionPage,
 });

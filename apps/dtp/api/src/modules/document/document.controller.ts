@@ -72,7 +72,12 @@ export class DocumentController {
         module: LogModule.DOCUMENT,
         entityType: "Document",
         entityUid: uid,
-        after: { title: dto.title },
+        after: {
+          ...(dto.title !== undefined && { title: dto.title }),
+          ...(dto.assignedUserUid !== undefined && {
+            assignedUserUid: dto.assignedUserUid,
+          }),
+        },
       });
       res.status(200).json({ ok: true, data: doc });
     } catch (error) {

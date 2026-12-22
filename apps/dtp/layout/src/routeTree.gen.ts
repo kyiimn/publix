@@ -17,7 +17,7 @@ import { Route as PublisherIndexRouteImport } from './routes/_publisher/index'
 import { Route as TemplatesTemplateUidRouteImport } from './routes/templates.$templateUid'
 import { Route as EditorDocumentUidRouteImport } from './routes/editor.$documentUid'
 import { Route as PublisherTemplatesRouteImport } from './routes/_publisher/templates'
-import { Route as PublisherCompositionsRouteImport } from './routes/_publisher/compositions'
+import { Route as PublisherBookCompositionsRouteImport } from './routes/_publisher/book-compositions'
 import { Route as AdminUserIndexRouteImport } from './routes/admin/user/index'
 import { Route as AdminRoleAssignmentIndexRouteImport } from './routes/admin/role-assignment/index'
 import { Route as AdminOutputPresetIndexRouteImport } from './routes/admin/output-preset/index'
@@ -66,11 +66,12 @@ const PublisherTemplatesRoute = PublisherTemplatesRouteImport.update({
   path: '/templates',
   getParentRoute: () => PublisherRoute,
 } as any)
-const PublisherCompositionsRoute = PublisherCompositionsRouteImport.update({
-  id: '/compositions',
-  path: '/compositions',
-  getParentRoute: () => PublisherRoute,
-} as any)
+const PublisherBookCompositionsRoute =
+  PublisherBookCompositionsRouteImport.update({
+    id: '/book-compositions',
+    path: '/book-compositions',
+    getParentRoute: () => PublisherRoute,
+  } as any)
 const AdminUserIndexRoute = AdminUserIndexRouteImport.update({
   id: '/user/',
   path: '/user/',
@@ -118,7 +119,7 @@ export interface FileRoutesByFullPath {
   '/': typeof PublisherIndexRoute
   '/admin': typeof AdminRouteWithChildren
   '/login': typeof LoginRoute
-  '/compositions': typeof PublisherCompositionsRoute
+  '/book-compositions': typeof PublisherBookCompositionsRoute
   '/templates': typeof PublisherTemplatesRoute
   '/editor/$documentUid': typeof EditorDocumentUidRoute
   '/templates/$templateUid': typeof TemplatesTemplateUidRoute
@@ -134,7 +135,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
-  '/compositions': typeof PublisherCompositionsRoute
+  '/book-compositions': typeof PublisherBookCompositionsRoute
   '/templates': typeof PublisherTemplatesRoute
   '/editor/$documentUid': typeof EditorDocumentUidRoute
   '/templates/$templateUid': typeof TemplatesTemplateUidRoute
@@ -154,7 +155,7 @@ export interface FileRoutesById {
   '/_publisher': typeof PublisherRouteWithChildren
   '/admin': typeof AdminRouteWithChildren
   '/login': typeof LoginRoute
-  '/_publisher/compositions': typeof PublisherCompositionsRoute
+  '/_publisher/book-compositions': typeof PublisherBookCompositionsRoute
   '/_publisher/templates': typeof PublisherTemplatesRoute
   '/editor/$documentUid': typeof EditorDocumentUidRoute
   '/templates/$templateUid': typeof TemplatesTemplateUidRoute
@@ -175,7 +176,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/login'
-    | '/compositions'
+    | '/book-compositions'
     | '/templates'
     | '/editor/$documentUid'
     | '/templates/$templateUid'
@@ -191,7 +192,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/login'
-    | '/compositions'
+    | '/book-compositions'
     | '/templates'
     | '/editor/$documentUid'
     | '/templates/$templateUid'
@@ -210,7 +211,7 @@ export interface FileRouteTypes {
     | '/_publisher'
     | '/admin'
     | '/login'
-    | '/_publisher/compositions'
+    | '/_publisher/book-compositions'
     | '/_publisher/templates'
     | '/editor/$documentUid'
     | '/templates/$templateUid'
@@ -292,11 +293,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublisherTemplatesRouteImport
       parentRoute: typeof PublisherRoute
     }
-    '/_publisher/compositions': {
-      id: '/_publisher/compositions'
-      path: '/compositions'
-      fullPath: '/compositions'
-      preLoaderRoute: typeof PublisherCompositionsRouteImport
+    '/_publisher/book-compositions': {
+      id: '/_publisher/book-compositions'
+      path: '/book-compositions'
+      fullPath: '/book-compositions'
+      preLoaderRoute: typeof PublisherBookCompositionsRouteImport
       parentRoute: typeof PublisherRoute
     }
     '/admin/user/': {
@@ -359,14 +360,14 @@ declare module '@tanstack/react-router' {
 }
 
 interface PublisherRouteChildren {
-  PublisherCompositionsRoute: typeof PublisherCompositionsRoute
+  PublisherBookCompositionsRoute: typeof PublisherBookCompositionsRoute
   PublisherTemplatesRoute: typeof PublisherTemplatesRoute
   PublisherIndexRoute: typeof PublisherIndexRoute
   PublisherEditionsTitleUidRoute: typeof PublisherEditionsTitleUidRoute
 }
 
 const PublisherRouteChildren: PublisherRouteChildren = {
-  PublisherCompositionsRoute: PublisherCompositionsRoute,
+  PublisherBookCompositionsRoute: PublisherBookCompositionsRoute,
   PublisherTemplatesRoute: PublisherTemplatesRoute,
   PublisherIndexRoute: PublisherIndexRoute,
   PublisherEditionsTitleUidRoute: PublisherEditionsTitleUidRoute,

@@ -10,7 +10,10 @@ import {
   loadEditionOwned,
   resolveEditionRoles,
 } from "@/lib/edition-guard";
-import { resolveEffectivePresetOptions } from "@/lib/scope-assertions";
+import {
+  assertUserOwnership,
+  resolveEffectivePresetOptions,
+} from "@/lib/scope-assertions";
 import { isAdmin } from "@/lib/request-guards";
 import { storage } from "@/lib/storage";
 import {
@@ -48,6 +51,7 @@ export const formatDocument = (doc: Document): DocumentResponse => ({
   isLock: doc.isLock,
   lockUserUid: doc.lockUserUid,
   lockExpiresAt: doc.lockExpiresAt ? doc.lockExpiresAt.toISOString() : null,
+  assignedUserUid: doc.assignedUserUid,
   createdUserUid: doc.createdUserUid,
   updatedUserUid: doc.updatedUserUid,
   createdAt: doc.createdAt.toISOString(),
@@ -128,7 +132,7 @@ export class DocumentService {
     page: number | undefined;
     limit: number | undefined;
   }> => {
-    const { page, limit, editionUid } = query;
+    const { page, limit, editionUid, assignedToMe } = query;
     const effectiveLimit = page ? (limit ?? DEFAULT_LIMIT) : undefined;
 
     let where: Prisma.DocumentWhereInput = { companyUid };
@@ -138,6 +142,9 @@ export class DocumentService {
     } else if (!isAdmin(user)) {
       const editionUids = await listViewableEditionUids(companyUid, user);
       where = { companyUid, editionUid: { in: editionUids } };
+    }
+    if (assignedToMe === true) {
+      where = { ...where, assignedUserUid: user.uid };
     }
 
     const skip = page !== undefined && effectiveLimit !== undefined ? (page - 1) * effectiveLimit : undefined;
@@ -173,6 +180,9 @@ export class DocumentService {
     const { edition } = await assertEditionAction(user, doc.editionUid, "EDIT");
     assertEditionMutable(edition);
     assertEditionEditable(edition);
+    if (dto.assignedUserUid !== undefined && dto.assignedUserUid !== null) {
+      await assertUserOwnership(companyUid, dto.assignedUserUid);
+    }
     const updated = await prisma.$transaction(async (tx) => {
       await acquireDocumentContentLock(tx, uid);
       const currentEdition = await tx.edition.findFirst({
@@ -188,6 +198,9 @@ export class DocumentService {
         where: { uid, companyUid, ...buildWritableLockWhere(user.uid, now) },
         data: {
           ...(dto.title !== undefined && { title: dto.title }),
+          ...(dto.assignedUserUid !== undefined && {
+            assignedUserUid: dto.assignedUserUid,
+          }),
           version: { increment: 1 },
           updatedUserUid: user.uid,
         },

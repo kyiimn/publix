@@ -247,7 +247,7 @@ export class DocumentTemplateService {
   ): Promise<void> => {
     const existing = await this.loadOwned(companyUid, uid);
     await this.assertWriteAccess(user, existing.titleUid);
-    const references = await prisma.editionCompositionTemplateItem.count({
+    const references = await prisma.bookCompositionTemplateItem.count({
       where: { documentTemplateUid: uid },
     });
     if (references > 0) {

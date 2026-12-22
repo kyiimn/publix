@@ -38,7 +38,7 @@ import { formatTemplateScope } from './columns';
 
 const MAX_NAME_LENGTH = 200;
 const MAX_DESCRIPTION_LENGTH = 4096;
-const TEMPLATE_IN_USE_MESSAGE = '구성 템플릿에서 사용 중이므로 삭제할 수 없습니다.';
+const TEMPLATE_IN_USE_MESSAGE = '북 구성 템플릿에서 사용 중이므로 삭제할 수 없습니다.';
 
 const metadataFormSchema = z.object({
   name: z
@@ -377,7 +377,7 @@ export const DocumentTemplateDeleteDialog = ({
           <AlertDialogTitle>문서 템플릿 삭제</AlertDialogTitle>
           <AlertDialogDescription>
             &quot;{template?.name}&quot; 문서 템플릿을 삭제하시겠습니까? 이 작업은 되돌릴 수
-            없습니다. 구성 템플릿에서 사용 중이면 삭제할 수 없습니다.
+            없습니다. 북 구성 템플릿에서 사용 중이면 삭제할 수 없습니다.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

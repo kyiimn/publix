@@ -1,10 +1,10 @@
 import { Router } from "express";
 import { authenticate } from "@/modules/auth/auth.route";
 import { requireCompanyScope } from "@/modules/admin/admin.middleware";
-import { EditionCompositionService } from "./edition-composition.service";
-import { EditionCompositionController } from "./edition-composition.controller";
+import { BookCompositionService } from "./book-composition.service";
+import { BookCompositionController } from "./book-composition.controller";
 
-const controller = new EditionCompositionController(new EditionCompositionService());
+const controller = new BookCompositionController(new BookCompositionService());
 const router = Router();
 
 router.use(authenticate, requireCompanyScope);

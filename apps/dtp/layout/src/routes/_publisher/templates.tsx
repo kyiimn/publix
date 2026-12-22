@@ -133,7 +133,7 @@ const TemplateCatalogPage = (): React.ReactElement => {
         await refreshData();
       } catch (err) {
         if (err instanceof ApiError && err.code === 'TEMPLATE_IN_USE') {
-          throw new Error('구성 템플릿에서 사용 중이므로 삭제할 수 없습니다.');
+          throw new Error('북 구성 템플릿에서 사용 중이므로 삭제할 수 없습니다.');
         }
         throw new Error(getErrorMessage(err, '문서 템플릿 삭제에 실패했습니다.'));
       }

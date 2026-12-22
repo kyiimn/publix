@@ -143,6 +143,8 @@ describe("book module", () => {
     const list = await adminAgent.get("/books").query({ editionUid });
     expect(list.status).toBe(200);
     expect(list.body.data.items.some((item: { uid: string }) => item.uid === bookUid)).toBe(true);
+    const listedBook = list.body.data.items.find((item: { uid: string }) => item.uid === bookUid);
+    expect(listedBook.sourceCompositionUid).toBeNull();
 
     const template = await createDocumentTemplate(
       Buffer.from(JSON.stringify({ width: 210, height: 297, pages: [] })),
@@ -152,6 +154,7 @@ describe("book module", () => {
       .send({ title: "새 문서", documentTemplateUid: template.uid });
     expect(createdDoc.status).toBe(201);
     expect(createdDoc.body.data.documentUid).toBeTruthy();
+    expect(createdDoc.body.data.sourceSlotUid).toBeNull();
 
     const existing = await createSeededDoc(editionUid, "기존 문서");
     await addDocToBook(bookUid, existing.uid);
@@ -159,6 +162,8 @@ describe("book module", () => {
     const detail = await editorAgent.get(`/books/${bookUid}`);
     expect(detail.status).toBe(200);
     expect(detail.body.data.documents).toHaveLength(2);
+    expect(detail.body.data.sourceCompositionUid).toBeNull();
+    expect(detail.body.data.documents[0].sourceSlotUid).toBeNull();
     expect(typeof detail.body.data.documents[0].documentUpdatedAt).toBe("string");
     expect(typeof detail.body.data.documents[0].bookEntryUpdatedAt).toBe("string");
 
