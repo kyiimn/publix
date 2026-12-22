@@ -79,6 +79,7 @@ const MAX_VISIBLE_PREFLIGHT_ISSUES = 20;
 /** 출력 작업 완료 폴링 주기(ms) — BookPane·호스트 인쇄 헬퍼 공용 단일 소스. */
 export const EXPORT_POLL_INTERVAL_MS = 2000;
 const BOOK_DOCUMENT_DRAG_MIME = 'application/x-publix-book-document-id';
+const BOOK_LIST_GRID_TEMPLATE = '20px 26px 28px minmax(0, 1fr) auto';
 
 const STATUS_LABELS: Readonly<Record<BookDocumentStatus, string>> = {
   open: '열림',
@@ -861,246 +862,256 @@ export const BookPane: React.FC<BookPaneProps> = () => {
         )}
       </div>
 
-      {/* 문서 목록 컬럼 헤더 */}
-      <div className="flex items-center gap-1.5 border-b bg-muted/10 px-3 py-1 text-[10px] font-medium text-muted-foreground">
-        <span className="w-[52px] shrink-0 text-center">소스</span>
-        <span className="min-w-0 flex-1">문서</span>
-        <span className="shrink-0">페이지 / 상태</span>
-      </div>
-
-      {/* 문서 목록 본문 (스크롤 영역) */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
-        {book.documents.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-1.5 py-8 text-center text-muted-foreground">
-            <BookOpen className="size-5 opacity-40" />
-            <span>등록된 문서가 없습니다.</span>
+      {/* 문서 목록 본문 — 프레임 트리 패널과 동일한 플랫 그리드 행 스타일 */}
+      <div className="flex min-h-0 flex-1 flex-col p-2">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden border bg-background">
+          <div
+            role="presentation"
+            className="grid h-6 shrink-0 items-stretch divide-x divide-border border-b border-b-border bg-muted text-[10px] font-medium text-muted-foreground"
+            style={{ gridTemplateColumns: BOOK_LIST_GRID_TEMPLATE }}
+          >
+            <span aria-hidden />
+            <span aria-hidden />
+            <span className="flex items-center justify-center">소스</span>
+            <span className="flex items-center px-1.5">문서</span>
+            <span className="flex items-center justify-end px-2">페이지</span>
           </div>
-        ) : (
-          <ul className="flex flex-col gap-1">
-            {book.documents.map((entry, index) => {
-              const result = numbering?.documents.find((d) => d.documentId === entry.id);
-              const isMissing = missingDocumentIds?.has(entry.id) === true;
-              const status = resolveBookDocumentStatus({
-                entryId: entry.id,
-                activeDocumentId,
-                loadState: isMissing ? 'missing' : 'loaded',
-                info: documentStatus?.get(entry.id),
-              });
-              const statusInfo = documentStatus?.get(entry.id);
-              const labels = result?.formattedPageNumbers ?? [];
-              const firstLabel = labels[0];
-              const lastLabel = labels[labels.length - 1];
-              const cached = entry.cachedPageRange;
-              const isAtOrAfterMissing = firstMissingIndex !== -1 && index >= firstMissingIndex;
-              const pageRange = isAtOrAfterMissing
-                ? '?'
-                : labels.length > 0
-                  ? (firstLabel === lastLabel
-                    ? String(firstLabel)
-                    : `${String(firstLabel)}–${String(lastLabel)}`)
-                  : cached !== undefined
-                    ? (cached.startPageLabel === cached.endPageLabel
-                      ? cached.startPageLabel
-                      : `${cached.startPageLabel}–${cached.endPageLabel}`)
-                    : '—';
-              const chapterNumber = result?.chapterNumber ?? null;
-              const isSource = styleSourceId === entry.id;
-              const isSelected = selectedDocumentIds.has(entry.id);
-              const isDropTarget = dragOverDocumentId === entry.id;
-              const isDragging = draggedDocumentId === entry.id;
-              return (
-                <li
-                  key={entry.id}
-                  data-book-document-id={entry.id}
-                  data-book-drop-target={isDropTarget ? 'true' : undefined}
-                  onDragOver={(event) => handleDragOver(event, entry.id)}
-                  onDrop={(event) => void handleDrop(event, index)}
-                  className={cn(
-                    'group relative flex items-center gap-1 rounded-md border px-1.5 py-1.5 transition-colors',
-                    isDropTarget
-                      ? 'border-primary bg-primary/5'
-                      : isSelected
-                        ? 'border-primary/40 bg-primary/5'
-                        : 'border-border/60 bg-background hover:bg-muted/40',
-                    isDragging && 'opacity-50',
-                  )}
-                >
-                  <span
-                    draggable={!busy}
-                    data-book-drag-handle={entry.id}
-                    aria-label={`드래그하여 순서 변경 ${entry.title}`}
-                    title="드래그하여 순서 변경"
-                    onDragStart={(event) => handleDragStart(event, entry.id)}
-                    onDragEnd={handleDragEnd}
-                    className="flex shrink-0 cursor-grab items-center text-muted-foreground/50 hover:text-foreground select-none"
-                  >
-                    <GripVertical className="size-3.5" />
-                  </span>
-                  <Checkbox
-                    aria-label={`문서 선택 ${entry.title}`}
-                    checked={isSelected}
-                    onCheckedChange={(value) => toggleDocumentSelection(entry.id, value === true)}
-                  />
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant={isSource ? 'default' : 'ghost'}
-                    className={cn(
-                      'size-5 shrink-0 rounded',
-                      !isSource && 'text-muted-foreground/50 hover:text-foreground',
-                    )}
-                    title={isSource ? '현재 스타일 소스 문서' : '스타일 소스로 지정'}
-                    aria-label={`스타일 소스 ${entry.title}`}
-                    aria-pressed={isSource}
-                    onClick={() => void handleSetStyleSource(entry.id)}
-                  >
-                    <KeyRound className="size-3" />
-                  </Button>
-                  <button
-                    type="button"
-                    className={cn(
-                      'min-w-0 flex-1 truncate text-left text-xs',
-                      status === 'open' ? 'font-semibold text-foreground' : 'text-foreground/90',
-                      status === 'missing' && 'text-destructive',
-                    )}
-                    title={`${entry.title} (더블클릭하여 열기)`}
-                    onDoubleClick={() => void adapter.openDocument(entry.id)}
-                  >
-                    {entry.title}
-                  </button>
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {book.documents.length === 0 ? (
+              <p className="px-3 py-2 text-xs text-muted-foreground">등록된 문서가 없습니다.</p>
+            ) : (
+              <ul>
+                {book.documents.map((entry, index) => {
+                  const result = numbering?.documents.find((d) => d.documentId === entry.id);
+                  const isMissing = missingDocumentIds?.has(entry.id) === true;
+                  const status = resolveBookDocumentStatus({
+                    entryId: entry.id,
+                    activeDocumentId,
+                    loadState: isMissing ? 'missing' : 'loaded',
+                    info: documentStatus?.get(entry.id),
+                  });
+                  const statusInfo = documentStatus?.get(entry.id);
+                  const labels = result?.formattedPageNumbers ?? [];
+                  const firstLabel = labels[0];
+                  const lastLabel = labels[labels.length - 1];
+                  const cached = entry.cachedPageRange;
+                  const isAtOrAfterMissing = firstMissingIndex !== -1 && index >= firstMissingIndex;
+                  const pageRange = isAtOrAfterMissing
+                    ? '?'
+                    : labels.length > 0
+                      ? (firstLabel === lastLabel
+                        ? String(firstLabel)
+                        : `${String(firstLabel)}–${String(lastLabel)}`)
+                      : cached !== undefined
+                        ? (cached.startPageLabel === cached.endPageLabel
+                          ? cached.startPageLabel
+                          : `${cached.startPageLabel}–${cached.endPageLabel}`)
+                        : '—';
+                  const chapterNumber = result?.chapterNumber ?? null;
+                  const isSource = styleSourceId === entry.id;
+                  const isSelected = selectedDocumentIds.has(entry.id);
+                  const isDropTarget = dragOverDocumentId === entry.id;
+                  const isDragging = draggedDocumentId === entry.id;
+                  return (
+                    <li
+                      key={entry.id}
+                      data-book-document-id={entry.id}
+                      data-book-drop-target={isDropTarget ? 'true' : undefined}
+                      onDragOver={(event) => handleDragOver(event, entry.id)}
+                      onDrop={(event) => void handleDrop(event, index)}
+                      className={cn(
+                        'group relative grid h-7 cursor-default items-stretch divide-x divide-border border-b border-b-border text-xs outline-none transition-colors',
+                        isDropTarget
+                          ? 'bg-primary/10 ring-1 ring-inset ring-primary'
+                          : isSelected
+                            ? 'bg-primary/15 text-foreground'
+                            : 'even:bg-muted/40 hover:bg-accent',
+                        isDragging && 'opacity-50',
+                      )}
+                      style={{ gridTemplateColumns: BOOK_LIST_GRID_TEMPLATE }}
+                    >
+                      <span
+                        draggable={!busy}
+                        data-book-drag-handle={entry.id}
+                        aria-label={`드래그하여 순서 변경 ${entry.title}`}
+                        title="드래그하여 순서 변경"
+                        onDragStart={(event) => handleDragStart(event, entry.id)}
+                        onDragEnd={handleDragEnd}
+                        className="flex cursor-grab items-center justify-center text-muted-foreground/50 hover:text-foreground select-none"
+                      >
+                        <GripVertical className="size-3" />
+                      </span>
+                      <span className="flex items-center justify-center">
+                        <Checkbox
+                          aria-label={`문서 선택 ${entry.title}`}
+                          checked={isSelected}
+                          onCheckedChange={(value) => toggleDocumentSelection(entry.id, value === true)}
+                        />
+                      </span>
+                      <span className="flex items-center justify-center">
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant={isSource ? 'default' : 'ghost'}
+                          className={cn(
+                            'size-5 rounded-xs',
+                            !isSource && 'text-muted-foreground/50 hover:text-foreground',
+                          )}
+                          title={isSource ? '현재 스타일 소스 문서' : '스타일 소스로 지정'}
+                          aria-label={`스타일 소스 ${entry.title}`}
+                          aria-pressed={isSource}
+                          onClick={() => void handleSetStyleSource(entry.id)}
+                        >
+                          <KeyRound className="size-3" />
+                        </Button>
+                      </span>
+                      <span className="flex min-w-0 items-center gap-1 overflow-hidden px-1.5">
+                        <button
+                          type="button"
+                          className={cn(
+                            'min-w-0 flex-1 truncate text-left text-xs outline-none focus-visible:underline',
+                            status === 'open' ? 'font-semibold text-foreground' : 'text-foreground/90',
+                            status === 'missing' && 'text-destructive',
+                          )}
+                          title={`${entry.title} (더블클릭하여 열기)`}
+                          onDoubleClick={() => void adapter.openDocument(entry.id)}
+                        >
+                          {entry.title}
+                        </button>
+                        {syncDrift?.driftedDocumentIds.includes(entry.id) === true && (
+                          <span
+                            data-book-doc-sync-drift
+                            className="shrink-0 rounded-xs bg-amber-500/15 px-1 py-0.5 text-[10px] leading-none font-medium text-amber-700 dark:text-amber-300"
+                            title={
+                              driftLineByDocumentId.get(entry.id) !== undefined
+                                ? formatBookSyncDriftItems(
+                                  driftLineByDocumentId.get(entry.id)?.items ?? [],
+                                )
+                                : '스타일 소스와 동기화되지 않았습니다'
+                            }
+                          >
+                            동기화
+                          </span>
+                        )}
+                        {/* InDesign 원형(§3.5): 닫힘 문서는 배지 없음(무아이콘). */}
+                        {status !== 'closed' && (
+                          <span
+                            data-book-doc-status={status}
+                            title={statusTooltip(status, statusInfo?.lockUserName ?? null)}
+                            aria-label={STATUS_LABELS[status]}
+                            className={cn('shrink-0 rounded-xs leading-none', statusClassName(status))}
+                          >
+                            {STATUS_LABELS[status]}
+                          </span>
+                        )}
+                        {result?.trailingBlankPages === 1 && (
+                          <span
+                            className="shrink-0 text-[10px] leading-none text-muted-foreground"
+                            title="자동 빈 페이지 삽입"
+                            aria-label="빈 페이지"
+                          >
+                            ∅
+                          </span>
+                        )}
+                      </span>
+                      <span className="flex shrink-0 items-center justify-end gap-1 px-2 tabular-nums">
+                        {chapterNumber !== null && (
+                          <span
+                            className="text-[10px] leading-none text-muted-foreground"
+                            data-book-chapter
+                          >
+                            Ch.{chapterNumber}
+                          </span>
+                        )}
+                        <span
+                          className="text-[11px] leading-none font-medium"
+                          data-book-page-range
+                        >
+                          {pageRange}
+                        </span>
+                      </span>
 
-                  {/* 메타데이터 배지 */}
-                  <div className="flex shrink-0 items-center gap-1 tabular-nums">
-                    {syncDrift?.driftedDocumentIds.includes(entry.id) === true && (
-                      <span
-                        data-book-doc-sync-drift
-                        className="rounded bg-amber-500/15 px-1 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300"
-                        title={
-                          driftLineByDocumentId.get(entry.id) !== undefined
-                            ? formatBookSyncDriftItems(
-                              driftLineByDocumentId.get(entry.id)?.items ?? [],
-                            )
-                            : '스타일 소스와 동기화되지 않았습니다'
-                        }
-                      >
-                        동기화
-                      </span>
-                    )}
-                    {/* InDesign 원형(§3.5): 닫힘 문서는 배지 없음(무아이콘). */}
-                    {status !== 'closed' && (
-                      <span
-                        data-book-doc-status={status}
-                        title={statusTooltip(status, statusInfo?.lockUserName ?? null)}
-                        aria-label={STATUS_LABELS[status]}
-                        className={statusClassName(status)}
-                      >
-                        {STATUS_LABELS[status]}
-                      </span>
-                    )}
-                    <span
-                      className="rounded bg-muted px-1 py-0.5 text-[10px] font-medium"
-                      data-book-page-range
-                    >
-                      {pageRange}
-                    </span>
-                    {chapterNumber !== null && (
-                      <span
-                        className="rounded bg-muted px-1 py-0.5 text-[10px] text-muted-foreground"
-                        data-book-chapter
-                      >
-                        Ch.{chapterNumber}
-                      </span>
-                    )}
-                    {result?.trailingBlankPages === 1 && (
-                      <span
-                        className="text-[10px] text-muted-foreground"
-                        title="자동 빈 페이지 삽입"
-                        aria-label="빈 페이지"
-                      >
-                        ∅
-                      </span>
-                    )}
-                  </div>
-
-                  {/* 호버/포커스 시 나타나는 행 작업 오버레이 */}
-                  <div className="pointer-events-none absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5 rounded border border-border/80 bg-background/95 p-0.5 opacity-0 shadow-xs transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      className="size-5"
-                      title="위로 이동"
-                      aria-label={`위로 이동 ${entry.title}`}
-                      disabled={busy || index === 0}
-                      onClick={() => void handleMove(index, -1)}
-                    >
-                      <ArrowUp className="size-3" />
-                    </Button>
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      className="size-5"
-                      title="아래로 이동"
-                      aria-label={`아래로 이동 ${entry.title}`}
-                      disabled={busy || index === book.documents.length - 1}
-                      onClick={() => void handleMove(index, 1)}
-                    >
-                      <ArrowDown className="size-3" />
-                    </Button>
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      className="size-5"
-                      title="문서 번호 매기기"
-                      aria-label={`문서 번호 매기기 ${entry.title}`}
-                      disabled={busy}
-                      onClick={() => setDocNumberingId(entry.id)}
-                    >
-                      <Hash className="size-3" />
-                    </Button>
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      className="size-5 text-muted-foreground hover:text-destructive"
-                      title="북에서 제거"
-                      aria-label={`문서 제거 ${entry.title}`}
-                      disabled={busy}
-                      onClick={() => void handleRemove(entry.id)}
-                    >
-                      <Trash2 className="size-3" />
-                    </Button>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+                      {/* 호버/포커스 시 나타나는 행 작업 오버레이 */}
+                      <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center gap-0.5 border-l border-border bg-background/95 px-1 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="size-5 rounded-xs"
+                          title="위로 이동"
+                          aria-label={`위로 이동 ${entry.title}`}
+                          disabled={busy || index === 0}
+                          onClick={() => void handleMove(index, -1)}
+                        >
+                          <ArrowUp className="size-3" />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="size-5 rounded-xs"
+                          title="아래로 이동"
+                          aria-label={`아래로 이동 ${entry.title}`}
+                          disabled={busy || index === book.documents.length - 1}
+                          onClick={() => void handleMove(index, 1)}
+                        >
+                          <ArrowDown className="size-3" />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="size-5 rounded-xs"
+                          title="문서 번호 매기기"
+                          aria-label={`문서 번호 매기기 ${entry.title}`}
+                          disabled={busy}
+                          onClick={() => setDocNumberingId(entry.id)}
+                        >
+                          <Hash className="size-3" />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="size-5 rounded-xs text-muted-foreground hover:text-destructive"
+                          title="북에서 제거"
+                          aria-label={`문서 제거 ${entry.title}`}
+                          disabled={busy}
+                          onClick={() => void handleRemove(entry.id)}
+                        >
+                          <Trash2 className="size-3" />
+                        </Button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </div>
 
         {/* 북 프리플라이트 결과 카드 */}
         {preflightReport !== null && (
           <div
-            className="mt-2.5 overflow-hidden rounded-md border border-border/80 bg-muted/20"
+            className="mt-2 shrink-0 overflow-hidden border border-border bg-background"
             data-book-preflight-report
           >
-            <div className="flex items-center justify-between border-b bg-muted/40 px-2.5 py-1.5 text-[11px] font-medium">
+            <div className="flex items-center justify-between border-b border-b-border bg-muted px-2 py-1 text-[10px] font-medium">
               <span className="flex items-center gap-1">
-                <ShieldCheck className="size-3.5 text-primary" />
+                <ShieldCheck className="size-3 text-primary" />
                 프리플라이트 결과
               </span>
-              <span className="tabular-nums text-[10px] text-muted-foreground">
+              <span className="tabular-nums text-muted-foreground">
                 오류 {preflightReport.counts.error} · 경고 {preflightReport.counts.warning} · 정보 {preflightReport.counts.info}
               </span>
             </div>
             {visibleIssues.length > 0 && (
-              <ul className="divide-y divide-border/40 px-1.5 py-1">
+              <ul className="max-h-36 overflow-y-auto divide-y divide-border">
                 {visibleIssues.map((issue) => (
-                  <li key={issue.id} className="py-1">
+                  <li key={issue.id}>
                     <button
                       type="button"
-                      className="flex w-full items-start gap-1.5 rounded px-1 py-0.5 text-left text-[11px] hover:bg-muted/60"
+                      className="flex w-full items-start gap-1.5 px-2 py-1 text-left text-[11px] hover:bg-accent"
                       onClick={() => {
                         const docId =
                           typeof issue.details?.documentId === 'string'
@@ -1119,7 +1130,7 @@ export const BookPane: React.FC<BookPaneProps> = () => {
               </ul>
             )}
             {hiddenIssueCount > 0 && (
-              <div className="border-t px-2.5 py-1 text-[10px] text-muted-foreground">
+              <div className="border-t border-t-border px-2 py-1 text-[10px] text-muted-foreground">
                 외 {hiddenIssueCount}건
               </div>
             )}
