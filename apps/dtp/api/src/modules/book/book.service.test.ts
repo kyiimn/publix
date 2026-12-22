@@ -164,6 +164,7 @@ describe("book module", () => {
     expect(detail.body.data.documents).toHaveLength(2);
     expect(detail.body.data.sourceCompositionUid).toBeNull();
     expect(detail.body.data.documents[0].sourceSlotUid).toBeNull();
+    expect(detail.body.data.documents[0].expectedPages).toBeNull();
     expect(typeof detail.body.data.documents[0].documentUpdatedAt).toBe("string");
     expect(typeof detail.body.data.documents[0].bookEntryUpdatedAt).toBe("string");
 
@@ -256,6 +257,38 @@ describe("book module", () => {
     });
     expect(stored.cachedListSeeds).toBeNull();
     expect(stored.cachedNoteSeeds).toBeNull();
+  });
+
+  it("persists expectedPages on add and updates/clears it via PATCH", async () => {
+    const editionUid = await createEdition();
+    const bookUid = await createBook(editionUid, "예정 쪽수 북");
+    const seeded = await createSeededDoc(editionUid, "예정 문서");
+
+    const added = await adminAgent
+      .post(`/books/${bookUid}/documents`)
+      .send({ documentUid: seeded.uid, expectedPages: 12 });
+    expect(added.status).toBe(201);
+    expect(added.body.data.expectedPages).toBe(12);
+
+    const detail = await adminAgent.get(`/books/${bookUid}`);
+    expect(detail.body.data.documents[0].expectedPages).toBe(12);
+
+    const updated = await adminAgent
+      .patch(`/books/${bookUid}/documents/${seeded.uid}`)
+      .send({ expectedPages: 20 });
+    expect(updated.status).toBe(200);
+    expect(updated.body.data.expectedPages).toBe(20);
+
+    const cleared = await adminAgent
+      .patch(`/books/${bookUid}/documents/${seeded.uid}`)
+      .send({ expectedPages: null });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.data.expectedPages).toBeNull();
+    const stored = await prisma.bookDocument.findFirstOrThrow({
+      where: { bookUid, documentUid: seeded.uid },
+      select: { expectedPages: true },
+    });
+    expect(stored.expectedPages).toBeNull();
   });
 
   it("reorder persists exact order via 2-phase negative offsets without unique collisions", async () => {

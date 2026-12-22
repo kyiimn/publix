@@ -109,6 +109,7 @@ export type BookDocumentDto = {
   title: string;
   sourceRef: string;
   sourceSlotUid: string | null;
+  expectedPages: number | null;
   sortOrder: number;
   version: number;
   isLock: boolean;

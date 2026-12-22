@@ -165,8 +165,14 @@ test.describe.serial('발행 초기화 딥 플로우 E2E (D3·D5·D9)', () => {
               documentTemplateUid: templateUid,
               documentName: '1장',
               assigneeUserUid: planner.uid,
+              expectedPages: 12,
             },
-            { documentTemplateUid: templateUid, documentName: '2장', isStyleSource: true },
+            {
+              documentTemplateUid: templateUid,
+              documentName: '2장',
+              isStyleSource: true,
+              expectedPages: 24,
+            },
           ],
         },
       }),
@@ -250,6 +256,7 @@ test.describe.serial('발행 초기화 딥 플로우 E2E (D3·D5·D9)', () => {
     expect(bookDetail.documents.map((entry) => entry.sourceSlotUid)).toEqual(
       composition.items.map((item) => item.uid),
     );
+    expect(bookDetail.documents.map((entry) => entry.expectedPages)).toEqual([12, 24]);
 
     const assignments = expectOk<{
       items: Array<{ role: string; userUid: string | null; editionUid: string | null }>;

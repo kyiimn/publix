@@ -154,6 +154,7 @@ export class EditionInitializeService {
 
         let compositionTemplate: BookCompositionTemplate | null = null;
         let compositionSlotUids: ReadonlySet<string> | null = null;
+        let compositionSlotExpectedPages: ReadonlyMap<string, number | null> | null = null;
         if (dto.bookCompositionUid !== undefined) {
           compositionTemplate = await tx.bookCompositionTemplate.findUnique({
             where: { uid: dto.bookCompositionUid },
@@ -191,9 +192,12 @@ export class EditionInitializeService {
           }
           const slotRows = await tx.bookCompositionTemplateItem.findMany({
             where: { compositionUid: compositionTemplate.uid },
-            select: { uid: true },
+            select: { uid: true, expectedPages: true },
           });
           compositionSlotUids = new Set(slotRows.map((row) => row.uid));
+          compositionSlotExpectedPages = new Map(
+            slotRows.map((row) => [row.uid, row.expectedPages] as const),
+          );
         }
 
         const edition = await tx.edition.create({
@@ -315,12 +319,20 @@ export class EditionInitializeService {
             },
           });
           await tx.bookDocument.createMany({
-            data: documents.map((doc, index) => ({
-              bookUid: createdBook.uid,
-              documentUid: doc.uid,
-              sourceSlotUid: dto.items[index]?.sourceSlotUid ?? null,
-              sortOrder: index,
-            })),
+            data: documents.map((doc, index) => {
+              const sourceSlotUid = dto.items[index]?.sourceSlotUid ?? null;
+              const expectedPages =
+                sourceSlotUid !== null && compositionSlotExpectedPages !== null
+                  ? compositionSlotExpectedPages.get(sourceSlotUid) ?? null
+                  : null;
+              return {
+                bookUid: createdBook.uid,
+                documentUid: doc.uid,
+                sourceSlotUid,
+                expectedPages,
+                sortOrder: index,
+              };
+            }),
           });
           book = createdBook;
         }

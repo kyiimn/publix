@@ -51,6 +51,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  UnitInput,
   cn,
   toast,
 } from '@publix/ui';
@@ -121,9 +122,6 @@ export const EditionsDialog = ({
   const [selectedBookDocumentUid, setSelectedBookDocumentUid] = React.useState<string | null>(null);
   const [bookDetail, setBookDetail] = React.useState<BookDetailResponse | null>(null);
   const [bookLoading, setBookLoading] = React.useState(false);
-  const [slotExpectedPages, setSlotExpectedPages] = React.useState<
-    ReadonlyMap<string, number | null>
-  >(new Map());
   const [bookDialogOpen, setBookDialogOpen] = React.useState(false);
   const [editingBook, setEditingBook] = React.useState<BookSummaryResponse | undefined>(undefined);
   const [bookDefaultEditionUid, setBookDefaultEditionUid] = React.useState<string | undefined>(undefined);
@@ -147,12 +145,19 @@ export const EditionsDialog = ({
       orderedDocUids: string[];
     } | undefined
   >(undefined);
+  const [expectedPagesTarget, setExpectedPagesTarget] = React.useState<
+    {
+      bookUid: string;
+      documentUid: string;
+      title: string;
+      currentExpectedPages: number | null;
+    } | undefined
+  >(undefined);
+  const [expectedPagesInput, setExpectedPagesInput] = React.useState('');
+  const [expectedPagesSaving, setExpectedPagesSaving] = React.useState(false);
   const templateSeqRef = React.useRef(0);
   const refreshSeqRef = React.useRef(0);
   const bookDetailSeqRef = React.useRef(0);
-  const slotPagesCacheRef = React.useRef<
-    Map<string, ReadonlyMap<string, number | null>>
-  >(new Map());
 
   React.useEffect(() => {
     if (!open) return;
@@ -188,8 +193,6 @@ export const EditionsDialog = ({
     setSelectedBookDocumentUid(null);
     setBookDetail(null);
     setBookLoading(false);
-    slotPagesCacheRef.current.clear();
-    setSlotExpectedPages(new Map());
     setBookDialogOpen(false);
     setEditingBook(undefined);
     setBookDefaultEditionUid(undefined);
@@ -203,6 +206,9 @@ export const EditionsDialog = ({
     setAssignUserUid('');
     setAssignSaving(false);
     setReorderTarget(undefined);
+    setExpectedPagesTarget(undefined);
+    setExpectedPagesInput('');
+    setExpectedPagesSaving(false);
   }, [open, titleUid]);
 
   const refreshData = React.useCallback(async (): Promise<void> => {
@@ -252,42 +258,6 @@ export const EditionsDialog = ({
     if (!open) return;
     void refreshData();
   }, [open, refreshData]);
-
-  const sourceCompositionUid = bookDetail?.sourceCompositionUid ?? null;
-
-  React.useEffect(() => {
-    if (sourceCompositionUid === null) {
-      setSlotExpectedPages(new Map());
-      return;
-    }
-    const cached = slotPagesCacheRef.current.get(sourceCompositionUid);
-    if (cached !== undefined) {
-      setSlotExpectedPages(cached);
-      return;
-    }
-    let cancelled = false;
-    void (async () => {
-      try {
-        const composition = await fetchBookComposition(sourceCompositionUid);
-        const pageMap = new Map(
-          (composition?.items ?? []).map((item) => [item.uid, item.expectedPages] as const),
-        );
-        slotPagesCacheRef.current.set(sourceCompositionUid, pageMap);
-        if (!cancelled) setSlotExpectedPages(pageMap);
-      } catch (err) {
-        if (!cancelled) {
-          setSlotExpectedPages(new Map());
-          toast.add({
-            type: 'error',
-            description: getErrorMessage(err, '북 구성 템플릿 정보를 불러올 수 없습니다.'),
-          });
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [sourceCompositionUid]);
 
   const refreshBookDetail = React.useCallback(async (bookUid: string): Promise<void> => {
     const seq = ++bookDetailSeqRef.current;
@@ -739,6 +709,57 @@ export const EditionsDialog = ({
     [refreshBookDetail, refreshData],
   );
 
+  const openExpectedPagesDialog = React.useCallback(
+    (
+      bookUid: string,
+      documentUid: string,
+      title: string,
+      currentExpectedPages: number | null,
+    ): void => {
+      setExpectedPagesTarget({ bookUid, documentUid, title, currentExpectedPages });
+      setExpectedPagesInput(
+        currentExpectedPages === null ? '' : String(currentExpectedPages),
+      );
+      setExpectedPagesSaving(false);
+    },
+    [],
+  );
+
+  const handleExpectedPagesSubmit = React.useCallback(async (): Promise<void> => {
+    if (expectedPagesTarget === undefined) return;
+    const expectedPages =
+      expectedPagesInput === '' ? null : Number(expectedPagesInput);
+    if (
+      expectedPages !== null &&
+      (!Number.isInteger(expectedPages) || expectedPages < 1)
+    ) {
+      toast.add({
+        type: 'error',
+        description: '예정 쪽수는 1 이상의 정수여야 합니다.',
+      });
+      return;
+    }
+    setExpectedPagesSaving(true);
+    try {
+      await patchBookDocumentExpectedPages(
+        expectedPagesTarget.bookUid,
+        expectedPagesTarget.documentUid,
+        expectedPages,
+      );
+      toast.add({ type: 'success', description: '예정 쪽수를 저장했습니다.' });
+      setExpectedPagesTarget(undefined);
+      await refreshData();
+      await refreshBookDetail(expectedPagesTarget.bookUid);
+    } catch (err) {
+      toast.add({
+        type: 'error',
+        description: getErrorMessage(err, '예정 쪽수를 저장하지 못했습니다.'),
+      });
+    } finally {
+      setExpectedPagesSaving(false);
+    }
+  }, [expectedPagesInput, expectedPagesTarget, refreshBookDetail, refreshData]);
+
   const handleOpenBookFirstDocument = React.useCallback(
     async (book: BookSummaryResponse): Promise<void> => {
       try {
@@ -789,10 +810,8 @@ export const EditionsDialog = ({
   const selectedBookDocument =
     selectedBookDocuments.find((doc) => doc.documentUid === selectedBookDocumentUid) ?? null;
   const firstBookDocumentUid = selectedBookDocuments[0]?.documentUid ?? null;
-  const getExpectedPages = (doc: BookDocumentItemResponse): number | null =>
-    doc.sourceSlotUid !== null ? slotExpectedPages.get(doc.sourceSlotUid) ?? null : null;
   const expectedPagesTotal = selectedBookDocuments.reduce(
-    (sum, doc) => sum + (getExpectedPages(doc) ?? 0),
+    (sum, doc) => sum + (doc.expectedPages ?? 0),
     0,
   );
   const actualPagesTotal = selectedBookDocuments.reduce(
@@ -1230,7 +1249,7 @@ export const EditionsDialog = ({
                             <ContextMenuTrigger className="block min-h-0 flex-1 overflow-auto">
                               <ul className="divide-y">
                                 {selectedBookDocuments.map((doc) => {
-                                  const expectedPages = getExpectedPages(doc);
+                                  const expectedPages = doc.expectedPages;
                                   const actualPages = doc.cachedPageRange?.pageCount ?? null;
                                   const assignedName = lookupUserName(doc.assignedUserUid);
                                   return (
@@ -1285,6 +1304,18 @@ export const EditionsDialog = ({
                                     onClick={() => handleOpenEditor(contextBookDocument.documentUid)}
                                   >
                                     편집기 열기
+                                  </ContextMenuItem>
+                                  <ContextMenuItem
+                                    onClick={() =>
+                                      openExpectedPagesDialog(
+                                        bookDetail?.uid ?? selectedBookUid ?? '',
+                                        contextBookDocument.documentUid,
+                                        contextBookDocument.title,
+                                        contextBookDocument.expectedPages,
+                                      )
+                                    }
+                                  >
+                                    예정 쪽수 수정
                                   </ContextMenuItem>
                                   <ContextMenuItem
                                     onClick={() =>
@@ -1529,6 +1560,47 @@ export const EditionsDialog = ({
               onClick={() => void handleAssignSubmit()}
             >
               {assignSaving ? '저장 중...' : '배정'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={expectedPagesTarget !== undefined}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setExpectedPagesTarget(undefined);
+            setExpectedPagesInput('');
+          }
+        }}
+        disablePointerDismissal
+      >
+        <DialogContent className="sm:max-w-md" showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>예정 쪽수 수정</DialogTitle>
+            <DialogDescription>
+              {expectedPagesTarget?.title ?? ''} 문서의 예정 쪽수를 입력하세요. 비워
+              두면 미정으로 저장됩니다.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-2 py-2">
+            <Label htmlFor="book-document-expected-pages">예정 쪽수</Label>
+            <UnitInput
+              id="book-document-expected-pages"
+              min={1}
+              step={1}
+              placeholder="예정 쪽수 (미정)"
+              value={expectedPagesInput === '' ? null : Number(expectedPagesInput)}
+              onChange={(event) => setExpectedPagesInput(event.target.value)}
+            />
+          </div>
+          <DialogFooter>
+            <DialogClose render={<Button variant="outline" />}>취소</DialogClose>
+            <Button
+              type="button"
+              disabled={expectedPagesSaving}
+              onClick={() => void handleExpectedPagesSubmit()}
+            >
+              {expectedPagesSaving ? '저장 중...' : '저장'}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1858,4 +1930,32 @@ function patchDocumentAssignment(
     method: 'PATCH',
     body: JSON.stringify({ assignedUserUid }),
   });
+}
+
+/**
+ * Updates or clears the expected page count snapshot of a book document entry.
+ *
+ * @param bookUid - Book UID.
+ * @param documentUid - Document UID linked to the book.
+ * @param expectedPages - Expected page count, or `null` to clear.
+ * @returns The API response promise.
+ * @throws Propagates API errors from `fetchApi`.
+ *
+ * @example
+ * ```ts
+ * await patchBookDocumentExpectedPages(bookUid, documentUid, 24);
+ * ```
+ */
+function patchBookDocumentExpectedPages(
+  bookUid: string,
+  documentUid: string,
+  expectedPages: number | null,
+): Promise<unknown> {
+  return fetchApi(
+    `/books/${encodeURIComponent(bookUid)}/documents/${encodeURIComponent(documentUid)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ expectedPages }),
+    },
+  );
 }

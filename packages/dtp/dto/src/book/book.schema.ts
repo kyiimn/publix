@@ -71,6 +71,7 @@ export const AddBookDocumentSchema = z
     title: z.string().min(1).max(200).optional(),
     documentTemplateUid: z.string().uuid().optional(),
     numberingOverride: BookDocumentNumberingOverrideSchema.optional(),
+    expectedPages: z.number().int().min(1).nullable().optional(),
   })
   .refine(
     (data) =>
@@ -95,6 +96,7 @@ export const ReorderBookDocumentsSchema = z.object({
 export const UpdateBookDocumentSchema = z.object({
   title: z.string().min(1).max(200).optional(),
   numberingOverride: BookDocumentNumberingOverrideSchema.nullable().optional(),
+  expectedPages: z.number().int().min(1).nullable().optional(),
   cachedPageRange: BookCachedPageRangeSchema.nullable().optional(),
   cachedListSeeds: BookListSeedsSchema.nullable().optional(),
   cachedNoteSeeds: BookNoteSeedsSchema.nullable().optional(),

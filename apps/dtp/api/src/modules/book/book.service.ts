@@ -86,6 +86,7 @@ const formatDocumentItem = (bd: BookDocumentWithDocument): BookDocumentItemRespo
   title: bd.document.title,
   sourceRef: bd.documentUid,
   sourceSlotUid: bd.sourceSlotUid,
+  expectedPages: bd.expectedPages,
   assignedUserUid: bd.document.assignedUserUid,
   sortOrder: bd.sortOrder,
   ...(bd.numberingOverride !== null && {
@@ -370,6 +371,7 @@ export class BookService {
               bookUid,
               documentUid: doc.uid,
               sortOrder: nextSort,
+              expectedPages: dto.expectedPages ?? null,
               ...(dto.numberingOverride !== undefined && {
                 numberingOverride: toInputJson(dto.numberingOverride),
               }),
@@ -441,6 +443,7 @@ export class BookService {
             bookUid,
             documentUid,
             sortOrder: nextSort,
+            expectedPages: dto.expectedPages ?? null,
             ...(dto.numberingOverride !== undefined && {
               numberingOverride: toInputJson(dto.numberingOverride),
             }),
@@ -577,6 +580,7 @@ export class BookService {
       await tx.bookDocument.update({
         where: { uid: liveLink.uid },
         data: {
+          ...(dto.expectedPages !== undefined && { expectedPages: dto.expectedPages }),
           ...(dto.numberingOverride !== undefined && {
             numberingOverride:
               dto.numberingOverride === null

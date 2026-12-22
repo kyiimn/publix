@@ -481,6 +481,7 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
 | book_uid | varchar(36) | FK → dtp_book, Cascade | |
 | document_uid | varchar(36) | FK → dtp_document, Cascade | |
 | source_slot_uid | varchar(36)? | nullable | D3 — 생성 시점 슬롯 출처(FK 없음, 정보성 스냅샷) |
+| expected_pages | int? | nullable | D6 — 예정 쪽수 스냅샷(템플릿 슬롯 기본값 복사·수동 편집) |
 | sort_order | int | default 0 | |
 | numbering_override | jsonb? | nullable | |
 | cached_page_range | jsonb? | nullable | UI 캐시 |

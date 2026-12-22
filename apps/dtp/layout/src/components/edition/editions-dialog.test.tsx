@@ -139,6 +139,7 @@ const makeBookDocument = (
   title: docTitle,
   sourceRef: documentUid,
   sourceSlotUid: null,
+  expectedPages: null,
   assignedUserUid: null,
   sortOrder,
   version: 1,
@@ -465,13 +466,13 @@ describe('EditionsDialog', () => {
     });
   });
 
-  it('shows expected vs actual page counts from the source composition and cache', async () => {
+  it('shows expected vs actual page counts from the book document snapshot and cache', async () => {
     const detailWithPages: BookDetailResponse = {
       ...bookDetail,
-      sourceCompositionUid: COMPOSITION_UID,
       documents: [
         makeBookDocument('bd-1', DOC_1_UID, '1면', 0, {
           sourceSlotUid: 'slot-1',
+          expectedPages: 12,
           cachedPageRange: {
             startPageLabel: '1',
             endPageLabel: '8',
@@ -481,6 +482,7 @@ describe('EditionsDialog', () => {
         }),
         makeBookDocument('bd-2', DOC_2_UID, '2장', 1, {
           sourceSlotUid: 'slot-missing',
+          expectedPages: null,
           isLock: true,
           lockUserUid: 'user-1',
           lockUserName: '김편집',
@@ -491,16 +493,42 @@ describe('EditionsDialog', () => {
       if (endpoint === `/books/${BOOK_UID}`) {
         return { handled: true, value: detailWithPages };
       }
-      if (endpoint === `/book-compositions/${COMPOSITION_UID}`) {
+      return null;
+    });
+    render(
+      <EditionsDialog
+        open
+        onOpenChange={vi.fn()}
+        titleUid="title-1"
+        onOpenEditor={vi.fn()}
+      />,
+    );
+
+    await openBookTab();
+    await selectBook();
+    expect(await screen.findByText('예정 12쪽 · 실제 8쪽')).toBeTruthy();
+    const row1 = screen.getByText('1면').closest('button')!;
+    expect(row1.textContent).toContain('예정 12');
+    expect(row1.textContent).toContain('실제 8');
+    const row2 = screen.getByText('2장').closest('button')!;
+    expect(row2.textContent).toContain('예정 —');
+    expect(row2.textContent).toContain('실제 —');
+    expect(
+      mocks.fetchApi.mock.calls.some(([endpoint]) =>
+        String(endpoint).startsWith(`/book-compositions/`),
+      ),
+    ).toBe(false);
+  });
+
+  it('updates expectedPages from the book document context menu', async () => {
+    installFetchMock((endpoint, init) => {
+      if (
+        endpoint === `/books/${BOOK_UID}/documents/${DOC_1_UID}` &&
+        init?.method === 'PATCH'
+      ) {
         return {
           handled: true,
-          value: {
-            uid: COMPOSITION_UID,
-            items: [
-              { uid: 'slot-1', expectedPages: 12 },
-              { uid: 'slot-2', expectedPages: null },
-            ],
-          },
+          value: makeBookDocument('bd-1', DOC_1_UID, '1면', 0, { expectedPages: 18 }),
         };
       }
       return null;
@@ -516,18 +544,23 @@ describe('EditionsDialog', () => {
 
     await openBookTab();
     await selectBook();
+    fireEvent.contextMenu(screen.getByText('1면'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '예정 쪽수 수정' }));
+    await screen.findByRole('heading', { name: '예정 쪽수 수정' });
+    const input = screen.getByLabelText('예정 쪽수');
+    fireEvent.change(input, { target: { value: '18' } });
+    fireEvent.blur(input);
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+
     await waitFor(() => {
       expect(mocks.fetchApi).toHaveBeenCalledWith(
-        `/book-compositions/${COMPOSITION_UID}`,
+        `/books/${BOOK_UID}/documents/${DOC_1_UID}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ expectedPages: 18 }),
+        },
       );
     });
-    expect(await screen.findByText('예정 12쪽 · 실제 8쪽')).toBeTruthy();
-    const row1 = screen.getByText('1면').closest('button')!;
-    expect(row1.textContent).toContain('예정 12');
-    expect(row1.textContent).toContain('실제 8');
-    const row2 = screen.getByText('2장').closest('button')!;
-    expect(row2.textContent).toContain('예정 —');
-    expect(row2.textContent).toContain('실제 —');
   });
 
   it('removes a document from the book after confirmation', async () => {

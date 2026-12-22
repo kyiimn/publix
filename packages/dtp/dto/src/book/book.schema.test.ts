@@ -66,8 +66,12 @@ describe("book DTO schemas", () => {
         title: "새 문서",
         documentTemplateUid: UUID_B,
         numberingOverride: { pageMode: "start-at", startPageNumber: 1 },
+        expectedPages: 12,
       }).success,
     ).toBe(true);
+    expect(
+      AddBookDocumentSchema.safeParse({ documentUid: UUID_A, expectedPages: 0 }).success,
+    ).toBe(false);
   });
 
   it("validates reorder, duplicate rejection, update-document, content save, batch update and enqueue schemas", () => {
@@ -81,6 +85,9 @@ describe("book DTO schemas", () => {
     expect(
       UpdateBookDocumentSchema.safeParse({ title: "제목", numberingOverride: { chapterMode: "start-at", startChapterNumber: 2 } }).success,
     ).toBe(true);
+    expect(UpdateBookDocumentSchema.safeParse({ expectedPages: 20 }).success).toBe(true);
+    expect(UpdateBookDocumentSchema.safeParse({ expectedPages: null }).success).toBe(true);
+    expect(UpdateBookDocumentSchema.safeParse({ expectedPages: 1.5 }).success).toBe(false);
     expect(SaveDocumentContentSchema.safeParse({ data: {}, baseVersion: 1 }).success).toBe(true);
     expect(SaveDocumentContentSchema.safeParse({ data: {}, baseVersion: 0 }).success).toBe(false);
     expect(BatchUpdateBookDocumentsSchema.safeParse({ documents: [] }).success).toBe(false);

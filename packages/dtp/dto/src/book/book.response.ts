@@ -29,6 +29,7 @@ export type BookDocumentItemResponse = {
   title: string;
   sourceRef: string;
   sourceSlotUid: string | null;
+  expectedPages: number | null;
   assignedUserUid: string | null;
   sortOrder: number;
   numbering?: BookDocumentNumberingOverrideDto;

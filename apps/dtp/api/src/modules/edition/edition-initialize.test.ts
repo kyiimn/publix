@@ -83,6 +83,7 @@ const createComposition = async (params: {
     documentTemplateUid: string;
     documentName: string;
     isStyleSource?: boolean;
+    expectedPages?: number | null;
   }>;
 }): Promise<{ uid: string; slotUids: string[] }> => {
   const composition = await prisma.bookCompositionTemplate.create({
@@ -104,6 +105,7 @@ const createComposition = async (params: {
         documentTemplateUid: slot.documentTemplateUid,
         documentName: slot.documentName,
         isStyleSource: slot.isStyleSource ?? false,
+        expectedPages: slot.expectedPages ?? null,
         sortOrder: index,
       },
     });
@@ -187,6 +189,7 @@ describe("EditionInitializeService", () => {
     expect(book!.documents).toHaveLength(2);
     expect(book!.styleSourceDocUid).toBe(result.documents[0]!.uid);
     expect(book!.documents.map((entry) => entry.sortOrder)).toEqual([0, 1]);
+    expect(book!.documents.map((entry) => entry.expectedPages)).toEqual([null, null]);
 
     const log = await prisma.log.findFirst({
       where: { entityUid: result.edition.uid, action: "CREATE", module: "EDITION" },
@@ -333,8 +336,8 @@ describe("EditionInitializeService", () => {
       name: `Composition ${randomUUID()}`,
       numberingOptions,
       slots: [
-        { documentTemplateUid: t1.uid, documentName: "1장" },
-        { documentTemplateUid: t2.uid, documentName: "2장", isStyleSource: true },
+        { documentTemplateUid: t1.uid, documentName: "1장", expectedPages: 16 },
+        { documentTemplateUid: t2.uid, documentName: "2장", isStyleSource: true, expectedPages: 24 },
       ],
     });
 
@@ -379,6 +382,7 @@ describe("EditionInitializeService", () => {
     expect(result.documents[1]?.assignedUserUid).toBeNull();
     expect(book!.numberingOptions).toEqual(numberingOptions);
     expect(book!.documents.map((entry) => entry.sourceSlotUid)).toEqual(composition.slotUids);
+    expect(book!.documents.map((entry) => entry.expectedPages)).toEqual([16, 24]);
 
     const log = await prisma.log.findFirst({
       where: { entityUid: result.edition.uid, action: "CREATE", module: "EDITION" },
