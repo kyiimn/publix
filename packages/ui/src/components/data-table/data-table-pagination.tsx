@@ -40,7 +40,7 @@ function PageSizeSelect<TData>({ table }: PageSizeSelectProps<TData>): React.Rea
       }}
       items={pageSizeItems}
     >
-      <SelectTrigger className="h-6 w-14">
+      <SelectTrigger className="w-14">
         <SelectValue placeholder={`${table.getState().pagination.pageSize}`} />
       </SelectTrigger>
       <SelectContent side="top">

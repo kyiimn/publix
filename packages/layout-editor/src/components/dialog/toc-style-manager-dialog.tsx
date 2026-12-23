@@ -32,7 +32,7 @@ export const TocStyleManagerDialog: React.FC<TocStyleManagerDialogProps> = ({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="sm:max-w-[420px]">
+        <DialogContent className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>목차 스타일</DialogTitle>
           </DialogHeader>
@@ -99,7 +99,7 @@ export const TocStyleManagerDialog: React.FC<TocStyleManagerDialogProps> = ({
           </div>
 
           <DialogFooter>
-            <Button size="sm" onClick={() => onOpenChange(false)}>
+            <Button onClick={() => onOpenChange(false)}>
               닫기
             </Button>
           </DialogFooter>

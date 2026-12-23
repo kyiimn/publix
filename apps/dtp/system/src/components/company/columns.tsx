@@ -1,5 +1,6 @@
-import { formatBytesAsGb, formatDate } from '@/lib';
-import { type ColumnDef } from '@tanstack/react-table';
+import { formatBytesAsGb } from '@/lib';
+import { formatDate } from '@publix/dtp-ui';
+import { type ColumnDef } from '@publix/ui';
 import { MCP_LIMIT_DISABLED, MCP_LIMIT_UNLIMITED } from '@publix/dto';
 import type { SystemCompanyResponse } from '@publix/dtp-dto';
 import { DataTableColumnHeader } from '@publix/ui';

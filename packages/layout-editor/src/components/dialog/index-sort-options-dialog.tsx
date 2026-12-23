@@ -46,7 +46,7 @@ export const IndexSortOptionsDialog: React.FC<IndexSortOptionsDialogProps> = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[360px]">
+      <DialogContent className="sm:max-w-sm">
         <DialogHeader>
           <DialogTitle>정렬 옵션</DialogTitle>
         </DialogHeader>
@@ -70,10 +70,10 @@ export const IndexSortOptionsDialog: React.FC<IndexSortOptionsDialogProps> = ({
           </Select>
         </div>
         <DialogFooter>
-          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
             취소
           </Button>
-          <Button size="sm" onClick={handleApply}>
+          <Button onClick={handleApply}>
             적용
           </Button>
         </DialogFooter>

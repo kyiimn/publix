@@ -7,6 +7,8 @@ import type {
   PagePatternType,
 } from '@publix/cts-dto';
 import {
+  Alert,
+  AlertDescription,
   DataTable,
   DataTableColumnHeader,
   AlertDialog,
@@ -20,16 +22,13 @@ import {
   ToggleGroup,
   ToggleGroupItem,
   SplitPaneBar,
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuTrigger,
 } from '@publix/ui';
 import { BOX_POSITION_LABELS as POSITION_LABELS } from '@publix/layout-editor';
 import { PatternPreview } from '@publix/layout-editor';
 import { ElementPatternDialog } from '@publix/layout-editor';
 import { StylePatternDialog } from '@publix/layout-editor';
 import type { FrameData, TextStyle, ParagraphStyle } from 'layout-element/react';
-import { renderContextMenuItems, type ContextMenuItemDescriptor } from '@publix/layout-editor';
+import { EditorContextMenu, type ContextMenuItemDescriptor } from '@publix/layout-editor';
 import { useEditManagerContext } from '@publix/layout-editor';
 import { addElementPatternToPlaceGun, addStylePatternToPlaceGun } from './place-gun-helpers';
 import type { PanelSlotProps } from '@publix/layout-editor';
@@ -95,6 +94,8 @@ export function PagePatternPane({ pageData }: PanelSlotProps): React.ReactElemen
   const [listRatio, setListRatio] = React.useState<number>(DEFAULT_LIST_RATIO);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
   const [editDialogOpen, setEditDialogOpen] = React.useState(false);
+  const [contextMenuOpen, setContextMenuOpen] = React.useState(false);
+  const [contextMenuAnchor, setContextMenuAnchor] = React.useState<DOMRect | null>(null);
 
   const refreshData = React.useCallback(async (): Promise<void> => {
     if (!mediaUid) {
@@ -151,8 +152,10 @@ export function PagePatternPane({ pageData }: PanelSlotProps): React.ReactElemen
   }, []);
 
   const handleRowContextMenu = React.useCallback(
-    (pattern: PagePatternResponse): void => {
+    (pattern: PagePatternResponse, event: React.MouseEvent): void => {
       setSelectedPattern(pattern);
+      setContextMenuAnchor(new DOMRect(event.clientX, event.clientY, 0, 0));
+      setContextMenuOpen(true);
     },
     [],
   );
@@ -291,14 +294,21 @@ export function PagePatternPane({ pageData }: PanelSlotProps): React.ReactElemen
         </ToggleGroup>
       </div>
       {listError && (
-        <div className="border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-          {listError}
-        </div>
+        <Alert variant="destructive">
+          <AlertDescription>{listError}</AlertDescription>
+        </Alert>
       )}
       <div ref={containerRef} className="flex flex-1 min-h-0 flex-col">
         <div style={{ height: `${listRatio * 100}%` }} className="min-h-0 flex flex-col">
-          <ContextMenu>
-            <ContextMenuTrigger className="flex flex-col flex-1 overflow-hidden">
+          <>
+            <div
+              className="flex flex-col flex-1 overflow-hidden"
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setContextMenuAnchor(new DOMRect(e.clientX, e.clientY, 0, 0));
+                setContextMenuOpen(true);
+              }}
+            >
               <DataTable
                 columns={pagePatternColumns}
                 data={data.items}
@@ -314,11 +324,14 @@ export function PagePatternPane({ pageData }: PanelSlotProps): React.ReactElemen
                 onRowContextMenu={handleRowContextMenu}
                 onRowDoubleClick={handleRowDoubleClick}
               />
-            </ContextMenuTrigger>
-            <ContextMenuContent>
-              {renderContextMenuItems(contextMenuItems)}
-            </ContextMenuContent>
-          </ContextMenu>
+            </div>
+            <EditorContextMenu
+              open={contextMenuOpen}
+              anchorRect={contextMenuAnchor}
+              items={contextMenuItems}
+              onClose={() => setContextMenuOpen(false)}
+            />
+          </>
         </div>
         <SplitPaneBar orientation="vertical" onResize={handleResize} />
         <div style={{ height: `${(1 - listRatio) * 100}%` }} className="min-h-0 overflow-auto border bg-muted/30 p-3 text-sm">

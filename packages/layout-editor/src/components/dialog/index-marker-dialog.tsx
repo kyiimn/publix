@@ -84,7 +84,7 @@ export const IndexMarkerDialog: React.FC<IndexMarkerDialogProps> = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[440px]">
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>색인 참조 편집</DialogTitle>
         </DialogHeader>
@@ -171,10 +171,10 @@ export const IndexMarkerDialog: React.FC<IndexMarkerDialogProps> = ({
           </div>
         </div>
         <DialogFooter>
-          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
             취소
           </Button>
-          <Button size="sm" disabled={!canSubmit} onClick={handleSave}>
+          <Button disabled={!canSubmit} onClick={handleSave}>
             저장
           </Button>
         </DialogFooter>

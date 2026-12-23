@@ -333,7 +333,7 @@ export function RoleAssignmentDialog({
                 </Select>
               )}
               {subjectErrors.length > 0 && (
-                <p className="text-sm text-destructive">{subjectErrors.join(', ')}</p>
+                <p className="text-xs text-destructive">{subjectErrors.join(', ')}</p>
               )}
             </div>
             <div className="grid gap-2">
@@ -403,7 +403,7 @@ export function RoleAssignmentDialog({
                   </Select>
                 )}
                 {scopeErrors.length > 0 && (
-                  <p className="text-sm text-destructive">{scopeErrors.join(', ')}</p>
+                  <p className="text-xs text-destructive">{scopeErrors.join(', ')}</p>
                 )}
               </div>
             )}

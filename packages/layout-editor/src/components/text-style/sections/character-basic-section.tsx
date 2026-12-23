@@ -55,7 +55,7 @@ export const CharacterBasicSection = ({
       {/* 글꼴 */}
       <div className={layout === 'compact' ? 'col-span-2 flex flex-col gap-1 min-w-0' : 'col-span-2 flex flex-col gap-1 min-w-0'}>
         <div className="flex items-center gap-2 min-w-0">
-          <FieldLabel label="글꼴" className="w-12" />
+          <FieldLabel label="글꼴" className="w-20" />
           <Select
             disabled={disabled}
             value={ts.fontFamily ?? NULL_VALUE}
@@ -64,7 +64,7 @@ export const CharacterBasicSection = ({
               onTextStyleChange({ fontFamily: v === NULL_VALUE ? undefined : v });
             }}
           >
-            <SelectTrigger className="flex-1 min-w-0 h-7 text-xs">
+            <SelectTrigger className="flex-1 min-w-0 text-xs">
               <SelectValue>
                 <span className="truncate">{ts.fontFamily ?? '선택안함'}</span>
               </SelectValue>
@@ -86,7 +86,7 @@ export const CharacterBasicSection = ({
 
       {/* 굵기 (합성) */}
       <div className="flex items-center gap-2 min-w-0">
-        <FieldLabel label="굵기" className="w-12" />
+        <FieldLabel label="굵기" className="w-20" />
         <Select
           disabled={disabled}
           value={
@@ -99,7 +99,7 @@ export const CharacterBasicSection = ({
             onTextStyleChange({ fontWeight: v === NULL_VALUE ? undefined : Number(v) });
           }}
         >
-          <SelectTrigger className="flex-1 min-w-0 h-7 text-xs">
+          <SelectTrigger className="flex-1 min-w-0 text-xs">
             <SelectValue>
               <span className="truncate">
                 {ts.fontWeight !== undefined
@@ -123,7 +123,7 @@ export const CharacterBasicSection = ({
 
       {/* 기울임 (합성) */}
       <div className="flex items-center gap-2 min-w-0">
-        <FieldLabel label="기울임" className="w-12" />
+        <FieldLabel label="기울임" className="w-20" />
         <Select
           disabled={disabled}
           value={ts.fontStyle ?? NULL_VALUE}
@@ -134,7 +134,7 @@ export const CharacterBasicSection = ({
             });
           }}
         >
-          <SelectTrigger className="flex-1 min-w-0 h-7 text-xs">
+          <SelectTrigger className="flex-1 min-w-0 text-xs">
             <SelectValue>
               {ts.fontStyle === undefined
                 ? '선택안함'
@@ -154,7 +154,7 @@ export const CharacterBasicSection = ({
 
       {/* 글자크기 */}
       <div className="flex items-center gap-2 min-w-0">
-        <FieldLabel label="크기" htmlFor={`${idPrefix}-font-size`} className="w-12" />
+        <FieldLabel label="크기" htmlFor={`${idPrefix}-font-size`} className="w-20" />
         <UnitInput
           id={`${idPrefix}-font-size`}
           disabled={disabled}
@@ -182,7 +182,7 @@ export const CharacterBasicSection = ({
       {/* 색상 */}
       <div className="flex flex-col gap-1 min-w-0">
         <div className="flex items-center gap-2 min-w-0">
-          <FieldLabel label="색상" className="w-12" />
+          <FieldLabel label="색상" className="w-20" />
           <Select
             disabled={disabled}
             value={ts.color ?? NULL_VALUE}
@@ -191,7 +191,7 @@ export const CharacterBasicSection = ({
               onTextStyleChange({ color: v === NULL_VALUE ? undefined : v });
             }}
           >
-            <SelectTrigger className="flex-1 min-w-0 h-7 text-xs">
+            <SelectTrigger className="flex-1 min-w-0 text-xs">
               <SelectValue>
                 {ts.color ? <ColorSwatchLabel name={ts.color} colorOptions={colorOptions} /> : '선택안함'}
               </SelectValue>

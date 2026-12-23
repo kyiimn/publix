@@ -2,6 +2,8 @@ import * as React from 'react';
 import { z } from 'zod';
 import { NetworkPrinterType, type PrinterInfoResponse, type PrinterDriverResponse, type CheckPrinterConnectionResponse } from '@publix/cts-dto';
 import {
+  Alert,
+  AlertDescription,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -301,9 +303,9 @@ export function PrinterInfoDialog({
             </DialogDescription>
           </DialogHeader>
           {error && (
-            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {error}
-            </div>
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           )}
           {loading ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">불러오는 중...</div>
@@ -336,7 +338,7 @@ export function PrinterInfoDialog({
                   </SelectContent>
                 </Select>
                 {fieldErrors.mediaUid && (
-                  <p className="text-sm text-destructive">{fieldErrors.mediaUid.join(', ')}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.mediaUid.join(', ')}</p>
                 )}
               </div>
               <div className="grid grid-cols-8 gap-2">
@@ -392,7 +394,7 @@ export function PrinterInfoDialog({
                     </SelectContent>
                   </Select>
                   {fieldErrors.printerDriverUid && (
-                    <p className="text-sm text-destructive">{fieldErrors.printerDriverUid.join(', ')}</p>
+                    <p className="text-xs text-destructive">{fieldErrors.printerDriverUid.join(', ')}</p>
                   )}
                 </div>
               </div>
@@ -405,7 +407,7 @@ export function PrinterInfoDialog({
                   placeholder="프린터명을 입력하세요"
                 />
                 {fieldErrors.name && (
-                  <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.name.join(', ')}</p>
                 )}
               </div>
               <div className="grid gap-2">
@@ -431,7 +433,7 @@ export function PrinterInfoDialog({
                   </SelectContent>
                 </Select>
                 {fieldErrors.type && (
-                  <p className="text-sm text-destructive">{fieldErrors.type.join(', ')}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.type.join(', ')}</p>
                 )}
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -444,7 +446,7 @@ export function PrinterInfoDialog({
                     placeholder="192.168.10.24"
                   />
                   {fieldErrors.ip && (
-                    <p className="text-sm text-destructive">{fieldErrors.ip.join(', ')}</p>
+                    <p className="text-xs text-destructive">{fieldErrors.ip.join(', ')}</p>
                   )}
                 </div>
                 <div className="grid gap-2">
@@ -457,7 +459,7 @@ export function PrinterInfoDialog({
                     placeholder="9100"
                   />
                   {fieldErrors.port && (
-                    <p className="text-sm text-destructive">{fieldErrors.port.join(', ')}</p>
+                    <p className="text-xs text-destructive">{fieldErrors.port.join(', ')}</p>
                   )}
                 </div>
               </div>
@@ -471,7 +473,7 @@ export function PrinterInfoDialog({
                     placeholder="PASSTHRU"
                   />
                   {fieldErrors.queueName && (
-                    <p className="text-sm text-destructive">{fieldErrors.queueName.join(', ')}</p>
+                    <p className="text-xs text-destructive">{fieldErrors.queueName.join(', ')}</p>
                   )}
                 </div>
               )}
@@ -499,11 +501,13 @@ export function PrinterInfoDialog({
             </form>
           )}
           {checkResult && (
-            <div className={`flex items-center gap-2 border px-3 py-2 text-sm ${checkResult.reachable ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'border-destructive/50 bg-destructive/10 text-destructive'}`}>
-              {checkResult.reachable
-                ? `연결 성공${checkResult.latencyMs !== undefined ? ` (${checkResult.latencyMs}ms)` : ''}`
-                : (checkResult.message ?? '연결에 실패했습니다')}
-            </div>
+            <Alert variant={checkResult.reachable ? 'success' : 'destructive'}>
+              <AlertDescription>
+                {checkResult.reachable
+                  ? `연결 성공${checkResult.latencyMs !== undefined ? ` (${checkResult.latencyMs}ms)` : ''}`
+                  : (checkResult.message ?? '연결에 실패했습니다')}
+              </AlertDescription>
+            </Alert>
           )}
           <DialogFooter>
             <Button

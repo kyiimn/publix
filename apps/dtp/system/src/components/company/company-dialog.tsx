@@ -227,7 +227,7 @@ export function CompanyDialog({
                   placeholder="업체명을 입력하세요"
                 />
                 {fieldErrors.name && (
-                  <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.name.join(', ')}</p>
                 )}
               </div>
 
@@ -249,7 +249,7 @@ export function CompanyDialog({
                 />
                 <p className="text-xs text-muted-foreground">0 = 무제한</p>
                 {fieldErrors.maxTitles && (
-                  <p className="text-sm text-destructive">{fieldErrors.maxTitles.join(', ')}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.maxTitles.join(', ')}</p>
                 )}
               </div>
               <div className="grid gap-2">
@@ -268,7 +268,7 @@ export function CompanyDialog({
                 />
                 <p className="text-xs text-muted-foreground">0 = 무제한</p>
                 {fieldErrors.maxUsers && (
-                  <p className="text-sm text-destructive">{fieldErrors.maxUsers.join(', ')}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.maxUsers.join(', ')}</p>
                 )}
               </div>
               <div className="grid gap-2">
@@ -288,7 +288,7 @@ export function CompanyDialog({
                 />
                 <p className="text-xs text-muted-foreground">0 = 무제한</p>
                 {fieldErrors.storageGb && (
-                  <p className="text-sm text-destructive">{fieldErrors.storageGb.join(', ')}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.storageGb.join(', ')}</p>
                 )}
               </div>
               <div className="grid gap-2">
@@ -307,7 +307,7 @@ export function CompanyDialog({
                 />
                 <p className="text-xs text-muted-foreground">동시에 실행 가능한 출력 작업 수</p>
                 {fieldErrors.maxConcurrentOutputs && (
-                  <p className="text-sm text-destructive">
+                  <p className="text-xs text-destructive">
                     {fieldErrors.maxConcurrentOutputs.join(', ')}
                   </p>
                 )}
@@ -328,7 +328,7 @@ export function CompanyDialog({
                 />
                 <p className="text-xs text-muted-foreground">-1 = 사용 불가 · 0 = 무제한</p>
                 {fieldErrors.mcpLimit && (
-                  <p className="text-sm text-destructive">{fieldErrors.mcpLimit.join(', ')}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.mcpLimit.join(', ')}</p>
                 )}
               </div>
             </form>

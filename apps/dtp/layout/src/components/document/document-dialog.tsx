@@ -238,7 +238,7 @@ export function DocumentDialog({
                   </SelectContent>
                 </Select>
                 {fieldErrors.editionUid && (
-                  <p className="text-sm text-destructive">{fieldErrors.editionUid.join(', ')}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.editionUid.join(', ')}</p>
                 )}
               </div>
               {!isEdit && (
@@ -282,7 +282,7 @@ export function DocumentDialog({
                     </p>
                   )}
                   {fieldErrors.documentTemplateUid && (
-                    <p className="text-sm text-destructive">
+                    <p className="text-xs text-destructive">
                       {fieldErrors.documentTemplateUid.join(', ')}
                     </p>
                   )}
@@ -299,7 +299,7 @@ export function DocumentDialog({
                   placeholder="문서명을 입력하세요"
                 />
                 {fieldErrors.title && (
-                  <p className="text-sm text-destructive">{fieldErrors.title.join(', ')}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.title.join(', ')}</p>
                 )}
               </div>
             </form>

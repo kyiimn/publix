@@ -13,9 +13,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   Button,
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuTrigger,
   DataTable,
   DataTableColumnHeader,
   Dialog,
@@ -31,12 +28,12 @@ import {
   toast,
 } from '@publix/ui';
 import {
-  renderContextMenuItems,
+  EditorContextMenu,
   useEditManagerContext,
   type ContextMenuItemDescriptor,
   type PanelSlotProps,
 } from '@publix/layout-editor';
-import { formatDate } from '@/lib/format-date';
+import { formatDate } from '@publix/dtp-ui';
 import { useEditorContext } from './editor-context';
 import { addArticleToPlaceGun } from './place-gun-helpers';
 
@@ -107,6 +104,8 @@ export function ArticlePane(_props: PanelSlotProps): React.ReactElement {
   const [form, setForm] = React.useState<ArticleFormState>(EMPTY_FORM);
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
+  const [contextMenuOpen, setContextMenuOpen] = React.useState(false);
+  const [contextMenuAnchor, setContextMenuAnchor] = React.useState<DOMRect | null>(null);
 
   const refreshData = React.useCallback(async (): Promise<void> => {
     if (!titleUid) {
@@ -160,8 +159,10 @@ export function ArticlePane(_props: PanelSlotProps): React.ReactElement {
     [editManager],
   );
 
-  const handleRowContextMenu = React.useCallback((article: ArticleResponse): void => {
+  const handleRowContextMenu = React.useCallback((article: ArticleResponse, event: React.MouseEvent): void => {
     setSelectedArticle(article);
+    setContextMenuAnchor(new DOMRect(event.clientX, event.clientY, 0, 0));
+    setContextMenuOpen(true);
   }, []);
 
   const handleContextMenuDelete = React.useCallback((article: ArticleResponse): void => {
@@ -279,8 +280,15 @@ export function ArticlePane(_props: PanelSlotProps): React.ReactElement {
         </Button>
       </div>
       <div className="min-h-0 flex-1">
-        <ContextMenu>
-          <ContextMenuTrigger className="flex h-full flex-col overflow-hidden">
+        <>
+          <div
+            className="flex h-full flex-col overflow-hidden"
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setContextMenuAnchor(new DOMRect(e.clientX, e.clientY, 0, 0));
+              setContextMenuOpen(true);
+            }}
+          >
             <DataTable
               columns={articlePaneColumns}
               data={data.items}
@@ -288,9 +296,14 @@ export function ArticlePane(_props: PanelSlotProps): React.ReactElement {
               onRowDoubleClick={handleRowDoubleClick}
               onRowContextMenu={handleRowContextMenu}
             />
-          </ContextMenuTrigger>
-          <ContextMenuContent>{renderContextMenuItems(contextMenuItems)}</ContextMenuContent>
-        </ContextMenu>
+          </div>
+          <EditorContextMenu
+            open={contextMenuOpen}
+            anchorRect={contextMenuAnchor}
+            items={contextMenuItems}
+            onClose={() => setContextMenuOpen(false)}
+          />
+        </>
       </div>
 
       <Dialog open={editorOpen} onOpenChange={setEditorOpen} disablePointerDismissal>

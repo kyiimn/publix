@@ -21,7 +21,7 @@ import { InitializeWizardDialog } from '@/components/initialize';
 import { SaveAsTemplateDialog } from '@/components/template';
 import { TitleDialog } from '@/components/title';
 import { collectEditionBookSyncDrift, loadSourceDocumentTemplateData } from '@/lib/book';
-import { resolveSubmitError } from '@/lib/resolve-submit-error';
+import { resolveSubmitError } from '@publix/dtp-ui';
 import { ConfirmDialog, type ConfirmRequest } from './confirm-dialog';
 import { AssignDialog, ExpectedPagesDialog } from './field-dialogs';
 import { workspaceApi } from './workspace-api';

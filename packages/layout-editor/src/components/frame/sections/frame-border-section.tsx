@@ -87,7 +87,7 @@ export const FrameBorderSection = ({
               { value: 'ellipse', label: '타원' },
             ]}
           >
-            <SelectTrigger disabled={disabled} aria-label="모양" className="flex-1 min-w-0 h-7 text-xs">
+            <SelectTrigger disabled={disabled} aria-label="모양" className="flex-1 min-w-0 text-xs">
               <SelectValue>
                 {(() => {
                   if (!currentShape) {
@@ -133,7 +133,7 @@ export const FrameBorderSection = ({
               }
             }}
           >
-            <SelectTrigger aria-label="테두리 스타일" className="flex-1 min-w-0 h-7 text-xs">
+            <SelectTrigger aria-label="테두리 스타일" className="flex-1 min-w-0 text-xs">
               <SelectValue>
                 {(() => {
                   const current = frameStyle.borderStyle;
@@ -180,7 +180,7 @@ export const FrameBorderSection = ({
               });
             }}
           >
-            <SelectTrigger aria-label="테두리 색상" className="flex-1 min-w-0 h-7 text-xs">
+            <SelectTrigger aria-label="테두리 색상" className="flex-1 min-w-0 text-xs">
               <SelectValue>
                 {frameStyle.borderColor ? (
                   <ColorSwatchLabel name={frameStyle.borderColor} colorOptions={colorOptions} />

@@ -58,7 +58,7 @@ export const FrameMetaSection = ({
               });
             }}
           >
-            <SelectTrigger aria-label="프레임 역할" className="flex-1 min-w-0 h-7 text-xs">
+            <SelectTrigger aria-label="프레임 역할" className="flex-1 min-w-0 text-xs">
               <SelectValue>
                 <span className="truncate">
                   {frameStyle.role != null
@@ -140,7 +140,7 @@ export const FrameMetaSection = ({
               });
             }}
           >
-            <SelectTrigger aria-label="마스터 레이어" className="flex-1 min-w-0 h-7 text-xs">
+            <SelectTrigger aria-label="마스터 레이어" className="flex-1 min-w-0 text-xs">
               <SelectValue>
                 <span className="truncate">
                   {frameStyle.masterLayer === 'overlay'
@@ -180,7 +180,7 @@ export const FrameMetaSection = ({
               });
             }}
           >
-            <SelectTrigger aria-label="해제 허용" className="flex-1 min-w-0 h-7 text-xs">
+            <SelectTrigger aria-label="해제 허용" className="flex-1 min-w-0 text-xs">
               <SelectValue>
                 <span className="truncate">
                   {frameStyle.primaryFlow !== undefined
@@ -216,7 +216,7 @@ export const FrameMetaSection = ({
               });
             }}
           >
-            <SelectTrigger aria-label="기본 흐름" className="flex-1 min-w-0 h-7 text-xs">
+            <SelectTrigger aria-label="기본 흐름" className="flex-1 min-w-0 text-xs">
               <SelectValue>
                 <span className="truncate">
                   {frameStyle.primaryFlow === 'text'

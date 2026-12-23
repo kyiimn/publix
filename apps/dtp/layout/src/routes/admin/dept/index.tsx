@@ -1,10 +1,12 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import { z } from 'zod';
-import { columns, DeptDialog, type DeptFormData } from '@/components/dept';
+import { deptColumns, DeptDialog, type DeptFormData } from '@publix/dtp-ui';
 import type { DeptListResponse, DeptResponse } from '@publix/dtp-dto';
 import { fetchApi, ApiError, buildQueryString } from '@publix/core';
 import {
+  Alert,
+  AlertDescription,
   DataTable,
   type OnChangeFn,
   type SortingState,
@@ -15,7 +17,7 @@ import {
   useCrudRowMenu,
 } from '@publix/ui';
 import { Plus } from 'lucide-react';
-import { resolveSubmitError } from '@/lib/resolve-submit-error';
+import { resolveSubmitError } from '@publix/dtp-ui';
 
 const deptSearchSchema = z.object({
   search: z.string().default('').catch(''),
@@ -181,16 +183,13 @@ function DeptPage(): React.ReactElement {
     <div className="flex min-h-0 flex-1 flex-col space-y-4 overflow-hidden">
       <h1 className="text-2xl font-bold">부서 관리</h1>
       {error && (
-        <div
-          role="alert"
-          className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-        >
-          {error}
-        </div>
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
       {contextMenuWrapper((onRowContextMenu) => (
         <DataTable
-          columns={columns}
+          columns={deptColumns}
           data={data.items}
           serverSide
           total={data.total}
@@ -233,6 +232,8 @@ function DeptPage(): React.ReactElement {
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         onSaved={refreshData}
+        sortMode="number"
+        deleteWarning="소속 사용자 또는 역할 부여가 있으면 삭제할 수 없습니다."
         dept={editDept}
         onLoadData={handleLoadData}
         onSubmit={handleSubmit}

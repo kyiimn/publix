@@ -20,9 +20,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   Button,
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuTrigger,
   DataTable,
   DataTableColumnHeader,
   Dialog,
@@ -38,7 +35,7 @@ import {
   toast,
 } from '@publix/ui';
 import {
-  renderContextMenuItems,
+  EditorContextMenu,
   useEditManagerContext,
   type ContextMenuItemDescriptor,
   type PanelSlotProps,
@@ -151,6 +148,8 @@ export function AssetPane(_props: PanelSlotProps): React.ReactElement {
   const [file, setFile] = React.useState<File | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
+  const [contextMenuOpen, setContextMenuOpen] = React.useState(false);
+  const [contextMenuAnchor, setContextMenuAnchor] = React.useState<DOMRect | null>(null);
 
   const refreshData = React.useCallback(async (): Promise<void> => {
     if (!titleUid) {
@@ -217,8 +216,10 @@ export function AssetPane(_props: PanelSlotProps): React.ReactElement {
     [placeImage],
   );
 
-  const handleRowContextMenu = React.useCallback((asset: AssetResponse): void => {
+  const handleRowContextMenu = React.useCallback((asset: AssetResponse, event: React.MouseEvent): void => {
     setSelectedAsset(asset);
+    setContextMenuAnchor(new DOMRect(event.clientX, event.clientY, 0, 0));
+    setContextMenuOpen(true);
   }, []);
 
   const handleContextMenuDelete = React.useCallback((asset: AssetResponse): void => {
@@ -324,8 +325,15 @@ export function AssetPane(_props: PanelSlotProps): React.ReactElement {
         </Button>
       </div>
       <div className="min-h-0 flex-1">
-        <ContextMenu>
-          <ContextMenuTrigger className="flex h-full flex-col overflow-hidden">
+        <>
+          <div
+            className="flex h-full flex-col overflow-hidden"
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setContextMenuAnchor(new DOMRect(e.clientX, e.clientY, 0, 0));
+              setContextMenuOpen(true);
+            }}
+          >
             <DataTable
               columns={assetPaneColumns}
               data={data.items}
@@ -333,9 +341,14 @@ export function AssetPane(_props: PanelSlotProps): React.ReactElement {
               onRowDoubleClick={handleRowDoubleClick}
               onRowContextMenu={handleRowContextMenu}
             />
-          </ContextMenuTrigger>
-          <ContextMenuContent>{renderContextMenuItems(contextMenuItems)}</ContextMenuContent>
-        </ContextMenu>
+          </div>
+          <EditorContextMenu
+            open={contextMenuOpen}
+            anchorRect={contextMenuAnchor}
+            items={contextMenuItems}
+            onClose={() => setContextMenuOpen(false)}
+          />
+        </>
       </div>
 
       <Dialog open={uploadOpen} onOpenChange={setUploadOpen} disablePointerDismissal>

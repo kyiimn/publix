@@ -1,7 +1,12 @@
 import * as React from 'react';
 import { z } from 'zod';
-import { formatCompanyRole } from './columns';
-import { COMPANY_ROLE, companyRoleSchema, type DeptResponse, type UserResponse } from '@publix/dtp-dto';
+import {
+  COMPANY_ROLE,
+  companyRoleSchema,
+  type CompanyRole,
+  type DeptResponse,
+  type UserResponse,
+} from '@publix/dtp-dto';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -30,20 +35,10 @@ import {
   Separator,
   toast,
 } from '@publix/ui';
+import { formatCompanyRole } from '../../lib/format-company-role';
 
 const EMPTY_EMAIL = '';
 const EMPTY_DEPT = '';
-
-const createEmptyForm = (): UserFormData => ({
-  loginId: '',
-  password: '',
-  passwordConfirm: '',
-  name: '',
-  email: EMPTY_EMAIL,
-  companyRole: 'ADMIN',
-  deptUid: EMPTY_DEPT,
-  isUse: true,
-});
 
 const userFormBase = {
   loginId: z.string().trim().min(1, '로그인 ID를 입력하세요').max(128, '로그인 ID는 128자 이하여야 합니다'),
@@ -86,13 +81,44 @@ const userEditSchema = z
 
 export type UserFormData = z.infer<typeof userCreateSchema>;
 
+/**
+ * Builds an empty user form with the given default role.
+ *
+ * @param defaultRole - Role assigned to a newly created account.
+ * @returns The empty form value.
+ */
+const createEmptyForm = (defaultRole: CompanyRole): UserFormData => ({
+  loginId: '',
+  password: '',
+  passwordConfirm: '',
+  name: '',
+  email: EMPTY_EMAIL,
+  companyRole: defaultRole,
+  deptUid: EMPTY_DEPT,
+  isUse: true,
+});
+
 type UserDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
-  companyUid: string;
-  companyName: string;
   user?: UserResponse | undefined;
+  /** Whether the current operator may assign the `ADMIN` role. Defaults to `true`. */
+  canManageAdmin?: boolean;
+  /** Role for a newly created account: `MEMBER` (layout) or `ADMIN` (system). */
+  defaultRole: CompanyRole;
+  /** User-facing create-mode description (differs between the two apps). */
+  createDescription: string;
+  /** Company context that gates department loading (system console only). */
+  companyUid?: string;
+  /** Company name shown as a read-only field (system console only). */
+  companyName?: string;
+  /** `id`/`htmlFor` of the name input. Layout uses `name`, system uses `user-name`. */
+  nameFieldId?: string;
+  /** Whether the email field precedes the department field in the right column (system). */
+  emailBeforeDept?: boolean;
+  /** Whether a separator is rendered before the is-use checkbox (layout). */
+  showIsUseSeparator?: boolean;
   onLoadData: (uid: string) => Promise<UserResponse>;
   onLoadDeptList: () => Promise<DeptResponse[]>;
   onSubmit: (data: UserFormData, isEdit: boolean, userUid?: string) => Promise<void>;
@@ -100,11 +126,12 @@ type UserDialogProps = {
 };
 
 /**
- * Renders the create/edit dialog for a company account (basic account bootstrap).
+ * Renders the create/edit dialog for a company user.
  *
  * `loginId` is immutable after creation; the password field is optional on edit
- * (blank means unchanged). New accounts default to the `ADMIN` role so the first
- * account created after company bootstrap can administer the company.
+ * (blank means unchanged). The two consumers differ in default role, create-mode copy,
+ * company display fields, role management, name field id, field order, and a separator —
+ * all parameterized here so each app keeps its behavior.
  *
  * @param props - Dialog state, company context, target user, and submit/delete handlers.
  * @returns The dialog element (and a delete confirmation dialog in edit mode).
@@ -113,33 +140,43 @@ type UserDialogProps = {
  * @example
  * ```tsx
  * <UserDialog open={open} onOpenChange={setOpen} onSaved={refresh}
- *   companyUid={companyUid} companyName="Publisher" onLoadData={loadUser}
- *   onLoadDeptList={loadDepts} onSubmit={saveUser} onDelete={deleteUser} />
+ *   defaultRole="MEMBER" createDescription="업체 사용자를 생성합니다. 로그인 ID는 생성 후 변경할 수 없습니다."
+ *   onLoadData={loadUser} onLoadDeptList={loadDepts} onSubmit={saveUser} onDelete={deleteUser} />
  * ```
  */
 export function UserDialog({
   open,
   onOpenChange,
   onSaved,
+  user,
+  canManageAdmin = true,
+  defaultRole,
+  createDescription,
   companyUid,
   companyName,
-  user,
+  nameFieldId = 'name',
+  emailBeforeDept = false,
+  showIsUseSeparator = false,
   onLoadData,
   onLoadDeptList,
   onSubmit,
   onDelete,
 }: UserDialogProps): React.ReactElement {
   const isEdit = user !== undefined;
+  const selectableRoles = canManageAdmin
+    ? COMPANY_ROLE
+    : COMPANY_ROLE.filter((role) => role !== 'ADMIN');
 
   const [depts, setDepts] = React.useState<DeptResponse[]>([]);
-  const [form, setForm] = React.useState<UserFormData>(createEmptyForm);
+  const [form, setForm] = React.useState<UserFormData>(() => createEmptyForm(defaultRole));
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
 
   React.useEffect(() => {
-    if (!open || !companyUid) return;
+    if (!open) return;
+    if (companyUid === '') return;
     let cancelled = false;
     void (async () => {
       try {
@@ -148,7 +185,7 @@ export function UserDialog({
           setDepts(items);
         }
       } catch {
-        // Dept list fetch failure is non-critical for account editing.
+        // Dept list fetch failure is non-critical for user editing.
       }
     })();
     return () => {
@@ -181,11 +218,11 @@ export function UserDialog({
         }
       })();
     } else {
-      setForm(createEmptyForm());
+      setForm(createEmptyForm(defaultRole));
     }
     setFieldErrors({});
     setSubmitting(false);
-  }, [open, user, onLoadData]);
+  }, [open, user, onLoadData, defaultRole]);
 
   const handleSubmit = React.useCallback(
     async (event: React.FormEvent): Promise<void> => {
@@ -246,9 +283,7 @@ export function UserDialog({
           <DialogHeader>
             <DialogTitle>{isEdit ? '사용자 수정' : '사용자 추가'}</DialogTitle>
             <DialogDescription>
-              {isEdit
-                ? '사용자 정보와 역할을 수정합니다.'
-                : '기본 계정을 생성합니다. 로그인 ID는 생성 후 변경할 수 없습니다.'}
+              {isEdit ? '사용자 정보와 역할을 수정합니다.' : createDescription}
             </DialogDescription>
           </DialogHeader>
           {loading ? (
@@ -257,11 +292,15 @@ export function UserDialog({
             </div>
           ) : (
             <form id="user-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
-              <div className="grid gap-2">
-                <Label htmlFor="companyName">업체명</Label>
-                <Input id="companyName" value={companyName} disabled />
-              </div>
-              <Separator />
+              {companyName !== undefined && (
+                <>
+                  <div className="grid gap-2">
+                    <Label htmlFor="companyName">업체명</Label>
+                    <Input id="companyName" value={companyName} disabled />
+                  </div>
+                  <Separator />
+                </>
+              )}
               <div className="grid grid-cols-2 gap-x-6 gap-y-4">
                 <div className="flex flex-col gap-4">
                   {isEdit && user && (
@@ -284,7 +323,7 @@ export function UserDialog({
                       disabled={isEdit}
                     />
                     {fieldErrors.loginId && (
-                      <p className="text-sm text-destructive">{fieldErrors.loginId.join(', ')}</p>
+                      <p className="text-xs text-destructive">{fieldErrors.loginId.join(', ')}</p>
                     )}
                   </div>
                   <div className="grid gap-2">
@@ -301,7 +340,7 @@ export function UserDialog({
                       placeholder={isEdit ? '변경 시에만 입력' : '비밀번호를 입력하세요'}
                     />
                     {fieldErrors.password && (
-                      <p className="text-sm text-destructive">{fieldErrors.password.join(', ')}</p>
+                      <p className="text-xs text-destructive">{fieldErrors.password.join(', ')}</p>
                     )}
                   </div>
                   <div className="grid gap-2">
@@ -318,11 +357,12 @@ export function UserDialog({
                       placeholder={isEdit ? '변경 시에만 입력' : '비밀번호를 다시 입력하세요'}
                     />
                     {fieldErrors.passwordConfirm && (
-                      <p className="text-sm text-destructive">
+                      <p className="text-xs text-destructive">
                         {fieldErrors.passwordConfirm.join(', ')}
                       </p>
                     )}
                   </div>
+                  {showIsUseSeparator && <Separator />}
                   <div className="flex items-center gap-2">
                     <Checkbox
                       id="isUse"
@@ -337,11 +377,11 @@ export function UserDialog({
                 </div>
                 <div className="flex flex-col gap-4">
                   <div className="grid gap-2">
-                    <Label htmlFor="user-name">
+                    <Label htmlFor={nameFieldId}>
                       이름 <span className="text-destructive">*</span>
                     </Label>
                     <Input
-                      id="user-name"
+                      id={nameFieldId}
                       value={form.name}
                       onChange={(event) =>
                         setForm((prev) => ({ ...prev, name: event.target.value }))
@@ -349,24 +389,53 @@ export function UserDialog({
                       placeholder="이름을 입력하세요"
                     />
                     {fieldErrors.name && (
-                      <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
+                      <p className="text-xs text-destructive">{fieldErrors.name.join(', ')}</p>
                     )}
                   </div>
-                  <div className="grid gap-2">
-                    <Label htmlFor="email">이메일</Label>
-                    <Input
-                      id="email"
-                      type="email"
-                      value={form.email}
-                      onChange={(event) =>
-                        setForm((prev) => ({ ...prev, email: event.target.value }))
-                      }
-                      placeholder="이메일을 입력하세요"
-                    />
-                    {fieldErrors.email && (
-                      <p className="text-sm text-destructive">{fieldErrors.email.join(', ')}</p>
-                    )}
-                  </div>
+                  {emailBeforeDept ? (
+                    <div className="grid gap-2">
+                      <Label htmlFor="email">이메일</Label>
+                      <Input
+                        id="email"
+                        type="email"
+                        value={form.email}
+                        onChange={(event) =>
+                          setForm((prev) => ({ ...prev, email: event.target.value }))
+                        }
+                        placeholder="이메일을 입력하세요"
+                      />
+                      {fieldErrors.email && (
+                        <p className="text-xs text-destructive">{fieldErrors.email.join(', ')}</p>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="grid gap-2">
+                      <Label htmlFor="deptUid">부서</Label>
+                      <Select
+                        value={form.deptUid}
+                        onValueChange={(value) =>
+                          setForm((prev) => ({ ...prev, deptUid: value ?? EMPTY_DEPT }))
+                        }
+                      >
+                        <SelectTrigger id="deptUid" className="w-full">
+                          <SelectValue placeholder="부서를 선택하세요">{selectedDeptName}</SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={EMPTY_DEPT}>부서 없음 (선택안함)</SelectItem>
+                          {depts.map((dept) => (
+                            <SelectItem key={dept.uid} value={dept.uid}>
+                              {dept.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      {fieldErrors.deptUid && (
+                        <p className="text-xs text-destructive">
+                          {fieldErrors.deptUid.join(', ')}
+                        </p>
+                      )}
+                    </div>
+                  )}
                   <div className="grid gap-2">
                     <Label htmlFor="companyRole">역할</Label>
                     <Select
@@ -384,7 +453,7 @@ export function UserDialog({
                         </SelectValue>
                       </SelectTrigger>
                       <SelectContent>
-                        {COMPANY_ROLE.map((role) => (
+                        {selectableRoles.map((role) => (
                           <SelectItem key={role} value={role}>
                             {formatCompanyRole(role)}
                           </SelectItem>
@@ -392,35 +461,55 @@ export function UserDialog({
                       </SelectContent>
                     </Select>
                     {fieldErrors.companyRole && (
-                      <p className="text-sm text-destructive">
+                      <p className="text-xs text-destructive">
                         {fieldErrors.companyRole.join(', ')}
                       </p>
                     )}
                   </div>
-                  <div className="grid gap-2">
-                    <Label htmlFor="deptUid">부서</Label>
-                    <Select
-                      value={form.deptUid}
-                      onValueChange={(value) =>
-                        setForm((prev) => ({ ...prev, deptUid: value ?? EMPTY_DEPT }))
-                      }
-                    >
-                      <SelectTrigger id="deptUid" className="w-full">
-                        <SelectValue placeholder="부서를 선택하세요">{selectedDeptName}</SelectValue>
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={EMPTY_DEPT}>부서 없음 (선택안함)</SelectItem>
-                        {depts.map((dept) => (
-                          <SelectItem key={dept.uid} value={dept.uid}>
-                            {dept.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    {fieldErrors.deptUid && (
-                      <p className="text-sm text-destructive">{fieldErrors.deptUid.join(', ')}</p>
-                    )}
-                  </div>
+                  {emailBeforeDept ? (
+                    <div className="grid gap-2">
+                      <Label htmlFor="deptUid">부서</Label>
+                      <Select
+                        value={form.deptUid}
+                        onValueChange={(value) =>
+                          setForm((prev) => ({ ...prev, deptUid: value ?? EMPTY_DEPT }))
+                        }
+                      >
+                        <SelectTrigger id="deptUid" className="w-full">
+                          <SelectValue placeholder="부서를 선택하세요">{selectedDeptName}</SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={EMPTY_DEPT}>부서 없음 (선택안함)</SelectItem>
+                          {depts.map((dept) => (
+                            <SelectItem key={dept.uid} value={dept.uid}>
+                              {dept.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      {fieldErrors.deptUid && (
+                        <p className="text-xs text-destructive">
+                          {fieldErrors.deptUid.join(', ')}
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="grid gap-2">
+                      <Label htmlFor="email">이메일</Label>
+                      <Input
+                        id="email"
+                        type="email"
+                        value={form.email}
+                        onChange={(event) =>
+                          setForm((prev) => ({ ...prev, email: event.target.value }))
+                        }
+                        placeholder="이메일을 입력하세요"
+                      />
+                      {fieldErrors.email && (
+                        <p className="text-xs text-destructive">{fieldErrors.email.join(', ')}</p>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             </form>

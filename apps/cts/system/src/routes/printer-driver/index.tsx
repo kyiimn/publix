@@ -23,12 +23,15 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Alert,
+  AlertDescription,
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuTrigger,
   useDebouncedSearch,
   useSaveRouteSearch,
+  toast,
 } from '@publix/ui';
 
 const printerDriverSearchSchema = z.object({
@@ -157,7 +160,9 @@ function PrinterDriverPage(): React.ReactElement {
       setSyncResult(result ?? null);
       await Promise.all([refreshData(), refreshManufacturers()]);
     } catch (err) {
-      setError(getErrorMessage(err, 'CUPS 드라이버 동기화에 실패했습니다.'));
+      const message = getErrorMessage(err, 'CUPS 드라이버 동기화에 실패했습니다.');
+      setError(message);
+      toast.add({ type: 'error', description: message });
       if (err instanceof ApiError && err.status === 409) {
         setSyncResult({ synced: 0, disabled: 0, blocked: [], total: 0 });
       }
@@ -188,9 +193,9 @@ function PrinterDriverPage(): React.ReactElement {
     <div className="space-y-4 flex-1 flex flex-col overflow-hidden">
       <h1 className="text-2xl font-bold">프린터드라이버 관리</h1>
       {error && (
-        <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {error}
-        </div>
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
       <ContextMenu>
         <ContextMenuTrigger className="flex flex-col flex-1 overflow-hidden">
@@ -266,6 +271,7 @@ function PrinterDriverPage(): React.ReactElement {
           <AlertDialogFooter>
             <AlertDialogCancel disabled={syncing}>취소</AlertDialogCancel>
             <AlertDialogAction
+              variant="destructive"
               onClick={(e: React.MouseEvent) => {
                 e.preventDefault();
                 void handleSyncConfirm().then(() => setSyncConfirmOpen(false));

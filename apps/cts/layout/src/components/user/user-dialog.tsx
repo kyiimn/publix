@@ -2,6 +2,8 @@ import * as React from 'react';
 import { z } from 'zod';
 import type { UserResponse, DeptResponse, MediaResponse } from '@publix/cts-dto';
 import {
+  Alert,
+  AlertDescription,
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -331,16 +333,16 @@ export function UserDialog({
                 </Button>
               </div>
               {loginIdCheck.status === 'available' && (
-                <p className="text-sm text-green-600 dark:text-green-400">사용 가능한 로그인 ID입니다.</p>
+                <p className="text-sm text-success">사용 가능한 로그인 ID입니다.</p>
               )}
               {loginIdCheck.status === 'duplicate' && (
-                <p className="text-sm text-destructive">이미 사용 중인 로그인 ID입니다.</p>
+                <p className="text-xs text-destructive">이미 사용 중인 로그인 ID입니다.</p>
               )}
               {loginIdCheck.status === 'error' && (
-                <p className="text-sm text-destructive">{loginIdCheck.message}</p>
+                <p className="text-xs text-destructive">{loginIdCheck.message}</p>
               )}
               {fieldErrors.loginId && (
-                <p className="text-sm text-destructive">{fieldErrors.loginId.join(', ')}</p>
+                <p className="text-xs text-destructive">{fieldErrors.loginId.join(', ')}</p>
               )}
             </div>
           )}
@@ -362,7 +364,7 @@ export function UserDialog({
               placeholder={isEdit ? '변경 시에만 입력' : '비밀번호를 입력하세요'}
             />
             {fieldErrors.password && (
-              <p className="text-sm text-destructive">{fieldErrors.password.join(', ')}</p>
+              <p className="text-xs text-destructive">{fieldErrors.password.join(', ')}</p>
             )}
           </div>
           <div className="grid gap-2">
@@ -377,7 +379,7 @@ export function UserDialog({
               placeholder={isEdit ? '변경 시에만 입력' : '비밀번호를 다시 입력하세요'}
             />
             {fieldErrors.passwordConfirm && (
-              <p className="text-sm text-destructive">{fieldErrors.passwordConfirm.join(', ')}</p>
+              <p className="text-xs text-destructive">{fieldErrors.passwordConfirm.join(', ')}</p>
             )}
           </div>
           <Separator />
@@ -410,7 +412,7 @@ export function UserDialog({
               placeholder="이름을 입력하세요"
             />
             {fieldErrors.name && (
-              <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
+              <p className="text-xs text-destructive">{fieldErrors.name.join(', ')}</p>
             )}
           </div>
           <div className="grid gap-2">
@@ -433,7 +435,7 @@ export function UserDialog({
               </SelectContent>
             </Select>
             {fieldErrors.deptUid && (
-              <p className="text-sm text-destructive">{fieldErrors.deptUid.join(', ')}</p>
+              <p className="text-xs text-destructive">{fieldErrors.deptUid.join(', ')}</p>
             )}
           </div>
           <div className="grid gap-2">
@@ -457,7 +459,7 @@ export function UserDialog({
               </SelectContent>
             </Select>
             {fieldErrors.mediaUid && (
-              <p className="text-sm text-destructive">{fieldErrors.mediaUid.join(', ')}</p>
+              <p className="text-xs text-destructive">{fieldErrors.mediaUid.join(', ')}</p>
             )}
           </div>
           <div className="grid gap-2">
@@ -470,7 +472,7 @@ export function UserDialog({
               placeholder="이메일을 입력하세요"
             />
             {fieldErrors.email && (
-              <p className="text-sm text-destructive">{fieldErrors.email.join(', ')}</p>
+              <p className="text-xs text-destructive">{fieldErrors.email.join(', ')}</p>
             )}
           </div>
 
@@ -528,9 +530,9 @@ export function UserDialog({
             </DialogDescription>
           </DialogHeader>
           {error && (
-            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {error}
-            </div>
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           )}
           {loading ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">불러오는 중...</div>

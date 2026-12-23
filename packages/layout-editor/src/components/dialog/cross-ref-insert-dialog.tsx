@@ -203,7 +203,7 @@ export const CrossRefInsertDialog: React.FC<CrossRefInsertDialogProps> = ({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="sm:max-w-[460px]">
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>상호 참조 삽입</DialogTitle>
           </DialogHeader>
@@ -361,10 +361,10 @@ export const CrossRefInsertDialog: React.FC<CrossRefInsertDialogProps> = ({
             {externalError !== null && (
               <span className="mr-auto text-xs text-destructive">{externalError}</span>
             )}
-            <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+            <Button variant="outline" onClick={() => onOpenChange(false)}>
               취소
             </Button>
-            <Button size="sm" disabled={!canInsert} onClick={handleInsert}>
+            <Button disabled={!canInsert} onClick={handleInsert}>
               {loadingExternal ? '불러오는 중…' : '삽입'}
             </Button>
           </DialogFooter>

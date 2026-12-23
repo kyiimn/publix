@@ -33,7 +33,8 @@ publix/
 │   ├── dtp/
 │   │   ├── db/              # @publix/dtp-db — DTP Prisma client + schema + resolveEffectiveResources
 │   │   ├── dto/             # @publix/dtp-dto — DTP Zod schemas, responses, permission evaluator
-│   │   └── storage/         # @publix/dtp-storage — DTP storage provider + path builders
+│   │   ├── storage/         # @publix/dtp-storage — DTP storage provider + path builders
+│   │   └── ui/              # @publix/dtp-ui: DTP 공용 admin CRUD 컴포지트 (dept/user 다이얼로그·컬럼·포맷 헬퍼)
 │   ├── core/                # Shared configs and libraries
 │   │   ├── tsconfig/        # Base tsconfig variants (base, app, react-lib)
 │   │   └── src/             # Shared types/utils entry point
@@ -93,6 +94,8 @@ Type-check and test: run autonomously after implementation. Build/deploy: requir
 
 **UI components belong in `packages/ui` (`@publix/ui`):** All UI components — shadcn/ui primitives, data-table, shared hooks, `cn()` — are added to `packages/ui`, never to an app's local `components/ui/`. Apps import from `@publix/ui`. See `packages/ui/AGENTS.md` and `packages/ui/RULES.md` for the package rules.
 
+**UI 설계·UX·프로그래밍 표준은 [`DESIGNS.md`](./DESIGNS.md)를 따른다.** 디자인 토큰, 컴포넌트 규격, UX 규칙, UI 프로그래밍 규칙의 단일 표준 문서다. 새 프로젝트는 이 문서만으로 UI 규칙을 재현할 수 있어야 한다.
+
 ---
 
 ## PLAN IMPLEMENTATION CHECKLIST
@@ -140,6 +143,7 @@ Load only the relevant section anchor:
 | Writing/editing code | `RULES.md#code-standards`                |
 | Directory barrels / re-exports | `RULES.md#barrels`              |
 | Adding/using UI components | `RULES.md#ui` (`packages/ui/RULES.md`)  |
+| UI 설계·UX·프로그래밍 표준 (토큰·컴포넌트·UX·구현 규칙) | `DESIGNS.md` |
 | Using the logger     | `RULES.md#logger`                        |
 | DTO / API types      | `RULES.md#dto`                           |
 | Implementing API     | `RULES.md#contract-compliance`           |

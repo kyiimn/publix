@@ -598,7 +598,7 @@ export const NamedStyleDialog = ({
             </div>
           </div>
 
-          <DialogFooter className="border-t pt-2">
+          <DialogFooter>
             <Button
               type="button"
               variant="outline"

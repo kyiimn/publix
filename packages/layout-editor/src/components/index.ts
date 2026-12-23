@@ -1,5 +1,4 @@
 export * from './frame';
-export * from './context-menu/context-menu';
 export * from './toolbar/editor-ribbon';
 export * from './context-menu/editor-context-menu';
 export * from './toolbar/editor-mode-toolbar';

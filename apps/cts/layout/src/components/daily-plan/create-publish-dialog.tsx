@@ -2,6 +2,8 @@ import * as React from 'react';
 import { z } from 'zod';
 import type { MediaResponse, NextPubDateResponse, GenerateDailyResponse, WeekPlanListResponse } from '@publix/cts-dto';
 import {
+  Alert,
+  AlertDescription,
   Dialog,
   DialogClose,
   DialogContent,
@@ -19,6 +21,12 @@ import {
   Label,
   DatePicker,
   Separator,
+  Table,
+  TableHeader,
+  TableHead,
+  TableBody,
+  TableRow,
+  TableCell,
 } from '@publix/ui';
 import { fetchApi, buildQueryString } from '@publix/core';
 
@@ -260,9 +268,9 @@ export function CreatePublishDialog({
           </DialogDescription>
         </DialogHeader>
         {error && (
-          <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            {error}
-          </div>
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         )}
         <form id="create-publish-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
           {/* 매체 | 게재일 */}
@@ -282,7 +290,7 @@ export function CreatePublishDialog({
                 className="w-full"
               />
               {fieldErrors.pubDate && (
-                <p className="text-sm text-destructive">{fieldErrors.pubDate.join(', ')}</p>
+                <p className="text-xs text-destructive">{fieldErrors.pubDate.join(', ')}</p>
               )}
             </div>
           </div>
@@ -297,7 +305,7 @@ export function CreatePublishDialog({
               onChange={(e) => setPressNum(Number(e.target.value))}
             />
             {fieldErrors.pressNum && (
-              <p className="text-sm text-destructive">{fieldErrors.pressNum.join(', ')}</p>
+              <p className="text-xs text-destructive">{fieldErrors.pressNum.join(', ')}</p>
             )}
           </div>
 
@@ -322,7 +330,7 @@ export function CreatePublishDialog({
               </SelectContent>
             </Select>
             {fieldErrors.day && (
-              <p className="text-sm text-destructive">{fieldErrors.day.join(', ')}</p>
+              <p className="text-xs text-destructive">{fieldErrors.day.join(', ')}</p>
             )}
           </div>
 
@@ -339,38 +347,38 @@ export function CreatePublishDialog({
                   {selectedDayLabel}에 등록된 주간계획이 없습니다.
                 </div>
               ) : (
-                <table className="w-full">
-                  <thead className="sticky top-0 bg-background">
-                    <tr className="border-b text-left text-xs font-medium text-muted-foreground">
-                      <th className="px-2 py-1.5 w-8">면</th>
-                      <th className="px-2 py-1.5">섹션</th>
-                      <th className="px-2 py-1.5">지역</th>
-                      <th className="px-2 py-1.5">면명</th>
-                      <th className="px-2 py-1.5 w-14">색상</th>
-                      <th className="px-2 py-1.5">광고규격</th>
-                      <th className="px-2 py-1.5">템플릿</th>
-                    </tr>
-                  </thead>
-                  <tbody>
+                <Table>
+                  <TableHeader className="sticky top-0 z-10">
+                    <TableRow>
+                      <TableHead className="w-8">면</TableHead>
+                      <TableHead>섹션</TableHead>
+                      <TableHead>지역</TableHead>
+                      <TableHead>면명</TableHead>
+                      <TableHead className="w-14">색상</TableHead>
+                      <TableHead>광고규격</TableHead>
+                      <TableHead>템플릿</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {weekPlanPreview.map((item, idx) => (
-                      <tr key={idx} className="border-b last:border-b-0">
-                        <td className="px-2 py-1.5 font-mono text-xs">{item.page}</td>
-                        <td className="px-2 py-1.5 font-mono text-xs">{`${item.sectionName}${item.sectionPage}`}</td>
-                        <td className="px-2 py-1.5 text-xs">{item.regionName}</td>
-                        <td className="px-2 py-1.5 text-xs">{item.pageName}</td>
-                        <td className="px-2 py-1.5 text-xs">{COLOR_TYPE_LABELS[item.colorType] ?? item.colorType}</td>
-                        <td className="px-2 py-1.5 text-xs">{item.adInfoName ?? '-'}</td>
-                        <td className="px-2 py-1.5 text-xs">
+                      <TableRow key={idx}>
+                        <TableCell className="font-mono">{item.page}</TableCell>
+                        <TableCell className="font-mono">{`${item.sectionName}${item.sectionPage}`}</TableCell>
+                        <TableCell>{item.regionName}</TableCell>
+                        <TableCell>{item.pageName}</TableCell>
+                        <TableCell>{COLOR_TYPE_LABELS[item.colorType] ?? item.colorType}</TableCell>
+                        <TableCell>{item.adInfoName ?? '-'}</TableCell>
+                        <TableCell>
                           {item.pageHeaderName
                             ? `[면머리] ${item.pageHeaderName}`
                             : item.pageTemplateName
                               ? `[템플릿] ${item.pageTemplateName}`
                               : '-'}
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               )}
             </div>
           </div>

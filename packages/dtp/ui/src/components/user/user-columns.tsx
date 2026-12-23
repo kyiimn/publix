@@ -1,31 +1,12 @@
-import type { CompanyRole, UserResponse } from '@publix/dtp-dto';
+import type { UserResponse } from '@publix/dtp-dto';
 import { DataTableColumnHeader, type ColumnDef } from '@publix/ui';
-import { formatDate } from '@/lib/format-date';
+import { formatDate } from '../../lib/format-date';
+import { formatCompanyRole } from '../../lib/format-company-role';
 
 const EMPTY_VALUE = '—';
 
-const COMPANY_ROLE_LABELS: Record<CompanyRole, string> = {
-  ADMIN: '관리자',
-  OPERATOR: '운영자',
-  MEMBER: '멤버',
-};
-
-/**
- * Formats a company role as its Korean display label.
- *
- * @param role - Company role value.
- * @returns Korean label for the role.
- * @throws This function does not throw.
- *
- * @example
- * ```ts
- * formatCompanyRole('ADMIN'); // '관리자'
- * ```
- */
-export const formatCompanyRole = (role: CompanyRole): string => COMPANY_ROLE_LABELS[role];
-
 /** Column definitions for the company user data table. */
-export const columns: ColumnDef<UserResponse>[] = [
+export const userColumns: ColumnDef<UserResponse>[] = [
   {
     accessorKey: 'loginId',
     header: ({ column }) => <DataTableColumnHeader column={column} title="로그인 ID" />,

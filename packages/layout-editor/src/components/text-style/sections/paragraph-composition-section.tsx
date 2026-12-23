@@ -102,7 +102,7 @@ export const ParagraphCompositionSection = ({
             handleHangingLineStartChange(value === 'true');
           }}
         >
-          <SelectTrigger className="flex-1 min-w-0 h-7 text-xs">
+          <SelectTrigger className="flex-1 min-w-0 text-xs">
             <SelectValue>
               {selectedLineStart ? (
                 <span className="flex items-center gap-1.5 min-w-0">
@@ -144,7 +144,7 @@ export const ParagraphCompositionSection = ({
             handleHangingLineEndChange(next);
           }}
         >
-          <SelectTrigger className="flex-1 min-w-0 h-7 text-xs">
+          <SelectTrigger className="flex-1 min-w-0 text-xs">
             <SelectValue>
               {selectedLineEnd ? (
                 <span className="flex items-center gap-1.5 min-w-0">
@@ -184,7 +184,7 @@ export const ParagraphCompositionSection = ({
             onParagraphStyleChange({ wordWrap: value === 'true' });
           }}
         >
-          <SelectTrigger className="flex-1 min-w-0 h-7 text-xs">
+          <SelectTrigger className="flex-1 min-w-0 text-xs">
             <SelectValue>
               {selectedWordWrap ? (
                 <span className="flex items-center gap-1.5 min-w-0">

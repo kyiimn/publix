@@ -12,7 +12,7 @@ import {
   type PageStripCell,
 } from '../page/page-focus';
 import { EditorContextMenu } from '../context-menu/editor-context-menu';
-import type { ContextMenuItemDescriptor } from '../context-menu/context-menu';
+import type { ContextMenuItemDescriptor } from '../context-menu/editor-context-menu';
 
 /** 스트립 셀(미니 페이지)의 고정 폭(px). 높이는 페이지 종횡비로 계산한다. */
 const CELL_WIDTH_PX = 33;
@@ -201,7 +201,7 @@ const PageCell = ({
       }}
       className={cn(
         'relative rounded-none p-0 focus-visible:outline-1 focus-visible:outline-ring',
-        masterDragOver && 'ring-2 ring-indigo-500',
+        masterDragOver && 'ring-2 ring-primary',
       )}
     >
       {/* 삽입선 = foreground(포커스 bg-primary와 분리) + halo(var(--background))로 윤곽 유지 — 계약 상세는 PageCell JSDoc. */}
@@ -219,7 +219,7 @@ const PageCell = ({
         className={cn(
           'relative flex items-center justify-center text-[10px] leading-none font-medium tabular-nums transition-colors',
           active
-            ? 'border border-primary bg-primary text-primary-foreground'
+            ? 'border border-primary bg-primary/15 text-foreground'
             : selected
               ? 'border border-primary bg-primary/15 text-foreground'
               : 'border border-border bg-background text-foreground hover:bg-muted',
@@ -238,7 +238,7 @@ const PageCell = ({
         {cell.sectionName && (
           <span
             data-testid="page-section-marker"
-            className="pointer-events-none absolute top-0.5 right-0.5 text-[8px] leading-none text-indigo-500"
+            className="pointer-events-none absolute top-0.5 right-0.5 text-[8px] leading-none text-info"
           >
             §
           </span>
@@ -748,7 +748,7 @@ export const PagePane = ({
                   }}
                   className={cn(
                     'flex items-center gap-2 rounded px-1.5 py-1 text-left text-xs transition-colors select-none',
-                    isEditing ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 font-medium' : 'hover:bg-muted',
+                    isEditing ? 'bg-primary/15 text-primary font-medium' : 'hover:bg-muted',
                   )}
                   title="더블클릭: 마스터 편집, 드래그: 페이지에 적용"
                 >
@@ -767,9 +767,9 @@ export const PagePane = ({
                           className={cn(
                             'inline-flex h-5 w-4 items-center justify-center border text-[9px] font-semibold',
                             isSlotFocused
-                              ? 'border-indigo-600 bg-indigo-600 text-white'
+                              ? 'border-primary bg-primary text-primary-foreground'
                               : isEditing
-                                ? 'border-indigo-400 bg-indigo-500/20 text-indigo-700 dark:text-indigo-300'
+                                ? 'border-primary bg-primary/20 text-primary'
                                 : 'border-border bg-background',
                           )}
                         >

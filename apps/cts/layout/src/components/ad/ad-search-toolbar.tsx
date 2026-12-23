@@ -61,7 +61,7 @@ export const AdSearchToolbar = ({
   return (
     <>
       <div className="mb-2 flex items-center justify-between">
-        <h1 className="text-xl font-bold">광고데스크</h1>
+        <h1 className="text-2xl font-bold">광고데스크</h1>
         <Button onClick={onCreate} disabled={!mediaUid || optionsLoading}>
           <Plus />
           광고 추가

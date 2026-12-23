@@ -49,11 +49,11 @@ function Toast({ className, ...props }: ToastPrimitive.Root.Props) {
       data-slot="toast"
       className={cn(
         "group/toast pointer-events-auto absolute right-0 bottom-0 z-[calc(1000-var(--toast-index))] w-full origin-bottom rounded-lg border border-border bg-popover text-popover-foreground shadow-xl will-change-transform outline-none select-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40",
-        "data-[type=success]:border-chart-3/50 data-[type=success]:bg-[color-mix(in_srgb,var(--chart-3)_12%,var(--popover))]",
+        "data-[type=success]:border-success/50 data-[type=success]:bg-[color-mix(in_srgb,var(--success)_12%,var(--popover))]",
         "data-[type=error]:border-destructive/50 data-[type=error]:bg-[color-mix(in_srgb,var(--destructive)_12%,var(--popover))]",
-        "data-[type=warning]:border-chart-2/50 data-[type=warning]:bg-[color-mix(in_srgb,var(--chart-2)_12%,var(--popover))]",
-        "data-[type=info]:border-primary/40 data-[type=info]:bg-[color-mix(in_srgb,var(--primary)_8%,var(--popover))]",
-        "data-[type=loading]:border-primary/40 data-[type=loading]:bg-[color-mix(in_srgb,var(--primary)_8%,var(--popover))]",
+        "data-[type=warning]:border-warning/50 data-[type=warning]:bg-[color-mix(in_srgb,var(--warning)_12%,var(--popover))]",
+        "data-[type=info]:border-info/50 data-[type=info]:bg-[color-mix(in_srgb,var(--info)_12%,var(--popover))]",
+        "data-[type=loading]:border-info/50 data-[type=loading]:bg-[color-mix(in_srgb,var(--info)_12%,var(--popover))]",
         "[--gap:0.75rem] [--height:var(--toast-frontmost-height,var(--toast-height))] [--offset-y:calc(var(--toast-offset-y)*-1+calc(var(--toast-index)*var(--gap)*-1)+var(--toast-swipe-movement-y))] [--peek:0.75rem] [--scale:calc(max(0,1-(var(--toast-index)*0.1)))] [--shrink:calc(1-var(--scale))]",
         "h-(--height) [transform:translateX(var(--toast-swipe-movement-x))_translateY(calc(var(--toast-swipe-movement-y)-(var(--toast-index)*var(--peek))-(var(--shrink)*var(--height))))_scale(var(--scale))] [transition:transform_500ms_cubic-bezier(0.22,1,0.36,1),opacity_500ms,height_150ms]",
         "after:absolute after:top-full after:left-0 after:h-[calc(var(--gap)+1px)] after:w-full after:content-['']",
@@ -151,11 +151,11 @@ function ToastClose({
 }
 
 const TOAST_ICON_TYPE_CLASS: Record<string, string> = {
-  success: "text-chart-3",
-  info: "text-primary",
-  warning: "text-chart-2",
+  success: "text-success",
+  info: "text-info",
+  warning: "text-warning",
   error: "text-destructive",
-  loading: "text-primary",
+  loading: "text-info",
 }
 
 function ToastIcon({ type }: { type: string | undefined }) {

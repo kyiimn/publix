@@ -110,7 +110,7 @@ export const FrameStyleCategoryEditor = ({
 
   return (
     <TooltipProvider>
-      <div className="flex flex-1 min-h-[280px] border border-border rounded-none overflow-hidden" data-testid="frame-style-category-editor">
+      <div className="flex flex-1 min-h-60 border border-border rounded-none overflow-hidden" data-testid="frame-style-category-editor">
         {/* 좌측 카테고리 내비게이션 */}
         <nav
           aria-label="프레임 속성 카테고리"
@@ -129,7 +129,7 @@ export const FrameStyleCategoryEditor = ({
                 className={cn(
                   'flex items-center justify-between gap-1.5 w-full px-2 py-1.5 rounded-none text-left text-xs transition-colors',
                   selected
-                    ? 'bg-primary text-primary-foreground font-medium'
+                    ? 'bg-primary/15 text-foreground font-medium'
                     : 'text-foreground hover:bg-muted',
                 )}
               >

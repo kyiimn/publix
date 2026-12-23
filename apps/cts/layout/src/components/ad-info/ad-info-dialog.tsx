@@ -2,6 +2,8 @@ import * as React from 'react';
 import { z } from 'zod';
 import type { AdInfoResponse, MediaResponse } from '@publix/cts-dto';
 import {
+  Alert,
+  AlertDescription,
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -18,6 +20,7 @@ import {
   DialogHeader,
   DialogTitle,
   Button,
+  Checkbox,
   Input,
   Label,
   Textarea,
@@ -192,7 +195,7 @@ export function AdInfoDialog({
           onOpenChange(v);
         }
       }} disablePointerDismissal>
-        <DialogContent className="sm:max-w-xl" disablePointerDismissal showCloseButton={false}>
+        <DialogContent className="sm:max-w-lg" disablePointerDismissal showCloseButton={false}>
           <DialogHeader>
             <DialogTitle>{isEdit ? '광고규격 수정' : '광고규격 추가'}</DialogTitle>
             <DialogDescription>
@@ -200,9 +203,9 @@ export function AdInfoDialog({
             </DialogDescription>
           </DialogHeader>
           {error && (
-            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {error}
-            </div>
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           )}
           {loading ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">불러오는 중...</div>
@@ -236,7 +239,7 @@ export function AdInfoDialog({
                     </SelectContent>
                   </Select>
                   {fieldErrors.mediaUid && (
-                    <p className="text-sm text-destructive">{fieldErrors.mediaUid.join(', ')}</p>
+                    <p className="text-xs text-destructive">{fieldErrors.mediaUid.join(', ')}</p>
                   )}
                 </div>
                 <div className="grid gap-2">
@@ -248,7 +251,7 @@ export function AdInfoDialog({
                     placeholder="광고규격명을 입력하세요"
                   />
                   {fieldErrors.name && (
-                    <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
+                    <p className="text-xs text-destructive">{fieldErrors.name.join(', ')}</p>
                   )}
                 </div>
                 <div className="grid gap-2">
@@ -260,7 +263,7 @@ export function AdInfoDialog({
                     placeholder="광고규격 설명 (선택)"
                   />
                   {fieldErrors.description && (
-                    <p className="text-sm text-destructive">{fieldErrors.description.join(', ')}</p>
+                    <p className="text-xs text-destructive">{fieldErrors.description.join(', ')}</p>
                   )}
                 </div>
                 <div className="grid grid-cols-2 gap-4">
@@ -275,7 +278,7 @@ export function AdInfoDialog({
                       min={1}
                     />
                     {fieldErrors.height && (
-                      <p className="text-sm text-destructive">{fieldErrors.height.join(', ')}</p>
+                      <p className="text-xs text-destructive">{fieldErrors.height.join(', ')}</p>
                     )}
                   </div>
                   <div className="grid gap-2">
@@ -289,7 +292,7 @@ export function AdInfoDialog({
                       min={1}
                     />
                     {fieldErrors.width && (
-                      <p className="text-sm text-destructive">{fieldErrors.width.join(', ')}</p>
+                      <p className="text-xs text-destructive">{fieldErrors.width.join(', ')}</p>
                     )}
                   </div>
                 </div>
@@ -306,16 +309,14 @@ export function AdInfoDialog({
                   />
                   <p className="text-xs text-muted-foreground">0 이상의 정수를 입력하세요</p>
                   {fieldErrors.sort && (
-                    <p className="text-sm text-destructive">{fieldErrors.sort.join(', ')}</p>
+                    <p className="text-xs text-destructive">{fieldErrors.sort.join(', ')}</p>
                   )}
                 </div>
                 <div className="flex items-center gap-2">
-                  <input
+                  <Checkbox
                     id="isUse"
-                    type="checkbox"
                     checked={form.isUse}
-                    onChange={(e) => setForm((prev) => ({ ...prev, isUse: e.target.checked }))}
-                    className="size-4 rounded border border-input"
+                    onCheckedChange={(checked) => setForm((prev) => ({ ...prev, isUse: checked === true }))}
                   />
                   <Label htmlFor="isUse">사용 여부</Label>
                 </div>

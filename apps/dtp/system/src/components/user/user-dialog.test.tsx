@@ -2,7 +2,7 @@ import { describe, expect, it, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { UserResponse } from '@publix/dtp-dto';
-import { UserDialog } from './user-dialog';
+import { UserDialog } from '@publix/dtp-ui';
 
 afterEach(cleanup);
 
@@ -44,6 +44,10 @@ function renderDialog(options: RenderOptions): ReturnType<typeof userEvent.setup
       companyUid="c-1"
       companyName="Publisher"
       user={options.user}
+      defaultRole="ADMIN"
+      createDescription="기본 계정을 생성합니다. 로그인 ID는 생성 후 변경할 수 없습니다."
+      nameFieldId="user-name"
+      emailBeforeDept
       onLoadData={options.onLoadData ?? vi.fn()}
       onLoadDeptList={vi.fn().mockResolvedValue([])}
       onSubmit={options.onSubmit as never}

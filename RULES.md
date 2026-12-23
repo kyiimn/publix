@@ -650,6 +650,19 @@ Q → Em:   (value × 0.25) / fontSize
 > No app may define its own `components/ui/` directory or copy components locally.
 > Package-specific authoring rules → `packages/ui/RULES.md`.
 
+> **상세 UI 표준은 [`DESIGNS.md`](./DESIGNS.md)다.** 디자인 토큰·컴포넌트 규격·UX·UI 프로그래밍 규칙의 단일 표준이며, 설계·UX·UI 규칙에서 이 섹션과 충돌하면 `DESIGNS.md`가 우선한다. 아래는 그 요약이다.
+
+### 핵심 UI 규칙 (요약, 상세는 DESIGNS.md)
+
+| 주제 | 규칙 |
+| :--- | :--- |
+| 토큰 / 밀도 | 크기·폰트·간격은 `theme.css`의 2단계 밀도 토큰(`default` / `[data-density="compact"]`)만 사용한다. 프리미티브 높이/폰트를 `h-6`/`text-xs`로 덮지 않는다. |
+| 상태 색 | `success`/`warning`/`info`(토큰)가 유일한 상태 색이다. raw Tailwind 팔레트 클래스(`bg-amber-500`, `text-emerald-600` 등) 금지. |
+| 상태 UI | 수제 상태 칩은 `Badge`, 수제 배너는 `Alert`로 대체한다. |
+| 다이얼로그 | 폭은 `sm/md/lg/2xl/4xl`만. footer는 `[destructive 삭제 왼쪽(mr-auto)] [outline 취소] [default 확인]`, gap/justify 오버라이드 금지. 뮤테이션/폼 다이얼로그는 `disablePointerDismissal` + `showCloseButton={false}`, 뷰어/픽커/목록/툴 다이얼로그는 dismissible + 기본 X. |
+| 메뉴 / 컨텍스트 메뉴 | 라이브러리 메뉴가 표준. 편집기 프로그래밍 메뉴는 `EditorContextMenu`만 사용한다(재구현 금지). |
+| 토스트 | `error`→토스트, `success`→긴 비동기 작업에만, 폼 내 오류→`Alert`. `<Toaster/>`는 앱 루트 1회, 뷰포트 `z-100002`. |
+
 ### Ownership rule
 
 | Scenario                                        | Where to define                          | Where to import from |

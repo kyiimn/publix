@@ -1,7 +1,7 @@
 import * as React from 'react';
 import type { AgentGrantResponse } from '@publix/dtp-dto';
-import { Button } from '@publix/ui';
-import { formatDateTime } from '@/lib/format-date';
+import { Button, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@publix/ui';
+import { formatDateTime } from '@publix/dtp-ui';
 
 type AgentGrantTableProps = {
   grants: AgentGrantResponse[];
@@ -29,28 +29,28 @@ export const AgentGrantTable = ({
 
   return (
     <div className="overflow-auto">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="text-left text-muted-foreground">
-            <th className="py-1 pr-3 font-medium">커넥터</th>
-            <th className="py-1 pr-3 font-medium">스코프</th>
-            <th className="py-1 pr-3 font-medium">최근 사용</th>
-            <th className="py-1 pr-3 font-medium">상태</th>
-            <th className="py-1 font-medium">작업</th>
-          </tr>
-        </thead>
-        <tbody>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>커넥터</TableHead>
+            <TableHead>스코프</TableHead>
+            <TableHead>최근 사용</TableHead>
+            <TableHead>상태</TableHead>
+            <TableHead>작업</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {grants.map((grant) => {
             const revoked = grant.revokedAt !== null || !grant.isUse;
             return (
-              <tr key={grant.uid} className="border-t">
-                <td className="py-1 pr-3">
+              <TableRow key={grant.uid}>
+                <TableCell>
                   {grant.clientName !== '' ? grant.clientName : grant.clientId}
-                </td>
-                <td className="py-1 pr-3 text-xs">{grant.scopes.join(', ')}</td>
-                <td className="py-1 pr-3 text-xs">{formatDateTime(grant.lastUsedAt ?? '')}</td>
-                <td className="py-1 pr-3 text-xs">{revoked ? '해제됨' : '연결됨'}</td>
-                <td className="py-1">
+                </TableCell>
+                <TableCell className="text-xs">{grant.scopes.join(', ')}</TableCell>
+                <TableCell className="text-xs">{formatDateTime(grant.lastUsedAt ?? '')}</TableCell>
+                <TableCell className="text-xs">{revoked ? '해제됨' : '연결됨'}</TableCell>
+                <TableCell>
                   <Button
                     size="sm"
                     variant="outline"
@@ -59,12 +59,12 @@ export const AgentGrantTable = ({
                   >
                     연결 해제
                   </Button>
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             );
           })}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
     </div>
   );
 };

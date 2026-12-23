@@ -1,6 +1,8 @@
 import * as React from 'react';
 import type { PrintControlRow, OutputInfoResponse } from '@publix/cts-dto';
 import {
+  Alert,
+  AlertDescription,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -130,9 +132,9 @@ export function OutputSelectDialog({
         </DialogHeader>
 
         {error && (
-          <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            {error}
-          </div>
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         )}
 
         {loading ? (
@@ -157,7 +159,7 @@ export function OutputSelectDialog({
           </RadioGroup>
         )}
 
-        <DialogFooter className="flex-row justify-end gap-3 sm:gap-3">
+        <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
             취소
           </Button>

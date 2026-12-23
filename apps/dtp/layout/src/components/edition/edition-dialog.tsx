@@ -14,6 +14,8 @@ import {
   type UpdateEditionRequest,
 } from '@publix/dtp-dto';
 import {
+  Alert,
+  AlertDescription,
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -423,7 +425,7 @@ export function EditionDialog({
   }, [edition, onDelete, onOpenChange, onSaved]);
 
   const err = (key: string): React.ReactNode =>
-    fieldErrors[key] ? <p className="text-sm text-destructive">{fieldErrors[key]}</p> : null;
+    fieldErrors[key] ? <p className="text-xs text-destructive">{fieldErrors[key]}</p> : null;
 
   return (
     <>
@@ -889,8 +891,8 @@ export function EditionStatusDialog({
           : '변경';
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+    <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
+      <DialogContent className="sm:max-w-md" showCloseButton={false}>
         <DialogHeader>
           <DialogTitle>발행본 상태 변경</DialogTitle>
           <DialogDescription>
@@ -905,24 +907,23 @@ export function EditionStatusDialog({
           </div>
         )}
         {phase === 'warned' && warning !== null && (
-          <div
-            data-edition-sync-drift-warning
-            className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-          >
-            <p>스타일 동기화가 필요한 문서가 있습니다. 계속 상태 변경하면 진행됩니다.</p>
-            {warning.books.map((book) => (
-              <section key={book.bookUid} className="mt-2">
-                <p className="font-medium">{book.bookName}:</p>
-                <ul className="list-disc pl-5">
-                  {book.lines.map((line) => (
-                    <li key={line.documentId}>
-                      {line.documentTitle}: {formatBookSyncDriftItems(line.items)}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ))}
-          </div>
+          <Alert variant="destructive" data-edition-sync-drift-warning>
+            <AlertDescription>
+              <p>스타일 동기화가 필요한 문서가 있습니다. 계속 상태 변경하면 진행됩니다.</p>
+              {warning.books.map((book) => (
+                <section key={book.bookUid} className="mt-2">
+                  <p className="font-medium">{book.bookName}:</p>
+                  <ul className="list-disc pl-5">
+                    {book.lines.map((line) => (
+                      <li key={line.documentId}>
+                        {line.documentTitle}: {formatBookSyncDriftItems(line.items)}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </AlertDescription>
+          </Alert>
         )}
         {phase === 'check-error' && (
           <div role="status" className="border bg-muted px-4 py-3 text-sm">
@@ -1044,11 +1045,11 @@ export function ForkDialog({
   );
 
   const err = (key: string): React.ReactNode =>
-    fieldErrors[key] ? <p className="text-sm text-destructive">{fieldErrors[key]}</p> : null;
+    fieldErrors[key] ? <p className="text-xs text-destructive">{fieldErrors[key]}</p> : null;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+    <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
+      <DialogContent className="sm:max-w-lg" showCloseButton={false}>
         <DialogHeader>
           <DialogTitle>발행본 복제</DialogTitle>
           <DialogDescription>

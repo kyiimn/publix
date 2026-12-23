@@ -256,7 +256,7 @@ export const CmykSwatchDialog = ({
   return (
     <>
       <Dialog open={open} onOpenChange={handleOpenChange} modal>
-        <DialogContent className="sm:max-w-3xl max-h-[85vh] flex flex-col">
+        <DialogContent className="sm:max-w-2xl max-h-[85vh] flex flex-col">
           <DialogHeader>
             <DialogTitle>색상 관리</DialogTitle>
           </DialogHeader>
@@ -272,7 +272,7 @@ export const CmykSwatchDialog = ({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-7 px-2 text-xs"
+                  className="px-2 text-xs"
                   data-testid="cmyk-swatch-new-btn"
                   onClick={handleStartCreate}
                 >
@@ -347,7 +347,7 @@ export const CmykSwatchDialog = ({
                         setErrorMsg(null);
                       }}
                       placeholder="예: BrandBlue"
-                      className="h-8 text-xs"
+                      className="text-xs"
                     />
                   </div>
 
@@ -409,7 +409,7 @@ export const CmykSwatchDialog = ({
                                   ...prev,
                                   [key]: clampPercent(Number(e.target.value)),
                                 }))}
-                                className="h-7 pr-5 text-xs text-right tabular-nums"
+                                className="pr-5 text-xs text-right tabular-nums"
                               />
                               <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center text-[10px] text-muted-foreground">
                                 %
@@ -441,7 +441,7 @@ export const CmykSwatchDialog = ({
             </div>
           </div>
 
-          <DialogFooter className="border-t pt-2">
+          <DialogFooter>
             <Button
               type="button"
               variant="outline"

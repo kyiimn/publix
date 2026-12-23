@@ -108,12 +108,7 @@ export const SidebarUserNav = (): React.ReactElement => {
             {isCollapsed ? (
               <DropdownMenu>
                 <DropdownMenuTrigger
-                  render={
-                    <SidebarMenuButton
-                      tooltip="화면 이동"
-                      className="group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2!"
-                    />
-                  }
+                  render={<SidebarMenuButton tooltip="화면 이동" />}
                 >
                   <ArrowRightLeft className="size-4" />
                 </DropdownMenuTrigger>
@@ -133,7 +128,7 @@ export const SidebarUserNav = (): React.ReactElement => {
               <div className="flex items-center gap-2 px-2">
                 <ArrowRightLeft className="size-3.5 shrink-0 text-sidebar-foreground/70" />
                 <Select value={currentScreen} onValueChange={handleScreenChange}>
-                  <SelectTrigger className="h-7 flex-1 border-sidebar-border bg-transparent hover:bg-sidebar-accent">
+                  <SelectTrigger className="flex-1 border-sidebar-border bg-transparent hover:bg-sidebar-accent">
                     <SelectValue>
                       {accessibleScreens.find((opt) => opt.value === currentScreen)?.label ?? '관리'}
                     </SelectValue>

@@ -6,6 +6,8 @@ import { columns, SectionDialog, type SectionFormData } from '@/components/secti
 import type { SectionResponse, SectionListResponse, MediaResponse, MediaListResponse } from '@publix/cts-dto';
 import { fetchApi, ApiError, buildQueryString } from '@publix/core';
 import {
+  Alert,
+  AlertDescription,
   DataTable,
   Input,
   useDebouncedSearch,
@@ -18,8 +20,8 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  useCrudRowMenu,
 } from '@publix/ui';
-import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Plus } from 'lucide-react';
 
 type IsUseFilter = 'all' | 'active' | 'inactive';
@@ -158,9 +160,9 @@ function SectionPage(): React.ReactElement {
     <div className="space-y-4 flex-1 flex flex-col overflow-hidden">
       <h1 className="text-2xl font-bold">섹션 관리</h1>
       {error && (
-        <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {error}
-        </div>
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
       {contextMenuWrapper((onRowContextMenu) => (
         <DataTable

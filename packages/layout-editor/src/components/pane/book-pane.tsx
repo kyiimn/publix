@@ -113,9 +113,9 @@ const statusClassName = (status: BookDocumentStatus): string => {
     case 'missing':
       return 'rounded bg-destructive/10 px-1 py-0.5 text-[10px] font-medium text-destructive';
     case 'in-use':
-      return 'rounded bg-amber-500/15 px-1 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300';
+      return 'rounded bg-warning/15 px-1 py-0.5 text-[10px] font-medium text-warning';
     case 'modified':
-      return 'rounded bg-blue-500/15 px-1 py-0.5 text-[10px] font-medium text-blue-700 dark:text-blue-300';
+      return 'rounded bg-info/15 px-1 py-0.5 text-[10px] font-medium text-info';
     case 'open':
       return 'rounded bg-primary/10 px-1 py-0.5 text-[10px] font-medium text-primary';
     case 'closed':
@@ -128,9 +128,9 @@ const renderPreflightSeverityIcon = (severity: 'error' | 'warning' | 'info'): Re
     return <AlertCircle className="mt-0.5 size-3 shrink-0 text-destructive" />;
   }
   if (severity === 'warning') {
-    return <AlertTriangle className="mt-0.5 size-3 shrink-0 text-amber-500" />;
+    return <AlertTriangle className="mt-0.5 size-3 shrink-0 text-warning" />;
   }
-  return <Info className="mt-0.5 size-3 shrink-0 text-sky-500" />;
+  return <Info className="mt-0.5 size-3 shrink-0 text-info" />;
 };
 
 type OutputJobPollingHandlers = {
@@ -811,7 +811,7 @@ export const BookPane: React.FC<BookPaneProps> = () => {
             {syncSummary !== null && syncSummary.driftedCount > 0 && (
               <span
                 data-book-sync-drift
-                className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300"
+                className="rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-warning"
                 title={syncSummary.lines
                   .map((line) => `${line.documentTitle}: ${formatBookSyncDriftItems(line.items)}`)
                   .join('\n')}
@@ -924,7 +924,7 @@ export const BookPane: React.FC<BookPaneProps> = () => {
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden border bg-background">
           <div
             role="presentation"
-            className="grid h-6 shrink-0 items-stretch divide-x divide-border border-b border-b-border bg-muted text-[10px] font-medium text-muted-foreground"
+            className="grid h-6 shrink-0 items-stretch divide-x divide-border border-b border-b-border bg-muted text-[length:var(--label-font)] font-medium text-muted-foreground"
             style={{ gridTemplateColumns: BOOK_LIST_GRID_TEMPLATE }}
           >
             <span aria-hidden />
@@ -1038,7 +1038,7 @@ export const BookPane: React.FC<BookPaneProps> = () => {
                         {syncDrift?.driftedDocumentIds.includes(entry.id) === true && (
                           <span
                             data-book-doc-sync-drift
-                            className="shrink-0 rounded-xs bg-amber-500/15 px-1 py-0.5 text-[10px] leading-none font-medium text-amber-700 dark:text-amber-300"
+                            className="shrink-0 rounded-xs bg-warning/15 px-1 py-0.5 text-[10px] leading-none font-medium text-warning"
                             title={
                               driftLineByDocumentId.get(entry.id) !== undefined
                                 ? formatBookSyncDriftItems(

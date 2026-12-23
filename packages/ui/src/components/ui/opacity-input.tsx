@@ -74,7 +74,7 @@ function OpacityInput({
           <PopoverPrimitive.Popup
             data-slot="opacity-input-popup"
             data-density={resolvedDensity}
-            className="z-50 flex w-36 flex-col gap-2 rounded-lg border border-border bg-popover p-2.5 shadow-xl"
+            className="z-100000 flex w-36 flex-col gap-2 rounded-lg border border-border bg-popover p-2.5 shadow-xl"
             onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }}
           >
             <Slider

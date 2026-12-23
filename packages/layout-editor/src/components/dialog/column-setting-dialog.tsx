@@ -319,7 +319,7 @@ export function ColumnSettingDialog({
                     setTypingState((prev) => ({ ...prev, ruleStyle: (v ?? 'solid') as FrameBorderStyle }))
                   }
                 >
-                  <SelectTrigger className="h-8 text-xs">
+                  <SelectTrigger className="text-xs">
                     <SelectValue>
                       {typingState.ruleStyle === 'dashed' ? '파선' : typingState.ruleStyle === 'dotted' ? '점선' : '실선'}
                     </SelectValue>
@@ -341,7 +341,7 @@ export function ColumnSettingDialog({
                       setTypingState((prev) => ({ ...prev, ruleColor: v ?? defaultColorName }))
                     }
                   >
-                    <SelectTrigger className="h-8 text-xs">
+                    <SelectTrigger className="text-xs">
                       <SelectValue>{typingState.ruleColor}</SelectValue>
                     </SelectTrigger>
                     <SelectContent>
@@ -398,7 +398,7 @@ export function ColumnSettingDialog({
                         type="button"
                         variant="outline"
                         size="sm"
-                        className="h-7 px-2 text-xs gap-1 shrink-0"
+                        className="px-2 text-xs gap-1 shrink-0"
                         onClick={handleOpenFrameStyleClick}
                       >
                         여백 편집

@@ -22,6 +22,10 @@ import {
   UnitInput,
   Label,
   Separator,
+  Checkbox,
+  Alert,
+  AlertDescription,
+  toast,
 } from '@publix/ui';
 
 const deptFormSchema = z.object({
@@ -116,6 +120,7 @@ export function DeptDialog({
       } catch (err) {
         const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
         setError(message);
+        toast.add({ type: 'error', description: message });
       } finally {
         setSubmitting(false);
       }
@@ -136,6 +141,7 @@ export function DeptDialog({
       setDeleteAlertOpen(false);
       const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
       setError(message);
+      toast.add({ type: 'error', description: message });
     } finally {
       setSubmitting(false);
     }
@@ -156,9 +162,9 @@ export function DeptDialog({
             </DialogDescription>
           </DialogHeader>
           {error && (
-            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {error}
-            </div>
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           )}
           {loading ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">불러오는 중...</div>
@@ -189,7 +195,7 @@ export function DeptDialog({
                 />
                 <p className="text-xs text-muted-foreground">1 이상의 정수를 입력하세요</p>
                 {fieldErrors.deptId && (
-                  <p className="text-sm text-destructive">{fieldErrors.deptId.join(', ')}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.deptId.join(', ')}</p>
                 )}
               </div>
               <div className="grid gap-2">
@@ -201,7 +207,7 @@ export function DeptDialog({
                   placeholder="부서명을 입력하세요"
                 />
                 {fieldErrors.name && (
-                  <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.name.join(', ')}</p>
                 )}
               </div>
 
@@ -218,16 +224,14 @@ export function DeptDialog({
                 />
                 <p className="text-xs text-muted-foreground">0 이상의 정수를 입력하세요</p>
                 {fieldErrors.sort && (
-                  <p className="text-sm text-destructive">{fieldErrors.sort.join(', ')}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.sort.join(', ')}</p>
                 )}
               </div>
               <div className="flex items-center gap-2">
-                <input
+                <Checkbox
                   id="isUse"
-                  type="checkbox"
                   checked={form.isUse}
-                  onChange={(e) => setForm((prev) => ({ ...prev, isUse: e.target.checked }))}
-                  className="size-4 rounded border border-input"
+                  onCheckedChange={(checked) => setForm((prev) => ({ ...prev, isUse: checked === true }))}
                 />
                 <Label htmlFor="isUse">사용 여부</Label>
               </div>

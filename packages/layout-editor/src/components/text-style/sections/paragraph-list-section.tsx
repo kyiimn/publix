@@ -87,7 +87,7 @@ export const ParagraphListSection = ({
             });
           }}
         >
-          <SelectTrigger id={`${idPrefix}-list-type`} className="flex-1 min-w-0 h-7 text-xs">
+          <SelectTrigger id={`${idPrefix}-list-type`} className="flex-1 min-w-0 text-xs">
             <SelectValue>{selectedTypeLabel}</SelectValue>
           </SelectTrigger>
           <SelectContent>
@@ -149,7 +149,7 @@ export const ParagraphListSection = ({
                 }
               }}
             >
-              <SelectTrigger className="flex-1 min-w-0 h-7 text-xs">
+              <SelectTrigger className="flex-1 min-w-0 text-xs">
                 <SelectValue>{selectedMarkerAlignLabel}</SelectValue>
               </SelectTrigger>
               <SelectContent>
@@ -318,7 +318,7 @@ export const ParagraphListSection = ({
                 }
               }}
             >
-              <SelectTrigger id={`${idPrefix}-list-marker-color`} className="flex-1 min-w-0 h-7 text-xs">
+              <SelectTrigger id={`${idPrefix}-list-marker-color`} className="flex-1 min-w-0 text-xs">
                 <SelectValue>
                   {markerColorValue === NULL_VALUE ? (
                     '본문 상속'
@@ -383,7 +383,7 @@ export const ParagraphListSection = ({
                       }
                     }}
                   >
-                    <SelectTrigger className="w-32 min-w-0 h-7 text-xs">
+                    <SelectTrigger className="w-32 min-w-0 text-xs">
                       <SelectValue>{activeListStyle.listName ?? '[지역 목록]'}</SelectValue>
                     </SelectTrigger>
                     <SelectContent>

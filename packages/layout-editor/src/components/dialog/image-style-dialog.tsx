@@ -226,7 +226,7 @@ export function ImageStyleDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} modal>
-      <DialogContent className="max-w-72 max-h-[80vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-sm max-h-[80vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex flex-row gap-2 items-center">
             이미지 속성

@@ -166,7 +166,7 @@ export const TocDialog: React.FC<TocDialogProps> = ({ open, onOpenChange, pageDa
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="sm:max-w-[640px]">
+        <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>목차</DialogTitle>
           </DialogHeader>
@@ -224,13 +224,13 @@ export const TocDialog: React.FC<TocDialogProps> = ({ open, onOpenChange, pageDa
           )}
 
           <DialogFooter>
-            <Button variant="outline" size="sm" disabled={busy} onClick={() => onOpenChange(false)}>
+            <Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>
               취소
             </Button>
-            <Button size="sm" variant="outline" disabled={busy || !canSaveOrConfirm} onClick={handleSaveStyle}>
+            <Button variant="outline" disabled={busy || !canSaveOrConfirm} onClick={handleSaveStyle}>
               스타일 저장
             </Button>
-            <Button size="sm" disabled={busy || !canSaveOrConfirm} onClick={() => void handleConfirm()}>
+            <Button disabled={busy || !canSaveOrConfirm} onClick={() => void handleConfirm()}>
               확인
             </Button>
           </DialogFooter>

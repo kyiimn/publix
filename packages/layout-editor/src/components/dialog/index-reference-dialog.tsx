@@ -164,7 +164,7 @@ export const IndexReferenceDialog: React.FC<IndexReferenceDialogProps> = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[440px]">
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>새 색인 항목 추가</DialogTitle>
         </DialogHeader>
@@ -313,22 +313,21 @@ export const IndexReferenceDialog: React.FC<IndexReferenceDialogProps> = ({
         </div>
 
         <DialogFooter>
-          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
             취소
           </Button>
           <Button
             variant="outline"
-            size="sm"
             disabled={level1.trim().length === 0}
             onClick={handleProperName}
             title="성 뒤집기 정렬"
           >
             고유명사
           </Button>
-          <Button variant="outline" size="sm" disabled={level1.trim().length === 0} onClick={handleAddAll}>
+          <Button variant="outline" disabled={level1.trim().length === 0} onClick={handleAddAll}>
             전체 추가
           </Button>
-          <Button size="sm" disabled={!canSubmit} onClick={handleSubmit}>
+          <Button disabled={!canSubmit} onClick={handleSubmit}>
             추가
           </Button>
         </DialogFooter>

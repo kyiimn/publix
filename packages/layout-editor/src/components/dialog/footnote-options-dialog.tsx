@@ -139,7 +139,7 @@ export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[500px]">
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>문서 각주 옵션</DialogTitle>
         </DialogHeader>
@@ -360,10 +360,10 @@ export const FootnoteOptionsDialog: React.FC<FootnoteOptionsDialogProps> = ({
         </div>
 
         <DialogFooter>
-          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
             취소
           </Button>
-          <Button size="sm" onClick={handleSave}>
+          <Button onClick={handleSave}>
             적용
           </Button>
         </DialogFooter>

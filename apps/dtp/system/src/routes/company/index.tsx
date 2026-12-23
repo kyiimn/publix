@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
-import type { OnChangeFn, SortingState } from '@tanstack/react-table';
+import type { OnChangeFn, SortingState } from '@publix/ui';
 import { z } from 'zod';
 import { columns, CompanyDialog, type CompanyFormData } from '@/components/company';
 import type { CompanyListResponse, SystemCompanyResponse } from '@publix/dtp-dto';
@@ -17,9 +17,12 @@ import {
   Button,
   useSaveRouteSearch,
   useCrudRowMenu,
+  Alert,
+  AlertDescription,
 } from '@publix/ui';
 import { Plus } from 'lucide-react';
-import { gbToBytes, resolveSubmitError } from '@/lib';
+import { gbToBytes } from '@/lib';
+import { resolveSubmitError } from '@publix/dtp-ui';
 
 const companySearchSchema = z.object({
   search: z.string().default('').catch(''),
@@ -206,16 +209,11 @@ function CompanyPage(): React.ReactElement {
 
   return (
     <div className="space-y-4 flex-1 flex flex-col overflow-hidden">
-      <div className="flex items-center justify-between gap-2">
-        <h1 className="text-2xl font-bold">업체 관리</h1>
-      </div>
+      <h1 className="text-2xl font-bold">업체 관리</h1>
       {error && (
-        <div
-          role="alert"
-          className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-        >
-          {error}
-        </div>
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
       {contextMenuWrapper((onRowContextMenu) => (
         <DataTable

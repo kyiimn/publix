@@ -50,7 +50,7 @@ export const LoginPage = (): React.ReactElement => {
   return (
     <div className="flex min-h-svh w-full items-center justify-center p-6 md:p-10">
       <div className="w-full max-w-sm">
-        <Card className="shadow-2xl">
+        <Card>
           <CardHeader className="mb-6">
             <CardTitle className="flex flex-row items-end mb-1 justify-center gap-2">
               <div className="flex items-center -ml-2">

@@ -2,6 +2,8 @@ import * as React from 'react';
 import { z } from 'zod';
 import type { ColorInfoResponse } from '@publix/cts-dto';
 import {
+  Alert,
+  AlertDescription,
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -18,6 +20,7 @@ import {
   DialogHeader,
   DialogTitle,
   Button,
+  Checkbox,
   Input,
   UnitInput,
   Label,
@@ -177,9 +180,9 @@ export function ColorInfoDialog({
             </DialogDescription>
           </DialogHeader>
           {error && (
-            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {error}
-            </div>
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           )}
           {loading ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">불러오는 중...</div>
@@ -202,7 +205,7 @@ export function ColorInfoDialog({
                     placeholder="색상명을 입력하세요"
                   />
                   {fieldErrors.name && (
-                    <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
+                    <p className="text-xs text-destructive">{fieldErrors.name.join(', ')}</p>
                   )}
                 </div>
                 <div className="grid gap-2">
@@ -214,7 +217,7 @@ export function ColorInfoDialog({
                     placeholder="색상 설명 (선택)"
                   />
                   {fieldErrors.description && (
-                    <p className="text-sm text-destructive">{fieldErrors.description.join(', ')}</p>
+                    <p className="text-xs text-destructive">{fieldErrors.description.join(', ')}</p>
                   )}
                 </div>
                 <div className="grid gap-2">
@@ -230,16 +233,14 @@ export function ColorInfoDialog({
                   />
                   <p className="text-xs text-muted-foreground">0 이상의 정수를 입력하세요</p>
                   {fieldErrors.sort && (
-                    <p className="text-sm text-destructive">{fieldErrors.sort.join(', ')}</p>
+                    <p className="text-xs text-destructive">{fieldErrors.sort.join(', ')}</p>
                   )}
                 </div>
                 <div className="flex items-center gap-2">
-                  <input
+                  <Checkbox
                     id="isUse"
-                    type="checkbox"
                     checked={form.isUse}
-                    onChange={(e) => setForm((prev) => ({ ...prev, isUse: e.target.checked }))}
-                    className="size-4 rounded border border-input"
+                    onCheckedChange={(checked) => setForm((prev) => ({ ...prev, isUse: checked === true }))}
                   />
                   <Label htmlFor="isUse">사용 여부</Label>
                 </div>
@@ -271,7 +272,7 @@ export function ColorInfoDialog({
                       max={255}
                       value={form.cyan}
                       onChange={(e) => setForm((prev) => ({ ...prev, cyan: Number(e.target.value) }))}
-                      className="h-8 text-center"
+                      className="text-center"
                     />
                   </div>
                   <div className="grid gap-1">
@@ -283,7 +284,7 @@ export function ColorInfoDialog({
                       max={255}
                       value={form.magenta}
                       onChange={(e) => setForm((prev) => ({ ...prev, magenta: Number(e.target.value) }))}
-                      className="h-8 text-center"
+                      className="text-center"
                     />
                   </div>
                   <div className="grid gap-1">
@@ -295,7 +296,7 @@ export function ColorInfoDialog({
                       max={255}
                       value={form.yellow}
                       onChange={(e) => setForm((prev) => ({ ...prev, yellow: Number(e.target.value) }))}
-                      className="h-8 text-center"
+                      className="text-center"
                     />
                   </div>
                   <div className="grid gap-1">
@@ -307,12 +308,12 @@ export function ColorInfoDialog({
                       max={255}
                       value={form.black}
                       onChange={(e) => setForm((prev) => ({ ...prev, black: Number(e.target.value) }))}
-                      className="h-8 text-center"
+                      className="text-center"
                     />
                   </div>
                 </div>
                 {(fieldErrors.cyan || fieldErrors.magenta || fieldErrors.yellow || fieldErrors.black) && (
-                  <p className="text-sm text-destructive">
+                  <p className="text-xs text-destructive">
                     {[fieldErrors.cyan, fieldErrors.magenta, fieldErrors.yellow, fieldErrors.black]
                       .flat()
                       .filter(Boolean)

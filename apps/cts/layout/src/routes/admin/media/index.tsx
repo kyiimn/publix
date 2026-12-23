@@ -6,6 +6,8 @@ import { columns, MediaDialog, MediaAiDialog, type MediaFormData } from '@/compo
 import { upsertMediaAiSchema, type AiModelsResponse, type MediaAiResponse, type MediaResponse, type MediaListResponse } from '@publix/cts-dto';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage } from '@publix/core';
 import {
+  Alert,
+  AlertDescription,
   DataTable,
   Input,
   useDebouncedSearch,
@@ -15,8 +17,8 @@ import {
   TabsTrigger,
   ContextMenuItem,
   useSaveRouteSearch,
+  useCrudRowMenu,
 } from '@publix/ui';
-import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Plus } from 'lucide-react';
 import { useWorkspace } from '@/contexts/workspace-context';
 
@@ -156,9 +158,9 @@ function MediaPage(): React.ReactElement {
     <div className="space-y-4 flex-1 flex flex-col overflow-hidden">
       <h1 className="text-2xl font-bold">매체 관리</h1>
       {error && (
-        <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {error}
-        </div>
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
       {contextMenuWrapper((onRowContextMenu) => (
         <DataTable

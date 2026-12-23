@@ -4327,7 +4327,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
               return (
                 <div
                   data-testid="master-edit-banner"
-                  className="flex items-center justify-between border-b bg-indigo-500/10 px-4 py-1.5 text-xs font-medium text-indigo-700 dark:text-indigo-300"
+                  className="flex items-center justify-between border-b bg-primary/10 px-4 py-1.5 text-xs font-medium text-primary"
                 >
                   <span>마스터 페이지 편집 중: {activeMaster.prefix}-{activeMaster.name}{slotSideLabel}</span>
                   <Button type="button" size="sm" variant="outline" className="h-6 text-xs" onClick={handleExitMasterEdit}>
@@ -4371,7 +4371,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 {rulersActive && (
                   <>
                     <div
-                      className="border-r border-b border-slate-400 bg-slate-300"
+                      className="border-r border-b border-border bg-muted"
                       style={{ width: RULER_THICKNESS_PX, height: RULER_THICKNESS_PX }}
                     />
                     <div ref={topRulerRef} className="min-w-0 overflow-hidden">

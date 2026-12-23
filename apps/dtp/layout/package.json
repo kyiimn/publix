@@ -14,6 +14,7 @@
     "@publix/core": "workspace:*",
     "@publix/dto": "workspace:*",
     "@publix/dtp-dto": "workspace:*",
+    "@publix/dtp-ui": "workspace:*",
     "@publix/layout-editor": "workspace:*",
     "@publix/ui": "workspace:*",
     "@tailwindcss/vite": "^4",

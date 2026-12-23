@@ -11,6 +11,8 @@ import type {
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, fetchBlob, ApiError, buildQueryString } from '@publix/core';
 import {
+  Alert,
+  AlertDescription,
   DataTable,
   Input,
   useDebouncedSearch,
@@ -22,8 +24,8 @@ import {
   SelectTrigger,
   SelectValue,
   useSaveRouteSearch,
+  useCrudRowMenu,
 } from '@publix/ui';
-import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { LayoutEditor } from '@publix/layout-editor';
 import { CTS_LAYOUT_FEATURES } from '@/lib/cts-layout-features';
 import type { DocumentData } from 'layout-element/react';
@@ -222,9 +224,9 @@ function HeaderPage(): React.ReactElement {
     <div className="flex flex-row gap-4 h-full">
       <div className="flex flex-col gap-4 flex-1 min-w-0">
         {listError && (
-          <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            {listError}
-          </div>
+          <Alert variant="destructive">
+            <AlertDescription>{listError}</AlertDescription>
+          </Alert>
         )}
         {contextMenuWrapper((onRowContextMenu) => (
           <DataTable
@@ -299,14 +301,14 @@ function HeaderPage(): React.ReactElement {
           </div>
         )}
         {previewError && (
-          <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive shrink-0">
-            {previewError}
-          </div>
+          <Alert variant="destructive" className="shrink-0">
+            <AlertDescription>{previewError}</AlertDescription>
+          </Alert>
         )}
         {previewPageData === null && !previewLoading ? (
           <div className="flex flex-1 items-center justify-center min-w-0 border border-dashed bg-muted/50">
             <div className="flex flex-col items-center gap-2 text-muted-foreground">
-              <span className="text-lg font-medium">면머리를 선택하거나 추가하세요</span>
+              <span className="text-lg font-semibold">면머리를 선택하거나 추가하세요</span>
               <span className="text-sm">목록에서 항목을 클릭해 미리보거나, 더블클릭으로 수정하세요</span>
             </div>
           </div>

@@ -1,9 +1,9 @@
 import type { DeptResponse } from '@publix/dtp-dto';
 import { DataTableColumnHeader, type ColumnDef } from '@publix/ui';
-import { formatDate } from '@/lib/format-date';
+import { formatDate } from '../../lib/format-date';
 
 /** Column definitions for the department data table. */
-export const columns: ColumnDef<DeptResponse>[] = [
+export const deptColumns: ColumnDef<DeptResponse>[] = [
   {
     accessorKey: 'name',
     header: ({ column }) => <DataTableColumnHeader column={column} title="부서명" />,

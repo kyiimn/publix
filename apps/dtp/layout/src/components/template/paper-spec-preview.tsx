@@ -7,6 +7,16 @@ const MAX_PREVIEW_HEIGHT_PX = 360;
 const COMPACT_MAX_PREVIEW_WIDTH_PX = 210;
 const COMPACT_MAX_PREVIEW_HEIGHT_PX = 250;
 
+// Print-simulation colors — these simulate a physical paper sheet (white paper,
+// ink-black trim) and are intentionally theme-independent: they must not shift
+// with light/dark mode, so they stay fixed literals rather than semantic tokens.
+const BLEED_BACKGROUND = '#e5e7eb'; // area outside the trimmed page
+const BLEED_BORDER = '#9ca3af'; // dashed bleed guide
+const PAPER_BACKGROUND = '#ffffff'; // the physical sheet
+const TRIM_BORDER = '#111827'; // printed trim edge (ink)
+const EDITABLE_BORDER = '#2563eb'; // editable-area guide
+const COLUMN_BORDER = 'rgba(37, 99, 235, 0.35)'; // column gutter guide
+
 type PaperSpecPreviewProps = {
   spec: DocumentSpec;
   compact?: boolean;
@@ -44,8 +54,8 @@ export const PaperSpecPreview = ({
             position: 'relative',
             width: `${String(Math.max(1, totalWidth * scale))}px`,
             height: `${String(Math.max(1, totalHeight * scale))}px`,
-            backgroundColor: '#e5e7eb',
-            border: '1px dashed #9ca3af',
+            backgroundColor: BLEED_BACKGROUND,
+            border: `1px dashed ${BLEED_BORDER}`,
           }}
         >
           <div
@@ -55,8 +65,8 @@ export const PaperSpecPreview = ({
               top: `${String(spec.bleedTop * scale)}px`,
               width: `${String(Math.max(1, spec.width * scale))}px`,
               height: `${String(Math.max(1, spec.height * scale))}px`,
-              backgroundColor: '#ffffff',
-              border: '1px solid #111827',
+              backgroundColor: PAPER_BACKGROUND,
+              border: `1px solid ${TRIM_BORDER}`,
             }}
           />
           <div
@@ -68,7 +78,7 @@ export const PaperSpecPreview = ({
               height: `${String(
                 Math.max(1, (spec.height - spec.paddingTop - spec.paddingBottom) * scale),
               )}px`,
-              border: '1px dashed #2563eb',
+              border: `1px dashed ${EDITABLE_BORDER}`,
             }}
           >
             {spec.columns.map((columnWidth, index) => {
@@ -84,7 +94,7 @@ export const PaperSpecPreview = ({
                     top: 0,
                     width: `${String(Math.max(1, columnWidth * scale))}px`,
                     bottom: 0,
-                    border: '1px solid rgba(37, 99, 235, 0.35)',
+                    border: `1px solid ${COLUMN_BORDER}`,
                   }}
                 />
               );

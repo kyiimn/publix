@@ -286,7 +286,7 @@ export const CanvasRuler: React.FC<CanvasRulerProps> = ({
         data-ruler-pointer={axis}
         aria-hidden="true"
         className={cn(
-          'pointer-events-none absolute top-0 left-0 bg-blue-600/80',
+          'pointer-events-none absolute top-0 left-0 bg-info/80',
           axis === 'x' ? 'h-full w-px' : 'h-px w-full',
         )}
         style={{ display: 'none' }}

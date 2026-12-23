@@ -1,6 +1,6 @@
 import type { FontResponse } from '@publix/dtp-dto';
 import { DataTableColumnHeader, type ColumnDef } from '@publix/ui';
-import { formatDate } from '@/lib/format-date';
+import { formatDate } from '@publix/dtp-ui';
 
 const EMPTY_VALUE = '—';
 

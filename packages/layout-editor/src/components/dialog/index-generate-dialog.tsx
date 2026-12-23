@@ -228,7 +228,7 @@ export const IndexGenerateDialog: React.FC<IndexGenerateDialogProps> = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[520px]">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>색인 생성</DialogTitle>
         </DialogHeader>
@@ -367,10 +367,10 @@ export const IndexGenerateDialog: React.FC<IndexGenerateDialogProps> = ({
         )}
 
         <DialogFooter>
-          <Button variant="outline" size="sm" disabled={busy} onClick={() => onOpenChange(false)}>
+          <Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>
             취소
           </Button>
-          <Button size="sm" disabled={busy} onClick={() => void handleGenerate()}>
+          <Button disabled={busy} onClick={() => void handleGenerate()}>
             색인 생성
           </Button>
         </DialogFooter>

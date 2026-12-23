@@ -305,7 +305,7 @@ export const TextStyleCategoryEditor = ({
                   className={cn(
                     'flex items-center justify-between gap-1.5 w-full text-left px-2 py-1.5 rounded-none text-xs transition-colors',
                     isSelected
-                      ? 'bg-primary text-primary-foreground font-medium'
+                      ? 'bg-primary/15 text-foreground font-medium'
                       : 'hover:bg-muted text-foreground',
                   )}
                 >
@@ -339,7 +339,7 @@ export const TextStyleCategoryEditor = ({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+                  className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
                   disabled={activeMeta.scope === 'text' ? disabled : isParagraphDisabled}
                   onClick={handleResetCategory}
                   data-testid={`reset-category-${activeMeta.id}`}

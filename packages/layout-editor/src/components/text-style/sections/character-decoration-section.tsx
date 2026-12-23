@@ -49,7 +49,7 @@ const DecorationColorSelect = ({
         value={selectVal}
         onValueChange={(v) => onChange(field, v)}
       >
-        <SelectTrigger className="flex-1 min-w-0 h-7 text-xs">
+        <SelectTrigger className="flex-1 min-w-0 text-xs">
           <SelectValue>
             {rawVal === undefined ? (
               '선택안함'
@@ -115,7 +115,7 @@ export const CharacterDecorationSection = ({
               onTextStyleChange({ underline: val === NULL_VALUE ? undefined : val === 'true' });
             }}
           >
-            <SelectTrigger className="flex-1 min-w-0 h-7 text-xs">
+            <SelectTrigger className="flex-1 min-w-0 text-xs">
               <SelectValue>
                 {ts.underline === undefined
                   ? '선택안함'
@@ -157,7 +157,7 @@ export const CharacterDecorationSection = ({
               onTextStyleChange({ breakline: val === NULL_VALUE ? undefined : val === 'true' });
             }}
           >
-            <SelectTrigger className="flex-1 min-w-0 h-7 text-xs">
+            <SelectTrigger className="flex-1 min-w-0 text-xs">
               <SelectValue>
                 {ts.breakline === undefined
                   ? '선택안함'

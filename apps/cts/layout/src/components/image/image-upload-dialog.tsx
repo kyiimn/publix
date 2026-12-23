@@ -3,6 +3,8 @@ import { FileIcon, UploadIcon } from 'lucide-react';
 import type { EditionResponse, SectionResponse, RegionResponse, ImageResponse } from '@publix/cts-dto';
 import { ACCEPTED_IMAGE_EXTENSIONS } from '@publix/core';
 import {
+  Alert,
+  AlertDescription,
   Input,
   UnitInput,
   Button,
@@ -122,7 +124,7 @@ export const ImageUploadDialog = ({
   const renderFieldError = (key: keyof ImageFormData): React.ReactNode => {
     const errors = fieldErrors[key];
     if (!errors || errors.length === 0) return null;
-    return <p className="text-sm text-destructive">{errors.join(', ')}</p>;
+    return <p className="text-xs text-destructive">{errors.join(', ')}</p>;
   };
 
   const onFormSubmit = (event: React.FormEvent) => {
@@ -159,7 +161,7 @@ export const ImageUploadDialog = ({
       }}
     >
       <DialogContent
-        className="flex max-h-[90vh] max-w-[calc(100%-2rem)] flex-col gap-2 p-4 sm:max-w-2xl"
+        className="flex max-h-[90vh] max-w-[calc(100%-2rem)] flex-col gap-2 sm:max-w-2xl"
         showCloseButton={false}
       >
         <DialogHeader className="shrink-0">
@@ -171,9 +173,9 @@ export const ImageUploadDialog = ({
 
         <form onSubmit={onFormSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
           {formError && (
-            <div className="mb-2 shrink-0 border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {formError}
-            </div>
+            <Alert variant="destructive" className="mb-2 shrink-0">
+              <AlertDescription>{formError}</AlertDescription>
+            </Alert>
           )}
 
           {isCreate && (

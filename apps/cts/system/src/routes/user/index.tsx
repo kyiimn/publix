@@ -18,7 +18,10 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Alert,
+  AlertDescription,
   useSaveRouteSearch,
+  useCrudRowMenu,
 } from '@publix/ui';
 import { Plus } from 'lucide-react';
 
@@ -204,94 +207,112 @@ function UserPage(): React.ReactElement {
     });
   }, [companyUid, search, limit, isUse, role, navigate]);
 
+  const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<UserResponse>({
+    subject: '사용자',
+    triggerClassName: 'flex flex-col gap-4 flex-1 min-w-0 overflow-hidden',
+    onEdit: (user) => {
+      setEditUser(user);
+      setDialogOpen(true);
+    },
+    onDelete: async (user) => {
+      if (!companyUid) return;
+      await fetchApi(`/system/company/${companyUid}/user/${user.uid}`, { method: 'DELETE' });
+      await refreshData();
+    },
+  });
+
   return (
     <div className="space-y-4 flex-1 flex flex-col overflow-hidden">
       <h1 className="text-2xl font-bold">사용자 관리</h1>
       {noCompanySelected && companiesLoaded && (
-        <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          업체를 선택하세요.
-        </div>
+        <Alert variant="destructive">
+          <AlertDescription>업체를 선택하세요.</AlertDescription>
+        </Alert>
       )}
       {error && !noCompanySelected && (
-        <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {error}
-        </div>
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
-      <DataTable
-        columns={columns}
-        data={noCompanySelected ? [] : data.items}
-        serverSide
-        total={noCompanySelected ? 0 : data.total}
-        pageCount={noCompanySelected ? 0 : pageCount}
-        sorting={sorting}
-        onSortingChange={setSorting}
-        pageIndex={page - 1}
-        onPageIndexChange={handlePageIndexChange}
-        pageSize={limit}
-        onPageSizeChange={handlePageSizeChange}
-        onRowDoubleClick={noCompanySelected ? () => { } : (u) => { setEditUser(u); setDialogOpen(true); }}
-        toolbar={() => (
-          <div className="flex items-center gap-2">
-            <Select value={companyUid} onValueChange={handleCompanyChange}>
-              <SelectTrigger className="w-40">
-                <SelectValue placeholder="업체를 선택하세요">
-                  {companies.find((c) => c.uid === companyUid)?.name ?? '업체를 선택하세요'}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {companies.map((company) => (
-                  <SelectItem key={company.uid} value={company.uid}>
-                    {company.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Select value={deptUid} onValueChange={handleDeptChange}>
-              <SelectTrigger className="w-40" disabled={noCompanySelected}>
-                <SelectValue placeholder="전체 부서">
-                  {deptUid ? (depts.find((d) => d.uid === deptUid)?.name ?? '전체 부서') : '전체 부서'}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="">전체 부서</SelectItem>
-                {depts.map((dept) => (
-                  <SelectItem key={dept.uid} value={dept.uid}>
-                    {dept.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Input
-              placeholder="이름 또는 로그인 ID로 검색..."
-              value={inputValue}
-              onChange={(event) => {
-                setInputValue(event.target.value);
-              }}
-              className="max-w-40"
-              disabled={noCompanySelected}
-            />
-            <Tabs value={isUse} onValueChange={(value) => handleIsUseChange(value as IsUseFilter)}>
-              <TabsList>
-                <TabsTrigger value="all">전체</TabsTrigger>
-                <TabsTrigger value="active">활성</TabsTrigger>
-                <TabsTrigger value="inactive">비활성</TabsTrigger>
-              </TabsList>
-            </Tabs>
-            <Tabs value={role} onValueChange={(value) => handleRoleChange(value as RoleFilter)}>
-              <TabsList>
-                <TabsTrigger value="all">모두</TabsTrigger>
-                <TabsTrigger value="planner">계획자</TabsTrigger>
-                <TabsTrigger value="editor">편집자</TabsTrigger>
-                <TabsTrigger value="admin">관리자</TabsTrigger>
-              </TabsList>
-            </Tabs>
-            <Button className="ml-auto" onClick={() => { setEditUser(undefined); setDialogOpen(true); }} disabled={noCompanySelected}>
-              <Plus />
-              사용자 추가
-            </Button>
-          </div>
-        )}
-      />
+      {contextMenuWrapper((onRowContextMenu) => (
+        <DataTable
+          columns={columns}
+          data={noCompanySelected ? [] : data.items}
+          serverSide
+          total={noCompanySelected ? 0 : data.total}
+          pageCount={noCompanySelected ? 0 : pageCount}
+          sorting={sorting}
+          onSortingChange={setSorting}
+          pageIndex={page - 1}
+          onPageIndexChange={handlePageIndexChange}
+          pageSize={limit}
+          onPageSizeChange={handlePageSizeChange}
+          onRowDoubleClick={noCompanySelected ? () => { } : (u) => { setEditUser(u); setDialogOpen(true); }}
+          onRowContextMenu={onRowContextMenu}
+          toolbar={() => (
+            <div className="flex items-center gap-2">
+              <Select value={companyUid} onValueChange={handleCompanyChange}>
+                <SelectTrigger className="w-40">
+                  <SelectValue placeholder="업체를 선택하세요">
+                    {companies.find((c) => c.uid === companyUid)?.name ?? '업체를 선택하세요'}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {companies.map((company) => (
+                    <SelectItem key={company.uid} value={company.uid}>
+                      {company.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select value={deptUid} onValueChange={handleDeptChange}>
+                <SelectTrigger className="w-40" disabled={noCompanySelected}>
+                  <SelectValue placeholder="전체 부서">
+                    {deptUid ? (depts.find((d) => d.uid === deptUid)?.name ?? '전체 부서') : '전체 부서'}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="">전체 부서</SelectItem>
+                  {depts.map((dept) => (
+                    <SelectItem key={dept.uid} value={dept.uid}>
+                      {dept.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Input
+                placeholder="이름 또는 로그인 ID로 검색..."
+                value={inputValue}
+                onChange={(event) => {
+                  setInputValue(event.target.value);
+                }}
+                className="max-w-40"
+                disabled={noCompanySelected}
+              />
+              <Tabs value={isUse} onValueChange={(value) => handleIsUseChange(value as IsUseFilter)}>
+                <TabsList>
+                  <TabsTrigger value="all">전체</TabsTrigger>
+                  <TabsTrigger value="active">활성</TabsTrigger>
+                  <TabsTrigger value="inactive">비활성</TabsTrigger>
+                </TabsList>
+              </Tabs>
+              <Tabs value={role} onValueChange={(value) => handleRoleChange(value as RoleFilter)}>
+                <TabsList>
+                  <TabsTrigger value="all">모두</TabsTrigger>
+                  <TabsTrigger value="planner">계획자</TabsTrigger>
+                  <TabsTrigger value="editor">편집자</TabsTrigger>
+                  <TabsTrigger value="admin">관리자</TabsTrigger>
+                </TabsList>
+              </Tabs>
+              <Button className="ml-auto" onClick={() => { setEditUser(undefined); setDialogOpen(true); }} disabled={noCompanySelected}>
+                <Plus />
+                사용자 추가
+              </Button>
+            </div>
+          )}
+        />
+      ))}
+      {deleteConfirmDialog}
       <UserDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}

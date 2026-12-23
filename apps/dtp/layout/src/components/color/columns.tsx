@@ -1,7 +1,7 @@
 import type { ColorResponse } from '@publix/dtp-dto';
 import { DataTableColumnHeader, cmykToHex, type ColumnDef } from '@publix/ui';
 import { cmykPercentToByte } from '@publix/core';
-import { formatDate } from '@/lib/format-date';
+import { formatDate } from '@publix/dtp-ui';
 
 /**
  * Builds a CSS hex preview color from DTP CMYK percentages (0–100).

@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | 리소스 로더 | `EditorResourceRegistry.register({...})` — 앱 기동 시 `registerLayoutLoaders()`에서 | 필수 |
 | 사이드바 패널 | `LayoutEditor.panels` prop (`PanelRegistration[]`) — [`PANEL_REGISTRY.md`](./PANEL_REGISTRY.md) | 필수 |
-| Tailwind 소스 | 앱 `index.css`에 `@source "../../../packages/layout-editor/src";` | 필수 |
+| Tailwind 소스 | 앱 `index.css`에 `@source "../../../packages/layout-editor/src";` + `@import "../../../packages/layout-editor/src/editor-overlays.css";` | 필수 |
 | 단위 컨텍스트 | 라우트에 `<UnitProvider>` 마운트 (패키지 export 소비) | 필수 |
 | 패턴 저장 | `onSavePattern` prop | 패턴 저장 UI 사용 시 |
 | 플레이스건 조회 | `resolvePlaceGunItem` prop | `placeGun.place` op 사용 시 |
@@ -117,9 +117,10 @@ onSavePattern?: (request: SavePatternRequest) => Promise<void>;
 
 ```css
 @source "../../../packages/layout-editor/src";
+@import "../../../packages/layout-editor/src/editor-overlays.css";
 ```
 
-**누락되어도 컴파일·런타임은 동작해 발견이 늦다** — 편집기 화면 스타일이 무실현된다. `@publix/ui` `@source` 바로 아래 유지한다.
+**누락되어도 컴파일·런타임은 동작해 발견이 늦다** — 편집기 화면 스타일이 무실현된다. `@publix/ui` `@source` 바로 아래 유지한다. 에디터 오버레이 CSS(`editor-overlays.css`)는 `theme.css` import 직후에 `@import`로 포함한다(누락 시 parked 페이지 플레이스홀더·프레임 트리 플래시·DnD 삽입선 스타일 무실현).
 
 ## 9. 유지 검증 (불변식)
 

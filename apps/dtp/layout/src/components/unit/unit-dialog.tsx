@@ -19,7 +19,7 @@ import {
   SelectValue,
   toast,
 } from '@publix/ui';
-import { resolveSubmitError } from '@/lib/resolve-submit-error';
+import { resolveSubmitError } from '@publix/dtp-ui';
 import { clearResourceBundleCache } from '@/lib/layout-loader';
 import type { UnitListResponse } from '@/lib/list-responses';
 

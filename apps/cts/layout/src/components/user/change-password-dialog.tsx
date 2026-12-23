@@ -1,6 +1,8 @@
 import * as React from 'react';
 import { z } from 'zod';
 import {
+  Alert,
+  AlertDescription,
   Dialog,
   DialogClose,
   DialogContent,
@@ -107,9 +109,9 @@ export function ChangePasswordDialog({
           </DialogDescription>
         </DialogHeader>
         {error && (
-          <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            {error}
-          </div>
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         )}
         <form id="change-password-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
           <div className="grid gap-2">
@@ -125,7 +127,7 @@ export function ChangePasswordDialog({
               autoComplete="current-password"
             />
             {fieldErrors.currentPassword && (
-              <p className="text-sm text-destructive">{fieldErrors.currentPassword.join(', ')}</p>
+              <p className="text-xs text-destructive">{fieldErrors.currentPassword.join(', ')}</p>
             )}
           </div>
           <div className="grid gap-2">
@@ -141,7 +143,7 @@ export function ChangePasswordDialog({
               autoComplete="new-password"
             />
             {fieldErrors.newPassword && (
-              <p className="text-sm text-destructive">{fieldErrors.newPassword.join(', ')}</p>
+              <p className="text-xs text-destructive">{fieldErrors.newPassword.join(', ')}</p>
             )}
           </div>
           <div className="grid gap-2">
@@ -157,7 +159,7 @@ export function ChangePasswordDialog({
               autoComplete="new-password"
             />
             {fieldErrors.newPasswordConfirm && (
-              <p className="text-sm text-destructive">
+              <p className="text-xs text-destructive">
                 {fieldErrors.newPasswordConfirm.join(', ')}
               </p>
             )}

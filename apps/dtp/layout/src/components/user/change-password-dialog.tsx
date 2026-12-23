@@ -142,7 +142,7 @@ export const ChangePasswordDialog = ({
               autoComplete="current-password"
             />
             {fieldErrors.currentPassword && (
-              <p className="text-sm text-destructive">{fieldErrors.currentPassword.join(', ')}</p>
+              <p className="text-xs text-destructive">{fieldErrors.currentPassword.join(', ')}</p>
             )}
           </div>
           <div className="grid gap-2">
@@ -158,7 +158,7 @@ export const ChangePasswordDialog = ({
               autoComplete="new-password"
             />
             {fieldErrors.newPassword && (
-              <p className="text-sm text-destructive">{fieldErrors.newPassword.join(', ')}</p>
+              <p className="text-xs text-destructive">{fieldErrors.newPassword.join(', ')}</p>
             )}
           </div>
           <div className="grid gap-2">
@@ -174,7 +174,7 @@ export const ChangePasswordDialog = ({
               autoComplete="new-password"
             />
             {fieldErrors.newPasswordConfirm && (
-              <p className="text-sm text-destructive">
+              <p className="text-xs text-destructive">
                 {fieldErrors.newPasswordConfirm.join(', ')}
               </p>
             )}

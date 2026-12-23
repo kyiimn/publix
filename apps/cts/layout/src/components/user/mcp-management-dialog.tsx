@@ -2,6 +2,8 @@ import * as React from 'react';
 import type { AgentGrantResponse } from '@publix/cts-dto';
 import { fetchApi, getErrorMessage } from '@publix/core';
 import {
+  Alert,
+  AlertDescription,
   Button,
   Dialog,
   DialogClose,
@@ -85,7 +87,7 @@ export function McpManagementDialog({
       }}
       disablePointerDismissal
     >
-      <DialogContent className="sm:max-w-3xl">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>MCP 관리</DialogTitle>
           <DialogDescription>
@@ -95,9 +97,9 @@ export function McpManagementDialog({
         </DialogHeader>
 
         {error !== null && (
-          <div className="border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            {error}
-          </div>
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         )}
 
         {loading ? (

@@ -20,7 +20,7 @@ import {
   SelectValue,
   toast,
 } from '@publix/ui';
-import { resolveSubmitError } from '@/lib/resolve-submit-error';
+import { resolveSubmitError } from '@publix/dtp-ui';
 
 const POLICY_MODES = ['INHERIT_ALL', 'ALLOWLIST', 'EXTEND'] as const;
 type PolicyMode = (typeof POLICY_MODES)[number];

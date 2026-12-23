@@ -106,7 +106,7 @@ export const BookSyncDialog: React.FC<BookSyncDialogProps> = ({ open, onOpenChan
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[520px]">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>스타일 소스 동기화</DialogTitle>
         </DialogHeader>
@@ -165,10 +165,10 @@ export const BookSyncDialog: React.FC<BookSyncDialogProps> = ({ open, onOpenChan
           )}
         </div>
         <DialogFooter>
-          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
             닫기
           </Button>
-          <Button size="sm" disabled={selectedIds.length === 0 || busy} onClick={() => void handleRun()}>
+          <Button disabled={selectedIds.length === 0 || busy} onClick={() => void handleRun()}>
             {busy ? '동기화 중…' : '동기화 실행'}
           </Button>
         </DialogFooter>

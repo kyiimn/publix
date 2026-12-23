@@ -1,6 +1,9 @@
 import * as React from 'react';
 import {
+  Alert,
+  AlertDescription,
   Button,
+  Checkbox,
   Input,
   UnitInput,
   Label,
@@ -166,7 +169,6 @@ export function TextStylePresetEditor({
             type="button"
             variant="outline"
             size="sm"
-            className="h-7 text-xs"
             onClick={() => setShowPreview((prev) => !prev)}
           >
             {showPreview ? '미리보기 닫기' : '미리보기'}
@@ -175,9 +177,9 @@ export function TextStylePresetEditor({
       </div>
 
       {formError && (
-        <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {formError}
-        </div>
+        <Alert variant="destructive">
+          <AlertDescription>{formError}</AlertDescription>
+        </Alert>
       )}
 
       {hasEmptyView ? (
@@ -209,7 +211,7 @@ export function TextStylePresetEditor({
                 }}
                 disabled={isReadOnly || submitting || mode !== 'create'}
               >
-                <SelectTrigger id="preset-media" className="w-full h-8 text-xs">
+                <SelectTrigger id="preset-media" className="w-full">
                   <SelectValue placeholder="매체를 선택하세요">
                     {mediaUid !== ''
                       ? (medias.find((m) => m.uid === mediaUid)?.name ?? '매체를 선택하세요')
@@ -249,7 +251,7 @@ export function TextStylePresetEditor({
                 }}
                 disabled={isReadOnly || submitting || mode === 'edit'}
               >
-                <SelectTrigger id="preset-styleType" className="w-full h-8 text-xs">
+                <SelectTrigger id="preset-styleType" className="w-full">
                   <SelectValue>
                     {form.styleType === 'CHARACTER' ? '문자 스타일' : '단락 스타일'}
                   </SelectValue>
@@ -274,7 +276,6 @@ export function TextStylePresetEditor({
                 placeholder="스타일 이름을 입력하세요"
                 maxLength={128}
                 disabled={isReadOnly || submitting || mode === 'edit'}
-                className="h-8 text-xs"
               />
               {fieldErrors.name && (
                 <p className="text-xs text-destructive">{fieldErrors.name.join(', ')}</p>
@@ -312,7 +313,7 @@ export function TextStylePresetEditor({
                   }))
                 }
               >
-                <SelectTrigger className="h-8 text-xs">
+                <SelectTrigger >
                   <SelectValue>{form.basedOn ?? '[기준 스타일 없음]'}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
@@ -339,7 +340,7 @@ export function TextStylePresetEditor({
                     }))
                   }
                 >
-                  <SelectTrigger className="h-8 text-xs">
+                  <SelectTrigger >
                     <SelectValue>{form.nextStyle ?? '[동일 스타일 유지]'}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
@@ -356,12 +357,10 @@ export function TextStylePresetEditor({
           </div>
 
           <div className="flex items-center gap-2">
-            <input
+            <Checkbox
               id="preset-isUse"
-              type="checkbox"
               checked={form.isUse}
-              onChange={(e) => setForm((prev) => ({ ...prev, isUse: e.target.checked }))}
-              className="size-4 rounded border border-input"
+              onCheckedChange={(checked) => setForm((prev) => ({ ...prev, isUse: checked === true }))}
               disabled={isReadOnly || submitting}
             />
             <Label htmlFor="preset-isUse" className="text-xs">사용 여부</Label>

@@ -133,11 +133,11 @@ const PageSpecPreview = ({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between">
-        <Label className="text-sm font-medium">미리보기</Label>
+        <Label className="text-xs font-medium">미리보기</Label>
         {showSpine && (
           <span
             data-testid="page-spec-spine-badge"
-            className="rounded-none bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300"
+            className="rounded-none bg-info/15 px-1.5 py-0.5 text-[10px] font-medium text-info"
           >
             제본선(안쪽): {effectiveSide === 'left' ? '우측' : '좌측'}
           </span>
@@ -159,14 +159,14 @@ const PageSpecPreview = ({
             {hasBleed && (
               <div
                 aria-hidden
-                className="pointer-events-none absolute inset-0 border border-dashed border-rose-500/75"
+                className="pointer-events-none absolute inset-0 border border-dashed border-destructive/75"
               />
             )}
             <div
               className={`absolute bg-white shadow-md ring-1 ring-border ${effectiveSide === 'left'
-                ? 'border-r-2 border-r-indigo-600'
+                ? 'border-r-2 border-r-info'
                 : effectiveSide === 'right'
-                  ? 'border-l-2 border-l-indigo-600'
+                  ? 'border-l-2 border-l-info'
                   : ''
                 }`}
               style={{
@@ -179,7 +179,7 @@ const PageSpecPreview = ({
               {editableWidth > 0 && editableHeight > 0 && (
                 <div
                   aria-hidden
-                  className="pointer-events-none absolute border border-dashed border-indigo-500/75 bg-indigo-500/5"
+                  className="pointer-events-none absolute border border-dashed border-info/75 bg-info/5"
                   style={{
                     left: `${padL}px`,
                     right: `${padR}px`,
@@ -203,7 +203,7 @@ const PageSpecPreview = ({
             편집 영역 <span className="font-mono">{Math.max(0, editableWidth).toFixed(1)} × {Math.max(0, editableHeight).toFixed(1)}</span>mm
           </span>
           {hasBleed && (
-            <span className="text-rose-600 dark:text-rose-400">
+            <span className="text-destructive">
               도련 <span className="font-mono">{physPreview.bleedTop}/{physPreview.bleedRight}/{physPreview.bleedBottom}/{physPreview.bleedLeft}</span>mm
             </span>
           )}

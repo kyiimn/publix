@@ -577,10 +577,10 @@ export const InitializeWizardDialog = ({
             </DialogDescription>
           </DialogHeader>
           {errors.title !== undefined && (
-            <p className="text-sm text-destructive">{errors.title}</p>
+            <p className="text-xs text-destructive">{errors.title}</p>
           )}
           {errors.items !== undefined && (
-            <p className="text-sm text-destructive">{errors.items}</p>
+            <p className="text-xs text-destructive">{errors.items}</p>
           )}
 
           <div className="max-h-[65vh] overflow-auto py-2">
@@ -708,7 +708,7 @@ export const InitializeWizardDialog = ({
                       onChange={(event) => updateEdition({ name: event.target.value })}
                     />
                     {errors.name !== undefined && (
-                      <p className="text-sm text-destructive">{errors.name}</p>
+                      <p className="text-xs text-destructive">{errors.name}</p>
                     )}
                   </div>
                   <div className="grid gap-2">
@@ -744,7 +744,7 @@ export const InitializeWizardDialog = ({
                       onChange={(event) => updateEdition({ printRun: event.target.value })}
                     />
                     {errors.printRun !== undefined && (
-                      <p className="text-sm text-destructive">{errors.printRun}</p>
+                      <p className="text-xs text-destructive">{errors.printRun}</p>
                     )}
                   </div>
                   <div className="grid gap-2">
@@ -787,7 +787,7 @@ export const InitializeWizardDialog = ({
                         onChange={(event) => updateEdition({ editionNo: event.target.value })}
                       />
                       {errors.editionNo !== undefined && (
-                        <p className="text-sm text-destructive">{errors.editionNo}</p>
+                        <p className="text-xs text-destructive">{errors.editionNo}</p>
                       )}
                     </div>
                     <div className="grid gap-2">
@@ -803,7 +803,7 @@ export const InitializeWizardDialog = ({
                         onChange={(event) => updateEdition({ printingNo: event.target.value })}
                       />
                       {errors.printingNo !== undefined && (
-                        <p className="text-sm text-destructive">{errors.printingNo}</p>
+                        <p className="text-xs text-destructive">{errors.printingNo}</p>
                       )}
                     </div>
                     <div className="grid gap-2">
@@ -814,7 +814,7 @@ export const InitializeWizardDialog = ({
                         onChange={(event) => updateEdition({ isbn13: event.target.value })}
                       />
                       {errors.isbn13 !== undefined && (
-                        <p className="text-sm text-destructive">{errors.isbn13}</p>
+                        <p className="text-xs text-destructive">{errors.isbn13}</p>
                       )}
                     </div>
                   </div>
@@ -831,7 +831,7 @@ export const InitializeWizardDialog = ({
                         onChange={(event) => updateEdition({ volumeNo: event.target.value })}
                       />
                       {errors.volumeNo !== undefined && (
-                        <p className="text-sm text-destructive">{errors.volumeNo}</p>
+                        <p className="text-xs text-destructive">{errors.volumeNo}</p>
                       )}
                     </div>
                     <div className="grid gap-2">
@@ -845,7 +845,7 @@ export const InitializeWizardDialog = ({
                         onChange={(event) => updateEdition({ issueNo: event.target.value })}
                       />
                       {errors.issueNo !== undefined && (
-                        <p className="text-sm text-destructive">{errors.issueNo}</p>
+                        <p className="text-xs text-destructive">{errors.issueNo}</p>
                       )}
                     </div>
                     <div className="grid gap-2">
@@ -896,7 +896,7 @@ export const InitializeWizardDialog = ({
                       onChange={(event) => updateEdition({ paperThicknessMm: event.target.value })}
                     />
                     {errors.paperThicknessMm !== undefined && (
-                      <p className="text-sm text-destructive">{errors.paperThicknessMm}</p>
+                      <p className="text-xs text-destructive">{errors.paperThicknessMm}</p>
                     )}
                   </div>
                   <div className="grid gap-2">
@@ -915,7 +915,7 @@ export const InitializeWizardDialog = ({
                       onChange={(event) => updateEdition({ boardThicknessMm: event.target.value })}
                     />
                     {errors.boardThicknessMm !== undefined && (
-                      <p className="text-sm text-destructive">{errors.boardThicknessMm}</p>
+                      <p className="text-xs text-destructive">{errors.boardThicknessMm}</p>
                     )}
                   </div>
                 </div>
@@ -934,7 +934,7 @@ export const InitializeWizardDialog = ({
                       onChange={(event) => updateEdition({ trimWidthMm: event.target.value })}
                     />
                     {errors.trimWidthMm !== undefined && (
-                      <p className="text-sm text-destructive">{errors.trimWidthMm}</p>
+                      <p className="text-xs text-destructive">{errors.trimWidthMm}</p>
                     )}
                   </div>
                   <div className="grid gap-2">
@@ -951,7 +951,7 @@ export const InitializeWizardDialog = ({
                       onChange={(event) => updateEdition({ trimHeightMm: event.target.value })}
                     />
                     {errors.trimHeightMm !== undefined && (
-                      <p className="text-sm text-destructive">{errors.trimHeightMm}</p>
+                      <p className="text-xs text-destructive">{errors.trimHeightMm}</p>
                     )}
                   </div>
                 </div>
@@ -987,7 +987,7 @@ export const InitializeWizardDialog = ({
                     </SelectContent>
                   </Select>
                   {errors.baseTemplateUid !== undefined && (
-                    <p className="text-sm text-destructive">{errors.baseTemplateUid}</p>
+                    <p className="text-xs text-destructive">{errors.baseTemplateUid}</p>
                   )}
                 </div>
                 <div className="flex items-center gap-2">

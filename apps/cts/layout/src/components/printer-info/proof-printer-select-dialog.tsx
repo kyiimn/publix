@@ -1,6 +1,8 @@
 import * as React from 'react';
 import type { PrinterInfoResponse } from '@publix/cts-dto';
 import {
+  Alert,
+  AlertDescription,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -69,16 +71,16 @@ export function ProofPrinterSelectDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xs">
+      <DialogContent className="sm:max-w-sm">
         <DialogHeader>
           <DialogTitle>교정출력</DialogTitle>
           <DialogDescription>교정출력할 프린터를 선택하세요.</DialogDescription>
         </DialogHeader>
 
         {error && (
-          <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            {error}
-          </div>
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         )}
 
         {loading ? (
@@ -102,7 +104,7 @@ export function ProofPrinterSelectDialog({
           </RadioGroup>
         )}
 
-        <DialogFooter className="flex-row justify-end gap-3 sm:gap-3">
+        <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             취소
           </Button>

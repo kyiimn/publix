@@ -131,7 +131,7 @@ export const CrossRefFormatDialog: React.FC<CrossRefFormatDialogProps> = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[540px]">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>상호 참조 형식 관리</DialogTitle>
         </DialogHeader>
@@ -277,11 +277,10 @@ export const CrossRefFormatDialog: React.FC<CrossRefFormatDialogProps> = ({
         </div>
 
         <DialogFooter>
-          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
             닫기
           </Button>
           <Button
-            size="sm"
             disabled={name.trim().length === 0 || blocks.length === 0}
             onClick={handleSaveFormat}
           >

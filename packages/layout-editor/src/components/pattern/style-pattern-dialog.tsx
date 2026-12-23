@@ -130,7 +130,7 @@ export function StylePatternDialog({
               <TextStyleBriefing textStyle={combinedStyle} />
             </div>
             {error && (
-              <div className="text-sm text-destructive">{error}</div>
+              <div className="text-xs text-destructive">{error}</div>
             )}
           </div>
           <div className="flex flex-1 min-w-0 items-center justify-center overflow-hidden bg-muted/20">

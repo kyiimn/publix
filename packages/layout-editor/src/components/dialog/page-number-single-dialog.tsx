@@ -136,7 +136,7 @@ export const PageNumberSingleDialog = ({
           </div>
         )}
 
-        {error !== null && <p className="text-sm text-destructive">{error}</p>}
+        {error !== null && <p className="text-xs text-destructive">{error}</p>}
 
         <DialogFooter>
           <DialogClose render={<Button variant="outline" />}>취소</DialogClose>

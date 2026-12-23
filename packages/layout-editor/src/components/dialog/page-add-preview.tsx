@@ -113,7 +113,7 @@ export const PageAddPreview = ({
   if (isTextPreview && textPreviewProps) {
     return (
       <div className="flex flex-col gap-2" data-testid="page-dialog-text-preview">
-        <Label className="text-sm font-medium">미리보기</Label>
+        <Label className="text-xs font-medium">미리보기</Label>
         <TextStylePreviewBox {...textPreviewProps} className="h-130" />
       </div>
     );

@@ -22,6 +22,12 @@
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -72,6 +78,13 @@
   --accent: #E5E5E5;
   --accent-foreground: #111111;
   --destructive: #D7373F;
+  /* Semantic status colors — the only status colors (never raw Tailwind palette classes) */
+  --success: #268E6C;
+  --success-foreground: #FFFFFF;
+  --warning: #E68619;
+  --warning-foreground: #222222;
+  --info: #1473E6;
+  --info-foreground: #FFFFFF;
   --border: #D1D1D1;
   --input: #B5B5B5;
   --ring: #1473E6;
@@ -167,6 +180,13 @@
   --accent: #3F3F3F;
   --accent-foreground: #FFFFFF;
   --destructive: #E34850;
+  /* Semantic status colors — dark tier */
+  --success: #33AB84;
+  --success-foreground: #FFFFFF;
+  --warning: #F29423;
+  --warning-foreground: #1E1E1E;
+  --info: #378EF0;
+  --info-foreground: #FFFFFF;
   --border: #3E3E3E;
   --input: #545454;
   --ring: #4B9CF5;

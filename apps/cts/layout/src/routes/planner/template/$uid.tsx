@@ -9,6 +9,8 @@ import type {
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, fetchBlob, ApiError, buildQueryString } from '@publix/core';
 import {
+  Alert,
+  AlertDescription,
   Button,
   Select,
   SelectContent,
@@ -362,9 +364,9 @@ function TemplateFormPage(): React.ReactElement {
       </div>
 
       {formError && (
-        <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {formError}
-        </div>
+        <Alert variant="destructive">
+          <AlertDescription>{formError}</AlertDescription>
+        </Alert>
       )}
 
       {loadingTemplate ? (
@@ -407,7 +409,7 @@ function TemplateFormPage(): React.ReactElement {
                 </SelectContent>
               </Select>
               {fieldErrors.mediaUid && (
-                <p className="text-sm text-destructive">{fieldErrors.mediaUid.join(', ')}</p>
+                <p className="text-xs text-destructive">{fieldErrors.mediaUid.join(', ')}</p>
               )}
             </div>
 
@@ -436,7 +438,7 @@ function TemplateFormPage(): React.ReactElement {
                 </SelectContent>
               </Select>
               {fieldErrors.pageHeaderUid && (
-                <p className="text-sm text-destructive">{fieldErrors.pageHeaderUid.join(', ')}</p>
+                <p className="text-xs text-destructive">{fieldErrors.pageHeaderUid.join(', ')}</p>
               )}
             </div>
 
@@ -452,7 +454,7 @@ function TemplateFormPage(): React.ReactElement {
                 aria-invalid={fieldErrors.title !== undefined ? 'true' : 'false'}
               />
               {fieldErrors.title && (
-                <p className="text-sm text-destructive">{fieldErrors.title.join(', ')}</p>
+                <p className="text-xs text-destructive">{fieldErrors.title.join(', ')}</p>
               )}
             </div>
 
@@ -467,7 +469,7 @@ function TemplateFormPage(): React.ReactElement {
                 aria-invalid={fieldErrors.description !== undefined ? 'true' : 'false'}
               />
               {fieldErrors.description && (
-                <p className="text-sm text-destructive">{fieldErrors.description.join(', ')}</p>
+                <p className="text-xs text-destructive">{fieldErrors.description.join(', ')}</p>
               )}
             </div>
           </form>

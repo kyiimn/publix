@@ -17,6 +17,10 @@ import {
   SelectTrigger,
   SelectValue,
   Separator,
+  Checkbox,
+  Alert,
+  AlertDescription,
+  toast,
 } from '@publix/ui';
 import {
   type MediaResponse,
@@ -191,6 +195,7 @@ export function MediaAiDialog({
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err) || '요청을 처리할 수 없습니다.';
         setError(message);
+        toast.add({ type: 'error', description: message });
       } finally {
         setSubmitting(false);
       }
@@ -214,9 +219,9 @@ export function MediaAiDialog({
           <DialogDescription>매체별 AI 사용을 위한 정보를 설정합니다.</DialogDescription>
         </DialogHeader>
         {error && (
-          <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            {error}
-          </div>
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         )}
         {loading ? (
           <div className="flex items-center justify-center py-8 text-muted-foreground">불러오는 중...</div>
@@ -263,7 +268,7 @@ export function MediaAiDialog({
                 disabled={isNone}
               />
               {fieldErrors.apiKey && (
-                <p className="text-sm text-destructive">{fieldErrors.apiKey.join(', ')}</p>
+                <p className="text-xs text-destructive">{fieldErrors.apiKey.join(', ')}</p>
               )}
             </div>
 
@@ -279,7 +284,7 @@ export function MediaAiDialog({
                 disabled={isNone}
               />
               {fieldErrors.apiUrl && (
-                <p className="text-sm text-destructive">{fieldErrors.apiUrl.join(', ')}</p>
+                <p className="text-xs text-destructive">{fieldErrors.apiUrl.join(', ')}</p>
               )}
             </div>
 
@@ -323,19 +328,17 @@ export function MediaAiDialog({
                 <p className="text-xs text-muted-foreground">API URL을 입력하면 모델 목록을 불러옵니다.</p>
               )}
               {fieldErrors.apiModel && (
-                <p className="text-sm text-destructive">{fieldErrors.apiModel.join(', ')}</p>
+                <p className="text-xs text-destructive">{fieldErrors.apiModel.join(', ')}</p>
               )}
             </div>
 
             <Separator />
 
             <div className="flex items-center gap-2">
-              <input
+              <Checkbox
                 id="ai-is-use"
-                type="checkbox"
                 checked={form.isUse}
-                onChange={(e) => setForm((prev) => ({ ...prev, isUse: e.target.checked }))}
-                className="size-4 rounded border border-input"
+                onCheckedChange={(checked) => setForm((prev) => ({ ...prev, isUse: checked === true }))}
               />
               <Label htmlFor="ai-is-use">사용 여부</Label>
             </div>

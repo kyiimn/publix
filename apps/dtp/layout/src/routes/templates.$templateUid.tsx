@@ -34,7 +34,7 @@ import {
   type DocumentLockController,
   type DocumentLockState,
 } from '@/lib/document-lock';
-import { formatDate } from '@/lib/format-date';
+import { formatDate } from '@publix/dtp-ui';
 import {
   hasLayoutFonts,
   LAYOUT_FONTS_REQUIRED_MESSAGE,

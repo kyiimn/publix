@@ -443,7 +443,7 @@ export const MasterPageDialog = ({
               </label>
             )}
 
-            {metaError !== null && <p className="text-sm text-destructive">{metaError}</p>}
+            {metaError !== null && <p className="text-xs text-destructive">{metaError}</p>}
           </div>
 
           <PageAddPreview

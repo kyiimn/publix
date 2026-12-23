@@ -9,6 +9,8 @@ import type {
 import { useWorkspace } from '@/contexts/workspace-context';
 import { fetchApi, fetchBlob, ApiError, buildQueryString } from '@publix/core';
 import {
+  Alert,
+  AlertDescription,
   Button,
   Select,
   SelectContent,
@@ -460,9 +462,9 @@ function HeaderFormPage(): React.ReactElement {
       </div>
 
       {formError && (
-        <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {formError}
-        </div>
+        <Alert variant="destructive">
+          <AlertDescription>{formError}</AlertDescription>
+        </Alert>
       )}
 
       {loadingHeader ? (
@@ -506,7 +508,7 @@ function HeaderFormPage(): React.ReactElement {
                 </SelectContent>
               </Select>
               {fieldErrors.mediaUid && (
-                <p className="text-sm text-destructive">{fieldErrors.mediaUid.join(', ')}</p>
+                <p className="text-xs text-destructive">{fieldErrors.mediaUid.join(', ')}</p>
               )}
             </div>
 
@@ -537,7 +539,7 @@ function HeaderFormPage(): React.ReactElement {
                 </SelectContent>
               </Select>
               {fieldErrors.pageStructUid && (
-                <p className="text-sm text-destructive">{fieldErrors.pageStructUid.join(', ')}</p>
+                <p className="text-xs text-destructive">{fieldErrors.pageStructUid.join(', ')}</p>
               )}
             </div>
 
@@ -553,7 +555,7 @@ function HeaderFormPage(): React.ReactElement {
                 aria-invalid={fieldErrors.name !== undefined ? 'true' : 'false'}
               />
               {fieldErrors.name && (
-                <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
+                <p className="text-xs text-destructive">{fieldErrors.name.join(', ')}</p>
               )}
             </div>
 
@@ -569,7 +571,7 @@ function HeaderFormPage(): React.ReactElement {
                 min={1}
               />
               {fieldErrors.height && (
-                <p className="text-sm text-destructive">{fieldErrors.height.join(', ')}</p>
+                <p className="text-xs text-destructive">{fieldErrors.height.join(', ')}</p>
               )}
             </div>
 
@@ -584,7 +586,7 @@ function HeaderFormPage(): React.ReactElement {
                 aria-invalid={fieldErrors.description !== undefined ? 'true' : 'false'}
               />
               {fieldErrors.description && (
-                <p className="text-sm text-destructive">{fieldErrors.description.join(', ')}</p>
+                <p className="text-xs text-destructive">{fieldErrors.description.join(', ')}</p>
               )}
             </div>
 

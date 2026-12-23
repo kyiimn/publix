@@ -292,7 +292,7 @@ export function TdStyleDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} modal>
-      <DialogContent className="max-w-96 max-h-[80vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-sm max-h-[80vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex flex-row gap-2 items-center">
             셀 속성{tdCount > 1 ? ` (${tdCount}개 셀)` : ''}

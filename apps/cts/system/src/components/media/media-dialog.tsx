@@ -22,6 +22,12 @@ import {
   Label,
   TimePicker,
   Separator,
+  Checkbox,
+  ToggleGroup,
+  ToggleGroupItem,
+  Alert,
+  AlertDescription,
+  toast,
 } from '@publix/ui';
 
 const mediaFormSchema = z.object({
@@ -126,6 +132,7 @@ export function MediaDialog({
       } catch (err) {
         const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
         setError(message);
+        toast.add({ type: 'error', description: message });
       } finally {
         setSubmitting(false);
       }
@@ -146,6 +153,7 @@ export function MediaDialog({
       setDeleteAlertOpen(false);
       const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
       setError(message);
+      toast.add({ type: 'error', description: message });
     } finally {
       setSubmitting(false);
     }
@@ -166,9 +174,9 @@ export function MediaDialog({
             </DialogDescription>
           </DialogHeader>
           {error && (
-            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {error}
-            </div>
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           )}
           {loading ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">불러오는 중...</div>
@@ -199,7 +207,7 @@ export function MediaDialog({
                     disabled={isEdit}
                   />
                   {fieldErrors.mediaId && (
-                    <p className="text-sm text-destructive">{fieldErrors.mediaId.join(', ')}</p>
+                    <p className="text-xs text-destructive">{fieldErrors.mediaId.join(', ')}</p>
                   )}
                 </div>
                 <div className="grid gap-2">
@@ -211,7 +219,7 @@ export function MediaDialog({
                     placeholder="매체명을 입력하세요"
                   />
                   {fieldErrors.name && (
-                    <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
+                    <p className="text-xs text-destructive">{fieldErrors.name.join(', ')}</p>
                   )}
                 </div>
               </div>
@@ -220,33 +228,24 @@ export function MediaDialog({
 
               <div className="grid gap-2">
                 <Label>발행 요일</Label>
-                <div className="flex gap-1">
-                  {DAY_LABELS.map((label, i) => {
-                    const selected = (form.publishDays ?? []).includes(i);
-                    return (
-                      <button
-                        key={i}
-                        type="button"
-                        className={`flex size-8 items-center justify-center text-sm font-medium transition-colors ${selected
-                          ? 'bg-primary text-primary-foreground'
-                          : 'bg-muted text-muted-foreground hover:bg-muted/80'
-                          }`}
-                        onClick={() =>
-                          setForm((prev) => ({
-                            ...prev,
-                            publishDays: selected
-                              ? (prev.publishDays ?? []).filter((d) => d !== i)
-                              : [...(prev.publishDays ?? []), i].sort(),
-                          }))
-                        }
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
+                <ToggleGroup
+                  multiple
+                  value={(form.publishDays ?? []).map(String)}
+                  onValueChange={(vals) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      publishDays: vals.map(Number).sort((a, b) => a - b),
+                    }))
+                  }
+                >
+                  {DAY_LABELS.map((label, i) => (
+                    <ToggleGroupItem key={i} value={String(i)}>
+                      {label}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
                 {fieldErrors.publishDays && (
-                  <p className="text-sm text-destructive">{fieldErrors.publishDays.join(', ')}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.publishDays.join(', ')}</p>
                 )}
               </div>
               <div className="grid gap-2">
@@ -260,7 +259,7 @@ export function MediaDialog({
                 />
                 <p className="text-xs text-muted-foreground">특별한 경우가 아니면 절대 수정하지 마세요.</p>
                 {fieldErrors.pressNum && (
-                  <p className="text-sm text-destructive">{fieldErrors.pressNum.join(', ')}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.pressNum.join(', ')}</p>
                 )}
               </div>
 
@@ -274,18 +273,16 @@ export function MediaDialog({
                 />
                 <p className="text-xs text-muted-foreground">비워두면 null로 설정됩니다</p>
                 {fieldErrors.serverJobTime && (
-                  <p className="text-sm text-destructive">{fieldErrors.serverJobTime.join(', ')}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.serverJobTime.join(', ')}</p>
                 )}
               </div>
               <Separator />
 
               <div className="flex items-center gap-2">
-                <input
+                <Checkbox
                   id="isUse"
-                  type="checkbox"
                   checked={form.isUse}
-                  onChange={(e) => setForm((prev) => ({ ...prev, isUse: e.target.checked }))}
-                  className="size-4 rounded border border-input"
+                  onCheckedChange={(checked) => setForm((prev) => ({ ...prev, isUse: checked === true }))}
                 />
                 <Label htmlFor="isUse">사용 여부</Label>
               </div>

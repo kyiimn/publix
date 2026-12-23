@@ -214,7 +214,7 @@ export const FrameLineSection = ({
               onFrameStyleChange({ lineStrokeColor: v === NULL_VALUE ? undefined : String(v) });
             }}
           >
-            <SelectTrigger aria-label="선 색상" className="flex-1 min-w-0 h-7 text-xs">
+            <SelectTrigger aria-label="선 색상" className="flex-1 min-w-0 text-xs">
               <SelectValue>
                 {strokeColorValue ? (
                   <ColorSwatchLabel name={strokeColorValue} colorOptions={colorOptions} />
@@ -245,7 +245,7 @@ export const FrameLineSection = ({
               }
             }}
           >
-            <SelectTrigger aria-label="선 모양" className="flex-1 min-w-0 h-7 text-xs">
+            <SelectTrigger aria-label="선 모양" className="flex-1 min-w-0 text-xs">
               <SelectValue>
                 {(() => {
                   if (!strokeStyleValue) {
@@ -290,7 +290,7 @@ export const FrameLineSection = ({
               }
             }}
           >
-            <SelectTrigger aria-label="선 끝 처리" className="flex-1 min-w-0 h-7 text-xs">
+            <SelectTrigger aria-label="선 끝 처리" className="flex-1 min-w-0 text-xs">
               <SelectValue>
                 {lineCapValue
                   ? (LINE_CAP_OPTIONS.find((o) => o.value === lineCapValue)?.label ?? '평평')
@@ -321,7 +321,7 @@ export const FrameLineSection = ({
               }
             }}
           >
-            <SelectTrigger aria-label="시작 화살표" className="flex-1 min-w-0 h-7 text-xs">
+            <SelectTrigger aria-label="시작 화살표" className="flex-1 min-w-0 text-xs">
               <SelectValue>
                 {startArrowValue ? (
                   <span className="flex items-center gap-1.5 min-w-0">
@@ -375,7 +375,7 @@ export const FrameLineSection = ({
               }
             }}
           >
-            <SelectTrigger aria-label="끝 화살표" className="flex-1 min-w-0 h-7 text-xs">
+            <SelectTrigger aria-label="끝 화살표" className="flex-1 min-w-0 text-xs">
               <SelectValue>
                 {endArrowValue ? (
                   <span className="flex items-center gap-1.5 min-w-0">

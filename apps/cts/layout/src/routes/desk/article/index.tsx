@@ -18,6 +18,8 @@ import type {
 } from '@publix/cts-dto';
 import { articleColumns, isSortableColumn, ArticleEditor, type ArticleFormData } from '@/components/article';
 import {
+  Alert,
+  AlertDescription,
   DataTable,
   DatePicker,
   Input,
@@ -41,9 +43,9 @@ import {
   TabsTrigger,
   useSaveRouteSearch,
   cn,
+  useCrudRowMenu,
 } from '@publix/ui';
 import { useWorkspace } from '@/contexts/workspace-context';
-import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 
 const logger = createLogger('DeskArticle');
 
@@ -451,16 +453,16 @@ function ArticlePage(): React.ReactElement {
     <div className="flex h-full min-h-0 flex-col gap-4 p-4">
       <div className="flex flex-1 flex-col overflow-hidden">
         <div className="mb-2 flex items-center justify-between">
-          <h1 className="text-xl font-bold">기사데스크</h1>
+          <h1 className="text-2xl font-bold">기사데스크</h1>
           <Button onClick={startCreate} disabled={!mediaUid || optionsLoading}>
             <Plus />
             기사 추가
           </Button>
         </div>
         {listError && (
-          <div className="mb-2 border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            {listError}
-          </div>
+          <Alert variant="destructive" className="mb-2">
+            <AlertDescription>{listError}</AlertDescription>
+          </Alert>
         )}
         {contextMenuWrapper((onRowContextMenu) => (
           <DataTable

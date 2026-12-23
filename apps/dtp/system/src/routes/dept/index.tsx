@@ -1,8 +1,8 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
-import type { OnChangeFn, SortingState } from '@tanstack/react-table';
+import type { OnChangeFn, SortingState } from '@publix/ui';
 import { z } from 'zod';
-import { columns, DeptDialog, type DeptFormData } from '@/components/dept';
+import { deptColumns, DeptDialog, resolveSubmitError, type DeptFormData } from '@publix/dtp-ui';
 import type {
   DeptListResponse,
   DeptResponse,
@@ -21,9 +21,11 @@ import {
   SelectValue,
   useSaveRouteSearch,
   useCrudRowMenu,
+  Alert,
+  AlertDescription,
 } from '@publix/ui';
 import { Plus } from 'lucide-react';
-import { fetchSystemCompanies, resolveSubmitError } from '@/lib';
+import { fetchSystemCompanies } from '@/lib';
 
 const deptSearchSchema = z.object({
   companyUid: z.string().default('').catch(''),
@@ -240,24 +242,18 @@ function DeptPage(): React.ReactElement {
     <div className="space-y-4 flex-1 flex flex-col overflow-hidden">
       <h1 className="text-2xl font-bold">부서 관리</h1>
       {noCompanySelected && companiesLoaded && (
-        <div
-          role="alert"
-          className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-        >
-          업체를 선택하세요.
-        </div>
+        <Alert variant="destructive">
+          <AlertDescription>업체를 선택하세요.</AlertDescription>
+        </Alert>
       )}
       {error && !noCompanySelected && (
-        <div
-          role="alert"
-          className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-        >
-          {error}
-        </div>
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
       {contextMenuWrapper((onRowContextMenu) => (
         <DataTable
-          columns={columns}
+          columns={deptColumns}
           data={noCompanySelected ? [] : data.items}
           serverSide
           total={noCompanySelected ? 0 : data.total}
@@ -321,6 +317,9 @@ function DeptPage(): React.ReactElement {
         onOpenChange={setDialogOpen}
         onSaved={refreshData}
         companyName={companies.find((c) => c.uid === companyUid)?.name ?? ''}
+        sortMode="string"
+        nameFieldId="dept-name"
+        deleteWarning="소속 사용자의 부서는 해제됩니다."
         dept={editDept}
         onLoadData={handleLoadData}
         onSubmit={handleSubmit}

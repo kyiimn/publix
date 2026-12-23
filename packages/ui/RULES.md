@@ -47,33 +47,65 @@
 
 ---
 
-## 컴팩트 밀도 스케일 {#density}
+## 밀도 스케일 (2단계 토큰) {#density}
 
-본 패키지의 모든 폼·액션·메뉴 컨트롤은 고밀도 업무용 데스크톱 앱(지면 편집기·시스템 관리)의 인스펙터 패널·툴바·리본에 맞춰 **Photoshop Dark UI 수준의 컴팩트 밀도**를 기본으로 한다. shadcn/ui 기본값(`h-8`/`py-2`/`text-sm`) 대신 아래 스케일을 따른다. 컴포넌트를 추가·수정할 때 이 스케일을 벗어난 크기를 도입하지 않는다.
+본 패키지의 컨트롤 크기·폰트·간격은 **2단계 밀도 토큰**으로만 표현한다. **`src/theme.css`가 단일 진실 공급원(source of truth)**이며, 이 문서는 그 요약이다 — 값이 다르면 theme.css가 맞다. 컴포넌트를 추가·수정할 때 이 스케일을 벗어난 크기를 도입하지 않는다.
 
-| 티어 | 높이/셀 크기 | 폰트 | 수평 패딩 | 수직 패딩 | 내부 아이콘 | 주요 용도 |
+### 두 티어
+
+| 티어 | 스코프 | `--control-h` | `--control-font` | `--dialog-p` | `--dialog-gap` | `--table-head-h` |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `xs` | `h-5` (20px) | `text-[11px]` | `px-1` | `py-0` | `size-3` | 초소형 인라인 액션·스텝 버튼 |
-| `sm` / `compact` | `h-5` (20px) | `text-[11px]`~`text-xs` | `px-1.5` | `py-0` | `size-3` | 편집기 인스펙터·툴바·리본 |
-| `default` | `h-6` (24px) | `text-xs` | `px-1.5` | `py-0` | `size-3.5` | 일반 폼·다이얼로그·필터바 기본값 |
-| `lg` | `h-7` (28px) | `text-xs` | `px-2` | — | `size-3.5` | 강조 CTA 등 큰 컨트롤 |
-| 메뉴/목록 행 | auto (`min-h-6`) | `text-xs` | `px-2` | `py-1` | `size-3.5` | `SelectItem`·`DropdownMenuItem`·`ContextMenuItem`·`CommandItem` |
-| 아이콘 버튼 | `icon`=`size-6` · `icon-xs`/`icon-sm`=`size-5` · `icon-lg`=`size-7` | — | — | — | `size-3`/`size-3.5` | 아이콘 전용 버튼 |
+| **default** | `:root` — App / Admin / External 다이얼로그 | `2rem` (32px) | `0.875rem` (14px) | `1.25rem` (20px) | `1rem` (16px) | `2.25rem` (36px) |
+| **compact** | `[data-density="compact"]` — LayoutEditor와 그 포털 오버레이 **전용** | `1.5rem` (24px) | `0.75rem` (12px) | `1rem` (16px) | `0.75rem` (12px) | `1.75rem` (28px) |
 
-핵심 컴포넌트 최종 스케일(소스 기준):
+### 토큰 전체 표 (theme.css 기준)
 
-- **`Button`**: `default`=`h-6` · `sm`=`h-5` · `xs`=`h-5` · `lg`=`h-7` · `icon`=`size-6` · `icon-xs`/`icon-sm`=`size-5` · `icon-lg`=`size-7`. 기본 폰트 `text-xs`, 기본 SVG `size-3.5`.
-- **`Input`**: `h-6 px-1.5 py-0 text-xs`, `file:h-4`.
-- **`Select`**: 트리거 `data-[size=default]:h-6` · `data-[size=sm]:h-5`, `SelectItem` `py-1`.
-- **`UnitInput`**: `default`=`h-6`, `compact`=`h-5 text-[11px]`(스텝 버튼 `icon-xs`).
-- **`Tabs`**: `TabsList` `h-7 p-0.5`, `TabsTrigger` `px-1.5 py-0.5 text-xs`.
-- **`Table`**: `TableHead` `h-7`, `TableCell` `px-2 py-1.5`.
-- **`Textarea`**: `min-h-10 px-1.5 py-1`.
-- **`Dialog`** `p-3 gap-3` · **`Popover`** `p-2 gap-2` · **`Toast`** `p-3 gap-2` · **`Calendar`** `p-1.5`(셀 24px).
+| 토큰 | default | compact |
+| :--- | :--- | :--- |
+| `--control-h` | `2rem` (32px) | `1.5rem` (24px) |
+| `--control-h-sm` | `1.75rem` (28px) | `1.25rem` (20px) |
+| `--control-h-xs` | `1.5rem` (24px) | `1.25rem` (20px) |
+| `--control-h-lg` | `2.25rem` (36px) | `1.75rem` (28px) |
+| `--control-px` | `0.75rem` (12px) | `0.5rem` (8px) |
+| `--control-px-sm` | `0.625rem` (10px) | `0.375rem` (6px) |
+| `--control-px-xs` | `0.5rem` (8px) | `0.25rem` (4px) |
+| `--control-font` | `0.875rem` (14px) | `0.75rem` (12px) |
+| `--control-font-sm` | `0.8125rem` (13px) | `0.6875rem` (11px) |
+| `--label-font` | `0.8125rem` (13px) | `0.6875rem` (11px) |
+| `--icon-size` | `1rem` (16px) | `0.875rem` (14px) |
+| `--check-size` | `1rem` (16px) | `0.875rem` (14px) |
+| `--dialog-p` | `1.25rem` (20px) | `1rem` (16px) |
+| `--dialog-gap` | `1rem` (16px) | `0.75rem` (12px) |
+| `--dialog-title-font` | `1rem` (16px) | `0.875rem` (14px) |
+| `--table-head-h` | `2.25rem` (36px) | `1.75rem` (28px) |
+| `--table-cell-px` | `0.75rem` (12px) | `0.625rem` (10px) |
+| `--table-cell-py` | `0.5rem` (8px) | `0.25rem` (4px) |
+| `--menu-item-py` | `0.375rem` (6px) | `0.25rem` (4px) |
+| `--menu-item-px` | `0.625rem` (10px) | `0.5rem` (8px) |
+| `--card-spacing-token` | `1.25rem` (20px) | `1rem` (16px) |
+
+### 실제 리터럴 값 (구 안내와 다르면 이쪽이 정확)
+
+- **`Textarea`**: `min-h-14` + `px-(--control-px)` `py-1.5` + `text-[length:var(--control-font)]`.
+- **`Popover`**: `p-2.5` (구 안내 `p-2` 아님).
+- **`Calendar`**: `p-2`, 셀 24px(`--cell-size:--spacing(6)`).
+- **DataTable 헤더**: 불투명 `bg-muted` 위에 `--table-head-h` 높이 + `--label-font` 폰트.
+
+### 규칙
+
+- **테이블/그리드 헤더**: 불투명 `bg-muted` + 토큰 높이/폰트(`--table-head-h`·`--label-font`)를 사용한다. `h-6` 같은 높이 하드코딩 금지 — 스크롤된 행이 헤더 뒤로 비치지 않도록 반드시 불투명.
+- **다이얼로그 폭 스케일**: `sm / md / lg / 2xl / 4xl`. `sm`=확인·단일 선택, `md`=단일 컬럼 폼, `lg`=2컬럼 폼, `2xl`=목록·미리보기, `4xl`=전체 편집기.
+- **다이얼로그 푸터**: `[destructive 삭제 왼쪽] [outline 취소] [default 확인]` 순서만 허용. gap/justify 오버라이드 금지.
+- **다이얼로그 닫기**: 폼 다이얼로그는 X 닫기 버튼을 숨기고 외부 클릭 닫기를 비활성화한다. 픽커·뷰어·툴 다이얼로그는 X를 표시하고 닫기를 허용한다.
+- **상태 색**: `success`/`warning`/`info`(토큰)가 유일한 상태 색이다. raw Tailwind 팔레트 클래스(amber/emerald/green 등)는 금지. `Badge`/`Alert` 변형이 수제 상태 칩/배너를 대체한다.
+- **Toast 타입**: `success`/`error`/`warning`/`info`/`loading`. `error`→토스트; `success`→긴 비동기 작업 완료에만 토스트(단순 저장은 다이얼로그 닫기로 대체); 폼 내 오류→`Alert`.
+- **메뉴 규칙**: 라이브러리 메뉴가 표준이다. `Checkbox`/`Radio` 아이템은 `Item`과 동일한 토큰(`py-(--menu-item-py) pl-(--menu-item-px) pr-7 text-[length:var(--control-font)]`)을 사용한다.
+- **밀도 전파 규칙**: 포털을 렌더링하는 컴포넌트는 `useDensity()`를 해석해 포털 루트에 `data-density`를 찍는다. 인-트리 컨트롤은 CSS 변수를 상속받는다. compact 영역은 `DensityProvider`와 DOM `data-density="compact"`를 **둘 다** 설정해야 한다.
+- **토큰 편집 주의**: 프리셋 관리 토큰은 `shadcn apply --only theme`로만 변경한다. ribbon·density·status(`success`/`warning`/`info`) 같은 프로젝트 전용 토큰은 `theme.css`에 수동으로 추가할 수 있다.
+- **에디터 예외**: Ribbon은 고정 22/68/70px 스케일, 에디터 패널 탭 바는 `h-8`.
+- 상세 가이드는 레포 루트 **`DESIGNS.md`**를 참조한다.
 
 하위 호환: 기존 컴포넌트의 props 시그니처(`variant`·`size`·`hiddenArrow` 등)는 변경·제거하지 않는다. 소비처가 `className`으로 높이를 덮어써도 `cn()`(tailwind-merge)이 충돌 없이 병합한다. 오버레이 컴포넌트의 `z-100000` 값은 절대 변경하지 않는다(위 z-index 정책 참조).
-
-> **참고 — `layout-editor` 패널 탭 바**: `packages/layout-editor`의 `editor-sidebar.tsx` 패널 탭 바는 위 `TabsList h-7`보다 한 단계 큰 **`h-8`**(탭 바 컨테이너 고정 32px)을 사용한다(탭 라벨 가독성·오버플로 "···" 메뉴 여유 확보). `TabsList variant="line" p-0` + `TabsTrigger px-2.5 py-0 max-w-28` + 오버플로 `DropdownMenu`("···", `w-7`)로 조립한다.
 
 ---
 
@@ -83,7 +115,7 @@
 - 컴포넌트 추가: `packages/ui`에서 `npx shadcn@latest add <component>` → barrel re-export 확인 → 전 앱 tsc.
 - 테마/프리셋 변경: `packages/ui`에서 `npx shadcn@latest apply --preset <code> --only theme`.
 - **`apply`에 `--only theme`를 생략하면 안 된다.** `--only` 없는 apply는 감지된 모든 컴포넌트를 레지스트리 버전으로 재설치하여, 패키지의 커스터마이징(`Select`의 `hiddenArrow`·`title`, `ContextMenu`의 `openOnHover` 등)을 덮어쓴다.
-- **토큰 수동 편집 금지**: `:root`/`.dark`/`@theme inline` 블록은 `shadcn apply`로만 변경한다. 앱의 `index.css`에서 이 블록들을 재선언하는 것도 금지 — `packages/ui/src/theme.css`을 import해서 사용한다.
+- **토큰 편집 주의**: 프리셋 관리 토큰(팔레트·반지름 등)은 `shadcn apply --only theme`로만 변경한다. ribbon·density·status(`success`/`warning`/`info`) 같은 프로젝트 전용 토큰은 `theme.css`에 수동으로 추가할 수 있다. 앱의 `index.css`에서 이 블록들을 재선언하는 것도 금지 — `packages/ui/src/theme.css`을 import해서 사용한다.
 - CLI 탐지용 파일들(`components.json`, `vite.config.ts`, `src/theme.css`, `package.json`의 `tailwindcss`, tsconfig의 `@/*` paths)은 CLI가 동작하는 데 필요하므로 삭제하면 안 된다.
 
 ---

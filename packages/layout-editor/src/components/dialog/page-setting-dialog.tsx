@@ -258,7 +258,7 @@ export function PageSettingDialog({
               </div>
 
               <div className="flex flex-col gap-2">
-                <Label className="text-sm font-medium">미리보기</Label>
+                <Label className="text-xs font-medium">미리보기</Label>
                 <div
                   className="flex-1 rounded-none border bg-muted/50 p-3 flex items-center justify-center"
                   style={{ minHeight: `${COLUMN_PREVIEW_HEIGHT}px` }}
@@ -330,7 +330,7 @@ export function PageSettingDialog({
               />
 
               <div className="flex flex-col gap-2" data-testid="page-setting-text-preview">
-                <Label className="text-sm font-medium">미리보기</Label>
+                <Label className="text-xs font-medium">미리보기</Label>
                 <div
                   className="flex-1 flex flex-col"
                   style={{ minHeight: `${COLUMN_PREVIEW_HEIGHT}px` }}

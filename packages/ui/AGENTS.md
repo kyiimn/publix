@@ -30,8 +30,10 @@ src/
 ├── index.ts                # Barrel: re-exports everything — the only public surface
 ├── theme.css               # Design tokens + framework CSS imports — the ONLY token source
 ├── components/
-│   ├── ui/                  # 42 shadcn/ui components (Base UI @base-ui/react backend)
+│   ├── ui/                  # 44 shadcn/ui components (Base UI @base-ui/react backend)
+│   │   ├── alert.tsx        # status banner (status-aware variants)
 │   │   ├── alert-dialog.tsx
+│   │   ├── badge.tsx        # status chip (status-aware variants)
 │   │   ├── button.tsx
 │   │   ├── select.tsx       # hiddenArrow, title props (layout-ui superset)
 │   │   ├── sidebar.tsx      # uses hooks/use-mobile
@@ -143,8 +145,9 @@ Apps must not re-declare tokens that `theme.css` defines, and must not keep thei
 | ----------------------- | ---------------------------------------- |
 | Writing/editing code    | `../../RULES.md#code-standards`          |
 | Adding a UI component   | [`RULES.md#add-component`](./RULES.md)   |
-| Compact density scale   | [`RULES.md#density`](./RULES.md)         |
+| Density scale (two-tier) | [`RULES.md#density`](./RULES.md)         |
 | Changing the theme      | `AGENTS.md` → "SHADCN CLI"               |
 | z-index policy          | `../../RULES.md#z-index`                 |
 | Select label display    | `../../RULES.md#select`                  |
 | Logger                  | `../../RULES.md#logger`                  |
+| Detailed UI standards   | `../../DESIGNS.md` (repo root)           |

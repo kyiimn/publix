@@ -15,6 +15,8 @@ import {
 } from '@publix/dtp-dto';
 import { bigintFetch, fetchBlob, ApiError, buildQueryString } from '@publix/core';
 import {
+  Alert,
+  AlertDescription,
   DataTable,
   type OnChangeFn,
   type SortingState,
@@ -201,20 +203,14 @@ function OutputJobPage(): React.ReactElement {
     <div className="flex min-h-0 flex-1 flex-col space-y-4 overflow-hidden">
       <h1 className="text-2xl font-bold">출력 작업</h1>
       {error && (
-        <div
-          role="alert"
-          className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-        >
-          {error}
-        </div>
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
       {actionError && (
-        <div
-          role="alert"
-          className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-        >
-          {actionError}
-        </div>
+        <Alert variant="destructive">
+          <AlertDescription>{actionError}</AlertDescription>
+        </Alert>
       )}
       <ContextMenu>
         <ContextMenuTrigger className="flex flex-col flex-1 overflow-hidden">

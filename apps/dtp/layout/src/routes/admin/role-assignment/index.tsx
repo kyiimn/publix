@@ -18,6 +18,8 @@ import {
 } from '@publix/dtp-dto';
 import { fetchApi, ApiError, buildQueryString } from '@publix/core';
 import {
+  Alert,
+  AlertDescription,
   DataTable,
   type OnChangeFn,
   type SortingState,
@@ -31,7 +33,7 @@ import {
   useCrudRowMenu,
 } from '@publix/ui';
 import { Plus } from 'lucide-react';
-import { resolveSubmitError } from '@/lib/resolve-submit-error';
+import { resolveSubmitError } from '@publix/dtp-ui';
 import { formatDtpRole, formatPermissionEffect } from '@/components/role-assignment';
 import type { TitleListResponse } from '@/lib/list-responses';
 
@@ -237,12 +239,9 @@ function RoleAssignmentPage(): React.ReactElement {
     <div className="flex min-h-0 flex-1 flex-col space-y-4 overflow-hidden">
       <h1 className="text-2xl font-bold">역할 부여</h1>
       {error && (
-        <div
-          role="alert"
-          className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-        >
-          {error}
-        </div>
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
       {contextMenuWrapper((onRowContextMenu) => (
         <DataTable

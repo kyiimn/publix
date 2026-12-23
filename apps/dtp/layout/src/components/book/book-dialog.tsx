@@ -229,7 +229,7 @@ export const BookDialog = ({
                   </SelectContent>
                 </Select>
                 {fieldErrors.editionUid && (
-                  <p className="text-sm text-destructive">{fieldErrors.editionUid.join(', ')}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.editionUid.join(', ')}</p>
                 )}
               </div>
               <div className="grid gap-2">
@@ -243,7 +243,7 @@ export const BookDialog = ({
                   placeholder="북 이름을 입력하세요"
                 />
                 {fieldErrors.name && (
-                  <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.name.join(', ')}</p>
                 )}
               </div>
               <div className="grid gap-2">
@@ -257,7 +257,7 @@ export const BookDialog = ({
                   placeholder="북에 대한 설명을 입력하세요"
                 />
                 {fieldErrors.description && (
-                  <p className="text-sm text-destructive">{fieldErrors.description.join(', ')}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.description.join(', ')}</p>
                 )}
               </div>
             </form>

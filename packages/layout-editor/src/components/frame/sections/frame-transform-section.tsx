@@ -136,10 +136,10 @@ export const FrameTransformSection = ({
               disabled={disabled}
               className="flex-1 justify-end"
             >
-              <ToggleGroupItem value="static" aria-label="정적 (컬럼 기반)" className="h-7 px-2 text-xs">
+              <ToggleGroupItem value="static" aria-label="정적 (컬럼 기반)" className="h-6 px-2 text-[11px]">
                 정적
               </ToggleGroupItem>
-              <ToggleGroupItem value="absolute" aria-label="절대 (mm 좌표)" className="h-7 px-2 text-xs">
+              <ToggleGroupItem value="absolute" aria-label="절대 (mm 좌표)" className="h-6 px-2 text-[11px]">
                 절대
               </ToggleGroupItem>
             </ToggleGroup>
@@ -153,7 +153,7 @@ export const FrameTransformSection = ({
                 }
               }}
             >
-              <SelectTrigger aria-label="위치 기준" className="flex-1 min-w-0 h-7 text-xs">
+              <SelectTrigger aria-label="위치 기준" className="flex-1 min-w-0 text-xs">
                 <SelectValue>
                   <span className="truncate">
                     {frameStyle.position != null

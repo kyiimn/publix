@@ -564,7 +564,7 @@ export const FrameTreePane = ({
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden border">
         <div
           role="presentation"
-          className="grid h-6 shrink-0 items-stretch divide-x divide-border border-b border-b-border bg-muted text-[10px] font-medium text-muted-foreground"
+          className="grid h-6 shrink-0 items-stretch divide-x divide-border border-b border-b-border bg-muted text-[length:var(--label-font)] font-medium text-muted-foreground"
           style={{ gridTemplateColumns: FRAME_TREE_GRID_TEMPLATE }}
         >
           {FRAME_TREE_COLUMNS.map((column) => (

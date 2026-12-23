@@ -6,6 +6,8 @@ import type { ColorResponse } from '@publix/dtp-dto';
 import type { ColorListResponse } from '@/lib/list-responses';
 import { fetchApi, ApiError, buildQueryString } from '@publix/core';
 import {
+  Alert,
+  AlertDescription,
   DataTable,
   type OnChangeFn,
   type SortingState,
@@ -19,7 +21,7 @@ import {
   useCrudRowMenu,
 } from '@publix/ui';
 import { Plus } from 'lucide-react';
-import { resolveSubmitError } from '@/lib/resolve-submit-error';
+import { resolveSubmitError } from '@publix/dtp-ui';
 
 type IsUseFilter = 'all' | 'active' | 'inactive';
 
@@ -202,12 +204,9 @@ function ColorPage(): React.ReactElement {
     <div className="flex min-h-0 flex-1 flex-col space-y-4 overflow-hidden">
       <h1 className="text-2xl font-bold">색상 관리</h1>
       {error && (
-        <div
-          role="alert"
-          className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-        >
-          {error}
-        </div>
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
       {contextMenuWrapper((onRowContextMenu) => (
         <DataTable

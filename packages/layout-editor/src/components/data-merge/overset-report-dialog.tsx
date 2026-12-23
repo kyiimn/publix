@@ -38,9 +38,9 @@ export const OversetReportDialog: React.FC<OversetReportDialogProps> = ({ open, 
         </DialogHeader>
 
         {frames.length === 0 ? (
-          <p className="text-sm text-muted-foreground">오버셋 텍스트가 없습니다.</p>
+          <p className="text-xs text-muted-foreground">오버셋 텍스트가 없습니다.</p>
         ) : (
-          <ul className="max-h-72 space-y-1 overflow-auto text-sm">
+          <ul className="max-h-72 space-y-1 overflow-auto text-xs">
             {frames.map((frame) => (
               <li key={frame.frameId} className="flex items-center justify-between gap-4">
                 <span className="truncate font-mono text-xs">{frame.frameId}</span>

@@ -14,6 +14,8 @@ import type {
 } from '@publix/cts-dto';
 import { useWorkspace } from '@/contexts/workspace-context';
 import {
+  Alert,
+  AlertDescription,
   useDebouncedSearch,
   AlertDialog,
   AlertDialogAction,
@@ -23,8 +25,10 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  DataTablePagination,
 } from '@publix/ui';
-import { MediaThumbnailCard, MediaPagination, imageToMediaItem } from '@/components/media';
+import { getCoreRowModel, useReactTable, type ColumnDef, type PaginationState } from '@tanstack/react-table';
+import { MediaThumbnailCard, imageToMediaItem } from '@/components/media';
 import { ImageSearchToolbar, ImageDetailSidebar, ImageUploadDialog, type ImageFormData } from '@/components/image';
 
 const logger = createLogger('DeskImage');
@@ -192,6 +196,33 @@ function ImagePage(): React.ReactElement {
 
   const pageCount = Math.max(1, Math.ceil(data.total / limit));
 
+  const paginationColumns = React.useMemo<ColumnDef<ImageResponse>[]>(
+    () => [{ id: 'uid', accessorKey: 'uid' }],
+    [],
+  );
+
+  const pagination = React.useMemo<PaginationState>(
+    () => ({ pageIndex: page - 1, pageSize: limit }),
+    [page, limit],
+  );
+
+  const table = useReactTable<ImageResponse>({
+    data: data.items,
+    columns: paginationColumns,
+    getCoreRowModel: getCoreRowModel(),
+    manualPagination: true,
+    pageCount,
+    state: { pagination },
+    onPaginationChange: (updater) => {
+      const next = typeof updater === 'function' ? updater(pagination) : updater;
+      if (next.pageSize !== limit) {
+        navigateSearch({ limit: next.pageSize, page: 1 });
+      } else if (next.pageIndex !== page - 1) {
+        navigateSearch({ page: next.pageIndex + 1 });
+      }
+    },
+  });
+
   const closeDialog = React.useCallback(async (): Promise<void> => {
     if (mode === 'edit' && selectedImage) {
       try {
@@ -339,9 +370,9 @@ function ImagePage(): React.ReactElement {
     <div className="flex h-full min-h-0 gap-4 p-4">
       <div className="flex flex-1 flex-col overflow-hidden">
         {listError && (
-          <div className="mb-2 border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            {listError}
-          </div>
+          <Alert variant="destructive" className="mb-2">
+            <AlertDescription>{listError}</AlertDescription>
+          </Alert>
         )}
         <ImageSearchToolbar
           pubDate={pubDate}
@@ -380,16 +411,11 @@ function ImagePage(): React.ReactElement {
             ))
           )}
         </div>
-        <MediaPagination
-          page={page}
-          pageCount={pageCount}
+        <DataTablePagination
+          table={table}
+          serverSide
           total={data.total}
-          pageSize={limit}
-          onPageSizeChange={(next) => navigateSearch({ limit: next, page: 1 })}
-          onFirstPage={() => navigateSearch({ page: 1 })}
-          onPrevPage={() => navigateSearch({ page: page - 1 })}
-          onNextPage={() => navigateSearch({ page: page + 1 })}
-          onLastPage={() => navigateSearch({ page: pageCount })}
+          pageCount={pageCount}
         />
       </div>
 

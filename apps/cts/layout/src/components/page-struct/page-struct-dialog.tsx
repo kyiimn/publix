@@ -10,6 +10,8 @@ import {
   type TextStylePresetListResponse,
 } from '@publix/cts-dto';
 import {
+  Alert,
+  AlertDescription,
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -26,6 +28,7 @@ import {
   DialogHeader,
   DialogTitle,
   Button,
+  Checkbox,
   Input,
   Label,
   Tabs,
@@ -474,9 +477,9 @@ export function PageStructDialog({
             </DialogDescription>
           </DialogHeader>
           {error && (
-            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {error}
-            </div>
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           )}
           {loading ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">불러오는 중...</div>
@@ -511,7 +514,7 @@ export function PageStructDialog({
                       </SelectContent>
                     </Select>
                     {fieldErrors.mediaUid && (
-                      <p className="text-sm text-destructive">{fieldErrors.mediaUid.join(', ')}</p>
+                      <p className="text-xs text-destructive">{fieldErrors.mediaUid.join(', ')}</p>
                     )}
                   </div>
                   <div className="grid gap-2">
@@ -527,7 +530,7 @@ export function PageStructDialog({
                       <p className="text-xs text-muted-foreground">규격명은 생성 후 변경할 수 없습니다</p>
                     )}
                     {fieldErrors.name && (
-                      <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
+                      <p className="text-xs text-destructive">{fieldErrors.name.join(', ')}</p>
                     )}
                   </div>
                   <div className="grid gap-2">
@@ -584,7 +587,7 @@ export function PageStructDialog({
                         min={1}
                       />
                       {fieldErrors.width && (
-                        <p className="text-sm text-destructive">{fieldErrors.width.join(', ')}</p>
+                        <p className="text-xs text-destructive">{fieldErrors.width.join(', ')}</p>
                       )}
                     </div>
                     <div className="grid gap-2">
@@ -604,7 +607,7 @@ export function PageStructDialog({
                         min={1}
                       />
                       {fieldErrors.height && (
-                        <p className="text-sm text-destructive">{fieldErrors.height.join(', ')}</p>
+                        <p className="text-xs text-destructive">{fieldErrors.height.join(', ')}</p>
                       )}
                     </div>
                   </div>
@@ -620,7 +623,7 @@ export function PageStructDialog({
                         min={0}
                         showStepButtons
                       />
-                      {fieldErrors.paddingTop && <p className="text-sm text-destructive">{fieldErrors.paddingTop.join(', ')}</p>}
+                      {fieldErrors.paddingTop && <p className="text-xs text-destructive">{fieldErrors.paddingTop.join(', ')}</p>}
                     </div>
                     <div className="grid gap-2">
                       <Label htmlFor="paddingBottom">하단 여백</Label>
@@ -633,7 +636,7 @@ export function PageStructDialog({
                         min={0}
                         showStepButtons
                       />
-                      {fieldErrors.paddingBottom && <p className="text-sm text-destructive">{fieldErrors.paddingBottom.join(', ')}</p>}
+                      {fieldErrors.paddingBottom && <p className="text-xs text-destructive">{fieldErrors.paddingBottom.join(', ')}</p>}
                     </div>
                     <div className="grid gap-2">
                       <Label htmlFor="paddingLeft">좌측 여백</Label>
@@ -646,7 +649,7 @@ export function PageStructDialog({
                         min={0}
                         showStepButtons
                       />
-                      {fieldErrors.paddingLeft && <p className="text-sm text-destructive">{fieldErrors.paddingLeft.join(', ')}</p>}
+                      {fieldErrors.paddingLeft && <p className="text-xs text-destructive">{fieldErrors.paddingLeft.join(', ')}</p>}
                     </div>
                     <div className="grid gap-2">
                       <Label htmlFor="paddingRight">우측 여백</Label>
@@ -659,7 +662,7 @@ export function PageStructDialog({
                         min={0}
                         showStepButtons
                       />
-                      {fieldErrors.paddingRight && <p className="text-sm text-destructive">{fieldErrors.paddingRight.join(', ')}</p>}
+                      {fieldErrors.paddingRight && <p className="text-xs text-destructive">{fieldErrors.paddingRight.join(', ')}</p>}
                     </div>
                   </div>
                   <div className="grid gap-2">
@@ -675,16 +678,14 @@ export function PageStructDialog({
                     />
                     <p className="text-xs text-muted-foreground">0 이상의 정수를 입력하세요</p>
                     {fieldErrors.sort && (
-                      <p className="text-sm text-destructive">{fieldErrors.sort.join(', ')}</p>
+                      <p className="text-xs text-destructive">{fieldErrors.sort.join(', ')}</p>
                     )}
                   </div>
                   <div className="flex items-center gap-2">
-                    <input
+                    <Checkbox
                       id="isUse"
-                      type="checkbox"
                       checked={form.isUse}
-                      onChange={(e) => setForm((prev) => ({ ...prev, isUse: e.target.checked }))}
-                      className="size-4 rounded border border-input"
+                      onCheckedChange={(checked) => setForm((prev) => ({ ...prev, isUse: checked === true }))}
                     />
                     <Label htmlFor="isUse">사용 여부</Label>
                   </div>
@@ -879,8 +880,8 @@ const PageStructPagePreview = ({ data }: PageStructPagePreviewProps): React.Reac
 
   return (
     <div
+      className="rounded-md border bg-popover shadow-xl"
       style={{
-        boxShadow: '0 0 1px #000000, 4px 4px 24px #00000040',
         width: `${pageWidth * scale}mm`,
         height: `${pageHeight * scale}mm`,
         overflow: 'hidden',

@@ -9,15 +9,6 @@ export const PROOF_PRINT_STATUS_LABELS: Record<ProofPrintStatus, string> = {
   ERROR: "오류",
 };
 
-/** 교정지 출력 상태 배지 스타일. */
-export const PROOF_PRINT_STATUS_STYLES: Record<ProofPrintStatus, string> = {
-  INIT: "bg-muted text-muted-foreground",
-  PRESS_PDF_GEN: "bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200",
-  PRINTING: "bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200",
-  SUCCESS: "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200",
-  ERROR: "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200",
-};
-
 /**
  * 교정지 출력 컨트롤 응답.
  * `ProofPrintControl` 모델(`packages/cts/db/prisma/schema.prisma`)의 API 노출 형태.

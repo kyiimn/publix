@@ -223,7 +223,7 @@ export function TitleDialog({
                   placeholder="출판물명을 입력하세요"
                 />
                 {fieldErrors.name && (
-                  <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.name.join(', ')}</p>
                 )}
               </div>
               <div className="grid gap-2">
@@ -262,7 +262,7 @@ export function TitleDialog({
                     }
                   />
                   {fieldErrors.subtitle && (
-                    <p className="text-sm text-destructive">{fieldErrors.subtitle.join(', ')}</p>
+                    <p className="text-xs text-destructive">{fieldErrors.subtitle.join(', ')}</p>
                   )}
                 </div>
                 <div className="grid gap-2">
@@ -275,7 +275,7 @@ export function TitleDialog({
                     }
                   />
                   {fieldErrors.imprint && (
-                    <p className="text-sm text-destructive">{fieldErrors.imprint.join(', ')}</p>
+                    <p className="text-xs text-destructive">{fieldErrors.imprint.join(', ')}</p>
                   )}
                 </div>
                 <div className="grid gap-2">
@@ -288,7 +288,7 @@ export function TitleDialog({
                     }
                   />
                   {fieldErrors.series && (
-                    <p className="text-sm text-destructive">{fieldErrors.series.join(', ')}</p>
+                    <p className="text-xs text-destructive">{fieldErrors.series.join(', ')}</p>
                   )}
                 </div>
                 <div className="grid gap-2">
@@ -299,7 +299,7 @@ export function TitleDialog({
                     onChange={(event) => setForm((prev) => ({ ...prev, issn: event.target.value }))}
                   />
                   {fieldErrors.issn && (
-                    <p className="text-sm text-destructive">{fieldErrors.issn.join(', ')}</p>
+                    <p className="text-xs text-destructive">{fieldErrors.issn.join(', ')}</p>
                   )}
                 </div>
               </div>

@@ -1,7 +1,7 @@
 import { describe, expect, it, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { DeptDialog } from './dept-dialog';
+import { DeptDialog } from '@publix/dtp-ui';
 
 afterEach(cleanup);
 
@@ -20,6 +20,9 @@ function renderCreate(onSubmit: (data: unknown) => Promise<void>): ReturnType<ty
       onOpenChange={() => undefined}
       onSaved={() => undefined}
       companyName="Publisher"
+      sortMode="string"
+      nameFieldId="dept-name"
+      deleteWarning="소속 사용자의 부서는 해제됩니다."
       onLoadData={vi.fn()}
       onSubmit={onSubmit as never}
       onDelete={vi.fn()}

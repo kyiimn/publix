@@ -83,9 +83,9 @@ const renderSeverityIcon = (severity: PreflightSeverity): React.ReactElement => 
     return <AlertCircle className="size-3.5 shrink-0 text-destructive" />;
   }
   if (severity === 'warning') {
-    return <AlertTriangle className="size-3.5 shrink-0 text-amber-500" />;
+    return <AlertTriangle className="size-3.5 shrink-0 text-warning" />;
   }
-  return <Info className="size-3.5 shrink-0 text-sky-500" />;
+  return <Info className="size-3.5 shrink-0 text-info" />;
 };
 
 /**
@@ -363,10 +363,10 @@ export const PreflightPane = ({
             <div className="flex items-center gap-1.5">
               {report.counts.error === 0 ? (
                 <>
-                  <CheckCircle2 className="size-3.5 text-emerald-600" />
+                  <CheckCircle2 className="size-3.5 text-success" />
                   <span
                     data-testid="preflight-status-summary"
-                    className="font-medium text-emerald-700 dark:text-emerald-400"
+                    className="font-medium text-success"
                   >
                     통과 (오류 0건)
                   </span>
@@ -390,7 +390,7 @@ export const PreflightPane = ({
             {isStale && (
               <span
                 data-testid="preflight-stale-badge"
-                className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-400"
+                className="rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-warning"
               >
                 문서 변경됨 · 재검사 필요
               </span>
@@ -472,7 +472,7 @@ export const PreflightPane = ({
             data-testid="preflight-empty-filtered"
             className="flex h-full flex-col items-center justify-center gap-1.5 px-4 text-center text-muted-foreground"
           >
-            <CheckCircle2 className="size-7 stroke-1 text-emerald-500" />
+            <CheckCircle2 className="size-7 stroke-1 text-success" />
             <p className="text-xs font-medium text-foreground">
               {report.counts.total === 0
                 ? '검출된 문제가 없습니다'

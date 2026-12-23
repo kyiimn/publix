@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import { z } from 'zod';
-import { columns, UserDialog, type UserFormData } from '@/components/user';
+import { userColumns, UserDialog, type UserFormData } from '@publix/dtp-ui';
 import type {
   DeptListResponse,
   DeptResponse,
@@ -10,6 +10,8 @@ import type {
 } from '@publix/dtp-dto';
 import { fetchApi, ApiError, buildQueryString } from '@publix/core';
 import {
+  Alert,
+  AlertDescription,
   DataTable,
   type OnChangeFn,
   type SortingState,
@@ -23,7 +25,7 @@ import {
   useCrudRowMenu,
 } from '@publix/ui';
 import { Plus } from 'lucide-react';
-import { resolveSubmitError } from '@/lib/resolve-submit-error';
+import { resolveSubmitError } from '@publix/dtp-ui';
 import { useAuth } from '@/stores/auth-store';
 
 type IsUseFilter = 'all' | 'active' | 'inactive';
@@ -245,16 +247,13 @@ function UserPage(): React.ReactElement {
     <div className="flex min-h-0 flex-1 flex-col space-y-4 overflow-hidden">
       <h1 className="text-2xl font-bold">사용자 관리</h1>
       {error && (
-        <div
-          role="alert"
-          className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-        >
-          {error}
-        </div>
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
       {contextMenuWrapper((onRowContextMenu) => (
         <DataTable
-          columns={columns}
+          columns={userColumns}
           data={data.items}
           serverSide
           total={data.total}
@@ -315,6 +314,9 @@ function UserPage(): React.ReactElement {
         onSaved={refreshData}
         user={editUser}
         canManageAdmin={canManageAdmin}
+        defaultRole="MEMBER"
+        createDescription="업체 사용자를 생성합니다. 로그인 ID는 생성 후 변경할 수 없습니다."
+        showIsUseSeparator
         onLoadData={handleLoadData}
         onLoadDeptList={handleLoadDeptList}
         onSubmit={handleSubmit}

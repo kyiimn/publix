@@ -12,6 +12,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   Button,
+  Checkbox,
   CmykColorPicker,
   cmykToHex,
   Dialog,
@@ -264,7 +265,7 @@ export const ColorDialog = ({
                     placeholder="색상명을 입력하세요"
                   />
                   {fieldErrors.name && (
-                    <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
+                    <p className="text-xs text-destructive">{fieldErrors.name.join(', ')}</p>
                   )}
                 </div>
                 <div className="grid gap-2">
@@ -278,7 +279,7 @@ export const ColorDialog = ({
                     placeholder="색상 설명 (선택)"
                   />
                   {fieldErrors.description && (
-                    <p className="text-sm text-destructive">
+                    <p className="text-xs text-destructive">
                       {fieldErrors.description.join(', ')}
                     </p>
                   )}
@@ -298,18 +299,16 @@ export const ColorDialog = ({
                   />
                   <p className="text-xs text-muted-foreground">0 이상의 정수를 입력하세요</p>
                   {fieldErrors.sort && (
-                    <p className="text-sm text-destructive">{fieldErrors.sort.join(', ')}</p>
+                    <p className="text-xs text-destructive">{fieldErrors.sort.join(', ')}</p>
                   )}
                 </div>
                 <div className="flex items-center gap-2">
-                  <input
+                  <Checkbox
                     id="isUse"
-                    type="checkbox"
                     checked={form.isUse}
-                    onChange={(event) =>
-                      setForm((prev) => ({ ...prev, isUse: event.target.checked }))
+                    onCheckedChange={(checked) =>
+                      setForm((prev) => ({ ...prev, isUse: checked === true }))
                     }
-                    className="size-4 rounded border border-input"
                   />
                   <Label htmlFor="isUse">사용 여부</Label>
                 </div>
@@ -354,7 +353,7 @@ export const ColorDialog = ({
                     </div>
                   ))}
                 </div>
-                {channelError && <p className="text-sm text-destructive">{channelError}</p>}
+                {channelError && <p className="text-xs text-destructive">{channelError}</p>}
               </div>
             </form>
           )}

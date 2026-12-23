@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatCompanyRole } from './columns';
+import { formatCompanyRole } from './format-company-role';
 
 describe('formatCompanyRole', () => {
   it('maps every company role to its Korean label', (): void => {

@@ -6,6 +6,8 @@ import type { FontResponse, TitleResponse } from '@publix/dtp-dto';
 import type { FontListResponse, TitleListResponse } from '@/lib/list-responses';
 import { fetchApi, ApiError, buildQueryString, getApiOrigin } from '@publix/core';
 import {
+  Alert,
+  AlertDescription,
   DataTable,
   type OnChangeFn,
   type SortingState,
@@ -20,7 +22,7 @@ import {
 } from '@publix/ui';
 import { Plus } from 'lucide-react';
 import { clearResourceBundleCache } from '@/lib/layout-loader';
-import { resolveSubmitError } from '@/lib/resolve-submit-error';
+import { resolveSubmitError } from '@publix/dtp-ui';
 
 type IsUseFilter = 'all' | 'active' | 'inactive';
 
@@ -253,12 +255,9 @@ function FontPage(): React.ReactElement {
     <div className="flex min-h-0 flex-1 flex-col space-y-4 overflow-hidden">
       <h1 className="text-2xl font-bold">글꼴 관리</h1>
       {error && (
-        <div
-          role="alert"
-          className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-        >
-          {error}
-        </div>
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
       {contextMenuWrapper((onRowContextMenu) => (
         <DataTable

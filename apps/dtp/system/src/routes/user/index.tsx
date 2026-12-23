@@ -1,8 +1,8 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
-import type { OnChangeFn, SortingState } from '@tanstack/react-table';
+import type { OnChangeFn, SortingState } from '@publix/ui';
 import { z } from 'zod';
-import { columns, UserDialog, type UserFormData } from '@/components/user';
+import { userColumns, UserDialog, resolveSubmitError, type UserFormData } from '@publix/dtp-ui';
 import type {
   DeptListResponse,
   DeptResponse,
@@ -26,9 +26,11 @@ import {
   SelectValue,
   useSaveRouteSearch,
   useCrudRowMenu,
+  Alert,
+  AlertDescription,
 } from '@publix/ui';
 import { Plus } from 'lucide-react';
-import { fetchSystemCompanies, resolveSubmitError } from '@/lib';
+import { fetchSystemCompanies } from '@/lib';
 
 type IsUseFilter = 'all' | 'active' | 'inactive';
 type RoleFilter = 'all' | 'ADMIN' | 'OPERATOR' | 'MEMBER';
@@ -309,33 +311,26 @@ function UserPage(): React.ReactElement {
     <div className="space-y-4 flex-1 flex flex-col overflow-hidden">
       <h1 className="text-2xl font-bold">사용자 관리</h1>
       {noCompanySelected && companiesLoaded && (
-        <div
-          role="alert"
-          className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-        >
-          업체를 선택하세요.
-        </div>
+        <Alert variant="destructive">
+          <AlertDescription>업체를 선택하세요.</AlertDescription>
+        </Alert>
       )}
       {error && !noCompanySelected && (
-        <div
-          role="alert"
-          className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-        >
-          {error}
-        </div>
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
       {showBootstrapHint && (
-        <div
-          role="status"
-          className="border border-border bg-muted/40 px-4 py-3 text-sm text-muted-foreground"
-        >
-          이 업체에는 아직 계정이 없습니다. &apos;사용자 추가&apos;에서 기본 계정을
-          생성하세요.
-        </div>
+        <Alert role="status">
+          <AlertDescription>
+            이 업체에는 아직 계정이 없습니다. &apos;사용자 추가&apos;에서 기본 계정을
+            생성하세요.
+          </AlertDescription>
+        </Alert>
       )}
       {contextMenuWrapper((onRowContextMenu) => (
         <DataTable
-          columns={columns}
+          columns={userColumns}
           data={noCompanySelected ? [] : data.items}
           serverSide
           total={noCompanySelected ? 0 : data.total}
@@ -416,6 +411,10 @@ function UserPage(): React.ReactElement {
         companyUid={companyUid}
         companyName={companies.find((c) => c.uid === companyUid)?.name ?? ''}
         user={editUser}
+        defaultRole="ADMIN"
+        createDescription="기본 계정을 생성합니다. 로그인 ID는 생성 후 변경할 수 없습니다."
+        nameFieldId="user-name"
+        emailBeforeDept
         onLoadData={handleLoadData}
         onLoadDeptList={handleLoadDeptList}
         onSubmit={handleSubmit}

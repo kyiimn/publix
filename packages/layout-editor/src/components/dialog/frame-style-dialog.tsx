@@ -109,7 +109,7 @@ export const FrameStyleDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} modal>
-      <DialogContent className="sm:max-w-2xl max-h-[85vh] flex flex-col gap-3">
+      <DialogContent className="sm:max-w-2xl max-h-[85vh] flex flex-col">
         <DialogHeader>
           <DialogTitle className="flex flex-row gap-2 items-center">
             {isLine ? '선 속성' : '프레임 속성'}

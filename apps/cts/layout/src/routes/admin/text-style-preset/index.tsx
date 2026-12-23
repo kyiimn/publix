@@ -13,6 +13,8 @@ import type { ParagraphStyle, TextStyle } from 'layout-element/react';
 import type { TextStylePresetResponse, TextStylePresetListResponse, MediaListResponse } from '@publix/cts-dto';
 import { fetchApi, ApiError, buildQueryString, createLogger } from '@publix/core';
 import {
+  Alert,
+  AlertDescription,
   DataTable,
   AlertDialog,
   AlertDialogAction,
@@ -406,9 +408,9 @@ function TextStylePresetPage(): React.ReactElement {
     <div className="flex flex-col gap-4 flex-1 min-h-0 overflow-hidden">
       <h1 className="text-2xl font-bold">스타일 관리</h1>
       {error && (
-        <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {error}
-        </div>
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
       <div
         className="flex flex-1 min-h-0 overflow-hidden"

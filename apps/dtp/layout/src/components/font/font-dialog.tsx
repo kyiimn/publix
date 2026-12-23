@@ -4,6 +4,8 @@ import opentype from 'opentype.js';
 import type { FontResponse, TitleResponse } from '@publix/dtp-dto';
 import { getApiOrigin } from '@publix/core';
 import {
+  Alert,
+  AlertDescription,
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -20,6 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
   Button,
+  Checkbox,
   Input,
   UnitInput,
   Label,
@@ -414,7 +417,7 @@ export function FontDialog({
         disablePointerDismissal
       >
         <DialogContent
-          className={hasPreview ? 'sm:max-w-3xl' : 'sm:max-w-md'}
+          className={hasPreview ? 'sm:max-w-2xl' : 'sm:max-w-md'}
           disablePointerDismissal
           showCloseButton={false}
         >
@@ -427,9 +430,9 @@ export function FontDialog({
             </DialogDescription>
           </DialogHeader>
           {error && (
-            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {error}
-            </div>
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           )}
           <div className={hasPreview ? 'grid grid-cols-1 md:grid-cols-[1fr_1fr] gap-6' : ''}>
             <div>
@@ -456,7 +459,7 @@ export function FontDialog({
                       placeholder="글꼴명을 입력하세요"
                     />
                     {fieldErrors.name && (
-                      <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
+                      <p className="text-xs text-destructive">{fieldErrors.name.join(', ')}</p>
                     )}
                   </div>
                   <div className="grid gap-2">
@@ -468,7 +471,7 @@ export function FontDialog({
                       placeholder="글꼴 설명 (선택)"
                     />
                     {fieldErrors.description && (
-                      <p className="text-sm text-destructive">
+                      <p className="text-xs text-destructive">
                         {fieldErrors.description.join(', ')}
                       </p>
                     )}
@@ -526,7 +529,7 @@ export function FontDialog({
                       readOnly={!isEdit}
                     />
                     {fieldErrors.fileName && (
-                      <p className="text-sm text-destructive">{fieldErrors.fileName.join(', ')}</p>
+                      <p className="text-xs text-destructive">{fieldErrors.fileName.join(', ')}</p>
                     )}
                   </div>
 
@@ -581,16 +584,14 @@ export function FontDialog({
                     />
                     <p className="text-xs text-muted-foreground">0 이상의 정수를 입력하세요</p>
                     {fieldErrors.sort && (
-                      <p className="text-sm text-destructive">{fieldErrors.sort.join(', ')}</p>
+                      <p className="text-xs text-destructive">{fieldErrors.sort.join(', ')}</p>
                     )}
                   </div>
                   <div className="flex items-center gap-2">
-                    <input
+                    <Checkbox
                       id="isUse"
-                      type="checkbox"
                       checked={form.isUse}
-                      onChange={(e) => setForm((prev) => ({ ...prev, isUse: e.target.checked }))}
-                      className="size-4 rounded border border-input"
+                      onCheckedChange={(checked) => setForm((prev) => ({ ...prev, isUse: checked === true }))}
                     />
                     <Label htmlFor="isUse">사용 여부</Label>
                   </div>

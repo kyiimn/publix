@@ -1,8 +1,11 @@
 import * as React from 'react';
 import { type ColumnDef } from '@tanstack/react-table';
-import { PageLayoutResponse, PAGE_STATUS_LABELS, PAGE_STATUS_STYLES, type PageStatusValue } from '@publix/cts-dto';
+import { PageLayoutResponse, PAGE_STATUS_LABELS, type PageStatusValue } from '@publix/cts-dto';
 import { Lock, LockOpen, Edit3 } from 'lucide-react';
 import {
+  Alert,
+  AlertDescription,
+  Badge,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -21,10 +24,10 @@ import {
   ContextMenuTrigger,
   DataTable,
   DatePicker,
-  cn,
 } from '@publix/ui';
 import { useSelectDefault } from '@publix/ui';
 import { useAuth } from '@/stores/auth-store';
+import { getStatusBadgeVariant } from '@/lib/status-badge';
 
 type EditionOption = {
   uid: string;
@@ -123,7 +126,7 @@ const columns: ColumnDef<PageLayoutResponse>[] = [
       if (!isLock) return '-';
       return (
         <span className="flex items-center gap-1 text-xs">
-          <Lock className="h-3 w-3 text-amber-500" />
+          <Lock className="h-3 w-3 text-warning" />
           {lockUserName ?? '잠김'}
         </span>
       );
@@ -136,14 +139,9 @@ const columns: ColumnDef<PageLayoutResponse>[] = [
     cell: ({ getValue }) => {
       const status = getValue<PageStatusValue>();
       return (
-        <span
-          className={cn(
-            'rounded px-1.5 py-0.5 text-xs font-medium',
-            PAGE_STATUS_STYLES[status] ?? PAGE_STATUS_STYLES.INIT,
-          )}
-        >
+        <Badge variant={getStatusBadgeVariant(status)}>
           {PAGE_STATUS_LABELS[status] ?? status}
-        </span>
+        </Badge>
       );
     },
   },
@@ -235,9 +233,9 @@ function OpenPageLayoutDialog({
         </DialogHeader>
 
         {error && (
-          <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            {error}
-          </div>
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         )}
 
         <div className="flex items-center gap-2">
@@ -302,7 +300,7 @@ function OpenPageLayoutDialog({
           </ContextMenu>
         )}
 
-        <DialogFooter className="pt-2 sm:justify-between">
+        <DialogFooter className="pt-2">
           {onCreateNewPage ? (
             <Button
               variant="outline"

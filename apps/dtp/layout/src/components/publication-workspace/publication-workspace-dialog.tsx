@@ -1,6 +1,8 @@
 import * as React from 'react';
 import type { DocumentTemplateResponse } from '@publix/dtp-dto';
 import {
+  Alert,
+  AlertDescription,
   Button,
   Dialog,
   DialogClose,
@@ -136,10 +138,9 @@ export const PublicationWorkspaceDialog = ({
 
   return (
     <>
-      <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
+      <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent
           className="flex h-[80svh] w-[min(72rem,80vw)] flex-col gap-0 p-0 sm:max-w-none"
-          showCloseButton={false}
         >
           <DialogHeader className="shrink-0 border-b px-4 py-2">
             <DialogTitle>출판물</DialogTitle>
@@ -149,12 +150,9 @@ export const PublicationWorkspaceDialog = ({
           </DialogHeader>
           <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden p-4">
             {error !== null && (
-              <div
-                role="alert"
-                className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-              >
-                {error}
-              </div>
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
             )}
             <div className="flex items-center gap-2">
               <Input

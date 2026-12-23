@@ -149,7 +149,7 @@ export const DefineListsDialog = ({
               onChange={(e) => setNewName(e.target.value)}
               placeholder="새 목록 이름 (예: 그림, 표, 장)"
               data-testid="define-lists-new-name"
-              className="h-8 text-xs flex-1"
+              className="text-xs flex-1"
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();

@@ -56,7 +56,7 @@ export const FrameFillOpacitySection = ({
                 });
               }}
             >
-              <SelectTrigger aria-label="배경색" className="flex-1 min-w-0 h-7 text-xs">
+              <SelectTrigger aria-label="배경색" className="flex-1 min-w-0 text-xs">
                 <SelectValue>
                   {frameStyle.backgroundColor ? (
                     <ColorSwatchLabel name={frameStyle.backgroundColor} colorOptions={colorOptions} />

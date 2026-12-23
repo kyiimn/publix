@@ -153,7 +153,7 @@ export const FrameStyleInspectorPane = ({
             </div>
           )}
           {lockupSelected && frameStyle !== undefined && (
-            <p className="text-[11px] text-amber-600 dark:text-amber-400">
+            <p className="text-[11px] text-warning">
               묶음 구성 요소는 개별 프레임 속성을 편집할 수 없습니다.
             </p>
           )}

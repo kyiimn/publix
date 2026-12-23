@@ -24,6 +24,8 @@ import {
 } from '@publix/cts-dto';
 import { fetchApi, ApiError, getErrorMessage, createLogger } from '@publix/core';
 import {
+  Alert,
+  AlertDescription,
   Dialog,
   DialogClose,
   DialogContent,
@@ -196,30 +198,30 @@ export function UnitInfoDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-400">
-          <p className="flex items-start gap-2">
-            <TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-500" />
+        <Alert variant="warning">
+          <TriangleAlert className="shrink-0" />
+          <AlertDescription>
             <span>
               이 설정은 <span className="font-medium">지면구조, 면머리, 템플릿, 기존 지면</span> 전체의
               단위 표시에 영향을 줍니다. 저장 이전 데이터의 글자크기·자간 값 해석이 달라질 수 있습니다.
             </span>
-          </p>
-          {lineGapDomainChanged && (
-            <p className="mt-2 flex items-start gap-2 font-medium text-destructive">
-              <TriangleAlert className="mt-0.5 size-4 shrink-0" />
-              <span>
-                행간 단위가 % ↔ H·pt·mm로 전환됩니다. 행간은 표시 단위에 따라 배율 또는
-                고정 mm로 해석이 달라지므로, 기존 지면의 줄 간격이 의도와 다르게 배치될 수 있습니다.
-                기존 지면을 다시 확인하세요.
-              </span>
-            </p>
-          )}
-        </div>
+            {lineGapDomainChanged && (
+              <p className="mt-2 flex items-start gap-2 font-medium text-destructive">
+                <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+                <span>
+                  행간 단위가 % ↔ H·pt·mm로 전환됩니다. 행간은 표시 단위에 따라 배율 또는
+                  고정 mm로 해석이 달라지므로, 기존 지면의 줄 간격이 의도와 다르게 배치될 수 있습니다.
+                  기존 지면을 다시 확인하세요.
+                </span>
+              </p>
+            )}
+          </AlertDescription>
+        </Alert>
 
         {error && (
-          <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            {error}
-          </div>
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         )}
         {loading ? (
           <div className="flex items-center justify-center py-8 text-muted-foreground">불러오는 중...</div>

@@ -12,6 +12,8 @@ import type {
   PageListResponse,
 } from '@publix/cts-dto';
 import {
+  Alert,
+  AlertDescription,
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -371,9 +373,9 @@ export function PagePlanDialog({
             </DialogDescription>
           </DialogHeader>
           {error && (
-            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {error}
-            </div>
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           )}
           {loading ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">불러오는 중...</div>
@@ -406,7 +408,7 @@ export function PagePlanDialog({
                     disabled={isEdit}
                   />
                   {fieldErrors.page && (
-                    <p className="text-sm text-destructive">{fieldErrors.page.join(', ')}</p>
+                    <p className="text-xs text-destructive">{fieldErrors.page.join(', ')}</p>
                   )}
                 </div>
               </div>
@@ -430,7 +432,7 @@ export function PagePlanDialog({
                     </SelectContent>
                   </Select>
                   {fieldErrors.sectionUid && (
-                    <p className="text-sm text-destructive">{fieldErrors.sectionUid.join(', ')}</p>
+                    <p className="text-xs text-destructive">{fieldErrors.sectionUid.join(', ')}</p>
                   )}
                 </div>
                 <div className="grid gap-2">
@@ -444,7 +446,7 @@ export function PagePlanDialog({
                     disabled={isEdit}
                   />
                   {fieldErrors.sectionPage && (
-                    <p className="text-sm text-destructive">{fieldErrors.sectionPage.join(', ')}</p>
+                    <p className="text-xs text-destructive">{fieldErrors.sectionPage.join(', ')}</p>
                   )}
                 </div>
               </div>
@@ -468,7 +470,7 @@ export function PagePlanDialog({
                     </SelectContent>
                   </Select>
                   {fieldErrors.regionUid && (
-                    <p className="text-sm text-destructive">{fieldErrors.regionUid.join(', ')}</p>
+                    <p className="text-xs text-destructive">{fieldErrors.regionUid.join(', ')}</p>
                   )}
                 </div>
                 <div className="grid gap-2">
@@ -490,7 +492,7 @@ export function PagePlanDialog({
                     </SelectContent>
                   </Select>
                   {fieldErrors.colorType && (
-                    <p className="text-sm text-destructive">{fieldErrors.colorType.join(', ')}</p>
+                    <p className="text-xs text-destructive">{fieldErrors.colorType.join(', ')}</p>
                   )}
                 </div>
               </div>
@@ -555,7 +557,7 @@ export function PagePlanDialog({
                   )}
                 </div>
                 {fieldErrors.pageName && (
-                  <p className="text-sm text-destructive">{fieldErrors.pageName.join(', ')}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.pageName.join(', ')}</p>
                 )}
               </div>
               <div className="grid gap-2">
@@ -577,7 +579,7 @@ export function PagePlanDialog({
                   </SelectContent>
                 </Select>
                 {fieldErrors.pageStructUid && (
-                  <p className="text-sm text-destructive">{fieldErrors.pageStructUid.join(', ')}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.pageStructUid.join(', ')}</p>
                 )}
               </div>
               <div className="grid gap-2">

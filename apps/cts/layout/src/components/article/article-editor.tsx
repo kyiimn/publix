@@ -7,6 +7,8 @@ import type {
   ArticleResponse,
 } from '@publix/cts-dto';
 import {
+  Alert,
+  AlertDescription,
   Button,
   Input,
   UnitInput,
@@ -94,7 +96,7 @@ export function ArticleEditor({
   const renderFieldError = (key: keyof ArticleFormData): React.ReactNode => {
     const errors = fieldErrors[key];
     if (!errors || errors.length === 0) return null;
-    return <p className="text-sm text-destructive">{errors.join(', ')}</p>;
+    return <p className="text-xs text-destructive">{errors.join(', ')}</p>;
   };
   const setDeptUid = React.useCallback((value: React.SetStateAction<string>) => {
     setForm((prev) => ({ ...prev, deptUid: typeof value === 'function' ? value(prev.deptUid) : value }));
@@ -125,7 +127,7 @@ export function ArticleEditor({
       }}
     >
       <DialogContent
-        className="flex h-[90vh] max-w-[calc(100%-2rem)] flex-col gap-2 p-4 sm:max-w-3xl"
+        className="flex h-[90vh] max-w-[calc(100%-2rem)] flex-col gap-2 sm:max-w-4xl"
         showCloseButton={false}
       >
         <DialogHeader className="shrink-0">
@@ -137,9 +139,9 @@ export function ArticleEditor({
 
         <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
           {formError && (
-            <div className="mb-2 shrink-0 border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {formError}
-            </div>
+            <Alert variant="destructive" className="mb-2 shrink-0">
+              <AlertDescription>{formError}</AlertDescription>
+            </Alert>
           )}
 
           <div className="mb-2 grid shrink-0 grid-cols-2 gap-2">

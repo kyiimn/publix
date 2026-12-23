@@ -164,7 +164,7 @@ export const PageAddForm = ({
             onChange={(event) => onChange({ count: event.target.value === '' ? 0 : Number(event.target.value) })}
           />
           {countError !== null ? (
-            <p className="text-sm text-destructive">{countError}</p>
+            <p className="text-xs text-destructive">{countError}</p>
           ) : (
             <p className="text-xs text-muted-foreground">1에서 {PAGE_ADD_MAX_COUNT}면까지 한 번에 추가할 수 있습니다.</p>
           )}
@@ -211,7 +211,7 @@ export const PageAddForm = ({
             placeholder="비우면 자동"
           />
           {pageNumberError !== null ? (
-            <p className="text-sm text-destructive">{pageNumberError}</p>
+            <p className="text-xs text-destructive">{pageNumberError}</p>
           ) : (
             <p className="text-xs text-muted-foreground">비우면 자동 번호가 부여됩니다.</p>
           )}

@@ -60,7 +60,7 @@ export const ImageSearchToolbar = ({
   return (
     <>
       <div className="mb-2 flex items-center justify-between">
-        <h1 className="text-xl font-bold">화상데스크</h1>
+        <h1 className="text-2xl font-bold">화상데스크</h1>
         <Button onClick={onCreate} disabled={!mediaUid || optionsLoading}>
           <Plus />
           이미지 추가

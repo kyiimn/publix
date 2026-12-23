@@ -34,7 +34,7 @@ export const BookSyncDriftConfirmDialog: React.FC<BookSyncDriftConfirmDialogProp
 }) => {
   return (
     <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
-      <DialogContent className="sm:max-w-[520px]" showCloseButton={false}>
+      <DialogContent className="sm:max-w-lg" showCloseButton={false}>
         <DialogHeader>
           <DialogTitle>스타일 동기화 필요</DialogTitle>
           <DialogDescription>
@@ -62,7 +62,6 @@ export const BookSyncDriftConfirmDialog: React.FC<BookSyncDriftConfirmDialogProp
         <DialogFooter>
           <Button
             variant="outline"
-            size="sm"
             disabled={busy}
             onClick={() => onOpenChange(false)}
           >
@@ -70,7 +69,6 @@ export const BookSyncDriftConfirmDialog: React.FC<BookSyncDriftConfirmDialogProp
           </Button>
           <Button
             variant="outline"
-            size="sm"
             disabled={busy}
             onClick={() => void onProceed()}
           >
@@ -78,7 +76,6 @@ export const BookSyncDriftConfirmDialog: React.FC<BookSyncDriftConfirmDialogProp
           </Button>
           {canSync && (
             <Button
-              size="sm"
               disabled={busy}
               onClick={() => void onSyncAndProceed()}
             >

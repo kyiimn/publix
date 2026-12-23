@@ -433,7 +433,7 @@ export const BookCompositionDialog = ({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
-        <DialogContent className="sm:max-w-3xl" showCloseButton={false}>
+        <DialogContent className="sm:max-w-2xl" showCloseButton={false}>
           <DialogHeader>
             <DialogTitle>{isEdit ? '북 구성 템플릿 수정' : '북 구성 템플릿 추가'}</DialogTitle>
             <DialogDescription>
@@ -681,29 +681,26 @@ export const BookCompositionDialog = ({
               }
             />
           </form>
-          <DialogFooter className="sm:justify-between">
-            <div>
-              {isEdit && (
-                <Button
-                  type="button"
-                  variant="destructive"
-                  disabled={submitting || deleting}
-                  onClick={() => setDeleteConfirmOpen(true)}
-                >
-                  삭제
-                </Button>
-              )}
-            </div>
-            <div className="flex items-center gap-2">
-              <DialogClose render={<Button variant="outline" />}>취소</DialogClose>
+          <DialogFooter>
+            {isEdit && (
               <Button
-                type="submit"
-                form="composition-form"
-                disabled={submitting || deleting || loading}
+                type="button"
+                variant="destructive"
+                className="sm:mr-auto"
+                disabled={submitting || deleting}
+                onClick={() => setDeleteConfirmOpen(true)}
               >
-                {submitting ? '저장 중...' : '저장'}
+                삭제
               </Button>
-            </div>
+            )}
+            <DialogClose render={<Button variant="outline" />}>취소</DialogClose>
+            <Button
+              type="submit"
+              form="composition-form"
+              disabled={submitting || deleting || loading}
+            >
+              {submitting ? '저장 중...' : '저장'}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

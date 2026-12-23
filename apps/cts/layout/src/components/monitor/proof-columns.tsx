@@ -1,6 +1,7 @@
 import type { ColumnDef } from '@tanstack/react-table';
-import { DataTableColumnHeader, cn } from '@publix/ui';
-import { PROOF_PRINT_STATUS_LABELS, PROOF_PRINT_STATUS_STYLES, type ProofPrintControlRow } from '@publix/cts-dto';
+import { Badge, DataTableColumnHeader } from '@publix/ui';
+import { PROOF_PRINT_STATUS_LABELS, type ProofPrintControlRow } from '@publix/cts-dto';
+import { getStatusBadgeVariant } from '@/lib/status-badge';
 
 const PAGE_TYPE_LABELS: Record<string, string> = {
   PAGE_LAYOUT: '지면',
@@ -94,14 +95,9 @@ export const proofColumns: ColumnDef<ProofPrintControlRow, unknown>[] = [
     cell: ({ row }) => {
       const { status } = row.original;
       return (
-        <span
-          className={cn(
-            'rounded px-1.5 py-0.5 text-xs font-medium',
-            PROOF_PRINT_STATUS_STYLES[status] ?? PROOF_PRINT_STATUS_STYLES.INIT,
-          )}
-        >
+        <Badge variant={getStatusBadgeVariant(status)}>
           {PROOF_PRINT_STATUS_LABELS[status] ?? status}
-        </span>
+        </Badge>
       );
     },
     meta: { className: 'w-20 text-center' },

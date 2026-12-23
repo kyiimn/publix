@@ -10,7 +10,9 @@
  */
 
 // ── UI components (shadcn/ui, Base UI backend) ────────────────────────────
+export * from './components/ui/alert';
 export * from './components/ui/alert-dialog';
+export * from './components/ui/badge';
 export * from './components/ui/breadcrumb';
 export * from './components/ui/button';
 export * from './components/ui/button-group';

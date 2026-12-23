@@ -1,9 +1,10 @@
 import * as React from 'react';
-import { PAGE_STATUS_LABELS, PAGE_STATUS_STYLES, PRINT_STATUS_LABELS, PRINT_STATUS_STYLES, type PrintControlRow } from '@publix/cts-dto';
+import { PAGE_STATUS_LABELS, PRINT_STATUS_LABELS, type PrintControlRow } from '@publix/cts-dto';
 import { LayoutDocument, LayoutProvider, useLayoutContext, type DocumentData } from 'layout-element/react';
 import type { LayoutDocumentElement } from 'layout-element';
-import { cn } from '@publix/ui';
+import { Badge, cn } from '@publix/ui';
 import { fetchApi, buildQueryString, getErrorMessage } from '@publix/core';
+import { getStatusBadgeVariant } from '@/lib/status-badge';
 
 const COLOR_TYPE_LABELS: Record<string, string> = {
   CMYK: '컬러',
@@ -11,10 +12,10 @@ const COLOR_TYPE_LABELS: Record<string, string> = {
   RGB: 'RGB',
 };
 
-const COLOR_TYPE_STYLES: Record<string, string> = {
-  CMYK: 'bg-cyan-100 text-cyan-800 dark:bg-cyan-900 dark:text-cyan-200',
-  GRAY: 'bg-zinc-200 text-zinc-800 dark:bg-zinc-700 dark:text-zinc-200',
-  RGB: 'bg-fuchsia-100 text-fuchsia-800 dark:bg-fuchsia-900 dark:text-fuchsia-200',
+const COLOR_TYPE_VARIANTS: Record<string, React.ComponentProps<typeof Badge>['variant']> = {
+  CMYK: 'info',
+  GRAY: 'secondary',
+  RGB: 'info',
 };
 
 const THUMBNAIL_MAX_WIDTH = 140;
@@ -98,7 +99,7 @@ function PageThumbnail({ row, isSelected, onSelect }: PageThumbnailProps): React
         <span className="font-mono text-xs font-semibold">
           {row.sectionName}{row.sectionPage}면
         </span>
-        <span className="text-[10px] text-muted-foreground">
+        <span className="text-xs text-muted-foreground">
           {row.page}면
         </span>
       </div>
@@ -108,12 +109,12 @@ function PageThumbnail({ row, isSelected, onSelect }: PageThumbnailProps): React
       >
         {loading && (
           <div className="absolute inset-0 flex items-center justify-center">
-            <span className="text-[10px] text-muted-foreground">불러오는 중...</span>
+            <span className="text-xs text-muted-foreground">불러오는 중...</span>
           </div>
         )}
         {error && (
           <div className="absolute inset-0 flex items-center justify-center p-1">
-            <span className="text-[10px] text-destructive text-center">{error}</span>
+            <span className="text-xs text-destructive text-center">{error}</span>
           </div>
         )}
         {pageData && !loading && (
@@ -132,38 +133,23 @@ function PageThumbnail({ row, isSelected, onSelect }: PageThumbnailProps): React
           </div>
         )}
       </div>
-      <div className="text-[10px] text-muted-foreground truncate">
+      <div className="text-xs text-muted-foreground truncate">
         {row.regionName}
         {row.adRegionName ? ` · ${row.adRegionName}` : ''}
       </div>
       <div className="flex flex-wrap gap-0.5">
-        <span
-          className={cn(
-            'rounded px-1 py-0.5 text-[9px] font-medium',
-            COLOR_TYPE_STYLES[row.colorType] ?? '',
-          )}
-        >
+        <Badge variant={COLOR_TYPE_VARIANTS[row.colorType] ?? 'secondary'}>
           {COLOR_TYPE_LABELS[row.colorType] ?? row.colorType}
-        </span>
+        </Badge>
         {pageStatus && (
-          <span
-            className={cn(
-              'rounded px-1 py-0.5 text-[9px] font-medium',
-              PAGE_STATUS_STYLES[pageStatus] ?? PAGE_STATUS_STYLES.INIT,
-            )}
-          >
+          <Badge variant={getStatusBadgeVariant(pageStatus)}>
             {PAGE_STATUS_LABELS[pageStatus] ?? pageStatus}
-          </span>
+          </Badge>
         )}
         {printStatus && (
-          <span
-            className={cn(
-              'rounded px-1 py-0.5 text-[9px] font-medium',
-              PRINT_STATUS_STYLES[printStatus] ?? PRINT_STATUS_STYLES.INIT,
-            )}
-          >
+          <Badge variant={getStatusBadgeVariant(printStatus)}>
             {PRINT_STATUS_LABELS[printStatus] ?? printStatus}
-          </span>
+          </Badge>
         )}
       </div>
     </button>

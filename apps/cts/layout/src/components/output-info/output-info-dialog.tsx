@@ -2,6 +2,8 @@ import * as React from 'react';
 import { z } from 'zod';
 import type { OutputInfoResponse, OutputTarget, OutputTargetType } from '@publix/cts-dto';
 import {
+  Alert,
+  AlertDescription,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -340,9 +342,9 @@ export function OutputInfoDialog({
             </DialogDescription>
           </DialogHeader>
           {error && (
-            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {error}
-            </div>
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           )}
           {loading ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">불러오는 중...</div>
@@ -363,7 +365,7 @@ export function OutputInfoDialog({
                   placeholder="이름을 입력하세요"
                 />
                 {fieldErrors.name && (
-                  <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.name.join(', ')}</p>
                 )}
               </div>
               <div className="flex items-center gap-6">

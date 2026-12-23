@@ -4,6 +4,8 @@ import type { ColumnDef } from '@tanstack/react-table';
 import type { MediaResponse, PublicHolidayItemResponse } from '@publix/cts-dto';
 import { CalendarDays } from 'lucide-react';
 import {
+  Alert,
+  AlertDescription,
   Dialog,
   DialogClose,
   DialogContent,
@@ -216,14 +218,14 @@ export function HolidayPublicDialog({
           <DialogDescription>선택한 년도의 공휴일을 일괄 생성합니다.</DialogDescription>
         </DialogHeader>
         {error && (
-          <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            {error}
-          </div>
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         )}
         {successMessage && (
-          <div className="border border-emerald-500/50 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-600 dark:text-emerald-400">
-            {successMessage}
-          </div>
+          <Alert variant="success">
+            <AlertDescription>{successMessage}</AlertDescription>
+          </Alert>
         )}
         <form id="holiday-public-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
           <div className="grid gap-2">
@@ -246,7 +248,7 @@ export function HolidayPublicDialog({
               </SelectContent>
             </Select>
             {fieldErrors.mediaUid && (
-              <p className="text-sm text-destructive">{fieldErrors.mediaUid.join(', ')}</p>
+              <p className="text-xs text-destructive">{fieldErrors.mediaUid.join(', ')}</p>
             )}
           </div>
           <div className="grid gap-2">
@@ -269,7 +271,7 @@ export function HolidayPublicDialog({
               </SelectContent>
             </Select>
             {fieldErrors.year && (
-              <p className="text-sm text-destructive">{fieldErrors.year.join(', ')}</p>
+              <p className="text-xs text-destructive">{fieldErrors.year.join(', ')}</p>
             )}
           </div>
           <div className="grid gap-2">
@@ -283,7 +285,7 @@ export function HolidayPublicDialog({
               onSelectionChange={handleSelectionChange}
             />
             {fieldErrors.holidays && (
-              <p className="text-sm text-destructive">{fieldErrors.holidays.join(', ')}</p>
+              <p className="text-xs text-destructive">{fieldErrors.holidays.join(', ')}</p>
             )}
           </div>
         </form>

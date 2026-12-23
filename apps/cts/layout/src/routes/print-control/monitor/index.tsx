@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { RefreshCw } from 'lucide-react';
 import { useWorkspace } from '@/contexts/workspace-context';
 import {
+  Alert,
+  AlertDescription,
   useSaveRouteSearch,
   DataTable,
   Button,
@@ -176,14 +178,14 @@ function PrintControlMonitorPage(): React.ReactElement {
   }, []);
 
   return (
-    <div className="flex flex-col h-full gap-4">
+    <div className="space-y-4 flex-1 flex flex-col overflow-hidden">
       <h1 className="text-2xl font-bold shrink-0">지면 모니터링</h1>
       <div ref={containerRef} className="flex flex-row flex-1 min-h-0 overflow-hidden">
         <div className="flex flex-col gap-2 min-w-0 overflow-hidden pr-2" style={{ width: leftWidth }}>
           {listError && (
-            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {listError}
-            </div>
+            <Alert variant="destructive">
+              <AlertDescription>{listError}</AlertDescription>
+            </Alert>
           )}
           <DataTable
             columns={columns}
@@ -261,14 +263,14 @@ function PrintControlMonitorPage(): React.ReactElement {
             </div>
           )}
           {previewError && (
-            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive shrink-0">
-              {previewError}
-            </div>
+            <Alert variant="destructive" className="shrink-0">
+              <AlertDescription>{previewError}</AlertDescription>
+            </Alert>
           )}
           {previewPageData === null && !previewLoading ? (
             <div className="flex flex-1 items-center justify-center min-w-0 border border-dashed bg-muted/50">
               <div className="flex flex-col items-center gap-2 text-muted-foreground">
-                <span className="text-lg font-medium">지면을 선택하세요</span>
+                <span className="text-lg font-semibold">지면을 선택하세요</span>
                 <span className="text-sm">목록에서 항목을 클릭해 미리보세요</span>
               </div>
             </div>

@@ -123,7 +123,7 @@ export const IndexTopicDialog: React.FC<IndexTopicDialogProps> = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[520px]">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>색인 항목 편집</DialogTitle>
         </DialogHeader>
@@ -211,10 +211,10 @@ export const IndexTopicDialog: React.FC<IndexTopicDialogProps> = ({
           </div>
         </div>
         <DialogFooter>
-          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
             취소
           </Button>
-          <Button size="sm" onClick={handleSave}>
+          <Button onClick={handleSave}>
             저장
           </Button>
         </DialogFooter>

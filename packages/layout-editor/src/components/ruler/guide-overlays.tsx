@@ -35,7 +35,7 @@ export const GuideDragPreviewOverlay: React.FC<GuideDragPreviewOverlayProps> = (
   return (
     <div className="pointer-events-none fixed inset-0 z-100000" aria-hidden="true">
       <div
-        className="fixed bg-cyan-500/80"
+        className="fixed bg-info/80"
         style={
           isX
             ? {
@@ -53,7 +53,7 @@ export const GuideDragPreviewOverlay: React.FC<GuideDragPreviewOverlayProps> = (
         }
       />
       <div
-        className="fixed rounded bg-slate-900/90 px-1.5 py-0.5 text-[11px] font-medium text-white shadow"
+        className="fixed rounded bg-foreground px-1.5 py-0.5 text-[11px] font-medium text-background shadow"
         style={{
           left: clientX + 10,
           top: clientY + 10,
@@ -107,7 +107,7 @@ export const GuideContextMenuPopover: React.FC<GuideContextMenuPopoverProps> = (
   return (
     <div
       data-guide-context-menu="true"
-      className="fixed z-100000 min-w-44 rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
+      className="fixed z-100000 min-w-44 rounded-md border bg-popover p-1 text-popover-foreground shadow-lg"
       style={{ left: clientX, top: clientY }}
     >
       {editingOffset ? (
@@ -126,10 +126,10 @@ export const GuideContextMenuPopover: React.FC<GuideContextMenuPopoverProps> = (
           </Button>
         </form>
       ) : (
-        <div className="flex flex-col text-xs">
+        <div className="flex flex-col">
           <button
             type="button"
-            className="flex w-full items-center rounded px-2 py-1.5 text-left hover:bg-accent"
+            className="flex w-full items-center rounded-sm px-(--menu-item-px) py-(--menu-item-py) text-[length:var(--control-font)] text-left hover:bg-accent"
             onClick={() => setEditingOffset(true)}
             disabled={guide.locked}
           >
@@ -137,7 +137,7 @@ export const GuideContextMenuPopover: React.FC<GuideContextMenuPopoverProps> = (
           </button>
           <button
             type="button"
-            className="flex w-full items-center rounded px-2 py-1.5 text-left hover:bg-accent"
+            className="flex w-full items-center rounded-sm px-(--menu-item-px) py-(--menu-item-py) text-[length:var(--control-font)] text-left hover:bg-accent"
             onClick={() => {
               onToggleLock(pageId, guide.id);
               onClose();
@@ -147,7 +147,7 @@ export const GuideContextMenuPopover: React.FC<GuideContextMenuPopoverProps> = (
           </button>
           <button
             type="button"
-            className="flex w-full items-center rounded px-2 py-1.5 text-left text-destructive hover:bg-accent"
+            className="flex w-full items-center rounded-sm px-(--menu-item-px) py-(--menu-item-py) text-[length:var(--control-font)] text-left text-destructive hover:bg-accent"
             onClick={() => {
               onDelete(pageId, guide.id);
               onClose();
@@ -159,7 +159,7 @@ export const GuideContextMenuPopover: React.FC<GuideContextMenuPopoverProps> = (
           <div className="my-1 h-px bg-border" />
           <button
             type="button"
-            className="flex w-full items-center rounded px-2 py-1.5 text-left text-destructive hover:bg-accent"
+            className="flex w-full items-center rounded-sm px-(--menu-item-px) py-(--menu-item-py) text-[length:var(--control-font)] text-left text-destructive hover:bg-accent"
             onClick={() => {
               onClearPage(pageId);
               onClose();

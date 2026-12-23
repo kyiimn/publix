@@ -119,7 +119,7 @@ const ShortcutColumn = ({
         id={sectionId(category.title)}
         className="flex flex-col gap-1.5 scroll-mt-2"
       >
-        <h3 className="text-base font-semibold tracking-wide text-muted-foreground uppercase">
+        <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
           {category.title}
         </h3>
         <div className="flex flex-col gap-1">
@@ -218,7 +218,7 @@ export const ShortcutHelpDialog = (): React.ReactElement => {
                 type="button"
                 variant="outline"
                 size="sm"
-                className="h-7 text-xs"
+                className="text-xs"
                 onClick={() => handleSectionJump(category.title)}
               >
                 {category.title}

@@ -45,7 +45,7 @@ const FilterItem = ({
   <button
     type="button"
     aria-current={active ? 'true' : undefined}
-    className={cn(ITEM_CLASS, 'h-8', active && ACTIVE_CLASS)}
+    className={cn(ITEM_CLASS, 'h-(--control-h)', active && ACTIVE_CLASS)}
     onClick={onClick}
   >
     <Icon className="size-4 shrink-0 text-muted-foreground" />
@@ -162,7 +162,7 @@ export const WorkspaceSidebar = ({
                     <button
                       type="button"
                       aria-expanded={expanded}
-                      className={cn(ITEM_CLASS, 'h-8 font-medium')}
+                      className={cn(ITEM_CLASS, 'h-(--control-h) font-medium')}
                       onClick={() =>
                         setToggled((prev) => new Map(prev).set(title.uid, !expanded))
                       }

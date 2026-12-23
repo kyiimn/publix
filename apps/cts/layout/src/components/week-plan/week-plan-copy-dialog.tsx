@@ -2,6 +2,8 @@ import * as React from 'react';
 import { Copy, AlertTriangle } from 'lucide-react';
 import type { WeekPlanCopyResponse } from '@publix/cts-dto';
 import {
+  Alert,
+  AlertDescription,
   Dialog,
   DialogClose,
   DialogContent,
@@ -117,9 +119,9 @@ export function WeekPlanCopyDialog({
             <DialogDescription>선택한 요일의 주간계획을 다른 요일로 복사합니다.</DialogDescription>
           </DialogHeader>
           {error && (
-            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {error}
-            </div>
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           )}
           <div className="flex flex-col gap-4 py-2">
             <div className="grid gap-2">
@@ -156,18 +158,16 @@ export function WeekPlanCopyDialog({
                 </SelectContent>
               </Select>
               {isSameDay && (
-                <p className="text-sm text-destructive">원본과 대상 요일이 같습니다. 다른 요일을 선택하세요.</p>
+                <p className="text-xs text-destructive">원본과 대상 요일이 같습니다. 다른 요일을 선택하세요.</p>
               )}
             </div>
-            <div className="border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-400">
-              <div className="flex items-start gap-2">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>
-                  대상 요일의 기존 주간계획은 <strong className="font-semibold">모두 삭제</strong>되고
-                  원본 요일의 내용으로 <strong className="font-semibold">덮어쓰기</strong>됩니다. 이 작업은 되돌릴 수 없습니다.
-                </span>
-              </div>
-            </div>
+            <Alert variant="warning">
+              <AlertTriangle className="shrink-0" />
+              <AlertDescription>
+                대상 요일의 기존 주간계획은 <strong className="font-semibold">모두 삭제</strong>되고
+                원본 요일의 내용으로 <strong className="font-semibold">덮어쓰기</strong>됩니다. 이 작업은 되돌릴 수 없습니다.
+              </AlertDescription>
+            </Alert>
           </div>
           <DialogFooter>
             <DialogClose render={<Button variant="outline" />}>취소</DialogClose>

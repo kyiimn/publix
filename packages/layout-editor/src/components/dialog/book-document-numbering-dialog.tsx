@@ -132,7 +132,7 @@ export const BookDocumentNumberingDialog: React.FC<BookDocumentNumberingDialogPr
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[480px]">
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>문서 번호 매기기</DialogTitle>
         </DialogHeader>
@@ -261,10 +261,10 @@ export const BookDocumentNumberingDialog: React.FC<BookDocumentNumberingDialogPr
           {error !== null && <div className="text-destructive">{error}</div>}
         </div>
         <DialogFooter>
-          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
             취소
           </Button>
-          <Button size="sm" disabled={saving} onClick={() => void handleSave()}>
+          <Button disabled={saving} onClick={() => void handleSave()}>
             저장
           </Button>
         </DialogFooter>

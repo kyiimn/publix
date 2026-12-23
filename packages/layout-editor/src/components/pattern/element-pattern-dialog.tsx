@@ -87,7 +87,7 @@ export function ElementPatternDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-3xl">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{mode === 'edit' ? '요소 패턴 편집' : '요소 패턴 등록'}</DialogTitle>
           <DialogDescription>선택한 요소를 패턴으로 저장합니다.</DialogDescription>
@@ -124,12 +124,12 @@ export function ElementPatternDialog({
             </div>
             <div className="flex flex-col gap-1.5">
               <Label>위치모드</Label>
-              <div className="border bg-muted/30 px-3 py-2 text-sm">
+              <div className="border bg-muted/30 px-3 py-2 text-xs">
                 {position ? (POSITION_LABELS[position] ?? position) : '-'}
               </div>
             </div>
             {error && (
-              <div className="text-sm text-destructive">{error}</div>
+              <div className="text-xs text-destructive">{error}</div>
             )}
           </div>
           <div className="flex flex-1 min-w-0 items-center justify-center overflow-hidden border bg-muted/20">
@@ -141,7 +141,7 @@ export function ElementPatternDialog({
                 initialZoomMode="custom"
               />
             ) : (
-              <div className="text-sm text-muted-foreground">미리보기 없음</div>
+              <div className="text-xs text-muted-foreground">미리보기 없음</div>
             )}
           </div>
         </div>

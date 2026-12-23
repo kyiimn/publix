@@ -5,7 +5,7 @@ import type {
   WorkspaceDocumentResponse,
   WorkspaceEditionResponse,
 } from '@publix/dtp-dto';
-import { Button, TableBody, TableCell, TableHead, TableRow, cn } from '@publix/ui';
+import { Button, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, cn } from '@publix/ui';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { WorkspaceActions } from './use-workspace-actions';
 import { AssigneeLabel, EditingBadge } from './workspace-badges';
@@ -214,16 +214,16 @@ export const WorkspaceBookTable = ({
   return (
     <div className="flex flex-1 flex-col overflow-hidden border">
       <div className="flex-1 overflow-auto">
-        <table className="w-full caption-bottom text-xs">
-          <thead className="sticky top-0 z-10 bg-muted [&_tr]:border-b">
+        <Table>
+          <TableHeader className="sticky top-0 z-10">
             <TableRow>
               {HEADERS.map((header, index) => (
-                <TableHead key={header} className={cn('h-6', index === 0 && 'pl-4')}>
+                <TableHead key={header} className={cn(index === 0 && 'pl-4')}>
                   {header}
                 </TableHead>
               ))}
             </TableRow>
-          </thead>
+          </TableHeader>
           {books.map((book) => (
             <TableBody key={book.uid} aria-label={`북 ${book.name}`}>
               {renderGroupHeader(book.uid, book.name, describeBook(book, documentByUid, now), {
@@ -253,7 +253,7 @@ export const WorkspaceBookTable = ({
                 looseDocuments.map((doc) => renderDocument(doc, null, null, -1))}
             </TableBody>
           )}
-        </table>
+        </Table>
       </div>
     </div>
   );

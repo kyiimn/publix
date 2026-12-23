@@ -13,11 +13,11 @@
   "dependencies": {
     "@publix/core": "workspace:*",
     "@publix/dtp-dto": "workspace:*",
+    "@publix/dtp-ui": "workspace:*",
     "@publix/dto": "workspace:*",
     "@publix/ui": "workspace:*",
     "@tailwindcss/vite": "^4.3.2",
     "@tanstack/react-router": "^1",
-    "@tanstack/react-table": "^8.21.3",
     "lucide-react": "^1.23.0",
     "react": "^19",
     "react-dom": "^19",

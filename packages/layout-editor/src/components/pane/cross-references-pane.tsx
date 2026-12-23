@@ -113,10 +113,10 @@ export const CrossReferencesPane: React.FC<CrossReferencesPaneProps> = ({ pageDa
               </div>
               <div className="flex shrink-0 items-center gap-1">
                 {ev.status === 'ok' && (
-                  <CheckCircle2 className="size-3.5 text-emerald-600" />
+                  <CheckCircle2 className="size-3.5 text-success" />
                 )}
                 {ev.status === 'outOfDate' && (
-                  <AlertCircle className="size-3.5 text-amber-500" />
+                  <AlertCircle className="size-3.5 text-warning" />
                 )}
                 {ev.status === 'unresolved' && (
                   <AlertCircle className="size-3.5 text-destructive" />
@@ -154,7 +154,7 @@ export const CrossReferencesPane: React.FC<CrossReferencesPaneProps> = ({ pageDa
 
         {textAnchors.length > 0 && (
           <div className="mt-3 border-t pt-2">
-            <div className="mb-1 text-[11px] font-medium text-muted-foreground">
+            <div className="mb-1 text-xs font-medium text-muted-foreground">
               텍스트 앵커 ({textAnchors.length})
             </div>
             <div className="space-y-1">

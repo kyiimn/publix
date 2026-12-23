@@ -33,7 +33,7 @@ import {
   UnitInput,
   toast,
 } from '@publix/ui';
-import { resolveSubmitError } from '@/lib/resolve-submit-error';
+import { resolveSubmitError } from '@publix/dtp-ui';
 import { formatTemplateScope } from './columns';
 
 const MAX_NAME_LENGTH = 200;
@@ -217,7 +217,7 @@ export const DocumentTemplateMetadataDialog = ({
                 }}
               />
               {fieldErrors.name !== undefined && (
-                <p className="text-sm text-destructive">{fieldErrors.name}</p>
+                <p className="text-xs text-destructive">{fieldErrors.name}</p>
               )}
             </div>
             <div className="grid gap-2">
@@ -232,7 +232,7 @@ export const DocumentTemplateMetadataDialog = ({
                 }}
               />
               {fieldErrors.description !== undefined && (
-                <p className="text-sm text-destructive">{fieldErrors.description}</p>
+                <p className="text-xs text-destructive">{fieldErrors.description}</p>
               )}
             </div>
             <div className="grid grid-cols-2 gap-4">
@@ -249,7 +249,7 @@ export const DocumentTemplateMetadataDialog = ({
                   }}
                 />
                 {fieldErrors.sort !== undefined && (
-                  <p className="text-sm text-destructive">{fieldErrors.sort}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.sort}</p>
                 )}
               </div>
               <div className="grid gap-2">

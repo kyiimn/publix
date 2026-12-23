@@ -1,6 +1,7 @@
 import type { ColumnDef } from '@tanstack/react-table';
-import { DataTableColumnHeader, cn } from '@publix/ui';
-import { PrintControlRow, PRINT_STATUS_LABELS, PRINT_STATUS_STYLES, PAGE_STATUS_LABELS, PAGE_STATUS_STYLES } from '@publix/cts-dto';
+import { Badge, DataTableColumnHeader } from '@publix/ui';
+import { PrintControlRow, PRINT_STATUS_LABELS, PAGE_STATUS_LABELS } from '@publix/cts-dto';
+import { getStatusBadgeVariant } from '@/lib/status-badge';
 
 const COLOR_TYPE_LABELS: Record<string, string> = {
   CMYK: '컬러',
@@ -81,14 +82,9 @@ export const columns: ColumnDef<PrintControlRow, unknown>[] = [
       const status = row.original.pageStatus;
       if (!status) return '-';
       return (
-        <span
-          className={cn(
-            'rounded px-1.5 py-0.5 text-xs font-medium',
-            PAGE_STATUS_STYLES[status] ?? PAGE_STATUS_STYLES.INIT,
-          )}
-        >
+        <Badge variant={getStatusBadgeVariant(status)}>
           {PAGE_STATUS_LABELS[status] ?? status}
-        </span>
+        </Badge>
       );
     },
     meta: { className: 'w-20 text-center' },
@@ -149,14 +145,9 @@ export const columns: ColumnDef<PrintControlRow, unknown>[] = [
       const { printStatus, printable } = row.original;
       if (!printable || !printStatus) return '-';
       return (
-        <span
-          className={cn(
-            'rounded px-1.5 py-0.5 text-xs font-medium',
-            PRINT_STATUS_STYLES[printStatus] ?? PRINT_STATUS_STYLES.INIT,
-          )}
-        >
+        <Badge variant={getStatusBadgeVariant(printStatus)}>
           {PRINT_STATUS_LABELS[printStatus] ?? printStatus}
-        </span>
+        </Badge>
       );
     },
     meta: { className: 'w-20 text-center' },

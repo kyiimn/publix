@@ -49,7 +49,7 @@ export const TocStyleDialog: React.FC<TocStyleDialogProps> = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[640px]">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{initialStyle ? '목차 스타일 편집' : '새 목차 스타일'}</DialogTitle>
         </DialogHeader>
@@ -62,11 +62,10 @@ export const TocStyleDialog: React.FC<TocStyleDialogProps> = ({
         />
 
         <DialogFooter>
-          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
             취소
           </Button>
           <Button
-            size="sm"
             disabled={draft.name.trim().length === 0 || draft.entries.length === 0}
             onClick={handleSave}
           >

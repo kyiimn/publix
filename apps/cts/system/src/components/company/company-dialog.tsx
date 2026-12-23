@@ -22,6 +22,10 @@ import {
   Input,
   Label,
   Separator,
+  Checkbox,
+  Alert,
+  AlertDescription,
+  toast,
 } from '@publix/ui';
 
 const companyFormSchema = z.object({
@@ -129,6 +133,7 @@ export function CompanyDialog({
       } catch (err) {
         const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
         setError(message);
+        toast.add({ type: 'error', description: message });
       } finally {
         setSubmitting(false);
       }
@@ -149,6 +154,7 @@ export function CompanyDialog({
       setDeleteAlertOpen(false);
       const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
       setError(message);
+      toast.add({ type: 'error', description: message });
     } finally {
       setSubmitting(false);
     }
@@ -170,9 +176,9 @@ export function CompanyDialog({
             </DialogDescription>
           </DialogHeader>
           {error && (
-            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {error}
-            </div>
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           )}
           {loading ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">불러오는 중...</div>
@@ -193,7 +199,7 @@ export function CompanyDialog({
                   placeholder="업체명을 입력하세요"
                 />
                 {fieldErrors.name && (
-                  <p className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.name.join(', ')}</p>
                 )}
               </div>
 
@@ -210,7 +216,7 @@ export function CompanyDialog({
                 />
                 <p className="text-xs text-muted-foreground">0 이상의 정수를 입력하세요</p>
                 {fieldErrors.mediaLimit && (
-                  <p className="text-sm text-destructive">{fieldErrors.mediaLimit.join(', ')}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.mediaLimit.join(', ')}</p>
                 )}
               </div>
               <div className="grid gap-2">
@@ -224,7 +230,7 @@ export function CompanyDialog({
                 />
                 <p className="text-xs text-muted-foreground">0 이상의 정수를 입력하세요</p>
                 {fieldErrors.userLimit && (
-                  <p className="text-sm text-destructive">{fieldErrors.userLimit.join(', ')}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.userLimit.join(', ')}</p>
                 )}
               </div>
               <div className="grid gap-2">
@@ -238,7 +244,7 @@ export function CompanyDialog({
                 />
                 <p className="text-xs text-muted-foreground">0 이상의 정수를 입력하세요</p>
                 {fieldErrors.pageLimit && (
-                  <p className="text-sm text-destructive">{fieldErrors.pageLimit.join(', ')}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.pageLimit.join(', ')}</p>
                 )}
               </div>
               <div className="grid gap-2">
@@ -252,7 +258,7 @@ export function CompanyDialog({
                 />
                 <p className="text-xs text-muted-foreground">0 = 무제한</p>
                 {fieldErrors.retentionDays && (
-                  <p className="text-sm text-destructive">{fieldErrors.retentionDays.join(', ')}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.retentionDays.join(', ')}</p>
                 )}
               </div>
               <div className="grid gap-2">
@@ -266,7 +272,7 @@ export function CompanyDialog({
                 />
                 <p className="text-xs text-muted-foreground">0 = 무제한</p>
                 {fieldErrors.storageLimit && (
-                  <p className="text-sm text-destructive">{fieldErrors.storageLimit.join(', ')}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.storageLimit.join(', ')}</p>
                 )}
               </div>
               <div className="grid gap-2">
@@ -281,17 +287,15 @@ export function CompanyDialog({
                 />
                 <p className="text-xs text-muted-foreground">-1 = 사용 불가 · 0 = 무제한</p>
                 {fieldErrors.mcpLimit && (
-                  <p className="text-sm text-destructive">{fieldErrors.mcpLimit.join(', ')}</p>
+                  <p className="text-xs text-destructive">{fieldErrors.mcpLimit.join(', ')}</p>
                 )}
               </div>
 
               <div className="flex items-center gap-2">
-                <input
+                <Checkbox
                   id="isUse"
-                  type="checkbox"
                   checked={form.isUse}
-                  onChange={(e) => setForm((prev) => ({ ...prev, isUse: e.target.checked }))}
-                  className="size-4 rounded border border-input"
+                  onCheckedChange={(checked) => setForm((prev) => ({ ...prev, isUse: checked === true }))}
                 />
                 <Label htmlFor="isUse">사용 여부</Label>
               </div>

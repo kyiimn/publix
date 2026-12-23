@@ -1,8 +1,11 @@
 import * as React from 'react';
 import { type ColumnDef } from '@tanstack/react-table';
-import { AdLayoutResponse, PAGE_STATUS_LABELS, PAGE_STATUS_STYLES } from '@publix/cts-dto';
+import { AdLayoutResponse, PAGE_STATUS_LABELS } from '@publix/cts-dto';
 import { Lock, LockOpen, Edit3 } from 'lucide-react';
 import {
+  Alert,
+  AlertDescription,
+  Badge,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -26,6 +29,7 @@ import {
 } from '@publix/ui';
 import { useSelectDefault } from '@publix/ui';
 import { useAuth } from '@/stores/auth-store';
+import { getStatusBadgeVariant } from '@/lib/status-badge';
 
 type EditionOption = {
   uid: string;
@@ -65,7 +69,6 @@ const COLOR_TYPE_LABELS: Record<string, string> = {
 };
 
 const NO_REGION_LABEL = '광고지역 미설정';
-const NO_REGION_STYLE = 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200';
 
 const getDisplayStatus = (item: AdLayoutResponse): string => {
   if (!item.uid) return 'NO_REGION';
@@ -74,22 +77,13 @@ const getDisplayStatus = (item: AdLayoutResponse): string => {
 
 const renderStatus = (displayStatus: string): React.ReactElement => {
   if (displayStatus === 'NO_REGION') {
-    return (
-      <span className={cn('rounded px-1.5 py-0.5 text-xs font-medium', NO_REGION_STYLE)}>
-        {NO_REGION_LABEL}
-      </span>
-    );
+    return <Badge variant="warning">{NO_REGION_LABEL}</Badge>;
   }
-  const status = displayStatus as keyof typeof PAGE_STATUS_STYLES;
+  const status = displayStatus as keyof typeof PAGE_STATUS_LABELS;
   return (
-    <span
-      className={cn(
-        'rounded px-1.5 py-0.5 text-xs font-medium',
-        PAGE_STATUS_STYLES[status] ?? PAGE_STATUS_STYLES.INIT,
-      )}
-    >
+    <Badge variant={getStatusBadgeVariant(status)}>
       {PAGE_STATUS_LABELS[status] ?? status}
-    </span>
+    </Badge>
   );
 };
 
@@ -181,7 +175,7 @@ const columns: ColumnDef<AdLayoutResponse>[] = [
       if (!isLock || !row.original.uid) return '-';
       return (
         <span className="flex items-center gap-1 text-xs">
-          <Lock className="h-3 w-3 text-amber-500" />
+          <Lock className="h-3 w-3 text-warning" />
           {lockUserName ?? '잠김'}
         </span>
       );
@@ -295,7 +289,7 @@ function OpenAdLayoutDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-3xl">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>광고 지면 열기</DialogTitle>
           <DialogDescription>
@@ -304,9 +298,9 @@ function OpenAdLayoutDialog({
         </DialogHeader>
 
         {error && (
-          <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            {error}
-          </div>
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         )}
 
         <div className="flex items-center gap-2">

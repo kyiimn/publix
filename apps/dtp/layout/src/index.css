@@ -1,6 +1,7 @@
 /* Shared design tokens (shadcn preset) — single source of truth in @publix/ui.
    theme.css also imports tailwindcss, shadcn/tailwind.css, and tw-animate-css. */
 @import "../../../../packages/ui/src/theme.css";
+@import "../../../../packages/layout-editor/src/editor-overlays.css";
 
 /* Scan @publix/ui package source for Tailwind classes (served as TS source) */
 @source "../../../../packages/ui/src";

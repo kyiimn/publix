@@ -230,7 +230,7 @@ export const FrameTreeRow = ({
           <span className={cn(BADGE_CLASS, 'rounded-xs bg-muted px-1 py-0.5')}>{spanBadge}</span>
         )}
         {node.kind === 'master-inherited' && (
-          <span className={cn(BADGE_CLASS, 'rounded-xs bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 px-1 py-0.5')}>
+          <span className={cn(BADGE_CLASS, 'rounded-xs bg-info/15 text-info px-1 py-0.5')}>
             {node.primaryFlow === 'text'
               ? `${node.masterPrefix ?? 'M'}-기본텍스트`
               : node.primaryFlow === 'image'
@@ -239,12 +239,12 @@ export const FrameTreeRow = ({
           </span>
         )}
         {node.isMasterOverridden && (
-          <span className={cn(BADGE_CLASS, 'rounded-xs bg-amber-500/15 text-amber-700 dark:text-amber-300 px-1 py-0.5')}>
+          <span className={cn(BADGE_CLASS, 'rounded-xs bg-warning/15 text-warning px-1 py-0.5')}>
             {node.masterPrefix ?? 'M'}-오버라이드
           </span>
         )}
         {node.primaryFlow && node.kind !== 'master-inherited' && (
-          <span className={cn(BADGE_CLASS, 'rounded-xs bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 px-1 py-0.5 font-semibold')}>
+          <span className={cn(BADGE_CLASS, 'rounded-xs bg-info/20 text-info px-1 py-0.5 font-semibold')}>
             {node.primaryFlow === 'text' ? 'P·T' : 'P·I'}
           </span>
         )}
@@ -265,7 +265,7 @@ export const FrameTreeRow = ({
               e.stopPropagation();
               onOverrideMasterFrame(node);
             }}
-            className="flex size-5 items-center justify-center text-indigo-600 dark:text-indigo-400 opacity-70 transition-opacity hover:opacity-100 focus-visible:opacity-100"
+            className="flex size-5 items-center justify-center text-info opacity-70 transition-opacity hover:opacity-100 focus-visible:opacity-100"
           >
             <UnlockIcon className="size-3.5" />
           </button>
@@ -279,7 +279,7 @@ export const FrameTreeRow = ({
                 e.stopPropagation();
                 onDetachMasterFrame(node);
               }}
-              className="flex size-5 items-center justify-center text-amber-600 dark:text-amber-400 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+              className="flex size-5 items-center justify-center text-warning opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
             >
               <Unlink className="size-3" />
             </button>

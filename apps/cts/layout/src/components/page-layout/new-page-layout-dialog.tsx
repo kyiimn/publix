@@ -12,6 +12,8 @@ import type {
   PageListResponse,
 } from '@publix/cts-dto';
 import {
+  Alert,
+  AlertDescription,
   Dialog,
   DialogClose,
   DialogContent,
@@ -310,9 +312,9 @@ export function NewPageLayoutDialog({
           </DialogDescription>
         </DialogHeader>
         {error && (
-          <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            {error}
-          </div>
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         )}
         <form id="new-page-layout-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2 max-h-[70vh] overflow-y-auto pr-1">
           <input type="hidden" value={form.pubDate} />
@@ -346,7 +348,7 @@ export function NewPageLayoutDialog({
                 onChange={(e) => setForm((prev) => ({ ...prev, page: Number(e.target.value) }))}
               />
               {fieldErrors.page && (
-                <p className="text-sm text-destructive">{fieldErrors.page.join(', ')}</p>
+                <p className="text-xs text-destructive">{fieldErrors.page.join(', ')}</p>
               )}
             </div>
           </div>
@@ -369,7 +371,7 @@ export function NewPageLayoutDialog({
                 </SelectContent>
               </Select>
               {fieldErrors.sectionUid && (
-                <p className="text-sm text-destructive">{fieldErrors.sectionUid.join(', ')}</p>
+                <p className="text-xs text-destructive">{fieldErrors.sectionUid.join(', ')}</p>
               )}
             </div>
             <div className="grid gap-2">
@@ -382,7 +384,7 @@ export function NewPageLayoutDialog({
                 onChange={(e) => setForm((prev) => ({ ...prev, sectionPage: Number(e.target.value) }))}
               />
               {fieldErrors.sectionPage && (
-                <p className="text-sm text-destructive">{fieldErrors.sectionPage.join(', ')}</p>
+                <p className="text-xs text-destructive">{fieldErrors.sectionPage.join(', ')}</p>
               )}
             </div>
           </div>
@@ -404,7 +406,7 @@ export function NewPageLayoutDialog({
               </SelectContent>
             </Select>
             {fieldErrors.regionUid && (
-              <p className="text-sm text-destructive">{fieldErrors.regionUid.join(', ')}</p>
+              <p className="text-xs text-destructive">{fieldErrors.regionUid.join(', ')}</p>
             )}
           </div>
           <div className="grid gap-2">
@@ -426,7 +428,7 @@ export function NewPageLayoutDialog({
               </SelectContent>
             </Select>
             {fieldErrors.colorType && (
-              <p className="text-sm text-destructive">{fieldErrors.colorType.join(', ')}</p>
+              <p className="text-xs text-destructive">{fieldErrors.colorType.join(', ')}</p>
             )}
           </div>
           <div className="grid gap-2">
@@ -490,7 +492,7 @@ export function NewPageLayoutDialog({
               )}
             </div>
             {fieldErrors.pageName && (
-              <p className="text-sm text-destructive">{fieldErrors.pageName.join(', ')}</p>
+              <p className="text-xs text-destructive">{fieldErrors.pageName.join(', ')}</p>
             )}
           </div>
           <div className="grid gap-2">
@@ -511,7 +513,7 @@ export function NewPageLayoutDialog({
               </SelectContent>
             </Select>
             {fieldErrors.pageStructUid && (
-              <p className="text-sm text-destructive">{fieldErrors.pageStructUid.join(', ')}</p>
+              <p className="text-xs text-destructive">{fieldErrors.pageStructUid.join(', ')}</p>
             )}
           </div>
           <div className="grid gap-2">

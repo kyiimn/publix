@@ -247,9 +247,8 @@ export const useDocumentPicker = (params: UseDocumentPickerParams): DocumentPick
         onOpenChange={(nextOpen) => {
           if (!nextOpen) handleCancel();
         }}
-        disablePointerDismissal
       >
-      <DialogContent className="sm:max-w-lg" disablePointerDismissal>
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>문서 추가</DialogTitle>
           <DialogDescription>
@@ -323,7 +322,7 @@ export const useDocumentPicker = (params: UseDocumentPickerParams): DocumentPick
                 placeholder="문서명을 입력하세요"
               />
               {fieldErrors.title !== undefined && (
-                <p className="text-sm text-destructive">{fieldErrors.title}</p>
+                <p className="text-xs text-destructive">{fieldErrors.title}</p>
               )}
             </div>
             <div className="grid gap-2">
@@ -367,7 +366,7 @@ export const useDocumentPicker = (params: UseDocumentPickerParams): DocumentPick
                 </SelectContent>
               </Select>
               {fieldErrors.templateUid !== undefined && (
-                <p className="text-sm text-destructive">{fieldErrors.templateUid}</p>
+                <p className="text-xs text-destructive">{fieldErrors.templateUid}</p>
               )}
             </div>
           </div>

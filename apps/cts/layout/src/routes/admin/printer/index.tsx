@@ -6,6 +6,8 @@ import { columns, PrinterInfoDialog, type PrinterInfoFormData } from '@/componen
 import type { PrinterInfoResponse, PrinterInfoListResponse, MediaListResponse, PrinterDriverListResponse, CheckPrinterConnectionResponse } from '@publix/cts-dto';
 import { fetchApi, ApiError, buildQueryString } from '@publix/core';
 import {
+  Alert,
+  AlertDescription,
   DataTable,
   Input,
   useDebouncedSearch,
@@ -21,8 +23,8 @@ import {
   useSaveRouteSearch,
   toast,
   ContextMenuItem,
+  useCrudRowMenu,
 } from '@publix/ui';
-import { useCrudRowMenu } from '@/hooks/use-crud-row-menu';
 import { Plus, PlugZap } from 'lucide-react';
 
 type IsUseFilter = 'all' | 'active' | 'inactive';
@@ -189,9 +191,9 @@ function PrinterPage(): React.ReactElement {
     <div className="space-y-4 flex-1 flex flex-col overflow-hidden">
       <h1 className="text-2xl font-bold">교정프린터 관리</h1>
       {error && (
-        <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {error}
-        </div>
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
       {contextMenuWrapper((onRowContextMenu) => (
         <DataTable

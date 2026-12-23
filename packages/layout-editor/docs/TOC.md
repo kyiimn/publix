@@ -44,7 +44,7 @@
 **공통 규칙:**
 - UI 프리미티브(`Button`/`Dialog`/`Select`/`Checkbox`/`Input`/`Label`/`UnitInput`/`Tooltip` 등)는 전부 `@publix/ui`에서 import.
 - `SelectValue`는 `items` prop으로 라벨 표시(raw 값 표출 금지).
-- 밀도: 폼·다이얼로그 `h-6`·`text-xs`, 버튼 `size="sm"`/`size="xs"`, 아이콘 `size-3`/`size-3.5`, `DialogContent sm:max-w-[640px]`(관리 다이얼로그는 `[420px]`).
+- 밀도: 폼·다이얼로그 `h-6`·`text-xs`, 버튼 `size="sm"`/`size="xs"`, 아이콘 `size-3`/`size-3.5`, `DialogContent` 너비는 5단계 스케일(`sm:max-w-sm|md|lg|2xl|4xl`)만 사용.
 - 복합 목차 UI는 `packages/ui`에 두지 않고 `layout-editor`의 `dialog/`에 둔다.
 - 스타일 저장 경로는 전부 `canonicalizeTocStyle`(엔진)을 거쳐 기본값 omit + 레거시 필드 제거.
 

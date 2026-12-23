@@ -24,7 +24,7 @@ import {
   UnitInput,
   toast,
 } from '@publix/ui';
-import { resolveSubmitError } from '@/lib/resolve-submit-error';
+import { resolveSubmitError } from '@publix/dtp-ui';
 
 const COLOR_OPERATIONS = ['OVERRIDE', 'EXTEND', 'HIDE'] as const;
 
@@ -218,7 +218,7 @@ export function ColorOverrideDialog({
       }}
       disablePointerDismissal
     >
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl" disablePointerDismissal showCloseButton={false}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl" disablePointerDismissal showCloseButton={false}>
         <DialogHeader>
           <DialogTitle>출판물 색상 오버라이드</DialogTitle>
           <DialogDescription>

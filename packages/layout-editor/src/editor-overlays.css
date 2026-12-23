@@ -1,0 +1,29 @@
+/* 지면편집 페이지 가상화 — PageMountManager가 park된 면을 대체하는
+   예약 공간 플레이스홀더(layout-element 소유 data-parked-page 속성) */
+[data-layout-editor-root] [data-parked-page] {
+  background-color: var(--muted);
+  outline: 1px dashed var(--border);
+  outline-offset: -1px;
+}
+/* 프레임 트리 패널 — 접힌 서브트리 변경 플래시 (R7) */
+[data-frame-tree-flash] {
+  animation: frame-tree-flash 600ms ease-out;
+}
+@keyframes frame-tree-flash {
+  0% {
+    background-color: color-mix(in srgb, var(--primary) 25%, transparent);
+  }
+  50% {
+    background-color: transparent;
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+/* 프레임 트리 패널 — DnD 삽입선 (§9.3) */
+[data-frame-tree-drop='before'] {
+  border-top: 2px solid var(--primary);
+}
+[data-frame-tree-drop='after'] {
+  border-bottom: 2px solid var(--primary);
+}

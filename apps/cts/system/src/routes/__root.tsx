@@ -1,5 +1,5 @@
 import { createRootRoute, Link, Outlet } from '@tanstack/react-router';
-import { SidebarProvider, TooltipProvider, RouteSearchMemoryProvider } from '@publix/ui';
+import { SidebarProvider, TooltipProvider, RouteSearchMemoryProvider, Toaster } from '@publix/ui';
 import { AppShell } from '@/components/layout';
 
 function NotFoundComponent(): React.ReactElement {
@@ -19,6 +19,7 @@ export const Route = createRootRoute({
           <AppShell>
             <Outlet />
           </AppShell>
+          <Toaster />
         </RouteSearchMemoryProvider>
       </TooltipProvider>
     </SidebarProvider>

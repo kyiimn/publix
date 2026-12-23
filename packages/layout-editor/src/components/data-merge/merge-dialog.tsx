@@ -260,7 +260,7 @@ export const MergeDialog: React.FC<MergeDialogProps> = ({ open, onOpenChange, ca
 
             <PlacementRecordFields draft={placementDraft} onChange={setPlacementDraft} />
 
-            {empty && <p className="text-sm text-muted-foreground">병합할 레코드가 없습니다.</p>}
+            {empty && <p className="text-xs text-muted-foreground">병합할 레코드가 없습니다.</p>}
           </TabsContent>
 
           <TabsContent value="options" className="space-y-4 pt-2">
@@ -286,7 +286,7 @@ export const MergeDialog: React.FC<MergeDialogProps> = ({ open, onOpenChange, ca
         </Tabs>
 
         {submitError !== null && (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-xs text-destructive">
             {submitError}
           </p>
         )}

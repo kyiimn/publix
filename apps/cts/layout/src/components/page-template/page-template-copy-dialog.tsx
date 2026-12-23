@@ -2,6 +2,8 @@ import * as React from 'react';
 import { Copy } from 'lucide-react';
 import type { PageTemplateResponse } from '@publix/cts-dto';
 import {
+  Alert,
+  AlertDescription,
   Dialog,
   DialogClose,
   DialogContent,
@@ -89,9 +91,9 @@ export function PageTemplateCopyDialog({
           </DialogDescription>
         </DialogHeader>
         {error && (
-          <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            {error}
-          </div>
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         )}
         <div className="flex flex-col gap-4 py-2">
           <div className="grid gap-2">

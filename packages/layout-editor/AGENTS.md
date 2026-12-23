@@ -51,7 +51,7 @@ src/
 - **`resolvePlaceGunItem`** — `placeGun.place` op의 콘텐츠 fetch(desk 도메인)를 주입. 미주입 시 place op는 에러로 강등된다.
 - **`layoutSessionResolveWsUrl`** — layout 세션 WS URL 리졸버(배포 origin 주입). 미주입 시 위치 기반 기본값.
 - **데이터 병합(`features.dataMerge`)** — `onMergeOutput`(병합 문서의 저장·현재 문서 교체·내보내기 결정), `onReportOverset`(호스트 폰트·색상 리소스로 엔진 `detectOversetText`를 실행해 리포트 반환), 선택으로 `onSelectDataSource`(로컬 CSV 대신 서버 데이터 소스)를 주입한다. 리본 진입이므로 패널 등록은 불필요하다. 상세는 `docs/HOST_INTEGRATION.md` §12.
-- **`@source` 지시문** — 앱 `index.css`에 `@source "../../../packages/layout-editor/src";` 필수(누락 시 패키지 스타일 무실현).
+- **`@source` 지시문** — 앱 `index.css`에 `@source "../../../packages/layout-editor/src";` 필수(누락 시 패키지 스타일 무실현). `@import "../../../packages/layout-editor/src/editor-overlays.css";`도 `theme.css` import 직후에 포함한다(누락 시 parked 페이지 플레이스홀더·프레임 트리 플래시·DnD 삽입선 스타일 무실현).
 
 ## PANEL REGISTRY CONTRACT (D-1)
 
@@ -107,3 +107,4 @@ No build step — consumed as TypeScript source via `main: ./src/index.ts`.
 | 프레임 속성 편집 (FrameStyleCategoryEditor·6원자 섹션·frame-props 패널·도형/직선) | `docs/FRAME_PROPERTIES.md` |
 | 이미지 스타일 편집 (ImageStyleRibbonGroup·ImageStyleDialog·objectFit·반전 flipX/flipY·개별 회전 rotation) | `docs/IMAGE_STYLE_EDITING.md` |
 | 편집기 UI 설계 (스레딩·묶음·프레임트리·페이지관리·에이전트세션) | `docs/THREAD_EDITING.md` · `docs/LOCKUP.md` · `docs/FRAME_TREE_PANEL.md` · `docs/PAGE_MANAGEMENT.md` · `docs/AGENT_SESSION.md` |
+| 공용 UI 설계·UX·프로그래밍 표준 (토큰·컴포넌트·편집기 예외) | `../../DESIGNS.md` (repo root) |

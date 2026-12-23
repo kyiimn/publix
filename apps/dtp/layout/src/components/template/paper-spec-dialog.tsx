@@ -196,8 +196,8 @@ export const PaperSpecDialog = ({
   );
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-4xl">
+    <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
+      <DialogContent className="sm:max-w-4xl" showCloseButton={false}>
         <DialogHeader>
           <DialogTitle>문서 규격 설정</DialogTitle>
           <DialogDescription>

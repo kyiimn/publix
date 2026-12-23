@@ -26,14 +26,13 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  ContextMenu,
-  ContextMenuContent,
+  Alert,
+  AlertDescription,
   ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
   useSaveRouteSearch,
+  useCrudRowMenu,
 } from '@publix/ui';
-import { Plus } from 'lucide-react';
+import { Plus, Settings2 } from 'lucide-react';
 
 type IsUseFilter = 'all' | 'active' | 'inactive';
 
@@ -70,7 +69,6 @@ function MediaPage(): React.ReactElement {
   const [editMedia, setEditMedia] = React.useState<MediaResponse | undefined>(undefined);
   const [aiDialogOpen, setAiDialogOpen] = React.useState(false);
   const [aiMedia, setAiMedia] = React.useState<MediaResponse | undefined>(undefined);
-  const [contextMenuRow, setContextMenuRow] = React.useState<MediaResponse | null>(null);
 
   // Fetch companies for selector
   React.useEffect(() => {
@@ -180,48 +178,53 @@ function MediaPage(): React.ReactElement {
     setAiDialogOpen(true);
   }, []);
 
-  const handleContextDelete = React.useCallback(async (row: MediaResponse): Promise<void> => {
-    if (!companyUid) return;
-    try {
+  const noCompanySelected = !companyUid;
+
+  const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<MediaResponse>({
+    subject: '매체',
+    triggerClassName: 'flex flex-col gap-4 flex-1 min-w-0 overflow-hidden',
+    onEdit: handleContextEdit,
+    onDelete: async (row) => {
+      if (!companyUid) return;
       await fetchApi(`/system/company/${companyUid}/media/${row.uid}`, { method: 'DELETE' });
       await refreshData();
-    } catch (err) {
-      setError(getErrorMessage(err, '매체 삭제에 실패했습니다.'));
-    }
-  }, [companyUid, refreshData]);
-
-  const handleRowContextMenu = React.useCallback((row: MediaResponse): void => {
-    setContextMenuRow(row);
-  }, []);
-
-  const noCompanySelected = !companyUid;
+    },
+    extraItems: (row) => (
+      <ContextMenuItem onClick={() => handleContextAiSettings(row)}>
+        <Settings2 className="mr-2 h-4 w-4" />
+        AI 설정
+      </ContextMenuItem>
+    ),
+  });
 
   return (
     <div className="space-y-4 flex-1 flex flex-col overflow-hidden">
       <h1 className="text-2xl font-bold">매체 관리</h1>
       {noCompanySelected && companiesLoaded && (
-        <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          업체를 선택하세요.
-        </div>
+        <Alert variant="destructive">
+          <AlertDescription>업체를 선택하세요.</AlertDescription>
+        </Alert>
       )}
       {error && !noCompanySelected && (
-        <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {error}
-        </div>
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
-      {noCompanySelected ? (
+      {contextMenuWrapper((onRowContextMenu) => (
         <DataTable
           columns={columns}
-          data={[]}
+          data={noCompanySelected ? [] : data.items}
           serverSide
-          total={0}
-          pageCount={0}
+          total={noCompanySelected ? 0 : data.total}
+          pageCount={noCompanySelected ? 0 : pageCount}
           sorting={sorting}
           onSortingChange={setSorting}
           pageIndex={page - 1}
           onPageIndexChange={handlePageIndexChange}
           pageSize={limit}
           onPageSizeChange={handlePageSizeChange}
+          onRowDoubleClick={noCompanySelected ? () => { } : (media) => { setEditMedia(media); setDialogOpen(true); }}
+          onRowContextMenu={onRowContextMenu}
           toolbar={() => (
             <div className="flex items-center gap-2">
               <Select value={companyUid} onValueChange={handleCompanyChange}>
@@ -245,7 +248,7 @@ function MediaPage(): React.ReactElement {
                   setInputValue(event.target.value);
                 }}
                 className="max-w-40"
-                disabled
+                disabled={noCompanySelected}
               />
               <Tabs value={isUse} onValueChange={(value) => handleIsUseChange(value as IsUseFilter)}>
                 <TabsList>
@@ -254,83 +257,15 @@ function MediaPage(): React.ReactElement {
                   <TabsTrigger value="inactive">비활성</TabsTrigger>
                 </TabsList>
               </Tabs>
-              <Button className="ml-auto" disabled>
+              <Button className="ml-auto" onClick={() => { setEditMedia(undefined); setDialogOpen(true); }} disabled={noCompanySelected}>
                 <Plus />
                 매체 추가
               </Button>
             </div>
           )}
         />
-      ) : (
-        <ContextMenu>
-          <ContextMenuTrigger className="flex flex-col flex-1 overflow-hidden">
-            <DataTable
-              columns={columns}
-              data={data.items}
-              serverSide
-              total={data.total}
-              pageCount={pageCount}
-              sorting={sorting}
-              onSortingChange={setSorting}
-              pageIndex={page - 1}
-              onPageIndexChange={handlePageIndexChange}
-              pageSize={limit}
-              onPageSizeChange={handlePageSizeChange}
-              onRowDoubleClick={(media) => { setEditMedia(media); setDialogOpen(true); }}
-              onRowContextMenu={handleRowContextMenu}
-              toolbar={() => (
-                <div className="flex items-center gap-2">
-                  <Select value={companyUid} onValueChange={handleCompanyChange}>
-                    <SelectTrigger className="w-40">
-                      <SelectValue placeholder="업체를 선택하세요">
-                        {companies.find((c) => c.uid === companyUid)?.name ?? '업체를 선택하세요'}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {companies.map((company) => (
-                        <SelectItem key={company.uid} value={company.uid}>
-                          {company.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Input
-                    placeholder="매체명으로 검색..."
-                    value={inputValue}
-                    onChange={(event) => {
-                      setInputValue(event.target.value);
-                    }}
-                    className="max-w-40"
-                  />
-                  <Tabs value={isUse} onValueChange={(value) => handleIsUseChange(value as IsUseFilter)}>
-                    <TabsList>
-                      <TabsTrigger value="all">전체</TabsTrigger>
-                      <TabsTrigger value="active">활성</TabsTrigger>
-                      <TabsTrigger value="inactive">비활성</TabsTrigger>
-                    </TabsList>
-                  </Tabs>
-                  <Button className="ml-auto" onClick={() => { setEditMedia(undefined); setDialogOpen(true); }}>
-                    <Plus />
-                    매체 추가
-                  </Button>
-                </div>
-              )}
-            />
-          </ContextMenuTrigger>
-          <ContextMenuContent>
-            <ContextMenuItem onClick={() => { if (contextMenuRow) handleContextEdit(contextMenuRow); }}>
-              편집
-            </ContextMenuItem>
-            <ContextMenuItem onClick={() => { if (contextMenuRow) handleContextAiSettings(contextMenuRow); }}>
-              AI 설정
-            </ContextMenuItem>
-            <ContextMenuSeparator />
-            <ContextMenuItem variant="destructive" onClick={() => { if (contextMenuRow) { void handleContextDelete(contextMenuRow); } }}>
-              삭제
-            </ContextMenuItem>
-          </ContextMenuContent>
-        </ContextMenu>
-      )}
+      ))}
+      {deleteConfirmDialog}
       <MediaDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
