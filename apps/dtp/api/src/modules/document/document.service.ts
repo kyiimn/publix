@@ -31,10 +31,11 @@ import {
 import type { AuthUserEntity } from "@/modules/auth/auth.types";
 import { readDocumentTemplateContent } from "@/modules/document-template";
 import { scanAssetPlacements } from "./content-scanner";
-import { calcLockExpiresAt, formatLiveLock, isLockValid } from "./lock";
+import { calcLockExpiresAt, formatLiveLock, isLockOwnedBySession, isLockValid } from "./lock";
 import {
   acquireSortedAssetLocks,
   buildMinimalDocumentData,
+  buildSessionWritableLockWhere,
   buildWritableLockWhere,
   syncAssetPlacements,
 } from "./placement-sync";
@@ -299,7 +300,10 @@ export class DocumentService {
     assertEditionEditable(edition);
 
     const now = new Date();
-    if (isLockValid(doc, now) && doc.lockUserUid !== user.uid) {
+    if (
+      isLockValid(doc, now) &&
+      !isLockOwnedBySession(doc, user.uid, dto.sessionId, now)
+    ) {
       throw new HttpError(409, "Document is locked by another user", ErrorCode.DOCUMENT_LOCKED);
     }
     if (dto.baseVersion !== doc.version) {
@@ -356,7 +360,7 @@ export class DocumentService {
             uid,
             companyUid,
             version: dto.baseVersion,
-            ...buildWritableLockWhere(user.uid, now),
+            ...buildSessionWritableLockWhere(user.uid, now, dto.sessionId),
           },
           data: {
             storageUid: stagedStorageUid,
@@ -367,12 +371,18 @@ export class DocumentService {
         if (updated.count === 0) {
           const current = await tx.document.findUnique({
             where: { uid },
-            select: { version: true, isLock: true, lockUserUid: true, lockExpiresAt: true },
+            select: {
+              version: true,
+              isLock: true,
+              lockUserUid: true,
+              lockSessionId: true,
+              lockExpiresAt: true,
+            },
           });
           if (
             current !== null &&
             isLockValid(current, new Date()) &&
-            current.lockUserUid !== user.uid
+            !isLockOwnedBySession(current, user.uid, dto.sessionId, new Date())
           ) {
             throw new HttpError(409, "Document is locked by another user", ErrorCode.DOCUMENT_LOCKED);
           }
@@ -399,11 +409,12 @@ export class DocumentService {
     companyUid: string,
     user: AuthUserEntity,
     uid: string,
+    sessionId: string,
   ): Promise<{ lockExpiresAt: string }> => {
     const doc = await this.loadDocumentOwned(companyUid, uid);
     await assertEditionAction(user, doc.editionUid, "EDIT");
     const now = new Date();
-    if (isLockValid(doc, now) && doc.lockUserUid !== user.uid) {
+    if (isLockValid(doc, now) && !isLockOwnedBySession(doc, user.uid, sessionId, now)) {
       throw new HttpError(409, "Document is locked by another user", ErrorCode.DOCUMENT_LOCKED);
     }
     const lockExpiresAt = calcLockExpiresAt(now);
@@ -411,9 +422,20 @@ export class DocumentService {
       where: {
         uid,
         companyUid,
-        ...buildWritableLockWhere(user.uid, now),
+        OR: [
+          { isLock: false },
+          { lockExpiresAt: null },
+          { lockExpiresAt: { lte: now } },
+          { lockUserUid: user.uid, lockSessionId: sessionId },
+        ],
       },
-      data: { isLock: true, lockUserUid: user.uid, lockExpiresAt, updatedUserUid: user.uid },
+      data: {
+        isLock: true,
+        lockUserUid: user.uid,
+        lockSessionId: sessionId,
+        lockExpiresAt,
+        updatedUserUid: user.uid,
+      },
     });
     if (locked.count === 0) {
       throw new HttpError(409, "Document is locked by another user", ErrorCode.DOCUMENT_LOCKED);
@@ -425,15 +447,23 @@ export class DocumentService {
     companyUid: string,
     user: AuthUserEntity,
     uid: string,
+    sessionId: string,
   ): Promise<{ lockExpiresAt: string }> => {
     const doc = await this.loadDocumentOwned(companyUid, uid);
     const now = new Date();
-    if (!isLockValid(doc, now) || doc.lockUserUid !== user.uid) {
+    if (!isLockOwnedBySession(doc, user.uid, sessionId, now)) {
       throw new HttpError(409, "Document lock is not held by the caller", ErrorCode.DOCUMENT_LOCKED);
     }
     const lockExpiresAt = calcLockExpiresAt(now);
     const extended = await prisma.document.updateMany({
-      where: { uid, companyUid, isLock: true, lockUserUid: user.uid, lockExpiresAt: { gt: now } },
+      where: {
+        uid,
+        companyUid,
+        isLock: true,
+        lockUserUid: user.uid,
+        lockSessionId: sessionId,
+        lockExpiresAt: { gt: now },
+      },
       data: { lockExpiresAt },
     });
     if (extended.count === 0) {
@@ -447,30 +477,32 @@ export class DocumentService {
     user: AuthUserEntity,
     uid: string,
     force: boolean,
+    sessionId?: string,
   ): Promise<{ wasLocked: boolean; lockUserUid: string | null }> => {
     const doc = await this.loadDocumentOwned(companyUid, uid);
     const wasLocked = doc.isLock;
     const previousLockUserUid = doc.lockUserUid;
+    const now = new Date();
     if (force) {
       await assertEditionAction(user, doc.editionUid, "FORCE_UNLOCK");
+    } else if (isLockValid(doc, now)) {
+      if (!isLockOwnedBySession(doc, user.uid, sessionId, now)) {
+        throw new HttpError(409, "Document is locked by another user", ErrorCode.DOCUMENT_LOCKED);
+      }
     } else if (doc.lockUserUid !== user.uid) {
       const edition = await loadEditionOwned(companyUid, doc.editionUid);
       const roles = await resolveEditionRoles(user, edition);
       if (roles.size === 0) {
         throw new HttpError(403, "Role denied", ErrorCode.ROLE_DENIED);
       }
-      const now = new Date();
-      if (isLockValid(doc, now)) {
-        throw new HttpError(409, "Document is locked by another user", ErrorCode.DOCUMENT_LOCKED);
-      }
     }
     const unlocked = await prisma.document.updateMany({
       where: {
         uid,
         companyUid,
-        ...(force ? {} : buildWritableLockWhere(user.uid, new Date())),
+        ...(force ? {} : buildWritableLockWhere(user.uid, now)),
       },
-      data: { isLock: false, lockUserUid: null, lockExpiresAt: null },
+      data: { isLock: false, lockUserUid: null, lockSessionId: null, lockExpiresAt: null },
     });
     if (unlocked.count === 0) {
       throw new HttpError(409, "Document is locked by another user", ErrorCode.DOCUMENT_LOCKED);

@@ -1,4 +1,5 @@
 // Shared
+export * from "./shared/editor-session.schema.js";
 export * from "./shared/pagination.schema.js";
 export * from "./shared/scope.schema.js";
 

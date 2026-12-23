@@ -164,9 +164,14 @@ export class UserService {
         });
         if (hashedPassword !== undefined || dto.isUse === false) {
           await tx.userToken.deleteMany({ where: { userUid: uid } });
+          const lockWhere = { companyUid, lockUserUid: uid, isLock: true };
           await tx.document.updateMany({
-            where: { companyUid, lockUserUid: uid, isLock: true },
-            data: { isLock: false, lockUserUid: null, lockExpiresAt: null },
+            where: lockWhere,
+            data: { isLock: false, lockUserUid: null, lockSessionId: null, lockExpiresAt: null },
+          });
+          await tx.documentTemplate.updateMany({
+            where: lockWhere,
+            data: { isLock: false, lockUserUid: null, lockSessionId: null, lockExpiresAt: null },
           });
         }
         return user;

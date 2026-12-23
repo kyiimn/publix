@@ -350,7 +350,9 @@ describe("book module", () => {
     });
 
     // 다른 사용자의 유효 잠금이 걸린 문서 → 전체 롤백 + conflicts 반환
-    const lockRes = await editorAgent.post(`/documents/${docB.uid}/lock`);
+    const lockRes = await editorAgent.post(`/documents/${docB.uid}/lock`).send({
+      sessionId: "book-editor-tab",
+    });
     expect(lockRes.status).toBe(200);
     const conflict = await adminAgent.post(`/books/${bookUid}/batch-update`).send({
       documents: [

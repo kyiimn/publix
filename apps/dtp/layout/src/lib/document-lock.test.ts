@@ -2,7 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@publix/core';
 import {
   DOCUMENT_LOCK_HEARTBEAT_MS,
+  buildDocumentTemplateLockPath,
+  createDocumentLockApi,
   createDocumentLockController,
+  createDocumentTemplateLockApi,
+  createDocumentTemplateLockController,
+  getEditorSessionId,
   type DocumentLockApi,
 } from './document-lock';
 
@@ -167,5 +172,57 @@ describe('createDocumentLockController', () => {
     expect(controller.getState().status).toBe('locked-by-other');
     await vi.advanceTimersByTimeAsync(DOCUMENT_LOCK_HEARTBEAT_MS * 2);
     expect(api.heartbeat).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('lock sessions and template locks', () => {
+  it('classifies 403 as forbidden and does not start heartbeat', async () => {
+    vi.useFakeTimers();
+    const api = makeApi();
+    (api.lock as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new ApiError(403, 'Role denied', {}, 'ROLE_DENIED'),
+    );
+    const controller = createDocumentLockController('doc-forbidden', api);
+    const state = await controller.acquire();
+    expect(state.status).toBe('forbidden');
+    await vi.advanceTimersByTimeAsync(DOCUMENT_LOCK_HEARTBEAT_MS);
+    expect(api.heartbeat).not.toHaveBeenCalled();
+  });
+
+  it('reports locked-by-other per tab for document templates', async () => {
+    vi.useFakeTimers();
+    const api = makeApi();
+    (api.lock as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new ApiError(409, 'Template locked', {}, 'DOCUMENT_TEMPLATE_LOCKED'),
+    );
+    const controller = createDocumentTemplateLockController('template-1', api);
+    const state = await controller.acquire();
+    expect(state.status).toBe('locked-by-other');
+    await vi.advanceTimersByTimeAsync(DOCUMENT_LOCK_HEARTBEAT_MS);
+    expect(api.heartbeat).not.toHaveBeenCalled();
+  });
+
+  it('sends the same editor session id on lock api unlock requests', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+      new Response(null, { status: 204 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      await createDocumentLockApi().unlock('doc-1');
+      await createDocumentTemplateLockApi().unlock('template-1');
+      const documentCall = fetchMock.mock.calls[0]!;
+      const templateCall = fetchMock.mock.calls[1]!;
+      expect(documentCall[0]).toBe('/documents/doc-1/lock');
+      expect(templateCall[0]).toBe(buildDocumentTemplateLockPath('template-1'));
+      expect(templateCall[0]).toBe('/document-templates/template-1/lock');
+      for (const call of [documentCall, templateCall]) {
+        expect(call[1]).toMatchObject({ method: 'DELETE' });
+        expect(JSON.parse(String(call[1]?.body))).toEqual({
+          sessionId: getEditorSessionId(),
+        });
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

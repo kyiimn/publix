@@ -284,16 +284,26 @@ export class AuthService {
   };
 
   private _releaseAllLocks = async (
-    db: Pick<Prisma.TransactionClient, "document">,
+    db: Pick<Prisma.TransactionClient, "document" | "documentTemplate">,
     userUid: string,
   ): Promise<{ entityType: string; entityUid: string }[]> => {
     const lockWhere = { isLock: true, lockUserUid: userUid };
-    const documents = await db.document.findMany({ where: lockWhere, select: { uid: true } });
+    const [documents, templates] = await Promise.all([
+      db.document.findMany({ where: lockWhere, select: { uid: true } }),
+      db.documentTemplate.findMany({ where: lockWhere, select: { uid: true } }),
+    ]);
     await db.document.updateMany({
       where: lockWhere,
-      data: { isLock: false, lockUserUid: null, lockExpiresAt: null },
+      data: { isLock: false, lockUserUid: null, lockSessionId: null, lockExpiresAt: null },
     });
-    return documents.map((doc) => ({ entityType: "Document", entityUid: doc.uid }));
+    await db.documentTemplate.updateMany({
+      where: lockWhere,
+      data: { isLock: false, lockUserUid: null, lockSessionId: null, lockExpiresAt: null },
+    });
+    return [
+      ...documents.map((doc) => ({ entityType: "Document", entityUid: doc.uid })),
+      ...templates.map((template) => ({ entityType: "DocumentTemplate", entityUid: template.uid })),
+    ];
   };
 
   private issueTokensWithinTx = async (

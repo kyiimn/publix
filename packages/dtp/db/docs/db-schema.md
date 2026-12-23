@@ -448,6 +448,7 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
 | is_lock | boolean | default false | |
 | lock_user_uid | varchar(36)? | FK → dtp_user, SetNull | |
 | lock_expires_at | timestamp? | nullable | TTL 15분 |
+| lock_session_id | text? | nullable | 탭(편집 세션) 식별자 — 같은 사용자의 다른 탭도 배타 |
 | assigned_user_uid | varchar(36)? | FK → dtp_user, SetNull | D7 — 북 구성 슬롯의 임무 배정(권한 아님, 인계/뱃지/카드 용도) |
 | created_user_uid / updated_user_uid | varchar(36)? | FK → dtp_user, SetNull | |
 | created_at / updated_at | timestamp | | |
@@ -536,11 +537,15 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
 | storage_uid | varchar(255) | | `dtp-doc-template` 저장 상대경로 (`doc-template/{companyUid}/{uid}.json`) |
 | sort | int | default 0 | |
 | is_use | boolean | default true | |
+| is_lock | boolean | default false | 편집 잠금 |
+| lock_user_uid | varchar(36)? | FK → dtp_user, SetNull | |
+| lock_expires_at | timestamp? | nullable | TTL 15분 |
+| lock_session_id | text? | nullable | 탭(편집 세션) 식별자 — 같은 사용자의 다른 탭도 배타 |
 | created_user_uid / updated_user_uid | varchar(36)? | FK → dtp_user, SetNull | |
 | created_at / updated_at | timestamp | | |
 
 - **Unique:** `[company_uid, name]`
-- **Index:** `[company_uid, title_uid]`
+- **Index:** `[company_uid, title_uid]`, `[is_lock, lock_expires_at]`
 - **사용처 (Usage):** `document-template.service.ts`, `template-content.ts`, `edition-initialize.ts`, `book-composition.service.ts`
 
 #### `dtp_book_composition_template` (BookCompositionTemplate)
@@ -690,6 +695,6 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
 
 - **권한 평가:** `dtp_role_assignment` 후보 행을 `evaluateEffectiveRoles`(순수 함수)로 평가해 `DtpRole` 집합을 산출한 뒤 `canPerformEditionAction`/`isEditionImmutable`/`isEditionEditable`로 상태를 판정한다. `PUBLISHED`/`ARCHIVED` 쓰기는 관리자 포함 전원 차단(`EDITION_IMMUTABLE`).
 - **포크(개정판·중쇄):** `dtp_edition` 새 행(`parentEditionUid`, `forkReason`) + 원본 `dtp_document` JSON 스토리지 복사 + 새 `dtp_book`/`dtp_book_document`(doc 매핑 치환) + `dtp_asset_placement`/`dtp_article_placement` 복제. `AssetVersion` 바이너리는 복사하지 않고 동일 버전을 공유 참조한다.
-- **문서 편집/잠금:** `dtp_document.lock_expires_at` TTL(15분) + heartbeat. 콘텐츠 저장 시 `dtp_asset_placement` 파생 인덱스를 같은 트랜잭션에서 동기화한다.
+- **문서 편집/잠금:** `dtp_document.lock_expires_at` TTL(15분) + heartbeat. `lock_session_id`로 탭(편집 세션) 단위 배타 잠금을 유지하며, 잠금을 보유한 탭만 편집·저장할 수 있다(나머지 탭은 읽기 전용). 문서 템플릿(`dtp_document_template`)도 동일한 잠금 컬럼으로 탭 단위 단일 편집을 보장한다. 콘텐츠 저장 시 `dtp_asset_placement` 파생 인덱스를 같은 트랜잭션에서 동기화한다.
 - **비동기 출력:** API는 `dtp_output_job(status=QUEUED)` 1행만 생성하고 202를 반환한다. 데몬은 `status`/`target_type`/`created_at` 인덱스로 원자 클레임하고, `status`/`heartbeat_at` 인덱스 기반 Reaper로 좀비 작업을 회수한다.
 - **리소스 단일 해석:** 편집기와 PDF 데몬 모두 `resolveEffectiveResources(companyUid, titleUid)`만 호출한다. 우선순위는 문서 로컬 스냅샷 > `dtp_title_font_policy`/`dtp_title_color_override` > `dtp_font`/`dtp_color` 기본값이다.

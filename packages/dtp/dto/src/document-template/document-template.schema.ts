@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { editorSessionIdSchema } from "../shared/editor-session.schema.js";
 import { paginationSchema } from "../shared/pagination.schema.js";
 
 const MAX_NAME_LENGTH = 200;
@@ -43,6 +44,7 @@ export const documentTemplateListQuerySchema = paginationSchema
 /** Schema for replacing document template content. */
 export const replaceDocumentTemplateContentSchema = z.object({
   data: documentTemplateDataSchema,
+  sessionId: editorSessionIdSchema.optional(),
 });
 
 export type CreateDocumentTemplateRequest = z.infer<

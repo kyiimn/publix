@@ -253,6 +253,72 @@ describe("DocumentTemplateService", () => {
     expect(await fileExists(oldStorageUid)).toBe(false);
   });
 
+  it("locks a template per editor tab session so other tabs stay read-only", async () => {
+    const companyUid = await createCompany("tpl-lock-session");
+    const admin = await createMember(companyUid, "OPERATOR", "Lock Admin");
+    const template = await service.create(companyUid, admin, {
+      name: `Locked ${randomUUID()}`,
+      data: { old: true },
+    });
+
+    const locked = await service.lock(companyUid, admin, template.uid, "tab-1");
+    expect(typeof locked.lockExpiresAt).toBe("string");
+
+    await expect(service.lock(companyUid, admin, template.uid, "tab-2")).rejects.toMatchObject({
+      status: 409,
+      code: ErrorCode.DOCUMENT_TEMPLATE_LOCKED,
+    });
+    await expect(
+      service.heartbeat(companyUid, admin, template.uid, "tab-2"),
+    ).rejects.toMatchObject({ status: 409, code: ErrorCode.DOCUMENT_TEMPLATE_LOCKED });
+    await expect(
+      service.replaceContent(companyUid, admin, template.uid, {
+        data: { other: true },
+        sessionId: "tab-2",
+      }),
+    ).rejects.toMatchObject({ status: 409, code: ErrorCode.DOCUMENT_TEMPLATE_LOCKED });
+    await expect(
+      service.replaceContent(companyUid, admin, template.uid, { data: { other: true } }),
+    ).rejects.toMatchObject({ status: 409, code: ErrorCode.DOCUMENT_TEMPLATE_LOCKED });
+
+    const heartbeat = await service.heartbeat(companyUid, admin, template.uid, "tab-1");
+    expect(typeof heartbeat.lockExpiresAt).toBe("string");
+    const updated = await service.replaceContent(companyUid, admin, template.uid, {
+      data: { new: true },
+      sessionId: "tab-1",
+    });
+    expect(updated.uid).toBe(template.uid);
+
+    await expect(
+      service.unlock(companyUid, admin, template.uid, "tab-2"),
+    ).rejects.toMatchObject({ status: 409, code: ErrorCode.DOCUMENT_TEMPLATE_LOCKED });
+    await expect(service.unlock(companyUid, admin, template.uid, "tab-1")).resolves.toEqual({
+      wasLocked: true,
+    });
+    const row = await prisma.documentTemplate.findUniqueOrThrow({ where: { uid: template.uid } });
+    expect(row.isLock).toBe(false);
+    expect(row.lockSessionId).toBeNull();
+    storagePaths.push(row.storageUid);
+  });
+
+  it("allows taking over an expired template lock from another tab", async () => {
+    const companyUid = await createCompany("tpl-lock-expired");
+    const admin = await createMember(companyUid, "OPERATOR", "Expired Admin");
+    const template = await service.create(companyUid, admin, {
+      name: `Expired ${randomUUID()}`,
+      data: {},
+    });
+    await service.lock(companyUid, admin, template.uid, "tab-1");
+    await prisma.documentTemplate.update({
+      where: { uid: template.uid },
+      data: { lockExpiresAt: new Date(Date.now() - 1_000) },
+    });
+    const takeover = await service.lock(companyUid, admin, template.uid, "tab-2");
+    expect(typeof takeover.lockExpiresAt).toBe("string");
+    const row = await prisma.documentTemplate.findUniqueOrThrow({ where: { uid: template.uid } });
+    expect(row.lockSessionId).toBe("tab-2");
+  });
+
   it("cleans up the staged file when the content swap fails", async () => {
     const companyUid = await createCompany("tpl-replace-fail");
     const admin = await createMember(companyUid, "OPERATOR", "Admin");
@@ -454,5 +520,28 @@ describe("DocumentTemplateService", () => {
     );
     expect(invalidRes.status).toBe(422);
     expect(invalidRes.body.code).toBe(ErrorCode.VALIDATION_ERROR);
+
+    const lockRes = await agent
+      .post(`/document-templates/${created.uid}/lock`)
+      .send({ sessionId: "route-tab-1" });
+    expect(lockRes.status).toBe(200);
+    const secondTabLock = await agent
+      .post(`/document-templates/${created.uid}/lock`)
+      .send({ sessionId: "route-tab-2" });
+    expect(secondTabLock.status).toBe(409);
+    expect(secondTabLock.body.code).toBe(ErrorCode.DOCUMENT_TEMPLATE_LOCKED);
+    const secondTabSave = await agent
+      .put(`/document-templates/${created.uid}/content`)
+      .send({ data: { changed: true }, sessionId: "route-tab-2" });
+    expect(secondTabSave.status).toBe(409);
+    expect(secondTabSave.body.code).toBe(ErrorCode.DOCUMENT_TEMPLATE_LOCKED);
+    const ownerSave = await agent
+      .put(`/document-templates/${created.uid}/content`)
+      .send({ data: { changed: true }, sessionId: "route-tab-1" });
+    expect(ownerSave.status).toBe(200);
+    const unlockRes = await agent
+      .delete(`/document-templates/${created.uid}/lock`)
+      .send({ sessionId: "route-tab-1" });
+    expect(unlockRes.status).toBe(204);
   });
 });

@@ -20,6 +20,11 @@ import {
   type UpdateDocumentTemplateRequest,
 } from "@publix/dtp-dto";
 import type { AuthUserEntity } from "@/modules/auth/auth.types";
+import {
+  calcLockExpiresAt,
+  isLockOwnedBySession,
+  isLockValid,
+} from "@/modules/document/lock";
 import { readDocumentTemplateContent } from "./template-content";
 
 const logger = createLogger("DocumentTemplateService");
@@ -281,6 +286,125 @@ export class DocumentTemplateService {
     logger.log("DocumentTemplate deleted", { uid });
   };
 
+  lock = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    uid: string,
+    sessionId: string,
+  ): Promise<{ lockExpiresAt: string }> => {
+    const existing = await this.loadOwned(companyUid, uid);
+    await this.assertWriteAccess(user, existing.titleUid);
+    const now = new Date();
+    if (isLockValid(existing, now) && !isLockOwnedBySession(existing, user.uid, sessionId, now)) {
+      throw new HttpError(
+        409,
+        "Document template is locked by another user",
+        ErrorCode.DOCUMENT_TEMPLATE_LOCKED,
+      );
+    }
+    const lockExpiresAt = calcLockExpiresAt(now);
+    const locked = await prisma.documentTemplate.updateMany({
+      where: {
+        uid,
+        companyUid,
+        OR: [
+          { isLock: false },
+          { lockExpiresAt: null },
+          { lockExpiresAt: { lte: now } },
+          { lockUserUid: user.uid, lockSessionId: sessionId },
+        ],
+      },
+      data: {
+        isLock: true,
+        lockUserUid: user.uid,
+        lockSessionId: sessionId,
+        lockExpiresAt,
+        updatedUserUid: user.uid,
+      },
+    });
+    if (locked.count === 0) {
+      throw new HttpError(
+        409,
+        "Document template is locked by another user",
+        ErrorCode.DOCUMENT_TEMPLATE_LOCKED,
+      );
+    }
+    return { lockExpiresAt: lockExpiresAt.toISOString() };
+  };
+
+  heartbeat = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    uid: string,
+    sessionId: string,
+  ): Promise<{ lockExpiresAt: string }> => {
+    const existing = await this.loadOwned(companyUid, uid);
+    const now = new Date();
+    if (!isLockOwnedBySession(existing, user.uid, sessionId, now)) {
+      throw new HttpError(
+        409,
+        "Document template lock is not held by the caller",
+        ErrorCode.DOCUMENT_TEMPLATE_LOCKED,
+      );
+    }
+    const lockExpiresAt = calcLockExpiresAt(now);
+    const extended = await prisma.documentTemplate.updateMany({
+      where: {
+        uid,
+        companyUid,
+        isLock: true,
+        lockUserUid: user.uid,
+        lockSessionId: sessionId,
+        lockExpiresAt: { gt: now },
+      },
+      data: { lockExpiresAt },
+    });
+    if (extended.count === 0) {
+      throw new HttpError(
+        409,
+        "Document template lock is not held by the caller",
+        ErrorCode.DOCUMENT_TEMPLATE_LOCKED,
+      );
+    }
+    return { lockExpiresAt: lockExpiresAt.toISOString() };
+  };
+
+  unlock = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    uid: string,
+    sessionId: string,
+  ): Promise<{ wasLocked: boolean }> => {
+    const existing = await this.loadOwned(companyUid, uid);
+    const now = new Date();
+    const valid = isLockValid(existing, now);
+    if (valid && !isLockOwnedBySession(existing, user.uid, sessionId, now)) {
+      throw new HttpError(
+        409,
+        "Document template is locked by another user",
+        ErrorCode.DOCUMENT_TEMPLATE_LOCKED,
+      );
+    }
+    const unlocked = await prisma.documentTemplate.updateMany({
+      where: {
+        uid,
+        companyUid,
+        ...(valid
+          ? { isLock: true, lockUserUid: user.uid, lockSessionId: sessionId }
+          : {}),
+      },
+      data: { isLock: false, lockUserUid: null, lockSessionId: null, lockExpiresAt: null },
+    });
+    if (unlocked.count === 0) {
+      throw new HttpError(
+        409,
+        "Document template is locked by another user",
+        ErrorCode.DOCUMENT_TEMPLATE_LOCKED,
+      );
+    }
+    return { wasLocked: existing.isLock };
+  };
+
   replaceContent = async (
     companyUid: string,
     user: AuthUserEntity,
@@ -289,6 +413,17 @@ export class DocumentTemplateService {
   ): Promise<DocumentTemplateResponse> => {
     const existing = await this.loadOwned(companyUid, uid);
     await this.assertWriteAccess(user, existing.titleUid);
+    const now = new Date();
+    if (
+      isLockValid(existing, now) &&
+      !isLockOwnedBySession(existing, user.uid, dto.sessionId, now)
+    ) {
+      throw new HttpError(
+        409,
+        "Document template is locked by another user",
+        ErrorCode.DOCUMENT_TEMPLATE_LOCKED,
+      );
+    }
 
     const content = toBuffer(dto.data);
     const stagedStorageUid = await storage.save(

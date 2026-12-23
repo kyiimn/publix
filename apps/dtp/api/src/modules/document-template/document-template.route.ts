@@ -15,5 +15,8 @@ router.get("/:uid/content", controller.getContent);
 router.patch("/:uid", controller.update);
 router.delete("/:uid", controller.delete);
 router.put("/:uid/content", controller.replaceContent);
+router.post("/:uid/lock", controller.lock);
+router.post("/:uid/lock/heartbeat", controller.heartbeat);
+router.delete("/:uid/lock", controller.unlock);
 
 export default router;

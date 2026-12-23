@@ -132,10 +132,10 @@ Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-a
 | `PATCH /documents/:uid { title?, assignedUserUid? }` | `EDIT` + DRAFT. `assignedUserUid: null` 해제, 문자열은 회사 소속 검증(`assertUserOwnership`) | `200 DocumentResponse` | `409 EDITION_NOT_EDITABLE`, `403 SCOPE_MISMATCH`, `404`, `422` |
 | `DELETE /documents/:uid` | `EDIT` + DRAFT | `204` | `409 EDITION_NOT_EDITABLE` |
 | `GET /documents/:uid/content` | `VIEW` | `200 { data, version }` | `404` |
-| `PUT /documents/:uid/content { data, baseVersion }` | `EDIT` + DRAFT | `200 { version }` | `409 DOCUMENT_LOCKED`, `409 VERSION_CONFLICT`, `409 EDITION_IMMUTABLE`, `409 EDITION_NOT_EDITABLE` |
-| `POST /documents/:uid/lock` | `EDIT` | `200 { lockExpiresAt }` | `409 DOCUMENT_LOCKED` |
-| `POST /documents/:uid/lock/heartbeat` | lock holder | `200 { lockExpiresAt }` | `409 DOCUMENT_LOCKED` |
-| `DELETE /documents/:uid/lock` (`?force=true&reason=`) | 본인 / `FORCE_UNLOCK` | `204` | `409`, `403` |
+| `PUT /documents/:uid/content { data, baseVersion, sessionId? }` | `EDIT` + DRAFT; 유효 잠금 시 `sessionId`가 잠금 세션과 일치해야 함 | `200 { version }` | `409 DOCUMENT_LOCKED`, `409 VERSION_CONFLICT`, `409 EDITION_IMMUTABLE`, `409 EDITION_NOT_EDITABLE` |
+| `POST /documents/:uid/lock { sessionId }` | `EDIT` — 같은 사용자의 다른 탭도 배타 | `200 { lockExpiresAt }` | `409 DOCUMENT_LOCKED` |
+| `POST /documents/:uid/lock/heartbeat { sessionId }` | lock holder (same user+session) | `200 { lockExpiresAt }` | `409 DOCUMENT_LOCKED` |
+| `DELETE /documents/:uid/lock { sessionId }` (`?force=true&reason=`) | 본인 세션 / `FORCE_UNLOCK` | `204` | `409`, `403` |
 | `POST /documents/:uid/export-pdf { outputPresetUid?, options? }` | `OUTPUT` + status action | `202 { jobUid, status: "QUEUED" }` | `409 EDITION_STATUS_CONFLICT`, `403`, `403 SCOPE_MISMATCH`, `422 PRESET_OPTION_UNSUPPORTED`, `422 PRESET_OPTION_CONFLICT` |
 
 ### Publication workspace
@@ -165,7 +165,10 @@ Read models for the publisher's 출판물 dialog. `isLock`/`lockUser*` describe 
 | `GET /document-templates/:uid/content` | 공용=회사 멤버, 타이틀 전용=타이틀 역할 1개 이상. `isUse` 무관 | `200 { data: Record<string, unknown> }` | `404 NOT_FOUND`, `403 ROLE_DENIED`, `500 INTERNAL_ERROR` |
 | `PATCH /document-templates/:uid` | `PLANNER` | `200 DocumentTemplateResponse` | `404`, `403`, `422` |
 | `DELETE /document-templates/:uid` | `PLANNER` | `204` | `404`, `403`, `409 TEMPLATE_IN_USE` |
-| `PUT /document-templates/:uid/content { data }` | `PLANNER` | `200 DocumentTemplateResponse` | `404`, `403` |
+| `PUT /document-templates/:uid/content { data, sessionId? }` | `PLANNER`; 유효 잠금 시 `sessionId`가 잠금 세션과 일치해야 함 | `200 DocumentTemplateResponse` | `404`, `403`, `409 DOCUMENT_TEMPLATE_LOCKED` |
+| `POST /document-templates/:uid/lock { sessionId }` | `PLANNER` — 같은 사용자의 다른 탭도 배타 | `200 { lockExpiresAt }` | `403`, `404`, `409 DOCUMENT_TEMPLATE_LOCKED` |
+| `POST /document-templates/:uid/lock/heartbeat { sessionId }` | lock holder (same user+session) | `200 { lockExpiresAt }` | `404`, `409 DOCUMENT_TEMPLATE_LOCKED` |
+| `DELETE /document-templates/:uid/lock { sessionId }` | lock holder (same user+session) / expired lock | `204` | `404`, `409 DOCUMENT_TEMPLATE_LOCKED` |
 
 ### Book compositions
 
@@ -276,7 +279,8 @@ Read models for the publisher's 출판물 dialog. `isLock`/`lockUser*` describe 
 | `EDITION_STATUS_CONFLICT` | 409 | Invalid status transition / output state |
 | `FORK_SOURCE_INVALID` | 409 | Fork source must be PUBLISHED or ARCHIVED |
 | `ENTITY_IN_USE` | 409 | Child resources still reference the target |
-| `DOCUMENT_LOCKED` | 409 | Another user holds a valid document lock |
+| `DOCUMENT_LOCKED` | 409 | Another user or another tab session holds a valid document lock |
+| `DOCUMENT_TEMPLATE_LOCKED` | 409 | Another user or another tab session holds a valid document template lock |
 | `VERSION_CONFLICT` | 409 | Stale `baseVersion` on content save |
 | `BOOK_BATCH_CONFLICT` | 409 | Batch save conflict (Phase D) |
 | `ASSET_IN_USE` | 409 | Asset still placed in a document |

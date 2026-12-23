@@ -105,6 +105,7 @@ model User {
   editionsCreated      Edition[]      @relation("edition_created_user")
   editionsUpdated      Edition[]      @relation("edition_updated_user")
   documentsLocked      Document[]     @relation("document_lock_user")
+  documentTemplatesLocked DocumentTemplate[] @relation("document_template_lock_user")
   documentsCreated     Document[]     @relation("document_created_user")
   documentsUpdated     Document[]     @relation("document_updated_user")
   outputJobsCreated    OutputJob[]    @relation("output_job_created_user")
@@ -620,6 +621,10 @@ model DocumentTemplate {
   storageUid     String   @map("storage_uid")
   sort           Int      @default(0)
   isUse          Boolean  @default(true) @map("is_use")
+  isLock         Boolean  @default(false) @map("is_lock")
+  lockUserUid    String?  @map("lock_user_uid")
+  lockExpiresAt  DateTime? @map("lock_expires_at")
+  lockSessionId  String?  @map("lock_session_id")
   createdUserUid String?  @map("created_user_uid")
   updatedUserUid String?  @map("updated_user_uid")
   createdAt      DateTime @default(now()) @map("created_at")
@@ -627,12 +632,14 @@ model DocumentTemplate {
 
   company              Company                       @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
   title                Title?                        @relation(fields: [titleUid], references: [uid], onDelete: SetNull)
+  lockUser             User?                         @relation("document_template_lock_user", fields: [lockUserUid], references: [uid], onDelete: SetNull)
   createdUser          User?                         @relation("document_template_created_user", fields: [createdUserUid], references: [uid], onDelete: SetNull)
   updatedUser          User?                         @relation("document_template_updated_user", fields: [updatedUserUid], references: [uid], onDelete: SetNull)
   bookCompositionItems BookCompositionTemplateItem[]
 
   @@unique([companyUid, name])
   @@index([companyUid, titleUid])
+  @@index([isLock, lockExpiresAt])
   @@map("dtp_document_template")
 }
 
@@ -711,6 +718,7 @@ model Document {
   isLock         Boolean   @default(false) @map("is_lock")
   lockUserUid    String?   @map("lock_user_uid")
   lockExpiresAt  DateTime? @map("lock_expires_at")
+  lockSessionId  String?   @map("lock_session_id")
   assignedUserUid String?  @map("assigned_user_uid") // D7 — 북 구성 슬롯의 임무 배정(권한 아님 — 인계/뱃지/카드 용도)
   createdUserUid String?   @map("created_user_uid")
   updatedUserUid String?   @map("updated_user_uid")

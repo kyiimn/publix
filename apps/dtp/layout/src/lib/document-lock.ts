@@ -1,8 +1,15 @@
-import { ApiError, fetchApi } from '@publix/core';
+import { ApiError, fetchApi, getApiOrigin } from '@publix/core';
 
 /** 문서 편집 잠금 heartbeat 주기 (5분 — 서버 TTL 15분의 1/3). */
 export const DOCUMENT_LOCK_HEARTBEAT_MS = 5 * 60 * 1000;
 const MAX_CONSECUTIVE_HEARTBEAT_FAILURES = 3;
+
+const EDITOR_SESSION_ID =
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${String(Date.now())}-${Math.random().toString(36).slice(2)}`;
+
+export const getEditorSessionId = (): string => EDITOR_SESSION_ID;
 
 export type DocumentLockApi = {
   lock: (documentUid: string) => Promise<{ lockExpiresAt: string }>;
@@ -11,7 +18,7 @@ export type DocumentLockApi = {
 };
 
 export type DocumentLockState = {
-  status: 'idle' | 'locked' | 'locked-by-other' | 'immutable' | 'error';
+  status: 'idle' | 'locked' | 'locked-by-other' | 'immutable' | 'forbidden' | 'error';
   lockExpiresAt: string | null;
 };
 
@@ -21,17 +28,21 @@ export type DocumentLockController = {
   getState: () => DocumentLockState;
 };
 
-/** 문서 편집 잠금 API URL 경로. */
 export const buildDocumentLockPath = (documentUid: string): string =>
   `/documents/${encodeURIComponent(documentUid)}/lock`;
 
+export const buildDocumentTemplateLockPath = (templateUid: string): string =>
+  `/document-templates/${encodeURIComponent(templateUid)}/lock`;
+
+const sessionBody = (): string => JSON.stringify({ sessionId: getEditorSessionId() });
+
 const lockQueues = new Map<string, Promise<void>>();
 
-const enqueueLockOp = <T>(documentUid: string, task: () => Promise<T>): Promise<T> => {
-  const prev = lockQueues.get(documentUid) ?? Promise.resolve();
+const enqueueLockOp = <T>(lockPath: string, task: () => Promise<T>): Promise<T> => {
+  const prev = lockQueues.get(lockPath) ?? Promise.resolve();
   const next = prev.catch(() => undefined).then(task);
   lockQueues.set(
-    documentUid,
+    lockPath,
     next.then(
       () => undefined,
       () => undefined,
@@ -40,42 +51,64 @@ const enqueueLockOp = <T>(documentUid: string, task: () => Promise<T>): Promise<
   return next;
 };
 
-/** `fetchApi` 기반 기본 잠금 API. */
-export const createDocumentLockApi = (): DocumentLockApi => ({
-  lock: async (documentUid) => {
-    const res = await fetchApi<{ lockExpiresAt: string }>(buildDocumentLockPath(documentUid), {
+const createSessionLockApi = (lockPathFor: (uid: string) => string): DocumentLockApi => ({
+  lock: async (uid) => {
+    const res = await fetchApi<{ lockExpiresAt: string }>(lockPathFor(uid), {
       method: 'POST',
-      body: JSON.stringify({}),
+      body: sessionBody(),
     });
     if (res === undefined) throw new Error('Empty lock response');
     return res;
   },
-  heartbeat: async (documentUid) => {
-    const res = await fetchApi<{ lockExpiresAt: string }>(
-      `${buildDocumentLockPath(documentUid)}/heartbeat`,
-      { method: 'POST', body: JSON.stringify({}) },
-    );
+  heartbeat: async (uid) => {
+    const res = await fetchApi<{ lockExpiresAt: string }>(`${lockPathFor(uid)}/heartbeat`, {
+      method: 'POST',
+      body: sessionBody(),
+    });
     if (res === undefined) throw new Error('Empty heartbeat response');
     return res;
   },
-  unlock: async (documentUid) => {
-    await fetchApi<void>(buildDocumentLockPath(documentUid), { method: 'DELETE' });
+  unlock: async (uid) => {
+    await fetchApi<void>(lockPathFor(uid), { method: 'DELETE', body: sessionBody() });
   },
 });
 
-const isLockedByOtherError = (error: unknown): boolean =>
-  error instanceof ApiError &&
-  error.status === 409 &&
-  error.code === 'DOCUMENT_LOCKED';
+/** `fetchApi` 기반 기본 잠금 API. */
+export const createDocumentLockApi = (): DocumentLockApi =>
+  createSessionLockApi(buildDocumentLockPath);
 
-const isImmutableError = (error: unknown): boolean =>
-  error instanceof ApiError &&
-  error.status === 409 &&
-  error.code === 'EDITION_IMMUTABLE';
+export const createDocumentTemplateLockApi = (): DocumentLockApi =>
+  createSessionLockApi(buildDocumentTemplateLockPath);
 
-const classifyLockError = (error: unknown): DocumentLockState['status'] => {
-  if (isLockedByOtherError(error)) return 'locked-by-other';
-  if (isImmutableError(error)) return 'immutable';
+export const releaseEditorLockOnUnload = (lockPath: string): void => {
+  const origin = getApiOrigin();
+  void fetch(`${origin}${lockPath}`, {
+    method: 'DELETE',
+    credentials: 'include',
+    keepalive: true,
+    headers: { 'Content-Type': 'application/json' },
+    body: sessionBody(),
+  }).catch(() => undefined);
+};
+
+type LockControllerConfig = {
+  lockedCode: string;
+  immutableCode?: string;
+};
+
+const isLockedByOtherError = (error: unknown, code: string): boolean =>
+  error instanceof ApiError && error.status === 409 && error.code === code;
+
+const isImmutableError = (error: unknown, code: string | undefined): boolean =>
+  code !== undefined && error instanceof ApiError && error.status === 409 && error.code === code;
+
+const isForbiddenError = (error: unknown): boolean =>
+  error instanceof ApiError && error.status === 403;
+
+const classifyLockError = (error: unknown, config: LockControllerConfig): DocumentLockState['status'] => {
+  if (isLockedByOtherError(error, config.lockedCode)) return 'locked-by-other';
+  if (isImmutableError(error, config.immutableCode)) return 'immutable';
+  if (isForbiddenError(error)) return 'forbidden';
   return 'error';
 };
 
@@ -84,26 +117,14 @@ export type DocumentLockControllerOptions = {
   onStateChange?: (state: DocumentLockState) => void;
 };
 
-/**
- * 문서 편집 잠금 컨트롤러를 생성한다.
- *
- * - `acquire()`: 잠금 획득 후 `heartbeatIntervalMs`(기본 5분)마다 heartbeat를 전송한다.
- * - `release()`: heartbeat 타이머를 중지하고 잠금을 해제한다. StrictMode 등으로
- *   `acquire()` 응답 대기 중 `release()`가 호출되어도 인터벌이 누수되지 않는다.
- * - 다른 사용자의 잠금(409 `DOCUMENT_LOCKED`)은 `locked-by-other`,
- *   불변 발행단위(409 `EDITION_IMMUTABLE`)는 `immutable` 상태로 노출한다.
- *
- * @param documentUid - 대상 문서 UID
- * @param api - 잠금 API (주입 가능)
- * @param options - heartbeat 주기·상태 변경 콜백
- * @returns 잠금 컨트롤러
- */
-export const createDocumentLockController = (
-  documentUid: string,
+const createLockController = (
+  resourceUid: string,
   api: DocumentLockApi,
-  options: DocumentLockControllerOptions = {},
+  options: DocumentLockControllerOptions,
+  config: LockControllerConfig,
 ): DocumentLockController => {
   const heartbeatIntervalMs = options.heartbeatIntervalMs ?? DOCUMENT_LOCK_HEARTBEAT_MS;
+  const lockKey = `${config.lockedCode}:${resourceUid}`;
   let state: DocumentLockState = { status: 'idle', lockExpiresAt: null };
   let timer: ReturnType<typeof setInterval> | null = null;
   let generation = 0;
@@ -124,15 +145,16 @@ export const createDocumentLockController = (
   const runHeartbeat = async (activeGen: number): Promise<void> => {
     if (activeGen !== generation || state.status !== 'locked') return;
     try {
-      const res = await api.heartbeat(documentUid);
+      const res = await api.heartbeat(resourceUid);
       if (activeGen !== generation || state.status !== 'locked') return;
       consecutiveFailures = 0;
       setState({ status: 'locked', lockExpiresAt: res.lockExpiresAt });
     } catch (error) {
       if (activeGen !== generation) return;
-      if (isLockedByOtherError(error) || isImmutableError(error)) {
+      const status = classifyLockError(error, config);
+      if (status === 'locked-by-other' || status === 'immutable' || status === 'forbidden') {
         stopTimer();
-        setState({ status: classifyLockError(error), lockExpiresAt: null });
+        setState({ status, lockExpiresAt: null });
         return;
       }
       consecutiveFailures += 1;
@@ -146,14 +168,13 @@ export const createDocumentLockController = (
   const acquire = (): Promise<DocumentLockState> => {
     const myGen = ++generation;
     consecutiveFailures = 0;
-    return enqueueLockOp(documentUid, async (): Promise<DocumentLockState> => {
+    return enqueueLockOp(lockKey, async (): Promise<DocumentLockState> => {
       if (myGen !== generation) return state;
       try {
-        const res = await api.lock(documentUid);
+        const res = await api.lock(resourceUid);
         if (myGen !== generation) {
-          // Released while lock request was in flight — unlock immediately without starting timer.
           try {
-            await api.unlock(documentUid);
+            await api.unlock(resourceUid);
           } catch {
             // best-effort release
           }
@@ -168,7 +189,7 @@ export const createDocumentLockController = (
       } catch (error) {
         if (myGen !== generation) return state;
         stopTimer();
-        setState({ status: classifyLockError(error), lockExpiresAt: null });
+        setState({ status: classifyLockError(error, config), lockExpiresAt: null });
         return state;
       }
     });
@@ -179,10 +200,10 @@ export const createDocumentLockController = (
     stopTimer();
     const wasLocked = state.status === 'locked';
     setState({ status: 'idle', lockExpiresAt: null });
-    return enqueueLockOp(documentUid, async (): Promise<void> => {
+    return enqueueLockOp(lockKey, async (): Promise<void> => {
       if (wasLocked) {
         try {
-          await api.unlock(documentUid);
+          await api.unlock(resourceUid);
         } catch {
           // best-effort release on unmount
         }
@@ -196,3 +217,36 @@ export const createDocumentLockController = (
     getState: () => state,
   };
 };
+
+/**
+ * 문서 편집 잠금 컨트롤러를 생성한다.
+ *
+ * - `acquire()`: 잠금 획득 후 `heartbeatIntervalMs`(기본 5분)마다 heartbeat를 전송한다.
+ * - `release()`: heartbeat 타이머를 중지하고 잠금을 해제한다. StrictMode 등으로
+ *   `acquire()` 응답 대기 중 `release()`가 호출되어도 인터벌이 누수되지 않는다.
+ * - 다른 사용자의 잠금(409 `DOCUMENT_LOCKED`)은 `locked-by-other`,
+ *   불변 발행단위(409 `EDITION_IMMUTABLE`)는 `immutable` 상태로 노출한다.
+ *
+ * @param documentUid - 대상 문서 UID
+ * @param api - 잠금 API (주입 가능)
+ * @param options - heartbeat 주기·상태 변경 콜백
+ * @returns 잠금 컨트롤러
+ */
+export const createDocumentLockController = (
+  documentUid: string,
+  api: DocumentLockApi,
+  options: DocumentLockControllerOptions = {},
+): DocumentLockController =>
+  createLockController(documentUid, api, options, {
+    lockedCode: 'DOCUMENT_LOCKED',
+    immutableCode: 'EDITION_IMMUTABLE',
+  });
+
+export const createDocumentTemplateLockController = (
+  templateUid: string,
+  api: DocumentLockApi,
+  options: DocumentLockControllerOptions = {},
+): DocumentLockController =>
+  createLockController(templateUid, api, options, {
+    lockedCode: 'DOCUMENT_TEMPLATE_LOCKED',
+  });

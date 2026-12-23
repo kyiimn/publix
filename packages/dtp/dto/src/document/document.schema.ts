@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { editorSessionIdSchema } from "../shared/editor-session.schema.js";
 import { booleanFilterSchema, paginationSchema } from "../shared/pagination.schema.js";
 
 /** Schema for creating a document. Initial content is cloned from a template or minimal A4 data. */
@@ -24,6 +25,7 @@ export const documentListQuerySchema = paginationSchema.extend({
 export const contentPutSchema = z.object({
   data: z.record(z.string(), z.unknown()),
   baseVersion: z.number().int().min(1),
+  sessionId: editorSessionIdSchema.optional(),
 });
 
 export type CreateDocumentRequest = z.infer<typeof createDocumentSchema>;

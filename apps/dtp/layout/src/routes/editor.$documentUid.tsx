@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
 import { BookmarkPlus, Save, X } from 'lucide-react';
-import { ApiError, fetchApi, getApiOrigin, getErrorMessage } from '@publix/core';
+import { ApiError, fetchApi, getErrorMessage } from '@publix/core';
 import {
   Button,
   SidebarProvider,
@@ -43,6 +43,8 @@ import {
   buildDocumentLockPath,
   createDocumentLockApi,
   createDocumentLockController,
+  getEditorSessionId,
+  releaseEditorLockOnUnload,
   type DocumentLockController,
   type DocumentLockState,
 } from '@/lib/document-lock';
@@ -146,12 +148,17 @@ const EditorPage = (): React.ReactElement => {
     if (lockState.status === 'locked-by-other') {
       toast.add({
         type: 'warning',
-        description: '다른 사용자가 편집 중인 문서입니다. 읽기 전용으로 표시됩니다.',
+        description: '다른 사용자 또는 다른 탭에서 편집 중인 문서입니다. 읽기 전용으로 표시됩니다.',
       });
     } else if (lockState.status === 'immutable') {
       toast.add({
         type: 'info',
         description: '발행 완료 또는 보관된 발행본의 문서입니다. 읽기 전용으로 표시됩니다.',
+      });
+    } else if (lockState.status === 'forbidden') {
+      toast.add({
+        type: 'info',
+        description: '편집 권한이 없어 읽기 전용으로 표시됩니다.',
       });
     } else if (lockState.status === 'error') {
       toast.add({
@@ -178,12 +185,7 @@ const EditorPage = (): React.ReactElement => {
 
     const releaseOnUnload = (): void => {
       if (controller.getState().status !== 'locked') return;
-      const origin = getApiOrigin();
-      void fetch(`${origin}${buildDocumentLockPath(documentUid)}`, {
-        method: 'DELETE',
-        credentials: 'include',
-        keepalive: true,
-      }).catch(() => undefined);
+      releaseEditorLockOnUnload(buildDocumentLockPath(documentUid));
     };
 
     window.addEventListener('pagehide', releaseOnUnload);
@@ -321,7 +323,7 @@ const EditorPage = (): React.ReactElement => {
         `/documents/${encodeURIComponent(documentUid)}/content`,
         {
           method: 'PUT',
-          body: JSON.stringify({ data, baseVersion }),
+          body: JSON.stringify({ data, baseVersion, sessionId: getEditorSessionId() }),
         },
       );
       if (response !== undefined) {
@@ -357,7 +359,10 @@ const EditorPage = (): React.ReactElement => {
     setTemplateOpen(true);
   };
 
-  const readOnly = lockState.status === 'locked-by-other' || lockState.status === 'immutable';
+  const readOnly =
+    lockState.status === 'locked-by-other' ||
+    lockState.status === 'immutable' ||
+    lockState.status === 'forbidden';
   const editorRole: LayoutEditorRole = readOnly ? 'viewer' : 'layout';
 
   const editorNavItems: NavGroup['items'] = [

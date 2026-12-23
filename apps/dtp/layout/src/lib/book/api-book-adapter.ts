@@ -20,6 +20,7 @@ import type {
   OutputJobResponse,
 } from '@publix/dtp-dto';
 import type { BookData, BookDocumentEntry, DocumentData } from 'layout-element/react';
+import { getEditorSessionId } from '../document-lock';
 import { printBook as printBookJob } from '../print-book';
 
 const logger = createLogger('ApiBookAdapter');
@@ -172,7 +173,7 @@ export const createApiBookAdapter = async (
       }
       const response = await fetchApi<{ version: number }>(`/documents/${encodedDocUid}/content`, {
         method: 'PUT',
-        body: JSON.stringify({ data, baseVersion }),
+        body: JSON.stringify({ data, baseVersion, sessionId: getEditorSessionId() }),
       });
       if (response !== undefined) recordVersion(documentId, response.version);
     },
@@ -421,7 +422,7 @@ export const createApiBookAdapter = async (
         `/documents/${encodeURIComponent(documentId)}/lock/heartbeat`,
         {
           method: 'POST',
-          body: JSON.stringify({}),
+          body: JSON.stringify({ sessionId: getEditorSessionId() }),
         },
       );
     },

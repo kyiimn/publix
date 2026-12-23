@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import {
   createDocumentTemplateSchema,
   documentTemplateListQuerySchema,
+  editorSessionSchema,
   replaceDocumentTemplateContentSchema,
   uidParamSchema,
   updateDocumentTemplateSchema,
@@ -118,6 +119,52 @@ export class DocumentTemplateController {
         ok: true,
         data: await this._service.replaceContent(user.companyUid, user, params.uid, dto),
       });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  lock = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const user = requireUser(req);
+      const params = parseOrNext(uidParamSchema.safeParse(req.params), next);
+      if (params === null) return;
+      const session = parseOrNext(editorSessionSchema.safeParse(req.body), next);
+      if (session === null) return;
+      res.status(200).json({
+        ok: true,
+        data: await this._service.lock(user.companyUid, user, params.uid, session.sessionId),
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  heartbeat = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const user = requireUser(req);
+      const params = parseOrNext(uidParamSchema.safeParse(req.params), next);
+      if (params === null) return;
+      const session = parseOrNext(editorSessionSchema.safeParse(req.body), next);
+      if (session === null) return;
+      res.status(200).json({
+        ok: true,
+        data: await this._service.heartbeat(user.companyUid, user, params.uid, session.sessionId),
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  unlock = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const user = requireUser(req);
+      const params = parseOrNext(uidParamSchema.safeParse(req.params), next);
+      if (params === null) return;
+      const session = parseOrNext(editorSessionSchema.safeParse(req.body), next);
+      if (session === null) return;
+      await this._service.unlock(user.companyUid, user, params.uid, session.sessionId);
+      res.status(204).send();
     } catch (error) {
       next(error);
     }

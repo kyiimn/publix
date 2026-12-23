@@ -32,6 +32,15 @@ import {
 import { formatTemplateScope, stripEditorMetadata } from '@/components/template';
 import { releaseAssetImageCache } from '@/lib/asset-image-loader';
 import { loadTemplateForEditor, type TemplateEditorSource } from '@/lib/book';
+import {
+  buildDocumentTemplateLockPath,
+  createDocumentTemplateLockApi,
+  createDocumentTemplateLockController,
+  getEditorSessionId,
+  releaseEditorLockOnUnload,
+  type DocumentLockController,
+  type DocumentLockState,
+} from '@/lib/document-lock';
 import { formatDate } from '@/lib/format-date';
 import {
   hasLayoutFonts,
@@ -53,6 +62,12 @@ const TemplateEditorPage = (): React.ReactElement => {
   const { user } = useAuth();
   const editorRef = React.useRef<LayoutEditorHandle | null>(null);
   const mountedRef = React.useRef(true);
+  const lockControllerRef = React.useRef<DocumentLockController | null>(null);
+  const [lockState, setLockState] = React.useState<DocumentLockState>({
+    status: 'idle',
+    lockExpiresAt: null,
+  });
+  const previousLockStatusRef = React.useRef<DocumentLockState['status']>('idle');
   const [source, setSource] = React.useState<TemplateEditorSource | null>(null);
   const [titleName, setTitleName] = React.useState('');
   const [loading, setLoading] = React.useState(true);
@@ -121,6 +136,63 @@ const TemplateEditorPage = (): React.ReactElement => {
   }, []);
 
   React.useEffect(() => {
+    const controller = createDocumentTemplateLockController(
+      templateUid,
+      createDocumentTemplateLockApi(),
+      {
+        onStateChange: (next) => {
+          if (mountedRef.current) setLockState(next);
+        },
+      },
+    );
+    lockControllerRef.current = controller;
+    void controller.acquire();
+
+    const releaseOnUnload = (): void => {
+      if (controller.getState().status !== 'locked') return;
+      releaseEditorLockOnUnload(buildDocumentTemplateLockPath(templateUid));
+    };
+
+    window.addEventListener('pagehide', releaseOnUnload);
+    window.addEventListener('beforeunload', releaseOnUnload);
+    return () => {
+      window.removeEventListener('pagehide', releaseOnUnload);
+      window.removeEventListener('beforeunload', releaseOnUnload);
+      lockControllerRef.current = null;
+      void controller.release();
+    };
+  }, [templateUid]);
+
+  React.useEffect(() => {
+    const previousStatus = previousLockStatusRef.current;
+    previousLockStatusRef.current = lockState.status;
+    if (previousStatus === lockState.status) return;
+    if (lockState.status === 'locked-by-other') {
+      toast.add({
+        type: 'warning',
+        description:
+          '다른 사용자 또는 다른 탭에서 편집 중인 템플릿입니다. 읽기 전용으로 표시됩니다.',
+      });
+    } else if (lockState.status === 'forbidden') {
+      toast.add({
+        type: 'info',
+        description: '편집 권한이 없어 읽기 전용으로 표시됩니다.',
+      });
+    } else if (lockState.status === 'error') {
+      toast.add({
+        type: 'error',
+        description: '편집 잠금 상태를 유지할 수 없습니다.',
+        actionProps: {
+          children: '잠금 다시 시도',
+          onClick: () => {
+            void lockControllerRef.current?.acquire();
+          },
+        },
+      });
+    }
+  }, [lockState.status]);
+
+  React.useEffect(() => {
     if (!dirty) return;
     const handleBeforeUnload = (event: BeforeUnloadEvent): void => {
       event.preventDefault();
@@ -131,8 +203,10 @@ const TemplateEditorPage = (): React.ReactElement => {
     };
   }, [dirty]);
 
+  const readOnly = lockState.status === 'locked-by-other' || lockState.status === 'forbidden';
+
   const handleSave = React.useCallback(async (): Promise<void> => {
-    if (saving) return;
+    if (saving || readOnly) return;
     if (!dirty) {
       // 계획(WU-C03)은 저장 버튼을 !dirty 비활성로 명세했으나 AppShell NavItem에 disabled prop이
       // 없어(부록 D.7.2 편차) 항상 클릭 가능하므로, 클릭에 반응했음을 피드백한다.
@@ -148,7 +222,7 @@ const TemplateEditorPage = (): React.ReactElement => {
         `/document-templates/${encodeURIComponent(templateUid)}/content`,
         {
           method: 'PUT',
-          body: JSON.stringify({ data: payload }),
+          body: JSON.stringify({ data: payload, sessionId: getEditorSessionId() }),
         },
       );
       if (!mountedRef.current) return;
@@ -164,7 +238,7 @@ const TemplateEditorPage = (): React.ReactElement => {
     } finally {
       if (mountedRef.current) setSaving(false);
     }
-  }, [saving, dirty, templateUid]);
+  }, [saving, dirty, templateUid, readOnly]);
 
   const leaveEditor = React.useCallback((): void => {
     void navigate({ to: '/templates' });
@@ -180,7 +254,9 @@ const TemplateEditorPage = (): React.ReactElement => {
   }, [saving, dirty, leaveEditor]);
 
   const navItems: NavGroup['items'] = [
-    { label: '저장', icon: Save, onClick: (): void => { void handleSave(); } },
+    ...(readOnly
+      ? []
+      : [{ label: '저장', icon: Save, onClick: (): void => { void handleSave(); } }]),
     { label: '닫기', icon: X, onClick: handleClose },
   ];
   const groups: readonly NavGroup[] = [{ items: navItems }];
@@ -214,9 +290,13 @@ const TemplateEditorPage = (): React.ReactElement => {
                       {source !== null ? formatDate(source.template.updatedAt) : ''}
                     </span>
                   </div>
-                  <span className="text-xs text-muted-foreground">
-                    동시 편집 시 마지막 저장이 우선합니다.
-                  </span>
+                  {readOnly ? (
+                    <span className="text-xs font-medium text-muted-foreground">읽기 전용</span>
+                  ) : (
+                    <span className="text-xs text-muted-foreground">
+                      한 탭에서만 편집할 수 있습니다.
+                    </span>
+                  )}
                   {dirty && (
                     <span data-template-dirty className="text-xs text-muted-foreground">
                       저장되지 않은 변경
@@ -235,7 +315,7 @@ const TemplateEditorPage = (): React.ReactElement => {
                       ref={editorRef}
                       initialPageData={source.data as unknown as DocumentData}
                       features={{ ...DTP_PROFILE, book: false }}
-                      role="layout"
+                      role={readOnly ? 'viewer' : 'layout'}
                       layoutSessionLayoutUid={templateUid}
                       panels={buildTemplateEditorPanels()}
                       defaultSidebarTab={buildTemplateEditorDefaultTab()}

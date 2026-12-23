@@ -334,11 +334,11 @@ describe("document module", () => {
     const editionUid = await createEdition();
     const doc = await createSeededDoc(editionUid, "Lock Flow Doc");
 
-    const locked = await adminAgent.post(`/documents/${doc.uid}/lock`).send({});
+    const locked = await adminAgent.post(`/documents/${doc.uid}/lock`).send({ sessionId: "tab-a" });
     expect(locked.status).toBe(200);
     expect(typeof locked.body.data.lockExpiresAt).toBe("string");
 
-    const heartbeat = await adminAgent.post(`/documents/${doc.uid}/lock/heartbeat`).send({});
+    const heartbeat = await adminAgent.post(`/documents/${doc.uid}/lock/heartbeat`).send({ sessionId: "tab-a" });
     expect(heartbeat.status).toBe(200);
     expect(new Date(heartbeat.body.data.lockExpiresAt).getTime()).toBeGreaterThanOrEqual(
       new Date(locked.body.data.lockExpiresAt).getTime(),
@@ -348,7 +348,7 @@ describe("document module", () => {
       where: { uid: doc.uid },
       data: { lockExpiresAt: new Date(Date.now() - 1_000) },
     });
-    const takeover = await editor2Agent.post(`/documents/${doc.uid}/lock`).send({});
+    const takeover = await editor2Agent.post(`/documents/${doc.uid}/lock`).send({ sessionId: "tab-b" });
     expect(takeover.status).toBe(200);
     const afterTakeover = await prisma.document.findUnique({ where: { uid: doc.uid } });
     expect(afterTakeover?.lockUserUid).toBe(editor2Uid);
@@ -373,13 +373,67 @@ describe("document module", () => {
     const editionUid = await createEdition();
     const doc = await createSeededDoc(editionUid, "Concurrent Lock Doc");
     const [first, second] = await Promise.all([
-      adminAgent.post(`/documents/${doc.uid}/lock`).send({}),
-      editor2Agent.post(`/documents/${doc.uid}/lock`).send({}),
+      adminAgent.post(`/documents/${doc.uid}/lock`).send({ sessionId: "tab-1" }),
+      editor2Agent.post(`/documents/${doc.uid}/lock`).send({ sessionId: "tab-2" }),
     ]);
 
     expect([first.status, second.status].sort()).toEqual([200, 409]);
     const persisted = await prisma.document.findUniqueOrThrow({ where: { uid: doc.uid } });
     expect(persisted.lockUserUid).toBe(first.status === 200 ? adminUid : editor2Uid);
+  });
+
+  it("keeps a second tab of the same user read-only and rejects its saves, heartbeat and unlock", async () => {
+    const editionUid = await createEdition();
+    const doc = await createSeededDoc(editionUid, "Same User Tab Lock Doc");
+
+    const locked = await adminAgent
+      .post(`/documents/${doc.uid}/lock`)
+      .send({ sessionId: "tab-1" });
+    expect(locked.status).toBe(200);
+
+    const sameUserOtherTab = await adminAgent
+      .post(`/documents/${doc.uid}/lock`)
+      .send({ sessionId: "tab-2" });
+    expect(sameUserOtherTab.status).toBe(409);
+    expect(sameUserOtherTab.body.code).toBe(ErrorCode.DOCUMENT_LOCKED);
+
+    const heartbeatOtherTab = await adminAgent
+      .post(`/documents/${doc.uid}/lock/heartbeat`)
+      .send({ sessionId: "tab-2" });
+    expect(heartbeatOtherTab.status).toBe(409);
+    expect(heartbeatOtherTab.body.code).toBe(ErrorCode.DOCUMENT_LOCKED);
+
+    const saveOtherTab = await adminAgent
+      .put(`/documents/${doc.uid}/content`)
+      .send({ data: { v: "other-tab" }, baseVersion: 1, sessionId: "tab-2" });
+    expect(saveOtherTab.status).toBe(409);
+    expect(saveOtherTab.body.code).toBe(ErrorCode.DOCUMENT_LOCKED);
+
+    const saveMissingSession = await adminAgent
+      .put(`/documents/${doc.uid}/content`)
+      .send({ data: { v: "missing-session" }, baseVersion: 1 });
+    expect(saveMissingSession.status).toBe(409);
+    expect(saveMissingSession.body.code).toBe(ErrorCode.DOCUMENT_LOCKED);
+
+    const saveOwnerTab = await adminAgent
+      .put(`/documents/${doc.uid}/content`)
+      .send({ data: { v: "owner-tab" }, baseVersion: 1, sessionId: "tab-1" });
+    expect(saveOwnerTab.status).toBe(200);
+    expect(saveOwnerTab.body.data.version).toBe(2);
+
+    const unlockOtherTab = await adminAgent
+      .delete(`/documents/${doc.uid}/lock`)
+      .send({ sessionId: "tab-2" });
+    expect(unlockOtherTab.status).toBe(409);
+    expect(unlockOtherTab.body.code).toBe(ErrorCode.DOCUMENT_LOCKED);
+
+    const unlockOwnerTab = await adminAgent
+      .delete(`/documents/${doc.uid}/lock`)
+      .send({ sessionId: "tab-1" });
+    expect(unlockOwnerTab.status).toBe(204);
+    const unlocked = await prisma.document.findUniqueOrThrow({ where: { uid: doc.uid } });
+    expect(unlocked.isLock).toBe(false);
+    expect(unlocked.lockSessionId).toBeNull();
   });
 
   it("resolves output preset options into the OutputJob and rejects unsupported presets", async () => {

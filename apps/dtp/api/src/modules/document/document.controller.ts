@@ -5,6 +5,7 @@ import {
   createDocumentExportSchema,
   createDocumentSchema,
   documentListQuerySchema,
+  editorSessionSchema,
   uidParamSchema,
   updateDocumentSchema,
 } from "@publix/dtp-dto";
@@ -139,7 +140,8 @@ export class DocumentController {
     try {
       const user = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
-      const result = await this._service.lock(user.companyUid, user, uid);
+      const { sessionId } = editorSessionSchema.parse(req.body);
+      const result = await this._service.lock(user.companyUid, user, uid, sessionId);
       const actor = extractActor(user, req);
       actor.requestId = req.requestId;
       await logService.log(actor, {
@@ -159,7 +161,11 @@ export class DocumentController {
     try {
       const user = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
-      res.status(200).json({ ok: true, data: await this._service.heartbeat(user.companyUid, user, uid) });
+      const { sessionId } = editorSessionSchema.parse(req.body);
+      res.status(200).json({
+        ok: true,
+        data: await this._service.heartbeat(user.companyUid, user, uid, sessionId),
+      });
     } catch (error) {
       next(error);
     }
@@ -170,10 +176,11 @@ export class DocumentController {
       const user = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
       const force = req.query.force === "true";
+      const sessionId = force ? undefined : editorSessionSchema.parse(req.body).sessionId;
       const rawReason = typeof req.query.reason === "string" ? req.query.reason : undefined;
       const reason =
         rawReason !== undefined ? rawReason.slice(0, MAX_FORCE_UNLOCK_REASON_LENGTH) : undefined;
-      const before = await this._service.unlock(user.companyUid, user, uid, force);
+      const before = await this._service.unlock(user.companyUid, user, uid, force, sessionId);
       const actor = extractActor(user, req);
       actor.requestId = req.requestId;
       await logService.log(actor, {

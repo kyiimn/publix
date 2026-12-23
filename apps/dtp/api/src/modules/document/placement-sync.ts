@@ -25,6 +25,20 @@ export const buildWritableLockWhere = (
   ],
 });
 
+/** Prisma WHERE clause permitting writes only for the exact editor tab session. */
+export const buildSessionWritableLockWhere = (
+  userUid: string,
+  now: Date,
+  sessionId: string | undefined,
+): Prisma.DocumentWhereInput => ({
+  OR: [
+    { isLock: false },
+    { lockExpiresAt: null },
+    { lockExpiresAt: { lte: now } },
+    ...(sessionId !== undefined ? [{ lockUserUid: userUid, lockSessionId: sessionId }] : []),
+  ],
+});
+
 /** Synchronizes derived `AssetPlacement` rows for a document inside an existing transaction. */
 export const syncAssetPlacements = async (
   tx: Prisma.TransactionClient,
