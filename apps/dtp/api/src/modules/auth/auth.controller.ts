@@ -19,6 +19,7 @@ const toAuthUserResponse = (user: AuthUserEntity): AuthUserResponse => ({
   companyName: user.companyName,
   deptName: user.deptName,
   companyRole: user.companyRole,
+  mcpLimit: user.mcpLimit,
 });
 
 const logReleasedLocks = async (

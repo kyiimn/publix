@@ -42,7 +42,7 @@ type AccessPayload = {
 };
 
 const USER_INCLUDE = {
-  company: { select: { name: true } },
+  company: { select: { name: true, limit: { select: { mcpLimit: true } } } },
   dept: { select: { name: true } },
 } as const;
 
@@ -276,6 +276,7 @@ export class AuthService {
       companyName: user.company.name,
       deptName: user.dept?.name ?? null,
       companyRole: user.companyRole,
+      mcpLimit: user.company.limit?.mcpLimit ?? 0,
       isUse: user.isUse,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,

@@ -35,6 +35,7 @@ const createMember = async (companyUid: string): Promise<AuthUserEntity> => {
     companyName: "Test",
     deptName: null,
     companyRole: "MEMBER",
+    mcpLimit: 0,
     isUse: true,
     createdAt: new Date(),
     updatedAt: new Date(),

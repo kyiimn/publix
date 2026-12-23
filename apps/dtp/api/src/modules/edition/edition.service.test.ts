@@ -359,6 +359,7 @@ describe("edition module", () => {
         companyName: "Test Company",
         deptName: null,
         companyRole: "MEMBER",
+        mcpLimit: 0,
         isUse: true,
         createdAt: new Date(),
         updatedAt: new Date(),

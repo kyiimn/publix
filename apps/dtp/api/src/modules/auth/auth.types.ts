@@ -10,6 +10,7 @@ export type AuthUserEntity = {
   companyName: string;
   deptName: string | null;
   companyRole: CompanyRole;
+  mcpLimit: number;
   isUse: boolean;
   createdAt: Date;
   updatedAt: Date;

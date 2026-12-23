@@ -35,6 +35,7 @@ const createUser = async (
     companyName: "Test",
     deptName: null,
     companyRole,
+    mcpLimit: 0,
     isUse: true,
     createdAt: new Date(),
     updatedAt: new Date(),

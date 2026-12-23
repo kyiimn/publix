@@ -22,6 +22,7 @@ import assetRouter from "@/modules/asset/asset.route";
 import articleRouter, { articlePlacementRouter } from "@/modules/article/article.route";
 import outputJobRouter from "@/modules/output-job/output-job.route";
 import mcpRouter from "@/modules/mcp/mcp.route";
+import selfGrantRouter from "@/modules/oauth/grant.route";
 import { dtpOAuthCore } from "@/modules/oauth/oauth.wiring";
 import { dtpLayoutSessionPorts } from "@/modules/document/layout-session-ports";
 
@@ -65,6 +66,7 @@ export const createApp = (): Application => {
   app.use("/articles", articleRouter);
   app.use("/article-placements", articlePlacementRouter);
   app.use("/output-jobs", outputJobRouter);
+  app.use("/agent/grants", selfGrantRouter);
 
   app.use("/authorize/confirm", dtpOAuthCore.oauthPreAuthRateLimit, dtpOAuthCore.confirmRouter);
   app.use("/register", dtpOAuthCore.dcrRateLimit);

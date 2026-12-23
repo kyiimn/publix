@@ -13,4 +13,5 @@ export type AuthUserResponse = {
   companyName: string;
   deptName: string | null;
   companyRole: CompanyRole;
+  mcpLimit: number;
 };

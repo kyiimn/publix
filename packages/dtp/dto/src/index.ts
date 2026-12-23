@@ -68,3 +68,7 @@ export * from "./resource/resource.response.js";
 
 // Agent catalog
 export * from "./agent/dtp-tool-catalog.js";
+
+// OAuth 2.1 (MCP authorization)
+export * from "./oauth/agent-grant.schema.js";
+export * from "./oauth/agent-grant.response.js";

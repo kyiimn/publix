@@ -51,6 +51,7 @@ const makeAuthUser = (
   companyName: "Test Company",
   deptName: null,
   companyRole,
+  mcpLimit: 0,
   isUse: true,
   createdAt: new Date(),
   updatedAt: new Date(),

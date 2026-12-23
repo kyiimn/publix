@@ -1,9 +1,10 @@
 import * as React from 'react';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
-import { LogOut, ArrowRightLeft, Check, KeyRound } from 'lucide-react';
+import { LogOut, ArrowRightLeft, Check, KeyRound, Bot } from 'lucide-react';
 import type { AuthUserResponse } from '@publix/dtp-dto';
 import { useAuth } from '@/stores/auth-store';
-import { ChangePasswordDialog } from '@/components/user';
+import { shouldShowMcpManagement } from '@/lib/mcp-menu-policy';
+import { ChangePasswordDialog, McpManagementDialog } from '@/components/user';
 import {
   SidebarFooter,
   SidebarMenu,
@@ -71,6 +72,7 @@ export const SidebarUserNav = (): React.ReactElement => {
   const { state } = useSidebar();
   const isCollapsed = state === 'collapsed';
   const [changePasswordOpen, setChangePasswordOpen] = React.useState(false);
+  const [mcpManagementOpen, setMcpManagementOpen] = React.useState(false);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const currentScreen = currentScreenFromPath(pathname);
 
@@ -185,6 +187,15 @@ export const SidebarUserNav = (): React.ReactElement => {
                 <KeyRound className="mr-2 size-4" />
                 비밀번호 변경
               </DropdownMenuItem>
+              {shouldShowMcpManagement(user?.mcpLimit) && (
+                <DropdownMenuItem
+                  className="cursor-pointer"
+                  onClick={() => setMcpManagementOpen(true)}
+                >
+                  <Bot className="mr-2 size-4" />
+                  MCP 관리
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem
                 className="cursor-pointer text-destructive focus:text-destructive"
                 onClick={handleLogout}
@@ -197,6 +208,7 @@ export const SidebarUserNav = (): React.ReactElement => {
         </SidebarMenuItem>
       </SidebarMenu>
       <ChangePasswordDialog open={changePasswordOpen} onOpenChange={setChangePasswordOpen} />
+      <McpManagementDialog open={mcpManagementOpen} onOpenChange={setMcpManagementOpen} />
     </SidebarFooter>
   );
 };

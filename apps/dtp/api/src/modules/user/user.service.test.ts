@@ -39,6 +39,7 @@ const createMember = async (
     companyName: "Test",
     deptName: null,
     companyRole: "MEMBER",
+    mcpLimit: 0,
     isUse,
     createdAt: new Date(),
     updatedAt: new Date(),

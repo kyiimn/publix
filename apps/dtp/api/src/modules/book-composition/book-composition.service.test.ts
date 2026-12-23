@@ -38,6 +38,7 @@ const createAdmin = async (companyUid: string): Promise<AuthUserEntity> => {
     companyName: "Test",
     deptName: null,
     companyRole: "OPERATOR",
+    mcpLimit: 0,
     isUse: true,
     createdAt: new Date(),
     updatedAt: new Date(),

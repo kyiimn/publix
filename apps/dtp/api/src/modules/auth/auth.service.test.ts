@@ -39,6 +39,7 @@ describe("AuthService", () => {
     expect(firstUser.uid).toBe(userUid);
     expect(firstUser.companyUid).toBe(companyUid);
     expect(firstUser.companyRole).toBe("MEMBER");
+    expect(firstUser.mcpLimit).toBe(0);
 
     const second = await service.login({ loginId, password: "password123" });
     const activeTokens = await prisma.userToken.findMany({ where: { userUid } });
@@ -49,6 +50,18 @@ describe("AuthService", () => {
       code: ErrorCode.SESSION_REVOKED,
     });
     await expect(service.verifyAccessToken(second.accessToken)).resolves.toMatchObject({ uid: userUid });
+  });
+
+  it("loads the company's mcpLimit with the authenticated user", async () => {
+    await prisma.companyLimit.upsert({
+      where: { companyUid },
+      create: { companyUid, mcpLimit: 3 },
+      update: { mcpLimit: 3 },
+    });
+    const tokens = await service.login({ loginId, password: "password123" });
+    await expect(service.verifyAccessToken(tokens.accessToken)).resolves.toMatchObject({
+      mcpLimit: 3,
+    });
   });
 
   it("rejects a wrong password with INVALID_CREDENTIALS", async () => {

@@ -62,6 +62,7 @@ describe("GET /resources", () => {
       companyName: "Test",
       deptName: null,
       companyRole: "OPERATOR",
+      mcpLimit: 0,
       isUse: true,
       createdAt: new Date(),
       updatedAt: new Date(),

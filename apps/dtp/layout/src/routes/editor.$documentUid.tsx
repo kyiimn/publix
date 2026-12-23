@@ -13,10 +13,12 @@ import {
   LayoutEditor,
   DTP_PROFILE,
   UnitProvider,
+  shouldConnectLayoutSession,
   type BookHostAdapter,
   type LayoutEditorHandle,
   type LayoutEditorRole,
 } from '@publix/layout-editor';
+import { MCP_LIMIT_DISABLED } from '@publix/dto';
 import type {
   BookListResponse,
   DocumentContentResponse,
@@ -359,10 +361,10 @@ const EditorPage = (): React.ReactElement => {
   const editorRole: LayoutEditorRole = readOnly ? 'viewer' : 'layout';
 
   const editorNavItems: NavGroup['items'] = [
-    { label: '닫기', icon: X, onClick: (): void => { void navigate({ to: '/' }); } },
     ...(readOnly
       ? []
       : [{ label: '저장', icon: Save, onClick: (): void => { void handleSave(); } }]),
+    { label: '닫기', icon: X, onClick: (): void => { void navigate({ to: '/' }); } },
   ];
   const groups: readonly NavGroup[] = [{ items: editorNavItems }];
 
@@ -377,7 +379,7 @@ const EditorPage = (): React.ReactElement => {
   return (
     <UnitProvider companyUid={user?.companyUid ?? ''}>
       <div className="flex h-svh overflow-hidden">
-        <SidebarProvider>
+        <SidebarProvider defaultOpen={false}>
           <TooltipProvider>
             <AppShell roleLabel="문서편집" groups={groups}>
               <div className="flex h-full flex-col">
@@ -413,7 +415,12 @@ const EditorPage = (): React.ReactElement => {
                         initialPageData={documentData}
                         features={DTP_PROFILE}
                         role={editorRole}
-                        layoutSessionLayoutUid={documentUid}
+                        {...(shouldConnectLayoutSession(
+                          readOnly,
+                          user?.mcpLimit !== MCP_LIMIT_DISABLED,
+                        )
+                          ? { layoutSessionLayoutUid: documentUid }
+                          : {})}
                         panels={buildEditorPanels(editorRole)}
                         defaultSidebarTab={buildDefaultSidebarTab(editorRole)}
                         resolvePlaceGunItem={resolvePlaceGunItem}
