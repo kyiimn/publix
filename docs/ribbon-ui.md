@@ -982,7 +982,7 @@ layout-editor.tsx                 편집 상태·선택·스타일 소유
 | 크기 | 스택 2행: W / H |
 | 테두리 | [그리기 대형버튼▾(면 적용 드롭다운)] ┃ [색상 대형버튼▾(견본 드롭다운)] ┃ 스택: [선스타일 콤보] / [굵기 단위입력] |
 | 배경 | [색상 대형버튼▾(견본 드롭다운)] + [투명도 `RibbonOpacityInput`] |
-| 회전 | [회전 `RibbonSliderInput`(0~360°)] |
+| 모양 | [사각형/타원 선택 `RibbonLabelButton`(chevron 드롭다운)] · [회전 `RibbonUnitInput`(-360~360°)] |
 | 여백 | 2×2 `RibbonGrid`: [↑][→] / [↓][←] 아이콘토글 + `RibbonUnitInput` 쌍 |
 | 조작 | [정렬 대형버튼▾(z순서 드롭다운)] · [좌우 반전 대형버튼] · [삭제 대형버튼(destructive)] |
 
@@ -1075,7 +1075,7 @@ layout-editor.tsx                 편집 상태·선택·스타일 소유
 | `editor-ribbon.tsx` | 리본 본체: 탭 셸·접기·공유 옵션 fetch(색상/글꼴/프리셋)·브러시 상태 |
 | `layout-editor.tsx` | `EditorRibbon` 렌더 + 프롭 전달 |
 | `ribbon/edit-ribbon-group.tsx` | 편집 그룹(실행취소/다시실행) |
-| `ribbon/frame-ribbon-group.tsx` | 프레임 그룹 7종(위치/크기/테두리/배경/회전/여백/조작) |
+| `ribbon/frame-ribbon-group.tsx` | 프레임 그룹 7종(위치/크기/테두리/배경/모양/여백/조작) |
 | `ribbon/text-style-ribbon-group.tsx` | 텍스트 그룹 5종(스타일/정렬/자간·행간/문단/금칙처리) |
 | `ribbon/image-style-ribbon-group.tsx` | 이미지 그룹 2종(배치/오버랩) |
 | `ribbon/table-ribbon-group.tsx` | 표 그룹 5종(테두리/배경/대각선/구조/셀) |

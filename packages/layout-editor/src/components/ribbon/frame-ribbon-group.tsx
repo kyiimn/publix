@@ -10,12 +10,15 @@ import {
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   RibbonGroup,
   RibbonStack,
   RibbonRow,
   RibbonGrid,
   RibbonButton,
   RibbonLargeButton,
+  RibbonLabelButton,
   RibbonUnitInput,
   RibbonOpacityInput,
   RibbonComboBox,
@@ -46,6 +49,8 @@ import { LineRibbonControls } from './line-ribbon-controls';
 import { type PartialFrameStyle, type FrameStyle, toBulkRadius } from '../frame';
 import type { FrameDimensions } from '../util/layout-editor-utils';
 import type { UseAlignActionsResult } from '../../hooks/use-align-actions';
+
+const SHAPE_CONTROL_WIDTH_CLASS = 'w-[72px]';
 
 const BOX_BORDER_STYLE_OPTIONS: ReadonlyArray<{ value: FrameBorderStyle; label: string }> = [
   { value: 'solid', label: '실선' },
@@ -335,29 +340,6 @@ const FrameRibbonGroupImpl = ({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        <Tooltip>
-          <TooltipTrigger
-            render={(props) => {
-              const isEllipse = (frameStyle?.shape ?? 'rect') === 'ellipse';
-              return (
-                <RibbonLargeButton
-                  {...props}
-                  icon={isEllipse ? <Circle className="size-6" /> : <Square className="size-6" />}
-                  label={isEllipse ? '타원' : '사각형'}
-                  active={isEllipse}
-                  disabled={disabled}
-                  aria-label="타원/사각형 전환"
-                  onClick={() =>
-                    onFrameStyleChange({
-                      shape: isEllipse ? 'rect' : 'ellipse',
-                    })
-                  }
-                />
-              );
-            }}
-          />
-          <TooltipContent>타원/사각형 전환</TooltipContent>
-        </Tooltip>
         <DropdownMenu>
           <DropdownMenuTrigger
             disabled={disabled}
@@ -567,10 +549,50 @@ const FrameRibbonGroupImpl = ({
       </RibbonGroup>
       </>
       )}
-      <RibbonGroup label="회전">
+      <RibbonGroup label="모양">
         <RibbonStack>
           <RibbonRow>
-            <div className="flex items-center gap-0.5">
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                disabled={disabled}
+                render={(props) => {
+                  const isEllipse = (frameStyle?.shape ?? 'rect') === 'ellipse';
+                  return (
+                    <RibbonLabelButton
+                      {...props}
+                      icon={isEllipse ? <Circle className="size-4" /> : <Square className="size-4" />}
+                      label={isEllipse ? '타원' : '사각형'}
+                      chevron
+                      disabled={disabled}
+                      aria-label="모양 선택"
+                      className={`${SHAPE_CONTROL_WIDTH_CLASS} justify-center gap-0.5 px-1`}
+                    />
+                  );
+                }}
+              />
+              <DropdownMenuContent align="start" side="bottom">
+                <DropdownMenuRadioGroup
+                  value={(frameStyle?.shape ?? 'rect') === 'ellipse' ? 'ellipse' : 'rect'}
+                  onValueChange={(value: unknown): void => {
+                    if (value === 'rect' || value === 'ellipse') {
+                      onFrameStyleChange({ shape: value });
+                    }
+                  }}
+                >
+                  <DropdownMenuRadioItem value="rect">
+                    <Square className="size-4" />
+                    <span>사각형</span>
+                  </DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem value="ellipse">
+                    <Circle className="size-4" />
+                    <span>타원</span>
+                  </DropdownMenuRadioItem>
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </RibbonRow>
+          <RibbonRow>
+            <div className={`flex ${SHAPE_CONTROL_WIDTH_CLASS} items-center gap-0.5`}>
               <AngleIcon className="size-3.5 shrink-0 text-muted-foreground" />
               <RibbonUnitInput
                 value={frameStyle?.rotation ?? null}
