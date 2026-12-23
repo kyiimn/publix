@@ -283,7 +283,7 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
                 <TabsTrigger
                   key={panel.key}
                   value={panel.key}
-                  className="h-full flex-none max-w-28 rounded-none border-0 border-r border-r-border/40 px-2.5 py-0 text-xs text-muted-foreground hover:text-foreground data-active:bg-muted/60! data-active:text-foreground dark:data-active:bg-muted/60! after:hidden"
+                  className="h-full flex-none max-w-28 rounded-none border-0 border-r border-r-border/40 px-2.5 py-0 text-xs text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground data-active:bg-background! data-active:font-semibold data-active:text-foreground data-active:after:opacity-100 dark:data-active:bg-muted/80!"
                 >
                   {panel.label}
                 </TabsTrigger>
@@ -308,6 +308,7 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
                     <DropdownMenuItem
                       key={panel.key}
                       onClick={() => setActiveTab(panel.key)}
+                      className={panel.key === activeTab ? 'font-semibold text-primary' : undefined}
                     >
                       {panel.label}
                     </DropdownMenuItem>
