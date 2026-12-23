@@ -719,7 +719,7 @@ e2e/dtp/        # ✅ Phase E 완료 — DTP 통합 E2E Playwright 스위트(부
 
 - **목표:** 설계 §6.2~§6.3의 콘텐츠 계층·권한 모델이 스키마로 확정된다. **설계 문서의 필드 목록은 하나도 누락·변경 금지.**
 - **선순 조건:** WU-B02.
-- **원천 패턴:** 설계 문서 §6.2~6.3(원문 Prisma 블록), CTS 스키마의 감사 컬럼·관계 명명 관례. **주의: CTS의 `EditionInfo`는 신문 지역판 — DTP `Edition`(판/쇄/호)과 전혀 다른 개념이므로 CTS 정의를 참조하지 않는다.**
+- **원천 패턴:** 설계 문서 §6.2~6.3(원문 Prisma 블록), CTS 스키마의 감사 컬럼·관계 명명 관례. **주의: CTS의 `EditionInfo`는 신문 판(지역은 별도 `RegionInfo`) — DTP `Edition`(발행본, 도서 판/쇄·잡지 호)과 전혀 다른 개념이므로 CTS 정의를 참조하지 않는다.**
 - **대상 파일:** `[MODIFY]` `packages/dtp/db/prisma/schema.prisma`
 - **구현 명세:**
   1. 다음 전체를 추가한다:
@@ -872,7 +872,7 @@ e2e/dtp/        # ✅ Phase E 완료 — DTP 통합 E2E Playwright 스위트(부
      }
      ```
 
-  2. 제약 해설(구현 에이전트 필독): XOR은 PostgreSQL `CHECK`로만 강제 가능(Prisma DSL 미지원) — `WU-B07`에서 마이그레이션 SQL에 수기 추가한다. 주체/스코프 FK는 모두 `onDelete: Cascade`(사용자·부서·출판물·발행단위 삭제 시 고아 행 원천 차단 — 설계 §6.3).
+  2. 제약 해설(구현 에이전트 필독): XOR은 PostgreSQL `CHECK`로만 강제 가능(Prisma DSL 미지원) — `WU-B07`에서 마이그레이션 SQL에 수기 추가한다. 주체/스코프 FK는 모두 `onDelete: Cascade`(사용자·부서·출판물·발행본 삭제 시 고아 행 원천 차단 — 설계 §6.3).
 - **필수 테스트:** 없음(validate).
 - **검증 명령:** `pnpm --filter @publix/dtp-db exec prisma validate && pnpm --filter @publix/dtp-db exec prisma format`
 - **완료 기준:**
@@ -1548,7 +1548,7 @@ e2e/dtp/        # ✅ Phase E 완료 — DTP 통합 E2E Playwright 스위트(부
 
 ## WU-B12: dtp-dto ② — title·edition 스키마·응답 — ✅ 완료 (2026-12-18)
 
-- **목표:** 출판물·발행단위(생성 검증·fork·상태 전이·인쇄 사양) 스키마가 정의된다.
+- **목표:** 출판물·발행본(생성 검증·fork·상태 전이·인쇄 사양) 스키마가 정의된다.
 - **선순 조건:** WU-B10.
 - **원천 패턴:** `packages/cts/dto/src/{media,page-layout}/*.schema.ts`(superRefine·discriminated 관례).
 - **대상 파일:**
@@ -1996,7 +1996,7 @@ e2e/dtp/        # ✅ Phase E 완료 — DTP 통합 E2E Playwright 스위트(부
   1. 계약:
 
      ```ts
-     /** 발행단위 로드 + 소유권. 없거나 타 업체면 404. */
+     /** 발행본 로드 + 소유권. 없거나 타 업체면 404. */
      export const loadEditionOwned = async (companyUid: string, editionUid: string): Promise<Edition>;
 
      /** 후보 RoleAssignment 조회 + evaluateEffectiveRoles (WU-B14). */
@@ -2056,7 +2056,7 @@ e2e/dtp/        # ✅ Phase E 완료 — DTP 통합 E2E Playwright 스위트(부
 
 ## WU-C09: edition 모듈 — 생성 검증·상태 전이·fork
 
-- **목표:** 발행단위 생성(BOOK/MAGAZINE 검증)·상태 전이 가드·`fork` 5단계 복제가 동작한다.
+- **목표:** 발행본 생성(BOOK/MAGAZINE 검증)·상태 전이 가드·`fork` 5단계 복제가 동작한다.
 - **선순 조건:** WU-C07, WU-B12.
 - **대상 파일:** `[CREATE]` `apps/dtp/api/src/modules/edition/edition.{route,controller,service}.ts` (+ `edition.service.test.ts`, `fork` 복수 파일이면 `fork.ts`로 분리 가능)
 - **구현 명세:**
@@ -2449,7 +2449,7 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
 
 ## WU-D01: `@publix/dtp-layout` 편집기 호스트 스캐폴딩
 
-- **목표:** `DTP_PROFILE` 편집기 호스트 앱(로그인·출판물/발행단위 브라우저·문서 편집·리소스 로딩·WS 세션)이 뜬다.
+- **목표:** `DTP_PROFILE` 편집기 호스트 앱(로그인·출판물/발행본 브라우저·문서 편집·리소스 로딩·WS 세션)이 뜬다.
 - **선순 조건:** Phase C.
 - **원천 패턴(전부 먼저 읽는다):** `apps/cts/layout/{ARCHITECTURE.md, AGENTS.md, package.json, tsconfig.json, vite.config.ts, index.html, src/main.tsx, src/index.css, src/routes/__root.tsx, src/stores/auth-store*, src/lib/layout-loader.ts, src/lib/image-cache.ts}` + `packages/layout-editor/docs/{ARCHITECTURE, HOST_INTEGRATION, FEATURES}.md` + `packages/layout-editor/src/components/features/features.ts`(`DTP_PROFILE`·`resolveFeatures`).
 - **대상 파일:**
@@ -2464,7 +2464,7 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
 
     > **경로 단계 주의(2026-12-20 정정):** `apps/dtp/layout/src/` 기준 리포 루트는 **4단계** 위(`../../../../`)다. 3단계(`../../../`)는 `apps/packages/...`로 잘못 해석되어 theme.css가 500으로 실패하고 앱이 마운트되지 않는다(검증 기록 §「Phase D 후속 보완」 #1). CTS 원형(`apps/cts/layout`)의 `index.css`도 4단계다.
 
-  - `[CREATE]` `src/main.tsx`·`src/routes/__root.tsx`(AppShell 최소)·`src/routes/login.tsx`·`src/routes/index.tsx`(출판물 목록)·`src/routes/editions.$titleUid.tsx`(발행단위 목록)·`src/routes/editor.$documentUid.tsx`(편집)
+  - `[CREATE]` `src/main.tsx`·`src/routes/__root.tsx`(AppShell 최소)·`src/routes/login.tsx`·`src/routes/index.tsx`(출판물 목록)·`src/routes/editions.$titleUid.tsx`(발행본 목록)·`src/routes/editor.$documentUid.tsx`(편집)
   - `[CREATE]` `src/stores/auth-store.ts`(CTS 원형 — 로그인 상태·`/auth/me` 부트스트랩)
   - `[CREATE]` `src/lib/bigint-fetch.ts` — RULES.md#bigint-json의 클라이언트 래퍼(`bigintFetch`, `bigintJson` — WU-C01 인프라와 동일 와이어 형식)
   - `[CREATE]` `src/lib/layout-loader.ts` — `EditorResourceRegistry` 등록: `GET /resources?titleUid=`의 fonts/colors → 엔진 `FontLoader`·`ColorRegistry` + `UnitProvider` 단위 (WU-C06 계약)
@@ -2476,7 +2476,7 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
   3. 북(Book) UI는 본 WU 범위 아님(WU-12~16·WU-22가 담당) — 호스트는 문서 편집만.
   4. 감사 로그·`AGENTS.md`(CTS layout 원형 편집: 파일 참조 경로 교체) 작성.
 - **필수 테스트:** `src/App.test.tsx` 스모크(CTS layout `App.test.tsx` 원형 — 라우트 렌더). 잠금 루틴은 `src/lib/document-lock.test.ts`(가짜 fetch 주입: heartbeat 5분 타이머는 **fake 타이머**로, 실제 sleep 금지).
-- **검증 명령:** `pnpm --filter @publix/dtp-layout exec tsc --noEmit && pnpm --filter @publix/dtp-layout exec vitest run && pnpm --filter @publix/dtp-layout exec pnpm dev`(수동: 로그인→출판물→발행단위→문서 편집 화면 진입 — WU 보고에 기록)
+- **검증 명령:** `pnpm --filter @publix/dtp-layout exec tsc --noEmit && pnpm --filter @publix/dtp-layout exec vitest run && pnpm --filter @publix/dtp-layout exec pnpm dev`(수동: 로그인→출판물→발행본→문서 편집 화면 진입 — WU 보고에 기록)
 - **완료 기준:**
   - [x] 타입체크·테스트 GREEN
   - [x] `DTP_PROFILE`로 편집기가 열리고(피처 전 활성) 저장·잠금 연동이 WU-C10 계약과 일치
@@ -2553,7 +2553,7 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
      - 권한: `assertEditionAction`(WU-C07) 재사용 — `VIEW`/`EDIT`(문서·북 편집)·`EXPORT_RERUN|EXPORT_FINAL|EXPORT_PROOF`(export-pdf) 매핑.
      - **2단계 음수 오프셋 재정렬(설계 §7.5 원문):** `PATCH /books/:uid/documents/reorder`는 단일 트랜잭션에서 Phase 1 `sortOrder = -(idx+1)` 일괄 갱신 → Phase 2 `0..N-1` 갱신.
      - **스타일 소스 문서 삭제 자동 치유:** 원문 명세(삭제 시 남은 첫 문서로 `styleSourceDocUid` 재지정).
-     - `PUBLISHED` 발행단위의 북 쓰기 → WU-C07 게이트가 409 `EDITION_IMMUTABLE`로 차단(원문 테스트 1과 동일 결과).
+     - `PUBLISHED` 발행본의 북 쓰기 → WU-C07 게이트가 409 `EDITION_IMMUTABLE`로 차단(원문 테스트 1과 동일 결과).
      - `POST /books/:uid/export-pdf` → `OutputJob(targetType=BOOK, status=QUEUED)` 생성 + `202 { jobUid, status }` — 상태 행위 매핑은 WU-C10 7번과 동일(BOOK은 `EXPORT_FINAL/EXPORT_RERUN`만 — 교정 출력은 문서 단위).
 - **검증 명령(원문):** `pnpm --filter @publix/dtp-api exec tsc --noEmit && pnpm --filter @publix/dtp-api exec vitest run src/modules/book/`
 - **완료 기준:** [x] 원문 6테스트 GREEN [x] 모듈 내 자체 권한/감사 재구현 0건
@@ -2632,7 +2632,7 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
   - `packages/layout-editor/src/contexts/book-context.tsx` — `BookPrintSpec` 타입 추가 + `BookHostAdapter.printSpec?`(옵셔널) 추가. `@publix/dto`의 `BindingTypeValue` 재사용.
   - `packages/layout-editor/src/lib/preflight/book-preflight.ts` — `@publix/dto`의 `calcSpineWidthMm`·`isSaddleStitchPageCountCompliant` import(공식 재구현 금지 준수). `runBookPreflight`에 `printSpec?` 4번째 파라미터 추가 → `book-spine-width`(info)·`book-saddle-stitch-count`(warning) 규칙 방출.
   - `packages/layout-editor/src/components/pane/book-pane.tsx` — 북 패널에 "권장 책등 폭 X.XXmm" 표시 + 프리플라이트에 `printSpec` 전달.
-  - `apps/dtp/layout/src/lib/book/api-book-adapter.ts` — `GET /editions/:editionUid`로 발행단위 인쇄 사양을 조회해 `printSpec` 주입.
+  - `apps/dtp/layout/src/lib/book/api-book-adapter.ts` — `GET /editions/:editionUid`로 발행본 인쇄 사양을 조회해 `printSpec` 주입.
   - `book-preflight.test.ts` — spine(0.15mm 계산)·중철(4배수 양/음성)·printSpec 미지정 시 미실행 3케이스 추가.
 - **검증:** layout-editor tsc + vitest 872 GREEN, dtp-layout tsc GREEN.
 
@@ -2737,13 +2737,13 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
 - **Phase C 백엔드(`apps/dtp/api`):**
   - **인증·보안 정책 변경(#13 보정):** `auth.service.ts`의 `refresh()`가 이미 소비된 refresh token 재사용을 **30초 grace 없이** 즉시 `401 SESSION_REVOKED`로 엄격 거부하도록 강화(회전 토큰 탈취 연쇄 차단; #13의 `REFRESH_GRACE_MS` grace 동작 대체). `JWT_ACCESS_SECRET === JWT_REFRESH_SECRET`를 테스트 외 환경에서 거부하고 `auth.service.ts`·`cookie-options.ts`·`user.service.ts` 환경변수 파싱을 `readIntEnv`로 통일. `auth.service.test.ts`에 다단계 재사용 차단 테스트 추가.
   - **로그·에러·락:** `log.service.ts` `toJsonSafe()`(`bigintJson`) 적용으로 `BigInt` 감사 페이로드 유실 방지. `log-context.ts` `resolveRequestPath`를 `originalUrl`/`baseUrl + path` 기준으로 교정(`/system/*` `clientSource: "system"`). `scope-assertions.ts` `acquireCompanyQuotaLock`이 `acquireAdvisoryLock` 재사용. `db-error.ts` `extractDuplicateFields`에 Prisma 7 `driverAdapterError.cause.constraint.fields` 폴백 추가. `apps/dtp/api/src/modules/` 내 모든 `page!` non-null assertion(10건) 제거.
-  - **발행단위·문서·콘텐츠 스캐너:** `edition.service.ts` — `create()` 상위 타이틀 `publicationType` 검증, `update()`/`fork()` `assertPublicationTypeFields` 검증, `changeStatus()`(`roles.size === 0` → 403, `canTransitionEditionStatus` → 409, `assertEditionAction`)·`fork()` 상태 충돌 전 인가 수행(409 누출 방지), 조건부 `updateMany`(`status: "DRAFT"` / `status: from`), `delete()` 트랜잭션화. `edition.service.test.ts`에 `ARCHIVED` fork 테스트, `edition-guard.test.ts`에 `ARCHIVED` `FORK` 및 테스트명 교정. `document.service.ts` — `create()`에서 `"{}"` 대신 유효한 `buildMinimalDocumentData` 저장(`document.service.test.ts` 기대값 동기화), `update()`/`delete()` `acquireDocumentContentLock`·`EDITION_IMMUTABLE`/`EDITION_NOT_EDITABLE`·`buildWritableLockWhere`·`version` 증가, `delete()` 시 `Book.styleSourceDocUid` 자동 치유, `unlock(force=false)` 역할 검사(본인 잠금은 상태 무관 해제, 비잠금 문서 무권한 MEMBER 차단), `exportPdf()` 트랜잭션 내 `edition.status` 확인. `document.controller.ts` `force` 해제 `reason` 500자 상한(`MAX_FORCE_UNLOCK_REASON_LENGTH`). `content-scanner.ts`(+ `.test.ts`) pass-through 재export 제거·빈 문자열 무시·`MAX_SCAN_DEPTH = 64` + `WeakSet` 순환 가드. `layout-session-ports.ts` `verifyAccessToken` 비-`HttpError` 로깅.
-  - **에셋·출력·원고·타이틀·관리자·시스템:** `asset.service.ts`(+ `.controller.ts`, `.test.ts`) 프록시 저장 실패 시 `origStorageUid` 정리, `res.sendFile` 스트리밍, `BigInt` 감사 로그 테스트 추가. `output-job.service.ts`(+ `.controller.ts`) `res.sendFile` 스트리밍. `article.service.ts` 원자적 `version: { increment: 1 }`. `title.service.ts` 발행단위 존재 시 `publicationType` 변경 차단, 트랜잭션 `delete()`, `putFontPolicy`/`putColorOverride` `throwPrismaAsHttpError`·중복 거부·타 타이틀 폰트 거부. `user.service.ts` 비밀번호 초기화·`isUse === false` 시 `userToken` 폐기 및 문서 잠금 해제. `dept.service.ts` 트랜잭션 `delete()`. `company.service.ts` `getLimits()` `upsert` 적용(동시 P2002 방지). `role-assignment.service.ts`(+ `.test.ts`) 부분 `PATCH` 병합 후 subject/scope XOR 검증(422). `font.controller.ts` `coerceIsUse` 엄격 `"true"`/`"false"` 변환. `resource.service.ts` 미사용 `woff`/`woff2` 제거. `mcp.route.ts` 엄격 동등 비교 전환. `system/company/company.service.ts` 삭제 시 `FILE_TYPES` prefix별 best-effort 스토리지 정리. 주요 서비스 명시적 반환 타입 보강. `apps/dtp/api/ENDPOINT.md`에 `GET /resources/fonts/:uid/file` 및 `Books (Phase D)` 섹션 추가.
+  - **발행본·문서·콘텐츠 스캐너:** `edition.service.ts` — `create()` 상위 타이틀 `publicationType` 검증, `update()`/`fork()` `assertPublicationTypeFields` 검증, `changeStatus()`(`roles.size === 0` → 403, `canTransitionEditionStatus` → 409, `assertEditionAction`)·`fork()` 상태 충돌 전 인가 수행(409 누출 방지), 조건부 `updateMany`(`status: "DRAFT"` / `status: from`), `delete()` 트랜잭션화. `edition.service.test.ts`에 `ARCHIVED` fork 테스트, `edition-guard.test.ts`에 `ARCHIVED` `FORK` 및 테스트명 교정. `document.service.ts` — `create()`에서 `"{}"` 대신 유효한 `buildMinimalDocumentData` 저장(`document.service.test.ts` 기대값 동기화), `update()`/`delete()` `acquireDocumentContentLock`·`EDITION_IMMUTABLE`/`EDITION_NOT_EDITABLE`·`buildWritableLockWhere`·`version` 증가, `delete()` 시 `Book.styleSourceDocUid` 자동 치유, `unlock(force=false)` 역할 검사(본인 잠금은 상태 무관 해제, 비잠금 문서 무권한 MEMBER 차단), `exportPdf()` 트랜잭션 내 `edition.status` 확인. `document.controller.ts` `force` 해제 `reason` 500자 상한(`MAX_FORCE_UNLOCK_REASON_LENGTH`). `content-scanner.ts`(+ `.test.ts`) pass-through 재export 제거·빈 문자열 무시·`MAX_SCAN_DEPTH = 64` + `WeakSet` 순환 가드. `layout-session-ports.ts` `verifyAccessToken` 비-`HttpError` 로깅.
+  - **에셋·출력·원고·타이틀·관리자·시스템:** `asset.service.ts`(+ `.controller.ts`, `.test.ts`) 프록시 저장 실패 시 `origStorageUid` 정리, `res.sendFile` 스트리밍, `BigInt` 감사 로그 테스트 추가. `output-job.service.ts`(+ `.controller.ts`) `res.sendFile` 스트리밍. `article.service.ts` 원자적 `version: { increment: 1 }`. `title.service.ts` 발행본 존재 시 `publicationType` 변경 차단, 트랜잭션 `delete()`, `putFontPolicy`/`putColorOverride` `throwPrismaAsHttpError`·중복 거부·타 타이틀 폰트 거부. `user.service.ts` 비밀번호 초기화·`isUse === false` 시 `userToken` 폐기 및 문서 잠금 해제. `dept.service.ts` 트랜잭션 `delete()`. `company.service.ts` `getLimits()` `upsert` 적용(동시 P2002 방지). `role-assignment.service.ts`(+ `.test.ts`) 부분 `PATCH` 병합 후 subject/scope XOR 검증(422). `font.controller.ts` `coerceIsUse` 엄격 `"true"`/`"false"` 변환. `resource.service.ts` 미사용 `woff`/`woff2` 제거. `mcp.route.ts` 엄격 동등 비교 전환. `system/company/company.service.ts` 삭제 시 `FILE_TYPES` prefix별 best-effort 스토리지 정리. 주요 서비스 명시적 반환 타입 보강. `apps/dtp/api/ENDPOINT.md`에 `GET /resources/fonts/:uid/file` 및 `Books (Phase D)` 섹션 추가.
 
 - **Phase D 백엔드·PDF(`apps/dtp/api/src/modules/book` · `packages/pdf-renderer` · `apps/dtp/pdf-gen`):**
   - `book.service.ts`: `getByUid` 조인 전 RBAC 검증, `update`/`delete`/`addDocument`/`reorder`/`updateDocument`/`deleteDocument`/`batchUpdate` `acquireAdvisoryLock(tx, 'dtp-book:' + bookUid)` 직렬화, `QUEUED`/`RUNNING` `OutputJob` 존재 시 `delete` 거부, `reorder` tx 내 조회 + `throwPrismaAsHttpError`, `updateDocument` `acquireDocumentContentLock` + 0건 시 행 확인, `deleteDocument` tx 내 `styleSourceDocUid` 재조회, `batchUpdate` 미존재/비-북 UID(404)와 잠금/버전 충돌(409) 분리·`txNow` tx 내부 계산·전체 충돌 수집·북 생존 확인·`as EditionStatus` 캐스트 제거. `book.service.test.ts`에 `PUBLISHED` `EDITION_IMMUTABLE` 테스트 추가.
   - `packages/pdf-renderer`: `document-pdf/validate-document-data.ts` 신설(`isValidDocumentData` 단일 소스). `local-file-book-data-source.adapter.ts` `@publix/core` `resolveSafeRelativePath` 재사용(중복 재export 제거)·`realpath` 심볼릭 링크 이탈 차단·`isValidDocumentData` 검증. `extract-post-data.ts` `spreads` 모드 `buildRowTable` 1회 계산 후 `createSpreadStream` 주입(`Map<number, RowPageEntry>`). 북 스프레드 행 계획·오프셋 상세는 `docs/SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md` §13.7 참조.
-  - `apps/dtp/pdf-gen`: `db-book-data-source.adapter.ts` `BookContentInvalidError` 신설, `editionUid` 검증 및 업체/발행단위 격리 위반 fail-loud, `isValidDocumentData` 재사용. `output-job-worker.ts` `claimNextJob` 후보 회사 최대 20개 순회, `options.outputMode`(`pages`/`spreads`)를 `generateBookPdf`·`generateDtpDocumentPdf`로 전달, 명시적 `job.targetType === "DOCUMENT"` 분기, `storage.copyRaw` + `stat` 복사(페이지 수 불필요 시 전체 `readFile` 생략), `BookContentInvalidError` → `CONTENT_INVALID` 매핑. `dtp-pdf-resource.provider.ts` 인스턴스별 `resolveEffectiveResources` Promise 캐시 및 원본 이미지 디스크 `access()` 확인.
+  - `apps/dtp/pdf-gen`: `db-book-data-source.adapter.ts` `BookContentInvalidError` 신설, `editionUid` 검증 및 업체/발행본 격리 위반 fail-loud, `isValidDocumentData` 재사용. `output-job-worker.ts` `claimNextJob` 후보 회사 최대 20개 순회, `options.outputMode`(`pages`/`spreads`)를 `generateBookPdf`·`generateDtpDocumentPdf`로 전달, 명시적 `job.targetType === "DOCUMENT"` 분기, `storage.copyRaw` + `stat` 복사(페이지 수 불필요 시 전체 `readFile` 생략), `BookContentInvalidError` → `CONTENT_INVALID` 매핑. `dtp-pdf-resource.provider.ts` 인스턴스별 `resolveEffectiveResources` Promise 캐시 및 원본 이미지 디스크 `access()` 확인.
   - `output-job-worker.test.ts`에 `outputMode: "spreads"`(2면→1면 병합) 및 손상 BOOK JSON `CONTENT_INVALID` 검증 추가. `dtp-pdf-resource.provider.test.ts`에 타 업체 에셋 격리 테스트 추가 및 취약한 경로 슬라이싱 제거.
 
 - **Phase D 호스트·편집기·CTS(`apps/dtp/layout` · `packages/layout-editor` · `apps/cts/layout`):**
@@ -2914,10 +2914,10 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
 - **선순 조건:** Phase D 전체(+필수 WU-E01).
 - **대상 파일:**
   - `[CREATE]` `e2e/dtp/`(또는 루트 `e2e/` 설정에 DTP 프로젝트 추가 — CTS `e2e/` 구조 확인 후 계승. **루트 설정 변경은 순수 추가만 허용** — CTS 프로젝트 정의·시나리오 무변경; 순수 추가가 불가능한 구조면 `e2e/dtp/playwright.config.ts`를 별도로 만든다) — Playwright 설정·시나리오
-  - `[MODIFY]` 필요 시 시드 스크립트(`apps/dtp/api/src/scripts/` — 관리자·출판물·발행단위·문서·북 시드)
+  - `[MODIFY]` 필요 시 시드 스크립트(`apps/dtp/api/src/scripts/` — 관리자·출판물·발행본·문서·북 시드)
 - **구현 명세(검증 시나리오 — 전부 통과해야 웹DTP 완성 선언):**
   1. **모노레포 게이트:** `pnpm -r typecheck` + `pnpm -r test` — 전 패키지 GREEN. **CTS 무회귀 종결:** `@publix/cts-api`·`@publix/cts-layout`·`@publix/cts-system`·`@publix/cts-pdf-gen` 타입체크·테스트 및 `pnpm test:e2e` CTS 스위트(기준선 49/49)가 변경 없이 통과 — §1.6.
-  2. **상태·권한 E2E(설계 §6.3 기대 동작):** 로그인 → 출판물 생성 → 발행단위(DRAFT) → 문서 편집 저장 → 검토 요청(`IN_REVIEW`) → EDITOR 저장 거부(409) → 승인(`APPROVED`) → 발행 확정(`PUBLISHED`) → 저장 거부(409 `EDITION_IMMUTABLE`) → fork → 새 판 편집 가능. 각 단계에서 무권한 사용자 차단(403) 확인.
+  2. **상태·권한 E2E(설계 §6.3 기대 동작):** 로그인 → 출판물 생성 → 발행본(DRAFT) → 문서 편집 저장 → 검토 요청(`IN_REVIEW`) → EDITOR 저장 거부(409) → 승인(`APPROVED`) → 발행 확정(`PUBLISHED`) → 저장 거부(409 `EDITION_IMMUTABLE`) → fork → 새 발행본 편집 가능. 각 단계에서 무권한 사용자 차단(403) 확인.
   3. **비동기 출력 E2E(설계 §6.2-5 기대 동작):** 3문서 북 `POST /books/:uid/export-pdf` → 202 수신 응답시간 기록 → `GET /output-jobs/:uid` 폴링으로 `RUNNING`(progress 증가) → `COMPLETED` → 다운로드 PDF의 페이지 수·책등 폭(§WU-B15 공식)·중철 4배수 확인.
   4. **저장소 중립 파리티(설계 §7.2 기대 동작):** 동일 3문서 북을 (a) DB 어댑터 경유 데몬 출력, (b) `.pubxbook` + `LocalFileBookDataSourceAdapter` CLI 출력 — **페이지 수·링크·아웃라인 100% 일치** 단언(BOOK WU-11 원문 테스트의 전 스택 확장).
   5. **화면↔PDF 동일성(설계 §6.4 기대 동작):** 편집기에서 Title 폰트 ALLOWLIST·색상 OVERRIDE 적용 상태로 저장 → 데몬 PDF의 폰트 임베드·CMYK 값이 `resolveEffectiveResources` 결과와 일치(원본 대조).
@@ -2939,7 +2939,7 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
 ### WU-E02 — 전체 통합 검증 ✅
 - E2E 스위트: `e2e/dtp/`(별도 `playwright.config.ts`, 루트 스크립트 `test:e2e:dtp` 추가). 실제 API(:3100)·PDF 데몬·layout(:5273)·system(:5274)을 사용하며 각 스펙이 `/system` 부트스트랩으로 격리 업체를 생성·정리한다. `lib/pdf.ts`는 `pdf-lib`를 `apps/dtp/pdf-gen`에서 로드해 페이지/링크/아웃라인/임베드 폰트/이미지 XObject/CMYK 연산자를 검증한다(신규 e2e 의존성 0).
 - 결과 — `pnpm test:e2e:dtp`: **8/8 통과** (7 spec, 35.7s).
-  - 시나리오 2: DRAFT→IN_REVIEW→APPROVED→PUBLISHED→fork. IN_REVIEW EDITOR 저장 409 `EDITION_NOT_EDITABLE`, PUBLISHED 저장 409 `EDITION_IMMUTABLE`, 무권한 사용자 403 `ROLE_DENIED`, fork 새 판 편집 가능(원본 문서 불변).
+  - 시나리오 2: DRAFT→IN_REVIEW→APPROVED→PUBLISHED→fork. IN_REVIEW EDITOR 저장 409 `EDITION_NOT_EDITABLE`, PUBLISHED 저장 409 `EDITION_IMMUTABLE`, 무권한 사용자 403 `ROLE_DENIED`, fork 새 발행본 편집 가능(원본 문서 불변).
   - 시나리오 3: 3문서 북(60 pages) `POST /books/:uid/export-pdf` **202 ≈ 14–18ms**(<100ms 단언). 폴링에서 `RUNNING` progress `0→66` 관찰 후 `COMPLETED` 100%. 다운로드 PDF 60페이지·중철 60%4=0·책등 폭 `(60/2)*0.095 = 2.85mm`(§WU-B15 공식) 확인.
   - 시나리오 4: BOOK_PACKAGE zip의 `.pubxbook`을 `apps/dtp/pdf-gen/src/scripts/render-pubxbook-cli.ts`(`LocalFileBookDataSourceAdapter` CLI)로 렌더 → 데몬 DB 어댑터 PDF와 **페이지 수 9·`/Link /GoTo` 4개·`/Outlines` 3개(서문/제1장/제2장 → 0/2/6)·페이지 폭 100% 일치**.
   - 시나리오 5: Title 폰트 ALLOWLIST(임베드 폰트 1종만 — KMIBMyoungjo/SabmlM, Pretendard 미임베드)·색상 OVERRIDE(C100 M0 Y0 K0 → PDF `1 0 0 0 k`)가 `/resources`(= `resolveEffectiveResources`) 결과와 일치.
@@ -2966,10 +2966,10 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
 | --- | --- | --- | --- |
 | `SCOPE_MISMATCH` | 403 | 요청한 자원이 소속 회사에 속하지 않습니다 | WU-C02(모든 `assert*Ownership`) |
 | `ROLE_DENIED` | 403 | 이 작업에 필요한 권한이 없습니다 | WU-C07 |
-| `EDITION_IMMUTABLE` | 409 | 발행 완료/보관된 발행 단위는 변경할 수 없습니다 | WU-C07·C09·C10·D06 |
+| `EDITION_IMMUTABLE` | 409 | 발행 완료/보관된 발행본은 변경할 수 없습니다 | WU-C07·C09·C10·D06 |
 | `EDITION_NOT_EDITABLE` | 409 | 현재 상태에서는 편집할 수 없습니다 | WU-C07·C10 |
 | `EDITION_STATUS_CONFLICT` | 409 | 허용되지 않는 상태 전이입니다 | WU-C09·C10·C13 |
-| `FORK_SOURCE_INVALID` | 409 | 발행 완료/보관 상태의 발행 단위만 복제할 수 있습니다 | WU-C09 |
+| `FORK_SOURCE_INVALID` | 409 | 발행 완료/보관 상태의 발행본만 복제할 수 있습니다 | WU-C09 |
 | `ENTITY_IN_USE` | 409 | 하위 리소스가 있어 삭제할 수 없습니다 | WU-C08·C09·C10 |
 | `DOCUMENT_LOCKED` | 409 | 다른 사용자가 편집 중인 문서입니다 | WU-C10·D06 |
 | `VERSION_CONFLICT` | 409 | 문서가 이미 갱신되었습니다. 다시 불러오세요 | WU-C10·D06 |

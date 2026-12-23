@@ -55,7 +55,7 @@ export const BookSyncDriftConfirmDialog: React.FC<BookSyncDriftConfirmDialogProp
           </ul>
           {!canSync && (
             <div className="text-muted-foreground">
-              발행 단위가 DRAFT 상태일 때만 동기화할 수 있습니다. DRAFT에서 동기화 후 승인하세요.
+              발행본이 DRAFT 상태일 때만 동기화할 수 있습니다. DRAFT에서 동기화 후 승인하세요.
             </div>
           )}
         </div>

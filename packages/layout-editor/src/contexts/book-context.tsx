@@ -8,9 +8,9 @@ import type {
 import type { BindingTypeValue } from '@publix/dto';
 
 /**
- * 북 소속 발행단위(Edition)의 인쇄·제본 사양.
+ * 북 소속 발행본(Edition)의 인쇄·제본 사양.
  *
- * 책등 폭 계산·중철 4배수 프리플라이트의 입력이다. 호스트가 발행단위 메타에서
+ * 책등 폭 계산·중철 4배수 프리플라이트의 입력이다. 호스트가 발행본 메타에서
  * 주입하며, 로컬 `.pubxbook`처럼 인쇄 사양이 없는 저장소는 `undefined`를 전달한다.
  */
 export type BookPrintSpec = {
@@ -76,10 +76,10 @@ export type BookHostAdapter = {
   } | undefined>;
   /** 현재 열린 문서의 편집 잠금 TTL 연장(heartbeat) */
   heartbeatDocumentLock?: (documentId: string) => Promise<void>;
-  /** (선택) 발행단위 인쇄·제본 사양 — 책등 폭 표시·중철 4배수 프리플라이트 입력 */
+  /** (선택) 발행본 인쇄·제본 사양 — 책등 폭 표시·중철 4배수 프리플라이트 입력 */
   printSpec?: BookPrintSpec | null;
   /**
-   * 발행 단위가 현재 편집 가능(DRAFT)한지 여부. 미지정 시 true로 간주한다.
+   * 발행본이 현재 편집 가능(DRAFT)한지 여부. 미지정 시 true로 간주한다.
    * false이면 BookPane은 출력 전 확인에서 "동기화 후 출력"을 제공하지 않고 안내만 표시한다.
    */
   canEditDocuments?: boolean;

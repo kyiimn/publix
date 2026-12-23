@@ -272,10 +272,10 @@ export const assertEditionOwnership = async (
     select: { media: { select: { companyUid: true } } },
   });
   if (!edition) {
-    throw new HttpError(404, "발행본을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
+    throw new HttpError(404, "판을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
   }
   if (edition.media.companyUid !== companyUid) {
-    throw new HttpError(403, "발행본이 소속 업체에 속하지 않습니다.", ErrorCode.EDITION_SCOPE_MISMATCH);
+    throw new HttpError(403, "판이 소속 업체에 속하지 않습니다.", ErrorCode.EDITION_SCOPE_MISMATCH);
   }
 };
 

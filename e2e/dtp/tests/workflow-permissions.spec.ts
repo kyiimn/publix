@@ -80,7 +80,7 @@ test.describe.serial('상태·권한 E2E (설계 §6.3)', () => {
     }
   });
 
-  test('로그인 → 출판물/발행단위/편집 → 상태 전이 → 409 차단 → fork → 새 판 편집', async () => {
+  test('로그인 → 출판물/발행본/편집 → 상태 전이 → 409 차단 → fork → 새 발행본 편집', async () => {
     const title = await createTitle(ctx.adminToken, cfg.apiUrl, {
       name: `Workflow Title ${ctx.unique}`,
       publicationType: 'BOOK',

@@ -305,10 +305,10 @@ export const ERROR_MESSAGES_KR: Readonly<Record<ErrorCode, string>> = {
   // DTP (web DTP — books/magazines)
   [ErrorCode.SCOPE_MISMATCH]: '요청한 자원이 소속 회사에 속하지 않습니다.',
   [ErrorCode.ROLE_DENIED]: '이 작업에 필요한 권한이 없습니다.',
-  [ErrorCode.EDITION_IMMUTABLE]: '발행 완료/보관된 발행 단위는 변경할 수 없습니다.',
+  [ErrorCode.EDITION_IMMUTABLE]: '발행 완료/보관된 발행본은 변경할 수 없습니다.',
   [ErrorCode.EDITION_NOT_EDITABLE]: '현재 상태에서는 편집할 수 없습니다.',
   [ErrorCode.EDITION_STATUS_CONFLICT]: '허용되지 않는 상태 전이입니다.',
-  [ErrorCode.FORK_SOURCE_INVALID]: '발행 완료/보관 상태의 발행 단위만 복제할 수 있습니다.',
+  [ErrorCode.FORK_SOURCE_INVALID]: '발행 완료/보관 상태의 발행본만 복제할 수 있습니다.',
   [ErrorCode.ENTITY_IN_USE]: '하위 리소스가 있어 삭제할 수 없습니다.',
   [ErrorCode.DOCUMENT_LOCKED]: '다른 사용자 또는 다른 탭에서 편집 중인 문서입니다.',
   [ErrorCode.DOCUMENT_TEMPLATE_LOCKED]: '다른 사용자 또는 다른 탭에서 편집 중인 문서 템플릿입니다.',

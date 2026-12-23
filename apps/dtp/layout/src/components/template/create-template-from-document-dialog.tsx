@@ -182,7 +182,7 @@ export const CreateTemplateFromDocumentDialog = ({
   const selectedTitleName =
     titles.find((option) => option.uid === titleUid)?.name ?? '출판물을 선택하세요';
   const selectedEditionName =
-    editions.find((edition) => edition.uid === editionUid)?.name ?? '발행본를 선택하세요';
+    editions.find((edition) => edition.uid === editionUid)?.name ?? '발행본을 선택하세요';
   const selectedDocumentName =
     documents.find((document) => document.uid === documentUid)?.title ?? '문서를 선택하세요';
 
@@ -242,7 +242,7 @@ export const CreateTemplateFromDocumentDialog = ({
                   className="w-full"
                   disabled={titleUid === '' || loadingEditions}
                 >
-                  <SelectValue placeholder="발행본를 선택하세요">
+                  <SelectValue placeholder="발행본을 선택하세요">
                     {loadingEditions ? '불러오는 중...' : selectedEditionName}
                   </SelectValue>
                 </SelectTrigger>

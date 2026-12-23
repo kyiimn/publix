@@ -276,7 +276,7 @@ pnpm --filter layout-element build
 | 편집기 라우트 | `apps/dtp/layout/src/routes/editor.$documentUid.tsx` | `LayoutEditor` 사용·`SaveAsTemplateDialog`·`layout-loader` 스코프·cleanup(`setLayoutResourceTitleUid(null)`·`releaseAssetImageCache`)·`AppShell` 헤더·`UnitProvider`·`routeTree` |
 | 템플릿 다이얼로그 | `apps/dtp/layout/src/components/template/save-as-template-dialog.tsx`(+ `.test.tsx`)·`create-template-from-spec-dialogs.tsx`(+ `.test.tsx`)·`paper-spec-dialog.tsx` | 폼·검증·`stripEditorMetadata`·payload 빌더·`SelectValue` 라벨·`disablePointerDismissal`·`onCreated` |
 | 문서 다이얼로그(규격 생성) | `apps/dtp/layout/src/components/document/document-dialog.tsx` | 템플릿 Select + `CreateTemplateFromSpecDialogs` 사용 예, 로컬 zod 폼 관례 |
-| 발행단위 화면 | `apps/dtp/layout/src/routes/_publisher/editions.$titleUid.tsx` | 페이지 헤더(234~248행)·문서 행 `<li>`(300~322행)·`DocumentDialog` 배치·`refreshData`·`resolveSubmitError` |
+| 발행본 화면 | `apps/dtp/layout/src/routes/_publisher/editions.$titleUid.tsx` | 페이지 헤더(234~248행)·문서 행 `<li>`(300~322행)·`DocumentDialog` 배치·`refreshData`·`resolveSubmitError` |
 | 상태 다이얼로그 | `apps/dtp/layout/src/components/edition/edition-dialog.tsx` `EditionStatusDialog`(744행~) | 대상 상태 Select·제출 흐름·에러 표시 |
 | 게시 페이지 관례 | `apps/dtp/layout/src/routes/_publisher/compositions.tsx`·`routes/_publisher/index.tsx` | URL search(zod)·`useDebouncedSearch`·`useSaveRouteSearch`·`DataTable` serverSide·`onRowDoubleClick` |
 | 액션 셀 관례 | `apps/dtp/layout/src/components/title/publisher-columns.tsx` | 작업 컬럼 버튼 + `stopPropagation` |
@@ -308,7 +308,7 @@ pnpm --filter layout-element build
 | 5 | 템플릿 카탈로그·작성 화면 부재 | `apps/dtp/layout/src/routes/_publisher/` (`index.tsx`·`editions.$titleUid.tsx`·`compositions.tsx`만 존재), `components/template/`(다이얼로그 3종만) | 문서 템플릿 목록/메타/삭제/작성 캔버스 라우트 없음 |
 | 6 | 템플릿 콘텐츠 조회 API 부재 | `document-template.route.ts` | GET content 라우트 없음. `DocumentTemplateService.readContent`는 미라우트이고 `readDocumentTemplateContent` 의존(비활성 422)으로 관리·편집 용도 부적합 |
 | 7 | 전체 목록 API 제약 | `document-template.service.ts` `list` | `titleUid` 미지정 시 업체 공용만. 전 출판물 카탈로그 불가 |
-| 8 | **타이틀 읽기 게이트 결함(발견)** | `edition-workflow.ts` `ROLE_ACTION_RULES`(45~78행), `title.service.ts` `getByUid`(176~180행), `document-template.service.ts`(67·84행) 외 §4.7 사이트 | 모든 역할이 `VIEW` 역량을 갖고 `title.getByUid`도 any-role 판정인데, 타이틀 스코프 읽기 게이트가 `assertTitleRole(..., "VIEWER")` 문자열이라 **VIEWER 미겸유 역할(PLANNER·EDITOR 등) 사용자가 읽기에서 403**. 결과적으로 PLANNER-only 사용자는 템플릿 목록(`?titleUid=`·`scope=all` 이전)·구성 템플릿·제목 리소스(`/resources?titleUid=`, 타이틀 전용 폰트 파일)·발행단위 목록(`/editions?titleUid=`)이 동작하지 않는다 |
+| 8 | **타이틀 읽기 게이트 결함(발견)** | `edition-workflow.ts` `ROLE_ACTION_RULES`(45~78행), `title.service.ts` `getByUid`(176~180행), `document-template.service.ts`(67·84행) 외 §4.7 사이트 | 모든 역할이 `VIEW` 역량을 갖고 `title.getByUid`도 any-role 판정인데, 타이틀 스코프 읽기 게이트가 `assertTitleRole(..., "VIEWER")` 문자열이라 **VIEWER 미겸유 역할(PLANNER·EDITOR 등) 사용자가 읽기에서 403**. 결과적으로 PLANNER-only 사용자는 템플릿 목록(`?titleUid=`·`scope=all` 이전)·구성 템플릿·제목 리소스(`/resources?titleUid=`, 타이틀 전용 폰트 파일)·발행본 목록(`/editions?titleUid=`)이 동작하지 않는다 |
 
 ### 4.2 확정 결정 P1~P14
 
@@ -323,7 +323,7 @@ pnpm --filter layout-element build
 | **P7** | 템플릿 작성 패널 = `BUILTIN_PANELS` 중 **`book` 제외**(호스트 기사·화상 패널 제외) | C01·C03 |
 | **P8** | `/templates` 생성 진입 = **용지 규격 + 기존 문서에서 둘 다** | T04·T05 |
 | **P9** | 작성 라우트 = **`/template-editor/$templateUid`**(풀스크린, `_publisher` 레이아웃 밖) | C03 |
-| **P10** | 진입점: 발행단위 문서 행 "템플릿으로 저장" + 발행단위 화면 "문서 템플릿" 링크 + publisher 내비 `/templates` 카탈로그. **`/admin` 무수정** | C04·T03 |
+| **P10** | 진입점: 발행본 문서 행 "템플릿으로 저장" + 발행본 화면 "문서 템플릿" 링크 + publisher 내비 `/templates` 카탈로그. **`/admin` 무수정** | C04·T03 |
 | **P11** | (계획 중 발견) 타이틀 스코프 읽기 게이트를 `assertTitleAnyRole`(역할 1개 이상)로 일반화 | A02 |
 | **P12** | 출력 전 드리프트 비교 = **저장본**(`preferActiveLive: false`). 배지 갱신 시점 = 마운트·북 변경·동기화 다이얼로그 닫힘·프리플라이트 후·북 전체 갱신 후 | P04·P05 |
 | **P13** | 서브셋 출력: 경고 표시·동기화 대상 = **서브셋 ∩ 드리프트** | P05 |
@@ -406,8 +406,8 @@ export const detectBookSyncDrift = (
 
 | 경로 | 파일 | 성격 | 변경 |
 | --- | --- | --- | --- |
-| `/` | `routes/_publisher/index.tsx` | publisher 홈(출판물 목록) | 무변경 — 행 버튼 미추가(내비·발행단위 화면 링크로 진입; 의도적 제외) |
-| `/editions/$titleUid` | `routes/_publisher/editions.$titleUid.tsx` | 발행단위/문서 | **헤더 "문서 템플릿" 링크 + 문서 행 "템플릿으로 저장"**(C04) |
+| `/` | `routes/_publisher/index.tsx` | publisher 홈(출판물 목록) | 무변경 — 행 버튼 미추가(내비·발행본 화면 링크로 진입; 의도적 제외) |
+| `/editions/$titleUid` | `routes/_publisher/editions.$titleUid.tsx` | 발행본/문서 | **헤더 "문서 템플릿" 링크 + 문서 행 "템플릿으로 저장"**(C04) |
 | `/compositions` | `routes/_publisher/compositions.tsx` | 구성 템플릿 카탈로그 | 무변경 |
 | `/templates` | `routes/_publisher/templates.tsx` **신규** | 문서 템플릿 카탈로그 | T03·T04·T05 |
 | `/template-editor/$templateUid` | `routes/template-editor.$templateUid.tsx` **신규** | 문서 템플릿 작성 캔버스(top-level 풀스크린) | C03 |
@@ -424,7 +424,7 @@ export const detectBookSyncDrift = (
 | `/editor/$documentUid` 헤더 | "템플릿으로 저장"(기존) | 활성 문서 → 생성 → "작성 화면에서 열기" + 피커 기본 템플릿 UID 저장 | H04 |
 | 초기화 마법사·문서 다이얼로그 | "새 용지 규격으로 만들기"(기존) | 인라인 생성(작성 화면 이동 없음) | 기존 유지 |
 | `/templates` 툴바 | "새 템플릿 — 용지 규격" | 규격 다이얼로그 → 템플릿 생성 → 작성 화면 열기 | T04 |
-| `/templates` 툴바 | "새 템플릿 — 기존 문서에서" | 출판물→발행단위→문서 선택 → 내용 로드 → 저장 다이얼로그 → 작성 화면 열기 | T05 |
+| `/templates` 툴바 | "새 템플릿 — 기존 문서에서" | 출판물→발행본→문서 선택 → 내용 로드 → 저장 다이얼로그 → 작성 화면 열기 | T05 |
 | `/templates` 액션 셀·행 더블클릭 | "작성" 버튼 → `/template-editor/$templateUid` / 더블클릭 → 정보 수정 | C03·T02 |
 | 북 패널 툴바 | "템플릿으로 저장" | 스타일 소스 문서 → 호스트 `SaveAsTemplateDialog` | P06·H04 |
 
@@ -519,7 +519,7 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
 ```
 생성 경로(5):
   A) 편집기 헤더 "템플릿으로 저장" (기존 + H04: 작성 화면 링크·피커 기본 템플릿 UID)
-  B) 발행단위 문서 행 "템플릿으로 저장" (C04)
+  B) 발행본 문서 행 "템플릿으로 저장" (C04)
   C) 북 패널 소스 문서 "템플릿으로 저장" (P06·H04)
   D) /templates "새 템플릿 — 용지 규격" (T04)
   E) /templates "새 템플릿 — 기존 문서에서" (T05)
@@ -859,7 +859,7 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
   1. `edition-guard.ts`에 `assertTitleAnyRole` 추가(§4.7 코드, JSDoc 예시·`@throws 403/404`). `resolveTitleRoles`가 미존재/타사 타이틀에 404를 던지는 기존 동작 유지.
   2. §4.7 표 8파일의 읽기 게이트를 전부 `assertTitleAnyRole(user, titleUid)`로 치환한다. 쓰기 게이트(`PLANNER`/`EDITOR`/`APPROVER`/`FORCE_UNLOCK`)는 변경 금지.
   3. `title.service.getByUid` 인라인 `roles.size === 0` 검사를 제거하고 헬퍼 호출(동작 동일).
-  4. ENDPOINT.md: 해당 엔드포인트(목록/조회)의 게이트 문구를 "(타이틀) 역할 1개 이상"으로 갱신(문서 템플릿·구성 템플릿·리소스 번들/폰트·발행단위 목록·출판물·기사·자산·타이틀 조회).
+  4. ENDPOINT.md: 해당 엔드포인트(목록/조회)의 게이트 문구를 "(타이틀) 역할 1개 이상"으로 갱신(문서 템플릿·구성 템플릿·리소스 번들/폰트·발행본 목록·출판물·기사·자산·타이틀 조회).
   5. 검증 grep: `grep -rn 'assertTitleRole(.*"VIEWER"' apps/dtp/api/src --include='*.ts'` 결과 0(테스트 제외).
 - **필수 테스트:**
   1. `edition-guard.test.ts`: `assertTitleAnyRole` — 타이틀 PLANNER-only 통과 / 무역할 403 `ROLE_DENIED` / 미존재·타사 타이틀 404.
@@ -1005,7 +1005,7 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
 - **구현 명세:** `BookHostAdapter`에 다음을 추가(JSDoc 포함):
   ```ts
   /**
-   * 발행 단위가 현재 편집 가능(DRAFT)한지 여부. 미지정 시 true로 간주한다.
+   * 발행본이 현재 편집 가능(DRAFT)한지 여부. 미지정 시 true로 간주한다.
    * false이면 BookPane은 출력 전 확인에서 "동기화 후 출력"을 제공하지 않고 안내만 표시한다.
    */
   canEditDocuments?: boolean;
@@ -1045,7 +1045,7 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
   };
   ```
   - 본문: 제목 "스타일 동기화 필요", 설명 "출력 전에 스타일 소스와 동기화되지 않은 문서가 있습니다." + `lines.map`으로 `문서명: <formatBookSyncDriftItems(items)>` 목록(`data-book-drift-line`, `documentId`).
-  - `canSync === false`: 안내 문구 `발행 단위가 DRAFT 상태일 때만 동기화할 수 있습니다. DRAFT에서 동기화 후 승인하세요.` 표시 + "동기화 후 출력" 버튼 미표시.
+  - `canSync === false`: 안내 문구 `발행본이 DRAFT 상태일 때만 동기화할 수 있습니다. DRAFT에서 동기화 후 승인하세요.` 표시 + "동기화 후 출력" 버튼 미표시.
   - Footer: `[취소]`(onOpenChange(false)) / `[그대로 출력]`(`onProceed`) / canSync 시 `[동기화 후 출력]`(`onSyncAndProceed`). `busy`면 버튼 비활성.
   - `disablePointerDismissal` 사용(기존 다이얼로그 관례).
 - **필수 테스트 (`book-sync-drift-confirm-dialog.test.tsx`):**
@@ -1553,7 +1553,7 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
 
 > **구현 상태:** ✅ 완료 (2026-12-22).
 
-- **목표:** 발행단위 문서를 선택해 그 내용으로 문서 템플릿을 생성하는 진입을 만든다(결정 P8).
+- **목표:** 발행본 문서를 선택해 그 내용으로 문서 템플릿을 생성하는 진입을 만든다(결정 P8).
 - **선순 조건:** WU-T03, WU-H02.
 - **원천 패턴:** `components/template/save-as-template-dialog.tsx`, `components/document/document-dialog.tsx`(Select 라벨), `lib/book/source-document-template.ts`(H04 헬퍼 재사용), `@publix/core` `fetchApi`/`buildQueryString`.
 - **대상 파일:**
@@ -1563,12 +1563,12 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
   - `[CREATE]` `apps/dtp/layout/src/components/template/create-template-from-document-dialog.test.tsx`
 - **구현 명세:**
   1. `CreateTemplateFromDocumentDialog` props: `{ open, onOpenChange, titles: readonly SaveAsTemplateTitleOption[], onCreated: (template) => void, onOpenTemplateEditor: (template) => void }`.
-     - 파생 조회: 출판물(`titles` prop, 외부에서 전달 — 추가 조회 없음) → 발행단위(`GET /editions?titleUid=<uid>&page=1&limit=100` — title 변경 시 조회, 초기화) → 문서(`GET /documents?editionUid=<uid>&page=1&limit=100` — edition 변경 시 조회, 초기화). 모든 Select는 `SelectValue` children 함수 라벨(`RULES.md#select`).
+     - 파생 조회: 출판물(`titles` prop, 외부에서 전달 — 추가 조회 없음) → 발행본(`GET /editions?titleUid=<uid>&page=1&limit=100` — title 변경 시 조회, 초기화) → 문서(`GET /documents?editionUid=<uid>&page=1&limit=100` — edition 변경 시 조회, 초기화). 모든 Select는 `SelectValue` children 함수 라벨(`RULES.md#select`).
      - 문서 선택 후 "이 문서로 템플릿 만들기" 버튼 활성 → 클릭 시 `loadSourceDocumentTemplateData(documentUid)`(H04 헬퍼 재사용 — `/documents/:uid` + `/content`) 호출 → 성공 시 `SaveAsTemplateDialog` 오픈(props: `data`, `titleOptions={titles}`, `defaultTitleUid=선택 titleUid`, `defaultScope="title"`, `initialName=문서 제목`, `onCreated`, `createdActions` "작성 화면에서 열기").
      - 로딩/에러 상태 인라인 표시(목록·내용 조회 실패 시 에러 문구).
   2. `TemplateCreateActions`에 버튼 "새 템플릿 — 기존 문서에서" + 위 다이얼로그 렌더.
 - **필수 테스트 (`create-template-from-document-dialog.test.tsx` — jsdom fetch 모킹):**
-  1. 출판물 선택 → `/editions?...` 호출 → 발행단위 옵션 라벨; 발행단위 선택 → `/documents?...` 호출 → 문서 옵션 라벨.
+  1. 출판물 선택 → `/editions?...` 호출 → 발행본 옵션 라벨; 발행본 선택 → `/documents?...` 호출 → 문서 옵션 라벨.
   2. 문서 선택·확정 → `/documents/:uid` + `/documents/:uid/content` 호출 → `SaveAsTemplateDialog` 초기값(문서명·defaultTitleUid·titleOptions) 반영.
   3. 저장 제출 → `POST /document-templates` payload `titleUid=선택 출판물`, `data`에 `_editorMetadata` 미포함.
   4. 선택 미완료 → 확정 버튼 disabled. 로드 실패 → 에러 표시.
@@ -1704,7 +1704,7 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
   ```
 - **완료 기준:** [x] 타입체크·헬퍼 테스트 GREEN [x] `routeTree.gen.ts`에 라우트 반영 [x] `layout-element`·`layout-editor` 추가 수정 0 [x] `_editorMetadata` 제거 저장 [x] LWW 안내 표시.
 
-## WU-C04: 발행단위 화면 진입(문서 행 템플릿 저장 + 헤더 링크)
+## WU-C04: 발행본 화면 진입(문서 행 템플릿 저장 + 헤더 링크)
 
 > **구현 상태:** ✅ 완료 (2026-12-22).
 
@@ -1714,7 +1714,7 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
 - **대상 파일:**
   - `[MODIFY]` `apps/dtp/layout/src/routes/_publisher/editions.$titleUid.tsx`
 - **구현 명세:**
-  1. 헤더: 발행단위 추가 버튼 옆에 `<Button size="sm" variant="outline" onClick={() => void navigate({ to: '/templates', search: { search: '', page: 1, limit: 20, titleUid } })}>문서 템플릿</Button>`.
+  1. 헤더: 발행본 추가 버튼 옆에 `<Button size="sm" variant="outline" onClick={() => void navigate({ to: '/templates', search: { search: '', page: 1, limit: 20, titleUid } })}>문서 템플릿</Button>`.
   2. 문서 행(`docs.map` `<li>`)에 버튼 추가: `편집기 열기` 옆 `<Button size="sm" variant="outline" disabled={...loading} onClick={() => void handleOpenSaveTemplate(doc)}>템플릿으로 저장</Button>`.
   3. `handleOpenSaveTemplate(doc: DocumentResponse)`:
      - `loadSourceDocumentTemplateData(doc.uid)`(H04 헬퍼 재사용) → null이면 `error` 배너 "문서 내용을 불러올 수 없습니다."
@@ -1739,7 +1739,7 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
 
 > **구현 상태:** ✅ 완료 (2026-12-22).
 
-- **목표:** 발행단위의 모든 북에 대해 저장본 기준 동기화 드리프트를 수집·요약하는 헬퍼를 만든다(§4.6).
+- **목표:** 발행본의 모든 북에 대해 저장본 기준 동기화 드리프트를 수집·요약하는 헬퍼를 만든다(§4.6).
 - **선순 조건:** WU-EN02, WU-S01, WU-A03, WU-H01(`toBookData` export).
 - **원천 패턴:** `api-book-adapter.ts` `toBookData`·`buildDocumentStatus`, `lib/book/index.ts` barrel, `detectBookSyncDrift`·`summarizeBookSyncDrift`·`resolveEffectiveBookSyncOptions`.
 - **대상 파일:**
@@ -1760,7 +1760,7 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
   };
 
   /**
-   * 발행단위의 저장본 기준 북 동기화 드리프트를 수집한다.
+   * 발행본의 저장본 기준 북 동기화 드리프트를 수집한다.
    * - GET /books?editionUid= → 각 북 GET /books/:uid(상세) → 문서별 GET /documents/:uid/content(저장본)
    * - 문서 로드 실패/404는 스킵(해당 문서는 드리프트 판정 대상 제외)
    * - 북 없음/문서 없음/소스 문서 누락 → 빈 요약
@@ -1785,7 +1785,7 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
   ```
 - **완료 기준:** [x] GREEN [x] `toBookData` 단일 소스 재사용(변환 중복 0) [x] 저장본 기준(C-7-2) [x] 드리프트 판정 재구현 0.
 
-## WU-W02: `EditionStatusDialog` 비차단 경고 + 발행단위 페이지 배선
+## WU-W02: `EditionStatusDialog` 비차단 경고 + 발행본 페이지 배선
 
 > **구현 상태:** ✅ 완료 (2026-12-22).
 
@@ -1877,7 +1877,7 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
   - `[CREATE]` `e2e/dtp/tests/book-sync-template-flow.spec.ts`
   - `[MODIFY]` `e2e/dtp/README.md` — 시나리오 표 9행 추가·Last recorded run 갱신
 - **구현 명세(시나리오):**
-  1. PLANNER 시드 로그인 → 발행단위/문서 2개(동일 템플릿) → 초기화 마법사로 Book 생성(또는 기존 북) → 편집기 열기 → 북 패널 표시.
+  1. PLANNER 시드 로그인 → 발행본/문서 2개(동일 템플릿) → 초기화 마법사로 Book 생성(또는 기존 북) → 편집기 열기 → 북 패널 표시.
   2. 스타일 소스 문서에서 스타일 정의 변경 후 저장 → 북 패널 툴바 "템플릿으로 저장" → `SaveAsTemplateDialog` 제출 → `/templates`에서 새 템플릿 확인 → "작성" → `/template-editor/$templateUid` 로드·저장.
   3. 북 패널 "동기화 필요" 배지 표시 → "PDF 내보내기"(DRAFT proof) → `BookSyncDriftConfirmDialog` → "동기화 후 출력" → 대상 문서 스타일이 소스와 일치(API/편집기 확인).
   4. 북 패널 "문서 추가" → 새 문서 모드 → 템플릿 선택 → 추가 → 생성 문서 `GET /documents/:uid/content`가 템플릿 저장 시점 데이터와 바이트(JSON) 일치.
@@ -2111,7 +2111,7 @@ Phase T~G 구현은 계획 대비 충실하며, "테스트만 통과하는 구�
 #### D.9.1 발견·수정 결함 (전량 직접 수정)
 
 - **MOD-11 [비동기 경합 + Select 미비활성 — `EditionStatusDialog`]** `apps/dtp/layout/src/components/edition/edition-dialog.tsx` — `phase === 'checking'` 중에도 상태 선택 `<Select>`가 비활성화되지 않았고, `checkSyncDrift` 요청에 순번 가드가 없었다. 따라서 조회 진행 중 대상 상태를 변경하거나 다이얼로그를 닫아도 이전 프로미스가 resolve되면 `setWarning`/`setPhase('warned')` 또는 **`submitTo(edition, oldTarget)`가 그대로 실행되는 실결함**이 있었다. **수정**: `checkSeqRef` 요청 순번 가드 추가(`open`/`target` 변경 시 증가 — 이전 요청 결과·에러·제출 무시), `Select`에 `disabled={submitting || phase === 'checking'}` 적용. `edition-status-dialog.test.tsx`에 회귀 단언 추가(`checking` 중 Select trigger disabled + 다이얼로그 닫힘 후 stale resolve 시 `onSubmit` 미호출).
-- **MOD-12 [스테일 목록 잔존 — `CreateTemplateFromDocumentDialog`]** `apps/dtp/layout/src/components/template/create-template-from-document-dialog.tsx` — `titleUid` 변경 시 `editions`를, `editionUid` 변경 시 `documents`를 비우지 않았고, 각 목록 조회 실패(`catch`)에서도 이전 목록을 비우지 않았다. 결과적으로 출판물 A→B 전환 직후 또는 B 조회 실패 시 **출판물 A의 발행 단위가 그대로 선택 가능한 상태**가 되었다. **수정**: `titleUid` 변경·에러 시 `setEditions([])`, `editionUid` 변경·에러 시 `setDocuments([])`. `create-template-from-document-dialog.test.tsx`에 회귀 테스트 추가(`clears stale editions when switching to a title whose edition fetch fails`).
+- **MOD-12 [스테일 목록 잔존 — `CreateTemplateFromDocumentDialog`]** `apps/dtp/layout/src/components/template/create-template-from-document-dialog.tsx` — `titleUid` 변경 시 `editions`를, `editionUid` 변경 시 `documents`를 비우지 않았고, 각 목록 조회 실패(`catch`)에서도 이전 목록을 비우지 않았다. 결과적으로 출판물 A→B 전환 직후 또는 B 조회 실패 시 **출판물 A의 발행본이 그대로 선택 가능한 상태**가 되었다. **수정**: `titleUid` 변경·에러 시 `setEditions([])`, `editionUid` 변경·에러 시 `setDocuments([])`. `create-template-from-document-dialog.test.tsx`에 회귀 테스트 추가(`clears stale editions when switching to a title whose edition fetch fails`).
 - **MOD-13 [모순된 상태 문구 + 저장 후 수정일 미갱신 — `template-editor.$templateUid.tsx`]** `apps/dtp/layout/src/routes/template-editor.$templateUid.tsx` — ① 저장 성공(`statusMessage = '저장되었습니다'`) 뒤 재편집 시 `onDirtyChange`가 `statusMessage`를 지우지 않아 헤더에 `'저장되었습니다'`와 `'저장되지 않은 변경'`이 동시 노출되었다. ② `PUT /document-templates/:uid/content`가 갱신된 `DocumentTemplateResponse`를 반환함에도 무시해 헤더 수정일이 갱신되지 않았다. **수정**: `onDirtyChange`에서 `setStatusMessage(null)`, 저장 성공 시 반환값으로 `source.template` 갱신.
 - **MOD-14 [비동기 경합·언마운트 가드 누락 — `templates.tsx`]** `apps/dtp/layout/src/routes/_publisher/templates.tsx` — `refreshData`에 순번 가드가 없어 빠른 검색·페이지·스코프 전환 시 이전 응답이 최신 목록을 덮어쓸 수 있었고, `/titles?mine=true` effect에 `cancelled` 가드가 없었으며 실패 시 `refreshData`의 에러 메시지를 덮어썼다. **수정**: `listSeqRef` 순번 가드, `/titles?mine=true` `cancelled` 가드 및 `setError((prev) => prev ?? ...)`.
 - **MOD-15 [닫힘 후 데이터 잔존·출판물 전환 가드 누락 — `editions.$titleUid.tsx`]** `apps/dtp/layout/src/routes/_publisher/editions.$titleUid.tsx` — `SaveAsTemplateDialog` 닫힘 시 `templateData`가 메모리에 잔존했고, `titleUid` 전환 중 `handleOpenSaveTemplate` 응답이 도착하면 이전 출판물 문서로 다이얼로그가 열릴 수 있었다. **수정**: `templateSeqRef` 순번 가드 및 `titleUid` 변경 시 상태 초기화, 다이얼로그 닫힘 시 `setTemplateData(null)`.

@@ -561,7 +561,7 @@ BookDataSourceAdapter (DB 또는 .pubxbook 로컬 파일) + PdfResourceProvider
     } | undefined>;
     /** (선택) 현재 열린 문서의 편집 잠금 TTL 연장(heartbeat) */
     heartbeatDocumentLock?: (documentId: string) => Promise<void>;
-    /** (선택) 발행단위 인쇄·제본 사양 — 책등 폭 표시·중철 4배수 프리플라이트 입력 */
+    /** (선택) 발행본 인쇄·제본 사양 — 책등 폭 표시·중철 4배수 프리플라이트 입력 */
     printSpec?: BookPrintSpec | null;
   };
   
@@ -1413,7 +1413,7 @@ model BookDocument {
 
 | Method | Path | 상태 코드 | 필요 역할 | 핵심 동작 및 에러 코드 |
 | --- | --- | --- | --- | --- |
-| `GET` | `/editions/:editionUid/books` | `200` | `VIEWER` | 발행 단위(`Edition`) 소속 북 목록 조회 |
+| `GET` | `/editions/:editionUid/books` | `200` | `VIEWER` | 발행본(`Edition`) 소속 북 목록 조회 |
 | `POST` | `/editions/:editionUid/books` | `201` | `EDITOR` | 새 북 생성 (`PUBLISHED` 상태면 `409 EDITION_IMMUTABLE`) |
 | `GET` | `/books/:uid` | `200` | `VIEWER` | 북 매니페스트(`BookData` 호환) + 각 문서의 `version`, `isLock`, `lockUserName`, `lockExpiresAt` 반환 (`404 BOOK_NOT_FOUND`) |
 | `PATCH` | `/books/:uid` | `200` | `EDITOR` | 제목·스타일소스·`numberingOptions`·`syncOptions` 수정. `version` 불일치 → `409 VERSION_CONFLICT` |
@@ -1552,7 +1552,7 @@ my-book/
 
 * **필수 테스트 (`book.service.test.ts`):**
 
-  1. 타 업체(`companyUid` 불일치) 또는 권한 부족(`DENY` 우선 포함) 북 접근 시 403/404 격리 검증 및 `PUBLISHED` 발행 단위 수정 시 `409 EDITION_IMMUTABLE` 차단 검증.
+  1. 타 업체(`companyUid` 불일치) 또는 권한 부족(`DENY` 우선 포함) 북 접근 시 403/404 격리 검증 및 `PUBLISHED` 발행본 수정 시 `409 EDITION_IMMUTABLE` 차단 검증.
 
   2. `reorder` 트랜잭션 2단계 음수 오프셋(`-(idx+1)` → `0..N-1`) 갱신 시 `@@unique([bookUid, sortOrder])` 충돌 없이 순서 정확 저장.
 

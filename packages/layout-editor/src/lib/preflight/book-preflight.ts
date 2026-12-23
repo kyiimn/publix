@@ -47,7 +47,7 @@ export type BookPreflightReport = {
 /**
  * 북 프리플라이트의 인쇄·제본 사양 입력.
  *
- * 책등 폭 계산과 중철 4배수 검사에만 사용된다. 발행단위(Edition)에 인쇄 사양이
+ * 책등 폭 계산과 중철 4배수 검사에만 사용된다. 발행본(Edition)에 인쇄 사양이
  * 없는 저장소는 생략한다.
  */
 export type BookPreflightPrintSpec = {
@@ -123,7 +123,7 @@ export const resolveBookSpineWidthMm = (
  * @param book - 북 매니페스트
  * @param loadDocument - 문서 로더 (문서 ID → DocumentData | null)
  * @param options - 기본 `runPreflight` 옵션
- * @param printSpec - 발행단위 인쇄·제본 사양 (생략 시 책등·중철 규칙 미실행)
+ * @param printSpec - 발행본 인쇄·제본 사양 (생략 시 책등·중철 규칙 미실행)
  * @returns 문서별 리포트와 집계된 북 프리플라이트 리포트
  * @throws 없음 — 문서 로드 오류는 `null`로 간주한다
  */

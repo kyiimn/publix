@@ -12,7 +12,7 @@
 | [BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) | 엔진·편집기·PDF·호스트의 **Book(다문서 묶음) 확장** 명세 | "여러 문서를 하나의 책으로 묶어 번호·스타일·목차·상호참조·색인·PDF·저장소를 어떻게 구현하는가?" |
 | **본 문서** | **응용/데이터/인프라 계층 (상위)** | "웹DTP 시스템이 **무엇을 어떤 구조로 저장하고, 누가 어떤 권한으로 관리하며, 출력·협업·실시간 통신을 어떤 아키텍처로 구동하고, 무엇을 CTS에서 분리·재사용하는가?**" |
 
-즉, 본 문서에서 "도메인 모델"이라 하면 조판 엔진의 프레임/페이지 데이터(`packages/layout-element`의 `DocumentData` 등)가 아니라 **서비스 운영 단위인 업체·부서·사용자·출판물·발행단위·권한·자산·원고·출력작업**을 뜻한다.
+즉, 본 문서에서 "도메인 모델"이라 하면 조판 엔진의 프레임/페이지 데이터(`packages/layout-element`의 `DocumentData` 등)가 아니라 **서비스 운영 단위인 업체·부서·사용자·출판물·발행본·권한·자산·원고·출력작업**을 뜻한다.
 
 ---
 
@@ -29,10 +29,10 @@
 | \# | 결정 사항 | 결론 | 기대 효과 / 불변식 | 근거 절 |
 | --- | --- | --- | --- | --- |
 | D1 | 제품 분리 | 웹DTP는 신문 전용 구현(`apps/cts/*`, `packages/cts/*` — DB 포함)을 직접 재사용하지 않고, `apps/dtp/*`·`packages/dtp/*`에 신규 구축한다. `pnpm-workspace.yaml`에 두 워크스페이스 글롭을 추가한다. | CTS 신문 코드와 DTP 도서/잡지 코드가 서로의 스키마·비즈니스 규칙을 오염시키지 않는다. | §9 |
-| D2 | 지원 범위 (구 O1 확정) | **도서 + 잡지 모두** 지원한다. 발행 단위는 **단일 `Edition` 모델**로 통합하고 `Title.publicationType: 'BOOK' \| 'MAGAZINE'`으로 구분하며, 도서(판/쇄/ISBN-13)와 잡지(권/호/표지일) 필드를 선택 컬럼으로 둔다. | 하나의 발행·권한·북·출력 파이프라인으로 도서와 잡지를 모두 운영할 수 있다. | §3.2, §6.2 |
-| D3 | 도메인·권한·생명주기 (구 O2 확정) | 업체(테넌트) → 부서 → 사용자 / 업체 공용 자원 + Title 단위 폰트·색상 오버라이드 / **출판물(`Title`) → 발행 단위(`Edition`)** 2계층 + 개정판/중쇄 `fork` 모델 / 테넌트 `CompanyRole` + 콘텐츠 `RoleAssignment`(5역할 + `ALLOW\|DENY` + 워크플로 상태 매트릭스). | 수백 개 출판물에 대한 다대다 권한·예외 차단·상태별 편집 잠금·발행 완료 판의 불변성이 보장된다. | §5, §6 |
+| D2 | 지원 범위 (구 O1 확정) | **도서 + 잡지 모두** 지원한다. 발행본은 **단일 `Edition` 모델**로 통합하고 `Title.publicationType: 'BOOK' \| 'MAGAZINE'`으로 구분하며, 도서(판/쇄/ISBN-13)와 잡지(권/호/표지일) 필드를 선택 컬럼으로 둔다. | 하나의 발행·권한·북·출력 파이프라인으로 도서와 잡지를 모두 운영할 수 있다. | §3.2, §6.2 |
+| D3 | 도메인·권한·생명주기 (구 O2 확정) | 업체(테넌트) → 부서 → 사용자 / 업체 공용 자원 + Title 단위 폰트·색상 오버라이드 / **출판물(`Title`) → 발행본(`Edition`)** 2계층 + 개정판/중쇄 `fork` 모델 / 테넌트 `CompanyRole` + 콘텐츠 `RoleAssignment`(5역할 + `ALLOW\|DENY` + 워크플로 상태 매트릭스). | 수백 개 출판물에 대한 다대다 권한·예외 차단·상태별 편집 잠금·발행 완료된 발행본의 불변성이 보장된다. | §5, §6 |
 | D4 | 북 관리 + 저장소 중립 어댑터 | 웹DTP 운영 환경에서 북 매니페스트는 \*\*DB(`Book` + `BookDocument`)\*\*에 저장한다. 단, 조판 엔진(`layout-element`), 편집기(`layout-editor`), PDF 코어(`packages/pdf-renderer`)는 \*\*저장소 중립 어댑터(`BookHostAdapter`, `BookDataSourceAdapter`)\*\*를 통해 북 정의가 DB에 있든 로컬 `.pubxbook` 파일에 있든 동일하게 받아들인다. | 서버 협업(DB)과 오프라인/CLI(`.pubxbook`) 양쪽에서 동일한 엔진·UI·PDF 결과를 산출한다. | §7 |
-| D5 | 에셋·원고·배치 (구 O3 확정) | 하이브리드 DAM(`Asset.companyUid` 필수 + `Asset.titleUid?` 선택) + 불변 `AssetVersion`(웹 프록시 vs 인쇄용 원본 분리 — CTS 구현 패턴 계승). `AssetPlacement`는 문서 저장 시 자동 동기화되는 파생 인덱스. `Article`(원고)은 별도 엔티티로 v1 단방향 배치 + 수동 갱신(v2 Linked Story). | 표지·시리즈 에셋을 여러 판/쇄에 재사용하면서도 과거 발행판의 원본 이미지를 훼손하지 않으며, 편집 속도와 인쇄 품질을 동시 확보한다. | §8 |
+| D5 | 에셋·원고·배치 (구 O3 확정) | 하이브리드 DAM(`Asset.companyUid` 필수 + `Asset.titleUid?` 선택) + 불변 `AssetVersion`(웹 프록시 vs 인쇄용 원본 분리 — CTS 구현 패턴 계승). `AssetPlacement`는 문서 저장 시 자동 동기화되는 파생 인덱스. `Article`(원고)은 별도 엔티티로 v1 단방향 배치 + 수동 갱신(v2 Linked Story). | 표지·시리즈 에셋을 여러 판/쇄에 재사용하면서도 과거 발행본의 원본 이미지를 훼손하지 않으며, 편집 속도와 인쇄 품질을 동시 확보한다. | §8 |
 | D6 | API 패턴 & WS/MCP 공유 | `apps/dtp/api`는 `apps/cts/api`의 현행 **Flat Module 아키텍처**(`Route → Controller → Service → Prisma + Types`)를 계승한다(과거 `AGENTS.md`의 DDD 언급은 폐기됨). 실시간 편집 WS(`/ws/layout`)와 에이전트 MCP(`/mcp/layout`) 코어를 \*\*`packages/layout-session`\*\*으로 추출해 CTS/DTP 양쪽이 공유한다. | 불필요한 보일러플레이트 없이 CTS와 일관된 API 구조를 유지하고, DTP도 실시간 편집 및 AI 에이전트(MCP)를 동등하게 지원한다. | §9.2, §9.4 |
 | D7 | PDF 파이프라인 분리 & 데몬 출력 | 기존 `apps/pdf-gen`(CTS DB/스토리지 결합)을 \*\*`apps/cts/pdf-gen`\*\*으로 이동하고, 도메인 무관 렌더링 코어를 \*\*`packages/pdf-renderer`\*\*로 추출한다. \*\*`apps/dtp/pdf-gen`\*\*을 **서버 데몬**으로 신설해 HTTP 요청과 무관하게 DB `OutputJob` 큐를 폴링·렌더링·저장하고 결과를 DB에 피드백한다. | 수백 페이지 북 PDF 출력 시 HTTP 타임아웃·API 메모리 고갈이 발생하지 않으며, CTS와 DTP가 동일한 렌더링 코어로 화면↔PDF 100% 동일성을 유지한다. | §6.2, §9.2 |
 | D8 | 인쇄 사양·동시성 안전장치 | `Edition`에 인쇄·제본 메타데이터(판형·제본방식·종이두께 → 책등 폭 자동 계산)를 포함하고, 북 문서 재정렬은 2단계 음수 오프셋 트랜잭션으로 유니크 제약 충돌을 방지하며, 문서 잠금은 `lockExpiresAt` TTL + heartbeat + 관리자 강제 해제를 적용한다. | 인쇄 사고(책등 오차·중철 4배수 위반), DB 재정렬 에러, 브라우저 비정상 종료로 인한 영구 좀비 잠금을 구조적으로 차단한다. | §6.2, §7.5 |
@@ -77,14 +77,14 @@ publix는 TypeScript(strict) + pnpm workspaces 모노레포로, **브라우저�
 | 관점 | 신문 (웹CTS) | 도서 (웹DTP) | 잡지 (웹DTP) |
 | --- | --- | --- | --- |
 | 발행 주기 | **매일/주** — 발행물이 단명 | **판/쇄 단위** — 출판물이 수년\~수십 년 존속 | **월/주 단위(호)** — 출판물이 장기 존속 |
-| 출판물의 수명 | 매체(`MediaInfo`) 자체가 상위 단위. 발행물은 날짜로 소멸 | 출판물(`Title`)이 ISBN·시리즈·저자와 함께 장기 존속. 발행 단위가 아니라 **출판물의 정체성** | 출판물(`Title`)이 ISSN·브랜드와 함께 장기 존속 |
-| 발행 단위의 키 | **발행일**(`pubDate`, `YYYYMMDD` 문자열) | **판/쇄** (제1판, 개정판, 초쇄, 재쇄) | **권/호** (제12권 3호, 2026년 1월호) |
+| 출판물의 수명 | 매체(`MediaInfo`) 자체가 상위 단위. 발행물은 날짜로 소멸 | 출판물(`Title`)이 ISBN·시리즈·저자와 함께 장기 존속. 발행본이 아니라 **출판물의 정체성** | 출판물(`Title`)이 ISSN·브랜드와 함께 장기 존속 |
+| 발행본의 키 | **발행일**(`pubDate`, `YYYYMMDD` 문자열) | **판/쇄** (제1판, 개정판, 초쇄, 재쇄) | **권/호** (제12권 3호, 2026년 1월호) |
 | 자산의 수명 | 당일 광고·기사·사진은 다음 날 무의미 | **표지·시리즈 브랜드 에셋·삽화가 출판물 생애 전반에 재사용** | 호와 호 사이 재사용 |
 | 광고 | 핵심 도메인(광고 지역·광고 규격·광고 지면이 전부 전용 모델) | 사실상 없음(후순위) | 부분 존재 |
 | 편집 단위의 축 | **지면(면)** — 오늘자 12면 경제 3면 | **문서(장)와 북(Book)** — 문서 여러 개를 묶어 하나의 책으로 | 지면과 문서/북 혼합 |
 | 권한의 스코프 | 매체 단위("이 신문의 기자") | **출판물/판 단위**("이 책의 편집자", "제2판 검수자") — 출판물이 수백 개일 수 있음 | 출판물/호 단위 |
 
-**핵심 함의:** 신문 CTS는 "날짜를 잡으면 모든 것이 그 아래 매달리는" 모델이고, 도서/잡지 DTP는 "출판물이 먼저 있고 그 아래 발행 단위(판/쇄/호)가 늘어나는" 모델이다. 이 때문에 최소한 **출판물 계층과 발행 단위 계층을 분리 신설**해야 하며, 신문 모델(`MediaInfo` + `pubDate` 중심)을 우겨넣을 수 없다.
+**핵심 함의:** 신문 CTS는 "날짜를 잡으면 모든 것이 그 아래 매달리는" 모델이고, 도서/잡지 DTP는 "출판물이 먼저 있고 그 아래 발행본(판/쇄/호)이 늘어나는" 모델이다. 이 때문에 최소한 **출판물 계층과 발행본 계층을 분리 신설**해야 하며, 신문 모델(`MediaInfo` + `pubDate` 중심)을 우겨넣을 수 없다.
 
 ### 3.3 웹CTS 현재 데이터베이스 스키마 및 API 구조 개요
 
@@ -97,7 +97,7 @@ CompanyInfo (업체 = 멀티테넌트 루트)
 ├─ CompanyRole (매체/사용자/면 수 한도, 보관일, 스토리지/MCP 한도)
 └─< MediaInfo (신문 매체: pressNum 호수, publishDays "0,1,2,3,4,5,6",
 │              serverJobTime 등 신문 특화 필드)
-     ├─< EditionInfo (지역판) / SectionInfo (섹션) / RegionInfo / AdRegionInfo
+     ├─< EditionInfo (판) / SectionInfo (섹션) / RegionInfo / AdRegionInfo
      ├─< Article / Ad / Image   (모두 pubDate + editionUid + sectionUid + page 소속;
      │                           이미지는 웹 프록시 / 인쇄용 원본 분리 구현 완료)
      ├─< Publish (매체+발행일) ─< PagePlan (일별 지면 계획) ─< PageLayout / PrintControl
@@ -109,9 +109,9 @@ CompanyInfo (업체 = 멀티테넌트 루트)
 재사용 가능성 판정:
 
 * **패턴으로 계승(모델은 신규):** 업체/부서/사용자 3계층, 업체 공용 자원(폰트·색상·단위·출력), 이미지 웹 프록시 vs 인쇄 원본 분리 파이프라인, 락/버전(`isLock`/`lockUserUid`/`version`), 생성/수정자 감사 컬럼, `Log` 감사 로그, `CompanyRole` 한도 체계.
-* **재사용 불가(신문 특화):** `MediaInfo`(호수·발행 요일 등 신문 매체 특화), `pubDate Char(8)` 소속 체계, 광고 도메인 전체(`Ad`/`AdRegionInfo`/`AdInfo`), 지역판 `EditionInfo`, 일간 지면 계획(`Publish`→`PagePlan`→`PageLayout`), `UserRole`의 매체 스코프 부울 역할(도서는 출판물·판 단위 다대다 권한 필요, §6.3).
+* **재사용 불가(신문 특화):** `MediaInfo`(호수·발행 요일 등 신문 매체 특화), `pubDate Char(8)` 소속 체계, 광고 도메인 전체(`Ad`/`AdRegionInfo`/`AdInfo`), 판 `EditionInfo`, 일간 지면 계획(`Publish`→`PagePlan`→`PageLayout`), `UserRole`의 매체 스코프 부울 역할(도서는 출판물·발행본 스코프 다대다 권한 필요, §6.3).
 * **API 구조 실사(`apps/cts/api/ARCHITECTURE.md`):** `cts-api`는 최초에 DDD 4계층을 시도했으나 불필요한 복잡성 때문에 **Flat Module 아키텍처**(`src/modules/{module}/{module}.{route,controller,service,types}.ts`, `Route → Controller → Service → Prisma + Types`)로 전환했다. 일부 루트 문서(`AGENTS.md` 등)에 과거 DDD 표기가 남아 있으나 현행 코드베이스 기준은 Flat Module이며, DTP API도 이 패턴을 그대로 계승한다(D6).
-* **주의(이름 충돌):** CTS의 `EditionInfo`는 신문 **지역판**(같은 날 서울판/경기판)이다. 본 문서의 \*\*발행 단위 `Edition`(판/쇄/호)\*\*와 이름만 같고 전혀 다른 개념이다. DTP 스키마 작성 시 절대 혼동하지 말 것.
+* **주의(이름 충돌):** CTS의 `EditionInfo`는 신문 **판**이다(같은 날 지역 구분은 별도 `RegionInfo`). 본 문서의 \*\*발행본 `Edition`(판/쇄/호)\*\*와 이름만 같고 전혀 다른 개념이다. DTP 스키마 작성 시 절대 혼동하지 말 것.
 
 ### 3.4 출판 용어 정리 (출판물·판·쇄·호·임프린트·ONIX·DAM)
 
@@ -120,9 +120,10 @@ CompanyInfo (업체 = 멀티테넌트 루트)
 | 용어 | 정의 | 웹DTP 모델 대응 |
 | --- | --- | --- |
 | **출판물 (Title)** | 하나의 출판물 정체성. "이 책", "이 잡지" 자체. ISBN/ISSN·시리즈·저자·임프린트가 붙는다. 잡지에서는 잡지명이 이에 해당한다 | `Title` 엔티티 |
-| **판 (Edition)** | 도서에서 **내용이 개정되어 다시 발행**되는 단위. 초판, 제2판, 개정판. 판이 바뀌면 새 ISBN이 부여되는 경우가 많다 | `Edition` (`publicationType=BOOK`, `editionNo`, `forkReason=REVISION`) |
-| **쇄 (Printing/Impression)** | **같은 판형·내용으로 다시 인쇄**하는 것. 초쇄, 2쇄, 재쇄. 부수 보충이나 오탈자 수정이 목적이며 판형·구성은 같다 | `Edition` (`publicationType=BOOK`, `printingNo`, `forkReason=REPRINT`) |
-| **호 (Issue)** | 잡지의 발행 회차. "제12권 3호", "2026년 1월호" | `Edition` (`publicationType=MAGAZINE`, `volumeNo`, `issueNo`, `coverDate`) |
+| **발행본 (Edition)** | 출판물 아래에서 실제 발행을 대표하는 단위. 도서의 판/쇄 또는 잡지의 권/호를 하나로 묶으며 상태·마감·부수·인쇄/제본 사양·북 구성을 소유한다 | `Edition` 엔티티 |
+| **판 (Edition No)** | 도서에서 **내용이 개정되어 다시 발행**되는 단위. 초판, 제2판, 개정판. 판이 바뀌면 새 ISBN이 부여되는 경우가 많다 | `Edition.editionNo` (`publicationType=BOOK`, `forkReason=REVISION`) |
+| **쇄 (Printing/Impression)** | **같은 판형·내용으로 다시 인쇄**하는 것. 초쇄, 2쇄, 재쇄. 부수 보충이나 오탈자 수정이 목적이며 판형·구성은 같다 | `Edition.printingNo` (`publicationType=BOOK`, `forkReason=REPRINT`) |
+| **호 (Issue)** | 잡지의 발행 회차. "제12권 3호", "2026년 1월호" | `Edition.volumeNo`·`Edition.issueNo`·`Edition.coverDate` (`publicationType=MAGAZINE`) |
 | **임프린트 (Imprint)** | 한 출판사 안의 브랜드/계열. 출판사는 하나여도 임프린트·시리즈마다 서체 체계와 디자인 팔레트가 다르다 | `Title.imprint` + `TitleFontPolicy`/`TitleColorOverride` (§6.4) |
 | **책등 (Spine)** | 제본된 책의 옆면(세네카). 총 페이지 수와 종이 두께에 따라 폭(mm)이 달라지므로 표지 조판 시 정확한 계산이 필수다 | `Edition`의 `bindingType`·`paperThicknessMm` 기반 자동 산출 (§6.2) |
 | **ONIX** | 출판 업계 서지 메타데이터 교환 국제 표준(ONIX for Books). 표제·저자·ISBN 등 제품 데이터의 교환 형식 | `Title` 메타데이터 설계 참조 |
@@ -138,7 +139,7 @@ CompanyInfo (업체 = 멀티테넌트 루트)
 * **비파괴적 참조:** 북은 개별 문서의 본문을 복사해 담지 않는다. **순서 있는 문서 참조 목록**과 북 전역 정책(스타일 소스, 번호 매기기 옵션, 동기화 옵션)만 저장한다.
 * **분업·성능 격리:** 여러 편집자가 장(Chapter)별 문서를 독립 편집하면서, 출력 시점에 하나의 책처럼 통합 처리한다. **웹DTP의 핵심 가치(장별 동시 편집)가 여기서 나온다.**
 * **4대 해결 영역:** ① 문서 경계를 넘는 연속 번호 매기기(페이지/챕터/섹션/명명 목록, 홀·짝 시작, 자동 빈 페이지) ② 스타일 소스 지정·동기화(문단/문자/표/마스터/목차 스타일/색상을 기준 문서에서 전파) ③ 북 범위 장문 기능(목차 TOC, 상호 참조, 색인의 문서 간 통합) ④ 일괄 프리플라이트 + 단일 CMYK PDF 출력.
-* **도메인적 함의:** 북은 "책의 물리적 조판 구성"이지 "책의 행정 정보(ISBN·저자·발행 이력)"가 아니다. 그래서 본 설계에서 북은 **발행 단위(`Edition`)에 소속되는 조판 산출물**로 위치하며, 하나의 `Edition` 아래 본문 북 + 별책부록 북처럼 복수의 북을 둘 수 있다(`Edition 1:N Book`).
+* **도메인적 함의:** 북은 "책의 물리적 조판 구성"이지 "책의 행정 정보(ISBN·저자·발행 이력)"가 아니다. 그래서 본 설계에서 북은 **발행본(`Edition`)에 소속되는 조판 산출물**로 위치하며, 하나의 `Edition` 아래 본문 북 + 별책부록 북처럼 복수의 북을 둘 수 있다(`Edition 1:N Book`).
 
 ### 3.6 현재 구현 상태 (2026-12-20 기준)
 
@@ -186,8 +187,8 @@ CompanyInfo (업체 = 멀티테넌트 루트)
 
 | 부족 항목 | 조치 | 근거 |
 | --- | --- | --- |
-| "도서? 프로젝트?"를 하나로 뭉뚱그림 | **출판물(`Title`)과 발행 단위(`Edition`) 2계층으로 분리** | 업계 전반이 출판물/발행단위를 분리(WoodWing Brand→Issue, Xpublisher Magazine→Issue, open.junixx title→work→editions). 도서는 "1 출판물 → N 판/쇄"가 기본이므로 출판물에 바로 지면을 붙이면 개정판·중쇄를 만들 수 없다 |
-| 발행 단위(판/쇄/호) 계층 및 복제 생명주기 부재 | **`Edition` 신설 + `PUBLISHED` 불변 + `fork` 복제** | 실제 지면·북·출력·마감·제본 사양이 붙는 계층이며, 발행 완료 판의 무결성을 유지하면서 중쇄·개정판을 생산해야 한다 |
+| "도서? 프로젝트?"를 하나로 뭉뚱그림 | **출판물(`Title`)과 발행본(`Edition`) 2계층으로 분리** | 업계 전반이 출판물/발행본을 분리(WoodWing Brand→Issue, Xpublisher Magazine→Issue, open.junixx title→work→editions). 도서는 "1 출판물 → N 판/쇄"가 기본이므로 출판물에 바로 지면을 붙이면 개정판·중쇄를 만들 수 없다 |
+| 발행본(판/쇄/호) 계층 및 복제 생명주기 부재 | **`Edition` 신설 + `PUBLISHED` 불변 + `fork` 복제** | 실제 지면·북·출력·마감·제본 사양이 붙는 계층이며, 발행 완료된 발행본의 무결성을 유지하면서 중쇄·개정판을 생산해야 한다 |
 | "편집권한 있는 사용자와의 직접 링크" | **조인 테이블(`RoleAssignment`) + `ALLOW/DENY` + 상태 매트릭스로 교체** | 업계 어디도 사용자↔출판물 FK 직결을 쓰지 않는다(§5 각 사례, §6.3) |
 | 자산 재사용 스코프 및 불변 버전 부재 | **하이브리드 DAM(`Asset` + `AssetVersion`) + 파생 배치(`AssetPlacement`) 신설** | 표지·시리즈 자산은 출판물 생애 전반에 재사용되며, 과거 판 재출력을 위해 버전 불변성이 필수다(§8) |
 
@@ -203,12 +204,12 @@ CompanyInfo (업체 = 멀티테넌트 루트)
 * **권한:** 사용자그룹을 Brand에 추가하고, `Authorization Rule` = `(Category × Workflow Status × Access Profile)` 조합으로 파일에 대한 행위를 제어한다. 사용자 한 명이 여러 그룹 소속 가능.
 * **핵심 원칙 두 가지:** ① **콘텐츠와 발행의 분리** — 원고를 Brand에만 소속시켜 만들어 두고, 나중에 Issue에 배정한다. ② **주기성 Brand(잡지·신문)와 프로젝트형 Brand(도서·광고)의 구분** — 권한 부여 위치도 주기성은 Brand에서, 프로젝트형은 Issue에서 주로 관리한다.
 * **Dossier:** 스토리 단위 폴더 — 관련 원고·이미지·레이아웃·참고자료를 한 곳에 모은다.
-* **시사점:** Title/발행단위 2계층, 권한=주체×범위×역할×상태 조인, 조직과 권한의 분리 — 본 설계 D3의 직접적 근거.
+* **시사점:** Title/발행본 2계층, 권한=주체×범위×역할×상태 조인, 조직과 권한의 분리 — 본 설계 D3의 직접적 근거.
 
 ### 5.2 vjoon K4
 
 * **구조:** 웹 관리 화면에서 `publications`(출판물)과 `issues`(호), `sections`, 언어 변형, 메타데이터를 관리. \*\*`departments/divisions`(부서)\*\*가 조직 단위로 존재. 서버 관리(하위 시스템·DAM·DB 연결)와 출판 관리(사용자·그룹·권한·워크플로)의 2단계 관리 계층.
-* **시사점:** 부서를 조직 단위로 두는 것의 정당성, 출판물→발행단위 구조의 재확인.
+* **시사점:** 부서를 조직 단위로 두는 것의 정당성, 출판물→발행본 구조의 재확인.
 
 ### 5.3 Fabasoft Xpublisher — 도서와 잡지 계층이 공존하는 사례
 
@@ -239,9 +240,9 @@ CompanyInfo (업체 = 멀티테넌트 루트)
 
 ### 5.8 조사로 도출한 공통 원칙 (D3의 근거)
 
-1. **출판물(`Title`)과 발행 단위(`Edition`)를 반드시 분리한다.**
+1. **출판물(`Title`)과 발행본(`Edition`)을 반드시 분리한다.**
 2. **콘텐츠(원고·자산)와 발행(배치·출력)을 분리한다.**
-3. **권한은 주체(사용자/부서) × 범위(출판물/발행단위) × 역할 × 허용/차단 × 워크플로 상태의 조합이다.** 사용자↔출판물 FK 직결은 어떤 사례에도 없다.
+3. **권한은 주체(사용자/부서) × 범위(출판물/발행본) × 역할 × 허용/차단 × 워크플로 상태의 조합이다.** 사용자↔출판물 FK 직결은 어떤 사례에도 없다.
 4. **조직 단위(부서)와 권한은 별개다.** 소속이 권한을 자동으로 결정하지 않는다.
 5. **테넌트 루트(업체) 아래에 기본 자원 설정이 붙고, 브랜드/출판물 단위로 오버라이드한다.**
 
@@ -259,8 +260,8 @@ Company (업체 / 멀티테넌트 루트)
 ├── Title (출판물: 도서·잡지 정체성, publicationType: BOOK | MAGAZINE)
 │   ├── ISBN/ISSN · 시리즈 · 임프린트 · 저자 · ONIX 메타데이터
 │   ├── TitleFontPolicy / TitleColorOverride (선택)                  [서체·팔레트 오버라이드, §6.4]
-│   ├──< Article (원고: 출판물 소속 작성 → 발행 단위 문서에 배치)      [§8.4]
-│   └──< Edition (발행 단위: 도서 판/쇄 | 잡지 호, parentEditionUid) [§6.2]
+│   ├──< Article (원고: 출판물 소속 작성 → 발행본 문서에 배치)      [§8.4]
+│   └──< Edition (발행본: 도서 판/쇄 | 잡지 호, parentEditionUid) [§6.2]
 │         ├── status: DRAFT | IN_REVIEW | APPROVED | PUBLISHED | ARCHIVED
 │         ├── 마감 · 부수 · 인쇄/제본 사양(판형·제본방식·종이두께)
 │         ├──< Document (독립 조판 문서: storageUid, version, lock+TTL)
@@ -286,9 +287,9 @@ Asset (하이브리드 DAM: companyUid 필수 + titleUid? 선택)             [�
   * CTS 공통 조직 규칙을 따른다: 업체명·부서명·사용자명·loginId는 최대 128자이고, loginId는 전역 유니크이며, 부서명은 중복될 수 있다. 사용자 한도 `0`은 무제한이다. DTP 전용 출판물·스토리지·동시 출력 쿼터와 `companyRole` 역할 모델은 별도 도메인 규칙으로 유지한다.
 * **기대 동작(불변식):** 모든 API 서비스는 `requireCompanyScope`로 요청자의 `companyUid`를 강제 필터링하며, 타 업체 리소스 접근 시 존재 여부조차 노출하지 않고 `403`/`404`로 차단한다.
 
-#### 2) Title (출판물) & Edition (발행 단위 — 구 O1 확정)
+#### 2) Title (출판물) & Edition (발행본 — 구 O1 확정)
 
-* **왜 단일 `Edition` 모델인가 (O1 확정 근거):** 도서의 판/쇄와 잡지의 호는 별도 테이블로 쪼개면 `Book`, `Document`, `RoleAssignment`, `OutputJob`, `AssetPlacement` 5개 테이블이 모두 도서용/잡지용으로 이중화되거나 다형성 FK를 써야 해 참조 무결성이 무너진다. WoodWing의 `Issue` 통합 패턴을 채택해 **발행 단위는 `Edition` 하나로 통합**하고, `Title.publicationType: 'BOOK' | 'MAGAZINE'`으로 성격을 구분한다.
+* **왜 단일 `Edition` 모델인가 (O1 확정 근거):** 도서의 판/쇄와 잡지의 호는 별도 테이블로 쪼개면 `Book`, `Document`, `RoleAssignment`, `OutputJob`, `AssetPlacement` 5개 테이블이 모두 도서용/잡지용으로 이중화되거나 다형성 FK를 써야 해 참조 무결성이 무너진다. WoodWing의 `Issue` 통합 패턴을 채택해 **발행본은 `Edition` 하나로 통합**하고, `Title.publicationType: 'BOOK' | 'MAGAZINE'`으로 성격을 구분한다.
 * **구현 명세:**
   * `Title`: `uid`, `companyUid`, `publicationType ('BOOK' | 'MAGAZINE')`, `name`, `subtitle?`, `imprint?`, `series?`, `authorsJson?`, `issn?` (잡지용), `onixMetadata?` (JSON).
   * `Edition`:
@@ -296,7 +297,7 @@ Asset (하이브리드 DAM: companyUid 필수 + titleUid? 선택)             [�
     * 도서 선택 필드: `editionNo Int?`(제1판=1, 제2판=2), `printingNo Int?`(초쇄=1, 2쇄=2), `isbn13 String?`(판별 ISBN-13).
     * 잡지 선택 필드: `volumeNo Int?`(권), `issueNo Int?`(호), `coverDate DateTime?`(표지 발행일/월).
     * 계보 필드: `parentEditionUid String?`, `forkReason ('NEW' | 'REPRINT' | 'REVISION')`.
-  * **카디널리티:** `Edition 1:N Document`, `Edition 1:N Book`. (한 발행 단위 안에 본문 북 + 별책부록 북이 공존할 수 있으며, 북에 아직 편입되지 않은 독립 문서 예: 표지·띠지·판권지도 `Edition` 아래 존재할 수 있다.)
+  * **카디널리티:** `Edition 1:N Document`, `Edition 1:N Book`. (한 발행본 안에 본문 북 + 별책부록 북이 공존할 수 있으며, 북에 아직 편입되지 않은 독립 문서 예: 표지·띠지·판권지도 `Edition` 아래 존재할 수 있다.)
 * **기대 동작:** `BOOK` 유형의 `Title` 아래 `Edition`을 생성할 때는 `editionNo`/`printingNo`를 검증하고, `MAGAZINE` 유형일 때는 `issueNo`/`coverDate`를 검증한다(Zod discriminated/superRefine 검증).
 
 #### 3) 인쇄·제본 사양 메타데이터 (D8)
@@ -325,7 +326,7 @@ Asset (하이브리드 DAM: companyUid 필수 + titleUid? 선택)             [�
       2. 원본의 모든 `Document`의 스토리지 JSON(`'dtp-doc'`)을 새 `storageUid`로 복사해 새 `Document` 행 생성(버전은 `1`, 잠금은 `false`로 초기화).
       3. 원본의 모든 `Book`과 `BookDocument`를 새 `Document.uid` 매핑 테이블로 치환해 복제(`styleSourceDocUid`도 새 UID로 매핑).
       4. `AssetPlacement`는 새 `Document.uid` 기준으로 복제하되, **불변 `AssetVersion`의 이미지 바이너리는 절대 복사하지 않고 동일 `assetVersionUid`를 공유 참조**한다.
-* **기대 동작:** `fork` 직후 새 발행 단위는 원본과 동일한 레이아웃·북 구성을 가진 채 독립 편집이 가능하며, 원본 `PUBLISHED` 판은 바이트 단위로 100% 보존된다.
+* **기대 동작:** `fork` 직후 새 발행본은 원본과 동일한 레이아웃·북 구성을 가진 채 독립 편집이 가능하며, 원본 `PUBLISHED` 발행본은 바이트 단위로 100% 보존된다.
 
 #### 5) OutputJob — 서버 데몬 비동기 PDF 출력 모델 (D7)
 
@@ -377,7 +378,7 @@ model OutputJob {
 ```
 
 * **데몬 실행 흐름 (`apps/dtp/pdf-gen`):**
-  1. `apps/dtp/api`가 `POST /books/:uid/export-pdf`를 수신하면 `OUTPUT` 권한과 발행 단위 상태를 검증한 뒤 `OutputJob(status='QUEUED')` 1행만 생성하고 즉시 `202 Accepted` (`{ jobUid, status: 'QUEUED' }`)를 반환한다.
+  1. `apps/dtp/api`가 `POST /books/:uid/export-pdf`를 수신하면 `OUTPUT` 권한과 발행본 상태를 검증한 뒤 `OutputJob(status='QUEUED')` 1행만 생성하고 즉시 `202 Accepted` (`{ jobUid, status: 'QUEUED' }`)를 반환한다.
   2. 상주 데몬 `apps/dtp/pdf-gen`은 폴링 루프에서 `SELECT ... FROM dtp_output_job WHERE status = 'QUEUED' ORDER BY created_at ASC FOR UPDATE SKIP LOCKED LIMIT 1`로 작업을 원자 클레임한다(다중 데몬 인스턴스 수평 확장 시에도 중복 실행 0건).
   3. 클레임 즉시 `status = 'RUNNING'`, `workerId`, `startedAt`, `heartbeatAt = now()`를 기록한다.
   4. 데몬은 `DbBookDataSourceAdapter`와 `DtpPdfResourceProvider`를 조립해 `@publix/pdf-renderer`의 `generateBookPdf`를 실행하며, 문서 1건이 끝날 때마다 `progress`(0→100)와 `heartbeatAt`을 DB에 갱신한다.
@@ -397,7 +398,7 @@ model OutputJob {
 #### 2계층 역할 체계 (O2 확정)
 
 * **테넌트 역할 (`User.companyRole`):** `ADMIN | OPERATOR | MEMBER`
-  * `ADMIN` / `OPERATOR`: 업체 설정(폰트·색상·단위·출력 프리셋·부서·사용자·한도), `RoleAssignment` 관리, 문서 잠금 강제 해제, 전체 출판물/발행 단위 관리.
+  * `ADMIN` / `OPERATOR`: 업체 설정(폰트·색상·단위·출력 프리셋·부서·사용자·한도), `RoleAssignment` 관리, 문서 잠금 강제 해제, 전체 출판물/발행본 관리.
   * `MEMBER`: 명시적 `RoleAssignment`가 부여된 범위에서만 콘텐츠 접근.
 * **콘텐츠 역할 (`DtpRole` — 5종 확정):**
   * `VIEWER`: 읽기, 미리보기, 교정본 조회.
@@ -458,7 +459,7 @@ model RoleAssignment {
 3. **구체 스코프 우선 (`Edition > Title`) 및 구체 주체 우선 (`User > Dept`):**
    * 각 `DtpRole`별로 우선순위 레벨을 `(Edition+User) > (Edition+Dept) > (Title+User) > (Title+Dept)` 순으로 평가한다.
    * 상위 구체 레벨에 규칙이 하나라도 존재하면 하위 일반 레벨의 동일 역할 규칙을 덮어쓴다.
-   * 예: "편집부(`Dept`)에 출판물 전체(`Title`) `EDITOR ALLOW`"가 있더라도 "사용자 A(`User`)에 출판물 전체(`Title`) `EDITOR DENY`"가 있으면 사용자 A는 `EDITOR`가 차단된다. 반대로 "사용자 A에게 제2판(`Edition`)만 `EDITOR ALLOW`"를 주면 제2판에서는 편집이 허용된다.
+   * 예: "편집부(`Dept`)에 출판물 전체(`Title`) `EDITOR ALLOW`"가 있더라도 "사용자 A(`User`)에 출판물 전체(`Title`) `EDITOR DENY`"가 있으면 사용자 A는 `EDITOR`가 차단된다. 반대로 "사용자 A에게 특정 발행본(`Edition`)만 `EDITOR ALLOW`"를 주면 해당 발행본에서는 편집이 허용된다.
 4. **동일 레벨 충돌 시 `DENY > ALLOW`:** 같은 우선순위 레벨에 `ALLOW`와 `DENY`가 동시에 존재하면 보수적으로 `DENY`가 이긴다.
 5. **최종 역할 집합:** 최종 결과가 `ALLOW`인 `DtpRole`들의 합집합을 반환한다.
 
@@ -493,7 +494,7 @@ model RoleAssignment {
   * **핵심 위험:** 편집기(화면)는 Title 오버라이드를 적용해 렌더링했는데 PDF 데몬이 업체 기본값만 읽으면 화면과 인쇄물의 색상·줄바꿈(폰트 메트릭)이 어긋난다.
   * **해결책:** `@publix/dtp-db`에 단일 해석 함수 \*\*`resolveEffectiveResources(companyUid, titleUid)`\*\*를 구현한다. 편집기의 `EditorResourceRegistry`와 `apps/dtp/pdf-gen` 데몬의 `DtpPdfResourceProvider`는 **반드시 이 단일 함수만 호출**한다.
   * **충돌 해결 우선순위 (높은 순):**
-    1. **문서 내 로컬 스냅샷/정의** (`DocumentData`에 명시적으로 저장된 스와치·스타일 — 과거 `PUBLISHED` 판이 추후 업체 기본값 변경으로 변질되는 것을 원천 차단)
+    1. **문서 내 로컬 스냅샷/정의** (`DocumentData`에 명시적으로 저장된 스와치·스타일 — 과거 `PUBLISHED` 발행본이 추후 업체 기본값 변경으로 변질되는 것을 원천 차단)
     2. **`Title` 오버라이드** (`TitleFontPolicy` / `TitleColorOverride`)
     3. **`Company` 기본값** (`Font` / `Color`)
 
@@ -524,7 +525,7 @@ model RoleAssignment {
 1. **참조 무결성·조인:** 북은 문서 UID의 순서 있는 참조 목록이다. 문서가 DB에서 관리되므로 매니페스트도 DB에 있어야 `Edition → Book → BookDocument → Document` FK 정합성이 성립한다.
 2. **멀티테넌트·권한·감사·복제 통합:** `RoleAssignment`, `PUBLISHED` 불변 잠금, `fork` 딥카피, `Log` 감사 로그는 모두 DB 트랜잭션 안에서 원자적으로 보장된다.
 3. **동시 편집 안전성:** 여러 편집자가 장별 문서를 동시에 편집하고 매니페스트를 갱신할 때 낙관적 잠금(`version`)과 문서 잠금(`lockExpiresAt`)이 일관 적용된다.
-4. **목록·검색 UI:** "내가 권한 있는 북 목록", "이 발행 단위의 북과 출력 이력" 같은 화면은 DB 조인·페이징으로만 자연스럽다.
+4. **목록·검색 UI:** "내가 권한 있는 북 목록", "이 발행본의 북과 출력 이력" 같은 화면은 DB 조인·페이징으로만 자연스럽다.
 
 ### 7.4 파일 포맷(`.pubxbook` / `.indb`)과의 관계
 
@@ -621,7 +622,7 @@ model BookDocument {
 
 아티클(원고)과 이미지(그림/표지)를 **별도 관리 엔티티**로 둔다(CTS `Article`/`Image` 패턴 계승, 업계 DAM 표준 일치).
 
-**왜 CTS `Image` 모델을 그대로 쓰면 안 되는가:** CTS `Image`는 `editionUid`(지역판)+`pubDate`+`page`에 직결된 소속 모델이다. 당일 발행 후 소멸하는 신문에는 타당하나, 도서에서는 표지·시리즈 로고·삽화를 초판→2쇄→개정판 전반에 재사용해야 하므로 **자산(엔티티)과 배치(참조)의 분리**가 필수다.
+**왜 CTS `Image` 모델을 그대로 쓰면 안 되는가:** CTS `Image`는 `editionUid`(판)+`pubDate`+`page`에 직결된 소속 모델이다. 당일 발행 후 소멸하는 신문에는 타당하나, 도서에서는 표지·시리즈 로고·삽화를 초판→2쇄→개정판 전반에 재사용해야 하므로 **자산(엔티티)과 배치(참조)의 분리**가 필수다.
 
 **하이브리드 DAM 스코프(O3 확정):**
 
@@ -690,7 +691,7 @@ model AssetVersion {
 * **구현 명세:**
   * `PUT /documents/:docUid/content` 및 `POST /books/:uid/batch-update` 트랜잭션 안에서 서버가 `DocumentData` JSON을 스캔해 참조된 `(frameId, assetUid, placedVersionNo)` 목록을 추출하고 `AssetPlacement` 테이블을 자동 `upsert/delete` 동기화한다.
 * **기대 동작:**
-  * "이 자산이 어느 판의 어느 문서에 배치되어 있는가(역추적/삭제 방지)" 쿼리가 DB 인덱스로 즉시 응답한다.
+  * "이 자산이 어느 발행본의 어느 문서에 배치되어 있는가(역추적/삭제 방지)" 쿼리가 DB 인덱스로 즉시 응답한다.
   * `placedVersionNo < asset.currentVersionNo`인 배치는 편집기 Links 패널과 프리플라이트에서 **"수정된 링크(최신 버전 존재)"** 경고를 띄우고, 사용자가 원클릭으로 최신 버전으로 갱신할 수 있다.
 
 ### 8.4 `Article`(원고)의 위치 및 배치 모델 (v1 vs v2)

@@ -10,7 +10,7 @@
 ## 1. 요약 — 3문장 결론
 
 1. 현재 publix의 생성 프로세스는 **API 권한 설계(RoleAssignment 기반)와 UI 배치(/admin 전용)가 불일치**하여, 실질적으로 모든 "기획" 업무가 ADMIN/OPERATOR의 4개 분리 관리 화면에서만 가능하다. 일반 멤버(편집자)가 출판물 화면에서 할 수 있는 것은 Title 생성(그 직후 막다른 길이 됨)과 기존 문서 열기뿐이다.
-2. 상용 엔터프라이즈 3사(WoodWing·K4·Fabasoft)는 모두 **"설정(admin)은 한 단계 위에서 1회, 발행 단위 초기화는 편집 화면에서 1개 다이얼로그/마법사"**로 분리한다. 특히 **페이지 규격은 발행단위 레코드의 필드가 아니라 템플릿 아티팩트(.indd)의 속성**이며, 마법사는 "어느 템플릿을 쓸지"만 고른다.
+2. 상용 엔터프라이즈 3사(WoodWing·K4·Fabasoft)는 모두 **"설정(admin)은 한 단계 위에서 1회, 발행본 초기화는 편집 화면에서 1개 다이얼로그/마법사"**로 분리한다. 특히 **페이지 규격은 발행본 레코드의 필드가 아니라 템플릿 아티팩트(.indd)의 속성**이며, 마법사는 "어느 템플릿을 쓸지"만 고른다.
 3. 따라서 사용자의 직감 — *"출판물을 기획할 수 있는 사용자가 관리자 화면이 아닌 곳에서, 하나의 다이얼로그 안에서 편집 가능한 상태까지 생성해내야 하는 게 아닌가"* — 은 **상용 솔루션이 실제로 채택하고 있는 표준 패턴과 정확히 일치**한다.
 
 ---
@@ -22,15 +22,15 @@
 | 계층 | 값 | 부여 방법 | 용도 |
 | :--- | :--- | :--- | :--- |
 | **테넌트 역할** (`User.companyRole`) | ADMIN / OPERATOR / MEMBER | 계정 생성 시 관리자 지정 | 업체 설정·사용자·자원 관리. ADMIN/OPERATOR는 모든 콘텐츠 역할 단축 획득 |
-| **콘텐츠 역할** (`RoleAssignment`) | VIEWER / EDITOR / REVIEWER / APPROVER / OUTPUT (+ALLOW/DENY) | `/admin/role-assignment`에서 관리자만 부여 | 출판물(Title)·발행단위(Edition) 스코프별 행위 권한 |
+| **콘텐츠 역할** (`RoleAssignment`) | VIEWER / EDITOR / REVIEWER / APPROVER / OUTPUT (+ALLOW/DENY) | `/admin/role-assignment`에서 관리자만 부여 | 출판물(Title)·발행본(Edition) 스코프별 행위 권한 |
 
-설계 의도상 **MEMBER는 RoleAssignment가 부여된 출판물/발행단위에서만** 콘텐츠 작업이 가능하다. 이는 WoodWing(그룹+Access Profile)·open.junixx(그룹+예외+하드블록)와 동일한 업계 표준 구조다. **구조 자체는 문제가 아니다.**
+설계 의도상 **MEMBER는 RoleAssignment가 부여된 출판물/발행본에서만** 콘텐츠 작업이 가능하다. 이는 WoodWing(그룹+Access Profile)·open.junixx(그룹+예외+하드블록)와 동일한 업계 표준 구조다. **구조 자체는 문제가 아니다.**
 
 ### 2.2 생성 체인의 관계와 순서 (도메인 관계)
 
 ```
 Title (출판물: BOOK | MAGAZINE — ISBN/ISSN·시리즈·임프린트)
- └─< Edition (발행단위: 판/쇄 또는 권/호 — 상태·마감·부수·재단/제본 사양)
+ └─< Edition (발행본: 판/쇄 또는 권/호 — 상태·마감·부수·재단/제본 사양)
       ├─< Document (조판 문서 — storageUid·version·잠금)   ← 재단 폭/높이가 초기 규격으로 상속됨
       ├─< Book (북 매니페스트) ─< BookDocument (sortOrder) >─ Document
       └─< OutputJob (비동기 PDF 출력 큐)
@@ -58,13 +58,13 @@ RoleAssignment = (User|Dept) × (Title|Edition) × 역할 × ALLOW|DENY
 생성 API에 역할 게이트가 없어 누구나 Title을 만들 수 있지만, 생성자에게 **자동 RoleAssignment가 부여되지 않는다**. 결과(검증): 생성자는 `GET /titles?mine=true`(RoleAssignment 기반 필터)에서 **자신이 만든 Title이 사라지고**, `GET /titles/:uid`도 403 ROLE_DENIED, Edition 생성도 403. 관리자가 role-assignment를 부여하기 전까지 완전히 죽은 객체가 된다.
 
 **B. 문서 규격(책의 규격)의 경로가 보이지 않는다.**
-실제 동작(검증): `POST /documents`가 `buildMinimalDocumentData(edition.trimWidthMm, edition.trimHeightMm)`로 초기 문서를 만든다. 즉 **Edition의 재단 폭/높이가 문서의 초기 페이지 크기로 상속**되며(미설정 시 A4 210×297, 1단, 1페이지), 상세 규격(단 수·여백·도련·스프레드)은 편집기 안의 문서 규격 다이얼로그에서 **생성 후에만** 수정 가능하다. 그러나 이 상속 관계가 **어떤 화면에도 표시되지 않고**, 문서 생성 다이얼로그는 "발행단위 선택 + 문서명" 2개 필드뿐이다. → "책의 문서 규격은 어디서 설정하는가?"에 대한 답이 시스템 안에 존재하지만 **발견 불가능**하다.
+실제 동작(검증): `POST /documents`가 `buildMinimalDocumentData(edition.trimWidthMm, edition.trimHeightMm)`로 초기 문서를 만든다. 즉 **Edition의 재단 폭/높이가 문서의 초기 페이지 크기로 상속**되며(미설정 시 A4 210×297, 1단, 1페이지), 상세 규격(단 수·여백·도련·스프레드)은 편집기 안의 문서 규격 다이얼로그에서 **생성 후에만** 수정 가능하다. 그러나 이 상속 관계가 **어떤 화면에도 표시되지 않고**, 문서 생성 다이얼로그는 "발행본 선택 + 문서명" 2개 필드뿐이다. → "책의 문서 규격은 어디서 설정하는가?"에 대한 답이 시스템 안에 존재하지만 **발견 불가능**하다.
 
 **C. 관계·순서·주체가 화면 구조로 읽히지 않는다.**
-Title·Edition·Document·Book이 **수평적인 4개 관리 화면**으로 배치되어 있다. 계층 관계(Title ⊃ Edition ⊃ Document, Book ⊃ BookDocument), 생성 순서, 그리고 각 단계가 필요로 하는 사전 조건(예: "문서 규격을 바꾸려면 먼저 발행단위의 재단 사양을 확인하라")이 어떤 화면에도 시각화되어 있지 않다. 관리자가 아닌 신규 사용자는 이 시스템의 개념 모델을 화면에서 **역설계(reverse-engineer)할 수밖에 없다**.
+Title·Edition·Document·Book이 **수평적인 4개 관리 화면**으로 배치되어 있다. 계층 관계(Title ⊃ Edition ⊃ Document, Book ⊃ BookDocument), 생성 순서, 그리고 각 단계가 필요로 하는 사전 조건(예: "문서 규격을 바꾸려면 먼저 발행본의 재단 사양을 확인하라")이 어떤 화면에도 시각화되어 있지 않다. 관리자가 아닌 신규 사용자는 이 시스템의 개념 모델을 화면에서 **역설계(reverse-engineer)할 수밖에 없다**.
 
 **D. "기획"이 없다 — 생성의 시점에 인계가 없다.**
-상용 솔루션은 발행 단위/도시에 생성 시점에 태스크·배정이 자동 발생한다(아래 §3). publix는 생성이 끝나면 그냥 끝이다. "이 판에 누가 무엇을 해야 하는지"는 시스템 어디에도 존재하지 않고, 편집자는 자기 역할이 부여된 발행단위 목록에서 수동으로 찾아야 한다.
+상용 솔루션은 발행본/도시에 생성 시점에 태스크·배정이 자동 발생한다(아래 §3). publix는 생성이 끝나면 그냥 끝이다. "이 발행본에 누가 무엇을 해야 하는지"는 시스템 어디에도 존재하지 않고, 편집자는 자기 역할이 부여된 발행본 목록에서 수동으로 찾아야 한다.
 
 **E. 상태 전이 UI가 관리 화면에 갇혀 있다.**
 워크플로 매트릭스는 EDITOR의 REQUEST_REVIEW, REVIEWER의 COMMENT/REJECT, APPROVER의 APPROVE/PUBLISH 등 **역할 분리를 정밀하게** 설계했으나, 상태 전이 다이얼로그가 `/admin/edition`에만 있어 실제 편집자·검수자·승인자는 자기 단계의 행위를 화면에서 수행할 수 없다.
@@ -72,7 +72,7 @@ Title·Edition·Document·Book이 **수평적인 4개 관리 화면**으로 배�
 ### 2.5 현재 프로세스로 "첫 편집까지" 걸리는 경로 (관리자 기준)
 
 관리자 1인이 신간 1권을 "편집자가 편집 시작 가능한 상태"까지 만들려면:
-`/admin/role-assignment`(부여) → `/admin/edition`(발행단위 생성, 재단 사양 입력) → `/admin/document`(문서 N회 생성) → `/admin/book`(북 생성) → 편집기에서 문서 규격 확인/수정 + 북에 문서 추가 → 편집자에게 알림(**수단 없음**). **최소 4개 화면 + 편집기 왕복 + 화면 밖 커뮤니케이션.** Edition 재단 사양을 빠뜨리면 모든 문서가 A4로 태어나고, 편집자가 규격을 하나씩 수동 수정해야 한다.
+`/admin/role-assignment`(부여) → `/admin/edition`(발행본 생성, 재단 사양 입력) → `/admin/document`(문서 N회 생성) → `/admin/book`(북 생성) → 편집기에서 문서 규격 확인/수정 + 북에 문서 추가 → 편집자에게 알림(**수단 없음**). **최소 4개 화면 + 편집기 왕복 + 화면 밖 커뮤니케이션.** Edition 재단 사양을 빠뜨리면 모든 문서가 A4로 태어나고, 편집자가 규격을 하나씩 수동 수정해야 한다.
 
 ---
 
@@ -127,9 +127,9 @@ QPP는 **콘텐츠-우선 모델**로, 공식 문서에 publication/issue/editio
 | 질문 | WoodWing | vjoon K4 | Fabasoft | Quark | InDesign/InCopy | **publix (현재)** |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | 출판물 계층 | Brand | Publication | Workroom→Magazine | (없음) | (없음) | Title |
-| 발행단위 계층 | Issue | Issue | Issue(+Issue Type) | (없음) | Document | Edition |
+| 발행본 계층 | Issue | Issue | Issue(+Issue Type) | (없음) | Document | Edition |
 | 구조 설정(admin, 1회) | Studio Server | K4 Admin | Configuration | Admin 탭 | — | `/admin` 자원+role-assignment |
-| 발행단위 초기화(반복) | **Issue 1 다이얼로그** | Start Workflow 1 다이얼로그 | **Create Issue 마법사** | Create New | New Document | **발행단위/문서/북 3개 분리 화면** |
+| 발행본 초기화(반복) | **Issue 1 다이얼로그** | Start Workflow 1 다이얼로그 | **Create Issue 마법사** | Create New | New Document | **발행본/문서/북 3개 분리 화면** |
 | 문서 초기화 | Dossier 템플릿 인스턴스화(기사+레이아웃+태스크 복제) | Document from Template(후속 태스크 자동) | Layout Planning(빈 면+템플릿 부착) | 발행 시 자동 페이지네이션 | 수동 | **문서명만 입력(빈 1페이지)** |
 | **페이지 규격 소스** | **.indd 레이아웃 템플릿** | **.indd 레이아웃 템플릿** | **.indd 레이아웃 템플릿** | QXP publishing template | New Document 프리셋 | **Edition 재단 폭/높이(비가시적 상속) → 편집기 내 수동 수정** |
 | 예정 페이지 수 | Expected Pages 필드 | (외부 플래너) | Number of Pages 필드 | 없음 | 문서 수동 | **없음** |
@@ -141,7 +141,7 @@ QPP는 **콘텐츠-우선 모델**로, 공식 문서에 publication/issue/editio
 
 ## 4. 격차 분석 — 상용이 공유하는 5가지 패턴 대비
 
-1. **"규격은 템플릿 아티팩트의 속성이다."** 상용 4개 시스템 모두 페이지 규격이 발행단위 레코드의 필드가 아니라 `.indd`/publishing template에 있고, 발행단위 레코드는 메타데이터+**예정 페이지 수**만 담는다. publix가 Edition 재단 폭/높이를 메타데이터로 둔 것 자체는 나쁘지 않다(책등 계산·인쇄 사양의 단일 소스로 기능함). 문제는 **(a) 이 값이 문서 초기 규격으로 상속된다는 사실이 비가시적이고 (b) 상세 규격을 바꾸는 유일한 수단이 편집기 내부**라는 것.
+1. **"규격은 템플릿 아티팩트의 속성이다."** 상용 4개 시스템 모두 페이지 규격이 발행본 레코드의 필드가 아니라 `.indd`/publishing template에 있고, 발행본 레코드는 메타데이터+**예정 페이지 수**만 담는다. publix가 Edition 재단 폭/높이를 메타데이터로 둔 것 자체는 나쁘지 않다(책등 계산·인쇄 사양의 단일 소스로 기능함). 문제는 **(a) 이 값이 문서 초기 규격으로 상속된다는 사실이 비가시적이고 (b) 상세 규격을 바꾸는 유일한 수단이 편집기 내부**라는 것.
 2. **"예정 페이지 수 ≠ 페이지 생성."** 상용은 누구도 "240페이지"를 메타데이터 필드에만 넣고 끝내지 않는다. WoodWing은 템플릿 페이지를 계획 수만큼 복제하고, Fabasoft는 빈 면을 만들고 템플릿을 부착하며, K4는 템플릿 레이아웃을 복사한다. publix는 1페이지짜리 빈 문서를 만들 뿐이다.
 3. **"계층은 여러 단계여도, 인스턴스는 1개 다이얼로그다."** Brand→Channel→Issue, Publication→Issue, Magazine→Issue는 모두 다계층이지만, **호 단위 초기화는 전부 하나의 다이얼로그/마법사**다. publix는 "계층 설정"과 "호 단위 초기화"를 구분하지 않고 둘 다 분리 관리 화면으로 처리하고 있다.
 4. **"생성 시점에 인계가 일어난다."** K4는 "시스템이 후속 태스크를 자동 배정", Fabasoft는 Task+선행작업+worklist, WoodWing은 Task 라우팅, Quark는 Save As에 Assign To. publix는 생성이 끝나면 시스템의 역할이 끝난다.
@@ -151,16 +151,16 @@ QPP는 **콘텐츠-우선 모델**로, 공식 문서에 publication/issue/editio
 
 ## 5. 개선방안 (논의용 방향 제안 — 구현 계획 아님)
 
-### 5.1 "발행 단위 초기화 마법사" — 출판물 화면의 1-다이얼로그 초기화
+### 5.1 "발행본 초기화 마법사" — 출판물 화면의 1-다이얼로그 초기화
 
 사용자 가설대로, **publisher 화면(관리자 화면 아님)에서 하나의 다이얼로그**로 기획이 끝나도록 한다. 상용 패턴(Fabasoft Create Issue + WoodWing Dossier 인스턴스화)의 결합 형태:
 
 ```
 [새 발행 만들기] 클릭
  ① 출판물 선택 또는 신규 생성 (BOOK/MAGAZINE에 따라 이후 필드 전환)
- ② 발행 단위 메타데이터 (판/쇄/ISBN 또는 권/호/표지일 · 마감일 · 부수)
+ ② 발행본 메타데이터 (판/쇄/ISBN 또는 권/호/표지일 · 마감일 · 부수)
  ③ 규격 확인 (재단 폭×높이·제본 — Edition에서 상속 예정 표시, 프리셋 선택 가능)
- ④ 구성 선택 (문서 템플릿 목록: 표지·서문·제1장… / 또는 "장 N개 자동" / 또는 기존 판에서 fork)
+ ④ 구성 선택 (문서 템플릿 목록: 표지·서문·제1장… / 또는 "장 N개 자동" / 또는 기존 발행본에서 fork)
  ⑤ 담당 편집자 지정 (선택)
  → [생성] = Edition + Document(들) + Book(문서 배치)까지 단일 요청/트랜잭션
  → 완료 시 "1장 편집기 열기" 바로 연결
@@ -183,12 +183,12 @@ QPP는 **콘텐츠-우선 모델**로, 공식 문서에 publication/issue/editio
 
 ### 5.4 플랫플랜 뷰 (북 패널 확장)
 
-- Book + BookDocument.sortOrder + cachedPageRange가 이미 **사실상의 플랫플랜 데이터**다. 상용의 Publication Overview/Layout Planning처럼 발행단위 단위로 "문서×페이지 범위×담당×상태"를 보는 뷰는 **북 패널의 확장**으로 자연스럽다(신규 개념 불필요).
+- Book + BookDocument.sortOrder + cachedPageRange가 이미 **사실상의 플랫플랜 데이터**다. 상용의 Publication Overview/Layout Planning처럼 발행본 단위로 "문서×페이지 범위×담당×상태"를 보는 뷰는 **북 패널의 확장**으로 자연스럽다(신규 개념 불필요).
 - 장(Chapter) 수준의 **예정 페이지 수** 필드는 Edition 수준에서 선택적으로(상용의 Expected Pages/Number of Pages).
 
 ### 5.5 인계 메커니즘
 
-- 최소: 발행단위/문서 생성 시 **생성자·지정 편집자에게 "할 일" 카드**(publisher 화면) — K4 받은편지함의 최소 버전.
+- 최소: 발행본/문서 생성 시 **생성자·지정 편집자에게 "할 일" 카드**(publisher 화면) — K4 받은편지함의 최소 버전.
 - 확장: 상태 전이 시 다음 역할 사용자에게 알림(WS 이미 있음 — 알림 채널로 재사용 가능).
 - 논의 포인트 ③: 태스크 개념을 도입할 것인가(상용 표준), 상태+알림으로 충분한가(경량).
 
@@ -203,7 +203,7 @@ QPP는 **콘텐츠-우선 모델**로, 공식 문서에 publication/issue/editio
 ### 5.7 우선순위(논의안)
 
 1. **P0** — 권한/UI 게이트 정렬 + 생성자 자동 부여 (5.2) — 마법사의 전제 조건
-2. **P0** — 발행 단위 초기화 마법사 (5.1) — 사용자 가설의 실체, 상용 표준 패턴
+2. **P0** — 발행본 초기화 마법사 (5.1) — 사용자 가설의 실체, 상용 표준 패턴
 3. **P1** — 문서 템플릿 체계 + 규격 바인딩 표시 (5.3) — 마법사 ④단계의 재료
 4. **P1** — 상태 전이 UI의 publisher 이동 (결함 E)
 5. **P2** — 플랫플랜 뷰 (5.4), 인계/할 일 (5.5)

@@ -745,7 +745,7 @@ export function EditionDialog({
             <AlertDialogHeader>
               <AlertDialogTitle>발행본 삭제</AlertDialogTitle>
               <AlertDialogDescription>
-                &quot;{edition.name}&quot; 발행본를 삭제하시겠습니까? 문서 또는 북이 있으면
+                &quot;{edition.name}&quot; 발행본을 삭제하시겠습니까? 문서 또는 북이 있으면
                 삭제할 수 없습니다.
               </AlertDialogDescription>
             </AlertDialogHeader>
@@ -1053,7 +1053,7 @@ export function ForkDialog({
           <DialogTitle>발행본 복제</DialogTitle>
           <DialogDescription>
             {edition
-              ? `"${edition.name}" 발행본를 복제해 새 초안을 만듭니다.`
+              ? `"${edition.name}" 발행본을 복제해 새 초안을 만듭니다.`
               : ''}
           </DialogDescription>
         </DialogHeader>

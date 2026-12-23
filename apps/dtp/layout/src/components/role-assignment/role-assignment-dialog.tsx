@@ -91,7 +91,7 @@ const roleAssignmentFormSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['scopeUid'],
-        message: data.scopeType === 'title' ? '출판물을 선택하세요' : '발행본를 선택하세요',
+        message: data.scopeType === 'title' ? '출판물을 선택하세요' : '발행본을 선택하세요',
       });
     }
   });
@@ -248,7 +248,7 @@ export function RoleAssignmentDialog({
       : form.scopeType === 'title'
         ? titles.find((title) => title.uid === form.titleUid)?.name ?? '출판물을 선택하세요'
         : editions.find((edition) => edition.uid === form.editionUid)?.name ??
-          '발행본를 선택하세요';
+          '발행본을 선택하세요';
 
   const subjectErrors = fieldErrors.subjectUid ?? [];
   const scopeErrors = fieldErrors.scopeUid ?? [];
@@ -391,7 +391,7 @@ export function RoleAssignmentDialog({
                     }}
                   >
                     <SelectTrigger id="scopeUid" className="w-full">
-                      <SelectValue placeholder="발행본를 선택하세요">{selectedScopeName}</SelectValue>
+                      <SelectValue placeholder="발행본을 선택하세요">{selectedScopeName}</SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       {editions.map((edition) => (

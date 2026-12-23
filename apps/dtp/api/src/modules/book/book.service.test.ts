@@ -172,7 +172,7 @@ describe("book module", () => {
     expect(denied.status).toBe(403);
     expect(denied.body.code).toBe("ROLE_DENIED");
 
-    // 타 업체 북 접근은 404, 타 업체 발행단위로의 북 생성도 404
+    // 타 업체 북 접근은 404, 타 업체 발행본으로의 북 생성도 404
     const otherCompany = await prisma.company.create({ data: { name: `Other ${randomUUID()}` } });
     companyUids.push(otherCompany.uid);
     const otherTitle = await prisma.title.create({

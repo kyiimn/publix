@@ -13,7 +13,7 @@
 4. [도메인별 테이블](#도메인별-테이블)
    - [테넌트 / 조직 / 인증](#테넌트--조직--인증)
    - [OAuth 2.1 / 감사 로그](#oauth-21--감사-로그)
-   - [출판물 / 발행단위 / 권한](#출판물--발행단위--권한)
+   - [출판물 / 발행본 / 권한](#출판물--발행본--권한)
    - [업체 자원 / 출판물 오버라이드](#업체-자원--출판물-오버라이드)
    - [문서 / 북 / 출력 작업](#문서--북--출력-작업)
    - [문서 템플릿 / 북 구성 템플릿](#문서-템플릿--북-구성-템플릿)
@@ -30,7 +30,7 @@
 | 테넌트 / 조직 / 인증 | 5 | `dtp_company`, `dtp_company_limit`, `dtp_dept`, `dtp_user`, `dtp_user_token` |
 | OAuth 2.1 | 4 | `dtp_oauth_client`, `dtp_agent_grant`, `dtp_oauth_authorization_code`, `dtp_oauth_token` |
 | 감사 로그 | 1 | `dtp_log` |
-| 출판물 / 발행단위 / 권한 | 3 | `dtp_title`, `dtp_edition`, `dtp_role_assignment` |
+| 출판물 / 발행본 / 권한 | 3 | `dtp_title`, `dtp_edition`, `dtp_role_assignment` |
 | 업체 자원 | 4 | `dtp_font`, `dtp_color`, `dtp_unit`, `dtp_output_preset` |
 | 출판물 오버라이드 | 4 | `dtp_title_font_policy`, `dtp_title_font_item`, `dtp_title_color_override`, `dtp_title_color_item` |
 | 문서 / 북 / 출력 작업 | 4 | `dtp_document`, `dtp_book`, `dtp_book_document`, `dtp_output_job` |
@@ -249,7 +249,7 @@ dtp_output_job ── dtp_book (nullable) / dtp_document (nullable)
 
 - **Index:** `[company_uid, created_at DESC]`(`dtp_log_company_created_idx`), `[user_uid, created_at DESC]`, `[entity_type, entity_uid, created_at DESC]`, `[entity_uid, created_at DESC]`, `[action, created_at DESC]`, `[module, created_at DESC]`, `[request_id]`, `[company_uid, action, created_at DESC]`
 
-### 출판물 / 발행단위 / 권한
+### 출판물 / 발행본 / 권한
 
 #### `dtp_title` (Title)
 

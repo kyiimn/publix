@@ -345,7 +345,7 @@ test.describe.serial('발행 초기화 딥 플로우 E2E (D3·D5·D9)', () => {
     });
   });
 
-  test('newTitle 경로로 한 트랜잭션에서 새 출판물과 발행 단위를 초기화한다', async () => {
+  test('newTitle 경로로 한 트랜잭션에서 새 출판물과 발행본을 초기화한다', async () => {
     expect(templateUid).not.toBe('');
     const newTitleName = `Wizard New Title ${ctx.unique}`;
     const response = await request(cfg.apiUrl, '/editions/initialize', {

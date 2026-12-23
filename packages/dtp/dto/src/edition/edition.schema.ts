@@ -41,28 +41,28 @@ export const refineEditionFieldsForType = (
     if (!isSet(fields.printingNo)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: "도서 발행단위는 printingNo가 필요합니다",
+        message: "도서 발행본은 printingNo가 필요합니다",
         path: [...pathPrefix, "printingNo"],
       });
     }
     if (isSet(fields.volumeNo)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: "도서 발행단위에는 volumeNo를 지정할 수 없습니다",
+        message: "도서 발행본에는 volumeNo를 지정할 수 없습니다",
         path: [...pathPrefix, "volumeNo"],
       });
     }
     if (isSet(fields.issueNo)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: "도서 발행단위에는 issueNo를 지정할 수 없습니다",
+        message: "도서 발행본에는 issueNo를 지정할 수 없습니다",
         path: [...pathPrefix, "issueNo"],
       });
     }
     if (isSet(fields.coverDate)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: "도서 발행단위에는 coverDate를 지정할 수 없습니다",
+        message: "도서 발행본에는 coverDate를 지정할 수 없습니다",
         path: [...pathPrefix, "coverDate"],
       });
     }
@@ -72,28 +72,28 @@ export const refineEditionFieldsForType = (
   if (!isSet(fields.issueNo)) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
-      message: "잡지 발행단위는 issueNo가 필요합니다",
+      message: "잡지 발행본은 issueNo가 필요합니다",
       path: [...pathPrefix, "issueNo"],
     });
   }
   if (isSet(fields.editionNo)) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
-      message: "잡지 발행단위에는 editionNo를 지정할 수 없습니다",
+      message: "잡지 발행본에는 editionNo를 지정할 수 없습니다",
       path: [...pathPrefix, "editionNo"],
     });
   }
   if (isSet(fields.printingNo)) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
-      message: "잡지 발행단위에는 printingNo를 지정할 수 없습니다",
+      message: "잡지 발행본에는 printingNo를 지정할 수 없습니다",
       path: [...pathPrefix, "printingNo"],
     });
   }
   if (isSet(fields.isbn13)) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
-      message: "잡지 발행단위에는 isbn13을 지정할 수 없습니다",
+      message: "잡지 발행본에는 isbn13을 지정할 수 없습니다",
       path: [...pathPrefix, "isbn13"],
     });
   }

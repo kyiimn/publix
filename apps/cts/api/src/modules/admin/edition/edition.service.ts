@@ -41,7 +41,7 @@ export class EditionService {
   getByUid = async (companyUid: string, uid: string) => {
     const entity = await prisma.editionInfo.findUnique({ where: { uid }, include: MEDIA_SCOPE_INCLUDE });
     if (!entity || entity.media.companyUid !== companyUid) {
-      throw new HttpError(404, "발행본을 찾을 수 없습니다.", "NOT_FOUND");
+      throw new HttpError(404, "판을 찾을 수 없습니다.", "NOT_FOUND");
     }
     return formatMediaScoped(entity);
   };

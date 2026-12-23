@@ -63,7 +63,7 @@ Phase D — 통합 초기화
   WU-D05 API  ── 라우트·컨트롤러·마운트 + ENDPOINT.md (D04 선행)
 Phase E — 마법사 UI
   WU-E01 UI   ── "새 발행 만들기" 딥 마법사 다이얼로그 (D05·C04·B06 선행)
-  WU-E02 UI   ── 발행단위 뷰 고도화(계층형·상태/복제/문서 추가 이관) (D02·A07 선행)
+  WU-E02 UI   ── 발행본 뷰 고도화(계층형·상태/복제/문서 추가 이관) (D02·A07 선행)
 Phase F·G — 정리·검증
   WU-F01 UI   ── admin 축소(4페이지 제거 — 삭제 승인) (E01·E02 선행)
   WU-G01 E2E  ── 통합 검증 + CTS 무회귀 게이트 (전체 선행)
@@ -191,7 +191,7 @@ pnpm --filter @publix/dtp-db exec prisma generate
 | 편집기 호스트 핸들 | `packages/layout-editor/src/components/layout-editor.tsx` `LayoutEditorHandle.getPageData`(289행) | "템플릿으로 저장"이 호스트 단독 구현 가능(증거) |
 | 호스트 편집기 라우트 | `apps/dtp/layout/src/routes/editor.$documentUid.tsx` | `editorRef` + 헤더 버튼 추가 지점 |
 | 역할 다이얼로그 | `apps/dtp/layout/src/components/role-assignment/role-assignment-dialog.tsx` | `DTP_ROLE.map` 자동 반영 + 스코프 옵션 추가 |
-| 발행단위 다이얼로그 | `apps/dtp/layout/src/components/edition/edition-dialog.tsx` | `EditionStatusDialog`·`ForkDialog`·필드 검증기 재사용 |
+| 발행본 다이얼로그 | `apps/dtp/layout/src/components/edition/edition-dialog.tsx` | `EditionStatusDialog`·`ForkDialog`·필드 검증기 재사용 |
 | 문서 다이얼로그 | `apps/dtp/layout/src/components/document/document-dialog.tsx` | 템플릿 선택 확장 |
 | Flat Module API | `apps/cts/api/ARCHITECTURE.md`, `apps/dtp/api/src/modules/{title,edition,document,book}/*` | `Route → Controller → Service → Prisma+Types`, 화살표 함수 클래스 속성, 봉투 `{ ok, data }`/`{ ok, message, code }` |
 
@@ -215,7 +215,7 @@ pnpm --filter @publix/dtp-db exec prisma generate
 
 ### 4.2 PLANNER 권한 모델 (핵심 — 정직한 일반화)
 
-- **`PLANNER`는 콘텐츠 역할(`DtpRole`)** 이다. 회사·출판물·발행단위 3스코프 모두 부여 가능.
+- **`PLANNER`는 콘텐츠 역할(`DtpRole`)** 이다. 회사·출판물·발행본 3스코프 모두 부여 가능.
 - **회사 스코프 일반화:** `RoleAssignment`의 스코프 XOR 제약을 `(title_uid, edition_uid) 중 최대 1개`로 완화한다. 둘 다 NULL = **회사 스코프**(전 Title/전 Edition에 적용).
 - **평가 레벨(구체 우선):** `Edition+User(5) > Edition+Dept(4) > Title+User(3) > Title+Dept(2) > Company+User(1) > Company+Dept(0)`. 동레벨 `DENY > ALLOW`. ADMIN/OPERATOR는 전 역할 단축(기존).
 - **워크플로 매트릭스 `PLANNER` 행:**
@@ -558,7 +558,7 @@ model EditionCompositionTemplateItem {
   - `[MODIFY]` 관련 테스트(`columns.test.ts`, 다이얼로그 테스트)
 - **구현 명세:**
   1. 역할은 `DTP_ROLE.map`으로 렌더되므로 **PLANNER 옵션은 enum 추가로 자동 반영** — `formatDtpRole` 라벨만 추가.
-  2. 스코프 선택: "회사 전체 / 출판물(Title) / 발행단위(Edition)" 3택. 회사 전체 선택 시 `titleUid`·`editionUid`를 null로 제출. `SelectValue`는 항상 라벨(RULES.md#select).
+  2. 스코프 선택: "회사 전체 / 출판물(Title) / 발행본(Edition)" 3택. 회사 전체 선택 시 `titleUid`·`editionUid`를 null로 제출. `SelectValue`는 항상 라벨(RULES.md#select).
 - **필수 테스트:** PLANNER 옵션 렌더 / 회사 전체 선택 시 페이로드 `{ titleUid: null, editionUid: null }` / 기존 스코프 동작 유지.
 - **검증 명령:** `pnpm --filter @publix/dtp-layout exec tsc --noEmit && pnpm --filter @publix/dtp-layout exec vitest run`
 - **완료 기준:** [x] GREEN [x] `SelectValue` raw UUID 미노출
@@ -971,7 +971,7 @@ model EditionCompositionTemplateItem {
   - `[CREATE]` `initialize-wizard-dialog.test.tsx`
 - **구현 명세(4단계 — 단일 다이얼로그 내 단계 전환):**
   1. **출판물:** 기존 Title 선택(`GET /titles?mine=true`) 또는 "새 출판물"(`newTitle` 필드). 선택 Title의 `publicationType`으로 이후 필드 전환.
-  2. **발행 단위:** name/마감/부수/출력프리셋 + BOOK(판·쇄·ISBN) 또는 MAGAZINE(권·호·표지일) + 인쇄 사양(제본·종이·표지 두께·재단 폭/높이). 필드 검증은 `edition-dialog.tsx`의 순수 검증기 재사용(중복 금지 — 필요 시 공용 추출).
+  2. **발행본:** name/마감/부수/출력프리셋 + BOOK(판·쇄·ISBN) 또는 MAGAZINE(권·호·표지일) + 인쇄 사양(제본·종이·표지 두께·재단 폭/높이). 필드 검증은 `edition-dialog.tsx`의 순수 검증기 재사용(중복 금지 — 필요 시 공용 추출).
   3. **구성·배정:** 구성 템플릿 선택(`GET /edition-compositions`) → 항목 전개(편집 가능), 또는 수동 행 추가. 각 행: 문서 템플릿 Select(`GET /document-templates`)+문서명+편집자 Select(`GET /users`)+복제/삭제. "복제" 버튼으로 동일 템플릿 N개(장 수).
   4. **검토·생성:** 요약 표시 → `POST /editions/initialize` → 성공 시 `navigate('/editor/$documentUid', 첫 문서 uid)`.
   - `SelectValue` 라벨 규칙 준수. 에러(403/422/404)는 인라인 배너.
@@ -979,9 +979,9 @@ model EditionCompositionTemplateItem {
 - **검증 명령:** `pnpm --filter @publix/dtp-layout exec tsc --noEmit && pnpm --filter @publix/dtp-layout exec vitest run`
 - **완료 기준:** [x] GREEN [x] 한 다이얼로그에서 초기화 완료(D3) [x] 필드 검증 재사용(중복 0)
 
-## WU-E02: UI — 발행단위 뷰 고도화(계층형·상태/복제/문서 추가 이관)
+## WU-E02: UI — 발행본 뷰 고도화(계층형·상태/복제/문서 추가 이관)
 
-- **목표:** publisher의 발행단위 화면이 기획·상태 전이를 담당한다(관리 화면이 아님).
+- **목표:** publisher의 발행본 화면이 기획·상태 전이를 담당한다(관리 화면이 아님).
 - **선순 조건:** WU-D02(문서 템플릿 추가) · A07(스코프 UI).
 - **원천 패턴:** `editions.$titleUid.tsx`(현재 평탄 목록), `EditionStatusDialog`/`ForkDialog`/`DocumentDialog`(재사용).
 - **대상 파일:**
@@ -1229,7 +1229,7 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
 | CREATE | `apps/dtp/layout/src/components/template/paper-spec-dialog.tsx` | 프리셋(A0~B4·Letter·Legal·Tabloid 등) + 폭/높이·여백·도련·단 입력 + 재단/도련/여백/단 가이드 미리보기 |
 | CREATE | `apps/dtp/layout/src/components/template/create-template-from-spec-dialogs.tsx` (+ `.test.tsx`) | 규격 다이얼로그 → 템플릿 이름/스코프 저장 → 생성 템플릿 콜백 |
 | MODIFY | `apps/dtp/layout/src/components/template/save-as-template-dialog.tsx` | `initialName`·`defaultScope`·`closeOnSuccess`·`dialogTitle/Description`·`onCreated` 추가, `POST /document-templates` 응답 전달 |
-| MODIFY | `apps/dtp/layout/src/components/initialize/initialize-wizard-dialog.tsx` (+ `.test.tsx`) | 5단계(출판물→발행 단위→**용지 규격**→구성·배정→검토), `baseTemplateUid` 필수, 새 규격 템플릿 생성/항목 추가 |
+| MODIFY | `apps/dtp/layout/src/components/initialize/initialize-wizard-dialog.tsx` (+ `.test.tsx`) | 5단계(출판물→발행본→**용지 규격**→구성·배정→검토), `baseTemplateUid` 필수, 새 규격 템플릿 생성/항목 추가 |
 | MODIFY | `apps/dtp/layout/src/components/document/document-dialog.tsx` (+ `.test.tsx`) | "빈 문서(A4 기본)" 제거, 템플릿 선택/새 규격 생성 필수 검증 |
 | MODIFY | `apps/dtp/layout/src/components/composition/composition-item-list-editor.tsx` | 신규 행 기본 템플릿·문서명 지정(`getNewItemDefaults`) 지원 |
 | MODIFY | `apps/dtp/layout/src/components/template/index.ts` | 신규 컴포넌트 배럴 export |

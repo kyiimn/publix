@@ -280,7 +280,7 @@ export const useDocumentPicker = (params: UseDocumentPickerParams): DocumentPick
         </div>
         {!newDocumentAvailable && (
           <div className="text-xs text-muted-foreground">
-            새 문서를 만들려면 발행본와 출판물 정보가 필요합니다.
+            새 문서를 만들려면 발행본과 출판물 정보가 필요합니다.
           </div>
         )}
         {mode === 'existing' ? (

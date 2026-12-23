@@ -225,7 +225,7 @@ const createLockController = (
  * - `release()`: heartbeat 타이머를 중지하고 잠금을 해제한다. StrictMode 등으로
  *   `acquire()` 응답 대기 중 `release()`가 호출되어도 인터벌이 누수되지 않는다.
  * - 다른 사용자의 잠금(409 `DOCUMENT_LOCKED`)은 `locked-by-other`,
- *   불변 발행단위(409 `EDITION_IMMUTABLE`)는 `immutable` 상태로 노출한다.
+ *   불변 발행본(409 `EDITION_IMMUTABLE`)은 `immutable` 상태로 노출한다.
  *
  * @param documentUid - 대상 문서 UID
  * @param api - 잠금 API (주입 가능)

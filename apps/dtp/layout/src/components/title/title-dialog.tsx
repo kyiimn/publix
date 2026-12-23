@@ -202,7 +202,7 @@ export function TitleDialog({
             <DialogTitle>{isEdit ? '출판물 수정' : '출판물 추가'}</DialogTitle>
             <DialogDescription>
               {isEdit
-                ? '출판물 정보를 수정합니다. 발행본가 있으면 종류는 변경할 수 없습니다.'
+                ? '출판물 정보를 수정합니다. 발행본이 있으면 종류는 변경할 수 없습니다.'
                 : '새 출판물을 생성합니다.'}
             </DialogDescription>
           </DialogHeader>
