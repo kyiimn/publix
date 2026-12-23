@@ -17,7 +17,7 @@ cts/layout/
 │   │   ├── panels/             # LayoutEditor 호스트 소유분 — desk 패널·지면 컨텍스트·패널 조립
 │   │   └── {domain}/           # 페이지 3-file split (columns.tsx + {domain}-editor.tsx)
 │   │                           #   ad · article · image · media · page-struct · text-style-preset ...
-│   ├── hooks/                  # 앱 전용 훅 (use-unsaved-changes-guard, use-editor-uid-param-sync ...)
+│   ├── hooks/                  # 앱 전용 훅 (use-editor-uid-param-sync, use-sidebar-auto-toggle ...)
 │   ├── contexts/               # 앱 전역 컨텍스트 (planner-media, route-search-memory, workspace ...)
 │   ├── stores/                 # auth-store
 │   ├── lib/                    # 앱 인프라 + LayoutEditor 호스트 계약 (아래 표)

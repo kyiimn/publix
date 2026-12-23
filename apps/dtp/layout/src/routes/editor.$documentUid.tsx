@@ -7,6 +7,7 @@ import {
   SidebarProvider,
   TooltipProvider,
   toast,
+  useUnsavedChangesGuard,
   type NavGroup,
 } from '@publix/ui';
 import {
@@ -65,6 +66,7 @@ const EditorPage = (): React.ReactElement => {
   const documentVersionsRef = React.useRef<Map<string, number>>(new Map());
   const [documentData, setDocumentData] = React.useState<DocumentData | null>(null);
   const [version, setVersion] = React.useState(0);
+  const [isDirty, setIsDirty] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [bookAdapter, setBookAdapter] = React.useState<BookHostAdapter | null>(null);
   const [loading, setLoading] = React.useState(true);
@@ -189,10 +191,8 @@ const EditorPage = (): React.ReactElement => {
     };
 
     window.addEventListener('pagehide', releaseOnUnload);
-    window.addEventListener('beforeunload', releaseOnUnload);
     return () => {
       window.removeEventListener('pagehide', releaseOnUnload);
-      window.removeEventListener('beforeunload', releaseOnUnload);
       lockControllerRef.current = null;
       void controller.release();
     };
@@ -241,6 +241,7 @@ const EditorPage = (): React.ReactElement => {
         documentVersionsRef.current.set(documentUid, content.version);
         setVersion(content.version);
         setDocumentData(content.data as DocumentData);
+        setIsDirty(false);
         try {
           const books = await fetchApi<BookListResponse>(
             `/books?editionUid=${encodeURIComponent(meta.editionUid)}&documentUid=${encodeURIComponent(documentUid)}`,
@@ -295,6 +296,7 @@ const EditorPage = (): React.ReactElement => {
     setLoading(true);
     setDocumentData(null);
     setVersion(0);
+    setIsDirty(false);
     setBookAdapter(null);
     setEdition(null);
     setDocumentTitle('');
@@ -330,6 +332,7 @@ const EditorPage = (): React.ReactElement => {
         documentVersionsRef.current.set(documentUid, response.version);
         setVersion(response.version);
       }
+      setIsDirty(false);
       toast.add({ type: 'success', description: '저장되었습니다.' });
     } catch (err) {
       if (err instanceof ApiError && err.status === 409 && err.code === 'VERSION_CONFLICT') {
@@ -381,6 +384,9 @@ const EditorPage = (): React.ReactElement => {
     { label: '버전', value: String(version) },
   ];
 
+  // ── 저장되지 않은 변경 가드: in-app navigation + beforeunload 차단 ──
+  const ConfirmLeaveDialog = useUnsavedChangesGuard({ isDirty: !readOnly && isDirty });
+
   return (
     <UnitProvider companyUid={user?.companyUid ?? ''}>
       <div className="flex h-svh overflow-hidden">
@@ -420,6 +426,9 @@ const EditorPage = (): React.ReactElement => {
                         initialPageData={documentData}
                         features={DTP_PROFILE}
                         role={editorRole}
+                        onDirtyChange={() => {
+                          if (!readOnly) setIsDirty(true);
+                        }}
                         {...(shouldConnectLayoutSession(
                           readOnly,
                           user?.mcpLimit !== MCP_LIMIT_DISABLED,
@@ -460,6 +469,8 @@ const EditorPage = (): React.ReactElement => {
                 />
               </div>
             </AppShell>
+
+            {ConfirmLeaveDialog}
           </TooltipProvider>
         </SidebarProvider>
       </div>

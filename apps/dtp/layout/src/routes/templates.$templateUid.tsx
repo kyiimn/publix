@@ -3,17 +3,10 @@ import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
 import { Save, X } from 'lucide-react';
 import { ApiError, fetchApi, getErrorMessage } from '@publix/core';
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
   SidebarProvider,
   TooltipProvider,
   toast,
+  useUnsavedChangesGuard,
   type NavGroup,
 } from '@publix/ui';
 import {
@@ -73,7 +66,6 @@ const TemplateEditorPage = (): React.ReactElement => {
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
   const [dirty, setDirty] = React.useState(false);
-  const [closeConfirmOpen, setCloseConfirmOpen] = React.useState(false);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -82,7 +74,6 @@ const TemplateEditorPage = (): React.ReactElement => {
     setTitleName('');
     setDirty(false);
     setSaving(false);
-    setCloseConfirmOpen(false);
     setLayoutResourceTitleUid(null);
     void (async () => {
       try {
@@ -154,10 +145,8 @@ const TemplateEditorPage = (): React.ReactElement => {
     };
 
     window.addEventListener('pagehide', releaseOnUnload);
-    window.addEventListener('beforeunload', releaseOnUnload);
     return () => {
       window.removeEventListener('pagehide', releaseOnUnload);
-      window.removeEventListener('beforeunload', releaseOnUnload);
       lockControllerRef.current = null;
       void controller.release();
     };
@@ -191,17 +180,6 @@ const TemplateEditorPage = (): React.ReactElement => {
       });
     }
   }, [lockState.status]);
-
-  React.useEffect(() => {
-    if (!dirty) return;
-    const handleBeforeUnload = (event: BeforeUnloadEvent): void => {
-      event.preventDefault();
-    };
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => {
-      window.removeEventListener('beforeunload', handleBeforeUnload);
-    };
-  }, [dirty]);
 
   const readOnly = lockState.status === 'locked-by-other' || lockState.status === 'forbidden';
 
@@ -240,18 +218,10 @@ const TemplateEditorPage = (): React.ReactElement => {
     }
   }, [saving, dirty, templateUid, readOnly]);
 
-  const leaveEditor = React.useCallback((): void => {
-    void navigate({ to: '/templates' });
-  }, [navigate]);
-
   const handleClose = React.useCallback((): void => {
     if (saving) return;
-    if (dirty) {
-      setCloseConfirmOpen(true);
-      return;
-    }
-    leaveEditor();
-  }, [saving, dirty, leaveEditor]);
+    void navigate({ to: '/templates' });
+  }, [saving, navigate]);
 
   const navItems: NavGroup['items'] = [
     ...(readOnly
@@ -267,6 +237,9 @@ const TemplateEditorPage = (): React.ReactElement => {
       : formatTemplateScope(source.template.titleUid, {
           titleLabel: () => (titleName !== '' ? titleName : undefined),
         });
+
+  // ── 저장되지 않은 변경 가드: in-app navigation + beforeunload 차단 ──
+  const ConfirmLeaveDialog = useUnsavedChangesGuard({ isDirty: !readOnly && dirty });
 
   return (
     <UnitProvider companyUid={user?.companyUid ?? ''}>
@@ -320,7 +293,7 @@ const TemplateEditorPage = (): React.ReactElement => {
                       panels={buildTemplateEditorPanels()}
                       defaultSidebarTab={buildTemplateEditorDefaultTab()}
                       onDirtyChange={() => {
-                        setDirty(true);
+                        if (!readOnly) setDirty(true);
                       }}
                     />
                   )}
@@ -330,28 +303,7 @@ const TemplateEditorPage = (): React.ReactElement => {
           </TooltipProvider>
         </SidebarProvider>
       </div>
-      <AlertDialog open={closeConfirmOpen} onOpenChange={setCloseConfirmOpen}>
-        <AlertDialogContent className="sm:max-w-md">
-          <AlertDialogHeader>
-            <AlertDialogTitle>저장하지 않은 변경</AlertDialogTitle>
-            <AlertDialogDescription>
-              저장하지 않은 변경이 있습니다. 저장하지 않고 닫을까요?
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>계속 편집</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() => {
-                setCloseConfirmOpen(false);
-                leaveEditor();
-              }}
-            >
-              저장하지 않고 닫기
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {ConfirmLeaveDialog}
     </UnitProvider>
   );
 };

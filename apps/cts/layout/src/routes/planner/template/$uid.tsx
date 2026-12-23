@@ -28,6 +28,7 @@ import {
   AlertDialogTitle,
   useSaveRouteSearch,
   useSelectDefault,
+  useUnsavedChangesGuard,
 } from '@publix/ui';
 import { LayoutEditor, type LayoutEditorHandle } from '@publix/layout-editor';
 import { CTS_LAYOUT_FEATURES } from '@/lib/cts-layout-features';
@@ -39,7 +40,6 @@ import {
   type PageInfo,
 } from '@/components/panels';
 import type { DocumentData } from 'layout-element/react';
-import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard';
 
 const pageTemplateFormSchema = z.object({
   mediaUid: z.string().uuid('매체를 선택하세요'),

@@ -49,15 +49,13 @@ function RootComponent(): React.ReactElement {
     closeLockOfOtherKind(destKind);
   }, [pathname]);
 
-  /** Release the layout lock on browser tab close / page hide. */
+  /** Release the layout lock on page hide / tab close (not beforeunload, which may be cancelled). */
   React.useEffect(() => {
     const handleClose = (): void => {
       closeLock();
     };
-    window.addEventListener('beforeunload', handleClose);
     window.addEventListener('pagehide', handleClose);
     return () => {
-      window.removeEventListener('beforeunload', handleClose);
       window.removeEventListener('pagehide', handleClose);
     };
   }, []);

@@ -10,8 +10,7 @@
  *    `/ad-editor/A` → `/ad-editor/B`).
  * 2. Close the layout when leaving the editor section entirely
  *    (URL change from `/editor/A` → `/planner`).
- * 3. Close the layout on browser tab close / page hide
- *    (`beforeunload` / `pagehide` events).
+ * 3. Close the layout on browser tab close / page hide (`pagehide` event).
  *
  * The key insight: the URL is the authoritative trigger. React component
  * lifecycle (`useEffect` cleanup) is **not** used so React StrictMode
@@ -197,12 +196,12 @@ export const closeLockOfOtherKind = (destKind: LayoutLockKind): void => {
 };
 
 /**
- * Release the current lock if it exists. Called on `beforeunload` /
- * `pagehide` so the server releases the lock when the user closes the
- * tab or navigates away from the SPA entirely.
+ * Release the current lock if it exists. Called on `pagehide` so the server
+ * releases the lock when the user actually leaves the page or closes the tab
+ * (avoiding premature release if a `beforeunload` prompt is cancelled).
  *
  * @example
- * window.addEventListener('beforeunload', closeLock);
+ * window.addEventListener('pagehide', closeLock);
  */
 export const closeLock = (): void => {
   const current = lock;

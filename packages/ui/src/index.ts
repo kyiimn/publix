@@ -65,6 +65,7 @@ export * from './hooks/use-crud-row-menu';
 export * from './hooks/use-debounced-search';
 export * from './hooks/use-mobile';
 export * from './hooks/use-select-default';
+export * from './hooks/use-unsaved-changes-guard';
 
 // ── Utilities ──────────────────────────────────────────────────────────────
 export * from './lib/cmyk-to-rgb';

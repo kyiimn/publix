@@ -28,6 +28,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   useSaveRouteSearch,
+  useUnsavedChangesGuard,
 } from '@publix/ui';
 import { LayoutEditor, type LayoutEditorHandle } from '@publix/layout-editor';
 import { CTS_LAYOUT_FEATURES } from '@/lib/cts-layout-features';
@@ -40,7 +41,6 @@ import {
 } from '@/components/panels';
 import { genUUID, type DocumentData } from 'layout-element/react';
 import { useSelectDefault } from '@publix/ui';
-import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard';
 
 const pageHeaderFormSchema = z.object({
   mediaUid: z.string().uuid('매체를 선택하세요'),

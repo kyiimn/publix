@@ -9,23 +9,23 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@publix/ui';
+} from '../components/ui/alert-dialog';
 
 /**
  * `useUnsavedChangesGuard` 옵션.
  */
-type UseUnsavedChangesGuardOptions = {
+export type UseUnsavedChangesGuardOptions = {
   /**
    * 저장되지 않은 변경사항 존재 여부.
    * `true`인 동안에만 in-app navigation과 `beforeunload`를 차단한다.
    */
   isDirty: boolean;
   /**
-   * 명시적 닫기/이탈 시 차단을 우회하기 위한 ref.
-   * `current === true`인 동안에는 `shouldBlockFn`이 항상 `false`를 반환한다.
-   * 취소 버튼·삭제·저장 후 이동 등 "의도된 이탈" 직전에 `true`로 설정한다.
+   * 명시적 닫기/이탈 시 차단을 우회하기 위한 선택적 ref.
+   * `current === true`인 동안에는 `shouldBlockFn`과 `enableBeforeUnload` 모두
+   * 차단을 우회한다. 취소 버튼·삭제·저장 후 이동 등 "의도된 이탈" 직전에 `true`로 설정한다.
    */
-  isClosingRef: React.RefObject<boolean>;
+  isClosingRef?: React.RefObject<boolean>;
   /**
    * confirm 다이얼로그 제목. 기본값 제공.
    */
@@ -48,32 +48,30 @@ type UseUnsavedChangesGuardOptions = {
  * 저장되지 않은 변경사항이 있을 때 in-app navigation과 브라우저 탈출을 차단하고,
  * confirm 다이얼로그를 띄우는 공용 훅.
  *
- * `editor/$uid`와 `ad-editor/$uid` 라우트에서 사용하던 `useBlocker` + `AlertDialog`
- * 패턴을 캡슐화했다. planner 템플릿/면머리 form 라우트에서 동일한 패턴을 재사용한다.
+ * `useBlocker`는 라우터 링크·뒤로가기·`navigate` 호출을 가로채고,
+ * `enableBeforeUnload`는 새로고침·탭 닫기·외부 URL 이동을 차단한다.
+ * Escape 키 등 외부 닫기 동작에서도 `onOpenChange`를 통해 `blocker.reset()`을 호출해
+ * 다이얼로그가 고착되지 않도록 처리한다.
  *
  * @param options - 가드 옵션
- * @returns `ConfirmDialog` — `blocker.status === 'blocked'`일 때만 렌더하면 된다.
+ * @returns `ConfirmDialog` — `blocker.status === 'blocked'`일 때만 렌더된다.
  *
  * @example
  * ```tsx
- * const isClosingRef = React.useRef(false);
- * const isDirty = React.useMemo(
- *   () => JSON.stringify(initialData) !== JSON.stringify(latestData),
- *   [initialData, latestData],
- * );
- * const ConfirmDialog = useUnsavedChangesGuard({ isDirty, isClosingRef });
+ * const [isDirty, setIsDirty] = React.useState(false);
+ * const ConfirmLeaveDialog = useUnsavedChangesGuard({ isDirty });
  *
  * return (
  *   <>
- *     {/* ... editor ... *\/}
- *     {ConfirmDialog}
+ *     <LayoutEditor onDirtyChange={() => setIsDirty(true)} />
+ *     {ConfirmLeaveDialog}
  *   </>
  * );
  * ```
  */
-export function useUnsavedChangesGuard(
+export const useUnsavedChangesGuard = (
   options: UseUnsavedChangesGuardOptions,
-): React.ReactElement | null {
+): React.ReactElement | null => {
   const {
     isDirty,
     isClosingRef,
@@ -83,33 +81,48 @@ export function useUnsavedChangesGuard(
     cancelLabel = '취소',
   } = options;
 
+  const proceededRef = React.useRef(false);
+
+  const shouldBlock = (): boolean => {
+    if (isClosingRef?.current === true) return false;
+    return isDirty;
+  };
+
   const blocker = useBlocker({
-    shouldBlockFn: () => {
-      if (isClosingRef.current) return false;
-      return isDirty;
-    },
-    enableBeforeUnload: () => isDirty,
+    shouldBlockFn: shouldBlock,
+    enableBeforeUnload: shouldBlock,
     withResolver: true,
   });
 
-  if (blocker.status !== 'blocked') return null;
+  if (blocker.status !== 'blocked') {
+    proceededRef.current = false;
+    return null;
+  }
 
   return (
-    <AlertDialog open>
+    <AlertDialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !proceededRef.current) blocker.reset?.();
+      }}
+    >
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel onClick={() => blocker.reset?.()}>
-            {cancelLabel}
-          </AlertDialogCancel>
-          <AlertDialogAction onClick={() => blocker.proceed?.()}>
+          <AlertDialogCancel>{cancelLabel}</AlertDialogCancel>
+          <AlertDialogAction
+            onClick={() => {
+              proceededRef.current = true;
+              blocker.proceed?.();
+            }}
+          >
             {proceedLabel}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
   );
-}
+};

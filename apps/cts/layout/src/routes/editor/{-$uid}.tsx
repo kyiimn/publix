@@ -27,6 +27,7 @@ import {
   CardHeader,
   CardTitle,
   toast,
+  useUnsavedChangesGuard,
   type NavGroup,
 } from '@publix/ui';
 import { AppShell, MediaSelector } from '@/components/layout';
@@ -42,7 +43,6 @@ import { ProofPrinterSelectDialog } from '@/components/printer-info';
 import { useWorkspace } from '@/contexts/workspace-context';
 import { EditorDialogProvider } from '@/contexts/editor-dialog-context';
 import { UnitProvider } from '@publix/layout-editor';
-import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard';
 import { useEditorUidParamSync } from '@/hooks/use-editor-uid-param-sync';
 import { SidebarAutoToggle } from '@/hooks/use-sidebar-auto-toggle';
 import { fetchApi, ApiError, buildQueryString, getErrorMessage, createLogger } from '@publix/core';
@@ -356,8 +356,8 @@ function EditorPage(): React.ReactElement {
 
   // ── 저장 / 강판 / 강판해제 / 개판 ──────────────────────────────────────
   const handleDirtyChange = React.useCallback((): void => {
-    setIsDirty(true);
-  }, []);
+    if (!isPressed) setIsDirty(true);
+  }, [isPressed]);
 
   const applyOpenResult = React.useCallback((result: PageLayoutOpenResponse): void => {
     const data = result.pageData as DocumentData;
@@ -712,7 +712,7 @@ function EditorPage(): React.ReactElement {
   );
 
   // ── unsaved changes guard: in-app navigation + beforeunload 차단 ──────
-  const ConfirmLeaveDialog = useUnsavedChangesGuard({ isDirty, isClosingRef });
+  const ConfirmLeaveDialog = useUnsavedChangesGuard({ isDirty: !isPressed && isDirty, isClosingRef });
 
   // ── 사이드바 그룹 ─────────────────────────────────────────────────────
   const baseGroups: readonly NavGroup[] = [
