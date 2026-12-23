@@ -409,7 +409,7 @@ export function OutputInfoDialog({
                 </div>
               </div>
               <div className="grid gap-2">
-                <Label className="text-xs text-muted-foreground">인쇄 마크 옵션</Label>
+                <Label className="text-muted-foreground">인쇄 마크 옵션</Label>
                 <div className="flex items-center gap-6">
                   <div className="flex items-center gap-2">
                     <Checkbox

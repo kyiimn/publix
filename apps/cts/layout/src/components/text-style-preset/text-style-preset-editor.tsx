@@ -194,14 +194,14 @@ export function TextStylePresetEditor({
         >
           {mode !== 'create' && uid && (
             <div className="grid gap-1.5">
-              <Label htmlFor="preset-uid" className="text-xs">고유 ID</Label>
+              <Label htmlFor="preset-uid">고유 ID</Label>
               <Input id="preset-uid" value={uid} disabled />
             </div>
           )}
 
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-1.5">
-              <Label htmlFor="preset-media" className="text-xs">
+              <Label htmlFor="preset-media">
                 매체 <span className="text-destructive">*</span>
               </Label>
               <Select
@@ -232,7 +232,7 @@ export function TextStylePresetEditor({
             </div>
 
             <div className="grid gap-1.5">
-              <Label htmlFor="preset-styleType" className="text-xs">
+              <Label htmlFor="preset-styleType">
                 스타일 종류 <span className="text-destructive">*</span>
               </Label>
               <Select
@@ -266,7 +266,7 @@ export function TextStylePresetEditor({
 
           <div className="grid grid-cols-3 gap-3">
             <div className="col-span-2 grid gap-1.5">
-              <Label htmlFor="preset-name" className="text-xs">
+              <Label htmlFor="preset-name">
                 이름 <span className="text-destructive">*</span>
               </Label>
               <Input
@@ -283,7 +283,7 @@ export function TextStylePresetEditor({
             </div>
 
             <div className="grid gap-1.5">
-              <Label htmlFor="preset-sort" className="text-xs">정렬 순서</Label>
+              <Label htmlFor="preset-sort">정렬 순서</Label>
               <UnitInput
                 id="preset-sort"
                 min={0}
@@ -302,7 +302,7 @@ export function TextStylePresetEditor({
 
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-1.5">
-              <Label className="text-xs">기준 스타일</Label>
+              <Label>기준 스타일</Label>
               <Select
                 value={form.basedOn ?? NO_BASED_ON}
                 disabled={isReadOnly || submitting}
@@ -329,7 +329,7 @@ export function TextStylePresetEditor({
 
             {form.styleType === 'PARAGRAPH' && (
               <div className="grid gap-1.5">
-                <Label className="text-xs">다음 스타일</Label>
+                <Label>다음 스타일</Label>
                 <Select
                   value={form.nextStyle ?? NO_NEXT_STYLE}
                   disabled={isReadOnly || submitting}
@@ -363,11 +363,11 @@ export function TextStylePresetEditor({
               onCheckedChange={(checked) => setForm((prev) => ({ ...prev, isUse: checked === true }))}
               disabled={isReadOnly || submitting}
             />
-            <Label htmlFor="preset-isUse" className="text-xs">사용 여부</Label>
+            <Label htmlFor="preset-isUse">사용 여부</Label>
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <Label className="text-xs">스타일 속성</Label>
+            <Label>스타일 속성</Label>
             <TextStyleCategoryEditor
               textStyle={form.textStyle}
               paragraphStyle={form.paragraphStyle}

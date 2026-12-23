@@ -755,7 +755,7 @@ export function PageStructDialog({
               {/* 오른쪽 열: 미리보기 + 요약 */}
               {activeTab === 'style' ? (
                 <div className="flex flex-col gap-2" data-testid="page-struct-text-preview">
-                  <Label className="text-sm font-medium">미리보기</Label>
+                  <Label>미리보기</Label>
                   <TextStylePreviewBox
                     textStyle={styleDraft.textStyle}
                     paragraphStyle={styleDraft.paragraphStyle}
@@ -768,7 +768,7 @@ export function PageStructDialog({
                 </div>
               ) : (
                 <div className="flex flex-col gap-2">
-                  <Label className="text-sm font-medium">미리보기</Label>
+                  <Label>미리보기</Label>
                   <div className="rounded-none border bg-muted/50 p-3 flex items-center justify-center overflow-auto h-130">
                     {previewPageData ? (
                       <LayoutProvider>

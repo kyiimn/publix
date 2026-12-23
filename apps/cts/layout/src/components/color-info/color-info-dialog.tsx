@@ -264,7 +264,7 @@ export function ColorInfoDialog({
                 />
                 <div className="grid grid-cols-2 gap-2">
                   <div className="grid gap-1">
-                    <Label htmlFor="cyan" className="text-xs">C</Label>
+                    <Label htmlFor="cyan">C</Label>
                     <Input
                       id="cyan"
                       type="number"
@@ -276,7 +276,7 @@ export function ColorInfoDialog({
                     />
                   </div>
                   <div className="grid gap-1">
-                    <Label htmlFor="magenta" className="text-xs">M</Label>
+                    <Label htmlFor="magenta">M</Label>
                     <Input
                       id="magenta"
                       type="number"
@@ -288,7 +288,7 @@ export function ColorInfoDialog({
                     />
                   </div>
                   <div className="grid gap-1">
-                    <Label htmlFor="yellow" className="text-xs">Y</Label>
+                    <Label htmlFor="yellow">Y</Label>
                     <Input
                       id="yellow"
                       type="number"
@@ -300,7 +300,7 @@ export function ColorInfoDialog({
                     />
                   </div>
                   <div className="grid gap-1">
-                    <Label htmlFor="black" className="text-xs">K</Label>
+                    <Label htmlFor="black">K</Label>
                     <Input
                       id="black"
                       type="number"

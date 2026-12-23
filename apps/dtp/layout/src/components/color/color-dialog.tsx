@@ -336,7 +336,7 @@ export const ColorDialog = ({
                 <div className="grid grid-cols-2 gap-2">
                   {CMYK_CHANNELS.map((channel) => (
                     <div key={channel} className="grid gap-1">
-                      <Label htmlFor={channel} className="text-xs">
+                      <Label htmlFor={channel}>
                         {channel.toUpperCase()}
                       </Label>
                       <UnitInput

@@ -249,7 +249,7 @@ publix 모노레포의 **단일 UI 설계·UX·UI 프로그래밍 표준 문서*
 - 관리/목록 페이지 컨테이너: `space-y-4 flex-1 flex flex-col overflow-hidden`.
 - 페이지 헤더: `flex items-center gap-2` 안의 `<h1 className="text-2xl font-bold">`.
 - 툴바/필터 바: `flex items-center gap-2`. 검색 입력은 `max-w-40`, 추가 버튼은 `ml-auto`.
-- 폼 필드 그룹: `grid gap-2`(레이블 + 컨트롤 + 보조/오류).
+- 폼 필드 그룹: `grid gap-2`(레이블 + 컨트롤 + 보조/오류). 일반 앱의 레이블은 `Label` 기본 `--label-font`을 사용하며 소비 화면에서 `text-xs`, `text-sm` 등 크기를 직접 지정하지 않는다.
 - 폼 본문: `flex flex-col gap-4 py-2`(단일 컬럼), `grid grid-cols-2 gap-x-6 gap-y-4`(2컬럼 다이얼로그).
 - 섹션 간격: 카드 `gap-(--card-spacing)`, 편집기 섹션 `p-2.5`.
 
@@ -344,7 +344,7 @@ const resolvedDensity = useDensity(density); // override ?? context
 
 - Input: `h-(--control-h) rounded-sm border-input bg-popover px-(--control-px) text-[length:var(--control-font)] shadow-2xs`, `aria-invalid` 시 `border-destructive`.
 - Textarea: `min-h-14`, `px-(--control-px) py-1.5`, `text-[length:var(--control-font)]`.
-- Label: `text-[length:var(--label-font)] font-medium`.
+- Label: `text-[length:var(--label-font)] font-medium`. 일반 앱 화면은 `Label`의 기본 타이포그래피를 사용하며 크기 클래스로 덮어쓰지 않는다. 배치/폭 조정 클래스는 허용한다.
 - 필드 해부: `Label(htmlFor=id)` + 컨트롤(`id`) + 보조(`text-xs text-muted-foreground`) + 오류(`text-xs text-destructive`).
 
 ```tsx
@@ -448,7 +448,7 @@ controlled 사용 규칙:
 - 콘텐츠 토큰: `g-(--dialog-gap) rounded-xl border bg-popover p-(--dialog-p) text-[length:var(--control-font)]/relaxed shadow-2xl`.
 - `DialogTitle`: `text-[length:var(--dialog-title-font)] font-semibold tracking-tight`.
 - `DialogFooter`: `flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end`, 자식 버튼은 `*:data-[slot=button]:h-(--control-h) px-(--control-px)`(자동). footer에 별도 border/justify를 덧대지 않는다.
-- **닫기 규칙**: 뮤테이션/폼 다이얼로그는 `disablePointerDismissal`(Dialog 루트) + `showCloseButton={false}`. 뷰어/픽커/목록/툴 다이얼로그는 dismissible + 기본 X 버튼.
+- **닫기 규칙**: 일반 비즈니스 앱 패턴을 따른다. 폼·생성/수정·상태 변경 다이얼로그는 `disablePointerDismissal`을 `Dialog` 루트에 설정하고 `showCloseButton={false}`로 둔다. 목록·검색·선택 픽커와 뷰어/미리보기 다이얼로그는 닫을 수 있게 두고 기본 X 버튼을 표시한다. 복합 화면은 사용자가 잃을 수 있는 변경이 있는지를 기준으로 분류한다.
 - Base UI에서 `disablePointerDismissal`은 `Dialog` 루트에 준다. `DialogContent`의 동명 prop은 DOM 누출 방지용으로 흡수된다.
 
 ```tsx
@@ -503,7 +503,7 @@ controlled 사용 규칙:
 - `<Toaster />`를 앱 루트에서 **한 번** 마운트한다. 뷰포트 `z-100002`.
 - 사용 정책:
   - `error` → 토스트.
-  - `success` → 긴 비동기 작업(동기화, 인쇄, 업로드 등) 완료에만. 단순 저장은 다이얼로그 닫기로 대체.
+  - `success` → 저장 성공과 긴 비동기 작업(동기화, 인쇄, 업로드 등) 완료에 표시한다. 다이얼로그를 닫는 동작과 함께 사용해도 된다.
   - 폼 내 오류 → `Alert`(인라인).
   - `warning`/`info` → 예약(꼭 필요할 때만).
 
@@ -601,18 +601,18 @@ type ContextMenuItemDescriptor =
 
 ### 5.2 피드백 원칙
 
-- 저장 성공: 다이얼로그를 닫는 것으로 충분하다(별도 토스트 금지).
+- 저장 성공: 성공 토스트를 표시한다. 저장 후 다이얼로그가 닫혀도 토스트를 함께 표시한다.
 - 오류: `toast.add({ type: 'error', description })`.
 - 페이지/폼 레벨 오류: 인라인 `Alert variant="destructive"`.
 - 필드 오류: `text-xs text-destructive`.
 - 보조 설명: `text-xs text-muted-foreground`.
 - 로딩: 라벨을 `저장 중...` 등으로 바꾸고 `disabled`.
-- 성공 토스트: 긴 비동기 작업 완료에만.
-- 같은 결과를 두 번 보고하지 않는다(예: 토스트 + 다이얼로그 닫기 동시 사용 금지).
+- 성공 토스트: 저장 성공과 긴 비동기 작업 완료에 표시한다.
+- 오류에 대해서는 토스트와 인라인 오류로 같은 실패를 중복 보고하지 않는다.
 
 ### 5.3 다이얼로그 닫기·폭 규칙
 
-4.6 참조. 폼은 외부 클릭 닫기 비활성 + X 숨김. 뷰어/픽커는 dismissible + X.
+4.6 참조. 폼·생성/수정·상태 변경은 외부 클릭 닫기를 비활성화하고 X를 숨긴다. 목록·검색·선택 픽커와 뷰어/미리보기는 닫을 수 있게 하고 X를 표시한다.
 
 ### 5.4 목록/관리 페이지 패턴
 
@@ -796,7 +796,7 @@ Office 리본은 토큰 밀도를 따르지 않고 **고정 픽셀 스케일**�
 
 ### 7.5 폼 규칙
 
-- 필드 해부(레이블 + 컨트롤 + 보조 + 오류)를 지킨다.
+- 필드 해부(레이블 + 컨트롤 + 보조 + 오류)를 지킨다. 일반 앱 레이블은 `Label` 기본 크기를 사용하고 소비 화면에서 크기 클래스를 지정하지 않는다.
 - controlled 상태를 쓴다. 오류/보조 텍스트 규격을 지킨다.
 - 배너는 `Alert`.
 - `exactOptionalPropertyTypes` 때문에 optional prop에 명시적 `undefined`를 넘기지 않는다. 조건부 spread를 쓴다: `{ ...(value !== undefined && { key: value }) }`.

@@ -185,7 +185,7 @@ export function FontPolicyDialog({
                           checked={selected.has(font.uid)}
                           onCheckedChange={(checked) => toggleFont(font.uid, checked === true)}
                         />
-                        <Label htmlFor={`font-policy-${font.uid}`} className="flex-1 text-sm">
+                        <Label htmlFor={`font-policy-${font.uid}`} className="flex-1">
                           {font.name}
                         </Label>
                         <span className="text-xs text-muted-foreground">{font.fileName}</span>

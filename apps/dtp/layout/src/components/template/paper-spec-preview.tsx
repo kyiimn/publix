@@ -44,7 +44,7 @@ export const PaperSpecPreview = ({
 
   return (
     <div className="flex flex-col gap-2" data-testid="paper-spec-preview">
-      <Label className="text-sm font-medium">미리보기</Label>
+      <Label>미리보기</Label>
       <div
         className="flex items-center justify-center rounded border bg-muted/40 p-3"
         style={{ width: `${String(containerWidth)}px`, height: `${String(containerHeight)}px` }}

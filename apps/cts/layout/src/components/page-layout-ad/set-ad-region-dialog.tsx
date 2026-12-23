@@ -109,8 +109,8 @@ function SetAdRegionDialog({
       : `광고지역 설정 (${selectedRegionUids.size})`;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+    <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
+      <DialogContent className="sm:max-w-md" showCloseButton={false}>
         <DialogHeader>
           <DialogTitle>광고지역 설정</DialogTitle>
           <DialogDescription>
@@ -125,26 +125,26 @@ function SetAdRegionDialog({
           <div className="border bg-muted/30 p-3 space-y-3">
             <div className="grid grid-cols-2 gap-x-4 gap-y-2">
               <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">판</Label>
+                <Label className="text-muted-foreground">판</Label>
                 <Input value={item.editionName} disabled />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">면</Label>
+                <Label className="text-muted-foreground">면</Label>
                 <Input value={String(item.page)} disabled className="font-mono" />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">섹션</Label>
+                <Label className="text-muted-foreground">섹션</Label>
                 <Input value={`${item.sectionName}${item.sectionPage}`} disabled />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">지역</Label>
+                <Label className="text-muted-foreground">지역</Label>
                 <Input value={item.regionName} disabled />
               </div>
             </div>
 
             <Separator />
             <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground">광고규격</Label>
+              <Label className="text-muted-foreground">광고규격</Label>
               <Input
                 value={adInfo ? `${adInfo.name} (${adInfo.height}×${adInfo.width}mm)` : adInfoName}
                 disabled
@@ -154,7 +154,7 @@ function SetAdRegionDialog({
 
           {/* 광고지역 멀티 선택 */}
           <div className="space-y-2">
-            <Label className="text-sm font-medium">
+            <Label>
               광고지역 {!isUpdateMode && <span className="text-destructive">*</span>}
             </Label>
             {adRegions.length === 0 ? (

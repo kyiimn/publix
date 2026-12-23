@@ -96,9 +96,10 @@
 - **테이블/그리드 헤더**: 불투명 `bg-muted` + 토큰 높이/폰트(`--table-head-h`·`--label-font`)를 사용한다. `h-6` 같은 높이 하드코딩 금지 — 스크롤된 행이 헤더 뒤로 비치지 않도록 반드시 불투명.
 - **다이얼로그 폭 스케일**: `sm / md / lg / 2xl / 4xl`. `sm`=확인·단일 선택, `md`=단일 컬럼 폼, `lg`=2컬럼 폼, `2xl`=목록·미리보기, `4xl`=전체 편집기.
 - **다이얼로그 푸터**: `[destructive 삭제 왼쪽] [outline 취소] [default 확인]` 순서만 허용. gap/justify 오버라이드 금지.
-- **다이얼로그 닫기**: 폼 다이얼로그는 X 닫기 버튼을 숨기고 외부 클릭 닫기를 비활성화한다. 픽커·뷰어·툴 다이얼로그는 X를 표시하고 닫기를 허용한다.
+- **다이얼로그 닫기**: 일반 비즈니스 앱 패턴을 따른다. 폼·생성/수정·상태 변경 다이얼로그는 `Dialog` 루트에서 외부 클릭 닫기를 비활성화하고 X 버튼을 숨긴다. 목록·검색·선택 픽커와 뷰어/미리보기 다이얼로그는 닫을 수 있게 하고 X를 표시한다. 복합 화면은 사용자가 잃을 수 있는 변경이 있는지를 기준으로 분류한다. 상세는 루트 `DESIGNS.md` §4.6을 따른다.
 - **상태 색**: `success`/`warning`/`info`(토큰)가 유일한 상태 색이다. raw Tailwind 팔레트 클래스(amber/emerald/green 등)는 금지. `Badge`/`Alert` 변형이 수제 상태 칩/배너를 대체한다.
-- **Toast 타입**: `success`/`error`/`warning`/`info`/`loading`. `error`→토스트; `success`→긴 비동기 작업 완료에만 토스트(단순 저장은 다이얼로그 닫기로 대체); 폼 내 오류→`Alert`.
+- **Toast 타입**: `success`/`error`/`warning`/`info`/`loading`. `error`→토스트; `success`→저장 성공 및 긴 비동기 작업 완료에 표시(저장 후 다이얼로그가 닫혀도 함께 표시 가능); 폼 내 오류→`Alert`. 하나의 실패를 토스트와 인라인 오류로 중복 보고하지 않는다.
+- **일반 앱 레이블**: `Label` 기본 `--label-font`을 사용한다. 소비 화면에서 `text-xs`/`text-sm` 등 글꼴 크기를 직접 지정하지 않는다. 레이아웃 클래스는 허용한다.
 - **메뉴 규칙**: 라이브러리 메뉴가 표준이다. `Checkbox`/`Radio` 아이템은 `Item`과 동일한 토큰(`py-(--menu-item-py) pl-(--menu-item-px) pr-7 text-[length:var(--control-font)]`)을 사용한다.
 - **밀도 전파 규칙**: 포털을 렌더링하는 컴포넌트는 `useDensity()`를 해석해 포털 루트에 `data-density`를 찍는다. 인-트리 컨트롤은 CSS 변수를 상속받는다. compact 영역은 `DensityProvider`와 DOM `data-density="compact"`를 **둘 다** 설정해야 한다.
 - **토큰 편집 주의**: 프리셋 관리 토큰은 `shadcn apply --only theme`로만 변경한다. ribbon·density·status(`success`/`warning`/`info`) 같은 프로젝트 전용 토큰은 `theme.css`에 수동으로 추가할 수 있다.
