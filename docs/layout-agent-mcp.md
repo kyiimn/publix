@@ -290,10 +290,11 @@ routing 또는 (b) pub/sub(Redis 도입은 별도 결정) 중 선택한다.
 | `layout.frame.reorder` | `{frameIds[], parentId, anchor}` — id 기반 z 재정렬 |
 | `layout.frame.crossPage` | `{frameIds[], crossPageCount?}` — 면 걸침 |
 
-**페이지·텍스트·이미지 쓰기 (5종)**
+**페이지·텍스트·이미지 쓰기 (6종)**
 
 | 도구 | 설명 |
 |---|---|
+| `layout.page.add` | 1..N면 추가 — `count?`(1..100)·`position?`(after-active\|before-active\|start\|end, 기본 after-active)·`anchorPageId?`·`pageNumber?`(첫 면 explicit, 지정 시 `position` 무시)·`masterId?`(생략 시 활성 면 마스터 문맥 상속)·`sectionName?`(첫 면에만 기록, 이후 엔진 전방 상속)·`styleName?`(추가 면 전체 적용). 신규 면 id는 `createdIds` 보고. 기하·스타일은 문서 기본값·마스터 상속으로 결정, 정밀 지정은 `layout.page.setProps`. 스코프: `anchorPageId` 제공 시 그 면, 미제공 시 `[]`(페이지 스코프 세션도 생성 허용). inverse 없음 — 클라이언트 히스토리 롤백 권위 |
 | `layout.page.setProps` | 페이지 크기·여백·단(`columns`)·`gap`·`pageNumber`·`spreadPages` (`pageStart`는 폐기 — 허용되나 슬롯 영향 없음) |
 | `layout.text.replace` | 프레임 id로 **재구성된 전체 컨텐츠 모델** 주입 (D-11) |
 | `layout.text.style` | 스타일 포함 전체 컨텐츠 재구성 주입 — `text.replace`와 동일 경로 |
