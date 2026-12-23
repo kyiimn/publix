@@ -16,7 +16,7 @@ type MediaInfoWithCompany = import("@publix/cts-db").MediaInfo & {
  */
 export const requireUser = (req: Request): AuthUserEntity => {
   if (!req.user) {
-    throw new HttpError(401, "Authentication required", AUTH_CODES.AUTH_REQUIRED);
+    throw new HttpError(401, "인증이 필요합니다.", AUTH_CODES.AUTH_REQUIRED);
   }
   return req.user;
 };
@@ -29,7 +29,7 @@ export const requireUser = (req: Request): AuthUserEntity => {
  */
 export const requireScopeCompany = (req: Request): CompanyInfo => {
   if (!req.scopeCompany) {
-    throw new HttpError(500, "Company scope not resolved", "SCOPE_COMPANY_MISSING");
+    throw new HttpError(500, "회사 범위를 확인할 수 없습니다.", "SCOPE_COMPANY_MISSING");
   }
   return req.scopeCompany;
 };
@@ -42,7 +42,7 @@ export const requireScopeCompany = (req: Request): CompanyInfo => {
  */
 export const requireScopeMedia = (req: Request): MediaInfoWithCompany => {
   if (!req.scopeMedia) {
-    throw new HttpError(500, "Media scope not resolved", "SCOPE_MEDIA_MISSING");
+    throw new HttpError(500, "매체 범위를 확인할 수 없습니다.", "SCOPE_MEDIA_MISSING");
   }
   return req.scopeMedia;
 };

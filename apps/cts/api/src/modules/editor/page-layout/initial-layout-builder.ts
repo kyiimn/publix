@@ -66,10 +66,10 @@ export class InitialLayoutBuilder {
     ]);
 
     if (!plan) {
-      throw new HttpError(404, "PagePlan not found", "NOT_FOUND");
+      throw new HttpError(404, "면 계획을 찾을 수 없습니다.", "NOT_FOUND");
     }
     if (!edition) {
-      throw new HttpError(404, "EditionInfo not found", "NOT_FOUND");
+      throw new HttpError(404, "발행 정보를 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     // 1. 면머리 또는 템플릿 유틸리티로 문서 로드 (스켈레톤 + 프레임 주입)

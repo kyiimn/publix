@@ -21,7 +21,7 @@ export const buildSkeleton = async (pageStructUid: string): Promise<DocumentSkel
     select: { data: true },
   });
   if (!pageStruct) {
-    throw new HttpError(404, "PageStructInfo not found", "NOT_FOUND");
+    throw new HttpError(404, "지면 구조 정보를 찾을 수 없습니다.", "NOT_FOUND");
   }
   return createDocumentSkeleton(pageStruct.data as PageStructData);
 };
@@ -75,7 +75,7 @@ export const loadHeaderPage = async (
     select: { pageStructUid: true },
   });
   if (!header || !header.pageStructUid) {
-    throw new HttpError(404, "PageHeader not found or has no pageStructUid", "NOT_FOUND");
+    throw new HttpError(404, "면머리를 찾을 수 없거나 pageStructUid가 없습니다.", "NOT_FOUND");
   }
 
   const doc = await buildSkeleton(header.pageStructUid);
@@ -110,7 +110,7 @@ export const loadTemplatePage = async (
     select: { pageHeaderUid: true },
   });
   if (!template || !template.pageHeaderUid) {
-    throw new HttpError(404, "PageTemplate not found or has no pageHeaderUid", "NOT_FOUND");
+    throw new HttpError(404, "면 템플릿을 찾을 수 없거나 pageHeaderUid가 없습니다.", "NOT_FOUND");
   }
 
   // 면머리 유틸리티로 스켈레톤 + 헤더 프레임 로드

@@ -12,7 +12,7 @@ export const requireAdEditor = (
   next: NextFunction,
 ): void => {
   if (!req.user?.isAd && !req.user?.isAdmin) {
-    throw new HttpError(403, "Ad editor access required", AUTH_CODES.ADMIN_REQUIRED);
+    throw new HttpError(403, "광고 편집 권한이 필요합니다.", AUTH_CODES.ADMIN_REQUIRED);
   }
   next();
 };

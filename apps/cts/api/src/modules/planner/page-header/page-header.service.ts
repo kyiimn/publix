@@ -71,7 +71,7 @@ export class PageHeaderService {
   getByUid = async (companyUid: string, uid: string) => {
     const entity = await prisma.pageHeader.findUnique({ where: { uid }, include: PAGE_HEADER_INCLUDE });
     if (!entity || entity.media.companyUid !== companyUid) {
-      throw new HttpError(404, "PageHeader not found", "NOT_FOUND");
+      throw new HttpError(404, "면머리를 찾을 수 없습니다.", "NOT_FOUND");
     }
     return formatPageHeader(entity);
   };
@@ -145,7 +145,7 @@ export class PageHeaderService {
   copy = async (companyUid: string, sourceUid: string, dto: CopyPageHeaderRequest, userUid: string) => {
     const source = await prisma.pageHeader.findUnique({ where: { uid: sourceUid }, include: PAGE_HEADER_INCLUDE });
     if (!source || source.media.companyUid !== companyUid) {
-      throw new HttpError(404, "PageHeader not found", "NOT_FOUND");
+      throw new HttpError(404, "면머리를 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     const name = dto.name ?? `${source.name} (사본)`;

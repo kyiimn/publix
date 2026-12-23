@@ -114,7 +114,7 @@ export class OutputJobService {
   private loadJobOwned = async (companyUid: string, uid: string): Promise<OutputJob> => {
     const job = await prisma.outputJob.findUnique({ where: { uid } });
     if (!job || job.companyUid !== companyUid) {
-      throw new HttpError(404, "OutputJob not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "출력 작업을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
     return job;
   };
@@ -171,10 +171,10 @@ export class OutputJobService {
     const edition = await loadEditionOwned(companyUid, job.editionUid);
     const roles = await resolveEditionRoles(user, edition);
     if (!roles.has("OUTPUT")) {
-      throw new HttpError(403, "OUTPUT role required", ErrorCode.ROLE_DENIED);
+      throw new HttpError(403, "출력 권한(OUTPUT)이 필요합니다.", ErrorCode.ROLE_DENIED);
     }
     if (job.status !== "COMPLETED" || job.pdfStorageUid === null) {
-      throw new HttpError(409, "Output job is not completed", ErrorCode.EDITION_STATUS_CONFLICT);
+      throw new HttpError(409, "출력 작업이 완료되지 않았습니다.", ErrorCode.EDITION_STATUS_CONFLICT);
     }
     const filePath = storage.getPath(job.pdfStorageUid);
     if (job.targetType === "BOOK_PACKAGE") {
@@ -203,17 +203,17 @@ export class OutputJobService {
   ): Promise<OutputJobResponse> => {
     const job = await this.loadJobOwned(companyUid, uid);
     if (job.createdUserUid !== user.uid && !isAdmin(user)) {
-      throw new HttpError(403, "Only the creator or an admin can cancel", ErrorCode.ROLE_DENIED);
+      throw new HttpError(403, "생성자 또는 관리자만 취소할 수 있습니다.", ErrorCode.ROLE_DENIED);
     }
     if (job.status !== "QUEUED") {
-      throw new HttpError(409, "OutputJob is not cancelable", ErrorCode.OUTPUT_JOB_NOT_CANCELABLE);
+      throw new HttpError(409, "현재 상태의 출력 작업은 취소할 수 없습니다.", ErrorCode.OUTPUT_JOB_NOT_CANCELABLE);
     }
     const cancelled = await prisma.outputJob.updateMany({
       where: { uid, companyUid, status: "QUEUED" },
       data: { status: "CANCELLED", finishedAt: new Date() },
     });
     if (cancelled.count === 0) {
-      throw new HttpError(409, "OutputJob is not cancelable", ErrorCode.OUTPUT_JOB_NOT_CANCELABLE);
+      throw new HttpError(409, "현재 상태의 출력 작업은 취소할 수 없습니다.", ErrorCode.OUTPUT_JOB_NOT_CANCELABLE);
     }
     const updated = await prisma.outputJob.findUniqueOrThrow({ where: { uid } });
     logger.log("OutputJob cancelled", { uid });

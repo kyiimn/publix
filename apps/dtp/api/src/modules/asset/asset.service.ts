@@ -81,7 +81,7 @@ export class AssetService {
   private loadAssetOwned = async (companyUid: string, uid: string): Promise<Asset> => {
     const asset = await prisma.asset.findUnique({ where: { uid } });
     if (!asset || asset.companyUid !== companyUid) {
-      throw new HttpError(404, "Asset not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "자산을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
     return asset;
   };
@@ -98,7 +98,7 @@ export class AssetService {
       return;
     }
     if (!isAdmin(user)) {
-      throw new HttpError(403, "Role denied for company asset", ErrorCode.ROLE_DENIED);
+      throw new HttpError(403, "업체 자산에 대한 권한이 없습니다.", ErrorCode.ROLE_DENIED);
     }
   };
 
@@ -115,7 +115,7 @@ export class AssetService {
     });
     const used = aggregate._sum.bytes ?? 0n;
     if (used + incomingBytes > limits.storageBytes) {
-      throw new HttpError(422, "Storage quota exceeded", ErrorCode.STORAGE_QUOTA_EXCEEDED);
+      throw new HttpError(422, "저장 용량 한도를 초과했습니다.", ErrorCode.STORAGE_QUOTA_EXCEEDED);
     }
   };
 
@@ -130,7 +130,7 @@ export class AssetService {
     try {
       storage.validateExtension("dtp-asset-orig", extension);
     } catch {
-      throw new HttpError(400, `Invalid asset extension: ${extension}`, ErrorCode.VALIDATION_ERROR);
+      throw new HttpError(400, `지원하지 않는 자산 확장자입니다: ${extension}`, ErrorCode.VALIDATION_ERROR);
     }
 
     const tempDir = await getTempDir();
@@ -193,12 +193,12 @@ export class AssetService {
     file: { buffer: Buffer; originalName: string } | undefined,
   ): Promise<AssetResponse> => {
     if (!file) {
-      throw new HttpError(400, "Asset file is required", ErrorCode.VALIDATION_ERROR);
+      throw new HttpError(400, "자산 파일이 필요합니다.", ErrorCode.VALIDATION_ERROR);
     }
     if (dto.titleUid !== undefined) {
       await assertTitleRole(user, dto.titleUid, "EDITOR");
     } else if (!isAdmin(user)) {
-      throw new HttpError(403, "Role denied for company asset", ErrorCode.ROLE_DENIED);
+      throw new HttpError(403, "업체 자산에 대한 권한이 없습니다.", ErrorCode.ROLE_DENIED);
     }
 
     await this.assertQuota(companyUid, BigInt(file.buffer.length));
@@ -273,7 +273,7 @@ export class AssetService {
     skipPathExtraction: boolean,
   ): Promise<AssetVersionResponse> => {
     if (!file) {
-      throw new HttpError(400, "Asset file is required", ErrorCode.VALIDATION_ERROR);
+      throw new HttpError(400, "자산 파일이 필요합니다.", ErrorCode.VALIDATION_ERROR);
     }
     const asset = await this.loadAssetOwned(companyUid, assetUid);
     await this.assertCanEdit(user, asset);
@@ -290,7 +290,7 @@ export class AssetService {
           select: { companyUid: true, currentVersionNo: true },
         });
         if (!latest || latest.companyUid !== companyUid) {
-          throw new HttpError(404, "Asset not found", ErrorCode.NOT_FOUND);
+          throw new HttpError(404, "자산을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
         }
         const versionNo = latest.currentVersionNo + 1;
         await this.assertQuota(companyUid, processed.bytes, tx);
@@ -344,7 +344,7 @@ export class AssetService {
     };
     if (query.scope === "TITLE") {
       if (query.titleUid === undefined) {
-        throw new HttpError(422, "titleUid is required for TITLE scope", ErrorCode.VALIDATION_ERROR);
+        throw new HttpError(422, "TITLE 범위에는 titleUid가 필요합니다.", ErrorCode.VALIDATION_ERROR);
       }
       await assertTitleAnyRole(user, query.titleUid);
       where = {
@@ -405,7 +405,7 @@ export class AssetService {
       where: { assetUid_versionNo: { assetUid, versionNo } },
     });
     if (!version) {
-      throw new HttpError(404, "AssetVersion not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "자산 버전을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
     if (kind === "proxy") {
       return { filePath: storage.getPath(version.proxyStorageUid), contentType: "image/png" };
@@ -447,7 +447,7 @@ export class AssetService {
       await acquireAdvisoryLock(tx, `dtp-asset:${assetUid}`);
       const placementCount = await tx.assetPlacement.count({ where: { assetUid } });
       if (placementCount > 0) {
-        throw new HttpError(409, "Asset is placed in documents", ErrorCode.ASSET_IN_USE);
+        throw new HttpError(409, "문서에 배치된 자산은 삭제할 수 없습니다.", ErrorCode.ASSET_IN_USE);
       }
       const rows = await tx.assetVersion.findMany({ where: { assetUid } });
       await tx.asset.delete({ where: { uid: assetUid } });

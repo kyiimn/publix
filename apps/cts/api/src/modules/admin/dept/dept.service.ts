@@ -45,7 +45,7 @@ export class DeptService {
   getByUid = async (companyUid: string, uid: string) => {
     const dept = await prisma.deptInfo.findUnique({ where: { uid }, include: DEPT_INCLUDE });
     if (!dept || dept.companyUid !== companyUid) {
-      throw new HttpError(404, "Dept not found", "NOT_FOUND");
+      throw new HttpError(404, "부서를 찾을 수 없습니다.", "NOT_FOUND");
     }
     return formatDept(dept);
   };

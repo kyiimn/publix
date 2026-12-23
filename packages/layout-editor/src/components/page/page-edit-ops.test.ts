@@ -118,21 +118,21 @@ describe('page-edit-ops', () => {
   it('reorderPageAsAuto: 알 수 없는 id면 Error를 던진다', () => {
     const pages = [makePage('p1', 1), makePage('p2', 2)];
     expect(() => reorderPageAsAuto(pages, ['p1', 'zz'], 'p1')).toThrow(
-      /unknown page id/,
+      /알 수 없는 페이지 id/,
     );
   });
 
   it('reorderPageAsAuto: 길이 불일치면 Error를 던진다', () => {
     const pages = [makePage('p1', 1), makePage('p2', 2)];
     expect(() => reorderPageAsAuto(pages, ['p1'], 'p1')).toThrow(
-      /length does not match/,
+      /길이가 페이지 수와 일치하지 않습니다/,
     );
   });
 
   it('reorderPageAsAuto: 중복 id면 Error를 던진다', () => {
     const pages = [makePage('p1', 1), makePage('p2', 2)];
     expect(() => reorderPageAsAuto(pages, ['p1', 'p1'], 'p1')).toThrow(
-      /duplicate ids/,
+      /중복된 id/,
     );
   });
 });

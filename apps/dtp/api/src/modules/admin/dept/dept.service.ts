@@ -57,7 +57,7 @@ export class DeptService {
       include: { company: { select: { name: true } } },
     });
     if (!dept || dept.companyUid !== companyUid) {
-      throw new HttpError(404, "Dept not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "부서를 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
     return formatDept(dept);
   };
@@ -105,7 +105,7 @@ export class DeptService {
         tx.roleAssignment.count({ where: { deptUid: uid } }),
       ]);
       if (userCount > 0 || assignmentCount > 0) {
-        throw new HttpError(409, "Dept is still referenced", ErrorCode.ENTITY_IN_USE);
+        throw new HttpError(409, "부서가 아직 참조되고 있습니다.", ErrorCode.ENTITY_IN_USE);
       }
       await tx.dept.delete({ where: { uid } });
     });

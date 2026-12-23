@@ -12,7 +12,7 @@ export const requireEditor = (
   next: NextFunction,
 ): void => {
   if (!req.user?.isEditor && !req.user?.isPlanner && !req.user?.isAdmin) {
-    throw new HttpError(403, "Editor access required", AUTH_CODES.ADMIN_REQUIRED);
+    throw new HttpError(403, "편집 권한이 필요합니다.", AUTH_CODES.ADMIN_REQUIRED);
   }
   next();
 };

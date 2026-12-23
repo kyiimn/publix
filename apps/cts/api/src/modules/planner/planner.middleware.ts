@@ -12,7 +12,7 @@ export const requirePlanner = (
   next: NextFunction,
 ): void => {
   if (!req.user?.isPlanner && !req.user?.isAdmin) {
-    throw new HttpError(403, "Planner access required", AUTH_CODES.ADMIN_REQUIRED);
+    throw new HttpError(403, "계획 편집 권한이 필요합니다.", AUTH_CODES.ADMIN_REQUIRED);
   }
   next();
 };

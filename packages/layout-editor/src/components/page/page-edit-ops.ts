@@ -227,19 +227,19 @@ export const reorderPageAsAuto = (
   draggedPageId: string,
 ): PageData[] => {
   if (orderedIds.length !== pages.length) {
-    throw new Error('reorderPageAsAuto: orderedIds length does not match pages length');
+    throw new Error('reorderPageAsAuto: orderedIds 길이가 페이지 수와 일치하지 않습니다.');
   }
   if (new Set(orderedIds).size !== orderedIds.length) {
-    throw new Error('reorderPageAsAuto: orderedIds contains duplicate ids');
+    throw new Error('reorderPageAsAuto: orderedIds에 중복된 id가 있습니다.');
   }
   const byId = buildById([...pages]);
   const unknownId = [...orderedIds].find((id) => !byId.has(id));
   if (unknownId !== undefined) {
-    throw new Error('reorderPageAsAuto: orderedIds contains unknown page id');
+    throw new Error('reorderPageAsAuto: orderedIds에 알 수 없는 페이지 id가 있습니다.');
   }
   const dragged = byId.get(draggedPageId);
   if (dragged === undefined) {
-    throw new Error('reorderPageAsAuto: dragged page id is not in orderedIds');
+    throw new Error('reorderPageAsAuto: 드래그한 페이지 id가 orderedIds에 없습니다.');
   }
 
   const autoClone: PageData = { ...dragged };

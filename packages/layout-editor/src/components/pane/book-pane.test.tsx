@@ -83,8 +83,8 @@ describe('BookPane', () => {
     expect(screen.getByText('D2')).toBeTruthy();
     expect(screen.getByText('1–2')).toBeTruthy();
     expect(screen.getByText('3–5')).toBeTruthy();
-    expect(screen.getByText('Ch.1')).toBeTruthy();
-    expect(screen.getByText('Ch.2')).toBeTruthy();
+    expect(screen.getByText('1장')).toBeTruthy();
+    expect(screen.getByText('2장')).toBeTruthy();
     const sourceButton = screen.getByRole('button', { name: '스타일 소스 D1' });
     expect(sourceButton.getAttribute('aria-pressed')).toBe('true');
   });
@@ -329,7 +329,7 @@ describe('BookPane', () => {
     expect(document.querySelectorAll('[data-book-doc-status="modified"]').length).toBe(1);
     expect(document.querySelectorAll('[data-book-doc-status="closed"]').length).toBe(0);
     const inUseBadge = document.querySelector('[data-book-doc-status="in-use"]');
-    expect(inUseBadge?.getAttribute('title')).toContain('in use: 편집자');
+    expect(inUseBadge?.getAttribute('title')).toContain('사용 중: 편집자');
     expect(inUseBadge?.textContent).toBe('사용 중');
   });
 

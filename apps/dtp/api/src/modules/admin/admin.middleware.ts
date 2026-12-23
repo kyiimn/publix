@@ -19,7 +19,7 @@ export const requireDtpAdmin = (
   next: NextFunction,
 ): void => {
   if (!req.user || req.user.companyRole === "MEMBER") {
-    throw new HttpError(403, "Admin access required", ErrorCode.ADMIN_REQUIRED);
+    throw new HttpError(403, "관리자 권한이 필요합니다.", ErrorCode.ADMIN_REQUIRED);
   }
   next();
 };

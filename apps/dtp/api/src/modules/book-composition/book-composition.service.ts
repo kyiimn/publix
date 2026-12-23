@@ -76,7 +76,7 @@ export class BookCompositionService {
       include: includeItems,
     });
     if (row === null || row.companyUid !== companyUid) {
-      throw new HttpError(404, "Book composition not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "북 구성 템플릿을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
     return row;
   };
@@ -125,26 +125,26 @@ export class BookCompositionService {
     for (const templateUid of distinctTemplateUids) {
       const template = templateMap.get(templateUid);
       if (template === undefined) {
-        throw new HttpError(404, "Document template not found", ErrorCode.NOT_FOUND);
+        throw new HttpError(404, "문서 템플릿을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
       }
       if (template.companyUid !== companyUid) {
         throw new HttpError(
           403,
-          "Document template does not belong to your company",
+          "문서 템플릿이 소속 업체에 속하지 않습니다.",
           ErrorCode.SCOPE_MISMATCH,
         );
       }
       if (!template.isUse) {
         throw new HttpError(
           422,
-          "Document template is inactive",
+          "문서 템플릿이 비활성화되어 있습니다.",
           ErrorCode.VALIDATION_ERROR,
         );
       }
       if (template.titleUid !== null && template.titleUid !== compositionTitleUid) {
         throw new HttpError(
           422,
-          "Document template belongs to a different title",
+          "문서 템플릿이 다른 출판물에 속해 있습니다.",
           ErrorCode.VALIDATION_ERROR,
         );
       }
@@ -272,7 +272,7 @@ export class BookCompositionService {
         });
       });
       if (created === null) {
-        throw new HttpError(404, "Book composition not found", ErrorCode.NOT_FOUND);
+        throw new HttpError(404, "북 구성 템플릿을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
       }
       logger.log("BookComposition created", { uid: created.uid });
       return formatComposition(created);
@@ -328,7 +328,7 @@ export class BookCompositionService {
           where: { uid, companyUid },
         });
         if (current === null) {
-          throw new HttpError(404, "Book composition not found", ErrorCode.NOT_FOUND);
+          throw new HttpError(404, "북 구성 템플릿을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
         }
         await tx.bookCompositionTemplateItem.deleteMany({
           where: { compositionUid: uid },
@@ -346,7 +346,7 @@ export class BookCompositionService {
         });
       });
       if (updated === null) {
-        throw new HttpError(404, "Book composition not found", ErrorCode.NOT_FOUND);
+        throw new HttpError(404, "북 구성 템플릿을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
       }
       return formatComposition(updated);
     } catch (error) {

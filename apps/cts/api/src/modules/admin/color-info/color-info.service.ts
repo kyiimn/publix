@@ -45,7 +45,7 @@ export class ColorInfoService {
   getByUid = async (companyUid: string, uid: string) => {
     const colorInfo = await prisma.colorInfo.findUnique({ where: { uid }, include: COLOR_INFO_INCLUDE });
     if (!colorInfo || colorInfo.companyUid !== companyUid) {
-      throw new HttpError(404, "ColorInfo not found", "NOT_FOUND");
+      throw new HttpError(404, "색상 정보를 찾을 수 없습니다.", "NOT_FOUND");
     }
     return formatColorInfo(colorInfo);
   };

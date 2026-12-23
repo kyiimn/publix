@@ -53,7 +53,7 @@ export class AuthService {
       select: { uid: true, password: true, isUse: true, companyUid: true, companyRole: true },
     });
     if (user === null || !(await bcrypt.compare(dto.password, user.password))) {
-      throw new HttpError(401, "Invalid credentials", ErrorCode.INVALID_CREDENTIALS);
+      throw new HttpError(401, "아이디 또는 비밀번호가 올바르지 않습니다.", ErrorCode.INVALID_CREDENTIALS);
     }
     this._assertActive(user);
 
@@ -64,7 +64,7 @@ export class AuthService {
         select: { uid: true, password: true, isUse: true, companyUid: true, companyRole: true },
       });
       if (currentUser === null || currentUser.password !== user.password) {
-        throw new HttpError(401, "Invalid credentials", ErrorCode.INVALID_CREDENTIALS);
+        throw new HttpError(401, "아이디 또는 비밀번호가 올바르지 않습니다.", ErrorCode.INVALID_CREDENTIALS);
       }
       this._assertActive(currentUser);
       await tx.userToken.deleteMany({ where: { userUid: currentUser.uid } });
@@ -79,11 +79,11 @@ export class AuthService {
 
   refresh = async (token: string): Promise<TokenPair> => {
     const { payload } = await jwtVerify(token, REFRESH_SECRET).catch(() => {
-      throw new HttpError(401, "Invalid refresh token", ErrorCode.INVALID_TOKEN);
+      throw new HttpError(401, "로그인이 만료되었습니다. 다시 로그인해주세요.", ErrorCode.INVALID_TOKEN);
     });
     const userUid = payload.sub;
     if (!userUid) {
-      throw new HttpError(401, "Invalid token payload", ErrorCode.INVALID_TOKEN_PAYLOAD);
+      throw new HttpError(401, "인증 정보가 올바르지 않습니다. 다시 로그인해주세요.", ErrorCode.INVALID_TOKEN_PAYLOAD);
     }
     const sessionSid = typeof payload.sid === "string" ? payload.sid : null;
 
@@ -101,7 +101,7 @@ export class AuthService {
           orderBy: { createdAt: "desc" },
         });
         if (existing === null) {
-          throw new HttpError(401, "Session revoked", ErrorCode.SESSION_REVOKED);
+          throw new HttpError(401, "세션이 해지되었습니다. 다시 로그인해주세요.", ErrorCode.SESSION_REVOKED);
         }
 
         const user = await tx.user.findUnique({
@@ -109,7 +109,7 @@ export class AuthService {
           include: USER_INCLUDE,
         });
         if (!user) {
-          throw new HttpError(401, "User not found", ErrorCode.USER_NOT_FOUND);
+          throw new HttpError(401, "사용자를 찾을 수 없습니다.", ErrorCode.USER_NOT_FOUND);
         }
         this._assertActive(user);
 
@@ -127,7 +127,7 @@ export class AuthService {
         include: USER_INCLUDE,
       });
       if (!user) {
-        throw new HttpError(401, "User not found", ErrorCode.USER_NOT_FOUND);
+        throw new HttpError(401, "사용자를 찾을 수 없습니다.", ErrorCode.USER_NOT_FOUND);
       }
       this._assertActive(user);
 
@@ -166,7 +166,7 @@ export class AuthService {
     const { payload } = await jwtVerify(token, ACCESS_SECRET);
     const userId = payload.sub;
     if (!userId) {
-      throw new HttpError(401, "Invalid token payload", ErrorCode.INVALID_TOKEN_PAYLOAD);
+      throw new HttpError(401, "인증 정보가 올바르지 않습니다. 다시 로그인해주세요.", ErrorCode.INVALID_TOKEN_PAYLOAD);
     }
     const tokenSid = typeof payload.sid === "string" ? payload.sid : null;
     return this.loadActiveUser(userId, tokenSid);
@@ -174,12 +174,12 @@ export class AuthService {
 
   verifyRefreshSession = async (refreshToken: string): Promise<AuthUserEntity> => {
     const { payload } = await jwtVerify(refreshToken, REFRESH_SECRET).catch(() => {
-      throw new HttpError(401, "Invalid refresh token", ErrorCode.INVALID_TOKEN);
+      throw new HttpError(401, "로그인이 만료되었습니다. 다시 로그인해주세요.", ErrorCode.INVALID_TOKEN);
     });
     const userUid = payload.sub;
     const sessionId = typeof payload.sid === "string" ? payload.sid : null;
     if (!userUid || sessionId === null) {
-      throw new HttpError(401, "Invalid token payload", ErrorCode.INVALID_TOKEN_PAYLOAD);
+      throw new HttpError(401, "인증 정보가 올바르지 않습니다. 다시 로그인해주세요.", ErrorCode.INVALID_TOKEN_PAYLOAD);
     }
 
     const activeRow = await prisma.userToken.findUnique({
@@ -192,7 +192,7 @@ export class AuthService {
       activeRow.sessionId !== sessionId ||
       activeRow.expiresAt.getTime() <= Date.now()
     ) {
-      throw new HttpError(401, "Session is no longer active", ErrorCode.SESSION_REVOKED);
+      throw new HttpError(401, "세션이 더 이상 활성화되어 있지 않습니다. 다시 로그인해주세요.", ErrorCode.SESSION_REVOKED);
     }
 
     return this.loadActiveUser(userUid, sessionId);
@@ -207,11 +207,11 @@ export class AuthService {
       select: { uid: true, password: true },
     });
     if (!preUser) {
-      throw new HttpError(401, "User not found", ErrorCode.USER_NOT_FOUND);
+      throw new HttpError(401, "사용자를 찾을 수 없습니다.", ErrorCode.USER_NOT_FOUND);
     }
     const valid = await bcrypt.compare(dto.currentPassword, preUser.password);
     if (!valid) {
-      throw new HttpError(401, "Invalid credentials", ErrorCode.INVALID_CREDENTIALS);
+      throw new HttpError(401, "아이디 또는 비밀번호가 올바르지 않습니다.", ErrorCode.INVALID_CREDENTIALS);
     }
     const hashedPassword = await bcrypt.hash(dto.newPassword, SALT_ROUNDS);
     const releasedLocks = await prisma.$transaction(async (tx) => {
@@ -221,10 +221,10 @@ export class AuthService {
         select: { uid: true, password: true },
       });
       if (!user) {
-        throw new HttpError(401, "User not found", ErrorCode.USER_NOT_FOUND);
+        throw new HttpError(401, "사용자를 찾을 수 없습니다.", ErrorCode.USER_NOT_FOUND);
       }
       if (user.password !== preUser.password) {
-        throw new HttpError(401, "Invalid credentials", ErrorCode.INVALID_CREDENTIALS);
+        throw new HttpError(401, "아이디 또는 비밀번호가 올바르지 않습니다.", ErrorCode.INVALID_CREDENTIALS);
       }
       await tx.user.update({
         where: { uid: userUid },
@@ -239,7 +239,7 @@ export class AuthService {
 
   private _assertActive = (user: { isUse: boolean }): void => {
     if (!user.isUse) {
-      throw new HttpError(401, "User account is disabled", ErrorCode.USER_DISABLED);
+      throw new HttpError(401, "비활성화된 계정입니다. 관리자에게 문의해주세요.", ErrorCode.USER_DISABLED);
     }
   };
 
@@ -259,11 +259,11 @@ export class AuthService {
       }),
     ]);
     if (!user) {
-      throw new HttpError(401, "User not found", ErrorCode.USER_NOT_FOUND);
+      throw new HttpError(401, "사용자를 찾을 수 없습니다.", ErrorCode.USER_NOT_FOUND);
     }
     this._assertActive(user);
     if (!tokenSid || !activeToken || activeToken.sessionId !== tokenSid) {
-      throw new HttpError(401, "Session revoked by a newer login", ErrorCode.SESSION_REVOKED);
+      throw new HttpError(401, "다른 기기에서 로그인하여 세션이 해지되었습니다. 다시 로그인해주세요.", ErrorCode.SESSION_REVOKED);
     }
 
     return {

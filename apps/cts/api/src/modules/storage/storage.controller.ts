@@ -77,7 +77,7 @@ export class StorageController {
     });
 
     if (!entity || entity.plan.publish.media.companyUid !== companyUid) {
-      throw new HttpError(404, "Layout not found", "NOT_FOUND");
+      throw new HttpError(404, "지면을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     const dir = buildStorageDir("layout", companyUid, { pubDate: entity.plan.publish.pubDate });
@@ -114,7 +114,7 @@ export class StorageController {
     });
 
     if (!entity || entity.plan.publish.media.companyUid !== companyUid) {
-      throw new HttpError(404, "Ad layout not found", "NOT_FOUND");
+      throw new HttpError(404, "광고 지면을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     const dir = buildStorageDir("ad-layout", companyUid, { pubDate: entity.plan.publish.pubDate });
@@ -149,7 +149,7 @@ export class StorageController {
     });
 
     if (!entity || entity.publish.media.companyUid !== companyUid) {
-      throw new HttpError(404, "Print control not found", "NOT_FOUND");
+      throw new HttpError(404, "출력 제어 정보를 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     const dir = buildStorageDir("print-control", companyUid, { pubDate: entity.publish.pubDate });
@@ -184,7 +184,7 @@ export class StorageController {
     });
 
     if (!entity || entity.media.companyUid !== companyUid) {
-      throw new HttpError(404, "Proof print control not found", "NOT_FOUND");
+      throw new HttpError(404, "교정 출력 제어 정보를 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     const relativePath = buildStoragePath("proof-print", companyUid, uid, "json", {
@@ -210,9 +210,9 @@ export class StorageController {
         select: { extension: true, createdAt: true, version: true, media: { select: { companyUid: true } } },
       });
 
-    const label = type === "image" ? "Image" : "Ad";
+    const label = type === "image" ? "이미지" : "광고";
     if (!entity || entity.media.companyUid !== companyUid) {
-      throw new HttpError(404, `${label} not found`, "NOT_FOUND");
+      throw new HttpError(404, `${label}를 찾을 수 없습니다.`, "NOT_FOUND");
     }
 
     const dir = buildStorageDir(type, companyUid, { createdAt: entity.createdAt });
@@ -270,7 +270,7 @@ export class StorageController {
     });
 
     if (!entity || entity.media.companyUid !== companyUid) {
-      throw new HttpError(404, "Pattern not found", "NOT_FOUND");
+      throw new HttpError(404, "패턴을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     const relativePath = buildStoragePath("pattern", companyUid, uid, "json", { createdAt: entity.createdAt });
@@ -287,7 +287,7 @@ export class StorageController {
   private _notImplemented = async (
     type: StorageType,
   ): Promise<{ buffer: Buffer; mimeType: string; fileName: string }> => {
-    throw new HttpError(501, `Storage type "${type}" is not served via this endpoint`, "NOT_IMPLEMENTED");
+    throw new HttpError(501, `저장소 타입 "${type}"은(는) 이 엔드포인트에서 제공하지 않습니다.`, "NOT_IMPLEMENTED");
   };
 
   /**
@@ -305,7 +305,7 @@ export class StorageController {
       const uidRaw = req.params.uid as string;
 
       if (!STORAGE_TYPES.has(type as StorageType)) {
-        throw new HttpError(400, `Unsupported storage type: ${type}`, "INVALID_STORAGE_TYPE");
+        throw new HttpError(400, `지원하지 않는 저장소 타입입니다: ${type}`, "INVALID_STORAGE_TYPE");
       }
 
       const { uid } = uidParamSchema.parse({ uid: uidRaw });

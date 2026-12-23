@@ -64,7 +64,7 @@ export class FontInfoService {
   getByUid = async (companyUid: string, uid: string) => {
     const fontInfo = await prisma.fontInfo.findUnique({ where: { uid }, include: FONT_INFO_INCLUDE });
     if (!fontInfo || fontInfo.companyUid !== companyUid) {
-      throw new HttpError(404, "FontInfo not found", "NOT_FOUND");
+      throw new HttpError(404, "글꼴 정보를 찾을 수 없습니다.", "NOT_FOUND");
     }
     return formatFontInfo(fontInfo);
   };

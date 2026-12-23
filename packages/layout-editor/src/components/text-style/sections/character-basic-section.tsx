@@ -105,7 +105,7 @@ export const CharacterBasicSection = ({
                 {ts.fontWeight !== undefined
                   ? (FONT_WEIGHT_OPTIONS.find(
                       (o) => o.value === String(clampFontWeight(ts.fontWeight) ?? ts.fontWeight),
-                    )?.label ?? '400 (Regular)')
+                    )?.label ?? '400 (보통)')
                   : '선택안함'}
               </span>
             </SelectValue>

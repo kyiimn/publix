@@ -56,13 +56,13 @@ export class AuthService {
         userRoles: { include: { media: { include: { company: { include: { companyRoles: true } } } } } },
       },
     });
-    if (!user) throw new HttpError(401, "Invalid credentials", AUTH_CODES.INVALID_CREDENTIALS);
+    if (!user) throw new HttpError(401, "아이디 또는 비밀번호가 올바르지 않습니다.", AUTH_CODES.INVALID_CREDENTIALS);
 
     const valid = await bcrypt.compare(dto.password, user.password);
-    if (!valid) throw new HttpError(401, "Invalid credentials", AUTH_CODES.INVALID_CREDENTIALS);
+    if (!valid) throw new HttpError(401, "아이디 또는 비밀번호가 올바르지 않습니다.", AUTH_CODES.INVALID_CREDENTIALS);
 
     const role = user.userRoles[0];
-    if (!role) throw new HttpError(401, "User has no role assigned", AUTH_CODES.NO_ROLE);
+    if (!role) throw new HttpError(401, "역할이 배정되지 않은 계정입니다. 관리자에게 문의해주세요.", AUTH_CODES.NO_ROLE);
 
     this._assertActive(role);
 
@@ -99,11 +99,11 @@ export class AuthService {
    */
   async refresh(token: string): Promise<TokenPair> {
     const { payload } = await jwtVerify(token, REFRESH_SECRET).catch(() => {
-      throw new HttpError(401, "Invalid refresh token", AUTH_CODES.INVALID_TOKEN);
+      throw new HttpError(401, "로그인이 만료되었습니다. 다시 로그인해주세요.", AUTH_CODES.INVALID_TOKEN);
     });
     const userUid = payload.sub;
     if (!userUid) {
-      throw new HttpError(401, "Invalid token payload", AUTH_CODES.INVALID_TOKEN_PAYLOAD);
+      throw new HttpError(401, "인증 정보가 올바르지 않습니다. 다시 로그인해주세요.", AUTH_CODES.INVALID_TOKEN_PAYLOAD);
     }
     const sessionSid = typeof payload.sid === "string" ? payload.sid : null;
 
@@ -120,7 +120,7 @@ export class AuthService {
           orderBy: { createdAt: "desc" },
         });
         if (!existing) {
-          throw new HttpError(401, "Invalid or expired refresh token", AUTH_CODES.TOKEN_EXPIRED);
+          throw new HttpError(401, "로그인이 만료되었습니다. 다시 로그인해주세요.", AUTH_CODES.TOKEN_EXPIRED);
         }
 
         const user = await tx.userInfo.findUnique({
@@ -130,10 +130,10 @@ export class AuthService {
             userRoles: { include: { media: { include: { company: { include: { companyRoles: true } } } } } },
           },
         });
-        if (!user) throw new HttpError(401, "User not found", AUTH_CODES.USER_NOT_FOUND);
+        if (!user) throw new HttpError(401, "사용자를 찾을 수 없습니다.", AUTH_CODES.USER_NOT_FOUND);
 
         const role = user.userRoles[0];
-        if (!role) throw new HttpError(401, "User has no role assigned", AUTH_CODES.NO_ROLE);
+        if (!role) throw new HttpError(401, "역할이 배정되지 않은 계정입니다. 관리자에게 문의해주세요.", AUTH_CODES.NO_ROLE);
 
         this._assertActive(role);
 
@@ -160,10 +160,10 @@ export class AuthService {
           userRoles: { include: { media: { include: { company: { include: { companyRoles: true } } } } } },
         },
       });
-      if (!user) throw new HttpError(401, "User not found", AUTH_CODES.USER_NOT_FOUND);
+      if (!user) throw new HttpError(401, "사용자를 찾을 수 없습니다.", AUTH_CODES.USER_NOT_FOUND);
 
       const role = user.userRoles[0];
-      if (!role) throw new HttpError(401, "User has no role assigned", AUTH_CODES.NO_ROLE);
+      if (!role) throw new HttpError(401, "역할이 배정되지 않은 계정입니다. 관리자에게 문의해주세요.", AUTH_CODES.NO_ROLE);
 
       this._assertActive(role);
 
@@ -252,7 +252,7 @@ export class AuthService {
   async verifyAccessToken(token: string): Promise<AuthUserEntity> {
     const { payload } = await jwtVerify(token, ACCESS_SECRET);
     const userId = payload.sub;
-    if (!userId) throw new HttpError(401, "Invalid token payload", AUTH_CODES.INVALID_TOKEN_PAYLOAD);
+    if (!userId) throw new HttpError(401, "인증 정보가 올바르지 않습니다. 다시 로그인해주세요.", AUTH_CODES.INVALID_TOKEN_PAYLOAD);
     const tokenSid = typeof payload.sid === "string" ? payload.sid : null;
 
     return this.loadActiveUser(userId, tokenSid);
@@ -281,12 +281,12 @@ export class AuthService {
    */
   async verifyRefreshSession(refreshToken: string): Promise<AuthUserEntity> {
     const { payload } = await jwtVerify(refreshToken, REFRESH_SECRET).catch(() => {
-      throw new HttpError(401, "Invalid refresh token", AUTH_CODES.INVALID_TOKEN);
+      throw new HttpError(401, "로그인이 만료되었습니다. 다시 로그인해주세요.", AUTH_CODES.INVALID_TOKEN);
     });
     const userUid = payload.sub;
     const sessionId = typeof payload.sid === "string" ? payload.sid : null;
     if (!userUid || sessionId === null) {
-      throw new HttpError(401, "Invalid token payload", AUTH_CODES.INVALID_TOKEN_PAYLOAD);
+      throw new HttpError(401, "인증 정보가 올바르지 않습니다. 다시 로그인해주세요.", AUTH_CODES.INVALID_TOKEN_PAYLOAD);
     }
 
     const activeRow = await prisma.userToken.findUnique({
@@ -299,7 +299,7 @@ export class AuthService {
       activeRow.sessionId !== sessionId ||
       activeRow.expiresAt.getTime() <= Date.now()
     ) {
-      throw new HttpError(401, "Session is no longer active", AUTH_CODES.SESSION_REVOKED);
+      throw new HttpError(401, "세션이 더 이상 활성화되어 있지 않습니다. 다시 로그인해주세요.", AUTH_CODES.SESSION_REVOKED);
     }
 
     return this.loadActiveUser(userUid, sessionId);
@@ -338,15 +338,15 @@ export class AuthService {
         orderBy: { createdAt: "desc" },
       }),
     ]);
-    if (!user) throw new HttpError(401, "User not found", AUTH_CODES.USER_NOT_FOUND);
+    if (!user) throw new HttpError(401, "사용자를 찾을 수 없습니다.", AUTH_CODES.USER_NOT_FOUND);
 
     const role = user.userRoles[0];
-    if (!role) throw new HttpError(401, "User has no role assigned", AUTH_CODES.NO_ROLE);
+    if (!role) throw new HttpError(401, "역할이 배정되지 않은 계정입니다. 관리자에게 문의해주세요.", AUTH_CODES.NO_ROLE);
 
     this._assertActive(role);
 
     if (!tokenSid || !activeToken || activeToken.sessionId !== tokenSid) {
-      throw new HttpError(401, "Session revoked by a newer login", AUTH_CODES.SESSION_REVOKED);
+      throw new HttpError(401, "다른 기기에서 로그인하여 세션이 해지되었습니다. 다시 로그인해주세요.", AUTH_CODES.SESSION_REVOKED);
     }
 
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -390,10 +390,10 @@ export class AuthService {
       where: { uid: userUid },
       select: { uid: true, password: true },
     });
-    if (!user) throw new HttpError(401, "User not found", AUTH_CODES.USER_NOT_FOUND);
+    if (!user) throw new HttpError(401, "사용자를 찾을 수 없습니다.", AUTH_CODES.USER_NOT_FOUND);
 
     const valid = await bcrypt.compare(dto.currentPassword, user.password);
-    if (!valid) throw new HttpError(401, "Invalid credentials", AUTH_CODES.INVALID_CREDENTIALS);
+    if (!valid) throw new HttpError(401, "아이디 또는 비밀번호가 올바르지 않습니다.", AUTH_CODES.INVALID_CREDENTIALS);
 
     const hashedPassword = await bcrypt.hash(dto.newPassword, SALT_ROUNDS);
     await prisma.userInfo.update({
@@ -410,10 +410,10 @@ export class AuthService {
   // ── Private helpers ─────────────────────────────────────────────────
 
   private _assertActive(role: { isUse: boolean; mediaUid: string | null; media: { company: { companyRoles: { isUse: boolean }[] } } | null }): void {
-    if (!role.isUse) throw new HttpError(401, "User account is disabled", AUTH_CODES.USER_DISABLED);
+    if (!role.isUse) throw new HttpError(401, "비활성화된 계정입니다. 관리자에게 문의해주세요.", AUTH_CODES.USER_DISABLED);
     if (role.mediaUid !== null && role.media) {
       const companyRole = role.media.company.companyRoles[0];
-      if (companyRole && !companyRole.isUse) throw new HttpError(401, "Company account is disabled", AUTH_CODES.COMPANY_DISABLED);
+      if (companyRole && !companyRole.isUse) throw new HttpError(401, "소속 회사가 비활성화되었습니다. 관리자에게 문의해주세요.", AUTH_CODES.COMPANY_DISABLED);
     }
   }
 

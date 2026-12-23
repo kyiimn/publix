@@ -225,7 +225,7 @@ export class AdLayoutService {
     });
 
     if (!entity) {
-      throw new HttpError(404, "AdLayout not found", "NOT_FOUND");
+      throw new HttpError(404, "광고 지면을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     const plan = await prisma.pagePlan.findUnique({
@@ -233,7 +233,7 @@ export class AdLayoutService {
       select: { publish: { select: { media: { select: { companyUid: true } } } } },
     });
     if (!plan || plan.publish.media.companyUid !== companyUid) {
-      throw new HttpError(404, "AdLayout not found", "NOT_FOUND");
+      throw new HttpError(404, "광고 지면을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     return formatAdLayout(entity as unknown as AdLayoutWithRelations);
@@ -261,7 +261,7 @@ export class AdLayoutService {
       select: { publish: { select: { pubDate: true, media: { select: { companyUid: true } } } } },
     });
     if (!plan || plan.publish.media.companyUid !== companyUid) {
-      throw new HttpError(404, "PagePlan not found", "NOT_FOUND");
+      throw new HttpError(404, "면 계획을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     await assertEditionOwnership(companyUid, editionUid);
@@ -326,7 +326,7 @@ export class AdLayoutService {
       select: { publish: { select: { pubDate: true, media: { select: { companyUid: true } } } } },
     });
     if (!plan || plan.publish.media.companyUid !== companyUid) {
-      throw new HttpError(404, "PagePlan not found", "NOT_FOUND");
+      throw new HttpError(404, "면 계획을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     await assertEditionOwnership(companyUid, editionUid);
@@ -407,7 +407,7 @@ export class AdLayoutService {
       select: { publish: { select: { pubDate: true, media: { select: { companyUid: true } } } } },
     });
     if (!plan || plan.publish.media.companyUid !== companyUid) {
-      throw new HttpError(404, "PagePlan not found", "NOT_FOUND");
+      throw new HttpError(404, "면 계획을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     await assertEditionOwnership(companyUid, editionUid);
@@ -506,13 +506,13 @@ export class AdLayoutService {
     });
 
     if (!entity || entity.plan.publish.media.companyUid !== companyUid) {
-      throw new HttpError(404, "AdLayout not found", "NOT_FOUND");
+      throw new HttpError(404, "광고 지면을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     const isPress = entity.status === "PRESS";
 
     if (entity.isLock && !isPress) {
-      throw new HttpError(409, "AdLayout is locked by another user", "AD_LAYOUT_LOCKED");
+      throw new HttpError(409, "다른 사용자가 광고 지면을 편집 중입니다.", "AD_LAYOUT_LOCKED");
     }
 
     const layoutDir = buildStorageDir("ad-layout", companyUid, { pubDate: entity.plan.publish.pubDate });
@@ -568,7 +568,7 @@ export class AdLayoutService {
     });
 
     if (!entity || entity.plan.publish.media.companyUid !== companyUid) {
-      throw new HttpError(404, "AdLayout not found", "NOT_FOUND");
+      throw new HttpError(404, "광고 지면을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     if (!entity.isLock) return;
@@ -587,11 +587,11 @@ export class AdLayoutService {
     });
 
     if (!entity) {
-      throw new HttpError(404, "AdLayout not found", "NOT_FOUND");
+      throw new HttpError(404, "광고 지면을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     if (entity.plan.publish.media.companyUid !== companyUid) {
-      throw new HttpError(404, "AdLayout not found", "NOT_FOUND");
+      throw new HttpError(404, "광고 지면을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     if (!entity.isLock) return;
@@ -657,7 +657,7 @@ export class AdLayoutService {
     });
 
     if (!entity || entity.plan.publish.media.companyUid !== companyUid) {
-      throw new HttpError(404, "AdLayout not found", "NOT_FOUND");
+      throw new HttpError(404, "광고 지면을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     const updated = await prisma.pageLayoutAd.update({
@@ -718,7 +718,7 @@ export class AdLayoutService {
     });
 
     if (!source || source.plan.publish.media.companyUid !== companyUid) {
-      throw new HttpError(404, "AdLayout not found", "NOT_FOUND");
+      throw new HttpError(404, "광고 지면을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     await assertEditionOwnership(companyUid, targetEditionUid);
@@ -792,7 +792,7 @@ export class AdLayoutService {
     });
 
     if (!entity || entity.plan.publish.media.companyUid !== companyUid) {
-      throw new HttpError(404, "AdLayout not found", "NOT_FOUND");
+      throw new HttpError(404, "광고 지면을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     const printer = await prisma.printerInfo.findUnique({
@@ -800,10 +800,10 @@ export class AdLayoutService {
       select: { uid: true, mediaUid: true, isUse: true },
     });
     if (!printer || printer.mediaUid !== entity.plan.publish.mediaUid) {
-      throw new HttpError(404, "Printer not found for this media", "NOT_FOUND");
+      throw new HttpError(404, "이 매체의 프린터를 찾을 수 없습니다.", "NOT_FOUND");
     }
     if (!printer.isUse) {
-      throw new HttpError(409, "Printer is not in use", "PRINTER_NOT_IN_USE");
+      throw new HttpError(409, "프린터가 사용 중이 아닙니다.", "PRINTER_NOT_IN_USE");
     }
 
     const control = await prisma.proofPrintControl.create({
@@ -856,11 +856,11 @@ export class AdLayoutService {
     });
 
     if (!entity || entity.plan.publish.media.companyUid !== companyUid) {
-      throw new HttpError(404, "AdLayout not found", "NOT_FOUND");
+      throw new HttpError(404, "광고 지면을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     if (!entity.isLock || entity.lockUserUid !== userUid) {
-      throw new HttpError(409, "AdLayout is not locked by you", "AD_LAYOUT_NOT_LOCKED");
+      throw new HttpError(409, "본인이 잠금 설정한 광고 지면이 아닙니다.", "AD_LAYOUT_NOT_LOCKED");
     }
 
     const layoutBuffer = Buffer.from(JSON.stringify(pageData), "utf-8");

@@ -20,22 +20,22 @@ export const readDocumentTemplateContent = async (
     where: { uid: templateUid },
   });
   if (template === null) {
-    throw new HttpError(404, "Document template not found", ErrorCode.NOT_FOUND);
+    throw new HttpError(404, "문서 템플릿을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
   }
   if (template.companyUid !== companyUid) {
     throw new HttpError(
       403,
-      "Document template does not belong to your company",
+      "문서 템플릿이 소속 업체에 속하지 않습니다.",
       ErrorCode.SCOPE_MISMATCH,
     );
   }
   if (!template.isUse) {
-    throw new HttpError(422, "Document template is inactive", ErrorCode.VALIDATION_ERROR);
+    throw new HttpError(422, "문서 템플릿이 비활성화되어 있습니다.", ErrorCode.VALIDATION_ERROR);
   }
   if (titleUid !== undefined && template.titleUid !== null && template.titleUid !== titleUid) {
     throw new HttpError(
       422,
-      "Document template belongs to a different title",
+      "문서 템플릿이 다른 출판물에 속해 있습니다.",
       ErrorCode.VALIDATION_ERROR,
     );
   }

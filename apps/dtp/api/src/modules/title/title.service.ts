@@ -172,7 +172,7 @@ export class TitleService {
   ): Promise<TitleResponse> => {
     const title = await prisma.title.findUnique({ where: { uid } });
     if (!title || title.companyUid !== companyUid) {
-      throw new HttpError(404, "Title not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "출판물을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
     await assertTitleAnyRole(user, uid);
     return formatTitle(title);
@@ -189,7 +189,7 @@ export class TitleService {
         const limits = await getCompanyLimits(companyUid, tx);
         const count = await tx.title.count({ where: { companyUid } });
         if (limits.maxTitles > 0 && count >= limits.maxTitles) {
-          throw new HttpError(422, "Title limit exceeded", ErrorCode.TITLE_LIMIT_EXCEEDED);
+          throw new HttpError(422, "출판물 생성 한도를 초과했습니다.", ErrorCode.TITLE_LIMIT_EXCEEDED);
         }
         return tx.title.create({
           data: {
@@ -224,14 +224,14 @@ export class TitleService {
     if (dto.publicationType !== undefined) {
       const existing = await prisma.title.findUnique({ where: { uid } });
       if (existing === null || existing.companyUid !== companyUid) {
-        throw new HttpError(404, "Title not found", ErrorCode.NOT_FOUND);
+        throw new HttpError(404, "출판물을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
       }
       if (existing.publicationType !== dto.publicationType) {
         const editionCount = await prisma.edition.count({ where: { titleUid: uid } });
         if (editionCount > 0) {
           throw new HttpError(
             409,
-            "Cannot change publicationType while editions exist",
+            "발행본이 존재하는 동안에는 publicationType을 변경할 수 없습니다.",
             ErrorCode.ENTITY_IN_USE,
           );
         }
@@ -260,11 +260,11 @@ export class TitleService {
 
   delete = async (companyUid: string, user: AuthUserEntity, uid: string): Promise<void> => {
     if (!isAdmin(user)) {
-      throw new HttpError(403, "Admin access required", ErrorCode.ROLE_DENIED);
+      throw new HttpError(403, "관리자 권한이 필요합니다.", ErrorCode.ROLE_DENIED);
     }
     const title = await prisma.title.findUnique({ where: { uid } });
     if (!title || title.companyUid !== companyUid) {
-      throw new HttpError(404, "Title not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "출판물을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
     await prisma.$transaction(async (tx) => {
       const [editions, articles] = await Promise.all([
@@ -272,7 +272,7 @@ export class TitleService {
         tx.article.count({ where: { titleUid: uid } }),
       ]);
       if (editions > 0 || articles > 0) {
-        throw new HttpError(409, "Title is in use", ErrorCode.ENTITY_IN_USE);
+        throw new HttpError(409, "출판물이 사용 중입니다.", ErrorCode.ENTITY_IN_USE);
       }
       await tx.title.delete({ where: { uid } });
     });
@@ -299,7 +299,7 @@ export class TitleService {
     await assertTitleRole(user, titleUid, "EDITOR");
     const fontUidSet = new Set(dto.items.map((item) => item.fontUid));
     if (fontUidSet.size !== dto.items.length) {
-      throw new HttpError(422, "Duplicate fontUid in font policy items", ErrorCode.VALIDATION_ERROR);
+      throw new HttpError(422, "글꼴 정책 항목에 중복된 fontUid가 있습니다.", ErrorCode.VALIDATION_ERROR);
     }
     const distinctFontUids = [...fontUidSet];
     await Promise.all(
@@ -312,7 +312,7 @@ export class TitleService {
         if (font !== null && font.titleUid !== null && font.titleUid !== titleUid) {
           throw new HttpError(
             422,
-            "Font belongs to a different title",
+            "글꼴이 다른 출판물에 속해 있습니다.",
             ErrorCode.VALIDATION_ERROR,
           );
         }
@@ -366,7 +366,7 @@ export class TitleService {
     await assertTitleRole(user, titleUid, "EDITOR");
     const swatchKeySet = new Set(dto.items.map((item) => item.swatchKey));
     if (swatchKeySet.size !== dto.items.length) {
-      throw new HttpError(422, "Duplicate swatchKey in color override items", ErrorCode.VALIDATION_ERROR);
+      throw new HttpError(422, "색상 오버라이드 항목에 중복된 swatchKey가 있습니다.", ErrorCode.VALIDATION_ERROR);
     }
     try {
       const override = await prisma.$transaction(async (tx) => {

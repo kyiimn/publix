@@ -91,7 +91,7 @@ export const assertPublicationTypeFields = (
     if (isSet(fields.volumeNo) || isSet(fields.issueNo) || isSet(fields.coverDate)) {
       throw new HttpError(
         422,
-        "Magazine-only fields (volumeNo, issueNo, coverDate) cannot be set on a BOOK edition",
+        "도서 발행본에는 잡지 전용 필드(volumeNo, issueNo, coverDate)를 설정할 수 없습니다.",
         ErrorCode.VALIDATION_ERROR,
       );
     }
@@ -100,7 +100,7 @@ export const assertPublicationTypeFields = (
   if (isSet(fields.editionNo) || isSet(fields.printingNo) || isSet(fields.isbn13)) {
     throw new HttpError(
       422,
-      "Book-only fields (editionNo, printingNo, isbn13) cannot be set on a MAGAZINE edition",
+      "잡지 발행본에는 도서 전용 필드(editionNo, printingNo, isbn13)를 설정할 수 없습니다.",
       ErrorCode.VALIDATION_ERROR,
     );
   }
@@ -118,12 +118,12 @@ export class EditionService {
       select: { publicationType: true },
     });
     if (title === null) {
-      throw new HttpError(404, "Title not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "출판물을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
     if (title.publicationType !== dto.publicationType) {
       throw new HttpError(
         422,
-        `Edition publicationType (${dto.publicationType}) does not match title publicationType (${title.publicationType})`,
+        `발행본 publicationType(${dto.publicationType})이(가) 출판물 publicationType(${title.publicationType})과(와) 일치하지 않습니다.`,
         ErrorCode.VALIDATION_ERROR,
       );
     }
@@ -221,7 +221,7 @@ export class EditionService {
       select: { publicationType: true },
     });
     if (title === null) {
-      throw new HttpError(404, "Title not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "출판물을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
     assertPublicationTypeFields(title.publicationType, dto);
     if (typeof dto.outputPresetUid === "string") {
@@ -253,13 +253,13 @@ export class EditionService {
         if (result.count === 0) {
           const latest = await tx.edition.findFirst({ where: { uid, companyUid } });
           if (latest === null) {
-            throw new HttpError(404, "Edition not found", ErrorCode.NOT_FOUND);
+            throw new HttpError(404, "발행본을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
           }
           assertEditionEditable(latest);
         }
         const row = await tx.edition.findFirst({ where: { uid, companyUid } });
         if (row === null) {
-          throw new HttpError(404, "Edition not found", ErrorCode.NOT_FOUND);
+          throw new HttpError(404, "발행본을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
         }
         return row;
       });
@@ -280,10 +280,10 @@ export class EditionService {
     // Authorize before revealing transition conflicts so unauthorized callers receive 403.
     const roles = await resolveEditionRoles(user, edition);
     if (roles.size === 0) {
-      throw new HttpError(403, "Role denied", ErrorCode.ROLE_DENIED);
+      throw new HttpError(403, "권한이 없습니다.", ErrorCode.ROLE_DENIED);
     }
     if (!canTransitionEditionStatus(from, to)) {
-      throw new HttpError(409, "Invalid edition status transition", ErrorCode.EDITION_STATUS_CONFLICT);
+      throw new HttpError(409, "허용되지 않는 발행본 상태 전이입니다.", ErrorCode.EDITION_STATUS_CONFLICT);
     }
     const action = resolveStatusAction(from, to);
     await assertEditionAction(user, uid, action);
@@ -293,11 +293,11 @@ export class EditionService {
         data: { status: to, updatedUserUid: user.uid },
       });
       if (result.count === 0) {
-        throw new HttpError(409, "Edition status changed concurrently", ErrorCode.EDITION_STATUS_CONFLICT);
+        throw new HttpError(409, "발행본 상태가 동시에 변경되었습니다. 다시 시도해주세요.", ErrorCode.EDITION_STATUS_CONFLICT);
       }
       const row = await tx.edition.findFirst({ where: { uid, companyUid } });
       if (row === null) {
-        throw new HttpError(404, "Edition not found", ErrorCode.NOT_FOUND);
+        throw new HttpError(404, "발행본을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
       }
       return row;
     });
@@ -315,10 +315,10 @@ export class EditionService {
     // Check role membership first so unauthorized users cannot probe source status via 409.
     const roles = await resolveEditionRoles(user, source);
     if (roles.size === 0) {
-      throw new HttpError(403, "Role denied", ErrorCode.ROLE_DENIED);
+      throw new HttpError(403, "권한이 없습니다.", ErrorCode.ROLE_DENIED);
     }
     if (source.status !== "PUBLISHED" && source.status !== "ARCHIVED") {
-      throw new HttpError(409, "Fork source must be PUBLISHED or ARCHIVED", ErrorCode.FORK_SOURCE_INVALID);
+      throw new HttpError(409, "발행 완료(PUBLISHED) 또는 보관(ARCHIVED) 상태의 발행본만 복제할 수 있습니다.", ErrorCode.FORK_SOURCE_INVALID);
     }
     await assertEditionAction(user, sourceUid, "FORK");
     const title = await prisma.title.findFirst({
@@ -326,7 +326,7 @@ export class EditionService {
       select: { publicationType: true },
     });
     if (title === null) {
-      throw new HttpError(404, "Title not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "출판물을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
     assertPublicationTypeFields(title.publicationType, dto);
 
@@ -498,7 +498,7 @@ export class EditionService {
         tx.book.count({ where: { editionUid: uid } }),
       ]);
       if (documents > 0 || books > 0) {
-        throw new HttpError(409, "Edition is in use", ErrorCode.ENTITY_IN_USE);
+        throw new HttpError(409, "발행본이 사용 중입니다.", ErrorCode.ENTITY_IN_USE);
       }
       const deleted = await tx.edition.deleteMany({
         where: { uid, companyUid, status: "DRAFT" },
@@ -506,7 +506,7 @@ export class EditionService {
       if (deleted.count === 0) {
         const latest = await tx.edition.findFirst({ where: { uid, companyUid } });
         if (latest === null) {
-          throw new HttpError(404, "Edition not found", ErrorCode.NOT_FOUND);
+          throw new HttpError(404, "발행본을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
         }
         assertEditionEditable(latest);
       }

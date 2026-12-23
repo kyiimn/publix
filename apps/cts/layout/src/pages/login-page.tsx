@@ -55,7 +55,7 @@ export const LoginPage = (): React.ReactElement => {
             <form className="flex flex-col gap-6" onSubmit={handleSubmit}>
               <div className="flex flex-row gap-2">
                 <div className="flex items-center w-16">
-                  <Label htmlFor="id">ID</Label>
+                  <Label htmlFor="id">아이디</Label>
                 </div>
                 <Input
                   id="id"

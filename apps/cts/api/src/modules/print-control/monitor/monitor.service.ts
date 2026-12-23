@@ -559,7 +559,7 @@ export class MonitorService {
       select: { uid: true, status: true, media: { select: { companyUid: true } } },
     });
     if (!entity || entity.media.companyUid !== companyUid) {
-      throw new HttpError(404, "Proof print control not found", "NOT_FOUND");
+      throw new HttpError(404, "교정 출력 제어 정보를 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     await prisma.proofPrintControl.update({

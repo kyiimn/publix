@@ -38,7 +38,7 @@ export class AgentGrantService {
       where: { uid: param.uid, companyUid, userUid },
     });
     if (row === null) {
-      throw new HttpError(404, "Agent grant not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "에이전트 연결 승인을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
     await revokeGrant(dtpOAuthStore, param.uid, "user");
   };

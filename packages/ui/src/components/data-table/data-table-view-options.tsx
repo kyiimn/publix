@@ -26,10 +26,10 @@ export function DataTableViewOptions<TData>({
         className="ml-auto hidden lg:flex"
       >
         <Settings2 />
-        View
+        보기
       </Button>} />
       <DropdownMenuContent align="end" className="w-37.5">
-        <DropdownMenuLabel>Toggle columns</DropdownMenuLabel>
+        <DropdownMenuLabel>표시할 컬럼</DropdownMenuLabel>
         <DropdownMenuSeparator />
         {table
           .getAllColumns()

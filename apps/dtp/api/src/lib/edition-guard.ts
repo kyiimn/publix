@@ -43,7 +43,7 @@ export const loadEditionOwned = async (
 ): Promise<Edition> => {
   const edition = await prisma.edition.findUnique({ where: { uid: editionUid } });
   if (!edition || edition.companyUid !== companyUid) {
-    throw new HttpError(404, "Edition not found", ErrorCode.NOT_FOUND);
+    throw new HttpError(404, "발행본을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
   }
   return edition;
 };
@@ -93,22 +93,22 @@ export const assertEditionAction = async (
   );
   if (roleHasActionRule) {
     if (action === "EDIT" && isEditionImmutable(status)) {
-      throw new HttpError(409, "Edition is immutable", ErrorCode.EDITION_IMMUTABLE);
+      throw new HttpError(409, "발행 완료/보관된 발행본은 변경할 수 없습니다.", ErrorCode.EDITION_IMMUTABLE);
     }
-    throw new HttpError(409, "Edition is not editable in its current status", ErrorCode.EDITION_NOT_EDITABLE);
+    throw new HttpError(409, "현재 상태에서는 발행본을 편집할 수 없습니다.", ErrorCode.EDITION_NOT_EDITABLE);
   }
-  throw new HttpError(403, "Role denied for edition action", ErrorCode.ROLE_DENIED);
+  throw new HttpError(403, "발행본 작업에 대한 권한이 없습니다.", ErrorCode.ROLE_DENIED);
 };
 
 export const assertEditionMutable = (edition: Edition): void => {
   if (isEditionImmutable(edition.status as EditionStatus)) {
-    throw new HttpError(409, "Edition is immutable", ErrorCode.EDITION_IMMUTABLE);
+    throw new HttpError(409, "발행 완료/보관된 발행본은 변경할 수 없습니다.", ErrorCode.EDITION_IMMUTABLE);
   }
 };
 
 export const assertEditionEditable = (edition: Edition): void => {
   if (!isEditionEditable(edition.status as EditionStatus)) {
-    throw new HttpError(409, "Edition is not editable in its current status", ErrorCode.EDITION_NOT_EDITABLE);
+    throw new HttpError(409, "현재 상태에서는 발행본을 편집할 수 없습니다.", ErrorCode.EDITION_NOT_EDITABLE);
   }
 };
 
@@ -121,7 +121,7 @@ export const resolveTitleRoles = async (
     select: { companyUid: true },
   });
   if (!title || title.companyUid !== user.companyUid) {
-    throw new HttpError(404, "Title not found", ErrorCode.NOT_FOUND);
+    throw new HttpError(404, "출판물을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
   }
   const rows = await prisma.roleAssignment.findMany({
     where: {
@@ -316,7 +316,7 @@ export const resolveCompanyRoles = async (
 
 export const assertCompanyPlanner = async (user: AuthUserEntity): Promise<void> => {
   if (!(await resolveCompanyRoles(user)).has("PLANNER")) {
-    throw new HttpError(403, "Company PLANNER role required", ErrorCode.ROLE_DENIED);
+    throw new HttpError(403, "업체 PLANNER 역할이 필요합니다.", ErrorCode.ROLE_DENIED);
   }
 };
 
@@ -348,7 +348,7 @@ export const assertTitleRole = async (
 ): Promise<void> => {
   const roles = await resolveTitleRoles(user, titleUid);
   if (!roles.has(requiredRole)) {
-    throw new HttpError(403, "Role denied for title", ErrorCode.ROLE_DENIED);
+    throw new HttpError(403, "출판물에 대한 권한이 없습니다.", ErrorCode.ROLE_DENIED);
   }
 };
 
@@ -364,6 +364,6 @@ export const assertTitleAnyRole = async (
 ): Promise<void> => {
   const roles = await resolveTitleRoles(user, titleUid);
   if (roles.size === 0) {
-    throw new HttpError(403, "Role denied for title", ErrorCode.ROLE_DENIED);
+    throw new HttpError(403, "출판물에 대한 권한이 없습니다.", ErrorCode.ROLE_DENIED);
   }
 };

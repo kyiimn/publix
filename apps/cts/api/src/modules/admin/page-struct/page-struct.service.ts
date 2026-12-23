@@ -41,7 +41,7 @@ export class PageStructService {
   getByUid = async (companyUid: string, uid: string) => {
     const entity = await prisma.pageStructInfo.findUnique({ where: { uid }, include: MEDIA_SCOPE_INCLUDE });
     if (!entity || entity.media.companyUid !== companyUid) {
-      throw new HttpError(404, "PageStruct not found", "NOT_FOUND");
+      throw new HttpError(404, "지면 구조를 찾을 수 없습니다.", "NOT_FOUND");
     }
     return formatMediaScoped(entity);
   };

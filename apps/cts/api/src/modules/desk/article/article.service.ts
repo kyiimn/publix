@@ -133,7 +133,7 @@ export class ArticleService {
   getByUid = async (companyUid: string, uid: string) => {
     const article = await prisma.article.findUnique({ where: { uid }, include: ARTICLE_INCLUDE });
     if (!article || article.media.companyUid !== companyUid) {
-      throw new HttpError(404, "Article not found", "NOT_FOUND");
+      throw new HttpError(404, "기사를 찾을 수 없습니다.", "NOT_FOUND");
     }
     return formatArticle(article as ArticleWithRelations);
   };
@@ -178,12 +178,12 @@ export class ArticleService {
     });
 
     if (!article || article.media.companyUid !== companyUid) {
-      throw new HttpError(404, "Article not found", "NOT_FOUND");
+      throw new HttpError(404, "기사를 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     if (article.isLock === true) {
       if (article.lockUserUid !== userUid) {
-        throw new HttpError(409, "Article is locked by another user", "ARTICLE_LOCKED");
+        throw new HttpError(409, "다른 사용자가 기사를 편집 중입니다.", "ARTICLE_LOCKED");
       }
       // Idempotent: already locked by this user
       return this.getByUid(companyUid, uid);
@@ -205,11 +205,11 @@ export class ArticleService {
     });
 
     if (!article || article.media.companyUid !== companyUid) {
-      throw new HttpError(404, "Article not found", "NOT_FOUND");
+      throw new HttpError(404, "기사를 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     if (article.isLock === true && article.lockUserUid !== userUid) {
-      throw new HttpError(409, "Article is locked by another user", "ARTICLE_LOCKED");
+      throw new HttpError(409, "다른 사용자가 기사를 편집 중입니다.", "ARTICLE_LOCKED");
     }
 
     const unlocked = await prisma.article.update({
@@ -228,7 +228,7 @@ export class ArticleService {
     const lockState = await prisma.article.findUnique({ where: { uid }, select: { isLock: true, lockUserUid: true } });
 
     if (lockState?.isLock === true && lockState.lockUserUid !== userUid) {
-      throw new HttpError(409, "Article is locked by another user", "ARTICLE_LOCKED");
+      throw new HttpError(409, "다른 사용자가 기사를 편집 중입니다.", "ARTICLE_LOCKED");
     }
 
     const data = {

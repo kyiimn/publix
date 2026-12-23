@@ -42,7 +42,7 @@ export const bigintJsonMiddleware = (): RequestHandler => {
     const declaredLength = Number(req.headers["content-length"]);
     if (Number.isFinite(declaredLength) && declaredLength > MAX_JSON_BODY_BYTES) {
       req.resume();
-      next(new HttpError(413, "JSON body is too large", ErrorCode.VALIDATION_ERROR));
+      next(new HttpError(413, "요청 본문이 너무 큽니다.", ErrorCode.VALIDATION_ERROR));
       return;
     }
 
@@ -63,7 +63,7 @@ export const bigintJsonMiddleware = (): RequestHandler => {
         chunks.length = 0;
         finish(() => {
           req.resume();
-          next(new HttpError(413, "JSON body is too large", ErrorCode.VALIDATION_ERROR));
+          next(new HttpError(413, "요청 본문이 너무 큽니다.", ErrorCode.VALIDATION_ERROR));
         });
         return;
       }
@@ -77,7 +77,7 @@ export const bigintJsonMiddleware = (): RequestHandler => {
         } catch (error) {
           next(
             error instanceof Error
-              ? new HttpError(400, `Invalid JSON body: ${error.message}`, ErrorCode.VALIDATION_ERROR)
+              ? new HttpError(400, `JSON 요청 본문이 올바르지 않습니다: ${error.message}`, ErrorCode.VALIDATION_ERROR)
               : error,
           );
         }

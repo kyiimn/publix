@@ -62,7 +62,7 @@ export class HolidayService {
   getByUid = async (companyUid: string, uid: string) => {
     const entity = await prisma.holiday.findUnique({ where: { uid }, include: HOLIDAY_INCLUDE });
     if (!entity || entity.media?.companyUid !== companyUid) {
-      throw new HttpError(404, "Holiday not found", "NOT_FOUND");
+      throw new HttpError(404, "휴간일을 찾을 수 없습니다.", "NOT_FOUND");
     }
     return formatHoliday(entity);
   };

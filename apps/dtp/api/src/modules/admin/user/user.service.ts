@@ -80,7 +80,7 @@ export class UserService {
       include: { company: { select: { name: true } }, dept: { select: { name: true } } },
     });
     if (!user || user.companyUid !== companyUid) {
-      throw new HttpError(404, "User not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "사용자를 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
     return formatUser(user);
   };
@@ -91,7 +91,7 @@ export class UserService {
     actorRole?: string,
   ): Promise<UserResponse> => {
     if (dto.companyRole === "ADMIN" && actorRole !== undefined && actorRole !== "ADMIN") {
-      throw new HttpError(403, "Only ADMIN can create an ADMIN account", ErrorCode.ADMIN_REQUIRED);
+      throw new HttpError(403, "관리자 계정은 관리자만 생성할 수 있습니다.", ErrorCode.ADMIN_REQUIRED);
     }
     if (dto.deptUid !== undefined) {
       await assertDeptOwnership(companyUid, dto.deptUid);
@@ -102,7 +102,7 @@ export class UserService {
         const limits = await getCompanyLimits(companyUid, tx);
         const count = await tx.user.count({ where: { companyUid } });
         if (limits.maxUsers > 0 && count >= limits.maxUsers) {
-          throw new HttpError(422, "User limit exceeded", ErrorCode.USER_LIMIT_EXCEEDED);
+          throw new HttpError(422, "사용자 수 한도를 초과했습니다.", ErrorCode.USER_LIMIT_EXCEEDED);
         }
         return tx.user.create({
           data: {
@@ -137,13 +137,13 @@ export class UserService {
       actorRole !== "ADMIN" &&
       (existing.companyRole === "ADMIN" || dto.companyRole === "ADMIN")
     ) {
-      throw new HttpError(403, "Only ADMIN can modify or grant ADMIN role", ErrorCode.ADMIN_REQUIRED);
+      throw new HttpError(403, "관리자 권한은 관리자만 수정하거나 부여할 수 있습니다.", ErrorCode.ADMIN_REQUIRED);
     }
     if (typeof dto.deptUid === "string") {
       await assertDeptOwnership(companyUid, dto.deptUid);
     }
     if (dto.isUse === false && actorUid === uid) {
-      throw new HttpError(422, "Cannot deactivate yourself", ErrorCode.VALIDATION_ERROR);
+      throw new HttpError(422, "본인 계정은 비활성화할 수 없습니다.", ErrorCode.VALIDATION_ERROR);
     }
     const hashedPassword = dto.password !== undefined
       ? await bcrypt.hash(dto.password, SALT_ROUNDS)
@@ -186,7 +186,7 @@ export class UserService {
   delete = async (companyUid: string, uid: string, actorRole?: string): Promise<void> => {
     const existing = await this.getByUid(companyUid, uid);
     if (actorRole !== undefined && actorRole !== "ADMIN" && existing.companyRole === "ADMIN") {
-      throw new HttpError(403, "Only ADMIN can delete an ADMIN account", ErrorCode.ADMIN_REQUIRED);
+      throw new HttpError(403, "관리자 계정은 관리자만 삭제할 수 있습니다.", ErrorCode.ADMIN_REQUIRED);
     }
     await prisma.user.delete({ where: { uid } });
     logger.log("User deleted", { uid });

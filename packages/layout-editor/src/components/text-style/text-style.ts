@@ -71,12 +71,12 @@ export const MIN_FONT_WEIGHT = 400;
  * page-struct-dialog)가 이 옵션 배열을 공유한다.
  */
 export const FONT_WEIGHT_OPTIONS = [
-  { value: '400', label: '400 (Regular)' },
-  { value: '500', label: '500 (Medium)' },
-  { value: '600', label: '600 (SemiBold)' },
-  { value: '700', label: '700 (Bold)' },
-  { value: '800', label: '800 (ExtraBold)' },
-  { value: '900', label: '900 (Black)' },
+  { value: '400', label: '400 (보통)' },
+  { value: '500', label: '500 (중간)' },
+  { value: '600', label: '600 (준굵게)' },
+  { value: '700', label: '700 (굵게)' },
+  { value: '800', label: '800 (더 굵게)' },
+  { value: '900', label: '900 (아주 굵게)' },
 ] as const;
 
 /**

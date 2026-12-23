@@ -68,7 +68,7 @@ export class OutputPresetService {
   getByUid = async (companyUid: string, uid: string): Promise<OutputPresetResponse> => {
     const preset = await prisma.outputPreset.findUnique({ where: { uid } });
     if (!preset || preset.companyUid !== companyUid) {
-      throw new HttpError(404, "OutputPreset not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "출력 프리셋을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
     return formatOutputPreset(preset);
   };

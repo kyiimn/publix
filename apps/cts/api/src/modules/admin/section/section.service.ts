@@ -46,7 +46,7 @@ export class SectionService {
   getByUid = async (companyUid: string, uid: string) => {
     const entity = await prisma.sectionInfo.findUnique({ where: { uid }, include: MEDIA_SCOPE_INCLUDE });
     if (!entity || entity.media.companyUid !== companyUid) {
-      throw new HttpError(404, "Section not found", "NOT_FOUND");
+      throw new HttpError(404, "섹션을 찾을 수 없습니다.", "NOT_FOUND");
     }
     return formatMediaScoped(entity);
   };

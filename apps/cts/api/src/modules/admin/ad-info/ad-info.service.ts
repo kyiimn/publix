@@ -41,7 +41,7 @@ export class AdInfoService {
   getByUid = async (companyUid: string, uid: string) => {
     const adInfo = await prisma.adInfo.findUnique({ where: { uid }, include: MEDIA_SCOPE_INCLUDE });
     if (!adInfo || adInfo.media.companyUid !== companyUid) {
-      throw new HttpError(404, "AdInfo not found", "NOT_FOUND");
+      throw new HttpError(404, "광고 규격을 찾을 수 없습니다.", "NOT_FOUND");
     }
     return formatMediaScoped(adInfo);
   };

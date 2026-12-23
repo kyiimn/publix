@@ -127,7 +127,7 @@ export class AdService {
   getByUid = async (companyUid: string, uid: string) => {
     const ad = await prisma.ad.findUnique({ where: { uid }, include: AD_INCLUDE });
     if (!ad || ad.media.companyUid !== companyUid) {
-      throw new HttpError(404, "Ad not found", "NOT_FOUND");
+      throw new HttpError(404, "광고를 찾을 수 없습니다.", "NOT_FOUND");
     }
     return formatAd(ad as unknown as AdWithRelations);
   };
@@ -229,10 +229,10 @@ export class AdService {
       select: { isLock: true, lockUserUid: true, updatedAt: true, media: { select: { companyUid: true } } },
     });
     if (!ad || ad.media.companyUid !== companyUid) {
-      throw new HttpError(404, "Ad not found", "NOT_FOUND");
+      throw new HttpError(404, "광고를 찾을 수 없습니다.", "NOT_FOUND");
     }
     if (ad.isLock === true && ad.lockUserUid !== userUid) {
-      throw new HttpError(409, "Ad is locked by another user", "AD_LOCKED");
+      throw new HttpError(409, "다른 사용자가 광고를 편집 중입니다.", "AD_LOCKED");
     }
     if (ad.isLock === true && ad.lockUserUid === userUid) {
       const current = await prisma.ad.findUnique({ where: { uid }, include: AD_INCLUDE });
@@ -253,10 +253,10 @@ export class AdService {
       select: { isLock: true, lockUserUid: true, updatedAt: true, media: { select: { companyUid: true } } },
     });
     if (!ad || ad.media.companyUid !== companyUid) {
-      throw new HttpError(404, "Ad not found", "NOT_FOUND");
+      throw new HttpError(404, "광고를 찾을 수 없습니다.", "NOT_FOUND");
     }
     if (ad.isLock === true && ad.lockUserUid !== userUid) {
-      throw new HttpError(409, "Ad is locked by another user", "AD_LOCKED");
+      throw new HttpError(409, "다른 사용자가 광고를 편집 중입니다.", "AD_LOCKED");
     }
     const updated = await prisma.ad.update({
       where: { uid },
@@ -271,7 +271,7 @@ export class AdService {
     await this.getByUid(companyUid, uid);
     const lockState = await prisma.ad.findUnique({ where: { uid }, select: { isLock: true, lockUserUid: true } });
     if (lockState?.isLock === true && lockState.lockUserUid !== userUid) {
-      throw new HttpError(409, "Ad is locked by another user", "AD_LOCKED");
+      throw new HttpError(409, "다른 사용자가 광고를 편집 중입니다.", "AD_LOCKED");
     }
     const data: Record<string, unknown> = {
       ...(dto.mediaUid !== undefined && { mediaUid: dto.mediaUid }),
@@ -313,7 +313,7 @@ export class AdService {
       include: { media: { select: { companyUid: true } } },
     });
     if (!existing || existing.media.companyUid !== companyUid) {
-      throw new HttpError(404, "Ad not found", "NOT_FOUND");
+      throw new HttpError(404, "광고를 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     const baseDir = buildStorageDir("ad", companyUid, { createdAt: existing.createdAt });

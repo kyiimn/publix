@@ -90,12 +90,12 @@ export const createFileSystemAccessBookFs = (root: FsDirectoryHandleLike): Local
     let dir = root;
     for (const segment of segments.slice(0, -1)) {
       if (dir.getDirectoryHandle === undefined) {
-        throw new Error('Directory handle does not support subdirectories');
+        throw new Error('디렉터리 핸들이 하위 디렉터리를 지원하지 않습니다.');
       }
       dir = await dir.getDirectoryHandle(segment, { create });
     }
     const name = segments[segments.length - 1];
-    if (name === undefined) throw new Error('Invalid file path');
+    if (name === undefined) throw new Error('파일 경로가 올바르지 않습니다.');
     return { dir, name };
   };
 
@@ -163,16 +163,16 @@ export const createLocalFileBookAdapter = async (
   const manifestPath = resolveSafeRelativePath(options.manifestPath ?? 'my-book.pubxbook');
   const baseDir = dirnameOf(manifestPath);
   const raw = await fs.readText(manifestPath);
-  if (raw === null) throw new Error(`Book manifest not found: ${manifestPath}`);
+  if (raw === null) throw new Error(`북 매니페스트를 찾을 수 없습니다: ${manifestPath}`);
   const parsed = JSON.parse(raw) as Partial<LocalBookFilePayload>;
   if (parsed.schemaVersion !== 1 || parsed.book === undefined) {
-    throw new Error('Invalid .pubxbook manifest');
+    throw new Error('.pubxbook 매니페스트가 올바르지 않습니다.');
   }
   const initialBook = normalizeBookData(parsed.book);
 
   const findEntry = (documentId: string): BookDocumentEntry => {
     const entry = adapter.book?.documents.find((doc) => doc.id === documentId);
-    if (entry === undefined) throw new Error(`Book document not found: ${documentId}`);
+    if (entry === undefined) throw new Error(`북 문서를 찾을 수 없습니다: ${documentId}`);
     return entry;
   };
 
@@ -188,7 +188,7 @@ export const createLocalFileBookAdapter = async (
         return JSON.parse(content) as DocumentData;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        throw new Error(`Invalid JSON in book document "${docPath}": ${message}`);
+        throw new Error(`북 문서 "${docPath}"의 JSON이 올바르지 않습니다: ${message}`);
       }
     },
     saveDocument: async (documentId: string, data: DocumentData): Promise<void> => {

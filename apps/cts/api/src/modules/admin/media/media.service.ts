@@ -62,7 +62,7 @@ export class MediaService {
   getByUid = async (companyUid: string, uid: string) => {
     const media = await prisma.mediaInfo.findUnique({ where: { uid }, include: MEDIA_INCLUDE });
     if (!media || media.companyUid !== companyUid) {
-      throw new HttpError(404, "Media not found", "NOT_FOUND");
+      throw new HttpError(404, "매체를 찾을 수 없습니다.", "NOT_FOUND");
     }
     return formatMedia(media);
   };

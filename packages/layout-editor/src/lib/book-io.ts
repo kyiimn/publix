@@ -112,7 +112,7 @@ export const runBookScopedEdit = async (
 ): Promise<BookScopedEditResult> => {
   const activeDocumentId = ctx.activeDocumentId;
   if (activeDocumentId === null) {
-    throw new Error('No active book document');
+    throw new Error('활성 북 문서가 없습니다.');
   }
   const { docsById } = await loadBookDocsMap(book, {
     adapter: ctx.adapter,

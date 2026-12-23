@@ -130,7 +130,7 @@ export const resolveBookStyleSourceId = (book: BookData): string | null =>
  */
 export const setBookStyleSource = (book: BookData, documentId: string): BookData => {
   if (!book.documents.some((doc) => doc.id === documentId)) {
-    throw new Error(`Style source document is not part of the book: ${documentId}`);
+    throw new Error(`스타일 소스 문서가 북에 속해 있지 않습니다: ${documentId}`);
   }
   return { ...book, styleSourceDocumentId: documentId };
 };

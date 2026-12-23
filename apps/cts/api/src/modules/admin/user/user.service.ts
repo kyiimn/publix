@@ -90,7 +90,7 @@ export class UserService {
       },
     });
     if (!user || user.dept.companyUid !== companyUid) {
-      throw new HttpError(404, "User not found", "NOT_FOUND");
+      throw new HttpError(404, "사용자를 찾을 수 없습니다.", "NOT_FOUND");
     }
     const { dept, userRoles, ...userFields } = user;
     return { ...userFields, companyUid: dept.companyUid, companyName: dept.company.name, deptName: dept.name, ...(getSingleRole(userRoles) ?? DEFAULT_ROLE) };
@@ -102,7 +102,7 @@ export class UserService {
       include: { company: { select: { name: true } } },
     });
     if (!dept || dept.companyUid !== companyUid) {
-      throw new HttpError(422, "Dept does not belong to this company", "DEPT_SCOPE_MISMATCH");
+      throw new HttpError(422, "부서가 소속 업체에 속하지 않습니다.", "DEPT_SCOPE_MISMATCH");
     }
 
     const hashedPassword = await bcrypt.hash(dto.password, SALT_ROUNDS);
@@ -176,7 +176,7 @@ export class UserService {
         include: { company: { select: { name: true } } },
       });
       if (!dept || dept.companyUid !== companyUid) {
-        throw new HttpError(422, "Dept does not belong to this company", "DEPT_SCOPE_MISMATCH");
+        throw new HttpError(422, "부서가 소속 업체에 속하지 않습니다.", "DEPT_SCOPE_MISMATCH");
       }
     }
 

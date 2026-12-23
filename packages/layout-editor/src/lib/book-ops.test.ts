@@ -93,7 +93,7 @@ describe('setBookStyleSource', () => {
 
   it('북에 없는 문서를 지정하면 throw한다', () => {
     expect(() => setBookStyleSource(makeBook(['d1']), 'ghost')).toThrow(
-      /Style source document is not part of the book/,
+      /스타일 소스 문서가 북에 속해 있지 않습니다/,
     );
   });
 });

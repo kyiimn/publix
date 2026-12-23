@@ -41,7 +41,7 @@ export class ArticleService {
   private loadArticleOwned = async (companyUid: string, uid: string): Promise<Article> => {
     const article = await prisma.article.findUnique({ where: { uid } });
     if (!article || article.companyUid !== companyUid) {
-      throw new HttpError(404, "Article not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "기사를 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
     return article;
   };
@@ -147,7 +147,7 @@ export class ArticleService {
     await assertTitleRole(user, article.titleUid, "EDITOR");
     const edition = await loadEditionOwned(companyUid, dto.editionUid);
     if (edition.titleUid !== article.titleUid) {
-      throw new HttpError(422, "Article and edition belong to different titles", ErrorCode.VALIDATION_ERROR);
+      throw new HttpError(422, "기사와 발행본이 서로 다른 출판물에 속해 있습니다.", ErrorCode.VALIDATION_ERROR);
     }
     await assertEditionAction(user, dto.editionUid, "EDIT");
     await assertDocumentOwnership(companyUid, dto.documentUid);
@@ -158,7 +158,7 @@ export class ArticleService {
         where: { uid: dto.editionUid, companyUid },
       });
       if (!currentEdition) {
-        throw new HttpError(404, "Edition not found", ErrorCode.NOT_FOUND);
+        throw new HttpError(404, "발행본을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
       }
       assertEditionMutable(currentEdition);
       assertEditionEditable(currentEdition);
@@ -167,7 +167,7 @@ export class ArticleService {
         select: { editionUid: true },
       });
       if (!document || document.editionUid !== dto.editionUid) {
-        throw new HttpError(422, "Document does not belong to this edition", ErrorCode.VALIDATION_ERROR);
+        throw new HttpError(422, "문서가 이 발행본에 속하지 않습니다.", ErrorCode.VALIDATION_ERROR);
       }
       await tx.articlePlacement.upsert({
         where: { documentUid_storyId: { documentUid: dto.documentUid, storyId: dto.storyId } },
@@ -222,7 +222,7 @@ export class ArticleService {
   ): Promise<void> => {
     const placement = await prisma.articlePlacement.findUnique({ where: { uid: placementUid } });
     if (!placement || placement.companyUid !== companyUid) {
-      throw new HttpError(404, "ArticlePlacement not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "기사 배치를 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
     await assertEditionAction(user, placement.editionUid, "EDIT");
     await prisma.articlePlacement.delete({ where: { uid: placementUid } });

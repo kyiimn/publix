@@ -51,7 +51,7 @@ export class DocumentTemplateService {
   ): Promise<DocumentTemplate> => {
     const row = await prisma.documentTemplate.findUnique({ where: { uid } });
     if (row === null || row.companyUid !== companyUid) {
-      throw new HttpError(404, "Document template not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "문서 템플릿을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
     return row;
   };
@@ -148,7 +148,7 @@ export class DocumentTemplateService {
       });
       throw new HttpError(
         500,
-        "Document template content is corrupt",
+        "문서 템플릿 콘텐츠가 손상되었습니다.",
         ErrorCode.INTERNAL_ERROR,
       );
     }
@@ -163,7 +163,7 @@ export class DocumentTemplateService {
       });
       throw new HttpError(
         500,
-        "Document template content is corrupt",
+        "문서 템플릿 콘텐츠가 손상되었습니다.",
         ErrorCode.INTERNAL_ERROR,
       );
     }
@@ -172,7 +172,7 @@ export class DocumentTemplateService {
         uid,
         storageUid: row.storageUid,
       });
-      throw new HttpError(500, "Document template content is corrupt", ErrorCode.INTERNAL_ERROR);
+      throw new HttpError(500, "문서 템플릿 콘텐츠가 손상되었습니다.", ErrorCode.INTERNAL_ERROR);
     }
     return { data: parsed as Record<string, unknown> };
   };
@@ -258,7 +258,7 @@ export class DocumentTemplateService {
     if (references > 0) {
       throw new HttpError(
         409,
-        "Document template is in use",
+        "문서 템플릿이 사용 중입니다.",
         ErrorCode.TEMPLATE_IN_USE,
       );
     }
@@ -271,7 +271,7 @@ export class DocumentTemplateService {
       ) {
         throw new HttpError(
           409,
-          "Document template is in use",
+          "문서 템플릿이 사용 중입니다.",
           ErrorCode.TEMPLATE_IN_USE,
         );
       }
@@ -298,7 +298,7 @@ export class DocumentTemplateService {
     if (isLockValid(existing, now) && !isLockOwnedBySession(existing, user.uid, sessionId, now)) {
       throw new HttpError(
         409,
-        "Document template is locked by another user",
+        "다른 사용자가 문서 템플릿을 편집 중입니다.",
         ErrorCode.DOCUMENT_TEMPLATE_LOCKED,
       );
     }
@@ -325,7 +325,7 @@ export class DocumentTemplateService {
     if (locked.count === 0) {
       throw new HttpError(
         409,
-        "Document template is locked by another user",
+        "다른 사용자가 문서 템플릿을 편집 중입니다.",
         ErrorCode.DOCUMENT_TEMPLATE_LOCKED,
       );
     }
@@ -343,7 +343,7 @@ export class DocumentTemplateService {
     if (!isLockOwnedBySession(existing, user.uid, sessionId, now)) {
       throw new HttpError(
         409,
-        "Document template lock is not held by the caller",
+        "요청자가 문서 템플릿 잠금을 보유하고 있지 않습니다.",
         ErrorCode.DOCUMENT_TEMPLATE_LOCKED,
       );
     }
@@ -362,7 +362,7 @@ export class DocumentTemplateService {
     if (extended.count === 0) {
       throw new HttpError(
         409,
-        "Document template lock is not held by the caller",
+        "요청자가 문서 템플릿 잠금을 보유하고 있지 않습니다.",
         ErrorCode.DOCUMENT_TEMPLATE_LOCKED,
       );
     }
@@ -381,7 +381,7 @@ export class DocumentTemplateService {
     if (valid && !isLockOwnedBySession(existing, user.uid, sessionId, now)) {
       throw new HttpError(
         409,
-        "Document template is locked by another user",
+        "다른 사용자가 문서 템플릿을 편집 중입니다.",
         ErrorCode.DOCUMENT_TEMPLATE_LOCKED,
       );
     }
@@ -398,7 +398,7 @@ export class DocumentTemplateService {
     if (unlocked.count === 0) {
       throw new HttpError(
         409,
-        "Document template is locked by another user",
+        "다른 사용자가 문서 템플릿을 편집 중입니다.",
         ErrorCode.DOCUMENT_TEMPLATE_LOCKED,
       );
     }
@@ -420,7 +420,7 @@ export class DocumentTemplateService {
     ) {
       throw new HttpError(
         409,
-        "Document template is locked by another user",
+        "다른 사용자가 문서 템플릿을 편집 중입니다.",
         ErrorCode.DOCUMENT_TEMPLATE_LOCKED,
       );
     }
@@ -441,7 +441,7 @@ export class DocumentTemplateService {
           where: { uid, companyUid },
         });
         if (current === null) {
-          throw new HttpError(404, "Document template not found", ErrorCode.NOT_FOUND);
+          throw new HttpError(404, "문서 템플릿을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
         }
         const row = await tx.documentTemplate.update({
           where: { uid },

@@ -108,7 +108,7 @@ export const createApiBookAdapter = async (
   const { bookUid } = options;
   const encodedBookUid = encodeURIComponent(bookUid);
   const detail = await fetchApi<BookDetailResponse>(`/books/${encodedBookUid}`);
-  if (detail === undefined) throw new Error(`Book not found: ${bookUid}`);
+  if (detail === undefined) throw new Error(`북을 찾을 수 없습니다: ${bookUid}`);
   let bookVersion = detail.version;
   let bookSnapshotDirty = false;
   const versions = options.documentVersions ?? new Map<string, number>();
@@ -168,7 +168,7 @@ export const createApiBookAdapter = async (
       const baseVersion = versions.get(documentId);
       if (baseVersion === undefined) {
         throw new Error(
-          `Cannot save document "${documentId}" before loading its current version`,
+          `현재 버전을 불러오기 전에는 문서 "${documentId}"를 저장할 수 없습니다.`,
         );
       }
       const response = await fetchApi<{ version: number }>(`/documents/${encodedDocUid}/content`, {
@@ -182,7 +182,7 @@ export const createApiBookAdapter = async (
         await refreshBookSnapshot();
       }
       const prev = adapter.book;
-      if (prev === null) throw new Error('No book open');
+      if (prev === null) throw new Error('열린 북이 없습니다.');
       const nextIds = new Set(next.documents.map((doc) => doc.id));
       const prevIds = new Set(prev.documents.map((doc) => doc.id));
       const idMap = new Map<string, string>();
@@ -233,7 +233,7 @@ export const createApiBookAdapter = async (
             },
           );
           if (created === undefined) {
-            throw new Error(`Failed to add book document: empty response for "${doc.title}"`);
+            throw new Error(`북 문서를 추가하지 못했습니다: "${doc.title}" 응답이 비어 있습니다.`);
           }
           idMap.set(doc.id, created.documentUid);
           structuralChanged = true;
@@ -377,7 +377,7 @@ export const createApiBookAdapter = async (
         `/books/${encodedBookUid}/export-pdf`,
         { method: 'POST', body: JSON.stringify(body) },
       );
-      if (created === undefined) throw new Error('Empty export response');
+      if (created === undefined) throw new Error('내보내기 응답이 비어 있습니다.');
       return { jobUid: created.jobUid };
     },
     getOutputJob: async (
@@ -411,7 +411,7 @@ export const createApiBookAdapter = async (
         `/books/${encodedBookUid}/package`,
         { method: 'POST', body: JSON.stringify(body) },
       );
-      if (created === undefined) throw new Error('Empty package response');
+      if (created === undefined) throw new Error('패키지 응답이 비어 있습니다.');
       return { jobUid: created.jobUid };
     },
     getOutputDownloadUrl: (jobUid: string): string =>

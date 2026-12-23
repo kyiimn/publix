@@ -131,7 +131,7 @@ export const assertPresetFieldConflicts = (
   if (preset.enablePressPdf && preset.enableTiff) {
     throw new HttpError(
       422,
-      "Press PDF and TIFF output cannot both be enabled",
+      "인쇄 PDF와 TIFF 출력은 동시에 활성화할 수 없습니다.",
       ErrorCode.PRESET_OPTION_CONFLICT,
     );
   }

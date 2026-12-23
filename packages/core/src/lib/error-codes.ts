@@ -90,6 +90,9 @@ export const ErrorCode = {
 
   // LOCK
   LOCKED_BY_OTHER: 'LOCKED_BY_OTHER',
+  ARTICLE_LOCKED: 'ARTICLE_LOCKED',
+  IMAGE_LOCKED: 'IMAGE_LOCKED',
+  AD_LOCKED: 'AD_LOCKED',
 
   // FILE
   LAYOUT_FILE_MISSING: 'LAYOUT_FILE_MISSING',
@@ -101,6 +104,7 @@ export const ErrorCode = {
   NOT_PRINTABLE: 'NOT_PRINTABLE',
   NOT_PRESSED: 'NOT_PRESSED',
   LOCKED: 'LOCKED',
+  PRINTER_NOT_IN_USE: 'PRINTER_NOT_IN_USE',
   CUPS_SYNC_FAILED: 'CUPS_SYNC_FAILED',
   CUPS_DRIVERS_IN_USE: 'CUPS_DRIVERS_IN_USE',
 
@@ -241,6 +245,9 @@ export const ERROR_MESSAGES_KR: Readonly<Record<ErrorCode, string>> = {
 
   // LOCK
   [ErrorCode.LOCKED_BY_OTHER]: '잠근 사용자만 잠금 해제할 수 있습니다.',
+  [ErrorCode.ARTICLE_LOCKED]: '다른 사용자가 편집 중인 기사입니다. 잠시 후 다시 시도하세요.',
+  [ErrorCode.IMAGE_LOCKED]: '다른 사용자가 편집 중인 이미지입니다. 잠시 후 다시 시도하세요.',
+  [ErrorCode.AD_LOCKED]: '다른 사용자가 편집 중인 광고입니다. 잠시 후 다시 시도하세요.',
 
   // FILE
   [ErrorCode.LAYOUT_FILE_MISSING]: '지면 파일을 읽을 수 없습니다. 관리자에게 문의해주세요.',
@@ -252,12 +259,13 @@ export const ERROR_MESSAGES_KR: Readonly<Record<ErrorCode, string>> = {
   [ErrorCode.NOT_PRINTABLE]: '출력 가능한 상태가 아닙니다.',
   [ErrorCode.NOT_PRESSED]: '강판 상태가 아닙니다.',
   [ErrorCode.LOCKED]: '편집 중인 항목은 강판해제할 수 없습니다.',
+  [ErrorCode.PRINTER_NOT_IN_USE]: '프린터가 사용 중이 아닙니다.',
   [ErrorCode.CUPS_SYNC_FAILED]: 'CUPS 드라이버 동기화에 실패했습니다.',
   [ErrorCode.CUPS_DRIVERS_IN_USE]: '다른 곳에서 사용 중인 드라이버가 있어 동기화가 중단되었습니다.',
 
   // AI
   [ErrorCode.AI_NOT_CONFIGURED]: 'AI가 설정되어 있지 않거나 비활성화되어 있습니다.',
-  [ErrorCode.AI_CONFIG_INCOMPLETE]: 'AI API Key 또는 Model이 설정되지 않았습니다.',
+  [ErrorCode.AI_CONFIG_INCOMPLETE]: 'AI API 키 또는 모델이 설정되지 않았습니다.',
   [ErrorCode.AI_CHAT_FAILED]: 'AI 호출에 실패했습니다. 잠시 후 다시 시도해주세요.',
   [ErrorCode.AI_MODELS_FETCH_FAILED]: '모델 목록을 불러올 수 없습니다. 잠시 후 다시 시도해주세요.',
   [ErrorCode.AI_MODELS_URL_REQUIRED]: '사용자 정의 유형은 API URL이 필요합니다.',

@@ -67,7 +67,7 @@ export class PageTemplateService {
   getByUid = async (companyUid: string, uid: string) => {
     const entity = await prisma.pageTemplate.findUnique({ where: { uid }, include: PAGE_TEMPLATE_INCLUDE });
     if (!entity || entity.media.companyUid !== companyUid) {
-      throw new HttpError(404, "PageTemplate not found", "NOT_FOUND");
+      throw new HttpError(404, "면 템플릿을 찾을 수 없습니다.", "NOT_FOUND");
     }
     return formatPageTemplate(entity);
   };
@@ -139,7 +139,7 @@ export class PageTemplateService {
   copy = async (companyUid: string, sourceUid: string, dto: CopyPageTemplateRequest, userUid: string) => {
     const source = await prisma.pageTemplate.findUnique({ where: { uid: sourceUid }, include: PAGE_TEMPLATE_INCLUDE });
     if (!source || source.media.companyUid !== companyUid) {
-      throw new HttpError(404, "PageTemplate not found", "NOT_FOUND");
+      throw new HttpError(404, "면 템플릿을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     const title = dto.title ?? `${source.title} (사본)`;

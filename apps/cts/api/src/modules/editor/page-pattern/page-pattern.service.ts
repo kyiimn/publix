@@ -129,7 +129,7 @@ export class PagePatternService {
       include: PAGE_PATTERN_INCLUDE,
     });
     if (!entity || entity.media.companyUid !== companyUid) {
-      throw new HttpError(404, "PagePattern not found", "NOT_FOUND");
+      throw new HttpError(404, "면 패턴을 찾을 수 없습니다.", "NOT_FOUND");
     }
     const pageData = await readPatternDocument(companyUid, uid, entity.createdAt);
     return { ...formatPagePattern(entity), pageData };
@@ -197,7 +197,7 @@ export class PagePatternService {
       select: { createdAt: true, media: { select: { companyUid: true } } },
     });
     if (!existing || existing.media.companyUid !== companyUid) {
-      throw new HttpError(404, "PagePattern not found", "NOT_FOUND");
+      throw new HttpError(404, "면 패턴을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     const data = {
@@ -242,7 +242,7 @@ export class PagePatternService {
       select: { createdAt: true, media: { select: { companyUid: true } } },
     });
     if (!existing || existing.media.companyUid !== companyUid) {
-      throw new HttpError(404, "PagePattern not found", "NOT_FOUND");
+      throw new HttpError(404, "면 패턴을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     try {

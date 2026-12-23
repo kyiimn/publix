@@ -102,7 +102,7 @@ export class EditionInitializeService {
           const limits = await getCompanyLimits(companyUid, tx);
           const count = await tx.title.count({ where: { companyUid } });
           if (limits.maxTitles > 0 && count >= limits.maxTitles) {
-            throw new HttpError(422, "Title limit exceeded", ErrorCode.TITLE_LIMIT_EXCEEDED);
+            throw new HttpError(422, "출판물 생성 한도를 초과했습니다.", ErrorCode.TITLE_LIMIT_EXCEEDED);
           }
           createdTitle = await tx.title.create({
             data: {
@@ -123,7 +123,7 @@ export class EditionInitializeService {
 
         const titleUid = createdTitle?.uid ?? dto.titleUid;
         if (titleUid === undefined) {
-          throw new HttpError(404, "Title not found", ErrorCode.NOT_FOUND);
+          throw new HttpError(404, "출판물을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
         }
         const titleRow =
           createdTitle ??
@@ -147,7 +147,7 @@ export class EditionInitializeService {
             },
           }));
         if (titleRow === null) {
-          throw new HttpError(404, "Title not found", ErrorCode.NOT_FOUND);
+          throw new HttpError(404, "출판물을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
         }
         const publicationType = titleRow.publicationType;
         assertPublicationTypeFields(publicationType, dto.edition);
@@ -162,21 +162,21 @@ export class EditionInitializeService {
           if (compositionTemplate === null) {
             throw new HttpError(
               404,
-              "Book composition template not found",
+              "북 구성 템플릿을 찾을 수 없습니다.",
               ErrorCode.NOT_FOUND,
             );
           }
           if (compositionTemplate.companyUid !== companyUid) {
             throw new HttpError(
               403,
-              "Book composition template does not belong to your company",
+              "북 구성 템플릿이 소속 업체에 속하지 않습니다.",
               ErrorCode.SCOPE_MISMATCH,
             );
           }
           if (!compositionTemplate.isUse) {
             throw new HttpError(
               422,
-              "Book composition template is inactive",
+              "북 구성 템플릿이 비활성화되어 있습니다.",
               ErrorCode.VALIDATION_ERROR,
             );
           }
@@ -186,7 +186,7 @@ export class EditionInitializeService {
           ) {
             throw new HttpError(
               422,
-              "Book composition template belongs to a different title",
+              "북 구성 템플릿이 다른 출판물에 속해 있습니다.",
               ErrorCode.VALIDATION_ERROR,
             );
           }
@@ -233,26 +233,26 @@ export class EditionInitializeService {
             where: { uid: item.documentTemplateUid },
           });
           if (template === null) {
-            throw new HttpError(404, "Document template not found", ErrorCode.NOT_FOUND);
+            throw new HttpError(404, "문서 템플릿을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
           }
           if (template.companyUid !== companyUid) {
             throw new HttpError(
               403,
-              "Document template does not belong to your company",
+              "문서 템플릿이 소속 업체에 속하지 않습니다.",
               ErrorCode.SCOPE_MISMATCH,
             );
           }
           if (!template.isUse) {
             throw new HttpError(
               422,
-              "Document template is inactive",
+              "문서 템플릿이 비활성화되어 있습니다.",
               ErrorCode.VALIDATION_ERROR,
             );
           }
           if (template.titleUid !== null && template.titleUid !== titleUid) {
             throw new HttpError(
               422,
-              "Document template belongs to a different title",
+              "문서 템플릿이 다른 출판물에 속해 있습니다.",
               ErrorCode.VALIDATION_ERROR,
             );
           }
@@ -263,7 +263,7 @@ export class EditionInitializeService {
           ) {
             throw new HttpError(
               422,
-              "Book composition slot mismatch",
+              "북 구성 템플릿 슬롯이 일치하지 않습니다.",
               ErrorCode.VALIDATION_ERROR,
             );
           }

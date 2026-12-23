@@ -121,7 +121,7 @@ export class PagePlanService {
   getByUid = async (companyUid: string, uid: string) => {
     const entity = await prisma.pagePlan.findUnique({ where: { uid }, include: DAILY_PLAN_INCLUDE });
     if (!entity || entity.publish.media.companyUid !== companyUid) {
-      throw new HttpError(404, "PagePlan not found", "NOT_FOUND");
+      throw new HttpError(404, "면 계획을 찾을 수 없습니다.", "NOT_FOUND");
     }
     return formatPagePlan(entity);
   };
@@ -487,7 +487,7 @@ export class PagePlanService {
       select: { data: true },
     });
     if (!pageStruct) {
-      throw new HttpError(404, "PageStructInfo not found", "NOT_FOUND");
+      throw new HttpError(404, "지면 구조 정보를 찾을 수 없습니다.", "NOT_FOUND");
     }
     return pageStruct.data as {
       width: number;
@@ -551,7 +551,7 @@ export class PagePlanService {
     });
 
     if (!entity || entity.publish.media.companyUid !== companyUid) {
-      throw new HttpError(404, "PagePlan not found", "NOT_FOUND");
+      throw new HttpError(404, "면 계획을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     // 강판(PRESS)되었거나 편집 중(isLock)인 지면/광고지면이 있으면 삭제 불가
@@ -655,7 +655,7 @@ export class PagePlanService {
       include: { company: { select: { uid: true } } },
     });
     if (!media || media.company.uid !== companyUid) {
-      throw new HttpError(404, "MediaInfo not found", "NOT_FOUND");
+      throw new HttpError(404, "매체 정보를 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     const publishDaysRaw = media.publishDays ?? "0,1,2,3,4,5,6";
@@ -735,7 +735,7 @@ export class PagePlanService {
       include: { company: { select: { uid: true } } },
     });
     if (!media || media.company.uid !== companyUid) {
-      throw new HttpError(404, "MediaInfo not found", "NOT_FOUND");
+      throw new HttpError(404, "매체 정보를 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     const [y, m, d] = [Number(pubDate.slice(0, 4)), Number(pubDate.slice(4, 6)) - 1, Number(pubDate.slice(6, 8))];

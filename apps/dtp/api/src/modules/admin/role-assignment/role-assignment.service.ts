@@ -67,7 +67,7 @@ export class RoleAssignmentService {
   getByUid = async (companyUid: string, uid: string): Promise<RoleAssignmentResponse> => {
     const row = await prisma.roleAssignment.findUnique({ where: { uid } });
     if (!row || row.companyUid !== companyUid) {
-      throw new HttpError(404, "RoleAssignment not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "권한 배정을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
     return formatRoleAssignment(row);
   };

@@ -57,7 +57,7 @@ const createSessionLockApi = (lockPathFor: (uid: string) => string): DocumentLoc
       method: 'POST',
       body: sessionBody(),
     });
-    if (res === undefined) throw new Error('Empty lock response');
+    if (res === undefined) throw new Error('잠금 응답이 비어 있습니다.');
     return res;
   },
   heartbeat: async (uid) => {
@@ -65,7 +65,7 @@ const createSessionLockApi = (lockPathFor: (uid: string) => string): DocumentLoc
       method: 'POST',
       body: sessionBody(),
     });
-    if (res === undefined) throw new Error('Empty heartbeat response');
+    if (res === undefined) throw new Error('하트비트 응답이 비어 있습니다.');
     return res;
   },
   unlock: async (uid) => {

@@ -63,7 +63,7 @@ export class PrinterDriverService {
   getByUid = async (driver: string) => {
     const row = await prisma.printerDriver.findUnique({ where: { driver } });
     if (!row) {
-      throw new HttpError(404, "PrinterDriver not found", "NOT_FOUND");
+      throw new HttpError(404, "프린터 드라이버를 찾을 수 없습니다.", "NOT_FOUND");
     }
     return row;
   };

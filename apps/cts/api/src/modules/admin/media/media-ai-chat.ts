@@ -26,7 +26,7 @@ const resolveConfig = async (mediaUid: string): Promise<ResolvedAiConfig> => {
     select: { uid: true },
   });
   if (!media) {
-    throw new HttpError(404, "Media not found", "NOT_FOUND");
+    throw new HttpError(404, "매체를 찾을 수 없습니다.", "NOT_FOUND");
   }
 
   const ai = await prisma.mediaAIInfo.findUnique({
@@ -39,7 +39,7 @@ const resolveConfig = async (mediaUid: string): Promise<ResolvedAiConfig> => {
   }
 
   if (!ai.apiKey || !ai.apiModel) {
-    throw new HttpError(400, "AI API Key 또는 Model이 설정되지 않았습니다.", "AI_CONFIG_INCOMPLETE");
+    throw new HttpError(400, "AI API 키 또는 모델이 설정되지 않았습니다.", "AI_CONFIG_INCOMPLETE");
   }
 
   return {

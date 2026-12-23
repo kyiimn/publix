@@ -22,7 +22,7 @@ export class UnitService {
   getByUid = async (companyUid: string, uid: string): Promise<UnitResponse> => {
     const unit = await prisma.unit.findUnique({ where: { uid } });
     if (!unit || unit.companyUid !== companyUid) {
-      throw new HttpError(404, "Unit not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "단위를 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
     return formatUnit(unit);
   };

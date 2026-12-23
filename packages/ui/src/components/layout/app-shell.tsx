@@ -129,7 +129,7 @@ export function AppShell({
           </div>
           <SidebarTrigger className="group-data-[collapsible=icon]:mx-auto">
             {state === 'collapsed' ? <PanelLeftIcon /> : <PanelLeftCloseIcon />}
-            <span className="sr-only">Toggle Sidebar</span>
+            <span className="sr-only">사이드바 토글</span>
           </SidebarTrigger>
         </SidebarHeader>
         <Separator />

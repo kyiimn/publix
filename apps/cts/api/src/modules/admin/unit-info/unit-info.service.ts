@@ -38,7 +38,7 @@ export class UnitInfoService {
   get = async (companyUid: string): Promise<UnitInfoResponse> => {
     const unitInfo = await prisma.unitInfo.findUnique({ where: { companyUid } });
     if (!unitInfo) {
-      throw new HttpError(404, "UnitInfo not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "단위 정보를 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
     return formatRow(unitInfo);
   };

@@ -15,7 +15,7 @@ import { PlaceGunSourceError } from '@publix/layout-editor';
  * @returns NOT_FOUND 소스 오류
  */
 const notFound = (op: PlaceGunPlaceOp): PlaceGunSourceError =>
-  new PlaceGunSourceError(ErrorCode.NOT_FOUND, 'Content not found', {
+  new PlaceGunSourceError(ErrorCode.NOT_FOUND, '콘텐츠를 찾을 수 없습니다.', {
     sourceKind: op.sourceKind,
     sourceUid: op.sourceUid,
   });
@@ -60,7 +60,7 @@ export const resolvePlaceGunItem = async (op: PlaceGunPlaceOp): Promise<PlaceGun
     const status = error instanceof ApiError ? error.status : undefined;
     throw new PlaceGunSourceError(
       status === 404 ? ErrorCode.NOT_FOUND : ErrorCode.INTERNAL_ERROR,
-      error instanceof Error ? error.message : 'Failed to fetch place gun source',
+      error instanceof Error ? error.message : 'Place Gun 소스를 불러올 수 없습니다.',
       { sourceKind: op.sourceKind, sourceUid: op.sourceUid },
     );
   }
@@ -97,7 +97,7 @@ const assertPlacementConditions = (
 
   throw new PlaceGunSourceError(
     ErrorCode.CONTENT_CONDITION_MISMATCH,
-    `Content conditions do not match the layout: ${mismatched.join(', ')}`,
+    `콘텐츠 조건이 지면과 일치하지 않습니다: ${mismatched.join(', ')}`,
     {
       expected,
       actual: {

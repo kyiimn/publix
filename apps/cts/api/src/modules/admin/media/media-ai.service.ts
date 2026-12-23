@@ -48,10 +48,10 @@ export class MediaAiService {
       select: { companyUid: true },
     });
     if (!media) {
-      throw new HttpError(404, "Media not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "매체를 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
     if (media.companyUid !== companyUid) {
-      throw new HttpError(403, "Media does not belong to your company", ErrorCode.MEDIA_SCOPE_MISMATCH);
+      throw new HttpError(403, "매체가 소속 업체에 속하지 않습니다.", ErrorCode.MEDIA_SCOPE_MISMATCH);
     }
     const ai = await prisma.mediaAIInfo.findUnique({
       where: { mediaUid },
@@ -96,10 +96,10 @@ export class MediaAiService {
       select: { companyUid: true },
     });
     if (!media) {
-      throw new HttpError(404, "Media not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "매체를 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
     if (media.companyUid !== companyUid) {
-      throw new HttpError(403, "Media does not belong to your company", ErrorCode.MEDIA_SCOPE_MISMATCH);
+      throw new HttpError(403, "매체가 소속 업체에 속하지 않습니다.", ErrorCode.MEDIA_SCOPE_MISMATCH);
     }
 
     const isNone = dto.type === "NONE";

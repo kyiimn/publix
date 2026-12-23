@@ -61,7 +61,7 @@ const resolveMediaUid = async (
   }
   throw new HttpError(
     422,
-    "either mediaUid or layoutUid must be provided",
+    "mediaUid 또는 layoutUid 중 하나는 반드시 지정해야 합니다.",
     ErrorCode.VALIDATION_ERROR,
   );
 };

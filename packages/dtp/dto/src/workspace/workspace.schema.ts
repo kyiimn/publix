@@ -16,7 +16,7 @@ export const workspaceDocumentQuerySchema = z
     search: z.string().trim().max(200).optional(),
   })
   .refine((query) => query.view !== "search" || (query.search ?? "") !== "", {
-    message: "search is required for the search view",
+    message: "검색 보기에는 search 값이 필요합니다.",
     path: ["search"],
   });
 

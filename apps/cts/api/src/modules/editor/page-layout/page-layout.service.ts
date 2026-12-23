@@ -205,7 +205,7 @@ export class PageLayoutService {
     });
 
     if (!entity) {
-      throw new HttpError(404, "PageLayout not found", "NOT_FOUND");
+      throw new HttpError(404, "지면을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     // Verify company scope through PagePlan → Media relation.
@@ -214,7 +214,7 @@ export class PageLayoutService {
       select: { publish: { select: { media: { select: { companyUid: true } } } } },
     });
     if (!plan || plan.publish.media.companyUid !== companyUid) {
-      throw new HttpError(404, "PageLayout not found", "NOT_FOUND");
+      throw new HttpError(404, "지면을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     return formatPageLayout(entity as unknown as PageLayoutWithRelations);
@@ -248,7 +248,7 @@ export class PageLayoutService {
       },
     });
     if (!plan || plan.publish.media.companyUid !== companyUid) {
-      throw new HttpError(404, "PagePlan not found", "NOT_FOUND");
+      throw new HttpError(404, "면 계획을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     const existing = await prisma.pageLayout.findUnique({
@@ -382,7 +382,7 @@ export class PageLayoutService {
     });
 
     if (!source || source.plan.publish.media.companyUid !== companyUid) {
-      throw new HttpError(404, "PageLayout not found", "NOT_FOUND");
+      throw new HttpError(404, "지면을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     await assertEditionOwnership(companyUid, targetEditionUid);
@@ -462,13 +462,13 @@ export class PageLayoutService {
     });
 
     if (!entity || entity.plan.publish.media.companyUid !== companyUid) {
-      throw new HttpError(404, "PageLayout not found", "NOT_FOUND");
+      throw new HttpError(404, "지면을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     const isPress = entity.status === "PRESS";
 
     if (entity.isLock && !isPress) {
-      throw new HttpError(409, "PageLayout is locked by another user", "PAGE_LAYOUT_LOCKED");
+      throw new HttpError(409, "다른 사용자가 지면을 편집 중입니다.", "PAGE_LAYOUT_LOCKED");
     }
 
     const layoutDir = buildStorageDir("layout", companyUid, { pubDate: entity.plan.publish.pubDate });
@@ -518,7 +518,7 @@ export class PageLayoutService {
     });
 
     if (!entity || entity.plan.publish.media.companyUid !== companyUid) {
-      throw new HttpError(404, "PageLayout not found", "NOT_FOUND");
+      throw new HttpError(404, "지면을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     if (!entity.isLock) return;
@@ -537,11 +537,11 @@ export class PageLayoutService {
     });
 
     if (!entity) {
-      throw new HttpError(404, "PageLayout not found", "NOT_FOUND");
+      throw new HttpError(404, "지면을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     if (entity.plan.publish.media.companyUid !== companyUid) {
-      throw new HttpError(404, "PageLayout not found", "NOT_FOUND");
+      throw new HttpError(404, "지면을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     if (!entity.isLock) return;
@@ -632,7 +632,7 @@ export class PageLayoutService {
     });
 
     if (!entity || entity.plan.publish.media.companyUid !== companyUid) {
-      throw new HttpError(404, "PageLayout not found", "NOT_FOUND");
+      throw new HttpError(404, "지면을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     const updated = await prisma.pageLayout.update({
@@ -696,7 +696,7 @@ export class PageLayoutService {
     });
 
     if (!entity || entity.plan.publish.media.companyUid !== companyUid) {
-      throw new HttpError(404, "PageLayout not found", "NOT_FOUND");
+      throw new HttpError(404, "지면을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     const printer = await prisma.printerInfo.findUnique({
@@ -704,10 +704,10 @@ export class PageLayoutService {
       select: { uid: true, mediaUid: true, isUse: true },
     });
     if (!printer || printer.mediaUid !== entity.plan.publish.mediaUid) {
-      throw new HttpError(404, "Printer not found for this media", "NOT_FOUND");
+      throw new HttpError(404, "이 매체의 프린터를 찾을 수 없습니다.", "NOT_FOUND");
     }
     if (!printer.isUse) {
-      throw new HttpError(409, "Printer is not in use", "PRINTER_NOT_IN_USE");
+      throw new HttpError(409, "프린터가 사용 중이 아닙니다.", "PRINTER_NOT_IN_USE");
     }
 
     const control = await prisma.proofPrintControl.create({
@@ -765,11 +765,11 @@ export class PageLayoutService {
     });
 
     if (!entity || entity.plan.publish.media.companyUid !== companyUid) {
-      throw new HttpError(404, "PageLayout not found", "NOT_FOUND");
+      throw new HttpError(404, "지면을 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     if (!entity.isLock || entity.lockUserUid !== userUid) {
-      throw new HttpError(409, "PageLayout is not locked by you", "PAGE_LAYOUT_NOT_LOCKED");
+      throw new HttpError(409, "본인이 잠금 설정한 지면이 아닙니다.", "PAGE_LAYOUT_NOT_LOCKED");
     }
 
     const layoutBuffer = Buffer.from(JSON.stringify(pageData), "utf-8");

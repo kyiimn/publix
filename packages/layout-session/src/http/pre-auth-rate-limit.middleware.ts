@@ -24,7 +24,7 @@ export type PreAuthRateLimitOptions = {
 const defaultRejected = (_req: Request, res: Response): void => {
   res.status(429).json({
     ok: false,
-    message: "Too many requests",
+    message: "요청이 너무 많습니다. 잠시 후 다시 시도해주세요.",
     code: ErrorCode.RATE_LIMITED,
   });
 };

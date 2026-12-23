@@ -82,42 +82,42 @@ const assertEntityOwnership = async (
     select: { companyUid: true },
   });
   if (!entity) {
-    throw new HttpError(404, `${entityLabel} not found`, ErrorCode.NOT_FOUND);
+    throw new HttpError(404, `${entityLabel}을(를) 찾을 수 없습니다.`, ErrorCode.NOT_FOUND);
   }
   if (entity.companyUid !== companyUid) {
-    throw new HttpError(403, `${entityLabel} does not belong to your company`, ErrorCode.SCOPE_MISMATCH);
+    throw new HttpError(403, `${entityLabel}이(가) 소속 업체에 속하지 않습니다.`, ErrorCode.SCOPE_MISMATCH);
   }
 };
 
 export const assertTitleOwnership = (companyUid: string, uid: string): Promise<void> =>
-  assertEntityOwnership(prisma.title, companyUid, uid, "Title");
+  assertEntityOwnership(prisma.title, companyUid, uid, "출판물");
 
 export const assertEditionOwnership = (companyUid: string, uid: string): Promise<void> =>
-  assertEntityOwnership(prisma.edition, companyUid, uid, "Edition");
+  assertEntityOwnership(prisma.edition, companyUid, uid, "발행본");
 
 export const assertDocumentOwnership = (companyUid: string, uid: string): Promise<void> =>
-  assertEntityOwnership(prisma.document, companyUid, uid, "Document");
+  assertEntityOwnership(prisma.document, companyUid, uid, "문서");
 
 export const assertDocumentTemplateOwnership = (
   companyUid: string,
   uid: string,
 ): Promise<void> =>
-  assertEntityOwnership(prisma.documentTemplate, companyUid, uid, "DocumentTemplate");
+  assertEntityOwnership(prisma.documentTemplate, companyUid, uid, "문서 템플릿");
 
 export const assertAssetOwnership = (companyUid: string, uid: string): Promise<void> =>
-  assertEntityOwnership(prisma.asset, companyUid, uid, "Asset");
+  assertEntityOwnership(prisma.asset, companyUid, uid, "자산");
 
 export const assertArticleOwnership = (companyUid: string, uid: string): Promise<void> =>
-  assertEntityOwnership(prisma.article, companyUid, uid, "Article");
+  assertEntityOwnership(prisma.article, companyUid, uid, "기사");
 
 export const assertDeptOwnership = (companyUid: string, uid: string): Promise<void> =>
-  assertEntityOwnership(prisma.dept, companyUid, uid, "Dept");
+  assertEntityOwnership(prisma.dept, companyUid, uid, "부서");
 
 export const assertUserOwnership = (companyUid: string, uid: string): Promise<void> =>
-  assertEntityOwnership(prisma.user, companyUid, uid, "User");
+  assertEntityOwnership(prisma.user, companyUid, uid, "사용자");
 
 export const assertOutputPresetOwnership = (companyUid: string, uid: string): Promise<void> =>
-  assertEntityOwnership(prisma.outputPreset, companyUid, uid, "OutputPreset");
+  assertEntityOwnership(prisma.outputPreset, companyUid, uid, "출력 프리셋");
 
 /**
  * Verify a preset belongs to the company and load its response shape.
@@ -133,10 +133,10 @@ export const loadOwnedOutputPreset = async (
 ): Promise<OutputPresetResponse> => {
   const row = await prisma.outputPreset.findUnique({ where: { uid } });
   if (row === null) {
-    throw new HttpError(404, "OutputPreset not found", ErrorCode.NOT_FOUND);
+    throw new HttpError(404, "출력 프리셋을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
   }
   if (row.companyUid !== companyUid) {
-    throw new HttpError(403, "OutputPreset belongs to another company", ErrorCode.SCOPE_MISMATCH);
+    throw new HttpError(403, "출력 프리셋이 다른 업체에 속해 있습니다.", ErrorCode.SCOPE_MISMATCH);
   }
   return formatOutputPreset(row);
 };
@@ -168,7 +168,7 @@ export const resolveEffectivePresetOptions = async (
   if (unsupported.length > 0) {
     throw new HttpError(
       422,
-      `Output preset contains unsupported options: ${unsupported.join(", ")}`,
+      `출력 프리셋에 지원하지 않는 옵션이 있습니다: ${unsupported.join(", ")}`,
       ErrorCode.PRESET_OPTION_UNSUPPORTED,
     );
   }

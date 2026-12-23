@@ -81,7 +81,7 @@ export class CompanyService {
       where: { uid },
       include: { companyRoles: true },
     });
-    if (!company) throw new HttpError(404, "Company not found", ErrorCode.NOT_FOUND);
+    if (!company) throw new HttpError(404, "업체를 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
 
     const { companyRoles, ...info } = company;
     return flattenCompany(info, companyRoles[0] ?? null);
@@ -131,7 +131,7 @@ export class CompanyService {
   update = async (uid: string, dto: UpdateCompanyRequest): Promise<CompanyEntity> => {
     // Verify company exists
     const existing = await prisma.companyInfo.findUnique({ where: { uid } });
-    if (!existing) throw new HttpError(404, "Company not found", ErrorCode.NOT_FOUND);
+    if (!existing) throw new HttpError(404, "업체를 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
 
     const result = await prisma.$transaction(async (tx) => {
       // Update CompanyInfo fields if provided
@@ -172,7 +172,7 @@ export class CompanyService {
    */
   delete = async (uid: string): Promise<void> => {
     const existing = await prisma.companyInfo.findUnique({ where: { uid } });
-    if (!existing) throw new HttpError(404, "Company not found", ErrorCode.NOT_FOUND);
+    if (!existing) throw new HttpError(404, "업체를 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
 
     await prisma.companyInfo.delete({ where: { uid } });
     logger.log("Company deleted", { uid });

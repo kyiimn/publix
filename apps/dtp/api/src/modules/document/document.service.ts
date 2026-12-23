@@ -63,14 +63,14 @@ const resolveExportAction = (
   if (status === "DRAFT" || status === "IN_REVIEW") return "EXPORT_PROOF";
   if (status === "APPROVED") return "EXPORT_FINAL";
   if (status === "PUBLISHED") return "EXPORT_RERUN";
-  throw new HttpError(409, "Archived editions cannot be exported", ErrorCode.EDITION_STATUS_CONFLICT);
+  throw new HttpError(409, "보관된 발행본은 내보낼 수 없습니다.", ErrorCode.EDITION_STATUS_CONFLICT);
 };
 
 export class DocumentService {
   private loadDocumentOwned = async (companyUid: string, uid: string): Promise<Document> => {
     const doc = await prisma.document.findUnique({ where: { uid } });
     if (!doc || doc.companyUid !== companyUid) {
-      throw new HttpError(404, "Document not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "문서를 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
     return doc;
   };
@@ -188,7 +188,7 @@ export class DocumentService {
         where: { uid: doc.editionUid, companyUid },
       });
       if (currentEdition === null) {
-        throw new HttpError(404, "Edition not found", ErrorCode.NOT_FOUND);
+        throw new HttpError(404, "발행본을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
       }
       assertEditionMutable(currentEdition);
       assertEditionEditable(currentEdition);
@@ -207,13 +207,13 @@ export class DocumentService {
       if (result.count === 0) {
         const latest = await tx.document.findFirst({ where: { uid, companyUid } });
         if (latest === null) {
-          throw new HttpError(404, "Document not found", ErrorCode.NOT_FOUND);
+          throw new HttpError(404, "문서를 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
         }
-        throw new HttpError(409, "Document is locked by another user", ErrorCode.DOCUMENT_LOCKED);
+        throw new HttpError(409, "다른 사용자가 문서를 편집 중입니다.", ErrorCode.DOCUMENT_LOCKED);
       }
       const row = await tx.document.findFirst({ where: { uid, companyUid } });
       if (row === null) {
-        throw new HttpError(404, "Document not found", ErrorCode.NOT_FOUND);
+        throw new HttpError(404, "문서를 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
       }
       return row;
     });
@@ -231,7 +231,7 @@ export class DocumentService {
         where: { uid: doc.editionUid, companyUid },
       });
       if (currentEdition === null) {
-        throw new HttpError(404, "Edition not found", ErrorCode.NOT_FOUND);
+        throw new HttpError(404, "발행본을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
       }
       assertEditionMutable(currentEdition);
       assertEditionEditable(currentEdition);
@@ -247,9 +247,9 @@ export class DocumentService {
       if (deleted.count === 0) {
         const latest = await tx.document.findFirst({ where: { uid, companyUid } });
         if (latest === null) {
-          throw new HttpError(404, "Document not found", ErrorCode.NOT_FOUND);
+          throw new HttpError(404, "문서를 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
         }
-        throw new HttpError(409, "Document is locked by another user", ErrorCode.DOCUMENT_LOCKED);
+        throw new HttpError(409, "다른 사용자가 문서를 편집 중입니다.", ErrorCode.DOCUMENT_LOCKED);
       }
       for (const book of affectedBooks) {
         const firstRemaining = await tx.bookDocument.findFirst({
@@ -280,7 +280,7 @@ export class DocumentService {
       await acquireDocumentContentLock(tx, uid);
       const doc = await tx.document.findUnique({ where: { uid } });
       if (doc === null || doc.companyUid !== companyUid) {
-        throw new HttpError(404, "Document not found", ErrorCode.NOT_FOUND);
+        throw new HttpError(404, "문서를 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
       }
       const buffer = await storage.read(doc.storageUid);
       const data = JSON.parse(buffer.toString("utf-8")) as unknown;
@@ -304,10 +304,10 @@ export class DocumentService {
       isLockValid(doc, now) &&
       !isLockOwnedBySession(doc, user.uid, dto.sessionId, now)
     ) {
-      throw new HttpError(409, "Document is locked by another user", ErrorCode.DOCUMENT_LOCKED);
+      throw new HttpError(409, "다른 사용자가 문서를 편집 중입니다.", ErrorCode.DOCUMENT_LOCKED);
     }
     if (dto.baseVersion !== doc.version) {
-      throw new HttpError(409, "Document version conflict", ErrorCode.VERSION_CONFLICT);
+      throw new HttpError(409, "문서가 이미 갱신되었습니다. 다시 불러오세요.", ErrorCode.VERSION_CONFLICT);
     }
 
     const refs = scanAssetPlacements(dto.data);
@@ -340,7 +340,7 @@ export class DocumentService {
           where: { uid: doc.editionUid, companyUid },
         });
         if (!currentEdition) {
-          throw new HttpError(404, "Edition not found", ErrorCode.NOT_FOUND);
+          throw new HttpError(404, "발행본을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
         }
         assertEditionMutable(currentEdition);
         assertEditionEditable(currentEdition);
@@ -384,9 +384,9 @@ export class DocumentService {
             isLockValid(current, new Date()) &&
             !isLockOwnedBySession(current, user.uid, dto.sessionId, new Date())
           ) {
-            throw new HttpError(409, "Document is locked by another user", ErrorCode.DOCUMENT_LOCKED);
+            throw new HttpError(409, "다른 사용자가 문서를 편집 중입니다.", ErrorCode.DOCUMENT_LOCKED);
           }
-          throw new HttpError(409, "Document version conflict", ErrorCode.VERSION_CONFLICT);
+          throw new HttpError(409, "문서가 이미 갱신되었습니다. 다시 불러오세요.", ErrorCode.VERSION_CONFLICT);
         }
         await syncAssetPlacements(tx, companyUid, uid, refsToSync);
       });
@@ -415,7 +415,7 @@ export class DocumentService {
     await assertEditionAction(user, doc.editionUid, "EDIT");
     const now = new Date();
     if (isLockValid(doc, now) && !isLockOwnedBySession(doc, user.uid, sessionId, now)) {
-      throw new HttpError(409, "Document is locked by another user", ErrorCode.DOCUMENT_LOCKED);
+      throw new HttpError(409, "다른 사용자가 문서를 편집 중입니다.", ErrorCode.DOCUMENT_LOCKED);
     }
     const lockExpiresAt = calcLockExpiresAt(now);
     const locked = await prisma.document.updateMany({
@@ -438,7 +438,7 @@ export class DocumentService {
       },
     });
     if (locked.count === 0) {
-      throw new HttpError(409, "Document is locked by another user", ErrorCode.DOCUMENT_LOCKED);
+      throw new HttpError(409, "다른 사용자가 문서를 편집 중입니다.", ErrorCode.DOCUMENT_LOCKED);
     }
     return { lockExpiresAt: lockExpiresAt.toISOString() };
   };
@@ -452,7 +452,7 @@ export class DocumentService {
     const doc = await this.loadDocumentOwned(companyUid, uid);
     const now = new Date();
     if (!isLockOwnedBySession(doc, user.uid, sessionId, now)) {
-      throw new HttpError(409, "Document lock is not held by the caller", ErrorCode.DOCUMENT_LOCKED);
+      throw new HttpError(409, "요청자가 문서 잠금을 보유하고 있지 않습니다.", ErrorCode.DOCUMENT_LOCKED);
     }
     const lockExpiresAt = calcLockExpiresAt(now);
     const extended = await prisma.document.updateMany({
@@ -467,7 +467,7 @@ export class DocumentService {
       data: { lockExpiresAt },
     });
     if (extended.count === 0) {
-      throw new HttpError(409, "Document lock is not held by the caller", ErrorCode.DOCUMENT_LOCKED);
+      throw new HttpError(409, "요청자가 문서 잠금을 보유하고 있지 않습니다.", ErrorCode.DOCUMENT_LOCKED);
     }
     return { lockExpiresAt: lockExpiresAt.toISOString() };
   };
@@ -487,13 +487,13 @@ export class DocumentService {
       await assertEditionAction(user, doc.editionUid, "FORCE_UNLOCK");
     } else if (isLockValid(doc, now)) {
       if (!isLockOwnedBySession(doc, user.uid, sessionId, now)) {
-        throw new HttpError(409, "Document is locked by another user", ErrorCode.DOCUMENT_LOCKED);
+        throw new HttpError(409, "다른 사용자가 문서를 편집 중입니다.", ErrorCode.DOCUMENT_LOCKED);
       }
     } else if (doc.lockUserUid !== user.uid) {
       const edition = await loadEditionOwned(companyUid, doc.editionUid);
       const roles = await resolveEditionRoles(user, edition);
       if (roles.size === 0) {
-        throw new HttpError(403, "Role denied", ErrorCode.ROLE_DENIED);
+        throw new HttpError(403, "권한이 없습니다.", ErrorCode.ROLE_DENIED);
       }
     }
     const unlocked = await prisma.document.updateMany({
@@ -505,7 +505,7 @@ export class DocumentService {
       data: { isLock: false, lockUserUid: null, lockSessionId: null, lockExpiresAt: null },
     });
     if (unlocked.count === 0) {
-      throw new HttpError(409, "Document is locked by another user", ErrorCode.DOCUMENT_LOCKED);
+      throw new HttpError(409, "다른 사용자가 문서를 편집 중입니다.", ErrorCode.DOCUMENT_LOCKED);
     }
     return { wasLocked, lockUserUid: previousLockUserUid };
   };
@@ -520,7 +520,7 @@ export class DocumentService {
     const edition = await loadEditionOwned(companyUid, doc.editionUid);
     const roles = await resolveEditionRoles(user, edition);
     if (roles.size === 0) {
-      throw new HttpError(403, "Role denied for edition action", ErrorCode.ROLE_DENIED);
+      throw new HttpError(403, "발행본 작업에 대한 권한이 없습니다.", ErrorCode.ROLE_DENIED);
     }
     const action = resolveExportAction(edition.status as EditionStatus);
     await assertEditionAction(user, doc.editionUid, action);
@@ -538,11 +538,11 @@ export class DocumentService {
           where: { uid: doc.editionUid, companyUid },
         });
         if (latestEdition === null) {
-          throw new HttpError(404, "Edition not found", ErrorCode.NOT_FOUND);
+          throw new HttpError(404, "발행본을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
         }
         const latestAction = resolveExportAction(latestEdition.status);
         if (latestAction !== action) {
-          throw new HttpError(409, "Edition status changed concurrently", ErrorCode.EDITION_STATUS_CONFLICT);
+          throw new HttpError(409, "발행본 상태가 동시에 변경되었습니다. 다시 시도해주세요.", ErrorCode.EDITION_STATUS_CONFLICT);
         }
         return tx.outputJob.create({
           data: {

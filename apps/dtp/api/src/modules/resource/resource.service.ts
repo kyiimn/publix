@@ -38,7 +38,7 @@ export class ResourceService {
   ): Promise<{ buffer: Buffer; contentType: string; fileName: string }> => {
     const font = await prisma.font.findUnique({ where: { uid } });
     if (!font || font.companyUid !== companyUid) {
-      throw new HttpError(404, "Font not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "글꼴을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
     if (font.titleUid !== null) {
       await assertTitleAnyRole(user, font.titleUid);

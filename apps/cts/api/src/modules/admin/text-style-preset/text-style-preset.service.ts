@@ -42,7 +42,7 @@ export class TextStylePresetService {
   getByUid = async (companyUid: string, uid: string) => {
     const entity = await prisma.textStylePresetInfo.findUnique({ where: { uid }, include: MEDIA_SCOPE_INCLUDE });
     if (!entity || entity.media.companyUid !== companyUid) {
-      throw new HttpError(404, "TextStylePreset not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "문자 스타일 프리셋을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
     return formatMediaScoped(entity);
   };
@@ -71,10 +71,10 @@ export class TextStylePresetService {
   update = async (companyUid: string, uid: string, dto: UpdateTextStylePresetRequest) => {
     const existing = await this.getByUid(companyUid, uid);
     if (existing.styleType === "CHARACTER" && dto.data?.paragraphStyle !== undefined) {
-      throw new HttpError(400, "Character style cannot have paragraphStyle", ErrorCode.VALIDATION_ERROR);
+      throw new HttpError(400, "문자 스타일에는 paragraphStyle을 지정할 수 없습니다.", ErrorCode.VALIDATION_ERROR);
     }
     if (existing.styleType === "CHARACTER" && dto.data?.nextStyle !== undefined) {
-      throw new HttpError(400, "Character style cannot have nextStyle", ErrorCode.VALIDATION_ERROR);
+      throw new HttpError(400, "문자 스타일에는 nextStyle을 지정할 수 없습니다.", ErrorCode.VALIDATION_ERROR);
     }
     const normalizedData = dto.data !== undefined
       ? existing.styleType === "CHARACTER"
@@ -140,7 +140,7 @@ export class TextStylePresetService {
     const foundUids = new Set(rows.map((r) => r.uid));
     const missing = dto.uids.filter((uid) => !foundUids.has(uid));
     if (missing.length > 0) {
-      throw new HttpError(404, `TextStylePreset not found: ${missing.join(", ")}`, ErrorCode.NOT_FOUND);
+      throw new HttpError(404, `문자 스타일 프리셋을 찾을 수 없습니다: ${missing.join(", ")}`, ErrorCode.NOT_FOUND);
     }
 
     try {

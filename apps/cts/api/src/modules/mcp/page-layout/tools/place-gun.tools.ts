@@ -33,7 +33,7 @@ export const registerPlaceGunTools = (server: McpServer, ctx: McpToolContext): v
         if (sourceUid === undefined) {
           throw new HttpError(
             422,
-            "exactly one of articleUid or imageUid must be provided",
+            "articleUid 또는 imageUid 중 정확히 하나만 지정해야 합니다.",
             ErrorCode.VALIDATION_ERROR,
           );
         }

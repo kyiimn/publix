@@ -60,14 +60,14 @@ export const upsertMediaAiSchema = z
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["apiKey"],
-          message: "AI를 사용하는 경우 API Key가 필수입니다.",
+          message: "AI를 사용하는 경우 API 키가 필수입니다.",
         });
       }
       if (!data.apiModel || data.apiModel.trim() === "") {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["apiModel"],
-          message: "AI를 사용하는 경우 API Model이 필수입니다.",
+          message: "AI를 사용하는 경우 API 모델이 필수입니다.",
         });
       }
     }

@@ -5,14 +5,14 @@ import { ErrorCode, HttpError } from "@publix/core";
 
 export const requireUser = (req: Request): AuthUserEntity => {
   if (!req.user) {
-    throw new HttpError(401, "Authentication required", ErrorCode.AUTH_REQUIRED);
+    throw new HttpError(401, "인증이 필요합니다.", ErrorCode.AUTH_REQUIRED);
   }
   return req.user;
 };
 
 export const requireScopeCompany = (req: Request): Company => {
   if (!req.scopeCompany) {
-    throw new HttpError(500, "Company scope not resolved", ErrorCode.COMPANY_REQUIRED);
+    throw new HttpError(500, "회사 범위를 확인할 수 없습니다.", ErrorCode.COMPANY_REQUIRED);
   }
   return req.scopeCompany;
 };

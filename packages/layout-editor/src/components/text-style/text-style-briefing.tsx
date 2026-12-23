@@ -2,12 +2,12 @@ import { Separator } from '@publix/ui';
 import type { TextStyle, ParagraphStyle } from 'layout-element/react';
 
 const FONT_WEIGHT_LABELS: Record<number, string> = {
-  400: '400 (Regular)',
-  500: '500 (Medium)',
-  600: '600 (SemiBold)',
-  700: '700 (Bold)',
-  800: '800 (ExtraBold)',
-  900: '900 (Black)',
+  400: '400 (보통)',
+  500: '500 (중간)',
+  600: '600 (준굵게)',
+  700: '700 (굵게)',
+  800: '800 (더 굵게)',
+  900: '900 (아주 굵게)',
 };
 
 const TEXT_ALIGN_LABELS: Record<string, string> = {

@@ -46,7 +46,7 @@ export class RegionService {
   getByUid = async (companyUid: string, uid: string) => {
     const entity = await prisma.regionInfo.findUnique({ where: { uid }, include: MEDIA_SCOPE_INCLUDE });
     if (!entity || entity.media.companyUid !== companyUid) {
-      throw new HttpError(404, "Region not found", "NOT_FOUND");
+      throw new HttpError(404, "지역을 찾을 수 없습니다.", "NOT_FOUND");
     }
     return formatMediaScoped(entity);
   };

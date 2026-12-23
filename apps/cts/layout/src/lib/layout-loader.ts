@@ -104,7 +104,7 @@ let cachedColorUpdatedAt: string | null = null;
 const fetchFontsViaApi = async (): Promise<Font[]> => {
   const meta = await fetchApi<FontMetaResponse>('/code/font-info/meta');
   if (!meta) {
-    throw new Error('Failed to load font meta from API');
+    throw new Error('API에서 글꼴 메타 정보를 불러올 수 없습니다.');
   }
   const metaUpdatedAt = meta.updatedAt instanceof Date
     ? meta.updatedAt.toISOString()
@@ -116,7 +116,7 @@ const fetchFontsViaApi = async (): Promise<Font[]> => {
     '/code/font-info?isUse=true&sortBy=sort&sortOrder=asc',
   );
   if (!data) {
-    throw new Error('Failed to load font data from API');
+    throw new Error('API에서 글꼴 데이터를 불러올 수 없습니다.');
   }
   const fonts = await toFonts(data.items);
   cachedFonts = fonts;
@@ -134,7 +134,7 @@ const fetchFontsViaApi = async (): Promise<Font[]> => {
 const fetchColorsViaApi = async (): Promise<CMYKColorSet> => {
   const meta = await fetchApi<ColorMetaResponse>('/code/color-info/meta');
   if (!meta) {
-    throw new Error('Failed to load color meta from API');
+    throw new Error('API에서 색상 메타 정보를 불러올 수 없습니다.');
   }
   const metaUpdatedAt = meta.updatedAt instanceof Date
     ? meta.updatedAt.toISOString()
@@ -146,7 +146,7 @@ const fetchColorsViaApi = async (): Promise<CMYKColorSet> => {
     '/code/color-info?isUse=true&sortBy=sort&sortOrder=asc',
   );
   if (!data) {
-    throw new Error('Failed to load color data from API');
+    throw new Error('API에서 색상 데이터를 불러올 수 없습니다.');
   }
   const colorSet = toColorSet(data.items);
   cachedColorSet = colorSet;
@@ -286,7 +286,7 @@ export const registerDevResourceFallbacks = (): void => {
     } catch {
       const response = await fetch(DEV_FALLBACK_FONT_URL);
       if (!response.ok) {
-        throw new Error(`dev font fallback failed: ${response.status}`);
+        throw new Error(`개발용 글꼴 폴백에 실패했습니다: ${response.status}`);
       }
       const base64Data = arrayBufferToBase64(await response.arrayBuffer());
       return [{

@@ -33,7 +33,7 @@ describe('DTP layout routes', () => {
     );
     const heading = await screen.findByRole('heading', { level: 1 });
     expect(heading.textContent).toContain('PUBLIX');
-    expect(screen.getByLabelText('ID')).toBeTruthy();
+    expect(screen.getByLabelText('아이디')).toBeTruthy();
     expect(screen.getByLabelText('비밀번호')).toBeTruthy();
   });
 });

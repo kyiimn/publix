@@ -21,7 +21,7 @@ export const validateSystemCompanyScope = async (
     const { companyUid } = companyScopeParamSchema.parse(req.params);
     const company = await prisma.companyInfo.findUnique({ where: { uid: companyUid } });
     if (!company) {
-      throw new HttpError(404, "Company not found", "NOT_FOUND");
+      throw new HttpError(404, "업체를 찾을 수 없습니다.", "NOT_FOUND");
     }
     req.scopeCompany = company;
     next();
@@ -48,14 +48,14 @@ export const validateSystemMediaScope = async (
     const { mediaUid } = mediaScopeParamSchema.parse(req.params);
     const companyUid = req.scopeCompany?.uid;
     if (!companyUid) {
-      throw new HttpError(403, "Company context required", "COMPANY_REQUIRED");
+      throw new HttpError(403, "회사 컨텍스트가 필요합니다.", "COMPANY_REQUIRED");
     }
     const media = await prisma.mediaInfo.findUnique({
       where: { uid: mediaUid },
       include: { company: { select: { name: true } } },
     });
     if (!media || media.companyUid !== companyUid) {
-      throw new HttpError(404, "Media not found", "NOT_FOUND");
+      throw new HttpError(404, "매체를 찾을 수 없습니다.", "NOT_FOUND");
     }
     req.scopeMedia = media;
     next();

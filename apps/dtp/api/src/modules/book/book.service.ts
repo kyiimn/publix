@@ -135,7 +135,7 @@ const resolveBookExportAction = (
   if (status === "PUBLISHED") return "EXPORT_RERUN";
   throw new HttpError(
     409,
-    "Book export is available only for APPROVED or PUBLISHED editions",
+    "북 내보내기는 승인(APPROVED) 또는 발행(PUBLISHED)된 발행본에서만 가능합니다.",
     ErrorCode.EDITION_STATUS_CONFLICT,
   );
 };
@@ -149,7 +149,7 @@ const assertEditionEditableInTx = async (
     where: { uid: editionUid, companyUid },
   });
   if (!currentEdition) {
-    throw new HttpError(404, "Edition not found", ErrorCode.NOT_FOUND);
+    throw new HttpError(404, "발행본을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
   }
   assertEditionMutable(currentEdition);
   assertEditionEditable(currentEdition);
@@ -159,7 +159,7 @@ export class BookService {
   private loadBookOwned = async (companyUid: string, uid: string): Promise<Book> => {
     const book = await prisma.book.findUnique({ where: { uid } });
     if (!book || book.companyUid !== companyUid) {
-      throw new HttpError(404, "Book not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "북을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
     return book;
   };
@@ -180,7 +180,7 @@ export class BookService {
       },
     });
     if (!book || book.companyUid !== companyUid) {
-      throw new HttpError(404, "Book not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "북을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
     return formatDetail(book);
   };
@@ -265,7 +265,7 @@ export class BookService {
         if (!link) {
           throw new HttpError(
             422,
-            "Style source document is not part of this book",
+            "스타일 소스 문서가 이 북에 속해 있지 않습니다.",
             ErrorCode.VALIDATION_ERROR,
           );
         }
@@ -293,9 +293,9 @@ export class BookService {
           select: { version: true, companyUid: true },
         });
         if (!current || current.companyUid !== companyUid) {
-          throw new HttpError(404, "Book not found", ErrorCode.NOT_FOUND);
+          throw new HttpError(404, "북을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
         }
-        throw new HttpError(409, "Book version conflict", ErrorCode.VERSION_CONFLICT);
+        throw new HttpError(409, "북 버전이 이미 갱신되었습니다. 다시 불러오세요.", ErrorCode.VERSION_CONFLICT);
       }
     });
     return this.loadBookDetail(companyUid, uid);
@@ -319,7 +319,7 @@ export class BookService {
       if (activeJobs > 0) {
         throw new HttpError(
           409,
-          "Cannot delete book while output jobs are queued or running",
+          "출력 작업이 대기 중이거나 실행 중인 동안에는 북을 삭제할 수 없습니다.",
           ErrorCode.ENTITY_IN_USE,
         );
       }
@@ -346,12 +346,12 @@ export class BookService {
         select: { uid: true, companyUid: true, editionUid: true },
       });
       if (!doc || doc.companyUid !== companyUid) {
-        throw new HttpError(404, "Document not found", ErrorCode.NOT_FOUND);
+        throw new HttpError(404, "문서를 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
       }
       if (doc.editionUid !== book.editionUid) {
         throw new HttpError(
           422,
-          "Document belongs to another edition",
+          "문서가 다른 발행본에 속해 있습니다.",
           ErrorCode.VALIDATION_ERROR,
         );
       }
@@ -393,12 +393,12 @@ export class BookService {
 
     const title = dto.title;
     if (title === undefined) {
-      throw new HttpError(422, "Title is required for a new document", ErrorCode.VALIDATION_ERROR);
+      throw new HttpError(422, "새 문서에는 제목이 필요합니다.", ErrorCode.VALIDATION_ERROR);
     }
     if (dto.documentTemplateUid === undefined) {
       throw new HttpError(
         422,
-        "documentTemplateUid is required for a new document",
+        "새 문서에는 documentTemplateUid가 필요합니다.",
         ErrorCode.VALIDATION_ERROR,
       );
     }
@@ -477,7 +477,7 @@ export class BookService {
     if (new Set(ordered).size !== ordered.length) {
       throw new HttpError(
         422,
-        "orderedDocUids must contain every book document exactly once",
+        "orderedDocUids에는 북의 모든 문서가 정확히 한 번씩 포함되어야 합니다.",
         ErrorCode.VALIDATION_ERROR,
       );
     }
@@ -497,7 +497,7 @@ export class BookService {
         ) {
           throw new HttpError(
             422,
-            "orderedDocUids must contain every book document exactly once",
+            "orderedDocUids에는 북의 모든 문서가 정확히 한 번씩 포함되어야 합니다.",
             ErrorCode.VALIDATION_ERROR,
           );
         }
@@ -541,7 +541,7 @@ export class BookService {
       where: { bookUid_documentUid: { bookUid, documentUid: docUid } },
     });
     if (!link) {
-      throw new HttpError(404, "Book document not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "북 문서를 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
     const updated = await prisma.$transaction(async (tx) => {
       await acquireAdvisoryLock(tx, `dtp-book:${bookUid}`);
@@ -550,7 +550,7 @@ export class BookService {
         where: { bookUid_documentUid: { bookUid, documentUid: docUid } },
       });
       if (!liveLink) {
-        throw new HttpError(404, "Book document not found", ErrorCode.NOT_FOUND);
+        throw new HttpError(404, "북 문서를 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
       }
       if (dto.title !== undefined) {
         await acquireDocumentContentLock(tx, docUid);
@@ -570,9 +570,9 @@ export class BookService {
             select: { uid: true },
           });
           if (currentDoc === null) {
-            throw new HttpError(404, "Document not found", ErrorCode.NOT_FOUND);
+            throw new HttpError(404, "문서를 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
           }
-          throw new HttpError(409, "Document is locked by another user", ErrorCode.DOCUMENT_LOCKED);
+          throw new HttpError(409, "다른 사용자가 문서를 편집 중입니다.", ErrorCode.DOCUMENT_LOCKED);
         }
       }
       await tx.bookDocument.update({
@@ -629,13 +629,13 @@ export class BookService {
         select: { styleSourceDocUid: true },
       });
       if (!liveBook) {
-        throw new HttpError(404, "Book not found", ErrorCode.NOT_FOUND);
+        throw new HttpError(404, "북을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
       }
       const link = await tx.bookDocument.findUnique({
         where: { bookUid_documentUid: { bookUid, documentUid: docUid } },
       });
       if (!link) {
-        throw new HttpError(404, "Book document not found", ErrorCode.NOT_FOUND);
+        throw new HttpError(404, "북 문서를 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
       }
       await tx.bookDocument.delete({ where: { uid: link.uid } });
       const nextStyleSource =
@@ -674,7 +674,7 @@ export class BookService {
 
     const requestedUids = dto.documents.map((item) => item.documentUid);
     if (new Set(requestedUids).size !== requestedUids.length) {
-      throw new HttpError(422, "Duplicate documentUid in batch update", ErrorCode.VALIDATION_ERROR);
+      throw new HttpError(422, "일괄 저장에 중복된 documentUid가 있습니다.", ErrorCode.VALIDATION_ERROR);
     }
 
     const links = await prisma.bookDocument.findMany({
@@ -706,7 +706,7 @@ export class BookService {
     if (missingFromBook.length > 0) {
       throw new HttpError(
         404,
-        `Documents not found in book: ${missingFromBook.join(", ")}`,
+        `북에서 문서를 찾을 수 없습니다: ${missingFromBook.join(", ")}`,
         ErrorCode.NOT_FOUND,
       );
     }
@@ -754,7 +754,7 @@ export class BookService {
           select: { uid: true },
         });
         if (!liveBook) {
-          throw new HttpError(404, "Book not found", ErrorCode.NOT_FOUND);
+          throw new HttpError(404, "북을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
         }
         const txNow = new Date();
         for (const entry of sortedStaged) {
@@ -851,7 +851,7 @@ export class BookService {
     if (invalidUids.length > 0) {
       throw new HttpError(
         422,
-        `Book does not contain documents: ${invalidUids.join(", ")}`,
+        `북에 포함되지 않은 문서가 있습니다: ${invalidUids.join(", ")}`,
         ErrorCode.VALIDATION_ERROR,
       );
     }
@@ -875,13 +875,13 @@ export class BookService {
           select: { status: true },
         });
         if (!latestEdition) {
-          throw new HttpError(404, "Edition not found", ErrorCode.NOT_FOUND);
+          throw new HttpError(404, "발행본을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
         }
         const latestAction = resolveBookExportAction(latestEdition.status);
         if (latestAction !== action) {
           throw new HttpError(
             409,
-            "Edition status changed concurrently",
+            "발행본 상태가 동시에 변경되었습니다. 다시 시도해주세요.",
             ErrorCode.EDITION_STATUS_CONFLICT,
           );
         }
@@ -890,7 +890,7 @@ export class BookService {
         }
         const documentCount = await tx.bookDocument.count({ where: { bookUid: book.uid } });
         if (documentCount === 0) {
-          throw new HttpError(422, "Cannot package an empty book", ErrorCode.VALIDATION_ERROR);
+          throw new HttpError(422, "빈 북은 패키지할 수 없습니다.", ErrorCode.VALIDATION_ERROR);
         }
         const activePackageJobs = await tx.outputJob.count({
           where: {
@@ -902,7 +902,7 @@ export class BookService {
         if (activePackageJobs > 0) {
           throw new HttpError(
             409,
-            "Book package job is already queued or running",
+            "북 패키지 작업이 이미 대기 중이거나 실행 중입니다.",
             ErrorCode.EDITION_STATUS_CONFLICT,
           );
         }
@@ -956,13 +956,13 @@ export class BookService {
           select: { status: true },
         });
         if (!latestEdition) {
-          throw new HttpError(404, "Edition not found", ErrorCode.NOT_FOUND);
+          throw new HttpError(404, "발행본을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
         }
         const latestAction = resolveBookExportAction(latestEdition.status);
         if (latestAction !== action) {
           throw new HttpError(
             409,
-            "Edition status changed concurrently",
+            "발행본 상태가 동시에 변경되었습니다. 다시 시도해주세요.",
             ErrorCode.EDITION_STATUS_CONFLICT,
           );
         }
@@ -971,7 +971,7 @@ export class BookService {
         }
         const documentCount = await tx.bookDocument.count({ where: { bookUid: book.uid } });
         if (documentCount === 0) {
-          throw new HttpError(422, "Cannot export an empty book", ErrorCode.VALIDATION_ERROR);
+          throw new HttpError(422, "빈 북은 내보낼 수 없습니다.", ErrorCode.VALIDATION_ERROR);
         }
         return tx.outputJob.create({
           data: {

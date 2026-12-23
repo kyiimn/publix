@@ -97,8 +97,8 @@ const statusTooltip = (status: BookDocumentStatus, lockUserName: string | null):
       return '문서를 불러올 수 없습니다';
     case 'in-use':
       return lockUserName !== null && lockUserName.length > 0
-        ? `in use: ${lockUserName}`
-        : 'in use';
+        ? `사용 중: ${lockUserName}`
+        : '사용 중';
     case 'open':
       return '현재 열린 문서';
     case 'modified':
@@ -1077,7 +1077,7 @@ export const BookPane: React.FC<BookPaneProps> = () => {
                             className="text-[10px] leading-none text-muted-foreground"
                             data-book-chapter
                           >
-                            Ch.{chapterNumber}
+                            {chapterNumber}장
                           </span>
                         )}
                         <span

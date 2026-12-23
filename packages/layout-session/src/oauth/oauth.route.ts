@@ -81,14 +81,14 @@ const handleConsentDecision = async (
   consentService: ConsentService,
 ): Promise<void> => {
   if (!isSameOrigin(req)) {
-    res.status(403).type("text").send("Cross-origin consent submission rejected");
+    res.status(403).type("text").send("다른 출처의 동의 제출은 허용되지 않습니다.");
     return;
   }
 
   const csrfCookie = req.cookies?.[CONSENT_CSRF_COOKIE] as string | undefined;
   const csrfField = readFormField(req, "csrf");
   if (typeof csrfCookie !== "string" || csrfField === undefined || !safeEqual(csrfCookie, csrfField)) {
-    res.status(403).type("text").send("Invalid consent token");
+    res.status(403).type("text").send("동의 토큰이 올바르지 않습니다.");
     return;
   }
   res.clearCookie(CONSENT_CSRF_COOKIE, { path: CSRF_COOKIE_PATH });
@@ -96,7 +96,7 @@ const handleConsentDecision = async (
   const sealed = readFormField(req, "sealed");
   const decision = readFormField(req, "decision");
   if (sealed === undefined || (decision !== "approve" && decision !== "deny")) {
-    res.status(400).type("text").send("Malformed consent submission");
+    res.status(400).type("text").send("동의 요청 형식이 올바르지 않습니다.");
     return;
   }
 

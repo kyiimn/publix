@@ -171,7 +171,7 @@ export class ImageService {
   getByUid = async (companyUid: string, uid: string) => {
     const image = await prisma.image.findUnique({ where: { uid }, include: IMAGE_INCLUDE });
     if (!image || image.media.companyUid !== companyUid) {
-      throw new HttpError(404, "Image not found", "NOT_FOUND");
+      throw new HttpError(404, "이미지를 찾을 수 없습니다.", "NOT_FOUND");
     }
     return formatImage(image as unknown as ImageWithRelations);
   };
@@ -261,10 +261,10 @@ export class ImageService {
       select: { isLock: true, lockUserUid: true, updatedAt: true, media: { select: { companyUid: true } } },
     });
     if (!image || image.media.companyUid !== companyUid) {
-      throw new HttpError(404, "Image not found", "NOT_FOUND");
+      throw new HttpError(404, "이미지를 찾을 수 없습니다.", "NOT_FOUND");
     }
     if (image.isLock === true && image.lockUserUid !== userUid) {
-      throw new HttpError(409, "Image is locked by another user", "IMAGE_LOCKED");
+      throw new HttpError(409, "다른 사용자가 이미지를 편집 중입니다.", "IMAGE_LOCKED");
     }
     if (image.isLock === true && image.lockUserUid === userUid) {
       const current = await prisma.image.findUnique({ where: { uid }, include: IMAGE_INCLUDE });
@@ -284,10 +284,10 @@ export class ImageService {
       select: { isLock: true, lockUserUid: true, updatedAt: true, media: { select: { companyUid: true } } },
     });
     if (!image || image.media.companyUid !== companyUid) {
-      throw new HttpError(404, "Image not found", "NOT_FOUND");
+      throw new HttpError(404, "이미지를 찾을 수 없습니다.", "NOT_FOUND");
     }
     if (image.isLock === true && image.lockUserUid !== userUid) {
-      throw new HttpError(409, "Image is locked by another user", "IMAGE_LOCKED");
+      throw new HttpError(409, "다른 사용자가 이미지를 편집 중입니다.", "IMAGE_LOCKED");
     }
     const updated = await prisma.image.update({
       where: { uid },
@@ -304,7 +304,7 @@ export class ImageService {
       select: { isLock: true, lockUserUid: true, skipPathExtraction: true },
     });
     if (lockState?.isLock === true && lockState.lockUserUid !== userUid) {
-      throw new HttpError(409, "Image is locked by another user", "IMAGE_LOCKED");
+      throw new HttpError(409, "다른 사용자가 이미지를 편집 중입니다.", "IMAGE_LOCKED");
     }
     const previousSkipPathExtraction = lockState?.skipPathExtraction ?? false;
     const data: Record<string, unknown> = {
@@ -364,7 +364,7 @@ export class ImageService {
       select: { version: true, extension: true, createdAt: true, media: { select: { companyUid: true } } },
     });
     if (!image || image.media.companyUid !== companyUid) {
-      throw new HttpError(404, "Image not found", "NOT_FOUND");
+      throw new HttpError(404, "이미지를 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     const baseDir = buildStorageDir("image", companyUid, { createdAt: image.createdAt });
@@ -381,7 +381,7 @@ export class ImageService {
       include: { media: { select: { companyUid: true } } },
     });
     if (!existing || existing.media.companyUid !== companyUid) {
-      throw new HttpError(404, "Image not found", "NOT_FOUND");
+      throw new HttpError(404, "이미지를 찾을 수 없습니다.", "NOT_FOUND");
     }
 
     const baseDir = buildStorageDir("image", companyUid, { createdAt: existing.createdAt });

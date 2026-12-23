@@ -99,7 +99,7 @@ export const resolveLayoutConditions = async (
     },
   });
   if (layout === null) {
-    throw new HttpError(404, "Layout not found", ErrorCode.NOT_FOUND);
+    throw new HttpError(404, "지면을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
   }
   return {
     mediaUid: layout.plan.publish.mediaUid,

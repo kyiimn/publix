@@ -32,7 +32,7 @@ export const requireAdmin = (
   next: NextFunction,
 ): void => {
   if (!req.user?.isAdmin) {
-    throw new HttpError(403, "Admin access required", AUTH_CODES.ADMIN_REQUIRED);
+    throw new HttpError(403, "관리자 권한이 필요합니다.", AUTH_CODES.ADMIN_REQUIRED);
   }
   next();
 };

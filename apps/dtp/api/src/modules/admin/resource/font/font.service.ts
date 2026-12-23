@@ -57,7 +57,7 @@ export class FontService {
   getByUid = async (companyUid: string, uid: string): Promise<FontResponse> => {
     const font = await prisma.font.findUnique({ where: { uid } });
     if (!font || font.companyUid !== companyUid) {
-      throw new HttpError(404, "Font not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "글꼴을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
     return formatFont(font);
   };
@@ -68,7 +68,7 @@ export class FontService {
     file: { buffer: Buffer; originalName: string } | undefined,
   ): Promise<FontResponse> => {
     if (!file) {
-      throw new HttpError(400, "Font file is required", ErrorCode.VALIDATION_ERROR);
+      throw new HttpError(400, "글꼴 파일이 필요합니다.", ErrorCode.VALIDATION_ERROR);
     }
     if (dto.titleUid !== undefined) {
       await assertTitleOwnership(companyUid, dto.titleUid);
@@ -77,7 +77,7 @@ export class FontService {
     try {
       storage.validateExtension("dtp-font", extension);
     } catch {
-      throw new HttpError(400, `Invalid font extension: ${extension}`, ErrorCode.VALIDATION_ERROR);
+      throw new HttpError(400, `지원하지 않는 글꼴 확장자입니다: ${extension}`, ErrorCode.VALIDATION_ERROR);
     }
 
     const uid = randomUUID();

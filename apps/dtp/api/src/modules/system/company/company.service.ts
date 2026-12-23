@@ -57,7 +57,7 @@ export class SystemCompanyService {
   getByUid = async (uid: string): Promise<SystemCompanyResponse> => {
     const company = await prisma.company.findUnique({ where: { uid }, include: { limit: true } });
     if (!company) {
-      throw new HttpError(404, "Company not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "업체를 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
     return formatCompany(company, company.limit);
   };

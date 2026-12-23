@@ -74,7 +74,7 @@ const fetchBundle = (titleUid: string | null = activeTitleUid): Promise<Resource
   const endpoint =
     titleUid !== null ? `/resources?titleUid=${encodeURIComponent(titleUid)}` : '/resources';
   const promise = fetchApi<ResourceBundleResponse>(endpoint).then((bundle) => {
-    if (bundle === undefined) throw new Error('Failed to load resources');
+    if (bundle === undefined) throw new Error('리소스를 불러올 수 없습니다.');
     return bundle;
   });
   bundleCache.set(key, promise);

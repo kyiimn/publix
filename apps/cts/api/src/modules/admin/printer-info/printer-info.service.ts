@@ -95,7 +95,7 @@ export class PrinterInfoService {
   getByUid = async (companyUid: string, uid: string) => {
     const entity = await prisma.printerInfo.findUnique({ where: { uid }, include: PRINTER_INFO_INCLUDE });
     if (!entity || entity.media.companyUid !== companyUid) {
-      throw new HttpError(404, "PrinterInfo not found", "NOT_FOUND");
+      throw new HttpError(404, "프린터 정보를 찾을 수 없습니다.", "NOT_FOUND");
     }
     return formatPrinterInfo(entity);
   };
@@ -110,7 +110,7 @@ export class PrinterInfoService {
   private assertPrinterDriverExists = async (driver: string): Promise<void> => {
     const row = await prisma.printerDriver.findUnique({ where: { driver }, select: { driver: true } });
     if (!row) {
-      throw new HttpError(404, "PrinterDriver not found", "NOT_FOUND");
+      throw new HttpError(404, "프린터 드라이버를 찾을 수 없습니다.", "NOT_FOUND");
     }
   };
 

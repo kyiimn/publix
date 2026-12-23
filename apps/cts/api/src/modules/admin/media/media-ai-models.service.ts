@@ -67,7 +67,7 @@ const fetchOpenAiModels = async (apiKey: string): Promise<string[]> => {
     return filterTextModels(ids);
   } catch (error) {
     logger.error("OpenAI models fetch error", { error });
-    throw new HttpError(502, "OpenAI 모델 목록을 불러올 수 없습니다. API Key를 확인해주세요.", "AI_MODELS_FETCH_FAILED");
+    throw new HttpError(502, "OpenAI 모델 목록을 불러올 수 없습니다. API 키를 확인해주세요.", "AI_MODELS_FETCH_FAILED");
   }
 };
 
@@ -82,7 +82,7 @@ const fetchAnthropicModels = async (apiKey: string): Promise<string[]> => {
     return [...new Set(ids)].sort();
   } catch (error) {
     logger.error("Anthropic models fetch error", { error });
-    throw new HttpError(502, "Claude 모델 목록을 불러올 수 없습니다. API Key를 확인해주세요.", "AI_MODELS_FETCH_FAILED");
+    throw new HttpError(502, "Claude 모델 목록을 불러올 수 없습니다. API 키를 확인해주세요.", "AI_MODELS_FETCH_FAILED");
   }
 };
 
@@ -101,7 +101,7 @@ const fetchGeminiModels = async (apiKey: string): Promise<string[]> => {
     return [...new Set(ids)].sort();
   } catch (error) {
     logger.error("Gemini models fetch error", { error });
-    throw new HttpError(502, "Gemini 모델 목록을 불러올 수 없습니다. API Key를 확인해주세요.", "AI_MODELS_FETCH_FAILED");
+    throw new HttpError(502, "Gemini 모델 목록을 불러올 수 없습니다. API 키를 확인해주세요.", "AI_MODELS_FETCH_FAILED");
   }
 };
 

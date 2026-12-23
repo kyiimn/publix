@@ -244,7 +244,7 @@ export function MediaAiDialog({
                 </SelectContent>
               </Select>
               <p className="text-xs text-muted-foreground">
-                사용자 정의 유형은 API URL이 필수입니다. AI를 사용하는 경우 API Key와 API Model이 필수입니다.
+                사용자 정의 유형은 API URL이 필수입니다. AI를 사용하는 경우 API 키와 API 모델이 필수입니다.
               </p>
             </div>
 
@@ -252,14 +252,14 @@ export function MediaAiDialog({
 
             <div className="grid gap-2">
               <Label htmlFor="ai-api-key">
-                API Key {credentialsRequired && <span className="text-destructive">*</span>}
+                API 키 {credentialsRequired && <span className="text-destructive">*</span>}
               </Label>
               <Input
                 id="ai-api-key"
                 type="password"
                 value={form.apiKey ?? ''}
                 onChange={(e) => setForm((prev) => ({ ...prev, apiKey: e.target.value || null }))}
-                placeholder={credentialsRequired ? 'API Key 입력' : '사용 안 함'}
+                placeholder={credentialsRequired ? 'API 키 입력' : '사용 안 함'}
                 disabled={isNone}
               />
               {fieldErrors.apiKey && (
@@ -285,7 +285,7 @@ export function MediaAiDialog({
 
             <div className="grid gap-2">
               <Label htmlFor="ai-api-model">
-                API Model {credentialsRequired && <span className="text-destructive">*</span>}
+                API 모델 {credentialsRequired && <span className="text-destructive">*</span>}
               </Label>
               {isNone ? (
                 <Input id="ai-api-model" value="" placeholder="사용 안 함" disabled />
@@ -317,7 +317,7 @@ export function MediaAiDialog({
                 <p className="text-xs text-muted-foreground">모델 목록을 불러오는 중...</p>
               )}
               {!isNone && !modelsError && !modelsLoading && (form.apiKey ?? '').trim() === '' && (
-                <p className="text-xs text-muted-foreground">API Key를 입력하면 모델 목록을 불러옵니다.</p>
+                <p className="text-xs text-muted-foreground">API 키를 입력하면 모델 목록을 불러옵니다.</p>
               )}
               {isCustom && !modelsError && !modelsLoading && (form.apiUrl ?? '').trim() === '' && (form.apiKey ?? '').trim() !== '' && (
                 <p className="text-xs text-muted-foreground">API URL을 입력하면 모델 목록을 불러옵니다.</p>

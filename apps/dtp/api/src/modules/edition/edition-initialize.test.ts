@@ -545,7 +545,7 @@ describe("EditionInitializeService", () => {
     ).rejects.toMatchObject({
       status: 422,
       code: ErrorCode.VALIDATION_ERROR,
-      message: "Book composition slot mismatch",
+      message: "북 구성 템플릿 슬롯이 일치하지 않습니다.",
     });
   });
 

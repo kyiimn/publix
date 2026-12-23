@@ -249,10 +249,10 @@ export const assertMediaOwnership = async (
     select: { companyUid: true },
   });
   if (!media) {
-    throw new HttpError(404, "Media not found", ErrorCode.NOT_FOUND);
+    throw new HttpError(404, "매체를 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
   }
   if (media.companyUid !== companyUid) {
-    throw new HttpError(403, "Media does not belong to your company", ErrorCode.MEDIA_SCOPE_MISMATCH);
+    throw new HttpError(403, "매체가 소속 업체에 속하지 않습니다.", ErrorCode.MEDIA_SCOPE_MISMATCH);
   }
 };
 
@@ -272,10 +272,10 @@ export const assertEditionOwnership = async (
     select: { media: { select: { companyUid: true } } },
   });
   if (!edition) {
-    throw new HttpError(404, "Edition not found", ErrorCode.NOT_FOUND);
+    throw new HttpError(404, "발행본을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
   }
   if (edition.media.companyUid !== companyUid) {
-    throw new HttpError(403, "Edition does not belong to your company", ErrorCode.EDITION_SCOPE_MISMATCH);
+    throw new HttpError(403, "발행본이 소속 업체에 속하지 않습니다.", ErrorCode.EDITION_SCOPE_MISMATCH);
   }
 };
 
@@ -295,10 +295,10 @@ export const assertAdRegionOwnership = async (
     select: { media: { select: { companyUid: true } } },
   });
   if (!adRegion) {
-    throw new HttpError(404, "Ad region not found", ErrorCode.NOT_FOUND);
+    throw new HttpError(404, "광고 지역을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
   }
   if (adRegion.media.companyUid !== companyUid) {
-    throw new HttpError(403, "Ad region does not belong to your company", ErrorCode.AD_REGION_SCOPE_MISMATCH);
+    throw new HttpError(403, "광고 지역이 소속 업체에 속하지 않습니다.", ErrorCode.AD_REGION_SCOPE_MISMATCH);
   }
 };
 
@@ -318,10 +318,10 @@ export const assertDeptOwnership = async (
     select: { companyUid: true },
   });
   if (!dept) {
-    throw new HttpError(404, "Department not found", ErrorCode.NOT_FOUND);
+    throw new HttpError(404, "부서를 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
   }
   if (dept.companyUid !== companyUid) {
-    throw new HttpError(403, "Department does not belong to your company", ErrorCode.DEPT_SCOPE_MISMATCH);
+    throw new HttpError(403, "부서가 소속 업체에 속하지 않습니다.", ErrorCode.DEPT_SCOPE_MISMATCH);
   }
 };
 
@@ -341,10 +341,10 @@ export const assertAdInfoOwnership = async (
     select: { media: { select: { companyUid: true } } },
   });
   if (!adInfo) {
-    throw new HttpError(404, "Ad info not found", ErrorCode.NOT_FOUND);
+    throw new HttpError(404, "광고 규격을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
   }
   if (adInfo.media.companyUid !== companyUid) {
-    throw new HttpError(403, "Ad info does not belong to your company", ErrorCode.MEDIA_SCOPE_MISMATCH);
+    throw new HttpError(403, "광고 규격이 소속 업체에 속하지 않습니다.", ErrorCode.MEDIA_SCOPE_MISMATCH);
   }
 };
 
@@ -364,10 +364,10 @@ export const assertPageHeaderOwnership = async (
     select: { media: { select: { companyUid: true } } },
   });
   if (!pageHeader) {
-    throw new HttpError(404, "Page header not found", ErrorCode.NOT_FOUND);
+    throw new HttpError(404, "면머리를 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
   }
   if (pageHeader.media.companyUid !== companyUid) {
-    throw new HttpError(403, "Page header does not belong to your company", ErrorCode.MEDIA_SCOPE_MISMATCH);
+    throw new HttpError(403, "면머리가 소속 업체에 속하지 않습니다.", ErrorCode.MEDIA_SCOPE_MISMATCH);
   }
 };
 
@@ -387,10 +387,10 @@ export const assertPageTemplateOwnership = async (
     select: { media: { select: { companyUid: true } } },
   });
   if (!pageTemplate) {
-    throw new HttpError(404, "Page template not found", ErrorCode.NOT_FOUND);
+    throw new HttpError(404, "면 템플릿을 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
   }
   if (pageTemplate.media.companyUid !== companyUid) {
-    throw new HttpError(403, "Page template does not belong to your company", ErrorCode.MEDIA_SCOPE_MISMATCH);
+    throw new HttpError(403, "면 템플릿이 소속 업체에 속하지 않습니다.", ErrorCode.MEDIA_SCOPE_MISMATCH);
   }
 };
 
@@ -410,9 +410,9 @@ export const assertPageStructOwnership = async (
     select: { media: { select: { companyUid: true } } },
   });
   if (!pageStruct) {
-    throw new HttpError(404, "Page struct not found", ErrorCode.NOT_FOUND);
+    throw new HttpError(404, "지면 구조를 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
   }
   if (pageStruct.media.companyUid !== companyUid) {
-    throw new HttpError(403, "Page struct does not belong to your company", ErrorCode.MEDIA_SCOPE_MISMATCH);
+    throw new HttpError(403, "지면 구조가 소속 업체에 속하지 않습니다.", ErrorCode.MEDIA_SCOPE_MISMATCH);
   }
 };

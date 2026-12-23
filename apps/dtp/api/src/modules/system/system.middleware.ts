@@ -12,7 +12,7 @@ export const validateSystemCompanyScope = async (
     const { companyUid } = companyScopeParamSchema.parse(req.params);
     const company = await prisma.company.findUnique({ where: { uid: companyUid } });
     if (!company) {
-      throw new HttpError(404, "Company not found", ErrorCode.NOT_FOUND);
+      throw new HttpError(404, "업체를 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
     }
     req.scopeCompany = company;
     next();

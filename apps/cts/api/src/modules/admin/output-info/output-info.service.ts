@@ -100,7 +100,7 @@ export class OutputInfoService {
   getByUid = async (companyUid: string, uid: string) => {
     const row = await prisma.outputInfo.findUnique({ where: { uid }, include: OUTPUT_INCLUDE });
     if (!row || row.companyUid !== companyUid) {
-      throw new HttpError(404, "OutputInfo not found", "NOT_FOUND");
+      throw new HttpError(404, "전송 정보를 찾을 수 없습니다.", "NOT_FOUND");
     }
     return formatOutputInfo(row as unknown as OutputInfoWithCompany);
   };

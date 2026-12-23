@@ -56,14 +56,14 @@ export const createTextStylePresetSchema = z.object({
     ctx.addIssue({
       code: "custom",
       path: ["data", "paragraphStyle"],
-      message: "Character style cannot have paragraphStyle",
+      message: "문자 스타일에는 paragraphStyle을 지정할 수 없습니다.",
     });
   }
   if (val.styleType === "CHARACTER" && val.data.nextStyle !== undefined) {
     ctx.addIssue({
       code: "custom",
       path: ["data", "nextStyle"],
-      message: "Character style cannot have nextStyle",
+      message: "문자 스타일에는 nextStyle을 지정할 수 없습니다.",
     });
   }
 }).transform((val) => ({
