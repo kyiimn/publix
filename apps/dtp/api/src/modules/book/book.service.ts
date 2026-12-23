@@ -45,7 +45,7 @@ import {
 } from "@publix/dtp-dto";
 import type { AuthUserEntity } from "@/modules/auth/auth.types";
 import { scanAssetPlacements } from "@/modules/document/content-scanner";
-import { isLockValid } from "@/modules/document/lock";
+import { formatLiveLock, isLockValid } from "@/modules/document/lock";
 import { readDocumentTemplateContent } from "@/modules/document-template";
 import {
   acquireSortedAssetLocks,
@@ -64,7 +64,7 @@ type BookDetailRow = Book & { documents: BookDocumentWithDocument[] };
 
 const toInputJson = (value: unknown): Prisma.InputJsonValue => value as Prisma.InputJsonValue;
 
-const formatSummary = (
+export const formatBookSummary = (
   book: Book & { _count: { documents: number } },
 ): BookSummaryResponse => ({
   uid: book.uid,
@@ -102,10 +102,8 @@ const formatDocumentItem = (bd: BookDocumentWithDocument): BookDocumentItemRespo
     cachedNoteSeeds: bd.cachedNoteSeeds as unknown as BookNoteSeedsDto,
   }),
   version: bd.document.version,
-  isLock: bd.document.isLock,
-  lockUserUid: bd.document.lockUserUid,
-  lockUserName: bd.document.lockUser?.name ?? null,
-  lockExpiresAt: bd.document.lockExpiresAt !== null ? bd.document.lockExpiresAt.toISOString() : null,
+  ...formatLiveLock(bd.document, new Date()),
+  lockUserName: isLockValid(bd.document, new Date()) ? bd.document.lockUser?.name ?? null : null,
   documentUpdatedAt: bd.document.updatedAt.toISOString(),
   bookEntryUpdatedAt: bd.updatedAt.toISOString(),
 });
@@ -211,7 +209,7 @@ export class BookService {
       orderBy: { createdAt: "asc" },
       include: { _count: { select: { documents: true } } },
     });
-    return { items: books.map(formatSummary), total: books.length };
+    return { items: books.map(formatBookSummary), total: books.length };
   };
 
   getByUid = async (

@@ -18,6 +18,7 @@ import documentRouter from "@/modules/document/document.route";
 import documentTemplateRouter from "@/modules/document-template/document-template.route";
 import bookCompositionRouter from "@/modules/book-composition/book-composition.route";
 import bookRouter from "@/modules/book/book.route";
+import workspaceRouter from "@/modules/workspace/workspace.route";
 import assetRouter from "@/modules/asset/asset.route";
 import articleRouter, { articlePlacementRouter } from "@/modules/article/article.route";
 import outputJobRouter from "@/modules/output-job/output-job.route";
@@ -62,6 +63,7 @@ export const createApp = (): Application => {
   app.use("/book-compositions", bookCompositionRouter);
   app.use("/documents", documentRouter);
   app.use("/books", bookRouter);
+  app.use("/workspace", workspaceRouter);
   app.use("/assets", assetRouter);
   app.use("/articles", articleRouter);
   app.use("/article-placements", articlePlacementRouter);

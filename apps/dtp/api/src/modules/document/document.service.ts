@@ -31,7 +31,7 @@ import {
 import type { AuthUserEntity } from "@/modules/auth/auth.types";
 import { readDocumentTemplateContent } from "@/modules/document-template";
 import { scanAssetPlacements } from "./content-scanner";
-import { calcLockExpiresAt, isLockValid } from "./lock";
+import { calcLockExpiresAt, formatLiveLock, isLockValid } from "./lock";
 import {
   acquireSortedAssetLocks,
   buildMinimalDocumentData,
@@ -48,9 +48,7 @@ export const formatDocument = (doc: Document): DocumentResponse => ({
   title: doc.title,
   storageUid: doc.storageUid,
   version: doc.version,
-  isLock: doc.isLock,
-  lockUserUid: doc.lockUserUid,
-  lockExpiresAt: doc.lockExpiresAt ? doc.lockExpiresAt.toISOString() : null,
+  ...formatLiveLock(doc, new Date()),
   assignedUserUid: doc.assignedUserUid,
   createdUserUid: doc.createdUserUid,
   updatedUserUid: doc.updatedUserUid,

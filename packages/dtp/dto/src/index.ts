@@ -43,6 +43,9 @@ export * from "./book-composition/index.js";
 // Book
 export * from "./book/index.js";
 
+// Publication workspace
+export * from "./workspace/index.js";
+
 // Asset
 export * from "./asset/asset.schema.js";
 export * from "./asset/asset.response.js";

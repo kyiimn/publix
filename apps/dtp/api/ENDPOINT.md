@@ -138,6 +138,16 @@ Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-a
 | `DELETE /documents/:uid/lock` (`?force=true&reason=`) | 본인 / `FORCE_UNLOCK` | `204` | `409`, `403` |
 | `POST /documents/:uid/export-pdf { outputPresetUid?, options? }` | `OUTPUT` + status action | `202 { jobUid, status: "QUEUED" }` | `409 EDITION_STATUS_CONFLICT`, `403`, `403 SCOPE_MISMATCH`, `422 PRESET_OPTION_UNSUPPORTED`, `422 PRESET_OPTION_CONFLICT` |
 
+### Publication workspace
+
+Read models for the publisher's 출판물 dialog. `isLock`/`lockUser*` describe live locks only — expired locks are reported as unlocked (also in `/documents` and `/books` responses).
+
+| Method / Path | Permission / state | Success | Main errors |
+|---|---|---|---|
+| `GET /workspace/tree` | authenticated + company scope (assigned titles + viewable editions) | `200 WorkspaceTreeResponse` (titles → editions with `documentCount`/`editingCount`/`unassignedCount`, `myDocumentCount`, `editingDocumentCount`) | — |
+| `GET /workspace/editions/:uid` | `VIEW` | `200 WorkspaceEditionResponse` (`permissions`, ordered `books[].entries`, `documents` with user names and `latestOutput`) | `403`, `404` |
+| `GET /workspace/documents?view=mine\|editing\|search&search=` | authenticated + company scope (viewable editions). `mine` excludes PUBLISHED/ARCHIVED editions | `200 { items, total }` (max 100 rows, newest activity first) | `422` (`search` missing for the search view) |
+
 ### Users
 
 | Method / Path | Permission / state | Success | Main errors |
