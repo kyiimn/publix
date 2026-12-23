@@ -15,7 +15,7 @@ import {
 import { ColorRegistry, FontLoader, LayoutFrameElement } from 'layout-element';
 import { readPageDataFlushed } from '../lib/read-page-data';
 import { createLogger, ErrorCode } from '@publix/core';
-import type { LayoutOp, ProposalMessage, LayoutSessionScope, PlaceGunPlaceOp } from '@publix/dto';
+import { PAGE_ADD_MAX_COUNT, type LayoutOp, type ProposalMessage, type LayoutSessionScope, type PlaceGunPlaceOp } from '@publix/dto';
 import { AgentApprovalDialogs } from './dialog';
 import { applyLayoutOps } from '../lib/editor-commands';
 import { buildDocumentSummary, findPageIdOf } from '../lib/layout-summary';
@@ -50,7 +50,7 @@ import {
   IndexGenerateDialog,
   type MasterPageDialogResult,
 } from './dialog';
-import type { DocumentSpec, PageAddSpec, PageAddDefaults, PageGeometrySpec, PageNumberSingleTarget } from './dialog';
+import type { DocumentSpec, PageAddDefaults, PageAddRequest, PageGeometrySpec, PageNumberSingleTarget } from './dialog';
 import type { ColumnSetting } from './frame/column-setting';
 import { computeEqualColumnWidths } from './frame/column-setting';
 import type { TextStyleSetting, ParagraphStyleSetting } from './text-style/text-style';
@@ -61,12 +61,17 @@ import {
   toPageListItems,
 } from './page/page-focus';
 import {
-  insertPage,
+  insertPages,
   nullInvalidPageNumbers,
   reorderPageAsAuto,
   setPageNumber,
   type PageData,
 } from './page/page-edit-ops';
+import {
+  buildNewPage,
+  buildPageAddDefaults,
+  resolveNewPageContext,
+} from './page/page-add-core';
 import {
   EditManager,
   findTocInstanceForFrame,
@@ -94,6 +99,7 @@ import {
   reapplyMasterPreservingContent,
   processBookDocuments,
   removeMasterLocalOverrides,
+  resolveInsertedPageSlotPos,
   resolveMasterSpecTargetContext,
   resolvePageSlotPos,
   resolvePageSlotPosMap,
@@ -483,40 +489,6 @@ type LayoutEditorProps = {
    * 미전달 시 기존 단일 문서 동작과 100% 동일하다.
    */
   bookAdapter?: BookHostAdapter;
-};
-
-/**
- * 문서 데이터에서 페이지 추가 다이얼로그의 기본값을 만든다.
- *
- * 현재 문서의 규격·여백·단·스타일을 그대로 기본값으로 삼는다.
- * `fallbackAddDefaults`(닫힘 상태 폴백)와 `handleAddPageOpen`(flush 후 읽기)이
- * 같은 로직을 공유한다.
- *
- * @param doc - 기준 문서 데이터
- * @returns 페이지 추가 다이얼로그 기본값
- * @throws 없음
- */
-const buildPageAddDefaults = (doc: DocumentData): PageAddDefaults => {
-  const columns = doc.columns;
-  const numericGap = Array.isArray(doc.gap) ? (doc.gap[0] ?? 0) : doc.gap;
-  const contentWidth = doc.width - (doc.paddingLeft ?? 0) - (doc.paddingRight ?? 0);
-  return {
-    width: doc.width,
-    height: doc.height,
-    paddingTop: doc.paddingTop ?? 0,
-    paddingRight: doc.paddingRight ?? 0,
-    paddingBottom: doc.paddingBottom ?? 0,
-    paddingLeft: doc.paddingLeft ?? 0,
-    bleedTop: doc.bleedTop ?? 0,
-    bleedRight: doc.bleedRight ?? 0,
-    bleedBottom: doc.bleedBottom ?? 0,
-    bleedLeft: doc.bleedLeft ?? 0,
-    columns: Array.isArray(columns) ? [...columns] : computeEqualColumnWidths(contentWidth, columns, numericGap),
-    gap: numericGap,
-    paragraphStyle: doc.paragraphStyle,
-    textStyle: doc.textStyle,
-    ...(doc.styleName !== undefined && { styleName: doc.styleName }),
-  };
 };
 
 /**
@@ -1187,6 +1159,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
           revision: revisionRef.current,
           getRevision: (): number => revisionRef.current,
           ensureMounted: (id: string): void => ensureMountedRef.current(id),
+          getActivePageId: (): string | null => activePageIdRef.current,
         },
         ops,
         intent,
@@ -2794,6 +2767,11 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     setThreadConfirm(null);
   }, [editManagerRef, threadConfirm]);
 
+  const handleQuickAddPageRef = React.useRef<((afterPageId: string | null) => void) | null>(null);
+  const handleQuickAddShortcut = React.useCallback((): void => {
+    handleQuickAddPageRef.current?.(null);
+  }, []);
+
   useEditorKeyboard({
     editManagerRef,
     selectedLayoutsRef,
@@ -2819,6 +2797,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     isViewer,
     onTogglePreviewMode: handleTogglePreviewMode,
     onOpenFindReplace: findReplaceEnabled ? findReplace.openFindReplace : undefined,
+    onQuickAddPage: handleQuickAddShortcut,
   });
 
   React.useEffect(() => {
@@ -3432,46 +3411,73 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   }, [readElementDataSafe]);
 
   /**
-   * 사양 다이얼로그 확인 — 새 페이지를 발급·삽입하고 포커스를 예약한다.
+   * 사양 다이얼로그 확인 — 1..N면을 발급·삽입하고 마지막 면에 포커스를 예약한다.
    *
-   * `id`는 `genUUID()`로 호스트가 직접 발급하고, 면번호 지정 여부에 따라
-   * auto(활성 면 뒤)/explicit(끝 → 정렬) 삽입 위치가 갈린다.
+   * `id`는 `genUUID()`로 호스트가 직접 발급한다(면마다 1개). explicit 면번호는
+   * 첫 면에만 적용되고(D-06) 나머지 면은 auto다. 삽입 위치는 `request.position`을
+   * 따르며, explicit 면번호가 있으면 `insertPages`가 번호 정렬로 삽입한다(D-05).
    *
-   * @param spec - 새 페이지 사양
+   * @param request - 면 수·삽입 위치·첫 면 사양
    * @returns 없음
    * @throws 없음
    */
-  const handleAddPage = React.useCallback((spec: PageAddSpec): void => {
-    if (editingContextRef.current.kind === 'master') return;
+  const handleAddPageRequest = React.useCallback((request: PageAddRequest): void => {
+    if (isViewer || editingContextRef.current.kind === 'master') return;
+    if (
+      !Number.isSafeInteger(request.count) ||
+      request.count < 1 ||
+      request.count > PAGE_ADD_MAX_COUNT
+    ) {
+      return;
+    }
     const element = layoutPageRef.current;
     if (!element) return;
     const current = readElementDataSafe(element);
-    const newId = genUUID();
-    const newPage: PageData = {
-      id: newId,
-      ...(spec.pageNumber !== undefined && { pageNumber: spec.pageNumber }),
-      ...(spec.sectionName !== undefined && spec.sectionName.length > 0 && { sectionName: spec.sectionName }),
-      width: spec.width,
-      height: spec.height,
-      paddingTop: spec.paddingTop,
-      paddingRight: spec.paddingRight,
-      paddingBottom: spec.paddingBottom,
-      paddingLeft: spec.paddingLeft,
-      ...(spec.bleedTop > 0 && { bleedTop: spec.bleedTop }),
-      ...(spec.bleedRight > 0 && { bleedRight: spec.bleedRight }),
-      ...(spec.bleedBottom > 0 && { bleedBottom: spec.bleedBottom }),
-      ...(spec.bleedLeft > 0 && { bleedLeft: spec.bleedLeft }),
-      columns: spec.columns,
-      gap: spec.gap,
-      ...(spec.styleName !== undefined && { styleName: spec.styleName }),
-      paragraphStyle: spec.paragraphStyle,
-      textStyle: spec.textStyle,
-      ...(spec.masterId !== undefined && { masterId: spec.masterId }),
-      children: [],
-    };
-    commitPages(insertPage(current.pages ?? [], newPage, activePageIdRef.current));
-    pendingFocusPageIdRef.current = newId;
-  }, [readElementDataSafe, commitPages]);
+    const spec = request.page;
+    const newIds = Array.from({ length: request.count }, () => genUUID());
+    const newPages = newIds.map((id, index) =>
+      buildNewPage(spec, {
+        id,
+        ...(index === 0 && spec.pageNumber !== undefined && { pageNumber: spec.pageNumber }),
+        ...(index === 0 && spec.sectionName !== undefined && { sectionName: spec.sectionName }),
+      }),
+    );
+    commitPages(insertPages(current.pages ?? [], newPages, request.position, activePageIdRef.current));
+    pendingFocusPageIdRef.current = newIds[newIds.length - 1] ?? null;
+  }, [isViewer, readElementDataSafe, commitPages]);
+
+  /**
+   * 퀵 추가(Tier 1) — 다이얼로그 없이 활성(또는 지정) 면 뒤에 1면을 즉시 추가한다.
+   *
+   * 상속 규칙: 마스터 = 문맥 상속 체인(D-07), 기하 = 마스터 슬롯 또는 문서 기본값+facing
+   * 여백, 면번호 = auto, 섹션 = 미지정(엔진 전방 상속). 마스터 상속은
+   * `features.masterPages` 게이트를 따른다(D-15).
+   *
+   * @param afterPageId - 삽입 기준 면 id(null이면 활성 면 뒤 — D-02)
+   * @returns 없음
+   * @throws 없음
+   */
+  const handleQuickAddPage = React.useCallback((afterPageId: string | null): void => {
+    if (isViewer || editingContextRef.current.kind === 'master') return;
+    const element = layoutPageRef.current;
+    if (!element) return;
+    const current = readElementDataSafe(element);
+    const anchorId = afterPageId ?? activePageIdRef.current;
+    const { masterId, spec } = resolveNewPageContext(current, {
+      anchorPageId: anchorId,
+      masterPagesEnabled: resolvedFeatures.masterPages === true,
+    });
+    const id = genUUID();
+    const newPage = buildNewPage(spec, {
+      id,
+      ...(masterId !== null && { masterId }),
+    });
+    commitPages(insertPages(current.pages ?? [], [newPage], 'after-active', anchorId));
+    pendingFocusPageIdRef.current = id;
+  }, [isViewer, resolvedFeatures.masterPages, readElementDataSafe, commitPages]);
+
+  /** 단축키(Shift+Ctrl/Cmd+P) 콜백 — 활성 면 뒤 퀵 추가. */
+  handleQuickAddPageRef.current = handleQuickAddPage;
 
   /**
    * 선택 페이지 제거 요청 — 걸침 경고 여부를 계산해 확인 다이얼로그를 연다.
@@ -4508,6 +4514,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                       revealPage(pageId);
                     },
                     onAddPage: handleAddPageOpen,
+                    onQuickAddPage: handleQuickAddPage,
                     onRemovePages: requestRemovePages,
                     onReorderPages: handleReorderPages,
                     onEditPageNumber: handleEditPageNumber,
@@ -4668,7 +4675,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 spreadPages={pageData.spreadPages ?? 1}
                 existingPages={pageData.pages ?? []}
                 activePageId={activePageId}
-                onSubmit={handleAddPage}
+                onSubmit={handleAddPageRequest}
               />
             )}
 

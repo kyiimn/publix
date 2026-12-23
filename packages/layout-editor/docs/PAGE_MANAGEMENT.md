@@ -13,12 +13,42 @@
 | 파일 | 역할 |
 |---|---|
 | `src/components/page/page-focus.ts` | 면 번호 단일 수렴점 — `toPageListItems`(유효 번호)·`collectCrossPageInvolvedPageIds`(걸침 경고 집합)·`buildPageStripRows`/`buildPageSpreadGroups`(스트립·마운트 그룹) |
-| `src/components/page/page-edit-ops.ts` | 순수 데이터 연산 — `insertPage`·`reorderPageAsAuto`·`nullInvalidPageNumbers`(무효 번호 null 처리)·`setPageNumber`(단일 번호 수정). DOM 비의존 |
-| `src/components/pane/page-pane.tsx` | 스트립 패널 — 셀 렌더(실제 종횡비·ghost)·클릭/더블클릭·단일 드래그 상태머신·우클릭 컨텍스트 메뉴(추가/삭제/번호 수정) |
-| `src/components/dialog/page-add-dialog.tsx` (+ `page-add-form`·`page-add-preview`·`page-add-spec`·`use-page-style-options`) | 페이지 추가 사양 다이얼로그 — 면번호·용지 규격(`paper-size.ts` 프리셋)·여백·단·기본 문단 스타일(`styleName` + `TextStyleCategoryEditor`) + `role="viewer"` / `TextStylePreviewBox` 미리보기 |
+| `src/components/page/page-edit-ops.ts` | 순수 데이터 연산 — `insertPages`(다중·위치 지정 블록 삽입 — 규칙 단일 소스)·`insertPage`(단일 면 위임 래퍼)·`reorderPageAsAuto`·`nullInvalidPageNumbers`(무효 번호 null 처리)·`setPageNumber`(단일 번호 수정). DOM 비의존 |
+| `src/components/page/page-add-core.ts` | 페이지 추가 공유 코어(순수 함수 — 다이얼로그·퀵 추가·`page.add` op 3경로 공유) — `buildPageAddDefaults`(문서 기본값)·`resolveInheritedMasterId`(마스터 문맥 상속 체인)·`resolveMasterSlotSpec`(마스터 슬롯 기하)·`resolveFacingDefaultSpec`(facing 여백 대칭)·`resolveNewPageContext`(앵커/마스터/슬롯 통합 유도)·`buildNewPage`(PageData 조립·복제 및 omit 규칙 단일 소스) |
+| `src/components/pane/page-pane.tsx` | 스트립 패널 — 셀 렌더(실제 종횡비·ghost)·클릭/더블클릭·단일 드래그 상태머신·우클릭 컨텍스트 메뉴(퀵 추가 `이 면 뒤에 추가` / `고급 페이지 추가...` / 삭제/번호 수정)·헤더 "+"(클릭=퀵, Alt+클릭=고급 다이얼로그) |
+| `src/components/dialog/page-add-dialog.tsx` (+ `page-add-form`·`page-add-preview`·`page-add-spec`·`use-page-style-options`) | 고급 페이지 추가 사양 다이얼로그(Tier 2) — 면 수(`count` 1..`PAGE_ADD_MAX_COUNT`=100)·삽입 위치(활성 면 뒤/앞·문서 처음/끝, explicit 면번호 시 비활성)·면번호(auto/explicit)·섹션명(첫 면 전용)·적용할 마스터(기본값=활성 면 마스터 문맥 상속)·단 설정·기본 문단 스타일(`styleName` + `TextStyleCategoryEditor`). 용지 규격·여백·bleed는 편집하지 않고 문서 기본값 또는 선택 마스터 슬롯에서 계승한다(`page-add-core.ts`의 `resolveFacingDefaultSpec`·`resolveMasterSlotSpec` 경유). 착지 슬롯은 엔진 `resolveInsertedPageSlotPos`가 `position` 파라미터(D-14 개정)로 **4개 위치 모두 정확히 예측**하며(기본 `'after-active'`, explicit 면번호 시 위치 무시), 커밋 시 `syncDocumentSpreadMargins`가 최종 슬롯 기준 여백·도련을 재확인한다. 미리보기는 `LayoutProvider` + `LayoutDocument`(`visibleGuide`·`bleedGuideVisible`) + `TextStylePreviewBox` — `paper-size.ts` 프리셋은 면 규격 `page-spec-form`이 소유. 확인 시 `PageAddRequest`(`{count, position, page}`) 전달 |
 | `src/components/dialog/page-number-single-dialog.tsx` | 단일 페이지 면 번호 수정 — 해당 페이지만 수정, 앞쪽 번호·양의 정수 위반은 사전 차단 |
 | `src/components/dialog/page-remove-confirm.tsx` | 제거 확인 — 걸침 경고 문구 포함 |
 | `src/components/frame/paper-size.ts` | `PAPER_SIZE_PRESETS`·`findPresetName`(호스트 admin page-struct-dialog도 공유 export 소비) |
+
+## 페이지 추가 2단 계층 (퀵 추가 + 고급 다이얼로그)
+
+페이지 추가는 **2단 계층**으로 동작한다(상용 DTP 2단 계층 패턴 — 설계 근거 `docs/PAGE_ADDITION_UX_IMPLEMENTATION_PLAN.md` D-01~D-15).
+
+### Tier 1 — 퀵 추가 (다이얼로그 없이 즉시)
+
+- **진입점:** ① PagePane 헤더 "+" 클릭(활성 면 뒤), ② 셀 우클릭 "이 면 뒤에 추가"(클릭한 면 뒤), ③ `Shift+Ctrl/Cmd+P` 단축키(활성 면 뒤).
+- **의미(D-02):** 활성(또는 클릭) 면의 배열 바로 뒤에 1면 auto 삽입(앵커가 null·무효면 문서 끝). 면번호 auto(`pageNumber` 키 미생성), 섹션 미지정(엔진 전방 상속).
+- **상속 규칙(D-07):** 마스터 = `활성(또는 클릭) 면.masterId → 문서 defaultMasterId → masters[0] → 없음` 문맥 상속 체인(`resolveInheritedMasterId`). `features.masterPages === true` && 마스터 존재 시에만 적용 — OFF면 마스터 미기록(D-15). 기하는 `resolveInsertedPageSlotPos`의 예측 슬롯으로 `resolveMasterSlotSpec`(마스터 슬롯) 또는 `resolveFacingDefaultSpec`(문서 기본값+facing 여백)를 유도한다.
+- **구현:** `layout-editor.tsx`의 `handleQuickAddPage(afterPageId)` → `buildNewPage` → `commitPages(insertPages(...))` 1회 → `pendingFocusPageIdRef`로 새 면 포커스·스크롤(기존 effect 재사용).
+- **게이트(D-15):** 뷰어 모드·마스터 편집 중·입력 포커스·본문/각주 편집 중(`focusedTextFrame`/`focusedNote`)·`features.pages === false`(단축키 경유 시) → 무시. 마스터 편집 중에는 헤더 버튼도 `disabled`.
+
+### Tier 2 — 고급 다이얼로그 (기존 PageAddDialog)
+
+- **진입점:** 셀 우클릭 "고급 페이지 추가...", 또는 헤더 "+" **Alt(⌥)+클릭**(InDesign식 수정자 클릭).
+- **확장 필드:** 면 수(`count` 1..`PAGE_ADD_MAX_COUNT`=100, 기본 1 — D-04) · 삽입 위치(`position`: `'after-active' | 'before-active' | 'start' | 'end'`, 기본 `'after-active'` — D-05). **면번호(explicit) 입력 시 삽입 위치는 비활성**(번호 정렬 삽입이 위치를 결정). **explicit 면번호 + count>1은 첫 면만 explicit, 나머지는 auto**(D-06 — 연속 블록).
+- **마스터 기본값(D-07):** 다이얼로그 초기 선택은 활성 면의 마스터(없으면 `defaultMasterId` → `masters[0]`) 문맥 상속.
+- **제출:** `PageAddRequest = { count, position, page: PageAddSpec }` → `layout-editor.tsx` `handleAddPageRequest`가 `genUUID`×count → `buildNewPage`(첫 면만 explicit 면번호) → `commitPages(insertPages(current.pages, newPages, position, activePageIdRef.current))` 1회(N면 = 1 스냅샷) → **마지막 추가 면** 포커스(D-10).
+
+### 공유 코어 (중복구현 금지 — D-08)
+
+고급 다이얼로그·퀵 추가·`page.add` agent op 3경로는 `page-add-core.ts`와 `page-edit-ops.ts`의 `insertPages`를 공유한다. 유효 번호 해석은 `resolvePageEffectiveNumbers`, 슬롯 예측은 `resolveInsertedPageSlotPos`, 마스터 여백·bleed 커밋 동기화는 `syncDocumentSpreadMargins`(commitPages 경유)에 위임한다 — 재구현 금지.
+
+### `page.add` agent op (MCP/WebMCP)
+
+- 스키마(`@publix/dto` `layout-op.schema.ts`): `page.add` — `count?`(1..100)·`position?`·`anchorPageId?`·`pageNumber?`(첫 면 explicit, 지정 시 `position` 무시)·`masterId?`(미지정 시 활성 면 마스터 문맥 상속, UI `masterPages` 피처 게이트와 무관하게 문서 마스터 목록 기준 실재 검증)·`sectionName?`(첫 면에만 기록, 이후 엔진 전방 상속)·`styleName?`(추가 면 전체 적용, 문서 styles에 존재해야 함). 툴 `layout.page.add`(featureGate `pages`).
+- 어댑터(`editor-commands.ts`): 프리플라이트에서 `anchorPageId`·`masterId`·`styleName` 실재 검증 → mutation에서 공유 코어로 1..N면 생성 → `commitPages` 등가 경로(`insertPages` + `syncDocumentSpreadMargins` + `applyProgressiveRendering` + `element.data`) → 신규 면 id를 `ApplyResult.createdIds`로 보고, inverse 부재 경고 발행. 앵커의 활성 면 폴백은 `ApplyOpsDeps.getActivePageId`(layout-editor가 `activePageIdRef` 주입).
+- 스코프(D-12): `layoutOpTargetIds`는 `anchorPageId`가 있으면 `[anchorPageId]`, 없으면 `[]`(생성 허용 정책). `DESTRUCTIVE_OPS` 미포함(승인 불필요).
 
 ## 연산 공통 절차 (`commitPages`)
 
@@ -77,9 +107,9 @@ auto 페이지를 explicit 페이지 사이에 삽입·드래그하거나, 역�
 
 ### bleed (§4.6.2)
 
-- 편집 소유: 면설정(`page-setting-dialog.tsx`)·면추가(`page-add-dialog.tsx`) 다이얼로그의 "재단 여백(bleed)" 4면 입력. 초기값은 문서 기본 bleed(`DocumentData.bleed*`, padding 패턴).
-- 면설정: 타깃 면(`targetPageNumbers`) 일괄 수정. 컬럼 프리뷰를 `pages:[{...bleed 4면...}]` 형식으로 구성해 밴드를 표시하고, `<LayoutDocument bleedGuideVisible />`로 가이드(§4.3)를 재사용 — 별도 밴드 드로잉 경로 금지.
-- 면추가: `buildPageAddPreviewData`가 bleed를 `pages[0]`에 기록(omit-when-zero), 중첩 `LayoutEditor role="viewer"`가 문서 요소에 `bleedGuideVisible`을 전파해 실시간 반영.
+- "재단 여백(bleed)" 4면 입력의 편집 소유: 문서 규격(`document-spec-dialog.tsx`)·면 규격(`page-spec-dialog.tsx` + `page-spec-form.tsx`)·마스터(`master-page-dialog.tsx`) 다이얼로그. 초기값은 문서 기본 bleed(`DocumentData.bleed*`, padding 패턴).
+- 면설정(`page-setting-dialog.tsx`): 타깃 면(`targetPageNumbers`는 제목 표기용)의 단 설정·문자/단락 서식·기본 문단 스타일만 소유 — bleed·용지·여백 편집 UI는 없다.
+- 면추가(`page-add-dialog.tsx`): 용지·여백·bleed는 문서 기본값 또는 선택 마스터 슬롯에서 계승한다(편집 UI 없음). `buildPageAddPreviewData`가 bleed를 `pages[0]`에 기록(omit-when-zero), `PageAddPreview`가 `LayoutProvider` + `LayoutDocument`(`visibleGuide`·`bleedGuideVisible`)로 가이드(§4.3)를 재사용해 실시간 반영 — 별도 밴드 드로잉 경로 금지.
 - 확정은 각 다이얼로그 기존 확인 경로(면추가: 생성 데이터 · 면설정: `commitPages` 수렴).
 
 ### 노출 게이트 (§4.6.3)
@@ -104,7 +134,8 @@ auto 페이지를 explicit 페이지 사이에 삽입·드래그하거나, 역�
 
 - 제거한 페이지의 textFrame이 `stories[].textFrameIds`에 잔류하면 `logger.warn`만 기록(스토리/프레임 자동 정리 없음 — 정리 정책은 오너 결정 필요).
 - `page.setProps` op의 auto 복원은 DTO가 unset을 표현하지 못해 경고 발화 후 클라이언트 히스토리에 의존한다.
+- `page.add` op에는 대응 `page.remove` op가 없어 inverse를 표현하지 못한다 — 배치 스냅샷(클라이언트 히스토리) 롤백이 권위이며 경고를 발행한다.
 
 ## 검증
 
-`pnpm vitest run` (패키지) — `src/components/page/page-focus.test.ts` · `src/components/page/page-edit-ops.test.ts` · `src/components/pane/page-pane.test.tsx` · `src/hooks/use-page-focus.test.ts`. 엔진 정합성은 `packages/layout-element/scripts/README.md`(parked·가상화·걸침 계열).
+`pnpm vitest run` (패키지) — `src/components/page/page-focus.test.ts` · `src/components/page/page-edit-ops.test.ts` · `src/components/page/page-add-core.test.ts` · `src/components/dialog/page-add-dialog.test.tsx` · `src/components/dialog/page-add-spec.test.ts` · `src/components/pane/page-pane.test.tsx` · `src/hooks/use-editor-keyboard.page-add.test.tsx` · `src/components/page-add.integration.test.tsx` · `src/lib/editor-commands.test.ts`(page.add) · `src/lib/web-mcp-bridge.test.ts` · `src/hooks/use-page-focus.test.ts`. 엔진 정합성은 `packages/layout-element/scripts/README.md`(parked·가상화·걸침 계열).

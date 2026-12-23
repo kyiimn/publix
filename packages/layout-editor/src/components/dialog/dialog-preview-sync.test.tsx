@@ -17,7 +17,8 @@ import { DEFAULT_PARAGRAPH_STYLE_SETTING, DEFAULT_TEXT_STYLE_SETTING } from '../
 import { EditorResourceRegistry } from '../../lib/editor-resources';
 import { DocumentSpecDialog } from './document-spec-dialog';
 import { MasterPageDialog } from './master-page-dialog';
-import { PageAddDialog, type PageAddDefaults } from './page-add-dialog';
+import { PageAddDialog } from './page-add-dialog';
+import type { PageAddDefaults } from './page-add-spec';
 import { PageSettingDialog } from './page-setting-dialog';
 
 vi.mock('layout-element/react', async (importOriginal) => {

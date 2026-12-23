@@ -11,6 +11,15 @@
  */
 import { resolvePageEffectiveNumbers } from 'layout-element/react';
 import type { DocumentData } from 'layout-element/react';
+import type { PageAddPosition } from '@publix/dto';
+
+/**
+ * 페이지 삽입 위치(D-05).
+ *
+ * DTO(`@publix/dto` `PAGE_ADD_POSITIONS`)가 단일 소스이며, 앵커 해석은
+ * {@link insertPages} JSDoc 참조.
+ */
+export type PageInsertPosition = PageAddPosition;
 
 /**
  * 문서 한 페이지의 데이터. `DocumentData.pages` 원소 타입을 그대로 따른다.
@@ -143,15 +152,82 @@ const buildById = (pages: ReadonlyArray<PageData>): Map<string, PageData> => {
 };
 
 /**
- * 새 페이지를 문서 순서에 삽입하고 무효 번호를 null 처리해 반환한다.
+ * 새 페이지 블록(1..N)을 문서 순서에 삽입하고 무효 번호를 null 처리한다.
  *
- * 삽입 위치 규칙:
- * - `page.pageNumber === undefined`(auto): `activePageId` 페이지의 **배열 바로
- *   뒤 인덱스**에 삽입한다(활성 면이 없거나 무효하면 끝에 append).
- * - 그 외(explicit): 앞 유효 번호가 `pageNumber`보다 작은 마지막 위치(번호가
- *   비감소를 유지하는 위치)에 삽입한다 — 번호를 지켜서 배치한다(규칙 2·4).
+ * 위치 규칙(D-05/D-06):
+ * - `newPages[0].pageNumber !== undefined`(explicit): 첫 면의 번호가 비감소를 유지하는
+ *   위치에 **블록 전체가 연속**으로 삽입된다(`position` 무시). 나머지 면은 auto(키 생략)여야 한다.
+ * - auto: `position` 기준 — 'after-active'는 `anchorPageId` 인덱스 뒤, 'before-active'는
+ *   인덱스 앞, 'start'는 0, 'end'는 끝. **앵커가 null·무효일 때 폴백: after-active → 끝,
+ *   before-active → 처음**(현행 `insertPage` auto 폴백과 정합).
+ *
+ * 이 위치 규칙은 엔진 `resolveInsertedPageSlotPos`의 착지 예측(§3.2 짝 관계)과
+ * 논리적으로 짝을 이룬다. 후자는 `insertAt`을 반환하지 않으므로 위임할 수 없고,
+ * 이 함수가 배열 삽입 위치의 유일한 구현(단일 소스)이다 — 재구현 금지.
  *
  * 마지막에 {@link nullInvalidPageNumbers}로 역행·중복 번호를 auto로 되돌린다.
+ * 유효 번호 해석 단일 소스는 `resolvePageEffectiveNumbers`이며 여기서 재구현하지 않는다.
+ *
+ * @param pages - 현재 페이지 배열
+ * @param newPages - 삽입할 새 페이지들(id는 호출자가 genUUID로 발급 완료)
+ * @param position - 삽입 위치
+ * @param anchorPageId - 'after-active'/'before-active'의 기준 면 id(null 허용)
+ * @returns 블록이 삽입·정규화된 새 배열 (입력은 mutate하지 않음)
+ * @throws 없음
+ *
+ * @example
+ * // 3면을 문서 끝에 연속 삽입
+ * insertPages(pages, [p4, p5, p6], 'end', null);
+ * // 명시적 5면 앞에 2면 블록 삽입(블록 전체가 4와 5 사이)
+ * insertPages(pages, [auto1, auto2], 'before-active', 'p5');
+ */
+export const insertPages = (
+  pages: ReadonlyArray<PageData>,
+  newPages: ReadonlyArray<PageData>,
+  position: PageInsertPosition,
+  anchorPageId: string | null,
+): PageData[] => {
+  const first = newPages[0];
+  if (first === undefined) return [...pages];
+  const result = [...pages];
+  if (first.pageNumber !== undefined) {
+    // explicit: 첫 면 번호 기준 정렬 위치에 블록 전체를 연속 삽입 (position 무시).
+    const requested = Math.max(1, Math.floor(first.pageNumber));
+    const effective = resolvePageEffectiveNumbers(result.map(toIdNumber));
+    let insertAt = result.length;
+    for (let i = 0; i < result.length; i++) {
+      if ((effective[i] ?? 0) < requested) insertAt = i + 1;
+      else break;
+    }
+    result.splice(insertAt, 0, ...newPages);
+  } else {
+    const anchorIndex =
+      anchorPageId !== null
+        ? result.findIndex((candidate) => candidate.id === anchorPageId)
+        : -1;
+    if (position === 'start') {
+      result.splice(0, 0, ...newPages);
+    } else if (position === 'end') {
+      result.push(...newPages);
+    } else if (position === 'before-active') {
+      // 앵커가 없으면 처음에 삽입(D-05 폴백).
+      result.splice(anchorIndex === -1 ? 0 : anchorIndex, 0, ...newPages);
+    } else {
+      // after-active: 앵커 뒤, 앵커가 없으면 끝(현행 insertPage 폴백과 동일).
+      if (anchorIndex === -1) result.push(...newPages);
+      else result.splice(anchorIndex + 1, 0, ...newPages);
+    }
+  }
+  return nullInvalidPageNumbers(result);
+};
+
+/**
+ * 새 페이지를 문서 순서에 삽입하고 무효 번호를 null 처리해 반환한다.
+ *
+ * 단일 면 추가의 기존 계약(자동은 `activePageId` 바로 뒤, explicit은 번호 정렬)
+ * 그대로 {@link insertPages}에 위임하는 얇은 래퍼다 — 삽입 규칙의 단일 소스는
+ * {@link insertPages}다. 착지 예측은 엔진 `resolveInsertedPageSlotPos`가
+ * {@link insertPages}의 위치 규칙과 짝을 이룬다(§3.2).
  *
  * @param pages - 현재 페이지 배열
  * @param page - 삽입할 새 페이지 (호스트가 `id` 발급 완료)
@@ -170,29 +246,7 @@ export const insertPage = (
   pages: ReadonlyArray<PageData>,
   page: PageData,
   activePageId: string | null,
-): PageData[] => {
-  const result = [...pages];
-  if (page.pageNumber === undefined) {
-    if (activePageId !== null) {
-      const index = result.findIndex((candidate) => candidate.id === activePageId);
-      if (index !== -1) result.splice(index + 1, 0, page);
-      else result.push(page);
-    } else {
-      result.push(page);
-    }
-  } else {
-    // explicit: 번호가 비감소를 유지하는 위치(앞 유효 번호 < 번호)에 삽입 (규칙 2·4).
-    const requested = Math.max(1, Math.floor(page.pageNumber));
-    const effective = resolvePageEffectiveNumbers(result.map(toIdNumber));
-    let insertAt = result.length;
-    for (let i = 0; i < result.length; i++) {
-      if ((effective[i] ?? 0) < requested) insertAt = i + 1;
-      else break;
-    }
-    result.splice(insertAt, 0, page);
-  }
-  return nullInvalidPageNumbers(result);
-};
+): PageData[] => insertPages(pages, [page], 'after-active', activePageId);
 
 /**
  * 드래그한 페이지를 auto로 전환해 목표 순서로 재배치한다.

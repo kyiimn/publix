@@ -27,6 +27,7 @@ import {
   connectPrimaryTextFlow,
   detachMasterFrameOnPage,
   endpointsToLineFrameRect,
+  genUUID,
   overrideAllMasterFramesOnPage,
   overrideMasterFrameOnPage,
   reapplyMasterPreservingContent,
@@ -63,6 +64,7 @@ import {
   type MasterOverrideAllOp,
   type MasterOverrideOp,
   type MasterReapplyLayoutOp,
+  type PageAddOp,
   type PageSetPropsOp,
   type PageSetSectionOp,
   type AnchorInsertOp,
@@ -102,6 +104,11 @@ import { readPageDataFlushed } from "./read-page-data";
 import { beginMutationBatch, endMutationBatch } from "../components/util/mutation-batch";
 import { applyProgressiveRendering } from "../components/util/layout-editor-utils";
 import { PROTECTED_ROLES } from "../components/frame/frame-role";
+import { insertPages } from "../components/page/page-edit-ops";
+import {
+  buildNewPage,
+  resolveNewPageContext,
+} from "../components/page/page-add-core";
 import type { SnapshotActor } from "../hooks/use-editor-history";
 
 /**
@@ -146,6 +153,8 @@ export type ApplyOpsDeps = {
   getRevision: () => number;
   /** Ensures the page containing `id` is mounted (parked-page editing). */
   ensureMounted: (id: string) => void;
+  /** 활성 면 id — `page.add`의 after-active/before-active 앵커(미지정 시 앵커 없음 폴백). */
+  getActivePageId?: () => string | null;
 };
 
 /** Successful batch application. */
@@ -1060,6 +1069,7 @@ type PlannedOp =
   | { kind: "masterReapplyLayout"; op: MasterReapplyLayoutOp }
   | { kind: "masterConnectPrimaryTextFlow"; op: MasterConnectPrimaryTextFlowOp }
   | { kind: "pageSetSection"; op: PageSetSectionOp }
+  | { kind: "pageAdd"; op: PageAddOp }
   | { kind: "anchorInsert"; op: AnchorInsertOp }
   | { kind: "xrefInsert"; op: XrefInsertOp }
   | { kind: "xrefUpdateAll"; op: XrefUpdateAllOp }
@@ -1988,6 +1998,28 @@ export const applyLayoutOps = (
           pages: setPageSectionName(docSnap.pages ?? [], op.pageId, op.sectionName),
         };
         planned.push({ kind: "pageSetSection", op });
+        break;
+      }
+      case "page.add": {
+        const docSnap = getSimulatedMasterDoc();
+        if (
+          op.anchorPageId !== undefined &&
+          !(docSnap.pages ?? []).some((p) => p.id === op.anchorPageId)
+        ) {
+          return fail(ErrorCode.OP_INVALID, `Unknown page target: ${op.anchorPageId}`, deps.revision);
+        }
+        // op.masterId는 UI featureGate와 무관하게 문서 마스터 목록 기준으로 실재를 검증한다.
+        // 신규 페이지 UUID는 mutation 시점(genUUID)에 발급되므로 동일 배치의 후속 op가 id로 참조할 수 없다.
+        if (op.masterId !== undefined && !(docSnap.masters ?? []).some((m) => m.id === op.masterId)) {
+          return fail(ErrorCode.OP_INVALID, `Unknown master target: ${op.masterId}`, deps.revision);
+        }
+        if (
+          op.styleName !== undefined &&
+          !(docSnap.styles ?? []).some((s) => s.type !== "character" && s.name === op.styleName)
+        ) {
+          return fail(ErrorCode.OP_INVALID, `Unknown style name: ${op.styleName}`, deps.revision);
+        }
+        planned.push({ kind: "pageAdd", op });
         break;
       }
       case "anchor.insert": {
@@ -3081,6 +3113,47 @@ export const applyLayoutOps = (
             pageId: item.op.pageId,
             ...(prevSection !== undefined && { sectionName: prevSection }),
           });
+          break;
+        }
+        case "pageAdd": {
+          const cur = readDocSnapshotForMaster(deps.element);
+          const anchorId = item.op.anchorPageId ?? deps.getActivePageId?.() ?? null;
+          // 우선순위: op.masterId(명시) → 활성 면 마스터 → defaultMasterId → masters[0] (D-07).
+          const { masterId: inheritedMasterId, spec } = resolveNewPageContext(cur, {
+            anchorPageId: anchorId,
+            ...(item.op.masterId !== undefined && { requestedMasterId: item.op.masterId }),
+            ...(item.op.pageNumber !== undefined && { requestedPageNumber: item.op.pageNumber }),
+            ...(item.op.position !== undefined && { position: item.op.position }),
+          });
+          const count = item.op.count ?? 1;
+          const newIds = Array.from({ length: count }, () => genUUID());
+          // 세미안틱스(D-05/D-06): explicit pageNumber·sectionName은 첫 면에만 기록하고,
+          // 나머지 N-1면은 auto(sectionName은 엔진 전방 상속). explicit pageNumber 지정 시
+          // `insertPages`가 번호 정렬 위치를 결정하므로 `position` 옵션은 무시된다.
+          // styleName은 전방 상속이 없으므로 추가 면 전체에 기록한다.
+          const newPages = newIds.map((id, index) =>
+            buildNewPage(spec, {
+              id,
+              ...(index === 0 && item.op.pageNumber !== undefined && { pageNumber: item.op.pageNumber }),
+              ...(index === 0 && item.op.sectionName !== undefined && { sectionName: item.op.sectionName }),
+              ...(item.op.styleName !== undefined && { styleName: item.op.styleName }),
+              ...(inheritedMasterId !== null && { masterId: inheritedMasterId }),
+            }),
+          );
+          const nextDoc: DocumentData = {
+            ...cur,
+            pages: insertPages(
+              cur.pages ?? [],
+              newPages,
+              item.op.position ?? "after-active",
+              anchorId,
+            ),
+          };
+          const synced = syncDocumentSpreadMargins(cur, nextDoc);
+          applyProgressiveRendering(deps.element, synced);
+          deps.element.data = synced;
+          createdIds.push(...newIds);
+          warnings.push("page.add has no inverse op; client history rollback is authoritative");
           break;
         }
         case "anchorInsert": {

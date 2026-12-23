@@ -50,6 +50,8 @@ type UseEditorKeyboardOptions = {
   onTogglePreviewMode?: () => void;
   /** 찾기/바꾸기 다이얼로그 열기 (Ctrl/Cmd+F). 미지정 시 단축키 비활성. */
   onOpenFindReplace?: () => void;
+  /** 퀵 페이지 추가 핸들러 (Shift+Ctrl/Cmd+P). 미지정 시 단축키 비활성. */
+  onQuickAddPage?: () => void;
 };
 
 /**
@@ -111,6 +113,7 @@ export const useEditorKeyboard = ({
   isViewer = false,
   onTogglePreviewMode,
   onOpenFindReplace,
+  onQuickAddPage,
 }: UseEditorKeyboardOptions): void => {
   const features = useEditorFeatures();
   React.useEffect(() => {
@@ -124,6 +127,28 @@ export const useEditorKeyboard = ({
         if (onOpenFindReplace) {
           e.preventDefault();
           onOpenFindReplace();
+          return;
+        }
+      }
+      // 퀵 페이지 추가(Shift+Ctrl/Cmd+P) — 뷰어·입력 포커스·본문/각주 편집·pages 게이트 OFF에서 무시한다.
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'p') {
+        const manager = editManagerRef.current;
+        const active = document.activeElement;
+        const inInput =
+          active instanceof HTMLInputElement ||
+          active instanceof HTMLTextAreaElement ||
+          active instanceof HTMLSelectElement ||
+          (active instanceof HTMLElement && active.isContentEditable);
+        if (
+          !isViewer &&
+          features.pages &&
+          !inInput &&
+          !manager?.focusedTextFrame &&
+          !manager?.focusedNote &&
+          onQuickAddPage
+        ) {
+          e.preventDefault();
+          onQuickAddPage();
           return;
         }
       }
@@ -397,5 +422,7 @@ export const useEditorKeyboard = ({
     isViewer,
     onTogglePreviewMode,
     onOpenFindReplace,
+    onQuickAddPage,
+    features.pages,
   ]);
 };

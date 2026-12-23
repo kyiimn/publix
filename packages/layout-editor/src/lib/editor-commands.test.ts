@@ -11,6 +11,8 @@ import {
   type DocumentData,
   type FrameData,
   type LockupData,
+  type MasterPageData,
+  type PageData,
   type PlaceGunItem,
   type TableData,
   type TextInlineData,
@@ -3719,5 +3721,365 @@ describe("long-document compensation inverse ops (re-submittable via ApplyResult
       root.remove();
       rectSpy.mockRestore();
     }
+  });
+});
+
+describe("applyLayoutOps — page.add", () => {
+  const makeAddPage = (id: string, pageNumber?: number, overrides: Partial<PageData> = {}): PageData => ({
+    id,
+    ...(pageNumber !== undefined && { pageNumber }),
+    width: 210,
+    height: 297,
+    paddingTop: 10,
+    paddingRight: 10,
+    paddingBottom: 10,
+    paddingLeft: 10,
+    columns: 2,
+    gap: 5,
+    paragraphStyle: {},
+    textStyle: {},
+    children: [],
+    ...overrides,
+  });
+
+  const makeAddMaster = (
+    id: string,
+    prefix: string,
+    slot: Partial<PageData>,
+  ): MasterPageData => ({
+    id,
+    prefix,
+    name: `마스터 ${prefix}`,
+    pages: [{ ...makeAddPage(`${id}-slot`), ...slot }],
+  });
+
+  const buildPageAddDeps = (options: {
+    pages?: PageData[];
+    masters?: MasterPageData[];
+    defaultMasterId?: string;
+    spreadPages?: number;
+    activePageId?: string | null;
+  } = {}): ApplyOpsDeps => {
+    const root = new LayoutDocumentElement();
+    const data: DocumentData = {
+      width: 210,
+      height: 297,
+      columns: 2,
+      gap: 5,
+      paddingTop: 10,
+      paddingRight: 10,
+      paddingBottom: 10,
+      paddingLeft: 10,
+      bleedTop: 3,
+      bleedRight: 3,
+      bleedBottom: 3,
+      bleedLeft: 3,
+      paragraphStyle: { textAlign: "justify" },
+      textStyle: { fontSize: 10 },
+      ...(options.spreadPages !== undefined && { spreadPages: options.spreadPages }),
+      ...(options.masters !== undefined && { masters: options.masters }),
+      ...(options.defaultMasterId !== undefined && { defaultMasterId: options.defaultMasterId }),
+      styles: [{ name: "body", textStyle: { fontSize: 12 } }],
+      pages: options.pages ?? [makeAddPage("page-1", 1)],
+    };
+    root.data = data;
+    const page = root.querySelector("x-layout-page") as LayoutPageElement;
+    return {
+      element: root,
+      manager: new EditManager(page),
+      pushSnapshot: vi.fn((): string | null => "h-add"),
+      isRestoring: (): boolean => false,
+      focusedTextFrameId: null,
+      revision: 5,
+      getRevision: (): number => 6,
+      ensureMounted: vi.fn(),
+      getActivePageId: () => (options.activePageId === undefined ? "page-1" : options.activePageId),
+    };
+  };
+
+  const pagesOf = (deps: ApplyOpsDeps): PageData[] => deps.element.items.map((page) => page.data);
+
+  const createdOf = (deps: ApplyOpsDeps, createdIds: string[]): PageData | undefined =>
+    pagesOf(deps).find((p) => p.id === createdIds[0]);
+
+  it("adds 1 auto page after the active page and reports the created id", () => {
+    const deps = buildPageAddDeps();
+    const outcome = applyLayoutOps(deps, [{ op: "page.add" }], "면 추가", "ag_test");
+    expect(outcome).toMatchObject({ ok: true });
+    if (!outcome.ok) return;
+    expect(outcome.result.createdIds).toHaveLength(1);
+    expect(outcome.result.appliedOps).toBe(1);
+    expect(outcome.result.warnings.join(" ")).toContain("page.add has no inverse op");
+    expect(deps.pushSnapshot).toHaveBeenCalledTimes(1);
+    expect(deps.pushSnapshot).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ actor: "agent:ag_test", label: "AI: 면 추가" }),
+    );
+    const pages = pagesOf(deps);
+    expect(pages).toHaveLength(2);
+    expect(pages[0]?.id).toBe("page-1");
+    const created = createdOf(deps, outcome.result.createdIds);
+    expect(created).toBeDefined();
+    expect("pageNumber" in (created ?? {})).toBe(false);
+    expect(created?.width).toBe(210);
+    expect(created?.paddingLeft).toBe(10);
+    expect(created?.bleedTop).toBe(3);
+  });
+
+  it("adds 3 pages in one batch with a single snapshot", () => {
+    const deps = buildPageAddDeps();
+    const outcome = applyLayoutOps(deps, [{ op: "page.add", count: 3 }], "3면 추가", "ag_test");
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.result.createdIds).toHaveLength(3);
+    expect(outcome.result.appliedOps).toBe(1);
+    expect(deps.pushSnapshot).toHaveBeenCalledTimes(1);
+    const pages = pagesOf(deps);
+    expect(pages).toHaveLength(4);
+    expect(pages.slice(1).every((p) => !("pageNumber" in p))).toBe(true);
+  });
+
+  it("inserts an explicit pageNumber at its number-sorted position and ignores position", () => {
+    const deps = buildPageAddDeps({
+      pages: [
+        makeAddPage("page-1", 1),
+        makeAddPage("page-2", 2),
+        makeAddPage("page-3", 3),
+        makeAddPage("page-5", 5),
+      ],
+    });
+    const outcome = applyLayoutOps(
+      deps,
+      [{ op: "page.add", pageNumber: 4, position: "end" }],
+      "4면 삽입",
+      "ag_test",
+    );
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    const pages = pagesOf(deps);
+    expect(pages).toHaveLength(5);
+    expect(pages[3]?.id).toBe(outcome.result.createdIds[0]);
+    expect(pages[3]?.pageNumber).toBe(4);
+  });
+
+  it("rejects an unknown anchorPageId in preflight without mutating the document", () => {
+    const deps = buildPageAddDeps();
+    const before = pagesOf(deps).length;
+    const outcome = applyLayoutOps(
+      deps,
+      [{ op: "page.add", anchorPageId: "missing" }],
+      "잘못된 앵커",
+      "ag_test",
+    );
+    expect(outcome).toMatchObject({ ok: false, code: ErrorCode.OP_INVALID });
+    expect(pagesOf(deps).length).toBe(before);
+    expect(deps.pushSnapshot).not.toHaveBeenCalled();
+  });
+
+  it("applies an explicit masterId overriding the active page's master and mirrors asymmetric spread margins", () => {
+    const otherMaster = makeAddMaster("m-other", "O", {
+      width: 180,
+      height: 260,
+      paddingLeft: 8,
+      paddingRight: 8,
+      columns: [164],
+      gap: 5,
+    });
+    const master = makeAddMaster("m-1", "A", {
+      width: 210,
+      height: 297,
+      paddingLeft: 24,
+      paddingRight: 12,
+      columns: [174],
+      gap: 5,
+    });
+    const deps = buildPageAddDeps({
+      masters: [otherMaster, master],
+      pages: [makeAddPage("page-1", 1, { masterId: "m-other" })],
+      spreadPages: 2,
+    });
+    const outcome = applyLayoutOps(
+      deps,
+      [{ op: "page.add", masterId: "m-1" }],
+      "마스터 면 추가",
+      "ag_test",
+    );
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    const created = createdOf(deps, outcome.result.createdIds);
+    // 명시 op.masterId가 활성 면의 m-other를 덮어써야 한다.
+    expect(created?.masterId).toBe("m-1");
+    expect(created?.width).toBe(210);
+    // page-1(오른면) 뒤 → 2면(왼면): 단일 슬롯(L=24, R=12)이 좌우 미러링(L=12, R=24)되어야 한다.
+    expect(created?.paddingLeft).toBe(12);
+    expect(created?.paddingRight).toBe(24);
+  });
+
+  it("rejects an unknown masterId in preflight without mutating the document", () => {
+    const deps = buildPageAddDeps();
+    const before = pagesOf(deps).length;
+    const outcome = applyLayoutOps(
+      deps,
+      [{ op: "page.add", masterId: "missing-master" }],
+      "없는 마스터",
+      "ag_test",
+    );
+    expect(outcome).toMatchObject({ ok: false, code: ErrorCode.OP_INVALID });
+    expect(pagesOf(deps).length).toBe(before);
+    expect(deps.pushSnapshot).not.toHaveBeenCalled();
+  });
+
+  it("records explicit pageNumber and sectionName on the first page only, while styleName applies to all added pages", () => {
+    const deps = buildPageAddDeps();
+    const outcome = applyLayoutOps(
+      deps,
+      [{ op: "page.add", count: 3, pageNumber: 5, sectionName: "제3장", styleName: "body" }],
+      "3면 명시 추가",
+      "ag_test",
+    );
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    const pages = pagesOf(deps);
+    expect(pages).toHaveLength(4);
+    expect(pages[1]?.pageNumber).toBe(5);
+    expect(pages[1]?.sectionName).toBe("제3장");
+    expect(pages[1]?.styleName).toBe("body");
+    expect("pageNumber" in (pages[2] ?? {})).toBe(false);
+    expect("sectionName" in (pages[2] ?? {})).toBe(false);
+    expect(pages[2]?.styleName).toBe("body");
+    expect("pageNumber" in (pages[3] ?? {})).toBe(false);
+    expect("sectionName" in (pages[3] ?? {})).toBe(false);
+    expect(pages[3]?.styleName).toBe("body");
+  });
+
+  it("supports before-active, start, and end positions and null activePage fallback", () => {
+    const basePages = [makeAddPage("page-1", 1), makeAddPage("page-2", 2)];
+
+    const beforeDeps = buildPageAddDeps({ pages: basePages, activePageId: "page-2" });
+    const beforeRes = applyLayoutOps(beforeDeps, [{ op: "page.add", position: "before-active" }], "앞 추가", "ag_test");
+    expect(beforeRes.ok).toBe(true);
+    if (!beforeRes.ok) return;
+    expect(pagesOf(beforeDeps).map((p) => p.id)).toEqual(["page-1", beforeRes.result.createdIds[0], "page-2"]);
+
+    const startDeps = buildPageAddDeps({ pages: basePages, activePageId: "page-2" });
+    const startRes = applyLayoutOps(startDeps, [{ op: "page.add", position: "start" }], "처음 추가", "ag_test");
+    expect(startRes.ok).toBe(true);
+    if (!startRes.ok) return;
+    expect(pagesOf(startDeps).map((p) => p.id)).toEqual([startRes.result.createdIds[0], "page-1", "page-2"]);
+
+    const nullAnchorDeps = buildPageAddDeps({ pages: basePages, activePageId: null });
+    const nullRes = applyLayoutOps(nullAnchorDeps, [{ op: "page.add", position: "after-active" }], "끝 폴백", "ag_test");
+    expect(nullRes.ok).toBe(true);
+    if (!nullRes.ok) return;
+    expect(pagesOf(nullAnchorDeps).map((p) => p.id)).toEqual(["page-1", "page-2", nullRes.result.createdIds[0]]);
+  });
+
+  it("derives geometry from the exact landing slot for non-after-active positions (multi-slot master)", () => {
+    // 2슬롯 마스터: 슬롯 0(왼면, width 180) / 슬롯 1(오른면, width 210).
+    // spread=2 유효 번호: 1·3·… → 슬롯 1, 2·4·… → 슬롯 0.
+    const multi = makeAddMaster("m-multi", "M", { width: 180, height: 260, paddingLeft: 24, paddingRight: 12, columns: [144], gap: 5 });
+    multi.pages = [
+      multi.pages[0]!,
+      makeAddPage("m-multi-slot1", undefined, { width: 210, height: 297, paddingLeft: 12, paddingRight: 24, columns: [174], gap: 5 }),
+    ];
+
+    // start: 착지 유효 번호 1 → 오른면 슬롯(1) → width 210
+    const startDeps = buildPageAddDeps({
+      masters: [multi],
+      defaultMasterId: "m-multi",
+      spreadPages: 2,
+      pages: [makeAddPage("page-1", 1, { masterId: "m-multi" })],
+      activePageId: "page-1",
+    });
+    const startRes = applyLayoutOps(startDeps, [{ op: "page.add", position: "start" }], "처음 추가", "ag_test");
+    expect(startRes.ok).toBe(true);
+    if (!startRes.ok) return;
+    const startCreated = createdOf(startDeps, startRes.result.createdIds);
+    expect(startCreated?.width).toBe(210);
+    expect(startCreated?.paddingLeft).toBe(12);
+    expect(startCreated?.paddingRight).toBe(24);
+
+    // end: 착지 유효 번호 2 → 왼면 슬롯(0) → width 180
+    const endDeps = buildPageAddDeps({
+      masters: [multi],
+      defaultMasterId: "m-multi",
+      spreadPages: 2,
+      pages: [makeAddPage("page-1", 1, { masterId: "m-multi" })],
+      activePageId: "page-1",
+    });
+    const endRes = applyLayoutOps(endDeps, [{ op: "page.add", position: "end" }], "끝 추가", "ag_test");
+    expect(endRes.ok).toBe(true);
+    if (!endRes.ok) return;
+    const endCreated = createdOf(endDeps, endRes.result.createdIds);
+    expect(endCreated?.width).toBe(180);
+    expect(endCreated?.paddingLeft).toBe(24);
+    expect(endCreated?.paddingRight).toBe(12);
+  });
+
+  it("rolls back the entire batch if a later op fails after page.add", () => {
+    const deps = buildPageAddDeps();
+    const outcome = applyLayoutOps(
+      deps,
+      [
+        { op: "page.add", count: 2 },
+        { op: "page.setSection", pageId: "non-existent", sectionName: "실패" },
+      ],
+      "실패 배치",
+      "ag_test",
+    );
+    expect(outcome.ok).toBe(false);
+    expect(pagesOf(deps).map((p) => p.id)).toEqual(["page-1"]);
+    expect(deps.pushSnapshot).not.toHaveBeenCalled();
+  });
+
+  it("inherits the active page's master when masterId is omitted", () => {
+    const masterA = makeAddMaster("m-a", "A", {
+      width: 180,
+      height: 260,
+      columns: [170],
+      gap: 5,
+    });
+    const masterB = makeAddMaster("m-b", "B", {
+      width: 210,
+      height: 297,
+      paddingLeft: 12,
+      paddingRight: 12,
+      columns: [186],
+      gap: 5,
+    });
+    const deps = buildPageAddDeps({
+      masters: [masterA, masterB],
+      defaultMasterId: "m-a",
+      pages: [makeAddPage("page-1", 1, { masterId: "m-b" })],
+      activePageId: "page-1",
+    });
+    const outcome = applyLayoutOps(deps, [{ op: "page.add" }], "면 추가", "ag_test");
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    const created = createdOf(deps, outcome.result.createdIds);
+    expect(created?.masterId).toBe("m-b");
+    expect(created?.width).toBe(210);
+  });
+
+  it("rejects an unknown styleName and accepts an existing one", () => {
+    const deps = buildPageAddDeps();
+    const bad = applyLayoutOps(
+      deps,
+      [{ op: "page.add", styleName: "missing-style" }],
+      "스타일 추가",
+      "ag_test",
+    );
+    expect(bad).toMatchObject({ ok: false, code: ErrorCode.OP_INVALID });
+    const ok = applyLayoutOps(
+      deps,
+      [{ op: "page.add", styleName: "body", sectionName: "제2장" }],
+      "스타일 추가",
+      "ag_test",
+    );
+    expect(ok.ok).toBe(true);
+    if (!ok.ok) return;
+    const created = createdOf(deps, ok.result.createdIds);
+    expect(created?.styleName).toBe("body");
+    expect(created?.sectionName).toBe("제2장");
   });
 });

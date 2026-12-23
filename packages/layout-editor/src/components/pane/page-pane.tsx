@@ -42,8 +42,10 @@ export type PagePaneProps = {
   onPageClick: (pageId: string, modifiers: { ctrl: boolean; shift: boolean }) => void;
   /** 셀 더블클릭(화면 이동) 핸들러. */
   onPageDoubleClick: (pageId: string) => void;
-  /** 페이지 추가 사양 다이얼로그 열기 핸들러. */
+  /** 페이지 추가 사양 다이얼로그(고급 경로) 열기 핸들러. */
   onAddPage?: () => void;
+  /** 퀵 추가 핸들러(다이얼로그 없이 즉시 추가) — null이면 활성 면 뒤, 지정 id면 그 면 뒤(D-02). */
+  onQuickAddPage?: (afterPageId: string | null) => void;
   /** 선택된 페이지 제거 요청 핸들러 — 실제 제거·확인 다이얼로그는 호스트가 담당한다. */
   onRemovePages?: (pageIds: string[]) => void;
   /** 단일 페이지 드래그 드롭 확정 핸들러 — 전체 id 순서와 드래그된 페이지 id를 전달한다. */
@@ -297,6 +299,7 @@ export const PagePane = ({
   onPageClick,
   onPageDoubleClick,
   onAddPage,
+  onQuickAddPage,
   onRemovePages,
   onReorderPages,
   onEditPageNumber,
@@ -566,8 +569,15 @@ export const PagePane = ({
     if (contextMenu === null) return [];
     const pageId = contextMenu.pageId;
     const items: ContextMenuItemDescriptor[] = [];
+    if (typeof onQuickAddPage === 'function') {
+      items.push({ type: 'item', label: '이 면 뒤에 추가', onSelect: (): void => { setContextMenu(null); onQuickAddPage(pageId); } });
+    }
     if (typeof onAddPage === 'function') {
-      items.push({ type: 'item', label: '페이지 추가', onSelect: (): void => { setContextMenu(null); onAddPage(); } });
+      items.push({
+        type: 'item',
+        label: typeof onQuickAddPage === 'function' ? '고급 페이지 추가...' : '페이지 추가',
+        onSelect: (): void => { setContextMenu(null); onAddPage(); },
+      });
     }
     if (typeof onRemovePages === 'function' && pages.length > 1) {
       items.push({ type: 'item', label: '페이지 삭제', destructive: true, onSelect: (): void => { setContextMenu(null); onRemovePages([pageId]); } });
@@ -656,7 +666,7 @@ export const PagePane = ({
       }
     }
     return items;
-  }, [contextMenu, selectedPageIds, onAddPage, onRemovePages, onEditPageNumber, onEditPageSetting, onEditPageSpec, pages, masterPagesEnabled, masters, onApplyMasterToPages, onResetMasterOverrides, onOverrideAllMasterFrames, onReapplyMasterLayout, onDetachAllMasterFrames, onConnectPrimaryTextFlow, pageOverridableMap, pageOverriddenMap]);
+  }, [contextMenu, selectedPageIds, onAddPage, onQuickAddPage, onRemovePages, onEditPageNumber, onEditPageSetting, onEditPageSpec, pages, masterPagesEnabled, masters, onApplyMasterToPages, onResetMasterOverrides, onOverrideAllMasterFrames, onReapplyMasterLayout, onDetachAllMasterFrames, onConnectPrimaryTextFlow, pageOverridableMap, pageOverriddenMap]);
 
   const masterContextMenuItems = React.useMemo<ContextMenuItemDescriptor[]>(() => {
     if (masterContextMenu === null) return [];
@@ -816,10 +826,19 @@ export const PagePane = ({
               variant="ghost"
               size="icon"
               className="size-6"
-              title="페이지 추가"
+              title="페이지 추가 (Alt+클릭: 상세 지정)"
               aria-label="페이지 추가"
-              onClick={onAddPage}
-              disabled={isMasterEditing || typeof onAddPage !== 'function'}
+              onClick={(event) => {
+                if (event.altKey || typeof onQuickAddPage !== 'function') {
+                  onAddPage?.();
+                } else {
+                  onQuickAddPage(null);
+                }
+              }}
+              disabled={
+                isMasterEditing
+                || (typeof onQuickAddPage !== 'function' && typeof onAddPage !== 'function')
+              }
             >
               <Plus className="size-3.5" />
             </Button>

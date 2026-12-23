@@ -3,7 +3,7 @@
  *
  * 면번호·용지 규격·여백·단·글자/문단 스타일을 지정해 새 페이지 사양을
  * 부모에 전달한다. 폼·미리보기·검증 구조는 `PageStructDialog`를 따르되,
- * 입력 필드는 `PageAddForm`으로 분리해 이 파일의 크기를 250 LOC 이하로 유지한다.
+ * 입력 필드는 `PageAddForm`으로 분리해 책임을 나눈다.
  */
 import * as React from 'react';
 import {
@@ -23,10 +23,7 @@ import {
   SelectValue,
 } from '@publix/ui';
 import {
-  pickMasterSlotPage,
-  resolveDefaultSlotMargins,
   resolveInsertedPageSlotPos,
-  resolveMasterSlotMarginsForTarget,
   type FacingSide,
   type MasterPageData,
   type PageData,
@@ -36,6 +33,7 @@ import {
 import { useDocumentResources } from '../../contexts';
 import { useEditorFeatures } from '../features/features-context';
 import { computeEditableWidth, computeEqualColumnWidths, padColumnWidths } from '../frame/column-setting';
+import { resolveFacingDefaultSpec, resolveInheritedMasterId, resolveMasterSlotSpec } from '../page/page-add-core';
 import { DEFAULT_PARAGRAPH_STYLE_SETTING, DEFAULT_TEXT_STYLE_SETTING } from '../text-style/text-style';
 import { useStyleDraftState } from '../text-style/use-style-draft-state';
 import { PageAddForm, type PageAddFormValues } from './page-add-form';
@@ -45,79 +43,14 @@ import {
   buildPageAddSpec,
   computeTotalUsedWidth,
   createInitialValues,
+  getPageAddCountError,
   getPageAddValidationError,
   getPageNumberError,
   resolvePagePreviewTextStyle,
+  type PageAddDefaults,
+  type PageAddRequest,
 } from './page-add-spec';
 import { usePageStyleOptions } from './use-page-style-options';
-
-/**
- * 페이지 추가 사양.
- *
- * `pageNumber`를 생략하면 auto(미지정)이며, 지정하면 양의 정수여야 한다.
- * `width`/`height`/여백/단/스타일은 새 `PageData`에 그대로 반영된다.
- *
- * @example
- * // explicit 3면
- * const explicitSpec: PageAddSpec = {
- *   pageNumber: 3,
- *   width: 210, height: 297,
- *   paddingTop: 10, paddingRight: 10, paddingBottom: 10, paddingLeft: 10,
- *   columns: [185], gap: 5,
- *   paragraphStyle: { textAlign: 'justify' },
- *   textStyle: { fontSize: 4 },
- * };
- * // auto 페이지: pageNumber 키를 만들지 않는다.
- * const autoSpec: PageAddSpec = {
- *   width: 210, height: 297,
- *   paddingTop: 10, paddingRight: 10, paddingBottom: 10, paddingLeft: 10,
- *   columns: [185], gap: 5,
- *   paragraphStyle: { textAlign: 'justify' },
- *   textStyle: { fontSize: 4 },
- * };
- */
-export type PageAddSpec = {
-  /** 면번호. `undefined`(키 생략)이면 auto. */
-  pageNumber?: number;
-  /** 섹션명. `undefined`(키 생략)이면 미지정. */
-  sectionName?: string;
-  width: number;
-  height: number;
-  paddingTop: number;
-  paddingRight: number;
-  paddingBottom: number;
-  paddingLeft: number;
-  bleedTop: number;
-  bleedRight: number;
-  bleedBottom: number;
-  bleedLeft: number;
-  columns: number[];
-  gap: number;
-  paragraphStyle: ParagraphStyle;
-  textStyle: TextStyle;
-  styleName?: string;
-  masterId?: string;
-};
-
-/** 페이지 추가 다이얼로그의 초기값(현재 문서 사양). */
-export type PageAddDefaults = {
-  width: number;
-  height: number;
-  paddingTop: number;
-  paddingRight: number;
-  paddingBottom: number;
-  paddingLeft: number;
-  bleedTop: number;
-  bleedRight: number;
-  bleedBottom: number;
-  bleedLeft: number;
-  columns: number[];
-  gap: number;
-  paragraphStyle: ParagraphStyle;
-  textStyle: TextStyle;
-  styleName?: string;
-  masterId?: string;
-};
 
 type PageAddDialogProps = {
   /** 다이얼로그 열림 상태. */
@@ -136,15 +69,15 @@ type PageAddDialogProps = {
   existingPages?: ReadonlyArray<PageData>;
   /** 현재 활성 페이지 ID (착지 슬롯 계산용) */
   activePageId?: string | null;
-  /** 확인 시 새 페이지 사양을 전달한다. */
-  onSubmit: (spec: PageAddSpec) => void;
+  /** 확인 시 새 페이지 추가 요청을 전달한다. */
+  onSubmit: (request: PageAddRequest) => void;
 };
 
 /**
  * 페이지 추가 사양 다이얼로그.
  *
  * 열릴 때마다 `defaults`로 모든 필드를 초기화한다(배열/객체는 복제).
- * 확인 시 `onSubmit`에 {@link PageAddSpec}을 전달한 뒤 다이얼로그를 닫는다.
+ * 확인 시 `onSubmit`에 {@link PageAddRequest}를 전달한 뒤 다이얼로그를 닫는다.
  *
  * @param props - {@link PageAddDialogProps}
  * @returns Dialog React 요소
@@ -176,6 +109,8 @@ export const PageAddDialog = ({
   const { fontOptions, colorOptions } = usePageStyleOptions(open);
   const defaultsRef = React.useRef(defaults);
   defaultsRef.current = defaults;
+  const formRef = React.useRef(form);
+  formRef.current = form;
   const editableWidth = computeEditableWidth(form.width, form.paddingLeft, form.paddingRight);
 
   const parsedPageNumber = React.useMemo(() => {
@@ -185,6 +120,8 @@ export const PageAddDialog = ({
     return Number.isFinite(n) && n >= 1 ? Math.floor(n) : undefined;
   }, [form.pageNumber]);
 
+  // 엔진 `resolveInsertedPageSlotPos`가 `position`을 받아(D-14 개정 — 2026-12-23)
+  // 삽입 위치별 착지 슬롯을 정확히 예측한다. explicit 면번호 지정 시 엔진이 위치를 무시한다(D-05).
   const insertedSlotInfo = React.useMemo(
     () =>
       resolveInsertedPageSlotPos({
@@ -192,70 +129,69 @@ export const PageAddDialog = ({
         spreadPages,
         activePageId,
         ...(parsedPageNumber !== undefined && { requestedPageNumber: parsedPageNumber }),
+        position: form.insertPosition,
       }),
-    [existingPages, spreadPages, activePageId, parsedPageNumber],
+    [existingPages, spreadPages, activePageId, parsedPageNumber, form.insertPosition],
   );
 
   const applyMasterGeometry = React.useCallback((masterId: string, slotPosOverride?: number) => {
     if (masterId === '__none__' || !masters) return;
     const master = masters.find((m) => m.id === masterId);
     if (!master) return;
+    if (master.pages.length === 0) return;
     const targetPos = slotPosOverride ?? insertedSlotInfo.slotPos;
-    const slot = pickMasterSlotPage(master, targetPos);
-    const marginSlot = resolveMasterSlotMarginsForTarget(master, targetPos, spreadPages) ?? slot;
-    if (!slot || !marginSlot) return;
-    const padLeft = marginSlot.paddingLeft ?? 0;
-    const padRight = marginSlot.paddingRight ?? 0;
-    const colWidths = Array.isArray(slot.columns)
-      ? slot.columns
-      : computeEqualColumnWidths(
-        computeEditableWidth(slot.width, padLeft, padRight),
-        Math.max(1, slot.columns),
-        Array.isArray(slot.gap) ? (slot.gap[0] ?? 0) : slot.gap,
-      );
+    const prevForm = formRef.current;
+    const spec = resolveMasterSlotSpec(master, targetPos, spreadPages, {
+      ...defaultsRef.current,
+      paddingTop: prevForm.paddingTop,
+      paddingRight: prevForm.paddingRight,
+      paddingBottom: prevForm.paddingBottom,
+      paddingLeft: prevForm.paddingLeft,
+      gap: prevForm.gap,
+    });
     setForm((prev) => ({
       ...prev,
-      width: slot.width,
-      height: slot.height,
-      paddingTop: marginSlot.paddingTop ?? prev.paddingTop,
-      paddingRight: marginSlot.paddingRight ?? prev.paddingRight,
-      paddingBottom: marginSlot.paddingBottom ?? prev.paddingBottom,
-      paddingLeft: marginSlot.paddingLeft ?? prev.paddingLeft,
-      bleedTop: marginSlot.bleedTop ?? 0,
-      bleedRight: marginSlot.bleedRight ?? 0,
-      bleedBottom: marginSlot.bleedBottom ?? 0,
-      bleedLeft: marginSlot.bleedLeft ?? 0,
-      gap: Array.isArray(slot.gap) ? (slot.gap[0] ?? prev.gap) : slot.gap,
-      columnCount: colWidths.length,
-      columnWidths: colWidths,
+      width: spec.width,
+      height: spec.height,
+      paddingTop: spec.paddingTop,
+      paddingRight: spec.paddingRight,
+      paddingBottom: spec.paddingBottom,
+      paddingLeft: spec.paddingLeft,
+      bleedTop: spec.bleedTop,
+      bleedRight: spec.bleedRight,
+      bleedBottom: spec.bleedBottom,
+      bleedLeft: spec.bleedLeft,
+      gap: spec.gap,
+      columnCount: spec.columns.length,
+      columnWidths: spec.columns,
     }));
-    if (slot.styleName !== undefined) {
+    if (spec.styleName !== undefined) {
       styleDraft.reset({
-        styleName: slot.styleName,
-        textStyle: slot.textStyle ?? {},
-        paragraphStyle: slot.paragraphStyle ?? {},
+        styleName: spec.styleName,
+        textStyle: spec.textStyle ?? {},
+        paragraphStyle: spec.paragraphStyle ?? {},
       });
     } else {
       styleDraft.reset({
         styleName: undefined,
-        textStyle: { ...DEFAULT_TEXT_STYLE_SETTING, ...slot.textStyle },
-        paragraphStyle: { ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...slot.paragraphStyle },
+        textStyle: { ...DEFAULT_TEXT_STYLE_SETTING, ...spec.textStyle },
+        paragraphStyle: { ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...spec.paragraphStyle },
       });
     }
   }, [masters, insertedSlotInfo.slotPos, spreadPages, styleDraft.reset]);
 
   const applyDefaultFacingMargins = React.useCallback((side: FacingSide) => {
-    const phys = resolveDefaultSlotMargins(defaultsRef.current, side);
+    const spec = resolveFacingDefaultSpec(defaultsRef.current, side);
     setForm((prev) => ({
       ...prev,
-      paddingTop: phys.paddingTop,
-      paddingRight: phys.paddingRight,
-      paddingBottom: phys.paddingBottom,
-      paddingLeft: phys.paddingLeft,
-      bleedTop: phys.bleedTop,
-      bleedRight: phys.bleedRight,
-      bleedBottom: phys.bleedBottom,
-      bleedLeft: phys.bleedLeft,
+      paddingTop: spec.paddingTop,
+      paddingRight: spec.paddingRight,
+      paddingBottom: spec.paddingBottom,
+      paddingLeft: spec.paddingLeft,
+      bleedTop: spec.bleedTop,
+      bleedRight: spec.bleedRight,
+      bleedBottom: spec.bleedBottom,
+      bleedLeft: spec.bleedLeft,
     }));
   }, []);
 
@@ -306,8 +242,15 @@ export const PageAddDialog = ({
       paragraphStyle: next.styleName !== undefined ? (next.paragraphStyle ?? {}) : { ...DEFAULT_PARAGRAPH_STYLE_SETTING, ...next.paragraphStyle },
     });
     setActiveTab('basic');
-    if (masterPagesEnabled && masters && masters.length > 0) {
-      const initialMaster = (defaultMasterId ? masters.find((m) => m.id === defaultMasterId) : undefined) ?? masters[0]!;
+    const initialMaster = (() => {
+      if (!masterPagesEnabled || !masters || masters.length === 0) return undefined;
+      const activePage = initContextRef.current.existingPages.find(
+        (page) => page.id === initContextRef.current.activePageId,
+      );
+      const inheritedId = resolveInheritedMasterId(masters, activePage?.masterId, defaultMasterId);
+      return inheritedId !== null ? masters.find((m) => m.id === inheritedId) : undefined;
+    })();
+    if (initialMaster !== undefined) {
       setSelectedMasterId(initialMaster.id);
       applyMasterGeometryRef.current(initialMaster.id, initSlot.slotPos);
     } else {
@@ -384,6 +327,7 @@ export const PageAddDialog = ({
 
   const docResources = useDocumentResources();
   const totalUsedWidth = computeTotalUsedWidth(form);
+  const countError = getPageAddCountError(form.count);
   const pageNumberError = getPageNumberError(form);
   const validationError = getPageAddValidationError(form, editableWidth, totalUsedWidth);
   const previewTextStyle = React.useMemo(
@@ -406,23 +350,27 @@ export const PageAddDialog = ({
   }, [applyMasterGeometry, applyDefaultFacingMargins, insertedSlotInfo.facingSide]);
 
   const handleConfirm = React.useCallback(() => {
-    if (validationError !== null) return;
+    if (validationError !== null || countError !== null) return;
     const submitted = styleDraft.toSubmittedStyles();
     const spec = buildPageAddSpec(form, submitted.textStyle, submitted.paragraphStyle);
     onSubmit({
-      ...spec,
-      ...(submitted.styleName !== null && { styleName: submitted.styleName }),
-      ...(masterPagesEnabled && selectedMasterId !== '__none__' && { masterId: selectedMasterId }),
+      count: form.count,
+      position: form.insertPosition,
+      page: {
+        ...spec,
+        ...(submitted.styleName !== null && { styleName: submitted.styleName }),
+        ...(masterPagesEnabled && selectedMasterId !== '__none__' && { masterId: selectedMasterId }),
+      },
     });
     onOpenChange(false);
-  }, [validationError, form, styleDraft, masterPagesEnabled, selectedMasterId, onSubmit, onOpenChange]);
+  }, [validationError, countError, form, styleDraft, masterPagesEnabled, selectedMasterId, onSubmit, onOpenChange]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle>페이지 추가</DialogTitle>
-          <DialogDescription>새 페이지의 규격과 스타일을 지정합니다.</DialogDescription>
+          <DialogDescription>새 페이지의 규격과 스타일, 면 수와 삽입 위치를 지정합니다.</DialogDescription>
         </DialogHeader>
 
         <div className={`grid ${activeTab === 'style' ? 'grid-cols-[6fr_3fr]' : 'grid-cols-[2fr_3fr]'} gap-6 py-2`}>
@@ -443,6 +391,7 @@ export const PageAddDialog = ({
             onParagraphStyleChange={styleDraft.patchParagraphStyle}
             fontOptions={fontOptions}
             colorOptions={colorOptions}
+            countError={countError}
             pageNumberError={pageNumberError}
             activeTab={activeTab}
             onActiveTabChange={setActiveTab}
@@ -502,7 +451,7 @@ export const PageAddDialog = ({
 
         <DialogFooter>
           <DialogClose render={<Button variant="outline" />}>취소</DialogClose>
-          <Button type="button" onClick={handleConfirm} disabled={validationError !== null}>
+          <Button type="button" onClick={handleConfirm} disabled={validationError !== null || countError !== null}>
             확인
           </Button>
         </DialogFooter>

@@ -129,10 +129,11 @@ describe("WebMcpBridge", () => {
       features: resolveFeatures(DEFAULT_FEATURES),
       isViewer: false,
     });
-    expect(dtpTools).toHaveLength(67);
+    expect(dtpTools).toHaveLength(68);
     expect(dtpTools.some((t) => t.name === "layout.frame.crossPage")).toBe(true);
     expect(dtpTools.some((t) => t.name === "layout.frame.align")).toBe(true);
     expect(dtpTools.some((t) => t.name === "layout.guide.get")).toBe(true);
+    expect(dtpTools.some((t) => t.name === "layout.page.add")).toBe(true);
 
     const newspaperTools = buildWebMcpTools({
       executor,
@@ -142,6 +143,7 @@ describe("WebMcpBridge", () => {
     expect(newspaperTools).toHaveLength(33);
     expect(newspaperTools.some((t) => t.name === "layout.frame.crossPage")).toBe(false);
     expect(newspaperTools.some((t) => t.name === "layout.frame.align")).toBe(false);
+    expect(newspaperTools.some((t) => t.name === "layout.page.add")).toBe(false);
   });
 
   it("filters out all write tools when isViewer is true", () => {
@@ -344,12 +346,12 @@ describe("WebMcpBridge", () => {
       isViewer: false,
       modelContext: mockContext,
     });
-    expect(registered).toHaveLength(67);
-    expect(signals).toHaveLength(67);
+    expect(registered).toHaveLength(68);
+    expect(signals).toHaveLength(68);
     expect(signals.every((s) => !s.aborted)).toBe(true);
     cleanup();
     expect(signals.every((s) => s.aborted)).toBe(true);
-    expect(unregistered).toHaveLength(67);
+    expect(unregistered).toHaveLength(68);
     expect(unregistered).toEqual(registered.map((t) => t.name));
   });
 

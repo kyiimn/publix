@@ -37,6 +37,7 @@ export const SHORTCUT_CATEGORIES: readonly ShortcutCategory[] = [
     entries: [
       { keys: ['Esc'], action: '현재 동작 취소. 드래그/리사이즈/삽입 중이면 동작만 취소, 그 외는 모드 → 선택' },
       { keys: ['Ctrl', '+', 'F'], action: '찾기/바꾸기' },
+      { keys: ['Ctrl', '+', 'Shift', '+', 'P'], action: '면 빠르게 추가 (활성 면 뒤)' },
       { keys: ['Ctrl', '+', '7'], action: '색인 항목 추가 (색인 패널 활성 시)' },
       { keys: ['Shift', '+', 'Ctrl', '+', 'Alt', '+', '['], action: '대화상자 없이 선택 텍스트 즉시 색인 추가' },
       { keys: ['Shift', '+', 'Ctrl', '+', 'Alt', '+', ']'], action: '선택 고유명사 성 뒤집기 즉시 색인 추가' },

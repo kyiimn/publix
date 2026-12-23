@@ -46,7 +46,7 @@ import { NamedStyleSelector } from '../text-style/named-style-selector';
 import { TextStyleCategoryEditor } from '../text-style/text-style-category-editor';
 import { TextStylePreviewBox } from '../text-style/text-style-preview-box';
 import { useStyleDraftState } from '../text-style/use-style-draft-state';
-import type { PageAddDefaults } from './page-add-dialog';
+import type { PageAddDefaults } from './page-add-spec';
 import type { PageAddFormValues } from './page-add-form';
 import {
   buildPageAddPreviewData,

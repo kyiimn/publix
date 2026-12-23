@@ -2,15 +2,93 @@
  * 페이지 추가 사양 다이얼로그의 순수 로직.
  *
  * 폼 초기값·총 사용 폭·검증·미리보기 문서·제출 사양 조립을 UI와 분리해
- * `page-add-dialog.tsx`의 크기를 250 LOC 이하로 유지한다.
+ * 순수 함수로 관리한다.
  */
 import { normalizeDocumentData } from 'layout-element/react';
 import type { DocumentData, EdgeMode, ParagraphStyle, TextStyle } from 'layout-element/react';
+import { PAGE_ADD_MAX_COUNT, type PageAddPosition } from '@publix/dto';
 import { computeEditableWidth, padColumnWidths } from '../frame/column-setting';
-import type { PageAddSpec, PageAddDefaults } from './page-add-dialog';
 import type { PageAddFormValues } from './page-add-form';
 
 const PREVIEW_TEXT = '과실이 대중을 오직 황금시대다. 뜨고. 굳세게 대한 그들의 불어 그와 오직 봄바람이다. 가치를 그림자는 그들의 이상을 풍부하게 할지라도 바이며, 실현에 황금시대를 할지니. 인생에 노년에게서 구하기 칼이다.';
+
+/**
+ * 페이지 추가 사양.
+ *
+ * `pageNumber`를 생략하면 auto(미지정)이며, 지정하면 양의 정수여야 한다.
+ * `width`/`height`/여백/단/스타일은 새 `PageData`에 그대로 반영된다.
+ *
+ * @example
+ * // explicit 3면
+ * const explicitSpec: PageAddSpec = {
+ *   pageNumber: 3,
+ *   width: 210, height: 297,
+ *   paddingTop: 10, paddingRight: 10, paddingBottom: 10, paddingLeft: 10,
+ *   columns: [185], gap: 5,
+ *   paragraphStyle: { textAlign: 'justify' },
+ *   textStyle: { fontSize: 4 },
+ * };
+ * // auto 페이지: pageNumber 키를 만들지 않는다.
+ * const autoSpec: PageAddSpec = {
+ *   width: 210, height: 297,
+ *   paddingTop: 10, paddingRight: 10, paddingBottom: 10, paddingLeft: 10,
+ *   columns: [185], gap: 5,
+ *   paragraphStyle: { textAlign: 'justify' },
+ *   textStyle: { fontSize: 4 },
+ * };
+ */
+export type PageAddSpec = {
+  /** 면번호. `undefined`(키 생략)이면 auto. */
+  pageNumber?: number;
+  /** 섹션명. `undefined`(키 생략)이면 미지정. */
+  sectionName?: string;
+  width: number;
+  height: number;
+  paddingTop: number;
+  paddingRight: number;
+  paddingBottom: number;
+  paddingLeft: number;
+  bleedTop: number;
+  bleedRight: number;
+  bleedBottom: number;
+  bleedLeft: number;
+  columns: number[];
+  gap: number;
+  paragraphStyle: ParagraphStyle;
+  textStyle: TextStyle;
+  styleName?: string;
+  masterId?: string;
+};
+
+/** 페이지 추가 다이얼로그의 초기값(현재 문서 사양). */
+export type PageAddDefaults = {
+  width: number;
+  height: number;
+  paddingTop: number;
+  paddingRight: number;
+  paddingBottom: number;
+  paddingLeft: number;
+  bleedTop: number;
+  bleedRight: number;
+  bleedBottom: number;
+  bleedLeft: number;
+  columns: number[];
+  gap: number;
+  paragraphStyle: ParagraphStyle;
+  textStyle: TextStyle;
+  styleName?: string;
+  masterId?: string;
+};
+
+/** 고급 페이지 추가 요청 — 면 수·삽입 위치 + 첫 면 사양(D-04/D-05/D-06). */
+export type PageAddRequest = {
+  /** 추가할 면 수(1..PAGE_ADD_MAX_COUNT). */
+  count: number;
+  /** 삽입 위치. `page.pageNumber`가 explicit이면 무시된다(D-05). */
+  position: PageAddPosition;
+  /** 첫 면 사양. count > 1이면 2번째 면부터 auto다(D-06). */
+  page: PageAddSpec;
+};
 
 /**
  * 현재 문서 기본값으로 편집 상태를 초기화한다(배열 복제 포함).
@@ -23,6 +101,8 @@ export const createInitialValues = (defaults: PageAddDefaults): PageAddFormValue
   const editableWidth = computeEditableWidth(defaults.width, defaults.paddingLeft, defaults.paddingRight);
   const columns = defaults.columns.length > 0 ? [...defaults.columns] : [editableWidth];
   return {
+    count: 1,
+    insertPosition: 'after-active',
     pageNumber: '',
     sectionName: '',
     width: defaults.width,
@@ -67,6 +147,27 @@ export const getPageNumberError = (form: PageAddFormValues): string | null => {
   if (raw === '') return null;
   const value = Number(raw);
   return Number.isSafeInteger(value) && value > 0 ? null : '면번호는 양의 정수여야 합니다.';
+};
+
+/**
+ * 면 수 입력을 검증한다.
+ *
+ * @param raw - 면 수 입력값(숫자 또는 문자열)
+ * @returns 오류 메시지 또는 null(정수 1 이상 PAGE_ADD_MAX_COUNT 이하)
+ * @throws 없음
+ *
+ * @example
+ * getPageAddCountError(3);   // null
+ * getPageAddCountError(0);   // '면 수는 1 이상의 정수여야 합니다.'
+ * getPageAddCountError(101); // '면 수는 100 이하여야 합니다.'
+ */
+export const getPageAddCountError = (raw: number | string): string | null => {
+  const text = typeof raw === 'string' ? raw.trim() : String(raw);
+  if (text === '') return '면 수는 1 이상의 정수여야 합니다.';
+  const value = Number(text);
+  if (!Number.isSafeInteger(value) || value < 1) return '면 수는 1 이상의 정수여야 합니다.';
+  if (value > PAGE_ADD_MAX_COUNT) return `면 수는 ${PAGE_ADD_MAX_COUNT} 이하여야 합니다.`;
+  return null;
 };
 
 /**

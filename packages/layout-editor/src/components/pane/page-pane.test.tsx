@@ -302,3 +302,76 @@ describe('PagePane 마스터 페이지 UI', () => {
     expect(slotCells[1]!.getAttribute('data-focused')).toBe('true');
   });
 });
+
+describe('PagePane 페이지 추가 2단 계층 진입점 (D-01/D-02)', () => {
+  const renderAddPane = (
+    onQuickAddPage: ((afterPageId: string | null) => void) | undefined,
+    onAddPage: (() => void) | undefined,
+  ): HTMLElement => {
+    const { container } = render(
+      <PagePane
+        pages={pages}
+        spreadPages={1}
+        ghostAspect={1.41}
+        activePageId="p1"
+        selectedPageIds={['p1']}
+        mode="auto"
+        onModeChange={(): void => undefined}
+        onPageClick={(): void => undefined}
+        onPageDoubleClick={(): void => undefined}
+        {...(onQuickAddPage !== undefined && { onQuickAddPage })}
+        {...(onAddPage !== undefined && { onAddPage })}
+      />,
+    );
+    return container;
+  };
+
+  it('헤더 + 클릭은 퀵 추가(활성 면 뒤, null)를 호출한다', () => {
+    const onQuickAddPage = vi.fn();
+    const onAddPage = vi.fn();
+    renderAddPane(onQuickAddPage, onAddPage);
+    fireEvent.click(screen.getByRole('button', { name: '페이지 추가' }));
+    expect(onQuickAddPage).toHaveBeenCalledWith(null);
+    expect(onAddPage).not.toHaveBeenCalled();
+  });
+
+  it('헤더 + Alt 클릭은 고급 다이얼로그 열기를 호출한다', () => {
+    const onQuickAddPage = vi.fn();
+    const onAddPage = vi.fn();
+    renderAddPane(onQuickAddPage, onAddPage);
+    fireEvent.click(screen.getByRole('button', { name: '페이지 추가' }), { altKey: true });
+    expect(onAddPage).toHaveBeenCalledTimes(1);
+    expect(onQuickAddPage).not.toHaveBeenCalled();
+  });
+
+  it('컨텍스트 메뉴 "이 면 뒤에 추가"는 클릭한 면 id로 퀵 추가를 호출한다', () => {
+    const onQuickAddPage = vi.fn();
+    const onAddPage = vi.fn();
+    const container = renderAddPane(onQuickAddPage, onAddPage);
+    fireEvent.contextMenu(getCell(container, 'p2'), { clientX: 20, clientY: 20 });
+    fireEvent.click(screen.getByText('이 면 뒤에 추가'));
+    expect(onQuickAddPage).toHaveBeenCalledWith('p2');
+    expect(onAddPage).not.toHaveBeenCalled();
+  });
+
+  it('컨텍스트 메뉴 "고급 페이지 추가..."는 고급 다이얼로그 열기를 호출한다', () => {
+    const onQuickAddPage = vi.fn();
+    const onAddPage = vi.fn();
+    const container = renderAddPane(onQuickAddPage, onAddPage);
+    fireEvent.contextMenu(getCell(container, 'p2'), { clientX: 20, clientY: 20 });
+    fireEvent.click(screen.getByText('고급 페이지 추가...'));
+    expect(onAddPage).toHaveBeenCalledTimes(1);
+    expect(onQuickAddPage).not.toHaveBeenCalled();
+  });
+
+  it('onQuickAddPage 미지정 호스트는 기존 라벨·동작을 유지한다', () => {
+    const onAddPage = vi.fn();
+    const container = renderAddPane(undefined, onAddPage);
+    fireEvent.click(screen.getByRole('button', { name: '페이지 추가' }));
+    expect(onAddPage).toHaveBeenCalledTimes(1);
+
+    fireEvent.contextMenu(getCell(container, 'p2'), { clientX: 20, clientY: 20 });
+    fireEvent.click(screen.getByText('페이지 추가'));
+    expect(onAddPage).toHaveBeenCalledTimes(2);
+  });
+});

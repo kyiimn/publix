@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import type { MasterPageData } from 'layout-element/react';
+import type { MasterPageData, PageData } from 'layout-element/react';
 import { LayoutPageElement } from 'layout-element/react';
 import { UnitProvider } from '../../contexts/unit-context';
 import { FeaturesProvider } from '../features/features-context';
@@ -45,7 +45,8 @@ vi.mock('layout-element/react', async (importOriginal) => {
   };
 });
 
-import { PageAddDialog, type PageAddDefaults } from './page-add-dialog';
+import { PageAddDialog } from './page-add-dialog';
+import type { PageAddDefaults } from './page-add-spec';
 import { DocumentSpecDialog } from './document-spec-dialog';
 import { PageSpecDialog } from './page-spec-dialog';
 
@@ -94,7 +95,7 @@ const sampleMaster: MasterPageData = {
 };
 
 describe('PageAddDialog', () => {
-  it('기본 설정에 면번호·섹션명만 노출하고 용지 규격 입력은 제외한다', () => {
+  it('기본 설정에 면 수·삽입 위치·면번호·섹션명을 노출하고 용지 규격 입력은 제외한다', () => {
     const onSubmit = vi.fn();
     render(
       <FeaturesProvider features={resolveFeatures()}>
@@ -110,6 +111,8 @@ describe('PageAddDialog', () => {
     );
 
     expect(screen.getByText('적용할 마스터')).toBeTruthy();
+    expect(screen.getByLabelText('면 수')).toBeTruthy();
+    expect(screen.getByText('삽입 위치')).toBeTruthy();
     expect(screen.getByLabelText('면번호')).toBeTruthy();
     expect(screen.getByLabelText('섹션명')).toBeTruthy();
     expect(screen.getByText('단 설정')).toBeTruthy();
@@ -122,11 +125,15 @@ describe('PageAddDialog', () => {
 
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({
-      pageNumber: 5,
-      sectionName: '제2장',
-      width: 210,
-      height: 297,
-      bleedTop: 3,
+      count: 1,
+      position: 'after-active',
+      page: {
+        pageNumber: 5,
+        sectionName: '제2장',
+        width: 210,
+        height: 297,
+        bleedTop: 3,
+      },
     });
   });
 
@@ -150,15 +157,19 @@ describe('PageAddDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: '확인' }));
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({
-      masterId: 'm-1',
-      width: 148,
-      height: 210,
-      paddingTop: 12,
-      bleedTop: 5,
-      columns: [60, 60],
-      gap: 4,
-      textStyle: expect.objectContaining({ fontSize: 14 }),
-      paragraphStyle: expect.objectContaining({ textAlign: 'center' }),
+      count: 1,
+      position: 'after-active',
+      page: {
+        masterId: 'm-1',
+        width: 148,
+        height: 210,
+        paddingTop: 12,
+        bleedTop: 5,
+        columns: [60, 60],
+        gap: 4,
+        textStyle: expect.objectContaining({ fontSize: 14 }),
+        paragraphStyle: expect.objectContaining({ textAlign: 'center' }),
+      },
     });
   });
 });
@@ -548,10 +559,12 @@ describe('인디자인 대칭 여백·도련 (PageSpecDialog & PageAddDialog)', 
     );
     fireEvent.click(screen.getByRole('button', { name: '확인' }));
     expect(onSubmitLeft.mock.calls[0]?.[0]).toMatchObject({
-      paddingLeft: 10,
-      paddingRight: 25,
-      bleedLeft: 3,
-      bleedRight: 0,
+      page: {
+        paddingLeft: 10,
+        paddingRight: 25,
+        bleedLeft: 3,
+        bleedRight: 0,
+      },
     });
 
     cleanup();
@@ -577,10 +590,12 @@ describe('인디자인 대칭 여백·도련 (PageSpecDialog & PageAddDialog)', 
     );
     fireEvent.click(screen.getByRole('button', { name: '확인' }));
     expect(onSubmitRight.mock.calls[0]?.[0]).toMatchObject({
-      paddingLeft: 25,
-      paddingRight: 10,
-      bleedLeft: 0,
-      bleedRight: 3,
+      page: {
+        paddingLeft: 25,
+        paddingRight: 10,
+        bleedLeft: 0,
+        bleedRight: 3,
+      },
     });
   });
 
@@ -671,12 +686,14 @@ describe('인디자인 대칭 여백·도련 (PageSpecDialog & PageAddDialog)', 
     fireEvent.click(screen.getByRole('button', { name: '확인' }));
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({
-        pageNumber: 3,
-        sectionName: '제3장',
-        paddingLeft: 25,
-        paddingRight: 10,
-        bleedLeft: 0,
-        bleedRight: 3,
+        page: expect.objectContaining({
+          pageNumber: 3,
+          sectionName: '제3장',
+          paddingLeft: 25,
+          paddingRight: 10,
+          bleedLeft: 0,
+          bleedRight: 3,
+        }),
       }),
     );
   });
@@ -721,10 +738,12 @@ describe('인디자인 대칭 여백·도련 (PageSpecDialog & PageAddDialog)', 
     // p1(1면, 오른면) 뒤 → 2면(왼면): L=12, R=24, bleedL=3, bleedR=0
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({
-        paddingLeft: 12,
-        paddingRight: 24,
-        bleedLeft: 3,
-        bleedRight: 0,
+        page: expect.objectContaining({
+          paddingLeft: 12,
+          paddingRight: 24,
+          bleedLeft: 3,
+          bleedRight: 0,
+        }),
       }),
     );
   });
@@ -893,11 +912,392 @@ describe('인디자인 대칭 여백·도련 (PageSpecDialog & PageAddDialog)', 
     fireEvent.click(screen.getByRole('button', { name: '확인' }));
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({
-        paddingLeft: 10,
-        paddingRight: 25,
-        bleedLeft: 3,
-        bleedRight: 0,
+        page: expect.objectContaining({
+          paddingLeft: 10,
+          paddingRight: 25,
+          bleedLeft: 3,
+          bleedRight: 0,
+        }),
       }),
     );
+  });
+});
+
+describe('PageAddDialog — 면 수·삽입 위치·마스터 문맥 상속 (D-04/D-05/D-07)', () => {
+  it('면 수 3으로 제출하면 요청 count=3·position=after-active로 전달한다', () => {
+    const onSubmit = vi.fn();
+    render(
+      <FeaturesProvider features={resolveFeatures()}>
+        <UnitProvider companyUid="test-company">
+          <PageAddDialog
+            open={true}
+            onOpenChange={vi.fn()}
+            defaults={baseDefaults}
+            onSubmit={onSubmit}
+          />
+        </UnitProvider>
+      </FeaturesProvider>,
+    );
+
+    fireEvent.change(screen.getByLabelText('면 수'), { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('button', { name: '확인' }));
+
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({
+      count: 3,
+      position: 'after-active',
+    });
+  });
+
+  it('삽입 위치를 문서 끝으로 변경하면 요청 position이 end가 된다', () => {
+    const origPointerEvent = window.PointerEvent;
+    if (!window.PointerEvent) {
+      (window as unknown as { PointerEvent: typeof MouseEvent }).PointerEvent = window.MouseEvent;
+    }
+    try {
+      const onSubmit = vi.fn();
+      render(
+        <FeaturesProvider features={resolveFeatures()}>
+          <UnitProvider companyUid="test-company">
+            <PageAddDialog
+              open={true}
+              onOpenChange={vi.fn()}
+              defaults={baseDefaults}
+              onSubmit={onSubmit}
+            />
+          </UnitProvider>
+        </FeaturesProvider>,
+      );
+
+      fireEvent.click(screen.getByLabelText('삽입 위치'));
+      const endOption = screen.getByRole('option', { name: '문서 끝' });
+      fireEvent.pointerDown(endOption);
+      fireEvent.click(endOption);
+      fireEvent.click(screen.getByRole('button', { name: '확인' }));
+
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+      expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({ position: 'end' });
+    } finally {
+      if (origPointerEvent === undefined) {
+        delete (window as unknown as { PointerEvent?: typeof PointerEvent }).PointerEvent;
+      } else {
+        window.PointerEvent = origPointerEvent;
+      }
+    }
+  });
+
+  it('삽입 위치 기본(after-active)은 착지 슬롯의 마스터 기하로 사양을 구성한다 (D-05)', () => {
+    const multi: MasterPageData = {
+      id: 'm-multi',
+      prefix: 'M',
+      name: '양면 마스터',
+      pages: [
+        { width: 180, height: 260, paddingLeft: 24, paddingRight: 12, columns: [144], gap: 5, paragraphStyle: {}, textStyle: {}, children: [] },
+        { width: 210, height: 297, paddingLeft: 12, paddingRight: 24, columns: [174], gap: 5, paragraphStyle: {}, textStyle: {}, children: [] },
+      ],
+    };
+    const existingPage: PageData = {
+      id: 'p1', width: 210, height: 297, columns: 1, gap: 0,
+      paragraphStyle: {}, textStyle: {}, masterId: 'm-multi',
+    };
+    const onSubmit = vi.fn();
+    render(
+      <FeaturesProvider features={resolveFeatures()}>
+        <UnitProvider companyUid="test-company">
+          <PageAddDialog
+            open={true}
+            onOpenChange={vi.fn()}
+            defaults={baseDefaults}
+            masters={[multi]}
+            defaultMasterId="m-multi"
+            spreadPages={2}
+            existingPages={[existingPage]}
+            activePageId="p1"
+            onSubmit={onSubmit}
+          />
+        </UnitProvider>
+      </FeaturesProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '확인' }));
+    // p1(1면·오른면) 뒤(after-active) → 착지 2면(왼면) 슬롯 0 → width 180
+    expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({
+      position: 'after-active',
+      page: { width: 180, paddingLeft: 24, paddingRight: 12 },
+    });
+  });
+
+  it('삽입 위치를 문서 처음으로 변경하면 착지 슬롯 기하로 갱신한다 (D-05)', () => {
+    const origPointerEvent = window.PointerEvent;
+    if (!window.PointerEvent) {
+      (window as unknown as { PointerEvent: typeof MouseEvent }).PointerEvent = window.MouseEvent;
+    }
+    try {
+      const multi: MasterPageData = {
+        id: 'm-multi',
+        prefix: 'M',
+        name: '양면 마스터',
+        pages: [
+          { width: 180, height: 260, paddingLeft: 24, paddingRight: 12, columns: [144], gap: 5, paragraphStyle: {}, textStyle: {}, children: [] },
+          { width: 210, height: 297, paddingLeft: 12, paddingRight: 24, columns: [174], gap: 5, paragraphStyle: {}, textStyle: {}, children: [] },
+        ],
+      };
+      const existingPage: PageData = {
+        id: 'p1', width: 210, height: 297, columns: 1, gap: 0,
+        paragraphStyle: {}, textStyle: {}, masterId: 'm-multi',
+      };
+      const onSubmit = vi.fn();
+      render(
+        <FeaturesProvider features={resolveFeatures()}>
+          <UnitProvider companyUid="test-company">
+            <PageAddDialog
+              open={true}
+              onOpenChange={vi.fn()}
+              defaults={baseDefaults}
+              masters={[multi]}
+              defaultMasterId="m-multi"
+              spreadPages={2}
+              existingPages={[existingPage]}
+              activePageId="p1"
+              onSubmit={onSubmit}
+            />
+          </UnitProvider>
+        </FeaturesProvider>,
+      );
+
+      fireEvent.click(screen.getByLabelText('삽입 위치'));
+      const startOption = screen.getByRole('option', { name: '문서 처음' });
+      fireEvent.pointerDown(startOption);
+      fireEvent.click(startOption);
+      fireEvent.click(screen.getByRole('button', { name: '확인' }));
+
+      // start → 착지 1면(오른면) 슬롯 1 → width 210 (근사치가 아닌 정확 예측)
+      expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({
+        position: 'start',
+        page: { width: 210, paddingLeft: 12, paddingRight: 24 },
+      });
+    } finally {
+      if (origPointerEvent === undefined) {
+        delete (window as unknown as { PointerEvent?: typeof PointerEvent }).PointerEvent;
+      } else {
+        window.PointerEvent = origPointerEvent;
+      }
+    }
+  });
+
+  it('면번호가 explicit이면 삽입 위치를 비활성화한다', () => {
+    render(
+      <FeaturesProvider features={resolveFeatures()}>
+        <UnitProvider companyUid="test-company">
+          <PageAddDialog
+            open={true}
+            onOpenChange={vi.fn()}
+            defaults={baseDefaults}
+            onSubmit={vi.fn()}
+          />
+        </UnitProvider>
+      </FeaturesProvider>,
+    );
+
+    const positionTrigger = screen.getByLabelText('삽입 위치') as HTMLButtonElement;
+    expect(positionTrigger.disabled).toBe(false);
+    fireEvent.change(screen.getByLabelText('면번호'), { target: { value: '5' } });
+    expect((screen.getByLabelText('삽입 위치') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('활성 면의 마스터를 문서 기본 마스터보다 우선해 초기 선택한다', () => {
+    const masterA: MasterPageData = {
+      id: 'm-a',
+      prefix: 'A',
+      name: '기본 마스터',
+      pages: [
+        {
+          width: 180,
+          height: 260,
+          columns: [160],
+          gap: 5,
+          paragraphStyle: {},
+          textStyle: {},
+          children: [],
+        },
+      ],
+    };
+    const masterB: MasterPageData = {
+      id: 'm-b',
+      prefix: 'B',
+      name: '활성 면 마스터',
+      pages: [
+        {
+          width: 210,
+          height: 297,
+          paddingLeft: 12,
+          paddingRight: 12,
+          columns: [186],
+          gap: 5,
+          paragraphStyle: {},
+          textStyle: {},
+          children: [],
+        },
+      ],
+    };
+    const existingPageWithMaster = {
+      id: 'p1',
+      width: 210,
+      height: 297,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: {},
+      textStyle: {},
+      masterId: 'm-b',
+    };
+    const onSubmit = vi.fn();
+    render(
+      <FeaturesProvider features={resolveFeatures()}>
+        <UnitProvider companyUid="test-company">
+          <PageAddDialog
+            open={true}
+            onOpenChange={vi.fn()}
+            defaults={baseDefaults}
+            masters={[masterA, masterB]}
+            defaultMasterId="m-a"
+            existingPages={[existingPageWithMaster]}
+            activePageId="p1"
+            onSubmit={onSubmit}
+          />
+        </UnitProvider>
+      </FeaturesProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '확인' }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({
+      page: {
+        masterId: 'm-b',
+        width: 210,
+        height: 297,
+        paddingLeft: 12,
+        paddingRight: 12,
+      },
+    });
+  });
+
+  it('활성 면에 마스터가 없으면 defaultMasterId로 폴백한다', () => {
+    const masterA: MasterPageData = {
+      id: 'm-a',
+      prefix: 'A',
+      name: '기본 마스터',
+      pages: [
+        {
+          width: 180,
+          height: 260,
+          columns: [160],
+          gap: 5,
+          paragraphStyle: {},
+          textStyle: {},
+          children: [],
+        },
+      ],
+    };
+    const masterB: MasterPageData = {
+      id: 'm-b',
+      prefix: 'B',
+      name: '다른 마스터',
+      pages: [
+        {
+          width: 210,
+          height: 297,
+          columns: [190],
+          gap: 5,
+          paragraphStyle: {},
+          textStyle: {},
+          children: [],
+        },
+      ],
+    };
+    const activeWithoutMaster = {
+      id: 'p1',
+      width: 210,
+      height: 297,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: {},
+      textStyle: {},
+    };
+    const onSubmit = vi.fn();
+    render(
+      <FeaturesProvider features={resolveFeatures()}>
+        <UnitProvider companyUid="test-company">
+          <PageAddDialog
+            open={true}
+            onOpenChange={vi.fn()}
+            defaults={baseDefaults}
+            masters={[masterB, masterA]}
+            defaultMasterId="m-a"
+            existingPages={[activeWithoutMaster]}
+            activePageId="p1"
+            onSubmit={onSubmit}
+          />
+        </UnitProvider>
+      </FeaturesProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '확인' }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({
+      page: { masterId: 'm-a', width: 180, height: 260 },
+    });
+  });
+
+  it('면 수가 0 또는 101이면 확인 버튼을 비활성화한다', () => {
+    render(
+      <FeaturesProvider features={resolveFeatures()}>
+        <UnitProvider companyUid="test-company">
+          <PageAddDialog
+            open={true}
+            onOpenChange={vi.fn()}
+            defaults={baseDefaults}
+            onSubmit={vi.fn()}
+          />
+        </UnitProvider>
+      </FeaturesProvider>,
+    );
+
+    const countInput = screen.getByLabelText('면 수');
+    const confirmButton = screen.getByRole('button', { name: '확인' }) as HTMLButtonElement;
+
+    fireEvent.change(countInput, { target: { value: '0' } });
+    expect(confirmButton.disabled).toBe(true);
+
+    fireEvent.change(countInput, { target: { value: '101' } });
+    expect(confirmButton.disabled).toBe(true);
+
+    fireEvent.change(countInput, { target: { value: '100' } });
+    expect(confirmButton.disabled).toBe(false);
+  });
+
+  it('explicit 면번호와 면 수 > 1을 함께 제출하면 요청에 그대로 전달한다', () => {
+    const onSubmit = vi.fn();
+    render(
+      <FeaturesProvider features={resolveFeatures()}>
+        <UnitProvider companyUid="test-company">
+          <PageAddDialog
+            open={true}
+            onOpenChange={vi.fn()}
+            defaults={baseDefaults}
+            onSubmit={onSubmit}
+          />
+        </UnitProvider>
+      </FeaturesProvider>,
+    );
+
+    fireEvent.change(screen.getByLabelText('면 수'), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText('면번호'), { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('button', { name: '확인' }));
+
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({
+      count: 3,
+      page: { pageNumber: 5 },
+    });
   });
 });

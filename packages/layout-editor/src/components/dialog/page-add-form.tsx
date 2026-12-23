@@ -9,11 +9,17 @@ import * as React from 'react';
 import {
   Input,
   Label,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
 } from '@publix/ui';
+import { PAGE_ADD_MAX_COUNT, PAGE_ADD_POSITIONS, type PageAddPosition } from '@publix/dto';
 import { resolveNamedStyle, type ParagraphStyle, type TextStyle } from 'layout-element/react';
 import { useDocumentResources } from '../../contexts';
 import { ColumnSettingPanel } from '../frame/column-setting-panel';
@@ -23,6 +29,10 @@ import type { ColorOption, FontOption } from '../text-style/text-style';
 
 /** 페이지 추가 폼의 편집 상태. `columns` 배열은 단 수와 별도로 보존된다. */
 export type PageAddFormValues = {
+  /** 추가할 면 수(1..PAGE_ADD_MAX_COUNT). */
+  count: number;
+  /** 삽입 위치(D-05). 면번호가 explicit이면 무시된다. */
+  insertPosition: PageAddPosition;
   /** 면번호 입력 문자열. 빈 문자열이면 auto(미지정)다. */
   pageNumber: string;
   /** 섹션명 입력 문자열. 빈 문자열이면 생략된다. */
@@ -60,6 +70,8 @@ export type PageAddFormProps = {
   onParagraphStyleChange: (patch: Partial<ParagraphStyle>) => void;
   fontOptions: FontOption[];
   colorOptions: ColorOption[];
+  /** 면 수 검증 오류 메시지. 없으면 null. */
+  countError: string | null;
   /** 면번호 검증 오류 메시지. 없으면 null. */
   pageNumberError: string | null;
   /** 기본 설정 탭 상단에 렌더링할 적용할 마스터 선택 UI. */
@@ -69,6 +81,16 @@ export type PageAddFormProps = {
   /** 탭 변경 콜백. */
   onActiveTabChange?: (tab: string) => void;
 };
+
+const INSERT_POSITION_ITEMS: ReadonlyArray<{ value: PageAddPosition; label: string }> = [
+  { value: 'after-active', label: '활성 면 뒤' },
+  { value: 'before-active', label: '활성 면 앞' },
+  { value: 'start', label: '문서 처음' },
+  { value: 'end', label: '문서 끝' },
+];
+
+const isPageAddPosition = (value: string): value is PageAddPosition =>
+  (PAGE_ADD_POSITIONS as ReadonlyArray<string>).includes(value);
 
 /**
  * 페이지 추가 사양 입력 폼.
@@ -94,6 +116,7 @@ export const PageAddForm = ({
   onParagraphStyleChange,
   fontOptions,
   colorOptions,
+  countError,
   pageNumberError,
   masterSelector,
   activeTab,
@@ -127,6 +150,53 @@ export const PageAddForm = ({
 
       <TabsContent value="basic" className="flex flex-col gap-4">
         {masterSelector}
+
+        <div className="grid gap-2">
+          <Label htmlFor="page-add-count">면 수</Label>
+          <Input
+            id="page-add-count"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={PAGE_ADD_MAX_COUNT}
+            step={1}
+            value={value.count}
+            onChange={(event) => onChange({ count: event.target.value === '' ? 0 : Number(event.target.value) })}
+          />
+          {countError !== null ? (
+            <p className="text-sm text-destructive">{countError}</p>
+          ) : (
+            <p className="text-xs text-muted-foreground">1에서 {PAGE_ADD_MAX_COUNT}면까지 한 번에 추가할 수 있습니다.</p>
+          )}
+        </div>
+
+        <div className="grid gap-2">
+          <Label htmlFor="page-add-position">삽입 위치</Label>
+          <Select
+            value={value.insertPosition}
+            items={INSERT_POSITION_ITEMS}
+            disabled={value.pageNumber.trim() !== ''}
+            onValueChange={(next) => {
+              if (next !== null && isPageAddPosition(next)) onChange({ insertPosition: next });
+            }}
+          >
+            <SelectTrigger id="page-add-position" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {INSERT_POSITION_ITEMS.map((opt) => (
+                <SelectItem key={opt.value} value={opt.value}>
+                  {opt.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {value.pageNumber.trim() !== '' ? (
+            <p className="text-xs text-muted-foreground">면번호를 지정하면 번호 위치로 삽입됩니다.</p>
+          ) : (
+            <p className="text-xs text-muted-foreground">활성 면 뒤가 기본 위치입니다.</p>
+          )}
+        </div>
 
         <div className="grid gap-2">
           <Label htmlFor="page-add-number">면번호</Label>

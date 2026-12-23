@@ -39,7 +39,7 @@ import {
   resolvePagePreviewTextStyle,
 } from './page-add-spec';
 import { usePageStyleOptions } from './use-page-style-options';
-import type { PageAddDefaults } from './page-add-dialog';
+import type { PageAddDefaults } from './page-add-spec';
 
 export type MasterPageDialogResult = {
   prefix: string;
