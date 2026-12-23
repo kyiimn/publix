@@ -34,6 +34,7 @@ import {
   DialogTitle,
   Input,
   Label,
+  Switch,
   toast,
 } from '@publix/ui';
 import {
@@ -125,9 +126,10 @@ const assetPaneColumns: ColumnDef<AssetResponse>[] = [
 type AssetFormState = {
   name: string;
   tags: string;
+  skipPathExtraction: boolean;
 };
 
-const EMPTY_FORM: AssetFormState = { name: '', tags: '' };
+const EMPTY_FORM: AssetFormState = { name: '', tags: '', skipPathExtraction: false };
 
 /**
  * DTP 화상(자산) 사이드바 패널 — 제목 스코프 자산을 나열·업로드·삭제하고
@@ -281,6 +283,7 @@ export function AssetPane(_props: PanelSlotProps): React.ReactElement {
         fd.append('name', form.name);
         fd.append('titleUid', titleUid);
         fd.append('tags', JSON.stringify(tags));
+        fd.append('skipPathExtraction', String(form.skipPathExtraction));
         await fetchApi<AssetResponse>('/assets', { method: 'POST', body: fd });
         await refreshData();
         closeUpload();
@@ -371,6 +374,18 @@ export function AssetPane(_props: PanelSlotProps): React.ReactElement {
                 type="file"
                 accept="image/*"
                 onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <Label htmlFor="asset-skip-path-extraction" className="shrink-0">
+                Path 제외
+              </Label>
+              <Switch
+                id="asset-skip-path-extraction"
+                checked={form.skipPathExtraction}
+                onCheckedChange={(checked) =>
+                  setForm((prev) => ({ ...prev, skipPathExtraction: checked === true }))
+                }
               />
             </div>
           </form>

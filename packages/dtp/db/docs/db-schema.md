@@ -608,6 +608,7 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
 | version_no | int | | 불변 버전 번호 |
 | orig_storage_uid | text | | `dtp-asset-orig` 상대경로 |
 | proxy_storage_uid | text | | `dtp-asset-proxy` 상대경로 |
+| skip_path_extraction | boolean | default false | Path 제외 — true면 프록시 생성 시 클리핑 패스/마스크 채널 추출 생략 |
 | width_px / height_px | int | | |
 | dpi_x / dpi_y | int? | nullable | |
 | color_space | varchar(32)? | nullable | CMYK/RGB/GRAY |

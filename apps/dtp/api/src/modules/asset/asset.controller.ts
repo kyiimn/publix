@@ -4,6 +4,7 @@ import {
   assetListQuerySchema,
   assetMetadataSchema,
   assetVersionParamSchema,
+  assetVersionUploadSchema,
   uidParamSchema,
 } from "@publix/dtp-dto";
 import { requireUser } from "@/lib/request-guards";
@@ -23,10 +24,16 @@ const parseTags = (raw: unknown): string[] => {
   return raw.split(",").map((tag) => tag.trim()).filter((tag) => tag.length > 0);
 };
 
+const parseBooleanField = (raw: unknown): unknown =>
+  typeof raw === "string" ? raw === "true" : raw;
+
 const buildMetadataBody = (raw: Record<string, unknown>): Record<string, unknown> => ({
   name: raw.name,
   ...(typeof raw.titleUid === "string" && raw.titleUid !== "" && { titleUid: raw.titleUid }),
   tags: parseTags(raw.tags),
+  ...(raw.skipPathExtraction !== undefined && {
+    skipPathExtraction: parseBooleanField(raw.skipPathExtraction),
+  }),
 });
 
 export class AssetController {
@@ -60,10 +67,22 @@ export class AssetController {
     try {
       const user = requireUser(req);
       const { uid } = uidParamSchema.parse(req.params);
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const { skipPathExtraction } = assetVersionUploadSchema.parse({
+        ...(body.skipPathExtraction !== undefined && {
+          skipPathExtraction: parseBooleanField(body.skipPathExtraction),
+        }),
+      });
       const file = req.file
         ? { buffer: req.file.buffer, originalName: req.file.originalname }
         : undefined;
-      const version = await this._service.addVersion(user.companyUid, user, uid, file);
+      const version = await this._service.addVersion(
+        user.companyUid,
+        user,
+        uid,
+        file,
+        skipPathExtraction,
+      );
 
       const actor = extractActor(user, req);
       actor.requestId = req.requestId;

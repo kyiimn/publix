@@ -854,6 +854,7 @@ model AssetVersion {
   versionNo       Int      @map("version_no")
   origStorageUid  String   @map("orig_storage_uid") // 'dtp-asset-orig' 상대경로 (인쇄 원본)
   proxyStorageUid String   @map("proxy_storage_uid") // 'dtp-asset-proxy' 상대경로 (웹 편집)
+  skipPathExtraction Boolean @default(false) @map("skip_path_extraction") // true = 프록시 생성 시 클리핑 패스/마스크 채널 추출 생략
   widthPx         Int      @map("width_px")
   heightPx        Int      @map("height_px")
   dpiX            Int?     @map("dpi_x")

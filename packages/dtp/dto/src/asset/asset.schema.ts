@@ -17,6 +17,12 @@ export const assetMetadataSchema = z.object({
   name: z.string().min(1).max(255),
   titleUid: z.string().uuid().optional(),
   tags: z.array(z.string()).default([]),
+  skipPathExtraction: z.boolean().default(false),
+});
+
+/** Schema for multipart asset version upload fields. */
+export const assetVersionUploadSchema = z.object({
+  skipPathExtraction: z.boolean().default(false),
 });
 
 /** Schema for asset version path params (`/assets/:uid/versions/:no/...`). */
@@ -27,4 +33,5 @@ export const assetVersionParamSchema = z.object({
 
 export type AssetListQuery = z.infer<typeof assetListQuerySchema>;
 export type AssetMetadataRequest = z.infer<typeof assetMetadataSchema>;
+export type AssetVersionUploadRequest = z.infer<typeof assetVersionUploadSchema>;
 export type AssetVersionParam = z.infer<typeof assetVersionParamSchema>;

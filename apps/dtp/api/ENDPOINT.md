@@ -174,10 +174,10 @@ Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-a
 
 | Method / Path | Permission | Success | Main errors |
 |---|---|---|---|
-| `POST /assets` (multipart: `file`, `name`, `titleUid?`, `tags`) | title `EDITOR` / ADMIN(company) | `201 AssetResponse` | `422 STORAGE_QUOTA_EXCEEDED`, `400`, `403` |
+| `POST /assets` (multipart: `file`, `name`, `titleUid?`, `tags`, `skipPathExtraction?`) | title `EDITOR` / ADMIN(company) | `201 AssetResponse` | `422 STORAGE_QUOTA_EXCEEDED`, `400`, `403` |
 | `GET /assets?titleUid=&scope=` | title role 1개 이상 / member | `200` (`scope=TITLE`: title assets + company assets; `scope=COMPANY` or unscoped: company assets only) | `403`, `404`, `422` |
 | `GET /assets/:uid` · `GET /assets/:uid/versions` | title role 1개 이상 | `200` (versions include `bytes` bigint) | `404`, `403` |
-| `POST /assets/:uid/versions` (multipart: `file`) | title `EDITOR` / ADMIN | `201 AssetVersionResponse` (`bytes` bigint) | `404`, `422 STORAGE_QUOTA_EXCEEDED` |
+| `POST /assets/:uid/versions` (multipart: `file`, `skipPathExtraction?`) | title `EDITOR` / ADMIN | `201 AssetVersionResponse` (`bytes` bigint, `skipPathExtraction`) | `404`, `422 STORAGE_QUOTA_EXCEEDED` |
 | `GET /assets/:uid/versions/:no/proxy` | title role 1개 이상 | `200` PNG stream | `404` |
 | `GET /assets/:uid/versions/:no/original` | `EDITOR` / ADMIN | `200` original stream | `403`, `404` |
 | `GET /assets/:uid/placements` | title role 1개 이상 | `200` (`isOutdated` included) | `404` |

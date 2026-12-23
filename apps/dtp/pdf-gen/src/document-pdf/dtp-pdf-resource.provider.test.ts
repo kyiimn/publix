@@ -164,4 +164,25 @@ describe("DtpPdfResourceProvider", () => {
     );
     expect(proxyStorageUid.length).toBeGreaterThan(0);
   });
+
+  it("propagates AssetVersion.skipPathExtraction to resolveOriginalImage", async () => {
+    await prisma.assetVersion.create({
+      data: {
+        uid: randomUUID(),
+        assetUid,
+        versionNo: 2,
+        origStorageUid,
+        proxyStorageUid,
+        skipPathExtraction: true,
+        widthPx: 4,
+        heightPx: 4,
+        bytes: BigInt(1),
+        sha256: "b".repeat(64),
+      },
+    });
+    const provider = new DtpPdfResourceProvider(companyUid);
+    const info = await provider.resolveOriginalImage(`dtp-asset/${assetUid}/2`);
+    expect(info?.absolutePath).toBe(storage.getPath(origStorageUid));
+    expect(info?.skipPathExtraction).toBe(true);
+  });
 });

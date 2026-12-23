@@ -52,6 +52,7 @@ export const formatAssetVersion = (version: AssetVersion): AssetVersionResponse 
   versionNo: version.versionNo,
   origStorageUid: version.origStorageUid,
   proxyStorageUid: version.proxyStorageUid,
+  skipPathExtraction: version.skipPathExtraction,
   widthPx: version.widthPx,
   heightPx: version.heightPx,
   dpiX: version.dpiX,
@@ -123,6 +124,7 @@ export class AssetService {
     versionUid: string,
     file: { buffer: Buffer; originalName: string },
     createdAt: Date,
+    skipPathExtraction: boolean,
   ): Promise<ProcessedUpload> => {
     const extension = getExtension(file.originalName);
     try {
@@ -139,7 +141,7 @@ export class AssetService {
     try {
       await writeFile(tmpOriginal, file.buffer);
       const meta = await getImageMetaExtended(tmpOriginal);
-      await renderMaskedPng(tmpOriginal, tmpProxy, { skipPathExtraction: true });
+      await renderMaskedPng(tmpOriginal, tmpProxy, { skipPathExtraction });
       proxyBuffer = await readFile(tmpProxy);
       const origStorageUid = await storage.save(
         "dtp-asset-orig",
@@ -204,7 +206,13 @@ export class AssetService {
     const now = new Date();
     const assetUid = randomUUID();
     const versionUid = randomUUID();
-    const processed = await this.processAndSave(companyUid, versionUid, file, now);
+    const processed = await this.processAndSave(
+      companyUid,
+      versionUid,
+      file,
+      now,
+      dto.skipPathExtraction,
+    );
     const extension = processed.extension;
     try {
       const asset = await withCompanyQuotaLock(companyUid, async (tx) => {
@@ -227,6 +235,7 @@ export class AssetService {
                 versionNo: 1,
                 origStorageUid: processed.origStorageUid,
                 proxyStorageUid: processed.proxyStorageUid,
+                skipPathExtraction: dto.skipPathExtraction,
                 widthPx: processed.widthPx,
                 heightPx: processed.heightPx,
                 dpiX: processed.dpi,
@@ -261,6 +270,7 @@ export class AssetService {
     user: AuthUserEntity,
     assetUid: string,
     file: { buffer: Buffer; originalName: string } | undefined,
+    skipPathExtraction: boolean,
   ): Promise<AssetVersionResponse> => {
     if (!file) {
       throw new HttpError(400, "Asset file is required", ErrorCode.VALIDATION_ERROR);
@@ -271,7 +281,7 @@ export class AssetService {
 
     const versionUid = randomUUID();
     const now = new Date();
-    const processed = await this.processAndSave(companyUid, versionUid, file, now);
+    const processed = await this.processAndSave(companyUid, versionUid, file, now, skipPathExtraction);
     try {
       const version = await withCompanyQuotaLock(companyUid, async (tx) => {
         await acquireAdvisoryLock(tx, `dtp-asset:${assetUid}`);
@@ -291,6 +301,7 @@ export class AssetService {
             versionNo,
             origStorageUid: processed.origStorageUid,
             proxyStorageUid: processed.proxyStorageUid,
+            skipPathExtraction,
             widthPx: processed.widthPx,
             heightPx: processed.heightPx,
             dpiX: processed.dpi,

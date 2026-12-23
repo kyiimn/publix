@@ -60,6 +60,7 @@ const versionFixture = (overrides: Partial<AssetVersionResponse> = {}): AssetVer
   versionNo: 2,
   origStorageUid: 'orig-1',
   proxyStorageUid: 'proxy-1',
+  skipPathExtraction: false,
   widthPx: 1920,
   heightPx: 1080,
   dpiX: 300,

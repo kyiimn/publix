@@ -54,7 +54,11 @@ export class DtpPdfResourceProvider implements PdfResourceProvider {
   private _loadVersionOwned = async (
     imageUrl: string,
     options?: { warnMissing?: boolean },
-  ): Promise<{ origStorageUid: string; proxyStorageUid: string } | null> => {
+  ): Promise<{
+    origStorageUid: string;
+    proxyStorageUid: string;
+    skipPathExtraction: boolean;
+  } | null> => {
     const parsed = parseAssetImageUrl(imageUrl);
     if (parsed === null) {
       if (options?.warnMissing) {
@@ -72,7 +76,11 @@ export class DtpPdfResourceProvider implements PdfResourceProvider {
       }
       return null;
     }
-    return version;
+    return {
+      origStorageUid: version.origStorageUid,
+      proxyStorageUid: version.proxyStorageUid,
+      skipPathExtraction: version.skipPathExtraction,
+    };
   };
 
   resolveWorkImage = async (imageUrl: string): Promise<string | null> => {
@@ -99,7 +107,7 @@ export class DtpPdfResourceProvider implements PdfResourceProvider {
     }
     return {
       absolutePath,
-      skipPathExtraction: false,
+      skipPathExtraction: version.skipPathExtraction,
     };
   };
 

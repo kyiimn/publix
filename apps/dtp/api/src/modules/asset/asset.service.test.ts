@@ -36,6 +36,18 @@ const makePng = async (size: string, color: string): Promise<Buffer> => {
   return stdout;
 };
 
+const makeClippedEps = (): Buffer =>
+  Buffer.from(
+    [
+      "%!PS-Adobe-3.0 EPSF-3.0",
+      "%%BoundingBox: 0 0 8 8",
+      "%%EndComments",
+      "newpath 2 2 moveto 6 2 lineto 6 6 lineto 2 6 lineto closepath clip newpath",
+      "1 0 0 setrgbcolor 0 0 8 8 rectfill",
+      "showpage",
+    ].join("\n"),
+  );
+
 const loginAgent = async (loginId: string): Promise<ReturnType<typeof request.agent>> => {
   const agent = request.agent(createApp());
   const response = await agent.post("/auth/login").send({ loginId, password });
@@ -115,6 +127,7 @@ describe("asset module", () => {
       where: { assetUid_versionNo: { assetUid, versionNo: 1 } },
     });
     expect(version).not.toBeNull();
+    expect(version?.skipPathExtraction).toBe(false);
     expect(version?.widthPx).toBe(8);
     expect(version?.heightPx).toBe(8);
     expect(version?.bytes).toBe(BigInt(pngBuffer.length));
@@ -130,12 +143,76 @@ describe("asset module", () => {
     expect(versionsResponse.text).toContain('"__bigint__"');
   });
 
+  it("renders the proxy with clipping-path alpha applied", async () => {
+    const response = await adminAgent
+      .post("/assets")
+      .field("name", "Clipped EPS")
+      .attach("file", makeClippedEps(), "clipped.eps");
+    expect(response.status).toBe(201);
+
+    const uploadedAssetUid = response.body.data.uid as string;
+    const version = await prisma.assetVersion.findUnique({
+      where: { assetUid_versionNo: { assetUid: uploadedAssetUid, versionNo: 1 } },
+    });
+    expect(version).not.toBeNull();
+    expect(version?.skipPathExtraction).toBe(false);
+
+    const { stdout } = await execFileAsync("magick", [
+      storage.getPath(version!.proxyStorageUid),
+      "-format",
+      "%[fx:p{0,0}.a]|%[fx:p{4,4}.a]",
+      "info:",
+    ]);
+    expect(stdout.trim()).toBe("0|1");
+  });
+
+  it("skips clip-path extraction when skipPathExtraction is true on upload and version add", async () => {
+    const response = await adminAgent
+      .post("/assets")
+      .field("name", "Clipped EPS Without Path")
+      .field("skipPathExtraction", "true")
+      .attach("file", makeClippedEps(), "clipped-skip.eps");
+    expect(response.status).toBe(201);
+
+    const uploadedAssetUid = response.body.data.uid as string;
+    const version = await prisma.assetVersion.findUnique({
+      where: { assetUid_versionNo: { assetUid: uploadedAssetUid, versionNo: 1 } },
+    });
+    expect(version?.skipPathExtraction).toBe(true);
+    const { stdout } = await execFileAsync("magick", [
+      storage.getPath(version!.proxyStorageUid),
+      "-format",
+      "%[fx:p{0,0}.a]|%[fx:p{4,4}.a]",
+      "info:",
+    ]);
+    expect(stdout.trim()).toBe("1|1");
+
+    const addResponse = await adminAgent
+      .post(`/assets/${uploadedAssetUid}/versions`)
+      .field("skipPathExtraction", "true")
+      .attach("file", makeClippedEps(), "clipped-skip-v2.eps");
+    expect(addResponse.status).toBe(201);
+    expect(addResponse.body.data.skipPathExtraction).toBe(true);
+    const secondVersion = await prisma.assetVersion.findUnique({
+      where: { assetUid_versionNo: { assetUid: uploadedAssetUid, versionNo: 2 } },
+    });
+    expect(secondVersion?.skipPathExtraction).toBe(true);
+    const { stdout: alpha } = await execFileAsync("magick", [
+      storage.getPath(secondVersion!.proxyStorageUid),
+      "-format",
+      "%[fx:p{0,0}.a]|%[fx:p{4,4}.a]",
+      "info:",
+    ]);
+    expect(alpha.trim()).toBe("1|1");
+  });
+
   it("adds version 2 without mutating the v1 original bytes", async () => {
     const response = await adminAgent
       .post(`/assets/${assetUid}/versions`)
       .attach("file", pngBuffer2, "photo.png");
     expect(response.status).toBe(201);
     expect(response.body.data.versionNo).toBe(2);
+    expect(response.body.data.skipPathExtraction).toBe(false);
 
     const v1 = await prisma.assetVersion.findUnique({
       where: { assetUid_versionNo: { assetUid, versionNo: 1 } },
@@ -305,7 +382,7 @@ describe("asset module", () => {
       new AssetService().upload(
         company.uid,
         user,
-        { name: "Too Big", tags: [] },
+        { name: "Too Big", tags: [], skipPathExtraction: false },
         { buffer: pngBuffer, originalName: "big.png" },
       ),
     ).rejects.toMatchObject({ status: 422, code: ErrorCode.STORAGE_QUOTA_EXCEEDED });
@@ -347,7 +424,7 @@ describe("asset module", () => {
     const asset = await new AssetService().upload(
       company.uid,
       user,
-      { name: "Unlimited", tags: [] },
+      { name: "Unlimited", tags: [], skipPathExtraction: false },
       { buffer: pngBuffer, originalName: "unlimited.png" },
     );
 

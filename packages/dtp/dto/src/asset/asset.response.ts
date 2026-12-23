@@ -19,6 +19,7 @@ export type AssetVersionResponse = {
   versionNo: number;
   origStorageUid: string;
   proxyStorageUid: string;
+  skipPathExtraction: boolean;
   widthPx: number;
   heightPx: number;
   dpiX: number | null;
