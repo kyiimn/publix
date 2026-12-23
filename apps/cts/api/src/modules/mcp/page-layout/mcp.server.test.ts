@@ -128,7 +128,7 @@ describe("buildMcpServer", () => {
     const { tools } = await client.listTools();
     const names = tools.map((tool) => tool.name);
 
-    expect(names).toHaveLength(77);
+    expect(names).toHaveLength(78);
     expect(names).toEqual(
       expect.arrayContaining([
         "layout.layouts.list",
@@ -153,6 +153,7 @@ describe("buildMcpServer", () => {
         "layout.text.style",
         "layout.text.setProps",
         "layout.page.get",
+        "layout.page.add",
         "layout.page.setProps",
         "layout.image.get",
         "layout.image.setProps",

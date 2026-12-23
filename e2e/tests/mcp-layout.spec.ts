@@ -531,6 +531,27 @@ test.describe.serial("MCP 도구 전체 검증 (crossPage 제외)", () => {
     expect(Number(domGap)).toBeCloseTo(5, 1);
   });
 
+  test("layout.page.add — 페이지 추가 및 createdIds 보고", async () => {
+    const result = await write("layout.page.add", { count: 2, position: "end" }, "면 2개 추가");
+    const createdIds = result.createdIds as unknown;
+    expect(Array.isArray(createdIds)).toBe(true);
+    if (!Array.isArray(createdIds)) return;
+    expect(createdIds).toHaveLength(2);
+
+    const summary = await callTool(mcp.client, "layout.document.summary", {
+      layoutUid: cfg.layoutUid,
+      sessionKey,
+    });
+    const summaryPages = (summary.summary as { pages?: Array<{ id: string }> } | undefined)?.pages ?? [];
+    const addedIds = summaryPages
+      .map((p) => p.id)
+      .filter((id) => (createdIds as string[]).includes(id));
+    expect(addedIds).toHaveLength(2);
+
+    const createdId = String(createdIds[0]);
+    await expect(page.locator(`x-layout-page[id="${createdId}"]`)).toHaveCount(1);
+  });
+
   // ── 텍스트/이미지 쓰기 ────────────────────────────────────────────────────
   test("layout.text.replace — 전체 내용 교체 후 반영", async () => {
     await write("layout.text.replace", { id: textA, content: "교체된 본문" });
