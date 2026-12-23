@@ -21,6 +21,7 @@ import {
   MasterOverrideOpSchema,
   MasterReapplyLayoutOpSchema,
   PageSetPropsOpSchema,
+  PageAddOpSchema,
   PageSetSectionOpSchema,
   AnchorInsertOpSchema,
   XrefInsertParamsBaseSchema,
@@ -233,6 +234,7 @@ export const MasterDetachParamsSchema = MasterDetachOpSchema.omit({ op: true });
 export const MasterReapplyLayoutParamsSchema = MasterReapplyLayoutOpSchema.omit({ op: true });
 export const MasterConnectPrimaryTextFlowParamsSchema = MasterConnectPrimaryTextFlowOpSchema.omit({ op: true });
 export const PageSetSectionParamsSchema = PageSetSectionOpSchema.omit({ op: true });
+export const PageAddParamsSchema = PageAddOpSchema.omit({ op: true });
 export const AnchorInsertParamsSchema = AnchorInsertOpSchema.omit({ op: true });
 export const XrefInsertParamsSchema = XrefInsertParamsBaseSchema;
 export const XrefUpdateAllParamsSchema = XrefUpdateAllOpSchema.omit({ op: true });
@@ -387,6 +389,16 @@ export const EDITOR_TOOL_SPECS: readonly EditorToolSpec[] = [
   },
 
   // ── Page writes ───────────────────────────────────────────────────────────
+  {
+    name: "layout.page.add",
+    description:
+      "Add 1..N pages. Inheritance: master from active page context, geometry from master slot or document defaults. " +
+      "Use layout.page.setProps afterwards for precise geometry.",
+    kind: "op",
+    op: "page.add",
+    paramsSchema: PageAddParamsSchema,
+    featureGate: "pages",
+  },
   {
     name: "layout.page.setProps",
     description:

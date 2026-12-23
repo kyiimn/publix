@@ -7,6 +7,7 @@ import {
   FrameCreateOpSchema,
   FrameAlignOpSchema,
   FrameDistributeOpSchema,
+  PageAddOpSchema,
   TocSetStyleOpSchema,
 } from './layout-op.schema.js';
 
@@ -239,5 +240,57 @@ describe('toc.setStyle InDesign parity fields', () => {
         numberedParagraphs: 'invalidOption',
       }),
     ).toThrow();
+  });
+});
+
+describe('page.add', () => {
+  it('parses a minimal page.add op with all options omitted', () => {
+    const op = LayoutOpSchema.parse({ op: 'page.add' });
+    expect(op).toEqual({ op: 'page.add' });
+    expect(layoutOpTargetIds(op)).toEqual([]);
+  });
+
+  it('resolves anchorPageId as the target id when provided', () => {
+    const op = LayoutOpSchema.parse({ op: 'page.add', anchorPageId: 'p1' });
+    expect(layoutOpTargetIds(op)).toEqual(['p1']);
+  });
+
+  it('accepts count boundaries and rejects out-of-range counts', () => {
+    expect(PageAddOpSchema.parse({ op: 'page.add', count: 1 }).count).toBe(1);
+    expect(PageAddOpSchema.parse({ op: 'page.add', count: 100 }).count).toBe(100);
+    expect(() => LayoutOpSchema.parse({ op: 'page.add', count: 0 })).toThrow();
+    expect(() => LayoutOpSchema.parse({ op: 'page.add', count: 101 })).toThrow();
+    expect(() => LayoutOpSchema.parse({ op: 'page.add', count: 1.5 })).toThrow();
+  });
+
+  it('rejects invalid position literals and empty ids', () => {
+    expect(() => LayoutOpSchema.parse({ op: 'page.add', position: 'middle' })).toThrow();
+    expect(() => LayoutOpSchema.parse({ op: 'page.add', anchorPageId: '' })).toThrow();
+    expect(() => LayoutOpSchema.parse({ op: 'page.add', masterId: '' })).toThrow();
+    expect(() => LayoutOpSchema.parse({ op: 'page.add', styleName: '' })).toThrow();
+    expect(() => LayoutOpSchema.parse({ op: 'page.add', pageNumber: 0 })).toThrow();
+  });
+
+  it('accepts the full option set', () => {
+    const op = LayoutOpSchema.parse({
+      op: 'page.add',
+      count: 3,
+      position: 'before-active',
+      anchorPageId: 'p2',
+      pageNumber: 5,
+      masterId: 'm-1',
+      sectionName: '제2장',
+      styleName: 'body',
+    });
+    expect(op).toMatchObject({
+      op: 'page.add',
+      count: 3,
+      position: 'before-active',
+      anchorPageId: 'p2',
+      pageNumber: 5,
+      masterId: 'm-1',
+      sectionName: '제2장',
+      styleName: 'body',
+    });
   });
 });

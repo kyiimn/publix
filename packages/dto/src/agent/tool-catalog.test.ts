@@ -9,11 +9,24 @@ import {
 } from "./tool-catalog.js";
 
 describe("@publix/dto tool-catalog", () => {
-  it("exposes 62 unique product-neutral editor tools and 4 resource tools", () => {
-    expect(EDITOR_TOOL_SPECS).toHaveLength(62);
+  it("exposes 63 unique product-neutral editor tools and 4 resource tools", () => {
+    expect(EDITOR_TOOL_SPECS).toHaveLength(63);
     expect(EDITOR_RESOURCE_TOOL_SPECS).toHaveLength(4);
     const names = [...EDITOR_TOOL_SPECS, ...EDITOR_RESOURCE_TOOL_SPECS].map((s) => s.name);
-    expect(new Set(names).size).toBe(66);
+    expect(new Set(names).size).toBe(67);
+  });
+
+  it("exposes layout.page.add gated by pages", () => {
+    const spec = EDITOR_TOOL_SPECS.find((s) => s.name === "layout.page.add");
+    expect(spec?.kind).toBe("op");
+    if (spec?.kind !== "op") throw new Error("page.add op spec missing");
+    expect(spec.op).toBe("page.add");
+    expect(spec.featureGate).toBe("pages");
+    expect(spec.annotations?.destructiveHint).toBeUndefined();
+    expect(spec.paramsSchema.parse({ count: 3, position: "end" })).toMatchObject({
+      count: 3,
+      position: "end",
+    });
   });
 
   it("exposes hangingIndent on layout.footnote.setOptions through the schema", () => {
@@ -143,7 +156,7 @@ describe("@publix/dto tool-catalog", () => {
       [...EDITOR_TOOL_SPECS, ...EDITOR_RESOURCE_TOOL_SPECS],
       "webmcp",
     );
-    expect(manifest).toHaveLength(66);
+    expect(manifest).toHaveLength(67);
     expect(() => JSON.stringify(manifest)).not.toThrow();
   });
 });

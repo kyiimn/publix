@@ -15,6 +15,21 @@ import { z } from "zod";
  * ```
  */
 
+/**
+ * `page.add`·페이지 추가 UI가 공유하는 삽입 위치 리터럴(단일 소스 — D-13).
+ *
+ * - `'after-active'`: 앵커 면 뒤(앵커가 없으면 문서 끝)
+ * - `'before-active'`: 앵커 면 앞(앵커가 없으면 문서 처음)
+ * - `'start'` / `'end'`: 문서 처음/끝
+ */
+export const PAGE_ADD_POSITIONS = ['after-active', 'before-active', 'start', 'end'] as const;
+
+/** 삽입 위치(활성 면 기준은 실행 시점 앵커로 해석된다). */
+export type PageAddPosition = (typeof PAGE_ADD_POSITIONS)[number];
+
+/** 한 번의 페이지 추가 연산이 만들 수 있는 최대 면 수(단일 소스 — D-04/D-15). */
+export const PAGE_ADD_MAX_COUNT = 100;
+
 /** Moves a frame to an absolute position (mm). */
 export const FrameMoveOpSchema = z.object({
   op: z.literal("frame.move"),
@@ -314,6 +329,51 @@ export const PageSetPropsOpSchema = z.object({
     .optional()
     .describe("Deprecated: ignored for spread slot layout; use pageNumber parity."),
   spreadPages: z.number().int().positive().optional(),
+});
+
+/**
+ * 1..N면을 추가한다. 기하·스타일은 문서 기본값+마스터 문맥 상속으로 결정되며,
+ * 정밀 기하 지정은 후속 `page.setProps`로 수행한다(D-11).
+ */
+export const PageAddOpSchema = z.object({
+  op: z.literal("page.add"),
+  count: z
+    .number()
+    .int()
+    .min(1)
+    .max(PAGE_ADD_MAX_COUNT)
+    .optional()
+    .describe("추가할 면 수(기본 1)"),
+  position: z
+    .enum(PAGE_ADD_POSITIONS)
+    .optional()
+    .describe("삽입 위치(기본 'after-active'). pageNumber 지정 시 무시된다"),
+  anchorPageId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("'after-active'/'before-active'의 기준 면 id. 생략 시 활성 면"),
+  pageNumber: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe("첫 면의 explicit 면번호. 지정 시 번호 정렬 삽입"),
+  masterId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("적용할 마스터 id. 생략 시 활성 면 마스터 문맥 상속"),
+  sectionName: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("첫 면의 섹션명(생략 시 엔진 전방 상속)"),
+  styleName: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("추가하는 면들의 기본 명명 문단 스타일 이름(문서 styles에 존재해야 한다)"),
 });
 
 /** Grid coordinate of a table cell (logical, accounting for spans). */
@@ -842,6 +902,7 @@ export const LayoutOpSchema = z.discriminatedUnion("op", [
   FrameCreateOpSchema,
   FrameDeleteOpSchema,
   PageSetPropsOpSchema,
+  PageAddOpSchema,
   TableEditOpSchema,
   TableThreadOpSchema,
   TableSplitOpSchema,
@@ -953,6 +1014,8 @@ export const layoutOpTargetIds = (op: LayoutOp): string[] => {
     case "master.override":
     case "page.setSection":
       return [op.pageId];
+    case "page.add":
+      return op.anchorPageId !== undefined ? [op.anchorPageId] : [];
     case "anchor.insert":
     case "xref.insert":
       return [op.frameId];
@@ -1026,6 +1089,8 @@ export type FrameCreateOp = z.infer<typeof FrameCreateOpSchema>;
 export type FrameDeleteOp = z.infer<typeof FrameDeleteOpSchema>;
 /** Parsed `page.setProps` op. */
 export type PageSetPropsOp = z.infer<typeof PageSetPropsOpSchema>;
+/** Parsed `page.add` op. */
+export type PageAddOp = z.infer<typeof PageAddOpSchema>;
 /** Parsed table cell coordinate. */
 export type CellCoord = z.infer<typeof CellCoordSchema>;
 /** Parsed table edit descriptor. */
