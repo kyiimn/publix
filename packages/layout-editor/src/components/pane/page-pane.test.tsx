@@ -116,6 +116,30 @@ describe('PagePane 드래그 어포던스', () => {
   });
 });
 
+describe('PagePane 페이지 컨텍스트 메뉴', () => {
+  it('우클릭한 페이지 id로 페이지 설정 다이얼로그를 연다', () => {
+    const onEditPageSetting = vi.fn();
+    const { container } = render(
+      <PagePane
+        pages={pages}
+        spreadPages={1}
+        ghostAspect={1.41}
+        activePageId="p1"
+        selectedPageIds={['p1']}
+        mode="auto"
+        onModeChange={(): void => undefined}
+        onPageClick={(): void => undefined}
+        onPageDoubleClick={(): void => undefined}
+        onEditPageSetting={onEditPageSetting}
+      />,
+    );
+
+    fireEvent.contextMenu(getCell(container, 'p2'), { clientX: 20, clientY: 20 });
+    fireEvent.click(screen.getByText('페이지 설정...'));
+    expect(onEditPageSetting).toHaveBeenCalledWith('p2');
+  });
+});
+
 describe('PagePane 마스터 페이지 UI', () => {
   it('마스터 스트립과 페이지 셀의 masterPrefix 배지 및 sectionName 마커를 렌더한다', () => {
     const pagesWithMaster: PageListItem[] = [

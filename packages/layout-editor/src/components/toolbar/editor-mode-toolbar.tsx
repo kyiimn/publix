@@ -24,7 +24,6 @@ import {
   Magnet,
   PenTool,
   SquareDashed,
-  Settings2,
   Undo2,
   Redo2,
   Trash2,
@@ -81,7 +80,6 @@ const TOOLBAR_ITEMS: ReadonlyArray<{
   { mode: 'draw-line', label: '선 그리기 (Shift: 수평/수직/45°)', shortcutKey: 'L', Icon: Slash },
 ] as const;
 
-import { type LayoutEditorRole } from '../frame/frame-role';
 
 type EditorModeToolbarProps = {
   /** 현재 활성 툴바 모드. */
@@ -112,10 +110,6 @@ type EditorModeToolbarProps = {
   isPreviewMode?: boolean;
   /** 통합 미리보기 모드 토글 콜백. */
   onTogglePreviewMode?: () => void;
-  /** LayoutEditor의 역할. `'header'` 역할이면 면 설정 버튼 숨김. */
-  editorRole: LayoutEditorRole | undefined;
-  /** 면 설정 다이얼로그 열기 콜백. */
-  onPageSettingOpen: () => void;
   /** 실행 취소 가능 여부. 미지정 시 편집 버튼 그룹을 표시하지 않는다. */
   canUndo?: boolean;
   /** 다시 실행 가능 여부. */
@@ -186,8 +180,6 @@ export function EditorModeToolbar({
   onShowRulersChange,
   isPreviewMode = false,
   onTogglePreviewMode,
-  editorRole,
-  onPageSettingOpen,
   canUndo,
   canRedo,
   onUndo,
@@ -427,29 +419,6 @@ export function EditorModeToolbar({
         </Tooltip>
       )}
       <div className="flex-1" />
-      {editorRole !== 'header' && (
-        <>
-          <Tooltip>
-            <TooltipTrigger
-              render={(props) => (
-                <Button
-                  {...props}
-                  type="button"
-                  variant="ghost"
-                  onClick={onPageSettingOpen}
-                  className="flex h-auto w-8 flex-col items-center gap-1.5 py-1.5"
-                  aria-label="페이지 설정"
-                >
-                  <Settings2 className="size-4" />
-                  <span className="text-xs text-muted-foreground" style={{ writingMode: 'vertical-rl' }}>페이지 설정</span>
-                </Button>
-              )}
-            />
-            <TooltipContent side="right">페이지 설정</TooltipContent>
-          </Tooltip>
-          <Separator />
-        </>
-      )}
       <ShortcutHelpDialog />
     </div>
   );

@@ -3855,51 +3855,48 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
   const handleDeleteClick = React.useCallback((): void => {
     setDeleteConfirmOpen(true);
   }, []);
-  const handlePageSettingOpen = React.useCallback((): void => {
-    const targets = editingContextRef.current.kind === 'master'
-      ? (effectiveActivePageId !== null ? [effectiveActivePageId] : [])
-      : (selectedPageIds.length > 0 ? [...selectedPageIds] : activePageId !== null ? [activePageId] : []);
-    setPageSettingTargetIds(targets);
-    const page = getActivePageElement();
-    if (page) {
-      // engine dirty 시 extractData가 throw하므로(DirtyPendingError 계약) 먼저 커밋한다.
-      page.engine?.ensureCommitted();
-      const pageDoc = page.data;
-      const docLike: DocumentData = {
-        paragraphStyle: pageDoc.paragraphStyle,
-        textStyle: pageDoc.textStyle,
-        width: pageDoc.width,
-        height: pageDoc.height,
-        paddingTop: pageDoc.paddingTop ?? 0,
-        paddingRight: pageDoc.paddingRight ?? 0,
-        paddingBottom: pageDoc.paddingBottom ?? 0,
-        paddingLeft: pageDoc.paddingLeft ?? 0,
-        columns: pageDoc.columns,
-        gap: pageDoc.gap,
-      };
-      setColumnSetting(extractColumnSetting(docLike));
-      setTextStyle(extractTextStyleSetting(docLike));
-      setParagraphStyle(extractParagraphStyleSetting(docLike));
-      const effectivePageNumber = editingContextRef.current.kind === 'master'
-        ? null
-        : (focusPages.find((p) => p.id === page.id)?.pageNumber ?? null);
-      setPageSettingTarget({
-        pageNumber: effectivePageNumber,
-        width: pageDoc.width,
-        height: pageDoc.height,
-        paddingTop: pageDoc.paddingTop ?? 0,
-        paddingRight: pageDoc.paddingRight ?? 0,
-        paddingBottom: pageDoc.paddingBottom ?? 0,
-        paddingLeft: pageDoc.paddingLeft ?? 0,
-        bleedTop: pageDoc.bleedTop ?? 0,
-        bleedRight: pageDoc.bleedRight ?? 0,
-        bleedBottom: pageDoc.bleedBottom ?? 0,
-        bleedLeft: pageDoc.bleedLeft ?? 0,
-        ...(pageDoc.styleName !== undefined && { styleName: pageDoc.styleName }),
-      });
-    }
+  const handlePageSettingOpen = React.useCallback((pageId: string): void => {
+    if (editingContextRef.current.kind === 'master') return;
+    const element = layoutPageRef.current;
+    if (!element) return;
+    ensureSpreadMounted(pageId);
+    const page = element.items.find((item) => item.id === pageId);
+    if (!page) return;
+    // engine dirty 시 extractData가 throw하므로(DirtyPendingError 계약) 먼저 커밋한다.
+    page.engine?.ensureCommitted();
+    const pageDoc = page.data;
+    const docLike: DocumentData = {
+      paragraphStyle: pageDoc.paragraphStyle,
+      textStyle: pageDoc.textStyle,
+      width: pageDoc.width,
+      height: pageDoc.height,
+      paddingTop: pageDoc.paddingTop ?? 0,
+      paddingRight: pageDoc.paddingRight ?? 0,
+      paddingBottom: pageDoc.paddingBottom ?? 0,
+      paddingLeft: pageDoc.paddingLeft ?? 0,
+      columns: pageDoc.columns,
+      gap: pageDoc.gap,
+    };
+    setPageSettingTargetIds([pageId]);
+    setColumnSetting(extractColumnSetting(docLike));
+    setTextStyle(extractTextStyleSetting(docLike));
+    setParagraphStyle(extractParagraphStyleSetting(docLike));
+    setPageSettingTarget({
+      pageNumber: focusPages.find((p) => p.id === pageId)?.pageNumber ?? null,
+      width: pageDoc.width,
+      height: pageDoc.height,
+      paddingTop: pageDoc.paddingTop ?? 0,
+      paddingRight: pageDoc.paddingRight ?? 0,
+      paddingBottom: pageDoc.paddingBottom ?? 0,
+      paddingLeft: pageDoc.paddingLeft ?? 0,
+      bleedTop: pageDoc.bleedTop ?? 0,
+      bleedRight: pageDoc.bleedRight ?? 0,
+      bleedBottom: pageDoc.bleedBottom ?? 0,
+      bleedLeft: pageDoc.bleedLeft ?? 0,
+      ...(pageDoc.styleName !== undefined && { styleName: pageDoc.styleName }),
+    });
     setPageSettingOpen(true);
-  }, [getActivePageElement, effectiveActivePageId, selectedPageIds, activePageId, focusPages]);
+  }, [ensureSpreadMounted, focusPages]);
   const textFrameFrameCount = React.useMemo(
     (): number => selectedLayouts.filter((l) => l.contentType === 'text-frame').length,
     [selectedLayouts],
@@ -4350,8 +4347,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                   onShowRulersChange={handleShowRulersChange}
                   isPreviewMode={isPreviewMode}
                   onTogglePreviewMode={handleTogglePreviewMode}
-                  editorRole={role}
-                  onPageSettingOpen={handlePageSettingOpen}
                 />
               )}
               <div
@@ -4516,6 +4511,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                     onRemovePages: requestRemovePages,
                     onReorderPages: handleReorderPages,
                     onEditPageNumber: handleEditPageNumber,
+                    onEditPageSetting: handlePageSettingOpen,
                     onEditPageSpec: handleEditPageSpec,
                     onEditDocumentSpec: handleOpenDocumentSpec,
                     masters: pageData.masters ?? [],

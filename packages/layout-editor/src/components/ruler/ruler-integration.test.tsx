@@ -91,8 +91,6 @@ describe('Ruler & Guides UI Integration', () => {
       onShowPlaceholderBordersChange: vi.fn(),
       showRulers: true,
       onShowRulersChange: vi.fn(),
-      editorRole: undefined,
-      onPageSettingOpen: vi.fn(),
     };
 
     const { rerender } = render(
