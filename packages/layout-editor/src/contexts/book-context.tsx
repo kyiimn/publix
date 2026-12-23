@@ -31,8 +31,16 @@ export type BookDocumentStatusInfo = {
   isLock: boolean;
   lockUserName: string | null;
   lockExpiresAt: string | null;
-  documentUpdatedAt: string | null;
-  bookEntryUpdatedAt: string | null;
+  /** 문서 본문 최종 저장 시각(제목·잠금 등 메타데이터 제외) — `modified` 배지 문서 측 기준 */
+  documentContentUpdatedAt: string | null;
+  /** 북이 이 문서를 마지막으로 반영(번호 갱신)한 시각 — `modified` 배지 북 측 기준선 */
+  numberingRefreshedAt: string | null;
+};
+
+/** 번호 갱신이 실제로 읽은 문서와 그 버전. */
+export type BookDocumentVersionRef = {
+  documentId: string;
+  version: number;
 };
 
 /**
@@ -46,6 +54,15 @@ export type BookHostAdapter = {
   book: BookData | null;
   /** (선택) 문서 ID별 잠금·타임스탬프 상태 맵 — `in use`/`modified` 배지 판정 입력 */
   documentStatus?: ReadonlyMap<string, BookDocumentStatusInfo>;
+  /**
+   * (선택) 번호 갱신 반영 마킹 — 지정 버전 그대로인 문서의 북 반영 기준선을 갱신한다
+   * (수정됨 배지 해제 경로). 그 사이 저장된 문서는 건너뛴다.
+   */
+  markDocumentsRefreshed?: (documents: readonly BookDocumentVersionRef[]) => Promise<void>;
+  /** (선택) 호스트가 마지막으로 읽거나 저장한 문서 버전. 모르면 undefined. */
+  getDocumentVersion?: (documentId: string) => number | undefined;
+  /** (선택) `documentStatus`만 최신 서버 상태로 재조회한다(북 매니페스트는 바꾸지 않음). */
+  refreshDocumentStatus?: () => Promise<void>;
   /** 현재 편집기에서 열려 있는 문서 ID */
   activeDocumentId: string | null;
   /** 문서 ID로 최신 DocumentData 로드 (열려 있는 문서는 에디터 라이브 상태 우선) */

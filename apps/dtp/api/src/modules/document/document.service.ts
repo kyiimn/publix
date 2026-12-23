@@ -336,6 +336,7 @@ export class DocumentService {
     try {
       await prisma.$transaction(async (tx) => {
         await acquireDocumentContentLock(tx, uid);
+        const contentSavedAt = new Date();
         const currentEdition = await tx.edition.findFirst({
           where: { uid: doc.editionUid, companyUid },
         });
@@ -364,6 +365,7 @@ export class DocumentService {
           },
           data: {
             storageUid: stagedStorageUid,
+            contentSavedAt,
             version: { increment: 1 },
             updatedUserUid: user.uid,
           },

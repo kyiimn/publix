@@ -41,8 +41,8 @@ const detail = {
       lockUserUid: null,
       lockUserName: null,
       lockExpiresAt: null,
-      documentUpdatedAt: '2026-12-19T01:00:00.000Z',
-      bookEntryUpdatedAt: '2026-12-19T02:00:00.000Z',
+      documentContentUpdatedAt: '2026-12-19T01:00:00.000Z',
+      numberingRefreshedAt: '2026-12-19T02:00:00.000Z',
     },
     {
       uid: 'bd2',
@@ -58,8 +58,8 @@ const detail = {
       lockUserUid: 'u9',
       lockUserName: '다른 편집자',
       lockExpiresAt: '2026-12-19T03:00:00.000Z',
-      documentUpdatedAt: '2026-12-19T01:30:00.000Z',
-      bookEntryUpdatedAt: '2026-12-19T01:00:00.000Z',
+      documentContentUpdatedAt: '2026-12-19T01:30:00.000Z',
+      numberingRefreshedAt: '2026-12-19T01:00:00.000Z',
     },
   ],
   createdAt: '2026-12-19T00:00:00.000Z',
@@ -103,8 +103,8 @@ describe('createApiBookAdapter', () => {
       isLock: true,
       lockUserName: '다른 편집자',
       lockExpiresAt: '2026-12-19T03:00:00.000Z',
-      documentUpdatedAt: '2026-12-19T01:30:00.000Z',
-      bookEntryUpdatedAt: '2026-12-19T01:00:00.000Z',
+      documentContentUpdatedAt: '2026-12-19T01:30:00.000Z',
+      numberingRefreshedAt: '2026-12-19T01:00:00.000Z',
     });
 
     const doc = await adapter.loadDocument('d1');
@@ -419,6 +419,92 @@ describe('createApiBookAdapter', () => {
       }),
     ).rejects.toThrow('새 문서 추가에는 문서 템플릿 선택이 필요합니다.');
     expect(postBodies).toHaveLength(0);
+  });
+
+  it('markDocumentsRefreshed PATCHes the endpoint and refreshes book/status snapshots', async () => {
+    const updatedDetail = {
+      ...detail,
+      version: 2,
+      documents: detail.documents.map((doc, index) =>
+        index === 0 ? { ...doc, numberingRefreshedAt: '2026-12-20T00:00:00.000Z' } : doc,
+      ),
+    };
+    let patchedBody: Record<string, unknown> | undefined;
+    mocks.fetchApi.mockImplementation(async (endpoint: string, options?: RequestInit) => {
+      const method = options?.method ?? 'GET';
+      if (endpoint === '/books/b1' && method === 'GET') return detail;
+      if (endpoint === '/books/b1/documents/numbering-refreshed' && method === 'PATCH') {
+        patchedBody = JSON.parse((options?.body as string | undefined) ?? '{}') as Record<
+          string,
+          unknown
+        >;
+        return updatedDetail;
+      }
+      return undefined;
+    });
+    const adapter = await createApiBookAdapter({ bookUid: 'b1', activeDocumentId: 'd1' });
+    await adapter.markDocumentsRefreshed?.([
+      { documentId: 'd1', version: 1 },
+      { documentId: 'd2', version: 1 },
+    ]);
+    expect(patchedBody).toEqual({
+      documents: [
+        { documentUid: 'd1', version: 1 },
+        { documentUid: 'd2', version: 1 },
+      ],
+    });
+    expect(adapter.documentStatus?.get('d1')?.numberingRefreshedAt).toBe(
+      '2026-12-20T00:00:00.000Z',
+    );
+    expect(adapter.getBookVersion?.()).toBe(2);
+  });
+
+  it('getDocumentVersion returns the last loaded or saved version', async () => {
+    mocks.fetchApi.mockImplementation(async (endpoint: string, options?: RequestInit) => {
+      const method = options?.method ?? 'GET';
+      if (endpoint === '/books/b1' && method === 'GET') return detail;
+      if (endpoint === '/documents/d1/content' && method === 'GET') {
+        return { data: { id: 'd1', pages: [] }, version: 3 };
+      }
+      if (endpoint === '/documents/d1/content' && method === 'PUT') return { version: 4 };
+      return undefined;
+    });
+    const adapter = await createApiBookAdapter({ bookUid: 'b1', activeDocumentId: 'd1' });
+    expect(adapter.getDocumentVersion?.('d1')).toBeUndefined();
+    await adapter.loadDocument('d1');
+    expect(adapter.getDocumentVersion?.('d1')).toBe(3);
+    await adapter.saveDocument(
+      'd1',
+      { id: 'd1', pages: [] } as unknown as Parameters<typeof adapter.saveDocument>[1],
+    );
+    expect(adapter.getDocumentVersion?.('d1')).toBe(4);
+  });
+
+  it('refreshDocumentStatus updates only the status map', async () => {
+    const refreshedDetail = {
+      ...detail,
+      version: 5,
+      documents: detail.documents.map((doc, index) =>
+        index === 0 ? { ...doc, numberingRefreshedAt: '2026-12-21T00:00:00.000Z' } : doc,
+      ),
+    };
+    let getCount = 0;
+    mocks.fetchApi.mockImplementation(async (endpoint: string, options?: RequestInit) => {
+      const method = options?.method ?? 'GET';
+      if (endpoint === '/books/b1' && method === 'GET') {
+        getCount += 1;
+        return getCount === 1 ? detail : refreshedDetail;
+      }
+      return undefined;
+    });
+    const adapter = await createApiBookAdapter({ bookUid: 'b1', activeDocumentId: 'd1' });
+    const bookRef = adapter.book;
+    await adapter.refreshDocumentStatus?.();
+    expect(adapter.documentStatus?.get('d1')?.numberingRefreshedAt).toBe(
+      '2026-12-21T00:00:00.000Z',
+    );
+    expect(adapter.book).toBe(bookRef);
+    expect(adapter.getBookVersion?.()).toBe(1);
   });
 
   it('loads printSpec from edition response when provided', async () => {

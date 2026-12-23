@@ -452,6 +452,7 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
 | assigned_user_uid | varchar(36)? | FK → dtp_user, SetNull | D7 — 북 구성 슬롯의 임무 배정(권한 아님, 인계/뱃지/카드 용도) |
 | created_user_uid / updated_user_uid | varchar(36)? | FK → dtp_user, SetNull | |
 | created_at / updated_at | timestamp | | |
+| content_saved_at | timestamp | NOT NULL DEFAULT now() | 본문 저장 시각 — 제목·담당자·잠금 등 메타데이터 변경 제외(북 패널 `modified` 배지 기준) |
 
 - **Index:** `[company_uid, edition_uid]`, `[is_lock, lock_expires_at]`, `[company_uid, assigned_user_uid]`
 
@@ -489,6 +490,7 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
 | cached_list_seeds | jsonb? | nullable | BookListSeeds — continueAcrossBook 명명 목록 시드 캐시 |
 | cached_note_seeds | jsonb? | nullable | BookNoteSeeds — 각주/미주 북 연속 시드 캐시 |
 | created_at / updated_at | timestamp | | |
+| numbering_refreshed_at | timestamp | NOT NULL DEFAULT now() | 북이 이 문서를 마지막으로 반영(번호 갱신)한 시각 — `modified` 배지 기준선. reorder·제목·번호옵션 변경으로는 갱신되지 않음 |
 
 - **Unique:** `[book_uid, sort_order]` — **재정렬 시 2단계 음수 오프셋 갱신의 전제(반드시 유지)**
 - **Unique:** `[book_uid, document_uid]`

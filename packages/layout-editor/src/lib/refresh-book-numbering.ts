@@ -12,7 +12,7 @@ import {
   type DocumentData,
   type ListCounterState,
 } from 'layout-element/react';
-import type { BookContextValue } from '../contexts';
+import type { BookContextValue, BookDocumentVersionRef } from '../contexts';
 import { loadBookDocsMap } from './book-io';
 import {
   hasDocumentNoteActivity,
@@ -133,6 +133,9 @@ const computeDocumentSeeds = (
  * 엔진 `DocumentEngine`을 재사용한다. `page-section`/`all`은 `cachedPageRange`를,
  * `chapter-paragraph`/`all`은 `cachedListSeeds`·`cachedNoteSeeds`를 갱신한다.
  *
+ * 마킹: 실제로 읽은 문서만 읽은 버전과 함께 `markDocumentsRefreshed`로 전달한다
+ * (값 diff와 무관). 누락 문서와 편집 불가 발행본은 제외한다.
+ *
  * @param book - 현재 북 매니페스트
  * @param ctx - 어댑터·활성 문서 라이브 상태·통지 콜백
  * @param scope - 갱신 스코프
@@ -149,13 +152,23 @@ export const refreshBookNumbering = async (
   ctx: RefreshBookNumberingContext,
   scope: RefreshBookNumberingScope,
 ): Promise<RefreshBookNumberingResult> => {
-  const { docsById, missingIds } = await loadBookDocsMap(book, {
-    adapter: ctx.adapter,
-    activeDocumentId: ctx.activeDocumentId,
-    ...(ctx.getActiveDocumentData !== undefined && {
-      getActiveDocumentData: ctx.getActiveDocumentData,
-    }),
-  });
+  const loadedVersions: BookDocumentVersionRef[] = [];
+  const { docsById, missingIds } = await loadBookDocsMap(
+    book,
+    {
+      adapter: ctx.adapter,
+      activeDocumentId: ctx.activeDocumentId,
+      ...(ctx.getActiveDocumentData !== undefined && {
+        getActiveDocumentData: ctx.getActiveDocumentData,
+      }),
+    },
+    {
+      onDocumentLoaded: (documentId) => {
+        const version = ctx.adapter.getDocumentVersion?.(documentId);
+        if (version !== undefined) loadedVersions.push({ documentId, version });
+      },
+    },
+  );
   const numbering = resolveBookNumbering(book, docsById);
   const updatePageSection = scope === 'page-section' || scope === 'all';
   const updateChapterParagraph = scope === 'chapter-paragraph' || scope === 'all';
@@ -233,8 +246,17 @@ export const refreshBookNumbering = async (
   if (updatedDocumentIds.length > 0) {
     await ctx.saveBook({ ...book, documents });
   }
-  ctx.notifyNumberingChanged();
-  ctx.notifyChanged();
+  // 무재배번 편집(캐시값 동일 → saveBook 생략) 시에도 배지가 풀리도록 읽은 문서를 마킹한다.
+  // 편집할 수 없는 발행본에서는 서버가 거부하므로 건너뛴다.
+  try {
+    if (loadedVersions.length > 0 && ctx.adapter.canEditDocuments !== false) {
+      await ctx.adapter.markDocumentsRefreshed?.(loadedVersions);
+    }
+  } finally {
+    // 마킹이 실패해도 캐시는 이미 저장됐으므로 화면 번호는 갱신한다.
+    ctx.notifyNumberingChanged();
+    ctx.notifyChanged();
+  }
 
   return { scope, updatedDocumentIds, missingDocumentIds: missingIds };
 };

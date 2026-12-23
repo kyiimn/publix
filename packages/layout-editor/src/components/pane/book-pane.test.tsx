@@ -291,8 +291,8 @@ describe('BookPane', () => {
           isLock: true,
           lockUserName: '편집자',
           lockExpiresAt: '2999-01-01T00:00:00.000Z',
-          documentUpdatedAt: null,
-          bookEntryUpdatedAt: null,
+          documentContentUpdatedAt: null,
+          numberingRefreshedAt: null,
         },
       ],
       [
@@ -301,8 +301,8 @@ describe('BookPane', () => {
           isLock: false,
           lockUserName: null,
           lockExpiresAt: null,
-          documentUpdatedAt: '2026-12-20T11:00:00.000Z',
-          bookEntryUpdatedAt: '2026-12-20T10:00:00.000Z',
+          documentContentUpdatedAt: '2026-12-20T11:00:00.000Z',
+          numberingRefreshedAt: '2026-12-20T10:00:00.000Z',
         },
       ],
       [
@@ -311,8 +311,8 @@ describe('BookPane', () => {
           isLock: false,
           lockUserName: null,
           lockExpiresAt: null,
-          documentUpdatedAt: '2026-12-20T09:00:00.000Z',
-          bookEntryUpdatedAt: '2026-12-20T10:00:00.000Z',
+          documentContentUpdatedAt: '2026-12-20T09:00:00.000Z',
+          numberingRefreshedAt: '2026-12-20T10:00:00.000Z',
         },
       ],
     ]);

@@ -41,8 +41,8 @@ export type BookDocumentItemResponse = {
   lockUserUid: string | null;
   lockUserName: string | null;
   lockExpiresAt: string | null;
-  documentUpdatedAt: string | null;
-  bookEntryUpdatedAt: string | null;
+  documentContentUpdatedAt: string | null;
+  numberingRefreshedAt: string | null;
 };
 
 /** Response type for GET /books/:uid (book manifest + document lock state). */

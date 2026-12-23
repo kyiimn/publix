@@ -1,5 +1,8 @@
+import { createLogger } from '@publix/core';
 import type { BookData, DocumentData } from 'layout-element/react';
 import type { BookContextValue } from '../contexts';
+
+const logger = createLogger('BookIo');
 
 export type LoadedBookDocsResult = {
   docsById: Map<string, DocumentData>;
@@ -14,6 +17,8 @@ export type SaveBookChangedDocsResult = {
 export type LoadBookDocsMapOptions = {
   /** true(기본)면 활성 문서는 편집기 라이브 데이터(getActiveDocumentData)를 우선 사용. false면 저장본만 로드. */
   preferActiveLive?: boolean;
+  /** 문서 하나를 확보한 직후 호출된다(누락 문서는 호출하지 않음). 읽은 시점의 버전 기록용. */
+  onDocumentLoaded?: (documentId: string) => void;
 };
 
 export type SaveBookChangedDocsOptions = {
@@ -42,13 +47,17 @@ export const loadBookDocsMap = async (
       const live = ctx.getActiveDocumentData?.();
       if (live !== undefined) {
         docsById.set(entry.id, live);
+        options?.onDocumentLoaded?.(entry.id);
         continue;
       }
     }
     try {
       const doc = await ctx.adapter.loadDocument(entry.id);
       if (doc === null) missingIds.push(entry.id);
-      else docsById.set(entry.id, doc);
+      else {
+        docsById.set(entry.id, doc);
+        options?.onDocumentLoaded?.(entry.id);
+      }
     } catch {
       missingIds.push(entry.id);
     }
@@ -70,6 +79,7 @@ export const saveBookChangedDocs = async (
   const savedIds: string[] = [];
   const failedIds: string[] = [];
   const persistActiveDocument = options?.persistActiveDocument === true;
+  let persisted = false;
   for (const id of changedIds) {
     const doc = docsById.get(id);
     if (doc === undefined) continue;
@@ -81,6 +91,7 @@ export const saveBookChangedDocs = async (
     }
     try {
       await ctx.adapter.saveDocument(id, doc);
+      persisted = true;
       if (isActive && ctx.applyActiveDocument !== undefined) {
         ctx.applyActiveDocument(doc);
       }
@@ -88,6 +99,12 @@ export const saveBookChangedDocs = async (
     } catch {
       failedIds.push(id);
     }
+  }
+  if (persisted) {
+    // 문서 저장은 이미 끝났으므로 상태 재조회 실패를 저장 실패로 보고하지 않는다.
+    await ctx.adapter.refreshDocumentStatus?.().catch((error: unknown) => {
+      logger.warn('Failed to refresh book document status after save', { error });
+    });
   }
   return { savedIds, failedIds };
 };

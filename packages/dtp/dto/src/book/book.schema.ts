@@ -92,6 +92,22 @@ export const ReorderBookDocumentsSchema = z.object({
     }),
 });
 
+/** Schema for marking book documents as numbering-refreshed at the versions that were actually read. */
+export const MarkNumberingRefreshedSchema = z.object({
+  documents: z
+    .array(
+      z.object({
+        documentUid: z.string().uuid(),
+        version: z.number().int().min(1),
+      }),
+    )
+    .min(1)
+    .refine(
+      (docs) => new Set(docs.map((doc) => doc.documentUid)).size === docs.length,
+      { message: "documents에 중복된 문서 UID가 있습니다" },
+    ),
+});
+
 /** Schema for updating a book document entry metadata. */
 export const UpdateBookDocumentSchema = z.object({
   title: z.string().min(1).max(200).optional(),
@@ -160,6 +176,7 @@ export type CreateBookRequest = z.infer<typeof CreateBookSchema>;
 export type UpdateBookRequest = z.infer<typeof UpdateBookSchema>;
 export type AddBookDocumentRequest = z.infer<typeof AddBookDocumentSchema>;
 export type ReorderBookDocumentsRequest = z.infer<typeof ReorderBookDocumentsSchema>;
+export type MarkNumberingRefreshedRequest = z.infer<typeof MarkNumberingRefreshedSchema>;
 export type UpdateBookDocumentRequest = z.infer<typeof UpdateBookDocumentSchema>;
 export type SaveDocumentContentRequest = z.infer<typeof SaveDocumentContentSchema>;
 export type BatchUpdateBookDocumentsRequest = z.infer<

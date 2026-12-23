@@ -8,6 +8,7 @@ import {
   BookListQuerySchema,
   CreateBookSchema,
   EnqueueBookPdfSchema,
+  MarkNumberingRefreshedSchema,
   PackageBookSchema,
   ReorderBookDocumentsSchema,
   UpdateBookDocumentSchema,
@@ -152,6 +153,27 @@ export class BookController {
         entityType: "Book",
         entityUid: uid,
         metadata: { orderedDocUids: dto.orderedDocUids },
+      });
+      res.status(200).json({ ok: true, data: book });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  markNumberingRefreshed = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const user = requireUser(req);
+      const { uid } = uidParamSchema.parse(req.params);
+      const dto = MarkNumberingRefreshedSchema.parse(req.body);
+      const book = await this._service.markNumberingRefreshed(user.companyUid, user, uid, dto);
+      const actor = extractActor(user, req);
+      actor.requestId = req.requestId;
+      await logService.log(actor, {
+        action: LogAction.UPDATE,
+        module: LogModule.BOOK,
+        entityType: "Book",
+        entityUid: uid,
+        metadata: { numberingRefreshedDocuments: dto.documents },
       });
       res.status(200).json({ ok: true, data: book });
     } catch (error) {

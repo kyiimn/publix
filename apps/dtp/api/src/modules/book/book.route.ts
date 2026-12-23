@@ -15,6 +15,7 @@ router.patch("/:uid", controller.update);
 router.delete("/:uid", controller.delete);
 router.post("/:uid/documents", controller.addDocument);
 router.patch("/:uid/documents/reorder", controller.reorder);
+router.patch("/:uid/documents/numbering-refreshed", controller.markNumberingRefreshed);
 router.patch("/:uid/documents/:docUid", controller.updateDocument);
 router.delete("/:uid/documents/:docUid", controller.deleteDocument);
 router.post("/:uid/batch-update", controller.batchUpdate);

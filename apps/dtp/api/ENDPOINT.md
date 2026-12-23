@@ -220,6 +220,7 @@ Read models for the publisher's 출판물 dialog. `isLock`/`lockUser*` describe 
 | `DELETE /books/:uid` | `EDIT` + DRAFT (no QUEUED/RUNNING output jobs) | `204` | `409 ENTITY_IN_USE`, `409 EDITION_IMMUTABLE` |
 | `POST /books/:uid/documents { documentUid? \| title?+documentTemplateUid?, numberingOverride?, expectedPages? }` | `EDIT` + DRAFT | `201 BookDocumentItemResponse` (new doc clones template bytes; `expectedPages` is a mutable snapshot) | `422 VALIDATION_ERROR`, `404`, `409` |
 | `PATCH /books/:uid/documents/reorder` | `EDIT` + DRAFT (2-phase negative offset) | `200 BookDetailResponse` | `422 VALIDATION_ERROR`, `409` |
+| `PATCH /books/:uid/documents/numbering-refreshed { documents: [{ documentUid, version }] }` | `EDIT` + DRAFT (modified 배지 반영 기준 갱신; 버전이 다른 문서는 건너뜀) | `200 BookDetailResponse` | `404`, `403`, `409 EDITION_NOT_EDITABLE`, `409 EDITION_IMMUTABLE`, `422 VALIDATION_ERROR` (북 미소속·중복·빈 배열) |
 | `PATCH /books/:uid/documents/:docUid { title?, numberingOverride?, expectedPages?, cachedPageRange?, cachedListSeeds?, cachedNoteSeeds? }` | `EDIT` + DRAFT (`expectedPages: null` clears snapshot) | `200 BookDocumentItemResponse` | `404`, `409 DOCUMENT_LOCKED`, `422` |
 | `DELETE /books/:uid/documents/:docUid` | `EDIT` + DRAFT (auto-heals `styleSourceDocUid`) | `204` | `404`, `409` |
 | `POST /books/:uid/batch-update` | `EDIT` + DRAFT (atomic transaction) | `200 BookBatchUpdateResponse` | `404`, `409 BOOK_BATCH_CONFLICT` (`conflicts: string[]`), `422` |

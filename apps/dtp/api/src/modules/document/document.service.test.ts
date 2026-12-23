@@ -144,6 +144,12 @@ describe("document module", () => {
     });
 
     const data = { pages: [{ id: "p1", children: [] }] };
+    // 결정적 기준선: contentSavedAt을 epoch로 되돌려, 저장 시각(new Date())이 반드시 그보다 크도록 한다.
+    await prisma.document.update({
+      where: { uid: docUid },
+      data: { contentSavedAt: new Date(0) },
+    });
+    const before = (await prisma.document.findUniqueOrThrow({ where: { uid: docUid } })).contentSavedAt;
     const put = await adminAgent.put(`/documents/${docUid}/content`).send({ data, baseVersion: 1 });
     expect(put.status).toBe(200);
     expect(put.body.data.version).toBe(2);
@@ -152,9 +158,49 @@ describe("document module", () => {
     expect(content.body.data.version).toBe(2);
     expect(content.body.data.data).toEqual(data);
     const currentDocument = await prisma.document.findUniqueOrThrow({ where: { uid: docUid } });
+    expect(currentDocument.contentSavedAt.getTime()).toBeGreaterThan(before.getTime());
     expect(currentDocument.storageUid).not.toBe(initialStorageUid);
     const stored = JSON.parse((await readFile(storage.getPath(currentDocument.storageUid))).toString("utf-8")) as unknown;
     expect(stored).toEqual(data);
+  });
+
+  it("contentSavedAt is not bumped by title PATCH or lock lifecycle", async () => {
+    const editionUid = await createEdition();
+    const created = await adminAgent.post("/documents").send({ editionUid, title: "Saved At Doc" });
+    expect(created.status).toBe(201);
+    const docUid = created.body.data.uid as string;
+    // 결정적 기준선: epoch로 되돌린다. 제목·잠금 경로가 잘못 갱신하면 now(>0)로 바뀌어 감지된다.
+    await prisma.document.update({
+      where: { uid: docUid },
+      data: { contentSavedAt: new Date(0) },
+    });
+    const before = (await prisma.document.findUniqueOrThrow({ where: { uid: docUid } })).contentSavedAt;
+
+    const patched = await adminAgent.patch(`/documents/${docUid}`).send({ title: "Saved At Doc Renamed" });
+    expect(patched.status).toBe(200);
+    const afterPatch = await prisma.document.findUniqueOrThrow({ where: { uid: docUid } });
+    expect(afterPatch.contentSavedAt.getTime()).toBe(before.getTime());
+
+    const locked = await adminAgent
+      .post(`/documents/${docUid}/lock`)
+      .send({ sessionId: "test-session" });
+    expect(locked.status).toBe(200);
+    const afterLock = await prisma.document.findUniqueOrThrow({ where: { uid: docUid } });
+    expect(afterLock.contentSavedAt.getTime()).toBe(before.getTime());
+
+    const heartbeat = await adminAgent
+      .post(`/documents/${docUid}/lock/heartbeat`)
+      .send({ sessionId: "test-session" });
+    expect(heartbeat.status).toBe(200);
+    const afterHeartbeat = await prisma.document.findUniqueOrThrow({ where: { uid: docUid } });
+    expect(afterHeartbeat.contentSavedAt.getTime()).toBe(before.getTime());
+
+    const unlocked = await adminAgent
+      .delete(`/documents/${docUid}/lock`)
+      .send({ sessionId: "test-session" });
+    expect(unlocked.status).toBe(204);
+    const afterUnlock = await prisma.document.findUniqueOrThrow({ where: { uid: docUid } });
+    expect(afterUnlock.contentSavedAt.getTime()).toBe(before.getTime());
   });
 
   it("clones document template content byte-for-byte and rejects inactive/missing templates", async () => {

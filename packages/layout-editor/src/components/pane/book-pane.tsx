@@ -102,7 +102,7 @@ const statusTooltip = (status: BookDocumentStatus, lockUserName: string | null):
     case 'open':
       return '현재 열린 문서';
     case 'modified':
-      return '북이 닫힌 동안 문서가 수정되었습니다';
+      return '번호 갱신 이후 문서가 저장되었습니다';
     case 'closed':
       return '닫힘';
   }

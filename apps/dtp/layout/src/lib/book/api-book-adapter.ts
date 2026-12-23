@@ -8,6 +8,7 @@ import {
 } from '@publix/core';
 import type {
   BookDocumentStatusInfo,
+  BookDocumentVersionRef,
   BookHostAdapter,
   BookPrintSpec,
 } from '@publix/layout-editor';
@@ -61,8 +62,8 @@ const buildDocumentStatus = (
         isLock: doc.isLock,
         lockUserName: doc.lockUserName,
         lockExpiresAt: doc.lockExpiresAt,
-        documentUpdatedAt: doc.documentUpdatedAt ?? null,
-        bookEntryUpdatedAt: doc.bookEntryUpdatedAt ?? null,
+        documentContentUpdatedAt: doc.documentContentUpdatedAt ?? null,
+        numberingRefreshedAt: doc.numberingRefreshedAt ?? null,
       },
     ]),
   );
@@ -355,6 +356,32 @@ export const createApiBookAdapter = async (
           });
         }
         throw error;
+      }
+    },
+    getDocumentVersion: (documentId: string): number | undefined => versions.get(documentId),
+    refreshDocumentStatus: async (): Promise<void> => {
+      const latest = await fetchApi<BookDetailResponse>(`/books/${encodedBookUid}`);
+      if (latest !== undefined) adapter.documentStatus = buildDocumentStatus(latest);
+    },
+    markDocumentsRefreshed: async (
+      documents: readonly BookDocumentVersionRef[],
+    ): Promise<void> => {
+      const updated = await fetchApi<BookDetailResponse>(
+        `/books/${encodedBookUid}/documents/numbering-refreshed`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            documents: documents.map(({ documentId, version }) => ({
+              documentUid: documentId,
+              version,
+            })),
+          }),
+        },
+      );
+      if (updated !== undefined) {
+        bookVersion = updated.version;
+        adapter.book = toBookData(updated);
+        adapter.documentStatus = buildDocumentStatus(updated);
       }
     },
     openDocument: async (documentId: string): Promise<void> => {

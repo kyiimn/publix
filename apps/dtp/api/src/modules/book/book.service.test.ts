@@ -165,8 +165,8 @@ describe("book module", () => {
     expect(detail.body.data.sourceCompositionUid).toBeNull();
     expect(detail.body.data.documents[0].sourceSlotUid).toBeNull();
     expect(detail.body.data.documents[0].expectedPages).toBeNull();
-    expect(typeof detail.body.data.documents[0].documentUpdatedAt).toBe("string");
-    expect(typeof detail.body.data.documents[0].bookEntryUpdatedAt).toBe("string");
+    expect(typeof detail.body.data.documents[0].documentContentUpdatedAt).toBe("string");
+    expect(typeof detail.body.data.documents[0].numberingRefreshedAt).toBe("string");
 
     const denied = await deniedAgent.get(`/books/${bookUid}`);
     expect(denied.status).toBe(403);
@@ -321,6 +321,222 @@ describe("book module", () => {
     expect(invalid.status).toBe(422);
   });
 
+  it("markNumberingRefreshed updates baselines and book version", async () => {
+    const editionUid = await createEdition();
+    const bookUid = await createBook(editionUid, "번호 갱신 마킹");
+    const docA = await createSeededDoc(editionUid, "A");
+    const docB = await createSeededDoc(editionUid, "B");
+    await addDocToBook(bookUid, docA.uid);
+    await addDocToBook(bookUid, docB.uid);
+
+    // 결정적 기준선: 기준선을 epoch로 되돌려, 마킹 시각(new Date())이 반드시 그보다 크도록 한다.
+    await prisma.bookDocument.updateMany({
+      where: { bookUid },
+      data: { numberingRefreshedAt: new Date(0) },
+    });
+    const before = await adminAgent.get(`/books/${bookUid}`);
+    expect(before.status).toBe(200);
+    const docsBefore = before.body.data.documents as Array<{
+      documentUid: string;
+      numberingRefreshedAt: string;
+      version: number;
+    }>;
+    const baselineA = Date.parse(docsBefore.find((d) => d.documentUid === docA.uid)!.numberingRefreshedAt);
+    const baselineB = Date.parse(docsBefore.find((d) => d.documentUid === docB.uid)!.numberingRefreshedAt);
+    const versionBefore = before.body.data.version as number;
+
+    const saved = await adminAgent
+      .put(`/documents/${docA.uid}/content`)
+      .send({ data: { pages: [] }, baseVersion: 1 });
+    expect(saved.status).toBe(200);
+    expect(saved.body.data.version).toBe(2);
+
+    const marked = await adminAgent
+      .patch(`/books/${bookUid}/documents/numbering-refreshed`)
+      .send({
+        documents: [
+          { documentUid: docA.uid, version: 2 },
+          { documentUid: docB.uid, version: 1 },
+        ],
+      });
+    expect(marked.status).toBe(200);
+    const docsAfter = marked.body.data.documents as Array<{
+      documentUid: string;
+      numberingRefreshedAt: string;
+    }>;
+    expect(
+      Date.parse(docsAfter.find((d) => d.documentUid === docA.uid)!.numberingRefreshedAt),
+    ).toBeGreaterThan(baselineA);
+    expect(
+      Date.parse(docsAfter.find((d) => d.documentUid === docB.uid)!.numberingRefreshedAt),
+    ).toBeGreaterThan(baselineB);
+
+    const afterGet = await adminAgent.get(`/books/${bookUid}`);
+    expect(afterGet.body.data.version).toBe(versionBefore + 1);
+
+    const outsider = await createSeededDoc(editionUid, "북 미소속");
+    const nonMember = await adminAgent
+      .patch(`/books/${bookUid}/documents/numbering-refreshed`)
+      .send({ documents: [{ documentUid: outsider.uid, version: 1 }] });
+    expect(nonMember.status).toBe(422);
+    expect(nonMember.body.code).toBe("VALIDATION_ERROR");
+
+    const duplicate = await adminAgent
+      .patch(`/books/${bookUid}/documents/numbering-refreshed`)
+      .send({
+        documents: [
+          { documentUid: docA.uid, version: 1 },
+          { documentUid: docA.uid, version: 2 },
+        ],
+      });
+    expect(duplicate.status).toBe(422);
+
+    const empty = await adminAgent
+      .patch(`/books/${bookUid}/documents/numbering-refreshed`)
+      .send({ documents: [] });
+    expect(empty.status).toBe(422);
+
+    const denied = await deniedAgent
+      .patch(`/books/${bookUid}/documents/numbering-refreshed`)
+      .send({ documents: [{ documentUid: docA.uid, version: 1 }] });
+    expect(denied.status).toBe(403);
+    expect(denied.body.code).toBe("ROLE_DENIED");
+  });
+
+  it("markNumberingRefreshed skips documents saved after the read version", async () => {
+    const editionUid = await createEdition();
+    const bookUid = await createBook(editionUid, "버전 불일치 스킵");
+    const docA = await createSeededDoc(editionUid, "A");
+    const docB = await createSeededDoc(editionUid, "B");
+    await addDocToBook(bookUid, docA.uid);
+    await addDocToBook(bookUid, docB.uid);
+
+    // 결정적 기준선: epoch로 되돌린다. 건너뛴 문서의 기준선은 0 그대로, 갱신 문서는 now(>0)가 된다.
+    await prisma.bookDocument.updateMany({
+      where: { bookUid },
+      data: { numberingRefreshedAt: new Date(0) },
+    });
+    const before = await adminAgent.get(`/books/${bookUid}`);
+    const docsBefore = before.body.data.documents as Array<{
+      documentUid: string;
+      numberingRefreshedAt: string;
+    }>;
+    const baselineA = Date.parse(docsBefore.find((d) => d.documentUid === docA.uid)!.numberingRefreshedAt);
+    const baselineB = Date.parse(docsBefore.find((d) => d.documentUid === docB.uid)!.numberingRefreshedAt);
+
+    const saved = await adminAgent
+      .put(`/documents/${docA.uid}/content`)
+      .send({ data: { pages: [] }, baseVersion: 1 });
+    expect(saved.status).toBe(200);
+
+    const marked = await adminAgent
+      .patch(`/books/${bookUid}/documents/numbering-refreshed`)
+      .send({
+        documents: [
+          { documentUid: docA.uid, version: 1 },
+          { documentUid: docB.uid, version: 1 },
+        ],
+      });
+    expect(marked.status).toBe(200);
+    const docsAfter = marked.body.data.documents as Array<{
+      documentUid: string;
+      numberingRefreshedAt: string;
+      documentContentUpdatedAt: string;
+    }>;
+    const afterA = docsAfter.find((d) => d.documentUid === docA.uid)!;
+    expect(Date.parse(afterA.numberingRefreshedAt)).toBe(baselineA);
+    expect(Date.parse(afterA.documentContentUpdatedAt)).toBeGreaterThan(
+      Date.parse(afterA.numberingRefreshedAt),
+    );
+    const afterB = docsAfter.find((d) => d.documentUid === docB.uid)!;
+    expect(Date.parse(afterB.numberingRefreshedAt)).toBeGreaterThan(baselineB);
+
+    // B도 저장해 두 문서 모두 버전이 맞지 않으면 book.version은 오르지 않는다.
+    const savedB = await adminAgent
+      .put(`/documents/${docB.uid}/content`)
+      .send({ data: { pages: [] }, baseVersion: 1 });
+    expect(savedB.status).toBe(200);
+    const beforeNoop = await adminAgent.get(`/books/${bookUid}`);
+    const versionBeforeNoop = beforeNoop.body.data.version as number;
+    const noop = await adminAgent
+      .patch(`/books/${bookUid}/documents/numbering-refreshed`)
+      .send({
+        documents: [
+          { documentUid: docA.uid, version: 1 },
+          { documentUid: docB.uid, version: 1 },
+        ],
+      });
+    expect(noop.status).toBe(200);
+    const afterNoop = await adminAgent.get(`/books/${bookUid}`);
+    expect(afterNoop.body.data.version).toBe(versionBeforeNoop);
+  });
+
+  it("markNumberingRefreshed rejects non-editable editions", async () => {
+    const editionUid = await createEdition();
+    const bookUid = await createBook(editionUid, "발행본 마킹 거부");
+    const doc = await createSeededDoc(editionUid, "A");
+    await addDocToBook(bookUid, doc.uid);
+    await prisma.edition.update({ where: { uid: editionUid }, data: { status: "APPROVED" } });
+
+    const response = await adminAgent
+      .patch(`/books/${bookUid}/documents/numbering-refreshed`)
+      .send({ documents: [{ documentUid: doc.uid, version: 1 }] });
+    expect(response.status).toBe(409);
+  });
+
+  it("reorder and document metadata PATCH preserve contentSavedAt and numberingRefreshedAt", async () => {
+    const editionUid = await createEdition();
+    const bookUid = await createBook(editionUid, "배지 기준선 보존");
+    const docA = await createSeededDoc(editionUid, "A");
+    const docB = await createSeededDoc(editionUid, "B");
+    await addDocToBook(bookUid, docA.uid);
+    await addDocToBook(bookUid, docB.uid);
+
+    // 결정적 기준선: A는 modified(contentSavedAt > numberingRefreshedAt), B는 epoch 동일.
+    const savedAtA = new Date(1_000);
+    const refreshedAt = new Date(0);
+    await prisma.document.update({
+      where: { uid: docA.uid },
+      data: { contentSavedAt: savedAtA },
+    });
+    await prisma.document.update({
+      where: { uid: docB.uid },
+      data: { contentSavedAt: refreshedAt },
+    });
+    await prisma.bookDocument.updateMany({
+      where: { bookUid },
+      data: { numberingRefreshedAt: refreshedAt },
+    });
+
+    const reordered = await adminAgent
+      .patch(`/books/${bookUid}/documents/reorder`)
+      .send({ orderedDocUids: [docB.uid, docA.uid] });
+    expect(reordered.status).toBe(200);
+    const afterReorder = reordered.body.data.documents as Array<{
+      documentUid: string;
+      documentContentUpdatedAt: string;
+      numberingRefreshedAt: string;
+    }>;
+    const reorderedA = afterReorder.find((d) => d.documentUid === docA.uid);
+    const reorderedB = afterReorder.find((d) => d.documentUid === docB.uid);
+    expect(reorderedA).toBeDefined();
+    expect(reorderedB).toBeDefined();
+    expect(Date.parse(reorderedA!.documentContentUpdatedAt)).toBe(savedAtA.getTime());
+    expect(Date.parse(reorderedA!.numberingRefreshedAt)).toBe(refreshedAt.getTime());
+    expect(Date.parse(reorderedB!.documentContentUpdatedAt)).toBe(refreshedAt.getTime());
+    expect(Date.parse(reorderedB!.numberingRefreshedAt)).toBe(refreshedAt.getTime());
+
+    const patched = await adminAgent
+      .patch(`/books/${bookUid}/documents/${docA.uid}`)
+      .send({
+        title: "A 제목 변경",
+        numberingOverride: { chapterMode: "start-at", startChapterNumber: 3 },
+      });
+    expect(patched.status).toBe(200);
+    expect(Date.parse(patched.body.data.documentContentUpdatedAt)).toBe(savedAtA.getTime());
+    expect(Date.parse(patched.body.data.numberingRefreshedAt)).toBe(refreshedAt.getTime());
+  });
+
   it("batchUpdate saves atomically and rolls back on lock/version conflict", async () => {
     const editionUid = await createEdition();
     const bookUid = await createBook(editionUid, "배치");
@@ -329,6 +545,13 @@ describe("book module", () => {
     await addDocToBook(bookUid, docA.uid);
     await addDocToBook(bookUid, docB.uid);
 
+    // 결정적 기준선: epoch로 되돌려 배치 저장 시각(new Date())이 반드시 그보다 크도록 한다.
+    await prisma.document.updateMany({
+      where: { uid: { in: [docA.uid, docB.uid] } },
+      data: { contentSavedAt: new Date(0) },
+    });
+    const beforeBatchA = (await prisma.document.findUniqueOrThrow({ where: { uid: docA.uid } })).contentSavedAt;
+    const beforeBatchB = (await prisma.document.findUniqueOrThrow({ where: { uid: docB.uid } })).contentSavedAt;
     const ok = await adminAgent.post(`/books/${bookUid}/batch-update`).send({
       documents: [
         { documentUid: docA.uid, data: { pages: [{ id: "pa" }] }, baseVersion: 1 },
@@ -342,6 +565,8 @@ describe("book module", () => {
     ]);
     const savedA = await prisma.document.findUniqueOrThrow({ where: { uid: docA.uid } });
     const savedB = await prisma.document.findUniqueOrThrow({ where: { uid: docB.uid } });
+    expect(savedA.contentSavedAt.getTime()).toBeGreaterThan(beforeBatchA.getTime());
+    expect(savedB.contentSavedAt.getTime()).toBeGreaterThan(beforeBatchB.getTime());
     expect(JSON.parse((await storage.read(savedA.storageUid)).toString("utf-8"))).toEqual({
       pages: [{ id: "pa" }],
     });

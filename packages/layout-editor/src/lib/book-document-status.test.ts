@@ -10,8 +10,8 @@ const makeInfo = (
   isLock: false,
   lockUserName: null,
   lockExpiresAt: null,
-  documentUpdatedAt: '2026-12-20T10:00:00.000Z',
-  bookEntryUpdatedAt: '2026-12-20T10:00:00.000Z',
+  documentContentUpdatedAt: '2026-12-20T10:00:00.000Z',
+  numberingRefreshedAt: '2026-12-20T10:00:00.000Z',
   ...overrides,
 });
 
@@ -107,19 +107,47 @@ describe('resolveBookDocumentStatus', () => {
     ).toBe('in-use');
   });
 
-  it('returns modified when the document was updated after the book entry', () => {
+  it('returns modified when the document content was saved after the last numbering refresh', () => {
     expect(
       resolveBookDocumentStatus({
         entryId: 'd2',
         activeDocumentId: 'd1',
         loadState: 'loaded',
         info: makeInfo({
-          documentUpdatedAt: '2026-12-20T11:00:00.000Z',
-          bookEntryUpdatedAt: '2026-12-20T10:00:00.000Z',
+          documentContentUpdatedAt: '2026-12-20T11:00:00.000Z',
+          numberingRefreshedAt: '2026-12-20T10:00:00.000Z',
         }),
         now: NOW,
       }),
     ).toBe('modified');
+  });
+
+  it('returns modified when content was saved after refresh even if saved before entry metadata changes', () => {
+    const info = makeInfo({
+      documentContentUpdatedAt: '2026-12-20T11:00:00.000Z',
+      numberingRefreshedAt: '2026-12-20T10:00:00.000Z',
+    });
+    expect(
+      resolveBookDocumentStatus({
+        entryId: 'd2',
+        activeDocumentId: 'd1',
+        loadState: 'loaded',
+        info,
+        now: NOW,
+      }),
+    ).toBe('modified');
+    expect(
+      resolveBookDocumentStatus({
+        entryId: 'd2',
+        activeDocumentId: 'd1',
+        loadState: 'loaded',
+        info: makeInfo({
+          documentContentUpdatedAt: '2026-12-20T11:00:00.000Z',
+          numberingRefreshedAt: '2026-12-20T12:00:00.000Z',
+        }),
+        now: NOW,
+      }),
+    ).toBe('closed');
   });
 
   it('returns closed when timestamps are equal, absent, or book entry is newer', () => {
@@ -138,8 +166,8 @@ describe('resolveBookDocumentStatus', () => {
         activeDocumentId: 'd1',
         loadState: 'loaded',
         info: makeInfo({
-          documentUpdatedAt: '2026-12-20T09:00:00.000Z',
-          bookEntryUpdatedAt: '2026-12-20T10:00:00.000Z',
+          documentContentUpdatedAt: '2026-12-20T09:00:00.000Z',
+          numberingRefreshedAt: '2026-12-20T10:00:00.000Z',
         }),
         now: NOW,
       }),
@@ -149,7 +177,7 @@ describe('resolveBookDocumentStatus', () => {
         entryId: 'd2',
         activeDocumentId: 'd1',
         loadState: 'loaded',
-        info: makeInfo({ documentUpdatedAt: null, bookEntryUpdatedAt: null }),
+        info: makeInfo({ documentContentUpdatedAt: null, numberingRefreshedAt: null }),
         now: NOW,
       }),
     ).toBe('closed');

@@ -37,6 +37,7 @@ import {
   type CreateBookRequest,
   type EditionStatus,
   type EnqueueBookPdfRequest,
+  type MarkNumberingRefreshedRequest,
   type OutputJobCreatedResponse,
   type PackageBookRequest,
   type ReorderBookDocumentsRequest,
@@ -104,8 +105,8 @@ const formatDocumentItem = (bd: BookDocumentWithDocument): BookDocumentItemRespo
   version: bd.document.version,
   ...formatLiveLock(bd.document, new Date()),
   lockUserName: isLockValid(bd.document, new Date()) ? bd.document.lockUser?.name ?? null : null,
-  documentUpdatedAt: bd.document.updatedAt.toISOString(),
-  bookEntryUpdatedAt: bd.updatedAt.toISOString(),
+  documentContentUpdatedAt: bd.document.contentSavedAt.toISOString(),
+  numberingRefreshedAt: bd.numberingRefreshedAt.toISOString(),
 });
 
 const formatDetail = (book: BookDetailRow): BookDetailResponse => ({
@@ -526,6 +527,59 @@ export class BookService {
     return this.loadBookDetail(companyUid, bookUid);
   };
 
+  markNumberingRefreshed = async (
+    companyUid: string,
+    user: AuthUserEntity,
+    bookUid: string,
+    dto: MarkNumberingRefreshedRequest,
+  ): Promise<BookDetailResponse> => {
+    const book = await this.loadBookOwned(companyUid, bookUid);
+    const { edition } = await assertEditionAction(user, book.editionUid, "EDIT");
+    assertEditionMutable(edition);
+    assertEditionEditable(edition);
+    const targets = [...dto.documents].sort((a, b) =>
+      a.documentUid.localeCompare(b.documentUid),
+    );
+
+    try {
+      await prisma.$transaction(async (tx) => {
+        await acquireAdvisoryLock(tx, `dtp-book:${bookUid}`);
+        await assertEditionEditableInTx(tx, companyUid, book.editionUid);
+        await this.assertDocumentUidsInBook(
+          tx,
+          bookUid,
+          targets.map((target) => target.documentUid),
+        );
+        for (const target of targets) {
+          await acquireDocumentContentLock(tx, target.documentUid);
+        }
+        const now = new Date();
+        let markedCount = 0;
+        for (const target of targets) {
+          // 번호 갱신이 읽은 버전 이후에 저장된 문서는 건너뛰어 배지를 유지한다.
+          const marked = await tx.bookDocument.updateMany({
+            where: {
+              bookUid,
+              documentUid: target.documentUid,
+              document: { version: target.version },
+            },
+            data: { numberingRefreshedAt: now },
+          });
+          markedCount += marked.count;
+        }
+        if (markedCount > 0) {
+          await tx.book.update({
+            where: { uid: bookUid },
+            data: { version: { increment: 1 }, updatedUserUid: user.uid },
+          });
+        }
+      });
+    } catch (error) {
+      return throwPrismaAsHttpError(error);
+    }
+    return this.loadBookDetail(companyUid, bookUid);
+  };
+
   updateDocument = async (
     companyUid: string,
     user: AuthUserEntity,
@@ -760,6 +814,7 @@ export class BookService {
         for (const entry of sortedStaged) {
           await acquireDocumentContentLock(tx, entry.documentUid);
         }
+        const contentSavedAt = new Date();
         const batchAssetUids = sortedStaged.flatMap((entry) =>
           entry.refs.filter((ref) => existingAssetSet.has(ref.assetUid)).map((ref) => ref.assetUid),
         );
@@ -784,6 +839,7 @@ export class BookService {
             },
             data: {
               storageUid: entry.stagedStorageUid,
+              contentSavedAt,
               version: { increment: 1 },
               updatedUserUid: user.uid,
             },

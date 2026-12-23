@@ -9,6 +9,7 @@ import {
   BatchUpdateBookDocumentsSchema,
   CreateBookSchema,
   EnqueueBookPdfSchema,
+  MarkNumberingRefreshedSchema,
   ReorderBookDocumentsSchema,
   SaveDocumentContentSchema,
   UpdateBookDocumentSchema,
@@ -82,6 +83,33 @@ describe("book DTO schemas", () => {
     expect(
       ReorderBookDocumentsSchema.safeParse({ orderedDocUids: [UUID_A, UUID_B] }).success,
     ).toBe(true);
+    expect(
+      MarkNumberingRefreshedSchema.safeParse({
+        documents: [
+          { documentUid: UUID_A, version: 1 },
+          { documentUid: UUID_B, version: 3 },
+        ],
+      }).success,
+    ).toBe(true);
+    expect(
+      MarkNumberingRefreshedSchema.safeParse({
+        documents: [
+          { documentUid: UUID_A, version: 1 },
+          { documentUid: UUID_A, version: 2 },
+        ],
+      }).success,
+    ).toBe(false);
+    expect(MarkNumberingRefreshedSchema.safeParse({ documents: [] }).success).toBe(false);
+    expect(
+      MarkNumberingRefreshedSchema.safeParse({
+        documents: [{ documentUid: UUID_A }],
+      }).success,
+    ).toBe(false);
+    expect(
+      MarkNumberingRefreshedSchema.safeParse({
+        documents: [{ documentUid: UUID_A, version: 0 }],
+      }).success,
+    ).toBe(false);
     expect(
       UpdateBookDocumentSchema.safeParse({ title: "제목", numberingOverride: { chapterMode: "start-at", startChapterNumber: 2 } }).success,
     ).toBe(true);

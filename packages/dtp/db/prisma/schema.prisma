@@ -724,6 +724,9 @@ model Document {
   updatedUserUid String?   @map("updated_user_uid")
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
+  // 본문(content) 저장 시각 — 제목·담당자·잠금 등 메타데이터 변경은 제외한다.
+  // 북 패널 modified 배지 판정의 문서 측 기준(BOOK WU-E 개정: document.updatedAt 프록시 대체).
+  contentSavedAt DateTime @default(now()) @map("content_saved_at")
 
   company             Company            @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
   edition             Edition            @relation(fields: [editionUid], references: [uid], onDelete: Cascade)
@@ -783,6 +786,9 @@ model BookDocument {
   cachedNoteSeeds   Json?    @map("cached_note_seeds") // BookNoteSeeds — 각주/미주 북 연속 시드 캐시
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
+  // 북이 이 문서를 마지막으로 반영(번호 갱신)한 시각 — reorder·제목·번호옵션 등
+  // 매니페스트 변경으로는 갱신되지 않는다(BOOK WU-E 개정: bookEntry.updatedAt 프록시 대체).
+  numberingRefreshedAt DateTime @default(now()) @map("numbering_refreshed_at")
 
   book     Book     @relation(fields: [bookUid], references: [uid], onDelete: Cascade)
   document Document @relation(fields: [documentUid], references: [uid], onDelete: Cascade)

@@ -130,8 +130,8 @@ describe('BookProvider & useBookContext', () => {
           isLock: true,
           lockUserName: '다른 사용자',
           lockExpiresAt: '2026-12-20T00:00:00.000Z',
-          documentUpdatedAt: null,
-          bookEntryUpdatedAt: null,
+          documentContentUpdatedAt: null,
+          numberingRefreshedAt: null,
         },
       ],
     ]);
@@ -154,8 +154,8 @@ describe('BookProvider & useBookContext', () => {
                 isLock: false,
                 lockUserName: null,
                 lockExpiresAt: null,
-                documentUpdatedAt: '2026-12-20T00:00:00.000Z',
-                bookEntryUpdatedAt: '2026-12-19T00:00:00.000Z',
+                documentContentUpdatedAt: '2026-12-20T00:00:00.000Z',
+                numberingRefreshedAt: '2026-12-19T00:00:00.000Z',
               },
             ],
           ])
