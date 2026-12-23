@@ -331,6 +331,16 @@ describe('BookPane', () => {
     const inUseBadge = document.querySelector('[data-book-doc-status="in-use"]');
     expect(inUseBadge?.getAttribute('title')).toContain('사용 중: 편집자');
     expect(inUseBadge?.textContent).toBe('사용 중');
+    const modifiedRow = document.querySelector('li[data-book-document-id="d3"]');
+    const modifiedBadge = modifiedRow?.querySelector('[data-book-doc-status="modified"]');
+    const modifiedTitle = Array.from(modifiedRow?.querySelectorAll('button') ?? []).find(
+      (button) => button.textContent === '수정 문서',
+    );
+    expect(modifiedBadge).not.toBeNull();
+    expect(modifiedTitle).toBeDefined();
+    expect(
+      modifiedBadge!.compareDocumentPosition(modifiedTitle!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it('propagates ? page range from the first missing document to the end of the book', async () => {

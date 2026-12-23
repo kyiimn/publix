@@ -1023,18 +1023,6 @@ export const BookPane: React.FC<BookPaneProps> = () => {
                         </Button>
                       </span>
                       <span className="flex min-w-0 items-center gap-1 overflow-hidden px-1.5">
-                        <button
-                          type="button"
-                          className={cn(
-                            'min-w-0 flex-1 truncate text-left text-xs outline-none focus-visible:underline',
-                            status === 'open' ? 'font-semibold text-foreground' : 'text-foreground/90',
-                            status === 'missing' && 'text-destructive',
-                          )}
-                          title={`${entry.title} (더블클릭하여 열기)`}
-                          onDoubleClick={() => void adapter.openDocument(entry.id)}
-                        >
-                          {entry.title}
-                        </button>
                         {syncDrift?.driftedDocumentIds.includes(entry.id) === true && (
                           <span
                             data-book-doc-sync-drift
@@ -1070,6 +1058,18 @@ export const BookPane: React.FC<BookPaneProps> = () => {
                             ∅
                           </span>
                         )}
+                        <button
+                          type="button"
+                          className={cn(
+                            'min-w-0 flex-1 truncate text-left text-xs outline-none focus-visible:underline',
+                            status === 'open' ? 'font-semibold text-foreground' : 'text-foreground/90',
+                            status === 'missing' && 'text-destructive',
+                          )}
+                          title={`${entry.title} (더블클릭하여 열기)`}
+                          onDoubleClick={() => void adapter.openDocument(entry.id)}
+                        >
+                          {entry.title}
+                        </button>
                       </span>
                       <span className="flex shrink-0 items-center justify-end gap-1 px-2 tabular-nums">
                         {chapterNumber !== null && (
