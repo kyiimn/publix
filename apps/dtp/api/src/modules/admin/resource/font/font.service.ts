@@ -120,6 +120,7 @@ export class FontService {
         data: {
           ...(dto.name !== undefined && { name: dto.name }),
           ...(dto.description !== undefined && { description: dto.description }),
+          ...(dto.fileName !== undefined && { fileName: dto.fileName }),
           ...(dto.sort !== undefined && { sort: dto.sort }),
           ...(dto.isUse !== undefined && { isUse: dto.isUse }),
         },

@@ -29,7 +29,6 @@ import {
   SelectTrigger,
   SelectValue,
   Textarea,
-  toast,
 } from '@publix/ui';
 import { formatFileSize } from './columns';
 
@@ -44,12 +43,8 @@ interface V2Names {
 /**
  * Extract the font family name from a parsed opentype.js v2 font.
  * Prefers Korean name, falls back to English, then getEnglishName().
- *
- * @param font - Parsed opentype.js font.
- * @returns The best available family name, or an empty string.
- * @throws This function does not throw.
  */
-const extractFamilyName = (font: opentype.Font): string => {
+function extractFamilyName(font: opentype.Font): string {
   const names = font.names as unknown as V2Names;
   const platforms: Array<PlatformNames | undefined> = [
     names.windows,
@@ -63,11 +58,24 @@ const extractFamilyName = (font: opentype.Font): string => {
     }
   }
   return font.getEnglishName?.('fontFamily') ?? '';
-};
+}
 
 const MAX_FONT_FILE_SIZE = 50 * 1024 * 1024;
 
 const ALLOWED_FONT_EXTENSIONS = new Set(['.ttf', '.otf']);
+
+const EMPTY_SELECT = '';
+
+const fontFormSchema = z.object({
+  name: z.string().min(1, '글꼴명을 입력하세요').max(128, '글꼴명은 128자 이하여야 합니다'),
+  description: z.string().max(4096, '설명은 4096자 이하여야 합니다').optional().default(''),
+  fileName: z.string().min(1, '파일명을 입력하세요').max(256, '파일명은 256자 이하여야 합니다'),
+  sort: z.number().int().min(0, '0 이상의 정수를 입력하세요'),
+  isUse: z.boolean(),
+  titleUid: z.union([z.literal(EMPTY_SELECT), z.string().uuid()]),
+});
+
+export type FontFormData = z.infer<typeof fontFormSchema>;
 
 const PREVIEW_TEXT_LINES = [
   '가나다라마바사아자차카타파하',
@@ -77,30 +85,20 @@ const PREVIEW_TEXT_LINES = [
 
 const FONT_SIZES = [14, 18, 24] as const;
 
-const EMPTY_SELECT = '';
-
 let fontFaceCounter = 0;
 
 /**
  * Dynamically load a @font-face and return a cleanup function.
  * For create mode: uses a Blob URL from the selected File.
  * For edit mode: uses the server font file endpoint.
- *
- * @param open - Whether the dialog is open (previews are cleared when closed).
- * @param isEdit - Whether the dialog is editing an existing font.
- * @param fontUid - UID of the font being edited.
- * @param selectedFile - Newly selected font file for create mode.
- * @param onLoadFontPreview - Resolves the server preview URL for a font UID.
- * @returns The active preview `@font-face` family name and its loading state.
- * @throws This function does not throw; failures clear the preview family.
  */
-const useFontPreview = (
+function useFontPreview(
   open: boolean,
   isEdit: boolean,
   fontUid: string | undefined,
   selectedFile: File | null,
   onLoadFontPreview?: (uid: string) => Promise<string>,
-): { fontFamily: string | null; loading: boolean } => {
+): { fontFamily: string | null; loading: boolean } {
   const [fontFamily, setFontFamily] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(false);
 
@@ -114,7 +112,7 @@ const useFontPreview = (
     const instanceId = `font-preview-${++fontFaceCounter}`;
     const familyName = instanceId;
 
-    const loadFromServer = async (uid: string): Promise<void> => {
+    async function loadFromServer(uid: string): Promise<void> {
       setLoading(true);
       try {
         const url = onLoadFontPreview
@@ -141,9 +139,9 @@ const useFontPreview = (
       } finally {
         if (!cancelled) setLoading(false);
       }
-    };
+    }
 
-    const loadFromFile = async (file: File): Promise<void> => {
+    async function loadFromFile(file: File): Promise<void> {
       setLoading(true);
       try {
         const buffer = await file.arrayBuffer();
@@ -163,7 +161,7 @@ const useFontPreview = (
       } finally {
         if (!cancelled) setLoading(false);
       }
-    };
+    }
 
     if (isEdit && fontUid) {
       void loadFromServer(fontUid);
@@ -186,27 +184,9 @@ const useFontPreview = (
   }, [open, isEdit, fontUid, selectedFile, onLoadFontPreview]);
 
   return { fontFamily, loading };
-};
+}
 
-const fontFormSchema = z.object({
-  name: z.string().trim().min(1, '글꼴명을 입력하세요').max(128, '글꼴명은 128자 이하여야 합니다'),
-  description: z.string().max(4096, '설명은 4096자 이하여야 합니다'),
-  sort: z.number().int().min(0, '0 이상의 정수를 입력하세요'),
-  isUse: z.boolean(),
-  titleUid: z.union([z.literal(EMPTY_SELECT), z.string().uuid()]),
-});
-
-export type FontFormData = z.infer<typeof fontFormSchema>;
-
-const EMPTY_FORM: FontFormData = {
-  name: '',
-  description: '',
-  sort: 0,
-  isUse: true,
-  titleUid: EMPTY_SELECT,
-};
-
-type FontDialogProps = {
+interface FontDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
@@ -216,28 +196,19 @@ type FontDialogProps = {
   onLoadFontPreview?: (uid: string) => Promise<string>;
   onSubmit: (data: FontFormData, isEdit: boolean, fontUid?: string, file?: File) => Promise<void>;
   onDelete: (fontUid: string) => Promise<void>;
-};
+}
 
 /**
- * Create/edit dialog for a font — a port of the CTS font dialog (opentype.js
- * family auto-fill, `@font-face` preview) adapted to the DTP title-scoped font
- * model. On create a `.ttf`/`.otf` file is required and uploaded as multipart; on
- * edit only metadata (`name`, `description`, `sort`, `isUse`) is editable and the
- * server-side font is previewed.
+ * Create/edit dialog for a font — the CTS font dialog implementation adapted to
+ * the DTP title-scoped font model. On create a `.ttf`/`.otf` file is required and
+ * uploaded as multipart; on edit only metadata (`name`, `description`,
+ * `fileName`, `sort`, `isUse`) is editable and the server-side font is previewed.
  *
  * @param props - Dialog state, title list, target font, and submit/delete handlers.
- * @param props.onLoadFontPreview - Resolves the server preview URL for a font UID.
  * @returns The dialog element (plus a delete confirmation dialog in edit mode).
  * @throws This component does not throw; errors are rendered inline.
- *
- * @example
- * ```tsx
- * <FontDialog open={open} onOpenChange={setOpen} onSaved={refresh}
- *   titles={titles} font={editing} onLoadData={loadFont}
- *   onLoadFontPreview={loadPreview} onSubmit={saveFont} onDelete={deleteFont} />
- * ```
  */
-export const FontDialog = ({
+export function FontDialog({
   open,
   onOpenChange,
   onSaved,
@@ -247,14 +218,22 @@ export const FontDialog = ({
   onLoadFontPreview,
   onSubmit,
   onDelete,
-}: FontDialogProps): React.ReactElement => {
+}: FontDialogProps): React.ReactElement {
   const isEdit = font !== undefined;
 
-  const [form, setForm] = React.useState<FontFormData>(EMPTY_FORM);
+  const [form, setForm] = React.useState<FontFormData>({
+    name: '',
+    description: '',
+    fileName: '',
+    sort: 0,
+    isUse: true,
+    titleUid: EMPTY_SELECT,
+  });
   const [selectedFile, setSelectedFile] = React.useState<File | null>(null);
   const [serverFileSize, setServerFileSize] = React.useState<number>(0);
   const [serverExtension, setServerExtension] = React.useState<string>('');
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
+  const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
@@ -279,6 +258,7 @@ export const FontDialog = ({
           setForm({
             name: fresh.name,
             description: fresh.description ?? '',
+            fileName: fresh.fileName,
             sort: fresh.sort,
             isUse: fresh.isUse,
             titleUid: fresh.titleUid ?? EMPTY_SELECT,
@@ -288,78 +268,91 @@ export const FontDialog = ({
         } catch (err) {
           const message =
             err instanceof Error ? err.message : String(err) || '요청을 처리할 수 없습니다.';
-          toast.add({ type: 'error', description: message });
+          setError(message);
         } finally {
           setLoading(false);
         }
       })();
     } else {
-      setForm(EMPTY_FORM);
+      setForm({
+        name: '',
+        description: '',
+        fileName: '',
+        sort: 0,
+        isUse: true,
+        titleUid: EMPTY_SELECT,
+      });
       setServerFileSize(0);
       setServerExtension('');
       setSelectedFile(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
     setFieldErrors({});
+    setError(null);
     setSubmitting(false);
   }, [open, font, onLoadData]);
 
-  const handleFileChange = React.useCallback((event: React.ChangeEvent<HTMLInputElement>): void => {
-    const file = event.target.files?.[0];
-    if (!file) {
-      setSelectedFile(null);
-      return;
-    }
-
-    const ext = `.${file.name.split('.').pop()?.toLowerCase() ?? ''}`;
-    if (!ALLOWED_FONT_EXTENSIONS.has(ext)) {
-      toast.add({ type: 'error', description: '지원하지 않는 글꼴 형식입니다. .ttf 또는 .otf 형식만 가능합니다.' });
-      event.target.value = '';
-      setSelectedFile(null);
-      return;
-    }
-
-    if (file.size > MAX_FONT_FILE_SIZE) {
-      toast.add({ type: 'error', description: `파일 크기가 50MB를 초과합니다. 현재: ${formatFileSize(file.size)}` });
-      event.target.value = '';
-      setSelectedFile(null);
-      return;
-    }
-
-    file
-      .arrayBuffer()
-      .then((buffer) => {
-        let parsed: opentype.Font;
-        try {
-          parsed = opentype.parse(buffer);
-        } catch {
-          toast.add({ type: 'error', description: '유효하지 않은 글꼴 파일입니다. 파일이 손상되었을 수 있습니다.' });
-          event.target.value = '';
-          setSelectedFile(null);
-          return;
-        }
-
-        const familyName = extractFamilyName(parsed);
-
-        setSelectedFile(file);
-        setForm((prev) => ({
-          ...prev,
-          ...(prev.name.trim() === '' && familyName ? { name: familyName } : {}),
-        }));
-      })
-      .catch(() => {
-        toast.add({ type: 'error', description: '글꼴 파일을 읽을 수 없습니다.' });
-        event.target.value = '';
+  const handleFileChange = React.useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (!file) {
         setSelectedFile(null);
-      });
-  }, []);
+        return;
+      }
+
+      const ext = `.${file.name.split('.').pop()?.toLowerCase() ?? ''}`;
+      if (!ALLOWED_FONT_EXTENSIONS.has(ext)) {
+        setError('지원하지 않는 글꼴 형식입니다. (.ttf, .otf만 가능)');
+        e.target.value = '';
+        setSelectedFile(null);
+        return;
+      }
+
+      if (file.size > MAX_FONT_FILE_SIZE) {
+        setError(`파일 크기가 50MB를 초과합니다. (현재: ${formatFileSize(file.size)})`);
+        e.target.value = '';
+        setSelectedFile(null);
+        return;
+      }
+
+      file
+        .arrayBuffer()
+        .then((buffer) => {
+          let parsed: opentype.Font;
+          try {
+            parsed = opentype.parse(buffer);
+          } catch {
+            setError('유효하지 않은 글꼴 파일입니다. 파일이 손상되었을 수 있습니다.');
+            e.target.value = '';
+            setSelectedFile(null);
+            return;
+          }
+
+          const familyName = extractFamilyName(parsed);
+
+          setError(null);
+          setSelectedFile(file);
+          setForm((prev) => ({
+            ...prev,
+            fileName: file.name,
+            ...(prev.name.trim() === '' && familyName ? { name: familyName } : {}),
+          }));
+        })
+        .catch(() => {
+          setError('글꼴 파일을 읽을 수 없습니다.');
+          e.target.value = '';
+          setSelectedFile(null);
+        });
+    },
+    [],
+  );
 
   const handleSubmit = React.useCallback(
-    async (event: React.FormEvent): Promise<void> => {
-      event.preventDefault();
+    async (e: React.FormEvent) => {
+      e.preventDefault();
 
       if (!isEdit && !selectedFile) {
-        toast.add({ type: 'error', description: '글꼴 파일을 선택하세요.' });
+        setError('글꼴 파일을 선택하세요.');
         return;
       }
 
@@ -369,6 +362,7 @@ export const FontDialog = ({
         return;
       }
       setFieldErrors({});
+      setError(null);
       setSubmitting(true);
       try {
         await onSubmit(result.data, isEdit, font?.uid, selectedFile ?? undefined);
@@ -377,7 +371,7 @@ export const FontDialog = ({
       } catch (err) {
         const message =
           err instanceof Error ? err.message : String(err) || '요청을 처리할 수 없습니다.';
-        toast.add({ type: 'error', description: message });
+        setError(message);
       } finally {
         setSubmitting(false);
       }
@@ -385,7 +379,7 @@ export const FontDialog = ({
     [form, isEdit, font, selectedFile, onSaved, onOpenChange, onSubmit],
   );
 
-  const handleDelete = React.useCallback(async (): Promise<void> => {
+  const handleDelete = React.useCallback(async () => {
     if (!font) return;
 
     setSubmitting(true);
@@ -398,7 +392,7 @@ export const FontDialog = ({
       setDeleteAlertOpen(false);
       const message =
         err instanceof Error ? err.message : String(err) || '요청을 처리할 수 없습니다.';
-      toast.add({ type: 'error', description: message });
+      setError(message);
     } finally {
       setSubmitting(false);
     }
@@ -407,17 +401,14 @@ export const FontDialog = ({
   const hasPreview = previewFontFamily !== null || fontLoading;
   const selectedTitleName =
     titles.find((title) => title.uid === form.titleUid)?.name ?? '공용 (전체 출판물)';
-  const extensionLabel = serverExtension.startsWith('.')
-    ? serverExtension
-    : `.${serverExtension}`;
 
   return (
     <>
       <Dialog
         open={open}
-        onOpenChange={(nextOpen, eventDetails) => {
-          if (nextOpen || eventDetails.reason === 'close-press') {
-            onOpenChange(nextOpen);
+        onOpenChange={(v, eventDetails) => {
+          if (v || eventDetails.reason === 'close-press') {
+            onOpenChange(v);
           }
         }}
         disablePointerDismissal
@@ -432,9 +423,14 @@ export const FontDialog = ({
             <DialogDescription>
               {isEdit
                 ? '글꼴 정보를 수정합니다. 글꼴 파일은 변경할 수 없습니다.'
-                : '새로운 글꼴을 등록합니다. .ttf 또는 .otf 글꼴 파일을 선택하세요.'}
+                : '새로운 글꼴을 등록합니다. 글꼴 파일(.ttf, .otf)을 선택하세요.'}
             </DialogDescription>
           </DialogHeader>
+          {error && (
+            <div className="border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+              {error}
+            </div>
+          )}
           <div className={hasPreview ? 'grid grid-cols-1 md:grid-cols-[1fr_1fr] gap-6' : ''}>
             <div>
               {loading ? (
@@ -456,9 +452,7 @@ export const FontDialog = ({
                     <Input
                       id="name"
                       value={form.name}
-                      onChange={(event) =>
-                        setForm((prev) => ({ ...prev, name: event.target.value }))
-                      }
+                      onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
                       placeholder="글꼴명을 입력하세요"
                     />
                     {fieldErrors.name && (
@@ -469,10 +463,8 @@ export const FontDialog = ({
                     <Label htmlFor="description">설명</Label>
                     <Textarea
                       id="description"
-                      value={form.description}
-                      onChange={(event) =>
-                        setForm((prev) => ({ ...prev, description: event.target.value }))
-                      }
+                      value={form.description ?? ''}
+                      onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
                       placeholder="글꼴 설명 (선택)"
                     />
                     {fieldErrors.description && (
@@ -504,9 +496,9 @@ export const FontDialog = ({
                     <div className="grid gap-2">
                       <Label>글꼴 파일</Label>
                       <div className="flex items-center gap-2 border bg-muted/50 px-3 py-2 text-sm">
-                        <span className="flex-1 truncate">{font?.fileName}</span>
+                        <span className="flex-1 truncate">{form.fileName}</span>
                         <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-mono text-muted-foreground">
-                          {extensionLabel}
+                          .{serverExtension}
                         </span>
                         <span className="text-muted-foreground">
                           {formatFileSize(serverFileSize)}
@@ -515,6 +507,33 @@ export const FontDialog = ({
                       <p className="text-xs text-muted-foreground">
                         등록된 글꼴 파일은 변경할 수 없습니다.
                       </p>
+                    </div>
+                  )}
+
+                  <div className="grid gap-2">
+                    <Label htmlFor="fileName">
+                      파일명
+                      {isEdit && <span className="text-destructive"> *</span>}
+                      {!isEdit && (
+                        <span className="text-xs text-muted-foreground"> (자동 입력)</span>
+                      )}
+                    </Label>
+                    <Input
+                      id="fileName"
+                      value={form.fileName}
+                      onChange={(e) => setForm((prev) => ({ ...prev, fileName: e.target.value }))}
+                      placeholder={isEdit ? '파일명을 입력하세요' : '파일 선택 시 자동 입력됩니다'}
+                      readOnly={!isEdit}
+                    />
+                    {fieldErrors.fileName && (
+                      <p className="text-sm text-destructive">{fieldErrors.fileName.join(', ')}</p>
+                    )}
+                  </div>
+
+                  {isEdit && (
+                    <div className="grid gap-2">
+                      <Label>파일 크기</Label>
+                      <Input id="fileSize" value={formatFileSize(serverFileSize)} disabled />
                     </div>
                   )}
 
@@ -555,8 +574,8 @@ export const FontDialog = ({
                       step={1}
                       placeholder="0"
                       value={form.sort}
-                      onChange={(event) =>
-                        setForm((prev) => ({ ...prev, sort: Number(event.target.value) || 0 }))
+                      onChange={(e) =>
+                        setForm((prev) => ({ ...prev, sort: Number(e.target.value) || 0 }))
                       }
                       showStepButtons2
                     />
@@ -570,9 +589,7 @@ export const FontDialog = ({
                       id="isUse"
                       type="checkbox"
                       checked={form.isUse}
-                      onChange={(event) =>
-                        setForm((prev) => ({ ...prev, isUse: event.target.checked }))
-                      }
+                      onChange={(e) => setForm((prev) => ({ ...prev, isUse: e.target.checked }))}
                       className="size-4 rounded border border-input"
                     />
                     <Label htmlFor="isUse">사용 여부</Label>
@@ -593,9 +610,9 @@ export const FontDialog = ({
                     {FONT_SIZES.map((size) => (
                       <div key={size}>
                         <p className="mb-1 text-xs text-muted-foreground">{size}px</p>
-                        {PREVIEW_TEXT_LINES.map((line, index) => (
+                        {PREVIEW_TEXT_LINES.map((line, i) => (
                           <p
-                            key={`${size}-${index}`}
+                            key={`${size}-${i}`}
                             style={{
                               fontFamily: `"${previewFontFamily}", serif`,
                               fontSize: size,
@@ -660,4 +677,4 @@ export const FontDialog = ({
       )}
     </>
   );
-};
+}

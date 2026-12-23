@@ -47,4 +47,20 @@ describe("FontService upload", () => {
       ),
     ).rejects.toMatchObject({ status: 400 });
   });
+
+  it("updates fileName along with metadata", async () => {
+    const company = await prisma.company.create({ data: { name: `Font Test ${randomUUID()}` } });
+    companyUids.push(company.uid);
+    const font = await service.upload(
+      company.uid,
+      { name: "RenameFont", sort: 0, isUse: true },
+      { buffer: Buffer.from("x"), originalName: "RenameFont.ttf" },
+    );
+    fontPaths.push(buildStoragePath("dtp-font", company.uid, font.uid, "ttf"));
+
+    const updated = await service.update(company.uid, font.uid, { fileName: "Renamed.ttf" });
+
+    expect(updated.fileName).toBe("Renamed.ttf");
+    expect(updated.name).toBe("RenameFont");
+  });
 });

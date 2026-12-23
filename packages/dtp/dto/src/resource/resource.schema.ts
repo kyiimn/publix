@@ -19,6 +19,7 @@ export const createFontSchema = z.object({
 export const updateFontSchema = z.object({
   name: z.string().min(1).max(128).optional(),
   description: z.string().max(4096).nullable().optional(),
+  fileName: z.string().min(1).max(256).optional(),
   sort: z.number().int().optional(),
   isUse: z.boolean().optional(),
 });

@@ -205,6 +205,7 @@ function FontPage(): React.ReactElement {
             body: JSON.stringify({
               name: formData.name,
               description: formData.description || null,
+              fileName: formData.fileName,
               sort: formData.sort,
               isUse: formData.isUse,
             }),
