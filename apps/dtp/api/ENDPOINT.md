@@ -1,7 +1,7 @@
 # ENDPOINT.md — publix DTP API
 
 Reference of every HTTP endpoint, status code, and error code for `@publix/dtp-api`.
-**Approved contract:** `docs/DTP_IMPLEMENTATION_PLAN.md` 부록 B. Implementation and this reference must match that contract.
+**Approved contract:** `docs/plan/2026121801_DTP_IMPLEMENTATION_PLAN.md` 부록 B. Implementation and this reference must match that contract.
 
 ---
 

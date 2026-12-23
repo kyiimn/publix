@@ -1,12 +1,12 @@
 # publix — 웹DTP 잔여 갭 완전 해소 구현 계획서 (그린필드 에이전트 실행 지침)
 
 > **작성일:** 2026-12-20
-> **상위 설계:** [DTP_ARCHITECTURE_DESIGN.md](./DTP_ARCHITECTURE_DESIGN.md) · [BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) §7
-> **연관 문서:** [DTP_IMPLEMENTATION_PLAN.md](./DTP_IMPLEMENTATION_PLAN.md) (Phase B~D 완료, Phase E 미착수) · [SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md](./SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md)
+> **상위 설계:** [2026121602_DTP_ARCHITECTURE_DESIGN.md](./2026121602_DTP_ARCHITECTURE_DESIGN.md) · [2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) §7
+> **연관 문서:** [2026121801_DTP_IMPLEMENTATION_PLAN.md](./2026121801_DTP_IMPLEMENTATION_PLAN.md) (Phase B~D 완료, Phase E 미착수) · [2026122001_SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md](./2026122001_SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md)
 > **준수 규칙:** 루트 `RULES.md`, `AGENTS.md`, `packages/layout-element/RULES.md`, `packages/layout-editor/docs/`
 > **독자:** 웹DTP를 구현하는 그린필드 에이전트. **본 문서의 WU 하나를 읽으면 현재 문제점(코드 증거 포함) + InDesign 원형 근거 + 대상 파일 + 코드 계약 + 필수 테스트 + 검증 명령까지 모두 주어져 있어, 추가 질문 없이 구현을 착수·완료할 수 있어야 한다.**
 > **범위:** 아래 7개 잔여 갭의 완전 해소 — ① `outputPresetUid` 프리셋 옵션 매핑 ② `continueAcrossBook` 명명 목록 시드 영속화 ③ Book MCP op 실행 연결 ④ 북 패널 문서 상태 배지 ⑤ 수동 갱신 커맨드(InDesign 3종) ⑥ BOOK §7.6 의도적 미구현 항목(Export Selected Documents to PDF · Print Book · Package Book · Merge Identically Named Layers · Endnotes 북 통합 · 각주 번호 북 연속 · 고급 스타일 동기화) ⑦ Include Prefix When Numbering Pages 토글.
-> **진행 상태:** ✅ 구현 완료(2026-12-20) + ✅ **독립 검증·결함 수정 완료(2026-12-20, §16 검증 로그)** + ✅ **후속 해소 완료(§16.8: book.* intent 전달·감사, 미사용 브리지 멤버 정리)** — Track A~I 전 WU 구현 검증, 결함 4건 수정, 전 게이트 GREEN(전 워크스페이스 typecheck·test, layout-element 1252, layout-editor 903, dtp-api 107, pdf-renderer 133, e2e 49/49), CTS 무회귀 확정. 상세 기록은 [BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) §7.9.
+> **진행 상태:** ✅ 구현 완료(2026-12-20) + ✅ **독립 검증·결함 수정 완료(2026-12-20, §16 검증 로그)** + ✅ **후속 해소 완료(§16.8: book.* intent 전달·감사, 미사용 브리지 멤버 정리)** — Track A~I 전 WU 구현 검증, 결함 4건 수정, 전 게이트 GREEN(전 워크스페이스 typecheck·test, layout-element 1252, layout-editor 903, dtp-api 107, pdf-renderer 133, e2e 49/49), CTS 무회귀 확정. 상세 기록은 [2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) §7.9.
 > **하드 제약 1 — CTS 무회귀:** 웹CTS는 북을 사용하지 않는다. 공유 패키지(`layout-element`·`layout-editor`·`pdf-renderer`·`core`·`dto`)를 수정하는 모든 WU는 비-북 경로 byte-identical + §1.4 게이트를 완료 기준에 포함한다.
 > **하드 제약 2 — `packages/layout-element` 사용자 사전 승인:** WU-B01·C01·C02·D01이 `layout-element`를 수정한다. **이 4개 WU는 하나의 승인 요청으로 일괄 승인받은 후 착수한다.** 승인 전 해당 WU 착수 금지. 승인 후 완료 시 반드시 `pnpm --filter layout-element build` 후 하위 패키지 타입체크·테스트(dist 게이트).
 
@@ -18,9 +18,9 @@
 
 | 문서 | 계층 |
 | --- | --- |
-| `DTP_ARCHITECTURE_DESIGN.md` | 도메인 모델·권한·분리 전략 (Why/What) |
-| `BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md` | 북 확장 원문 명세 (WU-01~27 완료, §7.6/§7.8에 유예 항목 기록) |
-| `DTP_IMPLEMENTATION_PLAN.md` | Phase B~E 실행 계획 (B~D 완료, E 미착수) |
+| `2026121602_DTP_ARCHITECTURE_DESIGN.md` | 도메인 모델·권한·분리 전략 (Why/What) |
+| `2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md` | 북 확장 원문 명세 (WU-01~27 완료, §7.6/§7.8에 유예 항목 기록) |
+| `2026121801_DTP_IMPLEMENTATION_PLAN.md` | Phase B~E 실행 계획 (B~D 완료, E 미착수) |
 | **본 문서** | 위 계획들이 "완료"로 선언한 뒤에도 남은 **7개 잔여 갭의 완전 해소** 실행 계획 |
 
 **해소의 정의(본 문서 고정):** 각 항목은 ① **구현 완료**(기능이 동작하고 검증 게이트 GREEN) 또는 ② **공식 N/A 처분**(제품 문서 모델에 해당 개념이 없어 도입이 별도 설계 과제임을 근거와 함께 문서에 명시) 둘 중 하나로 종결된다. **무시·암묵 유기는 해소가 아니다.** 현재 상태의 `outputPresetUid`(저장만 되고 소비 0건)처럼 "저장하고 침묵"하는 것은 본 계획의 반려 사유다.
@@ -620,7 +620,7 @@ pnpm test:e2e                                        # CTS MCP e2e 기준선 49/
 
 - **선순 조건:** 없음(문서 전용).
 - **근거(§3.4):** InDesign은 PDF 옵션 레이어 병합 토글 — 본 제품은 z-index 기반(`packages/layout-element` — `DocumentData`에 레이어 개념 부재, RULES `z-index` 절). 레이어 모델 도입은 별도 설계 과제.
-- **대상 파일:** `[MODIFY]` `docs/BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md` §7.6 해당 행 — "공식 N/A(2026-12-20 처분): z-index 모델, 레이어 개념 부재. 레이어 모델 도입 시 별도 설계" + §7.2 대조표 19행 갱신.
+- **대상 파일:** `[MODIFY]` `docs/plan/2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md` §7.6 해당 행 — "공식 N/A(2026-12-20 처분): z-index 모델, 레이어 개념 부재. 레이어 모델 도입 시 별도 설계" + §7.2 대조표 19행 갱신.
 - **완료 기준:** [ ] 문서 갱신.
 
 ---
@@ -708,7 +708,7 @@ pnpm test:e2e                                        # CTS MCP e2e 기준선 49/
 ### WU-I01: 전체 통합 검증 + 문서 동기화
 
 - **선순 조건:** 전 트랙.
-- **대상 파일(문서):** `[MODIFY]` `docs/BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md`(§7.2/§7.6/§7.8 갱신 — 구현 완료/N-A/조정 해소), `docs/DTP_IMPLEMENTATION_PLAN.md`(상태 줄에 본 계획 링크), `docs/DTP_ARCHITECTURE_DESIGN.md`(필요 시 §9.2 갱신), `apps/dtp/api/ENDPOINT.md`(F01/F05/A03), `packages/dtp/db/docs/db-schema.md`(B02/F05).
+- **대상 파일(문서):** `[MODIFY]` `docs/plan/2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md`(§7.2/§7.6/§7.8 갱신 — 구현 완료/N-A/조정 해소), `docs/plan/2026121801_DTP_IMPLEMENTATION_PLAN.md`(상태 줄에 본 계획 링크), `docs/plan/2026121602_DTP_ARCHITECTURE_DESIGN.md`(필요 시 §9.2 갱신), `apps/dtp/api/ENDPOINT.md`(F01/F05/A03), `packages/dtp/db/docs/db-schema.md`(B02/F05).
 - **구현 명세(종결 게이트 — 순서 전부 GREEN):**
   ```bash
   pnpm -r typecheck && pnpm -r test          # 전 워크스페이스(로컬 DTP DB)
@@ -897,7 +897,7 @@ E04는 B05를 선행으로 하므로 C/D 이후로 미뤄도 된다(시드 영�
    - `packages/layout-editor/src/lib/book-agent-executor.test.ts`: 비-`document` 스코프 거부, `failedIds` 에러 보고, 드라이런 사전 검증(앞선 op 미저장), no-op `removeDocument` 단언 추가.
 
 6. **문서 정합성**
-   - `docs/DTP_ARCHITECTURE_DESIGN.md`, `docs/BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md` §7.9, 본 문서 §16.1에서 `packages/layout-session` "무수정"으로 남아 있던 드리프트를 §16.8의 가산적 변경(`AgentAuditEntry` `book-edit` 변형 1건)과 일치하도록 정정.
+   - `docs/plan/2026121602_DTP_ARCHITECTURE_DESIGN.md`, `docs/plan/2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md` §7.9, 본 문서 §16.1에서 `packages/layout-session` "무수정"으로 남아 있던 드리프트를 §16.8의 가산적 변경(`AgentAuditEntry` `book-edit` 변형 1건)과 일치하도록 정정.
 
 #### 재검증 결과 (전부 GREEN)
 | 패키지 | 결과 |

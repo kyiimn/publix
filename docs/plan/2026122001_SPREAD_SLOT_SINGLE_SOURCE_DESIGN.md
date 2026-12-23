@@ -371,7 +371,7 @@ pnpm --filter @publix/pdf-renderer exec vitest run src/book-pdf/generate-book-pd
   pnpm -r test                                            # 전 워크스페이스
   # §6.3 미판독 보장 grep
   ```
-- **문서 갱신:** §11 표. `docs/DTP_IMPLEMENTATION_PLAN.md` §「Phase D 후속 보완 기록」에 본 설계 이행 기록 추가.
+- **문서 갱신:** §11 표. `docs/plan/2026121801_DTP_IMPLEMENTATION_PLAN.md` §「Phase D 후속 보완 기록」에 본 설계 이행 기록 추가.
 - **완료 기준:** 게이트 전량 GREEN + 문서 갱신 + `pageStart` 미판독 grep 0건.
 
 ---
@@ -381,8 +381,8 @@ pnpm --filter @publix/pdf-renderer exec vitest run src/book-pdf/generate-book-pd
 | 문서 | 갱신 |
 | --- | --- |
 | `packages/layout-element/docs/ENGINE.md` | 신설 절 「펼침면 슬롯 단일 소스」: `pageSpreadRowOf`/`positionalRowOf` 공식, `slotMode`, `pageStart` 폐기와 round-trip 보존, 마스터 투영 positional, 북 전역 주입. 기존 `pageStart` 서술 절은 본 절로 대체(§3.4와 동일 정보) |
-| `docs/DTP_IMPLEMENTATION_PLAN.md` | Phase D 후속 보완 기록에 본 설계 이행 항목 추가(§5.4 기대값 변화 표기) |
-| `docs/BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md` §3.7 | 스프레드 주의 문구에 "슬롯=전역 번호 홀짝(generateBookPdf 전역 주입)" 명시 |
+| `docs/plan/2026121801_DTP_IMPLEMENTATION_PLAN.md` | Phase D 후속 보완 기록에 본 설계 이행 항목 추가(§5.4 기대값 변화 표기) |
+| `docs/plan/2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md` §3.7 | 스프레드 주의 문구에 "슬롯=전역 번호 홀짝(generateBookPdf 전역 주입)" 명시 |
 | `packages/layout-editor` dialog 문서 | document-spec-dialog 명세에서 좌/우 선택기 제거 반영 |
 | 루트 `AGENTS.md` | `pageStart` 관련 FILE REFERENCES 행이 있다면 본 설계서로 갱신 |
 

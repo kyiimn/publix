@@ -8,8 +8,8 @@
 
 | 문서 | 계층 | 질문 |
 | --- | --- | --- |
-| [DTP_INDESIGN_GAP_ANALYSIS.md](./DTP_INDESIGN_GAP_ANALYSIS.md) | 조판 **엔진 기능** 계층 | "InDesign 대비 엔진에 무엇이 있고 없는가?" |
-| [BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) | 엔진·편집기·PDF·호스트의 **Book(다문서 묶음) 확장** 명세 | "여러 문서를 하나의 책으로 묶어 번호·스타일·목차·상호참조·색인·PDF·저장소를 어떻게 구현하는가?" |
+| [2026112301_DTP_INDESIGN_GAP_ANALYSIS.md](./2026112301_DTP_INDESIGN_GAP_ANALYSIS.md) | 조판 **엔진 기능** 계층 | "InDesign 대비 엔진에 무엇이 있고 없는가?" |
+| [2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) | 엔진·편집기·PDF·호스트의 **Book(다문서 묶음) 확장** 명세 | "여러 문서를 하나의 책으로 묶어 번호·스타일·목차·상호참조·색인·PDF·저장소를 어떻게 구현하는가?" |
 | **본 문서** | **응용/데이터/인프라 계층 (상위)** | "웹DTP 시스템이 **무엇을 어떤 구조로 저장하고, 누가 어떤 권한으로 관리하며, 출력·협업·실시간 통신을 어떤 아키텍처로 구동하고, 무엇을 CTS에서 분리·재사용하는가?**" |
 
 즉, 본 문서에서 "도메인 모델"이라 하면 조판 엔진의 프레임/페이지 데이터(`packages/layout-element`의 `DocumentData` 등)가 아니라 **서비스 운영 단위인 업체·부서·사용자·출판물·발행본·권한·자산·원고·출력작업**을 뜻한다.
@@ -40,8 +40,8 @@
 > **진행 상태 메모 (2026-12-20):**
 > - **Phase A 완료 (2026-12-17):** 선과제 3건 — `apps/cts/pdf-gen` 이동 ✅, `packages/pdf-renderer` 추출 ✅, `packages/layout-session` 추출 ✅. 상세는 §3.6·§9.2·§11.2.
 > - **Phase B 구현 완료 (2026-12-18):** `pnpm-workspace.yaml` DTP 글롭 추가(WU-B00), `packages/dtp/db`(WU-B01~B08 — Prisma 30모델·`resolveEffectiveResources`·마이그레이션 파일·`db-schema.md`), `packages/dtp/storage`(WU-B09), `packages/dtp/dto`(WU-B10~B14 — Zod 스키마·권한 평가기·워크플로 매트릭스), `packages/dto` 책등 폭 함수(WU-B15). Prisma validate/generate·타입체크·지정 테스트 GREEN. **`publix_dtp` DB 생성·마이그레이션 2건 적용·`migrate status` drift 없음·XOR CHECK 제약 검증 완료.**
-> - **Phase C·D 완료 (2026-12-19, BOOK Phase 7 2026-12-20):** `apps/dtp/api`·`apps/dtp/pdf-gen`·`apps/dtp/layout`, `packages/pdf-renderer`의 `book-pdf`/`bookContext` 확장(WU-10b·WU-11), BOOK WU-01~22 및 Phase 7 WU-23~27 구현·검증 완료. `prisma` 제약 정렬 migration도 적용 정리됨(`migrate status` up to date). 상세는 `docs/DTP_IMPLEMENTATION_PLAN.md`와 `docs/BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md` §7.8.
-> - **Phase E 완료 (2026-12-20):** `apps/dtp/system` 관리 콘솔(WU-E01)과 `e2e/dtp` 전 스택 E2E(WU-E02 — 시나리오 1~7, CTS 무회귀 49/49). 상세는 `docs/DTP_IMPLEMENTATION_PLAN.md` §「Phase E 구현 검증 기록」·`e2e/dtp/README.md`.
+> - **Phase C·D 완료 (2026-12-19, BOOK Phase 7 2026-12-20):** `apps/dtp/api`·`apps/dtp/pdf-gen`·`apps/dtp/layout`, `packages/pdf-renderer`의 `book-pdf`/`bookContext` 확장(WU-10b·WU-11), BOOK WU-01~22 및 Phase 7 WU-23~27 구현·검증 완료. `prisma` 제약 정렬 migration도 적용 정리됨(`migrate status` up to date). 상세는 `docs/plan/2026121801_DTP_IMPLEMENTATION_PLAN.md`와 `docs/plan/2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md` §7.8.
+> - **Phase E 완료 (2026-12-20):** `apps/dtp/system` 관리 콘솔(WU-E01)과 `e2e/dtp` 전 스택 E2E(WU-E02 — 시나리오 1~7, CTS 무회귀 49/49). 상세는 `docs/plan/2026121801_DTP_IMPLEMENTATION_PLAN.md` §「Phase E 구현 검증 기록」·`e2e/dtp/README.md`.
 
 ---
 
@@ -133,7 +133,7 @@ CompanyInfo (업체 = 멀티테넌트 루트)
 
 ### 3.5 Adobe InDesign Book(`.indb`) 개념
 
-웹DTP의 북 관리(D4)를 이해하려면 InDesign의 Book 개념을 알아야 한다. (엔진·PDF·UI 확장 상세는 [BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) §1 참조.)
+웹DTP의 북 관리(D4)를 이해하려면 InDesign의 Book 개념을 알아야 한다. (엔진·PDF·UI 확장 상세는 [2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) §1 참조.)
 
 * InDesign의 \*\*Book(`.indb`)\*\*은 여러 개의 독립 문서(`.indd`)를 하나의 출판물(단행본, 매거진, 매뉴얼)로 묶어 관리하는 \*\*경량 매니페스트(포인터 컨테이너)\*\*다.
 * **비파괴적 참조:** 북은 개별 문서의 본문을 복사해 담지 않는다. **순서 있는 문서 참조 목록**과 북 전역 정책(스타일 소스, 번호 매기기 옵션, 동기화 옵션)만 저장한다.
@@ -143,9 +143,9 @@ CompanyInfo (업체 = 멀티테넌트 루트)
 
 ### 3.6 현재 구현 상태 (2026-12-20 기준)
 
-* **조판 엔진(`layout-element`):** 문서·스프레드·페이지·마스터 페이지·문단/문자 스타일·표(다중 면 분할)·이미지(크롭/반전/회전)·텍스트 스레딩·목차/색인/상호참조(단일 문서)·명명 목록·정렬/분배·눈금자/가이드/스냅·CMYK PDF(재단선/도련선, MediaBox/BleedBox/TrimBox)까지 구축 완료. 북 확장(WU-01~09)과 Phase 7(WU-23~27)도 완료. 잔여 갭은 [DTP_INDESIGN_GAP_ANALYSIS.md](./DTP_INDESIGN_GAP_ANALYSIS.md).
+* **조판 엔진(`layout-element`):** 문서·스프레드·페이지·마스터 페이지·문단/문자 스타일·표(다중 면 분할)·이미지(크롭/반전/회전)·텍스트 스레딩·목차/색인/상호참조(단일 문서)·명명 목록·정렬/분배·눈금자/가이드/스냅·CMYK PDF(재단선/도련선, MediaBox/BleedBox/TrimBox)까지 구축 완료. 북 확장(WU-01~09)과 Phase 7(WU-23~27)도 완료. 잔여 갭은 [2026112301_DTP_INDESIGN_GAP_ANALYSIS.md](./2026112301_DTP_INDESIGN_GAP_ANALYSIS.md).
 * **편집기(`layout-editor`):** 규격/마스터/페이지 편집 UI, 명명 스타일·CMYK 스와치 관리, 35규칙 Preflight를 갖추었고 `DTP_PROFILE` 피처 게이트로 일반 DTP UI 전환이 가능하다. 북 UI(WU-12~18)·Phase 7(WU-23~27)도 완료.
-* **✅ 북 확장 완료 (2026-12-19 WU-01~22, 2026-12-20 Phase 7 WU-23~27):** [BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) 명세대로 엔진·편집기·PDF·DTP API/호스트 어댑터 구현·검증 완료. (초기 2026-12-17 기준의 "북은 미구현" 서술은 이력으로 대체됨)
+* **✅ 북 확장 완료 (2026-12-19 WU-01~22, 2026-12-20 Phase 7 WU-23~27):** [2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) 명세대로 엔진·편집기·PDF·DTP API/호스트 어댑터 구현·검증 완료. (초기 2026-12-17 기준의 "북은 미구현" 서술은 이력으로 대체됨)
 * **✅ 선과제 완료 (2026-12-17, Phase A):**
   * **✅ `apps/pdf-gen` → `apps/cts/pdf-gen` 이동 완료** (`@publix/cts-pdf-gen`). CTS 전용 코드는 `CtsPdfResourceProvider`로 `@publix/cts-db`/`@publix/cts-storage` 리소스를 주입해 `@publix/pdf-renderer`를 호출한다. CTS 테스트 9/9 통과.
   * **✅ `packages/pdf-renderer` 추출 완료** (`@publix/pdf-renderer`). 도메인 무관 PDF 코어 + `PdfResourceProvider`/`BookDataSourceAdapter` IoC. CTS·DTP DB/스토리지 import 0건. **`book-pdf`와 `bookContext` 확장도 WU-10b·WU-11에서 구현 완료(2026-12-19)**.
@@ -508,7 +508,7 @@ model RoleAssignment {
 
 ### 7.2 왜 북 확장 설계안과 충돌하지 않는가 (저장소 중립 2계층 어댑터)
 
-[BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md)은 애초에 \*\*저장소 중립(storage-neutral)\*\*으로 설계되었다:
+[2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md)은 애초에 \*\*저장소 중립(storage-neutral)\*\*으로 설계되었다:
 
 * 엔진의 `BookDocumentEntry.sourceRef`는 불투명 문자열이며, `BookData`·`book-numbering`·`book-sync`·TOC/상호참조/색인은 파일인지 DB인지 알지 못한다.
 * 저장소 의존성은 오직 **호스트 어댑터 2곳**에만 격리된다:
@@ -837,19 +837,19 @@ CTS에서 다음 **검증된 패턴**을 DTP에 맞게 계승한다(`packages/ct
    * ✅ `packages/dto` 책등 폭 계산·중철 4배수 순수 함수(WU-B15). 검증: Prisma validate/generate, 신규 패키지 타입체크·테스트 GREEN, CTS Tier 1 소비자 타입체크 GREEN.
 3. **Phase C — DTP API & 출력 데몬 — ✅ 구현·독립 재검증 완료 (2026-12-19):**
    * `apps/dtp/api` Flat Module(Company isolation, `RoleAssignment` 권한 평가, 콘텐츠·문서 잠금, `@publix/layout-session` WS·MCP/OAuth)과 `apps/dtp/pdf-gen` 출력 데몬(`OutputJob` claim·렌더·피드백·stale 회수).
-   * 결함 수정 및 CTS 조직 제약 정렬 내역은 §12 작업 이력과 `docs/DTP_IMPLEMENTATION_PLAN.md`의 Phase C 검증 기록 참조. CTS 제약 정렬 DB migration은 Phase D #6에서 적용 완료(`migrate resolve --applied`, `migrate status` up to date).
+   * 결함 수정 및 CTS 조직 제약 정렬 내역은 §12 작업 이력과 `docs/plan/2026121801_DTP_IMPLEMENTATION_PLAN.md`의 Phase C 검증 기록 참조. CTS 제약 정렬 DB migration은 Phase D #6에서 적용 완료(`migrate resolve --applied`, `migrate status` up to date).
 4. **Phase D — DTP 편집기 호스트 & 북(Book) 확장 실행 — ✅ 2026-12-19 완료 (BOOK Phase 7 WU-23~27 2026-12-20 완료):**
    * ✅ `apps/dtp/layout` 호스트 구축(`layout-editor` + `DTP_PROFILE`).
-   * ✅ [BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) **WU-01 \~ WU-22** 순차 실행(엔진 → `@publix/pdf-renderer` + `apps/dtp/pdf-gen` 데몬 → `layout-editor` 북 UI → DTP DB/API + 저장소 중립 `ApiBookAdapter` & `LocalFileBookAdapter`).
+   * ✅ [2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) **WU-01 \~ WU-22** 순차 실행(엔진 → `@publix/pdf-renderer` + `apps/dtp/pdf-gen` 데몬 → `layout-editor` 북 UI → DTP DB/API + 저장소 중립 `ApiBookAdapter` & `LocalFileBookAdapter`).
    * ✅ BOOK Phase 7(WU-23~27) 북 전역 연동 개선 구현·검증 완료(2026-12-20).
 5. **Phase E — 관리 UI & 통합 검증 — ✅ 완료 (2026-12-20):**
-   * `apps/dtp/system` 관리 콘솔 구축(WU-E01 — 업체·기본 계정 부트스트랩, 부서 CRUD, `bigintFetch`), `e2e/dtp` Playwright 통합 검증(WU-E02 — 상태·권한, 비동기 출력, 저장소 중립 파리티, 화면↔PDF 동일성, MCP, 에셋 불변성)과 전 워크스페이스 typecheck·test·CTS 무회귀 49/49 GREEN. `docs/DTP_IMPLEMENTATION_PLAN.md` §「Phase E 구현 검증 기록」 참조.
+   * `apps/dtp/system` 관리 콘솔 구축(WU-E01 — 업체·기본 계정 부트스트랩, 부서 CRUD, `bigintFetch`), `e2e/dtp` Playwright 통합 검증(WU-E02 — 상태·권한, 비동기 출력, 저장소 중립 파리티, 화면↔PDF 동일성, MCP, 에셋 불변성)과 전 워크스페이스 typecheck·test·CTS 무회귀 49/49 GREEN. `docs/plan/2026121801_DTP_IMPLEMENTATION_PLAN.md` §「Phase E 구현 검증 기록」 참조.
 
 ---
 
 ## 12. 작업 이력 (2026-12-19)
 
-> 이번 세션에서 수행한 Phase C 구현 검증 및 CTS 조직 제약 정렬의 변경·검증 기록이다. 계획별 acceptance 결과와 변경 근거는 `docs/DTP_IMPLEMENTATION_PLAN.md`의 「Phase C 구현 검증 기록」도 참조한다.
+> 이번 세션에서 수행한 Phase C 구현 검증 및 CTS 조직 제약 정렬의 변경·검증 기록이다. 계획별 acceptance 결과와 변경 근거는 `docs/plan/2026121801_DTP_IMPLEMENTATION_PLAN.md`의 「Phase C 구현 검증 기록」도 참조한다.
 
 ### 12.1 Phase C 독립 구현 검증 및 수정
 
@@ -894,6 +894,6 @@ CTS Prisma 스키마·DTO·사용자 한도 서비스와 DTP 구현의 차이를
 * **북 출력 확장**: `OutputJob.targetType`에 `BOOK_PACKAGE`를 추가했다. `OutputJob.options.documentUids`로 서브셋을 지정하면 전체 북 기준 배번·시드 연속을 유지한 채 선택 문서만 렌더링한다.
 * **북 시드 영속화**: `BookDocument`가 `cachedListSeeds`·`cachedNoteSeeds`를 저장해 선행 문서 미방문·라우트 리마운트에서도 명명 목록/각주/미주 번호 연속을 유지한다. 각주/미주 `continueAcrossBook`은 InDesign에 없는 제품 확장이며 스토리는 문서 단위를 유지한다.
 * **북 MCP**: `book.apply` 세션 op가 추가됐다(`packages/layout-session`은 `AgentAuditEntry`에 `book-edit` 감사 변형 1건만 가산적 추가 — 기존 동작 무변경). DTP MCP는 `book.*` 7개 도구를 등록하며, 매니페스트 op는 `BookHostAdapter.saveBook`, `synchronize`/`updateAll`은 기존 편집기 파이프라인을 재사용한다.
-* **북 MCP 의도·감사(후속 해소 — `DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md` §16.8)**: `book.*` 도구의 `intent`는 `BookApplyArgsSchema`/`book.apply` 인자로 편집기 실행기에 전달되어 idempotency payload 해시에 포함된다(동일 `idempotencyKey`·다른 `intent`는 `IDEMPOTENCY_CONFLICT`). 성공 시 `book-edit` 감사 엔트리(`layoutUid`·`bookUid`·`tool`·`intent`·`baseRevision`·`bookVersion`·`ops`·`changedDocumentIds`)를 발행하고 DTP 감사 로그(`LogModule.BOOK`/`LogAction.UPDATE`, `entityType: "Book"`)에 기록한다. `BookAgentBridge`의 미사용 `applyActiveDocument` 멤버는 제거되어 활성 문서 교체가 `saveBookChangedDocs` → `ctx.applyActiveDocument` 단일 경로다.
-* **검증**: 독립 검증(위임 없음)으로 결함 4건을 수정하고 전 게이트를 재확인했다 — `pnpm -r typecheck` GREEN, `pnpm -r --workspace-concurrency=1 test` exit 0(layout-element 1252, layout-editor 903, dtp-api 107, pdf-renderer 133 등), CTS MCP e2e 49/49. 상세는 `DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md` §16.
-* **공식 N/A**: Merge Identically Named Layers(레이어 모델 부재)와 고급 스타일 동기화 6종(모델 무개념)은 `BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md` §7.6에 공식 N/A로 처분됐다.
+* **북 MCP 의도·감사(후속 해소 — `2026122002_DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md` §16.8)**: `book.*` 도구의 `intent`는 `BookApplyArgsSchema`/`book.apply` 인자로 편집기 실행기에 전달되어 idempotency payload 해시에 포함된다(동일 `idempotencyKey`·다른 `intent`는 `IDEMPOTENCY_CONFLICT`). 성공 시 `book-edit` 감사 엔트리(`layoutUid`·`bookUid`·`tool`·`intent`·`baseRevision`·`bookVersion`·`ops`·`changedDocumentIds`)를 발행하고 DTP 감사 로그(`LogModule.BOOK`/`LogAction.UPDATE`, `entityType: "Book"`)에 기록한다. `BookAgentBridge`의 미사용 `applyActiveDocument` 멤버는 제거되어 활성 문서 교체가 `saveBookChangedDocs` → `ctx.applyActiveDocument` 단일 경로다.
+* **검증**: 독립 검증(위임 없음)으로 결함 4건을 수정하고 전 게이트를 재확인했다 — `pnpm -r typecheck` GREEN, `pnpm -r --workspace-concurrency=1 test` exit 0(layout-element 1252, layout-editor 903, dtp-api 107, pdf-renderer 133 등), CTS MCP e2e 49/49. 상세는 `2026122002_DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md` §16.
+* **공식 N/A**: Merge Identically Named Layers(레이어 모델 부재)와 고급 스타일 동기화 6종(모델 무개념)은 `2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md` §7.6에 공식 N/A로 처분됐다.

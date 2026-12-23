@@ -46,7 +46,7 @@
 InDesign 관점에서 보았을 때, 일반적인 웹 디자인 툴(SVG/HTML 캔버스 기반)이 가장 어려워하는 출판 코어 영역 대부분은 이미 엔진과 편집기에 구현되어 있다. 아래 **1~5**는 핵심 조판 엔진·편집 생태계 기반이며, **6~15**는 본 갭 분석에서 도출되어 이후 **구현 완료**된 기능들이다.
 
 1. **문서·스프레드·페이지·여백·도련 기하 모델** ([document.type.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/types/layout/document.type.ts), [page.type.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/types/layout/page.type.ts), [spread-facing.ts](file:///home/kyiimn/Projects/publix/packages/layout-element/src/engine/spread-facing.ts))
-   - `DocumentData.pages` 다중 페이지, `spreadPages` 및 페이지 번호 홀짝(홀수=우/recto, 짝수=좌/verso) 단일 소스 기반 펼침면(Spread) 레이아웃 — `pageStart` 필드는 폐기(deprecated, 미판독·round-trip 보존), 마스터 투영은 `slotMode: 'positional'`(`docs/SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md`)
+   - `DocumentData.pages` 다중 페이지, `spreadPages` 및 페이지 번호 홀짝(홀수=우/recto, 짝수=좌/verso) 단일 소스 기반 펼침면(Spread) 레이아웃 — `pageStart` 필드는 폐기(deprecated, 미판독·round-trip 보존), 마스터 투영은 `slotMode: 'positional'`(`docs/plan/2026122001_SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md`)
    - `PageData.pageNumber`의 `auto`(미저장, `resolvePageEffectiveNumbers()`로 산출) / `explicit`(고정 번호 및 gap 생성) 공존 모델 ([PAGE_MANAGEMENT.md](file:///home/kyiimn/Projects/publix/packages/layout-editor/docs/PAGE_MANAGEMENT.md))
    - 면 단위 재단 여백(`bleedTop/Right/Bottom/Left`)과 출력 모드(`outputMode: 'pages' | 'spreads'`, 면 간 bleed 거터·접힘 변 클램프·미리보기 포함)
    - **인디자인 표준 `안쪽/바깥쪽` 여백·도련 및 대칭 동기화**: `spreadPages === 1`은 좌/우, `spreadPages >= 2`는 안쪽/바깥쪽으로 자동 전환(1:1 무손실 매핑)되며, 페이지 삽입·삭제·재정렬·면번호 변경·`spreadPages`/`slotMode` 전환 시 `syncDocumentSpreadMargins()`가 왼면/오른면 대칭과 `marginOverridden` 로컬 보호를 자동 유지
@@ -83,7 +83,7 @@ InDesign 관점에서 보았을 때, 일반적인 웹 디자인 툴(SVG/HTML 캔
 6. **기본 도형: 원/타원(`shape: 'ellipse'`) · 독립 직선(`shape: 'line'`)** (2026-12-01)
    - **원/타원**: 프레임 배경·테두리·이미지 클리핑·내부 텍스트 인셋·외부 오버랩 회피가 모두 타원 경계를 따름 (`border-radius: 50%` / PDF 4-arc cubic Bézier 타원 패스)
    - **독립 직선**: 시작점/끝점(프레임 폭 + 회전각), 선 두께(mm), 선 색상(CMYK), 선 스타일(`solid`/`dotted`/`dashed`), 화살표/선 끝 처리, 삽입 모드(`InsertController`)에 `line`·`ellipse` 추가
-   - 상세 계약: [`ENGINE.md`](../packages/layout-element/docs/ENGINE.md) §22(타원)·§23(직선). 다각형(Polygon)만 후속 스코프.
+   - 상세 계약: [`ENGINE.md`](../../packages/layout-element/docs/ENGINE.md) §22(타원)·§23(직선). 다각형(Polygon)만 후속 스코프.
 
 7. **모서리 둥글기 (`FrameData.borderRadius`)** (2026-11-27)
    - `borderRadius?: FrameBorderRadius` (`number | { tl?/tr?/br?/bl? }`, mm 단위, 네 모서리가 모두 `0`/`undefined`이면 직렬화 시 키 생략)
@@ -189,7 +189,7 @@ MVP 오픈 시점에는 워크어라운드로 넘길 수 있으나, 실제 디�
 
 InDesign의 전문 출판·인쇄 엔터프라이즈 기능으로, 초기 웹서비스 오픈 이후 고객군(단행본 출판사, 고급 그래픽 디자이너, 대형 인쇄소)에 따라 순차 도입한다.
 
-1. **긴 문서 출판 기능 — ✅ 구현 완료(2026-12-20):** 자동 목차(TOC) 생성, 각주/미주(Footnotes/Endnotes), 색인(Index), 상호 참조(Cross-reference) — 단일 문서 + 북 스코프(`Include Book Documents`)·각주/미주 북 연속(`continueAcrossBook`, 제품 확장)·북 전역 번호(`resolveBookNumbering`) 포함. 상세는 [BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) §7.
+1. **긴 문서 출판 기능 — ✅ 구현 완료(2026-12-20):** 자동 목차(TOC) 생성, 각주/미주(Footnotes/Endnotes), 색인(Index), 상호 참조(Cross-reference) — 단일 문서 + 북 스코프(`Include Book Documents`)·각주/미주 북 연속(`continueAcrossBook`, 제품 확장)·북 전역 번호(`resolveBookNumbering`) 포함. 상세는 [2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) §7.
 2. **벡터·타이포그래피 고급 기능**: 베지어 펜 툴(자유 패스), 패스 위 텍스트(Type on a Path), 다국어 하이프네이션(Hyphenation), 광학 커닝(Optical Kerning), 합자(Ligatures)/OpenType 기능, 앵커드 오브젝트(글줄 안에 끼워 넣는 인라인 이미지/프레임), Drop Cap(첫 글자 장식)
 3. **고급 컬러·이펙트·인쇄**: 별색(Spot Color / Pantone), 녹아웃/오버프린트(Overprint), 그라데이션 채우기, 블렌드 모드(Multiply 등), 드롭 섀도우/페더(Feather), **패키지 내보내기 — ✅ 구현 완료(2026-12-20, DTP `BOOK_PACKAGE` zip: `.pubxbook` 매니페스트 + 챕터 + 폰트/에셋 중복 제거 + `Instructions.txt`, 선택 서브셋 지원)**, GREP 정규식 스타일
 

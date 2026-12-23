@@ -2,8 +2,8 @@
 
 Playwright integration suite for webDTP (Phase E / WU-E02). It drives the real
 DTP API, the PDF output daemon, the DTP layout editor host, and the DTP system
-console. Scenarios 1–7 of `docs/DTP_IMPLEMENTATION_PLAN.md` plus the publication
-initialization flow (`docs/DTP_PUBLICATION_INIT_IMPLEMENTATION_PLAN.md`) are covered:
+console. Scenarios 1–7 of `docs/plan/2026121801_DTP_IMPLEMENTATION_PLAN.md` plus the publication
+initialization flow (`docs/plan/2026122201_DTP_PUBLICATION_INIT_IMPLEMENTATION_PLAN.md`) are covered:
 
 | Scenario | Spec |
 | --- | --- |

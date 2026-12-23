@@ -1,12 +1,12 @@
 # publix — 웹DTP 구현 계획서 (그린필드 에이전트 실행 지침)
 
 > **작성일:** 2026-12-18
-> **상위 설계:** [DTP_ARCHITECTURE_DESIGN.md](./DTP_ARCHITECTURE_DESIGN.md) (2026-12-17 확정 — D1~D8, O1~O3 전부 반영. 본 문서의 모든 도메인 결정은 해당 문서가 단일 소스다.)
-> **연관 문서:** [BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) (엔진·편집기·PDF 북 확장 WU-01~22 — Phase D에서 본 문서가 오케스트레이션)
+> **상위 설계:** [2026121602_DTP_ARCHITECTURE_DESIGN.md](./2026121602_DTP_ARCHITECTURE_DESIGN.md) (2026-12-17 확정 — D1~D8, O1~O3 전부 반영. 본 문서의 모든 도메인 결정은 해당 문서가 단일 소스다.)
+> **연관 문서:** [2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) (엔진·편집기·PDF 북 확장 WU-01~22 — Phase D에서 본 문서가 오케스트레이션)
 > **준수 규칙:** 루트 `RULES.md`, `AGENTS.md`, 각 패키지 `RULES.md`/`docs/`
 > **독자:** 웹DTP를 구현하는 그린필드 에이전트. **본 문서의 WU(Work Unit) 하나를 읽으면 참조 파일 목록 + 검증 명령 + 완료 기준까지 모두 주어져 있어, 추가 질문 없이 구현을 착수·완료할 수 있어야 한다.**
 > **범위:** Phase B(데이터·스토리지·DTO) ~ Phase E(관리 UI·통합 검증). Phase A(공유 인프라 추출)는 2026-12-17 완료(§3 참조).
-> **진행 상태 (2026-12-20):** Phase A 완료(2026-12-17) · **Phase B 완료(WU-B00~B15)** — 초기 Prisma validate/generate, 타입체크, 지정 테스트 GREEN, `publix_dtp` 초기 마이그레이션 2건 적용·당시 `migrate status` drift 없음·XOR CHECK 제약 검증 완료. **Phase C 완료(WU-C01~C17, 독립 재검증 및 수정 포함 — 판정·알려진 제약은 §「Phase C 구현 검증 기록」)**. CTS 제약 정렬 migration 1건은 Phase D #6에서 적용 완료(`migrate resolve --applied`, `migrate status` up to date). **Phase D 완료(WU-D01~D08, 2026-12-19 — 검증 결과·알려진 제약은 §「Phase D 구현 검증 기록」)**. **BOOK Phase 7(WU-23~27 — InDesign 대조 북 전역 연동 개선) ✅ 완료(2026-12-20) — 레이어 책임 경계(엔진=순수 처리 / 편집기=배치·커밋 / PDF-gen=저장 문서 렌더 전용) 확정 반영. 상세는 [BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) §7.4·§7.8.** **DTP 잔여 갭 해소(Track A~I) ✅ 완료(2026-12-20) — [DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md](./DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md) 참조(프리셋 매핑·시드 영속화·각주/미주 북 연속·Book MCP·상태 배지·수동 갱신 3종·Export Selected/Print/Package·Include Prefix 토글·공식 N/A 처분).** **DTP 잔여 갭 독립 검증·후속 해소 ✅ 완료(2026-12-20) — 검증 중 결함 4건 수정 + `book.*` intent 전달·`book-edit` 감사·`BookAgentBridge` 정리, 전 워크스페이스 `typecheck`·`test` GREEN, CTS e2e 49/49 (상세 §「DTP 잔여 갭 해소 검증·후속 해소 기록」·상위 계획 §16.3·§16.8).** **Phase E 완료(WU-E01~E02, 2026-12-20) — `apps/dtp/system` 관리 콘솔 + `e2e/dtp` 통합 검증 시나리오 1~7·CTS 무회귀 49/49(상세 §「Phase E 구현 검증 기록」).**
+> **진행 상태 (2026-12-20):** Phase A 완료(2026-12-17) · **Phase B 완료(WU-B00~B15)** — 초기 Prisma validate/generate, 타입체크, 지정 테스트 GREEN, `publix_dtp` 초기 마이그레이션 2건 적용·당시 `migrate status` drift 없음·XOR CHECK 제약 검증 완료. **Phase C 완료(WU-C01~C17, 독립 재검증 및 수정 포함 — 판정·알려진 제약은 §「Phase C 구현 검증 기록」)**. CTS 제약 정렬 migration 1건은 Phase D #6에서 적용 완료(`migrate resolve --applied`, `migrate status` up to date). **Phase D 완료(WU-D01~D08, 2026-12-19 — 검증 결과·알려진 제약은 §「Phase D 구현 검증 기록」)**. **BOOK Phase 7(WU-23~27 — InDesign 대조 북 전역 연동 개선) ✅ 완료(2026-12-20) — 레이어 책임 경계(엔진=순수 처리 / 편집기=배치·커밋 / PDF-gen=저장 문서 렌더 전용) 확정 반영. 상세는 [2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) §7.4·§7.8.** **DTP 잔여 갭 해소(Track A~I) ✅ 완료(2026-12-20) — [2026122002_DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md](./2026122002_DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md) 참조(프리셋 매핑·시드 영속화·각주/미주 북 연속·Book MCP·상태 배지·수동 갱신 3종·Export Selected/Print/Package·Include Prefix 토글·공식 N/A 처분).** **DTP 잔여 갭 독립 검증·후속 해소 ✅ 완료(2026-12-20) — 검증 중 결함 4건 수정 + `book.*` intent 전달·`book-edit` 감사·`BookAgentBridge` 정리, 전 워크스페이스 `typecheck`·`test` GREEN, CTS e2e 49/49 (상세 §「DTP 잔여 갭 해소 검증·후속 해소 기록」·상위 계획 §16.3·§16.8).** **Phase E 완료(WU-E01~E02, 2026-12-20) — `apps/dtp/system` 관리 콘솔 + `e2e/dtp` 통합 검증 시나리오 1~7·CTS 무회귀 49/49(상세 §「Phase E 구현 검증 기록」).**
 > **하드 제약:** 웹CTS는 북(book)을 사용하지 않는다 — 본 계획의 어떤 변경도 CTS의 동작·직렬화·렌더 결과·e2e 기준선을 깨뜨려서는 안 된다(§1.6 CTS 무회귀 계약).
 
 ---
@@ -17,11 +17,11 @@
 
 | 문서 | 계층 | 역할 |
 | --- | --- | --- |
-| `DTP_ARCHITECTURE_DESIGN.md` | 설계(Why/What) | 도메인 모델·권한·생명주기·분리 전략의 **최종 결정** (D1~D8) |
+| `2026121602_DTP_ARCHITECTURE_DESIGN.md` | 설계(Why/What) | 도메인 모델·권한·생명주기·분리 전략의 **최종 결정** (D1~D8) |
 | **본 문서** | 구현 실행 계획(How/When) | 결정을 **파일 경로·코드 계약·테스트·검증 명령** 단위의 WU로 분해 |
-| `BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md` | 북 확장 상세 설계 | 엔진·편집기·PDF 북 기능 WU-01~22의 원문 명세 |
+| `2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md` | 북 확장 상세 설계 | 엔진·편집기·PDF 북 기능 WU-01~22의 원문 명세 |
 
-**충돌 처리 원칙:** 도메인 결정은 `DTP_ARCHITECTURE_DESIGN.md`, 엔진·북 기능 명세는 `BOOK_EXTENSION…PLAN.md`, 실행 순서·파일·검증은 본 문서가 우선한다. 본 문서가 두 상위 문서의 지시를 조정한 곳은 §12 「BOOK_EXTENSION WU 조정 명세」에 명시적으로 표기한다(은닉 조정 금지).
+**충돌 처리 원칙:** 도메인 결정은 `2026121602_DTP_ARCHITECTURE_DESIGN.md`, 엔진·북 기능 명세는 `BOOK_EXTENSION…PLAN.md`, 실행 순서·파일·검증은 본 문서가 우선한다. 본 문서가 두 상위 문서의 지시를 조정한 곳은 §12 「BOOK_EXTENSION WU 조정 명세」에 명시적으로 표기한다(은닉 조정 금지).
 
 ### 0.2 그린필드 에이전트 실행 수칙 (모든 WU에 적용)
 
@@ -2429,7 +2429,7 @@ Phase C 사후 CTS 제약 정렬(2026-12-19)에서 위 loginId 문제를 해결�
 > - **`packages/layout-element` 수정은 사용자 사전 승인 필수**(루트 AGENTS.md). WU-D02 착수 전 승인을 받는다.
 > - **dist 게이트:** 엔진(WU-D02)·`extractPostData`(WU-D03) 수정 후에는 반드시 `pnpm --filter layout-element build`로 `dist/`를 갱신한 뒤 `layout-editor`·`pdf-renderer`·`dtp-api`·`dtp-pdf-gen`의 타입체크·테스트를 실행한다.
 > - **CTS 무회귀 게이트(§1.6 Tier 2 — 필수):** CTS는 북을 사용하지 않는다. Phase D의 모든 공유 패키지 변경 WU(D02·D03·D04·D05)는 §1.6의 Tier 2 게이트(비-북 byte-identical + `layout-element`/`layout-editor`/`pdf-renderer` 전체 테스트 + `@publix/cts-pdf-gen` 9/9 + `@publix/cts-api`·`@publix/cts-layout` 타입체크)를 완료 기준에 포함한다. **CTS가 깨지는 변경은 완성이 아니다.**
-> - Phase D에서 실행하는 BOOK WU의 상세 명세는 [BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) 원문이 단일 소스다. 본 문서는 아래 「조정 명세」가 지정한 차이만 적용하고, **나머지는 원문 지시를 그대로** 수행한다.
+> - Phase D에서 실행하는 BOOK WU의 상세 명세는 [2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) 원문이 단일 소스다. 본 문서는 아래 「조정 명세」가 지정한 차이만 적용하고, **나머지는 원문 지시를 그대로** 수행한다.
 
 ## BOOK_EXTENSION WU 조정 명세 (§12)
 
@@ -2674,20 +2674,20 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
 
 ### #11 [중요→해결] 펼침면 슬롯 단일 소스 — `pageStart` 폐기, 페이지 번호 홀짝(`slotMode`)
 
-> 상세 설계·소비처 전수·WU·검증: **`docs/SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md`** (본 항목은 요약 기록).
+> 상세 설계·소비처 전수·WU·검증: **`docs/plan/2026122001_SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md`** (본 항목은 요약 기록).
 
 - **배경:** 좌/우 슬롯이 `DocumentData.pageStart` 별도 필드와 페이지 번호 두 소스에서 나왔고, `pageStart: 'left'`가 마스터 편집 뷰의 위치 정렬(슬롯0=좌)에도 과적재돼 있었다. 인디자인 대조(Adobe Helpx: "Odd-numbered pages always appear on the right" 등)에 따라 슬롯을 **페이지 번호 홀짝**(홀수=우/recto, 짝수=좌/verso) 단일 소스로 통일.
 - **엔진(layout-element):** `pageSpreadRowOf(pageNumber, spread)`(`pageStart` 인자 제거 — 구 'right' 경로와 동일) + 신규 `positionalRowOf(index, spread)`. `RowTableDocMeta.slotMode?: 'page-number' | 'positional'`·`DocumentData.slotMode`(omit-when-default), `pageStart` `@deprecated`(round-trip만 보존·미판독). `buildMasterEditViewData`가 `slotMode: 'positional'` 마킹. DOM `_layoutPageOrder`·`spread-facing`·`note-numbering`·`master-resolver`·`document-engine`·`align-distribute`·`edit-manager`·`span-edit-context`·`frame.element`·`document-normalize` 정리(lead 공식 3중복 제거). layout-editor의 lead 중복(`page-focus.ts`)도 엔진 함수로 통합.
 - **북 PDF(pdf-renderer):** `generateBookPdf`가 문서 추출 전 각 페이지에 북 전역 유효 번호(`resolveBookNumbering.effectivePageNumbers`)를 주입(인디자인 북 재페이지네이션) → 전역 짝수(verso) 시작 문서가 좌측 슬롯부터 행을 채운다. `next-even` 스프레드 테스트 **6→5행**(전역 주입 반영), 전역 짝수 시작 문서 1행 채움 테스트 추가. #9 빈 페이지 병합과 정합.
 - **UI/CTS:** `document-spec-dialog`의 시작 면 선택기 제거(인디자인처럼 시작 면은 페이지 번호로 표현), `page-add-dialog`·`page-pane`·`layout-editor` 프롭 정리. CTS `planner/header`·`dev-playground` 참조 정리(본 신문 흐름 `spreadPages: 1`은 공식상 무영향, dev-playground 'left' 샘플은 `slotMode: 'positional'`로 레이아웃 보존). 공유 DTO `PageSetPropsOp.pageStart`(Tier 1, 기존 export 수정 금지)는 deprecated 패스스루로 유지.
-- **문서:** `docs/SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md` 신규, `packages/layout-element/docs/ENGINE.md` §14 갱신 + §30 신설, BOOK 계획 §3.7 갱신.
+- **문서:** `docs/plan/2026122001_SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md` 신규, `packages/layout-element/docs/ENGINE.md` §14 갱신 + §30 신설, BOOK 계획 §3.7 갱신.
 - **검증(전부 GREEN):** layout-element tsc·verify:engine-dom-free·vitest **1232**·build(dist stamp), pdf-renderer **104**, layout-editor **872**, dtp-api **91**, dtp-pdf-gen **11**, dtp-layout **8**, dto **38**, dtp-dto **45**, dtp-storage **6**, CTS 무회귀 — cts-pdf-gen **9/9**, cts-layout **109**, cts-api **119**, CTS 전 패키지 tsc, `pnpm test:e2e` **49/49**.
 
 > 참고: 위 #9의 next-even 스프레드 단언(6행)은 본 #11의 전역 번호 주입으로 5행으로 갱신됐다.
 
 ### #12 [중요→해결] spreadPages >= 2(팜플릿) 북 스프레드 행 병합·인덱스 일반화
 
-> 상세: **`docs/SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md` §13.5**, BOOK 계획 §3.7.
+> 상세: **`docs/plan/2026122001_SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md` §13.5**, BOOK 계획 §3.7.
 
 - **배경:** `pageSpreadRowOf`는 임의 `spreadPages`를 지원하지만, #9의 빈 페이지 병합은 2-up 하드코딩(`originXMm: 0`/`doc.width`, `lastEffective % 2`)이었고 #11의 전역 번호 주입 이후 문서 경계가 같은 전역 행을 공유하는 경우(예: sp=2 A가 짝수로 끝나고 B가 다음 홀수로 시작) 행이 분리 방출됐다. 또한 `book-pdf-offsets`는 지역 번호 기반 `pageToRow`·`entry.row`를 사용해 전역 번호/공유 행과 불일치했다.
 - **수정(pdf-renderer):** 신규 `spread-row-plan.ts`(`applyGlobalPageNumbers`·`normalizeSpreadRecordBleed`·`mergeSpreadRecords`·`appendBlankPageToSpreadRecord`·`createBlankSpreadRecord`·`resolveBookBlankBleed`). `generate-book-pdf.ts`는 전역 행 `carry`로 문서 경계 공유 행을 병합하고, 빈 페이지를 `pageSpreadRowOf(lastEffective+1, spread)` 슬롯(`originXMm = pos × width`)에 배치(2+면은 인접 행 병합, 1면은 독립 행), 번호 재시작(`start-at`) 경계에서는 병합하지 않는다. `extract-post-data.ts`는 스프레드 링크·아웃라인을 방출 순서 0-based 로컬 행 인덱스로 변환하고 타 문서 목차 아웃라인의 페이지 인덱스를 보존한다. `book-pdf-offsets.ts`는 동일 병합 규칙을 시뮬레이션해 `rowToPdfIndex`/`pageToPdfIndex`를 산출하고 링크·아웃라인을 글로벌 레코드로 리매핑한다.
@@ -2718,7 +2718,7 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
   - `editor.$documentUid.tsx`: 전체 북 목록에서 소속 북 탐색, `VERSION_CONFLICT` 시 자동 덮어쓰기 대신 `다시 불러오기` 버튼 제공, `instanceof ApiError`·화살표 함수 전환, `handleReload` `status` 초기화. `local-file-book-adapter.ts` `saveBook` 경로 탈출 검증 추가.
   - `book-document-numbering-dialog.tsx`: `import`를 `type` 선언 위로 이동. `book-sync-dialog.tsx`: 리포트에 UUID 대신 문서 제목 표시.
   - `bigint-json.ts`: `isBigIntTagged` 엄격 검증(키 1개 + `/^-?\d+$/`). `app.ts`: `err instanceof HttpError` 내로잉. `auth.controller.ts`: `AuthUserEntity` 직접 import. `font.service.ts`: 미사용 `assertFileExists`·`stat` 제거.
-  - 펼침면·북 PDF 관련 정리는 `docs/SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md` §13.6 참조.
+  - 펼침면·북 PDF 관련 정리는 `docs/plan/2026122001_SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md` §13.6 참조.
 - **검증(전부 GREEN):**
   - `tsc --noEmit`: `@publix/core`·`@publix/dto`·`@publix/dtp-db`·`@publix/dtp-storage`·`@publix/pdf-renderer`·`layout-editor`·`@publix/dtp-api`·`@publix/dtp-pdf-gen`·`@publix/dtp-layout`·`@publix/cts-api`·`@publix/cts-layout`·`@publix/cts-system`·`@publix/cts-dto` — **0 에러**
   - `vitest run`: `@publix/core` 32/32 · `@publix/dto` 38/38 · `@publix/dtp-storage` 6/6 · `@publix/pdf-renderer` 125/125 · `layout-editor` 874/874(2차 수정 후 북 테스트 재확인 GREEN) · `@publix/dtp-layout` 8/8 · `@publix/dtp-api` **22/22 파일(92/92)** · `@publix/dtp-pdf-gen` 11/11.
@@ -2742,7 +2742,7 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
 
 - **Phase D 백엔드·PDF(`apps/dtp/api/src/modules/book` · `packages/pdf-renderer` · `apps/dtp/pdf-gen`):**
   - `book.service.ts`: `getByUid` 조인 전 RBAC 검증, `update`/`delete`/`addDocument`/`reorder`/`updateDocument`/`deleteDocument`/`batchUpdate` `acquireAdvisoryLock(tx, 'dtp-book:' + bookUid)` 직렬화, `QUEUED`/`RUNNING` `OutputJob` 존재 시 `delete` 거부, `reorder` tx 내 조회 + `throwPrismaAsHttpError`, `updateDocument` `acquireDocumentContentLock` + 0건 시 행 확인, `deleteDocument` tx 내 `styleSourceDocUid` 재조회, `batchUpdate` 미존재/비-북 UID(404)와 잠금/버전 충돌(409) 분리·`txNow` tx 내부 계산·전체 충돌 수집·북 생존 확인·`as EditionStatus` 캐스트 제거. `book.service.test.ts`에 `PUBLISHED` `EDITION_IMMUTABLE` 테스트 추가.
-  - `packages/pdf-renderer`: `document-pdf/validate-document-data.ts` 신설(`isValidDocumentData` 단일 소스). `local-file-book-data-source.adapter.ts` `@publix/core` `resolveSafeRelativePath` 재사용(중복 재export 제거)·`realpath` 심볼릭 링크 이탈 차단·`isValidDocumentData` 검증. `extract-post-data.ts` `spreads` 모드 `buildRowTable` 1회 계산 후 `createSpreadStream` 주입(`Map<number, RowPageEntry>`). 북 스프레드 행 계획·오프셋 상세는 `docs/SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md` §13.7 참조.
+  - `packages/pdf-renderer`: `document-pdf/validate-document-data.ts` 신설(`isValidDocumentData` 단일 소스). `local-file-book-data-source.adapter.ts` `@publix/core` `resolveSafeRelativePath` 재사용(중복 재export 제거)·`realpath` 심볼릭 링크 이탈 차단·`isValidDocumentData` 검증. `extract-post-data.ts` `spreads` 모드 `buildRowTable` 1회 계산 후 `createSpreadStream` 주입(`Map<number, RowPageEntry>`). 북 스프레드 행 계획·오프셋 상세는 `docs/plan/2026122001_SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md` §13.7 참조.
   - `apps/dtp/pdf-gen`: `db-book-data-source.adapter.ts` `BookContentInvalidError` 신설, `editionUid` 검증 및 업체/발행본 격리 위반 fail-loud, `isValidDocumentData` 재사용. `output-job-worker.ts` `claimNextJob` 후보 회사 최대 20개 순회, `options.outputMode`(`pages`/`spreads`)를 `generateBookPdf`·`generateDtpDocumentPdf`로 전달, 명시적 `job.targetType === "DOCUMENT"` 분기, `storage.copyRaw` + `stat` 복사(페이지 수 불필요 시 전체 `readFile` 생략), `BookContentInvalidError` → `CONTENT_INVALID` 매핑. `dtp-pdf-resource.provider.ts` 인스턴스별 `resolveEffectiveResources` Promise 캐시 및 원본 이미지 디스크 `access()` 확인.
   - `output-job-worker.test.ts`에 `outputMode: "spreads"`(2면→1면 병합) 및 손상 BOOK JSON `CONTENT_INVALID` 검증 추가. `dtp-pdf-resource.provider.test.ts`에 타 업체 에셋 격리 테스트 추가 및 취약한 경로 슬라이싱 제거.
 
@@ -2753,12 +2753,12 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
 
 - **`packages/layout-element` 엔진 수정(16건) 및 빌드 게이트:**
   - `document-engine.ts`: `cloneIncomingBookSeeds()` 추가로 중간 무사용 문서를 통과해도 3개 경로 모두에서 `initialNamedListSeeds` 보존.
-  - `index-engine.ts`: `mergeBookPageRanges`에 `seg.globalOrderIndex === prev.last.globalOrderIndex + 1` 연속성 조건 강제(`docs/BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md` §3.6 동기화), `mergeBookTopics` `usedCanonicalIds`로 중복 정규화 ID 덮어쓰기 차단, `collectBookIndexEntries`/`buildIndexStoryPayload` `pageRangeSep` 전달.
+  - `index-engine.ts`: `mergeBookPageRanges`에 `seg.globalOrderIndex === prev.last.globalOrderIndex + 1` 연속성 조건 강제(`docs/plan/2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md` §3.6 동기화), `mergeBookTopics` `usedCanonicalIds`로 중복 정규화 ID 덮어쓰기 차단, `collectBookIndexEntries`/`buildIndexStoryPayload` `pageRangeSep` 전달.
   - `toc-engine.ts`: 공용 `upsertTocStory` 추출(`ReturnType<typeof buildTocStoryPayload>`), `refreshBookTocInstances` 다중 인스턴스 루프 내 즉시 `working.set(entry.id, doc)`.
   - `book-numbering.ts`: `pendingPrevBlankFlag` 대입을 `if (pageCount > 0)` 내부로 이동. `book-normalize.ts`: `normalizePositiveInt`로 `startPageNumber`/`startChapterNumber` `>= 1` 클램프.
   - `book-sync.ts`: 로컬 `deepEqual` 전량 제거 → `areStructuredValuesEqual` 재사용, `!` 제거, 마스터·명명 레지스트리 `allocateUniqueId` 추가.
   - `cross-ref-engine.ts`: `refreshBookCrossReferences` 루프 밖으로 `buildBookCrossRefEntries` 호이스팅(변경 시 in-place 갱신).
-  - `master-ops.ts`·`align-distribute.ts`·`document.element.ts`·`cross-page-span.ts` 수정은 `docs/SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md` §13.7 참조.
+  - `master-ops.ts`·`align-distribute.ts`·`document.element.ts`·`cross-page-span.ts` 수정은 `docs/plan/2026122001_SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md` §13.7 참조.
   - 회귀 테스트 추가: `book-document-context.test.ts`, `index-book.test.ts`, `book-sync.test.ts`, `toc-book.test.ts`, `spread-slot.test.ts`.
   - **빌드 완료(승인):** `packages/layout-element` `dist` 재빌드(스탬프 `08368424eff2…`, 355 파일) + `@publix/cts-api` `dist/app.js` 재빌드.
 
@@ -2790,7 +2790,7 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
   - 공통 확인: `pageStart` 미판독(0건), `features.book` 게이팅(CTS `NEWSPAPER_PROFILE` 노출 0건), 엔진우선주의(DOM-free), `any`/`console.*` 0건 통과.
 
 - **엔진 & 펼침면 슬롯(`packages/layout-element`):**
-  - `engine/cross-page-geometry.ts`: `pageSpreadRowOf` · `positionalRowOf`에 `Number.isFinite` 가드 추가(`docs/SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md` §13.8 참조).
+  - `engine/cross-page-geometry.ts`: `pageSpreadRowOf` · `positionalRowOf`에 `Number.isFinite` 가드 추가(`docs/plan/2026122001_SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md` §13.8 참조).
   - `engine/book-sync.ts`: `syncMasters`에 `claimedTargetIndices` `Set`을 추가해 두 소스 마스터가 동일 타깃 마스터를 덮어쓰는 충돌 방지.
   - `engine/index-engine.ts`: `mergeBookPageRanges` 연속 조건을 `seg.numericPageNum === prev.last.numericPageNum + 1`로 엄격화(`start-at` 중복 번호 오병합 방지) 및 동일 페이지의 다른 `styleOverride` 세그먼트 보존. `generateOrUpdateBookIndex` 반환 맵 계약 JSDoc 명시.
   - `engine/toc-engine.ts`: `includeBookDocuments === true`일 때 1문서 북도 `index-engine`과 동일하게 북 스코프(`length > 0`)로 처리하도록 통일, 반환 맵 계약 JSDoc 명시.
@@ -2924,7 +2924,7 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
   6. **MCP E2E:** CTS e2e(49/49) 구조를 계승 — 브라우저 consent(login→register→authorize→token)→`/mcp/layout` 툴 호출 → 문서 화면(DOM) 반영. DTP 카탈로그(`dtp-tool-catalog`) 기준.
   7. **에셋 불변성(설계 §8.2):** v1 배치 → v2 업로드 → v1 원본 read-back 바이트 동일 → placements `isOutdated` 표시 → 재배치 → PDF에 v2 반영.
 - **완료 기준(웹DTP 완성의 정의):**
-  - [x] 시나리오 1~7 전부 통과 + 기록(E2E 리포트 — §「Phase E 구현 검증 기록」, [`e2e/dtp/README.md`](../e2e/dtp/README.md))
+  - [x] 시나리오 1~7 전부 통과 + 기록(E2E 리포트 — §「Phase E 구현 검증 기록」, [`e2e/dtp/README.md`](../../e2e/dtp/README.md))
   - [x] 루트 `AGENTS.md`의 프로젝트 구조도에 DTP 앱·패키지 반영 완료(2026-12-20 — `apps/dtp/{api,layout,pdf-gen,system}`, `packages/dtp/{db,dto,storage}`)
 
 ---
@@ -3153,7 +3153,7 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
 
 ## DTP 잔여 갭 해소 검증·후속 해소 기록 (2026-12-20)
 
-> [DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md](./DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md) Track A~I 구현 완료 보고 이후, 위임 없는 독립 검증으로 전 WU를 명세 대조하고 결함을 수정·후속 해소했다. 상세 기록은 해당 계획서 **§16**(§16.3 수정 4건·§16.4 계획 외 변경 판정·§16.5 e2e 검증·§16.8 후속 해소).
+> [2026122002_DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md](./2026122002_DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md) Track A~I 구현 완료 보고 이후, 위임 없는 독립 검증으로 전 WU를 명세 대조하고 결함을 수정·후속 해소했다. 상세 기록은 해당 계획서 **§16**(§16.3 수정 4건·§16.4 계획 외 변경 판정·§16.5 e2e 검증·§16.8 후속 해소).
 
 - **구현 검증 결과:** G1~G11(프리셋 매핑·명명 목록/각주·미주 시드 영속화·각주/미주 북 연속·Book MCP 7도구·상태 배지·수동 갱신 3종·Export Selected/Print/Package·Include Prefix 토글·공식 N/A 처분) 전부 명세대로 구현 확인. 중복 구현 0건, 엔진우선 위반 0건, "테스트만 통과할 수준" 구현 없음, `packages/layout-session` 수정은 후속 해소의 가산적 1건(`AgentAuditEntry` `book-edit` 변형)뿐.
 - **검증 중 수정 4건:** ① `apps/dtp/pdf-gen` `output-job-worker.ts` 중복 JSDoc 정리 ② 북 패널 `closed` 배지 미렌더(InDesign 원형 §3.5 무아이콘) ③ `assertPresetFieldConflicts` 파라미터 협소화로 가짜 객체 조립 제거 ④ `apps/dtp/api/ENDPOINT.md` package 409/422 설명 정정.
@@ -3163,4 +3163,4 @@ Phase B/C가 BOOK 원본 WU 일부를 선구축했다. 아래 표의 조정만 �
 
 ---
 
-> **문서 종결:** 본 계획서의 모든 WU가 각 완료 기준을 충족하고 부록 D 추적표가 GREEN이면, [DTP_ARCHITECTURE_DESIGN.md](./DTP_ARCHITECTURE_DESIGN.md)의 D1~D8·O1~O3가 구현 완료된 것으로 선언한다.
+> **문서 종결:** 본 계획서의 모든 WU가 각 완료 기준을 충족하고 부록 D 추적표가 GREEN이면, [2026121602_DTP_ARCHITECTURE_DESIGN.md](./2026121602_DTP_ARCHITECTURE_DESIGN.md)의 D1~D8·O1~O3가 구현 완료된 것으로 선언한다.

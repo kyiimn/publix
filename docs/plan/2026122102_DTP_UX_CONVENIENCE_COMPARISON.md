@@ -3,7 +3,7 @@
 > **작성일:** 2026-12-21
 > **분석 대상:** 현재 구현된 publix 웹DTP(관리 화면 + 출판물 생성 프로세스) vs. 상용 웹 DTP/출판 플랫폼
 > **목적:** "사용자 편의성(UX)" 관점에서 현재 구현물이 상용 솔루션과 무엇이 같고 무엇이 다른지를 항목별로 정밀 비교한다.
-> **근거 문서:** `DTP_ARCHITECTURE_DESIGN.md`(도메인), `DTP_IMPLEMENTATION_PLAN.md`(구현), `DTP_INDESIGN_GAP_ANALYSIS.md`(엔진 기능 갭), `apps/dtp/{system,layout}` 실코드, `e2e/dtp/`(E2E 시나리오 1~7), 상용 제품 공식 문서/도움말(인라인 링크).
+> **근거 문서:** `2026121602_DTP_ARCHITECTURE_DESIGN.md`(도메인), `2026121801_DTP_IMPLEMENTATION_PLAN.md`(구현), `2026112301_DTP_INDESIGN_GAP_ANALYSIS.md`(엔진 기능 갭), `apps/dtp/{system,layout}` 실코드, `e2e/dtp/`(E2E 시나리오 1~7), 상용 제품 공식 문서/도움말(인라인 링크).
 
 ---
 

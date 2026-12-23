@@ -4,7 +4,7 @@
 > **대상 범위:** `packages/layout-editor`(편집기·다이얼로그·단축키·op 어댑터) · `packages/dto`(agent op 스키마·툴 카탈로그) · `packages/layout-element`(**4차 개정 1건** — `resolveInsertedPageSlotPos` `position` 파라미터, 사용자 승인, D-14 개정 참조)
 > **준수 규칙:** 루트 `RULES.md`(code-standards·barrels·dto·select) · 루트 `AGENTS.md`(PLAN IMPLEMENTATION CHECKLIST) · `packages/layout-editor/AGENTS.md` · `packages/layout-editor/docs/ARCHITECTURE.md`
 > **핵심 원칙:** 엔진우선(Engine-First) · 단일 소스(Single Source of Truth) · **근사구현 금지** · **덮어쓰기식 구현 금지(수술적 편집)** · **중복구현 금지(기존 함수 위임/재사용)** · 근본적 정직한 구현(세미안틱스 명문화) · 철저한 리팩터링(기존 로직을 코어로 추출해 3개 경로가 공유)
-> **관련 문서:** 상용 DTP 조사·평가 근거는 본 문서 §1.1에 요약. 페이지 구조 연산 계약은 [`packages/layout-editor/docs/PAGE_MANAGEMENT.md`](../packages/layout-editor/docs/PAGE_MANAGEMENT.md) (2026-12-23 코드 정합 갱신 완료). MCP 도구 목록은 [`docs/layout-agent-mcp.md`](./layout-agent-mcp.md).
+> **관련 문서:** 상용 DTP 조사·평가 근거는 본 문서 §1.1에 요약. 페이지 구조 연산 계약은 [`packages/layout-editor/docs/PAGE_MANAGEMENT.md`](../../packages/layout-editor/docs/PAGE_MANAGEMENT.md) (2026-12-23 코드 정합 갱신 완료). MCP 도구 목록은 [`docs/layout-agent-mcp.md`](../layout-agent-mcp.md).
 > **구현 시작 조건:** 본 계획은 사용자의 **명시적 구현 지시** 후에만 착수한다. 아래 WU 순서(Phase A→E)대로 진행하며, 각 WU의 완료 조건이 만족되지 않으면 다음 WU로 넘어가지 않는다.
 
 ---

@@ -23,7 +23,7 @@
 
 ## 페이지 추가 2단 계층 (퀵 추가 + 고급 다이얼로그)
 
-페이지 추가는 **2단 계층**으로 동작한다(상용 DTP 2단 계층 패턴 — 설계 근거 `docs/PAGE_ADDITION_UX_IMPLEMENTATION_PLAN.md` D-01~D-15).
+페이지 추가는 **2단 계층**으로 동작한다(상용 DTP 2단 계층 패턴 — 설계 근거 `docs/plan/2026122301_PAGE_ADDITION_UX_IMPLEMENTATION_PLAN.md` D-01~D-15).
 
 ### Tier 1 — 퀵 추가 (다이얼로그 없이 즉시)
 

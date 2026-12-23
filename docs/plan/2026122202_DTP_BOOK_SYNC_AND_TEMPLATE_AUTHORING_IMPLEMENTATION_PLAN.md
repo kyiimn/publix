@@ -1,8 +1,8 @@
 # publix — 웹DTP 북 스타일 동기화 드리프트 관리 · 문서 템플릿 관리/작성 구현 계획서
 
 > **작성일:** 2026-12-22
-> **상위 설계·결정:** 본 문서 **§4.2 확정 결정(P1~P14)** — 2026-12-22 사용자 브리핑·결정. 도메인 결정은 [DTP_PUBLICATION_PROCESS_ANALYSIS.md](./DTP_PUBLICATION_PROCESS_ANALYSIS.md) §5.8(D1~D9, PLANNER 권한 모델)과 [BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) §7(북 전역 스타일 소스/동기화 계약)을 계승한다.
-> **연관 계획:** [DTP_PUBLICATION_INIT_IMPLEMENTATION_PLAN.md](./DTP_PUBLICATION_INIT_IMPLEMENTATION_PLAN.md)(완료 — 문서 템플릿·발행 구성·딥 초기화·용지 규격 시작 플로우), [BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md)(완료 — 북 전역 연동 Phase 7·잔여 갭), [DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md](./DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md)(완료), [DTP_IMPLEMENTATION_PLAN.md](./DTP_IMPLEMENTATION_PLAN.md)(기존 인프라 이력)
+> **상위 설계·결정:** 본 문서 **§4.2 확정 결정(P1~P14)** — 2026-12-22 사용자 브리핑·결정. 도메인 결정은 [2026122101_DTP_PUBLICATION_PROCESS_ANALYSIS.md](./2026122101_DTP_PUBLICATION_PROCESS_ANALYSIS.md) §5.8(D1~D9, PLANNER 권한 모델)과 [2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) §7(북 전역 스타일 소스/동기화 계약)을 계승한다.
+> **연관 계획:** [2026122201_DTP_PUBLICATION_INIT_IMPLEMENTATION_PLAN.md](./2026122201_DTP_PUBLICATION_INIT_IMPLEMENTATION_PLAN.md)(완료 — 문서 템플릿·발행 구성·딥 초기화·용지 규격 시작 플로우), [2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md)(완료 — 북 전역 연동 Phase 7·잔여 갭), [2026122002_DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md](./2026122002_DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md)(완료), [2026121801_DTP_IMPLEMENTATION_PLAN.md](./2026121801_DTP_IMPLEMENTATION_PLAN.md)(기존 인프라 이력)
 > **준수 규칙:** 루트 `RULES.md` · `AGENTS.md`, `packages/layout-element/AGENTS.md`·`RULES.md`(엔진우선·단일소스), `packages/ui/RULES.md`
 > **독자:** 웹DTP 북 드리프트·문서 템플릿 화면을 구현하는 그린필드 에이전트. **본 문서의 WU 하나를 읽으면 원천 파일·코드 계약·필수 테스트·검증 명령·완료 기준까지 주어져, 추가 질문 없이 착수·완료할 수 있어야 한다.**
 > **범위:** ① 북 스타일 동기화 드리프트 엔진 경량 헬퍼(P5 승인) ② 동기화 정책(`book.syncOptions`) 영속 ③ 프리플라이트 드리프트 규칙 일반화 ④ 북 패널 드리프트 표시·출력 전 비차단 확인 ⑤ 승인 전 상태 전이 경고 ⑥ 북 신규 문서 템플릿 선택 ⑦ 스타일 소스 문서→템플릿 저장 ⑧ 문서 템플릿 카탈로그 `/templates` ⑨ 문서 템플릿 작성 캔버스 `/template-editor/$templateUid` ⑩ 타이틀 스코프 읽기 게이트 일반화(계획 중 발견 결함)
@@ -16,12 +16,12 @@
 
 | 문서 | 계층 | 역할 |
 | --- | --- | --- |
-| `DTP_PUBLICATION_PROCESS_ANALYSIS.md` | 분석·결정(Why) | 현 프로세스 실태·확정 결정(D1~D9 — PLANNER 권한 모델) |
-| `BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md` §7 | 북 전역 계약(Why/What) | 스타일 소스·동기화·북 패널·출력 계약. 본 계획은 이 계약을 확장한다 |
-| `DTP_PUBLICATION_INIT_IMPLEMENTATION_PLAN.md` | 기존 완료 이력 | 문서 템플릿 API·구성 템플릿·딥 초기화·용지 규격 필수 시작 플로우 |
+| `2026122101_DTP_PUBLICATION_PROCESS_ANALYSIS.md` | 분석·결정(Why) | 현 프로세스 실태·확정 결정(D1~D9 — PLANNER 권한 모델) |
+| `2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md` §7 | 북 전역 계약(Why/What) | 스타일 소스·동기화·북 패널·출력 계약. 본 계획은 이 계약을 확장한다 |
+| `2026122201_DTP_PUBLICATION_INIT_IMPLEMENTATION_PLAN.md` | 기존 완료 이력 | 문서 템플릿 API·구성 템플릿·딥 초기화·용지 규격 필수 시작 플로우 |
 | **본 문서** | 구현 실행(How/When) | **P1~P14** 결정을 파일 경로·코드 계약·테스트·검증 명령 단위 WU 25개로 분해 |
 
-**충돌 처리:** 도메인 결정은 `DTP_PUBLICATION_PROCESS_ANALYSIS.md` §5.8, 북 계약은 `BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md` §7, 본 계획의 실행 순서·파일·검증·계약 변경은 본 문서가 우선한다.
+**충돌 처리:** 도메인 결정은 `2026122101_DTP_PUBLICATION_PROCESS_ANALYSIS.md` §5.8, 북 계약은 `2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md` §7, 본 계획의 실행 순서·파일·검증·계약 변경은 본 문서가 우선한다.
 
 ### 0.2 그린필드 에이전트 실행 수칙 (전 WU 공통)
 
@@ -1979,7 +1979,7 @@ BookPane "문서 추가" → picker 대화상자(기존 문서 | 새 문서)
 
 - LWW 한계(템플릿 동시 편집 시 마지막 저장 우선)는 Phase C 설계 그대로 유지.
 - Phase T(`/templates`), C(`/template-editor/$templateUid`), W(전이 경고), G(통합 게이트·E2E)는 본 작업에서 구현하지 않음.
-- 계획 수립 시 §1.6에 언급된 `admin-shell`·`_publisher` 미커밋 변경은 실제 워킹트리에 없었고, 기존 `docs/DTP_PUBLICATION_INIT_IMPLEMENTATION_PLAN.md` 변경 및 본 계획 문서는 보존함.
+- 계획 수립 시 §1.6에 언급된 `admin-shell`·`_publisher` 미커밋 변경은 실제 워킹트리에 없었고, 기존 `docs/plan/2026122201_DTP_PUBLICATION_INIT_IMPLEMENTATION_PLAN.md` 변경 및 본 계획 문서는 보존함.
 
 ### D.5 구현 완료 보고 독립 검증 및 수정 기록 (2026-12-22, 위임 없이 직접 수행)
 

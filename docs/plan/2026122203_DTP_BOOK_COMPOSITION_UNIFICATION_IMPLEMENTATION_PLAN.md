@@ -16,7 +16,7 @@
 >
 > 부록은 Phase P1 섹션 뒤에 이어진다: 부록 A(심볼·경로·라벨 매핑 전수 — B01/B02/B03/B06/B08 공용), 부록 B(Prisma After 전문 + 참조 마이그레이션 SQL), 부록 C(초기화 트랜잭션 최종 순서 계약).
 >
-> **상위 설계·결정:** [DTP_PUBLICATION_PROCESS_ANALYSIS.md](./DTP_PUBLICATION_PROCESS_ANALYSIS.md) §5.8(D1~D9), [BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) §1(InDesign Book 매핑)·§7, [DTP_PUBLICATION_INIT_IMPLEMENTATION_PLAN.md](./DTP_PUBLICATION_INIT_IMPLEMENTATION_PLAN.md) §4(초기화 트랜잭션 계약 — 본 계획이 이를 확장, 재구성·순서 변경 금지). 명명·필드·순서의 상충은 결정 기록(§1)이 우선한다.
+> **상위 설계·결정:** [2026122101_DTP_PUBLICATION_PROCESS_ANALYSIS.md](./2026122101_DTP_PUBLICATION_PROCESS_ANALYSIS.md) §5.8(D1~D9), [2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md) §1(InDesign Book 매핑)·§7, [2026122201_DTP_PUBLICATION_INIT_IMPLEMENTATION_PLAN.md](./2026122201_DTP_PUBLICATION_INIT_IMPLEMENTATION_PLAN.md) §4(초기화 트랜잭션 계약 — 본 계획이 이를 확장, 재구성·순서 변경 금지). 명명·필드·순서의 상충은 결정 기록(§1)이 우선한다.
 >
 > **준수 규칙:** 루트 `RULES.md`(code-standards·barrels·dto·select·ui·logger), 각 패키지 `AGENTS.md`. **근사 구현 금지 · 덮어쓰기식 구현 금지 · 중복 구현 금지 · 엔진/단일 소스 원칙 준수 · 정직한 구현**(사용자 확정 원칙).
 
@@ -494,7 +494,7 @@
 - **원천 파일(READ):**
   - `apps/dtp/api/src/modules/edition/edition-initialize.ts` — 전체(현행 339줄; 아래 앵커 라인)
   - `packages/dtp/dto/src/edition/edition-initialize.schema.ts` — 전부
-  - 이론 근거: `DTP_PUBLICATION_INIT_IMPLEMENTATION_PLAN.md` §4.4(순서 계약)
+  - 이론 근거: `2026122201_DTP_PUBLICATION_INIT_IMPLEMENTATION_PLAN.md` §4.4(순서 계약)
 - **구현 명세:**
   1. `edition-initialize.schema.ts`:
      - `initializeEditionItemSchema` += `sourceSlotUid: z.string().uuid().optional()`, `isStyleSource: z.boolean().optional()`

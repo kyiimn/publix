@@ -2,8 +2,8 @@
 
 > **작성일:** 2026-12-21
 > **진행 상태:** ✅ **구현 완료(2026-12-22)** — WU-A01~G01 전 범위 완료(커밋 `6a659814`·`f67f78be`). 완료 기준 체크박스 30/30 `[x]`. 1차 검증·정돈은 부록 E, 2차 독립 검증·전수 수정은 부록 F, 후속 변경(용지 규격 필수 시작 플로우 — 5단계 마법사·`PaperSpecDialog`·Book 새 문서 템플릿 필수)은 부록 G 참조. 게이트: `pnpm -r typecheck` GREEN · `pnpm -r --workspace-concurrency=1 test` GREEN(DTP DTO 80, layout 88, api 150) · `pnpm test:e2e:dtp` 10 passed(`initialize-flow` 3/3) · CTS MCP E2E 49/49. 하드 제약 확인: `packages/layout-element`·`packages/layout-editor`·`packages/cts/*`·`apps/cts/*` 수정 0건. 남은 후속 참고는 부록 G.5(`POST /documents` A4 fallback 유지, `BookHostAdapter` 새 문서 템플릿 선택 UI).
-> **상위 설계·결정:** [DTP_PUBLICATION_PROCESS_ANALYSIS.md](./DTP_PUBLICATION_PROCESS_ANALYSIS.md) §5.8 「확정 결정 기록(2026-12-21)」 — 9개 결정(D1~D9)이 본 문서의 단일 소스다.
-> **연관 계획:** [DTP_IMPLEMENTATION_PLAN.md](./DTP_IMPLEMENTATION_PLAN.md)(Phase A~E 완료 — 기존 인프라), [DTP_ARCHITECTURE_DESIGN.md](./DTP_ARCHITECTURE_DESIGN.md)(도메인), [BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md)(북).
+> **상위 설계·결정:** [2026122101_DTP_PUBLICATION_PROCESS_ANALYSIS.md](./2026122101_DTP_PUBLICATION_PROCESS_ANALYSIS.md) §5.8 「확정 결정 기록(2026-12-21)」 — 9개 결정(D1~D9)이 본 문서의 단일 소스다.
+> **연관 계획:** [2026121801_DTP_IMPLEMENTATION_PLAN.md](./2026121801_DTP_IMPLEMENTATION_PLAN.md)(Phase A~E 완료 — 기존 인프라), [2026121602_DTP_ARCHITECTURE_DESIGN.md](./2026121602_DTP_ARCHITECTURE_DESIGN.md)(도메인), [2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md](./2026121601_BOOK_EXTENSION_DESIGN_AND_IMPLEMENTATION_PLAN.md)(북).
 > **준수 규칙:** 루트 `RULES.md` · `AGENTS.md`, `packages/layout-element`의 `AGENTS.md`/`RULES.md`(엔진우선·단일소스), 각 패키지 `AGENTS.md`.
 > **독자:** 웹DTP 초기화 프로세스를 구현하는 그린필드 에이전트. **본 문서의 WU 하나를 읽으면 원천 파일·코드 계약·필수 테스트·검증 명령·완료 기준까지 주어져, 추가 질문 없이 착수·완료할 수 있어야 한다.**
 > **범위:** ① `PLANNER` 권한 모델(회사 스코프 일반화) ② 문서 템플릿·발행 구성 템플릿 ③ 통합 초기화 엔드포인트(트랜잭션) ④ 딥 초기화 마법사 ⑤ 기존 생성 UI의 publisher 이관·admin 축소 ⑥ 규격 소스 이관.
@@ -17,11 +17,11 @@
 
 | 문서 | 계층 | 역할 |
 | --- | --- | --- |
-| `DTP_PUBLICATION_PROCESS_ANALYSIS.md` | 분석·결정(Why) | 현 프로세스 실태·상용 비교·**9개 확정 결정(D1~D9)** |
+| `2026122101_DTP_PUBLICATION_PROCESS_ANALYSIS.md` | 분석·결정(Why) | 현 프로세스 실태·상용 비교·**9개 확정 결정(D1~D9)** |
 | **본 문서** | 구현 실행(How/When) | 결정을 **파일 경로·코드 계약·테스트·검증 명령** 단위의 WU로 분해 |
-| `DTP_IMPLEMENTATION_PLAN.md` | 기존 인프라 이력 | Phase A~E(WU-B00~E02) 완료된 토대(본 문서는 그 위에 증축) |
+| `2026121801_DTP_IMPLEMENTATION_PLAN.md` | 기존 인프라 이력 | Phase A~E(WU-B00~E02) 완료된 토대(본 문서는 그 위에 증축) |
 
-**충돌 처리:** 결정은 `DTP_PUBLICATION_PROCESS_ANALYSIS.md §5.8`, 도메인 모델은 `DTP_ARCHITECTURE_DESIGN.md`, 실행 순서·파일·검증은 본 문서가 우선한다.
+**충돌 처리:** 결정은 `2026122101_DTP_PUBLICATION_PROCESS_ANALYSIS.md §5.8`, 도메인 모델은 `2026121602_DTP_ARCHITECTURE_DESIGN.md`, 실행 순서·파일·검증은 본 문서가 우선한다.
 
 ### 0.2 그린필드 에이전트 실행 수칙 (전 WU 공통)
 

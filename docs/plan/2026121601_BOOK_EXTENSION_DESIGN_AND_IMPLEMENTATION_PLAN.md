@@ -1,6 +1,6 @@
 # publix — InDesign Book 확장 아키텍처 설계 및 그린필드 구현 계획서
 
-> **대상 저장소:** `kyiimn/publix` (`packages/layout-element`, `packages/layout-editor`, `packages/dto`, `packages/pdf-renderer`, `apps/dtp/pdf-gen`, `packages/dtp/*`, `apps/dtp/*` + `apps/cts/pdf-gen` 호환 유지) — **진행 상태: WU-01~WU-22 ✅ 완료(2026-12-19, DTP Phase D — WU-D01~D08; 검증 기록은 [DTP_IMPLEMENTATION_PLAN.md](./DTP_IMPLEMENTATION_PLAN.md) §「Phase D 구현 검증 기록」); DTP Phase B(WU-B00~B15) ✅ 완료(2026-12-18, WU-19 스키마·스토리지 선반영·DB 마이그레이션 적용 포함)** · **Phase 7(WU-23~27) ✅ 완료(2026-12-20) — InDesign Book 대조 기반 북 전역 연동 개선(§7 구현·검증 기록 포함)** · **DTP 잔여 갭 해소(Track A~I) ✅ 완료(2026-12-20) — §7.9(§16 독립 검증·결함 4건 수정·후속 해소 포함)** **상위 설계 문서:** [DTP_ARCHITECTURE_DESIGN.md](./DTP_ARCHITECTURE_DESIGN.md) (2026-12-17 확정 — D1\~D8 반영) **준수 규칙:** 루트 `RULES.md`, `AGENTS.md`, `packages/layout-element/RULES.md`, `packages/layout-editor/docs/ARCHITECTURE.md` **핵심 원칙:** 엔진-우선(Engine-First) · 단일 소스(Single Source of Truth) · 화면↔인쇄(PDF) 100% 동일성 · **저장소 중립 어댑터(DB·로컬 파일 무관)** · 비-북 문서 Byte-Identical 보존
+> **대상 저장소:** `kyiimn/publix` (`packages/layout-element`, `packages/layout-editor`, `packages/dto`, `packages/pdf-renderer`, `apps/dtp/pdf-gen`, `packages/dtp/*`, `apps/dtp/*` + `apps/cts/pdf-gen` 호환 유지) — **진행 상태: WU-01~WU-22 ✅ 완료(2026-12-19, DTP Phase D — WU-D01~D08; 검증 기록은 [2026121801_DTP_IMPLEMENTATION_PLAN.md](./2026121801_DTP_IMPLEMENTATION_PLAN.md) §「Phase D 구현 검증 기록」); DTP Phase B(WU-B00~B15) ✅ 완료(2026-12-18, WU-19 스키마·스토리지 선반영·DB 마이그레이션 적용 포함)** · **Phase 7(WU-23~27) ✅ 완료(2026-12-20) — InDesign Book 대조 기반 북 전역 연동 개선(§7 구현·검증 기록 포함)** · **DTP 잔여 갭 해소(Track A~I) ✅ 완료(2026-12-20) — §7.9(§16 독립 검증·결함 4건 수정·후속 해소 포함)** **상위 설계 문서:** [2026121602_DTP_ARCHITECTURE_DESIGN.md](./2026121602_DTP_ARCHITECTURE_DESIGN.md) (2026-12-17 확정 — D1\~D8 반영) **준수 규칙:** 루트 `RULES.md`, `AGENTS.md`, `packages/layout-element/RULES.md`, `packages/layout-editor/docs/ARCHITECTURE.md` **핵심 원칙:** 엔진-우선(Engine-First) · 단일 소스(Single Source of Truth) · 화면↔인쇄(PDF) 100% 동일성 · **저장소 중립 어댑터(DB·로컬 파일 무관)** · 비-북 문서 Byte-Identical 보존
 
 ## 1. Adobe InDesign Book(`.indb`) 개념 조사 및 publix 매핑
 
@@ -514,7 +514,7 @@ BookDataSourceAdapter (DB 또는 .pubxbook 로컬 파일) + PdfResourceProvider
 >   * `continue-on-next-even` → 앞 문서가 짝수(verso/좌)로 끝날 때 홀수(recto/우) 빈 페이지를 넣고, **이 문서의 마지막 스프레드 오른쪽 슬롯**에 병합한다.
 >   * (반대 패리티로 끝나면 빈 페이지 없음 — 다음 문서가 바로 이어진다.) 출처: Adobe Helpx · CreativePro(David Blatner) · InDesign CS2 How-Tos.
 > * 따라서 `generateBookPdf`는 spreads 모드에서 자동 빈 페이지를 별도 레코드로 yield하지 않고 인접 스프레드 `pages`에 합친다. `BookPdfOffsetTable`의 `emittedCount`도 spreads 모드에서는 행 수 그대로(빈 페이지 +1 없음), pages 모드에서만 독립 면 레코드로 +1한다.
-> * **슬롯 단일 소스(2026-12-20, `docs/SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md`):** 문서 페이지의 좌/우 슬롯은 `pageStart` 별도 필드가 아니라 **페이지 번호 홀짝**(홀수=우/recto, 짝수=좌/verso)에서 유도한다. `generateBookPdf`는 문서 추출 전 각 페이지에 **북 전역 유효 번호**(`resolveBookNumbering.effectivePageNumbers`)를 주입하므로, 전역 짝수(verso)로 시작하는 문서가 좌측 슬롯부터 행을 채운다. 마스터 편집 뷰 투영은 `slotMode: 'positional'`(배열 인덱스=위치)로 분리한다.
+> * **슬롯 단일 소스(2026-12-20, `docs/plan/2026122001_SPREAD_SLOT_SINGLE_SOURCE_DESIGN.md`):** 문서 페이지의 좌/우 슬롯은 `pageStart` 별도 필드가 아니라 **페이지 번호 홀짝**(홀수=우/recto, 짝수=좌/verso)에서 유도한다. `generateBookPdf`는 문서 추출 전 각 페이지에 **북 전역 유효 번호**(`resolveBookNumbering.effectivePageNumbers`)를 주입하므로, 전역 짝수(verso)로 시작하는 문서가 좌측 슬롯부터 행을 채운다. 마스터 편집 뷰 투영은 `slotMode: 'positional'`(배열 인덱스=위치)로 분리한다.
 > * **spreadPages >= 1 일반화(2026-12-20 후속):** 위 병합 규칙은 2-up 전제가 아니라 **전역 행 그리드**(`pageSpreadRowOf(전역번호, spreadPages)`)로 일반화된다. 문서 경계가 같은 전역 행에 걸치면(예: sp=2에서 A가 짝수 번호로 끝나고 B가 다음 홀수 번호로 시작) 두 문서의 레코드를 하나의 스프레드 PDF 페이지로 병합하고, 빈 페이지는 전역 번호 `lastEffective + 1`의 슬롯 위치(`originXMm = pos × width`)로 배치한다. sp>=2에서는 빈 페이지가 직전 행 또는 다음 문서 첫 행에 병합되며, sp=1에서는 독립 빈 행 레코드가 된다. 번호가 재시작(`start-at`)되는 문서 경계에서는 행을 병합하지 않는다. `book-pdf-offsets.ts`는 동일 규칙으로 전역 행을 시뮬레이션해 `rowToPdfIndex`(로컬 행→글로벌 레코드)·`pageToPdfIndex`(로컬 페이지→글로벌 레코드)를 산출하고, 링크·아웃라인 리매핑은 이를 소비한다(스프레드 링크의 로컬 인덱스는 `entry.row`가 아닌 방출 순서 0-based 로컬 행 인덱스; 타 문서 목차 아웃라인의 `pageIndex`는 대상 문서 로컬 페이지 인덱스). 테스트: `generate-book-pdf.test.ts`(sp=2 공유 행·sp=3/4 빈 슬롯·sp=1 독립·재시작·스프레드 TOC/상호참조 링크·아웃라인), `book-pdf-offsets.test.ts`, `spread-row-plan.test.ts`.
 
 ### 3.8 `layout-editor` UI 및 호스트 계약
@@ -1315,7 +1315,7 @@ BookDataSourceAdapter (DB 또는 .pubxbook 로컬 파일) + PdfResourceProvider
 
 #### 6.2.1 Prisma DB 스키마 (`packages/dtp/db/prisma/schema.prisma`)
 
-> **규칙:** `packages/dtp/db/prisma/schema.prisma` 변경 시 반드시 `packages/dtp/db/docs/db-schema.md`를 같은 변경에서 동기화한다. 상위 엔티티(`Company`, `Title`, `Edition`, `RoleAssignment`, `Asset`, `AssetVersion`) 전체 명세는 [DTP_ARCHITECTURE_DESIGN.md](./DTP_ARCHITECTURE_DESIGN.md) §6\~§8 참조.
+> **규칙:** `packages/dtp/db/prisma/schema.prisma` 변경 시 반드시 `packages/dtp/db/docs/db-schema.md`를 같은 변경에서 동기화한다. 상위 엔티티(`Company`, `Title`, `Edition`, `RoleAssignment`, `Asset`, `AssetVersion`) 전체 명세는 [2026121602_DTP_ARCHITECTURE_DESIGN.md](./2026121602_DTP_ARCHITECTURE_DESIGN.md) §6\~§8 참조.
 
 ```prisma
 model Document {
@@ -1383,7 +1383,7 @@ model BookDocument {
 }
 ```
 
-* `OutputJob` 모델(`QUEUED | RUNNING | COMPLETED | FAILED | CANCELLED`, `progress`, `workerId`, `pdfStorageUid`, `totalPdfPages`, `bytes`, `errorCode`, `errorMessage`)은 [DTP_ARCHITECTURE_DESIGN.md](./DTP_ARCHITECTURE_DESIGN.md) §6.2와 동일하게 `packages/dtp/db/prisma/schema.prisma`에 정의한다.
+* `OutputJob` 모델(`QUEUED | RUNNING | COMPLETED | FAILED | CANCELLED`, `progress`, `workerId`, `pdfStorageUid`, `totalPdfPages`, `bytes`, `errorCode`, `errorMessage`)은 [2026121602_DTP_ARCHITECTURE_DESIGN.md](./2026121602_DTP_ARCHITECTURE_DESIGN.md) §6.2와 동일하게 `packages/dtp/db/prisma/schema.prisma`에 정의한다.
 
 #### 6.2.2 DTP 스토리지 타입 (`packages/dtp/storage/src/file-types.ts`)
 
@@ -1912,7 +1912,7 @@ my-book/
 
 ### 7.9 DTP 잔여 갭 해소 기록 (2026-12-20)
 
-[DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md](./DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md)의 Track A~I로 §7.6·§7.8에 남았던 7개 갭을 모두 해소했다.
+[2026122002_DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md](./2026122002_DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md)의 Track A~I로 §7.6·§7.8에 남았던 7개 갭을 모두 해소했다.
 
 - **G1 프리셋 매핑(Track A)**: `@publix/dtp-dto` `resolveOutputPresetOptions`/`findUnsupportedPresetFields`/`assertPresetFieldConflicts`, 문서·북 export 생성 시점 해석(요청 → Edition 기본), 422 `PRESET_OPTION_UNSUPPORTED`/`PRESET_OPTION_CONFLICT`, 다운로드 `Content-Disposition` 프리셋 파일명.
 - **G2/G3 시드 영속화·각주/미주 북 연속(Track B·C)**: `BookDocumentEntry.cachedListSeeds`/`cachedNoteSeeds` 엔진→normalize→DB(migration `20261220000000_add_book_document_seed_caches`)→DTO→API PATCH→REST diff→`.pubxbook`→편집기. `computeDocumentNoteNumbers` 시드 확장·`getFinalNoteSeeds`·PDF 시드 체인.
@@ -1923,7 +1923,7 @@ my-book/
 - **G10 Include Prefix 토글(Track D)**: `BookDocumentNumberingOverride.includePrefixInPageNumbers`(omit-when-true) + `formatBookNumber` 소비 + 번호 다이얼로그 체크박스.
 - **G11 공식 N/A 처분**: Merge Identically Named Layers + 고급 스타일 동기화 6종을 §7.6에 "공식 N/A(2026-12-20 처분)"로 확정.
 
-#### 독립 검증·후속 해소 (2026-12-20 — 상세: DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md §16)
+#### 독립 검증·후속 해소 (2026-12-20 — 상세: 2026122002_DTP_REMAINING_GAPS_IMPLEMENTATION_PLAN.md §16)
 
 - **독립 검증(위임 없음):** Track A~I 전 WU를 명세 대비 대조하고, 중복 구현 0건·엔진우선 위반 0건·"테스트만 통과할 수준" 구현 없음을 확인. 계획 명시 단언(프리셋 marks 4케이스, 미방문 직접 진입 연속, 무각주 문서 시드 통과, 서브셋 folio 전체 북 기준 `3P`, 패키지 fonts/assets 1중복 제거, Include Prefix 다이얼로그 미방출 등)이 테스트에 실재함을 대조.
 - **검증 중 수정 4건(§16.3):** ① `output-job-worker.ts` 중복 JSDoc 정리 ② 북 패널 `closed` 배지 → InDesign 원형(§3.5 무아이콘)에 맞춰 미렌더(+테스트 2건 갱신) ③ `assertPresetFieldConflicts` 파라미터를 `Pick<OutputPresetResponse, 'enablePressPdf' | 'enableTiff'>`로 협소화해 가짜 객체 조립 제거 ④ `ENDPOINT.md` package 409/422 설명 정정.
