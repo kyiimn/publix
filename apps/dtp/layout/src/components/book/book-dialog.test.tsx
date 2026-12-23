@@ -68,7 +68,7 @@ afterEach(() => {
 });
 
 describe('BookDialog', () => {
-  it('reflects defaultEditionUid in create mode and passes null version', async () => {
+  it('fixes the edition select to defaultEditionUid in create mode and passes null version', async () => {
     const onSubmit = vi.fn(async () => undefined);
     render(
       <BookDialog
@@ -83,7 +83,11 @@ describe('BookDialog', () => {
       />,
     );
 
-    expect(screen.getByRole('combobox').textContent).toContain('1판 1쇄');
+    const editionTrigger = screen.getByRole('combobox', {
+      name: /발행본/,
+    }) as HTMLButtonElement;
+    expect(editionTrigger.disabled).toBe(true);
+    expect(editionTrigger.textContent).toContain('1판 1쇄');
     fireEvent.change(screen.getByLabelText(/북 이름/), { target: { value: '새 북' } });
     fireEvent.submit(document.getElementById('book-form')!);
 

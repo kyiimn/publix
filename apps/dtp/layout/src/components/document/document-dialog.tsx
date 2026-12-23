@@ -57,8 +57,9 @@ type DocumentDialogProps = {
 /**
  * Renders the create/edit dialog for a document.
  *
- * On create the target edition is selected; on edit the edition is fixed and the
- * document title is editable.
+ * On create the target edition is fixed when `defaultEditionUid` is supplied and
+ * selectable otherwise; on edit the edition is fixed and the document title is
+ * editable.
  *
  * @param props - Dialog state, edition list, target document, and submit/delete handlers.
  * @returns The dialog element (plus a delete confirmation dialog in edit mode).
@@ -84,6 +85,7 @@ export function DocumentDialog({
   onDelete,
 }: DocumentDialogProps): React.ReactElement {
   const isEdit = document !== undefined;
+  const editionFixed = isEdit || (defaultEditionUid !== undefined && defaultEditionUid !== '');
 
   const [form, setForm] = React.useState<DocumentFormData>({
     editionUid: '',
@@ -217,10 +219,12 @@ export function DocumentDialog({
                 <Select
                   value={form.editionUid === '' ? null : form.editionUid}
                   onValueChange={(value) => {
-                    if (value !== null) setForm((prev) => ({ ...prev, editionUid: value }));
+                    if (!editionFixed && value !== null) {
+                      setForm((prev) => ({ ...prev, editionUid: value }));
+                    }
                   }}
                 >
-                  <SelectTrigger id="document-edition" className="w-full" disabled={isEdit}>
+                  <SelectTrigger id="document-edition" className="w-full" disabled={editionFixed}>
                     <SelectValue placeholder="발행본를 선택하세요">
                       {selectedEditionName}
                     </SelectValue>

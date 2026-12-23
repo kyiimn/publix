@@ -61,8 +61,9 @@ type BookDialogProps = {
 /**
  * Renders the create/edit dialog for a book.
  *
- * On create the target edition is selected; on edit the edition is fixed and the
- * name/description are editable.
+ * On create the target edition is fixed when `defaultEditionUid` is supplied and
+ * selectable otherwise; on edit the edition is fixed and the name/description are
+ * editable.
  *
  * @param props - Dialog state, edition list, target book, and submit/delete handlers.
  * @returns The dialog element (plus a delete confirmation dialog in edit mode).
@@ -87,6 +88,7 @@ export const BookDialog = ({
   onDelete,
 }: BookDialogProps): React.ReactElement => {
   const isEdit = book !== undefined;
+  const editionFixed = isEdit || (defaultEditionUid !== undefined && defaultEditionUid !== '');
 
   const [form, setForm] = React.useState<BookFormData>({
     editionUid: '',
@@ -208,10 +210,12 @@ export const BookDialog = ({
                 <Select
                   value={form.editionUid === '' ? null : form.editionUid}
                   onValueChange={(value) => {
-                    if (value !== null) setForm((prev) => ({ ...prev, editionUid: value }));
+                    if (!editionFixed && value !== null) {
+                      setForm((prev) => ({ ...prev, editionUid: value }));
+                    }
                   }}
                 >
-                  <SelectTrigger id="book-edition" className="w-full" disabled={isEdit}>
+                  <SelectTrigger id="book-edition" className="w-full" disabled={editionFixed}>
                     <SelectValue placeholder="발행본을 선택하세요">
                       {selectedEditionName}
                     </SelectValue>

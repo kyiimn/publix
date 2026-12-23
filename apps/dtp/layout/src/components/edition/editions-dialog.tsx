@@ -938,20 +938,6 @@ export const EditionsDialog = ({
                     </ContextMenuItem>
                     <ContextMenuSeparator />
                     <ContextMenuItem
-                      onClick={() => {
-                        setSelectedEditionUid(contextEdition.uid);
-                        setSelectedDocumentUid(null);
-                        setSelectedBookUid(null);
-                        setSelectedBookDocumentUid(null);
-                        setBookDetail(null);
-                        setDocumentEditionUid(contextEdition.uid);
-                        setDocumentDialogOpen(true);
-                      }}
-                    >
-                      문서 추가
-                    </ContextMenuItem>
-                    <ContextMenuSeparator />
-                    <ContextMenuItem
                       variant="destructive"
                       onClick={() => {
                         setDeleteError(null);
@@ -1062,6 +1048,7 @@ export const EditionsDialog = ({
                                 type="button"
                                 className="flex flex-col items-start gap-0.5 text-left"
                                 onClick={() => setSelectedDocumentUid(doc.uid)}
+                                onDoubleClick={() => handleOpenEditor(doc.uid)}
                                 onContextMenu={() => setContextDocument(doc)}
                               >
                                 <span className="font-medium">{doc.title}</span>

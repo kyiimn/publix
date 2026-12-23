@@ -260,6 +260,41 @@ describe('EditionsDialog', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it('omits the duplicate add-document item from the edition context menu', async () => {
+    render(
+      <EditionsDialog
+        open
+        onOpenChange={vi.fn()}
+        titleUid="title-1"
+        onOpenEditor={vi.fn()}
+      />,
+    );
+
+    await screen.findAllByText('1판 1쇄');
+    fireEvent.contextMenu(screen.getAllByText('1판 1쇄')[0]!);
+    expect(await screen.findByRole('menuitem', { name: '정보 수정' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: '문서 추가' })).toBeNull();
+  });
+
+  it('opens the editor when double-clicking a document row', async () => {
+    const onOpenEditor = vi.fn();
+    const onOpenChange = vi.fn();
+    render(
+      <EditionsDialog
+        open
+        onOpenChange={onOpenChange}
+        titleUid="title-1"
+        onOpenEditor={onOpenEditor}
+      />,
+    );
+
+    await screen.findAllByText('1판 1쇄');
+    fireEvent.doubleClick(await screen.findByText('1면'));
+
+    expect(onOpenEditor).toHaveBeenCalledWith(DOC_1_UID);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
   it('does not render visible action buttons on document rows', async () => {
     const onOpenEditor = vi.fn();
     render(
@@ -294,6 +329,26 @@ describe('EditionsDialog', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '문서' }));
     await screen.findByRole('button', { name: '문서 추가' });
+  });
+
+  it('fixes the edition select when adding a document from the right panel', async () => {
+    render(
+      <EditionsDialog
+        open
+        onOpenChange={vi.fn()}
+        titleUid="title-1"
+        onOpenEditor={vi.fn()}
+      />,
+    );
+
+    await screen.findAllByText('1판 1쇄');
+    fireEvent.click(screen.getByRole('button', { name: '문서 추가' }));
+    await screen.findByText('문서 추가', { selector: 'h2, [data-slot="dialog-title"]' });
+    const editionTrigger = screen.getByRole('combobox', {
+      name: '발행본',
+    }) as HTMLButtonElement;
+    expect(editionTrigger.disabled).toBe(true);
+    expect(editionTrigger.textContent).toContain('1판 1쇄');
   });
 
   it('loads book detail in sortOrder and opens the editor on double click', async () => {
@@ -336,6 +391,11 @@ describe('EditionsDialog', () => {
     await openBookTab();
     fireEvent.click(screen.getByRole('button', { name: '북 추가' }));
     await screen.findByText('북 추가', { selector: 'h2, [data-slot="dialog-title"]' });
+    const editionTrigger = screen.getByRole('combobox', {
+      name: /발행본/,
+    }) as HTMLButtonElement;
+    expect(editionTrigger.disabled).toBe(true);
+    expect(editionTrigger.textContent).toContain('1판 1쇄');
     fireEvent.change(screen.getByLabelText(/북 이름/), { target: { value: ' 새 북 ' } });
     fireEvent.submit(document.getElementById('book-form')!);
 

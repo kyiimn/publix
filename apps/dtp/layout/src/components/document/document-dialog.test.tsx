@@ -50,6 +50,28 @@ const template = {
 } as DocumentTemplateResponse;
 
 describe('DocumentDialog template selection', () => {
+  it('fixes the edition select when defaultEditionUid is provided', () => {
+    render(
+      <DocumentDialog
+        open
+        onOpenChange={vi.fn()}
+        onSaved={vi.fn()}
+        editions={[edition]}
+        defaultEditionUid={edition.uid}
+        templates={[template]}
+        onLoadData={vi.fn()}
+        onSubmit={vi.fn(async () => undefined)}
+        onDelete={vi.fn(async () => undefined)}
+      />,
+    );
+
+    const editionTrigger = screen.getByRole('combobox', {
+      name: '발행본',
+    }) as HTMLButtonElement;
+    expect(editionTrigger.disabled).toBe(true);
+    expect(editionTrigger.textContent).toContain('초판');
+  });
+
   it('submits the selected documentTemplateUid and shows the spec source label', async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn(async () => undefined);
