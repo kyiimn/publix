@@ -1,22 +1,28 @@
 import * as React from 'react';
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
-import { EditionsDialog } from '@/components/edition';
+import { PublicationWorkspaceDialog } from '@/components/publication-workspace';
 
-const EditionsDialogRoute = (): React.ReactElement => {
+const EditionsWorkspaceRoute = (): React.ReactElement => {
   const { titleUid } = Route.useParams();
   const navigate = useNavigate();
 
   return (
-    <EditionsDialog
+    <PublicationWorkspaceDialog
       open
       onOpenChange={() => {
         void navigate({ to: '/' });
       }}
-      titleUid={titleUid}
-      onOpenEditor={(documentUid) => {
+      initialTitleUid={titleUid}
+      onOpenDocument={(documentUid) => {
         void navigate({
           to: '/editor/$documentUid',
           params: { documentUid },
+        });
+      }}
+      onOpenTemplate={(template) => {
+        void navigate({
+          to: '/templates/$templateUid',
+          params: { templateUid: template.uid },
         });
       }}
     />
@@ -28,5 +34,5 @@ export const Route = createFileRoute('/_publisher/editions/$titleUid')({
     if (context.auth.isLoading) return;
     if (!context.auth.isAuthenticated) throw redirect({ to: '/login' });
   },
-  component: EditionsDialogRoute,
+  component: EditionsWorkspaceRoute,
 });

@@ -168,7 +168,7 @@ describe('InitializeWizardDialog', () => {
 
     await screen.findByText('1. 출판물');
     await user.click(screen.getByLabelText('출판물'));
-    await user.click(await screen.findByText('테스트 출판물 (도서)'));
+    await user.click(await screen.findByRole('option', { name: '테스트 출판물 (도서)' }));
     await user.click(screen.getByRole('button', { name: '다음' }));
 
     await user.type(await screen.findByLabelText('발행본명'), '초판');
@@ -176,11 +176,11 @@ describe('InitializeWizardDialog', () => {
     await user.click(screen.getByRole('button', { name: '다음' }));
 
     await user.click(await screen.findByLabelText(/기본 문서 템플릿/));
-    await user.click(await screen.findByText('A4 본문'));
+    await user.click(await screen.findByRole('option', { name: 'A4 본문' }));
     await user.click(screen.getByRole('button', { name: '다음' }));
 
     await user.click(await screen.findByLabelText('북 구성 템플릿'));
-    await user.click(await screen.findByText('기본 구성 (1개 문서)'));
+    await user.click(await screen.findByRole('option', { name: '기본 구성 (1개 문서)' }));
     expect(await screen.findByLabelText('1번 문서명')).toHaveProperty('value', '1장');
     await user.click(screen.getByRole('button', { name: '다음' }));
 
@@ -236,16 +236,16 @@ describe('InitializeWizardDialog', () => {
     render(<InitializeWizardDialog open onOpenChange={vi.fn()} />);
     await screen.findByText('1. 출판물');
     await user.click(screen.getByLabelText('출판물'));
-    await user.click(await screen.findByText('테스트 출판물 (도서)'));
+    await user.click(await screen.findByRole('option', { name: '테스트 출판물 (도서)' }));
     await user.click(screen.getByRole('button', { name: '다음' }));
     await user.type(await screen.findByLabelText('발행본명'), '초판');
     await user.type(screen.getByLabelText('쇄수'), '1');
     await user.click(screen.getByRole('button', { name: '다음' }));
     await user.click(await screen.findByLabelText(/기본 문서 템플릿/));
-    await user.click(await screen.findByText('A4 본문'));
+    await user.click(await screen.findByRole('option', { name: 'A4 본문' }));
     await user.click(screen.getByRole('button', { name: '다음' }));
     await user.click(await screen.findByLabelText('북 구성 템플릿'));
-    await user.click(await screen.findByText('기본 구성 (1개 문서)'));
+    await user.click(await screen.findByRole('option', { name: '기본 구성 (1개 문서)' }));
     await user.click(screen.getByRole('button', { name: '다음' }));
     await user.click(await screen.findByRole('button', { name: '발행본 만들기' }));
 
@@ -264,17 +264,17 @@ describe('InitializeWizardDialog', () => {
     render(<InitializeWizardDialog open onOpenChange={vi.fn()} />);
     await screen.findByText('1. 출판물');
     await user.click(screen.getByLabelText('출판물'));
-    await user.click(await screen.findByText('테스트 출판물 (도서)'));
+    await user.click(await screen.findByRole('option', { name: '테스트 출판물 (도서)' }));
     await user.click(screen.getByRole('button', { name: '다음' }));
     await user.type(await screen.findByLabelText('발행본명'), '초판');
     await user.type(screen.getByLabelText('쇄수'), '1');
     await user.click(screen.getByRole('button', { name: '다음' }));
     await user.click(await screen.findByLabelText(/기본 문서 템플릿/));
-    await user.click(await screen.findByText('A4 본문'));
+    await user.click(await screen.findByRole('option', { name: 'A4 본문' }));
     await user.click(screen.getByRole('button', { name: '다음' }));
 
     await user.click(await screen.findByLabelText('북 구성 템플릿'));
-    await user.click(await screen.findByText('기본 구성 (1개 문서)'));
+    await user.click(await screen.findByRole('option', { name: '기본 구성 (1개 문서)' }));
     expect(await screen.findByLabelText('1번 문서명')).toHaveProperty('value', '1장');
     await user.click(screen.getByLabelText('북 구성 템플릿'));
     await user.click(await screen.findByRole('option', { name: '수동 구성' }));
@@ -320,23 +320,23 @@ describe('InitializeWizardDialog', () => {
     render(<InitializeWizardDialog open onOpenChange={vi.fn()} />);
     await screen.findByText('1. 출판물');
     await user.click(screen.getByLabelText('출판물'));
-    await user.click(await screen.findByText('테스트 출판물 (도서)'));
+    await user.click(await screen.findByRole('option', { name: '테스트 출판물 (도서)' }));
     await user.click(screen.getByRole('button', { name: '다음' }));
     await user.type(await screen.findByLabelText('발행본명'), '초판');
     await user.type(screen.getByLabelText('쇄수'), '1');
     await user.click(screen.getByRole('button', { name: '다음' }));
     await user.click(await screen.findByLabelText(/기본 문서 템플릿/));
-    await user.click(await screen.findByText('A4 본문'));
+    await user.click(await screen.findByRole('option', { name: 'A4 본문' }));
     await user.click(screen.getByRole('button', { name: '다음' }));
     await user.click(await screen.findByLabelText('북 구성 템플릿'));
-    await user.click(await screen.findByText('기본 구성 (1개 문서)'));
+    await user.click(await screen.findByRole('option', { name: '기본 구성 (1개 문서)' }));
     expect(await screen.findByLabelText('1번 문서명')).toHaveProperty('value', '1장');
 
     await user.click(screen.getByRole('button', { name: '이전' }));
     await user.click(screen.getByRole('button', { name: '이전' }));
     await user.click(screen.getByRole('button', { name: '이전' }));
     await user.click(screen.getByLabelText('출판물'));
-    await user.click(await screen.findByText('다른 출판물 (도서)'));
+    await user.click(await screen.findByRole('option', { name: '다른 출판물 (도서)' }));
     await user.click(screen.getByRole('button', { name: '다음' }));
     await user.click(screen.getByRole('button', { name: '다음' }));
     await user.click(screen.getByRole('button', { name: '다음' }));
@@ -381,16 +381,16 @@ describe('InitializeWizardDialog', () => {
     render(<InitializeWizardDialog open onOpenChange={vi.fn()} />);
     await screen.findByText('1. 출판물');
     await user.click(screen.getByLabelText('출판물'));
-    await user.click(await screen.findByText('테스트 출판물 (도서)'));
+    await user.click(await screen.findByRole('option', { name: '테스트 출판물 (도서)' }));
     await user.click(screen.getByRole('button', { name: '다음' }));
     await user.type(await screen.findByLabelText('발행본명'), '초판');
     await user.type(screen.getByLabelText('쇄수'), '1');
     await user.click(screen.getByRole('button', { name: '다음' }));
     await user.click(await screen.findByLabelText(/기본 문서 템플릿/));
-    await user.click(await screen.findByText('A4 본문'));
+    await user.click(await screen.findByRole('option', { name: 'A4 본문' }));
     await user.click(screen.getByRole('button', { name: '다음' }));
     await user.click(await screen.findByLabelText('북 구성 템플릿'));
-    await user.click(await screen.findByText('기본 구성 (1개 문서)'));
+    await user.click(await screen.findByRole('option', { name: '기본 구성 (1개 문서)' }));
     await screen.findByLabelText('1번 문서명');
 
     await user.click(

@@ -73,6 +73,7 @@ test.describe.serial('WU-E01 부트스트랩 콘솔 UI — 업체 생성 → 기
     await page.getByRole('button', { name: '로그인' }).click();
 
     await page.waitForURL((url) => url.pathname === '/', { timeout: 20_000 });
+    await page.getByRole('button', { name: '출판물', exact: true }).click();
     await page.getByRole('heading', { name: '출판물' }).waitFor({ timeout: 20_000 });
     await expect(page.getByText('UI Admin')).toBeVisible();
   });

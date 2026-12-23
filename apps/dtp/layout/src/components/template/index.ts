@@ -6,3 +6,4 @@ export * from './paper-spec-preview';
 export * from './create-template-from-spec-dialogs';
 export * from './create-template-from-document-dialog';
 export * from './template-create-actions';
+export * from './document-template-list-dialog';

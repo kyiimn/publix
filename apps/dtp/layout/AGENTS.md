@@ -21,6 +21,7 @@ src/
 │   ├── layout/              # app-shell (공유 AppShell 래퍼 + SidebarUserNav 푸터),
 │   │                        #   sidebar-user-nav (화면 전환 + 사용자 메뉴), admin-shell (관리 내비 + 단위 Dialog)
 │   ├── user/                # change-password-dialog (+ user-dialog · columns)
+│   ├── publication-workspace/ # 출판물 통합 작업공간 (출판물→발행본 트리 · 북별/전체 문서 목록), GET /workspace/* 소비
 │   ├── dept/ role-assignment/ title/ edition/ document/
 │   ├── font/ color/ unit/ output-preset/ output-job/
 ├── stores/auth-store.tsx    # Cookie-based auth context (/auth/me, login, logout)
