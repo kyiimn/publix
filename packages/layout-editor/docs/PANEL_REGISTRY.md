@@ -17,7 +17,7 @@
 | **preflight 패널** `PreflightPane`(`src/components/pane/preflight-pane.tsx`) | — |
 | **style 패널** `TextStyleInspectorPane`(`src/components/pane/text-style-inspector-pane.tsx`) | — |
 | **`PlaceGunPanel`**(`PlaceGunItem` 제네릭 표시 — 탭이 아닌 `LayoutEditor` 고정 영역) | `filter-defaults`(역할별 필터 기본값 — `PageInfo` 파생) |
-| `sidebar-resizer`, `pattern-preview`(패널과 패턴 저장 다이얼로그 공유) | `panel-registrations`(role별 노출표 조립, §7) |
+| `sidebar-rail`·`sidebar-width`, `pattern-preview`(패널과 패턴 저장 다이얼로그 공유) | `panel-registrations`(role별 노출표 조립, §7) |
 | `panel-registry`·`panels-state-context`(상태 bag, §5) | `editor-metadata-legacy`(레거시 필터 매핑, §6) |
 
 ## 2. 등록 계약 — `src/components/panel/panel-registry.ts`
@@ -50,7 +50,8 @@ export type PanelRegistration = {
 
 ## 3. 사이드바 동작
 
-- **탭 목록**: `panels` 순서대로 `TabsTrigger` 렌더(`key`·`label`·`icon`).
+- **탭 목록**: `panels` 순서대로 `TabsTrigger` 렌더(`key`·`label`). 접힌 레일은 `icon`을 표시한다(`icon`이 없으면 라벨 첫 글자로 폴백).
+- **접힘**: 닫히면 본문이 44px 아이콘 레일(`SidebarRail`, nav aria-label `사이드바 패널`)로 대체되고, 각 아이콘을 누르면 해당 패널로 펼쳐진다. 패널 본문은 마운트를 유지하되 `inert`로 표시된다. 사이드바 폭은 브라우저 단위로 `localStorage` 키 `publix.layout-editor.sidebar-width`에 저장되며(기본 400, 최소 320, 최대 560, 접힘 임계 200), `EditorMetadata`에는 포함되지 않는다.
 - **내부 pass-through 계약**: 활성 `key`가 `'page'`/`'frame'`/`'frame-props'`/`'preflight'`/`'style'`이면 `component` 대신 기존 pass-through props(`pagePane`/`frameTreePane`/`frameInspectorPane`/`preflightPane`/`styleInspectorPane`)로 `PagePane`/`FrameTreePane`/`FrameStyleInspectorPane`/`PreflightPane`/`TextStyleInspectorPane`를 렌더한다 — 내장 패널의 기존 props 배선을 보존하는 내부 계약.
 - **그 외 등록**: `component`에 `PanelSlotProps`를 전달해 렌더.
 - **피처 게이트**: `key === 'page'`이고 `features.pages === false`면 탭·패널 비노출 (`FEATURES.md`). 게이트로 인해 복원된 `sidebarTab`이 목록에 없으면 기본 탭 폴백.

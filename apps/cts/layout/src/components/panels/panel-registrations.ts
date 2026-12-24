@@ -6,6 +6,7 @@ import {
   type LayoutEditorRole,
   type SavePatternRequest,
 } from '@publix/layout-editor';
+import { Image as ImageIcon, LayoutTemplate, Megaphone, Newspaper } from 'lucide-react';
 import { ArticlePane } from './article-pane';
 import { ImagePane } from './image-pane';
 import { AdPane } from './ad-pane';
@@ -13,10 +14,10 @@ import { PagePatternPane } from './page-pattern-pane';
 
 /** 호스트(desk 도메인) 패널 등록 — 기사/화상/패턴/광고. */
 export const HOST_PANELS: readonly PanelRegistration[] = [
-  { key: 'article', label: '기사', component: ArticlePane },
-  { key: 'image', label: '화상', component: ImagePane },
-  { key: 'pattern', label: '패턴', component: PagePatternPane },
-  { key: 'ad', label: '광고', component: AdPane },
+  { key: 'article', label: '기사', icon: Newspaper, component: ArticlePane },
+  { key: 'image', label: '화상', icon: ImageIcon, component: ImagePane },
+  { key: 'pattern', label: '패턴', icon: LayoutTemplate, component: PagePatternPane },
+  { key: 'ad', label: '광고', icon: Megaphone, component: AdPane },
 ];
 
 /**

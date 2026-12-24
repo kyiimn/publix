@@ -733,6 +733,8 @@ return <>{editor}{confirmLeave}</>;
 | 플로팅 유틸 패널 | `w-64 border bg-card shadow-lg`, 헤더 `px-3 py-2 text-xs font-semibold`, 본문 `p-3` |
 | 툴 레일 | `w-11 bg-card py-2`, 버튼 `size-8` + 아이콘 `size-4`, active `bg-primary/15 text-primary` |
 | 줌 바 | `size-7` 버튼, `size-3.5` 아이콘, `shadow-sm` |
+| 사이드바 경계선 | `PaneSash`: 표시 1px `bg-border`, 포인터 영역 8px, 호버 2px `primary/60`(지연 150ms), 드래그 2px `primary` |
+| 접힌 사이드바 레일 | `w-11 bg-card`, 헤더 `h-8`, 버튼 `size-8` + 아이콘 `size-4`, 활성 `bg-primary/15 text-primary` |
 | 다이얼로그 | 5단계 폭, 본문 `text-xs`, 레이블 `text-xs`, footer 기본 버튼. 별도 border/justify 덮지 않음 |
 | 풀스크린 워크스페이스/목록 | `h-[80svh] w-[min(...)] p-0`, 헤더/footer `px-4 py-2` (문서화된 예외) |
 

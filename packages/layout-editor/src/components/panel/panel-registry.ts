@@ -1,5 +1,6 @@
 import * as React from 'react';
 import type { DocumentData } from 'layout-element/react';
+import { BookOpen, ClipboardCheck, Files, Layers, Link2, ListTree, SlidersHorizontal, Type } from 'lucide-react';
 import { BookPane, CrossReferencesPane, IndexPane } from '../pane';
 
 /** 등록 패널이 받는 범용 props — 컨텍스트(EditManager/Units/Features 및 호스트 컨텍스트)는 Provider로 공급된다. */
@@ -37,12 +38,12 @@ const builtinPassThroughMarker = (): React.ReactElement | null => null;
  * props(pagePane/frameTreePane/preflightPane)로 해당 패널을 렌더한다(내부 계약).
  */
 export const BUILTIN_PANELS: readonly PanelRegistration[] = [
-  { key: 'page', label: '페이지', component: builtinPassThroughMarker },
-  { key: 'frame', label: '프레임', component: builtinPassThroughMarker },
-  { key: 'frame-props', label: '속성', component: builtinPassThroughMarker },
-  { key: 'style', label: '스타일', component: builtinPassThroughMarker },
-  { key: 'preflight', label: '검수', component: builtinPassThroughMarker },
-  { key: 'index', label: '색인', component: IndexPane },
-  { key: 'cross-references', label: '상호 참조', component: CrossReferencesPane },
-  { key: 'book', label: '북', component: BookPane },
+  { key: 'page', label: '페이지', icon: Files, component: builtinPassThroughMarker },
+  { key: 'frame', label: '프레임', icon: Layers, component: builtinPassThroughMarker },
+  { key: 'frame-props', label: '속성', icon: SlidersHorizontal, component: builtinPassThroughMarker },
+  { key: 'style', label: '스타일', icon: Type, component: builtinPassThroughMarker },
+  { key: 'preflight', label: '검수', icon: ClipboardCheck, component: builtinPassThroughMarker },
+  { key: 'index', label: '색인', icon: ListTree, component: IndexPane },
+  { key: 'cross-references', label: '상호 참조', icon: Link2, component: CrossReferencesPane },
+  { key: 'book', label: '북', icon: BookOpen, component: BookPane },
 ];

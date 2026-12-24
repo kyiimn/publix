@@ -3,6 +3,7 @@ import {
   type LayoutEditorRole,
   type PanelRegistration,
 } from '@publix/layout-editor';
+import { Image as ImageIcon, Newspaper } from 'lucide-react';
 import { ArticlePane } from './article-pane';
 import { AssetPane } from './image-pane';
 
@@ -12,8 +13,8 @@ import { AssetPane } from './image-pane';
  * 신문(CTS)의 패턴/광고가 없고, DTP 프로파일에는 북 패널이 내장되어 있다.
  */
 export const HOST_PANELS: readonly PanelRegistration[] = [
-  { key: 'article', label: '기사', component: ArticlePane },
-  { key: 'image', label: '화상', component: AssetPane },
+  { key: 'article', label: '기사', icon: Newspaper, component: ArticlePane },
+  { key: 'image', label: '화상', icon: ImageIcon, component: AssetPane },
 ];
 
 /**

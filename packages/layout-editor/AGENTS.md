@@ -30,7 +30,7 @@ src/
 │   ├── panel/              # panel-registry.ts(PanelRegistration/PanelSlotProps/BUILTIN_PANELS) + panels-state-context.tsx
 │   ├── frame/              # frame-style, use-frame-draft-state, frame-style-category-editor, sections/, frame-position, frame-role, column-setting(+panel), paper-size, table-border-utils
 │   ├── util/               # layout-editor-utils, mutation-batch
-│   ├── pane/               # editor-sidebar(셸), page-pane, frame-tree-*, frame-style-inspector-pane, text-style-inspector-pane, preflight-pane, place-gun-panel, sidebar-resizer
+│   ├── pane/               # editor-sidebar(셸), page-pane, frame-tree-*, frame-style-inspector-pane, text-style-inspector-pane, preflight-pane, place-gun-panel, sidebar-rail
 │   ├── data-merge/         # DataMergeProvider(세션 상태), MergeDialog, PlacementOptionsDialog, OversetReportDialog, 배치 옵션 공용 필드
 │   ├── dialog/             # 각종 다이얼로그 + agent-approval/shortcut-help/table-insert
 │   └── ribbon/             # 리본 그룹

@@ -52,6 +52,8 @@ type UseEditorKeyboardOptions = {
   onOpenFindReplace?: () => void;
   /** 퀵 페이지 추가 핸들러 (Shift+Ctrl/Cmd+P). 미지정 시 단축키 비활성. */
   onQuickAddPage?: () => void;
+  /** 우측 사이드바 접기/펼치기 토글 핸들러 (Ctrl/Cmd+\\). 뷰어에서는 비활성. */
+  onToggleSidebar?: () => void;
 };
 
 /**
@@ -114,6 +116,7 @@ export const useEditorKeyboard = ({
   onTogglePreviewMode,
   onOpenFindReplace,
   onQuickAddPage,
+  onToggleSidebar,
 }: UseEditorKeyboardOptions): void => {
   const features = useEditorFeatures();
   React.useEffect(() => {
@@ -129,6 +132,17 @@ export const useEditorKeyboard = ({
           onOpenFindReplace();
           return;
         }
+      }
+      // 사이드바 토글 — 패널 입력 필드에 포커스가 있어도 동작해야 하므로 입력 가드 이전에 처리한다.
+      // 한글 자판은 같은 물리 키가 '₩'로 들어올 수 있어 code도 함께 본다.
+      if (
+        (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey &&
+        (e.key === '\\' || e.code === 'Backslash') &&
+        !isViewer && onToggleSidebar
+      ) {
+        e.preventDefault();
+        if (!e.repeat) onToggleSidebar();
+        return;
       }
       // 퀵 페이지 추가(Shift+Ctrl/Cmd+P) — 뷰어·입력 포커스·본문/각주 편집·pages 게이트 OFF에서 무시한다.
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'p') {
@@ -423,6 +437,7 @@ export const useEditorKeyboard = ({
     onTogglePreviewMode,
     onOpenFindReplace,
     onQuickAddPage,
+    onToggleSidebar,
     features.pages,
   ]);
 };

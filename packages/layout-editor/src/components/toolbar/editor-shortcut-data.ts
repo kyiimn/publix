@@ -55,6 +55,7 @@ export const SHORTCUT_CATEGORIES: readonly ShortcutCategory[] = [
       { keys: ['Ctrl', '+', 'G'], action: '선택한 프레임 묶기' },
       { keys: ['Ctrl', '+', 'Shift', '+', 'G'], action: '선택한 묶음 풀기' },
       { keys: ['Ctrl', '+', 'Alt', '+', 'R'], action: '눈금자 표시 토글' },
+      { keys: ['Ctrl', '+', '\\'], action: '우측 사이드바 접기/펼치기' },
       { keys: ['W'], action: '미리보기 모드 토글 (안내선·눈금자·스레드 연결선 일괄 숨김/복원)' },
       { keys: ['Tab'], action: '다음 요소로 이동. 레이아웃/일반 모드: 다음 프레임 단일 선택, 텍스트 편집 모드: 다음 단락 포커스 (순환)' },
       { keys: ['Shift', '+', 'Tab'], action: '이전 요소로 이동. 레이아웃/일반 모드: 이전 프레임 단일 선택, 텍스트 편집 모드: 이전 단락 포커스 (순환). 표 밖 단락 편집 중: 좌우 밀기 탭 삽입' },

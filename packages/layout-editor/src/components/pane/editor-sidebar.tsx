@@ -1,27 +1,39 @@
 import * as React from 'react';
 import {
+  Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  Kbd,
+  KbdGroup,
+  PaneSash,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
 } from '@publix/ui';
-import { MoreHorizontal } from 'lucide-react';
+import { ChevronsRight, MoreHorizontal } from 'lucide-react';
 import { PagePane, type PagePaneProps } from './page-pane';
 import { FrameTreePane, type FrameTreeHostProps } from './frame-tree-pane';
 import { FrameStyleInspectorPane, type FrameStyleInspectorPaneProps } from './frame-style-inspector-pane';
 import { PreflightPane, type PreflightHostProps } from './preflight-pane';
 import { TextStyleInspectorPane, type TextStyleInspectorPaneProps } from './text-style-inspector-pane';
 import type { DocumentData } from 'layout-element/react';
-import {
-  SidebarResizer,
-  SIDEBAR_TRANSITION_MS,
-} from './sidebar-resizer';
+import { SidebarRail } from './sidebar-rail';
 import type { PanelRegistration, PanelSlotProps } from '../panel/panel-registry';
 import { useEditorFeatures } from '../features/features-context';
+import {
+  readSidebarWidth,
+  SIDEBAR_COLLAPSE_WIDTH,
+  SIDEBAR_DEFAULT_WIDTH,
+  SIDEBAR_MAX_WIDTH,
+  SIDEBAR_MIN_WIDTH,
+  writeSidebarWidth,
+} from '../../lib/sidebar-width';
 
 /**
  * {@link EditorSidebar}의 ref를 통해 외부에서 읽을 수 있는 메서드.
@@ -42,13 +54,8 @@ type EditorSidebarProps = {
   pageData?: DocumentData;
   /** Whether the sidebar is currently open. Controlled by the parent. */
   open: boolean;
-  /** Called when the user requests to toggle the sidebar open/close state. */
-  onToggle: () => void;
-  /**
-   * Ref to the layout-editor root element. Used to compute the available width
-   * during a resize drag (`rootRect.right - clientX`).
-   */
-  rootRef: React.RefObject<HTMLElement | null>;
+  /** Called with the requested open state (sash, collapse button, icon rail). */
+  onOpenChange: (open: boolean) => void;
   /** 페이지 패널에 전달할 포커스 상태와 핸들러. */
   pagePane?: PagePaneProps;
   /** 프레임 패널에 전달할 포커스 상태·편집 모드·삭제 핸들러. */
@@ -63,17 +70,15 @@ type EditorSidebarProps = {
   initialActiveTab?: string;
 };
 
-const SIDEBAR_DEFAULT_WIDTH = 400;
-const SIDEBAR_MIN_WIDTH = 320;
-const SIDEBAR_MAX_WIDTH = 560;
+/** Sidebar open/close animation duration (ms). */
+const SIDEBAR_TRANSITION_MS = 200;
 const TAB_OVERFLOW_TRIGGER_WIDTH = 28;
 
 const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(function EditorSidebar({
   panels,
   pageData,
   open,
-  onToggle,
-  rootRef,
+  onOpenChange,
   pagePane,
   frameTreePane,
   frameInspectorPane,
@@ -81,8 +86,9 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
   styleInspectorPane,
   initialActiveTab,
 }, sidebarRef): React.ReactElement {
-  const [sidebarWidth, setSidebarWidth] =
-    React.useState<number>(SIDEBAR_DEFAULT_WIDTH);
+  const [sidebarWidth, setSidebarWidth] = React.useState<number>(readSidebarWidth);
+  const [sashDragging, setSashDragging] = React.useState<boolean>(false);
+  const contentId = React.useId();
   const [sidebarAnimating, setSidebarAnimating] =
     React.useState<boolean>(false);
   const prevOpen = React.useRef<boolean>(open);
@@ -103,21 +109,20 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
     };
   }, [sidebarAnimating]);
 
-  const handleResizeStart = React.useCallback((): void => {
-    setSidebarAnimating(false);
-  }, []);
+  // 접기·펼치기 버튼은 누르는 순간 사라지므로 포커스를 반대쪽 버튼으로 옮긴다.
+  const collapseButtonRef = React.useRef<HTMLButtonElement | null>(null);
+  const expandButtonRef = React.useRef<HTMLButtonElement | null>(null);
+  const moveFocusRef = React.useRef<boolean>(false);
+  React.useEffect(() => {
+    if (!moveFocusRef.current) return;
+    moveFocusRef.current = false;
+    (open ? collapseButtonRef : expandButtonRef).current?.focus();
+  }, [open]);
 
-  const handleResize = React.useCallback((clientX: number): void => {
-    const root = rootRef.current;
-    if (!root) return;
-    const rootRect = root.getBoundingClientRect();
-    const next = rootRect.right - clientX;
-    const clamped = Math.max(
-      SIDEBAR_MIN_WIDTH,
-      Math.min(SIDEBAR_MAX_WIDTH, next),
-    );
-    setSidebarWidth(clamped);
-  }, [rootRef]);
+  const handleButtonOpenChange = (next: boolean): void => {
+    moveFocusRef.current = true;
+    onOpenChange(next);
+  };
 
   const features = useEditorFeatures();
   const visiblePanels = React.useMemo(
@@ -242,82 +247,127 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
 
   return (
     <>
-      <SidebarResizer
+      <PaneSash
+        paneSide="right"
+        width={sidebarWidth}
+        minWidth={SIDEBAR_MIN_WIDTH}
+        maxWidth={SIDEBAR_MAX_WIDTH}
+        defaultWidth={SIDEBAR_DEFAULT_WIDTH}
+        collapseWidth={SIDEBAR_COLLAPSE_WIDTH}
         open={open}
-        onResizeStart={handleResizeStart}
-        onResize={handleResize}
-        onToggle={onToggle}
+        onWidthChange={setSidebarWidth}
+        onWidthCommit={writeSidebarWidth}
+        onOpenChange={onOpenChange}
+        onDraggingChange={setSashDragging}
+        aria-label="사이드바 너비 조절"
+        aria-controls={contentId}
       />
+      {!open && (
+        <SidebarRail
+          panels={visiblePanels}
+          activeKey={activeTab}
+          expandButtonRef={expandButtonRef}
+          onExpand={() => handleButtonOpenChange(true)}
+          onSelect={(key) => {
+            setActiveTab(key);
+            handleButtonOpenChange(true);
+          }}
+        />
+      )}
       <div
+        id={contentId}
+        inert={!open}
         style={{
           width: open ? `${sidebarWidth}px` : '0px',
-          transition: sidebarAnimating
+          transition: sidebarAnimating && !sashDragging
             ? `width ${SIDEBAR_TRANSITION_MS}ms ease`
             : 'none',
         }}
         className="flex h-full shrink-0 flex-col overflow-hidden bg-background"
       >
         <Tabs value={activeTab} onValueChange={setActiveTab} className="flex h-full flex-col gap-0 bg-muted/60">
-          <div
-            ref={tabBarRef}
-            className="relative flex h-8 w-full shrink-0 items-stretch overflow-hidden border-b border-b-border bg-muted dark:bg-background/70"
-          >
-            {/* 너비 측정용 숨김 탭 목록 */}
-            <div
-              ref={tabMeasureRef}
-              aria-hidden="true"
-              className="pointer-events-none invisible absolute top-0 left-0 flex h-8 whitespace-nowrap"
-            >
-              {visiblePanels.map((panel) => (
-                <span
-                  key={panel.key}
-                  className="inline-flex max-w-28 items-center px-2.5 text-xs font-medium"
-                >
-                  {panel.label}
-                </span>
-              ))}
+          <div className="flex h-8 w-full shrink-0 items-stretch border-b border-b-border bg-muted dark:bg-background/70">
+            <div ref={tabBarRef} className="relative flex min-w-0 flex-1 items-stretch overflow-hidden">
+              {/* 너비 측정용 숨김 탭 목록 */}
+              <div
+                ref={tabMeasureRef}
+                aria-hidden="true"
+                className="pointer-events-none invisible absolute top-0 left-0 flex h-8 whitespace-nowrap"
+              >
+                {visiblePanels.map((panel) => (
+                  <span
+                    key={panel.key}
+                    className="inline-flex max-w-28 items-center px-2.5 text-xs font-medium"
+                  >
+                    {panel.label}
+                  </span>
+                ))}
+              </div>
+
+              <TabsList variant="line" className="h-full! w-fit min-w-0 justify-start gap-0 overflow-hidden rounded-none border-b-0 bg-transparent p-0">
+                {shownPanels.map((panel) => (
+                  <TabsTrigger
+                    key={panel.key}
+                    value={panel.key}
+                    className="h-full flex-none max-w-28 rounded-none border-0 border-r border-r-border/40 px-2.5 py-0 text-xs text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground data-active:bg-background! data-active:font-semibold data-active:text-foreground data-active:after:opacity-100 dark:data-active:bg-muted/80!"
+                  >
+                    {panel.label}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+
+              {overflowPanels.length > 0 && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
+                      <button
+                        type="button"
+                        aria-label="더 많은 패널 탭"
+                        className="flex h-full w-7 shrink-0 cursor-pointer items-center justify-center border-r border-r-border/40 text-xs text-muted-foreground hover:bg-muted/40 hover:text-foreground focus-visible:outline-none"
+                      />
+                    }
+                  >
+                    <MoreHorizontal className="size-3.5" />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" sideOffset={2} className="min-w-28">
+                    {overflowPanels.map((panel) => (
+                      <DropdownMenuItem
+                        key={panel.key}
+                        onClick={() => setActiveTab(panel.key)}
+                        className={panel.key === activeTab ? 'font-semibold text-primary' : undefined}
+                      >
+                        {panel.label}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
             </div>
 
-            <TabsList variant="line" className="h-full! w-fit min-w-0 justify-start gap-0 overflow-hidden rounded-none border-b-0 bg-transparent p-0">
-              {shownPanels.map((panel) => (
-                <TabsTrigger
-                  key={panel.key}
-                  value={panel.key}
-                  className="h-full flex-none max-w-28 rounded-none border-0 border-r border-r-border/40 px-2.5 py-0 text-xs text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground data-active:bg-background! data-active:font-semibold data-active:text-foreground data-active:after:opacity-100 dark:data-active:bg-muted/80!"
-                >
-                  {panel.label}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-
-            {overflowPanels.length > 0 && (
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
-                    <button
-                      type="button"
-                      aria-label="더 많은 패널 탭"
-                      className="flex h-full w-7 shrink-0 cursor-pointer items-center justify-center border-r border-r-border/40 text-xs text-muted-foreground hover:bg-muted/40 hover:text-foreground focus-visible:outline-none"
-                    />
-                  }
-                >
-                  <MoreHorizontal className="size-3.5" />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" sideOffset={2} className="min-w-28">
-                  {overflowPanels.map((panel) => (
-                    <DropdownMenuItem
-                      key={panel.key}
-                      onClick={() => setActiveTab(panel.key)}
-                      className={panel.key === activeTab ? 'font-semibold text-primary' : undefined}
-                    >
-                      {panel.label}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
+            <Tooltip>
+              <TooltipTrigger
+                render={(props) => (
+                  <Button
+                    {...props}
+                    ref={collapseButtonRef}
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => handleButtonOpenChange(false)}
+                    className="mx-1 size-6 shrink-0 self-center"
+                    aria-label="사이드바 접기"
+                  >
+                    <ChevronsRight className="size-3.5" />
+                  </Button>
+                )}
+              />
+              <TooltipContent side="bottom" align="end">
+                사이드바 접기
+                <KbdGroup><Kbd>Ctrl</Kbd><Kbd>\</Kbd></KbdGroup>
+              </TooltipContent>
+            </Tooltip>
           </div>
-          <div className="flex-1 min-h-0 overflow-hidden border-l">
+          <div className="flex-1 min-h-0 overflow-hidden">
             {visiblePanels.map((panel) => {
               const slotProps: PanelSlotProps = {
                 ...(pageData !== undefined && { pageData }),

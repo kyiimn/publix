@@ -34,6 +34,7 @@ export * from './components/ui/kbd';
 export * from './components/ui/label';
 export * from './components/ui/opacity-input';
 export * from './components/ui/padding-visualizer';
+export * from './components/ui/pane-sash';
 export * from './components/ui/popover';
 export * from './components/ui/radio-group';
 export * from './components/ui/select';

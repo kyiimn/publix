@@ -746,6 +746,9 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     initialEditorMetadata?.sidebarOpen ?? (role !== 'header' && role !== 'template'),
   );
   const sidebarRef = React.useRef<EditorSidebarHandle>(null);
+  const handleSidebarToggle = React.useCallback((): void => {
+    setSidebarOpen((prev) => !prev);
+  }, []);
   const rootRef = React.useRef<HTMLDivElement>(null);
 
   const [toolbarMode, setToolbarMode] = React.useState<ToolbarMode>(
@@ -2798,6 +2801,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     onTogglePreviewMode: handleTogglePreviewMode,
     onOpenFindReplace: findReplaceEnabled ? findReplace.openFindReplace : undefined,
     onQuickAddPage: handleQuickAddShortcut,
+    onToggleSidebar: handleSidebarToggle,
   });
 
   React.useEffect(() => {
@@ -3817,10 +3821,6 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     );
   }, [selectedLayouts]);
 
-  const handleSidebarToggle = React.useCallback((): void => {
-    setSidebarOpen((prev) => !prev);
-  }, []);
-
   /**
    * LayoutDocumentElement ref callback.
    *
@@ -4495,8 +4495,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                 <EditorSidebar
                   ref={sidebarRef}
                   open={sidebarOpen}
-                  onToggle={handleSidebarToggle}
-                  rootRef={rootRef}
+                  onOpenChange={setSidebarOpen}
                   panels={panels ?? BUILTIN_PANELS}
                   pageData={pageData}
                   initialActiveTab={initialEditorMetadata?.sidebarTab ?? defaultSidebarTab}
