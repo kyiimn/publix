@@ -678,6 +678,70 @@ describe('Ruler & Guides UI Integration', () => {
     }
   });
 
+  it('CanvasRuler paints background, ticks, labels, and borders with theme token values', () => {
+    const paints: Array<{ op: 'fillRect' | 'fillText' | 'stroke'; color: string }> = [];
+    const mockCtx = {
+      save: vi.fn(),
+      restore: vi.fn(),
+      scale: vi.fn(),
+      beginPath: vi.fn(),
+      rect: vi.fn(),
+      clip: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      fillRect: vi.fn(() => paints.push({ op: 'fillRect', color: mockCtx.fillStyle })),
+      fillText: vi.fn(() => paints.push({ op: 'fillText', color: mockCtx.fillStyle })),
+      stroke: vi.fn(() => paints.push({ op: 'stroke', color: mockCtx.strokeStyle })),
+      strokeStyle: '',
+      fillStyle: '',
+    };
+    const contextSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue(mockCtx as unknown as CanvasRenderingContext2D & GPUCanvasContext);
+    const rectSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 0, 500, 20));
+    const tokens: Record<string, string> = {
+      '--background': '#010101',
+      '--popover': '#020202',
+      '--input': '#030303',
+      '--muted-foreground': '#040404',
+      '--foreground': '#050505',
+    };
+    // jsdom은 커스텀 속성을 상속하지 않으므로 캔버스에 직접 매칭되는 규칙으로 주입한다.
+    const styleEl = document.createElement('style');
+    styleEl.textContent = `canvas { ${Object.entries(tokens).map(([name, value]) => `${name}: ${value};`).join(' ')} }`;
+    document.head.appendChild(styleEl);
+
+    try {
+      const segments: RulerSegment[] = [
+        {
+          pageId: 'p-theme',
+          originPx: 40,
+          pxPerMm: 2,
+          startMm: 0,
+          endMm: 100,
+          clipStartPx: 40,
+          clipEndPx: 240,
+          trimLengthMm: 100,
+          guides: [],
+        },
+      ];
+      render(<CanvasRuler axis="x" segments={segments} showGuides={false} />);
+
+      const colorsOf = (op: 'fillRect' | 'fillText' | 'stroke'): string[] =>
+        paints.filter((p) => p.op === op).map((p) => p.color);
+      expect(colorsOf('fillRect')).toEqual(['#010101', '#020202']);
+      expect(colorsOf('fillText')).toEqual(['#050505', '#050505', '#050505']);
+      // 눈금 → 세그먼트 양끝 경계 → 눈금자 외곽 경계
+      expect(colorsOf('stroke')).toEqual(['#040404', '#030303', '#030303']);
+    } finally {
+      styleEl.remove();
+      contextSpy.mockRestore();
+      rectSpy.mockRestore();
+    }
+  });
+
   it('CanvasRuler tracks mouse pointer position on horizontal/vertical rulers and hides on pointerleave', () => {
     function PointerHarness(): React.ReactElement {
       const trackRef = React.useRef<HTMLDivElement>(null);

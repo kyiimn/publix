@@ -17,13 +17,32 @@ type CanvasRulerProps = {
   className?: string;
 };
 
-const BG_INACTIVE = '#cbd5e1';
-const BG_ACTIVE = '#ffffff';
-const BORDER_COLOR = '#94a3b8';
-const TICK_COLOR = '#64748b';
-const LABEL_COLOR = '#334155';
+/** 눈금자 색상 역할별 테마 토큰 (`packages/ui/src/theme.css`). */
+const RULER_COLOR_TOKENS = {
+  inactiveBg: '--background',
+  activeBg: '--popover',
+  border: '--input',
+  tick: '--muted-foreground',
+  label: '--foreground',
+} as const;
+
+type RulerColors = Record<keyof typeof RULER_COLOR_TOKENS, string>;
+
 const GUIDE_MARKER_COLOR = '#06b6d4';
 const GUIDE_LOCKED_COLOR = '#0891b2';
+
+/** 2D 캔버스는 `var()`를 해석하지 못하므로 그리는 시점에 토큰의 계산값을 읽는다. */
+const readRulerColors = (el: HTMLElement): RulerColors => {
+  const style = getComputedStyle(el);
+  const read = (token: string): string => style.getPropertyValue(token).trim();
+  return {
+    inactiveBg: read(RULER_COLOR_TOKENS.inactiveBg),
+    activeBg: read(RULER_COLOR_TOKENS.activeBg),
+    border: read(RULER_COLOR_TOKENS.border),
+    tick: read(RULER_COLOR_TOKENS.tick),
+    label: read(RULER_COLOR_TOKENS.label),
+  };
+};
 
 /**
  * 배율 적응형 mm 눈금자 캔버스 컴포넌트 (`axis: 'x' | 'y'`).
@@ -78,11 +97,13 @@ export const CanvasRuler: React.FC<CanvasRulerProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const colors = readRulerColors(canvas);
+
     ctx.save();
     ctx.scale(dpr, dpr);
 
     // 1. 비활성 배경
-    ctx.fillStyle = BG_INACTIVE;
+    ctx.fillStyle = colors.inactiveBg;
     ctx.fillRect(0, 0, width, height);
 
     // 2. 활성 면 세그먼트
@@ -99,7 +120,7 @@ export const CanvasRuler: React.FC<CanvasRulerProps> = ({
       }
       ctx.clip();
 
-      ctx.fillStyle = BG_ACTIVE;
+      ctx.fillStyle = colors.activeBg;
       if (axis === 'x') {
         ctx.fillRect(seg.clipStartPx, 0, segLen, height);
       } else {
@@ -110,8 +131,8 @@ export const CanvasRuler: React.FC<CanvasRulerProps> = ({
       const firstTickMm = Math.floor(seg.startMm / step.minorMm) * step.minorMm;
       const lastTickMm = Math.ceil(seg.endMm / step.minorMm) * step.minorMm;
 
-      ctx.strokeStyle = TICK_COLOR;
-      ctx.fillStyle = LABEL_COLOR;
+      ctx.strokeStyle = colors.tick;
+      ctx.fillStyle = colors.label;
       ctx.lineWidth = 1;
       ctx.font = '9px ui-sans-serif, system-ui, sans-serif';
       ctx.textBaseline = 'top';
@@ -184,7 +205,7 @@ export const CanvasRuler: React.FC<CanvasRulerProps> = ({
       // 세그먼트 양쪽 끝 경계선
       const startBorderPx = Math.round(seg.clipStartPx) + 0.5;
       const endBorderPx = Math.round(seg.clipEndPx) - 0.5;
-      ctx.strokeStyle = BORDER_COLOR;
+      ctx.strokeStyle = colors.border;
       ctx.lineWidth = 1;
       ctx.beginPath();
       if (axis === 'x') {
@@ -202,7 +223,7 @@ export const CanvasRuler: React.FC<CanvasRulerProps> = ({
     }
 
     // 3. 경계선
-    ctx.strokeStyle = BORDER_COLOR;
+    ctx.strokeStyle = colors.border;
     ctx.lineWidth = 1;
     ctx.beginPath();
     if (axis === 'x') {
