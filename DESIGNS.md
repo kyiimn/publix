@@ -722,6 +722,7 @@ return <>{editor}{confirmLeave}</>;
 | 패널 탭 바 | `h-8 bg-card`(예외), `text-xs`. 리본 탭과 같은 밑줄형: 칸막이·배경 상자 없음, active `font-semibold` + 하단 2px `primary` 밑줄, hover 밑줄 `muted-foreground/40`. 넘침(`…`)·접기는 오른쪽 끝 패널 아이콘 버튼 |
 | 패널 외곽 패딩 | `p-2`(프레임 트리) / `p-3`(페이지) / `p-2.5`(인스펙터) |
 | 섹션 헤더 | `text-xs font-medium text-muted-foreground` |
+| 정보 계기판 | 상태 줄 `h-8 bg-card px-2.5 text-xs`(오른쪽 `단위 mm`), 칸 `grid grid-cols-2 gap-px bg-border` 안에 `bg-card px-2.5 py-2`, 칸 제목 `h-4 text-[11px] leading-4 text-muted-foreground` + 아이콘 `size-3.5`, 값 행 `h-4 items-center` + `text-xs leading-4 font-mono tabular-nums`. 모든 상태에서 칸 수와 높이를 유지하고 조작 중인 값은 `text-primary`. `내용` 섹션은 두 줄 높이(`h-4 leading-4 items-center` × 2 + `gap-y-1` = `36px`, 빈 안내 `h-9 leading-4`)를 고정한다. `면 규격` 요약 표는 320px 폭 내 가로 스크롤 방지를 위해 셀 `px-1`·행 머리글 `h-auto bg-transparent px-1 py-(--table-cell-py) font-normal`·`hover:bg-transparent` 예외를 둔다 |
 | 인스펙터 overline | `text-[11px] font-semibold uppercase tracking-wide text-muted-foreground` |
 | 접이식(Collapsible) 제목 | `text-xs font-semibold`, chevron `size-3.5` |
 | 프로퍼티 레이블 | `text-xs w-20`(좌표는 `w-12`) |
