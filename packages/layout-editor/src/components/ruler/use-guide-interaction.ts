@@ -9,7 +9,7 @@ import {
   type SnapCandidateSet,
 } from 'layout-element';
 import type { ToolbarMode } from '../toolbar/editor-mode-toolbar';
-import type { RulerAxis, RulerSegment } from './ruler-geometry';
+import { roundMm, type RulerAxis, type RulerSegment } from './ruler-geometry';
 
 const RULER_MARKER_HIT_PX = 5;
 const CANVAS_GUIDE_HIT_PX = 4;
@@ -54,8 +54,6 @@ type UseGuideInteractionParams = {
   horizontalSegments: ReadonlyArray<RulerSegment>;
   verticalSegments: ReadonlyArray<RulerSegment>;
 };
-
-const roundMm = (val: number): number => Math.round(val * 100) / 100;
 
 const isPointerOverFrame = (event: Event): boolean => {
   const path = event.composedPath();

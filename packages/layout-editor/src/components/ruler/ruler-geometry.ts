@@ -3,6 +3,12 @@ import type { PageGuide } from 'layout-element';
 /** 눈금자 트랙 두께 (px). */
 export const RULER_THICKNESS_PX = 20;
 
+/** 표시 정밀도(0.01)로 반올림한다 — 부동소수 오차와 `-0`을 정규화한다. */
+export const roundMm = (value: number): number => {
+  const rounded = Math.round(value * 100) / 100;
+  return rounded === 0 ? 0 : rounded;
+};
+
 /** 메이저 눈금 라벨 간 최소 화면 간격 (px). */
 export const MIN_MAJOR_LABEL_PX = 40;
 
