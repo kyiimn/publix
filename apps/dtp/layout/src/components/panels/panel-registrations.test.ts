@@ -14,11 +14,19 @@ describe('panel-registrations', () => {
   });
 
   it('keeps the built-in book panel in the DTP profile', () => {
-    const keys = buildEditorPanels('layout').map((panel) => panel.key);
-    expect(keys).toContain('book');
-    expect(keys).toContain('page');
-    expect(keys).toContain('article');
-    expect(keys).toContain('image');
+    expect(buildEditorPanels('layout').map((panel) => panel.key)).toEqual([
+      'info',
+      'page',
+      'frame',
+      'frame-props',
+      'style',
+      'preflight',
+      'index',
+      'cross-references',
+      'book',
+      'article',
+      'image',
+    ]);
   });
 
   it('defaults the sidebar tab to article for every role', () => {
@@ -29,6 +37,7 @@ describe('panel-registrations', () => {
 
   it('builds template editor panels as built-ins minus book, without host panels', () => {
     expect(buildTemplateEditorPanels().map((panel) => panel.key)).toEqual([
+      'info',
       'page',
       'frame',
       'frame-props',
