@@ -719,7 +719,7 @@ return <>{editor}{confirmLeave}</>;
 
 | 표면 | 규격 |
 | :--- | :--- |
-| 패널 탭 바 | `h-8` (예외), `text-xs`, active `bg-background font-semibold` |
+| 패널 탭 바 | `h-8 bg-card`(예외), `text-xs`. 리본 탭과 같은 밑줄형: 칸막이·배경 상자 없음, active `font-semibold` + 하단 2px `primary` 밑줄, hover 밑줄 `muted-foreground/40`. 넘침(`…`)·접기는 오른쪽 끝 패널 아이콘 버튼 |
 | 패널 외곽 패딩 | `p-2`(프레임 트리) / `p-3`(페이지) / `p-2.5`(인스펙터) |
 | 섹션 헤더 | `text-xs font-medium text-muted-foreground` |
 | 인스펙터 overline | `text-[11px] font-semibold uppercase tracking-wide text-muted-foreground` |

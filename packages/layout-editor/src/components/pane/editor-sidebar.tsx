@@ -16,7 +16,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@publix/ui';
-import { ChevronsRight, MoreHorizontal } from 'lucide-react';
+import { MoreHorizontal, PanelRightClose } from 'lucide-react';
 import { PagePane, type PagePaneProps } from './page-pane';
 import { FrameTreePane, type FrameTreeHostProps } from './frame-tree-pane';
 import { FrameStyleInspectorPane, type FrameStyleInspectorPaneProps } from './frame-style-inspector-pane';
@@ -286,9 +286,9 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
         className="flex h-full shrink-0 flex-col overflow-hidden bg-background"
       >
         <Tabs value={activeTab} onValueChange={setActiveTab} className="flex h-full flex-col gap-0 bg-muted/60">
-          <div className="flex h-8 w-full shrink-0 items-stretch border-b border-b-border bg-muted dark:bg-background/70">
+          <div className="flex h-8 w-full shrink-0 items-stretch border-b bg-card">
             <div ref={tabBarRef} className="relative flex min-w-0 flex-1 items-stretch overflow-hidden">
-              {/* 너비 측정용 숨김 탭 목록 */}
+              {/* 너비 측정용 숨김 탭 목록 — 가장 넓은 활성 탭 굵기로 잰다 */}
               <div
                 ref={tabMeasureRef}
                 aria-hidden="true"
@@ -297,7 +297,7 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
                 {visiblePanels.map((panel) => (
                   <span
                     key={panel.key}
-                    className="inline-flex max-w-28 items-center px-2.5 text-xs font-medium"
+                    className="inline-flex max-w-28 items-center px-2.5 text-xs font-semibold"
                   >
                     {panel.label}
                   </span>
@@ -309,7 +309,7 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
                   <TabsTrigger
                     key={panel.key}
                     value={panel.key}
-                    className="h-full flex-none max-w-28 rounded-none border-0 border-r border-r-border/40 px-2.5 py-0 text-xs text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground data-active:bg-background! data-active:font-semibold data-active:text-foreground data-active:after:opacity-100 dark:data-active:bg-muted/80!"
+                    className="h-full max-w-28 flex-none border-0 px-2.5 py-0 text-xs font-normal focus-visible:ring-inset group-data-horizontal/tabs:after:inset-x-2.5 hover:after:bg-muted-foreground/40 hover:after:opacity-100 data-active:hover:after:bg-primary"
                   >
                     {panel.label}
                   </TabsTrigger>
@@ -320,16 +320,18 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
                 <DropdownMenu>
                   <DropdownMenuTrigger
                     render={
-                      <button
+                      <Button
                         type="button"
+                        variant="ghost"
+                        size="icon"
                         aria-label="더 많은 패널 탭"
-                        className="flex h-full w-7 shrink-0 cursor-pointer items-center justify-center border-r border-r-border/40 text-xs text-muted-foreground hover:bg-muted/40 hover:text-foreground focus-visible:outline-none"
+                        className="mr-0.5 ml-auto size-6 shrink-0 self-center"
                       />
                     }
                   >
                     <MoreHorizontal className="size-3.5" />
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" sideOffset={2} className="min-w-28">
+                  <DropdownMenuContent align="end" sideOffset={2} className="min-w-28">
                     {overflowPanels.map((panel) => (
                       <DropdownMenuItem
                         key={panel.key}
@@ -354,10 +356,10 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
                     variant="ghost"
                     size="icon"
                     onClick={() => handleButtonOpenChange(false)}
-                    className="mx-1 size-6 shrink-0 self-center"
+                    className="mr-1 size-6 shrink-0 self-center"
                     aria-label="사이드바 접기"
                   >
-                    <ChevronsRight className="size-3.5" />
+                    <PanelRightClose className="size-3.5" />
                   </Button>
                 )}
               />

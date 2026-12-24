@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { Button, cn, Kbd, KbdGroup, Tooltip, TooltipContent, TooltipTrigger } from '@publix/ui';
-import { ChevronsLeft } from 'lucide-react';
+import { PanelRightOpen } from 'lucide-react';
 import type { PanelRegistration } from '../panel/panel-registry';
 
 /** {@link SidebarRail}의 props. */
@@ -50,7 +50,7 @@ export const SidebarRail = ({
               className="size-6"
               aria-label="사이드바 펼치기"
             >
-              <ChevronsLeft className="size-3.5" />
+              <PanelRightOpen className="size-3.5" />
             </Button>
           )}
         />
