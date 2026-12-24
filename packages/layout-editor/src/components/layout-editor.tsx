@@ -158,6 +158,7 @@ import {
   GuideDragPreviewOverlay,
   RULER_THICKNESS_PX,
   computeRulerSegments,
+  useRulerFrameExtents,
   useGuideInteraction,
   type RulerSegment,
 } from './ruler';
@@ -1740,6 +1741,16 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       if (rafId !== null) cancelAnimationFrame(rafId);
     };
   }, [recomputeRulers, rulersActive]);
+
+  const rulerFrameExtents = useRulerFrameExtents({
+    enabled: rulersActive,
+    manager: editManagerForProvider,
+    topRulerRef,
+    leftRulerRef,
+    scrollRef: previewScrollRef,
+    previewScale,
+    documentData: pageData,
+  });
 
   const handleShowPlaceholderBordersChange = React.useCallback((enabled: boolean): void => {
     setShowPlaceholderBorders(enabled);
@@ -4378,6 +4389,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                       <CanvasRuler
                         axis="x"
                         segments={rulerSegments.x}
+                        frameExtents={rulerFrameExtents.x}
                         showGuides={showPlaceholderBorders}
                         pointerTrackRef={previewRef}
                         onPointerDown={handleRulerPointerDown}
@@ -4388,6 +4400,7 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                       <CanvasRuler
                         axis="y"
                         segments={rulerSegments.y}
+                        frameExtents={rulerFrameExtents.y}
                         showGuides={showPlaceholderBorders}
                         pointerTrackRef={previewRef}
                         onPointerDown={handleRulerPointerDown}
