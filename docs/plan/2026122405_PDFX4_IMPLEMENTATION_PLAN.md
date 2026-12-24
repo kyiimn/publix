@@ -1,9 +1,11 @@
 # 2026122405 — PDF/X-4 (ISO 15930-7:2010) 출력 지원 구현 계획
 
-> **상태 (2026-12-24):** 설계 확정(검토 반영), 구현 전. 이 문서는 설계·구현 지침이며 코드 변경을 포함하지 않는다.
+> **상태 (2026-12-24):** 설계 확정(검토 반영), 적합성 검사 반영, 구현 전. 이 문서는 설계·구현 지침이며 코드 변경을 포함하지 않는다.
 > **설계 검토 (2026-12-24):** 계획 검토(Momus) 통과 — 인용한 파일·줄 번호가 코드와 일치하고 각 단계에 테스트가 있다. 검토 뒤 자체 점검에서 확인·보강한 내용은 §8.3에 적는다.
-> **범위:** `@publix/pdf-renderer` 코어에 PDF/X-4 모드를 추가하고, EPS/PDF·TIFF 등 이미지 경로를 PDF/X-4에 맞게 정규화하며, CTS·DTP 양쪽에서 출력 단위로 PDF/X-4를 선택할 수 있게 한다. `layout-element`·TIFF 분판 파이프라인·PDF/X-1a 출력은 변경하지 않는다.
-> **승인 대기(§9):** ① CTS `OutputInfo` Prisma 컬럼 2개 추가(migration) ② 저장소에 새 ICC 바이너리 추가 여부 ③ DTP pdf-gen 운영 빌드(`vite build`) ④ 첫 실전 납품 전 외부 preflight 수동 검증 ⑤ 저장소에 이미 포함된 WAN-IFRA 프로파일의 번들 라이선스 검토 ⑥ A7 테스트용 폰트 확보 방법.
+> **적합성 검사 (2026-12-24):** 규격 원문·코드 대조와 도구 실측으로 본문을 고쳤다. 바뀐 항목과 근거는 §8.4에 적는다.
+> **추가 검토 (2026-12-24):** Lab ICC 오탐, 특별색 변환, 투명도 그룹, 폰트 서브셋, 검증기와 CTS·DTP 출력 계약을 보완했다(§8.5). 명령·도구 실측은 구현을 위한 근거이며, 최종 적합성은 G8에서 판정한다.
+> **범위:** `@publix/pdf-renderer` 코어에 PDF/X-4 모드를 추가하고, EPS/PDF·TIFF 등 이미지 경로를 PDF/X-4에 맞게 정규화하며, CTS·DTP 양쪽에서 출력 단위로 PDF/X-4를 선택할 수 있게 한다. RGB가 든 EPS·PDF는 PDF/X-4 여부와 관계없이 모든 출력에서 생성을 실패시킨다(AD-7). `layout-element`·TIFF 분판 파이프라인·PDF/X-1a 출력은 변경하지 않는다.
+> **승인 대기(§9):** ① CTS `OutputInfo` Prisma migration ② 새 ICC 바이너리 추가 여부 ③ DTP 운영 빌드 ④ 외부 preflight ⑤ WAN-IFRA 번들 라이선스 ⑥ RGB 실패 규칙의 운영 적용 시점 ⑦ XMP 파서와 공용 DTO 의존성 추가.
 > **원칙:** 중복구현금지 · 근사구현금지 · 덮어쓰기식 구현금지 · 정직한 구현 · 근본적 구현 · 단일소스. 스펙은 `docs/pdf-spec/ISO 15930-7-2010.pdf` 본문을 기준으로 하며, 문서에는 조항 번호와 요지만 적는다(저작권 텍스트 복제 금지).
 
 ---
@@ -73,10 +75,10 @@ inlineImages → extractPostData → renderPdf.drawImageItems(render-pdf.ts:436-
 
 완료 조건:
 
-1. PDF/X-4 모드로 만든 모든 파일이 이 문서가 정의한 자체 검증기(`validatePdfx4`)를 통과한다.
-2. PDF/X-4 모드를 끄면 기존 산출물과 바이트 단위로 동일하다. 기존 테스트는 수정 없이 통과한다.
+1. PDF/X-4 모드로 만든 모든 파일이 자체 검사(`validatePdfx4`)를 통과해야 반환된다. CTS press, DTP BOOK·DOCUMENT의 최종 산출물은 G8에서 독립 preflight를 통과해야 납품에 사용할 수 있다.
+2. AD-7을 통과한 입력의 일반 출력은 고정된 입력·시각으로 실행한 기준 산출물과 바이트 단위로 동일해야 한다(G4). RGB 검출과 색공간 판정 실패는 서로 다른 오류 코드로 보고한다. 기존 테스트의 기대값을 유지하며 B5에 추가 검증을 더한다.
 3. EPS/PDF/TIFF의 클리핑 패스 동작이 PDF/X-4 모드에서도 보존된다.
-4. CTS와 DTP에서 출력 설정 단위로 PDF/X-4와 OutputIntent를 선택할 수 있다.
+4. CTS는 출력 설정(`OutputInfo`) 화면에서, DTP는 출력 작업 API의 `options.pdfx4`로 PDF/X-4와 OutputIntent를 선택할 수 있다.
 5. 각 구현 단계가 실패해야 할 잘못된 구현을 잡아내는 테스트를 갖는다.
 
 ### 2.2 목표가 아닌 것(v1 범위 밖)
@@ -85,7 +87,8 @@ inlineImages → extractPostData → renderPdf.drawImageItems(render-pdf.ts:436-
 - 래스터 이미지의 색관리 변환(입력 프로파일 → OutputIntent 프로파일). v1은 현재와 같은 변환 방식을 유지한다
 - 여러 이미지에 중복 삽입된 ICC의 중복 제거
 - DTP OutputPreset 수준의 PDF/X-4 기본값
-- DTP 화면 UI의 PDF/X-4 선택
+- DTP 화면 UI의 PDF/X-4 선택(v1의 DTP는 API의 `options.pdfx4`로만 선택한다)
+- 특별색 보존(`preserve`). 6.4.3.4가 요구하는 파일 전체의 동일 이름 일관성과 DeviceN `Colorants`를 보장하는 설계가 먼저 필요하다
 
 ---
 
@@ -96,7 +99,7 @@ inlineImages → extractPostData → renderPdf.drawImageItems(render-pdf.ts:436-
 ```
 renderPdf(options)
   ├─ 청크 그리기 (X-4 모드: TrimBox 항상 설정, 링크 주석 생략, 글리프 검사)
-  ├─ 이미지 합성   (X-4 모드: 정규화 플래그 + 스니펫 린트)
+  ├─ 이미지 합성   (모든 모드: EPS·PDF의 RGB 검사 / X-4 모드: 색상 정규화 → 투명도 그룹 보존 → 린트)
   ├─ 병합 / 재저장 (기존 경로 그대로)
   └─ [X-4 모드만] stampPdfx4  → validatePdfx4  → 최종 파일
 ```
@@ -129,17 +132,25 @@ PDF/X-4 모드는 `renderPdf`의 `pdfx` 옵션이 있을 때만 켜진다. 스�
 - `.notdef` 참조는 규격 위반이다. 모르는 글자가 인쇄물에 네모 박스로 나오는 것보다 작업 실패가 낫다.
 - 정책은 `missingGlyphPolicy: 'error' | 'skip'`이고 기본값은 `'error'`이다. 공백·제어 문자 등 보이지 않는 문자는 글리프가 없어도 그리지 않고 건너뛴다.
 
-**AD-7 EPS/PDF 아트워크는 Ghostscript로 정규화한 뒤 린트한다.**
-- 6.4.3.2에 따라 CMYK OutputIntent 아래에서는 DeviceRGB를 쓸 수 없다. Ghostscript 호출에 검증된 플래그 묶음을 추가해 RGB를 DeviceCMYK로 변환한다.
-- 변환 뒤 스니펫을 린트한다. 위반이 남아 있으면 작업을 실패시킨다(파일과 위반 항목을 메시지에 적는다). 내용을 조용히 지우는 방식은 쓰지 않는다.
+**AD-7 EPS/PDF 아트워크에 RGB가 있으면 PDF 생성을 실패시킨다. 나머지는 Ghostscript로 정규화한 뒤 린트한다.** (2026-12-24 결정)
+- RGB 실패는 **모든 출력**에 적용한다: CTS press와 교정(proof), DTP BOOK·DOCUMENT. PDF를 만들지 않고 원본을 압축하는 BOOK_PACKAGE는 해당하지 않는다. CTS의 PC용 PDF와 TIFF는 press PDF에서 만들므로 함께 막힌다. 정규화와 린트는 PDF/X-4 모드에만 적용한다.
+- 모든 출력이 `imageToPdfSnippet`을 지나므로 감지는 이 한 곳에만 둔다. 끄는 옵션은 두지 않는다.
+- 6.4.3.2에 따라 CMYK OutputIntent 아래에서는 DeviceRGB를 쓸 수 없다. PDF/X-4가 아닌 기존 출력은 지금 RGB를 그대로 통과시킨다(실측). RGB를 CMYK로 자동 변환하면 작업자가 모르는 사이에 색이 바뀌므로(예: RGB 검정 → 4색 검정) 변환하지 않고 실패시킨다.
+- 순서는 **감지 → 변환 → 린트(PDF/X-4만)**다. 변환을 먼저 하면 RGB가 사라져 감지할 수 없다.
+- EPS probe는 색과 특별색을 보존하는 인자로 실행한다. `LeaveColorUnchanged`와 `-dPreserveSeparation=false`를 조합하면 대체색이 CMYK인 정상 특별색까지 RGB로 바뀌는 사례를 확인했다.
+- RGB로 보는 것: DeviceRGB, CalRGB, ICC 헤더의 데이터 색공간 시그니처가 `RGB `인 ICCBased, 그리고 이들을 바탕이나 대체 색공간으로 쓰는 Indexed·Pattern·Shading·Separation·DeviceN. 유효한 `Lab ` ICC는 허용한다. `/N`은 채널 수와 헤더 일치 확인에 사용한다. RGB ICCBased 거부는 제품 정책이다.
+- PDF는 첫 면의 원본 리소스와 콘텐츠를 변환 전 검사한다. PDF를 재작성한 probe만 검사하면 입력에 있던 색공간이 없어질 수 있다. EPS는 Ghostscript가 실행한 첫 면의 probe를 검사한다. 해석·판정 실패는 `R-ARTWORK-COLOR-UNDETERMINED`로 구분하고 RGB로 보고하지 않는다.
+- 적용 대상은 Ghostscript로 처리하는 `.eps`·`.pdf`다. ImageMagick으로 처리하는 나머지(`.jpg`·`.tif`·`.png`·`.svg`·`.ai`)는 지금처럼 CMYK로 변환한다.
+- 변환 뒤 결과를 린트한다. 위반이 남아 있으면 작업을 실패시킨다(파일과 위반 항목을 메시지에 적는다). 내용을 조용히 지우는 방식은 쓰지 않는다.
 
-**AD-8 특별색은 기본적으로 Process CMYK로 변환한다.**
+**AD-8 PDF/X-4에는 Process CMYK로 정규화된 특별색만 배치한다.**
 - 저장소의 TIFF 분판은 C/M/Y/K 네 판만 만든다. 특별색을 Process로 바꾸면 EPS 여러 개를 한 문서에 넣을 때 같은 이름의 특별색이 다른 대체색을 갖으면 안 된다는 규칙(6.4.3.4)을 신경 쓸 필요가 없다.
-- 옵션 `spotColors: 'convert' | 'preserve'`의 기본값은 `'convert'`이다. `'preserve'`는 특별색을 유지하되 대체 색공간 검사만 한다.
+- v1은 변환과 색 재현을 B4에서 입증한 특별색 입력을 지원한다. 변환 뒤 Separation/DeviceN이 남으면 `R-CS-SPOT`으로 실패한다. Lab 대체색 특별색은 현재 명령으로 특별색이 남는 재현 사례이므로, 변환과 색 검증을 통과하기 전까지 명시적으로 지원 범위에서 제외한다. 일반 모드에서는 이 제한을 적용하지 않는다.
+- 특별색의 Process 변환으로 오버프린트 결과가 달라질 수 있다. B4의 겹침 영역 판 값과 비교해 보존 범위를 기록한다.
 
 **AD-9 래스터 이미지의 ICC는 "의도와 같으면 제거, 다르면 유지"한다.**
-- 입력 ICC가 OutputIntent 프로파일과 바이트 단위로 같으면 ICCBased로 쓰면 안 된다(6.4.3.3). 프로파일을 떼어 DeviceCMYK로 쓴다. 의미는 같고 파일은 작아진다(실측: 1.7MB → 2KB).
-- 다른 ICC가 붙어 있으면 그대로 둔다. ICCBased 4색은 규격상 허용되고, 떼어내면 색이 틀어진다.
+- 입력 ICC가 OutputIntent 프로파일과 같으면 ICCBased로 쓰면 안 된다(6.4.3.3). 같은지는 파일 바이트가 아니라 프로파일 ID로 판정한다(§3.9). 프로파일을 떼어 DeviceCMYK로 쓴다. 의미는 같고 파일은 작아진다(실측: 1.7MB → 2KB).
+- 다른 CMYK ICC가 붙어 있으면 그대로 둔다. ICCBased 4색은 규격상 허용되고, 떼어내면 색이 틀어진다.
 
 **AD-10 검증 규칙은 한 곳에만 둔다.**
 - 린트(작은 스니펫, pdf-lib로 읽음)와 검증기(최종 파일, 스트리밍으로 읽음)는 같은 규칙을 써야 한다. 규칙은 순수 함수로만 모으고, 두 reader가 각각 데이터를 규칙의 입력 형태로 맞춘다.
@@ -150,6 +161,15 @@ PDF/X-4 모드는 `renderPdf`의 `pdfx` 옵션이 있을 때만 켜진다. 스�
 
 **AD-12 Ghostscript의 PDF/X 모드는 운영 경로로 쓰지 않는다.**
 - Ghostscript는 `-dPDFX=4`를 지원한다(실측). 그러나 문제가 있으면 조용히 일반 PDF로 되돌리고, 입력 앞에 PostScript 프리픽스를 붙여야 하고, 내용을 다시 쓴다. 산출물 비교용 참조 구현으로만 쓴다.
+
+**AD-13 PDF/X-4의 아트워크 삽입에서 페이지 투명도 그룹을 보존한다.**
+
+- pdf-lib 1.17.1의 `embedPdf()`는 페이지의 `/Group`을 Form에 복사하지 않는다(실측). 정규화된 첫 면의 유효한 투명도 그룹을 §3.10.3에 따라 같은 콘텐츠를 담는 Form에 옮긴다.
+- 기존 일반 모드의 삽입 경로는 그대로 사용한다. PDF/X-4에서는 구조 검증과 실제 합성 비교를 함께 수행한다(B5).
+
+**AD-14 CTS 납품용 PDF/X-4와 파생 출력용 PDF의 용도를 분리한다.**
+
+- PDF/X-4는 `enablePressPdf` 대상에 적용한다. PC용 PDF와 TIFF는 기존 일반 PDF를 입력으로 사용한다. `enablePressPdf`와 `enableTiff`의 기존 상호 배타 규칙을 따른다. 세부 저장·재시도 계약은 §3.13.2에 정의한다.
 
 ### 3.3 옵션 계약
 
@@ -173,7 +193,6 @@ export type Pdfx4OutputIntent = {
 };
 
 export type MissingGlyphPolicy = 'error' | 'skip';
-export type SpotColorPolicy = 'convert' | 'preserve';
 
 export type Pdfx4Options = {
   outputIntent: Pdfx4OutputIntent;
@@ -182,9 +201,6 @@ export type Pdfx4Options = {
   /** xmpMM:DocumentID를 결정적으로 만들기 위한 키(작업 UID 등). */
   documentKey?: string;
   missingGlyphPolicy?: MissingGlyphPolicy;
-  spotColors?: SpotColorPolicy;
-  /** 기본 true. false이면 스탬프 뒤 검증기를 생략한다(성능 측정용). */
-  validateOutput?: boolean;
 };
 ```
 
@@ -206,14 +222,16 @@ RenderPdfOptions.pdfx
 
 정의 위치: `packages/pdf-renderer/src/document-pdf/pdfx4/output-intent-presets.ts`
 
+- 프리셋 ID, 화면 라벨, ID 검사 함수는 `packages/dto/src/pdf-output-intent.ts`에 선언하고 패키지 배럴에 공개한다. CTS DTO와 렌더러가 같은 목록을 사용한다. ICC 파일명, RegistryName, 설명과 파일 로딩은 렌더러가 담당한다. 브라우저는 이미 의존하는 `@publix/dto`에서 ID와 라벨을 가져온다.
+
 | 프리셋 ID | OutputConditionIdentifier | RegistryName | ICC 파일 이름 | 비고 |
 |---|---|---|---|---|
-| `wan-ifra-newspaper26v5` | `WAN-IFRAnewspaper26v5` | 없음 | `WAN-IFRAnewspaper26v5.icc` | 신문 냉형. 레지스트리 미등록 |
+| `wan-ifra-newspaper26v5` | `WAN-IFRAnewspaper26v5` | 없음 | `WAN-IFRAnewspaper26v5.icc` | 신문 냉형. ICC 레지스트리의 CMYK 목록에 없음(2026-12-24 확인). `Info` 필수 |
 | `fogra39` | `FOGRA39` | `http://www.color.org` | `ISOcoated_v2_eci.icc` | 상업 오프셋 코티드. 한국 인쇄소 공개 규격에서 명시됨 |
-| `japan-color-2001-coated` | `Japan Color 2001 Coated` | 없음 | `JapanColor2001Coated.icc` | 한국·일본에서 널리 쓰이는 조건 |
+| `japan-color-2001-coated` | `JC200103` | `http://www.color.org` | `JapanColor2001Coated.icc` | 한국·일본에서 널리 쓰이는 조건. `OutputCondition`에 `Japan Color 2001 Coated`를 넣는다 |
 
 - `fogra39`·`japan-color-2001-coated`의 ICC 파일은 저장소에 없다. 배포 환경의 `PDFX4_ICC_DIR`에 두어야 한다(§9).
-- 라이선스(§8.3): `ISOcoated_v2_eci.icc`는 라이선스 문구를 함께 배포하고 추가 요금이 없으면 소프트웨어 번들이 허용된다. Adobe 배포본 `JapanColor2001Coated.icc`·`Coated FOGRA39`는 Adobe 번들 계약으로 허용된다. `PSOcoated_v3.icc`는 ECI의 서면 허락 없이는 배포할 수 없다.
+- 각 프로파일은 실제 공급처와 해당 배포본의 라이선스를 확인한 뒤 사용한다. 재배포 권한 확인은 §9에 따른다.
 
 ### 3.5 스탬프: 바이트 설계
 
@@ -244,11 +262,11 @@ export const stampPdfx4 = async (options: StampPdfx4Options): Promise<void>;
 2. `[xrefStart, fileSize)`를 읽어 xref 표와 트레일러를 파싱한다(공유 파서 사용, WU A1). 결과: 객체별 오프셋 맵, 트레일러 `/Root`·`/Info`·`/Size`.
 3. 카탈로그 객체의 범위 `[catOffset, catEnd)`를 구한다(`catEnd`는 다음 객체 오프셋, 없으면 `xrefStart`). 카탈로그에서 `/Pages` 참조와 `/Outlines` 참조(gen 0)를 읽는다. 그 밖의 키가 있으면 경고 로그와 함께 버린다(예: `/PageMode`, `/Names`, `/OpenAction`).
 4. 출력 헤더를 쓴다: `%PDF-1.6\n%\xE2\xE3\xCF\xD3\n`.
-5. `[firstObjOffset, catOffset)`와 `[catEnd, xrefStart)`를 스트리밍 복사한다. `firstObjOffset`은 xref에서 가장 작은 오프셋이다.
+5. `[firstObjOffset, catOffset)`와 `[catEnd, xrefStart)`를 스트리밍 복사한다. 기존 Info 객체의 바이트도 이 구간에 포함되어 그대로 복사된다. `firstObjOffset`은 xref에서 가장 작은 오프셋이다.
 6. 새 객체를 덧붙인다. 번호는 다음과 같이 배정한다.
    - 카탈로그: 기존 `/Root` 번호를 그대로 쓴다.
    - Info, OutputIntent, ICC 스트림, 메타데이터 스트림: `Size`부터 차례로 4개.
-   - 기존 Info가 간접 참조면 그 객체는 복사하지 않는다(xref에서 free로 표시).
+   - 기존 Info 객체는 바이트를 남기고 xref에서만 free로 표시한다. 바이트를 빼면 7의 계산식이 틀린다.
 7. 남은 객체의 새 오프셋은 계산으로 구한다(`old < catOffset`이면 `newHeaderLen + (old − firstObjOffset)`, 아니면 여기서 `(catEnd − catOffset)`를 뺀 값).
 8. 클래식 xref 표와 트레일러를 쓴다.
 
@@ -270,7 +288,7 @@ startxref
 %%EOF
 ```
 
-- 없는 번호와 버린 기존 Info 번호는 `0000000000 65535 f`로 쓴다.
+- 없는 번호와 참조를 끊은 기존 Info 번호는 `0000000000 65535 f`로 쓴다.
 - 트레일러 키 순서는 `/Size`, `/Root`, `/Info`, `/ID`로 고정한다.
 
 새로 쓰는 객체의 형식(개행은 `\n`):
@@ -415,23 +433,26 @@ export const buildPdfx4XmpMetadata = (input: BuildXmpMetadataInput): Buffer;
 
 ### 3.9 ICC 검사
 
-정의 위치: `packages/pdf-renderer/src/document-pdf/pdfx4/icc-profile.ts`
+정의 위치: `packages/imaging/src/color/icc-profile.ts`(B2의 래스터 판단과 렌더러가 함께 쓴다. `@publix/pdf-renderer`가 `@publix/imaging`을 의존하므로 반대로 두면 순환 의존이 된다)
 
 ```ts
 export type IccProfileInfo = {
   size: number;
   deviceClass: 'prtr' | string;
-  colorSpace: 'CMYK' | 'GRAY' | 'RGB ' | string;
+  colorSpace: string; // ICC의 4바이트 데이터 색공간 시그니처(뒤 공백 포함)
   version: string;
   isPdfx4CmykOutputProfile: boolean;
 };
 export const inspectIccProfile = (bytes: Uint8Array): IccProfileInfo;
-export const md5Hex = (bytes: Uint8Array): string;
+/** 6.4.3.3의 동일성 판정에 쓰는 프로파일 ID(소문자 32자리 hex). */
+export const getIccProfileId = (bytes: Uint8Array): string;
 ```
 
-- 크기가 128바이트 미만이거나 36바이트 위치의 시그니처가 `acsp`가 아니면 잘못된 프로파일로 본다.
+- ICC 헤더 128바이트와 태그 개수 필드를 먼저 확인한다. 헤더의 선언 크기와 실제 스트림 바이트 수, `acsp` 서명, 지원 ICC 버전과 PCS를 확인한다. 태그 테이블 전체와 각 태그의 오프셋·길이가 선언 범위에 포함되어야 한다. OutputIntent로 쓰는 출력 프로파일에는 해당 클래스·버전의 필수 태그와 사용 가능한 변환 데이터가 있어야 한다. 입력·출력 프로파일의 클래스별 요구사항을 구분한다.
 - 12–15바이트가 장치 클래스, 16–19바이트가 색공간이다.
-- `isPdfx4CmykOutputProfile`는 클래스가 `prtr`이고 색공간이 `CMYK`일 때만 true다.
+- 구조 검사가 끝난 뒤 `isPdfx4CmykOutputProfile`를 계산한다. 조건은 클래스 `prtr`, 색공간 `CMYK`다. ICCBased의 `/N`은 헤더 색공간 채널 수와 대조한다. `RGB `와 `Lab `의 채널 수는 둘 다 3이다.
+- `getIccProfileId`는 헤더 84–99바이트(Profile ID)가 0이 아니면 그 값을 쓴다. 0이면 ISO 15076-1 7.2.18 방식으로 계산한다: 44–47(플래그)·64–67(렌더링 의도)·84–99(Profile ID) 바이트를 0으로 채운 사본 전체의 MD5다. 입력 바이트는 바꾸지 않는다.
+- 파일 전체의 MD5로 비교하지 않는다. 렌더링 의도 바이트만 달라도 다른 프로파일로 판정되어 위반을 놓친다(실측).
 
 ### 3.10 이미지 경로
 
@@ -441,9 +462,10 @@ export const md5Hex = (bytes: Uint8Array): string;
 
 ```ts
 export type Pdfx4ArtworkOptions = {
-  spotColors: SpotColorPolicy;
-  /** OutputIntent ICC의 MD5. ICCBased 동일성 검사에 쓴다. */
-  outputIntentIccMd5?: string;
+  /** OutputIntent ICC의 프로파일 ID(`getIccProfileId`). ICCBased 동일성 검사에 쓴다. */
+  outputIntentProfileId: string;
+  /** 선택한 OutputIntent와 동일한 ICC 바이트. 새 Process CMYK 값을 만들 때 사용한다. */
+  outputIntentIccProfile: Uint8Array;
 };
 export async function convertImageToPdf(
   inputPath: string,
@@ -453,13 +475,37 @@ export async function convertImageToPdf(
 ): Promise<void>;
 ```
 
-PDF/X-4 모드의 Ghostscript 인자(전 항목 gs 10.08.1에서 동작 확인):
+EPS는 probe와 변환에 Ghostscript를 두 번 실행한다(gs 10.08.1). PDF는 원본 첫 면을 직접 검사한 뒤 Ghostscript로 변환한다.
+
+1단계 — **PDF/X-4 여부와 관계없이** 첫 면을 검사한다. EPS에는 아래 명령을 사용하고 probe 파일은 검사 뒤 정리한다. PDF에는 probe 명령을 사용하지 않는다.
+
+```
+gs -q -dBATCH -dNOPAUSE
+   -sDEVICE=pdfwrite -dEPSCrop
+   -dCompatibilityLevel=1.6
+   -sColorConversionStrategy=LeaveColorUnchanged
+   -dWriteObjStms=false -dWriteXRefStm=false
+   -sOutputFile="<감지용 임시 PDF>"
+   -f "<입력>"
+```
+
+| 입력(실측) | 감지용 PDF에 나타나는 것 | 판정 |
+|---|---|---|
+| CMYK·Gray | `k`, `g` | 통과 |
+| 대체색이 CMYK인 특별색 | `/Separation … /DeviceCMYK` | 통과 |
+| DeviceRGB 도형·글자·이미지 | `rg`, `/DeviceRGB` | 실패 |
+| CalRGB | RGB ICC 또는 CalRGB | 실패 |
+| 대체색이 RGB인 특별색 | `/Separation … /DeviceRGB` | 실패 |
+| 대체색이 Lab인 특별색 | `/Separation … /ICCBased`와 `Lab ` 헤더를 갖는 `/N 3` 프로파일일 수 있음 | RGB 검사 통과. X-4 정규화 판정은 2단계에서 수행 |
+
+2단계 — 변환. 1단계를 통과한 파일만 실행한다. PDF/X-4 모드의 인자:
 
 ```
 gs -q -dBATCH -dNOPAUSE
    -sDEVICE=pdfwrite -dEPSCrop
    -dCompatibilityLevel=1.6
    -sColorConversionStrategy=CMYK -dProcessColorModel=/DeviceCMYK
+   -sOutputICCProfile="<선택한 OutputIntent ICC 임시 파일>"
    -dEmbedAllFonts=true -dSubsetFonts=true -dEmbedSubstituteFonts=true
    -dAutoFilterColorImages=false -dAutoFilterGrayImages=false
    -dColorImageFilter=/FlateEncode -dGrayImageFilter=/FlateEncode
@@ -470,21 +516,28 @@ gs -q -dBATCH -dNOPAUSE
    -dPreserveHalftoneInfo=false -dTransferFunctionInfo=/Remove
    -dPreserveOPIComments=false
    -dWriteObjStms=false -dWriteXRefStm=false
-   [-dPreserveSeparation=false -dPreserveDeviceN=false]   ← spotColors === 'convert'일 때
+   -dPreserveSeparation=false -dPreserveDeviceN=false
    -sOutputFile="<출력>"
-   "<입력>"
+   -c "<</NeverEmbed [ ]>> setdistillerparams"
+   -f "<입력>"
 ```
 
 알아둘 사실:
 
 - `-dPDFSETTINGS=/prepress`는 쓰지 않는다. 색을 그대로 두고(`LeaveColorUnchanged`) 이미지를 DCT로 인코딩하며 JPEG 통과를 켠다. 이 호출은 PDF/X-4 모드에서 `/prepress`를 빼고 위 플래그를 개별적으로 쓴다.
+- `-c "<</NeverEmbed [ ]>> setdistillerparams" -f`는 필수다. pdfwrite는 기본값에서 Helvetica 같은 표준 14종 글꼴을 임베드하지 않으며 `-dEmbedAllFonts=true`로도 바뀌지 않는다(실측). 지금까지는 `/prepress`가 이 값을 비워 주었다.
+- 인자에 공백과 `<<`가 있으므로 X-4 경로는 셸 문자열이 아니라 `execFile`에 배열로 넘긴다.
+- 2단계의 `-sColorConversionStrategy=CMYK`는 특별색을 CMYK로 바꾸기 위해 필요하다. RGB는 1단계에서 이미 걸러진다.
+- 새 Process CMYK를 계산하는 Ghostscript의 목적 프로파일은 최종 PDF의 `/DestOutputProfile`과 같은 바이트를 사용한다. ICC를 작업 임시 경로에 쓰고 Ghostscript의 SAFER를 유지하면서 필요한 경우 해당 파일만 읽도록 허용한다. 호출 후 정리한다. 원본 DeviceCMYK 수치는 재매핑하지 않는 계약으로 검증한다.
+- 위 인자는 정규화의 출발점이다. Ghostscript가 목적 프로파일을 실제로 사용하고 지원하는 특별색 입력에서 Process CMYK를 출력하는지 B4에서 확인한다. Lab 대체색 PDF에서 `/Separation … /DeviceCMYK`가 남는 사례를 같은 명령으로 재현했다. 이 입력은 v1에서 `R-CS-SPOT`으로 거부한다. 지원 입력에서도 특별색이 남거나 목적 프로파일이 검증되지 않으면 해당 경로의 배포를 보류한다.
+- `-dBlackText`·`-dBlackVector`는 쓰지 않는다. 원래 색을 가리지 않고 검정으로 만들며, 빨간 도형이 검정이 되는 것을 확인했다.
 - `-dPreserveHalftones`라는 플래그는 없다. 올바른 이름은 `-dPreserveHalftoneInfo`다.
 - `-dOverrideICC`는 CMYK 강제 스위치가 아니다. 쓰지 않는다.
 - `-dHaveTransparency=false`와 1.4 미만의 `-dCompatibilityLevel`은 투명도를 평탄화하므로 쓰지 않는다.
 - Ghostscript는 LZW를 출력하지 않는다.
 - 글꼴이 없을 때 Ghostscript는 대체 글꼴을 임베드한다. 실패하지 않고 글자 모양이 바뀐다. 린트는 통과하지만 내용은 다를 수 있다. 이 동작은 현재와 같다.
 
-PDF/X-4 모드가 아니면 기존 인자를 그대로 쓴다(기존 호출 변경 없음).
+PDF/X-4 모드가 아니면 2단계에 기존 인자를 그대로 쓴다. 1단계를 통과한 파일의 변환 결과는 지금과 같다.
 
 #### 3.10.2 ImageMagick(래스터 입력)
 
@@ -496,14 +549,15 @@ magick "<입력>[0]" "<임시>.icc"                                     ← 2단
 magick -density <dpi> "<입력>[0]" -colorspace CMYK [+profile icc] -compress zip "<출력>"
 ```
 
-- 1단계 결과를 영숫자가 아닌 문자로 나눴을 때 `icc` 또는 `icm`이 있으면 ICC가 있는 것이다.
-- 2단계로 꺼낸 프로파일의 MD5가 `outputIntentIccMd5`와 같으면 `+profile icc`를 넣는다. 다르면 넣지 않는다.
+- 1단계 결과를 영숫자가 아닌 문자로 나눴을 때 `icc` 또는 `icm`이 있으면 ICC가 있는 것이다. 프로파일이 없으면 빈 문자열과 stderr 경고가 나오고 종료 코드는 0이다(실측). 경고를 실패로 처리하지 않는다.
+- RGB 입력의 ICC는 `-colorspace CMYK` 변환에서 빠지고 `/DeviceCMYK`로 나온다(실측). ICC 유지는 CMYK 입력에만 해당한다.
+- 2단계로 꺼낸 프로파일의 `getIccProfileId` 값이 `outputIntentProfileId`와 같으면 `+profile icc`를 넣는다. 다르면 넣지 않는다.
 - `+profile icc`는 `-colorspace CMYK` 뒤에 와야 한다(이미 CMYK인 이미지는 변환을 건너뛰므로).
 - `-compress zip`은 `/FlateDecode`다. `-compress lzw`는 쓰지 않는다.
-- ImageMagick은 항상 8비트로 쓴다. 투명한 PNG의 알파는 CMYK 변환에서 사라진다. 둘 다 현재와 같다.
+- ImageMagick은 항상 8비트로 쓴다. 투명한 PNG의 알파는 `/SMask`(DeviceGray)로 남는다(실측). 6.20이 투명도를 허용하므로 그대로 둔다. 둘 다 현재와 같다.
 - `-define pdf:use-trimbox=true`는 읽기 전용 설정이다. 쓰기에는 영향이 없다. 기존 인자이므로 그대로 둔다.
 
-#### 3.10.3 클리핑 패스
+#### 3.10.3 클리핑 패스와 투명도 그룹
 
 변경 없음. 다음 동작이 PDF/X-4 모드에서도 그대로 유지되어야 한다.
 
@@ -514,6 +568,12 @@ magick -density <dpi> "<입력>[0]" -colorspace CMYK [+profile icc] -compress zi
 
 이들은 모두 벡터 연산자라 PDF/X-4 규칙에 걸리지 않는다. 변환 결과물만 바뀐다(색·필터·폰트).
 
+PDF/X-4의 PDF/EPS 배치에는 다음 계약을 추가한다.
+
+- Ghostscript 정규화가 투명도 그룹의 혼합 색공간·격리(`/I`)·녹아웃(`/K`) 의미를 유지하는지 확인한다. `BlendConversionStrategy`는 §6.20과 B5의 합성 결과에 맞춰 확정한다. 보존을 입증할 수 없는 그룹은 파일과 원인을 들어 거부한다.
+- 정규화된 첫 면을 삽입할 때 같은 콘텐츠를 담는 내부 Form에 `/Group`을 복사한다. `/CS`의 간접 참조를 포함한 객체는 pdf-lib의 컨텍스트 간 복사 기능으로 대상 문서에 옮긴다. 외부 스니펫 Form에 속성만 옮기면 그룹 경계가 달라지므로 내부 Form에 둔다. 다음 단계의 재임베딩과 다중 청크 병합 뒤에도 남아야 한다.
+- Ghostscript 산출물 린트와 별개로 최종 Form의 속성·리소스 참조를 검사한다. B5에서 동일한 배경과 오버랩에 대해 참조 PDF와 최종 출력의 합성을 비교한다. 레이아웃 좌표, 벡터 클립, ICC와 마스크 보존도 함께 검증한다.
+
 #### 3.10.4 스니펫 린트
 
 정의 위치: `packages/pdf-renderer/src/document-pdf/pdfx4/lint-pdf-doc.ts`
@@ -521,36 +581,52 @@ magick -density <dpi> "<입력>[0]" -colorspace CMYK [+profile icc] -compress zi
 ```ts
 export const lintPdfx4ArtworkFile = async (
   sourcePdfBytes: Uint8Array,
-  context: { outputIntentIccMd5?: string; spotColors: SpotColorPolicy },
+  context: { outputIntentProfileId: string },
 ): Promise<Pdfx4Violation[]>;
 ```
 
 - `imageToPdfSnippet`이 원본 PDF를 `embedPdf`하기 전에 호출한다.
-- 위반이 있으면 `Error`를 던진다. 메시지 형식: `Pdfx4Artwork: <파일 경로> — <위반 코드>: <설명>`.
+- RGB 감지는 `packages/pdf-renderer/src/document-pdf/find-rgb-in-artwork.ts`에 둔다. 감지와 린트는 `pdf-resource-walker.ts` 및 콘텐츠 연산자 리더를 공유한다. 변환 전에 EPS probe 또는 PDF 원본으로 호출한다.
+- 감지와 린트는 첫 면에서 닿는 객체만 순회한다. 실제로 배치되는 것은 첫 면뿐이므로(`embedPdf(…, [0])`) 다면 PDF의 다른 면에 있는 RGB로 실패시키지 않는다.
+- PDF 원본 리더는 pdf-lib를 사용해 운영에서 쓰는 클래식·xref/객체 스트림 입력을 읽는다. JPEG 2000처럼 PDF 사전에 색공간이 생략된 경우는 이미지 헤더에서 확인하거나 판정 실패로 처리한다. 최종 X-4 스탬프의 클래식 xref 입력 제한은 원본 아트워크에 적용하지 않는다.
+
+```ts
+export type ArtworkRgbFinding = { colorSpace: string; location: string };
+export const findRgbInArtworkFile = async (probePdfBytes: Uint8Array): Promise<ArtworkRgbFinding[]>;
+```
+
+- RGB가 있으면 `Error`를 던진다. 메시지 형식: `ArtworkRgb: <파일 경로> — R-RGB-SOURCE: RGB 색상이 포함되어 있습니다 (<발견한 색공간·위치>)`. 이미지 UID가 파일 이름에 들어 있어 작업자가 원본을 찾을 수 있다.
+- 린트 위반이 있으면 `Error`를 던진다. 메시지 형식: `Pdfx4Artwork: <파일 경로> — <위반 코드>: <설명>`.
 
 ### 3.11 검증 규칙(단일 소스)
 
 정의 위치: `packages/pdf-renderer/src/document-pdf/pdfx4/rules.ts`
 
-규칙은 순수 함수다. 입력은 reader가 만든 표현(이름·숫자·불리언·참조·배열만으로 된 사전·배열 트리)이다. 두 reader가 같은 규칙을 공유한다.
+규칙은 순수 함수다. 두 reader가 사전·배열 트리, 디코딩된 바이트 문자열, 콘텐츠 연산자·피연산자, 현재 리소스 범위를 같은 표현으로 제공한다. 폰트·색상·그래픽 상태를 판정할 때 해당 연산자가 실행되는 문맥을 사용한다.
 
 | 규칙 ID | 내용 | 규격 |
 |---|---|---|
-| R-FONT-EMBED | 모든 폰트 사전이 FontDescriptor에 `/FontFile`, `/FontFile2`, `/FontFile3` 중 하나를 갖는다. Type0 폰트는 `DescendantFonts[0]`의 FontDescriptor를 본다 | 6.5.1 |
-| R-CS-DEVICE | 인쇄 리소스에 `/DeviceRGB`, `/DefaultRGB`가 없다. `/DeviceGray`는 허용. `/DefaultGray`·`/DefaultCMYK`는 규격상 가능하지만 v1에서는 지원하지 않으므로 위반으로 처리한다 | 6.4.3.2 |
-| R-CS-ICC-IDENT | 4색 ICCBased의 프로파일이 OutputIntent와 같지 않다 | 6.4.3.3 |
-| R-CS-ICC-OPM | 4색 ICCBased가 있는 리소스에 `/OPM 1`인 ExtGState가 없다 | 6.4.3.3 |
-| R-CS-SPOT | `preserve` 모드에서 Separation/DeviceN의 대체 색공간이 DeviceCMYK·DeviceGray·ICCBased다. `convert` 모드에서는 Separation/DeviceN이 없다 | 6.4.3.4 |
-| R-EXTGSTATE | `/TR`, `/HTP`가 없다. `/TR2`는 `/Default`만 허용 | 6.13 |
+| R-FONT-EMBED | 모든 폰트 사전이 FontDescriptor에 `/FontFile`, `/FontFile2`, `/FontFile3` 중 하나를 갖는다. Type0 폰트는 `DescendantFonts[0]`의 FontDescriptor를 본다. Type3는 FontDescriptor가 없으므로 이 규칙에서 제외하고 `CharProcs`를 순회한다. 텍스트 렌더링 모드 3 전용 폰트의 예외는 v1에서 인정하지 않는다(규격보다 엄격) | 6.5.1 |
+| R-FONT-ENCODING | 비심볼릭 TrueType은 `/Encoding`(사전이면 `/BaseEncoding`)이 MacRoman 또는 WinAnsi이고 `/Differences`가 없다. 심볼릭 TrueType은 `/Encoding`이 없고 글꼴 `cmap`의 인코딩이 하나다 | 6.5.4 |
+| R-NOTDEF | `Tf`로 선택한 폰트에서 `Tj`, `TJ`, 작은따옴표·큰따옴표 텍스트 연산자의 문자 코드를 따라간다. Type0 Identity는 CID 0과 실제 CID→글리프 매핑의 GID 0을 검사한다. 단순 폰트는 기본 인코딩과 `/Differences`를 적용해 사용 코드가 `/.notdef`로 해석되는지 검사한다. 해석을 지원하지 않는 매핑은 별도 미지원 위반으로 실패한다(R8) | 6.5.2 |
+| R-RGB-SOURCE | 변환 전 EPS probe 또는 PDF 원본 첫 면에 적용한다. DeviceRGB·CalRGB·헤더가 `RGB `인 ICCBased와 `rg`/`RG`가 없다. Indexed·Pattern의 바탕, Shading, Separation/DeviceN의 대체 색공간, 인라인 이미지, 투명도 그룹을 포함한다 | AD-7(규격보다 엄격) |
+| R-CS-DEVICE | 인쇄 리소스(Indexed·Pattern의 바탕 색공간, Shading, 투명 그룹 `/Group`의 `/CS` 포함)에 `/DeviceRGB`, `/DefaultRGB`가 없다. `/DeviceGray`는 허용. `/DefaultGray`·`/DefaultCMYK`는 규격상 가능하지만 v1에서는 지원하지 않으므로 위반으로 처리한다 | 6.4.3.1, 6.4.3.2, 6.20 |
+| R-CS-ICC-IDENT | 4색 ICCBased의 프로파일 ID(§3.9)가 OutputIntent와 다르다. 같은 스트림을 참조해도 위반이다 | 6.4.3.3 |
+| R-CS-ICC-OPM | CMYK 출력에서 4색 ICCBased로 오버프린트하는 선·채우기·텍스트·이미지 마스크의 유효 `OPM`은 0이다. `gs`, `q`/`Q`, 선·채우기 색과 오버프린트 상태를 추적한다 | 6.4.3.3 |
+| R-CS-SPOT | Separation/DeviceN이 없다(AD-8) | 6.4.3.4 |
+| R-EXTGSTATE | `/TR`, `/HTP`가 없다. `/TR2`는 `/Default`만 허용하고 `/RI`는 표준 렌더링 의도만 허용 | 6.13, 6.23 |
 | R-HALFTONE | HalftoneType이 1 또는 5이고 `/HalftoneName`이 없다 | 6.13 |
 | R-BLEND | `/BM` 값이 PDF Reference의 표준 목록에 있다 | 6.20 |
 | R-XOBJECT | Subtype이 Form 또는 Image다. `/OPI`, `/Ref`, `/Subtype2`, `/Alternates`가 없다 | 6.7, 6.14, 6.16 |
+| R-STREAM-F | 스트림 사전에 외부 파일을 가리키는 `/F` 키가 없다(인라인 이미지의 `/F`는 필터 약어이므로 제외) | 6.7 |
 | R-FILTER | `/LZWDecode`, `/Crypt`가 없다. JPXDecode는 v1에서 허용하지 않는다 | 6.8 |
 | R-IMAGE-INTENT | 이미지 `/Intent`가 4개의 표준 값 중 하나다 | 6.23 |
-| R-FONT-NAME | BaseFont와 색상 이름이 6.6의 인코딩 규칙을 지킨다 | 6.6 |
+| R-FONT-NAME | BaseFont·FontName·특별색 이름의 원시 Name을 검사하고 `#XX` 확장 후 UTF-8 유효성을 검사한다. 렌더러가 만드는 서브셋의 태그 형식과 문서 내 고유성도 A9/A10에서 검증한다 | 6.6, PDF Reference 1.6 §5.5.3 |
 | R-ANNOT | 페이지에 `/Annots`가 없다(v1: 이 파이프라인은 주석을 만들지 않는다) | 6.17 |
 | R-ENCRYPT | 파일이 암호화되지 않았다 | 6.15 |
 | R-OP-RGB | 콘텐츠 스트림에 `rg`, `RG` 연산자와 `/DeviceRGB`(또는 `/DefaultRGB`) 피연산자의 `cs`/`CS`가 없다 | 6.4.3.2 |
+| R-INLINE-IMAGE | 인라인 이미지 사전(`BI`~`ID`)에 `/RGB`·`/DeviceRGB`(Indexed의 바탕 포함)와 `/LZW`·`/LZWDecode`가 없다. 색공간 이름은 해당 리소스에서 찾아 R-CS 규칙을 적용한다 | 6.4.3.2, 6.8 |
+| R-OPERATOR | PDF Reference에 정의된 연산자만 있다. `BX`…`EX` 안도 같다. `PS`는 위반이다 | 6.19 |
 | R-RI | `ri` 연산자의 피연산자가 4개의 표준 값 중 하나다 | 6.23 |
 
 ### 3.12 최종 파일 검증기
@@ -571,21 +647,23 @@ export const validatePdfx4 = async (inputPath: string): Promise<Pdfx4ValidationR
 | V-XREF | 6.8 등 | 클래식 xref가 파싱되고 트레일러에 `/Prev`·`/XRefStm`·`/Encrypt`가 없다 |
 | V-ID | 6.10.4 | `/ID`가 16바이트 이상의 hex 문자열 두 개다 |
 | V-CATALOG-OI | 6.4.2.1 | `/OutputIntents`에 `/S /GTS_PDFX`인 사전이 정확히 하나다. `OutputConditionIdentifier`와 `DestOutputProfile`이 있고 `DestOutputProfileRef`가 없다. `RegistryName`이 없으면 `Info`가 있다 |
-| V-ICC | 6.4.2.1 | `DestOutputProfile` 스트림이 `/N 4`이고 `inspectIccProfile`가 통과한다 |
-| V-XMP | 6.10, 6.11 | 카탈로그 `/Metadata`가 있고 스트림 사전에 `/Filter`가 없다. 필수 문자열이 모두 있다(아래) |
-| V-INFO | 6.9, 6.10.2 | Info의 Producer·CreationDate·ModDate·Trapped·GTS_PDFXVersion이 XMP 대응 값과 같다. Trapped는 `False`다 |
-| V-BOXES | 6.12 | 모든 페이지에 TrimBox 또는 ArtBox 중 하나만 있다. 박스 포함 관계(Media ⊇ Crop ⊇ Bleed ⊇ Trim/Art)가 성립한다 |
-| V-RESOURCES | 표 3.11 | 페이지와 Form XObject의 리소스를 재귀 순회하며 표 3.11의 규칙을 적용한다 |
-| V-CONTENT | 6.4.3.2 | 콘텐츠 스트림을 풀어 `R-OP-RGB`, `R-RI`를 적용한다 |
+| V-ICC | 6.4.2.1 | `DestOutputProfile` 스트림이 `/N 4`이고 §3.9의 출력 프로파일 검사를 통과한다. ICCBased 스트림에도 구조·버전·채널 수 검사를 적용한다 |
+| V-XMP | 6.10, 6.11 | 카탈로그 `/Metadata`가 `/Type /Metadata /Subtype /XML` 스트림을 참조하며 `/Filter`가 없다. UTF-8 XML 파싱 뒤 RDF의 문서 설명에서 네임스페이스·속성·값을 검사한다 |
+| V-INFO | 6.9, 6.10.2 | Info의 Producer·CreationDate·ModDate·Trapped·GTS_PDFXVersion을 디코딩해 XMP 대응 값과 비교한다. Trapped는 `False`이고 `GTS_PDFXConformance`는 없다 |
+| V-BOXES | 6.12 | 모든 페이지에 TrimBox 또는 ArtBox 중 하나만 있다. MediaBox가 모든 명시 박스를 포함한다. CropBox가 있으면 BleedBox와 TrimBox/ArtBox를 포함한다. BleedBox가 있으면 TrimBox/ArtBox를 포함한다 |
+| V-RESOURCES | 표 3.11 | 페이지에서 시작해 Form XObject, 타일링 패턴, Type3 `CharProcs`, ExtGState `/SMask`의 `/G` 그룹의 리소스를 재귀 순회하며 표 3.11의 규칙을 적용한다. 활성 경로에서 순환을 찾고, 다른 리소스 범위·그래픽 상태로 실행되는 같은 스트림은 다시 검사한다 |
+| V-CONTENT | 6.4.3.2, 6.5.2, 6.8, 6.19, 6.23 | V-RESOURCES가 찾은 모든 콘텐츠 스트림을 풀어 `R-OP-RGB`, `R-INLINE-IMAGE`, `R-NOTDEF`, `R-OPERATOR`, `R-RI`를 적용한다. 린트도 같은 범위를 본다 |
 
-XMP 필수 문자열: `pdfxid:GTS_PDFXVersion` 값 `PDF/X-4`, 비어 있지 않은 `dc:title`, `xmp:CreateDate`, `xmp:ModifyDate`, `xmp:MetadataDate`, `xmpMM:DocumentID`, `xmpMM:VersionID`, `xmpMM:RenditionClass`, `xmp:CreatorTool`, `pdf:Producer`, `pdf:Trapped`.
+XMP 검사는 §3.8의 지원 RDF 형태를 대상으로 한다. Table 2의 URI와 접두사를 검사하고, 문서 설명의 `pdfxid:GTS_PDFXVersion` 값과 해당 네임스페이스의 추가 속성 금지, `dc:title`의 `rdf:Alt`·`x-default`, 각 날짜와 식별 속성, CreatorTool·Producer·Trapped 값 및 패킷 처리 명령을 확인한다. 중복되거나 잘못된 네임스페이스의 속성은 실패다. 저장소에서 이미 잠금된 네임스페이스 지원 XML 파서 `saxes`의 직접 의존성 추가는 §9 승인을 따른다. DTD·외부 엔티티를 사용하지 않는 범위에서 파싱한다. XMP 생성기는 XML 1.0에서 허용되지 않는 제어 문자와 잘못된 유니코드를 거부한다.
 
 구현 메모:
 
 - 객체 사전만 필요한 검사는 객체 앞부분(스트림이면 `stream` 키워드 직전)만 읽는다.
 - `/Length`가 간접 참조일 수 있다(pdf-lib가 그렇게 쓴다). 콘텐츠 스트림을 읽을 때는 참조를 해결한다.
-- 콘텐츠 스트림 토큰화는 문자열·16진수 문자열·주석·인라인 이미지(`BI`…`EI`)를 건너뛴다. 인라인 이미지는 `/L`이 있으면 그 길이만큼 건너뛰고, 없으면 공백으로 구분된 `EI`를 찾는다.
+- XMP와 텍스트 코드를 검사할 때 문자열 토큰의 원시 바이트와 디코딩된 값을 구분한다. 콘텐츠 리더는 리터럴·16진수 문자열을 피연산자로 유지하고 주석만 버린다. 여러 `/Contents` 스트림을 연속 실행 문맥으로 해석한다.
+- 인라인 이미지는 사전과 데이터의 범위를 별도로 구한다. 지원 필터의 종료 조건 또는 비압축 행 크기로 데이터를 소비한 다음 `EI`를 확인한다. 압축 데이터에 공백으로 둘러싸인 `EI`가 들어갈 수 있으므로, 경계를 확정할 수 없으면 실패한다. PNG 마스크·Ghostscript 인라인 이미지·문자열 파싱에 같은 리더를 사용한다.
 - 페이지 트리는 `/Kids`를 재귀 순회한다. MediaBox는 `/Parent` 체인에서 상속받은 값을 쓴다.
+- 자체 검사 통과는 이 파이프라인의 지원 범위에 대한 판정이다. §6.5.3 글꼴 메트릭 등 자체 검사에서 다루지 않는 규격 항목은 G8에서 독립 판정한다. 운영 경로에서 자체 검사를 건너뛰는 옵션을 두지 않는다.
 
 ### 3.13 앱 연결
 
@@ -601,12 +679,30 @@ XMP 필수 문자열: `pdfxid:GTS_PDFXVersion` 값 `PDF/X-4`, 비어 있지 않�
 |---|---|---|
 | DB | `packages/cts/db/prisma/schema.prisma` `OutputInfo`(774–793) | `pdfStandard String? @map("pdf_standard")`, `pdfx4OutputIntent String? @map("pdfx4_output_intent")` 추가. migration 필요(§9) |
 | DB 문서 | `docs/db-schema.md` | 컬럼 두 개 동기화 |
-| DTO | `packages/cts/dto/src/output-info/output-info.schema.ts` | 생성·수정 스키마에 `pdfStandard: z.enum(['NONE', 'PDFX4'])`, `pdfx4OutputIntent: z.string().nullable()` 추가 |
-| DTO | `packages/cts/dto/src/output-info/output-info.response.ts` | 응답에 두 필드 추가 |
-| API | `apps/cts/api/src/modules/admin/output-info/output-info.service.ts` `create`(108)·`update`(132) | 두 필드를 저장한다. `pdfStandard === 'PDFX4'`인데 `pdfx4OutputIntent`가 없으면 400 |
+| DTO | `packages/cts/dto/src/output-info/output-info.schema.ts` | 생성의 `pdfStandard` 기본값은 `NONE`. PATCH의 새 필드는 생략 가능하고 기본값을 넣지 않는다. 출력 의도가 주어진 경우 공용 프리셋 ID로 제한한다 |
+| DTO | `packages/cts/dto/src/output-info/output-info.response.ts` | 응답에 `pdfStandard: 'NONE' \| 'PDFX4'`와 nullable 프리셋 ID 추가 |
+| API | `apps/cts/api/src/modules/admin/output-info/output-info.service.ts` | 생성·수정 시 아래 유효 상태 규칙 적용. 응답의 기존 DB `null`은 `NONE`으로 정규화 |
 | worker | `apps/cts/pdf-gen/src/lib/print-control.ts` `PrintControlOutput` | `pdfStandard`, `pdfx4OutputIntent` 추가. `fetchPrintControl`(122–133)의 select에 포함 |
 | worker | `apps/cts/pdf-gen/src/press/press.ts`(17–29) | `pdfStandard === 'PDFX4'`이면 `pdfx` 옵션을 만들어 넘긴다 |
-| UI | `apps/cts/layout/src/components/output-info/output-info-dialog.tsx`(53–63, 411–435) | "PDF 표준" 선택(없음/PDF/X-4)과 "출력 의도" 선택 추가 |
+| worker | `apps/cts/pdf-gen/src/document-pdf/cts-generate-document-pdf.ts` | `DocumentPdfInput`에 `pdfx?`를 추가하고 코어로 전달한다. 이 래퍼는 필드를 골라 넘기므로 빠뜨리면 옵션이 조용히 사라진다 |
+| UI | `apps/cts/layout/src/components/output-info/output-info-dialog.tsx`(53–63, 411–435) | "PDF 표준" 선택(없음/PDF/X-4)과 공용 라벨을 쓰는 "출력 의도" 선택 추가. press 설정을 끄는 요청은 `NONE`과 `null`을 함께 보낸다 |
+
+저장·수정 계약:
+
+- 기존 `pdf_standard=NULL`은 `NONE`과 같은 의미로 해석한다. 마이그레이션은 기존 데이터를 보존한다. 새 설정에서 `NONE`이면 출력 의도를 `null`로 정리한다.
+- PATCH는 생략과 명시적 `null`을 구분한다. 저장된 값과 요청을 합친 유효 상태에서 `PDFX4`는 `enablePressPdf=true`, `enableTiff=false`, 알려진 프리셋 ID를 요구한다. 이름만 바꾸는 요청은 기존 두 필드를 유지한다. PDF/X-4 상태에서 의도만 지우거나 press를 끄는 요청은 400이다. `NONE`과 함께 전환하는 요청은 성공한다.
+- 같은 업체와 UID의 레코드에 대해 읽은 출력 관련 필드가 여전히 같은 경우에만 조건부 갱신한다. 동시 변경으로 조건이 맞지 않으면 다시 읽어 검증하고, 계속 충돌하면 409를 돌려준다. UI는 오류를 폼에서 표시한다.
+
+CTS 산출물 계약:
+
+| 설정 | 정규 `press-pdf` 저장 경로 | 납품 경로 |
+|---|---|---|
+| 일반 모드 또는 TIFF 출력 | 기존 일반 PDF | 기존 press/PC/TIFF 규칙 |
+| PDF/X-4 press 단독 | 검증된 PDF/X-4 | 검증된 PDF/X-4를 press 대상에 전달 |
+| PDF/X-4 press + PC용 PDF | 기존 일반 PDF. PC 변환은 이 경로를 계속 읽는다 | 별도로 렌더링·검증한 PDF/X-4를 press 대상에 전달 |
+
+- 두 산출물이 필요한 작업은 같은 PrintControl 버전의 스냅샷에서 독립적인 입력을 만들어 두 번 렌더링한다. 코어가 입력을 변이할 수 있으므로 같은 객체를 재사용하지 않는다. 두 결과가 준비된 뒤 저장·전송을 시작하고, 기존 작업 상태 전이는 저장·전송 성공 뒤에 진행한다. 실패한 PDF/X-4를 일반 PDF로 대체해 press 대상에 전달하지 않는다. 임시 결과 정리와 동일 작업 재시도 검증은 C3에서 수행한다.
+- 기존 press 전달 방식의 지원 범위를 따른다. 현재 LOCAL이 실제 복사 경로이며 FTP는 별도 작업이다. 교정은 기존 렌더 모드와 AD-7을 사용한다.
 
 CTS가 스탬프에 넘기는 값:
 
@@ -621,10 +717,12 @@ CTS가 스탬프에 넘기는 값:
 | DTO | `packages/dtp/dto/src/output-job/preset-resolution.ts` | `ResolvedOutputOptions`에 `pdfx4?`를 추가하고 그대로 통과시킨다 |
 | worker | `apps/dtp/pdf-gen/src/daemon/output-job-worker.ts` `extractOutputOptions`(134–182) | `pdfx4` 파싱·검증 추가. 형식이 맞지 않거나 `outputIntent`가 `PDFX4_OUTPUT_INTENT_PRESET_IDS`에 없으면 `BookContentInvalidError` |
 | worker | 같은 파일 BOOK 호출(586–609), DOCUMENT 호출(691–700) | `pdfx` 옵션을 전달 |
+| worker | `apps/dtp/pdf-gen/src/document-pdf/dtp-generate-document-pdf.ts` | `DtpDocumentPdfInput`에 `pdfx?`를 추가하고 코어로 전달한다(CTS 래퍼와 같은 이유) |
 | 설정 | `apps/dtp/pdf-gen/.env.example` | `PDFX4_ICC_DIR` |
 
 - `@publix/dtp-dto`는 `@publix/pdf-renderer`를 의존하지 않는다. 프리셋 ID 목록을 DTO로 가져오면 두 패키지가 결합된다. 그래서 DTO는 문자열로 받고 worker가 ID가 프리셋 목록에 있는지 검증한다. 프리셋 목록의 단일 출처는 `@publix/pdf-renderer`다.
 - `OutputJob.options`(Json)에 저장되므로 DB migration이 필요 없다.
+- BOOK과 DOCUMENT 각각 명시 프리셋·상속 프리셋·프리셋 없음 경로에서 요청의 `options.pdfx4`를 작업 JSON에 보존한다. BOOK_PACKAGE는 PDF 프로파일을 로드하거나 적용하지 않는다.
 - `documentTitle`·`documentKey`는 OutputJob의 `uid`를 쓴다.
 
 ---
@@ -637,12 +735,15 @@ CTS가 스탬프에 넘기는 값:
 | 6.1.2 | 면별 분판 페이지 객체를 쓰지 않는다 | 해당 없음 | 없음 | — |
 | 6.3 | 모든 인쇄 요소가 한 파일에 있다 | 충족 | 없음 | — |
 | 6.4.2.1 | `S /GTS_PDFX` OutputIntent가 정확히 하나. `DestOutputProfile`은 `prtr` ICC | 없음 | A5 | V-CATALOG-OI, V-ICC |
-| 6.4.3.2 | 장치 색공간은 OutputIntent와 같거나 CMYK 조건의 DeviceGray만 | EPS에서 RGB 유입 | B1 | 린트·V-CONTENT |
-| 6.4.3.3 | 4색 ICCBased는 OutputIntent와 같으면 안 되고 오버프린트 모드가 0이어야 한다 | 미검증 | A7 | 린트·V-RESOURCES |
+| 6.4.3.2 | 장치 색공간은 OutputIntent와 같거나 CMYK 조건의 DeviceGray만 | EPS·PDF에서 RGB 유입 | B0(있으면 실패) | R-RGB-SOURCE·린트·V-CONTENT |
+| 6.4.3.3 | 4색 ICCBased는 OutputIntent와 같으면 안 되고(프로파일 ID 기준) 오버프린트 모드가 0이어야 한다 | 미검증 | A3, A7, B2 | 린트·V-RESOURCES |
+| 6.4.3.4 | 같은 이름의 특별색은 파일 전체에서 변환 함수와 대체 색공간이 같고, DeviceN의 특별색은 `Colorants`에 있다 | EPS/PDF에서 유입 | B1(검증된 Process CMYK 변환 또는 거부) | R-CS-SPOT, B4 |
 | 6.5.1 | 모든 폰트 임베드 | 본문은 충족, EPS는 위험 | B1, A7 | 린트·V-RESOURCES |
-| 6.5.2 | `.notdef` 글리프 참조 금지 | 차단 장치 없음 | A9 | 테스트 |
+| 6.5.2 | `.notdef` 글리프 참조 금지 | 차단 장치 없음 | A9(본문), R-NOTDEF(아트워크) | 테스트·V-CONTENT |
+| 6.5.3 | 폰트 사전과 폰트 프로그램의 글자 폭이 같다 | 미검증 | 외부 preflight 필수 항목 | A12·D3 |
+| 6.5.4 | TrueType 인코딩 제한 | 본문은 Type0이라 해당 없음, EPS는 미검증 | R-FONT-ENCODING | 린트·V-RESOURCES |
 | 6.6 | 이름의 인코딩 규칙 | 미검증 | 규칙 R-FONT-NAME | V-RESOURCES |
-| 6.7 | OPI·Ref 없음 | 미검증 | 린트 | 린트·V-RESOURCES |
+| 6.7 | OPI·Ref 없음, 스트림의 `/F` 없음 | 미검증 | 린트, R-STREAM-F | 린트·V-RESOURCES |
 | 6.8 | LZWDecode·Crypt 금지 | 충족(예상) | 규칙 R-FILTER | V-RESOURCES |
 | 6.9 | `pdf:Trapped`은 True 또는 False | 없음 | 스탬프 | V-INFO |
 | 6.10.1 | 카탈로그 `/Metadata` 필수, 스트림에 Filter 없음 | 없음 | 스탬프 | V-XMP |
@@ -655,10 +756,13 @@ CTS가 스탬프에 넘기는 값:
 | 6.16 | DefaultForPrinting인 대체 이미지 금지 | 해당 없음 | 규칙 | V-RESOURCES |
 | 6.17 | 주석 Rect는 BleedBox(또는 TrimBox) 밖 | 링크 주석 위반 | A9 | A10 테스트, V-RESOURCES |
 | 6.18 | Action·JavaScript 금지 | 링크 주석 위반 | A9 | A10 테스트 |
-| 6.20 | 투명도 허용, BM은 표준 값만 | 충족 | 규칙 | V-RESOURCES |
+| 6.19 | 정의되지 않은 연산자 금지(`BX`/`EX` 안 포함) | 본문은 충족, EPS는 미검증 | R-OPERATOR | V-CONTENT |
+| 6.20 | 투명도 허용, BM은 표준 값만, 그룹 `/CS`는 6.4.3을 따른다 | 페이지 임베딩에서 투명도 그룹 유실 | 그룹 속성·혼합 의미 보존 | V-RESOURCES, B5, D3 |
+| 6.21, 6.22, 6.26 | ViewerPreferences·AlternatePresentations·XFA 제한 | 해당 없음 | 스탬프가 카탈로그를 새로 쓴다 | — |
 | 6.23 | 렌더링 의도 4종 제한 | 충족 | 규칙 | V-CONTENT |
 | 6.24 | Optional Content 조건 | 사용 안 함 | 없음 | — |
-| 6.25 | PDF Reference의 구조 한계 준수 | 충족 | 없음 | — |
+| 6.25 | PDF Reference 1.6 표 C.1의 구조 한계 준수 | 일부 미확인. 글자 단위 Font 리소스 증가도 확인(§8.1 R7) | A8, A9 | 경계값 테스트, A12, D3 |
+| 6.27 | JPEG2000 제한 | 사용 안 함 | R-FILTER가 JPXDecode를 막는다 | V-RESOURCES |
 
 ---
 
@@ -669,9 +773,10 @@ CTS가 스탬프에 넘기는 값:
 - 함수·화살표 함수·클래스에 JSDoc를 단다(`@param`, `@returns`, `@throws` 필수). 분기가 복잡한 로직에는 `@example`을 넣는다.
 - 화살표 함수, `type` 우선, `any` 금지, 명시적 반환 타입.
 - 로거는 `createLogger('<이름>')`를 쓴다. `console.*` 금지.
-- 새 패키지 의존성은 추가하지 않는다(`node:crypto`, `node:zlib`, `node:stream`만 쓴다).
+- 새 직접 의존성은 XMP 파서 `saxes`와 중립 프리셋 목록을 위한 `@publix/dto`로 제한한다(§9). 기존 PDF와 이미지 처리 패키지를 재사용한다.
 - 각 WU가 끝나면 해당 패키지 디렉터리에서 `pnpm tsc --noEmit`과 해당 테스트를 실행한다.
 - 새 디렉터리 `packages/pdf-renderer/src/document-pdf/pdfx4/`에 `index.ts` 배럴을 만들고 로컬 모듈만 내보낸다. 공개 API는 `packages/pdf-renderer/src/document-pdf/index.ts`에 `export * from './pdfx4/index.js';`로 추가한다.
+- 선행 순서: A3의 ICC 부분 → B0 → A7/A8 → A9/A10 → A12. 목적 ICC 변환과 투명도 보존의 도구 검증(B4/B5)을 완료한 뒤 실제 앱의 산출물 검증(D2/D3)을 실행한다.
 
 ### Phase A — 렌더러 코어
 
@@ -679,7 +784,7 @@ CTS가 스탬프에 넘기는 값:
 
 - `merge-pdfs.ts`의 `parseChunkXref`(91–149)를 세 조각으로 나눈다. 동작과 오류 메시지는 바꾸지 않는다.
   - `parseXrefTable(bytes, baseOffset)`: `xref` 키워드 위치부터 `trailer` 직전까지 서브섹션을 읽어 객체 번호→오프셋 맵을 만든다.
-  - `parseTrailerTokens(bytes)`: 트레일러 사전을 토큰화한다.
+  - `parseTrailerTokens(bytes)`: 트레일러 사전을 토큰화한다. 신규 스탬프·검증기 reader에서 gen, `/ID`, `/Prev`·`/XRefStm`·`/Encrypt`도 판정할 수 있게 한다.
   - 기존 `parseChunkXref`: 위 둘을 호출하도록 바꾼다.
 - 새 파일에 스트리밍 reader를 둔다.
 
@@ -691,6 +796,7 @@ export type ClassicXrefInfo = {
   xrefStart: number;
   rootNum: number;
   infoNum: number | undefined;
+  trailerBytes: Buffer;         // 최종 검증기가 트레일러 사전과 /ID를 읽을 때 사용
 };
 export const readClassicXrefStreaming = async (handle: fs.FileHandle): Promise<ClassicXrefInfo>;
 ```
@@ -711,15 +817,16 @@ export type PdfValue =
   | { kind: 'ref'; target: number; gen: number }
   | { kind: 'array'; items: PdfValue[] }
   | { kind: 'dict'; entries: Map<string, PdfValue> };
-export const parseTokensToObject = (tokens: PdfToken[], startIndex: number): { value: PdfValue; nextIndex: number } | null;
+export const parseTokensToObject = (tokens: PdfToken[], sourceBytes: Buffer, startIndex: number): { value: PdfValue; nextIndex: number } | null;
 ```
 
-- 테스트 `pdf-object-tree.test.ts`: 빈 사전·배열, 2단계 중첩 사전에서 같은 키 이름이 안쪽과 바깥에 있을 때, `R` 참조, 문자열 안의 `<<` 텍스트, 잘못된 입력에 `null`.
+- 테스트 `pdf-object-tree.test.ts`: 빈 사전·배열, 2단계 중첩 사전의 같은 키, `R` 참조, 리터럴·hex 문자열의 바이트 복원, 문자열 안의 `<<`, 잘못된 입력에 `null`.
 
-**A3. ICC 검사·MD5·문자열 인코딩** — `pdfx4/icc-profile.ts`, `pdfx4/pdf-strings.ts`(신규)
+**A3. ICC 검사·프로파일 ID·문자열 인코딩** — `packages/imaging/src/color/icc-profile.ts`, `pdfx4/pdf-strings.ts`(신규)
 
 - §3.9, §3.7의 함수.
-- 테스트 `icc-profile.test.ts`: 저장소의 실제 프로파일(경로는 테스트 안에서 계산)로 `prtr`·`CMYK` 통과, `_gr.icc`는 실패, 128바이트 미만은 실패, 시그니처 불일치 실패.
+- 테스트 `icc-profile.test.ts`: 실제 `prtr/CMYK` 통과, `_gr.icc`는 출력 의도로 실패, RGB/Lab 헤더 구별. 잘린 헤더, 잘못된 선언 크기·버전·PCS, 범위 밖 태그와 필수 태그 누락은 실패한다. Profile ID가 0인 픽스처에서 렌더링 의도·플래그 변경에는 ID가 같고 태그 데이터 변경에는 다르다. 저장된 Profile ID가 있으면 그 값을 읽는다.
+- `icc-profile.ts`는 `packages/imaging/src/color/index.ts` 배럴에서 내보낸다.
 - 테스트 `pdf-strings.test.ts`: ASCII는 리터럴, 한글은 UTF-16BE hex, 괄호·백슬래시 이스케이프.
 
 **A4. XMP 빌더** — `pdfx4/xmp-metadata.ts`(신규)
@@ -730,9 +837,10 @@ export const parseTokensToObject = (tokens: PdfToken[], startIndex: number): { v
   - `bytes=`가 없다
   - 필수 속성이 모두 있고 값이 비어 있지 않다
   - 제목에 `& < > " '`를 넣으면 이스케이프된다
+  - XML 1.0 금지 제어 문자와 짝이 없는 서로게이트를 거부한다
   - `pdfx:` 네임스페이스가 없다
   - `documentKey`가 같으면 DocumentID가 같고 다르면 다르다
-  - `pdfx4/` 내 다른 속성이 없다
+  - `pdfxid` 네임스페이스에 식별자 외의 속성이 없다
 
 **A5. 스탬프** — `pdfx4/stamp-pdfx4.ts`(신규)
 
@@ -744,6 +852,7 @@ export const parseTokensToObject = (tokens: PdfToken[], startIndex: number): { v
   - 카탈로그에 `/OutputIntents`·`/Metadata`·`/Pages`가 있고 다른 키는 없다
   - 트레일러에 `/ID` 두 값이 같고 32자리 hex다
   - 기존 Info 번호가 free 엔트리다
+  - 모든 사용 중 xref 오프셋이 해당 번호의 `N 0 obj`를 정확히 가리킨다(Info가 카탈로그 앞에 있을 때와 뒤에 있을 때 모두)
   - 메타데이터 스트림에 `/Filter`가 없다
   - 입력에 `/Prev`가 있으면 실패한다
   - xref 스트림 입력은 실패한다
@@ -753,17 +862,22 @@ export const parseTokensToObject = (tokens: PdfToken[], startIndex: number): { v
 **A6. 검증 규칙** — `pdfx4/rules.ts`(신규)
 
 - §3.11 표의 규칙을 순수 함수로 구현한다.
-- 테스트 `rules.test.ts`: 각 규칙마다 통과하는 입력과 실패하는 입력을 하나씩 둔다.
+- 콘텐츠 연산자 리더를 `pdf-content-reader.ts`에 둔다. B0이 먼저 필요한 공통 토큰화를 구현하고 A6에서 PDF/X-4 상태 추적을 확장한다.
+- 테스트 `rules.test.ts`: 각 규칙의 통과·실패 입력, FontDescriptor가 없는 Type3, 같은 ExtGState를 써도 실제 오버프린트된 4색 ICCBased만 위반인 경우를 검증한다.
+- 테스트 `pdf-content-reader.test.ts`: 리터럴·hex·이스케이프·배열의 문자 코드 바이트, 연속 스트림의 폰트·그래픽 상태, 필터 데이터의 가짜 `EI`, 경계를 알 수 없는 인라인 이미지 거부를 검증한다.
 
 **A7. 스니펫 린트** — `pdfx4/lint-pdf-doc.ts`(신규)
 
-- pdf-lib 객체를 순회해 규칙 입력으로 변환하고 규칙을 적용한다.
+- B0이 만든 `pdf-resource-walker.ts`로 pdf-lib 객체를 순회해 규칙 입력으로 변환하고 규칙을 적용한다. B0을 먼저 끝낸다.
 - 테스트 `lint-pdf-doc.test.ts`:
   - pdf-lib 표준 폰트(임베드되지 않음)를 넣으면 R-FONT-EMBED 위반
   - `rgb()`로 그리면 위반
   - `cmyk()`로 그리면 통과
   - 임베드 폰트(테스트 폰트 파일)는 통과
-- 테스트용 폰트: 저장소에 있는 TTF를 쓴다. 없으면 WU 시작 시 사용자에게 확인한다.
+  - 인라인 이미지의 `/CS /RGB`, 타일링 패턴·Type3 `CharProcs`·SMask 그룹 안의 `rg`, 투명 그룹의 `/CS /DeviceRGB`는 각각 위반
+  - 임베드 폰트로 CID 0을 그리면 R-NOTDEF 위반
+  - CID 0 이외의 코드가 GID 0으로 매핑되거나 지원하지 않는 인코딩을 쓰면 실패한다. `Tj`, `TJ`, 작은따옴표·큰따옴표 명령의 실제 코드와 단순 폰트의 `Differences`도 검증한다.
+- 테스트용 폰트는 저장소의 `packages/layout-element/examples/fonts/KMIBMyoungjo.ttf`를 재사용한다.
 
 **A8. 최종 검증기** — `pdfx4/validate-pdfx4.ts`(신규)
 
@@ -776,17 +890,21 @@ export const parseTokensToObject = (tokens: PdfToken[], startIndex: number): { v
   - Info의 Trapped를 `/True`로 바꾸면 위반(V-INFO)
   - 문자열 안에 `rg`라는 텍스트가 있어도 위반하지 않는다
   - 주석 안의 `rg`도 위반하지 않는다
+  - 잘린 OutputIntent ICC, `/N` 불일치, 필수 문자열을 주석으로만 둔 XMP, 잘못된 XML·네임스페이스·날짜, 금지된 PDF/X 식별 속성은 각각 실패한다
+  - PDF Reference 1.6 표 C.1의 구현 관련 경계값을 검사한다. 최소한 Name 바이트 길이(127), 콘텐츠 문자열 바이트 길이(32,767), `q`/`Q` 깊이(28)는 최대값과 초과값을 테스트한다. 나머지 한계는 생성 계약이나 D3 검사 항목에 근거를 기록한다.
 
-**A9. 렌더러 글리프 검사·TrimBox·링크 생략** — `render-pdf.ts`
+**A9. 렌더러 폰트·글리프 검사, TrimBox, 링크 생략** — `render-pdf.ts`
 
 - `RenderPdfOptions`(53–70)에 `pdfx?: Pdfx4Options`를 추가한다.
 - 박스 설정(920–933): `pdfx`가 있고 `!hasBleed && !hasPrintMarks`이면 `page.setTrimBox(0, 0, mediaBoxW, mediaBoxH)`를 실행한다.
-- `applyPdfLinkAnnotations` 호출(1003–1004, 1028–1029)을 `pdfx`가 없을 때만 실행한다. 생략 시 로그를 남긴다.
+- `applyPdfLinkAnnotations`와 다중 청크 재저장 여부 모두에 유효 링크 목록을 사용한다. PDF/X-4에서 링크만 있으면 전체 파일을 다시 읽지 않는다. 목차의 `/Dest`는 보존한다.
 - 글리프 검사:
-  - `embedFonts`(115–125)에서 FontEntry마다 fontkit 글꼴 객체를 하나 만든다(`fontkit.createSync(buffer)`). `embedFonts`의 반환값에 `Map<PDFFont, fontkit 글꼴 객체>`를 추가한다.
-  - `drawTextFrameChars`(135–263)의 글자 루프에서 `resolveFont` 호출(152행) 뒤에 검사를 넣는다. 검사는 실제로 선택된 폰트(`resolveFont`가 돌려준 `PDFFont`)를 기준으로 한다. 요청한 글꼴이 없어서 다른 폰트로 대체된 경우에도 정확하다. 폰트에 글자가 없으면(`hasGlyphForCodePoint`가 false) 보이지 않는 문자는 그리지 않고 건너뛴다. 보이지 않는 문자는 공백·제어·서식 문자, 폭 없는 공백(U+200B–U+200D), 이형 선택자(U+FE00–U+FE0F)다. 나머지는 `missingGlyphPolicy`에 따라 처리한다.
+  - `embedFonts`(115–125)에서 pdf-lib 공개 API `font.getCharacterSet()`으로 `Map<PDFFont, ReadonlySet<number>>`를 만든다. fontkit으로 글꼴을 다시 파싱하지 않는다(`createSync`는 `@pdf-lib/fontkit` 1.1.1에 없다).
+  - `drawTextFrameChars`(135–263)의 글자 루프에서 `resolveFont` 호출(152행) 뒤에 검사를 넣는다. 검사는 실제로 선택된 폰트(`resolveFont`가 돌려준 `PDFFont`)를 기준으로 한다. 요청한 글꼴이 없어서 다른 폰트로 대체된 경우에도 정확하다. `c.char`의 코드 포인트마다 확인하고, 폰트의 문자 집합에 없으면 보이지 않는 문자는 그리지 않고 건너뛴다. 보이지 않는 문자는 공백·제어·서식 문자, 폭 없는 공백(U+200B–U+200D), 이형 선택자(U+FE00–U+FE0F)다. 나머지는 `missingGlyphPolicy`에 따라 처리한다.
   - 오류 메시지: `Pdfx4: glyph missing in font "<family>" for U+<XXXX>`.
-- `pdfx`가 없으면 이 세 변경은 아무 동작도 하지 않는다.
+- 서브셋 이름은 X-4 모드의 필수 변경이다. `customName`으로 `ABCDEF+PostScriptName` 형식을 부여한다. 문서 전체에서 청크·폰트별로 중복되지 않는 태그를 배정하고, 최종 파일에서 배치 아트워크의 다른 서브셋과 충돌하면 위반으로 실패한다. 동일 폰트를 가리키는 Type0·CIDFont·FontDescriptor의 이름은 해당 글꼴 유형에 맞게 일관되게 기록한다.
+- 폰트 리소스 키는 X-4 모드에서 면과 폰트 참조의 쌍마다 한 번 등록한다. `page.setFont()`가 호출마다 키를 추가하므로 폰트 교대 시에도 같은 키를 사용하는 pdf-lib 저수준 텍스트 연산자 경로를 사용한다. 회전·합성 볼드·외곽선·장평·불투명도 테스트의 기존 기하와 색을 유지한다.
+- Remap 가능한 CID와 글꼴 메트릭 검증은 A7/A8 및 D3에서 실제 사용 글리프 기준으로 확인한다. PDF/X-4가 꺼져 있으면 폰트 등록·그리기·박스·링크 경로는 기존대로 사용한다.
 - 테스트 `render-pdf.test.ts`(기존)는 수정 없이 통과해야 한다.
 
 **A10. 렌더러 통합** — `render-pdf.ts`, `generate-document-pdf.ts`, `book-pdf/generate-book-pdf.ts`
@@ -796,17 +914,22 @@ export const parseTokensToObject = (tokens: PdfToken[], startIndex: number): { v
 ```ts
 if (pdfx !== undefined) {
   const stampedPath = path.join(outputDir, `step4-final-pdfx4-${randomUUID()}.pdf`);
-  await stampPdfx4({ inputPath: outputPath, outputPath: stampedPath, … });
-  if (pdfx.validateOutput !== false) {
+  try {
+    await stampPdfx4({ inputPath: outputPath, outputPath: stampedPath, … });
     const report = await validatePdfx4(stampedPath);
-    if (!report.passed) throw new Error(`Pdfx4Validation: ${report.violations.map((v) => `${v.ruleId}: ${v.message}`).join('; ')}`);
+    if (!report.passed) throw new Error(formatPdfx4Violations(report.violations));
+    return { finalPdfPath: stampedPath };
+  } catch (error) {
+    await cleanupRenderFiles([stampedPath]);
+    throw error;
+  } finally {
+    await cleanupRenderFiles([outputPath]);
   }
-  await unlink(outputPath);
-  return { finalPdfPath: stampedPath };
 }
 ```
 
 - `DocumentPdfInput`(`generate-document-pdf.ts:27-33`)와 `GenerateBookPdfInput`(`generate-book-pdf.ts:62-70`)에 `pdfx?`를 추가하고 `renderPdf`로 전달한다.
+- 위 코드는 파일 소유권 계약을 나타낸다. 기존 정리 유틸리티를 재사용해 원래 예외를 유지하면서 청크·스탬프 입력·불완전 출력물을 정리한다. 성공 시 검증된 최종 파일의 소유권을 호출자에게 넘긴다.
 - 테스트 `render-pdf-pdfx4.test.ts`:
   - bleed 0 문서를 X-4 모드로 렌더하면 모든 면에 TrimBox가 있다
   - 같은 문서를 X-4 없이 렌더하면 TrimBox가 없다(기존 동작)
@@ -814,93 +937,128 @@ if (pdfx !== undefined) {
   - 목차는 X-4 모드에서도 남는다
   - 폰트에 없는 글자를 넣으면 `'error'`에서는 Error, `'skip'`에서는 성공
   - 산출물이 `validatePdfx4`를 통과한다
-  - 두 청크 이상(청크 크기를 1로 지정)일 때도 통과한다
+  - 한 폰트로 글자 여러 개를 그린 면의 Font 리소스 항목이 1개다
+  - 두 폰트가 교대로 쓰이는 면의 Font 리소스 항목은 2개이고 글자별 `Tf`가 올바른 폰트를 가리킨다
+  - 두 청크 이상에서 서브셋 이름 형식·이름 일관성·서로 다른 서브셋의 태그 고유성을 검사한다. 링크만 있는 청크는 재저장하지 않고 목차가 있으면 보존한다
+  - 스탬프 또는 검증 실패 시 임시 결과가 정리되고 PDF가 반환되지 않는다
 
-**A11. 프리셋·로더·공개 API** — `pdfx4/output-intent-presets.ts`, `pdfx4/index.ts`, `document-pdf/index.ts`
+**A11. 프리셋·로더·공개 API** — `packages/dto/src/pdf-output-intent.ts`, `pdfx4/output-intent-presets.ts`, `pdfx4/index.ts`, `document-pdf/index.ts`
 
-- §3.4의 상수. ID 목록은 `PDFX4_OUTPUT_INTENT_PRESET_IDS = [...] as const`로 정의하고 타입 `Pdfx4OutputIntentPresetId`를 거기서 추론한다. 이 패키지는 zod를 의존하지 않으므로 Zod 스키마는 만들지 않는다.
-- `loadPdfx4OutputIntent`: 파일을 읽고 §3.3의 규칙과 ICC 검사를 적용한다.
-- 테스트 `output-intent-presets.test.ts`: 각 프리셋의 식별자가 §3.4와 같다. 등록된 프리셋에는 `RegistryName`이 있고 미등록에는 `Info`가 있다.
+- §3.4의 상수. ID 목록은 `@publix/dto`의 한 곳에 선언하고 타입은 그 목록에서 추론한다. 렌더러의 프리셋 테이블은 모든 ID를 담도록 타입 검사한다.
+- `loadPdfx4OutputIntent`: 알 수 없는 ID를 거부하고 승인된 프리셋 파일만 읽어 §3.3 및 §3.9 검사를 수행한다. 파일명만 같고 프로파일이 다른 오배치를 막기 위해 각 환경의 검증된 프리셋 ID와 프로파일 식별값을 배포 설정에 기록하고 점검한다.
+- 테스트 `output-intent-presets.test.ts`: 각 프리셋의 식별자, 등록 프리셋의 `RegistryName`, 미등록 프리셋의 `Info`, 알 수 없는 ID·누락 파일·잘못된 ICC에 대한 실패를 검증한다.
+
+**A12. 외부 preflight 조기 점검** — 코드 변경 없음
+
+- A10이 끝나면 이미지가 없는 실제 지면 한 개를 X-4 모드로 만들어 Acrobat Pro Preflight 또는 pdfToolbox로 검사한다(승인 항목 ④, D3과 같은 도구).
+- 다중 청크 한글 지면에서 서브셋 이름·임베딩·폰트 메트릭·구조 한계를 먼저 확인한다(R7–R9). 서브셋 이름의 자동 검사는 A9/A10에서도 필수다.
+- 위반이 나오면 Phase C 전에 렌더러를 고친다. 도구를 쓸 수 없으면 이 항목을 **미검증**으로 보고하고 Phase B는 계속한다.
 
 ### Phase B — 이미지 경로
+
+**B0. 모든 출력의 RGB 실패** — `packages/imaging/src/image/image-to-pdf.ts`, `packages/pdf-renderer/src/document-pdf/find-rgb-in-artwork.ts`(신규), `pdf-resource-walker.ts`(신규), `pdf-content-reader.ts`(신규), `image-to-pdf-snippet.ts`
+
+- PDF/X-4와 독립된 단위다. ICC 공통 리더(A3의 ICC 부분)와 콘텐츠 공통 토큰화를 먼저 구현한다. B0은 A7보다 먼저 완료하고 운영 적용은 §9의 승인 조건을 따른다.
+- `@publix/imaging`에 추가한다. 실행은 `execFile`로 한다. 판정은 하지 않는다.
+
+```ts
+export const buildGhostscriptProbeArgs = (options: { outputPath: string; inputPath: string }): string[];
+export const convertArtworkToProbePdf = async (inputPath: string, outputPath: string): Promise<void>;
+```
+
+- `imageToPdfSnippet`은 옵션과 관계없이 `convertImageToPdf` 전에 검사한다. `.eps`는 probe를 만들고 `.pdf`는 원본을 읽는다(확장자 대소문자 무시). 감지용 임시 파일은 성공·실패와 관계없이 정리한다.
+- 테스트 `find-rgb-in-artwork.test.ts`: RGB 연산자·이미지·인라인 이미지, RGB ICC, 대체색이 RGB인 Separation, RGB 기반 Indexed·DeviceN, Form 내부 `rg`를 감지한다. 유효한 Lab ICC와 Lab 대체색, CMYK·Gray, 문자열의 `rg`, 둘째 면에만 있는 RGB는 통과한다. 유효성을 판단할 수 없는 ICC 또는 콘텐츠는 명시적인 판정 실패를 반환한다.
+- 테스트 `image-to-pdf-snippet-rgb.test.ts`: `.eps`와 `.PDF`에 RGB가 있으면 `artwork` 없이도 실패하고 변환을 호출하지 않는다. PDF 원본 검사에서 RGB가 발견되면 probe와 변환을 모두 호출하지 않는다. `.tif`는 감지를 건너뛴다. 실패해도 임시 파일이 남지 않는다.
+- 테스트 `packages/imaging/src/image/image-to-pdf.test.ts`: 감지용 인자에 `LeaveColorUnchanged`가 있고 `-dPreserveSeparation=false`가 없다.
+- 운영 점검 스크립트 `apps/cts/pdf-gen/scripts/scan-rgb-artwork.ts`(신규): 운영과 같은 EPS probe/PDF 원본 검사 경로로 RGB와 판정 실패를 구분해 출력한다. 원본은 읽기 전용으로 사용한다. 최근 광고·이미지에 돌려 적용 영향을 확인한다(§9의 6번).
 
 **B1. 변환 명령 분리** — `packages/imaging/src/image/image-to-pdf.ts`
 
 - Ghostscript·ImageMagick 인자를 만드는 순수 함수를 분리한다.
 
 ```ts
-export const buildGhostscriptPdfx4Args = (options: { outputPath: string; inputPath: string; spotColors: SpotColorPolicy }): string[];
+export const buildGhostscriptPdfx4Args = (options: { outputPath: string; inputPath: string; outputIccPath: string }): string[];
 export const buildRasterPdfx4Steps = (options: { inputPath: string; outputPath: string; dpi: number; stripIcc: boolean }): string[][];
 ```
 
 - `convertImageToPdf`는 `options?.pdfx4`가 있을 때만 이 함수들을 쓴다.
-- 테스트 `packages/imaging/src/image/image-to-pdf.test.ts`: 인자 배열에 필요한 플래그가 있고 `/prepress`가 없다. `preserve`에서는 `-dPreserveSeparation=false`가 없다.
+- 테스트 `packages/imaging/src/image/image-to-pdf.test.ts`: 인자 배열의 목적 프로파일 경로와 플래그, `-c`와 `-f` 순서, 임시 ICC 파일 바이트 일치 및 실패 시 정리를 검증한다. 실제 색 변환과 특별색 제거 여부는 B4에서 확인한다.
 
 **B2. 래스터 ICC 판단** — `packages/imaging/src/image/image-to-pdf.ts`
 
 - §3.10.2의 1·2단계를 구현한다.
-- `outputIntentIccMd5`가 없으면 ICC가 있어도 그대로 둔다.
-- 테스트: `exec`를 주입받아 호출되는 명령을 확인한다. MD5가 같으면 `+profile icc`가 있고 다르면 없다.
+- 테스트 `packages/imaging/src/image/image-to-pdf.test.ts`: 프로파일 ID가 같으면(렌더링 의도 바이트만 다른 경우 포함) `+profile icc`가 있고 다르면 없다. 유효하지 않은 ICC는 이미지 경로와 오류 코드가 포함된 실패로 처리한다.
 
 **B3. 스니펫에서 X-4 옵션 전달·린트** — `packages/pdf-renderer/src/document-pdf/image-to-pdf-snippet.ts`, `overlay-image.ts`, `render-pdf.ts`
 
 - `imageToPdfSnippet(inputPath, input, options)`의 `options`에 `artwork?: { pdfx4: Pdfx4ArtworkOptions }`를 추가한다.
 - `overlayImageOnPdf`의 `OverlayConfig`에 같은 필드를 추가한다.
-- `renderPdf`의 `drawImageItems`(436–482)가 `pdfx`가 있을 때 `artwork`를 넘긴다. `outputIntentIccMd5`는 `renderPdf` 시작 때 ICC 바이트로 한 번 계산한다.
-- `imageToPdfSnippet`에서 `convertImageToPdf` 뒤·`embedPdf` 전에 린트를 실행한다.
-- 테스트 `image-transform-print.test.ts`(기존)는 수정 없이 통과해야 한다.
+- `renderPdf`의 `drawImageItems`(436–482)가 `pdfx`가 있을 때 `artwork`를 넘긴다. `outputIntentProfileId`는 시작 시 한 번 계산하고 원본 프로파일 바이트도 같은 옵션으로 전달한다.
+- RGB 감지는 B0에서 이미 항상 실행된다. 여기서는 `artwork`가 있을 때 `convertImageToPdf` 뒤·`embedPdf` 전에 린트를 실행한다.
+- 신규 테스트 `image-to-pdf-snippet-pdfx4.test.ts`: `artwork`가 있고 변환 결과에 위반이 있으면 `Pdfx4Artwork` 메시지로 실패한다. 일반 모드에서는 AD-7만 적용한다. 정규화 PDF의 페이지 그룹에서 `/S`, `/I`, `/K`와 간접 `/CS`가 내부 Form에 보존되고 다중 청크 병합 뒤에도 참조가 해석되는지 검사한다.
+- 기존 `image-transform-print.test.ts`의 기대값을 유지하고 B5의 사례를 추가한다.
 
 **B4. 실제 도구 동작 확인 스크립트** — `apps/cts/pdf-gen/scripts/verify-pdfx4-artwork.ts`(신규)
 
 - vitest가 아니라 스크립트로 둔다. Ghostscript·ImageMagick 실행은 환경에 의존하기 때문이다.
 - 실행: `pnpm vite-node scripts/verify-pdfx4-artwork.ts <아트워크 파일>`.
-- 처리: 입력을 X-4 모드로 변환하고 린트를 돌려 결과를 출력한다.
-- 스크립트에 쓸 입력(스크립트가 생성하거나 수동으로 준비):
-  - RGB와 특별색을 가진 EPS(이미 검증에 쓴 형식)
+- 처리: 운영과 같은 `imageToPdfSnippet` 진입점에서 색 감지 → 정규화 → 린트 → 임베딩을 실행한다. 원본과 결과의 구조 및 색 비교에 필요한 도구 버전, 인자, ICC 식별자와 결과를 기록한다. 합격에 쓰는 합성 입력은 스크립트에서 고정 생성하며 인쇄소 샘플은 보충에 사용한다.
+- 스크립트에 쓸 입력:
+  - CMYK, 대체색이 CMYK인 특별색, 임베드하지 않은 Helvetica, Type3 글꼴, 작은 CMYK 이미지를 가진 EPS
+  - 실패해야 하는 EPS 네 개: DeviceRGB 도형, 작은 RGB 이미지, CalRGB, 대체색이 RGB인 특별색
+  - CMYK 대체색을 쓰는 특별색 PDF와 EPS, RGB 대체색 PDF, Lab 대체색 PDF, 일반 Lab 도형 PDF, 서로 다른 OutputIntent 두 개
   - ICC가 있는 CMYK TIFF, ICC가 없는 TIFF, 투명한 PNG
 - 기대 결과:
-  - RGB EPS: `k` 연산자만 있고 `rg`가 없다
-  - 특별색: `convert`에서 `/Separation`이 없다
+  - 실패해야 하는 EPS 네 개: 모두 `R-RGB-SOURCE`로 실패한다
+  - Lab 대체색 PDF는 일반 모드에서 RGB로 차단되지 않고, X-4 변환 후 특별색이 남으면 `R-CS-SPOT`으로 실패한다. Lab ICC가 들어 있는 probe를 리더에 직접 넣는 회귀 사례도 실행한다.
+  - CMYK EPS: 통과하고 `rg`가 없다
+  - Helvetica가 임베드된다(`pdffonts`의 emb 열이 yes)
+  - CMYK 대체색 특별색 PDF/EPS: `/Separation`·`/DeviceN`이 없고 명시한 틴트의 CMYK 값이 참조값과 일치한다. 오버프린트는 사전에 정한 배경 위 겹침 샘플에서 판 값을 비교한다.
+  - 새 CMYK 값 생성: 한 Lab 도형을 서로 다른 두 목적 ICC로 변환한다. 선택한 ICC마다 같은 입력·렌더링 의도로 만든 독립 CMM 참조의 평탄 영역과 채널당 최대 2/255 이내로 일치하며, 테스트에 고른 색의 결과는 프로파일에 따라 달라져야 한다. 이미 DeviceCMYK인 도형의 원래 채널 값도 유지되어야 한다.
   - ICC가 의도와 같은 TIFF: `/DeviceCMYK`
-  - ICC가 다른 TIFF: `/ICCBased`
+  - ICC가 다른 CMYK TIFF: `/ICCBased`
+  - 투명한 PNG: `/SMask`가 남고 린트를 통과한다
 - 결과를 문서 `apps/cts/pdf-gen/docs/pdfx4-artwork-verification.md`(신규)에 기록한다.
 
-**B5. 클리핑 패스 보존 확인** — `packages/pdf-renderer/src/document-pdf/image-transform-print.test.ts`(확장)
+**B5. 클리핑 패스와 투명도 합성 확인** — `packages/pdf-renderer/src/document-pdf/image-transform-print.test.ts`(확장), B4 실제 도구 스크립트
 
 - `artwork`를 넘겨도 `W n` 연산자가 CTM 뒤에 그대로 나온다.
 - `skipPathExtraction`이 true이면 `W n`이 없다(기존 동작).
+- B4 스크립트에서 별도의 CMYK 배경 위에 겹치는 반투명 도형을 가진 PDF를 배치한다. 격리와 녹아웃의 조합, 간접 혼합 색공간 및 SMask를 포함한다. 알려진 그룹 속성으로 만든 참조 PDF와 최종 다중 청크 PDF를 동일한 RIP·ICC·설정으로 렌더링한다. 경계 안티앨리어싱을 제외한 지정 좌표의 8비트 채널값은 1/255 이내여야 한다. 내부 Form의 `/Group` 유무만 검사하면 합성 검증을 통과할 수 없다.
 
 ### Phase C — 앱 연결
 
 **C1. CTS DB·DTO** — `packages/cts/db`, `packages/cts/dto`, `docs/db-schema.md`
 
-- §3.13.2의 DB·DTO·문서 변경. migration 생성은 §9 승인 뒤에 실행한다.
-- 테스트: 기존 `packages/cts/dto/src/output-info/output-info.schema.test.ts`에 경우를 추가한다(`pdfStandard` 기본값, `PDFX4`인데 출력 의도가 없으면 거부).
+- §3.13.2의 DB·DTO·문서 변경. §9 승인 뒤 migration과 Prisma Client 생성을 실행한다. 기존 레코드가 보존되고 새 서버가 DB 변경 뒤에 배포되는 순서를 문서화한다.
+- 테스트: 기존 `packages/cts/dto/src/output-info/output-info.schema.test.ts`에 기존 생성 요청·기본값, PDF/X-4 생성의 누락 및 알 수 없는 프리셋 ID 거부, PATCH의 생략과 명시적 null 구별을 추가한다.
 
 **C2. CTS API** — `apps/cts/api/src/modules/admin/output-info/output-info.service.ts`
 
-- 두 필드 저장과 검증.
-- 테스트: 기존 `output-info.service.test.ts`에 두 필드 저장 경우와 거부 경우를 추가한다.
+- 유효 상태 검증, 업체·현재 필드 조건이 포함된 갱신, 기존 `null` 응답 정규화를 구현한다.
+- 테스트: 기존 `output-info.service.test.ts`에 두 필드 저장·조회, 이름만 갱신, 의도만 지우기 거부, `NONE` 전환, press/TIFF 비호환, 두 요청이 엇갈려도 잘못된 상태가 저장되지 않는 경우를 추가한다.
 
-**C3. CTS worker** — `apps/cts/pdf-gen/src/lib/print-control.ts`, `src/press/press.ts`
+**C3. CTS worker** — `apps/cts/pdf-gen/src/lib/print-control.ts`, `src/press/press.ts`, `src/document-pdf/cts-generate-document-pdf.ts`
 
-- §3.13.2의 worker 변경. `PDFX4_ICC_DIR`가 없으면 기본값으로 `apps/cts/pdf-gen/icc`를 쓴다.
-- 테스트: press 테스트에 "PDFX4 설정이면 `generateDocumentPdf`가 `pdfx`를 받는다"는 경우를 추가한다.
+- §3.13.2의 worker 변경. `PDFX4_ICC_DIR`가 없으면 기본값은 CTS pdf-gen 패키지의 `icc` 디렉터리다. 지원 실행 방식에서 패키지 위치가 바뀌어도 동일 파일을 해석하는지 확인한다.
+- RGB 등으로 실패하면 `PrintControl`은 기존대로 `ERROR`가 된다. 실패 사유를 담는 컬럼은 없어 사유는 로그에만 남는다(§8.1 R10).
+- 테스트: `apps/cts/pdf-gen/src/lib/print-control.test.ts`에서 이전 설정과 새 필드 조회를 확인한다. `apps/cts/pdf-gen/src/press/press.test.ts`에서 일반, PDF/X-4 단독, press+PC, TIFF 경로별 렌더 호출과 저장·전달 파일을 검증한다. 각 렌더 입력의 독립성, ICC 또는 검증 실패 시 완료 전이·납품 복사 없음, 동일 작업 재시도 시 파일 용도를 확인한다. 신규 `cts-generate-document-pdf.test.ts`에서 코어 옵션 전달을 확인한다.
 
 **C4. CTS UI** — `apps/cts/layout/src/components/output-info/output-info-dialog.tsx`
 
 - PDF 표준 선택과 출력 의도 선택. `@publix/ui`의 Select를 쓰고 값 대신 라벨을 표시한다(RULES `#select`). 스타일은 `DESIGNS.md`를 따른다.
-- UI는 `DESIGNS.md`와 `packages/ui/RULES.md`를 따른다. 구성 요소는 `@publix/ui`에서만 가져온다.
+- 테스트 `apps/cts/layout/src/components/output-info/output-info-dialog.test.tsx`: 이전 설정 조회, 의도 선택·저장, press 비활성화와 함께 `NONE`·`null` 제출, 서버 오류 표시를 검증한다.
 
 **C5. DTP DTO** — `packages/dtp/dto/src/output-job/output-job.schema.ts`, `preset-resolution.ts`
 
 - §3.13.3. DTO는 프리셋 ID를 문자열로 받는다(`@publix/dtp-dto`가 `@publix/pdf-renderer`를 의존하지 않기 때문).
-- 테스트: 기존 DTO 테스트에 경우를 추가한다.
+- 테스트 `packages/dtp/dto/src/output-job/preset-resolution.test.ts`: 요청 옵션의 스키마 검증, 프리셋 병합 시 `pdfx4` 유지, 부분 책 출력 옵션과 함께 유지되는 경우를 추가한다.
+- 실제 API 저장 회귀를 `apps/dtp/api/src/modules/book/book.service.test.ts`와 `apps/dtp/api/src/modules/document/document.service.test.ts`에 각각 추가한다. 두 타깃 모두 프리셋 유무에 따라 요청을 보내고 생성한 `OutputJob.options.pdfx4` 값과 이전 요청의 호환성을 검증한다.
 
-**C6. DTP worker** — `apps/dtp/pdf-gen/src/daemon/output-job-worker.ts`
+**C6. DTP worker** — `apps/dtp/pdf-gen/src/daemon/output-job-worker.ts`, `src/document-pdf/dtp-generate-document-pdf.ts`
 
 - §3.13.3.
-- 테스트 `output-job-worker.test.ts`(기존 파일에 추가): `pdfx4`가 저장되고, 잘못된 형식은 `BookContentInvalidError`, 알 수 없는 프리셋 ID는 거부.
+- 테스트 `output-job-worker.test.ts`: 저장된 `options.pdfx4`를 읽어 BOOK·DOCUMENT에 같은 ID의 ICC를 전달하고, 미지정·잘못된 형식·알 수 없는 ID·누락 ICC·검증 실패·BOOK_PACKAGE를 각각 확인한다. 실패 작업은 성공 산출물을 등록하지 않는다. 신규 `dtp-generate-document-pdf.test.ts`에서 래퍼가 PDF 코어에 옵션을 전달하는지 확인한다.
 
 **C7. 환경변수 문서** — `apps/cts/pdf-gen/.env.example`, `apps/dtp/pdf-gen/.env.example`
 
@@ -908,19 +1066,21 @@ export const buildRasterPdfx4Steps = (options: { inputPath: string; outputPath: 
 
 ### Phase D — 최종 확인
 
-**D1. 전체 테스트** — 변경한 모든 패키지에서 `pnpm tsc --noEmit`과 `pnpm vitest run`을 실행한다.
+**D1. 전체 테스트** — 변경한 패키지와 소스로 소비하는 앱에서 `pnpm tsc --noEmit`과 해당 테스트를 실행한다. Prisma를 쓰는 API와 워커 테스트는 준비된 테스트 DB에서 실행한다. 데이터베이스나 빌드 승인으로 막힌 게이트는 미검증으로 기록한다.
 
-**D2. 수동 검증** — 실제 지면·책 한 개를 X-4 모드로 만든다.
+**D2. 실제 출력 경로 검증** — CTS press, DTP BOOK, DTP DOCUMENT의 정상 진입점을 통해 최종 산출물을 만든다.
 
-- CTS press, DTP BOOK, DTP DOCUMENT 각각 하나.
-- `validatePdfx4` 통과, `pdfinfo`·`pdffonts`로 폰트 임베드 확인.
-- TIFF 분판 파이프라인을 스탬프 전후 PDF로 각각 실행해 판 픽셀이 같은지 비교한다(§8.1 리스크 R3).
+- RGB EPS를 배치한 지면은 X-4를 켜든 끄든 press·교정·DTP 출력이 모두 실패하는지 확인한다.
+- X-4를 끈 동일 입력의 기준·변경 후 파일은 입력 스냅샷, 시각, 도구 버전, 청크 크기를 고정해 전체 PDF 바이트를 비교한다. pdf-lib 생성·수정 시각과 외부 도구의 가변 메타데이터도 시험에서 통제한다. 콘텐츠 스트림 비교는 불일치가 났을 때 원인을 좁히는 데 사용한다.
+- CTS press와 DTP BOOK·DOCUMENT 각각 `validatePdfx4`를 통과하고, PDF에서 읽은 OutputIntent 식별자와 ICC Profile ID가 요청과 같은지 검사한다. `pdfinfo`와 `pdffonts`로 페이지·폰트 정보도 확인한다. DTP는 API 요청, 작업 JSON, 완료된 내려받기 파일을 같은 작업 UID로 연결해 확인한다.
+- CTS press+PC 경로에서 최종 press 납품 파일과 PC 변환 입력의 표준·경로를 검사한다. 기존 일반 PDF로 만든 기준 PC/TIFF 샘플과 변경 뒤 일반 경로의 PC/TIFF를 동일 설정에서 비교한다. PC 렌더 픽셀과 C/M/Y/K 판 픽셀이 같아야 한다.
+- 영향 확인용으로 기존 일반 press PDF, X-4 정규화 후 스탬프 전 PDF, 최종 X-4 PDF를 같은 설정에서 분판한다. 전자는 정규화, 후자는 OutputIntent 스탬프가 만든 차이를 분리한다. 색 변환이 필요한 샘플은 B4의 프로파일 기준으로 판정하고, 파생 출력의 공급 파일은 §3.13.2의 계약을 따른다.
 
-**D3. 외부 preflight(승인 항목 ④)**
+**D3. 외부 PDF/X-4 preflight(승인 항목 ④)**
 
-- 오픈소스에는 PDF/X-4 검증기가 없다. veraPDF는 PDF/A 전용이다.
-- Acrobat Pro의 Preflight에서 PDF/X-4 프로파일로 분석하거나, 라이선스가 있으면 callas pdfToolbox CLI(`pdfToolbox --analyze "<프로파일 경로>/PDFX compliance/PDF-X-4.kfpx" <파일>`)로 검증한다.
-- 통과하기 전에는 인쇄소에 납품용 파일을 보내지 않는다.
+- Acrobat Pro Preflight 또는 callas pdfToolbox에서 PDF/X-4 검사 프로파일을 선택한다. CLI를 사용할 때는 설치 버전에서 제공하는 검사 명령과 프로파일 식별자를 확인한 뒤 기록한다.
+- 수정·자동 변환 없이 분석한다. D2의 CTS press, DTP BOOK, DTP DOCUMENT 최종 PDF를 모두 검사한다. 이 집합에는 한글 서브셋, 여러 청크, 투명 그룹과 SMask, 지원 EPS/PDF·TIFF와 ICC 일치·불일치 사례, 도련·재단선 유무가 포함되어야 한다.
+- 각 파일의 작업 UID·파일 식별값, 도구 버전·검사 프로파일, 위반 0 결과를 B4 검증 문서에 기록한다. 필수 세 경로 또는 대표 조건이 빠졌거나 도구가 없으면 G8을 미검증으로 보고하고 납품용 운영 활성화를 보류한다.
 
 **D4. 운영 문서 갱신** — `apps/cts/pdf-gen/docs/press-pdf-generation.md`
 
@@ -934,12 +1094,15 @@ export const buildRasterPdfx4Steps = (options: { inputPath: string; outputPath: 
 |---|---|---|
 | G1 타입 | 변경한 각 패키지 디렉터리에서 `pnpm tsc --noEmit` | 오류 0 |
 | G2 단위 테스트 | `pnpm vitest run <파일>` | 신규·기존 테스트 모두 통과 |
-| G3 패키지 테스트 | `packages/pdf-renderer`, `packages/imaging`에서 `pnpm vitest run` | 모두 통과, 커버리지 임계값(80%) 이상 |
-| G4 기존 동작 | `merge-pdfs.test.ts`, `render-pdf.test.ts`, `image-transform-print.test.ts` | 수정 없이 통과 |
-| G5 앱 연결 | `apps/cts/pdf-gen`, `apps/dtp/pdf-gen`의 타입 검사와 테스트 | 통과 |
-| G6 실제 도구 | B4 스크립트 | §B4의 기대 결과대로 |
-| G7 실제 산출물 | D2 | 검증기 통과, 판 픽셀 동일 |
-| G8 외부 preflight | D3 | 위반 0 |
+| G3 패키지 테스트 | `packages/pdf-renderer`, `packages/imaging`에서 `pnpm vitest run --coverage` | 테스트 통과, 설정된 줄·함수·분기 커버리지 각 80% 이상 |
+| G3b RGB 실패 | B0의 테스트 및 B4 실제 변환 | RGB는 모드와 관계없이 실패하고 Lab은 RGB로 차단하지 않는다 |
+| G4 기존 동작 | 기존 단위 테스트와 D2 기준 파일 비교 | 기존 기대값 유지, 허용 입력의 전체 바이트 일치. B5의 추가 검증도 통과 |
+| G5 앱 연결 | CTS DB·DTO·API·UI·worker, DTP DTO·API·worker 타입 검사와 C단계 테스트 | 이전 요청 호환, PATCH 및 BOOK·DOCUMENT 옵션 전달, CTS 파생 출력 입력 계약 통과 |
+| G6 실제 도구 | B4 스크립트와 B5 합성 비교 | 정상·실패 입력, ICC와 Process 색값, 투명 그룹 합성 기준 통과 |
+| G6b 조기 preflight | A12 | 위반 0. 도구가 없으면 미검증으로 보고 |
+| G7 실제 산출물 | D2 | 세 최종 PDF의 자체 검사·요청/ICC 일치, PC/TIFF 파생 출력 기준 픽셀 보존 |
+| G8 외부 preflight | D3 | 세 최종 경로·대표 조건의 위반 0과 검사 기록. 누락 시 납품 활성화 보류 |
+| G9 운영 번들 | 승인 후 DTP pdf-gen `pnpm build` 및 운영 설정에서 샘플 작업 | 배포용 번들로 BOOK·DOCUMENT가 성공하고 필요한 ICC와 도구를 찾는다. 승인 전에는 운영 경로 미검증 |
 
 ---
 
@@ -954,8 +1117,6 @@ packages/pdf-renderer/src/document-pdf/pdfx4/index.ts
 packages/pdf-renderer/src/document-pdf/pdfx4/types.ts
 packages/pdf-renderer/src/document-pdf/pdfx4/pdf-object-tree.ts
 packages/pdf-renderer/src/document-pdf/pdfx4/pdf-object-tree.test.ts
-packages/pdf-renderer/src/document-pdf/pdfx4/icc-profile.ts
-packages/pdf-renderer/src/document-pdf/pdfx4/icc-profile.test.ts
 packages/pdf-renderer/src/document-pdf/pdfx4/pdf-strings.ts
 packages/pdf-renderer/src/document-pdf/pdfx4/pdf-strings.test.ts
 packages/pdf-renderer/src/document-pdf/pdfx4/xmp-metadata.ts
@@ -971,8 +1132,22 @@ packages/pdf-renderer/src/document-pdf/pdfx4/validate-pdfx4.test.ts
 packages/pdf-renderer/src/document-pdf/pdfx4/output-intent-presets.ts
 packages/pdf-renderer/src/document-pdf/pdfx4/output-intent-presets.test.ts
 packages/pdf-renderer/src/document-pdf/render-pdf-pdfx4.test.ts
+packages/pdf-renderer/src/document-pdf/image-to-pdf-snippet-pdfx4.test.ts
+packages/pdf-renderer/src/document-pdf/image-to-pdf-snippet-rgb.test.ts
+packages/pdf-renderer/src/document-pdf/find-rgb-in-artwork.ts
+packages/pdf-renderer/src/document-pdf/find-rgb-in-artwork.test.ts
+packages/pdf-renderer/src/document-pdf/pdf-resource-walker.ts
+packages/pdf-renderer/src/document-pdf/pdf-content-reader.ts
+packages/pdf-renderer/src/document-pdf/pdf-content-reader.test.ts
+packages/imaging/src/color/icc-profile.ts
+packages/imaging/src/color/icc-profile.test.ts
 packages/imaging/src/image/image-to-pdf.test.ts
+packages/dto/src/pdf-output-intent.ts
+apps/cts/pdf-gen/src/document-pdf/cts-generate-document-pdf.test.ts
+apps/cts/layout/src/components/output-info/output-info-dialog.test.tsx
+apps/dtp/pdf-gen/src/document-pdf/dtp-generate-document-pdf.test.ts
 apps/cts/pdf-gen/scripts/verify-pdfx4-artwork.ts
+apps/cts/pdf-gen/scripts/scan-rgb-artwork.ts
 apps/cts/pdf-gen/docs/pdfx4-artwork-verification.md
 ```
 
@@ -985,23 +1160,41 @@ packages/pdf-renderer/src/document-pdf/generate-document-pdf.ts
 packages/pdf-renderer/src/document-pdf/image-to-pdf-snippet.ts
 packages/pdf-renderer/src/document-pdf/overlay-image.ts
 packages/pdf-renderer/src/document-pdf/index.ts
+packages/pdf-renderer/src/document-pdf/image-transform-print.test.ts
 packages/pdf-renderer/src/book-pdf/generate-book-pdf.ts
+packages/pdf-renderer/package.json
+pnpm-lock.yaml
 packages/imaging/src/image/image-to-pdf.ts
+packages/imaging/src/image/index.ts
+packages/imaging/src/color/index.ts
+packages/dto/src/index.ts
 packages/cts/db/prisma/schema.prisma
 docs/db-schema.md
 packages/cts/dto/src/output-info/output-info.schema.ts
+packages/cts/dto/src/output-info/output-info.schema.test.ts
 packages/cts/dto/src/output-info/output-info.response.ts
 apps/cts/api/src/modules/admin/output-info/output-info.service.ts
+apps/cts/api/src/modules/admin/output-info/output-info.service.test.ts
 apps/cts/pdf-gen/src/lib/print-control.ts
+apps/cts/pdf-gen/src/lib/print-control.test.ts
 apps/cts/pdf-gen/src/press/press.ts
+apps/cts/pdf-gen/src/press/press.test.ts
+apps/cts/pdf-gen/src/document-pdf/cts-generate-document-pdf.ts
 apps/cts/pdf-gen/.env.example
 apps/cts/pdf-gen/docs/press-pdf-generation.md
 apps/cts/layout/src/components/output-info/output-info-dialog.tsx
 packages/dtp/dto/src/output-job/output-job.schema.ts
 packages/dtp/dto/src/output-job/preset-resolution.ts
+packages/dtp/dto/src/output-job/preset-resolution.test.ts
+apps/dtp/api/src/modules/book/book.service.test.ts
+apps/dtp/api/src/modules/document/document.service.test.ts
 apps/dtp/pdf-gen/src/daemon/output-job-worker.ts
+apps/dtp/pdf-gen/src/daemon/output-job-worker.test.ts
+apps/dtp/pdf-gen/src/document-pdf/dtp-generate-document-pdf.ts
 apps/dtp/pdf-gen/.env.example
 ```
+
+CTS Prisma migration 파일과 생성 클라이언트는 §9 승인 뒤 C1에서 저장소의 기존 방식으로 생성한다.
 
 ---
 
@@ -1012,20 +1205,25 @@ apps/dtp/pdf-gen/.env.example
 | ID | 내용 | 대응 |
 |---|---|---|
 | R1 | 한국 인쇄소의 공개 규격 상당수가 PDF/X-1a:2001을 기준으로 삼고, 투명도를 금지하는 곳도 있다(칼라원: "반드시 병합처리"). PDF/X-4는 최신 RIP을 갖춘 인쇄소만 받는다 | 납품 전에 해당 인쇄소가 PDF/X-4·살아 있는 투명도를 받는지 확인한다. 확인되지 않으면 보내지 않는다 |
-| R2 | 래스터 이미지의 색 변환은 현재와 같은 방식이다. 입력 프로파일을 따르는 색관리 변환은 하지 않는다 | 범위 밖(§2.2). ICC가 다른 이미지는 ICCBased로 남아 색이 보존된다 |
-| R3 | press PDF에 OutputIntent ICC가 들어가면, 그 PDF를 Ghostscript로 읽는 뒤 단계(TIFF 분판의 Step 1, PC용 PDF 변환, 교정 인쇄)의 색이 바뀔 수 있다 | D2에서 스탬프 전후 판 픽셀을 비교한다. 다르면 원인을 찾을 때까지 PDF/X-4를 TIFF 경로에 적용하지 않는다 |
+| R2 | 래스터 이미지의 색 변환은 현재와 같은 방식이다. 입력 프로파일을 따르는 색관리 변환은 하지 않는다 | 범위 밖(§2.2). ICC가 다른 CMYK 이미지는 ICCBased로 남아 색이 보존된다. RGB 비트맵은 `/DeviceCMYK`로 변환된다 |
+| R3 | 아트워크 정규화와 OutputIntent 삽입에 따라 분판 결과가 달라질 수 있다 | PC/TIFF에는 같은 스냅샷의 일반 PDF를 공급한다. D2에서 파생 출력 기준 픽셀과 스탬프 영향 비교를 각각 기록한다 |
 | R4 | EPS 안의 글자는 글꼴이 없으면 조용히 대체된다 | 현재와 같은 동작이다. B4 문서에 적는다 |
-| R5 | 검증기를 매 작업마다 실행하면 시간이 늘어난다 | `validateOutput: false`로 끌 수 있다(성능 측정용). 운영 환경에서는 켠다 |
+| R5 | 검증기 실행 시간과 대용량 PDF의 메모리 사용이 증가할 수 있다 | D2에서 기준 대비 처리 시간·최대 RSS를 측정한다. 검증 시간은 별도 계측하고 운영에서는 항상 검증한다 |
 | R6 | pdf-lib의 `PDFName`은 비정규 문자를 코드 단위로 이스케이프한다. PostScript 이름이 아닌 폰트는 BaseFont가 규칙에 어길 수 있다 | R-FONT-NAME 검사로 잡아낸다 |
+| R7 | pdf-lib은 글자나 폰트 교대마다 새 Font 리소스를 추가할 수 있다. PDF Reference 1.6 표 C.1에는 일반 사전·배열 항목 수 한계가 없고 Name, 콘텐츠 문자열, 간접 객체 수 등 별도의 한계가 있다 | A9에서 면·폰트별 리소스 등록을 한 번으로 줄인다. A8 경계값 테스트와 A12/D3 검사에 표 C.1의 대상 한계를 기록한다 |
+| R8 | 아트워크가 해석을 지원하지 않는 폰트 매핑을 사용할 수 있다 | PDF/X-4에서 미지원 글리프 매핑으로 보고하고 해당 작업을 실패시킨다. 지원 범위와 실제 샘플은 B4/D3에서 확인한다 |
+| R9 | pdf-lib 기본 서브셋 이름 `SabmlM-1746`에는 PDF Reference 1.6에서 요구하는 태그가 없다 | A9/A10에서 `customName`과 병합 후 형식·고유성을 검증한다. A12·D3에서 독립적으로 재확인한다 |
+| R10 | CTS는 실패 사유를 화면에 보여 주지 않는다. 기존 출력에도 RGB 실패가 적용되므로 마감 때 바로 문제가 된다. 작업자는 상태가 `ERROR`인 것만 알고 어느 광고·이미지에 RGB가 있는지 모른다(DTP는 `OutputJob.errorMessage`에 남는다) | B0을 운영에 적용하기 전에 점검 스크립트로 기존 파일을 확인한다. 사유 표시와 업로드 시 경고는 별도 작업이지만 운영 적용 전에 끝내는 것을 권한다 |
+| R11 | EPS는 Ghostscript probe가 추가되고 PDF는 원본 콘텐츠 검사가 추가된다. CTS press+PC 조합에서는 두 모드를 렌더링한다 | D2에서 실제 지면으로 측정하고 운영 워커 처리량에 반영한다 |
+| R12 | Lab 대체색 특별색이나 투명도 혼합 그룹은 Ghostscript/pdf-lib 변환에서 의미가 바뀔 수 있다 | B4/B5로 지원 범위를 판정한다. 특별색이 남거나 보존을 입증할 수 없는 그룹은 PDF/X-4 작업에서 명시적으로 실패한다 |
 
 ### 8.2 설계 시점에 확인하지 못한 사항
 
 - 운영 검증기가 `%PDF-1.7` 헤더의 PDF/X-4 파일을 받아들이는지. 그래서 1.6을 쓴다.
 - 규격이 객체 스트림·xref 스트림을 허용하는지. 우리는 클래식 xref만 쓰므로 영향이 없다.
-- ICC "동일" 판정의 정확한 규격 방식(Profile ID 필드 기반). v1은 바이트 동일성과 MD5로 판정한다. 바이트가 같으면 프로파일 ID도 같다.
-- ImageMagick의 `%[profiles]` 출력 형식. 여러 프로파일이 있을 때의 구분자를 확인하지 않았다. 영숫자가 아닌 문자로 나누는 방식으로 처리한다.
+- ImageMagick `%[profiles]`의 구분자. 프로파일이 하나일 때 `icc`가 나오는 것은 확인했고, 여러 개일 때는 확인하지 않았다. 영숫자가 아닌 문자로 나누는 방식으로 처리한다.
 - `-dPreserveOPIComments=false`가 오류 없이 받아들여지는 것은 확인했지만, 실제로 OPI 주석을 제거하는지는 측정하지 않았다.
-- `@pdf-lib/fontkit`의 `createSync`와 `hasGlyphForCodePoint` API. 구현 시 타입 검사로 확인한다.
+- 선택한 목적 ICC의 CMYK 변환과 투명도 혼합은 배포용 Ghostscript 버전에서 B4/B5로 확인해야 한다. 릴리스에 포함할 프리셋마다 실제 파일을 준비한다.
 
 ---
 
@@ -1035,6 +1233,35 @@ apps/dtp/pdf-gen/.env.example
 - `packages/cts/dto/src/output-info/output-info.schema.test.ts`와 `apps/cts/api/src/modules/admin/output-info/output-info.service.test.ts`가 이미 있다. C1·C2의 테스트는 이 파일들에 경우를 추가한다.
 - `pdfinfo`·`pdffonts`가 로컬에 있다. D2에서 쓴다.
 
+### 8.4 적합성 검사 반영 (2026-12-24)
+
+| 대상 | 바꾼 내용 | 근거 |
+|---|---|---|
+| §3.10.1, B1 | `NeverEmbed [ ]` 추가, `execFile` 사용 | 실측: 기존 플래그로는 Helvetica 미임베드 |
+| §3.13, C3, C6 | 앱 래퍼 두 개를 변경 목록에 추가 | 코드: 래퍼가 필드를 골라 전달한다 |
+| A9 | `createSync` 대신 `getCharacterSet()` | 실측: fontkit 1.1.1은 `create`만 내보낸다 |
+| R-FONT-EMBED | Type3 예외 | 실측: Ghostscript 출력의 Type3에 FontDescriptor 없음 |
+| §3.5 | 기존 Info는 바이트를 남기고 free로만 표시 | 5·6·7단계가 서로 모순이었다 |
+| §3.9, AD-9, B2 | 전체 MD5 대신 프로파일 ID. 함수는 `@publix/imaging`에 둔다 | 6.4.3.3 원문, 실측 |
+| AD-8, §2.2 | 특별색 `preserve` 제외 | 6.4.3.4의 파일 전체 일관성을 보장하지 못한다 |
+| §3.11, §3.12 | 인라인 이미지·패턴·Type3·SMask·투명 그룹까지 검사. `R-FONT-ENCODING`·`R-NOTDEF`·`R-STREAM-F`·`R-INLINE-IMAGE`·`R-OPERATOR` 추가 | 6.4.3, 6.5.2, 6.5.4, 6.7, 6.8, 6.19, 6.20 |
+| §3.4 | Japan Color 2001 Coated는 `JC200103`으로 등록되어 있다 | [ICC CMYK Registry](https://registry.color.org/cmyk-registry/) |
+| §3.10.2 | 투명 PNG의 알파는 `/SMask`로 남는다 | 실측 |
+| A9, A12, R7, R9 | Font 리소스 억제, 외부 preflight 조기 점검 | 실측, 6.25 |
+| AD-7, §2.1, §3.10.1, §3.10.4, B0, B3, B4 | EPS·PDF의 RGB는 변환하지 않고 모든 출력에서 생성을 실패시킨다. 감지 단계를 X-4와 분리한다 | 사용자 결정, 실측 |
+| §9의 6 | 테스트 폰트 항목을 없애고 RGB 실패 규칙의 운영 적용 시점으로 바꿨다 | 테스트 폰트는 저장소에 있다 |
+
+### 8.5 추가 적합성 검사 반영 (2026-12-24)
+
+| 대상 | 반영 내용 | 근거 |
+|---|---|---|
+| AD-7, A3, B0, B4 | ICC 헤더로 RGB와 Lab을 구별하고 PDF는 원본에서 검사 | Ghostscript 10.08.1 probe가 Lab 대체색을 `/N 3` 및 ICC 헤더 `Lab `로 기록 |
+| AD-8, B1, B4 | 새 CMYK 값에 선택한 목적 ICC를 사용하고 변환이 입증된 특별색만 지원 | 기존 명령으로 Lab 대체색 PDF를 정규화해도 `/Separation`이 남음. [Ghostscript 색 변환 문서](https://ghostscript.readthedocs.io/en/gs10.08.1/VectorDevices.html#color-conversion-and-management) |
+| AD-13, B3, B5 | 내부 Form에 투명도 그룹을 옮기고 최종 합성을 비교 | pdf-lib 1.17.1에서 페이지의 `/Group`이 임베딩 결과에 없는 것을 재현 |
+| A8–A10, R7–R9 | 서브셋 형식·태그 고유성, 교대 폰트 리소스, 구조 한계 검사 | 실제 폰트에서 `SabmlM-*` 이름, 두 폰트 네 번 교대에서 리소스 네 개를 확인. [Adobe PDF Reference 1.6 §5.5.3](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/pdfreference1.6.pdf#page=411), [Appendix C](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/pdfreference1.6.pdf#page=942) |
+| A3, A6–A8, D3 | ICC 구조·XMP RDF·텍스트 피연산자 검사와 독립 preflight 기준 명시 | ISO 15930-7 §6.4.2, §6.5.2, §6.10과 검증 계획 대조 |
+| AD-14, C1–C6, D2 | CTS PATCH 유효 상태와 PC/TIFF 입력 구분, DTP API→작업 JSON→다운로드 검증 | 현재 CTS 부분 업데이트·공용 press 저장 경로와 DTP 프리셋 병합 경로 대조 |
+
 ---
 
 ## 9. 승인 필요 항목
@@ -1042,6 +1269,7 @@ apps/dtp/pdf-gen/.env.example
 1. **CTS `OutputInfo` Prisma migration** — 컬럼 2개 추가.
 2. **새 ICC 바이너리 추가** — `ISOcoated_v2_eci.icc`(FOGRA39)와 `JapanColor2001Coated.icc`를 저장소에 넣을지. 넣지 않으면 배포 환경의 `PDFX4_ICC_DIR`에 파일을 둔다.
 3. **DTP 운영 빌드** — 소스 변경이 운영 데몬에 반영되려면 `apps/dtp/pdf-gen` 빌드가 필요하다.
-4. **첫 납품 전 외부 preflight** — D3.
+4. **외부 preflight** — A10 직후의 조기 점검(A12)과 CTS press·DTP BOOK·DTP DOCUMENT 납품 활성화 전 최종 검증(D3).
 5. **WAN-IFRA 프로파일 번들 라이선스** — 저장소에 이미 `WAN-IFRAnewspaper26v5.icc`가 있다. 공개 페이지에는 무료 다운로드만 적혀 있고 재배포 허락은 없다. 법적 검토가 필요하다.
-6. **A7 테스트용 폰트** — 저장소에 쓸 수 있는 TTF가 없으면 확보 방법을 정해야 한다.
+6. **RGB 실패 규칙의 운영 적용 시점** — 모든 출력에 적용하기로 정했다(2026-12-24). B0의 점검에서 RGB와 색공간 판정 실패의 영향 및 B4의 Lab 오탐 회귀 결과를 확인한 뒤 운영 배포를 승인한다.
+7. **렌더러 직접 의존성 추가** — `saxes`와 기존 워크스페이스 패키지 `@publix/dto`. 승인 전 공통 설계·독립 작업은 진행할 수 있고, XMP 검증과 프리셋 연동은 미완료로 기록한다.
