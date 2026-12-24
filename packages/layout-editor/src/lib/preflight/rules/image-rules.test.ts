@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DocumentData } from 'layout-element/react';
 import { runPreflight } from '../preflight-runner';
 
-describe('IMAGE_PREFLIGHT_RULES (6 rules)', () => {
+describe('IMAGE_PREFLIGHT_RULES (rules 9..14; table-overset in table-overset.test.ts)', () => {
   it('9..12. detects missing image source, low effective DPI (profile-aware), aspect distortion, and extreme upscaling', () => {
     const doc: DocumentData = {
       width: 250,
@@ -127,20 +127,18 @@ describe('IMAGE_PREFLIGHT_RULES (6 rules)', () => {
         (i) => i.ruleId === 'image-missing-source' && i.frameId === 'f-missing-url',
       ),
     ).toBe(true);
-    expect(
-      dtpReport.issues.some(
-        (i) =>
-          i.ruleId === 'image-aspect-ratio-distortion' &&
-          i.frameId === 'f-distorted-upscaled',
-      ),
-    ).toBe(true);
-    expect(
-      dtpReport.issues.some(
-        (i) =>
-          i.ruleId === 'image-extreme-upscaling' &&
-          i.frameId === 'f-distorted-upscaled',
-      ),
-    ).toBe(true);
+    const distortionIssue = dtpReport.issues.find(
+      (i) => i.ruleId === 'image-aspect-ratio-distortion' && i.frameId === 'f-distorted-upscaled',
+    );
+    expect(distortionIssue?.details).toMatchObject({
+      scaleXPct: 400,
+      scaleYPct: 200,
+      distortionPct: 50,
+    });
+    const upscalingIssue = dtpReport.issues.find(
+      (i) => i.ruleId === 'image-extreme-upscaling' && i.frameId === 'f-distorted-upscaled',
+    );
+    expect(upscalingIssue?.details).toMatchObject({ maxScalePct: 400 });
   });
 
   it('13 & 14. detects unstyled empty container frame (ignoring styled box) and table cell text overset', () => {
