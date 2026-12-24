@@ -16,6 +16,7 @@
 | **frame-props 패널** `FrameStyleInspectorPane`(`src/components/pane/frame-style-inspector-pane.tsx`) | — |
 | **preflight 패널** `PreflightPane`(`src/components/pane/preflight-pane.tsx`) | — |
 | **style 패널** `TextStyleInspectorPane`(`src/components/pane/text-style-inspector-pane.tsx`) | — |
+| **info 패널** `InfoPane`(`src/components/pane/info-pane.tsx`, 읽기 전용) + 해석·추적(`src/components/info/`) | — |
 | **`PlaceGunPanel`**(`PlaceGunItem` 제네릭 표시 — 탭이 아닌 `LayoutEditor` 고정 영역) | `filter-defaults`(역할별 필터 기본값 — `PageInfo` 파생) |
 | `sidebar-rail`·`sidebar-width`, `pattern-preview`(패널과 패턴 저장 다이얼로그 공유) | `panel-registrations`(role별 노출표 조립, §7) |
 | `panel-registry`·`panels-state-context`(상태 bag, §5) | `editor-metadata-legacy`(레거시 필터 매핑, §6) |
@@ -44,7 +45,7 @@ export type PanelRegistration = {
 };
 ```
 
-- `BUILTIN_PANELS` = page/frame/frame-props/style/preflight 등록(내장). 호스트는 이 목록과 자기 패널을 조립해 `panels` prop으로 전달한다.
+- `BUILTIN_PANELS` = info/page/frame/frame-props/style/preflight/index/cross-references/book 등록(내장). **배열 순서가 탭 순서이며 `info`가 맨 앞이다.** 호스트는 이 목록과 자기 패널을 조립해 `panels` prop으로 전달한다.
 - `LayoutEditorProps.panels?: PanelRegistration[]` — 미전달 시 `BUILTIN_PANELS`만(desk 무지의 안전 기본).
 - `PanelSlotProps`에는 신문 도메인(`PageInfo`)이 없다 — 호스트 패널은 `usePageInfo()`(호스트 컨텍스트)에서 지면 정보를 읽는다.
 
@@ -52,9 +53,10 @@ export type PanelRegistration = {
 
 - **탭 목록**: `panels` 순서대로 `TabsTrigger` 렌더(`key`·`label`). 접힌 레일은 `icon`을 표시한다(`icon`이 없으면 라벨 첫 글자로 폴백).
 - **접힘**: 닫히면 본문이 44px 아이콘 레일(`SidebarRail`, nav aria-label `사이드바 패널`)로 대체되고, 각 아이콘을 누르면 해당 패널로 펼쳐진다. 패널 본문은 마운트를 유지하되 `inert`로 표시된다. 사이드바 폭은 브라우저 단위로 `localStorage` 키 `publix.layout-editor.sidebar-width`에 저장되며(기본 400, 최소 320, 최대 560, 접힘 임계 200), `EditorMetadata`에는 포함되지 않는다.
-- **내부 pass-through 계약**: 활성 `key`가 `'page'`/`'frame'`/`'frame-props'`/`'preflight'`/`'style'`이면 `component` 대신 기존 pass-through props(`pagePane`/`frameTreePane`/`frameInspectorPane`/`preflightPane`/`styleInspectorPane`)로 `PagePane`/`FrameTreePane`/`FrameStyleInspectorPane`/`PreflightPane`/`TextStyleInspectorPane`를 렌더한다 — 내장 패널의 기존 props 배선을 보존하는 내부 계약.
+- **내부 pass-through 계약**: 활성 `key`가 `'info'`/`'page'`/`'frame'`/`'frame-props'`/`'preflight'`/`'style'`이면 `component` 대신 기존 pass-through props(`infoPane`/`pagePane`/`frameTreePane`/`frameInspectorPane`/`preflightPane`/`styleInspectorPane`)로 `InfoPane`/`PagePane`/`FrameTreePane`/`FrameStyleInspectorPane`/`PreflightPane`/`TextStyleInspectorPane`를 렌더한다 — 내장 패널의 기존 props 배선을 보존하는 내부 계약.
 - **그 외 등록**: `component`에 `PanelSlotProps`를 전달해 렌더.
 - **피처 게이트**: `key === 'page'`이고 `features.pages === false`면 탭·패널 비노출 (`FEATURES.md`). 게이트로 인해 복원된 `sidebarTab`이 목록에 없으면 기본 탭 폴백.
+- **대체 탭에서 `info` 제외**: `initialActiveTab`이 없거나 목록에 없을 때의 폴백은 `info`를 건너뛴 첫 패널을 쓴다 — 맨 앞이어도 보조 정보 패널이 기본 탭이 되지 않는다. `info`는 사이드바가 접힌 동안(`sidebarOpen === false`) 추적·이벤트 구독을 멈춘다.
 - **핸들**: `getActiveTab(): string`(사이드바 → `LayoutEditor.getEditorMetadata()` 수집), `switchTab` 유지. 구 `getFilters`는 제거되었다(상태는 §5 bag으로 이동).
 
 ## 4. 기본 탭 — `defaultSidebarTab`
@@ -64,7 +66,7 @@ LayoutEditorProps.defaultSidebarTab?: string
 ```
 
 - 활성 탭 시드: `initialEditorMetadata?.sidebarTab ?? defaultSidebarTab` — 저장값이 우선, 없으면 역할별 기본 탭(호스트가 전달).
-- 시드가 탭 목록에 없으면 `panels[0].key` 폴백.
+- 시드가 탭 목록에 없으면 `info`를 제외한 첫 패널 키로 폴백한다. 목록에 다른 패널이 없으면 `info`를 쓴다.
 
 ## 5. 패널 상태 지속화 — `EditorMetadata.panelStates`
 
@@ -92,8 +94,8 @@ LayoutEditorProps.defaultSidebarTab?: string
 
 | 라우트 (role) | panels | 기본 탭 |
 | --- | --- | --- |
-| `editor/{-$uid}` (layout) | page·frame·preflight·article·image·pattern·ad | `'article'` |
-| `ad-editor/{-$uid}` (ad) | page·ad | `'ad'` |
+| `editor/{-$uid}` (layout) | info·page·frame·frame-props·style·preflight·index·cross-references·article·image·pattern·ad (`book` 제외) | `'article'` |
+| `ad-editor/{-$uid}` (ad) | info·page·ad (신문 프로파일에서 `pages` 피처 OFF → 페이지 탭 숨김) | `'ad'` |
 | `dev-playground` (layout) | 전체 | — |
 | `planner/header/$uid` (header) | 전체 + `<PageInfoProvider>`·`onSavePattern` | — |
 | print-control ×3 · planner/template · planner/header/index | viewer(사이드바 미렌더) | — |
@@ -112,8 +114,12 @@ LayoutEditorProps.defaultSidebarTab?: string
 
 | 파일 | 케이스 |
 | --- | --- |
-| `src/components/panel/panel-registry.test.ts` | `BUILTIN_PANELS` — 키 `'page'`·`'frame'`·`'frame-props'`·`'style'`·`'preflight'` 및 순서·라벨, 그 외 항목 없음 |
-| `src/components/panel/panels-state-context.test.tsx` | 상태 격리(`setPanelState('a', v)` 후 `useEditorPanelState('b').state`는 `undefined`) · Provider 미공급 기본값 no-throw |
+| `src/components/panel/panel-registry.test.ts` | `BUILTIN_PANELS` — `'info'`가 맨 앞, 이어서 `'page'`·`'frame'`·`'frame-props'`·`'style'`·`'preflight'`·`'index'`·`'cross-references'`·`'book'` 순서·라벨 |
+| `src/components/pane/info-pane.test.tsx` | 정보 패널 표시(면 규격 표·4방향 도련·맞쪽 헤더·빈 문서·용지 이름·도련 행 숨김·면 설정 버튼·일반/마스터 슬롯·내용/면 규격 접기 병합 및 복원·포인터·프레임 좌표·면 라벨·그리는 중 계기판 유지/절대 배치·우선순위·강조·가로/세로 안내선·역할 미지정/직선/다중 혼합·회전 표시 및 0°/360° 숨김·텍스트/스레드/숨김/화상/원본 미상/빈 안내·불필요 재계산 방지 및 4종 이벤트/`documentData` 갱신·items-center/h-9 회귀) · rAF 1회 합침 · 접힘/언마운트 시 구독 해제 · `EditorSidebar` info 탭 렌더 및 폴백에서 info 제외 |
+| `src/components/info/document-spec.test.ts` | 현재 면/맞쪽/마스터 슬롯(1·2·3슬롯) 규격 해석 + 면 id·전체 여백/도련·잘못된 `activePageId` 폴백 · `resolveInfoPageLabel` 분기(`null` 포함) |
+| `src/components/info/frame-info.test.ts` | 프레임 크기(정적 mm·혼합·걸침 총단수·역할·`isLine`·회전 각도 프리뷰·`-0`/`360°`/`±Infinity`/`NaN` 정규화) · 포인터 좌표(프레임 원점·회전 축·다중/면 밖) |
+| `src/components/info/frame-content.test.ts` | 텍스트 글자 수·넘침(문단 경계·중간·2/3단 스레드·문단 중간 분할·꼬리 넘침 0·빈 프레임·UTF-16 이모지·음수 `contentFrom` 클램프·숨김 스레드 합성 계약) · 화상 유효 해상도(X/Y축 제한)·배율·원본 크기 0/미상·표/공백 URL/표시 크기 0·비정상 `dpi` 기본값(72)·1 dpi 하한 |
+| `src/components/panel/panels-state-context.test.tsx` | 상태 격리(`setPanelState('a', v)` 후 `useEditorPanelState('b').state`는 `undefined`) · 함수형 업데이터 동시 호출 및 `undefined` 초기값 병합 · Provider 미공급 기본값 no-throw |
 | `src/lib/layout-session-client.test.ts` | resolver 주입(주입 함수 사용) · 미주입 시 place op 에러 프레임 강등 |
 | 앱 `components/panels/page-info-context.test.tsx` | `PageInfoProvider` 공급 값 그대로 반환 · 미공급 시 `undefined` |
 | 앱 `components/panels/panel-registrations.test.ts` | role별 조립 순서/키 = 구 노출표 · 역할별 기본 탭 |

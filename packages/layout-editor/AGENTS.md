@@ -26,11 +26,12 @@ src/
 │   ├── text-style/         # text-style, named-style-selector, text-style-category-editor, text-style-preview-box, use-style-draft-state, sections/, text-style-briefing
 │   ├── pattern/            # pattern-preview, element-pattern-dialog, style-pattern-dialog
 │   ├── page/               # page-focus, page-edit-ops
+│   ├── info/               # 정보 패널 해석·추적 — document-spec, frame-content, frame-info, use-info-tracking
 │   ├── features/           # features.ts(LayoutEditorFeatures/프로파일/resolveFeatures) + features-context.tsx
 │   ├── panel/              # panel-registry.ts(PanelRegistration/PanelSlotProps/BUILTIN_PANELS) + panels-state-context.tsx
 │   ├── frame/              # frame-style, use-frame-draft-state, frame-style-category-editor, sections/, frame-position, frame-role, column-setting(+panel), paper-size, table-border-utils
 │   ├── util/               # layout-editor-utils, mutation-batch
-│   ├── pane/               # editor-sidebar(셸), page-pane, frame-tree-*, frame-style-inspector-pane, text-style-inspector-pane, preflight-pane, place-gun-panel, sidebar-rail
+│   ├── pane/               # editor-sidebar(셸), info-pane, page-pane, frame-tree-*, frame-style-inspector-pane, text-style-inspector-pane, preflight-pane, place-gun-panel, sidebar-rail
 │   ├── data-merge/         # DataMergeProvider(세션 상태), MergeDialog, PlacementOptionsDialog, OversetReportDialog, 배치 옵션 공용 필드
 │   ├── dialog/             # 각종 다이얼로그 + agent-approval/shortcut-help/table-insert
 │   └── ribbon/             # 리본 그룹
@@ -46,7 +47,7 @@ src/
 `@publix/layout-editor`는 **백엔드 API(`fetchApi`/`fetchBlob`)를 일절 직접 호출하지 않는 순수 UI/편집기 패키지**다. 소비 앱(`apps/cts/layout`)은 다음을 제공한다:
 
 - **리소스 로더 등록 (`registerLayoutLoaders`)** — 앱 기동 시 엔진 로더(`FontLoader.registerLoader`, `ColorRegistry.registerLoader`, `LayoutImageElement.urlLoader = imageUrlLoader`)와 함께 `EditorResourceRegistry.register({ loadFonts, loadColors, loadStylePresets, loadUnitConfig, releaseImageCache })`를 등록한다. 이미지 캐시(`lib/image-cache.ts`)는 `/storage/image|ad/*`를 호출하므로 호스트 앱이 소유한다.
-- **사이드바 패널 조립(`panels`)** — `PanelRegistration[]`을 `LayoutEditor.panels`로 전달. 내장은 page/frame/frame-props/style/preflight(`BUILTIN_PANELS`); 기사/화상/패턴/광고는 호스트(desk 도메인)가 `components/panels/`에서 제공하며, 신문 지면 컨텍스트(`PageInfo`)는 호스트 `PageInfoProvider`/`usePageInfo`로 공급한다.
+- **사이드바 패널 조립(`panels`)** — `PanelRegistration[]`을 `LayoutEditor.panels`로 전달. 내장은 info/page/frame/frame-props/style/preflight/index/cross-references/book(`BUILTIN_PANELS`, `info`가 맨 앞); 기사/화상/패턴/광고는 호스트(desk 도메인)가 `components/panels/`에서 제공하며, 신문 지면 컨텍스트(`PageInfo`)는 호스트 `PageInfoProvider`/`usePageInfo`로 공급한다.
 - **`onSavePattern`** — 우클릭 컨텍스트 메뉴의 요소/스타일 패턴 저장(`SavePatternRequest`)을 호스트 도메인(예: 신문 `mediaUid` 포함 `/editor/page-pattern` POST)이 수행하도록 주입한다.
 - **`resolvePlaceGunItem`** — `placeGun.place` op의 콘텐츠 fetch(desk 도메인)를 주입. 미주입 시 place op는 에러로 강등된다.
 - **`layoutSessionResolveWsUrl`** — layout 세션 WS URL 리졸버(배포 origin 주입). 미주입 시 위치 기반 기본값.

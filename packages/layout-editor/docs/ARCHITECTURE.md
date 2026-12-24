@@ -97,11 +97,12 @@ packages/layout-editor/
     │   ├── text-style/           # text-style, named-style-selector, text-style-category-editor, text-style-preview-box, use-style-draft-state, sections/, text-style-briefing
     │   ├── pattern/              # pattern-preview, element-pattern-dialog, style-pattern-dialog
     │   ├── page/                 # page-focus, page-edit-ops
+    │   ├── info/                 # 정보 패널 해석·추적 — document-spec, frame-content, frame-info, use-info-tracking
     │   ├── features/             # features.ts + features-context.tsx (피처 구성)
     │   ├── panel/                # panel-registry.ts + panels-state-context.tsx (패널 레지스트리)
     │   ├── frame/                # frame-style, use-frame-draft-state, frame-style-category-editor, sections/, frame-position, frame-role, column-setting(+panel), paper-size, table-border-utils
     │   ├── util/                 # layout-editor-utils, mutation-batch
-    │   ├── pane/                 # editor-sidebar(셸), page-pane, frame-tree-*, frame-style-inspector-pane, text-style-inspector-pane, preflight-pane, place-gun-panel, sidebar-rail
+    │   ├── pane/                 # editor-sidebar(셸), info-pane, page-pane, frame-tree-*, frame-style-inspector-pane, text-style-inspector-pane, preflight-pane, place-gun-panel, sidebar-rail
     │   ├── dialog/               # 각종 다이얼로그 (구 popover) + agent-approval/shortcut-help/table-insert
     │   └── ribbon/               # 리본 그룹
     ├── hooks/                    # use-*.ts, build-role-menu-items.ts
@@ -118,7 +119,7 @@ packages/layout-editor/
 
 | 패키지 (`@publix/layout-editor`) | 호스트 (`apps/cts/layout`) |
 | --- | --- |
-| 사이드바 셸(`EditorSidebar` — 레지스트리 구동), page 패널, frame-tree 패널, `PlaceGunPanel`, `pattern-preview`, 편집기 컴포넌트·훅·아이콘 전부, `EditorResourceRegistry`, `UnitProvider`/`useUnits`, 세션 클라이언트(`layout-session-client`), `PlaceGunSourceError` | `components/panels/`: article·image·ad·page-pattern 패널 + `place-gun-helpers` + `page-info-context`(`PageInfoProvider`/`usePageInfo`) + `panel-registrations`(role별 조립) · `lib/image-cache.ts` · `lib/place-gun-resolver.ts` · `lib/layout-loader.ts`(로더 등록) · `lib/editor-metadata-legacy.ts`(레거시 매핑) |
+| 사이드바 셸(`EditorSidebar` — 레지스트리 구동), info 패널, page 패널, frame-tree 패널, `PlaceGunPanel`, `pattern-preview`, 편집기 컴포넌트·훅·아이콘 전부, `EditorResourceRegistry`, `UnitProvider`/`useUnits`, 세션 클라이언트(`layout-session-client`), `PlaceGunSourceError` | `components/panels/`: article·image·ad·page-pattern 패널 + `place-gun-helpers` + `page-info-context`(`PageInfoProvider`/`usePageInfo`) + `panel-registrations`(role별 조립) · `lib/image-cache.ts` · `lib/place-gun-resolver.ts` · `lib/layout-loader.ts`(로더 등록) · `lib/editor-metadata-legacy.ts`(레거시 매핑) |
 
 호스트가 제공해야 하는 전체 계약은 [`HOST_INTEGRATION.md`](./HOST_INTEGRATION.md)을, 사이드바 조립·상태 지속화는 [`PANEL_REGISTRY.md`](./PANEL_REGISTRY.md)을 본다.
 
