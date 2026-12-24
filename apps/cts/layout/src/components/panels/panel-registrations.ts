@@ -2,6 +2,7 @@ import { fetchApi } from '@publix/core';
 import type { PagePatternResponse } from '@publix/cts-dto';
 import {
   BUILTIN_PANELS,
+  INFO_PANEL_KEY,
   type PanelRegistration,
   type LayoutEditorRole,
   type SavePatternRequest,
@@ -20,24 +21,27 @@ export const HOST_PANELS: readonly PanelRegistration[] = [
   { key: 'ad', label: '광고', icon: Megaphone, component: AdPane },
 ];
 
+/** 광고지면편집에 노출하는 패널 키. */
+const AD_PANEL_KEYS: readonly string[] = [INFO_PANEL_KEY, 'page', 'ad'];
+
 /**
  * 역할별 사이드바 탭 노출표 — 현행 role별 노출·순서를 재현한다.
  *
- * - `'ad'`: [page, ad] (광고지면편집)
- * - 그 외(`layout`/`template`/`header`): [page, frame, frame-props, style, preflight, index, cross-references, article, image, pattern, ad]
+ * - `'ad'`: [info, page, ad] (광고지면편집)
+ * - 그 외(`layout`/`template`/`header`): [info, page, frame, frame-props, style, preflight, index, cross-references, article, image, pattern, ad]
  *
  * @param role - LayoutEditor 역할
  * @returns 사이드바 `panels` prop에 전달할 조립 목록
  * @example
  * ```ts
- * buildEditorPanels('ad');     // → [page, ad]
- * buildEditorPanels('layout'); // → [page, frame, frame-props, style, preflight, index, cross-references, article, image, pattern, ad]
+ * buildEditorPanels('ad');     // → [info, page, ad]
+ * buildEditorPanels('layout'); // → [info, page, frame, frame-props, style, preflight, index, cross-references, article, image, pattern, ad]
  * ```
  */
 export const buildEditorPanels = (role: LayoutEditorRole): PanelRegistration[] => {
   // CTS (NEWSPAPER_PROFILE) never uses the book panel; exclude it even from the raw array.
   const all = [...BUILTIN_PANELS, ...HOST_PANELS].filter((panel) => panel.key !== 'book');
-  if (role === 'ad') return all.filter((panel) => panel.key === 'page' || panel.key === 'ad');
+  if (role === 'ad') return all.filter((panel) => AD_PANEL_KEYS.includes(panel.key));
   return all;
 };
 

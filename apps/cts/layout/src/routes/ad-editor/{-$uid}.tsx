@@ -68,7 +68,7 @@ const today = (): string => {
   return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
 };
 
-/** 광고지면편집(role='ad') 사이드바 패널 조립 — page + 광고. */
+/** 광고지면편집(role='ad') 사이드바 패널 조립 — info + page + 광고. */
 const adEditorPanels = buildEditorPanels('ad');
 const adEditorDefaultTab = buildDefaultSidebarTab('ad');
 
