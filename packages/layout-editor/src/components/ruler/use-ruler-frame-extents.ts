@@ -9,7 +9,7 @@ import {
 } from './ruler-frame-extents';
 
 /** 표시 대상 또는 프레임 기하를 바꾸는 이벤트. */
-const EXTENT_EVENTS: ReadonlyArray<EditManagerEventType> = [
+export const FRAME_GEOMETRY_EVENTS: ReadonlyArray<EditManagerEventType> = [
   'layoutSelectionChange',
   'focusChange',
   'noteFocusChange',
@@ -80,7 +80,7 @@ export const useRulerFrameExtents = ({
     scheduleRef.current = schedule;
     schedule();
 
-    for (const type of EXTENT_EVENTS) manager.addEventListener(type, schedule);
+    for (const type of FRAME_GEOMETRY_EVENTS) manager.addEventListener(type, schedule);
     const scrollEl = scrollRef.current;
     scrollEl?.addEventListener('scroll', schedule, { passive: true });
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(schedule) : null;
@@ -88,7 +88,7 @@ export const useRulerFrameExtents = ({
 
     return () => {
       scheduleRef.current = () => {};
-      for (const type of EXTENT_EVENTS) manager.removeEventListener(type, schedule);
+      for (const type of FRAME_GEOMETRY_EVENTS) manager.removeEventListener(type, schedule);
       scrollEl?.removeEventListener('scroll', schedule);
       observer?.disconnect();
       if (rafId !== null) cancelAnimationFrame(rafId);

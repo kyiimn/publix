@@ -43,6 +43,21 @@ const resolveTableFrameId = (focused: Element): string | null => {
   return frame?.id || null;
 };
 
+/** 텍스트·각주·이미지 편집 중 포커스를 가진 요소를 반환한다. 편집 중이 아니면 `null`. */
+const resolveFocusedElement = (manager: RulerExtentManager): Element | null => {
+  if (manager.textEditMode) {
+    return manager.focusedTextFrame
+      ?? (manager.focusedNote !== null ? (manager.noteEditSession?.hostFrame ?? null) : null);
+  }
+  return manager.imageEditMode ? manager.focusedImage : null;
+};
+
+/** 텍스트·각주·이미지 편집 중 포커스를 가진 프레임을 반환한다. 없으면 `null`. */
+export const resolveFocusedFrame = (manager: RulerExtentManager): LayoutFrameElement | null => {
+  const focused = resolveFocusedElement(manager);
+  return focused !== null ? closestFrame(focused) : null;
+};
+
 /**
  * 눈금자에 시작·끝점을 표시할 요소를 편집 모드에 따라 해석한다.
  *
@@ -55,8 +70,7 @@ const resolveTableFrameId = (focused: Element): string | null => {
  */
 export const resolveRulerExtentTargets = (manager: RulerExtentManager): Element[] => {
   if (manager.textEditMode) {
-    const focused: Element | null = manager.focusedTextFrame
-      ?? (manager.focusedNote !== null ? (manager.noteEditSession?.hostFrame ?? null) : null);
+    const focused = resolveFocusedElement(manager);
     if (focused === null) return [];
 
     const chain = resolveThreadConnectorChain<LayoutFrameElement>(
@@ -82,7 +96,7 @@ export const resolveRulerExtentTargets = (manager: RulerExtentManager): Element[
   }
 
   if (manager.imageEditMode) {
-    const frame = manager.focusedImage !== null ? closestFrame(manager.focusedImage) : null;
+    const frame = resolveFocusedFrame(manager);
     return frame !== null ? [frame] : [];
   }
 
