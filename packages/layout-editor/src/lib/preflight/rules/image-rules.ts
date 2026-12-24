@@ -1,11 +1,10 @@
 import {
-  DEFAULT_IMAGE_DPI,
   FrameEngine,
   ImageEngine,
   TableEngine,
   TextFrameEngine,
-  type ImageData,
 } from 'layout-element/react';
+import { computeImageScaleMetrics } from '../../image-scale-metrics';
 import { formatPreflightTargetLabel } from '../preflight-context';
 import { isImageChild, isTableChild } from './content-guards';
 import type {
@@ -13,84 +12,6 @@ import type {
   PreflightIssue,
   PreflightRuleDefinition,
 } from '../preflight-types';
-
-type ImageScaleMetrics = {
-  baseDpi: number;
-  displayWidthMm: number;
-  displayHeightMm: number;
-  originalWidthMm: number | undefined;
-  originalHeightMm: number | undefined;
-  scaleX: number;
-  scaleY: number;
-  effectiveDpiX: number;
-  effectiveDpiY: number;
-  effectiveDpi: number;
-  aspectDistortionPct: number;
-  maxScalePct: number;
-};
-
-const computeImageScaleMetrics = (
-  imageEngine: ImageEngine,
-  imageData: Pick<ImageData, 'dpi' | 'originalWidth' | 'originalHeight'>,
-): ImageScaleMetrics => {
-  const baseDpi =
-    typeof imageData.dpi === 'number' && Number.isFinite(imageData.dpi) && imageData.dpi > 0
-      ? imageData.dpi
-      : DEFAULT_IMAGE_DPI;
-  const display = imageEngine.displayRect;
-  const displayWidthMm = display.absWidth;
-  const displayHeightMm = display.absHeight;
-  const origW = imageData.originalWidth;
-  const origH = imageData.originalHeight;
-
-  if (
-    origW !== undefined &&
-    origW > 0 &&
-    origH !== undefined &&
-    origH > 0 &&
-    displayWidthMm > 0 &&
-    displayHeightMm > 0
-  ) {
-    const scaleX = displayWidthMm / origW;
-    const scaleY = displayHeightMm / origH;
-    const effectiveDpiX = baseDpi / scaleX;
-    const effectiveDpiY = baseDpi / scaleY;
-    const effectiveDpi = Math.min(effectiveDpiX, effectiveDpiY);
-    const maxScale = Math.max(scaleX, scaleY);
-    const aspectDistortionPct =
-      maxScale > 0 ? (Math.abs(scaleX - scaleY) / maxScale) * 100 : 0;
-
-    return {
-      baseDpi,
-      displayWidthMm,
-      displayHeightMm,
-      originalWidthMm: origW,
-      originalHeightMm: origH,
-      scaleX,
-      scaleY,
-      effectiveDpiX,
-      effectiveDpiY,
-      effectiveDpi,
-      aspectDistortionPct,
-      maxScalePct: maxScale * 100,
-    };
-  }
-
-  return {
-    baseDpi,
-    displayWidthMm,
-    displayHeightMm,
-    originalWidthMm: origW,
-    originalHeightMm: origH,
-    scaleX: 1,
-    scaleY: 1,
-    effectiveDpiX: baseDpi,
-    effectiveDpiY: baseDpi,
-    effectiveDpi: baseDpi,
-    aspectDistortionPct: 0,
-    maxScalePct: 100,
-  };
-};
 
 const collectTextOversetInFrameTree = (rootFrame: FrameEngine): number => {
   let totalOverflow = 0;
