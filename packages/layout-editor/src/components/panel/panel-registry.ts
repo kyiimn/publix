@@ -1,6 +1,6 @@
 import * as React from 'react';
 import type { DocumentData } from 'layout-element/react';
-import { BookOpen, ClipboardCheck, Files, Layers, Link2, ListTree, SlidersHorizontal, Type } from 'lucide-react';
+import { BookOpen, ClipboardCheck, Files, Info, Layers, Link2, ListTree, SlidersHorizontal, Type } from 'lucide-react';
 import { BookPane, CrossReferencesPane, IndexPane } from '../pane';
 
 /** 등록 패널이 받는 범용 props — 컨텍스트(EditManager/Units/Features 및 호스트 컨텍스트)는 Provider로 공급된다. */
@@ -31,13 +31,17 @@ export type PanelRegistration = {
  */
 const builtinPassThroughMarker = (): React.ReactElement | null => null;
 
+/** 맨 앞에 놓이지만 보조 정보라 폴백 기본 탭으로는 쓰지 않는 패널 키. */
+export const INFO_PANEL_KEY = 'info';
+
 /**
- * 패키지 내장 패널 등록 — page/frame/preflight.
+ * 패키지 내장 패널 등록 — 배열 순서가 탭 순서이며 정보(info)가 맨 앞이다.
  * 호스트는 이 목록과 자기 패널을 조립해 `panels` prop으로 전달한다.
- * 사이드바는 key 'page'/'frame'/'preflight' 활성 시 component 대신 기존 pass-through
- * props(pagePane/frameTreePane/preflightPane)로 해당 패널을 렌더한다(내부 계약).
+ * `builtinPassThroughMarker`로 등록된 key는 사이드바가 component 대신 pass-through
+ * props(infoPane/pagePane/frameTreePane 등)로 렌더한다(내부 계약).
  */
 export const BUILTIN_PANELS: readonly PanelRegistration[] = [
+  { key: INFO_PANEL_KEY, label: '정보', icon: Info, component: builtinPassThroughMarker },
   { key: 'page', label: '페이지', icon: Files, component: builtinPassThroughMarker },
   { key: 'frame', label: '프레임', icon: Layers, component: builtinPassThroughMarker },
   { key: 'frame-props', label: '속성', icon: SlidersHorizontal, component: builtinPassThroughMarker },

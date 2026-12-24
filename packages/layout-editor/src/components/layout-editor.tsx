@@ -13,6 +13,7 @@ import {
   AlertDialogTitle,
 } from '@publix/ui';
 import { ColorRegistry, FontLoader, LayoutFrameElement } from 'layout-element';
+import { formatMasterSlotSuffix } from '../lib/master-slot-label';
 import { readPageDataFlushed } from '../lib/read-page-data';
 import { createLogger, ErrorCode } from '@publix/core';
 import { PAGE_ADD_MAX_COUNT, type LayoutOp, type ProposalMessage, type LayoutSessionScope, type PlaceGunPlaceOp } from '@publix/dto';
@@ -490,17 +491,6 @@ type LayoutEditorProps = {
    * 미전달 시 기존 단일 문서 동작과 100% 동일하다.
    */
   bookAdapter?: BookHostAdapter;
-};
-
-/**
- * 마스터 슬롯 인덱스의 표시 접미사를 반환한다.
- * 1면은 빈 문자열, 2면은 `(왼면)`/`(오른면)`, 3면 이상은 `(1면)`/`(2면)`/`(3면)`… 형태로 표기한다.
- */
-const formatMasterSlotSuffix = (slotCount: number, slotIndex: number): string => {
-  if (slotCount <= 1) return '';
-  const safeIdx = slotIndex >= 0 && slotIndex < slotCount ? slotIndex : 0;
-  if (slotCount === 2) return safeIdx === 1 ? ' (오른면)' : ' (왼면)';
-  return ` (${safeIdx + 1}면)`;
 };
 
 /**
@@ -3733,6 +3723,18 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
     });
   }, [readMergedDocumentData, pageData]);
 
+  /** 정보 패널의 면 설정 — 표시 중인 면 또는 편집 중인 마스터 슬롯을 연다. */
+  const handleEditInfoSpec = React.useCallback((pageId: string): void => {
+    const context = editingContextRef.current;
+    if (context.kind !== 'master') {
+      handleEditPageSpec([pageId]);
+      return;
+    }
+    const slotIndex = activeMasterSlots.findIndex((slot) => slot.id === pageId);
+    if (slotIndex < 0) return;
+    handleEditMasterSpec(context.masterId, slotIndex);
+  }, [activeMasterSlots, handleEditPageSpec, handleEditMasterSpec]);
+
   const handlePageSpecConfirm = React.useCallback((spec: PageGeometrySpec, applyToAll?: boolean): void => {
     if (!pageSpecTarget) return;
     if (pageSpecTarget.kind === 'pages') {
@@ -4512,6 +4514,15 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
                   panels={panels ?? BUILTIN_PANELS}
                   pageData={pageData}
                   initialActiveTab={initialEditorMetadata?.sidebarTab ?? defaultSidebarTab}
+                  infoPane={{
+                    activePageId: effectiveActivePageId,
+                    editingMasterId: editingContext.kind === 'master' ? editingContext.masterId : null,
+                    scrollRef: previewScrollRef,
+                    previewScale,
+                    guideDrag: guideDragPreview,
+                    // 면 규격을 바꿀 수 있는 호스트(페이지 피처)에서만 버튼을 노출한다.
+                    ...(resolvedFeatures.pages && { onEditSpec: handleEditInfoSpec }),
+                  }}
                   pagePane={{
                     pages: focusPages,
                     spreadPages: pageData.spreadPages ?? 1,

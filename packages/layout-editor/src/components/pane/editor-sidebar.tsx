@@ -17,6 +17,7 @@ import {
   TooltipTrigger,
 } from '@publix/ui';
 import { MoreHorizontal, PanelRightClose } from 'lucide-react';
+import { InfoPane, type InfoPaneHostProps } from './info-pane';
 import { PagePane, type PagePaneProps } from './page-pane';
 import { FrameTreePane, type FrameTreeHostProps } from './frame-tree-pane';
 import { FrameStyleInspectorPane, type FrameStyleInspectorPaneProps } from './frame-style-inspector-pane';
@@ -24,7 +25,7 @@ import { PreflightPane, type PreflightHostProps } from './preflight-pane';
 import { TextStyleInspectorPane, type TextStyleInspectorPaneProps } from './text-style-inspector-pane';
 import type { DocumentData } from 'layout-element/react';
 import { SidebarRail } from './sidebar-rail';
-import type { PanelRegistration, PanelSlotProps } from '../panel/panel-registry';
+import { INFO_PANEL_KEY, type PanelRegistration, type PanelSlotProps } from '../panel/panel-registry';
 import { useEditorFeatures } from '../features/features-context';
 import {
   readSidebarWidth,
@@ -56,6 +57,8 @@ type EditorSidebarProps = {
   open: boolean;
   /** Called with the requested open state (sash, collapse button, icon rail). */
   onOpenChange: (open: boolean) => void;
+  /** 정보 패널에 전달할 현재 면·캔버스 스크롤 영역·안내선 드래그 상태. */
+  infoPane?: InfoPaneHostProps;
   /** 페이지 패널에 전달할 포커스 상태와 핸들러. */
   pagePane?: PagePaneProps;
   /** 프레임 패널에 전달할 포커스 상태·편집 모드·삭제 핸들러. */
@@ -66,7 +69,7 @@ type EditorSidebarProps = {
   preflightPane?: PreflightHostProps;
   /** 상시 스타일 인스펙터 패널에 전달할 선택 스타일·명명 스타일 핸들러. */
   styleInspectorPane?: TextStyleInspectorPaneProps;
-  /** 복원할 초기 활성 탭 키. 목록에 없으면 첫 패널 키로 폴백한다. */
+  /** 복원할 초기 활성 탭 키. 목록에 없으면 정보 패널을 뺀 첫 패널 키로 폴백한다. */
   initialActiveTab?: string;
 };
 
@@ -79,6 +82,7 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
   pageData,
   open,
   onOpenChange,
+  infoPane,
   pagePane,
   frameTreePane,
   frameInspectorPane,
@@ -139,7 +143,7 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
   const panelKeys = React.useMemo(() => visiblePanels.map((panel) => panel.key), [visiblePanels]);
   const defaultTab = initialActiveTab !== undefined && panelKeys.includes(initialActiveTab)
     ? initialActiveTab
-    : (visiblePanels[0]?.key ?? '');
+    : ((visiblePanels.find((panel) => panel.key !== INFO_PANEL_KEY) ?? visiblePanels[0])?.key ?? '');
   const [activeTab, setActiveTab] = React.useState<string>(defaultTab);
   React.useEffect(() => {
     setActiveTab(defaultTab);
@@ -375,6 +379,13 @@ const EditorSidebar = React.forwardRef<EditorSidebarHandle, EditorSidebarProps>(
                 ...(pageData !== undefined && { pageData }),
                 sidebarOpen: open,
               };
+              if (panel.key === INFO_PANEL_KEY) {
+                return (
+                  <TabsContent key={panel.key} value={panel.key} className="m-0 h-full data-active:block">
+                    {infoPane ? <InfoPane pageData={pageData} sidebarOpen={open} {...infoPane} /> : null}
+                  </TabsContent>
+                );
+              }
               if (panel.key === 'page') {
                 return (
                   <TabsContent key={panel.key} value={panel.key} className="m-0 h-full data-active:block">
