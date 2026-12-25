@@ -228,6 +228,49 @@ std::vector<double> White(Space s) {
   }
 }
 
+// ISO 32000-1 Table 137 helpers (non-separable blend, §6.21).
+double Lum(const std::vector<double>& c) {
+  return 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+}
+
+double Sat(const std::vector<double>& c) {
+  return std::max({c[0], c[1], c[2]}) - std::min({c[0], c[1], c[2]});
+}
+
+std::vector<double> ClipColor(std::vector<double> c) {
+  const double l = Lum(c);
+  const double mn = std::min({c[0], c[1], c[2]});
+  const double mx = std::max({c[0], c[1], c[2]});
+  if (mn < 0.0) {
+    for (double& v : c) v = l + (v - l) * l / (l - mn);
+  }
+  if (mx > 1.0) {
+    for (double& v : c) v = l + (v - l) * (1.0 - l) / (mx - l);
+  }
+  return c;
+}
+
+std::vector<double> SetLum(std::vector<double> c, double l) {
+  const double d = l - Lum(c);
+  for (double& v : c) v += d;
+  return ClipColor(std::move(c));
+}
+
+std::vector<double> SetSat(std::vector<double> c, double s) {
+  int idx[3] = {0, 1, 2};
+  std::sort(idx, idx + 3, [&](int a, int b) { return c[a] < c[b]; });
+  const int mni = idx[0], mdi = idx[1], mxi = idx[2];
+  const double mn = c[mni], mx = c[mxi];
+  if (mx > mn) {
+    c[mdi] = (c[mdi] - mn) * s / (mx - mn);
+    c[mxi] = s;
+  } else {
+    c[mdi] = c[mxi] = 0.0;
+  }
+  c[mni] = 0.0;
+  return c;
+}
+
 }  // namespace
 
 double BlendChannel(double cb, double cs, Blend mode) {
@@ -263,6 +306,22 @@ double BlendChannel(double cb, double cs, Blend mode) {
   }
 }
 
+std::vector<double> BlendColor(const std::vector<double>& cb,
+                               const std::vector<double>& cs, Blend mode) {
+  switch (mode) {
+    case Blend::kHue:
+      return SetLum(SetSat(cs, Sat(cb)), Lum(cb));
+    case Blend::kSaturation:
+      return SetLum(SetSat(cb, Sat(cs)), Lum(cb));
+    case Blend::kColor:
+      return SetLum(cs, Lum(cb));
+    case Blend::kLuminosity:
+      return SetLum(cb, Lum(cs));
+    default:
+      return cs;
+  }
+}
+
 bool PointInRegion(const Region& region, const Pt& p) {
   return PointInPoly(p, {region.poly});
 }
@@ -275,6 +334,11 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj>& objects) {
   for (const PaintObj& o : objects) {
     if (o.space != space) {
       return {};  // mixed colour spaces need conversion — caller rasterizes
+    }
+    if (space == Space::kDeviceN &&
+        (o.blend == Blend::kHue || o.blend == Blend::kSaturation ||
+         o.blend == Blend::kColor || o.blend == Blend::kLuminosity)) {
+      return {};  // non-separable blend on a spot tint is undefined — rasterize
     }
   }
 
@@ -303,11 +367,39 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj>& objects) {
     std::vector<double> c = White(space);
     for (const PaintObj& o : stack) {
       const size_t n = std::min(c.size(), o.color.size());
+      const bool nonsep =
+          (o.blend == Blend::kHue || o.blend == Blend::kSaturation ||
+           o.blend == Blend::kColor || o.blend == Blend::kLuminosity);
+      if (nonsep && !o.overprint && n >= 3) {
+        const bool cmyk = (space == Space::kCMYK);
+        std::vector<double> cb3(c.begin(), c.begin() + 3);
+        std::vector<double> cs3(o.color.begin(), o.color.begin() + 3);
+        if (cmyk) {
+          for (size_t i = 0; i < 3; ++i) {
+            cb3[i] = 1.0 - cb3[i];
+            cs3[i] = 1.0 - cs3[i];
+          }
+        }
+        std::vector<double> b3 = BlendColor(cb3, cs3, o.blend);
+        if (cmyk) {
+          for (size_t i = 0; i < 3; ++i) b3[i] = 1.0 - b3[i];
+        }
+        for (size_t i = 0; i < 3; ++i) {
+          c[i] = (1.0 - o.alpha) * cb3[i] + o.alpha * b3[i];
+        }
+        if (cmyk && n >= 4 && o.blend == Blend::kLuminosity) {
+          c[3] = (1.0 - o.alpha) * c[3] + o.alpha * o.color[3];
+        }
+        continue;
+      }
       for (size_t i = 0; i < n; ++i) {
         const double cs = o.color[i];
         if (o.overprint && cs == 0.0) continue;
         const double cb = c[i];
-        c[i] = (1.0 - o.alpha) * cb + o.alpha * BlendChannel(cb, cs, o.blend);
+        // Overprint composites source-over (ignoring the blend mode, §6.27
+        // BlendOneOverprint); otherwise apply the blend mode (BlendOneColor).
+        const double b = o.overprint ? cs : BlendChannel(cb, cs, o.blend);
+        c[i] = (1.0 - o.alpha) * cb + o.alpha * b;
       }
     }
     Region r;

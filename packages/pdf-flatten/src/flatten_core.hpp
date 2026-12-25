@@ -38,6 +38,11 @@ struct PaintObj {
   Space space = Space::kRGB;
   bool overprint = false;
   std::string spot_name;  // colour-space name for DeviceN emission
+  // Separation → process conversion (FunctionType 2 tint: C0 + (C1-C0)·t^N).
+  Space alt_space = Space::kCMYK;
+  std::vector<double> tint_c0;
+  std::vector<double> tint_c1;
+  double tint_n = 1.0;
 };
 
 /// One composited atomic region.
@@ -62,6 +67,16 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj>& objects);
 /// @param mode Blend mode.
 /// @returns The blended channel.
 double BlendChannel(double cb, double cs, Blend mode);
+
+/// Blends two 3-channel colours per ISO 32000-1 Table 137 (non-separable modes
+/// Hue/Saturation/Color/Luminosity).
+///
+/// @param cb   Backdrop colour (3 channels, 0..1).
+/// @param cs   Source colour (3 channels, 0..1).
+/// @param mode Blend mode (a non-separable mode).
+/// @returns The blended 3-channel colour.
+std::vector<double> BlendColor(const std::vector<double>& cb,
+                               const std::vector<double>& cs, Blend mode);
 
 /// Tests whether a point lies inside an atomic region's polygon.
 ///

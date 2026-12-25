@@ -27,14 +27,16 @@ namespace pdf_flatten {
 /// Rewrites a raw PDF, compositing constant-fill transparency into opaque
 /// vector fills and treating near-opaque alpha as opaque. Regions that cannot
 /// be vectorized (shading/image/mixed/curves) are rasterized through
-/// `render_doc` and emitted as DeviceCMYK images (when `render_doc` is set).
+/// `render_doc` at `dpi` and emitted as DeviceCMYK/DeviceRGB images (when
+/// `render_doc` is set).
 ///
 /// @param pdf        Raw PDF file bytes (as read from disk).
 /// @param render_doc A pdfium document loaded from the same bytes, used to
 ///                   render raster regions; may be null to skip rasterization.
+/// @param dpi        Raster resolution in dots per inch (defaults to 150).
 /// @returns The rewritten PDF bytes, or an empty vector on failure.
 std::vector<uint8_t> RewriteConstantFill(const std::vector<uint8_t>& pdf,
-                                         FPDF_DOCUMENT render_doc);
+                                         FPDF_DOCUMENT render_doc, float dpi);
 
 }  // namespace pdf_flatten
 

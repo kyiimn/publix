@@ -252,15 +252,108 @@ def curve_pdf():
         SEMI_TRANSPARENT, b"<< /ExtGState << /GS1 4 0 R >> >>", stream, [])
 
 
+def blend_overprint_spot_pdf():
+    # CMYK cyan rect + a Separation spot (PANTONE) rect painted with Multiply
+    # blend, fill overprint, and 50% alpha — the R4 high-risk combination
+    # blend x overprint x spot. The flattener must convert the spot to its
+    # process CMYK and composite with overprint semantics (source-over, not the
+    # blend mode), removing the transparency.
+    stream = (b"1 0 0 0 k\n50 50 200 200 re\nf\n"
+              b"/GS1 gs /GS2 gs\n/CS1 cs\n1 scn\n150 150 200 200 re\nf\n")
+    return build_pdf([
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        (b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+         b"/Resources << /ColorSpace << /CS1 6 0 R >> "
+         b"/ExtGState << /GS1 4 0 R /GS2 5 0 R >> >> /Contents 8 0 R >>"),
+        b"<< /Type /ExtGState /BM /Multiply /op true /OP true /OPM 1 >>",
+        b"<< /Type /ExtGState /CA 0.5 /ca 0.5 >>",
+        b"[/Separation /PANTONE /DeviceCMYK 7 0 R]",
+        b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0 0] /N 1 >>",
+        b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" +
+        stream + b"endstream",
+    ])
+
+
 def text_over_color_pdf():
     # Semi-transparent red text over an opaque blue rect (a non-white backdrop).
-    # The flattener must outline the glyphs and composite them over the blue.
+    # The flattener must keep the glyphs as a text clip and composite them.
     stream = (b"0 0 1 rg\n100 100 300 300 re\nf\n"
               b"/GS1 gs BT /F1 72 Tf 1 0 0 rg 150 250 Td (PDF) Tj ET\n")
     return page_objects(
         SEMI_TRANSPARENT,
         b"<< /ExtGState << /GS1 4 0 R >> /Font << /F1 5 0 R >> >>", stream,
         [b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"])
+
+
+def blend_hue_pdf():
+    # Two opaque rects, the second painted with the non-separable /Hue blend.
+    # Non-separable blends cannot be vectorized by the plane map, so the page
+    # must rasterize (correctly, via pdfium) rather than leave transparency.
+    stream = (b"1 0 0 rg\n100 100 200 200 re\nf\n"
+              b"/GS1 gs\n0 0 1 rg\n200 100 200 200 re\nf\n")
+    return page_objects(
+        b"<< /Type /ExtGState /BM /Hue >>",
+        b"<< /ExtGState << /GS1 4 0 R >> >>", stream, [])
+
+
+def group_knockout_pdf():
+    # A knockout transparency group (/Group /S /Transparency /K true) with an
+    # opaque blue rect and a semi-transparent red rect. Knockout means the red
+    # erases the blue (not composited), so the overlap is red over white, not
+    # blue+red. The flattener must rasterize the group rather than composite it.
+    stream = (b"0 0 1 rg\n150 150 300 200 re\nf\n"
+              b"/GS1 gs\n1 0 0 rg\n250 250 300 200 re\nf\n")
+    return build_pdf([
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        (b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+         b"/Group << /S /Transparency /CS /DeviceRGB /K true >> "
+         b"/Resources << /ExtGState << /GS1 4 0 R >> >> /Contents 5 0 R >>"),
+        b"<< /Type /ExtGState /CA 0.5 /ca 0.5 >>",
+        b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" +
+        stream + b"endstream",
+    ])
+
+
+def clip_pdf():
+    # A clip path (W n) with a semi-transparent red fill. The flattener cannot
+    # vectorize the clip, so it must rasterize (preserving the clip) rather than
+    # drop the clip or leave transparency.
+    stream = (b"150 150 300 200 re W n\n"
+              b"/GS1 gs\n1 0 0 rg\n100 100 400 300 re\nf\n")
+    return page_objects(
+        SEMI_TRANSPARENT,
+        b"<< /ExtGState << /GS1 4 0 R >> >>", stream, [])
+
+
+def smask_path_pdf():
+    # A soft mask (/SMask) applied to a red fill via ExtGState. The flattener
+    # must detect the soft mask and rasterize it (applying the alpha), rather
+    # than silently dropping it and emitting an opaque red.
+    stream = b"/GS1 gs\n1 0 0 rg\n150 150 300 200 re\nf\n"
+    return page_objects(
+        b"<< /Type /ExtGState /SMask << /S /Alpha /G 5 0 R >> >>",
+        b"<< /ExtGState << /GS1 4 0 R >> >>", stream,
+        [b"<< /FunctionType 2 /Domain [0 1] /C0 [0.5] /C1 [0.5] /N 1 >>"])
+
+
+def cjk_text_pdf():
+    # CJK text (Type0 CIDFont, hex string) at 50% alpha. The flattener must
+    # detect the hex-string text and rasterize it (or keep it as text), rather
+    # than silently dropping the glyphs.
+    stream = b"/GS1 gs BT /F1 36 Tf 1 0 0 rg 100 400 Td <D55C> Tj ET\n"
+    return page_objects(
+        SEMI_TRANSPARENT,
+        b"<< /ExtGState << /GS1 4 0 R >> /Font << /F1 5 0 R >> >>", stream,
+        [b"<< /Type /Font /Subtype /Type0 /BaseFont /AdobeSongStd-Light "
+          b"/Encoding /UniGB-UCS2-H /DescendantFonts [6 0 R] >>",
+         b"<< /Type /Font /Subtype /CIDFontType0 /BaseFont /AdobeSongStd-Light "
+          b"/CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 4 >> "
+          b"/FontDescriptor 7 0 R >>",
+         b"<< /Type /FontDescriptor /FontName /AdobeSongStd-Light /Flags 4 "
+          b"/FontBBox [0 -200 1000 800] /ItalicAngle 0 /Ascent 800 "
+          b"/Descent -200 /CapHeight 700 /StemV 80 >>"])
 
 
 def main():
@@ -283,6 +376,12 @@ def main():
         "cmyk_shading.pdf": cmyk_shading_pdf(),
         "curve.pdf": curve_pdf(),
         "text_over_color.pdf": text_over_color_pdf(),
+        "blend_overprint_spot.pdf": blend_overprint_spot_pdf(),
+        "blend_hue.pdf": blend_hue_pdf(),
+        "group_knockout.pdf": group_knockout_pdf(),
+        "clip.pdf": clip_pdf(),
+        "smask_path.pdf": smask_path_pdf(),
+        "cjk_text.pdf": cjk_text_pdf(),
     }
     for name, data in fixtures.items():
         path = os.path.join(out_dir, name)

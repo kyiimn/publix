@@ -403,7 +403,7 @@ int cmdRewrite(const std::string& input, const std::string& output) {
     return 1;
   }
   const std::vector<uint8_t> rewritten =
-      pdf_flatten::RewriteConstantFill(raw, nullptr);
+      pdf_flatten::RewriteConstantFill(raw, nullptr, 150.0f);
   if (rewritten.empty()) {
     std::fprintf(stderr, "rewrite failed: %s\n", input.c_str());
     return 1;
@@ -443,12 +443,11 @@ int main(int argc, char** argv) {
   if (cmd == "flatten") {
     const std::string output = argc >= 4 ? argv[3] : "flat.pdf";
     const float dpi = (argc >= 5) ? std::strtof(argv[4], nullptr) : 150.0f;
-    (void)dpi;
     const std::vector<uint8_t> raw = ReadFile(input);
     FPDF_DOCUMENT render_doc = FPDF_LoadMemDocument(
         raw.data(), static_cast<int>(raw.size()), nullptr);
     std::vector<uint8_t> rewritten =
-        pdf_flatten::RewriteConstantFill(raw, render_doc);
+        pdf_flatten::RewriteConstantFill(raw, render_doc, dpi);
     if (render_doc != nullptr) {
       FPDF_CloseDocument(render_doc);
     }

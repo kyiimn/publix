@@ -95,6 +95,26 @@ if [[ "$toc_types" == *"image"* ]]; then
   fail=1
 fi
 
+# 3e. blend x overprint x spot (R4 high-risk): the spot converts to process
+#     CMYK and composites with overprint semantics, removing the transparency.
+"$BIN" flatten "$ROOT/test/fixtures/blend_overprint_spot.pdf" "$TMP/blend_overprint_spot.pdf" 150
+if "$BIN" detect "$TMP/blend_overprint_spot.pdf" | grep -q "transparency=yes"; then
+  echo "FAIL: blend_overprint_spot.pdf still has transparency"
+  fail=1
+fi
+
+# 3f. R4 remaining high-risk features must never leave transparency behind:
+#     non-separable blend (/Hue), knockout group (/Group /K), clip (W n),
+#     soft mask (/SMask), and CJK hex-string text. Each must either vectorize
+#     or rasterize correctly — never be silently dropped.
+for name in blend_hue group_knockout clip smask_path cjk_text; do
+  "$BIN" flatten "$ROOT/test/fixtures/$name.pdf" "$TMP/$name.pdf" 150
+  if "$BIN" detect "$TMP/$name.pdf" | grep -q "transparency=yes"; then
+    echo "FAIL: $name.pdf still has transparency"
+    fail=1
+  fi
+done
+
 # 4. Overlapping transparent rects decompose into the correct 7 atomic cells.
 cells="$("$BIN" regions "$ROOT/test/fixtures/overlap.pdf" | grep -c '^  cell')"
 if [[ "$cells" != "7" ]]; then
@@ -113,8 +133,9 @@ fi
 # least about 48000 pixels (one 105pt square at 150 dpi), so raster-edge noise
 # must stay below 5000. total guards against misreading the BMP header.
 # gradient.pdf and blend.pdf are the fixtures added after the binary analysis;
-# text.pdf stays out because its glyph-edge noise (4806) is near the limit.
-for name in transparent overlap mixed separated gradient blend; do
+# blend_hue.pdf covers the non-separable blend (Hue) vectorization; text.pdf
+# stays out because its glyph-edge noise (4806) is near the limit.
+for name in transparent overlap mixed separated gradient blend blend_hue; do
   "$BIN" flatten "$ROOT/test/fixtures/$name.pdf" "$TMP/$name.flat.pdf" 150 >/dev/null
   "$BIN" render "$ROOT/test/fixtures/$name.pdf" "$TMP/$name.orig.bmp" >/dev/null
   "$BIN" render "$TMP/$name.flat.pdf" "$TMP/$name.flat.bmp" >/dev/null

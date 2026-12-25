@@ -46,6 +46,7 @@ struct ExtGState {
   bool has_blend = false;
   std::string blend_name;
   bool overprint = false;
+  bool has_smask = false;
 };
 
 std::string Trim(std::string_view s) {
@@ -561,6 +562,10 @@ RewriteResult RewriteStream(
 struct ColorSpaceInfo {
   Space space = Space::kRGB;
   std::string spot_name;
+  Space alt_space = Space::kCMYK;
+  std::vector<double> tint_c0;
+  std::vector<double> tint_c1;
+  double tint_n = 1.0;
 };
 
 Blend BlendFromName(const std::string& n) {
@@ -575,7 +580,149 @@ Blend BlendFromName(const std::string& n) {
   if (n == "SoftLight") return Blend::kSoftLight;
   if (n == "Difference") return Blend::kDifference;
   if (n == "Exclusion") return Blend::kExclusion;
+  if (n == "Hue") return Blend::kHue;
+  if (n == "Saturation") return Blend::kSaturation;
+  if (n == "Color") return Blend::kColor;
+  if (n == "Luminosity") return Blend::kLuminosity;
   return Blend::kNormal;
+}
+
+/// Parses a PDF number array such as `/C0 [a b c d]` into doubles.
+///
+/// @param dict Object dictionary text.
+/// @param key  Dictionary key (e.g. "/C0").
+/// @param out  Receives the array values.
+/// @returns true when the array was found and parsed.
+bool ParseArray(const std::string& dict, const std::string& key,
+                std::vector<double>* out) {
+  const size_t kp = dict.find(key);
+  if (kp == std::string::npos) return false;
+  const size_t ob = dict.find('[', kp);
+  const size_t cb = dict.find(']', ob);
+  if (ob == std::string::npos || cb == std::string::npos || cb < ob) {
+    return false;
+  }
+  std::string_view body(dict.data() + ob + 1, cb - ob - 1);
+  size_t i = 0;
+  while (i < body.size()) {
+    while (i < body.size() &&
+           std::isspace(static_cast<unsigned char>(body[i]))) {
+      ++i;
+    }
+    const size_t s = i;
+    while (i < body.size() &&
+           !std::isspace(static_cast<unsigned char>(body[i]))) {
+      ++i;
+    }
+    if (i > s) {
+      out->push_back(std::strtod(std::string(body.substr(s, i - s)).c_str(),
+                                 nullptr));
+    }
+  }
+  return true;
+}
+
+/// Parses a `/Separation` array into its alternate device space and a
+/// FunctionType-2 tint function (C0, C1, N). Returns false when the alternate
+/// is not a simple device space or the tint is not exponential interpolation.
+///
+/// @param dict Colour-space array text (e.g. `[/Separation /PANTONE /DeviceCMYK
+///             7 0 R]`).
+/// @param objs Object list (to resolve the tint-function reference).
+/// @param alt  Receives the alternate device space.
+/// @param c0   Receives the tint C0 array.
+/// @param c1   Receives the tint C1 array.
+/// @param n    Receives the tint exponent.
+/// @returns true when the spot can be converted to its alternate process space.
+bool ParseSeparation(const std::string& dict, std::vector<Obj>* objs,
+                     Space* alt, std::vector<double>* c0,
+                     std::vector<double>* c1, double* n) {
+  const size_t sep = dict.find("/Separation");
+  if (sep == std::string::npos) return false;
+  const size_t name = dict.find('/', sep + 11);
+  if (name == std::string::npos) return false;
+  const size_t altp = dict.find('/', name + 1);
+  if (altp == std::string::npos) return false;
+  size_t ae = altp + 1;
+  while (ae < dict.size() &&
+         (std::isalnum(static_cast<unsigned char>(dict[ae])) ||
+          dict[ae] == '_')) {
+    ++ae;
+  }
+  const std::string aname = dict.substr(altp + 1, ae - altp - 1);
+  if (aname == "DeviceCMYK" || aname == "DeviceN") {
+    *alt = Space::kCMYK;
+  } else if (aname == "DeviceRGB") {
+    *alt = Space::kRGB;
+  } else if (aname == "DeviceGray") {
+    *alt = Space::kRGB;
+  } else {
+    return false;
+  }
+  size_t r = ae;
+  while (r < dict.size() && !std::isdigit(static_cast<unsigned char>(dict[r]))) {
+    ++r;
+  }
+  const size_t rs = r;
+  while (r < dict.size() && std::isdigit(static_cast<unsigned char>(dict[r]))) {
+    ++r;
+  }
+  if (r == rs) return false;
+  const int fn_oid = std::stoi(dict.substr(rs, r - rs));
+  Obj* fn = nullptr;
+  for (Obj& o : *objs) {
+    if (o.oid == fn_oid) {
+      fn = &o;
+      break;
+    }
+  }
+  if (fn == nullptr) return false;
+  if (fn->dict.find("/FunctionType 2") == std::string::npos &&
+      fn->dict.find("/FunctionType2") == std::string::npos) {
+    return false;
+  }
+  std::vector<double> v0, v1;
+  if (!ParseArray(fn->dict, "/C0", &v0) || !ParseArray(fn->dict, "/C1", &v1)) {
+    return false;
+  }
+  double nn = 1.0;
+  DictNumber(fn->dict, "/N", &nn);
+  *c0 = std::move(v0);
+  *c1 = std::move(v1);
+  *n = nn;
+  return true;
+}
+
+/// Converts Separation/DeviceN spot objects to their alternate process space
+/// when a page mixes spot and process colours, so the plane map composites in a
+/// single space. Constant single-spot pages stay untouched (spot preserved).
+///
+/// @param objects Filled objects (in paint order), mutated in place.
+void ConvertMixedSpots(std::vector<PaintObj>* objects) {
+  bool has_spot = false;
+  bool has_process = false;
+  for (const PaintObj& o : *objects) {
+    if (o.space == Space::kDeviceN) {
+      has_spot = true;
+    } else {
+      has_process = true;
+    }
+  }
+  if (!has_spot || !has_process) return;
+  for (PaintObj& o : *objects) {
+    if (o.space != Space::kDeviceN || o.tint_c1.empty()) continue;
+    const double t = o.color.empty() ? 0.0 : o.color[0];
+    const double tn = std::pow(t, o.tint_n);
+    std::vector<double> proc;
+    const size_t m = std::max(o.tint_c0.size(), o.tint_c1.size());
+    for (size_t i = 0; i < m; ++i) {
+      const double c0 = i < o.tint_c0.size() ? o.tint_c0[i] : 0.0;
+      const double c1 = i < o.tint_c1.size() ? o.tint_c1[i] : 0.0;
+      proc.push_back(c0 + (c1 - c0) * tn);
+    }
+    o.space = o.alt_space;
+    o.color = std::move(proc);
+  }
 }
 
 /// Appends flattened cubic-Bézier points (excluding the start) to `out`, so a
@@ -657,6 +804,10 @@ InterpResult InterpretContent(
     Space space = Space::kRGB;
     std::vector<double> color = {0, 0, 0};
     std::string spot;
+    Space alt_space = Space::kCMYK;
+    std::vector<double> tint_c0;
+    std::vector<double> tint_c1;
+    double tint_n = 1.0;
     double alpha = 1.0;
     Blend blend = Blend::kNormal;
     bool overprint = false;
@@ -692,6 +843,12 @@ InterpResult InterpretContent(
     o.space = g.space;
     o.overprint = g.overprint;
     o.spot_name = g.spot;
+    if (g.space == Space::kDeviceN) {
+      o.alt_space = g.alt_space;
+      o.tint_c0 = g.tint_c0;
+      o.tint_c1 = g.tint_c1;
+      o.tint_n = g.tint_n;
+    }
     r.objects.push_back(std::move(o));
     g.path.clear();
   };
@@ -739,6 +896,10 @@ InterpResult InterpretContent(
       if (it != name_to_cs.end()) {
         g.space = it->second.space;
         g.spot = it->second.spot_name;
+        g.alt_space = it->second.alt_space;
+        g.tint_c0 = it->second.tint_c0;
+        g.tint_c1 = it->second.tint_c1;
+        g.tint_n = it->second.tint_n;
       } else {
         r.vectorizable = false;
       }
@@ -752,12 +913,9 @@ InterpResult InterpretContent(
         if (gs.has_ca) g.alpha = gs.ca;
         if (gs.has_blend) {
           g.blend = BlendFromName(gs.blend_name);
-          if (gs.blend_name == "Hue" || gs.blend_name == "Saturation" ||
-              gs.blend_name == "Color" || gs.blend_name == "Luminosity") {
-            r.vectorizable = false;
-          }
         }
         if (gs.overprint) g.overprint = true;
+        if (gs.has_smask) r.vectorizable = false;
       }
     } else if (tok == "re" && operands.size() >= 4) {
       const double x = num(3), y = num(2), w = num(1), h = num(0);
@@ -837,6 +995,8 @@ InterpResult InterpretContent(
       for (size_t i = 1; i + 1 < s.size(); ++i) {
         g.glyphs.push_back(static_cast<uint8_t>(s[i]));
       }
+    } else if (tok == "Tj" && !operands.empty() && operands.back()[0] == '<') {
+      r.vectorizable = false;  // hex-string (CJK/Type0) text → rasterizer
     } else if (tok == "S" || tok == "s") {
       r.vectorizable = false;
       r.has_text_stroke = true;
@@ -900,79 +1060,21 @@ std::vector<uint8_t> ExtractIccProfile(const std::vector<Obj>* objs);
 /// model), appending the image object and registering it in /XObject. When
 /// `bbox` is non-null (x0,y0,x1,y1 in page space) only that region is cropped
 /// and placed, preserving the rest as vector.
-std::string RasterizeCmyk(FPDF_DOCUMENT doc, int page_index, Obj* page,
-                          std::vector<Obj>* objs, const double* bbox) {
-  if (doc == nullptr || page == nullptr || objs == nullptr) {
-    return "";
-  }
-  FPDF_PAGE p = FPDF_LoadPage(doc, page_index);
-  if (p == nullptr) {
-    return "";
-  }
-  const double pw = FPDF_GetPageWidth(p);
-  const double ph = FPDF_GetPageHeight(p);
-  constexpr float kDpi = 150.0f;
-  const float scale = kDpi / 72.0f;
-  const int w = static_cast<int>(pw * scale + 0.5f);
-  const int h = static_cast<int>(ph * scale + 0.5f);
-  if (w <= 0 || h <= 0) {
-    FPDF_ClosePage(p);
-    return "";
-  }
-  FPDF_BITMAP bmp = FPDFBitmap_Create(w, h, 1);
-  if (bmp == nullptr) {
-    FPDF_ClosePage(p);
-    return "";
-  }
-  FPDFBitmap_FillRect(bmp, 0, 0, w, h, 0xFFFFFFFF);
-  FPDF_RenderPageBitmap(bmp, p, 0, 0, w, h, 0, 0);
-  const int stride = FPDFBitmap_GetStride(bmp);
-  const uint8_t* buf = static_cast<const uint8_t*>(FPDFBitmap_GetBuffer(bmp));
-
-  int px0 = 0, py0 = 0, cw = w, ch = h;
-  double place_x = 0.0, place_y = 0.0, place_w = pw, place_h = ph;
-  if (bbox != nullptr) {
-    px0 = static_cast<int>(std::floor(bbox[0] * scale)) - 1;
-    const int px1 = static_cast<int>(std::ceil(bbox[2] * scale)) + 1;
-    py0 = static_cast<int>(std::floor(bbox[1] * scale)) - 1;
-    const int py1 = static_cast<int>(std::ceil(bbox[3] * scale)) + 1;
-    px0 = std::max(0, px0);
-    py0 = std::max(0, py0);
-    cw = std::min(w, px1) - px0;
-    ch = std::min(h, py1) - py0;
-    if (cw <= 0 || ch <= 0) {
-      FPDFBitmap_Destroy(bmp);
-      FPDF_ClosePage(p);
-      return "";
-    }
-    place_x = px0 / scale;
-    place_y = py0 / scale;
-    place_w = cw / scale;
-    place_h = ch / scale;
-  }
-
-  std::vector<uint8_t> cropped(static_cast<size_t>(cw) * ch * 4);
-  for (int y = 0; y < ch; ++y) {
-    std::memcpy(cropped.data() + static_cast<size_t>(y) * cw * 4,
-                buf + static_cast<size_t>(py0 + y) * stride +
-                    static_cast<size_t>(px0) * 4,
-                static_cast<size_t>(cw) * 4);
-  }
-  FPDFBitmap_Destroy(bmp);
-  FPDF_ClosePage(p);
-
-  std::vector<uint8_t> cmyk;
-  const std::vector<uint8_t> icc = ExtractIccProfile(objs);
-  const bool converted =
-      ConvertBgraToCmyk(cropped.data(), cw, ch, cw * 4, &cmyk,
-                        icc.empty() ? nullptr : &icc);
-  if (!converted) {
-    return "";
-  }
-
-  std::string enc;
-  ZlibDeflate(std::string(cmyk.begin(), cmyk.end()), &enc);
-
+/// Appends a raster strip as an image XObject, registers it in the page's
+/// /XObject resource, and returns the content fragment that draws it.
+///
+/// @param enc       Flate-encoded pixel bytes.
+/// @param w,h       Image dimensions in pixels.
+/// @param colorspace "/DeviceCMYK" or "/DeviceRGB".
+/// @param place_x,place_y,place_w,place_h Placement in page coordinates.
+/// @param page      Page object (its /Resources is updated).
+/// @param objs      Object list (the image object is appended).
+/// @returns The content fragment "q w 0 0 h x y cm /Im Do Q".
+static std::string EmitRasterImage(const std::string& enc, int w, int h,
+                                   const char* colorspace, double place_x,
+                                   double place_y, double place_w,
+                                   double place_h, Obj* page,
+                                   std::vector<Obj>* objs) {
   int new_oid = 1;
   for (const Obj& o : *objs) {
     new_oid = std::max(new_oid, o.oid + 1);
@@ -984,9 +1086,9 @@ std::string RasterizeCmyk(FPDF_DOCUMENT doc, int page_index, Obj* page,
   img.is_stream = true;
   img.flate = true;
   img.raw_stream = enc;
-  img.dict = "<< /Type /XObject /Subtype /Image /ColorSpace /DeviceCMYK "
-             "/BitsPerComponent 8 /Width " +
-             std::to_string(cw) + " /Height " + std::to_string(ch) +
+  img.dict = std::string("<< /Type /XObject /Subtype /Image /ColorSpace ") +
+             colorspace + " /BitsPerComponent 8 /Width " + std::to_string(w) +
+             " /Height " + std::to_string(h) +
              " /Filter /FlateDecode /Length " + std::to_string(enc.size()) +
              " >>";
   objs->push_back(img);
@@ -1034,13 +1136,14 @@ std::string RasterizeCmyk(FPDF_DOCUMENT doc, int page_index, Obj* page,
   return "q " + Fmt(place_w) + " 0 0 " + Fmt(place_h) + " " + Fmt(place_x) +
          " " + Fmt(place_y) + " cm /" + img_name + " Do Q\n";
 }
-
-/// Rasterizes a page via pdfium to a full-page DeviceRGB image (the page's own
-/// colour model), appending the image object and registering it in /XObject.
-std::string RasterizeRgb(FPDF_DOCUMENT doc, int page_index, Obj* page,
-                         std::vector<Obj>* objs, const double* bbox) {
+std::string RasterizeCmyk(FPDF_DOCUMENT doc, int page_index, Obj* page,
+                          std::vector<Obj>* objs, const double* bbox,
+                          float dpi) {
   if (doc == nullptr || page == nullptr || objs == nullptr) {
     return "";
+  }
+  if (dpi <= 0.0f) {
+    dpi = 150.0f;
   }
   FPDF_PAGE p = FPDF_LoadPage(doc, page_index);
   if (p == nullptr) {
@@ -1048,122 +1151,141 @@ std::string RasterizeRgb(FPDF_DOCUMENT doc, int page_index, Obj* page,
   }
   const double pw = FPDF_GetPageWidth(p);
   const double ph = FPDF_GetPageHeight(p);
-  constexpr float kDpi = 150.0f;
-  const float scale = kDpi / 72.0f;
-  const int w = static_cast<int>(pw * scale + 0.5f);
-  const int h = static_cast<int>(ph * scale + 0.5f);
+  const double scale = dpi / 72.0;
+  const int w = static_cast<int>(pw * scale + 0.5);
+  const int h = static_cast<int>(ph * scale + 0.5);
   if (w <= 0 || h <= 0) {
     FPDF_ClosePage(p);
     return "";
   }
-  FPDF_BITMAP bmp = FPDFBitmap_Create(w, h, 1);
-  if (bmp == nullptr) {
-    FPDF_ClosePage(p);
-    return "";
-  }
-  FPDFBitmap_FillRect(bmp, 0, 0, w, h, 0xFFFFFFFF);
-  FPDF_RenderPageBitmap(bmp, p, 0, 0, w, h, 0, 0);
-  const int stride = FPDFBitmap_GetStride(bmp);
-  const uint8_t* buf = static_cast<const uint8_t*>(FPDFBitmap_GetBuffer(bmp));
 
-  int px0 = 0, py0 = 0, cw = w, ch = h;
-  double place_x = 0.0, place_y = 0.0, place_w = pw, place_h = ph;
+  int px0 = 0, py0 = 0, px1 = w, py1 = h;
   if (bbox != nullptr) {
-    px0 = static_cast<int>(std::floor(bbox[0] * scale)) - 1;
-    const int px1 = static_cast<int>(std::ceil(bbox[2] * scale)) + 1;
-    py0 = static_cast<int>(std::floor(bbox[1] * scale)) - 1;
-    const int py1 = static_cast<int>(std::ceil(bbox[3] * scale)) + 1;
-    px0 = std::max(0, px0);
-    py0 = std::max(0, py0);
-    cw = std::min(w, px1) - px0;
-    ch = std::min(h, py1) - py0;
-    if (cw <= 0 || ch <= 0) {
-      FPDFBitmap_Destroy(bmp);
+    px0 = std::max(0, static_cast<int>(std::floor(bbox[0] * scale)) - 1);
+    px1 = std::min(w, static_cast<int>(std::ceil(bbox[2] * scale)) + 1);
+    py0 = std::max(0, static_cast<int>(std::floor(bbox[1] * scale)) - 1);
+    py1 = std::min(h, static_cast<int>(std::ceil(bbox[3] * scale)) + 1);
+    if (px1 <= px0 || py1 <= py0) {
       FPDF_ClosePage(p);
       return "";
     }
-    place_x = px0 / scale;
-    place_y = py0 / scale;
-    place_w = cw / scale;
-    place_h = ch / scale;
   }
 
-  std::vector<uint8_t> rgb(static_cast<size_t>(cw) * ch * 3);
-  size_t o = 0;
-  for (int y = 0; y < ch; ++y) {
-    const uint8_t* row = buf + static_cast<size_t>(py0 + y) * stride +
-                         static_cast<size_t>(px0) * 4;
-    for (int x = 0; x < cw; ++x) {
-      rgb[o++] = row[x * 4 + 2];  // R
-      rgb[o++] = row[x * 4 + 1];  // G
-      rgb[o++] = row[x * 4 + 0];  // B
-    }
+  const std::vector<uint8_t> icc = ExtractIccProfile(objs);
+  const int cw = px1 - px0;
+  constexpr int kMaxRasterPixels = 4000000;
+  int strip_h = py1 - py0;
+  if (static_cast<long long>(cw) * (py1 - py0) > kMaxRasterPixels) {
+    strip_h = std::max(1, kMaxRasterPixels / cw);
   }
-  FPDFBitmap_Destroy(bmp);
+
+  std::string content;
+  for (int y0 = py0; y0 < py1; y0 += strip_h) {
+    const int y1 = std::min(y0 + strip_h, py1);
+    const int sh = y1 - y0;
+    FPDF_BITMAP bmp = FPDFBitmap_Create(cw, sh, 1);
+    if (bmp == nullptr) {
+      FPDF_ClosePage(p);
+      return "";
+    }
+    FPDFBitmap_FillRect(bmp, 0, 0, cw, sh, 0xFFFFFFFF);
+    FPDF_RenderPageBitmap(bmp, p, -px0, -y0, w, h, 0, 0);
+    const int stride = FPDFBitmap_GetStride(bmp);
+    const uint8_t* buf = static_cast<const uint8_t*>(FPDFBitmap_GetBuffer(bmp));
+    std::vector<uint8_t> cmyk;
+    const bool converted = ConvertBgraToCmyk(buf, cw, sh, stride, &cmyk,
+                                             icc.empty() ? nullptr : &icc);
+    FPDFBitmap_Destroy(bmp);
+    if (!converted) {
+      FPDF_ClosePage(p);
+      return "";
+    }
+    std::string enc;
+    ZlibDeflate(std::string(cmyk.begin(), cmyk.end()), &enc);
+    content += EmitRasterImage(enc, cw, sh, "/DeviceCMYK", px0 / scale,
+                               ph - static_cast<double>(y1) / scale,
+                               cw / scale, static_cast<double>(sh) / scale,
+                               page, objs);
+  }
   FPDF_ClosePage(p);
+  return content;
+}
 
-  std::string enc;
-  ZlibDeflate(std::string(rgb.begin(), rgb.end()), &enc);
-
-  int new_oid = 1;
-  for (const Obj& o : *objs) {
-    new_oid = std::max(new_oid, o.oid + 1);
+std::string RasterizeRgb(FPDF_DOCUMENT doc, int page_index, Obj* page,
+                         std::vector<Obj>* objs, const double* bbox,
+                         float dpi) {
+  if (doc == nullptr || page == nullptr || objs == nullptr) {
+    return "";
   }
-  const std::string img_name = "Im" + std::to_string(new_oid);
+  if (dpi <= 0.0f) {
+    dpi = 150.0f;
+  }
+  FPDF_PAGE p = FPDF_LoadPage(doc, page_index);
+  if (p == nullptr) {
+    return "";
+  }
+  const double pw = FPDF_GetPageWidth(p);
+  const double ph = FPDF_GetPageHeight(p);
+  const double scale = dpi / 72.0;
+  const int w = static_cast<int>(pw * scale + 0.5);
+  const int h = static_cast<int>(ph * scale + 0.5);
+  if (w <= 0 || h <= 0) {
+    FPDF_ClosePage(p);
+    return "";
+  }
 
-  Obj img;
-  img.oid = new_oid;
-  img.is_stream = true;
-  img.flate = true;
-  img.raw_stream = enc;
-  img.dict = "<< /Type /XObject /Subtype /Image /ColorSpace /DeviceRGB "
-             "/BitsPerComponent 8 /Width " +
-             std::to_string(cw) + " /Height " + std::to_string(ch) +
-             " /Filter /FlateDecode /Length " + std::to_string(enc.size()) +
-             " >>";
-  objs->push_back(img);
-
-  const std::string xo_entry =
-      "/" + img_name + " " + std::to_string(new_oid) + " 0 R";
-  const size_t rpos = page->dict.find("/Resources");
-  if (rpos != std::string::npos) {
-    const size_t inner = page->dict.find("<<", rpos);
-    size_t inner_end = std::string::npos;
-    if (inner != std::string::npos) {
-      size_t depth = 1;
-      size_t i = inner + 2;
-      while (i + 1 < page->dict.size() && depth > 0) {
-        if (page->dict.compare(i, 2, "<<") == 0) {
-          depth++;
-          i += 2;
-        } else if (page->dict.compare(i, 2, ">>") == 0) {
-          depth--;
-          i += 2;
-        } else {
-          i++;
-        }
-      }
-      if (depth == 0) {
-        inner_end = i - 2;
-      }
-    }
-    if (inner != std::string::npos && inner_end != std::string::npos) {
-      std::string res = page->dict.substr(inner + 2, inner_end - inner - 2);
-      const size_t xpos = res.find("/XObject");
-      if (xpos != std::string::npos) {
-        const size_t xi = res.find("<<", xpos);
-        if (xi != std::string::npos) {
-          res.insert(xi + 2, " " + xo_entry);
-        }
-      } else {
-        res += " /XObject << " + xo_entry + " >>";
-      }
-      page->dict.replace(inner + 2, inner_end - inner - 2, res);
+  int px0 = 0, py0 = 0, px1 = w, py1 = h;
+  if (bbox != nullptr) {
+    px0 = std::max(0, static_cast<int>(std::floor(bbox[0] * scale)) - 1);
+    px1 = std::min(w, static_cast<int>(std::ceil(bbox[2] * scale)) + 1);
+    py0 = std::max(0, static_cast<int>(std::floor(bbox[1] * scale)) - 1);
+    py1 = std::min(h, static_cast<int>(std::ceil(bbox[3] * scale)) + 1);
+    if (px1 <= px0 || py1 <= py0) {
+      FPDF_ClosePage(p);
+      return "";
     }
   }
 
-  return "q " + Fmt(place_w) + " 0 0 " + Fmt(place_h) + " " + Fmt(place_x) +
-         " " + Fmt(place_y) + " cm /" + img_name + " Do Q\n";
+  const int cw = px1 - px0;
+  constexpr int kMaxRasterPixels = 4000000;
+  int strip_h = py1 - py0;
+  if (static_cast<long long>(cw) * (py1 - py0) > kMaxRasterPixels) {
+    strip_h = std::max(1, kMaxRasterPixels / cw);
+  }
+
+  std::string content;
+  for (int y0 = py0; y0 < py1; y0 += strip_h) {
+    const int y1 = std::min(y0 + strip_h, py1);
+    const int sh = y1 - y0;
+    FPDF_BITMAP bmp = FPDFBitmap_Create(cw, sh, 1);
+    if (bmp == nullptr) {
+      FPDF_ClosePage(p);
+      return "";
+    }
+    FPDFBitmap_FillRect(bmp, 0, 0, cw, sh, 0xFFFFFFFF);
+    FPDF_RenderPageBitmap(bmp, p, -px0, -y0, w, h, 0, 0);
+    const int stride = FPDFBitmap_GetStride(bmp);
+    const uint8_t* buf = static_cast<const uint8_t*>(FPDFBitmap_GetBuffer(bmp));
+    std::vector<uint8_t> rgb(static_cast<size_t>(cw) * sh * 3);
+    size_t o = 0;
+    for (int y = 0; y < sh; ++y) {
+      const uint8_t* row = buf + static_cast<size_t>(y) * stride;
+      for (int x = 0; x < cw; ++x) {
+        rgb[o++] = row[x * 4 + 2];  // R
+        rgb[o++] = row[x * 4 + 1];  // G
+        rgb[o++] = row[x * 4 + 0];  // B
+      }
+    }
+    FPDFBitmap_Destroy(bmp);
+    std::string enc;
+    ZlibDeflate(std::string(rgb.begin(), rgb.end()), &enc);
+    content += EmitRasterImage(enc, cw, sh, "/DeviceRGB", px0 / scale,
+                               ph - static_cast<double>(y1) / scale,
+                               cw / scale, static_cast<double>(sh) / scale,
+                               page, objs);
+  }
+  FPDF_ClosePage(p);
+  return content;
 }
 
 Obj* FindObj(std::vector<Obj>* objs, int oid) {
@@ -1561,7 +1683,10 @@ std::string WriteTextClip(const InterpResult::TextRun& tr,
 }  // namespace
 
 std::vector<uint8_t> RewriteConstantFill(const std::vector<uint8_t>& pdf,
-                                         FPDF_DOCUMENT render_doc) {
+                                         FPDF_DOCUMENT render_doc, float dpi) {
+  if (dpi <= 0.0f) {
+    dpi = 150.0f;
+  }
   const std::string data(reinterpret_cast<const char*>(pdf.data()), pdf.size());
   std::vector<Obj> objs = ParseObjects(data);
   if (objs.empty()) {
@@ -1704,6 +1829,9 @@ std::vector<uint8_t> RewriteConstantFill(const std::vector<uint8_t>& pdf,
         if (go->dict.find("/op true") != std::string::npos) {
           gs.overprint = true;
         }
+        if (go->dict.find("/SMask") != std::string::npos) {
+          gs.has_smask = true;
+        }
       }
       gstate_by_oid[gs_oid] = gs;
       i = q + 3;
@@ -1784,6 +1912,8 @@ std::vector<uint8_t> RewriteConstantFill(const std::vector<uint8_t>& pdf,
                 }
                 info.spot_name = d.substr(np + 1, ne2 - np - 1);
               }
+              ParseSeparation(d, &objs, &info.alt_space, &info.tint_c0,
+                              &info.tint_c1, &info.tint_n);
             } else if (d.find("/DeviceCMYK") != std::string::npos) {
               info.space = Space::kCMYK;
             } else {
@@ -1873,6 +2003,18 @@ std::vector<uint8_t> RewriteConstantFill(const std::vector<uint8_t>& pdf,
                          ir.objects.end());
       text_runs.insert(text_runs.end(), ir.text_runs.begin(), ir.text_runs.end());
     }
+
+    // Transparency-group isolation/knockout changes compositing (§6.17/§6.30);
+    // route to the rasterizer, which implements it correctly.
+    if (page->dict.find("/Group") != std::string::npos &&
+        (page->dict.find("/I true") != std::string::npos ||
+         page->dict.find("/K true") != std::string::npos)) {
+      vectorizable = false;
+    }
+
+    // Convert mixed spot/process fills to a single process space so the plane
+    // map can composite them (§6.30 spot→process).
+    ConvertMixedSpots(&all_objects);
 
     // Coarse complexity detection (§6.3, §6.9 path B step 4). Mark grid cells
     // covered by transparent path fills (alpha region, code 1) and smooth
@@ -2012,9 +2154,9 @@ std::vector<uint8_t> RewriteConstantFill(const std::vector<uint8_t>& pdf,
         const std::string op =
             page_is_cmyk
                 ? RasterizeCmyk(render_doc, static_cast<int>(page_idx), page,
-                                &objs, bp)
+                                &objs, bp, dpi)
                 : RasterizeRgb(render_doc, static_cast<int>(page_idx), page,
-                               &objs, bp);
+                               &objs, bp, dpi);
         if (!op.empty()) {
           Obj* first = content_objs.front();
           if (first->flate) {
