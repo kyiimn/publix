@@ -1,0 +1,30 @@
+{
+  "name": "@publix/pdf-flatten",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "BSD-3-Clause",
+  "description": "Transparency flattening module (pdfium-based native CLI + Node wrapper)",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "setup:pdfium": "bash scripts/setup-pdfium.sh",
+    "build:native": "cmake -S . -B build -G Ninja && cmake --build build",
+    "build:ts": "tsc",
+    "build": "npm run build:native && npm run build:ts",
+    "test": "bash test/run-tests.sh",
+    "typecheck": "tsc --noEmit"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.2",
+    "typescript": "^5.5.0"
+  }
+}

@@ -1,0 +1,48 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /ColorSpace << /CS1 6 0 R >> /ExtGState << /GS1 4 0 R >> >> /Contents 8 0 R >>
+endobj
+4 0 obj
+<< /Type /ExtGState /CA 0.5 /ca 0.5 >>
+endobj
+5 0 obj
+<< >>
+endobj
+6 0 obj
+[/Separation /PANTONE /DeviceCMYK 7 0 R]
+endobj
+7 0 obj
+<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0 0] /N 1 >>
+endobj
+8 0 obj
+<< /Length 43 >>
+stream
+/GS1 gs
+/CS1 cs
+1 scn
+150 150 300 200 re
+f
+endstream
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000276 00000 n 
+0000000330 00000 n 
+0000000351 00000 n 
+0000000407 00000 n 
+0000000491 00000 n 
+trailer
+<< /Size 9 /Root 1 0 R >>
+startxref
+583
+%%EOF
