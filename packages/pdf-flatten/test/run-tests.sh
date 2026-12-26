@@ -309,6 +309,15 @@ if ! "$ROOT/build/path_stroker_runner_test"; then
   fail=1
 fi
 
+# 19. Runtime cross-validation of the numerical core against the shipped SDK
+#     (libDL210AGM.so.21.0.0.1, dlopen + base+file-VA).  SKIPs cleanly when the
+#     SDK is absent.
+if [[ -x "$ROOT/build/sdk_probe_test" ]]; then
+  if ! "$ROOT/build/sdk_probe_test"; then
+    fail=1
+  fi
+fi
+
 if [[ "$fail" == "0" ]]; then
   echo "ALL TESTS PASSED"
 else

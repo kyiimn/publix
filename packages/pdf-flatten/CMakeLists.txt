@@ -118,3 +118,17 @@ add_executable(path_stroker_runner_test
   src/path_stroker.cpp
   src/flatten_core.cpp)
 target_include_directories(path_stroker_runner_test PRIVATE "${PDFIUM_ROOT}/include" src)
+
+# --- Runtime cross-validation: low-level AGM functions vs the shipped SDK ----
+find_package(Threads REQUIRED)
+add_executable(sdk_probe_test
+  test/sdk_probe_test.cpp
+  src/path_stroker.cpp
+  src/offset_computer.cpp
+  src/contour_generator.cpp
+  src/stroke.cpp
+  src/thick_stroker.cpp
+  src/server_shape.cpp
+  src/flatten_core.cpp)
+target_include_directories(sdk_probe_test PRIVATE "${PDFIUM_ROOT}/include" src)
+target_link_libraries(sdk_probe_test PRIVATE ${CMAKE_DL_LIBS})
