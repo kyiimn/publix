@@ -83,11 +83,21 @@ void AppendUserBezierSegment(Contour& out, const AimPoint& p0,
   // into its own cubic (`ComputeBezSection` 0x519790), snaps the handles at
   // the extreme entries, and stores the section control points with the full
   // `[0, 1]` parameter range and flags `1 | (t0==0?2:0) | (t1==1?4:0)`.
+  //
+  // The binary chains the sub-segments: every segment after the first takes the
+  // previous segment's end point as its start (0x51c7de `mov %r15,0x30(%rsp)`,
+  // r15 = the previous q3).  This keeps the pieces exactly continuous even when
+  // the fresh `ComputeBezSection` q0 rounds a few ULP away from the previous
+  // q3 — a difference amplified by cancellation on high-curvature intervals.
+  AimPoint prev_end{};
   for (int i = 0; i + 1 < count; ++i) {
     const float t0 = monotonic.entries[i].t;
     const float t1 = monotonic.entries[i + 1].t;
     AimPoint q[4];
     ContourSegment::ComputeBezSection(pts, t0, t1, q);
+    if (i > 0) {
+      q[0] = prev_end;
+    }
     // Snap the start handle q1 to the start point q0 when the entry at the
     // interval start carries an extremum (0x51c640 / 0x51c654).
     if ((monotonic.entries[i].flags & 1u) != 0u) {
@@ -111,6 +121,7 @@ void AppendUserBezierSegment(Contour& out, const AimPoint& p0,
     if (t1 == 1.0f) {
       flags |= 4u;
     }
+    prev_end = q[3];
     // AppendBezierSegment stores the four points, t 0..1 and flags | 1.
     out.AppendBezierSegment(q, flags);
   }

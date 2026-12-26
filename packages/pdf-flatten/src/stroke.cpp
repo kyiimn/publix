@@ -605,20 +605,6 @@ void CArcGenerator::addCWArc(const AimPoint& a, const AimPoint& b,
   points.push_back(d);
 }
 
-namespace {
-/// Total order of direction vectors by counter-clockwise polar angle measured
-/// from +x, i.e. `atan2(y,x)` in `[0, 2π)`, without evaluating any trig: split
-/// into the two half planes, then break ties inside a half plane with the sign
-/// of `cross(a,b)`.  Used only to order the four axis boundaries relative to the
-/// arc endpoints.
-bool AngleLess(const AimPoint& a, const AimPoint& b) {
-  const bool a_lower = (a.y < 0.0f) || (a.y == 0.0f && a.x < 0.0f);
-  const bool b_lower = (b.y < 0.0f) || (b.y == 0.0f && b.x < 0.0f);
-  if (a_lower != b_lower) return a_lower < b_lower;
-  return (a.x * b.y - a.y * b.x) > 0.0f;  // a is CCW-before b
-}
-}  // namespace
-
 int CArcGenerator::AddArc(const AimPoint& start, const AimPoint& end,
                           bool clockwise) {
   if (!(radius > 0.0f)) return 0;
@@ -670,63 +656,57 @@ int CArcGenerator::AddArc(const AimPoint& start, const AimPoint& end,
     return 4;
   }
 
-  // Quadrant split: divide the sweep at the exact 90° quadrant boundaries it
-  // crosses (GetCWQuadrant cells), emitting one `addCWArc` cubic per sub-arc.
-  // The boundary points are the axis points (radius·(±1,0), radius·(0,±1)),
-  // computed directly with no atan2/cos/sin.  A boundary is interior only when
-  // it lies strictly between the endpoints in the sweep direction, so a 90° arc
-  // whose endpoints are themselves on boundaries yields a single cubic.
-  const AimPoint bounds[4] = {AimPoint{radius, 0.0f}, AimPoint{0.0f, -radius},
-                              AimPoint{-radius, 0.0f}, AimPoint{0.0f, radius}};
-  struct Item {
-    AimPoint dir;
-    int tag;  // 0 = boundary, 1 = start, 2 = end
-  };
-  const float btol = 1e-6f * (radius > 1.0f ? radius : 1.0f);
-  std::vector<Item> items;
-  items.reserve(6);
-  for (const AimPoint& b : bounds) {
-    const float ex = b.x - s.x;
-    const float ey = b.y - s.y;
-    const float fx = b.x - e.x;
-    const float fy = b.y - e.y;
-    if (ex * ex + ey * ey <= btol * btol) continue;  // coincides with start
-    if (fx * fx + fy * fy <= btol * btol) continue;  // coincides with end
-    items.push_back(Item{b, 0});
-  }
-  items.push_back(Item{s, 1});
-  items.push_back(Item{e, 2});
-  std::stable_sort(items.begin(), items.end(),
-                   [](const Item& a, const Item& b) {
-                     return AngleLess(a.dir, b.dir);
-                   });
-  const int n = static_cast<int>(items.size());
-  int pos_s = -1;
-  int pos_e = -1;
-  for (int i = 0; i < n; ++i) {
-    if (items[i].tag == 1) pos_s = i;
-    if (items[i].tag == 2) pos_e = i;
-  }
-  std::vector<AimPoint> interior;
-  if (pos_s >= 0 && pos_e >= 0) {
-    if (clockwise) {
-      for (int i = (pos_s - 1 + n) % n; i != pos_e; i = (i - 1 + n) % n) {
-        if (items[i].tag == 0) interior.push_back(items[i].dir);
-      }
-    } else {
-      for (int i = (pos_s + 1) % n; i != pos_e; i = (i + 1) % n) {
-        if (items[i].tag == 0) interior.push_back(items[i].dir);
-      }
-    }
+  // The SDK constructor (`CArcGenerator` 0x5243a0) chooses the number of cubics
+  // from the signs of cross(s,e) and dot(s,e) of the radius vectors (measured
+  // against the shipped binary over a full sweep table):
+  //   dot >  0 && cross <  0 -> 1   (sweep in (0, 90°))
+  //   dot <= 0 && cross <  0 -> 2   (sweep in [90°, 180°))
+  //   otherwise              -> 4   (major arc, sweep in [180°, 360°))
+  // A chunk is bisected while its chord spans >= 90° (dot <= 0), so the counts
+  // are the powers of two 1/2/4.  Exact 90°/180° endpoints (dot == 0 / cross == 0)
+  // fall on the 2/4 branches; endpoints computed with cos/sin carry a tiny
+  // signed component that selects the smaller count, matching the binary's
+  // float compares.  Unlike the previous implementation this does NOT split at
+  // 90° quadrant boundaries: the sub-arc boundaries are the *equal-angle*
+  // split points (chunk k ends at a0 - sweep*k/n for a clockwise arc), which is
+  // what 0x5243a0 emits (verified for 270° -> 4×67.5° etc.).
+  const float crs = s.x * e.y - s.y * e.x;
+  const float dt = s.x * e.x + s.y * e.y;
+  const float signed_cross = clockwise ? crs : -crs;  // mirror for CCW
+  int n;
+  if (dt > 0.0f && signed_cross < 0.0f) {
+    n = 1;
+  } else if (dt <= 0.0f && signed_cross < 0.0f) {
+    n = 2;
+  } else {
+    n = 4;
   }
 
-  AimPoint prev = s;
-  for (const AimPoint& m : interior) {
-    emit(prev, m);
-    prev = m;
+  std::vector<AimPoint> boundaries;
+  boundaries.reserve(static_cast<size_t>(n) + 1);
+  boundaries.push_back(s);
+  if (n > 1) {
+    const double a0 =
+        std::atan2(static_cast<double>(s.y), static_cast<double>(s.x));
+    double sweep = clockwise
+                       ? std::atan2(-static_cast<double>(crs),
+                                    static_cast<double>(dt))
+                       : std::atan2(static_cast<double>(crs),
+                                    static_cast<double>(dt));
+    if (sweep <= 0.0) sweep += 2.0 * M_PI;  // (0, 2π]
+    const double step = sweep / static_cast<double>(n);
+    const double dir = clockwise ? -1.0 : 1.0;
+    for (int k = 1; k < n; ++k) {
+      const double ang = a0 + dir * step * static_cast<double>(k);
+      boundaries.push_back(AimPoint{
+          static_cast<float>(radius * std::cos(ang)),
+          static_cast<float>(radius * std::sin(ang))});
+    }
   }
-  emit(prev, e);
-  return static_cast<int>(interior.size()) + 1;
+  boundaries.push_back(e);
+
+  for (int i = 0; i < n; ++i) emit(boundaries[i], boundaries[i + 1]);
+  return n;
 }
 
 int CArcGenerator::GetCWQuadrant(float x, float y) {

@@ -362,11 +362,13 @@ int ThickContourStroker::QuickStrokeLine(const ContourSegment& seg,
     }
     case 2:    // square (variant A)
     case 0x100:  // square (variant B)
-      // Extend the ends by halfwidth along the segment direction.
-      path->MoveTo(AimPoint{pe.x - ox, pe.y - oy});
-      path->LineTo(AimPoint{ps.x - ox, ps.y - oy});
-      path->LineTo(AimPoint{ps.x + ox, ps.y + oy});
-      path->LineTo(AimPoint{pe.x + ox, pe.y + oy});
+      // Extend each side's offset corners by halfwidth along the segment
+      // direction (ox,oy == unit_direction * halfwidth), giving the
+      // halfwidth-extended rectangle (SDK 0x5209e0 square cap).
+      path->MoveTo(AimPoint{ps_p.x - ox, ps_p.y - oy});
+      path->LineTo(AimPoint{pe_p.x + ox, pe_p.y + oy});
+      path->LineTo(AimPoint{pe_m.x + ox, pe_m.y + oy});
+      path->LineTo(AimPoint{ps_m.x - ox, ps_m.y - oy});
       return 1;
     default:
       return 0;

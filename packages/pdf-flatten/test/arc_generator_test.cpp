@@ -1,17 +1,27 @@
-// Numeric checks for the faithful AGM `CArcGenerator` port
-// (CArcGenerator 0x5243a0, addCWArc 0x524d90, GetCWQuadrant 0x524f60,
-//  GetNumCWSpannedQuandrants 0x524d10, FindArcMidpoint 0x524e50;
-//  gLambdaTable 0x66f950).
+// Numeric checks for the AGM `CArcGenerator` port
+// (CArcGenerator ctor 0x5243a0 with the inlined AddArc, addCWArc 0x524d90,
+//  GetCWQuadrant 0x524f60, GetNumCWSpannedQuandrants 0x524d10,
+//  FindArcMidpoint 0x524e50; gLambdaTable 0x66f950).
 //
-// `AddArc` splits a clockwise/counter-clockwise sweep at the exact 90° quadrant
-// boundaries it crosses and emits one `addCWArc` cubic per sub-arc.  A boundary
-// is inserted only when it lies strictly between the endpoints, so a 90° arc
-// whose endpoints sit on quadrant boundaries is a single cubic, a half turn is
-// two, a three-quarter turn three, and a full turn four.  The split points are
-// the axis points (radius·(±1,0), radius·(0,±1)) and involve no atan2/cos/sin.
+// Subdivision rule (verified at runtime against the shipped SDK over a full
+// sweep table — see test/sdk_probe_test.cpp): a chunk is bisected while its
+// chord spans >= 90° (dot(start,end) <= 0), so the arc is split into 1, 2 or 4
+// *equal-angle* sub-arcs chosen from the cross/dot signs of the radius vectors:
+//   dot >  0 && cross <  0 -> 1   (sweep in (0, 90°))
+//   dot <= 0 && cross <  0 -> 2   (sweep in [90°, 180°))
+//   otherwise              -> 4   (major arc, sweep in [180°, 360°))
+// Exact 90°/180° endpoints (dot == 0 / cross == 0) land on the 2/4 branches;
+// endpoints computed with cos/sin carry a tiny signed component that selects
+// the smaller count.  This is NOT a split at 90° quadrant boundaries.
+//
 // Each sub-arc's control factor is gLambdaTable[floor(cos·128 + 0.5)] where
 // gLambdaTable[0] = 0.55228478; `roundss …,9` is round-DOWN (imm8[1:0] = 01),
 // verified in TestRoundingMode.
+//
+// Full turn (start == end): the SDK degenerates to a single zero-sweep cubic
+// (and is excluded from the rule above); the port instead emits four quadrant
+// arcs so the stroker/LoopBuilder can close a round dot.  That one intentional
+// divergence is documented in TestFullCircle.
 
 #include "stroke.hpp"
 
@@ -45,108 +55,120 @@ int Cubics(const CArcGenerator& g) {
 // gLambdaTable[0] = 0.55228478 (0x3f0d6289), the quarter-circle kappa.
 constexpr float kLambda0 = 0.5522847771644592f;
 
-// Independent `floor(cos(angle)·128 + 0.5)` for a sub-arc of @p deg degrees.
-int ExpectedIndex(double deg) {
-  const double scaled = std::cos(deg * M_PI / 180.0) * 128.0 + 0.5;
-  int t = static_cast<int>(std::floor(scaled));
-  if (t < 0) t = 0;
-  if (t > 128) t = 128;
-  return t;
-}
-
 // Constructs the degenerate generator the stroker uses (a == c == centre).
 CArcGenerator MakeArc(float bx, float by, float dx, float dy) {
   return CArcGenerator(AimPoint{0, 0}, AimPoint{bx, by}, AimPoint{0, 0},
                        AimPoint{dx, dy}, 1.0f);
 }
 
-// ---- 1. 90° +x -> -y (both endpoints on quadrant boundaries): one cubic. ----
+// A point on the unit circle at @p deg degrees (computed, like real callers).
+AimPoint Circle(float deg) {
+  const double a = deg * M_PI / 180.0;
+  return AimPoint{static_cast<float>(std::cos(a)),
+                  static_cast<float>(std::sin(a))};
+}
+
+// ---- 1. 90°, exact axis endpoints (+x -> -y): dot == 0 -> two 45° cubics. --
 void TestQuarterArc() {
   CArcGenerator g = MakeArc(1, 0, 0, -1);
-  Check("90: one cubic", Cubics(g) == 1);
-  Check("90: λ index for the 90° sub-arc is 0",
-        ExpectedIndex(90.0) == 0 && CArcLambdaIndex(0.0f) == 0);
-  Check("90: c1 = (1, -λ0) [start + λ·perp_cw(start)]",
-        Close(g.points[0], AimPoint{1.0f, -kLambda0}, 1e-6f));
-  Check("90: c2 = (λ0, -1) [end + λ·perp_ccw(end)]",
-        Close(g.points[1], AimPoint{kLambda0, -1.0f}, 1e-6f));
-  Check("90: end (0,-1) exact", Close(g.points[2], AimPoint{0.0f, -1.0f}, 1e-6f));
+  Check("90: two cubics", Cubics(g) == 2);
+  // Equal-angle split at -45° then the exact -y endpoint.
+  Check("90: first split at -45°",
+        Close(g.points[2], AimPoint{0.70710678f, -0.70710678f}, 1e-6f));
+  Check("90: end (0,-1) exact", Close(g.points[5], AimPoint{0.0f, -1.0f}, 1e-6f));
+  // First control point uses the 45° table entry: c1 = start + λ·perp_cw(start).
+  const float cos45 = 0.70710678f;
+  const float lam = CArcLambda(CArcLambdaIndex(cos45));
+  Check("90: c1 = start + λ45·perp_cw(start)",
+        Close(g.points[0], AimPoint{1.0f, -lam}, 1e-6f));
 }
 
-// ---- 2. 180° +y -> -y: crosses the +x boundary once => two 90° cubics. -----
+// ---- 2. 180° exact (+y -> -y): four 45° cubics. ---------------------------
 void TestHalfArc() {
   CArcGenerator g = MakeArc(0, 1, 0, -1);
-  Check("180: two cubics", Cubics(g) == 2);
-  Check("180: midpoint +x exact (boundary split)",
-        Close(g.points[2], AimPoint{1.0f, 0.0f}, 1e-6f));
-  Check("180: endpoint -y exact", Close(g.points[5], AimPoint{0.0f, -1.0f}, 1e-6f));
+  Check("180: four cubics", Cubics(g) == 4);
+  Check("180: split at +45°",
+        Close(g.points[2], AimPoint{0.70710678f, 0.70710678f}, 1e-6f));
+  Check("180: split at +x", Close(g.points[5], AimPoint{1.0f, 0.0f}, 1e-6f));
+  Check("180: split at -45°",
+        Close(g.points[8], AimPoint{0.70710678f, -0.70710678f}, 1e-6f));
+  Check("180: endpoint -y exact", Close(g.points[11], AimPoint{0.0f, -1.0f}, 1e-6f));
 }
 
-// ---- 3. 270° +y -> -x: crosses +x and -y => three 90° cubics. -------------
+// ---- 3. 270° exact (+y -> -x clockwise): four 67.5° cubics. ---------------
 void TestThreeQuarterArc() {
   CArcGenerator g = MakeArc(0, 1, -1, 0);
-  Check("270: three cubics", Cubics(g) == 3);
-  Check("270: split at +x", Close(g.points[2], AimPoint{1.0f, 0.0f}, 1e-6f));
-  Check("270: split at -y", Close(g.points[5], AimPoint{0.0f, -1.0f}, 1e-6f));
-  Check("270: endpoint -x exact", Close(g.points[8], AimPoint{-1.0f, 0.0f}, 1e-6f));
+  Check("270: four cubics", Cubics(g) == 4);
+  Check("270: split at +22.5°",
+        Close(g.points[2], AimPoint{0.92387953f, 0.38268343f}, 1e-6f));
+  Check("270: split at -45°",
+        Close(g.points[5], AimPoint{0.70710678f, -0.70710678f}, 1e-6f));
+  Check("270: split at -112.5°",
+        Close(g.points[8], AimPoint{-0.38268343f, -0.92387953f}, 1e-6f));
+  Check("270: endpoint -x exact", Close(g.points[11], AimPoint{-1.0f, 0.0f}, 1e-6f));
 }
 
-// ---- 4. Full turn (a == b): four quadrant cubics. -------------------------
+// ---- 4. Full turn (a == b): the port emits four quadrant cubics for the ----
+//         stroker's round-dot closure.  (The SDK ctor degenerates a coincident
+//         endpoint pair to a single zero-sweep cubic; that case is excluded
+//         from the SDK rule and from the runtime gate.)
 void TestFullCircle() {
   CArcGenerator g = MakeArc(1, 0, 1, 0);
   Check("360: four cubics", Cubics(g) == 4);
   Check("360: closes on start", Close(g.points[11], AimPoint{1.0f, 0.0f}, 1e-6f));
-  Check("360: quarter control uses λ0",
+  Check("360: first quarter control uses λ0",
         std::fabs(g.points[0].y + kLambda0) <= 1e-6f);
 }
 
 // ---- 5. Quadrant-boundary endpoints ---------------------------------------
 void TestBoundaryEndpoints() {
-  // (1,0) -> (0,-1): one quadrant boundary-to-boundary => one cubic.
+  // (1,0) -> (0,-1): exact 90° => two 45° cubics.
   CArcGenerator a = MakeArc(1, 0, 0, -1);
-  Check("boundary (1,0)->(0,-1): one cubic", Cubics(a) == 1);
+  Check("boundary (1,0)->(0,-1): two cubics", Cubics(a) == 2);
   Check("boundary (1,0)->(0,-1): end exact",
-        Close(a.points[2], AimPoint{0.0f, -1.0f}, 1e-6f));
-  // (1,0) -> (-1,0): 180° across the -y boundary => two cubics, split at -y.
+        Close(a.points[5], AimPoint{0.0f, -1.0f}, 1e-6f));
+  // (1,0) -> (-1,0): exact 180° => four 45° cubics.
   CArcGenerator b = MakeArc(1, 0, -1, 0);
-  Check("boundary (1,0)->(-1,0): two cubics", Cubics(b) == 2);
-  Check("boundary (1,0)->(-1,0): split at -y",
-        Close(b.points[2], AimPoint{0.0f, -1.0f}, 1e-6f));
+  Check("boundary (1,0)->(-1,0): four cubics", Cubics(b) == 4);
   Check("boundary (1,0)->(-1,0): end exact",
-        Close(b.points[5], AimPoint{-1.0f, 0.0f}, 1e-6f));
+        Close(b.points[11], AimPoint{-1.0f, 0.0f}, 1e-6f));
 }
 
-// ---- 6. Arc spanning the 0/360 seam: -20° clockwise to +20° (320°). --------
-//         Crosses -y, -x, +y => four sub-arcs of 70°, 90°, 90°, 70°. ---------
+// ---- 6. Count rule across the sweep table (matches the SDK) ---------------
+void TestSweepCounts() {
+  // Computed endpoints: the tiny signed component picks the smaller count.
+  Check("45° computed -> 1 cubic",
+        Cubics(MakeArc(1, 0, Circle(-45).x, Circle(-45).y)) == 1);
+  Check("90° computed -> 1 cubic",
+        Cubics(MakeArc(1, 0, Circle(-90).x, Circle(-90).y)) == 1);
+  Check("180° computed -> 2 cubics",
+        Cubics(MakeArc(1, 0, Circle(-180).x, Circle(-180).y)) == 2);
+  Check("270° computed -> 4 cubics",
+        Cubics(MakeArc(1, 0, Circle(-270).x, Circle(-270).y)) == 4);
+  Check("280° computed (major) -> 4 cubics",
+        Cubics(MakeArc(1, 0, Circle(-280).x, Circle(-280).y)) == 4);
+  Check("350° computed -> 4 cubics",
+        Cubics(MakeArc(1, 0, Circle(-350).x, Circle(-350).y)) == 4);
+  // Exact axis endpoints: dot == 0 / cross == 0 select the 2 / 4 branch.
+  Check("90° exact -> 2 cubics", Cubics(MakeArc(1, 0, 0, -1)) == 2);
+  Check("180° exact -> 4 cubics", Cubics(MakeArc(1, 0, -1, 0)) == 4);
+  Check("270° exact -> 4 cubics", Cubics(MakeArc(0, 1, -1, 0)) == 4);
+}
+
+// ---- 7. Arc spanning the 0°/360° seam: -20° clockwise to +20° (320°). ------
+//         Equal 80° chunks: split at -100°, -180°, +100°, then the endpoint.
 void TestSeamArc() {
-  const double a0 = -20.0 * M_PI / 180.0;
-  const double a1 = 20.0 * M_PI / 180.0;
-  CArcGenerator g = MakeArc(static_cast<float>(std::cos(a0)),
-                            static_cast<float>(std::sin(a0)),
-                            static_cast<float>(std::cos(a1)),
-                            static_cast<float>(std::sin(a1)));
+  const AimPoint s = Circle(-20.0f);
+  const AimPoint e = Circle(20.0f);
+  CArcGenerator g = MakeArc(s.x, s.y, e.x, e.y);
   Check("seam: four cubics", Cubics(g) == 4);
-  // Boundary split points: -y, -x, +y, then the exact end at +20°.
-  Check("seam: split at -y", Close(g.points[2], AimPoint{0.0f, -1.0f}, 1e-6f));
-  Check("seam: split at -x", Close(g.points[5], AimPoint{-1.0f, 0.0f}, 1e-6f));
-  Check("seam: split at +y", Close(g.points[8], AimPoint{0.0f, 1.0f}, 1e-6f));
-  Check("seam: end at +20°",
-        Close(g.points[11],
-              AimPoint{static_cast<float>(std::cos(a1)),
-                       static_cast<float>(std::sin(a1))}, 1e-6f));
-  // Each sub-arc's λ index tracks its own angle: 70°, 90°, 90°, 70°.
-  Check("seam: 70° sub-arc index = floor(cos70·128+0.5)",
-        ExpectedIndex(70.0) == 44 && CArcLambdaIndex(static_cast<float>(std::cos(70.0 * M_PI / 180.0))) == 44);
-  Check("seam: 90° sub-arc index = 0", ExpectedIndex(90.0) == 0);
-  // First control uses the 70° table entry: c1 = start + λ·perp_cw(start).
-  const AimPoint start{static_cast<float>(std::cos(a0)),
-                       static_cast<float>(std::sin(a0))};
-  const float lam = CArcLambda(ExpectedIndex(70.0));
-  const AimPoint expect_c1{start.x + lam * start.y, start.y - lam * start.x};
-  Check("seam: first c1 uses the 70° λ", Close(g.points[0], expect_c1, 1e-5f));
+  Check("seam: split at -100°", Close(g.points[2], Circle(-100.0f), 1e-5f));
+  Check("seam: split at -180°", Close(g.points[5], AimPoint{-1.0f, 0.0f}, 1e-5f));
+  Check("seam: split at +100°", Close(g.points[8], Circle(100.0f), 1e-5f));
+  Check("seam: end at +20°", Close(g.points[11], e, 1e-5f));
 }
 
-// ---- 7. FindArcMidpoint is the trig-free cross/dot bisector. ---------------
+// ---- 8. FindArcMidpoint is the trig-free cross/dot bisector (0x524e50). ---
 void TestFindArcMidpoint() {
   CArcGenerator g;
   g.radius = 1.0f;
@@ -158,9 +180,13 @@ void TestFindArcMidpoint() {
   Check("midpoint (+x,+y) = -135°",
         Close(g.FindArcMidpoint(AimPoint{1, 0}, AimPoint{0, 1}),
               AimPoint{-s, -s}, 1e-6f));
+  // Antipodal (+x,-x) bisects at -90°.
+  Check("midpoint (+x,-x) = -90°",
+        Close(g.FindArcMidpoint(AimPoint{1, 0}, AimPoint{-1, 0}),
+              AimPoint{0, -1}, 1e-6f));
 }
 
-// ---- 8. Binary index is floor(cos*128 + 0.5), not round-to-nearest ---------
+// ---- 9. Binary index is floor(cos*128 + 0.5), not round-to-nearest ---------
 void TestRoundingMode() {
   const float cos_value = 1.0f / 128.0f;
   const int idx = CArcLambdaIndex(cos_value);
@@ -179,7 +205,7 @@ void TestRoundingMode() {
         std::fabs(g.points[0].y + 0.5492362380027771f) <= 1e-7f);
 }
 
-// ---- 9. Quadrant helpers match the binary truth table ----------------------
+// ---- 10. Quadrant helpers match the binary truth table (0x524f60/0x524d10) -
 void TestQuadrantHelpers() {
   Check("quadrant +x = 1", CArcGenerator::GetCWQuadrant(1, 0) == 1);
   Check("quadrant -y = 2", CArcGenerator::GetCWQuadrant(0, -1) == 2);
@@ -201,6 +227,7 @@ int main() {
   TestThreeQuarterArc();
   TestFullCircle();
   TestBoundaryEndpoints();
+  TestSweepCounts();
   TestSeamArc();
   TestFindArcMidpoint();
   TestRoundingMode();

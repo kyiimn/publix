@@ -204,9 +204,15 @@ SdkPath PolygonsToSdkPath(const std::vector<std::vector<Pt>>& polys);
 // `atan2` quarter angles and recomputed `(4/3)tan(acos(i/128)/4)` instead of
 // indexing `gLambdaTable`.
 //
-// `AddArc` splits a clockwise (or counter-clockwise) sweep into
-// `ceil(sweep / (pi/2))` equal chunks, emitting one cubic per chunk.  This is
-// how the stroker's round joins / round dots route through the primitive.
+// `AddArc` reproduces the constructor's subdivision rule (verified at runtime
+// against the shipped SDK, see test/sdk_probe_test.cpp): a chunk is bisected
+// while its chord spans >= 90 degrees (dot(start,end) <= 0), so a sweep becomes
+// 1, 2 or 4 *equal-angle* sub-arcs chosen from the cross/dot signs of the radius
+// vectors — dot>0 && cross<0 -> 1, dot<=0 && cross<0 -> 2, otherwise 4.  This
+// is NOT a split at 90-degree quadrant boundaries.  A genuinely coincident
+// endpoint pair (start == end) is emitted as four quadrant arcs so the stroker
+// can close a round dot (the SDK degenerates it to a single zero-sweep cubic;
+// that one case is intentionally different).
 // ---------------------------------------------------------------------------
 
 /// `gLambdaTable` entry (AGM 0x66f950): cubic control factor for the chunk
