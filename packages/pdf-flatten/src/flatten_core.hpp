@@ -27,11 +27,56 @@ enum class Blend {
   kColor, kLuminosity,
 };
 
+/// SDK `AVFlattenCurvePathStreamAPI::flattenCurve` (AGM 0x26ceb0) in float32:
+/// splits a cubic while control point 1 deviates from the linear 1/3 point by
+/// squared distance >= @p tol (or control point 2 from the 2/3 point, checked
+/// second) and depth < 17; flat pieces append the chord end point p3 (the
+/// start point is implicit).
+///
+/// @param p0,p1,p2,p3 Cubic control points.
+/// @param tol Squared-distance tolerance (`this+0x30`).
+/// @param depth Recursion depth (17 = limit).
+/// @param out Receives the flattened end points.
+/// @example
+///   // A collinear cubic is flat: one chord point (p3) is appended.
+///   std::vector<Pt> pts; FlattenCurveSdk(a, b, c, d, 0.0625f, 0, &pts);
+void FlattenCurveSdk(const Pt& p0, const Pt& p1, const Pt& p2, const Pt& p3,
+                     float tol, int depth, std::vector<Pt>* out);
+
+/// One segment in the SDK page-space float32 path (§6.36).
+/// `kind == 0`: move-to `p0` (starts a subpath); `kind == 1`: line-to `p0`;
+/// `kind == 2`: cubic bezier with controls `p0`, `p1` and end point `p2`
+/// (the start point is the previous point of the subpath); `kind == 3`:
+/// close-path (line back to the subpath start, like the marker's
+/// `closePath`).
+struct SdkSeg {
+  int kind = 0;
+  Pt p0;
+  Pt p1;
+  Pt p2;
+};
+
+/// An SDK path: subpaths of move/line/cubic segments in page-space float32
+/// coordinates (curves are kept so the grid can flatten them with the SDK's
+/// `AVFlattenCurvePathStreamAPI::flattenCurve`, §6.36).
+using SdkPath = std::vector<std::vector<SdkSeg>>;
+
+/// One clip layer: a clip path in page space plus its fill rule.
+/// `W` (non-zero winding) leaves `even_odd` false; `W*` sets it true (§6.36).
+struct ClipLayer {
+  SdkPath subpaths;
+  bool even_odd = false;
+};
+
 /// A filled page object (one or more closed subpaths) with its paint. Multiple
 /// subpaths use the non-zero winding rule, so a counter-clockwise subpath
 /// inside a clockwise one is a hole.
 struct PaintObj {
   std::vector<std::vector<Pt>> subpaths;
+  // Same path through the SDK's float32 pipeline (number → float32, float CTM
+  // `Concat`, float page-space transform; §6.36); curves stay cubic until the
+  // grid flattens them with the SDK's curve flattener. Feeds the grid outline.
+  SdkPath subpaths_f;
   std::vector<double> color;
   double alpha = 1.0;
   Blend blend = Blend::kNormal;
@@ -43,12 +88,17 @@ struct PaintObj {
   std::vector<double> tint_c0;
   std::vector<double> tint_c1;
   double tint_n = 1.0;
+  // Clip paths in effect when the object was painted (one layer per W/W*),
+  // each a list of subpaths plus its fill rule; feeds the complexity grid's
+  // clip mask (§6.35/§6.36).
+  std::vector<ClipLayer> clips;
 };
 
-/// One composited atomic region.
+/// One composited atomic region: an outer boundary plus optional holes.
+/// The subpaths use the non-zero winding rule (outer CCW, holes CW).
 struct Region {
-  std::vector<Pt> poly;         // face polygon (no closing duplicate)
-  std::vector<double> color;    // opaque composited colour
+  std::vector<std::vector<Pt>> subpaths;  // outer boundary + hole loops
+  std::vector<double> color;              // opaque composited colour
   Space space = Space::kRGB;
   std::string spot_name;
 };

@@ -31,14 +31,15 @@ const moduleDir = path.dirname(fileURLToPath(import.meta.url));
  * @param env Optional environment lookup (defaults to `process.env`).
  * @returns The resolved binary path.
  */
-export function resolveFlattenPdfBin(
+export const resolveFlattenPdfBin = (
   env: NodeJS.ProcessEnv = process.env,
-): string {
-  if (env.PDF_FLATTEN_BIN) {
-    return env.PDF_FLATTEN_BIN;
+): string => {
+  const override = env.PDF_FLATTEN_BIN?.trim();
+  if (override !== undefined && override !== '') {
+    return override;
   }
   return path.resolve(moduleDir, '../build/flatten-pdf');
-}
+};
 
 /**
  * Options for {@link flattenPdf}.
@@ -60,11 +61,11 @@ export type FlattenPdfOptions = {
  * @param options Flattening options.
  * @throws Error when the native binary fails or returns a non-zero exit code.
  */
-export async function flattenPdf(
+export const flattenPdf = async (
   inputPath: string,
   outputPath: string,
   options: FlattenPdfOptions = {},
-): Promise<void> {
+): Promise<void> => {
   const bin = options.binaryPath ?? resolveFlattenPdfBin();
   const dpi = options.dpi ?? DEFAULT_DPI;
 

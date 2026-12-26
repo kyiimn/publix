@@ -295,46 +295,6 @@ int cmdComposite(FPDF_DOCUMENT doc) {
 /// @param doc    Loaded document.
 /// @param output Output PDF path.
 /// @param dpi    Raster resolution in dots per inch.
-/// @returns      0 on success, non-zero on failure.
-int cmdFlatten(FPDF_DOCUMENT doc, const std::string& output, float dpi) {
-  const int page_count = FPDF_GetPageCount(doc);
-  for (int p = 0; p < page_count; ++p) {
-    FPDF_PAGE page = FPDF_LoadPage(doc, p);
-    if (page == nullptr) {
-      std::fprintf(stderr, "page %d: FPDF_LoadPage failed\n", p);
-      return 1;
-    }
-
-    const pdf_flatten::PageTransparency report =
-        pdf_flatten::DetectPageTransparency(page, p);
-
-    bool needs_flatten = false;
-    for (const pdf_flatten::ObjectTransparency& o : report.objects) {
-      if (o.has_transparency) {
-        needs_flatten = true;
-        break;
-      }
-    }
-
-    if (needs_flatten) {
-      const bool ok = pdf_flatten::FlattenPage(doc, page, dpi);
-      std::printf("page=%d flatten=%s\n", p, ok ? "ok" : "FAILED");
-      if (!ok) {
-        FPDF_ClosePage(page);
-        return 1;
-      }
-    } else {
-      std::printf("page=%d flatten=skip(opaque)\n", p);
-    }
-
-    FPDF_ClosePage(page);
-  }
-
-  const bool saved = pdf_flatten::SaveDocument(doc, output);
-  std::printf("saved=%s %s\n", saved ? "ok" : "FAILED", output.c_str());
-  return saved ? 0 : 1;
-}
-
 /// Decomposes transparent objects into adaptive (connected-region) tiles and
 /// prints them, demonstrating the R3 refinement over the bounding-box union.
 ///
@@ -402,13 +362,13 @@ int cmdRewrite(const std::string& input, const std::string& output) {
     std::fprintf(stderr, "read failed: %s\n", input.c_str());
     return 1;
   }
-  const std::vector<uint8_t> rewritten =
+  const pdf_flatten::FlattenReport report =
       pdf_flatten::RewriteConstantFill(raw, nullptr, 150.0f);
-  if (rewritten.empty()) {
+  if (!report.ok || report.bytes.empty()) {
     std::fprintf(stderr, "rewrite failed: %s\n", input.c_str());
     return 1;
   }
-  if (!WriteFile(output, rewritten)) {
+  if (!WriteFile(output, report.bytes)) {
     std::fprintf(stderr, "write failed: %s\n", output.c_str());
     return 1;
   }
@@ -443,20 +403,37 @@ int main(int argc, char** argv) {
   if (cmd == "flatten") {
     const std::string output = argc >= 4 ? argv[3] : "flat.pdf";
     const float dpi = (argc >= 5) ? std::strtof(argv[4], nullptr) : 150.0f;
+    const double quality =
+        (argc >= 6) ? std::strtod(argv[5], nullptr) : 100.0;
     const std::vector<uint8_t> raw = ReadFile(input);
+    if (raw.empty()) {
+      std::fprintf(stderr, "read failed: %s\n", input.c_str());
+      FPDF_DestroyLibrary();
+      return 1;
+    }
     FPDF_DOCUMENT render_doc = FPDF_LoadMemDocument(
         raw.data(), static_cast<int>(raw.size()), nullptr);
-    std::vector<uint8_t> rewritten =
-        pdf_flatten::RewriteConstantFill(raw, render_doc, dpi);
+    const pdf_flatten::FlattenReport report =
+        pdf_flatten::RewriteConstantFill(raw, render_doc, dpi, quality);
     if (render_doc != nullptr) {
       FPDF_CloseDocument(render_doc);
     }
-    if (rewritten.empty()) {
-      rewritten = raw;
-    }
-    const bool ok = WriteFile(output, rewritten);
-    std::printf("flattened=%s %s\n", ok ? "ok" : "FAILED", output.c_str());
     FPDF_DestroyLibrary();
+    if (!report.ok || report.bytes.empty()) {
+      if (report.pages_failed > 0) {
+        std::fprintf(stderr,
+                     "flatten failed: %d page(s) still contain transparency\n",
+                     report.pages_failed);
+      } else {
+        std::fprintf(stderr,
+                     "flatten failed: unsupported or malformed input\n");
+      }
+      return 1;
+    }
+    const bool ok = WriteFile(output, report.bytes);
+    std::printf("flattened=%s %s (pages=%d transparent=%d)\n",
+                ok ? "ok" : "FAILED", output.c_str(), report.pages_total,
+                report.pages_with_transparency);
     return ok ? 0 : 1;
   }
 

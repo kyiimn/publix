@@ -53,6 +53,27 @@ if [[ "$ctypes" != *"type=shading"* ]]; then
   fail=1
 fi
 
+# 2d. Low transparency quality enables the complexity grid: complex tiles are
+#     enumerated with getNextTile and rasterized over the vector output while
+#     simple regions stay vector. quality 0 → threshold 0 → every marked cell
+#     is complex; the flattened page must still match the original.
+"$BIN" flatten "$ROOT/test/fixtures/flat_mixed.pdf" "$TMP/q0.pdf" 150 0 >/dev/null
+qtypes="$("$BIN" detect "$TMP/q0.pdf" | grep -oE 'type=[a-z]+' | tr '\n' ' ')"
+if [[ "$qtypes" != *"type=image"* || "$qtypes" != *"type=path"* ]]; then
+  echo "FAIL: flat_mixed.pdf at quality 0 expected vector + raster tiles (types: $qtypes)"
+  fail=1
+fi
+"$BIN" render "$ROOT/test/fixtures/flat_mixed.pdf" "$TMP/q0.orig.bmp" >/dev/null
+"$BIN" render "$TMP/q0.pdf" "$TMP/q0.flat.bmp" >/dev/null
+qreport="$(python3 "$ROOT/test/compare_render.py" "$TMP/q0.orig.bmp" "$TMP/q0.flat.bmp")"
+qchanged="${qreport#*changed=}"
+qchanged="${qchanged%% *}"
+if [[ "$qchanged" -ge 5000 ]]; then
+  echo "FAIL: flat_mixed.pdf quality 0 appearance check ($qreport)"
+  fail=1
+fi
+echo "quality 0 tile raster appearance: $qreport"
+
 # 3. Opaque page passes through unchanged (no transparency to flatten).
 "$BIN" flatten "$ROOT/test/fixtures/opaque.pdf" "$TMP/opaque.pdf" 150
 if "$BIN" detect "$TMP/opaque.pdf" | grep -q "transparency=yes"; then
@@ -165,6 +186,126 @@ fi
 #    comparison.
 if ! python3 "$ROOT/test/verify_reference.py" "$ROOT/test/fixtures" "$BIN"; then
   echo "FAIL: spec-literal reference verification"
+  fail=1
+fi
+
+# 9. ExtGState re-application resets alpha (§8.4.5): the second (red) rect
+#    drawn after an empty ExtGState must be opaque, not the stale 50% pink a
+#    reset bug would composite.
+"$BIN" flatten "$ROOT/test/fixtures/gsreset.pdf" "$TMP/gsreset.pdf" 150 >/dev/null
+if "$BIN" detect "$TMP/gsreset.pdf" | grep -q "transparency=yes"; then
+  echo "FAIL: gsreset.pdf still has transparency"
+  fail=1
+fi
+"$BIN" render "$TMP/gsreset.pdf" "$TMP/gsreset.bmp" >/dev/null
+python3 - "$TMP/gsreset.bmp" <<'PY'
+import sys
+d = open(sys.argv[1], 'rb').read()
+W = int.from_bytes(d[18:22], 'little'); H = int.from_bytes(d[22:26], 'little')
+stride = (W * 3 + 3) & ~3
+opaque_red = 0
+stale_pink = 0
+for y in range(H):
+    row = 54 + y * stride
+    for x in range(W):
+        off = row + x * 3
+        r, g, b = d[off + 2], d[off + 1], d[off]
+        if r > 240 and g < 20 and b < 20:
+            opaque_red += 1
+        if 150 < r < 230 and 30 < g < 100 and 30 < b < 100:
+            stale_pink += 1
+if opaque_red == 0:
+    print("FAIL: gsreset output has no opaque-red rect (reset dropped)")
+    sys.exit(1)
+if stale_pink > 0:
+    print(f"FAIL: gsreset output has stale-alpha pink ({stale_pink} px)")
+    sys.exit(1)
+PY
+if [ $? -ne 0 ]; then fail=1; fi
+
+# 10. A transparent fill over a smooth shading must rasterize, never silently
+#     drop the shading (content-loss regression).
+"$BIN" flatten "$ROOT/test/fixtures/shading_plus_fill.pdf" "$TMP/spf.pdf" 150 >/dev/null
+if "$BIN" detect "$TMP/spf.pdf" | grep -q "transparency=yes"; then
+  echo "FAIL: shading_plus_fill.pdf still has transparency"
+  fail=1
+fi
+"$BIN" render "$ROOT/test/fixtures/shading_plus_fill.pdf" "$TMP/spf.orig.bmp" >/dev/null
+"$BIN" render "$TMP/spf.pdf" "$TMP/spf.flat.bmp" >/dev/null
+report="$(python3 "$ROOT/test/compare_render.py" "$TMP/spf.orig.bmp" "$TMP/spf.flat.bmp")"
+changed="${report#*changed=}"
+changed="${changed%% *}"
+if [[ "$changed" -ge 2000 ]]; then
+  echo "FAIL: shading_plus_fill appearance changed ($report)"
+  fail=1
+fi
+echo "shading_plus_fill appearance: $report"
+
+# 11. Encrypted input must be refused with a non-zero exit, not silently
+#     emitted as a corrupt, un-decrypted PDF.
+if "$BIN" flatten "$ROOT/test/fixtures/encrypted.pdf" "$TMP/enc.pdf" 150 >/dev/null 2>&1; then
+  echo "FAIL: encrypted.pdf flattened (should refuse)"
+  fail=1
+fi
+
+# 12. Adjacent equal-colour faces must merge into one region: two overlapping
+#     opaque red rects flatten to a single fill (no internal seam at the shared
+#     boundary).
+"$BIN" flatten "$ROOT/test/fixtures/stitch.pdf" "$TMP/stitch.pdf" 150 >/dev/null
+python3 - "$TMP/stitch.pdf" <<'PY'
+import sys, zlib, re
+d = open(sys.argv[1], 'rb').read()
+fills = 0
+for m in re.finditer(rb'(\d+) 0 obj(.*?)endobj', d, re.S):
+    sm = re.search(rb'stream\r?\n(.*?)endstream', m.group(2), re.S)
+    if not sm:
+        continue
+    raw = sm.group(1)
+    try:
+        dec = zlib.decompress(raw)
+    except Exception:
+        dec = raw
+    for line in dec.split(b'\n'):
+        if line.strip() == b'f':
+            fills += 1
+if fills != 1:
+    print(f"FAIL: stitch.pdf produced {fills} fills (expected 1 merged region)")
+    sys.exit(1)
+PY
+if [ $? -ne 0 ]; then fail=1; fi
+
+# 13. GridHash2D phase-2 outline-crossing accumulation (§6.35).
+if ! "$ROOT/build/grid_heuristic_test"; then
+  fail=1
+fi
+
+# 14. ContourGenerator state machine (0x51d310 / 0x51d590, §6.37).
+if ! "$ROOT/build/contour_generator_test"; then
+  fail=1
+fi
+
+# 15. OffsetComputerLoop offsets (0x522880 / 0x522c20 / 0x522f10, §6.37).
+if ! "$ROOT/build/offset_computer_test"; then
+  fail=1
+fi
+
+# 16. ThickContourStroker + join/cap builders (0x51fa40..0x522810, §6.37).
+if ! "$ROOT/build/thick_stroker_test"; then
+  fail=1
+fi
+
+# 16b. CArcGenerator arc primitive (0x5243a0 / 0x524d90 / gLambdaTable 0x66f950).
+if ! "$ROOT/build/arc_generator_test"; then
+  fail=1
+fi
+
+# 17. DashContourStroker dashing + gap thresholds (0x51ea40..0x5227f0, §6.37).
+if ! "$ROOT/build/dash_stroker_test"; then
+  fail=1
+fi
+
+# 18. PathStroker entry points + full stroke pipeline (0x527a70 / 0x527e00).
+if ! "$ROOT/build/path_stroker_runner_test"; then
   fail=1
 fi
 

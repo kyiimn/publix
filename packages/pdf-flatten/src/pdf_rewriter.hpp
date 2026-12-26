@@ -24,19 +24,41 @@
 
 namespace pdf_flatten {
 
+/// Outcome of a flattening rewrite, separating the produced bytes from whether
+/// every transparent page was actually flattened. Callers must treat
+/// `ok == false` as a hard failure: the bytes may still contain transparency.
+struct FlattenReport {
+  std::vector<uint8_t> bytes;
+  bool ok = false;              // false => parse failed or transparency remains
+  int pages_total = 0;
+  int pages_with_transparency = 0;
+  int pages_flattened = 0;      // transparency removed (or none present)
+  int pages_failed = 0;         // had transparency but could not be flattened
+};
+
 /// Rewrites a raw PDF, compositing constant-fill transparency into opaque
 /// vector fills and treating near-opaque alpha as opaque. Regions that cannot
 /// be vectorized (shading/image/mixed/curves) are rasterized through
 /// `render_doc` at `dpi` and emitted as DeviceCMYK/DeviceRGB images (when
 /// `render_doc` is set).
 ///
+/// Unlike the previous void-returning contract, the result distinguishes a
+/// valid flattened file from one where a transparent page could not be
+/// flattened (e.g. the rasterizer failed or no render document was supplied).
+/// A transparent page that was left untouched is reported as a failure, never
+/// silently folded into a "success" result.
+///
 /// @param pdf        Raw PDF file bytes (as read from disk).
 /// @param render_doc A pdfium document loaded from the same bytes, used to
 ///                   render raster regions; may be null to skip rasterization.
 /// @param dpi        Raster resolution in dots per inch (defaults to 150).
-/// @returns The rewritten PDF bytes, or an empty vector on failure.
-std::vector<uint8_t> RewriteConstantFill(const std::vector<uint8_t>& pdf,
-                                         FPDF_DOCUMENT render_doc, float dpi);
+/// @returns The rewritten bytes plus a per-page flattening report. On parse or
+///          I/O failure `ok` is false and `bytes` is empty.
+/// @param transparency_quality Transparency quality percent (0–100); the grid
+///        threshold follows §6.20 (100 = off / 0xFFFF).
+FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
+                                   FPDF_DOCUMENT render_doc, float dpi,
+                                   double transparency_quality = 100.0);
 
 }  // namespace pdf_flatten
 

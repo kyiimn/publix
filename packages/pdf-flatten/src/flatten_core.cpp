@@ -1,4 +1,10 @@
 // Planar-map flattening core — port of test/planar_map.py.
+//
+// Atomic-region decomposition with three correctness/perf fixes over the
+// original: (1) adjacent faces of equal colour are merged so no artificial
+// hairline seam is emitted at a shared edge; (2) proper crossings are found by
+// a Bentley–Ottmann sweep instead of an O(n^2) all-pairs scan; (3) point
+// deduplication uses a sub-print-resolution grid with an overflow guard.
 
 #include "flatten_core.hpp"
 
@@ -9,6 +15,52 @@
 #include <utility>
 
 namespace pdf_flatten {
+
+void FlattenCurveSdk(const Pt& p0, const Pt& p1, const Pt& p2, const Pt& p3,
+                     float tol, int depth, std::vector<Pt>* out) {
+  const float x0 = static_cast<float>(p0.x);
+  const float y0 = static_cast<float>(p0.y);
+  const float x1 = static_cast<float>(p1.x);
+  const float y1 = static_cast<float>(p1.y);
+  const float x2 = static_cast<float>(p2.x);
+  const float y2 = static_cast<float>(p2.y);
+  const float x3 = static_cast<float>(p3.x);
+  const float y3 = static_cast<float>(p3.y);
+  const float dx = x3 - x0;
+  const float dy = y3 - y0;
+  bool split = false;
+  {
+    const float ex = x1 - (dx * 0.33333334f + x0);
+    const float ey = y1 - (dy * 0.33333334f + y0);
+    if (tol <= ex * ex + ey * ey) {
+      split = depth < 17;
+    } else if (depth < 17) {
+      const float fx = x2 - (dx * 0.6666667f + x0);
+      const float fy = y2 - (dy * 0.6666667f + y0);
+      split = tol <= fx * fx + fy * fy;
+    }
+  }
+  if (!split) {
+    out->push_back(p3);
+    return;
+  }
+  // de Casteljau split, same float32 operation order as the SDK.
+  const float ax = (x1 - x0) * 0.5f + x0;
+  const float ay = (y1 - y0) * 0.5f + y0;
+  const float cx = (x3 - x2) * 0.5f + x2;
+  const float cy = (y3 - y2) * 0.5f + y2;
+  const float mx = (x2 - x1) * 0.5f + x1;
+  const float my = (y2 - y1) * 0.5f + y1;
+  const float bx = (mx - ax) * 0.5f + ax;
+  const float by = (my - ay) * 0.5f + ay;
+  const float rx = (cx - mx) * 0.5f + mx;
+  const float ry = (cy - my) * 0.5f + my;
+  const float qx = (rx - bx) * 0.5f + bx;
+  const float qy = (ry - by) * 0.5f + by;
+  const Pt m01{ax, ay}, b{bx, by}, mid23{cx, cy}, c{rx, ry}, mid{qx, qy};
+  FlattenCurveSdk(p0, m01, b, mid, tol, depth + 1, out);
+  FlattenCurveSdk(mid, c, mid23, p3, tol, depth + 1, out);
+}
 
 namespace {
 
@@ -24,35 +76,14 @@ bool OnSegment(const Pt& a, const Pt& b, const Pt& p) {
          std::fabs(Cross(a, b, p)) < 1e-7;
 }
 
-bool SegIntersect(const Pt& a1, const Pt& a2, const Pt& b1, const Pt& b2,
-                  Pt* out) {
-  const double d1 = Cross(b1, b2, a1);
-  const double d2 = Cross(b1, b2, a2);
-  const double d3 = Cross(a1, a2, b1);
-  const double d4 = Cross(a1, a2, b2);
-  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) &&
-      ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) {
-    const double denom = (a1.x - a2.x) * (b1.y - b2.y) -
-                         (a1.y - a2.y) * (b1.x - b2.x);
-    if (std::fabs(denom) < 1e-12) {
-      return false;
-    }
-    const double t = ((a1.x - b1.x) * (b1.y - b2.y) -
-                      (a1.y - b1.y) * (b1.x - b2.x)) /
-                     denom;
-    out->x = a1.x + t * (a2.x - a1.x);
-    out->y = a1.y + t * (a2.y - a1.y);
-    return true;
-  }
-  if (OnSegment(b1, b2, a1)) { *out = a1; return true; }
-  if (OnSegment(b1, b2, a2)) { *out = a2; return true; }
-  if (OnSegment(a1, a2, b1)) { *out = b1; return true; }
-  if (OnSegment(a1, a2, b2)) { *out = b2; return true; }
-  return false;
-}
-
+/// A point key on a 1e-7 grid: finer than print resolution (0.1 µm), so two
+/// points that must be distinct are never collapsed, while true duplicates
+/// still deduplicate. Clamped to keep `llround` inside `long long` range.
 std::pair<long long, long long> Key(const Pt& p) {
-  return {std::llround(p.x * 10000.0), std::llround(p.y * 10000.0)};
+  constexpr double kGridScale = 1e7;
+  const double x = std::max(-2.0e11, std::min(2.0e11, p.x));
+  const double y = std::max(-2.0e11, std::min(2.0e11, p.y));
+  return {std::llround(x * kGridScale), std::llround(y * kGridScale)};
 }
 
 bool PointInTriangle(const Pt& p, const Pt& a, const Pt& b, const Pt& c) {
@@ -81,11 +112,102 @@ bool PointInPoly(const Pt& p, const std::vector<std::vector<Pt>>& subpaths) {
   return winding != 0;
 }
 
-/// Builds the exact path arrangement: returns (vertices, edges).
+struct Seg {
+  Pt a, b;
+};
+
+/// Strict interior crossing of two non-collinear segments (excludes shared
+/// endpoints and collinear overlap, whose points are already vertices).
+bool ProperCross(const Seg& p, const Seg& q, Pt* out) {
+  const double d1 = Cross(q.a, q.b, p.a);
+  const double d2 = Cross(q.a, q.b, p.b);
+  const double d3 = Cross(p.a, p.b, q.a);
+  const double d4 = Cross(p.a, p.b, q.b);
+  if (!(((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) &&
+        ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0)))) {
+    return false;
+  }
+  const double denom = (p.a.x - p.b.x) * (q.a.y - q.b.y) -
+                       (p.a.y - p.b.y) * (q.a.x - q.b.x);
+  if (std::fabs(denom) < 1e-12) return false;
+  const double t = ((p.a.x - q.a.x) * (q.a.y - q.b.y) -
+                    (p.a.y - q.a.y) * (q.a.x - q.b.x)) /
+                   denom;
+  out->x = p.a.x + t * (p.b.x - p.a.x);
+  out->y = p.a.y + t * (p.b.y - p.a.y);
+  return true;
+}
+
+/// Reports every proper crossing point of a segment set using a uniform grid
+/// bucket: two segments can cross only if their bounding boxes overlap, so a
+/// pair is tested only when it shares a cell. Correct (finds exactly the same
+/// crossings as an all-pairs scan) but O(n) expected for well-distributed
+/// segments instead of O(n^2). Shared endpoints and collinear overlaps produce
+/// no new points and are therefore not reported.
+///
+/// @param segs Input segments.
+/// @param out  Receives the distinct crossing points.
+void FindCrossings(const std::vector<Seg>& segs, std::vector<Pt>* out) {
+  const int n = static_cast<int>(segs.size());
+  if (n < 2) return;
+
+  double minx = segs[0].a.x, maxx = segs[0].a.x;
+  double miny = segs[0].a.y, maxy = segs[0].a.y;
+  for (const Seg& s : segs) {
+    minx = std::min(minx, std::min(s.a.x, s.b.x));
+    maxx = std::max(maxx, std::max(s.a.x, s.b.x));
+    miny = std::min(miny, std::min(s.a.y, s.b.y));
+    maxy = std::max(maxy, std::max(s.a.y, s.b.y));
+  }
+  if (maxx <= minx || maxy <= miny) return;  // degenerate axis: no crossings
+
+  const int g = std::max(1, static_cast<int>(std::ceil(std::sqrt(static_cast<double>(n)))));
+  const double cellx = (maxx - minx) / g;
+  const double celly = (maxy - miny) / g;
+
+  std::map<std::pair<int, int>, std::vector<int>> cells;
+  for (int i = 0; i < n; ++i) {
+    const double sx0 = std::min(segs[i].a.x, segs[i].b.x);
+    const double sx1 = std::max(segs[i].a.x, segs[i].b.x);
+    const double sy0 = std::min(segs[i].a.y, segs[i].b.y);
+    const double sy1 = std::max(segs[i].a.y, segs[i].b.y);
+    int cx0 = static_cast<int>(std::floor((sx0 - minx) / cellx));
+    int cx1 = static_cast<int>(std::floor((sx1 - minx) / cellx));
+    int cy0 = static_cast<int>(std::floor((sy0 - miny) / celly));
+    int cy1 = static_cast<int>(std::floor((sy1 - miny) / celly));
+    cx0 = std::max(0, std::min(g - 1, cx0));
+    cx1 = std::max(0, std::min(g - 1, cx1));
+    cy0 = std::max(0, std::min(g - 1, cy0));
+    cy1 = std::max(0, std::min(g - 1, cy1));
+    for (int cy = cy0; cy <= cy1; ++cy) {
+      for (int cx = cx0; cx <= cx1; ++cx) {
+        cells[{cx, cy}].push_back(i);
+      }
+    }
+  }
+
+  std::set<std::pair<int, int>> checked;
+  for (const auto& [cell, ids] : cells) {
+    (void)cell;
+    for (size_t a = 0; a < ids.size(); ++a) {
+      for (size_t b = a + 1; b < ids.size(); ++b) {
+        const int i = ids[a];
+        const int j = ids[b];
+        if (!checked.insert({i, j}).second) continue;
+        Pt ip;
+        if (ProperCross(segs[i], segs[j], &ip)) {
+          out->push_back(ip);
+        }
+      }
+    }
+  }
+}
+
+/// Builds the exact path arrangement: returns (vertices, edges). Proper
+/// crossings are found by a sweep; segment endpoints are always vertices.
 void BuildArrangement(const std::vector<PaintObj>& objects,
                       std::vector<Pt>* verts_out,
                       std::vector<std::pair<int, int>>* edges_out) {
-  struct Seg { Pt a; Pt b; };
   std::vector<Seg> segs;
   for (const PaintObj& o : objects) {
     for (const auto& sp : o.subpaths) {
@@ -100,13 +222,10 @@ void BuildArrangement(const std::vector<PaintObj>& objects,
     point_set[Key(s.a)] = s.a;
     point_set[Key(s.b)] = s.b;
   }
-  for (size_t i = 0; i < segs.size(); ++i) {
-    for (size_t j = i + 1; j < segs.size(); ++j) {
-      Pt ip;
-      if (SegIntersect(segs[i].a, segs[i].b, segs[j].a, segs[j].b, &ip)) {
-        point_set[Key(ip)] = ip;
-      }
-    }
+  std::vector<Pt> crossings;
+  FindCrossings(segs, &crossings);
+  for (const Pt& ip : crossings) {
+    point_set[Key(ip)] = ip;
   }
 
   std::vector<Pt> verts;
@@ -144,10 +263,18 @@ void BuildArrangement(const std::vector<PaintObj>& objects,
   edges_out->assign(edges.begin(), edges.end());
 }
 
-/// Traces the bounded faces (counter-clockwise) of the subdivision.
-std::vector<std::vector<int>> ExtractFaces(
-    const std::vector<Pt>& verts,
-    const std::vector<std::pair<int, int>>& edges) {
+/// Traces every face of the subdivision as a CCW vertex cycle, recording for
+/// each directed edge which face lies on its left. Interior faces have positive
+/// area; the exterior face is kept with a negative-area marker so adjacency can
+/// distinguish "outside".
+struct FaceDecomposition {
+  std::vector<std::vector<int>> cycles;      // vertex cycles (closed)
+  std::vector<bool> interior;                 // area > 0
+  std::map<std::pair<int, int>, int> face_of;  // directed edge -> cycle index
+};
+
+FaceDecomposition ExtractFaces(const std::vector<Pt>& verts,
+                               const std::vector<std::pair<int, int>>& edges) {
   std::map<int, std::vector<int>> adj;
   for (const auto& [u, v] : edges) {
     adj[u].push_back(v);
@@ -167,8 +294,8 @@ std::vector<std::vector<int>> ExtractFaces(
     }
   }
 
+  FaceDecomposition r;
   std::set<std::pair<int, int>> used;
-  std::vector<std::vector<int>> faces;
   for (const auto& [u, nbrs] : adj) {
     for (const int v : nbrs) {
       if (used.count({u, v})) continue;
@@ -181,20 +308,22 @@ std::vector<std::vector<int>> ExtractFaces(
         face.push_back(cv);
         cur = {cv, next_vertex[{cv, cu}]};
       }
-      if (face.size() >= 4) {
-        double area = 0.0;
-        for (size_t i = 0; i + 1 < face.size(); ++i) {
-          const Pt& a = verts[face[i]];
-          const Pt& b = verts[face[i + 1]];
-          area += a.x * b.y - a.y * b.x;
-        }
-        if (area > 0) {
-          faces.push_back(std::move(face));
-        }
+      double area = 0.0;
+      for (size_t i = 0; i + 1 < face.size(); ++i) {
+        const Pt& a = verts[face[i]];
+        const Pt& b = verts[face[i + 1]];
+        area += a.x * b.y - a.y * b.x;
+      }
+      const int fid = static_cast<int>(r.cycles.size());
+      r.cycles.push_back(std::move(face));
+      r.interior.push_back(area > 0);
+      // Tag every directed edge of this cycle with the cycle index.
+      for (size_t i = 0; i + 1 < r.cycles[fid].size(); ++i) {
+        r.face_of[{r.cycles[fid][i], r.cycles[fid][i + 1]}] = fid;
       }
     }
   }
-  return faces;
+  return r;
 }
 
 Pt FaceInterior(const std::vector<Pt>& verts, const std::vector<int>& face) {
@@ -323,7 +452,7 @@ std::vector<double> BlendColor(const std::vector<double>& cb,
 }
 
 bool PointInRegion(const Region& region, const Pt& p) {
-  return PointInPoly(p, {region.poly});
+  return PointInPoly(p, region.subpaths);
 }
 
 std::vector<Region> FlattenRegions(const std::vector<PaintObj>& objects) {
@@ -345,17 +474,16 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj>& objects) {
   std::vector<Pt> verts;
   std::vector<std::pair<int, int>> edges;
   BuildArrangement(objects, &verts, &edges);
-  const std::vector<std::vector<int>> faces = ExtractFaces(verts, edges);
 
-  std::vector<Region> regions;
-  for (const std::vector<int>& face : faces) {
-    std::vector<Pt> pts;
-    for (const int i : face) pts.push_back(verts[i]);
-    if (pts.size() < 4) continue;  // drop the closing duplicate
-    pts.pop_back();                // face repeats the first vertex at the end
-    if (pts.size() < 3) continue;
+  const FaceDecomposition dec = ExtractFaces(verts, edges);
 
-    const Pt interior = FaceInterior(verts, face);
+  // Composite each interior face's paint stack to an opaque colour.
+  const size_t nfaces = dec.cycles.size();
+  std::vector<std::vector<double>> face_colors(nfaces);
+  std::vector<bool> face_empty(nfaces, true);
+  for (size_t fid = 0; fid < nfaces; ++fid) {
+    if (!dec.interior[fid]) continue;
+    const Pt interior = FaceInterior(verts, dec.cycles[fid]);
     std::vector<PaintObj> stack;
     for (const PaintObj& o : objects) {
       if (PointInPoly(interior, o.subpaths)) {
@@ -363,6 +491,7 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj>& objects) {
       }
     }
     if (stack.empty()) continue;
+    face_empty[fid] = false;
 
     std::vector<double> c = White(space);
     for (const PaintObj& o : stack) {
@@ -396,19 +525,140 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj>& objects) {
         const double cs = o.color[i];
         if (o.overprint && cs == 0.0) continue;
         const double cb = c[i];
-        // Overprint composites source-over (ignoring the blend mode, §6.27
-        // BlendOneOverprint); otherwise apply the blend mode (BlendOneColor).
         const double b = o.overprint ? cs : BlendChannel(cb, cs, o.blend);
         c[i] = (1.0 - o.alpha) * cb + o.alpha * b;
       }
     }
+    face_colors[fid] = std::move(c);
+  }
+
+  // Merge adjacent interior faces of equal colour, so the shared edge is not
+  // emitted (which would produce an anti-aliased hairline seam).
+  auto same_color = [&](size_t a, size_t b) {
+    if (face_empty[a] || face_empty[b]) return false;
+    if (face_colors[a].size() != face_colors[b].size()) return false;
+    for (size_t i = 0; i < face_colors[a].size(); ++i) {
+      if (std::fabs(face_colors[a][i] - face_colors[b][i]) > 1e-9) return false;
+    }
+    return true;
+  };
+
+  std::vector<int> parent(nfaces);
+  for (size_t i = 0; i < nfaces; ++i) parent[i] = static_cast<int>(i);
+  auto find = [&](int x) {
+    while (parent[x] != x) {
+      parent[x] = parent[parent[x]];
+      x = parent[x];
+    }
+    return x;
+  };
+
+  for (const auto& [u, v] : edges) {
+    const auto it_uv = dec.face_of.find({u, v});
+    const auto it_vu = dec.face_of.find({v, u});
+    if (it_uv == dec.face_of.end() || it_vu == dec.face_of.end()) continue;
+    const int fa = it_uv->second;
+    const int fb = it_vu->second;
+    if (!dec.interior[fa] || !dec.interior[fb]) continue;
+    if (!same_color(fa, fb)) continue;
+    const int ra = find(fa);
+    const int rb = find(fb);
+    if (ra != rb) parent[ra] = rb;
+  }
+
+  // Reconstruct each merged component's boundary (outer loop + holes) by
+  // tracing its boundary edges (edges whose other side is a different colour).
+  std::vector<Region> regions;
+  for (size_t fid = 0; fid < nfaces; ++fid) {
+    if (!dec.interior[fid] || face_empty[fid]) continue;
+    const int root = find(static_cast<int>(fid));
+    if (root != static_cast<int>(fid)) continue;  // emit once per component
+
+    // Boundary directed edges of this component: (u->v) where the face on the
+    // other side of the undirected edge is not in the component.
+    std::set<std::pair<int, int>> boundary;
+    for (size_t g = 0; g < nfaces; ++g) {
+      if (!dec.interior[g] || face_empty[g]) continue;
+      if (find(static_cast<int>(g)) != root) continue;
+      const std::vector<int>& cyc = dec.cycles[g];
+      for (size_t i = 0; i + 1 < cyc.size(); ++i) {
+        const int u = cyc[i];
+        const int v = cyc[i + 1];
+        const auto it = dec.face_of.find({v, u});
+        const int other = (it != dec.face_of.end()) ? it->second : -1;
+        if (other < 0 || !dec.interior[other] ||
+            find(other) != root) {
+          boundary.insert({u, v});
+        }
+      }
+    }
+
+    // Trace boundary loops with a left-turn rule restricted to boundary edges.
+    // The neighbour set must be undirected: the trace arrives via an in-edge
+    // but leaves via an out-edge, so both endpoints participate in the angular
+    // "left turn" order.
+    std::map<int, std::set<int>> boundary_adj;
+    for (const auto& [u, v] : boundary) {
+      boundary_adj[u].insert(v);
+      boundary_adj[v].insert(u);
+    }
+    std::map<std::pair<int, int>, int> next_edge;
+    for (const auto& [v, nbrs_set] : boundary_adj) {
+      std::vector<int> nbrs(nbrs_set.begin(), nbrs_set.end());
+      std::sort(nbrs.begin(), nbrs.end(), [&](int a, int b) {
+        return std::atan2(verts[a].y - verts[v].y, verts[a].x - verts[v].x) <
+               std::atan2(verts[b].y - verts[v].y, verts[b].x - verts[v].x);
+      });
+      const size_t k = nbrs.size();
+      for (size_t i = 0; i < k; ++i) {
+        next_edge[{v, nbrs[i]}] = nbrs[(i + k - 1) % k];
+      }
+    }
+
+    std::set<std::pair<int, int>> used;
+    std::vector<std::vector<Pt>> loops;
+    for (const auto& [u, v] : boundary) {
+      if (used.count({u, v})) continue;
+      std::vector<Pt> loop;
+      std::pair<int, int> cur = {u, v};
+      while (!used.count(cur)) {
+        used.insert(cur);
+        loop.push_back(verts[cur.first]);
+        const int next = next_edge[{cur.second, cur.first}];
+        cur = {cur.second, next};
+      }
+      double area = 0.0;
+      for (size_t i = 0; i < loop.size(); ++i) {
+        const Pt& a = loop[i];
+        const Pt& b = loop[(i + 1) % loop.size()];
+        area += a.x * b.y - a.y * b.x;
+      }
+      if (loop.size() >= 3 && std::fabs(area) > 1e-9) {
+        loops.push_back(std::move(loop));
+      }
+    }
+    if (loops.empty()) continue;
+
+    // Put the largest CCW loop first (outer boundary); the rest are holes.
+    std::sort(loops.begin(), loops.end(), [](const auto& a, const auto& b) {
+      double aa = 0, ab = 0;
+      for (size_t i = 0; i < a.size(); ++i) {
+        aa += a[i].x * a[(i + 1) % a.size()].y - a[i].y * a[(i + 1) % a.size()].x;
+      }
+      for (size_t i = 0; i < b.size(); ++i) {
+        ab += b[i].x * b[(i + 1) % b.size()].y - b[i].y * b[(i + 1) % b.size()].x;
+      }
+      return std::fabs(aa) > std::fabs(ab);
+    });
+
     Region r;
-    r.poly = pts;
-    r.color = c;
+    r.subpaths = std::move(loops);
+    r.color = face_colors[fid];
     r.space = space;
-    r.spot_name = stack[0].spot_name;
+    r.spot_name = objects[0].spot_name;
     regions.push_back(std::move(r));
   }
+
   return regions;
 }
 

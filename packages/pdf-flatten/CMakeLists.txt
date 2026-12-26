@@ -33,6 +33,14 @@ add_executable(flatten-pdf
   src/pdf_rewriter.cpp
   src/flatten_core.cpp
   src/grid_heuristic.cpp
+  src/stroke.cpp
+  src/server_shape.cpp
+  src/path_stroker.cpp
+  src/offset_computer.cpp
+  src/contour_generator.cpp
+  src/thick_stroker.cpp
+  src/dash_stroker.cpp
+  src/path_stroker_runner.cpp
   src/cmyk.cpp)
 target_link_libraries(flatten-pdf PRIVATE pdfium z lcms2)
 target_include_directories(flatten-pdf PRIVATE "${PDFIUM_ROOT}/include" src)
@@ -41,3 +49,72 @@ target_include_directories(flatten-pdf PRIVATE "${PDFIUM_ROOT}/include" src)
 set_target_properties(flatten-pdf PROPERTIES
   BUILD_RPATH "${PDFIUM_ROOT}/lib"
   INSTALL_RPATH "${PDFIUM_ROOT}/lib")
+
+# --- Unit test: GridHash2D phase-2 outline-crossing accumulation (§6.35) ---
+add_executable(grid_heuristic_test
+  test/grid_heuristic_test.cpp
+  src/grid_heuristic.cpp
+  src/flatten_core.cpp
+  src/stroke.cpp
+  src/server_shape.cpp
+  src/path_stroker.cpp
+  src/offset_computer.cpp
+  src/contour_generator.cpp
+  src/thick_stroker.cpp
+  src/dash_stroker.cpp)
+target_include_directories(grid_heuristic_test PRIVATE "${PDFIUM_ROOT}/include" src)
+
+# --- Unit test: ContourGenerator (0x51d310 / 0x51d590) ---
+add_executable(contour_generator_test
+  test/contour_generator_test.cpp
+  src/contour_generator.cpp
+  src/path_stroker.cpp)
+target_include_directories(contour_generator_test PRIVATE "${PDFIUM_ROOT}/include" src)
+
+# --- Unit test: OffsetComputerLoop (0x522880 / 0x522c20 / 0x522f10) ---
+add_executable(offset_computer_test
+  test/offset_computer_test.cpp
+  src/offset_computer.cpp
+  src/path_stroker.cpp)
+target_include_directories(offset_computer_test PRIVATE "${PDFIUM_ROOT}/include" src)
+
+# --- Unit test: ThickContourStroker + join/cap builders (0x51fa40..0x522810) ---
+add_executable(thick_stroker_test
+  test/thick_stroker_test.cpp
+  src/thick_stroker.cpp
+  src/offset_computer.cpp
+  src/path_stroker.cpp
+  src/stroke.cpp
+  src/flatten_core.cpp)
+target_include_directories(thick_stroker_test PRIVATE "${PDFIUM_ROOT}/include" src)
+
+# --- Unit test: CArcGenerator arc primitive (0x5243a0 / 0x524d90 / 0x66f950) ---
+add_executable(arc_generator_test
+  test/arc_generator_test.cpp
+  src/stroke.cpp
+  src/flatten_core.cpp)
+target_include_directories(arc_generator_test PRIVATE "${PDFIUM_ROOT}/include" src)
+
+# --- Unit test: DashContourStroker (0x51ea40..0x5227f0) ---
+add_executable(dash_stroker_test
+  test/dash_stroker_test.cpp
+  src/dash_stroker.cpp
+  src/thick_stroker.cpp
+  src/offset_computer.cpp
+  src/path_stroker.cpp
+  src/stroke.cpp
+  src/flatten_core.cpp)
+target_include_directories(dash_stroker_test PRIVATE "${PDFIUM_ROOT}/include" src)
+
+# --- Unit test: PathStroker entry points + full stroke pipeline (0x527a70 / 0x527e00) ---
+add_executable(path_stroker_runner_test
+  test/path_stroker_runner_test.cpp
+  src/path_stroker_runner.cpp
+  src/stroke.cpp
+  src/dash_stroker.cpp
+  src/thick_stroker.cpp
+  src/offset_computer.cpp
+  src/contour_generator.cpp
+  src/path_stroker.cpp
+  src/flatten_core.cpp)
+target_include_directories(path_stroker_runner_test PRIVATE "${PDFIUM_ROOT}/include" src)

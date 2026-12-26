@@ -10,7 +10,7 @@ import sys
 import os
 
 
-def build_pdf(objects):
+def build_pdf(objects, trailer_extra=b""):
     out = bytearray(b"%PDF-1.4\n")
     offsets = []
     for i, body in enumerate(objects, 1):
@@ -20,7 +20,9 @@ def build_pdf(objects):
     out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
     for off in offsets:
         out += f"{off:010d} 00000 n \n".encode()
-    out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    extra = (b" " + trailer_extra) if trailer_extra else b""
+    out += (f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R".encode() +
+            extra + b" >>\nstartxref\n" + f"{xref}\n%%EOF\n".encode())
     return out
 
 
@@ -199,7 +201,8 @@ def nearopaque_pdf():
     # opaque and it must NOT be rasterized or alpha-composited.
     stream = b"/GS1 gs\n1 0 0 rg\n150 150 300 200 re\nf\n"
     return page_objects(
-        b"<< /Type /ExtGState /CA 0.999 /ca 0.999 >>", b"<< >>", stream, [])
+        b"<< /Type /ExtGState /CA 0.999 /ca 0.999 >>",
+        b"<< /ExtGState << /GS1 4 0 R >> >>", stream, [])
 
 
 def smask_pdf():
@@ -338,6 +341,55 @@ def smask_path_pdf():
         [b"<< /FunctionType 2 /Domain [0 1] /C0 [0.5] /C1 [0.5] /N 1 >>"])
 
 
+def gsreset_pdf():
+    # GS1 applies /ca 0.5, then GS2 (an empty ExtGState) must reset the fill
+    # alpha to opaque per §8.4.5. A stale-alpha bug would composite the second
+    # (red) rect at 50% instead of opaque.
+    stream = (b"/GS1 gs\n0 0 0 rg\n50 50 100 100 re\nf\n"
+              b"/GS2 gs\n1 0 0 rg\n100 100 50 50 re\nf\n")
+    return page_objects(
+        b"<< /Type /ExtGState /ca 0.5 >>",
+        b"<< /ExtGState << /GS1 4 0 R /GS2 5 0 R >> >>", stream,
+        [b"<< /Type /ExtGState >>"])
+
+
+def shading_plus_fill_pdf():
+    # A semi-transparent fill over a smooth shading: the composite is not a
+    # constant colour, so the page must rasterize (never drop the shading).
+    resources = b"<< /ExtGState << /GS1 4 0 R >> /Shading << /Sh1 5 0 R >> >>"
+    stream = b"q /GS1 gs\n0 0 0 rg\n50 50 100 100 re\nf\nQ\nq\n/Sh1 sh\nQ\n"
+    return page_objects(SEMI_TRANSPARENT, resources, stream, [
+        (b"<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 200 0] "
+         b"/Function 6 0 R /Extend [true true] >>"),
+        b"<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >>",
+    ])
+
+
+def stitch_pdf():
+    # Two overlapping opaque red rectangles of identical colour: the flattener
+    # must merge them into a single region so no hairline seam is emitted at
+    # the shared (internal) boundary.
+    stream = b"1 0 0 rg\n0 0 100 100 re f\n1 0 0 rg\n50 0 100 100 re f\n"
+    return build_pdf([
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << >> /Contents 4 0 R >>",
+        b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"endstream",
+    ])
+
+
+def encrypted_pdf():
+    # A document whose trailer carries /Encrypt. The flattener must refuse it
+    # cleanly (non-zero exit) rather than emit a corrupt, un-decrypted PDF.
+    return build_pdf([
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] "
+        b"/Resources << >> /Contents 4 0 R >>",
+        b"<< /Length 29 >>\nstream\n1 0 0 rg\n50 50 100 100 re\nf\nendstream",
+    ], trailer_extra=b"/Encrypt 9 0 R")
+
+
 def cjk_text_pdf():
     # CJK text (Type0 CIDFont, hex string) at 50% alpha. The flattener must
     # detect the hex-string text and rasterize it (or keep it as text), rather
@@ -382,6 +434,10 @@ def main():
         "clip.pdf": clip_pdf(),
         "smask_path.pdf": smask_path_pdf(),
         "cjk_text.pdf": cjk_text_pdf(),
+        "gsreset.pdf": gsreset_pdf(),
+        "shading_plus_fill.pdf": shading_plus_fill_pdf(),
+        "encrypted.pdf": encrypted_pdf(),
+        "stitch.pdf": stitch_pdf(),
     }
     for name, data in fixtures.items():
         path = os.path.join(out_dir, name)
