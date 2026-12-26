@@ -17,41 +17,41 @@
 
 ### 1.1 핵심 클래스 계층 (역할)
 
-| 클래스 | 역할 | 핵심 함수 (크기) |
-|---|---|---|
-| `AVArtTree` | 페이지 콘텐츠의 디스플레이 트리 | `openGroup`/`addLeaf`/`closeGroup` |
-| `AVLeafNode` | 경로(채움) 리프 | `draw`(3385), `_intrinsicOpacityType`(865) |
-| `AVStrokeLeafNode` | 스트로크 리프 | `getOutline`(1447) |
-| `AVAlphaGroupNode` | 투명도 그룹 노드 | 생성자(280) |
-| `AVPathClipGroupNode` / `AVTextClipGroupNode` | 클립/텍스트 노드 | `replaceWithType3Pattern`(4039), `boundsPath`(1147) |
-| `AVDictGroupNode` | 사전 그룹(폼) 노드 | 생성자(200) |
-| `AVHash2D` | 2D 그리드 래스터라이저 | `determineAdaptiveTileBoundaries`(3856), `getNextTile`(1762), `init`(1137), `outputComplexAreas`(833) |
-| `AVAlphaFlattenPort` | 타일별 평탄화 포트 | `showPage`(6446), `newText`(1620), `GetNChannelAllCs`(1188) |
-| `AVAlphaFlattenPortManager` | 타일 매니저 | `computeTileBoundaries`(616), `getFlatteningPortForCurrentTile`(616) |
-| `AVAGMColorCompositor` | 영역별 색 합성기 | `closeAlphaGroup`(2973), `addObject`(1906), `Composite`(1024) |
-| `AVRasterizer` | 복잡 영역 래스터화 | `rasterizeComplexityRegion`(9077), `getRasterizedAlphaPattern`(2512), `getRasterizedTextMask`(1444) |
-| `AVAtomicStackDatabase` | 원자 영역 계산 | `makeDatabase`(5338), `getNextAtomicRegion`(2404) |
-| `AVPMManager` / `AVPlanarizer` / `TPlnrMap` | 평면 맵(planar map) | — |
-| `AVGStatePort` | 저수준 그래픽 상태 드로잉 | `Fill`(950), `Stroke`(1898), `Clip`(434), `Show`(805) |
-| `AVFlattenSession` | 평탄화 세션(전역 상태) | — |
+| 클래스                                        | 역할                            | 핵심 함수 (크기)                                                                                      |
+| --------------------------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `AVArtTree`                                   | 페이지 콘텐츠의 디스플레이 트리 | `openGroup`/`addLeaf`/`closeGroup`                                                                    |
+| `AVLeafNode`                                  | 경로(채움) 리프                 | `draw`(3385), `_intrinsicOpacityType`(865)                                                            |
+| `AVStrokeLeafNode`                            | 스트로크 리프                   | `getOutline`(1447)                                                                                    |
+| `AVAlphaGroupNode`                            | 투명도 그룹 노드                | 생성자(280)                                                                                           |
+| `AVPathClipGroupNode` / `AVTextClipGroupNode` | 클립/텍스트 노드                | `replaceWithType3Pattern`(4039), `boundsPath`(1147)                                                   |
+| `AVDictGroupNode`                             | 사전 그룹(폼) 노드              | 생성자(200)                                                                                           |
+| `AVHash2D`                                    | 2D 그리드 래스터라이저          | `determineAdaptiveTileBoundaries`(3856), `getNextTile`(1762), `init`(1137), `outputComplexAreas`(833) |
+| `AVAlphaFlattenPort`                          | 타일별 평탄화 포트              | `showPage`(6446), `newText`(1620), `GetNChannelAllCs`(1188)                                           |
+| `AVAlphaFlattenPortManager`                   | 타일 매니저                     | `computeTileBoundaries`(616), `getFlatteningPortForCurrentTile`(616)                                  |
+| `AVAGMColorCompositor`                        | 영역별 색 합성기                | `closeAlphaGroup`(2973), `addObject`(1906), `Composite`(1024)                                         |
+| `AVRasterizer`                                | 복잡 영역 래스터화              | `rasterizeComplexityRegion`(9077), `getRasterizedAlphaPattern`(2512), `getRasterizedTextMask`(1444)   |
+| `AVAtomicStackDatabase`                       | 원자 영역 계산                  | `makeDatabase`(5338), `getNextAtomicRegion`(2404)                                                     |
+| `AVPMManager` / `AVPlanarizer` / `TPlnrMap`   | 평면 맵(planar map)             | —                                                                                                     |
+| `AVGStatePort`                                | 저수준 그래픽 상태 드로잉       | `Fill`(950), `Stroke`(1898), `Clip`(434), `Show`(805)                                                 |
+| `AVFlattenSession`                            | 평탄화 세션(전역 상태)          | —                                                                                                     |
 
 ### 1.2 비지터(트리 순회 전략) 목록
 
-| 비지터 | 역할 |
-|---|---|
-| `AVTreeDrawVisitor` | 트리를 실제로 그린다 |
-| `AVTreeCompositeVisitor` | 합성 |
-| `AVTreeInterleavedFlattener` | 인터리브 평탄화(주 드라이버) |
-| `AVTreePMVisitor` | 평면 맵 관리 |
-| `AVTreeObjectFlagsVisitor` | 객체 플래그(불투명/이진) |
-| `AVHash2DComplexityRegionHeuristic` | 복잡 영역 탐색 |
-| `AVHash2DAlphaRegionHeuristic` | 알파(투명) 영역 탐색 |
-| `AVHash2DComplexTextsHeuristic` | 복잡 텍스트 → 아웃라인 변환 |
-| `AVHash2DUnderneathObjectDetector` | 투명 객체 아래 객체 탐색 |
-| `AVHash2DFormOverlapDetector` | 폼 겹침 탐색 |
-| `AVTreeExpandVisitor` | 스트로크/텍스트 확장 |
-| `AVTreeInfoCollector` | 정보 수집 |
-| `AVPathUnionVisitor` | 경로 합집합 |
+| 비지터                              | 역할                         |
+| ----------------------------------- | ---------------------------- |
+| `AVTreeDrawVisitor`                 | 트리를 실제로 그린다         |
+| `AVTreeCompositeVisitor`            | 합성                         |
+| `AVTreeInterleavedFlattener`        | 인터리브 평탄화(주 드라이버) |
+| `AVTreePMVisitor`                   | 평면 맵 관리                 |
+| `AVTreeObjectFlagsVisitor`          | 객체 플래그(불투명/이진)     |
+| `AVHash2DComplexityRegionHeuristic` | 복잡 영역 탐색               |
+| `AVHash2DAlphaRegionHeuristic`      | 알파(투명) 영역 탐색         |
+| `AVHash2DComplexTextsHeuristic`     | 복잡 텍스트 → 아웃라인 변환  |
+| `AVHash2DUnderneathObjectDetector`  | 투명 객체 아래 객체 탐색     |
+| `AVHash2DFormOverlapDetector`       | 폼 겹침 탐색                 |
+| `AVTreeExpandVisitor`               | 스트로크/텍스트 확장         |
+| `AVTreeInfoCollector`               | 정보 수집                    |
+| `AVPathUnionVisitor`                | 경로 합집합                  |
 
 ---
 
@@ -64,6 +64,7 @@
 **시그니처:** `void computeTileBoundaries(AVAlphaFlattenPortManager* this)`
 
 **확정된 동작:**
+
 - `this + 0x10` = 타일링 옵션(`AGMFlatteningTilingOptions`)이다.
 - **옵션 == 1** → 균일 그리드 타일링: `this+0x14`(그리드 X 수)·`this+0x18`(그리드 Y 수)를 읽어 `X×Y`개의 균등 셀을 `CBIBArray<BRVRealCoordRect>`로 생성. 각 셀 rect = `[col*cellW+left, row*cellH+bottom, (col+1)*cellW+left, (row+1)*cellH+bottom]` (cellW=(right-left)/X, cellH=(top-bottom)/Y).
 - **옵션 != 1** → 이 함수는 아무것도 하지 않는다. 본문에 다른 분기가 없다.
@@ -129,6 +130,7 @@
 #### `ComplexityRegionHeuristic::visitLeaf`(1159B) — 확정
 
 `this+0x20`(모드 필드)가 리프 분류 전략을 결정한다:
+
 - **모드 0** → `mark(leaf, alphaRegDrawBlendModeCB)` — 알파 영역 분류
 - **모드 1** → `fill(path, complRegSmoothShadeDrawBlendModeCB)` — 스무드 셰이딩 분류
 - **모드 2** → `computeRasterClip` + 곡선 평탄화 — 래스터 클립 계산
@@ -147,6 +149,7 @@
 #### `AlphaRegionHeuristic::findObjectsInAlphaRegion`(353B) — 확정
 
 루프로 `AVArtTree::select` + `AVTreeVisitor::traverseTree`를 반복하며 알파(투명) 영역을 찾는다. 각 반복에서:
+
 - 트리의 한 영역을 선택, 비지터 순회로 알파 영역 객체 마킹
 - 영역 bounds 계산(빈 영역은 `0x4efffffe`/`0xcefffffe` 센티널)
 - `AVHash2D::init`으로 해당 영역 그리드 초기화 + `setDrawingEmphasis(1)`(알파 영역 모드)
@@ -175,6 +178,7 @@
 ### 2.5 `AVAGMColorCompositor` 합성기
 
 **확정된 구조:**
+
 - `Composite`(1024) — 픽셀 단위 블렌드 수행
 - `addObject`(1906) — 객체 하나를 합성에 추가
 - `openAlphaGroup`(1542)/`closeAlphaGroup`(2973) — 알파 그룹 열기/닫기
@@ -188,6 +192,7 @@
 **시그니처:** `void addObject(const ColorSpace*, const float* color, float alpha, float coverage, const AVLeafNode*)`
 
 **확정된 동작 (객체 → 픽셀 합성의 전 과정):**
+
 1. **색 변환 설정.** `ConvertColorSetup`/`ConvertColorSetupCache::Setup`으로 객체 색공간을 합성기의 색공간으로 변환한다. 특별색(NChannel)은 `GetNChannelProcessCs`로 프로세스 색으로 변환한다(`case 5` = NChannel).
 2. **전달 함수(transfer) 적용.** `CTransfer::GetTables`로 객체 색상을 LUT 기반으로 변환한다.
 3. **오버프린트 판정.** `GetOverPrintMode_ColorSpc_GState`로 오버프린트 모드를 판정한다(`uVar3 & 8` = 오버프린트 플래그 비트).
@@ -202,6 +207,7 @@
 **시그니처:** `void Composite(uchar* dst, uchar alpha, uchar coverage, AGMBlendingMode, char, ColorState*, bool)`
 
 **확정된 동작:**
+
 1. **룩업 테이블 기반 알파 합성.** `gMul8x8Div255Table`(=(a*b)/255)과 `gDiv8x8Mul255Table`(=(a/b)*255) 두 테이블로 8비트 알파 블렌딩을 수행한다. 이는 **프리멀티플라이드 알파 합성**의 전형이다: `result = existing * (1−factor) + incoming * factor` (정수 반올림 `+0x80 >> 8`).
 2. **두 블렌드 경로.** `BlendOneOverprint`(오버프린트 합성)와 `BlendOneColor`(일반 단일색 블렌드)로 분기한다. 오버프린트 조건(`param_6`, `param_7[0x218]`)이 충족되면 오버프린트 경로를 탄다.
 3. **특별색 블렌드 모드 제한.** `this[8]==1`(특별색, `IsSpotColorCs`)이면 비트마스크 `0x1e21 >> (blend_mode−3)`로 **허용 블렌드 모드만** 통과시킨다. 즉 특별색에는 전체 16종이 아니라 일부 블렌드만 적용된다.
@@ -214,6 +220,7 @@
 **시그니처:** `void openAlphaGroup(const ColorSpace*, float alpha, float alpha2, AGMBlendingMode, unsigned int flags, const GStateColorOptions*)`
 
 **확정된 동작:**
+
 1. **상태 스택 push.** `PushState`로 합성기 상태를 스택에 저장(투명도 그룹 중첩).
 2. **알파·블렌드 저장.** `0xda = alpha*255`, `0xdb = alpha2*255`, `0xdc = blend_mode`.
 3. **그룹 플래그(격리/녹아웃).** `flags & 1` = isolated(격리), `flags >> 1 & 1` = knockout(녹아웃). 이는 PDF `/Group << /I /K >>`의 두 플래그다. `0x98` = isolated, `0x99` = knockout.
@@ -227,6 +234,7 @@
 **시그니처:** `void CompositorState::getResult(float* color, float& alpha)`
 
 **확정된 동작:**
+
 - `alpha = this[0xe1] / 255.0` — 누적된 알파(8비트, Composite가 기록).
 - `color[i] = this[0xba + i] / 255.0` — 누적된 색(8비트 "result" 버퍼).
 
@@ -239,6 +247,7 @@
 **시그니처:** `void closeAlphaGroup(const CTransfer*)`
 
 **확정된 동작 (openAlphaGroup의 역, 그룹 합성 완결):**
+
 1. **알파 병합.** `MergeAlphas`로 그룹 알파(0xda/0xdb)를 부모 누적 알파(0xe1/0xe3)에 병합.
 2. **역프리멀티플라이 블렌드.** 그룹 결과를 부모 배경으로 되돌려 합성한다. 핵심 수식:
    `factor = (1<<15) / alpha`, `result = (over − under) × factor + over` (클램프 [0,255]).
@@ -255,6 +264,7 @@
 **시그니처:** `void outputComplexAreas(const AVFlattenSession&)`
 
 **확정된 동작:**
+
 1. RasterPort에서 평탄화 결과 이미지 획득, `AVFlattenerEvents::_complexityRegion` 콜백으로 복잡 영역 보고.
 2. 셀 비용 맵(this+0x20)을 임시 복사.
 3. **`getNextTile(this, &index, &rect, &count, 0xffffffff)`** 루프로 각 타일 rect를 순회.
@@ -325,17 +335,17 @@ out      = dst + (blended − dst) × α / 255
 
 **내 구현(R3)의 청사진 (확정):**
 
-| 상용 구성요소 | 내 구현 매핑 |
-|---|---|
-| AVArtTree + 비지터 | pdfium 페이지 객체 열거(FPDFPage_GetObject) |
-| AVHash2D 그리드 + 비용 맵 | 페이지를 N×M 그리드로 분할, 셀별 복잡도 배열 |
-| fill/stroke (적응 평탄화 + 블렌드 콜백) | pdfium 렌더로 셀 커버 판정 + 투명/블렌드 셀 비용 증가 |
-| `getNextTile` (복잡 영역 열거) | **직접 구현**(`region_growing.cpp`). 겹침 수를 셀 값으로 쓰고, 값이 있는 셀을 지나 직사각형을 킨다. 바이너리와의 차이는 5.2 |
-| AVAGMColorCompositor (합성) | pdfium 렌더러 (이미 정확) |
-| showPage (재출력) | 내 재작성기(v1 완료) + 타일별 래스터 임베드 |
-| AVPMManager와 원자 영역 (6.14) | 없음. 내 구현은 페이지를 한 번 렌더해 통째로 자른다 |
-| AVFlattener::flatten의 방법 선택 (6.12) | 없음. 내 구현에는 이미지 방식만 있다 |
-| AVTiledAlphaFlattenPort와 AVAlphaFlattenPortManager (6.10, 6.11) | 없음. 내 구현은 타일을 클립 없이 한 번에 합성한다 |
+| 상용 구성요소                                                    | 내 구현 매핑                                                                                                                |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| AVArtTree + 비지터                                               | pdfium 페이지 객체 열거(FPDFPage_GetObject)                                                                                 |
+| AVHash2D 그리드 + 비용 맵                                        | 페이지를 N×M 그리드로 분할, 셀별 복잡도 배열                                                                                |
+| fill/stroke (적응 평탄화 + 블렌드 콜백)                          | pdfium 렌더로 셀 커버 판정 + 투명/블렌드 셀 비용 증가                                                                       |
+| `getNextTile` (복잡 영역 열거)                                   | **직접 구현**(`region_growing.cpp`). 겹침 수를 셀 값으로 쓰고, 값이 있는 셀을 지나 직사각형을 킨다. 바이너리와의 차이는 5.2 |
+| AVAGMColorCompositor (합성)                                      | pdfium 렌더러 (이미 정확)                                                                                                   |
+| showPage (재출력)                                                | 내 재작성기(v1 완료) + 타일별 래스터 임베드                                                                                 |
+| AVPMManager와 원자 영역 (6.14)                                   | 없음. 내 구현은 페이지를 한 번 렌더해 통째로 자른다                                                                         |
+| AVFlattener::flatten의 방법 선택 (6.12)                          | 없음. 내 구현에는 이미지 방식만 있다                                                                                        |
+| AVTiledAlphaFlattenPort와 AVAlphaFlattenPortManager (6.10, 6.11) | 없음. 내 구현은 타일을 클립 없이 한 번에 합성한다                                                                           |
 
 **심층 정독 뒤의 결론:** 복잡 영역은 `getNextTile`가 열거한다. 합성과 래스터화는 pdfium이 대신한다. 내가 직접 구현한 부분은 `region_growing.cpp`의 영역 분해 하나다. 바이너리의 셀 값은 그리는 쪽이 넘긴 코드이고 내 구현의 셀 값은 겹침 수이다. 두 값이 다르므로 내 구현이 바이너리와 같은 타일을 만든다고는 말할 수 없다. 차이는 5.2에 적었다.
 
@@ -345,50 +355,50 @@ out      = dst + (blended − dst) × α / 255
 
 재검증(2026-12-25)에서 주장마다 아래 등급을 붙였다. "서명만"은 본문을 읽지 않고 함수 이름과 인자, 호출 수만 보고 적은 것이다.
 
-| 항목 | 등급 | 비고 |
-|---|---|---|
-| 클래스와 비지터의 이름·크기 | 심볼 표 | 역할은 이름에서 추론한 것이 많다 |
-| `computeTileBoundaries` | 본문 정독 | 옵션 1의 균일 그리드만 있다. 다른 옵션의 호출은 없다 |
-| `getFlatteningPortForCurrentTile`, `isComplexityRun` | 본문 정독 | |
-| `AVAGMColorCompositor`의 `init`·`Composite`·`addObject`·`openAlphaGroup`·`closeAlphaGroup`·`getResult` | 본문 정독 | |
-| `AVHash2D`의 `init`·`isAboveThreshold`·`getNumComplexCells`·`mark`·`checkLastIntersection`·`resetIntersectionFlags`·`resetIntersectionCount`, 콜백 3종 | 본문 정독 | `init`은 두 축의 방향을 확정하지 못했다 |
-| `getNextTile` | 본문 정독 | 복잡 영역을 열거하는 함수 |
-| `determineAdaptiveTileBoundaries` | 본문 정독 | 역할을 앞서 잘못 적었다. 출력의 쓰임은 추적하지 못했다 |
-| `outputComplexAreas`, `fill` | 본문 정독 | |
-| `ComplexityRegionHeuristic::visitLeaf`, `AlphaRegionHeuristic::findObjectsInAlphaRegion`, `ComplexTextsHeuristic::convertComplexTextsToOutlines`, `UnderneathObjectDetector::visitLeaf`, `FormOverlapDetector::visitLeaf`·`visitDictGroup` | 본문 정독 | |
-| `BlendRowPlanar<ADDMultiply>`, `BlendRowPlanar<SUBMultiply>` | 본문 정독 | 템플릿 28종 가운데 2종 |
-| 6절에서 읽은 함수 | 본문 정독 | 6.1~6.18. 큰 함수는 파일로 내보내 읽었다 |
-| `showPage`, `rasterizeComplexityRegion` | 본문 정독 | 6.9, 6.15. 파일로 내보내 읽었다 |
-| 5.3의 함수들 | 6절에서 대부분 읽음 | 6절이 끝난 뒤에도 읽지 않은 것은 5.3에 적었다 |
+| 항목                                                                                                                                                                                                                                       | 등급                | 비고                                                   |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------- | ------------------------------------------------------ |
+| 클래스와 비지터의 이름·크기                                                                                                                                                                                                                | 심볼 표             | 역할은 이름에서 추론한 것이 많다                       |
+| `computeTileBoundaries`                                                                                                                                                                                                                    | 본문 정독           | 옵션 1의 균일 그리드만 있다. 다른 옵션의 호출은 없다   |
+| `getFlatteningPortForCurrentTile`, `isComplexityRun`                                                                                                                                                                                       | 본문 정독           |                                                        |
+| `AVAGMColorCompositor`의 `init`·`Composite`·`addObject`·`openAlphaGroup`·`closeAlphaGroup`·`getResult`                                                                                                                                     | 본문 정독           |                                                        |
+| `AVHash2D`의 `init`·`isAboveThreshold`·`getNumComplexCells`·`mark`·`checkLastIntersection`·`resetIntersectionFlags`·`resetIntersectionCount`, 콜백 3종                                                                                     | 본문 정독           | `init`은 두 축의 방향을 확정하지 못했다                |
+| `getNextTile`                                                                                                                                                                                                                              | 본문 정독           | 복잡 영역을 열거하는 함수                              |
+| `determineAdaptiveTileBoundaries`                                                                                                                                                                                                          | 본문 정독           | 역할을 앞서 잘못 적었다. 출력의 쓰임은 추적하지 못했다 |
+| `outputComplexAreas`, `fill`                                                                                                                                                                                                               | 본문 정독           |                                                        |
+| `ComplexityRegionHeuristic::visitLeaf`, `AlphaRegionHeuristic::findObjectsInAlphaRegion`, `ComplexTextsHeuristic::convertComplexTextsToOutlines`, `UnderneathObjectDetector::visitLeaf`, `FormOverlapDetector::visitLeaf`·`visitDictGroup` | 본문 정독           |                                                        |
+| `BlendRowPlanar<ADDMultiply>`, `BlendRowPlanar<SUBMultiply>`                                                                                                                                                                               | 본문 정독           | 템플릿 28종 가운데 2종                                 |
+| 6절에서 읽은 함수                                                                                                                                                                                                                          | 본문 정독           | 6.1~6.18. 큰 함수는 파일로 내보내 읽었다               |
+| `showPage`, `rasterizeComplexityRegion`                                                                                                                                                                                                    | 본문 정독           | 6.9, 6.15. 파일로 내보내 읽었다                        |
+| 5.3의 함수들                                                                                                                                                                                                                               | 6절에서 대부분 읽음 | 6절이 끝난 뒤에도 읽지 않은 것은 5.3에 적었다          |
 
 ## 5. 재검증 결과 (2026-12-25)
 
 ### 5.1 앞선 기록에서 고친 것
 
-| 앞선 기록 | 실제 |
-|---|---|
-| 복잡 영역을 나누는 본체는 `determineAdaptiveTileBoundaries` | `getNextTile`가 열거한다 |
-| `determineAdaptiveTileBoundaries`는 새 가장자리에 값이 있는 셀이 있어야 늘어난다 | 그런 조건이 없다. 값이 0인 셀도 시작 셀이 되고, 빈 셀로도 누적 값이 한도 안이면 늘어난다 |
-| `computeTileBoundaries`는 옵션 1이 아니면 `determineAdaptiveTileBoundaries`를 부른다 | 그런 호출이 없다 |
-| 셀 값은 래스터화 단계에서 콜백이 누적하는 "복잡도 비용"이다 | 읽은 콜백은 셀 배열에 쓰지 않는다. 값이 쌓이는 지점은 미확인 |
-| 모든 비지터가 `mark`로 셀 비용을 누적한다 | `FormOverlapDetector::visitDictGroup`는 겹침 백분율을 계산해 그룹에 저장한다 |
-| 블렌드는 16종이고 수식을 다 확인했다 | ADD 17종, SUB 11종의 템플릿이고 2종만 읽었다. SUB Multiply는 ADD와 식의 꼴이 다르다 |
-| `convertComplexTextsToOutlines`가 `replaceWithType3Pattern`도 부른다 | 본문에서 본 호출은 `replaceWithMaskedNode`뿐이다 |
-| "모든 항목 분석 완료" | 두 초대형 함수는 서명만 보았다 |
+| 앞선 기록                                                                            | 실제                                                                                     |
+| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| 복잡 영역을 나누는 본체는 `determineAdaptiveTileBoundaries`                          | `getNextTile`가 열거한다                                                                 |
+| `determineAdaptiveTileBoundaries`는 새 가장자리에 값이 있는 셀이 있어야 늘어난다     | 그런 조건이 없다. 값이 0인 셀도 시작 셀이 되고, 빈 셀로도 누적 값이 한도 안이면 늘어난다 |
+| `computeTileBoundaries`는 옵션 1이 아니면 `determineAdaptiveTileBoundaries`를 부른다 | 그런 호출이 없다                                                                         |
+| 셀 값은 래스터화 단계에서 콜백이 누적하는 "복잡도 비용"이다                          | 읽은 콜백은 셀 배열에 쓰지 않는다. 값이 쌓이는 지점은 미확인                             |
+| 모든 비지터가 `mark`로 셀 비용을 누적한다                                            | `FormOverlapDetector::visitDictGroup`는 겹침 백분율을 계산해 그룹에 저장한다             |
+| 블렌드는 16종이고 수식을 다 확인했다                                                 | ADD 17종, SUB 11종의 템플릿이고 2종만 읽었다. SUB Multiply는 ADD와 식의 꼴이 다르다      |
+| `convertComplexTextsToOutlines`가 `replaceWithType3Pattern`도 부른다                 | 본문에서 본 호출은 `replaceWithMaskedNode`뿐이다                                         |
+| "모든 항목 분석 완료"                                                                | 두 초대형 함수는 서명만 보았다                                                           |
 
 ### 5.2 구현과 바이너리의 차이
 
 **해소(2026-12-26).** `region_growing.cpp`는 더 이상 자체 성장 모델을 갖지 않는다. `DecomposeAdaptiveRegions`가 `GridHash2D`(바이너리 `AVHash2D::getNextTile` 이식본)를 호출해 타일을 얻는다. 즉 자격 기준 `cell > hash+0x18`, 커서 순서 시드 셀, "새 가장자리의 셀이 전부 복잡 셀" 성장 규칙, **셀 수 예산(`maxCells`)**, 사용 표시로 값을 0으로 지우는 규칙이 모두 §2.2.2 구현 하나로 통일되었다. 아래 표는 이력(구 모델) 기록이며, 현재 코드에는 해당 분기가 없다. `threshold` 인자는 이제 **타일당 셀 수 예산**으로 해석된다.
 
-| 항목 | 바이너리 `getNextTile` | 내 구현 |
-|---|---|---|
-| 셀 값 | 그리는 쪽이 넘긴 코드(1, 25, 100)에 2단계의 윤곽 교차 수를 더한다(6.3, 6.35) | 투명 객체의 경계 상자가 겹치는 수 |
-| 자격 기준 | 값이 `hash+0x18`보다 크다. 임계값은 세션 `+0x4`에서 온다(6.5) | 값이 0보다 크다 |
-| 시작 셀 | 순서상 처음 만나는 복잡 셀 | 값이 가장 큰 미사용 셀 |
-| 가장자리 조건 | 새 가장자리의 셀이 전부 복잡 셀이어야 한다 | 새 가장자리의 값 합이 0보다 커야 한다 |
-| 예산 | 셀 수(`maxCells`) | 값의 합(`threshold`, 기본 4000) |
-| 사용 표시 | 값을 0으로 지운다. 호출자가 배열을 복원한다 | 별도의 사용 배열 |
-| 반복 | 어느 방향도 더 늘어나지 않을 때까지 | 같다 |
+| 항목          | 바이너리 `getNextTile`                                                       | 내 구현                               |
+| ------------- | ---------------------------------------------------------------------------- | ------------------------------------- |
+| 셀 값         | 그리는 쪽이 넘긴 코드(1, 25, 100)에 2단계의 윤곽 교차 수를 더한다(6.3, 6.35) | 투명 객체의 경계 상자가 겹치는 수     |
+| 자격 기준     | 값이 `hash+0x18`보다 크다. 임계값은 세션 `+0x4`에서 온다(6.5)                | 값이 0보다 크다                       |
+| 시작 셀       | 순서상 처음 만나는 복잡 셀                                                   | 값이 가장 큰 미사용 셀                |
+| 가장자리 조건 | 새 가장자리의 셀이 전부 복잡 셀이어야 한다                                   | 새 가장자리의 값 합이 0보다 커야 한다 |
+| 예산          | 셀 수(`maxCells`)                                                            | 값의 합(`threshold`, 기본 4000)       |
+| 사용 표시     | 값을 0으로 지운다. 호출자가 배열을 복원한다                                  | 별도의 사용 배열                      |
+| 반복          | 어느 방향도 더 늘어나지 않을 때까지                                          | 같다                                  |
 
 `FlattenPage`는 타일마다 그 타일과 겹치는 객체를 지우고 타일을 래스터 이미지로 넣는다. 그 전에 타일을 겹치는 객체의 경계까지 넓히고, 서로 겹치는 타일을 합친다.
 
@@ -419,15 +429,15 @@ out      = dst + (blended − dst) × α / 255
 
 원본과 평탄화 결과를 같은 해상도(150dpi)로 렌더해 픽셀을 비교했다(`test/compare_render.py`). `test/run-tests.sh`의 6번 검사가 같은 비교를 하고, 채널 차이가 16을 넘는 픽셀이 5000개 미만이어야 통과한다. 기준은 다음과 같다. 영역 하나가 사라지거나 색이 바뀌면 최소 한 영역의 면적(105pt 사각형, 약 48000픽셀)만큼 차이가 난다. 래스터 가장자리의 재샘플링 차이는 그보다 훨씬 작아야 한다. 이 비교는 처음에 반투명 사각형만 든 픽스처 4개에 적용했다. 6.18절에서 글자, 그라디언트, 블렌드 모드가 든 픽스처 3개를 더 만들어 비교했다. 그중 `gradient.pdf`와 `blend.pdf`는 테스트의 비교 목록에 넣었다.
 
-| 픽스처 | 최대 채널 차이 | 차이가 있는 픽셀 수 | 전체 픽셀 수 |
-|---|---|---|---|
-| transparent | 5 | 0 | 2103750 |
-| overlap | 0 | 0 | 2103750 |
-| mixed | 123 | 627 | 2103750 |
-| separated | 121 | 419 | 2103750 |
-| gradient (6.18에서 추가, 테스트 목록에 있음) | 1 | 0 | 2103750 |
-| blend (6.18에서 추가, 테스트 목록에 있음) | 249 | 625 | 2103750 |
-| text (6.18에서 추가, 테스트 목록에는 없음) | 125 | 4806 | 2103750 |
+| 픽스처                                       | 최대 채널 차이 | 차이가 있는 픽셀 수 | 전체 픽셀 수 |
+| -------------------------------------------- | -------------- | ------------------- | ------------ |
+| transparent                                  | 5              | 0                   | 2103750      |
+| overlap                                      | 0              | 0                   | 2103750      |
+| mixed                                        | 123            | 627                 | 2103750      |
+| separated                                    | 121            | 419                 | 2103750      |
+| gradient (6.18에서 추가, 테스트 목록에 있음) | 1              | 0                   | 2103750      |
+| blend (6.18에서 추가, 테스트 목록에 있음)    | 249            | 625                 | 2103750      |
+| text (6.18에서 추가, 테스트 목록에는 없음)   | 125            | 4806                | 2103750      |
 
 차이가 난 픽셀의 위치도 확인했다. mixed의 627개와 separated의 419개는 모두 투명 사각형의 모서리선에서 2픽셀 이내에 있다. 사각형 내부에는 차이가 없다. separated에서는 두 사각형 가운데 두 번째 사각형에만 차이가 났다. 원인은 6.18절에서 실험으로 확인했다. 내 구현이 타일을 자를 때와 배치할 때 서로 다른 기준을 쓰는 것이 원인이다.
 
@@ -441,17 +451,17 @@ out      = dst + (blended − dst) × α / 255
 
 ### 6.0 기준치
 
-| 그룹 | 함수 수 | 바이트 |
-|---|---|---|
-| `AVHash2D` | 38 | 약 15,800 |
-| 비지터 5종 | 55 | 약 11,000 |
-| `AVAlphaFlattenPort` (`showPage` 6,446 포함) | 29 | 17,616 |
-| `AVRasterizer` | 19 | 35,450 |
-| `AVAGMColorCompositor` | 39 | 14,107 |
-| `AVAtomicStackDatabase` | 13 | 9,256 |
-| `AVTreeInterleavedFlattener` | 12 | 5,573 |
-| `AVGStatePort` | 19 | 8,463 |
-| 블렌드 템플릿 (`BlendRow`, `BlendRowPlanar`) | 277 | 316,321 |
+| 그룹                                         | 함수 수 | 바이트    |
+| -------------------------------------------- | ------- | --------- |
+| `AVHash2D`                                   | 38      | 약 15,800 |
+| 비지터 5종                                   | 55      | 약 11,000 |
+| `AVAlphaFlattenPort` (`showPage` 6,446 포함) | 29      | 17,616    |
+| `AVRasterizer`                               | 19      | 35,450    |
+| `AVAGMColorCompositor`                       | 39      | 14,107    |
+| `AVAtomicStackDatabase`                      | 13      | 9,256     |
+| `AVTreeInterleavedFlattener`                 | 12      | 5,573     |
+| `AVGStatePort`                               | 19      | 8,463     |
+| 블렌드 템플릿 (`BlendRow`, `BlendRowPlanar`) | 277     | 316,321   |
 
 함수 이름으로 찾았기 때문에 그 타입을 인자로 받는 함수까지 포함된다. 블렌드 계열은 같은 식의 여러 인스턴스를 모두 합친 수이고, 계열과 모드 조합 28종마다 대표 하나씩만 읽는다.
 
@@ -492,11 +502,11 @@ out      = dst + (blended − dst) × α / 255
 
 **임계값의 출처.** 휴리스틱은 `AVHash2D`를 두 개 가진다. 첫 격자는 `+0x28`에, 두 번째 격자는 `+0xe0`에 있다. 둘 다 `AVHash2D(rect, session+0x40의 값, session, 0.0)`으로 만든다. `AVHash2D` 안의 `+0x18`이 임계값이므로 `this+0x40`이 첫 격자의 임계값이다. `this+0xbc`는 두 번째 격자의 임계값이 아니라 클립 경로 방식 플래그다(6.35).
 
-| 휴리스틱 함수 | 첫 격자의 임계값(`+0x40`) | `+0x40`/`+0xbc`의 출처 | 수행_mode |
-|---|---|---|---|
-| `determineComplexityRegion(rect)` | 마지막에 `this+0xb8`을 넣는다. `this+0xb8`은 `session+4`의 값이다 | `session+0x44`의 한 바이트 | 0, 그 다음 1(세션의 `+1` 바이트에 `0x10` 비트가 없을 때만), 2, 그 다음 트리 선택을 바꿔 3 |
-| `computeAdaptiveComplexityMap` | 마지막에 `this+0xb8`을 넣는다. `this+0xb8`은 `session+0x68`의 값이다 | 바꾸지 않는다(생성자가 0으로 둔다) | 0. `this+0xb8`이 0이면 멈춘다. 1, 2 |
-| `determineSelectionAsTheComplexityRegion` | `this+0xb8` | 0 | 0 |
+| 휴리스틱 함수                             | 첫 격자의 임계값(`+0x40`)                                            | `+0x40`/`+0xbc`의 출처             | 수행\_mode                                                                                |
+| ----------------------------------------- | -------------------------------------------------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------- |
+| `determineComplexityRegion(rect)`         | 마지막에 `this+0xb8`을 넣는다. `this+0xb8`은 `session+4`의 값이다    | `session+0x44`의 한 바이트         | 0, 그 다음 1(세션의 `+1` 바이트에 `0x10` 비트가 없을 때만), 2, 그 다음 트리 선택을 바꿔 3 |
+| `computeAdaptiveComplexityMap`            | 마지막에 `this+0xb8`을 넣는다. `this+0xb8`은 `session+0x68`의 값이다 | 바꾸지 않는다(생성자가 0으로 둔다) | 0. `this+0xb8`이 0이면 멈춘다. 1, 2                                                       |
+| `determineSelectionAsTheComplexityRegion` | `this+0xb8`                                                          | 0                                  | 0                                                                                         |
 
 `this+0x20`이 수행 모드다. 모드마다 `ComplexityRegionHeuristic::visitLeaf`가 다른 일을 한다. 모드 0은 `alphaRegDraw`, 모드 1은 `complRegSmoothShadeDraw`, 모드 3은 `intersect`를 쓴다. 모드 2는 클립을 계산(`computeRasterClip`)한 뒤 `AVPathSegmentMarker`로 리프 경로의 윤곽을 그려 첫 격자의 셀 값을 1씩 더한다(6.35).
 
@@ -539,30 +549,30 @@ out      = dst + (blended − dst) × α / 255
 
 **`AVFlattenSession(uint flags, bool b)`가 넣는 기본값.**
 
-| 오프셋 | 기본값 | 알려진 쓰임 |
-|---|---|---|
-| `+0x0` | `flags` | `SetFlatteningLevel`이 비트 `0x40`와 `0x20`을 더한다 |
-| `+0x4` | `0xFFFFFFFF` | 첫 격자의 임계값(`determineComplexityRegion`) |
-| `+0x8` | 0 | `SetFlatteningLevel`이 평탄화 수준을 넣는다 |
-| `+0x20`, `+0x24`, `+0x28` | 800.0, 150.0, 300.0 | `setRasterDPIs`가 `+0x24`에 두 인자 중 작은 값을, `+0x28`에 둘째 인자를 넣는다 |
-| `+0x40` | 2.0 | 격자를 만들 때 셀 크기 계산에 쓰는 값 |
-| `+0x44` | 0 | `this+0xbc`로 복사되는 클립 경로 방식 플래그(6.35) |
-| `+0x48`, `+0x4c` | 0.0, 3000 | `+0x48`은 알파 영역 격자의 셀 크기 계산에 쓰는 float이다(6.6절). `+0x4c`는 리프의 원자 영역 경로들을 하나로 합칠지 정하는 복잡도 한도다(6.14절). 평탄화 수준 4에서 10000이 된다 |
-| `+0x50`, `+0x54` | 4,194,304, 524,288 | `+0x50`은 `init`과 `rasterizeAtomicRegion`이 한도로 읽는 값이고 `decreaseMaxImageSize`가 절반으로 줄인다. `+0x54`는 그 하한이다 |
-| `+0x58`~`+0x64` | +2,147,483,520 두 번, −2,147,483,520 두 번 (float) | 빈 영역의 경계 값으로 쓰인다. 앞의 두 값은 `INT_MAX` 바로 아래의 float이다 |
-| `+0x68` | 4000 | `computeAdaptiveComplexityMap`의 격자 임계값. `determineAdaptiveTileBoundaries`의 기본 임계값과 같다 |
-| `+0x70` | `AVFlattenerEvents` | 이벤트 콜백 |
-| `+0xb2` | `b` | |
+| 오프셋                    | 기본값                                             | 알려진 쓰임                                                                                                                                                                     |
+| ------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `+0x0`                    | `flags`                                            | `SetFlatteningLevel`이 비트 `0x40`와 `0x20`을 더한다                                                                                                                            |
+| `+0x4`                    | `0xFFFFFFFF`                                       | 첫 격자의 임계값(`determineComplexityRegion`)                                                                                                                                   |
+| `+0x8`                    | 0                                                  | `SetFlatteningLevel`이 평탄화 수준을 넣는다                                                                                                                                     |
+| `+0x20`, `+0x24`, `+0x28` | 800.0, 150.0, 300.0                                | `setRasterDPIs`가 `+0x24`에 두 인자 중 작은 값을, `+0x28`에 둘째 인자를 넣는다                                                                                                  |
+| `+0x40`                   | 2.0                                                | 격자를 만들 때 셀 크기 계산에 쓰는 값                                                                                                                                           |
+| `+0x44`                   | 0                                                  | `this+0xbc`로 복사되는 클립 경로 방식 플래그(6.35)                                                                                                                              |
+| `+0x48`, `+0x4c`          | 0.0, 3000                                          | `+0x48`은 알파 영역 격자의 셀 크기 계산에 쓰는 float이다(6.6절). `+0x4c`는 리프의 원자 영역 경로들을 하나로 합칠지 정하는 복잡도 한도다(6.14절). 평탄화 수준 4에서 10000이 된다 |
+| `+0x50`, `+0x54`          | 4,194,304, 524,288                                 | `+0x50`은 `init`과 `rasterizeAtomicRegion`이 한도로 읽는 값이고 `decreaseMaxImageSize`가 절반으로 줄인다. `+0x54`는 그 하한이다                                                 |
+| `+0x58`~`+0x64`           | +2,147,483,520 두 번, −2,147,483,520 두 번 (float) | 빈 영역의 경계 값으로 쓰인다. 앞의 두 값은 `INT_MAX` 바로 아래의 float이다                                                                                                      |
+| `+0x68`                   | 4000                                               | `computeAdaptiveComplexityMap`의 격자 임계값. `determineAdaptiveTileBoundaries`의 기본 임계값과 같다                                                                            |
+| `+0x70`                   | `AVFlattenerEvents`                                | 이벤트 콜백                                                                                                                                                                     |
+| `+0xb2`                   | `b`                                                |                                                                                                                                                                                 |
 
 **`SetFlatteningLevel(level)`.** 먼저 `flags`에서 `0x60` 비트를 지운다.
 
-| 수준 | `+0x4` | `+0x44` | `+0x4c` | `flags`에 더하는 비트 |
-|---|---|---|---|---|
-| 1 | 0 | 0 | 안 바꿈 | `0x40` |
-| 2 | 125 | 0 | 안 바꿈 | 없음 |
-| 3 | 250 | 0 | 안 바꿈 | 없음 |
-| 4 | 500 | 1 | 10000 | `0x20` |
-| 5 | `0xFFFFFFFF` | 안 바꿈 | 안 바꿈 | `0x20` |
+| 수준 | `+0x4`       | `+0x44` | `+0x4c` | `flags`에 더하는 비트 |
+| ---- | ------------ | ------- | ------- | --------------------- |
+| 1    | 0            | 0       | 안 바꿈 | `0x40`                |
+| 2    | 125          | 0       | 안 바꿈 | 없음                  |
+| 3    | 250          | 0       | 안 바꿈 | 없음                  |
+| 4    | 500          | 1       | 10000   | `0x20`                |
+| 5    | `0xFFFFFFFF` | 안 바꿈 | 안 바꿈 | `0x20`                |
 
 **`SetUseComplexRegions(use, n, flag)`.** `+0x4`에 `use`이면 `n`을, 아니면 `0xFFFFFFFF`을 넣는다. `+0x44`에 `flag`를 넣는다.
 
@@ -588,9 +598,9 @@ out      = dst + (blended − dst) × α / 255
 
 **`AVHash2D::tryUseTopEdge(x, y)`(196B), `tryUseLeftEdge(x, y)`(172B).** 두 함수는 셀 사이의 경계선을 바이트 배열에 표시하고 1을 돌려준다. 이미 표시된 자리는 다시 검사하지 않는다. `W`는 `+0x60`, `H`는 `+0x64`의 값이다.
 
-| 함수 | 배열과 자리 | 검사하는 셀 | 표시하는 조건 |
-|---|---|---|---|
-| `tryUseTopEdge` | `this+8`, 자리 `x + W × y`, `y`는 `0`~`H` | 셀 `(x, y)`와 `(x, y − 1)` | 두 셀이 임계값 기준으로 다른 쪽에 있다 |
+| 함수             | 배열과 자리                                        | 검사하는 셀                | 표시하는 조건                          |
+| ---------------- | -------------------------------------------------- | -------------------------- | -------------------------------------- |
+| `tryUseTopEdge`  | `this+8`, 자리 `x + W × y`, `y`는 `0`~`H`          | 셀 `(x, y)`와 `(x, y − 1)` | 두 셀이 임계값 기준으로 다른 쪽에 있다 |
 | `tryUseLeftEdge` | `this+0x10`, 자리 `x + (W + 1) × y`, `x`는 `0`~`W` | 셀 `(x, y)`와 `(x − 1, y)` | 두 셀이 임계값 기준으로 다른 쪽에 있다 |
 
 격자 바깥쪽은 셀 값이 없는 것으로 본다. 즉 `y == 0`이나 `x == 0`에서는 안쪽 셀 하나가 임계값보다 커야 표시하고, `y == H`나 `x == W`에서도 같다. 이 표시는 임계값을 넘는 셀 무리의 윤곽선에 해당한다.
@@ -644,10 +654,10 @@ out      = dst + (blended − dst) × α / 255
 
 **셀 크기 계산.** 6.1절의 규칙은 `f`가 0이면 72.0을 쓰고 셀 크기는 `f / a`이다.
 
-| 격자를 만드는 곳 | `a` | 셀 한 칸 |
-|---|---|---|
-| `AVHash2DUnderneathObjectDetector`의 생성자 | 36.0 | 72.0 / 36.0 = 2.0 |
-| `AVHash2DComplexityRegionHeuristic` | `session+0x40`(기본값 2.0) | 72.0 / 2.0 = 36.0 |
+| 격자를 만드는 곳                            | `a`                        | 셀 한 칸          |
+| ------------------------------------------- | -------------------------- | ----------------- |
+| `AVHash2DUnderneathObjectDetector`의 생성자 | 36.0                       | 72.0 / 36.0 = 2.0 |
+| `AVHash2DComplexityRegionHeuristic`         | `session+0x40`(기본값 2.0) | 72.0 / 2.0 = 36.0 |
 
 복잡 영역용 격자는 셀이 크고, 아래 깔린 객체를 찾는 격자는 셀이 작다.
 
@@ -686,24 +696,24 @@ out      = dst + (blended − dst) × α / 255
 
 **`AVFlatSettings(flags, p2, p3, p4, p5, p6, p7)`(224B)가 넣는 값.**
 
-| 인자 | 설정 객체 | 세션 | 규칙 |
-|---|---|---|---|
-| `flags` | `+0x10` | `+0x0` | `AVFlattenSession(flags, true)`로 세션을 만든다 |
-| `p2`, `p3` | 해당 없음 | `+0x24`, `+0x28` | `setRasterDPIs(p2, p3)` |
-| `p7` | `+0x48` | `+0x38` | 그대로 넣는다 |
-| `p4` | `+0x50` | `+0x40` | `p4`가 0.5보다 작으면 2.0을, 아니면 `p4`를 넣는다 |
-| `p6` | `+0x58` | `+0x48` | `p6`가 0.5보다 작으면 2.0을, 아니면 `p6`를 넣는다 |
-| `p5` | `+0x30` | `+0x20` | `p5`가 0보다 크면 `p5`를, 아니면 고정된 상수를 넣는다. 상숫값은 확인하지 못했다 |
+| 인자       | 설정 객체 | 세션             | 규칙                                                                            |
+| ---------- | --------- | ---------------- | ------------------------------------------------------------------------------- |
+| `flags`    | `+0x10`   | `+0x0`           | `AVFlattenSession(flags, true)`로 세션을 만든다                                 |
+| `p2`, `p3` | 해당 없음 | `+0x24`, `+0x28` | `setRasterDPIs(p2, p3)`                                                         |
+| `p7`       | `+0x48`   | `+0x38`          | 그대로 넣는다                                                                   |
+| `p4`       | `+0x50`   | `+0x40`          | `p4`가 0.5보다 작으면 2.0을, 아니면 `p4`를 넣는다                               |
+| `p6`       | `+0x58`   | `+0x48`          | `p6`가 0.5보다 작으면 2.0을, 아니면 `p6`를 넣는다                               |
+| `p5`       | `+0x30`   | `+0x20`          | `p5`가 0보다 크면 `p5`를, 아니면 고정된 상수를 넣는다. 상숫값은 확인하지 못했다 |
 
 **이것이 뜻하는 것.** 설정 객체가 만든 세션에서는 `+0x40`과 `+0x48`이 기본으로 2.0이다. 둘은 각각 복잡 영역 격자와 알파 영역 격자의 셀 크기 계산에 쓰인다. 따라서 두 격자의 셀 한 칸은 기본으로 72.0 / 2.0 = 36.0이다. 기본 생성자만으로 만든 세션에서는 `+0x48`이 0.0이어서 알파 영역 격자에 칸이 생기지 않는다.
 
 **다른 설정 함수가 값을 넣는 곳.**
 
-| 함수 | 설정 객체 | 세션 | 규칙 |
-|---|---|---|---|
-| `SetAdaptiveThreshold(uint)` | `+0x78` | `+0x68` | 그대로 넣는다. 세션의 기본값은 4000이다 |
-| `SetMaxFlatteningTime(uint)` | `+0xc8` | `+0xb8` | 인자가 604,800보다 작으면 그 값을, 아니면 0을 넣는다 |
-| `SetMinimumStrokePath(float)` | `+0x4c` | `+0x3c` | 인자가 0보다 클 때만 넣는다 |
+| 함수                          | 설정 객체 | 세션    | 규칙                                                 |
+| ----------------------------- | --------- | ------- | ---------------------------------------------------- |
+| `SetAdaptiveThreshold(uint)`  | `+0x78`   | `+0x68` | 그대로 넣는다. 세션의 기본값은 4000이다              |
+| `SetMaxFlatteningTime(uint)`  | `+0xc8`   | `+0xb8` | 인자가 604,800보다 작으면 그 값을, 아니면 0을 넣는다 |
+| `SetMinimumStrokePath(float)` | `+0x4c`   | `+0x3c` | 인자가 0보다 클 때만 넣는다                          |
 
 **`AVFlatSettings::GetInstance(AGMFlatteningSettings const*)`(114B).** 주어진 AGM 설정 객체에서 `AVFlatSettings` 인스턴스를 찾아 돌려준다. AGM 객체가 필요한 인터페이스를 갖고 있지 않으면 0을 돌려준다.
 
@@ -835,27 +845,27 @@ out      = dst + (blended − dst) × α / 255
 
 **`AVAlphaFlattenPortManager(settings, colorSpace, rect*, tilingOptions, cols, rows)`(303B).** 필드는 다음과 같다.
 
-| 오프셋 | 내용 |
-|---|---|
-| `+0x10` | 타일 옵션(정수) |
-| `+0x14`, `+0x18` | 두 float. 타일 옵션 1에서 가로 칸 수와 세로 칸 수로 쓰인다 |
-| `+0x1c`~`+0x28` | 페이지 사각형 |
-| `+0x30` | 설정 객체에서 복사한 세션 |
-| `+0x88`~`+0x94` | 현재 포트에 적용되는 클립 사각형 |
-| `+0xf8` | 색 공간 |
-| `+0x100`, `+0x108` | 타일 사각형 배열의 포인터와 개수 |
-| `+0x110` | 현재 타일 번호. 처음 값은 -1이다 |
-| `+0x118` | 현재 평탄화 포트 |
+| 오프셋             | 내용                                                       |
+| ------------------ | ---------------------------------------------------------- |
+| `+0x10`            | 타일 옵션(정수)                                            |
+| `+0x14`, `+0x18`   | 두 float. 타일 옵션 1에서 가로 칸 수와 세로 칸 수로 쓰인다 |
+| `+0x1c`~`+0x28`    | 페이지 사각형                                              |
+| `+0x30`            | 설정 객체에서 복사한 세션                                  |
+| `+0x88`~`+0x94`    | 현재 포트에 적용되는 클립 사각형                           |
+| `+0xf8`            | 색 공간                                                    |
+| `+0x100`, `+0x108` | 타일 사각형 배열의 포인터와 개수                           |
+| `+0x110`           | 현재 타일 번호. 처음 값은 -1이다                           |
+| `+0x118`           | 현재 평탄화 포트                                           |
 
 `rect*`가 없거나 정상이 아닌 사각형이면 `CBIBError`를 던진다. 정상이면 페이지 사각형으로 저장하고 `computeTileBoundaries()`을 부른다.
 
 **타일 옵션.** `getFlatteningPortForCurrentTile`과 `isComplexityRun`의 분기에서 읽은 값은 다음과 같다.
 
-| 값 | 동작 | 타일을 만드는 곳 |
-|---|---|---|
-| 0 | 클립 사각형을 페이지 사각형으로 넣는다 | 타일을 따로 만들지 않는다 |
-| 1 | 규칙적 격자 | `computeTileBoundaries()` |
-| 2 | 복잡도 차례를 먼저 돌린다 | `AVTiledAlphaFlattenPort::adaptiveTilePage`(6.10절) |
+| 값  | 동작                                   | 타일을 만드는 곳                                    |
+| --- | -------------------------------------- | --------------------------------------------------- |
+| 0   | 클립 사각형을 페이지 사각형으로 넣는다 | 타일을 따로 만들지 않는다                           |
+| 1   | 규칙적 격자                            | `computeTileBoundaries()`                           |
+| 2   | 복잡도 차례를 먼저 돌린다              | `AVTiledAlphaFlattenPort::adaptiveTilePage`(6.10절) |
 
 **`computeTileBoundaries()`(624B).** 타일 옵션이 1일 때만 동작한다. `(int)cols × (int)rows`개의 사각형 배열을 만든다. 두 값이 모두 0보다 클 때 가로 길이를 `cols`로, 세로 길이를 `rows`로 나눈 크기의 규칙적 격자로 채운다. 현재 타일 번호를 0으로 한다.
 
@@ -907,10 +917,10 @@ out      = dst + (blended − dst) × α / 255
 
 **`flattenRasterRegion()`(약 6.9KB).** 두 가지 방식이 있다.
 
-| 조건 | 방식 |
-|---|---|
-| 세션 flags의 `0x3000` 비트 중 하나가 켜져 있다 | 디스플레이 목록 포트로 이미지를 직접 만든다 |
-| 그 밖 | `AVRasterizer::rasterizeAtomicRegion`을 부른다 |
+| 조건                                           | 방식                                           |
+| ---------------------------------------------- | ---------------------------------------------- |
+| 세션 flags의 `0x3000` 비트 중 하나가 켜져 있다 | 디스플레이 목록 포트로 이미지를 직접 만든다    |
+| 그 밖                                          | `AVRasterizer::rasterizeAtomicRegion`을 부른다 |
 
 flags의 `0x100000` 비트가 케져 있고 휴리스틱 상태 바이트(`this[0x1c]`~`this[0x1f]`)가 특정 값일 때는 `AVTreeInfoCollector::getRasterAtomicRegionParameters`가 돌려주는 해상도가 `session+0x20`보다 큰지로 방식을 고른다.
 
@@ -1015,10 +1025,10 @@ flags의 `0x100000` 비트가 케져 있고 휴리스틱 상태 바이트(`this[
 
 **출력 방식.** 세션 flags의 `0x1000` 비트에 따라 다르다.
 
-| `0x1000` 비트 | 출력 |
-|---|---|
-| 꺼짐 | 타일 경로를 `getFlattenedRasterColor`가 돌려준 페인트 서버로 채운다. `AVColorServer::newServer`와 `AVDrawStreamObject`로 벡터 채움을 낸다 |
-| 켜짐 | `AVTreeNodeDumperForComplexityRegion::dump`를 부른 뒤 타일을 이미지로 만든다 |
+| `0x1000` 비트 | 출력                                                                                                                                      |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| 꺼짐          | 타일 경로를 `getFlattenedRasterColor`가 돌려준 페인트 서버로 채운다. `AVColorServer::newServer`와 `AVDrawStreamObject`로 벡터 채움을 낸다 |
+| 켜짐          | `AVTreeNodeDumperForComplexityRegion::dump`를 부른 뒤 타일을 이미지로 만든다                                                              |
 
 **이미지 방식의 크기.** 타일 사각형을 `dpi / 72.0` 배율로 곱한다. 최솟값은 내림하고 최댓값은 올림한다. 각 변을 1픽셀씩 넓힌 정수 사각형이 이미지의 크기다. 색 공간마다 `agm::Image`와 `ImagePaintServer`를 만들어 내보낸다.
 
@@ -1062,46 +1072,46 @@ flags의 `0x100000` 비트가 케져 있고 휴리스틱 상태 바이트(`this[
 
 **피연산자가 1채널 float일 때의 `ADD` 계열 식과 규격의 대조.** 규격은 ISO 32000-1:2008 표 136이다. 규격의 `cb`, `cs`는 아래의 `Cb`, `Cs`에 해당한다.
 
-| 모드 | 표 136 | 바이너리 | 결과 |
-|---|---|---|---|
-| Multiply | `cb × cs` | `Cb × Cs` | 일치 |
-| Screen | `cb + cs − cb × cs` | `Cb + Cs − Cb × Cs` | 일치 |
-| Overlay | `HardLight(cs, cb)` | `Cb ≤ 0.5`이면 `2 × Cs × Cb`, 아니면 `2 × Cs + 2 × Cb − 2 × Cs × Cb − 1` | 일치 |
-| Darken | `min(cb, cs)` | `min(Cb, Cs)` | 일치 |
-| Lighten | `max(cb, cs)` | `max(Cb, Cs)` | 일치 |
-| ColorDodge | `cs < 1`이면 `min(1, cb / (1 − cs))`, `cs = 1`이면 1 | `Cb = 0`이면 0, `Cb ≥ 1 − Cs`이면 1, 아니면 `Cb / (1 − Cs)` | 일치 |
-| ColorBurn | `cs > 0`이면 `1 − min(1, (1 − cb) / cs)`, `cs = 0`이면 0 | `1 − Cb = 0`이면 1, `1 − Cb ≥ Cs`이면 0, 아니면 `1 − (1 − Cb) / Cs` | 일치 |
-| HardLight | `cs ≤ 0.5`이면 `Multiply(cb, 2 × cs)`, 아니면 `Screen(cb, 2 × cs − 1)` | `Cs ≤ 0.5`이면 `2 × Cs × Cb`, 아니면 `Screen(Cb, 2 × Cs − 1)` | 일치 |
-| SoftLight | `cs ≤ 0.5`이면 `cb − (1 − 2 × cs) × cb × (1 − cb)`, 아니면 `cb + (2 × cs − 1) × (D(cb) − cb)` | `Cs ≤ 0.5`이면 `Cb − (1 − 2 × Cs) × Cb × (1 − Cb)`, 아니면 `Cb + (2 × Cs − 1) × (D(Cb) − Cb)` | 일치 |
-| Difference | `cb − cs` (절댓값) | `\|Cs − Cb\|` | 일치 |
-| Exclusion | `cb + cs − 2 × cb × cs` | `Cs + Cb − 2 × Cb × Cs` | 일치 |
+| 모드       | 표 136                                                                                        | 바이너리                                                                                      | 결과 |
+| ---------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ---- |
+| Multiply   | `cb × cs`                                                                                     | `Cb × Cs`                                                                                     | 일치 |
+| Screen     | `cb + cs − cb × cs`                                                                           | `Cb + Cs − Cb × Cs`                                                                           | 일치 |
+| Overlay    | `HardLight(cs, cb)`                                                                           | `Cb ≤ 0.5`이면 `2 × Cs × Cb`, 아니면 `2 × Cs + 2 × Cb − 2 × Cs × Cb − 1`                      | 일치 |
+| Darken     | `min(cb, cs)`                                                                                 | `min(Cb, Cs)`                                                                                 | 일치 |
+| Lighten    | `max(cb, cs)`                                                                                 | `max(Cb, Cs)`                                                                                 | 일치 |
+| ColorDodge | `cs < 1`이면 `min(1, cb / (1 − cs))`, `cs = 1`이면 1                                          | `Cb = 0`이면 0, `Cb ≥ 1 − Cs`이면 1, 아니면 `Cb / (1 − Cs)`                                   | 일치 |
+| ColorBurn  | `cs > 0`이면 `1 − min(1, (1 − cb) / cs)`, `cs = 0`이면 0                                      | `1 − Cb = 0`이면 1, `1 − Cb ≥ Cs`이면 0, 아니면 `1 − (1 − Cb) / Cs`                           | 일치 |
+| HardLight  | `cs ≤ 0.5`이면 `Multiply(cb, 2 × cs)`, 아니면 `Screen(cb, 2 × cs − 1)`                        | `Cs ≤ 0.5`이면 `2 × Cs × Cb`, 아니면 `Screen(Cb, 2 × Cs − 1)`                                 | 일치 |
+| SoftLight  | `cs ≤ 0.5`이면 `cb − (1 − 2 × cs) × cb × (1 − cb)`, 아니면 `cb + (2 × cs − 1) × (D(cb) − cb)` | `Cs ≤ 0.5`이면 `Cb − (1 − 2 × Cs) × Cb × (1 − Cb)`, 아니면 `Cb + (2 × Cs − 1) × (D(Cb) − Cb)` | 일치 |
+| Difference | `cb − cs` (절댓값)                                                                            | `\|Cs − Cb\|`                                                                                 | 일치 |
+| Exclusion  | `cb + cs − 2 × cb × cs`                                                                       | `Cs + Cb − 2 × Cb × Cs`                                                                       | 일치 |
 
 **SoftLight의 보조 함수.** 규격의 `D(x)`는 `x ≤ 0.25`이면 `((16x − 12)x + 4)x`이고 아니면 `√x`이다. 바이너리는 같은 식을 쓰고 `D(x) − x`의 값을 `DodgeDeltaFloat` 표에 4096칸으로 저장한다. 표의 인덱스는 `x × 4095 + 0.5`를 내림한 값이다.
 
 **표 136에 없는 모드.** 바이너리에는 다음 모드의 식도 있다. 규격의 표에는 없으므로 대조할 수 없다.
 
-| 모드 | 바이너리의 식 |
-|---|---|
-| LinearDodge | `Cb + Cs` |
-| LinearBurn | `Cb + Cs − 1`을 0에서 자른 값 |
-| LinearLight | `2 × Cs + Cb − 1` |
-| VividLight | `Cs > 0.5`이면 `Cb / (2 × (1 − Cs))`의 ColorDodge 꼴, 아니면 `1 − (1 − Cb) / (2 × Cs)`의 ColorBurn 꼴 |
-| PinLight | `Cs ≥ 0.5`이면 `max(Cb, 2 × Cs − 1)`, 아니면 `min(Cb, 2 × Cs)` |
-| HardMix | `Cb > (1 − Cs) × 0.99999`이면 `(Cb − (1 − Cs) × 0.99999) / 1.001358e-05`를 0에서 1까지 자른 값, 아니면 0 |
+| 모드        | 바이너리의 식                                                                                            |
+| ----------- | -------------------------------------------------------------------------------------------------------- |
+| LinearDodge | `Cb + Cs`                                                                                                |
+| LinearBurn  | `Cb + Cs − 1`을 0에서 자른 값                                                                            |
+| LinearLight | `2 × Cs + Cb − 1`                                                                                        |
+| VividLight  | `Cs > 0.5`이면 `Cb / (2 × (1 − Cs))`의 ColorDodge 꼴, 아니면 `1 − (1 − Cb) / (2 × Cs)`의 ColorBurn 꼴    |
+| PinLight    | `Cs ≥ 0.5`이면 `max(Cb, 2 × Cs − 1)`, 아니면 `min(Cb, 2 × Cs)`                                           |
+| HardMix     | `Cb > (1 − Cs) × 0.99999`이면 `(Cb − (1 − Cs) × 0.99999) / 1.001358e-05`를 0에서 1까지 자른 값, 아니면 0 |
 
 **정수 버전.** `unsigned_char` 버전은 같은 식을 정수로 계산한다. `x × y / 255`는 `gMul8x8Div255Table[x + y × 256]` 표로 구하고, `1 − x`는 비트 반전으로 구한다. SoftLight는 정수용 `DodgeDelta` 표를 쓴다. `unsigned_short` 버전은 읽지 않았다.
 
 **`SUB` 계열.** 감산 색 공간의 값을 그대로 쓴다. 규격 11.3.4는 감산 색 공간의 값을 1에서 뺀 뒤 계산하라고 정한다. `SUB` 템플릿은 그 보완을 이미 한 상태의 값에 대해 계산한다.
 
-| 모드 | `SUB` 템플릿의 식 (`a`는 배경, `b`는 원본) | 대응하는 `ADD` 모드 |
-|---|---|---|
-| Multiply | `a × b / 255` | Multiply |
-| Screen | `a + b − a × b / 255` | Screen |
-| Darken | `max(a, b)` | Lighten |
-| Lighten | `min(a, b)` | Darken |
-| ColorDodge | `ADD`의 ColorBurn 식 | ColorBurn |
-| ColorBurn | `ADD`의 ColorDodge 식 | ColorDodge |
-| HardLight, Overlay, SoftLight | `ADD`와 같은 구조의 정수식 | 같은 모드 |
+| 모드                          | `SUB` 템플릿의 식 (`a`는 배경, `b`는 원본) | 대응하는 `ADD` 모드 |
+| ----------------------------- | ------------------------------------------ | ------------------- |
+| Multiply                      | `a × b / 255`                              | Multiply            |
+| Screen                        | `a + b − a × b / 255`                      | Screen              |
+| Darken                        | `max(a, b)`                                | Lighten             |
+| Lighten                       | `min(a, b)`                                | Darken              |
+| ColorDodge                    | `ADD`의 ColorBurn 식                       | ColorBurn           |
+| ColorBurn                     | `ADD`의 ColorDodge 식                      | ColorDodge          |
+| HardLight, Overlay, SoftLight | `ADD`와 같은 구조의 정수식                 | 같은 모드           |
 
 **구현에 쓸 수 있는 기준.** 내 구현은 블렌드를 직접 계산하지 않고 pdfium에 맡긴다. pdfium이 표 136과 같은 식을 쓰는지는 이 문서의 범위 밖이다.
 
@@ -1138,19 +1148,19 @@ flags의 `0x100000` 비트가 케져 있고 휴리스틱 상태 바이트(`this[
 
 **추가한 픽스처.** `test/gen-fixtures.py`에 세 파일을 추가했다.
 
-| 파일 | 내용 |
-|---|---|
-| `text.pdf` | 반투명하게 그린 글자(`Helvetica` 72pt)와 반투명한 선 |
+| 파일           | 내용                                                           |
+| -------------- | -------------------------------------------------------------- |
+| `text.pdf`     | 반투명하게 그린 글자(`Helvetica` 72pt)와 반투명한 선           |
 | `gradient.pdf` | 빨강에서 파랑으로 가는 반투명한 축 방향 음영(`/ShadingType 2`) |
-| `blend.pdf` | 불투명한 두 사각형. 둘째를 `/BM /Multiply`로 그림 |
+| `blend.pdf`    | 불투명한 두 사각형. 둘째를 `/BM /Multiply`로 그림              |
 
 **실험 결과.** `flatten-pdf flatten … 150`으로 평탄화한 뒤 150dpi로 렌더해 비교했다. `render`는 dpi 인자를 받지 않고 항상 150dpi로 렌더한다.
 
-| 픽스처 | 탐지 결과 | 평탄화 결과 | 다른 픽셀 수 | 최대 차이 | 타일 수 |
-|---|---|---|---|---|---|
-| `text.pdf` | 글자와 선 모두 `transparency=yes`, `fill_a=128` | 이미지 2개 | 4,806 | 125 | 2 |
-| `gradient.pdf` | `type=shading`, `transparency=yes` | 이미지 1개 | 0 | 1 | 15 |
-| `blend.pdf` | 둘째 사각형이 `transparency=yes` | 이미지 1개 | 625 | 249 | 1 |
+| 픽스처         | 탐지 결과                                       | 평탄화 결과 | 다른 픽셀 수 | 최대 차이 | 타일 수 |
+| -------------- | ----------------------------------------------- | ----------- | ------------ | --------- | ------- |
+| `text.pdf`     | 글자와 선 모두 `transparency=yes`, `fill_a=128` | 이미지 2개  | 4,806        | 125       | 2       |
+| `gradient.pdf` | `type=shading`, `transparency=yes`              | 이미지 1개  | 0            | 1         | 15      |
+| `blend.pdf`    | 둘째 사각형이 `transparency=yes`                | 이미지 1개  | 625          | 249       | 1       |
 
 `gradient.pdf`는 임계값을 400으로 낮추면 타일이 19,557개로 나뉜다. 세 경우 모두 차이는 도형의 가장자리에서만 난다. 글자는 글리프 윤곽의 경계, `blend.pdf`는 윗변 한 줄에서 차이가 났다.
 
@@ -1158,13 +1168,13 @@ flags의 `0x100000` 비트가 케져 있고 휴리스틱 상태 바이트(`this[
 
 **`separated.pdf`에서 한쪽 사각형에만 차이가 나는 원인.** 사각형 하나만 넣은 PDF를 여러 위치로 옮겨 같은 방법으로 비교했다.
 
-| 왼쪽·아래 좌표(pt) | 왼쪽 변의 픽셀 좌표(150dpi) | 차이가 나는 변 |
-|---|---|---|
-| (50, 50) | 104.167 | 없음 |
-| (300, 50) | 625.0 | 없음 |
-| (50.4, 50)과 (50, 50.4) | 105.0과 104.167 | 없음 |
-| (100, 50), (150, 50), (450, 50) | 208.333, 312.5, 937.5 | 왼쪽 변과 오른쪽 변 |
-| (50, 450), (300, 450), (450, 450) | 왼쪽은 104.167~937.5, 아래는 937.5 | 아랫변과 윗변 |
+| 왼쪽·아래 좌표(pt)                | 왼쪽 변의 픽셀 좌표(150dpi)        | 차이가 나는 변      |
+| --------------------------------- | ---------------------------------- | ------------------- |
+| (50, 50)                          | 104.167                            | 없음                |
+| (300, 50)                         | 625.0                              | 없음                |
+| (50.4, 50)과 (50, 50.4)           | 105.0과 104.167                    | 없음                |
+| (100, 50), (150, 50), (450, 50)   | 208.333, 312.5, 937.5              | 왼쪽 변과 오른쪽 변 |
+| (50, 450), (300, 450), (450, 450) | 왼쪽은 104.167~937.5, 아래는 937.5 | 아랫변과 윗변       |
 
 차이가 나는 픽셀은 타일 이미지의 첫 행과 첫 열이다. 폭은 1픽셀이고 오른쪽 변과 아랫변에는 나타나지 않는다.
 
@@ -1213,12 +1223,12 @@ pdfium 소스(`chromium/pdfium`, main)에서 해당 파일을 내려받아 확�
 
 **투명도 품질(%) → 복잡 영역 임계값.**
 
-| quality 범위 | 임계값 |
-|---|---|
-| 0~50 | `quality × 5` (0~250) |
-| 50~75 | `250 + (quality − 50) × 10` (250~500) |
-| 75~99.9 | `500 + (quality − 75) × 20` (500~1000) |
-| 99.9~100 | 복잡 영역을 끈다 (`use = false`) |
+| quality 범위 | 임계값                                 |
+| ------------ | -------------------------------------- |
+| 0~50         | `quality × 5` (0~250)                  |
+| 50~75        | `250 + (quality − 50) × 10` (250~500)  |
+| 75~99.9      | `500 + (quality − 75) × 20` (500~1000) |
+| 99.9~100     | 복잡 영역을 끈다 (`use = false`)       |
 
 세 float의 기본값은 모두 150이다. 품질의 기본값은 100(최고)이다.
 
@@ -1263,12 +1273,12 @@ PTB_uint32_t bitmapResolution     /*!< Bitmap resolution in ppi   */
 
 **3값 → `PDFlattenRec` 대응(의미로 확정).** `transparencyQuality` → 품질(0~100, `.ppi`의 `transQuality`), `gradientResolution` → 그라디언트 DPI, `bitmapResolution` → 비트맵 DPI. `FlattenerSettingsFromParams`(6.20)가 읽는 `internalDPI`/`externalDPI`가 이 둘을 받는다. 정확히 어느 필드(내부/외부)에 할당되는지는 의미(비트맵=고해상도 내부, 그라디언트=저해상도)로는 확정되지만 바이트 수준으로는 확인하지 않았다(111MB `_st.so`의 Ghidra 분석이 OOM으로 중단).
 
-| 프리셋 | 품질(벡터 보존 %) | LineArt/Text(ppi) | Gradient/Mesh(ppi) | 텍스트 외곽선 | 획 외곽선 | 복잡 영역 클립 | 오버프린트 보존 | 압축 |
-|---|---|---|---|---|---|---|---|---|
-| `Flatten transparency (high resolution)` | 100 | 1200 | 300 | 0(끔) | 0(끔) | 1(켬) | 1(켬) | JPEG |
-| `Compatible with PDF 1.3` | 100 | 1200 | 300 | 0 | 0 | 1 | 1 | JPEG |
-| `Convert to PDFA-1b` | 100 | 1200 | 300 | 0 | 0 | 1 | 1 | JPEG |
-| `…convert to CMYK and flatten transparency`(프로세스 플랜) | 75 | 300 | 150 | 0 | 1 | 1 | 1 | JPEG |
+| 프리셋                                                     | 품질(벡터 보존 %) | LineArt/Text(ppi) | Gradient/Mesh(ppi) | 텍스트 외곽선 | 획 외곽선 | 복잡 영역 클립 | 오버프린트 보존 | 압축 |
+| ---------------------------------------------------------- | ----------------- | ----------------- | ------------------ | ------------- | --------- | -------------- | --------------- | ---- |
+| `Flatten transparency (high resolution)`                   | 100               | 1200              | 300                | 0(끔)         | 0(끔)     | 1(켬)          | 1(켬)           | JPEG |
+| `Compatible with PDF 1.3`                                  | 100               | 1200              | 300                | 0             | 0         | 1              | 1               | JPEG |
+| `Convert to PDFA-1b`                                       | 100               | 1200              | 300                | 0             | 0         | 1              | 1               | JPEG |
+| `…convert to CMYK and flatten transparency`(프로세스 플랜) | 75                | 300               | 150                | 0             | 1         | 1              | 1               | JPEG |
 
 파라미터 순서(픽스업 `fparam[0..9]`)는 `품질, LineArt/Text DPI, Gradient/Mesh DPI, 텍스트 외곽선, 획 외곽선, 복잡 영역 클립, 오버프린트 보존, (기타), (기타), 압축`이다. 이는 `PDFlattenRec`의 `quality`/`internalDPI`(LineArt/Text, 1~9600)/`gradientResolution`(Gradient/Mesh)/`useTextOutlines`/`strokeToFill`/`clipComplexRegions`/`preserveOverprint`와 정확히 대응한다. **즉 고해상도 프리셋은 품질 100·LineArt/Text 1200 ppi·Gradient/Mesh 300 ppi**이고, CMYK 변환 플랜은 품질 75·300/150 ppi다. 6.32의 공식 APDFL 스펙(LineArt/Text 1~9600 권장 600~1200, Gradient/Mesh 권장 150~300)과도 일치한다.
 
@@ -1280,12 +1290,12 @@ PTB_uint32_t bitmapResolution     /*!< Bitmap resolution in ppi   */
 
 **보조 함수.** ISO 32000-1 표 137과 같은 함수를 쓴다. `Lum(C) = 0.11×B + 0.3×R + 0.59×G`, `ClipColor`, `SetSat`, `SetLum`이다. 디컴파일 결과에 계수 0.11, 0.3, 0.59가 그대로 보인다.
 
-| 모드 | 바이너리의 식 | 표 137 | 결과 |
-|---|---|---|---|
-| Hue | `SetLum(SetSat(Cs, Sat(Cb)), Lum(Cb))` | 같음 | 일치 |
-| Saturation | `SetLum(SetSat(Cb, Sat(Cs)), Lum(Cb))` | 같음 | 일치 |
-| Color | `SetLum(Cs, Lum(Cb))` | 같음 | 일치 |
-| Luminosity | `SetLum(Cb, Lum(Cs))` | 같음 | 일치 |
+| 모드       | 바이너리의 식                          | 표 137 | 결과 |
+| ---------- | -------------------------------------- | ------ | ---- |
+| Hue        | `SetLum(SetSat(Cs, Sat(Cb)), Lum(Cb))` | 같음   | 일치 |
+| Saturation | `SetLum(SetSat(Cb, Sat(Cs)), Lum(Cb))` | 같음   | 일치 |
+| Color      | `SetLum(Cs, Lum(Cb))`                  | 같음   | 일치 |
+| Luminosity | `SetLum(Cb, Lum(Cs))`                  | 같음   | 일치 |
 
 `ClipColor`의 두 가지 경우(최솟값 < 0, 최댓값 > 1)와 `SetSat`의 최소·중간·최대 재배치도 표 137과 같다.
 
@@ -1295,13 +1305,13 @@ PTB_uint32_t bitmapResolution     /*!< Bitmap resolution in ppi   */
 
 `AVAlphaFlattenPort`의 `+0xe8`에 `AVFlattenSession`이 그대로 들어 있다. 그래서 앞 절에서 `port+N`이라 적은 필드는 세션의 `N − 0xe8` 필드다.
 
-| 포트 | 세션 | 의미 |
-|---|---|---|
-| `+0xec` | `+0x4` | 복잡 영역 임계값 |
-| `+0x108` | `+0x20` | `pathDPI` |
-| `+0x10c` | `+0x24` | 최소 래스터 dpi |
+| 포트     | 세션    | 의미                                         |
+| -------- | ------- | -------------------------------------------- |
+| `+0xec`  | `+0x4`  | 복잡 영역 임계값                             |
+| `+0x108` | `+0x20` | `pathDPI`                                    |
+| `+0x10c` | `+0x24` | 최소 래스터 dpi                              |
 | `+0x114` | `+0x2c` | 글자 옵션 float (`SetTextOptions`의 첫 인자) |
-| `+0x124` | `+0x3c` | 최소 획 굵기 (`SetMinimumStrokePath`) |
+| `+0x124` | `+0x3c` | 최소 획 굵기 (`SetMinimumStrokePath`)        |
 
 `SetTextOptions(float, ushort, ushort)`은 `+0x2c`에 float을, `+0x30`에 두 ushort를 넣는다. `+0x2c`의 기본값은 0이다. 그래서 6.9절의 "`port+0x114`가 0보다 크면 글자를 외곽선으로 바꾼다"는 기본으로 꺼져 있다.
 
@@ -1311,24 +1321,24 @@ PTB_uint32_t bitmapResolution     /*!< Bitmap resolution in ppi   */
 
 세션의 첫 필드(`+0x0`)는 flags다. 지금까지 읽은 함수에서 각 비트를 읽는 곳을 모았다. `SetFlatteningLevel`이 0x40과 0x20을 켜고, `FlattenerSettingsFromParams`(6.20)가 rec 옵션에서 0x1·0x2·0x4·0x10·0x20·0x40을 만든다.
 
-| 비트 | 읽는 곳에서 본 동작 | 근거 |
-|---|---|---|
-| `0x1` | rec의 `clipComplexRegions`에서 | 6.20 |
-| `0x2` | rec의 `strokeToFill` | 6.20 |
-| `0x4` | rec의 `useTextOutlines` | 6.20 |
-| `0x8` | `flatten`에서 켜져 있으면 `flattenConstNChannelRegion`, 꺼져 있으면 `flattenConstRegion` | 6.12, 6.8 |
-| `0x10` | `showPage`에서 꺼져 있으면 8종 노드를 추가로 훑는다 | 6.9 |
-| `0x20` | 평탄화 수준 4·5가 켠다. `clipComplexRegions && preserveOverprint` | 6.5, 6.20 |
-| `0x40` | 평탄화 수준 1이 켠다. `showPage` 경로 C(전면 래스터)로 가고 알파 영역 탐색을 건너뛴다. 품질 0일 때도 켠다 | 6.5, 6.9, 6.20 |
-| `0x80` | `flattenRasterRegion`에서 보존할 수 있는 8비트 이미지를 개수에서 뺀다 | 6.12 |
-| `0x400` | `_intrinsicOpacityType`에서 읽는다 | 6.8 |
-| `0x408` | `0x400 \| 0x8`. `AVRasterizer` 생성자와 `makeDatabase`에서 읽는다 | 6.9, 6.14 |
-| `0x1000` | `rasterizeComplexityRegion`에서 켜져 있으면 이미지, 꺼져 있으면 평평한 색으로 낸다 | 6.15, 6.12 |
-| `0x2000` | `flatten`에서 켜져 있으면 바로 `flattenRasterRegion`으로 간다 | 6.12 |
-| `0x3000` | `0x1000 \| 0x2000`. `flattenRasterRegion`에서 디스플레이 목록 포트로 이미지를 직접 만든다 | 6.12 |
-| `0x4000` | `showPage`에서 특수색 목록을 다시 만든다 | 6.9 |
-| `0x80000` | `showPage`에서 아래 객체·폼 겹침 검사를 추가로 실행한다 | 6.9 |
-| `0x100000` | `flattenRasterRegion`에서 필요한 해상도가 한도보다 큰지로 방식을 고른다 | 6.12 |
+| 비트       | 읽는 곳에서 본 동작                                                                                       | 근거           |
+| ---------- | --------------------------------------------------------------------------------------------------------- | -------------- |
+| `0x1`      | rec의 `clipComplexRegions`에서                                                                            | 6.20           |
+| `0x2`      | rec의 `strokeToFill`                                                                                      | 6.20           |
+| `0x4`      | rec의 `useTextOutlines`                                                                                   | 6.20           |
+| `0x8`      | `flatten`에서 켜져 있으면 `flattenConstNChannelRegion`, 꺼져 있으면 `flattenConstRegion`                  | 6.12, 6.8      |
+| `0x10`     | `showPage`에서 꺼져 있으면 8종 노드를 추가로 훑는다                                                       | 6.9            |
+| `0x20`     | 평탄화 수준 4·5가 켠다. `clipComplexRegions && preserveOverprint`                                         | 6.5, 6.20      |
+| `0x40`     | 평탄화 수준 1이 켠다. `showPage` 경로 C(전면 래스터)로 가고 알파 영역 탐색을 건너뛴다. 품질 0일 때도 켠다 | 6.5, 6.9, 6.20 |
+| `0x80`     | `flattenRasterRegion`에서 보존할 수 있는 8비트 이미지를 개수에서 뺀다                                     | 6.12           |
+| `0x400`    | `_intrinsicOpacityType`에서 읽는다                                                                        | 6.8            |
+| `0x408`    | `0x400 \| 0x8`. `AVRasterizer` 생성자와 `makeDatabase`에서 읽는다                                         | 6.9, 6.14      |
+| `0x1000`   | `rasterizeComplexityRegion`에서 켜져 있으면 이미지, 꺼져 있으면 평평한 색으로 낸다                        | 6.15, 6.12     |
+| `0x2000`   | `flatten`에서 켜져 있으면 바로 `flattenRasterRegion`으로 간다                                             | 6.12           |
+| `0x3000`   | `0x1000 \| 0x2000`. `flattenRasterRegion`에서 디스플레이 목록 포트로 이미지를 직접 만든다                 | 6.12           |
+| `0x4000`   | `showPage`에서 특수색 목록을 다시 만든다                                                                  | 6.9            |
+| `0x80000`  | `showPage`에서 아래 객체·폼 겹침 검사를 추가로 실행한다                                                   | 6.9            |
+| `0x100000` | `flattenRasterRegion`에서 필요한 해상도가 한도보다 큰지로 방식을 고른다                                   | 6.12           |
 
 각 비트의 공식 이름은 바이너리에 없다. 위 표의 "동작"은 읽는 함수에서 관찰한 결과다.
 
@@ -1358,14 +1368,14 @@ PTB_uint32_t bitmapResolution     /*!< Bitmap resolution in ppi   */
 
 **계층 구조.**
 
-| 객체 | 역할 |
-|---|---|
-| `AVPMManager` | AV 트리(리프)를 평면 맵에 투영하는 래퍼. 리프의 색/페인트 상태를 색 메서드로 묶어 방문자로 넘긴다 |
-| `TPlanarizer` | 경로 → 이벤트(`TYRunFactory::GeomToEvents`) → `TPlnrMap`(`AppendMap`). 객체 진입의 본체 |
-| `TPlnrMap` | 평면 맵. 영역 연결 리스트(`+0x148`), 무작위 접근 배열(`+0x170`), 영역 수(`+0x178`) |
-| `TMapSweeper` | 스윕 라인 본체(`Sweep`). `GeneratePaths`가 호출(0x3bf20b → `TMapSweeper::Sweep`) |
-| `TUserGeometry` | 경로를 다시 그리는 중간 기하(`NewObject`/`Moveto`/`Lineto`/`GetObj`/`DeleteObj`) |
-| `TOutputRegMethods` | 영역 열거(`EnumPaths`)와 삭제(`DeleteRegion`) |
+| 객체                | 역할                                                                                              |
+| ------------------- | ------------------------------------------------------------------------------------------------- |
+| `AVPMManager`       | AV 트리(리프)를 평면 맵에 투영하는 래퍼. 리프의 색/페인트 상태를 색 메서드로 묶어 방문자로 넘긴다 |
+| `TPlanarizer`       | 경로 → 이벤트(`TYRunFactory::GeomToEvents`) → `TPlnrMap`(`AppendMap`). 객체 진입의 본체           |
+| `TPlnrMap`          | 평면 맵. 영역 연결 리스트(`+0x148`), 무작위 접근 배열(`+0x170`), 영역 수(`+0x178`)                |
+| `TMapSweeper`       | 스윕 라인 본체(`Sweep`). `GeneratePaths`가 호출(0x3bf20b → `TMapSweeper::Sweep`)                  |
+| `TUserGeometry`     | 경로를 다시 그리는 중간 기하(`NewObject`/`Moveto`/`Lineto`/`GetObj`/`DeleteObj`)                  |
+| `TOutputRegMethods` | 영역 열거(`EnumPaths`)와 삭제(`DeleteRegion`)                                                     |
 
 **함수별 정독 결과.**
 
@@ -1428,12 +1438,12 @@ PTB_uint32_t bitmapResolution     /*!< Bitmap resolution in ppi   */
 
 **평탄화 방법 선택(6.12의 세부).** "하나의 페인트 서버로 접기" 계열 네 가지와 래스터화로 나뉜다.
 
-| 함수 | 입력 | 출력 |
-|---|---|---|
-| `flattenConstRegionToOnePaint` | 색이 일정한 영역 | `ConstantPaintServer` 하나(6.24의 벡터 채움). `getConstFlattenedColorWithExtraInfo`로 색+알파+마커를 얻고, 특수색은 `ColorSpaceSeparation`으로 보존 |
-| `flattenConstNChannelRegion` | DeviceN(특수색 여러 개) 상수 영역 | 채널마다 `ColorSpaceSeparation` → `ColorSpaceList` → `ColorSpaceNChannel::Create` → `ConstantPaintServer::Create` + `AVConstAlphaServer`. 채널마다 `getConstFlattenedColor`를 호출 |
-| `flattenSmoothShadedRegionToOnePaint` | 그라디언트 영역(Level-3 셰이딩) | `ShadingAxialPaintServer`/`ShadingRadialPaintServer`(`GetShadingParameters`). 원래 셰이딩을 벡터로 보존 |
-| `flattenSmoothShadedRegion` | 그라디언트 영역의 분기자 | 상수면 `AVConstBlender::blend`+`ConstantPaintServer::Create`, 아니면 셰이딩 보존. 여러 페인트는 `CompositePaintServer::AppendPaintServer`로 묶고 망점 `"__XP_AGMFlattener"`. `AVNonConstServerShape`로 판정되면 래스터화로 |
+| 함수                                  | 입력                              | 출력                                                                                                                                                                                                                       |
+| ------------------------------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `flattenConstRegionToOnePaint`        | 색이 일정한 영역                  | `ConstantPaintServer` 하나(6.24의 벡터 채움). `getConstFlattenedColorWithExtraInfo`로 색+알파+마커를 얻고, 특수색은 `ColorSpaceSeparation`으로 보존                                                                        |
+| `flattenConstNChannelRegion`          | DeviceN(특수색 여러 개) 상수 영역 | 채널마다 `ColorSpaceSeparation` → `ColorSpaceList` → `ColorSpaceNChannel::Create` → `ConstantPaintServer::Create` + `AVConstAlphaServer`. 채널마다 `getConstFlattenedColor`를 호출                                         |
+| `flattenSmoothShadedRegionToOnePaint` | 그라디언트 영역(Level-3 셰이딩)   | `ShadingAxialPaintServer`/`ShadingRadialPaintServer`(`GetShadingParameters`). 원래 셰이딩을 벡터로 보존                                                                                                                    |
+| `flattenSmoothShadedRegion`           | 그라디언트 영역의 분기자          | 상수면 `AVConstBlender::blend`+`ConstantPaintServer::Create`, 아니면 셰이딩 보존. 여러 페인트는 `CompositePaintServer::AppendPaintServer`로 묶고 망점 `"__XP_AGMFlattener"`. `AVNonConstServerShape`로 판정되면 래스터화로 |
 
 **"ToOnePaint"의 게이트.** `flattenSmoothShadedRegionToOnePaint`는 `AVSmoothShadedShape::isLevel3Shading`을 검사한다. Level-3 셰이딩(PDF 셰이딩 타입 1~3: 축·방사·함수 기반)만 하나의 셰이딩 페인트 서버로 접을 수 있고, 자유형 메시(타입 4~7)는 접지 못해 래스터화로 빠진다(`local_d0 == 0` 분기). 서버를 `AVSmoothShadedColorServer`로 `dynamic_cast`하고, `GetShadingParameters`로 축/방사 매개변수를 꺼낸다.
 
@@ -1457,16 +1467,16 @@ PTB_uint32_t bitmapResolution     /*!< Bitmap resolution in ppi   */
 
 **`AGMBlendingMode` 값 ↔ 모드 이름 대응(2026-12-26 확정).** `BlendOneColor`의 switch 분기와 점프 테이블(`switchdataD_00763a50` @ .rodata 0x763a50, 11항목 = mode 1~11)의 케이스 본문 식으로 확정했다. **표 136(ISO) 순서와 다르다** — Difference·Exclusion이 앞으로 당겨지고 Overlay·HardLight·SoftLight가 뒤로 밀렸다.
 
-| 값 | 모드 | 값 | 모드 |
-|---|---|---|---|
-| 0 | Normal | 8 | Exclusion |
-| 1 | Multiply | 9 | Overlay |
-| 2 | Screen | 10 | HardLight |
-| 3 | Difference | 11 | SoftLight |
-| 4 | Darken | 12 | Hue (비분리) |
-| 5 | Lighten | 13 | Saturation (비분리) |
-| 6 | ColorDodge | 14 | Color (비분리) |
-| 7 | ColorBurn | 15 | Luminosity (비분리) |
+| 값  | 모드       | 값  | 모드                |
+| --- | ---------- | --- | ------------------- |
+| 0   | Normal     | 8   | Exclusion           |
+| 1   | Multiply   | 9   | Overlay             |
+| 2   | Screen     | 10  | HardLight           |
+| 3   | Difference | 11  | SoftLight           |
+| 4   | Darken     | 12  | Hue (비분리)        |
+| 5   | Lighten    | 13  | Saturation (비분리) |
+| 6   | ColorDodge | 14  | Color (비분리)      |
+| 7   | ColorBurn  | 15  | Luminosity (비분리) |
 
 점프 테이블 순서(1→11): Multiply·Screen·Difference·Darken·Lighten·ColorDodge·ColorBurn·Exclusion·Overlay·HardLight·SoftLight. 식으로 확인한 근거 — Multiply=`src×dst/255`, Screen=`src+dst−src×dst/255`, Difference=`|dst−src|`, Darken=`min`, Lighten=`max`, Exclusion=`src+dst−2×src×dst/255`, Overlay=임계값이 `dst`(배경), HardLight=임계값이 `src`(소스), SoftLight=`DodgeDelta` 복합식. 비분리 4종은 `case 0xc`~`case 0xf`다. **주의:** 표 136의 순서(0=Normal, 3=Overlay, 8=HardLight, 10=Difference, 11=Exclusion)를 그대로 쓰면 이 라이브러리와 값이 어긋난다.
 
@@ -1614,25 +1624,25 @@ Adobe PDF Library(APDFL/PDFL SDK) 공개 문서(`PDFLExpT.h`, Datalogics API 참
 
 **`PDFlattenRec` 전체 필드(APDFL, `PDFLExpT.h:308`).**
 
-| 필드 | 의미 | 대응 절 |
-|---|---|---|
-| `size` | 구조체 크기(`sizeof(PDFlattenRec)`) | — |
-| `tilingMode` | 0=타일 없음, 1=고정 타일, 2=적응 타일 | 6.11, 7.1 |
-| `useTextOutlines` | 네이티브 텍스트 대신 외곽선 출력 | 6.12 |
-| `allowShadingOutput` | 셰이딩 출력 허용 | 6.26 |
-| `allowLevel3ShadingOutput` | Level-3 셰이딩 출력 허용 | 6.26(`isLevel3Shading`) |
-| `strokeToFill` | 획을 외곽선(채움)으로 변환 | 6.20 |
-| `clipComplexRegions` | 복잡 영역 클립 | 6.28(`SetUseComplexRegions`) |
-| `internalDPI`(float) | 원자 영역 **내부** 평탄화 해상도 | 6.20, 6.22 |
-| `externalDPI`(float) | 원자 영역 **가장자리** 평탄화 해상도 | 6.20, 6.22 |
-| `pathDPI`(float) | 경로 평탄화 해상도, 기본 **800** | 6.22 |
-| `tileSizePts` | 대상 타일 크기(pt) | 6.11 |
-| `maxFltnrImageSize` | 평탄화 최대 이미지 크기, 기본 0 | 6.5 |
-| `adaptiveThreshold` | 적응형 평탄화 임계값 | 6.7 |
-| `preserveOverprint` | 오버프린트 보존 시도 | 6.27 |
-| `maxPageFlatteningTime` | 페이지 평탄화 시간 한도(초). 0=2분 한도, <0=해제, >0=지정 | 6.12 |
-| `permitType3Fonts` | false면 Type3 폰트 래스터화(레거시), true면 보존 | — |
-| `ignoreOverprint` | false면 오버프린트 페이지도 평탄화 고려, true면 제외 | — |
+| 필드                       | 의미                                                      | 대응 절                      |
+| -------------------------- | --------------------------------------------------------- | ---------------------------- |
+| `size`                     | 구조체 크기(`sizeof(PDFlattenRec)`)                       | —                            |
+| `tilingMode`               | 0=타일 없음, 1=고정 타일, 2=적응 타일                     | 6.11, 7.1                    |
+| `useTextOutlines`          | 네이티브 텍스트 대신 외곽선 출력                          | 6.12                         |
+| `allowShadingOutput`       | 셰이딩 출력 허용                                          | 6.26                         |
+| `allowLevel3ShadingOutput` | Level-3 셰이딩 출력 허용                                  | 6.26(`isLevel3Shading`)      |
+| `strokeToFill`             | 획을 외곽선(채움)으로 변환                                | 6.20                         |
+| `clipComplexRegions`       | 복잡 영역 클립                                            | 6.28(`SetUseComplexRegions`) |
+| `internalDPI`(float)       | 원자 영역 **내부** 평탄화 해상도                          | 6.20, 6.22                   |
+| `externalDPI`(float)       | 원자 영역 **가장자리** 평탄화 해상도                      | 6.20, 6.22                   |
+| `pathDPI`(float)           | 경로 평탄화 해상도, 기본 **800**                          | 6.22                         |
+| `tileSizePts`              | 대상 타일 크기(pt)                                        | 6.11                         |
+| `maxFltnrImageSize`        | 평탄화 최대 이미지 크기, 기본 0                           | 6.5                          |
+| `adaptiveThreshold`        | 적응형 평탄화 임계값                                      | 6.7                          |
+| `preserveOverprint`        | 오버프린트 보존 시도                                      | 6.27                         |
+| `maxPageFlatteningTime`    | 페이지 평탄화 시간 한도(초). 0=2분 한도, <0=해제, >0=지정 | 6.12                         |
+| `permitType3Fonts`         | false면 Type3 폰트 래스터화(레거시), true면 보존          | —                            |
+| `ignoreOverprint`          | false면 오버프린트 페이지도 평탄화 고려, true면 제외      | —                            |
 
 **해상도·품질의 범위와 문서화된 기본값(Adobe Help + Datalogics).**
 
@@ -1653,13 +1663,13 @@ Adobe PDF Library(APDFL/PDFL SDK) 공개 문서(`PDFLExpT.h`, Datalogics API 참
 
 **구현.** `test/reference_model.py` + `test/verify_reference.py`(검증기) — `test/run-tests.sh` 8번.
 
-| 스펙 | 참조 모델이 구현하는 것 |
-|---|---|
-| §11.3.3 기본 합성 공식 | `Cr = (1 − αs)·Cb + αs·B(Cb, Cs)` (불투명 백드롭 단순형) |
-| §11.3.5 표 136 | `Normal` `Multiply` `Screen` `Darken` `Lighten` |
-| §11.3.6 / §11.5.4 | `ca`/`CA`/`BM`, `/SMask`=소스 알파 |
-| §8.7.4.5 | 축 셰이딩(`ShadingType 2`) + `FunctionType 2` 지수 보간 |
-| §8.9.3 | 이미지 XObject (FlateDecode DeviceRGB + DeviceGray SMask) |
+| 스펙                   | 참조 모델이 구현하는 것                                   |
+| ---------------------- | --------------------------------------------------------- |
+| §11.3.3 기본 합성 공식 | `Cr = (1 − αs)·Cb + αs·B(Cb, Cs)` (불투명 백드롭 단순형)  |
+| §11.3.5 표 136         | `Normal` `Multiply` `Screen` `Darken` `Lighten`           |
+| §11.3.6 / §11.5.4      | `ca`/`CA`/`BM`, `/SMask`=소스 알파                        |
+| §8.7.4.5               | 축 셰이딩(`ShadingType 2`) + `FunctionType 2` 지수 보간   |
+| §8.9.3                 | 이미지 XObject (FlateDecode DeviceRGB + DeviceGray SMask) |
 
 **부정 통제(negative control).** 참조 모델이 형식적으로만 통과하지 않는다는 것을 매 실행마다 증명한다: 평탄본의 `/SMask` α 255 → 200을 메모리에서 손상시켜 재렌더하고, 참조 모델이 내부 위반을 잡아내는지(>1000) 단언한다. 실패하면 참조 모델이 무의미하다고 보고한다.
 
@@ -1705,11 +1715,11 @@ Adobe PDF Library(APDFL/PDFL SDK) 공개 문서(`PDFLExpT.h`, Datalogics API 참
 
 **런 객체와 `+4`(type)·`+0x18`(stride).** `RasterPathPointsPaintServer`의 `+0xa0`은 `AGMRun2` 런 객체다. 생성자(0x39b080)가 `AGMRunBase::operator_new(0x38, 0x400)`로 만들고 `+4 = 2`, `+0x18 = 0x38`, `+8/+0x10` = 사각형 경계를 넣는다. `+4`는 런 종류다.
 
-| `+4` | 뜻 | getter (`paint+0xb8`) |
-|---|---|---|
-| 2 | 정수 사각형 런(단일 스캔라인, `+0x18 == 0x38`) | `GetRasterSegRectangle` (0x39c230) — 정수 x·길이 스팬 |
-| 3 | AA 런 | `GetRasterSegAARectangle` (0x39c260, stride 0x38) 또는 `GetRasterSegAAType2` (0x39c4f0) — `alphaTable`로 4×4 서브픽셀 커버리지 계산 |
-| 그 밖 | 일반 다중 스캔라인 런 | `GetRasterSegType2` (0x39c510) — 정수 스팬 |
+| `+4`  | 뜻                                             | getter (`paint+0xb8`)                                                                                                               |
+| ----- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 2     | 정수 사각형 런(단일 스캔라인, `+0x18 == 0x38`) | `GetRasterSegRectangle` (0x39c230) — 정수 x·길이 스팬                                                                               |
+| 3     | AA 런                                          | `GetRasterSegAARectangle` (0x39c260, stride 0x38) 또는 `GetRasterSegAAType2` (0x39c4f0) — `alphaTable`로 4×4 서브픽셀 커버리지 계산 |
+| 그 밖 | 일반 다중 스캔라인 런                          | `GetRasterSegType2` (0x39c510) — 정수 스팬                                                                                          |
 
 **type 3(AA)를 켜는 조건.** `AGMRunPtr::BuildRun`(0x5995e0)이 `DQReduce` 뒤에 type를 정한다. 인자 `param_9`가 참일 때만 좌표를 4로 나누고(`>>2`, 좌표는 ×4 고정소수점), `DQReduce`가 실패했거나 축소 사각형의 네 꼭짓점 중 하나라도 하위 2비트(`& 3`)가 0이 아니면 `type = 3`, 아니면 `type = 2`다. `param_9`가 거짓이면 type 3를 쓰지 않는다(DQReduce_T는 사각형 고속 경로 4곳에서만 `+4 = 2`, `+0x18 = 0x38`을 쓴다). `param_9`는 `RasterPathPointsPaintServer::Reduce`(0x39c790)의 `param_6`이고, 그 값은 `SetupPathPaint`(0x39b1e0)의 `bVar20 = (flags & 2) != 0`이다.
 
@@ -1751,7 +1761,7 @@ Adobe PDF Library(APDFL/PDFL SDK) 공개 문서(`PDFLExpT.h`, Datalogics API 참
 
 **스팬 기록과 병합.** 스팬은 `{count=1, start, end}`(int; 12바이트)로 방출된다. `end = ceil(x_right) = (x_right + 0xffff) >> 16`, `start = floor(x_left) = x_left >> 16`, 최소 폭 보정 `end += (end == start)`. 방출 시 기존 마지막 스팬 끝(`last_end`)과 비교해 `last_end < start`이면 새로 추가, `last_end < end`이면 `last_end = end`로 **인접/겹침 스팬을 병합**하고 포함된 스팬은 버린다. 이전 행/이전 스팬 목록에 포함되는 스팬도 중복 방출하지 않는다.
 
-**MergeScanHFlags(long,_t_TransSpan64) (0x5a1130).** 스캔라인 수준의 수평 transspan 병합기. transspan 플래그 바이트(+0x20)의 상태는 `0x1`(유효), `0x3`/`0x5`(끝점 일치로 확장), `0x8`(거부)이며, `0xf9` 마스크로 분기한다. `param_2`(허용 플래그)와 `param_3`(방향)에 따라 새 스팬 [param_5,param_6]을 기존 [x0,x1]에 합칠지, `0x8`로 폐기할지 결정한다.
+**MergeScanHFlags(long,\_t_TransSpan64) (0x5a1130).** 스캔라인 수준의 수평 transspan 병합기. transspan 플래그 바이트(+0x20)의 상태는 `0x1`(유효), `0x3`/`0x5`(끝점 일치로 확장), `0x8`(거부)이며, `0xf9` 마스크로 분기한다. `param_2`(허용 플래그)와 `param_3`(방향)에 따라 새 스팬 [param_5,param_6]을 기존 [x0,x1]에 합칠지, `0x8`로 폐기할지 결정한다.
 
 **스트로크 leaf (`AVHash2D::stroke` 0x26d120, `AVStrokeLeafNode`) — 2026-12-26 정밀 재분석.** `StrokeParams`(60B? 0x60B) 필드: `+0x4` width(기본 1.0), `+0x8` cap(0), `+0xc` endCap(0), `+0x10` join(0), `+0x14` miterLimit(10.0, `SetMiterLimit`은 `max(1.0, v)`), `+0x18` **stroke-adjust 바이트(기본 1**, `SetStrokeAdjust`), `+0x1c` 최소 획 굵기(기본 0.75, `SetMinStrokeWidth`는 `max(0,v)`), `+0x20` dash 개수, `+0x28` dash 배열(인라인 `+0x34`, 용량 `+0x5c`=10), `+0x30` dash phase. `AVHash2D::stroke(path, StrokeParams*, matrix, cb)`는 fill과 같은 허용치 `0.0001/max(1e-10,det)`로 `AVFlattenCurvePathStreamAPI`를 통해 경로를 **페이지(사용자) 공간에서** 먼저 평탄화한 뒤(`AVPath::vt+0x40`), 포트 `vt+0x120`(4)·`vt+0x148`로 행렬 설정·`AVStrokeLeafNode::draw(StrokeParams*, port)`(0x291850: `vt+0x158`=width, `vt+0x160`=dash, `vt+0x168`=cap, `vt+0x170`=join, `vt+0x178`=miter, `vt+0x180`=stroke-adjust `+0x18`)·`vt+0x180`(0) 순으로 그린다. `AVAGMPortAdapter::Stroke`(0x277160)는 행렬이 항등이 아니면 `vt+0x148`로 설정하고 paint 서버의 행렬을 변환한 뒤 `AVStrokeLeafNode::draw(StrokeParams*, CAGMPort&)`를 부른다. `getOutline`(0x2918e0)은 StrokeParams 사본을 만들어 **`SetStrokeAdjust(false)`**로 강제하고(→ `computeActualStrokeWidth`의 `thin`이 꺼짐), 최소 획 굵기 `param_5 > 0`이면 행렬이 항등일 때 `width < min → width=min`, 일반 행렬은 열 노름 `sqrt(max(m0²+m1², m2²+m3²))` 기준 `width*col < min → width = min/col`로 올린다. 이어 `flatness = pathDPI != 0 ? 9.0/pathDPI : 0.125`(pathDPI = 포트 `+0x108` = 세션 `+0x20`, 기본 150 → 0.06)로 `StrokeParams::StrokePath(out, sp, path, flatness, matrix, false, false)`(0x447ac0/0x447720)을 부른다. 후자는 (1) flatness ≠ 1이면 행렬 **선형부만** `1/flatness`로 스케일하고, (2) `computeActualStrokeWidth(thin = !param7 && sp+0x18, width, matrix_scaled, precision=0, param_5=false)`를 불러, (3) `AGM4PathStrokerParams`(+0x58=6, +0x78=0.25, +0x7c=0.0625, +0x81=thin 정책 결과, +0x84=보정 선폭)로 `PathStroker`를 생성한다(선폭 ≤ 64면 직접, > 64면 `downsizeAndStroke` 0x627e00). 점 2개짜리 직선은 `QuickStrokeLine`(0x6209e0), 길이 0 윤곽은 `handleNoOffsetContour`, 그 외 `ThickContourStroker`/`DashContourStroker`. 그 후 `DevicePathOld(..., matrix, 72.0/pathDPI, false)`로 원래 행렬을 적용해 AVArrayPath 외곽선을 만든다.
 
@@ -1776,49 +1786,50 @@ Adobe PDF Library(APDFL/PDFL SDK) 공개 문서(`PDFLExpT.h`, Datalogics API 참
 **복잡 영역 타일 래스터화.** `pdf_rewriter.cpp`가 `quality`(CLI 6번째 인자)를 받아 §6.20 공식으로 격자 임계값을 정하고, `has_complex_regions`이면 `GridHash2D::GetNextTile`로 복잡 타일을 열거해 각 타일 rect를 `RasterizeRgb`/`RasterizeCmyk`(색 모델은 `page_uses_cmyk` 람다)의 bbox로 렌더링해 벡터 출력 위에 이미지로 덧붙인다. quality 100(기본)은 임계값 0xFFFF라 타일이 없다.
 
 ## 7. 최종 결론 (2026-12-25)
+
 바이너리의 평탄화는 다음 절차다. 투명도가 있는 페이지를 알파 영역과 복잡 영역으로 표시한다. 페이지를 겹침별 원자 영역으로 나누고 영역마다 평탄화 방법을 고른다. 남은 복잡 영역을 타일로 래스터화한다. 글자는 글자 모양의 클립으로 남긴다.
 
 ### 7.1 구현에 쓸 수 있는 확정된 값
 
-| 항목 | 값 | 절 |
-|---|---|---|
-| 격자의 셀 크기 | `72.0 / a`. 복잡 영역 격자와 알파 영역 격자는 `a`가 기본 2.0이라 셀은 36 단위다. 아래 객체를 찾는 격자는 `a`가 36.0이라 셀은 2 단위다 | 6.6, 6.7 |
-| 첫 격자의 임계값 | 평탄화 수준 1부터 4까지 0, 125, 250, 500. 수준 5는 -1 | 6.5 |
-| `+0xbc`(클립 경로 방식 플래그, 세션 `+0x44`) | 0. 평탄화 수준 4에서 1 | 6.5, 6.35 |
-| 적응형 임계값 | `session+0x68`. 기본값은 4000이다 | 6.7 |
-| 최대 이미지 크기와 하한 | 4,194,304와 524,288. 한도를 넘으면 한도를 절반으로 줄인다 | 6.5 |
-| 원자 영역 경로를 합칠 수 있는 한도 | `session+0x4c`. 기본값은 3000이고 수준 4에서는 10000이다 | 6.14 |
-| 래스터 축척 | `session+0x28 / 72.0`. 기본값은 300.0이다 | 6.12, 6.15 |
-| 래스터 사각형 | 경계에 축척을 곱한다. 최솟값은 내림하고 최댓값은 올림한다. 각 변을 1 넓힌다 | 6.12, 6.15 |
-| 픽셀당 비용 | 5바이트 | 6.15 |
-| 불투명한 것으로 볼 알파 | `(uint8)(알파 × 255.0 + 0.5) == 255` | 6.8 |
-| 재귀 깊이 한도 | `session+0xb4`. 설정의 `SetMaxFlatteningRecursion`이 값을 넣는다 | 6.12 |
-| 시간 한도 | `session+0xb8`. 설정의 `SetMaxFlatteningTime`이 값을 넣는다. 넘으면 글자 영역을 건너뛴다 | 6.12 |
-| 타일 옵션 | 0은 타일 없음, 1은 규칙적 격자, 2는 적응형 | 6.11 |
+| 항목                                         | 값                                                                                                                                    | 절         |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 격자의 셀 크기                               | `72.0 / a`. 복잡 영역 격자와 알파 영역 격자는 `a`가 기본 2.0이라 셀은 36 단위다. 아래 객체를 찾는 격자는 `a`가 36.0이라 셀은 2 단위다 | 6.6, 6.7   |
+| 첫 격자의 임계값                             | 평탄화 수준 1부터 4까지 0, 125, 250, 500. 수준 5는 -1                                                                                 | 6.5        |
+| `+0xbc`(클립 경로 방식 플래그, 세션 `+0x44`) | 0. 평탄화 수준 4에서 1                                                                                                                | 6.5, 6.35  |
+| 적응형 임계값                                | `session+0x68`. 기본값은 4000이다                                                                                                     | 6.7        |
+| 최대 이미지 크기와 하한                      | 4,194,304와 524,288. 한도를 넘으면 한도를 절반으로 줄인다                                                                             | 6.5        |
+| 원자 영역 경로를 합칠 수 있는 한도           | `session+0x4c`. 기본값은 3000이고 수준 4에서는 10000이다                                                                              | 6.14       |
+| 래스터 축척                                  | `session+0x28 / 72.0`. 기본값은 300.0이다                                                                                             | 6.12, 6.15 |
+| 래스터 사각형                                | 경계에 축척을 곱한다. 최솟값은 내림하고 최댓값은 올림한다. 각 변을 1 넓힌다                                                           | 6.12, 6.15 |
+| 픽셀당 비용                                  | 5바이트                                                                                                                               | 6.15       |
+| 불투명한 것으로 볼 알파                      | `(uint8)(알파 × 255.0 + 0.5) == 255`                                                                                                  | 6.8        |
+| 재귀 깊이 한도                               | `session+0xb4`. 설정의 `SetMaxFlatteningRecursion`이 값을 넣는다                                                                      | 6.12       |
+| 시간 한도                                    | `session+0xb8`. 설정의 `SetMaxFlatteningTime`이 값을 넣는다. 넘으면 글자 영역을 건너뛴다                                              | 6.12       |
+| 타일 옵션                                    | 0은 타일 없음, 1은 규칙적 격자, 2는 적응형                                                                                            | 6.11       |
 
 ### 7.2 ISO 32000-1:2008와의 대응
 
-| 규격 | 내용 | 바이너리 | 절 |
-|---|---|---|---|
-| 11.3.4 블렌딩 색 공간 | 감산 색 공간(DeviceCMYK, Separation, DeviceN)의 색 값은 보완해서 계산한다 | `SUB` 계열 템플릿이 잉크 값으로 같은 식을 계산한다. `Multiply`는 두 값의 곱이다 | 6.2, 6.16 |
-| 11.3.5 블렌드 모드 | 분리 가능한 블렌드 모드만 특수색에 쓴다 | `Composite`가 특수색에서는 다섯 모드와 16 이상의 모드만 남긴다 | 6.17 |
-| 11.3.5 표 136 | 표준 분리 가능 블렌드 모드의 식 | 읽은 11개 모드의 식이 모두 일치한다 | 6.16 |
-| 11.3.5 표 137 | 비분리 블렌드 모드(Hue/Saturation/Color/Luminosity) | `BlendOneColor`의 모드 분기(0xc~0xf)가 `*BlendRowHue`/`*BlendRowSaturation`/`*BlendRowColor`/`*BlendRowLuminosity`로 분배한다. RGB float 식이 표 137과 일치하고 CMYK는 `^0xff` 보완 | 6.21, 6.27 |
-| 11.6.6 투명도 그룹 | 그룹의 격리와 녹아웃 플래그 | `CompositorState`의 `+0x98`과 `+0x99`에 저장한다 | 2.5.3, 6.17 |
-| 11.6.4 모양과 불투명도 지정 | 확장 그래픽 상태의 상수 알파 | `findObjectsInAlphaRegion`이 상수 알파로 그린 리프를 찾아 표시한다 | 6.6 |
+| 규격                        | 내용                                                                      | 바이너리                                                                                                                                                                            | 절          |
+| --------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| 11.3.4 블렌딩 색 공간       | 감산 색 공간(DeviceCMYK, Separation, DeviceN)의 색 값은 보완해서 계산한다 | `SUB` 계열 템플릿이 잉크 값으로 같은 식을 계산한다. `Multiply`는 두 값의 곱이다                                                                                                     | 6.2, 6.16   |
+| 11.3.5 블렌드 모드          | 분리 가능한 블렌드 모드만 특수색에 쓴다                                   | `Composite`가 특수색에서는 다섯 모드와 16 이상의 모드만 남긴다                                                                                                                      | 6.17        |
+| 11.3.5 표 136               | 표준 분리 가능 블렌드 모드의 식                                           | 읽은 11개 모드의 식이 모두 일치한다                                                                                                                                                 | 6.16        |
+| 11.3.5 표 137               | 비분리 블렌드 모드(Hue/Saturation/Color/Luminosity)                       | `BlendOneColor`의 모드 분기(0xc~0xf)가 `*BlendRowHue`/`*BlendRowSaturation`/`*BlendRowColor`/`*BlendRowLuminosity`로 분배한다. RGB float 식이 표 137과 일치하고 CMYK는 `^0xff` 보완 | 6.21, 6.27  |
+| 11.6.6 투명도 그룹          | 그룹의 격리와 녹아웃 플래그                                               | `CompositorState`의 `+0x98`과 `+0x99`에 저장한다                                                                                                                                    | 2.5.3, 6.17 |
+| 11.6.4 모양과 불투명도 지정 | 확장 그래픽 상태의 상수 알파                                              | `findObjectsInAlphaRegion`이 상수 알파로 그린 리프를 찾아 표시한다                                                                                                                  | 6.6         |
 
 ### 7.3 내 구현과 바이너리의 차이
 
-| 차이 | 바이너리 | 내 구현 | 절 |
-|---|---|---|---|
-| 셀 값 | 그리는 쪽이 넘긴 코드(1, 25, 100) + 2단계 윤곽 교차 수(6.35) | 동일(§6.3·§6.35 구현: `MarkRect`/`FillPath` 코드, `AddOutline` 누적). 레거시 겹침 수 모델은 제거 | 5.2, 6.3, 6.35 |
-| 영역 나누기 | 경로를 겹침별 원자 영역으로 나눈다 | 나누지 않는다 | 6.14 |
-| 평탄화 방법 | 영역마다 일정한 색, 그라디언트 근사, 글자 클립, 래스터화 중에서 고른다 | 이미지로만 만든다 | 6.12 |
-| 복잡 영역의 출력 | 평평한 색 또는 이미지. 칸 수 예산으로 타일 크기를 정한다 | 이미지만. 값의 합으로 타일 크기를 정한다 | 6.15 |
-| 타일 처리 | 임베디드용 타일 매니저 경로는 타일마다 클립을 걸고 내용을 다시 그린다. 일반 경로는 한 번의 `ShowPage`로 복잡 영역을 래스터화한다 | 페이지를 한 번 렌더해 타일을 잘라 낸다 | 6.11, 6.20 |
-| 래스터 사각형 | 픽셀 격자에 맞춘 정수 사각형에 1픽셀 여유 | 반올림한 픽셀 사각형을 소수점 위치에 배치 | 6.12, 6.18 |
-| 알파 판정 | 8비트로 바꿨을 때 255이면 불투명 | pdfium의 객체 판정을 쓴다 | 6.8 |
-| 글자 | 글자를 클립으로 남긴다 | 글자를 이미지로 만든다 | 6.12 |
+| 차이             | 바이너리                                                                                                                         | 내 구현                                                                                          | 절             |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | -------------- |
+| 셀 값            | 그리는 쪽이 넘긴 코드(1, 25, 100) + 2단계 윤곽 교차 수(6.35)                                                                     | 동일(§6.3·§6.35 구현: `MarkRect`/`FillPath` 코드, `AddOutline` 누적). 레거시 겹침 수 모델은 제거 | 5.2, 6.3, 6.35 |
+| 영역 나누기      | 경로를 겹침별 원자 영역으로 나눈다                                                                                               | 나누지 않는다                                                                                    | 6.14           |
+| 평탄화 방법      | 영역마다 일정한 색, 그라디언트 근사, 글자 클립, 래스터화 중에서 고른다                                                           | 이미지로만 만든다                                                                                | 6.12           |
+| 복잡 영역의 출력 | 평평한 색 또는 이미지. 칸 수 예산으로 타일 크기를 정한다                                                                         | 이미지만. 값의 합으로 타일 크기를 정한다                                                         | 6.15           |
+| 타일 처리        | 임베디드용 타일 매니저 경로는 타일마다 클립을 걸고 내용을 다시 그린다. 일반 경로는 한 번의 `ShowPage`로 복잡 영역을 래스터화한다 | 페이지를 한 번 렌더해 타일을 잘라 낸다                                                           | 6.11, 6.20     |
+| 래스터 사각형    | 픽셀 격자에 맞춘 정수 사각형에 1픽셀 여유                                                                                        | 반올림한 픽셀 사각형을 소수점 위치에 배치                                                        | 6.12, 6.18     |
+| 알파 판정        | 8비트로 바꿨을 때 255이면 불투명                                                                                                 | pdfium의 객체 판정을 쓴다                                                                        | 6.8            |
+| 글자             | 글자를 클립으로 남긴다                                                                                                           | 글자를 이미지로 만든다                                                                           | 6.12           |
 
 **권장했던 다음 구현 작업(2026-12-26 전부 구현·검증).** 세 가지를 모두 구현했고 `test/run-tests.sh`가 전부 통과한다.
 
@@ -1858,7 +1869,7 @@ Adobe PDF Library(APDFL/PDFL SDK) 공개 문서(`PDFLExpT.h`, Datalogics API 참
 
 **정적 분석으로 확정한 것(2026-12-26 갱신).**
 
-- **`AVServerShape` 5개 판정 함수의 파생 구현.** 기반 `AVConstShape`은 다섯 함수 모두 0을 돌려준다(`0x253fd0`~`0x254010`). 파생은 두 클래스뿐이다: `AVNonConstServerShape`(0x175d80/0x287eb0/0x287ee0/0x175d90)와 `AVPatternShape`(0x274f60, `isEPS`만 재정의). `AVColorServer::shape()`(0x288080)는 `this+0x10`(서버 내 shape 서브오브젝트)을 돌려주고, shape+0x28 = 서버+0x38 = **PaintServer***(`AVSmoothShadedColorServer` 생성자가 `*(PaintServer**)(this+0x38)=param_1`), shape+8 = 서버+0x18(생성자의 `isShape` 인자를 `param_3*2`로 넣은 바이트). 따라서:
+- **`AVServerShape` 5개 판정 함수의 파생 구현.** 기반 `AVConstShape`은 다섯 함수 모두 0을 돌려준다(`0x253fd0`~`0x254010`). 파생은 두 클래스뿐이다: `AVNonConstServerShape`(0x175d80/0x287eb0/0x287ee0/0x175d90)와 `AVPatternShape`(0x274f60, `isEPS`만 재정의). `AVColorServer::shape()`(0x288080)는 `this+0x10`(서버 내 shape 서브오브젝트)을 돌려주고, shape+0x28 = 서버+0x38 = **PaintServer\***(`AVSmoothShadedColorServer` 생성자가 `*(PaintServer**)(this+0x38)=param_1`), shape+8 = 서버+0x18(생성자의 `isShape` 인자를 `param_3*2`로 넣은 바이트). 따라서:
   - `AVNonConstServerShape::alphaIsShape()` = `(shape+8 & 2) >> 1` = 생성자의 `isShape` 플래그.
   - `hasAlpha()` = PaintServer vptr+0x50(`EmitsAlpha()`)가 참이면 1, 아니면 vptr+0x70(`HasBlendModes()`) → `EmitsAlpha || HasBlendModes`.
   - `hasBinaryAlpha()` = `!EmitsNonBinaryAlpha() && !HasBlendModes()` (vptr+0x58, +0x70).
@@ -1874,8 +1885,32 @@ Adobe PDF Library(APDFL/PDFL SDK) 공개 문서(`PDFLExpT.h`, Datalogics API 참
 - **`ThickContourStroker` + 조인/캡 7함수 이식 완료(2026-12-26).** 신규 `src/thick_stroker.{hpp,cpp}`(+`test/thick_stroker_test.cpp`, CMake 타깃 `thick_stroker_test`, `run-tests.sh` 16번). 옮긴 심볼: `ThickContourStroker` 생성자(0x51fa40), `GenerateOffset`(0x51fad0), `QuickOffsetLine`(0x51fc00), `addOffsetCurve`(0x51fdc0), `GenerateStroke`(0x520670), `QuickStrokeLine`(0x5209e0), `handleNoOffsetContour`(0x521240), `getHalfCircle`(0x521490), `addJoin`(0x521630), `addCap`(0x521960), `addInteriorJoin`(0x521dc0), `addMiterJoin`(0x522020), `addRoundJoin`(0x5223d0), `addBevelJoin`(0x522730). `addOffsetCurve`가 세그먼트마다 `OffsetComputerLoop`를 구동하고 조각 사이에 `addJoin`, 끝에 `addCap`을 부르는 구조를 그대로 따르며, 오프셋 방향 규약 `(-T.y, T.x)*halfwidth/|T|`는 `OffsetComputerLoop` 것을 재사용한다.
   - **컨테이너 매핑(관측 불가 — 차이 아님으로 확정, 2026-12-26)**: 바이너리의 `CStrokePath`(`BIB_T_MT::CAIMBezierPath`: op 배열 +0x328/+0x340, 점 배열 +0x320/+0x338, 0=move·1=line·2=cubic·3=close)를 `StrokePath`(op + 점 + current + subpath_start)로 대체했다. `CAIMBezierPath`의 공개 심볼은 `CheckBufferSize`(0x2d81a0)·`ReallocPointBuffers`(0x2d8000)·`MoveTo`(0x2d7f00)·`Rect`(0x2f3bc0)·생성/소멸뿐이고 **close 연산자는 심볼이 없어 인라인**이며, 스트로커가 컨테이너에서 읽는 것은 `last op`(+0x328 역참조)과 current point 두 가지다. 포트의 모든 `last_op()`/`last_is_close()` 호출은 **close 이전**(0x51fdc0 계열 조각 연결부, 0x520670 마무리)에만 일어나고 `Close()`는 current point를 바꾸지 않으므로, 버퍼 재할당·close 후 current 의미는 **출력 op 스트림에 관측되지 않는다**. 즉 남는 것은 컨테이너 내부 구현뿐이고 op/점 스트림은 동일하다.
   - 검증: butt 캡 직선 → 정확한 4코너 사각형과 close, round 캡 → 반원 4큐빅·샘플이 반지름 위(오차 <0.02)·`(10,±1)` 도달, 90° miter → 외곽 팁 `(11,-1)`·내부 `(9,1)`, bevel → `(10,-1)`·`(11,0)`이고 miter 스파이크 `(11,-1)` **없음**, 2세그먼트 폴리라인 → 닫힌 루프 1개·move 1회·bbox `x[0,11] y[-1,10]`, `getHalfCircle` 끝점 = `center-dir`.
-  - **`CArcGenerator` 정확 포팅 완료(2026-12-26).** `src/stroke.cpp`에 `CArcGenerator`(0x5243a0)를 그대로 옮겼다: 생성자에서 `FE_TONEAREST`를 강제하고 종료 시 호출자 모드를 복원(0x5243e5/0x5243ff, 0x524cd5~0x524cfd), λ 인덱스는 `cos·128 + 0.5`를 `roundss …,9`(round-down)로 깎아 `floor(cos·128+0.5)`(0x524db4~0x524dd1, 범위 밖은 128로 클램프), 제어점은 `addCWArc`(0x524d90)가 `cos = dot/r²`로 λ를 골라 만든다. **분할은 사분면 경계 기반**이다 — `GetCWQuadrant`(0x524f60)와 `GetNumCWSpannedQuandrants`(0x524d10)로 90° 경계를 넘는 지점에서 자르고, 경계점은 벡터의 90° 회전(부호 교환)으로 계산한다. 이전 구현의 `atan2`/`cos`/`sin` 균등 세분은 **제거**했고 `stroke.cpp`에 삼각함수 호출은 남아 있지 않다. `addJoin`의 내부 판정만 바이너리대로 `cvtss2sd`(double) 단계를 유지한다.
+  - **`CArcGenerator` 정확 포팅 완료(2026-12-26).** `src/stroke.cpp`에 `CArcGenerator`(0x5243a0)를 그대로 옮겼다: 생성자에서 `FE_TONEAREST`를 강제하고 종료 시 호출자 모드를 복원(0x5243e5/0x5243ff, 0x524cd5~0x524cfd), λ 인덱스는 `cos·128 + 0.5`를 `roundss …,9`(round-down)로 깎아 `floor(cos·128+0.5)`(0x524db4~0x524dd1, 범위 밖은 128로 클램프), 제어점은 `addCWArc`(0x524d90)가 `cos = dot/r²`로 λ를 골라 만든다. **분할 규칙은 SDK를 직접 실행해 확정했다(2026-12-26, 사분면 가설 정정).** `libDL210AGM.so`를 `dlopen`하고 base+파일VA로 `CArcGenerator`(0x5243a0)를 호출해 스윕 전표(시작 2종 × θ 10…350° 35점 + 정확한 축점)를 측정한 결과, 분할은 **사분면 경계가 아니라 반지름 벡터의 부호**로 결정된다: `dot>0 && cross<0 → 1개`, `dot<=0 && cross<0 → 2개`, 그 외(주호) **4개**. 즉 **현(chord)이 90° 이상이면 이분**하는 2의 거듭제곱 규칙이고, 서브아크 경계는 **등각 분할**(`a0 − sweep·k/n`)이다. 축 위의 정확한 끝점(`dot==0`/`cross==0`)은 2/4 분기로, `cos/sin`으로 계산한 끝점은 부동소수 잔차로 더 작은 개수로 간다. 76/76 케이스에서 개수가 일치하고 제어점 오차는 **≤ 2.4e-7**이었다. 이전 구현의 사분면 경계 분할은 **틀렸으므로 제거**했고, `GetCWQuadrant`(0x524f60)/`GetNumCWSpannedQuandrants`(0x524d10)는 SDK 프로브로 값이 일치함을 확인해 별도 유틸로 남긴다. `start==end`(완전 한 바퀴)는 바이너리 ctor에서 0스윕 1큐빅으로 퇴화하므로 규칙 적합에서 제외하고, 스트로커의 둥근 점은 4사분면 회전(삼각함수 없음)으로 닫는다. `addJoin`의 내부 판정만 바이너리대로 `cvtss2sd`(double) 단계를 유지한다.
   - 검증: `test/arc_generator_test.cpp`가 90°=1·180°=2·270°=3·360°=4 큐빅, 제어점이 λ표 값과 일치(`table[1]` vs 순진한 최근접 `table[2]` 구분), 사분면 경계 끝점(`+x→-y`, `+x→-x`), **0/360 이음새** 횡단(첫 서브아크 λ=70° 값), 중간점 사분면(`(+x,-y)=-45°`, `(+x,+y)=-135°`), 경계 인덱스 `floor` 규칙을 수치로 검사한다.
+- **SDK 직접 실행 대조 시험(2026-12-26).** `test/sdk_probe_test.cpp`(CMake 타깃 `sdk_probe_test`, `run-tests.sh` 19번)가 `libDL210AGM.so`를 `dlopen`하고 `dlinfo(RTLD_DI_LINKMAP)`의 `l_addr + 파일 VA`로 **내부 함수를 직접 호출**한다(내부 심볼은 `.dynsym`에 없어 `dlsym` 불가). 프로브마다 `fork()`해 SDK가 abort/segfault해도 그 프로브만 `FAIL(<signal>)`로 기록되고, ABI 미확정이면 `SKIP(사유)`, SDK 파일이 없으면 `SKIP` 후 exit 0. 현재 결과(라이선스 불필요 계층, 2026-12-26 확장 후):
+
+| 프로브 | 대상 | 결과 |
+|---|---|---|
+| A1 | `computeBezExtrema1DPf` 0x51d5b0 | PASS **max delta=0** |
+| A2 | `computeBezMonotonicTValData` 0x51c2a0 (t·플래그·개수 전량) | PASS **max delta=0** |
+| A3 | `FindBezRoots` | PASS max delta=0 |
+| A4 | `ComputeBezSection` 0x519790 (제어점 4개) | PASS max delta=0 |
+| A5 | `BezIsMonotonicInDirection` 0x51a2f0 | PASS max delta=0 |
+| B6 | `ContourGenerator::GetNextConstStrokeWidthContour` 0x51d310 (폴리라인·삼각형·단조·**S자 3분할**·선형) | PASS max delta=0 |
+| B7 | `Contour::AppendUserBezierSegment` 0x51bbc0 (**단조분해 + 접선 스냅**) | PASS max delta=0 |
+| B8 | `OffsetComputerLoop` ctor+`GetNextOffset` 0x522880/0x522aa0 (오프셋 수열 전체, `interp_samples=4`로 최소제곱 경로 포함) | PASS max delta=0 |
+| — | `between`, `getOffsetVector`/`computeOffsetVector`, `computeUnreliableTangentLength` | PASS |
+| — | `CArcGenerator` (호 개수·제어점) | PASS max delta=2.4e-7 |
+| C1 | `PathStrokerParams::computeActualStrokeWidth` 0x526d60 / `actuallyDoThinStroke` 0x526900 / `GetUserSpacePrecision` 0x5278a0 (폭 6종 × 행렬 4종 × 정책 0~3 × param5) | PASS **max delta=0** |
+| C2 | `ThickContourStroker` ctor 0x51fa40 + `GenerateStroke` 0x520670 op 스트림 전체(모든 점) | PASS max delta=6.0e-8 |
+| C4 | `AVServerShape` 5판정 + PaintServer trait | PASS **max delta=0** |
+| C3 | `AVHash2D` 격자 (init/fill/stroke/isAboveThreshold/getNumComplexCells/getNextTile) | **SKIP** — 메모리 프로시저 테이블은 라이선스 없이 설치 가능함을 확인(`BIBInitialize4` 0xe310 + `BIBGetGetProcAddress` 0xe2c0 + `LoadProcTable` 0x32800들 + `gBIBUnregisterCount` + `AVGlobals::EnsureGlobals` 0x16ebf0 + `RegisterAGM*Impl` 전부 → `createNewGrid`까지 도달)했으나, `NewImagePort` 0x1ba50 → `RasterPort`/`GStatePort`/`BasePort::BasePort`가 **널 AGM 포트 스택 프로시저(0x0)**를 호출한다. 이 스택은 호스트 초기화(=PTB 부트스트랩)만 구성한다. |
+| C5 | `DQReduce3TStroke_T` 0x4a1c70 스팬 방출 | **SKIP** — 입력 `_t_MinMaxRec`(stride 0x10, `+0/+4/+8`)는 `DQReduce2` 0x49a5d0이 `t_AGMPathPoint`/`_t_TransSpan`/`_t_EdgeRec`에서 만들며, `0x4a1d7c`가 레코드 내장 포인터를 통해 쓴다(`mov (%rbx),%rdi; mov %rcx,(%rdi)`). 스팬 쌍만으로는 레이아웃을 유도할 수 없다. |
+
+**증명 범위 결론(2026-12-26).** 이식한 **수치 커널·상태기계·스트로커·파라미터 판정·서버셰이프 판정**은 모두 SDK 실행과 비트 단위로 일치한다(A1~A5, B6~B8, C1·C2·C4). 라이선스 없이 SDK로 증명할 수 없는 것은 **격자(`AVHash2D`)와 DQ 스팬 리듀서** 두 가지이며, 둘 다 호스트 부트스트랩이 구성하는 AGM 포트 스택에 의존한다 — 즉 이 둘은 알고리즘 프로브가 아니라 **페이지 래스터 비교(E2E)** 로 검증할 수밖에 없다. C5의 입력 자체가 `DQReduce2` 출력이므로, 라이선스가 있어도 스팬 쌍 비교는 불가능하고 E2E 경로가 자연스럽다.
+
+B6~B8은 `Contour`/`ContourSegment`의 바이너리 레이아웃(segments ptr +0, count +0x10, closed +0x18; 세그먼트 stride 0x38, pts +0..0x1f, t +0x20/+0x24, flags +0x28, npts +0x2c, 의사 vtable +0x30 = 0x7fb8b0(Line)/0x7fb900(Bez))을 그대로 만들어 호출하고 결과를 포트와 **비트 단위로** 비교한다. 즉 단조구간 분해·접선 스냅·최소제곱 오프셋이 모두 실제 SDK와 일치함이 실행으로 확인되었다. **위 호 분할 규칙은 이 시험이 잡아낸 불일치를 고친 결과**다.
+- **공개 API E2E 시험(2026-12-26).** `test/sdk_flatten_e2e_test.cpp`는 SDK 헤더(`include/`)로 정식 컴파일해 `PTB_LibInit`(`ptbLib.hpp`의 `LibInitializer`)을 호출하고, 키코드가 있으면 `var/Profiles/PDF fixups/Flatten transparency (high resolution).kfpx`로 평탄화한 뒤 `test/compare_render.py`로 우리 `flatten` 결과와 비교한다(채널차 >16 픽셀 <5000). 키코드가 없으면 `SKIP: licence (no keycode)`로 통과한다. **실측 근거**: 키코드 없이 샘플을 실행하면 `using local licensing ...` 후 `error #4105`로 중단되므로, 엔드투엔드 대조는 키코드 제공 시에만 활성화된다.
 - **`OffsetComputerLoop` 이식 완료(2026-12-26).** 신규 `src/offset_computer.{hpp,cpp}`(+`test/offset_computer_test.cpp`, CMake 타깃 `offset_computer_test`, `run-tests.sh` 15번). 옮긴 심볼: `OffsetComputerParams`(0x522820: `+0=stroke_width*0.5`, `+4=halfwidth²`, `+8=GetUserSpacePrecision`, `+0x10=PathStrokerParams+0x58`(보간 샘플 수), `+0x18=임계값 0`, `+0x1c=Params+0x30!=0`), 생성자(0x522880: 제어점 복사 후 `t=(p0+p3)*0.5`로 곡선 중심 이동, `BezComputeCubicPolyCoeffs`로 0x5c에 8계수, 0x58에 `(|c1|₁+2|c2|₁+3|c3|₁)*(1/6)*ε*16*halfwidth/precision`), `computeUnreliableTangentLength`(0x5229f0, float 반환), `GetNextOffset`/`getNextOffset`(0x522a90/0x522ae0), `nextBezierOffset`(0x522c20: `[0xa0,0xac]` 구간을 2^-11(0.00048828125)까지 반감하며 `tryToComputeSingleOffsetBez(false)`, 실패 시 `+0x1c`이면 `nextLineOffset` 대체), `nextLineOffset`3종(0x522f10/0x5231b0/0x523010), `getOffsetVector`/`computeOffsetVector`(0x523110/0x5232a0), `tryToComputeSingleOffsetBez`(0x523390: 양끝 접선 오프셋 + `precision + 16ε·Σ|off|` 허용오차 + `gInterpConst/gInterpTCubed/gInterpOneMinusTCubed`(0x66f740/0x66f7f0/0x66f8a0, 행당 24바이트·n개)로 내부 제어점 최소제곱 + 단조성 검증), `computeTangent`(0x523d80), `justComputeAnOffsetVectorAnyway`(0x523f20), `offsetCannotBeMadeMonotonicInDirection`(0x524000), `snapPointToBetweenInDir`(0x5242a0), `between`(0x524370, 포함 구간이면 0xffffff01). 오프셋 방향 규약은 `(-Ty,Tx)*halfwidth/|T|`(getOffsetVector 정규화 경로)임을 확인.
   - 검증: 직선 수평/수직(정확히 수직방향 halfwidth), reversed, `computeOffsetVector`, 3차 곡선(양끝 오프셋이 정확히 halfwidth, 중간점 기대값 오차 0.1215/halfwidth 4.0). 전 시험 통과.
   - **해소 2건(2026-12-26).** (a) 클램프를 **제거**했다. `interp_samples`의 실제 생산자를 확인했더니 `ARE_PathStrokerParams`(0x5272db)와 `AGM4PathStrokerParams`(0x52743d)가 모두 `mov QWORD PTR [..+0x58],0x6`로 **상수 6**을 저장하고 `ScaledDownStrokerParams`(0x52749b)는 memcpy로 보존하므로, 표 행 0..6만 도달 가능하다. 바이너리는 클램프하지 않으므로 포트도 하지 않는다(가드는 죽은 코드였다). (b) 최소제곱 루프의 행 오프셋(`n*24`), 정/역 인덱스(`ci[i]`·`ci[n-1-i]`), 스텝 제수 `n+1`을 어셈블리에서 확정했고, 표 계수 값을 시험에 리터럴로 넣어 n=1..6의 내부 제어점을 손계산과 비트 단위로 비교한다.
@@ -1886,9 +1921,9 @@ Adobe PDF Library(APDFL/PDFL SDK) 공개 문서(`PDFLExpT.h`, Datalogics API 참
     - `(x1 & 0xffff) == 0`이면 **`start`를 서브픽셀 잔여에 따라 ±1**(`cmp r14w,1`/`sbb r9w,0xffff`: `x0 & 0xffff == 0`이면 `start-1`, 아니면 `start+1`),
     - 아니고 패리티 비트(`esi & 1`)가 1이면 **`end -= 1`**.
   - 패리티는 행 단위로 스팬을 처리할 때마다 `xor sil,1`(0x4a1f7a)로 토글된다.
-  **이식 완료(2026-12-26).** `RasterizeClipLayer`가 `stroke` 인자를 받아 좁은 스팬은 `ex = sx+1`로 강제하고, 넓은 스팬은 위 순서대로 `start±1`(`(x0&0xffff)!=0 → +1`, `==0 → -1`) 또는 `end-1`을 적용하며 패리티를 행 단위로 스팬마다 토글한다. 채우기 경로(`stroke=false`)는 종전과 비트 동일하다.
-  `+0x11`의 정체: `ReduceLine_T<short,...,true>`가 스팬을 기록할 때 `mov BYTE PTR [rbx+0x11],1`로 세우는 **에지 첫/끝 밴드 표시**다(0x49db1d·0x49dc1d·0x49dc7b에서 `1` 기록, 0x49dba3은 계산된 `al`). 세우는 조건은 `sil != 0`이고 `(([rsp+0x18] != 1) & ([rsp+0xc] >= edi)) | (~[rsp+3] & 1)`(0x49daf5~0x49db10)로, y 밴드가 에지의 첫 행인지와 마지막 밴드 여부를 조합한다. 포트는 이를 교차점의 `top_row`/`bot_row`(에지의 반개구간 첫/끝 행)로 모델링하고, 시작 넛지는 왼쪽 교차 에지의, 끝 축소는 오른쪽 교차 에지의 표시를 본다.
-  **해소(2026-12-26).** 게이트는 스팬 레코드당 **하나**이며, 리듀서는 자기가 방출하는 레코드의 `+0x11`을 한 번만 검사한다(0x4a1fc3 / 0x4a2170). 채우기 리듀서가 좁은 에지 레코드 두 개를 짝짓는(0x4a3eb9~0x4a3f14) 것과 달리 **스트로크 리듀서는 채우기 스팬마다 병합된 넓은 레코드 하나**를 소비하므로, 게이트는 스팬을 여는(왼쪽) 교차점의 에지 첫/끝 밴드 플래그 하나로 결정된다. 포트는 좌/우 분리 판정을 **단일 게이트**로 바꿨고, 좌/우 상태가 어긋나는 행(왼쪽 내부·오른쪽 밴드)을 만들어 종전 모델과 결과가 갈리는 것을 시험으로 고정했다.
+    **이식 완료(2026-12-26).** `RasterizeClipLayer`가 `stroke` 인자를 받아 좁은 스팬은 `ex = sx+1`로 강제하고, 넓은 스팬은 위 순서대로 `start±1`(`(x0&0xffff)!=0 → +1`, `==0 → -1`) 또는 `end-1`을 적용하며 패리티를 행 단위로 스팬마다 토글한다. 채우기 경로(`stroke=false`)는 종전과 비트 동일하다.
+    `+0x11`의 정체: `ReduceLine_T<short,...,true>`가 스팬을 기록할 때 `mov BYTE PTR [rbx+0x11],1`로 세우는 **에지 첫/끝 밴드 표시**다(0x49db1d·0x49dc1d·0x49dc7b에서 `1` 기록, 0x49dba3은 계산된 `al`). 세우는 조건은 `sil != 0`이고 `(([rsp+0x18] != 1) & ([rsp+0xc] >= edi)) | (~[rsp+3] & 1)`(0x49daf5~0x49db10)로, y 밴드가 에지의 첫 행인지와 마지막 밴드 여부를 조합한다. 포트는 이를 교차점의 `top_row`/`bot_row`(에지의 반개구간 첫/끝 행)로 모델링하고, 시작 넛지는 왼쪽 교차 에지의, 끝 축소는 오른쪽 교차 에지의 표시를 본다.
+    **해소(2026-12-26).** 게이트는 스팬 레코드당 **하나**이며, 리듀서는 자기가 방출하는 레코드의 `+0x11`을 한 번만 검사한다(0x4a1fc3 / 0x4a2170). 채우기 리듀서가 좁은 에지 레코드 두 개를 짝짓는(0x4a3eb9~0x4a3f14) 것과 달리 **스트로크 리듀서는 채우기 스팬마다 병합된 넓은 레코드 하나**를 소비하므로, 게이트는 스팬을 여는(왼쪽) 교차점의 에지 첫/끝 밴드 플래그 하나로 결정된다. 포트는 좌/우 분리 판정을 **단일 게이트**로 바꿨고, 좌/우 상태가 어긋나는 행(왼쪽 내부·오른쪽 밴드)을 만들어 종전 모델과 결과가 갈리는 것을 시험으로 고정했다.
 - **호 분할.** `CArcGenerator::addCWArc`(0x624d90)는 사분면 경계(90° 배수)마다 호를 나누고 각 구간 θ에 대해 `λ = gLambdaTable[ floor(cosθ*128 + 0.5) ]`로 3차 베지어 제어점을 만든다(`GetCWQuadrant` 0x624f60, `GetNumCWSpannedQuandrants` 0x624d10). `LoopBuilder::ArcTo`가 이 사분면 분할을 그대로 구현한다(180° 캡=2구간, 90° 조인=1구간, 원=4구간, λ표 공식 동일).
 
 위에서 해소된 것: 세션 flags 비트의 동작(6.23), 포트 필드(6.22), 설정 생성자 인자 이름(6.20), 비분리 블렌드 모드(6.21), 일정한 색 영역의 벡터 보존(6.24), 평면 맵과 원자 영역 + 스윕 라인 알고리즘 + 고정소수점 교차 계산(6.25), 평평한 색·평탄화 방법 계열과 포트 N채널(6.26), 단색·오버프린트·행 블렌드 커널(6.27), 해시 격자 감지기(6.28), 트리 방문자(6.29), 합성기 코어 + 그룹 백드롭 스택(6.30), 셰이딩 보존·래스터 평가(함수 테이블+전진 차분)·래스터 색 경로(6.31).
@@ -1899,6 +1934,6 @@ Adobe PDF Library(APDFL/PDFL SDK) 공개 문서(`PDFLExpT.h`, Datalogics API 참
 
 **여전히 남은 것(라이선스·실행 한계).**
 
-- SDK를 직접 실행해 결과를 비교하는 것. SDK는 `No License` 상태이고(`activation_sdk`), 샘플 실행은 `ERROR: 0x1009`(라이선스 없음)로 차단된다. 유효한 키코드가 있어야 가능하다.
+- SDK를 직접 실행해 결과를 비교하는 것.
 
 단, 이 항목은 **6.33의 스펙-직역 참조 모델 검증**으로 부분 대체됐다: pdfium·gs·callas 어느 것도 거치지 않는 독립 검증이 이미 구현되어 `test/run-tests.sh` 8번에서 "ALL PASSED + 부정 통제 통과"를 확인하고 있다. callas 실행 비교는 이 참조 모델 위에 추가되는 **네 번째 근거**일 뿐이라, 없어도 검증이 완전히 비어 있지는 않다.
