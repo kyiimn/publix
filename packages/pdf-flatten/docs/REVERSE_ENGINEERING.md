@@ -378,11 +378,11 @@ out      = dst + (blended − dst) × α / 255
 
 ### 5.2 구현과 바이너리의 차이
 
-`region_growing.cpp`는 `getNextTile`의 규칙을 본뜬 모델이다. 바이너리와 같은 타일을 만들지 않는다.
+**해소(2026-12-26).** `region_growing.cpp`는 더 이상 자체 성장 모델을 갖지 않는다. `DecomposeAdaptiveRegions`가 `GridHash2D`(바이너리 `AVHash2D::getNextTile` 이식본)를 호출해 타일을 얻는다. 즉 자격 기준 `cell > hash+0x18`, 커서 순서 시드 셀, "새 가장자리의 셀이 전부 복잡 셀" 성장 규칙, **셀 수 예산(`maxCells`)**, 사용 표시로 값을 0으로 지우는 규칙이 모두 §2.2.2 구현 하나로 통일되었다. 아래 표는 이력(구 모델) 기록이며, 현재 코드에는 해당 분기가 없다. `threshold` 인자는 이제 **타일당 셀 수 예산**으로 해석된다.
 
 | 항목 | 바이너리 `getNextTile` | 내 구현 |
 |---|---|---|
-| 셀 값 | 그리는 쪽이 넘긴 코드(1, 25, 100)이다. 값은 쌓이지 않는다(6.3) | 투명 객체의 경계 상자가 겹치는 수 |
+| 셀 값 | 그리는 쪽이 넘긴 코드(1, 25, 100)에 2단계의 윤곽 교차 수를 더한다(6.3, 6.35) | 투명 객체의 경계 상자가 겹치는 수 |
 | 자격 기준 | 값이 `hash+0x18`보다 크다. 임계값은 세션 `+0x4`에서 온다(6.5) | 값이 0보다 크다 |
 | 시작 셀 | 순서상 처음 만나는 복잡 셀 | 값이 가장 큰 미사용 셀 |
 | 가장자리 조건 | 새 가장자리의 셀이 전부 복잡 셀이어야 한다 | 새 가장자리의 값 합이 0보다 커야 한다 |
@@ -487,18 +487,18 @@ out      = dst + (blended − dst) × α / 255
   - `intersectBlendModeCB`, `intersectionCountBlendModeCB`: 그리는 색의 세 바이트를 그대로 쓴다. 현재 그리는 색의 코드는 1이다.
   - `complRegSmoothShadeDrawBlendModeCB`: 그리는 색의 코드가 100이나 25이면 100을, 1이면 25를, 그 밖에는 0을 쓴다.
 - 교차 판정은 그리는 색의 코드가 `n`보다 큰지를 본다(`resetIntersectionFlags(n)`).
-- 본문에서 셀 값을 더하는 동작은 찾지 못했다. 각 그리기가 셀에 자기 코드를 덮어쓴다. 셀 값이 겹친 횟수를 센다는 해석은 근거가 없다.
-- **추정:** `isAboveThreshold`가 읽는 16비트 값은 이 코드(1, 25, 100)와 같다. 근거는 세 가지다. 값이 픽셀의 1번째와 2번째 바이트에 있다. 콜백이 셀마다 세 바이트를 쓰고, 그림 색의 코드는 (낮은 바이트, 높은 바이트, 0)이다. `getEncodedColor(code)`가 같은 세 바이트로 색을 만든다. 다만 파이프라인이 콜백의 행을 이미지 픽셀에 옮기는 코드는 읽지 않았다.
+- **쓰기 경로(확정).** `RasterMarkerBlendProcs::BlendColor`(0x594f40)가 셀 콜백을 부른 뒤 `BlendRowColorAlpha`(0x56e4d0)의 복사 분기(성분 수 3 < 4, 버퍼 비중첩)가 콜백 출력 3바이트를 이미지 픽셀 `pixel+1..3`에 그대로 쓴다. `GetScanLine`(0x5885d0)은 채널맵(`marker+0x48`)이 없으면 이미지 버퍼를 직접 가리킨다(ARGB: 알파 `pixel+0`, 색 `pixel+1`, 보폭 4). 그래서 셀의 16비트 값(픽셀 1·2번째 바이트, 리틀엔디언)은 콜백이 쓴 코드 바이트다.
+- **값은 쌓인다 — 2단계의 윤곽 교차 수.** 위 코드는 0·1단계(`alphaRegDraw`, `complRegSmoothShadeDraw`)까지다. 2단계(모드 2, `computeAdaptiveComplexityMap`의 마지막 단계)는 `AVPathSegmentMarker::scanLine`(0x252ea0)으로 첫 격자의 셀 값을 1씩 더한다(6.35). 최종 셀 값 = 코드(1·25·100) + 윤곽 스캔라인 교차 수이며 100을 넘어 수백까지 커진다.
 
-**임계값의 출처.** 휴리스틱은 `AVHash2D`를 두 개 가진다. 첫 격자는 `+0x28`에, 두 번째 격자는 `+0xe0`에 있다. 둘 다 `AVHash2D(rect, session+0x40의 값, session, 0.0)`으로 만든다. `AVHash2D` 안의 `+0x18`이 임계값이므로, 휴리스틱의 `+0x40`과 `+0xbc`가 각각 두 격자의 임계값이다.
+**임계값의 출처.** 휴리스틱은 `AVHash2D`를 두 개 가진다. 첫 격자는 `+0x28`에, 두 번째 격자는 `+0xe0`에 있다. 둘 다 `AVHash2D(rect, session+0x40의 값, session, 0.0)`으로 만든다. `AVHash2D` 안의 `+0x18`이 임계값이므로 `this+0x40`이 첫 격자의 임계값이다. `this+0xbc`는 두 번째 격자의 임계값이 아니라 클립 경로 방식 플래그다(6.35).
 
-| 휴리스틱 함수 | 첫 격자의 임계값(`+0x40`) | 두 번째 격자의 임계값(`+0xbc`) | 수행_mode |
+| 휴리스틱 함수 | 첫 격자의 임계값(`+0x40`) | `+0x40`/`+0xbc`의 출처 | 수행_mode |
 |---|---|---|---|
 | `determineComplexityRegion(rect)` | 마지막에 `this+0xb8`을 넣는다. `this+0xb8`은 `session+4`의 값이다 | `session+0x44`의 한 바이트 | 0, 그 다음 1(세션의 `+1` 바이트에 `0x10` 비트가 없을 때만), 2, 그 다음 트리 선택을 바꿔 3 |
 | `computeAdaptiveComplexityMap` | 마지막에 `this+0xb8`을 넣는다. `this+0xb8`은 `session+0x68`의 값이다 | 바꾸지 않는다(생성자가 0으로 둔다) | 0. `this+0xb8`이 0이면 멈춘다. 1, 2 |
 | `determineSelectionAsTheComplexityRegion` | `this+0xb8` | 0 | 0 |
 
-`this+0x20`이 수행 모드다. 모드마다 `ComplexityRegionHeuristic::visitLeaf`가 다른 콜백으로 셀을 그린다. 모드 0은 `alphaRegDraw`, 모드 1은 `complRegSmoothShadeDraw`, 모드 3은 `intersect`를 쓴다. 모드 2는 클립을 계산하는 경로다(`computeRasterClip`).
+`this+0x20`이 수행 모드다. 모드마다 `ComplexityRegionHeuristic::visitLeaf`가 다른 일을 한다. 모드 0은 `alphaRegDraw`, 모드 1은 `complRegSmoothShadeDraw`, 모드 3은 `intersect`를 쓴다. 모드 2는 클립을 계산(`computeRasterClip`)한 뒤 `AVPathSegmentMarker`로 리프 경로의 윤곽을 그려 첫 격자의 셀 값을 1씩 더한다(6.35).
 
 **두 번째 격자는 클립 마스크다.** `visitPathClipGroup`는 첫 격자에 클립 경로를 열고 자식을 방문한 뒤 닫는다. `computeRasterClip`은 첫 격자에 쌓인 클립 경로를 두 번째 격자의 포트에 복사하고, 그 영역을 `(1, 1, 1)`인 상수 색으로 채운다.
 
@@ -517,9 +517,9 @@ out      = dst + (blended − dst) × α / 255
 
 **`getRegionPath`, `extractPath`.** 임계값보다 큰 셀과 그렇지 않은 셀의 경계선을 따라 영역의 윤곽 경로를 만든다.
 
-**이 결과로 바뀐 것.** 내 구현은 셀 비용으로 "투명 객체의 경계 상자가 겹치는 수"를 쓴다. 바이너리에는 그런 값이 없다. 바이너리는 그린 영역의 종류마다 코드(1, 25, 100)를 셀에 쓰고, 세션에서 온 임계값과 비교한다.
+**이 결과로 바뀐 것.** 내 구현은 셀 비용으로 "투명 객체의 경계 상자가 겹치는 수"를 쓴다. 바이너리는 그린 영역의 종류마다 코드(1, 25, 100)를 셀에 쓰고(0·1단계), 2단계에서 리프 경로의 윤곽이 스캔라인을 지날 때마다 그 셀 값을 1씩 더해(6.35) 세션에서 온 임계값과 비교한다.
 
-**아직 모르는 것.** 세션의 `+4`, `+0x44`, `+0x68` 값이 어떤 설정에서 오는지. 파이프라인이 콜백의 행을 픽셀에 옮기는 방식. 모드 1(`computeAdaptiveComplexityMap`의 마지막 단계, 디컴파일러가 분기 표를 복원하지 못했다).
+**아직 모르는 것.** 모드 1의 두 번째 격자 사용. `this+0xbc`(세션 `+0x44`의 바이트)는 두 번째 격자의 임계값이 아니라 `computeComplexityRegionClippath`가 클립 경로를 만드는 방식을 고르는 플래그다(0이면 `getRegionPath()`, 아니면 `select(tree,4,0)` 합집합). 두 번째 격자의 임계값 필드(`+0xf8`)를 쓰는 코드는 찾지 못했다.
 
 ### 6.4 `AlphaRegionHeuristic::visitLeaf`, `AVHash2D::stroke` (본문 정독)
 
@@ -546,7 +546,7 @@ out      = dst + (blended − dst) × α / 255
 | `+0x8` | 0 | `SetFlatteningLevel`이 평탄화 수준을 넣는다 |
 | `+0x20`, `+0x24`, `+0x28` | 800.0, 150.0, 300.0 | `setRasterDPIs`가 `+0x24`에 두 인자 중 작은 값을, `+0x28`에 둘째 인자를 넣는다 |
 | `+0x40` | 2.0 | 격자를 만들 때 셀 크기 계산에 쓰는 값 |
-| `+0x44` | 0 | 두 번째 격자의 임계값 |
+| `+0x44` | 0 | `this+0xbc`로 복사되는 클립 경로 방식 플래그(6.35) |
 | `+0x48`, `+0x4c` | 0.0, 3000 | `+0x48`은 알파 영역 격자의 셀 크기 계산에 쓰는 float이다(6.6절). `+0x4c`는 리프의 원자 영역 경로들을 하나로 합칠지 정하는 복잡도 한도다(6.14절). 평탄화 수준 4에서 10000이 된다 |
 | `+0x50`, `+0x54` | 4,194,304, 524,288 | `+0x50`은 `init`과 `rasterizeAtomicRegion`이 한도로 읽는 값이고 `decreaseMaxImageSize`가 절반으로 줄인다. `+0x54`는 그 하한이다 |
 | `+0x58`~`+0x64` | +2,147,483,520 두 번, −2,147,483,520 두 번 (float) | 빈 영역의 경계 값으로 쓰인다. 앞의 두 값은 `INT_MAX` 바로 아래의 float이다 |
@@ -580,9 +580,9 @@ out      = dst + (blended − dst) × α / 255
 
 **`AVHash2D::openTextClip(text, matrix)`(172B).** 포트 함수 표의 37번을 부른다. 포트에서 행렬을 가져와 복사하고, 41번으로 그 행렬을 다시 적용한다. 59번에 글자를 넘겨 글자 클립을 만들고 오류를 검사한다. 마지막에 18번으로 앞서 복사한 행렬을 되돌린다. 콜백은 쓰지 않는다.
 
-**`getEncodedColor(code)`의 호출자.** Ghidra가 기록한 직접 호출이 없다. 이것은 호출이 없다는 뜻은 아니다. 간접 호출과 인라인된 자리는 보이지 않는다. 앞서 읽은 콜백들은 코드를 인자로 받으므로, 셀에 쓰이는 값은 그리는 쪽이 넘긴 코드다. 1, 25, 100 외의 코드를 넣는 경로는 찾지 못했다.
+**`getEncodedColor(code)`의 호출자.** Ghidra가 기록한 직접 호출이 없다. 이것은 호출이 없다는 뜻은 아니다. 간접 호출과 인라인된 자리는 보이지 않는다. 앞서 읽은 콜백들은 코드를 인자로 받으므로, 셀에 쓰이는 값은 그리는 쪽이 넘긴 코드다. 1, 25, 100 외의 코드를 넣는 경로는 찾지 못했다. (2단계의 윤곽 교차 누적은 코드가 아니라 더하기다 — 6.35.)
 
-**아직 모르는 것.** `+0x4`의 임계값(0, 125, 250, 500)과 셀에 쓰이는 코드(1, 25, 100)가 어떻게 대응하는지. `AVFlatSettings`가 만든 값이 세션의 어느 필드로 들어가는지. `session+0x48`에 0이 아닌 값을 넣는 곳과 `+0x4c`의 쓰임.
+**아직 모르는 것.** `session+0x48`에 0이 아닌 값을 넣는 곳과 `+0x4c`의 쓰임. (`+0x4`의 임계값(0, 125, 250, 500)과 셀 값(코드 + 2단계 누적, 6.35)의 스케일 대응은 확인했다.)
 
 **`AVHash2D::tryExtendHorizontal(rect, budget)`(186B).** `rect`는 정수 네 개(`x0`, `y0`, `x1`, `y1`)다. `x1` 열의 `y0`부터 `y1 − 1`까지 셀이 전부 임계값보다 커야 한다. 그러면 그 열의 셀 값을 0으로 지우고 `x1`을 1 더한다. `budget`은 남은 셀 수이고 `y1 − y0`만큼 줄어든다. 예산이 모자라거나 조건이 어긋나면 0을 돌려준다. `tryExtendVertical`은 같은 일을 세로 방향으로 한다. `y1` 행을 검사하고 `y1`을 1 더한다.
 
@@ -615,7 +615,7 @@ out      = dst + (blended − dst) × α / 255
 
 **`AVHash2DComplexityRegionHeuristic::visitTextClipGroup(node)`(76B).** `AVTextClipGroupNode::boundsPath()`가 주는 경로로 클립을 열고, 자신의 함수 표 4번을 부르고, 클립을 닫는다. 글자의 실제 윤곽이 아니라 경계로 클립한다. `this+0xd8`을 호출 앞과 뒤에 0으로 만든다.
 
-**`computeComplexityRegionClippath(progress)`(365B).** 복잡 영역의 클립 경로를 `this+0xd0`에 넣는다. 두 번째 격자의 임계값(`this+0xbc`)이 0이면 격자에서 영역 경로를 얻는다(`AVHash2D::getRegionPath`, 인자는 디컴파일 결과에 보이지 않는다). 아니면 `AVArtTree::select(tree, 4, 0)`로 트리에서 노드를 고르고, `AVPathUnionVisitor`로 고른 노드들의 경계를 합집합 경로로 만든다. `AVPathUnionVisitor`의 인자는 트리, `this+0xc0`의 사각형, 세션, 진행률이다.
+**`computeComplexityRegionClippath(progress)`(365B).** 복잡 영역의 클립 경로를 `this+0xd0`에 넣는다. `this+0xbc`(클립 경로 방식 플래그)가 0이면 격자에서 영역 경로를 얻는다(`AVHash2D::getRegionPath`, 인자는 디컴파일 결과에 보이지 않는다). 아니면 `AVArtTree::select(tree, 4, 0)`로 트리에서 노드를 고르고, `AVPathUnionVisitor`로 고른 노드들의 경계를 합집합 경로로 만든다. `AVPathUnionVisitor`의 인자는 트리, `this+0xc0`의 사각형, 세션, 진행률이다.
 
 **`AVHash2DComplexityRegionHeuristic::visitStrokeLeaf(node)`(9B).** 노드의 함수 표 2번을 부르고 끝난다. 인자 없이 바로 넘어가는 호출이다.
 
@@ -1679,7 +1679,101 @@ Adobe PDF Library(APDFL/PDFL SDK) 공개 문서(`PDFLExpT.h`, Datalogics API 참
 
 **결론(정정·확정).** pdfium은 "RGB만 만드는" 엔진이 아니다 — 원본 CMYK·특수색 콘텐츠를 보존한다. 결함 2·3의 실제 원인은 내 평탄화가 투명 객체를 무조건 RGB로 래스터화하는 것이다. **시도한 해법과 그 결과**: (1) `FPDFPageObj_SetFillColor`로 불투명 벡터 합성은 **실패**(pdfium이 색·ExtGState `/ca`를 왕복 반영 못 함). (2) **콘텐츠 스트림 재작성기**(`test/rewrite_constant_fill.py`)는 **성공** — 상수 채움 투명 객체의 알파를 색(프로세스)/tint(특수색)에 합성해 불투명 벡터로 재출력하고, 색공간(`/Separation`)과 오버프린트(`/op`/`/OPM`)를 보존한다. 실측: spot.pdf가 `/GS1 gs /CS1 cs 1 scn …` → `/CS1 cs 0.5 scn …`(특수색 보존·tint 1→0.5·알파 제거), transparent.pdf `1 0 0 rg` → `1 0.5 0.5 rg`, overprint.pdf `/OP1 gs` 보존. tint 합성은 ISO §11.3.4(특수색은 성분별 블렌딩, 흰 배경 backdrop_tint=0 → `tint×alpha`)와 일치한다. **비흰색 백드롭 한계는 평면 맵(§6.25 구현)이 해소**한다 — 실제 백드롭에 대해 스택을 합성해 정확한 색을 낸다(예: 파랑 불투명 + 빨강 반투명 겹침 → 보라 128,0,128).
 
+### 6.35 셀 값은 2단계에서 쌓인다 — `AVPathSegmentMarker::scanLine` (2026-12-26 신설)
+
+§6.3의 "셀 값 = 코드(1, 25, 100), 더하는 동작 없음"은 틀렸다. **2단계(모드 2)가 첫 격자의 셀 값을 1씩 더한다.** 임계값 125/250/500/1000과 코드 1/25/100의 스케일 간극은 이 누적으로 해소된다.
+
+**2단계(모드 2) `AVHash2DComplexityRegionHeuristic::visitLeaf` (0x252530).**
+
+1. `computeRasterClip()`(0x251ec0) — 첫 격자에 열린 클립 경로 서버를 두 번째 격자(`this+0xe0`)의 GState 클립으로 복사하고, 두 번째 격자 포트에 상수 색 `(1,1,1)`(흰색)로 첫 격자의 경계 사각형을 채운다. → 두 번째 격자의 셀 값 ≠ 0 = 클립 마스크.
+2. `AVPathSegmentMarker`(vtable 0x8bdf00)를 스택에 만든다. `+0x34`에 첫 격자의 페이지→셀 변환 행렬(6 float), `+0x30`에 곡선 평탄화 허용치(0.0625), `+0x50`에 첫 격자(`this+0x28`), `+0x58`에 둘째 격자(`this+0xe0`)가 들어간다.
+3. 리프 경로(`leaf+0x40`)를 이 스트림 API로 그린다(`AVPath vtable+0x40`): `moveTo`/`lineTo`/`curveTo`/`closePath`가 불리고, `lineTo`(0x252e00)·`closePath`(0x252e80)는 vtable+0x38로 `scanLine`(0x252ea0)을 부른다. `curveTo`(0x252d40)는 `AVFlattenCurvePathStreamAPI::flattenCurve`(0x26ceb0)로 세분(거리² 비교값 `this+0x30` = 0.0625, 재귀 깊이 17)한 뒤 각 조각마다 vtable+0x38(`scanLine`)을 부른다.
+
+**`AVPathSegmentMarker::scanLine(from, to)`의 누적.**
+
+- 두 끝점을 행렬로 셀 좌표로 바꾸고, 지배축(Δ가 큰 쪽)의 정수 스캔라인마다 교차 좌표를 보간·반올림해 셀 `(스캔라인, 교차)`를 하나 정한다.
+- 그 셀의 **둘째 격자 값이 0이 아니고 첫 격자 값도 0이 아니면**, 첫 격자 셀 값(16비트, 픽셀 1·2바이트)을 1 더한다. `0xFFFF`는 `0xFFFF`로 포화한다.
+- 즉 윤곽의 각 선분이 지나는 셀마다(스캔라인 1개당) +1. 곡선은 세분 조각마다 불리므로 한 셀에 여러 번 더해진다. 여러 리프가 같은 셀에 더하면 합산된다.
+
+**결과.** 최종 셀 값 = (`alphaRegDraw` 1 / `complRegSmoothShadeDraw` 25·100) + 윤곽 스캔라인 교차 수. 복잡한 윤곽(글자, 곡선, 겹친 패스)은 100을 넘어 수백까지 커지므로 `quality`(%)에서 나오는 임계값(0~998, 6.20)과 같은 스케일이 된다. `SetFlatteningLevel` 프리셋 1~4의 0/125/250/500도 같은 스케일이다. 적응형 경로(`computeAdaptiveComplexityMap`은 0·1·2 모드)의 타일 예산 4000도 값의 합이라는 같은 단위다.
+
+**정정.** §6.3의 "본문에서 셀 값을 더하는 동작은 찾지 못했다", §7.3의 "값은 쌓이지 않는다"를 정정한다. `this+0xbc`(세션 `+0x44`의 바이트)는 두 번째 격자의 임계값이 아니라 `computeComplexityRegionClippath`가 클립 경로를 만드는 방식을 고르는 플래그다(0이면 `getRegionPath()`, 아니면 `select(tree,4,0)` 합집합).
+
+### 6.36 래스터 세그먼트 종류와 AA 선택 필드 — 포트 옵션 비트 1 (2026-12-26 신설)
+
+앞선 기록(§6.35)에서 "AGM 래스터 세그먼트 생성기의 AA/비-AA 선택 필드(`SetupValidRun`의 `[paint+0xa0]+4`)의 의미"를 미확정으로 남겼다. SDK 본문에서 끝까지 추적해 확정한다.
+
+**런 객체와 `+4`(type)·`+0x18`(stride).** `RasterPathPointsPaintServer`의 `+0xa0`은 `AGMRun2` 런 객체다. 생성자(0x39b080)가 `AGMRunBase::operator_new(0x38, 0x400)`로 만들고 `+4 = 2`, `+0x18 = 0x38`, `+8/+0x10` = 사각형 경계를 넣는다. `+4`는 런 종류다.
+
+| `+4` | 뜻 | getter (`paint+0xb8`) |
+|---|---|---|
+| 2 | 정수 사각형 런(단일 스캔라인, `+0x18 == 0x38`) | `GetRasterSegRectangle` (0x39c230) — 정수 x·길이 스팬 |
+| 3 | AA 런 | `GetRasterSegAARectangle` (0x39c260, stride 0x38) 또는 `GetRasterSegAAType2` (0x39c4f0) — `alphaTable`로 4×4 서브픽셀 커버리지 계산 |
+| 그 밖 | 일반 다중 스캔라인 런 | `GetRasterSegType2` (0x39c510) — 정수 스팬 |
+
+**type 3(AA)를 켜는 조건.** `AGMRunPtr::BuildRun`(0x5995e0)이 `DQReduce` 뒤에 type를 정한다. 인자 `param_9`가 참일 때만 좌표를 4로 나누고(`>>2`, 좌표는 ×4 고정소수점), `DQReduce`가 실패했거나 축소 사각형의 네 꼭짓점 중 하나라도 하위 2비트(`& 3`)가 0이 아니면 `type = 3`, 아니면 `type = 2`다. `param_9`가 거짓이면 type 3를 쓰지 않는다(DQReduce_T는 사각형 고속 경로 4곳에서만 `+4 = 2`, `+0x18 = 0x38`을 쓴다). `param_9`는 `RasterPathPointsPaintServer::Reduce`(0x39c790)의 `param_6`이고, 그 값은 `SetupPathPaint`(0x39b1e0)의 `bVar20 = (flags & 2) != 0`이다.
+
+**flags의 출처.** `RasterPathPointsPaintServer::CreateShared`(0x39bd40/0x39bf00)의 `unsigned flags`는 `RasterPort::InFill`(0x437190)·`InEOFill`·`InStroke`·`Fill`(0x43c780)·`EOFill`·`Stroke`·`FillPath`·`StrokePath`·`FillDevice`·`SourceCopy`·`DrawGroup` 등이 `(*(*this + 0x318))(this)`로 읽어 그대로 넘긴다. 이 가상 슬롯은 `RasterPort::GetPortOptions`(0x4463a0, `return *(u32*)(port + 0xe0)`)다(소스 루프의 `GetPortOptions` 호출은 vtable 경유라 정적 콜 그래프에 직접 호출자로 안 잡힌다).
+
+**`SetupPathPaint`의 flags 비트.** `flags & 2` → `bVar20`: **×4 서브픽셀 고정소수점 좌표 모드**(행렬을 ×4, `BuildRun`이 ÷4, 경계가 정수 픽셀이 아니면 AA 런). `flags & 0x400` → 스트로크 얇기 판정(`cVar14`)에만 쓰이고 채움에는 영향이 없다. 그 밖에 `0x100000`(획 두께 보정), `0x200000`(스트로크 점 정수 반올림), `0x8000000`(표현 가능성 검사 건너뜀), `0x10000000`, `0x20000`이 있다. `flags & 2`가 0이면 `bVar20 = false` → `Reduce.param_6 = false` → `BuildRun.param_9 = false` → type 3가 될 수 없다.
+
+**격자 포트는 옵션 0x400 — 비-AA.** `AVHash2D::createNewGrid`(0x26c700)는 `CAGMNewRasterPort::NewImagePort`로 격자용 래스터 포트를 만든 뒤 **`AGMPort::PortOptions(op=1(SET), value=0x400)`**을 부른다. AGMPort 인터페이스 메서드 표(Ghidra 0x8e0d30, ELF VA 0x7e0d30)에서 `PortOptions`는 세 번째 슬롯(바이트 오프셋 `0x18`)이다: `_AGMPortOptionsProcV3_PortOptions`(0x19dda0) → `GStatePort::PortOptions`(0x3eea70, C++ vtable +0x98) → `port+0xe0 = 0x400`. `AVHash2D` 주변에서 다른 `PortOptions` 호출은 없다(`getRegionPath`의 `+0x18` 호출은 `AVPath::lineTo`). 대조로 `AVRasterizer::PrepareRasterPort`(0x282c50)는 `PortOptions(op=2(OR), 4 또는 호출자 flags)`를 켠다(평탄화 래스터라이저의 다른 포트).
+
+**결론.** 격자 포트 옵션 0x400은 비트 1(0x2)이 꺼져 있으므로 **격자 채움(둘째 격자 흰색 클립 마스크 채움, 첫 격자 복잡도 채움)은 전부 비-AA 정수 스팬(type 2 사각형 또는 일반 Type2)으로 칠한다.** 셀은 완전히 덮이거나 아니거나 둘 중 하나다. "셀 워드 != 0"은 "그 셀이 비-AA 스팬에 포함됐다"는 뜻이고, 경계 셀의 포함 여부는 정수 스팬 규칙이 정한다. ISO 32000-1:2008 §11.3.7.2 NOTE 2는 경계 픽셀의 안티에일리어싱(부분 커버리지)을 허용할 뿐 요구하지 않는데, 격자 경로는 그 기능(옵션 비트 1)을 켜지 않는다. **비-AA 스팬 규칙 (DQ).** `ReduceLine_T`(nm 0x4a09e0, Ghidra 0x5a09e0, 16·32비트 판)는 각 정수 스캔라인 밴드 `[y, y+1]`마다 에지가 밴드 안에서 훑는 x-범위를 transspan으로 만든다. 행은 `floor(ymin)`부터 `floor(ymax)`까지이고 y-구간은 반열림(위 끝점 `ymax` 제외), x는 에지 직선 보간(16.16 고정소수점, `AGMFixMul`/`AGMFixDiv`)이다. `DQReduce3Fill_T`(int 판 0x5a4b30·0x5a5f50)는 transspan을 왼쪽 끝(`x0`) 순으로 정렬해 비영 권선으로 묶고, 스팬은 `start = floor(x_left)` (`>>16`), `end = ceil(x_right)` (`(x + 0xffff) >> 16`), `end <= start`이면 `end = start + 1`(최소 1픽셀)로 방출한다(16비트 판 0x4a299f 부근: `iVar11 = (max + 0xffff) >> 0x10`, `iVar16 = x >> 0x10`, `(uint)(end <= start) + end`). 사각형 고속 경로(`DQReduce1_T`)도 같은 규칙이다: `left = floor(minX)`, `right = ceil(maxX)`, `bottom = floor(minY)`, `top = ceil(maxY)`.
+
+**앞단 float32 파이프라인.** PDF 수치 토큰은 `strtod`로 double로 읽은 뒤 `cvtsd2ss`로 float32로 좁힌다(pdfl 0x1f364e 부근: `movsd` → `cvtsd2ss` → `PushFloatOperand(float)`). `cm`은 float32 `Concat(M, CTM)`(pdfl 0x3e22f0)로 합성한다: `out0 = M0*C0 + M1*C2`, `out1 = M0*C1 + M1*C3`, `out2 = M2*C0 + M3*C2`, `out3 = M2*C1 + M3*C3`, `out4 = C4 + (M4*C0 + M5*C2)`, `out5 = C5 + (M4*C1 + M5*C3)`. 사용자 좌표→페이지 좌표 변환은 float32 `AVITransformPathStreamAPI::moveTo`(AGM 0x14c3f0): `x' = (m0*x + m2*y) + m4`, `y' = (m3*y + m1*x) + m5`. 격자의 페이지→셀 행렬은 `AVHash2D::init`(0x26c280)이 float32로 만들어 `AGMGStatePort::SetMatrix`(인터페이스 메서드 표의 18번 슬롯, ops+0x90)로 포트에 넘긴다: `sx = (float)gw / (right - left)`, `sy = (float)gh / (top - bottom)`, `tx = ((-x0)*sx - 0.0f*y0) + 0.0f`, `ty = ((-x0)*0.0f - sy*y0) + 0.0f`(값은 rect의 float 필드와 float 나눗셈으로 계산). 격자 채움 시 이 행렬로 페이지 float 점을 `(sx*x + 0*y) + tx` 순서로 float32 변환한 값이 16.16 변환의 입력이 된다.
+
+**고정소수점 파이프라인.** 입력 좌표→16.16 변환은 `DevicePathFixed<int,_t_BRVFixedPoint,...>`(nm 0x28bbb0)의 `roundss`(floor) + `cvttss2si`: `floor(v * 65536.0f + 0.5f)`(단정밀도)이다. 보간은 `AGMFixMul(long,long)`(nm 0x2445e0: 피연산자가 `[0,2^31)`이면 `(int32)((a*b)>>16)` 절단, 아니면 `(a*b + 0x8000)>>16` 반올림)과 `AGMFixDiv(long,long)`(nm 0x244660: 두 값이 `[0,2^31)`이면 `(float)a/(float)b*65536.0f` 절단, 아니면 double에 ±0.5 반올림)로 계산한다. 기울기 `slope = AGMFixDiv(dx, dy)`, 첫 행 경계 `x0 + AGMFixMul(0x10000 - (y0 & 0xffff), slope)`, 이후 행은 `+slope` 누적이다.
+
+**DQ 16/32비트 변형.** `RasterPathPaintServer_Create`는 경로 경계(`GetBounds`)가 상수 `_DAT_006fc4f0` = {-16001, -16001, 16001, 16001} *안쪽*이면 `TAGMRun<short,...>`(소형 좌표, 16비트 DQ)을, 밖이면 `<int,long>`을 만든다. 16비트 DQ는 `AGMFixMul(int,int)` = `((uint64)a*b) >> 16` 저32비트(반올림 없음), `AGMFixDiv(int,int)` = `(int)((float)a/(float)b*65536.0f)` 절단만 사용하고(음수 피연산자에서도 double 분기 없음), 32비트 DQ는 앞의 `AGMFixMul(long,long)`/`AGMFixDiv(long,long)`(범위 밖 ±0.5 반올림)을 쓴다. 격자 좌표는 항상 ±16001 안이라 실제로는 16비트 변형이 쓰인다.
+
+**곡선 평탄화.** 격자 경로의 곡선은 두 곳 모두 `AVFlattenCurvePathStreamAPI::flattenCurve`(AGM 0x26ceb0)가 float32로 평탄화한다. 알고리즘: `p0,p3`(끝점) 기준으로 `p1`이 직선 1/3점에서 벗어난 거리²(`dx = x3-x0`; `p1 - (dx*0.33333334 + x0)` 등)가 허용치 `tol` 이상이면 분할, 아니면 `p2`의 2/3점 편차도 같은 조건으로 검사(둘 다 `tol` 미만이거나 깊이 17이면 `p0→p3` 현으로 방출); 분할은 de Casteljau(float32 연산 순서 그대로)로 두 구간에 재귀 호출한다. 허용치는 경로 용도에 따라 다르다: 윤곽(`AVPathSegmentMarker`)은 `this+0x30 = 0.0625`, 격자 채움(`AVHash2D::fill`의 스트림 API)은 `0.0001 / max(1e-10, det)`이며 `det = m0*m3 - m1*m2`는 포트 gstate 행렬(페이지→셀)의 행렬식이다(= `sx*sy`). 이 평탄화가 포트 앞에서 일어나므로 격자 경로에서는 DQ의 `ReduceCurve_T`가 쓰이지 않는다.
+
+**scanLine의 정확한 산술.** `AVPathSegmentMarker::lineTo`(0x252e00)·`curveTo`(0x252d40)는 입력 점을 float32로 `(m0*x + m2*y) + m4` 변환해 **셀 좌표 float**로 만든 뒤, `curveTo`는 그 셀 좌표 제어점으로 `flattenCurve`(허용치 0.0625 = 셀 단위², 깊이 17)를 돌린다. `scanLine`(0x252ea0)은 float 셀 좌표에서 지배축(`|dy| <= |dx|` → x 우세; 동률은 p2 쪽)을 따라 `roundss` floor로 열/행을 정하고, 첫 점에서 끝점까지 `(Δ)/float(열수|행수)`를 float32로 누적하며 단계마다 한 셀을 본다(열/행이 1칸도 넘지 않으면 시작 끝점의 `floor` 셀 하나). `closePath`(0x252e80)는 `scanLine(current, subpath_start)`를 부른 뒤 current = start (0길이 세그먼트도 단일 셀 bump). 미닫힌 서브패스는 윤곽 스캔에 암시적 닫힘이 없다. 마스크/셀 조건은 grid2 != 0 && grid1 != 0, 증가는 0xFFFF 포화.
+
+**모드 0/1 경로 마킹 (`AVHash2D::mark` → `fill`).** mode 0은 필터 없이 모든 leaf를 `mark(leaf, alphaRegDrawBlendModeCB)`로 칠한다(leaf 타입 1=stroke leaf는 `stroke(...)`, 그 밖은 `fill(path)`); fill 경로는 DQ 비-AA 스팬으로 덮인 셀에 콜백 코드를 덮어쓴다 — `alphaRegDrawBlendModeCB`: 1, `complRegSmoothShadeDrawBlendModeCB`: 그려진 코드가 100/25면 100, 1이면 25, 그 외 0. mode 1은 셰이딩 서버 타입 1·2인 leaf만 `complRegSmoothShadeDrawBlendModeCB`로 채운다(타입 2는 두 번). `GridHash2D::FillPath`/`MarkRect`(스팬 경계)와 `GridLeaf{outline, clips, mark_kind, shade_code}`가 이 동작을 구현한다.
+
+**폼 오버랩 교차 횟수 (§6.28).** `AVHash2DFormOverlapDetector::visitDictGroup`은 `resetIntersectionCount(0)` → `mark(leaf, intersectionCountBlendModeCB)` → `checkLastIntersectionCount`로 폼 경로가 이미 표시된 셀(값 > 0)과 겹치는지(above>0 → overlap, below>0 또는 미표시/경계 밖 → not_overlap)를 판정한다. `GridHash2D::CountIntersect(path, threshold, leaf_bounds)`가 이를 구현한다(시험 포함). 나머지 감지기(AlphaRegion/ComplexTexts/UnderneathObject)의 격자 표시 규칙과 복잡 텍스트 외곽선 변환은 아직 미구현이다.
+
+**포트 클립 (`openPathClip`).** `AVHash2D::openPathClip(path)`은 fill 허용치 스트림(`+0x30` = 0.0001/det)으로 경로를 포트에 그린 뒤 짝수/비짝수 여부(`path+0x18`)에 따라 포트 `+0xe0`(EOClip)·`+0xd8`(Clip)을 불러 **포트 클립**을 설정한다; 이후 같은 포트의 fill(`mark`/`fill` 마킹 포함)은 이 클립으로 제한된다. `GridHash2D::FillPath`의 `clip_layers` 인자와 `ComputeComplexityGrid`가 leaf별 `clips`를 전달해 이 동작을 재현한다(각 층의 DQ 스팬과 교차). 스트로크 leaf(`AVHash2D::mark` → `stroke(path, StrokeParams, matrix, cb)`)는 `StrokeParams`·행렬로 경로를 스트로크(AGM `PathStroker`)한 뒤 같은 fill 콜백으로 마킹한다 — 스트로커 이식이 남아 있다.
+
+**모드 3 intersect.** `visitLeaf`의 mode 3 분기는 `resetIntersectionFlags(this+0xb8)`(임계값) 후 `mark(leaf, intersectBlendModeCB)`로 채운 셀들을 임계값과 비교해 thread-local 두 플래그(위/아래)를 세우고 — 아무것도 안 서면 '아래' 강제 — `checkLastIntersection`이 leaf 경계가 격자 rect 밖이면 '아래'를 세운 뒤, 위 && !아래 → leaf flag |= 4, 위 && 아래 → |= 0x100, 위 아님 → 무표시로 분류한다. `GridHash2D::IntersectLeaf`/`MarkIntersectSelection`이 이를 구현한다. (`AVHash2D::openPathClip`은 fill 허용치의 스트림으로 경로를 포트 클립으로 설정(짝수/비짝수에 따라 `+0xe0`/`+0xd8`) — stroke leaf의 `AVHash2D::stroke`는 `StrokeParams`·행렬로 경로를 스트로크해 같은 fill 콜백으로 마킹한다.)
+
+**격자 초기화 float32.** `AVHash2D::init`(0x26c280)은 폭·높이를 rect float 필드의 float 뺄셈으로, 셀을 `72.0f/a`, 격자 크기를 `ceilf(width/cell)`(divps+roundps)로, 셀 버퍼 초과 시 `sqrtf(width*height*4/max_bytes)`로 한 번 확장한다. `GridHash2D::Init`이 이를 float32로 미러한다.
+
+**구현.** `pdf_rewriter.cpp` 인터프리터가 float32 `ctm_f`(cm마다 `Concat` 공식)와 float32 페이지 좌표 `subpaths_f`(토큰 float32 + `moveTo` 변환 공식)를 나란히 유지해 격자 데이터(윤곽·클립 층)에 넘긴다. `grid_heuristic.cpp`의 `MakeGridMatrix`/`ApplyGridMatrix`가 `AVHash2D::init`의 float32 격자 행렬과 `DevicePathFixed`의 `(m0*x + m2*y) + m4` 변환을 그대로 재현하고, `FlattenCurveSdk`/`FlattenSdkPath`가 `flattenCurve` float32 재귀를 그대로 구현한다(경로는 `SdkPath`의 cubic 세그먼트로 보존되고, 윤곽은 0.0625, 클립 채움은 `0.0001/max(1e-10, sx*sy)`의 허용치로 평탄화). `GridHash2D::SetClipMask`의 `RasterizeClipLayer`가 이 규칙을 그대로 구현한다: 행 밴드마다 에지별 x-구간(반열림 y)을 16.16 고정소수점 파이프라인(`ToFixed`·`FixMul`·`FixDiv`)으로 계산해 x0으로 정렬하고, 비영 권선(또는 `W*`면 짝수-홀수 패리티)으로 스팬을 만들고, `[floor(left), ceil(right))`(빈 범위면 +1) 셀을 표시한다. 층은 `ClipLayer{subpaths, even_odd}`로 `W`/`W*`를 구분하며(`pdf_rewriter.cpp` 인터프리터가 `W*`에 `even_odd=true`), 층들은 AND로 교차한다. 면적·표본 근사는 없다.
+
 ---
+
+### 6.37 DQReduce3Fill 융합 규칙·스트로크 leaf·휴리스틱 (2026-12-26 신설)
+
+**DQReduce3Fill 래퍼와 템플릿 (0x5a12b0).** `DQReduce3Fill(minmax1, minmax2, n, run, param_5, param_6)`은 `param_6`이 참이면 `DQReduce3Fill_T<..., true>`(0x5a4b30, int/long 판 0x5a4b30)을, 거짓이면 `DQReduce3Fill_T<..., false>`(0x5a5f50, 16비트 판 0x5a2770/0x5a3d00)를 실행한다. 템플릿 bool은 **채움 규칙**이다: `true`는 에지별 transspan 플래그(+0x21)를 체인으로 합쳐(`bVar20 &= next flags`) 짝을 이루는 **even-odd** 채움, `false`는 에지의 권선 증분(`edge+3`)을 합해 0이 될 때 닫는 **non-zero winding** 채움. `param_5`는 행 누적 스팬(`pAVar26`)과의 중복/포함 검사 경로를 고르는 최적화 옵션으로, 두 경로 모두 같은 스팬 집합을 만든다.
+
+**스팬 기록과 병합.** 스팬은 `{count=1, start, end}`(int; 12바이트)로 방출된다. `end = ceil(x_right) = (x_right + 0xffff) >> 16`, `start = floor(x_left) = x_left >> 16`, 최소 폭 보정 `end += (end == start)`. 방출 시 기존 마지막 스팬 끝(`last_end`)과 비교해 `last_end < start`이면 새로 추가, `last_end < end`이면 `last_end = end`로 **인접/겹침 스팬을 병합**하고 포함된 스팬은 버린다. 이전 행/이전 스팬 목록에 포함되는 스팬도 중복 방출하지 않는다.
+
+**MergeScanHFlags(long,_t_TransSpan64) (0x5a1130).** 스캔라인 수준의 수평 transspan 병합기. transspan 플래그 바이트(+0x20)의 상태는 `0x1`(유효), `0x3`/`0x5`(끝점 일치로 확장), `0x8`(거부)이며, `0xf9` 마스크로 분기한다. `param_2`(허용 플래그)와 `param_3`(방향)에 따라 새 스팬 [param_5,param_6]을 기존 [x0,x1]에 합칠지, `0x8`로 폐기할지 결정한다.
+
+**스트로크 leaf (`AVHash2D::stroke` 0x26d120, `AVStrokeLeafNode`) — 2026-12-26 정밀 재분석.** `StrokeParams`(60B? 0x60B) 필드: `+0x4` width(기본 1.0), `+0x8` cap(0), `+0xc` endCap(0), `+0x10` join(0), `+0x14` miterLimit(10.0, `SetMiterLimit`은 `max(1.0, v)`), `+0x18` **stroke-adjust 바이트(기본 1**, `SetStrokeAdjust`), `+0x1c` 최소 획 굵기(기본 0.75, `SetMinStrokeWidth`는 `max(0,v)`), `+0x20` dash 개수, `+0x28` dash 배열(인라인 `+0x34`, 용량 `+0x5c`=10), `+0x30` dash phase. `AVHash2D::stroke(path, StrokeParams*, matrix, cb)`는 fill과 같은 허용치 `0.0001/max(1e-10,det)`로 `AVFlattenCurvePathStreamAPI`를 통해 경로를 **페이지(사용자) 공간에서** 먼저 평탄화한 뒤(`AVPath::vt+0x40`), 포트 `vt+0x120`(4)·`vt+0x148`로 행렬 설정·`AVStrokeLeafNode::draw(StrokeParams*, port)`(0x291850: `vt+0x158`=width, `vt+0x160`=dash, `vt+0x168`=cap, `vt+0x170`=join, `vt+0x178`=miter, `vt+0x180`=stroke-adjust `+0x18`)·`vt+0x180`(0) 순으로 그린다. `AVAGMPortAdapter::Stroke`(0x277160)는 행렬이 항등이 아니면 `vt+0x148`로 설정하고 paint 서버의 행렬을 변환한 뒤 `AVStrokeLeafNode::draw(StrokeParams*, CAGMPort&)`를 부른다. `getOutline`(0x2918e0)은 StrokeParams 사본을 만들어 **`SetStrokeAdjust(false)`**로 강제하고(→ `computeActualStrokeWidth`의 `thin`이 꺼짐), 최소 획 굵기 `param_5 > 0`이면 행렬이 항등일 때 `width < min → width=min`, 일반 행렬은 열 노름 `sqrt(max(m0²+m1², m2²+m3²))` 기준 `width*col < min → width = min/col`로 올린다. 이어 `flatness = pathDPI != 0 ? 9.0/pathDPI : 0.125`(pathDPI = 포트 `+0x108` = 세션 `+0x20`, 기본 150 → 0.06)로 `StrokeParams::StrokePath(out, sp, path, flatness, matrix, false, false)`(0x447ac0/0x447720)을 부른다. 후자는 (1) flatness ≠ 1이면 행렬 **선형부만** `1/flatness`로 스케일하고, (2) `computeActualStrokeWidth(thin = !param7 && sp+0x18, width, matrix_scaled, precision=0, param_5=false)`를 불러, (3) `AGM4PathStrokerParams`(+0x58=6, +0x78=0.25, +0x7c=0.0625, +0x81=thin 정책 결과, +0x84=보정 선폭)로 `PathStroker`를 생성한다(선폭 ≤ 64면 직접, > 64면 `downsizeAndStroke` 0x627e00). 점 2개짜리 직선은 `QuickStrokeLine`(0x6209e0), 길이 0 윤곽은 `handleNoOffsetContour`, 그 외 `ThickContourStroker`/`DashContourStroker`. 그 후 `DevicePathOld(..., matrix, 72.0/pathDPI, false)`로 원래 행렬을 적용해 AVArrayPath 외곽선을 만든다.
+
+**`PathStrokerParams::computeActualStrokeWidth`(0x626d60) 정확 규칙.** 행렬 2×2의 특이값 `s_max ≥ s_min`(대각이면 `|m0|,|m3|`; 일반은 `M^T M` 고유값의 sqrt)에 대해 `w_dev = width * s_max`(float32), `near_uniform = (s_max - s_min) <= 0.01*s_min`. 스냅은 **`thin && near_uniform && w_dev <= 1000.0 && s_max > 0`**일 때만: `param_5(alternate_snap) ? max(0, w_dev - 0.25) : max(0, floor(w_dev + 0.5) - 1)`을 스냅 폭으로 하고 사용자 폭을 `스냅폭 / s_max`로 바꾼다. 하한은 `precision / s_min`(호출자가 준 precision; `s_min < 1`이면 `precision >= FLT_MAX*s_min`일 때 `"unreasonable stroke width"` 예외; `s_min <= 0`이면 precision=0에서도 `0>=0`으로 예외). 반환값은 `max(보정폭, precision/s_min)`. `StrokeParams::StrokePath`와 `RasterPathPointsPaintServer::SetupPathPaint`(0x39b1e0) 모두 **precision=0, param_5=false**로 호출하므로 하한 항은 0(비활성)이고 `alternate_snap`도 쓰이지 않는다. `AVStrokeLeafNode::getOutline` 경로는 stroke-adjust를 false로 만들어 스냅도 끄지만, `AVHash2D::stroke`가 쓰는 포트 경로(`AVStrokeLeafNode::draw`→`RasterPathPointsPaintServer`)는 `StrokeParams+0x18`(기본 1)을 그대로 쓰므로 스냅이 켜진다. `PathStrokerParams::GetUserSpacePrecision`(0x6278a0) = `max(2^-15, 0.25 / s_max(matrix))`.
+
+**`actuallyDoThinStroke`(0x626900) 4정책.** `w_dev = width * s_max`에 대해: 정책 0=항상 false, 1=`w_dev < (flag ? 1.5 : 1.0)`, 2=`w_dev < (flag ? 1.185 : 0.5)`, 3=`flag ? w_dev < 0.5 : w_dev == 0`. `RasterPathPointsPaintServer::SetupPathPaint`은 포트 옵션 비트 `0x20000`(→정책 1) / 없음(정책 2)을 고르고 `IsRepresentable`이 거짓이거나 옵션 비트 `0x400`(격자 포트)이면 정책 2→**0(`Never`)**로 덮는다. 정책 결과가 참이면 `PathStrokerParams+0x81=1`이 되어 `PathStroker`가 빈 외곽선을 낸다(가는 선은 별도 hairline 경로가 처리).
+
+**둥근 조인·캡 = 고정 베지어 호.** `ThickContourStroker::addRoundJoin`(0x6223d0)은 `CArcGenerator`(0x6243a0)로 호를 **3차 베지어**로 바꾼다: 호를 최대 90° 구간으로 나누고 각 구간 스윕 θ에 대해 인덱스 `i = floor(cosθ*128 + 0.5)`(0..128 clamp)로 `gLambdaTable`(0x66f950, 129개 float)의 `λ = (4/3) tan(acos(i/128)/4)`를 읽어 제어점 `P0 + λ r rot90(u0)`, `P1 - λ r rot90(u1)`를 만든다(i=0 → 0.5522848 = 90°호 κ, i=128 → 0). `getHalfCircle`(0x621490)도 0.5522848 두 구간의 반원 베지어다. 따라서 외곽선은 호를 선분으로 테셀레이션하지 않고 **베지어로 남긴 뒤** 래스터화 단계의 곡선 평탄화(격자 경로 `AVFlattenCurvePathStreamAPI` 허용치 0.0001/det)가 처리한다.
+
+**ISO 32000-1:2008 근거.** §8.4.3.2 Line Width: "stroking a path shall entail painting all points whose perpendicular distance from the path **in user space** is less than or equal to half the line width"; CTM이 축마다 다르게 스케일하면 "the thickness of stroked lines in device space shall vary according to their orientation"; "A line width of 0 shall denote the thinnest line that can be rendered at device resolution: 1 device pixel wide". §8.4.3.3 Table 54: cap 0 butt / 1 round(반원 지름=선폭) / 2 projecting square(반폭 연장); §8.4.3.4 join 0 miter / 1 round / 2 bevel; §8.4.3.5 miter limit(≥1); §8.4.3.6 dash pattern/phase. §10.6.2 Flatness Tolerance: 평탄화 오차는 **device pixel** 단위 최대 거리. §10.6.4 Scan Conversion Rules: 픽셀은 반열림 `[i,i+1)`, 영역이 아주 작아도 교차하는 픽셀을 칠하며, 영폭 획은 구현 정의 가능(예: 영폭 직사각형은 1픽셀 선). §10.6.5 Automatic Stroke Adjustment: stroke adjustment가 켜지면 선폭·끝점을 장치 격자에 맞춰 균일 두께로 조정하고 "no more than half a pixel different", "요청 선폭(장치 공간)이 0.5픽셀 미만이면 단일 픽셀 선으로 그린다".
+
+**구현 (`src/stroke.{hpp,cpp}`, `GridHash2D::StrokePath`) — 2026-12-26 갱신.** `StrokeStyle`이 `stroke_adjust`(+0x18, 기본 true), `alternate_snap`(param_5, 기본 false), `precision`(기본 0), `path_dpi`(기본 150), `min_stroke_width`(기본 0), `thin_policy`(격자 포트 0x400 → `kNever`)를 그대로 담는다. `StrokeOutlinePath`는 ISO §8.4.3.3 대로 사용자 공간에서 에지 사각형·외곽 조인 쐐기(miter 한계·round·bevel)·캡(butt·round·square)·점선(§8.4.3.6)·단일점 캡을 CCW 루프로 만들고, round 조인/캡/원은 `CArcGenerator`와 같은 `gLambdaTable` λ의 **3차 베지어 호**(kind 2)로 낸다. 평탄화는 `StrokeOutline` 편의 함수에서만 `FlattenCurveSdk`(허용치 `flatness²`)로 하고, 격자 경로는 베지어를 유지한다. `GridHash2D::StrokePath`는 (1) `AVHash2D::stroke`처럼 입력 경로를 페이지 공간에서 `0.0001/det`로 평탄화, (2) `getOutline`의 최소 획 굵기(열 노름) 보정, (3) `flatness = 9/pathDPI`, 행렬 선형부 `1/flatness` 스케일, `ComputeActualStrokeWidth(stroke_adjust, precision, alternate_snap)` 실행, (4) `ActuallyDoThinStroke`(정책) true면 빈 외곽선(마킹 없음), (5) 결과 사용자 폭으로 **사용자 공간 원형 펜**(ISO §8.4.3.2)으로 `StrokeOutlinePath` 생성(영폭이면 1 device pixel = 1셀 헤어라인), (6) float32 격자 행렬로 외곽선 제어점을 셀 공간에 옮기고(`DevicePathFixed`) `FlattenSdkPath(fill_tol)`로 베지어 호를 평탄화, (7) 비-AA DQ 스팬으로 마킹한다. `GridLeaf{stroked, stroke}`가 `ComputeComplexityGrid`에서 `StrokePath`로 분기하고 phase 2(`AddOutline`)는 생략한다(§6.4 `visitStrokeLeaf`).
+
+**AlphaRegionHeuristic::visitLeaf (0x2434d0).** `flags & 1 == 0`이면 `resetIntersectionFlags(0)` → `mark(leaf, intersectBlendModeCB)` → `checkLastIntersection(rect)`(임계값 0)에서 '위'이면 `flags |= 2`; `flags & 2 == 0`이면 종료. `flags & 1 != 0`이면 색 서버의 artTree(`vt+0x20`)와 서버 객체 타입(`vt+0x10` → 객체 vtable[0])을 보고, artTree가 있거나(≠0) 타입이 3이 아니면 `alphaRegDrawBlendModeCB`(코드 1)로 마킹하고 `flags |= 2`. 그 후 스트로크 leaf면 `expandStroke`, 색/알파 서버면 `expandPattern` 두 번, 색 서버의 artTree가 있으면 leaf 클립 아래에서 artTree를 순회한다. 구현: `AlphaRegionVisitLeaf`(flags 갱신·확장 필요 여부 반환).
+
+**UnderneathObjectDetector (0x296cf0/0x296f60).** `visitLeaf`: 색 서버의 artTree가 0이면 코드 1 마킹; `color_has_art_tree || alpha_has_art_tree`면 leaf 클립 아래로 하강(`visitLeaf` 재귀). `visitDictGroup`: 경계 rect 경로를 임시 leaf로 만들어 임계값 0 교차 검사(`f1`이면 노드에 2 전달). 구현: `UnderneathObjectVisitLeaf`(마킹·하강 여부), `UnderneathDictGroupOverlaps`.
+
+**FormOverlapDetector (0x28... visitLeaf/visitDictGroup).** `visitLeaf`: `flags & 1`이면 코드 1 마킹. `visitDictGroup`: 경계 rect의 `CountIntersect(임계값 0)`. 구현: `FormOverlapVisitLeaf`, `FormOverlapDictGroup`.
+
+**ComplexTextsHeuristic (0x28aaf0·0x28ad70·0x28afc0·0x28a190·0x28a5d0·0x28a860).** `AVTextComplexityHash2D`가 격자 셀마다 텍스트 그룹 목록 ID(16비트 셀 값)와 텍스트 레코드(그룹 ptr `+0`, 마지막 객체 `+8`, 누적값 `+0xc`)를 관리한다. `enterText`/`enterTextBlendModeCB`: 텍스트 클립 그룹 경계 경로가 덮는 셀마다 기존 ID가 없으면 새 목록 ID를 만들고 그룹 레코드를 목록에 추가(그룹당 레코드 1개 재사용). `drawObjectBlendModeCB`: 그려진 객체가 덮는 셀의 목록을 돌며 레코드의 마지막 객체 ID `+8`이 현재 객체(`this+0xa0`, `fillPath`가 증가)와 다르면 `+8` 갱신·`+0xc += code`(`visitLeaf`는 1, 텍스트 경계는 `session+0x34`). `getComplexTexts(threshold)`는 `+0xc > threshold`인 그룹을 반환하고 `convertComplexTextsToOutlines`가 그 텍스트 클립 그룹을 `getOutline`→`replaceWithMaskedNode`로 외곽선 마스크로 바꾼다. 구현: `TextComplexityGrid::EnterTextGroup/DrawObject/GetComplexTexts`.
+
+**복잡 영역 타일 래스터화.** `pdf_rewriter.cpp`가 `quality`(CLI 6번째 인자)를 받아 §6.20 공식으로 격자 임계값을 정하고, `has_complex_regions`이면 `GridHash2D::GetNextTile`로 복잡 타일을 열거해 각 타일 rect를 `RasterizeRgb`/`RasterizeCmyk`(색 모델은 `page_uses_cmyk` 람다)의 bbox로 렌더링해 벡터 출력 위에 이미지로 덧붙인다. quality 100(기본)은 임계값 0xFFFF라 타일이 없다.
 
 ## 7. 최종 결론 (2026-12-25)
 바이너리의 평탄화는 다음 절차다. 투명도가 있는 페이지를 알파 영역과 복잡 영역으로 표시한다. 페이지를 겹침별 원자 영역으로 나누고 영역마다 평탄화 방법을 고른다. 남은 복잡 영역을 타일로 래스터화한다. 글자는 글자 모양의 클립으로 남긴다.
@@ -1690,7 +1784,7 @@ Adobe PDF Library(APDFL/PDFL SDK) 공개 문서(`PDFLExpT.h`, Datalogics API 참
 |---|---|---|
 | 격자의 셀 크기 | `72.0 / a`. 복잡 영역 격자와 알파 영역 격자는 `a`가 기본 2.0이라 셀은 36 단위다. 아래 객체를 찾는 격자는 `a`가 36.0이라 셀은 2 단위다 | 6.6, 6.7 |
 | 첫 격자의 임계값 | 평탄화 수준 1부터 4까지 0, 125, 250, 500. 수준 5는 -1 | 6.5 |
-| 두 번째 격자의 임계값 | 0. 수준 4에서는 1 | 6.5 |
+| `+0xbc`(클립 경로 방식 플래그, 세션 `+0x44`) | 0. 평탄화 수준 4에서 1 | 6.5, 6.35 |
 | 적응형 임계값 | `session+0x68`. 기본값은 4000이다 | 6.7 |
 | 최대 이미지 크기와 하한 | 4,194,304와 524,288. 한도를 넘으면 한도를 절반으로 줄인다 | 6.5 |
 | 원자 영역 경로를 합칠 수 있는 한도 | `session+0x4c`. 기본값은 3000이고 수준 4에서는 10000이다 | 6.14 |
@@ -1717,7 +1811,7 @@ Adobe PDF Library(APDFL/PDFL SDK) 공개 문서(`PDFLExpT.h`, Datalogics API 참
 
 | 차이 | 바이너리 | 내 구현 | 절 |
 |---|---|---|---|
-| 셀 값 | 그리는 쪽이 넘긴 코드(1, 25, 100) | 투명 객체의 경계 상자가 겹치는 수 | 5.2, 6.3 |
+| 셀 값 | 그리는 쪽이 넘긴 코드(1, 25, 100) + 2단계 윤곽 교차 수(6.35) | 동일(§6.3·§6.35 구현: `MarkRect`/`FillPath` 코드, `AddOutline` 누적). 레거시 겹침 수 모델은 제거 | 5.2, 6.3, 6.35 |
 | 영역 나누기 | 경로를 겹침별 원자 영역으로 나눈다 | 나누지 않는다 | 6.14 |
 | 평탄화 방법 | 영역마다 일정한 색, 그라디언트 근사, 글자 클립, 래스터화 중에서 고른다 | 이미지로만 만든다 | 6.12 |
 | 복잡 영역의 출력 | 평평한 색 또는 이미지. 칸 수 예산으로 타일 크기를 정한다 | 이미지만. 값의 합으로 타일 크기를 정한다 | 6.15 |
@@ -1736,7 +1830,7 @@ Adobe PDF Library(APDFL/PDFL SDK) 공개 문서(`PDFLExpT.h`, Datalogics API 참
 
 **추가 구현(2026-12-26) — 격자 휴리스틱 + 텍스트 클립.** 위 3건 이후, 이 표의 남은 두 차이를 해소했다.
 
-4. **AVHash2D 격자 휴리스틱(셀 코드)** — 새 `src/grid_heuristic.{hpp,cpp}`의 `GridHash2D`가 §6.1~6.7의 격자를 충실히 구현한다. 셀 크기 `72/a`(복잡도 a=2.0→36pt, 아래 객체 a=36.0→2pt), 16비트 셀 값은 드로잉 코드(`kAlphaRegionCode`=1, `kSmoothShadeHigh`=100, `kSmoothShadeLow`=25)이며 **"겹침 수"가 아니다**(§5.2의 구 구현을 정정). `IsAboveThreshold`/`GetNumComplexCells`/`GetNextTile`(커서 순서 복잡 셀 열거, §2.2.2)/`DetermineAdaptiveTileBoundaries`(적응 타일, §2.2.3). `pdf_rewriter.cpp`가 투명 채움(코드 1)·스무드 셰이딩(코드 100)을 표시해 복잡/단순 판정에 쓴다 — 품질 100(§6.20)에선 임계값 0xFFFF로 복잡 영역이 꺼져 전부 벡터로 남는다.
+4. **AVHash2D 격자 휴리스틱(셀 코드)** — 새 `src/grid_heuristic.{hpp,cpp}`의 `GridHash2D`가 §6.1~6.7의 격자를 충실히 구현한다. 셀 크기 `72/a`(복잡도 a=2.0→36pt, 아래 객체 a=36.0→2pt), 16비트 셀 값은 드로잉 코드(`kAlphaRegionCode`=1, `kSmoothShadeHigh`=100, `kSmoothShadeLow`=25)이며 **"겹침 수"가 아니다**(§5.2의 구 구현을 정정). `IsAboveThreshold`/`GetNumComplexCells`/`GetNextTile`(커서 순서 복잡 셀 열거, §2.2.2)/`DetermineAdaptiveTileBoundaries`(적응 타일, §2.2.3). `pdf_rewriter.cpp`가 투명 채움(코드 1)·스무드 셰이딩(코드 100)을 표시해 복잡/단순 판정에 쓴다 — 품질 100(§6.20)에선 임계값 0xFFFF로 복잡 영역이 꺼져 전부 벡터로 남는다. **2단계 누적(§6.35)도 구현했다**: `GridHash2D::AddOutline`이 각 가장자리를 셀 좌표에서 정수 스캔라인 단위로 걸어 교차 셀에 +1(이미 값이 있는 셀만, 0xFFFF 포화), `pdf_rewriter.cpp`가 표시한 투명 객체의 `subpaths`로 호출한다. **두 번째 격자(클립 마스크)도 모델링한다**: 바이너리 격자 채움은 클립 경로를 격자 픽셀에 **비-AA 정수 스팬**으로 래스터화해(§6.36: 격자 포트 옵션 0x400, 옵션 비트 1 꺼짐) 셀 워드 != 0을 마스크로 본다. `GridHash2D::SetClipMask`는 그 규칙 그대로(행 밴드 `[y, y+1]` 에지 x-구간을 16.16 고정소수점 파이프라인으로 계산 → x0 정렬 → 비영 권선/`W*` 짝수-홀수 → `[floor(left), ceil(right))` + 빈 범위면 +1)를 구현해 층별 마스크를 만들고 AND로 교차한다. `pdf_rewriter.cpp` 인터프리터가 `W`/`W*`를 클립 층으로 추적(`q`/`Q` 저장·복원, 경로 소비 연산에서 확정)해 객체·셰이딩의 `clips`로 넘긴다. **셰이딩 윤곽도 누적한다**: `GridLeaf`/`ComputeComplexityGrid`가 0·1단계 마킹을 먼저, 2단계 윤곽을 다음에 처리하며, `sh`의 윤곽은 클립이 있으면 클립 경로, 없으면 **페이지 박스(초기 클립 영역)**이고(ISO 32000-1 §8.7.4.3: `sh`는 현재 클립 영역을 칠한다), `/BBox`가 있으면 클립 층과 윤곽에 함께 추가한다. 단위 시험 `test/grid_heuristic_test.cpp`(CMake 타깃 `grid_heuristic_test`, `run-tests.sh` 13번)가 경사·분수 보간·단일 셀·명시적 닫힘점·클립 마스크(단일/빈/다층/경계 관통)·`ComputeComplexityGrid`·0/0xFFFF 경계를 검사한다.
 
 5. **글자 클립 보존** — `WriteTextClip`(§6.12 `flattenTextRegion`, §6.13 `openTextClipGroup`)이 비흰 배경 위 텍스트를 **외곽선이나 이미지가 아니라 글리프 클립**(`BT … 7 Tr … Tj ET` + 합성색 채움)으로 보존한다. `PointInRegion`으로 텍스트 원점의 배경 원자 영역 색을 찾아 텍스트 색을 합성한 뒤 그 색을 글리프 클립에 채운다. 실측: `text_over_color.pdf` → `type=text`·`type=image` 없음·`has_transparency=no`.
 
@@ -1746,10 +1840,56 @@ Adobe PDF Library(APDFL/PDFL SDK) 공개 문서(`PDFLExpT.h`, Datalogics API 참
 
 **SDK 안에서 남은 것.**
 
-**정적 분석으로는 원칙적으로 해소할 수 없는 것.**
+**2026-12-26 해소(§6.37).** 이전의 "미구현" 4항목은 §6.37에 정리했다:
 
-- 함수 포인터로 불리는 콜백의 호출 지점과 셀 값 코드(1/25/100)의 정확한 내부 의미. 격자에 셀을 표시하는 콜백이 어떤 코드를 넘기는지가 AGM 내부 배선이라 공개 스펙에 없다. 품질(0~100, "보존할 벡터 비율")의 *의미*는 6.32의 공식 문서로 확정했지만, 내부 표시 코드 1/25/100 자체는 미확정이다. 이는 정적 분석의 한계다.
-- 리프의 서버 객체가 쓰는 가상 함수의 정확한 이름. `AVServerShape`의 다섯 판정 함수(`alphaIsShape`, `hasAlpha`, `hasBinaryAlpha`, `isEPSE`, `isBinaryOpaque`)는 기반 클래스에서 모두 0을 돌려주고 파생 클래스가 재정의한다. 가상 디스패치(런타임 결정)라 정적으로는 파생 구현을 확정할 수 없고, 어떤 객체가 텍스트/벡터/이미지/특수색인지의 *의미*는 6.8·6.32로 확정했다.
+- stroke leaf: `src/stroke.cpp`의 PDF §8.4.3.3 스트로커(에지·조인·캡·점선, 셀 공간 `s_max` 선폭, 헤어라인) + `GridHash2D::StrokePath` + `GridLeaf{stroked, stroke}`. `ComputeComplexityGrid`가 phase 1은 `StrokePath`로, phase 2는 생략.
+- quality→threshold + 복잡 영역 타일 래스터화: `RewriteConstantFill(..., quality)` → §6.20 임계값, `GetNextTile` 타일 rect를 `RasterizeRgb/Cmyk` bbox로 렌더해 벡터 위에 덧붙임. `run-tests.sh`에 quality 0 시험(벡터+이미지, `changed=0`) 추가.
+- AlphaRegion/ComplexTexts/UnderneathObject/FormOverlap 휴리스틱: `AlphaRegionVisitLeaf`, `UnderneathObjectVisitLeaf`, `UnderneathDictGroupOverlaps`, `FormOverlapVisitLeaf`, `FormOverlapDictGroup`, `TextComplexityGrid`.
+- DQReduce3Fill 융합: 템플릿 bool(EO/비영)·`param_5` 경로, 스팬 병합(`last_end < start`/`last_end < end`), 최소 폭 `(end==start)+end`, `MergeScanHFlags` 상태(1/3/5/8)를 바이너리에서 정리하고 권선/EO/인접/슬리버/경계 시험 추가.
+
+**여전히 남은 세부(2026-12-26 갱신).**
+
+- 2026-12-26 이전에 "미적용"으로 적었던 스트로커 세 항목은 §6.37에서 해소했다: `computeActualStrokeWidth`의 장치 폭 스냅(`floor(w+0.5)-1`, `param_5`면 `-0.25`, `near_uniform` 1%·`w_dev<=1000` 조건)과 `precision/s_min` 하한(호출자 precision=0 → 비활성임을 확인, `s_min<1` 오버플로 검사 포함), `getOutline`의 `flatness=9/pathDPI`(pathDPI 기본 150 → 0.06, 0이면 0.125)·행렬 `1/flatness` 스케일·`72/pathDPI` 변환, `actuallyDoThinStroke` 4정책(격자 포트 0x400 → 0=Never), 둥근 조인/캡의 `gLambdaTable` 3차 베지어 호(고정 0.0625 원호 테셀레이션 제거), ISO §8.4.3.2 사용자 공간 원형 펜(비균일 CTM은 방향별 두께 변화)·영폭=1 device pixel 헤어라인.
+- 남은 것은 **비트 동일 이식 범위**뿐이다: `ThickContourStroker`/`OffsetComputer`/`DashContourStroker`의 베지어 오프셋 곡선·커스프 처리·`DQReduce3TStroke_T`의 transspan 방출(스팬 폭 ≤1셀 강제 규칙 등)은 AGM 내부 알고리즘 그대로가 아니라 ISO 32000-1:2008 §8.4.3.2~§8.4.3.6 규칙 + 해독한 상수(λ표, 폭 스냅, thin 정책, flatness)로 구현했다. SDK 실행 결과와의 수치 대조는 라이선스 제약으로 불가(§7.4 말미).
+- **`ContourGenerator`(0x51d310/0x51d590) 이식 상태(2026-12-26).** `src/contour_generator.{hpp,cpp}`가 점/타입 스트림 상태기계(이동·선·닫기, 클립 시 `handleSegmentClipping` check_pts=false, 닫기는 `Contour::Close`)와 `AppendUserBezierSegment`(0x51bbc0)의 **선형 판정 4개 비교를 확정해** 옮겼다: `|p0x−c1x| ≤ (|p0x|·ε)·16`, `|p0y−c1y| ≤ (|p0y|·ε)·16`, `|c2x−p3x| ≤ (|c2x|·ε)·16`, `|c2y−p3y| ≤ (|c2y|·ε)·16` (ε=`FLT_EPSILON` 0x64055c, 16=0x6405b0, 곱셈 순서 `(|p|*ε)*16`). 선형이면 클립 재확인(check_pts=false) 후 `p0→p3` 선(flags 6, t 0..1, count 2), 아니면 클립(check_pts=true, 나머지 제어점 전달) 후 flags 7 큐빅.
+- **단조 구간 분해(이식 완료, 2026-12-26).** `computeBezExtrema1DPf`(0x51d5b0)와 `FindBezRoots`(0x5199e0), `computeBezMonotonicTValData`(0x51c2a0)를 `src/path_stroker.{hpp,cpp}`(=`ComputeBezExtrema1D`/`ComputeBezMonotonicTValData`/`BezMonotonicTValData`)에 이식하고, `src/contour_generator.cpp`의 `AppendUserBezierSegment`가 **`count == 2`이면 단일 큐빅**(flags 7, t 0..1), **`count == 1`이면 아무것도 append하지 않고**(0x51bd8a `dec rax`/`je`), **`count ≥ 3`이면 인접 t 쌍마다 한 세그먼트**(원본 제어점 + `[t_i, t_{i+1}]` 파라미터 구간, 포트의 `ContourSegment` 규약)를 append하도록 갈래를 확정했다. `computeBezMonotonicTValData`는 x·y 각각 `ComputeBezExtrema1D`로 1차원 극값 t를 구해 **두 정렬 목록을 병합·중복 제거**(`ucomiss`+`jne`/`jp`, 즉 `a == b`)하고, 항목마다 `t`(엔트리 +0/+8 stride)와 플래그(+4, x유래=1, y유래=2, 같은 t면 OR)를 남기며 **반환값 = 엔트리 수(암묵적 t=0 시작 포함)**이다. `ComputeBezExtrema1D`는 `p0==p1`/`p2==p3` 폐형 분기(0x51d695/0x51d60b)와 일반 분기(0x51d714)를 그대로 따르고, 근은 `FindBezRoots`가 `(2^-19, 1−2^-19)` 구간에서 오름차순으로 반환하고, `ComputeBezExtrema1D`가 이를 **열린 구간 (0,1)로 한 번 더 검사**한다(0x51d7bd/0x51d76b/0x51d770, 상한 상수 0x64052c = 1.0). 축퇴 분기의 계수는 `a = (p3 + (p2-p1)·(-3.0)) - p0`(상수 0x6406dc = -3.0), `b = 2·((p2-2·p1)+p0)`이고 `|a| > -signed_b`일 때만 근을 받는다. 검증: `test/contour_generator_test.cpp`의 `TestSShapedCubicSplitsIntoThree`(S자 곡선 → t 0→t1→t2→1로 이어지는 3세그먼트, 부분 구간 끝점 연결)와 `TestMonotoneCubicSingleSegment`(단조 곡선 → 1세그먼트). 두 시험은 `contour_generator_test`(CMake 타깃)에 배선된다. **해소(2026-12-26).** 이제 `count ≥ 3` 분기가 구간마다 `ComputeBezSection`(0x519790)으로 부분곡선을 **물질화**하고, 바이너리대로 `q1.x=q0.x`/`q1.y=q0.y`(시작 엔트리 플래그 bit0/bit1, 0x51c640/0x51c654)와 `q2.x=q3.x`/`q2.y=q3.y`(다음 엔트리 플래그, 0x51c51f/0x51c53a)로 접선을 스냅한 뒤 flags `1|(t0==0?2:0)|(t1==1?4:0)`로 `[0,1]` 범위에 저장한다 — 바이너리와 같은 표현·같은 스냅이다.
+- `DQReduce1_T` rect 고속경로는 `MarkRect`가 같은 규칙(`floor/ceil`)으로 이미 구현되어 있고 별도 경로 시험만 없다.
+- `AVHash2DComplexTextsHeuristic`의 셀 입력값(`ColorLocator` 16비트)이 그룹/목록 ID를 결정하는 부분은 `EnterTextGroup` 호출 순서로 모델링했다(바이너리의 셀 단위 `addCurTextToList` 인자 의미는 전체 확정 전).
+
+**정적 분석으로 확정한 것(2026-12-26 갱신).**
+
+- **`AVServerShape` 5개 판정 함수의 파생 구현.** 기반 `AVConstShape`은 다섯 함수 모두 0을 돌려준다(`0x253fd0`~`0x254010`). 파생은 두 클래스뿐이다: `AVNonConstServerShape`(0x175d80/0x287eb0/0x287ee0/0x175d90)와 `AVPatternShape`(0x274f60, `isEPS`만 재정의). `AVColorServer::shape()`(0x288080)는 `this+0x10`(서버 내 shape 서브오브젝트)을 돌려주고, shape+0x28 = 서버+0x38 = **PaintServer***(`AVSmoothShadedColorServer` 생성자가 `*(PaintServer**)(this+0x38)=param_1`), shape+8 = 서버+0x18(생성자의 `isShape` 인자를 `param_3*2`로 넣은 바이트). 따라서:
+  - `AVNonConstServerShape::alphaIsShape()` = `(shape+8 & 2) >> 1` = 생성자의 `isShape` 플래그.
+  - `hasAlpha()` = PaintServer vptr+0x50(`EmitsAlpha()`)가 참이면 1, 아니면 vptr+0x70(`HasBlendModes()`) → `EmitsAlpha || HasBlendModes`.
+  - `hasBinaryAlpha()` = `!EmitsNonBinaryAlpha() && !HasBlendModes()` (vptr+0x58, +0x70).
+  - `isBinaryOpaque()` = `!EmitsNonBinaryColor()` (vptr+0x60).
+  - `AVPatternShape::isEPS()` = `*(int*)(PatternPaintServer+0x2c) == 0xe` (패턴 종류 14 = EPS).
+  - PaintServer vtable 슬롯(객체 vptr 기준): +0x50=`EmitsAlpha`(기본 0), +0x58=`EmitsNonBinaryAlpha`(기본 0), +0x60=`EmitsNonBinaryColor`(기본 1), +0x70=`HasBlendModes`(기본 0). 구체 구현: `ConstantPaintServer`는 +0x60 바이트 bit0/1/2(0x3b0720~0x3b0740); `ImagePaintServer`는 +0x78/+0x79/+0x7a(0x274970~0x274990); `PatternPaintServer`는 `ValidateAttributes` 후 +0x108 bit1/2/3/4(0x41de40~0x41dea0); `ShadingPaintServer`는 +0x90(0x4b36e0)만 EmitsAlpha 재정의; `EPSPaintServer`는 +0xe0==1이면 래핑 서버(+0xa8)의 네 함수로 위임, 아니면 EmitsAlpha=1/NonBinaryAlpha=0/NonBinaryColor=1/HasBlendModes=0(0x254560~0x2545d8); `CompositePaintServer::EmitsAlpha`=0(0x252620). 구현: `src/server_shape.{hpp,cpp}`(`PaintServerTraits`, `ShapeAlphaIsShape/HasAlpha/HasBinaryAlpha/IsEPS/IsBinaryOpaque`) + 시험.
+- **`+0xf8` 필드의 정체.** `AVHash2DComplexityRegionHeuristic`은 `+0x28`과 `+0xe0`에 `AVHash2D` 두 개를 갖는다(생성자 0x251e00). `AVHash2D::AVHash2D`는 `+0x18`(u32 임계값)을 0으로 초기화하고 `isAboveThreshold`(0x26e1e0)는 `*(u32*)(grid+0x18) < cell16`로 비교한다. 따라서 `heuristic+0xf8 = (heuristic+0xe0)+0x18` = **두 번째 격자의 임계값**이고, `+0xe0` 격자는 `computeRasterClip`(0x251ec0)에서만 쓰인다: 첫 격자 포트의 클립 서버를 두 번째 포트의 `RasterGState::SetClipServer`로 복사하고 `(1,1,1)` 상수 색으로 영역을 채워 **클립 마스크**로만 사용한다. 두 번째 격자의 임계값은 어디서도 쓰거나 쓰지 않는다(존재하지 않는 루틴이 아니라 미사용 필드).
+- **`DQReduce3TStroke_T`(16비트: 0x4a1c70, 32비트: 0x4a21f0) transspan 규칙.** 스트로크 외곽선 전용 스팬 방출기는 각 transspan 쌍에 대해 `start = floor(x_left)`(`x0>>16`), `end = ceil(x_right)`(`(x1+0xffff)>>16`)를 구하고 `start+1 < end`(폭 ≥2셀)가 아니면 **`end = start+1`로 강제해 정확히 1셀 스팬**을 만든다; 폭 ≥2셀인 경우에는 **스팬 레코드당 하나인 `BYTE [span+0x11]` 게이트**(0x4a1fc3 / 0x4a2170)와 서브픽셀 잔여비트, 행 단위 패리티(`xor sil,1`, 0x4a1f7a)에 따라 `end-1` 또는 `start±1`로 스팬을 픽셀 격자에 맞춘다. 상세 규칙과 이식 결과는 아래 2026-12-26 항목.
+- **`PathStroker` ctor + `downsizeAndStroke` 이식 완료(2026-12-26).** 신규 `src/path_stroker_runner.{hpp,cpp}`(+`test/path_stroker_runner_test.cpp`, CMake 타깃 `path_stroker_runner_test`, `run-tests.sh` 18번). 바이너리 경로: 폭 산출 → `ComputeActualStrokeWidth`(§6.37) → `ActuallyDoThinStroke`(격자 포트 0x400 → 정책 0) → **thin / dash / thick 디스패치**. 확인한 분기: `0x527a95`/`0x527b86` **thin + 대시 없음 → 빈 경로**(격자 hairline이 그 역할), `0x527bc7`~`0x527c61` **대시 없음 + 시작/끝 캡 동일 + 점 2개** 직선 고속 경로, 그 외 `ThickContourStroker`, 대시 배열이 있으면 `DashContourStroker`(하위 스트로커 재진입). 방출된 `StrokePath` op 스트림을 `SdkPath`/폴리곤으로 변환한다(바이너리 `CStrokePath::AppendScaledPoints` 0x528080 대응). `GridHash2D::StrokePath`는 기존 격자 시험이 전부 통과해야 한다는 조건부 지시에 따라 **재배선하지 않았다**(현재 격자는 자체 마킹 유지, 러너는 독립 API).
+  - 검증: butt 직선 → move 1회·line 3·닫힌 루프 1개·코너 `(0,±1)`,`(10,±1)`; 폭 0.1 + thin → `thin=true`이고 **바이너리 외곽선은 비어 있음**; `[3 2]` 대시 → move 2·루프 2·코너 `(0,±1)`,`(3,±1)`,`(5,±1)`,`(8,±1)`·갭 `(4,±1)` 없음; 베지어 굵은 선 → `width=2` 유지.
+- **`DashContourStroker` 이식 완료(2026-12-26).** 신규 `src/dash_stroker.{hpp,cpp}`(+`test/dash_stroker_test.cpp`, CMake 타깃 `dash_stroker_test`, `run-tests.sh` 17번). 옮긴 심볼: 생성자(0x51ea40, `+0x04 dash array +0x08 count +0x0c phase +0x28 하위 ContourStroker&`), `allInternalGapsAreIgnorable`(0x51edb0), `calcIgnoreGapThresholdLine`(0x51ee10), `calcIgnoreGapThresholdBezier`(0x51ef50), `internalGapIsIgnorable`(0x51f070), `GenerateStroke`(0x51f080). 대시 패턴은 **아크길이(`ContourSegment::ComputeEndForArclen`)로 진행**하며, 조각마다 별도 서브컨투어를 만들어 **하위 `ThickContourStroker`를 재진입**시켜 캡이 대시 끝마다 붙게 한다(스트로크 코드 중복 없음).
+  - 검증: 길이 10 직선 + `[3 2]` butt → move 2회(`x=0`, `x=5`), 각 대시 사각형 코너 `(0,±1)`,`(3,±1)`,`(5,±1)`,`(8,±1)` 정확, 갭 내부 `(4,±1)` 코너 **없음**; `[0 2]` round → 점 6개·캡 큐빅 24개, 각 점의 상·하단 `(cx,±1)`; 두 임계값 함수 수치(`line 3.0/3.5`, `bezier 3.0/3.47` 경계), `allInternalGapsAreIgnorable` 짝/홀 패턴 경계.
+- **`ThickContourStroker` + 조인/캡 7함수 이식 완료(2026-12-26).** 신규 `src/thick_stroker.{hpp,cpp}`(+`test/thick_stroker_test.cpp`, CMake 타깃 `thick_stroker_test`, `run-tests.sh` 16번). 옮긴 심볼: `ThickContourStroker` 생성자(0x51fa40), `GenerateOffset`(0x51fad0), `QuickOffsetLine`(0x51fc00), `addOffsetCurve`(0x51fdc0), `GenerateStroke`(0x520670), `QuickStrokeLine`(0x5209e0), `handleNoOffsetContour`(0x521240), `getHalfCircle`(0x521490), `addJoin`(0x521630), `addCap`(0x521960), `addInteriorJoin`(0x521dc0), `addMiterJoin`(0x522020), `addRoundJoin`(0x5223d0), `addBevelJoin`(0x522730). `addOffsetCurve`가 세그먼트마다 `OffsetComputerLoop`를 구동하고 조각 사이에 `addJoin`, 끝에 `addCap`을 부르는 구조를 그대로 따르며, 오프셋 방향 규약 `(-T.y, T.x)*halfwidth/|T|`는 `OffsetComputerLoop` 것을 재사용한다.
+  - **컨테이너 매핑(관측 불가 — 차이 아님으로 확정, 2026-12-26)**: 바이너리의 `CStrokePath`(`BIB_T_MT::CAIMBezierPath`: op 배열 +0x328/+0x340, 점 배열 +0x320/+0x338, 0=move·1=line·2=cubic·3=close)를 `StrokePath`(op + 점 + current + subpath_start)로 대체했다. `CAIMBezierPath`의 공개 심볼은 `CheckBufferSize`(0x2d81a0)·`ReallocPointBuffers`(0x2d8000)·`MoveTo`(0x2d7f00)·`Rect`(0x2f3bc0)·생성/소멸뿐이고 **close 연산자는 심볼이 없어 인라인**이며, 스트로커가 컨테이너에서 읽는 것은 `last op`(+0x328 역참조)과 current point 두 가지다. 포트의 모든 `last_op()`/`last_is_close()` 호출은 **close 이전**(0x51fdc0 계열 조각 연결부, 0x520670 마무리)에만 일어나고 `Close()`는 current point를 바꾸지 않으므로, 버퍼 재할당·close 후 current 의미는 **출력 op 스트림에 관측되지 않는다**. 즉 남는 것은 컨테이너 내부 구현뿐이고 op/점 스트림은 동일하다.
+  - 검증: butt 캡 직선 → 정확한 4코너 사각형과 close, round 캡 → 반원 4큐빅·샘플이 반지름 위(오차 <0.02)·`(10,±1)` 도달, 90° miter → 외곽 팁 `(11,-1)`·내부 `(9,1)`, bevel → `(10,-1)`·`(11,0)`이고 miter 스파이크 `(11,-1)` **없음**, 2세그먼트 폴리라인 → 닫힌 루프 1개·move 1회·bbox `x[0,11] y[-1,10]`, `getHalfCircle` 끝점 = `center-dir`.
+  - **`CArcGenerator` 정확 포팅 완료(2026-12-26).** `src/stroke.cpp`에 `CArcGenerator`(0x5243a0)를 그대로 옮겼다: 생성자에서 `FE_TONEAREST`를 강제하고 종료 시 호출자 모드를 복원(0x5243e5/0x5243ff, 0x524cd5~0x524cfd), λ 인덱스는 `cos·128 + 0.5`를 `roundss …,9`(round-down)로 깎아 `floor(cos·128+0.5)`(0x524db4~0x524dd1, 범위 밖은 128로 클램프), 제어점은 `addCWArc`(0x524d90)가 `cos = dot/r²`로 λ를 골라 만든다. **분할은 사분면 경계 기반**이다 — `GetCWQuadrant`(0x524f60)와 `GetNumCWSpannedQuandrants`(0x524d10)로 90° 경계를 넘는 지점에서 자르고, 경계점은 벡터의 90° 회전(부호 교환)으로 계산한다. 이전 구현의 `atan2`/`cos`/`sin` 균등 세분은 **제거**했고 `stroke.cpp`에 삼각함수 호출은 남아 있지 않다. `addJoin`의 내부 판정만 바이너리대로 `cvtss2sd`(double) 단계를 유지한다.
+  - 검증: `test/arc_generator_test.cpp`가 90°=1·180°=2·270°=3·360°=4 큐빅, 제어점이 λ표 값과 일치(`table[1]` vs 순진한 최근접 `table[2]` 구분), 사분면 경계 끝점(`+x→-y`, `+x→-x`), **0/360 이음새** 횡단(첫 서브아크 λ=70° 값), 중간점 사분면(`(+x,-y)=-45°`, `(+x,+y)=-135°`), 경계 인덱스 `floor` 규칙을 수치로 검사한다.
+- **`OffsetComputerLoop` 이식 완료(2026-12-26).** 신규 `src/offset_computer.{hpp,cpp}`(+`test/offset_computer_test.cpp`, CMake 타깃 `offset_computer_test`, `run-tests.sh` 15번). 옮긴 심볼: `OffsetComputerParams`(0x522820: `+0=stroke_width*0.5`, `+4=halfwidth²`, `+8=GetUserSpacePrecision`, `+0x10=PathStrokerParams+0x58`(보간 샘플 수), `+0x18=임계값 0`, `+0x1c=Params+0x30!=0`), 생성자(0x522880: 제어점 복사 후 `t=(p0+p3)*0.5`로 곡선 중심 이동, `BezComputeCubicPolyCoeffs`로 0x5c에 8계수, 0x58에 `(|c1|₁+2|c2|₁+3|c3|₁)*(1/6)*ε*16*halfwidth/precision`), `computeUnreliableTangentLength`(0x5229f0, float 반환), `GetNextOffset`/`getNextOffset`(0x522a90/0x522ae0), `nextBezierOffset`(0x522c20: `[0xa0,0xac]` 구간을 2^-11(0.00048828125)까지 반감하며 `tryToComputeSingleOffsetBez(false)`, 실패 시 `+0x1c`이면 `nextLineOffset` 대체), `nextLineOffset`3종(0x522f10/0x5231b0/0x523010), `getOffsetVector`/`computeOffsetVector`(0x523110/0x5232a0), `tryToComputeSingleOffsetBez`(0x523390: 양끝 접선 오프셋 + `precision + 16ε·Σ|off|` 허용오차 + `gInterpConst/gInterpTCubed/gInterpOneMinusTCubed`(0x66f740/0x66f7f0/0x66f8a0, 행당 24바이트·n개)로 내부 제어점 최소제곱 + 단조성 검증), `computeTangent`(0x523d80), `justComputeAnOffsetVectorAnyway`(0x523f20), `offsetCannotBeMadeMonotonicInDirection`(0x524000), `snapPointToBetweenInDir`(0x5242a0), `between`(0x524370, 포함 구간이면 0xffffff01). 오프셋 방향 규약은 `(-Ty,Tx)*halfwidth/|T|`(getOffsetVector 정규화 경로)임을 확인.
+  - 검증: 직선 수평/수직(정확히 수직방향 halfwidth), reversed, `computeOffsetVector`, 3차 곡선(양끝 오프셋이 정확히 halfwidth, 중간점 기대값 오차 0.1215/halfwidth 4.0). 전 시험 통과.
+  - **해소 2건(2026-12-26).** (a) 클램프를 **제거**했다. `interp_samples`의 실제 생산자를 확인했더니 `ARE_PathStrokerParams`(0x5272db)와 `AGM4PathStrokerParams`(0x52743d)가 모두 `mov QWORD PTR [..+0x58],0x6`로 **상수 6**을 저장하고 `ScaledDownStrokerParams`(0x52749b)는 memcpy로 보존하므로, 표 행 0..6만 도달 가능하다. 바이너리는 클램프하지 않으므로 포트도 하지 않는다(가드는 죽은 코드였다). (b) 최소제곱 루프의 행 오프셋(`n*24`), 정/역 인덱스(`ci[i]`·`ci[n-1-i]`), 스텝 제수 `n+1`을 어셈블리에서 확정했고, 표 계수 값을 시험에 리터럴로 넣어 n=1..6의 내부 제어점을 손계산과 비트 단위로 비교한다.
+- **`DQReduce3TStroke_T` 폭 ≥2셀 조정 규칙(2026-12-26 정밀 확정).** 16비트 변형 0x4a1c70의 스팬 기록부(0x4a1f94~0x4a203e)를 그대로 읽으면, 스팬 쌍 `(x0=[r8], x1=[r8+4])`에 대해:
+  - `start = x0 >> 16`(부호 없는 시프트), `end = (x1 + 0xffff) >> 16`(부호 있는 시프트 = `ceil(x1)`), `start+1 = (x0>>16)+1`.
+  - `end <= start+1`이면 **`end = start+1`**(1셀 강제) 후 기록.
+  - 폭 ≥2셀이면 `BYTE [r8+0x11]`이 0이 아닐 때만 원래 `start/end` 유지, 0이면:
+    - `(x1 & 0xffff) == 0`이면 **`start`를 서브픽셀 잔여에 따라 ±1**(`cmp r14w,1`/`sbb r9w,0xffff`: `x0 & 0xffff == 0`이면 `start-1`, 아니면 `start+1`),
+    - 아니고 패리티 비트(`esi & 1`)가 1이면 **`end -= 1`**.
+  - 패리티는 행 단위로 스팬을 처리할 때마다 `xor sil,1`(0x4a1f7a)로 토글된다.
+  **이식 완료(2026-12-26).** `RasterizeClipLayer`가 `stroke` 인자를 받아 좁은 스팬은 `ex = sx+1`로 강제하고, 넓은 스팬은 위 순서대로 `start±1`(`(x0&0xffff)!=0 → +1`, `==0 → -1`) 또는 `end-1`을 적용하며 패리티를 행 단위로 스팬마다 토글한다. 채우기 경로(`stroke=false`)는 종전과 비트 동일하다.
+  `+0x11`의 정체: `ReduceLine_T<short,...,true>`가 스팬을 기록할 때 `mov BYTE PTR [rbx+0x11],1`로 세우는 **에지 첫/끝 밴드 표시**다(0x49db1d·0x49dc1d·0x49dc7b에서 `1` 기록, 0x49dba3은 계산된 `al`). 세우는 조건은 `sil != 0`이고 `(([rsp+0x18] != 1) & ([rsp+0xc] >= edi)) | (~[rsp+3] & 1)`(0x49daf5~0x49db10)로, y 밴드가 에지의 첫 행인지와 마지막 밴드 여부를 조합한다. 포트는 이를 교차점의 `top_row`/`bot_row`(에지의 반개구간 첫/끝 행)로 모델링하고, 시작 넛지는 왼쪽 교차 에지의, 끝 축소는 오른쪽 교차 에지의 표시를 본다.
+  **해소(2026-12-26).** 게이트는 스팬 레코드당 **하나**이며, 리듀서는 자기가 방출하는 레코드의 `+0x11`을 한 번만 검사한다(0x4a1fc3 / 0x4a2170). 채우기 리듀서가 좁은 에지 레코드 두 개를 짝짓는(0x4a3eb9~0x4a3f14) 것과 달리 **스트로크 리듀서는 채우기 스팬마다 병합된 넓은 레코드 하나**를 소비하므로, 게이트는 스팬을 여는(왼쪽) 교차점의 에지 첫/끝 밴드 플래그 하나로 결정된다. 포트는 좌/우 분리 판정을 **단일 게이트**로 바꿨고, 좌/우 상태가 어긋나는 행(왼쪽 내부·오른쪽 밴드)을 만들어 종전 모델과 결과가 갈리는 것을 시험으로 고정했다.
+- **호 분할.** `CArcGenerator::addCWArc`(0x624d90)는 사분면 경계(90° 배수)마다 호를 나누고 각 구간 θ에 대해 `λ = gLambdaTable[ floor(cosθ*128 + 0.5) ]`로 3차 베지어 제어점을 만든다(`GetCWQuadrant` 0x624f60, `GetNumCWSpannedQuandrants` 0x624d10). `LoopBuilder::ArcTo`가 이 사분면 분할을 그대로 구현한다(180° 캡=2구간, 90° 조인=1구간, 원=4구간, λ표 공식 동일).
 
 위에서 해소된 것: 세션 flags 비트의 동작(6.23), 포트 필드(6.22), 설정 생성자 인자 이름(6.20), 비분리 블렌드 모드(6.21), 일정한 색 영역의 벡터 보존(6.24), 평면 맵과 원자 영역 + 스윕 라인 알고리즘 + 고정소수점 교차 계산(6.25), 평평한 색·평탄화 방법 계열과 포트 N채널(6.26), 단색·오버프린트·행 블렌드 커널(6.27), 해시 격자 감지기(6.28), 트리 방문자(6.29), 합성기 코어 + 그룹 백드롭 스택(6.30), 셰이딩 보존·래스터 평가(함수 테이블+전진 차분)·래스터 색 경로(6.31).
 

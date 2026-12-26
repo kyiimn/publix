@@ -1,7 +1,7 @@
 # PDF 투명도 평탄화 — 연구·구현 대형 그림
 
 > **성격:** 연구용 실험 프로젝트. callas pdfToolbox SDK(=Adobe Transparency Flattener)를 REA로 역분석해 상용 툴의 내부 동작을 규명하고, 자체 개발에 필요한 인력·시간·자금을 판단하기 위한 근거를 만든다. **외부 유출·상용화·오픈소스화 없음.**
-> **현재 상태:** 역분석(§6.1~6.34)과 자체 구현을 완료했다. 평면 맵 원자 영역 분해·12개 블렌드 합성·셰이딩/텍스트 클립 벡터 보존·CMYK 색 모델 보존 래스터·AVHash2D 격자 휴리스틱·`flattenPdf` 래퍼까지 구현했고 `bash test/run-tests.sh`가 전부 통과한다. **구현 기준의 총정리는 `ARCHITECTURE.md`, 역분석 상세는 `REVERSE_ENGINEERING.md`(6·7절)다.**
+> **현재 상태:** 역분석(§6.1~6.36)과 자체 구현을 완료했다. 평면 맵 원자 영역 분해·12개 블렌드 합성·셰이딩/텍스트 클립 벡터 보존·CMYK 색 모델 보존 래스터·AVHash2D 격자 휴리스틱·`flattenPdf` 래퍼까지 구현했고 `bash test/run-tests.sh`가 전부 통과한다. **구현 기준의 총정리는 `ARCHITECTURE.md`, 역분석 상세는 `REVERSE_ENGINEERING.md`(6·7절)다.**
 
 > **정정(재검증, 2026-12-25):** 이 문서 곳곳에서 `determineAdaptiveTileBoundaries`를 복잡 영역을 나누는 함수로 적었으나 틀렸다. 복잡 영역은 `getNextTile`가 열거한다. 상용 분해는 곡선 arrangement가 아니라 그리드 셀 단위이다. 자세한 내용과 내 구현과의 차이는 `REVERSE_ENGINEERING.md`의 2.2와 5절에 있다. 이 문서에서 확정이라 적은 항목 가운데 함수 이름만 보고 적은 것이 있으니, 검증 등급은 그 문서의 4절을 따른다.
 
@@ -83,7 +83,7 @@ AVAGMColorCompositor                ← 영역별 색 합성
 isComplexityRun = (타일 인덱스==-1 && 상태==2)   ← 분해 불가 시 전면 래스터 폴백
 ```
 
-**핵심 정정(재검증):** 상용 툴의 영역 분해는 곡선 arrangement가 아니다. `AVHash2D` 격자의 셀 위에서 `getNextTile`이 직사각형을 키워 복잡 영역을 얻는다(`REVERSE_ENGINEERING.md` 2.2.2). 셀 값은 그리는 쪽이 넘긴 코드다(`REVERSE_ENGINEERING.md` 6.3).
+**핵심 정정(재검증):** 상용 툴의 영역 분해는 곡선 arrangement가 아니다. `AVHash2D` 격자의 셀 위에서 `getNextTile`이 직사각형을 키워 복잡 영역을 얻는다(`REVERSE_ENGINEERING.md` 2.2.2). 셀 값은 그리는 쪽이 넘긴 코드(1·25·100)에 2단계의 윤곽 교차 수를 더한 값이다(`REVERSE_ENGINEERING.md` 6.3, 6.35).
 
 ---
 
@@ -110,7 +110,7 @@ isComplexityRun = (타일 인덱스==-1 && 상태==2)   ← 분해 불가 시 �
 3. **열거.** `getNextTile`은 복잡 셀에서 시작해 직사각형을 키운다. 새 가장자리의 셀이 전부 복잡 셀이어야 늘어난다.
 4. **출력.** `outputComplexAreas`가 `getNextTile`로 얻은 rect를 차례로 내보낸다.
 
-**내 v1과의 차이:** v1은 투명 객체의 경계 상자를 통째로 래스터화했다. R3은 격자 셀 단위로 직사각형을 키우므로 떨어져 있는 투명 영역이 서로 다른 타일이 된다. 바이너리의 셀 값은 그리는 쪽이 넘긴 코드이고 R3의 셀 값은 겹침 수이다(`REVERSE_ENGINEERING.md` 6.3). 두 값이 다르므로 상용 결과와 같은 분해라고는 말할 수 없다.
+**내 v1과의 차이:** v1은 투명 객체의 경계 상자를 통째로 래스터화했다. R3은 격자 셀 단위로 직사각형을 키우므로 떨어져 있는 투명 영역이 서로 다른 타일이 된다. 바이너리의 셀 값은 그리는 쪽이 넘긴 코드에 윤곽 교차 수를 더한 값이고 R3의 셀 값은 겹침 수이다(`REVERSE_ENGINEERING.md` 6.3, 6.35). 두 값이 다르므로 상용 결과와 같은 분해라고는 말할 수 없다.
 
 ### 3.4 어려운 지점 (전부 "구현량" 문제, 미해결 수학 아님)
 
