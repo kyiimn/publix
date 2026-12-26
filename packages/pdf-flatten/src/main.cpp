@@ -18,6 +18,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -350,6 +351,19 @@ int cmdTiles(FPDF_DOCUMENT doc, float threshold) {
 
 }  // namespace
 
+/// True when @p path can be opened for reading.
+///
+/// @param path Candidate file path.
+/// @returns true when the file exists and is readable.
+bool FileReadable(const std::string& path) {
+  FILE* f = std::fopen(path.c_str(), "rb");
+  if (f == nullptr) {
+    return false;
+  }
+  std::fclose(f);
+  return true;
+}
+
 /// Composites constant-fill transparency into opaque vector fills and writes
 /// the rewritten PDF (the flat-colour vector-preservation stage, without
 /// rasterization).
@@ -358,14 +372,16 @@ int cmdTiles(FPDF_DOCUMENT doc, float threshold) {
 /// @param output Output PDF path.
 /// @returns      0 on success, non-zero on failure.
 int cmdRewrite(const std::string& input, const std::string& output,
-               float dpi = 150.0f, double quality = 100.0) {
+               float dpi = 150.0f, double quality = 100.0,
+               const std::string& icc_path = "") {
   const std::vector<uint8_t> raw = ReadFile(input);
   if (raw.empty()) {
     std::fprintf(stderr, "read failed: %s\n", input.c_str());
     return 1;
   }
   const pdf_flatten::FlattenReport report =
-      pdf_flatten::RewriteConstantFill(raw, nullptr, dpi, quality);
+      pdf_flatten::RewriteConstantFill(raw, nullptr, dpi, quality,
+                                       pdf_flatten::TilingOptions{}, icc_path);
   if (!report.ok || report.bytes.empty()) {
     if (report.pages_failed > 0) {
       std::fprintf(stderr, "rewrite failed: %d page(s) require rasterization "
@@ -384,27 +400,57 @@ int cmdRewrite(const std::string& input, const std::string& output,
   return 0;
 }
 
+/// Parses the global `--icc <path>` / `--icc=<path>` option, then dispatches
+/// the subcommand on the remaining positional arguments.
+///
+/// `--icc` overrides the CMYK ICC profile used when rasterizing transparent
+/// regions (precedence: `--icc` > PDF `/OutputIntent` > bundled default). A
+/// missing value or an unreadable file is reported to stderr and fails.
+///
 /// @param argc Argument count.
 /// @param argv argv[1] is the subcommand, argv[2] the input PDF path.
 /// @returns 0 on success, non-zero on failure.
 int main(int argc, char** argv) {
-  if (argc < 3) {
+  // Split out the global --icc option so the rest stay positional.
+  std::vector<std::string> pos;
+  std::string icc_path;
+  for (int i = 1; i < argc; ++i) {
+    const std::string arg = argv[i];
+    if (arg == "--icc") {
+      if (i + 1 >= argc) {
+        std::fprintf(stderr, "error: --icc requires a profile path\n");
+        return 2;
+      }
+      icc_path = argv[++i];
+    } else if (arg.rfind("--icc=", 0) == 0) {
+      icc_path = arg.substr(6);
+    } else {
+      pos.push_back(arg);
+    }
+  }
+  if (!icc_path.empty() && !FileReadable(icc_path)) {
+    std::fprintf(stderr, "error: cannot read ICC profile: %s\n",
+                 icc_path.c_str());
+    return 1;
+  }
+  if (pos.size() < 2) {
     std::fprintf(stderr,
                  "usage: flatten-pdf <render|detect|regions|composite|flatten|"
                  "tiles|rewrite> <input.pdf> [output] [dpi] [quality] "
-                 "[tiling_mode cols rows]\n");
+                 "[tiling_mode cols rows] [--icc <path>]\n");
     return 2;
   }
-  const std::string cmd = argv[1];
-  const std::string input = argv[2];
+  const std::string cmd = pos[0];
+  const std::string input = pos[1];
 
   // `rewrite` operates on the raw file bytes and needs no pdfium document.
   if (cmd == "rewrite") {
-    const std::string output = argc >= 4 ? argv[3] : "rewritten.pdf";
-    const float dpi = (argc >= 5) ? std::strtof(argv[4], nullptr) : 150.0f;
+    const std::string output = pos.size() >= 3 ? pos[2] : "rewritten.pdf";
+    const float dpi = (pos.size() >= 4) ? std::strtof(pos[3].c_str(), nullptr)
+                                       : 150.0f;
     const double quality =
-        (argc >= 6) ? std::strtod(argv[5], nullptr) : 100.0;
-    return cmdRewrite(input, output, dpi, quality);
+        (pos.size() >= 5) ? std::strtod(pos[4].c_str(), nullptr) : 100.0;
+    return cmdRewrite(input, output, dpi, quality, icc_path);
   }
 
   FPDF_InitLibrary();
@@ -413,20 +459,21 @@ int main(int argc, char** argv) {
   // via pdfium + DeviceCMYK images) and writes the result without a pdfium
   // re-save, which would drop the DeviceCMYK colour model.
   if (cmd == "flatten") {
-    const std::string output = argc >= 4 ? argv[3] : "flat.pdf";
-    const float dpi = (argc >= 5) ? std::strtof(argv[4], nullptr) : 150.0f;
+    const std::string output = pos.size() >= 3 ? pos[2] : "flat.pdf";
+    const float dpi = (pos.size() >= 4) ? std::strtof(pos[3].c_str(), nullptr)
+                                       : 150.0f;
     const double quality =
-        (argc >= 6) ? std::strtod(argv[5], nullptr) : 100.0;
+        (pos.size() >= 5) ? std::strtod(pos[4].c_str(), nullptr) : 100.0;
     pdf_flatten::TilingOptions tiling;
-    if (argc >= 7) {
+    if (pos.size() >= 6) {
       tiling.mode =
-          static_cast<pdf_flatten::TilingMode>(std::atoi(argv[6]));
+          static_cast<pdf_flatten::TilingMode>(std::atoi(pos[5].c_str()));
     }
-    if (argc >= 8) {
-      tiling.cols = std::atoi(argv[7]);
+    if (pos.size() >= 7) {
+      tiling.cols = std::atoi(pos[6].c_str());
     }
-    if (argc >= 9) {
-      tiling.rows = std::atoi(argv[8]);
+    if (pos.size() >= 8) {
+      tiling.rows = std::atoi(pos[7].c_str());
     }
     const std::vector<uint8_t> raw = ReadFile(input);
     if (raw.empty()) {
@@ -437,7 +484,7 @@ int main(int argc, char** argv) {
     FPDF_DOCUMENT render_doc = FPDF_LoadMemDocument(
         raw.data(), static_cast<int>(raw.size()), nullptr);
     const pdf_flatten::FlattenReport report = pdf_flatten::RewriteConstantFill(
-        raw, render_doc, dpi, quality, tiling);
+        raw, render_doc, dpi, quality, tiling, icc_path);
     if (render_doc != nullptr) {
       FPDF_CloseDocument(render_doc);
     }
@@ -469,7 +516,7 @@ int main(int argc, char** argv) {
 
   int result = 1;
   if (cmd == "render") {
-    result = cmdRender(doc, argc >= 4 ? argv[3] : "out.bmp");
+    result = cmdRender(doc, pos.size() >= 3 ? pos[2] : "out.bmp");
   } else if (cmd == "detect") {
     result = cmdDetect(doc);
   } else if (cmd == "regions") {
@@ -477,8 +524,9 @@ int main(int argc, char** argv) {
   } else if (cmd == "composite") {
     result = cmdComposite(doc);
   } else if (cmd == "tiles") {
-    const float threshold =
-        (argc >= 4) ? std::strtof(argv[3], nullptr) : 4000.0f;
+    const float threshold = (pos.size() >= 3)
+                                ? std::strtof(pos[2].c_str(), nullptr)
+                                : 4000.0f;
     result = cmdTiles(doc, threshold);
   } else {
     std::fprintf(stderr, "unknown subcommand: %s\n", cmd.c_str());

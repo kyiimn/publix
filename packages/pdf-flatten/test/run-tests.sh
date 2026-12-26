@@ -53,6 +53,28 @@ if [[ "$ctypes" != *"type=shading"* ]]; then
   fail=1
 fi
 
+# 2c-1. `rewrite --icc <path>` accepts an explicit CMYK ICC profile override.
+#       cmyk_shading.pdf is vector-only (no rasterization), so the profile is
+#       validated but not exercised; the command must still succeed.
+if ! "$BIN" rewrite "$ROOT/test/fixtures/cmyk_shading.pdf" "$TMP/cmyk_shading.rewrite.pdf" --icc "$ROOT/icc/ISOcoated_v2_eci.icc" >/dev/null; then
+  echo "FAIL: rewrite --icc with the bundled profile failed"
+  fail=1
+fi
+# Accept the --icc=<path> form too.
+if ! "$BIN" rewrite "$ROOT/test/fixtures/cmyk_shading.pdf" "$TMP/cmyk_shading.rewrite2.pdf" --icc="$ROOT/icc/ISOcoated_v2_eci.icc" >/dev/null; then
+  echo "FAIL: rewrite --icc=<path> with the bundled profile failed"
+  fail=1
+fi
+
+# 2c-2. A bogus --icc path must fail loudly (non-zero) and name the path.
+if "$BIN" rewrite "$ROOT/test/fixtures/cmyk_shading.pdf" "$TMP/cmyk_bad.pdf" --icc /nonexistent.icc >/dev/null 2>"$TMP/icc.err"; then
+  echo "FAIL: rewrite --icc /nonexistent.icc unexpectedly succeeded"
+  fail=1
+elif ! grep -q "/nonexistent.icc" "$TMP/icc.err"; then
+  echo "FAIL: rewrite --icc error did not mention the path: $(cat "$TMP/icc.err")"
+  fail=1
+fi
+
 # 2d. Low transparency quality enables the complexity grid: complex tiles are
 #     enumerated with getNextTile and rasterized over the vector output while
 #     simple regions stay vector. quality 0 → threshold 0 → every marked cell
@@ -356,6 +378,12 @@ fi
 # 13b. Embedded tile manager (§6.10-6.11): mode 0/1/2, complexity run,
 #      adaptive tile page and whole-page port semantics.
 if ! "$ROOT/build/tile_manager_test"; then
+  fail=1
+fi
+
+# 13c. CMYK ICC profile resolver + conversion: bundled profile precedence and
+#      the bundled-default / bogus-path conversion behaviour.
+if ! "$ROOT/build/icc_test"; then
   fail=1
 fi
 

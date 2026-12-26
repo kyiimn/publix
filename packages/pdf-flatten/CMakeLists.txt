@@ -45,6 +45,10 @@ add_executable(flatten-pdf
   src/cmyk.cpp)
 target_link_libraries(flatten-pdf PRIVATE pdfium z lcms2)
 target_include_directories(flatten-pdf PRIVATE "${PDFIUM_ROOT}/include" src)
+# Compile-time location of the bundled CMYK ICC profile (icms fallback after
+# the executable-relative candidates fail).
+target_compile_definitions(flatten-pdf PRIVATE
+  PDF_FLATTEN_ICC_DIR="${CMAKE_CURRENT_SOURCE_DIR}/icc")
 
 # Locate the shared library at runtime without touching the system loader config.
 set_target_properties(flatten-pdf PROPERTIES
@@ -136,6 +140,15 @@ add_executable(path_stroker_runner_test
   src/path_stroker.cpp
   src/flatten_core.cpp)
 target_include_directories(path_stroker_runner_test PRIVATE "${PDFIUM_ROOT}/include" src)
+
+# --- Unit test: CMYK ICC profile resolver + RGB->CMYK conversion ---
+add_executable(icc_test
+  test/icc_test.cpp
+  src/cmyk.cpp)
+target_include_directories(icc_test PRIVATE src)
+target_link_libraries(icc_test PRIVATE lcms2)
+target_compile_definitions(icc_test PRIVATE
+  PDF_FLATTEN_ICC_DIR="${CMAKE_CURRENT_SOURCE_DIR}/icc")
 
 # --- Runtime cross-validation: low-level AGM functions vs the shipped SDK ----
 find_package(Threads REQUIRED)

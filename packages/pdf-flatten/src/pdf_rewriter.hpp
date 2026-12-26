@@ -21,6 +21,7 @@
 #include "tile_manager.hpp"
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace pdf_flatten {
@@ -60,10 +61,16 @@ struct FlattenReport {
 /// @param tiling Optional embedded tile-manager mode (§6.10–§6.11); mode 0
 ///        (default) uses the normal single-pass path, modes 1/2 emit tiled
 ///        clipped raster output in the page's colour model.
+/// @param icc_path Optional explicit CMYK ICC profile path for rasterized
+///        regions (the CLI `--icc <path>` override). Precedence for the
+///        rasterization profile is: `icc_path` > the PDF `/OutputIntent`
+///        profile > the bundled default. An unreadable path makes any page
+///        that needs CMYK rasterization fail rather than fall back silently.
 FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
                                    FPDF_DOCUMENT render_doc, float dpi,
                                    double transparency_quality = 100.0,
-                                   TilingOptions tiling = {});
+                                   TilingOptions tiling = {},
+                                   const std::string& icc_path = "");
 
 }  // namespace pdf_flatten
 

@@ -2181,9 +2181,23 @@ static std::string EmitRasterImage(const std::string& enc, int w, int h,
   return "q " + Fmt(place_w) + " 0 0 " + Fmt(place_h) + " " + Fmt(place_x) +
          " " + Fmt(place_y) + " cm /" + img_name + " Do Q\n";
 }
+/// Rasterizes a page (optionally to a bbox) as a DeviceCMYK image, converting
+/// pdfium's BGRA output through an ICC profile. Precedence for that profile is
+/// `icc_override` (the CLI `--icc` path) > the PDF `/OutputIntent` profile >
+/// the bundled default. An unreadable `icc_override` makes the whole
+/// rasterization fail (returns ""), never silently falling back.
+///
+/// @param doc          pdfium document to render.
+/// @param page_index   Zero-based page index.
+/// @param page         Page object (receives the image XObject resource).
+/// @param objs         Parsed objects (supplies the /OutputIntent profile).
+/// @param bbox         Optional page-space clip rect (left,bottom,right,top).
+/// @param dpi          Raster resolution.
+/// @param icc_override Optional explicit ICC profile path (highest precedence).
+/// @returns            The image-placement content stream, or "" on failure.
 std::string RasterizeCmyk(FPDF_DOCUMENT doc, int page_index, Obj* page,
                           std::vector<Obj>* objs, const double* bbox,
-                          float dpi) {
+                          float dpi, const std::string& icc_override) {
   if (doc == nullptr || page == nullptr || objs == nullptr) {
     return "";
   }
@@ -2239,8 +2253,9 @@ std::string RasterizeCmyk(FPDF_DOCUMENT doc, int page_index, Obj* page,
     const int stride = FPDFBitmap_GetStride(bmp);
     const uint8_t* buf = static_cast<const uint8_t*>(FPDFBitmap_GetBuffer(bmp));
     std::vector<uint8_t> cmyk;
-    const bool converted = ConvertBgraToCmyk(buf, cw, sh, stride, &cmyk,
-                                             icc.empty() ? nullptr : &icc);
+    const bool converted = ConvertBgraToCmyk(
+        buf, cw, sh, stride, &cmyk, icc.empty() ? nullptr : &icc,
+        icc_override.empty() ? nullptr : &icc_override);
     FPDFBitmap_Destroy(bmp);
     if (!converted) {
       FPDF_ClosePage(p);
@@ -2874,7 +2889,8 @@ bool ObjectDictIsCmyk(const std::string& dict) {
 FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
                                   FPDF_DOCUMENT render_doc, float dpi,
                                   double transparency_quality,
-                                  TilingOptions tiling) {
+                                  TilingOptions tiling,
+                                  const std::string& icc_path) {
   if (dpi <= 0.0f) {
     dpi = 150.0f;
   }
@@ -3456,7 +3472,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
           const std::string op =
               page_is_cmyk
                   ? RasterizeCmyk(render_doc, static_cast<int>(page_idx), page,
-                                  &objs, bbox, dpi)
+                                  &objs, bbox, dpi, icc_path)
                   : RasterizeRgb(render_doc, static_cast<int>(page_idx), page,
                                  &objs, bbox, dpi);
           if (op.empty()) {
@@ -3574,7 +3590,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
               const std::string op =
                   page_is_cmyk
                       ? RasterizeCmyk(render_doc, static_cast<int>(page_idx),
-                                      page, &objs, bbox, dpi)
+                                      page, &objs, bbox, dpi, icc_path)
                       : RasterizeRgb(render_doc, static_cast<int>(page_idx),
                                      page, &objs, bbox, dpi);
               if (op.empty()) {
@@ -3642,7 +3658,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
         const std::string op =
             page_is_cmyk
                 ? RasterizeCmyk(render_doc, static_cast<int>(page_idx), page,
-                                &objs, bp, dpi)
+                                &objs, bp, dpi, icc_path)
                 : RasterizeRgb(render_doc, static_cast<int>(page_idx), page,
                                &objs, bp, dpi);
         page = by_oid(page_oid);
