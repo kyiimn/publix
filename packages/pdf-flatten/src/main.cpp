@@ -13,6 +13,7 @@
 #include "pdf_rewriter.hpp"
 #include "region.hpp"
 #include "region_growing.hpp"
+#include "tile_manager.hpp"
 #include "transparency.hpp"
 
 #include <cstdint>
@@ -356,16 +357,23 @@ int cmdTiles(FPDF_DOCUMENT doc, float threshold) {
 /// @param input  Input PDF path.
 /// @param output Output PDF path.
 /// @returns      0 on success, non-zero on failure.
-int cmdRewrite(const std::string& input, const std::string& output) {
+int cmdRewrite(const std::string& input, const std::string& output,
+               float dpi = 150.0f, double quality = 100.0) {
   const std::vector<uint8_t> raw = ReadFile(input);
   if (raw.empty()) {
     std::fprintf(stderr, "read failed: %s\n", input.c_str());
     return 1;
   }
   const pdf_flatten::FlattenReport report =
-      pdf_flatten::RewriteConstantFill(raw, nullptr, 150.0f);
+      pdf_flatten::RewriteConstantFill(raw, nullptr, dpi, quality);
   if (!report.ok || report.bytes.empty()) {
-    std::fprintf(stderr, "rewrite failed: %s\n", input.c_str());
+    if (report.pages_failed > 0) {
+      std::fprintf(stderr, "rewrite failed: %d page(s) require rasterization "
+                           "(complex regions) but no render document was loaded\n",
+                   report.pages_failed);
+    } else {
+      std::fprintf(stderr, "rewrite failed: %s\n", input.c_str());
+    }
     return 1;
   }
   if (!WriteFile(output, report.bytes)) {
@@ -383,7 +391,8 @@ int main(int argc, char** argv) {
   if (argc < 3) {
     std::fprintf(stderr,
                  "usage: flatten-pdf <render|detect|regions|composite|flatten|"
-                 "tiles|rewrite> <input.pdf> [output] [dpi]\n");
+                 "tiles|rewrite> <input.pdf> [output] [dpi] [quality] "
+                 "[tiling_mode cols rows]\n");
     return 2;
   }
   const std::string cmd = argv[1];
@@ -392,7 +401,10 @@ int main(int argc, char** argv) {
   // `rewrite` operates on the raw file bytes and needs no pdfium document.
   if (cmd == "rewrite") {
     const std::string output = argc >= 4 ? argv[3] : "rewritten.pdf";
-    return cmdRewrite(input, output);
+    const float dpi = (argc >= 5) ? std::strtof(argv[4], nullptr) : 150.0f;
+    const double quality =
+        (argc >= 6) ? std::strtod(argv[5], nullptr) : 100.0;
+    return cmdRewrite(input, output, dpi, quality);
   }
 
   FPDF_InitLibrary();
@@ -405,6 +417,17 @@ int main(int argc, char** argv) {
     const float dpi = (argc >= 5) ? std::strtof(argv[4], nullptr) : 150.0f;
     const double quality =
         (argc >= 6) ? std::strtod(argv[5], nullptr) : 100.0;
+    pdf_flatten::TilingOptions tiling;
+    if (argc >= 7) {
+      tiling.mode =
+          static_cast<pdf_flatten::TilingMode>(std::atoi(argv[6]));
+    }
+    if (argc >= 8) {
+      tiling.cols = std::atoi(argv[7]);
+    }
+    if (argc >= 9) {
+      tiling.rows = std::atoi(argv[8]);
+    }
     const std::vector<uint8_t> raw = ReadFile(input);
     if (raw.empty()) {
       std::fprintf(stderr, "read failed: %s\n", input.c_str());
@@ -413,8 +436,8 @@ int main(int argc, char** argv) {
     }
     FPDF_DOCUMENT render_doc = FPDF_LoadMemDocument(
         raw.data(), static_cast<int>(raw.size()), nullptr);
-    const pdf_flatten::FlattenReport report =
-        pdf_flatten::RewriteConstantFill(raw, render_doc, dpi, quality);
+    const pdf_flatten::FlattenReport report = pdf_flatten::RewriteConstantFill(
+        raw, render_doc, dpi, quality, tiling);
     if (render_doc != nullptr) {
       FPDF_CloseDocument(render_doc);
     }

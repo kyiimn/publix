@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 const execFileAsync = promisify(execFile);
 
 const DEFAULT_DPI = 150;
+const DEFAULT_QUALITY = 100;
 const TIMEOUT_MS = 120_000;
 const MAX_BUFFER_BYTES = 16 * 1024 * 1024;
 
@@ -47,6 +48,8 @@ export const resolveFlattenPdfBin = (
 export type FlattenPdfOptions = {
   /** Raster resolution in dots per inch for transparent regions. */
   dpi?: number;
+  /** Transparency quality percentage (0–100); 100 keeps maximum vector content. */
+  quality?: number;
   /** Overrides the binary location (bypasses `resolveFlattenPdfBin`). */
   binaryPath?: string;
 };
@@ -68,10 +71,17 @@ export const flattenPdf = async (
 ): Promise<void> => {
   const bin = options.binaryPath ?? resolveFlattenPdfBin();
   const dpi = options.dpi ?? DEFAULT_DPI;
+  const quality = options.quality ?? DEFAULT_QUALITY;
+  if (!Number.isFinite(dpi) || dpi <= 0) {
+    throw new Error(`flattenPdf: dpi must be a positive finite number: ${dpi}`);
+  }
+  if (!Number.isFinite(quality) || quality < 0 || quality > 100) {
+    throw new Error(`flattenPdf: quality must be a finite number in 0..100: ${quality}`);
+  }
 
   await execFileAsync(
     bin,
-    ['flatten', inputPath, outputPath, String(dpi)],
+    ['flatten', inputPath, outputPath, String(dpi), String(quality)],
     {
       timeout: TIMEOUT_MS,
       maxBuffer: MAX_BUFFER_BYTES,

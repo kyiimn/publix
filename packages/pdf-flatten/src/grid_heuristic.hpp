@@ -493,10 +493,44 @@ class TextComplexityGrid {
   /// @param grid Grid already laid out by `GridHash2D::Init`.
   explicit TextComplexityGrid(const GridHash2D& grid);
 
+  /// `AVTextComplexityHash2D::enterText(AVTextClipGroupNode*)` (0x18a130):
+  /// starts a new text-group record and fills the group's bounds path with
+  /// `enterTextBlendModeCB` (0x18a190).  Each covered cell passes its current
+  /// 16-bit word to @ref AddCurTextToList and stores the returned list id.
+  ///
   /// @param bounds_path Text clip group bounds path
   ///                    (`AVTextClipGroupNode::boundsPath`).
   /// @returns The text group record index.
   int EnterTextGroup(const SdkPath& bounds_path);
+
+  /// `AVTextComplexityHash2D::addCurTextToList(uint16 cellWord)`
+  /// (0x18a270).  The argument is the 16-bit cell word read before the
+  /// callback: `0` means the cell has no list yet, so a new list is allocated
+  /// (its id is the 1-based `lists_` index) and the current group record is
+  /// appended; a non-zero value is an existing 1-based list id and the
+  /// current record is appended to that list.  The returned id is written back
+  /// into the cell word by the caller.
+  ///
+  /// @param cell_word Cell word before this call (0 = unassigned).
+  /// @returns The 1-based list id stored in the cell word.
+  uint16_t AddCurTextToList(uint16_t cell_word);
+
+  /// Returns the raw text-complexity cell word (`0` = no list, otherwise the
+  /// 1-based list id).  Exposed so tests and callers can verify the exact
+  /// list-id assignment order.
+  ///
+  /// @param x Grid column.
+  /// @param y Grid row.
+  /// @returns Cell word, or 0 when out of bounds.
+  uint16_t CellListId(int x, int y) const;
+
+  /// Seeds/overwrites a raw text-complexity cell word (used to model callers
+  /// that already populated the grid before a text group is entered).
+  ///
+  /// @param x    Grid column.
+  /// @param y    Grid row.
+  /// @param word Cell word (0 = no list, otherwise 1-based list id).
+  void SetCellListId(int x, int y, uint16_t word);
 
   /// @param path Path of the drawn object (leaf or text clip group bounds).
   /// @param code Increment applied per distinct object (`visitLeaf` uses 1,
@@ -509,11 +543,12 @@ class TextComplexityGrid {
 
  private:
   const GridHash2D& grid_;
-  std::vector<uint16_t> cell_ids_;       ///< 0 = no text list
+  std::vector<uint16_t> cell_ids_;       ///< raw cell word: 0 or list id
   std::vector<std::vector<int>> lists_;  ///< list id-1 → record indices
   std::vector<uint32_t> counts_;         ///< per text group count
   std::vector<int> last_object_;         ///< last object id per text group
   int cur_object_ = 0;
+  int cur_record_ = -1;  ///< record allocated by EnterTextGroup
 };
 
 /// Builds a page's complexity grid from its leaves (§6.3, §6.35).

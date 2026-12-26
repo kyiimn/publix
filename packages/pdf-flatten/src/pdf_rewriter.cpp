@@ -10,6 +10,7 @@
 #include "cmyk.hpp"
 #include "flatten_core.hpp"
 #include "grid_heuristic.hpp"
+#include "path_stroker_runner.hpp"
 
 #include "fpdf_edit.h"
 
@@ -1336,6 +1337,85 @@ void ConvertMixedSpots(std::vector<PaintObj>* objects) {
 /// @param p2 Second control point.
 /// @param p3 End point.
 /// @param tol Maximum flatness deviation.
+/// Parses a PDF dash-array operand such as `[3 2]` into numeric entries.
+///
+/// @param token Array token starting with `[`.
+/// @param out   Receives the parsed dash lengths.
+/// @returns true when at least one number was parsed.
+bool ParseDashArray(std::string_view token, std::vector<double>* out) {
+  out->clear();
+  if (token.size() < 2 || token.front() != '[') {
+    return false;
+  }
+  size_t i = 1;
+  const size_t end = token.back() == ']' ? token.size() - 1 : token.size();
+  while (i < end) {
+    while (i < end && std::isspace(static_cast<unsigned char>(token[i]))) {
+      ++i;
+    }
+    if (i >= end) {
+      break;
+    }
+    const size_t start = i;
+    while (i < end && !std::isspace(static_cast<unsigned char>(token[i]))) {
+      ++i;
+    }
+    const std::string piece(token.substr(start, i - start));
+    if (!IsNumber(piece)) {
+      return false;
+    }
+    out->push_back(std::strtod(piece.c_str(), nullptr));
+  }
+  return true;
+}
+
+/// Converts a user-space SDK stroke outline to page-space polygons using the
+/// float32 `AVITransformPathStreamAPI` point transform and the SDK curve
+/// flattener.
+///
+/// @param outline  Stroke outline in user space.
+/// @param ctm      Current transformation matrix (a b c d e f).
+/// @param sq_tol   Squared flatness tolerance for cubic arcs.
+/// @returns Closed polygon loops in page space.
+std::vector<std::vector<Pt>> StrokeOutlineToPagePolygons(
+    const SdkPath& outline, const double ctm[6], float sq_tol) {
+  const float m0 = static_cast<float>(ctm[0]);
+  const float m1 = static_cast<float>(ctm[1]);
+  const float m2 = static_cast<float>(ctm[2]);
+  const float m3 = static_cast<float>(ctm[3]);
+  const float m4 = static_cast<float>(ctm[4]);
+  const float m5 = static_cast<float>(ctm[5]);
+  auto xf = [&](const Pt& p) {
+    const float x = static_cast<float>(p.x);
+    const float y = static_cast<float>(p.y);
+    return Pt{static_cast<double>((m0 * x + m2 * y) + m4),
+              static_cast<double>((m3 * y + m1 * x) + m5)};
+  };
+  std::vector<std::vector<Pt>> loops;
+  for (const auto& sp : outline) {
+    std::vector<Pt> pts;
+    for (const SdkSeg& seg : sp) {
+      if (seg.kind == 0) {
+        pts.clear();
+        pts.push_back(xf(seg.p0));
+      } else if (seg.kind == 1) {
+        if (!pts.empty()) {
+          pts.push_back(xf(seg.p0));
+        }
+      } else if (seg.kind == 2 && !pts.empty()) {
+        const Pt c1 = xf(seg.p0);
+        const Pt c2 = xf(seg.p1);
+        const Pt p3 = xf(seg.p2);
+        FlattenCurveSdk(pts.back(), c1, c2, p3, sq_tol, 0, &pts);
+      }
+    }
+    if (pts.size() >= 2) {
+      loops.push_back(std::move(pts));
+    }
+  }
+  return loops;
+}
+
 struct InterpResult {
   std::vector<PaintObj> objects;
   bool vectorizable = true;
@@ -1346,7 +1426,9 @@ struct InterpResult {
   bool has_transparency = false;  // any alpha<1, blend!=Normal, or SMask
   struct ShadingUse {
     std::string name;
-    double alpha;
+    double alpha = 1.0;
+    Blend blend = Blend::kNormal;
+    bool overprint = false;
     std::vector<ClipLayer> clips;
   };
   std::vector<ShadingUse> shadings;
@@ -1371,7 +1453,8 @@ struct InterpResult {
 InterpResult InterpretContent(
     std::string_view content,
     const std::map<std::string, ExtGState>& name_to_state,
-    const std::map<std::string, ColorSpaceInfo>& name_to_cs) {
+    const std::map<std::string, ColorSpaceInfo>& name_to_cs,
+    float raster_dpi) {
   const std::vector<std::string> tokens = Tokenize(content);
   std::vector<std::string> operands;
   InterpResult r;
@@ -1384,9 +1467,25 @@ InterpResult InterpretContent(
     std::vector<double> tint_c0;
     std::vector<double> tint_c1;
     double tint_n = 1.0;
-    double alpha = 1.0;
+    double alpha = 1.0;         // fill alpha (/ca)
+    double stroke_alpha = 1.0;  // stroke alpha (/CA)
     Blend blend = Blend::kNormal;
     bool overprint = false;
+    // Stroke state (PDF §8.4.3): width, caps 0/1/2, join 0/1/2, miter limit,
+    // dash pattern/phase and stroking colour (independent of the filling one).
+    double line_width = 1.0;
+    int line_cap = 0;
+    int line_join = 0;
+    double miter_limit = 10.0;
+    std::vector<double> dash;
+    double dash_phase = 0.0;
+    Space stroke_space = Space::kRGB;
+    std::vector<double> stroke_color = {0.0, 0.0, 0.0};
+    std::string stroke_spot;
+    Space stroke_alt_space = Space::kCMYK;
+    std::vector<double> stroke_tint_c0;
+    std::vector<double> stroke_tint_c1;
+    double stroke_tint_n = 1.0;
     double ctm[6] = {1, 0, 0, 1, 0, 0};
     std::vector<std::vector<Pt>> subpaths;
     // SDK-exact float32 pipeline (§6.36): APDFL parses numbers as float32,
@@ -1395,6 +1494,9 @@ InterpResult InterpretContent(
     // the geometry the grid heuristic sees (outlines and clip layers).
     float ctm_f[6] = {1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f};
     SdkPath subpaths_f;
+    // Untransformed user-space path (float32) for the AGM stroker; stroke
+    // outlines are transformed by the CTM only after they are generated.
+    SdkPath user_subpaths_f;
     // Clip state: each W/W* appends a clip layer (its subpaths and fill rule)
     // once the path is consumed; q/Q save and restore it (§6.35 clip mask).
     std::vector<ClipLayer> clips;
@@ -1460,11 +1562,98 @@ InterpResult InterpretContent(
     r.objects.push_back(std::move(o));
     g.subpaths.clear();
     g.subpaths_f.clear();
+    g.user_subpaths_f.clear();
+  };
+
+  // Converts the current stroke path to fill outlines through the
+  // SDK-verified AGM PathStroker pipeline (strokeToFill / expandStroke ->
+  // AVStrokeLeafNode::getOutline) and appends the resulting opaque fill object.
+  auto emit_stroke = [&](const SdkPath& source_user_path, bool close_paths) {
+    if (source_user_path.empty()) {
+      return;
+    }
+    SdkPath user_path = source_user_path;
+    if (close_paths) {
+      for (auto& sp : user_path) {
+        if (!sp.empty() && sp.back().kind != 3) {
+          sp.push_back(SdkSeg{3, Pt{}, Pt{}, Pt{}});
+        }
+      }
+    }
+    double width = g.line_width;
+    if (!(width > 0.0)) {
+      // PDF zero-width hairline: the thinnest line at device resolution is
+      // one device pixel (72/dpi page units), mapped through the CTM scale.
+      double s_max = 0.0, s_min = 0.0;
+      StrokeMatrixSingularValues(g.ctm[0], g.ctm[1], g.ctm[2], g.ctm[3],
+                                 &s_max, &s_min);
+      if (!(s_max > 0.0)) {
+        return;
+      }
+      width = (72.0 / (raster_dpi > 0.0f ? raster_dpi : 150.0f)) / s_max;
+    }
+    try {
+      PathStrokerInput in = PathStrokerInputFromSdkPath(user_path);
+      in.line_width = static_cast<float>(width);
+      in.start_cap = g.line_cap;
+      in.end_cap = g.line_cap;
+      in.join = g.line_join;
+      in.miter_limit = static_cast<float>(g.miter_limit);
+      in.dash.assign(g.dash.begin(), g.dash.end());
+      in.dash_phase = static_cast<float>(g.dash_phase);
+      in.interp_samples = 6;
+      in.bez_step = 0.0625f;
+      in.matrix[0] = g.ctm_f[0];
+      in.matrix[1] = g.ctm_f[1];
+      in.matrix[2] = g.ctm_f[2];
+      in.matrix[3] = g.ctm_f[3];
+      // AVStrokeLeafNode::getOutline forces SetStrokeAdjust(false); the
+      // flattening path has no separate hairline (thin policy kNever).
+      in.compute_width = true;
+      in.stroke_adjust = false;
+      in.thin_policy = ThinStrokePolicy::kNever;
+      in.precision = 0.0;
+      in.alternate_snap = false;
+      const SdkPath outline = PathStrokerOutlineSdkPath(in);
+      const std::vector<std::vector<Pt>> loops =
+          StrokeOutlineToPagePolygons(outline, g.ctm, 0.01f);
+      if (loops.empty()) {
+        return;
+      }
+      PaintObj o;
+      o.subpaths = loops;
+      o.subpaths_f = PolygonsToSdkPath(loops);
+      o.color = g.stroke_color;
+      o.alpha = g.stroke_alpha;
+      o.blend = g.blend;
+      o.space = g.stroke_space;
+      o.overprint = g.overprint;
+      o.spot_name = g.stroke_spot;
+      o.clips = g.clips;
+      if (g.stroke_space == Space::kDeviceN) {
+        o.alt_space = g.stroke_alt_space;
+        o.tint_c0 = g.stroke_tint_c0;
+        o.tint_c1 = g.stroke_tint_c1;
+        o.tint_n = g.stroke_tint_n;
+      }
+      r.has_path_fill = true;
+      if (g.stroke_space == Space::kCMYK || g.stroke_space == Space::kDeviceN) {
+        r.has_cmyk = true;
+      }
+      if (g.stroke_alpha < 1.0 || g.blend != Blend::kNormal) {
+        r.has_transparency = true;
+      }
+      r.objects.push_back(std::move(o));
+    } catch (const std::exception&) {
+      // An invalid stroke parameter (e.g. negative dash) must not silently
+      // drop the stroke: route the page through the raster fallback.
+      r.vectorizable = false;
+    }
   };
 
   for (const std::string& tok : tokens) {
     if (IsNumber(tok) ||
-        (!tok.empty() && (tok[0] == '/' || tok[0] == '('))) {
+        (!tok.empty() && (tok[0] == '/' || tok[0] == '(' || tok[0] == '['))) {
       operands.push_back(tok);
       continue;
     }
@@ -1525,8 +1714,6 @@ InterpResult InterpretContent(
       } else {
         r.vectorizable = false;
       }
-    } else if (tok == "scn" && !operands.empty() && IsNumber(operands.back())) {
-      g.color = {num(0)};
     } else if (tok == "gs" && !operands.empty() && operands.back()[0] == '/') {
       const std::string name = operands.back().substr(1);
       const auto it = name_to_state.find(name);
@@ -1535,6 +1722,7 @@ InterpResult InterpretContent(
         // An ExtGState application resets every parameter it does not carry to
         // its initial value (§8.4.5): absent /ca, /CA, /BM, /op all revert.
         g.alpha = (gs.has_ca && !RoundsToOpaque(gs.ca)) ? gs.ca : 1.0;
+        g.stroke_alpha = (gs.has_CA && !RoundsToOpaque(gs.CA)) ? gs.CA : 1.0;
         g.blend = gs.has_blend ? BlendFromName(gs.blend_name) : Blend::kNormal;
         g.overprint = gs.overprint;
         if (gs.has_smask) {
@@ -1550,6 +1738,7 @@ InterpResult InterpretContent(
       g.subpaths.push_back({apply(x, y), apply(x + w, y), apply(x + w, y + h),
                             apply(x, y + h)});
       g.subpaths_f.clear();
+      g.user_subpaths_f.clear();
       const float xf = static_cast<float>(x), yf = static_cast<float>(y);
       const float wf = static_cast<float>(w), hf = static_cast<float>(h);
       const Pt f0 = apply_f(xf, yf), f1 = apply_f(xf + wf, yf);
@@ -1558,12 +1747,23 @@ InterpResult InterpretContent(
                               SdkSeg{1, f1, Pt{}, Pt{}},
                               SdkSeg{1, f2, Pt{}, Pt{}},
                               SdkSeg{1, f3, Pt{}, Pt{}}});
+      const Pt u0{static_cast<double>(xf), static_cast<double>(yf)};
+      const Pt u1{static_cast<double>(xf + wf), static_cast<double>(yf)};
+      const Pt u2{static_cast<double>(xf + wf), static_cast<double>(yf + hf)};
+      const Pt u3{static_cast<double>(xf), static_cast<double>(yf + hf)};
+      g.user_subpaths_f.push_back({SdkSeg{0, u0, Pt{}, Pt{}},
+                                   SdkSeg{1, u1, Pt{}, Pt{}},
+                                   SdkSeg{1, u2, Pt{}, Pt{}},
+                                   SdkSeg{1, u3, Pt{}, Pt{}}});
     } else if (tok == "m" && operands.size() >= 2) {
       const double x = num(1), y = num(0);
       g.subpaths.push_back({apply(x, y)});
       const Pt fp =
           apply_f(static_cast<float>(x), static_cast<float>(y));
       g.subpaths_f.push_back({SdkSeg{0, fp, Pt{}, Pt{}}});
+      const Pt up{static_cast<double>(static_cast<float>(x)),
+                  static_cast<double>(static_cast<float>(y))};
+      g.user_subpaths_f.push_back({SdkSeg{0, up, Pt{}, Pt{}}});
     } else if (tok == "l" && operands.size() >= 2) {
       const double x = num(1), y = num(0);
       if (g.subpaths.empty()) g.subpaths.push_back({});
@@ -1572,6 +1772,10 @@ InterpResult InterpretContent(
       const Pt fp =
           apply_f(static_cast<float>(x), static_cast<float>(y));
       g.subpaths_f.back().push_back(SdkSeg{1, fp, Pt{}, Pt{}});
+      if (g.user_subpaths_f.empty()) g.user_subpaths_f.push_back({});
+      const Pt up{static_cast<double>(static_cast<float>(x)),
+                  static_cast<double>(static_cast<float>(y))};
+      g.user_subpaths_f.back().push_back(SdkSeg{1, up, Pt{}, Pt{}});
     } else if (tok == "h") {
       if (!g.subpaths.empty() && !g.subpaths.back().empty()) {
         g.subpaths.back().push_back(g.subpaths.back().front());
@@ -1579,23 +1783,49 @@ InterpResult InterpretContent(
       if (!g.subpaths_f.empty() && !g.subpaths_f.back().empty()) {
         g.subpaths_f.back().push_back(SdkSeg{3, Pt{}, Pt{}, Pt{}});
       }
+      if (!g.user_subpaths_f.empty() && !g.user_subpaths_f.back().empty()) {
+        g.user_subpaths_f.back().push_back(SdkSeg{3, Pt{}, Pt{}, Pt{}});
+      }
     } else if (tok == "f" || tok == "F") {
       apply_pending_clip();
       emit();
-    } else if (tok == "f*" || tok == "B" || tok == "B*" || tok == "b" ||
-               tok == "b*") {
-      // even-odd fill (f*) and fill+stroke (B/b) cannot be represented as a
-      // simple constant fill: route to the rasterizer, which renders them
-      // exactly.
+    } else if (tok == "B" || tok == "b") {
+      // B/b: fill (non-zero) and stroke the same path.  b closes the path
+      // before both operations; the stroke goes through the AGM stroker.
+      apply_pending_clip();
+      if (tok == "b") {
+        if (!g.subpaths.empty() && !g.subpaths.back().empty()) {
+          g.subpaths.back().push_back(g.subpaths.back().front());
+        }
+        if (!g.subpaths_f.empty() && !g.subpaths_f.back().empty() &&
+            g.subpaths_f.back().back().kind != 3) {
+          g.subpaths_f.back().push_back(SdkSeg{3, Pt{}, Pt{}, Pt{}});
+        }
+      }
+      SdkPath stroke_user = g.user_subpaths_f;
+      if (tok == "b" && !stroke_user.empty() && !stroke_user.back().empty() &&
+          stroke_user.back().back().kind != 3) {
+        stroke_user.back().push_back(SdkSeg{3, Pt{}, Pt{}, Pt{}});
+      }
+      emit();
+      emit_stroke(stroke_user, /*close_paths=*/false);
+      g.subpaths.clear();
+      g.subpaths_f.clear();
+      g.user_subpaths_f.clear();
+    } else if (tok == "f*" || tok == "B*" || tok == "b*") {
+      // even-odd fill (f*) and even-odd fill+stroke (B*/b*) are not
+      // representable through the non-zero plane map: rasterize them.
       r.vectorizable = false;
       r.has_path_fill = true;
       apply_pending_clip();
       g.subpaths.clear();
       g.subpaths_f.clear();
+      g.user_subpaths_f.clear();
     } else if (tok == "n") {
       apply_pending_clip();
       g.subpaths.clear();
       g.subpaths_f.clear();
+      g.user_subpaths_f.clear();
     } else if (tok == "W" || tok == "W*") {
       // Clipping cannot be vectorized here (the plane map has no clip), but
       // the clip path is tracked for the complexity grid's clip mask (§6.35).
@@ -1609,8 +1839,10 @@ InterpResult InterpretContent(
       InterpResult::ShadingUse u;
       u.name = operands.back().substr(1);
       u.alpha = g.alpha;
+      u.blend = g.blend;
+      u.overprint = g.overprint;
       u.clips = g.clips;
-      if (g.alpha < 1.0) {
+      if (g.alpha < 1.0 || g.blend != Blend::kNormal) {
         r.has_transparency = true;
       }
       r.shadings.push_back(u);
@@ -1693,8 +1925,72 @@ InterpResult InterpretContent(
                tok == "'") {
       r.vectorizable = false;  // kerning/leading text positioning → rasterizer
     } else if (tok == "S" || tok == "s") {
-      r.vectorizable = false;
-      r.has_text_stroke = true;
+      apply_pending_clip();
+      emit_stroke(g.user_subpaths_f, /*close_paths=*/tok == "s");
+      g.subpaths.clear();
+      g.subpaths_f.clear();
+      g.user_subpaths_f.clear();
+    } else if (tok == "w" && !operands.empty()) {
+      g.line_width = num(0);
+    } else if (tok == "J" && !operands.empty()) {
+      g.line_cap = static_cast<int>(num(0));
+    } else if (tok == "j" && !operands.empty()) {
+      g.line_join = static_cast<int>(num(0));
+    } else if (tok == "M" && !operands.empty()) {
+      g.miter_limit = num(0);
+    } else if (tok == "d" && operands.size() >= 2) {
+      std::vector<double> dash;
+      if (ParseDashArray(operands[operands.size() - 2], &dash) &&
+          IsNumber(operands.back())) {
+        g.dash = std::move(dash);
+        g.dash_phase = num(0);
+      }
+    } else if (tok == "RG" && operands.size() >= 3) {
+      g.stroke_space = Space::kRGB;
+      g.stroke_spot.clear();
+      g.stroke_color = {num(2), num(1), num(0)};
+    } else if (tok == "G" && !operands.empty() && IsNumber(operands.back())) {
+      const double v = num(0);
+      g.stroke_space = Space::kRGB;
+      g.stroke_spot.clear();
+      g.stroke_color = {v, v, v};
+    } else if (tok == "K" && operands.size() >= 4) {
+      g.stroke_space = Space::kCMYK;
+      g.stroke_spot.clear();
+      g.stroke_color = {num(3), num(2), num(1), num(0)};
+    } else if (tok == "CS" && !operands.empty() && operands.back()[0] == '/') {
+      const std::string name = operands.back().substr(1);
+      const auto it = name_to_cs.find(name);
+      if (it != name_to_cs.end()) {
+        g.stroke_space = it->second.space;
+        g.stroke_spot = it->second.spot_name;
+        g.stroke_alt_space = it->second.alt_space;
+        g.stroke_tint_c0 = it->second.tint_c0;
+        g.stroke_tint_c1 = it->second.tint_c1;
+        g.stroke_tint_n = it->second.tint_n;
+      } else {
+        r.vectorizable = false;
+      }
+    } else if ((tok == "SC" || tok == "SCN") && !operands.empty()) {
+      if (g.stroke_space == Space::kDeviceN) {
+        if (IsNumber(operands.back())) g.stroke_color = {num(0)};
+      } else if (g.stroke_space == Space::kCMYK && operands.size() >= 4) {
+        g.stroke_color = {num(3), num(2), num(1), num(0)};
+      } else if (operands.size() >= 3) {
+        g.stroke_color = {num(2), num(1), num(0)};
+      } else if (IsNumber(operands.back())) {
+        g.stroke_color = {num(0)};
+      }
+    } else if ((tok == "sc" || tok == "scn") && !operands.empty()) {
+      if (g.space == Space::kDeviceN) {
+        if (IsNumber(operands.back())) g.color = {num(0)};
+      } else if (g.space == Space::kCMYK && operands.size() >= 4) {
+        g.color = {num(3), num(2), num(1), num(0)};
+      } else if (operands.size() >= 3) {
+        g.color = {num(2), num(1), num(0)};
+      } else if (IsNumber(operands.back())) {
+        g.color = {num(0)};
+      }
     } else if (tok == "c" && operands.size() >= 6 && !g.subpaths.empty() &&
                !g.subpaths.back().empty()) {
       const Pt p0 = g.subpaths.back().back();
@@ -1708,6 +2004,15 @@ InterpResult InterpretContent(
         const Pt f3 = apply_f(static_cast<float>(num(1)), static_cast<float>(num(0)));
         g.subpaths_f.back().push_back(SdkSeg{2, f1, f2, f3});
       }
+      if (!g.user_subpaths_f.empty() && !g.user_subpaths_f.back().empty()) {
+        const Pt u1{static_cast<double>(static_cast<float>(num(5))),
+                    static_cast<double>(static_cast<float>(num(4)))};
+        const Pt u2{static_cast<double>(static_cast<float>(num(3))),
+                    static_cast<double>(static_cast<float>(num(2)))};
+        const Pt u3{static_cast<double>(static_cast<float>(num(1))),
+                    static_cast<double>(static_cast<float>(num(0)))};
+        g.user_subpaths_f.back().push_back(SdkSeg{2, u1, u2, u3});
+      }
     } else if (tok == "v" && operands.size() >= 4 && !g.subpaths.empty() &&
                !g.subpaths.back().empty()) {
       const Pt p0 = g.subpaths.back().back();
@@ -1720,6 +2025,16 @@ InterpResult InterpretContent(
         const Pt f3 = apply_f(static_cast<float>(num(1)), static_cast<float>(num(0)));
         g.subpaths_f.back().push_back(SdkSeg{2, f2, f2, f3});
       }
+      if (!g.user_subpaths_f.empty() && !g.user_subpaths_f.back().empty()) {
+        const Pt start = g.user_subpaths_f.back().back().kind == 2
+                             ? g.user_subpaths_f.back().back().p2
+                             : g.user_subpaths_f.back().back().p0;
+        const Pt u2{static_cast<double>(static_cast<float>(num(3))),
+                    static_cast<double>(static_cast<float>(num(2)))};
+        const Pt u3{static_cast<double>(static_cast<float>(num(1))),
+                    static_cast<double>(static_cast<float>(num(0)))};
+        g.user_subpaths_f.back().push_back(SdkSeg{2, start, u2, u3});
+      }
     } else if (tok == "y" && operands.size() >= 4 && !g.subpaths.empty() &&
                !g.subpaths.back().empty()) {
       const Pt p0 = g.subpaths.back().back();
@@ -1731,9 +2046,13 @@ InterpResult InterpretContent(
         const Pt f3 = apply_f(static_cast<float>(num(1)), static_cast<float>(num(0)));
         g.subpaths_f.back().push_back(SdkSeg{2, f1, f3, f3});
       }
-    } else if (tok == "SCN" || tok == "CS" || tok == "RG" || tok == "G" ||
-               tok == "K") {
-      r.vectorizable = false;
+      if (!g.user_subpaths_f.empty() && !g.user_subpaths_f.back().empty()) {
+        const Pt u1{static_cast<double>(static_cast<float>(num(3))),
+                    static_cast<double>(static_cast<float>(num(2)))};
+        const Pt u3{static_cast<double>(static_cast<float>(num(1))),
+                    static_cast<double>(static_cast<float>(num(0)))};
+        g.user_subpaths_f.back().push_back(SdkSeg{2, u1, u3, u3});
+      }
     }
     operands.clear();
   }
@@ -1793,7 +2112,7 @@ std::vector<uint8_t> ExtractIccProfile(const std::vector<Obj>* objs);
 static std::string EmitRasterImage(const std::string& enc, int w, int h,
                                    const char* colorspace, double place_x,
                                    double place_y, double place_w,
-                                   double place_h, Obj* page,
+                                   double place_h, int page_oid,
                                    std::vector<Obj>* objs) {
   int new_oid = 1;
   for (const Obj& o : *objs) {
@@ -1812,6 +2131,12 @@ static std::string EmitRasterImage(const std::string& enc, int w, int h,
              " /Filter /FlateDecode /Length " + std::to_string(enc.size()) +
              " >>";
   objs->push_back(img);
+  // `objs` may reallocate when the image is appended; never keep a raw Obj*
+  // across the push.  Reacquire the page by its stable object id.
+  Obj* page = FindObj(objs, page_oid);
+  if (page == nullptr) {
+    return "";
+  }
 
   const std::string xo_entry =
       "/" + img_name + " " + std::to_string(new_oid) + " 0 R";
@@ -1862,6 +2187,7 @@ std::string RasterizeCmyk(FPDF_DOCUMENT doc, int page_index, Obj* page,
   if (doc == nullptr || page == nullptr || objs == nullptr) {
     return "";
   }
+  const int page_oid = page->oid;
   if (dpi <= 0.0f) {
     dpi = 150.0f;
   }
@@ -1925,7 +2251,7 @@ std::string RasterizeCmyk(FPDF_DOCUMENT doc, int page_index, Obj* page,
     content += EmitRasterImage(enc, cw, sh, "/DeviceCMYK", px0 / scale,
                                ph - static_cast<double>(y1) / scale,
                                cw / scale, static_cast<double>(sh) / scale,
-                               page, objs);
+                               page_oid, objs);
   }
   FPDF_ClosePage(p);
   return content;
@@ -1937,6 +2263,7 @@ std::string RasterizeRgb(FPDF_DOCUMENT doc, int page_index, Obj* page,
   if (doc == nullptr || page == nullptr || objs == nullptr) {
     return "";
   }
+  const int page_oid = page->oid;
   if (dpi <= 0.0f) {
     dpi = 150.0f;
   }
@@ -2002,7 +2329,7 @@ std::string RasterizeRgb(FPDF_DOCUMENT doc, int page_index, Obj* page,
     content += EmitRasterImage(enc, cw, sh, "/DeviceRGB", px0 / scale,
                                ph - static_cast<double>(y1) / scale,
                                cw / scale, static_cast<double>(sh) / scale,
-                               page, objs);
+                               page_oid, objs);
   }
   FPDF_ClosePage(p);
   return content;
@@ -2127,6 +2454,106 @@ int FindShadingOid(const Obj* page, const std::string& name) {
   return ParseIntOr(body.substr(start, p - start), -1);
 }
 
+/// Resolves a shading's `/Function` entry to all referenced function object ids.
+/// PDF allows either a single function reference or an array of functions (one
+/// per colour component).  Inline dictionaries cannot be rewritten safely here
+/// and yield an empty list (the caller falls back to rasterization).
+///
+/// @param shading Shading dictionary object.
+/// @returns Function object ids in declaration order, or empty when unsupported.
+std::vector<int> FindShadingFunctionOids(const Obj* shading) {
+  if (shading == nullptr) {
+    return {};
+  }
+  const size_t pos = shading->dict.find("/Function");
+  if (pos == std::string::npos) {
+    return {};
+  }
+  size_t p = pos + std::string("/Function").size();
+  while (p < shading->dict.size() &&
+         std::isspace(static_cast<unsigned char>(shading->dict[p]))) {
+    ++p;
+  }
+  if (p < shading->dict.size() && shading->dict[p] == '[') {
+    return FindRefs(shading->dict, "/Function");
+  }
+  const int id = FindRef(shading->dict, "/Function");
+  if (id >= 0) {
+    return {id};
+  }
+  return {};
+}
+
+/// Detects a provably constant smooth shading (FunctionType 2 with identical
+/// endpoint arrays C0/C1).  Such a shading is exactly a constant vector fill
+/// (`flattenSmoothShadedRegion` -> AVConstBlender::blend +
+/// ConstantPaintServer::Create); no color approximation is involved.
+///
+/// @param page Page object (holds /Shading resources).
+/// @param objs All objects.
+/// @param name Shading resource name.
+/// @param space Receives the shading colour space (RGB or CMYK).
+/// @param color Receives the constant colour components.
+/// @returns true when the shading function is provably constant.
+bool DetectConstantShading(const Obj* page, std::vector<Obj>* objs,
+                           const std::string& name, Space* space,
+                           std::vector<double>* color) {
+  const int shading_oid = FindShadingOid(page, name);
+  Obj* shading = (shading_oid >= 0) ? FindObj(objs, shading_oid) : nullptr;
+  if (shading == nullptr) {
+    return false;
+  }
+  const std::vector<int> fn_oids = FindShadingFunctionOids(shading);
+  if (fn_oids.empty()) {
+    return false;
+  }
+  std::vector<double> c0;
+  std::vector<double> c1;
+  for (const int fn_oid : fn_oids) {
+    Obj* fn = FindObj(objs, fn_oid);
+    if (fn == nullptr ||
+        (fn->dict.find("/FunctionType 2") == std::string::npos &&
+         fn->dict.find("/FunctionType2") == std::string::npos)) {
+      return false;
+    }
+    std::vector<double> f0, f1;
+    if (!ParseArray(fn->dict, "/C0", &f0) ||
+        !ParseArray(fn->dict, "/C1", &f1) || f0.empty() ||
+        f0.size() != f1.size()) {
+      return false;
+    }
+    for (size_t i = 0; i < f0.size(); ++i) {
+      if (f0[i] != f1[i]) {
+        return false;
+      }
+    }
+    if (fn_oids.size() == 1) {
+      c0 = std::move(f0);
+    } else {
+      if (f0.size() != 1) {
+        return false;  // multi-component function in an array is ambiguous
+      }
+      c0.push_back(f0[0]);
+    }
+    c1 = c0;
+  }
+  if (shading->dict.find("/DeviceCMYK") != std::string::npos) {
+    if (c0.size() != 4) return false;
+    *space = Space::kCMYK;
+  } else if (shading->dict.find("/DeviceRGB") != std::string::npos ||
+             shading->dict.find("/DeviceGray") != std::string::npos) {
+    if (c0.size() == 1) {
+      c0 = {c0[0], c0[0], c0[0]};
+    }
+    if (c0.size() != 3) return false;
+    *space = Space::kRGB;
+  } else {
+    return false;
+  }
+  *color = std::move(c0);
+  return true;
+}
+
 /// Bakes a constant alpha into a simple axial/radial shading's function stops,
 /// so the shading can be preserved as a vector instead of rasterized.
 ///
@@ -2143,44 +2570,68 @@ bool TryBakeShading(Obj* page, std::vector<Obj>* objs, const std::string& name,
                     double alpha, std::map<int, double>* baked) {
   const int shading_oid = FindShadingOid(page, name);
   Obj* shading = (shading_oid >= 0) ? FindObj(objs, shading_oid) : nullptr;
-  const int fn_oid =
-      (shading != nullptr) ? FindRef(shading->dict, "/Function") : -1;
-
-  if (baked != nullptr && fn_oid >= 0) {
-    const auto it = baked->find(fn_oid);
-    if (it != baked->end()) {
-      return it->second == alpha;
-    }
-  }
-
   if (alpha >= 1.0) {
     return true;  // already opaque, nothing to bake
   }
-  if (shading == nullptr || fn_oid < 0) {
+  if (shading == nullptr) {
     return false;
   }
-  if (shading->dict.find("/ShadingType 2") == std::string::npos &&
-      shading->dict.find("/ShadingType 3") == std::string::npos) {
+  const int shading_type_2 =
+      shading->dict.find("/ShadingType 2") != std::string::npos ? 1 : 0;
+  const int shading_type_3 =
+      shading->dict.find("/ShadingType 3") != std::string::npos ? 1 : 0;
+  if (!shading_type_2 && !shading_type_3) {
     return false;  // freeform mesh or unsupported
+  }
+  if (shading->dict.find("/Function") == std::string::npos) {
+    return false;
+  }
+  const std::vector<int> fn_oids = FindShadingFunctionOids(shading);
+  if (fn_oids.empty()) {
+    return false;
+  }
+  std::vector<std::pair<int, Obj*>> fns_to_bake;
+  for (const int fn_oid : fn_oids) {
+    Obj* fn = FindObj(objs, fn_oid);
+    if (fn == nullptr ||
+        (fn->dict.find("/FunctionType 2") == std::string::npos &&
+         fn->dict.find("/FunctionType2") == std::string::npos)) {
+      return false;  // only exponential-interpolation stops are baked
+    }
+    if (baked != nullptr) {
+      const auto it = baked->find(fn_oid);
+      if (it != baked->end()) {
+        if (it->second != alpha) {
+          return false;
+        }
+        continue;  // already baked with the same alpha
+      }
+    }
+    fns_to_bake.emplace_back(fn_oid, fn);
   }
   const bool cmyk = shading->dict.find("/DeviceCMYK") != std::string::npos ||
                     shading->dict.find("/Separation") != std::string::npos ||
                     shading->dict.find("/DeviceN") != std::string::npos;
-  Obj* fn = FindObj(objs, fn_oid);
-  if (fn == nullptr) {
-    return false;
+  // Validate all functions first, then mutate, so a failure cannot leave a
+  // partially-baked shading behind.  BakeArray requires explicit C0/C1 arrays;
+  // a missing array must fail rather than silently skip alpha compositing.
+  for (const auto& [fn_oid, fn] : fns_to_bake) {
+    (void)fn_oid;
+    std::vector<double> c0, c1;
+    if (!ParseArray(fn->dict, "/C0", &c0) ||
+        !ParseArray(fn->dict, "/C1", &c1)) {
+      return false;
+    }
   }
-  if (fn->dict.find("/FunctionType 2") == std::string::npos) {
-    return false;  // only exponential-interpolation stops are baked
-  }
-  BakeArray(&fn->dict, "/C0", alpha, cmyk);
-  BakeArray(&fn->dict, "/C1", alpha, cmyk);
-  if (baked != nullptr) {
-    (*baked)[fn_oid] = alpha;
+  for (const auto& [fn_oid, fn] : fns_to_bake) {
+    BakeArray(&fn->dict, "/C0", alpha, cmyk);
+    BakeArray(&fn->dict, "/C1", alpha, cmyk);
+    if (baked != nullptr) {
+      (*baked)[fn_oid] = alpha;
+    }
   }
   return true;
 }
-
 
 /// Computes the axis-aligned bounding box of a filled object's subpaths.
 ///
@@ -2422,7 +2873,8 @@ bool ObjectDictIsCmyk(const std::string& dict) {
 
 FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
                                   FPDF_DOCUMENT render_doc, float dpi,
-                                  double transparency_quality) {
+                                  double transparency_quality,
+                                  TilingOptions tiling) {
   if (dpi <= 0.0f) {
     dpi = 150.0f;
   }
@@ -2704,6 +3156,9 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
     std::vector<PaintObj> all_objects;
     std::vector<InterpResult::TextRun> text_runs;
     std::vector<InterpResult::ShadingUse> shadings;
+    std::vector<InterpResult::ShadingUse> shading_leaves;
+    Rect page_bounds;
+    const bool has_page_bounds = ParseMediaBox(page->dict, &page_bounds);
     bool vectorizable = true;
     bool has_path_fill = false;
     bool has_text_stroke = false;
@@ -2726,14 +3181,23 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
     };
     double bx0 = 0, by0 = 0, bx1 = 0, by1 = 0;
     std::vector<Obj*> content_objs;
+    auto refresh_content_objs = [&]() {
+      content_objs.clear();
+      for (const int id : content_oids) {
+        Obj* co = by_oid(id);
+        if (co != nullptr && co->is_stream) {
+          content_objs.push_back(co);
+        }
+      }
+    };
     for (const int content_oid : content_oids) {
       Obj* co = by_oid(content_oid);
       if (co == nullptr || !co->is_stream) {
         continue;
       }
       content_objs.push_back(co);
-      const InterpResult ir =
-          InterpretContent(DecodeStream(*co), name_to_state, name_to_cs);
+      const InterpResult ir = InterpretContent(DecodeStream(*co), name_to_state,
+                                               name_to_cs, dpi);
       if (!ir.vectorizable) {
         vectorizable = false;
       }
@@ -2752,8 +3216,51 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
         }
       }
       for (const auto& u : ir.shadings) {
+        shading_leaves.push_back(u);
+        Space cspace = Space::kRGB;
+        std::vector<double> ccolor;
+        if (u.clips.empty() && has_page_bounds &&
+            DetectConstantShading(page, &objs, u.name, &cspace, &ccolor)) {
+          // flattenSmoothShadedRegion constant branch: a provably constant
+          // shading becomes a constant vector fill, composited by the plane
+          // map with any other objects/alpha/blend.
+          Rect region = page_bounds;
+          Rect sb;
+          bool has_bbox = false;
+          if (ShadingBounds(page, &objs, u.name, &sb, &has_bbox) && has_bbox) {
+            region.left = std::max(region.left, sb.left);
+            region.bottom = std::max(region.bottom, sb.bottom);
+            region.right = std::min(region.right, sb.right);
+            region.top = std::min(region.top, sb.top);
+          }
+          if (region.right > region.left && region.top > region.bottom) {
+            PaintObj o;
+            o.subpaths = RectSubpath(region);
+            o.subpaths_f = RectSdkPath(region);
+            o.color = ccolor;
+            o.alpha = u.alpha;
+            o.blend = u.blend;
+            o.overprint = u.overprint;
+            o.space = cspace;
+            o.clips = u.clips;
+            all_objects.push_back(std::move(o));
+            has_path_fill = true;
+            if (cspace == Space::kCMYK || cspace == Space::kDeviceN) {
+              has_cmyk = true;
+            }
+            if (u.alpha < 1.0 || u.blend != Blend::kNormal) {
+              page_has_transparency = true;
+            }
+            continue;
+          }
+        }
         shadings.push_back(u);
-        if (!TryBakeShading(page, &objs, u.name, u.alpha, &baked_functions)) {
+        if (u.blend != Blend::kNormal || u.overprint) {
+          // Blend/overprint shading cannot be alpha-baked into its function
+          // over an arbitrary backdrop; rasterize the region exactly.
+          has_shading_image = true;
+        } else if (!TryBakeShading(page, &objs, u.name, u.alpha,
+                                   &baked_functions)) {
           has_shading_image = true;
         }
       }
@@ -2869,9 +3376,8 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
     const uint16_t kComplexityThreshold =
         threshold_from_quality(kTransparencyQuality);
     GridHash2D grid;
-    Rect page_bounds;
     bool has_complex_regions = false;
-    if (ParseMediaBox(page->dict, &page_bounds)) {
+    if (has_page_bounds) {
       grid.Init(page_bounds, /*a=*/2.0, kMaxGridCellsBytes);
       grid.SetThreshold(kComplexityThreshold);
       // §6.3/§6.35: phase 0/1 marks the leaf (alpha region 1, smooth shade
@@ -2889,7 +3395,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
         leaf.mark_kind = GridHash2D::MarkKind::kAlphaRegion;
         leaves.push_back(std::move(leaf));
       }
-      for (const auto& u : shadings) {
+      for (const auto& u : shading_leaves) {
         Rect sb;
         bool has_bbox = false;
         if (!ShadingBounds(page, &objs, u.name, &sb, &has_bbox)) {
@@ -2926,6 +3432,74 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
       has_complex_regions = ComputeComplexityGrid(&grid, leaves) > 0;
     }
 
+    // Embedded tile-manager path (§6.10–§6.11): when explicitly selected,
+    // compute the tile list (regular grid or adaptive complexity run) and emit
+    // one clipped raster tile per tile in the page's colour model.  Mode 0
+    // (default) never enters here, so the normal single-pass vector path is
+    // unchanged.
+    if (tiling.mode != TilingMode::kNone && page_has_transparency &&
+        render_doc != nullptr && !content_objs.empty() && has_page_bounds) {
+      TileManager manager(page_bounds, tiling);
+      if (tiling.mode == TilingMode::kRegularGrid) {
+        manager.ComputeTileBoundaries();
+      } else if (tiling.mode == TilingMode::kAdaptive) {
+        manager.AdaptiveTilePage(&grid, /*has_alpha_group=*/true, &page_bounds,
+                                 tiling.adaptive_threshold);
+      }
+      std::string ops;
+      bool tile_ok = manager.GetNumberOfTiles() > 0;
+      if (tile_ok) {
+        const bool page_is_cmyk = page_uses_cmyk();
+        for (const Rect& t : manager.GetTiles()) {
+          page = by_oid(page_oid);
+          const double bbox[4] = {t.left, t.bottom, t.right, t.top};
+          const std::string op =
+              page_is_cmyk
+                  ? RasterizeCmyk(render_doc, static_cast<int>(page_idx), page,
+                                  &objs, bbox, dpi)
+                  : RasterizeRgb(render_doc, static_cast<int>(page_idx), page,
+                                 &objs, bbox, dpi);
+          if (op.empty()) {
+            tile_ok = false;
+            break;
+          }
+          ops += op;
+        }
+        page = by_oid(page_oid);
+        refresh_content_objs();
+      }
+      if (tile_ok) {
+        page_rewritten = true;
+        Obj* first = content_objs.front();
+        SetContentStream(first, ops);
+        for (size_t k = 1; k < content_objs.size(); ++k) {
+          content_objs[k]->raw_stream.clear();
+          content_objs[k]->filters.clear();
+          content_objs[k]->dict =
+              SetFilter(content_objs[k]->dict, /*flate=*/false);
+          content_objs[k]->dict = SetLength(content_objs[k]->dict, 0);
+        }
+        if (gs_it != page_extgstate.end()) {
+          for (const auto& [name, oid] : gs_it->second) {
+            (void)name;
+            Obj* o = by_oid(oid);
+            const auto git = gstate_by_oid.find(oid);
+            if (o == nullptr || git == gstate_by_oid.end()) {
+              continue;
+            }
+            if (git->second.has_ca && git->second.ca < 1.0) {
+              o->dict = StripDictNumber(o->dict, "/ca");
+            }
+            if (git->second.has_CA && git->second.CA < 1.0) {
+              o->dict = StripDictNumber(o->dict, "/CA");
+            }
+          }
+        }
+        record_page();
+        continue;
+      }
+    }
+
     // Text over a non-white backdrop is preserved as a glyph clip (§6.12
     // flattenTextRegion, §6.13 openTextClipGroup): the text stays as text in a
     // clip group filled with the composited colour — never outlined, never
@@ -2944,7 +3518,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
         !content_objs.empty()) {
       const std::vector<Region> regions = FlattenRegions(all_objects);
       if (!regions.empty()) {
-        page_rewritten = true;
+        bool plane_ok = true;
         std::string vec = WriteVector(regions);
         if (has_path_fill && !text_runs.empty()) {
           for (const auto& tr : text_runs) {
@@ -2978,26 +3552,46 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
         }
         // Complex regions (§6.2.2 getNextTile, §2.4 path B step 8): enumerate
         // the complex tiles (cells above the quality threshold) and rasterize
-        // each tile's page rectangle over the vector output.
-        if (has_complex_regions && render_doc != nullptr) {
-          std::vector<Rect> tiles;
-          Rect tile;
-          int tile_cells = 0;
-          while (grid.GetNextTile(&tile, &tile_cells, 0xFFFFFFFFu)) {
-            tiles.push_back(tile);
-          }
-          const bool page_is_cmyk = page_uses_cmyk();
-          for (const Rect& t : tiles) {
-            const double bbox[4] = {t.left, t.bottom, t.right, t.top};
-            const std::string op =
-                page_is_cmyk
-                    ? RasterizeCmyk(render_doc, static_cast<int>(page_idx),
-                                    page, &objs, bbox, dpi)
-                    : RasterizeRgb(render_doc, static_cast<int>(page_idx),
-                                   page, &objs, bbox, dpi);
-            vec += op;
+        // each tile's page rectangle over the vector output.  A failed tile
+        // rasterization (empty op) must never be silently dropped: the whole
+        // plane-map result is abandoned and the page falls through to the
+        // honest full-page fallback (or fails with pages_failed when no
+        // renderer exists).
+        if (has_complex_regions) {
+          if (render_doc == nullptr) {
+            plane_ok = false;
+          } else {
+            std::vector<Rect> tiles;
+            Rect tile;
+            int tile_cells = 0;
+            while (grid.GetNextTile(&tile, &tile_cells, 0xFFFFFFFFu)) {
+              tiles.push_back(tile);
+            }
+            const bool page_is_cmyk = page_uses_cmyk();
+            for (const Rect& t : tiles) {
+              page = by_oid(page_oid);
+              const double bbox[4] = {t.left, t.bottom, t.right, t.top};
+              const std::string op =
+                  page_is_cmyk
+                      ? RasterizeCmyk(render_doc, static_cast<int>(page_idx),
+                                      page, &objs, bbox, dpi)
+                      : RasterizeRgb(render_doc, static_cast<int>(page_idx),
+                                     page, &objs, bbox, dpi);
+              if (op.empty()) {
+                plane_ok = false;
+                break;
+              }
+              vec += op;
+            }
+            page = by_oid(page_oid);
+            refresh_content_objs();
           }
         }
+        if (!plane_ok) {
+          // Fall through to the full-page fallback below; do not mutate the
+          // content stream with a partial tile result.
+        } else {
+        page_rewritten = true;
         Obj* first = content_objs.front();
         SetContentStream(first, vec);
         for (size_t k = 1; k < content_objs.size(); ++k) {
@@ -3025,6 +3619,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
         }
         record_page();
         continue;
+        }
       }
     }
 
@@ -3043,12 +3638,15 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
           bbox[0] = bx0; bbox[1] = by0; bbox[2] = bx1; bbox[3] = by1;
           bp = bbox;
         }
+        page = by_oid(page_oid);
         const std::string op =
             page_is_cmyk
                 ? RasterizeCmyk(render_doc, static_cast<int>(page_idx), page,
                                 &objs, bp, dpi)
                 : RasterizeRgb(render_doc, static_cast<int>(page_idx), page,
                                &objs, bp, dpi);
+        page = by_oid(page_oid);
+        refresh_content_objs();
         if (!op.empty()) {
           page_rewritten = true;
           Obj* first = content_objs.front();

@@ -1,6 +1,6 @@
 # pdf-flatten — 투명도 평탄화 모듈 설계
 
-> **상태:** 역분석(§6.1~6.34)과 구현을 마쳤다. 평면 맵 원자 영역 분해·12개 블렌드 합성·셰이딩/텍스트 클립 벡터 보존·CMYK 색 모델 보존 래스터·AVHash2D 격자 휴리스틱·`flattenPdf` TS 래퍼까지 구현했고 `bash test/run-tests.sh`가 전부 통과한다. **실제 구현 기준의 상세는 [`ARCHITECTURE.md`](./ARCHITECTURE.md), 역분석 근거는 `docs/REVERSE_ENGINEERING.md`다.**
+> **상태:** 역분석(§6.1~6.34)과 구현을 마쳤다. 평면 맵 원자 영역 분해·12개 블렌드 합성·셰이딩/텍스트 클립 벡터 보존·CMYK 색 모델 보존 래스터·AVHash2D 격자 휴리스틱·`flattenPdf` TS 래퍼까지 구현했고, 2026-12-26 갱신으로 AGM 스트로커 획→채움 배선·상수 셰이딩 접기·임베디드 타일 매니저·TS `quality` 노출·무음 실패 차단을 추가했다. `bash test/run-tests.sh`가 전부 통과한다. **실제 구현 기준의 상세는 [`ARCHITECTURE.md`](./ARCHITECTURE.md), 역분석 근거는 `docs/REVERSE_ENGINEERING.md`다.**
 > **목표:** PDF 투명도를 평탄화(flatten)하여 PDF/X-1a 등 투명도 금지 규격에서도 안전하게 출력할 수 있는 오픈소스 모듈. callas pdfToolbox SDK(=Adobe Transparency Flattener)를 REA로 역분석한 결과를 바탕으로, 오픈소스가 해결하지 못한 빈공간을 채운다.
 
 ---
@@ -169,8 +169,11 @@ input.pdf → flatten-pdf → flat.pdf (투명도 연산자 제거)
 | M12 | 텍스트 클립 보존 | ✅ 완료 (`WriteTextClip` — 글리프를 Tr 7 클립으로, 외곽선 아님, §6.12/§6.13) |
 | M13 | CMYK/특수색 래스터 색 모델 보존 | ✅ 완료 (`cmyk.{hpp,cpp}` lcms2 + 출력 의도 ICC, §6.26/§8.9.3) |
 | M14 | AVHash2D 격자 휴리스틱 | ✅ 완료 (`grid_heuristic.{hpp,cpp}` — 셀 코드 1/25/100, `getNextTile`/적응 타일, §6.1~6.7·§6.28) |
+| M15 | 검증 브리핑 갭 해소 (2026-12-26) | ✅ 완료 — AGM PathStroker 포트·SDK 프로브·격자/획→채움 배선, `addCap`/`addJoin`/QuickStrokeLine 바이너리 일치, `addCurTextToList` 셀 워드 의미, DQ 스팬 시작 넛지, 상수 셰이딩 접기, `TileManager`, 복잡 타일 실패/`rewrite` 무음 누락 차단, TS `quality` 노출 |
 
 > `M2`의 "경계 그리드"와 `region_growing`은 초기 근사다. 최종 복잡도 판정은 **M14의 `grid_heuristic`**이, 원자 영역 분해는 **M10의 평면 맵**이 담당한다. 구 v1/`region_growing` 코드는 진단 하위명령에서만 참조된다.
+>
+> **2026-12-26 갱신:** 별도 ISO 스트로커는 제거하고 AGM PathStroker 포팅(`contour_generator`·`path_stroker`·`offset_computer`·`thick_stroker`·`dash_stroker`·`path_stroker_runner`)을 격자와 평탄화 출력(`S/s`·`B/b` 획→채움)에 배선했다. SDK 프로브 A1~A5·B6~B8·C1·C2·C4와 비트 단위 일치한다. `ComplexTexts` 셀 입력/목록 ID, DQ 스팬 시작 넛지, 상수 셰이딩 접기, 임베디드 `TileManager`, 복잡 타일/`rewrite` 실패 처리, TS `quality` 래퍼가 해소됐다. 라이선스로 실행 대조가 막힌 C3·C5·전체 SDK E2E만 미검증으로 남는다.
 
 ### 5.1 M5 v1 함정 (구현 중 발견)
 

@@ -1,10 +1,9 @@
 // Region decomposition (milestone M2).
 //
-// The planar-map approximation used for the first flattening version: the
-// bounding boxes of transparent objects are overlaid and split into atomic,
-// non-overlapping cells. Each cell is a region where transparency may interact
-// and therefore must be composited (rasterized). Cells outside all transparent
-// bounds remain opaque vector content.
+// Legacy v1 bounding-box cell decomposition kept for the diagnostic `regions`
+// command.  The production path uses the planar map (`flatten_core`) and the
+// AVHash2D grid heuristic (`grid_heuristic`); this file only defines the shared
+// Rect type and the diagnostic cell helper.
 
 #ifndef PDF_FLATTEN_REGION_HPP_
 #define PDF_FLATTEN_REGION_HPP_

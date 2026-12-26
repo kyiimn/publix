@@ -134,6 +134,15 @@ PathStrokerResult RunPathStroker(const PathStrokerInput& in);
 PathStrokerInput PathStrokerInputFromStyle(const StrokeStyle& style, float m0,
                                            float m1, float m2, float m3);
 
+/// Builds a `PathStrokerInput` from an SDK path (move/line/cubic/close),
+/// preserving subpath closure and converting cubic controls to the AGM
+/// `AIMPointType` stream consumed by `ContourGenerator`.
+///
+/// @param path SDK path in the stroker's coordinate space.
+/// @returns An input carrying `points`/`types`; width/caps/join remain at
+///          their defaults until the caller fills them.
+PathStrokerInput PathStrokerInputFromSdkPath(const SdkPath& path);
+
 /// Converts an emitted `StrokePath` op stream to the repo's `SdkPath`
 /// (move/line/cubic/close per subpath) in the same space the stroker ran in.
 ///

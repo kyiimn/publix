@@ -18,6 +18,7 @@
 #define PDF_FLATTEN_PDF_REWRITER_HPP_
 
 #include "fpdfview.h"
+#include "tile_manager.hpp"
 
 #include <cstdint>
 #include <vector>
@@ -56,9 +57,13 @@ struct FlattenReport {
 ///          I/O failure `ok` is false and `bytes` is empty.
 /// @param transparency_quality Transparency quality percent (0–100); the grid
 ///        threshold follows §6.20 (100 = off / 0xFFFF).
+/// @param tiling Optional embedded tile-manager mode (§6.10–§6.11); mode 0
+///        (default) uses the normal single-pass path, modes 1/2 emit tiled
+///        clipped raster output in the page's colour model.
 FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
                                    FPDF_DOCUMENT render_doc, float dpi,
-                                   double transparency_quality = 100.0);
+                                   double transparency_quality = 100.0,
+                                   TilingOptions tiling = {});
 
 }  // namespace pdf_flatten
 

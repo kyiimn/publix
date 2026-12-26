@@ -8,6 +8,7 @@
 #include "offset_computer.hpp"
 
 #include <cmath>
+#include <stdexcept>
 #include <cstring>
 #include <stdexcept>
 #include <utility>
@@ -108,9 +109,12 @@ void RunResolved(const Params& p, PathStrokerResult* res) {
   tp.miter_limit = p.miter_limit;                       // +0x28
   ThickContourStroker thick(tp);
 
-  // 0x527bc7..0x527c61: single straight line with equal caps and no dash ->
-  // ThickContourStroker::QuickStrokeLine (0x5209e0) with halfwidth = width/2.
-  if (p.dash.empty() && p.start_cap == p.end_cap && p.points.size() >= 2 &&
+  // 0x527bba..0x527c61: exactly two points (move, line), equal caps and no
+  // dash -> ThickContourStroker::QuickStrokeLine (0x5209e0) with
+  // halfwidth = width/2.  The binary's `xor rdx,2` tests the point count for
+  // equality with 2, not >=2; multi-segment paths must go through
+  // ContourGenerator/thick/dash.
+  if (p.dash.empty() && p.start_cap == p.end_cap && p.points.size() == 2 &&
       p.types.size() >= 2 && p.types[0] == 0u && p.types[1] == 1u) {
     ContourSegment seg;
     seg.pts[0] = p.points[0];
@@ -296,6 +300,37 @@ PathStrokerInput PathStrokerInputFromStyle(const StrokeStyle& style, float m0,
   return in;
 }
 
+PathStrokerInput PathStrokerInputFromSdkPath(const SdkPath& path) {
+  PathStrokerInput in;
+  for (const auto& sp : path) {
+    for (const SdkSeg& seg : sp) {
+      if (seg.kind == 0) {
+        in.points.push_back(AimPoint{static_cast<float>(seg.p0.x),
+                                     static_cast<float>(seg.p0.y)});
+        in.types.push_back(static_cast<uint32_t>(AimPointType::kMoveTo));
+      } else if (seg.kind == 1) {
+        in.points.push_back(AimPoint{static_cast<float>(seg.p0.x),
+                                     static_cast<float>(seg.p0.y)});
+        in.types.push_back(static_cast<uint32_t>(AimPointType::kLineTo));
+      } else if (seg.kind == 2) {
+        in.points.push_back(AimPoint{static_cast<float>(seg.p0.x),
+                                     static_cast<float>(seg.p0.y)});
+        in.types.push_back(static_cast<uint32_t>(AimPointType::kCurveTo));
+        in.points.push_back(AimPoint{static_cast<float>(seg.p1.x),
+                                     static_cast<float>(seg.p1.y)});
+        in.types.push_back(static_cast<uint32_t>(AimPointType::kMoveTo));
+        in.points.push_back(AimPoint{static_cast<float>(seg.p2.x),
+                                     static_cast<float>(seg.p2.y)});
+        in.types.push_back(static_cast<uint32_t>(AimPointType::kMoveTo));
+      } else if (seg.kind == 3) {
+        in.points.push_back(AimPoint{0.0f, 0.0f});
+        in.types.push_back(static_cast<uint32_t>(AimPointType::kClosePath));
+      }
+    }
+  }
+  return in;
+}
+
 SdkPath StrokePathToSdkPath(const StrokePath& path) {
   SdkPath out;
   std::vector<SdkSeg> cur;
@@ -372,6 +407,57 @@ SdkPath PathStrokerOutlineSdkPath(const PathStrokerInput& in,
   PathStrokerResult hr;
   RunResolved(p, &hr);
   return StrokePathToSdkPath(hr.path);
+}
+
+SdkPath StrokeOutlinePath(const SdkPath& path, const StrokeStyle& style) {
+  if (!(style.width > 0.0)) {
+    return {};
+  }
+  // One stroking implementation only: the SDK-verified AGM PathStroker
+  // pipeline (ContourGenerator -> OffsetComputerLoop -> Thick/Dash stroker).
+  // Width/device adjustments are the caller's responsibility here; the caller
+  // has already resolved the user-space width it wants stroked.
+  PathStrokerInput in = PathStrokerInputFromSdkPath(path);
+  in.line_width = static_cast<float>(style.width);
+  in.start_cap = style.cap;
+  in.end_cap = style.end_cap;
+  in.join = style.join;
+  in.miter_limit = static_cast<float>(style.miter_limit);
+  in.dash.assign(style.dash.begin(), style.dash.end());
+  in.dash_phase = static_cast<float>(style.dash_phase);
+  in.interp_samples = 6;
+  in.bez_step = 0.0625f;
+  in.compute_width = false;
+  in.width = static_cast<float>(style.width);
+  in.thin = false;
+  in.thin_policy = ThinStrokePolicy::kNever;
+  PathStrokerResult result = RunPathStroker(in);
+  return StrokePathToSdkPath(result.path);
+}
+
+std::vector<std::vector<Pt>> StrokeOutline(const SdkPath& path,
+                                           const StrokeStyle& style) {
+  const SdkPath outline = StrokeOutlinePath(path, style);
+  const double tol = (style.flatness > 0.0) ? style.flatness : 0.125;
+  const float sq = static_cast<float>(tol * tol);
+  std::vector<std::vector<Pt>> loops;
+  for (const auto& sp : outline) {
+    std::vector<Pt> pts;
+    for (const SdkSeg& seg : sp) {
+      if (seg.kind == 0) {
+        pts.clear();
+        pts.push_back(seg.p0);
+      } else if (seg.kind == 1) {
+        pts.push_back(seg.p0);
+      } else if (seg.kind == 2 && !pts.empty()) {
+        FlattenCurveSdk(pts.back(), seg.p0, seg.p1, seg.p2, sq, 0, &pts);
+      }
+    }
+    if (!pts.empty()) {
+      loops.push_back(std::move(pts));
+    }
+  }
+  return loops;
 }
 
 }  // namespace pdf_flatten

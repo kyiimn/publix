@@ -150,13 +150,87 @@ if [[ "$tiles" != "2" ]]; then
   fail=1
 fi
 
+# 5b. Stroke-to-fill wiring: opacity/stroke operators go through the AGM
+#     stroker and become opaque vector fills, not raster images.
+"$BIN" flatten "$ROOT/test/fixtures/stroke_vector.pdf" "$TMP/stroke_vector.pdf" 150 >/dev/null
+if "$BIN" detect "$TMP/stroke_vector.pdf" | grep -q "transparency=yes"; then
+  echo "FAIL: stroke_vector.pdf still has transparency"
+  fail=1
+fi
+svtypes="$("$BIN" detect "$TMP/stroke_vector.pdf" | grep -oE 'type=[a-z]+' | tr '\n' ' ')"
+if [[ "$svtypes" == *"image"* ]]; then
+  echo "FAIL: stroke_vector.pdf rasterized strokes (types: $svtypes)"
+  fail=1
+fi
+"$BIN" render "$ROOT/test/fixtures/stroke_vector.pdf" "$TMP/sv.orig.bmp" >/dev/null
+"$BIN" render "$TMP/stroke_vector.pdf" "$TMP/sv.flat.bmp" >/dev/null
+svreport="$(python3 "$ROOT/test/compare_render.py" "$TMP/sv.orig.bmp" "$TMP/sv.flat.bmp")"
+svchanged="${svreport#*changed=}"
+svchanged="${svchanged%% *}"
+if [[ "$svchanged" -ge 5000 ]]; then
+  echo "FAIL: stroke_vector.pdf appearance check ($svreport)"
+  fail=1
+fi
+echo "stroke_vector appearance: $svreport"
+
+# 5c. Constant smooth shading collapses to an opaque vector fill (the
+#     flattenSmoothShadedRegion constant branch), keeping appearance.
+"$BIN" flatten "$ROOT/test/fixtures/constant_shading.pdf" "$TMP/constant_shading.pdf" 150 >/dev/null
+if "$BIN" detect "$TMP/constant_shading.pdf" | grep -q "transparency=yes"; then
+  echo "FAIL: constant_shading.pdf still has transparency"
+  fail=1
+fi
+cstypes="$("$BIN" detect "$TMP/constant_shading.pdf" | grep -oE 'type=[a-z]+' | tr '\n' ' ')"
+if [[ "$cstypes" != *"type=path"* || "$cstypes" == *"type=shading"* || "$cstypes" == *"type=image"* ]]; then
+  echo "FAIL: constant_shading.pdf was not collapsed to a vector fill (types: $cstypes)"
+  fail=1
+fi
+"$BIN" render "$ROOT/test/fixtures/constant_shading.pdf" "$TMP/cs.orig.bmp" >/dev/null
+"$BIN" render "$TMP/constant_shading.pdf" "$TMP/cs.flat.bmp" >/dev/null
+csreport="$(python3 "$ROOT/test/compare_render.py" "$TMP/cs.orig.bmp" "$TMP/cs.flat.bmp")"
+cschanged="${csreport#*changed=}"
+cschanged="${cschanged%% *}"
+if [[ "$cschanged" -ge 5000 ]]; then
+  echo "FAIL: constant_shading.pdf appearance check ($csreport)"
+  fail=1
+fi
+echo "constant_shading appearance: $csreport"
+
+# 5d. Embedded tile manager path (tiling mode 1 regular 2x2 grid): four
+#     clipped raster tiles, opaque and appearance-preserving.
+"$BIN" flatten "$ROOT/test/fixtures/transparent.pdf" "$TMP/tiled.pdf" 150 100 1 2 2 >/dev/null
+if "$BIN" detect "$TMP/tiled.pdf" | grep -q "transparency=yes"; then
+  echo "FAIL: tiled.pdf still has transparency"
+  fail=1
+fi
+"$BIN" render "$TMP/tiled.pdf" "$TMP/tiled.bmp" >/dev/null
+"$BIN" render "$ROOT/test/fixtures/transparent.pdf" "$TMP/tiled.orig.bmp" >/dev/null
+treport="$(python3 "$ROOT/test/compare_render.py" "$TMP/tiled.orig.bmp" "$TMP/tiled.bmp")"
+tchanged="${treport#*changed=}"
+tchanged="${tchanged%% *}"
+if [[ "$tchanged" -ge 5000 ]]; then
+  echo "FAIL: tiled.pdf appearance check ($treport)"
+  fail=1
+fi
+echo "tile manager appearance: $treport"
+
+# 5e. rewrite without a pdfium render document must never silently drop
+#     complex regions: low quality (complex regions enabled) must fail loudly.
+if "$BIN" rewrite "$ROOT/test/fixtures/mixed.pdf" "$TMP/rewrite_fail.pdf" 150 0 >/dev/null 2>"$TMP/rewrite.err"; then
+  echo "FAIL: rewrite silently ignored complex regions (expected failure)"
+  fail=1
+elif ! grep -q "complex regions" "$TMP/rewrite.err"; then
+  echo "FAIL: rewrite failure did not report complex regions: $(cat "$TMP/rewrite.err")"
+  fail=1
+fi
+
 # 6. Flattening keeps appearance. A lost or recoloured region would change at
 # least about 48000 pixels (one 105pt square at 150 dpi), so raster-edge noise
 # must stay below 5000. total guards against misreading the BMP header.
 # gradient.pdf and blend.pdf are the fixtures added after the binary analysis;
 # blend_hue.pdf covers the non-separable blend (Hue) vectorization; text.pdf
 # stays out because its glyph-edge noise (4806) is near the limit.
-for name in transparent overlap mixed separated gradient blend blend_hue; do
+for name in transparent overlap mixed separated gradient blend blend_hue stroke_vector; do
   "$BIN" flatten "$ROOT/test/fixtures/$name.pdf" "$TMP/$name.flat.pdf" 150 >/dev/null
   "$BIN" render "$ROOT/test/fixtures/$name.pdf" "$TMP/$name.orig.bmp" >/dev/null
   "$BIN" render "$TMP/$name.flat.pdf" "$TMP/$name.flat.bmp" >/dev/null
@@ -276,6 +350,12 @@ if [ $? -ne 0 ]; then fail=1; fi
 
 # 13. GridHash2D phase-2 outline-crossing accumulation (§6.35).
 if ! "$ROOT/build/grid_heuristic_test"; then
+  fail=1
+fi
+
+# 13b. Embedded tile manager (§6.10-6.11): mode 0/1/2, complexity run,
+#      adaptive tile page and whole-page port semantics.
+if ! "$ROOT/build/tile_manager_test"; then
   fail=1
 fi
 

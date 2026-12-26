@@ -24,7 +24,16 @@
 | `src/main.cpp` | CLI 진입점. 하위명령 분기 + `flatten`의 원본 바이트 직접 저장 | ✅ 활성 |
 | `src/pdf_rewriter.{hpp,cpp}` | **주 파이프라인.** 콘텐츠 인터프리터 + 재작성기. `RewriteConstantFill` | ✅ 활성 (2,136줄) |
 | `src/flatten_core.{hpp,cpp}` | **평면 맵(원자 영역 분해) + 합성.** `FlattenRegions`·`BlendChannel`·`PointInRegion` | ✅ 활성 |
-| `src/grid_heuristic.{hpp,cpp}` | **AVHash2D 격자 휴리스틱.** `GridHash2D` — 복잡/단순 영역 판정 | ✅ 활성 (신규) |
+| `src/grid_heuristic.{hpp,cpp}` | **AVHash2D 격자 휴리스틱.** `GridHash2D` — 복잡/단순 영역 판정, `getNextTile`/적응 타일, 클립 마스크, DQ 스팬, TextComplexityGrid | ✅ 활성 |
+| `src/stroke.{hpp,cpp}` | `CArcGenerator`·`ComputeActualStrokeWidth`/`ActuallyDoThinStroke`/`GetUserSpacePrecision`·`StrokeOutlinePath` 선언·`PolygonsToSdkPath` | ✅ 활성 |
+| `src/contour_generator.{hpp,cpp}` | AGM `ContourGenerator`(점/타입 → `Contour`, 단조 분해·접선 스냅) 포트 | ✅ 활성 |
+| `src/path_stroker.{hpp,cpp}` | `Contour`/`ContourSegment`(아크길이·클립·부분곡선·단조 극값) 포트 | ✅ 활성 |
+| `src/offset_computer.{hpp,cpp}` | `OffsetComputerLoop`(직선/베지어 오프셋, 최소제곱, 단조성) 포트 | ✅ 활성 |
+| `src/thick_stroker.{hpp,cpp}` | `ThickContourStroker`(조인·캡·오프셋 곡선·fast path) 포트 | ✅ 활성 |
+| `src/dash_stroker.{hpp,cpp}` | `DashContourStroker`(아크길이 대시·갭 임계값·하위 스트로커 재진입) 포트 | ✅ 활성 |
+| `src/path_stroker_runner.{hpp,cpp}` | AGM `PathStroker`(thin/dash/thick 디스패치, downsize) + `StrokeOutlinePath` 단일 구현 | ✅ 활성 |
+| `src/server_shape.{hpp,cpp}` | `AVServerShape` 판정·PaintServer traits 포트 | ✅ 활성 |
+| `src/tile_manager.{hpp,cpp}` | 임베디드 `AVAlphaFlattenPortManager` 타일 모드 0/1/2·adaptiveTilePage·클립 포트 | ✅ 활성 |
 | `src/cmyk.{hpp,cpp}` | lcms2 RGB→CMYK(BGRA8→CMYK8), 출력 의도 ICC | ✅ 활성 |
 | `src/transparency.{hpp,cpp}` | pdfium 객체 단위 투명도 탐지(`DetectPageTransparency`) | ✅ 활성 (diagnostic) |
 | `src/composite.{hpp,cpp}` | pdfium 렌더 + 영역 크롭(`CompositeRegion`) | ⚠️ v1 진단용 |
@@ -91,7 +100,8 @@ bash test/run-tests.sh                # 회귀 스위트 (빌드+실행)
 - `c/v/y`(베지어) → `FlattenBezier`(재귀 세분화, 평탄 허용오차 0.5)로 다각선 평탄화해 경로에 포함.
 - `rg/g/k/cs/scn` → 채움 색·색공간·특수색. `gs` → 알파·블렌드·오버프린트.
 - `sh` → `ShadingUse{name, alpha}` 기록(호출자가 `TryBakeShading`).
-- `Do`(이미지)·`S`(획)·`W`(클립)·비분리 블렌드(Hue/Saturation/Color/Luminosity)·`RG/G/K` → `vectorizable=false`.
+- **획 상태/연산자**(`w/J/j/M/d`·`RG/G/K`·`CS/SC/SCN`·`q/Q`): 스트로크 색·알파·굵기·캡·조인·마이터·대시를 별도 그래픽 상태로 추적한다. `S`/`s`(및 `B`/`b`의 획 부분)는 `emit_stroke`가 SDK 포팅 `RunPathStroker`/`PathStrokerOutlineSdkPath`로 사용자 공간 외곽선을 만든 뒤 CTM으로 사상해 **불투명 벡터 채움**(`PaintObj`)으로 평면 맵에 넣는다. `StrokeStyle`은 `getOutline`처럼 stroke-adjust=false·thin 정책 kNever를 쓰며 0폭은 1 device pixel 헤어라인으로 처리한다.
+- `f*`(짝수-홀수) · `B*`/`b*` · `Do`(이미지) · `W`/`W*`(클립) · 비분리 블렌드(Hue/Saturation/Color/Luminosity) → `vectorizable=false`(래스터 폴백).
 
 결과: `PaintObj{subpaths,color,alpha,blend,space,overprint,spot_name}` 목록 + `TextRun{font_name,font_size,tx,ty,glyphs,space,color,alpha}` 목록 + `shadings` + `vectorizable`.
 
@@ -111,6 +121,11 @@ bash test/run-tests.sh                # 회귀 스위트 (빌드+실행)
 4. `BlendChannel(cb,cs,mode)`이 ISO 32000-1 표 136의 분리 가능 12개 모드를 계산한다. 감산 CMYK는 잉크 값(백드롭 0)으로 합성한다.
 
 `WriteVector(regions)`가 각 `Region`을 색공간별 벡터 채움(`rg`/`k`/`scn`)으로 직렬화한다.
+
+### 4.4a 셰이딩 경로 (§6.12·§6.26·§6.31)
+
+- **상수 셰이딩:** `DetectConstantShading`이 FunctionType 2의 C0==C1을 증명하면 `flattenSmoothShadedRegion`의 상수 분기(상수 색 + 평면 맵 합성)로 페이지/BBOX 영역을 **불투명 벡터 채움**으로 접는다(색 근사 아님; 알파·블렌드는 평면 맵이 정확히 합성). 블렌드/오버프린트 셰이딩은 래스터 폴백한다.
+- **비상수 Level-3 셰이딩:** `TryBakeShading`이 FunctionType 2의 C0/C1에 상수 알파를 베이크해 `/Sh` 벡터 셰이딩을 보존한다(흰 배경·Normal 전제; 실패/다중 알파는 래스터 폴백). Freeform/복잡 함수·셰이딩+경로 겹침은 페이지 래스터 폴백.
 
 ### 4.5 8번 부속 — 텍스트 클립 (§6.12 `flattenTextRegion`)
 
@@ -138,6 +153,10 @@ Q
 - 페이지가 CMYK/특수색이면 `RasterizeCmyk` — pdfium BGRA8 렌더를 `cmyk.cpp`의 `ConvertBgraToCmyk`(lcms2, 출력 의도 ICC 또는 ISO Coated v2)로 DeviceCMYK8로 변환해 `/ColorSpace /DeviceCMYK` 이미지로 내보낸다.
 - RGB면 `RasterizeRgb` — DeviceRGB 이미지.
 - 이미지(`Do`) 단독은 그 CTM 경계(`has_bounds`)로 **영역만 잘라** 래스터화해 나머지 벡터를 보존한다.
+
+### 4.6a 임베디드 타일 매니저 경로 (§6.10·§6.11)
+
+`TileManager`는 모드 0(타일 없음, 페이지 클립)·1(`cols×rows` 균일 격자)·2(adaptiveTilePage: 알파 그룹 없으면 content bounds 1타일, 있으면 `determineAdaptiveTileBoundaries`)를 구현한다. `nextTile`/`getCurrentTile`/`getFlatteningPortForCurrentTile`/`getFlatteningPortForWholePage`는 §6.10·§6.11의 반환 규약(복잡도 차례 current=-1·공유 타일 배열·범위 밖 페이지 rect)을 따른다. `flatten`의 선택 인자(`tiling_mode cols rows`)로 배선되면 타일별 bbox를 pdfium으로 렌더해 **색 모델 보존 타일 이미지**로 출력한다(시각 결과 동일; 일반 모드 0은 기존 벡터 보존 경로).
 
 ### 4.7 10번 — `RewriteStream` (흰 배경 /ca 베이크)
 
@@ -167,26 +186,30 @@ Q
 | `flattenConstRegion` | 상수 영역 벡터 보존(§6.24) | 평면 맵 + `WriteVector` |
 | `flattenSmoothShadedRegion` | 셰이딩 벡터 보존(§6.26) | `TryBakeShading` |
 | `flattenTextRegion` | 글자 클립 보존(§6.12) | `WriteTextClip` (Tr 7) |
-| `flattenRasterRegion` | 복잡 영역 래스터(§6.15) | `RasterizeCmyk`/`RasterizeRgb` |
+| `flattenRasterRegion` | 복잡 영역 래스터(§6.15) | `RasterizeCmyk`/`RasterizeRgb`(bbox `floor-1`/`ceil+1`) |
+| `flattenSmoothShadedRegion` | 상수 셰이딩 접기 / 비상수 벡터 보존 (§6.26) | `DetectConstantShading` + 평면 맵 / `TryBakeShading` |
+| `expandStroke`/`getOutline` | 획→채움(§6.37) | `emit_stroke` + `PathStrokerOutlineSdkPath`(AGM 스트로커) |
+| `AVAlphaFlattenPortManager` | 임베디드 타일 매니저(§6.10·6.11) | `tile_manager.cpp` `TileManager` + CLI `tiling_mode cols rows` |
 | `BlendRow*` 템플릿 | 픽셀 블렌드 커널(§6.16/§6.27) | `BlendChannel` (표 136 12개 모드) |
 | 색 변환 하위시스템 | RGB/특수색→CMYK(§6.30) | `cmyk.cpp` lcms2 |
 
 **의도적으로 다르거나 생략한 것:**
 - 상용은 "글자 외곽선(useTextOutlines)"과 "글자 클립"을 설정으로 고른다. 이 구현은 **글자 클립이 기본**이며(`WriteTextClip`), 흰 배경 단독 텍스트는 `/ca` 베이크로 처리한다.
-- 임베디드용 타일 매니저(`AVAlphaFlattenPortManager` 옵션 2, §6.10/§6.11)는 구현하지 않았다 — 일반 경로(`RemoveTransparency`, §6.20)가 한 번의 `ShowPage`로 처리하듯, 이 구현도 한 번의 재작성으로 처리한다.
+- 임베디드 타일 매니저는 `TileManager`로 구현·배선했지만, 타일 모드 출력은 타일별 클립 래스터(색 모델 보존)로 단순화했다. 일반 경로(모드 0, §6.20)는 한 번의 재작성으로 벡터를 보존한다.
+- `rewrite`는 pdfium 렌더 문서 없이 동작하므로 복잡 영역(`quality<100`)이 필요한 페이지는 무음 누락 대신 명시적 실패한다.
 
 ---
 
 ## 6. CLI 인터페이스
 
 ```
-flatten-pdf <subcommand> <input.pdf> [output] [dpi]
+flatten-pdf <subcommand> <input.pdf> [output] [dpi] [quality] [tiling_mode cols rows]
 ```
 
 | 하위명령 | 동작 | 비고 |
 |---|---|---|
-| `flatten <in> <out> <dpi>` | **프로덕션.** `RewriteConstantFill` + 바이트 직접 저장 | `dpi` 기본 150 |
-| `rewrite <in> <out>` | `RewriteConstantFill` 단독(래스터용 `render_doc` 없음) | 진단 |
+| `flatten <in> <out> [dpi] [quality] [tiling_mode cols rows]` | **프로덕션.** `RewriteConstantFill` + 바이트 직접 저장 | `dpi` 150, `quality` 100, 타일링 0(없음) |
+| `rewrite <in> <out> [dpi] [quality]` | `RewriteConstantFill` 단독(래스터용 `render_doc` 없음) | 복잡 영역 필요 시 명시 실패(무음 누락 없음) |
 | `render <in> [out.bmp]` | 페이지 0을 BMP로 렌더(스모크) | 진단 |
 | `detect <in>` | 투명도 탐지 출력 | 진단 |
 | `regions` / `composite` / `tiles` | v1 원자 셀·크롭 합성·구 격자 타일 | 진단(구 코드 경로) |
@@ -197,9 +220,9 @@ flatten-pdf <subcommand> <input.pdf> [output] [dpi]
 
 **랩퍼가 두 곳에 있다 — 용도가 다르다.**
 
-1. `src/index.ts`(이 패키지) — `@publix/pdf-flatten`의 `flattenPdf(input,output,{dpi,binaryPath})` + `resolveFlattenPdfBin()`. 이진 위치만 해석하고 `execFile('flatten …')`를 호출하는 최소 래퍼. `PDF_FLATTEN_BIN` 환경변수 우선, 기본은 `../build/flatten-pdf`.
+1. `src/index.ts`(이 패키지) — `@publix/pdf-flatten`의 `flattenPdf(input,output,{dpi,quality,binaryPath})` + `resolveFlattenPdfBin()`. 이진 위치만 해석하고 `execFile('flatten … dpi quality')`를 호출하는 최소 래퍼. `PDF_FLATTEN_BIN` 환경변수 우선, 기본은 `../build/flatten-pdf`. `quality`는 0~100(기본 100)으로 검증한다.
 
-2. `packages/pdf-renderer/src/document-pdf/flatten-pdf.ts` — `@publix/pdf-renderer`의 `flattenPdf`. 입력 존재·경로 상이(심링크/하드링크 포함)·stderr 표출·출력 검증을 추가로 수행하고 `@publix/core` 로거를 쓴다. (동일한 `execFile` 패턴이지만 검증·로깅 계층이 더 두껍다.)
+2. `packages/pdf-renderer/src/document-pdf/flatten-pdf.ts` — `@publix/pdf-renderer`의 `flattenPdf`. 입력 존재·경로 상이(심링크/하드링크 포함)·stderr 표출·출력 검증·`quality`(0~100, 기본 100) 검증/전달을 추가로 수행하고 `@publix/core` 로거를 쓴다. (동일한 `execFile` 패턴이지만 검증·로깅 계층이 더 두껍다.)
 
 **pdf-gen과의 관계(배선 예정, 아직 배선 안 함).** 위 래퍼들이 곧 **pdf-gen이 PDF/X-1 투명도 해소 단계에서 호출할 수 있는 "배선 가능한 구조"**다. 요구사항은 "배선될 수 있는 구조"이지 "배선"이 아니므로, `apps/cts/pdf-gen`의 생성 파이프라인(`cts-generate-document-pdf.ts`)에는 아직 아무 호출도 넣지 않았다. PDF/X-1a를 실제로 지원할 때 `flattenPdf`를 생성 직후 호출해 투명도를 해소하면 된다. PDF/X-1a의 카탈로그·XMP·OutputIntent 스탬핑도 이 모듈 범위 밖이다.
 
@@ -207,17 +230,21 @@ flatten-pdf <subcommand> <input.pdf> [output] [dpi]
 
 ## 8. 테스트·검증
 
-`bash test/run-tests.sh`가 빌드 후 8개 검사를 수행한다.
+`bash test/run-tests.sh`가 빌드 후 다음 검사를 수행한다.
 
 | # | 검사 | 근거 |
 |---|---|---|
 | 1 | transparent.pdf → 투명도 잔존 없음 | — |
-| 2/2b/2c | 상수 채움·축 셰이딩·CMYK 셰이딩 벡터 보존(이미지 없음·`/ColorSpace /DeviceCMYK`) | §6.24/§6.26/§6.31 |
-| 3/3b/3c/3d | 불투명 통과·근-불투명·텍스트 /ca 베이크·비흰 배경 텍스트 클립(이미지 없음) | §6.8/§6.12 |
+| 2/2b/2c/2d | 상수 채움·축/CMYK 셰이딩 벡터 보존, quality 0 복잡 타일(벡터+이미지, 외형 유지) | §6.20/§6.24/§6.26/§6.31 |
+| 3계열 | 불투명·근-불투명·텍스트 `/ca`·비흰 배경 글리프 클립·blend/overprint/spot·비분리 블렌드·그룹/클립/SMask/CJK | §6.8/§6.12/§6.17/§6.27 |
 | 4 | overlap.pdf → 7개 원자 셀 | §6.25 |
-| 5/7 | separated/transparent → 적응 타일 분할 | 구 `region_growing`(진단) |
-| 6 | 원본 vs 평탄본 픽셀 비교(차이 <5000) | pdfium 렌더 대조 |
+| 5/5b/5c/5d/5e | 적응 타일·**획→채움 벡터화**·**상수 셰이딩 접기**·**임베디드 타일 매니저**·`rewrite` 복잡 영역 실패 보고 | §6.10/6.11/6.26/6.37 |
+| 6 | 원본 vs 평탄본 픽셀 비교(차이 <5000; stroke_vector 포함) | pdfium 렌더 대조 |
 | 8 | **스펙-직역 오라클** + 부정 통제 | `test/reference_model.py`(§6.33) |
+| 9~12 | ExtGState 재적용 리셋·shading+fill 래스터·암호화 거부·인접 등색 면 병합 | §8.4.5/§6.12/§6.25 |
+| 13/13b | `GridHash2D` 교차 누적·DQ 스팬 / `TileManager` 모드 0/1/2 | §6.10/6.11/6.35/6.36 |
+| 14~18 | `contour_generator`·`offset_computer`·`thick_stroker`·`arc_generator`·`dash_stroker`·`path_stroker_runner` 단위 시험 | §6.37 |
+| 19 | SDK 직접 실행 프로브(A1~A5, B6~B8, C1~C4; C2 확장 square/round cap·dot) — C3/C5는 라이선스·호스트 스택 필요로 SKIP | §7.4 |
 
 **3방향 렌더 하네스**(`test/render_harness.py` + `verify_print_quality.py`)는 pdfium·gs·스펙 모델을 함께 돌려 인쇄 RIP에서만 보이는 실패(가는 선 소실·특수색/오버프린트 소실)를 잡는다(§6.34).
 
@@ -225,13 +252,12 @@ flatten-pdf <subcommand> <input.pdf> [output] [dpi]
 
 ## 9. 한계·미해결
 
-- **상용 SDK 실행 대조(R1·R5)** 는 미수행 — SDK가 `No License`(0x1009)라 샘플 실행이 차단된다. 스펙-직역 오라클(§6.33)이 그 공백을 부분 대체한다.
-- **셀 값 코드(1/25/100)의 내부 의미**는 정적 분석 한계로 완전히 확정되지 않았다(§7.4). 이 구현은 알파 영역=1, 스무드 셰이딩=100으로 매핑했고, 품질 100(복잡 영역 꺼짐)에서 임계값 0xFFFF로 모든 영역을 "단순"으로 보낸다.
+- **상용 SDK 실행 대조(R1·R5)** 는 미수행 — SDK가 `No License`(0x1009)라 공개 API 평탄화 실행이 차단된다. 라이선스 불요 내부 함수(SDK 프로브 A1~A5·B6~B8·C1~C4)는 실행 대조했고, 스펙-직역 오라클(§6.33)·pdfium 렌더 대조가 공백을 부분 대체한다. C3(격자)·C5(DQ 스팬)는 AGM 호스트 포트 스택/전체 SDK 경로가 필요해 여전히 SKIP이며, C5는 정적 분석 규칙으로만 고정했다.
+- **셀 값 코드(1/25/100)의 내부 의미**는 정적 분석으로 확정했고(§6.3·§6.35), 품질 100에서 임계값 0xFFFF로 복잡 영역이 꺼진다.
 - **텍스트 CTM**: `InterpretContent`는 텍스트 위치(`tx`,`ty`)에 CTM을 적용하지 않는다. 회전/축척된 텍스트가 비흰 배경 위에 있으면 글리프 클립 위치가 어긋날 수 있다(단순 `Td`만 정확). 픽스처에는 회전 텍스트가 없다.
 - **중첩 투명도 그룹·SMask의 전체 조합(R4 행렬)** 은 픽스처 일부로만 검증했다 — 수십~수백 조합의 곱집합 전수 검증은 미완.
+- **임베디드 타일 모드**는 타일별 클립 래스터로 구현해 시각·색 모델은 보존하지만, 타일 내부 벡터 재출력은 일반 모드(0)가 담당한다.
 - `region_growing`·`flatten`·`composite`·`region`의 v1 코드는 진단 하위명령에만 쓰이므로 정리 대상이다.
-
----
 
 ## 10. 관련 문서
 

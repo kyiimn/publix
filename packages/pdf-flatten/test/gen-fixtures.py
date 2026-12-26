@@ -408,6 +408,30 @@ def cjk_text_pdf():
           b"/Descent -200 /CapHeight 700 /StemV 80 >>"])
 
 
+def stroke_vector_pdf():
+    # A semi-transparent red fill plus opaque stroked paths (solid and dashed
+    # round-cap). The stroke operators must be converted to opaque vector fills
+    # through the AGM stroker (never left transparent or silently rasterized).
+    resources = b"<< /ExtGState << /GS1 4 0 R >> >>"
+    stream = (b"q /GS1 gs 1 0 0 rg 150 150 200 200 re f Q\n"
+              b"0 0 0 RG 4 w 100 400 m 400 400 l S\n"
+              b"0 0 1 RG 3 w 1 J [12 8] 0 d 300 100 m 300 500 l S\n")
+    return page_objects(SEMI_TRANSPARENT, resources, stream, [])
+
+
+def constant_shading_pdf():
+    # A provably constant smooth shading (FunctionType 2 C0 == C1). The
+    # flattenSmoothShadedRegion constant branch must collapse it to an opaque
+    # vector fill (composited with alpha), not leave transparency or rasterize.
+    resources = b"<< /ExtGState << /GS1 4 0 R >> /Shading << /Sh1 5 0 R >> >>"
+    stream = b"/GS1 gs\n/Sh1 sh\n"
+    return page_objects(SEMI_TRANSPARENT, resources, stream, [
+        (b"<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [100 100 400 300] "
+         b"/Function 6 0 R /Extend [true true] >>"),
+        b"<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [1 0 0] /N 1 >>",
+    ])
+
+
 def main():
     out_dir = sys.argv[1] if len(sys.argv) > 1 else "fixtures"
     os.makedirs(out_dir, exist_ok=True)
@@ -438,6 +462,8 @@ def main():
         "shading_plus_fill.pdf": shading_plus_fill_pdf(),
         "encrypted.pdf": encrypted_pdf(),
         "stitch.pdf": stitch_pdf(),
+        "stroke_vector.pdf": stroke_vector_pdf(),
+        "constant_shading.pdf": constant_shading_pdf(),
     }
     for name, data in fixtures.items():
         path = os.path.join(out_dir, name)

@@ -1,13 +1,13 @@
-// Path stroker — stroke outline generation per PDF 32000-1 §8.4.3.3 and the
-// AGM stroker width/arc rules (docs/REVERSE_ENGINEERING.md §6.37).
+// Path stroker — AGM PathStroker core types and helpers
+// (docs/REVERSE_ENGINEERING.md §6.37).  Outline generation itself lives in
+// `path_stroker_runner.{hpp,cpp}` (ContourGenerator -> OffsetComputerLoop ->
+// ThickContourStroker/DashContourStroker), using the AGM width/arc rules
+// ported here (`computeActualStrokeWidth` 0x626d60, `CArcGenerator` 0x5243a0).
 //
 // `AVHash2D::stroke` flattens the path in user space, the port strokes it and
-// the non-AA DQ spans mark the grid. The stroke region follows ISO 32000-1
-// §8.4.3.2 — points within half the line width of the path *in user space* —
-// so the outline is built in user space with a circular pen and mapped to
-// device (cell) space afterwards; anisotropic CTMs therefore vary thickness
-// by orientation as the standard requires. Device-space width adjustment
-// mirrors `PathStrokerParams::computeActualStrokeWidth` (AGM 0x626d60).
+// the non-AA DQ spans mark the grid.  The outline is built in user space and
+// mapped to device (cell) space afterwards; anisotropic CTMs therefore vary
+// thickness by orientation as ISO 32000-1 §8.4.3.2 requires.
 
 #ifndef PDF_FLATTEN_STROKE_HPP_
 #define PDF_FLATTEN_STROKE_HPP_
@@ -126,21 +126,22 @@ bool ActuallyDoThinStroke(ThinStrokePolicy policy, double width_user,
 /// @returns The user-space precision.
 double GetUserSpacePrecision(double m0, double m1, double m2, double m3);
 
-/// Builds the stroke outline as an SDK path (CCW closed loops) in the same
-/// user (page) coordinate space as @p path.
+/// Builds the stroke outline as an SDK path in the same user (page)
+/// coordinate space as @p path, through the SDK-verified AGM `PathStroker`
+/// pipeline (`ContourGenerator` -> `OffsetComputerLoop` -> `ThickContourStroker`
+/// / `DashContourStroker`; `PathStroker` 0x527a70).  There is no separate
+/// ISO fallback stroker: caps, joins, dashes, cubic offset curves, thin
+/// hairlines and width decisions all use the ported AGM implementation.
 ///
-/// Per ISO 32000-1 §8.4.3.3 each loop is one edge quad, an outer-side join
-/// wedge (miter clamped by the miter limit / round / bevel) or a cap (butt /
-/// round / square). Round joins, round caps and round dots are emitted as
-/// cubic Bezier arcs using the AGM `CArcGenerator` control factor
-/// `lambda = (4/3) tan(theta/4)` quantised by `round(128 * cos theta)`
-/// (`gLambdaTable`, 0x6243a0/0x66f950), so later curve flattening uses the
-/// caller's own `FlattenCurveSdk` tolerance instead of a fixed tessellation.
-/// Dash patterns split the flattened subpath first (§8.4.3.2).
+/// `style.width` is taken as the already-resolved user-space width; callers
+/// that need device-width snapping or minimum-width adjustment compute it
+/// before calling (as `GridHash2D::StrokePath` does).  `style.flatness` is
+/// not used for stroking; `StrokeOutline` uses it only to flatten the emitted
+/// cubic arcs into polygons.
 ///
-/// @param path  Path in user space (cubics flattened with `style.flatness`).
+/// @param path  Path in user space.
 /// @param style Stroke parameters in the same space.
-/// @returns Closed loop path (move, line/cubic segments, close per loop).
+/// @returns Closed outline path (move, line/cubic segments, close per loop).
 /// @example
 ///   // Square cap segment (0,0)-(10,0), width 2: one loop extending to x=11.
 ///   auto outline = StrokeOutlinePath(
@@ -148,12 +149,12 @@ double GetUserSpacePrecision(double m0, double m1, double m2, double m3);
 ///       StrokeStyle{2.0, 2, -1, 0});
 SdkPath StrokeOutlinePath(const SdkPath& path, const StrokeStyle& style);
 
-/// Polygon form of `StrokeOutlinePath`: flattens the outline's cubic arcs
-/// with `FlattenCurveSdk` using the squared tolerance `style.flatness²`.
+/// Polygon form of `StrokeOutlinePath`: flattens the emitted cubic arcs with
+/// `FlattenCurveSdk` using the squared tolerance `style.flatness²`.
 ///
 /// @param path  Path in user space.
 /// @param style Stroke parameters.
-/// @returns Closed CCW outline loops as point lists.
+/// @returns Closed outline loops as point lists.
 std::vector<std::vector<Pt>> StrokeOutline(const SdkPath& path,
                                            const StrokeStyle& style);
 

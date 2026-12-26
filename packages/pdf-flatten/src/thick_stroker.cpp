@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 #include <vector>
 
 namespace pdf_flatten {
@@ -594,17 +595,20 @@ void ThickContourStroker::addJoin(StrokePath* path,
   const bool flag_join = (loop.segment != nullptr) &&
                          ((loop.segment->flags & mask) != 0u);
 
-  // near-coincident test (2*16*eps*|coord| per axis) and L1 floor.
+  // Near-coincident test against the newly emitted offset point `s`
+  // (0x5216df..0x521741): 2 * 16 * FLT_EPSILON * |last_offset| per axis, then
+  // the L1 distance is compared with `offset_.precision`; a coincident join is
+  // skipped entirely when it falls inside the precision floor.
   float ex = std::fabs(last_offset_.x) * kFloatEps * 16.0f;
   bool nearly_equal;
-  if (ex + ex < std::fabs(last_offset_.x - q.x)) {
+  if (ex + ex < std::fabs(last_offset_.x - s.x)) {
     nearly_equal = false;
   } else {
     ex = std::fabs(last_offset_.y) * kFloatEps * 16.0f;
-    if (ex + ex < std::fabs(last_offset_.y - q.y)) {
+    if (ex + ex < std::fabs(last_offset_.y - s.y)) {
       nearly_equal = false;
     } else {
-      const float l1 = std::fabs(last_offset_.x - q.x) + std::fabs(last_offset_.y - q.y);
+      const float l1 = std::fabs(last_offset_.x - s.x) + std::fabs(last_offset_.y - s.y);
       if (l1 <= offset_.precision) return;
       nearly_equal = true;
     }
@@ -638,8 +642,10 @@ void ThickContourStroker::addJoin(StrokePath* path,
     addRoundJoin(path, last_oncurve_, last_offset_, q, s);
   } else if (choice == 0) {
     addMiterJoin(path, last_oncurve_, last_offset_, q, s, loop, param3);
+  } else {
+    // 0x5218d8: the binary throws CBIBError("invalid line join type").
+    throw std::runtime_error("invalid line join type");
   }
-  // other values: binary throws "invalid line join type"; this port ignores.
 }
 
 // ---------------------------------------------------------------------------
@@ -672,24 +678,42 @@ void ThickContourStroker::addCap(StrokePath* path, bool reversed) {
       last_offset_ = mirror;
       break;
     }
-    case 2:
-    case 0x100: {  // square / extended
-      // Standard square cap: extend both end offset points by the stroke
-      // direction (perp of the halfwidth vector v, whose magnitude is
-      // halfwidth) and connect.  The binary's exact vertex order at
-      // 0x5219c0..0x521b70 is not covered by the required numeric tests, so
-      // this reconstruction is flagged as residual uncertainty in the report.
-      const AimPoint ext{-vy, vx};  // perp(v), magnitude = halfwidth
-      path->LineTo(AimPoint{prev.x + ext.x, prev.y + ext.y});
-      path->LineTo(AimPoint{mirror.x + ext.x, mirror.y + ext.y});
+    case 0x100: {  // square variant B (0x521ac2..0x521b23)
+      // q + perp_cw(v), then mirror.
+      const AimPoint ext{vy, -vx};
+      path->LineTo(AimPoint{q.x + ext.x, q.y + ext.y});
       path->LineTo(mirror);
       ++count_;
       last_oncurve_ = q;
       last_offset_ = mirror;
       break;
     }
+    case 2: {  // square (0x521bc7..0x521d62)
+      // The binary extrudes from the *previous offset point*, not from q:
+      // ext = perp_cw(v) = (v.y, -v.x), prev_ext = prev + ext,
+      // mirror = q - v = 2q - prev, mirror_ext = mirror + ext.
+      // When the previous op is a line it overwrites that endpoint with
+      // prev_ext and appends only mirror_ext; otherwise it appends prev_ext,
+      // mirror_ext and mirror.  State always stores last_offset_ = mirror.
+      const AimPoint ext{vy, -vx};
+      const AimPoint prev_ext{prev.x + ext.x, prev.y + ext.y};
+      const AimPoint mirror_ext{mirror.x + ext.x, mirror.y + ext.y};
+      if (path->last_op() == 1) {
+        path->OverwriteLastPoint(prev_ext);
+        path->LineTo(mirror_ext);
+      } else {
+        path->LineTo(prev_ext);
+        path->LineTo(mirror_ext);
+        path->LineTo(mirror);
+      }
+      ++count_;
+      last_oncurve_ = q;
+      last_offset_ = mirror;
+      break;
+    }
     default:
-      return;  // invalid cap: binary throws
+      // 0x521b75: the binary throws CBIBError("invalid line cap type").
+      throw std::runtime_error("invalid line cap type");
   }
   need_join_ = false;
   new_offset_ = false;

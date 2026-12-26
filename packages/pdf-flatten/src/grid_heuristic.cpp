@@ -85,6 +85,49 @@ std::vector<std::vector<Pt>> FlattenSdkPath(const SdkPath& path, float tol) {
   return out;
 }
 
+/// Flattens an SDK path for `AVHash2D::stroke` while preserving each
+/// subpath's open/closed state. `AVFlattenCurvePathStreamAPI` in the binary
+/// receives the live path (not a polygon list), so a stroke of an open path
+/// must stay open for end caps; only an explicit close-path produces a close
+/// op.
+///
+/// @param path SDK path (subpaths of move/line/cubic/close segments).
+/// @param tol  `flattenCurve` tolerance (squared distance threshold).
+/// @returns Flattened SDK path with line segments and preserved closes.
+SdkPath FlattenSdkPathForStroke(const SdkPath& path, float tol) {
+  SdkPath out;
+  for (const auto& sp : path) {
+    std::vector<Pt> pts;
+    bool closed = false;
+    for (const SdkSeg& seg : sp) {
+      if (seg.kind == 0) {
+        pts.clear();
+        pts.push_back(seg.p0);
+      } else if (seg.kind == 1) {
+        if (!pts.empty()) pts.push_back(seg.p0);
+      } else if (seg.kind == 2 && !pts.empty()) {
+        FlattenCurveSdk(pts.back(), seg.p0, seg.p1, seg.p2, tol, 0, &pts);
+      } else if (seg.kind == 3) {
+        closed = true;
+      }
+    }
+    if (pts.empty()) continue;
+    std::vector<SdkSeg> fsp;
+    fsp.reserve(pts.size() + (closed ? 1 : 0));
+    for (size_t i = 0; i < pts.size(); ++i) {
+      SdkSeg s;
+      s.kind = (i == 0) ? 0 : 1;
+      s.p0 = pts[i];
+      fsp.push_back(s);
+    }
+    if (closed) {
+      fsp.push_back(SdkSeg{3, Pt{}, Pt{}, Pt{}});
+    }
+    out.push_back(std::move(fsp));
+  }
+  return out;
+}
+
 }  // namespace
 
 void GridHash2D::Init(const Rect& bounds, double a, uint32_t max_cells_bytes) {
@@ -627,10 +670,11 @@ std::vector<uint8_t> RasterizeClipLayer(
           if (end_minus) {
             ex -= 1;
           } else {
-            // `cmp r14w,1` / `sbb r9w,0xffff` (0x4a2028): a sub-pixel left end
-            // moves the start out by one cell, an exactly cell-aligned left
-            // end moves it in by one cell.
-            sx += ((x0 & 0xffff) != 0) ? 1 : -1;
+            // `cmp r14w,1` / `sbb r9w,0xffff` (0x4a2028): a sub-pixel left
+            // end (x0 low16 != 0) moves the start out by one cell; an exactly
+            // cell-aligned left end keeps `start` unchanged (sbb add 1 - CF
+            // with CF=1 yields +0).
+            sx += ((x0 & 0xffff) != 0) ? 1 : 0;
           }
         }
         parity ^= 1;
@@ -932,22 +976,8 @@ void GridHash2D::StrokePath(const SdkPath& path, const StrokeStyle& style,
   }
   const float fill_tol = 0.0001f / denom;
   // AVHash2D::stroke flattens the page path first (`AVFlattenCurvePathStreamAPI`,
-  // tolerance 0.0001 / det) and the port strokes the resulting polyline.
-  const std::vector<std::vector<Pt>> polys = FlattenSdkPath(path, fill_tol);
-  SdkPath page_path;
-  page_path.reserve(polys.size());
-  for (const auto& sp : polys) {
-    std::vector<SdkSeg> psp;
-    psp.reserve(sp.size() + 1);
-    for (size_t i = 0; i < sp.size(); ++i) {
-      SdkSeg seg;
-      seg.kind = (i == 0) ? 0 : 1;
-      seg.p0 = sp[i];
-      psp.push_back(seg);
-    }
-    psp.push_back(SdkSeg{3, Pt{}, Pt{}, Pt{}});
-    page_path.push_back(std::move(psp));
-  }
+  // tolerance 0.0001 / det) while preserving each subpath's open/closed state.
+  const SdkPath page_path = FlattenSdkPathForStroke(path, fill_tol);
   // AVStrokeLeafNode::getOutline derives flatness = pathDPI != 0 ? 9/pathDPI :
   // 0.125, and StrokeParams::StrokePath scales the matrix linear part by
   // 1/flatness before computeActualStrokeWidth (AGM 0x447720/0x447ac0).
@@ -977,11 +1007,10 @@ void GridHash2D::StrokePath(const SdkPath& path, const StrokeStyle& style,
                            m0s, 0.0, 0.0, m3s)) {
     return;
   }
-  // ISO 32000-1 §8.4.3.2: stroke points within half the line width of the
-  // path in *user* space, so the pen is circular in page space and the grid
-  // matrix maps the outline to cells (anisotropic CTMs vary thickness by
-  // orientation). A zero width is the thinnest line at device resolution:
-  // one device pixel — here one grid cell.
+  // Stroke outline generation is the SDK-verified AGM PathStroker pipeline
+  // (`StrokeOutlinePath` -> RunPathStroker): user-space stroke geometry with
+  // the caller-resolved width, then the float32 grid matrix maps control
+  // points to cells.  A zero width is one device pixel (here one grid cell).
   double width_final = width_scaled;
   if (!(width_final * s_max > 0.0)) {
     width_final = (s_max > 0.0) ? (1.0 / s_max) : 0.0;
@@ -1180,27 +1209,65 @@ TextComplexityGrid::TextComplexityGrid(const GridHash2D& grid) : grid_(grid) {
   cell_ids_.assign(n, 0);
 }
 
+uint16_t TextComplexityGrid::AddCurTextToList(uint16_t cell_word) {
+  // Exact binary semantics (0x18a270):
+  //   cell word == 0 -> allocate a new list (1-based id), append the current
+  //   record, return the new id; non-zero -> treat it as an existing 1-based
+  //   list id, append the current record, return the same id.  The record is
+  //   allocated lazily by the first call when EnterTextGroup started one.
+  uint16_t id = cell_word;
+  if (id == 0) {
+    if (lists_.size() >= 0xFFFF) {
+      return 0;  // 16-bit cell word cannot represent a larger id
+    }
+    lists_.emplace_back();
+    id = static_cast<uint16_t>(lists_.size());
+  }
+  if (id <= lists_.size() && cur_record_ >= 0) {
+    // The binary appends the record for every covered cell (duplicates are
+    // harmless because DrawObject tracks last_object per record).
+    lists_[id - 1].push_back(cur_record_);
+  }
+  return id;
+}
+
 int TextComplexityGrid::EnterTextGroup(const SdkPath& bounds_path) {
   const int rec = static_cast<int>(counts_.size());
   counts_.push_back(0);
   last_object_.push_back(-1);
+  cur_record_ = rec;
   const std::vector<uint8_t> mask = grid_.PathMask(bounds_path);
   for (size_t i = 0; i < mask.size(); ++i) {
     if (mask[i] == 0) {
       continue;
     }
-    uint16_t id = cell_ids_[i];
-    if (id == 0) {
-      if (lists_.size() >= 0xFFFF) {
-        continue;  // the binary stores the list id in a 16-bit cell word
-      }
-      lists_.emplace_back();
-      id = static_cast<uint16_t>(lists_.size());
-      cell_ids_[i] = id;
-    }
-    lists_[id - 1].push_back(rec);
+    cell_ids_[i] = AddCurTextToList(cell_ids_[i]);
   }
+  cur_record_ = -1;
   return rec;
+}
+
+uint16_t TextComplexityGrid::CellListId(int x, int y) const {
+  if (x < 0 || y < 0 || x >= grid_.Width() || y >= grid_.Height()) {
+    return 0;
+  }
+  const size_t i = static_cast<size_t>(y) * grid_.Width() + x;
+  return i < cell_ids_.size() ? cell_ids_[i] : 0;
+}
+
+void TextComplexityGrid::SetCellListId(int x, int y, uint16_t word) {
+  if (x < 0 || y < 0 || x >= grid_.Width() || y >= grid_.Height()) {
+    return;
+  }
+  const size_t i = static_cast<size_t>(y) * grid_.Width() + x;
+  if (i < cell_ids_.size()) {
+    cell_ids_[i] = word;
+    if (word > lists_.size()) {
+      // Model a caller-supplied pre-existing list id (the binary expects every
+      // non-zero cell word to reference an already allocated list).
+      lists_.resize(word);
+    }
+  }
 }
 
 void TextComplexityGrid::DrawObject(const SdkPath& path, uint16_t code) {
@@ -1214,9 +1281,11 @@ void TextComplexityGrid::DrawObject(const SdkPath& path, uint16_t code) {
     if (id == 0 || id > lists_.size()) {
       continue;
     }
+    // drawObjectBlendModeCB (0x18a5d0): each distinct object updates a record
+    // at most once per list walk via the record's last-object id at +8.
     for (const int rec : lists_[id - 1]) {
       if (last_object_[rec] == cur_object_) {
-        continue;  // one increment per distinct object and text group
+        continue;
       }
       last_object_[rec] = cur_object_;
       counts_[rec] += code;

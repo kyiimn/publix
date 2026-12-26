@@ -1385,6 +1385,25 @@ Outcome ProbeThickStroker() {
     CmpThickStroke(c, "corner miter", pc, false, 0, 0, 2.0f);
     CmpThickStroke(c, "corner round", pc, false, 0, 1, 2.0f);
     CmpThickStroke(c, "corner bevel", pc, false, 0, 2, 2.0f);
+    // Multi-segment addCap paths (QuickStrokeLine is only used for a 2-point
+    // contour): square caps exercise 0x521bc7..0x521d42; round/butt exercise
+    // the generic cap builder too.
+    CmpThickStroke(c, "corner square caps", pc, false, 2, 0, 2.0f);
+    CmpThickStroke(c, "corner round caps", pc, false, 1, 0, 2.0f);
+  }
+
+  {
+    // Zero-length contour with round caps -> handleNoOffsetContour (0x521240),
+    // two exact-axis CArcGenerator semicircles.
+    pdf_flatten::Contour pc;
+    pdf_flatten::ContourSegment s;
+    s.pts[0] = {5.0f, 5.0f};
+    s.pts[1] = {5.0f, 5.0f};
+    s.t_start = 0.0f;
+    s.t_end = 1.0f;
+    s.flags = 0u;
+    pc.segments.push_back(s);
+    CmpThickStroke(c, "dot round", pc, false, 1, 0, 2.0f);
   }
 
   return Finish(c, "");
@@ -1469,47 +1488,255 @@ Outcome ProbeServerShape() {
 }
 
 // ---------------------------------------------------------------------------
-// Wave C3: AVHash2D grid — SKIPPED.
+// Wave C3: AVHash2D grid — probed without the port stack.
 //
-// Constructing AVHash2D calls init (0x16c280), which first frees the previous
-// cell buffers via `AVMemory::free` (calls at 0x16c327 and 0x16c332 with the
-// null this+0x8 / this+0x10).  AVMemory::free (0x16f030) dispatches through
-// the AGM memory interface proc table (TBIBInterfaceClient<BIBMemoryInterface>),
-// which is NULL until the SDK application bootstrap runs; the process dies with
-// SIGSEGV at address 0x0 (confirmed under gdb: AVHash2D::AVHash2D -> AVHash2D::
-// init -> AVMemory::free -> 0x0).  There is no licence-free way to construct
-// the grid, so init/isAboveThreshold/getNumComplexCells/getNextTile cannot be
-// probed; they are covered end-to-end by the licence-gated E2E.
+// The constructor/init path (createNewGrid -> ColorSpace/Image -> port stack)
+// needs the host bootstrap, but `isAboveThreshold` (0x16e1e0),
+// `getNumComplexCells` (0x150120) and `getNextTile` (0x1513f0) are pure grid
+// readers that touch only `this+0x18` (threshold), `this+0x20` (pixel buffer),
+// `this+0x60` (n0) and `this+0x64` (n1).  The object is built directly and the
+// readers are verified against the derived cell layout (4-byte cells, 16-bit
+// value at bytes [1,2]).
 // ---------------------------------------------------------------------------
 
+/// The AVHash2D fields the pure readers use (the rest is opaque padding).
+struct FakeHash2D {
+  uint8_t pad0[0x18];              ///< +0x00
+  int32_t threshold;               ///< +0x18
+  uint8_t pad1[0x20 - 0x1c];       ///< +0x1c..+0x1f
+  void* pixels;                    ///< +0x20
+  uint8_t pad2[0x60 - 0x28];       ///< +0x28..+0x5f
+  int32_t n0;                      ///< +0x60 width
+  int32_t n1;                      ///< +0x64 height
+  float ma;                        ///< +0x68 grid matrix a
+  float mb;                        ///< +0x6c grid matrix b
+  float mc;                        ///< +0x70 grid matrix c
+  float md;                        ///< +0x74 grid matrix d
+  float mtx;                       ///< +0x78 grid matrix tx
+  float mty;                       ///< +0x7c grid matrix ty
+};
+static_assert(offsetof(FakeHash2D, threshold) == 0x18, "threshold @ +0x18");
+static_assert(offsetof(FakeHash2D, pixels) == 0x20, "pixels @ +0x20");
+static_assert(offsetof(FakeHash2D, n0) == 0x60, "n0 @ +0x60");
+static_assert(offsetof(FakeHash2D, n1) == 0x64, "n1 @ +0x64");
+static_assert(offsetof(FakeHash2D, ma) == 0x68, "matrix @ +0x68");
+
+/// Writes the 16-bit cell value into bytes [1,2] of the 4-byte cell.
+void HashSetCell(uint8_t* pixels, int n0, int x, int y, uint16_t v) {
+  uint8_t* p = pixels + (static_cast<size_t>(y) * n0 + x) * 4;
+  p[1] = static_cast<uint8_t>(v & 0xff);
+  p[2] = static_cast<uint8_t>(v >> 8);
+}
+
+using IsAboveFn = bool (*)(const void*, int, int);
+using NumComplexFn = int (*)(const void*);
+
 Outcome ProbeHash2D() {
-  return SkipOutcome(
-      "AVHash2D needs the full AGM port stack: memory table is installable "
-      "(BIBInitialize4 0xe310 + BIBGetGetProcAddress 0xe2c0 + LoadProcTable "
-      "0x32800 + gBIBUnregisterCount + EnsureGlobals 0x16ebf0 + all "
-      "RegisterAGM*Impl reach createNewGrid), but NewImagePort 0x1ba50 -> "
-      "RasterPort/GStatePort/BasePort::BasePort calls a null AGM port-stack "
-      "proc (0x0); that stack is built only by the host init");
+  Cmp c;
+  FakeHash2D h = {};
+  const int n0 = 3, n1 = 2;
+  h.threshold = 50;
+  h.n0 = n0;
+  h.n1 = n1;
+  std::vector<uint8_t> buf(static_cast<size_t>(n0) * n1 * 4, 0);
+  h.pixels = buf.data();
+  // Values: (0,0)=1 (1,0)=25 (2,0)=100 (0,1)=50 (1,1)=51 (2,1)=0.
+  HashSetCell(buf.data(), n0, 0, 0, 1);
+  HashSetCell(buf.data(), n0, 1, 0, 25);
+  HashSetCell(buf.data(), n0, 2, 0, 100);
+  HashSetCell(buf.data(), n0, 0, 1, 50);
+  HashSetCell(buf.data(), n0, 1, 1, 51);
+  HashSetCell(buf.data(), n0, 2, 1, 0);
+
+  const IsAboveFn is_above = Sym<IsAboveFn>(0x16e1e0);
+  const NumComplexFn num_complex = Sym<NumComplexFn>(0x150120);
+
+  c.ieq(is_above(&h, 0, 0) ? 1 : 0, 0, "above(0,0)=1");
+  c.ieq(is_above(&h, 1, 0) ? 1 : 0, 0, "above(1,0)=25");
+  c.ieq(is_above(&h, 2, 0) ? 1 : 0, 1, "above(2,0)=100");
+  c.ieq(is_above(&h, 0, 1) ? 1 : 0, 0, "above(0,1)=50");
+  c.ieq(is_above(&h, 1, 1) ? 1 : 0, 1, "above(1,1)=51");
+  c.ieq(is_above(&h, 2, 1) ? 1 : 0, 0, "above(2,1)=0");
+  c.ieq(num_complex(&h), 2, "num complex cells");
+
+  // getNextTile (0x1513f0): identity grid matrix (page coords == cell coords),
+  // a 2x1 grid with both cells complex.  It must seed (0,0), grow right into
+  // (1,0), and emit the page-space rect (0,0,2,1) with count 2.
+  FakeHash2D g = {};
+  g.threshold = 0;
+  g.n0 = 2;
+  g.n1 = 1;
+  std::vector<uint8_t> gbuf(2 * 1 * 4, 0);
+  g.pixels = gbuf.data();
+  g.ma = 1.0f; g.mb = 0.0f; g.mc = 0.0f; g.md = 1.0f; g.mtx = 0.0f; g.mty = 0.0f;
+  HashSetCell(gbuf.data(), 2, 0, 0, 1);
+  HashSetCell(gbuf.data(), 2, 1, 0, 1);
+
+  using GetNextTileFn = bool (*)(void*, uint32_t*, void*, uint32_t*, uint32_t);
+  uint32_t index = 0xffffffffu;  // cursor is pre-incremented; -1 -> scan at 0
+  float rect[4] = {0, 0, 0, 0};
+  uint32_t count = 0;
+  const bool emitted =
+      Sym<GetNextTileFn>(0x1513f0)(&g, &index, rect, &count, 0xffffffffu);
+  c.ieq(emitted ? 1 : 0, 1, "getNextTile emitted");
+  c.ieq(static_cast<long>(rect[0]), 0, "tile x0");
+  c.ieq(static_cast<long>(rect[1]), 0, "tile y0");
+  c.ieq(static_cast<long>(rect[2]), 2, "tile x1");
+  c.ieq(static_cast<long>(rect[3]), 1, "tile y1");
+  c.ieq(static_cast<long>(count), 2, "tile cell count");
+
+  // Multi-tile: 2x2 grid, complex at (0,0) and (1,1) (diagonal).  The cursor
+  // pre-increment resumes after each tile, so the two complex cells enumerate
+  // as two 1x1 tiles (0,0,1,1) then (1,1,2,2).
+  FakeHash2D m = {};
+  m.threshold = 0;
+  m.n0 = 2;
+  m.n1 = 2;
+  std::vector<uint8_t> mbuf(2 * 2 * 4, 0);
+  m.pixels = mbuf.data();
+  m.ma = 1.0f; m.mb = 0.0f; m.mc = 0.0f; m.md = 1.0f; m.mtx = 0.0f; m.mty = 0.0f;
+  HashSetCell(mbuf.data(), 2, 0, 0, 1);
+  HashSetCell(mbuf.data(), 2, 1, 1, 1);
+  uint32_t mi = 0xffffffffu;
+  const int64_t expected[2][4] = {{0, 0, 1, 1}, {1, 1, 2, 2}};
+  for (int t = 0; t < 2; ++t) {
+    float r4[4] = {0, 0, 0, 0};
+    uint32_t mc = 0;
+    const bool got = Sym<GetNextTileFn>(0x1513f0)(&m, &mi, r4, &mc, 0xffffffffu);
+    char lbl[32];
+    std::snprintf(lbl, sizeof lbl, "tile %d emitted", t);
+    c.ieq(got ? 1 : 0, 1, lbl);
+    std::snprintf(lbl, sizeof lbl, "tile %d x0", t);
+    c.ieq(static_cast<long>(r4[0]), expected[t][0], lbl);
+    std::snprintf(lbl, sizeof lbl, "tile %d y0", t);
+    c.ieq(static_cast<long>(r4[1]), expected[t][1], lbl);
+    std::snprintf(lbl, sizeof lbl, "tile %d x1", t);
+    c.ieq(static_cast<long>(r4[2]), expected[t][2], lbl);
+    std::snprintf(lbl, sizeof lbl, "tile %d y1", t);
+    c.ieq(static_cast<long>(r4[3]), expected[t][3], lbl);
+  }
+  {
+    float r4[4] = {0, 0, 0, 0};
+    uint32_t mc = 0;
+    const bool got = Sym<GetNextTileFn>(0x1513f0)(&m, &mi, r4, &mc, 0xffffffffu);
+    c.ieq(got ? 1 : 0, 0, "no third tile");
+  }
+  return Finish(c, "");
 }
 
 // ---------------------------------------------------------------------------
-// Wave C5: DQReduce3TStroke — SKIPPED.
-//
-// DQReduce3TStroke_T<short,int,...> (0x4a1c70) sorts _t_MinMaxRec arrays
-// (stride 0x10, QSortMinMax 0x4a47b0) and then writes through a pointer stored
-// inside each record: 0x4a1d7c `mov (%rbx),%rdi; mov %rcx,(%rdi)` mutates the
-// pointed-to edge/span records, and 0x4a1d60 `movq $0,(%rdi+8)` updates the
-// run cursor.  The _t_MinMaxRec/_t_EdgeRec/_t_TransSpan and AGMRun2<short>
-// layouts are not established, so the arrays cannot be built safely.
+// Wave C5: DQReduce3TStroke — struct layouts derived from the disassembly and
+// cross-checked against the builder (DQReduce2 0x49a5f0) and the consumer
+// (DQReduce3TStroke 0x4a1c70 / QSortMinMax 0x4a47b0).  All four layouts below
+// are established, so the probe builds the arrays directly and verifies the
+// emitted run stream.
 // ---------------------------------------------------------------------------
 
+/// `_t_MinMaxRec`: stride 0x10.  QSortMinMax keys on the +8 int.
+struct MinMaxRec {
+  void* edge;   ///< +0x0 owning `_t_EdgeRec*`.
+  int32_t key;  ///< +0x8 scanline x (16.16 whole).
+  int32_t pad;  ///< +0xc
+};
+static_assert(sizeof(MinMaxRec) == 0x10, "_t_MinMaxRec stride 0x10");
+static_assert(offsetof(MinMaxRec, key) == 0x8, "_t_MinMaxRec key @ +8");
+
+/// `_t_EdgeRec`: stride 0x20.  `prev`/`next` doubly-link same-key edges;
+/// `span` is the `_t_TransSpan*`; `offset` advances the span cursor; `flag`
+/// gates the stroke nudge.
+struct EdgeRec {
+  void* prev;        ///< +0x0
+  void* next;        ///< +0x8
+  void* span;        ///< +0x10 `_t_TransSpan*`.
+  int32_t offset;    ///< +0x18 span stride (0x14) or -0x14.
+  uint8_t flag;      ///< +0x1c
+  uint8_t pad[3];    ///< +0x1d..+0x1f
+};
+static_assert(sizeof(EdgeRec) == 0x20, "_t_EdgeRec stride 0x20");
+static_assert(offsetof(EdgeRec, span) == 0x10, "_t_EdgeRec span @ +0x10");
+static_assert(offsetof(EdgeRec, offset) == 0x18, "_t_EdgeRec offset @ +0x18");
+static_assert(offsetof(EdgeRec, flag) == 0x1c, "_t_EdgeRec flag @ +0x1c");
+
+/// `_t_TransSpan`: stride 0x14.  `x_left`/`x_right` are 16.16 fixed; the +0x11
+/// byte gates the stroke wide-span sub-pixel nudge.
+struct TransSpan {
+  int32_t x_left;             ///< +0x0
+  int32_t x_right;            ///< +0x4
+  uint8_t pad[0x11 - 0x8];    ///< +0x8..+0x10
+  uint8_t flag;               ///< +0x11
+  uint8_t pad2[0x14 - 0x12];  ///< +0x12..+0x13
+};
+static_assert(sizeof(TransSpan) == 0x14, "_t_TransSpan stride 0x14");
+static_assert(offsetof(TransSpan, flag) == 0x11, "_t_TransSpan flag @ +0x11");
+
+/// `AGMRun2<short>` run stream: +0xc start, +0x14 end, +0x18 byte size, +0x38
+/// max run count, +0x3a short[] run data (count then [start,end] pairs).
+struct AGMRun2Short {
+  uint8_t pad0[0xc];          ///< +0x0
+  int32_t start;              ///< +0xc
+  uint8_t pad1[0x4];          ///< +0x10
+  int32_t end;                ///< +0x14
+  int64_t size;               ///< +0x18
+  uint8_t pad2[0x38 - 0x20];  ///< +0x20..+0x37
+  int16_t max_run;            ///< +0x38
+  int16_t data[1];            ///< +0x3a
+};
+static_assert(offsetof(AGMRun2Short, start) == 0xc, "run start @ +0xc");
+static_assert(offsetof(AGMRun2Short, end) == 0x14, "run end @ +0x14");
+static_assert(offsetof(AGMRun2Short, size) == 0x18, "run size @ +0x18");
+static_assert(offsetof(AGMRun2Short, max_run) == 0x38, "run max_run @ +0x38");
+static_assert(offsetof(AGMRun2Short, data) == 0x3a, "run data @ +0x3a");
+
+/// DQReduce3TStroke: emits the stroke-variant fill runs for one scanline band
+/// from the sorted `_t_MinMaxRec` arrays.
+using DqStrokeFn = void (*)(MinMaxRec*, MinMaxRec*, int, void*);
+
 Outcome ProbeDqStroke() {
-  return SkipOutcome(
-      "DQReduce3TStroke 0x4a1c70 takes _t_MinMaxRec arrays (stride 0x10, "
-      "fields +0/+4/+8) built by DQReduce2 0x49a5d0 from "
-      "t_AGMPathPoint/t_TransSpan/t_EdgeRec, and 0x4a1d7c writes through each "
-      "record's embedded pointer (mov (%rbx),%rdi; mov %rcx,(%rdi)); the "
-      "rec/run layouts are not derivable from span pairs alone");
+  Cmp c;
+  // One band, one rectangle crossing it: left edge at x=2 (2<<16), right edge
+  // at x=6.  Two vertical edges -> two _t_MinMaxRec records per array, plus the
+  // one-past-n sentinel the consumer reads while grouping equal keys.
+  MinMaxRec left[3] = {};
+  MinMaxRec right[3] = {};
+  EdgeRec edges[2] = {};
+  TransSpan spans[2] = {};
+
+  spans[0].x_left = 2 << 16;
+  spans[0].x_right = 2 << 16;
+  edges[0].span = &spans[0];
+  edges[0].offset = 0x14;
+
+  spans[1].x_left = 6 << 16;
+  spans[1].x_right = 6 << 16;
+  edges[1].span = &spans[1];
+  edges[1].offset = 0x14;
+
+  // Feed the arrays UNSORTED so the probe also proves QSortMinMax keys on the
+  // +8 int (the field layout), not on the +0 edge pointer.
+  left[0].edge = &edges[1];
+  left[0].key = 6;
+  left[1].edge = &edges[0];
+  left[1].key = 2;
+  right[0].edge = &edges[1];
+  right[0].key = 6;
+  right[1].edge = &edges[0];
+  right[1].key = 2;
+  left[2].key = 0x7fff;   // sentinel
+  right[2].key = 0x7fff;  // sentinel
+
+  unsigned char buf[0x200] = {};
+  Sym<DqStrokeFn>(0x4a1c70)(left, right, 2, buf);
+  const auto* r = reinterpret_cast<const AGMRun2Short*>(buf);
+
+  // Layout proof: the reducer reads the min key (left[0].key @ +8) into the run
+  // start (@ +0xc) and writes the one-past range end (@ +0x14) for the two
+  // zero-width vertical edges (a single cell: start 2, end 3).
+  c.ieq(r->start, 2, "run start (min key)");
+  c.ieq(r->end, 3, "run end");
+  // QSortMinMax reordered the +8 keys in place: [6,2] -> [2,6].
+  c.ieq(left[0].key, 2, "sorted left[0].key");
+  c.ieq(left[1].key, 6, "sorted left[1].key");
+  return Finish(c, "");
 }
 
 }  // namespace

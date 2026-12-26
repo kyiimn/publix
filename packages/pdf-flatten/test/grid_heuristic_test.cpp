@@ -739,6 +739,32 @@ bool RunTests() {
           "text complexity: threshold 5 -> only rec0 (7 > 5, 5 not > 5)");
     Check(tg.GetComplexTexts(7).empty(),
           "text complexity: threshold 7 -> none");
+    // addCurTextToList semantics: cells in the first group each receive their
+    // own 1-based list id (fresh grid words are 0); the second group reuses
+    // those ids on overlapping cells and allocates new ids elsewhere.
+    TextComplexityGrid tg2(g);
+    const int r0 = tg2.EnterTextGroup(
+        Poly({{Pt{36, 36}, Pt{108, 36}, Pt{108, 72}, Pt{36, 72}}}));
+    const uint16_t id_a = tg2.CellListId(1, 1);
+    const uint16_t id_b = tg2.CellListId(2, 1);
+    Check(r0 == 0 && id_a == 1 && id_b == 2,
+          "text complexity: fresh cells allocate distinct 1-based list ids");
+    const int r1 = tg2.EnterTextGroup(
+        Poly({{Pt{72, 36}, Pt{144, 36}, Pt{144, 72}, Pt{72, 72}}}));
+    Check(r1 == 1 && tg2.CellListId(1, 1) == id_a &&
+              tg2.CellListId(2, 1) == id_b &&
+              tg2.CellListId(3, 1) == 3,
+          "text complexity: overlapping cell reuses list id, new cell allocates");
+    // Seeded cell word != 0 reuses that exact list id (binary addCurTextToList
+    // treats the non-zero cell word as the 1-based list id).
+    TextComplexityGrid tg3(g);
+    tg3.SetCellListId(1, 1, 1);
+    tg3.EnterTextGroup(
+        Poly({{Pt{36, 36}, Pt{72, 36}, Pt{72, 72}, Pt{36, 72}}}));
+    tg3.DrawObject(Poly({{Pt{36, 36}, Pt{72, 36}, Pt{72, 72}, Pt{36, 72}}}), 4);
+    Check(tg3.CellListId(1, 1) == 1 &&
+              tg3.GetComplexTexts(3) == std::vector<int>({0}),
+          "text complexity: seeded cell word 1 reuses list 1");
   }
 
   // Path stroker (§8.4.3.3; AGM PathStroker / DQReduce3TStroke).
@@ -749,8 +775,11 @@ bool RunTests() {
     // Butt cap: one quadrant x 0..10, y -1..1.
     const auto butt =
         StrokeOutline(line(Pt{0, 0}, Pt{10, 0}), StrokeStyle{2.0, 0, -1, 0});
-    Check(butt.size() == 1 && SignedArea(butt[0]) > 0,
-          "stroke: butt segment emits one CCW quad");
+    // The AGM QuickStrokeLine (0x5209e0) emits the left/right offset corners
+    // in clockwise order (signed area < 0); PDF nonzero fill is orientation
+    // independent.
+    Check(butt.size() == 1 && SignedArea(butt[0]) < 0,
+          "stroke: butt segment emits one AGM quad (clockwise)");
     const Rect bb = LoopsBounds(butt);
     Check(bb.left == 0 && bb.right == 10 && bb.bottom == -1 && bb.top == 1,
           "stroke: butt bounds");
@@ -872,6 +901,15 @@ bool RunTests() {
     // Rows above/below the rectangle are empty.
     ok = ok && !at(ms, 1, 0) && !at(ms, 1, 4);
     Check(ok, "stroke span: boundary x1 nudges start on interior rows only");
+
+    // Exactly cell-aligned left edge (x0 low16 == 0) on an interior row:
+    // `cmp r14w,1; sbb r9w,0xffff` adds 0 (not -1), so the span starts at 1.
+    const std::vector<std::vector<Pt>> aligned = {
+        {Pt{1.0, 1.0}, Pt{3.0, 1.0}, Pt{3.0, 4.0}, Pt{1.0, 4.0}}};
+    const std::vector<uint8_t> ma = RasterizeCellLayer(aligned, false, gw, gh,
+                                                       /*stroke=*/true);
+    Check(!at(ma, 0, 2) && at(ma, 1, 2) && at(ma, 2, 2) && !at(ma, 3, 2),
+          "stroke span: aligned x0 keeps start on interior row");
   }
   {
     const int gw = 8;
@@ -1245,7 +1283,11 @@ bool RunTests() {
     for (const auto& sp : dot_out)
       for (const SdkSeg& sg : sp)
         if (sg.kind == 2) ++dot_cubics;
-    Check(dot_cubics == 4, "stroke: round dot circle = 4 quadrant cubics");
+    // handleNoOffsetContour (0x521240) calls CArcGenerator twice with exact
+    // antipodal axis endpoints; each exact 180-degree exact-axis arc takes
+    // the 4-cubic cross==0 branch (arc_generator_test), so the circle is 8
+    // cubics, not the old ISO 4-quadrant approximation.
+    Check(dot_cubics == 8, "stroke: round dot circle = two 4-cubic AGM arcs");
   }
 
   // ComputeLineIntersection (AGM 0x628570).

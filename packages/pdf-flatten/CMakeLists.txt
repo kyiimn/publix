@@ -41,6 +41,7 @@ add_executable(flatten-pdf
   src/thick_stroker.cpp
   src/dash_stroker.cpp
   src/path_stroker_runner.cpp
+  src/tile_manager.cpp
   src/cmyk.cpp)
 target_link_libraries(flatten-pdf PRIVATE pdfium z lcms2)
 target_include_directories(flatten-pdf PRIVATE "${PDFIUM_ROOT}/include" src)
@@ -49,6 +50,22 @@ target_include_directories(flatten-pdf PRIVATE "${PDFIUM_ROOT}/include" src)
 set_target_properties(flatten-pdf PROPERTIES
   BUILD_RPATH "${PDFIUM_ROOT}/lib"
   INSTALL_RPATH "${PDFIUM_ROOT}/lib")
+
+# --- Unit test: embedded tile manager (§6.10-6.11) ---
+add_executable(tile_manager_test
+  test/tile_manager_test.cpp
+  src/tile_manager.cpp
+  src/grid_heuristic.cpp
+  src/flatten_core.cpp
+  src/stroke.cpp
+  src/server_shape.cpp
+  src/path_stroker.cpp
+  src/offset_computer.cpp
+  src/contour_generator.cpp
+  src/thick_stroker.cpp
+  src/dash_stroker.cpp
+  src/path_stroker_runner.cpp)
+target_include_directories(tile_manager_test PRIVATE "${PDFIUM_ROOT}/include" src)
 
 # --- Unit test: GridHash2D phase-2 outline-crossing accumulation (§6.35) ---
 add_executable(grid_heuristic_test
@@ -61,7 +78,8 @@ add_executable(grid_heuristic_test
   src/offset_computer.cpp
   src/contour_generator.cpp
   src/thick_stroker.cpp
-  src/dash_stroker.cpp)
+  src/dash_stroker.cpp
+  src/path_stroker_runner.cpp)
 target_include_directories(grid_heuristic_test PRIVATE "${PDFIUM_ROOT}/include" src)
 
 # --- Unit test: ContourGenerator (0x51d310 / 0x51d590) ---
