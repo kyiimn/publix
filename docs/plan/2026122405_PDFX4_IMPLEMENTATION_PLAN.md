@@ -59,15 +59,15 @@ inlineImages → extractPostData → renderPdf.drawImageItems(render-pdf.ts:436-
 
 ### 1.4 실행 환경 전제(실측)
 
-| 항목                   | 값                                                                                                                                                                                                                                                                                                                  |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Ghostscript            | 10.08.1                                                                                                                                                                                                                                                                                                             |
-| ImageMagick            | 7.1.2-38(`magick`)                                                                                                                                                                                                                                                                                                  |
-| pdf-lib                | 1.17.1(`@pdf-lib/fontkit` 포함)                                                                                                                                                                                                                                                                                     |
-| 로컬 검증 도구         | `qpdf`·`verapdf`·`mutool` 없음. `pdftotext` 있음                                                                                                                                                                                                                                                                    |
+| 항목                   | 값                                                                                                                                                                                                                                                                                                                                                                                        |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ghostscript            | 10.08.1                                                                                                                                                                                                                                                                                                                                                                                   |
+| ImageMagick            | 7.1.2-38(`magick`)                                                                                                                                                                                                                                                                                                                                                                        |
+| pdf-lib                | 1.17.1(`@pdf-lib/fontkit` 포함)                                                                                                                                                                                                                                                                                                                                                           |
+| 로컬 검증 도구         | `qpdf`·`verapdf`·`mutool` 없음. `pdftotext` 있음                                                                                                                                                                                                                                                                                                                                          |
 | 저장소 ICC             | `apps/cts/pdf-gen/icc/` 및 `apps/dtp/pdf-gen/icc/`(양쪽 바이트 동일): `WAN-IFRAnewspaper26v5.icc`(`prtr`/`CMYK`, v2.1.0, Profile ID 0), `ISOcoated_v2_eci.icc`(`prtr`/`CMYK`, v2.4.0, 저장 Profile ID `e798cc1d9f659a6155ac35ad9ac383bb`), `JapanColor2001Coated.icc`(`prtr`/`CMYK`, v2.1.0, Profile ID 0), `WAN-IFRAnewspaper26v5_gr.icc`(`prtr`/`GRAY`, v2.4.0 — 출력 의도로 거부 대상) |
-| 패키지 해석            | 두 앱 모두 `@publix/pdf-renderer`를 TS 소스로 소비한다(`main: ./src/index.ts`, `dist` 없음). DTP 운영 빌드는 `vite build`가 소스를 번들한다                                                                                                                                                                         |
-| 테스트·커버리지 의존성 | `packages/imaging/vitest.config.ts`·`packages/pdf-renderer/vitest.config.ts`에 `lines/functions/branches: 80` 임계값이 설정되어 있다. 양쪽 `package.json`에 `vitest` 및 `@vitest/coverage-v8` `^3.2.6`이 선언되어 있다. |
+| 패키지 해석            | 두 앱 모두 `@publix/pdf-renderer`를 TS 소스로 소비한다(`main: ./src/index.ts`, `dist` 없음). DTP 운영 빌드는 `vite build`가 소스를 번들한다                                                                                                                                                                                                                                               |
+| 테스트·커버리지 의존성 | `packages/imaging/vitest.config.ts`·`packages/pdf-renderer/vitest.config.ts`에 `lines/functions/branches: 80` 임계값이 설정되어 있다. 양쪽 `package.json`에 `vitest` 및 `@vitest/coverage-v8` `^3.2.6`이 선언되어 있다.                                                                                                                                                                   |
 
 ---
 
@@ -90,7 +90,7 @@ inlineImages → extractPostData → renderPdf.drawImageItems(render-pdf.ts:436-
 - **PDF/X-1a 출력 모드 및 투명도 평탄화(flattening)** — ISO 15930-1(투명도 금지)은 별도 규격이며 `pdf-lib`/TypeScript만으로 Adobe급 벡터 평탄화 엔진을 구현할 수 없다. 상용 엔진을 사용하지 않는 전제에서의 Ghostscript 평탄화 한계와 현실적인 대안 전략(투명도 사전 감지 경고 + 명시적 평탄화 + 사후 무결성 검증)은 **§10**에 상세히 기록한다.
 - **PDF/X-4p (외부 ICC 프로파일 참조)** — `DestOutputProfileRef` 기반 외부 참조 방식은 단일 파일 납품 목적과 맞지 않고 국내 인쇄소 수요가 낮아 **§10**에 별도 기록한다.
 
-*(이전 v1 범위 밖이었던 래스터 색관리 변환, 중복 ICC 스트림 제거, DTP `OutputPreset` 기본값, DTP 화면 UI 선택, 특별색 보존 `preserve`는 모두 현재 구현 계획에 포함되었다.)*
+_(이전 v1 범위 밖이었던 래스터 색관리 변환, 중복 ICC 스트림 제거, DTP `OutputPreset` 기본값, DTP 화면 UI 선택, 특별색 보존 `preserve`는 모두 현재 구현 계획에 포함되었다.)_
 
 ---
 
@@ -651,34 +651,34 @@ export const findRgbInArtworkFile = async (probePdfBytes: Uint8Array): Promise<A
 
 규칙은 순수 함수다. 두 reader가 사전·배열 트리, 디코딩된 바이트 문자열, 콘텐츠 연산자·피연산자, 현재 리소스 범위를 같은 표현으로 제공한다. 폰트·색상·그래픽 상태를 판정할 때 해당 연산자가 실행되는 문맥을 사용한다.
 
-| 규칙 ID         | 내용                                                                                                                                                                                                                                                                                                                         | 규격                          |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| R-FONT-EMBED    | 모든 폰트 사전이 FontDescriptor에 `/FontFile`, `/FontFile2`, `/FontFile3` 중 하나를 갖는다. Type0 폰트는 `DescendantFonts[0]`의 FontDescriptor를 본다. Type3는 FontDescriptor가 없으므로 이 규칙에서 제외하고 `CharProcs`를 순회한다. 텍스트 렌더링 모드 3 전용 폰트의 예외는 v1에서 인정하지 않는다(규격보다 엄격)          | 6.5.1                         |
-| R-FONT-ENCODING | 비심볼릭 TrueType은 `/Encoding`(사전이면 `/BaseEncoding`)이 MacRoman 또는 WinAnsi이고 `/Differences`가 없다. 심볼릭 TrueType은 `/Encoding`이 없고 글꼴 `cmap`의 인코딩이 하나다                                                                                                                                              | 6.5.4                         |
-| R-NOTDEF        | `Tf`로 선택한 폰트에서 `Tj`, `TJ`, 작은따옴표·큰따옴표 텍스트 연산자의 문자 코드를 따라간다. Type0 Identity는 CID 0과 실제 CID→글리프 매핑의 GID 0을 검사한다. 단순 폰트는 기본 인코딩과 `/Differences`를 적용해 사용 코드가 `/.notdef`로 해석되는지 검사한다. 해석을 지원하지 않는 매핑은 별도 미지원 위반으로 실패한다(R8) | 6.5.2                         |
-| R-RGB-SOURCE    | 변환 전 EPS probe 또는 PDF 원본 첫 면에 적용한다. DeviceRGB·CalRGB·헤더가 `RGB `인 ICCBased와 `rg`/`RG`가 없다. Indexed·Pattern의 바탕, Shading, Separation/DeviceN의 대체 색공간, 인라인 이미지, 투명도 그룹을 포함한다                                                                                                     | AD-7(규격보다 엄격)           |
-| R-CS-DEVICE     | 인쇄 리소스(Indexed·Pattern의 바탕 색공간, Shading, 투명 그룹 `/Group`의 `/CS` 포함)에 `/DeviceRGB`, `/DefaultRGB`가 없다. `/DeviceGray`는 허용. `/DefaultGray`·`/DefaultCMYK`는 규격상 가능하지만 v1에서는 지원하지 않으므로 위반으로 처리한다                                                                              | 6.4.3.1, 6.4.3.2, 6.20        |
-| R-CS-ICC-IDENT  | 4색 ICCBased의 프로파일 ID(§3.9)가 OutputIntent와 다르다. 같은 스트림을 참조해도 위반이다                                                                                                                                                                                                                                    | 6.4.3.3                       |
-| R-CS-ICC-OPM    | CMYK 출력에서 4색 ICCBased로 오버프린트하는 선·채우기·텍스트·이미지 마스크의 유효 `OPM`은 0이다. `gs`, `q`/`Q`, 선·채우기 색과 오버프린트 상태를 추적한다                                                                                                                                                                    | 6.4.3.3                       |
-| R-CS-SPOT       | `spotColorPolicy: 'convert-to-process'`일 때 Separation/DeviceN이 없다(AD-8). `'preserve'`일 때는 허용하되 아래 두 규칙을 강제한다                                                                                                                                                                                           | 6.4.3.4                       |
-| R-CS-SPOT-CONSISTENCY | `'preserve'` 모드에서 문서 전체의 같은 이름 특별색(`All`/`None` 제외)은 동일한 `alternateSpace`와 정규화된 `tintTransform`(함수 사전·스트림)을 가져야 한다. `alternateSpace`는 6.4.3을 만족해야 한다. 권장 금지 이름(`Red`/`Green`/`Blue`/`Gray`·C/M/Y/K 번역명)은 경고 로그 | 6.4.3.4                       |
-| R-CS-DEVICEN    | `'preserve'` 모드에서 `DeviceN`/`NChannel`의 `/Attributes /Colorants`에 모든 비프로세스 잉크가 정의되어 있고, `/Process /ColorSpace`가 인쇄 조건과 일치한다. `/MixingHints`에 `/DotGain`이 없고, 문서 전체의 `/PrintingOrder` 배열 및 동일 잉크 `/Solidities` 값이 일치한다 | 6.4.3.4                       |
-| R-EXTGSTATE     | `/TR`, `/HTP`가 없다. `/TR2`는 `/Default`만 허용하고 `/RI`는 표준 렌더링 의도만 허용                                                                                                                                                                                                                                         | 6.13, 6.23                    |
-| R-HALFTONE      | HalftoneType이 1과 5 이외의 값이 없고 `/HalftoneName`이 없다                                                                                                                                                                                                                                                                 | 6.13                          |
-| R-BLEND         | `/BM` 값이 PDF Reference의 표준 목록에 있다                                                                                                                                                                                                                                                                                  | 6.20                          |
-| R-XOBJECT       | Subtype이 Form 또는 Image다. `/OPI`, `/Ref`, `/Subtype2`, `/Alternates`가 없다                                                                                                                                                                                                                                               | 6.7, 6.14, 6.16               |
-| R-STREAM-F      | 스트림 사전에 외부 파일을 가리키는 `/F` 키가 없다(인라인 이미지의 `/F`는 필터 약어이므로 제외)                                                                                                                                                                                                                               | 6.7                           |
-| R-FILTER        | PDF Reference Table 3.5의 표준 필터만 사용하고 `/LZWDecode`, `/Crypt`가 없다. JPXDecode는 v1에서 허용하지 않는다                                                                                                                                                                                                             | 6.8                           |
-| R-IMAGE-INTENT  | 이미지 `/Intent`가 4개의 표준 값 중 하나다                                                                                                                                                                                                                                                                                   | 6.23                          |
-| R-FONT-NAME     | BaseFont·FontName·특별색 이름의 원시 Name을 검사하고 `#XX` 확장 후 UTF-8 유효성을 검사한다. 렌더러가 만드는 서브셋의 태그 형식과 문서 내 고유성도 A9/A10에서 검증한다                                                                                                                                                        | 6.6, PDF Reference 1.6 §5.5.3 |
-| R-ANNOT         | 페이지에 `/Annots`가 없다(v1: 이 파이프라인은 주석을 만들지 않는다)                                                                                                                                                                                                                                                          | 6.17                          |
-| R-ACTION        | 카탈로그에 `/OpenAction`, `/AA`, `/Names` 내 `/JavaScript`·`/AlternatePresentations`가 없고 `Outlines` 항목에 `/A`가 없다                                                                                                                                                                                                    | 6.18, 6.22                    |
-| R-PRESSTEPS     | 페이지 객체에 `/PresSteps`가 없다                                                                                                                                                                                                                                                                                            | 6.22                          |
-| R-ENCRYPT       | 파일이 암호화되지 않았다                                                                                                                                                                                                                                                                                                     | 6.15                          |
-| R-OP-RGB        | 콘텐츠 스트림에 `rg`, `RG` 연산자와 `/DeviceRGB`(또는 `/DefaultRGB`) 피연산자의 `cs`/`CS`가 없다                                                                                                                                                                                                                             | 6.4.3.2                       |
-| R-INLINE-IMAGE  | 인라인 이미지 사전(`BI`~`ID`)에 `/RGB`·`/DeviceRGB`(Indexed의 바탕 포함)와 `/LZW`·`/LZWDecode`가 없다. 색공간 이름은 해당 리소스에서 찾아 R-CS 규칙을 적용한다                                                                                                                                                               | 6.4.3.2, 6.8                  |
-| R-OPERATOR      | PDF Reference에 정의된 연산자만 있다. `BX`…`EX` 안도 같다. `PS`는 위반이다                                                                                                                                                                                                                                                   | 6.19                          |
-| R-RI            | `ri` 연산자의 피연산자가 4개의 표준 값 중 하나다                                                                                                                                                                                                                                                                             | 6.23                          |
+| 규칙 ID               | 내용                                                                                                                                                                                                                                                                                                                         | 규격                          |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| R-FONT-EMBED          | 모든 폰트 사전이 FontDescriptor에 `/FontFile`, `/FontFile2`, `/FontFile3` 중 하나를 갖는다. Type0 폰트는 `DescendantFonts[0]`의 FontDescriptor를 본다. Type3는 FontDescriptor가 없으므로 이 규칙에서 제외하고 `CharProcs`를 순회한다. 텍스트 렌더링 모드 3 전용 폰트의 예외는 v1에서 인정하지 않는다(규격보다 엄격)          | 6.5.1                         |
+| R-FONT-ENCODING       | 비심볼릭 TrueType은 `/Encoding`(사전이면 `/BaseEncoding`)이 MacRoman 또는 WinAnsi이고 `/Differences`가 없다. 심볼릭 TrueType은 `/Encoding`이 없고 글꼴 `cmap`의 인코딩이 하나다                                                                                                                                              | 6.5.4                         |
+| R-NOTDEF              | `Tf`로 선택한 폰트에서 `Tj`, `TJ`, 작은따옴표·큰따옴표 텍스트 연산자의 문자 코드를 따라간다. Type0 Identity는 CID 0과 실제 CID→글리프 매핑의 GID 0을 검사한다. 단순 폰트는 기본 인코딩과 `/Differences`를 적용해 사용 코드가 `/.notdef`로 해석되는지 검사한다. 해석을 지원하지 않는 매핑은 별도 미지원 위반으로 실패한다(R8) | 6.5.2                         |
+| R-RGB-SOURCE          | 변환 전 EPS probe 또는 PDF 원본 첫 면에 적용한다. DeviceRGB·CalRGB·헤더가 `RGB `인 ICCBased와 `rg`/`RG`가 없다. Indexed·Pattern의 바탕, Shading, Separation/DeviceN의 대체 색공간, 인라인 이미지, 투명도 그룹을 포함한다                                                                                                     | AD-7(규격보다 엄격)           |
+| R-CS-DEVICE           | 인쇄 리소스(Indexed·Pattern의 바탕 색공간, Shading, 투명 그룹 `/Group`의 `/CS` 포함)에 `/DeviceRGB`, `/DefaultRGB`가 없다. `/DeviceGray`는 허용. `/DefaultGray`·`/DefaultCMYK`는 규격상 가능하지만 v1에서는 지원하지 않으므로 위반으로 처리한다                                                                              | 6.4.3.1, 6.4.3.2, 6.20        |
+| R-CS-ICC-IDENT        | 4색 ICCBased의 프로파일 ID(§3.9)가 OutputIntent와 다르다. 같은 스트림을 참조해도 위반이다                                                                                                                                                                                                                                    | 6.4.3.3                       |
+| R-CS-ICC-OPM          | CMYK 출력에서 4색 ICCBased로 오버프린트하는 선·채우기·텍스트·이미지 마스크의 유효 `OPM`은 0이다. `gs`, `q`/`Q`, 선·채우기 색과 오버프린트 상태를 추적한다                                                                                                                                                                    | 6.4.3.3                       |
+| R-CS-SPOT             | `spotColorPolicy: 'convert-to-process'`일 때 Separation/DeviceN이 없다(AD-8). `'preserve'`일 때는 허용하되 아래 두 규칙을 강제한다                                                                                                                                                                                           | 6.4.3.4                       |
+| R-CS-SPOT-CONSISTENCY | `'preserve'` 모드에서 문서 전체의 같은 이름 특별색(`All`/`None` 제외)은 동일한 `alternateSpace`와 정규화된 `tintTransform`(함수 사전·스트림)을 가져야 한다. `alternateSpace`는 6.4.3을 만족해야 한다. 권장 금지 이름(`Red`/`Green`/`Blue`/`Gray`·C/M/Y/K 번역명)은 경고 로그                                                 | 6.4.3.4                       |
+| R-CS-DEVICEN          | `'preserve'` 모드에서 `DeviceN`/`NChannel`의 `/Attributes /Colorants`에 모든 비프로세스 잉크가 정의되어 있고, `/Process /ColorSpace`가 인쇄 조건과 일치한다. `/MixingHints`에 `/DotGain`이 없고, 문서 전체의 `/PrintingOrder` 배열 및 동일 잉크 `/Solidities` 값이 일치한다                                                  | 6.4.3.4                       |
+| R-EXTGSTATE           | `/TR`, `/HTP`가 없다. `/TR2`는 `/Default`만 허용하고 `/RI`는 표준 렌더링 의도만 허용                                                                                                                                                                                                                                         | 6.13, 6.23                    |
+| R-HALFTONE            | HalftoneType이 1과 5 이외의 값이 없고 `/HalftoneName`이 없다                                                                                                                                                                                                                                                                 | 6.13                          |
+| R-BLEND               | `/BM` 값이 PDF Reference의 표준 목록에 있다                                                                                                                                                                                                                                                                                  | 6.20                          |
+| R-XOBJECT             | Subtype이 Form 또는 Image다. `/OPI`, `/Ref`, `/Subtype2`, `/Alternates`가 없다                                                                                                                                                                                                                                               | 6.7, 6.14, 6.16               |
+| R-STREAM-F            | 스트림 사전에 외부 파일을 가리키는 `/F` 키가 없다(인라인 이미지의 `/F`는 필터 약어이므로 제외)                                                                                                                                                                                                                               | 6.7                           |
+| R-FILTER              | PDF Reference Table 3.5의 표준 필터만 사용하고 `/LZWDecode`, `/Crypt`가 없다. JPXDecode는 v1에서 허용하지 않는다                                                                                                                                                                                                             | 6.8                           |
+| R-IMAGE-INTENT        | 이미지 `/Intent`가 4개의 표준 값 중 하나다                                                                                                                                                                                                                                                                                   | 6.23                          |
+| R-FONT-NAME           | BaseFont·FontName·특별색 이름의 원시 Name을 검사하고 `#XX` 확장 후 UTF-8 유효성을 검사한다. 렌더러가 만드는 서브셋의 태그 형식과 문서 내 고유성도 A9/A10에서 검증한다                                                                                                                                                        | 6.6, PDF Reference 1.6 §5.5.3 |
+| R-ANNOT               | 페이지에 `/Annots`가 없다(v1: 이 파이프라인은 주석을 만들지 않는다)                                                                                                                                                                                                                                                          | 6.17                          |
+| R-ACTION              | 카탈로그에 `/OpenAction`, `/AA`, `/Names` 내 `/JavaScript`·`/AlternatePresentations`가 없고 `Outlines` 항목에 `/A`가 없다                                                                                                                                                                                                    | 6.18, 6.22                    |
+| R-PRESSTEPS           | 페이지 객체에 `/PresSteps`가 없다                                                                                                                                                                                                                                                                                            | 6.22                          |
+| R-ENCRYPT             | 파일이 암호화되지 않았다                                                                                                                                                                                                                                                                                                     | 6.15                          |
+| R-OP-RGB              | 콘텐츠 스트림에 `rg`, `RG` 연산자와 `/DeviceRGB`(또는 `/DefaultRGB`) 피연산자의 `cs`/`CS`가 없다                                                                                                                                                                                                                             | 6.4.3.2                       |
+| R-INLINE-IMAGE        | 인라인 이미지 사전(`BI`~`ID`)에 `/RGB`·`/DeviceRGB`(Indexed의 바탕 포함)와 `/LZW`·`/LZWDecode`가 없다. 색공간 이름은 해당 리소스에서 찾아 R-CS 규칙을 적용한다                                                                                                                                                               | 6.4.3.2, 6.8                  |
+| R-OPERATOR            | PDF Reference에 정의된 연산자만 있다. `BX`…`EX` 안도 같다. `PS`는 위반이다                                                                                                                                                                                                                                                   | 6.19                          |
+| R-RI                  | `ri` 연산자의 피연산자가 4개의 표준 값 중 하나다                                                                                                                                                                                                                                                                             | 6.23                          |
 
 ### 3.12 최종 파일 검증기
 
@@ -699,21 +699,21 @@ export const validatePdfx4 = async (
 
 전 파일을 메모리에 올리지 않는다. 파일 핸들로 구간을 읽어 검사한다.
 
-| 검사              | 조항                            | 방법                                                                                                                                                                                                                                                                        |
-| ----------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| V-HEADER          | 범위                            | 파일이 `%PDF-1.6`으로 시작한다                                                                                                                                                                                                                                              |
-| V-XREF            | 6.8 등                          | 클래식 xref가 파싱되고 트레일러에 `/Prev`·`/XRefStm`·`/Encrypt`가 없다                                                                                                                                                                                                      |
-| V-ID              | 6.10.4                          | `/ID`가 16바이트 이상의 hex 문자열 두 개다                                                                                                                                                                                                                                  |
-| V-CATALOG-OI      | 6.4.2.1                         | `/OutputIntents`에 `/S /GTS_PDFX`인 사전이 정확히 하나다. `OutputConditionIdentifier`와 `DestOutputProfile`이 있고 `DestOutputProfileRef`가 없다. `RegistryName`이 없으면 `Info`가 있다                                                                                     |
-| V-ICC             | 6.4.2.1                         | `DestOutputProfile` 스트림이 `/N 4`이고 §3.9의 출력 프로파일 검사를 통과한다. ICCBased 스트림에도 구조·버전·채널 수 검사를 적용한다                                                                                                                                         |
-| V-XMP             | 6.10, 6.11                      | 카탈로그 `/Metadata`가 `/Type /Metadata /Subtype /XML` 스트림을 참조하며 `/Filter`가 없다. UTF-8 XML 파싱 뒤 RDF의 문서 설명에서 네임스페이스·속성·값을 검사한다                                                                                                            |
-| V-INFO            | 6.9, 6.10.2                     | Info의 Producer·CreationDate·ModDate·Trapped·GTS_PDFXVersion을 디코딩해 XMP 대응 값과 비교한다. Trapped는 `False`이고 `GTS_PDFXConformance`는 없다                                                                                                                          |
-| V-BOXES           | 6.12                            | 모든 페이지에 TrimBox 또는 ArtBox 중 하나만 있다. MediaBox가 모든 명시 박스를 포함한다. CropBox가 있으면 BleedBox와 TrimBox/ArtBox를 포함한다. BleedBox가 있으면 TrimBox/ArtBox를 포함한다                                                                                  |
-| R-ACTION / R-PRESSTEPS | 6.18, 6.22                      | 카탈로그에 `/OpenAction`, `/AA`, `/Names`(`/JavaScript`, `/AlternatePresentations`)가 없고, `Outlines` 항목에 `/A`가 없다 (`R-ACTION`), 페이지에 `/PresSteps`가 없다 (`R-PRESSTEPS`)                                                                                                                                                   |
-| V-RESOURCES       | 표 3.11                         | 페이지에서 시작해 Form XObject, 타일링 패턴, Type3 `CharProcs`, ExtGState `/SMask`의 `/G` 그룹의 리소스를 재귀 순회하며 표 3.11의 규칙을 적용한다(페이지 `/PresSteps` 포함). 활성 경로에서 순환을 찾고, 다른 리소스 범위·그래픽 상태로 실행되는 같은 스트림은 다시 검사한다 |
-| V-CONTENT         | 6.4.3.2, 6.5.2, 6.8, 6.19, 6.23 | V-RESOURCES가 찾은 모든 콘텐츠 스트림을 풀어 `R-OP-RGB`, `R-INLINE-IMAGE`, `R-NOTDEF`, `R-OPERATOR`, `R-RI`를 적용한다. 린트도 같은 범위를 본다                                                                                                                             |
-| V-SPOT-CONSISTENCY | 6.4.3.4                        | `spotColorPolicy: 'preserve'`일 때 문서 전체에서 수집한 특별색 레지스트리로 `R-CS-SPOT-CONSISTENCY`와 `R-CS-DEVICEN`을 검증한다(`convert-to-process`에서는 `R-CS-SPOT`으로 거부)                                                                                             |
-| V-QPDF-CHECK      | 보조(구조 무결성)               | `PDFX4_QPDF_CHECK=true`(또는 `options.qpdfCheck === true`)일 때 `execFile('qpdf', ['--check', inputPath])` 실행. `qpdf` 미설치(`ENOENT`) 시 경고 로그 후 건너뛰고, 비정상 종료(구조 오류) 시 위반으로 실패한다. PDF/X-4 규격 규칙이 아니라 저수준 구문·xref·스트림 무결성 보조 검사다 |
+| 검사                   | 조항                            | 방법                                                                                                                                                                                                                                                                                  |
+| ---------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| V-HEADER               | 범위                            | 파일이 `%PDF-1.6`으로 시작한다                                                                                                                                                                                                                                                        |
+| V-XREF                 | 6.8 등                          | 클래식 xref가 파싱되고 트레일러에 `/Prev`·`/XRefStm`·`/Encrypt`가 없다                                                                                                                                                                                                                |
+| V-ID                   | 6.10.4                          | `/ID`가 16바이트 이상의 hex 문자열 두 개다                                                                                                                                                                                                                                            |
+| V-CATALOG-OI           | 6.4.2.1                         | `/OutputIntents`에 `/S /GTS_PDFX`인 사전이 정확히 하나다. `OutputConditionIdentifier`와 `DestOutputProfile`이 있고 `DestOutputProfileRef`가 없다. `RegistryName`이 없으면 `Info`가 있다                                                                                               |
+| V-ICC                  | 6.4.2.1                         | `DestOutputProfile` 스트림이 `/N 4`이고 §3.9의 출력 프로파일 검사를 통과한다. ICCBased 스트림에도 구조·버전·채널 수 검사를 적용한다                                                                                                                                                   |
+| V-XMP                  | 6.10, 6.11                      | 카탈로그 `/Metadata`가 `/Type /Metadata /Subtype /XML` 스트림을 참조하며 `/Filter`가 없다. UTF-8 XML 파싱 뒤 RDF의 문서 설명에서 네임스페이스·속성·값을 검사한다                                                                                                                      |
+| V-INFO                 | 6.9, 6.10.2                     | Info의 Producer·CreationDate·ModDate·Trapped·GTS_PDFXVersion을 디코딩해 XMP 대응 값과 비교한다. Trapped는 `False`이고 `GTS_PDFXConformance`는 없다                                                                                                                                    |
+| V-BOXES                | 6.12                            | 모든 페이지에 TrimBox 또는 ArtBox 중 하나만 있다. MediaBox가 모든 명시 박스를 포함한다. CropBox가 있으면 BleedBox와 TrimBox/ArtBox를 포함한다. BleedBox가 있으면 TrimBox/ArtBox를 포함한다                                                                                            |
+| R-ACTION / R-PRESSTEPS | 6.18, 6.22                      | 카탈로그에 `/OpenAction`, `/AA`, `/Names`(`/JavaScript`, `/AlternatePresentations`)가 없고, `Outlines` 항목에 `/A`가 없다 (`R-ACTION`), 페이지에 `/PresSteps`가 없다 (`R-PRESSTEPS`)                                                                                                  |
+| V-RESOURCES            | 표 3.11                         | 페이지에서 시작해 Form XObject, 타일링 패턴, Type3 `CharProcs`, ExtGState `/SMask`의 `/G` 그룹의 리소스를 재귀 순회하며 표 3.11의 규칙을 적용한다(페이지 `/PresSteps` 포함). 활성 경로에서 순환을 찾고, 다른 리소스 범위·그래픽 상태로 실행되는 같은 스트림은 다시 검사한다           |
+| V-CONTENT              | 6.4.3.2, 6.5.2, 6.8, 6.19, 6.23 | V-RESOURCES가 찾은 모든 콘텐츠 스트림을 풀어 `R-OP-RGB`, `R-INLINE-IMAGE`, `R-NOTDEF`, `R-OPERATOR`, `R-RI`를 적용한다. 린트도 같은 범위를 본다                                                                                                                                       |
+| V-SPOT-CONSISTENCY     | 6.4.3.4                         | `spotColorPolicy: 'preserve'`일 때 문서 전체에서 수집한 특별색 레지스트리로 `R-CS-SPOT-CONSISTENCY`와 `R-CS-DEVICEN`을 검증한다(`convert-to-process`에서는 `R-CS-SPOT`으로 거부)                                                                                                      |
+| V-QPDF-CHECK           | 보조(구조 무결성)               | `PDFX4_QPDF_CHECK=true`(또는 `options.qpdfCheck === true`)일 때 `execFile('qpdf', ['--check', inputPath])` 실행. `qpdf` 미설치(`ENOENT`) 시 경고 로그 후 건너뛰고, 비정상 종료(구조 오류) 시 위반으로 실패한다. PDF/X-4 규격 규칙이 아니라 저수준 구문·xref·스트림 무결성 보조 검사다 |
 
 XMP 검사는 §3.8의 지원 RDF 형태를 대상으로 한다. Table 2의 URI와 접두사를 검사하고, 문서 설명의 `pdfxid:GTS_PDFXVersion` 값과 해당 네임스페이스의 추가 속성 금지, `dc:title`의 `rdf:Alt`·`x-default`, 각 날짜와 식별 속성, CreatorTool·Producer·Trapped 값 및 패킷 처리 명령을 확인한다. 중복되거나 잘못된 네임스페이스의 속성은 실패다. 저장소에서 이미 잠금된 네임스페이스 지원 XML 파서 `saxes`의 직접 의존성 추가는 §9 승인을 따른다. DTD·외부 엔티티를 사용하지 않는 범위에서 파싱한다. XMP 생성기는 XML 1.0에서 허용되지 않는 제어 문자와 잘못된 유니코드를 거부한다.
 
@@ -773,20 +773,20 @@ CTS가 스탬프에 넘기는 값:
 
 #### 3.13.3 DTP
 
-| 계층   | 파일                                                                               | 변경                                                                                                                                                                    |
-| ------ | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| DB     | `packages/dtp/db/prisma/schema.prisma` `OutputPreset`(520–539)                     | `pdfStandard String? @map("pdf_standard")`, `pdfx4OutputIntent String? @map("pdfx4_output_intent")`, `spotColorPolicy String? @map("spot_color_policy")` 추가. migration 필요(§9) |
-| DTO    | `packages/dtp/dto/src/resource/resource.schema.ts` `createOutputPresetSchema`(90–100)·`updateOutputPresetSchema`(102–112) | `pdfStandard`·`pdfx4OutputIntent`·`spotColorPolicy` 추가(`@publix/dto` 공용 스키마 재사용, PATCH는 생략/null 구별) |
-| DTO    | `packages/dtp/dto/src/resource/resource.response.ts` `OutputPresetResponse`(41–55) | `pdfStandard: 'NONE' \| 'PDFX4'`, `pdfx4OutputIntent: string \| null`, `spotColorPolicy: 'convert-to-process' \| 'preserve'` 추가 |
-| DTO    | `packages/dtp/dto/src/output-job/output-job.schema.ts` `exportPdfOptionsSchema`    | `pdfx4: z.object({ outputIntent: pdfOutputIntentPresetIdSchema, spotColorPolicy: z.enum(['convert-to-process', 'preserve']).optional() }).strict().optional()` 추가     |
-| DTO    | `packages/dtp/dto/src/output-job/preset-resolution.ts`                             | `ResolvedOutputOptions`에 `pdfx4?`를 추가하고, **요청의 명시 `pdfx4` 우선 → 없으면 `OutputPreset` 기본값 적용**으로 병합                                              |
-| API    | `apps/dtp/api/src/modules/admin/resource/output-preset/output-preset.service.ts`   | `formatOutputPreset`의 `null` 정규화(`NONE`/`convert-to-process`), `create`/`update` 유효 상태 검증(CTS `OutputInfo`와 동일 규칙)                                       |
-| UI     | `apps/dtp/layout/src/components/output-preset/output-preset-dialog.tsx`            | "PDF 표준", "출력 의도", "특별색 정책" 선택 추가(`@publix/ui` Select, `RULES.md#select` 라벨 표시 규칙 준수)                                                            |
-| UI     | `apps/dtp/layout/src/lib/book/api-book-adapter.ts`(404)                            | 책 PDF 내보내기 호출 페이로드에 `options.pdfx4` 전달 지원(요청 시점 오버라이드)                                                                                        |
-| worker | `apps/dtp/pdf-gen/src/daemon/output-job-worker.ts` `extractOutputOptions`(134–182) | `pdfx4`(`outputIntent`, `spotColorPolicy?`) 파싱·방어적 검증 추가. 형식 불일치·알 수 없는 ID는 `BookContentInvalidError`                                                |
-| worker | 같은 파일 BOOK 호출(586–609), DOCUMENT 호출(691–700)                               | `pdfx`(및 `spotColorPolicy`) 옵션을 전달                                                                                                                               |
-| worker | `apps/dtp/pdf-gen/src/document-pdf/dtp-generate-document-pdf.ts`                   | `DtpDocumentPdfInput`에 `pdfx?`를 추가하고 코어로 전달한다(CTS 래퍼와 같은 이유)                                                                                        |
-| 설정   | `apps/dtp/pdf-gen/.env.example`                                                    | `PDFX4_ICC_DIR`, `PDFX4_QPDF_CHECK`                                                                                                                                     |
+| 계층   | 파일                                                                                                                      | 변경                                                                                                                                                                              |
+| ------ | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| DB     | `packages/dtp/db/prisma/schema.prisma` `OutputPreset`(520–539)                                                            | `pdfStandard String? @map("pdf_standard")`, `pdfx4OutputIntent String? @map("pdfx4_output_intent")`, `spotColorPolicy String? @map("spot_color_policy")` 추가. migration 필요(§9) |
+| DTO    | `packages/dtp/dto/src/resource/resource.schema.ts` `createOutputPresetSchema`(90–100)·`updateOutputPresetSchema`(102–112) | `pdfStandard`·`pdfx4OutputIntent`·`spotColorPolicy` 추가(`@publix/dto` 공용 스키마 재사용, PATCH는 생략/null 구별)                                                                |
+| DTO    | `packages/dtp/dto/src/resource/resource.response.ts` `OutputPresetResponse`(41–55)                                        | `pdfStandard: 'NONE' \| 'PDFX4'`, `pdfx4OutputIntent: string \| null`, `spotColorPolicy: 'convert-to-process' \| 'preserve'` 추가                                                 |
+| DTO    | `packages/dtp/dto/src/output-job/output-job.schema.ts` `exportPdfOptionsSchema`                                           | `pdfx4: z.object({ outputIntent: pdfOutputIntentPresetIdSchema, spotColorPolicy: z.enum(['convert-to-process', 'preserve']).optional() }).strict().optional()` 추가               |
+| DTO    | `packages/dtp/dto/src/output-job/preset-resolution.ts`                                                                    | `ResolvedOutputOptions`에 `pdfx4?`를 추가하고, **요청의 명시 `pdfx4` 우선 → 없으면 `OutputPreset` 기본값 적용**으로 병합                                                          |
+| API    | `apps/dtp/api/src/modules/admin/resource/output-preset/output-preset.service.ts`                                          | `formatOutputPreset`의 `null` 정규화(`NONE`/`convert-to-process`), `create`/`update` 유효 상태 검증(CTS `OutputInfo`와 동일 규칙)                                                 |
+| UI     | `apps/dtp/layout/src/components/output-preset/output-preset-dialog.tsx`                                                   | "PDF 표준", "출력 의도", "특별색 정책" 선택 추가(`@publix/ui` Select, `RULES.md#select` 라벨 표시 규칙 준수)                                                                      |
+| UI     | `apps/dtp/layout/src/lib/book/api-book-adapter.ts`(404)                                                                   | 책 PDF 내보내기 호출 페이로드에 `options.pdfx4` 전달 지원(요청 시점 오버라이드)                                                                                                   |
+| worker | `apps/dtp/pdf-gen/src/daemon/output-job-worker.ts` `extractOutputOptions`(134–182)                                        | `pdfx4`(`outputIntent`, `spotColorPolicy?`) 파싱·방어적 검증 추가. 형식 불일치·알 수 없는 ID는 `BookContentInvalidError`                                                          |
+| worker | 같은 파일 BOOK 호출(586–609), DOCUMENT 호출(691–700)                                                                      | `pdfx`(및 `spotColorPolicy`) 옵션을 전달                                                                                                                                          |
+| worker | `apps/dtp/pdf-gen/src/document-pdf/dtp-generate-document-pdf.ts`                                                          | `DtpDocumentPdfInput`에 `pdfx?`를 추가하고 코어로 전달한다(CTS 래퍼와 같은 이유)                                                                                                  |
+| 설정   | `apps/dtp/pdf-gen/.env.example`                                                                                           | `PDFX4_ICC_DIR`, `PDFX4_QPDF_CHECK`                                                                                                                                               |
 
 - `@publix/dtp-dto`는 이미 `@publix/dto`에 의존하므로, 프리셋 ID 목록·라벨·스키마의 단일 출처는 `@publix/dto`(`packages/dto/src/pdf-output-intent.ts`)다. CTS DTO·DTP DTO·렌더러·브라우저가 같은 목록을 공유한다. DTP worker의 ID 검사는 이미 DB에 저장된 `OutputJob.options` JSON을 방어적으로 검증하기 위해 유지한다.
 - `OutputPreset` 기본값을 쓰기 위해 DTP Prisma migration이 필요하다(§9). 기존 `pdf_standard=NULL` 레코드는 `NONE`으로 해석해 하위 호환을 유지한다.
@@ -1207,7 +1207,7 @@ export const buildRasterPdfx4Steps = (options: { inputPath: string; outputPath: 
 | G4 기존 동작       | 기존 단위 테스트와 D2 기준 파일 비교                                         | 기존 기대값 유지, 허용 입력의 전체 바이트 일치. B5의 추가 검증도 통과                                                                                |
 | G5 앱 연결         | CTS DB·DTO·API·UI·worker, DTP DTO·API·worker 타입 검사와 C단계 테스트        | 이전 요청 호환, PATCH 및 BOOK·DOCUMENT 옵션 전달, CTS 파생 출력 입력 계약 통과                                                                       |
 | G6 실제 도구       | B4 스크립트와 B5 합성 비교                                                   | 정상·실패 입력, ICC와 Process 색값, 투명 그룹 합성 기준 통과                                                                                         |
-| G6b 조기 preflight | A12 (수동 1회)                                                              | 위반 0. 미수행 시 미검증으로 보고                                                                                                                    |
+| G6b 조기 preflight | A12 (수동 1회)                                                               | 위반 0. 미수행 시 미검증으로 보고                                                                                                                    |
 | G7 실제 산출물     | D2                                                                           | 세 최종 PDF의 자체 검사·요청/ICC 일치, PC/TIFF 파생 출력 기준 픽셀 보존. `PDFX4_QPDF_CHECK=true` 환경에 `qpdf`가 있으면 `V-QPDF-CHECK`도 통과        |
 | G8 외부 preflight  | D3 (수동 1회)                                                                | 세 최종 경로·대표 조건의 위반 0과 검사 기록. 누락 시 납품 활성화 보류                                                                                |
 | G9 운영 번들       | 승인 후 DTP pdf-gen `pnpm build` 및 운영 설정에서 샘플 작업                  | 배포용 번들로 BOOK·DOCUMENT가 성공하고 필요한 ICC와 도구를 찾는다. 승인 전에는 운영 경로 미검증                                                      |
@@ -1324,7 +1324,7 @@ CTS Prisma migration 파일과 생성 클라이언트는 §9 승인 뒤 C1에서
 | ID  | 내용                                                                                                                                                                                                                         | 대응                                                                                                                                           |
 | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | R1  | 한국 인쇄소의 공개 규격 상당수가 PDF/X-1a:2001을 기준으로 삼고, 투명도를 금지하는 곳도 있다(칼라원: "반드시 병합처리"). PDF/X-4는 최신 RIP을 갖춘 인쇄소만 받는다                                                            | 납품 전에 해당 인쇄소가 PDF/X-4·살아 있는 투명도를 받는지 확인한다. 확인되지 않으면 보내지 않는다                                              |
-| R2  | 내장 ICC가 없는 래스터 이미지는 색관리 기준이 없어 `-colorspace CMYK`로 변환된다. 내장 ICC가 있는 이미지는 OutputIntent 기준으로 `-profile` 색관리 변환(AD-9)을 수행하므로 기존 무변환 대비 색이 달라질 수 있다 | B4에서 실제 색차(채널/ΔE) 비교를 기록하고, 일반 모드는 기존 경로를 유지한다(G4) |
+| R2  | 내장 ICC가 없는 래스터 이미지는 색관리 기준이 없어 `-colorspace CMYK`로 변환된다. 내장 ICC가 있는 이미지는 OutputIntent 기준으로 `-profile` 색관리 변환(AD-9)을 수행하므로 기존 무변환 대비 색이 달라질 수 있다              | B4에서 실제 색차(채널/ΔE) 비교를 기록하고, 일반 모드는 기존 경로를 유지한다(G4)                                                                |
 | R3  | 아트워크 정규화와 OutputIntent 삽입에 따라 분판 결과가 달라질 수 있다                                                                                                                                                        | PC/TIFF에는 같은 스냅샷의 일반 PDF를 공급한다. D2에서 파생 출력 기준 픽셀과 스탬프 영향 비교를 각각 기록한다                                   |
 | R4  | EPS 안의 글자는 글꼴이 없으면 조용히 대체된다                                                                                                                                                                                | 현재와 같은 동작이다. B4 문서에 적는다                                                                                                         |
 | R5  | 검증기 실행 시간과 대용량 PDF의 메모리 사용이 증가할 수 있다                                                                                                                                                                 | D2에서 기준 대비 처리 시간·최대 RSS를 측정한다. 검증 시간은 별도 계측하고 운영에서는 항상 검증한다                                             |
@@ -1396,20 +1396,20 @@ CTS Prisma migration 파일과 생성 클라이언트는 §9 승인 뒤 C1에서
 
 ### 8.7 검증 방식 결정 반영 (2026-12-24)
 
-| 대상                       | 반영 내용                                                                                                                     | 근거                                                                    |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| §3.12, A8, C7, G7          | `PDFX4_QPDF_CHECK=true`일 때 `qpdf --check` 보조 구조 검사(`V-QPDF-CHECK`) 실행, 미설치(`ENOENT`) 시 경고 후 건너뛰기        | 사용자 결정. Apache 2.0 외부 바이너리 호출로 저수준 구조 무결성 보완    |
-| A12, D3, G6b, G8, §9 #4    | 외부 상용 preflight는 런타임/CI 배선 없이 대표 샘플의 수동 1회 검사(또는 거래 인쇄소 시험 납품)로 수행                        | 사용자 결정. 생성기·자체 검증기의 동일 맹점 방지는 수동 1회 검증으로 확보 |
+| 대상                    | 반영 내용                                                                                                             | 근거                                                                      |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| §3.12, A8, C7, G7       | `PDFX4_QPDF_CHECK=true`일 때 `qpdf --check` 보조 구조 검사(`V-QPDF-CHECK`) 실행, 미설치(`ENOENT`) 시 경고 후 건너뛰기 | 사용자 결정. Apache 2.0 외부 바이너리 호출로 저수준 구조 무결성 보완      |
+| A12, D3, G6b, G8, §9 #4 | 외부 상용 preflight는 런타임/CI 배선 없이 대표 샘플의 수동 1회 검사(또는 거래 인쇄소 시험 납품)로 수행                | 사용자 결정. 생성기·자체 검증기의 동일 맹점 방지는 수동 1회 검증으로 확보 |
 
 ### 8.8 범위 확장 반영 (2026-12-24)
 
-| 대상 | 반영 내용 | 근거 |
-|---|---|---|
-| AD-8, §3.3, §3.10.1, §3.11, A6b | 특별색 보존(`spotColorPolicy: 'preserve'`) 추가 및 ISO 15930-7 `6.4.3.4` 문서 전체 일관성·`DeviceN Colorants`·`MixingHints` 검증 설계 | 사용자 결정(작업량 축소 금지, 근본적·정직한 구현) |
-| AD-9, §3.10.2, B2, R2 | 래스터 이미지의 입력 ICC → OutputIntent ICC 색관리 변환(`-profile`) 추가 | 사용자 결정. 일반 모드는 G4 바이트 동일 유지 |
-| §3.5.1, A5b | `ICCBased` 중복 스트림 제거(`deduplicateIccStreams`) 추가 (`DestOutputProfile`과는 병합 금지) | 사용자 결정. 6.4.3.3 준수 하에 중복 용량 근본 제거 |
-| §3.13.3, C5b, C6b, §9 #1 | DTP `OutputPreset` 기본값(DB/DTO/API) 및 DTP 화면 UI(`output-preset-dialog.tsx`, `api-book-adapter.ts`) 선택 포함 | 실제 DTP 스키마(`OutputPreset`:520–539)·서비스·UI 파일 대조 |
-| §2.2, §10 | PDF/X-1a 투명도 평탄화 및 PDF/X-4p만 별도 후속 과제로 분리하고 Ghostscript 한계·현실적 전략을 상세 기록 | 상용 엔진 미사용 전제에서 평탄화 엔진 한계 명시 |
+| 대상                            | 반영 내용                                                                                                                             | 근거                                                        |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| AD-8, §3.3, §3.10.1, §3.11, A6b | 특별색 보존(`spotColorPolicy: 'preserve'`) 추가 및 ISO 15930-7 `6.4.3.4` 문서 전체 일관성·`DeviceN Colorants`·`MixingHints` 검증 설계 | 사용자 결정(작업량 축소 금지, 근본적·정직한 구현)           |
+| AD-9, §3.10.2, B2, R2           | 래스터 이미지의 입력 ICC → OutputIntent ICC 색관리 변환(`-profile`) 추가                                                              | 사용자 결정. 일반 모드는 G4 바이트 동일 유지                |
+| §3.5.1, A5b                     | `ICCBased` 중복 스트림 제거(`deduplicateIccStreams`) 추가 (`DestOutputProfile`과는 병합 금지)                                         | 사용자 결정. 6.4.3.3 준수 하에 중복 용량 근본 제거          |
+| §3.13.3, C5b, C6b, §9 #1        | DTP `OutputPreset` 기본값(DB/DTO/API) 및 DTP 화면 UI(`output-preset-dialog.tsx`, `api-book-adapter.ts`) 선택 포함                     | 실제 DTP 스키마(`OutputPreset`:520–539)·서비스·UI 파일 대조 |
+| §2.2, §10                       | PDF/X-1a 투명도 평탄화 및 PDF/X-4p만 별도 후속 과제로 분리하고 Ghostscript 한계·현실적 전략을 상세 기록                               | 상용 엔진 미사용 전제에서 평탄화 엔진 한계 명시             |
 
 ---
 
@@ -1432,11 +1432,13 @@ CTS Prisma migration 파일과 생성 클라이언트는 §9 승인 뒤 C1에서
 ### 10.1 PDF/X-1a (ISO 15930-1) 및 투명도 평탄화
 
 #### 왜 별도 과제인가
+
 - PDF/X-4(ISO 15930-7:2010)는 **살아 있는 투명도(live transparency)**를 허용하고 최신 RIP이 직접 합성한다.
 - 반면 PDF/X-1a:2001(ISO 15930-1)은 투명도를 **완전 금지**한다. 구형 인쇄소 RIP이 반투명 도형·그림자·SMask·blend mode를 해석하지 못해 검게 찍히거나 사각형 자국이 생기는 사고를 막으려면 **투명도 평탄화(transparency flattening)**가 필수다.
 - `pdf-lib`와 TypeScript만으로 겹치는 투명 벡터·텍스트·이미지를 정교하게 분할·합성하는 Adobe급 평탄화 엔진을 만드는 것은 현실적으로 불가능하다.
 
 #### Ghostscript 기반 평탄화의 기술적 한계 (상용 엔진 미사용 전제)
+
 Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 투명도를 평탄화할 수 있지만, **"모든 지면에서 무사고 보장"** 수준은 아니다.
 
 1. **벡터 분할이 아닌 광범위 래스터화 경향**: Adobe Transparency Flattener는 겹치는 최소 영역만 벡터로 분할하지만, Ghostscript는 투명도가 걸친 큰 영역(심하면 면 상당 부분)을 통째로 래스터 이미지로 바꾼다.
@@ -1477,33 +1479,33 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 ### 11.2 변경 파일 (실제)
 
-| 구분 | 파일 | WU |
-| --- | --- | --- |
-| 신규 | `packages/pdf-renderer/src/document-pdf/classic-xref-reader.ts` · `.test.ts` | A1 |
-| 수정 | `packages/pdf-renderer/src/document-pdf/merge-pdfs.ts` | A1 |
-| 신규 | `packages/imaging/src/color/icc-profile.ts` · `.test.ts`, 수정 `color/index.ts` | A3 |
-| 신규 | `packages/pdf-renderer/src/document-pdf/pdfx4/{types,pdf-object-tree,pdf-strings,xmp-metadata,stamp-pdfx4,deduplicate-icc-streams,spot-color-registry,rules,lint-pdf-doc,validate-pdfx4,output-intent-presets}.ts` 및 각 테스트 | A2–A8, A11 |
-| 신규 | `packages/pdf-renderer/src/document-pdf/{pdf-content-reader,pdf-resource-walker,find-rgb-in-artwork,pdf-lib-node-reader}.ts` · `pdf-content-reader.test.ts` · `find-rgb-in-artwork.test.ts` | A6, B0 |
-| 신규 | `packages/dto/src/pdf-output-intent.ts`, 수정 `packages/dto/src/index.ts` | A11 |
-| 신규 | `packages/pdf-renderer/src/document-pdf/pdfx4/index.ts`, 수정 `document-pdf/index.ts` | A11 |
-| 수정 | `packages/pdf-renderer/src/document-pdf/{render-pdf,generate-document-pdf,image-to-pdf-snippet,overlay-image}.ts`, `packages/pdf-renderer/src/book-pdf/generate-book-pdf.ts` | A9, A10, B3 |
-| 신규 | `render-pdf-pdfx4.test.ts`, `image-to-pdf-snippet-rgb.test.ts`, `image-to-pdf-snippet-pdfx4.test.ts` | A10, B0, B3 |
-| 수정 | `packages/pdf-renderer/src/document-pdf/image-transform-print.test.ts` | B5 |
-| 수정 | `packages/pdf-renderer/package.json` (`saxes`, `@publix/dto`), `pnpm-lock.yaml` | A11 |
-| 수정 | `packages/imaging/src/image/image-to-pdf.ts`, `image/index.ts`; 신규 `image/image-to-pdf.test.ts` | B0–B2 |
-| 신규 | `apps/cts/pdf-gen/scripts/verify-pdfx4-artwork.ts`, `scripts/scan-rgb-artwork.ts`, `docs/pdfx4-artwork-verification.md` | B0, B4, B5 |
-| 수정 | `apps/cts/pdf-gen/docs/press-pdf-generation.md` | D4 |
-| 신규/수정 | `packages/cts/db/prisma/schema.prisma`, `prisma/sql/2026-12-24-pdfx4-output-info.sql`, `docs/db-schema.md` | C1 |
-| 신규/수정 | `packages/cts/dto/src/output-info/{output-info.schema,output-info.schema.test,output-info.response}.ts` | C1 |
-| 수정 | `apps/cts/api/src/modules/admin/output-info/output-info.service.ts` · `.test.ts` | C2 |
-| 수정 | `apps/cts/pdf-gen/src/lib/print-control.ts` · `.test.ts`, `src/press/press.ts` · `.test.ts`, `src/document-pdf/cts-generate-document-pdf.ts` · 신규 `.test.ts`, `.env.example` | C3, C7 |
-| 신규/수정 | `apps/cts/layout/src/components/output-info/output-info-dialog.tsx` · 신규 `.test.tsx` | C4 |
-| 수정 | `packages/dtp/dto/src/output-job/{output-job.schema,preset-resolution,preset-resolution.test}.ts` | C5 |
-| 수정/신규 | `packages/dtp/db/prisma/schema.prisma`, `prisma/migrations/20261224010000_pdfx4_output_preset/migration.sql`, `packages/dtp/db/docs/db-schema.md` | C5b |
-| 수정/신규 | `packages/dtp/dto/src/resource/{resource.schema,resource.response}.ts`, `apps/dtp/api/src/modules/admin/resource/output-preset/output-preset.service.ts` · 신규 `.test.ts` | C5b |
-| 수정 | `apps/dtp/api/src/modules/book/book.service.test.ts`, `document/document.service.test.ts` | C5 |
-| 신규/수정 | `apps/dtp/layout/src/components/output-preset/output-preset-dialog.tsx` · `.test.ts`, `src/lib/book/api-book-adapter.ts` · `.test.ts` | C5, C6b |
-| 수정/신규 | `apps/dtp/pdf-gen/src/daemon/output-job-worker.ts` · `.test.ts`, `src/document-pdf/dtp-generate-document-pdf.ts` · 신규 `.test.ts`, `.env.example` | C6, C7 |
+| 구분      | 파일                                                                                                                                                                                                                            | WU          |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| 신규      | `packages/pdf-renderer/src/document-pdf/classic-xref-reader.ts` · `.test.ts`                                                                                                                                                    | A1          |
+| 수정      | `packages/pdf-renderer/src/document-pdf/merge-pdfs.ts`                                                                                                                                                                          | A1          |
+| 신규      | `packages/imaging/src/color/icc-profile.ts` · `.test.ts`, 수정 `color/index.ts`                                                                                                                                                 | A3          |
+| 신규      | `packages/pdf-renderer/src/document-pdf/pdfx4/{types,pdf-object-tree,pdf-strings,xmp-metadata,stamp-pdfx4,deduplicate-icc-streams,spot-color-registry,rules,lint-pdf-doc,validate-pdfx4,output-intent-presets}.ts` 및 각 테스트 | A2–A8, A11  |
+| 신규      | `packages/pdf-renderer/src/document-pdf/{pdf-content-reader,pdf-resource-walker,find-rgb-in-artwork,pdf-lib-node-reader}.ts` · `pdf-content-reader.test.ts` · `find-rgb-in-artwork.test.ts`                                     | A6, B0      |
+| 신규      | `packages/dto/src/pdf-output-intent.ts`, 수정 `packages/dto/src/index.ts`                                                                                                                                                       | A11         |
+| 신규      | `packages/pdf-renderer/src/document-pdf/pdfx4/index.ts`, 수정 `document-pdf/index.ts`                                                                                                                                           | A11         |
+| 수정      | `packages/pdf-renderer/src/document-pdf/{render-pdf,generate-document-pdf,image-to-pdf-snippet,overlay-image}.ts`, `packages/pdf-renderer/src/book-pdf/generate-book-pdf.ts`                                                    | A9, A10, B3 |
+| 신규      | `render-pdf-pdfx4.test.ts`, `image-to-pdf-snippet-rgb.test.ts`, `image-to-pdf-snippet-pdfx4.test.ts`                                                                                                                            | A10, B0, B3 |
+| 수정      | `packages/pdf-renderer/src/document-pdf/image-transform-print.test.ts`                                                                                                                                                          | B5          |
+| 수정      | `packages/pdf-renderer/package.json` (`saxes`, `@publix/dto`), `pnpm-lock.yaml`                                                                                                                                                 | A11         |
+| 수정      | `packages/imaging/src/image/image-to-pdf.ts`, `image/index.ts`; 신규 `image/image-to-pdf.test.ts`                                                                                                                               | B0–B2       |
+| 신규      | `apps/cts/pdf-gen/scripts/verify-pdfx4-artwork.ts`, `scripts/scan-rgb-artwork.ts`, `docs/pdfx4-artwork-verification.md`                                                                                                         | B0, B4, B5  |
+| 수정      | `apps/cts/pdf-gen/docs/press-pdf-generation.md`                                                                                                                                                                                 | D4          |
+| 신규/수정 | `packages/cts/db/prisma/schema.prisma`, `prisma/sql/2026-12-24-pdfx4-output-info.sql`, `docs/db-schema.md`                                                                                                                      | C1          |
+| 신규/수정 | `packages/cts/dto/src/output-info/{output-info.schema,output-info.schema.test,output-info.response}.ts`                                                                                                                         | C1          |
+| 수정      | `apps/cts/api/src/modules/admin/output-info/output-info.service.ts` · `.test.ts`                                                                                                                                                | C2          |
+| 수정      | `apps/cts/pdf-gen/src/lib/print-control.ts` · `.test.ts`, `src/press/press.ts` · `.test.ts`, `src/document-pdf/cts-generate-document-pdf.ts` · 신규 `.test.ts`, `.env.example`                                                  | C3, C7      |
+| 신규/수정 | `apps/cts/layout/src/components/output-info/output-info-dialog.tsx` · 신규 `.test.tsx`                                                                                                                                          | C4          |
+| 수정      | `packages/dtp/dto/src/output-job/{output-job.schema,preset-resolution,preset-resolution.test}.ts`                                                                                                                               | C5          |
+| 수정/신규 | `packages/dtp/db/prisma/schema.prisma`, `prisma/migrations/20261224010000_pdfx4_output_preset/migration.sql`, `packages/dtp/db/docs/db-schema.md`                                                                               | C5b         |
+| 수정/신규 | `packages/dtp/dto/src/resource/{resource.schema,resource.response}.ts`, `apps/dtp/api/src/modules/admin/resource/output-preset/output-preset.service.ts` · 신규 `.test.ts`                                                      | C5b         |
+| 수정      | `apps/dtp/api/src/modules/book/book.service.test.ts`, `document/document.service.test.ts`                                                                                                                                       | C5          |
+| 신규/수정 | `apps/dtp/layout/src/components/output-preset/output-preset-dialog.tsx` · `.test.ts`, `src/lib/book/api-book-adapter.ts` · `.test.ts`                                                                                           | C5, C6b     |
+| 수정/신규 | `apps/dtp/pdf-gen/src/daemon/output-job-worker.ts` · `.test.ts`, `src/document-pdf/dtp-generate-document-pdf.ts` · 신규 `.test.ts`, `.env.example`                                                                              | C6, C7      |
 
 ### 11.3 WU별 구현 내역
 
@@ -1511,7 +1513,7 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 - **A2:** `pdf-object-tree.ts`에 중첩 PDF 값 트리(`parseTokensToObject`) 구현. 리터럴 문자열(팔진수·줄바꿈 연속·중첩 괄호), 헥스 문자열(공백·홀수 자리), `#XX` 이름 디코딩, 참조·배열·사전 파싱. 원시 이름은 WeakMap으로 보존(`getPdfNameRaw`).
 - **A3:** `@publix/imaging` ICC 검사(`inspectIccProfile`: 헤더/선언 크기/acsp/허용 버전 2.0–2.4·4.0–4.2/PCS/tag table 범위/출력 프로파일 필수 태그)와 Profile ID(저장 ID 우선, 0이면 ISO 15076-1 7.2.18 MD5). `encodePdfTextString` ASCII 리터럴 이스케이프 / UTF-16BE BOM 헥스.
 - **A4/A5:** XMP 빌더(패킷 PI·필수 네임스페이스·XML 1.0 금지 문자/서로게이트 거부·documentKey 기반 UUID v4 DocumentID·패딩)와 스탬프(클래식 xref 스트리밍 재작성, 카탈로그 교체, Info/OutputIntent/ICC/Metadata 신규 객체, 고정 키 순서 트레일러 `/ID`, 기존 Info free 처리, 10MB 더미 스트림 보존 테스트). `deduplicateIccStreams`로 ICCBased 동일 Profile ID 병합, DestOutputProfile/OutputIntent 동일 Profile ID는 보존.
-- **A6/A6b:** `rules.ts` 순수 규칙(R-CS-*, R-FONT-*, R-NOTDEF, R-EXTGSTATE, R-HALFTONE, R-BLEND, R-XOBJECT, R-STREAM-F, R-FILTER, R-IMAGE-INTENT, R-FONT-NAME, R-ACTION, R-PRESSTEPS, R-OPERATOR, R-OP-RGB, R-INLINE-IMAGE, R-RI, R-STRUCT-LIMIT 등)과 콘텐츠 연산자 리더(인라인 이미지 경계 검증·Flate 후보 검증). `spot-color-registry.ts`로 preserve 모드 특별색 일관성/DeviceN Colorants·Process·MixingHints·PrintingOrder·Solidities 검증.
+- **A6/A6b:** `rules.ts` 순수 규칙(R-CS-_, R-FONT-_, R-NOTDEF, R-EXTGSTATE, R-HALFTONE, R-BLEND, R-XOBJECT, R-STREAM-F, R-FILTER, R-IMAGE-INTENT, R-FONT-NAME, R-ACTION, R-PRESSTEPS, R-OPERATOR, R-OP-RGB, R-INLINE-IMAGE, R-RI, R-STRUCT-LIMIT 등)과 콘텐츠 연산자 리더(인라인 이미지 경계 검증·Flate 후보 검증). `spot-color-registry.ts`로 preserve 모드 특별색 일관성/DeviceN Colorants·Process·MixingHints·PrintingOrder·Solidities 검증.
 - **A7/A8:** `lintPdfx4ArtworkFile`은 pdf-lib 어댑터(`pdf-lib-node-reader.ts`)로 공유 워커(`pdf-resource-walker.ts`)를 사용. `validatePdfx4`는 파일 핸들 스트리밍 리더로 V-HEADER/V-XREF/V-ID/V-CATALOG-OI/V-ICC/V-XMP(`saxes`, DTD 금지, URI·접두사·중복·pdfx 금지·pdfxid 제한)/V-INFO/V-BOXES/V-RESOURCES·V-CONTENT·V-SPOT-CONSISTENCY를 검사하고 선택적 `qpdf --check`(`PDFX4_QPDF_CHECK`/옵션, ENOENT 시 경고 후 건너뜀)를 실행한다. 표 C.1 경계(이름 127·콘텐츠 문자열 32,767·q/Q 깊이 28)를 강제하며, 나머지 한계(간접 객체 수·정수 범위 등)는 생성 계약과 D3 독립 preflight 항목으로 둔다.
 - **A9/A10:** `renderPdf` X4 모드: TrimBox 항상 설정, 링크 주석 생략(빈 Annots 제거, Outlines 보존), 글리프 누락 검사(`error`/`skip`, 공백·제어·서식·ZWSP·이형 선택자 제외), `ABCDEF+PostScriptName` 고유 서브셋 태그, 페이지·폰트별 1회 Font 리소스 키, 저수준 텍스트 연산자 경로(회전·장평·기울임·bold·outline·투명도 기하 유지). 최종 경로에서 `deduplicateIccStreams` → `stampPdfx4` → `validatePdfx4`를 수행하고 실패 시 임시 파일 정리.
 - **A11:** `@publix/dto` 공용 프리셋 ID/라벨/Zod 스키마와 `output-intent-presets.ts`(ICC 파일명·레지스트리·기대 Profile ID 가드·로더). `loadPdfx4OutputIntent`는 알 수 없는 ID/누락/잘못된 ICC/오배치 Profile ID를 거부한다.
@@ -1526,22 +1528,22 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 ### 11.4 검증 결과 (2026-12-24)
 
-| 대상 | 명령/결과 |
-| --- | --- |
-| 타입 검사 | `packages/pdf-renderer`, `packages/imaging`, `packages/dto`, `packages/cts/dto`, `packages/dtp/dto`, `apps/cts/api`, `apps/cts/pdf-gen`, `apps/cts/layout`, `apps/dtp/api`, `apps/dtp/pdf-gen`, `apps/dtp/layout` — 모두 `pnpm tsc --noEmit` 통과 |
-| `packages/pdf-renderer` | `pnpm vitest run` — **43파일 229건 통과** (신규: classic-xref, pdf-object-tree, pdf-strings, xmp, stamp, dedup, spot-registry, rules, lint, validate, presets, content-reader, find-rgb, snippet-rgb, snippet-pdfx4, render-pdf-pdfx4 포함) |
-| `packages/imaging` | `pnpm vitest run` — **9파일 67건 통과** |
-| `packages/dto` | **6파일 48건 통과** |
-| `packages/cts/dto` | **4파일 19건 통과** |
-| `packages/dtp/dto` | **14파일 91건 통과** |
-| `apps/cts/pdf-gen` | **4파일 18건 통과** |
-| `apps/dtp/pdf-gen` | **4파일 26건 통과** (실제 DB 사용, 로컬 dev DB 마이그레이션 후) |
-| `apps/cts/layout` | **18파일 114건 통과** |
-| `apps/dtp/layout` | **45파일 212건 통과** |
-| `apps/cts/api` | `output-info` 서비스 테스트 **7건 통과** (서비스 단위 테스트는 Prisma mock; 실제 DB 컬럼은 SQL 적용 확인) |
-| `apps/dtp/api` | `book.service.test.ts`·`document.service.test.ts` — 실제 DB, `output-preset.service.test.ts` — Prisma mock 단위 테스트 (2026-12-24 당시 3파일 39건 통과; 2026-12-25 재검증 시 3파일 40건 통과) |
-| B4/B5 실제 도구 | `pnpm vite-node scripts/verify-pdfx4-artwork.ts` — **17/17 통과**. Ghostscript 10.08.1 / ImageMagick 7.1.2-38. B5 투명도 그룹·SMask 합성 최대 채널 차이 1/255. 상세: `apps/cts/pdf-gen/docs/pdfx4-artwork-verification.md` |
-| G3 커버리지 | `pnpm vitest run --coverage` 실행 가능했으나 임계값(줄·함수·분기 80%) 미달 — `packages/pdf-renderer` 분기 68.52%, `packages/imaging`은 기존 0% 파일 다수로 줄 54.64%/분기 75.97%. 또한 계측 시 기존 장시간 테스트 일부가 5초 timeout으로 실패. **미검증으로 기록**. 신규 파일 자체는 `icc-profile.ts` 90.59%/79.54%, `image-to-pdf.ts` 82.02%/82.50% 등 대부분 높음 |
+| 대상                    | 명령/결과                                                                                                                                                                                                                                                                                                                                                           |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 타입 검사               | `packages/pdf-renderer`, `packages/imaging`, `packages/dto`, `packages/cts/dto`, `packages/dtp/dto`, `apps/cts/api`, `apps/cts/pdf-gen`, `apps/cts/layout`, `apps/dtp/api`, `apps/dtp/pdf-gen`, `apps/dtp/layout` — 모두 `pnpm tsc --noEmit` 통과                                                                                                                   |
+| `packages/pdf-renderer` | `pnpm vitest run` — **43파일 229건 통과** (신규: classic-xref, pdf-object-tree, pdf-strings, xmp, stamp, dedup, spot-registry, rules, lint, validate, presets, content-reader, find-rgb, snippet-rgb, snippet-pdfx4, render-pdf-pdfx4 포함)                                                                                                                         |
+| `packages/imaging`      | `pnpm vitest run` — **9파일 67건 통과**                                                                                                                                                                                                                                                                                                                             |
+| `packages/dto`          | **6파일 48건 통과**                                                                                                                                                                                                                                                                                                                                                 |
+| `packages/cts/dto`      | **4파일 19건 통과**                                                                                                                                                                                                                                                                                                                                                 |
+| `packages/dtp/dto`      | **14파일 91건 통과**                                                                                                                                                                                                                                                                                                                                                |
+| `apps/cts/pdf-gen`      | **4파일 18건 통과**                                                                                                                                                                                                                                                                                                                                                 |
+| `apps/dtp/pdf-gen`      | **4파일 26건 통과** (실제 DB 사용, 로컬 dev DB 마이그레이션 후)                                                                                                                                                                                                                                                                                                     |
+| `apps/cts/layout`       | **18파일 114건 통과**                                                                                                                                                                                                                                                                                                                                               |
+| `apps/dtp/layout`       | **45파일 212건 통과**                                                                                                                                                                                                                                                                                                                                               |
+| `apps/cts/api`          | `output-info` 서비스 테스트 **7건 통과** (서비스 단위 테스트는 Prisma mock; 실제 DB 컬럼은 SQL 적용 확인)                                                                                                                                                                                                                                                           |
+| `apps/dtp/api`          | `book.service.test.ts`·`document.service.test.ts` — 실제 DB, `output-preset.service.test.ts` — Prisma mock 단위 테스트 (2026-12-24 당시 3파일 39건 통과; 2026-12-25 재검증 시 3파일 40건 통과)                                                                                                                                                                      |
+| B4/B5 실제 도구         | `pnpm vite-node scripts/verify-pdfx4-artwork.ts` — **17/17 통과**. Ghostscript 10.08.1 / ImageMagick 7.1.2-38. B5 투명도 그룹·SMask 합성 최대 채널 차이 1/255. 상세: `apps/cts/pdf-gen/docs/pdfx4-artwork-verification.md`                                                                                                                                          |
+| G3 커버리지             | `pnpm vitest run --coverage` 실행 가능했으나 임계값(줄·함수·분기 80%) 미달 — `packages/pdf-renderer` 분기 68.52%, `packages/imaging`은 기존 0% 파일 다수로 줄 54.64%/분기 75.97%. 또한 계측 시 기존 장시간 테스트 일부가 5초 timeout으로 실패. **미검증으로 기록**. 신규 파일 자체는 `icc-profile.ts` 90.59%/79.54%, `image-to-pdf.ts` 82.02%/82.50% 등 대부분 높음 |
 
 ### 11.5 미검증 항목
 
@@ -1577,15 +1579,15 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 실행 검증 (2026-12-24 직접 재실행)
 
-| 대상 | 결과 |
-| --- | --- |
-| 타입 검사 | `packages/{pdf-renderer,imaging,dto,cts/dto,dtp/dto}`, `apps/{cts/api,cts/pdf-gen,cts/layout,dtp/api,dtp/pdf-gen,dtp/layout}` 전부 `pnpm tsc --noEmit` 통과 |
-| `packages/pdf-renderer` | `pnpm vitest run` **43파일 229건 통과** |
-| `packages/imaging` | **9파일 67건 통과** |
-| `packages/dto` / `cts/dto` / `dtp/dto` | **48건** / **19건** / **91건 통과** |
-| `apps/cts/pdf-gen` / `cts/layout` / `cts/api` | **18건** / **114건** / **123건 통과** |
-| `apps/dtp/pdf-gen` / `dtp/layout` / `dtp/api` | **26건** / **212건** / **204건 통과** |
-| B4/B5 실제 도구 | `pnpm vite-node scripts/verify-pdfx4-artwork.ts` **17/17 통과** (gs 10.08.1, magick 7.1.2-38) |
+| 대상                                          | 결과                                                                                                                                                        |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 타입 검사                                     | `packages/{pdf-renderer,imaging,dto,cts/dto,dtp/dto}`, `apps/{cts/api,cts/pdf-gen,cts/layout,dtp/api,dtp/pdf-gen,dtp/layout}` 전부 `pnpm tsc --noEmit` 통과 |
+| `packages/pdf-renderer`                       | `pnpm vitest run` **43파일 229건 통과**                                                                                                                     |
+| `packages/imaging`                            | **9파일 67건 통과**                                                                                                                                         |
+| `packages/dto` / `cts/dto` / `dtp/dto`        | **48건** / **19건** / **91건 통과**                                                                                                                         |
+| `apps/cts/pdf-gen` / `cts/layout` / `cts/api` | **18건** / **114건** / **123건 통과**                                                                                                                       |
+| `apps/dtp/pdf-gen` / `dtp/layout` / `dtp/api` | **26건** / **212건** / **204건 통과**                                                                                                                       |
+| B4/B5 실제 도구                               | `pnpm vite-node scripts/verify-pdfx4-artwork.ts` **17/17 통과** (gs 10.08.1, magick 7.1.2-38)                                                               |
 
 #### 검증에서 찾아 고친 결함 (모두 직접 수정, 수정 후 재검증 통과)
 
@@ -1654,12 +1656,12 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 투입 검증 에이전트
 
-| 역할 | 범위 | Conversation ID |
-| --- | --- | --- |
-| PDFX4 Rules Verifier | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts` | `3d9b2961-241e-415a-8230-6cf343e69271` |
-| PDFX4 Core IO Verifier | `classic-xref-reader.ts`, `merge-pdfs.ts`, `pdf-object-tree.ts`, `pdf-stream-decode.ts`, `pdf-strings.ts`, `xmp-metadata.ts`, `stamp-pdfx4.ts`, `deduplicate-icc-streams.ts`, `validate-pdfx4.ts`, `output-intent-presets.ts` | `279b9a2b-fa7f-480a-9ad9-081dfa44a016` |
-| PDFX4 Render & Imaging Verifier | `render-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `icc-profile.ts`, `image-to-pdf.ts`, B4/B5 스크립트·문서 | `ad8b5cb3-56b5-43a2-8135-982a283d5205` |
-| App Integration & Tests Verifier | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커, `.env.example`, 표본 커버리지 테스트 | `c04dc465-f9c2-4f87-8264-79ab4fd6e0b4` |
+| 역할                             | 범위                                                                                                                                                                                                                          | Conversation ID                        |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| PDFX4 Rules Verifier             | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts`                                                                | `3d9b2961-241e-415a-8230-6cf343e69271` |
+| PDFX4 Core IO Verifier           | `classic-xref-reader.ts`, `merge-pdfs.ts`, `pdf-object-tree.ts`, `pdf-stream-decode.ts`, `pdf-strings.ts`, `xmp-metadata.ts`, `stamp-pdfx4.ts`, `deduplicate-icc-streams.ts`, `validate-pdfx4.ts`, `output-intent-presets.ts` | `279b9a2b-fa7f-480a-9ad9-081dfa44a016` |
+| PDFX4 Render & Imaging Verifier  | `render-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `icc-profile.ts`, `image-to-pdf.ts`, B4/B5 스크립트·문서                                                                                                      | `ad8b5cb3-56b5-43a2-8135-982a283d5205` |
+| App Integration & Tests Verifier | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커, `.env.example`, 표본 커버리지 테스트                                                                                                                                               | `c04dc465-f9c2-4f87-8264-79ab4fd6e0b4` |
 
 #### 재검증 오독 확인 (실제 결함 아님)
 
@@ -1714,18 +1716,18 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 최종 검증 결과 (2026-12-25 직접 재실행)
 
-| 대상 | 결과 |
-| --- | --- |
-| 타입 검사 (`tsc --noEmit`) | `packages/{dto,cts/dto,dtp/dto,imaging,pdf-renderer}`, `apps/{cts/api,cts/pdf-gen,cts/layout,dtp/api,dtp/pdf-gen,dtp/layout}` — **11개 전원 통과** |
-| `packages/imaging` | **24파일 177건 통과** — Stmts/Lines **92.08%** · Branch **80.6%** · Funcs **97.46%** (임계값 80% 통과) |
-| `packages/pdf-renderer` | **48파일 355건 통과** — Stmts/Lines **89.15%** · Branch **80.14%** · Funcs **96.3%** (임계값 80% 통과) |
-| `packages/dto` / `cts/dto` / `dtp/dto` | **6파일 48건** / **4파일 19건** / **14파일 91건 통과** |
-| `apps/cts/pdf-gen` / `cts/layout` / `cts/api` | **4파일 18건** / **18파일 114건** / `output-info` **7건 통과** |
-| `apps/dtp/layout` | `output-preset-dialog.test.ts` **10건 통과** (이전 전체 실행 44/45 통과 중 유일 실패였던 `toastAdd` 단언 수정 후 재통과) |
-| `apps/dtp/api` | `output-preset.service.test.ts` **6건 통과**(mock) + `book.service.test.ts`·`document.service.test.ts` **2파일 34건 통과**(실제 DB) |
-| `apps/dtp/pdf-gen` | **4파일 27건 통과** (실제 DB) |
-| B4/B5 실제 도구 | `pnpm --dir apps/cts/pdf-gen vite-node scripts/verify-pdfx4-artwork.ts` — **21/21 통과** (gs 10.08.1, magick 7.1.2-38, LittleCMS 2.20 `transicc -t 1 -b`): `cmyk-spot.eps` Δ 0.5/255, `cmyk-spot.pdf`(K50) `0.502 g` Δ 0.5/255, Lab→JC200103 Δ 1.06/255, Lab→FOGRA39 Δ 0.72/255, DeviceCMYK `[0.1,0.2,0.3,0.4]` 보존, B5 `/I`×`/K` 4조합 `maxCmykChannelDelta=1/255` (`cellsOver1=0`) |
-| 격리·일치 확인 | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일 |
+| 대상                                          | 결과                                                                                                                                                                                                                                                                                                                                                                                  |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 타입 검사 (`tsc --noEmit`)                    | `packages/{dto,cts/dto,dtp/dto,imaging,pdf-renderer}`, `apps/{cts/api,cts/pdf-gen,cts/layout,dtp/api,dtp/pdf-gen,dtp/layout}` — **11개 전원 통과**                                                                                                                                                                                                                                    |
+| `packages/imaging`                            | **24파일 177건 통과** — Stmts/Lines **92.08%** · Branch **80.6%** · Funcs **97.46%** (임계값 80% 통과)                                                                                                                                                                                                                                                                                |
+| `packages/pdf-renderer`                       | **48파일 355건 통과** — Stmts/Lines **89.15%** · Branch **80.14%** · Funcs **96.3%** (임계값 80% 통과)                                                                                                                                                                                                                                                                                |
+| `packages/dto` / `cts/dto` / `dtp/dto`        | **6파일 48건** / **4파일 19건** / **14파일 91건 통과**                                                                                                                                                                                                                                                                                                                                |
+| `apps/cts/pdf-gen` / `cts/layout` / `cts/api` | **4파일 18건** / **18파일 114건** / `output-info` **7건 통과**                                                                                                                                                                                                                                                                                                                        |
+| `apps/dtp/layout`                             | `output-preset-dialog.test.ts` **10건 통과** (이전 전체 실행 44/45 통과 중 유일 실패였던 `toastAdd` 단언 수정 후 재통과)                                                                                                                                                                                                                                                              |
+| `apps/dtp/api`                                | `output-preset.service.test.ts` **6건 통과**(mock) + `book.service.test.ts`·`document.service.test.ts` **2파일 34건 통과**(실제 DB)                                                                                                                                                                                                                                                   |
+| `apps/dtp/pdf-gen`                            | **4파일 27건 통과** (실제 DB)                                                                                                                                                                                                                                                                                                                                                         |
+| B4/B5 실제 도구                               | `pnpm --dir apps/cts/pdf-gen vite-node scripts/verify-pdfx4-artwork.ts` — **21/21 통과** (gs 10.08.1, magick 7.1.2-38, LittleCMS 2.20 `transicc -t 1 -b`): `cmyk-spot.eps` Δ 0.5/255, `cmyk-spot.pdf`(K50) `0.502 g` Δ 0.5/255, Lab→JC200103 Δ 1.06/255, Lab→FOGRA39 Δ 0.72/255, DeviceCMYK `[0.1,0.2,0.3,0.4]` 보존, B5 `/I`×`/K` 4조합 `maxCmykChannelDelta=1/255` (`cellsOver1=0`) |
+| 격리·일치 확인                                | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일                                                                                                                                                                                                                                                                    |
 
 #### 의도적으로 유지·유예한 항목 (정직한 잔여 목록)
 
@@ -1741,14 +1743,14 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 투입 검증 전문 에이전트 (`pdfx4-auditor`)
 
-| 역할 | 범위 | Conversation ID |
-| --- | --- | --- |
-| Core Rules & Walker Auditor | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts` + 테스트 | `dc054730-c415-4a4e-981d-9305ed28d3ab` |
-| Core IO & Validator Auditor | `classic-xref-reader.ts`, `merge-pdfs.ts`, `pdf-object-tree.ts`, `pdf-stream-decode.ts`, `pdf-strings.ts`, `xmp-metadata.ts`, `stamp-pdfx4.ts`, `deduplicate-icc-streams.ts`, `validate-pdfx4.ts`, `output-intent-presets.ts`, `types.ts` + 테스트 | `fecea9f3-3ea8-4577-b905-b1afae59b0c4` |
-| Render & Imaging Auditor | `render-pdf.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `icc-profile.ts`, `image-to-pdf.ts`, B4/B5 스크립트·문서 + 테스트 | `2218361b-b70e-4773-8c20-357da9fbaddc` |
-| App Integration & Quality Auditor | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커, 문서, 신규 커버리지 테스트 표본 7파일 | `5bd40741-1748-408e-b76f-9c5fe99dee56` |
+| 역할                              | 범위                                                                                                                                                                                                                                               | Conversation ID                        |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Core Rules & Walker Auditor       | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts` + 테스트                                                                            | `dc054730-c415-4a4e-981d-9305ed28d3ab` |
+| Core IO & Validator Auditor       | `classic-xref-reader.ts`, `merge-pdfs.ts`, `pdf-object-tree.ts`, `pdf-stream-decode.ts`, `pdf-strings.ts`, `xmp-metadata.ts`, `stamp-pdfx4.ts`, `deduplicate-icc-streams.ts`, `validate-pdfx4.ts`, `output-intent-presets.ts`, `types.ts` + 테스트 | `fecea9f3-3ea8-4577-b905-b1afae59b0c4` |
+| Render & Imaging Auditor          | `render-pdf.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `icc-profile.ts`, `image-to-pdf.ts`, B4/B5 스크립트·문서 + 테스트                                                              | `2218361b-b70e-4773-8c20-357da9fbaddc` |
+| App Integration & Quality Auditor | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커, 문서, 신규 커버리지 테스트 표본 7파일                                                                                                                                                                   | `5bd40741-1748-408e-b76f-9c5fe99dee56` |
 
-*(표본 검사한 신규 커버리지 테스트 7파일에서 junk·동어반복 테스트는 발견되지 않음.)*
+_(표본 검사한 신규 커버리지 테스트 7파일에서 junk·동어반복 테스트는 발견되지 않음.)_
 
 #### 주요 발견 및 수정 내역
 
@@ -1787,17 +1789,17 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 최종 검증 결과 (2026-12-25 직접 재실행)
 
-| 대상 | 결과 |
-| --- | --- |
-| 타입 검사 (`tsc --noEmit`) | `packages/{dto,cts/dto,dtp/dto,imaging,pdf-renderer}`, `apps/{cts/api,cts/pdf-gen,cts/layout,dtp/api,dtp/pdf-gen,dtp/layout}` — **11개 전원 오류 0건** |
-| `packages/imaging` (`--coverage`) | **24파일 전원 통과** — Stmts/Lines **94.66%** · Branch **82.93%** · Funcs **97.5%** (임계값 80% 통과) |
-| `packages/pdf-renderer` (`--coverage`) | **48파일 365건 전원 통과** — Stmts/Lines **88.66%** · Branch **80.91%** · Funcs **95.62%** (임계값 80% 통과) |
-| `packages/dto` / `cts/dto` / `dtp/dto` | **6파일 48건** / **4파일 20건** / **14파일 92건 전원 통과** |
-| `apps/cts/pdf-gen` / `cts/layout` / `cts/api` | **4파일 22건** / **18파일 118건** / `output-info` **8건 전원 통과** |
-| `apps/dtp/api` / `dtp/layout` | `output-preset` **6건** / `output-preset-dialog`+`api-book-adapter` **2파일 26건 전원 통과** |
-| B4/B5 실제 도구 (`verify-pdfx4-artwork.ts`) | **24/24 전원 통과** (`summary.md`: `/tmp/pdfx4-verify-8eb70370-7b52-401c-b02d-dbaf7e050666/summary.md`) — `preserve` 3건, B5 `/I`×`/K` 4조합 `maxCmykChannelDelta=1/255 cellsOver1=0`, `convert-to-process` `0.51/255`, TIFF `transicc` 대조 통과 |
-| 격리·ICC 일치 | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일 |
-| **미검증(환경/승인)** | `apps/dtp/pdf-gen/src/daemon/output-job-worker.test.ts`(실제 DB 필요 — 샌드박스 DB 연결 차단), `apps/cts/pdf-gen`(`@publix/dto`)·`apps/dtp/pdf-gen`(`@publix/dtp-dto`) 의존성 추가(`pnpm add` 승인 필요), A12/D3 외부 상용 preflight 수동 검사, WAN-IFRA 재배포 서면 법무 확인, 운영 빌드/배포 |
+| 대상                                          | 결과                                                                                                                                                                                                                                                                                           |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 타입 검사 (`tsc --noEmit`)                    | `packages/{dto,cts/dto,dtp/dto,imaging,pdf-renderer}`, `apps/{cts/api,cts/pdf-gen,cts/layout,dtp/api,dtp/pdf-gen,dtp/layout}` — **11개 전원 오류 0건**                                                                                                                                         |
+| `packages/imaging` (`--coverage`)             | **24파일 전원 통과** — Stmts/Lines **94.66%** · Branch **82.93%** · Funcs **97.5%** (임계값 80% 통과)                                                                                                                                                                                          |
+| `packages/pdf-renderer` (`--coverage`)        | **48파일 365건 전원 통과** — Stmts/Lines **88.66%** · Branch **80.91%** · Funcs **95.62%** (임계값 80% 통과)                                                                                                                                                                                   |
+| `packages/dto` / `cts/dto` / `dtp/dto`        | **6파일 48건** / **4파일 20건** / **14파일 92건 전원 통과**                                                                                                                                                                                                                                    |
+| `apps/cts/pdf-gen` / `cts/layout` / `cts/api` | **4파일 22건** / **18파일 118건** / `output-info` **8건 전원 통과**                                                                                                                                                                                                                            |
+| `apps/dtp/api` / `dtp/layout`                 | `output-preset` **6건** / `output-preset-dialog`+`api-book-adapter` **2파일 26건 전원 통과**                                                                                                                                                                                                   |
+| B4/B5 실제 도구 (`verify-pdfx4-artwork.ts`)   | **24/24 전원 통과** (`summary.md`: `/tmp/pdfx4-verify-8eb70370-7b52-401c-b02d-dbaf7e050666/summary.md`) — `preserve` 3건, B5 `/I`×`/K` 4조합 `maxCmykChannelDelta=1/255 cellsOver1=0`, `convert-to-process` `0.51/255`, TIFF `transicc` 대조 통과                                              |
+| 격리·ICC 일치                                 | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일                                                                                                                                                                             |
+| **미검증(환경/승인)**                         | `apps/dtp/pdf-gen/src/daemon/output-job-worker.test.ts`(실제 DB 필요 — 샌드박스 DB 연결 차단), `apps/cts/pdf-gen`(`@publix/dto`)·`apps/dtp/pdf-gen`(`@publix/dtp-dto`) 의존성 추가(`pnpm add` 승인 필요), A12/D3 외부 상용 preflight 수동 검사, WAN-IFRA 재배포 서면 법무 확인, 운영 빌드/배포 |
 
 ### 11.11 3차 제로트러스트 감사 및 전수 결함 수정 기록 (2026-12-25)
 
@@ -1805,12 +1807,12 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 투입 검증 전문 에이전트 (`pdfx4-specialist-verifier`)
 
-| 역할 | 범위 | Conversation ID |
-| --- | --- | --- |
-| Rules and Walker Verifier | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts` + 테스트 | `023422a1-70d7-410f-bc8d-c6ea07fb4208` |
-| Core IO and Validator Verifier | `classic-xref-reader.ts`, `merge-pdfs.ts`, `pdf-object-tree.ts`, `pdf-stream-decode.ts`, `pdf-strings.ts`, `xmp-metadata.ts`, `stamp-pdfx4.ts`, `deduplicate-icc-streams.ts`, `validate-pdfx4.ts`, `output-intent-presets.ts`, `types.ts` + 테스트 | `e77e2143-43ce-47e4-b71e-aae3fd38af78` |
-| Render and Imaging Verifier | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `icc-profile.ts`, `image-to-pdf.ts`, B4/B5 스크립트·문서 + 테스트 | `808f99b8-585f-45d1-b9c3-fdfa483778c3` |
-| App Integration and Compliance Verifier | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커, 문서, 커버리지 테스트 표본 5파일 | `e5a6e29f-6502-41c7-acc3-7114222cfbff` |
+| 역할                                    | 범위                                                                                                                                                                                                                                               | Conversation ID                        |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Rules and Walker Verifier               | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts` + 테스트                                                                            | `023422a1-70d7-410f-bc8d-c6ea07fb4208` |
+| Core IO and Validator Verifier          | `classic-xref-reader.ts`, `merge-pdfs.ts`, `pdf-object-tree.ts`, `pdf-stream-decode.ts`, `pdf-strings.ts`, `xmp-metadata.ts`, `stamp-pdfx4.ts`, `deduplicate-icc-streams.ts`, `validate-pdfx4.ts`, `output-intent-presets.ts`, `types.ts` + 테스트 | `e77e2143-43ce-47e4-b71e-aae3fd38af78` |
+| Render and Imaging Verifier             | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `icc-profile.ts`, `image-to-pdf.ts`, B4/B5 스크립트·문서 + 테스트                                                  | `808f99b8-585f-45d1-b9c3-fdfa483778c3` |
+| App Integration and Compliance Verifier | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커, 문서, 커버리지 테스트 표본 5파일                                                                                                                                                                        | `e5a6e29f-6502-41c7-acc3-7114222cfbff` |
 
 #### 주요 발견 및 수정 내역
 
@@ -1851,18 +1853,18 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 최종 검증 결과 (2026-12-25 직접 재실행)
 
-| 대상 | 결과 |
-| --- | --- |
-| 타입 검사 (`tsc --noEmit`) | `packages/{dto,cts/dto,dtp/dto,imaging,pdf-renderer}`, `apps/{cts/api,cts/pdf-gen,cts/layout,dtp/api,dtp/pdf-gen,dtp/layout}` — **11개 전원 오류 0건** (`imaging`/`pdf-renderer` 후속 수정 후 재통과) |
-| `packages/imaging` (`--coverage`) | **24파일 190건 전원 통과** — Stmts/Lines **94.97%** · Branch **83.52%** · Funcs **97.53%** (임계값 80% 통과) |
-| `packages/pdf-renderer` (`--coverage`) | **48파일 387건 전원 통과** — Stmts/Lines **89.45%** · Branch **81.95%** · Funcs **96.52%** (임계값 80% 통과) |
-| `packages/dto` / `cts/dto` / `dtp/dto` | **6파일 48건** / **4파일 21건** / **14파일 92건 전원 통과** |
-| `apps/cts/pdf-gen` / `cts/layout` / `cts/api` | **4파일 25건** / **18파일 121건** / `output-info` **9건 전원 통과** |
-| `apps/dtp/api` / `dtp/layout` | `output-preset` **7건** / `output-preset-dialog`+`api-book-adapter` **2파일 28건 전원 통과** |
-| `apps/dtp/pdf-gen` (비-DB 테스트) | **2파일 6건 통과** (`output-job-worker.test.ts` 17건은 샌드박스 DB 연결 차단으로 미검증) |
-| B4/B5 실제 도구 (`verify-pdfx4-artwork.ts`) | **24/24 전원 통과** (`/tmp/pdfx4-verify-61b943df-234a-477d-baba-b0efea6a7efe/summary.md`, `apps/cts/pdf-gen/docs/pdfx4-artwork-verification.md` 최신화) — `cmyk-wan.tif` perceptual `-t 0` **Δ 0.49/255**, `lab-spot.pdf` `[0.000 0.000 0.000 0.500]`, B5 4조합 `maxCmykChannelDelta=1/255 cellsOver1=0` |
-| 격리·ICC 일치 | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일 |
-| **미검증(환경/승인)** | `apps/dtp/pdf-gen/src/daemon/output-job-worker.test.ts`(실제 DB 필요 — 샌드박스 DB 연결 차단), `apps/cts/pdf-gen`(`@publix/dto`)·`apps/dtp/pdf-gen`(`@publix/dtp-dto`) 의존성 추가(`pnpm add` 승인 필요), A12/D3 외부 상용 preflight 수동 검사, WAN-IFRA 재배포 서면 법무 확인, 운영 빌드/배포 |
+| 대상                                          | 결과                                                                                                                                                                                                                                                                                                     |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 타입 검사 (`tsc --noEmit`)                    | `packages/{dto,cts/dto,dtp/dto,imaging,pdf-renderer}`, `apps/{cts/api,cts/pdf-gen,cts/layout,dtp/api,dtp/pdf-gen,dtp/layout}` — **11개 전원 오류 0건** (`imaging`/`pdf-renderer` 후속 수정 후 재통과)                                                                                                    |
+| `packages/imaging` (`--coverage`)             | **24파일 190건 전원 통과** — Stmts/Lines **94.97%** · Branch **83.52%** · Funcs **97.53%** (임계값 80% 통과)                                                                                                                                                                                             |
+| `packages/pdf-renderer` (`--coverage`)        | **48파일 387건 전원 통과** — Stmts/Lines **89.45%** · Branch **81.95%** · Funcs **96.52%** (임계값 80% 통과)                                                                                                                                                                                             |
+| `packages/dto` / `cts/dto` / `dtp/dto`        | **6파일 48건** / **4파일 21건** / **14파일 92건 전원 통과**                                                                                                                                                                                                                                              |
+| `apps/cts/pdf-gen` / `cts/layout` / `cts/api` | **4파일 25건** / **18파일 121건** / `output-info` **9건 전원 통과**                                                                                                                                                                                                                                      |
+| `apps/dtp/api` / `dtp/layout`                 | `output-preset` **7건** / `output-preset-dialog`+`api-book-adapter` **2파일 28건 전원 통과**                                                                                                                                                                                                             |
+| `apps/dtp/pdf-gen` (비-DB 테스트)             | **2파일 6건 통과** (`output-job-worker.test.ts` 17건은 샌드박스 DB 연결 차단으로 미검증)                                                                                                                                                                                                                 |
+| B4/B5 실제 도구 (`verify-pdfx4-artwork.ts`)   | **24/24 전원 통과** (`/tmp/pdfx4-verify-61b943df-234a-477d-baba-b0efea6a7efe/summary.md`, `apps/cts/pdf-gen/docs/pdfx4-artwork-verification.md` 최신화) — `cmyk-wan.tif` perceptual `-t 0` **Δ 0.49/255**, `lab-spot.pdf` `[0.000 0.000 0.000 0.500]`, B5 4조합 `maxCmykChannelDelta=1/255 cellsOver1=0` |
+| 격리·ICC 일치                                 | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일                                                                                                                                                                                       |
+| **미검증(환경/승인)**                         | `apps/dtp/pdf-gen/src/daemon/output-job-worker.test.ts`(실제 DB 필요 — 샌드박스 DB 연결 차단), `apps/cts/pdf-gen`(`@publix/dto`)·`apps/dtp/pdf-gen`(`@publix/dtp-dto`) 의존성 추가(`pnpm add` 승인 필요), A12/D3 외부 상용 preflight 수동 검사, WAN-IFRA 재배포 서면 법무 확인, 운영 빌드/배포           |
 
 ### 11.12 4차 제로트러스트 검증 및 결함 수정 기록 (2026-12-25)
 
@@ -1870,14 +1872,14 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 투입 검증 전문 에이전트 (`pdfx4-qa-verifier`)
 
-| 역할 | 범위 | Conversation ID |
-| --- | --- | --- |
-| Rules & Walker QA Verifier | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts` + 테스트 | `cc9dedd4-dc64-40f0-b7a5-8caa5945129c` |
+| 역할                            | 범위                                                                                                                                                                                                                                                                                | Conversation ID                        |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Rules & Walker QA Verifier      | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts` + 테스트                                                                                                             | `cc9dedd4-dc64-40f0-b7a5-8caa5945129c` |
 | Core IO & Validator QA Verifier | `classic-xref-reader.ts`, `merge-pdfs.ts`, `xref-tokenizer.ts`, `pdf-object-tree.ts`, `pdf-stream-decode.ts`, `pdf-strings.ts`, `xmp-metadata.ts`, `stamp-pdfx4.ts`, `deduplicate-icc-streams.ts`, `validate-pdfx4.ts`, `output-intent-presets.ts`, `types.ts`, `index.ts` + 테스트 | `43dc0a06-abb9-47d7-a153-a564a7b7b398` |
-| Render & Imaging QA Verifier | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `icc-profile.ts`, `image-to-pdf.ts`, `file-utils.ts`, B4/B5 스크립트·문서 + 테스트 | `f7707a2f-ca3a-4d18-9250-e42df5914b74` |
-| App Integration QA Verifier | `@publix/dto`, CTS/DTP DTO·API·UI·워커, `.env.example`, `docs/db-schema.md`, `press-pdf-generation.md` + 테스트 및 `packages/imaging` 표본 4파일 | `cc739be7-5522-4fe0-a21f-ec0a206e093e` |
+| Render & Imaging QA Verifier    | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `icc-profile.ts`, `image-to-pdf.ts`, `file-utils.ts`, B4/B5 스크립트·문서 + 테스트                                                                  | `f7707a2f-ca3a-4d18-9250-e42df5914b74` |
+| App Integration QA Verifier     | `@publix/dto`, CTS/DTP DTO·API·UI·워커, `.env.example`, `docs/db-schema.md`, `press-pdf-generation.md` + 테스트 및 `packages/imaging` 표본 4파일                                                                                                                                    | `cc739be7-5522-4fe0-a21f-ec0a206e093e` |
 
-*(신규 `packages/imaging` 표본 테스트 4파일, `packages/pdf-renderer` 및 앱 테스트 전반에서 가짜/동어반복 테스트는 발견되지 않음.)*
+_(신규 `packages/imaging` 표본 테스트 4파일, `packages/pdf-renderer` 및 앱 테스트 전반에서 가짜/동어반복 테스트는 발견되지 않음.)_
 
 #### 주요 발견 및 직접 수정 내역
 
@@ -1938,20 +1940,20 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
      - **[LOW]** `== null` → `=== null || === undefined`; `ftp_port` 무효 입력의 조용한 `21` 강제 변환 제거(`0`으로 전달해 스키마 검증 실패).
    - `docs/db-schema.md`:
      - **[MINOR]** 오래된 `apps/pdf-gen/` 경로 5곳 → `apps/cts/pdf-gen/`.
-   - *(검증 후 유지 확인)* `apps/cts/layout/src/routes/admin/output/index.tsx`의 `function OutputPage()`는 파일 상단 `createFileRoute`에서 호이스팅 참조되므로 `tsc` 오류(TS2448/TS2454) 확인 후 유지(`RULES.md#code-standards` 호이스팅 허용 범위).
+   - _(검증 후 유지 확인)_ `apps/cts/layout/src/routes/admin/output/index.tsx`의 `function OutputPage()`는 파일 상단 `createFileRoute`에서 호이스팅 참조되므로 `tsc` 오류(TS2448/TS2454) 확인 후 유지(`RULES.md#code-standards` 호이스팅 허용 범위).
 
 #### 최종 검증 결과 (2026-12-25 직접 재실행)
 
-| 대상 | 결과 |
-| --- | --- |
-| 타입 검사 (`tsc --noEmit`) | `packages/{dto,cts/dto,dtp/dto,imaging,pdf-renderer}`, `apps/{cts/api,cts/pdf-gen,cts/layout,dtp/api,dtp/pdf-gen,dtp/layout}` — **11개 전원 오류 0건** |
-| `packages/imaging` (`--coverage`) | **24파일 190건 통과** — Stmts/Lines **94.97%** · Branch **83.52%** · Funcs **97.53%** (임계값 80% 통과) |
-| `packages/pdf-renderer` (`--coverage`) | **48파일 387건 통과** — Stmts/Lines **89.19%** · Branch **81.83%** · Funcs **96.53%** (임계값 80% 통과) |
-| `packages/dto` / `cts/dto` / `dtp/dto` | **6파일 48건** / **4파일 21건** / **14파일 92건 전원 통과** |
-| `apps/cts/pdf-gen` / `cts/api` / `cts/layout` | **4파일 25건** / `output-info` **9건** / `output-info-dialog` **12건 전원 통과** |
-| `apps/dtp/api` / `dtp/layout` | `output-preset` **7건** / `output-preset-dialog`+`api-book-adapter` **2파일 28건 전원 통과** |
-| 격리·ICC 일치 | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일 |
-| **의도적 유지·승인 대기** | ① `apps/cts/pdf-gen`·`apps/dtp/pdf-gen`의 `@publix/dto` 직접 의존성 추가(`pnpm add` 승인 필요) ② `packages/imaging/src/lib/file-utils.ts`는 패키지 내부 전용 헬퍼라 `@publix/pdf-renderer` `utils.ts`와의 분리는 공개 경계 유지 ③ `runQpdfCheck` `spawn ENOENT` skip은 계획 §3.12·§3.13.1 설계대로 ④ `apps/dtp/pdf-gen/src/daemon/output-job-worker.test.ts`(샌드박스 DB 차단), A12/D3 외부 상용 preflight 수동 검사, WAN-IFRA 재배포 서면 법무 확인, 운영 빌드/배포 |
+| 대상                                          | 결과                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 타입 검사 (`tsc --noEmit`)                    | `packages/{dto,cts/dto,dtp/dto,imaging,pdf-renderer}`, `apps/{cts/api,cts/pdf-gen,cts/layout,dtp/api,dtp/pdf-gen,dtp/layout}` — **11개 전원 오류 0건**                                                                                                                                                                                                                                                                                                               |
+| `packages/imaging` (`--coverage`)             | **24파일 190건 통과** — Stmts/Lines **94.97%** · Branch **83.52%** · Funcs **97.53%** (임계값 80% 통과)                                                                                                                                                                                                                                                                                                                                                              |
+| `packages/pdf-renderer` (`--coverage`)        | **48파일 387건 통과** — Stmts/Lines **89.19%** · Branch **81.83%** · Funcs **96.53%** (임계값 80% 통과)                                                                                                                                                                                                                                                                                                                                                              |
+| `packages/dto` / `cts/dto` / `dtp/dto`        | **6파일 48건** / **4파일 21건** / **14파일 92건 전원 통과**                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `apps/cts/pdf-gen` / `cts/api` / `cts/layout` | **4파일 25건** / `output-info` **9건** / `output-info-dialog` **12건 전원 통과**                                                                                                                                                                                                                                                                                                                                                                                     |
+| `apps/dtp/api` / `dtp/layout`                 | `output-preset` **7건** / `output-preset-dialog`+`api-book-adapter` **2파일 28건 전원 통과**                                                                                                                                                                                                                                                                                                                                                                         |
+| 격리·ICC 일치                                 | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일                                                                                                                                                                                                                                                                                                                                                   |
+| **의도적 유지·승인 대기**                     | ① `apps/cts/pdf-gen`·`apps/dtp/pdf-gen`의 `@publix/dto` 직접 의존성 추가(`pnpm add` 승인 필요) ② `packages/imaging/src/lib/file-utils.ts`는 패키지 내부 전용 헬퍼라 `@publix/pdf-renderer` `utils.ts`와의 분리는 공개 경계 유지 ③ `runQpdfCheck` `spawn ENOENT` skip은 계획 §3.12·§3.13.1 설계대로 ④ `apps/dtp/pdf-gen/src/daemon/output-job-worker.test.ts`(샌드박스 DB 차단), A12/D3 외부 상용 preflight 수동 검사, WAN-IFRA 재배포 서면 법무 확인, 운영 빌드/배포 |
 
 ### 11.13 5차 제로트러스트 검증 및 결함 수정 기록 (2026-12-25)
 
@@ -1959,12 +1961,12 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 투입 검증 전문 에이전트 (`pdfx4-honest-verifier`)
 
-| 역할 | 범위 | Conversation ID |
-| --- | --- | --- |
-| Rules and Walker Verifier | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts` + 테스트 | `c24174b4-8b35-4b52-ab1a-a2b5c300a8e3` |
+| 역할                           | 범위                                                                                                                                                                                                                                                                          | Conversation ID                        |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Rules and Walker Verifier      | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts` + 테스트                                                                                                       | `c24174b4-8b35-4b52-ab1a-a2b5c300a8e3` |
 | Core IO and Validator Verifier | `classic-xref-reader.ts`, `merge-pdfs.ts`, `xref-tokenizer.ts`, `pdf-object-tree.ts`, `pdf-stream-decode.ts`, `pdf-strings.ts`, `xmp-metadata.ts`, `stamp-pdfx4.ts`, `deduplicate-icc-streams.ts`, `validate-pdfx4.ts`, `output-intent-presets.ts`, `types.ts`, 배럴 + 테스트 | `6ea3fb84-fb75-4638-b6dc-48d68f1c5e6b` |
-| Render and Imaging Verifier | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `icc-profile.ts`, `image-to-pdf.ts`, `file-utils.ts`, B4/B5 스크립트·문서 + 커버리지 테스트 표본 | `14c4e911-8bc2-4433-a84e-cf36ea6e12be` |
-| App Integration Verifier | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커, 문서, `.env.example` + 테스트 | `83d94a11-1613-43a0-ab6b-2a01669dc25f` |
+| Render and Imaging Verifier    | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `icc-profile.ts`, `image-to-pdf.ts`, `file-utils.ts`, B4/B5 스크립트·문서 + 커버리지 테스트 표본                                              | `14c4e911-8bc2-4433-a84e-cf36ea6e12be` |
+| App Integration Verifier       | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커, 문서, `.env.example` + 테스트                                                                                                                                                                                                      | `83d94a11-1613-43a0-ab6b-2a01669dc25f` |
 
 #### 주요 발견 및 직접 수정 내역
 
@@ -2011,17 +2013,17 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 최종 검증 결과 (2026-12-25 직접 재실행)
 
-| 대상 | 결과 |
-| --- | --- |
-| 타입 검사 (`tsc --noEmit`) | `packages/{dto,cts/dto,dtp/dto,imaging,pdf-renderer}`, `apps/{cts/api,cts/pdf-gen,cts/layout,dtp/api,dtp/pdf-gen,dtp/layout}` — **11개 전원 오류 0건** |
-| `packages/imaging` (`--coverage`) | **24파일 191건 통과** — Stmts/Lines **94.99%** · Branch **83.61%** · Funcs **97.56%** (임계값 80% 통과) |
-| `packages/pdf-renderer` (`--coverage`) | **48파일 391건 통과** — Stmts/Lines **88.85%** · Branch **81.27%** · Funcs **96.33%** (임계값 80% 통과) |
-| `packages/dto` / `cts/dto` / `dtp/dto` | **6파일 48건** / **4파일 21건** / **14파일 93건 전원 통과** |
-| `apps/cts/pdf-gen` / `cts/api` / `cts/layout` | **4파일 25건** / `output-info` **9건** / `output-info-dialog` **13건 전원 통과** |
-| `apps/dtp/api` / `dtp/layout` | `output-preset` **7건** / `output-preset-dialog`+`api-book-adapter` **2파일 29건 전원 통과** |
-| B4/B5 실제 도구 (`verify-pdfx4-artwork.ts`) | **24/24 전원 통과** (`/tmp/pdfx4-verify-dc3a46b2-e9bf-461b-be40-fe8ca5765e9b/summary.md`) — `cmyk-wan.tif` Relative+BPC **`delta=0.00/255`**, `lab-spot.pdf` **`maxDelta255=0.00`**, `cmyk-spot` `0.51/255`, B5 4조합 `maxCmykChannelDelta=1/255 cellsOver1=0` |
-| 격리·ICC 일치 | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일 |
-| **잔여·승인 대기** | ① `apps/cts/pdf-gen`·`apps/dtp/pdf-gen`의 `@publix/dto`·`@publix/dtp-dto` 직접 의존성 추가(`pnpm add` 승인 필요) ② `verify-pdfx4-artwork.ts`의 PDF 파싱 헬퍼 엔진 이관 및 `imageToPdfSnippet` 전면 경유 리팩터링, B4 `tiffsep` 오버프린트 판 비교 ③ `packages/imaging` 커버리지 테스트(`extract-clip-mask.test.ts`·`composite-trap.test.ts`·`potrace-runner.test.ts`·`masked-png.test.ts`) 정밀 단언 보강 ④ `outputTargetSchema` `ftp_host` 필수화, `output-job-worker.ts` 스트리밍 페이지 수 반환, `apps/dtp/pdf-gen/src/daemon/output-job-worker.test.ts`(샌드박스 DB 차단) ⑤ A12/D3 외부 상용 preflight 수동 검사, WAN-IFRA 재배포 서면 법무 확인, 운영 빌드/배포 |
+| 대상                                          | 결과                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 타입 검사 (`tsc --noEmit`)                    | `packages/{dto,cts/dto,dtp/dto,imaging,pdf-renderer}`, `apps/{cts/api,cts/pdf-gen,cts/layout,dtp/api,dtp/pdf-gen,dtp/layout}` — **11개 전원 오류 0건**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `packages/imaging` (`--coverage`)             | **24파일 191건 통과** — Stmts/Lines **94.99%** · Branch **83.61%** · Funcs **97.56%** (임계값 80% 통과)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `packages/pdf-renderer` (`--coverage`)        | **48파일 391건 통과** — Stmts/Lines **88.85%** · Branch **81.27%** · Funcs **96.33%** (임계값 80% 통과)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `packages/dto` / `cts/dto` / `dtp/dto`        | **6파일 48건** / **4파일 21건** / **14파일 93건 전원 통과**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `apps/cts/pdf-gen` / `cts/api` / `cts/layout` | **4파일 25건** / `output-info` **9건** / `output-info-dialog` **13건 전원 통과**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `apps/dtp/api` / `dtp/layout`                 | `output-preset` **7건** / `output-preset-dialog`+`api-book-adapter` **2파일 29건 전원 통과**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| B4/B5 실제 도구 (`verify-pdfx4-artwork.ts`)   | **24/24 전원 통과** (`/tmp/pdfx4-verify-dc3a46b2-e9bf-461b-be40-fe8ca5765e9b/summary.md`) — `cmyk-wan.tif` Relative+BPC **`delta=0.00/255`**, `lab-spot.pdf` **`maxDelta255=0.00`**, `cmyk-spot` `0.51/255`, B5 4조합 `maxCmykChannelDelta=1/255 cellsOver1=0`                                                                                                                                                                                                                                                                                                                                                                                                       |
+| 격리·ICC 일치                                 | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| **잔여·승인 대기**                            | ① `apps/cts/pdf-gen`·`apps/dtp/pdf-gen`의 `@publix/dto`·`@publix/dtp-dto` 직접 의존성 추가(`pnpm add` 승인 필요) ② `verify-pdfx4-artwork.ts`의 PDF 파싱 헬퍼 엔진 이관 및 `imageToPdfSnippet` 전면 경유 리팩터링, B4 `tiffsep` 오버프린트 판 비교 ③ `packages/imaging` 커버리지 테스트(`extract-clip-mask.test.ts`·`composite-trap.test.ts`·`potrace-runner.test.ts`·`masked-png.test.ts`) 정밀 단언 보강 ④ `outputTargetSchema` `ftp_host` 필수화, `output-job-worker.ts` 스트리밍 페이지 수 반환, `apps/dtp/pdf-gen/src/daemon/output-job-worker.test.ts`(샌드박스 DB 차단) ⑤ A12/D3 외부 상용 preflight 수동 검사, WAN-IFRA 재배포 서면 법무 확인, 운영 빌드/배포 |
 
 ### 11.14 6차 제로트러스트 검증 및 결함 전수 수정 기록 (2026-12-25)
 
@@ -2029,12 +2031,12 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 투입 검증 전문 에이전트 (`pdfx4-verifier`)
 
-| 역할 | 범위 | Conversation ID |
-| --- | --- | --- |
-| Rules and Walker Verifier | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts` + 테스트 | `deeb7fda-d5fa-4956-a400-85768caa9421` |
+| 역할                           | 범위                                                                                                                                                                                                                                                                          | Conversation ID                        |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Rules and Walker Verifier      | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts` + 테스트                                                                                                       | `deeb7fda-d5fa-4956-a400-85768caa9421` |
 | Core IO and Validator Verifier | `classic-xref-reader.ts`, `merge-pdfs.ts`, `xref-tokenizer.ts`, `pdf-object-tree.ts`, `pdf-stream-decode.ts`, `pdf-strings.ts`, `xmp-metadata.ts`, `stamp-pdfx4.ts`, `deduplicate-icc-streams.ts`, `validate-pdfx4.ts`, `output-intent-presets.ts`, `types.ts`, 배럴 + 테스트 | `5ef104ea-7677-4a8c-be7c-fb20718c4889` |
-| Render and Imaging Verifier | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `packages/imaging` 전반, B4/B5 스크립트·문서 + 커버리지 테스트 | `1ef78ce6-216a-42dd-b282-6490e39723ae` |
-| App Integration Verifier | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커, 문서, `.env.example` + 테스트 | `20f79fd0-ddb0-4ec6-b45f-a831088ce321` |
+| Render and Imaging Verifier    | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `packages/imaging` 전반, B4/B5 스크립트·문서 + 커버리지 테스트                                                                                | `1ef78ce6-216a-42dd-b282-6490e39723ae` |
+| App Integration Verifier       | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커, 문서, `.env.example` + 테스트                                                                                                                                                                                                      | `20f79fd0-ddb0-4ec6-b45f-a831088ce321` |
 
 #### 수정 트랙 및 주요 수정 내역
 
@@ -2072,17 +2074,17 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 최종 검증 결과 (2026-12-25 직접 재실행)
 
-| 대상 | 결과 |
-| --- | --- |
-| 타입 검사 (`tsc --noEmit`) | `packages/{dto,cts/dto,dtp/dto,imaging,pdf-renderer}`, `apps/{cts/api,cts/pdf-gen,cts/layout,dtp/api,dtp/pdf-gen,dtp/layout}` — **11개 전원 오류 0건** |
-| `packages/imaging` (`--coverage`) | **24파일 200건 통과** — Stmts/Lines **95.03%** · Branch **83.77%** · Funcs **97.61%** (임계값 80% 통과) |
-| `packages/pdf-renderer` (`--coverage`) | **49파일 418건 통과** — Stmts/Lines **90.12%** · Branch **83.25%** · Funcs **97.47%** (임계값 80% 통과) |
-| `packages/dto` / `cts/dto` / `dtp/dto` | **6파일 48건** / **4파일 22건** / **14파일 94건 전원 통과** |
-| `apps/cts/pdf-gen` / `cts/layout` / `cts/api` | **4파일 29건** / **18파일 124건** / `output-info` **12건 전원 통과** |
-| `apps/dtp/api` / `dtp/layout` / `dtp/pdf-gen`(비-DB) | `output-preset` **8건** / **2파일 30건** / `dtp-generate-document-pdf` **2건 전원 통과** |
-| B4/B5 실제 도구 (`verify-pdfx4-artwork.ts`) | **24/24 전원 통과** (`/tmp/pdfx4-verify-8459631a-9932-49b1-9c0d-dec02c6be73f/summary.md`, `imageToPdfSnippet` 경유) — `cmyk-wan.tif` Relative+BPC **`delta=0.00/255`**, `lab-spot.pdf` **`maxDelta255=0.00`**, `cmyk-spot` `0.51/255`, B5 4조합 `maxCmykChannelDelta=1/255 cellsOver1=0` |
-| 격리·ICC 일치 | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일 |
-| **미검증·승인 대기** | ① `apps/cts/pdf-gen`·`apps/dtp/pdf-gen`의 `@publix/dto`·`@publix/dtp-dto` 직접 의존성 추가(`pnpm add` 승인 필요) ② `apps/dtp/pdf-gen/src/daemon/output-job-worker.test.ts` 및 `apps/dtp/api/src/modules/{book,document}/*.service.test.ts`(샌드박스 DB 연결 차단으로 미실행, `tsc` 통과) ③ `output-job-worker.ts` 스트리밍 페이지 수 반환(`@publix/pdf-renderer` 반환 시그니처 변경 필요) 및 `imageToPdfSnippet` `.pdf` 이중 읽기 제거 ④ `verify-pdfx4-artwork.ts` 내부 PDF 헬퍼의 `@publix/pdf-renderer` 배럴 공개·재사용 및 B4 `tiffsep` 오버프린트 판 비교 ⑤ A12/D3 외부 상용 preflight 수동 검사, WAN-IFRA 재배포 서면 법무 확인, 운영 빌드/배포 |
+| 대상                                                 | 결과                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 타입 검사 (`tsc --noEmit`)                           | `packages/{dto,cts/dto,dtp/dto,imaging,pdf-renderer}`, `apps/{cts/api,cts/pdf-gen,cts/layout,dtp/api,dtp/pdf-gen,dtp/layout}` — **11개 전원 오류 0건**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `packages/imaging` (`--coverage`)                    | **24파일 200건 통과** — Stmts/Lines **95.03%** · Branch **83.77%** · Funcs **97.61%** (임계값 80% 통과)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `packages/pdf-renderer` (`--coverage`)               | **49파일 418건 통과** — Stmts/Lines **90.12%** · Branch **83.25%** · Funcs **97.47%** (임계값 80% 통과)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `packages/dto` / `cts/dto` / `dtp/dto`               | **6파일 48건** / **4파일 22건** / **14파일 94건 전원 통과**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `apps/cts/pdf-gen` / `cts/layout` / `cts/api`        | **4파일 29건** / **18파일 124건** / `output-info` **12건 전원 통과**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `apps/dtp/api` / `dtp/layout` / `dtp/pdf-gen`(비-DB) | `output-preset` **8건** / **2파일 30건** / `dtp-generate-document-pdf` **2건 전원 통과**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| B4/B5 실제 도구 (`verify-pdfx4-artwork.ts`)          | **24/24 전원 통과** (`/tmp/pdfx4-verify-8459631a-9932-49b1-9c0d-dec02c6be73f/summary.md`, `imageToPdfSnippet` 경유) — `cmyk-wan.tif` Relative+BPC **`delta=0.00/255`**, `lab-spot.pdf` **`maxDelta255=0.00`**, `cmyk-spot` `0.51/255`, B5 4조합 `maxCmykChannelDelta=1/255 cellsOver1=0`                                                                                                                                                                                                                                                                                                                                                             |
+| 격리·ICC 일치                                        | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| **미검증·승인 대기**                                 | ① `apps/cts/pdf-gen`·`apps/dtp/pdf-gen`의 `@publix/dto`·`@publix/dtp-dto` 직접 의존성 추가(`pnpm add` 승인 필요) ② `apps/dtp/pdf-gen/src/daemon/output-job-worker.test.ts` 및 `apps/dtp/api/src/modules/{book,document}/*.service.test.ts`(샌드박스 DB 연결 차단으로 미실행, `tsc` 통과) ③ `output-job-worker.ts` 스트리밍 페이지 수 반환(`@publix/pdf-renderer` 반환 시그니처 변경 필요) 및 `imageToPdfSnippet` `.pdf` 이중 읽기 제거 ④ `verify-pdfx4-artwork.ts` 내부 PDF 헬퍼의 `@publix/pdf-renderer` 배럴 공개·재사용 및 B4 `tiffsep` 오버프린트 판 비교 ⑤ A12/D3 외부 상용 preflight 수동 검사, WAN-IFRA 재배포 서면 법무 확인, 운영 빌드/배포 |
 
 ### 11.15 승인 항목 전수 구현 및 DB·빌드·`tiffsep` 검증 기록 (2026-12-25)
 
@@ -2110,15 +2112,15 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 검증 결과 (2026-12-25 직접 재실행)
 
-| 대상 | 결과 |
-| --- | --- |
-| 타입 검사 (`tsc --noEmit`) | `packages/dtp/dto`, `packages/pdf-renderer`, `apps/cts/pdf-gen`, `apps/dtp/pdf-gen` — **오류 0건** |
-| 단위 테스트 | `packages/dtp/dto` **14파일 94건** · `apps/cts/pdf-gen` **4파일 29건** · `packages/pdf-renderer` 대상 4파일 **46건** · `apps/dtp/pdf-gen` `dtp-generate-document-pdf` **2건 전원 통과** |
-| **DB 통합 테스트** | `apps/dtp/pdf-gen` `output-job-worker.test.ts` **17/17 통과** · `apps/dtp/api` `book.service.test.ts`·`document.service.test.ts` **2파일 34/34 통과** |
-| B4/B5 + `tiffsep` (`verify-pdfx4-artwork.ts`) | **25/25 통과** (`/tmp/pdfx4-verify-e3e1c516-9f20-4193-8b4c-97ba36d9efcd/summary.md`) — 오버프린트 **`(C=255, M=255)`**, 녹아웃 **`(C=0, M=255)`** |
-| **운영 빌드 (`pnpm build`)** | `apps/dtp/pdf-gen` **성공** (`dist/index.js` 3.21MB, 425ms). `apps/cts/pdf-gen`은 기존에 `vite.config.ts`가 없어 `vite build`가 기본 클라이언트 `index.html`을 찾아 실패(기존 구성 — `vite-node src/app.ts` 실행) |
-| 격리·ICC 일치 | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일 |
-| **외부 수동/배포 잔여** | A12/D3 외부 상용 preflight(Acrobat Pro / callas pdfToolbox) 수동 1회 검사, `apps/cts/pdf-gen` SSR `vite.config.ts` 신설 여부(별도 작업), 실제 프로덕션 배포·`git commit` *(WAN-IFRA 라이선스 확인은 2026-12-25 완료)* |
+| 대상                                          | 결과                                                                                                                                                                                                                  |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 타입 검사 (`tsc --noEmit`)                    | `packages/dtp/dto`, `packages/pdf-renderer`, `apps/cts/pdf-gen`, `apps/dtp/pdf-gen` — **오류 0건**                                                                                                                    |
+| 단위 테스트                                   | `packages/dtp/dto` **14파일 94건** · `apps/cts/pdf-gen` **4파일 29건** · `packages/pdf-renderer` 대상 4파일 **46건** · `apps/dtp/pdf-gen` `dtp-generate-document-pdf` **2건 전원 통과**                               |
+| **DB 통합 테스트**                            | `apps/dtp/pdf-gen` `output-job-worker.test.ts` **17/17 통과** · `apps/dtp/api` `book.service.test.ts`·`document.service.test.ts` **2파일 34/34 통과**                                                                 |
+| B4/B5 + `tiffsep` (`verify-pdfx4-artwork.ts`) | **25/25 통과** (`/tmp/pdfx4-verify-e3e1c516-9f20-4193-8b4c-97ba36d9efcd/summary.md`) — 오버프린트 **`(C=255, M=255)`**, 녹아웃 **`(C=0, M=255)`**                                                                     |
+| **운영 빌드 (`pnpm build`)**                  | `apps/dtp/pdf-gen` **성공** (`dist/index.js` 3.21MB, 425ms). `apps/cts/pdf-gen`은 기존에 `vite.config.ts`가 없어 `vite build`가 기본 클라이언트 `index.html`을 찾아 실패(기존 구성 — `vite-node src/app.ts` 실행)     |
+| 격리·ICC 일치                                 | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일                                                                                                    |
+| **외부 수동/배포 잔여**                       | A12/D3 외부 상용 preflight(Acrobat Pro / callas pdfToolbox) 수동 1회 검사, `apps/cts/pdf-gen` SSR `vite.config.ts` 신설 여부(별도 작업), 실제 프로덕션 배포·`git commit` _(WAN-IFRA 라이선스 확인은 2026-12-25 완료)_ |
 
 ### 11.16 7차 제로트러스트 검증 및 결함 전수 수정 기록 (2026-12-25)
 
@@ -2126,12 +2128,12 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 투입 검증 전문 에이전트 (`pdfx4-honest-auditor`)
 
-| 역할 | 범위 | Conversation ID |
-| --- | --- | --- |
-| Rules and Walker Auditor | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts` + 테스트 | `e95e3beb-38c4-495a-ac01-9633d0960b85` |
+| 역할                          | 범위                                                                                                                                                                                                                                                                          | Conversation ID                        |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Rules and Walker Auditor      | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts` + 테스트                                                                                                       | `e95e3beb-38c4-495a-ac01-9633d0960b85` |
 | Core IO and Validator Auditor | `classic-xref-reader.ts`, `merge-pdfs.ts`, `xref-tokenizer.ts`, `pdf-object-tree.ts`, `pdf-stream-decode.ts`, `pdf-strings.ts`, `xmp-metadata.ts`, `stamp-pdfx4.ts`, `deduplicate-icc-streams.ts`, `validate-pdfx4.ts`, `output-intent-presets.ts`, `types.ts`, 배럴 + 테스트 | `315a0369-329e-49ed-8cec-8108d3b0cf31` |
-| Render and Imaging Auditor | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `packages/imaging` 전반 + 표본 커버리지 테스트 4파일, B4/B5 스크립트·문서 | `b01878d4-f6dd-4b28-9bec-36a80800f3b7` |
-| App Integration Auditor | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커, 문서, `.env.example` + 테스트 | `267a57c0-2ead-4f21-af0b-f40da1283014` |
+| Render and Imaging Auditor    | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `packages/imaging` 전반 + 표본 커버리지 테스트 4파일, B4/B5 스크립트·문서                                                                     | `b01878d4-f6dd-4b28-9bec-36a80800f3b7` |
+| App Integration Auditor       | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커, 문서, `.env.example` + 테스트                                                                                                                                                                                                      | `267a57c0-2ead-4f21-af0b-f40da1283014` |
 
 #### 주요 발견 및 전수 수정 내역
 
@@ -2167,17 +2169,17 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 최종 검증 결과 (2026-12-25 직접 재실행)
 
-| 대상 | 결과 |
-| --- | --- |
-| 타입 검사 (`tsc --noEmit`) | `packages/{dto,cts/dto,dtp/dto,imaging,pdf-renderer}`, `apps/{cts/api,cts/pdf-gen,cts/layout,dtp/api,dtp/pdf-gen,dtp/layout}` — **11개 전원 오류 0건** |
-| `packages/imaging` (`--coverage`) | **24파일 202건 통과** — Stmts/Lines **95.14%** · Branch **84.11%** · Funcs **97.67%** (임계값 80% 통과) |
-| `packages/pdf-renderer` (`--coverage`) | **49파일 422건 통과** — Stmts/Lines **90.62%** · Branch **83.88%** · Funcs **97.53%** (임계값 80% 통과) |
-| `packages/dto` / `cts/dto` / `dtp/dto` | **6파일 48건** / **4파일 22건** / **14파일 95건 전원 통과** |
-| `apps/cts/pdf-gen` / `cts/api` / `cts/layout` | **4파일 33건** / `output-info` **12건** / `output-info-dialog` **15건 전원 통과** |
-| `apps/dtp/api` / `dtp/layout` / `dtp/pdf-gen`(비-DB) | `output-preset` **8건** / **2파일 31건** / `dtp-generate-document-pdf` **2건 전원 통과** |
-| B4/B5 + `tiffsep` (`verify-pdfx4-artwork.ts`) | **25/25 전원 통과** (`/tmp/pdfx4-verify-9815d931-069c-4558-a005-b792b8491f7c/summary.md`) — `createPdfLibDocumentReader` 경유, B5 4조합 `maxCmykChannelDelta=1/255 cellsOver1=0`, 오버프린트 **`(C=255, M=255)`** vs 녹아웃 **`(C=0, M=255)`** |
-| 격리·ICC 일치 | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일 |
-| **미검증·후속 별도 과제** | ① DB 통합 테스트 3파일(`apps/dtp/pdf-gen/src/daemon/output-job-worker.test.ts`, `apps/dtp/api/src/modules/{book,document}/*.service.test.ts` — 샌드박스 DB 차단으로 미실행, `tsc` 통과; §11.15에서는 실 DB 통과) ② `ftp_passwd` 평문 응답/저장 마스킹·암호화(별도 보안/마이그레이션 설계 필요) ③ `apps/cts/pdf-gen` SSR `vite.config.ts` 신설 여부 ④ A12/D3 외부 상용 preflight 수동 1회 검사, 프로덕션 배포·`git commit` |
+| 대상                                                 | 결과                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 타입 검사 (`tsc --noEmit`)                           | `packages/{dto,cts/dto,dtp/dto,imaging,pdf-renderer}`, `apps/{cts/api,cts/pdf-gen,cts/layout,dtp/api,dtp/pdf-gen,dtp/layout}` — **11개 전원 오류 0건**                                                                                                                                                                                                                                                                    |
+| `packages/imaging` (`--coverage`)                    | **24파일 202건 통과** — Stmts/Lines **95.14%** · Branch **84.11%** · Funcs **97.67%** (임계값 80% 통과)                                                                                                                                                                                                                                                                                                                   |
+| `packages/pdf-renderer` (`--coverage`)               | **49파일 422건 통과** — Stmts/Lines **90.62%** · Branch **83.88%** · Funcs **97.53%** (임계값 80% 통과)                                                                                                                                                                                                                                                                                                                   |
+| `packages/dto` / `cts/dto` / `dtp/dto`               | **6파일 48건** / **4파일 22건** / **14파일 95건 전원 통과**                                                                                                                                                                                                                                                                                                                                                               |
+| `apps/cts/pdf-gen` / `cts/api` / `cts/layout`        | **4파일 33건** / `output-info` **12건** / `output-info-dialog` **15건 전원 통과**                                                                                                                                                                                                                                                                                                                                         |
+| `apps/dtp/api` / `dtp/layout` / `dtp/pdf-gen`(비-DB) | `output-preset` **8건** / **2파일 31건** / `dtp-generate-document-pdf` **2건 전원 통과**                                                                                                                                                                                                                                                                                                                                  |
+| B4/B5 + `tiffsep` (`verify-pdfx4-artwork.ts`)        | **25/25 전원 통과** (`/tmp/pdfx4-verify-9815d931-069c-4558-a005-b792b8491f7c/summary.md`) — `createPdfLibDocumentReader` 경유, B5 4조합 `maxCmykChannelDelta=1/255 cellsOver1=0`, 오버프린트 **`(C=255, M=255)`** vs 녹아웃 **`(C=0, M=255)`**                                                                                                                                                                            |
+| 격리·ICC 일치                                        | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일                                                                                                                                                                                                                                                                                                        |
+| **미검증·후속 별도 과제**                            | ① DB 통합 테스트 3파일(`apps/dtp/pdf-gen/src/daemon/output-job-worker.test.ts`, `apps/dtp/api/src/modules/{book,document}/*.service.test.ts` — 샌드박스 DB 차단으로 미실행, `tsc` 통과; §11.15에서는 실 DB 통과) ② `ftp_passwd` 평문 응답/저장 마스킹·암호화(별도 보안/마이그레이션 설계 필요) ③ `apps/cts/pdf-gen` SSR `vite.config.ts` 신설 여부 ④ A12/D3 외부 상용 preflight 수동 1회 검사, 프로덕션 배포·`git commit` |
 
 ### 11.17 8차 제로트러스트 검증 및 결함 전수 수정 기록 (2026-12-25)
 
@@ -2185,12 +2187,12 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 투입 검증 전문 에이전트 (`pdfx4-verifier`)
 
-| 역할 | 범위 | Conversation ID |
-| --- | --- | --- |
-| Rules and Walker Verifier | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts` + 테스트 | `1a962392-2307-4424-9502-65e514ea37c8` |
+| 역할                           | 범위                                                                                                                                                                                                                                                                          | Conversation ID                        |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Rules and Walker Verifier      | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts` + 테스트                                                                                                       | `1a962392-2307-4424-9502-65e514ea37c8` |
 | Core IO and Validator Verifier | `classic-xref-reader.ts`, `merge-pdfs.ts`, `xref-tokenizer.ts`, `pdf-object-tree.ts`, `pdf-stream-decode.ts`, `pdf-strings.ts`, `xmp-metadata.ts`, `stamp-pdfx4.ts`, `deduplicate-icc-streams.ts`, `validate-pdfx4.ts`, `output-intent-presets.ts`, `types.ts`, 배럴 + 테스트 | `3b846012-90ab-46b6-bfcd-df9065d2cbfd` |
-| Render and Imaging Verifier | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `packages/imaging` 전반 + 표본 커버리지 테스트 4파일, B4/B5 스크립트·문서 | `55b171f1-2e6a-4e61-bcb4-dfe2e5d76e5d` |
-| App Integration Verifier | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커, 문서, `.env.example` + 테스트 | `89d00ffd-abfe-4602-9bf9-34582c9287d2` |
+| Render and Imaging Verifier    | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `packages/imaging` 전반 + 표본 커버리지 테스트 4파일, B4/B5 스크립트·문서                                                                     | `55b171f1-2e6a-4e61-bcb4-dfe2e5d76e5d` |
+| App Integration Verifier       | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커, 문서, `.env.example` + 테스트                                                                                                                                                                                                      | `89d00ffd-abfe-4602-9bf9-34582c9287d2` |
 
 #### 주요 발견 및 전수 수정 내역
 
@@ -2216,34 +2218,34 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
    - `xref-tokenizer.ts`에 `MAX_OBJECT_NESTING_DEPTH = 64` 단일 출처화(`pdf-object-tree.ts`, `pdf-content-reader.ts`, `pdf-lib-node-reader.ts` 및 `.test.ts` 공유) 및 `pdf-content-reader.ts`에서 `BYTE_CR`/`BYTE_LF`/`isPdfDelimiterCode` 재사용.
    - `packages/imaging/src/image/image-to-pdf.test.ts:101` 누락된 `async` 수정; `packages/pdf-renderer/src/document-pdf/pdf-resource-walker.ts:764` `altItem` 타입 좁히기 수정.
    - **`apps/dtp/layout/src/components/output-preset/output-preset-dialog.tsx` 추가 결함 수정:** FTP 포트에 사용되던 `<UnitInput>`이 타이핑 중 `onChange`를 호출하지 않고 `blur` 시 `65535`로 클램핑하며 `aria-invalid`를 전달하지 않던 문제를 확인해 `<Input type="number">`로 교체하고(불필요해진 `toPortInputValue` 제거), 양쪽 다이얼로그 `<form>`에 `noValidate`를 추가해 브라우저 기본 팝업 대신 Zod 한국어 `<Alert>`·`aria-invalid`가 일관 동작하도록 수정.
-   - *(환경 복구 기록)* 표준 샌드박스 내 `pnpm --dir` 실행 시 스토어 불일치로 `node_modules/.pnpm`이 재생성·삭제되어 `pnpm install --offline --frozen-lockfile --filter '!@publix/pdf-flatten' --store-dir /home/kyiimn/.local/share/pnpm/store/v11`로 2.6초 내 무변경 복구(`pnpm-lock.yaml` 무수정) 후 직접 `./node_modules/.bin/*` 경로로 전수 검증.
+   - _(환경 복구 기록)_ 표준 샌드박스 내 `pnpm --dir` 실행 시 스토어 불일치로 `node_modules/.pnpm`이 재생성·삭제되어 `pnpm install --offline --frozen-lockfile --filter '!@publix/pdf-flatten' --store-dir /home/kyiimn/.local/share/pnpm/store/v11`로 2.6초 내 무변경 복구(`pnpm-lock.yaml` 무수정) 후 직접 `./node_modules/.bin/*` 경로로 전수 검증.
 
 #### 최종 검증 결과 (2026-12-25 직접 재실행)
 
-| 대상 | 결과 |
-| --- | --- |
-| 타입 검사 (`tsc --noEmit`) | `packages/{dto,cts/dto,dtp/dto,imaging,pdf-renderer}`, `apps/{cts/api,cts/pdf-gen,cts/layout,dtp/api,dtp/pdf-gen,dtp/layout}` — **11개 전원 오류 0건** (`apps/{cts,dtp}/layout` 추가 수정 후 재통과) |
-| `packages/imaging` (`--coverage`) | **24파일 207건 통과** — Stmts/Lines **95.22%** · Branch **84.84%** · Funcs **97.7%** (임계값 80% 통과) |
-| `packages/pdf-renderer` (`--coverage`) | **49파일 433건 통과** — Stmts/Lines **91.29%** · Branch **84.39%** · Funcs **97.82%** (임계값 80% 통과) |
-| `packages/dto` / `cts/dto` / `dtp/dto` | **6파일 48건** / **4파일 22건** / **14파일 95건 전원 통과** |
-| `apps/cts/pdf-gen` / `cts/api` / `cts/layout` | **4파일 34건** / `output-info` **14건** / `output-info-dialog` **16건 전원 통과** |
-| `apps/dtp/api` / `dtp/layout` / `dtp/pdf-gen`(비-DB) | `output-preset` **8건** / **2파일 34건**(`output-preset-dialog` **22건** + `api-book-adapter` **12건**) / `dtp-generate-document-pdf` **2건 전원 통과** |
-| B4/B5 + `tiffsep` (`verify-pdfx4-artwork.ts`) | **25/25 전원 통과** (`/tmp/pdfx4-verify-abadc8df-e9b0-4aa5-9c5b-624d9d90a86b/summary.md`) — 수정된 유효 3출력 `lab-spot.pdf`: `rgbFindings=0`, `rejected=true` (`R-CS-SPOT`, 기대 `[0.300 0.287 0.109 0.000]`), B5 4조합 `maxCmykChannelDelta=1/255 cellsOver1=0`, 오버프린트 **`(C=255, M=255)`** vs 녹아웃 **`(C=0, M=255)`** |
-| 격리·ICC 일치 | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일 |
-| **미검증·후속 별도 과제** | ① DB 통합 테스트 3파일(`apps/dtp/pdf-gen/src/daemon/output-job-worker.test.ts` 18건, `apps/dtp/api/src/modules/{book,document}/*.service.test.ts` — 현재 세션에서 PostgreSQL 미연결로 미실행, `tsc` 통과; §11.15에서는 실 DB 통과) ② `ftp_passwd` 평문 응답/저장 마스킹·암호화(별도 보안/마이그레이션 설계) ③ `apps/cts/pdf-gen` SSR `vite.config.ts` 신설 여부 ④ `packages/dtp/dto/src/book/book.schema.ts`의 기존 `Book*` 별칭 정리 여부(범위 외) ⑤ A12/D3 외부 상용 preflight 수동 1회 검사, 프로덕션 배포·`git commit` |
+| 대상                                                 | 결과                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 타입 검사 (`tsc --noEmit`)                           | `packages/{dto,cts/dto,dtp/dto,imaging,pdf-renderer}`, `apps/{cts/api,cts/pdf-gen,cts/layout,dtp/api,dtp/pdf-gen,dtp/layout}` — **11개 전원 오류 0건** (`apps/{cts,dtp}/layout` 추가 수정 후 재통과)                                                                                                                                                                                                                                                                                                                       |
+| `packages/imaging` (`--coverage`)                    | **24파일 207건 통과** — Stmts/Lines **95.22%** · Branch **84.84%** · Funcs **97.7%** (임계값 80% 통과)                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `packages/pdf-renderer` (`--coverage`)               | **49파일 433건 통과** — Stmts/Lines **91.29%** · Branch **84.39%** · Funcs **97.82%** (임계값 80% 통과)                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `packages/dto` / `cts/dto` / `dtp/dto`               | **6파일 48건** / **4파일 22건** / **14파일 95건 전원 통과**                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `apps/cts/pdf-gen` / `cts/api` / `cts/layout`        | **4파일 34건** / `output-info` **14건** / `output-info-dialog` **16건 전원 통과**                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `apps/dtp/api` / `dtp/layout` / `dtp/pdf-gen`(비-DB) | `output-preset` **8건** / **2파일 34건**(`output-preset-dialog` **22건** + `api-book-adapter` **12건**) / `dtp-generate-document-pdf` **2건 전원 통과**                                                                                                                                                                                                                                                                                                                                                                    |
+| B4/B5 + `tiffsep` (`verify-pdfx4-artwork.ts`)        | **25/25 전원 통과** (`/tmp/pdfx4-verify-abadc8df-e9b0-4aa5-9c5b-624d9d90a86b/summary.md`) — 수정된 유효 3출력 `lab-spot.pdf`: `rgbFindings=0`, `rejected=true` (`R-CS-SPOT`, 기대 `[0.300 0.287 0.109 0.000]`), B5 4조합 `maxCmykChannelDelta=1/255 cellsOver1=0`, 오버프린트 **`(C=255, M=255)`** vs 녹아웃 **`(C=0, M=255)`**                                                                                                                                                                                            |
+| 격리·ICC 일치                                        | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일                                                                                                                                                                                                                                                                                                                                                                                                         |
+| **미검증·후속 별도 과제**                            | ① DB 통합 테스트 3파일(`apps/dtp/pdf-gen/src/daemon/output-job-worker.test.ts` 18건, `apps/dtp/api/src/modules/{book,document}/*.service.test.ts` — 현재 세션에서 PostgreSQL 미연결로 미실행, `tsc` 통과; §11.15에서는 실 DB 통과) ② `ftp_passwd` 평문 응답/저장 마스킹·암호화(별도 보안/마이그레이션 설계) ③ `apps/cts/pdf-gen` SSR `vite.config.ts` 신설 여부 ④ `packages/dtp/dto/src/book/book.schema.ts`의 기존 `Book*` 별칭 정리 여부(범위 외) ⑤ A12/D3 외부 상용 preflight 수동 1회 검사, 프로덕션 배포·`git commit` |
 
 ### 11.18 9차 제로트러스트 검증 및 결함 전수 수정 기록 (2026-12-25)
 
-> 사용자 요청에 따라 읽기 전용 검증 전문 에이전트(`pdfx4-verifier`) 4명을 병렬 투입해 §11.* 로그를 배제하고 실제 코드·테스트·스크립트·문서를 라인 단위로 재감사했다. **테스트만 통과하는 껍데기/동어반복/junk 테스트는 0건**, **`CRITICAL 0건 · HIGH 10건 · MEDIUM 29건 · LOW 36건 · MINOR 21건`**(및 회귀 테스트 공백)을 확인하고, 비충돌 4개 병렬 수정 트랙으로 경미·사소·미흡 사항까지 전수 수정했다(단, 계획 A9가 명시한 `resolveFont` 폴백 계약, `ftp_passwd` 별도 보안 설계 등 의도/범위 외 항목은 정직하게 구분 유지). `packages/layout-element/` 변경 0건, `pnpm add` 미실행, `pnpm build` 미실행, `git commit` 미실행.
+> 사용자 요청에 따라 읽기 전용 검증 전문 에이전트(`pdfx4-verifier`) 4명을 병렬 투입해 §11.\* 로그를 배제하고 실제 코드·테스트·스크립트·문서를 라인 단위로 재감사했다. **테스트만 통과하는 껍데기/동어반복/junk 테스트는 0건**, **`CRITICAL 0건 · HIGH 10건 · MEDIUM 29건 · LOW 36건 · MINOR 21건`**(및 회귀 테스트 공백)을 확인하고, 비충돌 4개 병렬 수정 트랙으로 경미·사소·미흡 사항까지 전수 수정했다(단, 계획 A9가 명시한 `resolveFont` 폴백 계약, `ftp_passwd` 별도 보안 설계 등 의도/범위 외 항목은 정직하게 구분 유지). `packages/layout-element/` 변경 0건, `pnpm add` 미실행, `pnpm build` 미실행, `git commit` 미실행.
 
 #### 투입 검증 전문 에이전트 (`pdfx4-verifier`)
 
-| 역할 | 범위 | Conversation ID |
-| --- | --- | --- |
-| Rules and Walker Verifier | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts`, `icc-fixture.ts` + 테스트 | `4ae006b0-870f-4d42-b637-e6d47fed4579` |
+| 역할                           | 범위                                                                                                                                                                                                                                                                          | Conversation ID                        |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Rules and Walker Verifier      | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts`, `icc-fixture.ts` + 테스트                                                                                     | `4ae006b0-870f-4d42-b637-e6d47fed4579` |
 | Core IO and Validator Verifier | `classic-xref-reader.ts`, `merge-pdfs.ts`, `xref-tokenizer.ts`, `pdf-object-tree.ts`, `pdf-stream-decode.ts`, `pdf-strings.ts`, `xmp-metadata.ts`, `stamp-pdfx4.ts`, `deduplicate-icc-streams.ts`, `validate-pdfx4.ts`, `output-intent-presets.ts`, `types.ts`, 배럴 + 테스트 | `70c08d3b-cd0f-4fd7-95e7-d4de0d9009ad` |
-| Render and Imaging Verifier | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `packages/imaging` 전반 + 커버리지 표본 테스트 4파일, B4/B5 스크립트·문서 | `ef505472-e456-489a-bdc2-f97ba4d1e5ec` |
-| App Integration Verifier | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커, 문서, `.env.example` + 테스트 | `993af83e-8815-46f4-ad13-dbf5731f65b8` |
+| Render and Imaging Verifier    | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `packages/imaging` 전반 + 커버리지 표본 테스트 4파일, B4/B5 스크립트·문서                                                                     | `ef505472-e456-489a-bdc2-f97ba4d1e5ec` |
+| App Integration Verifier       | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커, 문서, `.env.example` + 테스트                                                                                                                                                                                                      | `993af83e-8815-46f4-ad13-dbf5731f65b8` |
 
 #### 주요 발견 및 전수 수정 내역
 
@@ -2262,7 +2264,7 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
    - **[MEDIUM]** 중복 제거: `readAndDecodeStreamPayload`(`pdf-stream-decode.ts`), `quietUnlinkAsync` 재사용(`merge-pdfs`/`stamp-pdfx4`/`deduplicate-icc-streams`), `GTS_PDFX_VERSION`·`CMYK_CHANNEL_COUNT`·`UUID_RE`·`INDIRECT_REF_RE` 중앙화(`pdfx4/types.ts`), 공용 `__test__/fs-write-fault.ts` 추출.
    - **[LOW/MINOR]** `Info /Trapped`·`/Title`·`OutputIntent /RegistryName`·`DestOutputProfile /N`·`Metadata /Type`·`/Subtype` 이중 위반 억제; `validateTrailerId` 중복 `/ID` `&&` 조합; `validateBoxes` 명시 `null` 부재 처리 및 `@throws` 정정; `parseClassicXrefFromBuffer` 64KiB tail 통일; `resolveNodeDeep`/`convertRuleNodeToPdfObject`/`resolveRefChain` 깊이 경계 오프바이원 정정 및 `escapePdfNameForPdfLib`; `producer.trim()`; `registryName`+`info` 공존 경고; `classic-xref-reader.ts` JSDoc 배치/반환값 보완; 상수화 및 `stamp -> dedup -> validate` 체인 테스트 추가.
 3. **Track 3 — Render / Snippet / Overlay / Imaging / B4·B5 Scripts & Docs (`27b62a28-fc13-45ea-adc0-dc6825725386`):**
-   - **[HIGH→통합]** `apps/cts/pdf-gen/scripts/verify-pdfx4-artwork.ts`: 자체 `collectPagesFromCatalog` 제거 → `@publix/pdf-renderer` `collectPdfPages` 재사용(엔진우선주의). *(참고: `render-pdf.ts` `resolveFont` 폴백은 계획 A9 명시 계약이므로 동작 유지·JSDoc 명확화.)*
+   - **[HIGH→통합]** `apps/cts/pdf-gen/scripts/verify-pdfx4-artwork.ts`: 자체 `collectPagesFromCatalog` 제거 → `@publix/pdf-renderer` `collectPdfPages` 재사용(엔진우선주의). _(참고: `render-pdf.ts` `resolveFont` 폴백은 계획 A9 명시 계약이므로 동작 유지·JSDoc 명확화.)_
    - **[MEDIUM]** `image-to-pdf-snippet.ts`: `classifyGroupColorSpace` 오류 삼킴 제거(`Pdfx4Artwork` + `{ cause }` 전파); `canonicalizePdfObject` 무제한 raw 스트림 base64 → SHA-256 + 길이; O(N²) `isRefReferencedInDoc` → 단일 패스 `collectReferencedRefs` 및 `isTransparencyGroupDict` 통합; `>= ROTATION_EPSILON_DEG` 통일.
    - **[MEDIUM]** `packages/imaging/src/image/image-to-pdf.ts`: `assertSafeGsPermitPath` `\0`/`\r`/`\n` 거부 + `path.resolve`; `inputIccPath` `{ forbidPercent: true }`; 래스터 불필요 `-define pdf:use-trimbox=true` 제거; `{ cause: error }` 보존.
    - **[MEDIUM]** `scan-rgb-artwork.ts`: 확장자 다른 symlink를 `canonicalFilePath`로 라우팅.
@@ -2278,30 +2280,30 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 최종 검증 결과 (2026-12-25 직접 재실행)
 
-| 대상 | 결과 |
-| --- | --- |
-| 타입 검사 (`tsc --noEmit`) | `packages/{dto,cts/dto,dtp/dto,cts/storage,imaging,pdf-renderer}`, `apps/{cts/api,cts/pdf-gen,cts/layout,dtp/api,dtp/pdf-gen,dtp/layout}` — **12개 전원 오류 0건** |
-| `packages/imaging` (`--coverage`) | **24파일 209건 통과** — Stmts/Lines **95.24%** · Branch **85.00%** · Funcs **97.70%** (임계값 80% 통과) |
-| `packages/pdf-renderer` (`--coverage`) | **49파일 447건 통과** — Stmts/Lines **90.74%** · Branch **84.94%** · Funcs **97.90%** (임계값 80% 통과) |
-| `packages/dto` / `cts/dto` / `dtp/dto` | **7파일 52건** / **4파일 24건** / **14파일 96건 전원 통과** |
-| `apps/cts/pdf-gen` / `cts/api` / `cts/layout` | **4파일 37건** / `output-info` **15건** / **18파일 129건 전원 통과** |
-| `apps/dtp/api` / `dtp/layout` / `dtp/pdf-gen`(비-DB) | `output-preset` **10건** / **2파일 38건**(`output-preset-dialog` **25건** + `api-book-adapter` **13건**) / `dtp-generate-document-pdf` **2건 전원 통과** |
-| B4/B5 + `tiffsep` (`verify-pdfx4-artwork.ts`) | **25/25 전원 통과** (`/tmp/pdfx4-verify-c5c8e69a-3003-4f44-890d-f36b161af625/summary.md`) — `collectPdfPages` 엔진 재사용, B5 4조합 `maxCmykChannelDelta=1/255 cellsOver1=0`, 오버프린트 **`(C=255, M=255)`** vs 녹아웃 **`(C=0, M=255)`** |
-| 격리·ICC 일치 | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일 |
-| **미검증·별도 후속 과제** | ① DB 통합 테스트 3파일(`apps/dtp/pdf-gen/src/daemon/output-job-worker.test.ts`, `apps/dtp/api/src/modules/{book,document}/*.service.test.ts` — 샌드박스 PostgreSQL 미연결로 미실행, `tsc` 통과; §11.15 실 DB 통과) ② `packages/imaging`의 기존 4개 비-PDF/X-4 헬퍼(`potrace-runner`, `masked-png`, `extract-clip-mask`, `composite-trap`)의 셸 `exec` → `execFile` 전환 여부 ③ `render-pdf.ts` `resolveFont`의 PDF/X-4 폴백 대신 엄격 실패 옵션 도입 여부(현재 계획 A9 계약 준수) ④ `ftp_passwd` 평문 응답/저장 마스킹·암호화(별도 보안/마이그레이션 설계) ⑤ A12/D3 외부 상용 preflight 수동 1회 검사, `apps/cts/pdf-gen` SSR `vite.config.ts`, 프로덕션 배포·`git commit` |
+| 대상                                                 | 결과                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 타입 검사 (`tsc --noEmit`)                           | `packages/{dto,cts/dto,dtp/dto,cts/storage,imaging,pdf-renderer}`, `apps/{cts/api,cts/pdf-gen,cts/layout,dtp/api,dtp/pdf-gen,dtp/layout}` — **12개 전원 오류 0건**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `packages/imaging` (`--coverage`)                    | **24파일 209건 통과** — Stmts/Lines **95.24%** · Branch **85.00%** · Funcs **97.70%** (임계값 80% 통과)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `packages/pdf-renderer` (`--coverage`)               | **49파일 447건 통과** — Stmts/Lines **90.74%** · Branch **84.94%** · Funcs **97.90%** (임계값 80% 통과)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `packages/dto` / `cts/dto` / `dtp/dto`               | **7파일 52건** / **4파일 24건** / **14파일 96건 전원 통과**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `apps/cts/pdf-gen` / `cts/api` / `cts/layout`        | **4파일 37건** / `output-info` **15건** / **18파일 129건 전원 통과**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `apps/dtp/api` / `dtp/layout` / `dtp/pdf-gen`(비-DB) | `output-preset` **10건** / **2파일 38건**(`output-preset-dialog` **25건** + `api-book-adapter` **13건**) / `dtp-generate-document-pdf` **2건 전원 통과**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| B4/B5 + `tiffsep` (`verify-pdfx4-artwork.ts`)        | **25/25 전원 통과** (`/tmp/pdfx4-verify-c5c8e69a-3003-4f44-890d-f36b161af625/summary.md`) — `collectPdfPages` 엔진 재사용, B5 4조합 `maxCmykChannelDelta=1/255 cellsOver1=0`, 오버프린트 **`(C=255, M=255)`** vs 녹아웃 **`(C=0, M=255)`**                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| 격리·ICC 일치                                        | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| **미검증·별도 후속 과제**                            | ① DB 통합 테스트 3파일(`apps/dtp/pdf-gen/src/daemon/output-job-worker.test.ts`, `apps/dtp/api/src/modules/{book,document}/*.service.test.ts` — 샌드박스 PostgreSQL 미연결로 미실행, `tsc` 통과; §11.15 실 DB 통과) ② `packages/imaging`의 기존 4개 비-PDF/X-4 헬퍼(`potrace-runner`, `masked-png`, `extract-clip-mask`, `composite-trap`)의 셸 `exec` → `execFile` 전환 여부 ③ `render-pdf.ts` `resolveFont`의 PDF/X-4 폴백 대신 엄격 실패 옵션 도입 여부(현재 계획 A9 계약 준수) ④ `ftp_passwd` 평문 응답/저장 마스킹·암호화(별도 보안/마이그레이션 설계) ⑤ A12/D3 외부 상용 preflight 수동 1회 검사, `apps/cts/pdf-gen` SSR `vite.config.ts`, 프로덕션 배포·`git commit` |
 
 ### 11.19 10차 제로트러스트 검증 및 결함 전수 수정 기록 (2026-12-25)
 
-> 사용자 요청에 따라 읽기 전용 검증 전문 에이전트(`pdfx4-verifier`) 4명을 병렬 투입해 §11.* 로그를 배제하고 실제 소스·테스트·스크립트·문서를 라인 단위로 재감사했다. **`CRITICAL 0건 · HIGH 10건 · MEDIUM 28건 · LOW 34건 · MINOR/TEST 21건`**을 확인하고, 비충돌 4개 병렬 수정 트랙 + 오케스트레이터 후속 정리(`packages/imaging` 잔여 `execAsync` 3파일 전환 및 신규 회귀 테스트가 포착한 `pdf-lib` 고아 `/ICCBased` `PDFArray` 누수 수정)로 승인 게이트 외의 전 항목을 직접 수정했다. `packages/layout-element/` 변경 0건, `pnpm add` 미실행, `pnpm build` 미실행, 파일 삭제/이동/리네임 미실행, `git commit` 미실행.
+> 사용자 요청에 따라 읽기 전용 검증 전문 에이전트(`pdfx4-verifier`) 4명을 병렬 투입해 §11.\* 로그를 배제하고 실제 소스·테스트·스크립트·문서를 라인 단위로 재감사했다. **`CRITICAL 0건 · HIGH 10건 · MEDIUM 28건 · LOW 34건 · MINOR/TEST 21건`**을 확인하고, 비충돌 4개 병렬 수정 트랙 + 오케스트레이터 후속 정리(`packages/imaging` 잔여 `execAsync` 3파일 전환 및 신규 회귀 테스트가 포착한 `pdf-lib` 고아 `/ICCBased` `PDFArray` 누수 수정)로 승인 게이트 외의 전 항목을 직접 수정했다. `packages/layout-element/` 변경 0건, `pnpm add` 미실행, `pnpm build` 미실행, 파일 삭제/이동/리네임 미실행, `git commit` 미실행.
 
 #### 투입 검증 전문 에이전트 (`pdfx4-verifier`)
 
-| 역할 | 범위 | Conversation ID |
-| --- | --- | --- |
-| Rules and Walker Verifier | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts`, `icc-fixture.ts`, `ttf-fixture.ts` + 테스트 | `51c5cea8-469e-4183-b8f2-1b2cdc2c4d7c` |
+| 역할                           | 범위                                                                                                                                                                                                                                                                                               | Conversation ID                        |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Rules and Walker Verifier      | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts`, `icc-fixture.ts`, `ttf-fixture.ts` + 테스트                                                                                        | `51c5cea8-469e-4183-b8f2-1b2cdc2c4d7c` |
 | Core IO and Validator Verifier | `classic-xref-reader.ts`, `merge-pdfs.ts`, `xref-tokenizer.ts`, `pdf-object-tree.ts`, `pdf-stream-decode.ts`, `pdf-strings.ts`, `xmp-metadata.ts`, `stamp-pdfx4.ts`, `deduplicate-icc-streams.ts`, `validate-pdfx4.ts`, `output-intent-presets.ts`, `types.ts`, 배럴, `fs-write-fault.ts` + 테스트 | `012efaad-11fe-4ba1-b700-d1d9f5db2053` |
-| Render and Imaging Verifier | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `packages/imaging` 전반 + 커버리지 표본 테스트, `scan-rgb-artwork.ts`, `verify-pdfx4-artwork.ts`, `pdfx4-artwork-verification.md` | `92e39bd7-aee8-4952-bb4a-3244d4f120cb` |
-| App Integration Verifier | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커, `.env.example`, `db-schema.md`, `press-pdf-generation.md` + 테스트 | `16c433b9-03bd-4fd0-9933-a426098e7a5d` |
+| Render and Imaging Verifier    | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `packages/imaging` 전반 + 커버리지 표본 테스트, `scan-rgb-artwork.ts`, `verify-pdfx4-artwork.ts`, `pdfx4-artwork-verification.md`                                  | `92e39bd7-aee8-4952-bb4a-3244d4f120cb` |
+| App Integration Verifier       | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커, `.env.example`, `db-schema.md`, `press-pdf-generation.md` + 테스트                                                                                                                                                                                      | `16c433b9-03bd-4fd0-9933-a426098e7a5d` |
 
 #### 주요 발견 및 전수 수정 내역
 
@@ -2331,17 +2333,17 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 최종 검증 결과 (2026-12-25 직접 재실행)
 
-| 대상 | 결과 |
-| --- | --- |
-| 타입 검사 (`tsc --noEmit`) | `packages/{dto,cts/dto,dtp/dto,cts/storage,imaging,pdf-renderer}`, `apps/{cts/api,cts/pdf-gen,cts/layout,dtp/api,dtp/pdf-gen,dtp/layout}` — **12개 전원 오류 0건** |
-| `packages/imaging` (`--coverage`) | **24파일 222건 통과** — Stmts/Lines **95.25%** · Branch **85.10%** · Funcs **97.75%** (임계값 80% 통과, 잔여 `exec(` 0건) |
-| `packages/pdf-renderer` (`--coverage`) | **49파일 464건 통과** — Stmts/Lines **90.83%** · Branch **84.97%** · Funcs **97.36%** (임계값 80% 통과) |
-| `packages/dto` / `cts/dto` / `dtp/dto` | **7파일 59건** / **4파일 24건** / **14파일 96건 전원 통과** |
-| `apps/cts/pdf-gen` / `cts/api` / `cts/layout` | **4파일 37건** / `output-info` **16건** / **18파일 129건 전원 통과** |
-| `apps/dtp/api` / `dtp/layout` / `dtp/pdf-gen`(비-DB) | `output-preset` **12건** / **2파일 38건**(`output-preset-dialog` **25건** + `api-book-adapter` **13건**) / `dtp-generate-document-pdf` **2건 전원 통과** |
-| B4/B5 + `tiffsep` (`verify-pdfx4-artwork.ts`) | **25/25 전원 통과** (`/tmp/pdfx4-verify-b2252324-99f2-4ed2-abf1-7b051236bc81/summary.md`) — B5 4조합 `maxCmykChannelDelta=1/255 cellsOver1=0`, 오버프린트 **`(C=255, M=255)`** vs 녹아웃 **`(C=0, M=255)`** |
-| 격리·ICC 일치 | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일 |
-| **미검증·승인/설계 잔여** | ① DB 통합 테스트 3파일(`apps/dtp/pdf-gen/src/daemon/output-job-worker.test.ts` — 샌드박스 실행 시 PostgreSQL 연결 불가로 실패 확인, `apps/dtp/api/src/modules/{book,document}/*.service.test.ts` — 동일 환경; `tsc` 통과, §11.15 실 DB 통과) ② 파일 이동/리네임(승인 필요): `pdf-object-tree.ts` 상위 이동(배럴 계층 제약) 및 `output-preset-dialog.test.ts` → `.test.tsx` ③ 별도 설계/운영 항목: `ftp_passwd` 평문 응답/저장 마스킹·암호화, `render-pdf.ts` `resolveFont` 엄격 실패 옵션 여부(현행 계획 A9 계약 준수), `Type1`/`CFF` 바이너리 헤더 상세 검증, `apps/cts/pdf-gen` SSR `vite.config.ts`, A12/D3 외부 상용 preflight 수동 1회 검사, 프로덕션 배포·`git commit` |
+| 대상                                                 | 결과                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 타입 검사 (`tsc --noEmit`)                           | `packages/{dto,cts/dto,dtp/dto,cts/storage,imaging,pdf-renderer}`, `apps/{cts/api,cts/pdf-gen,cts/layout,dtp/api,dtp/pdf-gen,dtp/layout}` — **12개 전원 오류 0건**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `packages/imaging` (`--coverage`)                    | **24파일 222건 통과** — Stmts/Lines **95.25%** · Branch **85.10%** · Funcs **97.75%** (임계값 80% 통과, 잔여 `exec(` 0건)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `packages/pdf-renderer` (`--coverage`)               | **49파일 464건 통과** — Stmts/Lines **90.83%** · Branch **84.97%** · Funcs **97.36%** (임계값 80% 통과)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `packages/dto` / `cts/dto` / `dtp/dto`               | **7파일 59건** / **4파일 24건** / **14파일 96건 전원 통과**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `apps/cts/pdf-gen` / `cts/api` / `cts/layout`        | **4파일 37건** / `output-info` **16건** / **18파일 129건 전원 통과**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `apps/dtp/api` / `dtp/layout` / `dtp/pdf-gen`(비-DB) | `output-preset` **12건** / **2파일 38건**(`output-preset-dialog` **25건** + `api-book-adapter` **13건**) / `dtp-generate-document-pdf` **2건 전원 통과**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| B4/B5 + `tiffsep` (`verify-pdfx4-artwork.ts`)        | **25/25 전원 통과** (`/tmp/pdfx4-verify-b2252324-99f2-4ed2-abf1-7b051236bc81/summary.md`) — B5 4조합 `maxCmykChannelDelta=1/255 cellsOver1=0`, 오버프린트 **`(C=255, M=255)`** vs 녹아웃 **`(C=0, M=255)`**                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| 격리·ICC 일치                                        | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| **미검증·승인/설계 잔여**                            | ① DB 통합 테스트 3파일(`apps/dtp/pdf-gen/src/daemon/output-job-worker.test.ts` — 샌드박스 실행 시 PostgreSQL 연결 불가로 실패 확인, `apps/dtp/api/src/modules/{book,document}/*.service.test.ts` — 동일 환경; `tsc` 통과, §11.15 실 DB 통과) ② 파일 이동/리네임(승인 필요): `pdf-object-tree.ts` 상위 이동(배럴 계층 제약) 및 `output-preset-dialog.test.ts` → `.test.tsx` ③ 별도 설계/운영 항목: `ftp_passwd` 평문 응답/저장 마스킹·암호화, `render-pdf.ts` `resolveFont` 엄격 실패 옵션 여부(현행 계획 A9 계약 준수), `Type1`/`CFF` 바이너리 헤더 상세 검증, `apps/cts/pdf-gen` SSR `vite.config.ts`, A12/D3 외부 상용 preflight 수동 1회 검사, 프로덕션 배포·`git commit` |
 
 ### 11.20 후속 승인 5건 구현·검증 기록 (2026-12-25)
 
@@ -2369,14 +2371,14 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 검증 결과 (2026-12-25 직접 재실행)
 
-| 대상 | 결과 |
-| --- | --- |
-| 타입 검사 (`tsc --noEmit`) | `packages/pdf-renderer`, `apps/{cts/pdf-gen,cts/layout,dtp/layout,dtp/pdf-gen}` — **5개 전원 오류 0건** |
-| `packages/pdf-renderer` | `render-pdf-pdfx4.test.ts` 수정 전 전체 **48/49 파일 (465/466건) 통과** → `intent` 1줄 수정 후 `render-pdf-pdfx4.test.ts` **22/22 통과** (전체 49파일 중 미통과 0건) |
-| `apps/dtp/layout` | `output-preset-dialog.test.tsx` **25/25 통과** |
-| `apps/cts/pdf-gen` | `vitest run` **4파일 37/37 통과** · `vite build` **성공** (`dist/app.js`, 442 ms) |
-| 참조 정리 | `grep -rn "pdfx4/pdf-object-tree" packages/ apps/` **0건** |
-| **잔여 승인/운영 항목** | ① `apps/cts/pdf-gen` `package.json`에 `@prisma/client`·`@prisma/adapter-pg`·`pg` 추가(`pnpm add` 승인 필요, `node dist/app.js` 단독 실행용) ② DB 통합 테스트 3파일(샌드박스 PostgreSQL 차단) ③ `ftp_passwd` 마스킹/암호화(별도 보안/마이그레이션 설계) ④ A12/D3 외부 상용 preflight 수동 1회 검사, 프로덕션 배포·`git commit` |
+| 대상                       | 결과                                                                                                                                                                                                                                                                                                                          |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 타입 검사 (`tsc --noEmit`) | `packages/pdf-renderer`, `apps/{cts/pdf-gen,cts/layout,dtp/layout,dtp/pdf-gen}` — **5개 전원 오류 0건**                                                                                                                                                                                                                       |
+| `packages/pdf-renderer`    | `render-pdf-pdfx4.test.ts` 수정 전 전체 **48/49 파일 (465/466건) 통과** → `intent` 1줄 수정 후 `render-pdf-pdfx4.test.ts` **22/22 통과** (전체 49파일 중 미통과 0건)                                                                                                                                                          |
+| `apps/dtp/layout`          | `output-preset-dialog.test.tsx` **25/25 통과**                                                                                                                                                                                                                                                                                |
+| `apps/cts/pdf-gen`         | `vitest run` **4파일 37/37 통과** · `vite build` **성공** (`dist/app.js`, 442 ms)                                                                                                                                                                                                                                             |
+| 참조 정리                  | `grep -rn "pdfx4/pdf-object-tree" packages/ apps/` **0건**                                                                                                                                                                                                                                                                    |
+| **잔여 승인/운영 항목**    | ① `apps/cts/pdf-gen` `package.json`에 `@prisma/client`·`@prisma/adapter-pg`·`pg` 추가(`pnpm add` 승인 필요, `node dist/app.js` 단독 실행용) ② DB 통합 테스트 3파일(샌드박스 PostgreSQL 차단) ③ `ftp_passwd` 마스킹/암호화(별도 보안/마이그레이션 설계) ④ A12/D3 외부 상용 preflight 수동 1회 검사, 프로덕션 배포·`git commit` |
 
 #### 11.20.1 `apps/cts/pdf-gen` Prisma/pg 의존성 추가 (사용자 승인, 2026-12-25)
 
@@ -2385,16 +2387,16 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 ### 11.21 11차 제로트러스트 검증 및 결함 수정 기록 (2026-12-25)
 
-> 사용자 요청에 따라 읽기 전용 검증 전문 에이전트(`pdfx4-verifier`) 4명을 병렬 투입해 §11.* 로그를 배제하고 실제 소스·테스트·스크립트·문서를 라인 단위로 재감사했다. **`CRITICAL 0건 · HIGH 6건 · MEDIUM 12건`** 및 LOW/MINOR 결함·테스트 공백을 확인하고, 비승인 범위의 핵심·실결함을 직접 수정했다. `packages/layout-element/` 변경 0건, `pnpm add` 미실행, `pnpm build` 미실행, `git commit` 미실행.
+> 사용자 요청에 따라 읽기 전용 검증 전문 에이전트(`pdfx4-verifier`) 4명을 병렬 투입해 §11.\* 로그를 배제하고 실제 소스·테스트·스크립트·문서를 라인 단위로 재감사했다. **`CRITICAL 0건 · HIGH 6건 · MEDIUM 12건`** 및 LOW/MINOR 결함·테스트 공백을 확인하고, 비승인 범위의 핵심·실결함을 직접 수정했다. `packages/layout-element/` 변경 0건, `pnpm add` 미실행, `pnpm build` 미실행, `git commit` 미실행.
 
 #### 투입 검증 전문 에이전트 (`pdfx4-verifier`)
 
-| 역할 | 범위 | Conversation ID |
-| --- | --- | --- |
-| Rules and Walker Verifier | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts`, `__test__/{icc,ttf}-fixture.ts` + 테스트 | `e1264f66-8aab-4695-9fda-a4b9d7b22874` |
+| 역할                           | 범위                                                                                                                                                                                                                                                                          | Conversation ID                        |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Rules and Walker Verifier      | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts`, `__test__/{icc,ttf}-fixture.ts` + 테스트                                                                      | `e1264f66-8aab-4695-9fda-a4b9d7b22874` |
 | Core IO and Validator Verifier | `classic-xref-reader.ts`, `merge-pdfs.ts`, `xref-tokenizer.ts`, `pdf-object-tree.ts`, `pdf-stream-decode.ts`, `pdf-strings.ts`, `xmp-metadata.ts`, `stamp-pdfx4.ts`, `deduplicate-icc-streams.ts`, `validate-pdfx4.ts`, `output-intent-presets.ts`, `types.ts`, 배럴 + 테스트 | `aa051300-1d4c-40b3-b89e-84944e65194a` |
-| Render and Imaging Verifier | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `packages/imaging` 전반, 검증 스크립트·문서 + 테스트 | `ee01a07d-58ac-44d2-b25f-1d3d473bc3e4` |
-| App Integration Verifier | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커(`vite.config.ts` 포함), `docs/db-schema.md`, `press-pdf-generation.md` + 테스트 | `c881d38e-3ac4-4798-8231-6d92d15f530d` |
+| Render and Imaging Verifier    | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `packages/imaging` 전반, 검증 스크립트·문서 + 테스트                                                                                          | `ee01a07d-58ac-44d2-b25f-1d3d473bc3e4` |
+| App Integration Verifier       | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커(`vite.config.ts` 포함), `docs/db-schema.md`, `press-pdf-generation.md` + 테스트                                                                                                                                                     | `c881d38e-3ac4-4798-8231-6d92d15f530d` |
 
 #### 주요 발견 및 직접 수정 내역
 
@@ -2422,14 +2424,14 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 검증 결과 (2026-12-25 직접 재실행)
 
-| 대상 | 결과 |
-| --- | --- |
+| 대상                       | 결과                                                                                                                      |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | 타입 검사 (`tsc --noEmit`) | `packages/{pdf-renderer,imaging,dtp/dto}`, `apps/{cts/pdf-gen,dtp/pdf-gen,cts/layout,dtp/layout}` — **7개 전원 오류 0건** |
-| `packages/pdf-renderer` | **49파일 466건 전원 통과** (전체 실행 중 1건 실패 → `pdf-resource-walker.test.ts` 픽스처 정정 후 `37/37` 재통과) |
-| `packages/imaging` | **24파일 225건 전원 통과** |
-| `packages/dtp/dto` | **14파일 96건 전원 통과** |
-| `apps/cts/pdf-gen` | **4파일 37건 전원 통과** |
-| 격리·ICC 일치 | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일 |
+| `packages/pdf-renderer`    | **49파일 466건 전원 통과** (전체 실행 중 1건 실패 → `pdf-resource-walker.test.ts` 픽스처 정정 후 `37/37` 재통과)          |
+| `packages/imaging`         | **24파일 225건 전원 통과**                                                                                                |
+| `packages/dtp/dto`         | **14파일 96건 전원 통과**                                                                                                 |
+| `apps/cts/pdf-gen`         | **4파일 37건 전원 통과**                                                                                                  |
+| 격리·ICC 일치              | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일        |
 
 #### 정직한 잔여/후속 권장 항목 (이번 라운드 미수정)
 
@@ -2440,16 +2442,16 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 ### 11.22 12차 제로트러스트 검증 및 결함 수정 기록 (2026-12-25)
 
-> 사용자 요청에 따라 읽기 전용 검증 전문 에이전트(`pdfx4-verifier`) 4명을 병렬 투입해 §11.* 로그를 배제하고 실제 소스·테스트·스크립트·문서를 전면 재감사했다. **`CRITICAL 0건 · HIGH 4건 · MEDIUM 12건`** 및 LOW/MINOR 결함·테스트 픽스처 문제를 확인하고, 승인·별도 보안 설계 외의 실결함을 직접 수정했다. `packages/layout-element/` 변경 0건, `pnpm add` 미실행, `pnpm build` 미실행, `git commit` 미실행.
+> 사용자 요청에 따라 읽기 전용 검증 전문 에이전트(`pdfx4-verifier`) 4명을 병렬 투입해 §11.\* 로그를 배제하고 실제 소스·테스트·스크립트·문서를 전면 재감사했다. **`CRITICAL 0건 · HIGH 4건 · MEDIUM 12건`** 및 LOW/MINOR 결함·테스트 픽스처 문제를 확인하고, 승인·별도 보안 설계 외의 실결함을 직접 수정했다. `packages/layout-element/` 변경 0건, `pnpm add` 미실행, `pnpm build` 미실행, `git commit` 미실행.
 
 #### 투입 검증 전문 에이전트 (`pdfx4-verifier`)
 
-| 역할 | 범위 | Conversation ID |
-| --- | --- | --- |
-| Rules and Walker Verifier | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts`, `__test__/{icc,ttf}-fixture.ts` + 테스트 | `10b72caf-31e4-46f7-b1a4-8a61e730f0f2` |
+| 역할                           | 범위                                                                                                                                                                                                                                                                          | Conversation ID                        |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Rules and Walker Verifier      | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts`, `__test__/{icc,ttf}-fixture.ts` + 테스트                                                                      | `10b72caf-31e4-46f7-b1a4-8a61e730f0f2` |
 | Core IO and Validator Verifier | `classic-xref-reader.ts`, `merge-pdfs.ts`, `xref-tokenizer.ts`, `pdf-object-tree.ts`, `pdf-stream-decode.ts`, `pdf-strings.ts`, `xmp-metadata.ts`, `stamp-pdfx4.ts`, `deduplicate-icc-streams.ts`, `validate-pdfx4.ts`, `output-intent-presets.ts`, `types.ts`, 배럴 + 테스트 | `657924c9-d74a-4f08-bfa1-2105fce2cd6a` |
-| Render and Imaging Verifier | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `packages/imaging` 전반, 검증 스크립트·문서 + 테스트 | `e0a6f2d0-c01a-46ab-9dfc-a67525d7e831` |
-| App Integration Verifier | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커, 문서 + 테스트 | `310cb607-9dd8-41b5-ac9c-458f37a36f07` |
+| Render and Imaging Verifier    | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `packages/imaging` 전반, 검증 스크립트·문서 + 테스트                                                                                          | `e0a6f2d0-c01a-46ab-9dfc-a67525d7e831` |
+| App Integration Verifier       | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커, 문서 + 테스트                                                                                                                                                                                                                      | `310cb607-9dd8-41b5-ac9c-458f37a36f07` |
 
 #### 주요 발견 및 직접 수정 내역
 
@@ -2479,14 +2481,14 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 검증 결과 (2026-12-25 직접 재실행)
 
-| 대상 | 결과 |
-| --- | --- |
-| 타입 검사 (`tsc --noEmit`) | `packages/{pdf-renderer,imaging}`, `apps/{cts/layout,dtp/layout,dtp/pdf-gen,cts/pdf-gen}` — **6개 전원 오류 0건** |
-| `packages/imaging` | **24파일 225건 전원 통과** (`composite-trap.test.ts` 정규식 갱신 후 재통과) |
-| `packages/pdf-renderer` | 전체 실행 **45/49파일 459/466건 통과** → 강화된 규칙으로 드러난 4개 테스트 픽스처 정정 후 대상 6파일(**`112/112건`**) **전원 통과** |
-| `apps/cts/layout` | `output-info-dialog.test.tsx` **20/20건 통과** |
-| `apps/dtp/layout` | `output-preset-dialog.test.tsx` **25/25건 통과** |
-| 격리 확인 | `packages/layout-element/` 변경 0건, `pnpm add`/`pnpm build`/`git commit` 미실행 |
+| 대상                       | 결과                                                                                                                                |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 타입 검사 (`tsc --noEmit`) | `packages/{pdf-renderer,imaging}`, `apps/{cts/layout,dtp/layout,dtp/pdf-gen,cts/pdf-gen}` — **6개 전원 오류 0건**                   |
+| `packages/imaging`         | **24파일 225건 전원 통과** (`composite-trap.test.ts` 정규식 갱신 후 재통과)                                                         |
+| `packages/pdf-renderer`    | 전체 실행 **45/49파일 459/466건 통과** → 강화된 규칙으로 드러난 4개 테스트 픽스처 정정 후 대상 6파일(**`112/112건`**) **전원 통과** |
+| `apps/cts/layout`          | `output-info-dialog.test.tsx` **20/20건 통과**                                                                                      |
+| `apps/dtp/layout`          | `output-preset-dialog.test.tsx` **25/25건 통과**                                                                                    |
+| 격리 확인                  | `packages/layout-element/` 변경 0건, `pnpm add`/`pnpm build`/`git commit` 미실행                                                    |
 
 #### 정직한 잔여/별도 승인·설계 항목
 
@@ -2497,16 +2499,16 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 ### 11.23 13차 제로트러스트 검증 및 결함 수정 기록 (2026-12-26)
 
-> 사용자 요청에 따라 읽기 전용 검증 전문 에이전트(`pdfx4-verifier`) 4명을 병렬 투입해 §11.* 로그를 배제하고 실제 소스·테스트·스크립트·문서를 전면 재감사했다. **`CRITICAL 0건`**을 확인했고, 발견된 HIGH/MEDIUM/LOW/MINOR 및 테스트 결함 중 API·계약 변경이나 별도 승인이 필요하지 않은 실결함을 직접 수정했다. `packages/layout-element/` 변경 0건, `pnpm add` 미실행, `pnpm build` 미실행, `git commit` 미실행.
+> 사용자 요청에 따라 읽기 전용 검증 전문 에이전트(`pdfx4-verifier`) 4명을 병렬 투입해 §11.\* 로그를 배제하고 실제 소스·테스트·스크립트·문서를 전면 재감사했다. **`CRITICAL 0건`**을 확인했고, 발견된 HIGH/MEDIUM/LOW/MINOR 및 테스트 결함 중 API·계약 변경이나 별도 승인이 필요하지 않은 실결함을 직접 수정했다. `packages/layout-element/` 변경 0건, `pnpm add` 미실행, `pnpm build` 미실행, `git commit` 미실행.
 
 #### 투입 검증 전문 에이전트 (`pdfx4-verifier`)
 
-| 역할 | 범위 | Conversation ID |
-| --- | --- | --- |
-| Rules and Walker Verifier | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts`, `__test__/{icc,ttf}-fixture.ts` + 테스트 | `9d9c53a9-176b-420e-bbc0-a37e4f88bc49` |
+| 역할                           | 범위                                                                                                                                                                                                                                                                          | Conversation ID                        |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Rules and Walker Verifier      | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts`, `__test__/{icc,ttf}-fixture.ts` + 테스트                                                                      | `9d9c53a9-176b-420e-bbc0-a37e4f88bc49` |
 | Core IO and Validator Verifier | `classic-xref-reader.ts`, `merge-pdfs.ts`, `xref-tokenizer.ts`, `pdf-object-tree.ts`, `pdf-stream-decode.ts`, `pdf-strings.ts`, `xmp-metadata.ts`, `stamp-pdfx4.ts`, `deduplicate-icc-streams.ts`, `validate-pdfx4.ts`, `output-intent-presets.ts`, `types.ts`, 배럴 + 테스트 | `82112b2c-d1b1-4b63-af2f-f031a08ed276` |
-| Render and Imaging Verifier | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `packages/imaging` 전반, 검증 스크립트·문서 + 테스트 | `80eb873b-e00e-4311-8bd6-94bce2b9e485` |
-| App Integration Verifier | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커, 문서 + 테스트 | `8e5cdc81-68c7-44f9-a839-b9f543b46ca5` |
+| Render and Imaging Verifier    | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `packages/imaging` 전반, 검증 스크립트·문서 + 테스트                                                                                          | `80eb873b-e00e-4311-8bd6-94bce2b9e485` |
+| App Integration Verifier       | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커, 문서 + 테스트                                                                                                                                                                                                                      | `8e5cdc81-68c7-44f9-a839-b9f543b46ca5` |
 
 #### 주요 발견 및 직접 수정 내역
 
@@ -2538,14 +2540,14 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 검증 결과 (2026-12-26 직접 재실행)
 
-| 대상 | 결과 |
-| --- | --- |
-| 타입 검사 (`tsc --noEmit`) | `packages/{pdf-renderer,imaging}`, `apps/{cts/layout,dtp/layout,dtp/pdf-gen}` — **5개 전원 오류 0건** |
-| `packages/imaging` | 대상 5파일 **84/84건 전원 통과** (`composite-trap`, `image-meta`, `image-to-pdf`, `extract-clip-mask`, `icc-profile`) |
-| `packages/pdf-renderer` | 대상 13파일 **222/222건 전원 통과** (11파일 `163/163` + `render-pdf-pdfx4`/`pdf-resource-walker` `59/59`) |
-| `apps/cts/layout` | `output-info-dialog.test.tsx` **20/20건 통과** |
-| `apps/dtp/layout` | `output-preset-dialog.test.tsx` **25/25건 통과** |
-| 격리 확인 | `packages/layout-element/` 변경 0건, `pnpm add`/`pnpm build`/`git commit` 미실행 |
+| 대상                       | 결과                                                                                                                  |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| 타입 검사 (`tsc --noEmit`) | `packages/{pdf-renderer,imaging}`, `apps/{cts/layout,dtp/layout,dtp/pdf-gen}` — **5개 전원 오류 0건**                 |
+| `packages/imaging`         | 대상 5파일 **84/84건 전원 통과** (`composite-trap`, `image-meta`, `image-to-pdf`, `extract-clip-mask`, `icc-profile`) |
+| `packages/pdf-renderer`    | 대상 13파일 **222/222건 전원 통과** (11파일 `163/163` + `render-pdf-pdfx4`/`pdf-resource-walker` `59/59`)             |
+| `apps/cts/layout`          | `output-info-dialog.test.tsx` **20/20건 통과**                                                                        |
+| `apps/dtp/layout`          | `output-preset-dialog.test.tsx` **25/25건 통과**                                                                      |
+| 격리 확인                  | `packages/layout-element/` 변경 0건, `pnpm add`/`pnpm build`/`git commit` 미실행                                      |
 
 #### 의도적으로 유지한 설계/계약 및 잔여 후속 항목
 
@@ -2556,16 +2558,16 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 ### 11.24 14차 제로트러스트 검증 및 결함 수정 기록 (2026-12-26)
 
-> 사용자 요청에 따라 읽기 전용 검증 전문 에이전트(`pdfx4-verifier`) 4명을 병렬 투입해 §11.* 로그를 배제하고 실제 소스·테스트·스크립트·문서를 라인 단위로 전면 재감사했다. **`CRITICAL 0건 · HIGH 6건 · MEDIUM 18건`** 및 LOW/MINOR 결함·중복·테스트 공백을 확인하고, 승인·별도 기능 설계 항목을 제외한 실결함을 4개 병렬 트랙 + 오케스트레이터 후속 정리로 전수 수정했다. `packages/layout-element/` 변경 0건, `pnpm add` 미실행, `pnpm build` 미실행, `git commit` 미실행.
+> 사용자 요청에 따라 읽기 전용 검증 전문 에이전트(`pdfx4-verifier`) 4명을 병렬 투입해 §11.\* 로그를 배제하고 실제 소스·테스트·스크립트·문서를 라인 단위로 전면 재감사했다. **`CRITICAL 0건 · HIGH 6건 · MEDIUM 18건`** 및 LOW/MINOR 결함·중복·테스트 공백을 확인하고, 승인·별도 기능 설계 항목을 제외한 실결함을 4개 병렬 트랙 + 오케스트레이터 후속 정리로 전수 수정했다. `packages/layout-element/` 변경 0건, `pnpm add` 미실행, `pnpm build` 미실행, `git commit` 미실행.
 
 #### 투입 검증 전문 에이전트 (`pdfx4-verifier`)
 
-| 역할 | 범위 | Conversation ID |
-| --- | --- | --- |
-| Rules and Walker Verifier | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts`, `__test__/{icc,ttf}-fixture.ts` + 테스트 | `fe1a9330-d6c5-4480-8b73-7414f06fd350` |
+| 역할                           | 범위                                                                                                                                                                                                                                                                          | Conversation ID                        |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Rules and Walker Verifier      | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts`, `__test__/{icc,ttf}-fixture.ts` + 테스트                                                                      | `fe1a9330-d6c5-4480-8b73-7414f06fd350` |
 | Core IO and Validator Verifier | `classic-xref-reader.ts`, `merge-pdfs.ts`, `xref-tokenizer.ts`, `pdf-object-tree.ts`, `pdf-stream-decode.ts`, `pdf-strings.ts`, `xmp-metadata.ts`, `stamp-pdfx4.ts`, `deduplicate-icc-streams.ts`, `validate-pdfx4.ts`, `output-intent-presets.ts`, `types.ts`, 배럴 + 테스트 | `f679f52f-5bea-43bf-bb81-46c2f28c06ec` |
-| Render and Imaging Verifier | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `packages/imaging` 전반, 검증 스크립트·문서 + 테스트 | `d2f0d621-f790-4597-8cf8-7ea2399c8980` |
-| App Integration Verifier | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커, `.env.example`, `db-schema.md`, `press-pdf-generation.md` + 테스트 | `b8fafc89-259e-4edd-a8d9-e861b870e023` |
+| Render and Imaging Verifier    | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `packages/imaging` 전반, 검증 스크립트·문서 + 테스트                                                                                          | `d2f0d621-f790-4597-8cf8-7ea2399c8980` |
+| App Integration Verifier       | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커, `.env.example`, `db-schema.md`, `press-pdf-generation.md` + 테스트                                                                                                                                                                 | `b8fafc89-259e-4edd-a8d9-e861b870e023` |
 
 #### 주요 발견 및 전수 수정 내역
 
@@ -2602,16 +2604,16 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 검증 결과 (2026-12-26 직접 재실행)
 
-- *(환경 복구 참고: 샌드박스 내 `pnpm --dir` 실행 시 스토어 경로 불일치로 `node_modules/.pnpm`가 정리되어 `pnpm install --offline`으로 2.3초 만에 복구 후 `tsc`/`vitest` 바이너리로 직접 실행함.)*
+- _(환경 복구 참고: 샌드박스 내 `pnpm --dir` 실행 시 스토어 경로 불일치로 `node_modules/.pnpm`가 정리되어 `pnpm install --offline`으로 2.3초 만에 복구 후 `tsc`/`vitest` 바이너리로 직접 실행함.)_
 
-| 대상 | 결과 |
-| --- | --- |
+| 대상                       | 결과                                                                                                                      |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | 타입 검사 (`tsc --noEmit`) | `packages/{pdf-renderer,imaging}`, `apps/{cts/pdf-gen,dtp/pdf-gen,cts/layout,dtp/layout,cts/api}` — **7개 전원 오류 0건** |
-| `packages/imaging` | 대상 6파일 **93/93건 전원 통과** |
-| `packages/pdf-renderer` | 대상 11파일 **195/195건 전원 통과** (초회 193/195 → H-1 RGB fail-closed 보강 및 픽스처 정화 후 재실행 **87/87 통과**) |
-| `apps/cts/layout` | `output-info-dialog.test.tsx` **21/21건 전원 통과** |
-| `apps/dtp/layout` | `output-preset-dialog.test.tsx` **26/26건 전원 통과** |
-| 격리 확인 | `git diff --stat -- packages/layout-element` 0건, `pnpm add`/`pnpm build`/`git commit` 미실행 |
+| `packages/imaging`         | 대상 6파일 **93/93건 전원 통과**                                                                                          |
+| `packages/pdf-renderer`    | 대상 11파일 **195/195건 전원 통과** (초회 193/195 → H-1 RGB fail-closed 보강 및 픽스처 정화 후 재실행 **87/87 통과**)     |
+| `apps/cts/layout`          | `output-info-dialog.test.tsx` **21/21건 전원 통과**                                                                       |
+| `apps/dtp/layout`          | `output-preset-dialog.test.tsx` **26/26건 전원 통과**                                                                     |
+| 격리 확인                  | `git diff --stat -- packages/layout-element` 0건, `pnpm add`/`pnpm build`/`git commit` 미실행                             |
 
 #### 의도적 유지 및 잔여 후속 항목
 
@@ -2621,16 +2623,16 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 ### 11.25 15차 제로트러스트 검증 및 결함 수정 기록 (2026-12-26)
 
-> 사용자 요청에 따라 읽기 전용 검증 전문 에이전트(`pdfx4-verifier`) 4명을 병렬 투입해 §11.* 기존 로그를 배제하고 실제 소스·테스트·스크립트·문서를 전면 재감사했다. **`CRITICAL 0건 · HIGH 5건 · MEDIUM 11건`** 및 LOW/MINOR 결함·중복·테스트 공백을 확인하고, 승인/별도 보안 설계 항목을 제외한 실결함을 직접 수정했다. `packages/layout-element/` 변경 0건, `pnpm add`/`pnpm build`/`git commit` 미실행.
+> 사용자 요청에 따라 읽기 전용 검증 전문 에이전트(`pdfx4-verifier`) 4명을 병렬 투입해 §11.\* 기존 로그를 배제하고 실제 소스·테스트·스크립트·문서를 전면 재감사했다. **`CRITICAL 0건 · HIGH 5건 · MEDIUM 11건`** 및 LOW/MINOR 결함·중복·테스트 공백을 확인하고, 승인/별도 보안 설계 항목을 제외한 실결함을 직접 수정했다. `packages/layout-element/` 변경 0건, `pnpm add`/`pnpm build`/`git commit` 미실행.
 
 #### 투입 검증 전문 에이전트 (`pdfx4-verifier`)
 
-| 역할 | 범위 | Conversation ID |
-| --- | --- | --- |
-| Rules and Walker Verifier | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts`, `__test__/` + 테스트 | `90d8453c-9e9f-462c-a996-d6f7dffdee5f` |
+| 역할                           | 범위                                                                                                                                                                                                                                                                                | Conversation ID                        |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Rules and Walker Verifier      | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts`, `__test__/` + 테스트                                                                                                | `90d8453c-9e9f-462c-a996-d6f7dffdee5f` |
 | Core IO and Validator Verifier | `classic-xref-reader.ts`, `merge-pdfs.ts`, `xref-tokenizer.ts`, `pdf-object-tree.ts`, `pdfx4/pdf-stream-decode.ts`, `pdf-strings.ts`, `xmp-metadata.ts`, `stamp-pdfx4.ts`, `deduplicate-icc-streams.ts`, `validate-pdfx4.ts`, `output-intent-presets.ts`, `types.ts`, 배럴 + 테스트 | `da080477-940a-479a-abb8-d6c272adb906` |
-| Render and Imaging Verifier | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `packages/imaging` 전반, 검증 스크립트·문서 + 테스트 | `53aa22d2-08b0-447a-9c9e-ed97db159229` |
-| App Integration Verifier | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커, 문서 + 테스트 | `d7abded2-cf0c-431e-b83e-29ddf1cea22b` |
+| Render and Imaging Verifier    | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `packages/imaging` 전반, 검증 스크립트·문서 + 테스트                                                                                                | `53aa22d2-08b0-447a-9c9e-ed97db159229` |
+| App Integration Verifier       | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커, 문서 + 테스트                                                                                                                                                                                                                            | `d7abded2-cf0c-431e-b83e-29ddf1cea22b` |
 
 #### 주요 발견 및 직접 수정 내역
 
@@ -2660,14 +2662,14 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 검증 결과 (2026-12-26 직접 재실행)
 
-| 대상 | 결과 |
-| --- | --- |
+| 대상                       | 결과                                                                                                                              |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | 타입 검사 (`tsc --noEmit`) | `packages/{imaging,pdf-renderer}`, `apps/{cts/api,cts/pdf-gen,cts/layout,dtp/api,dtp/pdf-gen,dtp/layout}` — **8개 전원 오류 0건** |
-| `packages/imaging` | 대상 6파일 **94/94건 전원 통과** |
-| `packages/pdf-renderer` | 대상 10파일 **192/192건 전원 통과** |
-| `apps/cts/layout` | `output-info-dialog.test.tsx` **21/21건 전원 통과** |
-| `apps/dtp/layout` | `output-preset-dialog.test.tsx` **26/26건 전원 통과** |
-| 격리·ICC 일치 | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일 |
+| `packages/imaging`         | 대상 6파일 **94/94건 전원 통과**                                                                                                  |
+| `packages/pdf-renderer`    | 대상 10파일 **192/192건 전원 통과**                                                                                               |
+| `apps/cts/layout`          | `output-info-dialog.test.tsx` **21/21건 전원 통과**                                                                               |
+| `apps/dtp/layout`          | `output-preset-dialog.test.tsx` **26/26건 전원 통과**                                                                             |
+| 격리·ICC 일치              | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일                |
 
 #### 정직한 잔여/별도 설계·승인 항목
 
@@ -2677,16 +2679,16 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 ### 11.26 16차 제로트러스트 검증 및 결함 수정 기록 (2026-12-26)
 
-> 사용자 요청에 따라 읽기 전용 검증 전문 에이전트(`research`) 4명을 병렬 투입해 §11.* 기존 로그를 배제하고 실제 소스·테스트·스크립트·문서를 전면 재감사했다. **`CRITICAL 0건 · HIGH 5건 · MEDIUM 14건`** 및 LOW/MINOR 결함·중복·문서 불일치를 확인하고, 승인·별도 보안/리팩터링 설계 항목을 제외한 실결함을 직접 수정했다. `packages/layout-element/` 변경 0건, `pnpm add`/`pnpm build`/`git commit` 미실행.
+> 사용자 요청에 따라 읽기 전용 검증 전문 에이전트(`research`) 4명을 병렬 투입해 §11.\* 기존 로그를 배제하고 실제 소스·테스트·스크립트·문서를 전면 재감사했다. **`CRITICAL 0건 · HIGH 5건 · MEDIUM 14건`** 및 LOW/MINOR 결함·중복·문서 불일치를 확인하고, 승인·별도 보안/리팩터링 설계 항목을 제외한 실결함을 직접 수정했다. `packages/layout-element/` 변경 0건, `pnpm add`/`pnpm build`/`git commit` 미실행.
 
 #### 투입 검증 전문 에이전트 (`research`)
 
-| 역할 | 범위 | Conversation ID |
-| --- | --- | --- |
-| Rules and Walker Verifier | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts`, `__test__/` + 테스트 | `4b6f2c84-2eb0-4ce7-be9e-5498148eb582` |
+| 역할                           | 범위                                                                                                                                                                                                                                                                                | Conversation ID                        |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Rules and Walker Verifier      | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts`, `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts`, `__test__/` + 테스트                                                                                                | `4b6f2c84-2eb0-4ce7-be9e-5498148eb582` |
 | Core IO and Validator Verifier | `classic-xref-reader.ts`, `merge-pdfs.ts`, `xref-tokenizer.ts`, `pdf-object-tree.ts`, `pdfx4/pdf-stream-decode.ts`, `pdf-strings.ts`, `xmp-metadata.ts`, `stamp-pdfx4.ts`, `deduplicate-icc-streams.ts`, `validate-pdfx4.ts`, `output-intent-presets.ts`, `types.ts`, 배럴 + 테스트 | `0ea4eaae-9f7f-42b8-aab9-9e083d57c98c` |
-| Render and Imaging Verifier | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `packages/imaging` 전반, 검증 스크립트·문서 + 테스트 | `0337687e-8005-49a9-910f-94bebf3d2113` |
-| App Integration Verifier | `@publix/dto`, CTS/DTP DB·DTO·Storage·API·UI·워커, 문서 + 테스트 | `52044f04-b931-434d-9a64-2736dc5408a0` |
+| Render and Imaging Verifier    | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `packages/imaging` 전반, 검증 스크립트·문서 + 테스트                                                                                                | `0337687e-8005-49a9-910f-94bebf3d2113` |
+| App Integration Verifier       | `@publix/dto`, CTS/DTP DB·DTO·Storage·API·UI·워커, 문서 + 테스트                                                                                                                                                                                                                    | `52044f04-b931-434d-9a64-2736dc5408a0` |
 
 #### 주요 발견 및 직접 수정 내역
 
@@ -2714,13 +2716,13 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 검증 결과 (2026-12-26 직접 재실행)
 
-| 대상 | 결과 |
-| --- | --- |
-| 타입 검사 (`tsc --noEmit`) | `@publix/{imaging,pdf-renderer,cts-api,dtp-api,cts-layout,dtp-layout,dtp-pdf-gen}` — **7개 전원 오류 0건** |
-| `packages/imaging` | `composite-trap.test.ts` **10/10건 통과** |
-| `packages/pdf-renderer` | 수정 관련 **10파일 198/198건 전원 통과** |
+| 대상                                                   | 결과                                                                                                                                  |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| 타입 검사 (`tsc --noEmit`)                             | `@publix/{imaging,pdf-renderer,cts-api,dtp-api,cts-layout,dtp-layout,dtp-pdf-gen}` — **7개 전원 오류 0건**                            |
+| `packages/imaging`                                     | `composite-trap.test.ts` **10/10건 통과**                                                                                             |
+| `packages/pdf-renderer`                                | 수정 관련 **10파일 198/198건 전원 통과**                                                                                              |
 | `apps/cts/api` / `apps/cts/layout` / `apps/dtp/layout` | `output-info.service.test.ts` **16/16**, `output-info-dialog.test.tsx` **21/21**, `output-preset-dialog.test.tsx` **26/26 전원 통과** |
-| 격리 확인 | `packages/layout-element/` 변경 0건, `pnpm add`/`pnpm build`/`git commit` 미실행 |
+| 격리 확인                                              | `packages/layout-element/` 변경 0건, `pnpm add`/`pnpm build`/`git commit` 미실행                                                      |
 
 #### 정직한 잔여/별도 설계·승인 항목
 
@@ -2729,21 +2731,20 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 - **문서/규격 잔여:** 계획 §3.12의 `V-CATALOG-ACTIONS` 표기를 실제 `ruleId`(`R-ACTION`/`R-PRESSTEPS`)로 동기화.
 - **환경/외부 잔여:** `apps/dtp/pdf-gen` `@vitest/coverage-v8` 추가(`pnpm add` 승인 필요), DB 통합 테스트 3파일(PostgreSQL 미연결), A12/D3 외부 상용 preflight 수동 1회 검사, 프로덕션 배포·`git commit`.
 
-
 ### 11.27 17차 제로트러스트 검증 및 결함 수정 기록 (2026-12-26)
 
 > 사용자 요청에 따라 읽기 전용 검증 전문 에이전트(`pdfx4-verifier`) **6명**을 병렬 투입해 `§11.*` 기존 로그를 전면 배제하고 실제 소스·테스트·스크립트·문서를 전수 재감사했다. **`CRITICAL 0건 · HIGH 1건 · MEDIUM 10건`** 및 LOW/MINOR 결함·중복·테스트 공백·문서 불일치를 확인하고, 별도 설계/승인 항목을 제외한 모든 실결함을 직접 수정했다. `packages/layout-element/` 변경 0건, `pnpm add`/`pnpm build`/`git commit` 미실행.
 
 #### 투입 검증 전문 에이전트 (`pdfx4-verifier`)
 
-| 역할 | 범위 | Conversation ID |
-| --- | --- | --- |
-| Rules and Spot Registry Auditor | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts` + 테스트 | `9e91402c-4432-4cf6-afc0-2c64b12da31f` |
-| Walker and Content Reader Auditor | `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts`, `__test__/` + 테스트 | `263e6039-a961-42a3-909b-1b761acf6234` |
-| Core IO and Stamp Auditor | `classic-xref-reader.ts`, `merge-pdfs.ts`, `xref-tokenizer.ts`, `pdf-object-tree.ts`, `stamp-pdfx4.ts`, `deduplicate-icc-streams.ts` + 테스트 | `1271a9c9-63ea-4080-a60b-8aafbe08a407` |
-| Stream XMP and Validator Auditor | `pdf-stream-decode.ts`, `pdf-strings.ts`, `xmp-metadata.ts`, `validate-pdfx4.ts`, `output-intent-presets.ts`, `types.ts`, 배럴 + 테스트 | `8e8ab9b0-cec7-40c7-886c-a6b5051dd242` |
-| Render and Imaging Auditor | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `packages/imaging` 전반, 검증/스캔 스크립트 + 테스트 | `657faa93-9767-425f-b742-bda8cce8c01b` |
-| App Integration and Docs Auditor | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커, `.env.example`, `db-schema.md`, `press-pdf-generation.md`, 계획 파일 + 테스트 | `e0e6ba4b-11f4-44c5-b553-ae0efcc04847` |
+| 역할                              | 범위                                                                                                                                                                                 | Conversation ID                        |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| Rules and Spot Registry Auditor   | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts` + 테스트                                                                                                                     | `9e91402c-4432-4cf6-afc0-2c64b12da31f` |
+| Walker and Content Reader Auditor | `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts`, `__test__/` + 테스트                                                          | `263e6039-a961-42a3-909b-1b761acf6234` |
+| Core IO and Stamp Auditor         | `classic-xref-reader.ts`, `merge-pdfs.ts`, `xref-tokenizer.ts`, `pdf-object-tree.ts`, `stamp-pdfx4.ts`, `deduplicate-icc-streams.ts` + 테스트                                        | `1271a9c9-63ea-4080-a60b-8aafbe08a407` |
+| Stream XMP and Validator Auditor  | `pdf-stream-decode.ts`, `pdf-strings.ts`, `xmp-metadata.ts`, `validate-pdfx4.ts`, `output-intent-presets.ts`, `types.ts`, 배럴 + 테스트                                              | `8e8ab9b0-cec7-40c7-886c-a6b5051dd242` |
+| Render and Imaging Auditor        | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `packages/imaging` 전반, 검증/스캔 스크립트 + 테스트 | `657faa93-9767-425f-b742-bda8cce8c01b` |
+| App Integration and Docs Auditor  | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커, `.env.example`, `db-schema.md`, `press-pdf-generation.md`, 계획 파일 + 테스트                                                             | `e0e6ba4b-11f4-44c5-b553-ae0efcc04847` |
 
 #### 주요 발견 및 직접 수정 내역
 
@@ -2754,9 +2755,9 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
    - **[LOW/MINOR]** `pdfx4/rules.ts`: `Tf` 피연산자 독립 검증(유효하지 않은 크기에도 미등록 폰트 오류 보고 + 둘 다 잘못된 경우 2건 모두 보고), Pattern `scn`/`SCN` 비이름 말미 피연산자 `R-OPERATOR` 보고, `checkPdfNameRaw` `#7F`(DEL) 제어 바이트 거부.
    - **테스트:** `rules.test.ts`에 회귀 테스트 추가 및 기존 `Tf` 테스트 기대값(`['R-OPERATOR', 'R-OPERATOR']` + 유효 크기 케이스) 갱신.
 2. **Track 1B — Walker / Content Reader (`packages/pdf-renderer`):**
-   - **[HIGH — 실제 버그]** `pdf-content-reader.ts`: `expectedLength === undefined`(예: `[/Fl /RL]`)인 FlateDecode 인라인 이미지에서 첫 실패 프로브(` EI `)가 전체 `64 MiB` `trialCap`을 `cumulativeOutputBytes`에 가산해 누적 예산을 즉시 자폭시키던 버그 수정 → `ERR_BUFFER_TOO_LARGE`일 때만 `trialCap`을 차감하고, 잘린/비정상 zlib 오류는 `Math.min(slice.byteLength, trialCap)`만 차감. (+ `INDEXED_DISALLOWED_BPC = 16` 상수화.)
+   - **[HIGH — 실제 버그]** `pdf-content-reader.ts`: `expectedLength === undefined`(예: `[/Fl /RL]`)인 FlateDecode 인라인 이미지에서 첫 실패 프로브(`EI`)가 전체 `64 MiB` `trialCap`을 `cumulativeOutputBytes`에 가산해 누적 예산을 즉시 자폭시키던 버그 수정 → `ERR_BUFFER_TOO_LARGE`일 때만 `trialCap`을 차감하고, 잘린/비정상 zlib 오류는 `Math.min(slice.byteLength, trialCap)`만 차감. (+ `INDEXED_DISALLOWED_BPC = 16` 상수화.)
    - **[MEDIUM]** `pdf-resource-walker.ts`: `ws.deferredFontsByObjectId` 덮어쓰기 방지(최초 선언 스코프 보존 — 공유 간접 Type3 폰트의 폴백 리소스 오염 차단), `evaluateArtworkOperations`에서 `cs`/`CS` 피연산자 누락/비이름 시 `undetermined` 기록.
-   - **테스트:** `pdf-content-reader.test.ts`에 다중 필터 `[/Fl /RL]` 허위 ` EI `·후행 공백 회귀 테스트 추가; `pdf-resource-walker.test.ts`의 `321 -> 322 -> 321` Outlines 순환 테스트에 실제 `Cyclic Outline` 위반 단언 추가.
+   - **테스트:** `pdf-content-reader.test.ts`에 다중 필터 `[/Fl /RL]` 허위 `EI`·후행 공백 회귀 테스트 추가; `pdf-resource-walker.test.ts`의 `321 -> 322 -> 321` Outlines 순환 테스트에 실제 `Cyclic Outline` 위반 단언 추가.
 3. **Track 2A — Core IO / Merge / Stamp / Dedup ICC (`packages/pdf-renderer`):**
    - **[LOW — TOCTOU/중복 제거]** `classic-xref-reader.ts`: 공용 `FileStatSnapshot`, `toFileStatSnapshot`, `assertFileUnchanged` 추출 → `merge-pdfs.ts`(인라인 스냅샷·중복 `assertChunkUnchanged` 제거), `stamp-pdfx4.ts`, `deduplicate-icc-streams.ts` Pass 2 전 경로에 적용.
    - **[LOW/MINOR]** `classic-xref-reader.ts` `formatFreeXrefEntry` 상한 검증 추가; `stamp-pdfx4.ts` `isOldInfoReferenced`에 `!xref.offsets.has(xref.infoNum)` 조기 반환 추가; `deduplicate-icc-streams.ts` `/DeviceN` 잉크 이름 배열(인덱스 1)의 `isColorSpaceContainer` 전파 차단 및 `externalRefSources` 비-gen-0 참조 거부.
@@ -2780,16 +2781,16 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 검증 결과 (2026-12-26 직접 재실행)
 
-| 대상 | 결과 |
-| --- | --- |
+| 대상                       | 결과                                                                                                                  |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | 타입 검사 (`tsc --noEmit`) | `packages/{pdf-renderer,imaging}`, `apps/{cts/api,dtp/api,cts/layout,dtp/layout,dtp/pdf-gen}` — **7개 전원 오류 0건** |
-| `packages/pdf-renderer` | 대상 **13파일 254/254건 전원 통과** (12파일 즉시 통과 + `rules.test.ts` `Tf` 기대값 정정 후 `36/36` 통과) |
-| `packages/imaging` | `masked-png.test.ts` **11/11**, `extract-clip-mask.test.ts` **17/17** (**28/28 전원 통과**) |
-| `apps/cts/api` | `db-error.test.ts` **3/3**, `output-info.service.test.ts` **17/17** (**20/20 전원 통과**) |
-| `apps/dtp/api` | `output-preset.service.test.ts` **12/12 전원 통과** |
-| `apps/cts/layout` | `output-info-dialog.test.tsx` **21/21 전원 통과** |
-| `apps/dtp/layout` | `output-preset-dialog.test.tsx` **26/26 전원 통과** |
-| 격리·ICC 일치 | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일 |
+| `packages/pdf-renderer`    | 대상 **13파일 254/254건 전원 통과** (12파일 즉시 통과 + `rules.test.ts` `Tf` 기대값 정정 후 `36/36` 통과)             |
+| `packages/imaging`         | `masked-png.test.ts` **11/11**, `extract-clip-mask.test.ts` **17/17** (**28/28 전원 통과**)                           |
+| `apps/cts/api`             | `db-error.test.ts` **3/3**, `output-info.service.test.ts` **17/17** (**20/20 전원 통과**)                             |
+| `apps/dtp/api`             | `output-preset.service.test.ts` **12/12 전원 통과**                                                                   |
+| `apps/cts/layout`          | `output-info-dialog.test.tsx` **21/21 전원 통과**                                                                     |
+| `apps/dtp/layout`          | `output-preset-dialog.test.tsx` **26/26 전원 통과**                                                                   |
+| 격리·ICC 일치              | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일    |
 
 #### 정직한 잔여/별도 설계·승인 항목
 
@@ -2803,16 +2804,16 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 투입 검증 전문 에이전트 (`research`)
 
-| 역할 | 범위 | Conversation ID |
-| --- | --- | --- |
-| Rules and Spot Registry Auditor | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts` + 테스트 | `3a5a4fa0-f5cc-4fad-bc40-7165cacd1a35` |
-| Walker and Content Reader Auditor | `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts`, `__test__/` + 테스트 | `7bf7b979-8908-4cb7-8295-89f2abf7c69f` |
-| Core IO and Stamp Auditor | `classic-xref-reader.ts`, `merge-pdfs.ts`, `xref-tokenizer.ts`, `pdf-object-tree.ts`, `stamp-pdfx4.ts`, `deduplicate-icc-streams.ts` + 테스트 | `83291c1f-7dba-46da-90ed-53e5f2286203` |
-| Stream XMP Validator Auditor | `pdf-stream-decode.ts`, `pdf-strings.ts`, `xmp-metadata.ts`, `validate-pdfx4.ts`, `output-intent-presets.ts`, `types.ts`, 배럴 + 테스트 | `3099f6b1-ef1d-407c-b351-069919c3b3a9` |
-| Render Snippet Overlay Auditor | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `flatten-pdf.ts` + 테스트 | `4ed1a0b3-339c-487c-bffe-269f501199a4` |
-| Imaging and Scripts Auditor | `packages/imaging` 전반 + `apps/cts/pdf-gen/scripts/*` | `2c206aba-0dcb-46e4-a944-e966c26c12ac` |
-| CTS DTP Integration Auditor | `@publix/dto`, CTS/DTP DB·DTO·Storage·API·UI·워커 + 테스트 | `210449a5-4d04-4373-9dcb-77cc38dc9aef` |
-| Cross-Cut Plan Contract Auditor | `AD-1..AD-14` 달성도, 중복 구현, 엔진우선주의, `RULES.md` 준수, 반-꼼수 감사 | `a437bc3b-5c76-49a2-aa67-f0ec2ab2886b` |
+| 역할                              | 범위                                                                                                                                                      | Conversation ID                        |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Rules and Spot Registry Auditor   | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts` + 테스트                                                                                          | `3a5a4fa0-f5cc-4fad-bc40-7165cacd1a35` |
+| Walker and Content Reader Auditor | `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts`, `__test__/` + 테스트                               | `7bf7b979-8908-4cb7-8295-89f2abf7c69f` |
+| Core IO and Stamp Auditor         | `classic-xref-reader.ts`, `merge-pdfs.ts`, `xref-tokenizer.ts`, `pdf-object-tree.ts`, `stamp-pdfx4.ts`, `deduplicate-icc-streams.ts` + 테스트             | `83291c1f-7dba-46da-90ed-53e5f2286203` |
+| Stream XMP Validator Auditor      | `pdf-stream-decode.ts`, `pdf-strings.ts`, `xmp-metadata.ts`, `validate-pdfx4.ts`, `output-intent-presets.ts`, `types.ts`, 배럴 + 테스트                   | `3099f6b1-ef1d-407c-b351-069919c3b3a9` |
+| Render Snippet Overlay Auditor    | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `flatten-pdf.ts` + 테스트 | `4ed1a0b3-339c-487c-bffe-269f501199a4` |
+| Imaging and Scripts Auditor       | `packages/imaging` 전반 + `apps/cts/pdf-gen/scripts/*`                                                                                                    | `2c206aba-0dcb-46e4-a944-e966c26c12ac` |
+| CTS DTP Integration Auditor       | `@publix/dto`, CTS/DTP DB·DTO·Storage·API·UI·워커 + 테스트                                                                                                | `210449a5-4d04-4373-9dcb-77cc38dc9aef` |
+| Cross-Cut Plan Contract Auditor   | `AD-1..AD-14` 달성도, 중복 구현, 엔진우선주의, `RULES.md` 준수, 반-꼼수 감사                                                                              | `a437bc3b-5c76-49a2-aa67-f0ec2ab2886b` |
 
 #### 주요 발견 및 직접 수정 내역
 
@@ -2851,14 +2852,14 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 검증 결과 (2026-12-26 직접 재실행)
 
-| 대상 | 결과 |
-| --- | --- |
-| 타입 검사 (`tsc --noEmit`) | `packages/{imaging,pdf-renderer,cts/storage}`, `apps/{cts/layout,dtp/layout,cts/pdf-gen}` — **6개 전원 오류 0건** |
-| `packages/imaging` | 대상 5파일 **80/80건 전원 통과** (`icc-profile` 32/32, `potrace-runner`, `image-meta-extended`, `image-to-pdf`, `composite-trap` 10/10) |
-| `packages/pdf-renderer` | 대상 8파일 **178/178건 전원 통과** (`rules` 38/38, `spot-color-registry` 13/13, `stamp-pdfx4` 23/23, `validate-pdfx4` 27/27, `pdf-resource-walker` 43/43, `find-rgb-in-artwork` 12/12, `image-to-pdf-snippet-pdfx4` 14/14, `deduplicate-icc-streams` 8/8) |
-| `apps/cts/layout` | `output-info-dialog.test.tsx` **21/21건 전원 통과** |
-| `apps/dtp/layout` | `output-preset-dialog.test.tsx` **27/27건 전원 통과** |
-| 격리·규칙 확인 | `packages/layout-element/` 변경 0건, `console.*` 0건(레거시 스크립트 2개 제외), `any` 0건, 클라이언트 `process.env` 0건, 비-배럴 pass-through 0건, `-dPDFX` 프로덕션 0건 |
+| 대상                       | 결과                                                                                                                                                                                                                                                      |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 타입 검사 (`tsc --noEmit`) | `packages/{imaging,pdf-renderer,cts/storage}`, `apps/{cts/layout,dtp/layout,cts/pdf-gen}` — **6개 전원 오류 0건**                                                                                                                                         |
+| `packages/imaging`         | 대상 5파일 **80/80건 전원 통과** (`icc-profile` 32/32, `potrace-runner`, `image-meta-extended`, `image-to-pdf`, `composite-trap` 10/10)                                                                                                                   |
+| `packages/pdf-renderer`    | 대상 8파일 **178/178건 전원 통과** (`rules` 38/38, `spot-color-registry` 13/13, `stamp-pdfx4` 23/23, `validate-pdfx4` 27/27, `pdf-resource-walker` 43/43, `find-rgb-in-artwork` 12/12, `image-to-pdf-snippet-pdfx4` 14/14, `deduplicate-icc-streams` 8/8) |
+| `apps/cts/layout`          | `output-info-dialog.test.tsx` **21/21건 전원 통과**                                                                                                                                                                                                       |
+| `apps/dtp/layout`          | `output-preset-dialog.test.tsx` **27/27건 전원 통과**                                                                                                                                                                                                     |
+| 격리·규칙 확인             | `packages/layout-element/` 변경 0건, `console.*` 0건(레거시 스크립트 2개 제외), `any` 0건, 클라이언트 `process.env` 0건, 비-배럴 pass-through 0건, `-dPDFX` 프로덕션 0건                                                                                  |
 
 #### 정직한 잔여 / 별도 승인·설계 항목
 
@@ -2878,14 +2879,14 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 투입 검증 전문 에이전트 (`pdfx4-verifier`)
 
-| 역할 | 범위 | Conversation ID |
-| --- | --- | --- |
-| Rules and Spot Verifier | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts` + 테스트 | `f7514f6b-6372-45f2-a612-65a663b06b21` |
-| Walker and Content Verifier | `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts`, `__test__/` + 테스트 | `3fd5e999-195a-4efd-bf6a-bc6f58dda058` |
-| Core IO and Stamp Verifier | `classic-xref-reader.ts`, `merge-pdfs.ts`, `xref-tokenizer.ts`, `pdf-object-tree.ts`, `stamp-pdfx4.ts`, `deduplicate-icc-streams.ts` + 테스트 | `67ce2010-84df-41bb-bf60-13f6a6302009` |
-| Stream XMP Validator Verifier | `pdf-stream-decode.ts`, `pdf-strings.ts`, `xmp-metadata.ts`, `validate-pdfx4.ts`, `output-intent-presets.ts`, `types.ts`, 배럴 + 테스트 | `fac3357b-013f-4b68-bf47-17673c03e575` |
-| Render and Imaging Verifier | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `packages/imaging` 전반, 검증/스캔 스크립트 + 테스트 | `2721207b-c43a-482a-b1e6-4b16e4eba094` |
-| App Integration Verifier | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커, `.env.example`, `db-schema.md`, `press-pdf-generation.md` + 테스트 | `9a09d5d6-4d17-410c-928a-33ad3c9523b8` |
+| 역할                          | 범위                                                                                                                                                                                 | Conversation ID                        |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| Rules and Spot Verifier       | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts` + 테스트                                                                                                                     | `f7514f6b-6372-45f2-a612-65a663b06b21` |
+| Walker and Content Verifier   | `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts`, `__test__/` + 테스트                                                          | `3fd5e999-195a-4efd-bf6a-bc6f58dda058` |
+| Core IO and Stamp Verifier    | `classic-xref-reader.ts`, `merge-pdfs.ts`, `xref-tokenizer.ts`, `pdf-object-tree.ts`, `stamp-pdfx4.ts`, `deduplicate-icc-streams.ts` + 테스트                                        | `67ce2010-84df-41bb-bf60-13f6a6302009` |
+| Stream XMP Validator Verifier | `pdf-stream-decode.ts`, `pdf-strings.ts`, `xmp-metadata.ts`, `validate-pdfx4.ts`, `output-intent-presets.ts`, `types.ts`, 배럴 + 테스트                                              | `fac3357b-013f-4b68-bf47-17673c03e575` |
+| Render and Imaging Verifier   | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `packages/imaging` 전반, 검증/스캔 스크립트 + 테스트 | `2721207b-c43a-482a-b1e6-4b16e4eba094` |
+| App Integration Verifier      | `@publix/dto`, CTS/DTP DB·DTO·API·UI·워커, `.env.example`, `db-schema.md`, `press-pdf-generation.md` + 테스트                                                                        | `9a09d5d6-4d17-410c-928a-33ad3c9523b8` |
 
 #### 재검증 오독 확인 (수정 불요)
 
@@ -2921,16 +2922,16 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 검증 결과 (2026-12-26 직접 재실행)
 
-| 대상 | 결과 |
-| --- | --- |
-| 타입 검사 (`tsc --noEmit`) | `packages/{pdf-renderer,imaging,dtp/dto}`, `apps/{dtp/api,dtp/layout,cts/api}` — **6개 전원 오류 0건** |
-| `packages/pdf-renderer` | 대상 **9파일 181/181건 전원 통과** (`rules` 36/36, `pdf-stream-decode` 14/14, `validate-pdfx4` 26/26, `classic-xref-reader` 15/15 포함) |
-| `packages/imaging` | `extract-clip-mask.test.ts` **17/17건 전원 통과** |
-| `packages/dtp/dto` | `preset-resolution.test.ts` **21/21건 전원 통과** |
-| `apps/dtp/api` | `output-preset.service.test.ts` **12/12건 전원 통과** |
-| `apps/dtp/layout` | `output-preset-dialog.test.tsx` **27/27건 전원 통과** |
-| `apps/cts/api` | `db-error.test.ts` **3/3건 전원 통과** |
-| 격리·ICC 일치 | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일 |
+| 대상                       | 결과                                                                                                                                    |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| 타입 검사 (`tsc --noEmit`) | `packages/{pdf-renderer,imaging,dtp/dto}`, `apps/{dtp/api,dtp/layout,cts/api}` — **6개 전원 오류 0건**                                  |
+| `packages/pdf-renderer`    | 대상 **9파일 181/181건 전원 통과** (`rules` 36/36, `pdf-stream-decode` 14/14, `validate-pdfx4` 26/26, `classic-xref-reader` 15/15 포함) |
+| `packages/imaging`         | `extract-clip-mask.test.ts` **17/17건 전원 통과**                                                                                       |
+| `packages/dtp/dto`         | `preset-resolution.test.ts` **21/21건 전원 통과**                                                                                       |
+| `apps/dtp/api`             | `output-preset.service.test.ts` **12/12건 전원 통과**                                                                                   |
+| `apps/dtp/layout`          | `output-preset-dialog.test.tsx` **27/27건 전원 통과**                                                                                   |
+| `apps/cts/api`             | `db-error.test.ts` **3/3건 전원 통과**                                                                                                  |
+| 격리·ICC 일치              | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일                      |
 
 #### 의도적 유지 및 잔여/별도 승인·설계 항목
 
@@ -2944,16 +2945,16 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 투입 검증 전문 에이전트 (`research`)
 
-| 역할 | 범위 | Conversation ID |
-| --- | --- | --- |
-| Rules and Spot Registry Auditor | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts` + 테스트 | `3a5a4fa0-f5cc-4fad-bc40-7165cacd1a35` |
-| Walker and Content Reader Auditor | `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts`, `__test__/` + 테스트 | `7bf7b979-8908-4cb7-8295-89f2abf7c69f` |
-| Core IO and Stamp Auditor | `classic-xref-reader.ts`, `merge-pdfs.ts`, `xref-tokenizer.ts`, `pdf-object-tree.ts`, `stamp-pdfx4.ts`, `deduplicate-icc-streams.ts` + 테스트 | `83291c1f-7dba-46da-90ed-53e5f2286203` |
-| Stream XMP Validator Auditor | `pdf-stream-decode.ts`, `pdf-strings.ts`, `xmp-metadata.ts`, `validate-pdfx4.ts`, `output-intent-presets.ts`, `types.ts`, 배럴 + 테스트 | `3099f6b1-ef1d-407c-b351-069919c3b3a9` |
-| Render Snippet Overlay Auditor | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `flatten-pdf.ts` + 테스트 | `4ed1a0b3-339c-487c-bffe-269f501199a4` |
-| Imaging and Scripts Auditor | `packages/imaging` 전반 + `apps/cts/pdf-gen/scripts/*` | `2c206aba-0dcb-46e4-a944-e966c26c12ac` |
-| CTS DTP Integration Auditor | `@publix/dto`, CTS/DTP DB·DTO·Storage·API·UI·워커 + 테스트 | `210449a5-4d04-4373-9dcb-77cc38dc9aef` |
-| Cross-Cut Plan Contract Auditor | `AD-1..AD-14` 달성도, 중복 구현, 엔진우선주의, `RULES.md` 준수, 반-꼼수 감사 | `a437bc3b-5c76-49a2-aa67-f0ec2ab2886b` |
+| 역할                              | 범위                                                                                                                                                      | Conversation ID                        |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Rules and Spot Registry Auditor   | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts` + 테스트                                                                                          | `3a5a4fa0-f5cc-4fad-bc40-7165cacd1a35` |
+| Walker and Content Reader Auditor | `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts`, `__test__/` + 테스트                               | `7bf7b979-8908-4cb7-8295-89f2abf7c69f` |
+| Core IO and Stamp Auditor         | `classic-xref-reader.ts`, `merge-pdfs.ts`, `xref-tokenizer.ts`, `pdf-object-tree.ts`, `stamp-pdfx4.ts`, `deduplicate-icc-streams.ts` + 테스트             | `83291c1f-7dba-46da-90ed-53e5f2286203` |
+| Stream XMP Validator Auditor      | `pdf-stream-decode.ts`, `pdf-strings.ts`, `xmp-metadata.ts`, `validate-pdfx4.ts`, `output-intent-presets.ts`, `types.ts`, 배럴 + 테스트                   | `3099f6b1-ef1d-407c-b351-069919c3b3a9` |
+| Render Snippet Overlay Auditor    | `render-pdf.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `flatten-pdf.ts` + 테스트 | `4ed1a0b3-339c-487c-bffe-269f501199a4` |
+| Imaging and Scripts Auditor       | `packages/imaging` 전반 + `apps/cts/pdf-gen/scripts/*`                                                                                                    | `2c206aba-0dcb-46e4-a944-e966c26c12ac` |
+| CTS DTP Integration Auditor       | `@publix/dto`, CTS/DTP DB·DTO·Storage·API·UI·워커 + 테스트                                                                                                | `210449a5-4d04-4373-9dcb-77cc38dc9aef` |
+| Cross-Cut Plan Contract Auditor   | `AD-1..AD-14` 달성도, 중복 구현, 엔진우선주의, `RULES.md` 준수, 반-꼼수 감사                                                                              | `a437bc3b-5c76-49a2-aa67-f0ec2ab2886b` |
 
 #### 주요 발견 및 직접 수정 내역
 
@@ -2992,14 +2993,14 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 검증 결과 (2026-12-26 직접 재실행)
 
-| 대상 | 결과 |
-| --- | --- |
-| 타입 검사 (`tsc --noEmit`) | `packages/{imaging,pdf-renderer,cts/storage}`, `apps/{cts/layout,dtp/layout,cts/pdf-gen}` — **6개 전원 오류 0건** |
-| `packages/imaging` | 대상 5파일 **80/80건 전원 통과** (`icc-profile` 32/32, `potrace-runner`, `image-meta-extended`, `image-to-pdf`, `composite-trap` 10/10) |
-| `packages/pdf-renderer` | 대상 8파일 **178/178건 전원 통과** (`rules` 38/38, `spot-color-registry` 13/13, `stamp-pdfx4` 23/23, `validate-pdfx4` 27/27, `pdf-resource-walker` 43/43, `find-rgb-in-artwork` 12/12, `image-to-pdf-snippet-pdfx4` 14/14, `deduplicate-icc-streams` 8/8) |
-| `apps/cts/layout` | `output-info-dialog.test.tsx` **21/21건 전원 통과** |
-| `apps/dtp/layout` | `output-preset-dialog.test.tsx` **27/27건 전원 통과** |
-| 격리·규칙 확인 | `packages/layout-element/` 변경 0건, `console.*` 0건(레거시 스크립트 2개 제외), `any` 0건, 클라이언트 `process.env` 0건, 비-배럴 pass-through 0건, `-dPDFX` 프로덕션 0건 |
+| 대상                       | 결과                                                                                                                                                                                                                                                      |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 타입 검사 (`tsc --noEmit`) | `packages/{imaging,pdf-renderer,cts/storage}`, `apps/{cts/layout,dtp/layout,cts/pdf-gen}` — **6개 전원 오류 0건**                                                                                                                                         |
+| `packages/imaging`         | 대상 5파일 **80/80건 전원 통과** (`icc-profile` 32/32, `potrace-runner`, `image-meta-extended`, `image-to-pdf`, `composite-trap` 10/10)                                                                                                                   |
+| `packages/pdf-renderer`    | 대상 8파일 **178/178건 전원 통과** (`rules` 38/38, `spot-color-registry` 13/13, `stamp-pdfx4` 23/23, `validate-pdfx4` 27/27, `pdf-resource-walker` 43/43, `find-rgb-in-artwork` 12/12, `image-to-pdf-snippet-pdfx4` 14/14, `deduplicate-icc-streams` 8/8) |
+| `apps/cts/layout`          | `output-info-dialog.test.tsx` **21/21건 전원 통과**                                                                                                                                                                                                       |
+| `apps/dtp/layout`          | `output-preset-dialog.test.tsx` **27/27건 전원 통과**                                                                                                                                                                                                     |
+| 격리·규칙 확인             | `packages/layout-element/` 변경 0건, `console.*` 0건(레거시 스크립트 2개 제외), `any` 0건, 클라이언트 `process.env` 0건, 비-배럴 pass-through 0건, `-dPDFX` 프로덕션 0건                                                                                  |
 
 #### 정직한 잔여 / 별도 승인·설계 항목
 
@@ -3019,16 +3020,16 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 투입 검증 전문 에이전트 (`research`)
 
-| 역할 | 범위 | Conversation ID |
-| --- | --- | --- |
-| Rules and Spot Verifier | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts` + 테스트 | `376f9122-ecc5-4d37-8e84-8a1b2facf2fe` |
-| Walker and Content Verifier | `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts` + 테스트 | `f0e1d95f-b162-452e-8095-89a8f71fff48` |
-| Core IO and Stamp Verifier | `classic-xref-reader.ts`, `merge-pdfs.ts`, `xref-tokenizer.ts`, `pdf-object-tree.ts`, `stamp-pdfx4.ts`, `deduplicate-icc-streams.ts` + 테스트 | `6afda210-e0ba-45e2-8a9a-ce904e997b8f` |
+| 역할                          | 범위                                                                                                                                          | Conversation ID                        |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Rules and Spot Verifier       | `rules.ts`, `spot-color-registry.ts`, `lint-pdf-doc.ts` + 테스트                                                                              | `376f9122-ecc5-4d37-8e84-8a1b2facf2fe` |
+| Walker and Content Verifier   | `pdf-resource-walker.ts`, `pdf-content-reader.ts`, `find-rgb-in-artwork.ts`, `pdf-lib-node-reader.ts` + 테스트                                | `f0e1d95f-b162-452e-8095-89a8f71fff48` |
+| Core IO and Stamp Verifier    | `classic-xref-reader.ts`, `merge-pdfs.ts`, `xref-tokenizer.ts`, `pdf-object-tree.ts`, `stamp-pdfx4.ts`, `deduplicate-icc-streams.ts` + 테스트 | `6afda210-e0ba-45e2-8a9a-ce904e997b8f` |
 | Stream XMP Validator Verifier | `pdf-stream-decode.ts`, `pdf-strings.ts`, `xmp-metadata.ts`, `validate-pdfx4.ts`, `output-intent-presets.ts`, `types.ts`, `index.ts` + 테스트 | `bcfa011c-f295-497f-ad5d-defe4d57763e` |
-| Render and Snippet Verifier | `render-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts` + 테스트 | `4f0c0ce7-7bd0-4594-bf00-a357c97f2ba6` |
-| Imaging and Scripts Verifier | `packages/imaging` 전반 + `verify-pdfx4-artwork.ts`, `scan-rgb-artwork.ts` | `f02960c1-d57a-44b0-bbc9-18b9da0a6266` |
-| App Integration Verifier | `@publix/dto`, CTS/DTP DTO·API·워커 | `8f4294db-16f7-4905-b320-c8001453bb18` |
-| UI and Docs Verifier | CTS/DTP 다이얼로그·컬럼·어댑터·`.env.example`·운영/검증 문서 | `4fdb8dbc-c8f6-4eed-9428-04bc20eca283` |
+| Render and Snippet Verifier   | `render-pdf.ts`, `image-to-pdf-snippet.ts`, `overlay-image.ts`, `utils.ts`, `generate-document-pdf.ts`, `generate-book-pdf.ts` + 테스트       | `4f0c0ce7-7bd0-4594-bf00-a357c97f2ba6` |
+| Imaging and Scripts Verifier  | `packages/imaging` 전반 + `verify-pdfx4-artwork.ts`, `scan-rgb-artwork.ts`                                                                    | `f02960c1-d57a-44b0-bbc9-18b9da0a6266` |
+| App Integration Verifier      | `@publix/dto`, CTS/DTP DTO·API·워커                                                                                                           | `8f4294db-16f7-4905-b320-c8001453bb18` |
+| UI and Docs Verifier          | CTS/DTP 다이얼로그·컬럼·어댑터·`.env.example`·운영/검증 문서                                                                                  | `4fdb8dbc-c8f6-4eed-9428-04bc20eca283` |
 
 #### 주요 발견 및 직접 수정 내역
 
@@ -3056,13 +3057,13 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 #### 검증 결과 (2026-12-26 직접 재실행)
 
-| 대상 | 결과 |
-| --- | --- |
-| 타입 검사 (`tsc --noEmit`) | `packages/{imaging,pdf-renderer}`, `apps/{cts/pdf-gen,dtp/layout}` — **4개 전원 오류 0건** |
-| `packages/imaging` | 대상 4파일 **80/80건 전원 통과** (`icc-profile` 32/32, `image-to-pdf` 21/21, `extract-clip-mask` 17/17, `composite-trap` 10/10) |
-| `packages/pdf-renderer` | 대상 9파일 **199/199건 전원 통과** (`classic-xref-reader` 15/15, `pdf-stream-decode` 14/14, `spot-color-registry` 13/13, `deduplicate-icc-streams`, `rules`, `validate-pdfx4`, `stamp-pdfx4`, `render-pdf-pdfx4` 22/22, `pdf-resource-walker`) |
-| `apps/dtp/layout` | `output-preset-dialog.test.tsx` **27/27건 전원 통과** |
-| 격리·ICC 일치 | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일 |
+| 대상                       | 결과                                                                                                                                                                                                                                           |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 타입 검사 (`tsc --noEmit`) | `packages/{imaging,pdf-renderer}`, `apps/{cts/pdf-gen,dtp/layout}` — **4개 전원 오류 0건**                                                                                                                                                     |
+| `packages/imaging`         | 대상 4파일 **80/80건 전원 통과** (`icc-profile` 32/32, `image-to-pdf` 21/21, `extract-clip-mask` 17/17, `composite-trap` 10/10)                                                                                                                |
+| `packages/pdf-renderer`    | 대상 9파일 **199/199건 전원 통과** (`classic-xref-reader` 15/15, `pdf-stream-decode` 14/14, `spot-color-registry` 13/13, `deduplicate-icc-streams`, `rules`, `validate-pdfx4`, `stamp-pdfx4`, `render-pdf-pdfx4` 22/22, `pdf-resource-walker`) |
+| `apps/dtp/layout`          | `output-preset-dialog.test.tsx` **27/27건 전원 통과**                                                                                                                                                                                          |
+| 격리·ICC 일치              | `git diff --stat -- packages/layout-element` 0건, `diff -qr apps/cts/pdf-gen/icc apps/dtp/pdf-gen/icc` 바이트 동일                                                                                                                             |
 
 #### 승인 후속 리팩터링 3건 완료 (2026-12-27)
 
