@@ -1,3 +1,4 @@
+import type { PdfOutputIntentPresetId, PdfStandard, SpotColorPolicySetting } from "@publix/dto";
 import type { OutputTarget } from "./resource.schema.js";
 
 export type FontResponse = {
@@ -50,6 +51,10 @@ export type OutputPresetResponse = {
   pdfTarget: OutputTarget | null;
   pressPdfTarget: OutputTarget | null;
   tiffTarget: OutputTarget | null;
+  pdfStandard: PdfStandard;
+  /** Validated preset ID, or raw legacy DB value preserved for UI warning display. */
+  pdfx4OutputIntent: PdfOutputIntentPresetId | (string & {}) | null;
+  spotColorPolicy: SpotColorPolicySetting;
   createdAt: string;
   updatedAt: string;
 };

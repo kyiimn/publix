@@ -1,11 +1,27 @@
 import * as React from 'react';
-import type {
-  CreateOutputPresetRequest,
-  OutputPresetResponse,
-  OutputTarget,
-  UpdateOutputPresetRequest,
+import {
+  OUTPUT_TARGET_TYPE_OPTIONS,
+  PDF_OUTPUT_INTENT_PRESET_OPTIONS,
+  PDF_STANDARD_OPTIONS,
+  SPOT_COLOR_POLICY_OPTIONS,
+  formatErrorMessage,
+  isOutputTargetType,
+  isPdfOutputIntentPresetId,
+  isPdfStandard,
+  isSpotColorPolicy,
+  type PdfOutputIntentPresetId,
+  type PdfStandard,
+  type SpotColorPolicySetting,
+} from '@publix/dto';
+import {
+  createOutputPresetSchema,
+  type CreateOutputPresetRequest,
+  type OutputPresetResponse,
+  type OutputTarget,
 } from '@publix/dtp-dto';
 import {
+  Alert,
+  AlertDescription,
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -30,8 +46,6 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  UnitInput,
-  toast,
 } from '@publix/ui';
 
 type TargetForm = {
@@ -54,13 +68,17 @@ export type OutputPresetForm = {
   pdfTarget: TargetForm;
   pressPdfTarget: TargetForm;
   tiffTarget: TargetForm;
+  pdfStandard: PdfStandard;
+  pdfx4OutputIntent: PdfOutputIntentPresetId | null;
+  spotColorPolicy: SpotColorPolicySetting;
 };
 
-const OUTPUT_TARGET_TYPE_ITEMS: ReadonlyArray<{ value: TargetForm['type']; label: string }> = [
-  { value: 'LOCAL', label: '로컬' },
-  { value: 'FTP', label: 'FTP' },
-];
-
+/**
+ * Creates a default disabled output target sub-form state.
+ *
+ * @returns Initial {@link TargetForm} value.
+ * @throws This function does not throw.
+ */
 const emptyTarget = (): TargetForm => ({
   enabled: false,
   type: 'LOCAL',
@@ -71,6 +89,12 @@ const emptyTarget = (): TargetForm => ({
   ftp_passwd: '',
 });
 
+/**
+ * Creates a default empty output preset form state.
+ *
+ * @returns Initial {@link OutputPresetForm} value.
+ * @throws This function does not throw.
+ */
 const emptyForm = (): OutputPresetForm => ({
   name: '',
   enablePdf: false,
@@ -81,42 +105,103 @@ const emptyForm = (): OutputPresetForm => ({
   pdfTarget: emptyTarget(),
   pressPdfTarget: emptyTarget(),
   tiffTarget: emptyTarget(),
+  pdfStandard: 'NONE',
+  pdfx4OutputIntent: null,
+  spotColorPolicy: 'convert-to-process',
 });
 
+/**
+ * Converts a persisted {@link OutputTarget} (or `null`) into editable form state.
+ *
+ * @param target - Stored target configuration or `null`.
+ * @returns Editable {@link TargetForm} value.
+ * @throws This function does not throw.
+ */
 const targetToForm = (target: OutputTarget | null): TargetForm =>
   target === null
     ? emptyTarget()
     : {
         enabled: true,
-        type: target.type,
-        filename: target.filename,
-        ftp_host: target.ftp_host ?? '',
-        ftp_port: String(target.ftp_port),
-        ftp_user: target.ftp_user ?? '',
-        ftp_passwd: target.ftp_passwd ?? '',
+        type: isOutputTargetType(target.type) ? target.type : 'LOCAL',
+        filename: typeof target.filename === 'string' ? target.filename : '',
+        ftp_host: typeof target.ftp_host === 'string' ? target.ftp_host : '',
+        ftp_port:
+          target.ftp_port !== undefined && target.ftp_port !== null
+            ? String(target.ftp_port)
+            : '21',
+        ftp_user: typeof target.ftp_user === 'string' ? target.ftp_user : '',
+        ftp_passwd: typeof target.ftp_passwd === 'string' ? target.ftp_passwd : '',
       };
 
+const UNKNOWN_INTENT_ERROR_PREFIX = '알 수 없는 PDF/X-4 출력 의도';
+
+/**
+ * Parses a raw port input string as a non-negative integer, or `NaN` when invalid.
+ *
+ * @param raw - Raw port text from input field.
+ * @returns Parsed integer port or `Number.NaN`.
+ * @throws This function does not throw.
+ */
+const parsePortValue = (raw: string): number => {
+  const trimmed = raw.trim();
+  return /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
+};
+
+/**
+ * Builds a DTO {@link OutputTarget} (or `null` when disabled) from editable form state.
+ *
+ * @param form - Editable target sub-form state.
+ * @returns Target DTO object or `null` when disabled.
+ * @throws This function does not throw.
+ */
 const buildTarget = (form: TargetForm): OutputTarget | null =>
   form.enabled
     ? {
         type: form.type,
         filename: form.filename.trim(),
-        ftp_port: form.ftp_port.trim() === '' ? 21 : Number(form.ftp_port),
+        ftp_port: form.type === 'FTP' ? parsePortValue(form.ftp_port) : 21,
         ...(form.type === 'FTP' && form.ftp_host.trim() !== '' && { ftp_host: form.ftp_host.trim() }),
         ...(form.type === 'FTP' && form.ftp_user.trim() !== '' && { ftp_user: form.ftp_user.trim() }),
         ...(form.type === 'FTP' && form.ftp_passwd !== '' && { ftp_passwd: form.ftp_passwd }),
       }
     : null;
 
+const FIELD_LABELS: Readonly<Record<string, string>> = {
+  name: '프리셋명',
+  pdfStandard: 'PDF 표준',
+  pdfx4OutputIntent: '출력 의도',
+  spotColorPolicy: '특별색 정책',
+  enablePressPdf: '인쇄 PDF',
+  enableTiff: 'TIFF',
+  pdfTarget: 'PDF 대상',
+  pressPdfTarget: '인쇄 PDF 대상',
+  tiffTarget: 'TIFF 대상',
+  filename: '파일명',
+  ftp_host: 'FTP 호스트',
+  ftp_port: 'FTP 포트',
+  ftp_user: 'FTP 사용자',
+  ftp_passwd: 'FTP 비밀번호',
+};
+
+/**
+ * Formats a Zod issue path into localized Korean field labels joined by ` · `.
+ *
+ * @param path - Zod issue path segments.
+ * @returns Human-readable localized field path string.
+ * @throws This function does not throw.
+ */
+const formatIssuePath = (path: readonly PropertyKey[]): string =>
+  path.map((segment) => FIELD_LABELS[String(segment)] ?? String(segment)).join(' · ');
+
 type PresetPayloadResult =
-  | { ok: true; payload: CreateOutputPresetRequest & UpdateOutputPresetRequest }
-  | { ok: false; message: string };
+  | { ok: true; payload: CreateOutputPresetRequest }
+  | { ok: false; message: string; invalidFields: string[]; fieldErrors: Record<string, string[]> };
 
 /**
  * Validates an output preset form and builds the create/update request payload.
  *
  * @param form - Output preset form value.
- * @returns Validated payload or an error message.
+ * @returns Validated payload or an error message with invalid field keys.
  * @throws This function does not throw.
  *
  * @example
@@ -125,153 +210,226 @@ type PresetPayloadResult =
  * ```
  */
 export const buildOutputPresetPayload = (form: OutputPresetForm): PresetPayloadResult => {
-  const name = form.name.trim();
-  if (name === '') return { ok: false, message: '프리셋명을 입력하세요.' };
-  if (form.enablePressPdf && form.enableTiff) {
-    return { ok: false, message: '인쇄 PDF와 TIFF는 동시에 사용할 수 없습니다.' };
-  }
-  const targets: Array<[string, TargetForm]> = [
-    ['PDF 대상', form.pdfTarget],
-    ['인쇄 PDF 대상', form.pressPdfTarget],
-    ['TIFF 대상', form.tiffTarget],
-  ];
-  for (const [label, target] of targets) {
-    if (!target.enabled) continue;
-    if (target.filename.trim() === '') {
-      return { ok: false, message: `${label}: 파일명을 입력하세요.` };
-    }
-    if (target.type === 'FTP') {
-      const port = Number(target.ftp_port);
-      if (!/^\d+$/.test(target.ftp_port.trim()) || port < 1 || port > 65535) {
-        return { ok: false, message: `${label}: FTP 포트는 1~65535 정수여야 합니다.` };
+  const candidate = {
+    name: form.name.trim(),
+    enablePdf: form.enablePdf,
+    enablePressPdf: form.enablePressPdf,
+    enableTiff: form.enableTiff,
+    enableCropMarks: form.enableCropMarks,
+    enableBleedMarks: form.enableBleedMarks,
+    pdfTarget: buildTarget(form.pdfTarget),
+    pressPdfTarget: buildTarget(form.pressPdfTarget),
+    tiffTarget: buildTarget(form.tiffTarget),
+    pdfStandard: form.pdfStandard,
+    pdfx4OutputIntent: form.pdfStandard === 'PDFX4' ? form.pdfx4OutputIntent : null,
+    spotColorPolicy: form.pdfStandard === 'PDFX4' ? form.spotColorPolicy : 'convert-to-process',
+  };
+  const parsed = createOutputPresetSchema.safeParse(candidate);
+  if (!parsed.success) {
+    const invalidFields = parsed.error.issues
+      .filter((issue) => issue.path.length > 0)
+      .map((issue) => issue.path.map(String).join('.'));
+    const fieldErrors: Record<string, string[]> = {};
+    for (const issue of parsed.error.issues) {
+      if (issue.path.length === 0) continue;
+      const key = issue.path.map(String).join('.');
+      const list = fieldErrors[key];
+      if (list !== undefined) {
+        if (!list.includes(issue.message)) list.push(issue.message);
+      } else {
+        fieldErrors[key] = [issue.message];
       }
     }
+    const formattedIssues = Array.from(
+      new Set(
+        parsed.error.issues.map((issue) =>
+          issue.path.length > 0
+            ? `${formatIssuePath(issue.path)}: ${issue.message}`
+            : issue.message,
+        ),
+      ),
+    );
+    const hiddenTargetLabels: string[] = [];
+    if (!form.enablePdf && invalidFields.some((f) => f === 'pdfTarget' || f.startsWith('pdfTarget.'))) {
+      hiddenTargetLabels.push('PDF 대상');
+    }
+    if (!form.enablePressPdf && invalidFields.some((f) => f === 'pressPdfTarget' || f.startsWith('pressPdfTarget.'))) {
+      hiddenTargetLabels.push('인쇄 PDF 대상');
+    }
+    if (!form.enableTiff && invalidFields.some((f) => f === 'tiffTarget' || f.startsWith('tiffTarget.'))) {
+      hiddenTargetLabels.push('TIFF 대상');
+    }
+    const baseMessage = formattedIssues.length > 0
+      ? formattedIssues.join(' / ')
+      : '입력 값을 확인해 주세요.';
+    const message = hiddenTargetLabels.length > 0
+      ? `비활성화된 전송 대상 설정에 오류가 있습니다 (${hiddenTargetLabels.join(', ')}). 해당 항목을 활성화해 수정하세요. — ${baseMessage}`
+      : baseMessage;
+    return { ok: false, message, invalidFields, fieldErrors };
   }
   return {
     ok: true,
-    payload: {
-      name,
-      enablePdf: form.enablePdf,
-      enablePressPdf: form.enablePressPdf,
-      enableTiff: form.enableTiff,
-      enableCropMarks: form.enableCropMarks,
-      enableBleedMarks: form.enableBleedMarks,
-      pdfTarget: buildTarget(form.pdfTarget),
-      pressPdfTarget: buildTarget(form.pressPdfTarget),
-      tiffTarget: buildTarget(form.tiffTarget),
-    },
+    payload: parsed.data,
   };
 };
 
 type TargetFieldsProps = {
   idPrefix: string;
+  fieldKey: 'pdfTarget' | 'pressPdfTarget' | 'tiffTarget';
   label: string;
   form: TargetForm;
+  invalidFields: ReadonlySet<string>;
+  fieldErrors: Readonly<Record<string, string[]>>;
   onChange: (patch: Partial<TargetForm>) => void;
 };
 
 /**
- * Renders one output target sub-form (enabled toggle + LOCAL/FTP fields).
+ * Renders an inline field validation message for accessibility (`aria-describedby`).
  *
- * @param props - Field id prefix, label, target form state, and change handler.
+ * @param id - HTML id referenced by the input's `aria-describedby`.
+ * @param messages - Error messages for this field.
+ * @returns Paragraph element or `null` when empty.
+ * @throws This helper does not throw.
+ */
+const renderFieldError = (id: string, messages: readonly string[] | undefined): React.ReactElement | null =>
+  messages !== undefined && messages.length > 0 ? (
+    <p id={id} className="text-sm text-destructive">
+      {messages.join(', ')}
+    </p>
+  ) : null;
+
+/**
+ * Renders one output target sub-form (LOCAL/FTP fields).
+ *
+ * @param props - Field id prefix, key, label, target form state, invalid keys, and change handler.
  * @returns The target field group element.
  * @throws This component does not throw.
  *
  * @example
  * ```tsx
- * <TargetFields idPrefix="pdf" label="PDF 대상" form={form.pdfTarget} onChange={updatePdfTarget} />
+ * <TargetFields idPrefix="pdf" fieldKey="pdfTarget" label="PDF 대상"
+ *   form={form.pdfTarget} invalidFields={invalidFields} fieldErrors={fieldErrors}
+ *   onChange={updatePdfTarget} />
  * ```
  */
-function TargetFields({ idPrefix, label, form, onChange }: TargetFieldsProps): React.ReactElement {
+const TargetFields = ({
+  idPrefix,
+  fieldKey,
+  label,
+  form,
+  invalidFields,
+  fieldErrors,
+  onChange,
+}: TargetFieldsProps): React.ReactElement => {
+  const filenameErrors = fieldErrors[`${fieldKey}.filename`];
+  const hostErrors = fieldErrors[`${fieldKey}.ftp_host`];
+  const portErrors = fieldErrors[`${fieldKey}.ftp_port`];
+  const userErrors = fieldErrors[`${fieldKey}.ftp_user`];
+  const passwdErrors = fieldErrors[`${fieldKey}.ftp_passwd`];
+  const filenameErrorId = `${idPrefix}-filename-error`;
+  const hostErrorId = `${idPrefix}-host-error`;
+  const portErrorId = `${idPrefix}-port-error`;
+  const userErrorId = `${idPrefix}-user-error`;
+  const passwdErrorId = `${idPrefix}-passwd-error`;
   return (
-    <div className="flex flex-col gap-2 rounded border p-3">
-      <div className="flex items-center gap-2">
-        <Checkbox
-          id={`${idPrefix}-enabled`}
-          checked={form.enabled}
-          onCheckedChange={(checked) => onChange({ enabled: checked === true })}
-        />
-        <Label htmlFor={`${idPrefix}-enabled`}>{label}</Label>
+    <div className="flex flex-col gap-2 rounded-sm border p-3">
+      <div className="font-medium">{label}</div>
+      <div className="grid grid-cols-2 gap-2">
+        <div className="grid gap-2">
+          <Label htmlFor={`${idPrefix}-type`}>전송 방식</Label>
+          <Select
+            value={form.type}
+            items={OUTPUT_TARGET_TYPE_OPTIONS}
+            onValueChange={(value) => {
+              if (!isOutputTargetType(value)) return;
+              if (value !== form.type && Number.isNaN(parsePortValue(form.ftp_port))) {
+                onChange({ type: value, ftp_port: '21' });
+              } else {
+                onChange({ type: value });
+              }
+            }}
+          >
+            <SelectTrigger id={`${idPrefix}-type`} className="w-full">
+              <SelectValue placeholder="전송 방식" />
+            </SelectTrigger>
+            <SelectContent>
+              {OUTPUT_TARGET_TYPE_OPTIONS.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor={`${idPrefix}-filename`}>파일명</Label>
+          <Input
+            id={`${idPrefix}-filename`}
+            value={form.filename}
+            aria-invalid={invalidFields.has(`${fieldKey}.filename`) || undefined}
+            aria-describedby={filenameErrors !== undefined && filenameErrors.length > 0 ? filenameErrorId : undefined}
+            onChange={(event) => onChange({ filename: event.target.value })}
+          />
+          {renderFieldError(filenameErrorId, filenameErrors)}
+        </div>
       </div>
-      {form.enabled && (
-        <>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="grid gap-1">
-              <Label htmlFor={`${idPrefix}-type`}>전송 방식</Label>
-              <Select
-                value={form.type}
-                items={OUTPUT_TARGET_TYPE_ITEMS}
-                onValueChange={(value) => {
-                  if (value === 'LOCAL' || value === 'FTP') onChange({ type: value });
-                }}
-              >
-                <SelectTrigger id={`${idPrefix}-type`} className="w-full">
-                  <SelectValue placeholder="전송 방식" />
-                </SelectTrigger>
-                <SelectContent>
-                  {OUTPUT_TARGET_TYPE_ITEMS.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="grid gap-1">
-              <Label htmlFor={`${idPrefix}-filename`}>파일명</Label>
-              <Input
-                id={`${idPrefix}-filename`}
-                value={form.filename}
-                onChange={(event) => onChange({ filename: event.target.value })}
-              />
-            </div>
+      {form.type === 'FTP' && (
+        <div className="grid grid-cols-2 gap-2">
+          <div className="grid gap-2">
+            <Label htmlFor={`${idPrefix}-host`}>FTP 호스트</Label>
+            <Input
+              id={`${idPrefix}-host`}
+              value={form.ftp_host}
+              aria-invalid={invalidFields.has(`${fieldKey}.ftp_host`) || undefined}
+              aria-describedby={hostErrors !== undefined && hostErrors.length > 0 ? hostErrorId : undefined}
+              onChange={(event) => onChange({ ftp_host: event.target.value })}
+            />
+            {renderFieldError(hostErrorId, hostErrors)}
           </div>
-          {form.type === 'FTP' && (
-            <div className="grid grid-cols-2 gap-2">
-              <div className="grid gap-1">
-                <Label htmlFor={`${idPrefix}-host`}>FTP 호스트</Label>
-                <Input
-                  id={`${idPrefix}-host`}
-                  value={form.ftp_host}
-                  onChange={(event) => onChange({ ftp_host: event.target.value })}
-                />
-              </div>
-              <div className="grid gap-1">
-                <Label htmlFor={`${idPrefix}-port`}>FTP 포트</Label>
-                <UnitInput
-                  id={`${idPrefix}-port`}
-                  min={1}
-                  max={65535}
-                  step={1}
-                  value={form.ftp_port === '' ? null : Number(form.ftp_port)}
-                  onChange={(event) => onChange({ ftp_port: event.target.value })}
-                  showStepButtons2
-                />
-              </div>
-              <div className="grid gap-1">
-                <Label htmlFor={`${idPrefix}-user`}>FTP 사용자</Label>
-                <Input
-                  id={`${idPrefix}-user`}
-                  value={form.ftp_user}
-                  onChange={(event) => onChange({ ftp_user: event.target.value })}
-                />
-              </div>
-              <div className="grid gap-1">
-                <Label htmlFor={`${idPrefix}-passwd`}>FTP 비밀번호</Label>
-                <Input
-                  id={`${idPrefix}-passwd`}
-                  type="password"
-                  value={form.ftp_passwd}
-                  onChange={(event) => onChange({ ftp_passwd: event.target.value })}
-                />
-              </div>
-            </div>
-          )}
-        </>
+          <div className="grid gap-2">
+            <Label htmlFor={`${idPrefix}-port`}>FTP 포트</Label>
+            <Input
+              id={`${idPrefix}-port`}
+              type="number"
+              min={1}
+              max={65535}
+              step={1}
+              value={form.ftp_port}
+              aria-invalid={invalidFields.has(`${fieldKey}.ftp_port`) || undefined}
+              aria-describedby={portErrors !== undefined && portErrors.length > 0 ? portErrorId : undefined}
+              onChange={(event) => onChange({ ftp_port: event.target.value })}
+            />
+            {renderFieldError(portErrorId, portErrors)}
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor={`${idPrefix}-user`}>FTP 사용자</Label>
+            <Input
+              id={`${idPrefix}-user`}
+              value={form.ftp_user}
+              aria-invalid={invalidFields.has(`${fieldKey}.ftp_user`) || undefined}
+              aria-describedby={userErrors !== undefined && userErrors.length > 0 ? userErrorId : undefined}
+              onChange={(event) => onChange({ ftp_user: event.target.value })}
+            />
+            {renderFieldError(userErrorId, userErrors)}
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor={`${idPrefix}-passwd`}>FTP 비밀번호</Label>
+            <Input
+              id={`${idPrefix}-passwd`}
+              type="password"
+              autoComplete="new-password"
+              value={form.ftp_passwd}
+              aria-invalid={invalidFields.has(`${fieldKey}.ftp_passwd`) || undefined}
+              aria-describedby={passwdErrors !== undefined && passwdErrors.length > 0 ? passwdErrorId : undefined}
+              onChange={(event) => onChange({ ftp_passwd: event.target.value })}
+            />
+            {renderFieldError(passwdErrorId, passwdErrors)}
+          </div>
+        </div>
       )}
     </div>
   );
-}
+};
 
 type OutputPresetDialogProps = {
   open: boolean;
@@ -280,7 +438,7 @@ type OutputPresetDialogProps = {
   preset?: OutputPresetResponse | undefined;
   onLoadData: (uid: string) => Promise<OutputPresetResponse>;
   onSubmit: (
-    payload: CreateOutputPresetRequest & UpdateOutputPresetRequest,
+    payload: CreateOutputPresetRequest,
     isEdit: boolean,
     presetUid?: string,
   ) => Promise<void>;
@@ -300,7 +458,7 @@ type OutputPresetDialogProps = {
  *   preset={editing} onLoadData={loadPreset} onSubmit={savePreset} onDelete={deletePreset} />
  * ```
  */
-export function OutputPresetDialog({
+export const OutputPresetDialog = ({
   open,
   onOpenChange,
   onSaved,
@@ -308,21 +466,51 @@ export function OutputPresetDialog({
   onLoadData,
   onSubmit,
   onDelete,
-}: OutputPresetDialogProps): React.ReactElement {
+}: OutputPresetDialogProps): React.ReactElement => {
   const isEdit = preset !== undefined;
+  const presetUid = preset?.uid;
+  const onLoadDataRef = React.useRef(onLoadData);
+  React.useEffect(() => {
+    onLoadDataRef.current = onLoadData;
+  }, [onLoadData]);
 
   const [form, setForm] = React.useState<OutputPresetForm>(emptyForm);
+  const [invalidFields, setInvalidFields] = React.useState<ReadonlySet<string>>(new Set());
+  const [fieldErrors, setFieldErrors] = React.useState<Readonly<Record<string, string[]>>>({});
+  const [unknownIntentWarning, setUnknownIntentWarning] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
+  const [loadFailed, setLoadFailed] = React.useState(false);
 
   React.useEffect(() => {
+    setDeleteAlertOpen(false);
     if (!open) return;
-    if (preset) {
+    let cancelled = false;
+    setInvalidFields(new Set());
+    setFieldErrors({});
+    setUnknownIntentWarning(null);
+    setError(null);
+    setSubmitting(false);
+    setLoadFailed(false);
+    setForm(emptyForm());
+    if (presetUid !== undefined) {
       setLoading(true);
       void (async () => {
         try {
-          const fresh = await onLoadData(preset.uid);
+          const fresh = await onLoadDataRef.current(presetUid);
+          if (cancelled) return;
+          const isPdfx4 = fresh.pdfStandard === 'PDFX4';
+          if (
+            isPdfx4 &&
+            typeof fresh.pdfx4OutputIntent === 'string' &&
+            !isPdfOutputIntentPresetId(fresh.pdfx4OutputIntent)
+          ) {
+            setUnknownIntentWarning(
+              `${UNKNOWN_INTENT_ERROR_PREFIX}("${fresh.pdfx4OutputIntent}")가 저장되어 있습니다. 다시 선택해 주세요.`,
+            );
+          }
           setForm({
             name: fresh.name,
             enablePdf: fresh.enablePdf,
@@ -333,41 +521,57 @@ export function OutputPresetDialog({
             pdfTarget: targetToForm(fresh.pdfTarget),
             pressPdfTarget: targetToForm(fresh.pressPdfTarget),
             tiffTarget: targetToForm(fresh.tiffTarget),
+            pdfStandard: fresh.pdfStandard,
+            pdfx4OutputIntent:
+              isPdfx4 &&
+              typeof fresh.pdfx4OutputIntent === 'string' &&
+              isPdfOutputIntentPresetId(fresh.pdfx4OutputIntent)
+                ? fresh.pdfx4OutputIntent
+                : null,
+            spotColorPolicy: isPdfx4 ? fresh.spotColorPolicy : 'convert-to-process',
           });
         } catch (err) {
-          const message = err instanceof Error ? err.message : '요청을 처리할 수 없습니다.';
-          toast.add({ type: 'error', description: message });
+          if (cancelled) return;
+          setLoadFailed(true);
+          setError(formatErrorMessage(err));
         } finally {
-          setLoading(false);
+          if (!cancelled) setLoading(false);
         }
       })();
     } else {
-      setForm(emptyForm());
+      setLoading(false);
     }
-    setSubmitting(false);
-  }, [open, preset, onLoadData]);
+    return () => {
+      cancelled = true;
+    };
+  }, [open, presetUid]);
 
   const handleSubmit = React.useCallback(
     async (event: React.FormEvent): Promise<void> => {
       event.preventDefault();
+      if (loadFailed) return;
       const built = buildOutputPresetPayload(form);
       if (!built.ok) {
-        toast.add({ type: 'error', description: built.message });
+        setInvalidFields(new Set(built.invalidFields));
+        setFieldErrors(built.fieldErrors);
+        setError(built.message);
         return;
       }
+      setInvalidFields(new Set());
+      setFieldErrors({});
+      setError(null);
       setSubmitting(true);
       try {
         await onSubmit(built.payload, isEdit, preset?.uid);
         onOpenChange(false);
         onSaved();
       } catch (err) {
-        const message = err instanceof Error ? err.message : '요청을 처리할 수 없습니다.';
-        toast.add({ type: 'error', description: message });
+        setError(formatErrorMessage(err));
       } finally {
         setSubmitting(false);
       }
     },
-    [form, isEdit, preset, onOpenChange, onSaved, onSubmit],
+    [form, isEdit, loadFailed, preset, onOpenChange, onSaved, onSubmit],
   );
 
   const handleDelete = React.useCallback(async (): Promise<void> => {
@@ -380,12 +584,47 @@ export function OutputPresetDialog({
       onSaved();
     } catch (err) {
       setDeleteAlertOpen(false);
-      const message = err instanceof Error ? err.message : '요청을 처리할 수 없습니다.';
-      toast.add({ type: 'error', description: message });
+      setError(formatErrorMessage(err));
     } finally {
       setSubmitting(false);
     }
   }, [preset, onDelete, onOpenChange, onSaved]);
+
+  const isPdfx4Unavailable = !form.enablePressPdf || form.enableTiff;
+  // Allow resetting a corrupt persisted PDFX4 row back to NONE even when enablePressPdf is off or enableTiff is on.
+  const isPdfStandardDisabled = isPdfx4Unavailable && form.pdfStandard !== 'PDFX4';
+  const isPdfx4Disabled = isPdfx4Unavailable || form.pdfStandard !== 'PDFX4';
+
+  const handleTargetChange = React.useCallback(
+    (fieldKey: 'pdfTarget' | 'pressPdfTarget' | 'tiffTarget', patch: Partial<TargetForm>): void => {
+      const clearTargetErrors = (keys: string[], isTypeChange: boolean): string[] =>
+        isTypeChange
+          ? keys.filter((item) => item === fieldKey || item.startsWith(`${fieldKey}.`))
+          : Object.keys(patch).map((k) => `${fieldKey}.${k}`);
+      const isTypeChange = 'type' in patch;
+      setInvalidFields((prev) => {
+        const next = new Set(prev);
+        for (const key of clearTargetErrors([...prev], isTypeChange)) next.delete(key);
+        return next;
+      });
+      setFieldErrors((prev) => {
+        const toDelete = clearTargetErrors(Object.keys(prev), isTypeChange);
+        if (toDelete.length === 0) return prev;
+        const next = { ...prev };
+        for (const key of toDelete) delete next[key];
+        return next;
+      });
+      setForm((prev) => ({
+        ...prev,
+        [fieldKey]: { ...prev[fieldKey], ...patch, enabled: true },
+      }));
+    },
+    [],
+  );
+
+  const nameErrors = fieldErrors['name'];
+  const pdfStandardErrors = fieldErrors['pdfStandard'];
+  const intentErrors = fieldErrors['pdfx4OutputIntent'];
 
   return (
     <>
@@ -398,19 +637,30 @@ export function OutputPresetDialog({
         }}
         disablePointerDismissal
       >
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl" disablePointerDismissal showCloseButton={false}>
+        <DialogContent className="sm:max-w-2xl" disablePointerDismissal showCloseButton={false}>
           <DialogHeader>
             <DialogTitle>{isEdit ? '출력 프리셋 수정' : '출력 프리셋 추가'}</DialogTitle>
             <DialogDescription>
               PDF·인쇄 PDF·TIFF 출력 옵션과 전송 대상을 설정합니다.
             </DialogDescription>
           </DialogHeader>
+          {unknownIntentWarning && (
+            <Alert variant="warning">
+              <AlertDescription>{unknownIntentWarning}</AlertDescription>
+            </Alert>
+          )}
+          {error && (
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
           {loading ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">
               불러오는 중...
             </div>
           ) : (
-            <form id="output-preset-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
+            <form id="output-preset-form" noValidate onSubmit={handleSubmit} className="flex flex-col gap-4 py-2 max-h-[70vh] overflow-y-auto">
+              <fieldset disabled={submitting || loadFailed} className="contents">
               <div className="grid gap-2">
                 <Label htmlFor="preset-name">
                   프리셋명 <span className="text-destructive">*</span>
@@ -418,8 +668,27 @@ export function OutputPresetDialog({
                 <Input
                   id="preset-name"
                   value={form.name}
-                  onChange={(event) => setForm((prev) => ({ ...prev, name: event.target.value }))}
+                  aria-invalid={invalidFields.has('name') || undefined}
+                  aria-describedby={nameErrors !== undefined && nameErrors.length > 0 ? 'preset-name-error' : undefined}
+                  onChange={(event) => {
+                    setForm((prev) => ({ ...prev, name: event.target.value }));
+                    if (invalidFields.has('name')) {
+                      setInvalidFields((prev) => {
+                        const next = new Set(prev);
+                        next.delete('name');
+                        return next;
+                      });
+                    }
+                    if (fieldErrors['name'] !== undefined) {
+                      setFieldErrors((prev) => {
+                        const next = { ...prev };
+                        delete next['name'];
+                        return next;
+                      });
+                    }
+                  }}
                 />
+                {renderFieldError('preset-name-error', nameErrors)}
               </div>
               <div className="flex flex-wrap items-center gap-4">
                 <div className="flex items-center gap-2">
@@ -436,9 +705,46 @@ export function OutputPresetDialog({
                   <Checkbox
                     id="preset-enablePressPdf"
                     checked={form.enablePressPdf}
-                    onCheckedChange={(checked) =>
-                      setForm((prev) => ({ ...prev, enablePressPdf: checked === true }))
-                    }
+                    onCheckedChange={(checked) => {
+                      const val = checked === true;
+                      if (!val) setUnknownIntentWarning(null);
+                      setInvalidFields((prev) => {
+                        const next = new Set(prev);
+                        next.delete('enablePressPdf');
+                        next.delete('enableTiff');
+                        if (!val) {
+                          next.delete('pdfStandard');
+                          next.delete('pdfx4OutputIntent');
+                          next.delete('spotColorPolicy');
+                        }
+                        return next;
+                      });
+                      setFieldErrors((prev) => {
+                        const hasOwnError = prev['enablePressPdf'] !== undefined || prev['enableTiff'] !== undefined;
+                        const hasPdfxError = !val && (
+                          prev['pdfStandard'] !== undefined
+                          || prev['pdfx4OutputIntent'] !== undefined
+                          || prev['spotColorPolicy'] !== undefined
+                        );
+                        if (!hasOwnError && !hasPdfxError) return prev;
+                        const copy = { ...prev };
+                        delete copy['enablePressPdf'];
+                        delete copy['enableTiff'];
+                        if (!val) {
+                          delete copy['pdfStandard'];
+                          delete copy['pdfx4OutputIntent'];
+                          delete copy['spotColorPolicy'];
+                        }
+                        return copy;
+                      });
+                      setForm((prev) => ({
+                        ...prev,
+                        enablePressPdf: val,
+                        ...(val
+                          ? { enableTiff: false }
+                          : { pdfStandard: 'NONE', pdfx4OutputIntent: null, spotColorPolicy: 'convert-to-process' }),
+                      }));
+                    }}
                   />
                   <Label htmlFor="preset-enablePressPdf">인쇄 PDF</Label>
                 </div>
@@ -446,9 +752,51 @@ export function OutputPresetDialog({
                   <Checkbox
                     id="preset-enableTiff"
                     checked={form.enableTiff}
-                    onCheckedChange={(checked) =>
-                      setForm((prev) => ({ ...prev, enableTiff: checked === true }))
-                    }
+                    onCheckedChange={(checked) => {
+                      const val = checked === true;
+                      if (val) setUnknownIntentWarning(null);
+                      setInvalidFields((prev) => {
+                        const next = new Set(prev);
+                        next.delete('enableTiff');
+                        if (val) {
+                          next.delete('enablePressPdf');
+                          next.delete('pdfStandard');
+                          next.delete('pdfx4OutputIntent');
+                          next.delete('spotColorPolicy');
+                        }
+                        return next;
+                      });
+                      setFieldErrors((prev) => {
+                        const hasOwnError = prev['enablePressPdf'] !== undefined || prev['enableTiff'] !== undefined;
+                        const hasPdfxError = val && (
+                          prev['pdfStandard'] !== undefined
+                          || prev['pdfx4OutputIntent'] !== undefined
+                          || prev['spotColorPolicy'] !== undefined
+                        );
+                        if (!hasOwnError && !hasPdfxError) return prev;
+                        const copy = { ...prev };
+                        delete copy['enablePressPdf'];
+                        delete copy['enableTiff'];
+                        if (val) {
+                          delete copy['pdfStandard'];
+                          delete copy['pdfx4OutputIntent'];
+                          delete copy['spotColorPolicy'];
+                        }
+                        return copy;
+                      });
+                      setForm((prev) => ({
+                        ...prev,
+                        enableTiff: val,
+                        ...(val
+                          ? {
+                              enablePressPdf: false,
+                              pdfStandard: 'NONE',
+                              pdfx4OutputIntent: null,
+                              spotColorPolicy: 'convert-to-process',
+                            }
+                          : {}),
+                      }));
+                    }}
                   />
                   <Label htmlFor="preset-enableTiff">TIFF</Label>
                 </div>
@@ -473,33 +821,185 @@ export function OutputPresetDialog({
                   <Label htmlFor="preset-enableBleedMarks">도련선</Label>
                 </div>
               </div>
-              <TargetFields
-                idPrefix="preset-pdf"
-                label="PDF 대상"
-                form={form.pdfTarget}
-                onChange={(patch) =>
-                  setForm((prev) => ({ ...prev, pdfTarget: { ...prev.pdfTarget, ...patch } }))
-                }
-              />
-              <TargetFields
-                idPrefix="preset-press"
-                label="인쇄 PDF 대상"
-                form={form.pressPdfTarget}
-                onChange={(patch) =>
-                  setForm((prev) => ({
-                    ...prev,
-                    pressPdfTarget: { ...prev.pressPdfTarget, ...patch },
-                  }))
-                }
-              />
-              <TargetFields
-                idPrefix="preset-tiff"
-                label="TIFF 대상"
-                form={form.tiffTarget}
-                onChange={(patch) =>
-                  setForm((prev) => ({ ...prev, tiffTarget: { ...prev.tiffTarget, ...patch } }))
-                }
-              />
+              <div className="grid grid-cols-3 gap-3">
+                <div className="grid gap-2">
+                  <Label htmlFor="preset-pdfStandard">PDF 표준</Label>
+                  <Select
+                    value={form.pdfStandard}
+                    items={PDF_STANDARD_OPTIONS}
+                    disabled={isPdfStandardDisabled}
+                    onValueChange={(val) => {
+                      if (!isPdfStandard(val)) return;
+                      if (val === 'NONE') setUnknownIntentWarning(null);
+                      setInvalidFields((prev) => {
+                        const next = new Set(prev);
+                        next.delete('pdfStandard');
+                        if (val === 'NONE') {
+                          next.delete('pdfx4OutputIntent');
+                          next.delete('spotColorPolicy');
+                        }
+                        return next;
+                      });
+                      setFieldErrors((prev) => {
+                        if (
+                          prev['pdfStandard'] === undefined
+                          && (val !== 'NONE' || (prev['pdfx4OutputIntent'] === undefined && prev['spotColorPolicy'] === undefined))
+                        ) {
+                          return prev;
+                        }
+                        const copy = { ...prev };
+                        delete copy['pdfStandard'];
+                        if (val === 'NONE') {
+                          delete copy['pdfx4OutputIntent'];
+                          delete copy['spotColorPolicy'];
+                        }
+                        return copy;
+                      });
+                      setForm((prev) => ({
+                        ...prev,
+                        pdfStandard: val,
+                        ...(val === 'NONE' ? { pdfx4OutputIntent: null, spotColorPolicy: 'convert-to-process' } : {}),
+                      }));
+                    }}
+                  >
+                    <SelectTrigger
+                      id="preset-pdfStandard"
+                      className="w-full"
+                      disabled={isPdfStandardDisabled}
+                      aria-invalid={invalidFields.has('pdfStandard') || undefined}
+                      aria-describedby={pdfStandardErrors !== undefined && pdfStandardErrors.length > 0 ? 'preset-pdfStandard-error' : undefined}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {PDF_STANDARD_OPTIONS.map((item) => (
+                        <SelectItem
+                          key={item.value}
+                          value={item.value}
+                          disabled={isPdfx4Unavailable && item.value === 'PDFX4'}
+                        >
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {renderFieldError('preset-pdfStandard-error', pdfStandardErrors)}
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="preset-pdfx4OutputIntent">출력 의도</Label>
+                  <Select
+                    value={form.pdfx4OutputIntent}
+                    items={PDF_OUTPUT_INTENT_PRESET_OPTIONS}
+                    disabled={isPdfx4Disabled}
+                    onValueChange={(val) => {
+                      const next = val !== null && isPdfOutputIntentPresetId(val) ? val : null;
+                      if (next !== null) setUnknownIntentWarning(null);
+                      setInvalidFields((prev) => {
+                        const copy = new Set(prev);
+                        copy.delete('pdfx4OutputIntent');
+                        return copy;
+                      });
+                      setFieldErrors((prev) => {
+                        if (prev['pdfx4OutputIntent'] === undefined) return prev;
+                        const copy = { ...prev };
+                        delete copy['pdfx4OutputIntent'];
+                        return copy;
+                      });
+                      setForm((prev) => ({ ...prev, pdfx4OutputIntent: next }));
+                    }}
+                  >
+                    <SelectTrigger
+                      id="preset-pdfx4OutputIntent"
+                      className="w-full"
+                      disabled={isPdfx4Disabled}
+                      aria-invalid={invalidFields.has('pdfx4OutputIntent') || undefined}
+                      aria-describedby={intentErrors !== undefined && intentErrors.length > 0 ? 'preset-pdfx4OutputIntent-error' : undefined}
+                    >
+                      <SelectValue placeholder="출력 의도를 선택하세요" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {PDF_OUTPUT_INTENT_PRESET_OPTIONS.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {renderFieldError('preset-pdfx4OutputIntent-error', intentErrors)}
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="preset-spotColorPolicy">특별색 정책</Label>
+                  <Select
+                    value={form.spotColorPolicy}
+                    items={SPOT_COLOR_POLICY_OPTIONS}
+                    disabled={isPdfx4Disabled}
+                    onValueChange={(val) => {
+                      if (!isSpotColorPolicy(val)) return;
+                      setInvalidFields((prev) => {
+                        const next = new Set(prev);
+                        next.delete('spotColorPolicy');
+                        return next;
+                      });
+                      setFieldErrors((prev) => {
+                        if (prev['spotColorPolicy'] === undefined) return prev;
+                        const copy = { ...prev };
+                        delete copy['spotColorPolicy'];
+                        return copy;
+                      });
+                      setForm((prev) => ({ ...prev, spotColorPolicy: val }));
+                    }}
+                  >
+                    <SelectTrigger
+                      id="preset-spotColorPolicy"
+                      className="w-full"
+                      disabled={isPdfx4Disabled}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {SPOT_COLOR_POLICY_OPTIONS.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              {form.enablePdf && (
+                <TargetFields
+                  idPrefix="preset-pdf"
+                  fieldKey="pdfTarget"
+                  label="PDF 대상"
+                  form={form.pdfTarget}
+                  invalidFields={invalidFields}
+                  fieldErrors={fieldErrors}
+                  onChange={(patch) => handleTargetChange('pdfTarget', patch)}
+                />
+              )}
+              {form.enablePressPdf && (
+                <TargetFields
+                  idPrefix="preset-press"
+                  fieldKey="pressPdfTarget"
+                  label="인쇄 PDF 대상"
+                  form={form.pressPdfTarget}
+                  invalidFields={invalidFields}
+                  fieldErrors={fieldErrors}
+                  onChange={(patch) => handleTargetChange('pressPdfTarget', patch)}
+                />
+              )}
+              {form.enableTiff && (
+                <TargetFields
+                  idPrefix="preset-tiff"
+                  fieldKey="tiffTarget"
+                  label="TIFF 대상"
+                  form={form.tiffTarget}
+                  invalidFields={invalidFields}
+                  fieldErrors={fieldErrors}
+                  onChange={(patch) => handleTargetChange('tiffTarget', patch)}
+                />
+              )}
+              </fieldset>
             </form>
           )}
           <DialogFooter>
@@ -508,14 +1008,14 @@ export function OutputPresetDialog({
                 type="button"
                 variant="destructive"
                 onClick={() => setDeleteAlertOpen(true)}
-                disabled={submitting}
+                disabled={submitting || loading || loadFailed}
                 className="mr-auto"
               >
                 삭제
               </Button>
             )}
-            <DialogClose render={<Button variant="outline" />}>취소</DialogClose>
-            <Button type="submit" form="output-preset-form" disabled={submitting || loading}>
+            <DialogClose render={<Button variant="outline" disabled={submitting} />}>취소</DialogClose>
+            <Button type="submit" form="output-preset-form" disabled={submitting || loading || loadFailed}>
               {submitting ? '저장 중...' : '저장'}
             </Button>
           </DialogFooter>
@@ -532,7 +1032,7 @@ export function OutputPresetDialog({
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>취소</AlertDialogCancel>
+              <AlertDialogCancel disabled={submitting}>취소</AlertDialogCancel>
               <AlertDialogAction
                 variant="destructive"
                 onClick={() => void handleDelete()}
@@ -546,4 +1046,4 @@ export function OutputPresetDialog({
       )}
     </>
   );
-}
+};

@@ -1,30 +1,32 @@
 import type { OutputPresetResponse, OutputTarget } from '@publix/dtp-dto';
+import {
+  OUTPUT_TARGET_TYPE_LABELS,
+  formatPdfStandardDisplay,
+} from '@publix/dto';
 import { DataTableColumnHeader, type ColumnDef } from '@publix/ui';
 import { formatDate } from '@publix/dtp-ui';
 
 const EMPTY_VALUE = '—';
 
-const OUTPUT_TARGET_TYPE_LABELS: Record<OutputTarget['type'], string> = {
-  LOCAL: '로컬',
-  FTP: 'FTP',
-};
-
 /**
- * Formats an output target as a compact display string.
+ * Formats an output target as a compact display string when its format flag is enabled.
  *
  * @param target - Output target, or null.
- * @returns `TYPE: filename` string, or an em dash when null.
+ * @param enabled - Whether the corresponding output format is enabled.
+ * @returns `TYPE: filename` string, or an em dash when disabled or null.
  * @throws This function does not throw.
  *
  * @example
  * ```ts
- * formatOutputTarget({ type: 'LOCAL', filename: 'out.pdf', ftp_port: 21 }); // '로컬: out.pdf'
+ * formatOutputTarget({ type: 'LOCAL', filename: 'out.pdf', ftp_port: 21 }, true); // '로컬: out.pdf'
  * ```
  */
-export const formatOutputTarget = (target: OutputTarget | null): string =>
-  target === null
-    ? EMPTY_VALUE
-    : `${OUTPUT_TARGET_TYPE_LABELS[target.type]}: ${target.filename}`;
+export const formatOutputTarget = (target: OutputTarget | null, enabled: boolean): string => {
+  if (!enabled || target === null) return EMPTY_VALUE;
+  const typeLabel = OUTPUT_TARGET_TYPE_LABELS[target.type] ?? target.type;
+  const filename = typeof target.filename === 'string' ? target.filename : '';
+  return `${typeLabel}: ${filename}`;
+};
 
 /**
  * Lists the enabled output flags of a preset.
@@ -53,11 +55,33 @@ export const formatEnabledFlags = (
   return flags.length > 0 ? flags.join(', ') : EMPTY_VALUE;
 };
 
+/**
+ * Formats the PDF standard column including output intent and spot-colour policy.
+ *
+ * @param preset - Output preset.
+ * @returns Formatted PDF standard display text.
+ * @throws This function does not throw.
+ */
+const formatPdfStandard = (
+  preset: Pick<OutputPresetResponse, 'pdfStandard' | 'pdfx4OutputIntent' | 'spotColorPolicy'>,
+): string =>
+  formatPdfStandardDisplay({
+    pdfStandard: preset.pdfStandard,
+    pdfx4OutputIntent: preset.pdfx4OutputIntent,
+    spotColorPolicy: preset.spotColorPolicy,
+  });
+
 /** Column definitions for the output preset data table. */
 export const columns: ColumnDef<OutputPresetResponse>[] = [
   {
     accessorKey: 'name',
     header: ({ column }) => <DataTableColumnHeader column={column} title="프리셋명" />,
+  },
+  {
+    id: 'pdfStandard',
+    header: ({ column }) => <DataTableColumnHeader column={column} title="PDF 표준" />,
+    cell: ({ row }) => formatPdfStandard(row.original),
+    enableSorting: false,
   },
   {
     id: 'flags',
@@ -68,19 +92,19 @@ export const columns: ColumnDef<OutputPresetResponse>[] = [
   {
     id: 'pdfTarget',
     header: ({ column }) => <DataTableColumnHeader column={column} title="PDF 대상" />,
-    cell: ({ row }) => formatOutputTarget(row.original.pdfTarget),
+    cell: ({ row }) => formatOutputTarget(row.original.pdfTarget, row.original.enablePdf),
     enableSorting: false,
   },
   {
     id: 'pressPdfTarget',
     header: ({ column }) => <DataTableColumnHeader column={column} title="인쇄 PDF 대상" />,
-    cell: ({ row }) => formatOutputTarget(row.original.pressPdfTarget),
+    cell: ({ row }) => formatOutputTarget(row.original.pressPdfTarget, row.original.enablePressPdf),
     enableSorting: false,
   },
   {
     id: 'tiffTarget',
     header: ({ column }) => <DataTableColumnHeader column={column} title="TIFF 대상" />,
-    cell: ({ row }) => formatOutputTarget(row.original.tiffTarget),
+    cell: ({ row }) => formatOutputTarget(row.original.tiffTarget, row.original.enableTiff),
     enableSorting: false,
   },
   {

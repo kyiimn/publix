@@ -1,9 +1,8 @@
-import fs from 'node:fs';
-import { unlink } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createLogger } from '@publix/core';
-import { drawBorder, drawBackground, drawLine, drawTableBorderEdges, drawDiagonals, drawTextDecorations, drawColumnRules, buildOpacityGraphicsStateOperator } from '@publix/imaging';
+import { drawBorder, drawBackground, drawLine, drawTableBorderEdges, drawDiagonals, drawTextDecorations, drawColumnRules, buildOpacityGraphicsStateOperator, getIccProfileId } from '@publix/imaging';
 import {
   PDFArray,
   PDFDict,
@@ -29,7 +28,12 @@ import {
   closePath,
   clip,
   endPath,
-  stroke,
+  beginText,
+  endText,
+  setFontAndSize,
+  setTextMatrix,
+  showText,
+  setFillingCmykColor,
 } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import type { PrintPostData, PrintPostDataChar, FrameData, ImageData, TextFrameData, TableCellData, TableData, FrameBorderStyle } from 'layout-element/engine';
@@ -45,6 +49,12 @@ import {
   drawPrintMarks,
   type PrintMarksOptions,
 } from './print-marks.js';
+import { buildPdfx4XmpMetadata, createPdfx4DocumentId } from './pdfx4/xmp-metadata.js';
+import { stampPdfx4, assertValidPdfx4OutputIntent } from './pdfx4/stamp-pdfx4.js';
+import { deduplicateIccStreams } from './pdfx4/deduplicate-icc-streams.js';
+import { validatePdfx4, formatPdfx4Violations } from './pdfx4/validate-pdfx4.js';
+import type { MissingFontPolicy, MissingGlyphPolicy, Pdfx4Options, SpotColorPolicy } from './pdfx4/types.js';
+import { ROTATION_EPSILON_DEG, quietUnlinkAsync } from './utils.js';
 
 const logger = createLogger('RenderPdf');
 
@@ -67,6 +77,8 @@ export type RenderPdfOptions = {
   linkAnnotations?: PdfLinkAnnotationSpec[];
   /** 자동 목차 기반 PDF 책갈피(Outlines) 트리 (생략 시 무작업) */
   outlines?: PdfOutlineNodeSpec[];
+  /** PDF/X-4 output options (omitted = existing CMYK press PDF behaviour). */
+  pdfx?: Pdfx4Options;
 };
 
 export type PdfOutlineNodeSpec = {
@@ -87,12 +99,152 @@ export type PdfLinkAnnotationSpec = {
 
 export type RenderPdfResult = {
   finalPdfPath: string;
+  /**
+   * Number of pages yielded by `options.pages`.
+   *
+   * Note: in non-PDF/X-4 mode, if `options.pages` yields 0 pages, `pdf-lib`
+   * silently emits 1 blank page on save while `pageCount` stays `0`.
+   * In PDF/X-4 mode, 0-page input throws explicitly.
+   */
+  pageCount: number;
 };
 
 type FontKey = string;
 type FontCache = Map<FontKey, PDFFont>;
 
+const PDFX4_PRODUCER = 'publix';
+const PDFX4_CREATOR_TOOL = 'publix-pdf-renderer';
+
+type Pdfx4RenderContext = {
+  options: Pdfx4Options;
+  outputIntentProfileId: string;
+  outputIntentIccProfile: Uint8Array;
+  spotColorPolicy: SpotColorPolicy;
+  missingGlyphPolicy: MissingGlyphPolicy;
+  missingFontPolicy: MissingFontPolicy;
+  nextFontTag: number;
+  warnedMissingFonts: Set<string>;
+};
+
+type Pdfx4TextContext = {
+  context: Pdfx4RenderContext;
+  charSets: Map<PDFFont, ReadonlySet<number>>;
+};
+
 const buildFontKey = (family: string): FontKey => family;
+
+const FONT_TAG_LENGTH = 6;
+const ASCII_UPPER_A = 65;
+const ALPHABET_SIZE = 26;
+const MAX_POSTSCRIPT_NAME_LENGTH = 60;
+const NORMAL_FONT_WEIGHT = 400;
+const CMYK_CHANNEL_MAX = 255;
+const WIDTH_RATIO_COMPENSATION = 0.95;
+const CLIP_ROTATION_EPSILON_DEG = 1e-6; // Looser than ROTATION_EPSILON_DEG: frame - image rotation subtraction accumulates fp noise.
+const DEG_TO_RAD = Math.PI / 180;
+const MAX_FONT_TAG_INDEX = ALPHABET_SIZE ** FONT_TAG_LENGTH;
+const VARIATION_SELECTOR_START = 0xfe00;
+const VARIATION_SELECTOR_END = 0xfe0f;
+const VARIATION_SELECTOR_SUPP_START = 0xe0100;
+const VARIATION_SELECTOR_SUPP_END = 0xe01ef;
+
+/**
+ * 인코딩한 서브셋 태그 인덱스를 PDF Reference 1.6 요구 형식(대문자 6자)으로 바꾼다.
+ *
+ * PDF/X-4의 BaseFont 서브셋 접두사는 대문자 6자여야 한다(A9). 인덱스 0 → `AAAAAA`.
+ * `deriveFontTagOffset`이 `[0, MAX_FONT_TAG_INDEX)` 범위에서 시작 오프셋을 고르므로
+ * `index % MAX_FONT_TAG_INDEX`로 순환한다.
+ *
+ * @param index - 렌더 전체에서 증가하는 폰트 순번 (0 이상의 정수).
+ * @returns 대문자 6자 서브셋 태그.
+ * @throws {Error} 인덱스가 0 이상의 정수가 아니면 발생한다.
+ */
+const encodeFontTag = (index: number): string => {
+  if (!Number.isInteger(index) || index < 0) {
+    throw new Error(`Pdfx4: font subset tag index must be a non-negative integer: ${index}`);
+  }
+  let value = index % MAX_FONT_TAG_INDEX;
+  let tag = '';
+  for (let i = 0; i < FONT_TAG_LENGTH; i++) {
+    tag = String.fromCharCode(ASCII_UPPER_A + (value % ALPHABET_SIZE)) + tag;
+    value = Math.floor(value / ALPHABET_SIZE);
+  }
+  return tag;
+};
+
+/**
+ * Derives a deterministic starting subset-tag index from the document key (or
+ * title) so generated font prefixes avoid colliding with embedded artwork tags
+ * such as `ABCDEF+...`.
+ *
+ * @param seed - Stable document identifier (`documentKey ?? documentTitle`).
+ * @returns Starting tag offset in `0..MAX_FONT_TAG_INDEX - 1`.
+ * @throws This function does not throw.
+ */
+const deriveFontTagOffset = (seed: string): number => {
+  const digest = createHash('sha256').update(seed).digest();
+  const value = digest.readUInt32BE(0);
+  return value % MAX_FONT_TAG_INDEX;
+};
+
+/**
+ * 폰트 family를 PostScript 이름 규칙에 맞게 정제한다.
+ *
+ * pdf-lib `customName`에 쓰는 이름이므로 `[A-Za-z0-9_.-]` 외 문자를 `_`로 바꾸고
+ * 숫자/기호로 시작하면 `F`를 앞에 붙인다.
+ *
+ * @param family - 폰트 family 문자열 (한글 포함 가능).
+ * @returns 60자 이하의 PostScript 이름.
+ * @throws This function does not throw.
+ */
+const sanitizePostScriptName = (family: string): string => {
+  const cleaned = family.replace(/[^A-Za-z0-9_.-]/g, '_').replace(/^[^A-Za-z]/, (c) => `F${c}`);
+  return cleaned.length > 0 ? cleaned.slice(0, MAX_POSTSCRIPT_NAME_LENGTH) : 'Font';
+};
+
+/**
+ * 글리프가 없어도 그리지 않고 건너뛰어도 되는 보이지 않는 문자인지 판정한다 (AD-6).
+ *
+ * 공백·제어·서식 문자, 폭 없는 공백 계열(U+200B–U+200F), 방향성 문자(U+202A–U+202E),
+ * 워드 조이너(U+2060–U+206F), 이형 선택자(U+FE00–U+FE0F), 보충 이형 선택자(U+E0100–U+E01EF),
+ * BOM을 보이지 않는 문자로 본다.
+ *
+ * @param codePoint - 검사할 유니코드 코드 포인트.
+ * @returns 보이지 않는 문자면 true.
+ * @throws This function does not throw.
+ */
+const isInvisibleGlyph = (codePoint: number): boolean => {
+  if (codePoint >= VARIATION_SELECTOR_START && codePoint <= VARIATION_SELECTOR_END) return true;
+  if (codePoint >= VARIATION_SELECTOR_SUPP_START && codePoint <= VARIATION_SELECTOR_SUPP_END) return true;
+  const ch = String.fromCodePoint(codePoint);
+  return /[\p{Cc}\p{Cf}\s]/u.test(ch);
+};
+
+const pageFontKeys = new WeakMap<PDFPage, Map<PDFFont, PDFName>>();
+
+/**
+ * 면·폰트 쌍마다 한 번만 등록한 Font 리소스 키를 돌려준다 (A9, R7).
+ *
+ * pdf-lib `drawText`는 호출마다 새 Font 리소스 키를 추가하므로, X-4 모드에서는
+ * 저수준 `Tf` 연산자 경로가 이 캐시 키를 재사용해 리소스 폭증을 막는다.
+ *
+ * @param page - 대상 PDF 면.
+ * @param font - 임베드된 pdf-lib 폰트.
+ * @returns 해당 면의 폰트 리소스 이름.
+ * @throws pdf-lib 사전 등록 실패 시 그대로 전파된다.
+ */
+const getPageFontKey = (page: PDFPage, font: PDFFont): PDFName => {
+  let map = pageFontKeys.get(page);
+  if (map === undefined) {
+    map = new Map();
+    pageFontKeys.set(page, map);
+  }
+  const existing = map.get(font);
+  if (existing !== undefined) return existing;
+  const key = page.node.newFontDictionary(font.name, font.ref);
+  map.set(font, key);
+  return key;
+};
 
 /**
  * 합성 bold의 stroke 두께 계수 분모 (fontSizePt 대비).
@@ -112,151 +264,281 @@ const SYNTHETIC_ITALIC_SKEW_DEGREES = 14;
 /** 청크당 최대 면 수 기본값 — `PDF_RENDER_CHUNK_PAGES` 환경변수로 조정한다. */
 const DEFAULT_RENDER_CHUNK_PAGES = 50;
 
-const embedFonts = async (pdfDoc: PDFDocument, fonts: FontEntry[]): Promise<FontCache> => {
+/**
+ * Embeds all unique font entries into a chunk `PDFDocument`, assigning unique
+ * uppercase subset prefixes in PDF/X-4 mode.
+ *
+ * @param pdfDoc - Target chunk `PDFDocument`.
+ * @param fonts - Font entries to embed (deduplicated by `family`).
+ * @param x4ctx - Optional PDF/X-4 rendering context for subset tags and glyph sets.
+ * @returns Font cache keyed by family and per-font supported code-point sets.
+ * @throws {Error} When `pdfDoc.embedFont` fails (subset tag indices wrap modulo `MAX_FONT_TAG_INDEX` via `encodeFontTag`).
+ */
+const embedFonts = async (
+  pdfDoc: PDFDocument,
+  fonts: FontEntry[],
+  x4ctx?: Pdfx4RenderContext,
+): Promise<{ cache: FontCache; charSets: Map<PDFFont, ReadonlySet<number>> }> => {
   const cache: FontCache = new Map();
+  const charSets = new Map<PDFFont, ReadonlySet<number>>();
   for (const entry of fonts) {
     const key = buildFontKey(entry.family);
     if (cache.has(key)) continue;
     const buffer = Buffer.from(entry.base64Data, 'base64');
-    const font = await pdfDoc.embedFont(buffer, { subset: true });
+    let font: PDFFont;
+    if (x4ctx !== undefined) {
+      const tag = encodeFontTag(x4ctx.nextFontTag++);
+      const customName = `${tag}+${sanitizePostScriptName(entry.family)}`;
+      font = await pdfDoc.embedFont(buffer, { subset: true, customName });
+      charSets.set(font, new Set(font.getCharacterSet()));
+    } else {
+      font = await pdfDoc.embedFont(buffer, { subset: true });
+    }
     cache.set(key, font);
   }
-  return cache;
+  return { cache, charSets };
 };
 
-const resolveFont = (cache: FontCache, fontFamily: string): PDFFont => {
-  const exact = cache.get(buildFontKey(fontFamily));
+/**
+ * Resolves an embedded font by family.
+ *
+ * Plan A9 contract (default `missingFontPolicy: 'fallback'`): missing requested
+ * families fall back to the first embedded font, log a one-time warning in
+ * PDF/X-4 mode, and check glyph coverage against the actually selected
+ * `PDFFont`. When `missingFontPolicy` is `'error'`, throws immediately instead
+ * of falling back.
+ *
+ * @param cache - Embedded font cache.
+ * @param fontFamily - Requested font family name.
+ * @param x4 - Optional PDF/X-4 text context for warnings and strict font policy.
+ * @returns Matching `PDFFont`, or the first embedded font when fallback is allowed.
+ * @throws {Error} When no fonts are embedded, or when `missingFontPolicy` is `'error'`
+ *   and `fontFamily` is absent from `cache`.
+ */
+const resolveFont = (cache: FontCache, fontFamily: string, x4?: Pdfx4TextContext): PDFFont => {
+  const key = buildFontKey(fontFamily);
+  const exact = cache.get(key);
   if (exact !== undefined) return exact;
+  if (x4?.context.missingFontPolicy === 'error') {
+    throw new Error(`Pdfx4: font family "${fontFamily}" is not embedded`);
+  }
   const fallback = cache.values().next();
-  if (fallback.done === false) return fallback.value;
+  if (fallback.done === false) {
+    if (x4 !== undefined && !x4.context.warnedMissingFonts.has(key)) {
+      x4.context.warnedMissingFonts.add(key);
+      logger.warn('PDF/X-4 font family not embedded; falling back to first embedded font', {
+        requestedFamily: fontFamily,
+        fallbackFont: fallback.value.name,
+      });
+    }
+    return fallback.value;
+  }
   throw new Error('No fonts embedded in PDF document');
 };
 
+/**
+ * 글자 하나를 그린다 — X-4 모드에서는 면·폰트별 Font 리소스 키를 재사용하는
+ * 저수준 텍스트 연산자 경로(`BT`/`Tf`/`Tm`/`Tj`/`ET`)를 쓰고, 그 외에는
+ * `page.drawText`와 동일한 기하를 그대로 유지한다.
+ *
+ * @param page - 대상 PDF 면.
+ * @param font - 선택된 pdf-lib 폰트.
+ * @param text - 그릴 문자열 (글리프 검사로 걸러진 실제 출력 글자).
+ * @param x - PDF 좌표계 x (pt).
+ * @param y - PDF 좌표계 y (pt, 베이스라인).
+ * @param size - 글자 크기 (pt).
+ * @param color - CMYK 채우기 색.
+ * @param x4 - PDF/X-4 텍스트 컨텍스트 (없으면 기존 drawText 경로).
+ * @returns 없음.
+ * @throws pdf-lib 저수준 연산자 작성 실패 시 그대로 전파된다.
+ */
+const drawSingleGlyph = (
+  page: PDFPage,
+  font: PDFFont,
+  text: string,
+  x: number,
+  y: number,
+  size: number,
+  color: ReturnType<typeof cmyk>,
+  x4?: Pdfx4TextContext,
+): void => {
+  if (x4 !== undefined) {
+    const fontKey = getPageFontKey(page, font);
+    const encoded = font.encodeText(text);
+    page.pushOperators(
+      pushGraphicsState(),
+      beginText(),
+      setFillingCmykColor(color.cyan, color.magenta, color.yellow, color.key),
+      setFontAndSize(fontKey, size),
+      setTextMatrix(1, 0, 0, 1, x, y),
+      showText(encoded),
+      endText(),
+      popGraphicsState(),
+    );
+    return;
+  }
+  page.drawText(text, { x, y, size, font, color });
+};
+
+/**
+ * Converts 0–255 CMYK channel values into a normalized `pdf-lib` stroking colour operator.
+ *
+ * @param color - CMYK colour object with channel values in `0..255`.
+ * @returns `pdf-lib` stroking CMYK colour operator (`K`).
+ * @throws This function does not throw.
+ */
+const normalizeCmykStrokeOp = (
+  color: { c: number; m: number; y: number; k: number },
+): ReturnType<typeof setStrokingCmykColor> =>
+  setStrokingCmykColor(
+    color.c / CMYK_CHANNEL_MAX,
+    color.m / CMYK_CHANNEL_MAX,
+    color.y / CMYK_CHANNEL_MAX,
+    color.k / CMYK_CHANNEL_MAX,
+  );
+
+/**
+ * Draws all positioned glyphs for a text frame, handling rotation, opacity,
+ * synthetic bold/italic, width ratio, outline 2-pass rendering, and PDF/X-4
+ * missing-glyph policy enforcement.
+ *
+ * @param page - Target PDF page.
+ * @param cache - Embedded font cache.
+ * @param chars - Positioned glyph entries emitted by `extractPostData`.
+ * @param rotationDeg - Optional frame rotation angle in degrees.
+ * @param opacity - Optional frame opacity (`0..1`).
+ * @param x4 - Optional PDF/X-4 text context.
+ * @returns Nothing.
+ * @throws {Error} When a visible glyph is missing in PDF/X-4 `error` policy or
+ *   when no fonts are embedded.
+ */
 const drawTextFrameChars = (
-  page: ReturnType<PDFDocument['addPage']>,
+  page: PDFPage,
   cache: FontCache,
   chars: PrintPostDataChar[],
   rotationDeg?: number,
   opacity?: number,
+  x4?: Pdfx4TextContext,
 ): void => {
   const gsOp = buildOpacityGraphicsStateOperator(page, opacity);
   if (gsOp) page.pushOperators(pushGraphicsState(), gsOp);
   try {
-  const { height: pdfHeightPt } = page.getSize();
-  // 계약 (docs/ENGINE.md § 13.3): 회전 존재 시 char rect 원점도 T·로컬이고
-  // 글자 각도는 엔트리 rotation 상속 — θ는 화면(y-down) 반시계 + 이므로
-  // PDF(y-up)에서는 −θ. pushGraphicsState → translate(원점) → rotate 로
-  // 글자 프레임을 회전시키고 기존 오프셋 수학을 로컬 (0,0) 기준으로 그대로 쓴다.
-  const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= 1e-9;
-  for (const c of chars) {
-    const font = resolveFont(cache, c.fontFamily);
-    const fontSizePt = c.fontSize * MM_TO_PT;
-    const ascent = font.heightAtSize(fontSizePt, { descender: false });
-    const color = cmyk(c.color.c / 255, c.color.m / 255, c.color.y / 255, c.color.k / 255);
-
-    const xPt = c.rect.x * MM_TO_PT;
-    const yTopPt = c.rect.y * MM_TO_PT;
-    const yPt = pdfHeightPt - yTopPt - ascent;
-
-    // 합성 bold: stroke 두께를 weight에 비례시킨 연속 표현 (400 미만은 원본 그대로)
-    const strokePt = (c.fontWeight - 400) * (fontSizePt / SYNTHETIC_BOLD_DENOMINATOR_PER_UNIT);
-    const isBold = strokePt > 0;
-    const isItalic = c.fontStyle === 'italic';
-    const hasWidthRatio = c.widthRatio !== 1;
-    const outlinePt = c.outline * MM_TO_PT;
-    const hasOutline = outlinePt > 0;
-
-    if (rotated) {
-      // 회전 + 인라인 스타일 조합 — cm 행렬 체인은 순서 의존적이므로
-      // translate(원점) → rotate(−θ) 후 장평/이탤릭을 로컬 프레임에서 적용한다
-      // (장평·전단은 글자 로컬 x축 기준 — 회전 뒤에 와야 글자와 함께 회전).
-      // 글리프는 도형과 달리 y-반전 프레임을 쓰지 않는다: drawText의 y는
-      // 베이스라인(PDF y-up, 위로 +) 규약이라 rotate(−θ) 로컬 프레임(+y = 화면
-      // 위)이 그대로 PDF 규약과 일치한다. scale(1, −1)을 깔면 글자가 상하
-      // 미러링된다. char rect.y = 로컬 글자 좌상단이므로 베이스라인은
-      // 화면 로컬 y+ascent = PDF 로컬 y−ascent → drawText(0, −ascent).
-      // 앵커는 rect.y의 P 좌표(H − y).
-      page.pushOperators(
-        pushGraphicsState(),
-        translate(xPt, pdfHeightPt - yTopPt),
-        rotateDegrees(-rotationDeg),
-        ...hasWidthRatio ? [scale(c.widthRatio * 0.95, 1)] : [],
-        ...isItalic ? [skewDegrees(0, SYNTHETIC_ITALIC_SKEW_DEGREES)] : [],
-      );
-      if (hasOutline) {
-        // 외곽선 2패스 — 브라우저 -webkit-text-stroke와 동일한 레이어링.
-        // stroke(Tr 1) 먼저, fill(Tr 0) 나중 — stroke의 안쪽 절반이 fill로 가려져
-        // 바깥쪽 외곽선만 남는다 (무회전 경로와 동일 레이어링).
-        page.pushOperators(
-          setLineWidth(outlinePt),
-          setStrokingCmykColor(c.outlineColor.c / 255, c.outlineColor.m / 255, c.outlineColor.y / 255, c.outlineColor.k / 255),
-          setTextRenderingMode(TextRenderingMode.Outline),
-        );
-        page.drawText(c.char, { x: 0, y: -ascent, size: fontSizePt, font, color });
-        page.pushOperators(setTextRenderingMode(TextRenderingMode.Fill));
-        page.drawText(c.char, { x: 0, y: -ascent, size: fontSizePt, font, color });
-      } else if (isBold) {
-        // 합성 bold — Tr 2 단일 패스 (무회전 경로와 동일).
-        page.pushOperators(
-          setLineWidth(strokePt),
-          setStrokingCmykColor(c.color.c / 255, c.color.m / 255, c.color.y / 255, c.color.k / 255),
-          setTextRenderingMode(TextRenderingMode.FillAndOutline),
-        );
-        page.drawText(c.char, { x: 0, y: -ascent, size: fontSizePt, font, color });
-      } else {
-        page.drawText(c.char, { x: 0, y: -ascent, size: fontSizePt, font, color });
+    const { height: pdfHeightPt } = page.getSize();
+    // 계약 (docs/ENGINE.md § 13.3): 회전 존재 시 char rect 원점도 T·로컬이고
+    // 글자 각도는 엔트리 rotation 상속 — θ는 화면(y-down) 반시계 + 이므로
+    // PDF(y-up)에서는 −θ. pushGraphicsState → translate(원점) → rotate 로
+    // 글자 프레임을 회전시키고 기존 오프셋 수학을 로컬 (0,0) 기준으로 그대로 쓴다.
+    const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= ROTATION_EPSILON_DEG;
+    for (const c of chars) {
+      const font = resolveFont(cache, c.fontFamily, x4);
+      let text = c.char;
+      if (x4 !== undefined) {
+        const charSet = x4.charSets.get(font);
+        if (charSet !== undefined) {
+          let drawable = '';
+          for (const ch of [...c.char]) {
+            const codePoint = ch.codePointAt(0) ?? 0;
+            if (charSet.has(codePoint)) {
+              drawable += ch;
+              continue;
+            }
+            if (isInvisibleGlyph(codePoint)) continue;
+            if (x4.context.missingGlyphPolicy === 'skip') continue;
+            const requestedExists = cache.has(buildFontKey(c.fontFamily));
+            const fontLabel = requestedExists ? c.fontFamily : `${c.fontFamily} (resolved: ${font.name})`;
+            throw new Error(
+              `Pdfx4: glyph missing in font "${fontLabel}" for U+${codePoint.toString(16).toUpperCase().padStart(4, '0')}`,
+            );
+          }
+          if (drawable.length === 0) continue;
+          text = drawable;
+        }
       }
-      page.pushOperators(popGraphicsState());
-      continue;
-    }
-
-    if (hasWidthRatio || isBold || isItalic || hasOutline) {
-      page.pushOperators(
-        pushGraphicsState(),
-        translate(xPt, yPt),
-        ...hasWidthRatio ? [scale(c.widthRatio * 0.95, 1)] : [],
-        // 이탤릭 기울임 = 가로 전단 → pdf-lib skewDegrees의 두 번째 인자(ySkew) 사용.
-        // (첫 번째 인자 xSkew는 cm 행렬의 b 성분 = 세로 전단이므로 쓰지 않는다.)
-        ...isItalic ? [skewDegrees(0, SYNTHETIC_ITALIC_SKEW_DEGREES)] : [],
+      const fontSizePt = c.fontSize * MM_TO_PT;
+      const ascent = font.heightAtSize(fontSizePt, { descender: false });
+      const color = cmyk(
+        c.color.c / CMYK_CHANNEL_MAX,
+        c.color.m / CMYK_CHANNEL_MAX,
+        c.color.y / CMYK_CHANNEL_MAX,
+        c.color.k / CMYK_CHANNEL_MAX,
       );
-      if (hasOutline) {
-        // 외곽선 2패스 — 브라우저 -webkit-text-stroke와 동일한 레이어링.
-        // PDF Tr 2(FillAndStroke)는 stroke를 fill 위에 페인트하여 두꺼운 외곽선이
-        // 글자 내부를 통째로 덮는다. stroke(Tr 1)를 먼저 그리고 fill(Tr 0)을
-        // 나중에 올리면 stroke의 안쪽 절반이 fill로 가려져 바깥쪽 외곽선만 남는다.
-        // stroke는 글리프 외곽선 중심 기준이므로 가시 두께는 outlinePt의 절반이다
-        // (브라우저 -webkit-text-stroke와 동일한 기하).
+
+      const xPt = c.rect.x * MM_TO_PT;
+      const yTopPt = c.rect.y * MM_TO_PT;
+      const yPt = pdfHeightPt - yTopPt - ascent;
+
+      // 합성 bold: stroke 두께를 weight에 비례시킨 연속 표현 (400 미만은 원본 그대로)
+      const strokePt = (c.fontWeight - NORMAL_FONT_WEIGHT) * (fontSizePt / SYNTHETIC_BOLD_DENOMINATOR_PER_UNIT);
+      const isBold = strokePt > 0;
+      const isItalic = c.fontStyle === 'italic';
+      const hasWidthRatio = c.widthRatio !== 1;
+      const outlinePt = c.outline * MM_TO_PT;
+      const hasOutline = outlinePt > 0;
+
+      const emitStyledGlyph = (gx: number, gy: number): void => {
+        if (hasOutline) {
+          // 외곽선 2패스 — 브라우저 -webkit-text-stroke와 동일한 레이어링.
+          // PDF Tr 2(FillAndStroke)는 stroke를 fill 위에 페인트하여 두꺼운 외곽선이
+          // 글자 내부를 통째로 덮는다. stroke(Tr 1)를 먼저 그리고 fill(Tr 0)을
+          // 나중에 올리면 stroke의 안쪽 절반이 fill로 가려져 바깥쪽 외곽선만 남는다.
+          page.pushOperators(
+            setLineWidth(outlinePt),
+            normalizeCmykStrokeOp(c.outlineColor),
+            setTextRenderingMode(TextRenderingMode.Outline),
+          );
+          drawSingleGlyph(page, font, text, gx, gy, fontSizePt, color, x4);
+          page.pushOperators(setTextRenderingMode(TextRenderingMode.Fill));
+          drawSingleGlyph(page, font, text, gx, gy, fontSizePt, color, x4);
+        } else if (isBold) {
+          // 합성 bold — stroke와 fill이 같은 색이므로 Tr 2 단일 패스로 충분하다.
+          page.pushOperators(
+            setLineWidth(strokePt),
+            normalizeCmykStrokeOp(c.color),
+            setTextRenderingMode(TextRenderingMode.FillAndOutline),
+          );
+          drawSingleGlyph(page, font, text, gx, gy, fontSizePt, color, x4);
+        } else {
+          drawSingleGlyph(page, font, text, gx, gy, fontSizePt, color, x4);
+        }
+      };
+
+      if (rotated) {
+        // 회전 + 인라인 스타일 조합 — cm 행렬 체인은 순서 의존적이므로
+        // translate(원점) → rotate(−θ) 후 장평/이탤릭을 로컬 프레임에서 적용한다
+        // (장평·전단은 글자 로컬 x축 기준 — 회전 뒤에 와야 글자와 함께 회전).
         page.pushOperators(
-          setLineWidth(outlinePt),
-          setStrokingCmykColor(c.outlineColor.c / 255, c.outlineColor.m / 255, c.outlineColor.y / 255, c.outlineColor.k / 255),
-          setTextRenderingMode(TextRenderingMode.Outline),
+          pushGraphicsState(),
+          translate(xPt, pdfHeightPt - yTopPt),
+          rotateDegrees(-rotationDeg),
+          ...hasWidthRatio ? [scale(c.widthRatio * WIDTH_RATIO_COMPENSATION, 1)] : [],
+          ...isItalic ? [skewDegrees(0, SYNTHETIC_ITALIC_SKEW_DEGREES)] : [],
         );
-        page.drawText(c.char, { x: 0, y: 0, size: fontSizePt, font, color });
-        page.pushOperators(setTextRenderingMode(TextRenderingMode.Fill));
-        page.drawText(c.char, { x: 0, y: 0, size: fontSizePt, font, color });
-      } else if (isBold) {
-        // 합성 bold — stroke와 fill이 같은 색이므로 Tr 2 단일 패스로 충분하다.
-        // (외곽선과 병용 시에는 외곽선이 우선한다.)
-        page.pushOperators(
-          setLineWidth(strokePt),
-          setStrokingCmykColor(c.color.c / 255, c.color.m / 255, c.color.y / 255, c.color.k / 255),
-          setTextRenderingMode(TextRenderingMode.FillAndOutline),
-        );
-        page.drawText(c.char, { x: 0, y: 0, size: fontSizePt, font, color });
-      } else {
-        page.drawText(c.char, { x: 0, y: 0, size: fontSizePt, font, color });
+        try {
+          emitStyledGlyph(0, -ascent);
+        } finally {
+          page.pushOperators(popGraphicsState());
+        }
+        continue;
       }
-      page.pushOperators(popGraphicsState());
-    } else {
-      page.drawText(c.char, {
-        x: xPt,
-        y: yPt,
-        size: fontSizePt,
-        font,
-        color,
-      });
+
+      if (hasWidthRatio || isBold || isItalic || hasOutline) {
+        page.pushOperators(
+          pushGraphicsState(),
+          translate(xPt, yPt),
+          ...hasWidthRatio ? [scale(c.widthRatio * WIDTH_RATIO_COMPENSATION, 1)] : [],
+          // 이탤릭 기울임 = 가로 전단 → pdf-lib skewDegrees의 두 번째 인자(ySkew) 사용.
+          // (첫 번째 인자 xSkew는 cm 행렬의 b 성분 = 세로 전단이므로 쓰지 않는다.)
+          ...isItalic ? [skewDegrees(0, SYNTHETIC_ITALIC_SKEW_DEGREES)] : [],
+        );
+        try {
+          emitStyledGlyph(0, 0);
+        } finally {
+          page.pushOperators(popGraphicsState());
+        }
+      } else {
+        drawSingleGlyph(page, font, text, xPt, yPt, fontSizePt, color, x4);
+      }
     }
-  }
   } finally {
     if (gsOp) page.pushOperators(popGraphicsState());
   }
@@ -268,20 +550,24 @@ const drawTextFrameChars = (
  * pdf-lib 측 메모리 피크의 유일한 상한 수단이다.
  *
  * @param fonts - 청크 문서에 임베드할 폰트 엔트리
+ * @param x4ctx - PDF/X-4 font/glyph context (optional).
  * @returns 폰트가 임베드된 새 PDFDocument와 폰트 캐시
  * @throws 폰트 임베딩 실패 시 pdf-lib 오류가 그대로 전파된다
  */
-const createChunkDocument = async (fonts: FontEntry[]): Promise<{ pdfDoc: PDFDocument; fontCache: FontCache }> => {
+const createChunkDocument = async (
+  fonts: FontEntry[],
+  x4ctx?: Pdfx4RenderContext,
+): Promise<{ pdfDoc: PDFDocument; fontCache: FontCache; charSets: Map<PDFFont, ReadonlySet<number>> }> => {
   const pdfDoc = await PDFDocument.create();
   pdfDoc.registerFontkit(fontkit);
   logger.log('Embedding fonts', { count: fonts.length });
-  const fontCache = await embedFonts(pdfDoc, fonts);
-  return { pdfDoc, fontCache };
+  const { cache, charSets } = await embedFonts(pdfDoc, fonts, x4ctx);
+  return { pdfDoc, fontCache: cache, charSets };
 };
 
 type DrawPageContentOptions = {
   pdfDoc: PDFDocument;
-  page: ReturnType<PDFDocument['addPage']>;
+  page: PDFPage;
   postData: PrintPostData[];
   fontCache: FontCache;
   realImages: Map<string, RealImageInfo>;
@@ -291,16 +577,18 @@ type DrawPageContentOptions = {
   oxMm?: number;
   /** bleed 상단 오프셋 (mm) — @see oxMm */
   oyMm?: number;
+  /** PDF/X-4 text/artwork context (optional). */
+  x4?: Pdfx4TextContext;
 };
 
 /**
- * 한 면의 printPostData를 PDF 페이지에 3패스로 그린다 — 배경(td/frame) →
- * 이미지 오버레이 → 테두리·대각선·텍스트. 렌더 순서 계약(테이블 보더 위에
- * td 배경이 덮이지 않도록 배경을 먼저)은 기존 인라인 구현을 그대로 유지한다.
+ * Pushes graphics state and a rectangular (or rotated quad) clip path onto the page.
  *
- * @param options - {@link DrawPageContentOptions}
- * @returns 없음
- * @throws 이미지 스니펫 합성 실패 시 그대로 전파된다
+ * @param page - Target PDF page.
+ * @param clipRect - Clip rectangle in page mm coordinates.
+ * @param rotationDeg - Optional rotation angle in degrees around `clipRect` origin.
+ * @returns Nothing.
+ * @throws This function does not throw.
  */
 const pushClipOperators = (
   page: PDFPage,
@@ -312,11 +600,11 @@ const pushClipOperators = (
   const yTopPt = clipRect.y * MM_TO_PT;
   const wPt = clipRect.width * MM_TO_PT;
   const hPt = clipRect.height * MM_TO_PT;
-  const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= 1e-9;
+  const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= ROTATION_EPSILON_DEG;
   if (rotated) {
     // Emit page-space polygon corners so the CTM remains identity for draw() helpers
     // that apply their own translate + rotateDegrees internally.
-    const rad = (rotationDeg * Math.PI) / 180;
+    const rad = rotationDeg * DEG_TO_RAD;
     const cosA = Math.cos(rad);
     const sinA = Math.sin(rad);
     const toPdfPt = (lxPt: number, lyPt: number): [number, number] => [
@@ -352,6 +640,16 @@ const pushClipOperators = (
   );
 };
 
+/**
+ * Executes a synchronous draw callback inside an optional item clip region.
+ *
+ * @param page - Target PDF page.
+ * @param clipRect - Optional clip rectangle in page mm coordinates.
+ * @param draw - Drawing callback executed within the clip region.
+ * @param rotationDeg - Optional clip rotation in degrees.
+ * @returns Nothing.
+ * @throws Propagates any error thrown by `draw` (after restoring graphics state).
+ */
 const withItemClip = (
   page: PDFPage,
   clipRect: PrintPostData['clipRect'] | undefined,
@@ -370,6 +668,16 @@ const withItemClip = (
   }
 };
 
+/**
+ * Executes an async draw callback inside an optional item clip region.
+ *
+ * @param page - Target PDF page.
+ * @param clipRect - Optional clip rectangle in page mm coordinates.
+ * @param draw - Async drawing callback executed within the clip region.
+ * @param rotationDeg - Optional clip rotation in degrees.
+ * @returns Resolves once drawing and graphics-state restore complete.
+ * @throws Propagates any error thrown by `draw` (after restoring graphics state).
+ */
 const withItemClipAsync = async (
   page: PDFPage,
   clipRect: PrintPostData['clipRect'] | undefined,
@@ -388,6 +696,14 @@ const withItemClipAsync = async (
   }
 };
 
+/**
+ * Draws background fills for table cells and frames in pass 1.
+ *
+ * @param page - Target PDF page.
+ * @param items - Ordered `PrintPostData` items for the current unit/page.
+ * @returns Resolves once all backgrounds are drawn.
+ * @throws Propagates drawing errors from `@publix/imaging` helpers.
+ */
 const drawBackgroundItems = async (page: PDFPage, items: PrintPostData[]): Promise<void> => {
   for (const postItem of items) {
     const type = postItem.data.type;
@@ -433,11 +749,23 @@ const drawBackgroundItems = async (page: PDFPage, items: PrintPostData[]): Promi
   }
 };
 
+/**
+ * Overlays image items in pass 2 using snippet conversion and clipping.
+ *
+ * @param pdfDoc - Target chunk `PDFDocument`.
+ * @param page - Target PDF page.
+ * @param items - Ordered `PrintPostData` items for the current unit/page.
+ * @param realImages - Map of image IDs to resolved on-disk artwork metadata.
+ * @param x4 - Optional PDF/X-4 text/artwork context.
+ * @returns Resolves once all images are overlaid.
+ * @throws Propagates artwork detection, conversion, lint, or embedding errors.
+ */
 const drawImageItems = async (
   pdfDoc: PDFDocument,
   page: PDFPage,
   items: PrintPostData[],
   realImages: Map<string, RealImageInfo>,
+  x4?: Pdfx4TextContext,
 ): Promise<void> => {
   for (const postItem of items) {
     if (postItem.data.type !== 'image') continue;
@@ -455,7 +783,7 @@ const drawImageItems = async (
     });
 
     const rawClipRot = rotation !== undefined ? rotation - (data.rotation ?? 0) : undefined;
-    const clipRotation = rawClipRot !== undefined && Math.abs(rawClipRot) > 1e-6 ? rawClipRot : undefined;
+    const clipRotation = rawClipRot !== undefined && Math.abs(rawClipRot) > CLIP_ROTATION_EPSILON_DEG ? rawClipRot : undefined;
     await withItemClipAsync(page, clipRect, async () => {
       await overlayImageOnPdf({
         mainPdfDoc: pdfDoc,
@@ -476,15 +804,36 @@ const drawImageItems = async (
         ...(clipShape !== undefined && { clipShape }),
         ...(opacity !== undefined && { opacity }),
         skipPathExtraction: realInfo.skipPathExtraction,
+        ...(x4 !== undefined && {
+          artwork: {
+            pdfx4: {
+              outputIntentProfileId: x4.context.outputIntentProfileId,
+              outputIntentIccProfile: x4.context.outputIntentIccProfile,
+              spotColorPolicy: x4.context.spotColorPolicy,
+            },
+          },
+        }),
       });
     }, clipRotation);
   }
 };
 
+/**
+ * Draws table borders, cell diagonals, text frames, rules, lines, and frame
+ * borders in pass 3.
+ *
+ * @param page - Target PDF page.
+ * @param fontCache - Embedded font cache.
+ * @param items - Ordered `PrintPostData` items for the current unit/page.
+ * @param x4 - Optional PDF/X-4 text context.
+ * @returns Resolves once all borders, decorations, and text are drawn.
+ * @throws Propagates missing-glyph or drawing helper errors.
+ */
 const drawBorderTextItems = async (
   page: PDFPage,
   fontCache: FontCache,
   items: PrintPostData[],
+  x4?: Pdfx4TextContext,
 ): Promise<void> => {
   for (const postItem of items) {
     const type = postItem.data.type;
@@ -513,7 +862,7 @@ const drawBorderTextItems = async (
       const { chars, decorations, columnRules, footnoteRules, rotation, opacity, clipRect } = postItem as PrintPostData<TextFrameData>;
       withItemClip(page, clipRect, () => {
         if (chars !== undefined && chars.length > 0) {
-          drawTextFrameChars(page, fontCache, chars, rotation, opacity);
+          drawTextFrameChars(page, fontCache, chars, rotation, opacity, x4);
         }
         if (decorations !== undefined && decorations.length > 0) {
           drawTextDecorations(page, { decorations, ...(rotation !== undefined && { rotation }), ...(opacity !== undefined && { opacity }) });
@@ -588,12 +937,16 @@ const drawBorderTextItems = async (
 
 /**
  * 메인 아이템 3패스 — 스니펫이 없을 때의 기존 경로(byte-identical)를 유지한다.
+ *
+ * @param options - Page drawing context and items.
+ * @returns Resolves once backgrounds, images, and borders/text are drawn.
+ * @throws Propagates image overlay, missing-glyph, or drawing helper errors.
  */
 const drawItemsPasses = async (options: DrawPageContentOptions): Promise<void> => {
-  const { pdfDoc, page, postData, fontCache, realImages } = options;
+  const { pdfDoc, page, postData, fontCache, realImages, x4 } = options;
   await drawBackgroundItems(page, postData);
-  await drawImageItems(pdfDoc, page, postData, realImages);
-  await drawBorderTextItems(page, fontCache, postData);
+  await drawImageItems(pdfDoc, page, postData, realImages, x4);
+  await drawBorderTextItems(page, fontCache, postData, x4);
 };
 
 type DrawUnit = {
@@ -609,6 +962,11 @@ type DrawUnit = {
  * `frame` 아이템의 zIndex"를 주석하고 스니펫(zIndex)을 끼워 넣는다. 표 셀의
  * 중첩 `frame` 아이템(`td`/`tr`/`table` 직후)은 주석을 갱신하지 않아 표 전체가
  * 소유 프레임의 z를 유지한다.
+ *
+ * @param postData - Ordered page `PrintPostData` items.
+ * @param snippets - Cross-page frame snippets targeting this page.
+ * @returns Draw units sorted in ascending `z` order.
+ * @throws This function does not throw.
  */
 export const buildDrawUnits = (postData: PrintPostData[], snippets: PageCrossPageSnippet[]): DrawUnit[] => {
   let z = 0;
@@ -634,6 +992,7 @@ export const buildDrawUnits = (postData: PrintPostData[], snippets: PageCrossPag
  *
  * @param options - {@link DrawPageContentOptions}
  * @returns 없음
+ * @throws {Error} 이미지 합성, 글리프 누락(PDF/X-4 `error` 정책), 또는 그리기 헬퍼 실패 시 그대로 전파된다.
  */
 const drawPageContent = async (options: DrawPageContentOptions): Promise<void> => {
   const snippets = options.snippets;
@@ -673,12 +1032,15 @@ const drawPageContent = async (options: DrawPageContentOptions): Promise<void> =
       // 메인 아이템: bleed 박스로 콘텐츠를 1회 평행이동한다 (T4).
       page.pushOperators(pushGraphicsState(), translate(ox * MM_TO_PT, -oy * MM_TO_PT));
     }
-    await draw();
-    if (snippet || hasOffset) page.pushOperators(popGraphicsState());
+    try {
+      await draw();
+    } finally {
+      if (snippet || hasOffset) page.pushOperators(popGraphicsState());
+    }
   };
   for (const unit of units) await withOffset(unit.snippet, () => drawBackgroundItems(page, unit.items));
-  for (const unit of units) await withOffset(unit.snippet, () => drawImageItems(pdfDoc, page, unit.items, realImages));
-  for (const unit of units) await withOffset(unit.snippet, () => drawBorderTextItems(page, fontCache, unit.items));
+  for (const unit of units) await withOffset(unit.snippet, () => drawImageItems(pdfDoc, page, unit.items, realImages, options.x4));
+  for (const unit of units) await withOffset(unit.snippet, () => drawBorderTextItems(page, fontCache, unit.items, options.x4));
 };
 
 /**
@@ -722,33 +1084,24 @@ const drawSpreadContent = async (
       pushGraphicsState(),
       translate((unit.xOffsetMm + ox) * MM_TO_PT, -oy * MM_TO_PT),
     );
-    await draw();
-    page.pushOperators(popGraphicsState());
+    try {
+      await draw();
+    } finally {
+      page.pushOperators(popGraphicsState());
+    }
   };
   for (const unit of units) await withTranslate(unit, () => drawBackgroundItems(page, unit.items));
-  for (const unit of units) await withTranslate(unit, () => drawImageItems(pdfDoc, page, unit.items, realImages));
-  for (const unit of units) await withTranslate(unit, () => drawBorderTextItems(page, fontCache, unit.items));
+  for (const unit of units) await withTranslate(unit, () => drawImageItems(pdfDoc, page, unit.items, realImages, options.x4));
+  for (const unit of units) await withTranslate(unit, () => drawBorderTextItems(page, fontCache, unit.items, options.x4));
 };
 
 /**
- * 페이지 스트림을 청크 단위로 소비해 CMYK press PDF를 만든다.
+ * Adds hierarchical PDF document outline (bookmark) entries pointing to pages.
  *
- * 한 면씩 소유진다(이전 면의 postData는 즉시 GC) — `chunkPages`면마다 현재
- * pdf-lib 문서를 청크 파일로 저장·해제하고 새 문서로 교체한다. 저장된 청크들은
- * 마지막에 **순수 Node xref 결합**(merge-pdfs.ts — 스트림 무가공 통합)으로
- * 합쳐진다. **청크가 1개뿐이면 병합을 거치지 않고 그 파일을 그대로 최종
- * 산출물로 쓴다** — 오늘의 단일 면 생산 문서는 종전과 완전히 동일한
- * 경로·결과를 유지한다.
- *
- * @param options - {@link RenderPdfOptions}
- * @returns 최종 PDF 파일 경로 ({@link RenderPdfResult})
- * @throws 이미지 합성·저장·병합 실패 시 그대로 전파된다
- *
- * @example
- * ```ts
- * const result = await renderPdf({ pages, fonts, realImages, outputDir });
- * // result.finalPdfPath — 청크가 2개 이상이면 xref 결합 산출물
- * ```
+ * @param pdfDoc - Target pdf-lib document.
+ * @param outlines - Root outline node specifications.
+ * @returns Nothing.
+ * @throws pdf-lib context errors on invalid references.
  */
 export const applyPdfOutlines = (
   pdfDoc: PDFDocument,
@@ -758,6 +1111,14 @@ export const applyPdfOutlines = (
   const pages = pdfDoc.getPages();
   const rootRef = pdfDoc.context.nextRef();
 
+  /**
+   * Builds a linked sibling list of outline dictionary items for one tree level.
+   *
+   * @param nodes - Outline node specs at the current depth.
+   * @param parentRef - Indirect reference of the parent outline item or root.
+   * @returns First/last child refs and total visible descendant count, or `null` if no valid pages exist.
+   * @throws This function does not throw.
+   */
   const buildLevel = (
     nodes: readonly PdfOutlineNodeSpec[],
     parentRef: PDFRef,
@@ -820,6 +1181,15 @@ export const applyPdfOutlines = (
   pdfDoc.catalog.set(PDFName.of('Outlines'), rootRef);
 };
 
+/**
+ * Adds `/Link` `/GoTo` page annotations for cross-references.
+ *
+ * @param pdfDoc - Target pdf-lib document.
+ * @param links - Link annotation specifications with source/target page indices.
+ * @param pageOffsetsMm - Optional per-page bleed/mark origin offsets (mm).
+ * @returns Nothing.
+ * @throws pdf-lib context errors on invalid references.
+ */
 export const applyPdfLinkAnnotations = (
   pdfDoc: PDFDocument,
   links: readonly PdfLinkAnnotationSpec[],
@@ -860,18 +1230,96 @@ export const applyPdfLinkAnnotations = (
   }
 };
 
+/**
+ * 렌더 임시 PDF 파일들을 정리한다. 없는 파일(ENOENT)은 무시하고 원래 예외를
+ * 가리지 않도록 정리 실패는 경고 로그만 남긴다.
+ *
+ * @param paths - 삭제할 임시 파일 경로 목록.
+ * @returns 없음.
+ * @throws This function does not throw.
+ */
+const cleanupRenderFiles = async (paths: readonly string[]): Promise<void> => {
+  await Promise.all(paths.map((filePath) => quietUnlinkAsync(filePath)));
+};
+
+/**
+ * Validates that a page's bleed dimensions are finite non-negative numbers.
+ *
+ * @param bleed - Bleed margins (mm) for left/top/right/bottom.
+ * @param pageIndex - Zero-based rendered page index for error reporting.
+ * @returns Nothing.
+ * @throws {Error} When any bleed value is negative or non-finite.
+ */
+const assertValidBleed = (
+  bleed: { left: number; top: number; right: number; bottom: number },
+  pageIndex: number,
+): void => {
+  for (const [side, value] of Object.entries(bleed)) {
+    if (!Number.isFinite(value) || value < 0) {
+      throw new Error(`Invalid bleed value on page ${pageIndex}: ${side}=${value} (must be finite and >= 0)`);
+    }
+  }
+};
+
+/**
+ * 페이지 스트림을 청크 단위로 소비해 CMYK press PDF를 만든다.
+ *
+ * 한 면씩 소유한다(이전 면의 postData는 즉시 GC) — `chunkPages`면마다 현재
+ * pdf-lib 문서를 청크 파일로 저장·해제하고 새 문서로 교체한다. 저장된 청크들은
+ * 마지막에 **순수 Node xref 결합**(merge-pdfs.ts — 스트림 무가공 통합)으로
+ * 합쳐진다. **청크가 1개뿐이면 병합을 거치지 않고 그 파일을 그대로 최종
+ * 산출물로 쓴다** — 단일 면 문서는 병합 없이 반환된다.
+ *
+ * 메모리 상한 예외: 다중 청크(>1)에서 `outlines` 또는 비-PDF/X-4
+ * `linkAnnotations`가 주어지면 병합 직후 `PDFDocument.load`로 최종 PDF를
+ * 힙에 1회 재적재해 카탈로그/어노테이션을 추가한다.
+ *
+ * @param options - {@link RenderPdfOptions}
+ * @returns 최종 PDF 파일 경로와 렌더된 물리 페이지 수 `pageCount` ({@link RenderPdfResult})
+ * @throws 이미지 합성·저장·병합·글리프 검사·PDF/X-4 스탬프/검증 실패 시 그대로 전파된다 (임시 파일 정리 후).
+ *
+ * @example
+ * ```ts
+ * const { finalPdfPath, pageCount } = await renderPdf({ pages, fonts, realImages, outputDir });
+ * // finalPdfPath — 청크가 2개 이상이면 xref 결합 산출물
+ * ```
+ */
 export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfResult> => {
   const { pages, fonts, realImages, outputDir } = options;
-  const chunkPages = options.chunkPages !== undefined && options.chunkPages > 0
+  const chunkPages = options.chunkPages !== undefined && Number.isSafeInteger(options.chunkPages) && options.chunkPages > 0
     ? options.chunkPages
     : DEFAULT_RENDER_CHUNK_PAGES;
+  const pdfx = options.pdfx;
 
-  fs.mkdirSync(outputDir, { recursive: true });
+  let x4ctx: Pdfx4RenderContext | undefined;
+  if (pdfx !== undefined) {
+    if (pdfx.documentTitle.trim().length === 0) throw new Error('Pdfx4: documentTitle must not be empty');
+    const iccProfileCopy = new Uint8Array(pdfx.outputIntent.iccProfile);
+    const copiedOutputIntent = { ...pdfx.outputIntent, iccProfile: iccProfileCopy };
+    assertValidPdfx4OutputIntent(copiedOutputIntent);
+    x4ctx = {
+      options: { ...pdfx, outputIntent: copiedOutputIntent },
+      outputIntentProfileId: getIccProfileId(iccProfileCopy),
+      outputIntentIccProfile: iccProfileCopy,
+      spotColorPolicy: pdfx.spotColorPolicy ?? 'convert-to-process',
+      missingGlyphPolicy: pdfx.missingGlyphPolicy ?? 'error',
+      missingFontPolicy: pdfx.missingFontPolicy ?? 'fallback',
+      nextFontTag: deriveFontTagOffset(pdfx.documentKey ?? pdfx.documentTitle),
+      warnedMissingFonts: new Set<string>(),
+    };
+  }
 
-  let { pdfDoc, fontCache } = await createChunkDocument(fonts);
+  await mkdir(outputDir, { recursive: true });
+
+  let { pdfDoc, fontCache, charSets } = await createChunkDocument(fonts, x4ctx);
   const chunkPaths: string[] = [];
   let chunkPageIndex = 0;
   let totalPageIndex = 0;
+  const renderId = randomUUID();
+  const outputPath = path.join(outputDir, `step4-final-lib-${renderId}.pdf`);
+  let handoffComplete = false;
+
+  const pageOffsetsMm = new Map<number, { oxMm: number; oyMm: number }>();
 
   /**
    * 현재 청크 문서를 파일로 저장하고 청크 경로 목록에 추가한다.
@@ -881,162 +1329,225 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
    * 받는다 (객체 스트림/xref 스트림 거부).
    *
    * @returns 없음
-   * @throws pdf-lib 저장 실패 시 그대로 전파된다
+   * @throws pdf-lib 저장 또는 파일 쓰기 실패 시 그대로 전파된다
    */
-  const pageOffsetsMm = new Map<number, { oxMm: number; oyMm: number }>();
-
   const flushChunk = async (): Promise<void> => {
-    const chunkPath = path.join(outputDir, `step4-chunk-${chunkPaths.length}.pdf`);
-    const pdfBytes = await pdfDoc.save({ useObjectStreams: false });
-    fs.writeFileSync(chunkPath, pdfBytes);
+    const chunkPath = path.join(outputDir, `step4-chunk-${renderId}-${chunkPaths.length}.pdf`);
     chunkPaths.push(chunkPath);
+    const pdfBytes = await pdfDoc.save({ useObjectStreams: false });
+    await writeFile(chunkPath, pdfBytes);
   };
 
-  // 페이지 스트림을 한 면씩 소비한다 — 이전 면의 postData는 이터레이션이
-  // 넘어가는 즉시 참조가 끊겨 GC 대상이 된다 (동시 생존 = 현재 면 1개분).
-  for await (const pageData of pages) {
-    // 청크 가득 — 저장 후 새 pdf-lib 문서로 교체. 저장된 청크의 객체 그래프는
-    // 즉시 GC 대상이 되어, pdf-lib 최종 문서의 피크가 청크 크기로 상한된다.
-    if (chunkPageIndex >= chunkPages) {
-      await flushChunk();
-      ({ pdfDoc, fontCache } = await createChunkDocument(fonts));
-      chunkPageIndex = 0;
+  try {
+    // 페이지 스트림을 한 면씩 소비한다 — 이전 면의 postData는 이터레이션이
+    // 넘어가는 즉시 참조가 끊겨 GC 대상이 된다 (동시 생존 = 현재 면 1개분).
+    for await (const pageData of pages) {
+      // 청크 가득 — 저장 후 새 pdf-lib 문서로 교체. 저장된 청크의 객체 그래프는
+      // 즉시 GC 대상이 되어, pdf-lib 최종 문서의 피크가 청크 크기로 상한된다.
+      if (chunkPageIndex >= chunkPages) {
+        await flushChunk();
+        ({ pdfDoc, fontCache, charSets } = await createChunkDocument(fonts, x4ctx));
+        chunkPageIndex = 0;
+      }
+      const bleed = pageData.bleedMm;
+      assertValidBleed(bleed, totalPageIndex);
+      const hasBleed = bleed.left > 0 || bleed.top > 0 || bleed.right > 0 || bleed.bottom > 0;
+      const wantCropMarks = options.printMarks?.cropMarks === true;
+      const wantBleedMarks = options.printMarks?.bleedMarks === true && hasBleed;
+      const hasPrintMarks = wantCropMarks || wantBleedMarks;
+
+      const markMarginPt = hasPrintMarks ? PRINT_MARK_MARGIN_PT : 0;
+      const markMarginMm = hasPrintMarks ? PRINT_MARK_MARGIN_MM : 0;
+
+      const bleedBoxW = (pageData.widthMm + bleed.left + bleed.right) * MM_TO_PT;
+      const bleedBoxH = (pageData.heightMm + bleed.top + bleed.bottom) * MM_TO_PT;
+      const mediaBoxW = bleedBoxW + 2 * markMarginPt;
+      const mediaBoxH = bleedBoxH + 2 * markMarginPt;
+
+      const page = pdfDoc.addPage([mediaBoxW, mediaBoxH]);
+      if (hasBleed || hasPrintMarks) {
+        // PDF 박스 모델 (§1.1):
+        // - 마크 비활성 시: MediaBox = BleedBox = trim + bleed, TrimBox = trim.
+        // - 마크 활성 시: MediaBox = BleedBox + 사방 24pt 마크 여백, BleedBox = (24pt, 24pt, bleedBoxW, bleedBoxH),
+        //   TrimBox = (24pt + bleed.left, 24pt + bleed.bottom, trimW, trimH).
+        // - bleed 0이고 마크도 비활성이면 메타를 추가하지 않아 byte-identical을 유지한다 (T8).
+        page.setTrimBox(
+          markMarginPt + bleed.left * MM_TO_PT,
+          markMarginPt + bleed.bottom * MM_TO_PT,
+          pageData.widthMm * MM_TO_PT,
+          pageData.heightMm * MM_TO_PT,
+        );
+        page.setBleedBox(markMarginPt, markMarginPt, bleedBoxW, bleedBoxH);
+      } else if (x4ctx !== undefined) {
+        page.setTrimBox(0, 0, mediaBoxW, mediaBoxH);
+      }
+
+      if (hasPrintMarks) {
+        // 마크 여백(Slug 영역)으로 콘텐츠나 도련 객체가 삐져나오지 않도록 BleedBox로 클리핑한다.
+        page.pushOperators(
+          pushGraphicsState(),
+          moveTo(markMarginPt, markMarginPt),
+          lineTo(markMarginPt + bleedBoxW, markMarginPt),
+          lineTo(markMarginPt + bleedBoxW, markMarginPt + bleedBoxH),
+          lineTo(markMarginPt, markMarginPt + bleedBoxH),
+          closePath(),
+          clip(),
+          endPath(),
+        );
+      }
+
+      const hasContentOffset = hasBleed || hasPrintMarks;
+      const oxMm = markMarginMm + bleed.left;
+      const oyMm = markMarginMm + bleed.top;
+      if (hasContentOffset) {
+        pageOffsetsMm.set(totalPageIndex, { oxMm, oyMm });
+      }
+
+      if ('kind' in pageData) {
+        // spreads: 행 1개 = PDF 페이지 1개 — 내부 경계 무클립(연속), 바깥에만 bleed.
+        await drawSpreadContent({
+          pdfDoc,
+          page,
+          postData: [],
+          fontCache,
+          realImages,
+          spread: pageData,
+          ...(hasContentOffset ? { oxMm, oyMm } : {}),
+          ...(x4ctx !== undefined ? { x4: { context: x4ctx, charSets } } : {}),
+        });
+      } else {
+        await drawPageContent({
+          pdfDoc,
+          page,
+          postData: pageData.postData,
+          fontCache,
+          realImages,
+          ...(hasContentOffset ? { oxMm, oyMm } : {}),
+          ...(pageData.crossPageSnippets !== undefined ? { snippets: pageData.crossPageSnippets } : {}),
+          ...(x4ctx !== undefined ? { x4: { context: x4ctx, charSets } } : {}),
+        });
+      }
+
+      if (hasPrintMarks) {
+        page.pushOperators(popGraphicsState());
+        const internalSeamXMmList = 'kind' in pageData
+          ? pageData.pages.slice(1).map((p) => p.originXMm)
+          : undefined;
+        drawPrintMarks({
+          page,
+          widthMm: pageData.widthMm,
+          heightMm: pageData.heightMm,
+          bleedMm: bleed,
+          markMarginPt,
+          cropMarks: wantCropMarks,
+          bleedMarks: wantBleedMarks,
+          ...(internalSeamXMmList !== undefined && { internalSeamXMmList }),
+        });
+      }
+      if (x4ctx !== undefined) {
+        // pdf-lib may materialize an empty /Annots [] on a page; remove it in PDF/X-4 mode.
+        const annots = page.node.Annots();
+        if (annots !== undefined && annots.size() === 0) page.node.delete(PDFName.of('Annots'));
+      }
+      chunkPageIndex++;
+      totalPageIndex++;
     }
-    const bleed = pageData.bleedMm;
-    const hasBleed = bleed.left > 0 || bleed.top > 0 || bleed.right > 0 || bleed.bottom > 0;
-    const wantCropMarks = options.printMarks?.cropMarks === true;
-    const wantBleedMarks = options.printMarks?.bleedMarks === true && hasBleed;
-    const hasPrintMarks = wantCropMarks || wantBleedMarks;
-
-    const markMarginPt = hasPrintMarks ? PRINT_MARK_MARGIN_PT : 0;
-    const markMarginMm = hasPrintMarks ? PRINT_MARK_MARGIN_MM : 0;
-
-    const bleedBoxW = (pageData.widthMm + bleed.left + bleed.right) * MM_TO_PT;
-    const bleedBoxH = (pageData.heightMm + bleed.top + bleed.bottom) * MM_TO_PT;
-    const mediaBoxW = bleedBoxW + 2 * markMarginPt;
-    const mediaBoxH = bleedBoxH + 2 * markMarginPt;
-
-    const page = pdfDoc.addPage([mediaBoxW, mediaBoxH]);
-    if (hasBleed || hasPrintMarks) {
-      // PDF 박스 모델 (§1.1):
-      // - 마크 비활성 시: MediaBox = BleedBox = trim + bleed, TrimBox = trim.
-      // - 마크 활성 시: MediaBox = BleedBox + 사방 24pt 마크 여백, BleedBox = (24pt, 24pt, bleedBoxW, bleedBoxH),
-      //   TrimBox = (24pt + bleed.left, 24pt + bleed.bottom, trimW, trimH).
-      // - bleed 0이고 마크도 비활성이면 메타를 추가하지 않아 byte-identical을 유지한다 (T8).
-      page.setTrimBox(
-        markMarginPt + bleed.left * MM_TO_PT,
-        markMarginPt + bleed.bottom * MM_TO_PT,
-        pageData.widthMm * MM_TO_PT,
-        pageData.heightMm * MM_TO_PT,
-      );
-      page.setBleedBox(markMarginPt, markMarginPt, bleedBoxW, bleedBoxH);
+    if (totalPageIndex === 0 && x4ctx !== undefined) {
+      throw new Error('Pdfx4: cannot render an empty 0-page document');
     }
-
-    if (hasPrintMarks) {
-      // 마크 여백(Slug 영역)으로 콘텐츠나 도련 객체가 삐져나오지 않도록 BleedBox로 클리핑한다.
-      page.pushOperators(
-        pushGraphicsState(),
-        moveTo(markMarginPt, markMarginPt),
-        lineTo(markMarginPt + bleedBoxW, markMarginPt),
-        lineTo(markMarginPt + bleedBoxW, markMarginPt + bleedBoxH),
-        lineTo(markMarginPt, markMarginPt + bleedBoxH),
-        closePath(),
-        clip(),
-        endPath(),
-      );
-    }
-
-    const hasContentOffset = hasBleed || hasPrintMarks;
-    const oxMm = markMarginMm + bleed.left;
-    const oyMm = markMarginMm + bleed.top;
-    if (hasContentOffset) {
-      pageOffsetsMm.set(totalPageIndex, { oxMm, oyMm });
-    }
-
-    if ('kind' in pageData) {
-      // spreads: 행 1개 = PDF 페이지 1개 — 내부 경계 무클립(연속), 바깥에만 bleed.
-      await drawSpreadContent({
-        pdfDoc,
-        page,
-        postData: [],
-        fontCache,
-        realImages,
-        spread: pageData,
-        ...(hasContentOffset ? { oxMm, oyMm } : {}),
+    const rawLinkAnnotations = options.linkAnnotations;
+    const linkAnnotations = x4ctx === undefined ? rawLinkAnnotations : undefined;
+    if (x4ctx !== undefined && rawLinkAnnotations !== undefined && rawLinkAnnotations.length > 0) {
+      logger.warn('Omitting link annotations in PDF/X-4 mode (ISO 15930-7 §6.17/§6.18)', {
+        count: rawLinkAnnotations.length,
       });
-    } else {
-      await drawPageContent({
-        pdfDoc,
-        page,
-        postData: pageData.postData,
-        fontCache,
-        realImages,
-        ...(hasContentOffset ? { oxMm, oyMm } : {}),
-        ...(pageData.crossPageSnippets !== undefined ? { snippets: pageData.crossPageSnippets } : {}),
-      });
     }
-
-    if (hasPrintMarks) {
-      page.pushOperators(popGraphicsState());
-      const internalSeamXMmList = 'kind' in pageData
-        ? pageData.pages.slice(1).map((p) => p.originXMm)
-        : undefined;
-      drawPrintMarks({
-        page,
-        widthMm: pageData.widthMm,
-        heightMm: pageData.heightMm,
-        bleedMm: bleed,
-        markMarginPt,
-        cropMarks: wantCropMarks,
-        bleedMarks: wantBleedMarks,
-        ...(internalSeamXMmList !== undefined && { internalSeamXMmList }),
-      });
-    }
-    chunkPageIndex++;
-    totalPageIndex++;
-  }
-  const linkAnnotations = options.linkAnnotations;
-  const outlines = options.outlines;
-  const hasLinkAnnots = linkAnnotations !== undefined && linkAnnotations.length > 0;
-  const hasOutlines = outlines !== undefined && outlines.length > 0;
-  if (chunkPaths.length === 0) {
-    if (linkAnnotations !== undefined && linkAnnotations.length > 0) {
-      applyPdfLinkAnnotations(pdfDoc, linkAnnotations, pageOffsetsMm);
-    }
-    if (outlines !== undefined && outlines.length > 0) {
-      applyPdfOutlines(pdfDoc, outlines);
-    }
-  }
-  await flushChunk();
-
-  const outputPath = path.join(outputDir, `step4-final-lib-${randomUUID()}.pdf`);
-  const [singleChunkPath] = chunkPaths;
-  if (singleChunkPath !== undefined && chunkPaths.length === 1) {
-    // 단일 청크 — 결합 없이 기존 산출물을 그대로 쓴다 (종전과 동일한 결과).
-    fs.renameSync(singleChunkPath, outputPath);
-  } else {
-    // 다중 청크 — 순수 Node xref 결합으로 합친 후 청크 임시 파일을 정리한다.
-    await mergePdfs({ inputPaths: chunkPaths, outputPath });
-    await Promise.all(chunkPaths.map((chunkPath) =>
-      unlink(chunkPath).catch((err: Error) => {
-        logger.warn('Failed to remove PDF chunk file', { chunkPath, error: err.message });
-      }),
-    ));
-    if (hasLinkAnnots || hasOutlines) {
-      const mergedBytes = fs.readFileSync(outputPath);
-      const mergedDoc = await PDFDocument.load(mergedBytes);
+    const outlines = options.outlines;
+    const hasLinkAnnots = linkAnnotations !== undefined && linkAnnotations.length > 0;
+    const hasOutlines = outlines !== undefined && outlines.length > 0;
+    if (chunkPaths.length === 0) {
       if (linkAnnotations !== undefined && linkAnnotations.length > 0) {
-        applyPdfLinkAnnotations(mergedDoc, linkAnnotations, pageOffsetsMm);
+        applyPdfLinkAnnotations(pdfDoc, linkAnnotations, pageOffsetsMm);
       }
       if (outlines !== undefined && outlines.length > 0) {
-        applyPdfOutlines(mergedDoc, outlines);
+        applyPdfOutlines(pdfDoc, outlines);
       }
-      const updatedBytes = await mergedDoc.save({ useObjectStreams: false });
-      fs.writeFileSync(outputPath, updatedBytes);
+    }
+    await flushChunk();
+
+    const [singleChunkPath] = chunkPaths;
+    if (singleChunkPath !== undefined && chunkPaths.length === 1) {
+      // 단일 청크 — 결합 없이 기존 산출물을 그대로 쓴다 (종전과 동일한 결과).
+      await rename(singleChunkPath, outputPath);
+    } else {
+      // 다중 청크 — 순수 Node xref 결합으로 합친 후 청크 임시 파일을 정리한다.
+      await mergePdfs({ inputPaths: chunkPaths, outputPath });
+      await cleanupRenderFiles(chunkPaths);
+      if (hasLinkAnnots || hasOutlines) {
+        const mergedBytes = await readFile(outputPath);
+        const mergedDoc = await PDFDocument.load(mergedBytes, { updateMetadata: false });
+        if (linkAnnotations !== undefined && linkAnnotations.length > 0) {
+          applyPdfLinkAnnotations(mergedDoc, linkAnnotations, pageOffsetsMm);
+        }
+        if (outlines !== undefined && outlines.length > 0) {
+          applyPdfOutlines(mergedDoc, outlines);
+        }
+        const updatedBytes = await mergedDoc.save({ useObjectStreams: false });
+        await writeFile(outputPath, updatedBytes);
+      }
+    }
+
+    if (x4ctx !== undefined) {
+      const dedupedPath = path.join(outputDir, `step4-final-dedup-${renderId}.pdf`);
+      const stampedPath = path.join(outputDir, `step4-final-pdfx4-${renderId}.pdf`);
+      try {
+        await deduplicateIccStreams({
+          inputPath: outputPath,
+          outputPath: dedupedPath,
+          outputIntentProfileId: x4ctx.outputIntentProfileId,
+        });
+        const stampedAt = new Date();
+        const xmpMetadata = buildPdfx4XmpMetadata({
+          title: x4ctx.options.documentTitle,
+          producer: PDFX4_PRODUCER,
+          creatorTool: PDFX4_CREATOR_TOOL,
+          documentId: createPdfx4DocumentId(x4ctx.options.documentKey),
+          createdAt: stampedAt,
+        });
+        await stampPdfx4({
+          inputPath: dedupedPath,
+          outputPath: stampedPath,
+          xmpMetadata,
+          outputIntent: x4ctx.options.outputIntent,
+          producer: PDFX4_PRODUCER,
+          stampedAt,
+        });
+        const validateOpts = {
+          ...(x4ctx.spotColorPolicy === 'preserve' && { spotColorPolicy: 'preserve' as const }),
+          ...(x4ctx.options.qpdfCheck !== undefined && { qpdfCheck: x4ctx.options.qpdfCheck }),
+        };
+        const report = await validatePdfx4(
+          stampedPath,
+          Object.keys(validateOpts).length > 0 ? validateOpts : undefined,
+        );
+        if (!report.passed) throw new Error(formatPdfx4Violations(report.violations));
+        logger.log('pdf-lib PDF/X-4 saved', { path: stampedPath, pages: totalPageIndex, chunks: chunkPaths.length });
+        handoffComplete = true;
+        return { finalPdfPath: stampedPath, pageCount: totalPageIndex };
+      } catch (error) {
+        await cleanupRenderFiles([stampedPath]);
+        throw error;
+      } finally {
+        await cleanupRenderFiles(handoffComplete ? [dedupedPath, outputPath] : [dedupedPath]);
+      }
+    }
+
+    logger.log('pdf-lib PDF saved', { path: outputPath, pages: totalPageIndex, chunks: chunkPaths.length });
+    handoffComplete = true;
+    return { finalPdfPath: outputPath, pageCount: totalPageIndex };
+  } finally {
+    if (!handoffComplete) {
+      await cleanupRenderFiles([...chunkPaths, outputPath]);
     }
   }
-
-  logger.log('pdf-lib PDF saved', { path: outputPath, pages: totalPageIndex, chunks: chunkPaths.length });
-
-  return { finalPdfPath: outputPath };
 };

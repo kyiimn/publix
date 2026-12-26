@@ -7,11 +7,12 @@
  * @module tiff/tiff-to-gray-raw
  */
 
-import { exec } from 'node:child_process';
-import { createLogger } from '@publix/core';
+import { execFile } from 'node:child_process';
+import { createLogger, isFileValid, quietUnlinkAsync } from '@publix/core';
 import { promisify } from 'node:util';
+import { IMAGING_EXEC_OPTIONS, normalizeMagickPath } from '../image/image-to-pdf.js';
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 const logger = createLogger('tiff-to-gray-raw');
 
@@ -24,7 +25,8 @@ const logger = createLogger('tiff-to-gray-raw');
  *
  * @param src - Absolute path to the input TIFF file.
  * @param dst - Absolute path for the output `.gray` raw data file.
- * @throws {Error} When the ImageMagick command fails.
+ * @returns Resolves when the raw grayscale file has been written.
+ * @throws {Error} When the ImageMagick command fails or a path is invalid.
  *
  * @example
  * ```typescript
@@ -33,7 +35,19 @@ const logger = createLogger('tiff-to-gray-raw');
  * ```
  */
 export const tiffToGrayRaw = async (src: string, dst: string): Promise<void> => {
-  const command = `magick "${src}" -depth 8 gray:"${dst}"`;
+  const safeSrc = normalizeMagickPath(src);
+  const safeDst = normalizeMagickPath(dst, { forbidPercent: true });
   logger.debug('Extracting gray raw data', { src, dst });
-  await execAsync(command);
+  let succeeded = false;
+  try {
+    await execFileAsync('magick', [safeSrc, '-depth', '8', `gray:${safeDst}`], IMAGING_EXEC_OPTIONS);
+    if (!(await isFileValid(safeDst))) {
+      throw new Error(`TIFF-to-gray-raw produced missing or empty output: ${dst}`);
+    }
+    succeeded = true;
+  } finally {
+    if (!succeeded) {
+      await quietUnlinkAsync(safeDst);
+    }
+  }
 };

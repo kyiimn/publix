@@ -28,7 +28,9 @@ import type { PrintMarksOptions } from '../document-pdf/print-marks.js';
 import type { PdfLinkAnnotationSpec, PdfOutlineNodeSpec } from '../document-pdf/render-pdf.js';
 import { renderPdf } from '../document-pdf/render-pdf.js';
 import { resolveColorSet } from '../document-pdf/resolve-color-set.js';
+import { parseRenderChunkPages } from '../document-pdf/utils.js';
 import type { ColorSet, FontEntry, RealImageInfo } from '../document-pdf/types.js';
+import type { Pdfx4Options } from '../document-pdf/pdfx4/types.js';
 import {
   buildBookPdfOffsetTable,
   remapBookPdfLinkAnnotations,
@@ -52,17 +54,37 @@ import {
 } from './spread-row-plan.js';
 
 const logger = createLogger('BookPdf');
+const PERCENT_SCALE = 100;
 
+/**
+ * Progress snapshot reported by {@link generateBookPdf}.
+ *
+ * @property completedDocs - Number of documents processed so far.
+ * @property totalDocs - Total number of documents scheduled to render.
+ * @property percent - Integer completion percentage (`0`..`100`).
+ */
 export type BookPdfProgress = {
   completedDocs: number;
   totalDocs: number;
   percent: number;
 };
 
+/**
+ * Input bundle for {@link generateBookPdf}.
+ *
+ * @property dataSource - Book manifest and document loader adapter.
+ * @property resourceProvider - Shared font, color, and image resource provider.
+ * @property printMarks - Optional crop/bleed mark rendering options.
+ * @property pdfx - Optional PDF/X-4 output options (omitted keeps CMYK press PDF behaviour).
+ * @property outputMode - Optional override for page vs. spread output mode.
+ * @property documentUids - Optional subset of book document UIDs to render (book folio numbering preserved).
+ * @property onProgress - Optional callback invoked as each document completes.
+ */
 export type GenerateBookPdfInput = {
   dataSource: BookDataSourceAdapter;
   resourceProvider: PdfResourceProvider;
   printMarks?: PrintMarksOptions;
+  pdfx?: Pdfx4Options;
   outputMode?: 'pages' | 'spreads';
   /** Optional subset of book document UIDs to render (book folio numbering preserved). */
   documentUids?: readonly string[];
@@ -102,12 +124,27 @@ const filterOutlinesForSubset = (
   return out;
 };
 
+/**
+ * Result of a successful {@link generateBookPdf} run.
+ *
+ * @property pdfPath - Absolute path of the generated book PDF on disk.
+ * @property totalPdfPages - Total number of physical PDF pages (including trailing blanks).
+ * @property bytes - File size of the generated PDF in bytes.
+ */
 export type GenerateBookPdfResult = {
   pdfPath: string;
   totalPdfPages: number;
   bytes: number;
 };
 
+/**
+ * Builds the cross-reference lookup map across all loaded book documents.
+ *
+ * @param docsById - Loaded `DocumentData` keyed by document ID.
+ * @param numbering - Global book numbering resolved by `resolveBookNumbering`.
+ * @returns Map of document ID to cross-reference runtime entry.
+ * @throws This function does not throw.
+ */
 const buildCrossRefEntries = (
   docsById: ReadonlyMap<string, DocumentData>,
   numbering: ReturnType<typeof resolveBookNumbering>,
@@ -189,6 +226,12 @@ export const generateBookPdf = async (
 
   const fonts: FontEntry[] = await resourceProvider.loadFonts();
   let cachedColors: ColorSet | null = null;
+  /**
+   * Lazily loads and caches the shared color set from the resource provider.
+   *
+   * @returns Cached or newly loaded `ColorSet`.
+   * @throws Propagates errors thrown by `resourceProvider.loadColors`.
+   */
   const loadColors = async (): Promise<ColorSet> => {
     if (cachedColors === null) cachedColors = await resourceProvider.loadColors();
     return cachedColors;
@@ -199,13 +242,18 @@ export const generateBookPdf = async (
   const outlines: PdfOutlineNodeSpec[] = [];
   const totalDocs = book.documents.filter((entry) => isRendered(entry.id)).length;
   let completedDocs = 0;
-  let emittedRecordCount = 0;
 
+  /**
+   * Emits the current completion snapshot to `input.onProgress`, if provided.
+   *
+   * @returns Nothing.
+   * @throws Propagates errors thrown by `input.onProgress`.
+   */
   const reportProgress = (): void => {
     input.onProgress?.({
       completedDocs,
       totalDocs,
-      percent: totalDocs > 0 ? Math.floor((completedDocs / totalDocs) * 100) : 100,
+      percent: totalDocs > 0 ? Math.floor((completedDocs / totalDocs) * PERCENT_SCALE) : PERCENT_SCALE,
     });
   };
 
@@ -227,7 +275,6 @@ export const generateBookPdf = async (
       const sourceDoc = docsById.get(entry.id);
       if (result === undefined || sourceDoc === undefined) {
         if (carry !== null) {
-          emittedRecordCount++;
           yield carry;
           carry = null;
         }
@@ -240,6 +287,13 @@ export const generateBookPdf = async (
         continue;
       }
 
+      /**
+       * Prepares a cloned document with global page numbers, resolved colors,
+       * and book runtime context for extraction.
+       *
+       * @returns Cloned document, resolved color set, and book runtime context.
+       * @throws Propagates errors thrown by `resolveColorSet` / `loadColors`.
+       */
       const buildDocExtractionBase = async (): Promise<{
         doc: DocumentData;
         colorSet: Awaited<ReturnType<typeof resolveColorSet>>;
@@ -281,7 +335,6 @@ export const generateBookPdf = async (
         namedListSeeds = seedExtracted.finalNamedListStates;
         noteSeeds = seedExtracted.finalNoteSeeds;
         if (carry !== null) {
-          emittedRecordCount++;
           yield carry;
           carry = null;
         }
@@ -347,7 +400,6 @@ export const generateBookPdf = async (
               ? cursor.expectedNextNumber
               : undefined;
         if (shouldFlushCarryBeforeDocument(cursor, flushEffective) && carry !== null) {
-          emittedRecordCount++;
           yield carry;
           carry = null;
           resetOpenSpreadRow(cursor);
@@ -355,12 +407,10 @@ export const generateBookPdf = async (
         for await (const record of extracted.pages) {
           if (!('kind' in record) || record.kind !== 'spread') {
             if (carry !== null) {
-              emittedRecordCount++;
               yield carry;
               carry = null;
               resetOpenSpreadRow(cursor);
             }
-            emittedRecordCount++;
             yield record;
             continue;
           }
@@ -374,7 +424,6 @@ export const generateBookPdf = async (
             mergeSpreadRecords(carry, record, uniformWidth ? doc.width : undefined);
           } else {
             if (carry !== null) {
-              emittedRecordCount++;
               yield carry;
             }
             carry = record;
@@ -410,7 +459,6 @@ export const generateBookPdf = async (
             appendBlankPageToSpreadRecord(carry, blankParams);
           } else {
             if (carry !== null) {
-              emittedRecordCount++;
               yield carry;
             }
             carry = createBlankSpreadRecord(blankParams);
@@ -422,17 +470,14 @@ export const generateBookPdf = async (
         }
       } else {
         if (carry !== null) {
-          emittedRecordCount++;
           yield carry;
           carry = null;
         }
         resetOpenSpreadRow(cursor);
         for await (const record of extracted.pages) {
-          emittedRecordCount++;
           yield record;
         }
         if (hasTrailingBlank) {
-          emittedRecordCount++;
           yield {
             widthMm: doc.width,
             heightMm: doc.height,
@@ -447,18 +492,20 @@ export const generateBookPdf = async (
       reportProgress();
     }
     if (carry !== null) {
-      emittedRecordCount++;
       yield carry;
     }
   })();
 
   const outputDir = await getTempDir();
+  const renderChunkPages = parseRenderChunkPages();
   const rendered = await renderPdf({
     pages,
     fonts,
     realImages,
     outputDir,
+    ...(renderChunkPages !== undefined && { chunkPages: renderChunkPages }),
     ...(input.printMarks !== undefined && { printMarks: input.printMarks }),
+    ...(input.pdfx !== undefined && { pdfx: input.pdfx }),
     // 링크·아웃라인은 스트림 소비 중(문서별 extractPostData) 채워지므로 라이브 배열을
     // 그대로 전달한다 — renderPdf는 페이지 소비가 끝난 뒤 이 배열을 읽는다.
     linkAnnotations,
@@ -468,12 +515,12 @@ export const generateBookPdf = async (
   const { size } = await stat(rendered.finalPdfPath);
   logger.log('Book PDF generated', {
     path: rendered.finalPdfPath,
-    totalPdfPages: emittedRecordCount,
+    totalPdfPages: rendered.pageCount,
     bytes: size,
   });
   return {
     pdfPath: rendered.finalPdfPath,
-    totalPdfPages: emittedRecordCount,
+    totalPdfPages: rendered.pageCount,
     bytes: size,
   };
 };

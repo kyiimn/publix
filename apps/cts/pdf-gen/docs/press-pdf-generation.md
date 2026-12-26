@@ -58,7 +58,12 @@ Below is a flow diagram showing the whole pipeline at a glance.
               ┌───────────────────────────────┐
               │ renderPdf()                    │
               │ (pdf-lib + @publix/imaging) │
-              │  └─ draw text / image / border │
+              │  ├─ normal: single render      │
+              │  ├─ PDF/X-4 only: validated X-4│
+              │  └─ PDF/X-4 + enablePdf:       │
+              │     dual render (general PDF   │
+              │     for press-pdf + validated  │
+              │     PDF/X-4 for press delivery)│
               └───────────────┬───────────────┘
                               │
                               ▼
@@ -70,6 +75,8 @@ Below is a flow diagram showing the whole pipeline at a glance.
               ┌───────────────┴───────────────┐
               │ output.enablePressPdf === true │
               │   AND pressPdfTarget.type === LOCAL
+              │ (on delivery copy failure:     │
+              │  roll back saved press-pdf)    │
               ▼
    ┌────────────────────────────────┐
    │ output/{companyUid}/press/{filename}.pdf
@@ -79,6 +86,9 @@ Below is a flow diagram showing the whole pipeline at a glance.
               ┌───────────────────────────────┐
               │ updateStatus(PDF|TIFF|COMPLETE)
               │ enablePdf → PDF, enableTiff → TIFF, else COMPLETE
+              │ (on non-P2025 error: roll back │
+              │  saved artifacts; on P2025:    │
+              │  keep artifacts for newer ver.)│
               └───────────────────────────────┘
 ```
 
@@ -99,7 +109,9 @@ export const runPress = async (): Promise<void> => {
       await generatePressPdf(target);
     } catch (error) {
       logger.error('Press PDF generation failed', { uid: target.uid, error });
-      await updateStatusWithError(target.uid, target.version);
+      if (!isPrismaNotFoundError(error)) {
+        await updateStatusWithError(target.uid, target.version);
+      }
     }
   }
 };
@@ -117,7 +129,7 @@ export const runPress = async (): Promise<void> => {
 - `edition` → `id` (`editionId`)
 - `plan` → `page`, `colorType`, `section` → `code`, `region` → `code`
 - `adRegion` → `code`
-- `output` → `enablePdf`, `enablePressPdf`, `enableTiff`, `enableCropMarks`, `enableBleedMarks`, `pdfTarget`, `pressPdfTarget`, `tiffTarget`
+- `output` → `enablePdf`, `enablePressPdf`, `enableTiff`, `enableCropMarks`, `enableBleedMarks`, `pdfTarget`, `pressPdfTarget`, `tiffTarget`, `pdfStandard`, `pdfx4OutputIntent`
 
 The return type `PrintControlTarget` includes the following fields.
 
@@ -138,7 +150,7 @@ export type PrintControlTarget = {
 };
 ```
 
-`version` is used as an optimistic lock. `updateStatus()` must update with `where: { uid, version }`. If `version` does not match, Prisma raises a `P2025` error (record not found). In `runPress()` this error is caught by the job-level `try/catch` and the job is marked `ERROR` via `updateStatusWithError()`, so a version mismatch is not silently ignored: it fails the job.
+`version` is used as an optimistic lock. `updateStatus()` must update with `where: { uid, version }`. If `version` does not match, Prisma raises a `P2025` error (record not found). `isPrismaNotFoundError()` uses `isPrismaError(error) && error.code === 'P2025'` from `@publix/cts-db`. In `generatePressPdf()`, a `P2025` error logs a warning and **keeps** saved artifacts (protecting any newer version sharing the deterministic storage path), while non-`P2025` errors roll back saved artifacts before rethrowing. `runPress()` then catches the error and marks the job `ERROR` via `updateStatusWithError()` only when `!isPrismaNotFoundError(error)`, so a version mismatch is not silently ignored.
 
 ### 2.2 Status Update
 
@@ -155,14 +167,18 @@ On error, `updateStatusWithError()` sets `status: 'ERROR'` with the same `where:
 
 ### 2.3 Reading the PrintControl File
 
-`readPrintControlFile(target)` reads the file at the `print-control/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.json` path from storage and converts it to `PageData` with `JSON.parse()`.
+`readPrintControlFile(target)` reads the file at the `print-control/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.{version}.json` path from storage, parses it with `JSON.parse()`, and validates the shape via `isValidDocumentData(parsed, { requireNonEmptyPages: true })`.
 
 ```typescript
 const dir = buildStorageDir('print-control', target.companyUid, { pubDate: target.pubDate });
 const fileName = `${target.uid}.${target.version}.json`;
 const relativePath = join(dir, fileName);
 const buffer = await storage.read(relativePath);
-return JSON.parse(buffer.toString('utf-8')) as PageData;
+const parsed: unknown = JSON.parse(buffer.toString('utf-8'));
+if (!isValidDocumentData(parsed, { requireNonEmptyPages: true })) {
+  throw new Error(`Print-control file is not valid DocumentData (uid=${target.uid}, version=${target.version})`);
+}
+return parsed;
 ```
 
 ### 2.4 Loading Fonts/Colors/Images
@@ -588,7 +604,7 @@ In the PDF generation step, `data.x/y/width/height` is used to compute the regio
 
 #### 3.4.5 TableEngine
 
-`TableEngine.printPostData` generates, in order: (1) the table-wide item + `borderEdges`, (2) each cell's td item (background/diagonals), and (3) the framees inside cells. `borderEdges` is the result of converting the segments interpreted by `TableBorderStore.toSegments()` under border-collapse rules into absolute mm coordinates relative to the parent rect.
+`TableEngine.printPostData` generates, in order: (1) the table-wide item + `borderEdges`, (2) each cell's td item (background/diagonals), and (3) the frames inside cells. `borderEdges` is the result of converting the segments interpreted by `TableBorderStore.toSegments()` under border-collapse rules into absolute mm coordinates relative to the parent rect.
 
 ```typescript
 get printPostData(): PrintPostData[] {
@@ -710,7 +726,7 @@ const embedFonts = async (pdfDoc: PDFDocument, fonts: FontEntry[]): Promise<Font
 
 `renderPdf()` processes the `postData` array by **iterating over it twice**. This resolves the mismatch between the push order of `postData` and the PDF rendering order (z-index).
 
-`postData` is pushed from the layout-element engines in the order `table → td → framees inside cells → textFrame/image` (the table item comes before the cell items). Since PDF renders later-drawn items on top, a single loop would cause **the TD background to cover the table border**. To fix this:
+`postData` is pushed from the layout-element engines in the order `table → td → frames inside cells → textFrame/image` (the table item comes before the cell items). Since PDF renders later-drawn items on top, a single loop would cause **the TD background to cover the table border**. To fix this:
 
 1. **Pass 1 (backgrounds)**: Draw the `backgroundColor` of `td` and `frame` first. These must sit under borders/content, so they are processed first.
 2. **Pass 2 (borders + diagonals + content)**: Draw the `table`'s `borderEdges`, the `td`'s `diagonals`, the `frame`'s border, the `textFrame`'s `chars`, and `image`.
@@ -1390,6 +1406,7 @@ To solve this problem, an intermediary called a **snippet PDF** is used.
 
 ```
 Original image (EPS/TIFF/PDF)
+  ↓ findRgbInArtworkFile() / AD-7 RGB check (always on for all output modes)
   ↓ convertImageToPdf(): Ghostscript/ImageMagick
 Source PDF (single page, original quality preserved)
   ↓ imageToPdfSnippet(): apply clip path with pdf-lib + place cropped region
@@ -1571,7 +1588,7 @@ Option explanations.
 - `-dAutoFilter*Images=false`: no automatic filter selection
 - `-dColorImageFilter=/FlateEncode`, `-dGrayImageFilter=/FlateEncode`: force lossless FlateEncode
 
-This command converts EPS/PDF input to PDF in vector form or as high-resolution raster, preserving color information as much as possible.
+This command converts EPS/PDF input to PDF in vector form or as high-resolution raster, preserving color information as much as possible. For PDF/X-4 mode Ghostscript options (`-sDefaultCMYKProfile`, `--permit-file-read=<icc>`, font embedding, and halftone/transfer/OPI removal), see §12.4.
 
 #### 5.3.2 Raster Input (TIFF/JPG/PNG)
 
@@ -1587,7 +1604,7 @@ magick \
   "{output}"
 ```
 
-`-colorspace CMYK` forces the color space, and `-compress zip` applies lossless ZIP compression.
+`-colorspace CMYK` forces the color space, and `-compress zip` applies lossless ZIP compression. For PDF/X-4 embedded-artwork linting and ICC colour-management handling of raster inputs, see §12.4.
 
 ### 5.4 Clipping Path/Mask Extraction
 
@@ -1713,7 +1730,7 @@ It is split into year/month/day based on `pubDate`.
 
 ```typescript
 const pressPdfPath = buildStoragePath('press-pdf', target.companyUid, target.uid, 'pdf', { pubDate: target.pubDate });
-await storage.copyRaw(pressPdfPath, pdfPath); // streaming copy — the PDF is never buffered whole
+await storage.copyRaw(pressPdfPath, pressStorageSourcePath); // streaming copy — the PDF is never buffered whole
 ```
 
 ### 6.2 Output Copy
@@ -1721,15 +1738,92 @@ await storage.copyRaw(pressPdfPath, pdfPath); // streaming copy — the PDF is n
 If `OutputInfo.enablePressPdf === true` and `pressPdfTarget.type === 'LOCAL'`, the same PDF is copied to the output path.
 
 ```typescript
-if (target.output?.enablePressPdf === true) {
-  const parsed = parseOutputTarget(target.output.pressPdfTarget);
-  if (parsed !== null && parsed.type === 'LOCAL') {
-    const filename = `${buildFilename(target, parsed.filename)}.pdf`;
-    const outputPath = join(buildStorageDir('output', target.companyUid), 'press', filename);
-    await storage.copyRaw(outputPath, pdfPath);
-  } else if (parsed !== null && parsed.type === 'FTP') {
-    logger.log('FTP target not yet implemented, skipping', { uid: target.uid });
+const rawPressTarget = target.output?.enablePressPdf === true
+  ? target.output.pressPdfTarget
+  : null;
+const parsedPressTarget = target.output?.enablePressPdf === true
+  ? parseOutputTarget(rawPressTarget)
+  : null;
+const hasLocalPressDelivery = parsedPressTarget !== null && parsedPressTarget.type === 'LOCAL';
+
+if (
+  target.output?.enablePressPdf === true &&
+  rawPressTarget !== null &&
+  rawPressTarget !== undefined &&
+  parsedPressTarget === null
+) {
+  throw new Error(`Invalid pressPdfTarget configuration (uid=${target.uid})`);
+}
+
+let resolvedDeliveryOutputPath: { outputPath: string; filename: string } | null = null;
+if (hasLocalPressDelivery) {
+  const filename = `${buildFilename(target, parsedPressTarget.filename)}.pdf`;
+  const baseRelativeDir = join(buildStorageDir('output', target.companyUid), 'press');
+  const resolvedBaseDir = resolve(baseRelativeDir);
+  const resolvedOutputPath = resolve(baseRelativeDir, filename);
+  const rel = relative(resolvedBaseDir, resolvedOutputPath);
+  if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+    throw new Error(`Resolved press delivery path escapes output directory (uid=${target.uid}, filename=${filename})`);
   }
+  resolvedDeliveryOutputPath = { outputPath: join(baseRelativeDir, filename), filename };
+}
+
+// When PDF/X-4 AND enablePdf are both enabled, `pressStorageSourcePath` holds the
+// general PDF (PC conversion input) and `pressDeliveryPath` holds the validated PDF/X-4.
+// Otherwise both point to the single rendered PDF (PDF/X-4 when pdfx is set, else general).
+const savedPaths: string[] = [];
+const pressPdfPath = buildStoragePath('press-pdf', target.companyUid, target.uid, 'pdf', { pubDate: target.pubDate });
+await storage.copyRaw(pressPdfPath, pressStorageSourcePath);
+savedPaths.push(pressPdfPath);
+
+if (target.output?.enablePressPdf === true) {
+  if (resolvedDeliveryOutputPath !== null) {
+    const { outputPath, filename } = resolvedDeliveryOutputPath;
+    try {
+      await storage.copyRaw(outputPath, pressDeliveryPath);
+      savedPaths.push(outputPath);
+    } catch (deliveryError) {
+      await storage.delete(pressPdfPath).catch((deleteError: unknown) => {
+        logger.warn('Failed to roll back press PDF after delivery copy failure', {
+          path: pressPdfPath,
+          error: formatErrorMessage(deleteError),
+        });
+      });
+      throw deliveryError;
+    }
+    logger.log('Press PDF copied to output', { path: outputPath, filename });
+  } else if (parsedPressTarget !== null && parsedPressTarget.type === 'FTP') {
+    logger.warn(
+      'FTP target not yet implemented; skipping delivery copy (validated PDF/X-4 artifact is not persisted when enablePdf is true)',
+      { uid: target.uid, enablePdf: target.output.enablePdf, pdfStandard },
+    );
+  } else {
+    logger.warn('Press PDF enabled without pressPdfTarget; skipping delivery copy', {
+      uid: target.uid,
+    });
+  }
+}
+
+try {
+  await updateStatus(target.uid, nextStatus, target.version);
+} catch (statusError) {
+  if (isPrismaNotFoundError(statusError)) {
+    logger.warn('PrintControl version mismatch during status update; keeping saved artifacts', {
+      uid: target.uid,
+      version: target.version,
+      savedPaths,
+    });
+  } else {
+    await Promise.all(savedPaths.map((savedPath) =>
+      storage.delete(savedPath).catch((deleteError: unknown) => {
+        logger.warn('Failed to roll back saved press artifact after status update failure', {
+          path: savedPath,
+          error: formatErrorMessage(deleteError),
+        });
+      }),
+    ));
+  }
+  throw statusError;
 }
 ```
 
@@ -1755,6 +1849,8 @@ output/{companyUid}/press/{filename}.pdf
 
 For example, if the template is `%YYYY%MM%DD_%E_%S_%P` and the target has `pubDate=20250801`, `editionId=1`, `sectionCode=A`, `page=3`, the filename becomes `20250801_01_A_03.pdf`.
 
+> **Important:** `filename` templates must omit the `.pdf` extension because `press.ts` appends `.pdf` automatically (`${buildFilename(target, parsedPressTarget.filename)}.pdf`).
+
 ---
 
 ## 7. Configuration (Environment Variables, ICC Profiles)
@@ -1768,17 +1864,23 @@ DATABASE_URL="postgresql://user:password@localhost:5432/publix"
 STORAGE_BASE_DIR="/path/to/storage"
 PUBLIX_TEMP_DIR=""
 POTRACE_BACKEND="wasm"
+PDFX4_ICC_DIR=""
+PDFX4_QPDF_CHECK="false"
 ```
 
 - `DATABASE_URL`: Prisma/PostgreSQL connection string
-- `STORAGE_BASE_DIR`: storage root path. When unset, `apps/cts/pdf-gen/../../../../../storage` is the default.
+- `STORAGE_BASE_DIR`: storage root path. When unset, `src/lib/storage.ts` resolves `../../../../../storage` relative to itself (i.e., `<repo>/storage`).
 - `PUBLIX_TEMP_DIR`: temporary working directory. Used by `getTempDir()` from `@publix/core`.
 - `POTRACE_BACKEND`: Potrace execution backend, `wasm` (default, in-process potrace-wasm) or `cli` (system `potrace` binary). Used by the mask-channel tracing fallback (§5.4.3).
+- `PDFX4_ICC_DIR`: directory containing PDF/X-4 OutputIntent ICC profiles (defaults to `apps/cts/pdf-gen/icc/`).
+- `PDFX4_QPDF_CHECK`: when `true`, runs optional `qpdf --check` structural verification inside `validatePdfx4` (skipped with a warning if `qpdf` is not installed).
 
 `apps/cts/pdf-gen/src/lib/storage.ts` reads `process.env.STORAGE_BASE_DIR`.
 
 ```typescript
-const DEFAULT_BASE_DIR = new URL('../../../../storage', import.meta.url).pathname;
+import { fileURLToPath } from 'node:url';
+
+const DEFAULT_BASE_DIR = fileURLToPath(new URL('../../../../../storage', import.meta.url));
 export const storage = new LocalStorageProvider(
   process.env.STORAGE_BASE_DIR || DEFAULT_BASE_DIR,
 );
@@ -1786,14 +1888,14 @@ export const storage = new LocalStorageProvider(
 
 ### 7.2 ICC Profiles
 
-The `apps/cts/pdf-gen/icc/` directory contains the following ICC profiles.
+The `apps/cts/pdf-gen/icc/` directory contains the following ICC profiles (plus accompanying license files `LICENSE-*.txt`).
 
-- `WAN-IFRAnewspaper26v5.icc` (CMYK output)
-- `WAN-IFRAnewspaper26v5_gr.icc` (GRAY output)
+- `WAN-IFRAnewspaper26v5.icc` (CMYK output, `wan-ifra-newspaper26v5` preset)
+- `ISOcoated_v2_eci.icc` (CMYK output, `fogra39` preset)
+- `JapanColor2001Coated.icc` (CMYK output, `japan-color-2001-coated` preset)
+- `WAN-IFRAnewspaper26v5_gr.icc` (GRAY output — used by `tiffgray`, rejected as a PDF/X-4 OutputIntent)
 
-The current `press` branch's PDF generation code (`render-pdf.ts`) does not directly tag ICC profiles. The `tiff` branch uses these profiles with `-sDefaultCMYKProfile` and `-sOutputICCProfile` in the Ghostscript contone rendering step: CMYK pages are rendered with the `tiffscaled32` device using `WAN-IFRAnewspaper26v5.icc`, and GRAY pages with the `tiffgray` device using `WAN-IFRAnewspaper26v5_gr.icc`. At the press PDF stage, `pdf-lib` writes internal CMYK color values (`cmyk()`) as-is, and images often arrive carrying ICC information after being converted to CMYK in `convertImageToPdf()`.
-
-If ICC Output Intents need to be added to the press PDF in the future, the ICC profile must be registered in the `/OutputIntents` dictionary via `pdf-lib`'s `PDFOutputIntent` or `PDFContext`.
+When `OutputInfo.pdfStandard === 'PDFX4'`, `renderPdf()` passes the selected profile through `deduplicateIccStreams()` → `stampPdfx4()` → `validatePdfx4()` (§12) so the final PDF contains `/OutputIntents` with `/S /GTS_PDFX` and `/DestOutputProfile`. The `tiff` branch continues to use `WAN-IFRAnewspaper26v5.icc` / `WAN-IFRAnewspaper26v5_gr.icc` with Ghostscript contone rendering. In non-PDF/X-4 mode, `pdf-lib` writes internal CMYK colour values (`cmyk()`) as-is.
 
 ### 7.3 External Dependencies
 
@@ -1819,7 +1921,9 @@ try {
   await generatePressPdf(target);
 } catch (error) {
   logger.error('Press PDF generation failed', { uid: target.uid, error });
-  await updateStatusWithError(target.uid, target.version);
+  if (!isPrismaNotFoundError(error)) {
+    await updateStatusWithError(target.uid, target.version);
+  }
 }
 ```
 
@@ -1933,9 +2037,53 @@ This document was written with reference to the following source files.
 
 press PDF generation in `publix` is a two-stage approach: "compute the layout in the engine to extract coordinates, then redraw with pdf-lib".
 
-1. **DocumentEngine + PageEngine (layout-element, Node.js)** compute the layout tree — page engines adopted into a document engine so cross-page story threading is distributed before extraction — and return mm coordinates, fonts, character width ratios, CMYK colors, border edges, and diagonals for characters/images/framees/tables as `printPostData`.
+1. **DocumentEngine + PageEngine (layout-element, Node.js)** compute the layout tree — page engines adopted into a document engine so cross-page story threading is distributed before extraction — and return mm coordinates, fonts, character width ratios, CMYK colors, border edges, and diagonals for characters/images/frames/tables as `printPostData`.
 2. **pdf-lib + @publix/imaging** builds the page in 2 passes based on `printPostData`. Pass 1 draws td/frame background colors, and Pass 2 draws table border edges, td diagonals, frame borders, characters, and images.
 3. **Ghostscript/ImageMagick/Inkscape/Potrace** convert images to PDF and extract clipping paths and masks to preserve transparency and cropping.
 4. **Storage + output copy** saves the results, and the `PrintControl` status transitions to the next step.
 
 The key advantage of this structure is that it can reuse the layout engine's complex text wrapping and character width ratio calculations while still producing a CMYK PDF suited to the print shop. It runs in pure Node.js, so the execution environment is lightweight. The drawbacks are the dependence on external imaging tools and the need for precise tuning in coordinate conversion and clipping path handling.
+---
+
+## 12. PDF/X-4 Output Mode (ISO 15930-7:2010)
+
+### 12.1 Selection and configuration
+
+- `OutputInfo.pdfStandard` (`NONE` | `PDFX4`) and `OutputInfo.pdfx4OutputIntent` (OutputIntent preset ID) are selected in the CTS admin output settings dialog ("PDF 표준", "출력 의도").
+- `PDFX4` requires `enablePressPdf=true`, `enableTiff=false`, and a known preset ID. The API rejects invalid combined states; legacy `NULL` values are treated as `NONE`.
+- `print-control.ts` selects both fields into `PrintControlOutput`. `press.ts` loads the ICC through `loadPdfx4OutputIntent` and passes `Pdfx4Options` (`documentTitle = uid`, `documentKey = uid@version`) to `@publix/pdf-renderer`.
+
+### 12.2 Presets
+
+| Preset ID | OutputConditionIdentifier | RegistryName | ICC file |
+| --- | --- | --- | --- |
+| `wan-ifra-newspaper26v5` | `WAN-IFRAnewspaper26v5` | — (`Info` used) | `WAN-IFRAnewspaper26v5.icc` |
+| `fogra39` | `FOGRA39` | `http://www.color.org` | `ISOcoated_v2_eci.icc` |
+| `japan-color-2001-coated` | `JC200103` | `http://www.color.org` | `JapanColor2001Coated.icc` |
+
+- ICC files live in `apps/cts/pdf-gen/icc/` by default, or `PDFX4_ICC_DIR` when set. The loader also verifies each preset's expected ICC Profile ID to catch misplacement.
+- ICC redistribution licences were reviewed and confirmed on 2026-12-25 (plan §9 #5 & §11.15, `docs/plan/2026122405_PDFX4_ICC_LICENSE_REVIEW.md`): `ISOcoated_v2_eci` and `JapanColor2001Coated` allow conditional redistribution with bundled `LICENSE-*.txt`, and `WAN-IFRAnewspaper26v5` permits free use, redistribution, and commercial use per `https://wan-ifra.org/wpf/icc/`. All three `LICENSE-*.txt` files are bundled alongside the profiles.
+
+### 12.3 Environment variables
+
+- `PDFX4_ICC_DIR` — ICC preset directory (defaults to the app `icc/` directory, resolved from the package root so source and bundled runs agree).
+- `PDFX4_QPDF_CHECK` — `true` runs `qpdf --check` as an auxiliary structural check inside `validatePdfx4`. If `qpdf` is not installed (`ENOENT`), a warning is logged and the check is skipped. This is not a PDF/X-4 compliance rule.
+
+### 12.4 Pipeline and delivery contract
+
+1. Chunks are drawn with `renderPdf`: PDF/X-4 sets `TrimBox` on every page even with zero bleed, omits link annotations while preserving outlines, checks glyph coverage (`missingGlyphPolicy: error | skip`), assigns unique `ABCDEF+PostScriptName` subset tags and reuses one Font resource entry per font per page.
+2. Artwork (EPS/PDF/TIFF/etc.) runs AD-7 RGB detection for **all** output modes before conversion. EPS/PDF with RGB (DeviceRGB/CalRGB/RGB ICC, RGB inline image/pattern/shading/Separation alternate/group) fail with `R-RGB-SOURCE`; undetermined ICC/content fails with `R-ARTWORK-COLOR-UNDETERMINED`. In PDF/X-4 mode Ghostscript normalizes EPS/PDF to the selected output ICC via `-sDefaultCMYKProfile` (with `--permit-file-read=<icc>` under SAFER), embeds fonts, removes halftone/transfer/OPI and enforces CMYK; raster images with embedded ICC are either stripped (same Profile ID) or colour-managed to the OutputIntent (different Profile ID, profiles stripped).
+3. Embedded artwork is linted (`lintPdfx4ArtworkDocument`) before `embedPdf`; page transparency `/Group` (including indirect `/CS`) is copied into the internal Form. Duplicate ICCBased streams are deduplicated by Profile ID (`deduplicateIccStreams`), never merging `DestOutputProfile`.
+4. `stampPdfx4` rewrites the classic-xref PDF with `%PDF-1.6`, catalog `/OutputIntents` + `/Metadata`, Info (`Producer`, dates, `/Trapped /False`, `/GTS_PDFXVersion (PDF/X-4)`), embedded ICC, uncompressed XMP packet and trailer `/ID`.
+5. `validatePdfx4` verifies header/xref/ID, OutputIntent/ICC, XMP, Info crosswalk, boxes, actions, resources/content and spot consistency without loading the whole file. Only validated output is returned; temporary files are cleaned on success or failure.
+6. Delivery: PDF/X-4 applies to press PDF only. With `enablePdf=true` (PC PDF) two independent renders are made from the same PrintControl snapshot: the general PDF is stored to `press-pdf/...` (the PC conversion input) while the validated PDF/X-4 goes to the press output target (and `pressPdfTarget` must be valid). When `pressPdfTarget.type === 'FTP'` and `enablePdf=true`, the PDF/X-4 artifact is still rendered and validated (so compliance violations fail the job), a `warn` log is emitted, and delivery copy is skipped — the validated PDF/X-4 artifact is **not** persisted anywhere because FTP delivery is not yet implemented (only the general PDF is saved to `press-pdf/...`). When `enablePdf=false && enablePressPdf=true && pressPdfTarget=null`, the pipeline intentionally takes a storage-only path: it renders and validates the PDF/X-4 file, stores it to `press-pdf/...`, logs a warning that delivery copy is skipped, and transitions to `COMPLETE`. Failed PDF/X-4 is never substituted by the general PDF. TIFF output stays in general mode. Proof output uses the general render path plus AD-7.
+
+### 12.5 Known limitations (honest scope)
+
+- Korean print shops that require PDF/X-1a with flattened transparency are out of scope; PDF/X-4 keeps live transparency. Flattening / PDF/X-4p are documented as separate follow-up work in the plan (§10).
+- EPS fonts missing on the machine are silently substituted by Ghostscript (same as before).
+- Lab alternate-colour spot colours may be converted to process by Ghostscript; if a Separation/DeviceN remains in `convert-to-process` mode, lint fails with `R-CS-SPOT`. `preserve` mode is available for PDF workflows but not for CTS four-plate TIFF.
+- PDF-compatible `.ai` files go through ImageMagick (not Ghostscript) and are a known AD-7 limitation pending operational scan results.
+- `%PDF-1.6` is used for the header; the spec does not use the header version for conformance identification.
+- External commercial preflight (Acrobat Pro Preflight / callas pdfToolbox) is a manual one-time gate (A12/D3), not wired into runtime or CI.
+- FTP delivery is not yet implemented in `press.ts`: for `FTP` targets with `enablePdf=true` and `pdfStandard='PDFX4'`, the PDF/X-4 file is rendered and validated (so violations fail the job), a `warn` log is emitted, and the delivery copy is skipped without persisting the validated PDF/X-4 artifact.

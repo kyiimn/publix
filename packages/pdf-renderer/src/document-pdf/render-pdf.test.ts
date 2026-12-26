@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { join, dirname, resolve } from 'node:path';
@@ -10,6 +11,7 @@ import { PDFDocument, PDFArray, PDFContentStream, PDFStream, type PDFPage } from
 import type { DocumentData } from 'layout-element/engine';
 import { extractPostData } from './extract-post-data.js';
 import { renderPdf } from './render-pdf.js';
+import { MM_TO_PT } from './print-marks.js';
 import { mergePdfs } from './merge-pdfs.js';
 import { overlayImageOnPdf } from './overlay-image.js';
 import type { FontEntry } from './types.js';
@@ -18,8 +20,8 @@ const execFileAsync = promisify(execFile);
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-/** 임시 출력 루트 — 사전 승인된 /tmp/opencode 테스트 작업 영역. */
-const TEMP_BASE = '/tmp/opencode';
+/** 임시 출력 루트. */
+const TEMP_BASE = tmpdir();
 
 const FONT_TTF_PATH = resolve(
   __dirname,
@@ -30,7 +32,6 @@ const FONT_FAMILY = 'Myoungjo';
 const PAGE_WIDTH_MM = 257;
 const PAGE_HEIGHT_MM = 370;
 const PAGE_COUNT = 3;
-const MM_TO_PT = 72 / 25.4;
 /** 각 면을 식별 가능하게 하는 고유 접미사 — 병합 순서·내용 검증용. */
 const PAGE_TEXT_BASE = '가나다라마바사아자차카타파하'.repeat(10);
 
@@ -145,11 +146,22 @@ const loadAndAssertPages = async (pdfPath: string): Promise<PDFDocument> => {
  * @returns 공백이 제거된 텍스트 스트림
  * @throws gs 실행 실패 시 그대로 전파된다
  */
+const GS_TEST_TIMEOUT_MS = 60_000;
+const GS_TEST_MAX_BUFFER_BYTES = 16 * 1024 * 1024;
+
 const extractTextViaGhostscript = async (pdfPath: string): Promise<string> => {
   const txtPath = `${pdfPath}.txt`;
-  await execFileAsync('gs', ['-sDEVICE=txtwrite', '-o', txtPath, pdfPath]);
-  const text = await readFile(txtPath, 'utf-8');
-  return text.replace(/\s+/g, '');
+  try {
+    await execFileAsync(
+      'gs',
+      ['-q', '-dSAFER', '-dBATCH', '-dNOPAUSE', '-sDEVICE=txtwrite', '-o', txtPath, pdfPath],
+      { timeout: GS_TEST_TIMEOUT_MS, maxBuffer: GS_TEST_MAX_BUFFER_BYTES },
+    );
+    const text = await readFile(txtPath, 'utf-8');
+    return text.replace(/\s+/g, '');
+  } finally {
+    await rm(txtPath, { force: true });
+  }
 };
 
 const decodeRawContent = (raw: Uint8Array): string => {
@@ -244,11 +256,10 @@ describe('renderPdf — 청크 렌더링 + 순수 Node xref 결합', () => {
 
     await loadAndAssertPages(result.finalPdfPath);
 
-    // 결합 후 청크 임시 파일이 정리됐는지 확인
-    for (const chunkName of ['step4-chunk-0.pdf', 'step4-chunk-1.pdf']) {
-      const chunkPath = join(outputDir, chunkName);
-      await expect(stat(chunkPath)).rejects.toThrow();
-    }
+    // 결합 후 청크 임시 파일(step4-chunk-<uuid>-<n>.pdf)이 정리됐는지 확인
+    const entries = await readdir(outputDir);
+    const leftoverChunks = entries.filter((name) => /^step4-chunk-.*\.pdf$/.test(name));
+    expect(leftoverChunks).toEqual([]);
   });
 
   it('병합 무결성: 결합 산출물의 추출 텍스트가 단일 청크 산출물과 완전히 동일하다', async () => {
@@ -325,8 +336,9 @@ describe('renderPdf — 청크 렌더링 + 순수 Node xref 결합', () => {
       skipPathExtraction: true,
     });
     const tokens = readContentTokens(page);
-    expect(tokens).toContain('W');
-    expect(tokens).toContain('n');
+    const hasAdjacentClip = tokens.some((token, idx) => token === 'W' && tokens[idx + 1] === 'n');
+    expect(hasAdjacentClip).toBe(true);
+    expect(tokens).toContain('c');
     expect(tokens).toContain('cm');
   });
 
@@ -334,7 +346,7 @@ describe('renderPdf — 청크 렌더링 + 순수 Node xref 결합', () => {
     const finalPdfPath = await renderDocument(buildRoundedFrameDocument(30));
     const loaded = await PDFDocument.load(await readFile(finalPdfPath));
     const tokens = readContentTokens(loaded.getPage(0));
-    expect(tokens).toContain('c');
+    expect(tokens.filter((token) => token === 'c').length).toBeGreaterThanOrEqual(4);
     expect(tokens).toContain('cm');
   });
 });

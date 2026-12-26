@@ -4,10 +4,12 @@
  * @module image/thumbnail
  */
 
-import { exec } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { isFileValid, quietUnlinkAsync } from '@publix/core';
+import { IMAGING_EXEC_OPTIONS, normalizeMagickPath } from './image-to-pdf.js';
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 /** Default maximum dimension (width or height) for thumbnails. */
 const DEFAULT_MAX_DIMENSION = 512;
@@ -39,7 +41,26 @@ export const generateThumbnail = async (
   outputPath: string,
   maxDimension: number = DEFAULT_MAX_DIMENSION,
 ): Promise<string> => {
-  const command = `magick "${inputPath}" -resize '${maxDimension}x${maxDimension}>' "${outputPath}"`;
-  await execAsync(command);
+  if (!Number.isSafeInteger(maxDimension) || maxDimension <= 0) {
+    throw new Error(`maxDimension must be a positive safe integer (got ${String(maxDimension)})`);
+  }
+  const safeInput = normalizeMagickPath(inputPath);
+  const safeOutput = normalizeMagickPath(outputPath, { forbidPercent: true });
+  let succeeded = false;
+  try {
+    await execFileAsync(
+      'magick',
+      [safeInput, '-resize', `${maxDimension}x${maxDimension}>`, safeOutput],
+      IMAGING_EXEC_OPTIONS,
+    );
+    if (!(await isFileValid(safeOutput))) {
+      throw new Error(`Thumbnail generation produced missing or empty output: ${outputPath}`);
+    }
+    succeeded = true;
+  } finally {
+    if (!succeeded) {
+      await quietUnlinkAsync(safeOutput);
+    }
+  }
   return outputPath;
 };

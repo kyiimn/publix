@@ -39,3 +39,38 @@ export { overlayImageOnPdf } from './overlay-image.js';
 export { imageToPdfSnippet } from './image-to-pdf-snippet.js';
 export { isValidDocumentData } from './validate-document-data.js';
 export type { ValidateDocumentDataOptions } from './validate-document-data.js';
+export * from './pdfx4/index.js';
+export {
+  flattenPdf,
+  resolveFlattenPdfBin,
+  FLATTEN_PDF_BIN_ENV,
+  DEFAULT_FLATTEN_DPI,
+} from './flatten-pdf.js';
+export type { FlattenPdfOptions } from './flatten-pdf.js';
+export {
+  decodePdfHexString,
+  decodePdfLiteralString,
+  decodePdfName,
+  decodePdfNameBytes,
+  decodePdfTextBytes,
+  getDictEntry,
+  getPdfDictKeyCollisions,
+  getPdfDictRawKey,
+  parseTokensToObject,
+} from './pdf-object-tree.js';
+export type { PdfValue } from './pdf-object-tree.js';
+export {
+  findRgbInArtworkDocument,
+  findRgbInArtworkFile,
+  inspectPdfFileRgb,
+  inspectArtworkFileRgb,
+  ArtworkRgbError,
+  ArtworkColorUndeterminedError,
+} from './find-rgb-in-artwork.js';
+export type { ArtworkRgbFinding } from './find-rgb-in-artwork.js';
+export { readContentOperations } from './pdf-content-reader.js';
+export type { ContentOperation, ContentOperand } from './pdf-content-reader.js';
+export { createPdfLibDocumentReader } from './pdf-lib-node-reader.js';
+export type { PdfLibReaderOptions } from './pdf-lib-node-reader.js';
+export { collectPdfPages } from './pdf-resource-walker.js';
+export type { CollectedPage, PdfNodeReader } from './pdf-resource-walker.js';

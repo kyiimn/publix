@@ -518,19 +518,22 @@ model Unit {
 }
 
 model OutputPreset {
-  uid              String   @id @default(uuid())
-  companyUid       String   @map("company_uid")
-  name             String   @db.VarChar(128)
-  enablePdf        Boolean  @default(false) @map("enable_pdf")
-  enablePressPdf   Boolean  @default(false) @map("enable_press_pdf")
-  enableTiff       Boolean  @default(false) @map("enable_tiff")
-  enableCropMarks  Boolean  @default(false) @map("enable_crop_marks")
-  enableBleedMarks Boolean  @default(false) @map("enable_bleed_marks")
-  pdfTarget        Json?    @map("pdf_target")
-  pressPdfTarget   Json?    @map("press_pdf_target")
-  tiffTarget       Json?    @map("tiff_target")
-  createdAt        DateTime @default(now()) @map("created_at")
-  updatedAt        DateTime @updatedAt @map("updated_at")
+  uid               String   @id @default(uuid())
+  companyUid        String   @map("company_uid")
+  name              String   @db.VarChar(128)
+  enablePdf         Boolean  @default(false) @map("enable_pdf")
+  enablePressPdf    Boolean  @default(false) @map("enable_press_pdf")
+  enableTiff        Boolean  @default(false) @map("enable_tiff")
+  enableCropMarks   Boolean  @default(false) @map("enable_crop_marks")
+  enableBleedMarks  Boolean  @default(false) @map("enable_bleed_marks")
+  pdfTarget         Json?    @map("pdf_target")
+  pressPdfTarget    Json?    @map("press_pdf_target")
+  tiffTarget        Json?    @map("tiff_target")
+  pdfStandard       String?  @map("pdf_standard")
+  pdfx4OutputIntent String?  @map("pdfx4_output_intent")
+  spotColorPolicy   String?  @map("spot_color_policy")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
 
   company Company @relation(fields: [companyUid], references: [uid], onDelete: Cascade)
 
@@ -807,7 +810,7 @@ model OutputJob {
   bookUid         String?             @map("book_uid")
   documentUid     String?             @map("document_uid")
   outputPresetUid String?             @map("output_preset_uid")
-  options         Json? // printMarks, outputMode('pages'|'spreads'), includeBookmarks 등
+  options         Json? // printMarks, outputMode('pages'|'spreads'), pdfx4, documentUids, resolvedFromPresetUid 등
   status          OutputJobStatus     @default(QUEUED)
   progress        Int                 @default(0) // 0..100
   workerId        String?             @map("worker_id") @db.VarChar(100)

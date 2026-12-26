@@ -7,11 +7,14 @@
  * @module image/image-meta-extended
  */
 
-import { exec } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import type { ImageMeta } from './image-meta.js';
+import { createLogger } from '@publix/core';
+import { DEFAULT_IMAGE_DPI, parseIdentifyDpi, parsePositiveInt, type ImageMeta } from './image-meta.js';
+import { IMAGING_EXEC_OPTIONS, normalizeMagickPath } from './image-to-pdf.js';
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
+const logger = createLogger('image-meta-extended');
 
 /** Colorspace classification used by print workflows. */
 export type ColorType = 'CMYK' | 'GRAY' | 'RGB';
@@ -26,6 +29,7 @@ export type ImageMetaExtended = ImageMeta & {
  *
  * @param raw - Raw colorspace string from `magick identify` (e.g. `"sRGB"`, `"CMYK"`, `"Gray"`).
  * @returns The classified {@link ColorType}.
+ * @throws This function does not throw.
  */
 const classifyColorspace = (raw: string): ColorType => {
   if (raw === 'CMYK') return 'CMYK';
@@ -42,6 +46,7 @@ const classifyColorspace = (raw: string): ColorType => {
  *
  * @param inputPath - Absolute path to the image file.
  * @returns {@link ImageMetaExtended} with width, height, dpi, and colorType.
+ * @throws This function does not throw.
  *
  * @example
  * ```typescript
@@ -53,21 +58,18 @@ export const getImageMetaExtended = async (
   inputPath: string,
 ): Promise<ImageMetaExtended> => {
   try {
-    const { stdout } = await execAsync(
-      `magick identify -format "%w|%h|%x|%y|%[colorspace]" "${inputPath}[0]"`,
+    const safeInput = normalizeMagickPath(inputPath);
+    const { stdout } = await execFileAsync(
+      'magick',
+      ['identify', '-format', '%w|%h|%x|%y|%[colorspace]', `${safeInput}[0]`],
+      IMAGING_EXEC_OPTIONS,
     );
 
     const parts = stdout.trim().split('|');
-    const width = parseInt(parts[0] ?? '0', 10) || 0;
-    const height = parseInt(parts[1] ?? '0', 10) || 0;
-    let dpi = parseFloat(parts[2] ?? '72') || 72;
+    const width = parsePositiveInt(parts[0]);
+    const height = parsePositiveInt(parts[1]);
+    const dpi = parseIdentifyDpi(parts[2]);
     const colorspaceRaw = (parts[4] ?? 'sRGB').trim();
-
-    if (parts[2]?.toLowerCase().includes('centimeter')) {
-      dpi = Math.round(dpi * 2.54);
-    }
-
-    if (!dpi || dpi <= 0) dpi = 72;
 
     return {
       width,
@@ -75,7 +77,8 @@ export const getImageMetaExtended = async (
       dpi,
       colorType: classifyColorspace(colorspaceRaw),
     };
-  } catch {
-    return { width: 0, height: 0, dpi: 72, colorType: 'RGB' };
+  } catch (error) {
+    logger.debug('Failed to read extended image metadata; returning defaults', { inputPath, error });
+    return { width: 0, height: 0, dpi: DEFAULT_IMAGE_DPI, colorType: 'RGB' };
   }
 };

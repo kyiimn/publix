@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { extractSvgPathDataEx } from './svg-path-data.js';
+import { extractSvgPathData, extractSvgPathDataEx } from './svg-path-data.js';
 
 /**
  * 임시 SVG 파일을 만들어 extractSvgPathDataEx 로 파싱하는 헬퍼.
@@ -125,5 +125,120 @@ describe('extractSvgPathDataEx — transform 정규화', () => {
       </svg>`);
     expect(result?.viewBoxWidth).toBe(120);
     expect(result?.viewBoxHeight).toBe(80);
+  });
+});
+
+describe('extractSvgPathDataEx — 나머지 커맨드 직렬화', () => {
+  it('Cubic Bézier(C) 커맨드를 정규형으로 직렬화한다', async () => {
+    const result = await parseSvg(`
+      <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+        <path d="M 0 0 C 10 0 20 10 30 10"/>
+      </svg>`);
+    expect(result?.d).toBe('M 0 0 C 10 0 20 10 30 10');
+  });
+
+  it('Quadratic(Q) 커맨드를 정규형으로 직렬화한다', async () => {
+    const result = await parseSvg(`
+      <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+        <path d="M 0 0 Q 5 10 10 0"/>
+      </svg>`);
+    expect(result?.d).toBe('M 0 0 Q 5 10 10 0');
+  });
+
+  it('Smooth cubic(S)는 직전 제어점을 반사해 C로 확장한다', async () => {
+    const result = await parseSvg(`
+      <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+        <path d="M 0 0 C 10 10 20 10 30 0 S 50 0 60 10"/>
+      </svg>`);
+    expect(result?.d).toBe('M 0 0 C 10 10 20 10 30 0 C 40 -10 50 0 60 10');
+  });
+
+  it('직전 커맨드가 C가 아닌 S는 현재 점을 첫 제어점으로 반사한다', async () => {
+    const result = await parseSvg(`
+      <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+        <path d="M 0 0 S 20 0 30 10"/>
+      </svg>`);
+    expect(result?.d).toBe('M 0 0 C 0 0 20 0 30 10');
+  });
+
+  it('Smooth quadratic(T)는 직전 제어점을 반사해 Q로 확장한다', async () => {
+    const result = await parseSvg(`
+      <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+        <path d="M 0 0 Q 10 10 20 0 T 40 0"/>
+      </svg>`);
+    expect(result?.d).toBe('M 0 0 Q 10 10 20 0 Q 30 -10 40 0');
+  });
+
+  it('직전 커맨드가 Q가 아닌 T는 현재 점을 제어점으로 반사한다', async () => {
+    const result = await parseSvg(`
+      <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+        <path d="M 0 0 T 40 0"/>
+      </svg>`);
+    expect(result?.d).toBe('M 0 0 Q 0 0 40 0');
+  });
+
+  it('Elliptical arc(A)는 직렬화에서 건너뛴다', async () => {
+    const result = await parseSvg(`
+      <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+        <path d="M 0 0 A 5 5 0 0 1 10 10"/>
+      </svg>`);
+    expect(result?.d).toBe('M 0 0');
+  });
+});
+
+describe('extractSvgPathDataEx — transform 함수 분기', () => {
+  it('rotate(180)은 점을 원점 대칭으로 뒤집는다', async () => {
+    const result = await parseSvg(`
+      <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+        <path d="M 10 0 L 20 0" transform="rotate(180)"/>
+      </svg>`);
+    expect(result?.d).toBe('M -10 0 L -20 0');
+  });
+
+  it('미지원 transform 함수가 섞이면 path를 클립에서 제외한다', async () => {
+    const result = await parseSvg(`
+      <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+        <path d="M 0 0 L 10 0" transform="scale(2) perspective(400)"/>
+      </svg>`);
+    expect(result).toBeNull();
+  });
+});
+
+describe('extractSvgPathData — 원시 d 속성 추출', () => {
+  const writeSvg = async (svg: string): Promise<string> => {
+    const filePath = join(tmpdir(), `svg-path-raw-${Date.now()}-${Math.random().toString(36).slice(2)}.svg`);
+    await fs.writeFile(filePath, svg, 'utf-8');
+    return filePath;
+  };
+
+  it('path 요소의 d 속성값을 반환한다', async () => {
+    const file = await writeSvg('<svg><path d="M 0 0 L 10 10"/></svg>');
+    try {
+      await expect(extractSvgPathData(file)).resolves.toBe('M 0 0 L 10 10');
+    } finally {
+      await fs.rm(file, { force: true });
+    }
+  });
+
+  it('path가 없으면 일반 d 속성으로 폴백한다', async () => {
+    const file = await writeSvg('<svg><g d="M 5 5"/></svg>');
+    try {
+      await expect(extractSvgPathData(file)).resolves.toBe('M 5 5');
+    } finally {
+      await fs.rm(file, { force: true });
+    }
+  });
+
+  it('d 속성이 없으면 null을 반환한다', async () => {
+    const file = await writeSvg('<svg><rect/></svg>');
+    try {
+      await expect(extractSvgPathData(file)).resolves.toBeNull();
+    } finally {
+      await fs.rm(file, { force: true });
+    }
+  });
+
+  it('파일이 없으면 null을 반환한다', async () => {
+    await expect(extractSvgPathData('/nonexistent/absent.svg')).resolves.toBeNull();
   });
 });

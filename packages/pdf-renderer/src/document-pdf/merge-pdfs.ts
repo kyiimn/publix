@@ -1,20 +1,50 @@
-import { copyFile, open, readFile } from 'node:fs/promises';
+/**
+ * Streaming pure-Node.js xref-level PDF chunk merger.
+ *
+ * Combines flat classic-xref chunk PDFs saved with `useObjectStreams: false`
+ * without buffering full chunk contents in memory.
+ *
+ * @module document-pdf/merge-pdfs
+ */
+
+import { open } from 'node:fs/promises';
+import type { FileHandle } from 'node:fs/promises';
 import { createLogger } from '@publix/core';
 import {
-  findNameAfterName,
-  findNumAfterName,
-  findRefAfterName,
-  findRefArrayAfterName,
-  parseObjectHeader,
   patchObjectDictRefs,
   tokenizePdfObjectBody,
 } from './xref-tokenizer.js';
+import {
+  assertFileUnchanged,
+  copyFileRange,
+  copyObjectRemainder,
+  createOffsetWriter,
+  ensureTrailingPdfWhitespace,
+  formatClassicXrefTable,
+  getObjectExtentEnd,
+  isSameFile,
+  parseClassicXrefFromBuffer,
+  readClassicXrefStreaming,
+  readObjectPrefix,
+  toFileStatSnapshot,
+  writeAtomically,
+  type ClassicXrefInfo,
+  type FileStatSnapshot,
+} from './classic-xref-reader.js';
+import { getDictEntry, parseTokensToObject, type PdfValue } from './pdf-object-tree.js';
 
 const logger = createLogger('MergePdfs');
 
+/** Reserved object numbers in the merged output PDF. */
+const CATALOG_OBJ_NUM = 1;
+const ROOT_PAGES_OBJ_NUM = 2;
+const FIRST_CHUNK_OBJ_NUM = 3;
+
+/** Options accepted by {@link mergePdfs}. */
 export type MergePdfsOptions = {
   /** 오름차순 페이지 순서로 병합할 청크 PDF 경로들. */
   inputPaths: string[];
+  /** 병합된 최종 PDF 출력 경로 (입력 경로와 달라야 한다). */
   outputPath: string;
 };
 
@@ -36,45 +66,8 @@ type ChunkInfo = {
   pagesRootNewNum: number;
   /** 청크 면 수. */
   pageCount: number;
-};
-
-/**
- * 공백을 건너뛴 위치를 반환한다.
- *
- * @param bytes - 대상 바이트
- * @param pos - 시작 위치
- * @returns 공백이 아닌 첫 위치
- */
-const skipWhitespace = (bytes: Buffer, pos: number): number => {
-  let i = pos;
-  while (i < bytes.length) {
-    const code = bytes[i];
-    if (code === undefined
-      || (code !== 0x00 && code !== 0x09 && code !== 0x0a && code !== 0x0c && code !== 0x0d && code !== 0x20)) {
-      break;
-    }
-    i++;
-  }
-  return i;
-};
-
-/**
- * 현재 위치에서 10진수 런(run)을 읽는다.
- *
- * @param bytes - 대상 바이트
- * @param pos - 시작 위치 (공백은 사전에 건너뛴 것으로 가정)
- * @returns 파싱된 정수와 다음 위치
- * @throws 숫자가 없으면 Error
- */
-const readNumber = (bytes: Buffer, pos: number): { value: number; next: number } => {
-  let i = pos;
-  while (i < bytes.length) {
-    const code = bytes[i];
-    if (code === undefined || code < 0x30 || code > 0x39) break;
-    i++;
-  }
-  if (i === pos) throw new Error(`mergePdfs: expected a number at byte ${pos}`);
-  return { value: Number(bytes.toString('latin1', pos, i)), next: i };
+  /** 1단계에서 관측한 파일 메타데이터 스냅샷 (2단계 변경 감지용). */
+  stat: FileStatSnapshot;
 };
 
 /**
@@ -86,96 +79,13 @@ const readNumber = (bytes: Buffer, pos: number): { value: number; next: number }
  *
  * @param bytes - 청크 PDF 전체 바이트
  * @returns 오프셋 맵·xref 시작 위치·트레일러 루트/Info
- * @throws PDF 헤더·`startxref`·`xref` 키워드·서브섹션 파싱 실패 시 Error
+ * @throws {Error} PDF 헤더·`startxref`·`xref` 키워드·서브섹션 파싱 실패 시 Error
  */
-const parseChunkXref = (
+export const parseChunkXref = (
   bytes: Buffer,
 ): { offsets: Map<number, number>; sortedOffsets: number[]; xrefStart: number; rootNum: number; infoNum: number | undefined } => {
-  if (bytes.subarray(0, 5).toString('latin1') !== '%PDF-') {
-    throw new Error('mergePdfs: input is not a PDF (missing %PDF- header)');
-  }
-  const startxrefIdx = bytes.lastIndexOf('startxref');
-  if (startxrefIdx < 0) throw new Error('mergePdfs: missing startxref');
-  const offsetCursor = skipWhitespace(bytes, startxrefIdx + 'startxref'.length);
-  const { value: xrefStart, next: afterXrefOffset } = readNumber(bytes, offsetCursor);
-  if (bytes.subarray(xrefStart, xrefStart + 4).toString('latin1') !== 'xref') {
-    throw new Error(
-      'mergePdfs: chunk uses a cross-reference/object stream — save chunks with pdf-lib save({ useObjectStreams: false })',
-    );
-  }
-
-  const offsets = new Map<number, number>();
-  let i = xrefStart + 4;
-  for (;;) {
-    i = skipWhitespace(bytes, i);
-    if (bytes.subarray(i, i + 7).toString('latin1') === 'trailer') break;
-    const { value: firstNum, next: afterFirst } = readNumber(bytes, i);
-    i = skipWhitespace(bytes, afterFirst);
-    const { value: entryCount, next: afterCount } = readNumber(bytes, i);
-    i = skipWhitespace(bytes, afterCount);
-    for (let entry = 0; entry < entryCount; entry++) {
-      i = skipWhitespace(bytes, i);
-      const { value: objOffset, next: afterObjOffset } = readNumber(bytes, i);
-      i = skipWhitespace(bytes, afterObjOffset);
-      const { value: _gen, next: afterGen } = readNumber(bytes, i);
-      i = skipWhitespace(bytes, afterGen);
-      const entryType = bytes[i];
-      i++;
-      if (entryType === 0x6e /* 'n' */) {
-        offsets.set(firstNum + entry, objOffset);
-      } else if (entryType === 0x66 /* 'f' */) {
-        // free 엔트리 — 객체 없음
-      } else {
-        throw new Error(`mergePdfs: malformed xref entry type "${String.fromCharCode(entryType ?? 0x3f)}" at byte ${i - 1}`);
-      }
-    }
-  }
-
-  // 트레일러 사전
-  const trailerBody = bytes.subarray(i + 'trailer'.length, startxrefIdx);
-  const { tokens: trailerTokens } = tokenizePdfObjectBody(trailerBody);
-  const root = findRefAfterName(trailerTokens, 'Root');
-  if (root === undefined) throw new Error('mergePdfs: trailer has no /Root');
-  if (root.gen !== 0) throw new Error('mergePdfs: trailer /Root generation must be 0');
-  for (const unsupported of ['XRefStm', 'Prev', 'Encrypt']) {
-    if (trailerTokens.some((token) => token.kind === 'name' && token.text === unsupported)) {
-      throw new Error(`mergePdfs: unsupported trailer entry /${unsupported} — chunk must be single-section classic xref`);
-    }
-  }
-  const info = findRefAfterName(trailerTokens, 'Info');
-
-  const sortedOffsets = [...offsets.values()].sort((a, b) => a - b);
-  return { offsets, sortedOffsets, xrefStart, rootNum: root.target, infoNum: info?.target };
-};
-
-/** 객체 extent 계산에 필요한 청크 xref 상태. */
-type ChunkExtentSource = {
-  offsets: Map<number, number>;
-  sortedOffsets: number[];
-  xrefStart: number;
-};
-
-/**
- * 청크에서 객체 하나의 바이트(extent: 다음 객체 시작 직전, 마지막 객체는
- * xref 테이블 시작 직전까지)를 잘라낸다.
- *
- * @param source - 청크 xref 상태
- * @param bytes - 청크 PDF 바이트
- * @param objNum - 객체 번호
- * @returns 객체 바이트(헤더 포함)
- * @throws xref에 없는 객체 번호면 Error
- */
-const readObjectBytes = (source: ChunkExtentSource, bytes: Buffer, objNum: number): Buffer => {
-  const offset = source.offsets.get(objNum);
-  if (offset === undefined) throw new Error(`mergePdfs: object ${objNum} not present in chunk xref`);
-  let end = source.xrefStart;
-  for (const candidate of source.sortedOffsets) {
-    if (candidate > offset) {
-      end = candidate;
-      break;
-    }
-  }
-  return bytes.subarray(offset, end);
+  const { offsets, sortedOffsets, xrefStart, rootNum, infoNum } = parseClassicXrefFromBuffer(bytes);
+  return { offsets, sortedOffsets, xrefStart, rootNum, infoNum };
 };
 
 /**
@@ -190,71 +100,128 @@ const readObjectBytes = (source: ChunkExtentSource, bytes: Buffer, objNum: numbe
  * @param dict - 참조가 패치된 사전 바이트 (스트림 없는 객체 전체 본문)
  * @param parentNum - 부모 Pages 노드의 객체 번호 (결합문서 루트 = 2)
  * @returns `/Parent`가 주입된 사전 바이트
- * @throws 닫는 `>>`가 없으면 Error
+ * @throws {Error} 이미 `/Parent`가 있거나 사전이 잘못되었거나 닫는 `>>`가 없으면 Error
  */
 const injectParentReference = (dict: Buffer, parentNum: number): Buffer => {
-  const close = dict.lastIndexOf('>>');
-  if (close < 0) throw new Error('mergePdfs: pages tree node has no closing >> dictionary delimiter');
+  const { tokens } = tokenizePdfObjectBody(dict);
+  const parsed = parseTokensToObject(tokens, dict, 0);
+  if (parsed === null || parsed.value.kind !== 'dict') {
+    throw new Error('mergePdfs: pages tree node is not a valid dictionary');
+  }
+  if (parsed.value.entries.has('Parent')) {
+    throw new Error('mergePdfs: chunk root /Pages node already contains a /Parent entry');
+  }
+  const closingToken = tokens[parsed.nextIndex - 1];
+  if (closingToken === undefined || closingToken.kind !== 'punct' || closingToken.text !== '>>') {
+    throw new Error('mergePdfs: pages tree node has no closing >> dictionary delimiter');
+  }
+  const close = closingToken.start;
   const prefix = dict.subarray(0, close);
   const suffix = dict.subarray(close);
   return Buffer.concat([
     prefix,
-    Buffer.from(`/Parent ${parentNum} 0 R\n`, 'latin1'),
+    Buffer.from(`\n/Parent ${parentNum} 0 R\n`, 'latin1'),
     suffix,
   ]);
 };
 
 /**
- * 청크 하나를 파싱해 전역 번호를 배정한다 — 카탈로그와 `/Info`는 폐기하고
- * (결합문서가 새 카탈로그를 갖는다), 청크의 페이지 트리 루트는 새 루트의
- * 중간 노드로 유지된다(페이지의 `/Parent` 참조가 그대로 유효하기 위해).
+ * 청크의 비스트림 간접 객체를 중첩 {@link PdfValue} 사전으로 파싱한다.
  *
- * @param bytes - 청크 PDF 전체 바이트
+ * @param handle - 열려 있는 청크 파일 핸들
+ * @param xref - 클래식 xref 메타데이터
+ * @param objNum - 파싱할 객체 번호
+ * @returns 파싱된 사전 객체
+ * @throws {Error} 객체가 없거나 스트림이거나 사전으로 파싱되지 않으면 Error
+ */
+const parseChunkObjectDict = async (
+  handle: FileHandle,
+  xref: ClassicXrefInfo,
+  objNum: number,
+): Promise<PdfValue> => {
+  const prefix = await readObjectPrefix(handle, xref, objNum);
+  if (prefix.streamStart !== undefined) {
+    throw new Error(`mergePdfs: object ${objNum} must not be a stream`);
+  }
+  const body = prefix.buf.subarray(prefix.bodyStart);
+  const parsed = parseTokensToObject(prefix.tokens, body, 0);
+  if (parsed === null || parsed.value.kind !== 'dict') {
+    throw new Error(`mergePdfs: object ${objNum} is not a valid dictionary`);
+  }
+  return parsed.value;
+};
+
+/**
+ * 청크 하나를 스트리밍으로 파싱해 전역 번호를 배정한다 — 카탈로그와 `/Info`는
+ * 폐기하고 (결합문서가 새 카탈로그를 갖는다), 청크의 페이지 트리 루트는 새
+ * 루트의 중간 노드로 유지된다(페이지의 `/Parent` 참조가 그대로 유효하기 위해).
+ *
+ * @param handle - 열려 있는 청크 파일 핸들
  * @param nextObjNum - 이 청크에 배정할 다음 전역 객체 번호 (3부터 시작)
  * @returns 청크 파싱 상태와 갱신된 다음 번호
- * @throws 구조가 계약(평면 페이지 트리·gen 0·/Count 일치)을 위반하면 Error
+ * @throws {Error} 구조가 계약(평면 페이지 트리·gen 0·/Count 일치·중복 없는 /Kids)을 위반하면 Error
  */
-const buildChunkInfo = (
-  bytes: Buffer,
+const buildChunkInfoStreaming = async (
+  handle: FileHandle,
   nextObjNum: number,
-): { info: ChunkInfo; nextObjNum: number } => {
-  const { offsets, sortedOffsets, xrefStart, rootNum, infoNum } = parseChunkXref(bytes);
-  const extentSource: ChunkExtentSource = { offsets, sortedOffsets, xrefStart };
-
-  const getObjectTokens = (objNum: number) => {
-    const objBytes = readObjectBytes(extentSource, bytes, objNum);
-    const { bodyStart } = parseObjectHeader(objBytes);
-    return tokenizePdfObjectBody(objBytes.subarray(bodyStart)).tokens;
-  };
+): Promise<{ info: ChunkInfo; nextObjNum: number }> => {
+  const st = await handle.stat();
+  const statSnapshot = toFileStatSnapshot(st);
+  const xref = await readClassicXrefStreaming(handle);
+  const { offsets, sortedOffsets, xrefStart, rootNum, infoNum } = xref;
 
   // 카탈로그 → 페이지 트리 루트
-  const catalogTokens = getObjectTokens(rootNum);
-  if (findNameAfterName(catalogTokens, 'Type') !== 'Catalog') {
+  const catalog = await parseChunkObjectDict(handle, xref, rootNum);
+  const catalogType = getDictEntry(catalog, 'Type');
+  if (catalogType?.kind !== 'name' || catalogType.value !== 'Catalog') {
     throw new Error('mergePdfs: chunk /Root does not reference a /Catalog object');
   }
-  const pagesRef = findRefAfterName(catalogTokens, 'Pages');
-  if (pagesRef === undefined || pagesRef.gen !== 0) {
+  const pagesRef = getDictEntry(catalog, 'Pages');
+  if (pagesRef === undefined || pagesRef.kind !== 'ref' || pagesRef.gen !== 0) {
     throw new Error('mergePdfs: chunk catalog has no gen-0 /Pages reference');
   }
   const pagesRootNum = pagesRef.target;
 
   // 페이지 트리 루트 — Kids는 전부 직접 /Page여야 한다 (중간 노드 미지원).
-  const pagesTokens = getObjectTokens(pagesRootNum);
-  if (findNameAfterName(pagesTokens, 'Type') !== 'Pages') {
+  const pages = await parseChunkObjectDict(handle, xref, pagesRootNum);
+  const pagesType = getDictEntry(pages, 'Type');
+  if (pagesType?.kind !== 'name' || pagesType.value !== 'Pages') {
     throw new Error('mergePdfs: catalog /Pages does not reference a /Pages object');
   }
-  const kids = findRefArrayAfterName(pagesTokens, 'Kids');
-  if (kids === undefined) throw new Error('mergePdfs: chunk /Pages has no /Kids array');
-  const count = findNumAfterName(pagesTokens, 'Count');
-  if (count === undefined) throw new Error('mergePdfs: chunk /Pages has no /Count');
-  if (count !== kids.length) {
-    throw new Error(`mergePdfs: chunk /Count ${count} does not match /Kids length ${kids.length}`);
+  if (getDictEntry(pages, 'Parent') !== undefined) {
+    throw new Error('mergePdfs: chunk root /Pages node already contains a /Parent entry');
   }
-  for (const kid of kids) {
-    if (kid.gen !== 0) throw new Error('mergePdfs: page /Kids entries must be gen-0 references');
-    const kidTokens = getObjectTokens(kid.target);
-    if (findNameAfterName(kidTokens, 'Type') !== 'Page') {
+  const kidsNode = getDictEntry(pages, 'Kids');
+  if (kidsNode === undefined || kidsNode.kind !== 'array') {
+    throw new Error('mergePdfs: chunk /Pages has no /Kids array');
+  }
+  const countNode = getDictEntry(pages, 'Count');
+  if (countNode === undefined || countNode.kind !== 'num' || !Number.isInteger(countNode.value) || countNode.value < 0) {
+    throw new Error('mergePdfs: chunk /Pages has no valid /Count');
+  }
+  const count = countNode.value;
+  if (count !== kidsNode.items.length) {
+    throw new Error(`mergePdfs: chunk /Count ${count} does not match /Kids length ${kidsNode.items.length}`);
+  }
+  const seenKids = new Set<number>();
+  for (const kid of kidsNode.items) {
+    if (kid.kind !== 'ref' || kid.gen !== 0) {
+      throw new Error('mergePdfs: page /Kids entries must be gen-0 references');
+    }
+    if (seenKids.has(kid.target)) {
+      throw new Error(`mergePdfs: duplicate /Page object ${kid.target} in chunk /Kids array`);
+    }
+    seenKids.add(kid.target);
+    const kidDict = await parseChunkObjectDict(handle, xref, kid.target);
+    const kidType = getDictEntry(kidDict, 'Type');
+    if (kidType?.kind !== 'name' || kidType.value !== 'Page') {
       throw new Error('mergePdfs: nested page tree nodes are not supported (chunk must have a flat /Page tree)');
+    }
+    const kidParent = getDictEntry(kidDict, 'Parent');
+    if (kidParent === undefined || kidParent.kind !== 'ref' || kidParent.gen !== 0 || kidParent.target !== pagesRootNum) {
+      throw new Error(
+        `mergePdfs: /Page object ${kid.target} /Parent must reference chunk pages root ${pagesRootNum} 0 R`,
+      );
     }
   }
 
@@ -272,12 +239,15 @@ const buildChunkInfo = (
   }
 
   const info: ChunkInfo = {
-    ...extentSource,
+    offsets,
+    sortedOffsets,
+    xrefStart,
     rootNum,
     infoNum,
     refMap,
     pagesRootNewNum: mappedPagesRoot,
     pageCount: count,
+    stat: statSnapshot,
   };
   return { info, nextObjNum: numCursor };
 };
@@ -289,30 +259,25 @@ const buildChunkInfo = (
  * 저장된 청크들의 객체를 그대로 스트리밍 복사하며 사전의 간접 참조만 전역
  * 번호로 재매핑한다:
  *
- * 1. 각 청크의 클래식 xref/트레일러를 파싱해 객체 오프셋 맵을 만든다.
+ * 1. 각 청크의 클래식 xref/트레일러를 스트리밍 파싱해 객체 오프셋 맵과 파일
+ *    메타데이터 스냅샷(`size`/`mtimeMs`/`ino`/`dev`)을 기록한다.
  * 2. 카탈로그·`/Info`는 폐기하고, 전 객체에 전역 번호를 배정한다 —
  *    청크의 페이지 트리 루트는 새 루트의 중간 노드로 유지되므로 페이지의
  *    `/Parent` 참조가 그대로 유효하다.
- * 3. 객체를 새 번호 헤더 + 패치된 사전 + **원시 스트림 바이트**(무가공)로
- *    출력 파일에 순차 기록한다. 한 번에 청크 1개만 메모리에 올라간다.
- * 4. 마지막에 새 카탈로그(1)·새 루트 Pages(2)·클래식 xref 테이블·트레일러를
- *    기록한다.
- *
- * **충실도 계약**: 모든 스트림(텍스트·ToUnicode CMap·이미지·ExtGState)이
- * 바이트 그대로 보존되므로 병합 산출물은 단일 문서 렌더링과 면별 콘텐츠
- * 스트림·텍스트 추출·래스터 픽셀까지 완전 일치한다 — gs 재조판(pdfwrite)과
- * 달리 ToUnicode 재생성·재힌팅이 원천적으로 없다. 청크별 폰트 서브셋은
- * 통합되지 않아 파일이 다소 커진다 (중복 임베드 비용).
+ * 3. 단일 입력 경로도 동일한 비-카탈로그·비-Info 간접 참조 검증(`patchObjectDictRefs`)을
+ *    수행한 뒤 동일 핸들에서 바이트 그대로 스트리밍 복사한다.
+ * 4. 다중 입력은 각 청크 파일의 스냅샷 불변을 확인한 뒤 객체를 새 번호 헤더 +
+ *    패치된 사전 + **원시 스트림 바이트**(무가공)로 순차 기록하고, 마지막에
+ *    새 카탈로그(1)·새 루트 Pages(2)·클래식 xref 테이블·트레일러를 기록한다.
  *
  * @param options - {@link MergePdfsOptions}
  * @returns 없음 — `outputPath`에 병합 파일이 생성된다
- * @throws 입력이 비어 있거나, 청크가 계약(클래식 xref·평면 페이지 트리·
- *         gen 0)을 위반하거나, 파일 읽기/쓰기가 실패하면 Error
+ * @throws {Error} 입력이 비어 있거나, 청크가 계약(클래식 xref·평면 페이지 트리·
+ *         gen 0·참조 무결성)을 위반하거나, 1·2단계 사이에 파일이 변경되거나,
+ *         파일 읽기/쓰기가 실패하면 Error
  *
  * @example
  * ```ts
- * // 다중 청크 결합 — render-pdf.ts가 PDF_RENDER_CHUNK_PAGES마다
- * // useObjectStreams:false로 저장한 청크들
  * await mergePdfs({ inputPaths: chunkPaths, outputPath: 'step4-final-lib.pdf' });
  * ```
  */
@@ -321,102 +286,134 @@ export const mergePdfs = async (options: MergePdfsOptions): Promise<void> => {
   if (inputPaths.length === 0) {
     throw new Error('mergePdfs requires at least one input PDF');
   }
+  for (const inputPath of inputPaths) {
+    if (await isSameFile(inputPath, outputPath)) {
+      throw new Error('mergePdfs: inputPath and outputPath must differ');
+    }
+  }
+
   const [singleInput] = inputPaths;
   if (inputPaths.length === 1 && singleInput !== undefined) {
-    await copyFile(singleInput, outputPath);
+    const inHandle = await open(singleInput, 'r');
+    try {
+      const { info } = await buildChunkInfoStreaming(inHandle, FIRST_CHUNK_OBJ_NUM);
+      // Single-input fast path copies the file verbatim (keeping both catalog and /Info),
+      // so validate all object refs including catalog and live /Info references.
+      const identityRefMap = new Map<number, number>();
+      for (const objNum of info.offsets.keys()) {
+        identityRefMap.set(objNum, objNum);
+      }
+      for (const objNum of [...info.offsets.keys()].sort((a, b) => a - b)) {
+        const prefix = await readObjectPrefix(inHandle, info, objNum);
+        patchObjectDictRefs(prefix.buf.subarray(prefix.bodyStart), identityRefMap);
+      }
+      await writeAtomically(outputPath, async (outHandle) => {
+        const currentStat = await inHandle.stat();
+        assertFileUnchanged('mergePdfs', singleInput, info.stat, toFileStatSnapshot(currentStat));
+        await copyFileRange(inHandle, outHandle, 0, info.stat.size);
+      });
+      logger.log('Merged PDF chunks via single-input fast path', {
+        chunks: 1,
+        outputPath,
+        size: info.stat.size,
+      });
+    } finally {
+      await inHandle.close().catch((error: unknown) => {
+        logger.warn('Failed to close single-input PDF handle', { inputPath: singleInput, error });
+      });
+    }
     return;
   }
 
-  // 1단계 — 청크별 구조 파싱 + 전역 번호 배정 (원본 바이트는 버린다)
+  // 1단계 — 청크별 구조 파싱 + 전역 번호 배정 (원본 바이트는 메모리에 올리지 않는다)
   const chunkInfos: ChunkInfo[] = [];
-  let nextObjNum = 3; // 1=새 카탈로그, 2=새 루트 Pages
+  let nextObjNum = FIRST_CHUNK_OBJ_NUM;
   for (const inputPath of inputPaths) {
-    const bytes = await readFile(inputPath);
-    const built = buildChunkInfo(bytes, nextObjNum);
-    chunkInfos.push(built.info);
-    nextObjNum = built.nextObjNum;
+    const inHandle = await open(inputPath, 'r');
+    try {
+      const built = await buildChunkInfoStreaming(inHandle, nextObjNum);
+      chunkInfos.push(built.info);
+      nextObjNum = built.nextObjNum;
+    } finally {
+      await inHandle.close().catch((error: unknown) => {
+        logger.warn('Failed to close chunk PDF input handle', { inputPath, error });
+      });
+    }
   }
   const maxObjNum = nextObjNum - 1;
   const totalPageCount = chunkInfos.reduce((sum, info) => sum + info.pageCount, 0);
 
-  // 2단계 — 출력 스트리밍 기록 (청크 1개씩 재독기, 객체 순차 복사)
-  const handle = await open(outputPath, 'w');
+  // 2단계 — 임시 파일에 출력 스트리밍 기록 후 원자적으로 rename (실패 시 기존 outputPath 보존)
   const objOffsets = new Map<number, number>();
-  let outPos = 0;
+  await writeAtomically(outputPath, async (handle) => {
+    const { writeBuf, addPos, getPos } = createOffsetWriter(handle);
 
-  /**
-   * 버퍼를 출력 파일 끝에 기록하고 위치를 전진시킨다.
-   *
-   * @param buf - 기록할 버퍼
-   * @returns 없음
-   * @throws 파일 쓰기 실패 시 그대로 전파된다
-   */
-  const writeBuf = async (buf: Buffer): Promise<void> => {
-    const { bytesWritten } = await handle.write(buf);
-    outPos += bytesWritten;
-  };
-
-  try {
     for (const [chunkIndex, info] of chunkInfos.entries()) {
       const inputPath = inputPaths[chunkIndex];
       if (inputPath === undefined) throw new Error('mergePdfs: missing chunk path');
-      const bytes = await readFile(inputPath);
+      const inHandle = await open(inputPath, 'r');
+      try {
+        const currentStat = await inHandle.stat();
+        assertFileUnchanged('mergePdfs', inputPath, info.stat, toFileStatSnapshot(currentStat));
 
-      if (chunkIndex === 0) {
-        // 헤더 — 첫 청크의 %PDF-x.y + 바이너리 마커를 그대로 쓴다.
-        const firstObjectOffset = info.sortedOffsets[0];
-        if (firstObjectOffset === undefined) throw new Error('mergePdfs: chunk has no objects');
-        await writeBuf(bytes.subarray(0, firstObjectOffset));
-      }
-
-      for (const objNum of [...info.offsets.keys()].sort((a, b) => a - b)) {
-        if (objNum === info.rootNum || objNum === info.infoNum) continue;
-        const newNum = info.refMap.get(objNum);
-        if (newNum === undefined) throw new Error(`mergePdfs: object ${objNum} was not assigned a global number`);
-        const objBytes = readObjectBytes(info, bytes, objNum);
-        const { bodyStart } = parseObjectHeader(objBytes);
-        const body = objBytes.subarray(bodyStart);
-        let { dict, streamStart } = patchObjectDictRefs(body, info.refMap);
-        if (newNum === info.pagesRootNewNum) {
-          // 중간 Pages 노드 준수 — /Parent(루트) 주입 (ISO 32000-1 Table 31)
-          dict = injectParentReference(dict, 2);
+        if (chunkIndex === 0) {
+          // 헤더 — 첫 청크의 %PDF-x.y + 바이너리 마커를 그대로 쓴다.
+          const firstObjectOffset = info.sortedOffsets[0];
+          if (firstObjectOffset === undefined) throw new Error('mergePdfs: chunk has no objects');
+          await copyFileRange(inHandle, handle, 0, firstObjectOffset, addPos);
+          await ensureTrailingPdfWhitespace(inHandle, 0, firstObjectOffset, writeBuf);
         }
 
-        objOffsets.set(newNum, outPos);
-        await writeBuf(Buffer.from(`${newNum} 0 obj`, 'latin1'));
-        await writeBuf(dict);
-        if (streamStart !== undefined) {
-          await writeBuf(body.subarray(streamStart));
+        for (const objNum of [...info.offsets.keys()].sort((a, b) => a - b)) {
+          if (objNum === info.rootNum || objNum === info.infoNum) continue;
+          const newNum = info.refMap.get(objNum);
+          if (newNum === undefined) throw new Error(`mergePdfs: object ${objNum} was not assigned a global number`);
+          const prefix = await readObjectPrefix(inHandle, info, objNum);
+          const extentEnd = getObjectExtentEnd(info, objNum);
+          const body = prefix.buf.subarray(prefix.bodyStart);
+          let { dict, streamStart } = patchObjectDictRefs(body, info.refMap);
+          if (newNum === info.pagesRootNewNum) {
+            // 중간 Pages 노드 준수 — /Parent(루트) 주입 (ISO 32000-1 Table 31)
+            dict = injectParentReference(dict, ROOT_PAGES_OBJ_NUM);
+          }
+
+          objOffsets.set(newNum, getPos());
+          await writeBuf(Buffer.from(`${newNum} 0 obj`, 'latin1'));
+          await writeBuf(dict);
+          const lastByte = dict[dict.length - 1];
+          await copyObjectRemainder(inHandle, handle, prefix, extentEnd, streamStart, lastByte, writeBuf, addPos);
         }
+      } finally {
+        await inHandle.close().catch((error: unknown) => {
+          logger.warn('Failed to close chunk PDF input handle', { inputPath, error });
+        });
       }
     }
 
-    // 새 카탈로그(1) + 새 루트 Pages(2) — 객체 번호 순서와 바이트 순서는 무관하다
-    objOffsets.set(1, outPos);
-    await writeBuf(Buffer.from('1 0 obj\n<<\n/Type /Catalog\n/Pages 2 0 R\n>>\nendobj\n', 'latin1'));
-    objOffsets.set(2, outPos);
+    // 새 카탈로그 + 새 루트 Pages — 객체 번호 순서와 바이트 순서는 무관하다
+    objOffsets.set(CATALOG_OBJ_NUM, getPos());
+    await writeBuf(Buffer.from(
+      `${CATALOG_OBJ_NUM} 0 obj\n<<\n/Type /Catalog\n/Pages ${ROOT_PAGES_OBJ_NUM} 0 R\n>>\nendobj\n`,
+      'latin1',
+    ));
+    objOffsets.set(ROOT_PAGES_OBJ_NUM, getPos());
     const kids = chunkInfos.map((info) => `${info.pagesRootNewNum} 0 R`).join(' ');
     await writeBuf(Buffer.from(
-      `2 0 obj\n<<\n/Type /Pages\n/Kids [ ${kids} ]\n/Count ${totalPageCount}\n>>\nendobj\n`,
+      `${ROOT_PAGES_OBJ_NUM} 0 obj\n<<\n/Type /Pages\n/Kids [ ${kids} ]\n/Count ${totalPageCount}\n>>\nendobj\n`,
       'latin1',
     ));
 
     // 클래식 xref 테이블 + 트레일러
-    const xrefStart = outPos;
-    await writeBuf(Buffer.from(`xref\n0 ${maxObjNum + 1}\n`, 'latin1'));
-    await writeBuf(Buffer.from('0000000000 65535 f \n', 'latin1'));
+    const xrefStart = getPos();
     for (let objNum = 1; objNum <= maxObjNum; objNum++) {
-      const offset = objOffsets.get(objNum);
-      if (offset === undefined) throw new Error(`mergePdfs: object ${objNum} was not emitted`);
-      await writeBuf(Buffer.from(`${String(offset).padStart(10, '0')} 00000 n \n`, 'latin1'));
+      if (!objOffsets.has(objNum)) throw new Error(`mergePdfs: object ${objNum} was not emitted`);
     }
+    await writeBuf(formatClassicXrefTable(maxObjNum + 1, objOffsets));
     await writeBuf(Buffer.from(
-      `trailer\n<<\n/Size ${maxObjNum + 1}\n/Root 1 0 R\n>>\nstartxref\n${xrefStart}\n%%EOF\n`,
+      `trailer\n<<\n/Size ${maxObjNum + 1}\n/Root ${CATALOG_OBJ_NUM} 0 R\n>>\nstartxref\n${xrefStart}\n%%EOF\n`,
       'latin1',
     ));
-  } finally {
-    await handle.close();
-  }
+  });
 
   logger.log('Merged PDF chunks via in-process xref merge', {
     chunks: inputPaths.length,
@@ -425,3 +422,4 @@ export const mergePdfs = async (options: MergePdfsOptions): Promise<void> => {
     outputPath,
   });
 };
+

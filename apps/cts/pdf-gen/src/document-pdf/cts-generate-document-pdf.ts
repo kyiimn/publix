@@ -1,4 +1,10 @@
-import { generateDocumentPdf as generateCore, type ColorSet, type FontEntry, type PrintMarksOptions } from '@publix/pdf-renderer';
+import {
+  generateDocumentPdf as generateCore,
+  type ColorSet,
+  type FontEntry,
+  type Pdfx4Options,
+  type PrintMarksOptions,
+} from '@publix/pdf-renderer';
 import type { DocumentData } from 'layout-element/engine';
 import { createCtsPdfResourceProvider } from './cts-pdf-resource-provider.js';
 
@@ -14,6 +20,7 @@ import { createCtsPdfResourceProvider } from './cts-pdf-resource-provider.js';
  * @property fonts      - Pre-loaded font entries (optional).
  * @property colorSet   - Pre-loaded CMYK color set (optional).
  * @property printMarks - Crop/bleed mark rendering options (optional).
+ * @property pdfx       - PDF/X-4 render options (optional).
  */
 export type DocumentPdfInput = {
   companyUid: string;
@@ -21,15 +28,19 @@ export type DocumentPdfInput = {
   fonts?: FontEntry[];
   colorSet?: ColorSet;
   printMarks?: PrintMarksOptions;
+  /** PDF/X-4 render options. */
+  pdfx?: Pdfx4Options;
 };
 
 /**
  * Result of a successful {@link generateDocumentPdf} run.
  *
- * @property pdfPath - Absolute path of the generated press PDF (temp directory).
+ * @property pdfPath   - Absolute path of the generated press PDF (temp directory).
+ * @property pageCount - Number of rendered PDF pages.
  */
 export type DocumentPdfResult = {
   pdfPath: string;
+  pageCount: number;
 };
 
 /**
@@ -55,5 +66,6 @@ export const generateDocumentPdf = async (input: DocumentPdfInput): Promise<Docu
     ...(input.fonts !== undefined && { fonts: input.fonts }),
     ...(input.colorSet !== undefined && { colorSet: input.colorSet }),
     ...(input.printMarks !== undefined && { printMarks: input.printMarks }),
+    ...(input.pdfx !== undefined && { pdfx: input.pdfx }),
   });
 };

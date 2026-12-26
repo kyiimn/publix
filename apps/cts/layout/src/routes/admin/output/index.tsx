@@ -2,8 +2,9 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import { z } from 'zod';
-import { columns, OutputInfoDialog, type OutputInfoFormData } from '@/components/output-info';
-import type { OutputInfoResponse, OutputInfoListResponse } from '@publix/cts-dto';
+import { columns, OutputInfoDialog } from '@/components/output-info';
+import type { CreateOutputInfoRequest, OutputInfoResponse, OutputInfoListResponse } from '@publix/cts-dto';
+import { formatErrorMessage } from '@publix/dto';
 import { fetchApi, ApiError, buildQueryString } from '@publix/core';
 import { Alert, AlertDescription, DataTable, Input, useDebouncedSearch, Button, useSaveRouteSearch, useCrudRowMenu } from '@publix/ui';
 import { Plus } from 'lucide-react';
@@ -14,12 +15,7 @@ const outputSearchSchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20).catch(20),
 });
 
-export const Route = createFileRoute('/admin/output/')({
-  validateSearch: outputSearchSchema,
-  component: OutputPage,
-});
-
-function OutputPage(): React.ReactElement {
+const OutputPage = (): React.ReactElement => {
   useSaveRouteSearch();
   const { search, page, limit } = Route.useSearch();
   const navigate = useNavigate();
@@ -34,6 +30,7 @@ function OutputPage(): React.ReactElement {
   const [sorting, setSorting] = React.useState<SortingState>([{ id: 'createdAt', desc: true }]);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editItem, setEditItem] = React.useState<OutputInfoResponse | undefined>(undefined);
+  const requestIdRef = React.useRef(0);
 
   const { inputValue, setInputValue } = useDebouncedSearch({
     value: search,
@@ -46,6 +43,7 @@ function OutputPage(): React.ReactElement {
   });
 
   const refreshData = React.useCallback(async (): Promise<void> => {
+    const requestId = ++requestIdRef.current;
     try {
       setError(null);
       const sortBy = sorting[0]?.id;
@@ -55,21 +53,18 @@ function OutputPage(): React.ReactElement {
         limit,
         sortBy,
         sortOrder,
-        search: search || undefined,
+        ...(search !== '' && { search }),
       });
       const result = await fetchApi<OutputInfoListResponse>(`/admin/output${qs}`);
+      if (requestId !== requestIdRef.current) return;
       if (result) {
         setData(result);
       }
     } catch (err) {
-      if (err instanceof ApiError && err.status === 404) {
-        setData({ items: [], total: 0, page: 1, limit: 20 });
-        return;
-      }
-      const message =
-        err instanceof ApiError
-          ? `전송 목록을 불러올 수 없습니다. (HTTP ${err.status})`
-          : '전송 목록을 불러올 수 없습니다.';
+      if (requestId !== requestIdRef.current) return;
+      const message = err instanceof ApiError
+        ? `${formatErrorMessage(err, '전송 목록을 불러올 수 없습니다.')} (HTTP ${err.status})`
+        : '전송 목록을 불러올 수 없습니다.';
       setError(message);
     }
   }, [page, limit, sorting, search]);
@@ -95,6 +90,12 @@ function OutputPage(): React.ReactElement {
       search: { search, page: 1, limit: next },
     });
   }, [search, limit, navigate]);
+
+  const handleLoadData = React.useCallback(async (uid: string): Promise<OutputInfoResponse> => {
+    const result = await fetchApi<OutputInfoResponse>(`/admin/output/${uid}`);
+    if (!result) throw new Error('전송 항목을 불러올 수 없습니다.');
+    return result;
+  }, []);
 
   const { contextMenuWrapper, deleteConfirmDialog } = useCrudRowMenu<OutputInfoResponse>({
     subject: '전송',
@@ -152,14 +153,13 @@ function OutputPage(): React.ReactElement {
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         onSaved={refreshData}
-        outputInfo={editItem}
-        onLoadData={async (uid) => {
-          const result = await fetchApi<OutputInfoResponse>(`/admin/output/${uid}`);
-          if (!result) throw new Error('전송 항목을 불러올 수 없습니다.');
-          return result;
-        }}
-        onSubmit={async (formData: OutputInfoFormData, isEdit: boolean, uid?: string) => {
-          if (isEdit && uid) {
+        {...(editItem !== undefined && { outputInfo: editItem })}
+        onLoadData={handleLoadData}
+        onSubmit={async (formData: CreateOutputInfoRequest, isEdit: boolean, uid?: string) => {
+          if (isEdit) {
+            if (!uid) {
+              throw new Error('출력 정보 UID가 없어 수정할 수 없습니다.');
+            }
             await fetchApi<OutputInfoResponse>(`/admin/output/${uid}`, {
               method: 'PATCH',
               body: JSON.stringify(formData),
@@ -177,4 +177,9 @@ function OutputPage(): React.ReactElement {
       />
     </div>
   );
-}
+};
+
+export const Route = createFileRoute('/admin/output/')({
+  validateSearch: outputSearchSchema,
+  component: OutputPage,
+});

@@ -1,6 +1,7 @@
 import { createLogger } from '@publix/core';
 import { prisma, type PrintStatus, type ColorType } from '@publix/cts-db';
 import { buildStorageDir } from '@publix/cts-storage';
+import { isValidDocumentData } from '@publix/pdf-renderer';
 import { join } from 'node:path';
 import type { DocumentData } from 'layout-element/engine';
 import { storage } from './storage.js';
@@ -51,6 +52,14 @@ export type PrintControlOutput = {
   pdfTarget: unknown;
   pressPdfTarget: unknown;
   tiffTarget: unknown;
+  /**
+   * Raw `pdf_standard` DB column value (`null` when unset).
+   * Validated inside `generatePressPdf` so a corrupt row marks that job `ERROR`
+   * instead of crash-looping `runPress` before per-job error handling runs.
+   */
+  pdfStandardRaw: string | null;
+  /** Raw PDF/X-4 OutputIntent preset ID from DB (null when unset). */
+  pdfx4OutputIntent: string | null;
 };
 
 /**
@@ -72,7 +81,7 @@ export type PrintControlOutput = {
  *   logger.log('No INIT PrintControl rows to process');
  *   return;
  * }
- * logger.log('Found print control target', target);
+ * logger.log('Found print control target', { uid: target.uid, version: target.version });
  * ```
  */
 export const fetchPrintControl = async (status: PrintStatus): Promise<PrintControlTarget | null> => {
@@ -129,6 +138,8 @@ export const fetchPrintControl = async (status: PrintStatus): Promise<PrintContr
           pdfTarget: true,
           pressPdfTarget: true,
           tiffTarget: true,
+          pdfStandard: true,
+          pdfx4OutputIntent: true,
         },
       },
     },
@@ -154,6 +165,8 @@ export const fetchPrintControl = async (status: PrintStatus): Promise<PrintContr
       pdfTarget: row.output.pdfTarget,
       pressPdfTarget: row.output.pressPdfTarget,
       tiffTarget: row.output.tiffTarget,
+      pdfStandardRaw: row.output.pdfStandard ?? null,
+      pdfx4OutputIntent: row.output.pdfx4OutputIntent ?? null,
     },
     mediaId: row.publish.media.mediaId,
     editionId: row.edition.id,
@@ -164,7 +177,15 @@ export const fetchPrintControl = async (status: PrintStatus): Promise<PrintContr
     colorType: row.plan.colorType,
   };
 
-  logger.log('Found print control target', target);
+  logger.log('Found print control target', {
+    uid: target.uid,
+    version: target.version,
+    companyUid: target.companyUid,
+    pubDate: target.pubDate,
+    pdfStandardRaw: target.output?.pdfStandardRaw ?? null,
+    pdfx4OutputIntent: target.output?.pdfx4OutputIntent ?? null,
+    hasOutput: target.output !== null,
+  });
   return target;
 };
 
@@ -198,5 +219,9 @@ export const readPrintControlFile = async (target: PrintControlTarget): Promise<
 
   logger.log('Print-control file loaded', { relativePath, size: buffer.length });
 
-  return JSON.parse(content) as DocumentData;
+  const parsed: unknown = JSON.parse(content);
+  if (!isValidDocumentData(parsed, { requireNonEmptyPages: true })) {
+    throw new Error(`Print-control file is not valid DocumentData (uid=${target.uid}, version=${target.version})`);
+  }
+  return parsed;
 };

@@ -1,0 +1,790 @@
+/**
+ * Document-wide spot colour registry and DeviceN consistency checks for
+ * PDF/X-4 `spotColorPolicy: 'preserve'` (ISO 15930-7 §6.4.3.4).
+ *
+ * Pure functions over {@link RuleNode} values — no file or network I/O.
+ *
+ * @module pdfx4/spot-color-registry
+ */
+
+import { createHash } from 'node:crypto';
+import { formatErrorMessage } from '@publix/dto';
+import { getIccColorSpaceChannelCount, getIccProfileId, inspectIccProfile } from '@publix/imaging';
+import type { RuleNode, RuleViolation } from './rules.js';
+import { CMYK_CHANNEL_COUNT, SEPARATION_CS_ARRAY_LEN } from './types.js';
+
+/** Mutable document-wide state accumulated while walking the PDF. */
+export type SpotColorRegistryState = {
+  separations: Map<string, { alternateSpaceKey: string; tintTransformKey: string; location: string }>;
+  deviceNs: Map<string, { alternateSpaceKey: string; tintTransformKey: string; location: string }>;
+  printingOrderKey?: string;
+  printingOrderLocation?: string;
+  solidities: Map<string, { solidityKey: string; location: string }>;
+  warnings: Array<{ name: string; message: string; location: string }>;
+  /** Monotonic counter guaranteeing anonymous unreadable streams never compare equal. */
+  unavailableStreamCounter: number;
+};
+
+/**
+ * Creates an empty spot colour registry state.
+ *
+ * @returns Initialized empty {@link SpotColorRegistryState}.
+ * @throws This function does not throw.
+ */
+export const createSpotColorRegistry = (): SpotColorRegistryState => ({
+  separations: new Map(),
+  deviceNs: new Map(),
+  solidities: new Map(),
+  warnings: [],
+  unavailableStreamCounter: 0,
+});
+
+const RESERVED_SPOT_NAMES = new Set(['All', 'None']);
+
+const DISCOURAGED_SPOT_NAMES = new Set([
+  'red', 'green', 'blue', 'gray', 'grey',
+  'cyan', 'magenta', 'yellow', 'black',
+  'process cyan', 'process magenta', 'process yellow', 'process black',
+  'process gray', 'process grey', 'process red', 'process green', 'process blue',
+  '시안', '청록', '마젠타', '자홍', '옐로우', '노랑', '노란', '검정', '흑색', '회색', '빨강', '초록', '파랑',
+]);
+
+/** PDF 1.6 §4.5.5 standard process colorant names for CMYK printing. */
+const PROCESS_COLORANT_NAMES = new Set(['Cyan', 'Magenta', 'Yellow', 'Black']);
+
+/**
+ * Checks whether a rule-node tree contains any stream lacking `decodedBytes`.
+ *
+ * @param node - Object tree node to inspect.
+ * @param seen - Cycle guard.
+ * @returns True when at least one stream payload could not be decoded.
+ * @throws This function does not throw.
+ */
+const hasUndecodedStream = (node: RuleNode, seen: Set<RuleNode> = new Set()): boolean => {
+  if (seen.has(node)) return false;
+  if (node.kind === 'stream' && node.decodedBytes === undefined) return true;
+  if (node.kind === 'stream' || node.kind === 'dict' || node.kind === 'array') {
+    seen.add(node);
+    try {
+      const children = node.kind === 'array' ? node.items : node.entries.values();
+      for (const child of children) {
+        if (hasUndecodedStream(child, seen)) return true;
+      }
+    } finally {
+      seen.delete(node);
+    }
+  }
+  return false;
+};
+
+/**
+ * Length-prefixed encoding to prevent delimiter collisions inside serialized PDF tokens.
+ *
+ * @param tag - Token kind tag.
+ * @param value - Raw token payload string.
+ * @returns Injective encoded segment.
+ * @throws This function does not throw.
+ */
+const encodeCanonicalToken = (tag: string, value: string): string =>
+  `${tag}:${value.length}:${value}`;
+
+/**
+ * Normalizes a PDF object tree for structural equality comparison.
+ *
+ * Dictionary keys are sorted, indirect references are unwrapped by the caller,
+ * and stream compression metadata (`/Length`, `/Filter`, `/DecodeParms`) is
+ * ignored; decoded stream bytes are hashed. When decoded bytes are unavailable,
+ * a unique sentinel incorporating object identity or a monotonic nonce avoids
+ * silently treating distinct unreadable streams as equal.
+ *
+ * @param node - Object tree node.
+ * @param seen - Cycle guard.
+ * @param state - Registry state owning the anonymous-stream counter (required for anonymous undecoded streams).
+ * @returns Deterministic string representation.
+ * @throws {Error} When normalizing an anonymous stream lacking `decodedBytes` and `id` without `state`.
+ */
+export const normalizeRuleNode = (
+  node: RuleNode,
+  seen: Set<RuleNode> = new Set(),
+  state?: SpotColorRegistryState,
+): string => {
+  if (seen.has(node)) return '<cycle>';
+  switch (node.kind) {
+    case 'name': return encodeCanonicalToken('name', node.value);
+    case 'number': return encodeCanonicalToken('num', String(node.value));
+    case 'boolean': return encodeCanonicalToken('bool', String(node.value));
+    case 'null': return 'null';
+    case 'string': return encodeCanonicalToken('str', node.bytes.toString('hex'));
+    case 'ref': return encodeCanonicalToken('ref', node.id);
+    case 'array': {
+      seen.add(node);
+      const items = node.items.map((item) => normalizeRuleNode(item, seen, state));
+      seen.delete(node);
+      return `arr:${items.length}[${items.map((item) => `${item.length}:${item}`).join('')}]`;
+    }
+    case 'dict':
+    case 'stream': {
+      seen.add(node);
+      const entries = node.entries;
+      const keys = [...entries.keys()].sort();
+      const parts: string[] = [];
+      for (const key of keys) {
+        if (node.kind === 'stream' && (key === 'Length' || key === 'Filter' || key === 'DecodeParms')) continue;
+        const value = entries.get(key);
+        if (value !== undefined) {
+          const encodedVal = normalizeRuleNode(value, seen, state);
+          parts.push(`${encodeCanonicalToken('k', key)}=${encodedVal.length}:${encodedVal}`);
+        }
+      }
+      let suffix = '';
+      if (node.kind === 'stream') {
+        if (node.decodedBytes !== undefined) {
+          suffix = `;stream=${createHash('sha256').update(node.decodedBytes).digest('hex')}`;
+        } else if (node.id !== undefined) {
+          suffix = `;unavailable=${node.id}`;
+        } else if (state !== undefined) {
+          state.unavailableStreamCounter += 1;
+          suffix = `;unavailable=anon-${state.unavailableStreamCounter}`;
+        } else {
+          throw new Error('spotColorRegistry: SpotColorRegistryState is required to normalize anonymous undecoded streams');
+        }
+      }
+      seen.delete(node);
+      return `${node.kind}{${parts.join(';')}}${suffix}`;
+    }
+  }
+};
+
+/** Input for {@link registerSpotColorSeparation}. */
+export type RegisterSeparationInput = {
+  name: string;
+  alternateSpace: RuleNode;
+  tintTransform: RuleNode;
+  location: string;
+  alternateSpaceIsRgb?: boolean;
+  /** Optional RGB predicate injected by caller. */
+  isRgbAlternateSpace?: (node: RuleNode) => boolean;
+  /** Optional full colour-space evaluator injected by caller (catches ICC-IDENT / Device). */
+  evaluateAlternateSpace?: (node: RuleNode, location: string) => RuleViolation[];
+  /** True when registered from a validated `DeviceN /Colorants` dictionary. */
+  isDeviceNColorant?: boolean;
+};
+
+/**
+ * Evaluates a spot/DeviceN alternate colour space using the caller's full
+ * evaluator when supplied, or falling back to RGB checks otherwise.
+ *
+ * @param input - Alternate-space inputs.
+ * @param rgbMessage - Violation message used when the RGB fallback triggers.
+ * @returns Violations found for the alternate colour space.
+ * @throws This function does not throw.
+ */
+const evaluateAlternateSpaceOrRgb = (
+  input: {
+    alternateSpace: RuleNode;
+    location: string;
+    alternateSpaceIsRgb?: boolean;
+    isRgbAlternateSpace?: (node: RuleNode) => boolean;
+    evaluateAlternateSpace?: (node: RuleNode, location: string) => RuleViolation[];
+  },
+  rgbMessage: string,
+): RuleViolation[] => {
+  if (input.evaluateAlternateSpace !== undefined) {
+    // Always run full alternate-space evaluation when supplied — never short-circuit on alternateSpaceIsRgb.
+    return input.evaluateAlternateSpace(input.alternateSpace, input.location);
+  }
+  const altIsRgb = input.alternateSpaceIsRgb === true
+    || (input.isRgbAlternateSpace?.(input.alternateSpace) ?? false);
+  if (altIsRgb) {
+    return [{
+      ruleId: 'R-CS-DEVICE',
+      message: rgbMessage,
+      objectRef: input.location,
+    }];
+  }
+  return [];
+};
+
+/**
+ * Registers a Separation colour space definition and enforces document-wide
+ * consistency of `alternateSpace` and `tintTransform` for the same name.
+ * Reserved names (`All`, `None`) skip cross-definition conflict checks but
+ * are still rejected if their `alternateSpace` violates colour-space rules.
+ *
+ * @param state - Registry state.
+ * @param input - Separation definition.
+ * @returns Violations for consistency or alternate-space errors.
+ * @throws This function does not throw.
+ */
+export const registerSpotColorSeparation = (
+  state: SpotColorRegistryState,
+  input: RegisterSeparationInput,
+): RuleViolation[] => {
+  const violations = evaluateAlternateSpaceOrRgb(
+    input,
+    `Spot colour "${input.name}" alternateSpace is RGB`,
+  );
+  if (RESERVED_SPOT_NAMES.has(input.name)) return violations;
+
+  const isStandardProcessInDeviceN = input.isDeviceNColorant === true && PROCESS_COLORANT_NAMES.has(input.name);
+  if (!isStandardProcessInDeviceN && DISCOURAGED_SPOT_NAMES.has(input.name.trim().toLowerCase())) {
+    state.warnings.push({
+      name: input.name,
+      message: `Spot colour "${input.name}" uses a discouraged colour name for a spot ink`,
+      location: input.location,
+    });
+  }
+
+  if (hasUndecodedStream(input.tintTransform)) {
+    violations.push({
+      ruleId: 'R-CS-SPOT-CONSISTENCY',
+      message: `Spot colour "${input.name}" tintTransform decoded stream bytes are unavailable for consistency check`,
+      objectRef: input.location,
+    });
+    return violations;
+  }
+  if (hasUndecodedStream(input.alternateSpace)) {
+    violations.push({
+      ruleId: 'R-CS-SPOT-CONSISTENCY',
+      message: `Spot colour "${input.name}" alternateSpace decoded stream bytes are unavailable for consistency check`,
+      objectRef: input.location,
+    });
+    return violations;
+  }
+
+  const alternateSpaceKey = normalizeRuleNode(input.alternateSpace, new Set(), state);
+  const tintTransformKey = normalizeRuleNode(input.tintTransform, new Set(), state);
+  const existing = state.separations.get(input.name);
+  if (existing === undefined) {
+    state.separations.set(input.name, {
+      alternateSpaceKey,
+      tintTransformKey,
+      location: input.location,
+    });
+  } else if (existing.alternateSpaceKey !== alternateSpaceKey || existing.tintTransformKey !== tintTransformKey) {
+    violations.push({
+      ruleId: 'R-CS-SPOT-CONSISTENCY',
+      message: `Spot colour "${input.name}" has conflicting alternateSpace or tintTransform (first at ${existing.location})`,
+      objectRef: input.location,
+    });
+  }
+  return violations;
+};
+
+/** Input for {@link checkDeviceNColorSpace}. */
+export type DeviceNCheckInput = {
+  names: string[];
+  attributes?: RuleNode;
+  alternateSpace: RuleNode;
+  tintTransform?: RuleNode;
+  location: string;
+  alternateSpaceIsRgb?: boolean;
+  /** Optional RGB predicate injected by caller. */
+  isRgbAlternateSpace?: (node: RuleNode) => boolean;
+  /** Optional full colour-space evaluator injected by caller for `/Colorants` entries. */
+  evaluateAlternateSpace?: (node: RuleNode, location: string) => RuleViolation[];
+  /** Optional evaluator for `DeviceN /Attributes /Process /ColorSpace` (handles named CMYK ICCBased + `R-CS-ICC-IDENT`). */
+  evaluateProcessColorSpace?: (node: RuleNode, location: string) => { valid: boolean; reason?: string; violations: RuleViolation[] };
+  /** Optional raw PDF name validator injected by caller (checks `R-FONT-NAME`). */
+  checkNameRaw?: (raw: string, location: string, ruleId?: string) => { decoded: string; violations: RuleViolation[] };
+};
+
+/** ICC data colour-space channel count for CMYK (re-exported from `./types.js` via `@publix/imaging`). */
+const ICC_CHANNELS_CMYK = CMYK_CHANNEL_COUNT;
+
+/** Result of validating decoded ICC profile bytes against a declared `/N` value. */
+export type IccProfileValidationResult =
+  | { ok: true; channels: number; colorSpace: string; profileId: string }
+  | { ok: false; reason: string };
+
+/**
+ * Validates decoded ICC profile bytes and matches `/N` against the ICC header
+ * data colour space via `@publix/imaging`.
+ *
+ * @param bytes - Decoded ICC profile stream bytes.
+ * @param declaredChannels - Optional `/N` entry value from the ICCBased stream dictionary.
+ * @returns Validated channel count, colour space signature, and profile ID, or an error reason.
+ * @throws This function does not throw.
+ */
+export const validateIccProfileBytes = (
+  bytes: Uint8Array,
+  declaredChannels: number | undefined,
+): IccProfileValidationResult => {
+  let info: ReturnType<typeof inspectIccProfile>;
+  try {
+    info = inspectIccProfile(bytes);
+  } catch (error) {
+    const detail = formatErrorMessage(error, String(error));
+    return { ok: false, reason: `invalid ICC profile stream (${detail})` };
+  }
+  const expectedChannels = getIccColorSpaceChannelCount(info.colorSpace);
+  if (expectedChannels === undefined) {
+    return { ok: false, reason: `unsupported ICC data colour space "${info.colorSpace}"` };
+  }
+  if (declaredChannels !== expectedChannels) {
+    return {
+      ok: false,
+      reason: `ICCBased /N ${declaredChannels ?? 'missing'} does not match ICC colour space "${info.colorSpace}"`,
+    };
+  }
+  return {
+    ok: true,
+    channels: expectedChannels,
+    colorSpace: info.colorSpace,
+    profileId: getIccProfileId(bytes),
+  };
+};
+
+/**
+ * Checks whether a `RuleNode` is a literal `DeviceCMYK` name or a valid
+ * 4-channel CMYK `ICCBased` array with decoded profile bytes (ISO 15930-7 §6.4.3.4).
+ *
+ * @param node - `/Process /ColorSpace` rule node.
+ * @returns Validity flag and optional diagnostic reason when invalid.
+ * @throws This function does not throw.
+ */
+const isStandaloneCmykProcessColorSpace = (node: RuleNode): { valid: boolean; reason?: string } => {
+  if (node.kind === 'name') {
+    return node.value === 'DeviceCMYK'
+      ? { valid: true }
+      : { valid: false, reason: `expected DeviceCMYK, got /${node.value}` };
+  }
+  if (node.kind !== 'array') return { valid: false, reason: `expected DeviceCMYK or ICCBased array, got ${node.kind}` };
+  const first = node.items[0];
+  const profile = node.items[1];
+  if (first?.kind !== 'name' || first.value !== 'ICCBased' || profile?.kind !== 'stream') {
+    return { valid: false, reason: 'expected [ /ICCBased <stream> ]' };
+  }
+  if (profile.decodedBytes === undefined) return { valid: false, reason: 'ICCBased profile stream bytes unavailable' };
+  const declaredN = profile.entries.get('N');
+  const validation = validateIccProfileBytes(
+    profile.decodedBytes,
+    declaredN?.kind === 'number' ? declaredN.value : undefined,
+  );
+  if (!validation.ok) return { valid: false, reason: validation.reason };
+  if (validation.colorSpace !== 'CMYK' || validation.channels !== ICC_CHANNELS_CMYK) {
+    return { valid: false, reason: `ICCBased profile colour space must be CMYK (got "${validation.colorSpace.trim()}")` };
+  }
+  return { valid: true };
+};
+
+/**
+ * Validates DeviceN/NChannel `Attributes`, `Colorants`, `Process`,
+ * `MixingHints`, `PrintingOrder`, `Solidities`, and optional `tintTransform`
+ * (§6.4.3.4).
+ *
+ * @param state - Registry state (printing order and solidities accumulate here).
+ * @param input - DeviceN colour space data.
+ * @returns `R-CS-DEVICEN` / `R-CS-DEVICE` / `R-CS-ICC-IDENT` violations.
+ * @throws This function does not throw.
+ */
+export const checkDeviceNColorSpace = (
+  state: SpotColorRegistryState,
+  input: DeviceNCheckInput,
+): RuleViolation[] => {
+  const violations = evaluateAlternateSpaceOrRgb(input, 'DeviceN alternateSpace is RGB');
+
+  // PDF 1.6 §4.5.5: DeviceN colorant names array must not be empty.
+  if (input.names.length === 0) {
+    violations.push({
+      ruleId: 'R-CS-DEVICEN',
+      message: 'DeviceN colorant list must not be empty',
+      objectRef: input.location,
+    });
+  }
+  // PDF 1.6 §4.5.5: reserved name "All" must not appear in a DeviceN names array.
+  if (input.names.includes('All')) {
+    violations.push({
+      ruleId: 'R-CS-DEVICEN',
+      message: 'DeviceN colorant list must not contain reserved name "All"',
+      objectRef: input.location,
+    });
+  }
+  // PDF 1.6 §4.5.5: colorant names must be unique within a DeviceN names array (except /None).
+  const seenNames = new Set<string>();
+  for (const name of input.names) {
+    if (name === 'None') continue;
+    if (seenNames.has(name)) {
+      violations.push({
+        ruleId: 'R-CS-DEVICEN',
+        message: `DeviceN colorant list must not contain duplicate name "${name}"`,
+        objectRef: input.location,
+      });
+    } else {
+      seenNames.add(name);
+    }
+  }
+
+  if (input.tintTransform !== undefined && hasUndecodedStream(input.tintTransform)) {
+    violations.push({
+      ruleId: 'R-CS-SPOT-CONSISTENCY',
+      message: 'DeviceN tintTransform decoded stream bytes are unavailable for consistency check',
+      objectRef: input.location,
+    });
+  }
+  if (hasUndecodedStream(input.alternateSpace)) {
+    violations.push({
+      ruleId: 'R-CS-SPOT-CONSISTENCY',
+      message: 'DeviceN alternateSpace decoded stream bytes are unavailable for consistency check',
+      objectRef: input.location,
+    });
+  }
+
+  const attributes = input.attributes;
+  const entries = attributes !== undefined && attributes.kind === 'dict'
+    ? attributes.entries
+    : undefined;
+  if (attributes !== undefined && entries === undefined) {
+    violations.push({
+      ruleId: 'R-CS-DEVICEN',
+      message: 'DeviceN /Attributes must be a dictionary',
+      objectRef: input.location,
+    });
+  }
+  const nonProcessNames = input.names.filter(
+    (name) => !PROCESS_COLORANT_NAMES.has(name) && !RESERVED_SPOT_NAMES.has(name),
+  );
+  const processNamesInSpace = input.names.filter((name) => PROCESS_COLORANT_NAMES.has(name));
+
+  const colorantsNode = entries?.get('Colorants');
+  const colorantsEntries = colorantsNode !== undefined && colorantsNode.kind === 'dict'
+    ? colorantsNode.entries
+    : undefined;
+  if (colorantsNode !== undefined && colorantsEntries === undefined) {
+    violations.push({
+      ruleId: 'R-CS-DEVICEN',
+      message: 'DeviceN Attributes/Colorants must be a dictionary',
+      objectRef: input.location,
+    });
+  } else if (nonProcessNames.length > 0 && colorantsEntries === undefined) {
+    violations.push({
+      ruleId: 'R-CS-DEVICEN',
+      message: 'DeviceN Attributes/Colorants dictionary is missing',
+      objectRef: input.location,
+    });
+  }
+  if (colorantsEntries !== undefined) {
+    for (const name of nonProcessNames) {
+      if (!colorantsEntries.has(name)) {
+        violations.push({
+          ruleId: 'R-CS-DEVICEN',
+          message: `DeviceN Colorants is missing spot colour "${name}"`,
+          objectRef: input.location,
+        });
+      }
+    }
+    // Validate ALL entries of /Colorants, not only those listed in nonProcessNames.
+    const colorantsRawKeys = colorantsNode?.kind === 'dict' ? colorantsNode.rawKeys : undefined;
+    for (const [name, colorant] of colorantsEntries) {
+      // Plan §3.11: raw PDF Name checks for spot colour names use R-FONT-NAME.
+      if (input.checkNameRaw !== undefined) {
+        violations.push(
+          ...input.checkNameRaw(colorantsRawKeys?.get(name) ?? name, `${input.location}/Colorants/${name}`, 'R-FONT-NAME').violations,
+        );
+      }
+      if (RESERVED_SPOT_NAMES.has(name)) {
+        violations.push({
+          ruleId: 'R-CS-DEVICEN',
+          message: `DeviceN Colorants must not define reserved colourant name "${name}"`,
+          objectRef: input.location,
+        });
+        continue;
+      }
+      if (colorant.kind === 'array') {
+        const first = colorant.items[0];
+        const colorantName = colorant.items[1];
+        const alternate = colorant.items[2];
+        const transform = colorant.items[3];
+        if (
+          colorant.items.length === SEPARATION_CS_ARRAY_LEN
+          && first?.kind === 'name' && first.value === 'Separation'
+          && colorantName?.kind === 'name' && alternate !== undefined && transform !== undefined
+        ) {
+          if (input.checkNameRaw !== undefined) {
+            violations.push(
+              ...input.checkNameRaw(colorantName.raw ?? colorantName.value, `${input.location}/Colorants/${name}`, 'R-FONT-NAME').violations,
+            );
+          }
+          if (colorantName.value !== name) {
+            violations.push({
+              ruleId: 'R-CS-DEVICEN',
+              message: `DeviceN Colorants key "${name}" does not match inner Separation name "${colorantName.value}"`,
+              objectRef: input.location,
+            });
+            // Still validate alternateSpace without registering into state.separations so the registry is not poisoned.
+            violations.push(
+              ...evaluateAlternateSpaceOrRgb(
+                {
+                  alternateSpace: alternate,
+                  location: `${input.location}/Colorants/${name}`,
+                  ...(input.isRgbAlternateSpace !== undefined && { isRgbAlternateSpace: input.isRgbAlternateSpace }),
+                  ...(input.evaluateAlternateSpace !== undefined && { evaluateAlternateSpace: input.evaluateAlternateSpace }),
+                },
+                `Spot colour "${colorantName.value}" alternateSpace is RGB`,
+              ),
+            );
+            continue;
+          }
+          violations.push(
+            ...registerSpotColorSeparation(state, {
+              name: colorantName.value,
+              alternateSpace: alternate,
+              tintTransform: transform,
+              location: `${input.location}/Colorants/${name}`,
+              ...(input.isRgbAlternateSpace !== undefined && { isRgbAlternateSpace: input.isRgbAlternateSpace }),
+              ...(input.evaluateAlternateSpace !== undefined && { evaluateAlternateSpace: input.evaluateAlternateSpace }),
+              isDeviceNColorant: true,
+            }),
+          );
+        } else {
+          violations.push({
+            ruleId: 'R-CS-DEVICEN',
+            message: `DeviceN Colorants entry "${name}" is not a valid Separation array`,
+            objectRef: input.location,
+          });
+        }
+      } else {
+        violations.push({
+          ruleId: 'R-CS-DEVICEN',
+          message: `DeviceN Colorants entry "${name}" is not a Separation array`,
+          objectRef: input.location,
+        });
+      }
+    }
+  }
+
+  const subtypeNode = entries?.get('Subtype');
+  if (subtypeNode !== undefined) {
+    if (subtypeNode.kind !== 'name' || (subtypeNode.value !== 'DeviceN' && subtypeNode.value !== 'NChannel')) {
+      violations.push({
+        ruleId: 'R-CS-DEVICEN',
+        message: 'DeviceN Attributes /Subtype must be /DeviceN or /NChannel',
+        objectRef: input.location,
+      });
+    }
+  }
+  const isNChannel = subtypeNode?.kind === 'name' && subtypeNode.value === 'NChannel';
+  const processNode = entries?.get('Process');
+  if (isNChannel && processNamesInSpace.length > 0 && processNode === undefined) {
+    violations.push({
+      ruleId: 'R-CS-DEVICEN',
+      message: 'NChannel DeviceN Attributes must define /Process',
+      objectRef: input.location,
+    });
+  }
+  if (processNode !== undefined) {
+    if (processNode.kind !== 'dict') {
+      violations.push({
+        ruleId: 'R-CS-DEVICEN',
+        message: 'DeviceN Attributes /Process must be a dictionary',
+        objectRef: input.location,
+      });
+    } else {
+      const processEntries = processNode.entries;
+      const processCs = processEntries.get('ColorSpace');
+      let processCsValid = false;
+      let processCsReason: string | undefined;
+      if (processCs !== undefined) {
+        if (processCs.kind === 'name' && processCs.value === 'DeviceCMYK') {
+          processCsValid = true;
+        } else if (input.evaluateProcessColorSpace !== undefined) {
+          const check = input.evaluateProcessColorSpace(processCs, `${input.location}/Process/ColorSpace`);
+          processCsValid = check.valid;
+          processCsReason = check.reason;
+          violations.push(...check.violations);
+        } else {
+          const check = isStandaloneCmykProcessColorSpace(processCs);
+          processCsValid = check.valid;
+          processCsReason = check.reason;
+        }
+      }
+      if (!processCsValid) {
+        violations.push({
+          ruleId: 'R-CS-DEVICEN',
+          message: processCsReason !== undefined
+            ? `DeviceN Process/ColorSpace must match the CMYK printing condition (${processCsReason})`
+            : 'DeviceN Process/ColorSpace must match the CMYK printing condition',
+          objectRef: input.location,
+        });
+      }
+      if (isNChannel) {
+        const components = processEntries.get('Components');
+        if (components === undefined || components.kind !== 'array' || components.items.length === 0) {
+          violations.push({
+            ruleId: 'R-CS-DEVICEN',
+            message: 'NChannel DeviceN Attributes/Process must define a non-empty /Components array',
+            objectRef: input.location,
+          });
+        } else {
+          const componentNames = new Set<string>();
+          let allNames = true;
+          let hasDuplicate = false;
+          for (const item of components.items) {
+            if (item.kind !== 'name') {
+              allNames = false;
+              break;
+            }
+            if (input.checkNameRaw !== undefined) {
+              violations.push(
+                ...input.checkNameRaw(item.raw ?? item.value, `${input.location}/Process/Components`, 'R-FONT-NAME').violations,
+              );
+            }
+            if (componentNames.has(item.value)) {
+              hasDuplicate = true;
+            } else {
+              componentNames.add(item.value);
+            }
+          }
+          if (!allNames) {
+            violations.push({
+              ruleId: 'R-CS-DEVICEN',
+              message: 'NChannel DeviceN Attributes/Process /Components must contain only name entries',
+              objectRef: input.location,
+            });
+          } else {
+            if (hasDuplicate) {
+              violations.push({
+                ruleId: 'R-CS-DEVICEN',
+                message: 'NChannel DeviceN Attributes/Process /Components must not contain duplicate colorant names',
+                objectRef: input.location,
+              });
+            }
+            for (const procName of processNamesInSpace) {
+              if (!componentNames.has(procName)) {
+                violations.push({
+                  ruleId: 'R-CS-DEVICEN',
+                  message: `NChannel DeviceN Process /Components is missing process colorant "${procName}"`,
+                  objectRef: input.location,
+                });
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const mixingHints = entries?.get('MixingHints');
+  if (mixingHints !== undefined) {
+    if (mixingHints.kind !== 'dict') {
+      violations.push({
+        ruleId: 'R-CS-DEVICEN',
+        message: 'DeviceN Attributes /MixingHints must be a dictionary',
+        objectRef: input.location,
+      });
+    } else {
+      if (mixingHints.entries.has('DotGain')) {
+        violations.push({
+          ruleId: 'R-CS-DEVICEN',
+          message: 'DeviceN MixingHints must not contain DotGain',
+          objectRef: input.location,
+        });
+      }
+      const printingOrder = mixingHints.entries.get('PrintingOrder');
+      if (printingOrder !== undefined) {
+        if (printingOrder.kind !== 'array' || printingOrder.items.some((item) => item.kind !== 'name')) {
+          violations.push({
+            ruleId: 'R-CS-DEVICEN',
+            message: 'DeviceN MixingHints /PrintingOrder must be an array of colorant names',
+            objectRef: input.location,
+          });
+        } else if (printingOrder.items.length === 0) {
+          violations.push({
+            ruleId: 'R-CS-DEVICEN',
+            message: 'DeviceN MixingHints /PrintingOrder must not be empty',
+            objectRef: input.location,
+          });
+        } else {
+          if (input.checkNameRaw !== undefined) {
+            for (const item of printingOrder.items) {
+              if (item.kind === 'name') {
+                violations.push(
+                  ...input.checkNameRaw(item.raw ?? item.value, `${input.location}/MixingHints/PrintingOrder`, 'R-FONT-NAME').violations,
+                );
+              }
+            }
+          }
+          const orderNames = printingOrder.items.map((item) => (item.kind === 'name' ? item.value : ''));
+          if (new Set(orderNames).size !== orderNames.length) {
+            violations.push({
+              ruleId: 'R-CS-DEVICEN',
+              message: 'DeviceN MixingHints /PrintingOrder must not contain duplicate colorant names',
+              objectRef: input.location,
+            });
+          } else {
+            const orderKey = normalizeRuleNode(printingOrder, new Set(), state);
+            if (state.printingOrderKey === undefined) {
+              state.printingOrderKey = orderKey;
+              state.printingOrderLocation = input.location;
+            } else if (state.printingOrderKey !== orderKey) {
+              violations.push({
+                ruleId: 'R-CS-DEVICEN',
+                message: `DeviceN PrintingOrder conflicts with earlier definition at ${state.printingOrderLocation ?? 'unknown'}`,
+                objectRef: input.location,
+              });
+            }
+          }
+        }
+      }
+      const solidities = mixingHints.entries.get('Solidities');
+      if (solidities !== undefined) {
+        if (solidities.kind !== 'dict') {
+          violations.push({
+            ruleId: 'R-CS-DEVICEN',
+            message: 'DeviceN MixingHints /Solidities must be a dictionary',
+            objectRef: input.location,
+          });
+        } else {
+          const soliditiesRawKeys = solidities.rawKeys;
+          for (const [ink, value] of solidities.entries) {
+            if (input.checkNameRaw !== undefined) {
+              violations.push(
+                ...input.checkNameRaw(soliditiesRawKeys?.get(ink) ?? ink, `${input.location}/MixingHints/Solidities/${ink}`, 'R-FONT-NAME').violations,
+              );
+            }
+            if (value.kind !== 'number' || !Number.isFinite(value.value) || value.value < 0 || value.value > 1) {
+              violations.push({
+                ruleId: 'R-CS-DEVICEN',
+                message: `DeviceN Solidities value for ink "${ink}" must be a finite number in [0, 1]`,
+                objectRef: input.location,
+              });
+              continue;
+            }
+            const solidityKey = normalizeRuleNode(value, new Set(), state);
+            const existing = state.solidities.get(ink);
+            if (existing === undefined) {
+              state.solidities.set(ink, { solidityKey, location: input.location });
+            } else if (existing.solidityKey !== solidityKey) {
+              violations.push({
+                ruleId: 'R-CS-DEVICEN',
+                message: `DeviceN Solidities for ink "${ink}" conflicts with earlier definition at ${existing.location}`,
+                objectRef: input.location,
+              });
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (input.tintTransform !== undefined && input.names.length > 0 && !hasUndecodedStream(input.tintTransform) && !hasUndecodedStream(input.alternateSpace)) {
+    const namesKey = JSON.stringify(input.names);
+    const alternateSpaceKey = normalizeRuleNode(input.alternateSpace, new Set(), state);
+    const tintTransformKey = normalizeRuleNode(input.tintTransform, new Set(), state);
+    const existingDeviceN = state.deviceNs.get(namesKey);
+    if (existingDeviceN === undefined) {
+      state.deviceNs.set(namesKey, { alternateSpaceKey, tintTransformKey, location: input.location });
+    } else if (
+      existingDeviceN.alternateSpaceKey !== alternateSpaceKey
+      || existingDeviceN.tintTransformKey !== tintTransformKey
+    ) {
+      violations.push({
+        ruleId: 'R-CS-SPOT-CONSISTENCY',
+        message: `DeviceN [${input.names.join(', ')}] has inconsistent alternateSpace or tintTransform compared to ${existingDeviceN.location}`,
+        objectRef: input.location,
+      });
+    }
+  }
+
+  return violations;
+};

@@ -1,0 +1,19 @@
+WAN-IFRAnewspaper26v5.icc — License notice
+
+Profile: WAN-IFRA newspaper26v5 (ISO 12647-3:2013 based newspaper
+printing profile, published 2015 by WAN-IFRA World Printers Forum with
+the Swedish Graphic Companies' Federation). (c) WAN-IFRA.
+
+Official statement from the WAN-IFRA download page
+(https://wan-ifra.org/wpf/icc/):
+
+"Downloading of the standard profile is free of charge and without
+restriction. (c) WAN-IFRA"
+
+Status (updated 2026-12-25): Free use, redistribution, and commercial
+use confirmed permitted per https://wan-ifra.org/wpf/icc/ (recorded in
+docs/plan/2026122405_PDFX4_ICC_LICENSE_REVIEW.md).
+
+This profile must not be modified. It is provided "as is" for newspaper
+printing purposes; WAN-IFRA is not responsible for colour mismatches or
+quality issues due to wrong implementations.

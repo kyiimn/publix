@@ -1,8 +1,16 @@
 import { ErrorCode, HttpError } from "@publix/core";
+import {
+  isPdfOutputIntentPresetId,
+  isSpotColorPolicy,
+  PRESS_TIFF_CONFLICT_MESSAGE,
+  validatePdfx4OutputState,
+  type SpotColorPolicySetting,
+} from "@publix/dto";
 import type { OutputPresetResponse } from "../resource/resource.response.js";
 import type { OutputTarget } from "../resource/resource.schema.js";
 import type {
   ExportPdfOptionsDto,
+  ExportPdfx4Dto,
   ExportPrintMarksDto,
 } from "./output-job.schema.js";
 
@@ -10,6 +18,7 @@ import type {
 export type ResolvedOutputOptions = {
   printMarks?: ExportPrintMarksDto;
   outputMode?: "pages" | "spreads";
+  pdfx4?: ExportPdfx4Dto;
   documentUids?: string[];
   resolvedFromPresetUid: string;
 };
@@ -35,13 +44,24 @@ const resolvePresetPrintMarks = (
  * - `printMarks`: explicit request `printMarks` wins; otherwise preset
  *   `enableCropMarks` / `enableBleedMarks` map to `cropMarks` / `bleedMarks`.
  *   When neither is enabled, `printMarks` is omitted.
+ * - `pdfx4`: explicit request `pdfx4` wins over the preset's PDF/X-4 defaults and
+ *   intentionally allows overriding a `NONE`/non-press preset for a one-off
+ *   PDF/X-4 export job.
+ *   When `options.pdfx4` is supplied without `spotColorPolicy`, a `PDFX4`
+ *   preset's `spotColorPolicy` is inherited (`preserve` if set, otherwise
+ *   `convert-to-process`). When `options.pdfx4` is omitted and the preset has
+ *   `pdfStandard === 'PDFX4'`, its `pdfx4OutputIntent` and `spotColorPolicy`
+ *   are used.
  * - `outputMode`: request only (presets have no output-mode field).
  * - `resolvedFromPresetUid`: always the preset's UID.
  *
  * @param preset - Output preset to resolve.
  * @param options - Optional explicit request options (higher priority).
  * @returns Effective output options with `resolvedFromPresetUid`.
- * @throws This function does not throw.
+ * @throws {HttpError} 422 `PRESET_OPTION_CONFLICT` when the preset uses `PDFX4`
+ *   without `enablePressPdf`, with `enableTiff`, with a `null`/unknown
+ *   `pdfx4OutputIntent` (and no request `pdfx4` override), or with an invalid
+ *   `spotColorPolicy` that would be inherited.
  *
  * @example
  * ```ts
@@ -56,15 +76,58 @@ export const resolveOutputPresetOptions = (
   preset: OutputPresetResponse,
   options?: ExportPdfOptionsDto,
 ): ResolvedOutputOptions => {
+  assertPresetFieldConflicts(preset);
   const resolvedPrintMarks =
     options?.printMarks !== undefined
       ? options.printMarks
       : resolvePresetPrintMarks(preset);
   const hasPrintMarks = Object.keys(resolvedPrintMarks).length > 0;
 
+  const presetIsPdfx4 = preset.pdfStandard === "PDFX4";
+  const needsPresetPolicy = presetIsPdfx4
+    && (options?.pdfx4 === undefined || options.pdfx4.spotColorPolicy === undefined);
+  let presetPolicy: SpotColorPolicySetting | undefined;
+  if (needsPresetPolicy) {
+    if (!isSpotColorPolicy(preset.spotColorPolicy)) {
+      throw new HttpError(
+        422,
+        `PDF/X-4 프리셋의 특별색 정책이 올바르지 않습니다: ${String(preset.spotColorPolicy)}`,
+        ErrorCode.PRESET_OPTION_CONFLICT,
+      );
+    }
+    presetPolicy = preset.spotColorPolicy;
+  }
+  let resolvedPdfx4: ExportPdfx4Dto | undefined;
+  if (options?.pdfx4 !== undefined) {
+    const policy = options.pdfx4.spotColorPolicy ?? presetPolicy;
+    resolvedPdfx4 = {
+      outputIntent: options.pdfx4.outputIntent,
+      ...(policy !== undefined && { spotColorPolicy: policy }),
+    };
+  } else if (presetIsPdfx4) {
+    const pdfx4Error = validatePdfx4OutputState({
+      enablePressPdf: preset.enablePressPdf,
+      enableTiff: preset.enableTiff,
+      pdfStandard: preset.pdfStandard,
+      pdfx4OutputIntent: preset.pdfx4OutputIntent,
+    });
+    if (pdfx4Error !== null || !isPdfOutputIntentPresetId(preset.pdfx4OutputIntent)) {
+      throw new HttpError(
+        422,
+        pdfx4Error ?? "PDF/X-4 프리셋에 알려진 출력 의도가 없습니다.",
+        ErrorCode.PRESET_OPTION_CONFLICT,
+      );
+    }
+    resolvedPdfx4 = {
+      outputIntent: preset.pdfx4OutputIntent,
+      ...(presetPolicy !== undefined && { spotColorPolicy: presetPolicy }),
+    };
+  }
+
   return {
     ...(hasPrintMarks && { printMarks: resolvedPrintMarks }),
     ...(options?.outputMode !== undefined && { outputMode: options.outputMode }),
+    ...(resolvedPdfx4 !== undefined && { pdfx4: resolvedPdfx4 }),
     ...(options?.documentUids !== undefined && { documentUids: options.documentUids }),
     resolvedFromPresetUid: preset.uid,
   };
@@ -131,7 +194,7 @@ export const assertPresetFieldConflicts = (
   if (preset.enablePressPdf && preset.enableTiff) {
     throw new HttpError(
       422,
-      "인쇄 PDF와 TIFF 출력은 동시에 활성화할 수 없습니다.",
+      PRESS_TIFF_CONFLICT_MESSAGE,
       ErrorCode.PRESET_OPTION_CONFLICT,
     );
   }

@@ -17,7 +17,7 @@ const roleAssignmentBaseSchema = z.object({
 type RoleAssignmentSuperRefineContext = z.RefinementCtx;
 
 const refineSubjectXor = (
-  data: { userUid?: string | null; deptUid?: string | null },
+  data: { userUid?: string | null | undefined; deptUid?: string | null | undefined },
   ctx: RoleAssignmentSuperRefineContext,
 ): void => {
   const count =
@@ -27,14 +27,14 @@ const refineSubjectXor = (
     return;
   }
   ctx.addIssue({
-    code: z.ZodIssueCode.custom,
+    code: "custom",
     message: "userUid와 deptUid 중 정확히 하나를 지정해야 합니다",
     path: count === 0 ? ["userUid"] : ["userUid", "deptUid"],
   });
 };
 
 const refineScopeAtMostOne = (
-  data: { titleUid?: string | null; editionUid?: string | null },
+  data: { titleUid?: string | null | undefined; editionUid?: string | null | undefined },
   ctx: RoleAssignmentSuperRefineContext,
 ): void => {
   const count =
@@ -45,7 +45,7 @@ const refineScopeAtMostOne = (
     return;
   }
   ctx.addIssue({
-    code: z.ZodIssueCode.custom,
+    code: "custom",
     message: "titleUid와 editionUid는 동시에 지정할 수 없습니다",
     path: ["titleUid", "editionUid"],
   });

@@ -148,6 +148,16 @@ describe("book DTO schemas", () => {
         options: { unexpectedKey: true },
       }).success,
     ).toBe(false);
+    expect(
+      EnqueueBookPdfSchema.safeParse({
+        options: { resolvedFromPresetUid: UUID_A },
+      }).success,
+    ).toBe(false);
+    expect(
+      EnqueueBookPdfSchema.safeParse({
+        options: { documentUids: [UUID_A] },
+      }).success,
+    ).toBe(false);
   });
 
   it("validates cached list and note seeds and allows nullable PATCH clearing", () => {

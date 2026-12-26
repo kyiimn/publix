@@ -4,6 +4,8 @@
 > 각 테이블의 실제 사용처는 소스 코드에서 `prisma.<model>` 호출을 분석하여 작성했다.
 >
 > ⚠️ **스키마 변경 시 이 문서를 함께 갱신할 것** — 절차는 `packages/cts/db/AGENTS.md` → DB SCHEMA DOC SYNC.
+>
+> ⚠️ **배포 순서:** 컬럼 추가/변경이 포함된 Prisma 마이그레이션은 반드시 API 서버 및 `pdf-gen` 워커를 새 버전으로 기동하기 **전에** 먼저 적용해야 한다 (예: `output_info.pdf_standard`, `output_info.pdfx4_output_intent`).
 
 **목차**
 
@@ -468,8 +470,8 @@ Unique: `(company_uid, name)`, (font만) `(company_uid, file_name, extension)` �
 |------|------|
 | `apps/cts/api/src/modules/admin/font-info/font-info.service.ts` | CRUD + 파일 저장소 연동 (create 시 파일 저장, delete 시 파일 삭제, 파일 교체는 불가 — 메타만 수정) |
 | `apps/cts/api/src/modules/admin/color-info/color-info.service.ts` | CRUD |
-| `apps/pdf-gen/src/document-pdf/load-fonts.ts` | `findMany({ companyUid, isUse: true })` — 활성 폰트 로드 |
-| `apps/pdf-gen/src/document-pdf/load-colors.ts` | `findMany({ companyUid, isUse: true })` — `{ 이름: {c,m,y,k} }` 사전 구성 |
+| `apps/cts/pdf-gen/src/document-pdf/load-fonts.ts` | `findMany({ companyUid, isUse: true })` — 활성 폰트 로드 |
+| `apps/cts/pdf-gen/src/document-pdf/load-colors.ts` | `findMany({ companyUid, isUse: true })` — `{ 이름: {c,m,y,k} }` 사전 구성 |
 | `apps/cts/api/src/modules/storage/storage.controller.ts` | font 바이너리 파일 서빙 |
 
 ### `text_style_preset_info` (TextStylePresetInfo)
@@ -498,14 +500,16 @@ Unique: `(media_uid, style_type, name)`, `(media_uid, style_type, sort)`
 | 컬럼 | 타입 | 설명 |
 |------|------|------|
 | uid | varchar PK | |
-| company_uid | varchar FK → company_info, Cascade | (**DB 컬럼 camelCase** — @map 미적용) |
+| companyUid | varchar FK → company_info | (**DB 컬럼 camelCase** — `@map` 미적용, `onDelete` 기본 동작) |
 | name | varchar(128) | |
 | enable_pdf / enable_press_pdf / enable_tiff | boolean default false | 생성 형식 플래그 |
 | enable_crop_marks / enable_bleed_marks | boolean default false | 인쇄 재단선(Crop Marks) / 도련선(Bleed Marks) 표시 플래그 |
 | pdf_target / press_pdf_target / tiff_target | json nullable | LOCAL/FTP 경로 템플릿 (`%YYYY`, `%MM` 플레이스홀더) |
+| pdf_standard | text nullable | `NONE` / `PDFX4` (NULL은 `NONE`으로 해석) |
+| pdfx4_output_intent | text nullable | PDF/X-4 OutputIntent 프리셋 ID (`@publix/dto` 공용 목록) |
 | created_at / updated_at | timestamp | |
 
-**사용처**: `apps/cts/api/src/modules/admin/output-info/output-info.service.ts` (CRUD, JSON null ↔ `Prisma.DbNull` 변환 헬퍼 사용), `print_control.output_uid` 참조. pdf-gen 워커가 플래그/target을 읽어 생성 형식과 파일명을 결정 (`apps/pdf-gen/src/lib/output-target.ts`, `print-control.ts`).
+**사용처**: `apps/cts/api/src/modules/admin/output-info/output-info.service.ts` (CRUD, JSON null ↔ `Prisma.DbNull` 변환 헬퍼 사용), `print_control.output_uid` 참조. PDF/X-4 press 출력은 `print-control.ts` → `press.ts`에서 OutputIntent 프리셋으로 ICC를 로드해 렌더러에 전달한다. pdf-gen 워커가 플래그/target을 읽어 생성 형식과 파일명을 결정 (`apps/cts/pdf-gen/src/lib/output-target.ts`, `print-control.ts`).
 
 ### `publish` (Publish)
 
@@ -637,7 +641,7 @@ Unique: `(plan_uid, edition_uid)` · Index: `(is_lock, lock_user_uid)` — `idx_
 | `apps/cts/api/src/modules/editor/page-layout/page-layout-creator.ts` | generateDaily 이후 초기 레이아웃 생성 (status=EDIT, pressedCount=0) |
 | `apps/cts/api/src/modules/planner/daily-plan/daily-plan.service.ts` | PagePlan 갱신 동기화 시 version+1 + JSON 파일 수정 (`_syncLayoutFiles`), PagePlan 삭제 시 deleteMany |
 | `apps/cts/api/src/modules/print-control/sender/sender.service.ts` | unpressPage (PRESS→EDIT) |
-| `apps/pdf-gen` · `storage.controller.ts` | 파일 해석 |
+| `apps/cts/pdf-gen` · `storage.controller.ts` | 파일 해석 |
 
 비고: `getAll`은 DB 행이 없는 (plan, edition) 조합에 대해 합성 INIT 항목(uid="", version=0)을 반환한다.
 
@@ -790,8 +794,8 @@ Unique: `(publish_uid, plan_uid, edition_uid, ad_region_uid)` · Index: `(status
 |------|------|
 | `apps/cts/api/src/modules/print-control/sender/sender.service.ts` | `assignOutput`: 기존 행 존재 시 version+1 + status INIT 리셋 (재전송), 없으면 create(status=INIT, pressedAt=now) |
 | `apps/cts/api/src/modules/print-control/monitor/monitor.service.ts` | 현황 목록 read |
-| `apps/pdf-gen/src/lib/print-control.ts` | 워커 폴링: `findFirst({ status, orderBy: pressedAt asc })` + output 관계 include |
-| `apps/pdf-gen/src/lib/output-target.ts` | `updateStatus(uid, status, version)` — version 낙관적 잠금으로 갱신, pdfAt/psAt 기록 |
+| `apps/cts/pdf-gen/src/lib/print-control.ts` | 워커 폴링: `findFirst({ status, orderBy: pressedAt asc })` + output 관계 include |
+| `apps/cts/pdf-gen/src/lib/output-target.ts` | `updateStatus(uid, status, version)` — version 낙관적 잠금으로 갱신, pdfAt/psAt 기록 |
 | `storage.controller.ts` | print-control JSON 파일 서빙 |
 
 ### `proof_print_control` (ProofPrintControl)
@@ -813,7 +817,7 @@ Index: `(media_uid, created_at)` — `idx_proof_print_control_media_created`
 
 **상태 전이 (ProofPrintStatus)**: `INIT → PRESS_PDF_GEN → PRINTING → SUCCESS / ERROR`
 
-**사용처**: `page-layout.service.ts` / `ad-layout.service.ts`의 proof 메서드(create — 프린터가 같은 매체 소속인지 검증), `monitor.service.ts` (목록/retry), `apps/pdf-gen/src/proof/proof.ts` (워커: `findFirst({ status: 'INIT', orderBy: createdAt asc })` → PDF 생성 → CUPS 전송 → setProofStatus). 스냅샷 JSON은 `proof-print/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.json`.
+**사용처**: `page-layout.service.ts` / `ad-layout.service.ts`의 proof 메서드(create — 프린터가 같은 매체 소속인지 검증), `monitor.service.ts` (목록/retry), `apps/cts/pdf-gen/src/proof/proof.ts` (워커: `findFirst({ status: 'INIT', orderBy: createdAt asc })` → PDF 생성 → CUPS 전송 → setProofStatus). 스냅샷 JSON은 `proof-print/{companyUid}/{yyyy}/{MM}/{dd}/{uid}.json`.
 
 ---
 

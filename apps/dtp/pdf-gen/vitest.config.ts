@@ -14,6 +14,11 @@ export default defineConfig({
     setupFiles: ["./src/test/setup.ts"],
     fileParallelism: false,
     sequence: { concurrent: false },
+    coverage: {
+      provider: "v8",
+      reporter: ["text", "lcov"],
+      exclude: ["**/index.ts", "src/test/**"],
+    },
   },
   resolve: { alias: { "@": path.resolve(__dirname, "src") } },
 });

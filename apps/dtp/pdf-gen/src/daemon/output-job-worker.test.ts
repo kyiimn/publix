@@ -1,12 +1,76 @@
 import { randomUUID } from "node:crypto";
-import { stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { inflateSync } from "node:zlib";
 import JSZip from "jszip";
-import { afterAll, describe, expect, it } from "vitest";
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFString } from "pdf-lib";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@publix/dtp-db";
+import { PDFX4_OUTPUT_INTENT_PRESETS, validatePdfx4, type SpotColorPolicy } from "@publix/pdf-renderer";
 import { storage } from "../lib/storage.js";
-import { claimNextJob, reapStaleJobs, runOnce } from "./output-job-worker.js";
+
+const generateDtpDocumentPdfSpy = vi.hoisted(() => vi.fn());
+vi.mock("../document-pdf/dtp-generate-document-pdf.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../document-pdf/dtp-generate-document-pdf.js")>();
+  generateDtpDocumentPdfSpy.mockImplementation(actual.generateDtpDocumentPdf);
+  return {
+    ...actual,
+    generateDtpDocumentPdf: generateDtpDocumentPdfSpy,
+  };
+});
+
+import { claimNextJob, reapStaleJobs, runClaimedJob, runOnce } from "./output-job-worker.js";
+
+const WORKER_TEST_DIR = dirname(fileURLToPath(import.meta.url));
+const WORKER_ICC_DIR = resolve(WORKER_TEST_DIR, "../../icc");
 
 const companyUids: string[] = [];
+const savedStorageUids: string[] = [];
+
+const decodePdfStringValue = (value: unknown): string | null => {
+  if (value instanceof PDFString) return value.decodeText();
+  if (value instanceof PDFHexString) return value.decodeText();
+  return null;
+};
+
+const assertPdfx4Artifact = async (
+  storageUid: string,
+  presetId: "wan-ifra-newspaper26v5" | "fogra39" | "japan-color-2001-coated",
+  spotColorPolicy?: SpotColorPolicy,
+): Promise<void> => {
+  const pdfPath = storage.getPath(storageUid);
+  const report = await validatePdfx4(
+    pdfPath,
+    spotColorPolicy !== undefined ? { spotColorPolicy } : undefined,
+  );
+  expect(report.violations).toEqual([]);
+  expect(report.passed).toBe(true);
+
+  const bytes = await readFile(pdfPath);
+  const doc = await PDFDocument.load(bytes);
+  const outputIntents = doc.catalog.lookupMaybe(PDFName.of("OutputIntents"), PDFArray);
+  expect(outputIntents).toBeDefined();
+  const intentDict = outputIntents?.lookupMaybe(0, PDFDict);
+  expect(intentDict).toBeDefined();
+
+  const expected = PDFX4_OUTPUT_INTENT_PRESETS[presetId];
+  const actualIdentifier = decodePdfStringValue(intentDict?.lookup(PDFName.of("OutputConditionIdentifier")));
+  expect(actualIdentifier).toBe(expected.outputConditionIdentifier);
+
+  const profileObj = intentDict?.lookup(PDFName.of("DestOutputProfile"));
+  expect(profileObj).toBeInstanceOf(PDFRawStream);
+  if (!(profileObj instanceof PDFRawStream)) return;
+  const filter = profileObj.dict.get(PDFName.of("Filter"));
+  const rawContents = profileObj.getContents();
+  const decodedIcc =
+    filter instanceof PDFName && filter.asString() === "/FlateDecode"
+      ? inflateSync(rawContents)
+      : rawContents;
+  const expectedIcc = await readFile(resolve(WORKER_ICC_DIR, expected.fileName));
+  expect(Buffer.compare(Buffer.from(decodedIcc), expectedIcc)).toBe(0);
+};
 
 type SeedOptions = {
   content: unknown;
@@ -38,6 +102,7 @@ const seedJob = async (options: SeedOptions): Promise<{ companyUid: string; jobU
     Buffer.from(JSON.stringify(options.content)),
     "json",
   );
+  savedStorageUids.push(storageUid);
   await prisma.document.create({
     data: {
       uid: documentUid,
@@ -85,6 +150,16 @@ const documentFixture = () => {
 };
 
 afterAll(async () => {
+  const jobs = companyUids.length === 0
+    ? []
+    : await prisma.outputJob.findMany({
+        where: { companyUid: { in: companyUids } },
+        select: { pdfStorageUid: true },
+      });
+  for (const job of jobs) {
+    if (job.pdfStorageUid !== null) savedStorageUids.push(job.pdfStorageUid);
+  }
+  await Promise.all(savedStorageUids.map((uid) => storage.delete(uid).catch(() => undefined)));
   await prisma.company.deleteMany({ where: { uid: { in: companyUids } } });
 });
 
@@ -98,7 +173,7 @@ describe("output-job-worker", () => {
     const job = await prisma.outputJob.findUnique({ where: { uid: seeded.jobUid } });
     expect(job?.status).toBe("COMPLETED");
     expect(job?.progress).toBe(100);
-    expect(job?.totalPdfPages).toBeGreaterThanOrEqual(1);
+    expect(job?.totalPdfPages).toBe(1);
     expect(job?.bytes).not.toBeNull();
     expect((job?.bytes ?? 0n) > 0n).toBe(true);
     expect(job?.finishedAt).not.toBeNull();
@@ -187,6 +262,7 @@ describe("output-job-worker", () => {
         Buffer.from(JSON.stringify(documentFixture())),
         "json",
       );
+      savedStorageUids.push(storageUid);
       await prisma.document.create({
         data: {
           uid: documentUid,
@@ -257,6 +333,7 @@ describe("output-job-worker", () => {
       Buffer.from(JSON.stringify(twoPageDoc)),
       "json",
     );
+    savedStorageUids.push(docStorage);
     await prisma.document.create({
       data: { uid: docUid, companyUid: company.uid, editionUid: edition.uid, title: "Spread Doc", storageUid: docStorage },
     });
@@ -285,6 +362,7 @@ describe("output-job-worker", () => {
     });
     const badDocUid = randomUUID();
     const badStorage = await storage.save("dtp-doc", company.uid, badDocUid, Buffer.from("{bad json"), "json");
+    savedStorageUids.push(badStorage);
     await prisma.document.create({
       data: { uid: badDocUid, companyUid: company.uid, editionUid: edition.uid, title: "Bad Doc", storageUid: badStorage },
     });
@@ -331,6 +409,7 @@ describe("output-job-worker", () => {
         Buffer.from(JSON.stringify(documentFixture())),
         "json",
       );
+      savedStorageUids.push(storageUid);
       await prisma.document.create({
         data: {
           uid: docUid,
@@ -376,6 +455,36 @@ describe("output-job-worker", () => {
     const invalidDone = await prisma.outputJob.findUnique({ where: { uid: invalidJob.uid } });
     expect(invalidDone?.status).toBe("FAILED");
     expect(invalidDone?.errorCode).toBe("CONTENT_INVALID");
+
+    const nonUuidDocJob = await prisma.outputJob.create({
+      data: {
+        companyUid: company.uid,
+        editionUid: edition.uid,
+        targetType: "BOOK",
+        bookUid: book.uid,
+        options: { documentUids: ["not-a-uuid"] },
+        status: "QUEUED",
+      },
+    });
+    expect(await runOnce("worker-test-subset-non-uuid")).toBe(nonUuidDocJob.uid);
+    const nonUuidDocDone = await prisma.outputJob.findUnique({ where: { uid: nonUuidDocJob.uid } });
+    expect(nonUuidDocDone?.status).toBe("FAILED");
+    expect(nonUuidDocDone?.errorCode).toBe("CONTENT_INVALID");
+
+    const badPresetJob = await prisma.outputJob.create({
+      data: {
+        companyUid: company.uid,
+        editionUid: edition.uid,
+        targetType: "BOOK",
+        bookUid: book.uid,
+        options: { resolvedFromPresetUid: "not-a-uuid" },
+        status: "QUEUED",
+      },
+    });
+    expect(await runOnce("worker-test-preset-non-uuid")).toBe(badPresetJob.uid);
+    const badPresetDone = await prisma.outputJob.findUnique({ where: { uid: badPresetJob.uid } });
+    expect(badPresetDone?.status).toBe("FAILED");
+    expect(badPresetDone?.errorCode).toBe("CONTENT_INVALID");
   });
 
   it("packages a book handoff zip with deduped fonts/assets, instructions and subset support", async () => {
@@ -487,6 +596,7 @@ describe("output-job-worker", () => {
         Buffer.from(JSON.stringify(packageDoc(order < 2 ? sharedUrl : undefined))),
         "json",
       );
+      savedStorageUids.push(storageUid);
       await prisma.document.create({
         data: {
           uid: docUid,
@@ -593,6 +703,7 @@ describe("output-job-worker", () => {
       Buffer.from(JSON.stringify(documentFixture())),
       "json",
     );
+    savedStorageUids.push(secondStorageUid);
     await prisma.document.create({
       data: {
         uid: secondDocumentUid,
@@ -624,5 +735,456 @@ describe("output-job-worker", () => {
     });
     expect(statuses.filter((job) => job.status === "RUNNING")).toHaveLength(1);
     expect(statuses.filter((job) => job.status === "QUEUED")).toHaveLength(1);
+  });
+
+  it("rejects invalid pdfx4 formats and unknown preset IDs with CONTENT_INVALID", async () => {
+    const invalidFormat = await seedJob({ content: documentFixture() });
+    await prisma.outputJob.update({
+      where: { uid: invalidFormat.jobUid },
+      data: { options: { pdfx4: "not-an-object" } },
+    });
+    expect(await runOnce("worker-pdfx4-format")).toBe(invalidFormat.jobUid);
+    const formatJob = await prisma.outputJob.findUnique({ where: { uid: invalidFormat.jobUid } });
+    expect(formatJob?.status).toBe("FAILED");
+    expect(formatJob?.errorCode).toBe("CONTENT_INVALID");
+
+    const unknown = await seedJob({ content: documentFixture() });
+    await prisma.outputJob.update({
+      where: { uid: unknown.jobUid },
+      data: { options: { pdfx4: { outputIntent: "unknown-preset" } } },
+    });
+    expect(await runOnce("worker-pdfx4-unknown")).toBe(unknown.jobUid);
+    const unknownJob = await prisma.outputJob.findUnique({ where: { uid: unknown.jobUid } });
+    expect(unknownJob?.status).toBe("FAILED");
+    expect(unknownJob?.errorCode).toBe("CONTENT_INVALID");
+  });
+
+  it("fails with RENDER_FAILED when the PDF/X-4 ICC file is missing and saves no artifact", async () => {
+    const seeded = await seedJob({ content: documentFixture() });
+    await prisma.outputJob.update({
+      where: { uid: seeded.jobUid },
+      data: { options: { pdfx4: { outputIntent: "fogra39" } } },
+    });
+    const previous = process.env.PDFX4_ICC_DIR;
+    process.env.PDFX4_ICC_DIR = join(tmpdir(), "no-such-icc-dir");
+    try {
+      expect(await runOnce("worker-pdfx4-missing-icc")).toBe(seeded.jobUid);
+    } finally {
+      if (previous === undefined) delete process.env.PDFX4_ICC_DIR;
+      else process.env.PDFX4_ICC_DIR = previous;
+    }
+    const job = await prisma.outputJob.findUnique({ where: { uid: seeded.jobUid } });
+    expect(job?.status).toBe("FAILED");
+    expect(job?.errorCode).toBe("RENDER_FAILED");
+    expect(job?.pdfStorageUid).toBeNull();
+    expect(job?.errorMessage).toContain("ICC file is missing");
+    expect(job?.errorMessage).toContain("fogra39");
+  });
+
+  it("renders DOCUMENT with the requested PDF/X-4 OutputIntent ICC (fogra39 and wan-ifra-newspaper26v5)", async () => {
+    const seeded = await seedJob({ content: documentFixture() });
+    await prisma.outputJob.update({
+      where: { uid: seeded.jobUid },
+      data: { options: { pdfx4: { outputIntent: "fogra39", spotColorPolicy: "preserve" } } },
+    });
+    const newspaper = await seedJob({ content: documentFixture() });
+    await prisma.outputJob.update({
+      where: { uid: newspaper.jobUid },
+      data: { options: { pdfx4: { outputIntent: "wan-ifra-newspaper26v5" } } },
+    });
+    const previous = process.env.PDFX4_ICC_DIR;
+    process.env.PDFX4_ICC_DIR = WORKER_ICC_DIR;
+    try {
+      const firstClaimed = await runOnce("worker-pdfx4-document");
+      const secondClaimed = await runOnce("worker-pdfx4-document");
+      expect(new Set([firstClaimed, secondClaimed])).toEqual(new Set([seeded.jobUid, newspaper.jobUid]));
+    } finally {
+      if (previous === undefined) delete process.env.PDFX4_ICC_DIR;
+      else process.env.PDFX4_ICC_DIR = previous;
+    }
+    const job = await prisma.outputJob.findUniqueOrThrow({ where: { uid: seeded.jobUid } });
+    expect(job.status).toBe("COMPLETED");
+    expect(job.totalPdfPages).toBe(1);
+    expect((job.bytes ?? 0n) > 0n).toBe(true);
+    expect(job.pdfStorageUid).not.toBeNull();
+    if (job.pdfStorageUid !== null) {
+      await assertPdfx4Artifact(job.pdfStorageUid, "fogra39", "preserve");
+    }
+    const newspaperJob = await prisma.outputJob.findUniqueOrThrow({ where: { uid: newspaper.jobUid } });
+    expect(newspaperJob.status).toBe("COMPLETED");
+    expect(newspaperJob.totalPdfPages).toBe(1);
+    expect((newspaperJob.bytes ?? 0n) > 0n).toBe(true);
+    expect(newspaperJob.pdfStorageUid).not.toBeNull();
+    if (newspaperJob.pdfStorageUid !== null) {
+      await assertPdfx4Artifact(newspaperJob.pdfStorageUid, "wan-ifra-newspaper26v5");
+    }
+  });
+
+  it("renders BOOK with the requested PDF/X-4 OutputIntent ICC and spotColorPolicy preserve", async () => {
+    const company = await prisma.company.create({ data: { name: `Book PDFX4 Worker ${randomUUID()}` } });
+    companyUids.push(company.uid);
+    await prisma.companyLimit.create({ data: { companyUid: company.uid, maxConcurrentOutputs: 1 } });
+    const title = await prisma.title.create({ data: { companyUid: company.uid, name: `Book PDFX4 Title ${randomUUID()}` } });
+    const edition = await prisma.edition.create({
+      data: { companyUid: company.uid, titleUid: title.uid, name: `Book PDFX4 Edition ${randomUUID()}` },
+    });
+    const book = await prisma.book.create({
+      data: { companyUid: company.uid, editionUid: edition.uid, name: `Book PDFX4 ${randomUUID()}` },
+    });
+    const docUid = randomUUID();
+    const docStorage = await storage.save(
+      "dtp-doc",
+      company.uid,
+      docUid,
+      Buffer.from(JSON.stringify(documentFixture())),
+      "json",
+    );
+    savedStorageUids.push(docStorage);
+    await prisma.document.create({
+      data: { uid: docUid, companyUid: company.uid, editionUid: edition.uid, title: "Book PDFX4 Doc", storageUid: docStorage },
+    });
+    await prisma.bookDocument.create({
+      data: { bookUid: book.uid, documentUid: docUid, sortOrder: 0 },
+    });
+    const job = await prisma.outputJob.create({
+      data: {
+        companyUid: company.uid,
+        editionUid: edition.uid,
+        targetType: "BOOK",
+        bookUid: book.uid,
+        options: { pdfx4: { outputIntent: "japan-color-2001-coated", spotColorPolicy: "preserve" } },
+        status: "QUEUED",
+      },
+    });
+    const previous = process.env.PDFX4_ICC_DIR;
+    process.env.PDFX4_ICC_DIR = WORKER_ICC_DIR;
+    try {
+      expect(await runOnce("worker-pdfx4-book")).toBe(job.uid);
+    } finally {
+      if (previous === undefined) delete process.env.PDFX4_ICC_DIR;
+      else process.env.PDFX4_ICC_DIR = previous;
+    }
+    const done = await prisma.outputJob.findUniqueOrThrow({ where: { uid: job.uid } });
+    expect(done.status).toBe("COMPLETED");
+    expect(done.totalPdfPages).toBe(1);
+    expect((done.bytes ?? 0n) > 0n).toBe(true);
+    expect(done.pdfStorageUid).not.toBeNull();
+    if (done.pdfStorageUid !== null) {
+      await assertPdfx4Artifact(done.pdfStorageUid, "japan-color-2001-coated", "preserve");
+    }
+  });
+
+  it("does not load or validate PDF/X-4 ICC for BOOK_PACKAGE jobs", async () => {
+    const company = await prisma.company.create({ data: { name: `Package PDFX4 Worker ${randomUUID()}` } });
+    companyUids.push(company.uid);
+    await prisma.companyLimit.create({ data: { companyUid: company.uid, maxConcurrentOutputs: 1 } });
+    const title = await prisma.title.create({ data: { companyUid: company.uid, name: `Package PDFX4 Title ${randomUUID()}` } });
+    const edition = await prisma.edition.create({
+      data: { companyUid: company.uid, titleUid: title.uid, name: `Package PDFX4 Edition ${randomUUID()}` },
+    });
+    const book = await prisma.book.create({
+      data: { companyUid: company.uid, editionUid: edition.uid, name: `Package PDFX4 ${randomUUID()}` },
+    });
+    const docUid = randomUUID();
+    const docStorage = await storage.save(
+      "dtp-doc",
+      company.uid,
+      docUid,
+      Buffer.from(JSON.stringify(documentFixture())),
+      "json",
+    );
+    savedStorageUids.push(docStorage);
+    await prisma.document.create({
+      data: { uid: docUid, companyUid: company.uid, editionUid: edition.uid, title: "Package Doc", storageUid: docStorage },
+    });
+    await prisma.bookDocument.create({
+      data: { bookUid: book.uid, documentUid: docUid, sortOrder: 0 },
+    });
+    const job = await prisma.outputJob.create({
+      data: {
+        companyUid: company.uid,
+        editionUid: edition.uid,
+        targetType: "BOOK_PACKAGE",
+        bookUid: book.uid,
+        options: { pdfx4: { outputIntent: "unknown-malformed-preset" } },
+        status: "QUEUED",
+      },
+    });
+    const previous = process.env.PDFX4_ICC_DIR;
+    process.env.PDFX4_ICC_DIR = join(tmpdir(), "no-such-icc-dir");
+    try {
+      expect(await runOnce("worker-pdfx4-package")).toBe(job.uid);
+    } finally {
+      if (previous === undefined) delete process.env.PDFX4_ICC_DIR;
+      else process.env.PDFX4_ICC_DIR = previous;
+    }
+    const done = await prisma.outputJob.findUniqueOrThrow({ where: { uid: job.uid } });
+    expect(done.status).toBe("COMPLETED");
+  });
+
+  it("rejects non-object options, invalid spotColorPolicy, and unknown pdfx4 keys as CONTENT_INVALID", async () => {
+    const arrayOpt = await seedJob({ content: documentFixture() });
+    await prisma.outputJob.update({
+      where: { uid: arrayOpt.jobUid },
+      data: { options: ["not-an-object"] },
+    });
+    expect(await runOnce("worker-pdfx4-array-opt")).toBe(arrayOpt.jobUid);
+    const arrayJob = await prisma.outputJob.findUnique({ where: { uid: arrayOpt.jobUid } });
+    expect(arrayJob?.status).toBe("FAILED");
+    expect(arrayJob?.errorCode).toBe("CONTENT_INVALID");
+
+    const badPolicy = await seedJob({ content: documentFixture() });
+    await prisma.outputJob.update({
+      where: { uid: badPolicy.jobUid },
+      data: { options: { pdfx4: { outputIntent: "fogra39", spotColorPolicy: "drop-all" } } },
+    });
+    expect(await runOnce("worker-pdfx4-bad-policy")).toBe(badPolicy.jobUid);
+    const policyJob = await prisma.outputJob.findUnique({ where: { uid: badPolicy.jobUid } });
+    expect(policyJob?.status).toBe("FAILED");
+    expect(policyJob?.errorCode).toBe("CONTENT_INVALID");
+
+    const extraKey = await seedJob({ content: documentFixture() });
+    await prisma.outputJob.update({
+      where: { uid: extraKey.jobUid },
+      data: { options: { pdfx4: { outputIntent: "fogra39", unexpected: true } } },
+    });
+    expect(await runOnce("worker-pdfx4-extra-key")).toBe(extraKey.jobUid);
+    const extraJob = await prisma.outputJob.findUnique({ where: { uid: extraKey.jobUid } });
+    expect(extraJob?.status).toBe("FAILED");
+    expect(extraJob?.errorCode).toBe("CONTENT_INVALID");
+  });
+
+  it("forwards pdfx.spotColorPolicy='preserve' to generateDtpDocumentPdf and rejects unknown top-level keys or explicit nulls", async () => {
+    const seeded = await seedJob({ content: documentFixture() });
+    await prisma.outputJob.update({
+      where: { uid: seeded.jobUid },
+      data: { options: { pdfx4: { outputIntent: "fogra39", spotColorPolicy: "preserve" } } },
+    });
+    generateDtpDocumentPdfSpy.mockClear();
+    const previous = process.env.PDFX4_ICC_DIR;
+    process.env.PDFX4_ICC_DIR = WORKER_ICC_DIR;
+    try {
+      expect(await runOnce("worker-pdfx4-spot-policy")).toBe(seeded.jobUid);
+    } finally {
+      if (previous === undefined) delete process.env.PDFX4_ICC_DIR;
+      else process.env.PDFX4_ICC_DIR = previous;
+    }
+    expect(generateDtpDocumentPdfSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pdfx: expect.objectContaining({
+          spotColorPolicy: "preserve",
+          outputIntent: expect.objectContaining({ outputConditionIdentifier: "FOGRA39" }),
+        }),
+      }),
+    );
+
+    const unknownTopLevel = await seedJob({ content: documentFixture() });
+    await prisma.outputJob.update({
+      where: { uid: unknownTopLevel.jobUid },
+      data: { options: { unexpectedTopLevel: true } },
+    });
+    expect(await runOnce("worker-options-unknown-top")).toBe(unknownTopLevel.jobUid);
+    const unknownTopJob = await prisma.outputJob.findUnique({ where: { uid: unknownTopLevel.jobUid } });
+    expect(unknownTopJob?.status).toBe("FAILED");
+    expect(unknownTopJob?.errorCode).toBe("CONTENT_INVALID");
+
+    const explicitNullField = await seedJob({ content: documentFixture() });
+    await prisma.outputJob.update({
+      where: { uid: explicitNullField.jobUid },
+      data: { options: { pdfx4: null } },
+    });
+    expect(await runOnce("worker-options-null-field")).toBe(explicitNullField.jobUid);
+    const nullFieldJob = await prisma.outputJob.findUnique({ where: { uid: explicitNullField.jobUid } });
+    expect(nullFieldJob?.status).toBe("FAILED");
+    expect(nullFieldJob?.errorCode).toBe("CONTENT_INVALID");
+  });
+
+  it("fails with RENDER_FAILED and leaves pdfStorageUid null when generateDtpDocumentPdf rejects with a PDF/X-4 validation error", async () => {
+    const seeded = await seedJob({ content: documentFixture() });
+    await prisma.outputJob.update({
+      where: { uid: seeded.jobUid },
+      data: { options: { pdfx4: { outputIntent: "fogra39" } } },
+    });
+    const actual = await vi.importActual<typeof import("../document-pdf/dtp-generate-document-pdf.js")>(
+      "../document-pdf/dtp-generate-document-pdf.js",
+    );
+    generateDtpDocumentPdfSpy.mockRejectedValueOnce(new Error("PDF/X-4 validation failed: R-CS-RGB"));
+    const previous = process.env.PDFX4_ICC_DIR;
+    process.env.PDFX4_ICC_DIR = WORKER_ICC_DIR;
+    try {
+      expect(await runOnce("worker-pdfx4-render-fail")).toBe(seeded.jobUid);
+    } finally {
+      generateDtpDocumentPdfSpy.mockImplementation(actual.generateDtpDocumentPdf);
+      if (previous === undefined) delete process.env.PDFX4_ICC_DIR;
+      else process.env.PDFX4_ICC_DIR = previous;
+    }
+    const job = await prisma.outputJob.findUnique({ where: { uid: seeded.jobUid } });
+    expect(job?.status).toBe("FAILED");
+    expect(job?.errorCode).toBe("RENDER_FAILED");
+    expect(job?.pdfStorageUid).toBeNull();
+    expect(job?.errorMessage).toContain("R-CS-RGB");
+  });
+
+  it("uses attempt-unique storage paths so a stale worker cannot delete a winning worker artifact", async () => {
+    const seeded = await seedJob({ content: documentFixture() });
+    const jobRow = await prisma.outputJob.findUniqueOrThrow({ where: { uid: seeded.jobUid } });
+    const claimedBase = {
+      uid: jobRow.uid,
+      companyUid: jobRow.companyUid,
+      editionUid: jobRow.editionUid,
+      targetType: jobRow.targetType,
+      bookUid: jobRow.bookUid,
+      documentUid: jobRow.documentUid,
+      options: jobRow.options,
+      createdAt: jobRow.createdAt,
+    };
+
+    // Simulate winner completing the job before stale worker finishes.
+    const winnerJob = await prisma.outputJob.update({
+      where: { uid: jobRow.uid },
+      data: { status: "RUNNING", workerId: "worker-winner", startedAt: new Date(), heartbeatAt: new Date() },
+    });
+    expect(winnerJob.workerId).toBe("worker-winner");
+    await runClaimedJob(claimedBase, { workerId: "worker-winner" });
+
+    const won = await prisma.outputJob.findUniqueOrThrow({ where: { uid: jobRow.uid } });
+    expect(won.status).toBe("COMPLETED");
+    expect(won.pdfStorageUid).not.toBeNull();
+    if (won.pdfStorageUid === null) throw new Error("expected winner pdfStorageUid");
+    const winnerStatBefore = await stat(storage.getPath(won.pdfStorageUid));
+
+    // Stale worker attempts to finish the same job with a different workerId.
+    await runClaimedJob(claimedBase, { workerId: "worker-stale" });
+
+    const afterStale = await prisma.outputJob.findUniqueOrThrow({ where: { uid: jobRow.uid } });
+    expect(afterStale.status).toBe("COMPLETED");
+    expect(afterStale.pdfStorageUid).toBe(won.pdfStorageUid);
+    const winnerStatAfter = await stat(storage.getPath(won.pdfStorageUid));
+    expect(winnerStatAfter.size).toBe(winnerStatBefore.size);
+  });
+
+  it("skips fonts with unsafe extensions in BOOK_PACKAGE", async () => {
+    const company = await prisma.company.create({ data: { name: `Unsafe Font Worker ${randomUUID()}` } });
+    companyUids.push(company.uid);
+    await prisma.companyLimit.create({ data: { companyUid: company.uid, maxConcurrentOutputs: 1 } });
+    const title = await prisma.title.create({ data: { companyUid: company.uid, name: `Unsafe Font Title ${randomUUID()}` } });
+    const edition = await prisma.edition.create({
+      data: { companyUid: company.uid, titleUid: title.uid, name: `Unsafe Font Edition ${randomUUID()}` },
+    });
+    const book = await prisma.book.create({
+      data: { companyUid: company.uid, editionUid: edition.uid, name: `Unsafe Font Book ${randomUUID()}` },
+    });
+    await prisma.font.create({
+      data: {
+        companyUid: company.uid,
+        name: "BadFont",
+        fileName: "badfont.ttf",
+        fileSize: 10,
+        extension: "../ttf",
+        sort: 0,
+      },
+    });
+    const docUid = randomUUID();
+    const docStorage = await storage.save(
+      "dtp-doc",
+      company.uid,
+      docUid,
+      Buffer.from(JSON.stringify(documentFixture())),
+      "json",
+    );
+    savedStorageUids.push(docStorage);
+    await prisma.document.create({
+      data: { uid: docUid, companyUid: company.uid, editionUid: edition.uid, title: "Doc", storageUid: docStorage },
+    });
+    await prisma.bookDocument.create({
+      data: { bookUid: book.uid, documentUid: docUid, sortOrder: 0 },
+    });
+    const job = await prisma.outputJob.create({
+      data: {
+        companyUid: company.uid,
+        editionUid: edition.uid,
+        targetType: "BOOK_PACKAGE",
+        bookUid: book.uid,
+        status: "QUEUED",
+      },
+    });
+    expect(await runOnce("worker-unsafe-font")).toBe(job.uid);
+    const done = await prisma.outputJob.findUniqueOrThrow({ where: { uid: job.uid } });
+    expect(done.status).toBe("COMPLETED");
+    if (done.pdfStorageUid === null) throw new Error("expected package storage path");
+    const zip = await JSZip.loadAsync(await storage.read(done.pdfStorageUid));
+    expect(Object.keys(zip.files).filter((p) => p.startsWith("fonts/"))).toEqual([]);
+  });
+
+  it("falls back to default ICC dir for whitespace PDFX4_ICC_DIR and fails BOOK job when ICC is missing", async () => {
+    const company = await prisma.company.create({ data: { name: `Book ICC Worker ${randomUUID()}` } });
+    companyUids.push(company.uid);
+    await prisma.companyLimit.create({ data: { companyUid: company.uid, maxConcurrentOutputs: 1 } });
+    const title = await prisma.title.create({ data: { companyUid: company.uid, name: `Book ICC Title ${randomUUID()}` } });
+    const edition = await prisma.edition.create({
+      data: { companyUid: company.uid, titleUid: title.uid, name: `Book ICC Edition ${randomUUID()}` },
+    });
+    const book = await prisma.book.create({
+      data: { companyUid: company.uid, editionUid: edition.uid, name: `Book ICC ${randomUUID()}` },
+    });
+    const docUid = randomUUID();
+    const docStorage = await storage.save(
+      "dtp-doc",
+      company.uid,
+      docUid,
+      Buffer.from(JSON.stringify(documentFixture())),
+      "json",
+    );
+    savedStorageUids.push(docStorage);
+    await prisma.document.create({
+      data: { uid: docUid, companyUid: company.uid, editionUid: edition.uid, title: "Doc", storageUid: docStorage },
+    });
+    await prisma.bookDocument.create({
+      data: { bookUid: book.uid, documentUid: docUid, sortOrder: 0 },
+    });
+
+    const whitespaceJob = await prisma.outputJob.create({
+      data: {
+        companyUid: company.uid,
+        editionUid: edition.uid,
+        targetType: "BOOK",
+        bookUid: book.uid,
+        options: { pdfx4: { outputIntent: "fogra39" } },
+        status: "QUEUED",
+      },
+    });
+    const missingIccJob = await prisma.outputJob.create({
+      data: {
+        companyUid: company.uid,
+        editionUid: edition.uid,
+        targetType: "BOOK",
+        bookUid: book.uid,
+        options: { pdfx4: { outputIntent: "fogra39" } },
+        status: "QUEUED",
+      },
+    });
+
+    const previous = process.env.PDFX4_ICC_DIR;
+    process.env.PDFX4_ICC_DIR = "   ";
+    try {
+      expect(await runOnce("worker-book-icc-default")).toBe(whitespaceJob.uid);
+    } finally {
+      if (previous === undefined) delete process.env.PDFX4_ICC_DIR;
+      else process.env.PDFX4_ICC_DIR = previous;
+    }
+    const defaultDone = await prisma.outputJob.findUniqueOrThrow({ where: { uid: whitespaceJob.uid } });
+    expect(defaultDone.status).toBe("COMPLETED");
+
+    process.env.PDFX4_ICC_DIR = join(tmpdir(), "no-such-book-icc-dir");
+    try {
+      expect(await runOnce("worker-book-icc-missing")).toBe(missingIccJob.uid);
+    } finally {
+      if (previous === undefined) delete process.env.PDFX4_ICC_DIR;
+      else process.env.PDFX4_ICC_DIR = previous;
+    }
+    const missingDone = await prisma.outputJob.findUniqueOrThrow({ where: { uid: missingIccJob.uid } });
+    expect(missingDone.status).toBe("FAILED");
+    expect(missingDone.errorCode).toBe("RENDER_FAILED");
+    expect(missingDone.pdfStorageUid).toBeNull();
   });
 });

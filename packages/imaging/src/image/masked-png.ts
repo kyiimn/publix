@@ -8,14 +8,20 @@
  * @module image/masked-png
  */
 
-import { exec } from 'node:child_process';
-import { promisify } from 'node:util';
+import { execFile } from 'node:child_process';
 import { extname } from 'node:path';
-import { createLogger } from '@publix/core';
+import { promisify } from 'node:util';
+import { createLogger, isFileValid, quietUnlinkAsync } from '@publix/core';
 import { extractClipPathAsSvg, extractMaskChannelAsSvg } from '../eps/extract-clip-mask.js';
-import { isFileValid, quietUnlink } from '../lib/file-utils.js';
+import { parsePositiveInt } from './image-meta.js';
+import {
+  IMAGING_EXEC_OPTIONS,
+  assertSafeGsInputPath,
+  assertSafeGsOutputPath,
+  normalizeMagickPath,
+} from './image-to-pdf.js';
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 const logger = createLogger('masked-png');
 
@@ -28,10 +34,12 @@ type Dimensions = { width: number; height: number };
  * Reads the pixel dimensions of the first frame of an image or SVG file.
  *
  * Uses ImageMagick `identify` with `%w|%h` format. Returns `{ width: 0, height: 0 }`
- * on failure so callers can skip the resize alignment step.
+ * on failure or invalid/non-positive dimensions so callers can skip the resize
+ * alignment step.
  *
  * @param filePath - Absolute path to the image/SVG file.
- * @returns Pixel width and height of the first frame.
+ * @returns Pixel width and height of the first frame, or `{ width: 0, height: 0 }` on failure.
+ * @throws This function does not throw.
  *
  * @example
  * ```ts
@@ -41,15 +49,18 @@ type Dimensions = { width: number; height: number };
  */
 const readDimensions = async (filePath: string): Promise<Dimensions> => {
   try {
-    const { stdout } = await execAsync(
-      `magick identify -format "%w|%h" "${filePath}[0]"`,
+    const safeFilePath = normalizeMagickPath(filePath);
+    const { stdout } = await execFileAsync(
+      'magick',
+      ['identify', '-format', '%w|%h', `${safeFilePath}[0]`],
+      IMAGING_EXEC_OPTIONS,
     );
     const [wStr, hStr] = stdout.trim().split('|');
-    return {
-      width: parseInt(wStr ?? '0', 10),
-      height: parseInt(hStr ?? '0', 10),
-    };
-  } catch {
+    const width = parsePositiveInt(wStr);
+    const height = parsePositiveInt(hStr);
+    return { width, height };
+  } catch (error) {
+    logger.debug('Failed to read image dimensions; returning zeros', { filePath, error });
     return { width: 0, height: 0 };
   }
 };
@@ -81,6 +92,7 @@ export type RenderMaskedPngOptions = {
  * If a mask is found, it is composited onto the source image using
  * ImageMagick's `CopyOpacity` compose operator. If no mask is found,
  * the first frame of the source image is converted to PNG directly.
+ * Partial or 0-byte `outputPath` files are removed on failure.
  *
  * Output PNG uses maximum compression settings:
  * - `png:compression-filter=5`
@@ -92,7 +104,7 @@ export type RenderMaskedPngOptions = {
  *   Must be provided explicitly — no default path is generated.
  * @param options - Rendering options.
  * @returns The same `outputPath` on success.
- * @throws {Error} If PNG generation fails or the output file is invalid.
+ * @throws {Error} When path validation fails, subprocess execution fails, or the output file is invalid.
  *
  * @example
  * ```typescript
@@ -120,42 +132,75 @@ export const renderMaskedPng = async (
   const { skipPathExtraction = false } = options;
 
   if (skipPathExtraction) {
+    let succeeded = false;
+    let cleanupTarget: string | null = null;
     try {
       if (extname(inputPath).toLowerCase() === '.eps') {
+        const safeGsInput = assertSafeGsInputPath(inputPath);
+        const safeGsOutput = assertSafeGsOutputPath(outputPath);
+        cleanupTarget = safeGsOutput;
         // EPS는 클리핑 패스(eoclip)가 PostScript 코드에 박혀 있어 Ghostscript가
         // 렌더링 시 항상 적용한다. `magick` 경유 시에도 클리핑되어 skipPathExtraction이
         // 무시되므로, clip/eoclip을 no-op으로 재정의해 패스 없이 전체 이미지를 렌더한다.
-        await execAsync(
-          `gs -dSAFER -dBATCH -dNOPAUSE -sDEVICE=png16m -dEPSCrop ` +
-            `-sOutputFile="${outputPath}" -c "/clip {} bind def /eoclip {} bind def" -f "${inputPath}"`,
+        await execFileAsync(
+          'gs',
+          [
+            '-q',
+            '-dSAFER',
+            '-dBATCH',
+            '-dNOPAUSE',
+            '-sDEVICE=png16m',
+            '-dEPSCrop',
+            `-sOutputFile=${safeGsOutput}`,
+            '-c',
+            '/clip {} bind def /eoclip {} bind def',
+            '-f',
+            safeGsInput,
+          ],
+          IMAGING_EXEC_OPTIONS,
         );
       } else {
-        await execAsync(`magick "${inputPath}[0]" "${outputPath}"`);
+        const safeInput = normalizeMagickPath(inputPath);
+        const safeOutput = normalizeMagickPath(outputPath, { forbidPercent: true });
+        cleanupTarget = safeOutput;
+        await execFileAsync('magick', [`${safeInput}[0]`, safeOutput], IMAGING_EXEC_OPTIONS);
       }
-      if (!(await isFileValid(outputPath))) {
+      if (!(await isFileValid(cleanupTarget))) {
         throw new Error('PNG generation failed.');
       }
+      succeeded = true;
       return outputPath;
     } catch (error) {
       logger.error('renderMaskedPng (skipPathExtraction) failed', { inputPath, outputPath, error });
       throw error;
+    } finally {
+      if (!succeeded && cleanupTarget !== null) {
+        await quietUnlinkAsync(cleanupTarget);
+      }
     }
   }
 
   let svgPathFile: string | null = null;
+  let succeeded = false;
+  let cleanupTarget: string | null = null;
 
   try {
+    const safeInput = normalizeMagickPath(inputPath);
+    const safeOutput = normalizeMagickPath(outputPath, { forbidPercent: true });
+    cleanupTarget = safeOutput;
+
     // Try clip path first, fall back to mask channel
     svgPathFile = await extractClipPathAsSvg(inputPath);
     if (!svgPathFile) {
       svgPathFile = await extractMaskChannelAsSvg(inputPath);
     }
 
-    let magickCmd: string;
+    let magickArgs: string[];
 
     if (svgPathFile) {
-      const rasterDims = await readDimensions(inputPath);
-      const svgDims = await readDimensions(svgPathFile);
+      const safeSvgPath = normalizeMagickPath(svgPathFile);
+      const rasterDims = await readDimensions(safeInput);
+      const svgDims = await readDimensions(safeSvgPath);
 
       const needsAlign =
         rasterDims.width > 0 &&
@@ -165,47 +210,49 @@ export const renderMaskedPng = async (
         (rasterDims.width !== svgDims.width ||
           rasterDims.height !== svgDims.height);
 
-      const resizeToSvg = needsAlign
-        ? `-resize ${svgDims.width}x${svgDims.height}!`
-        : '';
-      const restoreToRaster = needsAlign
-        ? `-resize ${rasterDims.width}x${rasterDims.height}!`
-        : '';
-
-      magickCmd = [
-        `magick`,
-        `"${inputPath}[0]"`,
-        resizeToSvg,
-        `\\( "${svgPathFile}" -negate \\)`,
-        `-alpha off`,
-        `-compose CopyOpacity`,
-        `-composite`,
-        restoreToRaster,
-        `-define png:compression-filter=5`,
-        `-define png:compression-level=9`,
-        `-define png:compression-strategy=1`,
-        `"${outputPath}"`,
-      ]
-        .filter((part) => part.length > 0)
-        .join(' ');
+      magickArgs = [
+        `${safeInput}[0]`,
+        ...(needsAlign ? ['-resize', `${svgDims.width}x${svgDims.height}!`] : []),
+        '(',
+        safeSvgPath,
+        '-negate',
+        ')',
+        '-alpha',
+        'off',
+        '-compose',
+        'CopyOpacity',
+        '-composite',
+        ...(needsAlign ? ['-resize', `${rasterDims.width}x${rasterDims.height}!`] : []),
+        '-define',
+        'png:compression-filter=5',
+        '-define',
+        'png:compression-level=9',
+        '-define',
+        'png:compression-strategy=1',
+        safeOutput,
+      ];
     } else {
       // No mask found — simple conversion of first frame
-      magickCmd = `magick "${inputPath}[0]" "${outputPath}"`;
+      magickArgs = [`${safeInput}[0]`, safeOutput];
     }
 
-    await execAsync(magickCmd);
+    await execFileAsync('magick', magickArgs, IMAGING_EXEC_OPTIONS);
 
-    if (!(await isFileValid(outputPath))) {
+    if (!(await isFileValid(cleanupTarget))) {
       throw new Error('PNG generation failed.');
     }
 
+    succeeded = true;
     return outputPath;
   } catch (error) {
     logger.error('renderMaskedPng failed', { inputPath, outputPath, error });
     throw error;
   } finally {
     if (svgPathFile) {
-      await quietUnlink(svgPathFile);
+      await quietUnlinkAsync(svgPathFile);
+    }
+    if (!succeeded && cleanupTarget !== null) {
+      await quietUnlinkAsync(cleanupTarget);
     }
   }
 };

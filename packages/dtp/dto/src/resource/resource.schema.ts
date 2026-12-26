@@ -1,5 +1,12 @@
 import { z } from "zod";
 import {
+  pdfOutputIntentPresetIdSchema,
+  pdfStandardSchema,
+  refineOutputPdfx4Config,
+  sharedOutputTargetSchema,
+  spotColorPolicySchema,
+} from "@publix/dto";
+import {
   booleanFilterSchema,
   paginationSchema,
   searchSchema,
@@ -29,7 +36,7 @@ export const fontListQuerySchema = paginationSchema
     sortBy: z.enum(["sort", "name", "createdAt"]).default("sort"),
     sortOrder: sortOrderSchema.default("asc"),
   })
-  .merge(searchSchema)
+  .extend(searchSchema.shape)
   .extend({
     isUse: booleanFilterSchema,
   });
@@ -61,7 +68,7 @@ export const colorListQuerySchema = paginationSchema
     sortBy: z.enum(["sort", "name", "createdAt"]).default("sort"),
     sortOrder: sortOrderSchema.default("asc"),
   })
-  .merge(searchSchema)
+  .extend(searchSchema.shape)
   .extend({
     isUse: booleanFilterSchema,
   });
@@ -78,37 +85,58 @@ export const updateUnitSchema = z.object({
   letterSpacing: z.string().min(1).max(10).optional(),
 });
 
-const outputTargetSchema = z.object({
-  type: z.enum(["LOCAL", "FTP"]),
-  filename: z.string().min(1).max(512),
-  ftp_host: z.string().max(255).optional(),
-  ftp_port: z.number().int().min(1).max(65535).default(21),
-  ftp_user: z.string().max(128).optional(),
-  ftp_passwd: z.string().max(255).optional(),
-});
-
+/**
+ * Schema for creating an output preset.
+ *
+ * Normalization contract: when `pdfStandard === 'NONE'`, the server clears
+ * `pdfx4OutputIntent` to `null` and resets `spotColorPolicy` to
+ * `'convert-to-process'`.
+ */
 export const createOutputPresetSchema = z.object({
-  name: z.string().min(1).max(128),
+  name: z
+    .string()
+    .trim()
+    .min(1, "프리셋명을 입력하세요.")
+    .max(128, "프리셋명은 128자 이하로 입력하세요."),
   enablePdf: z.boolean().default(false),
   enablePressPdf: z.boolean().default(false),
   enableTiff: z.boolean().default(false),
   enableCropMarks: z.boolean().default(false),
   enableBleedMarks: z.boolean().default(false),
-  pdfTarget: outputTargetSchema.nullable().optional(),
-  pressPdfTarget: outputTargetSchema.nullable().optional(),
-  tiffTarget: outputTargetSchema.nullable().optional(),
-});
+  pdfTarget: sharedOutputTargetSchema.nullable().optional(),
+  pressPdfTarget: sharedOutputTargetSchema.nullable().optional(),
+  tiffTarget: sharedOutputTargetSchema.nullable().optional(),
+  pdfStandard: pdfStandardSchema.default("NONE"),
+  pdfx4OutputIntent: pdfOutputIntentPresetIdSchema.nullable().optional(),
+  spotColorPolicy: spotColorPolicySchema.default("convert-to-process"),
+}).superRefine(refineOutputPdfx4Config);
 
+/**
+ * Schema for updating an output preset. All fields optional.
+ *
+ * Normalization contract: when the effective `pdfStandard` is `'NONE'`, the
+ * server clears `pdfx4OutputIntent` to `null` and resets `spotColorPolicy` to
+ * `'convert-to-process'` (even if the client sent non-default values alongside
+ * `pdfStandard: 'NONE'`).
+ */
 export const updateOutputPresetSchema = z.object({
-  name: z.string().min(1).max(128).optional(),
+  name: z
+    .string()
+    .trim()
+    .min(1, "프리셋명을 입력하세요.")
+    .max(128, "프리셋명은 128자 이하로 입력하세요.")
+    .optional(),
   enablePdf: z.boolean().optional(),
   enablePressPdf: z.boolean().optional(),
   enableTiff: z.boolean().optional(),
   enableCropMarks: z.boolean().optional(),
   enableBleedMarks: z.boolean().optional(),
-  pdfTarget: outputTargetSchema.nullable().optional(),
-  pressPdfTarget: outputTargetSchema.nullable().optional(),
-  tiffTarget: outputTargetSchema.nullable().optional(),
+  pdfTarget: sharedOutputTargetSchema.nullable().optional(),
+  pressPdfTarget: sharedOutputTargetSchema.nullable().optional(),
+  tiffTarget: sharedOutputTargetSchema.nullable().optional(),
+  pdfStandard: pdfStandardSchema.optional(),
+  pdfx4OutputIntent: pdfOutputIntentPresetIdSchema.nullable().optional(),
+  spotColorPolicy: spotColorPolicySchema.optional(),
 });
 
 export const outputPresetListQuerySchema = paginationSchema
@@ -116,7 +144,7 @@ export const outputPresetListQuerySchema = paginationSchema
     sortBy: z.enum(["name", "createdAt"]).default("createdAt"),
     sortOrder: sortOrderSchema.default("desc"),
   })
-  .merge(searchSchema);
+  .extend(searchSchema.shape);
 
 export const resourceQuerySchema = z.object({
   titleUid: z.string().uuid().optional(),
@@ -130,7 +158,7 @@ export type UpdateColorRequest = z.infer<typeof updateColorSchema>;
 export type ColorListQuery = z.infer<typeof colorListQuerySchema>;
 export type CreateUnitRequest = z.infer<typeof createUnitSchema>;
 export type UpdateUnitRequest = z.infer<typeof updateUnitSchema>;
-export type OutputTarget = z.infer<typeof outputTargetSchema>;
+export type OutputTarget = z.infer<typeof sharedOutputTargetSchema>;
 export type CreateOutputPresetRequest = z.infer<typeof createOutputPresetSchema>;
 export type UpdateOutputPresetRequest = z.infer<typeof updateOutputPresetSchema>;
 export type OutputPresetListQuery = z.infer<typeof outputPresetListQuerySchema>;

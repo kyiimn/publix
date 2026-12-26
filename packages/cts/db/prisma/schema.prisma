@@ -772,19 +772,21 @@ model ProofPrintControl {
 }
 
 model OutputInfo {
-  uid              String   @id @default(uuid())
-  companyUid       String
-  name             String   @db.VarChar(128)
-  enablePdf        Boolean  @default(false) @map("enable_pdf")
-  enablePressPdf   Boolean  @default(false) @map("enable_press_pdf")
-  enableTiff       Boolean  @default(false) @map("enable_tiff")
-  enableCropMarks  Boolean  @default(false) @map("enable_crop_marks")
-  enableBleedMarks Boolean  @default(false) @map("enable_bleed_marks")
-  pdfTarget        Json?    @map("pdf_target")
-  pressPdfTarget   Json?    @map("press_pdf_target")
-  tiffTarget       Json?    @map("tiff_target")
-  createdAt        DateTime @default(now()) @map("created_at")
-  updatedAt        DateTime @updatedAt @map("updated_at")
+  uid               String   @id @default(uuid())
+  companyUid        String
+  name              String   @db.VarChar(128)
+  enablePdf         Boolean  @default(false) @map("enable_pdf")
+  enablePressPdf    Boolean  @default(false) @map("enable_press_pdf")
+  enableTiff        Boolean  @default(false) @map("enable_tiff")
+  enableCropMarks   Boolean  @default(false) @map("enable_crop_marks")
+  enableBleedMarks  Boolean  @default(false) @map("enable_bleed_marks")
+  pdfTarget         Json?    @map("pdf_target")
+  pressPdfTarget    Json?    @map("press_pdf_target")
+  tiffTarget        Json?    @map("tiff_target")
+  pdfStandard       String?  @map("pdf_standard")
+  pdfx4OutputIntent String?  @map("pdfx4_output_intent")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
 
   company       CompanyInfo    @relation(fields: [companyUid], references: [uid])
   printControls PrintControl[]

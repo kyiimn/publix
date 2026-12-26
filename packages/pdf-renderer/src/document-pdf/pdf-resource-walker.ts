@@ -1,0 +1,3795 @@
+/**
+ * Resource walker shared by snippet lint (`lintPdfx4ArtworkFile`) and the final
+ * PDF/X-4 validator. It traverses page resources, Form XObjects, tiling
+ * patterns, Type3 CharProcs and ExtGState SMask groups, feeds resolved data to
+ * the pure rules in `rules.ts`, and collects document-wide spot-colour state.
+ *
+ * Readers supply only object resolution and stream decoding; pdf-lib and
+ * streaming validators use the same walker.
+ *
+ * @module document-pdf/pdf-resource-walker
+ */
+
+import { formatErrorMessage } from '@publix/dto';
+import {
+  normalizeDeviceColorSpaceName,
+  readContentOperations,
+  type ContentOperand,
+  type ContentOperation,
+} from './pdf-content-reader.js';
+import { MAX_INDIRECT_REF_DEPTH, MAX_PDF_NAME_BYTES } from './pdfx4/pdf-stream-decode.js';
+import {
+  CID_BYTE_STRIDE,
+  FONT_FLAG_SYMBOLIC,
+  MAX_CS_DEPTH,
+  collectType3GlyphNames,
+  createGStateTracker,
+  createInitialContentGState,
+  checkPdfNameRaw,
+  checkSubsetFontName,
+  evaluateContentOperations,
+  evaluateExtGState,
+  evaluateFinalColorSpace,
+  evaluateStreamRules,
+  evaluateTrueTypeEncoding,
+  extractTextOperandStrings,
+  getPdfNameByteLength,
+  getRuleEntries,
+  getRuleName,
+  getRuleNumber,
+  inspectColorSpaceForRgb,
+  inspectInlineColorSpaceForRgb,
+  isExplicitNull,
+  readTtfCmapEncodings,
+  readTtfMaxpNumGlyphs,
+  validateCieColorSpaceParams,
+  validateEmbeddedFontProgramHeader,
+  validateIndexedColorSpace,
+  type ContentGState,
+  type ContentRuleContext,
+  type ResolvedColorSpace,
+  type ResolvedContentXObject,
+  type ResolvedExtGState,
+  type ResolvedFont,
+  type RuleNode,
+  type RuleViolation,
+} from './pdfx4/rules.js';
+import type { SpotColorPolicy } from './pdfx4/types.js';
+import {
+  createSpotColorRegistry,
+  validateIccProfileBytes,
+  type SpotColorRegistryState,
+} from './pdfx4/spot-color-registry.js';
+
+/** Stream node type alias. */
+export type RuleNodeStream = Extract<RuleNode, { kind: 'stream' }>;
+
+/** Reader abstraction for the shared walker. */
+export type PdfNodeReader = {
+  /** Resolves an indirect reference node to its target object. */
+  resolve: (node: RuleNode) => Promise<RuleNode>;
+  /** Decodes a stream node payload (applying filters). */
+  decodeStream: (node: RuleNodeStream) => Promise<Buffer>;
+};
+
+/** Page collected from the page tree with inherited entries merged. */
+export type CollectedPage = {
+  page: RuleNode;
+  effectiveEntries: Map<string, RuleNode>;
+  resources: RuleNode | undefined;
+  location: string;
+};
+
+/** Result of walking a document. */
+export type WalkPdfResult = {
+  violations: RuleViolation[];
+  rgbFindings: Array<{ colorSpace: string; location: string }>;
+  undetermined: Array<{ reason: string; location: string }>;
+  spotRegistry: SpotColorRegistryState;
+};
+
+/** Options controlling walker mode and document policy. */
+export type WalkPdfOptions = {
+  mode: 'final' | 'artwork';
+  outputIntentProfileId?: string;
+  spotColorPolicy?: SpotColorPolicy;
+  /** Only process the first page (artwork detection contract). */
+  firstPageOnly?: boolean;
+  /** Skip catalog-level interactive action checks (used for embedded artwork snippets). */
+  skipCatalogActions?: boolean;
+};
+
+type WalkState = {
+  reader: PdfNodeReader;
+  mode: 'final' | 'artwork';
+  violations: RuleViolation[];
+  rgbFindings: Array<{ colorSpace: string; location: string }>;
+  undetermined: Array<{ reason: string; location: string }>;
+  spotRegistry: SpotColorRegistryState;
+  outputIntentProfileId?: string;
+  spotColorPolicy: SpotColorPolicy;
+  seenFontTags: Map<string, string>;
+  activeFormKeys: Set<string>;
+  /** Memoizes `(siteKey, gstateKey, qDepth)` so diamond DAGs do not blow up exponentially. */
+  visitedInvocations: Set<string>;
+  /** Tracks resource content sites already visited via execution sites. */
+  visitedContentSites: Set<string>;
+  /** Caches built scopes per resolved resource dictionary so static checks run once. */
+  formScopeCache: WeakMap<RuleNode, ResolvedScope>;
+  /** Tracks scopes whose unreferenced resources have already been processed. */
+  processedUnrefScopes: WeakSet<ResolvedScope>;
+  /** Tracks nodes already scanned for >127-byte PDF names (`R-STRUCT-LIMIT`). */
+  checkedNameNodes: WeakSet<RuleNode>;
+  /** Caches resolved ICCBased `/Alternate` colour space per `(iccStreamId, scopeId)` key. */
+  evaluatedIccAlternateIds: Map<string, ResolvedColorSpace>;
+  /** Caches resolved `/Alternate` colour space for anonymous ICCBased profile streams per scope. */
+  evaluatedIccAlternateStreams: WeakMap<RuleNode, Map<number, ResolvedColorSpace>>;
+  /** Tracks cached ICCBased `/Alternate` colour spaces already reported in standalone position. */
+  reportedStandaloneIccAlts: WeakSet<ResolvedColorSpace>;
+  /** Caches static font validation per indirect `objectId` so shared fonts emit violations once. */
+  resolvedFontsByObjectId: Map<string, ResolvedFont>;
+  /** Tracks stream nodes already validated by `runStreamRules` (plain stream mode). */
+  evaluatedStreamRules: WeakSet<RuleNodeStream>;
+  /** Tracks stream nodes already validated by `runStreamRules` (XObject mode). */
+  evaluatedXObjectStreamRules: WeakSet<RuleNodeStream>;
+  /** Tracks indirect stream IDs already validated by `runStreamRules`, keyed by `${id}:${kind}`. */
+  evaluatedStreamRuleIds: Set<string>;
+  /** Document-wide index of deferred Type3 fonts so inherited fonts keep caller gstate across scopes. */
+  deferredFontsByObjectId: Map<string, DeferredFont>;
+  /** Monotonic ID assigned to each distinct {@link ResolvedScope} for memoization. */
+  nextScopeId: number;
+};
+
+type RawResourceEntry = { node: RuleNode; objectId?: string };
+
+type RawScope = {
+  colorSpaceEntries: Map<string, RuleNode>;
+  fontNodes: Map<string, RawResourceEntry>;
+  extGStateNodes: Map<string, RawResourceEntry>;
+  xObjectNodes: Map<string, RawResourceEntry>;
+  patternNodes: Map<string, RawResourceEntry>;
+  shadingNodes: Map<string, RawResourceEntry>;
+};
+
+type DeferredFont = { fontNode: RuleNode; objectId: string; location: string; ownerScope: ResolvedScope };
+
+type ResolvedScope = {
+  scopeId: number;
+  raw: RawScope;
+  location: string;
+  colorSpaces: Map<string, ResolvedColorSpace>;
+  fonts: Map<string, ResolvedFont>;
+  deferredFonts: DeferredFont[];
+  deferredFontsByObjectId: Map<string, DeferredFont>;
+  extGStates: Map<string, ResolvedExtGState>;
+  xObjects: Map<string, ResolvedContentXObject>;
+  shadings: Map<string, ResolvedColorSpace>;
+  /** Per-scope cache of canonicalized named `/ColorSpace` nodes for inline spot consistency. */
+  canonicalColorSpaceCache: Map<string, RuleNode>;
+};
+
+type InvocationRequest =
+  | { kind: 'form'; name: string; gstate: ContentGState; qDepth: number }
+  | { kind: 'pattern'; name: string; gstate: ContentGState; qDepth: number }
+  | { kind: 'type3'; font: ResolvedFont; gstate: ContentGState; qDepth: number; glyphNames?: ReadonlySet<string> }
+  | { kind: 'smaskG'; name: string; gstate: ContentGState; qDepth: number };
+
+/** Maximum cumulative decoded byte size permitted across a page's `/Contents` streams (128 MiB). */
+export const MAX_PAGE_CONTENTS_BYTES = 128 * 1024 * 1024;
+
+/** Internal recursion cap for deep spot-colour tree normalization (distinct from PDF 1.6 Appendix C.1 limits). */
+const MAX_DEEP_INSPECT_DEPTH = 16;
+const MAX_OUTLINE_DEPTH = 64;
+const MAX_PAGES_TREE_DEPTH = 64;
+const MAX_NAME_CHECK_DEPTH = 64;
+const MAX_LOGGED_NAME_CHARS = 32;
+const PATTERN_TYPE_TILING = 1;
+const PATTERN_TYPE_SHADING = 2;
+const MAX_SIMPLE_ENCODING_CODE = 255;
+
+const LF_BUFFER = Buffer.from('\n', 'latin1');
+const FONT_FILE_KEYS = ['FontFile', 'FontFile2', 'FontFile3'] as const;
+const INHERITED_PAGE_KEYS = ['Resources', 'MediaBox', 'CropBox', 'Rotate'] as const;
+const CATALOG_PROHIBITED_ACTION_KEYS = ['OpenAction', 'AA'] as const;
+const NAMES_PROHIBITED_KEYS = ['JavaScript', 'AlternatePresentations'] as const;
+
+/** Allowed `/FontFile3` `/Subtype` values per font subtype (PDF Reference 1.6 Table 5.23). */
+const ALLOWED_FONT_FILE3_SUBTYPES: Readonly<Record<string, ReadonlySet<string>>> = {
+  Type1: new Set(['Type1C', 'OpenType']),
+  MMType1: new Set(['Type1C', 'OpenType']),
+  TrueType: new Set(['OpenType']),
+  CIDFontType2: new Set(['OpenType']),
+  CIDFontType0: new Set(['CIDFontType0C', 'OpenType']),
+};
+
+const EMPTY_RAW_SCOPE: RawScope = {
+  colorSpaceEntries: new Map(),
+  fontNodes: new Map(),
+  extGStateNodes: new Map(),
+  xObjectNodes: new Map(),
+  patternNodes: new Map(),
+  shadingNodes: new Map(),
+};
+
+/**
+ * Allowed embedded FontFile* keys per font subtype (PDF Reference 1.6 Table 5.19).
+ * `FontFile3` is additionally restricted to `/Subtype /OpenType` for TrueType / CIDFontType2.
+ */
+const ALLOWED_FONT_FILE_KEYS: Readonly<Record<string, ReadonlySet<'FontFile' | 'FontFile2' | 'FontFile3'>>> = {
+  Type1: new Set(['FontFile', 'FontFile3']),
+  MMType1: new Set(['FontFile', 'FontFile3']),
+  TrueType: new Set(['FontFile2', 'FontFile3']),
+  CIDFontType2: new Set(['FontFile2', 'FontFile3']),
+  CIDFontType0: new Set(['FontFile3']),
+};
+
+/**
+ * Records a failure explicitly according to walker mode (`undetermined` in artwork,
+ * rule violation in final).
+ *
+ * @param ws - Walk state.
+ * @param ruleId - Rule ID used in final mode.
+ * @param message - Diagnostic message.
+ * @param location - PDF object/content location.
+ * @returns Nothing.
+ * @throws This function does not throw.
+ */
+const reportError = (ws: WalkState, ruleId: string, message: string, location: string): void => {
+  if (ws.mode === 'artwork') {
+    ws.undetermined.push({ reason: message, location });
+  } else {
+    ws.violations.push({ ruleId, message, objectRef: location });
+  }
+};
+
+/**
+ * Dereferences indirect PDF reference chains and throws on cycles, excessive depth, or dangling refs.
+ *
+ * @param reader - Object reader.
+ * @param node - Starting node.
+ * @param depth - Initial recursion counter.
+ * @returns Resolved non-reference node.
+ * @throws {Error} When reference chain cycles, exceeds {@link MAX_INDIRECT_REF_DEPTH}, or targets a dangling ref.
+ */
+const resolveDeref = async (reader: PdfNodeReader, node: RuleNode, depth = 0): Promise<RuleNode> => {
+  let current = node;
+  let d = depth;
+  const seen = new Set<string>();
+  while (current.kind === 'ref') {
+    const prevId = current.id;
+    if (seen.has(prevId)) throw new Error(`cyclic PDF reference detected at ${prevId}`);
+    seen.add(prevId);
+    if (d++ > MAX_INDIRECT_REF_DEPTH) {
+      throw new Error(`PDF reference chain too deep (limit ${MAX_INDIRECT_REF_DEPTH})`);
+    }
+    current = await reader.resolve(current);
+    if (current.kind === 'null' && current.danglingRef === true) {
+      throw new Error(`dangling PDF reference ${prevId}`);
+    }
+  }
+  return current;
+};
+
+/**
+ * Appends rule violations to the active walk state.
+ *
+ * @param ws - Walk state.
+ * @param violations - Violations to record.
+ * @returns Nothing.
+ * @throws This function does not throw.
+ */
+const addViolations = (ws: WalkState, violations: RuleViolation[]): void => {
+  for (const v of violations) ws.violations.push(v);
+};
+
+/**
+ * Builds a deterministic memoization key for a resolved colour space.
+ *
+ * @param cs - Resolved colour space.
+ * @returns Compact key string.
+ * @throws This function does not throw.
+ */
+const serializeColorSpaceKey = (cs: ResolvedColorSpace): string => {
+  switch (cs.kind) {
+    case 'device': return `d:${cs.name}`;
+    case 'calrgb': return 'calrgb';
+    case 'calgray': return 'calgray';
+    case 'lab': return 'lab';
+    case 'icc': return `icc:${cs.channels}:${cs.colorSpace}:${cs.profileId ?? ''}`;
+    case 'indexed': return `idx(${serializeColorSpaceKey(cs.base)})`;
+    case 'pattern': return cs.base === undefined ? 'pat' : `pat(${serializeColorSpaceKey(cs.base)})`;
+    case 'shading': return `sh(${serializeColorSpaceKey(cs.colorSpace)})`;
+    case 'separation': return `sep:${cs.name}(${serializeColorSpaceKey(cs.alternate)})`;
+    case 'devicen': return `dn:${cs.names.join(',')}(${serializeColorSpaceKey(cs.alternate)})`;
+    case 'unknown': return `unk:${cs.reason}`;
+  }
+};
+
+/**
+ * Serializes tracked graphics state for DAG invocation memoization.
+ *
+ * @param gs - Current graphics state snapshot.
+ * @returns Deterministic key string.
+ * @throws This function does not throw.
+ */
+const serializeGStateKey = (gs: ContentGState): string =>
+  [
+    serializeColorSpaceKey(gs.fillCS),
+    serializeColorSpaceKey(gs.strokeCS),
+    gs.overprintFill ? '1' : '0',
+    gs.overprintStroke ? '1' : '0',
+    String(gs.opm),
+    gs.font?.objectId ?? gs.font?.key ?? '',
+    String(gs.textRenderMode),
+  ].join('|');
+
+/**
+ * Checks whether a resolved colour space tree contains `CalRGB`.
+ *
+ * Used in `final` mode so standalone `ICCBased` evaluation (which permits
+ * `CalRGB`) does not mark a shared `CalRGB` `/Alternate` as already reported
+ * before a `Separation`/`DeviceN` spot colour inspects it.
+ *
+ * @param cs - Resolved colour space.
+ * @returns True when `CalRGB` appears anywhere in the tree.
+ * @throws This function does not throw.
+ */
+const containsCalRgb = (cs: ResolvedColorSpace): boolean => {
+  switch (cs.kind) {
+    case 'calrgb': return true;
+    case 'icc': return cs.alternate !== undefined && containsCalRgb(cs.alternate);
+    case 'indexed': return containsCalRgb(cs.base);
+    case 'pattern': return cs.base !== undefined && containsCalRgb(cs.base);
+    case 'shading': return containsCalRgb(cs.colorSpace);
+    case 'separation': return containsCalRgb(cs.alternate);
+    case 'devicen': {
+      if (containsCalRgb(cs.alternate)) return true;
+      const attrs = cs.attributes;
+      if (attrs?.kind === 'dict') {
+        const colorants = attrs.entries.get('Colorants');
+        if (colorants?.kind === 'dict' && colorants.entries.size > 0) {
+          // Conservative: DeviceN /Attributes /Colorants are checked separately against CalRGB.
+          return true;
+        }
+      }
+      return false;
+    }
+    default: return false;
+  }
+};
+
+/**
+ * Recursively strips already-reported ICCBased `/Alternate` colour spaces so
+ * shared profiles never emit duplicate findings/violations across wrappers
+ * (`Indexed`, `Pattern`, `Shading`, `Separation`, `DeviceN`).
+ *
+ * @param cs - Resolved colour space.
+ * @param mode - Active walker mode (`final` or `artwork`).
+ * @param reported - Set of ICC `/Alternate` colour spaces already reported.
+ * @param isSpotAlternate - True when inside a `Separation`/`DeviceN` alternate.
+ * @returns Deduplicated colour space tree.
+ * @throws This function does not throw.
+ */
+const stripReportedIccAlternates = (
+  cs: ResolvedColorSpace,
+  mode: 'final' | 'artwork',
+  reported: WeakSet<ResolvedColorSpace>,
+  isSpotAlternate = false,
+): ResolvedColorSpace => {
+  switch (cs.kind) {
+    case 'icc': {
+      if (cs.alternate === undefined) return cs;
+      // Standalone final evaluation permits CalRGB, so never suppress it for later spot checks.
+      if (mode === 'final' && !isSpotAlternate && containsCalRgb(cs.alternate)) {
+        return cs;
+      }
+      if (reported.has(cs.alternate)) {
+        const { alternate: _omitted, ...rest } = cs;
+        return rest;
+      }
+      reported.add(cs.alternate);
+      const strippedAlt = stripReportedIccAlternates(cs.alternate, mode, reported, isSpotAlternate);
+      return strippedAlt === cs.alternate ? cs : { ...cs, alternate: strippedAlt };
+    }
+    case 'indexed': {
+      const base = stripReportedIccAlternates(cs.base, mode, reported, isSpotAlternate);
+      return base === cs.base ? cs : { ...cs, base };
+    }
+    case 'pattern': {
+      if (cs.base === undefined) return cs;
+      const base = stripReportedIccAlternates(cs.base, mode, reported, isSpotAlternate);
+      return base === cs.base ? cs : { ...cs, base };
+    }
+    case 'shading': {
+      const colorSpace = stripReportedIccAlternates(cs.colorSpace, mode, reported, isSpotAlternate);
+      return colorSpace === cs.colorSpace ? cs : { ...cs, colorSpace };
+    }
+    case 'separation': {
+      const alternate = stripReportedIccAlternates(cs.alternate, mode, reported, true);
+      return alternate === cs.alternate ? cs : { ...cs, alternate };
+    }
+    case 'devicen': {
+      const alternate = stripReportedIccAlternates(cs.alternate, mode, reported, true);
+      return alternate === cs.alternate ? cs : { ...cs, alternate };
+    }
+    default:
+      return cs;
+  }
+};
+
+/**
+ * Evaluates a resolved colour space in the active walk mode (`artwork` or `final`)
+ * and appends any RGB findings, undetermined reasons, or rule violations to `ws`.
+ *
+ * @param ws - Walk state.
+ * @param cs - Resolved colour space to evaluate.
+ * @param location - Diagnostic PDF object/content location.
+ * @param colorSpaces - Optional scope colour-space map for named references.
+ * @returns Nothing.
+ * @throws This function does not throw.
+ */
+const recordColorSpaceResult = (
+  ws: WalkState,
+  cs: ResolvedColorSpace,
+  location: string,
+  colorSpaces?: Map<string, ResolvedColorSpace>,
+): void => {
+  const effectiveCs = stripReportedIccAlternates(cs, ws.mode, ws.reportedStandaloneIccAlts);
+  if (ws.mode === 'artwork') {
+    const finding = inspectColorSpaceForRgb(effectiveCs);
+    if (finding.rgb !== null) ws.rgbFindings.push({ colorSpace: finding.rgb, location });
+    if (finding.undetermined !== null) ws.undetermined.push({ reason: finding.undetermined, location });
+    return;
+  }
+  ws.violations.push(
+    ...evaluateFinalColorSpace(effectiveCs, {
+      location,
+      ...(colorSpaces !== undefined && { colorSpaces }),
+      ...(ws.outputIntentProfileId !== undefined && { outputIntentProfileId: ws.outputIntentProfileId }),
+      spotColorPolicy: ws.spotColorPolicy,
+      spotRegistry: ws.spotRegistry,
+    }),
+  );
+};
+
+/**
+ * Checks a single raw PDF name against {@link MAX_PDF_NAME_BYTES} in final mode.
+ *
+ * @param ws - Walk state.
+ * @param value - Decoded name text.
+ * @param raw - Optional raw escaped name text without leading slash.
+ * @param location - Diagnostic location.
+ * @returns Nothing.
+ * @throws This function does not throw.
+ */
+const checkNameByteLimit = (ws: WalkState, value: string, raw: string | undefined, location: string): void => {
+  if (ws.mode !== 'final') return;
+  const byteLength = getPdfNameByteLength(value, raw);
+  if (byteLength > MAX_PDF_NAME_BYTES) {
+    ws.violations.push({
+      ruleId: 'R-STRUCT-LIMIT',
+      message: `PDF name exceeds ${MAX_PDF_NAME_BYTES} bytes (${byteLength} bytes: ${(raw ?? value).slice(0, MAX_LOGGED_NAME_CHARS)}...)`,
+      objectRef: location,
+    });
+  }
+};
+
+/**
+ * Checks all PDF name values and dictionary keys within a visited node tree
+ * for `R-STRUCT-LIMIT` (>127 decoded bytes). Only visited nodes are scanned so
+ * unvisited pages (e.g. page 2+ under `firstPageOnly: true`) never leak errors.
+ *
+ * @param ws - Walk state.
+ * @param node - Visited node.
+ * @param location - Diagnostic location.
+ * @param depth - Current recursion depth.
+ * @returns Nothing.
+ * @throws This function does not throw.
+ */
+const checkNodeNameLimits = (ws: WalkState, node: RuleNode, location: string, depth = 0): void => {
+  if (ws.mode !== 'final') return;
+  if (depth > MAX_NAME_CHECK_DEPTH) {
+    ws.violations.push({
+      ruleId: 'R-STRUCT-LIMIT',
+      message: `PDF object nesting depth exceeds ${MAX_NAME_CHECK_DEPTH} during name-limit check`,
+      objectRef: location,
+    });
+    return;
+  }
+  if (node.kind === 'name') {
+    checkNameByteLimit(ws, node.value, node.raw, location);
+    return;
+  }
+  if (node.kind !== 'array' && node.kind !== 'dict' && node.kind !== 'stream') return;
+  if (ws.checkedNameNodes.has(node)) return;
+  ws.checkedNameNodes.add(node);
+  if (node.kind === 'array') {
+    for (const item of node.items) checkNodeNameLimits(ws, item, location, depth + 1);
+    return;
+  }
+  for (const [key, value] of node.entries) {
+    checkNameByteLimit(ws, key, node.rawKeys?.get(key), location);
+    checkNodeNameLimits(ws, value, `${location}/${key}`, depth + 1);
+  }
+};
+
+/**
+ * Dereferences a stream's `/Filter` entry (and array items) before passing it
+ * to {@link evaluateStreamRules}.
+ *
+ * @param reader - Object reader.
+ * @param stream - Stream node to inspect.
+ * @returns Shallow copy of `stream` with `/Filter` dereferenced when present.
+ * @throws {Error} When indirect `/Filter` resolution fails.
+ */
+const derefStreamFilter = async (
+  reader: PdfNodeReader,
+  stream: RuleNodeStream,
+): Promise<RuleNodeStream> => {
+  const filter = stream.entries.get('Filter');
+  if (filter === undefined) return stream;
+  const resolved = await resolveDeref(reader, filter);
+  let normalized: RuleNode = resolved;
+  if (resolved.kind === 'array') {
+    const items: RuleNode[] = [];
+    for (const item of resolved.items) items.push(await resolveDeref(reader, item));
+    normalized = { kind: 'array', items };
+  }
+  if (normalized === filter) return stream;
+  const entries = new Map(stream.entries);
+  entries.set('Filter', normalized);
+  return { ...stream, entries };
+};
+
+/**
+ * Marks a stream (and optionally its resource kind) as having already passed
+ * `runStreamRules` so shared streams are not evaluated repeatedly.
+ *
+ * @param ws - Current walk state.
+ * @param stream - Stream rule node.
+ * @param resourceKind - `'xobject'` when checking XObject stream rules, else `undefined`.
+ * @returns `true` if newly marked (caller should run rules), `false` if already evaluated.
+ * @throws This function does not throw.
+ */
+const markStreamRulesEvaluated = (
+  ws: WalkState,
+  stream: RuleNodeStream,
+  resourceKind: 'xobject' | undefined,
+): boolean => {
+  const seenSet = resourceKind === 'xobject' ? ws.evaluatedXObjectStreamRules : ws.evaluatedStreamRules;
+  const streamKey = stream.id !== undefined ? `${stream.id}:${resourceKind ?? 'stream'}` : undefined;
+  if (seenSet.has(stream) || (streamKey !== undefined && ws.evaluatedStreamRuleIds.has(streamKey))) {
+    return false;
+  }
+  seenSet.add(stream);
+  if (streamKey !== undefined) ws.evaluatedStreamRuleIds.add(streamKey);
+  return true;
+};
+
+/**
+ * Evaluates stream rules once per stream object after dereferencing `/Filter`
+ * indirect references.
+ *
+ * @param ws - Walk state.
+ * @param stream - Stream node to validate.
+ * @param location - Diagnostic location.
+ * @param options - Optional `resourceKind` hint.
+ * @returns Nothing.
+ * @throws This function does not throw.
+ */
+const runStreamRules = async (
+  ws: WalkState,
+  stream: RuleNodeStream,
+  location: string,
+  options: { resourceKind?: 'xobject' } = {},
+): Promise<void> => {
+  if (ws.mode !== 'final') return;
+  if (!markStreamRulesEvaluated(ws, stream, options.resourceKind)) return;
+  try {
+    const normalized = await derefStreamFilter(ws.reader, stream);
+    addViolations(ws, evaluateStreamRules(normalized, location, options));
+  } catch (error) {
+    reportError(ws, 'R-FILTER', `Cannot resolve stream /Filter: ${formatErrorMessage(error, String(error))}`, location);
+  }
+};
+
+/**
+ * Decodes a stream node's payload for structural comparison, reporting errors explicitly.
+ *
+ * @param ws - Walk state.
+ * @param node - Stream node (or ref).
+ * @param location - Diagnostic location.
+ * @returns Stream node annotated with `decodedBytes` when decoding succeeds.
+ * @throws {Error} When resolving an indirect stream reference fails.
+ */
+const annotateStreamNode = async (
+  ws: WalkState,
+  node: RuleNode,
+  location: string,
+): Promise<RuleNode> => {
+  const resolved = await resolveDeref(ws.reader, node);
+  if (resolved.kind !== 'stream') return resolved;
+  if (resolved.decodedBytes !== undefined) return resolved;
+  try {
+    const decodedBytes = await ws.reader.decodeStream(resolved);
+    return { ...resolved, decodedBytes };
+  } catch (error) {
+    reportError(ws, 'R-CS-SPOT-CONSISTENCY', `cannot decode stream for inspection: ${formatErrorMessage(error, String(error))}`, location);
+    return resolved;
+  }
+};
+
+/**
+ * Resolves a node tree deeply for spot-colour structural comparison (with DAG backtracking).
+ *
+ * @param ws - Walk state.
+ * @param node - Root node to resolve.
+ * @param location - Diagnostic location.
+ * @param depth - Current recursion depth.
+ * @param seen - Active indirect-reference ancestor chain for cycle detection.
+ * @returns Deeply resolved rule node.
+ * @throws This function does not throw.
+ */
+const resolveTreeDeep = async (
+  ws: WalkState,
+  node: RuleNode,
+  location: string,
+  depth = 0,
+  seen = new Set<string>(),
+): Promise<RuleNode> => {
+  const refId = node.kind === 'ref' ? node.id : undefined;
+  if (refId !== undefined && seen.has(refId)) return { kind: 'ref', id: refId };
+  if (refId !== undefined) seen.add(refId);
+  try {
+    let resolved: RuleNode;
+    try {
+      resolved = await resolveDeref(ws.reader, node);
+    } catch (error) {
+      reportError(ws, 'R-CS-SPOT-CONSISTENCY', `cannot resolve reference: ${formatErrorMessage(error, String(error))}`, location);
+      return node;
+    }
+    if (resolved.kind === 'ref') return resolved;
+    checkNodeNameLimits(ws, resolved, location);
+    if (resolved.kind === 'stream') {
+      await runStreamRules(ws, resolved, `${location}/stream`);
+      const annotated = ws.mode === 'final'
+        ? await annotateStreamNode(ws, resolved, `${location}/stream`)
+        : resolved;
+      if (annotated.kind !== 'stream') return annotated;
+      if (depth >= MAX_DEEP_INSPECT_DEPTH) {
+        reportError(ws, 'R-STRUCT-LIMIT', `Object tree depth exceeded ${MAX_DEEP_INSPECT_DEPTH} during deep inspection`, location);
+        return annotated;
+      }
+      const entries = new Map<string, RuleNode>();
+      for (const [key, value] of annotated.entries) {
+        if (key === 'Length' || key === 'Filter' || key === 'DecodeParms') {
+          entries.set(key, value);
+          continue;
+        }
+        entries.set(key, await resolveTreeDeep(ws, value, `${location}/${key}`, depth + 1, seen));
+      }
+      return { ...annotated, entries };
+    }
+    if (depth >= MAX_DEEP_INSPECT_DEPTH) {
+      if (resolved.kind === 'array' || resolved.kind === 'dict') {
+        reportError(ws, 'R-STRUCT-LIMIT', `Object tree depth exceeded ${MAX_DEEP_INSPECT_DEPTH} during deep inspection`, location);
+      }
+      return resolved;
+    }
+    if (resolved.kind === 'array') {
+      const items: RuleNode[] = [];
+      for (const item of resolved.items) {
+        items.push(await resolveTreeDeep(ws, item, location, depth + 1, seen));
+      }
+      return { kind: 'array', items };
+    }
+    if (resolved.kind === 'dict') {
+      const entries = new Map<string, RuleNode>();
+      for (const [key, value] of resolved.entries) {
+        entries.set(key, await resolveTreeDeep(ws, value, `${location}/${key}`, depth + 1, seen));
+      }
+      return {
+        kind: 'dict',
+        entries,
+        ...(resolved.rawKeys !== undefined && resolved.rawKeys.size > 0 && { rawKeys: resolved.rawKeys }),
+      };
+    }
+    return resolved;
+  } finally {
+    if (refId !== undefined) seen.delete(refId);
+  }
+};
+
+/**
+ * Collects pages from the catalog page tree with inherited entries merged.
+ *
+ * @param reader - Object reader.
+ * @param catalog - Resolved catalog dictionary node.
+ * @returns Pages in document order.
+ * @throws {Error} When the page tree is malformed.
+ */
+export const collectPdfPages = async (
+  reader: PdfNodeReader,
+  catalog: RuleNode,
+): Promise<CollectedPage[]> => {
+  const catalogEntries = getRuleEntries(catalog);
+  const pagesRef = catalogEntries?.get('Pages');
+  if (pagesRef === undefined) throw new Error('PDF catalog has no /Pages');
+  const pages: CollectedPage[] = [];
+  const ancestors = new Set<string>();
+  const seenPageRefs = new Set<string>();
+
+  const visit = async (
+    node: RuleNode,
+    inherited: Map<string, RuleNode>,
+    location: string,
+    depth = 0,
+  ): Promise<void> => {
+    if (depth > MAX_PAGES_TREE_DEPTH) {
+      throw new Error(`PDF page tree nesting depth exceeded ${MAX_PAGES_TREE_DEPTH} at ${location}`);
+    }
+    const key = node.kind === 'ref' ? node.id : undefined;
+    if (key !== undefined) {
+      if (ancestors.has(key)) {
+        throw new Error(`PDF page tree cycle detected at ${location} (${key})`);
+      }
+      ancestors.add(key);
+    }
+    try {
+      const resolved = await resolveDeref(reader, node);
+      const entries = getRuleEntries(resolved);
+      if (entries === undefined) {
+        throw new Error(`Malformed page tree node at ${location}: expected dict, got ${resolved.kind}`);
+      }
+      const merged = new Map(inherited);
+      for (const inheritedKey of INHERITED_PAGE_KEYS) {
+        const value = entries.get(inheritedKey);
+        if (value !== undefined) merged.set(inheritedKey, value);
+      }
+      const type = getRuleName(entries.get('Type'));
+      if (type === 'Pages' || (type === undefined && entries.has('Kids'))) {
+        const kids = await resolveDeref(reader, entries.get('Kids') ?? { kind: 'null' });
+        if (kids.kind !== 'array') {
+          throw new Error(`Malformed page tree /Kids at ${location}: expected array, got ${kids.kind}`);
+        }
+        for (let i = 0; i < kids.items.length; i++) {
+          const kid = kids.items[i];
+          if (kid !== undefined) await visit(kid, merged, `${location}/Kids[${i}]`, depth + 1);
+        }
+        return;
+      }
+      if (key !== undefined) {
+        if (seenPageRefs.has(key)) {
+          throw new Error(`Duplicate page reference ${key} detected at ${location}`);
+        }
+        seenPageRefs.add(key);
+      }
+      pages.push({
+        page: resolved,
+        effectiveEntries: merged,
+        resources: merged.get('Resources'),
+        location,
+      });
+    } finally {
+      if (key !== undefined) ancestors.delete(key);
+    }
+  };
+
+  await visit(pagesRef, new Map(), 'Pages');
+  return pages;
+};
+
+/**
+ * Reads and dereferences a named subdictionary (e.g. `ColorSpace`, `Font`) from a `/Resources` node.
+ *
+ * @param reader - Object reader.
+ * @param resources - Optional `/Resources` dictionary node.
+ * @param key - Subdictionary key name.
+ * @returns Shallow copy of the subdictionary entries, or an empty map when absent.
+ * @throws {Error} When the subdictionary indirect reference cannot be resolved.
+ */
+const readResourceSubdict = async (
+  reader: PdfNodeReader,
+  resources: RuleNode | undefined,
+  key: string,
+): Promise<Map<string, RuleNode>> => {
+  const entries = getRuleEntries(resources);
+  if (entries === undefined) return new Map();
+  const raw = entries.get(key);
+  if (raw === undefined) return new Map();
+  const resolved = await resolveDeref(reader, raw);
+  const subEntries = getRuleEntries(resolved);
+  if (subEntries === undefined) return new Map();
+  return new Map(subEntries);
+};
+
+/**
+ * Resolves a single optional dictionary entry via {@link resolveDeref}.
+ *
+ * @param reader - Object reader.
+ * @param entries - Dictionary entry map.
+ * @param key - Key to look up and dereference.
+ * @returns Dereferenced node or undefined when absent.
+ * @throws {Error} When indirect reference resolution fails or cycles.
+ */
+const derefEntry = async (
+  reader: PdfNodeReader,
+  entries: Map<string, RuleNode>,
+  key: string,
+): Promise<RuleNode | undefined> => {
+  const raw = entries.get(key);
+  if (raw === undefined) return undefined;
+  return resolveDeref(reader, raw);
+};
+
+/**
+ * Resolves a colour-space alternate node into a canonical {@link RuleNode} for
+ * spot-colour consistency comparison (`R-CS-SPOT-CONSISTENCY`).
+ *
+ * Named resource references (e.g. `/Alt`) are expanded against the active
+ * scope's `rawColorSpaceEntries` before deep tree resolution so two scopes
+ * mapping `/Alt` to different colour spaces conflict, while two scopes mapping
+ * `/Alt1` and `/Alt2` to identical ICC profile streams agree.
+ *
+ * @param ws - Walk state.
+ * @param node - Raw alternate colour-space node.
+ * @param rawColorSpaceEntries - Active scope's `/ColorSpace` resource dictionary.
+ * @param location - Diagnostic location.
+ * @param depth - Current recursion depth.
+ * @param seenNames - Active named resource chain for cycle detection.
+ * @returns Canonicalized rule node.
+ * @throws This function does not throw.
+ */
+const resolveAlternateNodeCanonical = async (
+  ws: WalkState,
+  node: RuleNode,
+  rawColorSpaceEntries: Map<string, RuleNode>,
+  location: string,
+  depth = 0,
+  seenNames = new Set<string>(),
+  seenRefs = new Set<string>(),
+): Promise<RuleNode> => {
+  if (depth > MAX_CS_DEPTH) {
+    reportError(ws, 'R-CS-UNKNOWN', 'colour space alternate nesting too deep', location);
+    return node;
+  }
+  const refId = node.kind === 'ref' ? node.id : undefined;
+  if (refId !== undefined) {
+    if (seenRefs.has(refId)) {
+      reportError(ws, 'R-CS-UNKNOWN', `colour space alternate contains indirect reference cycle (${refId})`, location);
+      return node;
+    }
+    seenRefs.add(refId);
+  }
+  try {
+    let resolved: RuleNode;
+    try {
+      resolved = await resolveDeref(ws.reader, node);
+    } catch (error) {
+      reportError(ws, 'R-CS-SPOT-CONSISTENCY', `cannot resolve reference: ${formatErrorMessage(error, String(error))}`, location);
+      return node;
+    }
+    if (resolved.kind === 'name') {
+      const csName = resolved.value;
+      if (normalizeDeviceColorSpaceName(csName, false) !== undefined || csName === 'Pattern') {
+        return resolved;
+      }
+      const resourceTarget = rawColorSpaceEntries.get(csName);
+      if (resourceTarget === undefined || seenNames.has(csName)) {
+        return resolved;
+      }
+      seenNames.add(csName);
+      try {
+        return await resolveAlternateNodeCanonical(
+          ws,
+          resourceTarget,
+          rawColorSpaceEntries,
+          `${location}->/${csName}`,
+          depth + 1,
+          seenNames,
+          seenRefs,
+        );
+      } finally {
+        seenNames.delete(csName);
+      }
+    }
+    if (resolved.kind === 'array') {
+      const first = getRuleName(resolved.items[0]);
+      if (first === 'ICCBased' && resolved.items[1] !== undefined) {
+        let profileNode: RuleNode;
+        try {
+          profileNode = await resolveDeref(ws.reader, resolved.items[1]);
+        } catch (error) {
+          reportError(ws, 'R-CS-SPOT-CONSISTENCY', `cannot resolve ICC profile reference: ${formatErrorMessage(error, String(error))}`, `${location}/ICCBased`);
+          return resolved;
+        }
+        if (profileNode.kind === 'stream') {
+          checkNodeNameLimits(ws, profileNode, `${location}/ICCBased`);
+          await runStreamRules(ws, profileNode, `${location}/ICCBased/stream`);
+          const annotated = ws.mode === 'final'
+            ? await annotateStreamNode(ws, profileNode, `${location}/ICCBased/stream`)
+            : profileNode;
+          if (annotated.kind !== 'stream') return { kind: 'array', items: [resolved.items[0] ?? { kind: 'name', value: 'ICCBased' }, annotated] };
+          const entries = new Map<string, RuleNode>();
+          for (const [key, value] of annotated.entries) {
+            if (key === 'Length' || key === 'Filter' || key === 'DecodeParms') {
+              entries.set(key, value);
+            } else if (key === 'Alternate') {
+              entries.set(
+                key,
+                await resolveAlternateNodeCanonical(
+                  ws,
+                  value,
+                  rawColorSpaceEntries,
+                  `${location}/ICCBased/Alternate`,
+                  depth + 1,
+                  seenNames,
+                  seenRefs,
+                ),
+              );
+            } else {
+              entries.set(key, await resolveTreeDeep(ws, value, `${location}/ICCBased/${key}`, depth + 1));
+            }
+          }
+          return {
+            kind: 'array',
+            items: [resolved.items[0] ?? { kind: 'name', value: 'ICCBased' }, { ...annotated, entries }],
+          };
+        }
+      }
+      if (first === 'Indexed' && resolved.items[1] !== undefined) {
+        const items: RuleNode[] = [
+          resolved.items[0] ?? { kind: 'name', value: 'Indexed' },
+          await resolveAlternateNodeCanonical(ws, resolved.items[1], rawColorSpaceEntries, `${location}/Indexed`, depth + 1, seenNames, seenRefs),
+        ];
+        for (let i = 2; i < resolved.items.length; i++) {
+          const item = resolved.items[i];
+          if (item !== undefined) items.push(await resolveTreeDeep(ws, item, location, depth + 1));
+        }
+        return { kind: 'array', items };
+      }
+      if (first === 'Pattern' && resolved.items[1] !== undefined) {
+        const items: RuleNode[] = [
+          resolved.items[0] ?? { kind: 'name', value: 'Pattern' },
+          await resolveAlternateNodeCanonical(ws, resolved.items[1], rawColorSpaceEntries, `${location}/Pattern`, depth + 1, seenNames, seenRefs),
+        ];
+        for (let i = 2; i < resolved.items.length; i++) {
+          const item = resolved.items[i];
+          if (item !== undefined) items.push(await resolveTreeDeep(ws, item, location, depth + 1));
+        }
+        return { kind: 'array', items };
+      }
+      if (first === 'Separation' && resolved.items[2] !== undefined) {
+        const items = [...resolved.items];
+        items[2] = await resolveAlternateNodeCanonical(ws, resolved.items[2], rawColorSpaceEntries, `${location}/Separation/alternate`, depth + 1, seenNames, seenRefs);
+        if (resolved.items[3] !== undefined) {
+          items[3] = await resolveTreeDeep(ws, resolved.items[3], `${location}/Separation/tintTransform`, depth + 1);
+        }
+        return { kind: 'array', items };
+      }
+      if (first === 'DeviceN' && resolved.items[2] !== undefined) {
+        const items = [...resolved.items];
+        items[2] = await resolveAlternateNodeCanonical(ws, resolved.items[2], rawColorSpaceEntries, `${location}/DeviceN/alternate`, depth + 1, seenNames, seenRefs);
+        if (resolved.items[3] !== undefined) {
+          items[3] = await resolveTreeDeep(ws, resolved.items[3], `${location}/DeviceN/tintTransform`, depth + 1);
+        }
+        if (resolved.items[4] !== undefined) {
+          const deepAttrs = await resolveTreeDeep(ws, resolved.items[4], `${location}/DeviceN/Attributes`, depth + 1);
+          items[4] = await canonicalizeDeviceNAttributesAlternates(ws, deepAttrs, rawColorSpaceEntries, `${location}/DeviceN/Attributes`);
+        }
+        return { kind: 'array', items };
+      }
+    }
+    return resolveTreeDeep(ws, resolved, location, depth);
+  } finally {
+    if (refId !== undefined) seenRefs.delete(refId);
+  }
+};
+
+/**
+ * Canonicalizes named alternateSpace references inside a `DeviceN /Attributes /Colorants`
+ * dictionary against the active scope's `/ColorSpace` map.
+ *
+ * @param ws - Walk state.
+ * @param attributes - Resolved `DeviceN /Attributes` node.
+ * @param rawColorSpaceEntries - Active scope's `/ColorSpace` resource dictionary.
+ * @param location - Diagnostic location.
+ * @returns Attributes node with `/Colorants[*][2]` alternates canonicalized.
+ * @throws This function does not throw.
+ */
+const canonicalizeDeviceNAttributesAlternates = async (
+  ws: WalkState,
+  attributes: RuleNode,
+  rawColorSpaceEntries: Map<string, RuleNode>,
+  location: string,
+): Promise<RuleNode> => {
+  if (attributes.kind !== 'dict') return attributes;
+  const colorantsNode = attributes.entries.get('Colorants');
+  if (colorantsNode?.kind !== 'dict') return attributes;
+  const nextColorants = new Map<string, RuleNode>();
+  for (const [colorantName, colorantValue] of colorantsNode.entries) {
+    const altItem = colorantValue.kind === 'array' && colorantValue.items[0]?.kind === 'name' && colorantValue.items[0].value === 'Separation'
+      ? colorantValue.items[2]
+      : undefined;
+    if (colorantValue.kind === 'array' && altItem !== undefined) {
+      const items = [...colorantValue.items];
+      items[2] = await resolveAlternateNodeCanonical(
+        ws,
+        altItem,
+        rawColorSpaceEntries,
+        `${location}/Colorants/${colorantName}/alternate`,
+      );
+      nextColorants.set(colorantName, { kind: 'array', items });
+    } else {
+      nextColorants.set(colorantName, colorantValue);
+    }
+  }
+  const nextAttrEntries = new Map(attributes.entries);
+  nextAttrEntries.set('Colorants', {
+    kind: 'dict',
+    entries: nextColorants,
+    ...(colorantsNode.rawKeys !== undefined && colorantsNode.rawKeys.size > 0 && { rawKeys: colorantsNode.rawKeys }),
+  });
+  return {
+    kind: 'dict',
+    entries: nextAttrEntries,
+    ...(attributes.rawKeys !== undefined && attributes.rawKeys.size > 0 && { rawKeys: attributes.rawKeys }),
+  };
+};
+
+/**
+ * Resolves a PDF colour-space value (name, array, or indirect reference) into
+ * a {@link ResolvedColorSpace}.
+ *
+ * @param ws - Walk state.
+ * @param value - Raw colour-space node.
+ * @param rawColorSpaceEntries - Scope's raw `/ColorSpace` resource dictionary entries.
+ * @param scopeId - Active {@link ResolvedScope} identifier used to scope ICC `/Alternate` deduplication.
+ * @param location - Diagnostic location.
+ * @param depth - Current recursion depth.
+ * @param seenNames - Active named `/ColorSpace` alias chain for cycle detection.
+ * @returns Resolved colour space (or `unknown` with reason).
+ * @throws This function does not throw.
+ */
+const resolveColorSpaceValue = async (
+  ws: WalkState,
+  value: RuleNode,
+  rawColorSpaceEntries: Map<string, RuleNode>,
+  scopeId: number,
+  location: string,
+  depth = 0,
+  seenNames: Set<string> = new Set(),
+): Promise<ResolvedColorSpace> => {
+  if (depth > MAX_CS_DEPTH) return { kind: 'unknown', reason: 'colour space nesting too deep' };
+  let node: RuleNode;
+  try {
+    node = await resolveDeref(ws.reader, value);
+  } catch (error) {
+    return { kind: 'unknown', reason: `cannot resolve colour space reference: ${formatErrorMessage(error, String(error))}` };
+  }
+  checkNodeNameLimits(ws, node, location);
+  if (node.kind === 'name') {
+    const name = node.value;
+    if (normalizeDeviceColorSpaceName(name, false) !== undefined) {
+      return { kind: 'device', name };
+    }
+    if (name === 'Pattern') return { kind: 'pattern' };
+    const resourceValue = rawColorSpaceEntries.get(name);
+    if (resourceValue !== undefined) {
+      if (seenNames.has(name)) {
+        return { kind: 'unknown', reason: `cyclic colour space alias /${name}` };
+      }
+      seenNames.add(name);
+      try {
+        return await resolveColorSpaceValue(
+          ws,
+          resourceValue,
+          rawColorSpaceEntries,
+          scopeId,
+          `${location}->/${name}`,
+          depth + 1,
+          seenNames,
+        );
+      } finally {
+        seenNames.delete(name);
+      }
+    }
+    return { kind: 'unknown', reason: `unresolved colour space name /${name}` };
+  }
+  if (node.kind !== 'array') {
+    return { kind: 'unknown', reason: `unsupported colour space node kind ${node.kind}` };
+  }
+  const items = node.items;
+  const first = getRuleName(items[0]);
+  if (first === 'ICCBased') {
+    const profileNode = items[1];
+    if (profileNode === undefined) return { kind: 'unknown', reason: 'ICCBased has no profile stream' };
+    let stream: RuleNode;
+    try {
+      stream = await resolveDeref(ws.reader, profileNode);
+    } catch (error) {
+      return { kind: 'unknown', reason: `cannot resolve ICC profile stream: ${formatErrorMessage(error, String(error))}` };
+    }
+    if (stream.kind !== 'stream') {
+      return { kind: 'unknown', reason: 'ICCBased profile is not a stream' };
+    }
+    checkNodeNameLimits(ws, stream, `${location}/ICCBased`);
+    await runStreamRules(ws, stream, `${location}/ICCBased`);
+    let bytes: Buffer;
+    try {
+      bytes = await ws.reader.decodeStream(stream);
+    } catch (error) {
+      return { kind: 'unknown', reason: `cannot decode ICC profile stream: ${formatErrorMessage(error, String(error))}` };
+    }
+    let nNode: RuleNode | undefined;
+    try {
+      nNode = await derefEntry(ws.reader, stream.entries, 'N');
+    } catch (error) {
+      return { kind: 'unknown', reason: `cannot resolve ICCBased /N: ${formatErrorMessage(error, String(error))}` };
+    }
+    const validation = validateIccProfileBytes(bytes, getRuleNumber(nNode));
+    if (!validation.ok) {
+      return { kind: 'unknown', reason: validation.reason };
+    }
+    const iccStreamId = profileNode.kind === 'ref' ? profileNode.id : stream.id;
+    const scopedIccKey = iccStreamId !== undefined ? `${iccStreamId}::${scopeId}` : undefined;
+    const evaluatedScopes = scopedIccKey === undefined ? ws.evaluatedIccAlternateStreams.get(stream) : undefined;
+    const cachedAlt = scopedIccKey !== undefined
+      ? ws.evaluatedIccAlternateIds.get(scopedIccKey)
+      : evaluatedScopes?.get(scopeId);
+    const alternateNode = stream.entries.get('Alternate');
+    let altCs: ResolvedColorSpace | undefined = cachedAlt;
+    if (alternateNode !== undefined && cachedAlt === undefined) {
+      altCs = await resolveColorSpaceValue(ws, alternateNode, rawColorSpaceEntries, scopeId, `${location}/ICCBased/Alternate`, depth + 1, seenNames);
+      const isDepthOverflow = altCs.kind === 'unknown' && altCs.reason === 'colour space nesting too deep';
+      if (!isDepthOverflow) {
+        if (scopedIccKey !== undefined) {
+          ws.evaluatedIccAlternateIds.set(scopedIccKey, altCs);
+        } else {
+          const scopes = evaluatedScopes ?? new Map<number, ResolvedColorSpace>();
+          scopes.set(scopeId, altCs);
+          ws.evaluatedIccAlternateStreams.set(stream, scopes);
+        }
+      }
+    }
+    return {
+      kind: 'icc',
+      channels: validation.channels,
+      profileId: validation.profileId,
+      colorSpace: validation.colorSpace,
+      ...(altCs !== undefined && { alternate: altCs }),
+    };
+  }
+  if (first === 'Indexed') {
+    const baseRaw = items[1];
+    const hivalRaw = items[2];
+    const lookupRaw = items[3];
+    let resolvedBaseNode: RuleNode = baseRaw ?? { kind: 'null' };
+    let resolvedHivalNode: RuleNode = hivalRaw ?? { kind: 'null' };
+    let resolvedLookupNode: RuleNode = lookupRaw ?? { kind: 'null' };
+    try {
+      if (baseRaw !== undefined) resolvedBaseNode = await resolveDeref(ws.reader, baseRaw);
+      if (hivalRaw !== undefined) resolvedHivalNode = await resolveDeref(ws.reader, hivalRaw);
+      if (lookupRaw !== undefined) resolvedLookupNode = await resolveDeref(ws.reader, lookupRaw);
+    } catch (error) {
+      return { kind: 'unknown', reason: `cannot resolve Indexed colour space entries: ${formatErrorMessage(error, String(error))}` };
+    }
+    const base = baseRaw !== undefined
+      ? await resolveColorSpaceValue(ws, resolvedBaseNode, rawColorSpaceEntries, scopeId, `${location}/Indexed`, depth + 1, seenNames)
+      : undefined;
+    // Fail closed for AD-7 / R-CS-DEVICE: still surface RGB bases even when hival/lookup are malformed.
+    if (base !== undefined && inspectColorSpaceForRgb(base).rgb !== null) {
+      return { kind: 'indexed', base };
+    }
+    const indexedHead = items[0] ?? { kind: 'name' as const, value: 'Indexed' };
+    const indexedItems: RuleNode[] = [indexedHead];
+    if (baseRaw !== undefined) indexedItems.push(resolvedBaseNode);
+    if (hivalRaw !== undefined) indexedItems.push(resolvedHivalNode);
+    if (lookupRaw !== undefined) indexedItems.push(resolvedLookupNode);
+    const indexedError = validateIndexedColorSpace(indexedItems, { allowStreamLookup: true });
+    if (indexedError !== undefined) return { kind: 'unknown', reason: indexedError };
+    if (base === undefined || base.kind === 'pattern' || base.kind === 'indexed') {
+      return { kind: 'unknown', reason: `Indexed base colour space must not be ${base?.kind === 'pattern' ? 'Pattern' : 'Indexed'}` };
+    }
+    return { kind: 'indexed', base };
+  }
+  if (first === 'Pattern') {
+    const baseNode = items[1];
+    if (baseNode === undefined) return { kind: 'pattern' };
+    const base = await resolveColorSpaceValue(ws, baseNode, rawColorSpaceEntries, scopeId, `${location}/Pattern`, depth + 1, seenNames);
+    return { kind: 'pattern', base };
+  }
+  if (first === 'CalRGB' || first === 'CalGray' || first === 'Lab') {
+    const rawParams = items[1];
+    let resolvedParams: RuleNode = rawParams ?? { kind: 'null' };
+    if (rawParams !== undefined && rawParams.kind === 'ref') {
+      try {
+        resolvedParams = await resolveDeref(ws.reader, rawParams);
+      } catch (error) {
+        return { kind: 'unknown', reason: `cannot resolve ${first} parameter dictionary: ${formatErrorMessage(error, String(error))}` };
+      }
+    }
+    const cieHead = items[0] ?? { kind: 'name' as const, value: first };
+    const cieError = validateCieColorSpaceParams([cieHead, resolvedParams]);
+    if (cieError !== undefined) return { kind: 'unknown', reason: cieError };
+    if (first === 'CalRGB') return { kind: 'calrgb' };
+    if (first === 'CalGray') return { kind: 'calgray' };
+    return { kind: 'lab' };
+  }
+  if (first === 'Separation') {
+    const nameNode = items[1];
+    if (nameNode?.kind !== 'name') return { kind: 'unknown', reason: 'Separation has no colour name' };
+    if (ws.mode === 'final') {
+      // Plan §3.11: raw PDF Name checks for BaseFont, FontName, and spot colour names use R-FONT-NAME.
+      const raw = nameNode.raw ?? nameNode.value;
+      addViolations(ws, checkPdfNameRaw(raw, location).violations);
+    }
+    const alternateNode = items[2];
+    const tintNode = items[3];
+    if (alternateNode === undefined || tintNode === undefined) {
+      return { kind: 'unknown', reason: 'Separation is missing alternateSpace or tintTransform' };
+    }
+    const alternate = await resolveColorSpaceValue(ws, alternateNode, rawColorSpaceEntries, scopeId, `${location}/Separation/alternate`, depth + 1, seenNames);
+    const normalizedAlternate = ws.mode === 'final'
+      ? await resolveAlternateNodeCanonical(ws, alternateNode, rawColorSpaceEntries, `${location}/Separation/alternate`)
+      : alternateNode;
+    const normalizedTint = ws.mode === 'final' ? await resolveTreeDeep(ws, tintNode, `${location}/Separation/tintTransform`) : tintNode;
+    return {
+      kind: 'separation',
+      name: nameNode.value,
+      alternate,
+      alternateNode: normalizedAlternate,
+      tintTransform: normalizedTint,
+    };
+  }
+  if (first === 'DeviceN') {
+    const namesNode = items[1];
+    if (namesNode?.kind !== 'array') return { kind: 'unknown', reason: 'DeviceN has no colourant names' };
+    const names: string[] = [];
+    for (const item of namesNode.items) {
+      if (item.kind !== 'name') return { kind: 'unknown', reason: 'DeviceN colourant name is not a name' };
+      names.push(item.value);
+      if (ws.mode === 'final') {
+        // Plan §3.11: raw PDF Name checks for BaseFont, FontName, and spot colour names use R-FONT-NAME.
+        const raw = item.raw ?? item.value;
+        addViolations(ws, checkPdfNameRaw(raw, `${location}/DeviceN`).violations);
+      }
+    }
+    const alternateNode = items[2];
+    const tintNode = items[3];
+    if (alternateNode === undefined || tintNode === undefined) {
+      return { kind: 'unknown', reason: 'DeviceN is missing alternateSpace or tintTransform' };
+    }
+    const alternate = await resolveColorSpaceValue(ws, alternateNode, rawColorSpaceEntries, scopeId, `${location}/DeviceN/alternate`, depth + 1, seenNames);
+    const normalizedAlternate = ws.mode === 'final'
+      ? await resolveAlternateNodeCanonical(ws, alternateNode, rawColorSpaceEntries, `${location}/DeviceN/alternate`)
+      : alternateNode;
+    const normalizedTint = ws.mode === 'final' ? await resolveTreeDeep(ws, tintNode, `${location}/DeviceN/tintTransform`) : tintNode;
+    const attributesRaw = items[4];
+    let attributes: RuleNode | undefined;
+    if (attributesRaw !== undefined) {
+      if (ws.mode === 'final') {
+        const deepAttrs = await resolveTreeDeep(ws, attributesRaw, `${location}/DeviceN/Attributes`);
+        attributes = await canonicalizeDeviceNAttributesAlternates(
+          ws,
+          deepAttrs,
+          rawColorSpaceEntries,
+          `${location}/DeviceN/Attributes`,
+        );
+      } else {
+        try {
+          attributes = await resolveDeref(ws.reader, attributesRaw);
+        } catch (error) {
+          ws.undetermined.push({
+            reason: `cannot resolve DeviceN /Attributes: ${formatErrorMessage(error, String(error))}`,
+            location: `${location}/DeviceN/Attributes`,
+          });
+        }
+      }
+    }
+
+    // AD-7: inspect DeviceN /Attributes /Colorants in artwork mode too so RGB
+    // hidden inside /Colorants cannot bypass pre-conversion detection.
+    if (ws.mode === 'artwork' && attributes !== undefined) {
+      const attrEntries = getRuleEntries(attributes);
+      if (attrEntries === undefined) {
+        ws.undetermined.push({
+          reason: 'DeviceN /Attributes must be a dictionary',
+          location: `${location}/DeviceN/Attributes`,
+        });
+      } else {
+        const colorantsRaw = attrEntries.get('Colorants');
+        if (colorantsRaw !== undefined) {
+          let colorantsNode: RuleNode | undefined;
+          try {
+            colorantsNode = await resolveDeref(ws.reader, colorantsRaw);
+          } catch (error) {
+            ws.undetermined.push({
+              reason: `cannot resolve DeviceN /Attributes /Colorants: ${formatErrorMessage(error, String(error))}`,
+              location: `${location}/DeviceN/Attributes/Colorants`,
+            });
+          }
+          if (colorantsNode !== undefined) {
+            const colorantsEntries = getRuleEntries(colorantsNode);
+            if (colorantsEntries === undefined) {
+              ws.undetermined.push({
+                reason: 'DeviceN /Attributes /Colorants must be a dictionary',
+                location: `${location}/DeviceN/Attributes/Colorants`,
+              });
+            } else {
+              for (const [colorantName, colorantNode] of colorantsEntries) {
+                const colorantCs = await resolveColorSpaceValue(
+                  ws,
+                  colorantNode,
+                  rawColorSpaceEntries,
+                  scopeId,
+                  `${location}/DeviceN/Attributes/Colorants/${colorantName}`,
+                  depth + 1,
+                  seenNames,
+                );
+                recordColorSpaceResult(ws, colorantCs, `${location}/DeviceN/Attributes/Colorants/${colorantName}`);
+              }
+            }
+          }
+        }
+        const processRaw = attrEntries.get('Process');
+        if (processRaw !== undefined && !isExplicitNull(processRaw)) {
+          let processNode: RuleNode | undefined;
+          try {
+            processNode = await resolveDeref(ws.reader, processRaw);
+          } catch (error) {
+            ws.undetermined.push({
+              reason: `cannot resolve DeviceN /Attributes /Process: ${formatErrorMessage(error, String(error))}`,
+              location: `${location}/DeviceN/Attributes/Process`,
+            });
+          }
+          if (processNode !== undefined && !isExplicitNull(processNode)) {
+            const processEntries = getRuleEntries(processNode);
+            if (processEntries === undefined) {
+              ws.undetermined.push({
+                reason: 'DeviceN /Attributes /Process must be a dictionary',
+                location: `${location}/DeviceN/Attributes/Process`,
+              });
+            } else {
+              const processCsRaw = processEntries.get('ColorSpace');
+              if (processCsRaw === undefined || isExplicitNull(processCsRaw)) {
+                ws.undetermined.push({
+                  reason: 'DeviceN /Attributes /Process is missing /ColorSpace',
+                  location: `${location}/DeviceN/Attributes/Process/ColorSpace`,
+                });
+              } else {
+                const processCs = await resolveColorSpaceValue(
+                  ws,
+                  processCsRaw,
+                  rawColorSpaceEntries,
+                  scopeId,
+                  `${location}/DeviceN/Attributes/Process/ColorSpace`,
+                  depth + 1,
+                  seenNames,
+                );
+                recordColorSpaceResult(ws, processCs, `${location}/DeviceN/Attributes/Process/ColorSpace`);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    return {
+      kind: 'devicen',
+      names,
+      alternate,
+      alternateNode: normalizedAlternate,
+      tintTransform: normalizedTint,
+      ...(attributes !== undefined && { attributes }),
+    };
+  }
+  return { kind: 'unknown', reason: `unsupported colour space ${first ?? 'unknown'}` };
+};
+
+/**
+ * Checks a font's `/FontDescriptor` for valid, subtype-matched, decodable
+ * embedded font programs, required `/FontName` and `/Flags` entries
+ * (PDF 1.6 Table 5.19), and subset name rules.
+ *
+ * @param ws - Walk state.
+ * @param descriptorNode - Optional `/FontDescriptor` node or reference.
+ * @param fontSubtype - Parent font subtype (e.g. `Type1`, `TrueType`, `CIDFontType2`).
+ * @param objectId - Unique font object identity for subset-tag collision checks.
+ * @param descLocation - Diagnostic location prefix.
+ * @param expectedBaseFont - Optional expected `/BaseFont` name to match against `/FontName`.
+ * @returns Embedding status, descriptor `/Flags`, and decoded `FontFile2` bytes when present.
+ * @throws This function does not throw.
+ */
+const checkFontDescriptor = async (
+  ws: WalkState,
+  descriptorNode: RuleNode | undefined,
+  fontSubtype: string,
+  objectId: string,
+  descLocation: string,
+  expectedBaseFont?: string,
+): Promise<{ embedded: boolean; flags: number | undefined; fontFile2?: Buffer; fontFile2Key?: 'FontFile2' | 'FontFile3' }> => {
+  if (descriptorNode === undefined) return { embedded: false, flags: undefined };
+  let descriptor: RuleNode;
+  try {
+    descriptor = await resolveDeref(ws.reader, descriptorNode);
+  } catch (error) {
+    reportError(ws, 'R-FONT-EMBED', `Cannot resolve FontDescriptor: ${formatErrorMessage(error, String(error))}`, descLocation);
+    return { embedded: false, flags: undefined };
+  }
+  const descEntries = getRuleEntries(descriptor);
+  if (descEntries === undefined) return { embedded: false, flags: undefined };
+
+  const allowedKeys = ALLOWED_FONT_FILE_KEYS[fontSubtype];
+  const presentKeys = FONT_FILE_KEYS.filter((key) => {
+    const node = descEntries.get(key);
+    return node !== undefined && !isExplicitNull(node);
+  });
+  if (ws.mode === 'final' && presentKeys.length > 1) {
+    ws.violations.push({
+      ruleId: 'R-FONT-EMBED',
+      message: `FontDescriptor must not contain multiple font program streams (${presentKeys.join(', ')})`,
+      objectRef: descLocation,
+    });
+  }
+  if (ws.mode === 'final' && allowedKeys === undefined) {
+    ws.violations.push({
+      ruleId: 'R-FONT-EMBED',
+      message: `Unrecognized font subtype "${fontSubtype}" for embedded font program validation`,
+      objectRef: descLocation,
+    });
+  }
+  let embedded = false;
+  let fontFile2: Buffer | undefined;
+  let fontFile2Key: 'FontFile2' | 'FontFile3' | undefined;
+  for (const key of FONT_FILE_KEYS) {
+    const fontFileNode = descEntries.get(key);
+    if (fontFileNode === undefined || isExplicitNull(fontFileNode)) continue;
+    if (allowedKeys !== undefined && !allowedKeys.has(key)) {
+      if (ws.mode === 'final') {
+        ws.violations.push({
+          ruleId: 'R-FONT-EMBED',
+          message: `Font subtype "${fontSubtype}" must not embed font program via /${key}`,
+          objectRef: `${descLocation}/${key}`,
+        });
+      }
+      continue;
+    }
+    try {
+      const stream = await resolveDeref(ws.reader, fontFileNode);
+      if (stream.kind !== 'stream') {
+        reportError(ws, 'R-FONT-EMBED', `/${key} is not a stream`, `${descLocation}/${key}`);
+        continue;
+      }
+      checkNodeNameLimits(ws, stream, `${descLocation}/${key}`);
+      await runStreamRules(ws, stream, `${descLocation}/${key}`);
+      let ff3Subtype: string | undefined;
+      if (key === 'FontFile3' && ws.mode === 'final') {
+        const allowedSubtypes = ALLOWED_FONT_FILE3_SUBTYPES[fontSubtype];
+        const ff3SubtypeNode = await derefEntry(ws.reader, stream.entries, 'Subtype');
+        ff3Subtype = getRuleName(ff3SubtypeNode);
+        if (allowedSubtypes !== undefined && (ff3Subtype === undefined || !allowedSubtypes.has(ff3Subtype))) {
+          ws.violations.push({
+            ruleId: 'R-FONT-EMBED',
+            message: `Font subtype "${fontSubtype}" /FontFile3 /Subtype must be ${[...allowedSubtypes].join(' or ')} (got ${ff3Subtype ?? 'missing'})`,
+            objectRef: `${descLocation}/${key}`,
+          });
+          continue;
+        }
+      }
+      const decoded = await ws.reader.decodeStream(stream);
+      const headerError = validateEmbeddedFontProgramHeader(key, decoded, ff3Subtype, fontSubtype);
+      if (headerError !== undefined) {
+        reportError(ws, 'R-FONT-EMBED', headerError, `${descLocation}/${key}`);
+        continue;
+      }
+      embedded = true;
+      if (key === 'FontFile2' || (key === 'FontFile3' && (fontSubtype === 'TrueType' || fontSubtype === 'CIDFontType2'))) {
+        fontFile2 = decoded;
+        fontFile2Key = key;
+      }
+    } catch (error) {
+      reportError(
+        ws,
+        'R-FONT-EMBED',
+        `Cannot decode embedded font program /${key}: ${formatErrorMessage(error, String(error))}`,
+        `${descLocation}/${key}`,
+      );
+      if (key === 'FontFile2' || key === 'FontFile3') {
+        fontFile2 = undefined;
+        fontFile2Key = undefined;
+      }
+    }
+  }
+  let flagsNode: RuleNode | undefined;
+  try {
+    flagsNode = await derefEntry(ws.reader, descEntries, 'Flags');
+  } catch (error) {
+    reportError(ws, 'R-FONT-ENCODING', `Cannot resolve FontDescriptor /Flags: ${formatErrorMessage(error, String(error))}`, descLocation);
+  }
+  const flags = getRuleNumber(flagsNode);
+  if (ws.mode === 'final' && flags === undefined) {
+    addViolations(ws, [{
+      ruleId: 'R-FONT-ENCODING',
+      message: 'FontDescriptor is missing required /Flags entry',
+      objectRef: descLocation,
+    }]);
+  }
+  let fontNameNode: RuleNode | undefined;
+  try {
+    fontNameNode = await derefEntry(ws.reader, descEntries, 'FontName');
+  } catch (error) {
+    reportError(ws, 'R-FONT-NAME', `Cannot resolve FontDescriptor /FontName: ${formatErrorMessage(error, String(error))}`, `${descLocation}/FontName`);
+  }
+  if (ws.mode === 'final') {
+    if (fontNameNode === undefined) {
+      addViolations(ws, [{
+        ruleId: 'R-FONT-NAME',
+        message: 'FontDescriptor is missing required /FontName entry',
+        objectRef: `${descLocation}/FontName`,
+      }]);
+    } else if (fontNameNode.kind === 'name') {
+      const check = checkPdfNameRaw(fontNameNode.raw ?? fontNameNode.value, `${descLocation}/FontName`);
+      addViolations(ws, check.violations);
+      addViolations(ws, checkSubsetFontName(check.decoded, objectId, ws.seenFontTags, `${descLocation}/FontName`));
+      if (expectedBaseFont !== undefined && check.decoded !== expectedBaseFont) {
+        addViolations(ws, [{
+          ruleId: 'R-FONT-NAME',
+          message: `FontDescriptor /FontName "${check.decoded}" does not match BaseFont "${expectedBaseFont}"`,
+          objectRef: `${descLocation}/FontName`,
+        }]);
+      }
+    } else {
+      addViolations(ws, [{
+        ruleId: 'R-FONT-NAME',
+        message: `FontDescriptor /FontName must be a name (got ${fontNameNode.kind})`,
+        objectRef: `${descLocation}/FontName`,
+      }]);
+    }
+  }
+  return {
+    embedded,
+    flags,
+    ...(fontFile2 !== undefined && { fontFile2 }),
+    ...(fontFile2Key !== undefined && { fontFile2Key }),
+  };
+};
+
+/**
+ * Dereferences indirect entries inside a simple font `/Encoding` dictionary
+ * (`/BaseEncoding`, `/Differences`, and `/Differences[i]`).
+ *
+ * @param ws - Walk state.
+ * @param encodingNode - Dereferenced `/Encoding` node.
+ * @param location - Diagnostic location.
+ * @returns Encoding node with nested references resolved, or undefined on failure.
+ * @throws This function does not throw.
+ */
+const derefSimpleEncoding = async (
+  ws: WalkState,
+  encodingNode: RuleNode | undefined,
+  location: string,
+): Promise<RuleNode | undefined> => {
+  if (encodingNode === undefined || encodingNode.kind !== 'dict') return encodingNode;
+  checkNodeNameLimits(ws, encodingNode, location);
+  try {
+    const entries = new Map(encodingNode.entries);
+    const baseNode = entries.get('BaseEncoding');
+    if (baseNode !== undefined) {
+      const resolvedBase = await resolveDeref(ws.reader, baseNode);
+      checkNodeNameLimits(ws, resolvedBase, `${location}/BaseEncoding`);
+      entries.set('BaseEncoding', resolvedBase);
+    }
+    const diffNode = entries.get('Differences');
+    if (diffNode !== undefined) {
+      const resolvedDiff = await resolveDeref(ws.reader, diffNode);
+      if (resolvedDiff.kind === 'array') {
+        const items: RuleNode[] = [];
+        for (const item of resolvedDiff.items) {
+          const resolvedItem = await resolveDeref(ws.reader, item);
+          checkNodeNameLimits(ws, resolvedItem, `${location}/Differences`);
+          items.push(resolvedItem);
+        }
+        entries.set('Differences', { kind: 'array', items });
+      } else {
+        checkNodeNameLimits(ws, resolvedDiff, `${location}/Differences`);
+        entries.set('Differences', resolvedDiff);
+      }
+    }
+    return {
+      kind: 'dict',
+      entries,
+      ...(encodingNode.rawKeys !== undefined && encodingNode.rawKeys.size > 0 && { rawKeys: encodingNode.rawKeys }),
+    };
+  } catch (error) {
+    reportError(ws, 'R-FONT-ENCODING', `Cannot resolve font /Encoding entries: ${formatErrorMessage(error, String(error))}`, location);
+    return undefined;
+  }
+};
+
+/**
+ * Builds the resolved font descriptor for a Font resource.
+ *
+ * @param ws - Walk state.
+ * @param fontNode - Dereferenced font dictionary/stream node.
+ * @param objectId - Unique font object identity for subset-tag checks.
+ * @param location - Diagnostic location.
+ * @returns Resolved font descriptor.
+ * @throws This function does not throw.
+ */
+const buildResolvedFont = async (
+  ws: WalkState,
+  fontNode: RuleNode,
+  objectId: string,
+  location: string,
+): Promise<ResolvedFont> => {
+  checkNodeNameLimits(ws, fontNode, location);
+  const entries = getRuleEntries(fontNode) ?? new Map<string, RuleNode>();
+  let subtypeNode: RuleNode | undefined;
+  try {
+    subtypeNode = await derefEntry(ws.reader, entries, 'Subtype');
+  } catch (error) {
+    reportError(ws, 'R-FONT-EMBED', `Cannot resolve font /Subtype: ${formatErrorMessage(error, String(error))}`, location);
+  }
+  const subtype = getRuleName(subtypeNode) ?? 'unknown';
+  let baseFontNode: RuleNode | undefined;
+  try {
+    baseFontNode = await derefEntry(ws.reader, entries, 'BaseFont');
+  } catch (error) {
+    reportError(ws, 'R-FONT-NAME', `Cannot resolve font /BaseFont: ${formatErrorMessage(error, String(error))}`, location);
+  }
+  let baseFontName: string | undefined;
+  if (baseFontNode?.kind === 'name') {
+    if (ws.mode === 'final') {
+      const check = checkPdfNameRaw(baseFontNode.raw ?? baseFontNode.value, location);
+      addViolations(ws, check.violations);
+      baseFontName = check.decoded;
+      addViolations(ws, checkSubsetFontName(check.decoded, objectId, ws.seenFontTags, location));
+    } else {
+      baseFontName = baseFontNode.value;
+    }
+  } else if (ws.mode === 'final' && baseFontNode !== undefined) {
+    addViolations(ws, [{
+      ruleId: 'R-FONT-NAME',
+      message: `Font /BaseFont must be a name (got ${baseFontNode.kind})`,
+      objectRef: location,
+    }]);
+  }
+
+  const rawEncodingNode = entries.get('Encoding');
+  let resolvedEncodingNode: RuleNode | undefined;
+  if (rawEncodingNode !== undefined) {
+    try {
+      const topEncoding = await resolveDeref(ws.reader, rawEncodingNode);
+      checkNodeNameLimits(ws, topEncoding, `${location}/Encoding`);
+      resolvedEncodingNode = await derefSimpleEncoding(ws, topEncoding, `${location}/Encoding`);
+    } catch (error) {
+      reportError(ws, 'R-FONT-ENCODING', `Cannot resolve font /Encoding: ${formatErrorMessage(error, String(error))}`, location);
+      resolvedEncodingNode = undefined;
+    }
+  }
+
+  if (subtype === 'Type3') {
+    // Type3 fonts have no default BaseEncoding (PDF 1.6 Table 5.9); leave
+    // simpleEncoding undefined when /BaseEncoding is omitted so unmapped codes fail R-NOTDEF.
+    const encoding = parseSimpleEncoding(resolvedEncodingNode, { isType3: true });
+    let charProcNames: Set<string> | undefined;
+    const charProcsNode = entries.get('CharProcs');
+    if (charProcsNode !== undefined) {
+      try {
+        const charProcs = await resolveDeref(ws.reader, charProcsNode);
+        checkNodeNameLimits(ws, charProcs, `${location}/CharProcs`);
+        const charProcEntries = getRuleEntries(charProcs);
+        if (charProcEntries !== undefined) {
+          charProcNames = new Set(charProcEntries.keys());
+        }
+      } catch (error) {
+        reportError(ws, 'R-OPERATOR', `Cannot resolve Type3 /CharProcs: ${formatErrorMessage(error, String(error))}`, location);
+      }
+    }
+    return {
+      key: '',
+      objectId,
+      subtype,
+      ...(baseFontName !== undefined && { baseFontName }),
+      embedded: true,
+      encodingKind: 'simple',
+      ...(encoding.simpleEncoding !== undefined && { simpleEncoding: encoding.simpleEncoding }),
+      ...(encoding.differences !== undefined && { differences: encoding.differences }),
+      ...(charProcNames !== undefined && { charProcNames }),
+    };
+  }
+
+  if (subtype === 'Type0') {
+    if (resolvedEncodingNode?.kind === 'stream') {
+      await runStreamRules(ws, resolvedEncodingNode, `${location}/Encoding`);
+    }
+    const toUnicodeNode = entries.get('ToUnicode');
+    if (toUnicodeNode !== undefined && !isExplicitNull(toUnicodeNode)) {
+      try {
+        const resolvedToUnicode = await resolveDeref(ws.reader, toUnicodeNode);
+        checkNodeNameLimits(ws, resolvedToUnicode, `${location}/ToUnicode`);
+        if (resolvedToUnicode.kind === 'stream') {
+          await runStreamRules(ws, resolvedToUnicode, `${location}/ToUnicode`);
+        } else if (ws.mode === 'final') {
+          addViolations(ws, [{
+            ruleId: 'R-FONT-MAPPING',
+            message: `Type0 /ToUnicode must be a stream (got ${resolvedToUnicode.kind})`,
+            objectRef: `${location}/ToUnicode`,
+          }]);
+        }
+      } catch (error) {
+        reportError(
+          ws,
+          'R-FONT-MAPPING',
+          `Cannot resolve Type0 /ToUnicode: ${formatErrorMessage(error, String(error))}`,
+          `${location}/ToUnicode`,
+        );
+      }
+    }
+    const descendantsNode = entries.get('DescendantFonts');
+    let descendant: RuleNode | undefined;
+    try {
+      const descendants = descendantsNode === undefined ? undefined : await resolveDeref(ws.reader, descendantsNode);
+      if (descendants?.kind === 'array') {
+        if (ws.mode === 'final' && descendants.items.length !== 1) {
+          addViolations(ws, [{
+            ruleId: 'R-FONT-EMBED',
+            message: `Type0 /DescendantFonts array must contain exactly 1 entry (got ${descendants.items.length})`,
+            objectRef: location,
+          }]);
+        }
+        const first = descendants.items[0];
+        if (first !== undefined) descendant = await resolveDeref(ws.reader, first);
+      } else if (ws.mode === 'final') {
+        addViolations(ws, [{
+          ruleId: 'R-FONT-EMBED',
+          message: 'Type0 font must define a /DescendantFonts array with exactly 1 entry',
+          objectRef: location,
+        }]);
+      }
+    } catch (error) {
+      reportError(ws, 'R-FONT-EMBED', `Cannot resolve /DescendantFonts: ${formatErrorMessage(error, String(error))}`, location);
+      descendant = undefined;
+    }
+    const descEntries = getRuleEntries(descendant) ?? new Map<string, RuleNode>();
+    let descendantSubtypeNode: RuleNode | undefined;
+    try {
+      descendantSubtypeNode = await derefEntry(ws.reader, descEntries, 'Subtype');
+    } catch (error) {
+      reportError(ws, 'R-FONT-EMBED', `Cannot resolve CIDFont /Subtype: ${formatErrorMessage(error, String(error))}`, `${location}/DescendantFonts[0]`);
+    }
+    const descendantSubtype = getRuleName(descendantSubtypeNode) ?? 'unknown';
+    let descBaseFont: RuleNode | undefined;
+    try {
+      descBaseFont = await derefEntry(ws.reader, descEntries, 'BaseFont');
+    } catch (error) {
+      reportError(ws, 'R-FONT-NAME', `Cannot resolve CIDFont /BaseFont: ${formatErrorMessage(error, String(error))}`, `${location}/DescendantFonts[0]`);
+    }
+    let descBaseFontName: string | undefined;
+    if (ws.mode === 'final' && descBaseFont !== undefined) {
+      if (descBaseFont.kind === 'name') {
+        const check = checkPdfNameRaw(descBaseFont.raw ?? descBaseFont.value, `${location}/DescendantFonts[0]`);
+        addViolations(ws, check.violations);
+        descBaseFontName = check.decoded;
+        addViolations(ws, checkSubsetFontName(check.decoded, objectId, ws.seenFontTags, `${location}/DescendantFonts[0]`));
+        if (baseFontName !== undefined) {
+          // Strip only standard CMap suffixes (-Identity-H / -Identity-V), never style suffixes like -Bold.
+          const expectedDesc = baseFontName.replace(/-(?:Identity-[HV])$/, '');
+          if (check.decoded !== baseFontName && check.decoded !== expectedDesc) {
+            addViolations(ws, [{
+              ruleId: 'R-FONT-NAME',
+              message: `CIDFont /BaseFont "${check.decoded}" does not match Type0 /BaseFont "${baseFontName}"`,
+              objectRef: `${location}/DescendantFonts[0]`,
+            }]);
+          }
+        }
+      } else {
+        addViolations(ws, [{
+          ruleId: 'R-FONT-NAME',
+          message: `CIDFont /BaseFont must be a name (got ${descBaseFont.kind})`,
+          objectRef: `${location}/DescendantFonts[0]`,
+        }]);
+      }
+    }
+    const descriptorResult = await checkFontDescriptor(
+      ws,
+      descEntries.get('FontDescriptor'),
+      descendantSubtype,
+      objectId,
+      `${location}/DescendantFonts[0]`,
+      descBaseFontName ?? baseFontName,
+    );
+    if (ws.mode === 'final' && !descriptorResult.embedded) {
+      addViolations(ws, [{
+        ruleId: 'R-FONT-EMBED',
+        message: `Font "${baseFontName ?? 'unknown'}" has no valid embedded font program`,
+        objectRef: location,
+      }]);
+    }
+    const encodingName = getRuleName(resolvedEncodingNode);
+    const isIdentity = encodingName === 'Identity-H' || encodingName === 'Identity-V';
+    let cidToGid: 'identity' | Uint8Array = 'identity';
+    let cidMapFailed = false;
+    const cidToGidNode = descEntries.get('CIDToGIDMap');
+    if (cidToGidNode !== undefined && !isExplicitNull(cidToGidNode)) {
+      if (ws.mode === 'final' && descendantSubtype !== 'CIDFontType2') {
+        addViolations(ws, [{
+          ruleId: 'R-FONT-MAPPING',
+          message: `CIDFont subtype "${descendantSubtype}" must not define /CIDToGIDMap`,
+          objectRef: `${location}/CIDToGIDMap`,
+        }]);
+      }
+      try {
+        const resolvedCidMap = await resolveDeref(ws.reader, cidToGidNode);
+        checkNodeNameLimits(ws, resolvedCidMap, `${location}/CIDToGIDMap`);
+        if (getRuleName(resolvedCidMap) === 'Identity') {
+          cidToGid = 'identity';
+        } else if (resolvedCidMap.kind === 'stream') {
+          await runStreamRules(ws, resolvedCidMap, `${location}/CIDToGIDMap`);
+          const decodedCidMap = await ws.reader.decodeStream(resolvedCidMap);
+          if (decodedCidMap.byteLength % CID_BYTE_STRIDE !== 0) {
+            cidMapFailed = true;
+            reportError(
+              ws,
+              'R-FONT-MAPPING',
+              `Font "${baseFontName ?? 'unknown'}" CIDToGIDMap stream has odd byte length (${decodedCidMap.byteLength})`,
+              `${location}/CIDToGIDMap`,
+            );
+          } else {
+            cidToGid = new Uint8Array(decodedCidMap);
+          }
+        } else {
+          cidMapFailed = true;
+          reportError(ws, 'R-FONT-MAPPING', `Font "${baseFontName ?? 'unknown'}" CIDToGIDMap is not a stream`, `${location}/CIDToGIDMap`);
+        }
+      } catch (error) {
+        cidMapFailed = true;
+        reportError(
+          ws,
+          'R-FONT-MAPPING',
+          `Font "${baseFontName ?? 'unknown'}" CIDToGIDMap stream cannot be decoded: ${formatErrorMessage(error, String(error))}`,
+          `${location}/CIDToGIDMap`,
+        );
+      }
+    }
+    const numGlyphs = descendantSubtype === 'CIDFontType2' && descriptorResult.fontFile2 !== undefined
+      ? readTtfMaxpNumGlyphs(descriptorResult.fontFile2)
+      : undefined;
+    if (
+      ws.mode === 'final'
+      && descendantSubtype === 'CIDFontType2'
+      && descriptorResult.fontFile2 !== undefined
+      && numGlyphs === undefined
+    ) {
+      const fontProgramLabel = descriptorResult.fontFile2Key === 'FontFile3'
+        ? 'FontFile3 /OpenType'
+        : 'FontFile2';
+      addViolations(ws, [{
+        ruleId: 'R-FONT-MAPPING',
+        message: `CIDFontType2 "${baseFontName ?? 'unknown'}" ${fontProgramLabel} lacks a readable maxp.numGlyphs table`,
+        objectRef: location,
+      }]);
+    }
+    return {
+      key: '',
+      objectId,
+      subtype,
+      ...(baseFontName !== undefined && { baseFontName }),
+      embedded: descriptorResult.embedded,
+      encodingKind: isIdentity && !cidMapFailed ? 'type0-identity' : 'type0-unsupported',
+      cidFontType0: descendantSubtype === 'CIDFontType0',
+      cidToGid,
+      ...(numGlyphs !== undefined && { numGlyphs }),
+    };
+  }
+
+  // Simple fonts: Type1 / TrueType / MMType1 / others
+  const descriptorResult = await checkFontDescriptor(
+    ws,
+    entries.get('FontDescriptor'),
+    subtype,
+    objectId,
+    location,
+    baseFontName,
+  );
+  if (ws.mode === 'final' && !descriptorResult.embedded) {
+    addViolations(ws, [{
+      ruleId: 'R-FONT-EMBED',
+      message: `Font "${baseFontName ?? 'unknown'}" has no valid embedded font program`,
+      objectRef: location,
+    }]);
+  }
+
+  if (ws.mode === 'final' && subtype === 'TrueType') {
+    const cmapEncodings = descriptorResult.fontFile2 === undefined
+      ? undefined
+      : readTtfCmapEncodings(descriptorResult.fontFile2);
+    if (descriptorResult.fontFile2 !== undefined) {
+      const fontProgramLabel = descriptorResult.fontFile2Key === 'FontFile3'
+        ? 'FontFile3 /OpenType'
+        : 'FontFile2';
+      if (cmapEncodings === undefined) {
+        addViolations(ws, [{
+          ruleId: 'R-FONT-EMBED',
+          message: `TrueType "${baseFontName ?? 'unknown'}" ${fontProgramLabel} lacks a valid SFNT cmap table`,
+          objectRef: location,
+        }]);
+      }
+      if (readTtfMaxpNumGlyphs(descriptorResult.fontFile2) === undefined) {
+        addViolations(ws, [{
+          ruleId: 'R-FONT-EMBED',
+          message: `TrueType "${baseFontName ?? 'unknown'}" ${fontProgramLabel} lacks a valid SFNT maxp table`,
+          objectRef: location,
+        }]);
+      }
+    }
+    if (rawEncodingNode === undefined || resolvedEncodingNode !== undefined) {
+      const fontDictForEncoding: RuleNode = resolvedEncodingNode !== undefined && rawEncodingNode !== undefined
+        ? {
+            kind: 'dict',
+            entries: new Map([...entries.entries()].map(([key, value]) => [
+              key,
+              key === 'Encoding' ? resolvedEncodingNode : value,
+            ])),
+          }
+        : fontNode;
+      addViolations(ws, evaluateTrueTypeEncoding({
+        subtype,
+        fontDict: fontDictForEncoding,
+        flags: descriptorResult.flags,
+        cmapEncodingCount: cmapEncodings?.length,
+        ...(cmapEncodings !== undefined && { cmapEncodings }),
+        location,
+      }));
+    }
+  }
+
+  const encoding = parseSimpleEncoding(resolvedEncodingNode);
+  let simpleEncoding = encoding.simpleEncoding ?? 'StandardEncoding';
+  if (rawEncodingNode === undefined) {
+    const symbolic = descriptorResult.flags !== undefined && (descriptorResult.flags & FONT_FLAG_SYMBOLIC) !== 0;
+    simpleEncoding = subtype === 'TrueType' && symbolic ? 'unsupported' : 'StandardEncoding';
+  }
+  return {
+    key: '',
+    objectId,
+    subtype,
+    ...(baseFontName !== undefined && { baseFontName }),
+    embedded: descriptorResult.embedded,
+    encodingKind: simpleEncoding === 'unsupported' ? 'unsupported' : 'simple',
+    simpleEncoding,
+    ...(encoding.differences !== undefined && { differences: encoding.differences }),
+  };
+};
+
+/**
+ * Parses a dereferenced simple font `/Encoding` name or dictionary into a base
+ * encoding name and `/Differences` code-to-glyph map.
+ *
+ * @param encodingNode - Dereferenced `/Encoding` node (with nested refs resolved).
+ * @param options - Optional flags (`isType3` omits default `StandardEncoding`).
+ * @returns Parsed simple encoding name and optional differences map.
+ * @throws This function does not throw.
+ */
+const parseSimpleEncoding = (
+  encodingNode: RuleNode | undefined,
+  options: { isType3?: boolean } = {},
+): { simpleEncoding?: string; differences?: Map<number, string> } => {
+  const supported = new Set(['WinAnsiEncoding', 'MacRomanEncoding', 'StandardEncoding']);
+  if (encodingNode === undefined) {
+    return options.isType3 === true ? {} : { simpleEncoding: 'StandardEncoding' };
+  }
+  if (encodingNode.kind === 'name') {
+    return { simpleEncoding: supported.has(encodingNode.value) ? encodingNode.value : 'unsupported' };
+  }
+  if (encodingNode.kind === 'dict') {
+    const base = getRuleName(encodingNode.entries.get('BaseEncoding'));
+    const simpleEncoding = base === undefined
+      ? (options.isType3 === true ? undefined : 'StandardEncoding')
+      : supported.has(base) ? base : 'unsupported';
+    const differencesNode = encodingNode.entries.get('Differences');
+    const differences = new Map<number, string>();
+    if (differencesNode?.kind === 'array') {
+      let currentCode: number | undefined;
+      for (const item of differencesNode.items) {
+        if (item.kind === 'number') {
+          currentCode = Number.isInteger(item.value) && item.value >= 0 && item.value <= MAX_SIMPLE_ENCODING_CODE
+            ? item.value
+            : undefined;
+        } else if (item.kind === 'name' && currentCode !== undefined && currentCode <= MAX_SIMPLE_ENCODING_CODE) {
+          differences.set(currentCode, item.value);
+          currentCode++;
+        }
+      }
+    }
+    return {
+      ...(simpleEncoding !== undefined && { simpleEncoding }),
+      ...(differences.size > 0 && { differences }),
+    };
+  }
+  return { simpleEncoding: 'unsupported' };
+};
+
+/**
+ * Builds a resolved XObject stream node with key header entries dereferenced
+ * (`/Subtype`, `/ImageMask`, `/Intent`, `/Filter`) so rules see real values.
+ *
+ * @param reader - Object reader.
+ * @param stream - XObject stream node.
+ * @returns Copy of `stream` with header entries dereferenced.
+ * @throws {Error} When indirect header resolution fails.
+ */
+const derefXObjectHeader = async (
+  reader: PdfNodeReader,
+  stream: RuleNodeStream,
+): Promise<RuleNodeStream> => {
+  const filtered = await derefStreamFilter(reader, stream);
+  const entries = new Map(filtered.entries);
+  for (const key of ['Subtype', 'ImageMask', 'Intent'] as const) {
+    const value = entries.get(key);
+    if (value === undefined) continue;
+    entries.set(key, await resolveDeref(reader, value));
+  }
+  return { ...filtered, entries };
+};
+
+/**
+ * Builds and caches a {@link ResolvedScope} for a PDF `/Resources` dictionary.
+ *
+ * `parentScope` is used ONLY as a fallback when `resources` is `undefined`
+ * (PDF 1.6 resource inheritance for Forms/Patterns/Type3 fonts that omit their
+ * own `/Resources` dictionary); when `resources` is present, only its own
+ * subdictionaries populate the returned scope.
+ *
+ * Static resource validation runs once per resolved resource dictionary
+ * identity via `ws.formScopeCache`.
+ *
+ * @param ws - Walk state.
+ * @param resources - Optional `/Resources` node.
+ * @param location - Diagnostic location.
+ * @param parentScope - Fallback scope used only when `resources` is omitted.
+ * @returns Resolved (and cached) resource scope.
+ * @throws {Error} When `resources` itself cannot be dereferenced.
+ */
+const buildScope = async (
+  ws: WalkState,
+  resources: RuleNode | undefined,
+  location: string,
+  parentScope?: ResolvedScope,
+): Promise<ResolvedScope> => {
+  if (resources === undefined) {
+    if (parentScope !== undefined) return parentScope;
+    return {
+      scopeId: ++ws.nextScopeId,
+      raw: EMPTY_RAW_SCOPE,
+      location,
+      colorSpaces: new Map(),
+      fonts: new Map(),
+      deferredFonts: [],
+      deferredFontsByObjectId: new Map(),
+      extGStates: new Map(),
+      xObjects: new Map(),
+      shadings: new Map(),
+      canonicalColorSpaceCache: new Map(),
+    };
+  }
+  const resourcesResolved = await resolveDeref(ws.reader, resources);
+  const cachedScope = ws.formScopeCache.get(resourcesResolved);
+  if (cachedScope !== undefined) return cachedScope;
+  checkNodeNameLimits(ws, resourcesResolved, location);
+
+  const rawColorSpaceEntries = await readResourceSubdict(ws.reader, resourcesResolved, 'ColorSpace');
+  const fontEntries = await readResourceSubdict(ws.reader, resourcesResolved, 'Font');
+  const extGStateEntries = await readResourceSubdict(ws.reader, resourcesResolved, 'ExtGState');
+  const xObjectEntries = await readResourceSubdict(ws.reader, resourcesResolved, 'XObject');
+  const patternEntries = await readResourceSubdict(ws.reader, resourcesResolved, 'Pattern');
+  const shadingEntries = await readResourceSubdict(ws.reader, resourcesResolved, 'Shading');
+
+  const raw: RawScope = {
+    colorSpaceEntries: rawColorSpaceEntries,
+    fontNodes: new Map([...fontEntries].map(([key, node]) => [key, {
+      node,
+      ...(node.kind === 'ref' ? { objectId: node.id } : {}),
+    }])),
+    extGStateNodes: new Map([...extGStateEntries].map(([key, node]) => [key, {
+      node,
+      ...(node.kind === 'ref' ? { objectId: node.id } : {}),
+    }])),
+    xObjectNodes: new Map([...xObjectEntries].map(([key, node]) => [key, {
+      node,
+      ...(node.kind === 'ref' ? { objectId: node.id } : {}),
+    }])),
+    patternNodes: new Map([...patternEntries].map(([key, node]) => [key, {
+      node,
+      ...(node.kind === 'ref' ? { objectId: node.id } : {}),
+    }])),
+    shadingNodes: new Map([...shadingEntries].map(([key, node]) => [key, {
+      node,
+      ...(node.kind === 'ref' ? { objectId: node.id } : {}),
+    }])),
+  };
+
+  const deferredFonts: DeferredFont[] = [];
+  const deferredFontsByObjectId = new Map<string, DeferredFont>();
+  const scope: ResolvedScope = {
+    scopeId: ++ws.nextScopeId,
+    raw,
+    location,
+    colorSpaces: new Map(),
+    fonts: new Map(),
+    deferredFonts,
+    deferredFontsByObjectId,
+    extGStates: new Map(),
+    xObjects: new Map(),
+    shadings: new Map(),
+    canonicalColorSpaceCache: new Map(),
+  };
+  // Cache immediately by resource dict identity so recursive/repeated invocations skip static checks.
+  ws.formScopeCache.set(resourcesResolved, scope);
+
+  const registerDeferredFont = (entry: Omit<DeferredFont, 'ownerScope'>): void => {
+    const owned: DeferredFont = { ...entry, ownerScope: scope };
+    deferredFonts.push(owned);
+    deferredFontsByObjectId.set(owned.objectId, owned);
+    // Preserve the first declaring scope so a later nested Form declaring the
+    // same indirect Type3 font cannot hijack fallback resource resolution.
+    if (!ws.deferredFontsByObjectId.has(owned.objectId)) {
+      ws.deferredFontsByObjectId.set(owned.objectId, owned);
+    }
+  };
+
+  // ColourSpace resources (two-pass so DeviceN /Attributes /Colorants can resolve named alternates)
+  const resolvedColorSpaceEntries: Array<{ name: string; cs: ResolvedColorSpace; csLocation: string }> = [];
+  for (const [name, rawNode] of rawColorSpaceEntries) {
+    const csLocation = `${location}/ColorSpace/${name}`;
+    const cs = await resolveColorSpaceValue(
+      ws,
+      rawNode,
+      rawColorSpaceEntries,
+      scope.scopeId,
+      csLocation,
+      0,
+      new Set([name]),
+    );
+    scope.colorSpaces.set(name, cs);
+    resolvedColorSpaceEntries.push({ name, cs, csLocation });
+  }
+  for (const { name, cs, csLocation } of resolvedColorSpaceEntries) {
+    if (ws.mode === 'final' && (name === 'DefaultRGB' || name === 'DefaultGray' || name === 'DefaultCMYK')) {
+      addViolations(ws, [{
+        ruleId: 'R-CS-DEVICE',
+        message: `${name} is not supported in v1`,
+        objectRef: csLocation,
+      }]);
+      continue;
+    }
+    recordColorSpaceResult(ws, cs, csLocation, scope.colorSpaces);
+  }
+
+  // Fonts
+  for (const [name, entry] of raw.fontNodes) {
+    const fontLocation = `${location}/Font/${name}`;
+    let fontNode: RuleNode;
+    try {
+      fontNode = await resolveDeref(ws.reader, entry.node);
+    } catch (error) {
+      reportError(ws, 'R-FONT-EMBED', `Cannot resolve font resource /${name}: ${formatErrorMessage(error, String(error))}`, fontLocation);
+      continue;
+    }
+    const objectId = entry.objectId ?? fontLocation;
+    if (fontNode.kind === 'dict' || fontNode.kind === 'stream') {
+      const cachedFont = entry.objectId !== undefined ? ws.resolvedFontsByObjectId.get(entry.objectId) : undefined;
+      const resolvedFont = cachedFont ?? await buildResolvedFont(ws, fontNode, objectId, fontLocation);
+      if (cachedFont === undefined && entry.objectId !== undefined) {
+        ws.resolvedFontsByObjectId.set(entry.objectId, resolvedFont);
+      }
+      scope.fonts.set(name, { ...resolvedFont, key: name });
+      if (resolvedFont.subtype === 'Type3') {
+        registerDeferredFont({ fontNode, objectId, location: fontLocation });
+      }
+    }
+  }
+
+  // ExtGStates
+  for (const [name, entry] of raw.extGStateNodes) {
+    const gsLocation = `${location}/ExtGState/${name}`;
+    let gsNode: RuleNode;
+    try {
+      gsNode = await resolveDeref(ws.reader, entry.node);
+    } catch (error) {
+      reportError(ws, 'R-EXTGSTATE', `Cannot resolve ExtGState /${name}: ${formatErrorMessage(error, String(error))}`, gsLocation);
+      continue;
+    }
+    const entries = getRuleEntries(gsNode);
+    if (entries === undefined) continue;
+    checkNodeNameLimits(ws, gsNode, gsLocation);
+    const resolvedEntries = new Map<string, RuleNode>();
+    for (const [key, value] of entries) {
+      if (key === 'HT') {
+        resolvedEntries.set(key, await resolveTreeDeep(ws, value, `${gsLocation}/HT`));
+      } else if (key === 'BM') {
+        try {
+          const resolvedBm = await resolveDeref(ws.reader, value);
+          checkNodeNameLimits(ws, resolvedBm, `${gsLocation}/BM`);
+          if (resolvedBm.kind === 'array') {
+            const bmItems: RuleNode[] = [];
+            for (const item of resolvedBm.items) {
+              const resolvedItem = await resolveDeref(ws.reader, item);
+              checkNodeNameLimits(ws, resolvedItem, `${gsLocation}/BM`);
+              bmItems.push(resolvedItem);
+            }
+            resolvedEntries.set(key, { kind: 'array', items: bmItems });
+          } else {
+            resolvedEntries.set(key, resolvedBm);
+          }
+        } catch (error) {
+          reportError(ws, 'R-BLEND', `Cannot resolve ExtGState /BM: ${formatErrorMessage(error, String(error))}`, `${gsLocation}/BM`);
+        }
+      } else if (key === 'SMask') {
+        try {
+          const resolvedSmask = await resolveDeref(ws.reader, value);
+          checkNodeNameLimits(ws, resolvedSmask, `${gsLocation}/SMask`);
+          const smaskEntries = getRuleEntries(resolvedSmask);
+          if (smaskEntries !== undefined && smaskEntries.has('TR')) {
+            const rawTr = smaskEntries.get('TR');
+            const resolvedTr = rawTr === undefined ? undefined : await resolveDeref(ws.reader, rawTr);
+            if (resolvedTr !== undefined) {
+              checkNodeNameLimits(ws, resolvedTr, `${gsLocation}/SMask/TR`);
+              if (resolvedTr.kind === 'stream') {
+                await runStreamRules(ws, resolvedTr, `${gsLocation}/SMask/TR`);
+              }
+            }
+            const nextSmaskEntries = new Map(smaskEntries);
+            if (resolvedTr !== undefined) nextSmaskEntries.set('TR', resolvedTr);
+            resolvedEntries.set(
+              key,
+              resolvedSmask.kind === 'stream'
+                ? { ...resolvedSmask, entries: nextSmaskEntries }
+                : resolvedSmask.kind === 'dict'
+                  ? {
+                    kind: 'dict',
+                    entries: nextSmaskEntries,
+                    ...(resolvedSmask.rawKeys !== undefined && resolvedSmask.rawKeys.size > 0 && { rawKeys: resolvedSmask.rawKeys }),
+                  }
+                  : { kind: 'dict', entries: nextSmaskEntries },
+            );
+          } else {
+            resolvedEntries.set(key, resolvedSmask);
+          }
+        } catch (error) {
+          reportError(ws, 'R-EXTGSTATE', `Cannot resolve ExtGState /SMask: ${formatErrorMessage(error, String(error))}`, `${gsLocation}/SMask`);
+        }
+      } else if (key === 'TR' || key === 'HTP' || key === 'TR2' || key === 'RI' || key === 'Font' || key === 'OP' || key === 'op' || key === 'OPM') {
+        try {
+          const resolvedVal = await resolveDeref(ws.reader, value);
+          checkNodeNameLimits(ws, resolvedVal, `${gsLocation}/${key}`);
+          resolvedEntries.set(key, resolvedVal);
+        } catch (error) {
+          reportError(ws, 'R-EXTGSTATE', `Cannot resolve ExtGState /${key}: ${formatErrorMessage(error, String(error))}`, `${gsLocation}/${key}`);
+        }
+      } else {
+        resolvedEntries.set(key, value);
+      }
+    }
+    const resolvedGsNode: RuleNode = gsNode.kind === 'stream'
+      ? { ...gsNode, entries: resolvedEntries }
+      : { kind: 'dict', entries: resolvedEntries };
+    if (ws.mode === 'final') {
+      addViolations(ws, evaluateExtGState(resolvedGsNode, gsLocation));
+      if (gsNode.kind === 'stream') await runStreamRules(ws, gsNode, gsLocation);
+    }
+    const resolvedGs: ResolvedExtGState = {};
+    const op = resolvedEntries.get('OP');
+    if (op?.kind === 'boolean') resolvedGs.overprintStroke = op.value;
+    const lowerOp = resolvedEntries.get('op');
+    if (lowerOp?.kind === 'boolean') {
+      resolvedGs.overprintFill = lowerOp.value;
+    } else if (op?.kind === 'boolean') {
+      // PDF 1.6 Table 4.8: when /op is omitted, it defaults to the value of /OP.
+      resolvedGs.overprintFill = op.value;
+    }
+    const opm = getRuleNumber(resolvedEntries.get('OPM'));
+    if (opm !== undefined) resolvedGs.overprintMode = opm;
+    const fontArray = resolvedEntries.get('Font');
+    if (fontArray?.kind === 'array') {
+      const fontTarget = fontArray.items[0];
+      if (fontTarget !== undefined) {
+        if (fontTarget.kind === 'name') {
+          const font = scope.fonts.get(fontTarget.value);
+          if (font !== undefined) resolvedGs.font = font;
+        } else {
+          try {
+            const fontDict = await resolveDeref(ws.reader, fontTarget);
+            if (fontDict.kind === 'dict' || fontDict.kind === 'stream') {
+              const fontObjId = fontTarget.kind === 'ref' ? fontTarget.id : `${gsLocation}/Font[0]`;
+              const cachedFont = fontTarget.kind === 'ref' ? ws.resolvedFontsByObjectId.get(fontObjId) : undefined;
+              const font = cachedFont ?? await buildResolvedFont(ws, fontDict, fontObjId, `${gsLocation}/Font[0]`);
+              if (cachedFont === undefined && fontTarget.kind === 'ref') {
+                ws.resolvedFontsByObjectId.set(fontObjId, font);
+              }
+              resolvedGs.font = { ...font, key: fontObjId };
+              if (font.subtype === 'Type3' && !scope.deferredFontsByObjectId.has(fontObjId)) {
+                registerDeferredFont({ fontNode: fontDict, objectId: fontObjId, location: `${gsLocation}/Font[0]` });
+              }
+            }
+          } catch (error) {
+            reportError(ws, 'R-FONT-EMBED', `Cannot resolve ExtGState /Font[0]: ${formatErrorMessage(error, String(error))}`, `${gsLocation}/Font[0]`);
+          }
+        }
+      }
+    }
+    scope.extGStates.set(name, resolvedGs);
+  }
+
+  // XObjects (descriptors & Image metadata first; Form contents driven from execution sites)
+  for (const [name, entry] of raw.xObjectNodes) {
+    const xobjLocation = `${location}/XObject/${name}`;
+    let xobjNode: RuleNode;
+    try {
+      xobjNode = await resolveDeref(ws.reader, entry.node);
+    } catch (error) {
+      reportError(ws, 'R-XOBJECT', `Cannot resolve XObject /${name}: ${formatErrorMessage(error, String(error))}`, xobjLocation);
+      continue;
+    }
+    if (xobjNode.kind !== 'stream') {
+      if (ws.mode === 'final') {
+        addViolations(ws, [{ ruleId: 'R-XOBJECT', message: `XObject /${name} is not a stream`, objectRef: xobjLocation }]);
+      }
+      continue;
+    }
+    let headerStream: RuleNodeStream;
+    try {
+      headerStream = await derefXObjectHeader(ws.reader, xobjNode);
+    } catch (error) {
+      reportError(ws, 'R-XOBJECT', `Cannot resolve XObject /${name} header entries: ${formatErrorMessage(error, String(error))}`, xobjLocation);
+      continue;
+    }
+    checkNodeNameLimits(ws, headerStream, xobjLocation);
+    if (ws.mode === 'final') {
+      if (markStreamRulesEvaluated(ws, xobjNode, 'xobject')) {
+        addViolations(ws, evaluateStreamRules(headerStream, xobjLocation, { resourceKind: 'xobject' }));
+      }
+    }
+    const subtype = getRuleName(headerStream.entries.get('Subtype'));
+    if (subtype === 'Image') {
+      const imageMaskNode = headerStream.entries.get('ImageMask');
+      if (imageMaskNode !== undefined && !isExplicitNull(imageMaskNode) && imageMaskNode.kind !== 'boolean') {
+        reportError(
+          ws,
+          'R-XOBJECT',
+          `Image /ImageMask must be a boolean (got ${imageMaskNode.kind})`,
+          xobjLocation,
+        );
+      }
+      const imageMask = imageMaskNode?.kind === 'boolean' && imageMaskNode.value;
+      const csNode = headerStream.entries.get('ColorSpace');
+      let resolvedCs: ResolvedColorSpace | undefined;
+      if (csNode !== undefined) {
+        resolvedCs = await resolveColorSpaceValue(ws, csNode, rawColorSpaceEntries, scope.scopeId, `${xobjLocation}/ColorSpace`);
+        recordColorSpaceResult(ws, resolvedCs, `${xobjLocation}/ColorSpace`, scope.colorSpaces);
+      } else if (!imageMask) {
+        if (ws.mode === 'artwork') {
+          // JPEG 2000 (/JPXDecode) and other images omitting /ColorSpace cannot
+          // be assumed CMYK/Gray in artwork RGB detection (AD-7, Plan §3.10.4).
+          ws.undetermined.push({
+            reason: 'Image XObject omits /ColorSpace; cannot verify absence of RGB',
+            location: xobjLocation,
+          });
+        } else {
+          addViolations(ws, [{
+            ruleId: 'R-CS-UNKNOWN',
+            message: 'Non-ImageMask Image XObject omits /ColorSpace',
+            objectRef: xobjLocation,
+          }]);
+        }
+      }
+      const desc: ResolvedContentXObject = {
+        kind: 'image',
+        ...(resolvedCs !== undefined && { colorSpace: resolvedCs }),
+        ...(imageMask && { imageMask: true }),
+      };
+      scope.xObjects.set(name, desc);
+
+      const group = headerStream.entries.get('Group');
+      if (group !== undefined) {
+        await processGroupDict(ws, group, scope, `${xobjLocation}/Group`);
+      }
+      const smask = headerStream.entries.get('SMask');
+      if (smask !== undefined && !isExplicitNull(smask)) {
+        try {
+          const smaskStream = await resolveDeref(ws.reader, smask);
+          if (isExplicitNull(smaskStream)) {
+            // Explicit PDF null on optional /SMask is treated as absent (ISO 32000-1 §7.3.7).
+          } else if (smaskStream.kind === 'stream') {
+            checkNodeNameLimits(ws, smaskStream, `${xobjLocation}/SMask`);
+            const smaskHeader = await derefXObjectHeader(ws.reader, smaskStream);
+            const smaskSubtype = getRuleName(smaskHeader.entries.get('Subtype'));
+            if (smaskSubtype !== 'Image') {
+              reportError(
+                ws,
+                'R-XOBJECT',
+                `Image /SMask must have /Subtype /Image (got ${smaskSubtype ?? 'missing'})`,
+                `${xobjLocation}/SMask`,
+              );
+            }
+            if (ws.mode === 'final' && markStreamRulesEvaluated(ws, smaskStream, 'xobject')) {
+              addViolations(ws, evaluateStreamRules(smaskHeader, `${xobjLocation}/SMask`, { resourceKind: 'xobject' }));
+            }
+            const nestedSmask = smaskHeader.entries.get('SMask');
+            if (nestedSmask !== undefined && !isExplicitNull(nestedSmask)) {
+              reportError(
+                ws,
+                'R-XOBJECT',
+                'Image /SMask stream must not contain a nested /SMask entry',
+                `${xobjLocation}/SMask/SMask`,
+              );
+            }
+            const nestedMask = smaskHeader.entries.get('Mask');
+            if (nestedMask !== undefined && !isExplicitNull(nestedMask)) {
+              reportError(
+                ws,
+                'R-XOBJECT',
+                'Image /SMask stream must not contain a /Mask entry',
+                `${xobjLocation}/SMask/Mask`,
+              );
+            }
+            const smaskCsNode = smaskStream.entries.get('ColorSpace');
+            if (smaskCsNode !== undefined) {
+              const cs = await resolveColorSpaceValue(ws, smaskCsNode, rawColorSpaceEntries, scope.scopeId, `${xobjLocation}/SMask/ColorSpace`);
+              if (ws.mode === 'final' && !(cs.kind === 'device' && cs.name === 'DeviceGray')) {
+                addViolations(ws, [{
+                  ruleId: 'R-XOBJECT',
+                  message: 'Image /SMask /ColorSpace must be /DeviceGray',
+                  objectRef: `${xobjLocation}/SMask/ColorSpace`,
+                }]);
+              }
+              recordColorSpaceResult(ws, cs, `${xobjLocation}/SMask/ColorSpace`, scope.colorSpaces);
+            } else {
+              reportError(
+                ws,
+                'R-XOBJECT',
+                'Image /SMask must specify /ColorSpace /DeviceGray',
+                `${xobjLocation}/SMask/ColorSpace`,
+              );
+            }
+          } else {
+            reportError(
+              ws,
+              'R-XOBJECT',
+              `Image /SMask is not a stream (got ${smaskStream.kind})`,
+              `${xobjLocation}/SMask`,
+            );
+          }
+        } catch (error) {
+          reportError(ws, 'R-XOBJECT', `Cannot resolve Image /SMask: ${formatErrorMessage(error, String(error))}`, `${xobjLocation}/SMask`);
+        }
+      }
+      const mask = headerStream.entries.get('Mask');
+      if (mask !== undefined && !isExplicitNull(mask)) {
+        try {
+          const maskNode = await resolveDeref(ws.reader, mask);
+          if (isExplicitNull(maskNode)) {
+            // Explicit PDF null on optional /Mask is treated as absent (ISO 32000-1 §7.3.7).
+          } else if (maskNode.kind === 'stream') {
+            const maskHeader = await derefXObjectHeader(ws.reader, maskNode);
+            const maskSubtype = getRuleName(maskHeader.entries.get('Subtype'));
+            if (maskSubtype !== 'Image') {
+              reportError(
+                ws,
+                'R-XOBJECT',
+                `Image /Mask stream must have /Subtype /Image (got ${maskSubtype ?? 'missing'})`,
+                `${xobjLocation}/Mask`,
+              );
+            }
+            if (ws.mode === 'final' && markStreamRulesEvaluated(ws, maskNode, 'xobject')) {
+              checkNodeNameLimits(ws, maskNode, `${xobjLocation}/Mask`);
+              addViolations(ws, evaluateStreamRules(maskHeader, `${xobjLocation}/Mask`, { resourceKind: 'xobject' }));
+              const maskImageMask = maskHeader.entries.get('ImageMask');
+              if (maskImageMask?.kind !== 'boolean' || !maskImageMask.value) {
+                addViolations(ws, [{
+                  ruleId: 'R-XOBJECT',
+                  message: 'Image /Mask stream must specify /ImageMask true',
+                  objectRef: `${xobjLocation}/Mask`,
+                }]);
+              }
+              const maskBpcNode = await derefEntry(ws.reader, maskHeader.entries, 'BitsPerComponent');
+              const maskBpc = getRuleNumber(maskBpcNode);
+              if (maskBpc !== 1) {
+                addViolations(ws, [{
+                  ruleId: 'R-XOBJECT',
+                  message: `Image /Mask stream must specify /BitsPerComponent 1 (got ${maskBpc ?? 'missing'})`,
+                  objectRef: `${xobjLocation}/Mask`,
+                }]);
+              }
+            }
+          } else if (maskNode.kind !== 'array') {
+            // PDF 1.6 Table 4.39: Image /Mask must be either a stream or a colour-key array.
+            reportError(
+              ws,
+              'R-XOBJECT',
+              `Image /Mask must be a stream or array (got ${maskNode.kind})`,
+              `${xobjLocation}/Mask`,
+            );
+          }
+        } catch (error) {
+          reportError(ws, 'R-XOBJECT', `Cannot resolve Image /Mask: ${formatErrorMessage(error, String(error))}`, `${xobjLocation}/Mask`);
+        }
+      }
+    } else if (subtype === 'Form') {
+      scope.xObjects.set(name, { kind: 'form' });
+    } else if (ws.mode === 'artwork') {
+      ws.undetermined.push({
+        reason: `XObject /${name} has unsupported or missing /Subtype (${subtype ?? 'missing'})`,
+        location: xobjLocation,
+      });
+    }
+  }
+
+  // Shadings
+  for (const [name, entry] of raw.shadingNodes) {
+    const shadingLocation = `${location}/Shading/${name}`;
+    let shadingNode: RuleNode;
+    try {
+      shadingNode = await resolveDeref(ws.reader, entry.node);
+    } catch (error) {
+      reportError(ws, 'R-CS-UNKNOWN', `Cannot resolve Shading /${name}: ${formatErrorMessage(error, String(error))}`, shadingLocation);
+      continue;
+    }
+    checkNodeNameLimits(ws, shadingNode, shadingLocation);
+    if (shadingNode.kind === 'stream') await runStreamRules(ws, shadingNode, shadingLocation);
+    const shadingEntries = getRuleEntries(shadingNode);
+    if (shadingEntries === undefined) continue;
+    const csNode = shadingEntries.get('ColorSpace');
+    if (csNode !== undefined) {
+      const cs = await resolveColorSpaceValue(ws, csNode, rawColorSpaceEntries, scope.scopeId, `${shadingLocation}/ColorSpace`);
+      scope.shadings.set(name, cs);
+      recordColorSpaceResult(ws, cs, `${shadingLocation}/ColorSpace`, scope.colorSpaces);
+    } else {
+      // PDF 1.6 Table 4.28: /ColorSpace is required in every shading dictionary.
+      reportError(ws, 'R-CS-UNKNOWN', `Shading /${name} is missing required /ColorSpace`, shadingLocation);
+    }
+  }
+
+  return scope;
+};
+
+/**
+ * Traverses any resources in `scope` that were NOT reached by an execution
+ * site (`Do`, `scn`/`SCN`, `Tj`, `gs`), evaluating them with default state.
+ * Runs at most once per `ResolvedScope`.
+ *
+ * @param ws - Walk state.
+ * @param scope - Resource scope whose unreferenced entries should be visited.
+ * @returns Nothing.
+ * @throws This function does not throw.
+ */
+const processUnreferencedResources = async (ws: WalkState, scope: ResolvedScope): Promise<void> => {
+  if (ws.processedUnrefScopes.has(scope)) return;
+  ws.processedUnrefScopes.add(scope);
+  const defaultState = createInitialContentGState();
+
+  for (const deferred of scope.deferredFonts) {
+    await processType3Font(ws, deferred, scope, defaultState, 0, true);
+  }
+
+  for (const [name, entry] of scope.raw.extGStateNodes) {
+    const gsLocation = `${scope.location}/ExtGState/${name}`;
+    await processExtGStateSmask(ws, entry.node, name, scope, gsLocation, true);
+  }
+
+  for (const [name, entry] of scope.raw.xObjectNodes) {
+    const xobj = scope.xObjects.get(name);
+    if (xobj?.kind !== 'form') continue;
+    const xobjLocation = `${scope.location}/XObject/${name}`;
+    const siteKey = entry.objectId !== undefined ? `form:${entry.objectId}` : `form:${xobjLocation}`;
+    if (ws.visitedContentSites.has(siteKey)) continue;
+    await processFormStream(ws, entry.node, scope, xobjLocation, siteKey, true, defaultState, 0);
+  }
+
+  for (const [name, entry] of scope.raw.patternNodes) {
+    const patternLocation = `${scope.location}/Pattern/${name}`;
+    const siteKey = entry.objectId !== undefined ? `pattern:${entry.objectId}` : `pattern:${patternLocation}`;
+    if (ws.visitedContentSites.has(siteKey)) continue;
+    await processPattern(ws, entry.node, entry.objectId, scope, patternLocation, defaultState, 0);
+  }
+};
+
+/**
+ * Processes execution sites recorded during a content stream, propagating
+ * caller `GState` (`OP`/`op`/`OPM`, colour spaces, font) and `q`/`Q` depth.
+ *
+ * @param ws - Walk state.
+ * @param scope - Active resource scope for resolving invoked resources.
+ * @param invocations - Collected execution sites to dispatch.
+ * @returns Nothing.
+ * @throws This function does not throw.
+ */
+const dispatchInvocations = async (
+  ws: WalkState,
+  scope: ResolvedScope,
+  invocations: InvocationRequest[],
+): Promise<void> => {
+  for (const inv of invocations) {
+    switch (inv.kind) {
+      case 'form': {
+        const entry = scope.raw.xObjectNodes.get(inv.name);
+        if (entry === undefined) break;
+        const xobjLocation = `${scope.location}/XObject/${inv.name}`;
+        const siteKey = entry.objectId !== undefined ? `form:${entry.objectId}` : `form:${xobjLocation}`;
+        await processFormStream(ws, entry.node, scope, xobjLocation, siteKey, true, inv.gstate, inv.qDepth);
+        break;
+      }
+      case 'pattern': {
+        const entry = scope.raw.patternNodes.get(inv.name);
+        if (entry === undefined) break;
+        const patternLocation = `${scope.location}/Pattern/${inv.name}`;
+        await processPattern(ws, entry.node, entry.objectId, scope, patternLocation, inv.gstate, inv.qDepth);
+        break;
+      }
+      case 'type3': {
+        const deferred = inv.font.objectId !== undefined
+          ? (scope.deferredFontsByObjectId.get(inv.font.objectId) ?? ws.deferredFontsByObjectId.get(inv.font.objectId))
+          : undefined;
+        if (deferred === undefined) break;
+        await processType3Font(ws, deferred, deferred.ownerScope, inv.gstate, inv.qDepth, false, inv.glyphNames);
+        break;
+      }
+      case 'smaskG': {
+        const entry = scope.raw.extGStateNodes.get(inv.name);
+        if (entry === undefined) break;
+        const gsLocation = `${scope.location}/ExtGState/${inv.name}`;
+        await processExtGStateSmask(ws, entry.node, inv.name, scope, gsLocation, false);
+        break;
+      }
+    }
+  }
+};
+
+/**
+ * Executes a Type3 font's `/CharProcs` content streams and any unreferenced
+ * resources in its own `/Resources` dictionary.
+ *
+ * When `targetGlyphNames` is supplied, only the referenced glyph streams run
+ * under the caller's `inheritedGState`/`inheritedQDepth`; unreferenced glyphs
+ * run later via {@link processUnreferencedResources} with default state.
+ *
+ * @param ws - Walk state.
+ * @param deferred - Deferred Type3 font entry metadata.
+ * @param scope - Parent resource scope.
+ * @param inheritedGState - Graphics state inherited from caller.
+ * @param inheritedQDepth - Graphics-state stack depth inherited from caller.
+ * @param onlyIfUnvisited - When true, skips glyphs already executed from content streams.
+ * @param targetGlyphNames - Optional set of glyph names referenced by the triggering text op.
+ * @returns Nothing.
+ * @throws This function does not throw.
+ */
+const processType3Font = async (
+  ws: WalkState,
+  deferred: DeferredFont,
+  scope: ResolvedScope,
+  inheritedGState: ContentGState,
+  inheritedQDepth: number,
+  onlyIfUnvisited: boolean,
+  targetGlyphNames?: ReadonlySet<string>,
+): Promise<void> => {
+  const fontEntries = getRuleEntries(deferred.fontNode);
+  if (fontEntries === undefined) return;
+  let subtypeNode: RuleNode | undefined;
+  try {
+    subtypeNode = await derefEntry(ws.reader, fontEntries, 'Subtype');
+  } catch (error) {
+    reportError(ws, 'R-FONT-EMBED', `Cannot resolve Type3 /Subtype: ${formatErrorMessage(error, String(error))}`, deferred.location);
+    return;
+  }
+  if (getRuleName(subtypeNode) !== 'Type3') return;
+  const charProcsNode = fontEntries.get('CharProcs');
+  if (charProcsNode === undefined) {
+    if (ws.mode === 'final') {
+      reportError(ws, 'R-FONT-EMBED', 'Type3 font is missing required /CharProcs dictionary', deferred.location);
+    }
+    return;
+  }
+  let charProcs: RuleNode;
+  try {
+    charProcs = await resolveDeref(ws.reader, charProcsNode);
+  } catch (error) {
+    reportError(ws, 'R-OPERATOR', `Cannot resolve Type3 /CharProcs: ${formatErrorMessage(error, String(error))}`, deferred.location);
+    return;
+  }
+  checkNodeNameLimits(ws, charProcs, `${deferred.location}/CharProcs`);
+  const charProcEntries = getRuleEntries(charProcs);
+  if (charProcEntries === undefined) {
+    if (ws.mode === 'final') {
+      reportError(ws, 'R-FONT-EMBED', 'Type3 /CharProcs must be a dictionary', deferred.location);
+    }
+    return;
+  }
+  const resourcesNode = fontEntries.get('Resources');
+  const fontScope = resourcesNode !== undefined && !isExplicitNull(resourcesNode)
+    ? await buildScope(ws, resourcesNode, `${deferred.location}/Resources`, scope)
+    : scope;
+  const gstateKey = serializeGStateKey(inheritedGState);
+  for (const [glyphName, procNode] of charProcEntries) {
+    if (targetGlyphNames !== undefined && !targetGlyphNames.has(glyphName)) continue;
+    const procLocation = `${deferred.location}/CharProcs/${glyphName}`;
+    const siteKey = `type3:${deferred.objectId}:${glyphName}`;
+    if (onlyIfUnvisited && ws.visitedContentSites.has(siteKey)) continue;
+    const memoKey = `${siteKey}|scope:${fontScope.scopeId}|${gstateKey}|${inheritedQDepth}`;
+    if (ws.activeFormKeys.has(siteKey)) {
+      reportError(ws, 'R-OPERATOR', `Cyclic Type3 CharProc invocation detected at ${procLocation}`, procLocation);
+      continue;
+    }
+    if (ws.visitedInvocations.has(memoKey)) continue;
+    ws.visitedContentSites.add(siteKey);
+    ws.visitedInvocations.add(memoKey);
+    ws.activeFormKeys.add(siteKey);
+    try {
+      const proc = await resolveDeref(ws.reader, procNode);
+      if (proc.kind !== 'stream') {
+        if (ws.mode === 'final') {
+          reportError(
+            ws,
+            'R-FONT-EMBED',
+            `Type3 CharProc /${glyphName} must be a stream (got ${proc.kind})`,
+            procLocation,
+          );
+        }
+        continue;
+      }
+      checkNodeNameLimits(ws, proc, procLocation);
+      await runStreamRules(ws, proc, procLocation);
+      await executeScopedContentStream(ws, proc, fontScope, fontScope, procLocation, inheritedGState, inheritedQDepth, true);
+    } catch (error) {
+      reportError(
+        ws,
+        'R-OPERATOR',
+        `Type3 CharProc /${glyphName} decode/parse failure: ${formatErrorMessage(error, String(error))}`,
+        procLocation,
+      );
+    } finally {
+      ws.activeFormKeys.delete(siteKey);
+    }
+  }
+  if (fontScope !== scope) {
+    await processUnreferencedResources(ws, fontScope);
+  }
+};
+
+/**
+ * Validates the transparency soft-mask group stream (`/SMask /G`) referenced
+ * by an ExtGState resource using an independent initial graphics state.
+ *
+ * @param ws - Walk state.
+ * @param gsRef - ExtGState node or reference.
+ * @param name - ExtGState resource key.
+ * @param scope - Active resource scope.
+ * @param gsLocation - Diagnostic location prefix.
+ * @param onlyIfUnvisited - When true, skips groups already executed via `gs`.
+ * @throws This function does not throw.
+ */
+const processExtGStateSmask = async (
+  ws: WalkState,
+  gsRef: RuleNode,
+  name: string,
+  scope: ResolvedScope,
+  gsLocation: string,
+  onlyIfUnvisited: boolean,
+): Promise<void> => {
+  let gsNode: RuleNode;
+  try {
+    gsNode = await resolveDeref(ws.reader, gsRef);
+  } catch (error) {
+    reportError(ws, 'R-EXTGSTATE', `Cannot resolve ExtGState /${name}: ${formatErrorMessage(error, String(error))}`, gsLocation);
+    return;
+  }
+  const entries = getRuleEntries(gsNode);
+  const smask = entries?.get('SMask');
+  if (smask === undefined) return;
+  let smaskNode: RuleNode;
+  try {
+    smaskNode = await resolveDeref(ws.reader, smask);
+  } catch (error) {
+    reportError(ws, 'R-EXTGSTATE', `Cannot resolve ExtGState /${name} /SMask: ${formatErrorMessage(error, String(error))}`, `${gsLocation}/SMask`);
+    return;
+  }
+  const smaskEntries = getRuleEntries(smaskNode);
+  const g = smaskEntries?.get('G');
+  if (g === undefined) return;
+  const gLocation = `${gsLocation}/SMask/G`;
+  const siteKey = g.kind === 'ref' ? `smaskg:${g.id}` : `smaskg:${gLocation}`;
+  if (onlyIfUnvisited && ws.visitedContentSites.has(siteKey)) return;
+  // PDF 1.6 §7.5.4: soft-mask transparency groups execute with an independent initial graphics state.
+  await processFormStream(ws, g, scope, gLocation, siteKey, false, createInitialContentGState(), 0);
+};
+
+/**
+ * Collects named `/ColorSpace` resource references used as alternates inside
+ * inline image `Separation`/`DeviceN` operands (and `DeviceN /Colorants`).
+ *
+ * @param operand - Inline image `/CS` or `/ColorSpace` operand.
+ * @param out - Output set of non-device resource names.
+ * @param inSpotAlternate - True once descending into a spot alternate space.
+ * @param depth - Current recursion depth.
+ * @returns Nothing.
+ * @throws This function does not throw.
+ */
+const collectInlineAlternateColorSpaceNames = (
+  operand: ContentOperand | undefined,
+  out: Set<string>,
+  inSpotAlternate = false,
+  depth = 0,
+): void => {
+  if (operand === undefined || depth > MAX_CS_DEPTH) return;
+  if (operand.kind === 'name') {
+    if (
+      inSpotAlternate
+      && operand.value !== 'Pattern'
+      && normalizeDeviceColorSpaceName(operand.value, false) === undefined
+    ) {
+      out.add(operand.value);
+    }
+    return;
+  }
+  if (operand.kind !== 'array') return;
+  const first = operand.items[0]?.kind === 'name' ? operand.items[0].value : undefined;
+  if (first === 'Indexed' || first === 'I') {
+    collectInlineAlternateColorSpaceNames(operand.items[1], out, inSpotAlternate, depth + 1);
+    return;
+  }
+  if (first === 'Separation') {
+    collectInlineAlternateColorSpaceNames(operand.items[2], out, true, depth + 1);
+    return;
+  }
+  if (first === 'DeviceN') {
+    collectInlineAlternateColorSpaceNames(operand.items[2], out, true, depth + 1);
+    const attrs = operand.items[4];
+    if (attrs?.kind === 'dict') {
+      const colorants = attrs.entries.get('Colorants');
+      if (colorants?.kind === 'dict') {
+        for (const entry of colorants.entries.values()) {
+          collectInlineAlternateColorSpaceNames(entry, out, false, depth + 1);
+        }
+      }
+    }
+  }
+};
+
+/**
+ * Builds a synchronous `canonicalizeAlternate` hook for inline image
+ * `Separation`/`DeviceN` validation in `preserve` mode.
+ *
+ * Only resolves colour spaces actually referenced as alternates by inline
+ * `Separation`/`DeviceN` operands and caches results per {@link ResolvedScope}.
+ *
+ * @param ws - Walk state.
+ * @param scope - Active resource scope.
+ * @param ops - Parsed content stream operations.
+ * @param location - Diagnostic location prefix.
+ * @returns Canonicalization hook, or undefined when not needed.
+ * @throws This function does not throw.
+ */
+const buildInlineCanonicalizer = async (
+  ws: WalkState,
+  scope: ResolvedScope,
+  ops: readonly ContentOperation[],
+  location: string,
+): Promise<((node: RuleNode, loc: string) => RuleNode) | undefined> => {
+  if (ws.mode !== 'final' || ws.spotColorPolicy !== 'preserve') return undefined;
+  const referencedNames = new Set<string>();
+  for (const op of ops) {
+    if (op.kind !== 'inlineImage') continue;
+    const csOperand = op.dict.get('CS') ?? op.dict.get('ColorSpace');
+    collectInlineAlternateColorSpaceNames(csOperand, referencedNames);
+  }
+  if (referencedNames.size === 0) return undefined;
+  const canonicalMap = scope.canonicalColorSpaceCache;
+  for (const csName of referencedNames) {
+    if (canonicalMap.has(csName)) continue;
+    const rawNode = scope.raw.colorSpaceEntries.get(csName);
+    if (rawNode === undefined) continue;
+    canonicalMap.set(
+      csName,
+      await resolveAlternateNodeCanonical(ws, rawNode, scope.raw.colorSpaceEntries, `${location}/ColorSpace/${csName}`),
+    );
+  }
+  const canonicalize = (node: RuleNode, depth = 0, seen = new Set<string>()): RuleNode => {
+    if (depth > MAX_CS_DEPTH) return node;
+    if (node.kind === 'name') {
+      const target = canonicalMap.get(node.value);
+      if (target === undefined || seen.has(node.value)) return node;
+      seen.add(node.value);
+      try {
+        return canonicalize(target, depth + 1, seen);
+      } finally {
+        seen.delete(node.value);
+      }
+    }
+    if (node.kind === 'array') {
+      const first = getRuleName(node.items[0]);
+      if ((first === 'Indexed' || first === 'Pattern') && node.items[1] !== undefined) {
+        const items = [...node.items];
+        items[1] = canonicalize(node.items[1], depth + 1, seen);
+        return { kind: 'array', items };
+      }
+      if ((first === 'Separation' || first === 'DeviceN') && node.items[2] !== undefined) {
+        const items = [...node.items];
+        items[2] = canonicalize(node.items[2], depth + 1, seen);
+        return { kind: 'array', items };
+      }
+    }
+    return node;
+  };
+  return (node: RuleNode): RuleNode => canonicalize(node);
+};
+
+/**
+ * Constructs a {@link ContentRuleContext} wired to invocation hooks for C1 propagation.
+ *
+ * @param ws - Walk state.
+ * @param scope - Active resource scope.
+ * @param location - Diagnostic location.
+ * @param initialGState - Inherited graphics state snapshot.
+ * @param initialQDepth - Inherited `q`/`Q` nesting depth.
+ * @param invocations - Output list collecting nested invocation sites.
+ * @param canonicalizeAlternate - Optional inline spot alternate canonicalizer.
+ * @param inType3CharProc - True when executing inside a Type3 glyph `CharProcs` stream.
+ * @returns Configured {@link ContentRuleContext}.
+ * @throws This function does not throw.
+ */
+const contentContext = (
+  ws: WalkState,
+  scope: ResolvedScope,
+  location: string,
+  initialGState: ContentGState,
+  initialQDepth: number,
+  invocations: InvocationRequest[],
+  canonicalizeAlternate?: (node: RuleNode, loc: string) => RuleNode,
+  inType3CharProc = false,
+): ContentRuleContext => ({
+  location,
+  fonts: scope.fonts,
+  colorSpaces: scope.colorSpaces,
+  extGStates: scope.extGStates,
+  xObjects: scope.xObjects,
+  shadings: scope.shadings,
+  patterns: new Set(scope.raw.patternNodes.keys()),
+  ...(inType3CharProc && { inType3CharProc: true }),
+  ...(ws.outputIntentProfileId !== undefined && { outputIntentProfileId: ws.outputIntentProfileId }),
+  spotColorPolicy: ws.spotColorPolicy,
+  spotRegistry: ws.spotRegistry,
+  initialGState,
+  initialQDepth,
+  ...(canonicalizeAlternate !== undefined && { canonicalizeAlternate }),
+  onInvokeXObject: (name, gstate, qDepth): void => {
+    invocations.push({ kind: 'form', name, gstate, qDepth });
+  },
+  onInvokePattern: (name, gstate, qDepth): void => {
+    invocations.push({ kind: 'pattern', name, gstate, qDepth });
+  },
+  onInvokeFont: (font, gstate, qDepth, glyphNames): void => {
+    invocations.push({
+      kind: 'type3',
+      font,
+      gstate,
+      qDepth,
+      ...(glyphNames !== undefined && { glyphNames }),
+    });
+  },
+  onInvokeExtGState: (name, gstate, qDepth): void => {
+    invocations.push({ kind: 'smaskG', name, gstate, qDepth });
+  },
+});
+
+/**
+ * Inspects a transparency `/Group` dictionary's blending colour space (`/CS`).
+ *
+ * @param ws - Walk state.
+ * @param groupNode - `/Group` dict node or reference.
+ * @param scope - Active resource scope.
+ * @param location - Diagnostic location.
+ * @returns Nothing.
+ * @throws This function does not throw.
+ */
+const processGroupDict = async (
+  ws: WalkState,
+  groupNode: RuleNode,
+  scope: ResolvedScope,
+  location: string,
+): Promise<void> => {
+  let group: RuleNode;
+  try {
+    group = await resolveDeref(ws.reader, groupNode);
+  } catch (error) {
+    reportError(ws, 'R-CS-UNKNOWN', `Cannot resolve transparency /Group: ${formatErrorMessage(error, String(error))}`, location);
+    return;
+  }
+  checkNodeNameLimits(ws, group, location);
+  const entries = getRuleEntries(group);
+  if (entries === undefined) return;
+  let subtypeNode: RuleNode | undefined;
+  try {
+    subtypeNode = await derefEntry(ws.reader, entries, 'S');
+  } catch (error) {
+    reportError(ws, 'R-CS-UNKNOWN', `Cannot resolve /Group /S: ${formatErrorMessage(error, String(error))}`, location);
+    return;
+  }
+  if (getRuleName(subtypeNode) !== 'Transparency') return;
+  const csNode = entries.get('CS');
+  if (csNode === undefined) return;
+  const cs = await resolveColorSpaceValue(ws, csNode, scope.raw.colorSpaceEntries, scope.scopeId, `${location}/CS`);
+  recordColorSpaceResult(ws, cs, `${location}/CS`, scope.colorSpaces);
+};
+
+/**
+ * Executes a scoped content stream (Form XObject or tiling Pattern) with
+ * memoization, optional transparency `/Group` checks, nested invocation
+ * dispatch, and unreferenced resource traversal when the stream owns its own
+ * `/Resources` scope.
+ *
+ * @param ws - Walk state.
+ * @param stream - Resolved Form or Pattern stream node.
+ * @param scope - Active resource scope for the stream.
+ * @param parentScope - Caller's resource scope (compared to avoid prematurely running parent unreferenced resources).
+ * @param location - Diagnostic location.
+ * @param inheritedGState - Graphics state inherited from caller.
+ * @param inheritedQDepth - Graphics-state stack depth inherited from caller.
+ * @param inType3CharProc - True when executing inside a Type3 glyph `CharProcs` stream.
+ * @throws {Error} When stream decoding or content parsing fails.
+ */
+const executeScopedContentStream = async (
+  ws: WalkState,
+  stream: RuleNodeStream,
+  scope: ResolvedScope,
+  parentScope: ResolvedScope,
+  location: string,
+  inheritedGState: ContentGState,
+  inheritedQDepth: number,
+  inType3CharProc = false,
+): Promise<void> => {
+  const group = stream.entries.get('Group');
+  if (group !== undefined) await processGroupDict(ws, group, scope, `${location}/Group`);
+  const bytes = await ws.reader.decodeStream(stream);
+  const ops = readContentOperations(bytes);
+  const nested: InvocationRequest[] = [];
+  if (ws.mode === 'final') {
+    const canonicalizeAlternate = await buildInlineCanonicalizer(ws, scope, ops, location);
+    addViolations(
+      ws,
+      evaluateContentOperations(
+        ops,
+        contentContext(ws, scope, location, inheritedGState, inheritedQDepth, nested, canonicalizeAlternate, inType3CharProc),
+      ),
+    );
+  } else {
+    evaluateArtworkOperations(ws, ops, scope, location, inheritedGState, inheritedQDepth, nested);
+  }
+  await dispatchInvocations(ws, scope, nested);
+  if (scope !== parentScope) {
+    await processUnreferencedResources(ws, scope);
+  }
+};
+
+/**
+ * Validates and executes a Form XObject stream with cycle protection and
+ * graphics-state/depth propagation.
+ *
+ * @param ws - Walk state.
+ * @param formRef - Form XObject stream node or reference.
+ * @param parentScope - Caller's resource scope.
+ * @param location - Diagnostic location.
+ * @param explicitKey - Optional canonical memoization key.
+ * @param streamRulesAlreadyChecked - True when stream rules already ran in `buildScope`.
+ * @param inheritedGState - Caller graphics state.
+ * @param inheritedQDepth - Caller `q`/`Q` depth.
+ * @throws This function does not throw.
+ */
+const processFormStream = async (
+  ws: WalkState,
+  formRef: RuleNode,
+  parentScope: ResolvedScope,
+  location: string,
+  explicitKey: string | undefined,
+  streamRulesAlreadyChecked: boolean,
+  inheritedGState: ContentGState,
+  inheritedQDepth: number,
+): Promise<void> => {
+  const siteKey = explicitKey ?? (formRef.kind === 'ref' ? `form:${formRef.id}` : `form:${location}`);
+  const initialMemoKey = `${siteKey}|scope:${parentScope.scopeId}|${serializeGStateKey(inheritedGState)}|${inheritedQDepth}`;
+  if (ws.activeFormKeys.has(siteKey)) {
+    reportError(ws, 'R-XOBJECT', `Cyclic Form XObject invocation detected (${siteKey})`, location);
+    return;
+  }
+  if (ws.visitedInvocations.has(initialMemoKey)) return;
+  ws.activeFormKeys.add(siteKey);
+  try {
+    let form: RuleNode;
+    try {
+      form = await resolveDeref(ws.reader, formRef);
+    } catch (error) {
+      reportError(ws, 'R-XOBJECT', `Cannot resolve Form XObject: ${formatErrorMessage(error, String(error))}`, location);
+      return;
+    }
+    if (form.kind !== 'stream') {
+      reportError(ws, 'R-XOBJECT', `Form XObject is not a stream (got ${form.kind})`, location);
+      return;
+    }
+    checkNodeNameLimits(ws, form, location);
+    const subtypeNode = await derefEntry(ws.reader, form.entries, 'Subtype');
+    const subtype = getRuleName(subtypeNode);
+    if (subtype !== undefined && subtype !== 'Form') {
+      reportError(ws, 'R-XOBJECT', `Expected Form XObject /Subtype /Form (got /${subtype})`, location);
+      return;
+    }
+    const formResources = form.entries.get('Resources');
+    const scope = formResources !== undefined && !isExplicitNull(formResources)
+      ? await buildScope(ws, formResources, `${location}/Resources`, parentScope)
+      : parentScope;
+    const effectiveMemoKey = `${siteKey}|scope:${scope.scopeId}|${serializeGStateKey(inheritedGState)}|${inheritedQDepth}`;
+    if (ws.visitedInvocations.has(effectiveMemoKey)) return;
+    ws.visitedContentSites.add(siteKey);
+    ws.visitedInvocations.add(initialMemoKey);
+    ws.visitedInvocations.add(effectiveMemoKey);
+    if (ws.mode === 'final' && !streamRulesAlreadyChecked && markStreamRulesEvaluated(ws, form, 'xobject')) {
+      const headerStream = await derefXObjectHeader(ws.reader, form);
+      addViolations(ws, evaluateStreamRules(headerStream, location, { resourceKind: 'xobject' }));
+    }
+    await executeScopedContentStream(ws, form, scope, parentScope, location, inheritedGState, inheritedQDepth);
+  } catch (error) {
+    reportError(
+      ws,
+      'R-OPERATOR',
+      `Form XObject decode/parse failure: ${formatErrorMessage(error, String(error))}`,
+      location,
+    );
+  } finally {
+    ws.activeFormKeys.delete(siteKey);
+  }
+};
+
+/**
+ * Validates and executes a tiling Pattern stream (PatternType 1) or shading
+ * Pattern dictionary (PatternType 2).
+ *
+ * @param ws - Walk state.
+ * @param patternRef - Pattern node or reference.
+ * @param objectId - Optional indirect object ID for memoization.
+ * @param parentScope - Caller's resource scope.
+ * @param location - Diagnostic location.
+ * @param inheritedGState - Caller graphics state.
+ * @param inheritedQDepth - Caller `q`/`Q` depth.
+ * @throws This function does not throw.
+ */
+const processPattern = async (
+  ws: WalkState,
+  patternRef: RuleNode,
+  objectId: string | undefined,
+  parentScope: ResolvedScope,
+  location: string,
+  inheritedGState: ContentGState,
+  inheritedQDepth: number,
+): Promise<void> => {
+  let pattern: RuleNode;
+  try {
+    pattern = await resolveDeref(ws.reader, patternRef);
+  } catch (error) {
+    reportError(ws, 'R-OPERATOR', `Cannot resolve Pattern: ${formatErrorMessage(error, String(error))}`, location);
+    return;
+  }
+  if (pattern.kind === 'stream') {
+    const siteKey = objectId !== undefined ? `pattern:${objectId}` : `pattern:${location}`;
+    const initialMemoKey = `${siteKey}|scope:${parentScope.scopeId}|${serializeGStateKey(inheritedGState)}|${inheritedQDepth}`;
+    if (ws.activeFormKeys.has(siteKey)) {
+      reportError(ws, 'R-OPERATOR', `Cyclic Pattern invocation detected at ${location}`, location);
+      return;
+    }
+    if (ws.visitedInvocations.has(initialMemoKey)) return;
+    ws.activeFormKeys.add(siteKey);
+    try {
+      checkNodeNameLimits(ws, pattern, location);
+      if (ws.mode === 'final') await runStreamRules(ws, pattern, location);
+      const patternTypeNode = await derefEntry(ws.reader, pattern.entries, 'PatternType');
+      const patternType = getRuleNumber(patternTypeNode);
+      if (patternType === PATTERN_TYPE_SHADING) {
+        reportError(ws, 'R-OPERATOR', 'Shading pattern (PatternType 2) must be a dictionary, not a stream', location);
+        await processShadingRef(ws, pattern.entries.get('Shading'), parentScope, `${location}/Shading`);
+        return;
+      }
+      if (patternType !== undefined && patternType !== PATTERN_TYPE_TILING) {
+        reportError(ws, 'R-OPERATOR', `Invalid /PatternType ${patternType} in Pattern stream`, location);
+        return;
+      }
+      const patternResources = pattern.entries.get('Resources');
+      const scope = patternResources !== undefined
+        ? await buildScope(ws, patternResources, `${location}/Resources`, parentScope)
+        : parentScope;
+      const effectiveMemoKey = `${siteKey}|scope:${scope.scopeId}|${serializeGStateKey(inheritedGState)}|${inheritedQDepth}`;
+      if (ws.visitedInvocations.has(effectiveMemoKey)) return;
+      ws.visitedContentSites.add(siteKey);
+      ws.visitedInvocations.add(initialMemoKey);
+      ws.visitedInvocations.add(effectiveMemoKey);
+      await executeScopedContentStream(ws, pattern, scope, parentScope, location, inheritedGState, inheritedQDepth);
+    } catch (error) {
+      reportError(
+        ws,
+        'R-OPERATOR',
+        `Pattern decode/parse failure: ${formatErrorMessage(error, String(error))}`,
+        location,
+      );
+    } finally {
+      ws.activeFormKeys.delete(siteKey);
+    }
+    return;
+  }
+  const entries = getRuleEntries(pattern);
+  if (entries === undefined) return;
+  checkNodeNameLimits(ws, pattern, location);
+  try {
+    const patternTypeNode = await derefEntry(ws.reader, entries, 'PatternType');
+    const patternType = getRuleNumber(patternTypeNode);
+    if (patternType === PATTERN_TYPE_SHADING) {
+      await processShadingRef(ws, entries.get('Shading'), parentScope, `${location}/Shading`);
+    } else if (patternType === PATTERN_TYPE_TILING) {
+      reportError(ws, 'R-OPERATOR', 'Tiling pattern (PatternType 1) must be a stream, not a dictionary', location);
+    } else if (patternType !== undefined) {
+      reportError(ws, 'R-OPERATOR', `Invalid /PatternType ${patternType} in Pattern dictionary`, location);
+    }
+  } catch (error) {
+    reportError(ws, 'R-OPERATOR', `Cannot resolve Pattern /PatternType: ${formatErrorMessage(error, String(error))}`, location);
+  }
+};
+
+/**
+ * Resolves and validates a Shading dictionary/stream referenced by a shading Pattern.
+ *
+ * @param ws - Walk state.
+ * @param shadingRef - Optional `/Shading` node or reference.
+ * @param scope - Active resource scope.
+ * @param location - Diagnostic location.
+ * @throws This function does not throw.
+ */
+const processShadingRef = async (
+  ws: WalkState,
+  shadingRef: RuleNode | undefined,
+  scope: ResolvedScope,
+  location: string,
+): Promise<void> => {
+  if (shadingRef === undefined) return;
+  let shading: RuleNode;
+  try {
+    shading = await resolveDeref(ws.reader, shadingRef);
+  } catch (error) {
+    reportError(ws, 'R-CS-UNKNOWN', `Cannot resolve Shading: ${formatErrorMessage(error, String(error))}`, location);
+    return;
+  }
+  checkNodeNameLimits(ws, shading, location);
+  if (shading.kind === 'stream') await runStreamRules(ws, shading, location);
+  const entries = getRuleEntries(shading);
+  if (entries === undefined) return;
+  const csNode = entries.get('ColorSpace');
+  if (csNode !== undefined) {
+    const cs = await resolveColorSpaceValue(ws, csNode, scope.raw.colorSpaceEntries, scope.scopeId, `${location}/ColorSpace`);
+    recordColorSpaceResult(ws, cs, `${location}/ColorSpace`, scope.colorSpaces);
+  } else {
+    // PDF 1.6 Table 4.28: /ColorSpace is required in every shading dictionary.
+    reportError(ws, 'R-CS-UNKNOWN', 'Shading dictionary is missing required /ColorSpace', location);
+  }
+};
+
+/**
+ * Evaluates content operations in artwork RGB detection mode (AD-7).
+ *
+ * Drives the shared {@link createGStateTracker} from `rules.ts` so `gs`
+ * font/OP/op/OPM updates stay identical to final mode, reuses
+ * {@link inspectInlineColorSpaceForRgb}, flags non-`ImageMask` inline images
+ * omitting `/CS`, and avoids double-reporting named/Image/Shading colour
+ * spaces already checked in `buildScope`.
+ *
+ * @param ws - Walk state.
+ * @param operations - Parsed content operations.
+ * @param scope - Active resource scope.
+ * @param location - Diagnostic location.
+ * @param initialGState - Inherited caller graphics state.
+ * @param initialQDepth - Inherited caller `q`/`Q` depth.
+ * @param invocations - Collected nested invocation requests.
+ * @throws This function does not throw.
+ */
+const evaluateArtworkOperations = (
+  ws: WalkState,
+  operations: readonly ContentOperation[],
+  scope: ResolvedScope,
+  location: string,
+  initialGState: ContentGState,
+  initialQDepth: number,
+  invocations: InvocationRequest[],
+): void => {
+  const tracker = createGStateTracker(initialGState, initialQDepth);
+
+  for (const op of operations) {
+    if (op.kind === 'inlineImage') {
+      const csOperand = op.dict.get('CS') ?? op.dict.get('ColorSpace');
+      const imOperand = op.dict.get('IM') ?? op.dict.get('ImageMask');
+      const isImageMask = imOperand?.kind === 'boolean' && imOperand.value;
+      if (csOperand === undefined && !isImageMask) {
+        ws.undetermined.push({
+          reason: 'Inline image omits /ColorSpace; cannot verify absence of RGB',
+          location: `${location}/inlineImage`,
+        });
+        continue;
+      }
+      const finding = inspectInlineColorSpaceForRgb(csOperand, scope.colorSpaces);
+      if (finding.rgb !== null) {
+        ws.rgbFindings.push({ colorSpace: finding.rgb, location: `${location}/inlineImage` });
+      }
+      if (finding.undetermined !== null) {
+        ws.undetermined.push({ reason: finding.undetermined, location: `${location}/inlineImage` });
+      }
+      continue;
+    }
+    switch (op.name) {
+      case 'q': {
+        tracker.push();
+        break;
+      }
+      case 'Q': {
+        tracker.pop();
+        break;
+      }
+      case 'gs': {
+        const name = op.operands[0]?.kind === 'name' ? op.operands[0].value : undefined;
+        if (name !== undefined && tracker.applyExtGState(name, scope.extGStates)) {
+          invocations.push({ kind: 'smaskG', name, gstate: { ...tracker.state }, qDepth: tracker.qDepth });
+        }
+        break;
+      }
+      case 'Tf': {
+        const name = op.operands[0]?.kind === 'name' ? op.operands[0].value : undefined;
+        tracker.applyFont(name, scope.fonts);
+        break;
+      }
+      case 'Tr': {
+        const mode = op.operands[0]?.kind === 'number' ? op.operands[0].value : undefined;
+        tracker.applyTextRenderMode(mode);
+        break;
+      }
+      case 'rg':
+      case 'RG': {
+        ws.rgbFindings.push({ colorSpace: 'DeviceRGB', location });
+        tracker.applyDeviceColorSpace('DeviceRGB', op.name === 'RG');
+        break;
+      }
+      case 'g':
+      case 'G': {
+        tracker.applyDeviceColorSpace('DeviceGray', op.name === 'G');
+        break;
+      }
+      case 'k':
+      case 'K': {
+        tracker.applyDeviceColorSpace('DeviceCMYK', op.name === 'K');
+        break;
+      }
+      case 'cs':
+      case 'CS': {
+        const isStroke = op.name === 'CS';
+        const name = op.operands[0]?.kind === 'name' ? op.operands[0].value : undefined;
+        if (name === undefined) {
+          ws.undetermined.push({ reason: `${op.name} operand must be a colour space name`, location });
+          break;
+        }
+        if (name === 'DeviceRGB' || name === 'DefaultRGB') {
+          ws.rgbFindings.push({ colorSpace: 'DeviceRGB', location });
+          tracker.applyDeviceColorSpace('DeviceRGB', isStroke);
+        } else {
+          const resolved = tracker.applyColorSpaceName(name, isStroke, scope.colorSpaces);
+          // Named colour spaces in scope.colorSpaces were already evaluated during buildScope.
+          if (resolved.kind === 'unknown') {
+            ws.undetermined.push({ reason: resolved.reason, location });
+          }
+        }
+        break;
+      }
+      case 'scn':
+      case 'SCN': {
+        const activeCs = op.name === 'SCN' ? tracker.state.strokeCS : tracker.state.fillCS;
+        if (activeCs.kind === 'pattern') {
+          const last = op.operands[op.operands.length - 1];
+          if (last?.kind === 'name') {
+            invocations.push({ kind: 'pattern', name: last.value, gstate: { ...tracker.state }, qDepth: tracker.qDepth });
+          }
+        }
+        break;
+      }
+      case 'Tj':
+      case "'":
+      case '"':
+      case 'TJ': {
+        if (tracker.state.font?.subtype === 'Type3') {
+          const { strings } = extractTextOperandStrings(op);
+          const glyphNames = collectType3GlyphNames(tracker.state.font, strings);
+          invocations.push({
+            kind: 'type3',
+            font: tracker.state.font,
+            gstate: { ...tracker.state },
+            qDepth: tracker.qDepth,
+            ...(glyphNames !== undefined && { glyphNames }),
+          });
+        }
+        break;
+      }
+      case 'Do': {
+        const name = op.operands[0]?.kind === 'name' ? op.operands[0].value : undefined;
+        const xobj = name === undefined ? undefined : scope.xObjects.get(name);
+        if (xobj?.kind === 'form' && name !== undefined) {
+          invocations.push({ kind: 'form', name, gstate: { ...tracker.state }, qDepth: tracker.qDepth });
+        }
+        // Image XObject colour spaces are already recorded during buildScope (avoid duplicates).
+        break;
+      }
+      default:
+        break;
+    }
+  }
+};
+
+/**
+ * Validates catalog-level interactive actions (`/OpenAction`, `/AA`,
+ * `/AcroForm /XFA`, `/Names`, and `/Outlines` actions) in final mode.
+ *
+ * @param ws - Walk state.
+ * @param catalog - Resolved catalog dictionary node.
+ * @throws This function does not throw.
+ */
+const checkCatalogActions = async (ws: WalkState, catalog: RuleNode): Promise<void> => {
+  const entries = getRuleEntries(catalog);
+  if (entries === undefined) return;
+  for (const key of CATALOG_PROHIBITED_ACTION_KEYS) {
+    const val = entries.get(key);
+    if (val !== undefined && !isExplicitNull(val)) {
+      ws.violations.push({
+        ruleId: 'R-ACTION',
+        message: `Catalog must not contain /${key}`,
+        objectRef: 'Catalog',
+      });
+    }
+  }
+  // PDF/X-4 §6.26: Catalog /AcroForm /XFA is prohibited.
+  const acroFormNode = entries.get('AcroForm');
+  if (acroFormNode !== undefined && !isExplicitNull(acroFormNode)) {
+    try {
+      const acroForm = await resolveDeref(ws.reader, acroFormNode);
+      checkNodeNameLimits(ws, acroForm, 'Catalog/AcroForm');
+      const acroEntries = getRuleEntries(acroForm);
+      const xfa = acroEntries?.get('XFA');
+      if (xfa !== undefined && !isExplicitNull(xfa)) {
+        ws.violations.push({
+          ruleId: 'R-ACTION',
+          message: 'Catalog /AcroForm must not contain /XFA',
+          objectRef: 'Catalog/AcroForm',
+        });
+      }
+    } catch (error) {
+      ws.violations.push({
+        ruleId: 'R-ACTION',
+        message: `Cannot resolve Catalog /AcroForm: ${formatErrorMessage(error, String(error))}`,
+        objectRef: 'Catalog/AcroForm',
+      });
+    }
+  }
+  const namesNode = entries.get('Names');
+  if (namesNode !== undefined && !isExplicitNull(namesNode)) {
+    try {
+      const names = await resolveDeref(ws.reader, namesNode);
+      checkNodeNameLimits(ws, names, 'Catalog/Names');
+      const namesEntries = getRuleEntries(names);
+      for (const key of NAMES_PROHIBITED_KEYS) {
+        const val = namesEntries?.get(key);
+        if (val !== undefined && !isExplicitNull(val)) {
+          ws.violations.push({
+            ruleId: 'R-ACTION',
+            message: `Catalog /Names must not contain /${key}`,
+            objectRef: 'Catalog/Names',
+          });
+        }
+      }
+    } catch (error) {
+      ws.violations.push({
+        ruleId: 'R-ACTION',
+        message: `Cannot resolve Catalog /Names: ${formatErrorMessage(error, String(error))}`,
+        objectRef: 'Catalog/Names',
+      });
+    }
+  }
+  const outlinesNode = entries.get('Outlines');
+  if (outlinesNode !== undefined && !isExplicitNull(outlinesNode)) {
+    const visited = new Set<string>();
+    const visitOutline = async (node: RuleNode, depth: number, preResolved?: RuleNode): Promise<void> => {
+      if (depth > MAX_OUTLINE_DEPTH) {
+        ws.violations.push({
+          ruleId: 'R-STRUCT-LIMIT',
+          message: `Outline nesting depth exceeds ${MAX_OUTLINE_DEPTH}`,
+          objectRef: 'Outlines',
+        });
+        return;
+      }
+      const key = node.kind === 'ref' ? node.id : undefined;
+      if (key !== undefined) {
+        if (visited.has(key)) {
+          reportError(ws, 'R-ACTION', `Cyclic Outline item reference detected (${key})`, 'Outlines');
+          return;
+        }
+        visited.add(key);
+      }
+      let item: RuleNode;
+      if (preResolved !== undefined) {
+        item = preResolved;
+      } else {
+        try {
+          item = await resolveDeref(ws.reader, node);
+        } catch (error) {
+          ws.violations.push({
+            ruleId: 'R-ACTION',
+            message: `Cannot resolve Outline item: ${formatErrorMessage(error, String(error))}`,
+            objectRef: 'Outlines',
+          });
+          return;
+        }
+      }
+      checkNodeNameLimits(ws, item, 'Outlines');
+      const itemEntries = getRuleEntries(item);
+      if (itemEntries === undefined) return;
+      const actionNode = itemEntries.get('A');
+      if (actionNode !== undefined && !isExplicitNull(actionNode)) {
+        ws.violations.push({
+          ruleId: 'R-ACTION',
+          message: 'Outline item must not contain /A action',
+          objectRef: 'Outlines',
+        });
+      }
+      const first = itemEntries.get('First');
+      if (first !== undefined && !isExplicitNull(first)) {
+        let current: RuleNode | undefined = first;
+        const siblingSeen = new Set<string>();
+        while (current !== undefined && !isExplicitNull(current)) {
+          const sibKey = current.kind === 'ref' ? current.id : undefined;
+          if (sibKey !== undefined) {
+            if (siblingSeen.has(sibKey)) {
+              reportError(ws, 'R-ACTION', `Cyclic Outline sibling reference detected (${sibKey})`, 'Outlines');
+              break;
+            }
+            siblingSeen.add(sibKey);
+          }
+          let resolvedCurrent: RuleNode;
+          try {
+            resolvedCurrent = await resolveDeref(ws.reader, current);
+          } catch (error) {
+            ws.violations.push({
+              ruleId: 'R-ACTION',
+              message: `Cannot resolve Outline sibling: ${formatErrorMessage(error, String(error))}`,
+              objectRef: 'Outlines',
+            });
+            break;
+          }
+          checkNodeNameLimits(ws, resolvedCurrent, 'Outlines');
+          const curEntries = getRuleEntries(resolvedCurrent);
+          if (curEntries === undefined) break;
+          await visitOutline(current, depth + 1, resolvedCurrent);
+          current = curEntries.get('Next');
+        }
+      }
+    };
+    await visitOutline(outlinesNode, 0);
+  }
+};
+
+/**
+ * Walks a PDF document (catalog, pages, resources, content) and returns
+ * violations (final mode) or RGB findings / undetermined colour spaces
+ * (artwork mode).
+ *
+ * @param catalog - Resolved catalog dictionary node.
+ * @param reader - Object reader.
+ * @param options - Walk mode and policy.
+ * @returns {@link WalkPdfResult}.
+ * @throws {Error} When the page tree cannot be read or is malformed.
+ */
+export const walkPdfDocument = async (
+  catalog: RuleNode,
+  reader: PdfNodeReader,
+  options: WalkPdfOptions,
+): Promise<WalkPdfResult> => {
+  const ws: WalkState = {
+    reader,
+    mode: options.mode,
+    violations: [],
+    rgbFindings: [],
+    undetermined: [],
+    spotRegistry: createSpotColorRegistry(),
+    ...(options.outputIntentProfileId !== undefined && { outputIntentProfileId: options.outputIntentProfileId }),
+    spotColorPolicy: options.spotColorPolicy ?? 'convert-to-process',
+    seenFontTags: new Map(),
+    activeFormKeys: new Set(),
+    visitedInvocations: new Set(),
+    visitedContentSites: new Set(),
+    formScopeCache: new WeakMap(),
+    processedUnrefScopes: new WeakSet(),
+    checkedNameNodes: new WeakSet(),
+    evaluatedIccAlternateIds: new Map(),
+    evaluatedIccAlternateStreams: new WeakMap(),
+    reportedStandaloneIccAlts: new WeakSet(),
+    resolvedFontsByObjectId: new Map(),
+    evaluatedStreamRules: new WeakSet(),
+    evaluatedXObjectStreamRules: new WeakSet(),
+    evaluatedStreamRuleIds: new Set(),
+    deferredFontsByObjectId: new Map(),
+    nextScopeId: 0,
+  };
+
+  if (options.mode === 'final' && options.skipCatalogActions !== true) {
+    checkNodeNameLimits(ws, catalog, 'Catalog');
+    await checkCatalogActions(ws, catalog);
+  }
+
+  const pages = await collectPdfPages(reader, catalog);
+  const selectedPages = options.firstPageOnly === true ? pages.slice(0, 1) : pages;
+  for (const page of selectedPages) {
+    checkNodeNameLimits(ws, page.page, page.location);
+    const entries = getRuleEntries(page.page);
+    if (options.mode === 'final' && entries !== undefined) {
+      if (entries.has('Annots')) {
+        const annotsNode = entries.get('Annots');
+        let annots: RuleNode | undefined;
+        try {
+          annots = annotsNode === undefined ? undefined : await resolveDeref(reader, annotsNode);
+        } catch (error) {
+          ws.violations.push({
+            ruleId: 'R-ANNOT',
+            message: `Cannot resolve page /Annots: ${formatErrorMessage(error, String(error))}`,
+            objectRef: page.location,
+          });
+          annots = undefined;
+        }
+        const isEmptyArray = annots?.kind === 'array' && annots.items.length === 0;
+        if (annots !== undefined && !isEmptyArray && !isExplicitNull(annots)) {
+          ws.violations.push({
+            ruleId: 'R-ANNOT',
+            message: 'Page must not contain /Annots in PDF/X-4 v1',
+            objectRef: page.location,
+          });
+        }
+      }
+      const presSteps = entries.get('PresSteps');
+      if (presSteps !== undefined && !isExplicitNull(presSteps)) {
+        ws.violations.push({
+          ruleId: 'R-PRESSTEPS',
+          message: 'Page must not contain /PresSteps',
+          objectRef: page.location,
+        });
+      }
+      const pageAa = entries.get('AA');
+      if (pageAa !== undefined && !isExplicitNull(pageAa)) {
+        ws.violations.push({
+          ruleId: 'R-ACTION',
+          message: 'Page must not contain /AA additional actions',
+          objectRef: page.location,
+        });
+      }
+    }
+
+    const scope = await buildScope(ws, page.resources, `${page.location}/Resources`);
+    const pageGroup = entries?.get('Group');
+    if (pageGroup !== undefined) {
+      await processGroupDict(ws, pageGroup, scope, `${page.location}/Group`);
+    }
+    const contentsNode = entries?.get('Contents');
+    const contentLocations: RuleNodeStream[] = [];
+    if (contentsNode !== undefined && !isExplicitNull(contentsNode)) {
+      try {
+        const resolvedContents = await resolveDeref(ws.reader, contentsNode);
+        if (isExplicitNull(resolvedContents)) {
+          // Explicit PDF null on optional /Contents is treated as absent (ISO 32000-1 §7.3.7).
+        } else if (resolvedContents.kind === 'stream') {
+          contentLocations.push(resolvedContents);
+        } else if (resolvedContents.kind === 'array') {
+          for (let i = 0; i < resolvedContents.items.length; i++) {
+            const item = resolvedContents.items[i];
+            if (item === undefined) continue;
+            const resolved = await resolveDeref(ws.reader, item);
+            if (resolved.kind === 'stream') {
+              contentLocations.push(resolved);
+            } else {
+              reportError(
+                ws,
+                'R-OPERATOR',
+                `Page /Contents[${i}] is not a stream (got ${resolved.kind})`,
+                `${page.location}/Contents[${i}]`,
+              );
+            }
+          }
+        } else {
+          reportError(
+            ws,
+            'R-OPERATOR',
+            `Page /Contents must be a stream or stream array (got ${resolvedContents.kind})`,
+            `${page.location}/Contents`,
+          );
+        }
+      } catch (error) {
+        reportError(
+          ws,
+          'R-OPERATOR',
+          `Page /Contents reference cannot be resolved: ${formatErrorMessage(error, String(error))}`,
+          `${page.location}/Contents`,
+        );
+      }
+    }
+    const parts: Buffer[] = [];
+    let contentDecodeFailed = false;
+    let totalContentBytes = 0;
+    for (const stream of contentLocations) {
+      checkNodeNameLimits(ws, stream, `${page.location}/Contents`);
+      await runStreamRules(ws, stream, `${page.location}/Contents`);
+      try {
+        const chunk = await ws.reader.decodeStream(stream);
+        totalContentBytes += chunk.byteLength + LF_BUFFER.byteLength;
+        if (totalContentBytes > MAX_PAGE_CONTENTS_BYTES) {
+          contentDecodeFailed = true;
+          reportError(
+            ws,
+            'R-STRUCT-LIMIT',
+            `Page decoded /Contents size exceeds limit (${MAX_PAGE_CONTENTS_BYTES} bytes)`,
+            `${page.location}/Contents`,
+          );
+          break;
+        }
+        parts.push(chunk, LF_BUFFER);
+      } catch (error) {
+        contentDecodeFailed = true;
+        reportError(
+          ws,
+          'R-OPERATOR',
+          `cannot decode page content stream: ${formatErrorMessage(error, String(error))}`,
+          `${page.location}/Contents`,
+        );
+        break;
+      }
+    }
+    if (!contentDecodeFailed && parts.length > 0) {
+      let operations: ContentOperation[] | undefined;
+      try {
+        operations = readContentOperations(Buffer.concat(parts));
+      } catch (error) {
+        reportError(
+          ws,
+          'R-OPERATOR',
+          `Content stream parse failure: ${formatErrorMessage(error, String(error))}`,
+          `${page.location}/Contents`,
+        );
+      }
+      if (operations !== undefined) {
+        const invocations: InvocationRequest[] = [];
+        const initialGState = createInitialContentGState();
+        if (ws.mode === 'final') {
+          const canonicalizeAlternate = await buildInlineCanonicalizer(ws, scope, operations, page.location);
+          addViolations(
+            ws,
+            evaluateContentOperations(
+              operations,
+              contentContext(ws, scope, page.location, initialGState, 0, invocations, canonicalizeAlternate),
+            ),
+          );
+        } else {
+          evaluateArtworkOperations(ws, operations, scope, page.location, initialGState, 0, invocations);
+        }
+        await dispatchInvocations(ws, scope, invocations);
+      }
+    }
+    await processUnreferencedResources(ws, scope);
+  }
+
+  return {
+    violations: ws.violations,
+    rgbFindings: ws.rgbFindings,
+    undetermined: ws.undetermined,
+    spotRegistry: ws.spotRegistry,
+  };
+};

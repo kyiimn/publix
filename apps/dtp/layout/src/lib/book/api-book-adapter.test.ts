@@ -124,7 +124,9 @@ describe('createApiBookAdapter', () => {
     await adapter.heartbeatDocumentLock?.('d1');
     expect(mocks.fetchApi).toHaveBeenCalledWith('/documents/d1/lock/heartbeat', expect.objectContaining({ method: 'POST' }));
 
-    const exported = await adapter.exportBookPdf?.(adapter.book!);
+    const book1 = adapter.book;
+    if (!book1) throw new Error('expected adapter.book');
+    const exported = await adapter.exportBookPdf?.(book1);
     expect(exported).toEqual({ jobUid: 'job-1' });
     const exportBody = JSON.parse(
       (mocks.fetchApi.mock.calls.find(
@@ -134,7 +136,7 @@ describe('createApiBookAdapter', () => {
     ) as Record<string, unknown>;
     expect(exportBody).toEqual({});
 
-    await adapter.exportBookPdf?.(adapter.book!, ['d2']);
+    await adapter.exportBookPdf?.(book1, ['d2']);
     const subsetBody = JSON.parse(
       (mocks.fetchApi.mock.calls.filter(
         ([endpoint, options]) =>
@@ -143,7 +145,42 @@ describe('createApiBookAdapter', () => {
     ) as Record<string, unknown>;
     expect(subsetBody).toEqual({ documentUids: ['d2'] });
 
-    await adapter.saveBook({ ...adapter.book!, styleSourceDocumentId: 'd2' });
+    await adapter.exportBookPdf?.(book1, ['d2'], {
+      pdfx4: { outputIntent: 'fogra39', spotColorPolicy: 'preserve' },
+      printMarks: { cropMarks: true, bleedMarks: false },
+      outputMode: 'spreads',
+    });
+    const pdfx4Body = JSON.parse(
+      (mocks.fetchApi.mock.calls.filter(
+        ([endpoint, options]) =>
+          endpoint === '/books/b1/export-pdf' && (options as RequestInit | undefined)?.method === 'POST',
+      ).at(-1)?.[1] as RequestInit).body as string,
+    ) as Record<string, unknown>;
+    expect(pdfx4Body).toEqual({
+      documentUids: ['d2'],
+      options: {
+        pdfx4: { outputIntent: 'fogra39', spotColorPolicy: 'preserve' },
+        printMarks: { cropMarks: true, bleedMarks: false },
+        outputMode: 'spreads',
+      },
+    });
+
+    await adapter.exportBookPdf?.(book1, undefined, {
+      pdfx4: { outputIntent: 'wan-ifra-newspaper26v5' },
+    });
+    const pdfx4OnlyBody = JSON.parse(
+      (mocks.fetchApi.mock.calls.filter(
+        ([endpoint, options]) =>
+          endpoint === '/books/b1/export-pdf' && (options as RequestInit | undefined)?.method === 'POST',
+      ).at(-1)?.[1] as RequestInit).body as string,
+    ) as Record<string, unknown>;
+    expect(pdfx4OnlyBody).toEqual({
+      options: {
+        pdfx4: { outputIntent: 'wan-ifra-newspaper26v5' },
+      },
+    });
+
+    await adapter.saveBook({ ...book1, styleSourceDocumentId: 'd2' });
     const patchCall = mocks.fetchApi.mock.calls.find(
       ([endpoint, options]) => endpoint === '/books/b1' && (options as RequestInit | undefined)?.method === 'PATCH',
     );
@@ -181,14 +218,18 @@ describe('createApiBookAdapter', () => {
     await expect(
       adapter.saveDocument('d1', { id: 'd1', pages: [] } as unknown as Parameters<typeof adapter.saveDocument>[1]),
     ).rejects.toMatchObject({ status: 409, code: 'DOCUMENT_LOCKED' });
+    const book2 = adapter.book;
+    if (!book2) throw new Error('expected adapter.book');
     await expect(
-      adapter.saveBook({ ...adapter.book!, name: '새 북' }),
+      adapter.saveBook({ ...book2, name: '새 북' }),
     ).rejects.toMatchObject({ status: 409, code: 'EDITION_IMMUTABLE' });
   });
 
   it('refreshes snapshot after partial saveBook failure and maps adapter.getOutputJob', async () => {
     let getCount = 0;
-    const updatedDetail = { ...detail, version: 2, documents: [detail.documents[1]!] };
+    const secondDoc = detail.documents[1];
+    if (!secondDoc) throw new Error('expected second document fixture');
+    const updatedDetail = { ...detail, version: 2, documents: [secondDoc] };
     mocks.fetchApi.mockImplementation(async (endpoint: string, options?: RequestInit) => {
       const method = options?.method ?? 'GET';
       if (endpoint === '/books/b1' && method === 'GET') {
@@ -205,10 +246,12 @@ describe('createApiBookAdapter', () => {
     });
 
     const adapter = await createApiBookAdapter({ bookUid: 'b1', activeDocumentId: 'd1' });
+    const book3 = adapter.book;
+    if (!book3) throw new Error('expected adapter.book');
     await expect(
       adapter.saveBook({
-        ...adapter.book!,
-        documents: adapter.book!.documents.filter((d) => d.id !== 'd1'),
+        ...book3,
+        documents: book3.documents.filter((d) => d.id !== 'd1'),
         name: 'Updated',
       }),
     ).rejects.toMatchObject({ status: 409, code: 'VERSION_CONFLICT' });
@@ -262,7 +305,9 @@ describe('createApiBookAdapter', () => {
             };
           }),
         };
-        return { ...serverDetail.documents[0]! };
+        const updatedDoc = serverDetail.documents[0];
+        if (!updatedDoc) throw new Error('expected updated document');
+        return { ...updatedDoc };
       }
       return undefined;
     });
@@ -276,9 +321,11 @@ describe('createApiBookAdapter', () => {
         ol: { counters: [3, 1], levelTypes: ['decimal', 'lower-alpha'], prevLevel: 1 },
       },
     };
+    const book4 = adapter.book;
+    if (!book4) throw new Error('expected adapter.book');
     await adapter.saveBook({
-      ...adapter.book!,
-      documents: adapter.book!.documents.map((doc, index) => {
+      ...book4,
+      documents: book4.documents.map((doc, index) => {
         if (index !== 0) return doc;
         const { cachedNoteSeeds: _removedNote, ...rest } = doc;
         return { ...rest, ...nextSeeds };
@@ -290,7 +337,9 @@ describe('createApiBookAdapter', () => {
       cachedNoteSeeds: null,
     });
 
-    await adapter.saveBook(adapter.book!);
+    const book5 = adapter.book;
+    if (!book5) throw new Error('expected adapter.book');
+    await adapter.saveBook(book5);
     expect(patchBodies).toHaveLength(1);
   });
 
@@ -351,13 +400,15 @@ describe('createApiBookAdapter', () => {
       if (endpoint === '/books/b1/documents' && method === 'POST') {
         const body = JSON.parse((options?.body as string | undefined) ?? '{}') as Record<string, unknown>;
         postBodies.push(body);
+        const baseDoc = detail.documents[0];
+        if (!baseDoc) throw new Error('expected base document fixture');
         serverDetail = {
           ...serverDetail,
           version: serverDetail.version + 1,
           documents: [
             ...serverDetail.documents,
             {
-              ...detail.documents[0]!,
+              ...baseDoc,
               uid: 'bd3',
               documentUid: 'server-new-uid',
               title: String(body.title),
@@ -377,10 +428,12 @@ describe('createApiBookAdapter', () => {
       resolveNewDocumentTemplateUid: (entry) =>
         entry.title === 'New Doc' ? 'template-uid-1' : undefined,
     });
+    const book6 = adapter.book;
+    if (!book6) throw new Error('expected adapter.book');
     await adapter.saveBook({
-      ...adapter.book!,
+      ...book6,
       documents: [
-        ...adapter.book!.documents,
+        ...book6.documents,
         { id: 'new-entry', title: 'New Doc', sourceRef: 'new-document:new-entry' },
       ],
     });
@@ -409,11 +462,13 @@ describe('createApiBookAdapter', () => {
       return undefined;
     });
     const adapter = await createApiBookAdapter({ bookUid: 'b1' });
+    const book7 = adapter.book;
+    if (!book7) throw new Error('expected adapter.book');
     await expect(
       adapter.saveBook({
-        ...adapter.book!,
+        ...book7,
         documents: [
-          ...adapter.book!.documents,
+          ...book7.documents,
           { id: 'new-entry', title: 'New Doc', sourceRef: 'new-document:new-entry' },
         ],
       }),
@@ -530,6 +585,40 @@ describe('createApiBookAdapter', () => {
       bindingType: 'SADDLE_STITCH',
       paperThicknessMm: 0.12,
       boardThicknessMm: null,
+    });
+  });
+
+  it('omits options when empty object is passed to exportBookPdf and propagates errors', async () => {
+    mocks.fetchApi.mockImplementation(async (endpoint: string, options?: RequestInit) => {
+      const method = options?.method ?? 'GET';
+      if (endpoint === '/books/b1' && method === 'GET') return detail;
+      if (endpoint === '/books/b1/export-pdf' && method === 'POST') {
+        return { jobUid: 'job-empty', status: 'QUEUED' };
+      }
+      return undefined;
+    });
+
+    const adapter = await createApiBookAdapter({ bookUid: 'b1', activeDocumentId: 'd1' });
+    const book = adapter.book;
+    if (!book) throw new Error('expected adapter.book');
+
+    await adapter.exportBookPdf?.(book, undefined, {});
+    const exportCall = mocks.fetchApi.mock.calls.find(
+      ([endpoint, options]) =>
+        endpoint === '/books/b1/export-pdf' && (options as RequestInit | undefined)?.method === 'POST',
+    );
+    expect(JSON.parse((exportCall?.[1] as RequestInit).body as string)).toEqual({});
+
+    mocks.fetchApi.mockRejectedValueOnce(new ApiError(500, 'export failed', {}, 'INTERNAL_ERROR'));
+    await expect(adapter.exportBookPdf?.(book, undefined, {})).rejects.toMatchObject({
+      status: 500,
+      code: 'INTERNAL_ERROR',
+    });
+
+    mocks.bigintFetch.mockRejectedValueOnce(new ApiError(404, 'not found', {}, 'NOT_FOUND'));
+    await expect(getOutputJob('missing-job')).rejects.toMatchObject({
+      status: 404,
+      code: 'NOT_FOUND',
     });
   });
 });

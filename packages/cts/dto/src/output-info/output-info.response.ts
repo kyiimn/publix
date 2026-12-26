@@ -12,6 +12,7 @@
  * - **PDF** (`enablePdf` / `pdfTarget`) — independent, can be enabled freely
  * - **인쇄용 PDF** (`enablePressPdf` / `pressPdfTarget`) — mutually exclusive with TIFF
  * - **TIFF** (`enableTiff` / `tiffTarget`) — mutually exclusive with 인쇄용 PDF
+ * - **PDF 표준** (`pdfStandard`: `'NONE' | 'PDFX4'`) 및 **출력 의도** (`pdfx4OutputIntent`)
  *
  * Disabling a format does NOT clear its target data. The configuration is
  * preserved so the user can re-enable the format without re-entering values.
@@ -49,12 +50,14 @@
  * @module output-info/output-info.response
  */
 
+import type { PdfOutputIntentPresetId, PdfStandard } from '@publix/dto';
 import type { OutputTarget } from './output-info.schema.js';
 
 /** Single output info item. */
 export type OutputInfoResponse = {
   uid: string;
   companyUid: string;
+  companyName?: string;
   name: string;
   enablePdf: boolean;
   enablePressPdf: boolean;
@@ -64,6 +67,9 @@ export type OutputInfoResponse = {
   pdfTarget: OutputTarget | null;
   pressPdfTarget: OutputTarget | null;
   tiffTarget: OutputTarget | null;
+  pdfStandard: PdfStandard;
+  /** Validated preset ID, or raw legacy DB value preserved for UI warning display. */
+  pdfx4OutputIntent: PdfOutputIntentPresetId | (string & {}) | null;
   createdAt: string; // ISO 8601
   updatedAt: string; // ISO 8601
 };

@@ -1,8 +1,14 @@
 /**
  * Color conversion utilities for print imaging.
  *
- * Provides CMYK ↔ RGB conversion, ICC profile handling,
- * and color space operations for prepress workflows.
+ * Provides ICC profile inspection and Profile ID calculation for PDF/X-4
+ * colour management paths.
  */
 
-export {};
+export {
+  ICC_COLOR_SPACE_OFFSET,
+  inspectIccProfile,
+  getIccProfileId,
+  getIccColorSpaceChannelCount,
+  type IccProfileInfo,
+} from './icc-profile.js';

@@ -16,6 +16,8 @@
   },
   "devDependencies": {
     "@types/svg-path-parser": "^1.1.6",
-    "typescript": "^7.0.2"
+    "@vitest/coverage-v8": "^3.2.6",
+    "typescript": "^7.0.2",
+    "vitest": "^3.2.6"
   }
 }

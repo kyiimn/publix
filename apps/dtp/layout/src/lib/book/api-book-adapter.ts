@@ -17,6 +17,7 @@ import type {
   BookDocumentItemResponse,
   DocumentContentResponse,
   EditionResponse,
+  ExportPdfRequestOptionsDto,
   OutputJobCreatedResponse,
   OutputJobResponse,
 } from '@publix/dtp-dto';
@@ -68,6 +69,13 @@ const buildDocumentStatus = (
     ]),
   );
 
+/**
+ * Converts a {@link BookDetailResponse} API payload into editor {@link BookData}.
+ *
+ * @param detail - Book detail response returned by the API.
+ * @returns Normalized {@link BookData} representation.
+ * @throws This function does not throw.
+ */
 export const toBookData = (detail: BookDetailResponse): BookData => ({
   id: detail.uid,
   name: detail.name,
@@ -90,9 +98,27 @@ export const toBookData = (detail: BookDetailResponse): BookData => ({
  *
  * @param jobUid - 출력 작업 UID
  * @returns 출력 작업 상태 응답
+ * @throws {ApiError} When the HTTP request fails.
  */
 export const getOutputJob = async (jobUid: string): Promise<OutputJobResponse | undefined> =>
   bigintFetch<OutputJobResponse>(`/output-jobs/${encodeURIComponent(jobUid)}`);
+
+export type ApiBookAdapter = BookHostAdapter & {
+  /**
+   * Triggers server-side book PDF export (`POST /books/:uid/export-pdf`).
+   *
+   * @param _book - Book data snapshot kept for `BookHostAdapter` signature compatibility (server reads current persisted book state).
+   * @param documentUids - Optional subset of document UIDs to export.
+   * @param options - Optional export request overrides (`pdfx4`, `printMarks`, `outputMode`).
+   * @returns Created output job UID.
+   * @throws {ApiError} When the export request fails.
+   */
+  exportBookPdf?: (
+    _book: BookData,
+    documentUids?: string[],
+    options?: ExportPdfRequestOptionsDto,
+  ) => Promise<{ jobUid?: string } | void>;
+};
 
 /**
  * DTP REST API 기반 `BookHostAdapter`를 생성한다.
@@ -105,7 +131,7 @@ export const getOutputJob = async (jobUid: string): Promise<OutputJobResponse | 
  */
 export const createApiBookAdapter = async (
   options: ApiBookAdapterOptions,
-): Promise<BookHostAdapter> => {
+): Promise<ApiBookAdapter> => {
   const { bookUid } = options;
   const encodedBookUid = encodeURIComponent(bookUid);
   const detail = await fetchApi<BookDetailResponse>(`/books/${encodedBookUid}`);
@@ -143,7 +169,7 @@ export const createApiBookAdapter = async (
   };
 
   const initialBook = toBookData(detail);
-  const adapter: BookHostAdapter = {
+  const adapter: ApiBookAdapter = {
     book: initialBook,
     documentStatus: buildDocumentStatus(detail),
     activeDocumentId: options.activeDocumentId ?? initialBook.documents[0]?.id ?? null,
@@ -397,9 +423,17 @@ export const createApiBookAdapter = async (
     exportBookPdf: async (
       _book?: BookData,
       documentUids?: string[],
+      requestOptions?: ExportPdfRequestOptionsDto,
     ): Promise<{ jobUid?: string } | void> => {
-      const body =
-        documentUids !== undefined && documentUids.length > 0 ? { documentUids } : {};
+      const optionsPayload: ExportPdfRequestOptionsDto = {
+        ...(requestOptions?.pdfx4 !== undefined && { pdfx4: requestOptions.pdfx4 }),
+        ...(requestOptions?.printMarks !== undefined && { printMarks: requestOptions.printMarks }),
+        ...(requestOptions?.outputMode !== undefined && { outputMode: requestOptions.outputMode }),
+      };
+      const body = {
+        ...(documentUids !== undefined && documentUids.length > 0 ? { documentUids } : {}),
+        ...(Object.keys(optionsPayload).length > 0 ? { options: optionsPayload } : {}),
+      };
       const created = await fetchApi<OutputJobCreatedResponse>(
         `/books/${encodedBookUid}/export-pdf`,
         { method: 'POST', body: JSON.stringify(body) },
@@ -456,5 +490,3 @@ export const createApiBookAdapter = async (
   };
   return adapter;
 };
-
-export type { BookDocumentEntry };

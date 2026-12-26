@@ -1,0 +1,701 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { getIccColorSpaceChannelCount, getIccProfileId, inspectIccProfile } from './icc-profile.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const ICC_DIR = resolve(__dirname, '../../../../apps/cts/pdf-gen/icc');
+
+const readIcc = (name: string): Uint8Array => new Uint8Array(readFileSync(resolve(ICC_DIR, name)));
+
+const withUint32 = (bytes: Uint8Array, offset: number, value: number): Uint8Array => {
+  const copy = new Uint8Array(bytes);
+  new DataView(copy.buffer).setUint32(offset, value, false);
+  return copy;
+};
+
+const writeAscii = (bytes: Uint8Array, offset: number, text: string): void => {
+  for (let i = 0; i < text.length; i++) bytes[offset + i] = text.charCodeAt(i);
+};
+
+const findTagRecordIndex = (bytes: Uint8Array, sig: string): number => {
+  const count = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(128, false);
+  for (let i = 0; i < count; i++) {
+    const off = 132 + i * 12;
+    const found = String.fromCharCode(bytes[off] ?? 0, bytes[off + 1] ?? 0, bytes[off + 2] ?? 0, bytes[off + 3] ?? 0);
+    if (found === sig) return i;
+  }
+  return -1;
+};
+
+const buildSyntheticIcc = (options: {
+  deviceClass: string;
+  colorSpace: string;
+  pcs?: string;
+  tags: Array<{ sig: string; typeSig: string; payloadLength?: number }>;
+}): Uint8Array => {
+  const tagCount = options.tags.length;
+  const headerAndTableSize = 128 + 4 + tagCount * 12;
+  const defaultTagLength = (typeSig: string): number => {
+    if (typeSig === 'XYZ ') return 20;
+    if (typeSig === 'mft1') return 48;
+    if (typeSig === 'mft2') return 52;
+    if (typeSig === 'mAB ' || typeSig === 'mBA ') return 32;
+    return 16;
+  };
+  const tagEntries = options.tags.map((tag) => ({
+    sig: tag.sig,
+    typeSig: tag.typeSig,
+    length: tag.payloadLength ?? defaultTagLength(tag.typeSig),
+  }));
+  const totalSize = headerAndTableSize + tagEntries.reduce((sum, entry) => sum + entry.length, 0);
+  const bytes = new Uint8Array(totalSize);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(0, totalSize, false);
+  bytes[8] = 2;
+  bytes[9] = 0x40;
+  writeAscii(bytes, 12, options.deviceClass);
+  writeAscii(bytes, 16, options.colorSpace);
+  writeAscii(bytes, 20, options.pcs ?? 'Lab ');
+  writeAscii(bytes, 36, 'acsp');
+  view.setUint32(128, tagCount, false);
+  let cursor = headerAndTableSize;
+  tagEntries.forEach((entry, index) => {
+    const rec = 132 + index * 12;
+    writeAscii(bytes, rec, entry.sig);
+    view.setUint32(rec + 4, cursor, false);
+    view.setUint32(rec + 8, entry.length, false);
+    writeAscii(bytes, cursor, entry.typeSig);
+    if (
+      (entry.typeSig === 'mft1' || entry.typeSig === 'mft2' || entry.typeSig === 'mAB ' || entry.typeSig === 'mBA ')
+      && (entry.sig.startsWith('A2B') || entry.sig.startsWith('B2A'))
+    ) {
+      const dataCh = getIccColorSpaceChannelCount(options.colorSpace) ?? 0;
+      const pcsCh = getIccColorSpaceChannelCount(options.pcs ?? 'Lab ') ?? 0;
+      if (entry.sig.startsWith('A2B')) {
+        bytes[cursor + 8] = dataCh;
+        bytes[cursor + 9] = pcsCh;
+      } else {
+        bytes[cursor + 8] = pcsCh;
+        bytes[cursor + 9] = dataCh;
+      }
+    }
+    cursor += entry.length;
+  });
+  return bytes;
+};
+
+describe('inspectIccProfile — ICC 헤더·태그 검사', () => {
+  it('실제 prtr/CMYK 프로파일을 통과시킨다', () => {
+    for (const name of ['WAN-IFRAnewspaper26v5.icc', 'ISOcoated_v2_eci.icc', 'JapanColor2001Coated.icc']) {
+      const info = inspectIccProfile(readIcc(name));
+      expect(info.deviceClass).toBe('prtr');
+      expect(info.colorSpace).toBe('CMYK');
+      expect(info.isPdfx4CmykOutputProfile).toBe(true);
+      expect(info.size).toBeGreaterThan(0);
+    }
+  });
+
+  it('GRAY 출력 프로파일은 PDF/X-4 CMYK 출력 의도가 아니다', () => {
+    const info = inspectIccProfile(readIcc('WAN-IFRAnewspaper26v5_gr.icc'));
+    expect(info.colorSpace).toBe('GRAY');
+    expect(info.isPdfx4CmykOutputProfile).toBe(false);
+  });
+
+  it('RGB/Lab 헤더의 색공간을 구별한다', () => {
+    const rgb = buildSyntheticIcc({
+      deviceClass: 'prtr',
+      colorSpace: 'RGB ',
+      pcs: 'Lab ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'A2B0', typeSig: 'mft2' },
+        { sig: 'B2A0', typeSig: 'mft2' },
+      ],
+    });
+    expect(inspectIccProfile(rgb).colorSpace).toBe('RGB ');
+    expect(inspectIccProfile(rgb).isPdfx4CmykOutputProfile).toBe(false);
+
+    const lab = buildSyntheticIcc({
+      deviceClass: 'prtr',
+      colorSpace: 'Lab ',
+      pcs: 'Lab ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'A2B0', typeSig: 'mft2' },
+        { sig: 'B2A0', typeSig: 'mft2' },
+      ],
+    });
+    expect(inspectIccProfile(lab).colorSpace).toBe('Lab ');
+    expect(inspectIccProfile(lab).isPdfx4CmykOutputProfile).toBe(false);
+  });
+
+  it('잘린 헤더를 거부한다', () => {
+    expect(() => inspectIccProfile(new Uint8Array(32))).toThrow('truncated');
+  });
+
+  it('잘못된 선언 크기를 거부한다', () => {
+    const base = readIcc('JapanColor2001Coated.icc');
+    expect(() => inspectIccProfile(withUint32(base, 0, base.byteLength + 4))).toThrow('declared size');
+  });
+
+  it('acsp 시그니처 누락을 거부한다', () => {
+    const base = readIcc('JapanColor2001Coated.icc');
+    writeAscii(base, 36, 'xxxx');
+    expect(() => inspectIccProfile(base)).toThrow('acsp');
+  });
+
+  it('버전 bugfix != 0 및 예약 바이트 10–11 != 0 을 거부한다', () => {
+    const bugfix = readIcc('JapanColor2001Coated.icc');
+    bugfix[9] = 0x41;
+    expect(() => inspectIccProfile(bugfix)).toThrow('version');
+
+    const reserved10 = readIcc('JapanColor2001Coated.icc');
+    reserved10[10] = 1;
+    expect(() => inspectIccProfile(reserved10)).toThrow('reserved version bytes');
+
+    const reserved11 = readIcc('JapanColor2001Coated.icc');
+    reserved11[11] = 1;
+    expect(() => inspectIccProfile(reserved11)).toThrow('reserved version bytes');
+  });
+
+  it('허용되지 않은 버전과 잘못된 PCS를 거부한다', () => {
+    const base = readIcc('JapanColor2001Coated.icc');
+    const badVersion = new Uint8Array(base);
+    badVersion[8] = 5;
+    badVersion[9] = 0;
+    expect(() => inspectIccProfile(badVersion)).toThrow('version');
+
+    const badPcs = new Uint8Array(base);
+    writeAscii(badPcs, 20, 'RGB ');
+    expect(() => inspectIccProfile(badPcs)).toThrow('PCS');
+  });
+
+  it('범위 밖 태그 오프셋을 거부한다', () => {
+    const base = readIcc('JapanColor2001Coated.icc');
+    const bad = withUint32(base, 132 + 4 + 4, base.byteLength + 10);
+    expect(() => inspectIccProfile(bad)).toThrow('outside valid tag data area');
+  });
+
+  it('중복 태그 시그니처를 거부한다', () => {
+    const base = readIcc('JapanColor2001Coated.icc');
+    writeAscii(base, 132 + 12, 'desc');
+    expect(() => inspectIccProfile(base)).toThrow('duplicate tag signature');
+  });
+
+  it('필수 공통 태그 desc/cprt/wtpt 누락을 거부한다', () => {
+    for (const tag of ['desc', 'cprt', 'wtpt'] as const) {
+      const copy = readIcc('JapanColor2001Coated.icc');
+      const idx = findTagRecordIndex(copy, tag);
+      expect(idx).toBeGreaterThanOrEqual(0);
+      writeAscii(copy, 132 + idx * 12, 'zzzz');
+      expect(() => inspectIccProfile(copy)).toThrow(`required tag ${tag}`);
+    }
+  });
+
+  it('A2B*에 mBA 타입, B2A*에 mAB 타입을 거부한다', () => {
+    const badA2B = buildSyntheticIcc({
+      deviceClass: 'prtr',
+      colorSpace: 'CMYK',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'A2B0', typeSig: 'mBA ' },
+        { sig: 'B2A0', typeSig: 'mBA ' },
+      ],
+    });
+    expect(() => inspectIccProfile(badA2B)).toThrow(/A2B0.*invalid type signature/);
+
+    const badB2A = buildSyntheticIcc({
+      deviceClass: 'prtr',
+      colorSpace: 'CMYK',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'A2B0', typeSig: 'mAB ' },
+        { sig: 'B2A0', typeSig: 'mAB ' },
+      ],
+    });
+    expect(() => inspectIccProfile(badB2A)).toThrow(/B2A0.*invalid type signature/);
+  });
+
+  it('cprt/TRC/XYZ 태그 타입 오류를 거부한다', () => {
+    const badCprt = buildSyntheticIcc({
+      deviceClass: 'prtr',
+      colorSpace: 'GRAY',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'XYZ ' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'kTRC', typeSig: 'curv' },
+      ],
+    });
+    expect(() => inspectIccProfile(badCprt)).toThrow(/cprt.*invalid type signature/);
+
+    const badTrc = buildSyntheticIcc({
+      deviceClass: 'prtr',
+      colorSpace: 'GRAY',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'kTRC', typeSig: 'text' },
+      ],
+    });
+    expect(() => inspectIccProfile(badTrc)).toThrow(/kTRC.*invalid type signature/);
+
+    const truncatedPara = buildSyntheticIcc({
+      deviceClass: 'prtr',
+      colorSpace: 'GRAY',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'kTRC', typeSig: 'para', payloadLength: 12 },
+      ],
+    });
+    expect(() => inspectIccProfile(truncatedPara)).toThrow(/kTRC.*para.*truncated/);
+
+    const validPara = buildSyntheticIcc({
+      deviceClass: 'prtr',
+      colorSpace: 'GRAY',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'kTRC', typeSig: 'para', payloadLength: 16 },
+      ],
+    });
+    expect(inspectIccProfile(validPara).deviceClass).toBe('prtr');
+
+    const badXyz = buildSyntheticIcc({
+      deviceClass: 'mntr',
+      colorSpace: 'RGB ',
+      pcs: 'XYZ ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'text', payloadLength: 20 },
+        { sig: 'A2B0', typeSig: 'mft1' },
+      ],
+    });
+    expect(() => inspectIccProfile(badXyz)).toThrow(/wtpt.*invalid type signature/);
+  });
+
+  it('link 클래스는 wtpt 없이 통과하고 mntr/scnr/spac/prtr-GRAY 규칙을 검증한다', () => {
+    const linkProfile = buildSyntheticIcc({
+      deviceClass: 'link',
+      colorSpace: 'CMYK',
+      pcs: 'Lab ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'A2B0', typeSig: 'mft1' },
+      ],
+    });
+    expect(inspectIccProfile(linkProfile).isPdfx4CmykOutputProfile).toBe(false);
+
+    const mntrRgbOk = buildSyntheticIcc({
+      deviceClass: 'mntr',
+      colorSpace: 'RGB ',
+      pcs: 'XYZ ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'rXYZ', typeSig: 'XYZ ' },
+        { sig: 'gXYZ', typeSig: 'XYZ ' },
+        { sig: 'bXYZ', typeSig: 'XYZ ' },
+        { sig: 'rTRC', typeSig: 'curv' },
+        { sig: 'gTRC', typeSig: 'curv' },
+        { sig: 'bTRC', typeSig: 'curv' },
+      ],
+    });
+    expect(inspectIccProfile(mntrRgbOk).deviceClass).toBe('mntr');
+
+    const scnrGrayMissing = buildSyntheticIcc({
+      deviceClass: 'scnr',
+      colorSpace: 'GRAY',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+      ],
+    });
+    expect(() => inspectIccProfile(scnrGrayMissing)).toThrow('kTRC');
+
+    const spacMissingA2B = buildSyntheticIcc({
+      deviceClass: 'spac',
+      colorSpace: 'Lab ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+      ],
+    });
+    expect(() => inspectIccProfile(spacMissingA2B)).toThrow('A2B');
+
+    const spacMissingB2A = buildSyntheticIcc({
+      deviceClass: 'spac',
+      colorSpace: 'Lab ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'A2B0', typeSig: 'mft1' },
+      ],
+    });
+    expect(() => inspectIccProfile(spacMissingB2A)).toThrow('B2A');
+
+    const linkCmykPcs = buildSyntheticIcc({
+      deviceClass: 'link',
+      colorSpace: 'RGB ',
+      pcs: 'CMYK',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'A2B0', typeSig: 'mft1' },
+      ],
+    });
+    expect(inspectIccProfile(linkCmykPcs).deviceClass).toBe('link');
+
+    const linkMissingA2B0 = buildSyntheticIcc({
+      deviceClass: 'link',
+      colorSpace: 'CMYK',
+      pcs: 'CMYK',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'A2B1', typeSig: 'mft1' },
+      ],
+    });
+    expect(() => inspectIccProfile(linkMissingA2B0)).toThrow('A2B0');
+
+    const overlappingTagTable = buildSyntheticIcc({
+      deviceClass: 'link',
+      colorSpace: 'CMYK',
+      pcs: 'CMYK',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'A2B0', typeSig: 'mft1' },
+      ],
+    });
+    new DataView(overlappingTagTable.buffer).setUint32(132 + 4, 128, false);
+    expect(() => inspectIccProfile(overlappingTagTable)).toThrow('outside valid tag data area');
+
+    const truncatedMlucDesc = buildSyntheticIcc({
+      deviceClass: 'link',
+      colorSpace: 'CMYK',
+      pcs: 'CMYK',
+      tags: [
+        { sig: 'desc', typeSig: 'mluc', payloadLength: 12 },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'A2B0', typeSig: 'mft1' },
+      ],
+    });
+    expect(() => inspectIccProfile(truncatedMlucDesc)).toThrow(/desc.*mluc.*truncated/);
+
+    const truncatedMft1 = buildSyntheticIcc({
+      deviceClass: 'link',
+      colorSpace: 'CMYK',
+      pcs: 'CMYK',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'A2B0', typeSig: 'mft1', payloadLength: 32 },
+      ],
+    });
+    expect(() => inspectIccProfile(truncatedMft1)).toThrow(/A2B0.*mft1.*truncated/);
+
+    const truncatedMft2 = buildSyntheticIcc({
+      deviceClass: 'link',
+      colorSpace: 'CMYK',
+      pcs: 'CMYK',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'A2B0', typeSig: 'mft2', payloadLength: 48 },
+      ],
+    });
+    expect(() => inspectIccProfile(truncatedMft2)).toThrow(/A2B0.*mft2.*truncated/);
+
+    expect(getIccColorSpaceChannelCount('CMYK')).toBe(4);
+    expect(getIccColorSpaceChannelCount('RGB ')).toBe(3);
+    expect(getIccColorSpaceChannelCount('GRAY')).toBe(1);
+    expect(getIccColorSpaceChannelCount('4CLR')).toBe(4);
+    expect(getIccColorSpaceChannelCount('XXXX')).toBeUndefined();
+
+    const prtrGrayMissingKtrc = buildSyntheticIcc({
+      deviceClass: 'prtr',
+      colorSpace: 'GRAY',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+      ],
+    });
+    expect(() => inspectIccProfile(prtrGrayMissingKtrc)).toThrow('kTRC');
+  });
+
+  it('abst 프로파일은 A2B0, nmcl 프로파일은 유효한 ncl2 태그를 요구한다', () => {
+    const abstOk = buildSyntheticIcc({
+      deviceClass: 'abst',
+      colorSpace: 'Lab ',
+      pcs: 'Lab ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'A2B0', typeSig: 'mft1' },
+      ],
+    });
+    expect(inspectIccProfile(abstOk).deviceClass).toBe('abst');
+
+    const abstMissing = buildSyntheticIcc({
+      deviceClass: 'abst',
+      colorSpace: 'Lab ',
+      pcs: 'Lab ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+      ],
+    });
+    expect(() => inspectIccProfile(abstMissing)).toThrow('A2B0');
+
+    const nmclOk = buildSyntheticIcc({
+      deviceClass: 'nmcl',
+      colorSpace: 'Lab ',
+      pcs: 'Lab ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'ncl2', typeSig: 'ncl2', payloadLength: 84 },
+      ],
+    });
+    expect(inspectIccProfile(nmclOk).deviceClass).toBe('nmcl');
+
+    const nmclMissing = buildSyntheticIcc({
+      deviceClass: 'nmcl',
+      colorSpace: 'Lab ',
+      pcs: 'Lab ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+      ],
+    });
+    expect(() => inspectIccProfile(nmclMissing)).toThrow('ncl2');
+
+    const nmclBadType = buildSyntheticIcc({
+      deviceClass: 'nmcl',
+      colorSpace: 'Lab ',
+      pcs: 'Lab ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'ncl2', typeSig: 'text', payloadLength: 84 },
+      ],
+    });
+    expect(() => inspectIccProfile(nmclBadType)).toThrow(/ncl2.*invalid type signature/);
+
+    const nmclTruncated = buildSyntheticIcc({
+      deviceClass: 'nmcl',
+      colorSpace: 'Lab ',
+      pcs: 'Lab ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'ncl2', typeSig: 'ncl2', payloadLength: 40 },
+      ],
+    });
+    expect(() => inspectIccProfile(nmclTruncated)).toThrow(/ncl2.*truncated/);
+  });
+
+  it('인식되지 않는 deviceClass를 거부한다', () => {
+    const unknownClass = buildSyntheticIcc({
+      deviceClass: 'zzzz',
+      colorSpace: 'CMYK',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+      ],
+    });
+    expect(() => inspectIccProfile(unknownClass)).toThrow(/device class.*unrecognized/);
+  });
+});
+
+describe('getIccProfileId — 프로파일 ID', () => {
+  it('저장된 Profile ID가 있으면 그 값을 읽는다', () => {
+    expect(getIccProfileId(readIcc('ISOcoated_v2_eci.icc'))).toBe('e798cc1d9f659a6155ac35ad9ac383bb');
+  });
+
+  it('Profile ID가 0이면 렌더링 의도·플래그 변경에는 같고 태그 데이터 변경에는 다르며 입력을 변이하지 않는다', () => {
+    const base = readIcc('JapanColor2001Coated.icc');
+    const flagged = withUint32(base, 44, 0x00000001);
+    const intented = withUint32(flagged, 64, 1);
+    const snapshot = new Uint8Array(intented);
+
+    const original = getIccProfileId(base);
+    expect(getIccProfileId(intented)).toBe(original);
+    // Input buffer must remain unmutated.
+    expect(Buffer.from(intented).equals(Buffer.from(snapshot))).toBe(true);
+
+    const tagDataChanged = new Uint8Array(base);
+    const tagOffset = new DataView(tagDataChanged.buffer).getUint32(132 + 4, false);
+    tagDataChanged[tagOffset + 8] = (tagDataChanged[tagOffset + 8] ?? 0) ^ 0xff;
+    expect(getIccProfileId(tagDataChanged)).not.toBe(original);
+  });
+
+  it('Profile ID 필드보다 짧은 입력을 거부한다', () => {
+    expect(() => getIccProfileId(new Uint8Array(50))).toThrow('too short');
+  });
+});
+
+describe('inspectIccProfile — 버전 엣지 케이스', () => {
+  const base = (): Uint8Array => readIcc('JapanColor2001Coated.icc');
+  const setVersion = (major: number, minor: number): Uint8Array => {
+    const copy = base();
+    copy[8] = major;
+    copy[9] = minor << 4;
+    return copy;
+  };
+
+  it('허용된 ICC v2 마이너 버전을 통과시킨다', () => {
+    expect(inspectIccProfile(setVersion(2, 2)).version).toBe('2.2.0');
+    expect(inspectIccProfile(setVersion(2, 3)).version).toBe('2.3.0');
+    expect(inspectIccProfile(setVersion(2, 4)).version).toBe('2.4.0');
+  });
+
+  it('허용 범위를 벗어난 v2 마이너 버전을 거부한다', () => {
+    expect(() => inspectIccProfile(setVersion(2, 5))).toThrow('version');
+  });
+
+  it('허용된 ICC v4 마이너 버전을 통과시킨다', () => {
+    expect(inspectIccProfile(setVersion(4, 0)).version).toBe('4.0.0');
+    expect(inspectIccProfile(setVersion(4, 1)).version).toBe('4.1.0');
+    expect(inspectIccProfile(setVersion(4, 2)).version).toBe('4.2.0');
+  });
+
+  it('허용 범위를 벗어난 v4 마이너 버전을 거부한다', () => {
+    expect(() => inspectIccProfile(setVersion(4, 3))).toThrow('version');
+  });
+
+  it('미지원 메이저 버전(5.x)을 거부한다', () => {
+    expect(() => inspectIccProfile(setVersion(5, 0))).toThrow('version');
+  });
+});
+
+describe('inspectIccProfile — A2B/B2A 변환 태그 폴백', () => {
+  const renameTag = (source: Uint8Array, index: number, sig: string): Uint8Array => {
+    const copy = new Uint8Array(source);
+    writeAscii(copy, 132 + index * 12, sig);
+    return copy;
+  };
+
+  it('A2B0이 없어도 다른 A2B 태그가 있으면 통과한다', () => {
+    const base = readIcc('JapanColor2001Coated.icc');
+    const renamed = renameTag(base, 3, 'zzzz');
+    expect(inspectIccProfile(renamed).isPdfx4CmykOutputProfile).toBe(true);
+  });
+
+  it('모든 A2B 태그가 없으면 거부한다', () => {
+    const base = readIcc('JapanColor2001Coated.icc');
+    let renamed = renameTag(base, 3, 'zzz1');
+    renamed = renameTag(renamed, 4, 'zzz2');
+    renamed = renameTag(renamed, 5, 'zzz3');
+    expect(() => inspectIccProfile(renamed)).toThrow('A2B');
+  });
+
+  it('모든 B2A 태그가 없으면 거부한다', () => {
+    const base = readIcc('JapanColor2001Coated.icc');
+    let renamed = renameTag(base, 6, 'zzz1');
+    renamed = renameTag(renamed, 7, 'zzz2');
+    renamed = renameTag(renamed, 8, 'zzz3');
+    expect(() => inspectIccProfile(renamed)).toThrow('B2A');
+  });
+});
+
+describe('inspectIccProfile — 경계값 및 뷰 오프셋 검사', () => {
+  it('알 수 없는 colorSpace 시그니처를 거부한다', () => {
+    const base = readIcc('JapanColor2001Coated.icc');
+    writeAscii(base, 16, 'NOPE');
+    expect(() => inspectIccProfile(base)).toThrow(/colour space.*unrecognized/);
+  });
+
+  it('tagCount === 0 과 tagTableEnd > declaredSize 를 거부한다', () => {
+    const zeroTags = withUint32(readIcc('JapanColor2001Coated.icc'), 128, 0);
+    expect(() => inspectIccProfile(zeroTags)).toThrow('tag table');
+
+    const tooManyTags = withUint32(readIcc('JapanColor2001Coated.icc'), 128, 999_999);
+    expect(() => inspectIccProfile(tooManyTags)).toThrow('tag table');
+  });
+
+  it('offset === tagTableEnd 및 offset + length === declaredSize 경계를 통과시키고 length === 0 / 비정렬 오프셋을 거부한다', () => {
+    const boundaryOk = buildSyntheticIcc({
+      deviceClass: 'link',
+      colorSpace: 'CMYK',
+      pcs: 'CMYK',
+      tags: [
+        { sig: 'desc', typeSig: 'desc', payloadLength: 16 },
+        { sig: 'cprt', typeSig: 'text', payloadLength: 16 },
+        { sig: 'A2B0', typeSig: 'mft1', payloadLength: 48 },
+      ],
+    });
+    const view = new DataView(boundaryOk.buffer);
+    const tagTableEnd = 128 + 4 + 3 * 12;
+    expect(view.getUint32(132 + 4, false)).toBe(tagTableEnd);
+    expect(view.getUint32(132 + 24 + 4, false) + view.getUint32(132 + 24 + 8, false)).toBe(boundaryOk.byteLength);
+    expect(inspectIccProfile(boundaryOk).deviceClass).toBe('link');
+
+    const zeroLen = new Uint8Array(boundaryOk);
+    new DataView(zeroLen.buffer).setUint32(132 + 8, 0, false);
+    expect(() => inspectIccProfile(zeroLen)).toThrow('outside valid tag data area');
+
+    const unaligned = new Uint8Array(boundaryOk);
+    new DataView(unaligned.buffer).setUint32(132 + 4, tagTableEnd + 2, false);
+    expect(() => inspectIccProfile(unaligned)).toThrow('4-byte aligned');
+  });
+
+  it('비-0 byteOffset 을 가진 Uint8Array subarray 뷰에서도 올바르게 동작한다', () => {
+    const raw = readIcc('ISOcoated_v2_eci.icc');
+    const padded = new Uint8Array(raw.byteLength + 17);
+    padded.set(raw, 13);
+    const slice = padded.subarray(13, 13 + raw.byteLength);
+    expect(slice.byteOffset).toBe(13);
+    const info = inspectIccProfile(slice);
+    expect(info.isPdfx4CmykOutputProfile).toBe(true);
+    expect(getIccProfileId(slice)).toBe('e798cc1d9f659a6155ac35ad9ac383bb');
+  });
+
+  it('A2B0 LUT의 입력 채널 수가 profile colorSpace와 다르면 거부한다 (round 19)', () => {
+    const badLut = buildSyntheticIcc({
+      deviceClass: 'prtr',
+      colorSpace: 'CMYK',
+      pcs: 'Lab ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'A2B0', typeSig: 'mft1' },
+        { sig: 'B2A0', typeSig: 'mft1' },
+      ],
+    });
+    const a2bIdx = findTagRecordIndex(badLut, 'A2B0');
+    const a2bOffset = new DataView(badLut.buffer).getUint32(132 + a2bIdx * 12 + 4, false);
+    badLut[a2bOffset + 8] = 3; // RGB channel count instead of CMYK (4)
+    expect(() => inspectIccProfile(badLut)).toThrow(/A2B0.*input channel count 3 does not match expected 4/);
+  });
+});

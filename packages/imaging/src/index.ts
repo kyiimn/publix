@@ -1,7 +1,7 @@
 /**
  * @publix/imaging — Image processing utilities for print workflows.
  *
- * Provides color conversion (CMYK ↔ RGB), EPS path extraction,
+ * Provides ICC profile inspection helpers, EPS path extraction,
  * PDF color manipulation, and image composition for prepress pipelines.
  *
  * @example

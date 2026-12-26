@@ -1,13 +1,13 @@
-import * as fs from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import type { PrintPostDataRect } from 'layout-element/engine';
 import { PDFDocument, PDFPage, pushGraphicsState, popGraphicsState, translate, rotateDegrees, clip, endPath } from 'pdf-lib';
 import { createLogger } from '@publix/core';
-import { buildRoundedRectPdfPathOps, buildEllipsePdfPathOps, cornerRadiiMmToPt, buildOpacityGraphicsStateOperator, type PdfCornerRadiiPt, type CornerRadiiMm } from '@publix/imaging';
+import { buildRoundedRectPdfPathOps, buildEllipsePdfPathOps, cornerRadiiMmToPt, buildOpacityGraphicsStateOperator, type PdfCornerRadiiPt, type CornerRadiiMm, type Pdfx4ArtworkOptions } from '@publix/imaging';
 import { imageToPdfSnippet } from './image-to-pdf-snippet.js';
+import { MM_TO_PT } from './print-marks.js';
+import { ROTATION_EPSILON_DEG, quietUnlinkAsync } from './utils.js';
 
 const logger = createLogger('OverlayImage');
-
-const MM_TO_PT = 72 / 25.4;
 
 type ImageDisplay = {
   x: number;
@@ -44,8 +44,20 @@ type OverlayConfig = {
   clipShape?: 'ellipse';
   /** 객체 불투명도 (0~1). 생략 또는 1이면 불투명 */
   opacity?: number;
+  /** PDF/X-4 artwork conversion and lint options. */
+  artwork?: { pdfx4: Pdfx4ArtworkOptions };
 };
 
+/**
+ * Generates an image snippet PDF and draws it onto a target page with optional
+ * rotation, shape/rounded-rect clipping, and opacity.
+ *
+ * Always cleans up the temporary snippet PDF even if embedding or drawing fails.
+ *
+ * @param config - Target document/page, image placement, clipping, opacity, and artwork options.
+ * @returns Resolves once the snippet has been drawn onto `config.targetPage`.
+ * @throws {Error} When snippet generation, PDF loading, or page embedding fails.
+ */
 export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> => {
   let snippetPath: string | null = null;
 
@@ -79,10 +91,13 @@ export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> =>
       ...(config.image.flipX && { flipX: true }),
       ...(config.image.flipY && { flipY: true }),
       ...(config.image.rotation !== undefined && config.image.rotation !== 0 && { rotation: config.image.rotation }),
-    }, { skipPathExtraction: config.skipPathExtraction ?? false });
+    }, {
+      skipPathExtraction: config.skipPathExtraction ?? false,
+      ...(config.artwork !== undefined && { artwork: config.artwork }),
+    });
 
-    const snippetBuffer = fs.readFileSync(snippetPath);
-    const snippetDoc = await PDFDocument.load(snippetBuffer);
+    const snippetBuffer = await readFile(snippetPath);
+    const snippetDoc = await PDFDocument.load(snippetBuffer, { updateMetadata: false });
     const embeddedPages = await config.mainPdfDoc.embedPages(snippetDoc.getPages());
     const embeddedPage = embeddedPages[0];
     if (embeddedPage === undefined) {
@@ -104,74 +119,51 @@ export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> =>
     const hasClipRadius =
       radiiPt.tl > 0 || radiiPt.tr > 0 || radiiPt.br > 0 || radiiPt.bl > 0;
     const ellipseClip = config.clipShape === 'ellipse';
+    const hasClip = ellipseClip || hasClipRadius;
 
     const gsOp = buildOpacityGraphicsStateOperator(page, config.opacity);
     const rotationDeg = config.rotation;
-    const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= 1e-9;
-    if (rotated) {
-      page.pushOperators(
-        pushGraphicsState(),
-        ...(gsOp ? [gsOp] : []),
-        translate(rectXPt, pdfHeightPt - rectYPt),
-        rotateDegrees(-rotationDeg),
-        ...(ellipseClip
-          ? [
-              ...buildEllipsePdfPathOps(0, -rectHPt, rectWPt, rectHPt),
-              clip(),
-              endPath(),
-            ]
-          : hasClipRadius
-            ? [
-                ...buildRoundedRectPdfPathOps(0, -rectHPt, rectWPt, rectHPt, radiiPt),
-                clip(),
-                endPath(),
-              ]
-            : []),
-      );
+    const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= ROTATION_EPSILON_DEG;
+    const needsGraphicsState = rotated || hasClip || gsOp !== null;
+    const drawX = rotated ? 0 : rectXPt;
+    const drawY = rotated ? -rectHPt : overlayYpt;
+
+    const drawPlacedPage = (): void => {
       page.drawPage(embeddedPage, {
-        x: 0,
-        y: -rectHPt,
+        x: drawX,
+        y: drawY,
         width: rectWPt,
         height: rectHPt,
       });
-      page.pushOperators(popGraphicsState());
-    } else if (ellipseClip || hasClipRadius) {
-      page.pushOperators(
-        pushGraphicsState(),
-        ...(gsOp ? [gsOp] : []),
-        ...(ellipseClip
-          ? buildEllipsePdfPathOps(rectXPt, overlayYpt, rectWPt, rectHPt)
-          : buildRoundedRectPdfPathOps(rectXPt, overlayYpt, rectWPt, rectHPt, radiiPt)),
-        clip(),
-        endPath(),
-      );
-      page.drawPage(embeddedPage, {
-        x: rectXPt,
-        y: overlayYpt,
-        width: rectWPt,
-        height: rectHPt,
-      });
-      page.pushOperators(popGraphicsState());
-    } else if (gsOp) {
-      page.pushOperators(pushGraphicsState(), gsOp);
-      page.drawPage(embeddedPage, {
-        x: rectXPt,
-        y: overlayYpt,
-        width: rectWPt,
-        height: rectHPt,
-      });
-      page.pushOperators(popGraphicsState());
+    };
+
+    if (needsGraphicsState) {
+      page.pushOperators(pushGraphicsState());
+      try {
+        if (gsOp !== null) page.pushOperators(gsOp);
+        if (rotated) {
+          page.pushOperators(
+            translate(rectXPt, pdfHeightPt - rectYPt),
+            rotateDegrees(-rotationDeg),
+          );
+        }
+        if (hasClip) {
+          page.pushOperators(
+            ...(ellipseClip
+              ? buildEllipsePdfPathOps(drawX, drawY, rectWPt, rectHPt)
+              : buildRoundedRectPdfPathOps(drawX, drawY, rectWPt, rectHPt, radiiPt)),
+            clip(),
+            endPath(),
+          );
+        }
+        drawPlacedPage();
+      } finally {
+        page.pushOperators(popGraphicsState());
+      }
     } else {
-      page.drawPage(embeddedPage, {
-        x: rectXPt,
-        y: overlayYpt,
-        width: rectWPt,
-        height: rectHPt,
-      });
+      drawPlacedPage();
     }
-  } catch (error) {
-    throw error;
   } finally {
-    if (snippetPath && fs.existsSync(snippetPath)) fs.unlinkSync(snippetPath);
+    if (snippetPath) await quietUnlinkAsync(snippetPath);
   }
 };

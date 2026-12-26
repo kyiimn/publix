@@ -1,0 +1,426 @@
+/**
+ * ICC profile structural inspection and Profile ID helpers.
+ *
+ * Shared by the raster artwork path (`@publix/imaging`) and the PDF/X-4
+ * renderer (`@publix/pdf-renderer`). Only the header, tag table and required
+ * output-profile tags are verified here — colour transforms are performed by
+ * Ghostscript / ImageMagick.
+ *
+ * @module color/icc-profile
+ */
+
+import { createHash } from 'node:crypto';
+
+/** Parsed ICC profile header facts. */
+export type IccProfileInfo = {
+  /** Declared profile size in bytes (ICC header bytes 0–3). */
+  size: number;
+  /** Device class signature (header bytes 12–15), e.g. `prtr`. */
+  deviceClass: string;
+  /** Data colour space signature (header bytes 16–19), trailing space preserved. */
+  colorSpace: string;
+  /** ICC version string, e.g. `2.4.0`. */
+  version: string;
+  /** True when this profile is a valid PDF/X-4 CMYK output profile. */
+  isPdfx4CmykOutputProfile: boolean;
+};
+
+const ICC_TAG_TABLE_OFFSET = 128;
+const ICC_TAG_COUNT_BYTES = 4;
+const ICC_MIN_SIZE = 132;
+const ICC_SIGNATURE_OFFSET = 36;
+const ICC_SIGNATURE_BYTES = 4;
+const ICC_VERSION_OFFSET = 8;
+const ICC_CLASS_OFFSET = 12;
+export const ICC_COLOR_SPACE_OFFSET = 16;
+const ICC_PCS_OFFSET = 20;
+const ICC_FLAGS_OFFSET = 44;
+const ICC_RENDERING_INTENT_OFFSET = 64;
+const ICC_UINT32_BYTES = 4;
+const ICC_PROFILE_ID_OFFSET = 84;
+const ICC_PROFILE_ID_LENGTH = 16;
+const ICC_TAG_RECORD_SIZE = 12;
+const ICC_TAG_OFFSET_FIELD_OFFSET = 4;
+const ICC_TAG_LENGTH_FIELD_OFFSET = 8;
+const ICC_DESC_MIN_BYTES = 12;
+const ICC_CPRT_TEXT_MIN_BYTES = 8;
+const ICC_MLUC_MIN_BYTES = 16;
+const ICC_XYZ_MIN_BYTES = 20;
+const ICC_TRC_MIN_BYTES = 12;
+const ICC_PARA_MIN_BYTES = 16;
+const ICC_MFT1_MIN_BYTES = 48;
+const ICC_MFT2_MIN_BYTES = 52;
+const ICC_LUT_MIN_BYTES = 32;
+const ICC_NCL2_MIN_BYTES = 84;
+const ICC_TAG_ALIGNMENT_BYTES = 4;
+// Deliberately allows ICC v2 minor versions 0–4 (ICC.1:1998-09 through 2001-12,
+// e.g. v2.4.0 press profiles like JapanColor2001Coated and ISOcoated_v2_eci).
+const ICC_MAJOR_V2 = 2;
+const ICC_MAJOR_V4 = 4;
+const MAX_V2_MINOR_VERSION = 4;
+const MAX_V4_MINOR_VERSION = 2;
+const ICC_MINOR_NIBBLE_SHIFT = 4;
+const ICC_BUGFIX_NIBBLE_MASK = 0x0f;
+
+/**
+ * Returns the minimum byte length required for a given ICC tag type signature.
+ *
+ * @param typeSig - 4-character ICC tag type signature.
+ * @param fallbackMinBytes - Default minimum byte length when no stricter rule applies.
+ * @returns Minimum required byte length.
+ * @throws This function does not throw.
+ */
+const getTagTypeMinBytes = (typeSig: string, fallbackMinBytes: number): number => {
+  switch (typeSig) {
+    case 'para':
+      return ICC_PARA_MIN_BYTES;
+    case 'mluc':
+      return ICC_MLUC_MIN_BYTES;
+    case 'mft1':
+      return ICC_MFT1_MIN_BYTES;
+    case 'mft2':
+      return ICC_MFT2_MIN_BYTES;
+    default:
+      return fallbackMinBytes;
+  }
+};
+
+const ALLOWED_PCS = new Set(['XYZ ', 'Lab ']);
+/**
+ * ISO 15076-1 Table 19 colour space signatures mapped to channel counts.
+ */
+const ICC_COLOR_SPACE_CHANNELS: Readonly<Record<string, number>> = {
+  'XYZ ': 3,
+  'Lab ': 3,
+  'Luv ': 3,
+  YCbr: 3,
+  'Yxy ': 3,
+  'RGB ': 3,
+  GRAY: 1,
+  'HSV ': 3,
+  'HLS ': 3,
+  CMYK: 4,
+  'CMY ': 3,
+  '2CLR': 2,
+  '3CLR': 3,
+  '4CLR': 4,
+  '5CLR': 5,
+  '6CLR': 6,
+  '7CLR': 7,
+  '8CLR': 8,
+  '9CLR': 9,
+  ACLR: 10,
+  BCLR: 11,
+  CCLR: 12,
+  DCLR: 13,
+  ECLR: 14,
+  FCLR: 15,
+};
+const REQUIRED_COMMON_TAGS = ['desc', 'cprt', 'wtpt'] as const;
+const REQUIRED_DEVICELINK_TAGS = ['desc', 'cprt'] as const;
+const A2B_TAGS = ['A2B0', 'A2B1', 'A2B2'] as const;
+const B2A_TAGS = ['B2A0', 'B2A1', 'B2A2'] as const;
+const RGB_MATRIX_TAGS = ['rXYZ', 'gXYZ', 'bXYZ', 'rTRC', 'gTRC', 'bTRC'] as const;
+// In ICC specs (ISO 15076-1), lut8Type is encoded as 'mft1' and lut16Type as 'mft2'.
+const ALLOWED_A2B_LUT_TYPES = new Set(['mft1', 'mft2', 'mAB ']);
+const ALLOWED_B2A_LUT_TYPES = new Set(['mft1', 'mft2', 'mBA ']);
+const ALLOWED_TEXT_DESC_TYPES = new Set(['desc', 'mluc']);
+const ALLOWED_TEXT_TYPES = new Set(['text', 'mluc']);
+const ALLOWED_TRC_TYPES = new Set(['curv', 'para']);
+const ALLOWED_XYZ_TYPES = new Set(['XYZ ']);
+const ALLOWED_NCL2_TYPES = new Set(['ncl2']);
+
+/**
+ * Returns the number of colour channels defined by an ICC colour space
+ * signature (ISO 15076-1 Table 19), preserving trailing spaces.
+ *
+ * @param colorSpace - 4-character ICC colour space signature (e.g. `'CMYK'`, `'RGB '`, `'4CLR'`).
+ * @returns Channel count, or `undefined` when the signature is unrecognized.
+ * @throws This function does not throw.
+ */
+export const getIccColorSpaceChannelCount = (colorSpace: string): number | undefined =>
+  ICC_COLOR_SPACE_CHANNELS[colorSpace];
+
+/**
+ * Reads the 4-byte signature at an offset as a latin1 string.
+ *
+ * @param bytes - Profile bytes.
+ * @param offset - Byte offset.
+ * @returns 4-character signature.
+ * @throws This function does not throw.
+ */
+const readSignature = (bytes: Uint8Array, offset: number): string => {
+  let out = '';
+  for (let i = 0; i < ICC_SIGNATURE_BYTES; i++) out += String.fromCharCode(bytes[offset + i] ?? 0);
+  return out;
+};
+
+/**
+ * Checks whether an ICC version tuple belongs to one of the ICC versions
+ * allowed by ISO 15930-7 (ICC.1:1998-09 through ISO 15076-1:2005).
+ *
+ * @param major - Major version byte.
+ * @param minor - Minor version nibble.
+ * @param bugfix - Bugfix version nibble (ISO 15076-1 §7.2.4 requires 0).
+ * @returns True when the version is allowed.
+ * @throws This function does not throw.
+ */
+const isAllowedVersion = (major: number, minor: number, bugfix: number): boolean => {
+  if (bugfix !== 0) return false;
+  if (major === ICC_MAJOR_V2) return minor <= MAX_V2_MINOR_VERSION;
+  if (major === ICC_MAJOR_V4) return minor <= MAX_V4_MINOR_VERSION;
+  return false;
+};
+
+/**
+ * Parses the ICC header and tag table, verifying structure, allowed version,
+ * PCS, duplicate tags, tag type signatures, and required output-profile tags
+ * for CMYK `prtr` profiles.
+ *
+ * Intentionally relaxes the strict `A2B0`/`B2A0` requirement for `prtr`,
+ * `mntr`/`scnr` (non-matrix/non-GRAY), and `spac` classes to accept any
+ * present `A2B0`/`A2B1`/`A2B2` (and `B2A0`/`B2A1`/`B2A2` where applicable) so
+ * real press profiles that provide intent-specific transform tags pass.
+ *
+ * @param bytes - Complete ICC profile bytes.
+ * @returns Parsed profile facts and `isPdfx4CmykOutputProfile`.
+ * @throws {Error} When the profile is truncated, malformed, uses an unsupported
+ *   version/PCS, contains duplicate tag signatures or invalid tag types, has
+ *   out-of-range tag data, or lacks required class/transform tags.
+ */
+export const inspectIccProfile = (bytes: Uint8Array): IccProfileInfo => {
+  if (bytes.byteLength < ICC_MIN_SIZE) {
+    throw new Error(`ICC profile is truncated (${bytes.byteLength} bytes, need at least ${ICC_MIN_SIZE})`);
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const declaredSize = view.getUint32(0, false);
+  if (declaredSize !== bytes.byteLength) {
+    throw new Error(
+      `ICC profile declared size ${declaredSize} does not match stream size ${bytes.byteLength}`,
+    );
+  }
+  if (readSignature(bytes, ICC_SIGNATURE_OFFSET) !== 'acsp') {
+    throw new Error('ICC profile is missing the acsp signature');
+  }
+
+  const major = bytes[ICC_VERSION_OFFSET] ?? 0;
+  const minorByte = bytes[ICC_VERSION_OFFSET + 1] ?? 0;
+  const minor = minorByte >> ICC_MINOR_NIBBLE_SHIFT;
+  const bugfix = minorByte & ICC_BUGFIX_NIBBLE_MASK;
+  const reserved10 = bytes[ICC_VERSION_OFFSET + 2] ?? 0;
+  const reserved11 = bytes[ICC_VERSION_OFFSET + 3] ?? 0;
+  const version = `${major}.${minor}.${bugfix}`;
+  if (reserved10 !== 0 || reserved11 !== 0) {
+    throw new Error(`ICC profile header reserved version bytes must be 0 (got ${reserved10}, ${reserved11})`);
+  }
+  if (!isAllowedVersion(major, minor, bugfix)) {
+    throw new Error(`ICC profile version ${version} is not allowed by PDF/X-4`);
+  }
+
+  const deviceClass = readSignature(bytes, ICC_CLASS_OFFSET);
+  const colorSpace = readSignature(bytes, ICC_COLOR_SPACE_OFFSET);
+  if (getIccColorSpaceChannelCount(colorSpace) === undefined) {
+    throw new Error(`ICC profile colour space "${colorSpace}" is unrecognized`);
+  }
+  const pcs = readSignature(bytes, ICC_PCS_OFFSET);
+  if (deviceClass === 'link') {
+    // DeviceLink profiles map device space to device space (ISO 15076-1 §8.7).
+    if (getIccColorSpaceChannelCount(pcs) === undefined) {
+      throw new Error(`ICC DeviceLink destination colour space "${pcs}" is invalid`);
+    }
+  } else if (!ALLOWED_PCS.has(pcs)) {
+    throw new Error(`ICC profile PCS "${pcs}" is invalid (expected XYZ or Lab)`);
+  }
+
+  const tagCount = view.getUint32(ICC_TAG_TABLE_OFFSET, false);
+  const tagTableEnd = ICC_TAG_TABLE_OFFSET + ICC_TAG_COUNT_BYTES + tagCount * ICC_TAG_RECORD_SIZE;
+  if (tagCount === 0 || tagTableEnd > declaredSize) {
+    throw new Error(`ICC profile tag table (${tagCount} tags) exceeds declared size ${declaredSize}`);
+  }
+
+  const tags = new Map<string, { offset: number; length: number }>();
+  for (let i = 0; i < tagCount; i++) {
+    const recordOffset = ICC_TAG_TABLE_OFFSET + ICC_TAG_COUNT_BYTES + i * ICC_TAG_RECORD_SIZE;
+    const signature = readSignature(bytes, recordOffset);
+    if (tags.has(signature)) {
+      throw new Error(`ICC profile contains duplicate tag signature "${signature}"`);
+    }
+    const offset = view.getUint32(recordOffset + ICC_TAG_OFFSET_FIELD_OFFSET, false);
+    const length = view.getUint32(recordOffset + ICC_TAG_LENGTH_FIELD_OFFSET, false);
+    if (offset % ICC_TAG_ALIGNMENT_BYTES !== 0) {
+      throw new Error(`ICC profile tag ${signature} offset ${offset} is not 4-byte aligned`);
+    }
+    if (offset < tagTableEnd || offset + length > declaredSize || length === 0) {
+      throw new Error(
+        `ICC profile tag ${signature} range [${offset}, ${offset + length}) is outside valid tag data area [${tagTableEnd}, ${declaredSize})`,
+      );
+    }
+    tags.set(signature, { offset, length });
+  }
+
+  const hasAnyTag = (names: readonly string[]): boolean =>
+    names.some((name) => {
+      const tag = tags.get(name);
+      return tag !== undefined && tag.length > 0;
+    });
+
+  const assertTagType = (
+    tagName: string,
+    allowedTypes: ReadonlySet<string>,
+    minBytes: number,
+  ): string | undefined => {
+    const tag = tags.get(tagName);
+    if (tag === undefined) return undefined;
+    if (tag.length < minBytes) {
+      throw new Error(`ICC profile tag ${tagName} is truncated (${tag.length} < ${minBytes} bytes)`);
+    }
+    const typeSig = readSignature(bytes, tag.offset);
+    if (!allowedTypes.has(typeSig)) {
+      throw new Error(`ICC profile tag ${tagName} has invalid type signature "${typeSig}"`);
+    }
+    const typeMinBytes = getTagTypeMinBytes(typeSig, minBytes);
+    if (tag.length < typeMinBytes) {
+      throw new Error(`ICC profile tag ${tagName} (${typeSig}) is truncated (${tag.length} < ${typeMinBytes} bytes)`);
+    }
+    return typeSig;
+  };
+
+  // Validate required common tags (DeviceLink profiles have no PCS white point).
+  const requiredTags = deviceClass === 'link' ? REQUIRED_DEVICELINK_TAGS : REQUIRED_COMMON_TAGS;
+  for (const required of requiredTags) {
+    if (!tags.has(required)) {
+      throw new Error(`ICC profile is missing required tag ${required}`);
+    }
+  }
+  assertTagType('desc', ALLOWED_TEXT_DESC_TYPES, ICC_DESC_MIN_BYTES);
+  assertTagType('wtpt', ALLOWED_XYZ_TYPES, ICC_XYZ_MIN_BYTES);
+  assertTagType('cprt', ALLOWED_TEXT_TYPES, ICC_CPRT_TEXT_MIN_BYTES);
+
+  // Validate type signatures and minimum lengths for any present *XYZ / *TRC / A2B* / B2A* tags.
+  for (const tagName of tags.keys()) {
+    if (tagName.endsWith('XYZ')) {
+      assertTagType(tagName, ALLOWED_XYZ_TYPES, ICC_XYZ_MIN_BYTES);
+    } else if (tagName.endsWith('TRC')) {
+      assertTagType(tagName, ALLOWED_TRC_TYPES, ICC_TRC_MIN_BYTES);
+    }
+  }
+  const assertLutChannels = (
+    lutName: string,
+    expectedIn: number | undefined,
+    expectedOut: number | undefined,
+  ): void => {
+    const tag = tags.get(lutName);
+    if (tag === undefined) return;
+    const inCh = bytes[tag.offset + 8];
+    const outCh = bytes[tag.offset + 9];
+    if (expectedIn !== undefined && inCh !== expectedIn) {
+      throw new Error(
+        `ICC profile tag ${lutName} input channel count ${inCh} does not match expected ${expectedIn}`,
+      );
+    }
+    if (expectedOut !== undefined && outCh !== expectedOut) {
+      throw new Error(
+        `ICC profile tag ${lutName} output channel count ${outCh} does not match expected ${expectedOut}`,
+      );
+    }
+  };
+  const dataChannels = getIccColorSpaceChannelCount(colorSpace);
+  const pcsChannels = getIccColorSpaceChannelCount(pcs);
+  for (const lutName of A2B_TAGS) {
+    if (assertTagType(lutName, ALLOWED_A2B_LUT_TYPES, ICC_LUT_MIN_BYTES) !== undefined) {
+      assertLutChannels(lutName, dataChannels, pcsChannels);
+    }
+  }
+  for (const lutName of B2A_TAGS) {
+    if (assertTagType(lutName, ALLOWED_B2A_LUT_TYPES, ICC_LUT_MIN_BYTES) !== undefined) {
+      assertLutChannels(lutName, pcsChannels, dataChannels);
+    }
+  }
+
+  const isPrtrCmyk = deviceClass === 'prtr' && colorSpace === 'CMYK';
+  if (deviceClass === 'link') {
+    if (!tags.has('A2B0')) {
+      throw new Error('ICC DeviceLink profile is missing required tag A2B0');
+    }
+  } else if (deviceClass === 'prtr') {
+    if (colorSpace === 'GRAY') {
+      if (!tags.has('kTRC')) {
+        throw new Error('ICC gray output profile is missing required tag kTRC');
+      }
+    } else {
+      if (!hasAnyTag(A2B_TAGS)) {
+        throw new Error('ICC output profile has no A2B transform tag (A2B0/A2B1/A2B2)');
+      }
+      if (!hasAnyTag(B2A_TAGS)) {
+        throw new Error('ICC output profile has no B2A transform tag (B2A0/B2A1/B2A2)');
+      }
+    }
+  } else if (deviceClass === 'mntr' || deviceClass === 'scnr') {
+    if (colorSpace === 'GRAY') {
+      if (!tags.has('kTRC')) {
+        throw new Error(`ICC ${deviceClass} gray profile is missing required tag kTRC`);
+      }
+    } else if (colorSpace === 'RGB ') {
+      const hasMatrix = RGB_MATRIX_TAGS.every((tag) => tags.has(tag));
+      if (!hasMatrix && !hasAnyTag(A2B_TAGS)) {
+        throw new Error(`ICC ${deviceClass} RGB profile must provide matrix/TRC tags or an A2B transform tag`);
+      }
+    } else if (!hasAnyTag(A2B_TAGS)) {
+      throw new Error(`ICC ${deviceClass} profile must provide an A2B transform tag`);
+    }
+  } else if (deviceClass === 'spac') {
+    if (!hasAnyTag(A2B_TAGS)) {
+      throw new Error('ICC colour space profile is missing an A2B transform tag');
+    }
+    if (!hasAnyTag(B2A_TAGS)) {
+      throw new Error('ICC colour space profile is missing a B2A transform tag');
+    }
+  } else if (deviceClass === 'abst') {
+    // ISO 15076-1 §8.6 Abstract Profile requires A2B0 in addition to common tags.
+    if (!tags.has('A2B0')) {
+      throw new Error('ICC abstract profile is missing required tag A2B0');
+    }
+  } else if (deviceClass === 'nmcl') {
+    // ISO 15076-1 §8.9 NamedColor Profile requires ncl2 in addition to common tags.
+    if (!tags.has('ncl2')) {
+      throw new Error('ICC named color profile is missing required tag ncl2');
+    }
+    assertTagType('ncl2', ALLOWED_NCL2_TYPES, ICC_NCL2_MIN_BYTES);
+  } else {
+    throw new Error(`ICC profile device class "${deviceClass}" is unrecognized`);
+  }
+
+  return {
+    size: declaredSize,
+    deviceClass,
+    colorSpace,
+    version,
+    isPdfx4CmykOutputProfile: isPrtrCmyk,
+  };
+};
+
+/**
+ * Computes the ICC Profile ID used for PDF/X-4 profile identity comparison.
+ *
+ * Uses the stored Profile ID (header bytes 84–99) when non-zero; otherwise
+ * calculates the MD5 hash specified by ISO 15076-1 7.2.18 with the flags,
+ * rendering intent and Profile ID bytes zeroed. The input bytes are not mutated.
+ *
+ * @param bytes - Complete ICC profile bytes.
+ * @returns Lowercase 32-character hex Profile ID.
+ * @throws {Error} When the profile is too short to contain the header fields.
+ */
+export const getIccProfileId = (bytes: Uint8Array): string => {
+  if (bytes.byteLength < ICC_PROFILE_ID_OFFSET + ICC_PROFILE_ID_LENGTH) {
+    throw new Error(`ICC profile is too short for a Profile ID (${bytes.byteLength} bytes)`);
+  }
+  const stored = bytes.subarray(ICC_PROFILE_ID_OFFSET, ICC_PROFILE_ID_OFFSET + ICC_PROFILE_ID_LENGTH);
+  if (stored.some((byte) => byte !== 0)) {
+    return Buffer.from(stored).toString('hex').toLowerCase();
+  }
+  const copy = Buffer.from(bytes);
+  copy.fill(0, ICC_FLAGS_OFFSET, ICC_FLAGS_OFFSET + ICC_UINT32_BYTES);
+  copy.fill(0, ICC_RENDERING_INTENT_OFFSET, ICC_RENDERING_INTENT_OFFSET + ICC_UINT32_BYTES);
+  copy.fill(0, ICC_PROFILE_ID_OFFSET, ICC_PROFILE_ID_OFFSET + ICC_PROFILE_ID_LENGTH);
+  return createHash('md5').update(copy).digest('hex');
+};

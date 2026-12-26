@@ -390,6 +390,9 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
 | enable_crop_marks | boolean | default false | |
 | enable_bleed_marks | boolean | default false | |
 | pdf_target / press_pdf_target / tiff_target | jsonb? | nullable | |
+| pdf_standard | text | nullable | `NONE` / `PDFX4` (NULL은 `NONE`) |
+| pdfx4_output_intent | text | nullable | PDF/X-4 OutputIntent 프리셋 ID |
+| spot_color_policy | text | nullable | `convert-to-process` / `preserve` (NULL은 `convert-to-process`) |
 | created_at / updated_at | timestamp | | |
 
 #### `dtp_title_font_policy` (TitleFontPolicy)
@@ -507,7 +510,7 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
 | book_uid | varchar(36)? | FK → dtp_book, SetNull | |
 | document_uid | varchar(36)? | FK → dtp_document, SetNull | |
 | output_preset_uid | varchar(36)? | nullable | |
-| options | jsonb? | nullable | printMarks/outputMode 등 |
+| options | jsonb? | nullable | printMarks/outputMode/pdfx4/documentUids/resolvedFromPresetUid 등 |
 | status | enum OutputJobStatus | default QUEUED | |
 | progress | int | default 0 | 0..100 |
 | worker_id | varchar(100)? | nullable | |

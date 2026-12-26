@@ -1,7 +1,9 @@
-import { readFile, stat, unlink } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { stat } from "node:fs/promises";
 import JSZip from "jszip";
-import { PDFDocument } from "pdf-lib";
-import { createLogger, ErrorCode } from "@publix/core";
+import { createLogger, ErrorCode, quietUnlinkAsync } from "@publix/core";
+import { formatErrorMessage, sanitizeFilenameSegment } from "@publix/dto";
+import { exportPdfOptionsSchema, type ExportPdfOptionsDto } from "@publix/dtp-dto";
 import {
   acquireAdvisoryLock,
   acquireDocumentContentLock,
@@ -18,7 +20,9 @@ import {
 import {
   generateBookPdf,
   isValidDocumentData,
-  type PrintMarksOptions,
+  loadPdfx4OutputIntent,
+  resolvePdfx4IccDir,
+  type Pdfx4Options,
 } from "@publix/pdf-renderer";
 import { storage } from "../lib/storage.js";
 import { generateDtpDocumentPdf } from "../document-pdf/dtp-generate-document-pdf.js";
@@ -56,6 +60,13 @@ export type ClaimedJob = {
   createdAt: Date;
 };
 
+/**
+ * Maps a raw SQL `dtp_output_job` row into a camelCase {@link ClaimedJob}.
+ *
+ * @param row - Raw row returned by `claimNextJob`.
+ * @returns Normalized {@link ClaimedJob}.
+ * @throws This function does not throw.
+ */
 const toClaimedJob = (row: ClaimedRow): ClaimedJob => ({
   uid: row.uid,
   companyUid: row.company_uid,
@@ -67,6 +78,13 @@ const toClaimedJob = (row: ClaimedRow): ClaimedJob => ({
   createdAt: row.created_at instanceof Date ? row.created_at : new Date(row.created_at),
 });
 
+/**
+ * Claims the oldest queued output job whose company has spare concurrency capacity.
+ *
+ * @param workerId - Identifier of the claiming worker instance.
+ * @returns Claimed job descriptor, or `null` when no eligible job exists.
+ * @throws {Error} Propagates database errors from the claim transaction.
+ */
 export const claimNextJob = async (workerId: string): Promise<ClaimedJob | null> => {
   return prisma.$transaction(async (tx) => {
     const candidates = await tx.$queryRaw<Array<{ company_uid: string }>>`
@@ -116,6 +134,14 @@ export const claimNextJob = async (workerId: string): Promise<ClaimedJob | null>
   });
 };
 
+/**
+ * Marks `RUNNING` output jobs whose heartbeat is older than `thresholdSeconds` as `FAILED`
+ * with `WORKER_TIMEOUT`.
+ *
+ * @param thresholdSeconds - Heartbeat expiry age in seconds.
+ * @returns Number of reaped jobs.
+ * @throws {Error} Propagates database errors from the update query.
+ */
 export const reapStaleJobs = async (thresholdSeconds: number): Promise<number> => {
   const affected = await prisma.$executeRaw`
     UPDATE dtp_output_job
@@ -125,66 +151,86 @@ export const reapStaleJobs = async (thresholdSeconds: number): Promise<number> =
   return Number(affected);
 };
 
-type ParsedOutputOptions = {
-  printMarks?: PrintMarksOptions;
-  outputMode?: "pages" | "spreads";
-  documentUids?: string[];
+/**
+ * Defensively parses persisted `OutputJob.options` JSON using the single-source
+ * {@link exportPdfOptionsSchema} from `@publix/dtp-dto`.
+ *
+ * @param options - Raw JSON column value from `dtp_output_job.options`.
+ * @param parseConfig - Optional flags (e.g. skip `pdfx4` validation for `BOOK_PACKAGE`).
+ * @returns Validated output options (`{}` only when `options` is `null` or `undefined`).
+ * @throws {BookContentInvalidError} When `options` is non-object or violates the DTO schema.
+ */
+const extractOutputOptions = (
+  options: unknown,
+  parseConfig?: { ignorePdfx4?: boolean; jobUid?: string },
+): ExportPdfOptionsDto => {
+  if (options === null || options === undefined) return {};
+  if (typeof options !== "object" || Array.isArray(options)) {
+    throw new BookContentInvalidError("Output options must be a JSON object");
+  }
+  const hasPdfx4 = "pdfx4" in options && options.pdfx4 !== undefined;
+  const hasNonNullPdfx4 = hasPdfx4 && options.pdfx4 !== null;
+  if (parseConfig?.ignorePdfx4 && hasPdfx4) {
+    logger.warn("BOOK_PACKAGE ignores pdfx4 option", {
+      ...(parseConfig.jobUid !== undefined && { jobUid: parseConfig.jobUid }),
+      hasPdfx4: hasNonNullPdfx4,
+      isNull: options.pdfx4 === null,
+    });
+  }
+  const candidate = parseConfig?.ignorePdfx4 && hasPdfx4
+    ? Object.fromEntries(Object.entries(options).filter(([key]) => key !== "pdfx4"))
+    : options;
+  const parsed = exportPdfOptionsSchema.safeParse(candidate);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const path = issue !== undefined && issue.path.length > 0 ? `${issue.path.join(".")}: ` : "";
+    const detail = issue?.message ?? parsed.error.message;
+    throw new BookContentInvalidError(`Output options are invalid (${path}${detail})`);
+  }
+  return parsed.data;
 };
 
-const extractOutputOptions = (options: unknown): ParsedOutputOptions => {
-  if (options === null || typeof options !== "object" || Array.isArray(options)) return {};
-  const record = options as Record<string, unknown>;
-  const result: ParsedOutputOptions = {};
-
-  const rawMarks = record["printMarks"];
-  if (rawMarks !== null && rawMarks !== undefined) {
-    if (typeof rawMarks !== "object" || Array.isArray(rawMarks)) {
-      throw new BookContentInvalidError("Output options contain invalid printMarks");
-    }
-    const values = rawMarks as Record<string, unknown>;
-    if (
-      (values["cropMarks"] !== undefined && typeof values["cropMarks"] !== "boolean") ||
-      (values["bleedMarks"] !== undefined && typeof values["bleedMarks"] !== "boolean") ||
-      Object.keys(values).some((key) => key !== "cropMarks" && key !== "bleedMarks")
-    ) {
-      throw new BookContentInvalidError("Output options contain invalid printMarks");
-    }
-    const cropMarks = values["cropMarks"];
-    const bleedMarks = values["bleedMarks"];
-    result.printMarks = {
-      ...(typeof cropMarks === "boolean" && { cropMarks }),
-      ...(typeof bleedMarks === "boolean" && { bleedMarks }),
-    };
-  }
-
-  const rawMode = record["outputMode"];
-  if (rawMode !== null && rawMode !== undefined) {
-    if (rawMode !== "pages" && rawMode !== "spreads") {
-      throw new BookContentInvalidError("Output options contain invalid outputMode");
-    }
-    result.outputMode = rawMode;
-  }
-
-  const rawDocumentUids = record["documentUids"];
-  if (rawDocumentUids !== null && rawDocumentUids !== undefined) {
-    if (
-      !Array.isArray(rawDocumentUids) ||
-      rawDocumentUids.length === 0 ||
-      !rawDocumentUids.every((uid): uid is string => typeof uid === "string" && uid.length > 0) ||
-      new Set(rawDocumentUids).size !== rawDocumentUids.length
-    ) {
-      throw new BookContentInvalidError("Output options contain invalid documentUids");
-    }
-    result.documentUids = rawDocumentUids;
-  }
-
-  return result;
+/**
+ * Builds renderer PDF/X-4 options from stored OutputJob options.
+ *
+ * @param jobUid - OutputJob UID (documentTitle/documentKey).
+ * @param parsed - Parsed job options.
+ * @returns Options or undefined when not configured.
+ * @throws {Error} When the ICC preset files cannot be loaded/validated.
+ */
+const buildDtpPdfx4Options = async (
+  jobUid: string,
+  parsed: ExportPdfOptionsDto,
+): Promise<Pdfx4Options | undefined> => {
+  if (parsed.pdfx4 === undefined) return undefined;
+  const iccDir = process.env.PDFX4_ICC_DIR?.trim()
+    || resolvePdfx4IccDir({ packageName: "@publix/dtp-pdf-gen", fromUrl: import.meta.url });
+  const outputIntent = await loadPdfx4OutputIntent({
+    presetId: parsed.pdfx4.outputIntent,
+    iccDir,
+  });
+  return {
+    outputIntent,
+    documentTitle: jobUid,
+    documentKey: jobUid,
+    ...(parsed.pdfx4.spotColorPolicy !== undefined && {
+      spotColorPolicy: parsed.pdfx4.spotColorPolicy,
+    }),
+    ...(process.env.PDFX4_QPDF_CHECK === "true" && { qpdfCheck: true }),
+  };
 };
 
+/**
+ * Truncates an unknown error value into a bounded message string suitable for DB storage.
+ *
+ * @param error - Caught error value.
+ * @returns Message string truncated to {@link ERROR_MESSAGE_LIMIT} characters.
+ * @throws This function does not throw.
+ */
 const toErrorMessage = (error: unknown): string =>
-  (error instanceof Error ? error.message : String(error)).slice(0, ERROR_MESSAGE_LIMIT);
+  formatErrorMessage(error).slice(0, ERROR_MESSAGE_LIMIT);
 
-const UNSAFE_FILENAME_CHARS = /[\\/:*?"<>|\u0000-\u001f]/g;
+const SAFE_EXTENSION_PATTERN = /^[a-z0-9]+$/i;
 
 /**
  * Reduce a display string to a safe single zip path segment.
@@ -195,7 +241,7 @@ const UNSAFE_FILENAME_CHARS = /[\\/:*?"<>|\u0000-\u001f]/g;
  * @throws This function does not throw.
  */
 const sanitizePathSegment = (raw: string, fallback: string): string => {
-  const cleaned = raw.replace(UNSAFE_FILENAME_CHARS, "_").trim();
+  const cleaned = sanitizeFilenameSegment(raw).trim();
   return cleaned.length > 0 && cleaned !== "." && cleaned !== ".." ? cleaned : fallback;
 };
 
@@ -219,20 +265,17 @@ const collectAssetKeysFromValue = (
     for (const child of node) collectAssetKeysFromValue(child, out, visited);
     return;
   }
-  const record = node as Record<string, unknown>;
-  for (const key of ["url", "imageUrl"]) {
-    const raw = record[key];
-    if (typeof raw !== "string" || raw.length === 0) continue;
-    const parsed = parseAssetImageUrl(raw);
-    if (parsed !== null) {
-      out.set(`${parsed.assetUid}:${parsed.placedVersionNo}`, {
-        assetUid: parsed.assetUid,
-        versionNo: parsed.placedVersionNo,
-      });
+  for (const [key, raw] of Object.entries(node)) {
+    if ((key === "url" || key === "imageUrl") && typeof raw === "string" && raw.length > 0) {
+      const parsed = parseAssetImageUrl(raw);
+      if (parsed !== null) {
+        out.set(`${parsed.assetUid}:${parsed.placedVersionNo}`, {
+          assetUid: parsed.assetUid,
+          versionNo: parsed.placedVersionNo,
+        });
+      }
     }
-  }
-  for (const value of Object.values(record)) {
-    collectAssetKeysFromValue(value, out, visited);
+    collectAssetKeysFromValue(raw, out, visited);
   }
 };
 
@@ -379,6 +422,15 @@ const buildBookPackageBuffer = async (
     if (seenFontUids.has(font.uid)) continue;
     const family = sanitizePathSegment(font.name, font.uid);
     const extension = font.extension.replace(/^\./, "");
+    if (!SAFE_EXTENSION_PATTERN.test(extension)) {
+      skippedItems.push(`font: ${font.name} (${font.uid})`);
+      logger.warn("Skipping font with invalid extension in package", {
+        name: font.name,
+        fontUid: font.uid,
+        extension: font.extension,
+      });
+      continue;
+    }
     let fileName = `${family}.${extension}`;
     if (usedFontPaths.has(fileName.toLowerCase())) {
       let attempt = 0;
@@ -417,7 +469,8 @@ const buildBookPackageBuffer = async (
       skippedItems.push(`asset: ${assetUid}_v${versionNo} (missing or inaccessible)`);
       continue;
     }
-    const extension = extensionOfStoragePath(version.origStorageUid);
+    const rawExtension = extensionOfStoragePath(version.origStorageUid);
+    const extension = SAFE_EXTENSION_PATTERN.test(rawExtension) ? rawExtension : "bin";
     const fileName = `${assetUid}_v${versionNo}.${extension}`;
     try {
       const buffer = await storage.read(version.origStorageUid);
@@ -446,6 +499,15 @@ const buildBookPackageBuffer = async (
   return zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
 };
 
+/**
+ * Executes a claimed `DOCUMENT`, `BOOK`, or `BOOK_PACKAGE` output job while
+ * maintaining its heartbeat, persisting artifacts, and recording final status.
+ *
+ * @param job - Previously claimed job record.
+ * @param options - Worker ID and optional heartbeat interval override.
+ * @returns Nothing; terminal job failures are persisted rather than thrown.
+ * @throws This function does not throw under normal failure handling.
+ */
 export const runClaimedJob = async (
   job: ClaimedJob,
   options: { workerId: string; heartbeatIntervalMs?: number },
@@ -475,11 +537,15 @@ export const runClaimedJob = async (
   }, heartbeatIntervalMs);
   heartbeatTimer.unref?.();
 
+  const attemptId = randomUUID().slice(0, 8);
+  const attemptStorageKey = `${job.uid}-${attemptId}`;
   let pdfPath: string | null = null;
   let savedPdfStorageUid: string | null = null;
   let progressChain: Promise<void> = Promise.resolve();
 
   const cleanupSavedPdf = async (): Promise<void> => {
+    // Only deletes this worker attempt's unique artifact path, so a stale
+    // worker can never delete another winning worker's completed file.
     if (savedPdfStorageUid === null) return;
     const path = savedPdfStorageUid;
     savedPdfStorageUid = null;
@@ -527,7 +593,7 @@ export const runClaimedJob = async (
 
   const saveAndComplete = async (
     renderedPath: string,
-    explicitPageCount: number | null,
+    totalPdfPages: number,
   ): Promise<void> => {
     await progressChain;
     if (ownershipLost) {
@@ -537,19 +603,13 @@ export const runClaimedJob = async (
       });
       return;
     }
-    const relativePath = buildStoragePath("dtp-book-pdf", job.companyUid, job.uid, "pdf", {
+    const relativePath = buildStoragePath("dtp-book-pdf", job.companyUid, attemptStorageKey, "pdf", {
       createdAt: job.createdAt,
     });
-    await storage.copyRaw(relativePath, renderedPath);
     savedPdfStorageUid = relativePath;
+    await storage.copyRaw(relativePath, renderedPath);
 
-    const { size } = await stat(renderedPath);
-    let totalPdfPages = explicitPageCount;
-    if (totalPdfPages === null) {
-      const pdfBuffer = await readFile(renderedPath);
-      const pdfDoc = await PDFDocument.load(pdfBuffer);
-      totalPdfPages = pdfDoc.getPageCount();
-    }
+    const { size } = await stat(storage.getPath(relativePath));
     await finalizeOutputJob({
       storageUid: savedPdfStorageUid,
       totalPdfPages,
@@ -566,7 +626,20 @@ export const runClaimedJob = async (
     if (!edition || edition.companyUid !== job.companyUid) {
       throw new BookContentInvalidError(`Edition not found: ${job.editionUid}`);
     }
-    const outputOptions = extractOutputOptions(job.options);
+    const outputOptions = extractOutputOptions(job.options, {
+      ignorePdfx4: job.targetType === "BOOK_PACKAGE",
+      jobUid: job.uid,
+    });
+    const printMarks = outputOptions.printMarks !== undefined
+      ? {
+          ...(outputOptions.printMarks.cropMarks !== undefined && {
+            cropMarks: outputOptions.printMarks.cropMarks,
+          }),
+          ...(outputOptions.printMarks.bleedMarks !== undefined && {
+            bleedMarks: outputOptions.printMarks.bleedMarks,
+          }),
+        }
+      : undefined;
 
     if (job.targetType === "BOOK") {
       const bookUid = job.bookUid;
@@ -583,10 +656,12 @@ export const runClaimedJob = async (
 
       const dataSource = createDbBookDataSourceAdapter({ companyUid: job.companyUid, bookUid });
       const resourceProvider = new DtpPdfResourceProvider(job.companyUid, edition.titleUid ?? null);
+      const pdfx = await buildDtpPdfx4Options(job.uid, outputOptions);
       const result = await generateBookPdf({
         dataSource,
         resourceProvider,
-        ...(outputOptions.printMarks !== undefined && { printMarks: outputOptions.printMarks }),
+        ...(printMarks !== undefined && { printMarks }),
+        ...(pdfx !== undefined && { pdfx }),
         ...(outputOptions.outputMode !== undefined && { outputMode: outputOptions.outputMode }),
         ...(outputOptions.documentUids !== undefined && { documentUids: outputOptions.documentUids }),
         onProgress: (progress) => {
@@ -613,6 +688,13 @@ export const runClaimedJob = async (
     }
 
     if (job.targetType === "BOOK_PACKAGE") {
+      if (outputOptions.printMarks !== undefined || outputOptions.outputMode !== undefined) {
+        logger.warn("BOOK_PACKAGE ignores printMarks and outputMode options", {
+          jobUid: job.uid,
+          hasPrintMarks: outputOptions.printMarks !== undefined,
+          hasOutputMode: outputOptions.outputMode !== undefined,
+        });
+      }
       const bookUid = job.bookUid;
       if (bookUid === null) {
         throw new BookContentInvalidError("BOOK_PACKAGE output job has no bookUid");
@@ -640,7 +722,7 @@ export const runClaimedJob = async (
       const relativePath = await storage.save(
         "dtp-book-package",
         job.companyUid,
-        job.uid,
+        attemptStorageKey,
         packageBuffer,
         "zip",
         { createdAt: job.createdAt },
@@ -678,10 +760,10 @@ export const runClaimedJob = async (
 
     let parsed: unknown;
     try {
-      parsed = JSON.parse(buffer.toString("utf-8")) as unknown;
+      parsed = JSON.parse(buffer.toString("utf-8"));
     } catch (parseError) {
       throw new BookContentInvalidError(
-        `Document content is not valid JSON: ${parseError instanceof Error ? parseError.message : String(parseError)}`,
+        `Document content is not valid JSON: ${formatErrorMessage(parseError)}`,
       );
     }
     if (!isValidDocumentData(parsed, { requireNonEmptyPages: true })) {
@@ -692,14 +774,16 @@ export const runClaimedJob = async (
       outputOptions.outputMode !== undefined
         ? { ...parsed, outputMode: outputOptions.outputMode }
         : parsed;
+    const pdfx = await buildDtpPdfx4Options(job.uid, outputOptions);
     const result = await generateDtpDocumentPdf({
       companyUid: job.companyUid,
       titleUid: edition.titleUid,
       pageData,
-      ...(outputOptions.printMarks !== undefined && { printMarks: outputOptions.printMarks }),
+      ...(printMarks !== undefined && { printMarks }),
+      ...(pdfx !== undefined && { pdfx }),
     });
     pdfPath = result.pdfPath;
-    await saveAndComplete(pdfPath, null);
+    await saveAndComplete(pdfPath, result.pageCount);
   } catch (error) {
     const errorCode =
       error instanceof BookContentInvalidError
@@ -725,13 +809,18 @@ export const runClaimedJob = async (
   } finally {
     clearInterval(heartbeatTimer);
     if (pdfPath !== null) {
-      await unlink(pdfPath).catch((error: unknown) => {
-        logger.warn("Failed to clean up temporary PDF", { pdfPath, error });
-      });
+      await quietUnlinkAsync(pdfPath);
     }
   }
 };
 
+/**
+ * Claims and executes at most one queued output job.
+ *
+ * @param workerId - Identifier of the executing worker instance.
+ * @returns UID of the processed job, or `null` when no job was available.
+ * @throws {Error} Propagates errors thrown while claiming the next job.
+ */
 export const runOnce = async (workerId: string): Promise<string | null> => {
   const job = await claimNextJob(workerId);
   if (job === null) return null;

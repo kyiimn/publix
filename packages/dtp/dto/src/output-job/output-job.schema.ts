@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { pdfOutputIntentPresetIdSchema, spotColorPolicySchema } from "@publix/dto";
 import { outputJobStatusSchema } from "../edition/edition.enum.js";
 import { paginationSchema } from "../shared/pagination.schema.js";
 
@@ -18,11 +19,26 @@ export const BookDocumentUidsSchema = z
     message: "documentUids에 중복된 문서 UID가 있습니다",
   });
 
-/** Output options accepted by async document/book PDF export endpoints. */
-export const exportPdfOptionsSchema = z
+/** PDF/X-4 options accepted by async document/book PDF export endpoints. */
+export const exportPdfx4Schema = z
+  .object({
+    outputIntent: pdfOutputIntentPresetIdSchema,
+    spotColorPolicy: spotColorPolicySchema.optional(),
+  })
+  .strict();
+
+/** Client request output options accepted by async document/book PDF export endpoints. */
+export const exportPdfRequestOptionsSchema = z
   .object({
     printMarks: exportPrintMarksSchema.optional(),
     outputMode: z.enum(["pages", "spreads"]).optional(),
+    pdfx4: exportPdfx4Schema.optional(),
+  })
+  .strict();
+
+/** Persisted/worker output options stored in `OutputJob.options`. */
+export const exportPdfOptionsSchema = exportPdfRequestOptionsSchema
+  .extend({
     /** Preset UID the stored options were resolved from (server metadata). */
     resolvedFromPresetUid: z.string().uuid().optional(),
     /** Optional book document UID subset for subset rendering. */
@@ -33,7 +49,7 @@ export const exportPdfOptionsSchema = z
 /** Schema for requesting an asynchronous document PDF export. */
 export const createDocumentExportSchema = z.object({
   outputPresetUid: z.string().uuid().optional(),
-  options: exportPdfOptionsSchema.optional(),
+  options: exportPdfRequestOptionsSchema.optional(),
 });
 
 /** Schema for listing output jobs. */
@@ -43,6 +59,10 @@ export const outputJobListQuerySchema = paginationSchema.extend({
 });
 
 export type ExportPrintMarksDto = z.infer<typeof exportPrintMarksSchema>;
+export type ExportPdfx4Dto = z.infer<typeof exportPdfx4Schema>;
+export type ExportPdfRequestOptionsDto = z.infer<
+  typeof exportPdfRequestOptionsSchema
+>;
 export type ExportPdfOptionsDto = z.infer<typeof exportPdfOptionsSchema>;
 export type CreateDocumentExportRequest = z.infer<
   typeof createDocumentExportSchema

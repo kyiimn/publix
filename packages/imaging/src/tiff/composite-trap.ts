@@ -5,7 +5,7 @@
  * separation. Implements three features that Ghostscript CapTrap lacks:
  *
  * 1. **Step limit** — Skip trapping where the neutral density (ND)
- *    difference between adjacent pixels is below a threshold.
+ *    difference between adjacent pixels is below a threshold percentage.
  *    Prevents unnecessary traps between similar colors.
  *
  * 2. **Centerline trap** — When two adjacent colors have similar ND,
@@ -21,8 +21,8 @@
  *   b. ND_dilate = morphology Dilate (local max ND in neighborhood)
  *   c. ND_erode  = morphology Erode  (local min ND in neighborhood)
  *   d. edge_strength = ND_dilate - ND_erode
- *   e. step_mask  = edge_strength > STEP_LIMIT_THRESHOLD
- *   f. centerline_mask = edge_strength < CENTERLINE_THRESHOLD
+ *   e. step_mask  = edge_strength > STEP_LIMIT_THRESHOLD_PERCENT%
+ *   f. centerline_mask = edge_strength < CENTERLINE_THRESHOLD_PERCENT%
  *   g. For normal trap (step_mask AND NOT centerline_mask):
  *        lighter spreads full width into darker boundary
  *   h. For centerline trap (centerline_mask):
@@ -34,47 +34,49 @@
  * @module tiff/composite-trap
  */
 
-import { exec } from 'node:child_process';
-import { promises as fs } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
-import { createLogger, getTempDir } from '@publix/core';
 import { promisify } from 'node:util';
-import { isFileValid, quietUnlink } from '../lib/file-utils.js';
+import { createLogger, getTempDir, isFileValid, quietUnlinkAsync } from '@publix/core';
+import { IMAGING_EXEC_OPTIONS, normalizeMagickPath } from '../image/image-to-pdf.js';
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 const logger = createLogger('composite-trap');
 
-const IM_LIMIT = '-limit memory 4GiB -limit map 8GiB -define registry:temporary-path=/var/tmp';
+const IM_BASE_LIMIT_ARGS = [
+  '-limit', 'memory', '4GiB',
+  '-limit', 'map', '8GiB',
+] as const;
 
-/** Trap width in pixels (full). 7px ≈ 0.15mm at 1200 DPI. */
-const TRAP_WIDTH = 7;
+const BYTE_MAX_CHANNEL = 255;
+const PERCENT_SCALE = 100;
 
-/** Half trap width for centerline traps. */
-const TRAP_HALF_WIDTH = 4;
-
-/** Step limit: ND difference (0-255 scale) below this is not trapped. */
-const STEP_LIMIT_THRESHOLD = 10;
-
-/** Centerline: ND difference below this triggers bilateral trap. */
-const CENTERLINE_THRESHOLD = 30;
-
-/** K near-black threshold (0-255). K ≥ this → keepaway CMY. */
-const NEAR_BLACK_THRESHOLD = 230;
-
-/** Neutral density weights (normalized to 0-255 scale). */
-const ND_WEIGHT_C = 0.61;
-const ND_WEIGHT_M = 0.76;
-const ND_WEIGHT_Y = 0.16;
-const ND_WEIGHT_K = 1.70;
-
-/** Ink order: darkest → lightest. Index: 0=C, 1=M, 2=Y, 3=K. */
-const CMYK_CHANNEL_MAP: Record<string, string> = {
+const PLATE_NAME_MAP: Readonly<Record<string, 'C' | 'M' | 'Y' | 'K'>> = {
   Cyan: 'C',
   Magenta: 'M',
   Yellow: 'Y',
   Black: 'K',
 };
+
+/** Trap width in pixels (full). 7px ≈ 0.15mm at 1200 DPI. */
+const TRAP_WIDTH = 7;
+
+/** Step limit: ND difference percentage (0–100%, passed to ImageMagick `-threshold`) below this is not trapped. */
+const STEP_LIMIT_THRESHOLD_PERCENT = 10;
+
+/** Centerline: ND difference percentage (0–100%, passed to ImageMagick `-threshold`) below this triggers bilateral trap. */
+const CENTERLINE_THRESHOLD_PERCENT = 30;
+
+/** K near-black threshold (0–255 scale). K ≥ this (~90%) → keepaway CMY. */
+const NEAR_BLACK_THRESHOLD = 230;
+
+/** Neutral density weights (normalized to 0–255 scale). */
+const ND_WEIGHT_C = 0.61;
+const ND_WEIGHT_M = 0.76;
+const ND_WEIGHT_Y = 0.16;
+const ND_WEIGHT_K = 1.70;
 
 /**
  * Trap pair: lighter ink spreads into darker ink(s).
@@ -108,35 +110,57 @@ export type CompositeTrapConfig = {
 };
 
 /**
+ * Runs ImageMagick with shared memory/map limits and subprocess timeout/buffer caps.
+ *
+ * @param args - ImageMagick arguments after the shared limit flags.
+ * @returns Resolves once `magick` exits with code 0.
+ * @throws {Error} When `magick` fails or exceeds timeout/buffer limits.
+ */
+const runMagick = async (args: readonly string[]): Promise<void> => {
+  const tmpDir = normalizeMagickPath(await getTempDir(), { forbidPercent: true });
+  await execFileAsync(
+    'magick',
+    [...IM_BASE_LIMIT_ARGS, '-define', `registry:temporary-path=${tmpDir}`, ...args],
+    IMAGING_EXEC_OPTIONS,
+  );
+};
+
+/**
  * Separate a single channel from CMYK composite TIFF.
  *
  * @param compositePath - CMYK composite TIFF path.
  * @param channel       - Channel letter: C, M, Y, or K.
  * @param outputPath    - Output 8-bit grayscale TIFF path.
- * @throws ImageMagick failure.
+ * @returns Resolves when the channel plate has been written.
+ * @throws {Error} When path validation or ImageMagick execution fails.
  */
 const separateChannel = async (
   compositePath: string,
   channel: string,
   outputPath: string,
 ): Promise<void> => {
-  await execAsync(`magick ${IM_LIMIT} "${compositePath}" -channel ${channel} -separate +channel "${outputPath}"`);
+  const safeComposite = normalizeMagickPath(compositePath);
+  const safeOutput = normalizeMagickPath(outputPath, { forbidPercent: true });
+  await runMagick([safeComposite, '-channel', channel, '-separate', '+channel', safeOutput]);
 };
 
 /**
- * Build a 1-bit mask where the specified channel has ink above threshold.
+ * Build a 1-bit mask where the specified channel has ink above threshold percentage.
  *
- * @param platePath  - 8-bit grayscale plate TIFF.
- * @param outputPath - Output 1-bit mask TIFF.
- * @param threshold  - Ink threshold (0-255). Default 1 (any ink).
- * @throws ImageMagick failure.
+ * @param platePath        - 8-bit grayscale plate TIFF.
+ * @param outputPath       - Output 1-bit mask TIFF.
+ * @param thresholdPercent - Ink threshold percentage (0–100%, passed to ImageMagick `-threshold`). Default 1 (1%).
+ * @returns Resolves when the mask TIFF has been written.
+ * @throws {Error} When path validation or ImageMagick execution fails.
  */
 const buildInkMask = async (
   platePath: string,
   outputPath: string,
-  threshold = 1,
+  thresholdPercent = 1,
 ): Promise<void> => {
-  await execAsync(`magick ${IM_LIMIT} "${platePath}" -threshold ${threshold}% "${outputPath}"`);
+  const safePlate = normalizeMagickPath(platePath);
+  const safeOutput = normalizeMagickPath(outputPath, { forbidPercent: true });
+  await runMagick([safePlate, '-threshold', `${thresholdPercent}%`, safeOutput]);
 };
 
 /**
@@ -145,14 +169,17 @@ const buildInkMask = async (
  * @param maskPath   - Input 1-bit TIFF.
  * @param outputPath - Output dilated 1-bit TIFF.
  * @param radius     - Diamond:N radius.
- * @throws ImageMagick failure.
+ * @returns Resolves when the dilated TIFF has been written.
+ * @throws {Error} When path validation or ImageMagick execution fails.
  */
 const dilateMask = async (
   maskPath: string,
   outputPath: string,
   radius: number,
 ): Promise<void> => {
-  await execAsync(`magick ${IM_LIMIT} "${maskPath}" -morphology Dilate Diamond:${radius} "${outputPath}"`);
+  const safeMask = normalizeMagickPath(maskPath);
+  const safeOutput = normalizeMagickPath(outputPath, { forbidPercent: true });
+  await runMagick([safeMask, '-morphology', 'Dilate', `Diamond:${radius}`, safeOutput]);
 };
 
 /**
@@ -161,14 +188,17 @@ const dilateMask = async (
  * @param maskPath   - Input 1-bit TIFF.
  * @param outputPath - Output eroded 1-bit TIFF.
  * @param radius     - Diamond:N radius.
- * @throws ImageMagick failure.
+ * @returns Resolves when the eroded TIFF has been written.
+ * @throws {Error} When path validation or ImageMagick execution fails.
  */
 const erodeMask = async (
   maskPath: string,
   outputPath: string,
   radius: number,
 ): Promise<void> => {
-  await execAsync(`magick ${IM_LIMIT} "${maskPath}" -morphology Erode Diamond:${radius} "${outputPath}"`);
+  const safeMask = normalizeMagickPath(maskPath);
+  const safeOutput = normalizeMagickPath(outputPath, { forbidPercent: true });
+  await runMagick([safeMask, '-morphology', 'Erode', `Diamond:${radius}`, safeOutput]);
 };
 
 /**
@@ -177,14 +207,18 @@ const erodeMask = async (
  * @param mask1Path  - First 1-bit TIFF.
  * @param mask2Path  - Second 1-bit TIFF.
  * @param outputPath - Output 1-bit TIFF.
- * @throws ImageMagick failure.
+ * @returns Resolves when the combined mask TIFF has been written.
+ * @throws {Error} When path validation or ImageMagick execution fails.
  */
 const andMasks = async (
   mask1Path: string,
   mask2Path: string,
   outputPath: string,
 ): Promise<void> => {
-  await execAsync(`magick ${IM_LIMIT} "${mask1Path}" "${mask2Path}" -compose Multiply -composite "${outputPath}"`);
+  const safeMask1 = normalizeMagickPath(mask1Path);
+  const safeMask2 = normalizeMagickPath(mask2Path);
+  const safeOutput = normalizeMagickPath(outputPath, { forbidPercent: true });
+  await runMagick([safeMask1, safeMask2, '-compose', 'Multiply', '-composite', safeOutput]);
 };
 
 /**
@@ -192,13 +226,16 @@ const andMasks = async (
  *
  * @param maskPath   - Input 1-bit TIFF.
  * @param outputPath - Output negated 1-bit TIFF.
- * @throws ImageMagick failure.
+ * @returns Resolves when the negated mask TIFF has been written.
+ * @throws {Error} When path validation or ImageMagick execution fails.
  */
 const notMask = async (
   maskPath: string,
   outputPath: string,
 ): Promise<void> => {
-  await execAsync(`magick ${IM_LIMIT} "${maskPath}" -negate "${outputPath}"`);
+  const safeMask = normalizeMagickPath(maskPath);
+  const safeOutput = normalizeMagickPath(outputPath, { forbidPercent: true });
+  await runMagick([safeMask, '-negate', safeOutput]);
 };
 
 /**
@@ -206,37 +243,38 @@ const notMask = async (
  *
  * ND = (C/255 × 0.61 + M/255 × 0.76 + Y/255 × 0.16 + K/255 × 1.70) × 255
  *
- * Uses sequential ImageMagick -evaluate-multiply on each plate then
- * -evaluate-sequence Add to combine. Output is 8-bit grayscale.
+ * Uses sequential ImageMagick `-evaluate Multiply` on each plate then
+ * `-evaluate-sequence Add` to combine. Output is 8-bit grayscale.
  *
- * @param plates   - Object with C, M, Y, K plate paths.
+ * @param plates     - Object with C, M, Y, K plate paths.
  * @param outputPath - Output ND map TIFF.
- * @throws ImageMagick failure.
+ * @returns Resolves when the ND map TIFF has been written.
+ * @throws {Error} When path validation or ImageMagick execution fails.
  */
 const computeNdMap = async (
   plates: { C: string; M: string; Y: string; K: string },
   outputPath: string,
+  runId: string,
 ): Promise<void> => {
-  const tmpDir = path.dirname(outputPath);
-  const weightedC = path.join(tmpDir, 'nd_w_C.tif');
-  const weightedM = path.join(tmpDir, 'nd_w_M.tif');
-  const weightedY = path.join(tmpDir, 'nd_w_Y.tif');
-  const weightedK = path.join(tmpDir, 'nd_w_K.tif');
+  const safeOutput = normalizeMagickPath(outputPath, { forbidPercent: true });
+  const tmpDir = path.dirname(safeOutput);
+  const weightedC = path.join(tmpDir, `${runId}_nd_w_C.tif`);
+  const weightedM = path.join(tmpDir, `${runId}_nd_w_M.tif`);
+  const weightedY = path.join(tmpDir, `${runId}_nd_w_Y.tif`);
+  const weightedK = path.join(tmpDir, `${runId}_nd_w_K.tif`);
 
   try {
-    await execAsync(`magick ${IM_LIMIT} "${plates.C}" -evaluate Multiply ${ND_WEIGHT_C} "${weightedC}"`);
-    await execAsync(`magick ${IM_LIMIT} "${plates.M}" -evaluate Multiply ${ND_WEIGHT_M} "${weightedM}"`);
-    await execAsync(`magick ${IM_LIMIT} "${plates.Y}" -evaluate Multiply ${ND_WEIGHT_Y} "${weightedY}"`);
-    await execAsync(`magick ${IM_LIMIT} "${plates.K}" -evaluate Multiply ${ND_WEIGHT_K} "${weightedK}"`);
+    await runMagick([normalizeMagickPath(plates.C), '-evaluate', 'Multiply', String(ND_WEIGHT_C), weightedC]);
+    await runMagick([normalizeMagickPath(plates.M), '-evaluate', 'Multiply', String(ND_WEIGHT_M), weightedM]);
+    await runMagick([normalizeMagickPath(plates.Y), '-evaluate', 'Multiply', String(ND_WEIGHT_Y), weightedY]);
+    await runMagick([normalizeMagickPath(plates.K), '-evaluate', 'Multiply', String(ND_WEIGHT_K), weightedK]);
 
-    await execAsync(
-      `magick ${IM_LIMIT} "${weightedC}" "${weightedM}" "${weightedY}" "${weightedK}" -evaluate-sequence Add -clamp "${outputPath}"`,
-    );
+    await runMagick([weightedC, weightedM, weightedY, weightedK, '-evaluate-sequence', 'Add', '-clamp', safeOutput]);
   } finally {
-    await quietUnlink(weightedC);
-    await quietUnlink(weightedM);
-    await quietUnlink(weightedY);
-    await quietUnlink(weightedK);
+    await quietUnlinkAsync(weightedC);
+    await quietUnlinkAsync(weightedM);
+    await quietUnlinkAsync(weightedY);
+    await quietUnlinkAsync(weightedK);
   }
 };
 
@@ -246,14 +284,18 @@ const computeNdMap = async (
  * @param platePath    - 8-bit grayscale plate.
  * @param trapZonePath - 1-bit trap zone mask.
  * @param outputPath   - Output 8-bit trapped plate.
- * @throws ImageMagick failure.
+ * @returns Resolves when the trapped plate TIFF has been written.
+ * @throws {Error} When path validation or ImageMagick execution fails.
  */
 const applyTrapZone = async (
   platePath: string,
   trapZonePath: string,
   outputPath: string,
 ): Promise<void> => {
-  await execAsync(`magick ${IM_LIMIT} "${platePath}" "${trapZonePath}" -compose Lighten -composite "${outputPath}"`);
+  const safePlate = normalizeMagickPath(platePath);
+  const safeTrapZone = normalizeMagickPath(trapZonePath);
+  const safeOutput = normalizeMagickPath(outputPath, { forbidPercent: true });
+  await runMagick([safePlate, safeTrapZone, '-compose', 'Lighten', '-composite', safeOutput]);
 };
 
 /**
@@ -262,11 +304,12 @@ const applyTrapZone = async (
  * Uses ImageMagick 3-image composite: original + eroded + mask → masked composite.
  * Mask is 1-bit (white=keep eroded, black=keep original).
  *
- * @param platePath    - 8-bit grayscale plate.
- * @param erodedPath   - 8-bit eroded plate.
- * @param maskPath     - 1-bit mask where choke applies (white=choke zone).
- * @param outputPath   - Output 8-bit choked plate.
- * @throws ImageMagick failure.
+ * @param platePath  - 8-bit grayscale plate.
+ * @param erodedPath - 8-bit eroded plate.
+ * @param maskPath   - 1-bit mask where choke applies (white=choke zone).
+ * @param outputPath - Output 8-bit choked plate.
+ * @returns Resolves when the choked plate TIFF has been written.
+ * @throws {Error} When path validation or ImageMagick execution fails.
  */
 const applyChoke = async (
   platePath: string,
@@ -274,9 +317,11 @@ const applyChoke = async (
   maskPath: string,
   outputPath: string,
 ): Promise<void> => {
-  await execAsync(
-    `magick ${IM_LIMIT} "${erodedPath}" "${platePath}" "${maskPath}" -composite "${outputPath}"`,
-  );
+  const safePlate = normalizeMagickPath(platePath);
+  const safeEroded = normalizeMagickPath(erodedPath);
+  const safeMask = normalizeMagickPath(maskPath);
+  const safeOutput = normalizeMagickPath(outputPath, { forbidPercent: true });
+  await runMagick([safeEroded, safePlate, safeMask, '-composite', safeOutput]);
 };
 
 /**
@@ -288,8 +333,8 @@ const applyChoke = async (
  * @param workDir      - Temp directory for intermediates.
  * @param trapWidth    - Full trap width in pixels.
  * @param baseName     - Base name for intermediate files.
- * @returns Path to trapped lighter plate, or null if no trap applied.
- * @throws ImageMagick failure.
+ * @returns Path to trapped lighter plate, or `null` if no valid trap output was produced.
+ * @throws {Error} When path validation or ImageMagick execution fails.
  */
 const trapPair = async (
   lighterPlate: string,
@@ -306,15 +351,14 @@ const trapPair = async (
     // --- Step limit: edge_strength = ND_dilate - ND_erode ---
     const ndDil = p('nd_dil');
     const ndEro = p('nd_ero');
-    const edgeStrength = p('edge');
     const stepMask = p('step');
     await dilateMask(ndMapPath, ndDil, trapWidth);
     await erodeMask(ndMapPath, ndEro, trapWidth);
-    await execAsync(`magick ${IM_LIMIT} "${ndDil}" "${ndEro}" -compose Subtract -composite -threshold ${STEP_LIMIT_THRESHOLD}% "${stepMask}"`);
+    await runMagick([ndDil, ndEro, '-compose', 'Subtract', '-composite', '-threshold', `${STEP_LIMIT_THRESHOLD_PERCENT}%`, stepMask]);
 
-    // --- Centerline mask: edge_strength < CENTERLINE_THRESHOLD ---
+    // --- Centerline mask: edge_strength < CENTERLINE_THRESHOLD_PERCENT% ---
     const centerlineMask = p('centerline');
-    await execAsync(`magick ${IM_LIMIT} "${ndDil}" "${ndEro}" -compose Subtract -composite -threshold ${CENTERLINE_THRESHOLD}% -negate "${centerlineMask}"`);
+    await runMagick([ndDil, ndEro, '-compose', 'Subtract', '-composite', '-threshold', `${CENTERLINE_THRESHOLD_PERCENT}%`, '-negate', centerlineMask]);
 
     // --- Normal trap (step_mask AND NOT centerline) ---
     const notCenterline = p('not_cl');
@@ -336,21 +380,25 @@ const trapPair = async (
     const lighterDilFull = p('dil_full');
     await dilateMask(lighterMask, lighterDilFull, trapWidth);
     const normalZone = p('normal_zone');
+    const normalZoneDarker = p('normal_zone_darker');
+    const normalZoneFinal = p('normal_zone_final');
     await andMasks(lighterDilFull, notLighter, normalZone);
-    await andMasks(normalZone, darkerMask, normalZone);
-    await andMasks(normalZone, normalTrapMask, normalZone);
+    await andMasks(normalZone, darkerMask, normalZoneDarker);
+    await andMasks(normalZoneDarker, normalTrapMask, normalZoneFinal);
 
     // --- Centerline trap zone: dilate(lighter, half) AND NOT lighter AND darker AND centerline ---
     const lighterDilHalf = p('dil_half');
     await dilateMask(lighterMask, lighterDilHalf, halfWidth);
     const centerlineZone = p('cl_zone');
+    const centerlineZoneDarker = p('cl_zone_darker');
+    const centerlineZoneFinal = p('cl_zone_final');
     await andMasks(lighterDilHalf, notLighter, centerlineZone);
-    await andMasks(centerlineZone, darkerMask, centerlineZone);
-    await andMasks(centerlineZone, centerlineMask, centerlineZone);
+    await andMasks(centerlineZone, darkerMask, centerlineZoneDarker);
+    await andMasks(centerlineZoneDarker, centerlineMask, centerlineZoneFinal);
 
     // --- Combined trap zone = normal_zone OR centerline_zone ---
     const combinedZone = p('combined');
-    await execAsync(`magick ${IM_LIMIT} "${normalZone}" "${centerlineZone}" -compose Lighten -composite "${combinedZone}"`);
+    await runMagick([normalZoneFinal, centerlineZoneFinal, '-compose', 'Lighten', '-composite', combinedZone]);
 
     // --- Apply to lighter plate ---
     const trappedLighter = p('trapped');
@@ -359,15 +407,17 @@ const trapPair = async (
     if (await isFileValid(trappedLighter)) {
       return trappedLighter;
     }
+    await quietUnlinkAsync(trappedLighter);
     return null;
   } finally {
     // Cleanup all intermediates except 'trapped' (returned to caller)
     for (const suffix of [
-      'nd_dil', 'nd_ero', 'edge', 'step', 'centerline', 'not_cl',
+      'nd_dil', 'nd_ero', 'step', 'centerline', 'not_cl',
       'normal_trap', 'darker', 'lighter', 'not_lighter',
-      'dil_full', 'normal_zone', 'dil_half', 'cl_zone', 'combined',
+      'dil_full', 'normal_zone', 'normal_zone_darker', 'normal_zone_final',
+      'dil_half', 'cl_zone', 'cl_zone_darker', 'cl_zone_final', 'combined',
     ]) {
-      await quietUnlink(p(suffix));
+      await quietUnlinkAsync(p(suffix));
     }
   }
 };
@@ -382,43 +432,53 @@ const trapPair = async (
  * @param plates    - Object with C, M, Y, K plate paths (will be modified in place).
  * @param workDir   - Temp directory.
  * @param trapWidth - Choke width in pixels.
- * @throws ImageMagick failure.
+ * @returns Resolves once CMY keepaway has been applied.
+ * @throws {Error} When path validation or ImageMagick execution fails.
  */
 const applyKKeepaway = async (
   plates: { C: string; M: string; Y: string; K: string },
   workDir: string,
   trapWidth: number,
+  runId: string,
+  createdPaths: string[],
 ): Promise<void> => {
-  const kMask = path.join(workDir, 'keepaway_k_mask.tif');
-  const kNearBlack = path.join(workDir, 'keepaway_k_nearblack.tif');
-  const kBoundary = path.join(workDir, 'keepaway_k_boundary.tif');
+  const kMask = path.join(workDir, `${runId}_keepaway_k_mask.tif`);
+  const kNearBlack = path.join(workDir, `${runId}_keepaway_k_nearblack.tif`);
+  const kBoundary = path.join(workDir, `${runId}_keepaway_k_boundary.tif`);
+  const kDilated = path.join(workDir, `${runId}_keepaway_k_dil.tif`);
 
   try {
     // K near-black mask: K ≥ 90%
-    await execAsync(`magick ${IM_LIMIT} "${plates.K}" -threshold ${Math.round((NEAR_BLACK_THRESHOLD / 255) * 100)}% "${kNearBlack}"`);
+    const nearBlackPercent = Math.round((NEAR_BLACK_THRESHOLD / BYTE_MAX_CHANNEL) * PERCENT_SCALE);
+    await runMagick([normalizeMagickPath(plates.K), '-threshold', `${nearBlackPercent}%`, kNearBlack]);
 
     // K boundary = dilate(K_nearblack) AND NOT K_nearblack (edge of near-black zone)
-    const kDilated = path.join(workDir, 'keepaway_k_dil.tif');
     await dilateMask(kNearBlack, kDilated, trapWidth);
     await notMask(kNearBlack, kMask);
     await andMasks(kDilated, kMask, kBoundary);
 
     // Erode CMY at K boundary
     for (const ch of ['C', 'M', 'Y'] as const) {
-      const eroded = path.join(workDir, `keepaway_${ch}_eroded.tif`);
-      await erodeMask(plates[ch], eroded, trapWidth);
-      const choked = path.join(workDir, `keepaway_${ch}_choked.tif`);
-      await applyChoke(plates[ch], eroded, kBoundary, choked);
-      if (await isFileValid(choked)) {
-        plates[ch] = choked;
+      const eroded = path.join(workDir, `${runId}_keepaway_${ch}_eroded.tif`);
+      const choked = path.join(workDir, `${runId}_keepaway_${ch}_choked.tif`);
+      try {
+        await erodeMask(plates[ch], eroded, trapWidth);
+        await applyChoke(plates[ch], eroded, kBoundary, choked);
+        if (await isFileValid(choked)) {
+          plates[ch] = choked;
+          createdPaths.push(choked);
+        } else {
+          await quietUnlinkAsync(choked);
+        }
+      } finally {
+        await quietUnlinkAsync(eroded);
       }
-      await quietUnlink(eroded);
     }
   } finally {
-    await quietUnlink(kMask);
-    await quietUnlink(kNearBlack);
-    await quietUnlink(kBoundary);
-    await quietUnlink(path.join(workDir, 'keepaway_k_dil.tif'));
+    await quietUnlinkAsync(kMask);
+    await quietUnlinkAsync(kNearBlack);
+    await quietUnlinkAsync(kBoundary);
+    await quietUnlinkAsync(kDilated);
   }
 };
 
@@ -429,9 +489,14 @@ const applyKKeepaway = async (
  * step limit and centerline, then applies K keepaway. Returns paths to
  * 4 trapped 8-bit grayscale plate TIFFs.
  *
+ * Superseded intermediate plates (initial separated channels and earlier
+ * keepaway/pair outputs replaced by subsequent steps) remain in `workDir`
+ * and are owned by the caller's `workDir` lifecycle; on failure, all paths
+ * registered in `createdPaths` are unlinked before rethrowing.
+ *
  * @param config - {@link CompositeTrapConfig}.
  * @returns Object with C, M, Y, K trapped plate paths.
- * @throws ImageMagick failure.
+ * @throws {Error} When `trapWidth` is not a positive safe integer, path validation fails, or ImageMagick execution fails.
  *
  * @example
  * ```ts
@@ -440,7 +505,7 @@ const applyKKeepaway = async (
  *   workDir: '/tmp/trap_work',
  *   trapWidth: 7,
  * });
- * // result.C → '/tmp/trap_work/plate_Cyan.tif' (trapped)
+ * // result.C → '/tmp/trap_work/Cyan_Black_trapped.tif' (trapped)
  * // result.K → '/tmp/trap_work/plate_Black.tif' (K keepaway applied to CMY only)
  * ```
  */
@@ -448,70 +513,80 @@ export const trapCompositeCmyk = async (
   config: CompositeTrapConfig,
 ): Promise<{ C: string; M: string; Y: string; K: string }> => {
   const trapWidth = config.trapWidth ?? TRAP_WIDTH;
-  const workDir = config.workDir;
-  const compositePath = config.compositePath;
+  if (!Number.isSafeInteger(trapWidth) || trapWidth <= 0) {
+    throw new Error(`Invalid trapWidth: expected a positive safe integer, got ${trapWidth}`);
+  }
+  const workDir = normalizeMagickPath(config.workDir, { forbidPercent: true });
+  const compositePath = normalizeMagickPath(config.compositePath);
+  const runId = randomUUID();
+  const createdPaths: string[] = [];
 
-  logger.log('Composite trapping started', { compositePath, trapWidth });
+  logger.log('Composite trapping started', { compositePath, trapWidth, runId });
 
   // --- Separate channels ---
   const plates: { C: string; M: string; Y: string; K: string } = {
-    C: path.join(workDir, 'plate_Cyan.tif'),
-    M: path.join(workDir, 'plate_Magenta.tif'),
-    Y: path.join(workDir, 'plate_Yellow.tif'),
-    K: path.join(workDir, 'plate_Black.tif'),
+    C: path.join(workDir, `${runId}_plate_Cyan.tif`),
+    M: path.join(workDir, `${runId}_plate_Magenta.tif`),
+    Y: path.join(workDir, `${runId}_plate_Yellow.tif`),
+    K: path.join(workDir, `${runId}_plate_Black.tif`),
   };
-
-  await separateChannel(compositePath, 'C', plates.C);
-  await separateChannel(compositePath, 'M', plates.M);
-  await separateChannel(compositePath, 'Y', plates.Y);
-  await separateChannel(compositePath, 'K', plates.K);
 
   // --- Compute ND map ---
-  const ndMapPath = path.join(workDir, 'nd_map.tif');
-  await computeNdMap(plates, ndMapPath);
-  logger.debug('ND map computed', { ndMapPath });
+  const ndMapPath = path.join(workDir, `nd_map_${runId}.tif`);
+  try {
+    createdPaths.push(plates.C);
+    await separateChannel(compositePath, 'C', plates.C);
+    createdPaths.push(plates.M);
+    await separateChannel(compositePath, 'M', plates.M);
+    createdPaths.push(plates.Y);
+    await separateChannel(compositePath, 'Y', plates.Y);
+    createdPaths.push(plates.K);
+    await separateChannel(compositePath, 'K', plates.K);
 
-  // --- K keepaway (before pair trapping, modifies CMY plates) ---
-  await applyKKeepaway(plates, workDir, trapWidth);
-  logger.debug('K keepaway applied');
+    await computeNdMap(plates, ndMapPath, runId);
+    logger.debug('ND map computed', { ndMapPath });
 
-  // --- Per-pair trapping ---
-  const plateNameMap: Record<string, keyof typeof plates> = {
-    Cyan: 'C',
-    Magenta: 'M',
-    Yellow: 'Y',
-    Black: 'K',
-  };
+    // --- K keepaway (before pair trapping, modifies CMY plates) ---
+    await applyKKeepaway(plates, workDir, trapWidth, runId, createdPaths);
+    logger.debug('K keepaway applied');
 
-  for (const pair of TRAP_PAIRS) {
-    const lighterKey = plateNameMap[pair.lighter];
-    const darkerKey = plateNameMap[pair.darker];
-    if (lighterKey === undefined || darkerKey === undefined) {
-      continue;
+    // --- Per-pair trapping ---
+    for (const pair of TRAP_PAIRS) {
+      const lighterKey = PLATE_NAME_MAP[pair.lighter];
+      const darkerKey = PLATE_NAME_MAP[pair.darker];
+      if (lighterKey === undefined || darkerKey === undefined) {
+        continue;
+      }
+      const baseName = `${runId}_${pair.lighter}_${pair.darker}`;
+
+      logger.debug('Trapping pair', { lighter: pair.lighter, darker: pair.darker });
+
+      const trapped = await trapPair(
+        plates[lighterKey],
+        plates[darkerKey],
+        ndMapPath,
+        workDir,
+        trapWidth,
+        baseName,
+      );
+
+      if (trapped) {
+        plates[lighterKey] = trapped;
+        createdPaths.push(trapped);
+        logger.debug('Trap applied', { pair: baseName, trappedPath: trapped });
+      } else {
+        logger.warn('Trap output invalid, keeping original', { pair: baseName });
+      }
     }
-    const baseName = `${pair.lighter}_${pair.darker}`;
-
-    logger.debug('Trapping pair', { lighter: pair.lighter, darker: pair.darker });
-
-    const trapped = await trapPair(
-      plates[lighterKey],
-      plates[darkerKey],
-      ndMapPath,
-      workDir,
-      trapWidth,
-      baseName,
-    );
-
-    if (trapped) {
-      plates[lighterKey] = trapped;
-      logger.debug('Trap applied', { pair: baseName, trappedPath: trapped });
-    } else {
-      logger.warn('Trap output invalid, keeping original', { pair: baseName });
+  } catch (error) {
+    for (const createdPath of createdPaths) {
+      await quietUnlinkAsync(createdPath);
     }
+    throw error;
+  } finally {
+    // Cleanup ND map even if trapping fails midway.
+    await quietUnlinkAsync(ndMapPath);
   }
-
-  // Cleanup ND map
-  await quietUnlink(ndMapPath);
 
   logger.log('Composite trapping complete', {
     C: plates.C, M: plates.M, Y: plates.Y, K: plates.K,

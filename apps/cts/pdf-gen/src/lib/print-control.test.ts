@@ -1,6 +1,21 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mockFindFirst = vi.fn();
+const mockLoggerLog = vi.fn();
+const mockStorageRead = vi.fn();
+
+vi.mock('@publix/core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@publix/core')>();
+  return {
+    ...actual,
+    createLogger: () => ({
+      debug: vi.fn(),
+      log: mockLoggerLog,
+      warn: vi.fn(),
+      error: vi.fn(),
+    }),
+  };
+});
 
 vi.mock('@publix/cts-db', () => ({
   prisma: {
@@ -10,7 +25,13 @@ vi.mock('@publix/cts-db', () => ({
   },
 }));
 
-const { fetchPrintControl } = await import('./print-control.js');
+vi.mock('./storage.js', () => ({
+  storage: {
+    read: mockStorageRead,
+  },
+}));
+
+const { fetchPrintControl, readPrintControlFile } = await import('./print-control.js');
 
 const mockRow = {
   uid: 'pc-001',
@@ -47,6 +68,8 @@ const mockRow = {
     pdfTarget: { type: 'LOCAL', filename: '%M_%YYYY%MM%DD_%P' },
     pressPdfTarget: null,
     tiffTarget: { type: 'LOCAL', filename: '%M_%YYYY%MM%DD_%P.tif' },
+    pdfStandard: null,
+    pdfx4OutputIntent: null,
   },
 };
 
@@ -72,6 +95,8 @@ const mockRowNoOutput = {
 
 beforeEach(() => {
   mockFindFirst.mockReset();
+  mockLoggerLog.mockReset();
+  mockStorageRead.mockReset();
 });
 
 describe('fetchPrintControl', () => {
@@ -135,6 +160,8 @@ describe('fetchPrintControl', () => {
             pdfTarget: true,
             pressPdfTarget: true,
             tiffTarget: true,
+            pdfStandard: true,
+            pdfx4OutputIntent: true,
           },
         },
       },
@@ -161,6 +188,8 @@ describe('fetchPrintControl', () => {
         pdfTarget: { type: 'LOCAL', filename: '%M_%YYYY%MM%DD_%P' },
         pressPdfTarget: null,
         tiffTarget: { type: 'LOCAL', filename: '%M_%YYYY%MM%DD_%P.tif' },
+        pdfStandardRaw: null,
+        pdfx4OutputIntent: null,
       },
       mediaId: 1,
       editionId: 1,
@@ -191,6 +220,8 @@ describe('fetchPrintControl', () => {
         pdfTarget: { type: 'LOCAL', filename: '%M_%YYYY%MM%DD_%P' },
         pressPdfTarget: null,
         tiffTarget: { type: 'LOCAL', filename: '%M_%YYYY%MM%DD_%P.tif' },
+        pdfStandardRaw: null,
+        pdfx4OutputIntent: null,
       },
       mediaId: 1,
       editionId: 1,
@@ -223,16 +254,129 @@ describe('fetchPrintControl', () => {
     });
   });
 
+  it('returns PDF/X-4 fields for a PDFX4 output row', async () => {
+    mockFindFirst.mockResolvedValue({
+      ...mockRow,
+      output: {
+        ...mockRow.output,
+        enablePdf: false,
+        enablePressPdf: true,
+        enableTiff: false,
+        pdfStandard: 'PDFX4',
+        pdfx4OutputIntent: 'fogra39',
+      },
+    });
+    const result = await fetchPrintControl('INIT');
+    expect(result?.output?.pdfStandardRaw).toBe('PDFX4');
+    expect(result?.output?.pdfx4OutputIntent).toBe('fogra39');
+  });
+
   it('uses the provided status parameter in the query', async () => {
     mockFindFirst.mockResolvedValue(null);
 
     await fetchPrintControl('PDF');
 
-    const call = mockFindFirst.mock.calls[0]![0] as {
+    const call = mockFindFirst.mock.calls[0]?.[0] as {
       where: { status: string };
       orderBy: { pressedAt: string };
+    } | undefined;
+    expect(call?.where.status).toBe('PDF');
+    expect(call?.orderBy.pressedAt).toBe('asc');
+  });
+
+  it('returns raw pdfStandardRaw for unsupported DB values so generatePressPdf handles them per job', async () => {
+    mockFindFirst.mockResolvedValue({
+      ...mockRow,
+      output: { ...mockRow.output, pdfStandard: 'PDFX3' },
+    });
+    const result = await fetchPrintControl('INIT');
+    expect(result?.output?.pdfStandardRaw).toBe('PDFX3');
+  });
+
+  it('preserves raw pdfStandardRaw and pdfx4OutputIntent values for validation in generatePressPdf', async () => {
+    mockFindFirst.mockResolvedValueOnce({
+      ...mockRow,
+      output: { ...mockRow.output, pdfStandard: 'NONE', pdfx4OutputIntent: 'fogra39' },
+    });
+    const noneResult = await fetchPrintControl('INIT');
+    expect(noneResult?.output?.pdfStandardRaw).toBe('NONE');
+    expect(noneResult?.output?.pdfx4OutputIntent).toBe('fogra39');
+
+    mockFindFirst.mockResolvedValueOnce({
+      ...mockRow,
+      output: { ...mockRow.output, pdfStandard: 'PDFX4', pdfx4OutputIntent: null },
+    });
+    const pdfx4Null = await fetchPrintControl('INIT');
+    expect(pdfx4Null?.output?.pdfStandardRaw).toBe('PDFX4');
+    expect(pdfx4Null?.output?.pdfx4OutputIntent).toBeNull();
+  });
+
+  it('does not log FTP credentials when logging a fetched PrintControl target', async () => {
+    mockFindFirst.mockResolvedValue({
+      ...mockRow,
+      output: {
+        ...mockRow.output,
+        pdfStandard: 'PDFX4',
+        pdfx4OutputIntent: 'fogra39',
+        pdfTarget: {
+          type: 'FTP',
+          filename: '%M_%P',
+          ftp_host: 'ftp.example.com',
+          ftp_user: 'secret-user',
+          ftp_passwd: 'super-secret-pass',
+        },
+      },
+    });
+
+    await fetchPrintControl('INIT');
+
+    const serialized = JSON.stringify(mockLoggerLog.mock.calls);
+    expect(serialized).not.toContain('secret-user');
+    expect(serialized).not.toContain('super-secret-pass');
+    expect(serialized).not.toContain('ftp_passwd');
+    expect(mockLoggerLog).toHaveBeenCalledWith('Found print control target', {
+      uid: 'pc-001',
+      version: 3,
+      companyUid: 'company-001',
+      pubDate: '20260731',
+      pdfStandardRaw: 'PDFX4',
+      pdfx4OutputIntent: 'fogra39',
+      hasOutput: true,
+    });
+  });
+});
+
+describe('readPrintControlFile', () => {
+  const sampleTarget = {
+    uid: 'pc-001',
+    version: 3,
+    companyUid: 'company-001',
+    pubDate: '20260731',
+    output: null,
+    mediaId: 1,
+    editionId: 1,
+    sectionCode: 'A1',
+    regionCode: 'S',
+    adRegionCode: null,
+    page: 1,
+    colorType: 'CMYK' as const,
+  };
+
+  it('returns parsed DocumentData when valid', async () => {
+    const validDoc = {
+      width: 257,
+      height: 370,
+      columns: 6,
+      gap: 3,
+      pages: [{ id: 'p-1', children: [] }],
     };
-    expect(call.where.status).toBe('PDF');
-    expect(call.orderBy.pressedAt).toBe('asc');
+    mockStorageRead.mockResolvedValueOnce(Buffer.from(JSON.stringify(validDoc)));
+
+    await expect(readPrintControlFile(sampleTarget)).resolves.toEqual(validDoc);
+  });
+
+  it('throws when JSON does not satisfy DocumentData shape', async () => {
+    mockStorageRead.mockResolvedValueOnce(Buffer.from(JSON.stringify({ pages: [] })));
+    await expect(readPrintControlFile(sampleTarget)).rejects.toThrow(/not valid DocumentData/);
   });
 });

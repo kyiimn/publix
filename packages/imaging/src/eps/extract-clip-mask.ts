@@ -15,18 +15,25 @@
  * @module eps/extract-clip-mask
  */
 
-import { exec } from 'node:child_process';
-import { promises as fs } from 'node:fs';
-import { constants as fsConstants } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { constants as fsConstants, promises as fs } from 'node:fs';
 import * as path from 'node:path';
-import { createLogger, getTempDir } from '@publix/core';
 import { promisify } from 'node:util';
-import { isFileValid, quietUnlink } from '../lib/file-utils.js';
+import { createLogger, getTempDir, isFileValid, quietUnlinkAsync } from '@publix/core';
+import {
+  IMAGING_EXEC_OPTIONS,
+  assertSafeCliPath,
+  normalizeMagickPath,
+} from '../image/image-to-pdf.js';
 import { tracePbmToSvg } from './potrace-runner.js';
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 const logger = createLogger('extract-clip-mask');
+
+/** Maximum buffered stdout/stderr for ImageMagick 8BIM SVG extraction. */
+const BIM_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
 
 /** File extensions that contain vector paths suitable for Inkscape conversion. */
 const VECTOR_EXTENSIONS = new Set(['.eps', '.ai', '.pdf', '.svg']);
@@ -44,18 +51,38 @@ export type ClipPathStrategy = '8bim-only' | 'inkscape-threshold';
 /** path 개수 임계값 — 이 값을 초과하면 도면으로 판정. */
 const CLIP_PATH_COUNT_THRESHOLD = 100;
 
+/** SVG 벡터 프리미티브(`<path>`, `<polygon>`, `<polyline>`) 탐지 정규식. */
+const VECTOR_PRIMITIVE_REGEX = /<(?:path|polygon|polyline)\b/g;
+
+/** 표준 색공간별 기본 채널 수 및 마스크 이진화 임계값. */
+const STANDARD_CHANNELS_RGB = 3;
+const STANDARD_CHANNELS_CMYK = 4;
+const STANDARD_CHANNELS_GRAY = 1;
+const MASK_THRESHOLD_PERCENT = '50%';
+
+/**
+ * SVG 문자열 내 벡터 프리미티브(`<path>`, `<polygon>`, `<polyline>`) 개수를 반환한다.
+ *
+ * @param svgContent - 검사할 SVG 파일 내용
+ * @returns 벡터 프리미티브 개수
+ * @throws This function does not throw.
+ */
+const countVectorPrimitives = (svgContent: string): number =>
+  (svgContent.match(VECTOR_PRIMITIVE_REGEX) ?? []).length;
+
 /**
  * Inkscape 로 추출한 SVG 가 클립 경로가 아니라 도면인지 검증한다.
  *
- * path 개수가 {@link CLIP_PATH_COUNT_THRESHOLD} 를 초과하면
+ * 벡터 프리미티브 개수가 {@link CLIP_PATH_COUNT_THRESHOLD} 를 초과하면
  * Illustrator 도면으로 판정하여 `false` 를 반환한다.
  *
  * @param svgContent - 검사할 SVG 파일 내용
  * @returns 클립 경로로 사용 가능하면 `true`
+ * @throws This function does not throw.
  */
 const isClipPathSvg = (svgContent: string): boolean => {
-  const pathCount = (svgContent.match(/<path/g) ?? []).length;
-  return pathCount > 0 && pathCount <= CLIP_PATH_COUNT_THRESHOLD;
+  const vectorCount = countVectorPrimitives(svgContent);
+  return vectorCount > 0 && vectorCount <= CLIP_PATH_COUNT_THRESHOLD;
 };
 
 /**
@@ -80,35 +107,48 @@ const isClipPathSvg = (svgContent: string): boolean => {
  * @returns Absolute path to the generated temporary SVG file, or `null`
  *   if no usable clip path was found. Caller **must** delete the file
  *   after use.
- * @throws Never — all errors are caught and result in `null`.
+ * @throws This function does not throw — all errors are caught and result in `null`.
  */
 export const extractClipPathAsSvg = async (
   sourceFilePath: string,
   strategy: ClipPathStrategy = 'inkscape-threshold',
 ): Promise<string | null> => {
-  const tempFileName = `clipping_path_${Date.now()}_${Math.random().toString(36).substring(7)}.svg`;
+  const tempFileName = `clipping_path_${randomUUID()}.svg`;
   const destSvgPath = path.join(await getTempDir(), tempFileName);
 
   try {
     await fs.access(sourceFilePath, fsConstants.F_OK);
 
     // --- Stage 1: ImageMagick 8BIM (Photoshop Clipping Path) ---
+    let bimStdout = '';
     try {
-      const { stdout } = await execAsync(
-        `magick identify -quiet -format "%[8BIM:1999,2998]" "${sourceFilePath}[0]"`,
-        { maxBuffer: 64 * 1024 * 1024 },
+      const safeMagickSource = normalizeMagickPath(sourceFilePath);
+      const result = await execFileAsync(
+        'magick',
+        ['identify', '-quiet', '-format', '%[8BIM:1999,2998]', `${safeMagickSource}[0]`],
+        { timeout: IMAGING_EXEC_OPTIONS.timeout, maxBuffer: BIM_MAX_BUFFER_BYTES },
       );
-      // EPS는 EPT(벡터) + TIFF(미리보기) 2개 프레임을 가질 수 있다. `[0]` 없이 추출하면
-      // 두 프레임의 동일한 8BIM 클리핑 패스가 각각 출력되어 `<svg>` 문서가 2개 연결되고,
-      // 두 번째 `<?xml` 선언이 문서 중간에 와서 libxml2가 "XML declaration allowed only at
-      // the start of the document" 오류로 거부한다. 첫 프레임([0])만 추출해 중복을 막는다.
-      await fs.writeFile(destSvgPath, stdout.replace(/^\s+/, ''));
-    } catch {
-      /* Magick error — proceed to Inkscape fallback */
+      bimStdout = result.stdout;
+    } catch (error) {
+      logger.debug('ImageMagick 8BIM extraction failed; proceeding to Inkscape fallback', { error });
     }
 
-    if (await isFileValid(destSvgPath)) {
-      return destSvgPath;
+    // EPS는 EPT(벡터) + TIFF(미리보기) 2개 프레임을 가질 수 있다. `[0]` 없이 추출하면
+    // 두 프레임의 동일한 8BIM 클리핑 패스가 각각 출력되어 `<svg>` 문서가 2개 연결되고,
+    // 두 번째 `<?xml` 선언이 문서 중간에 와서 libxml2가 "XML declaration allowed only at
+    // the start of the document" 오류로 거부한다. 첫 프레임([0])만 추출해 중복을 막는다.
+    const trimmedBim = bimStdout.replace(/^\s+/, '');
+    if (trimmedBim.includes('<svg') || trimmedBim.includes('<path')) {
+      try {
+        await fs.writeFile(destSvgPath, trimmedBim);
+      } catch (writeError) {
+        await quietUnlinkAsync(destSvgPath);
+        throw writeError;
+      }
+      if (await isFileValid(destSvgPath)) {
+        return destSvgPath;
+      }
+      await quietUnlinkAsync(destSvgPath);
     }
 
     // --- Stage 2: Inkscape (Vector Conversion Fallback) ---
@@ -116,24 +156,28 @@ export const extractClipPathAsSvg = async (
 
     if (!VECTOR_EXTENSIONS.has(ext)) {
       logger.debug('Skipping Inkscape for non-vector format', { ext });
-      await quietUnlink(destSvgPath);
+      await quietUnlinkAsync(destSvgPath);
       return null;
     }
 
     if (strategy === '8bim-only') {
       logger.debug('8BIM-only strategy: skipping Inkscape fallback');
-      await quietUnlink(destSvgPath);
+      await quietUnlinkAsync(destSvgPath);
       return null;
     }
 
     // strategy === 'inkscape-threshold'
-    const inkscapeCommand = `inkscape "${sourceFilePath}" --export-type=svg --export-plain-svg --export-filename="${destSvgPath}"`;
-
     try {
-      await execAsync(inkscapeCommand);
+      const safeInkscapeInput = assertSafeCliPath(sourceFilePath, 'Inkscape');
+      const safeInkscapeOutput = assertSafeCliPath(destSvgPath, 'Inkscape');
+      await execFileAsync(
+        'inkscape',
+        [safeInkscapeInput, '--export-type=svg', '--export-plain-svg', `--export-filename=${safeInkscapeOutput}`],
+        IMAGING_EXEC_OPTIONS,
+      );
     } catch (error) {
       logger.warn('Inkscape conversion failed', { error });
-      await quietUnlink(destSvgPath);
+      await quietUnlinkAsync(destSvgPath);
       return null;
     }
 
@@ -141,41 +185,37 @@ export const extractClipPathAsSvg = async (
     if (await isFileValid(destSvgPath)) {
       const rawSvg = await fs.readFile(destSvgPath, 'utf-8');
 
-      const hasVectorPath =
-        rawSvg.includes('<path') ||
-        rawSvg.includes('<polygon') ||
-        rawSvg.includes('<polyline');
-
-      if (!hasVectorPath) {
+      const vectorCount = countVectorPrimitives(rawSvg);
+      if (vectorCount === 0) {
         logger.debug('SVG has no vector paths — likely raster wrapper');
-        await quietUnlink(destSvgPath);
+        await quietUnlinkAsync(destSvgPath);
         return null;
       }
 
       if (!isClipPathSvg(rawSvg)) {
         logger.debug('Inkscape SVG has too many paths — treating as illustration, not clip', {
-          pathCount: (rawSvg.match(/<path/g) ?? []).length,
+          pathCount: vectorCount,
         });
-        await quietUnlink(destSvgPath);
+        await quietUnlinkAsync(destSvgPath);
         return null;
       }
 
       // Strip decorative attributes for clean mask usage
       const cleanSvg = rawSvg
-        .replace(/style="[^"]*"/g, '')
-        .replace(/fill="[^"]*"/g, '')
-        .replace(/stroke="[^"]*"/g, '');
+        .replace(/\bstyle=(["'])[^"']*\1/g, '')
+        .replace(/\bfill=(["'])[^"']*\1/g, '')
+        .replace(/\bstroke=(["'])[^"']*\1/g, '');
 
       await fs.writeFile(destSvgPath, cleanSvg);
       return destSvgPath;
     }
 
     // All attempts failed
-    await quietUnlink(destSvgPath);
+    await quietUnlinkAsync(destSvgPath);
     return null;
   } catch (error) {
     logger.error('extractClipPathAsSvg failed', { error });
-    await quietUnlink(destSvgPath);
+    await quietUnlinkAsync(destSvgPath);
     return null;
   }
 };
@@ -194,36 +234,45 @@ export const extractClipPathAsSvg = async (
  * @param sourceFilePath - Absolute path to the source image file.
  * @returns Absolute path to the generated temporary SVG file, or `null`
  *   if no extra channel was found. Caller **must** delete the file after use.
- * @throws Never — all errors are caught and result in `null`.
+ * @throws This function does not throw — all errors are caught and result in `null`.
  */
 export const extractMaskChannelAsSvg = async (
   sourceFilePath: string,
 ): Promise<string | null> => {
-  const uniqueId = `${Date.now()}_${Math.random().toString(36).substring(7)}`;
+  const uniqueId = randomUUID();
   const baseTempDir = await getTempDir();
   const tempDir = path.join(baseTempDir, `channels_${uniqueId}`);
   const destSvgPath = path.join(baseTempDir, `mask_channel_${uniqueId}.svg`);
+  let keepOutput = false;
 
   try {
     await fs.access(sourceFilePath, fsConstants.F_OK);
-    await fs.mkdir(tempDir, { recursive: true });
+    const safeTempDir = normalizeMagickPath(tempDir, { forbidPercent: true });
+    await fs.mkdir(safeTempDir, { recursive: true });
+    const safeSourcePath = normalizeMagickPath(sourceFilePath);
 
     // --- Stage 1: Identify colorspace ---
     let colorspace = 'RGB';
     try {
-      const { stdout } = await execAsync(
-        `magick identify -format "%[colorspace]" "${sourceFilePath}[0]"`,
+      const { stdout } = await execFileAsync(
+        'magick',
+        ['identify', '-format', '%[colorspace]', `${safeSourcePath}[0]`],
+        IMAGING_EXEC_OPTIONS,
       );
       colorspace = stdout.trim().toUpperCase();
-    } catch {
-      logger.warn('Colorspace identification failed');
+    } catch (error) {
+      logger.warn('Colorspace identification failed', { sourceFilePath, error });
       return null;
     }
 
     // --- Stage 2: Separate all channels ---
-    const splitCommand = `magick "${sourceFilePath}[0]" -separate "${path.join(tempDir, 'ch_%d.pbm')}"`;
+    const channelPattern = path.join(safeTempDir, 'ch_%d.pbm');
     try {
-      await execAsync(splitCommand);
+      await execFileAsync(
+        'magick',
+        [`${safeSourcePath}[0]`, '-separate', channelPattern],
+        IMAGING_EXEC_OPTIONS,
+      );
     } catch (error) {
       logger.error('Channel separation failed', { error });
       return null;
@@ -234,18 +283,18 @@ export const extractMaskChannelAsSvg = async (
     const channelFiles = files
       .filter((f) => f.startsWith('ch_') && f.endsWith('.pbm'))
       .sort((a, b) => {
-        const numA = parseInt(a.match(/(\d+)/)?.[0] ?? '0');
-        const numB = parseInt(b.match(/(\d+)/)?.[0] ?? '0');
+        const numA = Number.parseInt(a.match(/(\d+)/)?.[0] ?? '0', 10);
+        const numB = Number.parseInt(b.match(/(\d+)/)?.[0] ?? '0', 10);
         return numA - numB;
       });
 
     const totalChannels = channelFiles.length;
 
-    let standardChannelCount = 3; // RGB default
+    let standardChannelCount = STANDARD_CHANNELS_RGB; // RGB default
     if (colorspace.includes('CMYK')) {
-      standardChannelCount = 4;
+      standardChannelCount = STANDARD_CHANNELS_CMYK;
     } else if (colorspace.includes('GRAY')) {
-      standardChannelCount = 1;
+      standardChannelCount = STANDARD_CHANNELS_GRAY;
     }
 
     logger.debug('Channel analysis', {
@@ -263,22 +312,31 @@ export const extractMaskChannelAsSvg = async (
     }
 
     // --- Stage 4: Trace extra channel to SVG ---
-    // Guaranteed non-empty: we already returned null when totalChannels <= standardChannelCount
-    const lastChannelFile = channelFiles[channelFiles.length - 1]!;
-    const lastChannelPath = path.join(tempDir, lastChannelFile);
+    const lastChannelFile = channelFiles[channelFiles.length - 1];
+    if (lastChannelFile === undefined) {
+      return null;
+    }
+    const lastChannelPath = normalizeMagickPath(path.join(tempDir, lastChannelFile));
 
     logger.debug('Using mask channel', { channel: lastChannelFile });
 
     // Threshold + negate for Potrace compatibility
-    const processedPbmPath = path.join(tempDir, 'processed_mask.pbm');
-    const prepCommand = `magick "${lastChannelPath}" -threshold 50% -negate "${processedPbmPath}"`;
+    const processedPbmPath = normalizeMagickPath(
+      path.join(tempDir, 'processed_mask.pbm'),
+      { forbidPercent: true },
+    );
 
-    await execAsync(prepCommand);
+    await execFileAsync(
+      'magick',
+      [lastChannelPath, '-threshold', MASK_THRESHOLD_PERCENT, '-negate', processedPbmPath],
+      IMAGING_EXEC_OPTIONS,
+    );
 
     // Potrace: PBM → SVG (backend selected by POTRACE_BACKEND env var)
     await tracePbmToSvg(processedPbmPath, destSvgPath);
 
     if (await isFileValid(destSvgPath)) {
+      keepOutput = true;
       return destSvgPath;
     }
 
@@ -290,13 +348,13 @@ export const extractMaskChannelAsSvg = async (
     // Clean up temp directory
     try {
       await fs.rm(tempDir, { recursive: true, force: true });
-    } catch {
-      /* Ignore cleanup errors */
+    } catch (cleanupError) {
+      logger.warn('Failed to clean up extractMaskChannelAsSvg temp directory', { tempDir, error: cleanupError });
     }
 
     // Remove SVG on failure (kept on success for caller use)
-    if (!(await isFileValid(destSvgPath))) {
-      await quietUnlink(destSvgPath);
+    if (!keepOutput) {
+      await quietUnlinkAsync(destSvgPath);
     }
   }
 };

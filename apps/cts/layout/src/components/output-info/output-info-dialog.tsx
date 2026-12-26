@@ -1,6 +1,21 @@
 import * as React from 'react';
-import { z } from 'zod';
-import type { OutputInfoResponse, OutputTarget, OutputTargetType } from '@publix/cts-dto';
+import {
+  createOutputInfoSchema,
+  type CreateOutputInfoRequest,
+  type OutputInfoResponse,
+  type OutputTarget,
+} from '@publix/cts-dto';
+import {
+  DEFAULT_FTP_PORT,
+  OUTPUT_TARGET_TYPE_OPTIONS,
+  PDF_OUTPUT_INTENT_PRESET_OPTIONS,
+  PDF_STANDARD_OPTIONS,
+  formatErrorMessage,
+  isOutputTargetType,
+  isPdfOutputIntentPresetId,
+  isPdfStandard,
+  type PdfOutputIntentPresetId,
+} from '@publix/dto';
 import {
   Alert,
   AlertDescription,
@@ -31,38 +46,50 @@ import {
 } from '@publix/ui';
 
 const EMPTY_TARGET: OutputTarget = {
-  type: 'LOCAL' as OutputTargetType,
+  type: 'LOCAL',
   filename: '',
-  ftp_port: 21,
+  ftp_port: DEFAULT_FTP_PORT,
 };
 
-const OUTPUT_TARGET_TYPE_ITEMS: ReadonlyArray<{ value: OutputTargetType; label: string }> = [
-  { value: 'LOCAL', label: '로컬' },
-  { value: 'FTP', label: 'FTP' },
-];
+const EMPTY_FORM: CreateOutputInfoRequest = {
+  name: '',
+  enablePdf: false,
+  enablePressPdf: false,
+  enableTiff: false,
+  enableCropMarks: false,
+  enableBleedMarks: false,
+  pdfTarget: null,
+  pressPdfTarget: null,
+  tiffTarget: null,
+  pdfStandard: 'NONE',
+  pdfx4OutputIntent: null,
+};
 
-const outputTargetSchema = z.object({
-  type: z.enum(['LOCAL', 'FTP']),
-  filename: z.string().min(1).max(512),
-  ftp_host: z.string().max(255).optional(),
-  ftp_port: z.number().int().min(1).max(65535).default(21),
-  ftp_user: z.string().max(128).optional(),
-  ftp_passwd: z.string().max(255).optional(),
-});
+const UNKNOWN_INTENT_ERROR_PREFIX = '알 수 없는 PDF/X-4 출력 의도';
 
-const outputInfoFormSchema = z.object({
-  name: z.string().min(1).max(128),
-  enablePdf: z.boolean(),
-  enablePressPdf: z.boolean(),
-  enableTiff: z.boolean(),
-  enableCropMarks: z.boolean(),
-  enableBleedMarks: z.boolean(),
-  pdfTarget: outputTargetSchema.optional().nullable(),
-  pressPdfTarget: outputTargetSchema.optional().nullable(),
-  tiffTarget: outputTargetSchema.optional().nullable(),
-});
-
-export type OutputInfoFormData = z.infer<typeof outputInfoFormSchema>;
+/**
+ * Trims string fields of an output target before schema validation/submission.
+ *
+ * @param target - Optional target object (or `null` / `undefined`).
+ * @returns Trimmed target preserving `null` / `undefined`.
+ * @throws This function does not throw.
+ */
+const trimTargetFields = (
+  target: OutputTarget | null | undefined,
+): OutputTarget | null | undefined => {
+  if (target === null || target === undefined) return target;
+  const trimmedHost = typeof target.ftp_host === 'string' ? target.ftp_host.trim() : undefined;
+  const trimmedUser = typeof target.ftp_user === 'string' ? target.ftp_user.trim() : undefined;
+  const filename = typeof target.filename === 'string' ? target.filename.trim() : '';
+  return {
+    type: target.type,
+    filename,
+    ftp_port: target.type === 'LOCAL' ? DEFAULT_FTP_PORT : target.ftp_port,
+    ...(trimmedHost !== undefined && trimmedHost !== '' && { ftp_host: trimmedHost }),
+    ...(trimmedUser !== undefined && trimmedUser !== '' && { ftp_user: trimmedUser }),
+    ...(typeof target.ftp_passwd === 'string' && target.ftp_passwd !== '' && { ftp_passwd: target.ftp_passwd }),
+  };
+};
 
 const FILENAME_KEYS = [
   { key: '%M', label: '매체ID(2자리)' },
@@ -76,24 +103,37 @@ const FILENAME_KEYS = [
   { key: '%DD', label: '게재일 (2자리)' },
 ] as const;
 
-interface TargetSectionProps {
+type TargetSectionProps = {
+  idPrefix: string;
   label: string;
-  enabled: boolean;
   target: OutputTarget | null | undefined;
-  onTargetChange: (target: OutputTarget | null | undefined) => void;
-}
+  onTargetChange: (target: OutputTarget | null) => void;
+  errors?: string[] | undefined;
+};
 
 /**
  * Renders a target configuration section (type, filename, FTP fields).
- * Inputs are disabled when the parent enable checkbox is off,
- * but existing values are preserved (not cleared) so users can toggle freely.
  *
  * @param props - {@link TargetSectionProps}
  * @returns The rendered target section.
+ * @throws This component does not throw.
  */
-function TargetSection({ label, enabled, target, onTargetChange }: TargetSectionProps): React.ReactElement {
+const TargetSection = ({
+  idPrefix,
+  label,
+  target,
+  onTargetChange,
+  errors,
+}: TargetSectionProps): React.ReactElement => {
   const current = target ?? EMPTY_TARGET;
   const isFtp = current.type === 'FTP';
+  const [portText, setPortText] = React.useState<string>(String(current.ftp_port));
+
+  React.useEffect(() => {
+    if (!Number.isNaN(current.ftp_port)) {
+      setPortText(String(current.ftp_port));
+    }
+  }, [current.ftp_port]);
 
   const update = React.useCallback(
     (patch: Partial<OutputTarget>) => {
@@ -102,21 +142,49 @@ function TargetSection({ label, enabled, target, onTargetChange }: TargetSection
     [current, onTargetChange],
   );
 
+  const updateOptionalString = React.useCallback(
+    (key: 'ftp_host' | 'ftp_user' | 'ftp_passwd', rawValue: string) => {
+      if (rawValue === '') {
+        const { [key]: _removed, ...rest } = current;
+        onTargetChange(rest);
+        return;
+      }
+      onTargetChange({ ...current, [key]: rawValue });
+    },
+    [current, onTargetChange],
+  );
+
+  const hasErrors = errors !== undefined && errors.length > 0;
+  const errorId = `${idPrefix}-target-error`;
+  const hasFilenameError = errors?.some((msg) => msg.startsWith('filename:')) ?? false;
+  const hasFtpHostError = errors?.some((msg) => msg.startsWith('ftp_host:')) ?? false;
+  const hasPortError = errors?.some((msg) => msg.startsWith('ftp_port:')) ?? false;
+  const hasFtpUserError = errors?.some((msg) => msg.startsWith('ftp_user:')) ?? false;
+  const hasFtpPasswdError = errors?.some((msg) => msg.startsWith('ftp_passwd:')) ?? false;
+
   return (
-    <div className={`space-y-3 border p-3 ${enabled ? 'opacity-100' : 'opacity-50 pointer-events-none'}`}>
-      <div className="flex items-center gap-2 font-medium text-sm">{label} 설정</div>
+    <fieldset className="space-y-3 rounded-sm border p-3">
+      <legend className="px-1 font-medium">{label} 설정</legend>
       <div className="grid gap-2">
-        <Label htmlFor={`${label}-type`}>전송 유형</Label>
+        <Label htmlFor={`${idPrefix}-type`}>전송 유형</Label>
         <Select
           value={current.type}
-          items={OUTPUT_TARGET_TYPE_ITEMS}
-          onValueChange={(val) => update({ type: val as OutputTargetType })}
+          items={OUTPUT_TARGET_TYPE_OPTIONS}
+          onValueChange={(val) => {
+            if (!isOutputTargetType(val)) return;
+            if (val !== current.type && Number.isNaN(current.ftp_port)) {
+              setPortText(String(DEFAULT_FTP_PORT));
+              update({ type: val, ftp_port: DEFAULT_FTP_PORT });
+              return;
+            }
+            update({ type: val });
+          }}
         >
-          <SelectTrigger id={`${label}-type`}>
+          <SelectTrigger id={`${idPrefix}-type`} className="w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {OUTPUT_TARGET_TYPE_ITEMS.map((item) => (
+            {OUTPUT_TARGET_TYPE_OPTIONS.map((item) => (
               <SelectItem key={item.value} value={item.value}>
                 {item.label}
               </SelectItem>
@@ -125,10 +193,12 @@ function TargetSection({ label, enabled, target, onTargetChange }: TargetSection
         </Select>
       </div>
       <div className="grid gap-2">
-        <Label htmlFor={`${label}-filename`}>파일명 규칙 (확장자 제외) <span className="text-destructive">*</span></Label>
+        <Label htmlFor={`${idPrefix}-filename`}>파일명 규칙 (확장자 제외) <span className="text-destructive">*</span></Label>
         <Input
-          id={`${label}-filename`}
-          value={current.filename}
+          id={`${idPrefix}-filename`}
+          value={typeof current.filename === 'string' ? current.filename : ''}
+          aria-invalid={hasFilenameError || undefined}
+          aria-describedby={hasFilenameError && hasErrors ? errorId : undefined}
           onChange={(e) => update({ filename: e.target.value })}
           placeholder="%M_%YYYY%MM%DD_%P"
         />
@@ -137,61 +207,84 @@ function TargetSection({ label, enabled, target, onTargetChange }: TargetSection
         <>
           <div className="grid grid-cols-3 gap-2">
             <div className="col-span-2 grid gap-2">
-              <Label htmlFor={`${label}-ftp_host`}>FTP 호스트</Label>
+              <Label htmlFor={`${idPrefix}-ftp_host`}>FTP 호스트</Label>
               <Input
-                id={`${label}-ftp_host`}
+                id={`${idPrefix}-ftp_host`}
                 value={current.ftp_host ?? ''}
-                onChange={(e) => update({ ftp_host: e.target.value || undefined })}
+                aria-invalid={hasFtpHostError || undefined}
+                aria-describedby={hasFtpHostError && hasErrors ? errorId : undefined}
+                onChange={(e) => updateOptionalString('ftp_host', e.target.value)}
                 placeholder="ftp.server.com"
               />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor={`${label}-ftp_port`}>포트</Label>
+              <Label htmlFor={`${idPrefix}-ftp_port`}>포트</Label>
               <Input
-                id={`${label}-ftp_port`}
+                id={`${idPrefix}-ftp_port`}
                 type="number"
-                value={current.ftp_port}
-                onChange={(e) => update({ ftp_port: Number(e.target.value) || 21 })}
-                placeholder="21"
+                min={1}
+                max={65535}
+                step={1}
+                value={portText}
+                aria-invalid={hasPortError || undefined}
+                aria-describedby={hasPortError && hasErrors ? errorId : undefined}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setPortText(raw);
+                  if (/^\d+$/.test(raw.trim())) {
+                    update({ ftp_port: Number(raw.trim()) });
+                  } else {
+                    update({ ftp_port: Number.NaN });
+                  }
+                }}
+                placeholder={String(DEFAULT_FTP_PORT)}
               />
             </div>
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div className="grid gap-2">
-              <Label htmlFor={`${label}-ftp_user`}>FTP 사용자</Label>
+              <Label htmlFor={`${idPrefix}-ftp_user`}>FTP 사용자</Label>
               <Input
-                id={`${label}-ftp_user`}
+                id={`${idPrefix}-ftp_user`}
                 value={current.ftp_user ?? ''}
-                onChange={(e) => update({ ftp_user: e.target.value || undefined })}
+                aria-invalid={hasFtpUserError || undefined}
+                aria-describedby={hasFtpUserError && hasErrors ? errorId : undefined}
+                onChange={(e) => updateOptionalString('ftp_user', e.target.value)}
                 placeholder="user"
               />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor={`${label}-ftp_passwd`}>FTP 비밀번호</Label>
+              <Label htmlFor={`${idPrefix}-ftp_passwd`}>FTP 비밀번호</Label>
               <Input
-                id={`${label}-ftp_passwd`}
+                id={`${idPrefix}-ftp_passwd`}
                 type="password"
+                autoComplete="new-password"
                 value={current.ftp_passwd ?? ''}
-                onChange={(e) => update({ ftp_passwd: e.target.value || undefined })}
+                aria-invalid={hasFtpPasswdError || undefined}
+                aria-describedby={hasFtpPasswdError && hasErrors ? errorId : undefined}
+                onChange={(e) => updateOptionalString('ftp_passwd', e.target.value)}
                 placeholder="••••••"
               />
             </div>
           </div>
         </>
       )}
-    </div>
+      {hasErrors && (
+        <p id={errorId} className="text-sm text-destructive">{errors.join(', ')}</p>
+      )}
+    </fieldset>
   );
-}
+};
 
-interface OutputInfoDialogProps {
+type OutputInfoDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
   outputInfo?: OutputInfoResponse | undefined;
   onLoadData: (uid: string) => Promise<OutputInfoResponse>;
-  onSubmit: (data: OutputInfoFormData, isEdit: boolean, uid?: string) => Promise<void>;
+  onSubmit: (data: CreateOutputInfoRequest, isEdit: boolean, uid?: string) => Promise<void>;
   onDelete: (uid: string) => Promise<void>;
-}
+};
 
 /**
  * Dialog for creating and editing output info (transmission targets).
@@ -199,6 +292,7 @@ interface OutputInfoDialogProps {
  *
  * @param props - {@link OutputInfoDialogProps}
  * @returns The rendered dialog component.
+ * @throws This component does not throw; errors are rendered inline.
  *
  * @example
  * ```tsx
@@ -213,7 +307,7 @@ interface OutputInfoDialogProps {
  * />
  * ```
  */
-export function OutputInfoDialog({
+export const OutputInfoDialog = ({
   open,
   onOpenChange,
   onSaved,
@@ -221,33 +315,49 @@ export function OutputInfoDialog({
   onLoadData,
   onSubmit,
   onDelete,
-}: OutputInfoDialogProps): React.ReactElement {
+}: OutputInfoDialogProps): React.ReactElement => {
   const isEdit = outputInfo !== undefined;
+  const outputInfoUid = outputInfo?.uid;
+  const onLoadDataRef = React.useRef(onLoadData);
+  React.useEffect(() => {
+    onLoadDataRef.current = onLoadData;
+  }, [onLoadData]);
 
-  const [form, setForm] = React.useState<OutputInfoFormData>({
-    name: '',
-    enablePdf: false,
-    enablePressPdf: false,
-    enableTiff: false,
-    enableCropMarks: false,
-    enableBleedMarks: false,
-    pdfTarget: null,
-    pressPdfTarget: null,
-    tiffTarget: null,
-  });
+  const [form, setForm] = React.useState<CreateOutputInfoRequest>(EMPTY_FORM);
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
+  const [unknownIntentWarning, setUnknownIntentWarning] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
+  const [loadFailed, setLoadFailed] = React.useState(false);
 
   React.useEffect(() => {
+    setDeleteAlertOpen(false);
     if (!open) return;
-    if (outputInfo) {
+    let cancelled = false;
+    setFieldErrors({});
+    setUnknownIntentWarning(null);
+    setError(null);
+    setSubmitting(false);
+    setLoadFailed(false);
+    setForm(EMPTY_FORM);
+    if (outputInfoUid !== undefined) {
       setLoading(true);
       void (async () => {
         try {
-          const fresh = await onLoadData(outputInfo.uid);
+          const fresh = await onLoadDataRef.current(outputInfoUid);
+          if (cancelled) return;
+          const isPdfx4 = fresh.pdfStandard === 'PDFX4';
+          const hasUnknownIntent =
+            isPdfx4 &&
+            typeof fresh.pdfx4OutputIntent === 'string' &&
+            !isPdfOutputIntentPresetId(fresh.pdfx4OutputIntent);
+          if (hasUnknownIntent) {
+            setUnknownIntentWarning(
+              `${UNKNOWN_INTENT_ERROR_PREFIX}("${fresh.pdfx4OutputIntent}")가 저장되어 있습니다. 다시 선택해 주세요.`,
+            );
+          }
           setForm({
             name: fresh.name,
             enablePdf: fresh.enablePdf,
@@ -258,38 +368,87 @@ export function OutputInfoDialog({
             pdfTarget: fresh.pdfTarget,
             pressPdfTarget: fresh.pressPdfTarget,
             tiffTarget: fresh.tiffTarget,
+            pdfStandard: fresh.pdfStandard,
+            pdfx4OutputIntent:
+              isPdfx4 &&
+              typeof fresh.pdfx4OutputIntent === 'string' &&
+              isPdfOutputIntentPresetId(fresh.pdfx4OutputIntent)
+                ? fresh.pdfx4OutputIntent
+                : null,
           });
         } catch (err) {
-          const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
-          setError(message);
+          if (cancelled) return;
+          setLoadFailed(true);
+          setError(formatErrorMessage(err));
         } finally {
-          setLoading(false);
+          if (!cancelled) setLoading(false);
         }
       })();
     } else {
-      setForm({
-        name: '',
-        enablePdf: false,
-        enablePressPdf: false,
-        enableTiff: false,
-        enableCropMarks: false,
-        enableBleedMarks: false,
-        pdfTarget: null,
-        pressPdfTarget: null,
-        tiffTarget: null,
-      });
+      setLoading(false);
     }
-    setFieldErrors({});
-    setError(null);
-    setSubmitting(false);
-  }, [open, outputInfo, onLoadData]);
+    return () => {
+      cancelled = true;
+    };
+  }, [open, outputInfoUid]);
 
   const handleSubmit = React.useCallback(
     async (e: React.FormEvent) => {
       e.preventDefault();
-      const result = outputInfoFormSchema.safeParse(form);
+      if (loadFailed) return;
+      const pdfTarget = trimTargetFields(form.pdfTarget);
+      const pressPdfTarget = trimTargetFields(form.pressPdfTarget);
+      const tiffTarget = trimTargetFields(form.tiffTarget);
+      const candidate: CreateOutputInfoRequest = {
+        ...form,
+        name: form.name.trim(),
+        ...(pdfTarget !== undefined && { pdfTarget }),
+        ...(pressPdfTarget !== undefined && { pressPdfTarget }),
+        ...(tiffTarget !== undefined && { tiffTarget }),
+      };
+      const result = createOutputInfoSchema.safeParse(candidate);
       if (!result.success) {
-        setFieldErrors(result.error.flatten().fieldErrors as Record<string, string[]>);
+        const nextFieldErrors: Record<string, string[]> = {};
+        const formMessages: string[] = [];
+        for (const issue of result.error.issues) {
+          if (issue.path.length === 0) {
+            formMessages.push(issue.message);
+            continue;
+          }
+          const topKey = String(issue.path[0]);
+          const subPath = issue.path.length > 1 ? `${issue.path.slice(1).join('.')}: ` : '';
+          const message = `${subPath}${issue.message}`;
+          const existing = nextFieldErrors[topKey] ?? [];
+          nextFieldErrors[topKey] = [...existing, message];
+        }
+        setFieldErrors(nextFieldErrors);
+        const targetMeta: Array<{
+          key: 'pdfTarget' | 'pressPdfTarget' | 'tiffTarget';
+          label: string;
+          enabled: boolean;
+        }> = [
+          { key: 'pdfTarget', label: 'PDF', enabled: form.enablePdf },
+          { key: 'pressPdfTarget', label: '인쇄용 PDF', enabled: form.enablePressPdf },
+          { key: 'tiffTarget', label: 'TIFF', enabled: form.enableTiff },
+        ];
+        const disabledTargetDetails = targetMeta
+          .filter((item) => !item.enabled && (nextFieldErrors[item.key]?.length ?? 0) > 0)
+          .map((item) => `${item.label}: ${(nextFieldErrors[item.key] ?? []).join(', ')}`);
+        const hasTargetErrors = targetMeta.some(
+          (item) => (nextFieldErrors[item.key]?.length ?? 0) > 0,
+        );
+        const enableTiffErrors = nextFieldErrors.enableTiff ?? [];
+        if (formMessages.length > 0 || enableTiffErrors.length > 0) {
+          setError([...formMessages, ...enableTiffErrors].join(', '));
+        } else if (disabledTargetDetails.length > 0) {
+          setError(
+            `비활성화된 전송 대상 설정에 오류가 있습니다 (${disabledTargetDetails.join(' / ')}). 해당 항목을 활성화해 수정하세요.`,
+          );
+        } else if (hasTargetErrors) {
+          setError('전송 대상 설정에 오류가 있습니다. 입력 값을 확인해 주세요.');
+        } else {
+          setError(null);
+        }
         return;
       }
       setFieldErrors({});
@@ -300,13 +459,12 @@ export function OutputInfoDialog({
         onOpenChange(false);
         onSaved();
       } catch (err) {
-        const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
-        setError(message);
+        setError(formatErrorMessage(err));
       } finally {
         setSubmitting(false);
       }
     },
-    [form, isEdit, outputInfo, onSaved, onOpenChange, onSubmit],
+    [form, isEdit, loadFailed, outputInfo, onSaved, onOpenChange, onSubmit],
   );
 
   const handleDelete = React.useCallback(async () => {
@@ -320,12 +478,16 @@ export function OutputInfoDialog({
       onSaved();
     } catch (err) {
       setDeleteAlertOpen(false);
-      const message = err instanceof Error ? err.message : (String(err) || '요청을 처리할 수 없습니다.');
-      setError(message);
+      setError(formatErrorMessage(err));
     } finally {
       setSubmitting(false);
     }
   }, [outputInfo, onOpenChange, onSaved, onDelete]);
+
+  const isPdfx4Unavailable = !form.enablePressPdf || form.enableTiff;
+  // Allow resetting a corrupt persisted PDFX4 row back to NONE even when enablePressPdf is off or enableTiff is on.
+  const isPdfStandardDisabled = isPdfx4Unavailable && form.pdfStandard !== 'PDFX4';
+  const isPdfx4Disabled = isPdfx4Unavailable || form.pdfStandard !== 'PDFX4';
 
   return (
     <>
@@ -341,6 +503,11 @@ export function OutputInfoDialog({
               {isEdit ? '전송 정보를 수정합니다.' : '새로운 전송 항목을 생성합니다.'}
             </DialogDescription>
           </DialogHeader>
+          {unknownIntentWarning && (
+            <Alert variant="warning">
+              <AlertDescription>{unknownIntentWarning}</AlertDescription>
+            </Alert>
+          )}
           {error && (
             <Alert variant="destructive">
               <AlertDescription>{error}</AlertDescription>
@@ -349,7 +516,8 @@ export function OutputInfoDialog({
           {loading ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">불러오는 중...</div>
           ) : (
-            <form id="output-info-form" onSubmit={handleSubmit} className="flex flex-col gap-4 py-2 max-h-[70vh] overflow-y-auto">
+            <form id="output-info-form" noValidate onSubmit={handleSubmit} className="flex flex-col gap-4 py-2 max-h-[70vh] overflow-y-auto">
+              <fieldset disabled={submitting || loadFailed} className="contents">
               {isEdit && outputInfo && (
                 <div className="grid gap-2">
                   <Label htmlFor="uid">고유 ID</Label>
@@ -361,11 +529,22 @@ export function OutputInfoDialog({
                 <Input
                   id="name"
                   value={form.name}
-                  onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
+                  aria-invalid={Boolean(fieldErrors.name?.length) || undefined}
+                  aria-describedby={fieldErrors.name ? 'name-error' : undefined}
+                  onChange={(e) => {
+                    setForm((prev) => ({ ...prev, name: e.target.value }));
+                    if (fieldErrors.name) {
+                      setFieldErrors((prev) => {
+                        const next = { ...prev };
+                        delete next.name;
+                        return next;
+                      });
+                    }
+                  }}
                   placeholder="이름을 입력하세요"
                 />
                 {fieldErrors.name && (
-                  <p className="text-xs text-destructive">{fieldErrors.name.join(', ')}</p>
+                  <p id="name-error" className="text-sm text-destructive">{fieldErrors.name.join(', ')}</p>
                 )}
               </div>
               <div className="flex items-center gap-6">
@@ -383,10 +562,23 @@ export function OutputInfoDialog({
                     checked={form.enablePressPdf}
                     onCheckedChange={(checked) => {
                       const val = checked === true;
+                      if (!val) setUnknownIntentWarning(null);
+                      setFieldErrors((prev) => {
+                        const next = { ...prev };
+                        delete next.enablePressPdf;
+                        delete next.enableTiff;
+                        if (!val) {
+                          delete next.pdfStandard;
+                          delete next.pdfx4OutputIntent;
+                        }
+                        return next;
+                      });
                       setForm((prev) => ({
                         ...prev,
                         enablePressPdf: val,
-                        ...(val ? { enableTiff: false, tiffTarget: prev.tiffTarget } : {}),
+                        ...(val
+                          ? { enableTiff: false }
+                          : { pdfStandard: 'NONE', pdfx4OutputIntent: null }),
                       }));
                     }}
                   />
@@ -398,14 +590,125 @@ export function OutputInfoDialog({
                     checked={form.enableTiff}
                     onCheckedChange={(checked) => {
                       const val = checked === true;
+                      if (val) setUnknownIntentWarning(null);
+                      setFieldErrors((prev) => {
+                        const next = { ...prev };
+                        delete next.enableTiff;
+                        if (val) {
+                          delete next.enablePressPdf;
+                          delete next.pdfStandard;
+                          delete next.pdfx4OutputIntent;
+                        }
+                        return next;
+                      });
                       setForm((prev) => ({
                         ...prev,
                         enableTiff: val,
-                        ...(val ? { enablePressPdf: false, pressPdfTarget: prev.pressPdfTarget } : {}),
+                        ...(val
+                          ? {
+                              enablePressPdf: false,
+                              pdfStandard: 'NONE',
+                              pdfx4OutputIntent: null,
+                            }
+                          : {}),
                       }));
                     }}
                   />
                   <Label htmlFor="enableTiff">TIFF</Label>
+                </div>
+              </div>
+              {fieldErrors.enableTiff && (
+                <p id="enableTiff-error" className="text-sm text-destructive">{fieldErrors.enableTiff.join(', ')}</p>
+              )}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="grid gap-2">
+                  <Label htmlFor="pdfStandard">PDF 표준</Label>
+                  <Select
+                    value={form.pdfStandard}
+                    items={PDF_STANDARD_OPTIONS}
+                    disabled={isPdfStandardDisabled}
+                    onValueChange={(val) => {
+                      if (!isPdfStandard(val)) return;
+                      if (val === 'NONE') setUnknownIntentWarning(null);
+                      setFieldErrors((prev) => {
+                        const next = { ...prev };
+                        delete next.pdfStandard;
+                        if (val === 'NONE') delete next.pdfx4OutputIntent;
+                        return next;
+                      });
+                      setForm((prev) => ({
+                        ...prev,
+                        pdfStandard: val,
+                        ...(val === 'NONE' ? { pdfx4OutputIntent: null } : {}),
+                      }));
+                    }}
+                  >
+                    <SelectTrigger
+                      id="pdfStandard"
+                      className="w-full"
+                      disabled={isPdfStandardDisabled}
+                      aria-invalid={Boolean(fieldErrors.pdfStandard?.length) || undefined}
+                      aria-describedby={fieldErrors.pdfStandard ? 'pdfStandard-error' : undefined}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {PDF_STANDARD_OPTIONS.map((item) => (
+                        <SelectItem
+                          key={item.value}
+                          value={item.value}
+                          disabled={isPdfx4Unavailable && item.value === 'PDFX4'}
+                        >
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {fieldErrors.pdfStandard && (
+                    <p id="pdfStandard-error" className="text-sm text-destructive">{fieldErrors.pdfStandard.join(', ')}</p>
+                  )}
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="pdfx4OutputIntent">출력 의도</Label>
+                  <Select
+                    value={form.pdfx4OutputIntent ?? null}
+                    items={PDF_OUTPUT_INTENT_PRESET_OPTIONS}
+                    disabled={isPdfx4Disabled}
+                    onValueChange={(val) => {
+                      const next: PdfOutputIntentPresetId | null =
+                        val !== null && isPdfOutputIntentPresetId(val) ? val : null;
+                      if (next !== null) setUnknownIntentWarning(null);
+                      setFieldErrors((prev) => {
+                        const copy = { ...prev };
+                        delete copy.pdfx4OutputIntent;
+                        return copy;
+                      });
+                      setForm((prev) => ({
+                        ...prev,
+                        pdfx4OutputIntent: next,
+                      }));
+                    }}
+                  >
+                    <SelectTrigger
+                      id="pdfx4OutputIntent"
+                      className="w-full"
+                      disabled={isPdfx4Disabled}
+                      aria-invalid={Boolean(fieldErrors.pdfx4OutputIntent?.length) || undefined}
+                      aria-describedby={fieldErrors.pdfx4OutputIntent ? 'pdfx4OutputIntent-error' : undefined}
+                    >
+                      <SelectValue placeholder="출력 의도를 선택하세요" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {PDF_OUTPUT_INTENT_PRESET_OPTIONS.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {fieldErrors.pdfx4OutputIntent && (
+                    <p id="pdfx4OutputIntent-error" className="text-sm text-destructive">{fieldErrors.pdfx4OutputIntent.join(', ')}</p>
+                  )}
                 </div>
               </div>
               <div className="grid gap-2">
@@ -436,51 +739,76 @@ export function OutputInfoDialog({
 
               {form.enablePdf && (
                 <TargetSection
+                  idPrefix="pdf"
                   label="PDF"
-                  enabled={form.enablePdf}
                   target={form.pdfTarget}
-                  onTargetChange={(t) => setForm((prev) => ({ ...prev, pdfTarget: t }))}
+                  onTargetChange={(t) => {
+                    setForm((prev) => ({ ...prev, pdfTarget: t }));
+                    setFieldErrors((prev) => {
+                      if (!prev.pdfTarget) return prev;
+                      const { pdfTarget: _removed, ...rest } = prev;
+                      return rest;
+                    });
+                  }}
+                  errors={fieldErrors.pdfTarget}
                 />
               )}
               {form.enablePressPdf && (
                 <TargetSection
+                  idPrefix="press-pdf"
                   label="인쇄용 PDF"
-                  enabled={form.enablePressPdf}
                   target={form.pressPdfTarget}
-                  onTargetChange={(t) => setForm((prev) => ({ ...prev, pressPdfTarget: t }))}
+                  onTargetChange={(t) => {
+                    setForm((prev) => ({ ...prev, pressPdfTarget: t }));
+                    setFieldErrors((prev) => {
+                      if (!prev.pressPdfTarget) return prev;
+                      const { pressPdfTarget: _removed, ...rest } = prev;
+                      return rest;
+                    });
+                  }}
+                  errors={fieldErrors.pressPdfTarget}
                 />
               )}
               {form.enableTiff && (
                 <TargetSection
+                  idPrefix="tiff"
                   label="TIFF"
-                  enabled={form.enableTiff}
                   target={form.tiffTarget}
-                  onTargetChange={(t) => setForm((prev) => ({ ...prev, tiffTarget: t }))}
+                  onTargetChange={(t) => {
+                    setForm((prev) => ({ ...prev, tiffTarget: t }));
+                    setFieldErrors((prev) => {
+                      if (!prev.tiffTarget) return prev;
+                      const { tiffTarget: _removed, ...rest } = prev;
+                      return rest;
+                    });
+                  }}
+                  errors={fieldErrors.tiffTarget}
                 />
               )}
 
               {(form.enablePdf || form.enablePressPdf || form.enableTiff) && (
-                <div className="border border-dashed p-3 space-y-1">
+                <div className="rounded-sm border border-dashed p-3 space-y-1">
                   <div className="text-xs font-medium text-muted-foreground">파일명 치환 키</div>
                   <div className="text-xs text-muted-foreground leading-relaxed">
                     {FILENAME_KEYS.map((k) => (
                       <span key={k.key} className="inline-block mr-3">
-                        <code className="font-mono bg-muted px-1 rounded">{k.key}</code> {k.label}
+                        <code className="font-mono bg-muted px-1 rounded-sm">{k.key}</code> {k.label}
                       </span>
                     ))}
                   </div>
                 </div>
               )}
+              </fieldset>
             </form>
           )}
           <DialogFooter>
             {isEdit && (
-              <Button type="button" variant="destructive" onClick={() => setDeleteAlertOpen(true)} disabled={submitting} className="mr-auto">
+              <Button type="button" variant="destructive" onClick={() => setDeleteAlertOpen(true)} disabled={submitting || loading || loadFailed} className="mr-auto">
                 삭제
               </Button>
             )}
-            <DialogClose render={<Button variant="outline" />}>취소</DialogClose>
-            <Button type="submit" form="output-info-form" disabled={submitting}>
+            <DialogClose render={<Button variant="outline" disabled={submitting} />}>취소</DialogClose>
+            <Button type="submit" form="output-info-form" disabled={submitting || loading || loadFailed}>
               {submitting ? '저장 중...' : '저장'}
             </Button>
           </DialogFooter>
@@ -497,7 +825,7 @@ export function OutputInfoDialog({
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>취소</AlertDialogCancel>
+              <AlertDialogCancel disabled={submitting}>취소</AlertDialogCancel>
               <AlertDialogAction variant="destructive" onClick={handleDelete} disabled={submitting}>
                 {submitting ? '삭제 중...' : '삭제'}
               </AlertDialogAction>
@@ -507,4 +835,4 @@ export function OutputInfoDialog({
       )}
     </>
   );
-}
+};

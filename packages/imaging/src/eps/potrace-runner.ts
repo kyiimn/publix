@@ -12,13 +12,14 @@
  * @module eps/potrace-runner
  */
 
-import { exec } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { promises as fs } from 'node:fs';
-import { createLogger } from '@publix/core';
 import { promisify } from 'node:util';
+import { createLogger } from '@publix/core';
 import { tracePbm as tracePbmWasm } from 'potrace-wasm';
+import { IMAGING_EXEC_OPTIONS, assertSafeCliPath } from '../image/image-to-pdf.js';
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 const logger = createLogger('potrace-runner');
 
@@ -35,6 +36,7 @@ export type PotraceBackend = 'cli' | 'wasm';
  * empty. Unknown values are treated as `'wasm'` with a warning.
  *
  * @returns The active backend (`'cli'` or `'wasm'`).
+ * @throws This function does not throw.
  */
 export const resolvePotraceBackend = (): PotraceBackend => {
   const raw = process.env[POTRACE_BACKEND_ENV];
@@ -56,7 +58,8 @@ export const resolvePotraceBackend = (): PotraceBackend => {
  *
  * @param pbmPath - Absolute path to the input PBM file (P1/P4 format).
  * @param destSvgPath - Absolute path where the SVG output will be written.
- * @throws When the underlying backend (exec or WASM) fails.
+ * @returns Resolves once the traced SVG file has been written.
+ * @throws {Error} When path validation fails or the underlying backend (`execFile` or WASM) fails.
  *
  * @example
  * ```typescript
@@ -71,9 +74,11 @@ export const tracePbmToSvg = async (
   const backend = resolvePotraceBackend();
 
   if (backend === 'cli') {
-    const command = `potrace "${pbmPath}" -s -o "${destSvgPath}"`;
-    logger.debug('Running potrace CLI', { command });
-    await execAsync(command);
+    const safePbmPath = assertSafeCliPath(pbmPath, 'potrace');
+    const safeDestSvgPath = assertSafeCliPath(destSvgPath, 'potrace');
+    const args = [safePbmPath, '-s', '-o', safeDestSvgPath];
+    logger.debug('Running potrace CLI', { command: 'potrace', args });
+    await execFileAsync('potrace', args, IMAGING_EXEC_OPTIONS);
     return;
   }
 

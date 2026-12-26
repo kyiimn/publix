@@ -1,9 +1,11 @@
 /**
- * PDF 객체 본문 토크나이저 — 순수 Node xref 결합기(merge-pdfs.ts)의 핵심 프리미티브.
+ * PDF 객체 본문 토크나이저 — 순수 Node xref 결합기(merge-pdfs), 클래식 xref
+ * 리더(classic-xref-reader), PDF/X-4 스탬퍼/중복 제거/검증기가 공유하는
+ * 핵심 프리미티브.
  *
- * 결합기는 청크 PDF(pdf-lib `save({ useObjectStreams: false })` 산출물 계약 —
- * 클래식 xref 테이블, 전 객체 최상위, gen 0 참조)의 객체를 그대로 복사하되,
- * 사전(dictionary) 부분의 간접 참조(`N 0 R`)만 새 객체 번호로 패치한다.
+ * 클래식 xref 기반 파이프라인(pdf-lib `save({ useObjectStreams: false })`
+ * 산출물 계약 — 클래식 xref 테이블, 전 객체 최상위, gen 0 참조)의 사전 부분을
+ * 토큰화하고, 참조 패치 시 간접 참조(`N 0 R`)만 새 객체 번호로 치환한다.
  * **스트림 데이터는 절대 해석하지 않는다** — `stream` 키워드 이후는 바이트
  * 그대로 전달된다(텍스트·이미지·CMYK 무결성이 구조적으로 보장되는 근거).
  *
@@ -16,7 +18,42 @@
  *   (`[ 0 0 200 100 ]` 같은 숫자 배열은 접히지 않는다).
  * - `stream` 키워드를 만나면 그 위치(`streamStart`)를 반환하고 토큰화를
  *   중단한다 — 그 이후는 호출부가 원시 바이트로 복사한다.
+ *
+ * @module xref-tokenizer
  */
+
+/** UTF-16BE byte-order mark high byte. */
+export const BYTE_BOM_UTF16BE_HI = 0xfe;
+/** UTF-16BE byte-order mark low byte. */
+export const BYTE_BOM_UTF16BE_LO = 0xff;
+/** Minimum UTF-16 high surrogate code unit. */
+export const UTF16_HIGH_SURROGATE_MIN = 0xd800;
+/** Maximum UTF-16 high surrogate code unit. */
+export const UTF16_HIGH_SURROGATE_MAX = 0xdbff;
+const UTF16_LOW_SURROGATE_MIN = 0xdc00;
+const UTF16_LOW_SURROGATE_MAX = 0xdfff;
+
+/**
+ * Validates that a JavaScript string contains no unpaired UTF-16 surrogates.
+ *
+ * @param value - Text to check.
+ * @returns Nothing when all UTF-16 code units are well-formed.
+ * @throws {Error} When an unpaired high or low surrogate is encountered.
+ */
+export const assertValidUtf16 = (value: string): void => {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code >= UTF16_HIGH_SURROGATE_MIN && code <= UTF16_HIGH_SURROGATE_MAX) {
+      const next = value.charCodeAt(i + 1);
+      if (Number.isNaN(next) || next < UTF16_LOW_SURROGATE_MIN || next > UTF16_LOW_SURROGATE_MAX) {
+        throw new Error(`Unpaired UTF-16 high surrogate at index ${i}`);
+      }
+      i++;
+    } else if (code >= UTF16_LOW_SURROGATE_MIN && code <= UTF16_LOW_SURROGATE_MAX) {
+      throw new Error(`Unpaired UTF-16 low surrogate at index ${i}`);
+    }
+  }
+};
 
 /** PDF 토큰 — 사전 부분에 등장하는 최소 토큰 집합. */
 export type PdfToken =
@@ -58,24 +95,33 @@ const MINUS = 0x2d;
 const DOT = 0x2e;
 const DIGIT_ZERO = 0x30;
 const DIGIT_NINE = 0x39;
+/** ASCII line feed (`LF`, `\n`) byte code. */
+export const BYTE_LF = 0x0a;
+/** ASCII carriage return (`CR`, `\r`) byte code. */
+export const BYTE_CR = 0x0d;
+
+/** Maximum nesting depth for PDF arrays/dicts across xref, content, and pdf-lib readers. */
+export const MAX_OBJECT_NESTING_DEPTH = 64;
 
 /**
- * PDF 공백 문자(0x00 0x09 0x0A 0x0C 0x0D 0x20)인지 판정한다.
+ * PDF 공백 문자(0x00 0x09 0x0A 0x0C 0x0D 0x20)인지 판정한다 (ISO 32000-1 Table 1).
  *
- * @param code - 판정할 바이트
+ * @param code - 판정할 바이트 (0–255)
  * @returns 공백이면 true
+ * @throws This function does not throw.
  */
-const isWhitespace = (code: number): boolean =>
-  code === 0x00 || code === 0x09 || code === 0x0a || code === 0x0c || code === 0x0d || code === 0x20;
+export const isPdfWhitespaceCode = (code: number): boolean =>
+  code === 0x00 || code === 0x09 || code === BYTE_LF || code === 0x0c || code === BYTE_CR || code === 0x20;
 
 /**
- * PDF 구분자(`( ) < > [ ] { } / %`)인지 판정한다.
+ * PDF 구분자(`( ) < > [ ] { } / %`) 및 공백 문자인지 판정한다.
  *
  * @param code - 판정할 바이트
- * @returns 구분자면 true
+ * @returns 구분자 또는 공백이면 true
+ * @throws This function does not throw.
  */
-const isDelimiter = (code: number): boolean =>
-  isWhitespace(code)
+export const isPdfDelimiterCode = (code: number): boolean =>
+  isPdfWhitespaceCode(code)
   || code === OPEN_PAREN || code === CLOSE_PAREN
   || code === LESS_THAN || code === GREATER_THAN
   || code === OPEN_BRACKET || code === CLOSE_BRACKET
@@ -87,6 +133,7 @@ const isDelimiter = (code: number): boolean =>
  *
  * @param code - 판정할 바이트
  * @returns 숫자 구성 바이트면 true
+ * @throws This function does not throw.
  */
 const isNumeric = (code: number): boolean =>
   (code >= DIGIT_ZERO && code <= DIGIT_NINE) || code === PLUS || code === MINUS || code === DOT;
@@ -96,9 +143,11 @@ const isNumeric = (code: number): boolean =>
  * 접힌 참조의 `start`/`end`는 세 토큰 전체를 덮는다(바이트 치환 범위).
  *
  * @param tokens - 접기 전 토큰 목록
+ * @param body - 원본 객체 본문 바이트(숫자 토큰이 정수인지 확인)
  * @returns 참조가 접힌 토큰 목록
+ * @throws This function does not throw.
  */
-const collapseRefs = (tokens: PdfToken[]): PdfToken[] => {
+const collapseRefs = (tokens: PdfToken[], body: Buffer): PdfToken[] => {
   const collapsed: PdfToken[] = [];
   let i = 0;
   while (i < tokens.length) {
@@ -107,15 +156,19 @@ const collapseRefs = (tokens: PdfToken[]): PdfToken[] => {
     const third = tokens[i + 2];
     if (
       first !== undefined && first.kind === 'num'
+      && /^[0-9]+$/.test(body.toString('latin1', first.start, first.end))
+      && Number.isSafeInteger(first.value) && first.value > 0
       && second !== undefined && second.kind === 'num'
+      && /^[0-9]+$/.test(body.toString('latin1', second.start, second.end))
+      && Number.isSafeInteger(second.value) && second.value >= 0
       && third !== undefined && third.kind === 'keyword' && third.text === 'R'
     ) {
       collapsed.push({
         kind: 'ref',
         start: first.start,
         end: third.end,
-        target: Math.trunc(first.value),
-        gen: Math.trunc(second.value),
+        target: first.value,
+        gen: second.value,
       });
       i += 3;
       continue;
@@ -144,7 +197,7 @@ export const tokenizePdfObjectBody = (body: Buffer): TokenizeResult => {
   while (i < len) {
     const code = body[i];
     if (code === undefined) break;
-    if (isWhitespace(code)) {
+    if (isPdfWhitespaceCode(code)) {
       i++;
       continue;
     }
@@ -153,7 +206,7 @@ export const tokenizePdfObjectBody = (body: Buffer): TokenizeResult => {
       i++;
       while (i < len) {
         const ch = body[i];
-        if (ch === undefined || ch === 0x0a || ch === 0x0d) break;
+        if (ch === undefined || ch === BYTE_LF || ch === BYTE_CR) break;
         i++;
       }
       continue;
@@ -222,7 +275,7 @@ export const tokenizePdfObjectBody = (body: Buffer): TokenizeResult => {
       let j = i + 1;
       while (j < len) {
         const ch = body[j];
-        if (ch === undefined || isDelimiter(ch) || isWhitespace(ch)) break;
+        if (ch === undefined || isPdfDelimiterCode(ch)) break;
         j++;
       }
       tokens.push({ kind: 'name', start, end: j, text: body.toString('latin1', start + 1, j) });
@@ -237,6 +290,18 @@ export const tokenizePdfObjectBody = (body: Buffer): TokenizeResult => {
         if (ch === undefined || !isNumeric(ch)) break;
         j++;
       }
+      const next = body[j];
+      if (next !== undefined && !isPdfDelimiterCode(next)) {
+        // Malformed run (e.g. `1 2R`, `0endobj`, `0stream`): consume until delimiter as a keyword.
+        while (j < len) {
+          const ch = body[j];
+          if (ch === undefined || isPdfDelimiterCode(ch)) break;
+          j++;
+        }
+        tokens.push({ kind: 'keyword', start, end: j, text: body.toString('latin1', start, j) });
+        i = j;
+        continue;
+      }
       tokens.push({ kind: 'num', start, end: j, value: Number(body.toString('latin1', start, j)) });
       i = j;
       continue;
@@ -246,19 +311,19 @@ export const tokenizePdfObjectBody = (body: Buffer): TokenizeResult => {
     let j = i;
     while (j < len) {
       const ch = body[j];
-      if (ch === undefined || isDelimiter(ch) || isWhitespace(ch)) break;
+      if (ch === undefined || isPdfDelimiterCode(ch)) break;
       j++;
     }
     const text = body.toString('latin1', start, j);
     if (text === 'stream') {
       // 스트림 경계 — 이후는 원시 바이트로 취급한다.
-      return { tokens: collapseRefs(tokens), streamStart: start };
+      return { tokens: collapseRefs(tokens, body), streamStart: start };
     }
     tokens.push({ kind: 'keyword', start, end: j, text });
     i = j;
     if (text === 'endobj') break;
   }
-  return { tokens: collapseRefs(tokens), streamStart: undefined };
+  return { tokens: collapseRefs(tokens, body), streamStart: undefined };
 };
 
 /**
@@ -305,30 +370,95 @@ export const patchObjectDictRefs = (body: Buffer, refMap: Map<number, number>): 
 };
 
 /**
- * 객체 헤더(`N G obj`)를 파싱한다. 결합기 계약상 gen은 항상 0이어야 한다.
+ * 객체 헤더(`N G obj`)를 파싱한다. 결합기 계약상 객체 번호는 1 이상 안전 정수,
+ * gen은 항상 0이어야 한다.
  *
  * @param objectBytes - 객체 시작 위치부터의 바이트
  * @returns 객체 번호와 본문 시작 위치
- * @throws 헤더가 `N G obj` 형태가 아니거나 gen이 0이 아니면 Error
+ * @throws 헤더가 `N G obj` 형태가 아니거나 객체 번호가 유효하지 않거나 gen이 0이 아니면 Error
  */
 export const parseObjectHeader = (objectBytes: Buffer): { objNum: number; bodyStart: number } => {
-  const head = objectBytes.subarray(0, 64).toString('latin1');
-  const match = /^(\d+)\s+(\d+)\s+obj\b/.exec(head);
-  if (match === null) {
-    throw new Error(`parseObjectHeader: malformed PDF object header at "${head.slice(0, 32)}"`);
+  const len = objectBytes.length;
+  const preview = (): string => objectBytes.subarray(0, 32).toString('latin1');
+  let pos = 0;
+
+  const objStart = pos;
+  while (pos < len) {
+    const code = objectBytes[pos];
+    if (code === undefined || code < DIGIT_ZERO || code > DIGIT_NINE) break;
+    pos++;
   }
-  if (match[2] !== '0') {
-    throw new Error(`parseObjectHeader: non-zero object generation ${match[2]} is not supported (chunks must be gen-0 pdf-lib output)`);
+  const objEnd = pos;
+  if (objEnd === objStart) {
+    throw new Error(`parseObjectHeader: malformed PDF object header at "${preview()}"`);
   }
-  return { objNum: Number(match[1]), bodyStart: match[0].length };
+
+  const ws1Start = pos;
+  while (pos < len) {
+    const code = objectBytes[pos];
+    if (code === undefined || !isPdfWhitespaceCode(code)) break;
+    pos++;
+  }
+  if (pos === ws1Start) {
+    throw new Error(`parseObjectHeader: malformed PDF object header at "${preview()}"`);
+  }
+
+  const genStart = pos;
+  while (pos < len) {
+    const code = objectBytes[pos];
+    if (code === undefined || code < DIGIT_ZERO || code > DIGIT_NINE) break;
+    pos++;
+  }
+  const genEnd = pos;
+  if (genEnd === genStart) {
+    throw new Error(`parseObjectHeader: malformed PDF object header at "${preview()}"`);
+  }
+
+  const ws2Start = pos;
+  while (pos < len) {
+    const code = objectBytes[pos];
+    if (code === undefined || !isPdfWhitespaceCode(code)) break;
+    pos++;
+  }
+  if (pos === ws2Start) {
+    throw new Error(`parseObjectHeader: malformed PDF object header at "${preview()}"`);
+  }
+
+  const objKwEnd = pos + 3;
+  if (objectBytes.subarray(pos, objKwEnd).toString('latin1') !== 'obj') {
+    throw new Error(`parseObjectHeader: malformed PDF object header at "${preview()}"`);
+  }
+  const afterObj = objectBytes[objKwEnd];
+  if (afterObj !== undefined && !isPdfDelimiterCode(afterObj)) {
+    throw new Error(`parseObjectHeader: malformed PDF object header at "${preview()}"`);
+  }
+
+  const objText = objectBytes.toString('latin1', objStart, objEnd);
+  const genText = objectBytes.toString('latin1', genStart, genEnd);
+  const objNum = Number(objText);
+  const gen = Number(genText);
+  if (!Number.isSafeInteger(objNum) || objNum < 1) {
+    throw new Error(`parseObjectHeader: invalid object number ${objText}`);
+  }
+  if (!Number.isSafeInteger(gen) || gen !== 0) {
+    throw new Error(
+      `parseObjectHeader: non-zero object generation ${genText} is not supported (chunks must be gen-0 pdf-lib output)`,
+    );
+  }
+  return { objNum, bodyStart: objKwEnd };
 };
 
 /**
  * `/Name` 바로 뒤의 간접 참조 값을 찾는다.
  *
+ * 평면 토큰 스캔만 수행하므로 중첩 사전 깊이를 추적하지 않는다. 중첩 사전에
+ * 같은 키 이름이 등장할 수 있는 입력에서는 `parseTokensToObject`와 `getDictEntry`를
+ * 사용해야 한다.
+ *
  * @param tokens - 토큰화된 사전
  * @param name - 찾을 이름(슬래시 제외)
  * @returns 참조 (`/Root 2 0 R` → `{ target: 2, gen: 0 }`), 없으면 undefined
+ * @throws This function does not throw.
  */
 export const findRefAfterName = (
   tokens: PdfToken[],
@@ -348,9 +478,14 @@ export const findRefAfterName = (
 /**
  * `/Name` 바로 뒤의 숫자 값을 찾는다.
  *
+ * 평면 토큰 스캔만 수행하므로 중첩 사전 깊이를 추적하지 않는다. 중첩 사전에
+ * 같은 키 이름이 등장할 수 있는 입력에서는 `parseTokensToObject`와 `getDictEntry`를
+ * 사용해야 한다.
+ *
  * @param tokens - 토큰화된 사전
  * @param name - 찾을 이름(슬래시 제외)
  * @returns 숫자 값, 없으면 undefined
+ * @throws This function does not throw.
  */
 export const findNumAfterName = (tokens: PdfToken[], name: string): number | undefined => {
   for (let i = 0; i + 1 < tokens.length; i++) {
@@ -367,9 +502,14 @@ export const findNumAfterName = (tokens: PdfToken[], name: string): number | und
 /**
  * `/Name` 바로 뒤의 이름 값을 찾는다 (`/Type /Pages` → `'Pages'`).
  *
+ * 평면 토큰 스캔만 수행하므로 중첩 사전 깊이를 추적하지 않는다. 중첩 사전에
+ * 같은 키 이름이 등장할 수 있는 입력에서는 `parseTokensToObject`와 `getDictEntry`를
+ * 사용해야 한다.
+ *
  * @param tokens - 토큰화된 사전
  * @param name - 찾을 이름(슬래시 제외)
  * @returns 이름 값, 없으면 undefined
+ * @throws This function does not throw.
  */
 export const findNameAfterName = (tokens: PdfToken[], name: string): string | undefined => {
   for (let i = 0; i + 1 < tokens.length; i++) {
@@ -385,6 +525,10 @@ export const findNameAfterName = (tokens: PdfToken[], name: string): string | un
 
 /**
  * `/Name [ ref ref … ]` 배열의 참조 목록을 찾는다 (페이지 트리 `/Kids`용).
+ *
+ * 평면 토큰 스캔만 수행하므로 중첩 사전 깊이를 추적하지 않는다. 중첩 사전에
+ * 같은 키 이름이 등장할 수 있는 입력에서는 `parseTokensToObject`와 `getDictEntry`를
+ * 사용해야 한다.
  *
  * @param tokens - 토큰화된 사전
  * @param name - 찾을 이름(슬래시 제외)

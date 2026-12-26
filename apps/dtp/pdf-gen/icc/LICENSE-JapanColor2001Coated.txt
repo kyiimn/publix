@@ -1,0 +1,28 @@
+JapanColor2001Coated.icc — License notice
+
+Profile: Japan Color 2001 Coated (ICC characterization data reference
+name JC200103, registered by TC130 Japan National Committee / Japan
+Printing Machinery Association, JPMA). Copyright: X-Rite, Inc.
+
+Applicable grant (JPMA/X-Rite license as published on the ICC Profile
+Registry for JPMA-provided Japan Color profiles, and recorded in the
+Debian icc-profiles package copyright as "License: JPMA"):
+
+"This profile is made available by JPMA, with permission of X-Rite,
+Incorporated and may be used, embedded, exchanged, and shared without
+restriction. However, it may not be altered, or sold (whether standing
+alone or incorporated into commercial products) without written
+permission of X-Rite."
+
+The same profile is distributed by Adobe Systems Incorporated under the
+Adobe Color Profile License Agreement, which permits standalone
+distribution and distribution embedded in digital image files, requires
+the Adobe copyright notices to be maintained, and prohibits modification.
+Any redistribution under that agreement must accompany effective warranty
+disclaimers and liability exclusions on behalf of Adobe.
+
+Source references:
+- https://registry.color.org/profile-registry/JapanColor2011Coated
+- https://registry.color.org/cmyk-registry/jc200103
+- Debian icc-profiles copyright (JPMA license text)
+- Adobe Systems Incorporated Color Profile License Agreement

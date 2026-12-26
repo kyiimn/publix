@@ -18,8 +18,32 @@ export function throwPrismaAsHttpError(
 ): never {
   if (isPrismaError(error)) {
     if (error.code === "P2002") {
-      const meta = error.meta as { target?: string[] } | undefined;
-      const fields = meta?.target?.map((f) => fieldLabels?.[f] ?? f).join(", ") ?? "field";
+      const meta = error.meta;
+      let rawTarget: unknown;
+      if (typeof meta === "object" && meta !== null) {
+        if ("target" in meta && meta.target !== undefined) {
+          rawTarget = meta.target;
+        } else if ("driverAdapterError" in meta && typeof meta.driverAdapterError === "object" && meta.driverAdapterError !== null) {
+          const driverErr = meta.driverAdapterError;
+          if ("cause" in driverErr && typeof driverErr.cause === "object" && driverErr.cause !== null) {
+            const cause = driverErr.cause;
+            if ("constraint" in cause && typeof cause.constraint === "object" && cause.constraint !== null) {
+              const constraint = cause.constraint;
+              if ("fields" in constraint) {
+                rawTarget = constraint.fields;
+              }
+            }
+          }
+        }
+      }
+      const fields = Array.isArray(rawTarget)
+        ? rawTarget
+            .filter((f): f is string => typeof f === "string")
+            .map((f) => fieldLabels?.[f] ?? f)
+            .join(", ") || "field"
+        : typeof rawTarget === "string" && rawTarget.trim().length > 0
+          ? fieldLabels?.[rawTarget] ?? rawTarget
+          : "field";
       throw new HttpError(422, `이미 존재하는 값입니다: ${fields}`, "DUPLICATE");
     }
     if (error.code === "P2025") {
@@ -39,10 +63,10 @@ export function throwPrismaAsHttpError(
  * @returns HTTP status and a client-safe response body.
  * @throws This function does not throw.
  */
-export function handleControllerError(
+export const handleControllerError = (
   error: unknown,
   context: string,
-): { status: number; response: { ok: false; message: string; code?: string } } {
+): { status: number; response: { ok: false; message: string; code?: string } } => {
   logger.error(`[${context}] Error`, error);
 
   if (error instanceof HttpError) {
@@ -61,4 +85,4 @@ export function handleControllerError(
     return { status: 400, response: { ok: false, message: "요청을 처리할 수 없습니다." } };
   }
   return { status: 500, response: { ok: false, message: "알 수 없는 오류가 발생했습니다." } };
-}
+};

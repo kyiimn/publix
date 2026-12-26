@@ -1,0 +1,597 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  EncryptedPDFError,
+  PDFArray,
+  PDFDict,
+  PDFDocument,
+  PDFName,
+  PDFRawStream,
+  PDFRef,
+  PDFStream,
+  StandardFonts,
+  cmyk,
+} from 'pdf-lib';
+import { ICC_COLOR_SPACE_OFFSET, getIccProfileId } from '@publix/imaging';
+import { mergePdfs } from './merge-pdfs.js';
+import { makeMinimalIcc } from './__test__/icc-fixture.js';
+
+const mocks = vi.hoisted(() => ({
+  convertWriter: null as null | ((outputPath: string) => Promise<void>),
+  convertCalls: [] as Array<{ inputPath: string; outputPath: string; options: unknown }>,
+}));
+
+vi.mock('@publix/imaging', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@publix/imaging')>();
+  return {
+    ...actual,
+    getImageMeta: vi.fn(async () => ({ width: 100, height: 100, dpi: 72 })),
+    convertArtworkToProbePdf: vi.fn(async () => {
+      throw new Error('probe should not be called for png');
+    }),
+    convertImageToPdf: vi.fn(async (inputPath: string, outputPath: string, _dpi: number, options?: unknown) => {
+      mocks.convertCalls.push({ inputPath, outputPath, options });
+      if (mocks.convertWriter !== null) await mocks.convertWriter(outputPath);
+    }),
+    extractClipPathAsSvg: vi.fn(async () => null),
+    extractMaskChannelAsSvg: vi.fn(async () => null),
+  };
+});
+
+const { imageToPdfSnippet } = await import('./image-to-pdf-snippet.js');
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const ICC_DIR = resolve(__dirname, '../../../../apps/cts/pdf-gen/icc');
+const ICC_BYTES = new Uint8Array(readFileSync(resolve(ICC_DIR, 'ISOcoated_v2_eci.icc')));
+const ALT_ICC_BYTES = new Uint8Array(readFileSync(resolve(ICC_DIR, 'JapanColor2001Coated.icc')));
+
+const tempDirs: string[] = [];
+afterAll(async () => {
+  await Promise.all(tempDirs.map((dir) => rm(dir, { recursive: true, force: true })));
+});
+const tempDir = async (): Promise<string> => {
+  const dir = await mkdtemp(join(tmpdir(), 'snippet-pdfx4-'));
+  tempDirs.push(dir);
+  return dir;
+};
+
+const snippetInput = { pageWidthMm: 25.4, pageHeightMm: 25.4, imageX: 0, imageY: 0, imageWidth: 25.4, imageHeight: 25.4 };
+const artwork = {
+  pdfx4: {
+    outputIntentProfileId: getIccProfileId(ICC_BYTES),
+    outputIntentIccProfile: ICC_BYTES,
+  },
+};
+
+const badConvertedPdf = async (): Promise<Uint8Array> => {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([100, 100]);
+  // Standard font is not embedded → R-FONT-EMBED during lint.
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  page.drawText('Hello', { x: 10, y: 10, font, size: 12, color: cmyk(0, 0, 0, 1) });
+  return doc.save({ useObjectStreams: false });
+};
+
+const groupPdf = async (
+  subtype: string,
+  options: { isolated?: boolean; knockout?: boolean | null } = {},
+): Promise<Uint8Array> => {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([100, 100]);
+  page.drawRectangle({ x: 0, y: 0, width: 10, height: 10, color: cmyk(0, 0, 0, 1) });
+  const ctx = doc.context;
+  const csRef = ctx.register(PDFName.of('DeviceCMYK'));
+  const group = PDFDict.withContext(ctx);
+  group.set(PDFName.of('Type'), PDFName.of('Group'));
+  group.set(PDFName.of('S'), PDFName.of(subtype));
+  group.set(PDFName.of('I'), ctx.obj(options.isolated ?? true));
+  if (options.knockout !== null) {
+    group.set(PDFName.of('K'), ctx.obj(options.knockout ?? false));
+  }
+  group.set(PDFName.of('CS'), csRef);
+  page.node.set(PDFName.of('Group'), group);
+  return doc.save({ useObjectStreams: false });
+};
+
+const iccGroupPdf = async (
+  mode: 'same-ref' | 'DeviceGray' | 'separate-ref' | 'indirect-cs-separate-ref',
+): Promise<Uint8Array> => {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([100, 100]);
+  const ctx = doc.context;
+  const resourceIccRef = ctx.register(
+    ctx.stream(ALT_ICC_BYTES, { N: 4, Alternate: 'DeviceCMYK' }),
+  );
+  const groupIccRef = mode === 'same-ref'
+    ? resourceIccRef
+    : ctx.register(
+      ctx.stream(ALT_ICC_BYTES, {
+        N: 4,
+        Alternate: mode === 'DeviceGray' ? 'DeviceGray' : 'DeviceCMYK',
+      }),
+    );
+  const resources = PDFDict.withContext(ctx);
+  resources.set(
+    PDFName.of('ColorSpace'),
+    ctx.obj({ CS0: [PDFName.of('ICCBased'), resourceIccRef] }),
+  );
+  page.node.set(PDFName.of('Resources'), resources);
+  page.node.set(
+    PDFName.of('Contents'),
+    ctx.register(ctx.stream(Buffer.from('/CS0 cs 0 0 0 1 scn 0 0 10 10 re f', 'latin1'))),
+  );
+  const group = PDFDict.withContext(ctx);
+  group.set(PDFName.of('Type'), PDFName.of('Group'));
+  group.set(PDFName.of('S'), PDFName.of('Transparency'));
+  group.set(PDFName.of('I'), ctx.obj(false));
+  group.set(PDFName.of('K'), ctx.obj(true));
+  const csArray = ctx.obj([PDFName.of('ICCBased'), groupIccRef]);
+  group.set(PDFName.of('CS'), mode === 'indirect-cs-separate-ref' ? ctx.register(csArray) : csArray);
+  page.node.set(PDFName.of('Group'), group);
+  return doc.save({ useObjectStreams: false });
+};
+
+const countIndirectIccArrays = (doc: PDFDocument): number => {
+  let count = 0;
+  for (const [, obj] of doc.context.enumerateIndirectObjects()) {
+    if (obj instanceof PDFArray && obj.size() >= 2 && obj.lookup(0) === PDFName.of('ICCBased')) {
+      count++;
+    }
+  }
+  return count;
+};
+
+const countMatchingIccStreams = (doc: PDFDocument): number => {
+  let count = 0;
+  for (const [, obj] of doc.context.enumerateIndirectObjects()) {
+    if (obj instanceof PDFRawStream && Buffer.from(obj.contents).equals(Buffer.from(ALT_ICC_BYTES))) {
+      count++;
+    }
+  }
+  return count;
+};
+
+const spotPdf = async (): Promise<Uint8Array> => {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([100, 100]);
+  const resources = PDFDict.withContext(doc.context);
+  resources.set(
+    PDFName.of('ColorSpace'),
+    doc.context.obj({
+      CS1: [
+        PDFName.of('Separation'),
+        PDFName.of('SpotCMYK'),
+        PDFName.of('DeviceCMYK'),
+        doc.context.obj({ FunctionType: 2, Domain: [0, 1], C0: [0, 0, 0, 0], C1: [0, 0, 0, 1], N: 1 }),
+      ],
+    }),
+  );
+  page.node.set(PDFName.of('Resources'), resources);
+  page.node.set(
+    PDFName.of('Contents'),
+    doc.context.register(doc.context.stream(Buffer.from('/CS1 cs 0.5 scn 0 0 10 10 re f', 'latin1'))),
+  );
+  return doc.save({ useObjectStreams: false });
+};
+
+const getInnerForm = (doc: PDFDocument): PDFStream => {
+  const resources = doc.getPage(0).node.Resources();
+  const xobjects = resources?.lookup(PDFName.of('XObject'), PDFDict);
+  const firstRef = xobjects?.values()[0];
+  const form = doc.context.lookup(firstRef);
+  expect(form).toBeInstanceOf(PDFStream);
+  if (!(form instanceof PDFStream)) throw new Error('Expected embedded inner XObject to be a PDFStream');
+  return form;
+};
+
+beforeEach(() => {
+  mocks.convertWriter = null;
+  mocks.convertCalls.length = 0;
+});
+
+describe('imageToPdfSnippet — PDF/X-4 artwork lint·그룹 보존', () => {
+  it('artwork가 있고 변환 결과에 위반이 있으면 단일 호출로 Pdfx4Artwork·R-FONT-EMBED 실패한다', async () => {
+    const dir = await tempDir();
+    const inputPath = join(dir, 'image.png');
+    await writeFile(inputPath, 'dummy');
+    const bad = await badConvertedPdf();
+    mocks.convertWriter = async (outputPath) => writeFile(outputPath, bad);
+    await expect(imageToPdfSnippet(inputPath, snippetInput, { artwork })).rejects.toThrow(
+      /Pdfx4Artwork:.*R-FONT-EMBED/,
+    );
+    expect(mocks.convertCalls).toHaveLength(1);
+  });
+
+  it('spotColorPolicy: preserve 옵션을 변환과 린트에 전파한다', async () => {
+    const dir = await tempDir();
+    const inputPath = join(dir, 'spot.png');
+    await writeFile(inputPath, 'dummy');
+    const bytes = await spotPdf();
+    mocks.convertWriter = async (outputPath) => writeFile(outputPath, bytes);
+
+    const preserveArtwork = {
+      pdfx4: { ...artwork.pdfx4, spotColorPolicy: 'preserve' as const },
+    };
+    const snippetPath = await imageToPdfSnippet(inputPath, snippetInput, { artwork: preserveArtwork });
+    try {
+      expect(mocks.convertCalls[0]?.options).toEqual(preserveArtwork);
+      expect(snippetPath.length).toBeGreaterThan(0);
+      const snippetText = (await readFile(snippetPath)).toString('latin1');
+      expect(snippetText).toContain('/Separation');
+      expect(snippetText).toContain('/SpotCMYK');
+    } finally {
+      await rm(snippetPath, { force: true });
+    }
+
+    await expect(imageToPdfSnippet(inputPath, snippetInput, { artwork })).rejects.toThrow('R-CS-SPOT');
+  });
+
+  it('일반 모드에서는 AD-7만 적용하고 변환 결과 린트는 하지 않는다', async () => {
+    const dir = await tempDir();
+    const inputPath = join(dir, 'image.png');
+    await writeFile(inputPath, 'dummy');
+    const bad = await badConvertedPdf();
+    mocks.convertWriter = async (outputPath) => writeFile(outputPath, bad);
+    const snippet = await imageToPdfSnippet(inputPath, snippetInput);
+    try {
+      const loaded = await PDFDocument.load(await readFile(snippet));
+      expect(loaded.getPageCount()).toBe(1);
+    } finally {
+      await rm(snippet, { force: true });
+    }
+  });
+
+  it('투명도 그룹의 /S·/I·/K와 간접 /CS가 내부 Form에 정확히 보존되고 외부 페이지에는 /Group이 없다', async () => {
+    const dir = await tempDir();
+    const inputPath = join(dir, 'image.png');
+    await writeFile(inputPath, 'dummy');
+    const bytes = await groupPdf('Transparency');
+    mocks.convertWriter = async (outputPath) => writeFile(outputPath, bytes);
+    const snippetPath = await imageToPdfSnippet(inputPath, snippetInput, { artwork });
+    try {
+      const snippetDoc = await PDFDocument.load(await readFile(snippetPath));
+      // Outer snippet page must NOT have a /Group.
+      expect(snippetDoc.getPage(0).node.get(PDFName.of('Group'))).toBeUndefined();
+
+      const form = getInnerForm(snippetDoc);
+      const group = form.dict.lookup(PDFName.of('Group'), PDFDict);
+      expect(group.lookup(PDFName.of('S'))).toBe(PDFName.of('Transparency'));
+      expect(group.lookup(PDFName.of('I'))?.toString()).toBe('true');
+      expect(group.lookup(PDFName.of('K'))?.toString()).toBe('false');
+      expect(group.lookup(PDFName.of('CS'))).toBe(PDFName.of('DeviceCMYK'));
+
+      const otherDoc = await PDFDocument.create();
+      const otherPage = otherDoc.addPage([100, 100]);
+      otherPage.drawRectangle({ x: 0, y: 0, width: 5, height: 5, color: cmyk(0, 0, 0, 1) });
+      const otherPath = join(dir, 'other.pdf');
+      await writeFile(otherPath, await otherDoc.save({ useObjectStreams: false }));
+      const classicSnippetPath = join(dir, 'snippet-classic.pdf');
+      await writeFile(classicSnippetPath, await snippetDoc.save({ useObjectStreams: false }));
+      const mergedPath = join(dir, 'merged.pdf');
+      await mergePdfs({ inputPaths: [classicSnippetPath, otherPath], outputPath: mergedPath });
+      const mergedDoc = await PDFDocument.load(await readFile(mergedPath));
+      const mergedGroup = getInnerForm(mergedDoc).dict.lookup(PDFName.of('Group'), PDFDict);
+      expect(mergedGroup.lookup(PDFName.of('S'))).toBe(PDFName.of('Transparency'));
+      expect(mergedGroup.lookup(PDFName.of('CS'))).toBe(PDFName.of('DeviceCMYK'));
+    } finally {
+      await rm(snippetPath, { force: true });
+    }
+  });
+
+  it('Transparency가 아닌 /Group은 내부 Form으로 복사하지 않는다', async () => {
+    const dir = await tempDir();
+    const inputPath = join(dir, 'image.png');
+    await writeFile(inputPath, 'dummy');
+    const bytes = await groupPdf('CustomGroup');
+    mocks.convertWriter = async (outputPath) => writeFile(outputPath, bytes);
+    const snippetPath = await imageToPdfSnippet(inputPath, snippetInput, { artwork });
+    try {
+      const snippetDoc = await PDFDocument.load(await readFile(snippetPath));
+      const form = getInnerForm(snippetDoc);
+      expect(form.dict.get(PDFName.of('Group'))).toBeUndefined();
+    } finally {
+      await rm(snippetPath, { force: true });
+    }
+  });
+
+  it('.pdf 원본의 /Group /I false·/K true가 GS 변환 후 /I true·/K 누락되어도 복원된다', async () => {
+    const dir = await tempDir();
+    const inputPath = join(dir, 'orig.pdf');
+    await writeFile(inputPath, await groupPdf('Transparency', { isolated: false, knockout: true }));
+    const gsRewritten = await groupPdf('Transparency', { isolated: true, knockout: null });
+    mocks.convertWriter = async (outputPath) => writeFile(outputPath, gsRewritten);
+    const snippetPath = await imageToPdfSnippet(inputPath, snippetInput, { artwork });
+    try {
+      const snippetDoc = await PDFDocument.load(await readFile(snippetPath));
+      const form = getInnerForm(snippetDoc);
+      const group = form.dict.lookup(PDFName.of('Group'), PDFDict);
+      expect(group.lookup(PDFName.of('I'))?.toString()).toBe('false');
+      expect(group.lookup(PDFName.of('K'))?.toString()).toBe('true');
+    } finally {
+      await rm(snippetPath, { force: true });
+    }
+  });
+
+  it('.pdf 원본에 Transparency /Group이 있는데 GS 출력에서 /Group이 사라지면 Pdfx4Artwork 오류를 던진다', async () => {
+    const dir = await tempDir();
+    const inputPath = join(dir, 'orig-with-group.pdf');
+    await writeFile(inputPath, await groupPdf('Transparency', { isolated: false, knockout: true }));
+    const noGroupDoc = await PDFDocument.create();
+    const p = noGroupDoc.addPage([100, 100]);
+    p.drawRectangle({ x: 0, y: 0, width: 10, height: 10, color: cmyk(0, 0, 0, 1) });
+    const noGroupBytes = await noGroupDoc.save({ useObjectStreams: false });
+    mocks.convertWriter = async (outputPath) => writeFile(outputPath, noGroupBytes);
+
+    await expect(imageToPdfSnippet(inputPath, snippetInput, { artwork })).rejects.toThrow(
+      /Pdfx4Artwork:.*dropped transparency \/Group/,
+    );
+  });
+
+  it('동일 /ICCBased 스트림은 재사용되고 고아 스트림이 남지 않으며 /Alternate가 다르면 병합하지 않는다', async () => {
+    const dir = await tempDir();
+    const inputPath = join(dir, 'icc-same.png');
+    await writeFile(inputPath, 'dummy');
+    const sameBytes = await iccGroupPdf('same-ref');
+    mocks.convertWriter = async (outputPath) => writeFile(outputPath, sameBytes);
+    const sameSnippet = await imageToPdfSnippet(inputPath, snippetInput, { artwork });
+    try {
+      const sameDoc = await PDFDocument.load(await readFile(sameSnippet));
+      expect(countMatchingIccStreams(sameDoc)).toBe(1);
+      const form = getInnerForm(sameDoc);
+      const group = form.dict.lookup(PDFName.of('Group'), PDFDict);
+      const groupCs = group.lookup(PDFName.of('CS'), PDFArray);
+      const groupIccRef = groupCs.get(1);
+      const resCs = form.dict
+        .lookup(PDFName.of('Resources'), PDFDict)
+        .lookup(PDFName.of('ColorSpace'), PDFDict)
+        .lookup(PDFName.of('CS0'), PDFArray);
+      expect(groupIccRef).toBeInstanceOf(PDFRef);
+      expect(groupIccRef?.toString()).toBe(resCs.get(1)?.toString());
+    } finally {
+      await rm(sameSnippet, { force: true });
+    }
+
+    const diffPath = join(dir, 'icc-diff.png');
+    await writeFile(diffPath, 'dummy');
+    const diffBytes = await iccGroupPdf('DeviceGray');
+    mocks.convertWriter = async (outputPath) => writeFile(outputPath, diffBytes);
+    const diffSnippet = await imageToPdfSnippet(diffPath, snippetInput, { artwork });
+    try {
+      const diffDoc = await PDFDocument.load(await readFile(diffSnippet));
+      expect(countMatchingIccStreams(diffDoc)).toBe(2);
+      const form = getInnerForm(diffDoc);
+      const group = form.dict.lookup(PDFName.of('Group'), PDFDict);
+      const groupCs = group.lookup(PDFName.of('CS'), PDFArray);
+      const groupIccRef = groupCs.get(1);
+      const resCs = form.dict
+        .lookup(PDFName.of('Resources'), PDFDict)
+        .lookup(PDFName.of('ColorSpace'), PDFDict)
+        .lookup(PDFName.of('CS0'), PDFArray);
+      expect(groupIccRef?.toString()).not.toBe(resCs.get(1)?.toString());
+    } finally {
+      await rm(diffSnippet, { force: true });
+    }
+  });
+
+  it('별도 간접 ICC 스트림 2개가 동일하면 병합되고, 간접 /Group /CS 배열과 중복 스트림이 모두 삭제된다', async () => {
+    const dir = await tempDir();
+
+    // (a) Direct /CS array referencing a separate identical indirect ICC stream.
+    const separatePath = join(dir, 'icc-separate.png');
+    await writeFile(separatePath, 'dummy');
+    const separateBytes = await iccGroupPdf('separate-ref');
+    mocks.convertWriter = async (outputPath) => writeFile(outputPath, separateBytes);
+    const separateSnippet = await imageToPdfSnippet(separatePath, snippetInput, { artwork });
+    try {
+      const sepDoc = await PDFDocument.load(await readFile(separateSnippet));
+      expect(countMatchingIccStreams(sepDoc)).toBe(1);
+      const form = getInnerForm(sepDoc);
+      const groupCs = form.dict.lookup(PDFName.of('Group'), PDFDict).lookup(PDFName.of('CS'), PDFArray);
+      const resCs = form.dict
+        .lookup(PDFName.of('Resources'), PDFDict)
+        .lookup(PDFName.of('ColorSpace'), PDFDict)
+        .lookup(PDFName.of('CS0'), PDFArray);
+      expect(groupCs.get(1)?.toString()).toBe(resCs.get(1)?.toString());
+    } finally {
+      await rm(separateSnippet, { force: true });
+    }
+
+    // (b) Indirect /Group /CS PDFArray referencing a separate identical indirect ICC stream.
+    const indirectPath = join(dir, 'icc-indirect-cs.png');
+    await writeFile(indirectPath, 'dummy');
+    const indirectBytes = await iccGroupPdf('indirect-cs-separate-ref');
+    mocks.convertWriter = async (outputPath) => writeFile(outputPath, indirectBytes);
+    const indirectSnippet = await imageToPdfSnippet(indirectPath, snippetInput, { artwork });
+    try {
+      const indDoc = await PDFDocument.load(await readFile(indirectSnippet));
+      expect(countMatchingIccStreams(indDoc)).toBe(1);
+      expect(countIndirectIccArrays(indDoc)).toBe(0);
+      const form = getInnerForm(indDoc);
+      const groupDict = form.dict.lookup(PDFName.of('Group'), PDFDict);
+      expect(groupDict.get(PDFName.of('CS'))).toBeInstanceOf(PDFArray);
+      const groupCs = groupDict.lookup(PDFName.of('CS'), PDFArray);
+      const resCs = form.dict
+        .lookup(PDFName.of('Resources'), PDFDict)
+        .lookup(PDFName.of('ColorSpace'), PDFDict)
+        .lookup(PDFName.of('CS0'), PDFArray);
+      expect(groupCs.get(1)?.toString()).toBe(resCs.get(1)?.toString());
+    } finally {
+      await rm(indirectSnippet, { force: true });
+    }
+  });
+
+  it('EncryptedPDFError는 R-ENCRYPT로 매핑하고 메시지에 encrypt만 포함된 일반 오류는 그대로 전파한다', async () => {
+    const dir = await tempDir();
+    const inputPath = join(dir, 'enc.png');
+    await writeFile(inputPath, 'dummy');
+    const bytes = await spotPdf();
+    mocks.convertWriter = async (outputPath) => writeFile(outputPath, bytes);
+
+    const loadSpy = vi.spyOn(PDFDocument, 'load').mockRejectedValueOnce(new EncryptedPDFError());
+    try {
+      await expect(imageToPdfSnippet(inputPath, snippetInput, { artwork })).rejects.toThrow(
+        /Pdfx4Artwork:.*R-ENCRYPT/,
+      );
+    } finally {
+      loadSpy.mockRestore();
+    }
+
+    const nonEncError = new Error('corrupt encrypt metadata header');
+    const loadSpy2 = vi.spyOn(PDFDocument, 'load').mockRejectedValueOnce(nonEncError);
+    try {
+      await expect(imageToPdfSnippet(inputPath, snippetInput, { artwork })).rejects.toBe(nonEncError);
+    } finally {
+      loadSpy2.mockRestore();
+    }
+  });
+
+  it('.pdf 원본은 RGB 검사와 /Group 복원을 위해 1회만 파싱하고, 로드 실패 시 변환 없이 오류를 던진다', async () => {
+    const dir = await tempDir();
+    const inputPath = join(dir, 'orig.pdf');
+    await writeFile(inputPath, await groupPdf('Transparency', { isolated: false, knockout: true }));
+    const gsBytes = await groupPdf('Transparency', { isolated: true, knockout: null });
+    mocks.convertWriter = async (outputPath) => writeFile(outputPath, gsBytes);
+
+    const origLoad = PDFDocument.load.bind(PDFDocument);
+    let loadCalls = 0;
+    const okSpy = vi.spyOn(PDFDocument, 'load').mockImplementation(async (data, options) => {
+      loadCalls++;
+      return origLoad(data, options);
+    });
+    let outPath: string | undefined;
+    try {
+      outPath = await imageToPdfSnippet(inputPath, snippetInput, { artwork });
+      expect(existsSync(outPath)).toBe(true);
+      // Single-read contract: original PDF once (inspectPdfFileRgb) + converted artwork once.
+      expect(loadCalls).toBe(2);
+    } finally {
+      okSpy.mockRestore();
+      if (outPath !== undefined) await rm(outPath, { force: true });
+    }
+
+    const beforeFailConverts = mocks.convertCalls.length;
+    const failSpy = vi.spyOn(PDFDocument, 'load').mockRejectedValueOnce(new Error('corrupt original pdf'));
+    try {
+      await expect(imageToPdfSnippet(inputPath, snippetInput, { artwork })).rejects.toThrow(
+        /ArtworkColor:.*corrupt original pdf/,
+      );
+      expect(mocks.convertCalls.length).toBe(beforeFailConverts);
+    } finally {
+      failSpy.mockRestore();
+    }
+  });
+
+  it('.pdf 원본의 /Group /CS가 GS 변환 후 드롭되거나 비호환 색공간으로 바뀌면 오류를 던진다', async () => {
+    const dir = await tempDir();
+    const inputPath = join(dir, 'orig-cs.pdf');
+    await writeFile(inputPath, await groupPdf('Transparency', { isolated: false, knockout: true }));
+
+    const flippedDoc = await PDFDocument.create();
+    const p = flippedDoc.addPage([100, 100]);
+    p.drawRectangle({ x: 0, y: 0, width: 10, height: 10, color: cmyk(0, 0, 0, 1) });
+    const flippedGroup = PDFDict.withContext(flippedDoc.context);
+    flippedGroup.set(PDFName.of('Type'), PDFName.of('Group'));
+    flippedGroup.set(PDFName.of('S'), PDFName.of('Transparency'));
+    flippedGroup.set(PDFName.of('I'), flippedDoc.context.obj(true));
+    flippedGroup.set(PDFName.of('CS'), PDFName.of('DeviceGray'));
+    p.node.set(PDFName.of('Group'), flippedGroup);
+    const flippedBytes = await flippedDoc.save({ useObjectStreams: false });
+    mocks.convertWriter = async (outputPath) => writeFile(outputPath, flippedBytes);
+    await expect(imageToPdfSnippet(inputPath, snippetInput, { artwork })).rejects.toThrow(
+      /altered transparency \/Group \/CS incompatibly/,
+    );
+
+    const droppedCsDoc = await PDFDocument.create();
+    const p2 = droppedCsDoc.addPage([100, 100]);
+    p2.drawRectangle({ x: 0, y: 0, width: 10, height: 10, color: cmyk(0, 0, 0, 1) });
+    const droppedGroup = PDFDict.withContext(droppedCsDoc.context);
+    droppedGroup.set(PDFName.of('Type'), PDFName.of('Group'));
+    droppedGroup.set(PDFName.of('S'), PDFName.of('Transparency'));
+    droppedGroup.set(PDFName.of('I'), droppedCsDoc.context.obj(true));
+    p2.node.set(PDFName.of('Group'), droppedGroup);
+    const droppedBytes = await droppedCsDoc.save({ useObjectStreams: false });
+    mocks.convertWriter = async (outputPath) => writeFile(outputPath, droppedBytes);
+    await expect(imageToPdfSnippet(inputPath, snippetInput, { artwork })).rejects.toThrow(
+      /dropped transparency \/Group \/CS/,
+    );
+  });
+
+  it('3채널 ICCBased /Group /CS에서 Lab 과 RGB 프로파일을 구분해 비호환 변환을 거부한다', async () => {
+    const make3ChIccGroupPdf = async (colorSpaceSig: 'Lab ' | 'RGB '): Promise<Uint8Array> => {
+      const icc = new Uint8Array(makeMinimalIcc('prtr', colorSpaceSig));
+      const doc = await PDFDocument.create();
+      const page = doc.addPage([100, 100]);
+      page.drawRectangle({ x: 0, y: 0, width: 10, height: 10, color: cmyk(0, 0, 0, 1) });
+      const ctx = doc.context;
+      const iccRef = ctx.register(ctx.flateStream(icc, { N: 3 }));
+      const group = PDFDict.withContext(ctx);
+      group.set(PDFName.of('Type'), PDFName.of('Group'));
+      group.set(PDFName.of('S'), PDFName.of('Transparency'));
+      group.set(PDFName.of('I'), ctx.obj(false));
+      group.set(PDFName.of('CS'), ctx.obj([PDFName.of('ICCBased'), iccRef]));
+      page.node.set(PDFName.of('Group'), group);
+      return doc.save({ useObjectStreams: false });
+    };
+
+    const dir = await tempDir();
+    const labInputPath = join(dir, 'orig-lab-group.pdf');
+    await writeFile(labInputPath, await make3ChIccGroupPdf('Lab '));
+
+    // Lab (N=3) rewritten to RGB (N=3) must be rejected (never conflated by /N alone).
+    const rgbGroupBytes = await make3ChIccGroupPdf('RGB ');
+    mocks.convertWriter = async (outputPath) => writeFile(outputPath, rgbGroupBytes);
+    await expect(imageToPdfSnippet(labInputPath, snippetInput, { artwork })).rejects.toThrow(
+      /altered transparency \/Group \/CS incompatibly.*original=Lab, normalized=RGB/,
+    );
+
+    // Lab (N=3) preserved as Lab (N=3) succeeds.
+    const labGroupBytes = await make3ChIccGroupPdf('Lab ');
+    mocks.convertWriter = async (outputPath) => writeFile(outputPath, labGroupBytes);
+    const okSnippet = await imageToPdfSnippet(labInputPath, snippetInput, { artwork });
+    await rm(okSnippet, { force: true });
+  });
+
+  it('투명도 /Group /ICCBased 프로파일이 손상되었으면 Pdfx4Artwork 오류를 명시적으로 전파한다', async () => {
+    const dir = await tempDir();
+    const inputPath = join(dir, 'orig-group-icc.pdf');
+    const validIcc = new Uint8Array(ALT_ICC_BYTES);
+    Buffer.from(validIcc.buffer, validIcc.byteOffset, validIcc.byteLength).write('CMYK', ICC_COLOR_SPACE_OFFSET, 'latin1');
+
+    const makeIccGroupPdf = async (iccBytes: Uint8Array): Promise<Uint8Array> => {
+      const doc = await PDFDocument.create();
+      const page = doc.addPage([100, 100]);
+      page.drawRectangle({ x: 0, y: 0, width: 10, height: 10, color: cmyk(0, 0, 0, 1) });
+      const ctx = doc.context;
+      const iccRef = ctx.register(ctx.flateStream(iccBytes, { N: 4 }));
+      const group = PDFDict.withContext(ctx);
+      group.set(PDFName.of('Type'), PDFName.of('Group'));
+      group.set(PDFName.of('S'), PDFName.of('Transparency'));
+      group.set(PDFName.of('I'), ctx.obj(false));
+      group.set(PDFName.of('CS'), ctx.obj([PDFName.of('ICCBased'), iccRef]));
+      page.node.set(PDFName.of('Group'), group);
+      return doc.save({ useObjectStreams: false });
+    };
+
+    await writeFile(inputPath, await makeIccGroupPdf(validIcc));
+    const corruptBytes = await makeIccGroupPdf(new Uint8Array([1, 2, 3, 4]));
+    mocks.convertWriter = async (outputPath) => writeFile(outputPath, corruptBytes);
+    // First confirm lint rejects corrupt ICC streams in normal flow.
+    await expect(imageToPdfSnippet(inputPath, snippetInput, { artwork })).rejects.toThrow(
+      /Pdfx4Artwork:.*R-CS-UNKNOWN/,
+    );
+    // Then bypass lint once to prove classifyGroupColorSpace itself propagates corrupt ICC errors strictly.
+    const lintMod = await import('./pdfx4/lint-pdf-doc.js');
+    const lintSpy = vi.spyOn(lintMod, 'lintPdfx4ArtworkDocument').mockResolvedValueOnce([]);
+    try {
+      await expect(imageToPdfSnippet(inputPath, snippetInput, { artwork })).rejects.toThrow(
+        /Pdfx4Artwork:.*failed to inspect transparency \/Group \/ICCBased profile/,
+      );
+    } finally {
+      lintSpy.mockRestore();
+    }
+  });
+});

@@ -7,7 +7,7 @@ import { z } from "zod";
 import { contentPutSchema } from "../document/document.schema.js";
 import {
   BookDocumentUidsSchema,
-  exportPdfOptionsSchema,
+  exportPdfRequestOptionsSchema,
 } from "../output-job/output-job.schema.js";
 
 /** Schema for book-level numbering options (single source in `@publix/dto`). */
@@ -142,7 +142,7 @@ export const BatchUpdateBookDocumentsSchema = z.object({
 /** Schema for enqueueing a book PDF export (optional document subset). */
 export const EnqueueBookPdfSchema = z.object({
   outputPresetUid: z.string().uuid().optional(),
-  options: exportPdfOptionsSchema.optional(),
+  options: exportPdfRequestOptionsSchema.optional(),
   documentUids: BookDocumentUidsSchema.optional(),
 });
 

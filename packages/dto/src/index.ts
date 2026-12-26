@@ -21,3 +21,4 @@ export * from "./agent/remote-catalog.js";
 export * from "./agent/oauth-scopes.js";
 export * from "./book/index.js";
 export * from "./agent/book-op.schema.js";
+export * from "./pdf-output-intent.js";

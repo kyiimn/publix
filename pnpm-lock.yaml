@@ -235,6 +235,12 @@ importers:
 
   apps/cts/pdf-gen:
     dependencies:
+      '@prisma/adapter-pg':
+        specifier: ^7.8.0
+        version: 7.8.0
+      '@prisma/client':
+        specifier: ^7.8.0
+        version: 7.8.0(prisma@7.8.0(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(magicast@0.3.5)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(typescript@7.0.2))(typescript@7.0.2)
       '@publix/core':
         specifier: workspace:*
         version: link:../../../packages/core
@@ -244,6 +250,9 @@ importers:
       '@publix/cts-storage':
         specifier: workspace:*
         version: link:../../../packages/cts/storage
+      '@publix/dto':
+        specifier: workspace:*
+        version: link:../../../packages/dto
       '@publix/imaging':
         specifier: workspace:*
         version: link:../../../packages/imaging
@@ -256,6 +265,9 @@ importers:
       pdf-lib:
         specifier: ^1.17.1
         version: 1.17.1
+      pg:
+        specifier: ^8.22.0
+        version: 8.22.0
     devDependencies:
       '@types/node':
         specifier: ^22
@@ -533,12 +545,24 @@ importers:
 
   apps/dtp/pdf-gen:
     dependencies:
+      '@prisma/adapter-pg':
+        specifier: ^7.8.0
+        version: 7.8.0
+      '@prisma/client':
+        specifier: ^7.8.0
+        version: 7.8.0(prisma@7.8.0(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(magicast@0.3.5)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(typescript@7.0.2))(typescript@7.0.2)
       '@publix/core':
         specifier: workspace:*
         version: link:../../../packages/core
+      '@publix/dto':
+        specifier: workspace:*
+        version: link:../../../packages/dto
       '@publix/dtp-db':
         specifier: workspace:*
         version: link:../../../packages/dtp/db
+      '@publix/dtp-dto':
+        specifier: workspace:*
+        version: link:../../../packages/dtp/dto
       '@publix/dtp-storage':
         specifier: workspace:*
         version: link:../../../packages/dtp/storage
@@ -554,10 +578,16 @@ importers:
       pdf-lib:
         specifier: ^1.17.1
         version: 1.17.1
+      pg:
+        specifier: ^8.22.0
+        version: 8.22.0
     devDependencies:
       '@types/node':
         specifier: ^22
         version: 22.20.0
+      '@vitest/coverage-v8':
+        specifier: ^3.2.6
+        version: 3.2.6(supports-color@7.2.0)(vitest@3.2.6(@types/node@22.20.0)(jiti@2.7.0)(jsdom@26.1.0(supports-color@7.2.0))(lightningcss@1.32.0)(supports-color@7.2.0))
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
@@ -568,7 +598,7 @@ importers:
         specifier: ^6
         version: 6.0.0(@types/node@22.20.0)(esbuild@0.28.1)(jiti@2.7.0)
       vitest:
-        specifier: ^3.2.4
+        specifier: ^3.2.6
         version: 3.2.6(@types/node@22.20.0)(jiti@2.7.0)(jsdom@26.1.0(supports-color@7.2.0))(lightningcss@1.32.0)(supports-color@7.2.0)
 
   apps/dtp/system:
@@ -826,9 +856,15 @@ importers:
       '@types/svg-path-parser':
         specifier: ^1.1.6
         version: 1.1.6
+      '@vitest/coverage-v8':
+        specifier: ^3.2.6
+        version: 3.2.6(supports-color@7.2.0)(vitest@3.2.6(@types/node@22.20.0)(jiti@2.7.0)(jsdom@26.1.0(supports-color@7.2.0))(lightningcss@1.32.0)(supports-color@7.2.0))
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
+      vitest:
+        specifier: ^3.2.6
+        version: 3.2.6(@types/node@22.20.0)(jiti@2.7.0)(jsdom@26.1.0(supports-color@7.2.0))(lightningcss@1.32.0)(supports-color@7.2.0)
 
   packages/layout-editor:
     dependencies:
@@ -983,6 +1019,15 @@ importers:
         specifier: ^3.2.4
         version: 3.2.6(@types/node@22.20.0)(jiti@2.7.0)(jsdom@26.1.0(supports-color@7.2.0))(lightningcss@1.32.0)(supports-color@7.2.0)
 
+  packages/pdf-flatten:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.1.2
+        version: 26.1.2
+      typescript:
+        specifier: ^5.5.0
+        version: 5.9.3
+
   packages/pdf-renderer:
     dependencies:
       '@pdf-lib/fontkit':
@@ -991,6 +1036,9 @@ importers:
       '@publix/core':
         specifier: workspace:*
         version: link:../core
+      '@publix/dto':
+        specifier: workspace:*
+        version: link:../dto
       '@publix/imaging':
         specifier: workspace:*
         version: link:../imaging
@@ -1003,15 +1051,21 @@ importers:
       pngjs:
         specifier: ^7.0.0
         version: 7.0.0
+      saxes:
+        specifier: ^6.0.0
+        version: 6.0.0
     devDependencies:
       '@types/node':
         specifier: ^22
         version: 22.20.0
+      '@vitest/coverage-v8':
+        specifier: ^3.2.6
+        version: 3.2.6(supports-color@7.2.0)(vitest@3.2.6(@types/node@22.20.0)(jiti@2.7.0)(jsdom@26.1.0(supports-color@7.2.0))(lightningcss@1.32.0)(supports-color@7.2.0))
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
       vitest:
-        specifier: ^3.2.4
+        specifier: ^3.2.6
         version: 3.2.6(@types/node@22.20.0)(jiti@2.7.0)(jsdom@26.1.0(supports-color@7.2.0))(lightningcss@1.32.0)(supports-color@7.2.0)
 
   packages/potrace-wasm:

@@ -1,7 +1,23 @@
 import { promises as fs } from 'node:fs';
-import { PDFDocument, pushGraphicsState, popGraphicsState, translate, rotateDegrees, scale, clip, endPath } from 'pdf-lib';
+import {
+  PDFArray,
+  PDFDict,
+  PDFDocument,
+  PDFName,
+  PDFObjectCopier,
+  PDFRawStream,
+  PDFRef,
+  PDFStream,
+  pushGraphicsState,
+  popGraphicsState,
+  translate,
+  rotateDegrees,
+  scale,
+  clip,
+  endPath,
+} from 'pdf-lib';
 import { createLogger, getTempDir } from '@publix/core';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import {
   extractClipPathAsSvg,
   extractMaskChannelAsSvg,
@@ -9,15 +25,386 @@ import {
   extractSvgPathDataEx,
   getImageMeta,
   convertImageToPdf,
+  inspectIccProfile,
   transformSvgPathToPdfOps,
   type SvgPathDataEx,
+  type Pdfx4ArtworkOptions,
 } from '@publix/imaging';
-import { isFileValid, quietUnlink } from './utils.js';
-import { randomUUID } from 'node:crypto';
+import { ROTATION_EPSILON_DEG, quietUnlinkAsync } from './utils.js';
+import { createHash, randomUUID } from 'node:crypto';
+import { inspectArtworkFileRgb, inspectPdfFileRgb } from './find-rgb-in-artwork.js';
+import { isEncryptedPdfError, lintPdfx4ArtworkDocument } from './pdfx4/lint-pdf-doc.js';
+import { decodePdfRawStreamBounded } from './pdfx4/pdf-stream-decode.js';
+import { MM_TO_PT } from './print-marks.js';
 
 const logger = createLogger('ImageToPdfSnippet');
+const ICC_BASED_ARRAY_MIN_SIZE = 2;
+const ICC_STREAM_COMPARE_KEYS = ['N', 'Filter', 'DecodeParms', 'Alternate', 'Range'] as const;
 
-const mmToPt = (mm: number): number => (mm / 25.4) * 72;
+type OriginalGroupInfo = {
+  doc: PDFDocument;
+  dict: PDFDict;
+};
+
+/**
+ * Type guard checking whether a looked-up PDF object is a transparency `/Group` dict.
+ *
+ * @param value - Looked-up PDF object.
+ * @returns True when `value` is a `PDFDict` with `/S /Transparency`.
+ * @throws This function does not throw.
+ */
+const isTransparencyGroupDict = (value: unknown): value is PDFDict =>
+  value instanceof PDFDict && value.lookup(PDFName.of('S')) === PDFName.of('Transparency');
+
+/**
+ * Classifies a transparency `/Group` `/CS` entry into a coarse colour-space
+ * family for verifying Ghostscript did not drop or flip the blending space.
+ *
+ * For `/ICCBased` entries, decodes the ICC profile stream and inspects header
+ * bytes 16–19 via {@link inspectIccProfile} so 3-channel `'Lab '` and `'RGB '`
+ * profiles are never conflated. Decode or ICC-validation failures propagate
+ * with `Pdfx4Artwork` context instead of falling back silently.
+ *
+ * @param doc - Owning `PDFDocument`.
+ * @param raw - Direct or indirect `/CS` entry.
+ * @param inputPath - Source artwork path for error messages.
+ * @returns Family tag (`'CMYK'`, `'Gray'`, `'RGB'`, `'Lab'`, or canonical serialization), or `undefined`.
+ * @throws {Error} When an `/ICCBased` stream cannot be decoded or contains an invalid ICC profile.
+ */
+const classifyGroupColorSpace = (
+  doc: PDFDocument,
+  raw: unknown,
+  inputPath: string,
+): string | undefined => {
+  if (raw === undefined || raw === null) return undefined;
+  const resolved = raw instanceof PDFRef ? doc.context.lookup(raw) : raw;
+  if (resolved === PDFName.of('DeviceCMYK')) return 'CMYK';
+  if (resolved === PDFName.of('DeviceGray')) return 'Gray';
+  if (resolved === PDFName.of('DeviceRGB')) return 'RGB';
+  if (
+    resolved instanceof PDFArray
+    && resolved.size() >= ICC_BASED_ARRAY_MIN_SIZE
+    && resolved.lookup(0) === PDFName.of('ICCBased')
+  ) {
+    const stream = resolved.lookup(1);
+    if (stream instanceof PDFRawStream) {
+      let iccBytes: Uint8Array;
+      let info: ReturnType<typeof inspectIccProfile>;
+      try {
+        iccBytes = decodePdfRawStreamBounded(stream);
+        info = inspectIccProfile(iccBytes);
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        throw new Error(
+          `Pdfx4Artwork: failed to inspect transparency /Group /ICCBased profile for ${inputPath}: ${detail}`,
+          { cause: error },
+        );
+      }
+      if (info.colorSpace === 'CMYK') return 'CMYK';
+      if (info.colorSpace === 'GRAY') return 'Gray';
+      if (info.colorSpace === 'RGB ') return 'RGB';
+      if (info.colorSpace === 'Lab ') return 'Lab';
+    }
+  }
+  return canonicalizePdfObject(doc, resolved);
+};
+
+/**
+ * Collects all indirect `PDFRef` strings referenced by at least one other
+ * indirect object in `doc` (ignoring self-references).
+ *
+ * Performs a single DFS traversal per indirect owner so orphan cleanup stays
+ * linear in the document graph size.
+ *
+ * @param doc - Target `PDFDocument`.
+ * @returns Set of referenced `PDFRef` string keys.
+ * @throws This function does not throw.
+ */
+const collectReferencedRefs = (doc: PDFDocument): Set<string> => {
+  const referenced = new Set<string>();
+  const collect = (node: unknown, ownerKey: string, seen: Set<object>): void => {
+    if (node instanceof PDFRef) {
+      const refKey = node.toString();
+      if (refKey !== ownerKey) referenced.add(refKey);
+      return;
+    }
+    if (node === null || typeof node !== 'object' || seen.has(node)) return;
+    seen.add(node);
+    if (node instanceof PDFArray) {
+      for (let i = 0; i < node.size(); i++) {
+        collect(node.get(i), ownerKey, seen);
+      }
+      return;
+    }
+    if (node instanceof PDFDict) {
+      for (const key of node.keys()) {
+        collect(node.get(key), ownerKey, seen);
+      }
+      return;
+    }
+    if (node instanceof PDFStream) {
+      collect(node.dict, ownerKey, seen);
+    }
+  };
+  for (const [ownerRef, obj] of doc.context.enumerateIndirectObjects()) {
+    collect(obj, ownerRef.toString(), new Set());
+  }
+  return referenced;
+};
+
+/**
+ * Produces a deterministic canonical string for a PDF object (resolving indirect
+ * references with a cycle guard) so `/ICCBased` dictionary entries such as
+ * `/Alternate` and `/DecodeParms` can be compared structurally.
+ *
+ * @param doc - Owning `PDFDocument`.
+ * @param raw - Direct or indirect PDF object.
+ * @param seen - Active indirect reference strings for cycle protection.
+ * @returns Canonical serialization string.
+ * @throws This function does not throw.
+ */
+const canonicalizePdfObject = (
+  doc: PDFDocument,
+  raw: unknown,
+  seen: Set<string> = new Set(),
+): string => {
+  if (raw === undefined) return 'undefined';
+  if (raw instanceof PDFRef) {
+    const key = raw.toString();
+    if (seen.has(key)) return `ref-cycle:${key}`;
+    seen.add(key);
+    try {
+      return canonicalizePdfObject(doc, doc.context.lookup(raw), seen);
+    } finally {
+      seen.delete(key);
+    }
+  }
+  if (raw instanceof PDFArray) {
+    const parts: string[] = [];
+    for (let i = 0; i < raw.size(); i++) {
+      const encoded = canonicalizePdfObject(doc, raw.get(i), seen);
+      parts.push(`${encoded.length}:${encoded}`);
+    }
+    return `[${parts.join('')}]`;
+  }
+  if (raw instanceof PDFDict) {
+    const entries = raw.keys()
+      .map((k) => {
+        const keyStr = k.toString();
+        const valStr = canonicalizePdfObject(doc, raw.get(k), seen);
+        return [keyStr, valStr] as const;
+      })
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${k.length}:${k}${v.length}:${v}`).join('')}}`;
+  }
+  if (raw instanceof PDFRawStream) {
+    const dictKey = canonicalizePdfObject(doc, raw.dict, seen);
+    const digest = createHash('sha256').update(raw.contents).digest('hex');
+    return `stream(${dictKey},len=${raw.contents.length},sha256=${digest})`;
+  }
+  return String(raw);
+};
+
+/**
+ * Checks whether two `/ICCBased` raw streams share identical raw bytes and
+ * canonical `/N`, `/Filter`, `/DecodeParms`, `/Alternate`, and `/Range` entries.
+ *
+ * @param srcDoc - Source document owning `srcStream`.
+ * @param srcStream - Source `/ICCBased` raw stream.
+ * @param targetDoc - Target document owning `candidate`.
+ * @param candidate - Candidate `/ICCBased` raw stream in `targetDoc`.
+ * @returns True when bytes and compared dictionary entries match.
+ * @throws This function does not throw.
+ */
+const isMatchingIccStream = (
+  srcDoc: PDFDocument,
+  srcStream: PDFRawStream,
+  targetDoc: PDFDocument,
+  candidate: PDFRawStream,
+): boolean => {
+  if (candidate.contents.length !== srcStream.contents.length) return false;
+  for (const key of ICC_STREAM_COMPARE_KEYS) {
+    const name = PDFName.of(key);
+    const srcVal = canonicalizePdfObject(srcDoc, srcStream.dict.get(name));
+    const candVal = canonicalizePdfObject(targetDoc, candidate.dict.get(name));
+    if (srcVal !== candVal) return false;
+  }
+  return Buffer.from(candidate.contents).equals(Buffer.from(srcStream.contents));
+};
+
+/**
+ * Copies a page transparency `/Group` dictionary onto an embedded Form stream,
+ * reusing any already-embedded `/ICCBased` stream with identical raw bytes and
+ * metadata so `embedPages` + `PDFObjectCopier` do not duplicate ICC streams.
+ * Deletes any orphaned copied ICC stream when redirecting `/CS` to an existing match.
+ *
+ * @param srcDoc - Source artwork PDF document.
+ * @param targetDoc - Target snippet PDF document.
+ * @param sourceGroupRef - Original page `/Group` entry (direct dict or indirect ref).
+ * @param formStream - Embedded Form XObject stream inside `targetDoc`.
+ * @param inputPath - Source file path for error messages.
+ * @param origGroup - Optional original `.pdf` transparency `/Group` info used to
+ *   restore `/I` and `/K` values overwritten or dropped by Ghostscript.
+ * @returns Nothing.
+ * @throws {Error} Propagates `pdf-lib` copy/lookup errors if the PDF graph is malformed.
+ */
+const copyTransparencyGroup = (
+  srcDoc: PDFDocument,
+  targetDoc: PDFDocument,
+  sourceGroupRef: PDFRef | PDFDict,
+  formStream: PDFStream,
+  inputPath: string,
+  origGroup?: OriginalGroupInfo,
+): void => {
+  const lookedUpGroup = srcDoc.context.lookup(sourceGroupRef);
+  if (!isTransparencyGroupDict(lookedUpGroup)) return;
+
+  const copier = PDFObjectCopier.for(srcDoc.context, targetDoc.context);
+  const copiedGroup = copier.copy(sourceGroupRef);
+  const copiedGroupDict = targetDoc.context.lookup(copiedGroup);
+
+  if (copiedGroupDict instanceof PDFDict && origGroup !== undefined) {
+    const origCsRaw = origGroup.dict.get(PDFName.of('CS'));
+    if (origCsRaw !== undefined) {
+      const gsCsRaw = lookedUpGroup.get(PDFName.of('CS'));
+      if (gsCsRaw === undefined) {
+        throw new Error(`Pdfx4Artwork: Ghostscript dropped transparency /Group /CS for ${inputPath}`);
+      }
+      const origFamily = classifyGroupColorSpace(origGroup.doc, origCsRaw, inputPath);
+      const gsFamily = classifyGroupColorSpace(srcDoc, gsCsRaw, inputPath);
+      if (origFamily !== gsFamily) {
+        throw new Error(
+          `Pdfx4Artwork: Ghostscript altered transparency /Group /CS incompatibly for ${inputPath} (original=${origFamily}, normalized=${gsFamily})`,
+        );
+      }
+    }
+    // Ghostscript 10.x pdfwrite rewrites PDF page /Group /I to true and may drop /K.
+    // Restore original /I and /K values via copier so non-isolated and knockout
+    // groups composite accurately against the parent page CMYK backdrop.
+    const origCopier = PDFObjectCopier.for(origGroup.doc.context, targetDoc.context);
+    const origI = origGroup.dict.get(PDFName.of('I'));
+    if (origI !== undefined) copiedGroupDict.set(PDFName.of('I'), origCopier.copy(origI));
+    else copiedGroupDict.delete(PDFName.of('I'));
+    const origK = origGroup.dict.get(PDFName.of('K'));
+    if (origK !== undefined) copiedGroupDict.set(PDFName.of('K'), origCopier.copy(origK));
+    else copiedGroupDict.delete(PDFName.of('K'));
+  }
+
+  const srcCsRaw = lookedUpGroup.get(PDFName.of('CS'));
+  const srcCs = srcCsRaw !== undefined ? srcDoc.context.lookup(srcCsRaw) : undefined;
+  if (
+    copiedGroupDict instanceof PDFDict
+    && srcCs instanceof PDFArray
+    && srcCs.size() >= ICC_BASED_ARRAY_MIN_SIZE
+    && srcCs.lookup(0) === PDFName.of('ICCBased')
+  ) {
+    const srcStream = srcCs.lookup(1);
+    if (srcStream instanceof PDFRawStream) {
+      const targetMatch = findMatchingRawStreamRef(srcDoc, targetDoc, srcStream, copiedGroupDict);
+      if (targetMatch !== undefined) {
+        const copiedCs = copiedGroupDict.get(PDFName.of('CS'));
+        const copiedCsRef = copiedCs instanceof PDFRef ? copiedCs : undefined;
+        const copiedCsArray = copiedCs !== undefined ? targetDoc.context.lookup(copiedCs) : undefined;
+        const copiedStreamRef = copiedCsArray instanceof PDFArray && copiedCsArray.size() >= ICC_BASED_ARRAY_MIN_SIZE
+          ? copiedCsArray.get(1)
+          : undefined;
+        copiedGroupDict.set(PDFName.of('CS'), targetDoc.context.obj([PDFName.of('ICCBased'), targetMatch]));
+        let deletedCsRef = false;
+        if (copiedCsRef !== undefined && !collectReferencedRefs(targetDoc).has(copiedCsRef.toString())) {
+          targetDoc.context.delete(copiedCsRef);
+          deletedCsRef = true;
+        }
+        if (
+          (copiedCsRef === undefined || deletedCsRef)
+          && copiedStreamRef instanceof PDFRef
+          && copiedStreamRef.toString() !== targetMatch.toString()
+          && !collectReferencedRefs(targetDoc).has(copiedStreamRef.toString())
+        ) {
+          targetDoc.context.delete(copiedStreamRef);
+        }
+        logger.debug('Reused existing embedded ICC stream for transparency /Group', { inputPath });
+      }
+    }
+  }
+
+  formStream.dict.set(PDFName.of('Group'), copiedGroup);
+};
+
+/**
+ * Collects indirect `PDFRef`s that are referenced as the profile stream of an
+ * `/ICCBased` colour space array anywhere inside `doc`.
+ *
+ * @param doc - Document to scan.
+ * @returns Set of candidate `/ICCBased` stream reference strings.
+ * @throws This function does not throw.
+ */
+const collectIccBasedStreamRefs = (doc: PDFDocument): Set<string> => {
+  const refs = new Set<string>();
+  const seen = new Set<object>();
+  const visit = (node: unknown): void => {
+    if (node === null || typeof node !== 'object' || seen.has(node)) return;
+    seen.add(node);
+    if (node instanceof PDFArray) {
+      if (node.size() >= ICC_BASED_ARRAY_MIN_SIZE && node.lookup(0) === PDFName.of('ICCBased')) {
+        const ref = node.get(1);
+        if (ref instanceof PDFRef) refs.add(ref.toString());
+      }
+      for (let i = 0; i < node.size(); i++) visit(node.get(i));
+      return;
+    }
+    if (node instanceof PDFDict) {
+      for (const key of node.keys()) visit(node.get(key));
+      return;
+    }
+    if (node instanceof PDFStream) visit(node.dict);
+  };
+  for (const [, obj] of doc.context.enumerateIndirectObjects()) {
+    visit(obj);
+  }
+  return refs;
+};
+
+/**
+ * Looks for an already-embedded `/ICCBased` `PDFRawStream` in `targetDoc` with
+ * identical raw contents and canonical `/N`, `/Filter`, `/DecodeParms`,
+ * `/Alternate`, and `/Range` entries (excluding the newly copied group's own
+ * stream).
+ *
+ * @param srcDoc - Source artwork document owning `srcStream`.
+ * @param targetDoc - Target snippet document.
+ * @param srcStream - Source `/ICCBased` raw stream.
+ * @param excludeGroupDict - Newly copied group dict whose own copy must be ignored.
+ * @returns Matching existing `PDFRef` or `undefined`.
+ * @throws This function does not throw.
+ */
+const findMatchingRawStreamRef = (
+  srcDoc: PDFDocument,
+  targetDoc: PDFDocument,
+  srcStream: PDFRawStream,
+  excludeGroupDict: PDFDict,
+): PDFRef | undefined => {
+  const copiedCs = excludeGroupDict.get(PDFName.of('CS'));
+  const copiedCsArray = copiedCs !== undefined ? targetDoc.context.lookup(copiedCs) : undefined;
+  const copiedStreamRef = copiedCsArray instanceof PDFArray && copiedCsArray.size() >= ICC_BASED_ARRAY_MIN_SIZE
+    ? copiedCsArray.get(1)
+    : undefined;
+  const iccRefs = collectIccBasedStreamRefs(targetDoc);
+  const referencedRefs = collectReferencedRefs(targetDoc);
+
+  let fallbackUnreferenced: PDFRef | undefined;
+  for (const [ref, obj] of targetDoc.context.enumerateIndirectObjects()) {
+    const refKey = ref.toString();
+    if (!iccRefs.has(refKey)) continue;
+    if (copiedStreamRef instanceof PDFRef && refKey === copiedStreamRef.toString()) continue;
+    if (!(obj instanceof PDFRawStream)) continue;
+    if (!isMatchingIccStream(srcDoc, srcStream, targetDoc, obj)) continue;
+    if (referencedRefs.has(refKey)) {
+      return ref;
+    }
+    fallbackUnreferenced ??= ref;
+  }
+  return fallbackUnreferenced;
+};
 
 type SnippetInput = {
   pageWidthMm: number;
@@ -39,6 +426,8 @@ type SnippetOptions = {
    * @default false
    */
   skipPathExtraction?: boolean;
+  /** PDF/X-4 artwork conversion and lint options. */
+  artwork?: { pdfx4: Pdfx4ArtworkOptions };
 };
 
 /**
@@ -58,7 +447,8 @@ type SnippetOptions = {
  * @param input - {@link SnippetInput} (page size + image display rect, mm).
  * @param options - Rendering options.
  * @returns Absolute path to the generated snippet PDF.
- * @throws {Error} If PDF generation fails.
+ * @throws {Error} If RGB detection, conversion, lint, transparency `/Group`
+ *   preservation, or PDF generation fails.
  */
 export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, options: SnippetOptions = {}): Promise<string> => {
   const { skipPathExtraction = false } = options;
@@ -67,13 +457,64 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
   const finalPdfPath = join(tempDir, `snippet_${uniqueId}.pdf`);
   const tempSrcPdf = join(tempDir, `temp_src_${uniqueId}.pdf`);
   let svgPathFile: string | null = null;
+  let wroteFinalPdf = false;
 
   try {
+    const ext = extname(inputPath).toLowerCase();
+    // AD-7 honesty: `.ai` files are bypassed by `inspectArtworkFileRgb` and go through ImageMagick.
+    if (ext === '.ai') {
+      logger.warn('AD-7 RGB probe bypassed for .ai file (handled via ImageMagick)', { inputPath });
+    }
+
+    // Run AD-7 RGB inspection BEFORE `getImageMeta` so rejected artwork never wastes ImageMagick work.
+    // For `.pdf` inputs, retain the parsed `PDFDocument` so PDF/X-4 `/Group` restoration never
+    // reads or parses the file a second time.
+    const origPdfDoc = ext === '.pdf'
+      ? await inspectPdfFileRgb(inputPath)
+      : undefined;
+    if (origPdfDoc === undefined) {
+      await inspectArtworkFileRgb(inputPath);
+    }
+
     const { width: pixelWidth, height: pixelHeight, dpi } = await getImageMeta(inputPath);
 
     logger.debug('Image meta', { inputPath, pixelWidth, pixelHeight, dpi });
 
-    await convertImageToPdf(inputPath, tempSrcPdf, dpi);
+    await convertImageToPdf(
+      inputPath,
+      tempSrcPdf,
+      dpi,
+      options.artwork !== undefined ? { pdfx4: options.artwork.pdfx4 } : undefined,
+    );
+
+    // Lint normalized PDF BEFORE expensive clip-path/mask extraction so rejected
+    // artwork fails fast without invoking ImageMagick/Inkscape/Potrace.
+    // Parse once into `loadedArtworkDoc` and reuse it when embedding pages.
+    const srcPdfBytes = await fs.readFile(tempSrcPdf);
+    let loadedArtworkDoc: PDFDocument | undefined;
+    if (options.artwork !== undefined) {
+      try {
+        loadedArtworkDoc = await PDFDocument.load(srcPdfBytes, { updateMetadata: false });
+      } catch (error) {
+        if (isEncryptedPdfError(error)) {
+          throw new Error(
+            `Pdfx4Artwork: ${inputPath} — R-ENCRYPT: Encrypted PDF is not allowed in PDF/X-4`,
+            { cause: error },
+          );
+        }
+        throw error;
+      }
+      const violations = await lintPdfx4ArtworkDocument(loadedArtworkDoc, {
+        outputIntentProfileId: options.artwork.pdfx4.outputIntentProfileId,
+        ...(options.artwork.pdfx4.spotColorPolicy !== undefined && {
+          spotColorPolicy: options.artwork.pdfx4.spotColorPolicy,
+        }),
+      });
+      if (violations.length > 0) {
+        const detail = violations.map((v) => `${v.ruleId}: ${v.message}`).join('; ');
+        throw new Error(`Pdfx4Artwork: ${inputPath} — ${detail}`);
+      }
+    }
 
     if (skipPathExtraction) {
       // Path extraction explicitly skipped — embed image without clipping path
@@ -99,24 +540,90 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
       }
     }
 
-    const srcPdfBytes = await fs.readFile(tempSrcPdf);
     const pdfDoc = await PDFDocument.create();
-    const embeddedPages = await pdfDoc.embedPdf(srcPdfBytes, [0]);
-    const embeddedLayout = embeddedPages[0];
-    if (embeddedLayout === undefined) {
-      throw new Error('Failed to embed PDF page');
+    let embeddedLayout: Awaited<ReturnType<PDFDocument['embedPdf']>>[number] | undefined;
+    if (options.artwork !== undefined) {
+      // AD-13: pdf-lib does not copy the page /Group into the embedded Form.
+      if (loadedArtworkDoc === undefined) {
+        throw new Error('Pdfx4Artwork: artwork document was not loaded before embedding');
+      }
+      const srcDoc = loadedArtworkDoc;
+      const sourcePage = srcDoc.getPages()[0];
+      if (sourcePage === undefined) throw new Error('Failed to embed PDF page');
+      const preEmbedRefs = new Set<string>();
+      for (const [ref] of pdfDoc.context.enumerateIndirectObjects()) {
+        preEmbedRefs.add(ref.toString());
+      }
+      embeddedLayout = (await pdfDoc.embedPages([sourcePage]))[0];
+      if (embeddedLayout === undefined) throw new Error('Failed to embed PDF page');
+      await embeddedLayout.embed();
+      let origGroupInfo: OriginalGroupInfo | undefined;
+      if (origPdfDoc !== undefined) {
+        const origGroup = origPdfDoc.getPages()[0]?.node.lookup(PDFName.of('Group'));
+        if (isTransparencyGroupDict(origGroup)) {
+          origGroupInfo = { doc: origPdfDoc, dict: origGroup };
+        }
+      }
+
+      const sourceGroupRef = sourcePage.node.get(PDFName.of('Group'));
+      const lookedUpGroup = sourceGroupRef !== undefined ? srcDoc.context.lookup(sourceGroupRef) : undefined;
+      if (isTransparencyGroupDict(lookedUpGroup) && (sourceGroupRef instanceof PDFRef || sourceGroupRef instanceof PDFDict)) {
+        const form = pdfDoc.context.lookup(embeddedLayout.ref);
+        if (!(form instanceof PDFStream)) {
+          throw new Error(
+            `Pdfx4Artwork: cannot preserve transparency /Group on non-stream embedded Form for ${inputPath}`,
+          );
+        }
+        copyTransparencyGroup(srcDoc, pdfDoc, sourceGroupRef, form, inputPath, origGroupInfo);
+      } else if (origGroupInfo !== undefined) {
+        throw new Error(`Pdfx4Artwork: Ghostscript dropped transparency /Group for ${inputPath}`);
+      }
+      // pdf-lib's embedPages copies the source page's /Group /CS array and ICC
+      // stream as orphans when stripping /Group from the embedded Form XObject.
+      // Reclaim newly added unreferenced /ICCBased arrays first, then ICC raw
+      // streams (fixed-point), without touching Form XObjects, content streams,
+      // or function streams.
+      const embeddedRefKey = embeddedLayout.ref.toString();
+      let reclaimedAny = true;
+      while (reclaimedAny) {
+        reclaimedAny = false;
+        const referencedRefs = collectReferencedRefs(pdfDoc);
+        for (const [ref, obj] of [...pdfDoc.context.enumerateIndirectObjects()]) {
+          const refKey = ref.toString();
+          if (preEmbedRefs.has(refKey) || refKey === embeddedRefKey) continue;
+          if (referencedRefs.has(refKey)) continue;
+          const isOrphanIccArray =
+            obj instanceof PDFArray
+            && obj.size() >= ICC_BASED_ARRAY_MIN_SIZE
+            && obj.lookup(0) === PDFName.of('ICCBased');
+          const isOrphanIccStream =
+            obj instanceof PDFRawStream
+            && obj.dict.lookup(PDFName.of('N')) !== undefined
+            && obj.dict.lookup(PDFName.of('FunctionType')) === undefined
+            && obj.dict.lookup(PDFName.of('Type')) !== PDFName.of('ObjStm');
+          if (isOrphanIccArray || isOrphanIccStream) {
+            pdfDoc.context.delete(ref);
+            reclaimedAny = true;
+          }
+        }
+      }
+    } else {
+      embeddedLayout = (await pdfDoc.embedPdf(srcPdfBytes, [0]))[0];
+      if (embeddedLayout === undefined) {
+        throw new Error('Failed to embed PDF page');
+      }
     }
 
     const srcSize = embeddedLayout.size();
     const srcWidthPt = srcSize.width;
     const srcHeightPt = srcSize.height;
 
-    const pageWidthPt = mmToPt(input.pageWidthMm);
-    const pageHeightPt = mmToPt(input.pageHeightMm);
-    const imageXPt = mmToPt(input.imageX);
-    const imageYPt = mmToPt(input.imageY);
-    const imageWidthPt = mmToPt(input.imageWidth);
-    const imageHeightPt = mmToPt(input.imageHeight);
+    const pageWidthPt = input.pageWidthMm * MM_TO_PT;
+    const pageHeightPt = input.pageHeightMm * MM_TO_PT;
+    const imageXPt = input.imageX * MM_TO_PT;
+    const imageYPt = input.imageY * MM_TO_PT;
+    const imageWidthPt = input.imageWidth * MM_TO_PT;
+    const imageHeightPt = input.imageHeight * MM_TO_PT;
 
     logger.debug('Size info', {
       inputPath,
@@ -133,7 +640,7 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
     const hasFlipX = input.flipX === true;
     const hasFlipY = input.flipY === true;
     const rotDeg = input.rotation ?? 0;
-    const hasRot = Math.abs(rotDeg) > 1e-9;
+    const hasRot = Math.abs(rotDeg) >= ROTATION_EPSILON_DEG;
     if (hasFlipX || hasFlipY || hasRot) {
       const cxPt = imageXPt + imageWidthPt / 2;
       const cyPt = pageHeightPt - (imageYPt + imageHeightPt / 2);
@@ -156,17 +663,25 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
         ? svgDataEx.viewBoxHeight
         : pixelHeight;
 
-      const displayScaleX = imageWidthPt / refWidth;
-      const displayScaleY = imageHeightPt / refHeight;
+      if (Number.isFinite(refWidth) && refWidth > 0 && Number.isFinite(refHeight) && refHeight > 0) {
+        const displayScaleX = imageWidthPt / refWidth;
+        const displayScaleY = imageHeightPt / refHeight;
 
-      const transX = (x: number): number => x * displayScaleX + imageXPt;
-      const transY = (y: number): number => pageHeightPt - imageYPt - (y * displayScaleY);
+        const transX = (x: number): number => x * displayScaleX + imageXPt;
+        const transY = (y: number): number => pageHeightPt - imageYPt - (y * displayScaleY);
 
-      const pathOps = transformSvgPathToPdfOps(dValue, transX, transY);
+        const pathOps = transformSvgPathToPdfOps(dValue, transX, transY);
 
-      if (pathOps.length > 0) {
-        page.pushOperators(...pathOps);
-        page.pushOperators(clip(), endPath());
+        if (pathOps.length > 0) {
+          page.pushOperators(...pathOps);
+          page.pushOperators(clip(), endPath());
+        }
+      } else {
+        logger.warn('Skipping SVG clip path due to non-positive reference dimensions', {
+          inputPath,
+          refWidth,
+          refHeight,
+        });
       }
     }
 
@@ -181,12 +696,13 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
 
     const finalPdfBytes = await pdfDoc.save();
     await fs.writeFile(finalPdfPath, finalPdfBytes);
+    wroteFinalPdf = true;
 
     return finalPdfPath;
-  } catch (error) {
-    throw error;
   } finally {
-    if (tempSrcPdf && isFileValid(tempSrcPdf)) quietUnlink(tempSrcPdf);
-    if (svgPathFile) quietUnlink(svgPathFile);
+    // Unlink unconditionally so 0-byte or partial temp files never leak.
+    await quietUnlinkAsync(tempSrcPdf);
+    if (svgPathFile) await quietUnlinkAsync(svgPathFile);
+    if (!wroteFinalPdf) await quietUnlinkAsync(finalPdfPath);
   }
 };

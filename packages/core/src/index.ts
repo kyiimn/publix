@@ -15,3 +15,4 @@ export * from './lib/px-to-mm.js';
 export * from './lib/cmyk-percent.js';
 export * from './lib/safe-relative-path.js';
 export * from './lib/plain-equal.js';
+export * from './lib/file-utils.js';

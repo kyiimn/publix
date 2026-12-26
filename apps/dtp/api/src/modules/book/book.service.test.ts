@@ -841,4 +841,130 @@ describe("book module", () => {
     expect(addDoc.status).toBe(409);
     expect(addDoc.body.code).toBe("EDITION_IMMUTABLE");
   });
+
+  it("passes preset PDF/X-4 defaults and request overrides into OutputJob.options", async () => {
+    const editionUid = await createEdition("DRAFT");
+    const bookUid = await createBook(editionUid, "PDFX4 북");
+    const doc = await createSeededDoc(editionUid, "PDFX4 문서");
+    await addDocToBook(bookUid, doc.uid);
+    await prisma.edition.update({ where: { uid: editionUid }, data: { status: "APPROVED" } });
+
+    const legacy = await adminAgent
+      .post(`/books/${bookUid}/export-pdf`)
+      .send({ options: { printMarks: { cropMarks: true } } });
+    expect(legacy.status).toBe(202);
+    const legacyJob = await prisma.outputJob.findUniqueOrThrow({
+      where: { uid: legacy.body.data.jobUid as string },
+    });
+    expect(legacyJob.options).toEqual({ printMarks: { cropMarks: true } });
+    expect((legacyJob.options as Record<string, unknown>).pdfx4).toBeUndefined();
+
+    const preset = await prisma.outputPreset.create({
+      data: {
+        companyUid,
+        name: `Book PDFX4 ${randomUUID()}`,
+        enablePressPdf: true,
+        pdfStandard: "PDFX4",
+        pdfx4OutputIntent: "fogra39",
+        spotColorPolicy: "preserve",
+      },
+    });
+    await prisma.edition.update({
+      where: { uid: editionUid },
+      data: { outputPresetUid: preset.uid },
+    });
+    const inherited = await adminAgent.post(`/books/${bookUid}/export-pdf`).send({});
+    expect(inherited.status).toBe(202);
+    const inheritedJob = await prisma.outputJob.findUniqueOrThrow({
+      where: { uid: inherited.body.data.jobUid as string },
+    });
+    expect(inheritedJob.options).toEqual({
+      pdfx4: { outputIntent: "fogra39", spotColorPolicy: "preserve" },
+      resolvedFromPresetUid: preset.uid,
+    });
+
+    const overridden = await adminAgent
+      .post(`/books/${bookUid}/export-pdf`)
+      .send({
+        outputPresetUid: preset.uid,
+        options: { pdfx4: { outputIntent: "japan-color-2001-coated" } },
+      });
+    expect(overridden.status).toBe(202);
+    const overriddenJob = await prisma.outputJob.findUniqueOrThrow({
+      where: { uid: overridden.body.data.jobUid as string },
+    });
+    expect(overriddenJob.options).toEqual({
+      pdfx4: { outputIntent: "japan-color-2001-coated", spotColorPolicy: "preserve" },
+      resolvedFromPresetUid: preset.uid,
+    });
+
+    const otherPreset = await prisma.outputPreset.create({
+      data: {
+        companyUid,
+        name: `Book Override ${randomUUID()}`,
+        enablePressPdf: true,
+        pdfStandard: "PDFX4",
+        pdfx4OutputIntent: "wan-ifra-newspaper26v5",
+        spotColorPolicy: "convert-to-process",
+      },
+    });
+    const switched = await adminAgent
+      .post(`/books/${bookUid}/export-pdf`)
+      .send({ outputPresetUid: otherPreset.uid });
+    expect(switched.status).toBe(202);
+    const switchedJob = await prisma.outputJob.findUniqueOrThrow({
+      where: { uid: switched.body.data.jobUid as string },
+    });
+    expect(switchedJob.options).toEqual({
+      pdfx4: { outputIntent: "wan-ifra-newspaper26v5", spotColorPolicy: "convert-to-process" },
+      resolvedFromPresetUid: otherPreset.uid,
+    });
+
+    const brokenPreset = await prisma.outputPreset.create({
+      data: {
+        companyUid,
+        name: `Book Broken PDFX4 ${randomUUID()}`,
+        enablePressPdf: true,
+        pdfStandard: "PDFX4",
+        pdfx4OutputIntent: null,
+        spotColorPolicy: "convert-to-process",
+      },
+    });
+    const brokenRes = await adminAgent
+      .post(`/books/${bookUid}/export-pdf`)
+      .send({ outputPresetUid: brokenPreset.uid });
+    expect(brokenRes.status).toBe(422);
+    expect(brokenRes.body.code).toBe("PRESET_OPTION_CONFLICT");
+
+    // No edition preset configured + explicit options.pdfx4
+    const noPresetEditionUid = await createEdition("DRAFT");
+    const noPresetBookUid = await createBook(noPresetEditionUid, "프리셋 없음 PDFX4 북");
+    const noPresetDoc = await createSeededDoc(noPresetEditionUid, "프리셋 없음 문서");
+    await addDocToBook(noPresetBookUid, noPresetDoc.uid);
+    await prisma.edition.update({
+      where: { uid: noPresetEditionUid },
+      data: { status: "APPROVED" },
+    });
+    const explicitOnly = await adminAgent
+      .post(`/books/${noPresetBookUid}/export-pdf`)
+      .send({ options: { pdfx4: { outputIntent: "fogra39", spotColorPolicy: "preserve" } } });
+    expect(explicitOnly.status).toBe(202);
+    const explicitOnlyJob = await prisma.outputJob.findUniqueOrThrow({
+      where: { uid: explicitOnly.body.data.jobUid as string },
+    });
+    expect(explicitOnlyJob.outputPresetUid).toBeNull();
+    expect(explicitOnlyJob.options).toEqual({
+      pdfx4: { outputIntent: "fogra39", spotColorPolicy: "preserve" },
+    });
+
+    // Reject spoofed server-only keys inside options
+    const spoofedPreset = await adminAgent
+      .post(`/books/${noPresetBookUid}/export-pdf`)
+      .send({ options: { resolvedFromPresetUid: preset.uid } });
+    expect(spoofedPreset.status).toBe(422);
+    const spoofedDocs = await adminAgent
+      .post(`/books/${noPresetBookUid}/export-pdf`)
+      .send({ options: { documentUids: [noPresetDoc.uid] } });
+    expect(spoofedDocs.status).toBe(422);
+  });
 });

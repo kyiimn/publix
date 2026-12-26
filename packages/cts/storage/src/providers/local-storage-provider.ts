@@ -1,5 +1,5 @@
 import { copyFile, mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { createLogger } from '@publix/core';
 import { FILE_TYPES, type StorageType } from '../file-types.js';
 import { buildStoragePath, type StorageDates } from '../path-builder.js';
@@ -37,7 +37,7 @@ export class LocalStorageProvider implements IStorageProvider {
     this.validateExtension(fileType, extension);
 
     const relativePath = buildStoragePath(fileType, companyUid, uid, extension, dates);
-    const absolutePath = join(this._baseDir, relativePath);
+    const absolutePath = this._resolveSafePath(relativePath);
 
     await mkdir(dirname(absolutePath), { recursive: true });
     await writeFile(absolutePath, data);
@@ -46,8 +46,21 @@ export class LocalStorageProvider implements IStorageProvider {
     return relativePath;
   };
 
+  private readonly _resolveSafePath = (relativePath: string): string => {
+    if (relativePath.includes('\0')) {
+      throw new Error(`Storage path contains null byte: ${relativePath}`);
+    }
+    const resolvedBase = resolve(this._baseDir);
+    const resolvedTarget = resolve(resolvedBase, relativePath);
+    const rel = relative(resolvedBase, resolvedTarget);
+    if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+      throw new Error(`Storage path escapes base directory: ${relativePath}`);
+    }
+    return resolvedTarget;
+  };
+
   getPath = (relativePath: string): string => {
-    return join(this._baseDir, relativePath);
+    return this._resolveSafePath(relativePath);
   };
 
   read = async (relativePath: string): Promise<Buffer> => {
@@ -70,7 +83,7 @@ export class LocalStorageProvider implements IStorageProvider {
   };
 
   writeRaw = async (relativePath: string, data: Buffer): Promise<void> => {
-    const absolutePath = join(this._baseDir, relativePath);
+    const absolutePath = this._resolveSafePath(relativePath);
     await mkdir(dirname(absolutePath), { recursive: true });
     await writeFile(absolutePath, data);
     logger.log('File saved (raw)', { relativePath });
@@ -87,7 +100,7 @@ export class LocalStorageProvider implements IStorageProvider {
    * @throws The underlying fs error is propagated when the source file is missing
    */
   copyRaw = async (relativePath: string, sourcePath: string): Promise<void> => {
-    const absolutePath = join(this._baseDir, relativePath);
+    const absolutePath = this._resolveSafePath(relativePath);
     await mkdir(dirname(absolutePath), { recursive: true });
     await copyFile(sourcePath, absolutePath);
     logger.log('File copied (raw)', { relativePath, sourcePath });
