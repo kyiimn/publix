@@ -51,6 +51,7 @@ const makeX1aPdfBytes = async (options: {
   trimBox?: boolean;
   content?: string;
   iccBytes?: Uint8Array;
+  x1aVersion?: '2001' | '2003';
   mutateInfo?: (info: PDFDict) => void;
   mutateOutputIntent?: (oi: PDFDict) => void;
   onDoc?: (doc: PDFDocument) => void | Promise<void>;
@@ -69,8 +70,12 @@ const makeX1aPdfBytes = async (options: {
   doc.setModificationDate(STAMPED_AT);
   const info = infoOf(doc);
   info.set(PDFName.of('Trapped'), PDFName.of('False'));
-  info.set(PDFName.of('GTS_PDFXVersion'), PDFString.of('PDF/X-1:2001'));
-  info.set(PDFName.of('GTS_PDFXConformance'), PDFString.of('PDF/X-1a:2001'));
+  if (options.x1aVersion === '2003') {
+    info.set(PDFName.of('GTS_PDFXVersion'), PDFString.of('PDF/X-1a:2003'));
+  } else {
+    info.set(PDFName.of('GTS_PDFXVersion'), PDFString.of('PDF/X-1:2001'));
+    info.set(PDFName.of('GTS_PDFXConformance'), PDFString.of('PDF/X-1a:2001'));
+  }
   options.mutateInfo?.(info);
 
   const iccStream = doc.context.stream(options.iccBytes ?? ICC_BYTES, { N: PDFNumber.of(4) });
@@ -111,6 +116,24 @@ const validateBytes = async (
 
 const withHeader = (bytes: Uint8Array, header: string): Uint8Array =>
   Buffer.from(Buffer.from(bytes).toString('latin1').replace('%PDF-1.3', header), 'latin1');
+
+const ascii85Encode = (input: Uint8Array): Buffer => {
+  const out: string[] = [];
+  for (let i = 0; i < input.length; i += 4) {
+    const chunk = input.subarray(i, Math.min(i + 4, input.length));
+    let value = 0;
+    for (let j = 0; j < 4; j += 1) {
+      value = value * 256 + (j < chunk.length ? (chunk[j] ?? 0) : 0);
+    }
+    const chars: string[] = [];
+    for (let k = 0; k < 5; k += 1) {
+      chars.unshift(String.fromCharCode((value % 85) + 33));
+      value = Math.floor(value / 85);
+    }
+    out.push(...(chunk.length < 4 ? chars.slice(0, chunk.length + 1) : chars));
+  }
+  return Buffer.from(`${out.join('')}~>`, 'latin1');
+};
 
 describe('validatePdfx1a — 최종 PDF/X-1a:2001 검증기', () => {
   it('올바른 최소 PDF/X-1a:2001 파일은 passed true다', async () => {
@@ -321,10 +344,11 @@ describe('validatePdfx1a — 최종 PDF/X-1a:2001 검증기', () => {
     expect(report.violations).toEqual([]);
     expect(report.passed).toBe(true);
 
-    // Cross-edition negative control: 2001 file validated as 2003 fails V-HEADER + V-INFO.
+    // Cross-edition negative control: 2001 file validated as 2003 accepts the
+    // %PDF-1.3 header (ISO 15930-4 §5) but fails V-INFO for GTS_PDFXVersion.
     const cross2001As2003 = await validatePdfx1a(stampedPath, { version: '2003' });
     expect(cross2001As2003.passed).toBe(false);
-    expect(ruleIds(cross2001As2003.violations)).toContain('V-HEADER');
+    expect(ruleIds(cross2001As2003.violations)).not.toContain('V-HEADER');
     expect(ruleIds(cross2001As2003.violations)).toContain('V-INFO');
 
     // 2003 round-trip passes as 2003 and fails as 2001 (V-HEADER, V-INFO, V-CATALOG-OI).
@@ -737,6 +761,164 @@ describe('validatePdfx1a — 최종 PDF/X-1a:2001 검증기', () => {
     const noInfoPdf = basePdf.replace(/\/Info \d+ 0 R\s*/, '');
     const noInfoReport = await validateBytes(Buffer.from(noInfoPdf, 'latin1'));
     expect(noInfoReport.violations.some((v) => v.ruleId === 'V-INFO' && v.message.includes('missing'))).toBe(true);
+  });
+
+  it('X1A-H01: 2003은 %PDF-1.3 헤더와 Catalog /Version /1.5를 거부하지 않는다', async () => {
+    const report = await validateBytes(await makeX1aPdfBytes({
+      x1aVersion: '2003',
+      onDoc: (doc) => {
+        doc.catalog.set(PDFName.of('Version'), doc.context.register(PDFName.of('1.5')));
+      },
+    }), { version: '2003' });
+    expect(ruleIds(report.violations)).not.toContain('V-HEADER');
+    expect(ruleIds(report.violations)).not.toContain('R-X1A-CATALOG');
+    expect(report.violations).toEqual([]);
+    expect(report.passed).toBe(true);
+
+    const report2001 = await validateBytes(await makeX1aPdfBytes({
+      onDoc: (doc) => {
+        doc.catalog.set(PDFName.of('Version'), doc.context.register(PDFName.of('1.5')));
+      },
+    }));
+    expect(ruleIds(report2001.violations)).toContain('R-X1A-CATALOG');
+  });
+
+  it('X1A-H02: 2003은 OutputIntent /Info 부재와 A2B1 없는 ICC를 허용하고 빈 /Info는 거부한다', async () => {
+    const noInfo = await validateBytes(await makeX1aPdfBytes({ x1aVersion: '2003' }), { version: '2003' });
+    expect(noInfo.violations).toEqual([]);
+    expect(noInfo.passed).toBe(true);
+
+    const emptyInfo = await validateBytes(await makeX1aPdfBytes({
+      x1aVersion: '2003',
+      mutateOutputIntent: (oi) => oi.set(PDFName.of('Info'), PDFString.of('')),
+    }), { version: '2003' });
+    expect(ruleIds(emptyInfo.violations)).toContain('V-CATALOG-OI');
+
+    const validInfo = await validateBytes(await makeX1aPdfBytes({
+      x1aVersion: '2003',
+      mutateOutputIntent: (oi) => oi.set(PDFName.of('Info'), PDFString.of('ISO Coated v2 (ECI)')),
+    }), { version: '2003' });
+    expect(validInfo.violations).toEqual([]);
+    expect(validInfo.passed).toBe(true);
+
+    const noA2B1 = await validateBytes(await makeX1aPdfBytes({
+      x1aVersion: '2003',
+      iccBytes: makeMinimalIcc('prtr', 'CMYK'),
+    }), { version: '2003' });
+    expect(noA2B1.violations).toEqual([]);
+    expect(noA2B1.passed).toBe(true);
+
+    const noA2B12001 = await validateBytes(await makeX1aPdfBytes({
+      iccBytes: makeMinimalIcc('prtr', 'CMYK'),
+    }));
+    expect(ruleIds(noA2B12001.violations)).toContain('V-ICC');
+  });
+
+  it('X1A-H02: 2003에서 GTS_PDFXConformance 존재는 V-INFO 오류가 아니다', async () => {
+    const report = await validateBytes(await makeX1aPdfBytes({
+      x1aVersion: '2003',
+      mutateInfo: (info) => info.set(PDFName.of('GTS_PDFXConformance'), PDFString.of('PDF/X-1a:2001')),
+    }), { version: '2003' });
+    expect(report.violations.filter((v) => v.ruleId === 'V-INFO' && v.message.includes('GTS_PDFXConformance'))).toEqual([]);
+    expect(report.violations).toEqual([]);
+    expect(report.passed).toBe(true);
+  });
+
+  it('X1A-H03: 2003은 중립 투명도 키·ASCII85/ASCIIHexDecode·ri를 허용하고 위반을 거부한다', async () => {
+    const neutralResources = (doc: PDFDocument, gs: Record<string, string | number | boolean>): void => {
+      const page = doc.getPages()[0]!;
+      const resources = page.node.get(PDFName.of('Resources')) as PDFDict;
+      resources.set(PDFName.of('ExtGState'), doc.context.obj({ GS1: doc.context.obj(gs) }));
+    };
+    const allowed = await validateBytes(await makeX1aPdfBytes({
+      x1aVersion: '2003',
+      content: '/GS1 gs /RelativeColorimetric ri',
+      onDoc: (doc) => neutralResources(doc, { CA: 1, ca: 1, BM: 'Normal', SMask: 'None' }),
+    }), { version: '2003' });
+    expect(allowed.violations).toEqual([]);
+    expect(allowed.passed).toBe(true);
+
+    const rejected2001 = await validateBytes(await makeX1aPdfBytes({
+      content: '/GS1 gs /RelativeColorimetric ri',
+      onDoc: (doc) => neutralResources(doc, { CA: 1, ca: 1, BM: 'Normal', SMask: 'None' }),
+    }));
+    expect(ruleIds(rejected2001.violations)).toContain('R-X1A-TRANSPARENCY');
+    expect(ruleIds(rejected2001.violations)).toContain('R-X1A-OPERATOR');
+
+    const badBm = await validateBytes(await makeX1aPdfBytes({
+      x1aVersion: '2003',
+      content: '/GS1 gs',
+      onDoc: (doc) => neutralResources(doc, { BM: 'Multiply' }),
+    }), { version: '2003' });
+    expect(ruleIds(badBm.violations)).toContain('R-X1A-TRANSPARENCY');
+
+    const badCa = await validateBytes(await makeX1aPdfBytes({
+      x1aVersion: '2003',
+      content: '/GS1 gs',
+      onDoc: (doc) => neutralResources(doc, { ca: 0.5 }),
+    }), { version: '2003' });
+    expect(ruleIds(badCa.violations)).toContain('R-X1A-TRANSPARENCY');
+
+    const badGroup = await validateBytes(await makeX1aPdfBytes({
+      x1aVersion: '2003',
+      onDoc: (doc) => {
+        doc.getPages()[0]!.node.set(PDFName.of('Group'), doc.context.obj({ S: 'Transparency' }));
+      },
+    }), { version: '2003' });
+    expect(ruleIds(badGroup.violations)).toContain('R-X1A-TRANSPARENCY');
+
+    const nonTransparencyGroup = await validateBytes(await makeX1aPdfBytes({
+      x1aVersion: '2003',
+      onDoc: (doc) => {
+        doc.getPages()[0]!.node.set(PDFName.of('Group'), doc.context.obj({ S: 'Normal' }));
+      },
+    }), { version: '2003' });
+    expect(nonTransparencyGroup.violations).toEqual([]);
+    expect(nonTransparencyGroup.passed).toBe(true);
+
+    const ascii85Profile = await validateBytes(await makeX1aPdfBytes({
+      x1aVersion: '2003',
+      mutateOutputIntent: (oi) => {
+        const doc = oi.context;
+        const stream = doc.stream(ascii85Encode(ICC_BYTES), { N: PDFNumber.of(4), Filter: 'ASCII85Decode' });
+        oi.set(PDFName.of('DestOutputProfile'), doc.register(stream));
+      },
+    }), { version: '2003' });
+    expect(ascii85Profile.violations).toEqual([]);
+    expect(ascii85Profile.passed).toBe(true);
+
+    const jbig2 = await validateBytes(await makeX1aPdfBytes({
+      x1aVersion: '2003',
+      onDoc: (doc) => {
+        const page = doc.getPages()[0]!;
+        const raw = doc.context.stream(Buffer.from('x', 'latin1'), { Filter: 'JBIG2Decode' });
+        page.node.set(PDFName.of('Contents'), doc.context.register(raw));
+      },
+    }), { version: '2003' });
+    expect(ruleIds(jbig2.violations)).toContain('R-X1A-FILTER');
+  });
+
+  it('X1A-H04: 2003은 BleedBox 존재 시 ViewerPreferences 키를 MediaBox/BleedBox로 제한한다', async () => {
+    const withPrefs = (prefs: Record<string, string>, withBleed = true) => makeX1aPdfBytes({
+      x1aVersion: '2003',
+      onDoc: (doc) => {
+        if (withBleed) doc.getPages()[0]!.setBleedBox(0, 0, 200, 100);
+        doc.catalog.set(PDFName.of('ViewerPreferences'), doc.context.obj(prefs));
+      },
+    });
+    const valid = await validateBytes(await withPrefs({ ViewArea: 'MediaBox', ViewClip: 'BleedBox' }), { version: '2003' });
+    expect(valid.violations).toEqual([]);
+    expect(valid.passed).toBe(true);
+
+    const invalid = await validateBytes(await withPrefs({ PrintArea: 'TrimBox' }), { version: '2003' });
+    expect(invalid.violations).toContainEqual(expect.objectContaining({
+      ruleId: 'R-X1A-CATALOG',
+      message: 'ViewerPreferences /PrintArea must be MediaBox or BleedBox when BleedBox is present (ISO 15930-4 §6.17)',
+    }));
+
+    const noBleed = await validateBytes(await withPrefs({ PrintClip: 'TrimBox' }, false), { version: '2003' });
+    expect(noBleed.violations).toEqual([]);
+    expect(noBleed.passed).toBe(true);
   });
 
   it('Flate 스트림이 0x0d(\\r)로 끝나고 바로 endstream이 이어져도 간접 /Length로 바이트를 보존한다', async () => {

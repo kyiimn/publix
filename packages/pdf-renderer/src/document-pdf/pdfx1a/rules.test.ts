@@ -270,10 +270,11 @@ describe('pdfx1a rules — 감사 보완 회귀 테스트', () => {
     expect(ruleIds(evaluateX1aCatalog(dict({ Version: name('1.3.1') }), 'a'))).toContain('R-X1A-CATALOG');
     expect(ruleIds(evaluateX1aCatalog(dict({ Version: name('1.4') }), 'a'))).toContain('R-X1A-CATALOG');
     expect(ruleIds(evaluateX1aCatalog(dict({ Version: num(1.3) }), 'a'))).toContain('R-X1A-CATALOG');
-    // 2003 (ISO 15930-4): /Metadata and /Version 1.4 are allowed; /1.5 is rejected.
+    // 2003 (ISO 15930-4 §5): /Metadata and any Catalog /Version are allowed.
     expect(evaluateX1aCatalog(dict({ Metadata: num(1), Version: name('1.4') }), 'a', '2003')).toEqual([]);
     expect(ruleIds(evaluateX1aCatalog(dict({ Metadata: num(1) }), 'a', '2001'))).toContain('R-X1A-CATALOG');
-    expect(ruleIds(evaluateX1aCatalog(dict({ Version: name('1.5') }), 'a', '2003'))).toContain('R-X1A-CATALOG');
+    expect(evaluateX1aCatalog(dict({ Version: name('1.5') }), 'a', '2003')).toEqual([]);
+    expect(evaluateX1aCatalog(dict({ Version: name('1.5') }), 'a', '2001')).toContainEqual(expect.objectContaining({ ruleId: 'R-X1A-CATALOG' }));
   });
 
   it('Image XObject /Type /XObject 생략 시에도 CCITTFaxDecode 1-bit 제약을 적용한다', () => {
@@ -359,6 +360,82 @@ describe('pdfx1a rules — 감사 보완 회귀 테스트', () => {
     };
     expect(ruleIds(evaluateInlineImage(inlineDict({ CS: indexedBad, BPC: cnum(8) }), baseCtx(), 'pdfx1a')))
       .toContain('R-X1A-CS-BASE');
+  });
+
+  it('2003 모드: ISO 15930-4 §6.16 중립 투명도 키와 §6.5 필터, Annex A 연산자를 허용한다', () => {
+    expect(evaluateExtGState(dict({ SMask: name('None') }), 'a', 'pdfx1a', '2003')).toEqual([]);
+    expect(evaluateExtGState(dict({ BM: name('Normal') }), 'a', 'pdfx1a', '2003')).toEqual([]);
+    expect(evaluateExtGState(dict({ BM: name('Compatible') }), 'a', 'pdfx1a', '2003')).toEqual([]);
+    expect(evaluateExtGState(dict({ CA: num(1), ca: num(1) }), 'a', 'pdfx1a', '2003')).toEqual([]);
+    expect(evaluateExtGState(
+      dict({ AIS: { kind: 'boolean', value: true }, TK: { kind: 'boolean', value: true } }),
+      'a',
+      'pdfx1a',
+      '2003',
+    )).toEqual([]);
+    expect(ruleIds(evaluateExtGState(dict({ BM: name('Multiply') }), 'a', 'pdfx1a', '2003'))).toContain('R-X1A-TRANSPARENCY');
+    expect(ruleIds(evaluateExtGState(dict({ ca: num(0.5) }), 'a', 'pdfx1a', '2003'))).toContain('R-X1A-TRANSPARENCY');
+    expect(ruleIds(evaluateExtGState(dict({ HTP: name('X') }), 'a', 'pdfx1a', '2003'))).toContain('R-X1A-TRANSPARENCY');
+    expect(ruleIds(evaluateExtGState(dict({ SMask: dict({ S: name('Alpha') }) }), 'a', 'pdfx1a', '2003')))
+      .toContain('R-X1A-TRANSPARENCY');
+
+    expect(evaluateX1aTransparency(dict({ SMask: name('None') }), 'a', 'image', '2003')).toEqual([]);
+    expect(ruleIds(evaluateX1aTransparency(dict({ SMask: name('X') }), 'a', 'image', '2003'))).toContain('R-X1A-TRANSPARENCY');
+    expect(evaluateX1aTransparency(dict({ SMaskInData: num(0) }), 'a', 'image', '2003')).toEqual([]);
+    expect(ruleIds(evaluateX1aTransparency(dict({ SMaskInData: num(1) }), 'a', 'image', '2003'))).toContain('R-X1A-TRANSPARENCY');
+    expect(ruleIds(evaluateX1aTransparency(dict({ Matte: num(1) }), 'a', 'image', '2003'))).toContain('R-X1A-TRANSPARENCY');
+    expect(evaluateX1aTransparency(dict({ Group: dict({ S: name('Normal') }) }), 'a', 'page', '2003')).toEqual([]);
+    expect(evaluateX1aTransparency(dict({ Group: dict({}) }), 'a', 'form', '2003')).toEqual([]);
+    expect(ruleIds(evaluateX1aTransparency(dict({ Group: dict({ S: name('Transparency') }) }), 'a', 'page', '2003')))
+      .toContain('R-X1A-TRANSPARENCY');
+    expect(ruleIds(evaluateX1aTransparency(dict({ Group: dict({ S: name('Transparency') }) }), 'a', 'form', '2003')))
+      .toContain('R-X1A-TRANSPARENCY');
+    expect(ruleIds(evaluateX1aTransparency(dict({ Group: dict({ S: name('Transparency') }) }), 'a', 'pattern', '2003')))
+      .toContain('R-X1A-TRANSPARENCY');
+    expect(ruleIds(evaluateX1aTransparency(dict({ Group: dict({ S: name('Transparency') }) }), 'a', 'image', '2003')))
+      .toContain('R-X1A-TRANSPARENCY');
+
+    // 2001 회귀: 같은 항목이 모두 위반이다.
+    expect(ruleIds(evaluateExtGState(dict({ SMask: name('None') }), 'a', 'pdfx1a'))).toContain('R-X1A-TRANSPARENCY');
+    expect(ruleIds(evaluateExtGState(dict({ BM: name('Normal') }), 'a', 'pdfx1a'))).toContain('R-X1A-TRANSPARENCY');
+    expect(ruleIds(evaluateExtGState(dict({ CA: num(1) }), 'a', 'pdfx1a'))).toContain('R-X1A-TRANSPARENCY');
+    expect(ruleIds(evaluateX1aTransparency(dict({ SMask: name('None') }), 'a', 'image'))).toContain('R-X1A-TRANSPARENCY');
+    expect(ruleIds(evaluateX1aTransparency(dict({ Group: dict({ S: name('Normal') }) }), 'a', 'page'))).toContain('R-X1A-TRANSPARENCY');
+
+    for (const f of ['ASCIIHexDecode', 'AHx', 'ASCII85Decode', 'A85', 'FlateDecode', 'RunLengthDecode']) {
+      expect(evaluateFilterValue(name(f), 'a', { profile: 'pdfx1a', pdfx1aVersion: '2003' })).toEqual([]);
+    }
+    for (const f of ['LZWDecode', 'LZW', 'JBIG2Decode', 'JPXDecode', 'JPX', 'Crypt']) {
+      expect(ruleIds(evaluateFilterValue(name(f), 'a', { profile: 'pdfx1a', pdfx1aVersion: '2003' }))).toContain('R-X1A-FILTER');
+    }
+    expect(ruleIds(evaluateFilterValue(name('ASCII85Decode'), 'a', { profile: 'pdfx1a' }))).toContain('R-X1A-FILTER');
+    expect(evaluateStreamRules(
+      stream({ Subtype: name('Form'), Filter: name('ASCII85Decode') }),
+      'a',
+      { resourceKind: 'xobject', profile: 'pdfx1a', pdfx1aVersion: '2003' },
+    )).toEqual([]);
+    const inlineDict = (entries: Record<string, ContentOperand>): Map<string, ContentOperand> =>
+      new Map(Object.entries(entries));
+    expect(evaluateInlineImage(
+      inlineDict({ F: cname('A85'), CS: cname('CMYK'), BPC: cnum(8) }),
+      baseCtx(),
+      'pdfx1a',
+      '2003',
+    )).toEqual([]);
+    expect(ruleIds(evaluateInlineImage(
+      inlineDict({ F: cname('LZW'), CS: cname('CMYK'), BPC: cnum(8) }),
+      baseCtx(),
+      'pdfx1a',
+      '2003',
+    ))).toContain('R-X1A-FILTER');
+
+    expect(ruleIds(evaluateContentOperations([op('ri', cname('RelativeColorimetric'))], baseCtx(), 'pdfx1a', '2003')))
+      .not.toContain('R-X1A-OPERATOR');
+    expect(ruleIds(evaluateContentOperations([op('rg', cnum(0), cnum(0), cnum(0))], baseCtx(), 'pdfx1a', '2003')))
+      .toContain('R-X1A-OPERATOR');
+    expect(ruleIds(evaluateContentOperations([op('PS')], baseCtx(), 'pdfx1a', '2003'))).toContain('R-X1A-OPERATOR');
+    expect(ruleIds(evaluateContentOperations([op('ri', cname('RelativeColorimetric'))], baseCtx(), 'pdfx1a')))
+      .toContain('R-X1A-OPERATOR');
   });
 
   it('X1A-F08: 인라인 Indexed(Separation)는 convert-to-process 정책에서 R-CS-SPOT 위반이다', () => {

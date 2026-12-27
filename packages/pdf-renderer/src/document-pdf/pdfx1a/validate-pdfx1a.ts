@@ -1,5 +1,5 @@
 /**
- * Final PDF/X-1a:2001 validator (streaming, classic xref input).
+ * Final PDF/X-1a (2001 / 2003) validator (streaming, classic xref input).
  *
  * Reads objects/streams on demand from a file handle, applies pure rules via
  * the shared resource walker with `profile: 'pdfx1a'`, and performs
@@ -34,13 +34,14 @@ import {
 import { validateRegistryOutputConditionIdentifier } from '../pdfx/stamp-helpers.js';
 import {
   evaluateStreamRules,
+  getRuleEntry,
   getRuleName,
   getRuleNumber,
   type RuleNode,
   type RuleViolation,
 } from '../pdfx4/rules.js';
 import { CMYK_CHANNEL_COUNT, ICC_REGISTRY_URL, type SpotColorPolicy } from '../pdfx4/types.js';
-import { walkPdfDocument, type PdfNodeReader } from '../pdf-resource-walker.js';
+import { collectPdfPages, walkPdfDocument, type PdfNodeReader } from '../pdf-resource-walker.js';
 import { evaluateX1aCatalog } from './rules.js';
 import {
   DEFAULT_PDFX1A_VERSION,
@@ -50,6 +51,10 @@ import {
 } from './types.js';
 
 const logger = createLogger('ValidatePdfx1a');
+
+const PDF_HEADER_SAMPLE_BYTES = 64;
+const PDF_HEADER_RE = /^%PDF-\d+\.\d+$/;
+const X1A_VIEWER_PREF_KEYS = ['ViewArea', 'ViewClip', 'PrintArea', 'PrintClip'] as const;
 
 /** PDF/X-1a:2001 validation violation. */
 export type Pdfx1aViolation = RuleViolation;
@@ -107,6 +112,85 @@ const X1A_2003_OUTPUT_INTENT_ALLOWED_KEYS: ReadonlySet<string> = new Set([
   'Info',
   'DestOutputProfile',
 ]);
+
+/**
+ * Validates Catalog `/ViewerPreferences` box references when BleedBox is
+ * present per ISO 15930-4 §6.17 (PDF/X-1a:2003 only).
+ *
+ * @param reader - Streaming PDF node reader.
+ * @param catalog - Document catalog node.
+ * @param version - PDF/X-1a edition.
+ * @param violations - Output violation list.
+ * @returns Nothing.
+ * @throws This function does not throw.
+ */
+const validateX1aViewerPreferences = async (
+  reader: PdfNodeReader,
+  catalog: RuleNode,
+  version: Pdfx1aVersion,
+  violations: Pdfx1aViolation[],
+): Promise<void> => {
+  if (version !== '2003') return;
+  const catalogEntries = catalog.kind === 'dict' ? catalog.entries : undefined;
+  if (catalogEntries === undefined) return;
+  const rawPrefs = catalogEntries.get('ViewerPreferences');
+  if (rawPrefs === undefined) return;
+  let prefs: RuleNode;
+  try {
+    prefs = await resolveNodeRefChain(reader, rawPrefs, 'Catalog /ViewerPreferences');
+  } catch {
+    return;
+  }
+  if (prefs.kind !== 'dict') return;
+
+  let pages: Awaited<ReturnType<typeof collectPdfPages>>;
+  try {
+    pages = await collectPdfPages(reader, catalog);
+  } catch {
+    return;
+  }
+  let hasBleedBox = false;
+  for (const page of pages) {
+    const bleedBox = getRuleEntry(page.page, 'BleedBox');
+    if (bleedBox === undefined) continue;
+    try {
+      const resolved = await resolveNodeRefChain(reader, bleedBox, 'page /BleedBox');
+      if (resolved.kind !== 'null') {
+        hasBleedBox = true;
+        break;
+      }
+    } catch {
+      hasBleedBox = true;
+      break;
+    }
+  }
+  if (!hasBleedBox) return;
+
+  for (const key of X1A_VIEWER_PREF_KEYS) {
+    const rawValue = prefs.entries.get(key);
+    if (rawValue === undefined) continue;
+    let resolved: RuleNode;
+    try {
+      resolved = await resolveNodeRefChain(reader, rawValue, `Catalog /ViewerPreferences /${key}`);
+    } catch (error) {
+      violations.push({
+        ruleId: 'R-X1A-CATALOG',
+        message: `ViewerPreferences /${key} cannot be resolved: ${formatErrorMessage(error)}`,
+        objectRef: 'Catalog/ViewerPreferences',
+      });
+      continue;
+    }
+    if (resolved.kind === 'null') continue;
+    const value = getRuleName(resolved);
+    if (value !== 'MediaBox' && value !== 'BleedBox') {
+      violations.push({
+        ruleId: 'R-X1A-CATALOG',
+        message: `ViewerPreferences /${key} must be MediaBox or BleedBox when BleedBox is present (ISO 15930-4 §6.17)`,
+        objectRef: 'Catalog/ViewerPreferences',
+      });
+    }
+  }
+};
 
 const validateX1aOutputIntent = async (
   reader: PdfNodeReader,
@@ -192,23 +276,27 @@ const validateX1aOutputIntent = async (
   }
 
   if (spec.allowOutputIntentInfo && hasProfileEntry) {
-    // ISO 15930-4 §6.2.2: /Info is required when DestOutputProfile is present.
-    let infoError = false;
-    const oiInfo = pdfNodeText(
-      await resolveEntry(reader, intent, 'Info', (e) => {
-        infoError = true;
-        recordOiError('Info')(e);
-      }),
-      (e) => {
-        infoError = true;
-        recordOiError('Info')(e);
-      },
-    );
-    if (!infoError && (oiInfo === undefined || oiInfo.trim().length === 0)) {
-      violations.push({
-        ruleId: 'V-CATALOG-OI',
-        message: 'OutputIntent /Info is required when DestOutputProfile is present for PDF/X-1a:2003',
-      });
+    // ISO 15930-4 §6.2.2 NOTE 2: /Info is recommended, not required.
+    if (!intent.entries.has('Info')) {
+      logger.warn('PDF/X-1a:2003 OutputIntent /Info is recommended (ISO 15930-4 §6.2.2 NOTE 2)');
+    } else {
+      let infoError = false;
+      const oiInfo = pdfNodeText(
+        await resolveEntry(reader, intent, 'Info', (e) => {
+          infoError = true;
+          recordOiError('Info')(e);
+        }),
+        (e) => {
+          infoError = true;
+          recordOiError('Info')(e);
+        },
+      );
+      if (!infoError && (oiInfo === undefined || oiInfo.trim().length === 0)) {
+        violations.push({
+          ruleId: 'V-CATALOG-OI',
+          message: 'OutputIntent /Info must not be empty when present for PDF/X-1a:2003',
+        });
+      }
     }
   }
 
@@ -226,7 +314,10 @@ const validateX1aOutputIntent = async (
     violations.push({ ruleId: 'V-ICC', message: 'DestOutputProfile must be a stream' });
     return undefined;
   }
-  violations.push(...evaluateStreamRules(profileNode, 'OutputIntent/DestOutputProfile', { profile: 'pdfx1a' }));
+  violations.push(...evaluateStreamRules(profileNode, 'OutputIntent/DestOutputProfile', {
+    profile: 'pdfx1a',
+    pdfx1aVersion: spec.version,
+  }));
   let nError = false;
   const nNode = await resolveEntry(reader, profileNode, 'N', (e) => {
     nError = true;
@@ -251,7 +342,7 @@ const validateX1aOutputIntent = async (
         ruleId: 'V-ICC',
         message: `PDF/X-1a DestOutputProfile must be ICC v2 (got version ${info.version})`,
       });
-    } else if (!hasIccTag(bytes, 'A2B1')) {
+    } else if (spec.requireA2B1Tag && !hasIccTag(bytes, 'A2B1')) {
       violations.push({ ruleId: 'V-ICC', message: 'DestOutputProfile ICC profile is missing the A2B1 tag' });
     }
     return getIccProfileId(bytes);
@@ -331,7 +422,7 @@ const validateX1aInfo = async (
       violations.push({ ruleId: 'V-INFO', message: `Info GTS_PDFXConformance must be ${spec.gtsPdfxConformance}` });
     }
   } else if (gtsConformance !== undefined) {
-    violations.push({ ruleId: 'V-INFO', message: `Info GTS_PDFXConformance must not be present for ${spec.label}` });
+    logger.warn('PDF/X-1a:2003 does not use Info /GTS_PDFXConformance (ISO 15930-4 §6.7)', { gtsConformance });
   }
   let trappedError = false;
   const trapped = getRuleName(await resolveEntry(reader, info, 'Trapped', (e) => {
@@ -361,21 +452,34 @@ export const validatePdfx1a = async (
 ): Promise<Pdfx1aValidationReport> => {
   const version: Pdfx1aVersion = options.version ?? DEFAULT_PDFX1A_VERSION;
   const spec = resolvePdfx1aVersionSpec(version);
-  const headerVersionBytes = spec.pdfHeaderVersion.length;
-  const headerCheckBytes = headerVersionBytes + 1;
   const violations: Pdfx1aViolation[] = [];
   const handle = await open(inputPath, 'r');
   try {
     const { size: fileSize } = await handle.stat();
-    const headerLen = Math.min(headerCheckBytes, fileSize);
-    const header = headerLen > 0 ? await readExact(handle, headerLen, 0) : Buffer.alloc(0);
-    const headerVersion = header.subarray(0, headerVersionBytes).toString('latin1');
-    const headerEol = header[headerVersionBytes];
-    if (headerVersion !== spec.pdfHeaderVersion || (headerEol !== BYTE_CR && headerEol !== BYTE_LF)) {
-      violations.push({
-        ruleId: 'V-HEADER',
-        message: `PDF header must be ${spec.pdfHeaderVersion} followed by EOL (got "${header.toString('latin1')}")`,
-      });
+    if (spec.enforceExactHeaderVersion) {
+      const headerVersionBytes = spec.pdfHeaderVersion.length;
+      const headerCheckBytes = headerVersionBytes + 1;
+      const headerLen = Math.min(headerCheckBytes, fileSize);
+      const header = headerLen > 0 ? await readExact(handle, headerLen, 0) : Buffer.alloc(0);
+      const headerVersion = header.subarray(0, headerVersionBytes).toString('latin1');
+      const headerEol = header[headerVersionBytes];
+      if (headerVersion !== spec.pdfHeaderVersion || (headerEol !== BYTE_CR && headerEol !== BYTE_LF)) {
+        violations.push({
+          ruleId: 'V-HEADER',
+          message: `PDF header must be ${spec.pdfHeaderVersion} followed by EOL (got "${header.toString('latin1')}")`,
+        });
+      }
+    } else {
+      const headerSampleLen = Math.min(PDF_HEADER_SAMPLE_BYTES, fileSize);
+      const sample = headerSampleLen > 0 ? await readExact(handle, headerSampleLen, 0) : Buffer.alloc(0);
+      const eolIndex = sample.findIndex((byte) => byte === BYTE_CR || byte === BYTE_LF);
+      const headerLine = (eolIndex >= 0 ? sample.subarray(0, eolIndex) : sample).toString('latin1');
+      if (eolIndex < 0 || !PDF_HEADER_RE.test(headerLine)) {
+        violations.push({
+          ruleId: 'V-HEADER',
+          message: `PDF header must be %PDF-<major>.<minor> followed by EOL (got "${sample.toString('latin1')}")`,
+        });
+      }
     }
 
     let xref: ClassicXrefInfo;
@@ -434,12 +538,14 @@ export const validatePdfx1a = async (
     await validateX1aOutputIntent(streaming.reader, catalog, spec, violations);
     await validateX1aInfo(streaming.reader, xref.infoNum, spec, violations);
     await validateBoxes(streaming.reader, catalog, violations);
+    await validateX1aViewerPreferences(streaming.reader, catalog, version, violations);
 
     let walkResult: Awaited<ReturnType<typeof walkPdfDocument>>;
     try {
       walkResult = await walkPdfDocument(catalog, streaming.reader, {
         mode: 'final',
         profile: 'pdfx1a',
+        pdfx1aVersion: version,
         spotColorPolicy: options.spotColorPolicy ?? 'convert-to-process',
       });
     } catch (error) {

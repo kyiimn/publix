@@ -75,6 +75,42 @@ int main() {
   assert(s.find("abcd") == std::string::npos);  // orphan SMask stream GC'd
   assert(s.find("/ObjStm") == std::string::npos);
 
+  auto to_bytes = [](const std::string& text) {
+    return std::vector<uint8_t>(text.begin(), text.end());
+  };
+  assert(pdf_flatten::PdfDom::NeedsDomNormalization(
+      to_bytes("%PDF-1.5\n1 0 obj\n<< /Type\n/XRef >>\n")));
+  assert(pdf_flatten::PdfDom::NeedsDomNormalization(
+      to_bytes("%PDF-1.5\n1 0 obj\n<< /Type\t/XRef >>\n")));
+  assert(pdf_flatten::PdfDom::NeedsDomNormalization(
+      to_bytes("%PDF-1.5\n1 0 obj\n<< /Type /XRef >>\n")));
+  assert(pdf_flatten::PdfDom::NeedsDomNormalization(
+      to_bytes("%PDF-1.5\n1 0 obj\n<< /ObjStm 3 0 R >>\n")));
+  assert(!pdf_flatten::PdfDom::NeedsDomNormalization(bytes));
+
+  const std::string new_content = "1 0 0 0 k 0 0 10 10 re f\n";
+  {
+    pdf_flatten::PdfDom dom_flate;
+    std::string err2;
+    assert(dom_flate.LoadFromMemory(bytes, &err2));
+    dom_flate.ReplacePageContent(0, new_content, true);
+    std::vector<uint8_t> out_flate;
+    assert(dom_flate.WriteToMemory(&out_flate, "1.4", &err2));
+    const std::string text(out_flate.begin(), out_flate.end());
+    assert(text.find("/FlateDecode") != std::string::npos);
+  }
+  {
+    pdf_flatten::PdfDom dom_plain;
+    std::string err2;
+    assert(dom_plain.LoadFromMemory(bytes, &err2));
+    dom_plain.ReplacePageContent(0, new_content, false);
+    std::vector<uint8_t> out_plain;
+    assert(dom_plain.WriteToMemory(&out_plain, "1.4", &err2));
+    const std::string text(out_plain.begin(), out_plain.end());
+    assert(text.find(new_content) != std::string::npos);
+    assert(text.find("/FlateDecode") == std::string::npos);
+  }
+
   std::printf("pdf_dom_test: PASS\n");
   return 0;
 }

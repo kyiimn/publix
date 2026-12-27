@@ -29,6 +29,7 @@ type CliArgs = {
   titleUid: string | null;
   pdfx4?: string;
   pdfx1a?: string;
+  pdfx1aVersion?: "2001" | "2003";
   spotColorPolicy?: "convert-to-process" | "preserve";
   jpxPolicy?: "reencode" | "preserve";
   flattenDpi?: number;
@@ -68,7 +69,7 @@ const parseArgs = (argv: readonly string[]): CliArgs => {
   const companyUid = values.get("company");
   if (book === undefined || out === undefined || companyUid === undefined) {
     throw new Error(
-      "Usage: render-pubxbook-cli --book <path.pubxbook> --out <out.pdf> --company <companyUid> [--title <titleUid>] [--pdfx4 <presetId> | --pdfx1a <presetId>] [--spot-color-policy <convert-to-process|preserve>] [--jpx-policy <reencode|preserve>] [--flatten-dpi <72..2400>] [--flatten-quality <0..100>] [--assume-srgb-for-untagged-rgb <true|false>] [--reject-legacy-ai <true|false>]",
+      "Usage: render-pubxbook-cli --book <path.pubxbook> --out <out.pdf> --company <companyUid> [--title <titleUid>] [--pdfx4 <presetId> | --pdfx1a <presetId>] [--pdfx1a-version <2001|2003>] [--spot-color-policy <convert-to-process|preserve>] [--jpx-policy <reencode|preserve>] [--flatten-dpi <72..2400>] [--flatten-quality <0..100>] [--assume-srgb-for-untagged-rgb <true|false>] [--reject-legacy-ai <true|false>]",
     );
   }
   const pdfx4 = values.get("pdfx4");
@@ -80,6 +81,14 @@ const parseArgs = (argv: readonly string[]): CliArgs => {
     throw new Error(
       `--pdfx1a must be a CMYK OutputIntent preset (got ${pdfx1a})`,
     );
+  }
+  const pdfx1aVersionRaw = values.get("pdfx1a-version");
+  let pdfx1aVersion: "2001" | "2003" | undefined;
+  if (pdfx1aVersionRaw !== undefined) {
+    if (pdfx1aVersionRaw !== "2001" && pdfx1aVersionRaw !== "2003") {
+      throw new Error(`--pdfx1a-version must be 2001 or 2003 (got ${pdfx1aVersionRaw})`);
+    }
+    pdfx1aVersion = pdfx1aVersionRaw;
   }
   const parseBooleanFlag = (raw: string, flag: string): boolean => {
     if (raw === "true") return true;
@@ -153,6 +162,7 @@ const parseArgs = (argv: readonly string[]): CliArgs => {
     titleUid: values.get("title") ?? null,
     ...(pdfx4 !== undefined && { pdfx4 }),
     ...(pdfx1a !== undefined && { pdfx1a }),
+    ...(pdfx1aVersion !== undefined && { pdfx1aVersion }),
     ...(spotColorPolicy !== undefined && { spotColorPolicy }),
     ...(jpxPolicy !== undefined && { jpxPolicy }),
     ...(flattenDpi !== undefined && { flattenDpi }),
@@ -199,6 +209,7 @@ const buildCliPdfxOptions = async (
   return {
     pdfx1a: {
       ...shared,
+      ...(args.pdfx1aVersion !== undefined && { version: args.pdfx1aVersion }),
       flatten: resolvePdfx1aFlattenSettings({
         override: {
           ...(args.flattenDpi !== undefined && { flattenDpi: args.flattenDpi }),

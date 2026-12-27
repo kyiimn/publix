@@ -212,6 +212,9 @@ describe("WP-17: render-pubxbook-cli PDF/X flags", () => {
       /--assume-srgb-for-untagged-rgb/,
     );
     expect(() => parseArgs([...required, "--reject-legacy-ai", "1"])).toThrow(/--reject-legacy-ai/);
+    expect(parseArgs([...required, "--pdfx1a", "fogra39", "--pdfx1a-version", "2003"]))
+      .toMatchObject({ pdfx1a: "fogra39", pdfx1aVersion: "2003" });
+    expect(() => parseArgs([...required, "--pdfx1a-version", "2005"])).toThrow(/--pdfx1a-version/);
   });
 
   it("X1A-F07: forwards PDFX1A_QPDF_CHECK and flatten/artwork overrides to generateBookPdf", async () => {
@@ -276,6 +279,30 @@ describe("WP-17: render-pubxbook-cli PDF/X flags", () => {
         qpdfCheck: true,
         assumeSrgbForUntaggedRgb: true,
         rejectLegacyAi: false,
+      }),
+    }));
+  });
+
+  it("X1A-H04: forwards --pdfx1a-version 2003 to generateBookPdf", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "pubxbook-cli-"));
+    tempDirs.push(dir);
+    const sourcePdf = join(dir, "result.pdf");
+    await writeFile(sourcePdf, "%PDF-1.6\n");
+    const outputIntent = { outputConditionIdentifier: "FOGRA39", iccProfile: new Uint8Array([1]) };
+    mocks.loadOutputIntent.mockResolvedValue(outputIntent);
+    mocks.generateBookPdf.mockResolvedValue({ pdfPath: sourcePdf, totalPdfPages: 1, bytes: 9 });
+    await renderPubxbook({
+      book: resolve("tmp/book.pubxbook"),
+      out: join(dir, "x1a-2003.pdf"),
+      companyUid: "comp-1",
+      titleUid: null,
+      pdfx1a: "fogra39",
+      pdfx1aVersion: "2003",
+    });
+    expect(mocks.generateBookPdf).toHaveBeenCalledWith(expect.objectContaining({
+      pdfx1a: expect.objectContaining({
+        outputIntent,
+        version: "2003",
       }),
     }));
   });

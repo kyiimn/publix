@@ -1,5 +1,5 @@
 /**
- * Pure PDF/X-1a:2001 validation rules (ISO 15930-1:2001).
+ * Pure PDF/X-1a (2001 / 2003) validation rules (ISO 15930-1:2001, ISO 15930-4:2003).
  *
  * X-1a rules that differ only by profile are handled inside the shared
  * `pdfx4/rules.ts` evaluators via their `profile` argument (R-X1A-OPERATOR,
@@ -24,6 +24,11 @@ import {
   type RuleNode,
   type RuleViolation,
 } from '../pdfx4/rules.js';
+import {
+  DEFAULT_PDFX1A_VERSION,
+  resolvePdfx1aVersionSpec,
+  type Pdfx1aVersion,
+} from './types.js';
 
 /** Constructs a violation record for X-1a rules. */
 const violation = (ruleId: string, message: string, location: string): RuleViolation => ({
@@ -73,6 +78,7 @@ export type X1aTransparencyKind = 'page' | 'form' | 'image' | 'pattern';
  * @param node - Page/Form/Pattern/Image dict or stream node.
  * @param location - Diagnostic location.
  * @param kind - Object kind selecting the prohibited keys.
+ * @param version - PDF/X-1a edition (`'2001'` default or `'2003'`).
  * @returns Violations.
  * @throws This function does not throw.
  */
@@ -80,10 +86,44 @@ export const evaluateX1aTransparency = (
   node: RuleNode,
   location: string,
   kind: X1aTransparencyKind,
+  version: Pdfx1aVersion = DEFAULT_PDFX1A_VERSION,
 ): RuleViolation[] => {
   const entries = getRuleEntries(node);
   if (entries === undefined) return [];
   const violations: RuleViolation[] = [];
+  const isPresent = (value: RuleNode | undefined): value is RuleNode =>
+    value !== undefined && !isExplicitNull(value);
+  if (version === '2003') {
+    const isTransparencyGroup = (value: RuleNode): boolean => {
+      const groupEntries = getRuleEntries(value);
+      return groupEntries !== undefined && getRuleName(groupEntries.get('S')) === 'Transparency';
+    };
+    if (kind === 'image') {
+      const smask = entries.get('SMask');
+      if (isPresent(smask) && getRuleName(smask) !== 'None') {
+        violations.push(violation('R-X1A-TRANSPARENCY', 'Image XObject /SMask must be /None', location));
+      }
+      const smaskInData = entries.get('SMaskInData');
+      if (isPresent(smaskInData) && getRuleNumber(smaskInData) !== 0) {
+        violations.push(violation('R-X1A-TRANSPARENCY', 'Image XObject /SMaskInData must be 0', location));
+      }
+      const matte = entries.get('Matte');
+      if (isPresent(matte)) {
+        violations.push(violation('R-X1A-TRANSPARENCY', 'Image XObject must not contain /Matte', location));
+      }
+      const group = entries.get('Group');
+      if (isPresent(group) && isTransparencyGroup(group)) {
+        violations.push(violation('R-X1A-TRANSPARENCY', 'Image XObject must not contain a transparency /Group', location));
+      }
+    } else {
+      const label = kind === 'page' ? 'Page' : kind === 'pattern' ? 'Pattern' : 'Form XObject';
+      const group = entries.get('Group');
+      if (isPresent(group) && isTransparencyGroup(group)) {
+        violations.push(violation('R-X1A-TRANSPARENCY', `${label} must not contain a transparency /Group`, location));
+      }
+    }
+    return violations;
+  }
   const check = (key: string, label: string): void => {
     const value = entries.get(key);
     if (value !== undefined && !isExplicitNull(value)) {
@@ -158,7 +198,7 @@ export const evaluateX1aXObject = (
 
 /**
  * Emits R-X1A-SHADING for a shading dictionary/stream: `/ShadingType` must be
- * 1, 2, or 3 (types 4–7 are PDF 1.4).
+ * 1, 2, or 3 (conservative print RIP allowlist; types 4–7 are mesh shadings).
  *
  * @param node - Shading dict/stream node.
  * @param location - Diagnostic location.
@@ -194,12 +234,6 @@ export const evaluateX1aFontFile3 = (fontFile3Subtype: string | undefined, locat
   return [];
 };
 
-import {
-  DEFAULT_PDFX1A_VERSION,
-  resolvePdfx1aVersionSpec,
-  type Pdfx1aVersion,
-} from './types.js';
-
 const X1A_2001_CATALOG_PROHIBITED_KEYS = ['Metadata', 'OCProperties', 'AcroForm', 'OpenAction', 'AA'] as const;
 const X1A_2003_CATALOG_PROHIBITED_KEYS = ['OCProperties', 'AcroForm', 'OpenAction', 'AA'] as const;
 const X1A_CATALOG_PROHIBITED_NAMES = ['JavaScript', 'AlternatePresentations'] as const;
@@ -207,9 +241,10 @@ const PDF_VERSION_RE = /^\d+\.\d+$/;
 
 /**
  * Emits R-X1A-CATALOG for catalog entries prohibited by PDF/X-1a:
- * `/Metadata` (2001 only), `/OCProperties`, `/AcroForm`, `/Version` invalid or
- * greater than 1.3 (2001) / 1.4 (2003), `/OpenAction`, `/AA`, and `/Names`
- * containing JavaScript or AlternatePresentations.
+ * `/Metadata` (2001 only), `/OCProperties`, `/AcroForm`, `/OpenAction`, `/AA`,
+ * `/Names` containing JavaScript or AlternatePresentations, and (2001 only)
+ * `/Version` invalid or greater than 1.3. ISO 15930-4 §5 forbids using the
+ * header or Catalog `/Version` to judge PDF/X-1a:2003 conformance.
  *
  * @param catalog - Catalog dictionary node.
  * @param location - Diagnostic location.
@@ -236,16 +271,18 @@ export const evaluateX1aCatalog = (
       violations.push(violation('R-X1A-CATALOG', `Catalog must not contain /${key}`, location));
     }
   }
-  const versionNode = entries.get('Version');
-  if (versionNode !== undefined && !isExplicitNull(versionNode)) {
-    const versionName = getRuleName(versionNode);
-    if (versionName === undefined || !PDF_VERSION_RE.test(versionName)) {
-      const got = versionName ?? (getRuleNumber(versionNode) !== undefined ? String(getRuleNumber(versionNode)) : versionNode.kind);
-      violations.push(violation('R-X1A-CATALOG', `Catalog /Version must be a name matching N.N not exceeding ${maxVersion} (got ${got})`, location));
-    } else {
-      const parsed = Number.parseFloat(versionName);
-      if (parsed > maxVersion) {
-        violations.push(violation('R-X1A-CATALOG', `Catalog /Version must not exceed ${maxVersion} (got ${versionName})`, location));
+  if (spec.enforceMaxCatalogPdfVersion) {
+    const versionNode = entries.get('Version');
+    if (versionNode !== undefined && !isExplicitNull(versionNode)) {
+      const versionName = getRuleName(versionNode);
+      if (versionName === undefined || !PDF_VERSION_RE.test(versionName)) {
+        const got = versionName ?? (getRuleNumber(versionNode) !== undefined ? String(getRuleNumber(versionNode)) : versionNode.kind);
+        violations.push(violation('R-X1A-CATALOG', `Catalog /Version must be a name matching N.N not exceeding ${maxVersion} (got ${got})`, location));
+      } else {
+        const parsed = Number.parseFloat(versionName);
+        if (parsed > maxVersion) {
+          violations.push(violation('R-X1A-CATALOG', `Catalog /Version must not exceed ${maxVersion} (got ${versionName})`, location));
+        }
       }
     }
   }

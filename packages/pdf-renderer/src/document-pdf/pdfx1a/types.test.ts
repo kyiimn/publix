@@ -27,7 +27,13 @@ describe('pdfx1a types — 공개 배럴 계약', () => {
     expect(GTS_PDFX_VERSION_PDFX1A_2003).toBe('PDF/X-1a:2003');
     expect(PDFX1A_FLATTEN_TIMEOUT_MS).toBe(600_000);
     expect(resolvePdfx1aVersionSpec()).toEqual(PDFX1A_VERSION_SPECS['2001']);
+    expect(resolvePdfx1aVersionSpec('2001').enforceExactHeaderVersion).toBe(true);
+    expect(resolvePdfx1aVersionSpec('2001').enforceMaxCatalogPdfVersion).toBe(true);
+    expect(resolvePdfx1aVersionSpec('2001').requireA2B1Tag).toBe(true);
     expect(resolvePdfx1aVersionSpec('2003').allowOutputIntentInfo).toBe(true);
+    expect(resolvePdfx1aVersionSpec('2003').enforceExactHeaderVersion).toBe(false);
+    expect(resolvePdfx1aVersionSpec('2003').enforceMaxCatalogPdfVersion).toBe(false);
+    expect(resolvePdfx1aVersionSpec('2003').requireA2B1Tag).toBe(false);
     expect(() => resolvePdfx1aVersionSpec('2004' as Pdfx1aVersion)).toThrow(/unsupported version/);
   });
 

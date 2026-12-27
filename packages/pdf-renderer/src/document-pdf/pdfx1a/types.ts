@@ -1,5 +1,5 @@
 /**
- * PDF/X-1a:2001 option contracts and identification constants.
+ * PDF/X-1a (2001 / 2003) option contracts and identification constants.
  *
  * @module pdfx1a/types
  */
@@ -32,7 +32,7 @@ export const GTS_PDFX_VERSION_PDFX1 = 'PDF/X-1:2001';
 /** `GTS_PDFXConformance` Info value for PDF/X-1a:2001 (ISO 15930-1). */
 export const GTS_PDFX_CONFORMANCE_PDFX1A = 'PDF/X-1a:2001';
 
-/** `GTS_PDFXVersion` Info value for PDF/X-1a:2003 (ISO 15930-4 §6.9). */
+/** `GTS_PDFXVersion` Info value for PDF/X-1a:2003 (ISO 15930-4 §6.7). */
 export const GTS_PDFX_VERSION_PDFX1A_2003 = 'PDF/X-1a:2003';
 
 /** Per-edition normative constants for PDF/X-1a stamping and validation. */
@@ -41,10 +41,16 @@ export type Pdfx1aVersionSpec = {
   readonly label: string;
   readonly pdfHeaderVersion: string;
   readonly maxCatalogPdfVersion: number;
+  /** True when header must exactly match `pdfHeaderVersion` (2001); false per ISO 15930-4 §5 (2003). */
+  readonly enforceExactHeaderVersion: boolean;
+  /** True when Catalog `/Version` must not exceed `maxCatalogPdfVersion` (2001); false per ISO 15930-4 §5 (2003). */
+  readonly enforceMaxCatalogPdfVersion: boolean;
   readonly gtsPdfxVersion: string;
   readonly gtsPdfxConformance?: string;
   readonly allowOutputIntentInfo: boolean;
   readonly allowCatalogMetadata: boolean;
+  /** True when `DestOutputProfile` must contain `AtoB1Tag` (ISO 15930-1 §6.3.2); false in ISO 15930-4 §6.2.2. */
+  readonly requireA2B1Tag: boolean;
 };
 
 /** Normative spec lookup table keyed by PDF/X-1a edition. */
@@ -54,19 +60,25 @@ export const PDFX1A_VERSION_SPECS: Readonly<Record<Pdfx1aVersion, Pdfx1aVersionS
     label: 'PDF/X-1a:2001',
     pdfHeaderVersion: PDFX1A_PDF_HEADER_VERSION,
     maxCatalogPdfVersion: 1.3,
+    enforceExactHeaderVersion: true,
+    enforceMaxCatalogPdfVersion: true,
     gtsPdfxVersion: GTS_PDFX_VERSION_PDFX1,
     gtsPdfxConformance: GTS_PDFX_CONFORMANCE_PDFX1A,
     allowOutputIntentInfo: false,
     allowCatalogMetadata: false,
+    requireA2B1Tag: true,
   },
   '2003': {
     version: '2003',
     label: 'PDF/X-1a:2003',
     pdfHeaderVersion: PDFX1A_2003_PDF_HEADER_VERSION,
     maxCatalogPdfVersion: 1.4,
+    enforceExactHeaderVersion: false,
+    enforceMaxCatalogPdfVersion: false,
     gtsPdfxVersion: GTS_PDFX_VERSION_PDFX1A_2003,
     allowOutputIntentInfo: true,
     allowCatalogMetadata: true,
+    requireA2B1Tag: false,
   },
 };
 

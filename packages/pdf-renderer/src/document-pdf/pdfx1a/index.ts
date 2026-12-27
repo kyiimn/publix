@@ -1,5 +1,5 @@
 /**
- * PDF/X-1a:2001 module barrel — aggregates only local pdfx1a modules.
+ * PDF/X-1a (2001 / 2003) module barrel — aggregates only local pdfx1a modules.
  *
  * @module pdfx1a
  */

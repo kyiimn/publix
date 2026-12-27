@@ -17,7 +17,11 @@
 #ifndef PDF_FLATTEN_PDF_REWRITER_HPP_
 #define PDF_FLATTEN_PDF_REWRITER_HPP_
 
+#ifdef PDF_FLATTEN_HAS_PDFIUM
 #include "fpdfview.h"
+#else
+typedef void* FPDF_DOCUMENT;
+#endif
 #include "tile_manager.hpp"
 
 #include <cstdint>
@@ -36,6 +40,7 @@ struct FlattenReport {
   int pages_with_transparency = 0;
   int pages_flattened = 0;      // transparency removed (or none present)
   int pages_failed = 0;         // had transparency but could not be flattened
+  std::string error;            // explicit diagnostic when ok == false
 };
 
 /// Rewrites a raw PDF, compositing constant-fill transparency into opaque

@@ -1622,5 +1622,57 @@ describe('pdf-resource-walker — profile pdfx1a', () => {
     );
     expect(shadingViolations.length).toBeGreaterThanOrEqual(2);
   });
+
+  it('ISO 15930-4 2003: 중립 투명도 키·ri는 허용하고 투명 그룹·비중립 값은 거부한다', async () => {
+    const objects: ObjectStore = new Map();
+    objects.set('940 0 R', dict({ Type: name('ExtGState'), CA: num(1), ca: num(1), BM: name('Normal'), SMask: name('None') }));
+    objects.set('941 0 R', stream({}, Buffer.from('/GS1 gs /RelativeColorimetric ri', 'latin1')));
+    const resources = dict({ ExtGState: dict({ GS1: ref('940 0 R') }) });
+    const catalog = buildDocument(objects, [{
+      entries: { Type: name('Page'), Contents: ref('941 0 R') },
+      resources,
+    }]);
+    const result2003 = await walkPdfDocument(catalog, makeReader(objects), { mode: 'final', profile: 'pdfx1a', pdfx1aVersion: '2003' });
+    expect(ruleIds(result2003)).not.toContain('R-X1A-TRANSPARENCY');
+    expect(ruleIds(result2003)).not.toContain('R-X1A-OPERATOR');
+    const result2001 = await walkPdfDocument(catalog, makeReader(objects), { mode: 'final', profile: 'pdfx1a' });
+    expect(ruleIds(result2001)).toContain('R-X1A-TRANSPARENCY');
+    expect(ruleIds(result2001)).toContain('R-X1A-OPERATOR');
+
+    const groupObjs: ObjectStore = new Map();
+    groupObjs.set('950 0 R', dict({ S: name('Transparency') }));
+    const transparencyCatalog = buildDocument(groupObjs, [{
+      entries: { Type: name('Page'), Group: ref('950 0 R') },
+    }]);
+    const transparency2003 = await walkPdfDocument(transparencyCatalog, makeReader(groupObjs), { mode: 'final', profile: 'pdfx1a', pdfx1aVersion: '2003' });
+    expect(ruleIds(transparency2003)).toContain('R-X1A-TRANSPARENCY');
+
+    const normalGroupObjs: ObjectStore = new Map();
+    normalGroupObjs.set('951 0 R', dict({ S: name('Normal') }));
+    const normalCatalog = buildDocument(normalGroupObjs, [{
+      entries: { Type: name('Page'), Group: ref('951 0 R') },
+    }]);
+    const normal2003 = await walkPdfDocument(normalCatalog, makeReader(normalGroupObjs), { mode: 'final', profile: 'pdfx1a', pdfx1aVersion: '2003' });
+    expect(ruleIds(normal2003)).not.toContain('R-X1A-TRANSPARENCY');
+
+    const imageObjs: ObjectStore = new Map();
+    imageObjs.set('952 0 R', stream({
+      Type: name('XObject'),
+      Subtype: name('Image'),
+      ColorSpace: name('DeviceCMYK'),
+      Width: num(1),
+      Height: num(1),
+      BitsPerComponent: num(8),
+      SMask: name('None'),
+      SMaskInData: num(0),
+    }, Buffer.from('x')));
+    const imageCatalog = buildDocument(imageObjs, [{
+      entries: { Type: name('Page') },
+      resources: dict({ XObject: dict({ Im: ref('952 0 R') }) }),
+    }]);
+    const image2003 = await walkPdfDocument(imageCatalog, makeReader(imageObjs), { mode: 'final', profile: 'pdfx1a', pdfx1aVersion: '2003' });
+    expect(ruleIds(image2003)).not.toContain('R-X1A-TRANSPARENCY');
+    expect(ruleIds(image2003)).not.toContain('R-XOBJECT');
+  });
 });
 

@@ -579,7 +579,30 @@ def main() -> int:
         assert px_pf05[0] > 100, f"PF-05: rendered output missing expected cyan ink: {px_pf05}"
         print(f"PASS [13/13] PF-05: indirect /Resources with leading whitespace + forced raster (px={px_pf05})")
 
-    print("ALL 13 AUDIT-FIX REGRESSION CHECKS PASSED")
+        # 14. WU-02/H08: Image /SMaskInData 1 alone is detected as transparency
+        img14 = zlib.compress(bytes([0, 0, 0, 255]))
+        s14 = b"q 80 0 0 80 20 20 cm /Im1 Do Q\n"
+        pdf14 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 120 120] "
+            b"/Resources << /XObject << /Im1 5 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s14),
+            stream_obj(img14, b"/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Filter /FlateDecode /SMaskInData 1"),
+        ])
+        r, out14 = run_flatten(
+            bin_path, tmp, "h8_smaskindata", pdf14,
+            extra_args=["--scrub-transparency"],
+        )
+        assert r.returncode == 0, f"H8 failed: {r.stderr}"
+        assert "transparent=1" in r.stdout, (
+            f"H8: /SMaskInData image not detected as transparency: {r.stdout!r}"
+        )
+        q14 = to_qdf(tmp, "h8_smaskindata", out14)
+        assert b"/SMaskInData" not in q14, "H8: /SMaskInData leaked"
+        print("PASS [14/14] WU-02/H08: Image /SMaskInData detected as transparency and scrubbed")
+
+    print("ALL 14 AUDIT-FIX REGRESSION CHECKS PASSED")
     return 0
 
 

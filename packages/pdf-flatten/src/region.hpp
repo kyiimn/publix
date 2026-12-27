@@ -8,7 +8,9 @@
 #ifndef PDF_FLATTEN_REGION_HPP_
 #define PDF_FLATTEN_REGION_HPP_
 
+#ifdef PDF_FLATTEN_HAS_PDFIUM
 #include "fpdfview.h"
+#endif
 
 #include <vector>
 
@@ -28,12 +30,14 @@ struct Rect {
   float Height() const { return top - bottom; }
 };
 
+#ifdef PDF_FLATTEN_HAS_PDFIUM
 /// Gets the page-coordinate bounding box of a page object.
 ///
 /// @param obj Page object handle.
 /// @param out Receives the bounding box on success.
 /// @returns true on success, false on failure (null handles or empty bounds).
 bool GetObjectBounds(FPDF_PAGEOBJECT obj, Rect* out);
+#endif
 
 /// Decomposes the union of transparent bounding rects into atomic cells.
 ///

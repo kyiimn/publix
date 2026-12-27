@@ -15,28 +15,26 @@ option(PDF_FLATTEN_WITH_PDFIUM
 # --- Vendored pdfium (downloaded by scripts/setup-pdfium.sh) ---
 set(PDFIUM_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/vendor")
 
-if(NOT EXISTS "${PDFIUM_ROOT}/lib/libpdfium.so")
-  message(FATAL_ERROR
-    "pdfium not found at ${PDFIUM_ROOT}. Run: bash scripts/setup-pdfium.sh")
-endif()
+if(PDF_FLATTEN_WITH_PDFIUM)
+  if(NOT EXISTS "${PDFIUM_ROOT}/lib/libpdfium.so")
+    message(FATAL_ERROR
+      "pdfium not found at ${PDFIUM_ROOT}. Run: bash scripts/setup-pdfium.sh")
+  endif()
 
-add_library(pdfium SHARED IMPORTED)
-set_target_properties(pdfium PROPERTIES
-  IMPORTED_LOCATION "${PDFIUM_ROOT}/lib/libpdfium.so"
-  INTERFACE_INCLUDE_DIRECTORIES "${PDFIUM_ROOT}/include;${PDFIUM_ROOT}/include/cpp")
+  add_library(pdfium SHARED IMPORTED)
+  set_target_properties(pdfium PROPERTIES
+    IMPORTED_LOCATION "${PDFIUM_ROOT}/lib/libpdfium.so"
+    INTERFACE_INCLUDE_DIRECTORIES "${PDFIUM_ROOT}/include;${PDFIUM_ROOT}/include/cpp")
+endif()
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(QPDF REQUIRED IMPORTED_TARGET libqpdf>=11.0)
 pkg_check_modules(TIFF REQUIRED IMPORTED_TARGET libtiff-4)
 
 # --- flatten-pdf CLI ---
-add_executable(flatten-pdf
+set(FLATTEN_PDF_SOURCES
   src/main.cpp
-  src/transparency.cpp
-  src/region.cpp
   src/region_growing.cpp
-  src/composite.cpp
-  src/flatten.cpp
   src/pdf_rewriter.cpp
   src/pdf_dom.cpp
   src/native_cmyk_raster.cpp
@@ -53,12 +51,26 @@ add_executable(flatten-pdf
   src/tile_manager.cpp
   src/cmyk.cpp
   src/dict_tools.cpp)
-target_link_libraries(flatten-pdf PRIVATE pdfium z lcms2 PkgConfig::QPDF PkgConfig::TIFF)
-target_include_directories(flatten-pdf PRIVATE "${PDFIUM_ROOT}/include" src)
+if(PDF_FLATTEN_WITH_PDFIUM)
+  list(APPEND FLATTEN_PDF_SOURCES
+    src/transparency.cpp
+    src/region.cpp
+    src/composite.cpp
+    src/flatten.cpp)
+endif()
+
+add_executable(flatten-pdf ${FLATTEN_PDF_SOURCES})
+target_link_libraries(flatten-pdf PRIVATE z lcms2 PkgConfig::QPDF PkgConfig::TIFF)
+target_include_directories(flatten-pdf PRIVATE src)
 # Compile-time location of the bundled CMYK ICC profile (icms fallback after
 # the executable-relative candidates fail).
 target_compile_definitions(flatten-pdf PRIVATE
   PDF_FLATTEN_ICC_DIR="${CMAKE_CURRENT_SOURCE_DIR}/icc")
+if(PDF_FLATTEN_WITH_PDFIUM)
+  target_link_libraries(flatten-pdf PRIVATE pdfium)
+  target_include_directories(flatten-pdf PRIVATE "${PDFIUM_ROOT}/include")
+  target_compile_definitions(flatten-pdf PRIVATE PDF_FLATTEN_HAS_PDFIUM=1)
+endif()
 
 # Locate the shared library at runtime without touching the system loader config.
 # `$ORIGIN/../vendor/lib` works both in-place (`build/flatten-pdf`) and when the
@@ -71,8 +83,8 @@ set_target_properties(flatten-pdf PROPERTIES
 add_executable(pdf_dom_test
   test/pdf_dom_test.cpp
   src/pdf_dom.cpp)
-target_include_directories(pdf_dom_test PRIVATE "${PDFIUM_ROOT}/include" src)
-target_link_libraries(pdf_dom_test PRIVATE PkgConfig::QPDF)
+target_include_directories(pdf_dom_test PRIVATE src)
+target_link_libraries(pdf_dom_test PRIVATE PkgConfig::QPDF z)
 
 # --- Unit test: StripDictEntry dictionary-value tokenizer (§3.6) ---
 add_executable(dict_tools_test

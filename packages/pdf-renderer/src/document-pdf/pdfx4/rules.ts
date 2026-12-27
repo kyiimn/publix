@@ -33,6 +33,7 @@ import {
 import { CMYK_CHANNEL_COUNT, SEPARATION_CS_ARRAY_LEN, type SpotColorPolicy } from './types.js';
 import { decodeCmapBytes, type ParsedCmap } from './cmap-parser.js';
 import type { PdfxProfile } from '../pdfx/types.js';
+import type { Pdfx1aVersion } from '../pdfx1a/types.js';
 import type { PdfFontWidthDeclaration } from './font-widths.js';
 
 /** PDF Reference 1.6 Appendix C.1 structural limits. */
@@ -630,12 +631,58 @@ export const X1A_PROHIBITED_FILTERS: ReadonlySet<string> = new Set([
   'A85',
 ]);
 
+/**
+ * Filters prohibited by PDF/X-1a:2003 (ISO 15930-4 §6.5: LZW and JBIG2 may not
+ * be used; JPX and Crypt are outside the PDF 1.4 basis).
+ */
+export const X1A_2003_PROHIBITED_FILTERS: ReadonlySet<string> = new Set([
+  'LZWDecode',
+  'LZW',
+  'JBIG2Decode',
+  'JPXDecode',
+  'JPX',
+  'Crypt',
+]);
+
+/** Non-image stream filters allowed by PDF/X-1a:2003 (ISO 15930-4 §6.5). */
+export const X1A_2003_ALLOWED_STREAM_FILTERS: ReadonlySet<string> = new Set([
+  'FlateDecode',
+  'Fl',
+  'RunLengthDecode',
+  'RL',
+  'ASCIIHexDecode',
+  'AHx',
+  'ASCII85Decode',
+  'A85',
+]);
+
+/** Image XObject filters allowed by PDF/X-1a:2003 (ISO 15930-4 §6.5). */
+export const X1A_2003_ALLOWED_IMAGE_FILTERS: ReadonlySet<string> = new Set([
+  ...X1A_2003_ALLOWED_STREAM_FILTERS,
+  'DCTDecode',
+  'DCT',
+  'CCITTFaxDecode',
+  'CCF',
+]);
+
+/** Inline image filters allowed by PDF/X-1a:2003 (ISO 15930-4 §6.5). */
+export const X1A_2003_ALLOWED_INLINE_FILTERS: ReadonlySet<string> = new Set([
+  ...X1A_2003_ALLOWED_IMAGE_FILTERS,
+]);
+
 /** Content operators prohibited by PDF/X-1a (ISO 15930-1 Annex A). */
 export const X1A_PROHIBITED_OPERATORS: ReadonlySet<string> = new Set([
   'PS',
   'rg',
   'RG',
   'ri',
+]);
+
+/** Content operators prohibited by PDF/X-1a:2003 (ISO 15930-4 Annex A; `ri` is allowed). */
+export const X1A_2003_PROHIBITED_OPERATORS: ReadonlySet<string> = new Set([
+  'PS',
+  'rg',
+  'RG',
 ]);
 
 /** Maximum nested colour-space recursion depth shared with `pdf-resource-walker.ts`. */
@@ -2022,9 +2069,10 @@ export const evaluateImageAlternates = (
 export const evaluateStreamRules = (
   stream: Extract<RuleNode, { kind: 'stream' }>,
   location: string,
-  options: { resourceKind?: 'xobject'; profile?: PdfxProfile } = {},
+  options: { resourceKind?: 'xobject'; profile?: PdfxProfile; pdfx1aVersion?: Pdfx1aVersion } = {},
 ): RuleViolation[] => {
   const profile = options.profile ?? 'pdfx4';
+  const pdfx1aVersion = options.pdfx1aVersion ?? '2001';
   const violations: RuleViolation[] = [];
   const entries = stream.entries;
   if (entries.has('F')) violations.push(violation('R-STREAM-F', 'Stream dictionary must not contain /F', location));
@@ -2040,7 +2088,10 @@ export const evaluateStreamRules = (
   violations.push(
     ...evaluateFilterValue(filterNode, location, {
       profile,
-      ...(profile === 'pdfx1a' && isImageXObject && { allowedSet: X1A_ALLOWED_IMAGE_FILTERS }),
+      pdfx1aVersion,
+      ...(profile === 'pdfx1a' && isImageXObject && {
+        allowedSet: pdfx1aVersion === '2003' ? X1A_2003_ALLOWED_IMAGE_FILTERS : X1A_ALLOWED_IMAGE_FILTERS,
+      }),
       ...(profile === 'pdfx4' && isImageXObject && { allowJpxDecode: true }),
     }),
   );
@@ -2109,13 +2160,18 @@ export const evaluateFilterValue = (
     allowedSet?: ReadonlySet<string>;
     prohibitedRuleId?: string;
     profile?: PdfxProfile;
+    pdfx1aVersion?: Pdfx1aVersion;
     allowJpxDecode?: boolean;
   } = {},
 ): RuleViolation[] => {
   if (filter === undefined) return [];
   const profile = options.profile ?? 'pdfx4';
+  const pdfx1aVersion = options.pdfx1aVersion ?? '2001';
+  const isX1a2003 = profile === 'pdfx1a' && pdfx1aVersion === '2003';
   const allowedSet = options.allowedSet
-    ?? (profile === 'pdfx1a' ? X1A_ALLOWED_STREAM_FILTERS : ALLOWED_STREAM_FILTERS);
+    ?? (profile === 'pdfx1a'
+      ? (isX1a2003 ? X1A_2003_ALLOWED_STREAM_FILTERS : X1A_ALLOWED_STREAM_FILTERS)
+      : ALLOWED_STREAM_FILTERS);
   const prohibitedRuleId = options.prohibitedRuleId
     ?? (profile === 'pdfx1a' ? 'R-X1A-FILTER' : 'R-FILTER');
   const names: string[] = [];
@@ -2129,8 +2185,9 @@ export const evaluateFilterValue = (
     return [violation('R-FILTER', '/Filter must be a name or name array', location)];
   }
   const violations: RuleViolation[] = [];
+  const prohibitedFilters = isX1a2003 ? X1A_2003_PROHIBITED_FILTERS : X1A_PROHIBITED_FILTERS;
   for (const name of names) {
-    if (profile === 'pdfx1a' && X1A_PROHIBITED_FILTERS.has(name)) {
+    if (profile === 'pdfx1a' && prohibitedFilters.has(name)) {
       violations.push(violation('R-X1A-FILTER', `Filter ${name} is not allowed in PDF/X-1a`, location));
       continue;
     }
@@ -2227,15 +2284,44 @@ const checkHalftoneNode = (
  * @returns Violations.
  * @throws This function does not throw.
  */
-export const evaluateExtGState = (node: RuleNode, location: string, profile: PdfxProfile = 'pdfx4'): RuleViolation[] => {
+export const evaluateExtGState = (
+  node: RuleNode,
+  location: string,
+  profile: PdfxProfile = 'pdfx4',
+  pdfx1aVersion: Pdfx1aVersion = '2001',
+): RuleViolation[] => {
   const entries = getRuleEntries(node);
   if (entries === undefined) return [];
   const violations: RuleViolation[] = [];
   if (profile === 'pdfx1a') {
-    for (const key of ['ca', 'CA', 'BM', 'SMask', 'HTP', 'AIS', 'TK'] as const) {
-      const val = entries.get(key);
-      if (val !== undefined && !isExplicitNull(val)) {
-        violations.push(violation('R-X1A-TRANSPARENCY', `ExtGState must not contain /${key}`, location));
+    if (pdfx1aVersion === '2003') {
+      const htp = entries.get('HTP');
+      if (htp !== undefined && !isExplicitNull(htp)) {
+        violations.push(violation('R-X1A-TRANSPARENCY', 'ExtGState must not contain /HTP', location));
+      }
+      const smask = entries.get('SMask');
+      if (smask !== undefined && !isExplicitNull(smask) && getRuleName(smask) !== 'None') {
+        violations.push(violation('R-X1A-TRANSPARENCY', 'ExtGState /SMask must be /None', location));
+      }
+      const bm = entries.get('BM');
+      if (bm !== undefined && !isExplicitNull(bm)) {
+        const bmName = getRuleName(bm);
+        if (bmName !== 'Normal' && bmName !== 'Compatible') {
+          violations.push(violation('R-X1A-TRANSPARENCY', 'ExtGState /BM must be /Normal or /Compatible', location));
+        }
+      }
+      for (const key of ['CA', 'ca'] as const) {
+        const val = entries.get(key);
+        if (val !== undefined && !isExplicitNull(val) && getRuleNumber(val) !== 1) {
+          violations.push(violation('R-X1A-TRANSPARENCY', `ExtGState /${key} must be 1`, location));
+        }
+      }
+    } else {
+      for (const key of ['ca', 'CA', 'BM', 'SMask', 'HTP', 'AIS', 'TK'] as const) {
+        const val = entries.get(key);
+        if (val !== undefined && !isExplicitNull(val)) {
+          violations.push(violation('R-X1A-TRANSPARENCY', `ExtGState must not contain /${key}`, location));
+        }
       }
     }
     for (const key of ['TR', 'TR2', 'HT', 'RI'] as const) {
@@ -3634,8 +3720,12 @@ export const evaluateContentOperations = (
   operations: readonly ContentOperation[],
   ctx: ContentRuleContext,
   profile: PdfxProfile = 'pdfx4',
+  pdfx1aVersion: Pdfx1aVersion = '2001',
 ): RuleViolation[] => {
   const violations: RuleViolation[] = [];
+  const prohibitedOperators = profile === 'pdfx1a' && pdfx1aVersion === '2003'
+    ? X1A_2003_PROHIBITED_OPERATORS
+    : X1A_PROHIBITED_OPERATORS;
   const initialQDepth = ctx.initialQDepth ?? 0;
   const tracker = createGStateTracker(ctx.initialGState, initialQDepth);
   let textObjectDepth = 0;
@@ -3677,7 +3767,7 @@ export const evaluateContentOperations = (
         }
         checkContentOperandLimits(value, ctx.location, violations);
       }
-      violations.push(...evaluateInlineImage(op.dict, ctx, profile));
+      violations.push(...evaluateInlineImage(op.dict, ctx, profile, pdfx1aVersion));
       const st = tracker.state;
       const imOperand = op.dict.get('IM') ?? op.dict.get('ImageMask');
       if (imOperand?.kind === 'boolean' && imOperand.value) {
@@ -3699,7 +3789,7 @@ export const evaluateContentOperations = (
     }
 
     if (!ALLOWED_CONTENT_OPERATORS.has(op.name)) {
-      if (profile === 'pdfx1a' && X1A_PROHIBITED_OPERATORS.has(op.name)) {
+      if (profile === 'pdfx1a' && prohibitedOperators.has(op.name)) {
         violations.push(violation('R-X1A-OPERATOR', `${op.name} operator is prohibited in PDF/X-1a`, ctx.location));
       } else {
         violations.push(violation('R-OPERATOR', `Unknown or prohibited content operator "${op.name}"`, ctx.location));
@@ -3954,7 +4044,7 @@ export const evaluateContentOperations = (
             violation('R-OPERATOR', `${op.name} operands must be finite numbers`, ctx.location),
           );
         }
-        if (profile === 'pdfx1a' && X1A_PROHIBITED_OPERATORS.has(op.name)) {
+        if (profile === 'pdfx1a' && prohibitedOperators.has(op.name)) {
           violations.push(violation('R-X1A-OPERATOR', `${op.name} operator is prohibited in PDF/X-1a`, ctx.location));
         } else if (intentFamily !== 'RGB') {
           violations.push(violation('R-OP-RGB', `${op.name} operator is prohibited`, ctx.location));
@@ -4002,7 +4092,7 @@ export const evaluateContentOperations = (
         break;
       }
       case 'ri': {
-        if (profile === 'pdfx1a' && X1A_PROHIBITED_OPERATORS.has(op.name)) {
+        if (profile === 'pdfx1a' && prohibitedOperators.has(op.name)) {
           violations.push(violation('R-X1A-OPERATOR', 'ri operator is prohibited in PDF/X-1a', ctx.location));
           break;
         }
@@ -4755,15 +4845,20 @@ export const evaluateInlineImage = (
     canonicalizeAlternate?: (node: RuleNode, location: string) => RuleNode;
   },
   profile: PdfxProfile = 'pdfx4',
+  pdfx1aVersion: Pdfx1aVersion = '2001',
 ): RuleViolation[] => {
   const violations: RuleViolation[] = [];
   const filter = dict.get('F') ?? dict.get('Filter');
   if (filter !== undefined) {
+    const inlineAllowedFilters = profile === 'pdfx1a'
+      ? (pdfx1aVersion === '2003' ? X1A_2003_ALLOWED_INLINE_FILTERS : X1A_ALLOWED_INLINE_FILTERS)
+      : ALLOWED_INLINE_FILTERS;
     violations.push(
       ...evaluateFilterValue(convertContentOperandToRuleNode(filter), ctx.location, {
-        allowedSet: profile === 'pdfx1a' ? X1A_ALLOWED_INLINE_FILTERS : ALLOWED_INLINE_FILTERS,
+        allowedSet: inlineAllowedFilters,
         prohibitedRuleId: profile === 'pdfx1a' ? 'R-X1A-FILTER' : 'R-INLINE-IMAGE',
         profile,
+        pdfx1aVersion,
       }),
     );
   }

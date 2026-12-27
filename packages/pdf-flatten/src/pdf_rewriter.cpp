@@ -15,7 +15,9 @@
 #include "path_stroker_runner.hpp"
 #include "pdf_dom.hpp"
 
+#ifdef PDF_FLATTEN_HAS_PDFIUM
 #include "fpdf_edit.h"
+#endif
 
 #include <zlib.h>
 
@@ -3098,7 +3100,8 @@ std::string RegisterDeviceNColorSpace(
   const int dn_oid = max_oid + 2;
 
   // Build Type 4 PostScript calculator mapping (C M Y K t1 .. tN) -> (C M Y K).
-  // For each spot i with alternate CMYK (ac, am, ay, ak), add t_i * alt and
+  // For each spot i, add its alternate contribution
+  // f(t) = c0 + (c1 - c0) * t^n (c0 == 0 && n == 1 reduces to t * c1), then
   // clamp each channel to [0, 1].
   const int n_spots = static_cast<int>(spots.size());
   const int total_in = 4 + n_spots;
@@ -3106,7 +3109,9 @@ std::string RegisterDeviceNColorSpace(
   for (int ch = 0; ch < 4; ++ch) {
     ps += std::to_string(total_in - 1) + " index ";
     for (int si = 0; si < n_spots; ++si) {
-      double alt_v = 0.0;
+      double c0 = 0.0;
+      double c1 = 0.0;
+      double n = 1.0;
       auto it = cs_by_spot.find(spots[si]);
       if (it == cs_by_spot.end()) {
         it = cs_by_spot.find(UnescapePdfName(spots[si]));
@@ -3115,17 +3120,39 @@ std::string RegisterDeviceNColorSpace(
         it = cs_by_spot.find(EscapePdfName(spots[si]));
       }
       if (it != cs_by_spot.end()) {
-        if (it->second.alt_space == Space::kCMYK &&
-            static_cast<size_t>(ch) < it->second.tint_c1.size()) {
-          alt_v = it->second.tint_c1[static_cast<size_t>(ch)];
-        } else if (it->second.alt_space == Space::kGray && ch == 3 &&
-                   !it->second.tint_c1.empty()) {
-          alt_v = 1.0 - it->second.tint_c1[0];
+        const ColorSpaceInfo& info = it->second;
+        if (info.alt_space == Space::kCMYK) {
+          if (static_cast<size_t>(ch) < info.tint_c0.size()) {
+            c0 = info.tint_c0[static_cast<size_t>(ch)];
+          }
+          if (static_cast<size_t>(ch) < info.tint_c1.size()) {
+            c1 = info.tint_c1[static_cast<size_t>(ch)];
+          }
+          n = info.tint_n;
+        } else if (info.alt_space == Space::kGray && ch == 3) {
+          const double gray_c0 =
+              info.tint_c0.empty() ? 0.0 : info.tint_c0[0];
+          const double gray_c1 =
+              info.tint_c1.empty() ? 0.0 : info.tint_c1[0];
+          c0 = 1.0 - gray_c0;
+          c1 = 1.0 - gray_c1;
+          n = info.tint_n;
         }
       }
-      if (alt_v <= 0.0) continue;
+      if (c0 == 0.0 && c1 == 0.0) continue;
       const int idx = total_in - 4 - si + ch;
-      ps += std::to_string(idx) + " index " + Fmt(alt_v) + " mul add ";
+      if (c0 == 0.0 && n == 1.0) {
+        ps += std::to_string(idx) + " index " + Fmt(c1) + " mul add ";
+      } else if (c1 == c0) {
+        ps += Fmt(c0) + " add ";
+      } else {
+        ps += std::to_string(idx) + " index ";
+        if (n != 1.0) ps += Fmt(n) + " exp ";
+        const double diff = c1 - c0;
+        if (diff != 0.0) ps += Fmt(diff) + " mul ";
+        if (c0 != 0.0) ps += Fmt(c0) + " add ";
+        ps += "add ";
+      }
     }
     ps += "dup 1 gt { pop 1 } if dup 0 lt { pop 0 } if ";
   }
@@ -3551,6 +3578,40 @@ std::string RasterizeSpotNChannelNative(
   const double place_h = bbox ? (bbox[3] - bbox[1]) : ph;
   if (place_w <= 0.0 || place_h <= 0.0) return "";
 
+  // FU-10: 512MB single-raster memory guard — auto-tile large pages/sheets.
+  std::set<std::string> guard_spots;
+  for (const auto& [rname, info] : name_to_cs) {
+    (void)rname;
+    if (info.space == Space::kDeviceN && !info.spot_name.empty()) {
+      guard_spots.insert(UnescapePdfName(info.spot_name));
+    }
+  }
+  const double px_w = std::ceil(place_w * static_cast<double>(dpi) / 72.0);
+  const double px_h = std::ceil(place_h * static_cast<double>(dpi) / 72.0);
+  constexpr double kMaxRasterBytes = 512.0 * 1024.0 * 1024.0;
+  const double bytes_per_pixel =
+      4.0 + static_cast<double>(guard_spots.size());
+  if (bbox == nullptr && px_w * px_h * bytes_per_pixel > kMaxRasterBytes) {
+    const int n_tiles = static_cast<int>(std::ceil(
+        std::sqrt((px_w * px_h * bytes_per_pixel) / kMaxRasterBytes)));
+    TilingOptions t_opts;
+    t_opts.mode = TilingMode::kRegularGrid;
+    t_opts.cols = std::max(2, n_tiles);
+    t_opts.rows = std::max(2, n_tiles);
+    TileManager mgr(page_bounds, t_opts);
+    mgr.ComputeTileBoundaries();
+    std::string combined;
+    for (const Rect& t : mgr.GetTiles()) {
+      const double tbox[4] = {t.left, t.bottom, t.right, t.top};
+      const std::string tile_op = RasterizeSpotNChannelNative(
+          pdf_bytes, page_index, page_oid, objs, tbox, dpi, icc_override,
+          page_bounds, name_to_cs, devicen_cache, devicen_oid_cache);
+      if (tile_op.empty()) return "";
+      combined += tile_op;
+    }
+    return combined;
+  }
+
   const NativeRasterResult nr =
       RenderNativeSpotTiffSep(pdf_bytes, page_index, dpi, bbox, icc_override);
   if (!nr.ok || nr.pixels.empty() || nr.width <= 0 || nr.height <= 0) {
@@ -3586,12 +3647,16 @@ std::string RasterizeSpotNChannelNative(
       &dn_oid);
   // ISO 32000-1 Table 89: Image XObject /ColorSpace MUST be a device colour
   // space name or an indirect reference/array — never a /Resources key (/DN1).
-  const std::string cs_ref =
-      (dn_oid > 0) ? (std::to_string(dn_oid) + " 0 R") : "/DeviceCMYK";
+  if (dn_oid <= 0) {
+    // Never emit (4+k)-channel pixel data under a 4-channel /DeviceCMYK tag.
+    return "";
+  }
+  const std::string cs_ref = std::to_string(dn_oid) + " 0 R";
   return EmitRasterImage(enc, nr.width, nr.height, cs_ref.c_str(), place_x,
                          place_y, place_w, place_h, page_oid, objs);
 }
 
+#ifdef PDF_FLATTEN_HAS_PDFIUM
 std::string RasterizeCmyk(FPDF_DOCUMENT doc, int page_index, Obj* page,
                           std::vector<Obj>* objs, const double* bbox,
                           float dpi, const std::string& icc_override) {
@@ -3746,6 +3811,7 @@ std::string RasterizeRgb(FPDF_DOCUMENT doc, int page_index, Obj* page,
   FPDF_ClosePage(p);
   return content;
 }
+#endif  // PDF_FLATTEN_HAS_PDFIUM
 
 Obj* FindObj(std::vector<Obj>* objs, int oid) {
   for (Obj& o : *objs) {
@@ -4369,7 +4435,9 @@ std::string WriteTextClip(const InterpResult::TextRun& tr,
     out += GlyphString(tr.glyphs) + " Tj";
   }
   out += " ET\n";
-  out += EmitColor(tr.space, color, tr.spot_name) + "\n";
+  const std::string& cs_key =
+      tr.cs_res_name.empty() ? tr.spot_name : tr.cs_res_name;
+  out += EmitColor(tr.space, color, cs_key) + "\n";
   out += Fmt(x0) + " " + Fmt(y0) + " " + Fmt(x1 - x0) + " " + Fmt(y1 - y0) +
          " re f\nQ\n";
   return out;
@@ -5109,6 +5177,15 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
           }
           if (FindTopLevelDictValue(xo->dict, "/Matte", &sm_vs, &sm_ve)) {
             return true;
+          }
+          if (FindTopLevelDictValue(xo->dict, "/Group", &sm_vs, &sm_ve)) {
+            return true;
+          }
+          if (FindTopLevelDictValue(xo->dict, "/SMaskInData", &sm_vs, &sm_ve)) {
+            const std::string smd = xo->dict.substr(sm_vs, sm_ve - sm_vs);
+            if (smd != "0" && smd != "null") {
+              return true;
+            }
           }
         } else if (DictKeyIsName(xo->dict, "/Subtype", "Form")) {
           if (group_has_iso_or_knockout(xo->dict)) return true;
@@ -5875,6 +5952,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
     // Temporary patched render document for PDFium nested Form XObject
     // double-alpha workaround (created lazily only if this page renders a
     // Form lacking `/Group` that nests another Form).
+#ifdef PDF_FLATTEN_HAS_PDFIUM
     std::string patched_render_bytes;
     FPDF_DOCUMENT patched_render_doc = nullptr;
     auto get_effective_render_doc = [&]() -> FPDF_DOCUMENT {
@@ -5902,6 +5980,10 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
         patched_render_bytes.clear();
       }
     };
+#else
+    auto get_effective_render_doc = []() -> FPDF_DOCUMENT { return nullptr; };
+    auto close_patched_render_doc = []() {};
+#endif
 
     // Coarse complexity detection (§6.3, §6.9 path B step 4). Mark grid cells
     // covered by transparent path fills (alpha region, code 1) and smooth
@@ -5999,8 +6081,10 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
       bool tile_ok = manager.GetNumberOfTiles() > 0;
       if (tile_ok) {
         const bool page_is_cmyk = page_uses_cmyk();
+#ifdef PDF_FLATTEN_HAS_PDFIUM
         FPDF_DOCUMENT eff_doc =
             (render_doc != nullptr) ? get_effective_render_doc() : nullptr;
+#endif
         for (const Rect& t : manager.GetTiles()) {
           page = by_oid(page_oid);
           const double bbox[4] = {t.left, t.bottom, t.right, t.top};
@@ -6019,6 +6103,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
                                        page_bounds);
             }
           }
+#ifdef PDF_FLATTEN_HAS_PDFIUM
           if (op.empty() && eff_doc != nullptr) {
             page = by_oid(page_oid);
             op = page_is_cmyk
@@ -6027,6 +6112,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
                      : RasterizeRgb(eff_doc, static_cast<int>(page_idx), page,
                                     &objs, bbox, dpi);
           }
+#endif
           if (op.empty()) {
             tile_ok = false;
             break;
@@ -6337,8 +6423,10 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
               tiles.push_back(tile);
             }
             const bool page_is_cmyk = page_uses_cmyk();
+#ifdef PDF_FLATTEN_HAS_PDFIUM
             FPDF_DOCUMENT eff_doc =
                 (render_doc != nullptr) ? get_effective_render_doc() : nullptr;
+#endif
             for (const Rect& t : tiles) {
               page = by_oid(page_oid);
               const double bbox[4] = {t.left, t.bottom, t.right, t.top};
@@ -6357,6 +6445,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
                                            page_bounds);
                 }
               }
+#ifdef PDF_FLATTEN_HAS_PDFIUM
               if (op.empty() && eff_doc != nullptr) {
                 page = by_oid(page_oid);
                 op = page_is_cmyk
@@ -6365,6 +6454,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
                          : RasterizeRgb(eff_doc, static_cast<int>(page_idx),
                                         page, &objs, bbox, dpi);
               }
+#endif
               if (op.empty()) {
                 plane_ok = false;
                 break;
@@ -6524,6 +6614,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
                                             icc_path, page_bounds);
           }
         }
+#ifdef PDF_FLATTEN_HAS_PDFIUM
         if (raster_op.empty() && render_doc != nullptr) {
           FPDF_DOCUMENT eff_doc = get_effective_render_doc();
           page = by_oid(page_oid);
@@ -6535,6 +6626,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
                                  &objs, dirty_bbox, dpi);
           close_patched_render_doc();
         }
+#endif
         page = by_oid(page_oid);
         refresh_content_objs();
         if (!raster_op.empty()) {
@@ -6679,6 +6771,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
                                      &objs, bp, dpi, icc_path, page_bounds);
           }
         }
+#ifdef PDF_FLATTEN_HAS_PDFIUM
         if (op.empty() && render_doc != nullptr) {
           FPDF_DOCUMENT eff_doc = get_effective_render_doc();
           page = by_oid(page_oid);
@@ -6689,6 +6782,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
                                   &objs, bp, dpi);
           close_patched_render_doc();
         }
+#endif
         page = by_oid(page_oid);
         refresh_content_objs();
         if (!op.empty()) {
@@ -6816,16 +6910,25 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
     std::vector<uint8_t> raw_out(out.begin(), out.end());
     PdfDom out_dom;
     std::string err;
-    if (out_dom.LoadFromMemory(raw_out, &err)) {
-      out_dom.ScrubTransparencyStructures();
-      std::vector<uint8_t> clean_out;
-      if (out_dom.WriteToMemory(&clean_out, "1.3", &err) &&
-          !clean_out.empty()) {
-        report.bytes = std::move(clean_out);
-        report.ok = report.pages_failed == 0;
-        return report;
-      }
+    if (!out_dom.LoadFromMemory(raw_out, &err)) {
+      report.ok = false;
+      report.pages_failed += 1;
+      report.bytes.clear();
+      report.error = err;
+      return report;
     }
+    out_dom.ScrubTransparencyStructures();
+    std::vector<uint8_t> clean_out;
+    if (!out_dom.WriteToMemory(&clean_out, "1.3", &err) || clean_out.empty()) {
+      report.ok = false;
+      report.pages_failed += 1;
+      report.bytes.clear();
+      report.error = err.empty() ? "PdfDom serialization produced no output" : err;
+      return report;
+    }
+    report.bytes = std::move(clean_out);
+    report.ok = report.pages_failed == 0;
+    return report;
   }
 
   report.bytes = std::vector<uint8_t>(out.begin(), out.end());

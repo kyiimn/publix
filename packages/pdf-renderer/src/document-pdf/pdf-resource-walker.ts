@@ -105,6 +105,7 @@ import {
   evaluateX1aXObject,
 } from './pdfx1a/rules.js';
 import type { PdfxProfile } from './pdfx/types.js';
+import type { Pdfx1aVersion } from './pdfx1a/types.js';
 
 /** Stream node type alias. */
 export type RuleNodeStream = Extract<RuleNode, { kind: 'stream' }>;
@@ -160,6 +161,8 @@ export type WalkPdfOptions = {
   mode: 'final' | 'artwork';
   /** PDF/X profile selecting rule set (default `pdfx4`). */
   profile?: PdfxProfile;
+  /** PDF/X-1a edition used when `profile` is `'pdfx1a'` (default `'2001'`). */
+  pdfx1aVersion?: Pdfx1aVersion;
   outputIntentProfileId?: string;
   /** Expected OutputIntent colour space used for TrapNet `/PCM` matching (default `DeviceCMYK`). */
   outputIntentColorSpace?: string;
@@ -182,6 +185,7 @@ type WalkState = {
   reader: PdfNodeReader;
   mode: 'final' | 'artwork';
   profile: PdfxProfile;
+  pdfx1aVersion: Pdfx1aVersion;
   violations: RuleViolation[];
   rgbFindings: Array<{ colorSpace: string; location: string }>;
   undetermined: Array<{ reason: string; location: string }>;
@@ -414,6 +418,34 @@ const resolveDeref = async (reader: PdfNodeReader, node: RuleNode, depth = 0): P
  */
 const addViolations = (ws: WalkState, violations: RuleViolation[]): void => {
   for (const v of violations) ws.violations.push(v);
+};
+
+/**
+ * Resolves an indirect `/Group` entry before X-1a transparency evaluation so
+ * ISO 15930-4 §6.16 transparency-group detection also sees indirect groups.
+ *
+ * @param ws - Walk state.
+ * @param node - Dict/stream node carrying `/Group`.
+ * @param groupRaw - Raw `/Group` entry value.
+ * @returns Node with resolved `/Group`, or unchanged node.
+ * @throws This function does not throw.
+ */
+const resolveGroupEntryForX1a = async (
+  ws: WalkState,
+  node: RuleNode,
+  groupRaw: RuleNode | undefined,
+): Promise<RuleNode> => {
+  if (ws.profile !== 'pdfx1a' || groupRaw === undefined) return node;
+  if (node.kind !== 'dict' && node.kind !== 'stream') return node;
+  try {
+    const resolved = await resolveDeref(ws.reader, groupRaw);
+    if (resolved === groupRaw) return node;
+    const nextEntries = new Map(node.entries);
+    nextEntries.set('Group', resolved);
+    return { ...node, entries: nextEntries };
+  } catch {
+    return node;
+  }
 };
 
 /**
@@ -754,7 +786,11 @@ const runStreamRules = async (
   if (!markStreamRulesEvaluated(ws, stream, options.resourceKind)) return;
   try {
     const normalized = await derefStreamFilter(ws.reader, stream);
-    addViolations(ws, evaluateStreamRules(normalized, location, { ...options, profile: ws.profile }));
+    addViolations(ws, evaluateStreamRules(normalized, location, {
+      ...options,
+      profile: ws.profile,
+      pdfx1aVersion: ws.pdfx1aVersion,
+    }));
   } catch (error) {
     reportError(ws, 'R-FILTER', `Cannot resolve stream /Filter: ${formatErrorMessage(error, String(error))}`, location);
   }
@@ -3385,7 +3421,7 @@ const buildScope = async (
       ? { ...gsNode, entries: resolvedEntries }
       : { kind: 'dict', entries: resolvedEntries };
     if (ws.mode === 'final') {
-      addViolations(ws, evaluateExtGState(resolvedGsNode, gsLocation, ws.profile));
+      addViolations(ws, evaluateExtGState(resolvedGsNode, gsLocation, ws.profile, ws.pdfx1aVersion));
       if (gsNode.kind === 'stream') await runStreamRules(ws, gsNode, gsLocation);
     }
     const resolvedGs: ResolvedExtGState = {};
@@ -3461,7 +3497,11 @@ const buildScope = async (
     }
     if (ws.mode === 'final') {
       if (markStreamRulesEvaluated(ws, xobjNode, 'xobject')) {
-        addViolations(ws, evaluateStreamRules(headerStream, xobjLocation, { resourceKind: 'xobject', profile: ws.profile }));
+        addViolations(ws, evaluateStreamRules(headerStream, xobjLocation, {
+          resourceKind: 'xobject',
+          profile: ws.profile,
+          pdfx1aVersion: ws.pdfx1aVersion,
+        }));
       }
       if (ws.profile === 'pdfx1a') {
         addViolations(ws, evaluateX1aXObject(headerStream, xobjLocation));
@@ -3477,7 +3517,12 @@ const buildScope = async (
       if (ws.mode === 'final' && ws.profile === 'pdfx1a') {
         const imageBitsPerComponent = getRuleNumber(headerStream.entries.get('BitsPerComponent'));
         addViolations(ws, evaluateX1aImage(headerStream, xobjLocation, imageBitsPerComponent));
-        addViolations(ws, evaluateX1aTransparency(headerStream, xobjLocation, 'image'));
+        addViolations(ws, evaluateX1aTransparency(
+          await resolveGroupEntryForX1a(ws, headerStream, headerStream.entries.get('Group')),
+          xobjLocation,
+          'image',
+          ws.pdfx1aVersion,
+        ));
       }
       const imageMaskNode = headerStream.entries.get('ImageMask');
       if (imageMaskNode !== undefined && !isExplicitNull(imageMaskNode) && imageMaskNode.kind !== 'boolean') {
@@ -3590,7 +3635,12 @@ const buildScope = async (
         if (ws.profile === 'pdfx1a') {
           // Image XObject /Group is already flagged by evaluateX1aTransparency(..., 'image') in final mode.
           if (ws.mode !== 'final') {
-            addViolations(ws, evaluateX1aTransparency(headerStream, xobjLocation, 'image'));
+            addViolations(ws, evaluateX1aTransparency(
+              await resolveGroupEntryForX1a(ws, headerStream, group),
+              xobjLocation,
+              'image',
+              ws.pdfx1aVersion,
+            ));
           }
         } else {
           await processGroupDict(ws, group, scope, `${xobjLocation}/Group`);
@@ -3599,8 +3649,8 @@ const buildScope = async (
       if (smask !== undefined && !isExplicitNull(smask)) {
         try {
           const smaskStream = await resolveDeref(ws.reader, smask);
-          if (isExplicitNull(smaskStream)) {
-            // Explicit PDF null on optional /SMask is treated as absent (ISO 32000-1 §7.3.7).
+          if (isExplicitNull(smaskStream) || (smaskStream.kind === 'name' && smaskStream.value === 'None')) {
+            // Explicit PDF null or /None on optional /SMask is treated as absent (ISO 32000-1 §7.3.7; ISO 15930-4 §6.16).
           } else if (smaskStream.kind === 'stream') {
             checkNodeNameLimits(ws, smaskStream, `${xobjLocation}/SMask`);
             const smaskHeader = await derefXObjectHeader(ws.reader, smaskStream);
@@ -3618,7 +3668,11 @@ const buildScope = async (
               await checkOcNodeReference(ws, smaskOcNode, `${xobjLocation}/SMask/OC`);
             }
             if (ws.mode === 'final' && markStreamRulesEvaluated(ws, smaskStream, 'xobject')) {
-              addViolations(ws, evaluateStreamRules(smaskHeader, `${xobjLocation}/SMask`, { resourceKind: 'xobject', profile: ws.profile }));
+              addViolations(ws, evaluateStreamRules(smaskHeader, `${xobjLocation}/SMask`, {
+                resourceKind: 'xobject',
+                profile: ws.profile,
+                pdfx1aVersion: ws.pdfx1aVersion,
+              }));
             }
             const nestedSmask = smaskHeader.entries.get('SMask');
             if (nestedSmask !== undefined && !isExplicitNull(nestedSmask)) {
@@ -3688,7 +3742,11 @@ const buildScope = async (
             }
             if (ws.mode === 'final' && markStreamRulesEvaluated(ws, maskNode, 'xobject')) {
               checkNodeNameLimits(ws, maskNode, `${xobjLocation}/Mask`);
-              addViolations(ws, evaluateStreamRules(maskHeader, `${xobjLocation}/Mask`, { resourceKind: 'xobject', profile: ws.profile }));
+              addViolations(ws, evaluateStreamRules(maskHeader, `${xobjLocation}/Mask`, {
+                resourceKind: 'xobject',
+                profile: ws.profile,
+                pdfx1aVersion: ws.pdfx1aVersion,
+              }));
               const maskImageMask = maskHeader.entries.get('ImageMask');
               if (maskImageMask?.kind !== 'boolean' || !maskImageMask.value) {
                 addViolations(ws, [{
@@ -4504,7 +4562,12 @@ const executeScopedContentStream = async (
   const group = stream.entries.get('Group');
   if (group !== undefined) {
     if (ws.profile === 'pdfx1a') {
-      addViolations(ws, evaluateX1aTransparency(stream, location, transparencyKind));
+      addViolations(ws, evaluateX1aTransparency(
+        await resolveGroupEntryForX1a(ws, stream, group),
+        location,
+        transparencyKind,
+        ws.pdfx1aVersion,
+      ));
     } else {
       if (
         ws.mode === 'final'
@@ -4529,6 +4592,7 @@ const executeScopedContentStream = async (
         ops,
         contentContext(ws, scope, location, inheritedGState, inheritedQDepth, nested, canonicalizeAlternate, inType3CharProc),
         ws.profile,
+        ws.pdfx1aVersion,
       ),
     );
   } else {
@@ -4606,7 +4670,11 @@ const processFormStream = async (
     ws.visitedInvocations.add(effectiveMemoKey);
     if (ws.mode === 'final' && !streamRulesAlreadyChecked && markStreamRulesEvaluated(ws, form, 'xobject')) {
       const headerStream = await derefXObjectHeader(ws.reader, form);
-      addViolations(ws, evaluateStreamRules(headerStream, location, { resourceKind: 'xobject', profile: ws.profile }));
+      addViolations(ws, evaluateStreamRules(headerStream, location, {
+        resourceKind: 'xobject',
+        profile: ws.profile,
+        pdfx1aVersion: ws.pdfx1aVersion,
+      }));
     }
     await executeScopedContentStream(ws, form, scope, parentScope, location, inheritedGState, inheritedQDepth);
   } catch (error) {
@@ -6181,6 +6249,7 @@ export const walkPdfDocument = async (
     reader,
     mode: options.mode,
     profile: options.profile ?? 'pdfx4',
+    pdfx1aVersion: options.pdfx1aVersion ?? '2001',
     violations: [],
     rgbFindings: [],
     undetermined: [],
@@ -6417,7 +6486,12 @@ export const walkPdfDocument = async (
     }
     if (hasPageGroup && pageGroup !== undefined) {
       if (ws.profile === 'pdfx1a') {
-        addViolations(ws, evaluateX1aTransparency(page.page, page.location, 'page'));
+        addViolations(ws, evaluateX1aTransparency(
+          await resolveGroupEntryForX1a(ws, page.page, pageGroup),
+          page.location,
+          'page',
+          ws.pdfx1aVersion,
+        ));
       } else {
         await processGroupDict(ws, pageGroup, scope, `${page.location}/Group`, true);
       }
@@ -6520,6 +6594,7 @@ export const walkPdfDocument = async (
               operations,
               contentContext(ws, scope, page.location, initialGState, 0, invocations, canonicalizeAlternate),
               ws.profile,
+              ws.pdfx1aVersion,
             ),
           );
         } else {

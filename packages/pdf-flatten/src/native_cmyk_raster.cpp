@@ -5,11 +5,14 @@
 
 #include <tiffio.h>
 
+#include <signal.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <cerrno>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -17,6 +20,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <thread>
 
 extern char** environ;
 
@@ -59,6 +63,21 @@ std::string ResolveGsBin() {
   return "gs";
 }
 
+long ResolveGsTimeoutSeconds() {
+  constexpr long kDefaultTimeoutSeconds = 180;
+  const char* env = std::getenv("PDF_FLATTEN_GS_TIMEOUT_SEC");
+  if (env == nullptr || env[0] == '\0') {
+    return kDefaultTimeoutSeconds;
+  }
+  errno = 0;
+  char* end = nullptr;
+  const long parsed = std::strtol(env, &end, 10);
+  if (errno != 0 || end == env || *end != '\0' || parsed <= 0) {
+    return kDefaultTimeoutSeconds;
+  }
+  return parsed;
+}
+
 bool WriteBinaryFile(const std::string& path,
                      const std::vector<uint8_t>& bytes) {
   std::ofstream ofs(path, std::ios::binary);
@@ -88,9 +107,24 @@ bool RunProcessNoShell(const std::vector<std::string>& args,
     return false;
   }
   int status = 0;
-  if (waitpid(pid, &status, 0) < 0) {
-    if (err != nullptr) *err = "waitpid failed";
-    return false;
+  const auto deadline = std::chrono::steady_clock::now() +
+                        std::chrono::seconds(ResolveGsTimeoutSeconds());
+  for (;;) {
+    const pid_t waited = waitpid(pid, &status, WNOHANG);
+    if (waited == pid) break;
+    if (waited < 0) {
+      if (errno == EINTR) continue;
+      if (err != nullptr) *err = "waitpid failed";
+      return false;
+    }
+    if (std::chrono::steady_clock::now() >= deadline) {
+      kill(pid, SIGKILL);
+      while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+      }
+      if (err != nullptr) *err = "Ghostscript timed out";
+      return false;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
   if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
     if (err != nullptr) {
@@ -304,6 +338,7 @@ NativeRasterResult RenderNativeSpotTiffSep(
       "-dUseCropBox",
       "-dFirstPage=" + std::to_string(page_index + 1),
       "-dLastPage=" + std::to_string(page_index + 1),
+      "-sOverprint=simulate",
       "-dOverrideICC=false",
       "-dRenderIntent=1",
       "-dBlackPtComp=1",
@@ -345,7 +380,7 @@ NativeRasterResult RenderNativeSpotTiffSep(
     }
     const std::string sname = fn.substr(4, fn.size() - 9);
     if (sname == "Cyan" || sname == "Magenta" || sname == "Yellow" ||
-        sname == "Black") {
+        sname == "Black" || sname == "All" || sname == "None") {
       continue;
     }
     spot_files.push_back(sname);

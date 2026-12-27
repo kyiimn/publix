@@ -359,9 +359,82 @@ def main() -> int:
         assert r_c.returncode == 0, f"S10 convert failed: {r_c.stderr}"
         q10_c = check_x1a_clean(tmp, "s10_convert", out10_c)
         assert b"/DeviceN" not in q10_c and b" scn" not in q10_c, "S10 convert-to-process leaked spot scn"
-        print(f"PASS [10/10]: Spot Type 0/2/4 /DeviceN preserve (tiffsep plates={len(plates)}) vs convert-to-process")
+        print(f"PASS [10/12]: Spot Type 0/2/4 /DeviceN preserve (tiffsep plates={len(plates)}) vs convert-to-process")
 
-    print("WU-13 PDF/X-1a 10-SCENARIO REGRESSION: ALL PASSED")
+        # Scenario 11: WU-10/H05 — spot text clip uses /Resources/ColorSpace key
+        s11 = (
+            b"q /GS2 gs /CS_SPOT cs 1 scn "
+            b"BT /F1 24 Tf 1 0 0 1 20 40 Tm (SPOT) Tj ET Q\n"
+        )
+        pdf11 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] "
+            b"/Resources << /ExtGState << /GS2 5 0 R >> /Font << /F1 6 0 R >> "
+            b"/ColorSpace << /CS_SPOT 7 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s11),
+            b"<< /Type /ExtGState /ca 0.5 >>",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            b"[/Separation /PANTONE#20185#20C /DeviceCMYK 8 0 R]",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0.8 0] /N 1 >>",
+        ])
+        r, out11 = run_flatten(
+            bin_path, tmp, "s11_spot_text_key", pdf11,
+            ["--scrub-transparency", "--spot-policy", "preserve"],
+        )
+        assert r.returncode == 0, f"S11 failed: {r.stderr}"
+        q11 = check_x1a_clean(tmp, "s11_spot_text_key", out11)
+        m11 = re.search(rb"%% Contents for page 1\n.*?stream\n(.*?)\nendstream", q11, re.S)
+        assert m11, "S11: missing page 1 content stream"
+        content11 = m11.group(1)
+        assert b"/CS_SPOT cs" in content11, f"S11: expected /CS_SPOT cs: {content11!r}"
+        assert b"/PANTONE" not in content11, (
+            f"S11: escaped ink name used as operator resource: {content11!r}"
+        )
+        print("PASS [11/12]: WU-10/H05 spot text uses /CS_SPOT resource key")
+
+        # Scenario 12: WU-12/H10 — DeviceN tint function honors C0 and exponent N
+        s12 = (
+            b"1 0 0 0 k 0 0 100 100 re f\n"
+            b"/GS1 gs /CS1 cs 0.5 scn 20 20 60 60 re f\n"
+            b"/GS2 gs /CS2 cs 0.5 scn 30 30 40 40 re f\n"
+        )
+        pdf12 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ExtGState << /GS1 5 0 R /GS2 6 0 R >> "
+            b"/ColorSpace << /CS1 7 0 R /CS2 9 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s12),
+            b"<< /Type /ExtGState /ca 0.5 >>",
+            b"<< /Type /ExtGState /ca 0.5 >>",
+            b"[/Separation /SpotOne /DeviceCMYK 8 0 R]",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0.1 0 0 0] /C1 [0.5 0 0 0] /N 2 >>",
+            b"[/Separation /SpotTwo /DeviceCMYK 10 0 R]",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0.2 0 0] /C1 [0 0.6 0 0] /N 1 >>",
+        ])
+        r, out12 = run_flatten(
+            bin_path, tmp, "s12_devicen_tint", pdf12,
+            ["--scrub-transparency", "--spot-policy", "preserve"],
+        )
+        assert r.returncode == 0, f"S12 failed: {r.stderr}"
+        q12 = check_x1a_clean(tmp, "s12_devicen_tint", out12)
+        assert b"/DeviceN" in q12, "S12: missing /DeviceN"
+        ps12_streams = re.findall(rb"/FunctionType 4.*?stream\n(.*?)\nendstream", q12, re.S)
+        assert ps12_streams, "S12: missing FunctionType 4 tint transform"
+        assert any(
+            b"2 exp" in p and b"0.1 add" in p and b"0.2 add" in p
+            for p in ps12_streams
+        ), f"S12: C0/N tint formula missing from Type 4 functions: {ps12_streams!r}"
+        s12_tif = os.path.join(tmp, "s12.tif")
+        subprocess.run(
+            ["gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=tiff32nc", "-r72",
+             f"-sOutputFile={s12_tif}", out12],
+            check=True,
+        )
+        print("PASS [12/12]: WU-12/H10 DeviceN tint C0/N in Type 4 function")
+
+    print("WU-13 PDF/X-1a 12-SCENARIO REGRESSION: ALL PASSED")
     return 0
 
 

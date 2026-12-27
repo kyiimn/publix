@@ -4,17 +4,19 @@
 //   render <input.pdf> [out.bmp]   Render page 0 to a 24-bit BMP (smoke test).
 //   detect <input.pdf>             Detect transparency across all pages.
 
+#ifdef PDF_FLATTEN_HAS_PDFIUM
 #include "fpdfview.h"
 
 #include "fpdf_edit.h"
 
 #include "composite.hpp"
 #include "flatten.hpp"
+#include "transparency.hpp"
+#endif
 #include "pdf_rewriter.hpp"
 #include "region.hpp"
 #include "region_growing.hpp"
 #include "tile_manager.hpp"
-#include "transparency.hpp"
 
 #include <cmath>
 #include <cstdint>
@@ -61,6 +63,7 @@ bool WriteFile(const std::string& path, const std::vector<uint8_t>& data) {
   return written == data.size();
 }
 
+#ifdef PDF_FLATTEN_HAS_PDFIUM
 // Writes a packed RGBA8 buffer as a bottom-up 24-bit BMP file.
 //
 // @param path      Output file path.
@@ -349,6 +352,7 @@ int cmdTiles(FPDF_DOCUMENT doc, float threshold) {
   }
   return 0;
 }
+#endif  // PDF_FLATTEN_HAS_PDFIUM
 
 }  // namespace
 
@@ -404,7 +408,9 @@ int cmdRewrite(const std::string& input, const std::string& output,
   const pdf_flatten::FlattenReport report =
       pdf_flatten::RewriteConstantFill(raw, nullptr, options);
   if (!report.ok || report.bytes.empty()) {
-    if (report.pages_failed > 0) {
+    if (!report.error.empty()) {
+      std::fprintf(stderr, "rewrite failed: %s\n", report.error.c_str());
+    } else if (report.pages_failed > 0) {
       std::fprintf(stderr, "rewrite failed: %d page(s) require rasterization "
                            "(complex regions) but no render document was loaded\n",
                    report.pages_failed);
@@ -556,11 +562,13 @@ int main(int argc, char** argv) {
       return 1;
     }
     FPDF_DOCUMENT render_doc = nullptr;
+#ifdef PDF_FLATTEN_HAS_PDFIUM
     if (!scrub_transparency) {
       FPDF_InitLibrary();
       render_doc = FPDF_LoadMemDocument(
           raw.data(), static_cast<int>(raw.size()), nullptr);
     }
+#endif
     pdf_flatten::FlattenOptions options;
     options.dpi = dpi;
     options.transparency_quality = quality;
@@ -571,14 +579,18 @@ int main(int argc, char** argv) {
     options.clip_bleed_pt = clip_bleed_pt;
     const pdf_flatten::FlattenReport report =
         pdf_flatten::RewriteConstantFill(raw, render_doc, options);
+#ifdef PDF_FLATTEN_HAS_PDFIUM
     if (!scrub_transparency) {
       if (render_doc != nullptr) {
         FPDF_CloseDocument(render_doc);
       }
       FPDF_DestroyLibrary();
     }
+#endif
     if (!report.ok || report.bytes.empty()) {
-      if (report.pages_failed > 0) {
+      if (!report.error.empty()) {
+        std::fprintf(stderr, "flatten failed: %s\n", report.error.c_str());
+      } else if (report.pages_failed > 0) {
         std::fprintf(stderr,
                      "flatten failed: %d page(s) still contain transparency\n",
                      report.pages_failed);
@@ -595,6 +607,7 @@ int main(int argc, char** argv) {
     return ok ? 0 : 1;
   }
 
+#ifdef PDF_FLATTEN_HAS_PDFIUM
   FPDF_InitLibrary();
   FPDF_DOCUMENT doc = FPDF_LoadDocument(input.c_str(), nullptr);
   if (doc == nullptr) {
@@ -625,4 +638,11 @@ int main(int argc, char** argv) {
   FPDF_CloseDocument(doc);
   FPDF_DestroyLibrary();
   return result;
+#else
+  std::fprintf(stderr,
+               "error: subcommand '%s' requires PDFium support; rebuild with "
+               "-DPDF_FLATTEN_WITH_PDFIUM=ON\n",
+               cmd.c_str());
+  return 2;
+#endif
 }

@@ -5,15 +5,69 @@
 #include <qpdf/QPDFPageObjectHelper.hh>
 #include <qpdf/QPDFWriter.hh>
 
+#include <zlib.h>
+
 #include <algorithm>
 #include <cstring>
 #include <exception>
 #include <set>
+#include <stdexcept>
 #include <string_view>
 
 namespace pdf_flatten {
 
 namespace {
+
+bool IsPdfWhitespace(unsigned char c) {
+  return c == 0x00 || c == 0x09 || c == 0x0A || c == 0x0C || c == 0x0D ||
+         c == 0x20;
+}
+
+bool IsPdfDelimiter(unsigned char c) {
+  switch (c) {
+    case '(':
+    case ')':
+    case '<':
+    case '>':
+    case '[':
+    case ']':
+    case '{':
+    case '}':
+    case '/':
+    case '%':
+      return true;
+    default:
+      return false;
+  }
+}
+
+bool HasTypeXRefToken(std::string_view sv) {
+  size_t pos = 0;
+  while ((pos = sv.find("/Type", pos)) != std::string_view::npos) {
+    const size_t after = pos + 5;
+    if (after < sv.size()) {
+      const unsigned char next = static_cast<unsigned char>(sv[after]);
+      if (!IsPdfWhitespace(next) && !IsPdfDelimiter(next)) {
+        pos = after;
+        continue;
+      }
+    }
+    size_t p = after;
+    while (p < sv.size() && IsPdfWhitespace(static_cast<unsigned char>(sv[p]))) {
+      ++p;
+    }
+    if (sv.compare(p, 5, "/XRef") == 0) {
+      const size_t xe = p + 5;
+      if (xe >= sv.size() ||
+          IsPdfWhitespace(static_cast<unsigned char>(sv[xe])) ||
+          IsPdfDelimiter(static_cast<unsigned char>(sv[xe]))) {
+        return true;
+      }
+    }
+    pos = after;
+  }
+  return false;
+}
 
 bool KeyEqualsName(QPDFObjectHandle dict, const char* key, const char* name) {
   if (!dict.isDictionary() || !dict.hasKey(key)) return false;
@@ -196,8 +250,23 @@ void PdfDom::ReplacePageContent(int page_index, const std::string& content_ops,
       page_index >= static_cast<int>(pages_.size())) {
     return;
   }
-  (void)compress;
-  QPDFObjectHandle s = qpdf_->newStream(content_ops);
+  QPDFObjectHandle s;
+  if (compress) {
+    uLongf dest_len = compressBound(static_cast<uLong>(content_ops.size()));
+    std::string compressed(static_cast<size_t>(dest_len), '\0');
+    const int zrc = compress2(
+        reinterpret_cast<Bytef*>(compressed.data()), &dest_len,
+        reinterpret_cast<const Bytef*>(content_ops.data()),
+        static_cast<uLong>(content_ops.size()), Z_BEST_COMPRESSION);
+    if (zrc != Z_OK) {
+      throw std::runtime_error("zlib compress2 failed");
+    }
+    compressed.resize(static_cast<size_t>(dest_len));
+    s = qpdf_->newStream(compressed);
+    s.replaceKey("/Filter", QPDFObjectHandle::newName("/FlateDecode"));
+  } else {
+    s = qpdf_->newStream(content_ops);
+  }
   pages_[static_cast<size_t>(page_index)].replaceKey("/Contents", s);
 }
 
@@ -242,8 +311,7 @@ bool PdfDom::NeedsDomNormalization(const std::vector<uint8_t>& bytes) {
   const std::string_view sv(reinterpret_cast<const char*>(bytes.data()),
                             bytes.size());
   return sv.find("/ObjStm") != std::string_view::npos ||
-         sv.find("/Type/XRef") != std::string_view::npos ||
-         sv.find("/Type /XRef") != std::string_view::npos;
+         HasTypeXRefToken(sv);
 }
 
 bool PdfDom::WriteToMemory(std::vector<uint8_t>* out,

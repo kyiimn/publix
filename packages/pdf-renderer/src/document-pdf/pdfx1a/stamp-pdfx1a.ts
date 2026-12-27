@@ -1,5 +1,6 @@
 /**
- * PDF/X-1a:2001 final-document stamping (ISO 15930-1:2001 §6.9, §6.13).
+ * PDF/X-1a (2001 / 2003) final-document stamping (ISO 15930-1:2001 §6.9, §6.13;
+ * ISO 15930-4:2003 §6.7).
  *
  * Rewrites a classic single-section xref PDF by streaming-copying all existing
  * objects, replacing the catalog object, appending three new objects (Info,
@@ -226,7 +227,7 @@ export const stampPdfx1a = async (options: StampPdfx1aOptions): Promise<void> =>
         oiLines.push(`/OutputCondition ${encodePdfTextString(outputIntent.outputCondition).toString('latin1')}`);
       }
       if (spec.allowOutputIntentInfo) {
-        // ISO 15930-4 §6.2.2: /Info is required when DestOutputProfile is present.
+        // ISO 15930-4 §6.2.2 NOTE 2: /Info is recommended when DestOutputProfile is present.
         const oiInfoText =
           outputIntent.info !== undefined && outputIntent.info.trim().length > 0
             ? outputIntent.info
