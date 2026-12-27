@@ -349,6 +349,23 @@ describe('generateTiffPlates (CapTrap)', () => {
     expect(psArg).toContain('\\n');
     expect(psArg).not.toContain('\n');
   });
+
+  it('falls back to TIFF_EXEC_* when TIFF2_EXEC_* env values are empty or whitespace', async () => {
+    process.env.TIFF_EXEC_TIMEOUT_MS = '1234';
+    process.env.TIFF_EXEC_MAX_BUFFER_BYTES = '5678';
+    process.env.TIFF2_EXEC_TIMEOUT_MS = '';
+    process.env.TIFF2_EXEC_MAX_BUFFER_BYTES = '   ';
+
+    await generateTiff2Plates(makeTarget({ colorType: 'GRAY' }));
+
+    const gsCalls = mocks.execFile.mock.calls.filter(
+      (call: unknown[]) => call[0] === 'gs',
+    ) as Array<[string, string[], unknown]>;
+    expect(gsCalls.length).toBeGreaterThan(0);
+    for (const [, , options] of gsCalls) {
+      expect(options).toEqual({ timeout: 1234, maxBuffer: 5678 });
+    }
+  });
 });
 
 describe('generateTiffPlates (custom trap)', () => {

@@ -3900,7 +3900,21 @@ const processGroupDict = async (
       }
     }
   }
-  const csNode = entries.get('CS');
+  const rawCsNode = entries.get('CS');
+  let csNode: RuleNode | undefined;
+  if (rawCsNode !== undefined) {
+    try {
+      csNode = await resolveDeref(ws.reader, rawCsNode);
+    } catch (error) {
+      reportError(
+        ws,
+        'R-CS-UNKNOWN',
+        `Cannot resolve transparency /Group /CS: ${formatErrorMessage(error, String(error))}`,
+        `${location}/CS`,
+      );
+      return;
+    }
+  }
   if (csNode === undefined || isExplicitNull(csNode)) {
     if (isPageGroup && ws.mode === 'final' && ws.profile === 'pdfx4') {
       ws.violations.push({

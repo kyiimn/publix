@@ -178,7 +178,7 @@ export const decodeCffBcdReal = (
     if (!done) appendNibble(byte & 0x0f);
     i += 1;
   }
-  if (value.length === 0 || invalid) {
+  if (value.length === 0 || invalid || !done) {
     return { value: Number.NaN, nextOffset: i };
   }
   const parsed = Number(value);

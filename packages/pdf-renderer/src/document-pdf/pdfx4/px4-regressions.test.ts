@@ -1608,6 +1608,7 @@ describe('FC-08 / FC-10 / FC-11: finalization edge cases', () => {
   it('rejects /Group null and /Group /CS null when a page uses transparency', async () => {
     const buildDoc = async (group: RuleNode | undefined): Promise<WalkPdfResult> => {
       const objects: NodeStore = new Map();
+      objects.set('13 0 R', { kind: 'null' });
       objects.set('20 0 R', rDict({ Type: rName('ExtGState'), ca: rNum(0.5) }));
       objects.set('30 0 R', rStream({}, Buffer.from('/GS1 gs 0 0 1 1 re f', 'latin1')));
       const catalog = buildWalkerCatalog(objects, [{
@@ -1630,6 +1631,13 @@ describe('FC-08 / FC-10 / FC-11: finalization edge cases', () => {
       CS: { kind: 'null' },
     }));
     expect(csNull.violations.some((v) => v.ruleId === 'R-GROUP' && v.message.includes('must specify a /CS'))).toBe(true);
+
+    const csIndirectNull = await buildDoc(rDict({
+      Type: rName('Group'),
+      S: rName('Transparency'),
+      CS: rRef('13 0 R'),
+    }));
+    expect(csIndirectNull.violations.some((v) => v.ruleId === 'R-GROUP' && v.message.includes('must specify a /CS'))).toBe(true);
   });
 
   it('accepts Filespec without /Type in file contexts and requires non-empty /EF dictionaries', async () => {

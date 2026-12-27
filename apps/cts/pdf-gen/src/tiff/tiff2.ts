@@ -43,11 +43,13 @@ const TIFF2_EXEC_MAX_BUFFER_ENV = 'TIFF2_EXEC_MAX_BUFFER_BYTES';
 const TIFF_EXEC_TIMEOUT_ENV = 'TIFF_EXEC_TIMEOUT_MS';
 const TIFF_EXEC_MAX_BUFFER_ENV = 'TIFF_EXEC_MAX_BUFFER_BYTES';
 
+const hasNonEmptyEnv = (name: string): boolean => (process.env[name]?.trim() ?? '') !== '';
+
 const getTiff2ExecOptions = () => resolveExecLimits({
-  timeoutEnv: process.env[TIFF2_EXEC_TIMEOUT_ENV] !== undefined
+  timeoutEnv: hasNonEmptyEnv(TIFF2_EXEC_TIMEOUT_ENV)
     ? TIFF2_EXEC_TIMEOUT_ENV
     : TIFF_EXEC_TIMEOUT_ENV,
-  maxBufferEnv: process.env[TIFF2_EXEC_MAX_BUFFER_ENV] !== undefined
+  maxBufferEnv: hasNonEmptyEnv(TIFF2_EXEC_MAX_BUFFER_ENV)
     ? TIFF2_EXEC_MAX_BUFFER_ENV
     : TIFF_EXEC_MAX_BUFFER_ENV,
   defaultTimeoutMs: DEFAULT_TIFF2_EXEC_TIMEOUT_MS,

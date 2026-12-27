@@ -528,6 +528,12 @@ describe('font-widths — embedded width extraction', () => {
       1,
     );
     expect(negativeSign.value).toBe(-1);
+    const truncated = decodeCffBcdReal(
+      new Uint8Array([0x1e, 0x12, 0x34]),
+      1,
+    );
+    expect(Number.isNaN(truncated.value)).toBe(true);
+    expect(truncated.nextOffset).toBe(3);
 
     const entries = parseCffDictEntries(
       new Uint8Array([0x1e, 0x1c, 0x3f, 20, 0x1e, 0xe1, 0xff, 21]),
