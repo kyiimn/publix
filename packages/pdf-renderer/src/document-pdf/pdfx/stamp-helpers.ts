@@ -13,13 +13,190 @@ import path from 'node:path';
 import { createLogger } from '@publix/core';
 import { inspectIccProfile } from '@publix/imaging';
 import { readObjectPrefix, type ClassicXrefInfo } from '../classic-xref-reader.js';
-import { getDictEntry, parseTokensToObject } from '../pdf-object-tree.js';
+import { getDictEntry, parseTokensToObject, type PdfValue } from '../pdf-object-tree.js';
 import { assertValidUtcDateYear } from '../pdfx4/pdf-strings.js';
 
 const logger = createLogger('PdfxStamp');
 
 /** Hex string width for each MD5 trailer `/ID` entry. */
 export const PDFX_ID_HEX_LENGTH = 32;
+
+/** Maximum nesting depth for recursive Catalog value serialization. */
+export const MAX_CATALOG_SERIALIZE_DEPTH = 32;
+
+const PDF_NAME_MIN_REGULAR_BYTE = 0x21;
+const PDF_NAME_MAX_REGULAR_BYTE = 0x7e;
+const PDF_NAME_HASH_BYTE = 0x23;
+const PDF_STRING_PRINTABLE_MIN = 0x20;
+const PDF_STRING_PRINTABLE_MAX = 0x7e;
+const PDF_DELIMITER_CODES: ReadonlySet<number> = new Set([
+  0x28, 0x29, 0x3c, 0x3e, 0x5b, 0x5d, 0x7b, 0x7d, 0x2f, 0x25,
+]);
+const PDF_EXPONENT_RE = /[eE]/;
+const PDF_FIXED_DECIMAL_PLACES = 10;
+
+/**
+ * Encodes a decoded PDF name string as an ISO 32000-1 §7.3.5 Name token body
+ * (without the leading slash), `#XX`-escaping whitespace, `#`, and delimiters.
+ *
+ * The decoded name is treated as latin1 bytes to stay byte-identical with the
+ * classic xref tokenizer/object parser name representation.
+ *
+ * @param name - Decoded PDF name string (without leading `/`).
+ * @returns Escaped token text safe to write after `/`.
+ * @throws This function does not throw.
+ *
+ * @example
+ * ```ts
+ * encodePdfName('A B#/C'); // 'A#20B#23#2FC'
+ * ```
+ */
+export const encodePdfName = (name: string): string => {
+  const bytes = Buffer.from(name, 'latin1');
+  let out = '';
+  for (const byte of bytes) {
+    if (
+      byte < PDF_NAME_MIN_REGULAR_BYTE
+      || byte > PDF_NAME_MAX_REGULAR_BYTE
+      || byte === PDF_NAME_HASH_BYTE
+      || PDF_DELIMITER_CODES.has(byte)
+    ) {
+      out += `#${byte.toString(16).toUpperCase().padStart(2, '0')}`;
+    } else {
+      out += String.fromCharCode(byte);
+    }
+  }
+  return out;
+};
+
+/**
+ * Encodes raw PDF string bytes as a literal string when all bytes are
+ * printable ASCII, or as an uppercase hexadecimal string otherwise, so CR/LF,
+ * NUL, and UTF-16BE bytes cannot be corrupted by EOL normalization.
+ *
+ * @param value - Raw PDF string bytes.
+ * @returns ISO 32000-1 §7.3.4 string token text.
+ * @throws This function does not throw.
+ *
+ * @example
+ * ```ts
+ * encodePdfString(Buffer.from('a\\rb', 'latin1')); // '<610D62>'
+ * ```
+ */
+export const encodePdfString = (value: Buffer): string => {
+  let printable = true;
+  for (const byte of value) {
+    if (byte < PDF_STRING_PRINTABLE_MIN || byte > PDF_STRING_PRINTABLE_MAX) {
+      printable = false;
+      break;
+    }
+  }
+  if (printable) {
+    const escaped = value.toString('latin1').replace(/([()\\])/g, '\\$1');
+    return `(${escaped})`;
+  }
+  return `<${value.toString('hex').toUpperCase()}>`;
+};
+
+/**
+ * Formats a finite number using ISO 32000-1 §7.3.3 real-number syntax
+ * (no exponent notation, no NaN/Infinity).
+ *
+ * @param value - Numeric value to format.
+ * @returns PDF number token text, or `undefined` when the value is not finite.
+ * @throws This function does not throw.
+ *
+ * @example
+ * ```ts
+ * encodePdfNumber(1e-7); // '0.0000001'
+ * encodePdfNumber(Number.NaN); // undefined
+ * ```
+ */
+export const encodePdfNumber = (value: number): string | undefined => {
+  if (!Number.isFinite(value)) return undefined;
+  const text = String(value);
+  if (!PDF_EXPONENT_RE.test(text)) return text;
+  const fixed = value.toFixed(PDF_FIXED_DECIMAL_PLACES).replace(/0+$/, '').replace(/\.$/, '');
+  if (!PDF_EXPONENT_RE.test(fixed)) return fixed.length === 0 || fixed === '-0' ? '0' : fixed;
+  return expandPdfExponentText(text);
+};
+
+/**
+ * Expands JavaScript scientific notation into a plain decimal string for
+ * magnitudes where `Number.prototype.toFixed` itself emits exponent notation.
+ *
+ * @param text - Scientific-notation decimal string such as `-1.25e+21`.
+ * @returns Plain decimal string without exponent notation.
+ * @throws This function does not throw.
+ */
+const expandPdfExponentText = (text: string): string => {
+  const match = /^(-?)(\d+)(?:\.(\d+))?e([+-]?\d+)$/i.exec(text);
+  if (match === null) return text;
+  const sign = match[1] ?? '';
+  const intPart = match[2] ?? '0';
+  const fracPart = match[3] ?? '';
+  const exponent = Number(match[4] ?? '0');
+  const digits = `${intPart}${fracPart}`;
+  const decimalIndex = intPart.length + exponent;
+  if (decimalIndex <= 0) {
+    return `${sign}0.${'0'.repeat(-decimalIndex)}${digits}`;
+  }
+  if (decimalIndex >= digits.length) {
+    return `${sign}${digits}${'0'.repeat(decimalIndex - digits.length)}`;
+  }
+  return `${sign}${digits.slice(0, decimalIndex)}.${digits.slice(decimalIndex)}`;
+};
+
+/**
+ * Recursively serializes a Catalog value, validating every nested indirect
+ * reference against the input xref table and enforcing a nesting-depth limit.
+ *
+ * @param value - Parsed Catalog value.
+ * @param xref - Input classic xref metadata used to validate reference targets.
+ * @param depth - Current nesting depth (root is 0).
+ * @returns Serialized PDF token text, or `undefined` when invalid/unsupported.
+ * @throws This function does not throw.
+ */
+export const serializeCatalogValue = (
+  value: PdfValue | undefined,
+  xref: ClassicXrefInfo,
+  depth = 0,
+): string | undefined => {
+  if (value === undefined || depth > MAX_CATALOG_SERIALIZE_DEPTH) return undefined;
+  switch (value.kind) {
+    case 'ref':
+      if (value.gen !== 0 || !xref.offsets.has(value.target)) return undefined;
+      return `${value.target} ${value.gen} R`;
+    case 'name':
+      return `/${encodePdfName(value.value)}`;
+    case 'bool':
+      return value.value ? 'true' : 'false';
+    case 'num':
+      return encodePdfNumber(value.value);
+    case 'null':
+      return 'null';
+    case 'string':
+      return encodePdfString(value.value);
+    case 'array': {
+      const items: string[] = [];
+      for (const item of value.items) {
+        const serialized = serializeCatalogValue(item, xref, depth + 1);
+        if (serialized === undefined) return undefined;
+        items.push(serialized);
+      }
+      return `[${items.join(' ')}]`;
+    }
+    case 'dict': {
+      const pairs: string[] = [];
+      for (const [key, entryValue] of value.entries) {
+        const serialized = serializeCatalogValue(entryValue, xref, depth + 1);
+        if (serialized === undefined) return undefined;
+        pairs.push(`/${encodePdfName(key)} ${serialized}`);
+      }
+      return `<< ${pairs.join(' ')} >>`;
+    }
+  }
+};
 
 /** Catalog pages/outlines object numbers, preserved non-action entries, and extent bounds returned by {@link readCatalogInfo}. */
 export type CatalogInfo = {
@@ -40,32 +217,6 @@ const SAFE_PRESERVED_CATALOG_KEYS: ReadonlySet<string> = new Set([
   'PageLayout',
   'PageMode',
 ]);
-
-const serializeCatalogValue = (value: ReturnType<typeof getDictEntry>): string | undefined => {
-  if (value === undefined) return undefined;
-  switch (value.kind) {
-    case 'ref': return `${value.target} ${value.gen} R`;
-    case 'name': return `/${value.value}`;
-    case 'bool': return value.value ? 'true' : 'false';
-    case 'num': return String(value.value);
-    case 'null': return 'null';
-    case 'string': return `(${value.value.toString('latin1').replace(/([()\\])/g, '\\$1')})`;
-    case 'array': {
-      const items = value.items.map((item) => serializeCatalogValue(item));
-      if (items.some((i) => i === undefined)) return undefined;
-      return `[${items.join(' ')}]`;
-    }
-    case 'dict': {
-      const pairs: string[] = [];
-      for (const [k, v] of value.entries) {
-        const sv = serializeCatalogValue(v);
-        if (sv === undefined) return undefined;
-        pairs.push(`/${k} ${sv}`);
-      }
-      return `<< ${pairs.join(' ')} >>`;
-    }
-  }
-};
 
 /** Options controlling diagnostic prefixes/labels in {@link readCatalogInfo}. */
 export type ReadCatalogInfoOptions = {
@@ -177,17 +328,13 @@ export const readCatalogInfo = async (
   for (const [key, val] of catalog.entries) {
     if (key === 'Type' || key === 'Pages' || key === 'Outlines') continue;
     if (SAFE_PRESERVED_CATALOG_KEYS.has(key)) {
-      if (val.kind === 'ref') {
-        if (val.gen !== 0 || !xref.offsets.has(val.target)) {
-          logger.warn(`Discarding invalid catalog ref for /${key} during ${label} stamp`, { key, target: val.target, gen: val.gen });
-          continue;
-        }
-      }
-      const serialized = serializeCatalogValue(val);
+      const serialized = serializeCatalogValue(val, xref);
       if (serialized !== undefined) {
-        preservedEntries.push({ key, serialized });
+        preservedEntries.push({ key: encodePdfName(key), serialized });
         continue;
       }
+      logger.warn(`Discarding unsupported or invalid catalog key /${key} during ${label} stamp`, { key });
+      continue;
     }
     logger.warn(`Discarding unsupported catalog key during ${label} stamp`, { key });
   }

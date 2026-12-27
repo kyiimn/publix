@@ -28,6 +28,7 @@ import {
   type SpotColorRegistryState,
 } from './spot-color-registry.js';
 import { CMYK_CHANNEL_COUNT, SEPARATION_CS_ARRAY_LEN, type SpotColorPolicy } from './types.js';
+import { decodeCmapBytes, type ParsedCmap } from './cmap-parser.js';
 import type { PdfxProfile } from '../pdfx/types.js';
 
 /** PDF Reference 1.6 Appendix C.1 structural limits. */
@@ -329,7 +330,7 @@ export type ResolvedFont = {
   subtype: string;
   baseFontName?: string;
   embedded: boolean;
-  encodingKind: 'type0-identity' | 'type0-unsupported' | 'simple' | 'unsupported';
+  encodingKind: 'type0-identity' | 'type0-cmap' | 'type0-unsupported' | 'simple' | 'unsupported';
   cidFontType0?: boolean;
   /** Defined non-zero CIDs parsed from CFF Charset table (CIDFontType0). */
   cidFontType0ValidCids?: ReadonlySet<number>;
@@ -337,8 +338,18 @@ export type ResolvedFont = {
   cidFontType0NGlyphs?: number;
   /** True when FontFile3 CFF parsing failed for a CIDFontType0 font. */
   cidFontType0ParseFailed?: boolean;
+  /** Decoded FontDescriptor `/CIDSet` bitmap for CID-keyed fonts. */
+  cidSet?: Uint8Array;
+  /** Parsed CMap for `type0-cmap` encoded Type0 fonts. */
+  cmap?: ParsedCmap;
   /** Glyph names defined in an embedded Type1/CFF simple font program. */
   embeddedGlyphNames?: ReadonlySet<string>;
+  /** TrueType post 3.0 glyph-name lookup via AGL → cmap. */
+  hasEmbeddedGlyph?: (glyphName: string) => boolean;
+  /** True when an embedded simple font program could not be parsed. */
+  embeddedGlyphParseFailed?: boolean;
+  /** True when walker already reported the unsupported Type0 mapping at load time. */
+  type0UnsupportedReported?: boolean;
   cidToGid?: 'identity' | Uint8Array;
   /** Number of glyphs from TrueType `maxp` table (CIDFontType2 bounds check). */
   numGlyphs?: number;
@@ -1811,7 +1822,7 @@ const validateCffIndex = (
  * @returns Byte offset and length of the table within `fontProgram`, or undefined when invalid/absent.
  * @throws This function does not throw.
  */
-const findSfntTable = (
+export const findSfntTable = (
   fontProgram: Uint8Array,
   targetTag: string,
 ): { offset: number; length: number } | undefined => {
@@ -2299,7 +2310,7 @@ const isDefinedSimpleEncodingCode = (encoding: string, code: number): boolean =>
  * @returns PostScript glyph name, or `undefined` when outside the mapped range.
  * @throws This function does not throw.
  */
-const resolveSimpleEncodingGlyphName = (encoding: string, code: number): string | undefined => {
+export const resolveSimpleEncodingGlyphName = (encoding: string, code: number): string | undefined => {
   if (!isDefinedSimpleEncodingCode(encoding, code)) return undefined;
   if (code >= SIMPLE_ENC_HIGH_MIN) {
     if (encoding === 'WinAnsiEncoding') return WIN_ANSI_HIGH_GLYPH_NAMES[code];
@@ -2314,6 +2325,101 @@ const resolveSimpleEncodingGlyphName = (encoding: string, code: number): string 
     if (code === CODE_QUOTE_LEFT) return 'quoteleft';
   }
   return ASCII_PUNCT_GLYPH_NAMES[code];
+};
+
+/**
+ * Checks whether a CID has its bit set in a `/CIDSet` bitmap (MSB-first per
+ * ISO 32000-1 §9.7.4.2).
+ *
+ * @param cidSet - Decoded CIDSet bytes.
+ * @param cid - CID to test.
+ * @returns True when the CID bit is set.
+ * @throws This function does not throw.
+ */
+const isCidMarkedInCidSet = (cidSet: Uint8Array, cid: number): boolean => {
+  const byteIndex = cid >> 3;
+  const bitMask = 0x80 >> (cid & 7);
+  return byteIndex < cidSet.length && (((cidSet[byteIndex] ?? 0) & bitMask) !== 0);
+};
+
+/**
+ * Validates decoded Type0 CIDs against the descendant font program and
+ * `/CIDSet` bitmap.
+ *
+ * @param font - Resolved Type0 font descriptor.
+ * @param cids - Decoded CIDs in text order.
+ * @param location - Diagnostic location.
+ * @param violations - Violation accumulator.
+ * @returns Nothing.
+ * @throws This function does not throw.
+ */
+const validateType0Cids = (
+  font: ResolvedFont,
+  cids: readonly number[],
+  location: string,
+  violations: RuleViolation[],
+): void => {
+  const fontLabel = font.baseFontName ?? font.key;
+  if (font.cidFontType0 === true) {
+    if (font.cidFontType0ParseFailed === true) {
+      violations.push(
+        violation(
+          'R-FONT-PROGRAM',
+          `CIDFontType0 CFF font program could not be parsed for font "${fontLabel}"`,
+          location,
+        ),
+      );
+      return;
+    }
+    for (const cid of cids) {
+      if (cid === 0) {
+        violations.push(
+          violation('R-NOTDEF', `Text references .notdef glyph (CID 0, GID 0) in font "${fontLabel}"`, location),
+        );
+      } else if (font.cidFontType0ValidCids !== undefined) {
+        if (!font.cidFontType0ValidCids.has(cid)) {
+          violations.push(
+            violation('R-NOTDEF', `Text references undefined CID ${cid} in CFF font "${fontLabel}"`, location),
+          );
+        }
+      } else if (font.cidFontType0NGlyphs !== undefined && cid >= font.cidFontType0NGlyphs) {
+        violations.push(
+          violation('R-NOTDEF', `Text references out-of-range CID ${cid} (>= nGlyphs ${font.cidFontType0NGlyphs}) in CFF font "${fontLabel}"`, location),
+        );
+      }
+      if (font.cidSet !== undefined && !isCidMarkedInCidSet(font.cidSet, cid)) {
+        violations.push(
+          violation('R-FONT-MAPPING', `Text references CID ${cid} not marked in FontDescriptor /CIDSet for font "${fontLabel}"`, location),
+        );
+      }
+    }
+    return;
+  }
+  for (const cid of cids) {
+    let gid: number;
+    if (font.cidToGid === undefined || font.cidToGid === 'identity') {
+      gid = cid;
+    } else {
+      const offset = cid * CID_BYTE_STRIDE;
+      gid = offset + 1 < font.cidToGid.length
+        ? ((font.cidToGid[offset] ?? 0) << BYTE_SHIFT_BITS) | (font.cidToGid[offset + 1] ?? 0)
+        : 0;
+    }
+    if (gid === 0) {
+      violations.push(
+        violation('R-NOTDEF', `Text references .notdef glyph (CID ${cid}, GID 0) in font "${fontLabel}"`, location),
+      );
+    } else if (font.numGlyphs !== undefined && gid >= font.numGlyphs) {
+      violations.push(
+        violation('R-NOTDEF', `Text references out-of-range glyph (CID ${cid}, GID ${gid} >= numGlyphs ${font.numGlyphs}) in font "${fontLabel}"`, location),
+      );
+    }
+    if (font.cidSet !== undefined && !isCidMarkedInCidSet(font.cidSet, cid)) {
+      violations.push(
+        violation('R-FONT-MAPPING', `Text references CID ${cid} not marked in FontDescriptor /CIDSet for font "${fontLabel}"`, location),
+      );
+    }
+  }
 };
 
 /**
@@ -2393,9 +2499,11 @@ export const checkTextGlyphBytes = (
     return violations;
   }
   if (font.encodingKind === 'type0-unsupported' || font.encodingKind === 'unsupported') {
-    violations.push(
-      violation('R-FONT-MAPPING', `Font "${font.baseFontName ?? font.key}" uses an unsupported character mapping`, location),
-    );
+    if (font.type0UnsupportedReported !== true) {
+      violations.push(
+        violation('R-FONT-MAPPING', `Font "${font.baseFontName ?? font.key}" uses an unsupported character mapping`, location),
+      );
+    }
     return violations;
   }
   if (font.encodingKind === 'type0-identity') {
@@ -2405,58 +2513,31 @@ export const checkTextGlyphBytes = (
       );
       return violations;
     }
-    if (font.cidFontType0 === true) {
-      if (font.cidFontType0ParseFailed === true) {
-        violations.push(
-          violation(
-            'R-FONT-PROGRAM',
-            `CIDFontType0 CFF font program could not be parsed for font "${font.baseFontName ?? font.key}"`,
-            location,
-          ),
-        );
-        return violations;
-      }
-      for (let i = 0; i + 1 < bytes.length; i += CID_BYTE_STRIDE) {
-        const cid = ((bytes[i] ?? 0) << BYTE_SHIFT_BITS) | (bytes[i + 1] ?? 0);
-        if (cid === 0) {
-          violations.push(
-            violation('R-NOTDEF', `Text references .notdef glyph (CID 0, GID 0) in font "${font.baseFontName ?? font.key}"`, location),
-          );
-        } else if (font.cidFontType0ValidCids !== undefined) {
-          if (!font.cidFontType0ValidCids.has(cid)) {
-            violations.push(
-              violation('R-NOTDEF', `Text references undefined CID ${cid} in CFF font "${font.baseFontName ?? font.key}"`, location),
-            );
-          }
-        } else if (font.cidFontType0NGlyphs !== undefined && cid >= font.cidFontType0NGlyphs) {
-          violations.push(
-            violation('R-NOTDEF', `Text references out-of-range CID ${cid} (>= nGlyphs ${font.cidFontType0NGlyphs}) in CFF font "${font.baseFontName ?? font.key}"`, location),
-          );
-        }
-      }
+    const cids: number[] = [];
+    for (let i = 0; i + 1 < bytes.length; i += CID_BYTE_STRIDE) {
+      cids.push(((bytes[i] ?? 0) << BYTE_SHIFT_BITS) | (bytes[i + 1] ?? 0));
+    }
+    validateType0Cids(font, cids, location, violations);
+    return violations;
+  }
+  if (font.encodingKind === 'type0-cmap') {
+    if (font.cmap === undefined) {
+      violations.push(
+        violation('R-FONT-MAPPING', `Type0 font "${font.baseFontName ?? font.key}" uses CMap encoding without parsed CMap data`, location),
+      );
       return violations;
     }
-    for (let i = 0; i + 1 < bytes.length; i += CID_BYTE_STRIDE) {
-      const cid = ((bytes[i] ?? 0) << BYTE_SHIFT_BITS) | (bytes[i + 1] ?? 0);
-      let gid: number;
-      if (font.cidToGid === undefined || font.cidToGid === 'identity') {
-        gid = cid;
-      } else {
-        const offset = cid * CID_BYTE_STRIDE;
-        gid = offset + 1 < font.cidToGid.length
-          ? ((font.cidToGid[offset] ?? 0) << BYTE_SHIFT_BITS) | (font.cidToGid[offset + 1] ?? 0)
-          : 0;
-      }
-      if (gid === 0) {
-        violations.push(
-          violation('R-NOTDEF', `Text references .notdef glyph (CID ${cid}, GID 0) in font "${font.baseFontName ?? font.key}"`, location),
-        );
-      } else if (font.numGlyphs !== undefined && gid >= font.numGlyphs) {
-        violations.push(
-          violation('R-NOTDEF', `Text references out-of-range glyph (CID ${cid}, GID ${gid} >= numGlyphs ${font.numGlyphs}) in font "${font.baseFontName ?? font.key}"`, location),
-        );
-      }
+    const decoded = decodeCmapBytes(font.cmap, bytes);
+    for (const invalid of decoded.invalidCodes) {
+      violations.push(
+        violation(
+          'R-FONT-MAPPING',
+          `Type0 font "${font.baseFontName ?? font.key}" text contains invalid CMap byte sequence ${invalid.bytes.toString('hex').toUpperCase()} at offset ${invalid.offset}`,
+          location,
+        ),
+      );
     }
+    validateType0Cids(font, decoded.cids, location, violations);
     return violations;
   }
   const encoding = font.simpleEncoding ?? 'StandardEncoding';
@@ -2466,6 +2547,20 @@ export const checkTextGlyphBytes = (
     );
     return violations;
   }
+  if (font.embeddedGlyphParseFailed === true) {
+    violations.push(
+      violation(
+        'R-FONT-PROGRAM',
+        `Embedded simple font program could not be parsed for font "${font.baseFontName ?? font.key}"`,
+        location,
+      ),
+    );
+  }
+  const resolveEmbeddedGlyph = (glyphName: string): boolean | undefined => {
+    if (font.embeddedGlyphNames !== undefined) return font.embeddedGlyphNames.has(glyphName);
+    if (font.hasEmbeddedGlyph !== undefined) return font.hasEmbeddedGlyph(glyphName);
+    return undefined;
+  };
   for (const code of bytes) {
     const difference = font.differences?.get(code);
     if (difference !== undefined) {
@@ -2473,7 +2568,7 @@ export const checkTextGlyphBytes = (
         violations.push(
           violation('R-NOTDEF', `Text code ${code} maps to /.notdef via Differences in font "${font.baseFontName ?? font.key}"`, location),
         );
-      } else if (font.embeddedGlyphNames !== undefined && !font.embeddedGlyphNames.has(difference)) {
+      } else if (resolveEmbeddedGlyph(difference) === false) {
         violations.push(
           violation('R-NOTDEF', `Text code ${code} maps to missing glyph "/${difference}" in embedded font "${font.baseFontName ?? font.key}"`, location),
         );
@@ -2483,6 +2578,17 @@ export const checkTextGlyphBytes = (
     if (!isDefinedSimpleEncodingCode(encoding, code)) {
       violations.push(
         violation('R-NOTDEF', `Text code ${code} maps to .notdef in ${encoding} for font "${font.baseFontName ?? font.key}"`, location),
+      );
+      continue;
+    }
+    const resolvedName = resolveSimpleEncodingGlyphName(encoding, code);
+    if (resolvedName !== undefined && resolveEmbeddedGlyph(resolvedName) === false) {
+      violations.push(
+        violation(
+          'R-NOTDEF',
+          `Text code ${code} maps to missing glyph "/${resolvedName}" in ${encoding} for embedded font "${font.baseFontName ?? font.key}"`,
+          location,
+        ),
       );
     }
   }
@@ -3290,7 +3396,7 @@ export const evaluateContentOperations = (
  * @returns Equivalent {@link RuleNode}.
  * @throws This function does not throw.
  */
-const convertContentOperandToRuleNode = (op: ContentOperand): RuleNode => {
+export const convertContentOperandToRuleNode = (op: ContentOperand): RuleNode => {
   switch (op.kind) {
     case 'name': return { kind: 'name', value: op.value, ...(op.raw !== undefined && { raw: op.raw }) };
     case 'number': return { kind: 'number', value: op.value };
@@ -3933,6 +4039,10 @@ export type OcConfigInfo = {
   baseState?: string;
   onRefs: ReadonlyArray<string>;
   offRefs: ReadonlyArray<string>;
+  lockedRefs?: ReadonlyArray<string>;
+  rbgroupRefs?: ReadonlyArray<string>;
+  orderRefs?: ReadonlyArray<string>;
+  asOcgRefs?: ReadonlyArray<string>;
   asEvents?: ReadonlyArray<OcUsageEventInfo>;
 };
 
@@ -3977,6 +4087,28 @@ const validateSingleOcConfig = (
           config.location,
         ),
       );
+    }
+  }
+  const configRefLists: Array<{ label: string; refs: ReadonlyArray<string> | undefined }> = [
+    { label: '/ON', refs: config.onRefs },
+    { label: '/OFF', refs: config.offRefs },
+    { label: '/Locked', refs: config.lockedRefs },
+    { label: '/RBGroups', refs: config.rbgroupRefs },
+    { label: '/Order', refs: config.orderRefs },
+    { label: '/AS /OCGs', refs: config.asOcgRefs },
+  ];
+  for (const { label, refs } of configRefLists) {
+    if (refs === undefined) continue;
+    for (const refKey of new Set(refs)) {
+      if (!allOcgRefKeys.has(refKey)) {
+        violations.push(
+          violation(
+            'R-OCG-CONFIG',
+            `OCProperties ${label} references OCG ${refKey} not registered in /OCGs`,
+            config.location,
+          ),
+        );
+      }
     }
   }
   if (config.baseState === 'Unchanged') {

@@ -14,7 +14,7 @@ import type { FileHandle } from 'node:fs/promises';
 import { createLogger } from '@publix/core';
 import { formatErrorMessage } from '@publix/dto';
 import { getIccProfileId, inspectIccProfile } from '@publix/imaging';
-import { isPdfWhitespaceCode, type PdfToken } from '../xref-tokenizer.js';
+import { isPdfWhitespaceCode, tokenizePdfObjectBody, type PdfToken } from '../xref-tokenizer.js';
 import {
   assertFileUnchanged,
   copyFileRange,
@@ -42,6 +42,106 @@ import type { RuleNode } from './rules.js';
 import { INDIRECT_REF_RE } from './types.js';
 
 const logger = createLogger('DeduplicateIccStreams');
+
+/** Located top-level trailer `/ID` value and its exact byte range in trailerBytes. */
+type TrailerIdLocation = {
+  found: boolean;
+  value?: PdfValue;
+  valueStart?: number;
+  valueEnd?: number;
+};
+
+/**
+ * Locates the top-level trailer `/ID` key value and its exact byte offsets
+ * using the shared PDF tokenizer/parser (no regex or text replacement).
+ *
+ * @param trailerBytes - Raw trailer dictionary bytes (`<< ... >>`).
+ * @returns Presence, parsed value, and byte range of the `/ID` value.
+ * @throws This function does not throw.
+ */
+const locateTrailerId = (trailerBytes: Buffer): TrailerIdLocation => {
+  let tokenized: ReturnType<typeof tokenizePdfObjectBody>;
+  try {
+    tokenized = tokenizePdfObjectBody(trailerBytes);
+  } catch {
+    return { found: false };
+  }
+  const { tokens } = tokenized;
+  const parsedDict = parseTokensToObject(tokens, trailerBytes, 0);
+  if (parsedDict === null || parsedDict.value.kind !== 'dict' || !parsedDict.value.entries.has('ID')) {
+    return { found: false };
+  }
+  if (tokens[0]?.kind !== 'punct' || tokens[0].text !== '<<') return { found: true };
+  let i = 1;
+  while (i < tokens.length) {
+    const token = tokens[i];
+    if (token === undefined) return { found: true };
+    if (token.kind === 'punct' && token.text === '>>') break;
+    if (token.kind !== 'name') return { found: true };
+    const parsedValue = parseTokensToObject(tokens, trailerBytes, i + 1);
+    if (parsedValue === null) return { found: true };
+    const valueFirstToken = tokens[i + 1];
+    const valueLastToken = tokens[parsedValue.nextIndex - 1];
+    if (decodePdfName(token.text) === 'ID') {
+      if (valueFirstToken === undefined || valueLastToken === undefined) {
+        return { found: true, value: parsedValue.value };
+      }
+      return {
+        found: true,
+        value: parsedValue.value,
+        valueStart: valueFirstToken.start,
+        valueEnd: valueLastToken.end,
+      };
+    }
+    i = parsedValue.nextIndex;
+  }
+  return { found: true };
+};
+
+/**
+ * Rewrites the top-level trailer `/ID` array from its exact byte range,
+ * preserving `id1` raw bytes as uppercase hex and generating a new `id2`.
+ *
+ * @param trailerBytes - Raw trailer dictionary bytes.
+ * @param xrefStart - New xref byte offset used in the ID hash seed.
+ * @param outputPath - Output path used in the ID hash seed.
+ * @param removedCount - Number of removed duplicate objects used in the hash seed.
+ * @returns Updated trailer dictionary bytes (or the original when `/ID` is absent/invalid).
+ * @throws This function does not throw.
+ */
+const rewriteTrailerIdBytes = (
+  trailerBytes: Buffer,
+  xrefStart: number,
+  outputPath: string,
+  removedCount: number,
+): Buffer => {
+  const location = locateTrailerId(trailerBytes);
+  if (!location.found) return trailerBytes;
+  if (
+    location.value?.kind !== 'array'
+    || location.value.items.length !== 2
+    || location.value.items[0]?.kind !== 'string'
+    || location.value.items[1]?.kind !== 'string'
+    || location.valueStart === undefined
+    || location.valueEnd === undefined
+  ) {
+    logger.warn('Trailer /ID is present but is not an array of two strings; leaving it unchanged', { outputPath });
+    return trailerBytes;
+  }
+  const id1 = location.value.items[0].value;
+  const id1Hex = id1.toString('hex').toUpperCase();
+  const newId2 = createHash('sha256')
+    .update(`${xrefStart}:${outputPath}:${removedCount}:${Date.now()}`)
+    .digest('hex')
+    .slice(0, 32)
+    .toUpperCase();
+  const replacement = Buffer.from(`[<${id1Hex}> <${newId2}>]`, 'latin1');
+  return Buffer.concat([
+    trailerBytes.subarray(0, location.valueStart),
+    replacement,
+    trailerBytes.subarray(location.valueEnd),
+  ]);
+};
 
 /**
  * Initial prefix read window (16 KiB) for scanning object dictionaries without
@@ -812,20 +912,10 @@ export const deduplicateIccStreams = async (
 
       const xrefStart = getPos();
       await writeBuf(formatClassicXrefTable(xref.size, newOffsets));
-      let trailerDictText = xref.trailerBytes.toString('latin1').trim();
-      if (removed.size > 0) {
-        // ISO 32000-1 §14.4: when modifying a PDF that already carries /ID [<id1> <id2>],
-        // keep <id1> unchanged and recompute <id2>.
-        const idMatch = /\/ID\s*\[\s*<([0-9a-fA-F]+)>\s*<[0-9a-fA-F]+>\s*\]/.exec(trailerDictText);
-        if (idMatch !== null && idMatch[1] !== undefined) {
-          const newId2 = createHash('sha256')
-            .update(`${xrefStart}:${outputPath}:${removed.size}:${Date.now()}`)
-            .digest('hex')
-            .slice(0, 32)
-            .toUpperCase();
-          trailerDictText = trailerDictText.replace(idMatch[0], `/ID [<${idMatch[1]}> <${newId2}>]`);
-        }
-      }
+      const trailerDictBytes = removed.size > 0
+        ? rewriteTrailerIdBytes(xref.trailerBytes, xrefStart, outputPath, removed.size)
+        : xref.trailerBytes;
+      const trailerDictText = trailerDictBytes.toString('latin1').trim();
       const trailer = Buffer.from(
         `trailer\n${trailerDictText}\nstartxref\n${xrefStart}\n%%EOF\n`,
         'latin1',

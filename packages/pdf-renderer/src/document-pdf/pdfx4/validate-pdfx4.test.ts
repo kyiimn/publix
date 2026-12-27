@@ -1383,3 +1383,118 @@ describe('validatePdfx4 — OutputIntent·박스', () => {
   });
 });
 
+
+describe('PX4-F6: XMP pdfaExtension:schemas structural validation', () => {
+  const CUSTOM_NS = 'http://example.com/ns/custom/';
+  const SCHEMA_BLOCK = (prefixField: string, propertyName = 'Declared') => `
+   <pdfaExtension:schemas>
+    <rdf:Bag>
+     <rdf:li rdf:parseType="Resource">
+      <pdfaSchema:schema>Custom Schema</pdfaSchema:schema>
+      <pdfaSchema:namespaceURI>${CUSTOM_NS}</pdfaSchema:namespaceURI>
+      ${prefixField}
+      <pdfaSchema:property>
+       <rdf:Seq>
+        <rdf:li rdf:parseType="Resource">
+         <pdfaProperty:name>${propertyName}</pdfaProperty:name>
+         <pdfaProperty:valueType>Text</pdfaProperty:valueType>
+         <pdfaProperty:category>external</pdfaProperty:category>
+         <pdfaProperty:description>Custom property</pdfaProperty:description>
+        </rdf:li>
+       </rdf:Seq>
+      </pdfaSchema:property>
+     </rdf:li>
+    </rdf:Bag>
+   </pdfaExtension:schemas>`;
+
+  const buildXmp = (args: {
+    extraDescriptionXml?: string;
+    extraRdfXml?: string;
+    extraXmpmetaXml?: string;
+    extraNamespaces?: string;
+  }): Buffer => {
+    const base = VALID_XMP.toString('utf8');
+    const namespaces = [
+      'xmlns:pdfaExtension="http://www.aiim.org/pdfa/ns/extension/"',
+      'xmlns:pdfaSchema="http://www.aiim.org/pdfa/ns/schema#"',
+      'xmlns:pdfaProperty="http://www.aiim.org/pdfa/ns/property#"',
+      'xmlns:custom="http://example.com/ns/custom/"',
+      args.extraNamespaces ?? '',
+    ].join(' ');
+    let xml = base.replace(
+      'xmlns:pdfxid="http://www.npes.org/pdfx/ns/id/">',
+      `xmlns:pdfxid="http://www.npes.org/pdfx/ns/id/" ${namespaces}>`,
+    );
+    if (args.extraDescriptionXml !== undefined) {
+      xml = xml.replace('</rdf:Description>', `${args.extraDescriptionXml}\n  </rdf:Description>`);
+    }
+    if (args.extraRdfXml !== undefined) {
+      xml = xml.replace('</rdf:RDF>', `${args.extraRdfXml}\n </rdf:RDF>`);
+    }
+    if (args.extraXmpmetaXml !== undefined) {
+      xml = xml.replace('</x:xmpmeta>', `${args.extraXmpmetaXml}\n</x:xmpmeta>`);
+    }
+    return Buffer.from(xml, 'utf8');
+  };
+
+  it('rejects fake namespaceURI inside an XML comment', async () => {
+    const xmp = buildXmp({
+      extraDescriptionXml: `<!-- ${SCHEMA_BLOCK('<pdfaSchema:prefix>custom</pdfaSchema:prefix>')} --><custom:Declared>ok</custom:Declared>`,
+    });
+    const report = await validateBytes(await stampBytes(await makeBasePdfBytes({ withFont: true }), xmp));
+    expect(report.violations.some((v) => v.ruleId === 'V-XMP' && /unsupported namespace|not declared/.test(v.message))).toBe(true);
+  });
+
+  it('rejects pdfaExtension:schemas outside rdf:Description', async () => {
+    const xmp = buildXmp({
+      extraDescriptionXml: '<custom:Declared>ok</custom:Declared>',
+      extraRdfXml: SCHEMA_BLOCK('<pdfaSchema:prefix>custom</pdfaSchema:prefix>'),
+    });
+    const report = await validateBytes(await stampBytes(await makeBasePdfBytes({ withFont: true }), xmp));
+    expect(report.violations.some((v) => v.ruleId === 'V-XMP' && /unsupported namespace|not declared|only rdf:Description/.test(v.message))).toBe(true);
+  });
+
+  it('rejects a schema missing required pdfaSchema:prefix', async () => {
+    const xmp = buildXmp({
+      extraDescriptionXml: `${SCHEMA_BLOCK('')}<custom:Declared>ok</custom:Declared>`,
+    });
+    const report = await validateBytes(await stampBytes(await makeBasePdfBytes({ withFont: true }), xmp));
+    expect(report.violations.some((v) => v.ruleId === 'V-XMP' && v.message.includes('pdfaSchema:prefix'))).toBe(true);
+  });
+
+  it('rejects a custom property not declared in the schema', async () => {
+    const xmp = buildXmp({
+      extraDescriptionXml: `${SCHEMA_BLOCK('<pdfaSchema:prefix>custom</pdfaSchema:prefix>')}<custom:Undeclared>bad</custom:Undeclared>`,
+    });
+    const report = await validateBytes(await stampBytes(await makeBasePdfBytes({ withFont: true }), xmp));
+    expect(report.violations.some((v) => v.ruleId === 'V-XMP' && v.message.includes('not declared in pdfaExtension schema'))).toBe(true);
+  });
+
+  it('accepts a complete element-form and attribute-form pdfaExtension schema with declared properties', async () => {
+    const elementForm = buildXmp({
+      extraDescriptionXml: `${SCHEMA_BLOCK('<pdfaSchema:prefix>custom</pdfaSchema:prefix>')}<custom:Declared>ok</custom:Declared>`,
+    });
+    const elementReport = await validateBytes(await stampBytes(await makeBasePdfBytes({ withFont: true }), elementForm));
+    expect(elementReport.violations.filter((v) => v.ruleId === 'V-XMP')).toEqual([]);
+    expect(elementReport.passed).toBe(true);
+
+    const attributeForm = buildXmp({
+      extraDescriptionXml: `
+   <pdfaExtension:schemas>
+    <rdf:Bag>
+     <rdf:li pdfaSchema:schema="Attr Schema" pdfaSchema:namespaceURI="${CUSTOM_NS}" pdfaSchema:prefix="custom">
+      <pdfaSchema:property>
+       <rdf:Seq>
+        <rdf:li pdfaProperty:name="Declared" pdfaProperty:valueType="Text" pdfaProperty:category="external" pdfaProperty:description="Attr property" />
+       </rdf:Seq>
+      </pdfaSchema:property>
+     </rdf:li>
+    </rdf:Bag>
+   </pdfaExtension:schemas>
+   <custom:Declared>ok</custom:Declared>`,
+    });
+    const attributeReport = await validateBytes(await stampBytes(await makeBasePdfBytes({ withFont: true }), attributeForm));
+    expect(attributeReport.violations.filter((v) => v.ruleId === 'V-XMP')).toEqual([]);
+    expect(attributeReport.passed).toBe(true);
+  });
+});

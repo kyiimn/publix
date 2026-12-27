@@ -832,3 +832,65 @@ describe('deduplicateIccStreams — 중복 ICC 스트림 제거', () => {
   });
 });
 
+
+describe('PX4-F7: Trailer /ID token-based rewrite', () => {
+  const buildDedupPdf = (trailerBody: string): Buffer => {
+    const header = Buffer.from('%PDF-1.6\n%\xE2\xE3\xCF\xD3\n', 'latin1');
+    const makeStreamObj = (num: number, data: Buffer): Buffer => Buffer.concat([
+      Buffer.from(`${num} 0 obj\n<< /N 4 /Length ${data.length} >>\nstream\n`, 'latin1'),
+      data,
+      Buffer.from('\nendstream\nendobj\n', 'latin1'),
+    ]);
+    const parts: Buffer[] = [
+      Buffer.from('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n', 'latin1'),
+      Buffer.from('2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n', 'latin1'),
+      Buffer.from('3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /ColorSpace << /CS1 [ /ICCBased 4 0 R ] /CS2 [ /ICCBased 5 0 R ] >> >> >>\nendobj\n', 'latin1'),
+      makeStreamObj(4, Buffer.from(ICC_BYTES)),
+      makeStreamObj(5, Buffer.from(withRenderingIntent(ICC_BYTES, 1))),
+    ];
+    const offsets: number[] = [];
+    let pos = header.length;
+    for (const part of parts) {
+      offsets.push(pos);
+      pos += part.length;
+    }
+    const xref = `xref\n0 ${parts.length + 1}\n${FREE_XREF_ENTRY}${offsets.map(formatClassicXrefEntry).join('')}trailer\n${trailerBody}\nstartxref\n${pos}\n%%EOF\n`;
+    return Buffer.concat([header, ...parts, Buffer.from(xref, 'latin1')]);
+  };
+
+  it('rewrites hex /ID preserving id1 case-normalized and leaving other strings containing /ID untouched', async () => {
+    const dir = await tempDir();
+    const inputPath = join(dir, 'hex-id.pdf');
+    const outputPath = join(dir, 'hex-id-out.pdf');
+    const trailerBody = '<< /Size 6 /Root 1 0 R /ID [<00112233445566778899aabbccddeeff> <ffeeddccbbaa99887766554433221100>] /Ghost (prefix /ID [<00112233445566778899aabbccddeeff> <ffeeddccbbaa99887766554433221100>] suffix) >>';
+    await writeFile(inputPath, buildDedupPdf(trailerBody));
+    const result = await deduplicateIccStreams({
+      inputPath,
+      outputPath,
+      outputIntentProfileId: 'ffffffffffffffffffffffffffffffff',
+    });
+    expect(result.removedDuplicates).toBe(1);
+    const text = (await readFile(outputPath)).toString('latin1');
+    const trailer = text.slice(text.lastIndexOf('trailer\n'));
+    expect(trailer).toMatch(/\/ID \[<00112233445566778899AABBCCDDEEFF> <[0-9A-F]{32}>\]/);
+    expect(trailer).toContain('/Ghost (prefix /ID [<00112233445566778899aabbccddeeff> <ffeeddccbbaa99887766554433221100>] suffix)');
+  });
+
+  it('decodes literal /ID string escapes/octal/nested parens, preserves id1 raw bytes as uppercase hex, and updates id2', async () => {
+    const dir = await tempDir();
+    const inputPath = join(dir, 'literal-id.pdf');
+    const outputPath = join(dir, 'literal-id-out.pdf');
+    const literalId1 = String.raw`(\000\001\(\)\\\377\253\315\n\r"\177\200\220\240A)`;
+    const trailerBody = `<< /Size 6 /Root 1 0 R /ID [${literalId1} (second-id-second)] >>`;
+    await writeFile(inputPath, buildDedupPdf(trailerBody));
+    const result = await deduplicateIccStreams({
+      inputPath,
+      outputPath,
+      outputIntentProfileId: 'ffffffffffffffffffffffffffffffff',
+    });
+    expect(result.removedDuplicates).toBe(1);
+    const text = (await readFile(outputPath)).toString('latin1');
+    const trailer = text.slice(text.lastIndexOf('trailer\n'));
+    expect(trailer).toMatch(/\/ID \[<000128295CFFABCD0A0D227F8090A041> <[0-9A-F]{32}>\]/);
+  });
+});

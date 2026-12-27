@@ -10,6 +10,13 @@
  * @module pdfx4/cff-parser
  */
 
+import {
+  CFF_EXPERT_CHARSET_SIDS,
+  CFF_EXPERT_SUBSET_CHARSET_SIDS,
+  CFF_STANDARD_STRINGS,
+} from './font-data.js';
+
+const CFF_ISOADOBE_CHARSET_LENGTH = 229;
 const SFNT_OTTO = 0x4f54544f; // 'OTTO'
 const SFNT_HEADER_SIZE = 12;
 const SFNT_NUM_TABLES_OFFSET = 4;
@@ -178,6 +185,68 @@ const parseTopDict = (dict: Uint8Array): TopDictValues => {
   return result;
 };
 
+/**
+ * Parses a custom CFF Charset (format 0, 1, or 2) into raw SID/CID values for
+ * glyphs `1..nGlyphs-1` (glyph 0 is always `.notdef`).
+ *
+ * @param buf - CFF font bytes.
+ * @param charsetOffset - Byte offset of the Charset table.
+ * @param nGlyphs - Total glyph count (including glyph 0).
+ * @returns Raw values in glyph order, or `undefined` when malformed.
+ * @throws This function does not throw.
+ */
+const parseCustomCharsetValues = (
+  buf: Uint8Array,
+  charsetOffset: number,
+  nGlyphs: number,
+): number[] | undefined => {
+  if (nGlyphs < 1) return undefined;
+  if (charsetOffset >= buf.length) return undefined;
+  const format = buf[charsetOffset];
+  const glyphCountMinusOne = nGlyphs - 1;
+  const values: number[] = [];
+  let pos = charsetOffset + 1;
+
+  if (format === 0) {
+    if (pos + glyphCountMinusOne * 2 > buf.length) return undefined;
+    for (let i = 0; i < glyphCountMinusOne; i += 1) {
+      values.push(((buf[pos] ?? 0) << 8) | (buf[pos + 1] ?? 0));
+      pos += 2;
+    }
+    return values;
+  }
+
+  if (format === 1) {
+    while (values.length < glyphCountMinusOne) {
+      if (pos + 3 > buf.length) return undefined;
+      const first = ((buf[pos] ?? 0) << 8) | (buf[pos + 1] ?? 0);
+      const nLeft = buf[pos + 2] ?? 0;
+      pos += 3;
+      const count = nLeft + 1;
+      for (let j = 0; j < count && values.length < glyphCountMinusOne; j += 1) {
+        values.push(first + j);
+      }
+    }
+    return values;
+  }
+
+  if (format === 2) {
+    while (values.length < glyphCountMinusOne) {
+      if (pos + 4 > buf.length) return undefined;
+      const first = ((buf[pos] ?? 0) << 8) | (buf[pos + 1] ?? 0);
+      const nLeft = ((buf[pos + 2] ?? 0) << 8) | (buf[pos + 3] ?? 0);
+      pos += 4;
+      const count = nLeft + 1;
+      for (let j = 0; j < count && values.length < glyphCountMinusOne; j += 1) {
+        values.push(first + j);
+      }
+    }
+    return values;
+  }
+
+  return undefined;
+};
+
 const parseCharsetCids = (
   buf: Uint8Array,
   charsetOffset: number,
@@ -187,57 +256,13 @@ const parseCharsetCids = (
     // Predefined charset (ISOAdobe=0, Expert=1, ExpertSubset=2) — not CID-range encoded.
     return undefined;
   }
-  if (charsetOffset >= buf.length) return undefined;
-  const format = buf[charsetOffset];
-  const glyphCountMinusOne = nGlyphs - 1;
+  const values = parseCustomCharsetValues(buf, charsetOffset, nGlyphs);
+  if (values === undefined) return undefined;
   const cids = new Set<number>();
-  let pos = charsetOffset + 1;
-
-  if (format === 0) {
-    if (pos + glyphCountMinusOne * 2 > buf.length) return undefined;
-    for (let i = 0; i < glyphCountMinusOne; i += 1) {
-      const cid = ((buf[pos] ?? 0) << 8) | (buf[pos + 1] ?? 0);
-      pos += 2;
-      if (cid !== 0) cids.add(cid);
-    }
-    return cids;
+  for (const cid of values) {
+    if (cid !== 0) cids.add(cid);
   }
-
-  if (format === 1) {
-    let covered = 0;
-    while (covered < glyphCountMinusOne) {
-      if (pos + 3 > buf.length) return undefined;
-      const first = ((buf[pos] ?? 0) << 8) | (buf[pos + 1] ?? 0);
-      const nLeft = buf[pos + 2] ?? 0;
-      pos += 3;
-      const count = nLeft + 1;
-      for (let j = 0; j < count && covered < glyphCountMinusOne; j += 1) {
-        const cid = first + j;
-        if (cid !== 0) cids.add(cid);
-        covered += 1;
-      }
-    }
-    return cids;
-  }
-
-  if (format === 2) {
-    let covered = 0;
-    while (covered < glyphCountMinusOne) {
-      if (pos + 4 > buf.length) return undefined;
-      const first = ((buf[pos] ?? 0) << 8) | (buf[pos + 1] ?? 0);
-      const nLeft = ((buf[pos + 2] ?? 0) << 8) | (buf[pos + 3] ?? 0);
-      pos += 4;
-      const count = nLeft + 1;
-      for (let j = 0; j < count && covered < glyphCountMinusOne; j += 1) {
-        const cid = first + j;
-        if (cid !== 0) cids.add(cid);
-        covered += 1;
-      }
-    }
-    return cids;
-  }
-
-  return undefined;
+  return cids;
 };
 
 /**
@@ -326,4 +351,74 @@ export const parseCffFont = (data: Uint8Array): ParsedCffFont | undefined => {
     nGlyphs,
     ...(validCids !== undefined && { validCids }),
   };
+};
+
+/**
+ * Extracts all embedded glyph names from a non-CID CFF/Type1C or OpenType-CFF
+ * (`OTTO`) font program using CFF Standard Strings, String INDEX, predefined
+ * charsets 0/1/2 (ISOAdobe/Expert/ExpertSubset), and custom Charset formats
+ * 0/1/2.
+ *
+ * @param data - Decoded `FontFile3` (`Type1C`) or OpenType (`OTTO`) bytes.
+ * @returns Readonly set of glyph names (including `.notdef`), or `undefined` when malformed/CID-keyed.
+ * @throws This function does not throw.
+ *
+ * @example
+ * ```ts
+ * const names = parseCffSimpleGlyphNames(cffBytes);
+ * names?.has('A'); // true when the CFF CharStrings contains glyph "A"
+ * ```
+ */
+export const parseCffSimpleGlyphNames = (data: Uint8Array): ReadonlySet<string> | undefined => {
+  const cff = extractCffBytes(data);
+  if (cff === undefined || cff.length < CFF_HEADER_MIN_SIZE) return undefined;
+  const major = cff[0] ?? 0;
+  const hdrSize = cff[2] ?? 0;
+  if (major !== CFF_MAJOR_V1 || hdrSize < CFF_HEADER_MIN_SIZE || hdrSize >= cff.length) {
+    return undefined;
+  }
+  const nameIndex = parseCffIndex(cff, hdrSize);
+  if (nameIndex === undefined) return undefined;
+  const topDictIndex = parseCffIndex(cff, nameIndex.nextOffset);
+  if (topDictIndex === undefined || topDictIndex.count < 1) return undefined;
+  const stringIndex = parseCffIndex(cff, topDictIndex.nextOffset);
+  if (stringIndex === undefined) return undefined;
+  const topDictBytes = topDictIndex.getItem(0);
+  if (topDictBytes === undefined) return undefined;
+  const topDict = parseTopDict(topDictBytes);
+  if (topDict.isCidKeyed || topDict.charStringsOffset === undefined) return undefined;
+  const charStringsIndex = parseCffIndex(cff, topDict.charStringsOffset);
+  if (charStringsIndex === undefined || charStringsIndex.count < 1) return undefined;
+  const nGlyphs = charStringsIndex.count;
+
+  let sids: number[];
+  if (topDict.charsetOffset === 0) {
+    if (nGlyphs > CFF_ISOADOBE_CHARSET_LENGTH) return undefined;
+    sids = Array.from({ length: nGlyphs }, (_, index) => index);
+  } else if (topDict.charsetOffset === 1) {
+    if (nGlyphs > CFF_EXPERT_CHARSET_SIDS.length) return undefined;
+    sids = CFF_EXPERT_CHARSET_SIDS.slice(0, nGlyphs);
+  } else if (topDict.charsetOffset === 2) {
+    if (nGlyphs > CFF_EXPERT_SUBSET_CHARSET_SIDS.length) return undefined;
+    sids = CFF_EXPERT_SUBSET_CHARSET_SIDS.slice(0, nGlyphs);
+  } else {
+    const customValues = parseCustomCharsetValues(cff, topDict.charsetOffset, nGlyphs);
+    if (customValues === undefined) return undefined;
+    sids = [0, ...customValues];
+  }
+
+  const names = new Set<string>();
+  for (const sid of sids) {
+    if (sid < CFF_STANDARD_STRINGS.length) {
+      const standardName = CFF_STANDARD_STRINGS[sid];
+      if (standardName === undefined) return undefined;
+      names.add(standardName);
+      continue;
+    }
+    const stringIndexValue = sid - CFF_STANDARD_STRINGS.length;
+    const stringBytes = stringIndex.getItem(stringIndexValue);
+    if (stringBytes === undefined || stringBytes.length === 0) return undefined;
+    names.add(Buffer.from(stringBytes).toString('latin1'));
+  }
+  return names;
 };

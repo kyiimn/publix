@@ -25,6 +25,9 @@ import {
   type StampPdfx4Options,
 } from './stamp-pdfx4.js';
 import {
+  encodePdfName,
+  encodePdfNumber,
+  encodePdfString,
   formatPdfDateUtc,
   validateRegistryOutputConditionIdentifier,
 } from '../pdfx/stamp-helpers.js';
@@ -679,3 +682,49 @@ describe('stampPdfx4 — assertValidPdfx4OutputIntent', () => {
   });
 });
 
+
+describe('PX4-F1: Catalog serialization integrity', () => {
+  it('encodes PDF names/strings/numbers without exponent notation or delimiter corruption', () => {
+    expect(encodePdfName('A B#/C')).toBe('A#20B#23#2FC');
+    expect(encodePdfName('A#20B')).toBe('A#2320B');
+    expect(encodePdfString(Buffer.from('(a)', 'latin1'))).toBe('(\\(a\\))');
+    expect(encodePdfString(Buffer.from([0x61, 0x0d, 0x62]))).toBe('<610D62>');
+    expect(encodePdfString(Buffer.from([0xfe, 0xff, 0x00, 0x41]))).toBe('<FEFF0041>');
+    expect(encodePdfNumber(1e-7)).toBe('0.0000001');
+    expect(encodePdfNumber(0.0000001)).toBe('0.0000001');
+    expect(encodePdfNumber(Number.NaN)).toBeUndefined();
+    expect(encodePdfNumber(Number.POSITIVE_INFINITY)).toBeUndefined();
+  });
+
+  it('discards nested dangling/non-zero-gen Catalog refs and round-trips special strings/names/numbers', async () => {
+    const dir = await tempDir();
+    const header = '%PDF-1.7\n%\xE2\xE3\xCF\xD3\n';
+    const objects = [
+      '1 0 obj\n<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [999 0 R] /D << /Name (Bad) >> >> /MarkInfo << /Bad 1 1 R >> /Lang <FEFF0061000D006200> /ViewerPreferences << /A#20B#23#2FC#2F 1 /X /A#20B#23#2F >> /PageLabels << /Nums [0 << /S /j /St 0.0000001 >>] >> >>\nendobj\n',
+      '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+      '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>\nendobj\n',
+      '4 0 obj\n<< /Producer (old) >>\nendobj\n',
+    ];
+    let pos = Buffer.byteLength(header, 'latin1');
+    const offsets: number[] = [];
+    for (const obj of objects) {
+      offsets.push(pos);
+      pos += Buffer.byteLength(obj, 'latin1');
+    }
+    const pdf = `${header}${objects.join('')}xref\n0 5\n${FREE_XREF_ENTRY}${offsets.map(formatClassicXrefEntry).join('')}trailer\n<< /Size 5 /Root 1 0 R /Info 4 0 R >>\nstartxref\n${pos}\n%%EOF\n`;
+    const inputPath = join(dir, 'special-catalog.pdf');
+    const outputPath = join(dir, 'out.pdf');
+    await writeFile(inputPath, Buffer.from(pdf, 'latin1'));
+    await stampPdfx4(buildOptions(inputPath, outputPath));
+
+    const outputText = (await readFile(outputPath)).toString('latin1');
+    expect(outputText).not.toContain('/OCProperties');
+    expect(outputText).not.toContain('/MarkInfo');
+    expect(outputText).toContain('/Lang <FEFF0061000D006200>');
+    expect(outputText).toContain('/ViewerPreferences << /A#20B#23#2FC#2F 1 /X /A#20B#23#2F >>');
+    expect(outputText).toContain('/PageLabels << /Nums [0 << /S /j /St 0.0000001 >>] >>');
+    expect(outputText).not.toContain('1e-7');
+    const doc = await PDFDocument.load(await readFile(outputPath));
+    expect(doc.getPageCount()).toBe(1);
+  });
+});

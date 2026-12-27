@@ -88,6 +88,8 @@ export type ValidatePdfx4Options = {
   qpdfCheck?: boolean;
   /** Spot-colour policy used for validation (default: convert-to-process). */
   spotColorPolicy?: SpotColorPolicy;
+  /** Permit ISO 15930-7 §6.17 compliant non-action annotations (default: strict zero annotations). */
+  allowNonPrintingAnnots?: boolean;
   /** Injectable executor for qpdf tests. */
   qpdfExecFile?: (command: string, args: string[]) => Promise<unknown>;
 };
@@ -162,7 +164,16 @@ const NS = {
   pdfxid: 'http://www.npes.org/pdfx/ns/id/',
   pdfxForbidden: 'http://ns.adobe.com/pdfx/1.3/',
   xml: 'http://www.w3.org/XML/1998/namespace',
+  pdfaExtension: 'http://www.aiim.org/pdfa/ns/extension/',
+  pdfaSchema: 'http://www.aiim.org/pdfa/ns/schema#',
+  pdfaProperty: 'http://www.aiim.org/pdfa/ns/property#',
 } as const;
+
+const VALID_PDFA_PROPERTY_CATEGORIES: ReadonlySet<string> = new Set(['internal', 'external']);
+const NCNAME_RE = /^[A-Za-z_][A-Za-z0-9._-]*$/;
+const URI_SCHEME_RE = /^[A-Za-z][A-Za-z0-9+.-]*:\S+$/;
+const MAX_XMP_EXTENSION_BAG_ITEMS = 4096;
+const MAX_XMP_EXTENSION_PROPERTIES = 4096;
 
 const REQUIRED_PREFIX_BY_URI: ReadonlyMap<string, string> = new Map([
   [NS.x, 'x'],
@@ -307,6 +318,187 @@ const extractAltXDefault = (
 };
 
 /**
+ * Reads one `pdfaSchema`/`pdfaProperty` field from an `rdf:li` declaration as
+ * either a direct child element (preferred) or a namespaced attribute.
+ *
+ * @param node - Declaration `rdf:li` node.
+ * @param ns - Expected namespace URI.
+ * @param local - Expected local name.
+ * @returns Trimmed field text, or `undefined` when absent or empty.
+ * @throws This function does not throw.
+ */
+const readXmpExtensionField = (node: XmpNode, ns: string, local: string): string | undefined => {
+  const child = node.children.find((candidate) => candidate.uri === ns && candidate.local === local);
+  if (child !== undefined) {
+    const value = child.text.trim();
+    return value.length > 0 ? value : undefined;
+  }
+  const attr = node.attrs.find((candidate) => candidate.uri === ns && candidate.local === local);
+  if (attr === undefined) return undefined;
+  const value = attr.value.trim();
+  return value.length > 0 ? value : undefined;
+};
+
+/**
+ * Structurally validates `pdfaExtension:schemas` declarations and returns the
+ * declared custom namespace → property-name map.
+ *
+ * @param descriptions - Validated `rdf:Description` nodes.
+ * @param addViolation - Violation reporter.
+ * @returns Map of structurally declared extension namespace URIs to property names.
+ * @throws This function does not throw.
+ */
+const validateXmpExtensionSchemas = (
+  descriptions: readonly XmpNode[],
+  addViolation: (message: string) => void,
+): Map<string, Set<string>> => {
+  const declared = new Map<string, Set<string>>();
+  for (const description of descriptions) {
+    const schemaContainers = description.children.filter(
+      (child) => child.uri === NS.pdfaExtension && child.local === 'schemas',
+    );
+    for (const schemasNode of schemaContainers) {
+      if (hasStrayText(schemasNode)) {
+        addViolation('pdfaExtension:schemas must not contain direct text outside rdf:Bag');
+      }
+      const bags = schemasNode.children.filter((child) => child.uri === NS.rdf && child.local === 'Bag');
+      if (bags.length !== 1 || schemasNode.children.length !== 1) {
+        addViolation('pdfaExtension:schemas must contain exactly one rdf:Bag element');
+        if (bags.length === 0) continue;
+      }
+      const bag = bags[0];
+      if (bag === undefined) continue;
+      if (hasStrayText(bag)) {
+        addViolation('pdfaExtension:schemas rdf:Bag must not contain direct text outside rdf:li');
+      }
+      const nonLi = bag.children.filter((child) => child.uri !== NS.rdf || child.local !== 'li');
+      if (nonLi.length > 0) {
+        addViolation('pdfaExtension:schemas rdf:Bag must contain only rdf:li elements');
+      }
+      const schemaItems = bag.children.filter((child) => child.uri === NS.rdf && child.local === 'li');
+      if (schemaItems.length > MAX_XMP_EXTENSION_BAG_ITEMS) {
+        addViolation(`pdfaExtension:schemas rdf:Bag exceeds ${MAX_XMP_EXTENSION_BAG_ITEMS} entries`);
+      }
+      for (const schemaItem of schemaItems.slice(0, MAX_XMP_EXTENSION_BAG_ITEMS)) {
+        const schemaName = readXmpExtensionField(schemaItem, NS.pdfaSchema, 'schema');
+        const namespaceUri = readXmpExtensionField(schemaItem, NS.pdfaSchema, 'namespaceURI');
+        const prefix = readXmpExtensionField(schemaItem, NS.pdfaSchema, 'prefix');
+        let schemaValid = true;
+        if (schemaName === undefined) {
+          addViolation('pdfaExtension schema rdf:li is missing required pdfaSchema:schema');
+          schemaValid = false;
+        }
+        if (namespaceUri === undefined) {
+          addViolation('pdfaExtension schema rdf:li is missing required pdfaSchema:namespaceURI');
+          schemaValid = false;
+        } else if (!URI_SCHEME_RE.test(namespaceUri)) {
+          addViolation(`pdfaExtension schema has invalid pdfaSchema:namespaceURI "${namespaceUri}"`);
+          schemaValid = false;
+        }
+        if (prefix === undefined) {
+          addViolation('pdfaExtension schema rdf:li is missing required pdfaSchema:prefix');
+          schemaValid = false;
+        } else if (!NCNAME_RE.test(prefix)) {
+          addViolation(`pdfaExtension schema has invalid pdfaSchema:prefix "${prefix}"`);
+          schemaValid = false;
+        }
+        let propertyNames: Set<string> | undefined;
+        if (schemaValid && namespaceUri !== undefined) {
+          const existing = declared.get(namespaceUri);
+          if (existing !== undefined) {
+            propertyNames = existing;
+          } else {
+            propertyNames = new Set<string>();
+            declared.set(namespaceUri, propertyNames);
+          }
+        }
+        const propertyNodes = schemaItem.children.filter(
+          (child) => child.uri === NS.pdfaSchema && child.local === 'property',
+        );
+        let propertyCount = 0;
+        for (const propertyNode of propertyNodes) {
+          const seqs = propertyNode.children.filter((child) => child.uri === NS.rdf && child.local === 'Seq');
+          if (seqs.length !== 1 || propertyNode.children.length !== 1) {
+            addViolation('pdfaSchema:property must contain exactly one rdf:Seq element');
+            if (seqs.length === 0) continue;
+          }
+          const seq = seqs[0];
+          if (seq === undefined) continue;
+          if (hasStrayText(seq)) {
+            addViolation('pdfaSchema:property rdf:Seq must not contain direct text outside rdf:li');
+          }
+          const sequenceNonLi = seq.children.filter((child) => child.uri !== NS.rdf || child.local !== 'li');
+          if (sequenceNonLi.length > 0) {
+            addViolation('pdfaSchema:property rdf:Seq must contain only rdf:li elements');
+          }
+          for (const propertyItem of seq.children.filter((child) => child.uri === NS.rdf && child.local === 'li')) {
+            propertyCount += 1;
+            if (propertyCount > MAX_XMP_EXTENSION_PROPERTIES) {
+              addViolation(`pdfaSchema:property rdf:Seq exceeds ${MAX_XMP_EXTENSION_PROPERTIES} entries`);
+              break;
+            }
+            const propertyName = readXmpExtensionField(propertyItem, NS.pdfaProperty, 'name');
+            const valueType = readXmpExtensionField(propertyItem, NS.pdfaProperty, 'valueType');
+            const category = readXmpExtensionField(propertyItem, NS.pdfaProperty, 'category');
+            const propertyDescription = readXmpExtensionField(propertyItem, NS.pdfaProperty, 'description');
+            const labelSuffix = propertyName !== undefined ? ` for "${propertyName}"` : '';
+            if (propertyName === undefined) {
+              addViolation('pdfaSchema:property entry is missing required pdfaProperty:name');
+            }
+            if (valueType === undefined) {
+              addViolation(`pdfaSchema:property entry${labelSuffix} is missing required pdfaProperty:valueType`);
+            }
+            if (category === undefined || !VALID_PDFA_PROPERTY_CATEGORIES.has(category)) {
+              addViolation(`pdfaSchema:property entry${labelSuffix} must specify pdfaProperty:category internal or external`);
+            }
+            if (propertyDescription === undefined) {
+              addViolation(`pdfaSchema:property entry${labelSuffix} is missing required pdfaProperty:description`);
+            }
+            if (propertyName !== undefined && propertyNames !== undefined) {
+              propertyNames.add(propertyName);
+            }
+          }
+        }
+      }
+    }
+  }
+  return declared;
+};
+
+/**
+ * Recursively verifies that every custom extension namespace element/attribute
+ * uses a property name declared in a valid `pdfaExtension:schemas` schema.
+ *
+ * @param node - Current XMP tree node.
+ * @param declared - Declared extension namespace → property names map.
+ * @param addViolation - Violation reporter.
+ * @returns Nothing.
+ * @throws This function does not throw.
+ */
+const checkXmpExtensionPropertyUsage = (
+  node: XmpNode,
+  declared: ReadonlyMap<string, ReadonlySet<string>>,
+  addViolation: (message: string) => void,
+): void => {
+  if (!ALLOWED_XMP_URIS.has(node.uri)) {
+    const declaredProperties = declared.get(node.uri);
+    if (declaredProperties !== undefined && !declaredProperties.has(node.local)) {
+      addViolation(`XMP property ${node.name} is not declared in pdfaExtension schema for ${node.uri}`);
+    }
+  }
+  for (const attr of node.attrs) {
+    if (ALLOWED_XMP_URIS.has(attr.uri)) continue;
+    const declaredProperties = declared.get(attr.uri);
+    if (declaredProperties !== undefined && !declaredProperties.has(attr.local)) {
+      addViolation(`XMP attribute ${attr.name} is not declared in pdfaExtension schema for ${attr.uri}`);
+    }
+  }
+  for (const child of node.children) {
+    checkXmpExtensionPropertyUsage(child, declared, addViolation);
+  }
+};
+
+/**
  * Parses and validates an XMP metadata packet against PDF/X-4 requirements.
  *
  * @param bytes - Raw uncompressed XMP packet bytes.
@@ -322,6 +514,17 @@ const validateXmpMetadata = (
   const addViolation = (message: string): void => {
     violations.push({ ruleId: 'V-XMP', message, objectRef: 'Catalog/Metadata' });
   };
+  const pendingNamespaceChecks: Array<{ kind: 'element' | 'attribute'; name: string; uri: string }> = [];
+  const flushPendingNamespaces = (declared: ReadonlyMap<string, ReadonlySet<string>>): void => {
+    for (const check of pendingNamespaceChecks) {
+      if (ALLOWED_XMP_URIS.has(check.uri) || declared.has(check.uri)) continue;
+      addViolation(
+        check.kind === 'element'
+          ? `XMP element ${check.name} uses unsupported namespace ${check.uri}`
+          : `XMP attribute ${check.name} uses unsupported namespace ${check.uri}`,
+      );
+    }
+  };
   let text: string;
   try {
     text = UTF8_FATAL_DECODER.decode(bytes);
@@ -331,17 +534,6 @@ const validateXmpMetadata = (
   }
   if (text.startsWith('\uFEFF')) {
     addViolation('XMP metadata must not start with a UTF-8 BOM');
-  }
-
-  // Pre-scan declared pdfaExtension schema namespace URIs so custom extension
-  // schemas declared per PDF/A-1 / PDF/X-4 XMP extension rules are permitted.
-  const extensionUris = new Set<string>();
-  const extNsRe = /<[^:>]+:namespaceURI[^>]*>\s*([^<\s]+)\s*<\/[^:>]+:namespaceURI>/g;
-  if (text.includes('http://www.aiim.org/pdfa/ns/extension/')) {
-    let m: RegExpExecArray | null;
-    while ((m = extNsRe.exec(text)) !== null) {
-      if (m[1] !== undefined && m[1].length > 0) extensionUris.add(m[1]);
-    }
   }
 
   const parser = new SaxesParser({ xmlns: true });
@@ -372,8 +564,8 @@ const validateXmpMetadata = (
   parser.on('opentag', (tag: SaxesTagNS) => {
     if (tag.uri === undefined || tag.uri === '') {
       addViolation(`XMP element ${tag.name} must be namespace-qualified`);
-    } else if (!ALLOWED_XMP_URIS.has(tag.uri) && !extensionUris.has(tag.uri)) {
-      addViolation(`XMP element ${tag.name} uses unsupported namespace ${tag.uri}`);
+    } else if (!ALLOWED_XMP_URIS.has(tag.uri)) {
+      pendingNamespaceChecks.push({ kind: 'element', name: tag.name, uri: tag.uri });
     }
     if (tag.uri !== undefined && REQUIRED_PREFIX_BY_URI.has(tag.uri)) {
       const expectedPrefix = REQUIRED_PREFIX_BY_URI.get(tag.uri);
@@ -407,7 +599,7 @@ const validateXmpMetadata = (
         continue;
       }
       if (!ALLOWED_XMP_URIS.has(attr.uri)) {
-        addViolation(`XMP attribute ${attr.name} uses unsupported namespace ${attr.uri}`);
+        pendingNamespaceChecks.push({ kind: 'attribute', name: attr.name, uri: attr.uri });
       }
       if (REQUIRED_PREFIX_BY_URI.has(attr.uri)) {
         const expectedPrefix = REQUIRED_PREFIX_BY_URI.get(attr.uri);
@@ -458,6 +650,7 @@ const validateXmpMetadata = (
 
   if (parseErrorState.error !== null) {
     addViolation(`XMP XML parse error: ${parseErrorState.error.message}`);
+    flushPendingNamespaces(new Map<string, Set<string>>());
     return props;
   }
 
@@ -501,11 +694,13 @@ const validateXmpMetadata = (
 
   if (root === null) {
     addViolation('XMP XML has no root element');
+    flushPendingNamespaces(new Map<string, Set<string>>());
     return props;
   }
   const rootNode: XmpNode = root;
   if (rootNode.uri !== NS.x || rootNode.local !== 'xmpmeta') {
     addViolation('XMP root element must be x:xmpmeta');
+    flushPendingNamespaces(new Map<string, Set<string>>());
     return props;
   }
   if (hasStrayText(rootNode)) {
@@ -514,6 +709,7 @@ const validateXmpMetadata = (
   const rdfRoot = rootNode.children[0];
   if (rootNode.children.length !== 1 || rdfRoot === undefined || rdfRoot.uri !== NS.rdf || rdfRoot.local !== 'RDF') {
     addViolation('XMP x:xmpmeta must contain exactly one rdf:RDF child element');
+    flushPendingNamespaces(new Map<string, Set<string>>());
     return props;
   }
   if (hasStrayText(rdfRoot)) {
@@ -530,8 +726,13 @@ const validateXmpMetadata = (
   );
   if (descriptions.length === 0) {
     addViolation('XMP rdf:Description element is missing');
+    flushPendingNamespaces(new Map<string, Set<string>>());
     return props;
   }
+
+  const declaredExtensionProperties = validateXmpExtensionSchemas(descriptions, addViolation);
+  flushPendingNamespaces(declaredExtensionProperties);
+  checkXmpExtensionPropertyUsage(rootNode, declaredExtensionProperties, addViolation);
 
   const seen = new Set<string>();
   const record = (uri: string, local: string, display: string): boolean => {
@@ -1084,6 +1285,7 @@ export const validatePdfx4 = async (
         mode: 'final',
         ...(outputIntentProfileId !== undefined && { outputIntentProfileId }),
         spotColorPolicy: options.spotColorPolicy ?? 'convert-to-process',
+        ...(options.allowNonPrintingAnnots !== undefined && { allowNonPrintingAnnots: options.allowNonPrintingAnnots }),
       });
     } catch (error) {
       violations.push({

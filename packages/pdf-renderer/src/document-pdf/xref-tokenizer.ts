@@ -314,6 +314,9 @@ export const tokenizePdfObjectBody = (body: Buffer): TokenizeResult => {
       if (ch === undefined || isPdfDelimiterCode(ch)) break;
       j++;
     }
+    if (j === i) {
+      throw new Error(`tokenizePdfObjectBody: unexpected '${String.fromCharCode(code)}' at byte ${i}`);
+    }
     const text = body.toString('latin1', start, j);
     if (text === 'stream') {
       // 스트림 경계 — 이후는 원시 바이트로 취급한다.
