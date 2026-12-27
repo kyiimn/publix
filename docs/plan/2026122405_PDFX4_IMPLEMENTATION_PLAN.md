@@ -3338,7 +3338,7 @@ _(신규 `packages/imaging` 표본 테스트 4파일, `packages/pdf-renderer` �
 
 > **기준 리비전:** `publix` HEAD `934d2c1` (기존 Critical/High/Medium 결함 0건 상태)
 > **작업 범위:** ISO 15930-7:2010 의도된 범위 외 4개 항목 — (1) Image `/Alternates` §6.16, (2) `JPXDecode` §6.8/§6.27, (3) Gray/RGB OutputIntent §6.4.1, (4) PDF/X-4p Annex A — 의 근본 구현 + 전 계층 하위 호환.
-> **커밋:** 미수행 (사용자 명시 요청 없음; 작업 트리 기준 기록).
+> **커밋:** `678ccced` (`feat: implement PDF/X-4 out-of-scope features (EX-01~EX-16)`) — 사용자 요청으로 구현 변경 전체 커밋 완료.
 
 ### 12.1 EX 단위 구현 요약
 
