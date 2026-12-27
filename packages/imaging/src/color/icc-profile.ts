@@ -17,13 +17,46 @@ export type IccProfileInfo = {
   size: number;
   /** Device class signature (header bytes 12–15), e.g. `prtr`. */
   deviceClass: string;
+  /** Alias of {@link deviceClass} (ICC profile class signature). */
+  profileClass: string;
   /** Data colour space signature (header bytes 16–19), trailing space preserved. */
   colorSpace: string;
+  /** Number of channels implied by {@link colorSpace}. */
+  channels: number;
   /** ICC version string, e.g. `2.4.0`. */
   version: string;
+  /** Raw ICC header version bytes 8–11. */
+  iccVersionBytes: Uint8Array;
+  /** Lowercase MD5 hex digest of the complete ICC profile bytes. */
+  md5Hex: string;
   /** True when this profile is a valid PDF/X-4 CMYK output profile. */
   isPdfx4CmykOutputProfile: boolean;
+  /** True when class is prtr/mntr/spac and colour space is CMYK/GRAY/RGB. */
+  isPdfx4OutputProfile: boolean;
 };
+
+/** ICC device class signatures accepted for PDF/X-4 OutputIntent profiles. */
+const PDFX4_OUTPUT_PROFILE_CLASSES: ReadonlySet<string> = new Set([
+  'prtr',
+  'mntr',
+  'spac',
+]);
+const PDFX4_OUTPUT_PROFILE_COLOR_SPACES: ReadonlySet<string> = new Set([
+  'CMYK',
+  'GRAY',
+  'RGB ',
+]);
+
+/**
+ * Checks whether an ICC device class signature is permitted for a PDF/X-4
+ * OutputIntent profile (ISO 15930-7 §6.4.1: `prtr`, `mntr`, or `spac`).
+ *
+ * @param deviceClass - Four-character ICC profile class signature.
+ * @returns True for `prtr`, `mntr`, and `spac`; false for `scnr`, `link`, etc.
+ * @throws This function does not throw.
+ */
+export const isPdfx4OutputIntentProfileClass = (deviceClass: string): boolean =>
+  PDFX4_OUTPUT_PROFILE_CLASSES.has(deviceClass);
 
 const ICC_TAG_TABLE_OFFSET = 128;
 const ICC_TAG_COUNT_BYTES = 4;
@@ -240,7 +273,8 @@ export const inspectIccProfile = (
 
   const deviceClass = readSignature(bytes, ICC_CLASS_OFFSET);
   const colorSpace = readSignature(bytes, ICC_COLOR_SPACE_OFFSET);
-  if (getIccColorSpaceChannelCount(colorSpace) === undefined) {
+  const channels = getIccColorSpaceChannelCount(colorSpace);
+  if (channels === undefined) {
     throw new Error(`ICC profile colour space "${colorSpace}" is unrecognized`);
   }
   const pcs = readSignature(bytes, ICC_PCS_OFFSET);
@@ -411,12 +445,20 @@ export const inspectIccProfile = (
     throw new Error(`ICC profile device class "${deviceClass}" is unrecognized`);
   }
 
+  const isPdfx4OutputProfile = PDFX4_OUTPUT_PROFILE_CLASSES.has(deviceClass)
+    && PDFX4_OUTPUT_PROFILE_COLOR_SPACES.has(colorSpace)
+    && !(deviceClass === 'mntr' && colorSpace === 'CMYK');
   return {
     size: declaredSize,
     deviceClass,
+    profileClass: deviceClass,
     colorSpace,
+    channels,
     version,
+    iccVersionBytes: new Uint8Array(bytes.subarray(ICC_VERSION_OFFSET, ICC_VERSION_OFFSET + ICC_UINT32_BYTES)),
+    md5Hex: createHash('md5').update(bytes).digest('hex'),
     isPdfx4CmykOutputProfile: isPrtrCmyk,
+    isPdfx4OutputProfile,
   };
 };
 

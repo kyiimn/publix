@@ -1,7 +1,7 @@
 import type { PDFPage } from 'pdf-lib';
 import { pushGraphicsState, popGraphicsState, translate, rotateDegrees, scale } from 'pdf-lib';
 import type { CMYKColor } from './draw-border.js';
-import { MM_TO_PT, toPdfCmyk } from './pdf-units.js';
+import { MM_TO_PT, toPdfTargetColor, type PdfColorTargetSpace } from './pdf-units.js';
 import { buildOpacityGraphicsStateOperator } from './opacity-gs.js';
 
 /**
@@ -38,6 +38,8 @@ export type TextDecoration = {
  */
 export type DrawTextDecorationsConfig = {
   decorations: TextDecoration[];
+  /** Target OutputIntent colour space (default 'CMYK'). */
+  targetColorSpace?: PdfColorTargetSpace;
   /** 유효 누적 회전 각도 (도, `[-180, 180)`). `undefined` = 회전 없음. */
   rotation?: number;
   /** 객체 불투명도 (0~1). 생략 또는 1이면 불투명 */
@@ -91,7 +93,7 @@ export const drawTextDecorations = (
   for (const deco of config.decorations) {
     if (deco.height <= 0 || deco.width <= 0) continue;
 
-    const color = toPdfCmyk(deco.color);
+    const color = toPdfTargetColor(deco.color, config.targetColorSpace);
 
     const wPt = deco.width * MM_TO_PT;
     const hPt = deco.height * MM_TO_PT;

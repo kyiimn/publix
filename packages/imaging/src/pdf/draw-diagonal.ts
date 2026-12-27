@@ -1,7 +1,7 @@
 import { LineCapStyle, pushGraphicsState, popGraphicsState } from 'pdf-lib';
 import type { PDFPage } from 'pdf-lib';
 import type { CMYKColor } from './draw-border.js';
-import { MM_TO_PT, toPdfCmyk } from './pdf-units.js';
+import { MM_TO_PT, toPdfTargetColor, type PdfColorTargetSpace } from './pdf-units.js';
 import { buildOpacityGraphicsStateOperator } from './opacity-gs.js';
 
 /**
@@ -38,6 +38,8 @@ export type TableDiagonal = {
  */
 export type DrawDiagonalsConfig = {
   diagonals: TableDiagonal[];
+  /** Target OutputIntent colour space (default 'CMYK'). */
+  targetColorSpace?: PdfColorTargetSpace;
   /** 객체 불투명도 (0~1). 생략 또는 1이면 불투명 */
   opacity?: number;
 };
@@ -81,7 +83,7 @@ export const drawDiagonals = (
   for (const diag of config.diagonals) {
     if (diag.width <= 0) continue;
 
-    const color = toPdfCmyk(diag.color);
+    const color = toPdfTargetColor(diag.color, config.targetColorSpace);
 
     const thicknessPt = diag.width * MM_TO_PT;
 

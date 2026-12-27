@@ -19,10 +19,10 @@ import {
   PDF_OUTPUT_INTENT_PRESET_LABELS,
   type PdfOutputIntentPresetId,
 } from '@publix/dto';
-import { getIccProfileId } from '@publix/imaging';
+import { getIccProfileId, getStandardSrgbIccProfile } from '@publix/imaging';
 import { isEnoentError } from '../classic-xref-reader.js';
 import { assertValidPdfx4OutputIntent } from './stamp-pdfx4.js';
-import { ICC_REGISTRY_URL, type Pdfx4OutputIntent } from './types.js';
+import { ICC_REGISTRY_URL, type OutputIntentColorSpace, type Pdfx4OutputIntent } from './types.js';
 
 const logger = createLogger('OutputIntentPresets');
 
@@ -48,8 +48,12 @@ export type Pdfx4OutputIntentPresetDefinition = {
   outputCondition: string;
   registryName?: typeof ICC_REGISTRY_URL;
   info?: string;
+  /** Expected OutputIntent colour space family (validated against the ICC header). */
+  colorSpace: OutputIntentColorSpace;
   /** Expected ICC Profile ID of the shipped profile (misplacement guard). */
-  expectedProfileId: string;
+  expectedProfileId?: string;
+  /** Use the deterministic built-in sRGB profile when the ICC file is absent. */
+  fallbackToStandardSrgb?: boolean;
 };
 
 /** All OutputIntent presets keyed by ID (must cover every dto preset ID). */
@@ -60,7 +64,18 @@ export const PDFX4_OUTPUT_INTENT_PRESETS: Readonly<Record<PdfOutputIntentPresetI
     outputConditionIdentifier: 'WAN-IFRAnewspaper26v5',
     outputCondition: PDF_OUTPUT_INTENT_PRESET_LABELS['wan-ifra-newspaper26v5'],
     info: 'WAN-IFRA newspaper printing condition (newspaper26v5)',
+    colorSpace: 'CMYK',
     expectedProfileId: '32359b033c207fdda891709ea3b9ccc8',
+  },
+  'wan-ifra-newspaper26v5-gray': {
+    id: 'wan-ifra-newspaper26v5-gray',
+    fileName: 'WAN-IFRAnewspaper26v5_gr.icc',
+    outputConditionIdentifier: 'WAN-IFRAnewspaper26v5_gr',
+    outputCondition: PDF_OUTPUT_INTENT_PRESET_LABELS['wan-ifra-newspaper26v5-gray'],
+    registryName: ICC_REGISTRY_URL,
+    info: 'WAN-IFRA Newspaper 26v5 Grayscale',
+    colorSpace: 'Gray',
+    expectedProfileId: '9221a968c1e23ee3430d28ccab4aa866',
   },
   fogra39: {
     id: 'fogra39',
@@ -68,6 +83,7 @@ export const PDFX4_OUTPUT_INTENT_PRESETS: Readonly<Record<PdfOutputIntentPresetI
     outputConditionIdentifier: 'FOGRA39',
     outputCondition: PDF_OUTPUT_INTENT_PRESET_LABELS.fogra39,
     registryName: ICC_REGISTRY_URL,
+    colorSpace: 'CMYK',
     expectedProfileId: 'e798cc1d9f659a6155ac35ad9ac383bb',
   },
   'japan-color-2001-coated': {
@@ -76,7 +92,18 @@ export const PDFX4_OUTPUT_INTENT_PRESETS: Readonly<Record<PdfOutputIntentPresetI
     outputConditionIdentifier: 'JC200103',
     outputCondition: PDF_OUTPUT_INTENT_PRESET_LABELS['japan-color-2001-coated'],
     registryName: ICC_REGISTRY_URL,
+    colorSpace: 'CMYK',
     expectedProfileId: '4cb167869183b59bbad20fb90ccf3e0c',
+  },
+  'srgb-iec61966-2-1': {
+    id: 'srgb-iec61966-2-1',
+    fileName: 'sRGB_IEC61966-2-1.icc',
+    outputConditionIdentifier: 'sRGB IEC61966-2.1',
+    outputCondition: PDF_OUTPUT_INTENT_PRESET_LABELS['srgb-iec61966-2-1'],
+    registryName: ICC_REGISTRY_URL,
+    info: 'sRGB IEC61966-2.1',
+    colorSpace: 'RGB',
+    fallbackToStandardSrgb: true,
   },
 };
 
@@ -143,12 +170,17 @@ export const loadPdfx4OutputIntent = async (options: {
   try {
     bytes = await readFile(iccPath);
   } catch (error) {
-    throw new Error(
-      isEnoentError(error)
-        ? `PDF/X-4 output intent ICC file is missing for preset "${definition.id}": ${iccPath}`
-        : `Failed to read PDF/X-4 output intent ICC file for preset "${definition.id}": ${iccPath} (${formatErrorMessage(error)})`,
-      { cause: error },
-    );
+    if (isEnoentError(error) && definition.fallbackToStandardSrgb === true) {
+      const fallback = getStandardSrgbIccProfile();
+      bytes = Buffer.isBuffer(fallback) ? Buffer.from(fallback) : Buffer.from(fallback);
+    } else {
+      throw new Error(
+        isEnoentError(error)
+          ? `PDF/X-4 output intent ICC file is missing for preset "${definition.id}": ${iccPath}`
+          : `Failed to read PDF/X-4 output intent ICC file for preset "${definition.id}": ${iccPath} (${formatErrorMessage(error)})`,
+        { cause: error },
+      );
+    }
   }
   const iccProfile = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const outputIntent: Pdfx4OutputIntent = {
@@ -157,14 +189,17 @@ export const loadPdfx4OutputIntent = async (options: {
     ...(definition.registryName !== undefined && { registryName: definition.registryName }),
     ...(definition.info !== undefined && { info: definition.info }),
     iccProfile,
+    colorSpace: definition.colorSpace,
     iccProfileName: definition.fileName,
   };
   assertValidPdfx4OutputIntent(outputIntent);
-  const profileId = getIccProfileId(iccProfile);
-  if (profileId.toLowerCase() !== definition.expectedProfileId.toLowerCase()) {
-    throw new Error(
-      `PDF/X-4 preset "${definition.id}" ICC Profile ID mismatch for ${definition.fileName}: expected ${definition.expectedProfileId}, got ${profileId}`,
-    );
+  if (definition.expectedProfileId !== undefined) {
+    const profileId = getIccProfileId(iccProfile);
+    if (profileId.toLowerCase() !== definition.expectedProfileId.toLowerCase()) {
+      throw new Error(
+        `PDF/X-4 preset "${definition.id}" ICC Profile ID mismatch for ${definition.fileName}: expected ${definition.expectedProfileId}, got ${profileId}`,
+      );
+    }
   }
   return outputIntent;
 };

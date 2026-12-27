@@ -7,8 +7,8 @@ import {
   scale,
   setLineWidth,
   setDashPattern,
-  setStrokingCmykColor,
-  setFillingCmykColor,
+  setStrokingColor,
+  setFillingColor,
   stroke,
   clipEvenOdd,
   endPath,
@@ -16,7 +16,7 @@ import {
   PDFOperatorNames,
 } from 'pdf-lib';
 import type { PDFPage } from 'pdf-lib';
-import { MM_TO_PT, toPdfCmyk } from './pdf-units.js';
+import { MM_TO_PT, toPdfTargetColor, type PdfColorTargetSpace } from './pdf-units.js';
 import {
   buildRoundedRectPdfPathOps,
   buildRoundedRectEdgePathOps,
@@ -61,6 +61,8 @@ export type CMYKColor = {
  */
 export type DrawBorderConfig = {
   color: CMYKColor;
+  /** Target OutputIntent colour space (default 'CMYK'). */
+  targetColorSpace?: PdfColorTargetSpace;
   /**
    * 프레임 위치·크기 (mm 단위, `PrintPostDataRect`와 동일).
    * `rotation`이 지정되면 `x`/`y`는 변환 적용 원점(T·로컬 (0,0))이고
@@ -136,7 +138,7 @@ export const drawBorder = (
   const tLeft = config.width.left * MM_TO_PT;
   const tRight = config.width.right * MM_TO_PT;
 
-  const borderColor = toPdfCmyk(config.color);
+  const borderColor = toPdfTargetColor(config.color, config.targetColorSpace);
 
   const getDash = (thick: number): number[] => {
     if (config.style === 'dashed') return [thick * 3, thick * 1.5];
@@ -180,7 +182,7 @@ export const drawBorder = (
               ]
             : []),
           setLineWidth(t),
-          setStrokingCmykColor(borderColor.cyan, borderColor.magenta, borderColor.yellow, borderColor.key),
+          setStrokingColor(borderColor),
           ...(dash.length > 0 ? [setDashPattern(dash, 0)] : []),
           ...buildEllipsePdfPathOps(rotated ? inset : baseX + inset, rotated ? inset : baseY + inset, pathW, pathH),
           stroke(),
@@ -319,7 +321,7 @@ export const drawBorder = (
     if (rectW > 0 && rectH > 0) {
       page.pushOperators(
         setLineWidth(tTop),
-        setStrokingCmykColor(borderColor.cyan, borderColor.magenta, borderColor.yellow, borderColor.key),
+        setStrokingColor(borderColor),
         ...(dash.length > 0 ? [setDashPattern(dash, 0)] : []),
         ...buildRoundedRectPdfPathOps(rectX, rectY, rectW, rectH, pathRadii),
         stroke(),
@@ -358,7 +360,7 @@ export const drawBorder = (
 
     if (config.style === 'solid') {
       page.pushOperators(
-        setFillingCmykColor(borderColor.cyan, borderColor.magenta, borderColor.yellow, borderColor.key),
+        setFillingColor(borderColor),
         ...outerPathOps,
         PDFOperator.of(PDFOperatorNames.FillEvenOdd, []),
       );
@@ -369,7 +371,7 @@ export const drawBorder = (
         ...outerPathOps,
         clipEvenOdd(),
         endPath(),
-        setStrokingCmykColor(borderColor.cyan, borderColor.magenta, borderColor.yellow, borderColor.key),
+        setStrokingColor(borderColor),
       );
 
       // 회전(y-down)에서는 경로 빌더의 'top'이 화면 하단, 'bottom'이 화면 상단이다.

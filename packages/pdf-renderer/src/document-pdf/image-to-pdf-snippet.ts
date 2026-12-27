@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import {
   PDFArray,
+  PDFBool,
   PDFDict,
   PDFDocument,
   PDFName,
@@ -59,6 +60,20 @@ type OriginalGroupInfo = {
  */
 const isTransparencyGroupDict = (value: unknown): value is PDFDict =>
   value instanceof PDFDict && value.lookup(PDFName.of('S')) === PDFName.of('Transparency');
+
+/**
+ * Resolves the first page's transparency `/Group` dictionary when present.
+ *
+ * @param doc - Loaded PDF document.
+ * @returns Transparency group dictionary, or `undefined`.
+ * @throws This function does not throw.
+ */
+const getFirstPageTransparencyGroup = (doc: PDFDocument): PDFDict | undefined => {
+  const raw = doc.getPages()[0]?.node.get(PDFName.of('Group'));
+  if (raw === undefined) return undefined;
+  const looked = doc.context.lookup(raw);
+  return isTransparencyGroupDict(looked) ? looked : undefined;
+};
 
 /**
  * Removes unused `/ICCBased` entries from a page's `/Resources /ColorSpace`
@@ -412,6 +427,7 @@ const copyTransparencyGroup = (
   inputPath: string,
   origGroup?: OriginalGroupInfo,
   errorPrefix = 'Pdfx4Artwork',
+  targetColorSpace?: 'CMYK' | 'Gray' | 'RGB',
 ): void => {
   const lookedUpGroup = srcDoc.context.lookup(sourceGroupRef);
   if (!isTransparencyGroupDict(lookedUpGroup)) return;
@@ -429,7 +445,17 @@ const copyTransparencyGroup = (
       }
       const origFamily = classifyGroupColorSpace(origGroup.doc, origCsRaw, inputPath, errorPrefix);
       const gsFamily = classifyGroupColorSpace(srcDoc, gsCsRaw, inputPath, errorPrefix);
-      if (origFamily !== gsFamily) {
+      const expectedTargetFamily: GroupColorSpaceFamily | undefined = targetColorSpace === 'CMYK'
+        ? 'CMYK'
+        : targetColorSpace === 'Gray'
+          ? 'Gray'
+          : targetColorSpace === 'RGB'
+            ? 'RGB'
+            : undefined;
+      if (
+        origFamily !== gsFamily
+        && !(expectedTargetFamily !== undefined && gsFamily === expectedTargetFamily && origFamily !== expectedTargetFamily)
+      ) {
         throw new Error(
           `${errorPrefix}: Ghostscript altered transparency /Group /CS incompatibly for ${inputPath} (original=${origFamily}, normalized=${gsFamily})`,
         );
@@ -449,7 +475,7 @@ const copyTransparencyGroup = (
     const gsCsRaw = lookedUpGroup.get(PDFName.of('CS'));
     if (gsCsRaw !== undefined) {
       const gsFamily = classifyGroupColorSpace(srcDoc, gsCsRaw, inputPath, errorPrefix);
-      if (gsFamily === 'RGB') {
+      if (gsFamily === 'RGB' && targetColorSpace !== 'RGB') {
         throw new Error(
           `${errorPrefix}: normalized EPS transparency /Group /CS is RGB for ${inputPath}`,
         );
@@ -606,6 +632,47 @@ type SnippetOptions = {
    * to `convertImageToPdf`/`buildGhostscriptPdfx4Args`.
    */
   artwork?: { pdfx4: Pdfx4ArtworkOptions };
+};
+
+/**
+ * Removes `/DefaultForPrinting true` from every Image XObject `/Alternates`
+ * entry so the embedded overlay never claims an alternate should be printed
+ * in place of the primary image (ISO 15930-7 §6.16).
+ *
+ * @param doc - Source artwork document about to be embedded into a PDF/X-4 snippet.
+ * @returns Number of `/DefaultForPrinting` entries removed.
+ * @throws This function does not throw.
+ */
+const normalizeImageAlternatesForPdfx4 = (doc: PDFDocument): number => {
+  let removed = 0;
+  const context = doc.context;
+  const seenAlternates = new Set<PDFArray>();
+  const normalizeAlternatesArray = (raw: unknown): void => {
+    const resolved = raw instanceof PDFRef ? context.lookup(raw) : raw;
+    if (!(resolved instanceof PDFArray) || seenAlternates.has(resolved)) return;
+    seenAlternates.add(resolved);
+    for (let i = 0; i < resolved.size(); i++) {
+      const entryRaw = resolved.get(i);
+      const entry = entryRaw instanceof PDFRef ? context.lookup(entryRaw) : entryRaw;
+      if (!(entry instanceof PDFDict)) continue;
+      const dfpRaw = entry.get(PDFName.of('DefaultForPrinting'));
+      if (dfpRaw === undefined) continue;
+      const dfp = dfpRaw instanceof PDFRef ? context.lookup(dfpRaw) : dfpRaw;
+      if (dfp instanceof PDFBool && dfp.asBoolean() === true) {
+        entry.delete(PDFName.of('DefaultForPrinting'));
+        removed += 1;
+      }
+    }
+  };
+  for (const [, obj] of context.enumerateIndirectObjects()) {
+    const dict = obj instanceof PDFStream ? obj.dict : obj instanceof PDFDict ? obj : undefined;
+    if (dict === undefined) continue;
+    const subtype = dict.lookup(PDFName.of('Subtype'));
+    if (!(subtype instanceof PDFName) || subtype.decodeText() !== 'Image') continue;
+    const alternates = dict.get(PDFName.of('Alternates'));
+    if (alternates !== undefined) normalizeAlternatesArray(alternates);
+  }
+  return removed;
 };
 
 const PDF_NAME_RESOURCES = PDFName.of('Resources');
@@ -819,13 +886,17 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
     // Run AD-7 RGB inspection BEFORE `getImageMeta` so rejected artwork never wastes ImageMagick work.
     // For `.pdf` and PDF-compatible `.ai` inputs, retain the parsed `PDFDocument` so PDF/X-4
     // `/Group` restoration never reads or parses the file a second time.
+    const artworkTargetColorSpace = x4Artwork?.targetColorSpace ?? 'CMYK';
     const origPdfDoc = ext === '.pdf' || isPdfCompatibleAi
-      ? await inspectPdfFileRgb(inputPath)
+      ? await inspectPdfFileRgb(inputPath, { targetColorSpace: artworkTargetColorSpace })
       : undefined;
     if (origPdfDoc === undefined) {
       await inspectArtworkFileRgb(
         inputPath,
-        effectiveRejectLegacyAi !== undefined ? { rejectLegacyAi: effectiveRejectLegacyAi } : undefined,
+        {
+          ...(effectiveRejectLegacyAi !== undefined && { rejectLegacyAi: effectiveRejectLegacyAi }),
+          targetColorSpace: artworkTargetColorSpace,
+        },
       );
     }
 
@@ -867,6 +938,16 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
         throw error;
       }
       repairIndirectLengthStreamsForPdfLib(loadedArtworkDoc, srcPdfBytes);
+      let normalizedAlternateCount = 0;
+      if (artworkProfile === 'pdfx4') {
+        normalizedAlternateCount = normalizeImageAlternatesForPdfx4(loadedArtworkDoc);
+        if (normalizedAlternateCount > 0) {
+          logger.warn('Normalized Image /Alternates /DefaultForPrinting true for PDF/X-4 overlay', {
+            inputPath,
+            removedCount: normalizedAlternateCount,
+          });
+        }
+      }
       if (artworkProfile === 'pdfx1a') {
         const strippedCount = stripUnusedIccColorSpaces(loadedArtworkDoc);
         if (strippedCount > 0) {
@@ -876,22 +957,38 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
           });
         }
       }
-      const allViolations = await lintPdfx4ArtworkFile(srcPdfBytes, {
+      const lintBytes = normalizedAlternateCount > 0
+        ? await loadedArtworkDoc.save({ useObjectStreams: false })
+        : srcPdfBytes;
+      const lintColorSpace = artworkTargetColorSpace === 'Gray'
+        ? 'DeviceGray'
+        : artworkTargetColorSpace === 'RGB'
+          ? 'DeviceRGB'
+          : 'DeviceCMYK';
+      const allViolations = await lintPdfx4ArtworkFile(lintBytes, {
         outputIntentProfileId: options.artwork.pdfx4.outputIntentProfileId,
         profile: artworkProfile,
+        outputIntentColorSpace: lintColorSpace,
         ...(options.artwork.pdfx4.spotColorPolicy !== undefined && {
           spotColorPolicy: options.artwork.pdfx4.spotColorPolicy,
         }),
       });
-      const violations = artworkProfile === 'pdfx1a'
+      const baseViolations = artworkProfile === 'pdfx1a'
         ? allViolations.filter((v) => v.ruleId !== 'R-X1A-TRANSPARENCY')
         : allViolations;
-      if (artworkProfile === 'pdfx1a' && violations.length < allViolations.length) {
+      if (artworkProfile === 'pdfx1a' && baseViolations.length < allViolations.length) {
         logger.debug('Deferring pre-flatten PDF/X-1a transparency violations to final validation', {
           inputPath,
-          deferredCount: allViolations.length - violations.length,
+          deferredCount: allViolations.length - baseViolations.length,
         });
       }
+      const deferGroupColorSpaceLint = artworkProfile === 'pdfx4'
+        && origPdfDoc !== undefined
+        && getFirstPageTransparencyGroup(origPdfDoc) !== undefined
+        && getFirstPageTransparencyGroup(loadedArtworkDoc) !== undefined;
+      const violations = deferGroupColorSpaceLint
+        ? baseViolations.filter((v) => v.ruleId !== 'R-TRANSPARENCY-GROUP')
+        : baseViolations;
       if (violations.length > 0) {
         const detail = violations.map((v) => `${v.ruleId}: ${v.message}`).join('; ');
         throw new Error(`${artworkPrefix}: ${inputPath} — ${detail}`);
@@ -956,7 +1053,16 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
             `${artworkPrefix}: cannot preserve transparency /Group on non-stream embedded Form for ${inputPath}`,
           );
         }
-        copyTransparencyGroup(srcDoc, pdfDoc, sourceGroupRef, form, inputPath, origGroupInfo, artworkPrefix);
+        copyTransparencyGroup(
+          srcDoc,
+          pdfDoc,
+          sourceGroupRef,
+          form,
+          inputPath,
+          origGroupInfo,
+          artworkPrefix,
+          x4Artwork?.targetColorSpace,
+        );
       } else if (origGroupInfo !== undefined) {
         if (isOpaquePageWithoutTransparency(origGroupInfo.doc)) {
           logger.debug('Ghostscript optimized away unused transparency /Group on opaque page', { inputPath });

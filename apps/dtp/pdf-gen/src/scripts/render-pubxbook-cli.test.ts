@@ -144,6 +144,22 @@ describe("WP-17: render-pubxbook-cli PDF/X flags", () => {
       "--company", "comp-1",
       "--spot-color-policy", "invalid",
     ])).toThrow(/spot-color-policy/);
+
+    const jpx = parseArgs([
+      "--book", "tmp/book.pubxbook",
+      "--out", "tmp/out.pdf",
+      "--company", "comp-1",
+      "--pdfx4", "fogra39",
+      "--jpx-policy", "preserve",
+    ]);
+    expect(jpx).toMatchObject({ pdfx4: "fogra39", jpxPolicy: "preserve" });
+    expect(() => parseArgs([
+      "--book", "tmp/book.pubxbook",
+      "--out", "tmp/out.pdf",
+      "--company", "comp-1",
+      "--pdfx4", "fogra39",
+      "--jpx-policy", "invalid",
+    ])).toThrow(/jpx-policy/);
   });
 
   it("FC-15: warns when --spot-color-policy is passed without --pdfx4/--pdfx1a", () => {
@@ -172,11 +188,12 @@ describe("WP-17: render-pubxbook-cli PDF/X flags", () => {
     const pdfx4Out = join(dir, "x4.pdf");
     await renderPubxbook({
       book: resolve("tmp/book.pubxbook"),
-      out: pdfx4Out,
+      out: join(dir, "x4.pdf"),
       companyUid: "comp-1",
       titleUid: "title-1",
       pdfx4: "fogra39",
       spotColorPolicy: "preserve",
+      jpxPolicy: "preserve",
     });
     expect(mocks.resolveIccDir).toHaveBeenCalledWith(expect.objectContaining({
       packageName: "@publix/dtp-pdf-gen",
@@ -191,6 +208,7 @@ describe("WP-17: render-pubxbook-cli PDF/X flags", () => {
         documentTitle: "title-1",
         documentKey: resolve("tmp/book.pubxbook"),
         spotColorPolicy: "preserve",
+        jpxPolicy: "preserve",
       }),
     }));
     expect(mocks.generateBookPdf.mock.calls[0]?.[0]).not.toHaveProperty("pdfx1a");

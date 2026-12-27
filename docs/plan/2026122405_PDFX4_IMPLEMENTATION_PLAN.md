@@ -65,7 +65,7 @@ inlineImages → extractPostData → renderPdf.drawImageItems(render-pdf.ts:436-
 | ImageMagick            | 7.1.2-38(`magick`)                                                                                                                                                                                                                                                                                                                                                                        |
 | pdf-lib                | 1.17.1(`@pdf-lib/fontkit` 포함)                                                                                                                                                                                                                                                                                                                                                           |
 | 로컬 검증 도구         | `qpdf`·`verapdf`·`mutool` 없음. `pdftotext` 있음                                                                                                                                                                                                                                                                                                                                          |
-| 저장소 ICC             | `apps/cts/pdf-gen/icc/` 및 `apps/dtp/pdf-gen/icc/`(양쪽 바이트 동일): `WAN-IFRAnewspaper26v5.icc`(`prtr`/`CMYK`, v2.1.0, Profile ID 0), `ISOcoated_v2_eci.icc`(`prtr`/`CMYK`, v2.4.0, 저장 Profile ID `e798cc1d9f659a6155ac35ad9ac383bb`), `JapanColor2001Coated.icc`(`prtr`/`CMYK`, v2.1.0, Profile ID 0), `WAN-IFRAnewspaper26v5_gr.icc`(`prtr`/`GRAY`, v2.4.0 — 출력 의도로 거부 대상) |
+| 저장소 ICC             | `apps/cts/pdf-gen/icc/` 및 `apps/dtp/pdf-gen/icc/`(양쪽 바이트 동일): `WAN-IFRAnewspaper26v5.icc`(`prtr`/`CMYK`, v2.1.0, Profile ID 0), `ISOcoated_v2_eci.icc`(`prtr`/`CMYK`, v2.4.0, 저장 Profile ID `e798cc1d9f659a6155ac35ad9ac383bb`), `JapanColor2001Coated.icc`(`prtr`/`CMYK`, v2.1.0, Profile ID 0), `WAN-IFRAnewspaper26v5_gr.icc`(`prtr`/`GRAY`, v2.4.0 — 2026-12-28 EX-07~EX-11에서 Gray OutputIntent로 지원 완료) |
 | 패키지 해석            | 두 앱 모두 `@publix/pdf-renderer`를 TS 소스로 소비한다(`main: ./src/index.ts`, `dist` 없음). DTP 운영 빌드는 `vite build`가 소스를 번들한다                                                                                                                                                                                                                                               |
 | 테스트·커버리지 의존성 | `packages/imaging/vitest.config.ts`·`packages/pdf-renderer/vitest.config.ts`에 `lines/functions/branches: 80` 임계값이 설정되어 있다. 양쪽 `package.json`에 `vitest` 및 `@vitest/coverage-v8` `^3.2.6`이 선언되어 있다.                                                                                                                                                                   |
 
@@ -88,7 +88,7 @@ inlineImages → extractPostData → renderPdf.drawImageItems(render-pdf.ts:436-
 ### 2.2 목표가 아닌 것(별도 후속 과제 — §10)
 
 - **PDF/X-1a 출력 모드 및 투명도 평탄화(flattening)** — ISO 15930-1(투명도 금지)은 별도 규격이며 `pdf-lib`/TypeScript만으로 Adobe급 벡터 평탄화 엔진을 구현할 수 없다. 상용 엔진을 사용하지 않는 전제에서의 Ghostscript 평탄화 한계와 현실적인 대안 전략(투명도 사전 감지 경고 + 명시적 평탄화 + 사후 무결성 검증)은 **§10**에 상세히 기록한다.
-- **PDF/X-4p (외부 ICC 프로파일 참조)** — `DestOutputProfileRef` 기반 외부 참조 방식은 단일 파일 납품 목적과 맞지 않고 국내 인쇄소 수요가 낮아 **§10**에 별도 기록한다.
+- **PDF/X-4p (외부 ICC 프로파일 참조)** — 초기에는 **§10**에 별도 기록했으나, 2026-12-28 EX-12~EX-15에서 완전 지원했다(상세 §10.2·§12).
 
 _(이전 v1 범위 밖이었던 래스터 색관리 변환, 중복 ICC 스트림 제거, DTP `OutputPreset` 기본값, DTP 화면 UI 선택, 특별색 보존 `preserve`는 모두 현재 구현 계획에 포함되었다.)_
 
@@ -1463,8 +1463,8 @@ Ghostscript는 `-dCompatibilityLevel=1.3` 또는 `-dHaveTransparency=false`로 �
 
 ### 10.2 PDF/X-4p (외부 ICC 프로파일 참조)
 
-- PDF/X-4p는 OutputIntent에 ICC 바이트를 내장(`DestOutputProfile`)하는 대신 외부 프로파일 참조(`DestOutputProfileRef`)를 둔다.
-- 기술적 구현 난이도는 낮으나, 인쇄소가 외부 ICC URL/파일을 별도로 확보·일치시켜야 하므로 단일 파일 납품 안정성이 떨어지고 국내 인쇄소 수요가 거의 없다. 실제 요구 고객이 생길 때만 별도 과제로 착수한다.
+- **상태 (2026-12-28): 지원 완료 (EX-12~EX-15).** OutputIntent에 ICC 바이트를 내장(`DestOutputProfile`)하는 대신 외부 프로파일 참조(`DestOutputProfileRef`)를 두는 PDF/X-4p (ISO 15930-7 Annex A)를 구현했고, 로컬 ICC와 `/CheckSum`을 대조해 임베딩 `PDF/X-4`로 자동 승격하는 `promotePdfx4pToEmbedded` 유틸리티까지 제공한다. 상세 구현·검증 로그는 §12 참조.
+- 초기 검토 당시에는 단일 파일 납품 안정성·국내 수요를 근거로 후속 과제로 분리했으나, 2026-12-28 요청에 따라 `EX-12`~`EX-15`로 전량 구현했다.
 
 ---
 
@@ -3331,3 +3331,72 @@ _(신규 `packages/imaging` 표본 테스트 4파일, `packages/pdf-renderer` �
      - `pnpm --filter @publix/pdf-renderer test` — **60/60 파일, 643/643 테스트 통과**.
      - `pnpm --filter @publix/cts-pdf-gen typecheck` — **오류 0건**.
      - `pnpm --filter @publix/cts-pdf-gen test` — **4/4 파일, 51/51 테스트 통과**.
+
+---
+
+## 12. EX-01~EX-16 의도된 범위 외 4개 항목 완전 해소 작업 로그 (2026-12-28)
+
+> **기준 리비전:** `publix` HEAD `934d2c1` (기존 Critical/High/Medium 결함 0건 상태)
+> **작업 범위:** ISO 15930-7:2010 의도된 범위 외 4개 항목 — (1) Image `/Alternates` §6.16, (2) `JPXDecode` §6.8/§6.27, (3) Gray/RGB OutputIntent §6.4.1, (4) PDF/X-4p Annex A — 의 근본 구현 + 전 계층 하위 호환.
+> **커밋:** 미수행 (사용자 명시 요청 없음; 작업 트리 기준 기록).
+
+### 12.1 EX 단위 구현 요약
+
+1. **EX-01/EX-02 — Image `/Alternates` §6.16**
+   - `packages/pdf-renderer/src/document-pdf/pdf-resource-walker.ts`: Image XObject `/Alternates` 배열·각 항목의 `/DefaultForPrinting`(boolean/null/비정상 타입·깨진 참조·비딕셔너리)을 정밀 수집하는 `collectImageAlternates` 추가. 명시적 PDF `null`은 부재와 동일 처리.
+   - `packages/pdf-renderer/src/document-pdf/pdfx4/rules.ts`: `evaluateImageAlternates` 순수 규칙(`R-IMAGE-ALTERNATES`) 추가 — `/DefaultForPrinting true`만 정밀 금지, 비배열/비딕셔너리/비불리언 거부, 빈 배열·false·생략 통과. `evaluateStreamRules`는 Form XObject의 `/Alternates`만 계속 `R-XOBJECT`로 금지.
+   - `packages/pdf-renderer/src/document-pdf/image-to-pdf-snippet.ts`: 외부 PDF 오버레이 시 `DefaultForPrinting true` 항목을 제거(또는 false화)하는 `normalizeImageAlternatesForPdfx4` + 경고 로그 추가, 정규화 시 재직렬화된 바이트로 lint 수행.
+   - 테스트: `rules.test.ts` §6.16 단위 케이스, `validate-pdfx4.test.ts` 6종 케이스(생략/false/true/간접 참조/null/빈 배열/비배열/비딕셔너리/비불리언) 추가.
+
+2. **EX-03/EX-04/EX-05/EX-06 — `JPXDecode` §6.8/§6.27**
+   - 신규 `packages/pdf-renderer/src/document-pdf/pdfx4/jpx-parser.ts` + `jpx-parser.test.ts`: 순수 TS(`Uint8Array`/`DataView`) JP2/JPX 박스 파서(`ihdr`, `bpcc`, `colr` meth 1/2/3, `cdef`, `pclr`, `ftyp`, 32/64-bit/EOF 박스, 최대 4096 박스/깊이/바운드 가드, 1~16bit·signed 판정, raw J2K 거부). Ghostscript preserve 출력의 trailing LF 패딩도 안전 처리.
+   - `pdf-resource-walker.ts`: Image XObject 필터 체인에서 `JPXDecode` 앞의 무손실 래퍼 필터만 디코드해 순수 JP2/JPX 바이트를 추출(`extractJpxStreamBytes`), 후속 필터 체인 malformed 기록, `/SMaskInData`·`/SMask`·`/ColorSpace`·`/BitsPerComponent` 수집. `cdef` opacity(1/2) + `/SMaskInData 1|2` 시 페이지 투명도 감지.
+   - `pdf-resource-walker.ts`의 모든 reader(`pdf-buffer-reader`, `pdf-lib-node-reader`, 스트리밍 `validate-helpers`)에 원문 스트림 읽기(`readRawStream`) 추가.
+   - `rules.ts`/`validate-pdfx4.ts`: `evaluateJpxImage`(`R-JPX-STREAM`) — malformed chain, 파서 실패, signed/24-bit 초과, `colr` 부재·미지원 enum·잘못된 ICC(>4.2), PDF `/ColorSpace` 채널 수 불일치, `/SMask`+`/SMaskInData>0` 충돌, `SMaskInData` 값 검증. `evaluateFilterValue`는 Image XObject(pdfx4)만 JPX 허용, 인라인/비이미지/PDF-X-1a는 계속 금지.
+   - `types.ts`/`imaging`/`render-pdf.ts`/`image-to-pdf-snippet.ts`: `jpxPolicy?: 'reencode' | 'preserve'`(기본 `'reencode'`) 도입. `preserve` 시 Ghostscript `-dPassThroughJPXImages=true` + `-dMaxInlineImageSize=0`으로 JPX 스트림 보존, `reencode` 시 기존 Flate 정규화 유지.
+   - 테스트: 파서 9건, 검증기 정상 sRGB/ICC CMYK/Flate 래퍼·raw J2K·signed·24bit·필터 체인·colr 부재·SMask 충돌·채널 불일치·투명도 그룹 연동 케이스, imaging 인자 테스트 추가. 실제 JP2(`opj_compress` 4ch CMYK)로 `reencode`/`preserve` 오버레이 파이프라인 E2E 확인(save 보존 시 `JPXDecode` 잔존, validate 통과).
+
+3. **EX-07~EX-11 — Gray/RGB OutputIntent §6.4.1**
+   - `packages/imaging/src/color/icc-profile.ts` + `color/index.ts`: `profileClass`, `channels`, `iccVersionBytes`, `md5Hex`, `isPdfx4OutputProfile` 추가, `isPdfx4OutputIntentProfileClass(prtr/mntr/spac)` 추가. `mntr/CMYK`는 거부.
+   - `pdfx4/types.ts`: `OutputIntentColorSpace = 'CMYK' | 'Gray' | 'RGB'`, `getOutputIntentChannelCount`, `outputIntentColorSpaceFromIcc`, `Pdfx4OutputIntent.colorSpace?` 추가.
+   - `output-intent-presets.ts` + DTO `PDF_OUTPUT_INTENT_PRESET_IDS`: `wan-ifra-newspaper26v5-gray`(`WAN-IFRAnewspaper26v5_gr.icc`, `Gray`, MD5 expectedProfileId) 및 `srgb-iec61966-2-1`(`sRGB IEC61966-2.1`, `RGB`, 표준 sRGB 폴백) 등록. `loadPdfx4OutputIntent`가 ICC 헤더 색공간과 기대 프리셋 색공간 일치를 검증하고 `colorSpace`를 채움. `sRGB IEC61966-2.1` 레지스트리 식별자 공백 예외 추가.
+   - `stamp-pdfx4.ts`: `/DestOutputProfile /N`을 4 고정에서 1/3/4 동적으로 변경, ICC 클래스/색공간 검증.
+   - `render-pdf.ts`/`print-marks.ts`: `createColorEmitter`로 CMYK/Gray/RGB 색 연산자 분기(CMYK는 기존 `cmyk()` 바이트 동일, Gray는 `1 - min(1, k + .30c + .59m + .11y)` `g/G`, RGB는 `(1-c)(1-k)` 등 `rg/RG`). 페이지 투명도 `/Group /CS`를 `DeviceCMYK`/`DeviceGray`/`DeviceRGB` 동적 지정. 인쇄 마크는 CMYK 기존 유지, Gray `0 G`, RGB `0 0 0 RG`. 공용 `@publix/imaging` draw-* 프리미티브 전체에 `targetColorSpace` 전파.
+   - `packages/imaging/src/image/image-to-pdf.ts`: `targetColorSpace` 도입, Ghostscript `ColorConversionStrategy/ProcessColorModel/Default*Profile`, ImageMagick `-colorspace Gray/sRGB` 및 ICC 체인 일반화.
+   - `image-to-pdf-snippet.ts`/`find-rgb-in-artwork.ts`: 비-CMYK OutputIntent에서 금지 장치 색공간(Gray: DeviceCMYK/DeviceRGB, RGB: DeviceCMYK)을 탐지·경고 후 Ghostscript 변환 경로로 전달.
+   - `rules.ts`/`validate-pdfx4.ts`/`walker`: OutputIntent `/N`을 `{1,3,4}` 허용 + ICC `channels` 일치 검증, 동적 장치 색공간 매트릭스(`R-COLORSPACE`), 페이지 투명도 그룹 `/CS` 정합성(`R-TRANSPARENCY-GROUP`) 검증. 기존 `R-CS-DEVICE`/`R-GROUP` 호환 ruleId 유지.
+   - 테스트: `output-intent-presets.test.ts` Gray/RGB·폴백·ICC 메타데이터, `validate-pdfx4.test.ts` Gray/RGB 통과·DeviceCMYK 주입 실패·Group CS 불일치, `render-pdf-pdfx4.test.ts` Gray/RGB 실제 렌더 검증(동적 `/N`, `0 G`/`0 0 0 RG`, `/Group /CS`), imaging 인자 테스트 추가.
+
+4. **EX-12~EX-15 — PDF/X-4p Annex A**
+   - `types.ts`/`xmp-metadata.ts`: `Pdfx4ConformanceMode`, `ExternalOutputProfileRef`, `Pdfx4Options.conformance/externalProfileRef`, XMP `gtsPdfxVersion` 입력/출력(`PDF/X-4p`).
+   - `stamp-pdfx4.ts`: PDF/X-4p 사전 검증(필수 ref, profileName, profileCs, 32 hex checksum, 8 hex ICCVersion, http(s) URL, 로컬 ICC MD5 교차검증) 및 `/DestOutputProfileRef` 간접 딕셔너리(`/ProfileName`, `/ProfileCS`, `/CheckSum`, `/ICCVersion`, `/URLs` Filespec/URL) 생성, `/DestOutputProfile` 미기재, Info/XMP/trailer ID `PDF/X-4p`.
+   - `walker`/`rules`/`validate-pdfx4`: `collectOutputIntentProfileRef`(명시적 null=부재), `evaluatePdfx4pProfileRef`(`R-PDFX4P-PROFILE-REF`): DestOutputProfile 동시 존재 금지, ref 딕셔너리·ProfileName·ProfileCS·CheckSum 16바이트·ICCVersion 4바이트/주버전≤4·URLs 비어있음/FS URL/유효 http(s) URL 검증. `/ProfileCS`를 장치 색공간 매트릭스에 연동. XMP/Info `PDF/X-4`|`PDF/X-4p` 허용 및 일치 검증.
+   - 신규 `promote-pdfx4p.ts` + 테스트 + `pdfx4/index.ts` export: `iccDir` 재귀 `.icc/.icm` MD5 인덱스, 입력 `/CheckSum` 대조, 일치 로컬 ICC 임베딩, `/DestOutputProfileRef` 삭제, Info/XMP `PDF/X-4` 갱신, 저장 후 `validatePdfx4` 통과 보장. 불일치 시 `No matching local ICC profile found for PDF/X-4p CheckSum <hex>`.
+   - DTO/CLI/CTS 전파: `packages/dtp/dto/output-job.schema.ts`(jpxPolicy, conformance, externalProfileRef + 4p 필수 superRefine) 및 `preset-resolution.ts`, `apps/dtp/pdf-gen/src/daemon/output-job-worker.ts`, `render-pubxbook-cli.ts`(`--jpx-policy`), `apps/cts/pdf-gen/src/lib/print-control.ts`/`press.ts`(`PDFX4_JPX_POLICY` env + output override, 기본 `reencode`).
+   - 테스트: XMP, stamp 4p 생성/검증 오류, validator 4p CMYK/Gray/RGB 통과·오류 케이스·색공간 매트릭스, promote 성공/불일치 실패, renderPdf 4p E2E, DTO/CLI/CTS 전파 테스트 추가.
+
+### 12.2 검증 결과 (2026-12-28)
+
+| 대상 | 결과 |
+| --- | --- |
+| `pnpm --filter @publix/imaging typecheck` | 오류 0건 |
+| `pnpm --filter @publix/imaging test` | **24/24 파일, 251/251 테스트 통과** |
+| `pnpm --filter @publix/pdf-renderer typecheck` | 오류 0건 |
+| `pnpm --filter @publix/pdf-renderer test` | **65/65 파일, 724/724 테스트 통과** |
+| `pnpm --filter @publix/dtp-pdf-gen typecheck` | 오류 0건 |
+| `pnpm --filter @publix/dtp-pdf-gen test` | **4/4 파일, 45/45 테스트 통과** |
+| `pnpm --filter @publix/cts-pdf-gen typecheck` | 오류 0건 |
+| `pnpm --filter @publix/cts-pdf-gen test` | **7/7 파일, 77/77 테스트 통과** |
+| `packages/dtp/dto` output-job 테스트 | **35/35 통과** |
+| E2E 조합 1 (CMYK fogra39 + spot preserve + Alternates false) | 실파일 stamp→validate 통과 |
+| E2E 조합 2 (CMYK fogra39 + JPXDecode + jpxPolicy reencode) | 실제 JP2(`opj_compress` 4ch CMYK) renderPdf→validate 통과, `JPXDecode` 제거(Flate 정규화) 확인 |
+| E2E 조합 3 (CMYK fogra39 + JPXDecode + jpxPolicy preserve) | 실제 JP2 renderPdf→validate 통과, `JPXDecode` 보존 확인 |
+| E2E 조합 4 (Gray wan-ifra + PDF/X-4 + 투명도 `/Group /CS /DeviceGray`) | renderPdf→validate 통과(영구 테스트) |
+| E2E 조합 5 (RGB srgb + PDF/X-4 + 투명도 `/Group /CS /DeviceRGB`) | renderPdf→validate 통과(영구 테스트) |
+| E2E 조합 6 (CMYK fogra39 + PDF/X-4p → `promotePdfx4pToEmbedded` → PDF/X-4) | promote→validate 통과(영구 테스트) |
+| Adobe Acrobat Preflight 외부 검사 | **미수행** — Linux 작업 환경에 Adobe Acrobat/verapdf 미설치. 자동 검증은 전부 통과했으나 외부 상용 프리플라이트는 수동 게이트로 남음 |
+
+### 12.3 문서 갱신
+
+- `apps/cts/pdf-gen/docs/press-pdf-generation.md`: ICC 프리셋 목록(Gray/RGB), §12.2 프리셋 표, §12.4 파이프라인 설명, §12.5 한계/지원 완료(EX-01~EX-16) 및 `PDFX4_JPX_POLICY` 환경변수 갱신.
+- 본 문서 §10.2 PDF/X-4p 상태를 "지원 완료 (EX-12~EX-15)"로 갱신하고 본 §12 작업 로그를 추가.

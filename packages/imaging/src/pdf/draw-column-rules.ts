@@ -8,7 +8,7 @@ import {
 } from 'pdf-lib';
 import type { PDFPage } from 'pdf-lib';
 import type { BorderStyle, CMYKColor } from './draw-border.js';
-import { MM_TO_PT, toPdfCmyk } from './pdf-units.js';
+import { MM_TO_PT, toPdfTargetColor, type PdfColorTargetSpace } from './pdf-units.js';
 import { buildOpacityGraphicsStateOperator } from './opacity-gs.js';
 
 export type ColumnRulePdfSegment = {
@@ -23,6 +23,8 @@ export type ColumnRulePdfSegment = {
 
 export type DrawColumnRulesConfig = {
   rules: ColumnRulePdfSegment[];
+  /** Target OutputIntent colour space (default 'CMYK'). */
+  targetColorSpace?: PdfColorTargetSpace;
   rotation?: number;
   opacity?: number;
 };
@@ -45,7 +47,7 @@ export const drawColumnRules = (
     for (const rule of config.rules) {
       const isHorizontal = rule.x2 !== undefined && rule.x2 > rule.x;
       if (rule.width <= 0 || (!isHorizontal && rule.y2 <= rule.y1)) continue;
-      const color = toPdfCmyk(rule.color);
+      const color = toPdfTargetColor(rule.color, config.targetColorSpace);
       const thicknessPt = rule.width * MM_TO_PT;
       const dash =
         rule.style === 'dashed'

@@ -9,7 +9,7 @@ const baseInput = {
   createdAt: new Date('2026-12-24T01:02:03.456Z'),
 };
 
-const buildText = (overrides: Partial<typeof baseInput> = {}): string =>
+const buildText = (overrides: Partial<Parameters<typeof buildPdfx4XmpMetadata>[0]> = {}): string =>
   buildPdfx4XmpMetadata({ ...baseInput, ...overrides }).toString('utf8');
 
 describe('buildPdfx4XmpMetadata — PDF/X-4 XMP 패킷', () => {
@@ -49,6 +49,13 @@ describe('buildPdfx4XmpMetadata — PDF/X-4 XMP 패킷', () => {
       expect(text).toContain(fragment);
     }
     expect(text).not.toContain('pdfxid:GTS_PDFXConformance');
+  });
+
+  it('gtsPdfxVersion으로 PDF/X-4p를 기록하고 잘못된 값은 거부한다', () => {
+    const pdfx4p = buildText({ gtsPdfxVersion: 'PDF/X-4p' });
+    expect(pdfx4p).toContain('<pdfxid:GTS_PDFXVersion>PDF/X-4p</pdfxid:GTS_PDFXVersion>');
+    expect(pdfx4p).not.toContain('<pdfxid:GTS_PDFXVersion>PDF/X-4</pdfxid:GTS_PDFXVersion>');
+    expect(() => buildText({ gtsPdfxVersion: 'PDF/X-3' as 'PDF/X-4' })).toThrow('PDF/X-4p');
   });
 
   it('제목·producer·creatorTool에 XML 특수 문자를 넣으면 이스케이프한다', () => {

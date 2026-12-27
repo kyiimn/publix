@@ -614,4 +614,50 @@ describe('WP-16: export PDF/X artwork flags schema', () => {
       pdfx4: { outputIntent: 'fogra39', rejectLegacyAi: 'yes' },
     }).success).toBe(false);
   });
+
+  it('EX-15: accepts jpxPolicy/conformance/externalProfileRef and requires externalProfileRef for PDF/X-4p', () => {
+    const externalProfileRef = {
+      profileName: 'ISO Coated v2 (ECI)',
+      profileCs: 'CMYK',
+      checkSumHex: 'a'.repeat(32),
+      iccVersionHex: '02100000',
+      urls: ['https://example.com/profile.icc'],
+    };
+    expect(exportPdfOptionsSchema.safeParse({
+      pdfx4: {
+        outputIntent: 'fogra39',
+        jpxPolicy: 'preserve',
+        conformance: 'PDF/X-4p',
+        externalProfileRef,
+      },
+    }).success).toBe(true);
+    expect(exportPdfOptionsSchema.safeParse({
+      pdfx4: { outputIntent: 'fogra39', conformance: 'PDF/X-4p' },
+    }).success).toBe(false);
+    expect(exportPdfOptionsSchema.safeParse({
+      pdfx4: { outputIntent: 'fogra39', jpxPolicy: 'invalid' },
+    }).success).toBe(false);
+    expect(exportPdfOptionsSchema.safeParse({
+      pdfx4: {
+        outputIntent: 'fogra39',
+        externalProfileRef: { ...externalProfileRef, urls: ['ftp://example.com/a.icc'] },
+      },
+    }).success).toBe(false);
+
+    const preset = makePreset({ pdfStandard: 'NONE' });
+    const resolved = resolveOutputPresetOptions(preset, {
+      pdfx4: {
+        outputIntent: 'fogra39',
+        jpxPolicy: 'preserve',
+        conformance: 'PDF/X-4p',
+        externalProfileRef,
+      },
+    });
+    expect(resolved.pdfx4).toEqual({
+      outputIntent: 'fogra39',
+      jpxPolicy: 'preserve',
+      conformance: 'PDF/X-4p',
+      externalProfileRef,
+    });
+  });
 });

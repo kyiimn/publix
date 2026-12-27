@@ -224,13 +224,19 @@ export type ReadCatalogInfoOptions = {
   label?: string;
 };
 
+/** Standard ICC characterization registry names that legitimately contain spaces. */
+const KNOWN_REGISTRY_IDENTIFIER_WHITESPACE_EXCEPTIONS: ReadonlySet<string> = new Set([
+  'sRGB IEC61966-2.1',
+]);
+
 /**
- * Checks whether an `OutputConditionIdentifier` is valid for a registered
- * ICC characterization condition (`http://www.color.org`).
+ * Heuristically checks whether an OutputConditionIdentifier looks like an ICC
+ * registry reference name rather than a free-form description.
  *
  * This is a heuristic check (no full ICC Registry characterization table is
  * bundled): it rejects identifiers containing whitespace, `.icc`/`.icm` file
- * extensions, or measurement-file suffixes such as `FOGRA39L`.
+ * extensions, or measurement-file suffixes such as `FOGRA39L`, except for the
+ * standard registry identifier `sRGB IEC61966-2.1`.
  *
  * @param identifier - OutputConditionIdentifier string.
  * @returns True when the identifier passes the heuristic registry-name check.
@@ -238,7 +244,10 @@ export type ReadCatalogInfoOptions = {
  */
 export const validateRegistryOutputConditionIdentifier = (identifier: string): boolean =>
   identifier.trim().length > 0
-  && !(/\s/.test(identifier) || /\.(icc|icm)$/i.test(identifier) || /^FOGRA\d+L$/i.test(identifier));
+  && (
+    KNOWN_REGISTRY_IDENTIFIER_WHITESPACE_EXCEPTIONS.has(identifier)
+    || !(/\s/.test(identifier) || /\.(icc|icm)$/i.test(identifier) || /^FOGRA\d+L$/i.test(identifier))
+  );
 
 /**
  * Formats a timestamp as a PDF date string (`D:YYYYMMDDHHmmSSZ`, UTC).

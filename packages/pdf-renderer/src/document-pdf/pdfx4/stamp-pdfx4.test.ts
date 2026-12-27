@@ -18,6 +18,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   };
 });
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream } from 'pdf-lib';
+import { inspectIccProfile } from '@publix/imaging';
 import { buildPdfx4XmpMetadata } from './xmp-metadata.js';
 import {
   assertValidPdfx4OutputIntent,
@@ -726,5 +727,83 @@ describe('PX4-F1: Catalog serialization integrity', () => {
     expect(outputText).not.toContain('1e-7');
     const doc = await PDFDocument.load(await readFile(outputPath));
     expect(doc.getPageCount()).toBe(1);
+  });
+});
+
+describe('EX-13: PDF/X-4p /DestOutputProfileRef 스탬프', () => {
+  const makePdf4pOptions = (
+    inputPath: string,
+    outputPath: string,
+    outputIntent: Pdfx4OutputIntent = OUTPUT_INTENT,
+    refOverrides: Partial<NonNullable<StampPdfx4Options['externalProfileRef']>> = {},
+  ): StampPdfx4Options => {
+    const info = inspectIccProfile(outputIntent.iccProfile);
+    const externalProfileRef = {
+      profileName: 'Test CMYK Profile',
+      profileCs: 'CMYK' as const,
+      checkSumHex: info.md5Hex,
+      iccVersionHex: Buffer.from(info.iccVersionBytes).toString('hex'),
+      urls: ['https://example.com/profile.icc'],
+      ...refOverrides,
+    };
+    return buildOptions(inputPath, outputPath, {
+      xmpMetadata: buildPdfx4XmpMetadata({
+        title: 'title',
+        producer: 'publix',
+        creatorTool: 'publix-test',
+        documentId: '12345678-1234-4123-8123-123456789abc',
+        createdAt: STAMPED_AT,
+        gtsPdfxVersion: 'PDF/X-4p',
+      }),
+      conformance: 'PDF/X-4p',
+      externalProfileRef,
+    });
+  };
+
+  it('embeds /DestOutputProfileRef, omits /DestOutputProfile, and writes Info/XMP PDF/X-4p', async () => {
+    const dir = await tempDir();
+    const inputPath = await createPdf(dir, 'in.pdf');
+    const outputPath = join(dir, 'out.pdf');
+    const info = inspectIccProfile(OUTPUT_INTENT.iccProfile);
+    await stampPdfx4(makePdf4pOptions(inputPath, outputPath));
+    const bytes = await readFile(outputPath);
+    const text = bytes.toString('latin1');
+    expect(text).toContain('/GTS_PDFXVersion (PDF/X-4p)');
+    expect(text).toContain('/DestOutputProfileRef');
+    expect(text).not.toMatch(/\/OutputIntents[\s\S]*?\/DestOutputProfile \d+ 0 R/);
+    expect(text).toContain('/ProfileName (Test CMYK Profile)');
+    expect(text).toContain('/ProfileCS (CMYK)');
+    expect(text).toContain(`/CheckSum <${info.md5Hex.toUpperCase()}>`);
+    expect(text).toContain(`/ICCVersion <${Buffer.from(info.iccVersionBytes).toString('hex').toUpperCase()}>`);
+    expect(text).toContain('/Type /Filespec /FS /URL /F (https://example.com/profile.icc)');
+    const doc = await PDFDocument.load(bytes);
+    const oi = doc.catalog.lookup(PDFName.of('OutputIntents'), PDFArray).lookup(0, PDFDict);
+    expect(oi.get(PDFName.of('DestOutputProfile'))).toBeUndefined();
+    const ref = oi.lookup(PDFName.of('DestOutputProfileRef'), PDFDict);
+    expect(ref.get(PDFName.of('ProfileName'))?.toString()).toContain('Test CMYK Profile');
+    expect(ref.lookup(PDFName.of('URLs'), PDFArray).size()).toBe(1);
+  });
+
+  it('rejects missing/invalid externalProfileRef and checksum mismatch', async () => {
+    const dir = await tempDir();
+    const inputPath = await createPdf(dir, 'in.pdf');
+    const outputPath = join(dir, 'out.pdf');
+    const missing = buildOptions(inputPath, outputPath, { conformance: 'PDF/X-4p' });
+    await expect(stampPdfx4(missing)).rejects.toThrow('externalProfileRef is required for PDF/X-4p conformance');
+
+    await expect(stampPdfx4(makePdf4pOptions(inputPath, outputPath, OUTPUT_INTENT, { checkSumHex: '0'.repeat(32) })))
+      .rejects.toThrow('CheckSum mismatch');
+    await expect(stampPdfx4(makePdf4pOptions(inputPath, outputPath, OUTPUT_INTENT, { checkSumHex: 'abc' })))
+      .rejects.toThrow('32 hex characters');
+    await expect(stampPdfx4(makePdf4pOptions(inputPath, outputPath, OUTPUT_INTENT, { profileName: '  ' })))
+      .rejects.toThrow('profileName must not be empty');
+    await expect(stampPdfx4(makePdf4pOptions(inputPath, outputPath, OUTPUT_INTENT, { profileCs: 'LAB ' as 'CMYK' })))
+      .rejects.toThrow('profileCs');
+    await expect(stampPdfx4(makePdf4pOptions(inputPath, outputPath, OUTPUT_INTENT, { iccVersionHex: 'xyz' })))
+      .rejects.toThrow('8 hex characters');
+    await expect(stampPdfx4(makePdf4pOptions(inputPath, outputPath, OUTPUT_INTENT, { urls: [] })))
+      .rejects.toThrow('at least one URL');
+    await expect(stampPdfx4(makePdf4pOptions(inputPath, outputPath, OUTPUT_INTENT, { urls: ['ftp://example.com/a.icc'] })))
+      .rejects.toThrow('http:// or https://');
   });
 });

@@ -15,3 +15,4 @@ export * from './rules.js';
 export * from './lint-pdf-doc.js';
 export * from './validate-pdfx4.js';
 export * from './output-intent-presets.js';
+export * from './promote-pdfx4p.js';

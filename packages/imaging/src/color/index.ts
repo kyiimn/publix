@@ -11,5 +11,6 @@ export {
   getIccProfileId,
   getIccColorSpaceChannelCount,
   hasIccTag,
+  isPdfx4OutputIntentProfileClass,
   type IccProfileInfo,
 } from './icc-profile.js';

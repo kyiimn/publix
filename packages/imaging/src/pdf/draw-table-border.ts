@@ -2,7 +2,7 @@ import { LineCapStyle } from 'pdf-lib';
 import { pushGraphicsState, popGraphicsState, translate, rotateDegrees, scale } from 'pdf-lib';
 import type { PDFPage } from 'pdf-lib';
 import type { CMYKColor } from './draw-border.js';
-import { MM_TO_PT, toPdfCmyk } from './pdf-units.js';
+import { MM_TO_PT, toPdfTargetColor, type PdfColorTargetSpace } from './pdf-units.js';
 import { buildOpacityGraphicsStateOperator } from './opacity-gs.js';
 
 /**
@@ -49,6 +49,8 @@ export type TableBorderEdge = {
  */
 export type DrawTableBorderEdgesConfig = {
   edges: TableBorderEdge[];
+  /** Target OutputIntent colour space (default 'CMYK'). */
+  targetColorSpace?: PdfColorTargetSpace;
   /** 테이블 행 수. 외곽 하단 보더 판정용. */
   rowCount: number;
   /** 테이블 열 수. 외곽 우측 보더 판정용. */
@@ -123,7 +125,7 @@ export const drawTableBorderEdges = (
   for (const edge of edges) {
     if (edge.width <= 0) continue;
 
-    const color = toPdfCmyk(edge.color);
+    const color = toPdfTargetColor(edge.color, config.targetColorSpace);
 
     const isOuterTopOrLeft = edge.lineIndex === 0;
     const isOuterBottom = edge.direction === 'horizontal' && edge.lineIndex === rowCount;

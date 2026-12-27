@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFRef, PDFStream, cmyk, decodePDFRawStream } from 'pdf-lib';
-import { getIccProfileId } from '@publix/imaging';
+import { getIccProfileId, inspectIccProfile } from '@publix/imaging';
 import type { DocumentData, ImageData, PrintPostData, TextFrameData } from 'layout-element/engine';
 import { extractPostData, type ExtractedSpreadRecord, type PagePostData } from './extract-post-data.js';
 import { renderPdf, type RenderPdfOptions } from './render-pdf.js';
@@ -292,6 +292,94 @@ describe('renderPdf — PDF/X-4 모드', () => {
     for (let i = 0; i < 2; i++) {
       expect(plain.pdf.getPage(i).node.TrimBox()).toBeUndefined();
     }
+  });
+
+  it('EX-09/EX-11: Gray·RGB OutputIntent 문서가 동적 /N·색 연산자·/Group /CS로 검증을 통과한다', async () => {
+    for (const [presetId, expectedCs, expectedN] of [
+      ['wan-ifra-newspaper26v5-gray', 'DeviceGray', 1],
+      ['srgb-iec61966-2-1', 'DeviceRGB', 3],
+    ] as const) {
+      const intent = await loadPdfx4OutputIntent({ presetId, iccDir: ICC_DIR });
+      const doc: DocumentData = {
+        width: 100,
+        height: 50,
+        columns: 1,
+        gap: 0,
+        paragraphStyle: { lineGap: 1.2 },
+        textStyle: { fontSize: 4, fontFamily: 'Myoungjo' },
+        pages: [{
+          width: 100,
+          height: 50,
+          columns: 1,
+          gap: 0,
+          paragraphStyle: { lineGap: 1.2 },
+          textStyle: { fontSize: 4, fontFamily: 'Myoungjo' },
+          children: [{
+            type: 'frame',
+            id: `f-${presetId}`,
+            position: 'absolute',
+            left: 10,
+            top: 10,
+            width: 80,
+            height: 30,
+            backgroundColor: 'black',
+            borderColor: 'black',
+            borderTopWidth: 0.5,
+            borderRightWidth: 0.5,
+            borderBottomWidth: 0.5,
+            borderLeftWidth: 0.5,
+            opacity: 0.5,
+            children: { type: 'text-frame', id: `tf-${presetId}`, content: '가나' },
+          }],
+        }],
+      };
+      const rendered = await renderDoc(doc, {
+        pdfx: { outputIntent: intent, documentTitle: `intent-${presetId}` },
+        printMarks: { cropMarks: true },
+      });
+      const report = await validatePdfx4(rendered.pdfPath);
+      expect(report.violations).toEqual([]);
+      expect(report.passed).toBe(true);
+
+      const page = rendered.pdf.getPage(0);
+      const group = page.node.lookup(PDFName.of('Group'), PDFDict);
+      expect(group.lookup(PDFName.of('CS'))).toBe(PDFName.of(expectedCs));
+      const text = Buffer.from(rendered.bytes).toString('latin1');
+      expect(text).toContain(`/N ${expectedN}`);
+      expect(text).toContain(`/Device${expectedCs === 'DeviceGray' ? 'Gray' : expectedCs === 'DeviceRGB' ? 'RGB' : 'CMYK'}`);
+      const content = readPageContentText(rendered.pdf, 0);
+      if (expectedCs === 'DeviceGray') {
+        expect(content).toContain('0 G');
+      } else {
+        expect(content).toContain('0 0 0 RG');
+      }
+    }
+  });
+
+  it('EX-12/EX-13: conformance PDF/X-4p로 렌더링하면 /DestOutputProfileRef와 Info/XMP PDF/X-4p를 쓰고 검증을 통과한다', async () => {
+    const intent = await loadPdfx4OutputIntent({ presetId: 'fogra39', iccDir: ICC_DIR });
+    const info = inspectIccProfile(intent.iccProfile);
+    const rendered = await renderDoc(makeDoc('가나'), {
+      pdfx: {
+        outputIntent: intent,
+        documentTitle: 'pdfx4p-render',
+        conformance: 'PDF/X-4p',
+        externalProfileRef: {
+          profileName: 'ISO Coated v2 (ECI)',
+          profileCs: 'CMYK',
+          checkSumHex: info.md5Hex,
+          iccVersionHex: Buffer.from(info.iccVersionBytes).toString('hex'),
+          urls: ['https://example.com/ISOcoated_v2_eci.icc'],
+        },
+      },
+    });
+    const report = await validatePdfx4(rendered.pdfPath);
+    expect(report.violations).toEqual([]);
+    expect(report.passed).toBe(true);
+    const text = Buffer.from(rendered.bytes).toString('latin1');
+    expect(text).toContain('/DestOutputProfileRef');
+    expect(text).toContain('/GTS_PDFXVersion (PDF/X-4p)');
+    expect(text).toContain('<pdfxid:GTS_PDFXVersion>PDF/X-4p</pdfxid:GTS_PDFXVersion>');
   });
 
   it('bleed > 0 + printMarks 문서에서 TrimBox/BleedBox가 정확하고 X-4 검증을 통과한다', async () => {
@@ -1192,6 +1280,7 @@ describe('WP-15: Pdfx4Options assumeSrgbForUntaggedRgb/rejectLegacyAi propagatio
           documentTitle: 'options-propagation',
           assumeSrgbForUntaggedRgb: false,
           rejectLegacyAi: true,
+          jpxPolicy: 'preserve',
         },
         pages: (async function* () {
           yield { widthMm: 20, heightMm: 20, bleedMm: { left: 0, top: 0, right: 0, bottom: 0 }, postData };
@@ -1204,6 +1293,8 @@ describe('WP-15: Pdfx4Options assumeSrgbForUntaggedRgb/rejectLegacyAi propagatio
             profile: 'pdfx4',
             assumeSrgbForUntaggedRgb: false,
             rejectLegacyAi: true,
+            jpxPolicy: 'preserve',
+            targetColorSpace: 'CMYK',
           },
         },
       });

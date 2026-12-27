@@ -13,13 +13,73 @@ export const ICC_REGISTRY_URL = 'http://www.color.org';
 /** PDF/X-4 version identifier written to Info and XMP metadata (ISO 15930-7). */
 export const GTS_PDFX_VERSION = 'PDF/X-4';
 
+/** PDF/X-4p conformance identifier (ISO 15930-7 Annex A). */
+export const GTS_PDFX_VERSION_PDFX4P = 'PDF/X-4p';
+
+/** PDF/X-4 conformance mode identifier. */
+export type Pdfx4ConformanceMode = 'PDF/X-4' | 'PDF/X-4p';
+
+/** External OutputIntent ICC profile reference used by PDF/X-4p (Annex A). */
+export type ExternalOutputProfileRef = {
+  profileName: string;
+  profileCs: 'GRAY' | 'RGB ' | 'CMYK';
+  /** 32-character hex MD5 digest of the complete ICC profile (16 bytes). */
+  checkSumHex: string;
+  /** 8-character hex ICC header bytes 8..11 (e.g. `02100000`). */
+  iccVersionHex: string;
+  /** One or more http(s):// profile URLs. */
+  urls: string[];
+};
+
 const resolvedCmykChannelCount = getIccColorSpaceChannelCount('CMYK');
 if (resolvedCmykChannelCount === undefined) {
   throw new Error('Missing ICC channel count for CMYK');
 }
+const resolvedGrayChannelCount = getIccColorSpaceChannelCount('GRAY');
+if (resolvedGrayChannelCount === undefined) {
+  throw new Error('Missing ICC channel count for GRAY');
+}
+const resolvedRgbChannelCount = getIccColorSpaceChannelCount('RGB ');
+if (resolvedRgbChannelCount === undefined) {
+  throw new Error('Missing ICC channel count for RGB ');
+}
 
 /** Number of channels for a CMYK output profile stream (`/N`). */
 export const CMYK_CHANNEL_COUNT = resolvedCmykChannelCount;
+
+/** OutputIntent colour space families supported by PDF/X-4 (§6.4.1). */
+export type OutputIntentColorSpace = 'CMYK' | 'Gray' | 'RGB';
+
+/** Channel counts (`/DestOutputProfile /N`) for each OutputIntent colour space. */
+export const OUTPUT_INTENT_CHANNEL_COUNTS: Readonly<Record<OutputIntentColorSpace, number>> = {
+  CMYK: resolvedCmykChannelCount,
+  Gray: resolvedGrayChannelCount,
+  RGB: resolvedRgbChannelCount,
+};
+
+/**
+ * Returns the ICC stream `/N` channel count for an OutputIntent colour space.
+ *
+ * @param colorSpace - OutputIntent colour space family.
+ * @returns Channel count (CMYK=4, Gray=1, RGB=3).
+ * @throws This function does not throw.
+ */
+export const getOutputIntentChannelCount = (colorSpace: OutputIntentColorSpace): number =>
+  OUTPUT_INTENT_CHANNEL_COUNTS[colorSpace];
+
+/**
+ * Maps an ICC header colour-space signature to an OutputIntent family.
+ *
+ * @param iccColorSpace - ICC header signature (`'CMYK'`, `'GRAY'`, `'RGB '`).
+ * @returns OutputIntent colour space, or `undefined` for other signatures.
+ * @throws This function does not throw.
+ */
+export const outputIntentColorSpaceFromIcc = (iccColorSpace: string): OutputIntentColorSpace | undefined => {
+  if (iccColorSpace === 'CMYK') return 'CMYK';
+  if (iccColorSpace === 'GRAY') return 'Gray';
+  if (iccColorSpace === 'RGB ') return 'RGB';
+  return undefined;
+};
 
 /** PDF 1.6 §4.5.5 Separation colour-space array element count. */
 export const SEPARATION_CS_ARRAY_LEN = 4;
@@ -40,8 +100,10 @@ export type Pdfx4OutputIntent = {
   registryName?: typeof ICC_REGISTRY_URL;
   /** Required when `registryName` is absent. */
   info?: string;
-  /** Original ICC output device profile bytes (`prtr`, `CMYK`). */
+  /** Embedded ICC output profile bytes (CMYK, Gray, or RGB). */
   iccProfile: Uint8Array;
+  /** OutputIntent colour space; inferred from the ICC header when omitted. */
+  colorSpace?: OutputIntentColorSpace;
   /** Profile name for logging. */
   iccProfileName?: string;
 };
@@ -60,6 +122,9 @@ export type MissingFontPolicy = 'fallback' | 'error';
 /** Spot colour handling policy. */
 export type SpotColorPolicy = SpotColorPolicySetting;
 
+/** JPEG 2000 (`JPXDecode`) artwork normalization policy. */
+export type JpxPolicy = 'reencode' | 'preserve';
+
 /** PDF/X-4 output options accepted by `renderPdf`. */
 export type Pdfx4Options = {
   outputIntent: Pdfx4OutputIntent;
@@ -76,6 +141,12 @@ export type Pdfx4Options = {
   assumeSrgbForUntaggedRgb?: boolean;
   /** Reject non-PDF legacy Adobe Illustrator (.ai) files instead of bypassing AD-7 RGB probe. Defaults to `false`. */
   rejectLegacyAi?: boolean;
+  /** JPXDecode artwork handling: `'reencode'` (default, RIP-safe Flate) or `'preserve'`. */
+  jpxPolicy?: JpxPolicy;
+  /** PDF/X-4 conformance mode (`'PDF/X-4'` default or `'PDF/X-4p'`). */
+  conformance?: Pdfx4ConformanceMode;
+  /** Required when `conformance === 'PDF/X-4p'`. */
+  externalProfileRef?: ExternalOutputProfileRef;
   /** Optional host-injected flag enabling `qpdf --check` during validation (AD-11). */
   qpdfCheck?: boolean;
 };

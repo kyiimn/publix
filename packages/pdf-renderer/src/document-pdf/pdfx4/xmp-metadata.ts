@@ -16,7 +16,7 @@ import {
   UTF16_HIGH_SURROGATE_MIN,
 } from '../xref-tokenizer.js';
 import { assertValidUtcDateYear } from './pdf-strings.js';
-import { GTS_PDFX_VERSION, UUID_RE } from './types.js';
+import { GTS_PDFX_VERSION, UUID_RE, type Pdfx4ConformanceMode } from './types.js';
 
 /** Input values for {@link buildPdfx4XmpMetadata}. */
 export type BuildXmpMetadataInput = {
@@ -32,6 +32,8 @@ export type BuildXmpMetadataInput = {
   instanceId?: string;
   /** Creation/modification/metadata timestamp (UTC). */
   createdAt: Date;
+  /** `pdfxid:GTS_PDFXVersion` conformance value (default `'PDF/X-4'`). */
+  gtsPdfxVersion?: Pdfx4ConformanceMode;
 };
 
 const XMP_PAD_LINE = ' '.repeat(100);
@@ -158,6 +160,10 @@ export const buildPdfx4XmpMetadata = (input: BuildXmpMetadataInput): Buffer => {
   if (input.instanceId !== undefined && !UUID_RE.test(input.instanceId)) {
     throw new Error(`XMP instanceId must be a 36-character UUID: "${input.instanceId}"`);
   }
+  const gtsPdfxVersion = input.gtsPdfxVersion ?? GTS_PDFX_VERSION;
+  if (gtsPdfxVersion !== 'PDF/X-4' && gtsPdfxVersion !== 'PDF/X-4p') {
+    throw new Error(`XMP gtsPdfxVersion must be PDF/X-4 or PDF/X-4p: "${String(gtsPdfxVersion)}"`);
+  }
   const instanceId = escapeXml(input.instanceId ?? input.documentId);
   const title = escapeXml(assertValidXmlText(input.title, 'title'));
   const producer = escapeXml(assertValidXmlText(input.producer, 'producer'));
@@ -189,7 +195,7 @@ export const buildPdfx4XmpMetadata = (input: BuildXmpMetadataInput): Buffer => {
     `   <xmpMM:InstanceID>uuid:${instanceId}</xmpMM:InstanceID>`,
     `   <xmpMM:VersionID>1</xmpMM:VersionID>`,
     `   <xmpMM:RenditionClass>default</xmpMM:RenditionClass>`,
-    `   <pdfxid:GTS_PDFXVersion>${GTS_PDFX_VERSION}</pdfxid:GTS_PDFXVersion>`,
+    `   <pdfxid:GTS_PDFXVersion>${gtsPdfxVersion}</pdfxid:GTS_PDFXVersion>`,
     `  </rdf:Description>`,
     ` </rdf:RDF>`,
     `</x:xmpmeta>`,

@@ -28,6 +28,19 @@ export const BookDocumentUidsSchema = z
     message: "documentUids에 중복된 문서 UID가 있습니다",
   });
 
+/** External OutputIntent ICC profile reference for PDF/X-4p (Annex A). */
+export const externalOutputProfileRefSchema = z
+  .object({
+    profileName: z.string().trim().min(1),
+    profileCs: z.enum(["GRAY", "RGB ", "CMYK"]),
+    checkSumHex: z.string().regex(/^[0-9a-fA-F]{32}$/),
+    iccVersionHex: z.string().regex(/^[0-9a-fA-F]{8}$/),
+    urls: z
+      .array(z.string().refine((value) => /^https?:\/\/\S+$/.test(value)))
+      .min(1),
+  })
+  .strict();
+
 /** PDF/X-4 options accepted by async document/book PDF export endpoints. */
 export const exportPdfx4Schema = z
   .object({
@@ -35,8 +48,20 @@ export const exportPdfx4Schema = z
     spotColorPolicy: spotColorPolicySchema.optional(),
     assumeSrgbForUntaggedRgb: z.boolean().optional(),
     rejectLegacyAi: z.boolean().optional(),
+    jpxPolicy: z.enum(["reencode", "preserve"]).optional(),
+    conformance: z.enum(["PDF/X-4", "PDF/X-4p"]).optional(),
+    externalProfileRef: externalOutputProfileRefSchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.conformance === "PDF/X-4p" && value.externalProfileRef === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["externalProfileRef"],
+        message: "PDF/X-4p requires externalProfileRef.",
+      });
+    }
+  });
 
 /** PDF/X-1a:2001 options accepted by async document/book PDF export endpoints. */
 export const exportPdfx1aSchema = z

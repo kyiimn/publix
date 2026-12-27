@@ -76,6 +76,8 @@ export type PrintControlOutput = {
    * env/renderer policy) for legacy .ai rejection.
    */
   rejectLegacyAi?: boolean | null;
+  /** Optional runtime override for JPXDecode artwork policy (`reencode` default or `preserve`). */
+  jpxPolicy?: string | null;
 };
 
 /**

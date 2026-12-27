@@ -73,6 +73,10 @@ export type Pdfx4ArtworkOptions = {
   srgbIccProfile?: Uint8Array;
   /** Reject non-PDF legacy Adobe Illustrator (.ai) files in PDF/X mode instead of Ghostscript conversion. Defaults to `false`. */
   rejectLegacyAi?: boolean;
+  /** JPXDecode artwork handling: `'reencode'` (default) or `'preserve'`. */
+  jpxPolicy?: 'reencode' | 'preserve';
+  /** Target OutputIntent colour space (default `'CMYK'`). */
+  targetColorSpace?: 'CMYK' | 'Gray' | 'RGB';
 };
 
 /** Options accepted by {@link convertImageToPdf}. */
@@ -286,12 +290,26 @@ export const buildGhostscriptPdfx4Args = (options: {
   spotColorPolicy?: 'convert-to-process' | 'preserve';
   profile?: 'pdfx4' | 'pdfx1a';
   isPdfLike?: boolean;
+  jpxPolicy?: 'reencode' | 'preserve';
+  targetColorSpace?: 'CMYK' | 'Gray' | 'RGB';
 }): string[] => {
   const safeInputPath = assertSafeGsInputPath(options.inputPath);
   const safeOutputPath = assertSafeGsOutputPath(options.outputPath);
   const safeOutputIccPath = assertSafeGsPermitPath(options.outputIccPath);
   const preserve = options.spotColorPolicy === 'preserve';
+  const preserveJpx = options.jpxPolicy === 'preserve';
+  const targetColorSpace = options.targetColorSpace ?? 'CMYK';
   const isPdfInput = options.isPdfLike ?? (path.extname(safeInputPath).toLowerCase() === '.pdf');
+  const conversionFlags = targetColorSpace === 'Gray'
+    ? ['-sColorConversionStrategy=Gray', '-sProcessColorModel=DeviceGray']
+    : targetColorSpace === 'RGB'
+      ? ['-sColorConversionStrategy=RGB', '-sProcessColorModel=DeviceRGB']
+      : ['-sColorConversionStrategy=CMYK', '-dProcessColorModel=/DeviceCMYK'];
+  const defaultProfileFlag = targetColorSpace === 'Gray'
+    ? `-sDefaultGrayProfile=${safeOutputIccPath}`
+    : targetColorSpace === 'RGB'
+      ? `-sDefaultRGBProfile=${safeOutputIccPath}`
+      : `-sDefaultCMYKProfile=${safeOutputIccPath}`;
   return [
     '-q',
     '-dSAFER',
@@ -300,11 +318,10 @@ export const buildGhostscriptPdfx4Args = (options: {
     '-sDEVICE=pdfwrite',
     ...(isPdfInput ? ['-dFirstPage=1', '-dLastPage=1'] : ['-dEPSCrop']),
     '-dCompatibilityLevel=1.6',
-    '-sColorConversionStrategy=CMYK',
-    '-dProcessColorModel=/DeviceCMYK',
+    ...conversionFlags,
     `--permit-file-read=${safeOutputIccPath}`,
     `-sOutputICCProfile=${safeOutputIccPath}`,
-    `-sDefaultCMYKProfile=${safeOutputIccPath}`,
+    defaultProfileFlag,
     '-dEmbedAllFonts=true',
     '-dSubsetFonts=true',
     '-dEmbedSubstituteFonts=true',
@@ -317,7 +334,8 @@ export const buildGhostscriptPdfx4Args = (options: {
     '-dGrayImageFilter=/FlateEncode',
     '-dMonoImageFilter=/CCITTFaxEncode',
     '-dPassThroughJPEGImages=false',
-    '-dPassThroughJPXImages=false',
+    `-dPassThroughJPXImages=${preserveJpx ? 'true' : 'false'}`,
+    ...(preserveJpx ? ['-dMaxInlineImageSize=0'] : []),
     '-dCompressPages=true',
     '-dPreserveOverprintSettings=true',
     '-dPreserveHalftoneInfo=false',
@@ -353,7 +371,14 @@ const assembleRasterPdfx4Steps = (options: {
   safeOutputIccPath?: string;
   flattenAlpha?: boolean;
   preserveGray?: boolean;
+  targetColorSpace?: 'CMYK' | 'Gray' | 'RGB';
 }): ReadonlyArray<readonly [string, ...string[]]> => {
+  const targetColorSpace = options.targetColorSpace ?? 'CMYK';
+  const targetColorspaceName = targetColorSpace === 'Gray'
+    ? 'Gray'
+    : targetColorSpace === 'RGB'
+      ? 'sRGB'
+      : 'CMYK';
   const base: readonly [string, ...string[]] = [
     'magick',
     '-density',
@@ -375,6 +400,7 @@ const assembleRasterPdfx4Steps = (options: {
       '-black-point-compensation',
       '-profile',
       options.safeOutputIccPath,
+      ...(targetColorSpace !== 'CMYK' ? ['-colorspace', targetColorspaceName] : []),
       '+profile',
       'icc,icm',
       ...depthArgs,
@@ -382,9 +408,11 @@ const assembleRasterPdfx4Steps = (options: {
     ]];
   }
   if (options.stripIcc) {
-    return [[...base, '-colorspace', 'CMYK', '+profile', 'icc,icm', ...depthArgs, ...tail]];
+    return [[...base, '-colorspace', targetColorspaceName, '+profile', 'icc,icm', ...depthArgs, ...tail]];
   }
-  const colorSpace = options.preserveGray === true ? 'Gray' : 'CMYK';
+  const colorSpace = targetColorSpace === 'CMYK'
+    ? (options.preserveGray === true ? 'Gray' : 'CMYK')
+    : targetColorspaceName;
   return [[...base, '-colorspace', colorSpace, ...depthArgs, ...tail]];
 };
 
@@ -411,6 +439,7 @@ export const buildRasterPdfx4Steps = (options: {
   profile?: 'pdfx4' | 'pdfx1a';
   flattenAlpha?: boolean;
   preserveGray?: boolean;
+  targetColorSpace?: 'CMYK' | 'Gray' | 'RGB';
 }): ReadonlyArray<readonly [string, ...string[]]> => {
   const safeInputPath = normalizeMagickPath(options.inputPath);
   const safeOutputPath = normalizeMagickPath(options.outputPath, { forbidPercent: true });
@@ -429,6 +458,7 @@ export const buildRasterPdfx4Steps = (options: {
     ...(safeOutputIccPath !== undefined && { safeOutputIccPath }),
     flattenAlpha: options.flattenAlpha ?? (options.profile === 'pdfx1a'),
     preserveGray: options.preserveGray === true,
+    ...(options.targetColorSpace !== undefined && { targetColorSpace: options.targetColorSpace }),
   });
 };
 
@@ -529,9 +559,15 @@ export const convertImageToPdf = async (
   }
   const ext = path.extname(inputPath).toLowerCase();
   const pdfx4 = options?.pdfx4;
+  const targetColorSpace = pdfx4?.targetColorSpace ?? 'CMYK';
   if (pdfx4 !== undefined) {
     const info = inspectIccProfile(pdfx4.outputIntentIccProfile);
-    if (!info.isPdfx4CmykOutputProfile) {
+    const expectedIccColorSpace = targetColorSpace === 'Gray'
+      ? 'GRAY'
+      : targetColorSpace === 'RGB'
+        ? 'RGB '
+        : 'CMYK';
+    if (!info.isPdfx4OutputProfile || info.colorSpace !== expectedIccColorSpace) {
       throw new Error(
         `Invalid PDF/X-4 OutputIntent ICC profile (${info.deviceClass}/${info.colorSpace}) for ${inputPath}`,
       );
@@ -614,6 +650,8 @@ export const convertImageToPdf = async (
           isPdfLike: gsKind.isPdfLike,
           ...(pdfx4.spotColorPolicy !== undefined && { spotColorPolicy: pdfx4.spotColorPolicy }),
           ...(pdfx4.profile !== undefined && { profile: pdfx4.profile }),
+          ...(pdfx4.jpxPolicy !== undefined && { jpxPolicy: pdfx4.jpxPolicy }),
+          ...(targetColorSpace !== 'CMYK' && { targetColorSpace }),
         });
         await execFileAsync('gs', args, IMAGING_EXEC_OPTIONS);
         if (!(await isFileValid(safeGsOutputPath))) {
@@ -746,7 +784,7 @@ export const convertImageToPdf = async (
           await fs.writeFile(outputIccPath, pdfx4.outputIntentIccProfile);
           colorConvert = { inputIccPath, outputIccPath };
           logger.warn(
-            'Unprofiled RGB raster image detected; assigning standard sRGB ICC profile and converting to OutputIntent CMYK',
+            `Unprofiled RGB raster image detected; assigning standard sRGB ICC profile and converting to OutputIntent ${targetColorSpace}`,
             {
               code: 'R-ARTWORK-UNTAGGED-RGB',
               inputPath,
@@ -756,7 +794,7 @@ export const convertImageToPdf = async (
           );
         } else {
           logger.warn(
-            'Unprofiled RGB raster image detected; falling back to naive -colorspace CMYK which may cause significant color shifts (embed an ICC profile in the source image for accurate PDF/X-4 conversion)',
+            `Unprofiled RGB raster image detected; falling back to naive -colorspace ${targetColorSpace === 'RGB' ? 'sRGB' : targetColorSpace} which may cause significant color shifts (embed an ICC profile in the source image for accurate PDF/X-4 conversion)`,
             {
               code: 'R-ARTWORK-UNTAGGED-RGB',
               inputPath,
@@ -772,9 +810,10 @@ export const convertImageToPdf = async (
           colorspace: colorspaceOutput,
         });
       } else {
-        logger.debug('Raster image has no embedded ICC profile; using -colorspace CMYK', {
+        logger.debug('Raster image has no embedded ICC profile; converting to target OutputIntent colour space', {
           inputPath,
           colorspace: colorspaceOutput,
+          targetColorSpace,
         });
       }
 
@@ -785,6 +824,7 @@ export const convertImageToPdf = async (
         stripIcc,
         flattenAlpha: pdfx4.profile === 'pdfx1a',
         preserveGray,
+        ...(targetColorSpace !== 'CMYK' && { targetColorSpace }),
         ...(colorConvert !== undefined && {
           safeOutputIccPath: colorConvert.outputIccPath,
           ...(colorConvert.inputIccPath !== undefined && {

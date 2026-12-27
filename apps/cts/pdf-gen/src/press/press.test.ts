@@ -250,6 +250,7 @@ describe('generatePressPdf', () => {
       spotColorPolicy: 'convert-to-process',
       assumeSrgbForUntaggedRgb: true,
       rejectLegacyAi: false,
+      jpxPolicy: 'reencode',
       qpdfCheck: false,
     });
     expect(mockCopyRaw).toHaveBeenCalledTimes(2);
@@ -1353,6 +1354,33 @@ describe('WP-16: assumeSrgbForUntaggedRgb / rejectLegacyAi propagation', () => {
       else process.env.PDFX4_ASSUME_SRGB_FOR_UNTAGGED_RGB = prevAssume;
       if (prevReject === undefined) delete process.env.PDFX4_REJECT_LEGACY_AI;
       else process.env.PDFX4_REJECT_LEGACY_AI = prevReject;
+    }
+  });
+
+  it('EX-15: propagates jpxPolicy from output override/env and defaults to reencode', async () => {
+    mockParseOutputTarget.mockReturnValue({ type: 'LOCAL', filename: 'press' });
+    mockLoadPdfx4OutputIntent.mockResolvedValue({ outputConditionIdentifier: 'FOGRA39', iccProfile: new Uint8Array([1]) });
+    mockGenerateDocumentPdf.mockResolvedValue({ pdfPath: '/tmp/x4-jpx.pdf', pageCount: 1 });
+    const prevJpx = process.env.PDFX4_JPX_POLICY;
+    try {
+      delete process.env.PDFX4_JPX_POLICY;
+      await generatePressPdf(targetWithPdfx());
+      let renderArg = mockGenerateDocumentPdf.mock.calls[0]?.[0] as { pdfx?: Record<string, unknown> };
+      expect(renderArg.pdfx?.jpxPolicy).toBe('reencode');
+
+      process.env.PDFX4_JPX_POLICY = ' preserve ';
+      mockGenerateDocumentPdf.mockClear();
+      await generatePressPdf(targetWithPdfx());
+      renderArg = mockGenerateDocumentPdf.mock.calls[0]?.[0] as { pdfx?: Record<string, unknown> };
+      expect(renderArg.pdfx?.jpxPolicy).toBe('preserve');
+
+      mockGenerateDocumentPdf.mockClear();
+      await generatePressPdf(targetWithPdfx({ jpxPolicy: 'reencode' }));
+      renderArg = mockGenerateDocumentPdf.mock.calls[0]?.[0] as { pdfx?: Record<string, unknown> };
+      expect(renderArg.pdfx?.jpxPolicy).toBe('reencode');
+    } finally {
+      if (prevJpx === undefined) delete process.env.PDFX4_JPX_POLICY;
+      else process.env.PDFX4_JPX_POLICY = prevJpx;
     }
   });
 

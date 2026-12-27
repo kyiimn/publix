@@ -43,14 +43,15 @@ import {
 } from '../pdfx/validate-helpers.js';
 import { validateRegistryOutputConditionIdentifier } from '../pdfx/stamp-helpers.js';
 import {
-  CMYK_CHANNEL_COUNT,
   GTS_PDFX_VERSION,
   ICC_REGISTRY_URL,
   UUID_RE,
+  type Pdfx4ConformanceMode,
   type SpotColorPolicy,
 } from './types.js';
-import { walkPdfDocument, type PdfNodeReader } from '../pdf-resource-walker.js';
+import { collectOutputIntentProfileRef, walkPdfDocument, type PdfNodeReader } from '../pdf-resource-walker.js';
 import {
+  evaluatePdfx4pProfileRef,
   evaluateStreamRules,
   evaluateViewerPreferences,
   getRuleEntry,
@@ -883,7 +884,9 @@ const validateXmpMetadata = (
   if (rc.length === 0 || (!VALID_RENDITION_CLASSES.has(rc) && !rc.startsWith('proof:'))) {
     addViolation('xmpMM:RenditionClass is missing or invalid');
   }
-  if (props.gtsPdfxVersion !== GTS_PDFX_VERSION) addViolation(`pdfxid:GTS_PDFXVersion must be ${GTS_PDFX_VERSION}`);
+  if (props.gtsPdfxVersion !== 'PDF/X-4' && props.gtsPdfxVersion !== 'PDF/X-4p') {
+    addViolation('pdfxid:GTS_PDFXVersion must be PDF/X-4 or PDF/X-4p');
+  }
   return props;
 };
 
@@ -974,8 +977,9 @@ const validateInfo = async (
     violations.push({ ruleId: 'V-INFO', message: 'Info ModDate is missing' });
   }
   if (!trappedError && trapped !== 'False') violations.push({ ruleId: 'V-INFO', message: 'Info Trapped must be /False' });
-  if (!gtsVersionError && gtsVersion !== GTS_PDFX_VERSION) {
-    violations.push({ ruleId: 'V-INFO', message: `Info GTS_PDFXVersion must be ${GTS_PDFX_VERSION}` });
+  const expectedGtsVersion = xmp.gtsPdfxVersion === 'PDF/X-4p' ? 'PDF/X-4p' : GTS_PDFX_VERSION;
+  if (!gtsVersionError && gtsVersion !== expectedGtsVersion) {
+    violations.push({ ruleId: 'V-INFO', message: `Info GTS_PDFXVersion must be ${expectedGtsVersion}` });
   }
   if (entries.has('GTS_PDFXConformance')) {
     violations.push({ ruleId: 'V-INFO', message: 'Info must not contain GTS_PDFXConformance' });
@@ -1045,6 +1049,7 @@ const validateOutputIntent = async (
   reader: PdfNodeReader,
   catalog: RuleNode,
   violations: Pdfx4Violation[],
+  conformance: Pdfx4ConformanceMode = 'PDF/X-4',
 ): Promise<{ profileId?: string; colorSpace: string }> => {
   const intent = await resolveGtsPdfxOutputIntent(reader, catalog, violations);
   if (intent === undefined) return { colorSpace: 'DeviceCMYK' };
@@ -1064,10 +1069,6 @@ const validateOutputIntent = async (
   );
   if (!identifierError && (identifier === undefined || identifier.trim().length === 0)) {
     violations.push({ ruleId: 'V-CATALOG-OI', message: 'OutputConditionIdentifier is missing or empty' });
-  }
-  const profileRefNode = await resolveEntry(reader, intent, 'DestOutputProfileRef', recordOiError('DestOutputProfileRef'));
-  if (profileRefNode !== undefined && profileRefNode.kind !== 'null') {
-    violations.push({ ruleId: 'V-CATALOG-OI', message: 'DestOutputProfileRef is prohibited (PDF/X-4p only)' });
   }
   let registryNameError = false;
   const registryNameNode = await resolveEntry(reader, intent, 'RegistryName', (e) => {
@@ -1111,6 +1112,40 @@ const validateOutputIntent = async (
     }
   }
 
+  if (conformance === 'PDF/X-4p') {
+    const embeddedProfileRaw = getRuleEntry(intent, 'DestOutputProfile');
+    let embeddedProfileIsNull = false;
+    if (embeddedProfileRaw !== undefined) {
+      try {
+        const embeddedResolved = await resolveNodeRefChain(reader, embeddedProfileRaw, 'OutputIntent /DestOutputProfile');
+        embeddedProfileIsNull = embeddedResolved.kind === 'null' && embeddedResolved.danglingRef !== true;
+      } catch (error) {
+        violations.push({
+          ruleId: 'V-ICC',
+          message: `DestOutputProfile cannot be resolved: ${formatErrorMessage(error)}`,
+        });
+      }
+      if (!embeddedProfileIsNull) {
+        violations.push({
+          ruleId: 'R-PDFX4P-PROFILE-REF',
+          message: 'PDF/X-4p must use /DestOutputProfileRef instead of embedded /DestOutputProfile',
+        });
+      }
+    }
+    const profileRefInfo = await collectOutputIntentProfileRef(reader, intent);
+    violations.push(...evaluatePdfx4pProfileRef(profileRefInfo));
+    const colorSpace = profileRefInfo.profileCs === 'GRAY'
+      ? 'DeviceGray'
+      : profileRefInfo.profileCs === 'RGB '
+        ? 'DeviceRGB'
+        : 'DeviceCMYK';
+    return { colorSpace };
+  }
+  const profileRefNode = await resolveEntry(reader, intent, 'DestOutputProfileRef', recordOiError('DestOutputProfileRef'));
+  if (profileRefNode !== undefined && profileRefNode.kind !== 'null') {
+    violations.push({ ruleId: 'V-CATALOG-OI', message: 'DestOutputProfileRef is prohibited (PDF/X-4p only)' });
+  }
+
   const profileRef = getRuleEntry(intent, 'DestOutputProfile');
   if (profileRef === undefined) {
     violations.push({ ruleId: 'V-CATALOG-OI', message: 'OutputIntent DestOutputProfile is missing' });
@@ -1137,35 +1172,54 @@ const validateOutputIntent = async (
     recordOiError('DestOutputProfile/N', 'V-ICC')(e);
   });
   const n = getRuleNumber(nNode);
-  if (!nError && n !== CMYK_CHANNEL_COUNT) {
-    const got = n !== undefined ? String(n) : (nNode !== undefined ? nNode.kind : 'missing');
-    violations.push({
-      ruleId: 'V-ICC',
-      message: `DestOutputProfile /N must be ${CMYK_CHANNEL_COUNT} (got ${got})`,
-    });
-  }
+  const gotN = n !== undefined ? String(n) : (nNode !== undefined ? nNode.kind : 'missing');
+  let iccBytes: Buffer | undefined;
+  let info: ReturnType<typeof inspectIccProfile> | undefined;
   try {
-    const bytes = await reader.decodeStream(profileNode);
-    const info = inspectIccProfile(bytes);
-    if (!info.isPdfx4CmykOutputProfile) {
+    iccBytes = await reader.decodeStream(profileNode);
+    info = inspectIccProfile(iccBytes);
+    if (!info.isPdfx4OutputProfile) {
       violations.push({
         ruleId: 'V-ICC',
-        message: `DestOutputProfile must be a valid prtr/CMYK profile (got ${info.deviceClass}/${info.colorSpace}, version ${info.version})`,
+        message: `DestOutputProfile must be a valid prtr/CMYK, GRAY, or RGB output profile (got ${info.deviceClass}/${info.colorSpace}, version ${info.version})`,
       });
     }
-    const colorSpace = info.colorSpace === 'GRAY'
-      ? 'DeviceGray'
-      : info.colorSpace === 'RGB '
-        ? 'DeviceRGB'
-        : 'DeviceCMYK';
-    return { profileId: getIccProfileId(bytes), colorSpace };
   } catch (error) {
     violations.push({
       ruleId: 'V-ICC',
       message: `DestOutputProfile is invalid: ${formatErrorMessage(error)}`,
     });
-    return { colorSpace: 'DeviceCMYK' };
   }
+  if (!nError) {
+    if (info !== undefined) {
+      if (n !== info.channels) {
+        violations.push({
+          ruleId: 'V-ICC',
+          message: `DestOutputProfile /N must be ${info.channels} (got ${gotN})`,
+        });
+      }
+      if (info.channels !== 1 && info.channels !== 3 && info.channels !== 4) {
+        violations.push({
+          ruleId: 'V-ICC',
+          message: `DestOutputProfile /N must be 1, 3, or 4 (got ${gotN})`,
+        });
+      }
+    } else if (n !== 1 && n !== 3 && n !== 4) {
+      violations.push({
+        ruleId: 'V-ICC',
+        message: `DestOutputProfile /N must be 1, 3, or 4 (got ${gotN})`,
+      });
+    }
+  }
+  if (iccBytes !== undefined && info !== undefined) {
+    const colorSpace = info.colorSpace === 'GRAY'
+      ? 'DeviceGray'
+      : info.colorSpace === 'RGB '
+        ? 'DeviceRGB'
+        : 'DeviceCMYK';
+    return { profileId: getIccProfileId(iccBytes), colorSpace };
+  }
+  return { colorSpace: 'DeviceCMYK' };
 };
 
 /**
@@ -1357,7 +1411,10 @@ export const validatePdfx4 = async (
       }
     }
 
-    const outputIntent = await validateOutputIntent(streaming.reader, catalog, violations);
+    const conformance: Pdfx4ConformanceMode = xmpProps.gtsPdfxVersion === 'PDF/X-4p'
+      ? 'PDF/X-4p'
+      : 'PDF/X-4';
+    const outputIntent = await validateOutputIntent(streaming.reader, catalog, violations, conformance);
     await validateInfo(streaming.reader, xref.infoNum, xmpProps, violations);
     const boxValidation = await validateBoxes(streaming.reader, catalog, violations);
     await validateViewerPreferences(streaming.reader, catalog, boxValidation.allPagesHaveBleedBox, violations);
@@ -1368,6 +1425,7 @@ export const validatePdfx4 = async (
         mode: 'final',
         ...(outputIntent.profileId !== undefined && { outputIntentProfileId: outputIntent.profileId }),
         outputIntentColorSpace: outputIntent.colorSpace,
+        outputIntentConformance: conformance,
         spotColorPolicy: options.spotColorPolicy ?? 'convert-to-process',
         ...(options.allowNonPrintingAnnots !== undefined && { allowNonPrintingAnnots: options.allowNonPrintingAnnots }),
       });

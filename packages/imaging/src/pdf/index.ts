@@ -8,6 +8,7 @@
  */
 
 export { transformSvgPathToPdfOps } from './svg-to-pdf-ops.js';
+export { toPdfTargetColor, type PdfColorTargetSpace } from './pdf-units.js';
 export {
   drawBorder,
   type DrawBorderConfig,

@@ -1,0 +1,382 @@
+/**
+ * Pure TypeScript JP2/JPX container box parser for ISO 15930-7 §6.8/§6.27.
+ *
+ * Uses only `Uint8Array`/`DataView` (no native dependencies) and all binary
+ * reads are bounds-checked with guarded box traversal.
+ *
+ * @module pdfx4/jpx-parser
+ */
+
+/** Parsed `colr` (colour specification) box. */
+export type JpxColorSpec =
+  | { meth: 1; enumCs: number; prec: number; approx: number }
+  | { meth: 2 | 3; iccProfile: Uint8Array; prec: number; approx: number }
+  | { meth: number; prec: number; approx: number };
+
+/** Parsed channel definition from a `cdef` box. */
+export type JpxChannelDef = {
+  /** Channel index (`Cn`). */
+  channelIndex: number;
+  /** Channel type (`Typ`): 0=colour, 1=opacity, 2=premultiplied opacity, 65535=unspecified. */
+  channelType: number;
+  /** Channel association (`Asoc`). */
+  association: number;
+};
+
+/** Result of {@link parseJpxStream}. */
+export type JpxParseResult =
+  | {
+      ok: true;
+      /** `ftyp` major brand (e.g. `'jp2 '`, `'jpx '`). */
+      brand: string;
+      width: number;
+      height: number;
+      /** Number of image components (`ihdr` `NC`). */
+      numComponents: number;
+      /** Bits per component (`bpc`/`bpcc`), length === `numComponents`. */
+      bitsPerComponent: number[];
+      /** True when any component has the signed bit (0x80) set. */
+      hasSignedComponent: boolean;
+      /** `ihdr` compression type (`C`, standard is 7). */
+      compressionType: number;
+      /** Colour specifications from `colr` boxes inside `jp2h`. */
+      colorSpecs: JpxColorSpec[];
+      /** Channel definitions from `cdef` (empty when absent). */
+      channelDefs: JpxChannelDef[];
+      /** True when a `pclr` palette box exists. */
+      hasPalette: boolean;
+    }
+  | {
+      ok: false;
+      reason: string;
+    };
+
+const JP2_SIGNATURE = [
+  0x00, 0x00, 0x00, 0x0c, 0x6a, 0x50, 0x20, 0x20, 0x0d, 0x0a, 0x87, 0x0a,
+] as const;
+const BOX_HEADER_BYTES = 8;
+const XLBOX_HEADER_BYTES = 16;
+const MAX_BOXES = 4096;
+const SIGNATURE_BOX_LENGTH = 12;
+const FTYP_MIN_PAYLOAD = 8;
+const IHDR_PAYLOAD_LENGTH = 14;
+const CDEF_HEADER_BYTES = 2;
+const CDEF_ENTRY_BYTES = 6;
+const BPC_VARIABLE_MARKER = 0xff;
+const BITS_MASK = 0x7f;
+const SIGNED_BIT = 0x80;
+const BYTES_PER_ASCII = 4;
+const UINT32_BYTES = 4;
+const UINT16_BYTES = 2;
+
+type BoxHeader = {
+  type: string;
+  payloadStart: number;
+  boxEnd: number;
+};
+
+type BoxHeaderResult =
+  | { ok: true; header: BoxHeader }
+  | { ok: false; reason: string };
+
+/**
+ * Reads a 4-byte ASCII box type/signature from a byte array.
+ *
+ * @param bytes - Source bytes.
+ * @param offset - Starting offset (pre-validated by caller).
+ * @returns Four-character ASCII string.
+ * @throws This function does not throw.
+ */
+const readAscii4 = (bytes: Uint8Array, offset: number): string => {
+  let out = '';
+  for (let i = 0; i < BYTES_PER_ASCII; i += 1) {
+    out += String.fromCharCode(bytes[offset + i] ?? 0);
+  }
+  return out;
+};
+
+/**
+ * Reads and validates a JP2/JPX box header at `offset`, supporting 32-bit
+ * `lbox`, 64-bit `XLBox` (`lbox === 1`), and EOF-terminated `lbox === 0`.
+ *
+ * @param view - DataView over the complete byte buffer.
+ * @param offset - Box start offset.
+ * @param end - Exclusive upper bound for the containing range.
+ * @returns Parsed box header or a malformed-box reason.
+ * @throws This function does not throw.
+ */
+const readBoxHeader = (
+  bytes: Uint8Array,
+  view: DataView,
+  offset: number,
+  end: number,
+): BoxHeaderResult => {
+  if (offset + BOX_HEADER_BYTES > end) {
+    return { ok: false, reason: `Truncated JP2/JPX box header at offset ${offset}` };
+  }
+  const lbox = view.getUint32(offset, false);
+  const type = readAscii4(bytes, offset + 4);
+  if (lbox === 0) {
+    return {
+      ok: true,
+      header: { type, payloadStart: offset + BOX_HEADER_BYTES, boxEnd: end },
+    };
+  }
+  if (lbox === 1) {
+    if (offset + XLBOX_HEADER_BYTES > end) {
+      return { ok: false, reason: `Truncated 64-bit box length at offset ${offset}` };
+    }
+    const xlbox = Number(view.getBigUint64(offset + BOX_HEADER_BYTES, false));
+    if (!Number.isSafeInteger(xlbox) || xlbox < XLBOX_HEADER_BYTES || offset + xlbox > end) {
+      return { ok: false, reason: `Invalid 64-bit box length ${xlbox} at offset ${offset}` };
+    }
+    return {
+      ok: true,
+      header: {
+        type,
+        payloadStart: offset + XLBOX_HEADER_BYTES,
+        boxEnd: offset + xlbox,
+      },
+    };
+  }
+  if (lbox < BOX_HEADER_BYTES) {
+    return { ok: false, reason: `Invalid box length ${lbox} at offset ${offset}` };
+  }
+  if (offset + lbox > end) {
+    return { ok: false, reason: `Box ${type} at offset ${offset} exceeds container bounds` };
+  }
+  return {
+    ok: true,
+    header: { type, payloadStart: offset + BOX_HEADER_BYTES, boxEnd: offset + lbox },
+  };
+};
+
+type Jp2hParseState = {
+  width: number;
+  height: number;
+  numComponents: number;
+  hasIhdr: boolean;
+  bpcByte: number;
+  bitsPerComponent: number[];
+  hasSignedComponent: boolean;
+  compressionType: number;
+  colorSpecs: JpxColorSpec[];
+  channelDefs: JpxChannelDef[];
+  hasPalette: boolean;
+  bpccBytes?: Uint8Array;
+};
+
+/**
+ * Parses the nested boxes of a `jp2h` header superbox into mutable state.
+ *
+ * @param bytes - Complete JP2/JPX bytes.
+ * @param view - DataView over complete bytes.
+ * @param start - First inner box offset.
+ * @param end - Exclusive end of the `jp2h` box.
+ * @param boxCounter - Global box-count guard.
+ * @returns Failure reason when malformed, else `undefined`.
+ * @throws This function does not throw.
+ */
+const parseJp2hBoxes = (
+  bytes: Uint8Array,
+  view: DataView,
+  start: number,
+  end: number,
+  boxCounter: { count: number },
+  state: Jp2hParseState,
+): string | undefined => {
+  let offset = start;
+  while (offset < end) {
+    const result = readBoxHeader(bytes, view, offset, end);
+    if (!result.ok) return result.reason;
+    const header = result.header;
+    boxCounter.count += 1;
+    if (boxCounter.count > MAX_BOXES) {
+      return `JP2/JPX contains more than ${MAX_BOXES} boxes`;
+    }
+    const payloadLen = header.boxEnd - header.payloadStart;
+    if (header.type === 'ihdr') {
+      if (payloadLen !== IHDR_PAYLOAD_LENGTH) {
+        return `Invalid ihdr box length ${payloadLen} (expected ${IHDR_PAYLOAD_LENGTH})`;
+      }
+      const p = header.payloadStart;
+      state.height = view.getUint32(p, false);
+      state.width = view.getUint32(p + UINT32_BYTES, false);
+      state.numComponents = view.getUint16(p + UINT32_BYTES * 2, false);
+      state.bpcByte = bytes[p + UINT32_BYTES * 2 + UINT16_BYTES] ?? 0;
+      state.compressionType = bytes[p + UINT32_BYTES * 2 + UINT16_BYTES + 1] ?? 0;
+      state.hasIhdr = true;
+    } else if (header.type === 'bpcc') {
+      state.bpccBytes = bytes.subarray(header.payloadStart, header.boxEnd);
+    } else if (header.type === 'colr') {
+      if (payloadLen < 3) return 'Truncated colr box';
+      const p = header.payloadStart;
+      const meth = bytes[p] ?? 0;
+      const prec = bytes[p + 1] ?? 0;
+      const approx = bytes[p + 2] ?? 0;
+      if (meth === 1) {
+        if (payloadLen < 7) return 'Truncated enumerated colr box';
+        const enumCs = view.getUint32(p + 3, false);
+        state.colorSpecs.push({ meth: 1, enumCs, prec, approx });
+      } else if (meth === 2 || meth === 3) {
+        if (payloadLen <= 3) return 'Truncated ICC colr box';
+        state.colorSpecs.push({
+          meth,
+          iccProfile: bytes.subarray(p + 3, header.boxEnd),
+          prec,
+          approx,
+        });
+      } else {
+        state.colorSpecs.push({ meth, prec, approx });
+      }
+    } else if (header.type === 'cdef') {
+      if (payloadLen < CDEF_HEADER_BYTES) return 'Truncated cdef box';
+      const p = header.payloadStart;
+      const count = view.getUint16(p, false);
+      if (payloadLen < CDEF_HEADER_BYTES + count * CDEF_ENTRY_BYTES) {
+        return `Truncated cdef channel entries (${count} declared)`;
+      }
+      let cursor = p + CDEF_HEADER_BYTES;
+      for (let i = 0; i < count; i += 1) {
+        state.channelDefs.push({
+          channelIndex: view.getUint16(cursor, false),
+          channelType: view.getUint16(cursor + UINT16_BYTES, false),
+          association: view.getUint16(cursor + UINT16_BYTES * 2, false),
+        });
+        cursor += CDEF_ENTRY_BYTES;
+      }
+    } else if (header.type === 'pclr') {
+      state.hasPalette = true;
+    }
+    offset = header.boxEnd;
+  }
+  return undefined;
+};
+
+/**
+ * Parses a JPEG 2000 (`JP2`/`JPX`) container stream into header/colour/channel
+ * metadata for PDF/X-4 validation.
+ *
+ * @param bytes - Complete decoded PDF stream bytes.
+ * @returns Parsed JPX facts or a failure reason.
+ * @throws This function does not throw.
+ *
+ * @example
+ * ```ts
+ * const parsed = parseJpxStream(jp2Bytes);
+ * if (!parsed.ok) throw new Error(parsed.reason);
+ * console.log(parsed.brand, parsed.width, parsed.colorSpecs);
+ * ```
+ */
+export const parseJpxStream = (bytes: Uint8Array): JpxParseResult => {
+  if (bytes.byteLength < SIGNATURE_BOX_LENGTH) {
+    return { ok: false, reason: 'Truncated JP2/JPX stream' };
+  }
+  for (let i = 0; i < SIGNATURE_BOX_LENGTH; i += 1) {
+    if (bytes[i] !== JP2_SIGNATURE[i]) {
+      return { ok: false, reason: 'Missing JP2/JPX signature box (raw J2K codestream is not allowed)' };
+    }
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const state: Jp2hParseState = {
+    width: 0,
+    height: 0,
+    numComponents: 0,
+    hasIhdr: false,
+    bpcByte: 0,
+    bitsPerComponent: [],
+    hasSignedComponent: false,
+    compressionType: 0,
+    colorSpecs: [],
+    channelDefs: [],
+    hasPalette: false,
+  };
+  let brand: string | undefined;
+  let bpccLengthOk = true;
+  const boxCounter = { count: 0 };
+  let offset = SIGNATURE_BOX_LENGTH;
+  while (offset < bytes.byteLength) {
+    if (bytes.byteLength - offset < BOX_HEADER_BYTES) {
+      let trailingWhitespace = true;
+      for (let i = offset; i < bytes.byteLength; i += 1) {
+        const b = bytes[i] ?? 0;
+        if (b !== 0x00 && b !== 0x09 && b !== 0x0a && b !== 0x0d && b !== 0x20) {
+          trailingWhitespace = false;
+          break;
+        }
+      }
+      if (trailingWhitespace) break;
+    }
+    const result = readBoxHeader(bytes, view, offset, bytes.byteLength);
+    if (!result.ok) return { ok: false, reason: result.reason };
+    const header = result.header;
+    boxCounter.count += 1;
+    if (boxCounter.count > MAX_BOXES) {
+      return { ok: false, reason: `JP2/JPX contains more than ${MAX_BOXES} boxes` };
+    }
+    const payloadLen = header.boxEnd - header.payloadStart;
+    if (header.type === 'ftyp') {
+      if (payloadLen < FTYP_MIN_PAYLOAD) return { ok: false, reason: 'Truncated ftyp box' };
+      brand = readAscii4(bytes, header.payloadStart);
+    } else if (header.type === 'jp2h') {
+      const error = parseJp2hBoxes(
+        bytes,
+        view,
+        header.payloadStart,
+        header.boxEnd,
+        boxCounter,
+        state,
+      );
+      if (error !== undefined) return { ok: false, reason: error };
+    }
+    offset = header.boxEnd;
+  }
+  if (!state.hasIhdr) {
+    return { ok: false, reason: 'Missing ihdr box in jp2h' };
+  }
+  if (brand === undefined) {
+    return { ok: false, reason: 'Missing ftyp box' };
+  }
+  if (state.numComponents === 0) {
+    return { ok: false, reason: 'Invalid ihdr numComponents 0' };
+  }
+  if (state.bpcByte === BPC_VARIABLE_MARKER) {
+    if (state.bpccBytes === undefined) {
+      return { ok: false, reason: 'Missing bpcc box for variable bits per component' };
+    }
+    if (state.bpccBytes.length !== state.numComponents) {
+      bpccLengthOk = false;
+    } else {
+      state.bitsPerComponent = [];
+      for (const b of state.bpccBytes) {
+        const signed = (b & SIGNED_BIT) !== 0;
+        if (signed) state.hasSignedComponent = true;
+        state.bitsPerComponent.push((b & BITS_MASK) + 1);
+      }
+    }
+    if (!bpccLengthOk) {
+      return {
+        ok: false,
+        reason: `BPCC box length ${state.bpccBytes.length} does not match ihdr numComponents ${state.numComponents}`,
+      };
+    }
+  } else {
+    const signed = (state.bpcByte & SIGNED_BIT) !== 0;
+    if (signed) state.hasSignedComponent = true;
+    const bits = (state.bpcByte & BITS_MASK) + 1;
+    state.bitsPerComponent = Array.from({ length: state.numComponents }, () => bits);
+  }
+  return {
+    ok: true,
+    brand,
+    width: state.width,
+    height: state.height,
+    numComponents: state.numComponents,
+    bitsPerComponent: state.bitsPerComponent,
+    hasSignedComponent: state.hasSignedComponent,
+    compressionType: state.compressionType,
+    colorSpecs: state.colorSpecs,
+    channelDefs: state.channelDefs,
+    hasPalette: state.hasPalette,
+  };
+};

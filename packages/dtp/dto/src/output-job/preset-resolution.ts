@@ -152,6 +152,17 @@ export const resolveOutputPresetOptions = (
     resolvedPdfx4 = {
       outputIntent: options.pdfx4.outputIntent,
       ...(policy !== undefined && { spotColorPolicy: policy }),
+      ...(options.pdfx4.assumeSrgbForUntaggedRgb !== undefined && {
+        assumeSrgbForUntaggedRgb: options.pdfx4.assumeSrgbForUntaggedRgb,
+      }),
+      ...(options.pdfx4.rejectLegacyAi !== undefined && {
+        rejectLegacyAi: options.pdfx4.rejectLegacyAi,
+      }),
+      ...(options.pdfx4.jpxPolicy !== undefined && { jpxPolicy: options.pdfx4.jpxPolicy }),
+      ...(options.pdfx4.conformance !== undefined && { conformance: options.pdfx4.conformance }),
+      ...(options.pdfx4.externalProfileRef !== undefined && {
+        externalProfileRef: options.pdfx4.externalProfileRef,
+      }),
     };
   } else if (presetIsPdfx4 && options?.pdfx1a === undefined) {
     const pdfx4Error = validatePdfxOutputState({

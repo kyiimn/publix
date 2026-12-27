@@ -262,6 +262,11 @@ const buildDtpPdfxOptions = async (
     return {
       pdfx: {
         ...shared,
+        ...(parsed.pdfx4.jpxPolicy !== undefined && { jpxPolicy: parsed.pdfx4.jpxPolicy }),
+        ...(parsed.pdfx4.conformance !== undefined && { conformance: parsed.pdfx4.conformance }),
+        ...(parsed.pdfx4.externalProfileRef !== undefined && {
+          externalProfileRef: parsed.pdfx4.externalProfileRef,
+        }),
         qpdfCheck: parseStrictTrueEnv(process.env.PDFX4_QPDF_CHECK),
       },
     };

@@ -11,7 +11,7 @@
 
 import { open } from 'node:fs/promises';
 import { createLogger } from '@publix/core';
-import { inspectIccProfile } from '@publix/imaging';
+import { inspectIccProfile, isPdfx4OutputIntentProfileClass } from '@publix/imaging';
 import {
   assertFileUnchanged,
   copyFileRange,
@@ -24,7 +24,6 @@ import {
   writeAtomically,
 } from '../classic-xref-reader.js';
 import {
-  assertValidOutputIntentIcc,
   buildStreamObject,
   buildTrailer,
   computeTrailerId,
@@ -36,9 +35,12 @@ import {
 } from '../pdfx/stamp-helpers.js';
 import { encodePdfTextString } from './pdf-strings.js';
 import {
-  CMYK_CHANNEL_COUNT,
+  getOutputIntentChannelCount,
   GTS_PDFX_VERSION,
   ICC_REGISTRY_URL,
+  outputIntentColorSpaceFromIcc,
+  type ExternalOutputProfileRef,
+  type Pdfx4ConformanceMode,
   type Pdfx4OutputIntent,
 } from './types.js';
 
@@ -57,6 +59,57 @@ export type StampPdfx4Options = {
   outputIntent: Pdfx4OutputIntent;
   producer: string;
   stampedAt: Date;
+  /** PDF/X-4 conformance mode (default `'PDF/X-4'`). */
+  conformance?: Pdfx4ConformanceMode;
+  /** Required when `conformance === 'PDF/X-4p'`. */
+  externalProfileRef?: ExternalOutputProfileRef;
+};
+
+const EXTERNAL_PROFILE_CHECKSUM_RE = /^[0-9a-fA-F]{32}$/;
+const EXTERNAL_PROFILE_VERSION_RE = /^[0-9a-fA-F]{8}$/;
+const EXTERNAL_PROFILE_COLOR_SPACES: ReadonlySet<string> = new Set(['GRAY', 'RGB ', 'CMYK']);
+
+/**
+ * Validates a PDF/X-4p `/DestOutputProfileRef` contract (ISO 15930-7 Annex A).
+ *
+ * @param ref - External profile reference to validate.
+ * @param iccProfile - Local ICC bytes used to cross-check the declared MD5.
+ * @param actualMd5Hex - Actual MD5 hex of the local ICC profile bytes.
+ * @returns Nothing when valid.
+ * @throws {Error} When fields are missing, malformed, or the checksum mismatches.
+ */
+const assertValidExternalOutputProfileRef = (
+  ref: ExternalOutputProfileRef | undefined,
+  actualMd5Hex: string,
+): void => {
+  if (ref === undefined) {
+    throw new Error('externalProfileRef is required for PDF/X-4p conformance');
+  }
+  if (ref.profileName.trim().length === 0) {
+    throw new Error('externalProfileRef profileName must not be empty');
+  }
+  if (!EXTERNAL_PROFILE_COLOR_SPACES.has(ref.profileCs)) {
+    throw new Error(`externalProfileRef profileCs must be "GRAY", "RGB ", or "CMYK": "${ref.profileCs}"`);
+  }
+  if (!EXTERNAL_PROFILE_CHECKSUM_RE.test(ref.checkSumHex)) {
+    throw new Error(`externalProfileRef checkSumHex must be 32 hex characters: "${ref.checkSumHex}"`);
+  }
+  if (!EXTERNAL_PROFILE_VERSION_RE.test(ref.iccVersionHex)) {
+    throw new Error(`externalProfileRef iccVersionHex must be 8 hex characters: "${ref.iccVersionHex}"`);
+  }
+  if (ref.urls.length < 1) {
+    throw new Error('externalProfileRef urls must contain at least one URL');
+  }
+  for (const url of ref.urls) {
+    if (!/^https?:\/\//.test(url)) {
+      throw new Error(`externalProfileRef URL must use http:// or https://: "${url}"`);
+    }
+  }
+  if (ref.checkSumHex.toLowerCase() !== actualMd5Hex.toLowerCase()) {
+    throw new Error(
+      `externalProfileRef CheckSum mismatch: declared ${ref.checkSumHex}, actual ${actualMd5Hex}`,
+    );
+  }
 };
 
 /**
@@ -85,7 +138,34 @@ export const assertValidPdfx4OutputIntent = (
   } else if (outputIntent.info === undefined || outputIntent.info.trim().length === 0) {
     throw new Error('OutputIntent info is required when registryName is absent');
   }
-  return assertValidOutputIntentIcc(outputIntent.iccProfile);
+  const info = inspectIccProfile(outputIntent.iccProfile);
+  if (
+    !isPdfx4OutputIntentProfileClass(info.deviceClass)
+    || (info.deviceClass === 'mntr' && info.colorSpace === 'CMYK')
+  ) {
+    const expected = outputIntent.colorSpace
+      ?? outputIntentColorSpaceFromIcc(info.colorSpace)
+      ?? 'CMYK';
+    const expectedLabel = expected === 'CMYK' ? 'prtr/CMYK' : expected;
+    throw new Error(
+      `OutputIntent ICC profile must be a ${expectedLabel} output profile (got ${info.deviceClass}/${info.colorSpace}, version ${info.version})`,
+    );
+  }
+  const actualColorSpace = outputIntentColorSpaceFromIcc(info.colorSpace);
+  if (actualColorSpace === undefined) {
+    throw new Error(
+      `OutputIntent ICC profile colour space must be CMYK, GRAY, or RGB (got ${info.colorSpace})`,
+    );
+  }
+  if (outputIntent.colorSpace !== undefined && outputIntent.colorSpace !== actualColorSpace) {
+    const expectedLabel = outputIntent.colorSpace === 'CMYK'
+      ? 'prtr/CMYK'
+      : outputIntent.colorSpace;
+    throw new Error(
+      `OutputIntent ICC profile must be a ${expectedLabel} output profile (got ${info.deviceClass}/${info.colorSpace}, version ${info.version})`,
+    );
+  }
+  return info;
 };
 
 /**
@@ -126,7 +206,19 @@ export const stampPdfx4 = async (options: StampPdfx4Options): Promise<void> => {
   if (await isSameFile(inputPath, outputPath)) {
     throw new Error('stampPdfx4: inputPath and outputPath must differ');
   }
-  assertValidPdfx4OutputIntent(outputIntent);
+  const conformance = options.conformance ?? GTS_PDFX_VERSION;
+  if (conformance !== 'PDF/X-4' && conformance !== 'PDF/X-4p') {
+    throw new Error(`stampPdfx4: unsupported conformance "${String(conformance)}"`);
+  }
+  const iccInfo = assertValidPdfx4OutputIntent(outputIntent);
+  if (conformance === 'PDF/X-4p') {
+    assertValidExternalOutputProfileRef(options.externalProfileRef, iccInfo.md5Hex);
+  }
+  const resolvedColorSpace = outputIntent.colorSpace ?? outputIntentColorSpaceFromIcc(iccInfo.colorSpace);
+  if (resolvedColorSpace === undefined) {
+    throw new Error(`OutputIntent ICC profile colour space is invalid: ${iccInfo.colorSpace}`);
+  }
+  const channelCount = getOutputIntentChannelCount(resolvedColorSpace);
 
   const inHandle = await open(inputPath, 'r');
   try {
@@ -190,10 +282,9 @@ export const stampPdfx4 = async (options: StampPdfx4Options): Promise<void> => {
       const infoBody = Buffer.concat([
         Buffer.from(`${infoNum} 0 obj\n<<\n/Producer `, 'latin1'),
         producerString,
-        Buffer.from(
-          `\n/CreationDate (${pdfDate})\n/ModDate (${pdfDate})\n/Trapped /False\n/GTS_PDFXVersion (${GTS_PDFX_VERSION})\n>>\nendobj\n`,
-          'latin1',
-        ),
+        Buffer.from(`\n/CreationDate (${pdfDate})\n/ModDate (${pdfDate})\n/Trapped /False\n/GTS_PDFXVersion `, 'latin1'),
+        encodePdfTextString(conformance),
+        Buffer.from('\n>>\nendobj\n', 'latin1'),
       ]);
       newOffsets.set(infoNum, getPos());
       await writeBuf(infoBody);
@@ -217,7 +308,12 @@ export const stampPdfx4 = async (options: StampPdfx4Options): Promise<void> => {
       } else if (outputIntent.info !== undefined) {
         oiLines.push(`/Info ${encodePdfTextString(outputIntent.info).toString('latin1')}`);
       }
-      oiLines.push(`/DestOutputProfile ${iccNum} 0 R`);
+      const externalProfileRef = options.externalProfileRef;
+      if (conformance === 'PDF/X-4p') {
+        oiLines.push(`/DestOutputProfileRef ${iccNum} 0 R`);
+      } else {
+        oiLines.push(`/DestOutputProfile ${iccNum} 0 R`);
+      }
       const oiBody = Buffer.from(
         `${oiNum} 0 obj\n<<\n${oiLines.join('\n')}\n>>\nendobj\n`,
         'latin1',
@@ -226,7 +322,27 @@ export const stampPdfx4 = async (options: StampPdfx4Options): Promise<void> => {
       await writeBuf(oiBody);
 
       newOffsets.set(iccNum, getPos());
-      await writeBuf(buildStreamObject(iccNum, [`/N ${CMYK_CHANNEL_COUNT}`], outputIntent.iccProfile));
+      if (conformance === 'PDF/X-4p') {
+        if (externalProfileRef === undefined) {
+          throw new Error('externalProfileRef is required for PDF/X-4p conformance');
+        }
+        const urlEntries = externalProfileRef.urls.map(
+          (url) => `<< /Type /Filespec /FS /URL /F ${encodePdfTextString(url).toString('latin1')} >>`,
+        );
+        const profileRefBody = Buffer.from(
+          `${iccNum} 0 obj\n<<\n`
+          + `/ProfileName ${encodePdfTextString(externalProfileRef.profileName).toString('latin1')}\n`
+          + `/ProfileCS ${encodePdfTextString(externalProfileRef.profileCs).toString('latin1')}\n`
+          + `/CheckSum <${externalProfileRef.checkSumHex.toUpperCase()}>\n`
+          + `/ICCVersion <${externalProfileRef.iccVersionHex.toUpperCase()}>\n`
+          + `/URLs [\n${urlEntries.join('\n')}\n]\n`
+          + `>>\nendobj\n`,
+          'latin1',
+        );
+        await writeBuf(profileRefBody);
+      } else {
+        await writeBuf(buildStreamObject(iccNum, [`/N ${channelCount}`], outputIntent.iccProfile));
+      }
 
       newOffsets.set(mdNum, getPos());
       await writeBuf(buildStreamObject(mdNum, ['/Type /Metadata', '/Subtype /XML'], xmpMetadata));
@@ -263,7 +379,7 @@ export const stampPdfx4 = async (options: StampPdfx4Options): Promise<void> => {
         outputPath,
         finalByteCount,
         producer,
-        conformance: GTS_PDFX_VERSION,
+        conformance,
       });
       const trailerBytes = buildTrailer({ ...trailerParams, idHex });
 

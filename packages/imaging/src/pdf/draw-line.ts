@@ -11,18 +11,18 @@ import {
   rotateDegrees,
   scale,
   setDashPattern,
-  setFillingCmykColor,
+  setFillingColor,
   setLineCap,
   setLineJoin,
   setLineWidth,
-  setStrokingCmykColor,
+  setStrokingColor,
   stroke,
   translate,
 } from 'pdf-lib';
 import type { PDFPage } from 'pdf-lib';
 import type { CMYKColor } from './draw-border.js';
 import { buildEllipsePdfPathOps } from './ellipse-path.js';
-import { MM_TO_PT, toPdfCmyk } from './pdf-units.js';
+import { MM_TO_PT, toPdfTargetColor, type PdfColorTargetSpace } from './pdf-units.js';
 import { buildOpacityGraphicsStateOperator } from './opacity-gs.js';
 
 export type PdfLineStrokeStyle = 'solid' | 'dotted' | 'dashed' | 'dash-dot' | 'double';
@@ -42,6 +42,8 @@ export type DrawLineConfig = {
   rect: { x: number; y: number; width: number; height: number };
   /** 선 색상 CMYK (0~255) */
   color: CMYKColor;
+  /** Target OutputIntent colour space (default 'CMYK'). */
+  targetColorSpace?: PdfColorTargetSpace;
   /** 선 굵기 (mm) */
   strokeWidth: number;
   /** 선 모양 */
@@ -235,7 +237,7 @@ export const drawLine = (page: PDFPage, config: DrawLineConfig): void => {
   const cxPt = wPt / 2;
   const cyPt = hPt / 2;
   const tPt = Math.max(strokeWidth, MIN_LINE_STROKE_MM) * MM_TO_PT;
-  const pdfColor = toPdfCmyk(color);
+  const pdfColor = toPdfTargetColor(color, config.targetColorSpace);
 
   const startPrim = computeArrowheadPt(startArrow, strokeWidth, arrowScale, 0, cyPt, -1);
   const endPrim = computeArrowheadPt(endArrow, strokeWidth, arrowScale, wPt, cyPt, 1);
@@ -254,7 +256,7 @@ export const drawLine = (page: PDFPage, config: DrawLineConfig): void => {
 
   // 1. 선 본체 스트로크 (트리밍 후 유효 길이가 남아 있을 때만)
   if (x2Pt > x1Pt + 1e-3) {
-    ops.push(setStrokingCmykColor(pdfColor.cyan, pdfColor.magenta, pdfColor.yellow, pdfColor.key));
+    ops.push(setStrokingColor(pdfColor));
     ops.push(setLineCap(toPdfLineCap(lineCap)));
 
     if (strokeStyle === 'double') {
@@ -290,7 +292,7 @@ export const drawLine = (page: PDFPage, config: DrawLineConfig): void => {
     if (prim.kind === 'polygon') {
       const [first, ...rest] = prim.points;
       if (!first) continue;
-      ops.push(setFillingCmykColor(pdfColor.cyan, pdfColor.magenta, pdfColor.yellow, pdfColor.key));
+      ops.push(setFillingColor(pdfColor));
       ops.push(moveTo(first.x, first.y));
       for (const p of rest) {
         ops.push(lineTo(p.x, p.y));
@@ -300,7 +302,7 @@ export const drawLine = (page: PDFPage, config: DrawLineConfig): void => {
     } else if (prim.kind === 'polyline') {
       const [first, ...rest] = prim.points;
       if (!first) continue;
-      ops.push(setStrokingCmykColor(pdfColor.cyan, pdfColor.magenta, pdfColor.yellow, pdfColor.key));
+      ops.push(setStrokingColor(pdfColor));
       ops.push(setLineWidth(prim.strokeWidthPt));
       ops.push(setLineCap(toPdfLineCap(prim.lineCap)));
       ops.push(setLineJoin(LineJoinStyle.Round));
@@ -317,11 +319,11 @@ export const drawLine = (page: PDFPage, config: DrawLineConfig): void => {
         prim.r * 2,
       );
       if (prim.filled) {
-        ops.push(setFillingCmykColor(pdfColor.cyan, pdfColor.magenta, pdfColor.yellow, pdfColor.key));
+        ops.push(setFillingColor(pdfColor));
         ops.push(...ellipseOps);
         ops.push(fill());
       } else {
-        ops.push(setStrokingCmykColor(pdfColor.cyan, pdfColor.magenta, pdfColor.yellow, pdfColor.key));
+        ops.push(setStrokingColor(pdfColor));
         ops.push(setLineWidth(prim.strokeWidthPt));
         ops.push(...ellipseOps);
         ops.push(stroke());

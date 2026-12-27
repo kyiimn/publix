@@ -3,6 +3,7 @@ import { open, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { deflateSync } from 'node:zlib';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
   PDFArray,
@@ -10,6 +11,7 @@ import {
   PDFDocument,
   PDFHexString,
   PDFName,
+  PDFNull,
   PDFNumber,
   PDFRawStream,
   cmyk,
@@ -19,9 +21,11 @@ import fontkit from '@pdf-lib/fontkit';
 import { buildPdfx4XmpMetadata, createPdfx4DocumentId } from './xmp-metadata.js';
 import { stampPdfx4 } from './stamp-pdfx4.js';
 import { formatPdfx4Violations, validatePdfx4, type Pdfx4Violation } from './validate-pdfx4.js';
-import type { Pdfx4OutputIntent } from './types.js';
+import type { ExternalOutputProfileRef, Pdfx4OutputIntent } from './types.js';
 import { DEFAULT_MAX_DECODED_STREAM_BYTES } from './pdf-stream-decode.js';
 import { formatClassicXrefEntry, FREE_XREF_ENTRY } from '../classic-xref-reader.js';
+import { makeMinimalIcc } from '../__test__/icc-fixture.js';
+import { getStandardSrgbIccProfile, inspectIccProfile } from '@publix/imaging';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ICC_DIR = resolve(__dirname, '../../../../../apps/cts/pdf-gen/icc');
@@ -90,6 +94,26 @@ const stampBytes = async (
     outputPath,
     xmpMetadata,
     outputIntent: OUTPUT_INTENT,
+    producer: 'publix-test',
+    stampedAt: STAMPED_AT,
+  });
+  return new Uint8Array(await readFile(outputPath));
+};
+
+const stampBytesWithIntent = async (
+  pdfBytes: Uint8Array,
+  outputIntent: Pdfx4OutputIntent,
+  xmpMetadata: Uint8Array = VALID_XMP,
+): Promise<Uint8Array> => {
+  const dir = await tempDir();
+  const inputPath = join(dir, 'in.pdf');
+  const outputPath = join(dir, 'out.pdf');
+  await writeFile(inputPath, pdfBytes);
+  await stampPdfx4({
+    inputPath,
+    outputPath,
+    xmpMetadata,
+    outputIntent,
     producer: 'publix-test',
     stampedAt: STAMPED_AT,
   });
@@ -1659,5 +1683,528 @@ describe('WP-08: xmpMM:InstanceID validation', () => {
     );
     const report = await validateBytes(stamped);
     expect(report.violations.some((v) => v.ruleId === 'V-XMP' && v.message.includes('xmpMM:InstanceID'))).toBe(true);
+  });
+});
+
+describe('EX-01/EX-02: Image XObject /Alternates (ISO 15930-7 §6.16)', () => {
+  const makeImagePdf = async (
+    buildAlternates?: (doc: PDFDocument) => PDFObject | undefined,
+  ): Promise<Uint8Array> => makeBasePdfBytes({
+    onDoc: (doc) => {
+      const page = doc.getPages()[0];
+      if (page === undefined) throw new Error('missing page');
+      const imageStream = doc.context.stream(Buffer.alloc(0), {
+        Type: 'XObject',
+        Subtype: 'Image',
+        Width: 1,
+        Height: 1,
+        BitsPerComponent: 8,
+        ColorSpace: 'DeviceCMYK',
+      });
+      const alternates = buildAlternates?.(doc);
+      if (alternates !== undefined) imageStream.dict.set(PDFName.of('Alternates'), alternates);
+      const imageRef = doc.context.register(imageStream);
+      page.node.set(PDFName.of('Resources'), doc.context.obj({ XObject: { Im0: imageRef } }));
+      page.node.set(
+        PDFName.of('Contents'),
+        doc.context.register(doc.context.stream(Buffer.from('q 1 0 0 1 5 5 cm /Im0 Do Q', 'latin1'))),
+      );
+    },
+  });
+
+  it('passes when /Alternates is omitted, explicit null, empty, or entries have absent/false /DefaultForPrinting', async () => {
+    const cases: Array<(doc: PDFDocument) => PDFObject> = [
+      () => PDFNull,
+      (doc) => doc.context.obj([]),
+      (doc) => doc.context.obj([{}]),
+      (doc) => doc.context.obj([{ DefaultForPrinting: false }]),
+      (doc) => doc.context.obj([{ DefaultForPrinting: null }]),
+    ];
+    const omitted = await stampBytes(await makeImagePdf());
+    expect((await validateBytes(omitted)).passed).toBe(true);
+    for (const build of cases) {
+      const bytes = await stampBytes(await makeImagePdf(build));
+      const report = await validateBytes(bytes);
+      expect(report.violations.filter((v) => v.ruleId === 'R-IMAGE-ALTERNATES')).toEqual([]);
+      expect(report.passed).toBe(true);
+    }
+  });
+
+  it('fails with R-IMAGE-ALTERNATES when /DefaultForPrinting is true (direct or indirect)', async () => {
+    const direct = await stampBytes(await makeImagePdf((doc) => doc.context.obj([{ DefaultForPrinting: true }])));
+    const directReport = await validateBytes(direct);
+    expect(directReport.passed).toBe(false);
+    expect(directReport.violations.some(
+      (v) => v.ruleId === 'R-IMAGE-ALTERNATES' && v.message.includes('/Alternates[0]') && v.message.includes('§6.16'),
+    )).toBe(true);
+
+    const indirect = await stampBytes(await makeImagePdf((doc) => {
+      const entryRef = doc.context.register(doc.context.obj({ DefaultForPrinting: true }));
+      return doc.context.register(doc.context.obj([entryRef]));
+    }));
+    const indirectReport = await validateBytes(indirect);
+    expect(indirectReport.passed).toBe(false);
+    expect(indirectReport.violations.some(
+      (v) => v.ruleId === 'R-IMAGE-ALTERNATES' && v.message.includes('/Alternates[0]'),
+    )).toBe(true);
+  });
+
+  it('fails with R-IMAGE-ALTERNATES for non-array /Alternates, non-dict entries, and non-boolean /DefaultForPrinting', async () => {
+    const nonArray = await stampBytes(await makeImagePdf((doc) => doc.context.obj('invalid')));
+    expect((await validateBytes(nonArray)).violations.some(
+      (v) => v.ruleId === 'R-IMAGE-ALTERNATES' && v.message.includes('must be an array'),
+    )).toBe(true);
+
+    const nonDict = await stampBytes(await makeImagePdf((doc) => doc.context.obj([PDFNumber.of(1)])));
+    expect((await validateBytes(nonDict)).violations.some(
+      (v) => v.ruleId === 'R-IMAGE-ALTERNATES' && v.message.includes('not a dictionary'),
+    )).toBe(true);
+
+    const badType = await stampBytes(await makeImagePdf((doc) => doc.context.obj([{ DefaultForPrinting: 1 }])));
+    expect((await validateBytes(badType)).violations.some(
+      (v) => v.ruleId === 'R-IMAGE-ALTERNATES' && v.message.includes('must be boolean'),
+    )).toBe(true);
+  });
+});
+
+describe('EX-03/EX-04/EX-05: JPXDecode image streams (ISO 15930-7 §6.8/§6.27)', () => {
+  const box = (
+    type: string,
+    payload: Uint8Array,
+    options: { xlbox?: boolean; eof?: boolean } = {},
+  ): Buffer => {
+    const payloadBuf = Buffer.from(payload);
+    if (options.eof === true) {
+      const header = Buffer.alloc(8);
+      header.writeUInt32BE(0, 0);
+      header.write(type, 4, 'latin1');
+      return Buffer.concat([header, payloadBuf]);
+    }
+    if (options.xlbox === true) {
+      const header = Buffer.alloc(16);
+      header.writeUInt32BE(1, 0);
+      header.write(type, 4, 'latin1');
+      header.writeBigUInt64BE(BigInt(16 + payloadBuf.length), 8);
+      return Buffer.concat([header, payloadBuf]);
+    }
+    const header = Buffer.alloc(8);
+    header.writeUInt32BE(8 + payloadBuf.length, 0);
+    header.write(type, 4, 'latin1');
+    return Buffer.concat([header, payloadBuf]);
+  };
+
+  const buildJp2 = (options: {
+    numComponents?: number;
+    bpcByte?: number;
+    bpcc?: number[];
+    enumCs?: number;
+    iccProfile?: Uint8Array;
+    iccMeth?: 2 | 3;
+    cdef?: Array<{ cn: number; typ: number; asoc: number }>;
+  } = {}): Uint8Array => {
+    const nc = options.numComponents ?? 3;
+    const ftypPayload = Buffer.alloc(8);
+    ftypPayload.write('jp2 ', 0, 'latin1');
+    const ihdr = Buffer.alloc(14);
+    ihdr.writeUInt32BE(1, 0);
+    ihdr.writeUInt32BE(1, 4);
+    ihdr.writeUInt16BE(nc, 8);
+    ihdr[10] = options.bpcByte ?? 7;
+    ihdr[11] = 7;
+    const inner: Buffer[] = [box('ihdr', ihdr)];
+    if (options.bpcc !== undefined) inner.push(box('bpcc', Buffer.from(options.bpcc)));
+    if (options.iccProfile !== undefined) {
+      inner.push(box('colr', Buffer.concat([
+        Buffer.from([options.iccMeth ?? 2, 7, 0]),
+        Buffer.from(options.iccProfile),
+      ])));
+    } else {
+      const colr = Buffer.alloc(7);
+      colr[0] = 1;
+      colr[1] = 7;
+      colr.writeUInt32BE(options.enumCs ?? 16, 3);
+      inner.push(box('colr', colr));
+    }
+    if (options.cdef !== undefined) {
+      const cdef = Buffer.alloc(2 + options.cdef.length * 6);
+      cdef.writeUInt16BE(options.cdef.length, 0);
+      options.cdef.forEach((entry, index) => {
+        cdef.writeUInt16BE(entry.cn, 2 + index * 6);
+        cdef.writeUInt16BE(entry.typ, 4 + index * 6);
+        cdef.writeUInt16BE(entry.asoc, 6 + index * 6);
+      });
+      inner.push(box('cdef', cdef));
+    }
+    return Buffer.concat([
+      Buffer.from([0, 0, 0, 12, 0x6a, 0x50, 0x20, 0x20, 0x0d, 0x0a, 0x87, 0x0a]),
+      box('ftyp', ftypPayload),
+      box('jp2h', Buffer.concat(inner)),
+    ]);
+  };
+
+  const makeJpxPdf = async (options: {
+    jp2?: Uint8Array;
+    filter?: (doc: PDFDocument) => PDFObject;
+    contentBytes?: Buffer;
+    setup?: (doc: PDFDocument, imageDict: PDFDict) => void;
+    withGroup?: boolean;
+  } = {}): Promise<Uint8Array> => makeBasePdfBytes({
+    onDoc: (doc) => {
+      const page = doc.getPages()[0];
+      if (page === undefined) throw new Error('missing page');
+      const imageStream = doc.context.stream(options.contentBytes ?? Buffer.from(options.jp2 ?? buildJp2()), {
+        Type: 'XObject',
+        Subtype: 'Image',
+        Width: 1,
+        Height: 1,
+        BitsPerComponent: 8,
+      });
+      imageStream.dict.set(
+        PDFName.of('Filter'),
+        options.filter?.(doc) ?? PDFName.of('JPXDecode'),
+      );
+      options.setup?.(doc, imageStream.dict);
+      const imageRef = doc.context.register(imageStream);
+      page.node.set(PDFName.of('Resources'), doc.context.obj({ XObject: { Im0: imageRef } }));
+      page.node.set(
+        PDFName.of('Contents'),
+        doc.context.register(doc.context.stream(Buffer.from('q 1 0 0 1 5 5 cm /Im0 Do Q', 'latin1'))),
+      );
+      if (options.withGroup === true) {
+        page.node.set(
+          PDFName.of('Group'),
+          doc.context.obj({ Type: 'Group', S: 'Transparency', CS: 'DeviceCMYK' }),
+        );
+      }
+    },
+  });
+
+  it('passes valid enumerated sRGB JP2 and valid ICC CMYK JP2 including FlateDecode wrapper', async () => {
+    const srgb = await stampBytes(await makeJpxPdf({ jp2: buildJp2({ enumCs: 16 }) }));
+    expect((await validateBytes(srgb)).passed).toBe(true);
+
+    const cmykIcc = makeMinimalIcc('prtr', 'CMYK');
+    const cmyk = await stampBytes(await makeJpxPdf({
+      jp2: buildJp2({
+        numComponents: 4,
+        enumCs: 12,
+        iccProfile: cmykIcc,
+        iccMeth: 2,
+      }),
+      setup: (_doc, imageDict) => {
+        imageDict.set(PDFName.of('ColorSpace'), PDFName.of('DeviceCMYK'));
+      },
+    }));
+    expect((await validateBytes(cmyk)).passed).toBe(true);
+
+    const jp2Bytes = buildJp2({ enumCs: 16 });
+    const wrapped = await stampBytes(await makeJpxPdf({
+      contentBytes: deflateSync(jp2Bytes),
+      filter: (doc) => doc.context.obj([PDFName.of('FlateDecode'), PDFName.of('JPXDecode')]),
+    }));
+    expect((await validateBytes(wrapped)).passed).toBe(true);
+  });
+
+  it('rejects raw J2K codestream, signed/24-bit components, malformed filter chain, and missing colr', async () => {
+    const raw = await stampBytes(await makeJpxPdf({ jp2: Uint8Array.from([0xff, 0x4f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) }));
+    expect((await validateBytes(raw)).violations.some(
+      (v) => v.ruleId === 'R-JPX-STREAM' && v.message.includes('raw J2K codestream'),
+    )).toBe(true);
+
+    const signed = await stampBytes(await makeJpxPdf({ jp2: buildJp2({ bpcByte: 0x87 }) }));
+    expect((await validateBytes(signed)).violations.some(
+      (v) => v.ruleId === 'R-JPX-STREAM' && v.message.includes('signed'),
+    )).toBe(true);
+
+    const deep24 = await stampBytes(await makeJpxPdf({ jp2: buildJp2({ bpcByte: 23 }) }));
+    expect((await validateBytes(deep24)).violations.some(
+      (v) => v.ruleId === 'R-JPX-STREAM' && v.message.includes('bit depth 24'),
+    )).toBe(true);
+
+    const badChain = await stampBytes(await makeJpxPdf({
+      jp2: buildJp2({ enumCs: 16 }),
+      filter: (doc) => doc.context.obj([PDFName.of('JPXDecode'), PDFName.of('FlateDecode')]),
+    }));
+    expect((await validateBytes(badChain)).violations.some(
+      (v) => v.ruleId === 'R-JPX-STREAM' && v.message.includes('final filter'),
+    )).toBe(true);
+
+    const noColrJp2 = Buffer.from(buildJp2({ enumCs: 16 }));
+    const ftypEnd = 12 + 8 + 8;
+    const ihdrBox = box('ihdr', (() => {
+      const ihdr = Buffer.alloc(14);
+      ihdr.writeUInt32BE(1, 0);
+      ihdr.writeUInt32BE(1, 4);
+      ihdr.writeUInt16BE(3, 8);
+      ihdr[10] = 7;
+      ihdr[11] = 7;
+      return ihdr;
+    })());
+    const noColr = Buffer.concat([
+      noColrJp2.subarray(0, 12),
+      box('ftyp', Buffer.concat([Buffer.from('jp2 '), Buffer.alloc(4)])),
+      box('jp2h', ihdrBox),
+    ]);
+    expect(ftypEnd).toBeGreaterThan(0);
+    const noColrResult = await validateBytes(await stampBytes(await makeJpxPdf({ jp2: noColr })));
+    expect(noColrResult.violations.some(
+      (v) => v.ruleId === 'R-JPX-STREAM' && v.message.includes('no colr box'),
+    )).toBe(true);
+  });
+
+  it('rejects /SMask + /SMaskInData > 0 and validates PDF /ColorSpace channel count', async () => {
+    const conflict = await stampBytes(await makeJpxPdf({
+      jp2: buildJp2({ enumCs: 16 }),
+      setup: (doc, imageDict) => {
+        const smaskStream = doc.context.stream(Buffer.alloc(0), {
+          Type: 'XObject',
+          Subtype: 'Image',
+          Width: 1,
+          Height: 1,
+          BitsPerComponent: 8,
+          ColorSpace: 'DeviceGray',
+        });
+        imageDict.set(PDFName.of('SMask'), doc.context.register(smaskStream));
+        imageDict.set(PDFName.of('SMaskInData'), PDFNumber.of(1));
+      },
+    }));
+    expect((await validateBytes(conflict)).violations.some(
+      (v) => v.ruleId === 'R-JPX-STREAM' && v.message.includes('Cannot combine /SMask and /SMaskInData'),
+    )).toBe(true);
+
+    const mismatch = await stampBytes(await makeJpxPdf({
+      jp2: buildJp2({ enumCs: 16, numComponents: 3 }),
+      setup: (_doc, imageDict) => {
+        imageDict.set(PDFName.of('ColorSpace'), PDFName.of('DeviceCMYK'));
+      },
+    }));
+    expect((await validateBytes(mismatch)).violations.some(
+      (v) => v.ruleId === 'R-JPX-STREAM' && v.message.includes('channel count'),
+    )).toBe(true);
+  });
+
+  it('marks JPX opacity channel with /SMaskInData 1 as page transparency and requires /Group /CS (§6.20)', async () => {
+    const jp2 = buildJp2({
+      numComponents: 4,
+      enumCs: 12,
+      cdef: [{ cn: 3, typ: 1, asoc: 0 }],
+    });
+    const noGroup = await stampBytes(await makeJpxPdf({
+      jp2,
+      setup: (_doc, imageDict) => {
+        imageDict.set(PDFName.of('SMaskInData'), PDFNumber.of(1));
+      },
+    }));
+    const report = await validateBytes(noGroup);
+    expect(report.passed).toBe(false);
+    expect(report.violations.some(
+      (v) => v.ruleId === 'R-TRANSPARENCY-GROUP' && v.message.includes('without a page-level /Group'),
+    )).toBe(true);
+  });
+});
+
+describe('EX-12/EX-13/EX-14: PDF/X-4p Annex A 검증', () => {
+  const PDFX4P_XMP = buildPdfx4XmpMetadata({
+    title: 'job-uid',
+    producer: 'publix-test',
+    creatorTool: 'publix-test',
+    documentId: createPdfx4DocumentId('job-uid@1'),
+    createdAt: STAMPED_AT,
+    gtsPdfxVersion: 'PDF/X-4p',
+  });
+
+  const makeProfileRef = (
+    outputIntent: Pdfx4OutputIntent,
+    overrides: Partial<ExternalOutputProfileRef> = {},
+  ): ExternalOutputProfileRef => {
+    const info = inspectIccProfile(outputIntent.iccProfile);
+    return {
+      profileName: `${outputIntent.outputConditionIdentifier} external profile`,
+      profileCs: outputIntent.colorSpace === 'Gray' ? 'GRAY' : outputIntent.colorSpace === 'RGB' ? 'RGB ' : 'CMYK',
+      checkSumHex: info.md5Hex,
+      iccVersionHex: Buffer.from(info.iccVersionBytes).toString('hex'),
+      urls: ['https://example.com/profiles/profile.icc'],
+      ...overrides,
+    };
+  };
+
+  const stampPdfx4p = async (
+    pdfBytes: Uint8Array,
+    outputIntent: Pdfx4OutputIntent,
+    refOverrides: Partial<ExternalOutputProfileRef> = {},
+  ): Promise<Uint8Array> => {
+    const dir = await tempDir();
+    const inputPath = join(dir, 'in.pdf');
+    const outputPath = join(dir, 'out.pdf');
+    await writeFile(inputPath, pdfBytes);
+    await stampPdfx4({
+      inputPath,
+      outputPath,
+      xmpMetadata: PDFX4P_XMP,
+      outputIntent,
+      producer: 'publix-test',
+      stampedAt: STAMPED_AT,
+      conformance: 'PDF/X-4p',
+      externalProfileRef: makeProfileRef(outputIntent, refOverrides),
+    });
+    return new Uint8Array(await readFile(outputPath));
+  };
+
+  const GRAY_INTENT: Pdfx4OutputIntent = {
+    outputConditionIdentifier: 'WAN-IFRAnewspaper26v5_gr',
+    outputCondition: 'WAN-IFRA Newspaper 26v5 Grayscale',
+    registryName: 'http://www.color.org',
+    info: 'WAN-IFRA Newspaper 26v5 Grayscale',
+    colorSpace: 'Gray',
+    iccProfile: new Uint8Array(readFileSync(resolve(ICC_DIR, 'WAN-IFRAnewspaper26v5_gr.icc'))),
+  };
+  const RGB_INTENT: Pdfx4OutputIntent = {
+    outputConditionIdentifier: 'sRGB IEC61966-2.1',
+    outputCondition: 'sRGB IEC61966-2.1',
+    registryName: 'http://www.color.org',
+    info: 'sRGB IEC61966-2.1',
+    colorSpace: 'RGB',
+    iccProfile: new Uint8Array(getStandardSrgbIccProfile()),
+  };
+
+  it('passes valid PDF/X-4p documents for CMYK, Gray, and RGB ProfileCS', async () => {
+    for (const [intent, content] of [
+      [OUTPUT_INTENT, '0 0 0 1 k 0 0 10 10 re f'],
+      [GRAY_INTENT, '0.5 g 0 0 10 10 re f'],
+      [RGB_INTENT, '1 0 0 rg 0 0 10 10 re f'],
+    ] as const) {
+      const bytes = await stampPdfx4p(await makeBasePdfBytes({ content }), intent);
+      const report = await validateBytes(bytes);
+      expect(report.violations).toEqual([]);
+      expect(report.passed).toBe(true);
+    }
+  });
+
+  it('rejects malformed CheckSum length / ProfileCS / ICCVersion / URLs / FS and duplicate embedded profile', async () => {
+    const base = await makeBasePdfBytes({ content: '0 0 0 1 k 0 0 10 10 re f' });
+    const valid = await stampPdfx4p(base, OUTPUT_INTENT);
+    const text = Buffer.from(valid).toString('latin1');
+
+    const badChecksum = rebuildXref(text.replace(/\/CheckSum <[0-9A-Fa-f]+>/, `/CheckSum <${'0'.repeat(30)}>`));
+    expect((await validateBytes(badChecksum)).violations.some(
+      (v) => v.ruleId === 'R-PDFX4P-PROFILE-REF' && v.message.includes('/CheckSum'),
+    )).toBe(true);
+
+    const badCs = rebuildXref(text.replace('/ProfileCS (CMYK)', '/ProfileCS (LAB )'));
+    expect((await validateBytes(badCs)).violations.some(
+      (v) => v.ruleId === 'R-PDFX4P-PROFILE-REF' && v.message.includes('/ProfileCS'),
+    )).toBe(true);
+
+    const badVersion = rebuildXref(text.replace(/\/ICCVersion <[0-9A-Fa-f]+>/, '/ICCVersion <05000000>'));
+    expect((await validateBytes(badVersion)).violations.some(
+      (v) => v.ruleId === 'R-PDFX4P-PROFILE-REF' && v.message.includes('/ICCVersion'),
+    )).toBe(true);
+
+    const emptyUrls = rebuildXref(text.replace(/\/URLs \[\n[\s\S]*?\n\]/, '/URLs []'));
+    expect((await validateBytes(emptyUrls)).violations.some(
+      (v) => v.ruleId === 'R-PDFX4P-PROFILE-REF' && v.message.includes('/URLs'),
+    )).toBe(true);
+
+    const missingFs = rebuildXref(text.replace('/FS /URL ', ''));
+    expect((await validateBytes(missingFs)).violations.some(
+      (v) => v.ruleId === 'R-PDFX4P-PROFILE-REF' && v.message.includes('/FS /URL'),
+    )).toBe(true);
+
+    const badUrl = rebuildXref(text.replace('https://example.com/profiles/profile.icc', 'ftp://example.com/profile.icc'));
+    expect((await validateBytes(badUrl)).violations.some((v) => v.ruleId === 'R-PDFX4P-PROFILE-REF')).toBe(true);
+
+    const withBoth = rebuildXref(text.replace('/DestOutputProfileRef ', '/DestOutputProfile 99 0 R /DestOutputProfileRef '));
+    expect((await validateBytes(withBoth)).violations.some(
+      (v) => v.ruleId === 'R-PDFX4P-PROFILE-REF' && v.message.includes('/DestOutputProfile'),
+    )).toBe(true);
+  });
+
+  it('enforces CMYK ProfileCS device colour matrix for PDF/X-4p (R-COLORSPACE)', async () => {
+    const bytes = await stampPdfx4p(
+      await makeBasePdfBytes({ content: '1 0 0 rg 0 0 10 10 re f' }),
+      OUTPUT_INTENT,
+    );
+    const report = await validateBytes(bytes);
+    expect(report.passed).toBe(false);
+    expect(report.violations.some((v) => v.ruleId === 'R-COLORSPACE')).toBe(true);
+  });
+});
+
+describe('EX-07/EX-11: Gray·RGB OutputIntent 검증 매트릭스', () => {
+  const GRAY_INTENT: Pdfx4OutputIntent = {
+    outputConditionIdentifier: 'WAN-IFRAnewspaper26v5_gr',
+    outputCondition: 'WAN-IFRA Newspaper 26v5 Grayscale',
+    registryName: 'http://www.color.org',
+    info: 'WAN-IFRA Newspaper 26v5 Grayscale',
+    colorSpace: 'Gray',
+    iccProfile: new Uint8Array(readFileSync(resolve(ICC_DIR, 'WAN-IFRAnewspaper26v5_gr.icc'))),
+    iccProfileName: 'WAN-IFRAnewspaper26v5_gr.icc',
+  };
+  const RGB_INTENT: Pdfx4OutputIntent = {
+    outputConditionIdentifier: 'sRGB IEC61966-2.1',
+    outputCondition: 'sRGB IEC61966-2.1',
+    registryName: 'http://www.color.org',
+    info: 'sRGB IEC61966-2.1',
+    colorSpace: 'RGB',
+    iccProfile: new Uint8Array(getStandardSrgbIccProfile()),
+    iccProfileName: 'sRGB_IEC61966-2-1.icc',
+  };
+
+  it('passes Gray and RGB OutputIntent documents with matching device colour content', async () => {
+    const gray = await stampBytesWithIntent(
+      await makeBasePdfBytes({ content: '0.5 g 0 0 10 10 re f' }),
+      GRAY_INTENT,
+    );
+    const grayReport = await validateBytes(gray);
+    expect(grayReport.violations).toEqual([]);
+    expect(grayReport.passed).toBe(true);
+
+    const rgb = await stampBytesWithIntent(
+      await makeBasePdfBytes({ content: '1 0 0 rg 0 0 10 10 re f' }),
+      RGB_INTENT,
+    );
+    const rgbReport = await validateBytes(rgb);
+    expect(rgbReport.violations).toEqual([]);
+    expect(rgbReport.passed).toBe(true);
+  });
+
+  it('rejects DeviceCMYK content under Gray and RGB OutputIntent with R-COLORSPACE', async () => {
+    for (const intent of [GRAY_INTENT, RGB_INTENT]) {
+      const bytes = await stampBytesWithIntent(
+        await makeBasePdfBytes({ content: '0 0 0 1 k 0 0 10 10 re f' }),
+        intent,
+      );
+      const report = await validateBytes(bytes);
+      expect(report.passed).toBe(false);
+      expect(report.violations.some((v) => v.ruleId === 'R-COLORSPACE')).toBe(true);
+    }
+  });
+
+  it('rejects a Gray OutputIntent page transparency /Group with DeviceCMYK /CS via R-TRANSPARENCY-GROUP', async () => {
+    const bytes = await stampBytesWithIntent(
+      await makeBasePdfBytes({
+        content: 'q /GS1 gs 0.5 g 0 0 10 10 re f Q',
+        onDoc: (doc) => {
+          const page = doc.getPages()[0];
+          if (page === undefined) return;
+          const resources = doc.context.obj({
+            ExtGState: { GS1: { Type: 'ExtGState', ca: 0.5 } },
+          });
+          page.node.set(PDFName.of('Resources'), resources);
+          page.node.set(
+            PDFName.of('Group'),
+            doc.context.obj({
+              Type: 'Group',
+              S: 'Transparency',
+              CS: PDFName.of('DeviceCMYK'),
+            }),
+          );
+        },
+      }),
+      GRAY_INTENT,
+    );
+    const report = await validateBytes(bytes);
+    expect(report.passed).toBe(false);
+    expect(report.violations.some((v) => v.ruleId === 'R-TRANSPARENCY-GROUP')).toBe(true);
   });
 });

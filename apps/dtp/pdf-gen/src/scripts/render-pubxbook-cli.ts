@@ -23,6 +23,7 @@ type CliArgs = {
   pdfx4?: string;
   pdfx1a?: string;
   spotColorPolicy?: "convert-to-process" | "preserve";
+  jpxPolicy?: "reencode" | "preserve";
 };
 
 /**
@@ -56,7 +57,7 @@ const parseArgs = (argv: readonly string[]): CliArgs => {
   const companyUid = values.get("company");
   if (book === undefined || out === undefined || companyUid === undefined) {
     throw new Error(
-      "Usage: render-pubxbook-cli --book <path.pubxbook> --out <out.pdf> --company <companyUid> [--title <titleUid>] [--pdfx4 <presetId> | --pdfx1a <presetId>] [--spot-color-policy <convert-to-process|preserve>]",
+      "Usage: render-pubxbook-cli --book <path.pubxbook> --out <out.pdf> --company <companyUid> [--title <titleUid>] [--pdfx4 <presetId> | --pdfx1a <presetId>] [--spot-color-policy <convert-to-process|preserve>] [--jpx-policy <reencode|preserve>]",
     );
   }
   const pdfx4 = values.get("pdfx4");
@@ -72,8 +73,19 @@ const parseArgs = (argv: readonly string[]): CliArgs => {
     }
     spotColorPolicy = spotColorPolicyRaw;
   }
+  const jpxPolicyRaw = values.get("jpx-policy");
+  let jpxPolicy: "reencode" | "preserve" | undefined;
+  if (jpxPolicyRaw !== undefined) {
+    if (jpxPolicyRaw !== "reencode" && jpxPolicyRaw !== "preserve") {
+      throw new Error("--jpx-policy must be reencode or preserve");
+    }
+    jpxPolicy = jpxPolicyRaw;
+  }
   if (spotColorPolicy !== undefined && pdfx4 === undefined && pdfx1a === undefined) {
     logger.warn("--spot-color-policy has no effect without --pdfx4 or --pdfx1a");
+  }
+  if (jpxPolicy !== undefined && pdfx4 === undefined) {
+    logger.warn("--jpx-policy has no effect without --pdfx4");
   }
   return {
     book: resolve(book),
@@ -83,6 +95,7 @@ const parseArgs = (argv: readonly string[]): CliArgs => {
     ...(pdfx4 !== undefined && { pdfx4 }),
     ...(pdfx1a !== undefined && { pdfx1a }),
     ...(spotColorPolicy !== undefined && { spotColorPolicy }),
+    ...(jpxPolicy !== undefined && { jpxPolicy }),
   };
 };
 
@@ -108,7 +121,12 @@ const buildCliPdfxOptions = async (
     ...(args.spotColorPolicy !== undefined && { spotColorPolicy: args.spotColorPolicy }),
   };
   if (args.pdfx4 !== undefined) {
-    return { pdfx: shared };
+    return {
+      pdfx: {
+        ...shared,
+        ...(args.jpxPolicy !== undefined && { jpxPolicy: args.jpxPolicy }),
+      },
+    };
   }
   return {
     pdfx1a: {

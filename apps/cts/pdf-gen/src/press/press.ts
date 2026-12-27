@@ -101,6 +101,28 @@ const buildPressPdfxOptions = async (
     target.output.spotColorPolicy,
     `uid=${target.uid}`,
   );
+  const resolveJpxPolicy = (
+    explicit: string | null | undefined,
+    envValue: string | undefined,
+    envName: string,
+  ): 'reencode' | 'preserve' => {
+    const parse = (value: string | null | undefined, source: string): 'reencode' | 'preserve' | undefined => {
+      if (value === undefined || value === null) return undefined;
+      const normalized = value.trim().toLowerCase();
+      if (normalized === '') return undefined;
+      if (normalized === 'reencode' || normalized === 'preserve') return normalized;
+      logger.warn('Invalid JPX policy; falling back to default', {
+        source,
+        envName,
+        value,
+        defaultValue: 'reencode',
+      });
+      return undefined;
+    };
+    const explicitValue = parse(explicit, 'output');
+    if (explicitValue !== undefined) return explicitValue;
+    return parse(envValue, 'env') ?? 'reencode';
+  };
   const shared = {
     outputIntent,
     documentTitle: target.uid,
@@ -123,6 +145,11 @@ const buildPressPdfxOptions = async (
     return {
       pdfx: {
         ...shared,
+        jpxPolicy: resolveJpxPolicy(
+          target.output.jpxPolicy,
+          process.env.PDFX4_JPX_POLICY,
+          'PDFX4_JPX_POLICY',
+        ),
         qpdfCheck: parseStrictTrueEnv(process.env.PDFX4_QPDF_CHECK),
       },
     };

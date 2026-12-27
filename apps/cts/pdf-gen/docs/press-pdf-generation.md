@@ -1886,6 +1886,7 @@ PDFX1A_QPDF_CHECK="false"
 - `POTRACE_BACKEND`: Potrace execution backend, `wasm` (default, in-process potrace-wasm) or `cli` (system `potrace` binary). Used by the mask-channel tracing fallback (§5.4.3).
 - `PDFX4_ICC_DIR`: directory containing PDF/X-4 OutputIntent ICC profiles (defaults to `apps/cts/pdf-gen/icc/`).
 - `PDFX4_QPDF_CHECK`: when `true`, runs optional `qpdf --check` structural verification inside `validatePdfx4` (skipped with a warning if `qpdf` is not installed).
+- `PDFX4_JPX_POLICY`: JPEG2000 artwork policy (`reencode` default or `preserve`); OutputInfo runtime override wins over env.
 - `PDFX1A_FLATTEN_DPI`: PDF/X-1a flatten rasterization DPI default (300; range 72~2400).
 - `PDFX1A_FLATTEN_QUALITY`: PDF/X-1a flatten quality default (100; range 0~100, 100 preserves vectors maximally).
 - `PDFX1A_QPDF_CHECK`: when `true`, runs optional `qpdf --check` inside `validatePdfx1a` (skipped with a warning if `qpdf` is not installed).
@@ -1908,9 +1909,10 @@ The `apps/cts/pdf-gen/icc/` directory contains the following ICC profiles (plus 
 - `WAN-IFRAnewspaper26v5.icc` (CMYK output, `wan-ifra-newspaper26v5` preset)
 - `ISOcoated_v2_eci.icc` (CMYK output, `fogra39` preset)
 - `JapanColor2001Coated.icc` (CMYK output, `japan-color-2001-coated` preset)
-- `WAN-IFRAnewspaper26v5_gr.icc` (GRAY output — used by `tiffgray`, rejected as a PDF/X-4 OutputIntent)
+- `WAN-IFRAnewspaper26v5_gr.icc` (GRAY output — `tiffgray` 및 `wan-ifra-newspaper26v5-gray` PDF/X-4 OutputIntent 프리셋)
+- `srgb-iec61966-2-1` 프리셋은 `icc/`에 ICC 파일이 없으면 `@publix/imaging`의 결정적 표준 sRGB v2.1 프로파일로 폴백한다.
 
-When `OutputInfo.pdfStandard === 'PDFX4'`, `renderPdf()` passes the selected profile through `deduplicateIccStreams()` → `stampPdfx4()` → `validatePdfx4()` (§12) so the final PDF contains `/OutputIntents` with `/S /GTS_PDFX` and `/DestOutputProfile`. The `tiff` branch continues to use `WAN-IFRAnewspaper26v5.icc` / `WAN-IFRAnewspaper26v5_gr.icc` with Ghostscript contone rendering. In non-PDF/X-4 mode, `pdf-lib` writes internal CMYK colour values (`cmyk()`) as-is.
+When `OutputInfo.pdfStandard === 'PDFX4'`, `renderPdf()` passes the selected profile through `deduplicateIccStreams()` → `stampPdfx4()` → `validatePdfx4()` (§12) so the final PDF contains `/OutputIntents` with `/S /GTS_PDFX` and `/DestOutputProfile` (`/N` = 1/3/4 for Gray/RGB/CMYK). The `tiff` branch continues to use `WAN-IFRAnewspaper26v5.icc` / `WAN-IFRAnewspaper26v5_gr.icc` with Ghostscript contone rendering. In non-PDF/X-4 mode, `pdf-lib` writes internal CMYK colour values (`cmyk()`) as-is.
 
 ### 7.3 External Dependencies
 
@@ -2073,8 +2075,10 @@ The key advantage of this structure is that it can reuse the layout engine's com
 | Preset ID | OutputConditionIdentifier | RegistryName | ICC file |
 | --- | --- | --- | --- |
 | `wan-ifra-newspaper26v5` | `WAN-IFRAnewspaper26v5` | — (`Info` used) | `WAN-IFRAnewspaper26v5.icc` |
+| `wan-ifra-newspaper26v5-gray` | `WAN-IFRAnewspaper26v5_gr` | `http://www.color.org` | `WAN-IFRAnewspaper26v5_gr.icc` |
 | `fogra39` | `FOGRA39` | `http://www.color.org` | `ISOcoated_v2_eci.icc` |
 | `japan-color-2001-coated` | `JC200103` | `http://www.color.org` | `JapanColor2001Coated.icc` |
+| `srgb-iec61966-2-1` | `sRGB IEC61966-2.1` | `http://www.color.org` | `sRGB_IEC61966-2-1.icc` (fallback: standard sRGB v2.1) |
 
 - ICC files live in `apps/cts/pdf-gen/icc/` by default, or `PDFX4_ICC_DIR` when set. The loader also verifies each preset's expected ICC Profile ID to catch misplacement.
 - ICC redistribution licences were reviewed and confirmed on 2026-12-25 (plan §9 #5 & §11.15, `docs/plan/2026122405_PDFX4_ICC_LICENSE_REVIEW.md`): `ISOcoated_v2_eci` and `JapanColor2001Coated` allow conditional redistribution with bundled `LICENSE-*.txt`, and `WAN-IFRAnewspaper26v5` permits free use, redistribution, and commercial use per `https://wan-ifra.org/wpf/icc/`. All three `LICENSE-*.txt` files are bundled alongside the profiles.
@@ -2089,8 +2093,8 @@ The key advantage of this structure is that it can reuse the layout engine's com
 1. Chunks are drawn with `renderPdf`: PDF/X-4 sets `TrimBox` on every page even with zero bleed, omits link annotations while preserving outlines, checks glyph coverage (`missingGlyphPolicy: error | skip`), assigns unique `ABCDEF+PostScriptName` subset tags and reuses one Font resource entry per font per page.
 2. Artwork (EPS/PDF/TIFF/etc.) runs AD-7 RGB detection for **all** output modes before conversion. EPS/PDF with RGB (DeviceRGB/CalRGB/RGB ICC, RGB inline image/pattern/shading/Separation alternate/group) fail with `R-RGB-SOURCE`; undetermined ICC/content fails with `R-ARTWORK-COLOR-UNDETERMINED`. In PDF/X-4 mode Ghostscript normalizes EPS/PDF to the selected output ICC via `-sDefaultCMYKProfile` (with `--permit-file-read=<icc>` under SAFER), embeds fonts, removes halftone/transfer/OPI and enforces CMYK; raster images with embedded ICC are either stripped (same Profile ID) or colour-managed to the OutputIntent (different Profile ID, profiles stripped).
 3. Embedded artwork is linted (`lintPdfx4ArtworkDocument`) before `embedPdf`; page transparency `/Group` (including indirect `/CS`) is copied into the internal Form. Duplicate ICCBased streams are deduplicated by Profile ID (`deduplicateIccStreams`), never merging `DestOutputProfile`.
-4. `stampPdfx4` rewrites the classic-xref PDF with `%PDF-1.6`, catalog `/OutputIntents` + `/Metadata`, Info (`Producer`, dates, `/Trapped /False`, `/GTS_PDFXVersion (PDF/X-4)`), embedded ICC, uncompressed XMP packet and trailer `/ID`.
-5. `validatePdfx4` verifies header/xref/ID, OutputIntent/ICC, XMP, Info crosswalk, boxes, actions, resources/content and spot consistency without loading the whole file. Only validated output is returned; temporary files are cleaned on success or failure.
+4. `stampPdfx4` rewrites the classic-xref PDF with `%PDF-1.6`, catalog `/OutputIntents` + `/Metadata`, Info (`Producer`, dates, `/Trapped /False`, `/GTS_PDFXVersion (PDF/X-4)` or `(PDF/X-4p)`), embedded ICC (`/DestOutputProfile /N` 1/3/4) or Annex A `/DestOutputProfileRef`, uncompressed XMP packet and trailer `/ID`.
+5. `validatePdfx4` verifies header/xref/ID, OutputIntent/ICC (CMYK/Gray/RGB and PDF/X-4p Annex A profile references), XMP, Info crosswalk, boxes, actions, resources/content (including §6.16 Image `/Alternates`, §6.8/§6.27 JPXDecode box validation, dynamic `Device*` device-colour matrix, §6.20 page transparency group `/Group /CS`) and spot consistency without loading the whole file. Only validated output is returned; temporary files are cleaned on success or failure.
 6. Delivery: when `pdfStandard='PDFX4'`, a single validated PDF/X-4 render is used for both `press-pdf/...` and the press output target (regardless of `enablePdf`, so the PC PDF branch converts the PDF/X-4 file). When `pressPdfTarget.type === 'FTP'` or `pressPdfTarget=null` (with `enablePressPdf=true`), the PDF/X-4 is still rendered, validated, and stored to `press-pdf/...` (so compliance violations fail the job), a `warn` log is emitted, and the delivery copy is skipped because FTP delivery is not yet implemented. `enablePdf=false` only changes the next status (`COMPLETE`, `TIFF`, or `PDF`). Failed PDF/X-4 rendering never falls back to a general PDF. TIFF output stays in general mode (PDF/X-4 forbids TIFF). Proof output uses the general render path plus AD-7.
 
 ### 12.5 Known limitations (honest scope)
@@ -2100,8 +2104,9 @@ The key advantage of this structure is that it can reuse the layout engine's com
 - Lab alternate-colour spot colours may be converted to process by Ghostscript; if a Separation/DeviceN remains in `convert-to-process` mode, lint fails with `R-CS-SPOT`. `preserve` mode is available for PDF workflows but not for CTS four-plate TIFF.
 - PDF-compatible `.ai` files go through ImageMagick (not Ghostscript) and are a known AD-7 limitation pending operational scan results.
 - `%PDF-1.6` is used for the header; the spec does not use the header version for conformance identification.
-- External commercial preflight (Acrobat Pro Preflight / callas pdfToolbox) is a manual one-time gate (A12/D3), not wired into runtime or CI.
+- External commercial preflight (Acrobat Pro Preflight / callas pdfToolbox) is a manual one-time gate (A12/D3), not wired into runtime or CI. The 2026-12-28 EX-01~EX-16 verification ran in a Linux environment without Adobe Acrobat; automated validation/E2E coverage passed, but the Acrobat Preflight manual gate remains pending.
 - FTP delivery is not yet implemented in `press.ts`: for `FTP` targets with `pdfStandard='PDFX4'`, the PDF/X-4 file is rendered, validated, and stored to `press-pdf/...`, a `warn` log is emitted, and the FTP delivery copy is skipped.
+- 2026-12-28 (EX-01~EX-16): Image `/Alternates` §6.16 precision validation, JPXDecode §6.8/§6.27 validation + `jpxPolicy`, Gray/RGB OutputIntent §6.4.1, and PDF/X-4p Annex A (`/DestOutputProfileRef` + promotion utility) are fully supported; the prior "out of scope" exclusions no longer apply.
 
 ---
 

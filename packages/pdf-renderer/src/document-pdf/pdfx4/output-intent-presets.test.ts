@@ -57,6 +57,48 @@ describe('output-intent-presets — PDF/X-4 OutputIntent 프리셋', () => {
     }
   });
 
+  it('Gray·RGB 프리셋은 ICC 헤더 색공간을 검증하고 colorSpace를 채우며 sRGB 누락 시 표준 프로파일로 폴백한다', async () => {
+    const gray = await loadPdfx4OutputIntent({ presetId: 'wan-ifra-newspaper26v5-gray', iccDir: ICC_DIR });
+    expect(gray.colorSpace).toBe('Gray');
+    expect(gray.iccProfileName).toBe('WAN-IFRAnewspaper26v5_gr.icc');
+    expect(gray.outputConditionIdentifier).toBe('WAN-IFRAnewspaper26v5_gr');
+    expect(gray.registryName).toBe('http://www.color.org');
+    expect(gray.info).toBe('WAN-IFRA Newspaper 26v5 Grayscale');
+
+    const srgb = await loadPdfx4OutputIntent({ presetId: 'srgb-iec61966-2-1', iccDir: ICC_DIR });
+    expect(srgb.colorSpace).toBe('RGB');
+    expect(srgb.outputConditionIdentifier).toBe('sRGB IEC61966-2.1');
+    expect(srgb.registryName).toBe('http://www.color.org');
+    expect(srgb.iccProfile.byteLength).toBeGreaterThan(128);
+
+    const emptyDir = await mkdtemp(join(tmpdir(), 'presets-srgb-fallback-'));
+    tempDirs.push(emptyDir);
+    const fallback = await loadPdfx4OutputIntent({ presetId: 'srgb-iec61966-2-1', iccDir: emptyDir });
+    expect(fallback.colorSpace).toBe('RGB');
+    expect([...fallback.iccProfile]).toEqual([...srgb.iccProfile]);
+    await expect(
+      loadPdfx4OutputIntent({ presetId: 'wan-ifra-newspaper26v5-gray', iccDir: emptyDir }),
+    ).rejects.toThrow('missing');
+
+    const { inspectIccProfile } = await import('@publix/imaging');
+    const grayInfo = inspectIccProfile(gray.iccProfile);
+    expect(grayInfo).toMatchObject({
+      profileClass: 'prtr',
+      colorSpace: 'GRAY',
+      channels: 1,
+      isPdfx4OutputProfile: true,
+    });
+    expect(grayInfo.iccVersionBytes).toEqual(new Uint8Array([2, 0x40, 0, 0]));
+    expect(grayInfo.md5Hex).toBe('9221a968c1e23ee3430d28ccab4aa866');
+    const rgbInfo = inspectIccProfile(srgb.iccProfile);
+    expect(rgbInfo).toMatchObject({
+      profileClass: 'mntr',
+      colorSpace: 'RGB ',
+      channels: 3,
+      isPdfx4OutputProfile: true,
+    });
+  });
+
   it('알 수 없는 ID, 누락 파일, 잘못된 ICC, GRAY ICC, 오배치 ICC를 거부한다', async () => {
     await expect(loadPdfx4OutputIntent({ presetId: 'unknown', iccDir: ICC_DIR })).rejects.toThrow('Unknown');
 

@@ -12,13 +12,18 @@ import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { extname, join } from 'node:path';
 import { PDFDocument } from 'pdf-lib';
-import { getTempDir } from '@publix/core';
+import { createLogger, getTempDir } from '@publix/core';
 import { formatErrorMessage } from '@publix/dto';
 import { convertArtworkToProbePdf, isPdfCompatibleFile } from '@publix/imaging';
 import { createPdfBufferDocumentReader } from './pdf-buffer-reader.js';
 import { createPdfLibDocumentReader } from './pdf-lib-node-reader.js';
 import { walkPdfDocument, type WalkPdfResult } from './pdf-resource-walker.js';
 import { quietUnlinkAsync } from './utils.js';
+
+const logger = createLogger('ArtworkColorInspection');
+
+/** Target OutputIntent colour-space family for artwork inspection. */
+export type ArtworkTargetColorSpace = 'CMYK' | 'Gray' | 'RGB';
 
 /** Single RGB finding location in an artwork PDF. */
 export type ArtworkRgbFinding = {
@@ -192,10 +197,10 @@ export const findRgbInArtworkDocument = async (
  * @throws {ArtworkColorUndeterminedError} When the PDF or an ICC/content
  *   colour space cannot be parsed or judged reliably.
  */
-export const findRgbInArtworkFile = async (
+const walkArtworkPdfBytes = async (
   probePdfBytes: Uint8Array,
   filePath?: string,
-): Promise<ArtworkRgbFinding[]> => {
+): Promise<WalkPdfResult> => {
   let loaded: Awaited<ReturnType<typeof createPdfBufferDocumentReader>>;
   try {
     loaded = await createPdfBufferDocumentReader(probePdfBytes, {
@@ -251,6 +256,34 @@ export const findRgbInArtworkFile = async (
       result.rgbFindings.length > 0 ? result.rgbFindings : undefined,
     );
   }
+  return result;
+};
+
+const reportForbiddenDeviceColorSpaces = (
+  result: WalkPdfResult,
+  filePath: string | undefined,
+  targetColorSpace: ArtworkTargetColorSpace,
+): void => {
+  const forbidden = targetColorSpace === 'Gray'
+    ? new Set(['DeviceCMYK', 'DeviceRGB'])
+    : targetColorSpace === 'RGB'
+      ? new Set(['DeviceCMYK'])
+      : new Set<string>();
+  if (forbidden.size === 0) return;
+  const findings = result.artworkDeviceColorSpaces.filter((finding) => forbidden.has(finding.colorSpace));
+  if (findings.length === 0) return;
+  logger.warn('Artwork uses device colour spaces incompatible with OutputIntent; converting via Ghostscript', {
+    filePath,
+    targetColorSpace,
+    findings,
+  });
+};
+
+export const findRgbInArtworkFile = async (
+  probePdfBytes: Uint8Array,
+  filePath?: string,
+): Promise<ArtworkRgbFinding[]> => {
+  const result = await walkArtworkPdfBytes(probePdfBytes, filePath);
   return result.rgbFindings;
 };
 
@@ -265,10 +298,18 @@ export const findRgbInArtworkFile = async (
  * @throws {ArtworkRgbError} When RGB colour usage is detected.
  * @throws {ArtworkColorUndeterminedError} When inspection cannot determine colour spaces.
  */
-export const inspectPdfFileRgb = async (filePath: string): Promise<PDFDocument> => {
+export const inspectPdfFileRgb = async (
+  filePath: string,
+  options?: { targetColorSpace?: ArtworkTargetColorSpace },
+): Promise<PDFDocument> => {
   const sourceBytes = await fs.readFile(filePath);
-  const findings = await findRgbInArtworkFile(sourceBytes, filePath);
-  if (findings.length > 0) throw new ArtworkRgbError(filePath, findings);
+  const targetColorSpace = options?.targetColorSpace ?? 'CMYK';
+  const result = await walkArtworkPdfBytes(sourceBytes, filePath);
+  if (targetColorSpace === 'CMYK') {
+    if (result.rgbFindings.length > 0) throw new ArtworkRgbError(filePath, result.rgbFindings);
+  } else {
+    reportForbiddenDeviceColorSpaces(result, filePath, targetColorSpace);
+  }
   return loadPdfForInspection(sourceBytes, filePath);
 };
 
@@ -289,24 +330,30 @@ export const inspectPdfFileRgb = async (filePath: string): Promise<PDFDocument> 
  */
 export const inspectArtworkFileRgb = async (
   filePath: string,
-  options?: { rejectLegacyAi?: boolean },
+  options?: { rejectLegacyAi?: boolean; targetColorSpace?: ArtworkTargetColorSpace },
 ): Promise<void> => {
   const ext = extname(filePath).toLowerCase();
+  const targetColorSpace = options?.targetColorSpace ?? 'CMYK';
   if (ext === '.eps') {
     const tempDir = await getTempDir();
     const probePath = join(tempDir, `probe_${randomUUID()}.pdf`);
     try {
       await convertArtworkToProbePdf(filePath, probePath);
       const probeBytes = await fs.readFile(probePath);
-      const findings = await findRgbInArtworkFile(probeBytes, filePath);
-      if (findings.length > 0) throw new ArtworkRgbError(filePath, findings);
+      if (targetColorSpace === 'CMYK') {
+        const findings = await findRgbInArtworkFile(probeBytes, filePath);
+        if (findings.length > 0) throw new ArtworkRgbError(filePath, findings);
+      } else {
+        const result = await walkArtworkPdfBytes(probeBytes, filePath);
+        reportForbiddenDeviceColorSpaces(result, filePath, targetColorSpace);
+      }
     } finally {
       await quietUnlinkAsync(probePath);
     }
     return;
   }
   if (ext === '.pdf' || (ext === '.ai' && (await isPdfCompatibleFile(filePath)))) {
-    await inspectPdfFileRgb(filePath);
+    await inspectPdfFileRgb(filePath, { targetColorSpace });
     return;
   }
   if (ext === '.ai' && options?.rejectLegacyAi === true) {

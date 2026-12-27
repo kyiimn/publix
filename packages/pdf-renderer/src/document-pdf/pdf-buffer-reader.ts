@@ -570,6 +570,13 @@ export const createPdfBufferDocumentReader = async (
         allowDangling: true,
       })) ?? { kind: 'null' },
     decodeStream: decodeStreamNode,
+    readRawStream: async (node) => {
+      const raw = streamBytesCache.get(node);
+      if (raw === undefined) {
+        throw new Error('pdfBufferReader: missing raw bytes for stream node');
+      }
+      return Buffer.from(raw);
+    },
   };
 
   const catalog = await readObjectNode(rootRef.target, rootRef.gen);

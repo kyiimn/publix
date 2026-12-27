@@ -8,6 +8,7 @@ import {
   evaluateContentOperations,
   evaluateExtGState,
   evaluateFinalColorSpace,
+  evaluateImageAlternates,
   evaluateInlineImage,
   evaluateStreamRules,
   evaluateViewerPreferences,
@@ -217,6 +218,26 @@ describe('rules — ExtGState·스트림·인라인 이미지', () => {
     expect(evaluateStreamRules(stream({ Subtype: name('Form'), OPI: dict({}) }), 'a', { resourceKind: 'xobject' }).some((v) => v.ruleId === 'R-XOBJECT')).toBe(true);
     expect(evaluateStreamRules(stream({ Subtype: name('Image'), Intent: name('Bogus') }), 'a', { resourceKind: 'xobject' }).some((v) => v.ruleId === 'R-IMAGE-INTENT')).toBe(true);
     expect(evaluateStreamRules(stream({ Subtype: name('Image'), Intent: name('Perceptual') }), 'a', { resourceKind: 'xobject' })).toEqual([]);
+  });
+
+  it('evaluateImageAlternates: §6.16은 /DefaultForPrinting true만 금지하고 malformed 구조를 거부한다', () => {
+    expect(evaluateImageAlternates({}, 'img')).toEqual([]);
+    expect(evaluateImageAlternates({ alternates: [] }, 'img')).toEqual([]);
+    expect(evaluateImageAlternates({
+      alternates: [{ index: 0, isValidDict: true, defaultForPrinting: false, malformedDefaultForPrinting: false }],
+    }, 'img')).toEqual([]);
+    expect(evaluateImageAlternates({
+      alternates: [{ index: 0, isValidDict: true, defaultForPrinting: true, malformedDefaultForPrinting: false }],
+    }, 'img').some((v) => v.ruleId === 'R-IMAGE-ALTERNATES' && v.message.includes('§6.16'))).toBe(true);
+    expect(evaluateImageAlternates({
+      alternates: [{ index: 0, isValidDict: false, defaultForPrinting: false, malformedDefaultForPrinting: false }],
+    }, 'img').some((v) => v.ruleId === 'R-IMAGE-ALTERNATES' && v.message.includes('not a dictionary'))).toBe(true);
+    expect(evaluateImageAlternates({
+      alternates: [{ index: 1, isValidDict: true, defaultForPrinting: false, malformedDefaultForPrinting: true }],
+    }, 'img').some((v) => v.ruleId === 'R-IMAGE-ALTERNATES' && v.message.includes('must be boolean'))).toBe(true);
+    expect(evaluateImageAlternates({ malformedAlternates: true }, 'img').some((v) => v.ruleId === 'R-IMAGE-ALTERNATES' && v.message.includes('must be an array'))).toBe(true);
+    expect(evaluateStreamRules(stream({ Subtype: name('Image'), Alternates: arr([]) }), 'a', { resourceKind: 'xobject' })).toEqual([]);
+    expect(evaluateStreamRules(stream({ Subtype: name('Form'), Alternates: arr([]) }), 'a', { resourceKind: 'xobject' }).some((v) => v.ruleId === 'R-XOBJECT')).toBe(true);
   });
 
   it('R-FONT-ENCODING: TrueType 비심볼릭/심볼릭·플래그 상호배타·cmapEncodings(3,0/1,0/3,1)', () => {

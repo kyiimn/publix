@@ -237,6 +237,26 @@ export const createStreamingPdfReader = (
         maxDecodedBytes: DEFAULT_MAX_DECODED_STREAM_BYTES,
       });
     },
+    readRawStream: async (node): Promise<Buffer> => {
+      const meta = streamNodes.get(node);
+      if (meta === undefined) {
+        throw new Error('streaming reader: unknown stream node');
+      }
+      if (meta.streamDataStart === undefined) {
+        throw new Error('streaming reader: stream has no resolvable data start');
+      }
+      return readAndDecodeStreamPayload({
+        handle,
+        streamDataStart: meta.streamDataStart,
+        extentEnd: handleExtent(meta),
+        lengthNode: node.entries.get('Length'),
+        filterNode: undefined,
+        decodeParmsNode: undefined,
+        resolveRef: resolveNode,
+        label: `streaming reader raw${node.id !== undefined ? ` (${node.id})` : ''}`,
+        maxDecodedBytes: DEFAULT_MAX_DECODED_STREAM_BYTES,
+      });
+    },
   };
 
   return {

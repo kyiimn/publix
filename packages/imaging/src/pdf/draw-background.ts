@@ -5,11 +5,11 @@ import {
   translate,
   rotateDegrees,
   scale,
-  setFillingCmykColor,
+  setFillingColor,
   fill,
 } from 'pdf-lib';
 import type { CMYKColor } from './draw-border.js';
-import { MM_TO_PT, toPdfCmyk } from './pdf-units.js';
+import { MM_TO_PT, toPdfTargetColor, type PdfColorTargetSpace } from './pdf-units.js';
 import { buildRoundedRectPdfPathOps, swapTopBottomRadii, cornerRadiiMmToPt, type PdfCornerRadiiPt, type CornerRadiiMm } from './rounded-rect-path.js';
 import { buildEllipsePdfPathOps } from './ellipse-path.js';
 import { buildOpacityGraphicsStateOperator } from './opacity-gs.js';
@@ -20,6 +20,8 @@ import { buildOpacityGraphicsStateOperator } from './opacity-gs.js';
 export type DrawBackgroundConfig = {
   /** 배경색 (CMYK). */
   color: CMYKColor;
+  /** Target OutputIntent colour space (default `'CMYK'`). */
+  targetColorSpace?: PdfColorTargetSpace;
   /**
    * 프레임 위치·크기 (mm 단위, `PrintPostDataRect`와 동일).
    * `rotation`이 지정되면 `x`/`y`는 변환 적용 원점(T·로컬 (0,0))이고
@@ -107,7 +109,7 @@ export const drawBackground = (
   const x = config.rect.x * MM_TO_PT;
   const y = pdfHeightPt - (config.rect.y * MM_TO_PT) - h;
 
-  const color = toPdfCmyk(config.color);
+  const color = toPdfTargetColor(config.color, config.targetColorSpace);
 
   const rotationDeg = config.rotation;
   const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= 1e-9;
@@ -130,7 +132,7 @@ export const drawBackground = (
             scale(1, -1),
           ]
         : []),
-      setFillingCmykColor(color.cyan, color.magenta, color.yellow, color.key),
+      setFillingColor(color),
       ...(fillOpacity !== null ? [fillOpacity] : []),
       ...buildEllipsePdfPathOps(rotated ? 0 : x, rotated ? 0 : y, w, h),
       fill(),
@@ -194,7 +196,7 @@ export const drawBackground = (
           scale(1, -1),
         ]
       : []),
-    setFillingCmykColor(color.cyan, color.magenta, color.yellow, color.key),
+    setFillingColor(color),
     ...(fillOpacity !== null ? [fillOpacity] : []),
     ...buildRoundedRectPdfPathOps(pathX, pathY, w, h, pathRadii),
     fill(),

@@ -13,8 +13,10 @@ import { z } from 'zod';
 /** Allowed OutputIntent preset identifiers (UI / API / job options). */
 export const PDF_OUTPUT_INTENT_PRESET_IDS = [
   'wan-ifra-newspaper26v5',
+  'wan-ifra-newspaper26v5-gray',
   'fogra39',
   'japan-color-2001-coated',
+  'srgb-iec61966-2-1',
 ] as const;
 
 /** OutputIntent preset identifier union. */
@@ -23,8 +25,10 @@ export type PdfOutputIntentPresetId = (typeof PDF_OUTPUT_INTENT_PRESET_IDS)[numb
 /** Human-readable labels for each OutputIntent preset. */
 export const PDF_OUTPUT_INTENT_PRESET_LABELS: Readonly<Record<PdfOutputIntentPresetId, string>> = {
   'wan-ifra-newspaper26v5': 'WAN-IFRA Newspaper 26v5 (신문 냉형)',
+  'wan-ifra-newspaper26v5-gray': 'WAN-IFRA Newspaper 26v5 Grayscale (신문 냉형 GRAY)',
   fogra39: 'FOGRA39 (ISO Coated v2 ECI)',
   'japan-color-2001-coated': 'Japan Color 2001 Coated',
+  'srgb-iec61966-2-1': 'sRGB IEC61966-2.1',
 };
 
 /** UI option list (value + label) built from the preset ID single source. */

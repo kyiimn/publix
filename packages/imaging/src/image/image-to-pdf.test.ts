@@ -196,6 +196,47 @@ describe('image-to-pdf — Ghostscript probe/PDF-X-4 인자와 임시 ICC', () =
     expect(preserve).not.toContain('-dFirstPage=1');
     expect(preserve).toContain('-dEPSCrop');
 
+    const preserveJpx = buildGhostscriptPdfx4Args({
+      inputPath: '/in.pdf', outputPath: '/out.pdf', outputIccPath: '/tmp/out.icc', jpxPolicy: 'preserve',
+    });
+    expect(preserveJpx).toContain('-dPassThroughJPXImages=true');
+    expect(buildGhostscriptPdfx4Args({
+      inputPath: '/in.pdf', outputPath: '/out.pdf', outputIccPath: '/tmp/out.icc', jpxPolicy: 'reencode',
+    })).toContain('-dPassThroughJPXImages=false');
+
+    const grayArgs = buildGhostscriptPdfx4Args({
+      inputPath: '/in.pdf', outputPath: '/out.pdf', outputIccPath: '/tmp/out.icc', targetColorSpace: 'Gray',
+    });
+    expect(grayArgs).toContain('-sColorConversionStrategy=Gray');
+    expect(grayArgs).toContain('-sProcessColorModel=DeviceGray');
+    expect(grayArgs).toContain('-sDefaultGrayProfile=/tmp/out.icc');
+    expect(grayArgs).not.toContain('-dProcessColorModel=/DeviceCMYK');
+    const rgbArgs = buildGhostscriptPdfx4Args({
+      inputPath: '/in.pdf', outputPath: '/out.pdf', outputIccPath: '/tmp/out.icc', targetColorSpace: 'RGB',
+    });
+    expect(rgbArgs).toContain('-sColorConversionStrategy=RGB');
+    expect(rgbArgs).toContain('-sProcessColorModel=DeviceRGB');
+    expect(rgbArgs).toContain('-sDefaultRGBProfile=/tmp/out.icc');
+    expect(rgbArgs).not.toContain('-dProcessColorModel=/DeviceCMYK');
+
+    const graySteps = buildRasterPdfx4Steps({
+      inputPath: '/in.tif', outputPath: '/out.pdf', dpi: 300, stripIcc: true, targetColorSpace: 'Gray',
+    });
+    expect(graySteps[0]).toEqual(expect.arrayContaining(['-colorspace', 'Gray']));
+    const rgbSteps = buildRasterPdfx4Steps({
+      inputPath: '/in.tif', outputPath: '/out.pdf', dpi: 300, stripIcc: true, targetColorSpace: 'RGB',
+    });
+    expect(rgbSteps[0]).toEqual(expect.arrayContaining(['-colorspace', 'sRGB']));
+    const rgbConvert = buildRasterPdfx4Steps({
+      inputPath: '/in.tif',
+      outputPath: '/out.pdf',
+      dpi: 300,
+      stripIcc: false,
+      colorConvert: { inputIccPath: '/in.icc', outputIccPath: '/out.icc' },
+      targetColorSpace: 'RGB',
+    });
+    expect(rgbConvert[0]).toEqual(expect.arrayContaining(['-profile', '/out.icc', '-colorspace', 'sRGB', '+profile', 'icc,icm']));
+
     const pdfInput = buildGhostscriptPdfx4Args({
       inputPath: '/in.PDF', outputPath: '/out.pdf', outputIccPath: '/tmp/out.icc',
     });

@@ -22,6 +22,8 @@ export type LintPdfx4ArtworkContext = {
   spotColorPolicy?: SpotColorPolicy;
   /** Target PDF/X profile (default: `'pdfx4'`). */
   profile?: PdfxProfile;
+  /** Target OutputIntent colour space (`'CMYK'`/`'Gray'`/`'RGB'` or Device* alias). */
+  outputIntentColorSpace?: string;
 };
 
 let cachedEncryptedPdfMessage: string | undefined;
@@ -125,6 +127,7 @@ export const lintPdfx4ArtworkFile = async (
     firstPageOnly: true,
     skipCatalogActions: true,
     outputIntentProfileId: context.outputIntentProfileId,
+    ...(context.outputIntentColorSpace !== undefined && { outputIntentColorSpace: context.outputIntentColorSpace }),
     ...(context.spotColorPolicy !== undefined && { spotColorPolicy: context.spotColorPolicy }),
   });
   for (const warning of result.spotRegistry.warnings) {

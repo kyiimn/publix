@@ -17,7 +17,13 @@ import {
   type ContentOperand,
   type ContentOperation,
 } from './pdf-content-reader.js';
-import { MAX_INDIRECT_REF_DEPTH, MAX_PDF_NAME_BYTES } from './pdfx4/pdf-stream-decode.js';
+import {
+  decodePdfStreamBytes,
+  MAX_INDIRECT_REF_DEPTH,
+  MAX_PDF_NAME_BYTES,
+} from './pdfx4/pdf-stream-decode.js';
+import { parseJpxStream } from './pdfx4/jpx-parser.js';
+import { decodePdfTextBytes } from './pdf-object-tree.js';
 import {
   CID_BYTE_STRIDE,
   FONT_FLAG_SYMBOLIC,
@@ -31,10 +37,14 @@ import {
   evaluateContentOperations,
   evaluateExtGState,
   evaluateFinalColorSpace,
+  evaluateImageAlternates,
+  evaluateJpxImage,
   evaluateCatalogPerms,
   evaluateOcProperties,
   evaluateStreamRules,
+  evaluateTransparencyGroupColorSpace,
   evaluateTrueTypeEncoding,
+  extractFilterNames,
   extractFontCodes,
   extractTextOperandStrings,
   getPdfNameByteLength,
@@ -99,12 +109,23 @@ import type { PdfxProfile } from './pdfx/types.js';
 /** Stream node type alias. */
 export type RuleNodeStream = Extract<RuleNode, { kind: 'stream' }>;
 
+/** Collected Image `/Alternates` entry metadata (re-exported type alias for walker consumers). */
+export type ImageAlternateEntryInfo = import('./pdfx4/rules.js').ImageAlternateEntryInfo;
+/** Collected Image `/Alternates` structure (re-exported type alias for walker consumers). */
+export type ImageAlternatesInfo = import('./pdfx4/rules.js').ImageAlternatesInfo;
+/** Collected JPXDecode Image XObject metadata (re-exported type alias for walker consumers). */
+export type JpxImageInfo = import('./pdfx4/rules.js').JpxImageInfo;
+/** Collected PDF/X-4p `/DestOutputProfileRef` metadata. */
+export type OutputIntentProfileRefInfo = import('./pdfx4/rules.js').OutputIntentProfileRefInfo;
+
 /** Reader abstraction for the shared walker. */
 export type PdfNodeReader = {
   /** Resolves an indirect reference node to its target object. */
   resolve: (node: RuleNode) => Promise<RuleNode>;
   /** Decodes a stream node payload (applying filters). */
   decodeStream: (node: RuleNodeStream) => Promise<Buffer>;
+  /** Reads the encoded raw stream payload bytes without applying any filter. */
+  readRawStream?: (node: RuleNodeStream) => Promise<Buffer>;
 };
 
 /** Page collected from the page tree with inherited entries merged. */
@@ -120,6 +141,10 @@ export type WalkPdfResult = {
   violations: RuleViolation[];
   rgbFindings: Array<{ colorSpace: string; location: string }>;
   undetermined: Array<{ reason: string; location: string }>;
+  /** Device colour-space usages collected in artwork mode (OutputIntent-aware artwork inspection). */
+  artworkDeviceColorSpaces: Array<{ colorSpace: string; location: string }>;
+  /** Collected JPXDecode Image XObject metadata. */
+  jpxImages: JpxImageInfo[];
   spotRegistry: SpotColorRegistryState;
   /** True when at least one TrapNet annotation was encountered in final mode. */
   hasTrapNetAnnotation: boolean;
@@ -138,6 +163,8 @@ export type WalkPdfOptions = {
   outputIntentProfileId?: string;
   /** Expected OutputIntent colour space used for TrapNet `/PCM` matching (default `DeviceCMYK`). */
   outputIntentColorSpace?: string;
+  /** OutputIntent conformance mode (`'PDF/X-4'` or `'PDF/X-4p'`). */
+  outputIntentConformance?: string;
   spotColorPolicy?: SpotColorPolicy;
   /** Only process the first page (artwork detection contract). */
   firstPageOnly?: boolean;
@@ -158,9 +185,12 @@ type WalkState = {
   violations: RuleViolation[];
   rgbFindings: Array<{ colorSpace: string; location: string }>;
   undetermined: Array<{ reason: string; location: string }>;
+  artworkDeviceColorSpaces: Array<{ colorSpace: string; location: string }>;
+  jpxImages: JpxImageInfo[];
   spotRegistry: SpotColorRegistryState;
   outputIntentProfileId?: string;
   outputIntentColorSpace: string;
+  outputIntentConformance?: string;
   spotColorPolicy: SpotColorPolicy;
   seenFontTags: Map<string, string>;
   activeFormKeys: Set<string>;
@@ -186,6 +216,8 @@ type WalkState = {
   evaluatedStreamRules: WeakSet<RuleNodeStream>;
   /** Tracks stream nodes already validated by `runStreamRules` (XObject mode). */
   evaluatedXObjectStreamRules: WeakSet<RuleNodeStream>;
+  /** Tracks Image XObject streams whose `/Alternates` structure was already evaluated. */
+  evaluatedImageAlternateStreams: WeakSet<RuleNodeStream>;
   /** Tracks indirect stream IDs already validated by `runStreamRules`, keyed by `${id}:${kind}`. */
   evaluatedStreamRuleIds: Set<string>;
   /** Document-wide index of deferred Type3 fonts so inherited fonts keep caller gstate across scopes. */
@@ -523,6 +555,40 @@ const stripReportedIccAlternates = (
  * @returns Nothing.
  * @throws This function does not throw.
  */
+const collectArtworkDeviceColorSpaces = (
+  cs: ResolvedColorSpace,
+  out: Array<{ colorSpace: string; location: string }>,
+  location: string,
+): void => {
+  switch (cs.kind) {
+    case 'device':
+      if (cs.name === 'DeviceCMYK' || cs.name === 'DeviceGray' || cs.name === 'DeviceRGB') {
+        out.push({ colorSpace: cs.name, location });
+      }
+      break;
+    case 'icc':
+      if (cs.alternate !== undefined) collectArtworkDeviceColorSpaces(cs.alternate, out, location);
+      break;
+    case 'indexed':
+      collectArtworkDeviceColorSpaces(cs.base, out, location);
+      break;
+    case 'pattern':
+      if (cs.base !== undefined) collectArtworkDeviceColorSpaces(cs.base, out, location);
+      break;
+    case 'shading':
+      collectArtworkDeviceColorSpaces(cs.colorSpace, out, location);
+      break;
+    case 'separation':
+      collectArtworkDeviceColorSpaces(cs.alternate, out, location);
+      break;
+    case 'devicen':
+      collectArtworkDeviceColorSpaces(cs.alternate, out, location);
+      break;
+    default:
+      break;
+  }
+};
+
 const recordColorSpaceResult = (
   ws: WalkState,
   cs: ResolvedColorSpace,
@@ -534,12 +600,15 @@ const recordColorSpaceResult = (
     const finding = inspectColorSpaceForRgb(effectiveCs);
     if (finding.rgb !== null) ws.rgbFindings.push({ colorSpace: finding.rgb, location });
     if (finding.undetermined !== null) ws.undetermined.push({ reason: finding.undetermined, location });
+    collectArtworkDeviceColorSpaces(effectiveCs, ws.artworkDeviceColorSpaces, location);
     return;
   }
   const finalCtx = {
     location,
     ...(colorSpaces !== undefined && { colorSpaces }),
     ...(ws.outputIntentProfileId !== undefined && { outputIntentProfileId: ws.outputIntentProfileId }),
+    outputIntentColorSpace: ws.outputIntentColorSpace,
+    ...(ws.outputIntentConformance !== undefined && { outputIntentConformance: ws.outputIntentConformance }),
     spotColorPolicy: ws.spotColorPolicy,
     spotRegistry: ws.spotRegistry,
   };
@@ -2742,6 +2811,308 @@ const derefXObjectHeader = async (
 };
 
 /**
+ * Resolves the Image XObject `/Alternates` array and each entry's
+ * `/DefaultForPrinting` boolean per ISO 15930-7 §6.16 (explicit PDF `null` is
+ * treated as absent).
+ *
+ * @param ws - Walk state.
+ * @param stream - Image XObject stream with dereferenced `/Alternates`.
+ * @param location - Diagnostic location.
+ * @returns Collected `/Alternates` structure.
+ * @throws This function does not throw.
+ */
+const collectImageAlternates = async (
+  ws: WalkState,
+  stream: RuleNodeStream,
+  location: string,
+): Promise<ImageAlternatesInfo> => {
+  const rawAlts = stream.entries.get('Alternates');
+  if (rawAlts === undefined) return {};
+  let resolvedAlts: RuleNode;
+  try {
+    resolvedAlts = await resolveDeref(ws.reader, rawAlts);
+  } catch (error) {
+    reportError(
+      ws,
+      'R-IMAGE-ALTERNATES',
+      `Image /Alternates entry must be an array: ${formatErrorMessage(error, String(error))}`,
+      location,
+    );
+    return { malformedAlternates: true };
+  }
+  if (isExplicitNull(resolvedAlts)) return {};
+  if (resolvedAlts.kind !== 'array') return { malformedAlternates: true };
+  const alternates: ImageAlternateEntryInfo[] = [];
+  for (let index = 0; index < resolvedAlts.items.length; index += 1) {
+    const rawItem = resolvedAlts.items[index];
+    let item: RuleNode;
+    try {
+      item = rawItem === undefined ? { kind: 'null' } : await resolveDeref(ws.reader, rawItem);
+    } catch {
+      alternates.push({
+        index,
+        isValidDict: false,
+        defaultForPrinting: false,
+        malformedDefaultForPrinting: false,
+      });
+      continue;
+    }
+    if (item.kind !== 'dict') {
+      alternates.push({
+        index,
+        isValidDict: false,
+        defaultForPrinting: false,
+        malformedDefaultForPrinting: false,
+      });
+      continue;
+    }
+    const rawDfp = item.entries.get('DefaultForPrinting');
+    if (rawDfp === undefined) {
+      alternates.push({
+        index,
+        isValidDict: true,
+        defaultForPrinting: false,
+        malformedDefaultForPrinting: false,
+      });
+      continue;
+    }
+    let dfp: RuleNode;
+    try {
+      dfp = await resolveDeref(ws.reader, rawDfp);
+    } catch {
+      alternates.push({
+        index,
+        isValidDict: true,
+        defaultForPrinting: false,
+        malformedDefaultForPrinting: true,
+      });
+      continue;
+    }
+    if (isExplicitNull(dfp)) {
+      alternates.push({
+        index,
+        isValidDict: true,
+        defaultForPrinting: false,
+        malformedDefaultForPrinting: false,
+      });
+    } else if (dfp.kind === 'boolean') {
+      alternates.push({
+        index,
+        isValidDict: true,
+        defaultForPrinting: dfp.value,
+        malformedDefaultForPrinting: false,
+      });
+    } else {
+      alternates.push({
+        index,
+        isValidDict: true,
+        defaultForPrinting: false,
+        malformedDefaultForPrinting: true,
+      });
+    }
+  }
+  return { alternates };
+};
+
+const WRAPPER_FILTER_ALIASES: Readonly<Record<string, string>> = {
+  Fl: 'FlateDecode',
+  A85: 'ASCII85Decode',
+  AHx: 'ASCIIHexDecode',
+  RL: 'RunLengthDecode',
+};
+
+/**
+ * Collects and dereferences OutputIntent `/DestOutputProfileRef` metadata for
+ * PDF/X-4p Annex A validation (explicit PDF `null` is treated as absent).
+ *
+ * @param reader - Object reader used to resolve references.
+ * @param intent - Resolved OutputIntent dictionary node.
+ * @param location - Diagnostic location prefix.
+ * @returns Collected `/DestOutputProfileRef` information.
+ * @throws This function does not throw.
+ */
+export const collectOutputIntentProfileRef = async (
+  reader: PdfNodeReader,
+  intent: RuleNode,
+  location = 'OutputIntent/DestOutputProfileRef',
+): Promise<OutputIntentProfileRefInfo> => {
+  const intentEntries = getRuleEntries(intent);
+  const raw = intentEntries?.get('DestOutputProfileRef');
+  if (raw === undefined) return { present: false, isDict: false, urls: [] };
+  let refNode: RuleNode;
+  try {
+    refNode = await resolveDeref(reader, raw);
+  } catch (error) {
+    return {
+      present: true,
+      isDict: false,
+      urls: [],
+      collectionError: formatErrorMessage(error, String(error)),
+    };
+  }
+  if (isExplicitNull(refNode)) return { present: false, isDict: false, urls: [] };
+  if (refNode.kind !== 'dict') return { present: true, isDict: false, urls: [] };
+  const entries = refNode.entries;
+  const readText = async (key: string): Promise<string | undefined> => {
+    const value = entries.get(key);
+    if (value === undefined) return undefined;
+    let resolved: RuleNode;
+    try {
+      resolved = await resolveDeref(reader, value);
+    } catch {
+      return undefined;
+    }
+    if (resolved.kind !== 'string') return undefined;
+    try {
+      return decodePdfTextBytes(resolved.bytes);
+    } catch {
+      return undefined;
+    }
+  };
+  const readBytes = async (key: string): Promise<Buffer | undefined> => {
+    const value = entries.get(key);
+    if (value === undefined) return undefined;
+    let resolved: RuleNode;
+    try {
+      resolved = await resolveDeref(reader, value);
+    } catch {
+      return undefined;
+    }
+    return resolved.kind === 'string' ? resolved.bytes : undefined;
+  };
+  const profileName = await readText('ProfileName');
+  const profileCs = await readText('ProfileCS');
+  const checkSumBytes = await readBytes('CheckSum');
+  const iccVersionBytes = await readBytes('ICCVersion');
+  const urls: Array<{ hasUrlFs: boolean; url?: string }> = [];
+  let urlsMalformed = false;
+  const rawUrls = entries.get('URLs');
+  if (rawUrls !== undefined) {
+    let resolvedUrls: RuleNode;
+    try {
+      resolvedUrls = await resolveDeref(reader, rawUrls);
+    } catch {
+      urlsMalformed = true;
+      resolvedUrls = { kind: 'null' };
+    }
+    if (isExplicitNull(resolvedUrls)) {
+      urlsMalformed = false;
+    } else if (resolvedUrls.kind !== 'array') {
+      urlsMalformed = true;
+    } else {
+      for (const rawItem of resolvedUrls.items) {
+        let item: RuleNode;
+        try {
+          item = await resolveDeref(reader, rawItem);
+        } catch {
+          urls.push({ hasUrlFs: false });
+          continue;
+        }
+        if (item.kind !== 'dict') {
+          urls.push({ hasUrlFs: false });
+          continue;
+        }
+        const fsRaw = item.entries.get('FS');
+        let hasUrlFs = false;
+        if (fsRaw !== undefined) {
+          try {
+            const fsNode = await resolveDeref(reader, fsRaw);
+            hasUrlFs = fsNode.kind === 'name' && fsNode.value === 'URL';
+          } catch {
+            hasUrlFs = false;
+          }
+        }
+        const fRaw = item.entries.get('F');
+        let url: string | undefined;
+        if (fRaw !== undefined) {
+          try {
+            const fNode = await resolveDeref(reader, fRaw);
+            if (fNode.kind === 'string') url = decodePdfTextBytes(fNode.bytes);
+          } catch {
+            url = undefined;
+          }
+        }
+        urls.push({ hasUrlFs, ...(url !== undefined && { url }) });
+      }
+    }
+  }
+  return {
+    present: true,
+    isDict: true,
+    ...(profileName !== undefined && { profileName }),
+    ...(profileCs !== undefined && { profileCs }),
+    ...(checkSumBytes !== undefined && { checkSumBytes }),
+    ...(iccVersionBytes !== undefined && { iccVersionBytes }),
+    urls,
+    ...(urlsMalformed && { urlsMalformed }),
+  };
+};
+
+/**
+ * Reads raw JPXDecode stream bytes and strips only the lossless wrapper
+ * filters declared before JPXDecode in the PDF filter chain.
+ *
+ * @param ws - Walk state.
+ * @param originalStream - Original stream node (for raw-byte reader lookup).
+ * @param headerStream - Header stream copy with dereferenced `/Filter`.
+ * @param filterNames - Ordered filter names from the stream dictionary.
+ * @param jpxIndex - Index of JPXDecode in the filter chain.
+ * @returns Pure JP2/JPX payload bytes.
+ * @throws {Error} When raw bytes are unavailable or wrapper filter decoding fails.
+ */
+const extractJpxStreamBytes = async (
+  ws: WalkState,
+  originalStream: RuleNodeStream,
+  headerStream: RuleNodeStream,
+  filterNames: readonly string[],
+  jpxIndex: number,
+): Promise<Uint8Array> => {
+  let raw: Buffer;
+  if (ws.reader.readRawStream !== undefined) {
+    raw = await ws.reader.readRawStream(originalStream);
+  } else if (originalStream.rawBytes !== undefined) {
+    raw = originalStream.rawBytes;
+  } else {
+    throw new Error('Stream reader does not provide raw stream bytes');
+  }
+  if (jpxIndex === 0) {
+    return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+  }
+  const prefixNames = filterNames.slice(0, jpxIndex).map((name) => WRAPPER_FILTER_ALIASES[name] ?? name);
+  const filterNode: RuleNode = prefixNames.length === 1
+    ? { kind: 'name', value: prefixNames[0] ?? '' }
+    : { kind: 'array', items: prefixNames.map((value) => ({ kind: 'name' as const, value })) };
+  const rawDecodeParms = headerStream.entries.get('DecodeParms');
+  let decodeParmsNode: RuleNode | undefined;
+  if (rawDecodeParms !== undefined && !isExplicitNull(rawDecodeParms)) {
+    let resolved: RuleNode;
+    try {
+      resolved = await resolveDeref(ws.reader, rawDecodeParms);
+    } catch {
+      resolved = rawDecodeParms;
+    }
+    if (resolved.kind === 'array') {
+      const items: RuleNode[] = [];
+      for (let i = 0; i < Math.min(jpxIndex, resolved.items.length); i += 1) {
+        const item = resolved.items[i];
+        if (item === undefined) continue;
+        try {
+          items.push(await resolveDeref(ws.reader, item));
+        } catch {
+          items.push(item);
+        }
+      }
+      decodeParmsNode = prefixNames.length === 1
+        ? items[0]
+        : { kind: 'array', items };
+    } else if (prefixNames.length === 1) {
+      decodeParmsNode = resolved;
+    }
+  }
+  return decodePdfStreamBytes(filterNode, decodeParmsNode, raw);
+};
+
+/**
  * Builds and caches a {@link ResolvedScope} for a PDF `/Resources` dictionary.
  *
  * `parentScope` is used ONLY as a fallback when `resources` is `undefined`
@@ -3069,6 +3440,11 @@ const buildScope = async (
     }
     const subtype = getRuleName(headerStream.entries.get('Subtype'));
     if (subtype === 'Image') {
+      if (ws.mode === 'final' && ws.profile === 'pdfx4' && !ws.evaluatedImageAlternateStreams.has(xobjNode)) {
+        ws.evaluatedImageAlternateStreams.add(xobjNode);
+        const alternatesInfo = await collectImageAlternates(ws, headerStream, xobjLocation);
+        addViolations(ws, evaluateImageAlternates(alternatesInfo, xobjLocation));
+      }
       if (ws.mode === 'final' && ws.profile === 'pdfx1a') {
         addViolations(ws, evaluateX1aImage(headerStream, xobjLocation));
         addViolations(ws, evaluateX1aTransparency(headerStream, xobjLocation, 'image'));
@@ -3083,6 +3459,9 @@ const buildScope = async (
         );
       }
       const imageMask = imageMaskNode?.kind === 'boolean' && imageMaskNode.value;
+      const imageFilterNames = extractFilterNames(headerStream.entries.get('Filter'));
+      const jpxFilterIndex = imageFilterNames.findIndex((name) => name === 'JPXDecode' || name === 'JPX');
+      const hasJpxFilter = jpxFilterIndex !== -1;
       const csNode = headerStream.entries.get('ColorSpace');
       let resolvedCs: ResolvedColorSpace | undefined;
       if (csNode !== undefined) {
@@ -3096,7 +3475,7 @@ const buildScope = async (
             reason: 'Image XObject omits /ColorSpace; cannot verify absence of RGB',
             location: xobjLocation,
           });
-        } else {
+        } else if (!(hasJpxFilter && ws.profile === 'pdfx4')) {
           addViolations(ws, [{
             ruleId: 'R-CS-UNKNOWN',
             message: 'Non-ImageMask Image XObject omits /ColorSpace',
@@ -3119,11 +3498,56 @@ const buildScope = async (
           imageHasSmask = true;
         }
       }
+      let jpxUsesTransparency = false;
+      if (hasJpxFilter) {
+        const malformedFilterChain = jpxFilterIndex < imageFilterNames.length - 1;
+        let bytes: Uint8Array = new Uint8Array(0);
+        let extractionError: string | undefined;
+        if (!malformedFilterChain) {
+          try {
+            bytes = await extractJpxStreamBytes(ws, xobjNode, headerStream, imageFilterNames, jpxFilterIndex);
+          } catch (error) {
+            extractionError = formatErrorMessage(error, String(error));
+          }
+        }
+        let smaskInData = 0;
+        const smaskInDataRaw = headerStream.entries.get('SMaskInData');
+        if (smaskInDataRaw !== undefined && !isExplicitNull(smaskInDataRaw)) {
+          try {
+            const resolvedSmaskInData = await resolveDeref(ws.reader, smaskInDataRaw);
+            if (isExplicitNull(resolvedSmaskInData)) smaskInData = 0;
+            else if (resolvedSmaskInData.kind === 'number') smaskInData = resolvedSmaskInData.value;
+            else smaskInData = Number.NaN;
+          } catch {
+            smaskInData = Number.NaN;
+          }
+        }
+        const bitsPerComponent = getRuleNumber(headerStream.entries.get('BitsPerComponent'));
+        const jpxInfo: JpxImageInfo = {
+          bytes,
+          malformedFilterChain,
+          ...(extractionError !== undefined && { extractionError }),
+          smaskInData,
+          hasSmaskDict: imageHasSmask,
+          ...(resolvedCs !== undefined && { pdfColorSpace: resolvedCs }),
+          ...(bitsPerComponent !== undefined && { bitsPerComponent }),
+        };
+        ws.jpxImages.push(jpxInfo);
+        if (ws.mode === 'final' && ws.profile === 'pdfx4') {
+          addViolations(ws, evaluateJpxImage(jpxInfo, ws.outputIntentColorSpace, xobjLocation));
+        }
+        if (!malformedFilterChain && extractionError === undefined && (smaskInData === 1 || smaskInData === 2)) {
+          const parsed = parseJpxStream(bytes);
+          if (parsed.ok && parsed.channelDefs.some((def) => def.channelType === 1 || def.channelType === 2)) {
+            jpxUsesTransparency = true;
+          }
+        }
+      }
       const desc: ResolvedContentXObject = {
         kind: 'image',
         ...(resolvedCs !== undefined && { colorSpace: resolvedCs }),
         ...(imageMask && { imageMask: true }),
-        ...(imageHasSmask || imageGroupTransparency ? { usesTransparency: true } : {}),
+        ...(imageHasSmask || imageGroupTransparency || jpxUsesTransparency ? { usesTransparency: true } : {}),
       };
       scope.xObjects.set(name, desc);
 
@@ -3775,6 +4199,8 @@ const contentContext = (
   patterns: new Set(scope.raw.patternNodes.keys()),
   ...(inType3CharProc && { inType3CharProc: true }),
   ...(ws.outputIntentProfileId !== undefined && { outputIntentProfileId: ws.outputIntentProfileId }),
+  outputIntentColorSpace: ws.outputIntentColorSpace,
+  ...(ws.outputIntentConformance !== undefined && { outputIntentConformance: ws.outputIntentConformance }),
   spotColorPolicy: ws.spotColorPolicy,
   spotRegistry: ws.spotRegistry,
   initialGState,
@@ -3922,11 +4348,20 @@ const processGroupDict = async (
         message: 'Page transparency /Group must specify a /CS blending colour space (ISO 15930-7 §6.20)',
         objectRef: location,
       });
+      ws.violations.push({
+        ruleId: 'R-TRANSPARENCY-GROUP',
+        message: 'Page transparency /Group must specify a /CS blending colour space (ISO 15930-7 §6.20)',
+        objectRef: location,
+      });
     }
     return;
   }
   const cs = await resolveColorSpaceValue(ws, csNode, scope.raw.colorSpaceEntries, scope.scopeId, `${location}/CS`);
   recordColorSpaceResult(ws, cs, `${location}/CS`, scope.colorSpaces);
+  if (isPageGroup && ws.mode === 'final' && ws.profile === 'pdfx4') {
+    const groupViolation = evaluateTransparencyGroupColorSpace(cs, ws.outputIntentColorSpace, `${location}/CS`);
+    if (groupViolation !== undefined) ws.violations.push(groupViolation);
+  }
 };
 
 const resolveScanEntry = async (
@@ -4338,6 +4773,14 @@ const evaluateArtworkOperations = (
       if (finding.undetermined !== null) {
         ws.undetermined.push({ reason: finding.undetermined, location: `${location}/inlineImage` });
       }
+      const inlineDeviceName = csOperand?.kind === 'name'
+        ? normalizeDeviceColorSpaceName(csOperand.value, true)
+        : csOperand?.kind === 'array' && csOperand.items[0]?.kind === 'name'
+          ? normalizeDeviceColorSpaceName(csOperand.items[0].value, true)
+          : undefined;
+      if (inlineDeviceName !== undefined) {
+        ws.artworkDeviceColorSpaces.push({ colorSpace: inlineDeviceName, location: `${location}/inlineImage` });
+      }
       continue;
     }
     switch (op.name) {
@@ -4369,16 +4812,19 @@ const evaluateArtworkOperations = (
       case 'rg':
       case 'RG': {
         ws.rgbFindings.push({ colorSpace: 'DeviceRGB', location });
+        ws.artworkDeviceColorSpaces.push({ colorSpace: 'DeviceRGB', location });
         tracker.applyDeviceColorSpace('DeviceRGB', op.name === 'RG');
         break;
       }
       case 'g':
       case 'G': {
+        ws.artworkDeviceColorSpaces.push({ colorSpace: 'DeviceGray', location });
         tracker.applyDeviceColorSpace('DeviceGray', op.name === 'G');
         break;
       }
       case 'k':
       case 'K': {
+        ws.artworkDeviceColorSpaces.push({ colorSpace: 'DeviceCMYK', location });
         tracker.applyDeviceColorSpace('DeviceCMYK', op.name === 'K');
         break;
       }
@@ -4392,7 +4838,11 @@ const evaluateArtworkOperations = (
         }
         if (name === 'DeviceRGB' || name === 'DefaultRGB') {
           ws.rgbFindings.push({ colorSpace: 'DeviceRGB', location });
+          ws.artworkDeviceColorSpaces.push({ colorSpace: 'DeviceRGB', location });
           tracker.applyDeviceColorSpace('DeviceRGB', isStroke);
+        } else if (name === 'DeviceCMYK' || name === 'DeviceGray') {
+          ws.artworkDeviceColorSpaces.push({ colorSpace: name, location });
+          tracker.applyDeviceColorSpace(name, isStroke);
         } else {
           const resolved = tracker.applyColorSpaceName(name, isStroke, scope.colorSpaces);
           // Named colour spaces in scope.colorSpaces were already evaluated during buildScope.
@@ -5697,9 +6147,12 @@ export const walkPdfDocument = async (
     violations: [],
     rgbFindings: [],
     undetermined: [],
+    artworkDeviceColorSpaces: [],
+    jpxImages: [],
     spotRegistry: createSpotColorRegistry(),
     ...(options.outputIntentProfileId !== undefined && { outputIntentProfileId: options.outputIntentProfileId }),
     outputIntentColorSpace: options.outputIntentColorSpace ?? 'DeviceCMYK',
+    ...(options.outputIntentConformance !== undefined && { outputIntentConformance: options.outputIntentConformance }),
     spotColorPolicy: options.spotColorPolicy ?? 'convert-to-process',
     seenFontTags: new Map(),
     activeFormKeys: new Set(),
@@ -5714,6 +6167,7 @@ export const walkPdfDocument = async (
     resolvedFontsByObjectId: new Map(),
     evaluatedStreamRules: new WeakSet(),
     evaluatedXObjectStreamRules: new WeakSet(),
+    evaluatedImageAlternateStreams: new WeakSet(),
     evaluatedStreamRuleIds: new Set(),
     deferredFontsByObjectId: new Map(),
     reportedOcUsageKeys: new Set(),
@@ -6044,6 +6498,11 @@ export const walkPdfDocument = async (
         message: 'Page uses transparency without a page-level /Group /CS blending colour space',
         objectRef: `${page.location}/Group`,
       });
+      ws.violations.push({
+        ruleId: 'R-TRANSPARENCY-GROUP',
+        message: 'Page uses transparency without a page-level /Group /CS blending colour space',
+        objectRef: `${page.location}/Group`,
+      });
     }
     if (ws.currentPageColorUsage !== undefined) {
       ws.documentPageColorUsages.push(ws.currentPageColorUsage);
@@ -6097,6 +6556,8 @@ export const walkPdfDocument = async (
     violations: ws.violations,
     rgbFindings: ws.rgbFindings,
     undetermined: ws.undetermined,
+    artworkDeviceColorSpaces: ws.artworkDeviceColorSpaces,
+    jpxImages: ws.jpxImages,
     spotRegistry: ws.spotRegistry,
     hasTrapNetAnnotation: ws.hasTrapNetAnnotation,
   };

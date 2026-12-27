@@ -5,9 +5,12 @@ import {
   pushGraphicsState,
   setLineWidth,
   setStrokingCmykColor,
+  setStrokingGrayscaleColor,
+  setStrokingRgbColor,
   stroke,
   type PDFPage,
 } from 'pdf-lib';
+import type { PdfColorTargetSpace } from '@publix/imaging';
 
 /** mm → pt 변환 계수 — 인쇄 마크·박스 계산 공용. */
 export const MM_TO_PT = 72 / 25.4;
@@ -57,6 +60,8 @@ export type DrawPrintMarksParams = {
   bleedMarks: boolean;
   /** spreads 모드에서 행 내부 슬롯 경계 X 좌표 목록 (행 TrimBox 좌측 기준 mm, 첫 슬롯 0 제외) */
   internalSeamXMmList?: number[];
+  /** Target OutputIntent colour space (default `'CMYK'`). */
+  targetColorSpace?: PdfColorTargetSpace;
 };
 
 /**
@@ -80,6 +85,7 @@ export const drawPrintMarks = (params: DrawPrintMarksParams): void => {
     cropMarks,
     bleedMarks,
     internalSeamXMmList,
+    targetColorSpace,
   } = params;
 
   const trimW = widthMm * MM_TO_PT;
@@ -177,10 +183,15 @@ export const drawPrintMarks = (params: DrawPrintMarksParams): void => {
     lineTo(seg.x2, seg.y2),
   ]);
 
+  const markColorOp = targetColorSpace === 'Gray'
+    ? setStrokingGrayscaleColor(0)
+    : targetColorSpace === 'RGB'
+      ? setStrokingRgbColor(0, 0, 0)
+      : setStrokingCmykColor(1, 1, 1, 1);
   page.pushOperators(
     pushGraphicsState(),
     setLineWidth(PRINT_MARK_LINE_WIDTH_PT),
-    setStrokingCmykColor(1, 1, 1, 1),
+    markColorOp,
     ...pathOps,
     stroke(),
     popGraphicsState(),

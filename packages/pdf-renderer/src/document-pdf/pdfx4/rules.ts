@@ -13,7 +13,9 @@ import {
   type ContentOperand,
   type ContentOperation,
 } from '../pdf-content-reader.js';
-import { getIccColorSpaceChannelCount } from '@publix/imaging';
+import { formatErrorMessage } from '@publix/dto';
+import { getIccColorSpaceChannelCount, inspectIccProfile } from '@publix/imaging';
+import { parseJpxStream } from './jpx-parser.js';
 import { isPdfDelimiterCode } from '../xref-tokenizer.js';
 import {
   UTF8_FATAL_DECODER,
@@ -49,6 +51,20 @@ if (resolvedGrayChannelCount === undefined) {
 const ICC_CHANNELS_CMYK = CMYK_CHANNEL_COUNT;
 export const ICC_CHANNELS_RGB_OR_LAB = resolvedRgbOrLabChannelCount;
 export const ICC_CHANNELS_GRAY = resolvedGrayChannelCount;
+
+const normalizeIntentColorSpaceFamily = (value: string): string => {
+  if (value === 'DeviceCMYK' || value === 'CMYK') return 'CMYK';
+  if (value === 'DeviceGray' || value === 'Gray' || value === 'GRAY') return 'Gray';
+  if (value === 'DeviceRGB' || value === 'RGB' || value === 'RGB ') return 'RGB';
+  return value;
+};
+
+const getOutputIntentChannelCountForRules = (intentFamily: string): number | undefined => {
+  if (intentFamily === 'CMYK') return ICC_CHANNELS_CMYK;
+  if (intentFamily === 'Gray') return ICC_CHANNELS_GRAY;
+  if (intentFamily === 'RGB') return ICC_CHANNELS_RGB_OR_LAB;
+  return undefined;
+};
 
 /** PDF 1.6 §4.5.5 colour-space array length contracts. */
 const DEVICEN_MIN_ARRAY_LEN = 4;
@@ -441,6 +457,10 @@ export type ContentRuleContext = {
   onPaintColorSpace?: (colorSpace: ResolvedColorSpace) => void;
   /** Invoked when a painted operation uses transparency (image SMask/Group etc.). */
   onTransparency?: () => void;
+  /** Expected OutputIntent colour space (default CMYK). */
+  outputIntentColorSpace?: string;
+  /** OutputIntent conformance mode (`'PDF/X-4'` or `'PDF/X-4p'`). */
+  outputIntentConformance?: string;
 };
 
 export const STANDARD_RENDERING_INTENTS: ReadonlySet<string> = new Set([
@@ -619,6 +639,60 @@ export const X1A_PROHIBITED_OPERATORS: ReadonlySet<string> = new Set([
 
 /** Maximum nested colour-space recursion depth shared with `pdf-resource-walker.ts`. */
 export const MAX_CS_DEPTH = 16;
+
+/** Expected blending colour space channel counts for transparency groups. */
+const TRANSPARENCY_GROUP_ICC_COLOR_SPACES: Readonly<Record<string, string>> = {
+  CMYK: 'CMYK',
+  Gray: 'GRAY',
+  RGB: 'RGB ',
+};
+
+/**
+ * Validates a page transparency `/Group /CS` against the OutputIntent colour
+ * space per ISO 15930-7 §6.20.
+ *
+ * @param cs - Resolved group blending colour space.
+ * @param outputIntentColorSpace - OutputIntent colour space family or Device* alias.
+ * @param location - Diagnostic location.
+ * @returns `R-TRANSPARENCY-GROUP` violation, or `undefined` when compatible.
+ * @throws This function does not throw.
+ */
+export const evaluateTransparencyGroupColorSpace = (
+  cs: ResolvedColorSpace,
+  outputIntentColorSpace: string | undefined,
+  location: string,
+): RuleViolation | undefined => {
+  const intentFamily = normalizeIntentColorSpaceFamily(outputIntentColorSpace ?? 'CMYK');
+  const expectedDevice = intentFamily === 'Gray'
+    ? 'DeviceGray'
+    : intentFamily === 'RGB'
+      ? 'DeviceRGB'
+      : 'DeviceCMYK';
+  const expectedIccColorSpace = TRANSPARENCY_GROUP_ICC_COLOR_SPACES[intentFamily];
+  const expectedChannels = getOutputIntentChannelCountForRules(intentFamily);
+  if (cs.kind === 'device') {
+    if (cs.name === expectedDevice) return undefined;
+  } else if (cs.kind === 'icc') {
+    if (
+      (expectedChannels === undefined || cs.channels === expectedChannels)
+      && (expectedIccColorSpace === undefined || cs.colorSpace === expectedIccColorSpace)
+    ) {
+      return undefined;
+    }
+  } else {
+    return violation(
+      'R-TRANSPARENCY-GROUP',
+      `Page transparency /Group /CS is incompatible with ${intentFamily} OutputIntent (got ${cs.kind})`,
+      location,
+    );
+  }
+  const got = cs.kind === 'device' ? cs.name : `${cs.channels}-channel ICCBased ${cs.colorSpace}`;
+  return violation(
+    'R-TRANSPARENCY-GROUP',
+    `Page transparency /Group /CS must be /${expectedDevice} or a matching ICCBased colour space for ${intentFamily} OutputIntent (got ${got})`,
+    location,
+  );
+};
 
 /** PDF content-stream operators defined by PDF Reference 1.6 (PS, stray BI/ID/EI excluded). */
 export const ALLOWED_CONTENT_OPERATORS: ReadonlySet<string> = new Set([
@@ -1085,6 +1159,10 @@ export type FinalColorSpaceContext = {
   location: string;
   colorSpaces?: Map<string, ResolvedColorSpace>;
   outputIntentProfileId?: string;
+  /** Expected OutputIntent colour space (`'CMYK'`/`'Gray'`/`'RGB'` or Device* alias; default CMYK). */
+  outputIntentColorSpace?: string;
+  /** OutputIntent conformance mode (`'PDF/X-4'` or `'PDF/X-4p'`) for Annex A diagnostics. */
+  outputIntentConformance?: string;
   spotColorPolicy?: SpotColorPolicy;
   spotRegistry?: SpotColorRegistryState;
 };
@@ -1199,13 +1277,31 @@ export const evaluateFinalColorSpace = (
 ): RuleViolation[] => {
   const violations: RuleViolation[] = [];
   switch (cs.kind) {
-    case 'device':
-      if (cs.name === 'DeviceRGB' || cs.name === 'DefaultRGB') {
-        violations.push(violation('R-CS-DEVICE', `Device colour space ${cs.name} is not allowed`, ctx.location));
-      } else if (cs.name === 'DefaultGray' || cs.name === 'DefaultCMYK') {
+    case 'device': {
+      if (cs.name === 'DefaultRGB' || cs.name === 'DefaultGray' || cs.name === 'DefaultCMYK') {
         violations.push(violation('R-CS-DEVICE', `${cs.name} is not supported in v1`, ctx.location));
+        break;
+      }
+      const intentFamily = normalizeIntentColorSpaceFamily(ctx.outputIntentColorSpace ?? 'CMYK');
+      const allowed = (intentFamily === 'CMYK' && (cs.name === 'DeviceCMYK' || cs.name === 'DeviceGray'))
+        || (intentFamily === 'Gray' && cs.name === 'DeviceGray')
+        || (intentFamily === 'RGB' && (cs.name === 'DeviceRGB' || cs.name === 'DeviceGray'));
+      if (!allowed) {
+        violations.push(
+          violation('R-CS-DEVICE', `Device colour space ${cs.name} is not allowed for ${intentFamily} OutputIntent`, ctx.location),
+        );
+        if (intentFamily !== 'CMYK' || ctx.outputIntentConformance !== undefined) {
+          violations.push(
+            violation(
+              'R-COLORSPACE',
+              `Device colour space ${cs.name} is not allowed for ${intentFamily} OutputIntent`,
+              ctx.location,
+            ),
+          );
+        }
       }
       break;
+    }
     case 'calrgb':
     case 'calgray':
     case 'lab':
@@ -1407,7 +1503,7 @@ export const evaluateX1aColorSpaceRules = (cs: ResolvedColorSpace, location: str
 };
 
 /** Extracts filter name strings from a direct name or name-array RuleNode. */
-const extractFilterNames = (filter: RuleNode | undefined): string[] => {
+export const extractFilterNames = (filter: RuleNode | undefined): string[] => {
   if (filter === undefined) return [];
   if (filter.kind === 'name') return [filter.value];
   if (filter.kind === 'array') {
@@ -1418,6 +1514,363 @@ const extractFilterNames = (filter: RuleNode | undefined): string[] => {
     return names;
   }
   return [];
+};
+
+/** Collected metadata for one entry of an Image XObject `/Alternates` array. */
+export type ImageAlternateEntryInfo = {
+  /** Array index (0-based). */
+  index: number;
+  /** True when the entry resolves to a PDF dictionary. */
+  isValidDict: boolean;
+  /** True when `/DefaultForPrinting` resolves to boolean `true`. */
+  defaultForPrinting: boolean;
+  /** True when `/DefaultForPrinting` exists but is neither boolean nor explicit null. */
+  malformedDefaultForPrinting: boolean;
+};
+
+/** Collected Image XObject `/Alternates` structure used by §6.16 validation. */
+export type ImageAlternatesInfo = {
+  alternates?: ImageAlternateEntryInfo[];
+  malformedAlternates?: boolean;
+};
+
+/** Collected JPEG 2000 Image XObject metadata used by §6.8/§6.27 validation. */
+export type JpxImageInfo = {
+  /** Pure JP2/JPX bytes after stripping lossless wrapper filters before JPXDecode. */
+  bytes: Uint8Array;
+  /** True when another filter follows JPXDecode in the filter chain. */
+  malformedFilterChain?: boolean;
+  /** Raw stream extraction/prefix-decoding failure. */
+  extractionError?: string;
+  /** PDF `/SMaskInData` value (default 0; `NaN` represents a non-numeric value). */
+  smaskInData?: number;
+  /** True when the Image XObject carries a non-null, non-`None` `/SMask`. */
+  hasSmaskDict?: boolean;
+  /** Resolved PDF Image `/ColorSpace`, when present. */
+  pdfColorSpace?: ResolvedColorSpace;
+  /** PDF Image `/BitsPerComponent`, when present. */
+  bitsPerComponent?: number;
+};
+
+/** Collected OutputIntent `/DestOutputProfileRef` data for PDF/X-4p Annex A validation. */
+export type OutputIntentProfileRefInfo = {
+  present: boolean;
+  isDict: boolean;
+  profileName?: string;
+  profileCs?: string;
+  checkSumBytes?: Buffer;
+  iccVersionBytes?: Buffer;
+  urls: Array<{ hasUrlFs: boolean; url?: string }>;
+  urlsMalformed?: boolean;
+  collectionError?: string;
+};
+
+const PDFX4P_PROFILE_CS_VALUES: ReadonlySet<string> = new Set(['GRAY', 'RGB ', 'CMYK']);
+const PDFX4P_CHECKSUM_BYTES = 16;
+const PDFX4P_ICC_VERSION_BYTES = 4;
+const PDFX4P_MAX_ICC_MAJOR_VERSION = 4;
+const PDFX4P_URL_RE = /^https?:\/\/\S+$/;
+
+/**
+ * Evaluates ISO 15930-7 Annex A `/DestOutputProfileRef` requirements.
+ *
+ * @param info - Collected `/DestOutputProfileRef` structure.
+ * @param location - Diagnostic location.
+ * @returns `R-PDFX4P-PROFILE-REF` violations (empty when compliant).
+ * @throws This function does not throw.
+ */
+export const evaluatePdfx4pProfileRef = (
+  info: OutputIntentProfileRefInfo,
+  location = 'OutputIntent/DestOutputProfileRef',
+): RuleViolation[] => {
+  const violations: RuleViolation[] = [];
+  if (info.collectionError !== undefined) {
+    violations.push(violation('R-PDFX4P-PROFILE-REF', `Cannot resolve /DestOutputProfileRef: ${info.collectionError}`, location));
+  }
+  if (!info.present || !info.isDict) {
+    violations.push(violation('R-PDFX4P-PROFILE-REF', 'PDF/X-4p requires a /DestOutputProfileRef dictionary', location));
+    return violations;
+  }
+  if (info.profileName === undefined || info.profileName.trim().length === 0) {
+    violations.push(violation('R-PDFX4P-PROFILE-REF', '/DestOutputProfileRef /ProfileName must be a non-empty string', location));
+  }
+  if (info.profileCs === undefined || !PDFX4P_PROFILE_CS_VALUES.has(info.profileCs)) {
+    violations.push(
+      violation(
+        'R-PDFX4P-PROFILE-REF',
+        '/DestOutputProfileRef /ProfileCS must be "GRAY", "RGB ", or "CMYK"',
+        location,
+      ),
+    );
+  }
+  if (info.checkSumBytes === undefined || info.checkSumBytes.byteLength !== PDFX4P_CHECKSUM_BYTES) {
+    violations.push(
+      violation(
+        'R-PDFX4P-PROFILE-REF',
+        `/DestOutputProfileRef /CheckSum must be exactly ${PDFX4P_CHECKSUM_BYTES} bytes`,
+        location,
+      ),
+    );
+  }
+  if (info.iccVersionBytes === undefined || info.iccVersionBytes.byteLength !== PDFX4P_ICC_VERSION_BYTES) {
+    violations.push(
+      violation(
+        'R-PDFX4P-PROFILE-REF',
+        `/DestOutputProfileRef /ICCVersion must be exactly ${PDFX4P_ICC_VERSION_BYTES} bytes`,
+        location,
+      ),
+    );
+  } else if ((info.iccVersionBytes[0] ?? 0) > PDFX4P_MAX_ICC_MAJOR_VERSION) {
+    violations.push(
+      violation(
+        'R-PDFX4P-PROFILE-REF',
+        `/DestOutputProfileRef /ICCVersion major version must be <= ${PDFX4P_MAX_ICC_MAJOR_VERSION} (got ${info.iccVersionBytes[0] ?? 0})`,
+        location,
+      ),
+    );
+  }
+  if (info.urlsMalformed === true || info.urls.length === 0) {
+    violations.push(
+      violation('R-PDFX4P-PROFILE-REF', '/DestOutputProfileRef /URLs must contain at least one File Specification dictionary', location),
+    );
+  } else {
+    info.urls.forEach((entry, index) => {
+      if (!entry.hasUrlFs) {
+        violations.push(
+          violation(
+            'R-PDFX4P-PROFILE-REF',
+            `/DestOutputProfileRef /URLs[${index}] must specify /FS /URL`,
+            location,
+          ),
+        );
+      }
+      if (entry.url === undefined || !PDFX4P_URL_RE.test(entry.url)) {
+        violations.push(
+          violation(
+            'R-PDFX4P-PROFILE-REF',
+            `/DestOutputProfileRef /URLs[${index}] must contain a valid http(s) URL`,
+            location,
+          ),
+        );
+      }
+    });
+  }
+  return violations;
+};
+
+const JPX_ALLOWED_ENUMERATED_COLOR_SPACES: ReadonlySet<number> = new Set([
+  12, // CMYK
+  14, // CIELab
+  16, // sRGB
+  17, // Greyscale
+  18, // sYCC
+  20, // e-sRGB
+  21, // ROMM-RGB
+  24, // e-sYCC
+]);
+const JPX_MAX_BITS_PER_COMPONENT = 16;
+const JPX_CMYK_ENUMERATED_COLOR_SPACE = 12;
+
+/**
+ * Returns the component count used by a resolved PDF colour space for Image
+ * `/ColorSpace` comparison.
+ *
+ * @param colorSpace - Resolved colour space.
+ * @returns Component count, or `undefined` when not determinable.
+ * @throws This function does not throw.
+ */
+const getJpxPdfColorSpaceChannelCount = (colorSpace: ResolvedColorSpace): number | undefined => {
+  switch (colorSpace.kind) {
+    case 'device':
+      if (colorSpace.name === 'DeviceGray' || colorSpace.name === 'DefaultGray') return ICC_CHANNELS_GRAY;
+      if (colorSpace.name === 'DeviceRGB' || colorSpace.name === 'DefaultRGB') return ICC_CHANNELS_RGB_OR_LAB;
+      if (colorSpace.name === 'DeviceCMYK' || colorSpace.name === 'DefaultCMYK') return ICC_CHANNELS_CMYK;
+      return undefined;
+    case 'calgray':
+      return ICC_CHANNELS_GRAY;
+    case 'calrgb':
+    case 'lab':
+      return ICC_CHANNELS_RGB_OR_LAB;
+    case 'icc':
+      return colorSpace.channels;
+    case 'indexed':
+    case 'separation':
+      return 1;
+    case 'devicen':
+      return colorSpace.names.length;
+    default:
+      return undefined;
+  }
+};
+
+/**
+ * Evaluates ISO 15930-7 §6.8/§6.27 JPEG 2000 (`JPXDecode`) image constraints.
+ *
+ * @param info - Collected JPX stream metadata.
+ * @param outputIntentColorSpace - OutputIntent colour space.
+ * @param location - Diagnostic location prefix.
+ * @returns `R-JPX-STREAM` violations (empty when compliant).
+ * @throws This function does not throw.
+ */
+export const evaluateJpxImage = (
+  info: JpxImageInfo,
+  outputIntentColorSpace: string,
+  location = 'Image/XObject',
+): RuleViolation[] => {
+  const violations: RuleViolation[] = [];
+  const smaskInData = info.smaskInData ?? 0;
+  if (info.malformedFilterChain === true) {
+    violations.push(
+      violation(
+        'R-JPX-STREAM',
+        'JPXDecode must be the final filter in the stream filter chain',
+        location,
+      ),
+    );
+  }
+  if (smaskInData !== 0 && smaskInData !== 1 && smaskInData !== 2) {
+    violations.push(
+      violation('R-JPX-STREAM', `Image /SMaskInData must be 0, 1, or 2 (got ${String(smaskInData)})`, location),
+    );
+  }
+  if (smaskInData > 0 && info.hasSmaskDict === true) {
+    violations.push(
+      violation('R-JPX-STREAM', 'Cannot combine /SMask and /SMaskInData > 0', location),
+    );
+  }
+  if (info.malformedFilterChain === true) return violations;
+  if (info.extractionError !== undefined) {
+    violations.push(
+      violation('R-JPX-STREAM', `Cannot extract JPXDecode stream bytes: ${info.extractionError}`, location),
+    );
+    return violations;
+  }
+  const parsed = parseJpxStream(info.bytes);
+  if (!parsed.ok) {
+    violations.push(violation('R-JPX-STREAM', `JPXDecode stream is invalid: ${parsed.reason}`, location));
+    return violations;
+  }
+  if (parsed.hasSignedComponent) {
+    violations.push(violation('R-JPX-STREAM', 'JPX image has a signed component', location));
+  }
+  parsed.bitsPerComponent.forEach((bpc, index) => {
+    if (bpc < 1 || bpc > JPX_MAX_BITS_PER_COMPONENT) {
+      violations.push(
+        violation(
+          'R-JPX-STREAM',
+          `JPX image component ${index} bit depth ${bpc} is outside 1..${JPX_MAX_BITS_PER_COMPONENT}`,
+          location,
+        ),
+      );
+    }
+  });
+  const intentFamily = normalizeIntentColorSpaceFamily(outputIntentColorSpace);
+  if (parsed.colorSpecs.length === 0) {
+    violations.push(violation('R-JPX-STREAM', 'JPX image has no colr box', location));
+  } else {
+    const invalidReasons: string[] = [];
+    let selected = false;
+    for (const spec of parsed.colorSpecs) {
+      if ('enumCs' in spec) {
+        if (!JPX_ALLOWED_ENUMERATED_COLOR_SPACES.has(spec.enumCs)) {
+          invalidReasons.push(`JPX colr box has unsupported enumerated color space ${spec.enumCs}`);
+          continue;
+        }
+        if (spec.enumCs === JPX_CMYK_ENUMERATED_COLOR_SPACE && intentFamily !== 'CMYK') {
+          invalidReasons.push(
+            `JPX CMYK enumerated color space requires CMYK OutputIntent (got ${intentFamily})`,
+          );
+          continue;
+        }
+        selected = true;
+        break;
+      }
+      if ('iccProfile' in spec) {
+        if (spec.iccProfile.byteLength === 0) {
+          invalidReasons.push('JPX colr box ICC profile is empty');
+          continue;
+        }
+        try {
+          inspectIccProfile(spec.iccProfile);
+          selected = true;
+          break;
+        } catch (error) {
+          invalidReasons.push(`JPX colr box ICC profile is invalid: ${formatErrorMessage(error, String(error))}`);
+          continue;
+        }
+      }
+      invalidReasons.push(`JPX colr box uses unknown method ${spec.meth}`);
+    }
+    if (!selected) {
+      for (const reason of invalidReasons) {
+        violations.push(violation('R-JPX-STREAM', reason, location));
+      }
+    }
+  }
+  if (info.pdfColorSpace !== undefined) {
+    const pdfChannels = getJpxPdfColorSpaceChannelCount(info.pdfColorSpace);
+    const opacityChannels = new Set<number>();
+    for (const def of parsed.channelDefs) {
+      if (def.channelType === 1 || def.channelType === 2) opacityChannels.add(def.channelIndex);
+    }
+    const jpxColorChannels = Math.max(0, parsed.numComponents - opacityChannels.size);
+    if (pdfChannels !== undefined && pdfChannels !== jpxColorChannels) {
+      violations.push(
+        violation(
+          'R-JPX-STREAM',
+          `JPX image colour channel count (${jpxColorChannels}) does not match PDF /ColorSpace channel count (${pdfChannels})`,
+          location,
+        ),
+      );
+    }
+  }
+  return violations;
+};
+
+/**
+ * Evaluates ISO 15930-7 §6.16 Image XObject `/Alternates` rules.
+ *
+ * `/Alternates` may be omitted or an explicit null, and when present must be an
+ * array of dictionaries whose `/DefaultForPrinting` entry is absent, null, or a
+ * boolean — and must never be `true`.
+ *
+ * @param info - Collected `/Alternates` structure from the resource walker.
+ * @param location - Diagnostic location prefix.
+ * @returns `R-IMAGE-ALTERNATES` violations (empty when compliant).
+ * @throws This function does not throw.
+ */
+export const evaluateImageAlternates = (
+  info: ImageAlternatesInfo,
+  location = 'Image/XObject',
+): RuleViolation[] => {
+  const violations: RuleViolation[] = [];
+  if (info.malformedAlternates === true) {
+    violations.push(violation('R-IMAGE-ALTERNATES', 'Image /Alternates entry must be an array', location));
+  }
+  for (const entry of info.alternates ?? []) {
+    if (!entry.isValidDict) {
+      violations.push(
+        violation('R-IMAGE-ALTERNATES', `Image /Alternates[${entry.index}] is not a dictionary`, location),
+      );
+      continue;
+    }
+    if (entry.malformedDefaultForPrinting) {
+      violations.push(
+        violation('R-IMAGE-ALTERNATES', `Image /Alternates[${entry.index}] /DefaultForPrinting must be boolean`, location),
+      );
+      continue;
+    }
+    if (entry.defaultForPrinting) {
+      violations.push(
+        violation(
+          'R-IMAGE-ALTERNATES',
+          `ISO 15930-7 §6.16 prohibits /DefaultForPrinting true in Image /Alternates[${entry.index}]`,
+          location,
+        ),
+      );
+    }
+  }
+  return violations;
 };
 
 /**
@@ -1452,6 +1905,7 @@ export const evaluateStreamRules = (
     ...evaluateFilterValue(filterNode, location, {
       profile,
       ...(profile === 'pdfx1a' && isImageXObject && { allowedSet: X1A_ALLOWED_IMAGE_FILTERS }),
+      ...(profile === 'pdfx4' && isImageXObject && { allowJpxDecode: true }),
     }),
   );
   if (profile === 'pdfx1a' && isImageXObject) {
@@ -1476,10 +1930,18 @@ export const evaluateStreamRules = (
     if (subtype !== 'Form' && subtype !== 'Image') {
       violations.push(violation('R-XOBJECT', `XObject Subtype must be Form or Image (got ${subtype ?? 'missing'})`, location));
     }
-    for (const key of ['OPI', 'Ref', 'Subtype2', 'Alternates']) {
+    for (const key of ['OPI', 'Ref', 'Subtype2']) {
       const val = entries.get(key);
       if (val !== undefined && !isExplicitNull(val)) {
         violations.push(violation('R-XOBJECT', `XObject must not contain /${key}`, location));
+      }
+    }
+    // ISO 15930-7 §6.16: Image XObjects may carry /Alternates (validated by
+    // evaluateImageAlternates); Form XObjects still prohibit the key.
+    if (subtype !== 'Image') {
+      const alternates = entries.get('Alternates');
+      if (alternates !== undefined && !isExplicitNull(alternates)) {
+        violations.push(violation('R-XOBJECT', 'XObject must not contain /Alternates', location));
       }
     }
     if (subtype === 'Image') {
@@ -1507,7 +1969,12 @@ export const evaluateStreamRules = (
 export const evaluateFilterValue = (
   filter: RuleNode | undefined,
   location: string,
-  options: { allowedSet?: ReadonlySet<string>; prohibitedRuleId?: string; profile?: PdfxProfile } = {},
+  options: {
+    allowedSet?: ReadonlySet<string>;
+    prohibitedRuleId?: string;
+    profile?: PdfxProfile;
+    allowJpxDecode?: boolean;
+  } = {},
 ): RuleViolation[] => {
   if (filter === undefined) return [];
   const profile = options.profile ?? 'pdfx4';
@@ -1532,6 +1999,7 @@ export const evaluateFilterValue = (
       continue;
     }
     if (name === 'JPXDecode' || name === 'JPX') {
+      if (profile === 'pdfx4' && options.allowJpxDecode === true) continue;
       violations.push(violation('R-FILTER', `Filter ${name} is not allowed in v1`, location));
       continue;
     }
@@ -3038,11 +3506,22 @@ export const evaluateContentOperations = (
   let markedContentDepth = 0;
   let compatDepth = 0;
 
+  const intentFamily = normalizeIntentColorSpaceFamily(ctx.outputIntentColorSpace ?? 'CMYK');
   const fillSpace = (name: string, isStroke: boolean): void => {
     const deviceName = normalizeDeviceColorSpaceName(name, false);
     if (deviceName === 'DeviceRGB') {
-      violations.push(violation(profile === 'pdfx1a' ? 'R-X1A-CS-ALLOW' : 'R-OP-RGB', `${isStroke ? 'CS' : 'cs'} operand ${name} is prohibited`, ctx.location));
+      if (intentFamily !== 'RGB' || profile === 'pdfx1a') {
+        violations.push(violation(profile === 'pdfx1a' ? 'R-X1A-CS-ALLOW' : 'R-OP-RGB', `${isStroke ? 'CS' : 'cs'} operand ${name} is prohibited`, ctx.location));
+        if (profile !== 'pdfx1a') {
+          violations.push(violation('R-COLORSPACE', `DeviceRGB colour space is not allowed for ${intentFamily} OutputIntent`, ctx.location));
+        }
+      }
       tracker.applyDeviceColorSpace('DeviceRGB', isStroke);
+      return;
+    }
+    if (deviceName === 'DeviceCMYK' && intentFamily !== 'CMYK') {
+      violations.push(violation(profile === 'pdfx1a' ? 'R-X1A-CS-ALLOW' : 'R-COLORSPACE', `DeviceCMYK colour space is not allowed for ${intentFamily} OutputIntent`, ctx.location));
+      tracker.applyDeviceColorSpace('DeviceCMYK', isStroke);
       return;
     }
     if (name === 'DefaultRGB' || name === 'DefaultGray' || name === 'DefaultCMYK') {
@@ -3331,8 +3810,9 @@ export const evaluateContentOperations = (
       case 'RG': {
         if (profile === 'pdfx1a' && X1A_PROHIBITED_OPERATORS.has(op.name)) {
           violations.push(violation('R-X1A-OPERATOR', `${op.name} operator is prohibited in PDF/X-1a`, ctx.location));
-        } else {
+        } else if (intentFamily !== 'RGB') {
           violations.push(violation('R-OP-RGB', `${op.name} operator is prohibited`, ctx.location));
+          violations.push(violation('R-COLORSPACE', `DeviceRGB operator ${op.name} is not allowed for ${intentFamily} OutputIntent`, ctx.location));
         }
         tracker.applyDeviceColorSpace('DeviceRGB', op.name === 'RG');
         break;
@@ -3369,6 +3849,9 @@ export const evaluateContentOperations = (
           violations.push(
             violation('R-OPERATOR', `${op.name} operands must be finite numbers`, ctx.location),
           );
+        }
+        if (intentFamily !== 'CMYK') {
+          violations.push(violation('R-COLORSPACE', `DeviceCMYK operator ${op.name} is not allowed for ${intentFamily} OutputIntent`, ctx.location));
         }
         tracker.applyDeviceColorSpace('DeviceCMYK', op.name === 'K');
         break;
@@ -3763,6 +4246,8 @@ export const evaluateInlineColorSpaceOperand = (
     location: string;
     colorSpaces: Map<string, ResolvedColorSpace>;
     outputIntentProfileId?: string;
+    outputIntentColorSpace?: string;
+    outputIntentConformance?: string;
     spotColorPolicy?: SpotColorPolicy;
     spotRegistry?: SpotColorRegistryState;
     canonicalizeAlternate?: (node: RuleNode, location: string) => RuleNode;
@@ -3773,6 +4258,7 @@ export const evaluateInlineColorSpaceOperand = (
   profile: PdfxProfile = 'pdfx4',
 ): void => {
   if (operand === undefined) return;
+  const intentFamily = normalizeIntentColorSpaceFamily(ctx.outputIntentColorSpace ?? 'CMYK');
   if (depth > MAX_CS_DEPTH) {
     violations.push(violation('R-CS-UNKNOWN', 'Inline image colour space nesting too deep', ctx.location));
     return;
@@ -3785,6 +4271,7 @@ export const evaluateInlineColorSpaceOperand = (
     }
     const deviceName = normalizeDeviceColorSpaceName(operand.value, allowInlineAliases);
     if (deviceName === 'DeviceRGB' || operand.value === 'RGB') {
+      if (intentFamily === 'RGB' && profile !== 'pdfx1a') return;
       violations.push(
         violation(
           profile === 'pdfx1a' ? 'R-X1A-CS-ALLOW' : 'R-INLINE-IMAGE',
@@ -3792,6 +4279,9 @@ export const evaluateInlineColorSpaceOperand = (
           ctx.location,
         ),
       );
+      if (profile !== 'pdfx1a' && (intentFamily === 'Gray' || ctx.outputIntentConformance !== undefined)) {
+        violations.push(violation('R-COLORSPACE', `Inline image DeviceRGB is not allowed for ${intentFamily} OutputIntent`, ctx.location));
+      }
       return;
     }
     if (operand.value === 'DefaultRGB' || operand.value === 'DefaultGray' || operand.value === 'DefaultCMYK') {
@@ -3806,7 +4296,19 @@ export const evaluateInlineColorSpaceOperand = (
       );
       return;
     }
-    if (deviceName === 'DeviceGray' || deviceName === 'DeviceCMYK') {
+    if (deviceName === 'DeviceGray') {
+      return;
+    }
+    if (deviceName === 'DeviceCMYK') {
+      if (intentFamily !== 'CMYK') {
+        violations.push(
+          violation(
+            profile === 'pdfx1a' ? 'R-X1A-CS-ALLOW' : 'R-COLORSPACE',
+            `Inline image DeviceCMYK is not allowed for ${intentFamily} OutputIntent`,
+            ctx.location,
+          ),
+        );
+      }
       return;
     }
     const resolved = ctx.colorSpaces.get(operand.value);
@@ -3815,6 +4317,8 @@ export const evaluateInlineColorSpaceOperand = (
         location: ctx.location,
         colorSpaces: ctx.colorSpaces,
         ...(ctx.outputIntentProfileId !== undefined && { outputIntentProfileId: ctx.outputIntentProfileId }),
+        ...(ctx.outputIntentColorSpace !== undefined && { outputIntentColorSpace: ctx.outputIntentColorSpace }),
+        ...(ctx.outputIntentConformance !== undefined && { outputIntentConformance: ctx.outputIntentConformance }),
         ...(ctx.spotColorPolicy !== undefined && { spotColorPolicy: ctx.spotColorPolicy }),
         ...(ctx.spotRegistry !== undefined && { spotRegistry: ctx.spotRegistry }),
       };
@@ -3889,6 +4393,8 @@ export const evaluateInlineColorSpaceOperand = (
         location: ctx.location,
         colorSpaces: ctx.colorSpaces,
         ...(ctx.outputIntentProfileId !== undefined && { outputIntentProfileId: ctx.outputIntentProfileId }),
+        ...(ctx.outputIntentColorSpace !== undefined && { outputIntentColorSpace: ctx.outputIntentColorSpace }),
+        ...(ctx.outputIntentConformance !== undefined && { outputIntentConformance: ctx.outputIntentConformance }),
         ...(ctx.spotColorPolicy !== undefined && { spotColorPolicy: ctx.spotColorPolicy }),
         ...(ctx.spotRegistry !== undefined && { spotRegistry: ctx.spotRegistry }),
       };
@@ -4086,6 +4592,8 @@ export const evaluateInlineImage = (
     location: string;
     colorSpaces: Map<string, ResolvedColorSpace>;
     outputIntentProfileId?: string;
+    outputIntentColorSpace?: string;
+    outputIntentConformance?: string;
     spotColorPolicy?: SpotColorPolicy;
     spotRegistry?: SpotColorRegistryState;
     canonicalizeAlternate?: (node: RuleNode, location: string) => RuleNode;
