@@ -5,6 +5,7 @@ import { isPrismaError, type PrintStatus } from '@publix/cts-db';
 import {
   formatErrorMessage,
   normalizePdfStandardValue,
+  normalizeSpotColorPolicyValue,
   resolvePdfx1aFlattenSettings,
   type PdfStandard,
 } from '@publix/dto';
@@ -68,10 +69,15 @@ const buildPressPdfxOptions = async (
   const iccDir = process.env.PDFX4_ICC_DIR?.trim()
     || resolvePdfx4IccDir({ packageName: '@publix/cts-pdf-gen', fromUrl: import.meta.url });
   const outputIntent = await loadPdfx4OutputIntent({ presetId: trimmedPresetId, iccDir });
+  const spotColorPolicy = normalizeSpotColorPolicyValue(
+    target.output.spotColorPolicy,
+    `uid=${target.uid}`,
+  );
   const shared = {
     outputIntent,
     documentTitle: target.uid,
     documentKey: `${target.uid}@${target.version}`,
+    spotColorPolicy,
   };
   if (pdfStandard === 'PDFX4') {
     return {

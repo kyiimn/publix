@@ -410,6 +410,46 @@ const hasEmbeddedIccProfile = (profilesOutput: string): boolean =>
  * });
  * ```
  */
+/**
+ * Checks whether a file begins with a PDF header (`%PDF-`) within its first
+ * 1024 bytes (ISO 32000-1 Implementation Notes §3.4.1).
+ *
+ * Used to detect PDF-compatible Adobe Illustrator (`.ai`) artwork so it is
+ * routed through AD-7 RGB inspection and Ghostscript normalization instead of
+ * ImageMagick rasterization.
+ *
+ * @param filePath - Path to the candidate file.
+ * @returns True when a `%PDF-` magic header is found within the first 1024 bytes.
+ * @throws This function does not throw.
+ */
+export const isPdfCompatibleFile = async (filePath: string): Promise<boolean> => {
+  let handle: fs.FileHandle | undefined;
+  try {
+    handle = await fs.open(filePath, 'r');
+    const header = Buffer.alloc(1024);
+    const { bytesRead } = await handle.read(header, 0, header.length, 0);
+    return header.subarray(0, bytesRead).includes('%PDF-');
+  } catch {
+    return false;
+  } finally {
+    await handle?.close().catch(() => undefined);
+  }
+};
+
+/**
+ * Checks whether an input artwork path should be handled by Ghostscript as
+ * EPS/PDF (including PDF-compatible `.ai` files).
+ */
+const isGhostscriptArtwork = async (inputPath: string): Promise<{ isGs: boolean; isPdfLike: boolean }> => {
+  const ext = path.extname(inputPath).toLowerCase();
+  if (ext === '.eps') return { isGs: true, isPdfLike: false };
+  if (ext === '.pdf') return { isGs: true, isPdfLike: true };
+  if (ext === '.ai' && (await isPdfCompatibleFile(inputPath))) {
+    return { isGs: true, isPdfLike: true };
+  }
+  return { isGs: false, isPdfLike: false };
+};
+
 export const convertImageToPdf = async (
   inputPath: string,
   outputPath: string,
@@ -436,7 +476,8 @@ export const convertImageToPdf = async (
     }
   }
 
-  if (ext === '.eps' || ext === '.pdf') {
+  const gsKind = await isGhostscriptArtwork(inputPath);
+  if (gsKind.isGs) {
     const safeGsInputPath = assertSafeGsInputPath(inputPath);
     const safeGsOutputPath = assertSafeGsOutputPath(outputPath);
     let succeeded = false;
@@ -444,7 +485,7 @@ export const convertImageToPdf = async (
       if (pdfx4 === undefined) {
         const gsArgs = [
           '-dSAFER',
-          ...(ext === '.pdf' ? ['-dFirstPage=1', '-dLastPage=1'] : ['-dEPSCrop']),
+          ...(gsKind.isPdfLike ? ['-dFirstPage=1', '-dLastPage=1'] : ['-dEPSCrop']),
           '-sDEVICE=pdfwrite',
           '-dNOPAUSE',
           '-dBATCH',
@@ -527,13 +568,16 @@ export const convertImageToPdf = async (
     const outputIccPath = normalizeMagickPath(path.join(tempDir, `pdfx4-output-${tempId}.icc`));
     try {
       let profilesOutput = '';
+      let colorspaceOutput = '';
       try {
         const { stdout } = await execFileAsync(
           'magick',
-          ['identify', '-format', '%[profiles]', `${safeInputPath}[0]`],
+          ['identify', '-format', '%[profiles]\n%[colorspace]', `${safeInputPath}[0]`],
           IMAGING_EXEC_OPTIONS,
         );
-        profilesOutput = stdout;
+        const lines = stdout.split(/\r?\n/);
+        profilesOutput = lines[0] ?? '';
+        colorspaceOutput = (lines[1] ?? '').trim();
       } catch (error) {
         throw new Error(
           `${inputPath}: ${COLOR_UNDETERMINED_CODE}: failed to inspect embedded ICC profiles (${error instanceof Error ? error.message : String(error)})`,
@@ -557,7 +601,9 @@ export const convertImageToPdf = async (
         }
         let inputProfileId: string;
         try {
-          inspectIccProfile(iccBytes);
+          // Source raster ICC profiles are color-converted and stripped (`+profile icc,icm`)
+          // so they never enter the output PDF/X-4. Allow ICC v4.x > 4.2 (e.g. colord sRGB v4.4).
+          inspectIccProfile(iccBytes, { allowNewerVersion: true });
           inputProfileId = getIccProfileId(iccBytes);
         } catch (error) {
           throw new Error(
@@ -571,8 +617,16 @@ export const convertImageToPdf = async (
           await fs.writeFile(outputIccPath, pdfx4.outputIntentIccProfile);
           colorConvert = { outputIccPath };
         }
+      } else if (/^s?rgb$/i.test(colorspaceOutput)) {
+        logger.warn(
+          'Unprofiled RGB raster image detected; falling back to naive -colorspace CMYK which may cause significant color shifts (embed an ICC profile in the source image for accurate PDF/X-4 conversion)',
+          { inputPath, colorspace: colorspaceOutput },
+        );
       } else {
-        logger.debug('Raster image has no embedded ICC profile; using -colorspace CMYK', { inputPath });
+        logger.debug('Raster image has no embedded ICC profile; using -colorspace CMYK', {
+          inputPath,
+          colorspace: colorspaceOutput,
+        });
       }
 
       const steps = assembleRasterPdfx4Steps({

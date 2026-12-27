@@ -60,6 +60,8 @@ export type PrintControlOutput = {
   pdfStandardRaw: string | null;
   /** Raw OutputIntent preset ID shared by PDF/X-4 and PDF/X-1a:2001 from DB (null when unset). */
   pdfx4OutputIntent: string | null;
+  /** Raw `spot_color_policy` DB column value (`null` when unset; defaults to `'convert-to-process'`). */
+  spotColorPolicy?: string | null;
   /** PDF/X-1a flatten raster resolution (DPI), null when unset (default). */
   pdfx1aFlattenDpi: number | null;
   /** PDF/X-1a flatten quality (0~100), null when unset (default). */
@@ -144,6 +146,7 @@ export const fetchPrintControl = async (status: PrintStatus): Promise<PrintContr
           tiffTarget: true,
           pdfStandard: true,
           pdfx4OutputIntent: true,
+          spotColorPolicy: true,
           pdfx1aFlattenDpi: true,
           pdfx1aFlattenQuality: true,
         },
@@ -173,6 +176,7 @@ export const fetchPrintControl = async (status: PrintStatus): Promise<PrintContr
       tiffTarget: row.output.tiffTarget,
       pdfStandardRaw: row.output.pdfStandard ?? null,
       pdfx4OutputIntent: row.output.pdfx4OutputIntent ?? null,
+      spotColorPolicy: row.output.spotColorPolicy ?? null,
       pdfx1aFlattenDpi: row.output.pdfx1aFlattenDpi ?? null,
       pdfx1aFlattenQuality: row.output.pdfx1aFlattenQuality ?? null,
     },
@@ -192,6 +196,7 @@ export const fetchPrintControl = async (status: PrintStatus): Promise<PrintContr
     pubDate: target.pubDate,
     pdfStandardRaw: target.output?.pdfStandardRaw ?? null,
     pdfx4OutputIntent: target.output?.pdfx4OutputIntent ?? null,
+    spotColorPolicy: target.output?.spotColorPolicy ?? null,
     pdfx1aFlattenDpi: target.output?.pdfx1aFlattenDpi ?? null,
     pdfx1aFlattenQuality: target.output?.pdfx1aFlattenQuality ?? null,
     hasOutput: target.output !== null,

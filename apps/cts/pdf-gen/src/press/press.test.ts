@@ -233,6 +233,7 @@ describe('generatePressPdf', () => {
       outputIntent: { outputConditionIdentifier: 'FOGRA39', iccProfile: new Uint8Array([1]) },
       documentTitle: 'pc-1',
       documentKey: 'pc-1@1',
+      spotColorPolicy: 'convert-to-process',
       qpdfCheck: false,
     });
     expect(mockCopyRaw).toHaveBeenCalledTimes(2);
@@ -580,6 +581,7 @@ describe('generatePressPdf', () => {
     expect(renderArg.pdfx1a).toEqual(expect.objectContaining({
       documentTitle: 'pc-1',
       documentKey: 'pc-1@1',
+      spotColorPolicy: 'convert-to-process',
       qpdfCheck: false,
     }));
     expect('pdfx' in renderArg).toBe(false);

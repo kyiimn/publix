@@ -14,7 +14,8 @@ import { extname, join } from 'node:path';
 import { PDFDocument } from 'pdf-lib';
 import { getTempDir } from '@publix/core';
 import { formatErrorMessage } from '@publix/dto';
-import { convertArtworkToProbePdf } from '@publix/imaging';
+import { convertArtworkToProbePdf, isPdfCompatibleFile } from '@publix/imaging';
+import { createPdfBufferDocumentReader } from './pdf-buffer-reader.js';
 import { createPdfLibDocumentReader } from './pdf-lib-node-reader.js';
 import { walkPdfDocument, type WalkPdfResult } from './pdf-resource-walker.js';
 import { quietUnlinkAsync } from './utils.js';
@@ -176,7 +177,10 @@ export const findRgbInArtworkDocument = async (
 };
 
 /**
- * Finds RGB colour usage in the first page of an artwork PDF.
+ * Finds RGB colour usage in the first page of an artwork PDF using the
+ * byte-exact {@link createPdfBufferDocumentReader} (same tokenizer and parser
+ * as `validatePdfx4`), supporting classic xref tables, incremental `/Prev`
+ * chains, hybrid `/XRefStm`, PDF 1.5+ xref streams, and `/ObjStm`.
  *
  * Always returns {@link ArtworkRgbFinding} entries when inspection succeeds;
  * callers that wish to fail on RGB findings should throw {@link ArtworkRgbError}
@@ -192,14 +196,68 @@ export const findRgbInArtworkFile = async (
   probePdfBytes: Uint8Array,
   filePath?: string,
 ): Promise<ArtworkRgbFinding[]> => {
-  const pdfDoc = await loadPdfForInspection(probePdfBytes, filePath);
-  return findRgbInArtworkDocument(pdfDoc, filePath);
+  let loaded: Awaited<ReturnType<typeof createPdfBufferDocumentReader>>;
+  try {
+    loaded = await createPdfBufferDocumentReader(probePdfBytes, {
+      onDuplicateKey: (key, rawKey, objectRef) => {
+        throw new ArtworkColorUndeterminedError(
+          `duplicate dictionary key "/${key}" (raw "/${rawKey}")`,
+          objectRef,
+          filePath,
+        );
+      },
+    });
+  } catch (error) {
+    if (error instanceof ArtworkColorUndeterminedError) {
+      throw error;
+    }
+    throw new ArtworkColorUndeterminedError(
+      `cannot load PDF for RGB inspection: ${formatErrorMessage(error, String(error))}`,
+      undefined,
+      filePath,
+      undefined,
+      { cause: error },
+    );
+  }
+  let result: WalkPdfResult;
+  try {
+    result = await walkPdfDocument(loaded.catalog, loaded.reader, { mode: 'artwork', firstPageOnly: true });
+  } catch (error) {
+    if (error instanceof ArtworkColorUndeterminedError) {
+      throw error;
+    }
+    throw new ArtworkColorUndeterminedError(
+      `cannot inspect PDF content: ${formatErrorMessage(error, String(error))}`,
+      undefined,
+      filePath,
+      undefined,
+      { cause: error },
+    );
+  }
+  if (result.undetermined.length > 0) {
+    const first = result.undetermined[0];
+    const baseReason = result.undetermined.length === 1
+      ? (first?.reason ?? 'colour space could not be determined')
+      : result.undetermined.map((u) => `${u.reason} (${u.location})`).join('; ');
+    const confirmedSummary = result.rgbFindings.length > 0
+      ? ` (confirmed RGB also detected: ${result.rgbFindings.map((f) => `${f.colorSpace} at ${f.location}`).join('; ')})`
+      : '';
+    throw new ArtworkColorUndeterminedError(
+      `${baseReason}${confirmedSummary}`,
+      first?.location,
+      filePath,
+      result.undetermined,
+      undefined,
+      result.rgbFindings.length > 0 ? result.rgbFindings : undefined,
+    );
+  }
+  return result.rgbFindings;
 };
 
 /**
- * Reads, loads, and inspects a `.pdf` artwork file on disk for RGB colour usage (AD-7),
- * returning the parsed `PDFDocument` so callers can reuse it (e.g. to extract `/Group`)
- * without reading or parsing the file a second time.
+ * Reads and inspects a `.pdf` artwork file on disk for RGB colour usage (AD-7)
+ * using the byte-exact buffer reader, then loads the `PDFDocument` for downstream
+ * embedding/`/Group` restoration when clean.
  *
  * @param filePath - Absolute path to the source `.pdf` artwork file.
  * @returns Parsed `PDFDocument` when no RGB is found.
@@ -209,10 +267,9 @@ export const findRgbInArtworkFile = async (
  */
 export const inspectPdfFileRgb = async (filePath: string): Promise<PDFDocument> => {
   const sourceBytes = await fs.readFile(filePath);
-  const pdfDoc = await loadPdfForInspection(sourceBytes, filePath);
-  const findings = await findRgbInArtworkDocument(pdfDoc, filePath);
+  const findings = await findRgbInArtworkFile(sourceBytes, filePath);
   if (findings.length > 0) throw new ArtworkRgbError(filePath, findings);
-  return pdfDoc;
+  return loadPdfForInspection(sourceBytes, filePath);
 };
 
 /**
@@ -245,7 +302,7 @@ export const inspectArtworkFileRgb = async (filePath: string): Promise<void> => 
     }
     return;
   }
-  if (ext === '.pdf') {
+  if (ext === '.pdf' || (ext === '.ai' && (await isPdfCompatibleFile(filePath)))) {
     await inspectPdfFileRgb(filePath);
   }
 };

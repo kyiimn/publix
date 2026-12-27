@@ -3106,3 +3106,95 @@ _(신규 `packages/imaging` 표본 테스트 4파일, `packages/pdf-renderer` �
 
 - **보안(기존 미수정, 별도 과제):** CTS/DTP `OutputInfo`/`OutputPreset` `ftp_passwd` 평문 저장·응답 마스킹/암호화.
 - **외부/배포 잔여:** A12/D3 외부 상용 preflight 수동 1회 검사, 프로덕션 배포·`git commit`.
+
+### 11.31 21차 실제 PDF/X-4 생성 적합성 및 결과 품질 검증·수정 기록 (2026-12-27)
+
+> 사용자 요청에 따라 프로그래밍 규칙 감사를 배제하고 **실제 PDF/X-4 생성 산출물 적합성 및 결과 품질**(Ghostscript 10.08.1 · ImageMagick 7.1.2-39 · LittleCMS `transicc` · `qpdf` · `pdfinfo` · `pdffonts` · `pdftotext` · SFNT/xref/XMP/ICC 바이너리 검사)을 중점으로 검증 전문 에이전트(`pdfx4-quality-verifier`) **4명**을 병렬 투입했다. **`CRITICAL 1건 · HIGH 3건 · MEDIUM 6건 · LOW 5건`**을 확인하고, DB migration/정책 결정이 필요한 항목을 제외한 모든 실결함을 직접 수정·재검증했다. `packages/layout-element/` 변경 0건, `pnpm add`/`pnpm build`/`git commit` 미실행.
+
+#### 투입 검증 전문 에이전트 (`pdfx4-quality-verifier`)
+
+| 역할 | 범위 | Conversation ID |
+| --- | --- | --- |
+| PDF/X-4 Structure Verifier | 실제 `renderPdf` 산출물 생성 + `qpdf`/`pdfinfo`/`pdffonts`/`pdftotext`/GS 렌더링·SFNT/xref/XMP/ICC 바이너리 검증 | `4dfbeff9-0c8e-4da6-9717-a5013474d4f1` |
+| PDF/X-4 Artwork Verifier | 실제 Ghostscript 10.08.1 / ImageMagick 7.1.2-39 / `transicc` 변환, `verify-pdfx4-artwork.ts`, 색·ICC·별색·투명도·클리핑 품질 검증 | `81ac5721-d221-4dc0-a96e-28dc204965f3` |
+| PDF/X-4 Validator Verifier | `validatePdfx4`·`lintPdfx4ArtworkFile`·`rules.ts` 거짓 통과(false pass) / 오탐(false positive) 프로브 검증 | `3857e76c-4164-4ea4-903f-88b41f2c913c` |
+| PDF/X-4 E2E Pipeline Verifier | 양쪽 앱 ICC 4종 로드·SHA-256 일치, CTS/DTP 옵션 전파, `press+PC`/FTP/롤백/워커 계약 검증 | `84d575b8-9a13-4ea6-9ecd-82d0fa631d36` |
+
+#### 주요 발견 및 직접 수정 내역
+
+1. **[CRITICAL] Variable TTF(`PretendardVariable.ttf`) 서브셋팅 시 `glyf` 테이블 1바이트 오정렬 및 글리프 절반 이상 증발:**
+   - `@pdf-lib/fontkit@1.1.1`이 Variable TTF(`fvar` 테이블 포함)를 `subset: true`로 서브셋하면 `glyf` 테이블 길이가 홀수(1681B)로 깨지며 `validatePdfx4`/`qpdf`/`pdfinfo`/`pdffonts`/`pdftotext`를 모두 통과한 채 Ghostscript/RIP 렌더링에서만 `error executing PDF token` + 글리프 소실이 발생했다.
+   - `packages/pdf-renderer/src/document-pdf/render-pdf.ts`: `hasSfntTable(bytes, 'fvar')` 감지 추가 → Variable 폰트는 `subset: false`로 전체 임베드하고 `PDF Reference 1.6 §5.5.3`에 따라 태그 프리픽스 없는 PostScriptName 부여 + 경고 로그 출력.
+   - `packages/pdf-renderer/src/document-pdf/render-pdf-pdfx4.test.ts`: `PretendardVariable.ttf` 실제 PDF/X-4 생성 → `validatePdfx4` 통과 → Ghostscript `nullpage` stderr 0바이트·토큰 오류 0건 회귀 테스트 추가(**통과**).
+2. **[HIGH — False Positive] `sc`/`SC` 연산자가 `ICCBased` 색공간에서 잘못 거부됨:**
+   - `packages/pdf-renderer/src/document-pdf/pdfx4/rules.ts`: PDF 1.6 Table 4.24 / ISO 32000-1 Table 74에 따라 `ICCBased`에서 `sc`/`SC`는 허용되므로(`Pattern`/`Separation`/`DeviceN`만 `scn`/`SCN` 필수) `activeCs.kind === 'icc'` 거부 조건 제거 + 회귀 테스트 추가.
+3. **[MEDIUM — False Pass] `BT`/`ET` 바깥의 텍스트 출력 연산자(`Tj`/`TJ`/`'`/`"`) 통과:**
+   - `packages/pdf-renderer/src/document-pdf/pdfx4/rules.ts`: `textObjectDepth === 0`일 때 `R-OPERATOR` 위반 보고 + 기존 테스트 `BT`/`ET` 정비 및 회귀 테스트 추가.
+4. **[MEDIUM] 입력 래스터 이미지의 ICC v4.4 프로파일(예: `colord/sRGB.icc`) 거짓 거부:**
+   - `packages/imaging/src/color/icc-profile.ts`: `InspectIccProfileOptions.allowNewerVersion` 추가. 출력 PDF에 임베드되지 않고 변환 후 `+profile icc,icm`으로 제거되는 소스 래스터 ICC에 한해 `packages/imaging/src/image/image-to-pdf.ts`에서 `allowNewerVersion: true` 사용. (OutputIntent·임베드 `/ICCBased`는 기존 v4.2 제한 유지.)
+5. **[MEDIUM] 무프로파일 RGB 래스터 이미지의 색 오차(Δ = 34.46/255) 무경고 폴백:**
+   - `packages/imaging/src/image/image-to-pdf.ts`: `magick identify -format '%[profiles]\n%[colorspace]'` 단일 호출로 RGB 색공간을 함께 확인하고, 내장 ICC 없는 RGB 래스터는 `logger.warn`으로 색 오차 가능성을 명시 경고.
+6. **[MEDIUM] PDF 호환 `.ai` 파일의 AD-7 RGB 검사 우회 및 래스터화:**
+   - `packages/imaging/src/image/image-to-pdf.ts`·`image/index.ts`: `%PDF-` 매직 바이트 판별 `isPdfCompatibleFile` 공용 유틸 추가.
+   - `find-rgb-in-artwork.ts`·`image-to-pdf-snippet.ts`·`image-to-pdf.ts`: PDF 호환 `.ai`를 PDF 경로(AD-7 RGB 검사 + Ghostscript 벡터 정규화)로 라우팅하고, 비-PDF 레거시 `.ai`만 경고 로그 + ImageMagick 유지.
+7. **[MEDIUM/LOW] `validateXmpMetadata` 과도한 거부 및 `RenditionClass` 검증 보강:**
+   - `packages/pdf-renderer/src/document-pdf/pdfx4/validate-pdfx4.ts`: ISO 8601 소수초 허용, `<?xpacket?>` single/double quote·속성 순서 유연화(`bytes=`/`encoding=` 금지 유지), `xmp:MetadataDate >= xmp:ModifyDate` 허용, `xmpMM:RenditionClass` 표준 값 검증(`default`/`draft`/`low-res`/`proof`/`screen`/`thumbnail`/`proof:*`), `Catalog /Metadata` 명시적 `/Filter []` 허용.
+8. **[LOW] CTS `generatePcPdf` 셸 문자열 보간(`execAsync`)·임시 파일 누수 수정:**
+   - `apps/cts/pdf-gen/src/pdf/pdf.ts`: `execFile('gs', [...args])` + `-dSAFER` 전환 및 `try/finally` `quietUnlinkAsync(tempOutputPath)`.
+9. **[LOW] Ghostscript 불투명 페이지 `/Group` 최적화 제거 거짓 거부 수정:**
+   - `packages/pdf-renderer/src/document-pdf/image-to-pdf-snippet.ts`: `isOpaquePageWithoutTransparency` 추가 — 투명 연산자/SMask/비-Normal BM이 전혀 없는 불투명 페이지에서 GS가 `/Group`을 최적화로 제거한 경우만 `logger.debug` 허용(투명 요소 존재 시 기존대로 실패).
+10. **[LOW] `apps/cts/pdf-gen/scripts/verify-pdfx4-artwork.ts` #16 픽스처 수정 (24/25 → 25/25):**
+    - `ISOcoated_v2_eci.icc` 바이트 패치 대신 정상 3-in/3-out `Lab ` ICC 픽스처 생성으로 교체, 미사용 `ICC_COLOR_SPACE_OFFSET` import 제거.
+
+#### 검증 결과 (2026-12-27 직접 재실행)
+
+| 대상 | 결과 |
+| --- | --- |
+| 타입 검사 (`tsc --noEmit`) | `packages/imaging`, `packages/pdf-renderer`, `apps/cts/pdf-gen` — **3개 전원 오류 0건** |
+| `packages/imaging` | `icc-profile.test.ts` (40/40) · `image-to-pdf.test.ts` (22/22) — **62/62건 전원 통과** |
+| `packages/pdf-renderer` | `rules.test.ts` (36/36) · `validate-pdfx4.test.ts` · `render-pdf-pdfx4.test.ts` (23/23, `PretendardVariable.ttf` GS 무오류 포함) · `find-rgb-in-artwork.test.ts` (12/12) · `image-to-pdf-snippet-pdfx4.test.ts` — **5파일 전원 통과** |
+| 실제 도구 E2E (`verify-pdfx4-artwork.ts`) | Ghostscript 10.08.1 + ImageMagick 7.1.2-39 + LittleCMS `transicc` — **25/25건 전원 통과** |
+| 격리 확인 | `packages/layout-element/` 변경 0건, `pnpm add`/`pnpm build`/`git commit` 미실행 |
+
+#### 정직한 잔여 / 설계·승인 필요 항목
+
+- **[HIGH — DB migration 승인 필요]** CTS `OutputInfo`에 `spot_color_policy` 컬럼이 없어 CTS는 현재 `'convert-to-process'`로 고정됨(DTP는 `'preserve'`까지 전 구간 연결 완료).
+- **[HIGH — 알려진 한계]** `lintPdfx4ArtworkFile`의 `pdf-lib` 내부 `Map` 덮어쓰기로 인한 동일 raw 중복 키/raw `#XX` 미탐 한계(스트리밍 토크나이저 경로 통합은 별도 과제).
+- **[MEDIUM — 정책 결정 필요]** CTS `press + PC` 단일 렌더(PDF/X-4→GS sRGB 1.4 PC 변환) 계약 유지 vs 별도 일반 PC 렌더 복원 여부, CTS FTP delivery 미구현 시 `COMPLETE` 처리 vs 명시 실패 전환 여부.
+- **[MEDIUM — 규격 보강 후보]** `validateXmpMetadata`의 외부 표준 XMP 네임스페이스(`photoshop`, `xmpRights`, `stEvt`, `stRef` 등) 허용 범위, 단순 폰트(`Type1`/`TrueType`) 임베드 `FontFile2` `cmap` 실글리프 검사.
+- **[LOW]** `FontDescriptor /StemV 0` 경고, XMP `dc:title`에 raw UID 대신 문서/책 제목 사용 여부, `ftp_passwd` 마스킹/암호화, A12/D3 외부 상용 preflight 수동 1회 검사, 프로덕션 배포·`git commit`.
+
+### 11.32 승인 후속 완료 — CTS `spotColorPolicy` 전 구간 연결 및 표준 XMP 네임스페이스 허용 (2026-12-27)
+
+1. **CTS `OutputInfo.spot_color_policy` 전 구간 연결 (DTP 패리티):**
+   - `packages/cts/db/prisma/schema.prisma`: `OutputInfo`에 `spotColorPolicy String? @map("spot_color_policy")` 추가 및 `prisma generate` 완료 (`./src/generated` 재생성).
+   - `docs/db-schema.md`: `output_info.spot_color_policy` 컬럼 및 배포 순서 주의 문구 동기화.
+   - `packages/cts/dto/src/output-info/output-info.schema.ts`·`output-info.response.ts`: `@publix/dto` `spotColorPolicySchema` 재사용(`.optional()` 하위 호환) 및 응답 타입에 `spotColorPolicy: SpotColorPolicySetting` 추가.
+   - `apps/cts/api/src/modules/admin/output-info/output-info.service.ts`: `normalizeSpotColorPolicy` 추가, `create`/`update`/`formatOutputInfo` 및 낙관적 잠금 `where` 조건에 `spotColorPolicy` 포함 (`pdfStandard === 'NONE'` 시 `'convert-to-process'`로 정규화).
+   - `apps/cts/pdf-gen/src/lib/print-control.ts`·`src/press/press.ts`: `PrintControlOutput`·`fetchPrintControl` select에 `spotColorPolicy` 추가, `buildPressPdfxOptions`에서 `normalizeSpotColorPolicyValue` 검증 후 `pdfx` 옵션으로 전달.
+   - `apps/cts/layout/src/components/output-info/output-info-dialog.tsx`: `PDFX4` 선택 시 "별색 처리 정책" `Select` 추가(`@publix/dto` `SPOT_COLOR_POLICY_OPTIONS`), `enablePressPdf` 해제·`enableTiff` 활성화·`NONE` 전환 시 `'convert-to-process'`로 초기화.
+2. **`validateXmpMetadata` 외부 표준 XMP 네임스페이스 허용:**
+   - `packages/pdf-renderer/src/document-pdf/pdfx4/validate-pdfx4.ts`: `ALLOWED_XMP_URIS`에 ISO 15930-7에서 허용되는 표준 XMP 스키마(`photoshop`, `xmpRights`, `stEvt`, `stRef`, `stDim`, `stFnt`, `xmpBJ`, `xmpTPg`, `Iptc4xmpCore`, `pdfaExtension`/`Schema`/`Property`/`Type`/`Field`, `crs`, `exif`, `tiff`) 추가. 레거시 `pdfx:`(`http://ns.adobe.com/pdfx/1.3/`)는 계속 명시 거부.
+3. **검증 결과 (2026-12-27 직접 재실행):**
+   - `tsc --noEmit`: `packages/cts/{db,dto}`, `apps/cts/{api,pdf-gen,layout}`, `packages/pdf-renderer` — **6개 전원 오류 0건**.
+   - `packages/pdf-renderer`: `rules.test.ts` (36/36) · `validate-pdfx4.test.ts` (26/26) — **62/62 통과**.
+   - `apps/cts/api`: `output-info.service.test.ts` — **23/23 통과**.
+   - `apps/cts/pdf-gen`: `press.test.ts` — **33/33 통과**.
+   - `apps/cts/layout`: `columns.test.tsx` (1/1) · `output-info-dialog.test.tsx` (33/33) — **34/34 통과**.
+   - 실제 DB 반영(`prisma db push`)은 운영/개발 PostgreSQL 대상 배포 순서(서버 배포 전 선적용)에 따라 수동 적용 필요.
+
+### 11.33 단일 바이트 정확 PDF 리더 통합 — `pdf-lib` 한계 근본 해소 (2026-12-27)
+
+> `lintPdfx4ArtworkFile`·`findRgbInArtworkFile`가 `pdf-lib@1.17.1`에 의존하여 발생하던 동일 raw 중복 키(`/ColorSpace ... /ColorSpace ...`) 덮어쓰기 및 raw `#XX` 이름 정규화 손실 한계를 프리패스 땜질 대신 **단일 바이트 정확 PDF 리더(`createPdfBufferDocumentReader`)**로 근본 해소했다.
+
+1. **변경 내역:**
+   - `packages/pdf-renderer/src/document-pdf/pdf-object-tree.ts`: 기존 `getPdfDictKeyCollisions` 계약을 유지하면서 동일 raw 중복 키까지 모두 기록하는 `PdfDictDuplicateKey` 및 `getPdfDictDuplicates` 추가.
+   - `packages/pdf-renderer/src/document-pdf/pdf-buffer-reader.ts` (신규): 기존 `classic-xref-reader.ts` + `xref-tokenizer.ts` + `pdf-object-tree.ts` + `pdf-stream-decode.ts`를 재사용해 클래식 xref, 증분 업데이트(`/Prev` 체인 — 섹션별 `startxref` 경계 슬라이싱 포함), 하이브리드 `/XRefStm`, PDF 1.5+ `/XRef` 스트림, `/ObjStm` 압축 객체 스트림을 모두 지원하는 바이트 정확 인메모리 리더 구현.
+   - `packages/pdf-renderer/src/document-pdf/pdfx4/lint-pdf-doc.ts`: `lintPdfx4ArtworkFile`이 `pdf-lib` 대신 `createPdfBufferDocumentReader`를 직접 사용하도록 전환.
+   - `packages/pdf-renderer/src/document-pdf/find-rgb-in-artwork.ts`: `findRgbInArtworkFile` 및 `inspectPdfFileRgb`가 `createPdfBufferDocumentReader`를 직접 사용하도록 전환(`inspectPdfFileRgb`는 검사 통과 후에만 `/Group` 복원용 `PDFDocument` 로드).
+   - `packages/pdf-renderer/src/document-pdf/image-to-pdf-snippet.ts`: 아트워크 린트 호출을 `lintPdfx4ArtworkDocument(loadedArtworkDoc, ...)` → `lintPdfx4ArtworkFile(srcPdfBytes, ...)`로 전환.
+   - `packages/pdf-renderer/src/document-pdf/pdf-buffer-reader.test.ts` (신규): 동일 raw 중복 키, raw `#XX` 이스케이프, PDF 1.5+ `/XRef`·`/ObjStm`, 증분 `/Prev` 체인, 암호화된 `/XRef` 스트림 회귀 테스트 5건 추가.
+2. **검증 결과 (2026-12-27 직접 재실행):**
+   - `tsc --noEmit`: `packages/pdf-renderer` — **오류 0건**.
+   - `packages/pdf-renderer`: `pdf-buffer-reader.test.ts` (5/5) · `lint-pdf-doc.test.ts` (20/20) · `find-rgb-in-artwork.test.ts` (12/12) · `image-to-pdf-snippet-pdfx4.test.ts` (15/15) · `pdf-object-tree.test.ts` (12/12) · `validate-pdfx4.test.ts` (26/26) — **90/90건 전원 통과**.
+   - `apps/cts/pdf-gen/scripts/verify-pdfx4-artwork.ts` — Ghostscript 10.08.1 + ImageMagick 7.1.2-39 + LittleCMS `transicc` **25/25건 전원 통과**.

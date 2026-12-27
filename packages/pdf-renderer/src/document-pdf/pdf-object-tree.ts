@@ -110,12 +110,22 @@ export type PdfDictKeyCollision = {
   currentValue: PdfValue;
 };
 
+/** Record of a duplicate dictionary key (identical raw bytes or distinct decoded collision). */
+export type PdfDictDuplicateKey = {
+  decodedKey: string;
+  previousRaw: string;
+  currentRaw: string;
+  distinctBytes: boolean;
+};
+
 /** Raw name token text (without leading slash) keyed by parsed name node. */
 const parsedNameRaw = new WeakMap<Extract<PdfValue, { kind: 'name' }>, string>();
 /** Raw dictionary key token text (without leading slash) keyed by entries map and decoded key. */
 const parsedDictRawKeys = new WeakMap<Map<string, PdfValue>, Map<string, string>>();
 /** Raw-byte-keyed dictionary collisions preserved so overwritten entries never silently vanish. */
 const parsedDictKeyCollisions = new WeakMap<Map<string, PdfValue>, PdfDictKeyCollision[]>();
+/** All duplicate dictionary keys (including identical raw keys such as `/ColorSpace ... /ColorSpace ...`). */
+const parsedDictDuplicates = new WeakMap<Map<string, PdfValue>, PdfDictDuplicateKey[]>();
 
 /**
  * Returns raw-byte-keyed decoding collisions recorded while parsing a dictionary.
@@ -128,6 +138,19 @@ export const getPdfDictKeyCollisions = (
   entries: Map<string, PdfValue>,
 ): ReadonlyArray<PdfDictKeyCollision> =>
   parsedDictKeyCollisions.get(entries) ?? [];
+
+/**
+ * Returns all duplicate dictionary keys recorded while parsing a dictionary,
+ * including identical raw keys (e.g. `/ColorSpace ... /ColorSpace ...`).
+ *
+ * @param entries - Parsed dictionary entries map.
+ * @returns Recorded duplicate keys (empty array when none occurred).
+ * @throws This function does not throw.
+ */
+export const getPdfDictDuplicates = (
+  entries: Map<string, PdfValue>,
+): ReadonlyArray<PdfDictDuplicateKey> =>
+  parsedDictDuplicates.get(entries) ?? [];
 
 /**
  * Returns the raw (still #XX-escaped) name token for a parsed name node.
@@ -402,6 +425,7 @@ const parseValue = (ctx: ParseContext, depth: number): PdfValue | null => {
     const entries = new Map<string, PdfValue>();
     const rawKeys = new Map<string, string>();
     const collisions: PdfDictKeyCollision[] = [];
+    const duplicates: PdfDictDuplicateKey[] = [];
     for (;;) {
       const key = ctx.tokens[ctx.index];
       if (key === undefined) return null;
@@ -409,6 +433,7 @@ const parseValue = (ctx: ParseContext, depth: number): PdfValue | null => {
         ctx.index++;
         parsedDictRawKeys.set(entries, rawKeys);
         if (collisions.length > 0) parsedDictKeyCollisions.set(entries, collisions);
+        if (duplicates.length > 0) parsedDictDuplicates.set(entries, duplicates);
         return { kind: 'dict', entries };
       }
       if (key.kind !== 'name') return null;
@@ -421,6 +446,12 @@ const parseValue = (ctx: ParseContext, depth: number): PdfValue | null => {
       if (prevValue !== undefined) {
         const distinctBytes = prevRawKey !== undefined
           && !decodePdfNameBytes(prevRawKey).equals(decodePdfNameBytes(key.text));
+        duplicates.push({
+          decodedKey,
+          previousRaw: prevRawKey ?? key.text,
+          currentRaw: key.text,
+          distinctBytes,
+        });
         if (distinctBytes) {
           collisions.push({
             decodedKey,

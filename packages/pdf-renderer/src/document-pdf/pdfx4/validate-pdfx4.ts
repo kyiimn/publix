@@ -111,7 +111,7 @@ const XML_WHITESPACE_ONLY_RE = /^[ \t\r\n]*$/;
  * @throws This function does not throw.
  */
 const parseXmpDateToIsoUtc = (value: string): string | undefined => {
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(Z|[+-]\d{2}:\d{2})$/.exec(value);
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-]\d{2}:\d{2})$/.exec(value);
   if (match === null) return undefined;
   const offsetMinutes = parseTimezoneOffsetMinutes(match[7]);
   if (offsetMinutes === undefined) return undefined;
@@ -188,6 +188,25 @@ const ALLOWED_XMP_URIS: ReadonlySet<string> = new Set([
   NS.xmpMM,
   NS.pdfxid,
   NS.xml,
+  // Standard XMP schemas permitted alongside PDF/X-4 metadata (ISO 15930-7:2010).
+  // Legacy Adobe `pdfx:` (http://ns.adobe.com/pdfx/1.3/) remains explicitly forbidden.
+  'http://ns.adobe.com/photoshop/1.0/',
+  'http://ns.adobe.com/xap/1.0/rights/',
+  'http://ns.adobe.com/xap/1.0/sType/ResourceEvent#',
+  'http://ns.adobe.com/xap/1.0/sType/ResourceRef#',
+  'http://ns.adobe.com/xap/1.0/sType/Dimensions#',
+  'http://ns.adobe.com/xap/1.0/sType/Font#',
+  'http://ns.adobe.com/xap/1.0/bj/',
+  'http://ns.adobe.com/xap/1.0/t/pg/',
+  'http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/',
+  'http://www.aiim.org/pdfa/ns/extension/',
+  'http://www.aiim.org/pdfa/ns/schema#',
+  'http://www.aiim.org/pdfa/ns/property#',
+  'http://www.aiim.org/pdfa/ns/type#',
+  'http://www.aiim.org/pdfa/ns/field#',
+  'http://ns.adobe.com/camera-raw-settings/1.0/',
+  'http://ns.adobe.com/exif/1.0/',
+  'http://ns.adobe.com/tiff/1.0/',
 ]);
 
 type XmpNode = {
@@ -439,11 +458,22 @@ const validateXmpMetadata = (
     const endPi = xpacketPis[1];
     const beginLiteral = `<?xpacket ${beginPi?.body ?? ''}?>`;
     const endLiteral = `<?xpacket ${endPi?.body ?? ''}?>`;
-    // Pipeline §3.8 strictness: requires exact attribute order and double quotes matching `buildPdfx4XmpMetadata`.
-    if (beginPi?.body !== 'begin="\uFEFF" id="W5M0MpCehiHzreSzNTczkc9d"') {
+    const beginBody = beginPi?.body ?? '';
+    const beginAttrMatches = new Map<string, string>();
+    const attrRe = /([a-zA-Z_][\w.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+    let attrMatch: RegExpExecArray | null;
+    while ((attrMatch = attrRe.exec(beginBody)) !== null) {
+      const attrName = attrMatch[1];
+      const attrVal = attrMatch[2] ?? attrMatch[3] ?? '';
+      if (attrName !== undefined) beginAttrMatches.set(attrName, attrVal);
+    }
+    if (
+      beginAttrMatches.get('begin') !== '\uFEFF'
+      || beginAttrMatches.get('id') !== 'W5M0MpCehiHzreSzNTczkc9d'
+    ) {
       addViolation('XMP begin processing instruction is invalid');
     }
-    if (!/^end="[wr]"$/.test(endPi?.body ?? '')) {
+    if (!/^end=(?:"[wr]"|'[wr]')$/.test((endPi?.body ?? '').trim())) {
       addViolation('XMP end processing instruction is invalid');
     }
     for (const pi of xpacketPis) {
@@ -601,8 +631,12 @@ const validateXmpMetadata = (
   }
   const xmpModifyIso = props.modifyDate !== undefined ? parseXmpDateToIsoUtc(props.modifyDate) : undefined;
   const xmpMetaIso = props.metadataDate !== undefined ? parseXmpDateToIsoUtc(props.metadataDate) : undefined;
-  if (xmpModifyIso !== undefined && xmpMetaIso !== undefined && xmpMetaIso !== xmpModifyIso) {
-    addViolation('XMP xmp:MetadataDate does not match xmp:ModifyDate');
+  if (
+    xmpModifyIso !== undefined
+    && xmpMetaIso !== undefined
+    && new Date(xmpMetaIso).getTime() < new Date(xmpModifyIso).getTime()
+  ) {
+    addViolation('XMP xmp:MetadataDate must not precede xmp:ModifyDate');
   }
   // XMP checks the ISO 15930-7 §6.9 enum (True | False); V-INFO enforces the pipeline contract (/False).
   if (props.trapped !== 'True' && props.trapped !== 'False') {
@@ -612,7 +646,18 @@ const validateXmpMetadata = (
     addViolation('xmpMM:DocumentID is missing or invalid');
   }
   if (props.versionId === undefined || props.versionId.trim().length === 0) addViolation('xmpMM:VersionID is missing or empty');
-  if (props.renditionClass === undefined || props.renditionClass.trim().length === 0) addViolation('xmpMM:RenditionClass is missing or empty');
+  const VALID_RENDITION_CLASSES = new Set([
+    'default',
+    'draft',
+    'low-res',
+    'proof',
+    'screen',
+    'thumbnail',
+  ]);
+  const rc = props.renditionClass?.trim() ?? '';
+  if (rc.length === 0 || (!VALID_RENDITION_CLASSES.has(rc) && !rc.startsWith('proof:'))) {
+    addViolation('xmpMM:RenditionClass is missing or invalid');
+  }
   if (props.gtsPdfxVersion !== GTS_PDFX_VERSION) addViolation(`pdfxid:GTS_PDFXVersion must be ${GTS_PDFX_VERSION}`);
   return props;
 };
@@ -980,7 +1025,11 @@ export const validatePdfx4 = async (
       if (!metadataSubtypeError && metadataSubtype !== 'XML') {
         violations.push({ ruleId: 'V-XMP', message: 'Metadata /Subtype must be /XML' });
       }
-      if (metadataNode.entries.has('Filter')) {
+      const metadataFilterNode = await resolveEntry(streaming.reader, metadataNode, 'Filter');
+      if (
+        metadataFilterNode !== undefined
+        && !(metadataFilterNode.kind === 'array' && metadataFilterNode.items.length === 0)
+      ) {
         violations.push({ ruleId: 'V-XMP', message: 'Metadata stream must not contain /Filter' });
       }
       violations.push(...evaluateStreamRules(metadataNode, 'Catalog/Metadata'));

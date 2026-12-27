@@ -316,10 +316,18 @@ describe('imageToPdfSnippet — PDF/X-4 artwork lint·그룹 보존', () => {
     }
   });
 
-  it('.pdf 원본에 Transparency /Group이 있는데 GS 출력에서 /Group이 사라지면 Pdfx4Artwork 오류를 던진다', async () => {
+  it('.pdf 원본에 투명 연산자와 Transparency /Group이 있는데 GS 출력에서 /Group이 사라지면 Pdfx4Artwork 오류를 던진다', async () => {
     const dir = await tempDir();
     const inputPath = join(dir, 'orig-with-group.pdf');
-    await writeFile(inputPath, await groupPdf('Transparency', { isolated: false, knockout: true }));
+    const origBytes = await groupPdf('Transparency', { isolated: false, knockout: true });
+    const origDoc = await PDFDocument.load(origBytes);
+    const origPage = origDoc.getPages()[0]!;
+    const gsDict = origDoc.context.obj({ Type: 'ExtGState', ca: 0.5 });
+    const resources = origPage.node.lookup(PDFName.of('Resources'), PDFDict) ?? origDoc.context.obj({});
+    if (!(origPage.node.get(PDFName.of('Resources')))) origPage.node.set(PDFName.of('Resources'), resources);
+    resources.set(PDFName.of('ExtGState'), origDoc.context.obj({ GS1: gsDict }));
+    await writeFile(inputPath, await origDoc.save({ useObjectStreams: false }));
+
     const noGroupDoc = await PDFDocument.create();
     const p = noGroupDoc.addPage([100, 100]);
     p.drawRectangle({ x: 0, y: 0, width: 10, height: 10, color: cmyk(0, 0, 0, 1) });
@@ -329,6 +337,20 @@ describe('imageToPdfSnippet — PDF/X-4 artwork lint·그룹 보존', () => {
     await expect(imageToPdfSnippet(inputPath, snippetInput, { artwork })).rejects.toThrow(
       /Pdfx4Artwork:.*dropped transparency \/Group/,
     );
+  });
+
+  it('.pdf 원본이 투명 연산자가 없는 불투명 페이지일 때 GS가 /Group을 제거해도 통과한다', async () => {
+    const dir = await tempDir();
+    const inputPath = join(dir, 'orig-opaque-group.pdf');
+    await writeFile(inputPath, await groupPdf('Transparency', { isolated: false, knockout: true }));
+    const noGroupDoc = await PDFDocument.create();
+    const p = noGroupDoc.addPage([100, 100]);
+    p.drawRectangle({ x: 0, y: 0, width: 10, height: 10, color: cmyk(0, 0, 0, 1) });
+    const noGroupBytes = await noGroupDoc.save({ useObjectStreams: false });
+    mocks.convertWriter = async (outputPath) => writeFile(outputPath, noGroupBytes);
+
+    const snippetPath = await imageToPdfSnippet(inputPath, snippetInput, { artwork });
+    await rm(snippetPath, { force: true });
   });
 
   it('동일 /ICCBased 스트림은 재사용되고 고아 스트림이 남지 않으며 /Alternate가 다르면 병합하지 않는다', async () => {
@@ -585,7 +607,7 @@ describe('imageToPdfSnippet — PDF/X-4 artwork lint·그룹 보존', () => {
     );
     // Then bypass lint once to prove classifyGroupColorSpace itself propagates corrupt ICC errors strictly.
     const lintMod = await import('./pdfx4/lint-pdf-doc.js');
-    const lintSpy = vi.spyOn(lintMod, 'lintPdfx4ArtworkDocument').mockResolvedValueOnce([]);
+    const lintSpy = vi.spyOn(lintMod, 'lintPdfx4ArtworkFile').mockResolvedValueOnce([]);
     try {
       await expect(imageToPdfSnippet(inputPath, snippetInput, { artwork })).rejects.toThrow(
         /Pdfx4Artwork:.*failed to inspect transparency \/Group \/ICCBased profile/,

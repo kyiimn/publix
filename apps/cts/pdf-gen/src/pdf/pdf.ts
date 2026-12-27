@@ -1,8 +1,8 @@
-import { createLogger, getTempDir } from '@publix/core';
+import { createLogger, getTempDir, quietUnlinkAsync } from '@publix/core';
 import { buildStoragePath, buildStorageDir } from '@publix/cts-storage';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { exec } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { PrintStatus } from '@publix/cts-db';
 import { fetchPrintControl, type PrintControlTarget } from '../lib/print-control.js';
@@ -10,7 +10,7 @@ import { storage } from '../lib/storage.js';
 import { parseOutputTarget, buildFilename, updateStatus, updateStatusWithError, sleep } from '../lib/output-target.js';
 
 const logger = createLogger('Pdf');
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 const generatePcPdf = async (target: PrintControlTarget): Promise<void> => {
   await updateStatus(target.uid, 'PDF_GEN', target.version);
@@ -20,22 +20,29 @@ const generatePcPdf = async (target: PrintControlTarget): Promise<void> => {
   const tempDir = await getTempDir();
   const tempOutputPath = join(tempDir, `pc_${target.uid}.pdf`);
 
-  const gsCmd = [
-    'gs',
+  const gsArgs = [
+    '-dSAFER',
     '-sDEVICE=pdfwrite',
     '-dCompatibilityLevel=1.4',
     '-dPDFSETTINGS=/ebook',
     '-sProcessColorModel=DeviceRGB',
     '-sColorConversionStrategy=sRGB',
-    '-dNOPAUSE -dQUIET -dBATCH',
-    `-sOutputFile="${tempOutputPath}"`,
-    `"${inputPdfPath}"`,
-  ].join(' ');
+    '-dNOPAUSE',
+    '-dQUIET',
+    '-dBATCH',
+    `-sOutputFile=${tempOutputPath}`,
+    '-f',
+    inputPdfPath,
+  ];
 
   logger.log('Generating PC PDF via Ghostscript', { uid: target.uid });
-  await execAsync(gsCmd);
-
-  const pdfBuffer = await readFile(tempOutputPath);
+  let pdfBuffer: Buffer;
+  try {
+    await execFileAsync('gs', gsArgs);
+    pdfBuffer = await readFile(tempOutputPath);
+  } finally {
+    await quietUnlinkAsync(tempOutputPath);
+  }
 
   if (target.output?.enablePdf === true) {
     const parsed = parseOutputTarget(target.output.pdfTarget);

@@ -7,9 +7,10 @@
 
 import { EncryptedPDFError, PDFDocument } from 'pdf-lib';
 import { createLogger } from '@publix/core';
+import { isPdfEncryptError } from '../classic-xref-reader.js';
+import { createPdfBufferDocumentReader } from '../pdf-buffer-reader.js';
 import { createPdfLibDocumentReader } from '../pdf-lib-node-reader.js';
 import { walkPdfDocument } from '../pdf-resource-walker.js';
-import { repairIndirectLengthStreamsForPdfLib } from '../pdfx/validate-helpers.js';
 import type { PdfxProfile } from '../pdfx/types.js';
 import type { SpotColorPolicy } from './types.js';
 import type { RuleViolation } from './rules.js';
@@ -111,12 +112,12 @@ export const lintPdfx4ArtworkDocument = async (
  * Lints the rendered first page of a converted artwork PDF against PDF/X-4 or
  * PDF/X-1a rules before it is embedded into the snippet document.
  *
- * Encrypted PDFs return an `R-ENCRYPT` violation instead of throwing.
+ * Uses the byte-exact {@link createPdfBufferDocumentReader} (same tokenizer and
+ * parser as `validatePdfx4`) so identical raw duplicate dictionary keys, raw
+ * `#XX` name escapes, and PDF 1.5+ `/XRefStm`/`/ObjStm` streams are all
+ * validated without `pdf-lib` normalization loss.
  *
- * Caveat: Because `pdf-lib` normalizes `PDFName` tokens during loading,
- * raw `#XX` name-encoding checks performed here cannot detect all original
- * non-canonical escapes; use the streaming PDF/X validator for byte-exact
- * name validation.
+ * Encrypted PDFs return an `R-ENCRYPT` violation instead of throwing.
  *
  * @param sourcePdfBytes - Converted (normalised) artwork PDF bytes.
  * @param context - OutputIntent profile ID, optional spot policy, and optional profile.
@@ -128,11 +129,20 @@ export const lintPdfx4ArtworkFile = async (
   context: LintPdfx4ArtworkContext,
 ): Promise<RuleViolation[]> => {
   const profileLabel = context.profile === 'pdfx1a' ? 'PDF/X-1a:2001' : 'PDF/X-4';
-  let pdfDoc: PDFDocument;
+  const preViolations: RuleViolation[] = [];
+  let loaded: Awaited<ReturnType<typeof createPdfBufferDocumentReader>>;
   try {
-    pdfDoc = await PDFDocument.load(sourcePdfBytes, { updateMetadata: false });
+    loaded = await createPdfBufferDocumentReader(sourcePdfBytes, {
+      onDuplicateKey: (key, rawKey, objectRef) => {
+        preViolations.push({
+          ruleId: 'R-XREF',
+          message: `Duplicate dictionary key "/${key}" (raw "/${rawKey}")`,
+          objectRef,
+        });
+      },
+    });
   } catch (error) {
-    if (isEncryptedPdfError(error)) {
+    if (isPdfEncryptError(error) || isEncryptedPdfError(error)) {
       return [{
         ruleId: 'R-ENCRYPT',
         message: `Encrypted PDF is not allowed in ${profileLabel}`,
@@ -141,6 +151,17 @@ export const lintPdfx4ArtworkFile = async (
     }
     throw error;
   }
-  repairIndirectLengthStreamsForPdfLib(pdfDoc, sourcePdfBytes);
-  return lintPdfx4ArtworkDocument(pdfDoc, context);
+  const profile = context.profile ?? 'pdfx4';
+  const result = await walkPdfDocument(loaded.catalog, loaded.reader, {
+    mode: 'final',
+    profile,
+    firstPageOnly: true,
+    skipCatalogActions: true,
+    outputIntentProfileId: context.outputIntentProfileId,
+    ...(context.spotColorPolicy !== undefined && { spotColorPolicy: context.spotColorPolicy }),
+  });
+  for (const warning of result.spotRegistry.warnings) {
+    logger.warn(`${profileLabel} spot colour warning`, warning);
+  }
+  return [...preViolations, ...result.violations];
 };

@@ -6,10 +6,12 @@ import {
   PRESS_TIFF_CONFLICT_MESSAGE,
   formatErrorMessage,
   normalizePdfStandardValue,
+  normalizeSpotColorPolicyValue,
   parseStoredOutputTarget,
   validatePdfxOutputState,
   type PdfStandard,
   type PdfxOutputConfigState,
+  type SpotColorPolicySetting,
 } from "@publix/dto";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import {
@@ -91,17 +93,30 @@ const normalizePdfStandard = (raw: string | null | undefined, uid: string): PdfS
   }
 };
 
+const normalizeSpotColorPolicy = (raw: string | null | undefined, uid: string): SpotColorPolicySetting => {
+  try {
+    return normalizeSpotColorPolicyValue(raw, `uid=${uid}`);
+  } catch (error) {
+    logger.error("Unsupported spotColorPolicy value in DB", { uid, raw });
+    throw new HttpError(500, formatErrorMessage(error), ErrorCode.INTERNAL_ERROR);
+  }
+};
+
 /**
  * Format a Prisma row into an {@link OutputInfoResponse}, converting `DbNull` → `null`
  * and timestamps to ISO 8601 strings.
  *
  * @param row - Prisma result row with included company relation
  * @returns API response object with `companyName` and normalized JSON/date fields
- * @throws {HttpError} 500 when the stored `pdfStandard` value is invalid.
+ * @throws {HttpError} 500 when the stored `pdfStandard` or `spotColorPolicy` value is invalid.
  */
 const formatOutputInfo = (row: OutputInfoWithCompany): OutputInfoResponse => {
   const { company, ...rest } = row;
   const pdfStandard = normalizePdfStandard(rest.pdfStandard, rest.uid);
+  const spotColorPolicy: SpotColorPolicySetting =
+    pdfStandard === "NONE"
+      ? "convert-to-process"
+      : normalizeSpotColorPolicy(rest.spotColorPolicy, rest.uid);
   return {
     uid: rest.uid,
     companyUid: rest.companyUid,
@@ -115,6 +130,7 @@ const formatOutputInfo = (row: OutputInfoWithCompany): OutputInfoResponse => {
     pdfStandard,
     pdfx4OutputIntent:
       pdfStandard === "PDFX4" || pdfStandard === "PDFX1A" ? (rest.pdfx4OutputIntent ?? null) : null,
+    spotColorPolicy,
     pdfx1aFlattenDpi: pdfStandard === "PDFX1A" ? (rest.pdfx1aFlattenDpi ?? null) : null,
     pdfx1aFlattenQuality: pdfStandard === "PDFX1A" ? (rest.pdfx1aFlattenQuality ?? null) : null,
     pdfTarget: fromPrismaJson(rest.pdfTarget, { uid: rest.uid, field: "pdfTarget" }),
@@ -224,6 +240,8 @@ export class OutputInfoService {
     const pdfStandard: PdfStandard = dto.pdfStandard;
     const pdfx4OutputIntent =
       pdfStandard === "PDFX4" || pdfStandard === "PDFX1A" ? (dto.pdfx4OutputIntent ?? null) : null;
+    const spotColorPolicy: SpotColorPolicySetting =
+      pdfStandard === "NONE" ? "convert-to-process" : (dto.spotColorPolicy ?? "convert-to-process");
     const pdfx1aFlattenDpi = pdfStandard === "PDFX1A" ? (dto.pdfx1aFlattenDpi ?? null) : null;
     const pdfx1aFlattenQuality = pdfStandard === "PDFX1A" ? (dto.pdfx1aFlattenQuality ?? null) : null;
     assertValidPdfxOutputState({
@@ -252,6 +270,7 @@ export class OutputInfoService {
           ...(tiffTarget !== undefined && { tiffTarget }),
           pdfStandard,
           pdfx4OutputIntent,
+          spotColorPolicy,
           pdfx1aFlattenDpi,
           pdfx1aFlattenQuality,
         },
@@ -294,6 +313,12 @@ export class OutputInfoService {
       const nextStandard: PdfStandard = dto.pdfStandard !== undefined
         ? dto.pdfStandard
         : normalizePdfStandard(existing.pdfStandard, existing.uid);
+      const nextSpotColorPolicy: SpotColorPolicySetting =
+        nextStandard === "NONE"
+          ? "convert-to-process"
+          : dto.spotColorPolicy !== undefined
+            ? dto.spotColorPolicy
+            : normalizeSpotColorPolicy(existing.spotColorPolicy, existing.uid);
       let nextIntent: string | null;
       let nextFlattenDpi: number | null;
       let nextFlattenQuality: number | null;
@@ -335,11 +360,13 @@ export class OutputInfoService {
       if (
         dto.pdfStandard !== undefined ||
         dto.pdfx4OutputIntent !== undefined ||
+        dto.spotColorPolicy !== undefined ||
         dto.pdfx1aFlattenDpi !== undefined ||
         dto.pdfx1aFlattenQuality !== undefined
       ) {
         data.pdfStandard = nextStandard;
         data.pdfx4OutputIntent = nextIntent;
+        data.spotColorPolicy = nextSpotColorPolicy;
         data.pdfx1aFlattenDpi = nextFlattenDpi;
         data.pdfx1aFlattenQuality = nextFlattenQuality;
       }
@@ -356,6 +383,7 @@ export class OutputInfoService {
             enableBleedMarks: existing.enableBleedMarks,
             pdfStandard: existing.pdfStandard ?? null,
             pdfx4OutputIntent: existing.pdfx4OutputIntent ?? null,
+            spotColorPolicy: existing.spotColorPolicy ?? null,
             pdfx1aFlattenDpi: existing.pdfx1aFlattenDpi ?? null,
             pdfx1aFlattenQuality: existing.pdfx1aFlattenQuality ?? null,
             updatedAt: existing.updatedAt,

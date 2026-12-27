@@ -10,6 +10,7 @@ import {
   pdfStandardSchema,
   refineOutputPdfxConfig,
   sharedOutputTargetSchema,
+  spotColorPolicySchema,
 } from '@publix/dto';
 import { paginationSchema, sortOrderSchema, searchSchema } from '../shared/pagination.schema.js';
 
@@ -68,6 +69,7 @@ export const createOutputInfoSchema = z.object({
   tiffTarget: sharedOutputTargetSchema.nullable().optional(),
   pdfStandard: pdfStandardSchema.default('NONE'),
   pdfx4OutputIntent: pdfOutputIntentPresetIdSchema.nullable().optional(),
+  spotColorPolicy: spotColorPolicySchema.optional(),
   pdfx1aFlattenDpi: pdfx1aFlattenDpiSchema.optional(),
   pdfx1aFlattenQuality: pdfx1aFlattenQualitySchema.optional(),
 }).superRefine(refineOutputPdfxConfig);
@@ -98,6 +100,7 @@ export const updateOutputInfoSchema = z.object({
   tiffTarget: sharedOutputTargetSchema.nullable().optional(),
   pdfStandard: pdfStandardSchema.optional(),
   pdfx4OutputIntent: pdfOutputIntentPresetIdSchema.nullable().optional(),
+  spotColorPolicy: spotColorPolicySchema.optional(),
   pdfx1aFlattenDpi: pdfx1aFlattenDpiSchema.optional(),
   pdfx1aFlattenQuality: pdfx1aFlattenQualitySchema.optional(),
 });

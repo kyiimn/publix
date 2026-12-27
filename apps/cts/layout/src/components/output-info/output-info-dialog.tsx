@@ -16,11 +16,14 @@ import {
   PDFX1A_MIN_FLATTEN_QUALITY,
   PDF_OUTPUT_INTENT_PRESET_OPTIONS,
   PDF_STANDARD_OPTIONS,
+  SPOT_COLOR_POLICY_OPTIONS,
   formatErrorMessage,
   isOutputTargetType,
   isPdfOutputIntentPresetId,
   isPdfStandard,
+  isSpotColorPolicy,
   type PdfOutputIntentPresetId,
+  type SpotColorPolicySetting,
 } from '@publix/dto';
 import {
   Alert,
@@ -77,6 +80,7 @@ const EMPTY_FORM: OutputInfoForm = {
   tiffTarget: null,
   pdfStandard: 'NONE',
   pdfx4OutputIntent: null,
+  spotColorPolicy: 'convert-to-process',
   pdfx1aFlattenDpi: '',
   pdfx1aFlattenQuality: '',
 };
@@ -405,6 +409,7 @@ export const OutputInfoDialog = ({
               isPdfOutputIntentPresetId(fresh.pdfx4OutputIntent)
                 ? fresh.pdfx4OutputIntent
                 : null,
+            spotColorPolicy: isPdfx ? (fresh.spotColorPolicy ?? 'convert-to-process') : 'convert-to-process',
             pdfx1aFlattenDpi:
               fresh.pdfStandard === 'PDFX1A' &&
               fresh.pdfx1aFlattenDpi !== null &&
@@ -631,6 +636,7 @@ export const OutputInfoDialog = ({
                           : {
                               pdfStandard: 'NONE',
                               pdfx4OutputIntent: null,
+                              spotColorPolicy: 'convert-to-process',
                               pdfx1aFlattenDpi: '',
                               pdfx1aFlattenQuality: '',
                             }),
@@ -666,6 +672,7 @@ export const OutputInfoDialog = ({
                               enablePressPdf: false,
                               pdfStandard: 'NONE',
                               pdfx4OutputIntent: null,
+                              spotColorPolicy: 'convert-to-process',
                               pdfx1aFlattenDpi: '',
                               pdfx1aFlattenQuality: '',
                             }
@@ -702,7 +709,7 @@ export const OutputInfoDialog = ({
                       setForm((prev) => ({
                         ...prev,
                         pdfStandard: val,
-                        ...(val === 'NONE' ? { pdfx4OutputIntent: null } : {}),
+                        ...(val === 'NONE' ? { pdfx4OutputIntent: null, spotColorPolicy: 'convert-to-process' as const } : {}),
                         ...(val !== 'PDFX1A'
                           ? { pdfx1aFlattenDpi: '', pdfx1aFlattenQuality: '' }
                           : {}),
@@ -777,6 +784,35 @@ export const OutputInfoDialog = ({
                   )}
                 </div>
               </div>
+              {form.pdfStandard === 'PDFX4' && (
+                <div className="grid gap-2">
+                  <Label htmlFor="spotColorPolicy">별색 처리 정책</Label>
+                  <Select
+                    value={form.spotColorPolicy ?? 'convert-to-process'}
+                    items={SPOT_COLOR_POLICY_OPTIONS}
+                    disabled={isIccDisabled}
+                    onValueChange={(val) => {
+                      const next: SpotColorPolicySetting =
+                        val !== null && isSpotColorPolicy(val) ? val : 'convert-to-process';
+                      setForm((prev) => ({
+                        ...prev,
+                        spotColorPolicy: next,
+                      }));
+                    }}
+                  >
+                    <SelectTrigger id="spotColorPolicy" className="w-full" disabled={isIccDisabled}>
+                      <SelectValue placeholder="별색 처리 정책을 선택하세요" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {SPOT_COLOR_POLICY_OPTIONS.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
               {form.pdfStandard === 'PDFX1A' && (
                 <div className="grid grid-cols-2 gap-3">
                   <div className="grid gap-2">

@@ -156,6 +156,16 @@ const readSignature = (bytes: Uint8Array, offset: number): string => {
   return out;
 };
 
+export type InspectIccProfileOptions = {
+  /**
+   * Allows ICC v4.x minor versions newer than 4.2 (e.g. v4.4 `colord/sRGB.icc`).
+   * Use ONLY for source raster profiles that will be color-converted and stripped
+   * (`+profile icc,icm`) before entering the output PDF/X-4. Never set this for
+   * OutputIntent or embedded `/ICCBased` profiles.
+   */
+  allowNewerVersion?: boolean;
+};
+
 /**
  * Checks whether an ICC version tuple belongs to one of the ICC versions
  * allowed by ISO 15930-7 (ICC.1:1998-09 through ISO 15076-1:2005).
@@ -163,13 +173,19 @@ const readSignature = (bytes: Uint8Array, offset: number): string => {
  * @param major - Major version byte.
  * @param minor - Minor version nibble.
  * @param bugfix - Bugfix version nibble (ISO 15076-1 §7.2.4 requires 0).
+ * @param allowNewerVersion - When true, permits ICC v4 minor versions > 2 for transient source profiles.
  * @returns True when the version is allowed.
  * @throws This function does not throw.
  */
-const isAllowedVersion = (major: number, minor: number, bugfix: number): boolean => {
+const isAllowedVersion = (
+  major: number,
+  minor: number,
+  bugfix: number,
+  allowNewerVersion = false,
+): boolean => {
   if (bugfix !== 0) return false;
   if (major === ICC_MAJOR_V2) return minor <= MAX_V2_MINOR_VERSION;
-  if (major === ICC_MAJOR_V4) return minor <= MAX_V4_MINOR_VERSION;
+  if (major === ICC_MAJOR_V4) return allowNewerVersion || minor <= MAX_V4_MINOR_VERSION;
   return false;
 };
 
@@ -184,12 +200,16 @@ const isAllowedVersion = (major: number, minor: number, bugfix: number): boolean
  * real press profiles that provide intent-specific transform tags pass.
  *
  * @param bytes - Complete ICC profile bytes.
+ * @param options - Optional inspection options (e.g. `allowNewerVersion` for transient source profiles).
  * @returns Parsed profile facts and `isPdfx4CmykOutputProfile`.
  * @throws {Error} When the profile is truncated, malformed, uses an unsupported
  *   version/PCS, contains duplicate tag signatures or invalid tag types, has
  *   out-of-range tag data, or lacks required class/transform tags.
  */
-export const inspectIccProfile = (bytes: Uint8Array): IccProfileInfo => {
+export const inspectIccProfile = (
+  bytes: Uint8Array,
+  options?: InspectIccProfileOptions,
+): IccProfileInfo => {
   if (bytes.byteLength < ICC_MIN_SIZE) {
     throw new Error(`ICC profile is truncated (${bytes.byteLength} bytes, need at least ${ICC_MIN_SIZE})`);
   }
@@ -214,7 +234,7 @@ export const inspectIccProfile = (bytes: Uint8Array): IccProfileInfo => {
   if (reserved10 !== 0 || reserved11 !== 0) {
     throw new Error(`ICC profile header reserved version bytes must be 0 (got ${reserved10}, ${reserved11})`);
   }
-  if (!isAllowedVersion(major, minor, bugfix)) {
+  if (!isAllowedVersion(major, minor, bugfix, options?.allowNewerVersion)) {
     throw new Error(`ICC profile version ${version} is not allowed by PDF/X-4`);
   }
 

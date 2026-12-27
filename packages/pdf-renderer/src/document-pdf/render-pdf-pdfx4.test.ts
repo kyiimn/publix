@@ -1001,4 +1001,61 @@ describe('renderPdf — PDF/X-4 모드', () => {
     })).rejects.toThrow('Pdfx4: font family "NotEmbeddedFamily" is not embedded');
     expect(await readdir(failDir)).toEqual([]);
   });
+
+  it('Variable TTF(fvar 테이블) 폰트는 glyf 깨짐 방지를 위해 서브셋 없이 전체 임베드하고 validatePdfx4 및 Ghostscript 검증을 통과한다', async () => {
+    const { execFile } = await import('node:child_process');
+    const { promisify } = await import('node:util');
+    const execFileAsync = promisify(execFile);
+    const { resolve: resolvePath, dirname: dirnamePath } = await import('node:path');
+    const varFontPath = resolvePath(
+      dirnamePath(new URL(import.meta.url).pathname),
+      '../../../layout-element/examples/fonts/PretendardVariable.ttf',
+    );
+    const varFontBytes = await readFile(varFontPath);
+    const intent = await loadPdfx4OutputIntent({ presetId: 'fogra39', iccDir: ICC_DIR });
+    const text = '한글 테스트 ABC 123 가나다라마바사';
+    const page: PagePostData = {
+      widthMm: 210,
+      heightMm: 100,
+      bleedMm: { left: 0, top: 0, right: 0, bottom: 0 },
+      postData: [{
+        rect: { x: 0, y: 0, width: 210, height: 100 },
+        data: { type: 'text-frame', id: 'tf-var' },
+        chars: [...text].map((ch, i) => ({
+          char: ch,
+          fontFamily: 'PretendardVariable',
+          fontSize: 4,
+          fontWeight: 400,
+          fontStyle: 'normal',
+          widthRatio: 1,
+          letterSpacing: 0,
+          spaceRatio: 1,
+          outline: 0,
+          outlineColor: { c: 0, m: 0, y: 0, k: 255 },
+          color: { c: 0, m: 0, y: 0, k: 255 },
+          rect: { x: 10 + i * 4, y: 20, width: 4, height: 4 },
+        })),
+      }],
+    };
+    const outDir = await makeOutputDir('render-pdfx4-varfont-');
+    const out = await renderPdf({
+      outputDir: outDir,
+      fonts: [{ family: 'PretendardVariable', base64Data: varFontBytes.toString('base64') }],
+      realImages: new Map(),
+      pdfx: {
+        outputIntent: intent,
+        documentTitle: 'varfont-test',
+        documentKey: 'varfont@1',
+      },
+      pages: (async function* () { yield page; })(),
+    });
+    expect(out.pageCount).toBe(1);
+    const report = await validatePdfx4(out.finalPdfPath);
+    expect(report.passed).toBe(true);
+
+    const gs = await execFileAsync('gs', ['-dBATCH', '-dNOPAUSE', '-dSAFER', '-sDEVICE=nullpage', out.finalPdfPath]);
+    expect(gs.stderr).toBe('');
+    expect(gs.stdout).not.toMatch(/error executing PDF token/i);
+    expect(gs.stdout).not.toMatch(/errors that were repaired/i);
+  });
 });

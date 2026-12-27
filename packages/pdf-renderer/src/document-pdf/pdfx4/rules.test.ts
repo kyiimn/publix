@@ -373,13 +373,17 @@ describe('rules — 텍스트·오버프린트·Name', () => {
     const simpleFont = font({ subtype: 'Type1', encodingKind: 'simple', simpleEncoding: 'WinAnsiEncoding' });
     const ctx = baseCtx({ fonts: new Map([['F1', simpleFont]]) });
     const okStr = evaluateContentOperations([
+      op('BT'),
       op('Tf', { kind: 'name', value: 'F1' }, { kind: 'number', value: 12 }),
       op('Tj', { kind: 'string', bytes: Buffer.alloc(32_767, 0x41) }),
+      op('ET'),
     ], ctx);
     expect(okStr).toEqual([]);
     const badStr = evaluateContentOperations([
+      op('BT'),
       op('Tf', { kind: 'name', value: 'F1' }, { kind: 'number', value: 12 }),
       op('Tj', { kind: 'string', bytes: Buffer.alloc(32_768, 0x41) }),
+      op('ET'),
     ], ctx);
     expect(badStr.some((v) => v.ruleId === 'R-STRUCT-LIMIT')).toBe(true);
 
@@ -414,10 +418,12 @@ describe('rules — 텍스트·오버프린트·Name', () => {
     expect(evaluateContentOperations([op('CS', { kind: 'number', value: 1 })], baseCtx()).map((v) => v.ruleId)).toEqual(['R-OPERATOR']);
     expect(evaluateContentOperations([op('Do')], baseCtx()).map((v) => v.ruleId)).toEqual(['R-OPERATOR']);
     expect(evaluateContentOperations([op('sh', { kind: 'number', value: 1 })], baseCtx()).map((v) => v.ruleId)).toEqual(['R-OPERATOR']);
-    expect(evaluateContentOperations([op('Tj', { kind: 'string', bytes: Buffer.from('A') })], baseCtx()).map((v) => v.ruleId)).toEqual(['R-FONT-MAPPING']);
-    expect(evaluateContentOperations([op('TJ', { kind: 'array', items: [{ kind: 'string', bytes: Buffer.from('A') }] })], baseCtx()).map((v) => v.ruleId)).toEqual(['R-FONT-MAPPING']);
-    expect(evaluateContentOperations([op("'", { kind: 'string', bytes: Buffer.from('A') })], baseCtx()).map((v) => v.ruleId)).toEqual(['R-FONT-MAPPING']);
-    expect(evaluateContentOperations([op('"', { kind: 'number', value: 0 }, { kind: 'number', value: 0 }, { kind: 'string', bytes: Buffer.from('A') })], baseCtx()).map((v) => v.ruleId)).toEqual(['R-FONT-MAPPING']);
+    expect(evaluateContentOperations([op('BT'), op('Tj', { kind: 'string', bytes: Buffer.from('A') }), op('ET')], baseCtx()).map((v) => v.ruleId)).toEqual(['R-FONT-MAPPING']);
+    expect(evaluateContentOperations([op('BT'), op('TJ', { kind: 'array', items: [{ kind: 'string', bytes: Buffer.from('A') }] }), op('ET')], baseCtx()).map((v) => v.ruleId)).toEqual(['R-FONT-MAPPING']);
+    expect(evaluateContentOperations([op('BT'), op("'", { kind: 'string', bytes: Buffer.from('A') }), op('ET')], baseCtx()).map((v) => v.ruleId)).toEqual(['R-FONT-MAPPING']);
+    expect(evaluateContentOperations([op('BT'), op('"', { kind: 'number', value: 0 }, { kind: 'number', value: 0 }, { kind: 'string', bytes: Buffer.from('A') }), op('ET')], baseCtx()).map((v) => v.ruleId)).toEqual(['R-FONT-MAPPING']);
+    // Text-showing operators outside BT/ET must also be flagged with R-OPERATOR
+    expect(evaluateContentOperations([op('Tj', { kind: 'string', bytes: Buffer.from('A') })], baseCtx()).map((v) => v.ruleId)).toEqual(['R-OPERATOR', 'R-FONT-MAPPING']);
     expect(evaluateContentOperations([op('Tr', { kind: 'name', value: 'x' })], baseCtx()).some((v) => v.ruleId === 'R-OPERATOR')).toBe(true);
     expect(evaluateContentOperations([op('Tr', { kind: 'number', value: 99 })], baseCtx()).some((v) => v.ruleId === 'R-OPERATOR')).toBe(true);
     expect(evaluateContentOperations([op('Tr', { kind: 'number', value: 2 })], baseCtx())).toEqual([]);
@@ -426,18 +432,24 @@ describe('rules — 텍스트·오버프린트·Name', () => {
   it('"와 \' 텍스트 연산자·TJ 비배열 피연산자를 처리한다', () => {
     const ctx = baseCtx({ fonts: new Map([['F1', font()]]) });
     const dbl = evaluateContentOperations([
+      op('BT'),
       op('Tf', { kind: 'name', value: 'F1' }, { kind: 'number', value: 12 }),
       op('"', { kind: 'number', value: 0 }, { kind: 'number', value: 0 }, { kind: 'string', bytes: Buffer.from([0, 1]) }),
+      op('ET'),
     ], ctx);
     expect(dbl).toEqual([]);
     const sq = evaluateContentOperations([
+      op('BT'),
       op('Tf', { kind: 'name', value: 'F1' }, { kind: 'number', value: 12 }),
       op("'", { kind: 'string', bytes: Buffer.from([0, 1]) }),
+      op('ET'),
     ], ctx);
     expect(sq).toEqual([]);
     const tjNonArray = evaluateContentOperations([
+      op('BT'),
       op('Tf', { kind: 'name', value: 'F1' }, { kind: 'number', value: 12 }),
       op('TJ', { kind: 'string', bytes: Buffer.from([0, 1]) }),
+      op('ET'),
     ], ctx);
     expect(tjNonArray.some((v) => v.ruleId === 'R-OPERATOR')).toBe(true);
   });
@@ -853,42 +865,64 @@ describe('rules — 텍스트·오버프린트·Name', () => {
     ], ctx)).toEqual([]);
     // Tr mode 3 paints neither fill nor stroke
     expect(evaluateContentOperations([
+      op('BT'),
       op('Tf', { kind: 'name', value: 'F1' }, { kind: 'number', value: 12 }),
       op('gs', { kind: 'name', value: 'GS' }),
       op('cs', { kind: 'name', value: 'ICC4' }),
       op('CS', { kind: 'name', value: 'ICC4' }),
       op('Tr', { kind: 'number', value: 3 }),
       op('Tj', { kind: 'string', bytes: Buffer.from([0, 1]) }),
+      op('ET'),
     ], ctx)).toEqual([]);
     // Tr mode 1 paints stroke only
     expect(evaluateContentOperations([
+      op('BT'),
       op('Tf', { kind: 'name', value: 'F1' }, { kind: 'number', value: 12 }),
       op('gs', { kind: 'name', value: 'GS' }),
       op('CS', { kind: 'name', value: 'ICC4' }),
       op('Tr', { kind: 'number', value: 1 }),
       op('Tj', { kind: 'string', bytes: Buffer.from([0, 1]) }),
+      op('ET'),
     ], ctx).map((v) => v.ruleId)).toEqual(['R-CS-ICC-OPM']);
     // Tr mode 2 paints both fill and stroke (2 violations)
     expect(evaluateContentOperations([
+      op('BT'),
       op('Tf', { kind: 'name', value: 'F1' }, { kind: 'number', value: 12 }),
       op('gs', { kind: 'name', value: 'GS' }),
       op('cs', { kind: 'name', value: 'ICC4' }),
       op('CS', { kind: 'name', value: 'ICC4' }),
       op('Tr', { kind: 'number', value: 2 }),
       op('Tj', { kind: 'string', bytes: Buffer.from([0, 1]) }),
+      op('ET'),
     ], ctx).map((v) => v.ruleId)).toEqual(['R-CS-ICC-OPM', 'R-CS-ICC-OPM']);
     // Tr modes 4-7: 4 (fill+clip), 5 (stroke+clip), 6 (fill+stroke+clip), 7 (clip only)
     for (const [mode, expectedCount] of [[4, 1], [5, 1], [6, 2], [7, 0]] as const) {
       const modeV = evaluateContentOperations([
+        op('BT'),
         op('Tf', { kind: 'name', value: 'F1' }, { kind: 'number', value: 12 }),
         op('gs', { kind: 'name', value: 'GS' }),
         op('cs', { kind: 'name', value: 'ICC4' }),
         op('CS', { kind: 'name', value: 'ICC4' }),
         op('Tr', { kind: 'number', value: mode }),
         op('Tj', { kind: 'string', bytes: Buffer.from([0, 1]) }),
+        op('ET'),
       ], ctx);
       expect(modeV.map((v) => v.ruleId)).toEqual(Array(expectedCount).fill('R-CS-ICC-OPM'));
     }
+
+    // PDF Reference 1.6 Table 4.24: SC/sc are permitted for ICCBased colour spaces
+    const icc1Ctx = baseCtx({
+      colorSpaces: new Map([
+        ['ICC1', { kind: 'icc', channels: 1, profileId: 'gray-id', colorSpace: 'GRAY' }],
+      ]),
+    });
+    expect(evaluateContentOperations([
+      op('cs', { kind: 'name', value: 'ICC1' }),
+      op('sc', { kind: 'number', value: 0.5 }),
+      op('CS', { kind: 'name', value: 'ICC1' }),
+      op('SC', { kind: 'number', value: 0.2 }),
+      op('S'),
+    ], icc1Ctx)).toEqual([]);
   });
 
   it('인라인 이미지: 배열 색공간·preserve DeviceN·DefaultGray/CMYK·Intent를 검사한다', () => {

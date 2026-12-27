@@ -34,7 +34,6 @@ import {
 } from 'pdf-lib';
 import { getTempDir } from '@publix/core';
 import {
-  ICC_COLOR_SPACE_OFFSET,
   IMAGING_MAX_BUFFER_BYTES,
   IMAGING_EXEC_TIMEOUT_MS,
   assertSafeCliPath,
@@ -994,10 +993,42 @@ const main = async (): Promise<number> => {
       'lab-spot.pdf': await makeLabSpotPdf(),
       'lab-shape.pdf': await makeLabShapePdf(),
     };
-    // Synthetic regression fixture: patches bytes 16..19 of a valid ICC profile to 'Lab '
+    // Build a valid minimal 3-channel Lab ICC profile (3-in/3-out A2B0/B2A0 LUTs)
     // so we verify the AD-7 Lab exemption allows /ICCBased Lab (/N 3) without RGB false positives.
-    const labProfileBytes = new Uint8Array(Buffer.from(intentFogra.iccProfile));
-    Buffer.from(labProfileBytes.buffer).write('Lab ', ICC_COLOR_SPACE_OFFSET, 'latin1');
+    const labProfileBytes = new Uint8Array(
+      (() => {
+        const tags: Array<{ sig: string; typeSig: string; length: number }> = [
+          { sig: 'desc', typeSig: 'desc', length: 16 },
+          { sig: 'cprt', typeSig: 'text', length: 16 },
+          { sig: 'wtpt', typeSig: 'XYZ ', length: 20 },
+          { sig: 'A2B0', typeSig: 'mft1', length: 48 },
+          { sig: 'B2A0', typeSig: 'mft1', length: 48 },
+        ];
+        const headerAndTable = 128 + 4 + tags.length * 12;
+        const total = headerAndTable + tags.reduce((sum, t) => sum + t.length, 0);
+        const bytes = Buffer.alloc(total);
+        bytes.writeUInt32BE(total, 0);
+        bytes[8] = 2;
+        bytes[9] = 0x40;
+        bytes.write('spacLab XYZ ', 12, 'latin1');
+        bytes.write('acsp', 36, 'latin1');
+        bytes.writeUInt32BE(tags.length, 128);
+        let cursor = headerAndTable;
+        tags.forEach((tag, index) => {
+          const rec = 132 + index * 12;
+          bytes.write(tag.sig, rec, 'latin1');
+          bytes.writeUInt32BE(cursor, rec + 4);
+          bytes.writeUInt32BE(tag.length, rec + 8);
+          bytes.write(tag.typeSig, cursor, 'latin1');
+          if (tag.typeSig === 'mft1' && (tag.sig === 'A2B0' || tag.sig === 'B2A0')) {
+            bytes[cursor + 8] = 3; // 3-channel Lab / XYZ
+            bytes[cursor + 9] = 3;
+          }
+          cursor += tag.length;
+        });
+        return bytes;
+      })(),
+    );
     pdfFixtures['lab-icc-probe.pdf'] = await makeLabIccProbePdf(labProfileBytes);
     for (const [name, content] of Object.entries(pdfFixtures)) {
       await writeFile(join(workDir, name), content);

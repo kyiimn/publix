@@ -26,6 +26,7 @@ import {
   getImageMeta,
   convertImageToPdf,
   inspectIccProfile,
+  isPdfCompatibleFile,
   transformSvgPathToPdfOps,
   type SvgPathDataEx,
   type Pdfx4ArtworkOptions,
@@ -33,7 +34,7 @@ import {
 import { ROTATION_EPSILON_DEG, quietUnlinkAsync } from './utils.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { inspectArtworkFileRgb, inspectPdfFileRgb } from './find-rgb-in-artwork.js';
-import { isEncryptedPdfError, lintPdfx4ArtworkDocument } from './pdfx4/lint-pdf-doc.js';
+import { isEncryptedPdfError, lintPdfx4ArtworkFile } from './pdfx4/lint-pdf-doc.js';
 import { decodePdfRawStreamBounded } from './pdfx4/pdf-stream-decode.js';
 import { repairIndirectLengthStreamsForPdfLib } from './pdfx/validate-helpers.js';
 import { readContentOperations } from './pdf-content-reader.js';
@@ -588,6 +589,46 @@ type SnippetOptions = {
 };
 
 /**
+ * Checks whether the first page of a source PDF contains no transparency
+ * operators/resources (alpha < 1, non-Normal blend mode, ExtGState/Image SMask,
+ * or Form `/Group`). Used when Ghostscript optimizes away a redundant page
+ * `/Group` dictionary on an opaque page.
+ */
+const isOpaquePageWithoutTransparency = (origDoc: PDFDocument): boolean => {
+  const page = origDoc.getPages()[0];
+  if (page === undefined) return false;
+  const resources = page.node.lookupMaybe(PDFName.of('Resources'), PDFDict);
+  if (resources === undefined) return true;
+
+  const extGState = resources.lookupMaybe(PDFName.of('ExtGState'), PDFDict);
+  if (extGState !== undefined) {
+    for (const [, value] of extGState.entries()) {
+      const gs = origDoc.context.lookupMaybe(value, PDFDict);
+      if (gs === undefined) return false;
+      const ca = gs.get(PDFName.of('ca'));
+      const CA = gs.get(PDFName.of('CA'));
+      if (ca !== undefined && ca.toString() !== '1') return false;
+      if (CA !== undefined && CA.toString() !== '1') return false;
+      const bm = gs.get(PDFName.of('BM'));
+      if (bm !== undefined && bm.toString() !== '/Normal') return false;
+      const smask = gs.get(PDFName.of('SMask'));
+      if (smask !== undefined && smask.toString() !== '/None') return false;
+    }
+  }
+
+  const xObjects = resources.lookupMaybe(PDFName.of('XObject'), PDFDict);
+  if (xObjects !== undefined) {
+    for (const [, value] of xObjects.entries()) {
+      const xobj = origDoc.context.lookup(value);
+      if (!(xobj instanceof PDFStream)) return false;
+      if (xobj.dict.get(PDFName.of('SMask')) !== undefined) return false;
+      if (xobj.dict.get(PDFName.of('Group')) !== undefined) return false;
+    }
+  }
+  return true;
+};
+
+/**
  * Convert an image (EPS/PDF/TIFF/JPG) to a PDF snippet that replicates the
  * canvas clip-as-crop model.
  *
@@ -618,15 +659,16 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
 
   try {
     const ext = extname(inputPath).toLowerCase();
-    // AD-7 honesty: `.ai` files are bypassed by `inspectArtworkFileRgb` and go through ImageMagick.
-    if (ext === '.ai') {
-      logger.warn('AD-7 RGB probe bypassed for .ai file (handled via ImageMagick)', { inputPath });
+    const isPdfCompatibleAi = ext === '.ai' && (await isPdfCompatibleFile(inputPath));
+    // Legacy non-PDF `.ai` files are bypassed by `inspectArtworkFileRgb` and go through ImageMagick.
+    if (ext === '.ai' && !isPdfCompatibleAi) {
+      logger.warn('AD-7 RGB probe bypassed for non-PDF legacy .ai file (handled via ImageMagick)', { inputPath });
     }
 
     // Run AD-7 RGB inspection BEFORE `getImageMeta` so rejected artwork never wastes ImageMagick work.
-    // For `.pdf` inputs, retain the parsed `PDFDocument` so PDF/X-4 `/Group` restoration never
-    // reads or parses the file a second time.
-    const origPdfDoc = ext === '.pdf'
+    // For `.pdf` and PDF-compatible `.ai` inputs, retain the parsed `PDFDocument` so PDF/X-4
+    // `/Group` restoration never reads or parses the file a second time.
+    const origPdfDoc = ext === '.pdf' || isPdfCompatibleAi
       ? await inspectPdfFileRgb(inputPath)
       : undefined;
     if (origPdfDoc === undefined) {
@@ -675,7 +717,7 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
           });
         }
       }
-      const allViolations = await lintPdfx4ArtworkDocument(loadedArtworkDoc, {
+      const allViolations = await lintPdfx4ArtworkFile(srcPdfBytes, {
         outputIntentProfileId: options.artwork.pdfx4.outputIntentProfileId,
         profile: artworkProfile,
         ...(options.artwork.pdfx4.spotColorPolicy !== undefined && {
@@ -757,7 +799,11 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
         }
         copyTransparencyGroup(srcDoc, pdfDoc, sourceGroupRef, form, inputPath, origGroupInfo, artworkPrefix);
       } else if (origGroupInfo !== undefined) {
-        throw new Error(`${artworkPrefix}: Ghostscript dropped transparency /Group for ${inputPath}`);
+        if (isOpaquePageWithoutTransparency(origGroupInfo.doc)) {
+          logger.debug('Ghostscript optimized away unused transparency /Group on opaque page', { inputPath });
+        } else {
+          throw new Error(`${artworkPrefix}: Ghostscript dropped transparency /Group for ${inputPath}`);
+        }
       }
       // pdf-lib's embedPages copies the source page's /Group /CS array and ICC
       // stream as orphans when stripping /Group from the embedded Form XObject.

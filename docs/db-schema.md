@@ -5,7 +5,7 @@
 >
 > ⚠️ **스키마 변경 시 이 문서를 함께 갱신할 것** — 절차는 `packages/cts/db/AGENTS.md` → DB SCHEMA DOC SYNC.
 >
-> ⚠️ **배포 순서:** 컬럼 추가/변경이 포함된 Prisma 마이그레이션은 반드시 API 서버 및 `pdf-gen` 워커를 새 버전으로 기동하기 **전에** 먼저 적용해야 한다 (예: `output_info.pdf_standard`, `output_info.pdfx4_output_intent`, `output_info.pdfx1a_flatten_dpi`, `output_info.pdfx1a_flatten_quality`).
+> ⚠️ **배포 순서:** 컬럼 추가/변경이 포함된 Prisma 마이그레이션은 반드시 API 서버 및 `pdf-gen` 워커를 새 버전으로 기동하기 **전에** 먼저 적용해야 한다 (예: `output_info.pdf_standard`, `output_info.pdfx4_output_intent`, `output_info.spot_color_policy`, `output_info.pdfx1a_flatten_dpi`, `output_info.pdfx1a_flatten_quality`).
 
 **목차**
 
@@ -507,6 +507,7 @@ Unique: `(media_uid, style_type, name)`, `(media_uid, style_type, sort)`
 | pdf_target / press_pdf_target / tiff_target | json nullable | LOCAL/FTP 경로 템플릿 (`%YYYY`, `%MM` 플레이스홀더) |
 | pdf_standard | text nullable | `NONE` / `PDFX4` / `PDFX1A` (NULL은 `NONE`으로 해석) |
 | pdfx4_output_intent | text nullable | PDF/X ICC 프리셋 ID (`@publix/dto` 공용 목록, `PDFX4`·`PDFX1A` 공용) |
+| spot_color_policy | text nullable | 별색 처리 정책 (`convert-to-process` \| `preserve`; 기본 `convert-to-process`) |
 | pdfx1a_flatten_dpi | integer nullable | PDF/X-1a 평탄화 해상도(DPI). NULL은 기본값(300) 사용 |
 | pdfx1a_flatten_quality | integer nullable | PDF/X-1a 평탄화 품질(0~100). NULL은 기본값(100) 사용 |
 | created_at / updated_at | timestamp | |

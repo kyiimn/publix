@@ -279,6 +279,44 @@ const SYNTHETIC_ITALIC_SKEW_DEGREES = 14;
 const DEFAULT_RENDER_CHUNK_PAGES = 50;
 
 /**
+ * Detects whether a TrueType/OpenType font binary contains a given SFNT table
+ * (e.g. `fvar` for variable fonts).
+ *
+ * `@pdf-lib/fontkit@1.1.1` corrupts the `glyf` table (odd-length byte
+ * misalignment, missing/garbled glyphs in Ghostscript and RIPs) when subsetting
+ * variable TrueType fonts such as `PretendardVariable.ttf`.
+ *
+ * @param bytes - Raw font file bytes.
+ * @param tableTag - Four-character ASCII SFNT table tag.
+ * @returns True when the font has a valid SFNT header containing `tableTag`.
+ * @throws This function does not throw.
+ */
+const hasSfntTable = (bytes: Uint8Array, tableTag: string): boolean => {
+  if (bytes.byteLength < 12 || tableTag.length !== 4) return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const sfntVersion = view.getUint32(0, false);
+  const isKnownSfnt =
+    sfntVersion === 0x00010000 // TrueType
+    || sfntVersion === 0x4f54544f // 'OTTO' (CFF/OpenType)
+    || sfntVersion === 0x74727565; // 'true' (Apple TrueType)
+  if (!isKnownSfnt) return false;
+  const numTables = view.getUint16(4, false);
+  const tableDirEnd = 12 + numTables * 16;
+  if (tableDirEnd > bytes.byteLength) return false;
+  for (let i = 0; i < numTables; i++) {
+    const recordOffset = 12 + i * 16;
+    const tag = String.fromCharCode(
+      bytes[recordOffset] ?? 0,
+      bytes[recordOffset + 1] ?? 0,
+      bytes[recordOffset + 2] ?? 0,
+      bytes[recordOffset + 3] ?? 0,
+    );
+    if (tag === tableTag) return true;
+  }
+  return false;
+};
+
+/**
  * Embeds all unique font entries into a chunk `PDFDocument`, assigning unique
  * uppercase subset prefixes in PDF/X-4 mode.
  *
@@ -299,14 +337,26 @@ const embedFonts = async (
     const key = buildFontKey(entry.family);
     if (cache.has(key)) continue;
     const buffer = Buffer.from(entry.base64Data, 'base64');
+    // Variable TTF subsetting in @pdf-lib/fontkit@1.1.1 silently corrupts the
+    // `glyf` table (odd length, 1-byte misalignment, missing glyphs in RIPs).
+    // Embed variable fonts in full instead of subsetting them.
+    const isVariableFont = hasSfntTable(buffer, 'fvar');
+    const shouldSubset = !isVariableFont;
+    if (isVariableFont) {
+      logger.warn('Variable font detected; disabling font subsetting to prevent glyf corruption', {
+        family: entry.family,
+      });
+    }
     let font: PDFFont;
     if (x4ctx !== undefined) {
-      const tag = encodeFontTag(x4ctx.nextFontTag++);
-      const customName = `${tag}+${sanitizePostScriptName(entry.family)}`;
-      font = await pdfDoc.embedFont(buffer, { subset: true, customName });
+      const baseName = sanitizePostScriptName(entry.family);
+      const customName = shouldSubset
+        ? `${encodeFontTag(x4ctx.nextFontTag++)}+${baseName}`
+        : baseName;
+      font = await pdfDoc.embedFont(buffer, { subset: shouldSubset, customName });
       charSets.set(font, new Set(font.getCharacterSet()));
     } else {
-      font = await pdfDoc.embedFont(buffer, { subset: true });
+      font = await pdfDoc.embedFont(buffer, { subset: shouldSubset });
     }
     cache.set(key, font);
   }

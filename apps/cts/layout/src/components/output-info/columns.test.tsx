@@ -25,6 +25,7 @@ const makeOutputInfo = (
   tiffTarget: null,
   pdfStandard: 'NONE',
   pdfx4OutputIntent: null,
+  spotColorPolicy: 'convert-to-process',
   pdfx1aFlattenDpi: null,
   pdfx1aFlattenQuality: null,
   createdAt: '2026-12-27T00:00:00.000Z',

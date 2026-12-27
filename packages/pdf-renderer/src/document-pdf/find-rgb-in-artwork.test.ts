@@ -274,15 +274,19 @@ describe('findRgbInArtworkFile — RGB 아트워크 감지', () => {
       expect(lastProbePath).toBeDefined();
       expect((await readdir(dirname(lastProbePath ?? ''))).some((f) => f === basename(lastProbePath ?? ''))).toBe(false);
 
-      // Uppercase extensions (.EPS / .PDF) are inspected, while .ai is skipped.
+      // Uppercase extensions (.EPS / .PDF) and PDF-compatible .ai files are inspected,
+      // while legacy non-PDF .ai files are skipped.
       const upperEpsPath = join(dir, 'UPPER.EPS');
       const upperPdfPath = join(dir, 'UPPER.PDF');
-      const aiPath = join(dir, 'vector.ai');
+      const pdfAiPath = join(dir, 'vector.ai');
+      const legacyAiPath = join(dir, 'legacy.ai');
       await writeFile(upperEpsPath, '%!PS-Adobe-3.0 EPSF-3.0');
       await writeFile(upperPdfPath, rgbPdf);
-      await writeFile(aiPath, rgbPdf);
+      await writeFile(pdfAiPath, rgbPdf);
+      await writeFile(legacyAiPath, '%!PS-Adobe-3.0\n%%EOF\n');
       await expect(inspectArtworkFileRgb(upperPdfPath)).rejects.toThrow(ArtworkRgbError);
-      await expect(inspectArtworkFileRgb(aiPath)).resolves.toBeUndefined();
+      await expect(inspectArtworkFileRgb(pdfAiPath)).rejects.toThrow(ArtworkRgbError);
+      await expect(inspectArtworkFileRgb(legacyAiPath)).resolves.toBeUndefined();
       lastProbePath = undefined;
       mockConvertArtworkToProbePdf.mockImplementationOnce(async (_src: string, dst: string) => {
         lastProbePath = dst;

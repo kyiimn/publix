@@ -331,7 +331,7 @@ describe('validatePdfx4 — 최종 PDF/X-4 검증기', () => {
       },
       {
         xmp: Buffer.from(base.replace('<xmpMM:RenditionClass>default</xmpMM:RenditionClass>', '<xmpMM:RenditionClass></xmpMM:RenditionClass>'), 'utf8'),
-        expected: /xmpMM:RenditionClass is missing or empty/,
+        expected: /xmpMM:RenditionClass is missing or invalid/,
       },
       {
         xmp: Buffer.from(base.replace('<pdfxid:GTS_PDFXVersion>PDF/X-4</pdfxid:GTS_PDFXVersion>', '<pdfxid:GTS_PDFXVersion>PDF/X-3</pdfxid:GTS_PDFXVersion>'), 'utf8'),
@@ -1359,11 +1359,11 @@ describe('validatePdfx4 — OutputIntent·박스', () => {
       (v) => v.ruleId === 'V-XMP' && v.message.includes('CDATA'),
     )).toBe(true);
 
-    // xmp:MetadataDate !== xmp:ModifyDate is reported under V-XMP even when /Info is omitted
+    // xmp:MetadataDate < xmp:ModifyDate is reported under V-XMP even when /Info is omitted
     const mismatchDateXmp = Buffer.from(
       validText.replace(
         /<xmp:MetadataDate>[^<]*<\/xmp:MetadataDate>/,
-        '<xmp:MetadataDate>2026-12-26T00:00:00Z</xmp:MetadataDate>',
+        '<xmp:MetadataDate>2020-01-01T00:00:00Z</xmp:MetadataDate>',
       ),
       'utf8',
     );
@@ -1378,7 +1378,7 @@ describe('validatePdfx4 — OutputIntent·박스', () => {
     const mismatchReport = await validateBytes(noInfoPdf);
     expect(mismatchReport.passed).toBe(false);
     expect(mismatchReport.violations.some(
-      (v) => v.ruleId === 'V-XMP' && v.message.includes('MetadataDate does not match xmp:ModifyDate'),
+      (v) => v.ruleId === 'V-XMP' && v.message.includes('MetadataDate must not precede xmp:ModifyDate'),
     )).toBe(true);
   });
 });

@@ -46,6 +46,7 @@ const baseResponse: OutputInfoResponse = {
   tiffTarget: null,
   pdfStandard: 'PDFX4',
   pdfx4OutputIntent: 'fogra39',
+  spotColorPolicy: 'convert-to-process',
   pdfx1aFlattenDpi: null,
   pdfx1aFlattenQuality: null,
   createdAt: '2026-12-24T00:00:00.000Z',

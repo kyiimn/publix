@@ -258,7 +258,10 @@ describe('lintPdfx4ArtworkFile — 스니펫 린트', () => {
   });
 
   it('암호화가 아닌 에러 메시지에 "encrypt"가 포함돼도 R-ENCRYPT로 매핑하지 않는다 (M10)', async () => {
-    const loadSpy = vi.spyOn(PDFDocument, 'load').mockRejectedValueOnce(new Error('unexpected encrypt token in xref'));
+    const readerMod = await import('../pdf-buffer-reader.js');
+    const loadSpy = vi
+      .spyOn(readerMod, 'createPdfBufferDocumentReader')
+      .mockRejectedValueOnce(new Error('unexpected encrypt token in xref'));
     try {
       await expect(
         lintPdfx4ArtworkFile(new Uint8Array([1, 2, 3]), { outputIntentProfileId: OUTPUT_INTENT_ID }),
@@ -269,8 +272,11 @@ describe('lintPdfx4ArtworkFile — 스니펫 린트', () => {
   });
 
   it('암호화된 PDF는 R-ENCRYPT 위반을 반환한다 (L1)', async () => {
+    const body =
+      '%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n3 0 obj\n<< /Filter /Standard /V 1 /R 2 /O (01234567890123456789012345678901) /U (01234567890123456789012345678901) /P -4 >>\nendobj\n';
+    const xrefOffset = Buffer.byteLength(body, 'latin1');
     const encryptedBytes = Buffer.from(
-      '%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n3 0 obj\n<< /Filter /Standard /V 1 /R 2 /O (01234567890123456789012345678901) /U (01234567890123456789012345678901) /P -4 >>\nendobj\nxref\n0 4\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \ntrailer\n<< /Size 4 /Root 1 0 R /Encrypt 3 0 R >>\nstartxref\n250\n%%EOF',
+      `${body}xref\n0 4\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \ntrailer\n<< /Size 4 /Root 1 0 R /Encrypt 3 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`,
       'latin1',
     );
     const violations = await lintPdfx4ArtworkFile(encryptedBytes, { outputIntentProfileId: OUTPUT_INTENT_ID });

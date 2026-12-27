@@ -51,7 +51,7 @@
  * @module output-info/output-info.response
  */
 
-import type { PdfOutputIntentPresetId, PdfStandard } from '@publix/dto';
+import type { PdfOutputIntentPresetId, PdfStandard, SpotColorPolicySetting } from '@publix/dto';
 import type { OutputTarget } from './output-info.schema.js';
 
 /** Single output info item. */
@@ -71,6 +71,8 @@ export type OutputInfoResponse = {
   pdfStandard: PdfStandard;
   /** Validated preset ID, or raw legacy DB value preserved for UI warning display. */
   pdfx4OutputIntent: PdfOutputIntentPresetId | (string & {}) | null;
+  /** Spot colour policy (`'convert-to-process'` by default when PDF standard is `'NONE'`). */
+  spotColorPolicy: SpotColorPolicySetting;
   /** PDF/X-1a flatten resolution (DPI), or `null` for the server default (300). */
   pdfx1aFlattenDpi: number | null;
   /** PDF/X-1a flatten quality (0~100), or `null` for the server default (100). */

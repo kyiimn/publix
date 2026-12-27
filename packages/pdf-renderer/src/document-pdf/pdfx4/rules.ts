@@ -2944,11 +2944,13 @@ export const evaluateContentOperations = (
       case 'sc':
       case 'SC': {
         const activeCs = op.name === 'SC' ? tracker.state.strokeCS : tracker.state.fillCS;
+        // Per PDF Reference 1.6 Table 4.24 / ISO 32000-1 Table 74, SC/sc are permitted
+        // for Device, CalGray, CalRGB, Lab, ICCBased, and Indexed colour spaces.
+        // Only Pattern, Separation, and DeviceN require SCN/scn.
         if (
           activeCs.kind === 'pattern'
           || activeCs.kind === 'separation'
           || activeCs.kind === 'devicen'
-          || activeCs.kind === 'icc'
         ) {
           violations.push(
             violation(
@@ -3117,6 +3119,11 @@ export const evaluateContentOperations = (
       case "'":
       case '"':
       case 'TJ': {
+        if (textObjectDepth === 0) {
+          violations.push(
+            violation('R-OPERATOR', `${op.name} operator is only permitted inside a BT/ET text object`, ctx.location),
+          );
+        }
         const { strings, invalidTjArray } = extractTextOperandStrings(op);
         if (invalidTjArray) {
           violations.push(
