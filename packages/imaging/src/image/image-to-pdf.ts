@@ -15,6 +15,7 @@ import * as path from 'node:path';
 import { promisify } from 'node:util';
 import { createLogger, getTempDir, isFileValid, quietUnlinkAsync } from '@publix/core';
 import { getIccProfileId, inspectIccProfile } from '../color/icc-profile.js';
+import { getStandardSrgbIccProfile } from '../icc/srgb-profile.js';
 
 const execFileAsync = promisify(execFile);
 const logger = createLogger('ImageToPdf');
@@ -48,11 +49,18 @@ export type Pdfx4ArtworkOptions = {
    */
   profile?: 'pdfx4' | 'pdfx1a';
   /**
-   * When true, assumes sRGB for untagged RGB/sRGB raster inputs and records
-   * structured warning `R-ARTWORK-UNTAGGED-RGB` when falling back to plain
-   * `-colorspace CMYK` (default: `false`).
+   * When true, assumes sRGB for untagged RGB/sRGB raster inputs by assigning a
+   * standard sRGB ICC profile and converting to the OutputIntent CMYK profile
+   * (while still logging structured warning `R-ARTWORK-UNTAGGED-RGB`). When
+   * false (default), falls back to plain `-colorspace CMYK`.
    */
   assumeSrgbForUntaggedRgb?: boolean;
+  /**
+   * Optional custom sRGB ICC profile bytes used when
+   * `assumeSrgbForUntaggedRgb` is true. Defaults to
+   * {@link getStandardSrgbIccProfile}.
+   */
+  srgbIccProfile?: Uint8Array;
 };
 
 /** Options accepted by {@link convertImageToPdf}. */
@@ -320,7 +328,7 @@ export const buildGhostscriptPdfx4Args = (options: {
  * conversion based on whether an embedded ICC profile is present and whether
  * it matches the target OutputIntent profile ID.
  *
- * @param options - Raster conversion paths, DPI, and optional ICC profile arguments.
+ * @param options - Raster conversion paths, DPI, and optional input/output ICC profile arguments.
  * @returns Array of `magick` argument lists to execute sequentially.
  * @throws This function does not throw.
  */
@@ -329,6 +337,7 @@ const assembleRasterPdfx4Steps = (options: {
   safeOutputPath: string;
   dpi: number;
   stripIcc: boolean;
+  safeInputIccPath?: string;
   safeOutputIccPath?: string;
 }): ReadonlyArray<readonly [string, ...string[]]> => {
   const base: readonly [string, ...string[]] = ['magick', '-density', String(options.dpi), `${options.safeInputPath}[0]`];
@@ -336,6 +345,7 @@ const assembleRasterPdfx4Steps = (options: {
   if (options.safeOutputIccPath !== undefined) {
     return [[
       ...base,
+      ...(options.safeInputIccPath !== undefined ? ['-profile', options.safeInputIccPath] : []),
       '-intent',
       'Relative',
       '-black-point-compensation',
@@ -356,8 +366,9 @@ const assembleRasterPdfx4Steps = (options: {
  * Builds ImageMagick arguments for PDF/X-4 raster conversion.
  *
  * - `stripIcc` (profile equals OutputIntent): convert to CMYK and strip ICC/ICM.
- * - `colorConvert` (profile differs): single-step `-profile` transform from
- *   the image's embedded ICC profile to the OutputIntent, then strip ICC/ICM.
+ * - `colorConvert` (profile differs or untagged sRGB is assumed): optional
+ *   `-profile inputIccPath` assignment followed by `-profile outputIccPath`
+ *   conversion to the OutputIntent, then strip ICC/ICM.
  * - neither: unprofiled CMYK conversion.
  *
  * @param options - Conversion options.
@@ -370,10 +381,13 @@ export const buildRasterPdfx4Steps = (options: {
   outputPath: string;
   dpi: number;
   stripIcc: boolean;
-  colorConvert?: { outputIccPath: string };
+  colorConvert?: { inputIccPath?: string; outputIccPath: string };
 }): ReadonlyArray<readonly [string, ...string[]]> => {
   const safeInputPath = normalizeMagickPath(options.inputPath);
   const safeOutputPath = normalizeMagickPath(options.outputPath, { forbidPercent: true });
+  const safeInputIccPath = options.colorConvert?.inputIccPath !== undefined
+    ? normalizeMagickPath(options.colorConvert.inputIccPath)
+    : undefined;
   const safeOutputIccPath = options.colorConvert !== undefined
     ? normalizeMagickPath(options.colorConvert.outputIccPath)
     : undefined;
@@ -382,6 +396,7 @@ export const buildRasterPdfx4Steps = (options: {
     safeOutputPath,
     dpi: options.dpi,
     stripIcc: options.stripIcc,
+    ...(safeInputIccPath !== undefined && { safeInputIccPath }),
     ...(safeOutputIccPath !== undefined && { safeOutputIccPath }),
   });
 };
@@ -603,7 +618,7 @@ export const convertImageToPdf = async (
       }
 
       let stripIcc = false;
-      let colorConvert: { outputIccPath: string } | undefined;
+      let colorConvert: { inputIccPath?: string; outputIccPath: string } | undefined;
       if (hasEmbeddedIccProfile(profilesOutput)) {
         // Unlink unconditionally in finally so partial/0-byte extracted files never leak.
         let iccBytes: Buffer;
@@ -635,15 +650,30 @@ export const convertImageToPdf = async (
           colorConvert = { outputIccPath };
         }
       } else if (/^s?rgb$/i.test(colorspaceOutput)) {
-        logger.warn(
-          'Unprofiled RGB raster image detected; falling back to naive -colorspace CMYK which may cause significant color shifts (embed an ICC profile in the source image for accurate PDF/X-4 conversion)',
-          {
-            code: 'R-ARTWORK-UNTAGGED-RGB',
-            inputPath,
-            colorspace: colorspaceOutput,
-            assumeSrgbForUntaggedRgb: pdfx4.assumeSrgbForUntaggedRgb ?? false,
-          },
-        );
+        if (pdfx4.assumeSrgbForUntaggedRgb === true) {
+          await fs.writeFile(inputIccPath, pdfx4.srgbIccProfile ?? getStandardSrgbIccProfile());
+          await fs.writeFile(outputIccPath, pdfx4.outputIntentIccProfile);
+          colorConvert = { inputIccPath, outputIccPath };
+          logger.warn(
+            'Unprofiled RGB raster image detected; assigning standard sRGB ICC profile and converting to OutputIntent CMYK',
+            {
+              code: 'R-ARTWORK-UNTAGGED-RGB',
+              inputPath,
+              colorspace: colorspaceOutput,
+              assumeSrgbForUntaggedRgb: true,
+            },
+          );
+        } else {
+          logger.warn(
+            'Unprofiled RGB raster image detected; falling back to naive -colorspace CMYK which may cause significant color shifts (embed an ICC profile in the source image for accurate PDF/X-4 conversion)',
+            {
+              code: 'R-ARTWORK-UNTAGGED-RGB',
+              inputPath,
+              colorspace: colorspaceOutput,
+              assumeSrgbForUntaggedRgb: pdfx4.assumeSrgbForUntaggedRgb ?? false,
+            },
+          );
+        }
       } else {
         logger.debug('Raster image has no embedded ICC profile; using -colorspace CMYK', {
           inputPath,
@@ -656,7 +686,12 @@ export const convertImageToPdf = async (
         safeOutputPath,
         dpi: originalDpi,
         stripIcc,
-        ...(colorConvert !== undefined && { safeOutputIccPath: colorConvert.outputIccPath }),
+        ...(colorConvert !== undefined && {
+          safeOutputIccPath: colorConvert.outputIccPath,
+          ...(colorConvert.inputIccPath !== undefined && {
+            safeInputIccPath: colorConvert.inputIccPath,
+          }),
+        }),
       });
       for (const [command, ...args] of steps) {
         await execFileAsync(command, args, IMAGING_EXEC_OPTIONS);

@@ -153,6 +153,15 @@ export const generatePressPdf = async (target: PrintControlTarget): Promise<void
     ) {
       throw new Error(`Invalid pressPdfTarget configuration (uid=${target.uid})`);
     }
+    if (
+      parsedPressTarget !== null
+      && parsedPressTarget.type === 'FTP'
+      && (pdfStandard === 'PDFX4' || pdfStandard === 'PDFX1A')
+    ) {
+      throw new Error(
+        `FTP delivery target is not implemented for ${pdfStandard} output (uid=${target.uid})`,
+      );
+    }
 
     let resolvedDeliveryOutputPath: { outputPath: string; filename: string } | null = null;
     if (hasLocalPressDelivery) {
@@ -198,17 +207,6 @@ export const generatePressPdf = async (target: PrintControlTarget): Promise<void
         }
         logger.log('Press PDF copied to output', { path: outputPath, filename });
       } else if (parsedPressTarget !== null && parsedPressTarget.type === 'FTP') {
-        if (pdfStandard === 'PDFX4' || pdfStandard === 'PDFX1A') {
-          await storage.delete(pressPdfPath).catch((deleteError: unknown) => {
-            logger.warn('Failed to roll back press PDF after unsupported FTP target error', {
-              path: pressPdfPath,
-              error: formatErrorMessage(deleteError),
-            });
-          });
-          throw new Error(
-            `FTP delivery target is not implemented for ${pdfStandard} output (uid=${target.uid})`,
-          );
-        }
         logger.warn(
           'FTP target not yet implemented; skipping delivery copy',
           { uid: target.uid, enablePdf: target.output.enablePdf, pdfStandard },

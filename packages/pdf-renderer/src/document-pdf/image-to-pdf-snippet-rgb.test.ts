@@ -202,17 +202,36 @@ describe('imageToPdfSnippet — AD-7 모든 출력의 RGB 실패', () => {
     await rm(snippetPath, { force: true });
   });
 
-  it('.ai 파일은 AD-7 RGB 우회 경고를 logger.warn으로 남긴다', async () => {
+  it('.ai 파일은 rejectLegacyAi=false에서 AD-7 RGB 우회 경고를 logger.warn으로 남긴다', async () => {
     const cleanBytes = await cleanPdfBytes();
     mocks.convertWriter = async (outputPath) => {
       await writeFile(outputPath, cleanBytes);
     };
     const snippetPath = await imageToPdfSnippet('vector.ai', snippetInput);
     try {
-      expect(mocks.warnCalls.some((args) => String(args[0]).includes('.ai'))).toBe(true);
+      const warning = mocks.warnCalls.find((args) =>
+        (args[1] as Record<string, unknown> | undefined)?.code === 'R-ARTWORK-LEGACY-AI'
+      );
+      expect(warning).toBeDefined();
+      expect(warning?.[0]).toBe('AD-7 RGB probe bypassed for non-PDF legacy .ai file (handled via ImageMagick)');
+      expect((warning?.[1] as Record<string, unknown>).rejectLegacyAi).toBe(false);
       expect(mocks.probeCalls).toHaveLength(0);
     } finally {
       await rm(snippetPath, { force: true });
     }
+  });
+
+  it('rejectLegacyAi=true인 비-PDF 레거시 .ai는 거부 로그를 남기고 R-ARTWORK-LEGACY-AI로 즉시 실패한다', async () => {
+    await expect(
+      imageToPdfSnippet('vector-reject.ai', snippetInput, { rejectLegacyAi: true }),
+    ).rejects.toThrow(/R-ARTWORK-LEGACY-AI/);
+    const warning = mocks.warnCalls.find((args) =>
+      (args[1] as Record<string, unknown> | undefined)?.code === 'R-ARTWORK-LEGACY-AI'
+    );
+    expect(warning).toBeDefined();
+    expect(warning?.[0]).toBe('Rejecting non-PDF legacy .ai file in PDF/X-4 mode');
+    expect((warning?.[1] as Record<string, unknown>).rejectLegacyAi).toBe(true);
+    expect(mocks.getImageMetaCalls).toBe(0);
+    expect(mocks.convertCalls).toHaveLength(0);
   });
 });

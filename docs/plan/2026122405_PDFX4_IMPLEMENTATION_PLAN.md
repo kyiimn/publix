@@ -3274,7 +3274,7 @@ _(신규 `packages/imaging` 표본 테스트 4파일, `packages/pdf-renderer` �
 
 ### 11.36 PDF/X-4 최종 마감 패치(CL-01~CL-14) 구현 및 회귀 검증 기록 (2026-12-27)
 
-> `33d0a2ba77ba0a65b7b669d51e2f39640808d8a7` 재검증 후속으로 확인된 **High 2건 + Medium 8건 + Low 4건(CL-01~CL-14)** 및 누락 경계 테스트를 구현·검증했다. 구현 변경은 현재 작업 트리에 있으며(문서 커밋 `6862bd12` 위), 커밋은 수행하지 않았다.
+> `33d0a2ba77ba0a65b7b669d51e2f39640808d8a7` 재검증 후속으로 확인된 **High 2건 + Medium 8건 + Low 4건(CL-01~CL-14)** 및 누락 경계 테스트를 구현·검증하고 커밋 `f100841c`(`fix: close PDF/X-4 final validation defects (CL-01~CL-14)`)로 기록했다. (후속 정리 PR-01~PR-04는 §11.37 참조.)
 
 1. **WP-1 — CMap 인터프리터·프리디파인드 로더 (`cmap-parser.ts`, `cjk-cmaps/predefined-cmaps.ts`):**
    - **CL-01**: `lookupRangeCid`에 `incrementByOffset` 기본값 `true` 추가. `cidrange`는 `cidStart + (code - low)`를 유지하고 `notdefrange`는 ISO 32000-1 §9.7.5.4에 따라 고정 `cidStart`를 반환하도록 `lookupNotdefInChain` 호출을 수정.
@@ -3302,4 +3302,32 @@ _(신규 `packages/imaging` 표본 테스트 4파일, `packages/pdf-renderer` �
      - `pnpm --filter @publix/pdf-renderer test` — **60/60 파일, 642/642 테스트 통과**.
      - `pnpm --filter @publix/pdf-renderer lint` — 해당 패키지에 `lint` 스크립트가 없어 실행 불가(`ERR_PNPM_RECURSIVE_RUN_NO_SCRIPT`).
      - `git diff --check` — **이상 없음**.
-     - 구현 변경 커밋: 미수행(작업 트리 변경 상태).
+     - 구현 변경 커밋: `f100841c` (`fix: close PDF/X-4 final validation defects (CL-01~CL-14)`).
+
+### 11.37 PDF/X-4 잔여 결함 마감 패치(PR-01~PR-04) 구현 및 회귀 검증 기록 (2026-12-27)
+
+> `f100841cad403bdb5345bd11a218f71aeffe7f25` 검증 후속으로 확인된 **Medium 1건 + Low 2건(PR-01~PR-03)** 및 로그 문구 정리(PR-04)를 구현·검증했다. `assumeSrgbForUntaggedRgb`의 No-Op을 제거하고, 호스트 OS ICC 경로에 의존하지 않는 결정적 표준 sRGB v2.1 ICC 프로파일을 제공했다.
+
+1. **PR-01 — `assumeSrgbForUntaggedRgb: true` 실제 sRGB→CMYK ICC 변환 연결:**
+   - `packages/imaging/src/icc/srgb-profile.ts` (신규): IEC 61966-2.1 sRGB v2.1 ICC 프로파일 생성기 `getStandardSrgbIccProfile()` 추가. D50 Bradford 변환 원색 좌표(`rXYZ`/`gXYZ`/`bXYZ`), `wtpt`, 1024-entry sRGB TRC(`rTRC`/`gTRC`/`bTRC`), `cprt`, `desc` 태그를 포함한 결정적 프로파일(2,524 bytes)을 메모리 캐시. `packages/imaging/src/icc/index.ts` 및 `packages/imaging/src/index.ts` 공개 export 추가.
+   - `packages/imaging/src/image/image-to-pdf.ts`: `Pdfx4ArtworkOptions.srgbIccProfile?: Uint8Array` 오버라이드 및 JSDoc 정정. `assembleRasterPdfx4Steps`/`buildRasterPdfx4Steps`의 `colorConvert`에 `inputIccPath?: string`을 추가해 `-profile <input> -intent Relative -black-point-compensation -profile <output> +profile icc,icm` 변환을 구성.
+   - 무프로파일 RGB(`sRGB`/`RGB`) 입력에서 `assumeSrgbForUntaggedRgb: true`이면 표준 sRGB 프로파일을 임시 `inputIccPath`에 기록하고 `outputIntentIccProfile`을 `outputIccPath`에 기록해 실제 ICC 변환을 수행(`R-ARTWORK-UNTAGGED-RGB` 경고 유지, 메시지를 "assigning standard sRGB ICC profile and converting to OutputIntent CMYK"로 정정). `false`(기본값)는 기존 `-colorspace CMYK` 폴백 유지. 임시 파일은 기존 `finally`에서 정리.
+2. **PR-02 — `press.ts` PDFX4/PDFX1A + FTP fail-fast:**
+   - `apps/cts/pdf-gen/src/press/press.ts`: `parsedPressTarget` 확정 및 unparseable 검증 직후(`generateDocumentPdf`·스토리지 복사 전)에 `PDFX4`/`PDFX1A` + `FTP` 오류를 즉시 throw하도록 이동. 사후 `storage.delete` 롤백 분기 제거, `NONE` FTP 경고 후 스킵 경로는 유지.
+   - `apps/cts/pdf-gen/src/press/press.test.ts`: `PDFX4`/`PDFX1A` + FTP에서 `generateDocumentPdf`/`storage.copyRaw`/`storage.delete` 0회, `updateStatus('pc-1','PRESS_PDF_GEN',1)` 기대값으로 갱신. `NONE` + FTP 기존 진행 테스트 유지 확인.
+3. **PR-03 — `image-to-pdf-snippet.ts` 레거시 `.ai` 로그 정합화:**
+   - `packages/pdf-renderer/src/document-pdf/image-to-pdf-snippet.ts`: `rejectLegacyAi === true`이면 `'Rejecting non-PDF legacy .ai file in PDF/X-4 mode'`, 아니면 기존 `'AD-7 RGB probe bypassed ...'` 경고를 남기고 구조화 필드 `rejectLegacyAi`를 실제 값으로 전달.
+   - `packages/pdf-renderer/src/document-pdf/image-to-pdf-snippet-rgb.test.ts`: `rejectLegacyAi: true` 거부 로그·즉시 실패(`R-ARTWORK-LEGACY-AI`, 변환 0회) 및 `false` 우회 로그 케이스 검증 추가.
+4. **PR-04 — 구현 계획서 로그 정정 및 부수 정리:**
+   - 본 문서 §11.36의 "커밋 미수행" 문구를 실제 커밋 `f100841c`로 정정하고 본 §11.37을 추가.
+   - 검증 게이트 수행 중 선행 드리프트로 실패하던 `apps/cts/pdf-gen/src/lib/print-control.test.ts`의 `spotColorPolicy` 기대값(select/result/log)을 실제 `fetchPrintControl` 매핑에 맞게 갱신.
+5. **회귀 테스트 및 검증 결과:**
+   - `packages/imaging/src/image/image-to-pdf.test.ts`: `getStandardSrgbIccProfile()`의 `inspectIccProfile`(`mntr`/`RGB `/`2.1.0`, 필수 태그) 검증, `buildRasterPdfx4Steps` input/output `-profile` 순서 검증, `assumeSrgbForUntaggedRgb: true` 시 두 `-profile` 인자·`R-ARTWORK-UNTAGGED-RGB` 경고·임시 ICC 정리 검증, `false` 기본 폴백 검증 추가.
+   - 실제 ImageMagick 검증: 생성 프로파일을 `magick -profile ... -intent Relative -black-point-compensation -profile ISOcoated_v2_eci.icc +profile icc,icm`에 적용해 `rgb(204,51,26)` → `cmyk(9,225,238,31)` (≈ `[3.53, 88.24, 93.33, 12.16]%`) 변환 확인.
+   - 검증 결과:
+     - `pnpm --filter @publix/imaging typecheck` — **오류 0건**.
+     - `pnpm --filter @publix/imaging test` — **24/24 파일, 243/243 테스트 통과**.
+     - `pnpm --filter @publix/pdf-renderer typecheck` — **오류 0건**.
+     - `pnpm --filter @publix/pdf-renderer test` — **60/60 파일, 643/643 테스트 통과**.
+     - `pnpm --filter @publix/cts-pdf-gen typecheck` — **오류 0건**.
+     - `pnpm --filter @publix/cts-pdf-gen test` — **4/4 파일, 51/51 테스트 통과**.

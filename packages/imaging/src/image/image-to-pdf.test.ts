@@ -4,16 +4,33 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getIccProfileId } from '../color/icc-profile.js';
+import { getIccProfileId, hasIccTag, inspectIccProfile } from '../color/icc-profile.js';
+import { getStandardSrgbIccProfile } from '../icc/srgb-profile.js';
 
 const mocks = vi.hoisted(() => ({
   calls: [] as Array<{ command: string; args: string[]; options?: unknown }>,
+  warnCalls: [] as unknown[][],
   impl: async (
     _command: string,
     _args: string[],
     _options?: unknown,
   ): Promise<{ stdout: string; stderr: string }> => ({ stdout: '', stderr: '' }),
 }));
+
+vi.mock('@publix/core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@publix/core')>();
+  return {
+    ...actual,
+    createLogger: () => ({
+      debug: vi.fn(),
+      log: vi.fn(),
+      warn: vi.fn((...args: unknown[]) => {
+        mocks.warnCalls.push(args);
+      }),
+      error: vi.fn(),
+    }),
+  };
+});
 
 vi.mock('node:child_process', async () => {
   const { promisify } = await import('node:util');
@@ -82,6 +99,7 @@ const writeMockOutput = async (command: string, args: string[], bytes: string | 
 
 beforeEach(() => {
   mocks.calls.length = 0;
+  mocks.warnCalls.length = 0;
   mocks.impl = async (command, args) => {
     await writeMockOutput(command, args);
     return { stdout: '', stderr: '' };
@@ -588,5 +606,127 @@ describe('image-to-pdf — 래스터 ICC 판단·색관리 변환', () => {
       pdfx4: { outputIntentProfileId: OUTPUT_INTENT_ID, outputIntentIccProfile: ICC_BYTES },
     })).rejects.toThrow(/\/in\.tif.*R-ARTWORK-COLOR-UNDETERMINED/);
     expect(existsSync(tempInputPath)).toBe(false);
+  });
+});
+
+describe('PR-01: standard sRGB ICC profile & assumeSrgbForUntaggedRgb', () => {
+  it('getStandardSrgbIccProfile()은 inspectIccProfile을 통과하는 mntr/RGB v2.1 프로파일을 반환한다', () => {
+    const profile = getStandardSrgbIccProfile();
+    const info = inspectIccProfile(profile);
+    expect(info.deviceClass).toBe('mntr');
+    expect(info.colorSpace).toBe('RGB ');
+    expect(info.version).toBe('2.1.0');
+    expect(info.isPdfx4CmykOutputProfile).toBe(false);
+    for (const tag of ['desc', 'cprt', 'wtpt', 'rXYZ', 'gXYZ', 'bXYZ', 'rTRC', 'gTRC', 'bTRC']) {
+      expect(hasIccTag(profile, tag), tag).toBe(true);
+    }
+    expect(getStandardSrgbIccProfile().equals(profile)).toBe(true);
+  });
+
+  it('buildRasterPdfx4Steps: input/output colorConvert는 -profile input -intent Relative -black-point-compensation -profile output +profile icc,icm 순서를 사용한다', () => {
+    const steps = buildRasterPdfx4Steps({
+      inputPath: '/in.tif',
+      outputPath: '/out.pdf',
+      dpi: 300,
+      stripIcc: false,
+      colorConvert: { inputIccPath: '/in.icc', outputIccPath: '/out.icc' },
+    });
+    const args: readonly string[] = steps[0] ?? [];
+    const firstProfile = args.indexOf('-profile');
+    expect(firstProfile).toBeGreaterThan(-1);
+    expect(args.slice(firstProfile, firstProfile + 9)).toEqual([
+      '-profile',
+      '/in.icc',
+      '-intent',
+      'Relative',
+      '-black-point-compensation',
+      '-profile',
+      '/out.icc',
+      '+profile',
+      'icc,icm',
+    ]);
+    expect(args.filter((token) => token === '-profile')).toHaveLength(2);
+  });
+
+  it('untagged RGB + assumeSrgbForUntaggedRgb=true이면 표준 sRGB ICC를 할당해 OutputIntent CMYK로 변환하고 경고·임시 파일 정리를 수행한다', async () => {
+    const outPath = join(testOutDir, 'assume-srgb-out.pdf');
+    let inputIccPath = '';
+    let outputIccPath = '';
+    let inputIccBytes: Buffer | undefined;
+    let outputIccBytes: Buffer | undefined;
+    mocks.impl = async (command, args) => {
+      if (command === 'magick' && args[0] === 'identify') {
+        return { stdout: '\nsRGB', stderr: '' };
+      }
+      if (command === 'magick' && args.includes('-profile')) {
+        const firstProfile = args.indexOf('-profile');
+        inputIccPath = args[firstProfile + 1] ?? '';
+        const secondProfile = args.indexOf('-profile', firstProfile + 1);
+        outputIccPath = args[secondProfile + 1] ?? '';
+        inputIccBytes = await readFile(inputIccPath);
+        outputIccBytes = await readFile(outputIccPath);
+      }
+      await writeMockOutput(command, args);
+      return { stdout: '', stderr: '' };
+    };
+    await convertImageToPdf('/in.tif', outPath, 300, {
+      pdfx4: {
+        outputIntentProfileId: OUTPUT_INTENT_ID,
+        outputIntentIccProfile: ICC_BYTES,
+        assumeSrgbForUntaggedRgb: true,
+      },
+    });
+    const convertCall = mocks.calls.find((call) => call.command === 'magick' && call.args.includes('-profile'));
+    const args = convertCall?.args ?? [];
+    const firstProfile = args.indexOf('-profile');
+    expect(args.slice(firstProfile, firstProfile + 9)).toEqual([
+      '-profile',
+      inputIccPath,
+      '-intent',
+      'Relative',
+      '-black-point-compensation',
+      '-profile',
+      outputIccPath,
+      '+profile',
+      'icc,icm',
+    ]);
+    expect(inputIccPath).not.toBe('');
+    expect(outputIccPath).not.toBe('');
+    expect(inputIccPath).not.toBe(outputIccPath);
+    expect(inputIccBytes?.equals(getStandardSrgbIccProfile())).toBe(true);
+    expect(outputIccBytes?.equals(Buffer.from(ICC_BYTES))).toBe(true);
+    expect(existsSync(inputIccPath)).toBe(false);
+    expect(existsSync(outputIccPath)).toBe(false);
+    const warning = mocks.warnCalls.find((call) =>
+      (call[1] as Record<string, unknown> | undefined)?.code === 'R-ARTWORK-UNTAGGED-RGB'
+    );
+    expect(warning).toBeDefined();
+    expect(String(warning?.[0])).toContain('assigning standard sRGB ICC profile');
+    expect((warning?.[1] as Record<string, unknown>).assumeSrgbForUntaggedRgb).toBe(true);
+  });
+
+  it('untagged RGB + assumeSrgbForUntaggedRgb=false(기본값)이면 기존 -colorspace CMYK 폴백을 유지한다', async () => {
+    const outPath = join(testOutDir, 'untagged-rgb-fallback.pdf');
+    mocks.impl = async (command, args) => {
+      if (command === 'magick' && args[0] === 'identify') {
+        return { stdout: '\nsRGB', stderr: '' };
+      }
+      await writeMockOutput(command, args);
+      return { stdout: '', stderr: '' };
+    };
+    await convertImageToPdf('/in.tif', outPath, 300, {
+      pdfx4: { outputIntentProfileId: OUTPUT_INTENT_ID, outputIntentIccProfile: ICC_BYTES },
+    });
+    const convertCall = mocks.calls.find((call) => call.command === 'magick' && call.args.includes('-compress'));
+    expect(convertCall?.args).toContain('-colorspace');
+    expect(convertCall?.args).toContain('CMYK');
+    expect(convertCall?.args).not.toContain('-profile');
+    expect(convertCall?.args).not.toContain('+profile');
+    const warning = mocks.warnCalls.find((call) =>
+      (call[1] as Record<string, unknown> | undefined)?.code === 'R-ARTWORK-UNTAGGED-RGB'
+    );
+    expect(warning).toBeDefined();
+    expect(String(warning?.[0])).toContain('falling back to naive');
+    expect((warning?.[1] as Record<string, unknown>).assumeSrgbForUntaggedRgb).toBe(false);
   });
 });
