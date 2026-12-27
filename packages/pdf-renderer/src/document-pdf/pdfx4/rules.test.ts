@@ -1580,7 +1580,10 @@ describe('EX-F08: OutputIntent-driven DeviceN process colour space and RGB spot 
           spotRegistry: createSpotColorRegistry(),
         },
       );
-      expect(violations.some((v) => v.ruleId === 'R-CS-DEVICEN')).toBe(true);
+      const devicenViolation = violations.find((v) => v.ruleId === 'R-CS-DEVICEN');
+      expect(devicenViolation).toBeDefined();
+      expect(devicenViolation?.message).toContain('OutputIntent printing condition');
+      expect(devicenViolation?.message).not.toContain('CMYK printing condition');
     }
   });
 
@@ -1590,7 +1593,7 @@ describe('EX-F08: OutputIntent-driven DeviceN process colour space and RGB spot 
       name: 'SpotRGB',
       alternate: { kind: 'device', name: 'DeviceRGB' },
       alternateNode: name('DeviceRGB'),
-      tintTransform: makeTintTransform(),
+      tintTransform: makeTintTransform(3),
     });
     const rgbIntent = evaluateFinalColorSpace(makeSpot(), {
       location: 'test',
@@ -1598,7 +1601,7 @@ describe('EX-F08: OutputIntent-driven DeviceN process colour space and RGB spot 
       spotColorPolicy: 'preserve',
       spotRegistry: createSpotColorRegistry(),
     });
-    expect(rgbIntent.some((v) => v.ruleId === 'R-CS-DEVICE')).toBe(false);
+    expect(rgbIntent).toEqual([]);
     const cmykIntent = evaluateFinalColorSpace(makeSpot(), {
       location: 'test',
       outputIntentColorSpace: 'CMYK',

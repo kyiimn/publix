@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidHttpUrl } from "@publix/core";
 import {
   PDFX1A_FLATTEN_DPI_RANGE_MESSAGE,
   PDFX1A_FLATTEN_QUALITY_RANGE_MESSAGE,
@@ -42,7 +43,7 @@ export const externalOutputProfileRefSchema = z
         return major >= 1 && major <= 4;
       }, { message: "iccVersionHex major version must be 1..4." }),
     urls: z
-      .array(z.string().refine((value) => /^https?:\/\/\S+$/.test(value)))
+      .array(z.string().refine(isValidHttpUrl, { message: "URL must be a valid http(s) URL." }))
       .min(1),
   })
   .strict();

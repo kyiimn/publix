@@ -10,7 +10,7 @@
  */
 
 import { open } from 'node:fs/promises';
-import { createLogger } from '@publix/core';
+import { createLogger, isValidHttpUrl } from '@publix/core';
 import { inspectIccProfile, isPdfx4OutputIntentProfileClass } from '@publix/imaging';
 import {
   assertFileUnchanged,
@@ -100,8 +100,8 @@ const assertValidExternalOutputProfileRef = (
     throw new Error('externalProfileRef urls must contain at least one URL');
   }
   for (const url of ref.urls) {
-    if (!/^https?:\/\/\S+$/.test(url)) {
-      throw new Error(`externalProfileRef URL must use http:// or https://: "${url}"`);
+    if (!isValidHttpUrl(url)) {
+      throw new Error(`externalProfileRef URL must be a valid http:// or https:// URL with a hostname: "${url}"`);
     }
   }
   if (ref.profileCs !== iccInfo.colorSpace) {

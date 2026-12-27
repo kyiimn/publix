@@ -90,7 +90,7 @@ const assertValidXmlText = (value: string, field: string): string => {
  * @returns Escaped text safe for XML content.
  * @throws This function does not throw.
  */
-const escapeXml = (value: string): string =>
+export const escapeXml = (value: string): string =>
   value
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')

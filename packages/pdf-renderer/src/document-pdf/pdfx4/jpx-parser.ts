@@ -191,6 +191,8 @@ type Jp2hParseState = {
   colorSpecs: JpxColorSpec[];
   channelDefs: JpxChannelDef[];
   hasPalette: boolean;
+  hasCmap: boolean;
+  pclrChannelCount?: number;
   paletteChannelCount?: number;
   paletteEntries?: number;
   paletteBitsPerChannel?: number[];
@@ -304,6 +306,7 @@ const parseJp2hBoxes = (
         cursor += CDEF_ENTRY_BYTES;
       }
     } else if (header.type === 'pclr') {
+      if (state.hasPalette) return 'Duplicate pclr box';
       if (payloadLen < PCLR_HEADER_BYTES) return 'Truncated pclr box';
       const p = header.payloadStart;
       const entries = view.getUint16(p, false);
@@ -319,30 +322,44 @@ const parseJp2hBoxes = (
       }
       const paletteBitsPerChannel: number[] = [];
       let paletteHasSignedChannel = false;
+      let bytesPerEntry = 0;
       for (let i = 0; i < channelCount; i += 1) {
         const b = bytes[p + PCLR_HEADER_BYTES + i] ?? 0;
         const signed = (b & SIGNED_BIT) !== 0;
         if (signed) paletteHasSignedChannel = true;
-        paletteBitsPerChannel.push((b & BITS_MASK) + 1);
+        const bits = (b & BITS_MASK) + 1;
+        paletteBitsPerChannel.push(bits);
+        bytesPerEntry += Math.ceil(bits / 8);
+      }
+      const minPayloadLen = PCLR_HEADER_BYTES + channelCount + entries * bytesPerEntry;
+      if (payloadLen < minPayloadLen) {
+        return `Truncated pclr palette table (expected at least ${minPayloadLen} bytes, got ${payloadLen})`;
       }
       state.hasPalette = true;
+      state.pclrChannelCount = channelCount;
       state.paletteEntries = entries;
-      state.paletteChannelCount = channelCount;
       state.paletteBitsPerChannel = paletteBitsPerChannel;
       state.paletteHasSignedChannel = paletteHasSignedChannel;
     } else if (header.type === 'cmap') {
-      if (payloadLen % CMAP_ENTRY_BYTES !== 0) return 'Truncated cmap box';
+      if (state.hasCmap) return 'Duplicate cmap box';
+      if (payloadLen === 0 || payloadLen % CMAP_ENTRY_BYTES !== 0) {
+        return 'Truncated or empty cmap box';
+      }
+      state.hasCmap = true;
       let cursor = header.payloadStart;
       const mappingCount = payloadLen / CMAP_ENTRY_BYTES;
       for (let i = 0; i < mappingCount; i += 1) {
+        const mappingType = bytes[cursor + UINT16_BYTES] ?? 0;
+        if (mappingType !== 0 && mappingType !== 1) {
+          return `Invalid cmap mappingType ${mappingType}`;
+        }
         state.componentMappings.push({
           componentIndex: view.getUint16(cursor, false),
-          mappingType: bytes[cursor + UINT16_BYTES] ?? 0,
+          mappingType,
           paletteColumn: bytes[cursor + UINT16_BYTES + 1] ?? 0,
         });
         cursor += CMAP_ENTRY_BYTES;
       }
-      state.paletteChannelCount = state.componentMappings.length;
     }
     offset = header.boxEnd;
   }
@@ -386,10 +403,12 @@ export const parseJpxStream = (bytes: Uint8Array): JpxParseResult => {
     colorSpecs: [],
     channelDefs: [],
     hasPalette: false,
+    hasCmap: false,
     componentMappings: [],
   };
   let brand: string | undefined;
   let hasFtyp = false;
+  let hasJp2h = false;
   let bpccLengthOk = true;
   const boxCounter = { count: 0 };
   let offset = SIGNATURE_BOX_LENGTH;
@@ -409,6 +428,8 @@ export const parseJpxStream = (bytes: Uint8Array): JpxParseResult => {
       brand = readAscii4(bytes, header.payloadStart);
       hasFtyp = true;
     } else if (header.type === 'jp2h') {
+      if (hasJp2h) return { ok: false, reason: 'Duplicate jp2h box' };
+      hasJp2h = true;
       const error = parseJp2hBoxes(
         bytes,
         view,
@@ -430,9 +451,32 @@ export const parseJpxStream = (bytes: Uint8Array): JpxParseResult => {
   if (state.numComponents === 0) {
     return { ok: false, reason: 'Invalid ihdr numComponents 0' };
   }
-  const effectiveChannelCount = state.hasPalette && state.paletteChannelCount !== undefined
-    ? state.paletteChannelCount
-    : state.numComponents;
+  const pclrColumnCount = state.pclrChannelCount;
+  if (state.hasCmap) {
+    for (const mapping of state.componentMappings) {
+      if (mapping.componentIndex >= state.numComponents) {
+        return {
+          ok: false,
+          reason: `cmap componentIndex ${mapping.componentIndex} out of range (numComponents ${state.numComponents})`,
+        };
+      }
+      if (mapping.mappingType === 1) {
+        if (!state.hasPalette || pclrColumnCount === undefined) {
+          return { ok: false, reason: 'cmap palette mapping (MTYP=1) requires a pclr box' };
+        }
+        if (mapping.paletteColumn >= pclrColumnCount) {
+          return {
+            ok: false,
+            reason: `cmap paletteColumn ${mapping.paletteColumn} out of range (pclr channels ${pclrColumnCount})`,
+          };
+        }
+      }
+    }
+    state.paletteChannelCount = state.componentMappings.length;
+  } else if (state.hasPalette && pclrColumnCount !== undefined) {
+    state.paletteChannelCount = pclrColumnCount;
+  }
+  const effectiveChannelCount = state.paletteChannelCount ?? state.numComponents;
   for (const def of state.channelDefs) {
     if (def.channelIndex >= effectiveChannelCount) {
       return { ok: false, reason: `cdef channelIndex ${def.channelIndex} out of range` };

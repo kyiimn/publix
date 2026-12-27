@@ -825,5 +825,9 @@ describe('EX-13: PDF/X-4p /DestOutputProfileRef 스탬프', () => {
       .rejects.toThrow(/major version must be 1\.\.4/);
     await expect(stampPdfx4(makePdf4pOptions(inputPath, outputPath, OUTPUT_INTENT, { urls: ['https://example.com/a b.icc'] })))
       .rejects.toThrow('http:// or https://');
+    for (const invalidUrl of ['https://x', 'https://']) {
+      await expect(stampPdfx4(makePdf4pOptions(inputPath, outputPath, OUTPUT_INTENT, { urls: [invalidUrl] })))
+        .rejects.toThrow(/valid http:\/\/ or https:\/\/ URL/);
+    }
   });
 });

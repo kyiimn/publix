@@ -127,8 +127,13 @@ const buildPclr = (options: {
 } = {}): Buffer => {
   const entries = options.entries ?? 16;
   const channelCount = options.channelCount ?? 3;
-  const bitDepths = options.bitDepths ?? Array.from({ length: channelCount }, () => 7);
-  const payload = Buffer.alloc(3 + bitDepths.length);
+  const providedBitDepths = options.bitDepths ?? Array.from({ length: channelCount }, () => 7);
+  const bitDepths = Array.from({ length: channelCount }, (_, index) => providedBitDepths[index] ?? 7);
+  const bytesPerEntry = bitDepths.reduce(
+    (sum, descriptor) => sum + Math.ceil((((descriptor & 0x7f) + 1)) / 8),
+    0,
+  );
+  const payload = Buffer.alloc(3 + channelCount + entries * bytesPerEntry);
   payload.writeUInt16BE(entries, 0);
   payload[2] = channelCount;
   bitDepths.forEach((value, index) => {
@@ -312,7 +317,36 @@ describe('parseJpxStream — pure TS JP2/JPX box parser', () => {
     if (pclrOnly.ok) expect(pclrOnly.paletteChannelCount).toBe(3);
     const badCmap = parseJpxStream(buildSyntheticJp2({ cmap: buildBox('cmap', Buffer.from([0, 0, 1])) }));
     expect(badCmap.ok).toBe(false);
-    if (!badCmap.ok) expect(badCmap.reason).toContain('Truncated cmap');
+    if (!badCmap.ok) expect(badCmap.reason).toBe('Truncated or empty cmap box');
+  });
+
+  it('rejects truncated pclr palette LUT and duplicate pclr/jp2h boxes (EX-G04)', () => {
+    const truncatedLut = parseJpxStream(buildSyntheticJp2({
+      pclr: buildBox('pclr', Buffer.from([1, 0, 3, 7, 7, 7])),
+    }));
+    expect(truncatedLut.ok).toBe(false);
+    if (!truncatedLut.ok) expect(truncatedLut.reason).toContain('Truncated pclr palette table');
+
+    const signature = Buffer.from([0, 0, 0, 12, 0x6a, 0x50, 0x20, 0x20, 0x0d, 0x0a, 0x87, 0x0a]);
+    const ftyp = buildBox('ftyp', Buffer.concat([Buffer.from('jp2 '), Buffer.alloc(4)]));
+    const ihdr = buildIhdr({ width: 1, height: 1, numComponents: 1, bpcByte: 7 });
+    const colr = buildColr({ meth: 1, enumCs: 16 });
+    const duplicatePclr = parseJpxStream(Buffer.concat([
+      signature,
+      ftyp,
+      buildBox('jp2h', Buffer.concat([ihdr, buildPclr({ entries: 1 }), buildPclr({ entries: 1 }), colr])),
+    ]));
+    expect(duplicatePclr.ok).toBe(false);
+    if (!duplicatePclr.ok) expect(duplicatePclr.reason).toBe('Duplicate pclr box');
+
+    const duplicateJp2h = parseJpxStream(Buffer.concat([
+      signature,
+      ftyp,
+      buildBox('jp2h', Buffer.concat([ihdr, colr])),
+      buildBox('jp2h', Buffer.concat([ihdr, colr])),
+    ]));
+    expect(duplicateJp2h.ok).toBe(false);
+    if (!duplicateJp2h.ok) expect(duplicateJp2h.reason).toBe('Duplicate jp2h box');
   });
 
   it('rejects cdef channelIndex out of range and duplicate ihdr/bpcc/ftyp boxes', () => {
@@ -340,6 +374,84 @@ describe('parseJpxStream — pure TS JP2/JPX box parser', () => {
     ]));
     expect(dupBpcc.ok).toBe(false);
     if (!dupBpcc.ok) expect(dupBpcc.reason).toContain('Duplicate bpcc');
+  });
+
+  it('rejects malformed cmap boxes and keeps direct cmap channel count consistent (EX-G05)', () => {
+    const emptyCmap = parseJpxStream(buildSyntheticJp2({ cmap: buildBox('cmap', Buffer.alloc(0)) }));
+    expect(emptyCmap.ok).toBe(false);
+    if (!emptyCmap.ok) expect(emptyCmap.reason).toBe('Truncated or empty cmap box');
+
+    const signature = Buffer.from([0, 0, 0, 12, 0x6a, 0x50, 0x20, 0x20, 0x0d, 0x0a, 0x87, 0x0a]);
+    const ftyp = buildBox('ftyp', Buffer.concat([Buffer.from('jp2 '), Buffer.alloc(4)]));
+    const ihdr = buildIhdr({ width: 1, height: 1, numComponents: 1, bpcByte: 7 });
+    const colr = buildColr({ meth: 1, enumCs: 16 });
+    const palette = buildPclr({ entries: 1, channelCount: 1, bitDepths: [7] });
+    const cmap = buildCmap([{ cmp: 0, mtyp: 1, pcol: 0 }]);
+    const duplicateCmap = parseJpxStream(Buffer.concat([
+      signature,
+      ftyp,
+      buildBox('jp2h', Buffer.concat([ihdr, colr, palette, cmap, cmap])),
+    ]));
+    expect(duplicateCmap.ok).toBe(false);
+    if (!duplicateCmap.ok) expect(duplicateCmap.reason).toBe('Duplicate cmap box');
+
+    const cmpOutOfRange = parseJpxStream(buildSyntheticJp2({
+      numComponents: 1,
+      cmap: buildCmap([{ cmp: 1, mtyp: 0, pcol: 0 }]),
+    }));
+    expect(cmpOutOfRange.ok).toBe(false);
+    if (!cmpOutOfRange.ok) expect(cmpOutOfRange.reason).toContain('cmap componentIndex 1 out of range');
+
+    const invalidMtyp = parseJpxStream(buildSyntheticJp2({
+      cmap: buildCmap([{ cmp: 0, mtyp: 2, pcol: 0 }]),
+    }));
+    expect(invalidMtyp.ok).toBe(false);
+    if (!invalidMtyp.ok) expect(invalidMtyp.reason).toBe('Invalid cmap mappingType 2');
+
+    const paletteMappingWithoutPclr = parseJpxStream(buildSyntheticJp2({
+      numComponents: 1,
+      cmap: buildCmap([{ cmp: 0, mtyp: 1, pcol: 0 }]),
+    }));
+    expect(paletteMappingWithoutPclr.ok).toBe(false);
+    if (!paletteMappingWithoutPclr.ok) {
+      expect(paletteMappingWithoutPclr.reason).toBe('cmap palette mapping (MTYP=1) requires a pclr box');
+    }
+
+    const pcolOutOfRange = parseJpxStream(buildSyntheticJp2({
+      numComponents: 1,
+      pclr: buildPclr({ entries: 1, channelCount: 1, bitDepths: [7] }),
+      cmap: buildCmap([{ cmp: 0, mtyp: 1, pcol: 1 }]),
+    }));
+    expect(pcolOutOfRange.ok).toBe(false);
+    if (!pcolOutOfRange.ok) expect(pcolOutOfRange.reason).toContain('cmap paletteColumn 1 out of range');
+
+    const directCmapNoPclr = parseJpxStream(buildSyntheticJp2({
+      numComponents: 1,
+      cmap: buildCmap([
+        { cmp: 0, mtyp: 0, pcol: 0 },
+        { cmp: 0, mtyp: 0, pcol: 0 },
+        { cmp: 0, mtyp: 0, pcol: 0 },
+      ]),
+      cdef: buildCdef([{ cn: 2, typ: 0, asoc: 1 }]),
+    }));
+    expect(directCmapNoPclr.ok).toBe(true);
+    if (directCmapNoPclr.ok) {
+      expect(directCmapNoPclr.paletteChannelCount).toBe(3);
+      expect(directCmapNoPclr.channelDefs).toEqual([{ channelIndex: 2, channelType: 0, association: 1 }]);
+    }
+
+    const cmapBeforePclr = parseJpxStream(Buffer.concat([
+      signature,
+      ftyp,
+      buildBox('jp2h', Buffer.concat([
+        buildIhdr({ width: 1, height: 1, numComponents: 1, bpcByte: 7 }),
+        colr,
+        buildBox('cmap', Buffer.from([0, 0, 1, 0])),
+        buildPclr({ entries: 1, channelCount: 1, bitDepths: [7] }),
+      ])),
+    ]));
+    expect(cmapBeforePclr.ok).toBe(true);
+    if (cmapBeforePclr.ok) expect(cmapBeforePclr.paletteChannelCount).toBe(1);
   });
 
   it('handles 64-bit XLBox ftyp and EOF-terminated lbox=0 jp2h', () => {

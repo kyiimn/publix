@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +9,7 @@ import { makeMinimalIcc } from '../__test__/icc-fixture.js';
 import { stampPdfx4 } from './stamp-pdfx4.js';
 import { buildPdfx4XmpMetadata, createPdfx4DocumentId } from './xmp-metadata.js';
 import { validatePdfx4 } from './validate-pdfx4.js';
-import { promotePdfx4pToEmbedded } from './promote-pdfx4p.js';
+import { promotePdfx4pToEmbedded, replaceXmpProperty } from './promote-pdfx4p.js';
 import type { Pdfx4OutputIntent } from './types.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -24,9 +24,44 @@ afterAll(async () => {
   await Promise.all(tempDirs.map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
+const makeAttributeFormXmpMetadata = (documentId: string): Buffer => Buffer.from(
+  `<?xpacket begin="\uFEFF" id="W5M0MpCehiHzreSzNTczkc9d"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about=""
+      xmlns:dc="http://purl.org/dc/elements/1.1/"
+      xmlns:pdf="http://ns.adobe.com/pdf/1.3/"
+      xmlns:xmp="http://ns.adobe.com/xap/1.0/"
+      xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+      xmlns:pdfxid="http://www.npes.org/pdfx/ns/id/"
+      pdf:Producer="publix-test"
+      xmp:CreatorTool="publix-test"
+      xmp:CreateDate="2026-12-24T03:04:05Z"
+      xmp:ModifyDate="2026-12-24T03:04:05Z"
+      xmp:MetadataDate="2026-12-24T03:04:05Z"
+      pdf:Trapped="False"
+      xmpMM:DocumentID="uuid:${documentId}"
+      xmpMM:InstanceID="uuid:${documentId}"
+      xmpMM:VersionID="1"
+      xmpMM:RenditionClass="default"
+      pdfxid:GTS_PDFXVersion="PDF/X-4p">
+   <dc:title>
+    <rdf:Alt>
+     <rdf:li xml:lang="x-default">promote</rdf:li>
+    </rdf:Alt>
+   </dc:title>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>
+<?xpacket end="w"?>
+`,
+  'utf8',
+);
+
 const makeInputPdf = async (
   dir: string,
   mutateText?: (text: string) => string,
+  xmpMetadataOverride?: Uint8Array,
 ): Promise<string> => {
   const inputPath = join(dir, 'source.pdf');
   const outputPath = join(dir, 'pdfx4p.pdf');
@@ -56,7 +91,7 @@ const makeInputPdf = async (
   await stampPdfx4({
     inputPath,
     outputPath,
-    xmpMetadata: xmpMetrics,
+    xmpMetadata: xmpMetadataOverride ?? xmpMetrics,
     outputIntent,
     producer: 'publix-test',
     stampedAt: STAMPED_AT,
@@ -138,7 +173,7 @@ describe('EX-15: promotePdfx4pToEmbedded', () => {
     })).rejects.toThrow(/profileClass=mntr, colorSpace=CMYK/);
   });
 
-  it('updates Info/XMP dates, InstanceID, trailer ID[0], and flexible XMP prefixes (EX-F03)', async () => {
+  it('updates Info/XMP dates, InstanceID, trailer ID[1] (preserving ID[0]), and flexible XMP prefixes (EX-F03)', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'promote-pdfx4p-meta-'));
     tempDirs.push(dir);
     const inputPath = await makeInputPdf(dir);
@@ -163,8 +198,8 @@ describe('EX-15: promotePdfx4pToEmbedded', () => {
     expect(instanceId).not.toBe(originalInstance);
     const promotedIdMatch = /\/ID \[\s*<([0-9A-Fa-f]{32})>\s+<([0-9A-Fa-f]{32})>\s*\]/.exec(promotedText);
     expect(promotedIdMatch).not.toBeNull();
-    expect(promotedIdMatch?.[1]).not.toBe(originalIdMatch?.[1]);
-    expect(promotedIdMatch?.[2]).toBe(originalIdMatch?.[2]);
+    expect(promotedIdMatch?.[1]).toBe(originalIdMatch?.[1]);
+    expect(promotedIdMatch?.[2]).not.toBe(originalIdMatch?.[2]);
     expect((await validatePdfx4(outputPath)).passed).toBe(true);
 
     const prefixDir = await mkdtemp(join(tmpdir(), 'promote-pdfx4p-prefix-'));
@@ -176,8 +211,45 @@ describe('EX-15: promotePdfx4pToEmbedded', () => {
       outputPath: prefixOutput,
       iccDir: ICC_DIR,
     })).rejects.toThrow(/XMP namespace .* must use prefix pdfxid/);
-    const prefixText = await readFile(prefixOutput, 'latin1');
-    expect(prefixText).toContain('<xpdfid:GTS_PDFXVersion>PDF/X-4</xpdfid:GTS_PDFXVersion>');
+    await expect(access(prefixOutput)).rejects.toThrow();
+    const prefixEntries = await readdir(prefixDir);
+    expect(prefixEntries.some((entry) => entry.endsWith('.tmp'))).toBe(false);
+  });
+
+  it('replaces element-form XMP properties with strict prefix matching and XML escaping (EX-G03)', () => {
+    expect(replaceXmpProperty('<a:ModifyDate>old</b:ModifyDate>', 'ModifyDate', 'new').replaced).toBe(false);
+    expect(replaceXmpProperty('<custom:ModifyDate>old</custom:ModifyDate>', 'ModifyDate', 'new')).toEqual({
+      xml: '<custom:ModifyDate>new</custom:ModifyDate>',
+      replaced: true,
+    });
+    expect(replaceXmpProperty('<x:P>old</x:P>', 'P', 'a&b<c>"\'')).toEqual({
+      xml: '<x:P>a&amp;b&lt;c&gt;&quot;&apos;</x:P>',
+      replaced: true,
+    });
+    expect(replaceXmpProperty('<rdf:Description xmp:ModifyDate="old"/>', 'ModifyDate', 'new')).toEqual({
+      xml: '<rdf:Description xmp:ModifyDate="new"/>',
+      replaced: true,
+    });
+  });
+
+  it('promotes attribute-form XMP and passes validation (EX-G03)', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'promote-pdfx4p-attr-'));
+    tempDirs.push(dir);
+    const documentId = '11111111-1111-4111-8111-111111111111';
+    const inputPath = await makeInputPdf(dir, undefined, makeAttributeFormXmpMetadata(documentId));
+    const outputPath = join(dir, 'promoted.pdf');
+    await promotePdfx4pToEmbedded({ inputPath, outputPath, iccDir: ICC_DIR });
+    const report = await validatePdfx4(outputPath);
+    expect(report.violations).toEqual([]);
+    expect(report.passed).toBe(true);
+    const text = await readFile(outputPath, 'latin1');
+    expect(text).toContain('pdfxid:GTS_PDFXVersion="PDF/X-4"');
+    expect(text).not.toContain('pdfxid:GTS_PDFXVersion="PDF/X-4p"');
+    expect(text).not.toContain('xmp:ModifyDate="2026-12-24T03:04:05Z"');
+    expect(text).not.toContain('xmp:MetadataDate="2026-12-24T03:04:05Z"');
+    expect(text).not.toContain(`xmpMM:InstanceID="uuid:${documentId}"`);
+    expect(text).toMatch(/xmp:ModifyDate="\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z"/);
+    expect(text).toMatch(/xmpMM:InstanceID="uuid:[0-9a-f-]{36}"/);
   });
 
   it('throws explicit error when no local ICC matches the PDF/X-4p CheckSum', async () => {

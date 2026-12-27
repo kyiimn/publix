@@ -1880,13 +1880,17 @@ export const evaluateJpxImage = (
       : getJpxColorSpecError(firstSpec, intentFamily);
     if (error !== undefined) violations.push(violation('R-JPX-STREAM', error, location));
   } else {
-    const sortedSpecs = [...parsed.colorSpecs].sort(
-      (a, b) => getJpxSignedPrec(b.prec) - getJpxSignedPrec(a.prec),
+    const maxPrec = Math.max(
+      ...parsed.colorSpecs.map((spec) => getJpxSignedPrec(spec.prec)),
     );
-    const highestSpec = sortedSpecs[0];
-    if (highestSpec !== undefined) {
-      const error = getJpxColorSpecError(highestSpec, intentFamily);
-      if (error !== undefined) violations.push(violation('R-JPX-STREAM', error, location));
+    const topSpecs = parsed.colorSpecs.filter(
+      (spec) => getJpxSignedPrec(spec.prec) === maxPrec,
+    );
+    for (const spec of topSpecs) {
+      const error = getJpxColorSpecError(spec, intentFamily);
+      if (error !== undefined) {
+        violations.push(violation('R-JPX-STREAM', error, location));
+      }
     }
   }
   if (info.pdfColorSpace !== undefined) {

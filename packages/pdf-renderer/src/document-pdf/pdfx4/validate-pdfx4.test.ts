@@ -1803,6 +1803,7 @@ describe('EX-03/EX-04/EX-05: JPXDecode image streams (ISO 15930-7 §6.8/§6.27)'
     iccMeth?: 2 | 3;
     cdef?: Array<{ cn: number; typ: number; asoc: number }>;
     pclr?: { npc: number; bits: number[] };
+    cmap?: Buffer;
     colrBoxes?: Buffer[];
   } = {}): Uint8Array => {
     const nc = options.numComponents ?? 3;
@@ -1817,12 +1818,17 @@ describe('EX-03/EX-04/EX-05: JPXDecode image streams (ISO 15930-7 §6.8/§6.27)'
     const inner: Buffer[] = [box('ihdr', ihdr)];
     if (options.bpcc !== undefined) inner.push(box('bpcc', Buffer.from(options.bpcc)));
     if (options.pclr !== undefined) {
-      const pclr = Buffer.alloc(3 + options.pclr.bits.length);
+      const bytesPerEntry = options.pclr.bits.reduce(
+        (sum, descriptor) => sum + Math.ceil((((descriptor & 0x7f) + 1)) / 8),
+        0,
+      );
+      const pclr = Buffer.alloc(3 + options.pclr.bits.length + bytesPerEntry);
       pclr.writeUInt16BE(1, 0);
       pclr[2] = options.pclr.npc;
       options.pclr.bits.forEach((bits, index) => { pclr[3 + index] = bits; });
       inner.push(box('pclr', pclr));
     }
+    if (options.cmap !== undefined) inner.push(options.cmap);
     if (options.colrBoxes !== undefined) {
       inner.push(...options.colrBoxes);
     } else if (options.iccProfile !== undefined) {
@@ -2043,6 +2049,65 @@ describe('EX-03/EX-04/EX-05: JPXDecode image streams (ISO 15930-7 §6.8/§6.27)'
     expect((await validateBytes(jp2FirstOnly)).violations.some(
       (v) => v.ruleId === 'R-JPX-STREAM' && v.message.includes('ICC profile is invalid'),
     )).toBe(true);
+  });
+
+  it('evaluates every colr box tied at the highest signed PREC (EX-G02)', async () => {
+    const enumColr = (prec: number, enumCs: number): Buffer => {
+      const colr = Buffer.alloc(7);
+      colr[0] = 1;
+      colr[1] = prec;
+      colr.writeUInt32BE(enumCs, 3);
+      return box('colr', colr);
+    };
+    const tiedWithInvalid = await stampBytes(await makeJpxPdf({
+      jp2: buildJp2({
+        brand: 'jpx ',
+        colrBoxes: [enumColr(10, 16), enumColr(10, 99)],
+      }),
+    }));
+    expect((await validateBytes(tiedWithInvalid)).violations.some(
+      (v) => v.ruleId === 'R-JPX-STREAM' && v.message.includes('unsupported enumerated color space 99'),
+    )).toBe(true);
+
+    const tiedValidLowerInvalid = await stampBytes(await makeJpxPdf({
+      jp2: buildJp2({
+        brand: 'jpx ',
+        colrBoxes: [enumColr(10, 16), enumColr(10, 16), enumColr(251, 99)],
+      }),
+    }));
+    const validReport = await validateBytes(tiedValidLowerInvalid);
+    expect(validReport.violations.filter((v) => v.ruleId === 'R-JPX-STREAM')).toEqual([]);
+    expect(validReport.passed).toBe(true);
+  });
+
+  it('uses cmap direct mappings as effective channel count for cdef and rules (EX-G05)', async () => {
+    const rgbIntent: Pdfx4OutputIntent = {
+      outputConditionIdentifier: 'sRGB IEC61966-2.1',
+      outputCondition: 'sRGB IEC61966-2.1',
+      registryName: 'http://www.color.org',
+      info: 'sRGB IEC61966-2.1',
+      colorSpace: 'RGB',
+      iccProfile: new Uint8Array(getStandardSrgbIccProfile()),
+      iccProfileName: 'sRGB_IEC61966-2-1.icc',
+    };
+    const cmapBytes = Buffer.alloc(12);
+    const bytes = await stampBytesWithIntent(
+      await makeJpxPdf({
+        jp2: buildJp2({
+          numComponents: 1,
+          cmap: box('cmap', cmapBytes),
+          cdef: [{ cn: 2, typ: 0, asoc: 1 }],
+          enumCs: 16,
+        }),
+        setup: (_doc, imageDict) => {
+          imageDict.set(PDFName.of('ColorSpace'), PDFName.of('DeviceRGB'));
+        },
+      }),
+      rgbIntent,
+    );
+    const report = await validateBytes(bytes);
+    expect(report.violations).toEqual([]);
+    expect(report.passed).toBe(true);
   });
 
   it('marks JPX opacity channel with /SMaskInData 1 as page transparency and requires /Group /CS (§6.20)', async () => {

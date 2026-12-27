@@ -657,11 +657,14 @@ export const checkDeviceNColorSpace = (
         }
       }
       if (!processCsValid) {
+        const conditionLabel = input.evaluateProcessColorSpace !== undefined
+          ? 'OutputIntent printing condition'
+          : 'CMYK printing condition';
         violations.push({
           ruleId: 'R-CS-DEVICEN',
           message: processCsReason !== undefined
-            ? `DeviceN Process/ColorSpace must match the CMYK printing condition (${processCsReason})`
-            : 'DeviceN Process/ColorSpace must match the CMYK printing condition',
+            ? `DeviceN Process/ColorSpace must match the ${conditionLabel} (${processCsReason})`
+            : `DeviceN Process/ColorSpace must match the ${conditionLabel}`,
           objectRef: input.location,
         });
       }

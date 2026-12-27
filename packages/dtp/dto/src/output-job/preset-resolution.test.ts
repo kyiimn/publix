@@ -703,5 +703,23 @@ describe('WP-16: export PDF/X artwork flags schema', () => {
         externalProfileRef: { ...externalProfileRef, iccVersionHex: '04100000' },
       },
     }).success).toBe(true);
+    for (const invalidUrl of ['https://x', 'https://', 'https://example.com/a b.icc', 'ftp://example.com/a.icc']) {
+      expect(exportPdfOptionsSchema.safeParse({
+        pdfx4: {
+          outputIntent: 'fogra39',
+          conformance: 'PDF/X-4p',
+          externalProfileRef: { ...externalProfileRef, urls: [invalidUrl] },
+        },
+      }).success).toBe(false);
+    }
+    for (const validUrl of ['https://example.com/profile.icc', 'http://localhost:3000/profile.icc']) {
+      expect(exportPdfOptionsSchema.safeParse({
+        pdfx4: {
+          outputIntent: 'fogra39',
+          conformance: 'PDF/X-4p',
+          externalProfileRef: { ...externalProfileRef, urls: [validUrl] },
+        },
+      }).success).toBe(true);
+    }
   });
 });

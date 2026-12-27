@@ -29,7 +29,7 @@ import { createPdfBufferDocumentReader } from '../pdf-buffer-reader.js';
 import { resolveGtsPdfxOutputIntent } from '../pdfx/validate-helpers.js';
 import { collectOutputIntentProfileRef } from '../pdf-resource-walker.js';
 import { formatPdfDateUtc } from '../pdfx/stamp-helpers.js';
-import { formatXmpDate } from './xmp-metadata.js';
+import { escapeXml, formatXmpDate } from './xmp-metadata.js';
 import { formatPdfx4Violations, validatePdfx4 } from './validate-pdfx4.js';
 
 /** Options accepted by {@link promotePdfx4pToEmbedded}. */
@@ -42,28 +42,51 @@ export type PromotePdfx4pOptions = {
 const MAX_ICC_DIR_DEPTH = 8;
 const PDFX4P_CHECKSUM_BYTES = 16;
 const PDFX4_VERSION_LITERAL = 'PDF/X-4';
-const XML_NAMESPACE_PREFIX = '(?:[A-Za-z_][\\w.-]*:)?';
+const XML_PROPERTY_PREFIX = '(?:[A-Za-z_][\\w.-]*:)?';
 
 /**
- * Replaces the text content of an XML element matching `localName`,
- * regardless of namespace prefix, preserving the original tags.
+ * Replaces an XMP property value in either element form
+ * (`<ns:Name>...</ns:Name>`) with matching start/end namespace prefix, or
+ * ISO 16684-1 attribute form (`ns:Name="..."` / `ns:Name='...'`).
  *
  * @param xml - XMP XML text.
- * @param localName - Element local name.
- * @param value - Replacement text content.
- * @returns Updated XML and whether an element was replaced.
+ * @param localName - XMP property local name.
+ * @param value - Replacement text content / attribute value.
+ * @returns Updated XML and whether a property was replaced.
  * @throws This function does not throw.
  */
-const replaceXmlElementText = (
+export const replaceXmpProperty = (
   xml: string,
   localName: string,
   value: string,
 ): { xml: string; replaced: boolean } => {
-  const pattern = new RegExp(
-    `(<${XML_NAMESPACE_PREFIX}${localName}(?:\\s[^>]*)?>)[\\s\\S]*?(<\\/${XML_NAMESPACE_PREFIX}${localName}>)`,
+  const safeValue = escapeXml(value);
+  const escapedLocalName = localName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const elementPattern = new RegExp(
+    `(<(${XML_PROPERTY_PREFIX})${escapedLocalName}(?:\\s[^>]*)?>)[\\s\\S]*?(<\\/\\2${escapedLocalName}>)`,
   );
-  if (!pattern.test(xml)) return { xml, replaced: false };
-  return { xml: xml.replace(pattern, `$1${value}$2`), replaced: true };
+  if (elementPattern.test(xml)) {
+    return {
+      xml: xml.replace(
+        elementPattern,
+        (_match: string, open: string, _prefix: string, close: string) => `${open}${safeValue}${close}`,
+      ),
+      replaced: true,
+    };
+  }
+  const attributePattern = new RegExp(
+    `(\\s${XML_PROPERTY_PREFIX}${escapedLocalName}\\s*=\\s*)(["'])[^"']*\\2`,
+  );
+  if (attributePattern.test(xml)) {
+    return {
+      xml: xml.replace(
+        attributePattern,
+        (_match: string, lead: string, quote: string) => `${lead}${quote}${safeValue}${quote}`,
+      ),
+      replaced: true,
+    };
+  }
+  return { xml, replaced: false };
 };
 
 /**
@@ -248,7 +271,7 @@ export const promotePdfx4pToEmbedded = async (options: PromotePdfx4pOptions): Pr
     throw new Error('PromotePdfx4p: catalog /Metadata stream is missing');
   }
   let metadataXml = decodeMetadataStream(metadataStream);
-  const versionReplacement = replaceXmlElementText(metadataXml, 'GTS_PDFXVersion', PDFX4_VERSION_LITERAL);
+  const versionReplacement = replaceXmpProperty(metadataXml, 'GTS_PDFXVersion', PDFX4_VERSION_LITERAL);
   if (!versionReplacement.replaced) {
     throw new Error('PromotePdfx4p: XMP pdfxid:GTS_PDFXVersion element is missing');
   }
@@ -258,7 +281,7 @@ export const promotePdfx4pToEmbedded = async (options: PromotePdfx4pOptions): Pr
     ['MetadataDate', xmpModDate],
     ['InstanceID', `uuid:${randomUUID()}`],
   ] as const) {
-    const replacement = replaceXmlElementText(metadataXml, localName, value);
+    const replacement = replaceXmpProperty(metadataXml, localName, value);
     if (!replacement.replaced) {
       throw new Error(`PromotePdfx4p: XMP ${localName} element is missing`);
     }
@@ -271,23 +294,29 @@ export const promotePdfx4pToEmbedded = async (options: PromotePdfx4pOptions): Pr
   catalog.set(PDFName.of('Metadata'), doc.context.register(promotedMetadataStream));
   if (metadataRef instanceof PDFRef) doc.context.delete(metadataRef);
   const existingId = doc.context.lookup(doc.context.trailerInfo.ID);
-  const newId0 = createHash('md5')
+  const newId1 = createHash('md5')
     .update(`${promotedAt.toISOString()}:${randomUUID()}`)
     .digest('hex');
-  const secondId = existingId instanceof PDFArray && existingId.size() >= 2
-    ? existingId.get(1)
-    : PDFHexString.of(newId0);
-  doc.context.trailerInfo.ID = doc.context.obj([PDFHexString.of(newId0), secondId]);
+  const preservedId0 = existingId instanceof PDFArray && existingId.size() >= 1
+    ? existingId.get(0)
+    : PDFHexString.of(newId1);
+  doc.context.trailerInfo.ID = doc.context.obj([preservedId0, PDFHexString.of(newId1)]);
 
   const saved = Buffer.from(await doc.save({ useObjectStreams: false }));
   if (saved.subarray(0, 8).toString('latin1') === '%PDF-1.7') {
     saved.write('%PDF-1.6', 0, 'latin1');
   }
   await fs.mkdir(dirname(outputPath), { recursive: true });
-  await fs.writeFile(outputPath, saved);
-
-  const report = await validatePdfx4(outputPath);
-  if (!report.passed) {
-    throw new Error(formatPdfx4Violations(report.violations));
+  const tempOutputPath = `${outputPath}.${randomUUID()}.tmp`;
+  try {
+    await fs.writeFile(tempOutputPath, saved);
+    const report = await validatePdfx4(tempOutputPath);
+    if (!report.passed) {
+      throw new Error(formatPdfx4Violations(report.violations));
+    }
+    await fs.rename(tempOutputPath, outputPath);
+  } catch (error) {
+    await fs.unlink(tempOutputPath).catch(() => undefined);
+    throw error;
   }
 };

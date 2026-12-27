@@ -13,6 +13,7 @@ import {
   PDFRawStream,
   PDFRef,
   PDFStream,
+  type PDFObject,
   StandardFonts,
   cmyk,
 } from 'pdf-lib';
@@ -698,6 +699,29 @@ describe('EX-F05: normalizeImageAlternatesForPdfx4 indirect reference chains', (
     ctx.assign(cyclicRef, cyclicRef);
     const entryDict = ctx.obj({ DefaultForPrinting: ctx.obj(true) });
     entryDict.set(PDFName.of('DefaultForPrinting'), cyclicRef);
+    const alternatesArray = ctx.obj([entryDict]);
+    const image = ctx.stream(Buffer.from([0]), {
+      Type: 'XObject',
+      Subtype: 'Image',
+      Width: 1,
+      Height: 1,
+      BitsPerComponent: 8,
+      ColorSpace: 'DeviceRGB',
+    });
+    image.dict.set(PDFName.of('Alternates'), alternatesArray);
+    ctx.register(image);
+    expect(normalizeImageAlternatesForPdfx4(doc)).toBe(0);
+    expect(entryDict.get(PDFName.of('DefaultForPrinting'))).toBeDefined();
+  });
+
+  it('stops cleanly when an indirect DefaultForPrinting chain exceeds 16 hops (EX-G07)', async () => {
+    const doc = await PDFDocument.create();
+    const ctx = doc.context;
+    let current: PDFObject = ctx.obj(true);
+    for (let i = 0; i < 18; i += 1) {
+      current = ctx.register(current);
+    }
+    const entryDict = ctx.obj({ DefaultForPrinting: current });
     const alternatesArray = ctx.obj([entryDict]);
     const image = ctx.stream(Buffer.from([0]), {
       Type: 'XObject',

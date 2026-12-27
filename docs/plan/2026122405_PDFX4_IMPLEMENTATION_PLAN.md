@@ -3414,7 +3414,7 @@ _(신규 `packages/imaging` 표본 테스트 4파일, `packages/pdf-renderer` �
    - `JpxImageInfo.parsed`에 1회 파싱 결과를 전달해 walker의 투명도 판정과 `evaluateJpxImage` 재파싱 제거.
 3. **EX-F03 — PDF/X-4p 승격 사전검증·메타데이터 갱신 (`promote-pdfx4p.ts`, 테스트):**
    - 일치 ICC에 대해 `isPdfx4OutputProfile` 사전 검증(에러에 `profileClass`/`colorSpace` 포함) 및 `/ProfileCS`↔ICC `colorSpace` 교차검증.
-   - Info `/ModDate`, XMP `ModifyDate`/`MetadataDate`/`InstanceID`, trailer `ID[0]`을 승격 시점 값으로 갱신하고 구 metadata 스트림 제거. `GTS_PDFXVersion` 치환은 접두사·속성에 무관한 유연 정규식 적용.
+   - Info `/ModDate`, XMP `ModifyDate`/`MetadataDate`/`InstanceID`, trailer `ID[1]`(원본 `ID[0]` 보존)을 승격 시점 값으로 갱신하고 구 metadata 스트림 제거. `GTS_PDFXVersion` 치환은 element 형식 접두사에 유연한 정규식 적용(속성 형식은 EX-G03에서 추가).
 4. **EX-F04 — raw 스트림 일관성 (`pdf-lib-node-reader.ts`, 테스트):**
    - `readRawStream`에서 `getUnencodedContents()` 분기를 제거해 `PDFRawStream.contents`/일반 `PDFStream.getContents()`(원시 인코딩 바이트)로 통일.
 5. **EX-F05 — Image `/Alternates` 간접 참조 (`image-to-pdf-snippet.ts`, 테스트):**
