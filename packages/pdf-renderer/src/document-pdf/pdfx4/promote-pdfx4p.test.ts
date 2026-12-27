@@ -232,6 +232,37 @@ describe('EX-15: promotePdfx4pToEmbedded', () => {
     });
   });
 
+  it('skips XML comments and self-closing tags and preserves attribute quote style (EX-H09)', () => {
+    expect(replaceXmpProperty(
+      '<!-- <pdfxid:GTS_PDFXVersion>PDF/X-4p</pdfxid:GTS_PDFXVersion> --><pdfxid:GTS_PDFXVersion>PDF/X-4p</pdfxid:GTS_PDFXVersion>',
+      'GTS_PDFXVersion',
+      'PDF/X-4',
+    )).toEqual({
+      xml: '<!-- <pdfxid:GTS_PDFXVersion>PDF/X-4p</pdfxid:GTS_PDFXVersion> --><pdfxid:GTS_PDFXVersion>PDF/X-4</pdfxid:GTS_PDFXVersion>',
+      replaced: true,
+    });
+    expect(replaceXmpProperty(
+      '<xmp:ModifyDate /><xmp:ModifyDate>old</xmp:ModifyDate>',
+      'ModifyDate',
+      'new',
+    )).toEqual({
+      xml: '<xmp:ModifyDate /><xmp:ModifyDate>new</xmp:ModifyDate>',
+      replaced: true,
+    });
+    expect(replaceXmpProperty(
+      '<rdf:Description xmp:ModifyDate=\'old"quote\'/>',
+      'ModifyDate',
+      'new',
+    )).toEqual({
+      xml: '<rdf:Description xmp:ModifyDate=\'new\'/>',
+      replaced: true,
+    });
+    expect(replaceXmpProperty('<xmp:ModifyDate />', 'ModifyDate', 'new')).toEqual({
+      xml: '<xmp:ModifyDate />',
+      replaced: false,
+    });
+  });
+
   it('promotes attribute-form XMP and passes validation (EX-G03)', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'promote-pdfx4p-attr-'));
     tempDirs.push(dir);
@@ -250,6 +281,36 @@ describe('EX-15: promotePdfx4pToEmbedded', () => {
     expect(text).not.toContain(`xmpMM:InstanceID="uuid:${documentId}"`);
     expect(text).toMatch(/xmp:ModifyDate="\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z"/);
     expect(text).toMatch(/xmpMM:InstanceID="uuid:[0-9a-f-]{36}"/);
+  });
+
+  it('normalizes a literal PDFString /ID[0] to hex and preserves its bytes (EX-H08)', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'promote-pdfx4p-literal-id-'));
+    tempDirs.push(dir);
+    const inputPath = await makeInputPdf(dir, (text) => {
+      const match = /\/ID \[(<[0-9A-Fa-f]{32}>) (<[0-9A-Fa-f]{32}>)\]/.exec(text);
+      if (match === null) throw new Error('missing trailer ID');
+      const replacement = `/ID [(0123456789abcdef)${' '.repeat(16)} ${match[2]}]`;
+      if (replacement.length !== match[0].length) throw new Error('replacement length mismatch');
+      return text.replace(match[0], replacement);
+    });
+    const outputPath = join(dir, 'promoted.pdf');
+    await promotePdfx4pToEmbedded({ inputPath, outputPath, iccDir: ICC_DIR });
+    const text = await readFile(outputPath, 'latin1');
+    expect(text).toMatch(/\/ID \[\s*<30313233343536373839616263646566>\s+<[0-9A-Fa-f]{32}>\s*\]/);
+    expect((await validatePdfx4(outputPath)).passed).toBe(true);
+  });
+
+  it('rejects /DestOutputProfileRef /ICCVersion mismatching the local ICC (EX-H08)', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'promote-pdfx4p-icc-version-'));
+    tempDirs.push(dir);
+    const inputPath = await makeInputPdf(dir, (text) =>
+      text.replace(/\/ICCVersion <[0-9A-Fa-f]{8}>/, '/ICCVersion <05000000>'),
+    );
+    await expect(promotePdfx4pToEmbedded({
+      inputPath,
+      outputPath: join(dir, 'out.pdf'),
+      iccDir: ICC_DIR,
+    })).rejects.toThrow(/\/DestOutputProfileRef \/ICCVersion \(05000000\) does not match ICC profile version/);
   });
 
   it('throws explicit error when no local ICC matches the PDF/X-4p CheckSum', async () => {

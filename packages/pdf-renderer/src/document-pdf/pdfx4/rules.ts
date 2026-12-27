@@ -14,7 +14,8 @@ import {
   type ContentOperation,
 } from '../pdf-content-reader.js';
 import { formatErrorMessage } from '@publix/dto';
-import { getIccColorSpaceChannelCount, inspectIccProfile } from '@publix/imaging';
+import { isValidHttpUrl } from '@publix/core';
+import { getIccColorSpaceChannelCount, getIccProfileId, inspectIccProfile } from '@publix/imaging';
 import { parseJpxStream, type JpxColorSpec, type JpxParseResult } from './jpx-parser.js';
 import { isPdfDelimiterCode } from '../xref-tokenizer.js';
 import {
@@ -1601,8 +1602,8 @@ export type OutputIntentProfileRefInfo = {
 const PDFX4P_PROFILE_CS_VALUES: ReadonlySet<string> = new Set(['GRAY', 'RGB ', 'CMYK']);
 const PDFX4P_CHECKSUM_BYTES = 16;
 const PDFX4P_ICC_VERSION_BYTES = 4;
+const PDFX4P_MIN_ICC_MAJOR_VERSION = 1;
 const PDFX4P_MAX_ICC_MAJOR_VERSION = 4;
-const PDFX4P_URL_RE = /^https?:\/\/\S+$/;
 
 /**
  * Evaluates ISO 15930-7 Annex A `/DestOutputProfileRef` requirements.
@@ -1653,14 +1654,17 @@ export const evaluatePdfx4pProfileRef = (
         location,
       ),
     );
-  } else if ((info.iccVersionBytes[0] ?? 0) > PDFX4P_MAX_ICC_MAJOR_VERSION) {
-    violations.push(
-      violation(
-        'R-PDFX4P-PROFILE-REF',
-        `/DestOutputProfileRef /ICCVersion major version must be <= ${PDFX4P_MAX_ICC_MAJOR_VERSION} (got ${info.iccVersionBytes[0] ?? 0})`,
-        location,
-      ),
-    );
+  } else {
+    const major = info.iccVersionBytes[0] ?? 0;
+    if (major < PDFX4P_MIN_ICC_MAJOR_VERSION || major > PDFX4P_MAX_ICC_MAJOR_VERSION) {
+      violations.push(
+        violation(
+          'R-PDFX4P-PROFILE-REF',
+          `/DestOutputProfileRef /ICCVersion major version must be ${PDFX4P_MIN_ICC_MAJOR_VERSION}..${PDFX4P_MAX_ICC_MAJOR_VERSION} (got ${major})`,
+          location,
+        ),
+      );
+    }
   }
   if (info.urlsMalformed === true || info.urls.length === 0) {
     violations.push(
@@ -1677,7 +1681,7 @@ export const evaluatePdfx4pProfileRef = (
           ),
         );
       }
-      if (entry.url === undefined || !PDFX4P_URL_RE.test(entry.url)) {
+      if (entry.url === undefined || !isValidHttpUrl(entry.url)) {
         violations.push(
           violation(
             'R-PDFX4P-PROFILE-REF',
@@ -1727,26 +1731,49 @@ const getJpxSignedPrec = (prec: number): number =>
 const getJpxColorSpecError = (
   spec: JpxColorSpec,
   intentFamily: string,
-): string | undefined => {
+  outputIntentProfileId?: string,
+): { ruleId: 'R-JPX-STREAM' | 'R-CS-ICC-IDENT'; message: string } | undefined => {
   if ('enumCs' in spec) {
     if (!JPX_ALLOWED_ENUMERATED_COLOR_SPACES.has(spec.enumCs)) {
-      return `JPX colr box has unsupported enumerated color space ${spec.enumCs}`;
+      return {
+        ruleId: 'R-JPX-STREAM',
+        message: `JPX colr box has unsupported enumerated color space ${spec.enumCs}`,
+      };
     }
     if (spec.enumCs === JPX_CMYK_ENUMERATED_COLOR_SPACE && intentFamily !== 'CMYK') {
-      return `JPX CMYK enumerated color space requires CMYK OutputIntent (got ${intentFamily})`;
+      return {
+        ruleId: 'R-JPX-STREAM',
+        message: `JPX CMYK enumerated color space requires CMYK OutputIntent (got ${intentFamily})`,
+      };
     }
     return undefined;
   }
   if ('iccProfile' in spec) {
-    if (spec.iccProfile.byteLength === 0) return 'JPX colr box ICC profile is empty';
+    if (spec.iccProfile.byteLength === 0) {
+      return { ruleId: 'R-JPX-STREAM', message: 'JPX colr box ICC profile is empty' };
+    }
     try {
-      inspectIccProfile(spec.iccProfile);
+      const iccInfo = inspectIccProfile(spec.iccProfile);
+      if (
+        iccInfo.channels === ICC_CHANNELS_CMYK
+        && iccInfo.colorSpace === 'CMYK'
+        && outputIntentProfileId !== undefined
+        && getIccProfileId(spec.iccProfile).toLowerCase() === outputIntentProfileId.toLowerCase()
+      ) {
+        return {
+          ruleId: 'R-CS-ICC-IDENT',
+          message: 'JPX colr 4-colour ICC profile is identical to the OutputIntent profile',
+        };
+      }
       return undefined;
     } catch (error) {
-      return `JPX colr box ICC profile is invalid: ${formatErrorMessage(error, String(error))}`;
+      return {
+        ruleId: 'R-JPX-STREAM',
+        message: `JPX colr box ICC profile is invalid: ${formatErrorMessage(error, String(error))}`,
+      };
     }
   }
-  return `JPX colr box uses unknown method ${spec.meth}`;
+  return { ruleId: 'R-JPX-STREAM', message: `JPX colr box uses unknown method ${spec.meth}` };
 };
 
 /**
@@ -1794,6 +1821,7 @@ export const evaluateJpxImage = (
   info: JpxImageInfo,
   outputIntentColorSpace: string,
   location = 'Image/XObject',
+  outputIntentProfileId?: string,
 ): RuleViolation[] => {
   const violations: RuleViolation[] = [];
   const smaskInData = info.smaskInData ?? 0;
@@ -1870,15 +1898,31 @@ export const evaluateJpxImage = (
       );
     }
   }
+  if (smaskInData === 1 || smaskInData === 2) {
+    const hasMatchingOpacityChannel = parsed.channelDefs.some(
+      (def) => def.channelIndex >= 0
+        && def.channelIndex < totalChannels
+        && def.channelType === smaskInData,
+    );
+    if (!hasMatchingOpacityChannel) {
+      violations.push(
+        violation(
+          'R-JPX-STREAM',
+          `Image /SMaskInData ${smaskInData} requires a JPX cdef opacity channel with Typ=${smaskInData}`,
+          location,
+        ),
+      );
+    }
+  }
   const intentFamily = normalizeIntentColorSpaceFamily(outputIntentColorSpace);
   if (parsed.colorSpecs.length === 0) {
     violations.push(violation('R-JPX-STREAM', 'JPX image has no colr box', location));
   } else if (parsed.brand === 'jp2 ') {
     const firstSpec = parsed.colorSpecs[0];
     const error = firstSpec === undefined
-      ? 'JPX image has no colr box'
-      : getJpxColorSpecError(firstSpec, intentFamily);
-    if (error !== undefined) violations.push(violation('R-JPX-STREAM', error, location));
+      ? { ruleId: 'R-JPX-STREAM' as const, message: 'JPX image has no colr box' }
+      : getJpxColorSpecError(firstSpec, intentFamily, outputIntentProfileId);
+    if (error !== undefined) violations.push(violation(error.ruleId, error.message, location));
   } else {
     const maxPrec = Math.max(
       ...parsed.colorSpecs.map((spec) => getJpxSignedPrec(spec.prec)),
@@ -1887,9 +1931,9 @@ export const evaluateJpxImage = (
       (spec) => getJpxSignedPrec(spec.prec) === maxPrec,
     );
     for (const spec of topSpecs) {
-      const error = getJpxColorSpecError(spec, intentFamily);
+      const error = getJpxColorSpecError(spec, intentFamily, outputIntentProfileId);
       if (error !== undefined) {
-        violations.push(violation('R-JPX-STREAM', error, location));
+        violations.push(violation(error.ruleId, error.message, location));
       }
     }
   }
@@ -3897,6 +3941,19 @@ export const evaluateContentOperations = (
       }
       case 'rg':
       case 'RG': {
+        if (op.operands.length !== ICC_CHANNELS_RGB_OR_LAB) {
+          violations.push(
+            violation(
+              'R-OPERATOR',
+              `${op.name} expects ${ICC_CHANNELS_RGB_OR_LAB} operand(s) (got ${op.operands.length})`,
+              ctx.location,
+            ),
+          );
+        } else if (op.operands.some((operand) => operand.kind !== 'number' || !Number.isFinite(operand.value))) {
+          violations.push(
+            violation('R-OPERATOR', `${op.name} operands must be finite numbers`, ctx.location),
+          );
+        }
         if (profile === 'pdfx1a' && X1A_PROHIBITED_OPERATORS.has(op.name)) {
           violations.push(violation('R-X1A-OPERATOR', `${op.name} operator is prohibited in PDF/X-1a`, ctx.location));
         } else if (intentFamily !== 'RGB') {

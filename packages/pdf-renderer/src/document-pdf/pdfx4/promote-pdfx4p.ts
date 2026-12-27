@@ -63,30 +63,37 @@ export const replaceXmpProperty = (
   const safeValue = escapeXml(value);
   const escapedLocalName = localName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const elementPattern = new RegExp(
-    `(<(${XML_PROPERTY_PREFIX})${escapedLocalName}(?:\\s[^>]*)?>)[\\s\\S]*?(<\\/\\2${escapedLocalName}>)`,
+    `(<(${XML_PROPERTY_PREFIX})${escapedLocalName}(?:\\s+(?:[^<>"'/]|"[^"]*"|'[^']*')*)?>)[\\s\\S]*?(<\\/\\2${escapedLocalName}>)`,
   );
-  if (elementPattern.test(xml)) {
-    return {
-      xml: xml.replace(
+  const attributePattern = new RegExp(
+    `(\\s${XML_PROPERTY_PREFIX}${escapedLocalName}\\s*=\\s*)(?:"[^"]*"|'[^']*')`,
+  );
+  const segments = xml.split(/(<!--[\s\S]*?-->)/g);
+  let replaced = false;
+  for (let i = 0; i < segments.length; i += 1) {
+    if (i % 2 === 1) continue;
+    const segment = segments[i] ?? '';
+    if (elementPattern.test(segment)) {
+      segments[i] = segment.replace(
         elementPattern,
         (_match: string, open: string, _prefix: string, close: string) => `${open}${safeValue}${close}`,
-      ),
-      replaced: true,
-    };
-  }
-  const attributePattern = new RegExp(
-    `(\\s${XML_PROPERTY_PREFIX}${escapedLocalName}\\s*=\\s*)(["'])[^"']*\\2`,
-  );
-  if (attributePattern.test(xml)) {
-    return {
-      xml: xml.replace(
+      );
+      replaced = true;
+      break;
+    }
+    if (attributePattern.test(segment)) {
+      segments[i] = segment.replace(
         attributePattern,
-        (_match: string, lead: string, quote: string) => `${lead}${quote}${safeValue}${quote}`,
-      ),
-      replaced: true,
-    };
+        (_match: string, lead: string) => {
+          const quote = _match.endsWith("'") ? "'" : '"';
+          return `${lead}${quote}${safeValue}${quote}`;
+        },
+      );
+      replaced = true;
+      break;
+    }
   }
-  return { xml, replaced: false };
+  return { xml: segments.join(''), replaced };
 };
 
 /**
@@ -145,15 +152,15 @@ const buildIccMd5Index = async (iccDir: string): Promise<Map<string, string>> =>
 };
 
 /**
- * Extracts the PDF/X-4p `/DestOutputProfileRef /CheckSum` bytes from input bytes.
+ * Extracts PDF/X-4p `/DestOutputProfileRef` fields from input bytes.
  *
  * @param inputBytes - Raw PDF bytes.
- * @returns 16-byte MD5 checksum.
+ * @returns 16-byte MD5 checksum, optional `/ProfileCS`, and optional `/ICCVersion` bytes.
  * @throws {Error} When the PDF has no readable PDF/X-4p `/DestOutputProfileRef /CheckSum`.
  */
 const extractInputChecksumBytes = async (
   inputBytes: Uint8Array,
-): Promise<{ checkSumBytes: Buffer; profileCs?: string }> => {
+): Promise<{ checkSumBytes: Buffer; profileCs?: string; iccVersionBytes?: Buffer }> => {
   const loaded = await createPdfBufferDocumentReader(inputBytes);
   const violations: Array<{ ruleId: string; message: string; objectRef?: string }> = [];
   const intent = await resolveGtsPdfxOutputIntent(loaded.reader, loaded.catalog, violations);
@@ -172,6 +179,9 @@ const extractInputChecksumBytes = async (
   return {
     checkSumBytes: Buffer.from(profileRef.checkSumBytes),
     ...(profileRef.profileCs !== undefined && { profileCs: profileRef.profileCs }),
+    ...(profileRef.iccVersionBytes !== undefined && {
+      iccVersionBytes: Buffer.from(profileRef.iccVersionBytes),
+    }),
   };
 };
 
@@ -206,7 +216,11 @@ const decodeMetadataStream = (stream: PDFStream): string => {
 export const promotePdfx4pToEmbedded = async (options: PromotePdfx4pOptions): Promise<void> => {
   const { inputPath, outputPath, iccDir } = options;
   const inputBytes = await fs.readFile(inputPath);
-  const { checkSumBytes: checksumBytes, profileCs } = await extractInputChecksumBytes(inputBytes);
+  const {
+    checkSumBytes: checksumBytes,
+    profileCs,
+    iccVersionBytes,
+  } = await extractInputChecksumBytes(inputBytes);
   const checksumHex = checksumBytes.toString('hex').toLowerCase();
   const iccIndex = await buildIccMd5Index(iccDir);
   const matchedIccPath = iccIndex.get(checksumHex);
@@ -225,6 +239,15 @@ export const promotePdfx4pToEmbedded = async (options: PromotePdfx4pOptions): Pr
     throw new Error(
       `PromotePdfx4p: /DestOutputProfileRef /ProfileCS (${profileCs ?? 'missing'}) does not match ICC profile colorSpace=${iccInfo.colorSpace}`,
     );
+  }
+  if (iccVersionBytes !== undefined) {
+    const declaredVersionHex = iccVersionBytes.toString('hex').toLowerCase();
+    const actualVersionHex = Buffer.from(iccInfo.iccVersionBytes).toString('hex').toLowerCase();
+    if (declaredVersionHex !== actualVersionHex) {
+      throw new Error(
+        `PromotePdfx4p: /DestOutputProfileRef /ICCVersion (${declaredVersionHex}) does not match ICC profile version (${actualVersionHex})`,
+      );
+    }
   }
 
   const promotedAt = new Date();
@@ -293,12 +316,27 @@ export const promotePdfx4pToEmbedded = async (options: PromotePdfx4pOptions): Pr
   });
   catalog.set(PDFName.of('Metadata'), doc.context.register(promotedMetadataStream));
   if (metadataRef instanceof PDFRef) doc.context.delete(metadataRef);
+  const normalizeTrailerIdToHex = (raw: unknown, fallbackHex: string): PDFHexString => {
+    let resolved: unknown = raw;
+    const seen = new Set<string>();
+    for (let depth = 0; depth < 16 && resolved instanceof PDFRef; depth += 1) {
+      const key = resolved.toString();
+      if (seen.has(key)) return PDFHexString.of(fallbackHex);
+      seen.add(key);
+      resolved = doc.context.lookup(resolved);
+    }
+    if (resolved instanceof PDFHexString) return resolved;
+    if (resolved instanceof PDFString) {
+      return PDFHexString.of(Buffer.from(resolved.asBytes()).toString('hex').toUpperCase());
+    }
+    return PDFHexString.of(fallbackHex);
+  };
   const existingId = doc.context.lookup(doc.context.trailerInfo.ID);
   const newId1 = createHash('md5')
     .update(`${promotedAt.toISOString()}:${randomUUID()}`)
     .digest('hex');
   const preservedId0 = existingId instanceof PDFArray && existingId.size() >= 1
-    ? existingId.get(0)
+    ? normalizeTrailerIdToHex(existingId.get(0), newId1)
     : PDFHexString.of(newId1);
   doc.context.trailerInfo.ID = doc.context.obj([preservedId0, PDFHexString.of(newId1)]);
 

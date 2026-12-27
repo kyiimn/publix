@@ -9,6 +9,7 @@ import {
   evaluateExtGState,
   evaluateFinalColorSpace,
   evaluateImageAlternates,
+  evaluatePdfx4pProfileRef,
   evaluateInlineImage,
   evaluateStreamRules,
   evaluateViewerPreferences,
@@ -391,7 +392,9 @@ describe('rules — 텍스트·오버프린트·Name', () => {
     expect(evaluateContentOperations([op('PS')], baseCtx()).some((v) => v.ruleId === 'R-OPERATOR')).toBe(true);
     expect(evaluateContentOperations([op('BogusOp')], baseCtx()).some((v) => v.ruleId === 'R-OPERATOR')).toBe(true);
     expect(evaluateContentOperations([op('Q')], baseCtx()).some((v) => v.ruleId === 'R-OPERATOR')).toBe(true);
-    const rgViolations = evaluateContentOperations([op('rg')], baseCtx());
+    const rgViolations = evaluateContentOperations([
+      op('rg', { kind: 'number', value: 0 }, { kind: 'number', value: 0 }, { kind: 'number', value: 0 }),
+    ], baseCtx());
     expect(rgViolations.some((v) => v.ruleId === 'R-OP-RGB')).toBe(true);
     expect(rgViolations.some((v) => v.ruleId === 'R-COLORSPACE')).toBe(false);
     const csViolations = evaluateContentOperations([op('cs', { kind: 'name', value: 'DeviceRGB' })], baseCtx());
@@ -430,7 +433,9 @@ describe('rules — 텍스트·오버프린트·Name', () => {
 
   it('g/G/k/K/RG 장치 색공간 연산자와 DefaultGray/DefaultCMYK/DefaultRGB를 처리한다', () => {
     const num = (value: number): ContentOperand => ({ kind: 'number', value });
-    expect(evaluateContentOperations([op('RG')], baseCtx()).some((v) => v.ruleId === 'R-OP-RGB')).toBe(true);
+    expect(evaluateContentOperations([
+      op('RG', { kind: 'number', value: 0 }, { kind: 'number', value: 0 }, { kind: 'number', value: 0 }),
+    ], baseCtx()).some((v) => v.ruleId === 'R-OP-RGB')).toBe(true);
     expect(evaluateContentOperations([op('G', num(0.5))], baseCtx())).toEqual([]);
     expect(evaluateContentOperations([op('g', num(0.5))], baseCtx())).toEqual([]);
     expect(evaluateContentOperations([op('K', num(0), num(0), num(0), num(1))], baseCtx())).toEqual([]);
@@ -1609,5 +1614,61 @@ describe('EX-F08: OutputIntent-driven DeviceN process colour space and RGB spot 
       spotRegistry: createSpotColorRegistry(),
     });
     expect(cmykIntent.some((v) => v.ruleId === 'R-CS-DEVICE')).toBe(true);
+  });
+});
+
+
+describe('EX-H01: rg/RG operand count and finite-number validation', () => {
+  const rgbCtx = baseCtx({ outputIntentColorSpace: 'RGB' });
+  const n = (value: number): ContentOperand => ({ kind: 'number', value });
+
+  it('rejects wrong operand count and non-finite numbers while allowing valid RGB operands', () => {
+    const twoOperands = evaluateContentOperations([op('rg', n(1), n(0))], rgbCtx);
+    expect(twoOperands.some((v) => v.ruleId === 'R-OPERATOR')).toBe(true);
+    const nanOperand = evaluateContentOperations([op('RG', n(0), n(0), n(Number.NaN))], rgbCtx);
+    expect(nanOperand.some((v) => v.ruleId === 'R-OPERATOR')).toBe(true);
+    expect(evaluateContentOperations([op('rg', n(0.1), n(0.2), n(0.3))], rgbCtx)).toEqual([]);
+  });
+});
+
+
+describe('EX-H06: evaluatePdfx4pProfileRef ICCVersion and URL validation', () => {
+  const baseRef = () => ({
+    present: true,
+    isDict: true,
+    profileName: 'Profile',
+    profileCs: 'CMYK',
+    checkSumBytes: Buffer.alloc(16),
+    iccVersionBytes: Buffer.from([2, 0x10, 0, 0]),
+    urls: [{ hasUrlFs: true, url: 'https://example.com/profile.icc' }],
+  });
+
+  it('rejects ICCVersion major 0 and accepts 1..4', () => {
+    const zero = evaluatePdfx4pProfileRef({
+      ...baseRef(),
+      iccVersionBytes: Buffer.from([0, 0, 0, 0]),
+    });
+    expect(zero.some(
+      (v) => v.ruleId === 'R-PDFX4P-PROFILE-REF' && v.message.includes('major version must be 1..4 (got 0)'),
+    )).toBe(true);
+    expect(evaluatePdfx4pProfileRef(baseRef())).toEqual([]);
+  });
+
+  it('rejects malformed or single-label URLs and accepts uppercase scheme and IPv6', () => {
+    for (const url of ['http:///foo', 'https://x']) {
+      const report = evaluatePdfx4pProfileRef({
+        ...baseRef(),
+        urls: [{ hasUrlFs: true, url }],
+      });
+      expect(report.some(
+        (v) => v.ruleId === 'R-PDFX4P-PROFILE-REF' && v.message.includes('/URLs[0]'),
+      )).toBe(true);
+    }
+    for (const url of ['HTTPS://example.com/profile.icc', 'http://[::1]/profile.icc']) {
+      expect(evaluatePdfx4pProfileRef({
+        ...baseRef(),
+        urls: [{ hasUrlFs: true, url }],
+      })).toEqual([]);
+    }
   });
 });

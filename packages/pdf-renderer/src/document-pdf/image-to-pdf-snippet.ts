@@ -667,7 +667,7 @@ const lookupDeep = (context: PDFDocument['context'], raw: unknown): unknown => {
     seen.add(key);
     current = context.lookup(current);
   }
-  return current;
+  return current instanceof PDFRef ? undefined : current;
 };
 
 /**

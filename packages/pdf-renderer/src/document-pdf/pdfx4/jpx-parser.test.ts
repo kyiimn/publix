@@ -181,8 +181,10 @@ const buildSyntheticJp2 = (options: {
   pclr?: boolean | Buffer;
   cmap?: Buffer;
   xlboxFtyp?: boolean;
-  eofJp2h?: boolean;
+  eofJp2c?: boolean;
   omitIhdr?: boolean;
+  omitJp2c?: boolean;
+  jp2c?: Buffer;
 } = {}): Uint8Array => {
   const ftypPayload = Buffer.alloc(8);
   ascii(options.brand ?? 'jp2 ').copy(ftypPayload, 0);
@@ -204,8 +206,19 @@ const buildSyntheticJp2 = (options: {
   if (options.pclr === true) inner.push(buildPclr());
   else if (Buffer.isBuffer(options.pclr)) inner.push(options.pclr);
   if (options.cmap !== undefined) inner.push(options.cmap);
-  const jp2h = buildBox('jp2h', Buffer.concat(inner), { eof: options.eofJp2h === true });
-  return Buffer.concat([Buffer.from([0, 0, 0, 12, 0x6a, 0x50, 0x20, 0x20, 0x0d, 0x0a, 0x87, 0x0a]), ftyp, jp2h]);
+  const jp2h = buildBox('jp2h', Buffer.concat(inner));
+  const defaultJp2c = buildBox(
+    'jp2c',
+    Buffer.from([0xff, 0x4f, 0xff, 0xd9]),
+    { eof: options.eofJp2c === true },
+  );
+  const jp2c = options.jp2c ?? defaultJp2c;
+  return Buffer.concat([
+    Buffer.from([0, 0, 0, 12, 0x6a, 0x50, 0x20, 0x20, 0x0d, 0x0a, 0x87, 0x0a]),
+    ftyp,
+    jp2h,
+    ...(options.omitJp2c === true ? [] : [jp2c]),
+  ]);
 };
 
 describe('parseJpxStream — pure TS JP2/JPX box parser', () => {
@@ -449,21 +462,81 @@ describe('parseJpxStream — pure TS JP2/JPX box parser', () => {
         buildBox('cmap', Buffer.from([0, 0, 1, 0])),
         buildPclr({ entries: 1, channelCount: 1, bitDepths: [7] }),
       ])),
+      buildBox('jp2c', Buffer.from([0xff, 0x4f, 0xff, 0xd9])),
     ]));
     expect(cmapBeforePclr.ok).toBe(true);
     if (cmapBeforePclr.ok) expect(cmapBeforePclr.paletteChannelCount).toBe(1);
   });
 
-  it('handles 64-bit XLBox ftyp and EOF-terminated lbox=0 jp2h', () => {
+  it('handles 64-bit XLBox ftyp and EOF-terminated lbox=0 jp2c', () => {
     const parsed = parseJpxStream(buildSyntheticJp2({
       brand: 'jpx ',
       xlboxFtyp: true,
-      eofJp2h: true,
+      eofJp2c: true,
     }));
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     expect(parsed.brand).toBe('jpx ');
     expect(parsed.width).toBe(64);
+  });
+
+  it('rejects duplicate/invalid cdef, nested lbox=0, and unsupported ftyp brands (EX-H03)', () => {
+    const signature = Buffer.from([0, 0, 0, 12, 0x6a, 0x50, 0x20, 0x20, 0x0d, 0x0a, 0x87, 0x0a]);
+    const ftyp = buildBox('ftyp', Buffer.concat([Buffer.from('jp2 '), Buffer.alloc(4)]));
+    const jp2c = buildBox('jp2c', Buffer.from([0xff, 0x4f, 0xff, 0xd9]));
+    const ihdr = buildIhdr({ width: 1, height: 1, numComponents: 3, bpcByte: 7 });
+    const colr = buildColr({ meth: 1, enumCs: 16 });
+
+    const duplicateCdef = parseJpxStream(Buffer.concat([
+      signature,
+      ftyp,
+      buildBox('jp2h', Buffer.concat([
+        ihdr,
+        colr,
+        buildCdef([{ cn: 0, typ: 0, asoc: 0 }]),
+        buildCdef([{ cn: 1, typ: 0, asoc: 0 }]),
+      ])),
+      jp2c,
+    ]));
+    expect(duplicateCdef.ok).toBe(false);
+    if (!duplicateCdef.ok) expect(duplicateCdef.reason).toBe('Duplicate cdef box');
+
+    const invalidType = parseJpxStream(buildSyntheticJp2({
+      cdef: buildCdef([{ cn: 0, typ: 3, asoc: 0 }]),
+    }));
+    expect(invalidType.ok).toBe(false);
+    if (!invalidType.ok) expect(invalidType.reason).toBe('Invalid cdef channelType 3');
+
+    const duplicateChannel = parseJpxStream(buildSyntheticJp2({
+      cdef: buildCdef([{ cn: 1, typ: 0, asoc: 1 }, { cn: 1, typ: 0, asoc: 2 }]),
+    }));
+    expect(duplicateChannel.ok).toBe(false);
+    if (!duplicateChannel.ok) expect(duplicateChannel.reason).toBe('Duplicate cdef channelIndex 1');
+
+    const nestedZeroLength = parseJpxStream(Buffer.concat([
+      signature,
+      ftyp,
+      buildBox('jp2h', Buffer.concat([
+        ihdr,
+        buildBox('colr', Buffer.from([1, 7, 0, 0, 0, 0, 16]), { eof: true }),
+      ])),
+      jp2c,
+    ]));
+    expect(nestedZeroLength.ok).toBe(false);
+    if (!nestedZeroLength.ok) expect(nestedZeroLength.reason).toContain('cannot use lbox=0');
+
+    const unsupportedBrand = parseJpxStream(buildSyntheticJp2({ brand: 'jpm ' }));
+    expect(unsupportedBrand.ok).toBe(false);
+    if (!unsupportedBrand.ok) expect(unsupportedBrand.reason).toContain('Unsupported JP2/JPX ftyp brand');
+  });
+
+  it('requires a non-empty jp2c codestream box (EX-H02)', () => {
+    const missingJp2c = parseJpxStream(buildSyntheticJp2({ omitJp2c: true }));
+    expect(missingJp2c).toEqual({ ok: false, reason: 'Missing jp2c codestream box' });
+    const emptyJp2c = parseJpxStream(buildSyntheticJp2({
+      jp2c: buildBox('jp2c', Buffer.alloc(0)),
+    }));
+    expect(emptyJp2c).toEqual({ ok: false, reason: 'Empty jp2c codestream box' });
   });
 
   it('rejects raw J2K codestreams (0xFF 0x4F)', () => {

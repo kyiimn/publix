@@ -7,6 +7,9 @@ describe('isValidHttpUrl', () => {
     expect(isValidHttpUrl('http://sub.example.com:8080/a?b=1')).toBe(true);
     expect(isValidHttpUrl('http://localhost:3000/profile.icc')).toBe(true);
     expect(isValidHttpUrl('https://127.0.0.1/profile.icc')).toBe(true);
+    expect(isValidHttpUrl('http://[::1]/profile.icc')).toBe(true);
+    expect(isValidHttpUrl('https://[2001:db8::1]:8443/profile.icc')).toBe(true);
+    expect(isValidHttpUrl('HTTPS://example.com/profile.icc')).toBe(true);
   });
 
   it('rejects single-label hosts, whitespace, missing hosts, and non-http schemes', () => {
@@ -19,6 +22,7 @@ describe('isValidHttpUrl', () => {
       'ftp://example.com/a.icc',
       'https://.example.com/a.icc',
       'https://example.com./a.icc',
+      'http://[]/a.icc',
     ]) {
       expect(isValidHttpUrl(invalid)).toBe(false);
     }

@@ -905,6 +905,7 @@ const validateInfo = async (
   infoNum: number | undefined,
   xmp: XmpProperties,
   violations: Pdfx4Violation[],
+  conformanceFallback?: Pdfx4ConformanceMode,
 ): Promise<void> => {
   if (infoNum === undefined) {
     violations.push({ ruleId: 'V-INFO', message: 'Trailer /Info is missing' });
@@ -977,7 +978,10 @@ const validateInfo = async (
     violations.push({ ruleId: 'V-INFO', message: 'Info ModDate is missing' });
   }
   if (!trappedError && trapped !== 'False') violations.push({ ruleId: 'V-INFO', message: 'Info Trapped must be /False' });
-  const expectedGtsVersion = xmp.gtsPdfxVersion === 'PDF/X-4p' ? 'PDF/X-4p' : GTS_PDFX_VERSION;
+  const expectedGtsVersion = xmp.gtsPdfxVersion === 'PDF/X-4p'
+    || (xmp.gtsPdfxVersion === undefined && conformanceFallback === 'PDF/X-4p')
+    ? 'PDF/X-4p'
+    : GTS_PDFX_VERSION;
   if (!gtsVersionError && gtsVersion !== expectedGtsVersion) {
     violations.push({ ruleId: 'V-INFO', message: `Info GTS_PDFXVersion must be ${expectedGtsVersion}` });
   }
@@ -1289,6 +1293,29 @@ const validateViewerPreferences = async (
 };
 
 /**
+ * Reads `/Info /GTS_PDFXVersion` without emitting validation diagnostics.
+ *
+ * @param reader - Streaming PDF node reader.
+ * @param infoNum - Trailer `/Info` object number (if present).
+ * @returns Decoded Info PDF/X version string, or `undefined` when unreadable.
+ * @throws This function does not throw.
+ */
+const readInfoGtsPdfxVersion = async (
+  reader: PdfNodeReader,
+  infoNum: number | undefined,
+): Promise<string | undefined> => {
+  if (infoNum === undefined) return undefined;
+  try {
+    const info = await resolveNodeRefChain(reader, { kind: 'ref', id: `${infoNum} 0 R` }, 'Trailer /Info');
+    if (info.kind !== 'dict') return undefined;
+    const versionNode = await resolveEntry(reader, info, 'GTS_PDFXVersion');
+    return pdfNodeText(versionNode);
+  } catch {
+    return undefined;
+  }
+};
+
+/**
  * Validates a final PDF/X-4 file without loading it wholly into memory.
  *
  * XMP contract: enforces the exact §3.8 packet wrapper emitted by
@@ -1411,11 +1438,15 @@ export const validatePdfx4 = async (
       }
     }
 
-    const conformance: Pdfx4ConformanceMode = xmpProps.gtsPdfxVersion === 'PDF/X-4p'
+    let conformance: Pdfx4ConformanceMode = xmpProps.gtsPdfxVersion === 'PDF/X-4p'
       ? 'PDF/X-4p'
       : 'PDF/X-4';
+    if (xmpProps.gtsPdfxVersion === undefined) {
+      const infoGtsPdfxVersion = await readInfoGtsPdfxVersion(streaming.reader, xref.infoNum);
+      if (infoGtsPdfxVersion === 'PDF/X-4p') conformance = 'PDF/X-4p';
+    }
     const outputIntent = await validateOutputIntent(streaming.reader, catalog, violations, conformance);
-    await validateInfo(streaming.reader, xref.infoNum, xmpProps, violations);
+    await validateInfo(streaming.reader, xref.infoNum, xmpProps, violations, conformance);
     const boxValidation = await validateBoxes(streaming.reader, catalog, violations);
     await validateViewerPreferences(streaming.reader, catalog, boxValidation.allPagesHaveBleedBox, violations);
 

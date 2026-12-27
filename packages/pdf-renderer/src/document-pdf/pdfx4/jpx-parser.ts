@@ -79,6 +79,8 @@ const XLBOX_HEADER_BYTES = 16;
 const MAX_BOXES = 4096;
 const SIGNATURE_BOX_LENGTH = 12;
 const FTYP_MIN_PAYLOAD = 8;
+const ALLOWED_FTYP_BRANDS: ReadonlySet<string> = new Set(['jp2 ', 'jpx ']);
+const ALLOWED_CDEF_TYPES: ReadonlySet<number> = new Set([0, 1, 2, 0xffff]);
 const IHDR_PAYLOAD_LENGTH = 14;
 const CDEF_HEADER_BYTES = 2;
 const CDEF_ENTRY_BYTES = 6;
@@ -138,6 +140,7 @@ const readBoxHeader = (
   view: DataView,
   offset: number,
   end: number,
+  allowZeroLength: boolean,
 ): BoxHeaderResult => {
   if (offset + BOX_HEADER_BYTES > end) {
     return { ok: false, reason: `Truncated JP2/JPX box header at offset ${offset}` };
@@ -145,6 +148,9 @@ const readBoxHeader = (
   const lbox = view.getUint32(offset, false);
   const type = readAscii4(bytes, offset + 4);
   if (lbox === 0) {
+    if (!allowZeroLength) {
+      return { ok: false, reason: `Nested box ${type} at offset ${offset} cannot use lbox=0` };
+    }
     return {
       ok: true,
       header: { type, payloadStart: offset + BOX_HEADER_BYTES, boxEnd: end },
@@ -190,6 +196,7 @@ type Jp2hParseState = {
   compressionType: number;
   colorSpecs: JpxColorSpec[];
   channelDefs: JpxChannelDef[];
+  hasCdef: boolean;
   hasPalette: boolean;
   hasCmap: boolean;
   pclrChannelCount?: number;
@@ -245,7 +252,7 @@ const parseJp2hBoxes = (
 ): string | undefined => {
   let offset = start;
   while (offset < end) {
-    const result = readBoxHeader(bytes, view, offset, end);
+    const result = readBoxHeader(bytes, view, offset, end, false);
     if (!result.ok) return result.reason;
     const header = result.header;
     boxCounter.count += 1;
@@ -290,19 +297,28 @@ const parseJp2hBoxes = (
         state.colorSpecs.push({ meth, prec, approx });
       }
     } else if (header.type === 'cdef') {
+      if (state.hasCdef) return 'Duplicate cdef box';
       if (payloadLen < CDEF_HEADER_BYTES) return 'Truncated cdef box';
+      state.hasCdef = true;
       const p = header.payloadStart;
       const count = view.getUint16(p, false);
       if (payloadLen < CDEF_HEADER_BYTES + count * CDEF_ENTRY_BYTES) {
         return `Truncated cdef channel entries (${count} declared)`;
       }
+      const seenChannels = new Set<number>();
       let cursor = p + CDEF_HEADER_BYTES;
       for (let i = 0; i < count; i += 1) {
-        state.channelDefs.push({
-          channelIndex: view.getUint16(cursor, false),
-          channelType: view.getUint16(cursor + UINT16_BYTES, false),
-          association: view.getUint16(cursor + UINT16_BYTES * 2, false),
-        });
+        const channelIndex = view.getUint16(cursor, false);
+        const channelType = view.getUint16(cursor + UINT16_BYTES, false);
+        const association = view.getUint16(cursor + UINT16_BYTES * 2, false);
+        if (!ALLOWED_CDEF_TYPES.has(channelType)) {
+          return `Invalid cdef channelType ${channelType}`;
+        }
+        if (seenChannels.has(channelIndex)) {
+          return `Duplicate cdef channelIndex ${channelIndex}`;
+        }
+        seenChannels.add(channelIndex);
+        state.channelDefs.push({ channelIndex, channelType, association });
         cursor += CDEF_ENTRY_BYTES;
       }
     } else if (header.type === 'pclr') {
@@ -402,6 +418,7 @@ export const parseJpxStream = (bytes: Uint8Array): JpxParseResult => {
     compressionType: 0,
     colorSpecs: [],
     channelDefs: [],
+    hasCdef: false,
     hasPalette: false,
     hasCmap: false,
     componentMappings: [],
@@ -409,12 +426,13 @@ export const parseJpxStream = (bytes: Uint8Array): JpxParseResult => {
   let brand: string | undefined;
   let hasFtyp = false;
   let hasJp2h = false;
+  let hasJp2c = false;
   let bpccLengthOk = true;
   const boxCounter = { count: 0 };
   let offset = SIGNATURE_BOX_LENGTH;
   while (offset < bytes.byteLength) {
     if (isAllTrailingWhitespace(bytes, offset)) break;
-    const result = readBoxHeader(bytes, view, offset, bytes.byteLength);
+    const result = readBoxHeader(bytes, view, offset, bytes.byteLength, true);
     if (!result.ok) return { ok: false, reason: result.reason };
     const header = result.header;
     boxCounter.count += 1;
@@ -426,6 +444,9 @@ export const parseJpxStream = (bytes: Uint8Array): JpxParseResult => {
       if (hasFtyp) return { ok: false, reason: 'Duplicate ftyp box' };
       if (payloadLen < FTYP_MIN_PAYLOAD) return { ok: false, reason: 'Truncated ftyp box' };
       brand = readAscii4(bytes, header.payloadStart);
+      if (!ALLOWED_FTYP_BRANDS.has(brand)) {
+        return { ok: false, reason: `Unsupported JP2/JPX ftyp brand "${brand}"` };
+      }
       hasFtyp = true;
     } else if (header.type === 'jp2h') {
       if (hasJp2h) return { ok: false, reason: 'Duplicate jp2h box' };
@@ -439,6 +460,11 @@ export const parseJpxStream = (bytes: Uint8Array): JpxParseResult => {
         state,
       );
       if (error !== undefined) return { ok: false, reason: error };
+    } else if (header.type === 'jp2c') {
+      if (payloadLen === 0) {
+        return { ok: false, reason: 'Empty jp2c codestream box' };
+      }
+      hasJp2c = true;
     }
     offset = header.boxEnd;
   }
@@ -447,6 +473,9 @@ export const parseJpxStream = (bytes: Uint8Array): JpxParseResult => {
   }
   if (brand === undefined) {
     return { ok: false, reason: 'Missing ftyp box' };
+  }
+  if (!hasJp2c) {
+    return { ok: false, reason: 'Missing jp2c codestream box' };
   }
   if (state.numComponents === 0) {
     return { ok: false, reason: 'Invalid ihdr numComponents 0' };

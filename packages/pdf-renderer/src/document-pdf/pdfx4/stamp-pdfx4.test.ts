@@ -17,9 +17,10 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     open: createFaultInjectingOpen(actual.open, fsWriteFault),
   };
 });
-import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, cmyk } from 'pdf-lib';
 import { inspectIccProfile } from '@publix/imaging';
 import { buildPdfx4XmpMetadata } from './xmp-metadata.js';
+import { validatePdfx4 } from './validate-pdfx4.js';
 import {
   assertValidPdfx4OutputIntent,
   stampPdfx4,
@@ -782,6 +783,26 @@ describe('EX-13: PDF/X-4p /DestOutputProfileRef 스탬프', () => {
     const ref = oi.lookup(PDFName.of('DestOutputProfileRef'), PDFDict);
     expect(ref.get(PDFName.of('ProfileName'))?.toString()).toContain('Test CMYK Profile');
     expect(ref.lookup(PDFName.of('URLs'), PDFArray).size()).toBe(1);
+  });
+
+  it('serializes non-ASCII URL FileSpec /F as ASCII percent-encoded href (EX-H10)', async () => {
+    const dir = await tempDir();
+    const inputPath = join(dir, 'in.pdf');
+    const validDoc = await PDFDocument.create();
+    const validPage = validDoc.addPage([100, 100]);
+    validPage.setTrimBox(0, 0, 100, 100);
+    validPage.drawRectangle({ x: 0, y: 0, width: 10, height: 10, color: cmyk(0, 0, 0, 1) });
+    await writeFile(inputPath, await validDoc.save({ useObjectStreams: false }));
+    const outputPath = join(dir, 'out.pdf');
+    await stampPdfx4(makePdf4pOptions(inputPath, outputPath, OUTPUT_INTENT, {
+      urls: ['https://example.com/프로필.icc'],
+    }));
+    const text = (await readFile(outputPath)).toString('latin1');
+    expect(text).not.toContain('/F <FEFF');
+    expect(text).toContain('/Type /Filespec /FS /URL /F (https://example.com/%ED%94%84%EB%A1%9C%ED%95%84.icc)');
+    const report = await validatePdfx4(outputPath);
+    expect(report.violations).toEqual([]);
+    expect(report.passed).toBe(true);
   });
 
   it('rejects missing/invalid externalProfileRef and checksum mismatch', async () => {

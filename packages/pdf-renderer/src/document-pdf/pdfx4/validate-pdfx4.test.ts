@@ -1857,6 +1857,7 @@ describe('EX-03/EX-04/EX-05: JPXDecode image streams (ISO 15930-7 §6.8/§6.27)'
       Buffer.from([0, 0, 0, 12, 0x6a, 0x50, 0x20, 0x20, 0x0d, 0x0a, 0x87, 0x0a]),
       box('ftyp', ftypPayload),
       box('jp2h', Buffer.concat(inner)),
+      box('jp2c', Buffer.from([0xff, 0x4f, 0xff, 0xd9])),
     ]);
   };
 
@@ -1962,6 +1963,7 @@ describe('EX-03/EX-04/EX-05: JPXDecode image streams (ISO 15930-7 §6.8/§6.27)'
       noColrJp2.subarray(0, 12),
       box('ftyp', Buffer.concat([Buffer.from('jp2 '), Buffer.alloc(4)])),
       box('jp2h', ihdrBox),
+      box('jp2c', Buffer.from([0xff, 0x4f, 0xff, 0xd9])),
     ]);
     expect(ftypEnd).toBeGreaterThan(0);
     const noColrResult = await validateBytes(await stampBytes(await makeJpxPdf({ jp2: noColr })));
@@ -2078,6 +2080,69 @@ describe('EX-03/EX-04/EX-05: JPXDecode image streams (ISO 15930-7 §6.8/§6.27)'
     const validReport = await validateBytes(tiedValidLowerInvalid);
     expect(validReport.violations.filter((v) => v.ruleId === 'R-JPX-STREAM')).toEqual([]);
     expect(validReport.passed).toBe(true);
+  });
+
+  it('rejects JPX colr ICC identical to the OutputIntent profile with R-CS-ICC-IDENT (EX-H05)', async () => {
+    const bytes = await stampBytes(await makeJpxPdf({
+      jp2: buildJp2({
+        numComponents: 4,
+        iccProfile: ICC_BYTES,
+        iccMeth: 2,
+      }),
+      setup: (_doc, imageDict) => {
+        imageDict.set(PDFName.of('ColorSpace'), PDFName.of('DeviceCMYK'));
+      },
+    }));
+    const report = await validateBytes(bytes);
+    expect(report.violations.some(
+      (v) => v.ruleId === 'R-CS-ICC-IDENT'
+        && v.message.includes('JPX colr 4-colour ICC profile is identical to the OutputIntent profile'),
+    )).toBe(true);
+  });
+
+  it('matches /SMaskInData 1/2 with the corresponding cdef opacity channel Typ (EX-H04)', async () => {
+    const premultipliedMismatch = await stampBytes(await makeJpxPdf({
+      jp2: buildJp2({
+        numComponents: 4,
+        enumCs: 12,
+        cdef: [{ cn: 3, typ: 1, asoc: 0 }],
+      }),
+      setup: (_doc, imageDict) => {
+        imageDict.set(PDFName.of('SMaskInData'), PDFNumber.of(2));
+      },
+      withGroup: true,
+    }));
+    const mismatchReport = await validateBytes(premultipliedMismatch);
+    expect(mismatchReport.violations.some(
+      (v) => v.ruleId === 'R-JPX-STREAM'
+        && v.message.includes('requires a JPX cdef opacity channel with Typ=2'),
+    )).toBe(true);
+
+    const missingOpacity = await stampBytes(await makeJpxPdf({
+      setup: (_doc, imageDict) => {
+        imageDict.set(PDFName.of('SMaskInData'), PDFNumber.of(1));
+      },
+      withGroup: true,
+    }));
+    expect((await validateBytes(missingOpacity)).violations.some(
+      (v) => v.ruleId === 'R-JPX-STREAM'
+        && v.message.includes('requires a JPX cdef opacity channel with Typ=1'),
+    )).toBe(true);
+
+    const premultipliedMatch = await stampBytes(await makeJpxPdf({
+      jp2: buildJp2({
+        numComponents: 4,
+        enumCs: 12,
+        cdef: [{ cn: 3, typ: 2, asoc: 0 }],
+      }),
+      setup: (_doc, imageDict) => {
+        imageDict.set(PDFName.of('SMaskInData'), PDFNumber.of(2));
+      },
+      withGroup: true,
+    }));
+    const matchReport = await validateBytes(premultipliedMatch);
+    expect(matchReport.violations).toEqual([]);
+    expect(matchReport.passed).toBe(true);
   });
 
   it('uses cmap direct mappings as effective channel count for cdef and rules (EX-G05)', async () => {
@@ -2244,6 +2309,26 @@ describe('EX-12/EX-13/EX-14: PDF/X-4p Annex A 검증', () => {
     expect((await validateBytes(withBoth)).violations.some(
       (v) => v.ruleId === 'R-PDFX4P-PROFILE-REF' && v.message.includes('/DestOutputProfile'),
     )).toBe(true);
+  });
+
+  it('infers PDF/X-4p from Info when XMP is damaged and avoids DestOutputProfileRef misdiagnosis (EX-H11)', async () => {
+    const valid = await stampPdfx4p(
+      await makeBasePdfBytes({ content: '0 0 0 1 k 0 0 10 10 re f' }),
+      OUTPUT_INTENT,
+    );
+    const originalText = Buffer.from(valid).toString('latin1');
+    const damagedText = originalText.replaceAll('rdf:Description', 'rdf:BadElementX');
+    expect(damagedText.length).toBe(originalText.length);
+    const report = await validateBytes(Buffer.from(damagedText, 'latin1'));
+    expect(report.passed).toBe(false);
+    expect(report.violations.some((v) => v.ruleId === 'V-XMP')).toBe(true);
+    expect(report.violations.some(
+      (v) => v.message.includes('DestOutputProfileRef is prohibited'),
+    )).toBe(false);
+    expect(report.violations.some((v) => v.ruleId === 'R-PDFX4P-PROFILE-REF')).toBe(false);
+    expect(report.violations.some(
+      (v) => v.ruleId === 'V-INFO' && v.message.includes('GTS_PDFXVersion'),
+    )).toBe(false);
   });
 
   it('enforces CMYK ProfileCS device colour matrix for PDF/X-4p (R-OP-RGB without duplicate R-COLORSPACE)', async () => {

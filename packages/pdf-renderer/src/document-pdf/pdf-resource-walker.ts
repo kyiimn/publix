@@ -3538,7 +3538,7 @@ const buildScope = async (
         };
         ws.jpxImages.push(jpxInfo);
         if (ws.mode === 'final' && ws.profile === 'pdfx4') {
-          addViolations(ws, evaluateJpxImage(jpxInfo, ws.outputIntentColorSpace, xobjLocation));
+          addViolations(ws, evaluateJpxImage(jpxInfo, ws.outputIntentColorSpace, xobjLocation, ws.outputIntentProfileId));
         }
         if (
           parsedJpx?.ok === true

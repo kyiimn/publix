@@ -342,9 +342,10 @@ export const stampPdfx4 = async (options: StampPdfx4Options): Promise<void> => {
         if (externalProfileRef === undefined) {
           throw new Error('externalProfileRef is required for PDF/X-4p conformance');
         }
-        const urlEntries = externalProfileRef.urls.map(
-          (url) => `<< /Type /Filespec /FS /URL /F ${encodePdfTextString(url).toString('latin1')} >>`,
-        );
+        const urlEntries = externalProfileRef.urls.map((url) => {
+          const asciiUrl = new URL(url).href;
+          return `<< /Type /Filespec /FS /URL /F ${encodePdfTextString(asciiUrl).toString('latin1')} >>`;
+        });
         const profileRefBody = Buffer.from(
           `${iccNum} 0 obj\n<<\n`
           + `/ProfileName ${encodePdfTextString(externalProfileRef.profileName).toString('latin1')}\n`
