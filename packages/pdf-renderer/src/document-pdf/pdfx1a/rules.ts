@@ -68,7 +68,7 @@ export type X1aTransparencyKind = 'page' | 'form' | 'image' | 'pattern';
 
 /**
  * Emits R-X1A-TRANSPARENCY for page/Form/Pattern `/Group` and Image
- * `/SMask`/`/Matte`/`/Group`.
+ * `/SMask`/`/Matte`/`/SMaskInData`/`/Group`.
  *
  * @param node - Page/Form/Pattern/Image dict or stream node.
  * @param location - Diagnostic location.
@@ -93,6 +93,7 @@ export const evaluateX1aTransparency = (
   if (kind === 'image') {
     check('SMask', 'Image XObject');
     check('Matte', 'Image XObject');
+    check('SMaskInData', 'Image XObject');
     check('Group', 'Image XObject');
   } else {
     const label = kind === 'page' ? 'Page' : kind === 'pattern' ? 'Pattern' : 'Form XObject';

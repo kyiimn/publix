@@ -107,6 +107,16 @@ describe('pdfx1a rules — R-X1A-TRANSPARENCY', () => {
     expect(evaluateX1aTransparency(dict({}), 'a', 'page')).toEqual([]);
     expect(evaluateX1aTransparency(dict({ SMask: { kind: 'null' } }), 'a', 'image')).toEqual([]);
   });
+
+  it('X1A-G02: Image /SMaskInData는 위반이고 명시적 null은 허용한다', () => {
+    const violations = evaluateX1aTransparency(dict({ SMaskInData: num(1) }), 'a', 'image');
+    expect(violations).toContainEqual({
+      ruleId: 'R-X1A-TRANSPARENCY',
+      message: 'Image XObject must not contain /SMaskInData',
+      objectRef: 'a',
+    });
+    expect(evaluateX1aTransparency(dict({ SMaskInData: { kind: 'null' } }), 'a', 'image')).toEqual([]);
+  });
 });
 
 describe('pdfx1a rules — R-X1A-IMAGE / R-X1A-XOBJECT / R-X1A-SHADING / R-X1A-FONT-OPENTYPE', () => {

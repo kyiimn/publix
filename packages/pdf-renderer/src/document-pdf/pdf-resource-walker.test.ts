@@ -1553,6 +1553,42 @@ describe('pdf-resource-walker — profile pdfx1a', () => {
     expect(result.violations.some((v) => v.ruleId === 'R-ANNOT' && v.message.includes('PDF/X-1a:2001'))).toBe(true);
   });
 
+  it('X1A-G02: Image /SMaskInData 1은 위반이고 간접 null 참조는 오탐하지 않는다', async () => {
+    const objects: ObjectStore = new Map();
+    objects.set('930 0 R', stream({
+      Type: name('XObject'),
+      Subtype: name('Image'),
+      ColorSpace: name('DeviceCMYK'),
+      Width: num(1),
+      Height: num(1),
+      BitsPerComponent: num(8),
+      SMaskInData: num(1),
+    }, Buffer.from('x')));
+    objects.set('931 0 R', stream({
+      Type: name('XObject'),
+      Subtype: name('Image'),
+      ColorSpace: name('DeviceCMYK'),
+      Width: num(1),
+      Height: num(1),
+      BitsPerComponent: num(8),
+      SMaskInData: ref('99 0 R'),
+    }, Buffer.from('x')));
+    objects.set('99 0 R', { kind: 'null' });
+    const resources = dict({
+      XObject: dict({ Bad: ref('930 0 R'), NullOk: ref('931 0 R') }),
+    });
+    const catalog = buildDocument(objects, [{
+      entries: { Type: name('Page') },
+      resources,
+    }]);
+    const result = await walkPdfDocument(catalog, makeReader(objects), { mode: 'final', profile: 'pdfx1a' });
+    const smaskInDataViolations = result.violations.filter(
+      (v) => v.ruleId === 'R-X1A-TRANSPARENCY' && v.message.includes('/SMaskInData'),
+    );
+    expect(smaskInDataViolations).toHaveLength(1);
+    expect(smaskInDataViolations[0]?.objectRef).toContain('/XObject/Bad');
+  });
+
   it('X1A-F08: 간접 /ShadingType 4는 pdfx1a에서 R-X1A-SHADING 위반이다', async () => {
     const objects: ObjectStore = new Map();
     objects.set('920 0 R', num(4));

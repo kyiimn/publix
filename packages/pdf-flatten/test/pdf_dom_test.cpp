@@ -26,7 +26,7 @@ std::vector<uint8_t> BuildSimplePdfWithOrphanSMask() {
   offs[4] = out.size();
   add(4, "<< /Length " + std::to_string(cs.size()) + " >>\nstream\n" + cs + "\nendstream");
   offs[5] = out.size();
-  add(5, "<< /Type /ExtGState /ca 0.5 /SMask 6 0 R /AIS true >>");
+  add(5, "<< /Type /ExtGState /ca 0.5 /SMask 6 0 R /AIS true /TK true >>");
   const std::string sm = "abcd";
   offs[6] = out.size();
   add(6, "<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Length 4 >>\nstream\n" + sm + "\nendstream");
@@ -71,6 +71,7 @@ int main() {
   assert(s.find("/ca") == std::string::npos);
   assert(s.find("/SMask") == std::string::npos);
   assert(s.find("/AIS") == std::string::npos);
+  assert(s.find("/TK") == std::string::npos);
   assert(s.find("abcd") == std::string::npos);  // orphan SMask stream GC'd
   assert(s.find("/ObjStm") == std::string::npos);
 

@@ -23,6 +23,8 @@ FORBIDDEN_TRANSP_KEYS = (
     b"/Matte",
     b"/HTP",
     b"/AIS",
+    b"/TK",
+    b"/SMaskInData",
     b"/Group",
 )
 
@@ -233,7 +235,7 @@ def main() -> int:
             b"/Resources << /ExtGState << /GS1 5 0 R /GS2 6 0 R >> >> /Contents 4 0 R >>",
             stream_obj(s6),
             b"<< /Type /ExtGState /ca 0.5 >>",
-            b"<< /Type /ExtGState /op true >>",
+            b"<< /Type /ExtGState /op true /TK true >>",
         ])
         r, out6 = run_flatten(bin_path, tmp, "s6_gs", pdf6, ["--scrub-transparency"])
         assert r.returncode == 0, f"S6 failed: {r.stderr}"

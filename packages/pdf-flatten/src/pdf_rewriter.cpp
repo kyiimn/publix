@@ -4462,6 +4462,7 @@ std::string ScrubExtGStateDict(std::string dict) {
   dict = StripDictEntry(std::move(dict), "/SMask");
   dict = StripDictEntry(std::move(dict), "/HTP");
   dict = StripDictEntry(std::move(dict), "/AIS");
+  dict = StripDictEntry(std::move(dict), "/TK");
   return dict;
 }
 
@@ -4623,10 +4624,10 @@ void CollectMapRefs(std::string_view map_dict, std::set<int>* out_oids) {
 ///   * ExtGState (`/Type /ExtGState` OR referenced from any `/Resources
 ///     /ExtGState` map, including indirect `/Resources` and indirect
 ///     `/ExtGState` maps even when `/Type` is omitted): `/ca`, `/CA`, `/BM`,
-///     `/SMask`, `/HTP`, `/AIS`.
+///     `/SMask`, `/HTP`, `/AIS`, `/TK`.
 ///   * Page (`/Type /Page`): `/Group`.
 ///   * Form XObject (`/Subtype /Form`): `/Group`.
-///   * Image XObject (`/Subtype /Image`): `/SMask`, `/Matte`.
+///   * Image XObject (`/Subtype /Image`): `/SMask`, `/Matte`, `/SMaskInData`.
 ///
 /// `/op`, `/OP`, `/OPM`, `/LW`, fonts and colour entries are left untouched,
 /// and no object or resource entry is deleted.

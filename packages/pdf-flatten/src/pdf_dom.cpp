@@ -23,7 +23,7 @@ bool KeyEqualsName(QPDFObjectHandle dict, const char* key, const char* name) {
 
 void ScrubExtGStateHandle(QPDFObjectHandle gs) {
   if (!gs.isDictionary()) return;
-  for (const char* key : {"/ca", "/CA", "/BM", "/SMask", "/HTP", "/AIS"}) {
+  for (const char* key : {"/ca", "/CA", "/BM", "/SMask", "/HTP", "/AIS", "/TK"}) {
     if (gs.hasKey(key)) {
       gs.removeKey(key);
     }

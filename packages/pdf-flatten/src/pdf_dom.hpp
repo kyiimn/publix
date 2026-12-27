@@ -62,7 +62,7 @@ class PdfDom {
                               const std::string& name_prefix = "ImFlat");
 
   /// Strips PDF 1.4 transparency keys across all reachable objects via the DOM
-  /// (`/ca`, `/CA`, `/BM`, `/SMask`, `/HTP`, `/AIS`, `/Group`, `/Matte`,
+  /// (`/ca`, `/CA`, `/BM`, `/SMask`, `/HTP`, `/AIS`, `/TK`, `/Group`, `/Matte`,
   /// `/SMaskInData`).
   void ScrubTransparencyStructures();
 

@@ -2824,7 +2824,7 @@ const derefXObjectHeader = async (
     if (value === undefined) continue;
     entries.set(key, await resolveDeref(reader, value));
   }
-  for (const key of ['SMask', 'Matte', 'Alternates', 'Ref', 'OPI'] as const) {
+  for (const key of ['SMask', 'Matte', 'SMaskInData', 'Alternates', 'Ref', 'OPI'] as const) {
     const value = entries.get(key);
     if (value === undefined || value.kind !== 'ref') continue;
     try {

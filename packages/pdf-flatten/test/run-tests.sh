@@ -434,15 +434,16 @@ fi
 
 # 20. --scrub-transparency removes the PDF 1.4 transparency structures left
 #     behind after flattening: all object dicts (and raw bytes) contain zero
-#     occurrences of /BM, /SMask, /Group, /ca, /CA, /HTP, /Matte, /AIS, and
-#     detect still reports no transparency. Appearance is re-verified check-6
+#     occurrences of /BM, /SMask, /SMaskInData, /Group, /ca, /CA, /HTP,
+#     /Matte, /AIS, /TK, and detect still reports no transparency. Appearance is
+#     re-verified check-6
 #     style for the fixtures that overlap check 6's list.
 for name in blend blend_hue blend_overprint_spot smask smask_path group_knockout transparent overlap mixed; do
   "$BIN" flatten "$ROOT/test/fixtures/$name.pdf" "$TMP/$name.scrub.pdf" 150 --scrub-transparency >/dev/null
   bad="$(python3 - "$TMP/$name.scrub.pdf" <<'PY'
 import re, sys, zlib
 d = open(sys.argv[1], 'rb').read()
-keys = (b'/BM', b'/SMask', b'/Group', b'/ca', b'/CA', b'/HTP', b'/Matte', b'/AIS')
+keys = (b'/BM', b'/SMask', b'/SMaskInData', b'/Group', b'/ca', b'/CA', b'/HTP', b'/Matte', b'/AIS', b'/TK')
 found = set()
 for k in keys:
     if re.search(re.escape(k) + rb'(?![A-Za-z0-9_])', d):
@@ -736,16 +737,16 @@ _, out_esc, data_esc = run_flatten("esc_lit", build_pdf([
 joined_esc = b"\n".join(decoded_streams(data_esc))
 assert b"(a\\(b\\)c) Tj" in joined_esc, f"Literal string double-escaped: {joined_esc!r}"
 
-# (5) /Type-less ExtGState, indirect /ExtGState map, and /AIS false scrubbed!
+# (5) /Type-less ExtGState, indirect /ExtGState map, /TK and /AIS false scrubbed!
 _, out_ind, data_ind = run_flatten("indirect_gs", build_pdf([
     b"<< /Type /Catalog /Pages 2 0 R >>",
     b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
     b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /ExtGState 4 0 R >> /Contents 6 0 R >>",
-    b"<< /GS1 5 0 R /GS2 << /ca 1 /AIS false /BM /Normal >> >>",
-    b"<< /ca 0.5 /CA 0.5 /BM /Multiply /AIS false /SMask /None >>",
+    b"<< /GS1 5 0 R /GS2 << /ca 1 /AIS false /BM /Normal /TK true >> >>",
+    b"<< /ca 0.5 /CA 0.5 /BM /Multiply /AIS false /SMask /None /TK false >>",
     stream_obj(b"/GS1 gs 1 0 0 rg 20 20 80 80 re f\n"),
 ]), scrub=True)
-for k in (b"/ca", b"/CA", b"/BM", b"/SMask", b"/AIS"):
+for k in (b"/ca", b"/CA", b"/BM", b"/SMask", b"/AIS", b"/TK"):
     assert k not in data_ind, f"indirect_gs still has {k!r}: {data_ind!r}"
 
 # (6) Tight trailer `/Info 5 0 R/ID [<AA> <BB>]` preserved intact!

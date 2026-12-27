@@ -20,7 +20,18 @@ const execFileAsync = promisify(execFile);
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const FONT_PATH = resolve(__dirname, '../../../../packages/layout-element/examples/fonts/KMIBMyoungjo.ttf');
 const ICC_DIR = resolve(__dirname, '../../../../apps/cts/pdf-gen/icc');
-const FORBIDDEN_X1A_DICT_KEYS = ['ca', 'CA', 'BM', 'SMask', 'Group', 'HTP', 'Matte', 'AIS'] as const;
+const FORBIDDEN_X1A_DICT_KEYS = [
+  'ca',
+  'CA',
+  'BM',
+  'SMask',
+  'SMaskInData',
+  'Group',
+  'HTP',
+  'Matte',
+  'AIS',
+  'TK',
+] as const;
 
 const outputDirs: string[] = [];
 afterAll(async () => {
@@ -375,6 +386,59 @@ describe.skipIf(!hasFlattenBinary || !hasFont)('renderPdf — PDF/X-1a 통합 (�
     expect(colorDistance(sampleRgbAt(baseImg, cx, cy), sampleRgbAt(flatImg, cx, cy))).toBeLessThan(25);
     expect(await collectForbiddenKeys(x1a.finalPdfPath)).toEqual([]);
     const report = await validatePdfx1a(x1a.finalPdfPath, { qpdfCheck: true });
+    expect(report.violations).toEqual([]);
+    expect(report.passed).toBe(true);
+  });
+
+  it('X1A-G03: ExtGState /TK true 아트워크 PDF가 실제 flatten-pdf 평탄화 후 /TK 없이 검증을 통과한다', async () => {
+    const intent = await loadPdfx4OutputIntent({ presetId: 'fogra39', iccDir: ICC_DIR });
+    const outputDir = await mkdtemp(join(tmpdir(), 'render-pdfx1a-tk-'));
+    outputDirs.push(outputDir);
+
+    const artworkDoc = await PDFDocument.create();
+    const artworkPage = artworkDoc.addPage([200, 200]);
+    const resources = PDFDict.withContext(artworkDoc.context);
+    resources.set(
+      PDFName.of('ExtGState'),
+      artworkDoc.context.obj({
+        GS_TK: artworkDoc.context.obj({ Type: 'ExtGState', TK: true }),
+      }),
+    );
+    artworkPage.node.set(PDFName.of('Resources'), resources);
+    artworkPage.node.set(
+      PDFName.of('Contents'),
+      artworkDoc.context.register(
+        artworkDoc.context.stream(Buffer.from('/GS_TK gs 0 0 0 1 k 0 0 50 50 re f', 'latin1')),
+      ),
+    );
+    const artworkPath = join(outputDir, 'tk-artwork.pdf');
+    const artworkBytes = await artworkDoc.save({ useObjectStreams: false });
+    expect(Buffer.from(artworkBytes).toString('latin1')).toMatch(/\/TK\s+true/);
+    await writeFile(artworkPath, artworkBytes);
+
+    const postData: PrintPostData[] = [
+      {
+        rect: { x: 10, y: 10, width: 80, height: 80 },
+        data: { type: 'image', id: 'artwork-tk', x: 0, y: 0, width: 80, height: 80 },
+      } as PrintPostData,
+    ];
+    const result = await renderPdf({
+      outputDir,
+      fonts: [],
+      realImages: new Map([['artwork-tk', { absolutePath: artworkPath, skipPathExtraction: true }]]),
+      pdfx1a: {
+        outputIntent: intent,
+        documentTitle: 'tk-artwork-e2e',
+        flatten: { dpi: 150, quality: 100 },
+        qpdfCheck: true,
+      },
+      pages: (async function* () {
+        yield { widthMm: 120, heightMm: 120, bleedMm: { left: 0, top: 0, right: 0, bottom: 0 }, postData };
+      })(),
+    });
+
+    expect(await collectForbiddenKeys(result.finalPdfPath)).toEqual([]);
+    const report = await validatePdfx1a(result.finalPdfPath, { qpdfCheck: true });
     expect(report.violations).toEqual([]);
     expect(report.passed).toBe(true);
   });
