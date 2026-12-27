@@ -181,11 +181,12 @@ bool ReadTiffGray8(const std::string& path, int* w, int* h,
     return false;
   }
   uint32_t width = 0, height = 0;
-  uint16_t bps = 0, spp = 0;
+  uint16_t bps = 0, spp = 0, photometric = PHOTOMETRIC_MINISWHITE;
   TIFFGetField(tif, TIFFTAG_IMAGEWIDTH, &width);
   TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &height);
   TIFFGetField(tif, TIFFTAG_BITSPERSAMPLE, &bps);
   TIFFGetField(tif, TIFFTAG_SAMPLESPERPIXEL, &spp);
+  TIFFGetFieldDefaulted(tif, TIFFTAG_PHOTOMETRIC, &photometric);
   if (width == 0 || height == 0 || bps != 8 || spp != 1) {
     TIFFClose(tif);
     if (err != nullptr) *err = "unsupported tiffsep plate format";
@@ -193,11 +194,20 @@ bool ReadTiffGray8(const std::string& path, int* w, int* h,
   }
   plane->resize(static_cast<size_t>(width) * static_cast<size_t>(height));
   for (uint32_t y = 0; y < height; ++y) {
-    if (TIFFReadScanline(tif, plane->data() + static_cast<size_t>(y) * width,
-                         y) < 0) {
+    uint8_t* row = plane->data() + static_cast<size_t>(y) * width;
+    if (TIFFReadScanline(tif, row, y) < 0) {
       TIFFClose(tif);
       if (err != nullptr) *err = "TIFFReadScanline failed";
       return false;
+    }
+    // Ghostscript tiffsep writes plates with PhotometricInterpretation = 1
+    // (BlackIsZero): 255 = white paper (0% ink), 0 = 100% solid ink.
+    // Invert to ink-density convention (0 = 0% ink, 255 = 100% ink) so PDF
+    // Image XObject default /Decode [0 1 ...] and `has_ink` (v != 0) are exact.
+    if (photometric == PHOTOMETRIC_MINISBLACK) {
+      for (uint32_t x = 0; x < width; ++x) {
+        row[x] = static_cast<uint8_t>(255 - row[x]);
+      }
     }
   }
   TIFFClose(tif);

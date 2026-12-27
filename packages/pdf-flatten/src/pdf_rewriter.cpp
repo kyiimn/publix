@@ -1485,6 +1485,9 @@ struct ColorSpaceInfo {
   bool is_indexed = false;
   int indexed_hival = 0;
   std::vector<uint8_t> indexed_lookup;
+  // Exact Separation tint function object id for Type 0/3/4 (avoids f(0)/f(1)
+  // linear approximation on non-linear LUT/stitching/PS functions).
+  int sep_fn_oid = -1;
 };
 
 Blend BlendFromName(const std::string& n) {
@@ -1807,7 +1810,8 @@ bool EvalFunctionByOid(int fn_oid, std::vector<Obj>* objs, double t, int n_out,
 
 bool ParseSeparation(const std::string& dict, std::vector<Obj>* objs,
                      Space* alt, std::vector<double>* c0,
-                     std::vector<double>* c1, double* n) {
+                     std::vector<double>* c1, double* n,
+                     int* out_fn_oid = nullptr) {
   const size_t sep = dict.find("/Separation");
   if (sep == std::string::npos) return false;
   const size_t name = dict.find('/', sep + 11);
@@ -1844,6 +1848,7 @@ bool ParseSeparation(const std::string& dict, std::vector<Obj>* objs,
   }
   if (r == rs) return false;
   const int fn_oid = ParseIntOr(dict.substr(rs, r - rs), -1);
+  if (out_fn_oid != nullptr) *out_fn_oid = fn_oid;
   Obj* fn = nullptr;
   for (Obj& o : *objs) {
     if (o.oid == fn_oid) {
@@ -1882,7 +1887,9 @@ bool ParseSeparation(const std::string& dict, std::vector<Obj>* objs,
 /// single space. Constant single-spot pages stay untouched (spot preserved).
 ///
 /// @param objects Filled objects (in paint order), mutated in place.
-void ConvertMixedSpots(std::vector<PaintObj>* objects, bool force_all = false) {
+void ConvertMixedSpots(std::vector<PaintObj>* objects,
+                       std::vector<Obj>* objs = nullptr,
+                       bool force_all = false) {
   std::set<std::string> spot_names;
   bool has_process = false;
   for (const PaintObj& o : *objects) {
@@ -1892,10 +1899,6 @@ void ConvertMixedSpots(std::vector<PaintObj>* objects, bool force_all = false) {
       has_process = true;
     }
   }
-  // A page with more than one distinct spot colour, or a spot mixed with a
-  // process colour, cannot be composited in a single spot channel: convert all
-  // spot fills to their alternate process space. A single spot alone stays spot
-  // unless `force_all` is set (--spot-policy convert-to-process).
   if (spot_names.empty() ||
       (!force_all && !has_process && spot_names.size() <= 1)) {
     return;
@@ -1903,8 +1906,18 @@ void ConvertMixedSpots(std::vector<PaintObj>* objects, bool force_all = false) {
   for (PaintObj& o : *objects) {
     if (o.space != Space::kDeviceN || o.tint_c1.empty()) continue;
     const double t = o.color.empty() ? 0.0 : o.color[0];
-    const double tn = std::pow(t, o.tint_n);
     std::vector<double> proc;
+    // Exact evaluation for non-linear Type 0/3/4 functions when fn_oid is known.
+    const int n_out = (o.alt_space == Space::kCMYK)
+                          ? 4
+                          : ((o.alt_space == Space::kRGB) ? 3 : 1);
+    if (objs != nullptr && o.sep_fn_oid > 0 &&
+        EvalFunctionByOid(o.sep_fn_oid, objs, t, n_out, &proc)) {
+      o.space = o.alt_space;
+      o.color = std::move(proc);
+      continue;
+    }
+    const double tn = std::pow(t, o.tint_n);
     const size_t m = std::max(o.tint_c0.size(), o.tint_c1.size());
     for (size_t i = 0; i < m; ++i) {
       const double c0 = i < o.tint_c0.size() ? o.tint_c0[i] : 0.0;
@@ -2034,6 +2047,9 @@ struct InterpResult {
   // FU-09: Active clip polygons captured when transparent `Do` XObjects draw,
   // enabling precise `W n` partial-raster masking instead of bare AABB crops.
   std::vector<std::vector<Pt>> dirty_clip_polys;
+  // True when any `Do` on the page drew without an active clip path (High 2:
+  // prevents a clipped Do's mask from clipping away an unclipped sibling Do).
+  bool has_unclipped_dirty_xobj = false;
   struct TextRun {
     std::string font_name;
     double font_size = 0.0;
@@ -2047,6 +2063,8 @@ struct InterpResult {
     Space space = Space::kRGB;
     std::vector<double> color;
     double alpha = 1.0;
+    Blend blend = Blend::kNormal;
+    std::string cs_res_name;  // resource key (e.g. "CS1") for DeviceN emission
   };
   std::vector<TextRun> text_runs;
   bool has_bounds = false;
@@ -2071,10 +2089,12 @@ InterpResult InterpretContent(
     Space space = Space::kRGB;
     std::vector<double> color = {0, 0, 0};
     std::string spot;
+    std::string cs_res_name;
     Space alt_space = Space::kCMYK;
     std::vector<double> tint_c0;
     std::vector<double> tint_c1;
     double tint_n = 1.0;
+    int sep_fn_oid = -1;
     bool is_indexed = false;
     int indexed_hival = 0;
     std::vector<uint8_t> indexed_lookup;
@@ -2187,12 +2207,14 @@ InterpResult InterpretContent(
     o.even_odd = even_odd;
     o.z_order = next_z++;
     o.spot_name = g.spot;
+    o.cs_res_name = g.cs_res_name;
     o.clips = g.clips;
     if (g.space == Space::kDeviceN) {
       o.alt_space = g.alt_space;
       o.tint_c0 = g.tint_c0;
       o.tint_c1 = g.tint_c1;
       o.tint_n = g.tint_n;
+      o.sep_fn_oid = g.sep_fn_oid;
     }
     r.objects.push_back(std::move(o));
     g.subpaths.clear();
@@ -2324,6 +2346,8 @@ InterpResult InterpretContent(
     tr.tm[5] = f;
     tr.z_order = next_z++;
     tr.spot_name = g.spot;
+    tr.blend = g.blend;
+    tr.cs_res_name = g.cs_res_name;
     tr.glyphs = g.glyphs;
     tr.raw_show = g.raw_show;
     tr.hex_glyphs = g.hex_glyphs;
@@ -2440,10 +2464,12 @@ InterpResult InterpretContent(
       if (it != name_to_cs.end()) {
         g.space = it->second.space;
         g.spot = it->second.spot_name;
+        g.cs_res_name = name;
         g.alt_space = it->second.alt_space;
         g.tint_c0 = it->second.tint_c0;
         g.tint_c1 = it->second.tint_c1;
         g.tint_n = it->second.tint_n;
+        g.sep_fn_oid = it->second.sep_fn_oid;
         g.is_indexed = it->second.is_indexed;
         g.indexed_hival = it->second.indexed_hival;
         g.indexed_lookup = it->second.indexed_lookup;
@@ -2615,13 +2641,19 @@ InterpResult InterpretContent(
       if (g.alpha < 1.0 || g.stroke_alpha < 1.0 || g.blend != Blend::kNormal) {
         r.has_transparency = true;
       }
-      // FU-09: Record active clip polygons covering this XObject draw.
+      // FU-09: Record active clip polygons covering this XObject draw, or
+      // flag unclipped draws so a sibling's clip never masks them out.
+      bool drew_clipped = false;
       for (const ClipLayer& cl : g.clips) {
         for (const auto& sp : cl.subpaths_poly) {
           if (sp.size() >= 3) {
             r.dirty_clip_polys.push_back(sp);
+            drew_clipped = true;
           }
         }
+      }
+      if (!drew_clipped) {
+        r.has_unclipped_dirty_xobj = true;
       }
       // If the target is a Form XObject, transform its `/BBox` by its
       // `/Matrix` (if any) and then the CTM; otherwise transform the unit
@@ -2952,18 +2984,60 @@ Obj* FindObj(std::vector<Obj>* objs, int oid);
 /// Registers a `/DeviceN` colour space (plus its `/FunctionType 4` tint
 /// transform) in `page`'s `/Resources /ColorSpace` dictionary and returns the
 /// assigned resource name (without leading slash).
+/// Encodes spaces and PDF delimiters as `#XX` hex escapes per ISO 32000-1 §7.3.5.
+std::string EscapePdfName(std::string_view raw) {
+  std::string out;
+  out.reserve(raw.size());
+  for (unsigned char c : raw) {
+    if (c <= 0x20 || c >= 0x7F || c == '#' || IsPdfDelim(c)) {
+      char buf[4];
+      std::snprintf(buf, sizeof(buf), "#%02X", c);
+      out += buf;
+    } else {
+      out.push_back(static_cast<char>(c));
+    }
+  }
+  return out;
+}
+
+/// Decodes `#XX` hex escapes in a PDF name (e.g. `PANTONE#20185#20C` -> `PANTONE 185 C`).
+std::string UnescapePdfName(std::string_view name) {
+  std::string out;
+  out.reserve(name.size());
+  for (size_t i = 0; i < name.size(); ++i) {
+    if (name[i] == '#' && i + 2 < name.size() &&
+        std::isxdigit(static_cast<unsigned char>(name[i + 1])) &&
+        std::isxdigit(static_cast<unsigned char>(name[i + 2]))) {
+      const std::string hex(name.substr(i + 1, 2));
+      out.push_back(static_cast<char>(std::strtol(hex.c_str(), nullptr, 16)));
+      i += 2;
+    } else {
+      out.push_back(name[i]);
+    }
+  }
+  return out;
+}
+
 std::string RegisterDeviceNColorSpace(
     int page_oid, std::vector<Obj>* objs,
     const std::vector<std::string>& spots,
     const std::map<std::string, ColorSpaceInfo>& cs_by_spot,
-    std::map<std::string, std::string>* cache) {
+    std::map<std::string, std::string>* cache,
+    std::map<std::string, int>* oid_cache = nullptr,
+    int* out_dn_oid = nullptr) {
   std::string key;
   for (const std::string& sn : spots) {
     if (!key.empty()) key += '|';
-    key += sn;
+    key += UnescapePdfName(sn);
   }
   const auto cit = cache->find(key);
-  if (cit != cache->end()) return cit->second;
+  if (cit != cache->end()) {
+    if (out_dn_oid != nullptr && oid_cache != nullptr) {
+      const auto oit = oid_cache->find(key);
+      if (oit != oid_cache->end()) *out_dn_oid = oit->second;
+    }
+    return cit->second;
+  }
 
   int max_oid = 0;
   for (const Obj& o : *objs) max_oid = std::max(max_oid, o.oid);
@@ -2976,14 +3050,17 @@ std::string RegisterDeviceNColorSpace(
   const int n_spots = static_cast<int>(spots.size());
   const int total_in = 4 + n_spots;
   std::string ps = "{ ";
-  // Compute each of the 4 output channels directly via stack indexing.
   for (int ch = 0; ch < 4; ++ch) {
-    // At the start of channel `ch`, stack depth added so far is `ch`.
-    // Original input `ch` (0..3) is at index: (total_in - 1 - ch) + ch = total_in - 1.
     ps += std::to_string(total_in - 1) + " index ";
     for (int si = 0; si < n_spots; ++si) {
       double alt_v = 0.0;
-      const auto it = cs_by_spot.find(spots[si]);
+      auto it = cs_by_spot.find(spots[si]);
+      if (it == cs_by_spot.end()) {
+        it = cs_by_spot.find(UnescapePdfName(spots[si]));
+      }
+      if (it == cs_by_spot.end()) {
+        it = cs_by_spot.find(EscapePdfName(spots[si]));
+      }
       if (it != cs_by_spot.end()) {
         if (it->second.alt_space == Space::kCMYK &&
             static_cast<size_t>(ch) < it->second.tint_c1.size()) {
@@ -2994,14 +3071,11 @@ std::string RegisterDeviceNColorSpace(
         }
       }
       if (alt_v <= 0.0) continue;
-      // Current spot input `si` is at index:
-      // (total_in - 1 - (4 + si)) + (ch + 1)
       const int idx = total_in - 4 - si + ch;
       ps += std::to_string(idx) + " index " + Fmt(alt_v) + " mul add ";
     }
     ps += "dup 1 gt { pop 1 } if dup 0 lt { pop 0 } if ";
   }
-  // Roll the 4 outputs underneath the original inputs, then pop the inputs.
   ps += std::to_string(total_in + 4) + " 4 roll ";
   for (int k = 0; k < total_in; ++k) ps += "pop ";
   ps += "}";
@@ -3025,7 +3099,7 @@ std::string RegisterDeviceNColorSpace(
 
   std::string names = "[/Cyan /Magenta /Yellow /Black";
   for (const std::string& sn : spots) {
-    names += " /" + sn;
+    names += " /" + EscapePdfName(UnescapePdfName(sn));
   }
   names += "]";
 
@@ -3036,12 +3110,16 @@ std::string RegisterDeviceNColorSpace(
                 std::to_string(fn_oid) + " 0 R]";
   objs->push_back(std::move(dn_obj));
 
-  const std::string cs_name = "DN" + std::to_string(cache->size() + 1);
-  // Register `/DNx dn_oid 0 R` inside page's `/Resources /ColorSpace`.
   // Re-fetch `page` after pushing new objects onto `objs` (may reallocate).
   Obj* page = FindObj(objs, page_oid);
-  if (page == nullptr) return cs_name;
-  const std::string entry = "/" + cs_name + " " + std::to_string(dn_oid) + " 0 R ";
+  if (out_dn_oid != nullptr) *out_dn_oid = dn_oid;
+  if (oid_cache != nullptr) (*oid_cache)[key] = dn_oid;
+  if (page == nullptr) {
+    const std::string cs_name = "DN" + std::to_string(cache->size() + 1);
+    (*cache)[key] = cs_name;
+    return cs_name;
+  }
+
   Obj* target_res = page;
   size_t rvs = 0, rve = 0;
   if (FindTopLevelDictValue(page->dict, "/Resources", &rvs, &rve)) {
@@ -3054,6 +3132,13 @@ std::string RegisterDeviceNColorSpace(
       }
     }
   }
+  // Pick a guaranteed unused `/DN<k>` resource name inside target_res.
+  std::string cs_name;
+  for (size_t k = cache->size() + 1;; ++k) {
+    cs_name = "DN" + std::to_string(k);
+    if (target_res->dict.find("/" + cs_name + " ") == std::string::npos) break;
+  }
+  const std::string entry = "/" + cs_name + " " + std::to_string(dn_oid) + " 0 R ";
   const size_t cs_pos = target_res->dict.find("/ColorSpace");
   if (cs_pos != std::string::npos) {
     size_t cvs = 0, cve = 0;
@@ -3238,48 +3323,82 @@ static std::string EmitRasterImage(const std::string& enc, int w, int h,
 
   const std::string xo_entry =
       "/" + img_name + " " + std::to_string(new_oid) + " 0 R";
-  const size_t rpos = page->dict.find("/Resources");
-  if (rpos != std::string::npos) {
-    const size_t inner = page->dict.find("<<", rpos);
-    // Match the /Resources dict's own closing ">>" across nested sub-dicts.
-    size_t inner_end = std::string::npos;
-    if (inner != std::string::npos) {
-      size_t depth = 1;
-      size_t i = inner + 2;
-      while (i + 1 < page->dict.size() && depth > 0) {
-        if (page->dict.compare(i, 2, "<<") == 0) {
-          depth++;
-          i += 2;
-        } else if (page->dict.compare(i, 2, ">>") == 0) {
-          depth--;
-          i += 2;
-        } else {
-          i++;
-        }
+  // Resolve inline OR indirect `/Resources` (and indirect `/XObject`) properly.
+  Obj* target_res = page;
+  size_t r_vs = 0, r_ve = 0;
+  if (FindTopLevelDictValue(page->dict, "/Resources", &r_vs, &r_ve)) {
+    const std::string_view rval =
+        std::string_view(page->dict).substr(r_vs, r_ve - r_vs);
+    if (rval.size() < 2 || rval[0] != '<' || rval[1] != '<') {
+      const int roid = ParseRefToken(rval);
+      if (roid >= 0) {
+        if (Obj* ro = FindObj(objs, roid)) target_res = ro;
       }
-      if (depth == 0) {
-        inner_end = i - 2;
-      }
-    }
-    if (inner != std::string::npos && inner_end != std::string::npos) {
-      std::string res = page->dict.substr(inner + 2, inner_end - inner - 2);
-      const size_t xpos = res.find("/XObject");
-      if (xpos != std::string::npos) {
-        const size_t xi = res.find("<<", xpos);
-        if (xi != std::string::npos) {
-          res.insert(xi + 2, " " + xo_entry);
-        }
-      } else {
-        res += " /XObject << " + xo_entry + " >>";
-      }
-      page->dict.replace(inner + 2, inner_end - inner - 2, res);
     }
   } else {
+    // Inherited or missing `/Resources`: materialize a local dict on the page.
+    std::string inherited;
+    int parent_oid = FindRef(page->dict, "/Parent");
+    for (int depth = 0; depth < 32 && parent_oid >= 0; ++depth) {
+      Obj* po = FindObj(objs, parent_oid);
+      if (po == nullptr) break;
+      size_t p_vs = 0, p_ve = 0;
+      if (FindTopLevelDictValue(po->dict, "/Resources", &p_vs, &p_ve)) {
+        const std::string_view pv =
+            std::string_view(po->dict).substr(p_vs, p_ve - p_vs);
+        if (pv.size() >= 2 && pv[0] == '<' && pv[1] == '<') {
+          inherited.assign(pv);
+        } else {
+          const int proid = ParseRefToken(pv);
+          if (proid >= 0) {
+            if (Obj* pro = FindObj(objs, proid)) inherited = pro->dict;
+          }
+        }
+        break;
+      }
+      parent_oid = FindRef(po->dict, "/Parent");
+    }
     const size_t open = page->dict.find("<<");
     if (open != std::string::npos) {
-      page->dict.insert(open + 2, " /Resources << /XObject << " + xo_entry +
-                                      " >> >> ");
+      if (!inherited.empty()) {
+        page->dict.insert(open + 2, " /Resources " + inherited + " ");
+      } else {
+        page->dict.insert(open + 2, " /Resources << /XObject << " + xo_entry +
+                                        " >> >> ");
+        return "q " + Fmt(place_w) + " 0 0 " + Fmt(place_h) + " " +
+               Fmt(place_x) + " " + Fmt(place_y) + " cm /" + img_name +
+               " Do Q\n";
+      }
     }
+  }
+
+  size_t res_vs = 0, res_ve = 0;
+  std::string_view res_view = target_res->dict;
+  if (target_res == page &&
+      FindTopLevelDictValue(page->dict, "/Resources", &res_vs, &res_ve)) {
+    res_view = std::string_view(page->dict).substr(res_vs, res_ve - res_vs);
+  }
+  size_t x_vs = 0, x_ve = 0;
+  if (FindTopLevelDictValue(res_view, "/XObject", &x_vs, &x_ve)) {
+    const std::string_view xval = res_view.substr(x_vs, x_ve - x_vs);
+    if (xval.size() >= 2 && xval[0] == '<' && xval[1] == '<') {
+      const size_t abs_pos =
+          (target_res == page ? res_vs : 0) + x_vs + 2;
+      target_res->dict.insert(abs_pos, " " + xo_entry + " ");
+    } else {
+      const int xoid = ParseRefToken(xval);
+      if (xoid >= 0) {
+        if (Obj* xo = FindObj(objs, xoid)) {
+          const size_t xp = xo->dict.find("<<");
+          if (xp != std::string::npos) {
+            xo->dict.insert(xp + 2, " " + xo_entry + " ");
+          }
+        }
+      }
+    }
+  } else {
+    const size_t ins_pos = (target_res == page ? res_vs : 0) + 2;
+    target_res->dict.insert(ins_pos, " /XObject << " + xo_entry + " >> ");
   }
 
   return "q " + Fmt(place_w) + " 0 0 " + Fmt(place_h) + " " + Fmt(place_x) +
@@ -3363,7 +3482,9 @@ std::string RasterizeSpotNChannelNative(
     const std::vector<uint8_t>& pdf_bytes, int page_index, int page_oid,
     std::vector<Obj>* objs, const double* bbox, float dpi,
     const std::string& icc_override, const Rect& page_bounds,
-    const std::map<std::string, ColorSpaceInfo>& name_to_cs) {
+    const std::map<std::string, ColorSpaceInfo>& name_to_cs,
+    std::map<std::string, std::string>* devicen_cache = nullptr,
+    std::map<std::string, int>* devicen_oid_cache = nullptr) {
   const double pw = page_bounds.right - page_bounds.left;
   const double ph = page_bounds.top - page_bounds.bottom;
   if (objs == nullptr || pw <= 0.0 || ph <= 0.0) return "";
@@ -3388,17 +3509,28 @@ std::string RasterizeSpotNChannelNative(
     return EmitRasterImage(enc, nr.width, nr.height, "/DeviceCMYK", place_x,
                            place_y, place_w, place_h, page_oid, objs);
   }
+  // Index by both raw and unescaped spot names so `tiffsep` filenames
+  // (`PANTONE 185 C`) match PDF names (`PANTONE#20185#20C`).
   std::map<std::string, ColorSpaceInfo> cs_by_spot;
   for (const auto& [rname, info] : name_to_cs) {
     (void)rname;
     if (info.space == Space::kDeviceN && !info.spot_name.empty()) {
       cs_by_spot[info.spot_name] = info;
+      cs_by_spot[UnescapePdfName(info.spot_name)] = info;
     }
   }
-  std::map<std::string, std::string> cache;
-  const std::string dn_name = RegisterDeviceNColorSpace(
-      page_oid, objs, nr.spot_names, cs_by_spot, &cache);
-  const std::string cs_ref = "/" + dn_name;
+  std::map<std::string, std::string> local_cache;
+  std::map<std::string, int> local_oid_cache;
+  int dn_oid = -1;
+  RegisterDeviceNColorSpace(
+      page_oid, objs, nr.spot_names, cs_by_spot,
+      devicen_cache != nullptr ? devicen_cache : &local_cache,
+      devicen_oid_cache != nullptr ? devicen_oid_cache : &local_oid_cache,
+      &dn_oid);
+  // ISO 32000-1 Table 89: Image XObject /ColorSpace MUST be a device colour
+  // space name or an indirect reference/array — never a /Resources key (/DN1).
+  const std::string cs_ref =
+      (dn_oid > 0) ? (std::to_string(dn_oid) + " 0 R") : "/DeviceCMYK";
   return EmitRasterImage(enc, nr.width, nr.height, cs_ref.c_str(), place_x,
                          place_y, place_w, place_h, page_oid, objs);
 }
@@ -5216,7 +5348,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
                 info.spot_name = base_desc.substr(np + 1, ne2 - np - 1);
               }
               ParseSeparation(base_desc, &objs, &info.alt_space, &info.tint_c0,
-                              &info.tint_c1, &info.tint_n);
+                              &info.tint_c1, &info.tint_n, &info.sep_fn_oid);
             } else if (base_desc.find("/DeviceCMYK") != std::string::npos) {
               info.space = Space::kCMYK;
             } else if (base_desc.find("/DeviceGray") != std::string::npos) {
@@ -5264,7 +5396,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
               info.spot_name = d.substr(np + 1, ne2 - np - 1);
             }
             ParseSeparation(d, &objs, &info.alt_space, &info.tint_c0,
-                            &info.tint_c1, &info.tint_n);
+                            &info.tint_c1, &info.tint_n, &info.sep_fn_oid);
           } else if (d.find("/DeviceCMYK") != std::string::npos) {
             info.space = Space::kCMYK;
           } else if (d.find("/DeviceGray") != std::string::npos) {
@@ -5308,6 +5440,9 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
     std::vector<PaintObj> all_objects;
     std::vector<InterpResult::TextRun> text_runs;
     std::vector<std::vector<Pt>> dirty_clip_polys;
+    bool has_unclipped_dirty_xobj = false;
+    std::map<std::string, std::string> page_devicen_cache;
+    std::map<std::string, int> page_devicen_oid_cache;
     std::vector<InterpResult::ShadingUse> shadings;
     std::vector<InterpResult::ShadingUse> shading_leaves;
     Rect page_bounds;
@@ -5436,6 +5571,8 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
       dirty_clip_polys.insert(dirty_clip_polys.end(),
                               ir.dirty_clip_polys.begin(),
                               ir.dirty_clip_polys.end());
+      has_unclipped_dirty_xobj =
+          has_unclipped_dirty_xobj || ir.has_unclipped_dirty_xobj;
     }
 
     // Transparency-group isolation/knockout changes compositing (§6.17/§6.30);
@@ -5556,9 +5693,9 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
          std::none_of(all_objects.begin(), all_objects.end(),
                       [](const PaintObj& o) { return o.space == Space::kRGB; }));
     if (spot_policy == SpotPolicy::kConvertToProcess && scrub_transparency) {
-      ConvertMixedSpots(&all_objects, /*force_all=*/true);
+      ConvertMixedSpots(&all_objects, &objs, /*force_all=*/true);
     } else if (!preserve_nchannel) {
-      ConvertMixedSpots(&all_objects, /*force_all=*/false);
+      ConvertMixedSpots(&all_objects, &objs, /*force_all=*/false);
     }
 
     // Per-page colour model: DeviceCMYK for CMYK/spot pages (and ALWAYS when
@@ -5751,7 +5888,8 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
     // (default) never enters here, so the normal single-pass vector path is
     // unchanged.
     if (tiling.mode != TilingMode::kNone && page_has_transparency &&
-        render_doc != nullptr && !content_objs.empty() && has_page_bounds) {
+        (render_doc != nullptr || scrub_transparency) &&
+        !content_objs.empty() && has_page_bounds) {
       TileManager manager(page_bounds, tiling);
       if (tiling.mode == TilingMode::kRegularGrid) {
         manager.ComputeTileBoundaries();
@@ -5763,17 +5901,35 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
       bool tile_ok = manager.GetNumberOfTiles() > 0;
       if (tile_ok) {
         const bool page_is_cmyk = page_uses_cmyk();
-        FPDF_DOCUMENT eff_doc = get_effective_render_doc();
+        FPDF_DOCUMENT eff_doc =
+            (render_doc != nullptr) ? get_effective_render_doc() : nullptr;
         for (const Rect& t : manager.GetTiles()) {
           page = by_oid(page_oid);
           const double bbox[4] = {t.left, t.bottom, t.right, t.top};
-          const std::string op =
-              page_is_cmyk
-                  ? RasterizeCmyk(eff_doc, static_cast<int>(page_idx), page,
-                                  &objs, bbox, dpi, icc_path)
-                  : RasterizeRgb(eff_doc, static_cast<int>(page_idx), page,
-                                 &objs, bbox, dpi);
-          if (op.empty() && render_doc != nullptr) {
+          std::string op;
+          if (scrub_transparency && page_is_cmyk) {
+            if (spot_policy == SpotPolicy::kPreserve && has_spot) {
+              op = RasterizeSpotNChannelNative(
+                  *eff_pdf, static_cast<int>(page_idx), page_oid, &objs, bbox,
+                  dpi, icc_path, page_bounds, name_to_cs, &page_devicen_cache,
+                  &page_devicen_oid_cache);
+            }
+            if (op.empty()) {
+              page = by_oid(page_oid);
+              op = RasterizeCmykNative(*eff_pdf, static_cast<int>(page_idx),
+                                       page, &objs, bbox, dpi, icc_path,
+                                       page_bounds);
+            }
+          }
+          if (op.empty() && eff_doc != nullptr) {
+            page = by_oid(page_oid);
+            op = page_is_cmyk
+                     ? RasterizeCmyk(eff_doc, static_cast<int>(page_idx), page,
+                                     &objs, bbox, dpi, icc_path)
+                     : RasterizeRgb(eff_doc, static_cast<int>(page_idx), page,
+                                    &objs, bbox, dpi);
+          }
+          if (op.empty()) {
             tile_ok = false;
             break;
           }
@@ -5878,26 +6034,44 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
           }
         }
         if (plane_ok && has_path_fill && !text_runs.empty()) {
-          // FU-01: Multi-region exact glyph-clip fill. Replaces 1-point
-          // (tx, ty) backdrop sampling with base white fill + per-Region
-          // exact polygon fills inside the glyph clip group (`7 Tr`).
+          // FU-01 (High 4 hardened): Multi-region exact glyph-clip fill.
+          // Handles `is_nchannel` region colours, `DeviceGray` text over CMYK
+          // backdrops, actual `tr.blend`, and resource key (`tr.cs_res_name`)
+          // for spot text.
           auto composite_text_over = [&](const std::vector<double>& bg,
-                                         const InterpResult::TextRun& tr) {
+                                         const std::vector<double>& fg,
+                                         Space eff_space, double alpha,
+                                         Blend blend) {
             std::vector<double> res = bg;
             const bool subtractive =
-                (tr.space == Space::kCMYK || tr.space == Space::kDeviceN);
+                (eff_space == Space::kCMYK || eff_space == Space::kDeviceN);
             for (size_t i = 0; i < res.size(); ++i) {
               const double cb = bg[i];
-              const double cs = i < tr.color.size() ? tr.color[i] : 0.0;
-              const double b = subtractive
-                                   ? (1.0 - BlendChannel(1.0 - cb, 1.0 - cs,
-                                                         Blend::kNormal))
-                                   : BlendChannel(cb, cs, Blend::kNormal);
-              res[i] = (1.0 - tr.alpha) * cb + tr.alpha * b;
+              const double cs = i < fg.size() ? fg[i] : 0.0;
+              const double b =
+                  subtractive
+                      ? (1.0 - BlendChannel(1.0 - cb, 1.0 - cs, blend))
+                      : BlendChannel(cb, cs, blend);
+              res[i] = (1.0 - alpha) * cb + alpha * b;
             }
             return res;
           };
+          const bool regions_have_cmyk = std::any_of(
+              regions.begin(), regions.end(), [](const Region& rg) {
+                return rg.space == Space::kCMYK || rg.is_nchannel;
+              });
           for (const auto& tr : text_runs) {
+            Space eff_space = tr.space;
+            std::vector<double> eff_fg = tr.color;
+            if (tr.space == Space::kGray && regions_have_cmyk) {
+              // Promote DeviceGray text (1=white, 0=black) into K-only CMYK
+              // so it composites accurately over CMYK/n-channel regions.
+              const double gv = tr.color.empty() ? 0.0 : tr.color[0];
+              eff_space = Space::kCMYK;
+              eff_fg = {0.0, 0.0, 0.0, 1.0 - gv};
+            }
+            const std::string eff_spot_ref =
+                !tr.cs_res_name.empty() ? tr.cs_res_name : tr.spot_name;
             const double asc = tr.font_size;
             double dx0 = 0.0, dx1 = tr.font_size;
             EstimateTextRunXSpan(tr, &dx0, &dx1);
@@ -5915,11 +6089,11 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
               y1 = std::max(y1, c[i].y);
             }
             const std::vector<double> white_bg =
-                tr.space == Space::kCMYK
+                eff_space == Space::kCMYK
                     ? std::vector<double>{0.0, 0.0, 0.0, 0.0}
-                    : (tr.space == Space::kDeviceN
+                    : (eff_space == Space::kDeviceN
                            ? std::vector<double>{0.0}
-                           : (tr.space == Space::kGray
+                           : (eff_space == Space::kGray
                                   ? std::vector<double>{1.0}
                                   : std::vector<double>{1.0, 1.0, 1.0}));
             vec += "q BT /" + tr.font_name + " " + Fmt(tr.font_size) +
@@ -5935,14 +6109,30 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
             }
             vec += " ET\n";
             // Base fill over white for parts outside every Region.
-            vec += EmitColor(tr.space, composite_text_over(white_bg, tr),
-                             tr.spot_name) +
+            vec += EmitColor(eff_space,
+                             composite_text_over(white_bg, eff_fg, eff_space,
+                                                 tr.alpha, tr.blend),
+                             eff_spot_ref) +
                    "\n";
             vec += Fmt(x0) + " " + Fmt(y0) + " " + Fmt(x1 - x0) + " " +
                    Fmt(y1 - y0) + " re f\n";
             // Individual exact fill for every overlapping atomic Region.
             for (const Region& rg : regions) {
-              if (rg.space != tr.space || rg.subpaths.empty()) continue;
+              if (rg.subpaths.empty()) continue;
+              std::vector<double> rg_bg;
+              if (rg.is_nchannel) {
+                if (eff_space == Space::kCMYK) {
+                  rg_bg.assign(rg.cmyk.begin(), rg.cmyk.end());
+                } else if (eff_space == Space::kDeviceN) {
+                  const auto sit = rg.spot_tints.find(tr.spot_name);
+                  rg_bg = {(sit != rg.spot_tints.end()) ? sit->second : 0.0};
+                } else {
+                  continue;
+                }
+              } else {
+                if (rg.space != eff_space) continue;
+                rg_bg = rg.color;
+              }
               double rx0 = 0.0, ry0 = 0.0, rx1 = 0.0, ry1 = 0.0;
               bool has_pt = false;
               for (const auto& sp : rg.subpaths) {
@@ -5962,8 +6152,10 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
               if (!has_pt || rx1 < x0 || rx0 > x1 || ry1 < y0 || ry0 > y1) {
                 continue;
               }
-              vec += EmitColor(tr.space, composite_text_over(rg.color, tr),
-                               tr.spot_name) +
+              vec += EmitColor(eff_space,
+                               composite_text_over(rg_bg, eff_fg, eff_space,
+                                                   tr.alpha, tr.blend),
+                               eff_spot_ref) +
                      "\n";
               for (const auto& poly : rg.subpaths) {
                 if (poly.size() < 3) continue;
@@ -5986,7 +6178,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
         // honest full-page fallback (or fails with pages_failed when no
         // renderer exists).
         if (has_complex_regions) {
-          if (render_doc == nullptr) {
+          if (render_doc == nullptr && !scrub_transparency) {
             plane_ok = false;
           } else {
             std::vector<Rect> tiles;
@@ -5996,17 +6188,35 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
               tiles.push_back(tile);
             }
             const bool page_is_cmyk = page_uses_cmyk();
-            FPDF_DOCUMENT eff_doc = get_effective_render_doc();
+            FPDF_DOCUMENT eff_doc =
+                (render_doc != nullptr) ? get_effective_render_doc() : nullptr;
             for (const Rect& t : tiles) {
               page = by_oid(page_oid);
               const double bbox[4] = {t.left, t.bottom, t.right, t.top};
-              const std::string op =
-                  page_is_cmyk
-                      ? RasterizeCmyk(eff_doc, static_cast<int>(page_idx),
-                                      page, &objs, bbox, dpi, icc_path)
-                      : RasterizeRgb(eff_doc, static_cast<int>(page_idx),
-                                     page, &objs, bbox, dpi);
-              if (op.empty() && render_doc != nullptr) {
+              std::string op;
+              if (scrub_transparency && page_is_cmyk && has_page_bounds) {
+                if (spot_policy == SpotPolicy::kPreserve && has_spot) {
+                  op = RasterizeSpotNChannelNative(
+                      *eff_pdf, static_cast<int>(page_idx), page_oid, &objs,
+                      bbox, dpi, icc_path, page_bounds, name_to_cs,
+                      &page_devicen_cache, &page_devicen_oid_cache);
+                }
+                if (op.empty()) {
+                  page = by_oid(page_oid);
+                  op = RasterizeCmykNative(*eff_pdf, static_cast<int>(page_idx),
+                                           page, &objs, bbox, dpi, icc_path,
+                                           page_bounds);
+                }
+              }
+              if (op.empty() && eff_doc != nullptr) {
+                page = by_oid(page_oid);
+                op = page_is_cmyk
+                         ? RasterizeCmyk(eff_doc, static_cast<int>(page_idx),
+                                         page, &objs, bbox, dpi, icc_path)
+                         : RasterizeRgb(eff_doc, static_cast<int>(page_idx),
+                                        page, &objs, bbox, dpi);
+              }
+              if (op.empty()) {
                 plane_ok = false;
                 break;
               }
@@ -6038,14 +6248,12 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
       }
     }
 
-    // WU-09: Dirty-bbox partial rasterization for pages combining bounded
-    // transparent XObjects (`Do`) with disjoint opaque vector text (e.g.
-    // pdf-gen pages with a transparent PNG/Form and K100 Korean body text).
-    // Only the dirty bbox is rasterized; clean opaque text outside it stays
-    // 100% vector text with exact colour operators (e.g. `0 0 0 1 k`).
+    // WU-09 (Approx 1 broadened): Dirty-bbox partial rasterization for pages
+    // combining bounded transparent XObjects (`Do`) with disjoint opaque
+    // vector text and disjoint opaque fills/strokes (e.g. pdf-gen pages with
+    // table borders, underlines, or background frames outside the dirty box).
     if (has_shading_image && has_bounds && has_page_bounds &&
-        !text_runs.empty() && !has_path_fill && !has_stroke &&
-        !has_text_stroke && shadings.empty() &&
+        !text_runs.empty() && !has_text_stroke && shadings.empty() &&
         !group_has_iso_or_knockout(page->dict) &&
         (render_doc != nullptr || scrub_transparency) &&
         !content_objs.empty()) {
@@ -6064,6 +6272,41 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
           std::max(0.0, dbx1 - dbx0) * std::max(0.0, dby1 - dby0);
       bool all_text_clean = page_area > 0.0 && dirty_area > 0.0 &&
                             dirty_area <= page_area * 0.75;
+      // Ensure any vector fills/strokes on the page are opaque and disjoint
+      // from the dirty bbox so they can be re-emitted cleanly as vectors.
+      if (all_text_clean) {
+        for (const PaintObj& po : all_objects) {
+          if ((po.alpha < 1.0 && !RoundsToOpaque(po.alpha)) ||
+              po.blend != Blend::kNormal) {
+            all_text_clean = false;
+            break;
+          }
+          if (scrub_transparency && po.space == Space::kRGB) {
+            all_text_clean = false;
+            break;
+          }
+          double ox0 = 0.0, oy0 = 0.0, ox1 = 0.0, oy1 = 0.0;
+          bool has_pt = false;
+          for (const auto& sp : po.subpaths) {
+            for (const Pt& p : sp) {
+              if (!has_pt) {
+                ox0 = ox1 = p.x;
+                oy0 = oy1 = p.y;
+                has_pt = true;
+              } else {
+                ox0 = std::min(ox0, p.x);
+                oy0 = std::min(oy0, p.y);
+                ox1 = std::max(ox1, p.x);
+                oy1 = std::max(oy1, p.y);
+              }
+            }
+          }
+          if (has_pt && ox0 < dbx1 && ox1 > dbx0 && oy0 < dby1 && oy1 > dby0) {
+            all_text_clean = false;
+            break;
+          }
+        }
+      }
       if (all_text_clean) {
         for (const auto& tr : text_runs) {
           if (tr.alpha < 1.0 && !RoundsToOpaque(tr.alpha)) {
@@ -6117,7 +6360,8 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
           if (spot_policy == SpotPolicy::kPreserve && has_spot) {
             raster_op = RasterizeSpotNChannelNative(
                 *eff_pdf, static_cast<int>(page_idx), page_oid, &objs,
-                dirty_bbox, dpi, icc_path, page_bounds, name_to_cs);
+                dirty_bbox, dpi, icc_path, page_bounds, name_to_cs,
+                &page_devicen_cache, &page_devicen_oid_cache);
           }
           if (raster_op.empty()) {
             page = by_oid(page_oid);
@@ -6142,8 +6386,10 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
         if (!raster_op.empty()) {
           // FU-09: Wrap partial raster with exact `W n` clip polygon mask
           // when active clip paths cover the dirty XObject draw.
+          // FU-09 (High 2 fixed): only wrap the combined dirty raster in a
+          // clip mask when EVERY dirty XObject draw was clipped.
           std::string out_stream;
-          if (!dirty_clip_polys.empty()) {
+          if (!dirty_clip_polys.empty() && !has_unclipped_dirty_xobj) {
             const auto clip_polys =
                 (clip_bleed_pt > 0.0)
                     ? InflatePolygonsMiterLimited(dirty_clip_polys,
@@ -6169,8 +6415,25 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
               out_stream += '\n';
             }
           }
+          for (const PaintObj& po : all_objects) {
+            if (po.subpaths.empty()) continue;
+            const std::string sp_name =
+                !po.cs_res_name.empty() ? po.cs_res_name : po.spot_name;
+            out_stream += EmitColor(po.space, po.color, sp_name) + "\n";
+            for (const auto& sp : po.subpaths) {
+              if (sp.size() < 3) continue;
+              out_stream += Fmt(sp[0].x) + " " + Fmt(sp[0].y) + " m\n";
+              for (size_t i = 1; i < sp.size(); ++i) {
+                out_stream += Fmt(sp[i].x) + " " + Fmt(sp[i].y) + " l\n";
+              }
+              out_stream += "h\n";
+            }
+            out_stream += po.even_odd ? "f*\n" : "f\n";
+          }
           for (const auto& tr : text_runs) {
-            out_stream += "q " + EmitColor(tr.space, tr.color, tr.spot_name) +
+            const std::string tr_sp_ref =
+                !tr.cs_res_name.empty() ? tr.cs_res_name : tr.spot_name;
+            out_stream += "q " + EmitColor(tr.space, tr.color, tr_sp_ref) +
                           " BT /" + tr.font_name + " " + Fmt(tr.font_size) +
                           " Tf " + Fmt(tr.tm[0]) + " " + Fmt(tr.tm[1]) + " " +
                           Fmt(tr.tm[2]) + " " + Fmt(tr.tm[3]) + " " +
@@ -6230,7 +6493,9 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
           if (spot_policy == SpotPolicy::kPreserve && has_spot) {
             op = RasterizeSpotNChannelNative(*eff_pdf, static_cast<int>(page_idx),
                                              page_oid, &objs, bp, dpi, icc_path,
-                                             page_bounds, name_to_cs);
+                                             page_bounds, name_to_cs,
+                                             &page_devicen_cache,
+                                             &page_devicen_oid_cache);
           }
           if (op.empty()) {
             page = by_oid(page_oid);

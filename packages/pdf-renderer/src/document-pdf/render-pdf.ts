@@ -1592,7 +1592,9 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
     const rawLinkAnnotations = options.linkAnnotations;
     const linkAnnotations = x4ctx === undefined ? rawLinkAnnotations : undefined;
     if (x4ctx !== undefined && rawLinkAnnotations !== undefined && rawLinkAnnotations.length > 0) {
-      const modeLabel = x4ctx.profile === 'pdfx1a' ? 'PDF/X-1a:2001 (ISO 15930-1)' : 'PDF/X-4 mode (ISO 15930-7 §6.17/§6.18)';
+      const modeLabel = x4ctx.profile === 'pdfx1a'
+        ? `${resolvePdfx1aVersionSpec(pdfx1aVersion).label} (${pdfx1aVersion === '2003' ? 'ISO 15930-4' : 'ISO 15930-1'})`
+        : 'PDF/X-4 mode (ISO 15930-7 §6.17/§6.18)';
       logger.warn(`Omitting link annotations in ${modeLabel}`, {
         count: rawLinkAnnotations.length,
       });

@@ -89,6 +89,7 @@ struct PaintObj {
   bool even_odd = false;   // true for f* / B* / b* fill rule (FU-02)
   int z_order = 0;         // paint sequence order in content stream
   std::string spot_name;   // colour-space name for DeviceN emission
+  std::string cs_res_name; // /Resources/ColorSpace key (e.g. "CS1")
   // N-channel colourant model (WU-12): CMYK + named spot tints (0..1).
   std::array<double, 4> cmyk = {0.0, 0.0, 0.0, 0.0};
   std::map<std::string, double> spot_tints;
@@ -97,6 +98,9 @@ struct PaintObj {
   std::vector<double> tint_c0;
   std::vector<double> tint_c1;
   double tint_n = 1.0;
+  // Exact Separation tint transform function object ID for Type 0/3/4
+  // evaluation at intermediate tints (0 < t < 1).
+  int sep_fn_oid = -1;
   // Clip paths in effect when the object was painted (one layer per W/W*),
   // each a list of subpaths plus its fill rule; feeds the complexity grid's
   // clip mask (§6.35/§6.36).
