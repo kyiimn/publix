@@ -1054,13 +1054,13 @@ export const exportPdfx1aSchema = z.object({
 | `@publix/dtp-api` / `@publix/cts-api` | `pnpm --filter ... typecheck` | 오류 0건 |
 | `@publix/dtp-layout` / `@publix/cts-layout` | `pnpm --filter ... typecheck` | 오류 0건 |
 | `@publix/dtp-layout` (추가) | `pnpm --filter @publix/dtp-layout test` | **46/46 파일, 242/242 통과** |
-| `@publix/cts-layout` (추가) | `pnpm --filter @publix/cts-layout test` | **18/19 파일, 144/145 통과** — 실패 1건은 `output-info/columns.test.tsx`의 기존 불일치(아래 참고) |
+| `@publix/cts-layout` (추가) | `pnpm --filter @publix/cts-layout test` | **19/19 파일, 145/145 통과** (후속 columns 테스트 정렬 후, 커밋 `1643cd23`) |
 | `git diff --check` | — | 이상 없음 |
 
 ### 13.3 환경·비고
 
 - **F06 실 바이너리 검증 환경**: 저장소에 `packages/pdf-flatten/build/flatten-pdf`가 없어 통합 테스트가 skip되므로, gitignored 경로에 `scripts/setup-pdfium.sh`로 PDFium 162를 내려받고 `libqpdf` 개발 패키지가 없어 qpdf 12.2.0을 `/tmp/opencode/qpdf-prefix`에 임시 빌드한 뒤 `PKG_CONFIG_PATH`로 `flatten-pdf`를 빌드해 `render-pdf-pdfx1a.integration.test.ts` 4/4를 실제 실행·통과시켰다. 산출물(`vendor/`, `build/`)은 `.gitignore` 대상으로 커밋에 포함되지 않는다.
-- **qpdf CLI 미설치**: `qpdf` 실행 파일이 없어 `qpdfCheck: true`는 경고 후 건너뛰어진다(테스트의 기대 동작).
+- **qpdf CLI 검증**: 2026-12-28 `qpdf` 12.4.3 설치 확인 후 `@publix/pdf-renderer` 전체 스위트(768/768)와 실 바이너리 통합 4/4를 재실행해 실제 `qpdf --check` 경로가 통과함을 확인했다(설치 전에는 경고 후 skip).
 - **명령 필터 정정**: 계획의 `pnpm --filter @skills/publix-cts/ cts-pdf-gen ...`는 패키지명 오기로 보여 실제 이름 `@publix/cts-pdf-gen`으로 실행했다.
-- **기존 실패 1건(범위 외, 미수정)**: `apps/cts/layout/src/components/output-info/columns.test.tsx`는 `PDF/X-1a:2001 (FOGRA39 (ISO Coated v2 ECI))`를 기대하지만 `columns.tsx`가 `spotColorPolicy`를 함께 전달해 실제 표시는 `PDF/X-1a:2001 (FOGRA39 (ISO Coated v2 ECI), 프로세스 CMYK 변환)`이다. 이번 변경 전 HEAD에서도 동일하며 본 작업의 게이트 대상(레이아웃은 typecheck)도 아니다.
+- **후속 해소 — CTS columns 테스트 불일치**: `apps/cts/layout/src/components/output-info/columns.test.tsx`가 `spotColorPolicy` 라벨 누락 문자열을 기대하던 문제를 `formatPdfStandardDisplay` 계약(ICC 프로파일 + 별색 처리 정책)에 맞게 테스트 기대값과 행 입력을 정렬하고 `columns.tsx` JSDoc을 갱신했다(커밋 `1643cd23`). `@publix/cts-layout` 전체 스위트 **19/19 파일, 145/145 통과**, typecheck 오류 0건.
 - **문서 커밋**: 본 절은 구현 커밋 `92848d2799939124b8806ef07ea9457d0a1f9335` 이후 별도 문서 커밋으로 기록한다.
