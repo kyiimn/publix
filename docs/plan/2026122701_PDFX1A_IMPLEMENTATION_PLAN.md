@@ -1064,3 +1064,37 @@ export const exportPdfx1aSchema = z.object({
 - **명령 필터 정정**: 계획의 `pnpm --filter @skills/publix-cts/ cts-pdf-gen ...`는 패키지명 오기로 보여 실제 이름 `@publix/cts-pdf-gen`으로 실행했다.
 - **후속 해소 — CTS columns 테스트 불일치**: `apps/cts/layout/src/components/output-info/columns.test.tsx`가 `spotColorPolicy` 라벨 누락 문자열을 기대하던 문제를 `formatPdfStandardDisplay` 계약(ICC 프로파일 + 별색 처리 정책)에 맞게 테스트 기대값과 행 입력을 정렬하고 `columns.tsx` JSDoc을 갱신했다(커밋 `1643cd23`). `@publix/cts-layout` 전체 스위트 **19/19 파일, 145/145 통과**, typecheck 오류 0건.
 - **문서 커밋**: 본 절은 구현 커밋 `92848d2799939124b8806ef07ea9457d0a1f9335` 이후 별도 문서 커밋으로 기록한다.
+
+---
+
+## 14. 평탄화 `/TK` 스크럽 및 Image `/SMaskInData` 대칭성 패치 로그 (X1A-G01~X1A-G04, 2026-12-28)
+
+> **구현 커밋:** `e1a025349f48ca6239294fc18c1c38da05383c6a` — `fix: scrub ExtGState /TK in pdf-flatten and validate Image /SMaskInData for PDF/X-1a (X1A-G01~X1A-G03)` (11개 파일, +132/−16)
+
+### 14.1 패치 요약
+
+| WP | 결과 | 주요 변경 |
+| --- | --- | --- |
+| **X1A-G01** | 완료 | `packages/pdf-flatten/src/pdf_dom.cpp`의 `ScrubExtGStateHandle`와 `pdf_rewriter.cpp`의 `ScrubExtGStateDict`에 `"/TK"` 제거 추가(간접 ExtGState·인라인 ExtGState 모두 적용). `pdf_dom.hpp`/`pdf_rewriter.cpp` 주석의 키 목록을 실제 구현과 일치. `pdf_dom_test.cpp`에 `/TK true` 제거 검증, `pdfx1a_regression.py`의 `FORBIDDEN_TRANSP_KEYS`에 `/TK`·`/SMaskInData` 추가 및 S6 ExtGState에 `/TK true`, `run-tests.sh` check 5(간접 `/TK false`·인라인 `/TK true`)와 check 20 검사 키에 `/TK`·`/SMaskInData` 추가. |
+| **X1A-G02** | 완료 | `evaluateX1aTransparency` Image 분기에 `SMaskInData` 검사 추가, `derefXObjectHeader` null-역참조 목록에 `'SMaskInData'` 추가. `rules.test.ts`(`/SMaskInData 1` 위반·명시적 null 허용)와 `pdf-resource-walker.test.ts`(Image `/SMaskInData 1` 위반·간접 null 오탐 없음) 테스트 추가. |
+| **X1A-G03** | 완료 | `render-pdf-pdfx1a.integration.test.ts`의 `FORBIDDEN_X1A_DICT_KEYS`에 `SMaskInData`·`TK` 추가, 1페이지 CMYK `/GS_TK << /Type /ExtGState /TK true >>` 아트워크 PDF를 `image` 아이템으로 배치해 `renderPdf → imageToPdfSnippet → flatten-pdf --scrub-transparency → stampPdfx1a → validatePdfx1a` 전 구간 E2E 테스트 추가. |
+| **X1A-G04** | 완료 | C++ 단위·회귀 테스트 및 `@publix/pdf-renderer` 전체 스위트·typecheck 실행 후 커밋, 본 §14 기록. |
+
+### 14.2 검증 결과
+
+| 대상 | 명령 | 결과 |
+| --- | --- | --- |
+| `pdf-flatten` 빌드 | `cmake --build packages/pdf-flatten/build --target flatten-pdf pdf_dom_test` | 성공 |
+| `pdf_dom_test` | `./packages/pdf-flatten/build/pdf_dom_test` | **PASS** (`/TK true` 제거 포함) |
+| `pdfx1a_regression.py` | `python3 packages/pdf-flatten/test/pdfx1a_regression.py ./packages/pdf-flatten/build/flatten-pdf ./packages/pdf-flatten/icc/ISOcoated_v2_eci.icc` | **10/10 PASSED** (`FORBIDDEN_TRANSP_KEYS` `/TK`·`/SMaskInData` 포함) |
+| `run-tests.sh` 전체 | `bash packages/pdf-flatten/test/run-tests.sh` | **ALL TESTS PASSED** (check 5·20 `/TK`·`/SMaskInData` 포함, audit 13/13 포함) |
+| `@publix/pdf-renderer` 테스트 | `pnpm --filter @publix/pdf-renderer test` | **65/65 파일, 771/771 통과** (실 바이너리 통합 5/5, G03 `/TK` E2E 포함) |
+| `@publix/pdf-renderer` 타입체크 | `pnpm --filter @publix/pdf-renderer typecheck` | 오류 0건 |
+| 공백/개행 점검 | `git diff --check` | 이상 없음 |
+
+### 14.3 비고
+
+- **빌드 환경**: `packages/pdf-flatten/build`는 `/tmp/opencode/qpdf-prefix`의 임시 libqpdf 12.2.0을 `PKG_CONFIG_PATH`로 참조해 빌드했고, `vendor/`·`build/`는 gitignored 경로로 커밋에 포함되지 않는다. `qpdf` CLI 12.4.3 설치 상태에서 Python 회귀 스위트의 `qpdf --check`/`qpdf --qdf` 검증이 실제 실행되었다.
+- **G03 E2E 경로 특성**: `imageToPdfSnippet`은 `.pdf` 아트워크를 Ghostscript `pdfwrite`로 정규화하며 이 환경의 GS 10.08.1은 `/TK`를 먼저 제거한다. 따라서 G03 통합 테스트는 전 구간 수용 회귀 테스트 역할을 하고, `pdf-flatten --scrub-transparency`의 `/TK` 제거 자체는 `pdf_dom_test`, `run-tests.sh` check 5·20, `pdfx1a_regression.py` S6(`/TK true` 입력 → QDF 출력에 `/TK` 부재)이 직접 검증한다.
+- **일시적 플레이크 기록**: 최초 `run-tests.sh`를 다른 테스트와 병렬 실행했을 때 check 26(`omitted vs --clip-bleed-pt 0.5 differ`)이 1회 실패했으나, 독립 5회 반복 및 단독 전체 재실행에서 `ALL TESTS PASSED`로 재현되지 않았다. 해당 픽스처는 ExtGState를 포함하지 않아 본 `/TK` 변경과 무관하다.
+- **문서 커밋**: 본 절은 구현 커밋 `e1a025349f48ca6239294fc18c1c38da05383c6a` 이후 별도 문서 커밋으로 기록한다.
