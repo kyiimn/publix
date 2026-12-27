@@ -43,9 +43,10 @@ import { CMYK_CHANNEL_COUNT, ICC_REGISTRY_URL, type SpotColorPolicy } from '../p
 import { walkPdfDocument, type PdfNodeReader } from '../pdf-resource-walker.js';
 import { evaluateX1aCatalog } from './rules.js';
 import {
-  GTS_PDFX_CONFORMANCE_PDFX1A,
-  GTS_PDFX_VERSION_PDFX1,
-  PDFX1A_PDF_HEADER_VERSION,
+  DEFAULT_PDFX1A_VERSION,
+  resolvePdfx1aVersionSpec,
+  type Pdfx1aVersion,
+  type Pdfx1aVersionSpec,
 } from './types.js';
 
 const logger = createLogger('ValidatePdfx1a');
@@ -65,6 +66,8 @@ export type ValidatePdfx1aOptions = {
   qpdfCheck?: boolean;
   /** Spot-colour policy used for validation (default: convert-to-process). */
   spotColorPolicy?: SpotColorPolicy;
+  /** PDF/X-1a edition (`'2001'` default = ISO 15930-1, `'2003'` = ISO 15930-4). */
+  version?: Pdfx1aVersion;
 };
 
 type InternalValidatePdfx1aOptions = ValidatePdfx1aOptions & {
@@ -84,11 +87,8 @@ export const formatPdfx1aViolations = (violations: readonly Pdfx1aViolation[]): 
     .map((v) => `${v.ruleId}: ${v.message}${v.objectRef !== undefined ? ` (${v.objectRef})` : ''}`)
     .join('; ')}`;
 
-const HEADER_VERSION_BYTES = PDFX1A_PDF_HEADER_VERSION.length;
-const HEADER_CHECK_BYTES = HEADER_VERSION_BYTES + 1;
-
-/** OutputIntent keys permitted by PDF/X-1a (ISO 15930-1 §6.3.2). */
-const X1A_OUTPUT_INTENT_ALLOWED_KEYS: ReadonlySet<string> = new Set([
+/** OutputIntent keys permitted by PDF/X-1a:2001 (ISO 15930-1 §6.3.2). */
+const X1A_2001_OUTPUT_INTENT_ALLOWED_KEYS: ReadonlySet<string> = new Set([
   'Type',
   'S',
   'OutputConditionIdentifier',
@@ -97,26 +97,31 @@ const X1A_OUTPUT_INTENT_ALLOWED_KEYS: ReadonlySet<string> = new Set([
   'DestOutputProfile',
 ]);
 
-/**
- * Validates the catalog `/OutputIntents` entry and embedded `DestOutputProfile`
- * against PDF/X-1a (V-CATALOG-OI and V-ICC).
- *
- * @param reader - Streaming PDF node reader.
- * @param catalog - Document catalog node.
- * @param violations - Output violation list.
- * @returns ICC Profile ID of the output intent when valid, otherwise `undefined`.
- * @throws This function does not throw.
- */
+/** OutputIntent keys permitted by PDF/X-1a:2003 (ISO 15930-4 §6.2.2). */
+const X1A_2003_OUTPUT_INTENT_ALLOWED_KEYS: ReadonlySet<string> = new Set([
+  'Type',
+  'S',
+  'OutputConditionIdentifier',
+  'OutputCondition',
+  'RegistryName',
+  'Info',
+  'DestOutputProfile',
+]);
+
 const validateX1aOutputIntent = async (
   reader: PdfNodeReader,
   catalog: RuleNode,
+  spec: Pdfx1aVersionSpec,
   violations: Pdfx1aViolation[],
 ): Promise<string | undefined> => {
   const intent = await resolveGtsPdfxOutputIntent(reader, catalog, violations);
   if (intent === undefined || intent.kind !== 'dict') return undefined;
 
+  const allowedKeys = spec.allowOutputIntentInfo
+    ? X1A_2003_OUTPUT_INTENT_ALLOWED_KEYS
+    : X1A_2001_OUTPUT_INTENT_ALLOWED_KEYS;
   for (const key of intent.entries.keys()) {
-    if (!X1A_OUTPUT_INTENT_ALLOWED_KEYS.has(key)) {
+    if (!allowedKeys.has(key)) {
       violations.push({
         ruleId: 'V-CATALOG-OI',
         message: `OutputIntent must not contain /${key}`,
@@ -186,6 +191,27 @@ const validateX1aOutputIntent = async (
     }
   }
 
+  if (spec.allowOutputIntentInfo && hasProfileEntry) {
+    // ISO 15930-4 §6.2.2: /Info is required when DestOutputProfile is present.
+    let infoError = false;
+    const oiInfo = pdfNodeText(
+      await resolveEntry(reader, intent, 'Info', (e) => {
+        infoError = true;
+        recordOiError('Info')(e);
+      }),
+      (e) => {
+        infoError = true;
+        recordOiError('Info')(e);
+      },
+    );
+    if (!infoError && (oiInfo === undefined || oiInfo.trim().length === 0)) {
+      violations.push({
+        ruleId: 'V-CATALOG-OI',
+        message: 'OutputIntent /Info is required when DestOutputProfile is present for PDF/X-1a:2003',
+      });
+    }
+  }
+
   let profileNode: RuleNode;
   try {
     profileNode = await resolveNodeRefChain(reader, profileRef, 'OutputIntent /DestOutputProfile');
@@ -241,6 +267,7 @@ const validateX1aOutputIntent = async (
 const validateX1aInfo = async (
   reader: PdfNodeReader,
   infoNum: number | undefined,
+  spec: Pdfx1aVersionSpec,
   violations: Pdfx1aViolation[],
 ): Promise<void> => {
   if (infoNum === undefined) {
@@ -290,11 +317,15 @@ const validateX1aInfo = async (
   } else if (parsePdfDateToIso(modDate) === undefined) {
     violations.push({ ruleId: 'V-INFO', message: 'Info ModDate has invalid PDF date syntax' });
   }
-  if (gtsVersion !== GTS_PDFX_VERSION_PDFX1) {
-    violations.push({ ruleId: 'V-INFO', message: `Info GTS_PDFXVersion must be ${GTS_PDFX_VERSION_PDFX1}` });
+  if (gtsVersion !== spec.gtsPdfxVersion) {
+    violations.push({ ruleId: 'V-INFO', message: `Info GTS_PDFXVersion must be ${spec.gtsPdfxVersion}` });
   }
-  if (gtsConformance !== GTS_PDFX_CONFORMANCE_PDFX1A) {
-    violations.push({ ruleId: 'V-INFO', message: `Info GTS_PDFXConformance must be ${GTS_PDFX_CONFORMANCE_PDFX1A}` });
+  if (spec.gtsPdfxConformance !== undefined) {
+    if (gtsConformance !== spec.gtsPdfxConformance) {
+      violations.push({ ruleId: 'V-INFO', message: `Info GTS_PDFXConformance must be ${spec.gtsPdfxConformance}` });
+    }
+  } else if (gtsConformance !== undefined) {
+    violations.push({ ruleId: 'V-INFO', message: `Info GTS_PDFXConformance must not be present for ${spec.label}` });
   }
   let trappedError = false;
   const trapped = getRuleName(await resolveEntry(reader, info, 'Trapped', (e) => {
@@ -322,18 +353,22 @@ export const validatePdfx1a = async (
   inputPath: string,
   options: InternalValidatePdfx1aOptions = {},
 ): Promise<Pdfx1aValidationReport> => {
+  const version: Pdfx1aVersion = options.version ?? DEFAULT_PDFX1A_VERSION;
+  const spec = resolvePdfx1aVersionSpec(version);
+  const headerVersionBytes = spec.pdfHeaderVersion.length;
+  const headerCheckBytes = headerVersionBytes + 1;
   const violations: Pdfx1aViolation[] = [];
   const handle = await open(inputPath, 'r');
   try {
     const { size: fileSize } = await handle.stat();
-    const headerLen = Math.min(HEADER_CHECK_BYTES, fileSize);
+    const headerLen = Math.min(headerCheckBytes, fileSize);
     const header = headerLen > 0 ? await readExact(handle, headerLen, 0) : Buffer.alloc(0);
-    const headerVersion = header.subarray(0, HEADER_VERSION_BYTES).toString('latin1');
-    const headerEol = header[HEADER_VERSION_BYTES];
-    if (headerVersion !== PDFX1A_PDF_HEADER_VERSION || (headerEol !== BYTE_CR && headerEol !== BYTE_LF)) {
+    const headerVersion = header.subarray(0, headerVersionBytes).toString('latin1');
+    const headerEol = header[headerVersionBytes];
+    if (headerVersion !== spec.pdfHeaderVersion || (headerEol !== BYTE_CR && headerEol !== BYTE_LF)) {
       violations.push({
         ruleId: 'V-HEADER',
-        message: `PDF header must be ${PDFX1A_PDF_HEADER_VERSION} followed by EOL (got "${header.toString('latin1')}")`,
+        message: `PDF header must be ${spec.pdfHeaderVersion} followed by EOL (got "${header.toString('latin1')}")`,
       });
     }
 
@@ -387,11 +422,11 @@ export const validatePdfx1a = async (
         });
         if (resolvedVersion !== undefined) catalogEntries.set('Version', resolvedVersion);
       }
-      violations.push(...evaluateX1aCatalog({ ...catalog, entries: catalogEntries }, 'Catalog'));
+      violations.push(...evaluateX1aCatalog({ ...catalog, entries: catalogEntries }, 'Catalog', version));
     }
 
-    await validateX1aOutputIntent(streaming.reader, catalog, violations);
-    await validateX1aInfo(streaming.reader, xref.infoNum, violations);
+    await validateX1aOutputIntent(streaming.reader, catalog, spec, violations);
+    await validateX1aInfo(streaming.reader, xref.infoNum, spec, violations);
     await validateBoxes(streaming.reader, catalog, violations);
 
     let walkResult: Awaited<ReturnType<typeof walkPdfDocument>>;

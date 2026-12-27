@@ -38,32 +38,26 @@ import {
 import { encodePdfTextString } from '../pdfx4/pdf-strings.js';
 import { CMYK_CHANNEL_COUNT, ICC_REGISTRY_URL, type Pdfx4OutputIntent } from '../pdfx4/types.js';
 import {
-  GTS_PDFX_CONFORMANCE_PDFX1A,
-  GTS_PDFX_VERSION_PDFX1,
-  PDFX1A_PDF_HEADER_VERSION,
+  DEFAULT_PDFX1A_VERSION,
+  resolvePdfx1aVersionSpec,
+  type Pdfx1aVersion,
 } from './types.js';
 
 const logger = createLogger('StampPdfx1a');
 
-const PDF_HEADER = Buffer.from(`${PDFX1A_PDF_HEADER_VERSION}\n%\xE2\xE3\xCF\xD3\n`, 'latin1');
 /** Number of appended indirect objects: Info, OutputIntent, ICC profile. */
 const STAMPED_OBJECT_COUNT = 3;
 
-/**
- * Validates the PDF/X-1a OutputIntent contract (ISO 15930-1 §6.3.2).
- *
- * Unlike PDF/X-4, PDF/X-1a OutputIntent dictionaries have no `/Info` key; when
- * `registryName` is absent, `outputCondition` is required instead.
- *
- * @param outputIntent - OutputIntent to validate.
- * @returns Parsed ICC profile inspection info.
- * @throws {Error} When identifiers, registry/outputCondition rules, or ICC class/colour space are invalid.
- */
 export const assertValidPdfx1aOutputIntent = (
   outputIntent: Pdfx4OutputIntent,
+  version: Pdfx1aVersion = DEFAULT_PDFX1A_VERSION,
 ): ReturnType<typeof inspectIccProfile> => {
+  const spec = resolvePdfx1aVersionSpec(version);
   if (outputIntent.outputConditionIdentifier.trim().length === 0) {
     throw new Error('OutputIntent outputConditionIdentifier must not be empty');
+  }
+  if (spec.allowOutputIntentInfo && outputIntent.info !== undefined && outputIntent.info.trim().length === 0) {
+    throw new Error('OutputIntent info must not be blank when provided for PDF/X-1a:2003');
   }
   if (outputIntent.registryName !== undefined) {
     if (outputIntent.registryName !== ICC_REGISTRY_URL) {
@@ -94,6 +88,8 @@ export type StampPdfx1aOptions = {
   /** Info `/Creator`. Must not be blank. */
   creator: string;
   stampedAt: Date;
+  /** PDF/X-1a edition (`'2001'` default = ISO 15930-1, `'2003'` = ISO 15930-4). */
+  version?: Pdfx1aVersion;
 };
 
 /**
@@ -125,6 +121,8 @@ export type StampPdfx1aOptions = {
  */
 export const stampPdfx1a = async (options: StampPdfx1aOptions): Promise<void> => {
   const { inputPath, outputPath, outputIntent, documentTitle, producer, creator, stampedAt } = options;
+  const spec = resolvePdfx1aVersionSpec(options.version);
+  const pdfHeader = Buffer.from(`${spec.pdfHeaderVersion}\n%\xE2\xE3\xCF\xD3\n`, 'latin1');
   if (producer.trim().length === 0) throw new Error('stampPdfx1a: producer must not be empty');
   if (creator.trim().length === 0) throw new Error('stampPdfx1a: creator must not be empty');
   if (documentTitle.trim().length === 0) throw new Error('stampPdfx1a: documentTitle must not be empty');
@@ -132,7 +130,7 @@ export const stampPdfx1a = async (options: StampPdfx1aOptions): Promise<void> =>
   if (await isSameFile(inputPath, outputPath)) {
     throw new Error('stampPdfx1a: inputPath and outputPath must differ');
   }
-  assertValidPdfx1aOutputIntent(outputIntent);
+  assertValidPdfx1aOutputIntent(outputIntent, spec.version);
 
   const inHandle = await open(inputPath, 'r');
   try {
@@ -140,7 +138,7 @@ export const stampPdfx1a = async (options: StampPdfx1aOptions): Promise<void> =>
     const xref = await readClassicXrefStreaming(inHandle);
     const { pagesNum, outlinesNum, catalogOffset, catalogEnd } = await readCatalogInfo(inHandle, xref, {
       prefix: 'stampPdfx1a',
-      label: 'PDF/X-1a:2001',
+      label: spec.label,
     });
     const keepOldInfo = xref.infoNum !== undefined
       && xref.infoNum !== xref.rootNum
@@ -164,8 +162,8 @@ export const stampPdfx1a = async (options: StampPdfx1aOptions): Promise<void> =>
       assertFileUnchanged('stampPdfx1a', inputPath, initialStat, toFileStatSnapshot(await inHandle.stat()));
       const { writeBuf, addPos, getPos } = createOffsetWriter(outHandle);
 
-      // 1. New PDF 1.3 header (replaces old header bytes).
-      await writeBuf(PDF_HEADER);
+      // 1. New PDF header matching the selected edition (replaces old header bytes).
+      await writeBuf(pdfHeader);
       const headerLen = getPos();
 
       // 2. Copy [firstObjOffset, catalogOffset) and [catalogEnd, xrefStart),
@@ -194,6 +192,9 @@ export const stampPdfx1a = async (options: StampPdfx1aOptions): Promise<void> =>
       }
 
       // 4. Append new objects: Info, OutputIntent, ICC stream, Catalog.
+      const gtsLines = spec.gtsPdfxConformance !== undefined
+        ? `/GTS_PDFXVersion (${spec.gtsPdfxVersion})\n/GTS_PDFXConformance (${spec.gtsPdfxConformance})`
+        : `/GTS_PDFXVersion (${spec.gtsPdfxVersion})`;
       const infoBody = Buffer.concat([
         Buffer.from(`${infoNum} 0 obj\n<<\n/Title `, 'latin1'),
         encodePdfTextString(documentTitle),
@@ -202,7 +203,7 @@ export const stampPdfx1a = async (options: StampPdfx1aOptions): Promise<void> =>
         Buffer.from(`\n/Producer `, 'latin1'),
         encodePdfTextString(producer),
         Buffer.from(
-          `\n/CreationDate (${pdfDate})\n/ModDate (${pdfDate})\n/Trapped /False\n/GTS_PDFXVersion (${GTS_PDFX_VERSION_PDFX1})\n/GTS_PDFXConformance (${GTS_PDFX_CONFORMANCE_PDFX1A})\n>>\nendobj\n`,
+          `\n/CreationDate (${pdfDate})\n/ModDate (${pdfDate})\n/Trapped /False\n${gtsLines}\n>>\nendobj\n`,
           'latin1',
         ),
       ]);
@@ -217,8 +218,17 @@ export const stampPdfx1a = async (options: StampPdfx1aOptions): Promise<void> =>
       if (outputIntent.outputCondition !== undefined && outputIntent.outputCondition.trim().length > 0) {
         oiLines.push(`/OutputCondition ${encodePdfTextString(outputIntent.outputCondition).toString('latin1')}`);
       }
-      if (outputIntent.info !== undefined) {
-        logger.warn('Ignoring OutputIntent info because PDF/X-1a OutputIntent has no /Info key (ISO 15930-1)', {
+      if (spec.allowOutputIntentInfo) {
+        // ISO 15930-4 §6.2.2: /Info is required when DestOutputProfile is present.
+        const oiInfoText =
+          outputIntent.info !== undefined && outputIntent.info.trim().length > 0
+            ? outputIntent.info
+            : (outputIntent.outputCondition !== undefined && outputIntent.outputCondition.trim().length > 0
+                ? outputIntent.outputCondition
+                : outputIntent.outputConditionIdentifier);
+        oiLines.push(`/Info ${encodePdfTextString(oiInfoText).toString('latin1')}`);
+      } else if (outputIntent.info !== undefined) {
+        logger.warn('Ignoring OutputIntent info because PDF/X-1a:2001 OutputIntent has no /Info key (ISO 15930-1)', {
           ...(outputIntent.registryName !== undefined && { registryName: outputIntent.registryName }),
           info: outputIntent.info,
         });
@@ -267,7 +277,7 @@ export const stampPdfx1a = async (options: StampPdfx1aOptions): Promise<void> =>
         outputPath,
         finalByteCount,
         producer,
-        conformance: GTS_PDFX_CONFORMANCE_PDFX1A,
+        conformance: spec.gtsPdfxConformance ?? spec.gtsPdfxVersion,
       });
       const trailerBytes = buildTrailer({ ...trailerParams, idHex });
 

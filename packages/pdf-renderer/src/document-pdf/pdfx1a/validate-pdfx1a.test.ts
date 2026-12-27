@@ -309,6 +309,40 @@ describe('validatePdfx1a — 최종 PDF/X-1a:2001 검증기', () => {
     const report = await validatePdfx1a(stampedPath);
     expect(report.violations).toEqual([]);
     expect(report.passed).toBe(true);
+
+    // Cross-edition negative control: 2001 file validated as 2003 fails V-HEADER + V-INFO.
+    const cross2001As2003 = await validatePdfx1a(stampedPath, { version: '2003' });
+    expect(cross2001As2003.passed).toBe(false);
+    expect(ruleIds(cross2001As2003.violations)).toContain('V-HEADER');
+    expect(ruleIds(cross2001As2003.violations)).toContain('V-INFO');
+
+    // 2003 round-trip passes as 2003 and fails as 2001 (V-HEADER, V-INFO, V-CATALOG-OI).
+    const stamped2003Path = join(dir, 'stamped2003.pdf');
+    await stampPdfx1a({
+      inputPath: rawPath,
+      outputPath: stamped2003Path,
+      outputIntent: {
+        outputConditionIdentifier: 'JC200103',
+        outputCondition: 'Japan Color 2001 Coated',
+        info: 'Japan Color 2001 Coated',
+        registryName: ICC_REGISTRY_URL,
+        iccProfile: ICC_BYTES,
+      },
+      documentTitle: 'round-trip-2003',
+      producer: 'publix',
+      creator: 'publix-test',
+      stampedAt: STAMPED_AT,
+      version: '2003',
+    });
+    const report2003 = await validatePdfx1a(stamped2003Path, { version: '2003' });
+    expect(report2003.violations).toEqual([]);
+    expect(report2003.passed).toBe(true);
+
+    const cross2003As2001 = await validatePdfx1a(stamped2003Path, { version: '2001' });
+    expect(cross2003As2001.passed).toBe(false);
+    expect(ruleIds(cross2003As2001.violations)).toContain('V-HEADER');
+    expect(ruleIds(cross2003As2001.violations)).toContain('V-INFO');
+    expect(ruleIds(cross2003As2001.violations)).toContain('V-CATALOG-OI');
   });
 
   it('Page/Form/Image /Group, /SMask, /AIS, /FontFile3 OpenType, /ShadingType 4를 모두 위반으로 잡는다', async () => {

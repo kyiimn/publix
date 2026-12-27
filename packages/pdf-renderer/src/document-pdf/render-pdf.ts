@@ -54,10 +54,20 @@ import { stampPdfx4, assertValidPdfx4OutputIntent } from './pdfx4/stamp-pdfx4.js
 import { deduplicateIccStreams } from './pdfx4/deduplicate-icc-streams.js';
 import { validatePdfx4, formatPdfx4Violations } from './pdfx4/validate-pdfx4.js';
 import type { MissingFontPolicy, MissingGlyphPolicy, Pdfx4Options, SpotColorPolicy } from './pdfx4/types.js';
-import { flattenPdf } from './flatten-pdf.js';
+import {
+  MAX_FLATTEN_CLIP_BLEED_PT,
+  MIN_FLATTEN_CLIP_BLEED_PT,
+  flattenPdf,
+} from './flatten-pdf.js';
 import { assertValidPdfx1aOutputIntent, stampPdfx1a } from './pdfx1a/stamp-pdfx1a.js';
 import { validatePdfx1a, formatPdfx1aViolations } from './pdfx1a/validate-pdfx1a.js';
-import { PDFX1A_FLATTEN_TIMEOUT_MS, type Pdfx1aOptions } from './pdfx1a/types.js';
+import {
+  DEFAULT_PDFX1A_VERSION,
+  PDFX1A_FLATTEN_TIMEOUT_MS,
+  resolvePdfx1aVersionSpec,
+  type Pdfx1aOptions,
+  type Pdfx1aVersion,
+} from './pdfx1a/types.js';
 import type { PdfxProfile } from './pdfx/types.js';
 import {
   PDFX1A_MAX_FLATTEN_DPI,
@@ -1359,13 +1369,51 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
   if (pdfx !== undefined && pdfx1a !== undefined) {
     throw new Error('Pdfx1a: pdfx and pdfx1a must not be combined');
   }
+  let resolvedClipBleedPt: number | undefined;
+  let pdfx1aVersion: Pdfx1aVersion = DEFAULT_PDFX1A_VERSION;
   if (pdfx1a !== undefined) {
+    const rawVersionEnv = process.env.PDFX1A_VERSION;
+    if (pdfx1a.version !== undefined) {
+      pdfx1aVersion = pdfx1a.version;
+    } else if (rawVersionEnv !== undefined && rawVersionEnv.trim() !== '') {
+      const trimmed = rawVersionEnv.trim();
+      if (trimmed !== '2001' && trimmed !== '2003') {
+        throw new Error(`Pdfx1a: PDFX1A_VERSION must be "2001" or "2003" (got "${rawVersionEnv}")`);
+      }
+      pdfx1aVersion = trimmed;
+    }
+    resolvePdfx1aVersionSpec(pdfx1aVersion);
     const { dpi, quality } = pdfx1a.flatten;
     if (!Number.isInteger(dpi) || dpi < PDFX1A_MIN_FLATTEN_DPI || dpi > PDFX1A_MAX_FLATTEN_DPI) {
       throw new Error(`Pdfx1a: flatten.dpi must be an integer in ${PDFX1A_MIN_FLATTEN_DPI}..${PDFX1A_MAX_FLATTEN_DPI}: ${dpi}`);
     }
     if (!Number.isInteger(quality) || quality < PDFX1A_MIN_FLATTEN_QUALITY || quality > PDFX1A_MAX_FLATTEN_QUALITY) {
       throw new Error(`Pdfx1a: flatten.quality must be an integer in ${PDFX1A_MIN_FLATTEN_QUALITY}..${PDFX1A_MAX_FLATTEN_QUALITY}: ${quality}`);
+    }
+    const envRaw = process.env.PDFX1A_FLATTEN_CLIP_BLEED_PT;
+    if (pdfx1a.flatten.clipBleedPt !== undefined) {
+      resolvedClipBleedPt = pdfx1a.flatten.clipBleedPt;
+      if (
+        !Number.isFinite(resolvedClipBleedPt)
+        || resolvedClipBleedPt < MIN_FLATTEN_CLIP_BLEED_PT
+        || resolvedClipBleedPt > MAX_FLATTEN_CLIP_BLEED_PT
+      ) {
+        throw new Error(
+          `Pdfx1a: flatten.clipBleedPt must be a finite number in ${MIN_FLATTEN_CLIP_BLEED_PT}..${MAX_FLATTEN_CLIP_BLEED_PT}: ${resolvedClipBleedPt}`,
+        );
+      }
+    } else if (envRaw !== undefined && envRaw.trim() !== '') {
+      const parsed = Number(envRaw.trim());
+      if (
+        !Number.isFinite(parsed)
+        || parsed < MIN_FLATTEN_CLIP_BLEED_PT
+        || parsed > MAX_FLATTEN_CLIP_BLEED_PT
+      ) {
+        throw new Error(
+          `Pdfx1a: PDFX1A_FLATTEN_CLIP_BLEED_PT must be a finite number in ${MIN_FLATTEN_CLIP_BLEED_PT}..${MAX_FLATTEN_CLIP_BLEED_PT}: "${envRaw}"`,
+        );
+      }
+      resolvedClipBleedPt = parsed;
     }
   }
   const pdfxMode = pdfx ?? pdfx1a;
@@ -1378,7 +1426,7 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
     const iccProfileCopy = new Uint8Array(pdfxMode.outputIntent.iccProfile);
     const copiedOutputIntent = { ...pdfxMode.outputIntent, iccProfile: iccProfileCopy };
     if (isPdfx1a) {
-      assertValidPdfx1aOutputIntent(copiedOutputIntent);
+      assertValidPdfx1aOutputIntent(copiedOutputIntent, pdfx1aVersion);
     } else {
       assertValidPdfx4OutputIntent(copiedOutputIntent);
     }
@@ -1593,6 +1641,8 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
           quality: pdfx1a.flatten.quality,
           iccProfile: x4ctx.outputIntentIccProfile,
           scrubTransparency: true,
+          spotColorPolicy: x4ctx.spotColorPolicy,
+          ...(resolvedClipBleedPt !== undefined && { clipBleedPt: resolvedClipBleedPt }),
           timeoutMs: PDFX1A_FLATTEN_TIMEOUT_MS,
         });
         const stampedAt = new Date();
@@ -1604,10 +1654,12 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
           producer: PDFX4_PRODUCER,
           creator: PDFX4_CREATOR_TOOL,
           stampedAt,
+          ...(pdfx1aVersion !== DEFAULT_PDFX1A_VERSION && { version: pdfx1aVersion }),
         });
         const validateOpts = {
           ...(pdfx1a.spotColorPolicy === 'preserve' && { spotColorPolicy: 'preserve' as const }),
           ...(pdfx1a.qpdfCheck !== undefined && { qpdfCheck: pdfx1a.qpdfCheck }),
+          ...(pdfx1aVersion !== DEFAULT_PDFX1A_VERSION && { version: pdfx1aVersion }),
         };
         const report = await validatePdfx1a(
           stampedPath,

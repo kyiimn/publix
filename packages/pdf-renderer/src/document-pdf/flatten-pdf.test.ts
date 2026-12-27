@@ -146,6 +146,35 @@ describe('flattenPdf', () => {
     expect(execMocks.calls[2]?.args).not.toContain('--scrub-transparency');
   });
 
+  it('appends --spot-policy when spotColorPolicy is provided', async () => {
+    await flattenPdf(inputPath, outputPath, { spotColorPolicy: 'preserve' });
+    expect(execMocks.calls[0]?.args).toContain('--spot-policy');
+    expect(execMocks.calls[0]?.args).toContain('preserve');
+
+    await flattenPdf(inputPath, outputPath, { spotColorPolicy: 'convert-to-process' });
+    expect(execMocks.calls[1]?.args).toContain('--spot-policy');
+    expect(execMocks.calls[1]?.args).toContain('convert-to-process');
+
+    await flattenPdf(inputPath, outputPath);
+    expect(execMocks.calls[2]?.args).not.toContain('--spot-policy');
+  });
+
+  it('appends --clip-bleed-pt only when clipBleedPt is provided and rejects out-of-range values', async () => {
+    await flattenPdf(inputPath, outputPath);
+    expect(execMocks.calls[0]?.args).not.toContain('--clip-bleed-pt');
+
+    await flattenPdf(inputPath, outputPath, { clipBleedPt: 0.25 });
+    const args = execMocks.calls[1]?.args ?? [];
+    const idx = args.indexOf('--clip-bleed-pt');
+    expect(idx).toBeGreaterThanOrEqual(0);
+    expect(args[idx + 1]).toBe('0.25');
+
+    await expect(flattenPdf(inputPath, outputPath, { clipBleedPt: -0.1 })).rejects.toThrow(/clipBleedPt/);
+    await expect(flattenPdf(inputPath, outputPath, { clipBleedPt: 5.1 })).rejects.toThrow(/clipBleedPt/);
+    await expect(flattenPdf(inputPath, outputPath, { clipBleedPt: Number.NaN })).rejects.toThrow(/clipBleedPt/);
+    await expect(flattenPdf(inputPath, outputPath, { clipBleedPt: Number.POSITIVE_INFINITY })).rejects.toThrow(/clipBleedPt/);
+  });
+
   it('writes the ICC profile to a temp file, passes --icc, and deletes it on success', async () => {
     const icc = new Uint8Array([0, 1, 2, 3, 4, 5]);
     await flattenPdf(inputPath, outputPath, { iccProfile: icc });

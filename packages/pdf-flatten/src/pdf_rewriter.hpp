@@ -70,6 +70,30 @@ struct FlattenReport {
 ///        left behind after flattening (`/BM`, `/SMask`, `/ca`, `/CA`, `/HTP`,
 ///        page/form `/Group`, image `/SMask`/`/Matte`) so the output is safe
 ///        for PDF/X-1a:2001 (PDF 1.3). Default false preserves current output.
+/// Policy for handling Separation / DeviceN spot colours during flattening.
+enum class SpotPolicy {
+  kConvertToProcess,
+  kPreserve,
+};
+
+/// Options controlling {@link RewriteConstantFill}.
+struct FlattenOptions {
+  float dpi = 150.0f;
+  double transparency_quality = 100.0;
+  TilingOptions tiling = {};
+  std::string icc_path;
+  bool scrub_transparency = false;
+  SpotPolicy spot_policy = SpotPolicy::kConvertToProcess;
+  /// Clip-mask outward bleed (in PDF points) applied around partial raster
+  /// dirty polygons to prevent 1px anti-aliasing stitching hairlines on RIPs.
+  /// Valid range: [0.0, 5.0]. Default 0.5 matches existing FU-09 behavior.
+  double clip_bleed_pt = 0.5;
+};
+
+FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
+                                  FPDF_DOCUMENT render_doc,
+                                  const FlattenOptions& options);
+
 FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
                                    FPDF_DOCUMENT render_doc, float dpi,
                                    double transparency_quality = 100.0,

@@ -26,6 +26,7 @@ import { createLogger } from '@publix/core';
 import { formatErrorMessage } from '@publix/dto';
 import { assertSafeCliPath } from '@publix/imaging';
 import { isEnoentError } from './classic-xref-reader.js';
+import type { SpotColorPolicy } from './pdfx4/types.js';
 import { quietUnlinkAsync } from './utils.js';
 
 const execFileAsync = promisify(execFile);
@@ -40,6 +41,12 @@ export const DEFAULT_FLATTEN_DPI = 150;
 
 /** Default transparency quality percentage (0–100). */
 export const DEFAULT_FLATTEN_QUALITY = 100;
+
+/** Minimum allowed clip-bleed margin (points) for partial raster masks. */
+export const MIN_FLATTEN_CLIP_BLEED_PT = 0;
+
+/** Maximum allowed clip-bleed margin (points) for partial raster masks. */
+export const MAX_FLATTEN_CLIP_BLEED_PT = 5;
 
 /** Maximum signed 32-bit integer timer delay supported by Node's subprocess timer (ms). */
 const MAX_TIMEOUT_MS = 2_147_483_647;
@@ -83,6 +90,13 @@ export type FlattenPdfOptions = {
   timeoutMs?: number;
   /** When `true`, append `--scrub-transparency` to strip transparency operators. */
   scrubTransparency?: boolean;
+  /** Optional spot colour policy passed to `--spot-policy`. */
+  spotColorPolicy?: SpotColorPolicy;
+  /**
+   * Outward clip-mask bleed in PDF points (0..5) for RIP anti-aliasing
+   * stitching control. Omitted = CLI default (0.5pt).
+   */
+  clipBleedPt?: number;
 };
 
 /**
@@ -154,6 +168,18 @@ export const flattenPdf = async (
     throw new Error(`flattenPdf: quality must be a finite number in 0..100: ${quality}`);
   }
   if (
+    options.clipBleedPt !== undefined
+    && (
+      !Number.isFinite(options.clipBleedPt)
+      || options.clipBleedPt < MIN_FLATTEN_CLIP_BLEED_PT
+      || options.clipBleedPt > MAX_FLATTEN_CLIP_BLEED_PT
+    )
+  ) {
+    throw new Error(
+      `flattenPdf: clipBleedPt must be a finite number in ${MIN_FLATTEN_CLIP_BLEED_PT}..${MAX_FLATTEN_CLIP_BLEED_PT}: ${options.clipBleedPt}`,
+    );
+  }
+  if (
     options.timeoutMs !== undefined
     && (!Number.isInteger(options.timeoutMs) || options.timeoutMs <= 0 || options.timeoutMs > MAX_TIMEOUT_MS)
   ) {
@@ -206,6 +232,8 @@ export const flattenPdf = async (
   const args = ['flatten', safeInputPath, tempOutputPath, String(dpi), String(quality)];
   if (iccPath !== undefined) args.push('--icc', iccPath);
   if (options.scrubTransparency === true) args.push('--scrub-transparency');
+  if (options.spotColorPolicy !== undefined) args.push('--spot-policy', options.spotColorPolicy);
+  if (options.clipBleedPt !== undefined) args.push('--clip-bleed-pt', String(options.clipBleedPt));
 
   const execOptions =
     options.timeoutMs !== undefined
@@ -219,6 +247,8 @@ export const flattenPdf = async (
     dpi,
     quality,
     scrubTransparency: options.scrubTransparency === true,
+    spotColorPolicy: options.spotColorPolicy,
+    clipBleedPt: options.clipBleedPt,
     hasIcc: iccPath !== undefined,
     timeoutMs: execOptions.timeout,
   });

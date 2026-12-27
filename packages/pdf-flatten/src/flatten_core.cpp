@@ -221,6 +221,14 @@ void BuildArrangement(const std::vector<PaintObj> &objects,
         segs.push_back({sp[i], sp[(i + 1) % sp.size()]});
       }
     }
+    // Include active clip layer boundaries so faces split accurately along clips.
+    for (const ClipLayer &layer : o.clips) {
+      for (const auto &sp : layer.subpaths_poly) {
+        for (size_t i = 0; i < sp.size(); ++i) {
+          segs.push_back({sp[i], sp[(i + 1) % sp.size()]});
+        }
+      }
+    }
   }
 
   std::map<std::pair<long long, long long>, Pt> point_set;
@@ -542,6 +550,8 @@ std::vector<double> White(Space s) {
   switch (s) {
   case Space::kCMYK:
     return {0.0, 0.0, 0.0, 0.0};
+  case Space::kGray:
+    return {1.0};
   case Space::kDeviceN:
     return {0.0};
   default:
@@ -659,20 +669,125 @@ std::vector<double> BlendColor(const std::vector<double> &cb,
   }
 }
 
+bool PointInPolyEvenOdd(const Pt &p,
+                        const std::vector<std::vector<Pt>> &subpaths) {
+  int crossings = 0;
+  for (const auto &sp : subpaths) {
+    const size_t n = sp.size();
+    for (size_t i = 0; i < n; ++i) {
+      const Pt &a = sp[i];
+      const Pt &b = sp[(i + 1) % n];
+      if ((a.y > p.y) != (b.y > p.y)) {
+        const double x_int = a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y);
+        if (p.x < x_int) {
+          ++crossings;
+        }
+      }
+    }
+  }
+  return (crossings & 1) != 0;
+}
+
+bool PointInPaintObj(const Pt &p, const PaintObj &o) {
+  const bool in_fill = o.even_odd ? PointInPolyEvenOdd(p, o.subpaths)
+                                  : PointInPoly(p, o.subpaths);
+  if (!in_fill)
+    return false;
+  for (const ClipLayer &layer : o.clips) {
+    if (layer.subpaths_poly.empty())
+      continue;
+    const bool in_clip = layer.even_odd
+                             ? PointInPolyEvenOdd(p, layer.subpaths_poly)
+                             : PointInPoly(p, layer.subpaths_poly);
+    if (!in_clip)
+      return false;
+  }
+  return true;
+}
+
 bool PointInRegion(const Region &region, const Pt &p) {
   return PointInPoly(p, region.subpaths);
 }
 
-std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects) {
+std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
+                                   bool preserve_spots) {
   if (objects.empty()) {
     return {};
   }
-  const Space space = objects[0].space;
+  bool has_cmyk = false;
+  bool has_gray = false;
+  bool has_rgb = false;
+  bool has_devicen = false;
+  std::set<std::string> spot_names;
   for (const PaintObj &o : objects) {
-    if (o.space != space) {
-      return {}; // mixed colour spaces need conversion — caller rasterizes
+    switch (o.space) {
+    case Space::kCMYK:
+      has_cmyk = true;
+      break;
+    case Space::kGray:
+      has_gray = true;
+      break;
+    case Space::kRGB:
+      has_rgb = true;
+      break;
+    case Space::kDeviceN:
+      has_devicen = true;
+      if (!o.spot_name.empty()) {
+        spot_names.insert(o.spot_name);
+      }
+      for (const auto &[sn, _] : o.spot_tints) {
+        if (!sn.empty()) spot_names.insert(sn);
+      }
+      break;
     }
-    if (space == Space::kDeviceN &&
+  }
+  const bool nchannel_mode =
+      preserve_spots && has_devicen && !has_rgb &&
+      (has_cmyk || has_gray || spot_names.size() > 1);
+  Space space = objects[0].space;
+  std::vector<PaintObj> promoted;
+  const std::vector<PaintObj> *eff_objects = &objects;
+  if (nchannel_mode) {
+    space = Space::kDeviceN;
+    promoted = objects;
+    for (PaintObj &o : promoted) {
+      if (o.space == Space::kGray) {
+        const double v = o.color.empty() ? 0.0 : o.color[0];
+        o.space = Space::kCMYK;
+        o.color = {0.0, 0.0, 0.0, 1.0 - v};
+      }
+      if (o.space == Space::kCMYK) {
+        for (size_t i = 0; i < 4 && i < o.color.size(); ++i) {
+          o.cmyk[i] = o.color[i];
+        }
+      } else if (o.space == Space::kDeviceN && o.spot_tints.empty() &&
+                 !o.spot_name.empty()) {
+        o.spot_tints[o.spot_name] = o.color.empty() ? 0.0 : o.color[0];
+      }
+    }
+    eff_objects = &promoted;
+  } else if (has_cmyk && has_gray && !has_rgb && !has_devicen) {
+    // Promote DeviceGray (additive 0=black, 1=white) into K-only DeviceCMYK
+    // so mixed CMYK+Gray pages stay vector without emitting rg operators.
+    space = Space::kCMYK;
+    promoted = objects;
+    for (PaintObj &o : promoted) {
+      if (o.space == Space::kGray) {
+        const double v = o.color.empty() ? 0.0 : o.color[0];
+        o.space = Space::kCMYK;
+        o.color = {0.0, 0.0, 0.0, 1.0 - v};
+      }
+    }
+    eff_objects = &promoted;
+  } else {
+    for (const PaintObj &o : objects) {
+      if (o.space != space) {
+        return {}; // mixed colour spaces need conversion — caller rasterizes
+      }
+    }
+  }
+  for (const PaintObj &o : *eff_objects) {
+    if ((space == Space::kDeviceN || nchannel_mode) &&
         (o.blend == Blend::kHue || o.blend == Blend::kSaturation ||
          o.blend == Blend::kColor || o.blend == Blend::kLuminosity)) {
       return {}; // non-separable blend on a spot tint is undefined — rasterize
@@ -681,21 +796,23 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects) {
 
   std::vector<Pt> verts;
   std::vector<std::pair<int, int>> edges;
-  BuildArrangement(objects, &verts, &edges);
+  BuildArrangement(*eff_objects, &verts, &edges);
 
   const FaceDecomposition dec = ExtractFaces(verts, edges);
 
   // Composite each interior face's paint stack to an opaque colour.
   const size_t nfaces = dec.cycles.size();
   std::vector<std::vector<double>> face_colors(nfaces);
+  std::vector<std::array<double, 4>> face_cmyk(nfaces);
+  std::vector<std::map<std::string, double>> face_spots(nfaces);
   std::vector<bool> face_empty(nfaces, true);
   for (size_t fid = 0; fid < nfaces; ++fid) {
     if (!dec.interior[fid])
       continue;
     const Pt interior = FaceInterior(verts, dec, fid);
     std::vector<PaintObj> stack;
-    for (const PaintObj &o : objects) {
-      if (PointInPoly(interior, o.subpaths)) {
+    for (const PaintObj &o : *eff_objects) {
+      if (PointInPaintObj(interior, o)) {
         stack.push_back(o);
       }
     }
@@ -703,9 +820,55 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects) {
       continue;
     face_empty[fid] = false;
 
+    if (nchannel_mode) {
+      std::array<double, 4> cmyk = {0.0, 0.0, 0.0, 0.0};
+      std::map<std::string, double> spots;
+      for (const std::string &sn : spot_names) {
+        spots[sn] = 0.0;
+      }
+      for (const PaintObj &o : stack) {
+        const bool is_spot_obj = (o.space == Space::kDeviceN);
+        // Process channels C, M, Y, K.
+        for (size_t i = 0; i < 4; ++i) {
+          const bool specified = !is_spot_obj;
+          if (o.overprint && !specified) {
+            continue;
+          }
+          const double cs = specified ? o.cmyk[i] : 0.0;
+          if (o.overprint && specified && o.overprint_mode == 1 && cs == 0.0) {
+            continue;
+          }
+          const double cb = cmyk[i];
+          const double b =
+              o.overprint ? cs
+                          : (1.0 - BlendChannel(1.0 - cb, 1.0 - cs, o.blend));
+          cmyk[i] = (1.0 - o.alpha) * cb + o.alpha * b;
+        }
+        // Named spot channels.
+        for (const std::string &sn : spot_names) {
+          const auto sit = o.spot_tints.find(sn);
+          const bool specified = is_spot_obj && sit != o.spot_tints.end();
+          if (o.overprint && !specified) {
+            continue;
+          }
+          const double cs = specified ? sit->second : 0.0;
+          const double cb = spots[sn];
+          const double b =
+              o.overprint ? cs
+                          : (1.0 - BlendChannel(1.0 - cb, 1.0 - cs, o.blend));
+          spots[sn] = (1.0 - o.alpha) * cb + o.alpha * b;
+        }
+      }
+      face_cmyk[fid] = cmyk;
+      face_spots[fid] = std::move(spots);
+      continue;
+    }
+
     std::vector<double> c = White(space);
     for (const PaintObj &o : stack) {
       const size_t n = std::min(c.size(), o.color.size());
+      const bool subtractive =
+          (space == Space::kCMYK || space == Space::kDeviceN);
       const bool nonsep =
           (o.blend == Blend::kHue || o.blend == Blend::kSaturation ||
            o.blend == Blend::kColor || o.blend == Blend::kLuminosity);
@@ -725,7 +888,7 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects) {
             b3[i] = 1.0 - b3[i];
         }
         for (size_t i = 0; i < 3; ++i) {
-          c[i] = (1.0 - o.alpha) * cb3[i] + o.alpha * b3[i];
+          c[i] = (1.0 - o.alpha) * c[i] + o.alpha * b3[i];
         }
         if (cmyk && n >= 4 && o.blend == Blend::kLuminosity) {
           c[3] = (1.0 - o.alpha) * c[3] + o.alpha * o.color[3];
@@ -734,10 +897,23 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects) {
       }
       for (size_t i = 0; i < n; ++i) {
         const double cs = o.color[i];
-        if (o.overprint && cs == 0.0)
+        // ISO 32000-1 §8.6.7: In DeviceCMYK, /op true preserves backdrop
+        // zero-ink channels ONLY when /OPM == 1 (non-zero overprint mode).
+        if (o.overprint && space == Space::kCMYK &&
+            o.overprint_mode == 1 && cs == 0.0) {
           continue;
+        }
         const double cb = c[i];
-        const double b = o.overprint ? cs : BlendChannel(cb, cs, o.blend);
+        double b = cs;
+        if (!o.overprint) {
+          if (subtractive) {
+            // ISO 32000-1 §11.3.5: Subtractive spaces blend in additive
+            // complement (1 - c) and invert back.
+            b = 1.0 - BlendChannel(1.0 - cb, 1.0 - cs, o.blend);
+          } else {
+            b = BlendChannel(cb, cs, o.blend);
+          }
+        }
         c[i] = (1.0 - o.alpha) * cb + o.alpha * b;
       }
     }
@@ -749,6 +925,20 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects) {
   auto same_color = [&](size_t a, size_t b) {
     if (face_empty[a] || face_empty[b])
       return false;
+    if (nchannel_mode) {
+      for (size_t i = 0; i < 4; ++i) {
+        if (std::fabs(face_cmyk[a][i] - face_cmyk[b][i]) > 1e-9)
+          return false;
+      }
+      if (face_spots[a].size() != face_spots[b].size())
+        return false;
+      for (const auto &[sn, val] : face_spots[a]) {
+        const auto it = face_spots[b].find(sn);
+        if (it == face_spots[b].end() || std::fabs(it->second - val) > 1e-9)
+          return false;
+      }
+      return true;
+    }
     if (face_colors[a].size() != face_colors[b].size())
       return false;
     for (size_t i = 0; i < face_colors[a].size(); ++i) {
@@ -894,9 +1084,16 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects) {
 
     Region r;
     r.subpaths = std::move(loops);
-    r.color = face_colors[fid];
-    r.space = space;
-    r.spot_name = objects[0].spot_name;
+    if (nchannel_mode) {
+      r.is_nchannel = true;
+      r.cmyk = face_cmyk[fid];
+      r.spot_tints = face_spots[fid];
+      r.space = Space::kDeviceN;
+    } else {
+      r.color = face_colors[fid];
+      r.space = space;
+      r.spot_name = objects[0].spot_name;
+    }
     regions.push_back(std::move(r));
   }
 

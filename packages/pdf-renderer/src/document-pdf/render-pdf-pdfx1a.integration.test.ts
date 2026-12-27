@@ -133,6 +133,31 @@ describe.skipIf(!hasFlattenBinary || !hasFont)('renderPdf — PDF/X-1a 통합 (�
     const report = await validatePdfx1a(result.finalPdfPath, { qpdfCheck: true });
     expect(report.passed).toBe(true);
     expect(report.violations).toEqual([]);
+
+    // Also verify PDF/X-1a:2003 E2E (version: '2003' -> %PDF-1.4, qpdf --check ok).
+    const outputDir2003 = await mkdtemp(join(tmpdir(), 'render-pdfx1a-2003-'));
+    outputDirs.push(outputDir2003);
+    const result2003 = await renderPdf({
+      outputDir: outputDir2003,
+      fonts: [font],
+      realImages: new Map(),
+      pdfx1a: {
+        outputIntent: intent,
+        documentTitle: 'x1a-2003-integration',
+        documentKey: 'x1a-int-2003@1',
+        version: '2003',
+        flatten: { dpi: 150, quality: 100 },
+        qpdfCheck: true,
+      },
+      pages: (async function* () {
+        yield { widthMm: 210, heightMm: 297, bleedMm: { left: 0, top: 0, right: 0, bottom: 0 }, postData };
+      })(),
+    });
+    const bytes2003 = await readFile(result2003.finalPdfPath);
+    expect(bytes2003.subarray(0, 8).toString('latin1')).toBe('%PDF-1.4');
+    const report2003 = await validatePdfx1a(result2003.finalPdfPath, { version: '2003', qpdfCheck: true });
+    expect(report2003.passed).toBe(true);
+    expect(report2003.violations).toEqual([]);
   });
 
   it('불투명 이미지 PDF 페이지를 평탄화해도 지워지지 않고 PDF/X-1a 검증을 통과한다', async () => {

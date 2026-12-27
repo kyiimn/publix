@@ -179,6 +179,24 @@ describe('stampPdfx1a — PDF/X-1a:2001 스탬프', () => {
     expect(outputText).toContain('/Trapped /False');
   });
 
+  it('version: 2003은 %PDF-1.4, /GTS_PDFXVersion (PDF/X-1a:2003) 단독, OutputIntent /Info를 기록한다', async () => {
+    const dir = await tempDir();
+    const inputPath = await createPdf(dir, 'in2003.pdf');
+    const outputPath = join(dir, 'out2003.pdf');
+    await stampPdfx1a(buildOptions(inputPath, outputPath, {
+      version: '2003',
+      outputIntent: {
+        ...OUTPUT_INTENT,
+        info: 'FOGRA39 coated offset',
+      },
+    }));
+    const text = (await readFile(outputPath)).toString('latin1');
+    expect(text.startsWith('%PDF-1.4\n')).toBe(true);
+    expect(text).toContain('/GTS_PDFXVersion (PDF/X-1a:2003)');
+    expect(text).not.toContain('/GTS_PDFXConformance');
+    expect(text).toContain('/Info (FOGRA39 coated offset)');
+  });
+
   it('트레일러 /ID가 GTS_PDFX_CONFORMANCE_PDFX1A를 시드로 한 MD5 값 두 개이고 기존 Info를 free로 표시한다', async () => {
     const dir = await tempDir();
     const inputPath = await createPdf(dir, 'in.pdf');

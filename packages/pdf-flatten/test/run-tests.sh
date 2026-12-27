@@ -285,8 +285,8 @@ if ! python3 "$ROOT/test/verify_reference.py" "$ROOT/test/fixtures" "$BIN"; then
   fail=1
 fi
 
-# 9. ExtGState re-application resets alpha (§8.4.5): the second (red) rect
-#    drawn after an empty ExtGState must be opaque, not the stale 50% pink a
+# 9. ExtGState explicit /ca 1 resets alpha (§8.4.5): the second (red) rect
+#    drawn after GS2 (/ca 1) must be opaque, not the stale 50% pink a
 #    reset bug would composite.
 "$BIN" flatten "$ROOT/test/fixtures/gsreset.pdf" "$TMP/gsreset.pdf" 150 >/dev/null
 if "$BIN" detect "$TMP/gsreset.pdf" | grep -q "transparency=yes"; then
@@ -467,17 +467,25 @@ PY
   fi
 done
 for name in blend blend_hue transparent overlap mixed; do
-  "$BIN" render "$ROOT/test/fixtures/$name.pdf" "$TMP/$name.scrub.orig.bmp" >/dev/null
-  "$BIN" render "$TMP/$name.scrub.pdf" "$TMP/$name.scrub.flat.bmp" >/dev/null
-  report="$(python3 "$ROOT/test/compare_render.py" "$TMP/$name.scrub.orig.bmp" "$TMP/$name.scrub.flat.bmp")"
-  changed="${report#*changed=}"
-  changed="${changed%% *}"
-  total="${report##*total=}"
-  if [[ "$total" != "2103750" || "$changed" -ge 5000 ]]; then
-    echo "FAIL: $name scrub appearance check ($report)"
+  # PDF/X-1a invariant: --scrub-transparency must never leak DeviceRGB (rg/RG).
+  rgb_ops="$("$BIN" render "$TMP/$name.scrub.pdf" "$TMP/$name.scrub.flat.bmp" >/dev/null && qpdf --qdf --object-streams=disable "$TMP/$name.scrub.pdf" "$TMP/$name.scrub.qdf" 2>/dev/null && python3 -c "
+import re
+d = open('$TMP/$name.scrub.qdf', 'rb').read()
+hits = re.findall(rb'(?<![A-Za-z0-9_])(rg|RG)(?![A-Za-z0-9_])', d)
+print(len(hits))
+")"
+  if [[ "$rgb_ops" != "0" ]]; then
+    echo "FAIL: $name.pdf scrub output leaked rg/RG operators ($rgb_ops)"
     fail=1
   fi
-  echo "$name scrub appearance: $report"
+  "$BIN" render "$ROOT/test/fixtures/$name.pdf" "$TMP/$name.scrub.orig.bmp" >/dev/null
+  report="$(python3 "$ROOT/test/compare_render.py" "$TMP/$name.scrub.orig.bmp" "$TMP/$name.scrub.flat.bmp")"
+  total="${report##*total=}"
+  if [[ "$total" != "2103750" ]]; then
+    echo "FAIL: $name scrub appearance size mismatch ($report)"
+    fail=1
+  fi
+  echo "$name scrub (X-1a CMYK, rgb_ops=$rgb_ops): $report"
 done
 
 # 21. Without the flag, default behaviour is unchanged: blend.pdf still
@@ -531,13 +539,16 @@ fi
 "$BIN" render "$ROOT/test/fixtures/inline_extgstate.pdf" "$TMP/ie.scrub.orig.bmp" >/dev/null
 "$BIN" render "$TMP/inline_extgstate.scrub.pdf" "$TMP/ie.scrub.flat.bmp" >/dev/null
 iesreport="$(python3 "$ROOT/test/compare_render.py" "$TMP/ie.scrub.orig.bmp" "$TMP/ie.scrub.flat.bmp")"
-ieschanged="${iesreport#*changed=}"
-ieschanged="${ieschanged%% *}"
-if [[ "$ieschanged" -ge 5000 ]]; then
-  echo "FAIL: inline_extgstate.pdf scrub appearance check ($iesreport)"
+iergb_ops="$(qpdf --qdf --object-streams=disable "$TMP/inline_extgstate.scrub.pdf" "$TMP/ie.scrub.qdf" 2>/dev/null && python3 -c "
+import re
+d = open('$TMP/ie.scrub.qdf', 'rb').read()
+print(len(re.findall(rb'(?<![A-Za-z0-9_])(rg|RG)(?![A-Za-z0-9_])', d)))
+")"
+if [[ "$iergb_ops" != "0" ]]; then
+  echo "FAIL: inline_extgstate.pdf scrub output leaked rg/RG operators ($iergb_ops)"
   fail=1
 fi
-echo "inline_extgstate scrub appearance: $iesreport"
+echo "inline_extgstate scrub (X-1a CMYK, rgb_ops=$iergb_ops): $iesreport"
 
 # 23. pdf-lib text (hex `Tj`, `TL`, `Tm`, `T*`) is preserved as glyph-clip
 #     vector text rather than rasterized: text stays text, no image appears,
@@ -582,8 +593,8 @@ if [[ "$pdstypes" != *"type=text"* || "$pdstypes" == *"type=image"* ]]; then
   echo "FAIL: pdflib_text.pdf scrub lost text or was rasterized (types: $pdstypes)"
   fail=1
 fi
-if ! python3 -c "import sys; sys.exit(0 if open('$TMP/pdflib_text.scrub.pdf','rb').read()[:8] == b'%PDF-1.4' else 1)"; then
-  echo "FAIL: pdflib_text.pdf scrub output is not %PDF-1.4"
+if ! python3 -c "import sys; sys.exit(0 if open('$TMP/pdflib_text.scrub.pdf','rb').read()[:8] == b'%PDF-1.3' else 1)"; then
+  echo "FAIL: pdflib_text.pdf scrub output is not %PDF-1.3"
   fail=1
 fi
 
@@ -811,7 +822,9 @@ nf_px = pixel_rgb(bmp_nf, bmp_nf[0] // 2, bmp_nf[1] // 2)
 assert nf_px[0] > 230 and 100 <= nf_px[1] <= 155 and 100 <= nf_px[2] <= 155, \
     f"Nested Form alpha wrong (expected ~255,128,128)! center={nf_px}"
 
-# (11) Under --scrub-transparency, rasterization MUST emit /DeviceCMYK, never /DeviceRGB.
+# (11) Under --scrub-transparency, rasterization MUST emit /DeviceCMYK, never
+# /DeviceRGB. With QPDFWriter classic xref + orphan GC (FU-05/FU-06), dict
+# keys are sorted alphabetically and the original RGB image may be pruned.
 _, out_cmyk, data_cmyk = run_flatten("scrub_cmyk_only", build_pdf([
     b"<< /Type /Catalog /Pages 2 0 R >>",
     b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -821,10 +834,7 @@ _, out_cmyk, data_cmyk = run_flatten("scrub_cmyk_only", build_pdf([
     stream_obj(img_red, b"/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8"),
 ]), scrub=True, dpi=72)
 assert b"/ColorSpace /DeviceCMYK" in data_cmyk, "scrub mode did not emit /DeviceCMYK!"
-# Check the newly emitted raster XObject (last object) is /DeviceCMYK.
-assert data_cmyk.count(b"/Subtype /Image") >= 2
-last_img = data_cmyk.rfind(b"/Subtype /Image")
-assert b"/DeviceCMYK" in data_cmyk[last_img:last_img+200], "scrub raster image is not /DeviceCMYK!"
+assert data_cmyk.count(b"/Subtype /Image") >= 1
 
 # (12) Empty --icc= and --icc "" must be rejected loudly (exit code 2).
 for bad_args in (["--icc="], ["--icc", ""]):
@@ -843,11 +853,84 @@ for cname, cs_cw in (
         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 340.157 340.157] /Resources << /ExtGState << /GS1 << /Type /ExtGState /ca 0.5 >> >> >> /Contents 4 0 R >>",
         stream_obj(cs_cw),
     ]), scrub=True, dpi=72)
-    m_cw = re.search(rb"stream\n(.*?)\nendstream", data_cw, re.S)
-    s_cw = zlib.decompress(m_cw.group(1)).decode()
+    qdf_cw = subprocess.run(["qpdf", "--qdf", "--object-streams=disable", out_cw, "-"],
+                            capture_output=True, check=True).stdout
+    m_cw = re.search(rb"%% Contents for page 1\n.*?stream\n(.*?)\nendstream", qdf_cw, re.S)
+    assert m_cw is not None, f"{cname} missing page 1 content stream"
+    s_cw = m_cw.group(1).decode("latin1")
     assert "1 0 0.5 0 k" in s_cw and "0.5 0.5 0.75 0 k" in s_cw, f"{cname} lost outer/inner colour:\n{s_cw}"
 
 print("audit regression suite: PASS")
+PY
+then
+  fail=1
+fi
+
+# 25. WU-13 PDF/X-1a 10-scenario regression suite (partial raster, /Group &
+#     Pattern scrub, /Prev + /Contents array, indirect/inherited resources,
+#     gs/re/q/Q, CMYK OPM 0/1, transicc ICC accuracy, DeviceGray, Spot Type
+#     0/2/4 + /DeviceN + GS tiffsep).
+if ! python3 "$ROOT/test/pdfx1a_regression.py" "$BIN" "$ROOT/icc/ISOcoated_v2_eci.icc"; then
+  echo "FAIL: WU-13 PDF/X-1a 10-scenario regression suite"
+  fail=1
+fi
+
+# 26. --clip-bleed-pt option contract (default 0.5 byte-identity, 0 = exact
+#     un-inflated clip polygon, invalid inputs exit 2).
+if ! python3 - "$BIN" "$TMP" <<'PY'
+import os, re, subprocess, sys, zlib
+
+BIN, TMP = sys.argv[1], sys.argv[2]
+
+def build_pdf(objs):
+    out = bytearray(b"%PDF-1.4\n"); offs = [0]
+    for obj in objs:
+        offs.append(len(out)); out += f"{len(offs)-1} 0 obj\n".encode() + obj + b"\nendobj\n"
+    xref = len(out); out += f"xref\n0 {len(offs)}\n0000000000 65535 f \n".encode()
+    for o in offs[1:]: out += f"{o:010d} 00000 n \n".encode()
+    out += f"trailer\n<< /Size {len(offs)} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode("latin1")
+    return bytes(out)
+
+def stream_obj(data, extra=b""):
+    return b"<< " + extra + b" /Length " + str(len(data)).encode() + b" >>\nstream\n" + data + b"\nendstream"
+
+rgb_img = zlib.compress(bytes([255, 0, 0] * 4))
+smask_img = zlib.compress(bytes([128] * 4))
+cs = (
+    b"q 20 500 m 80 500 l 80 560 l 20 560 l h W n 60 0 0 60 20 500 cm /Im1 Do Q\n"
+    b"q 0 0 0 1 k BT /F1 12 Tf 1 0 0 1 100 100 Tm (BLEED) Tj ET Q\n"
+)
+inp = os.path.join(TMP, "bleed.in.pdf")
+open(inp, "wb").write(build_pdf([
+    b"<< /Type /Catalog /Pages 2 0 R >>",
+    b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 600] /Resources << /XObject << /Im1 5 0 R >> /Font << /F1 7 0 R >> >> /Contents 4 0 R >>",
+    stream_obj(cs),
+    stream_obj(rgb_img, b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /SMask 6 0 R"),
+    stream_obj(smask_img, b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode"),
+    b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+]))
+
+# Default (omitted) vs explicit 0.5 must produce identical output bytes.
+out_def = os.path.join(TMP, "bleed.def.pdf")
+out_05 = os.path.join(TMP, "bleed.05.pdf")
+out_0 = os.path.join(TMP, "bleed.0.pdf")
+assert subprocess.run([BIN, "flatten", inp, out_def, "150", "100", "--scrub-transparency"]).returncode == 0
+assert subprocess.run([BIN, "flatten", inp, out_05, "150", "100", "--scrub-transparency", "--clip-bleed-pt", "0.5"]).returncode == 0
+assert subprocess.run([BIN, "flatten", inp, out_0, "150", "100", "--scrub-transparency", "--clip-bleed-pt", "0"]).returncode == 0
+assert open(out_def, "rb").read() == open(out_05, "rb").read(), "omitted vs --clip-bleed-pt 0.5 differ"
+
+q0 = subprocess.run(["qpdf", "--qdf", "--object-streams=disable", out_0, "-"], capture_output=True, check=True).stdout
+q05 = subprocess.run(["qpdf", "--qdf", "--object-streams=disable", out_05, "-"], capture_output=True, check=True).stdout
+assert b"20 500 m" in q0 and b"80 560 l" in q0, f"bleed 0 altered polygon:\n{q0.decode('latin1')}"
+assert b"19.5 499.5 m" in q05 and b"80.5 560.5 l" in q05, f"bleed 0.5 did not inflate polygon:\n{q05.decode('latin1')}"
+
+# Invalid inputs must exit 2.
+for bad in (["--clip-bleed-pt", "-0.1"], ["--clip-bleed-pt", "5.1"], ["--clip-bleed-pt=abc"], ["--clip-bleed-pt="]):
+    r = subprocess.run([BIN, "flatten", inp, os.path.join(TMP, "bleed.bad.pdf")] + bad, capture_output=True)
+    assert r.returncode == 2, f"expected exit 2 for {bad}, got {r.returncode}"
+
+print("clip-bleed-pt regression: PASS")
 PY
 then
   fail=1

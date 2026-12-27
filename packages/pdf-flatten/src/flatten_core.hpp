@@ -9,6 +9,8 @@
 #ifndef PDF_FLATTEN_FLATTEN_CORE_HPP_
 #define PDF_FLATTEN_FLATTEN_CORE_HPP_
 
+#include <array>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -19,7 +21,7 @@ struct Pt {
   double y = 0.0;
 };
 
-enum class Space { kRGB, kCMYK, kDeviceN };
+enum class Space { kRGB, kCMYK, kGray, kDeviceN };
 
 enum class Blend {
   kNormal = 0, kMultiply, kScreen, kDifference, kDarken, kLighten, kColorDodge,
@@ -66,6 +68,7 @@ using SdkPath = std::vector<std::vector<SdkSeg>>;
 struct ClipLayer {
   SdkPath subpaths;
   bool even_odd = false;
+  std::vector<std::vector<Pt>> subpaths_poly = {};  // flattened page-space polygons (FU-02)
 };
 
 /// A filled page object (one or more closed subpaths) with its paint. Multiple
@@ -82,7 +85,13 @@ struct PaintObj {
   Blend blend = Blend::kNormal;
   Space space = Space::kRGB;
   bool overprint = false;
-  std::string spot_name;  // colour-space name for DeviceN emission
+  int overprint_mode = 0;  // ISO 32000-1 §8.6.7 (/OPM: 0 or 1)
+  bool even_odd = false;   // true for f* / B* / b* fill rule (FU-02)
+  int z_order = 0;         // paint sequence order in content stream
+  std::string spot_name;   // colour-space name for DeviceN emission
+  // N-channel colourant model (WU-12): CMYK + named spot tints (0..1).
+  std::array<double, 4> cmyk = {0.0, 0.0, 0.0, 0.0};
+  std::map<std::string, double> spot_tints;
   // Separation → process conversion (FunctionType 2 tint: C0 + (C1-C0)·t^N).
   Space alt_space = Space::kCMYK;
   std::vector<double> tint_c0;
@@ -101,14 +110,22 @@ struct Region {
   std::vector<double> color;              // opaque composited colour
   Space space = Space::kRGB;
   std::string spot_name;
+  // N-channel composited colourant values when `is_nchannel` is true.
+  bool is_nchannel = false;
+  std::array<double, 4> cmyk = {0.0, 0.0, 0.0, 0.0};
+  std::map<std::string, double> spot_tints;
 };
 
 /// Decomposes filled objects into atomic regions, compositing each face's
 /// paint stack to an opaque colour.
 ///
 /// @param objects Filled objects in paint (z) order.
+/// @param preserve_spots When true and spot colours are mixed with CMYK/Gray or
+///                       multiple spots, composite in N-channel space
+///                       ({C,M,Y,K} ∪ {spots}) preserving spot plates.
 /// @returns Atomic regions, or empty when the input cannot be decomposed.
-std::vector<Region> FlattenRegions(const std::vector<PaintObj>& objects);
+std::vector<Region> FlattenRegions(const std::vector<PaintObj>& objects,
+                                   bool preserve_spots = false);
 
 /// Blends two channel values (both in 0..1) per ISO 32000-1 Table 136.
 ///

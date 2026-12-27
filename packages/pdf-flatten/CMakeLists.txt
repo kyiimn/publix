@@ -9,6 +9,9 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
+option(PDF_FLATTEN_WITH_PDFIUM
+  "Enable PDFium for legacy render/detect/composite commands" ON)
+
 # --- Vendored pdfium (downloaded by scripts/setup-pdfium.sh) ---
 set(PDFIUM_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/vendor")
 
@@ -22,6 +25,10 @@ set_target_properties(pdfium PROPERTIES
   IMPORTED_LOCATION "${PDFIUM_ROOT}/lib/libpdfium.so"
   INTERFACE_INCLUDE_DIRECTORIES "${PDFIUM_ROOT}/include;${PDFIUM_ROOT}/include/cpp")
 
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(QPDF REQUIRED IMPORTED_TARGET libqpdf>=11.0)
+pkg_check_modules(TIFF REQUIRED IMPORTED_TARGET libtiff-4)
+
 # --- flatten-pdf CLI ---
 add_executable(flatten-pdf
   src/main.cpp
@@ -31,6 +38,8 @@ add_executable(flatten-pdf
   src/composite.cpp
   src/flatten.cpp
   src/pdf_rewriter.cpp
+  src/pdf_dom.cpp
+  src/native_cmyk_raster.cpp
   src/flatten_core.cpp
   src/grid_heuristic.cpp
   src/stroke.cpp
@@ -44,7 +53,7 @@ add_executable(flatten-pdf
   src/tile_manager.cpp
   src/cmyk.cpp
   src/dict_tools.cpp)
-target_link_libraries(flatten-pdf PRIVATE pdfium z lcms2)
+target_link_libraries(flatten-pdf PRIVATE pdfium z lcms2 PkgConfig::QPDF PkgConfig::TIFF)
 target_include_directories(flatten-pdf PRIVATE "${PDFIUM_ROOT}/include" src)
 # Compile-time location of the bundled CMYK ICC profile (icms fallback after
 # the executable-relative candidates fail).
@@ -57,6 +66,13 @@ target_compile_definitions(flatten-pdf PRIVATE
 set_target_properties(flatten-pdf PROPERTIES
   BUILD_RPATH "$ORIGIN/../vendor/lib"
   INSTALL_RPATH "$ORIGIN/../vendor/lib")
+
+# --- Unit test: PdfDom (libqpdf DOM adapter, FU-05) ---
+add_executable(pdf_dom_test
+  test/pdf_dom_test.cpp
+  src/pdf_dom.cpp)
+target_include_directories(pdf_dom_test PRIVATE "${PDFIUM_ROOT}/include" src)
+target_link_libraries(pdf_dom_test PRIVATE PkgConfig::QPDF)
 
 # --- Unit test: StripDictEntry dictionary-value tokenizer (§3.6) ---
 add_executable(dict_tools_test

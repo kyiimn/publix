@@ -1,0 +1,367 @@
+#!/usr/bin/env python3
+"""WU-13: 10-scenario PDF/X-1a:2001 regression suite for flatten-pdf.
+
+Exercises WU-01..WU-12 end to end with --scrub-transparency, qpdf --check,
+pdftotext, transicc, and Ghostscript tiff32nc / tiffsep verification.
+"""
+
+from __future__ import annotations
+
+import glob
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import zlib
+
+FORBIDDEN_TRANSP_KEYS = (
+    b"/ca",
+    b"/CA",
+    b"/BM",
+    b"/SMask",
+    b"/Matte",
+    b"/HTP",
+    b"/AIS",
+    b"/Group",
+)
+
+
+def build_pdf(objs: list[bytes]) -> bytes:
+    out = bytearray(b"%PDF-1.4\n")
+    offs = [0]
+    for obj in objs:
+        offs.append(len(out))
+        out += f"{len(offs) - 1} 0 obj\n".encode() + obj + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(offs)}\n0000000000 65535 f \n".encode()
+    for o in offs[1:]:
+        out += f"{o:010d} 00000 n \n".encode()
+    out += (
+        f"trailer\n<< /Size {len(offs)} /Root 1 0 R >>\n"
+        f"startxref\n{xref}\n%%EOF\n"
+    ).encode("latin1")
+    return bytes(out)
+
+
+def stream_obj(data: bytes, extra: bytes = b"") -> bytes:
+    return (
+        b"<< "
+        + extra
+        + b" /Length "
+        + str(len(data)).encode()
+        + b" >>\nstream\n"
+        + data
+        + b"\nendstream"
+    )
+
+
+def run_flatten(
+    bin_path: str,
+    tmp: str,
+    name: str,
+    pdf_bytes: bytes,
+    extra_args: list[str] | None = None,
+) -> tuple[subprocess.CompletedProcess[str], str]:
+    inp = os.path.join(tmp, f"{name}.in.pdf")
+    out = os.path.join(tmp, f"{name}.out.pdf")
+    with open(inp, "wb") as f:
+        f.write(pdf_bytes)
+    cmd = [bin_path, "flatten", inp, out, "150", "100"] + (extra_args or [])
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    return r, out
+
+
+def check_x1a_clean(tmp: str, name: str, pdf_path: str, check_all_streams: bool = True) -> bytes:
+    chk = subprocess.run(["qpdf", "--check", pdf_path], capture_output=True, text=True)
+    assert chk.returncode in (0, 3), f"{name}: qpdf --check failed: {chk.stderr}"
+    qp = os.path.join(tmp, f"{name}.qdf")
+    subprocess.run(
+        ["qpdf", "--qdf", "--object-streams=disable", pdf_path, qp],
+        capture_output=True,
+        check=True,
+    )
+    q = open(qp, "rb").read()
+    for key in FORBIDDEN_TRANSP_KEYS:
+        pat = re.escape(key) + rb"(?![A-Za-z0-9_])"
+        assert not re.search(pat, q), f"{name}: leaked forbidden key {key.decode()}"
+    if check_all_streams:
+        assert not re.search(rb"(?<![A-Za-z0-9_])(rg|RG)(?![A-Za-z0-9_])", q), (
+            f"{name}: leaked DeviceRGB operator (rg/RG)"
+        )
+    else:
+        m = re.search(rb"%% Contents for page 1\n.*?stream\n(.*?)\nendstream", q, re.S)
+        assert m, f"{name}: missing page 1 content stream"
+        assert not re.search(rb"(?<![A-Za-z0-9_])(rg|RG)(?![A-Za-z0-9_])", m.group(1)), (
+            f"{name}: page 1 leaked DeviceRGB operator (rg/RG)"
+        )
+    return q
+
+
+def main() -> int:
+    if len(sys.argv) < 2:
+        print("usage: pdfx1a_regression.py <flatten-pdf-bin> [icc-path]", file=sys.stderr)
+        return 2
+    bin_path = sys.argv[1]
+    icc_path = (
+        sys.argv[2]
+        if len(sys.argv) >= 3
+        else os.path.join(os.path.dirname(bin_path), "..", "icc", "ISOcoated_v2_eci.icc")
+    )
+
+    with tempfile.TemporaryDirectory() as tmp:
+        # Scenario 1: Opaque CMYK + K100 hex Tj + vector line preserved untouched
+        cmyk_img = zlib.compress(bytes([255, 0, 0, 0] * 4))
+        s1 = (
+            b"q 40 0 0 40 20 20 cm /Im1 Do Q\n"
+            b"0 0 0 1 k 10 100 m 200 100 l S\n"
+            b"BT /F1 12 Tf 1 0 0 1 20 140 Tm <414243> Tj ET\n"
+        )
+        pdf1 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] "
+            b"/Resources << /XObject << /Im1 5 0 R >> /Font << /F1 6 0 R >> >> "
+            b"/Contents 4 0 R >>",
+            stream_obj(s1),
+            stream_obj(cmyk_img, b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Filter /FlateDecode"),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        ])
+        r, out1 = run_flatten(bin_path, tmp, "s1_opaque", pdf1, ["--scrub-transparency"])
+        assert r.returncode == 0, f"S1 failed: {r.stderr}"
+        q1 = check_x1a_clean(tmp, "s1_opaque", out1)
+        assert (b"<414243> Tj" in q1 or b"(ABC) Tj" in q1) and b"0 0 0 1 k" in q1
+        print("PASS [1/10]: opaque K100 hex Tj + CMYK image + vector preserved")
+
+        # Scenario 2: Background-less transparent PNG (/SMask) + disjoint K100 text (WU-01/WU-09)
+        rgb_img = zlib.compress(bytes([255, 0, 0] * 4))
+        smask_img = zlib.compress(bytes([128] * 4))
+        s2 = (
+            b"q 60 0 0 60 20 500 cm /Im1 Do Q\n"
+            b"q 0 0 0 1 k BT /F1 12 Tf 1 0 0 1 100 100 Tm (HELLO) Tj ET Q\n"
+        )
+        pdf2 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 600] "
+            b"/Resources << /XObject << /Im1 5 0 R >> /Font << /F1 7 0 R >> >> "
+            b"/Contents 4 0 R >>",
+            stream_obj(s2),
+            stream_obj(rgb_img, b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /SMask 6 0 R"),
+            stream_obj(smask_img, b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode"),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        ])
+        r, out2 = run_flatten(bin_path, tmp, "s2_partial", pdf2, ["--scrub-transparency"])
+        assert r.returncode == 0, f"S2 failed: {r.stderr}"
+        q2 = check_x1a_clean(tmp, "s2_partial", out2)
+        assert b"0 0 0 1 k" in q2
+        txt2 = subprocess.run(["pdftotext", out2, "-"], capture_output=True, text=True).stdout
+        assert "HELLO" in txt2, f"S2 lost text: {txt2!r}"
+        print("PASS [2/10]: transparent /SMask + disjoint K100 text partial raster")
+
+        # Scenario 3: Image /Group + Tiling Pattern transparency (WU-02)
+        img1 = zlib.compress(bytes([0, 200, 0]))
+        pat = b"/GS1 gs 1 0 0 rg 0 0 10 10 re f\n"
+        s3 = b"q 20 0 0 20 10 10 cm /Im1 Do Q\n/Pattern cs /P1 scn 100 100 50 50 re f\n"
+        pdf3 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] "
+            b"/Resources << /XObject << /Im1 5 0 R >> /Pattern << /P1 6 0 R >> >> "
+            b"/Contents 4 0 R >>",
+            stream_obj(s3),
+            stream_obj(img1, b"/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Group << /S /Transparency /I true >>"),
+            stream_obj(pat, b"/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 10 10] /XStep 10 /YStep 10 /Resources << /ExtGState << /GS1 7 0 R >> >> /Group << /S /Transparency >>"),
+            b"<< /Type /ExtGState /ca 0.5 >>",
+        ])
+        r, out3 = run_flatten(bin_path, tmp, "s3_group_pat", pdf3, ["--scrub-transparency"])
+        assert r.returncode == 0, f"S3 failed: {r.stderr}"
+        check_x1a_clean(tmp, "s3_group_pat", out3, check_all_streams=False)
+        print("PASS [3/10]: Image /Group + Tiling Pattern transparency scrubbed")
+
+        # Scenario 4: Incremental /Prev xref + /Contents [4 0 R 5 0 R] (WU-03)
+        base = bytearray(build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ExtGState << /GS1 6 0 R >> >> /Contents [4 0 R 5 0 R] >>",
+            stream_obj(b"1 0 0 0 k 0 0 50 50 re f\n"),
+            stream_obj(b"/GS1 gs 0 1 0 0 k 0 0 50 50 re f\n"),
+            b"<< /Type /ExtGState /ca 0.5 >>",
+        ]))
+        prev_off = int(re.search(rb"startxref\n(\d+)", base).group(1))
+        upd_off = len(base)
+        upd_obj = b"4 0 obj\n" + stream_obj(b"0 0 1 0 k 0 0 50 50 re f\n") + b"\nendobj\n"
+        base += upd_obj
+        xref2 = len(base)
+        base += (
+            f"xref\n4 1\n{upd_off:010d} 00000 n \n"
+            f"trailer\n<< /Size 7 /Root 1 0 R /Prev {prev_off} >>\n"
+            f"startxref\n{xref2}\n%%EOF\n"
+        ).encode("latin1")
+        r, out4 = run_flatten(bin_path, tmp, "s4_prev", bytes(base), ["--scrub-transparency"])
+        assert r.returncode == 0, f"S4 failed: {r.stderr}"
+        q4 = check_x1a_clean(tmp, "s4_prev", out4)
+        assert b"0 0.5 0.5 0 k" in q4, f"S4 did not use latest /Prev stream: {q4.decode('latin1')}"
+        print("PASS [4/10]: incremental /Prev xref + /Contents array")
+
+        # Scenario 5: Indirect /Resources, /ColorSpace, /Shading + inherited /MediaBox (WU-04)
+        pdf5 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 100 100] >>",
+            b"<< /Type /Page /Parent 2 0 R /Resources 5 0 R /Contents 4 0 R >>",
+            stream_obj(b"/GS1 gs /Sh1 sh\n"),
+            b"<< /ExtGState << /GS1 6 0 R >> /Shading 7 0 R /ColorSpace 10 0 R >>",
+            b"<< /Type /ExtGState /ca 0.5 >>",
+            b"<< /Sh1 8 0 R >>",
+            b"<< /ShadingType 2 /ColorSpace /DeviceCMYK /Coords [0 0 100 0] /Extend [true true] /Function 9 0 R >>",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0 0] /C1 [1 0 0 0] /N 1 >>",
+            b"<< /Spot1 [/Separation /BrandBlue /DeviceCMYK 9 0 R] >>",
+        ])
+        r, out5 = run_flatten(bin_path, tmp, "s5_indirect", pdf5, ["--scrub-transparency"])
+        assert r.returncode == 0, f"S5 failed: {r.stderr}"
+        q5 = check_x1a_clean(tmp, "s5_indirect", out5)
+        assert b"0.5 0 0 0 k" in q5, f"S5 constant shading not resolved: {q5.decode('latin1')}"
+        print("PASS [5/10]: indirect /Resources /ColorSpace /Shading + inherited /MediaBox")
+
+        # Scenario 6: Consecutive gs (omitted keys preserved) + compound re + q/Q (WU-05)
+        s6 = b"/GS1 gs /GS2 gs 0 0 0 1 k 10 10 30 30 re 50 10 30 30 re f\n"
+        pdf6 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ExtGState << /GS1 5 0 R /GS2 6 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s6),
+            b"<< /Type /ExtGState /ca 0.5 >>",
+            b"<< /Type /ExtGState /op true >>",
+        ])
+        r, out6 = run_flatten(bin_path, tmp, "s6_gs", pdf6, ["--scrub-transparency"])
+        assert r.returncode == 0, f"S6 failed: {r.stderr}"
+        q6 = check_x1a_clean(tmp, "s6_gs", out6)
+        assert b"0 0 0 0.5 k" in q6 and q6.count(b" m\n") >= 2
+        print("PASS [6/10]: consecutive gs preserves /ca + compound re")
+
+        # Scenario 7: CMYK Multiply/Screen + /OPM 0 vs /OPM 1 + GS tiff32nc check (WU-06)
+        for opm, expected in [(0, b"0.5 0.5 0 0 k"), (1, b"1 0.5 0 0 k")]:
+            pdf7 = build_pdf([
+                b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+                b"/Resources << /ExtGState << /GS1 5 0 R >> >> /Contents 4 0 R >>",
+                stream_obj(b"1 0 0 0 k 0 0 100 100 re f\n/GS1 gs 0 1 0 0 k 0 0 100 100 re f\n"),
+                f"<< /Type /ExtGState /op true /OPM {opm} /ca 0.5 >>".encode(),
+            ])
+            r, out7 = run_flatten(bin_path, tmp, f"s7_opm{opm}", pdf7, ["--scrub-transparency"])
+            assert r.returncode == 0, f"S7 OPM {opm} failed: {r.stderr}"
+            q7 = check_x1a_clean(tmp, f"s7_opm{opm}", out7)
+            assert expected in q7
+        tif7 = os.path.join(tmp, "s7.tif")
+        gs7 = subprocess.run(
+            ["gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=tiff32nc", "-r72", f"-sOutputFile={tif7}", out7],
+            capture_output=True, text=True,
+        )
+        assert gs7.returncode == 0 and os.path.exists(tif7), f"S7 gs tiff32nc failed: {gs7.stderr}"
+        print("PASS [7/10]: CMYK /OPM 0 vs 1 + Ghostscript tiff32nc")
+
+        # Scenario 8: ICC accuracy vs transicc -t 1 -b (WU-07)
+        ti = subprocess.run(
+            ["transicc", "-t", "1", "-b", "-i", "*sRGB", "-o", icc_path],
+            input="0 0 0\n255 0 0\n",
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        nums = [float(x) for x in re.findall(r"[CMYK]=([0-9.]+)", ti.stdout)]
+        assert len(nums) == 8, f"S8 unexpected transicc output: {ti.stdout}"
+        exp_blk = [round(v * 255 / 100) for v in nums[:4]]
+        pdf8 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 60 60] "
+            b"/Resources << /ExtGState << /GS1 5 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(b"/GS1 gs 0 0 0 rg 0 0 60 60 re f\n"),
+            b"<< /Type /ExtGState /ca 1 /BM /Multiply >>",
+        ])
+        r, out8 = run_flatten(bin_path, tmp, "s8_icc", pdf8, ["--scrub-transparency", "--icc", icc_path])
+        assert r.returncode == 0, f"S8 failed: {r.stderr}"
+        check_x1a_clean(tmp, "s8_icc", out8)
+        tif8 = os.path.join(tmp, "s8.tif")
+        subprocess.run(
+            ["gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=tiff32nc", "-r72", f"-sOutputFile={tif8}", out8],
+            check=True,
+        )
+        from PIL import Image
+        px = list(Image.open(tif8).getpixel((30, 30)))
+        max_d = max(abs(px[i] - exp_blk[i]) for i in range(4))
+        assert max_d <= 2, f"S8 ICC delta={max_d} px={px} exp={exp_blk}"
+        print(f"PASS [8/10]: ICC accuracy vs transicc -t 1 -b (max_diff={max_d}/255)")
+
+        # Scenario 9: DeviceGray (g) + DeviceCMYK overlap -> 0 rg/RG (WU-08)
+        pdf9 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ExtGState << /GS1 5 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(b"1 0 0 0 k 0 0 100 100 re f\n/GS1 gs 0.2 g 0 0 100 100 re f\n"),
+            b"<< /Type /ExtGState /ca 0.5 >>",
+        ])
+        r, out9 = run_flatten(bin_path, tmp, "s9_gray", pdf9, ["--scrub-transparency"])
+        assert r.returncode == 0, f"S9 failed: {r.stderr}"
+        q9 = check_x1a_clean(tmp, "s9_gray", out9)
+        assert b"0.5 0 0 0.4 k" in q9
+        print("PASS [9/10]: DeviceGray + DeviceCMYK overlap (0 rg/RG)")
+
+        # Scenario 10: Spot Separation (Type 2, 0, 4) + CMYK transparent overlap
+        # under --spot-policy preserve vs convert-to-process + GS tiffsep plate check (WU-11/WU-12)
+        lut = bytes([0, 0, 0, 0, 0, 255, 255, 0])  # t=0 -> 0,0,0,0; t=1 -> 0,1,1,0
+        ps4 = b"{ dup 0.9 mul exch 0.8 mul 0 exch 0 exch pop }"  # fallback replaced below
+        ps4 = b"{ 0 exch dup 0.8 mul exch 0.5 mul 0 }"  # (t) -> (0, 0.8t, 0.5t, 0)
+        s10 = (
+            b"1 0 0 0 k 0 0 100 100 re f\n"
+            b"/GS1 gs /CS1 cs 1 scn 20 20 60 60 re f\n"
+            b"/CS0 cs 0.5 scn 0 0 30 30 re f\n"
+            b"/CS4 cs 0.5 scn 70 70 30 30 re f\n"
+        )
+        pdf10 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ExtGState << /GS1 5 0 R >> "
+            b"/ColorSpace << /CS1 6 0 R /CS0 8 0 R /CS4 10 0 R >> >> "
+            b"/Contents 4 0 R >>",
+            stream_obj(s10),
+            b"<< /Type /ExtGState /ca 0.5 >>",
+            b"[/Separation /PANTONE_186C /DeviceCMYK 7 0 R]",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0.8 0] /N 1 >>",
+            b"[/Separation /SpotType0 /DeviceCMYK 9 0 R]",
+            stream_obj(lut, b"/FunctionType 0 /Domain [0 1] /Range [0 1 0 1 0 1 0 1] /Size [2] /BitsPerSample 8"),
+            b"[/Separation /SpotType4 /DeviceCMYK 11 0 R]",
+            stream_obj(ps4, b"/FunctionType 4 /Domain [0 1] /Range [0 1 0 1 0 1 0 1]"),
+        ])
+        r_p, out10_p = run_flatten(bin_path, tmp, "s10_preserve", pdf10, ["--scrub-transparency", "--spot-policy", "preserve"])
+        assert r_p.returncode == 0, f"S10 preserve failed: {r_p.stderr}"
+        q10_p = check_x1a_clean(tmp, "s10_preserve", out10_p)
+        assert b"/DeviceN" in q10_p, f"S10 preserve did not emit /DeviceN: {q10_p.decode('latin1')}"
+
+        sep_dir = os.path.join(tmp, "sep")
+        os.makedirs(sep_dir, exist_ok=True)
+        sep_out = os.path.join(sep_dir, "s10p.tif")
+        subprocess.run(
+            ["gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=tiffsep", "-r72", f"-sOutputFile={sep_out}", out10_p],
+            check=True,
+        )
+        plates = sorted(os.listdir(sep_dir))
+        assert any("PANTONE_186C" in p for p in plates), f"S10 tiffsep missing spot plate: {plates}"
+
+        r_c, out10_c = run_flatten(bin_path, tmp, "s10_convert", pdf10, ["--scrub-transparency", "--spot-policy", "convert-to-process"])
+        assert r_c.returncode == 0, f"S10 convert failed: {r_c.stderr}"
+        q10_c = check_x1a_clean(tmp, "s10_convert", out10_c)
+        assert b"/DeviceN" not in q10_c and b" scn" not in q10_c, "S10 convert-to-process leaked spot scn"
+        print(f"PASS [10/10]: Spot Type 0/2/4 /DeviceN preserve (tiffsep plates={len(plates)}) vs convert-to-process")
+
+    print("WU-13 PDF/X-1a 10-SCENARIO REGRESSION: ALL PASSED")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

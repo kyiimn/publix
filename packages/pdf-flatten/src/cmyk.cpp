@@ -135,8 +135,9 @@ bool ConvertBgraToCmyk(const uint8_t* bgra, int w, int h, int stride,
     cmsCloseProfile(cmyk_p);
     return false;
   }
-  cmsHTRANSFORM xform = cmsCreateTransform(srgb_p, TYPE_BGRA_8, cmyk_p,
-                                           TYPE_CMYK_8, INTENT_PERCEPTUAL, 0);
+  cmsHTRANSFORM xform = cmsCreateTransform(
+      srgb_p, TYPE_BGRA_8, cmyk_p, TYPE_CMYK_8,
+      INTENT_RELATIVE_COLORIMETRIC, cmsFLAGS_BLACKPOINTCOMPENSATION);
   cmsCloseProfile(srgb_p);
   cmsCloseProfile(cmyk_p);
   if (xform == nullptr) {

@@ -16,6 +16,7 @@
 #include "tile_manager.hpp"
 #include "transparency.hpp"
 
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -371,19 +372,37 @@ bool FileReadable(const std::string& path) {
 /// @param input  Input PDF path.
 /// @param output Output PDF path.
 /// @returns      0 on success, non-zero on failure.
+bool ParseClipBleedPt(const std::string& raw, double* out) {
+  if (raw.empty()) return false;
+  char* end = nullptr;
+  const double v = std::strtod(raw.c_str(), &end);
+  if (end == raw.c_str() || *end != '\0') return false;
+  if (!std::isfinite(v) || v < 0.0 || v > 5.0) return false;
+  *out = v;
+  return true;
+}
+
 int cmdRewrite(const std::string& input, const std::string& output,
                float dpi = 150.0f, double quality = 100.0,
                const std::string& icc_path = "",
-               bool scrub_transparency = false) {
+               bool scrub_transparency = false,
+               pdf_flatten::SpotPolicy spot_policy =
+                   pdf_flatten::SpotPolicy::kConvertToProcess,
+               double clip_bleed_pt = 0.5) {
   const std::vector<uint8_t> raw = ReadFile(input);
   if (raw.empty()) {
     std::fprintf(stderr, "read failed: %s\n", input.c_str());
     return 1;
   }
+  pdf_flatten::FlattenOptions options;
+  options.dpi = dpi;
+  options.transparency_quality = quality;
+  options.icc_path = icc_path;
+  options.scrub_transparency = scrub_transparency;
+  options.spot_policy = spot_policy;
+  options.clip_bleed_pt = clip_bleed_pt;
   const pdf_flatten::FlattenReport report =
-      pdf_flatten::RewriteConstantFill(raw, nullptr, dpi, quality,
-                                       pdf_flatten::TilingOptions{}, icc_path,
-                                       scrub_transparency);
+      pdf_flatten::RewriteConstantFill(raw, nullptr, options);
   if (!report.ok || report.bytes.empty()) {
     if (report.pages_failed > 0) {
       std::fprintf(stderr, "rewrite failed: %d page(s) require rasterization "
@@ -417,6 +436,21 @@ int main(int argc, char** argv) {
   std::vector<std::string> pos;
   std::string icc_path;
   bool scrub_transparency = false;
+  double clip_bleed_pt = 0.5;
+  pdf_flatten::SpotPolicy spot_policy =
+      pdf_flatten::SpotPolicy::kConvertToProcess;
+  auto parse_spot_policy = [](const std::string& v,
+                              pdf_flatten::SpotPolicy* out) -> bool {
+    if (v == "convert-to-process") {
+      *out = pdf_flatten::SpotPolicy::kConvertToProcess;
+      return true;
+    }
+    if (v == "preserve") {
+      *out = pdf_flatten::SpotPolicy::kPreserve;
+      return true;
+    }
+    return false;
+  };
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
     if (arg == "--icc") {
@@ -433,6 +467,36 @@ int main(int argc, char** argv) {
       }
     } else if (arg == "--scrub-transparency") {
       scrub_transparency = true;
+    } else if (arg == "--spot-policy") {
+      if (i + 1 >= argc || !parse_spot_policy(argv[i + 1], &spot_policy)) {
+        std::fprintf(stderr,
+                     "error: --spot-policy must be convert-to-process or "
+                     "preserve\n");
+        return 2;
+      }
+      ++i;
+    } else if (arg.rfind("--spot-policy=", 0) == 0) {
+      if (!parse_spot_policy(arg.substr(14), &spot_policy)) {
+        std::fprintf(stderr,
+                     "error: --spot-policy must be convert-to-process or "
+                     "preserve\n");
+        return 2;
+      }
+    } else if (arg == "--clip-bleed-pt") {
+      if (i + 1 >= argc || !ParseClipBleedPt(argv[i + 1], &clip_bleed_pt)) {
+        std::fprintf(
+            stderr,
+            "error: --clip-bleed-pt requires a finite number in 0..5\n");
+        return 2;
+      }
+      ++i;
+    } else if (arg.rfind("--clip-bleed-pt=", 0) == 0) {
+      if (!ParseClipBleedPt(arg.substr(16), &clip_bleed_pt)) {
+        std::fprintf(
+            stderr,
+            "error: --clip-bleed-pt requires a finite number in 0..5\n");
+        return 2;
+      }
     } else {
       pos.push_back(arg);
     }
@@ -447,7 +511,9 @@ int main(int argc, char** argv) {
                  "usage: flatten-pdf <render|detect|regions|composite|flatten|"
                  "tiles|rewrite> <input.pdf> [output] [dpi] [quality] "
                  "[tiling_mode cols rows] [--icc <path>] "
-                 "[--scrub-transparency]\n");
+                 "[--scrub-transparency] "
+                 "[--spot-policy <convert-to-process|preserve>] "
+                 "[--clip-bleed-pt <0..5>]\n");
     return 2;
   }
   const std::string cmd = pos[0];
@@ -461,14 +527,12 @@ int main(int argc, char** argv) {
     const double quality =
         (pos.size() >= 5) ? std::strtod(pos[4].c_str(), nullptr) : 100.0;
     return cmdRewrite(input, output, dpi, quality, icc_path,
-                      scrub_transparency);
+                      scrub_transparency, spot_policy, clip_bleed_pt);
   }
 
-  FPDF_InitLibrary();
-
   // `flatten` rewrites the raw bytes directly (vector via the plane map, raster
-  // via pdfium + DeviceCMYK images) and writes the result without a pdfium
-  // re-save, which would drop the DeviceCMYK colour model.
+  // via Ghostscript native pamcmyk32/tiffsep on the PDF/X-1a --scrub-transparency
+  // path — zero PDFium initialization needed for production X-1a flattening).
   if (cmd == "flatten") {
     const std::string output = pos.size() >= 3 ? pos[2] : "flat.pdf";
     const float dpi = (pos.size() >= 4) ? std::strtof(pos[3].c_str(), nullptr)
@@ -489,17 +553,30 @@ int main(int argc, char** argv) {
     const std::vector<uint8_t> raw = ReadFile(input);
     if (raw.empty()) {
       std::fprintf(stderr, "read failed: %s\n", input.c_str());
-      FPDF_DestroyLibrary();
       return 1;
     }
-    FPDF_DOCUMENT render_doc = FPDF_LoadMemDocument(
-        raw.data(), static_cast<int>(raw.size()), nullptr);
-    const pdf_flatten::FlattenReport report = pdf_flatten::RewriteConstantFill(
-        raw, render_doc, dpi, quality, tiling, icc_path, scrub_transparency);
-    if (render_doc != nullptr) {
-      FPDF_CloseDocument(render_doc);
+    FPDF_DOCUMENT render_doc = nullptr;
+    if (!scrub_transparency) {
+      FPDF_InitLibrary();
+      render_doc = FPDF_LoadMemDocument(
+          raw.data(), static_cast<int>(raw.size()), nullptr);
     }
-    FPDF_DestroyLibrary();
+    pdf_flatten::FlattenOptions options;
+    options.dpi = dpi;
+    options.transparency_quality = quality;
+    options.tiling = tiling;
+    options.icc_path = icc_path;
+    options.scrub_transparency = scrub_transparency;
+    options.spot_policy = spot_policy;
+    options.clip_bleed_pt = clip_bleed_pt;
+    const pdf_flatten::FlattenReport report =
+        pdf_flatten::RewriteConstantFill(raw, render_doc, options);
+    if (!scrub_transparency) {
+      if (render_doc != nullptr) {
+        FPDF_CloseDocument(render_doc);
+      }
+      FPDF_DestroyLibrary();
+    }
     if (!report.ok || report.bytes.empty()) {
       if (report.pages_failed > 0) {
         std::fprintf(stderr,
@@ -518,6 +595,7 @@ int main(int argc, char** argv) {
     return ok ? 0 : 1;
   }
 
+  FPDF_InitLibrary();
   FPDF_DOCUMENT doc = FPDF_LoadDocument(input.c_str(), nullptr);
   if (doc == nullptr) {
     std::fprintf(stderr, "FPDF_LoadDocument failed: %lu\n", FPDF_GetLastError());

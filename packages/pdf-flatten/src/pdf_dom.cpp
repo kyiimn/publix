@@ -1,0 +1,273 @@
+#include "pdf_dom.hpp"
+
+#include <qpdf/Buffer.hh>
+#include <qpdf/QPDFPageDocumentHelper.hh>
+#include <qpdf/QPDFPageObjectHelper.hh>
+#include <qpdf/QPDFWriter.hh>
+
+#include <algorithm>
+#include <cstring>
+#include <exception>
+#include <set>
+#include <string_view>
+
+namespace pdf_flatten {
+
+namespace {
+
+bool KeyEqualsName(QPDFObjectHandle dict, const char* key, const char* name) {
+  if (!dict.isDictionary() || !dict.hasKey(key)) return false;
+  QPDFObjectHandle v = dict.getKey(key);
+  return v.isName() && v.getName() == name;
+}
+
+void ScrubExtGStateHandle(QPDFObjectHandle gs) {
+  if (!gs.isDictionary()) return;
+  for (const char* key : {"/ca", "/CA", "/BM", "/SMask", "/HTP", "/AIS"}) {
+    if (gs.hasKey(key)) {
+      gs.removeKey(key);
+    }
+  }
+}
+
+void ScrubResourcesInlineExtGState(QPDFObjectHandle res) {
+  if (!res.isDictionary() || !res.hasKey("/ExtGState")) return;
+  QPDFObjectHandle gs_map = res.getKey("/ExtGState");
+  if (!gs_map.isDictionary()) return;
+  for (const std::string& key : gs_map.getKeys()) {
+    QPDFObjectHandle gs = gs_map.getKey(key);
+    if (gs.isDictionary()) {
+      ScrubExtGStateHandle(gs);
+    }
+  }
+}
+
+void ScrubObjectRecursive(QPDFObjectHandle obj, std::set<QPDFObjGen>* visited) {
+  if (!obj.isInitialized()) return;
+  if (obj.isIndirect()) {
+    if (!visited->insert(obj.getObjGen()).second) return;
+  }
+  if (obj.isStream()) {
+    QPDFObjectHandle d = obj.getDict();
+    const bool is_form = KeyEqualsName(d, "/Subtype", "/Form");
+    const bool is_image = KeyEqualsName(d, "/Subtype", "/Image");
+    const bool is_pattern =
+        KeyEqualsName(d, "/Type", "/Pattern") || d.hasKey("/PatternType");
+    if (is_form || is_image || is_pattern) {
+      if (d.hasKey("/Group")) d.removeKey("/Group");
+    }
+    if (is_image) {
+      for (const char* key : {"/SMask", "/Matte", "/SMaskInData"}) {
+        if (d.hasKey(key)) d.removeKey(key);
+      }
+    }
+    if (d.hasKey("/Resources")) {
+      ScrubResourcesInlineExtGState(d.getKey("/Resources"));
+    }
+    ScrubObjectRecursive(d, visited);
+    return;
+  }
+  if (obj.isDictionary()) {
+    const bool is_extgstate = KeyEqualsName(obj, "/Type", "/ExtGState");
+    const bool is_page = KeyEqualsName(obj, "/Type", "/Page");
+    const bool is_pattern =
+        KeyEqualsName(obj, "/Type", "/Pattern") || obj.hasKey("/PatternType");
+    if (is_extgstate) {
+      ScrubExtGStateHandle(obj);
+    }
+    if (is_page || is_pattern) {
+      if (obj.hasKey("/Group")) obj.removeKey("/Group");
+    }
+    if (obj.hasKey("/Resources")) {
+      ScrubResourcesInlineExtGState(obj.getKey("/Resources"));
+    }
+    for (const std::string& key : obj.getKeys()) {
+      ScrubObjectRecursive(obj.getKey(key), visited);
+    }
+    return;
+  }
+  if (obj.isArray()) {
+    const int n = obj.getArrayNItems();
+    for (int i = 0; i < n; ++i) {
+      ScrubObjectRecursive(obj.getArrayItem(i), visited);
+    }
+  }
+}
+
+}  // namespace
+
+PdfDom::PdfDom() = default;
+PdfDom::~PdfDom() = default;
+
+bool PdfDom::LoadFromMemory(const std::vector<uint8_t>& bytes,
+                            std::string* err) {
+  if (bytes.empty()) {
+    if (err != nullptr) *err = "empty PDF input";
+    return false;
+  }
+  try {
+    qpdf_ = std::make_unique<QPDF>();
+    qpdf_->processMemoryFile(
+        "memory.pdf", reinterpret_cast<const char*>(bytes.data()),
+        bytes.size(), "");
+    encrypted_ = qpdf_->isEncrypted();
+    pages_.clear();
+    QPDFPageDocumentHelper dh(*qpdf_);
+    for (QPDFPageObjectHelper& ph : dh.getAllPages()) {
+      pages_.push_back(ph.getObjectHandle());
+    }
+    return true;
+  } catch (const std::exception& e) {
+    if (err != nullptr) *err = e.what();
+    qpdf_.reset();
+    pages_.clear();
+    return false;
+  }
+}
+
+bool PdfDom::IsEncrypted() const { return encrypted_; }
+
+int PdfDom::PageCount() const { return static_cast<int>(pages_.size()); }
+
+QPDFObjectHandle PdfDom::PageAt(int index) {
+  if (index < 0 || index >= static_cast<int>(pages_.size())) {
+    return QPDFObjectHandle::newNull();
+  }
+  return pages_[static_cast<size_t>(index)];
+}
+
+QPDFObjectHandle PdfDom::GetRoot() {
+  return qpdf_ ? qpdf_->getRoot() : QPDFObjectHandle::newNull();
+}
+
+QPDFObjectHandle PdfDom::GetTrailer() {
+  return qpdf_ ? qpdf_->getTrailer() : QPDFObjectHandle::newNull();
+}
+
+QPDFObjectHandle PdfDom::ResolvePageResources(int page_index) {
+  if (page_index < 0 || page_index >= static_cast<int>(pages_.size())) {
+    return QPDFObjectHandle::newNull();
+  }
+  QPDFPageObjectHelper ph(pages_[static_cast<size_t>(page_index)]);
+  QPDFObjectHandle res = ph.getAttribute("/Resources", /*copy_if_shared=*/false);
+  return res.isDictionary() ? res : QPDFObjectHandle::newNull();
+}
+
+bool PdfDom::ResolvePageMediaBox(int page_index, Rect* out) {
+  if (out == nullptr || page_index < 0 ||
+      page_index >= static_cast<int>(pages_.size())) {
+    return false;
+  }
+  QPDFPageObjectHelper ph(pages_[static_cast<size_t>(page_index)]);
+  QPDFObjectHandle mb = ph.getMediaBox(/*copy_if_shared=*/false);
+  if (!mb.isArray() || mb.getArrayNItems() < 4) return false;
+  const double x0 = mb.getArrayItem(0).getNumericValue();
+  const double y0 = mb.getArrayItem(1).getNumericValue();
+  const double x1 = mb.getArrayItem(2).getNumericValue();
+  const double y1 = mb.getArrayItem(3).getNumericValue();
+  out->left = static_cast<float>(std::min(x0, x1));
+  out->bottom = static_cast<float>(std::min(y0, y1));
+  out->right = static_cast<float>(std::max(x0, x1));
+  out->top = static_cast<float>(std::max(y0, y1));
+  return out->right > out->left && out->top > out->bottom;
+}
+
+std::string PdfDom::ReadPageContent(int page_index) {
+  if (page_index < 0 || page_index >= static_cast<int>(pages_.size())) {
+    return {};
+  }
+  QPDFPageObjectHelper ph(pages_[static_cast<size_t>(page_index)]);
+  std::string out;
+  for (QPDFObjectHandle& cs : ph.getPageContents()) {
+    if (!cs.isStream()) continue;
+    auto buf = cs.getStreamData(qpdf_dl_generalized);
+    if (buf && buf->getSize() > 0) {
+      if (!out.empty()) out += '\n';
+      out.append(reinterpret_cast<const char*>(buf->getBuffer()),
+                 buf->getSize());
+    }
+  }
+  return out;
+}
+
+void PdfDom::ReplacePageContent(int page_index, const std::string& content_ops,
+                                bool compress) {
+  if (!qpdf_ || page_index < 0 ||
+      page_index >= static_cast<int>(pages_.size())) {
+    return;
+  }
+  (void)compress;
+  QPDFObjectHandle s = qpdf_->newStream(content_ops);
+  pages_[static_cast<size_t>(page_index)].replaceKey("/Contents", s);
+}
+
+std::string PdfDom::AddImageXObject(int page_index,
+                                    QPDFObjectHandle img_stream,
+                                    const std::string& name_prefix) {
+  if (!qpdf_ || page_index < 0 ||
+      page_index >= static_cast<int>(pages_.size())) {
+    return {};
+  }
+  QPDFObjectHandle page = pages_[static_cast<size_t>(page_index)];
+  QPDFObjectHandle res;
+  if (page.hasKey("/Resources") && page.getKey("/Resources").isDictionary()) {
+    res = page.getKey("/Resources");
+  } else {
+    res = QPDFObjectHandle::newDictionary();
+    page.replaceKey("/Resources", res);
+  }
+  QPDFObjectHandle xobjs;
+  if (res.hasKey("/XObject") && res.getKey("/XObject").isDictionary()) {
+    xobjs = res.getKey("/XObject");
+  } else {
+    xobjs = QPDFObjectHandle::newDictionary();
+    res.replaceKey("/XObject", xobjs);
+  }
+  std::string name;
+  for (int idx = 0;; ++idx) {
+    name = name_prefix + std::to_string(idx);
+    if (!xobjs.hasKey("/" + name)) break;
+  }
+  xobjs.replaceKey("/" + name, img_stream);
+  return name;
+}
+
+void PdfDom::ScrubTransparencyStructures() {
+  if (!qpdf_) return;
+  std::set<QPDFObjGen> visited;
+  ScrubObjectRecursive(qpdf_->getRoot(), &visited);
+}
+
+bool PdfDom::NeedsDomNormalization(const std::vector<uint8_t>& bytes) {
+  const std::string_view sv(reinterpret_cast<const char*>(bytes.data()),
+                            bytes.size());
+  return sv.find("/ObjStm") != std::string_view::npos ||
+         sv.find("/Type/XRef") != std::string_view::npos ||
+         sv.find("/Type /XRef") != std::string_view::npos;
+}
+
+bool PdfDom::WriteToMemory(std::vector<uint8_t>* out,
+                           const std::string& pdf_version,
+                           std::string* err) {
+  if (!qpdf_ || out == nullptr) {
+    if (err != nullptr) *err = "PdfDom not loaded";
+    return false;
+  }
+  try {
+    QPDFWriter w(*qpdf_);
+    w.setOutputMemory();
+    w.setObjectStreamMode(qpdf_o_disable);     // Classic xref (PDF/X-1a required)
+    w.setStreamDataMode(qpdf_s_preserve);      // Keep existing streams lossless
+    w.setPreserveUnreferencedObjects(false);   // Automatic orphan GC (FU-04)
+    w.forcePDFVersion(pdf_version);
+    w.write();
+    std::unique_ptr<Buffer> buf(w.getBuffer());
+    out->assign(buf->getBuffer(), buf->getBuffer() + buf->getSize());
+    return true;
+  } catch (const std::exception& e) {
+    if (err != nullptr) *err = e.what();
+    return false;
+  }
+}
+
+}  // namespace pdf_flatten

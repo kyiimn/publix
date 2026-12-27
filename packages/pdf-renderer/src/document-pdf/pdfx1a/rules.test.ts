@@ -245,6 +245,10 @@ describe('pdfx1a rules — 감사 보완 회귀 테스트', () => {
     expect(ruleIds(evaluateX1aCatalog(dict({ Version: name('1.3.1') }), 'a'))).toContain('R-X1A-CATALOG');
     expect(ruleIds(evaluateX1aCatalog(dict({ Version: name('1.4') }), 'a'))).toContain('R-X1A-CATALOG');
     expect(ruleIds(evaluateX1aCatalog(dict({ Version: num(1.3) }), 'a'))).toContain('R-X1A-CATALOG');
+    // 2003 (ISO 15930-4): /Metadata and /Version 1.4 are allowed; /1.5 is rejected.
+    expect(evaluateX1aCatalog(dict({ Metadata: num(1), Version: name('1.4') }), 'a', '2003')).toEqual([]);
+    expect(ruleIds(evaluateX1aCatalog(dict({ Metadata: num(1) }), 'a', '2001'))).toContain('R-X1A-CATALOG');
+    expect(ruleIds(evaluateX1aCatalog(dict({ Version: name('1.5') }), 'a', '2003'))).toContain('R-X1A-CATALOG');
   });
 
   it('Image XObject /Type /XObject 생략 시에도 CCITTFaxDecode 1-bit 제약을 적용한다', () => {

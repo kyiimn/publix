@@ -186,42 +186,58 @@ export const evaluateX1aFontFile3 = (fontFile3Subtype: string | undefined, locat
   return [];
 };
 
-const X1A_CATALOG_PROHIBITED_KEYS = ['Metadata', 'OCProperties', 'AcroForm', 'OpenAction', 'AA'] as const;
+import {
+  DEFAULT_PDFX1A_VERSION,
+  resolvePdfx1aVersionSpec,
+  type Pdfx1aVersion,
+} from './types.js';
+
+const X1A_2001_CATALOG_PROHIBITED_KEYS = ['Metadata', 'OCProperties', 'AcroForm', 'OpenAction', 'AA'] as const;
+const X1A_2003_CATALOG_PROHIBITED_KEYS = ['OCProperties', 'AcroForm', 'OpenAction', 'AA'] as const;
 const X1A_CATALOG_PROHIBITED_NAMES = ['JavaScript', 'AlternatePresentations'] as const;
-const PDF_VERSION_MAX_X1A = 1.3;
 const PDF_VERSION_RE = /^\d+\.\d+$/;
 
 /**
- * Emits R-X1A-CATALOG for catalog entries prohibited by PDF/X-1a: `/Metadata`,
- * `/OCProperties`, `/AcroForm`, `/Version` invalid or greater than 1.3,
- * `/OpenAction`, `/AA`, and `/Names` containing JavaScript or
- * AlternatePresentations.
+ * Emits R-X1A-CATALOG for catalog entries prohibited by PDF/X-1a:
+ * `/Metadata` (2001 only), `/OCProperties`, `/AcroForm`, `/Version` invalid or
+ * greater than 1.3 (2001) / 1.4 (2003), `/OpenAction`, `/AA`, and `/Names`
+ * containing JavaScript or AlternatePresentations.
  *
  * @param catalog - Catalog dictionary node.
  * @param location - Diagnostic location.
+ * @param version - PDF/X-1a edition (`'2001'` default or `'2003'`).
  * @returns Violations.
  * @throws This function does not throw.
  */
-export const evaluateX1aCatalog = (catalog: RuleNode, location: string): RuleViolation[] => {
+export const evaluateX1aCatalog = (
+  catalog: RuleNode,
+  location: string,
+  version: Pdfx1aVersion = DEFAULT_PDFX1A_VERSION,
+): RuleViolation[] => {
+  const spec = resolvePdfx1aVersionSpec(version);
+  const prohibitedKeys = spec.allowCatalogMetadata
+    ? X1A_2003_CATALOG_PROHIBITED_KEYS
+    : X1A_2001_CATALOG_PROHIBITED_KEYS;
+  const maxVersion = spec.maxCatalogPdfVersion;
   const entries = getRuleEntries(catalog);
   if (entries === undefined) return [];
   const violations: RuleViolation[] = [];
-  for (const key of X1A_CATALOG_PROHIBITED_KEYS) {
+  for (const key of prohibitedKeys) {
     const value = entries.get(key);
     if (value !== undefined && !isExplicitNull(value)) {
       violations.push(violation('R-X1A-CATALOG', `Catalog must not contain /${key}`, location));
     }
   }
-  const version = entries.get('Version');
-  if (version !== undefined && !isExplicitNull(version)) {
-    const versionName = getRuleName(version);
+  const versionNode = entries.get('Version');
+  if (versionNode !== undefined && !isExplicitNull(versionNode)) {
+    const versionName = getRuleName(versionNode);
     if (versionName === undefined || !PDF_VERSION_RE.test(versionName)) {
-      const got = versionName ?? (getRuleNumber(version) !== undefined ? String(getRuleNumber(version)) : version.kind);
-      violations.push(violation('R-X1A-CATALOG', `Catalog /Version must be a name matching N.N not exceeding ${PDF_VERSION_MAX_X1A} (got ${got})`, location));
+      const got = versionName ?? (getRuleNumber(versionNode) !== undefined ? String(getRuleNumber(versionNode)) : versionNode.kind);
+      violations.push(violation('R-X1A-CATALOG', `Catalog /Version must be a name matching N.N not exceeding ${maxVersion} (got ${got})`, location));
     } else {
       const parsed = Number.parseFloat(versionName);
-      if (parsed > PDF_VERSION_MAX_X1A) {
-        violations.push(violation('R-X1A-CATALOG', `Catalog /Version must not exceed ${PDF_VERSION_MAX_X1A} (got ${versionName})`, location));
+      if (parsed > maxVersion) {
+        violations.push(violation('R-X1A-CATALOG', `Catalog /Version must not exceed ${maxVersion} (got ${versionName})`, location));
       }
     }
   }

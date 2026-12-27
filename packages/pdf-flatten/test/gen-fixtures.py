@@ -342,15 +342,15 @@ def smask_path_pdf():
 
 
 def gsreset_pdf():
-    # GS1 applies /ca 0.5, then GS2 (an empty ExtGState) must reset the fill
-    # alpha to opaque per §8.4.5. A stale-alpha bug would composite the second
-    # (red) rect at 50% instead of opaque.
+    # GS1 applies /ca 0.5, then GS2 explicitly sets /ca 1 per ISO 32000-1 §8.4.5
+    # (omitted ExtGState keys preserve the current graphics state). A stale-alpha
+    # bug would composite the second (red) rect at 50% instead of opaque.
     stream = (b"/GS1 gs\n0 0 0 rg\n50 50 100 100 re\nf\n"
               b"/GS2 gs\n1 0 0 rg\n100 100 50 50 re\nf\n")
     return page_objects(
         b"<< /Type /ExtGState /ca 0.5 >>",
         b"<< /ExtGState << /GS1 4 0 R /GS2 5 0 R >> >>", stream,
-        [b"<< /Type /ExtGState >>"])
+        [b"<< /Type /ExtGState /ca 1 >>"])
 
 
 def shading_plus_fill_pdf():

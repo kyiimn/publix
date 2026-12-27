@@ -1,0 +1,377 @@
+#include "native_cmyk_raster.hpp"
+
+#include "cmyk.hpp"
+#include "pdf_dom.hpp"
+
+#include <tiffio.h>
+
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+
+extern char** environ;
+
+namespace pdf_flatten {
+
+namespace {
+
+namespace fs = std::filesystem;
+
+/// RAII temporary directory ensuring zero leftover files on every exit path.
+class ScopedTempDir {
+ public:
+  ScopedTempDir() {
+    char tmpl[] = "/tmp/pdf-flatten-gs-XXXXXX";
+    char* created = mkdtemp(tmpl);
+    if (created != nullptr) {
+      path_ = created;
+    }
+  }
+  ~ScopedTempDir() {
+    if (!path_.empty()) {
+      std::error_code ec;
+      fs::remove_all(path_, ec);
+    }
+  }
+  ScopedTempDir(const ScopedTempDir&) = delete;
+  ScopedTempDir& operator=(const ScopedTempDir&) = delete;
+  const std::string& path() const { return path_; }
+  bool valid() const { return !path_.empty(); }
+
+ private:
+  std::string path_;
+};
+
+std::string ResolveGsBin() {
+  const char* env = std::getenv("GS_BIN");
+  if (env != nullptr && env[0] != '\0') {
+    return env;
+  }
+  return "gs";
+}
+
+bool WriteBinaryFile(const std::string& path,
+                     const std::vector<uint8_t>& bytes) {
+  std::ofstream ofs(path, std::ios::binary);
+  if (!ofs) return false;
+  ofs.write(reinterpret_cast<const char*>(bytes.data()),
+            static_cast<std::streamsize>(bytes.size()));
+  return ofs.good();
+}
+
+bool RunProcessNoShell(const std::vector<std::string>& args,
+                       std::string* err) {
+  if (args.empty()) return false;
+  std::vector<char*> argv;
+  argv.reserve(args.size() + 1);
+  for (const std::string& a : args) {
+    argv.push_back(const_cast<char*>(a.c_str()));
+  }
+  argv.push_back(nullptr);
+
+  pid_t pid = -1;
+  const int rc = posix_spawnp(&pid, argv[0], nullptr, nullptr, argv.data(),
+                              environ);
+  if (rc != 0) {
+    if (err != nullptr) {
+      *err = "posix_spawnp failed: " + std::string(std::strerror(rc));
+    }
+    return false;
+  }
+  int status = 0;
+  if (waitpid(pid, &status, 0) < 0) {
+    if (err != nullptr) *err = "waitpid failed";
+    return false;
+  }
+  if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+    if (err != nullptr) {
+      *err = "gs exited non-zero (status=" +
+             std::to_string(WIFEXITED(status) ? WEXITSTATUS(status) : -1) + ")";
+    }
+    return false;
+  }
+  return true;
+}
+
+/// Writes `pdf_bytes` (with `/CropBox` set to `bbox` when non-null) to `path`.
+bool PrepareInputPdf(const std::vector<uint8_t>& pdf_bytes, int page_index,
+                     const double* bbox, const std::string& out_path,
+                     std::string* err) {
+  if (bbox == nullptr) {
+    return WriteBinaryFile(out_path, pdf_bytes);
+  }
+  PdfDom dom;
+  if (!dom.LoadFromMemory(pdf_bytes, err)) return false;
+  QPDFObjectHandle page = dom.PageAt(page_index);
+  if (!page.isDictionary()) {
+    if (err != nullptr) *err = "invalid page index for CropBox";
+    return false;
+  }
+  QPDFObjectHandle cb = QPDFObjectHandle::newArray();
+  cb.appendItem(QPDFObjectHandle::newReal(bbox[0], 4));
+  cb.appendItem(QPDFObjectHandle::newReal(bbox[1], 4));
+  cb.appendItem(QPDFObjectHandle::newReal(bbox[2], 4));
+  cb.appendItem(QPDFObjectHandle::newReal(bbox[3], 4));
+  page.replaceKey("/CropBox", cb);
+  std::vector<uint8_t> cropped;
+  if (!dom.WriteToMemory(&cropped, "1.4", err)) return false;
+  return WriteBinaryFile(out_path, cropped);
+}
+
+bool ParsePamCmyk(const std::string& pam_path, int* w, int* h,
+                  std::vector<uint8_t>* pixels, std::string* err) {
+  std::ifstream ifs(pam_path, std::ios::binary);
+  if (!ifs) {
+    if (err != nullptr) *err = "failed to open PAM output";
+    return false;
+  }
+  std::string line;
+  if (!std::getline(ifs, line) || line.rfind("P7", 0) != 0) {
+    if (err != nullptr) *err = "invalid PAM header";
+    return false;
+  }
+  int width = 0, height = 0, depth = 0, maxval = 0;
+  bool got_endhdr = false;
+  while (std::getline(ifs, line)) {
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    if (line == "ENDHDR") {
+      got_endhdr = true;
+      break;
+    }
+    std::istringstream iss(line);
+    std::string key;
+    iss >> key;
+    if (key == "WIDTH") iss >> width;
+    else if (key == "HEIGHT") iss >> height;
+    else if (key == "DEPTH") iss >> depth;
+    else if (key == "MAXVAL") iss >> maxval;
+  }
+  if (!got_endhdr || width <= 0 || height <= 0 || depth != 4 || maxval != 255) {
+    if (err != nullptr) *err = "unsupported PAM dimensions/depth";
+    return false;
+  }
+  const size_t nbytes =
+      static_cast<size_t>(width) * static_cast<size_t>(height) * 4;
+  pixels->resize(nbytes);
+  ifs.read(reinterpret_cast<char*>(pixels->data()),
+           static_cast<std::streamsize>(nbytes));
+  if (static_cast<size_t>(ifs.gcount()) != nbytes) {
+    if (err != nullptr) *err = "truncated PAM pixel data";
+    return false;
+  }
+  *w = width;
+  *h = height;
+  return true;
+}
+
+bool ReadTiffGray8(const std::string& path, int* w, int* h,
+                   std::vector<uint8_t>* plane, std::string* err) {
+  TIFF* tif = TIFFOpen(path.c_str(), "r");
+  if (tif == nullptr) {
+    if (err != nullptr) *err = "TIFFOpen failed: " + path;
+    return false;
+  }
+  uint32_t width = 0, height = 0;
+  uint16_t bps = 0, spp = 0;
+  TIFFGetField(tif, TIFFTAG_IMAGEWIDTH, &width);
+  TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &height);
+  TIFFGetField(tif, TIFFTAG_BITSPERSAMPLE, &bps);
+  TIFFGetField(tif, TIFFTAG_SAMPLESPERPIXEL, &spp);
+  if (width == 0 || height == 0 || bps != 8 || spp != 1) {
+    TIFFClose(tif);
+    if (err != nullptr) *err = "unsupported tiffsep plate format";
+    return false;
+  }
+  plane->resize(static_cast<size_t>(width) * static_cast<size_t>(height));
+  for (uint32_t y = 0; y < height; ++y) {
+    if (TIFFReadScanline(tif, plane->data() + static_cast<size_t>(y) * width,
+                         y) < 0) {
+      TIFFClose(tif);
+      if (err != nullptr) *err = "TIFFReadScanline failed";
+      return false;
+    }
+  }
+  TIFFClose(tif);
+  *w = static_cast<int>(width);
+  *h = static_cast<int>(height);
+  return true;
+}
+
+std::string FmtDpi(float dpi) {
+  char buf[32];
+  std::snprintf(buf, sizeof(buf), "%.2f", static_cast<double>(dpi));
+  return buf;
+}
+
+std::string EffectiveIccPath(const std::string& icc_path) {
+  if (!icc_path.empty()) return icc_path;
+  return DefaultCmykProfilePath();
+}
+
+}  // namespace
+
+NativeRasterResult RenderNativeCmykPam(const std::vector<uint8_t>& pdf_bytes,
+                                       int page_index, float dpi,
+                                       const double* bbox,
+                                       const std::string& icc_path) {
+  NativeRasterResult res;
+  ScopedTempDir tmp;
+  if (!tmp.valid()) {
+    res.error = "failed to create temp directory";
+    return res;
+  }
+  const std::string in_pdf = tmp.path() + "/in.pdf";
+  const std::string out_pam = tmp.path() + "/out.pam";
+  if (!PrepareInputPdf(pdf_bytes, page_index, bbox, in_pdf, &res.error)) {
+    return res;
+  }
+  const std::string eff_icc = EffectiveIccPath(icc_path);
+  std::vector<std::string> args = {
+      ResolveGsBin(),
+      "-dSAFER",
+      "-dNOPAUSE",
+      "-dBATCH",
+      "-dQUIET",
+      "-sDEVICE=pamcmyk32",
+      "-r" + FmtDpi(dpi),
+      "-dUseCropBox",
+      "-dFirstPage=" + std::to_string(page_index + 1),
+      "-dLastPage=" + std::to_string(page_index + 1),
+      "-sOverprint=simulate",
+      "-dOverrideICC=false",
+      "-dRenderIntent=1",
+      "-dBlackPtComp=1",
+      "-dTextAlphaBits=1",
+  };
+  if (!eff_icc.empty()) {
+    args.push_back("-sDefaultCMYKProfile=" + eff_icc);
+    args.push_back("-sOutputICCProfile=" + eff_icc);
+  }
+  args.push_back("-sOutputFile=" + out_pam);
+  args.push_back(in_pdf);
+
+  if (!RunProcessNoShell(args, &res.error)) return res;
+  if (!ParsePamCmyk(out_pam, &res.width, &res.height, &res.pixels,
+                    &res.error)) {
+    return res;
+  }
+  res.ok = true;
+  return res;
+}
+
+NativeRasterResult RenderNativeSpotTiffSep(
+    const std::vector<uint8_t>& pdf_bytes, int page_index, float dpi,
+    const double* bbox, const std::string& icc_path) {
+  NativeRasterResult res;
+  ScopedTempDir tmp;
+  if (!tmp.valid()) {
+    res.error = "failed to create temp directory";
+    return res;
+  }
+  const std::string in_pdf = tmp.path() + "/in.pdf";
+  const std::string out_tif = tmp.path() + "/out.tif";
+  if (!PrepareInputPdf(pdf_bytes, page_index, bbox, in_pdf, &res.error)) {
+    return res;
+  }
+  const std::string eff_icc = EffectiveIccPath(icc_path);
+  std::vector<std::string> args = {
+      ResolveGsBin(),
+      "-dSAFER",
+      "-dNOPAUSE",
+      "-dBATCH",
+      "-dQUIET",
+      "-sDEVICE=tiffsep",
+      "-r" + FmtDpi(dpi),
+      "-dUseCropBox",
+      "-dFirstPage=" + std::to_string(page_index + 1),
+      "-dLastPage=" + std::to_string(page_index + 1),
+      "-dOverrideICC=false",
+      "-dRenderIntent=1",
+      "-dBlackPtComp=1",
+      "-dTextAlphaBits=1",
+  };
+  if (!eff_icc.empty()) {
+    args.push_back("-sDefaultCMYKProfile=" + eff_icc);
+    args.push_back("-sOutputICCProfile=" + eff_icc);
+  }
+  args.push_back("-sOutputFile=" + out_tif);
+  args.push_back(in_pdf);
+
+  if (!RunProcessNoShell(args, &res.error)) return res;
+
+  // Read the 4 process plates (Cyan, Magenta, Yellow, Black).
+  const std::string base_names[4] = {"Cyan", "Magenta", "Yellow", "Black"};
+  std::vector<std::vector<uint8_t>> planes(4);
+  int w = 0, h = 0;
+  for (int i = 0; i < 4; ++i) {
+    int pw = 0, ph = 0;
+    const std::string ppath = tmp.path() + "/out(" + base_names[i] + ").tif";
+    if (!ReadTiffGray8(ppath, &pw, &ph, &planes[i], &res.error)) return res;
+    if (i == 0) {
+      w = pw;
+      h = ph;
+    } else if (pw != w || ph != h) {
+      res.error = "mismatched tiffsep plate dimensions";
+      return res;
+    }
+  }
+
+  // Collect active non-zero spot plates `out(<SpotName>).tif`.
+  std::vector<std::string> spot_files;
+  for (const auto& entry : fs::directory_iterator(tmp.path())) {
+    const std::string fn = entry.path().filename().string();
+    if (fn.rfind("out(", 0) != 0 || fn.size() < 9 ||
+        fn.substr(fn.size() - 5) != ").tif") {
+      continue;
+    }
+    const std::string sname = fn.substr(4, fn.size() - 9);
+    if (sname == "Cyan" || sname == "Magenta" || sname == "Yellow" ||
+        sname == "Black") {
+      continue;
+    }
+    spot_files.push_back(sname);
+  }
+  std::sort(spot_files.begin(), spot_files.end());
+
+  for (const std::string& sname : spot_files) {
+    int pw = 0, ph = 0;
+    std::vector<uint8_t> sp;
+    const std::string ppath = tmp.path() + "/out(" + sname + ").tif";
+    if (!ReadTiffGray8(ppath, &pw, &ph, &sp, &res.error)) return res;
+    if (pw != w || ph != h) continue;
+    bool has_ink = false;
+    for (uint8_t v : sp) {
+      if (v != 0) {
+        has_ink = true;
+        break;
+      }
+    }
+    if (!has_ink) continue;
+    res.spot_names.push_back(sname);
+    planes.push_back(std::move(sp));
+  }
+
+  const size_t n_ch = planes.size();
+  const size_t npix = static_cast<size_t>(w) * static_cast<size_t>(h);
+  res.width = w;
+  res.height = h;
+  res.pixels.resize(npix * n_ch);
+  for (size_t i = 0; i < npix; ++i) {
+    for (size_t c = 0; c < n_ch; ++c) {
+      res.pixels[i * n_ch + c] = planes[c][i];
+    }
+  }
+  res.ok = true;
+  return res;
+}
+
+}  // namespace pdf_flatten

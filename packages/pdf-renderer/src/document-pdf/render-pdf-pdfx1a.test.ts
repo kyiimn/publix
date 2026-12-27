@@ -307,6 +307,52 @@ describe('renderPdf — PDF/X-1a 모드', () => {
     });
   });
 
+  it('clipBleedPt 우선순위(옵션 > PDFX1A_FLATTEN_CLIP_BLEED_PT > 생략)와 범위 검증이 동작한다', async () => {
+    const prevEnv = process.env.PDFX1A_FLATTEN_CLIP_BLEED_PT;
+    try {
+      delete process.env.PDFX1A_FLATTEN_CLIP_BLEED_PT;
+      const d1 = await makeOutputDir('render-pdfx1a-bleed1-');
+      await renderPdf({ outputDir: d1, fonts: [], realImages: new Map(), pdfx1a: await makePdfx1a(), pages: emptyPage() });
+      expect(mocks.flattenCalls[0]?.options.clipBleedPt).toBeUndefined();
+
+      process.env.PDFX1A_FLATTEN_CLIP_BLEED_PT = '1.25';
+      const d2 = await makeOutputDir('render-pdfx1a-bleed2-');
+      await renderPdf({ outputDir: d2, fonts: [], realImages: new Map(), pdfx1a: await makePdfx1a(), pages: emptyPage() });
+      expect(mocks.flattenCalls[1]?.options.clipBleedPt).toBe(1.25);
+
+      const d3 = await makeOutputDir('render-pdfx1a-bleed3-');
+      await renderPdf({
+        outputDir: d3,
+        fonts: [],
+        realImages: new Map(),
+        pdfx1a: await makePdfx1a({ flatten: { dpi: 300, quality: 100, clipBleedPt: 0.25 } }),
+        pages: emptyPage(),
+      });
+      expect(mocks.flattenCalls[2]?.options.clipBleedPt).toBe(0.25);
+
+      process.env.PDFX1A_FLATTEN_CLIP_BLEED_PT = '9';
+      await expect(renderPdf({
+        outputDir: d3,
+        fonts: [],
+        realImages: new Map(),
+        pdfx1a: await makePdfx1a(),
+        pages: emptyPage(),
+      })).rejects.toThrow(/PDFX1A_FLATTEN_CLIP_BLEED_PT/);
+
+      process.env.PDFX1A_FLATTEN_CLIP_BLEED_PT = 'abc';
+      await expect(renderPdf({
+        outputDir: d3,
+        fonts: [],
+        realImages: new Map(),
+        pdfx1a: await makePdfx1a(),
+        pages: emptyPage(),
+      })).rejects.toThrow(/PDFX1A_FLATTEN_CLIP_BLEED_PT/);
+    } finally {
+      if (prevEnv === undefined) delete process.env.PDFX1A_FLATTEN_CLIP_BLEED_PT;
+      else process.env.PDFX1A_FLATTEN_CLIP_BLEED_PT = prevEnv;
+    }
+  });
+
   it('flattenPdf/stampPdfx1a 예외 시 임시 파일을 정리한다', async () => {
     const flatDir = await makeOutputDir('render-pdfx1a-flat-err-');
     mocks.forceFlattenThrow = 'flatten boom';
