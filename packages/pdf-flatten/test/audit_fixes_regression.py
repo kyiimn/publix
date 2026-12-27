@@ -450,10 +450,24 @@ def main() -> int:
             d = l_target - lum(c)
             return clip_color([v + d for v in c])
 
+        def sat(c):
+            return max(c) - min(c)
+
+        def set_sat(c, s_target):
+            idx = sorted(range(3), key=lambda i: c[i])
+            out = [0.0, 0.0, 0.0]
+            c_min, c_mid, c_max = c[idx[0]], c[idx[1]], c[idx[2]]
+            if c_max > c_min:
+                out[idx[1]] = ((c_mid - c_min) * s_target) / (c_max - c_min)
+                out[idx[2]] = s_target
+            return out
+
         cb3 = [1.0 - 0.2, 1.0 - 0.8, 1.0 - 0.1]
         cs3 = [1.0 - 0.9, 1.0 - 0.1, 1.0 - 0.5]
         exp_lum_b3 = [1.0 - v for v in set_lum(cb3, lum(cs3))]
         exp_lum_cmyk = [exp_lum_b3[0], exp_lum_b3[1], exp_lum_b3[2], 0.6]
+        exp_hue_b3 = [1.0 - v for v in set_lum(set_sat(cs3, sat(cb3)), lum(cb3))]
+        exp_hue_cmyk = [exp_hue_b3[0], exp_hue_b3[1], exp_hue_b3[2], 0.1]
         s_pf03 = (
             b"0.2 0.8 0.1 0.1 k 0 0 240 120 re f\n"
             b"q /GS_LUM gs 0.9 0.1 0.5 0.6 k BT /F1 36 Tf 1 0 0 1 20 20 Tm (II) Tj ET Q\n"
@@ -483,7 +497,14 @@ def main() -> int:
             max(abs(op[i] - exp_lum_cmyk[i]) for i in range(4)) <= 0.01
             for op in cmyk_ops
         ), f"PF-03: missing Table 137 Luminosity CMYK {exp_lum_cmyk} in {cmyk_ops}"
-        print(f"PASS [11/13] PF-03: FU-01 Table 137 non-separable Hue/Luminosity (exp={[round(x,3) for x in exp_lum_cmyk]})")
+        assert any(
+            max(abs(op[i] - exp_hue_cmyk[i]) for i in range(4)) <= 0.01
+            for op in cmyk_ops
+        ), f"PF-03: missing Table 137 Hue CMYK {exp_hue_cmyk} in {cmyk_ops}"
+        print(
+            "PASS [11/13] PF-03: FU-01 Table 137 non-separable Hue/Luminosity "
+            f"(lum={[round(x,3) for x in exp_lum_cmyk]}, hue={[round(x,3) for x in exp_hue_cmyk]})"
+        )
 
         # 12. Check 12 (PF-04): --spot-policy convert-to-process converts WU-09
         #     Type 0 & Type 4 Separation TextRun using exact function evaluation.
@@ -529,6 +550,7 @@ def main() -> int:
 
         # 13. Check 13 (PF-05): Indirect /Resources with leading whitespace/newline
         #     and no /XObject dict must insert /XObject cleanly after "<<".
+        #     Pass quality=0 to FORCE EmitRasterImage execution.
         s_pf05 = b"/GS1 gs 1 0 0 0 k 0 0 80 80 re f\n"
         pdf_pf05 = build_pdf([
             b"<< /Type /Catalog /Pages 2 0 R >>",
@@ -538,14 +560,24 @@ def main() -> int:
             b"  \n<< /ExtGState << /GS1 6 0 R >> >>",
             b"<< /Type /ExtGState /ca 0.5 /BM /Multiply >>",
         ])
-        r, out_pf05 = run_flatten(bin_path, tmp, "pf05_ws_res", pdf_pf05, extra_args=["--scrub-transparency"])
+        r, out_pf05 = run_flatten(
+            bin_path, tmp, "pf05_ws_res", pdf_pf05,
+            quality="0", extra_args=["--scrub-transparency"],
+        )
         assert r.returncode == 0, f"PF-05 failed: {r.stderr}"
         q_pf05 = to_qdf(tmp, "pf05_ws_res", out_pf05)
         assert_x1a_clean("pf05_ws_res", q_pf05)
+        assert b"/XObject" in q_pf05 and b"/Subtype /Image" in q_pf05, (
+            "PF-05: EmitRasterImage did not run (missing /XObject /Subtype /Image)"
+        )
+        m_im05 = re.search(rb"/(Im\d+) Do", q_pf05)
+        assert m_im05 and re.search(rb"/" + m_im05.group(1) + rb" \d+ 0 R", q_pf05), (
+            f"PF-05: dangling raster XObject ref! m={m_im05}"
+        )
         im_pf05 = render_tiff32nc(tmp, "pf05_ws_res", out_pf05)
         px_pf05 = list(im_pf05.getpixel((40, 80)))
         assert px_pf05[0] > 100, f"PF-05: rendered output missing expected cyan ink: {px_pf05}"
-        print(f"PASS [13/13] PF-05: indirect /Resources with leading whitespace handled cleanly (px={px_pf05})")
+        print(f"PASS [13/13] PF-05: indirect /Resources with leading whitespace + forced raster (px={px_pf05})")
 
     print("ALL 13 AUDIT-FIX REGRESSION CHECKS PASSED")
     return 0

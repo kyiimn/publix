@@ -5749,8 +5749,28 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
         (spot_policy == SpotPolicy::kPreserve && has_spot &&
          std::none_of(all_objects.begin(), all_objects.end(),
                       [](const PaintObj& o) { return o.space == Space::kRGB; }));
-    if (spot_policy == SpotPolicy::kConvertToProcess && scrub_transparency) {
-      ConvertMixedSpots(&all_objects, &objs, /*force_all=*/true);
+    auto convert_spot_text_runs = [&](bool force_all) {
+      if (!force_all) {
+        std::set<std::string> spot_names;
+        bool has_process = false;
+        for (const PaintObj& o : all_objects) {
+          if (o.space == Space::kDeviceN) {
+            spot_names.insert(o.spot_name);
+          } else {
+            has_process = true;
+          }
+        }
+        for (const auto& tr : text_runs) {
+          if (tr.space == Space::kDeviceN) {
+            spot_names.insert(tr.spot_name);
+          } else {
+            has_process = true;
+          }
+        }
+        if (spot_names.empty() || (!has_process && spot_names.size() <= 1)) {
+          return;
+        }
+      }
       for (auto& tr : text_runs) {
         if (tr.space != Space::kDeviceN ||
             (tr.tint_c1.empty() && tr.sep_fn_oid <= 0)) {
@@ -5766,8 +5786,13 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
           tr.cs_res_name.clear();
         }
       }
+    };
+    if (spot_policy == SpotPolicy::kConvertToProcess && scrub_transparency) {
+      ConvertMixedSpots(&all_objects, &objs, /*force_all=*/true);
+      convert_spot_text_runs(/*force_all=*/true);
     } else if (!preserve_nchannel) {
       ConvertMixedSpots(&all_objects, &objs, /*force_all=*/false);
+      convert_spot_text_runs(/*force_all=*/false);
     }
 
     // Per-page colour model: DeviceCMYK for CMYK/spot pages (and ALWAYS when
