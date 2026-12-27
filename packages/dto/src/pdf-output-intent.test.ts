@@ -180,7 +180,7 @@ describe('pdf-output-intent helpers', () => {
         pdfStandard: 'PDFX4',
         pdfx4OutputIntent: 'bad-preset',
       }),
-    ).toContain('유효한 출력 의도');
+    ).toContain('유효한 ICC 프로파일');
     expect(
       validatePdfx4OutputState({
         enablePressPdf: true,

@@ -405,7 +405,7 @@ export const validatePdfx4OutputState = (state: Pdfx4OutputConfigState): string 
   if (!state.enablePressPdf) return 'PDF/X-4는 인쇄용 PDF가 활성화된 경우에만 사용할 수 있습니다.';
   if (state.enableTiff) return 'PDF/X-4는 TIFF 출력과 함께 사용할 수 없습니다.';
   if (!isPdfOutputIntentPresetId(state.pdfx4OutputIntent)) {
-    return 'PDF/X-4를 사용하려면 유효한 출력 의도를 선택해야 합니다.';
+    return 'PDF/X-4를 사용하려면 유효한 ICC 프로파일을 선택해야 합니다.';
   }
   return null;
 };

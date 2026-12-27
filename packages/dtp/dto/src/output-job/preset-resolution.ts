@@ -114,7 +114,7 @@ export const resolveOutputPresetOptions = (
     if (pdfx4Error !== null || !isPdfOutputIntentPresetId(preset.pdfx4OutputIntent)) {
       throw new HttpError(
         422,
-        pdfx4Error ?? "PDF/X-4 프리셋에 알려진 출력 의도가 없습니다.",
+        pdfx4Error ?? "PDF/X-4 프리셋에 알려진 ICC 프로파일이 없습니다.",
         ErrorCode.PRESET_OPTION_CONFLICT,
       );
     }

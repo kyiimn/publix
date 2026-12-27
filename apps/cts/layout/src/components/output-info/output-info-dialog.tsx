@@ -65,7 +65,7 @@ const EMPTY_FORM: CreateOutputInfoRequest = {
   pdfx4OutputIntent: null,
 };
 
-const UNKNOWN_INTENT_ERROR_PREFIX = '알 수 없는 PDF/X-4 출력 의도';
+const UNKNOWN_INTENT_ERROR_PREFIX = '알 수 없는 PDF/X-4 ICC 프로파일';
 
 /**
  * Trims string fields of an output target before schema validation/submission.
@@ -669,7 +669,7 @@ export const OutputInfoDialog = ({
                   )}
                 </div>
                 <div className="grid gap-2">
-                  <Label htmlFor="pdfx4OutputIntent">출력 의도</Label>
+                  <Label htmlFor="pdfx4OutputIntent">ICC 프로파일</Label>
                   <Select
                     value={form.pdfx4OutputIntent ?? null}
                     items={PDF_OUTPUT_INTENT_PRESET_OPTIONS}
@@ -696,7 +696,7 @@ export const OutputInfoDialog = ({
                       aria-invalid={Boolean(fieldErrors.pdfx4OutputIntent?.length) || undefined}
                       aria-describedby={fieldErrors.pdfx4OutputIntent ? 'pdfx4OutputIntent-error' : undefined}
                     >
-                      <SelectValue placeholder="출력 의도를 선택하세요" />
+                      <SelectValue placeholder="ICC 프로파일을 선택하세요" />
                     </SelectTrigger>
                     <SelectContent>
                       {PDF_OUTPUT_INTENT_PRESET_OPTIONS.map((item) => (

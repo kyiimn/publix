@@ -65,7 +65,7 @@ const pickOption = async (comboboxName: string, optionName: string): Promise<voi
 };
 
 describe('OutputInfoDialog — PDF/X-4 설정 UI', () => {
-  it('이전 PDF/X-4 설정을 조회해 PDF 표준·출력 의도 라벨을 표시한다', async () => {
+  it('이전 PDF/X-4 설정을 조회해 PDF 표준·ICC 프로파일 라벨을 표시한다', async () => {
     const onLoadData = vi.fn(async () => baseResponse);
     render(
       <OutputInfoDialog
@@ -80,12 +80,12 @@ describe('OutputInfoDialog — PDF/X-4 설정 UI', () => {
     );
     await waitFor(() => {
       expect(screen.getByRole('combobox', { name: 'PDF 표준' }).textContent).toContain('PDF/X-4');
-      expect(screen.getByRole('combobox', { name: '출력 의도' }).textContent).toContain('FOGRA39 (ISO Coated v2 ECI)');
+      expect(screen.getByRole('combobox', { name: 'ICC 프로파일' }).textContent).toContain('FOGRA39 (ISO Coated v2 ECI)');
     });
     expect(onLoadData).toHaveBeenCalledWith('out-1');
   });
 
-  it('PDF/X-4와 출력 의도를 선택해 저장한다', async () => {
+  it('PDF/X-4와 ICC 프로파일을 선택해 저장한다', async () => {
     const onSubmit = vi.fn(async (_data: CreateOutputInfoRequest) => undefined);
     render(
       <OutputInfoDialog
@@ -100,7 +100,7 @@ describe('OutputInfoDialog — PDF/X-4 설정 UI', () => {
     fireEvent.change(screen.getByLabelText(/이름/), { target: { value: '신문 출력' } });
     fireEvent.click(screen.getByRole('checkbox', { name: '인쇄용 PDF' }));
     await pickOption('PDF 표준', 'PDF/X-4');
-    await pickOption('출력 의도', 'FOGRA39 (ISO Coated v2 ECI)');
+    await pickOption('ICC 프로파일', 'FOGRA39 (ISO Coated v2 ECI)');
     toastAdd.mockClear();
     fireEvent.click(screen.getByRole('button', { name: '저장' }));
     await waitFor(() => {
@@ -114,7 +114,7 @@ describe('OutputInfoDialog — PDF/X-4 설정 UI', () => {
     expect(submitted.pdfx4OutputIntent).toBe('fogra39');
   });
 
-  it('enablePressPdf 해제 시 PDF 표준 NONE과 출력 의도 null로 초기화한다', async () => {
+  it('enablePressPdf 해제 시 PDF 표준 NONE과 ICC 프로파일 null로 초기화한다', async () => {
     const onSubmit = vi.fn(async (_data: CreateOutputInfoRequest) => undefined);
     render(
       <OutputInfoDialog
@@ -141,7 +141,7 @@ describe('OutputInfoDialog — PDF/X-4 설정 UI', () => {
     expect(submitted.pdfx4OutputIntent).toBeNull();
   });
 
-  it('enableTiff 활성화 시 PDF 표준 NONE과 출력 의도 null로 초기화한다', async () => {
+  it('enableTiff 활성화 시 PDF 표준 NONE과 ICC 프로파일 null로 초기화한다', async () => {
     const onSubmit = vi.fn(async (_data: CreateOutputInfoRequest) => undefined);
     render(
       <OutputInfoDialog
@@ -190,7 +190,7 @@ describe('OutputInfoDialog — PDF/X-4 설정 UI', () => {
     });
   });
 
-  it('PDF/X-4 선택 후 출력 의도 없이 제출하면 인라인 오류를 표시한다', async () => {
+  it('PDF/X-4 선택 후 ICC 프로파일 없이 제출하면 인라인 오류를 표시한다', async () => {
     const onSubmit = vi.fn(async (_data: CreateOutputInfoRequest) => undefined);
     render(
       <OutputInfoDialog
@@ -207,12 +207,12 @@ describe('OutputInfoDialog — PDF/X-4 설정 UI', () => {
     await pickOption('PDF 표준', 'PDF/X-4');
     fireEvent.click(screen.getByRole('button', { name: '저장' }));
     await waitFor(() => {
-      expect(screen.getByText('PDF/X-4를 사용하려면 유효한 출력 의도를 선택해야 합니다.')).toBeTruthy();
+      expect(screen.getByText('PDF/X-4를 사용하려면 유효한 ICC 프로파일을 선택해야 합니다.')).toBeTruthy();
     });
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it('알 수 없는 저장된 출력 의도가 로드되면 경고 Alert를 표시하고 재선택 전 저장 시에도 경고를 유지한다', async () => {
+  it('알 수 없는 저장된 ICC 프로파일이 로드되면 경고 Alert를 표시하고 재선택 전 저장 시에도 경고를 유지한다', async () => {
     const unknownResponse = {
       ...baseResponse,
       pdfx4OutputIntent: 'legacy-unknown',
@@ -234,13 +234,13 @@ describe('OutputInfoDialog — PDF/X-4 설정 UI', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '저장' }));
     await waitFor(() => {
-      expect(screen.getByText('PDF/X-4를 사용하려면 유효한 출력 의도를 선택해야 합니다.')).toBeTruthy();
+      expect(screen.getByText('PDF/X-4를 사용하려면 유효한 ICC 프로파일을 선택해야 합니다.')).toBeTruthy();
     });
     expect((await screen.findByRole('alert')).textContent).toContain('legacy-unknown');
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it('PDF/X-4에서 없음(NONE)으로 되돌리면 출력 의도를 null로 초기화한다', async () => {
+  it('PDF/X-4에서 없음(NONE)으로 되돌리면 ICC 프로파일을 null로 초기화한다', async () => {
     const onSubmit = vi.fn(async (_data: CreateOutputInfoRequest) => undefined);
     render(
       <OutputInfoDialog
@@ -266,7 +266,7 @@ describe('OutputInfoDialog — PDF/X-4 설정 UI', () => {
     expect(submitted.pdfx4OutputIntent).toBeNull();
   });
 
-  it('enablePressPdf가 꺼져 있으면 PDF 표준과 출력 의도 선택이 비활성화된다', () => {
+  it('enablePressPdf가 꺼져 있으면 PDF 표준과 ICC 프로파일 선택이 비활성화된다', () => {
     render(
       <OutputInfoDialog
         open
@@ -278,7 +278,7 @@ describe('OutputInfoDialog — PDF/X-4 설정 UI', () => {
       />,
     );
     expect(screen.getByRole('combobox', { name: 'PDF 표준' }).hasAttribute('disabled')).toBe(true);
-    expect(screen.getByRole('combobox', { name: '출력 의도' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('combobox', { name: 'ICC 프로파일' }).hasAttribute('disabled')).toBe(true);
   });
 
   it('전송 대상 검증 실패 시 대상 섹션 인라인 오류와 요약 Alert를 표시한다', async () => {
@@ -520,7 +520,7 @@ describe('OutputInfoDialog — PDF/X-4 설정 UI', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it('알 수 없는 출력 의도 경고 Alert는 NONE 전환·인쇄용 PDF 해제·TIFF 활성화·유효 의도 선택 시 지워진다', async () => {
+  it('알 수 없는 ICC 프로파일 경고 Alert는 NONE 전환·인쇄용 PDF 해제·TIFF 활성화·유효 ICC 프로파일 선택 시 지워진다', async () => {
     const unknownResponse = { ...baseResponse, pdfx4OutputIntent: 'legacy-unknown' };
     render(
       <OutputInfoDialog
@@ -582,7 +582,7 @@ describe('OutputInfoDialog — PDF/X-4 설정 UI', () => {
       />,
     );
     await screen.findByRole('alert');
-    await pickOption('출력 의도', 'FOGRA39 (ISO Coated v2 ECI)');
+    await pickOption('ICC 프로파일', 'FOGRA39 (ISO Coated v2 ECI)');
     expect(screen.queryByRole('alert')).toBeNull();
   });
 

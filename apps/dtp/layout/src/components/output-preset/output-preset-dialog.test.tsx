@@ -190,7 +190,7 @@ describe('output preset helpers', () => {
       pdfStandard: 'PDFX4',
     });
     expect(missingIntent.ok).toBe(false);
-    if (!missingIntent.ok) expect(missingIntent.message).toContain('출력 의도');
+    if (!missingIntent.ok) expect(missingIntent.message).toContain('ICC 프로파일');
 
     const noPress = buildOutputPresetPayload({
       ...baseForm(),
@@ -313,7 +313,7 @@ describe('OutputPresetDialog — PDF/X-4 UI', () => {
     );
     await waitFor(() => {
       expect(screen.getByRole('combobox', { name: 'PDF 표준' }).textContent).toContain('PDF/X-4');
-      expect(screen.getByRole('combobox', { name: '출력 의도' }).textContent).toContain('FOGRA39 (ISO Coated v2 ECI)');
+      expect(screen.getByRole('combobox', { name: 'ICC 프로파일' }).textContent).toContain('FOGRA39 (ISO Coated v2 ECI)');
       expect(screen.getByRole('combobox', { name: '특별색 정책' }).textContent).toContain(SPOT_COLOR_POLICY_LABELS.preserve);
     });
   });
@@ -333,7 +333,7 @@ describe('OutputPresetDialog — PDF/X-4 UI', () => {
     fireEvent.change(screen.getByLabelText(/프리셋명/), { target: { value: '신문' } });
     fireEvent.click(screen.getByRole('checkbox', { name: '인쇄 PDF' }));
     await pickOption('PDF 표준', 'PDF/X-4');
-    await pickOption('출력 의도', 'FOGRA39 (ISO Coated v2 ECI)');
+    await pickOption('ICC 프로파일', 'FOGRA39 (ISO Coated v2 ECI)');
     await pickOption('특별색 정책', '특별색 보존');
     fireEvent.click(screen.getByRole('button', { name: '저장' }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
@@ -415,11 +415,11 @@ describe('OutputPresetDialog — PDF/X-4 UI', () => {
     await pickOption('PDF 표준', 'PDF/X-4');
     fireEvent.click(screen.getByRole('button', { name: '저장' }));
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('출력 의도');
+    expect(alert.textContent).toContain('ICC 프로파일');
     expect(toastAdd).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
   });
 
-  it('알 수 없는 저장된 출력 의도가 로드되면 경고 Alert를 표시하고 재선택 전 저장 시에도 경고를 유지한다', async () => {
+  it('알 수 없는 저장된 ICC 프로파일이 로드되면 경고 Alert를 표시하고 재선택 전 저장 시에도 경고를 유지한다', async () => {
     const unknownPreset = makePresetResponse({
       pdfx4OutputIntent: 'legacy-preset',
     });
@@ -442,12 +442,12 @@ describe('OutputPresetDialog — PDF/X-4 UI', () => {
     await waitFor(() => {
       const combined = screen.getAllByRole('alert').map((el) => el.textContent ?? '').join(' ');
       expect(combined).toContain('legacy-preset');
-      expect(combined).toContain('출력 의도');
+      expect(combined).toContain('ICC 프로파일');
     });
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it('PDF/X-4에서 없음(NONE)으로 전환하면 출력 의도와 특별색 정책을 초기화한다', async () => {
+  it('PDF/X-4에서 없음(NONE)으로 전환하면 ICC 프로파일과 특별색 정책을 초기화한다', async () => {
     const fresh = makePresetResponse();
     const onSubmit = vi.fn(async (_payload: unknown) => undefined);
     render(
@@ -506,7 +506,7 @@ describe('OutputPresetDialog — PDF/X-4 UI', () => {
       />,
     );
     expect(screen.getByRole('combobox', { name: 'PDF 표준' }).hasAttribute('disabled')).toBe(true);
-    expect(screen.getByRole('combobox', { name: '출력 의도' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('combobox', { name: 'ICC 프로파일' }).hasAttribute('disabled')).toBe(true);
     expect(screen.getByRole('combobox', { name: '특별색 정책' }).hasAttribute('disabled')).toBe(true);
   });
 
@@ -711,7 +711,7 @@ describe('OutputPresetDialog — PDF/X-4 UI', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it('알 수 없는 출력 의도 경고 Alert는 NONE 전환·인쇄 PDF 해제·TIFF 활성화·유효 의도 선택 시 지워진다', async () => {
+  it('알 수 없는 ICC 프로파일 경고 Alert는 NONE 전환·인쇄 PDF 해제·TIFF 활성화·유효 ICC 프로파일 선택 시 지워진다', async () => {
     const unknownPreset = makePresetResponse({ pdfx4OutputIntent: 'legacy-preset' });
     render(
       <OutputPresetDialog
@@ -773,7 +773,7 @@ describe('OutputPresetDialog — PDF/X-4 UI', () => {
       />,
     );
     await screen.findByRole('alert');
-    await pickOption('출력 의도', 'FOGRA39 (ISO Coated v2 ECI)');
+    await pickOption('ICC 프로파일', 'FOGRA39 (ISO Coated v2 ECI)');
     expect(screen.queryByRole('alert')).toBeNull();
   });
 

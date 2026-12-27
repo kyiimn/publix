@@ -133,7 +133,7 @@ const targetToForm = (target: OutputTarget | null): TargetForm =>
         ftp_passwd: typeof target.ftp_passwd === 'string' ? target.ftp_passwd : '',
       };
 
-const UNKNOWN_INTENT_ERROR_PREFIX = '알 수 없는 PDF/X-4 출력 의도';
+const UNKNOWN_INTENT_ERROR_PREFIX = '알 수 없는 PDF/X-4 ICC 프로파일';
 
 /**
  * Parses a raw port input string as a non-negative integer, or `NaN` when invalid.
@@ -169,7 +169,7 @@ const buildTarget = (form: TargetForm): OutputTarget | null =>
 const FIELD_LABELS: Readonly<Record<string, string>> = {
   name: '프리셋명',
   pdfStandard: 'PDF 표준',
-  pdfx4OutputIntent: '출력 의도',
+  pdfx4OutputIntent: 'ICC 프로파일',
   spotColorPolicy: '특별색 정책',
   enablePressPdf: '인쇄 PDF',
   enableTiff: 'TIFF',
@@ -886,7 +886,7 @@ export const OutputPresetDialog = ({
                   {renderFieldError('preset-pdfStandard-error', pdfStandardErrors)}
                 </div>
                 <div className="grid gap-2">
-                  <Label htmlFor="preset-pdfx4OutputIntent">출력 의도</Label>
+                  <Label htmlFor="preset-pdfx4OutputIntent">ICC 프로파일</Label>
                   <Select
                     value={form.pdfx4OutputIntent}
                     items={PDF_OUTPUT_INTENT_PRESET_OPTIONS}
@@ -915,7 +915,7 @@ export const OutputPresetDialog = ({
                       aria-invalid={invalidFields.has('pdfx4OutputIntent') || undefined}
                       aria-describedby={intentErrors !== undefined && intentErrors.length > 0 ? 'preset-pdfx4OutputIntent-error' : undefined}
                     >
-                      <SelectValue placeholder="출력 의도를 선택하세요" />
+                      <SelectValue placeholder="ICC 프로파일을 선택하세요" />
                     </SelectTrigger>
                     <SelectContent>
                       {PDF_OUTPUT_INTENT_PRESET_OPTIONS.map((item) => (

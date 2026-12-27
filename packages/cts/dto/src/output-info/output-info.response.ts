@@ -12,7 +12,7 @@
  * - **PDF** (`enablePdf` / `pdfTarget`) — independent, can be enabled freely
  * - **인쇄용 PDF** (`enablePressPdf` / `pressPdfTarget`) — mutually exclusive with TIFF
  * - **TIFF** (`enableTiff` / `tiffTarget`) — mutually exclusive with 인쇄용 PDF
- * - **PDF 표준** (`pdfStandard`: `'NONE' | 'PDFX4'`) 및 **출력 의도** (`pdfx4OutputIntent`)
+ * - **PDF 표준** (`pdfStandard`: `'NONE' | 'PDFX4'`) 및 **ICC 프로파일** (`pdfx4OutputIntent`)
  *
  * Disabling a format does NOT clear its target data. The configuration is
  * preserved so the user can re-enable the format without re-entering values.

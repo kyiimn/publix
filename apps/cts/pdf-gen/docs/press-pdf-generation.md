@@ -2055,7 +2055,7 @@ The key advantage of this structure is that it can reuse the layout engine's com
 
 ### 12.1 Selection and configuration
 
-- `OutputInfo.pdfStandard` (`NONE` | `PDFX4`) and `OutputInfo.pdfx4OutputIntent` (OutputIntent preset ID) are selected in the CTS admin output settings dialog ("PDF 표준", "출력 의도").
+- `OutputInfo.pdfStandard` (`NONE` | `PDFX4`) and `OutputInfo.pdfx4OutputIntent` (OutputIntent preset ID) are selected in the CTS admin output settings dialog ("PDF 표준", "ICC 프로파일").
 - `PDFX4` requires `enablePressPdf=true`, `enableTiff=false`, and a known preset ID. The API rejects invalid combined states; legacy `NULL` values are treated as `NONE`.
 - `print-control.ts` selects both fields into `PrintControlOutput`. `press.ts` loads the ICC through `loadPdfx4OutputIntent` and passes `Pdfx4Options` (`documentTitle = uid`, `documentKey = uid@version`) to `@publix/pdf-renderer`.
 
