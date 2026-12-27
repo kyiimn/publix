@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -10,6 +11,8 @@ import type { FlattenPdfOptions } from './flatten-pdf.js';
 import type { StampPdfx1aOptions } from './pdfx1a/stamp-pdfx1a.js';
 import type { ValidatePdfx1aOptions } from './pdfx1a/validate-pdfx1a.js';
 import type { Pdfx4Options } from './pdfx4/types.js';
+import type { PagePostData } from './extract-post-data.js';
+import type { FontEntry } from './types.js';
 
 type FlattenCall = { inputPath: string; outputPath: string; options: FlattenPdfOptions };
 type ValidateCall = { inputPath: string; options: ValidatePdfx1aOptions | undefined };
@@ -96,6 +99,11 @@ vi.mock('./pdfx4/validate-pdfx4.js', () => ({
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ICC_DIR = resolve(__dirname, '../../../../apps/cts/pdf-gen/icc');
+const FONT_PATH = resolve(__dirname, '../../../../packages/layout-element/examples/fonts/KMIBMyoungjo.ttf');
+const FONT_ENTRY: FontEntry = {
+  family: 'Myoungjo',
+  base64Data: readFileSync(FONT_PATH).toString('base64'),
+};
 
 const outputDirs: string[] = [];
 afterAll(async () => {
@@ -196,6 +204,44 @@ describe('renderPdf — PDF/X-1a 모드', () => {
 
     expect(result.pageCount).toBe(1);
     expect(result.finalPdfPath).toBe(stamp.outputPath);
+  });
+
+  it('X1A-F09: pdfx1a missingFontPolicy error는 미등록 글꼴에서 즉시 실패한다', async () => {
+    const pdfx1a = await makePdfx1a({ missingFontPolicy: 'error' });
+    const outputDir = await makeOutputDir('render-pdfx1a-missing-font-');
+    const missingFontPage = async function* (): AsyncGenerator<PagePostData> {
+      yield {
+        widthMm: 100,
+        heightMm: 50,
+        bleedMm: { left: 0, top: 0, right: 0, bottom: 0 },
+        postData: [{
+          rect: { x: 0, y: 0, width: 100, height: 50 },
+          data: { type: 'text-frame', id: 'tf-mf' },
+          chars: [{
+            char: 'A',
+            fontFamily: 'NotEmbeddedFamily',
+            fontSize: 4,
+            fontWeight: 400,
+            fontStyle: 'normal',
+            widthRatio: 1,
+            letterSpacing: 0,
+            spaceRatio: 1,
+            outline: 0,
+            outlineColor: { c: 0, m: 0, y: 0, k: 255 },
+            color: { c: 0, m: 0, y: 0, k: 255 },
+            rect: { x: 10, y: 10, width: 4, height: 4 },
+          }],
+        }],
+      };
+    };
+    await expect(renderPdf({
+      outputDir,
+      fonts: [FONT_ENTRY],
+      realImages: new Map(),
+      pdfx1a,
+      pages: missingFontPage(),
+    })).rejects.toThrow('Pdfx4: font family "NotEmbeddedFamily" is not embedded');
+    expect(await readdir(outputDir)).toEqual([]);
   });
 
   it('검증 실패 시 형식화된 위반 메시지로 던지고 임시 파일이 남지 않는다', async () => {

@@ -8,6 +8,7 @@ import {
   PDFX1A_MIN_FLATTEN_DPI,
   PDFX1A_MIN_FLATTEN_QUALITY,
   pdfOutputIntentPresetIdSchema,
+  pdfx1aOutputIntentPresetIdSchema,
   spotColorPolicySchema,
 } from "@publix/dto";
 import { outputJobStatusSchema } from "../edition/edition.enum.js";
@@ -80,7 +81,7 @@ export const exportPdfx4Schema = z
 /** PDF/X-1a:2001 options accepted by async document/book PDF export endpoints. */
 export const exportPdfx1aSchema = z
   .object({
-    outputIntent: pdfOutputIntentPresetIdSchema,
+    outputIntent: pdfx1aOutputIntentPresetIdSchema,
     spotColorPolicy: spotColorPolicySchema.optional(),
     assumeSrgbForUntaggedRgb: z.boolean().optional(),
     rejectLegacyAi: z.boolean().optional(),

@@ -53,6 +53,41 @@ export const pdfOutputIntentPresetIdSchema = z.enum(PDF_OUTPUT_INTENT_PRESET_IDS
 export const isPdfOutputIntentPresetId = (value: unknown): value is PdfOutputIntentPresetId =>
   typeof value === 'string' && (PDF_OUTPUT_INTENT_PRESET_IDS as readonly string[]).includes(value);
 
+/** Allowed CMYK-only OutputIntent preset identifiers for PDF/X-1a:2001. */
+export const PDF_X1A_OUTPUT_INTENT_PRESET_IDS = [
+  'wan-ifra-newspaper26v5',
+  'fogra39',
+  'japan-color-2001-coated',
+] as const;
+
+/** CMYK-only OutputIntent preset identifier union allowed for PDF/X-1a. */
+export type Pdfx1aOutputIntentPresetId = (typeof PDF_X1A_OUTPUT_INTENT_PRESET_IDS)[number];
+
+/** UI option list (value + label) for PDF/X-1a CMYK-only OutputIntent presets. */
+export const PDF_X1A_OUTPUT_INTENT_PRESET_OPTIONS: ReadonlyArray<{
+  value: Pdfx1aOutputIntentPresetId;
+  label: string;
+}> = PDF_X1A_OUTPUT_INTENT_PRESET_IDS.map((id) => ({
+  value: id,
+  label: PDF_OUTPUT_INTENT_PRESET_LABELS[id],
+}));
+
+/** Zod schema validating a CMYK-only OutputIntent preset ID for PDF/X-1a. */
+export const pdfx1aOutputIntentPresetIdSchema = z.enum(PDF_X1A_OUTPUT_INTENT_PRESET_IDS);
+
+/**
+ * Checks whether a value is a CMYK-only OutputIntent preset ID allowed for
+ * PDF/X-1a:2001 (Gray/RGB presets are rejected by ISO 15930-1 §6.3.1).
+ *
+ * @param value - Candidate value.
+ * @returns True when the value is one of {@link PDF_X1A_OUTPUT_INTENT_PRESET_IDS}.
+ * @throws This function does not throw.
+ */
+export const isPdfx1aOutputIntentPresetId = (
+  value: unknown,
+): value is Pdfx1aOutputIntentPresetId =>
+  typeof value === 'string' && (PDF_X1A_OUTPUT_INTENT_PRESET_IDS as readonly string[]).includes(value);
+
 /** Shared mutual-exclusion message for press PDF + TIFF flags. */
 export const PRESS_TIFF_CONFLICT_MESSAGE = '인쇄용 PDF와 TIFF는 동시에 사용할 수 없습니다.';
 
@@ -604,8 +639,8 @@ export const validatePdfxOutputState = (state: PdfxOutputConfigState): string | 
   if (state.pdfStandard === 'PDFX1A') {
     if (!state.enablePressPdf) return 'PDF/X-1a:2001는 인쇄용 PDF가 활성화된 경우에만 사용할 수 있습니다.';
     if (state.enableTiff) return 'PDF/X-1a:2001는 TIFF 출력과 함께 사용할 수 없습니다.';
-    if (!isPdfOutputIntentPresetId(state.pdfx4OutputIntent)) {
-      return 'PDF/X-1a:2001를 사용하려면 유효한 ICC 프로파일을 선택해야 합니다.';
+    if (!isPdfx1aOutputIntentPresetId(state.pdfx4OutputIntent)) {
+      return 'PDF/X-1a:2001는 CMYK ICC 프로파일만 사용할 수 있습니다.';
     }
     if (state.pdfx1aFlattenDpi !== undefined && state.pdfx1aFlattenDpi !== null) {
       if (!isFlattenDpiInRange(state.pdfx1aFlattenDpi)) {

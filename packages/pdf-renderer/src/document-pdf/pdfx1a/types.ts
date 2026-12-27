@@ -5,6 +5,7 @@
  */
 
 import type {
+  MissingFontPolicy,
   MissingGlyphPolicy,
   Pdfx4OutputIntent,
   SpotColorPolicy,
@@ -106,6 +107,8 @@ export type Pdfx1aOptions = {
   /** Deterministic document identifier (e.g. job uid). */
   documentKey?: string;
   missingGlyphPolicy?: MissingGlyphPolicy;
+  /** Missing font-family handling (`'fallback'` default; `'error'` fails fast). */
+  missingFontPolicy?: MissingFontPolicy;
   spotColorPolicy?: SpotColorPolicy;
   /** Assign standard IEC 61966-2.1 sRGB ICC profile to untagged RGB rasters before CMYK conversion. Defaults to `true`. */
   assumeSrgbForUntaggedRgb?: boolean;

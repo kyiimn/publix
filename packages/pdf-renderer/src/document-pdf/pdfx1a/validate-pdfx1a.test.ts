@@ -182,6 +182,17 @@ describe('validatePdfx1a — 최종 PDF/X-1a:2001 검증기', () => {
     expect(ruleIds(report.violations)).toContain('V-ICC');
   });
 
+  it('X1A-F04: ICC v4 DestOutputProfile은 V-ICC 위반이다', async () => {
+    const iccV4 = new Uint8Array(ICC_BYTES);
+    iccV4[8] = 0x04;
+    iccV4[9] = 0x20;
+    iccV4[10] = 0x00;
+    iccV4[11] = 0x00;
+    const report = await validateBytes(await makeX1aPdfBytes({ iccBytes: iccV4 }));
+    expect(report.passed).toBe(false);
+    expect(report.violations.some((v) => v.ruleId === 'V-ICC' && v.message.includes('ICC v2'))).toBe(true);
+  });
+
   it('TrimBox가 없는 파일은 V-BOXES 위반이다', async () => {
     const report = await validateBytes(await makeX1aPdfBytes({ trimBox: false }));
     expect(report.passed).toBe(false);

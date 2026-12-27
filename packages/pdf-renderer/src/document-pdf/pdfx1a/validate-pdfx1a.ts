@@ -240,10 +240,16 @@ const validateX1aOutputIntent = async (
   try {
     const bytes = await reader.decodeStream(profileNode);
     const info = inspectIccProfile(bytes);
+    const iccMajor = info.iccVersionBytes[0] ?? 0;
     if (!info.isPdfx4CmykOutputProfile) {
       violations.push({
         ruleId: 'V-ICC',
         message: `DestOutputProfile must be a valid prtr/CMYK profile (got ${info.deviceClass}/${info.colorSpace}, version ${info.version})`,
+      });
+    } else if (iccMajor !== 2) {
+      violations.push({
+        ruleId: 'V-ICC',
+        message: `PDF/X-1a DestOutputProfile must be ICC v2 (got version ${info.version})`,
       });
     } else if (!hasIccTag(bytes, 'A2B1')) {
       violations.push({ ruleId: 'V-ICC', message: 'DestOutputProfile ICC profile is missing the A2B1 tag' });

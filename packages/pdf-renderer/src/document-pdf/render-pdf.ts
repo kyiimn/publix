@@ -1733,7 +1733,7 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
       ...(pdfx?.externalProfileRef !== undefined && { externalProfileRef: pdfx.externalProfileRef }),
       spotColorPolicy: pdfxMode.spotColorPolicy ?? 'convert-to-process',
       missingGlyphPolicy: pdfxMode.missingGlyphPolicy ?? 'error',
-      missingFontPolicy: pdfx !== undefined ? pdfx.missingFontPolicy ?? 'fallback' : 'fallback',
+      missingFontPolicy: pdfx?.missingFontPolicy ?? pdfx1a?.missingFontPolicy ?? 'fallback',
       assumeSrgbForUntaggedRgb: (pdfx?.assumeSrgbForUntaggedRgb ?? pdfx1a?.assumeSrgbForUntaggedRgb) ?? true,
       rejectLegacyAi: (pdfx?.rejectLegacyAi ?? pdfx1a?.rejectLegacyAi) ?? false,
       jpxPolicy: pdfx?.jpxPolicy ?? 'reencode',

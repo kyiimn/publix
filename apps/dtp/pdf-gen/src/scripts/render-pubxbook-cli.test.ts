@@ -176,6 +176,110 @@ describe("WP-17: render-pubxbook-cli PDF/X flags", () => {
     );
   });
 
+  it("X1A-F07: parses flatten/artwork override flags and rejects invalid values and non-CMYK --pdfx1a presets", () => {
+    const parsed = parseArgs([
+      "--book", "tmp/book.pubxbook",
+      "--out", "tmp/out.pdf",
+      "--company", "comp-1",
+      "--pdfx1a", "fogra39",
+      "--flatten-dpi", "600",
+      "--flatten-quality", "90",
+      "--assume-srgb-for-untagged-rgb", "false",
+      "--reject-legacy-ai", "true",
+    ]);
+    expect(parsed).toMatchObject({
+      pdfx1a: "fogra39",
+      flattenDpi: 600,
+      flattenQuality: 90,
+      assumeSrgbForUntaggedRgb: false,
+      rejectLegacyAi: true,
+    });
+
+    const required = [
+      "--book", "tmp/book.pubxbook",
+      "--out", "tmp/out.pdf",
+      "--company", "comp-1",
+    ];
+    expect(() => parseArgs([...required, "--pdfx1a", "srgb-iec61966-2-1"])).toThrow(/--pdfx1a/);
+    expect(() => parseArgs([...required, "--pdfx1a", "wan-ifra-newspaper26v5-gray"])).toThrow(/--pdfx1a/);
+    for (const invalid of ["71", "2401", "300.5", "abc", ""]) {
+      expect(() => parseArgs([...required, "--flatten-dpi", invalid])).toThrow(/--flatten-dpi/);
+    }
+    for (const invalid of ["-1", "101", "50.5", "abc", " "]) {
+      expect(() => parseArgs([...required, "--flatten-quality", invalid])).toThrow(/--flatten-quality/);
+    }
+    expect(() => parseArgs([...required, "--assume-srgb-for-untagged-rgb", "yes"])).toThrow(
+      /--assume-srgb-for-untagged-rgb/,
+    );
+    expect(() => parseArgs([...required, "--reject-legacy-ai", "1"])).toThrow(/--reject-legacy-ai/);
+  });
+
+  it("X1A-F07: forwards PDFX1A_QPDF_CHECK and flatten/artwork overrides to generateBookPdf", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "pubxbook-cli-"));
+    tempDirs.push(dir);
+    const sourcePdf = join(dir, "result.pdf");
+    await writeFile(sourcePdf, "%PDF-1.6\n");
+    const outputIntent = { outputConditionIdentifier: "FOGRA39", iccProfile: new Uint8Array([1]) };
+    mocks.loadOutputIntent.mockResolvedValue(outputIntent);
+    mocks.generateBookPdf.mockResolvedValue({ pdfPath: sourcePdf, totalPdfPages: 1, bytes: 9 });
+
+    const previousQpdf = process.env.PDFX1A_QPDF_CHECK;
+    process.env.PDFX1A_QPDF_CHECK = "true";
+    try {
+      await renderPubxbook({
+        book: resolve("tmp/book.pubxbook"),
+        out: join(dir, "x1a.pdf"),
+        companyUid: "comp-1",
+        titleUid: "title-1",
+        pdfx1a: "fogra39",
+        flattenDpi: 150,
+        flattenQuality: 80,
+        assumeSrgbForUntaggedRgb: false,
+        rejectLegacyAi: true,
+      });
+    } finally {
+      if (previousQpdf === undefined) delete process.env.PDFX1A_QPDF_CHECK;
+      else process.env.PDFX1A_QPDF_CHECK = previousQpdf;
+    }
+
+    expect(mocks.generateBookPdf).toHaveBeenCalledWith(expect.objectContaining({
+      pdfx1a: expect.objectContaining({
+        outputIntent,
+        flatten: { dpi: 150, quality: 80 },
+        qpdfCheck: true,
+        assumeSrgbForUntaggedRgb: false,
+        rejectLegacyAi: true,
+      }),
+    }));
+
+    mocks.generateBookPdf.mockReset();
+    await writeFile(sourcePdf, "%PDF-1.6\n");
+    mocks.generateBookPdf.mockResolvedValue({ pdfPath: sourcePdf, totalPdfPages: 1, bytes: 9 });
+    const previousQpdf4 = process.env.PDFX4_QPDF_CHECK;
+    process.env.PDFX4_QPDF_CHECK = "true";
+    try {
+      await renderPubxbook({
+        book: resolve("tmp/book.pubxbook"),
+        out: join(dir, "x4.pdf"),
+        companyUid: "comp-1",
+        titleUid: null,
+        pdfx4: "fogra39",
+        assumeSrgbForUntaggedRgb: true,
+        rejectLegacyAi: false,
+      });
+    } finally {
+      if (previousQpdf4 === undefined) delete process.env.PDFX4_QPDF_CHECK;
+      else process.env.PDFX4_QPDF_CHECK = previousQpdf4;
+    }
+    expect(mocks.generateBookPdf).toHaveBeenCalledWith(expect.objectContaining({
+      pdfx: expect.objectContaining({
+        qpdfCheck: true,
+        assumeSrgbForUntaggedRgb: true,
+        rejectLegacyAi: false,
+      }),
+    }));
+  });
+
   it("loads the output intent and forwards pdfx/pdfx1a options to generateBookPdf", async () => {
     const dir = await mkdtemp(join(tmpdir(), "pubxbook-cli-"));
     tempDirs.push(dir);

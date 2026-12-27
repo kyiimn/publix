@@ -107,15 +107,17 @@ export const evaluateX1aTransparency = (
  *
  * @param stream - Image XObject stream node.
  * @param location - Diagnostic location.
+ * @param resolvedBitsPerComponent - Optional already-dereferenced `/BitsPerComponent` number.
  * @returns Violations.
  * @throws This function does not throw.
  */
 export const evaluateX1aImage = (
   stream: Extract<RuleNode, { kind: 'stream' }>,
   location: string,
+  resolvedBitsPerComponent?: number,
 ): RuleViolation[] => {
   const violations: RuleViolation[] = [];
-  const bpc = getRuleNumber(stream.entries.get('BitsPerComponent'));
+  const bpc = resolvedBitsPerComponent ?? getRuleNumber(stream.entries.get('BitsPerComponent'));
   if (bpc !== undefined && !X1A_ALLOWED_BITS_PER_COMPONENT.has(bpc)) {
     violations.push(violation('R-X1A-IMAGE', `Image /BitsPerComponent must be 1, 2, 4, or 8 (got ${bpc})`, location));
   }
@@ -159,11 +161,16 @@ export const evaluateX1aXObject = (
  *
  * @param node - Shading dict/stream node.
  * @param location - Diagnostic location.
+ * @param resolvedShadingType - Optional already-dereferenced `/ShadingType` number.
  * @returns Violations.
  * @throws This function does not throw.
  */
-export const evaluateX1aShading = (node: RuleNode, location: string): RuleViolation[] => {
-  const shadingType = getRuleNumber(getRuleEntries(node)?.get('ShadingType'));
+export const evaluateX1aShading = (
+  node: RuleNode,
+  location: string,
+  resolvedShadingType?: number,
+): RuleViolation[] => {
+  const shadingType = resolvedShadingType ?? getRuleNumber(getRuleEntries(node)?.get('ShadingType'));
   if (shadingType !== undefined && !X1A_ALLOWED_SHADING_TYPES.has(shadingType)) {
     return [violation('R-X1A-SHADING', `/ShadingType must be 1, 2, or 3 (got ${shadingType})`, location)];
   }

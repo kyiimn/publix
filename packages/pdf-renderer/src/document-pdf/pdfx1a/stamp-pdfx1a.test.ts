@@ -383,6 +383,41 @@ describe('stampPdfx1a — PDF/X-1a:2001 스탬프', () => {
     })).not.toThrow();
   });
 
+  it('X1A-F04: ICC v2만 허용하고 v4 프로파일은 stampPdfx1a와 OutputIntent 검증에서 거부한다', async () => {
+    const toV4 = (bytes: Uint8Array): Uint8Array => {
+      const copy = new Uint8Array(bytes);
+      copy[8] = 0x04;
+      copy[9] = 0x20;
+      copy[10] = 0x00;
+      copy[11] = 0x00;
+      return copy;
+    };
+    const v4Intent: Pdfx4OutputIntent = { ...OUTPUT_INTENT, iccProfile: toV4(ICC_BYTES) };
+    expect(() => assertValidPdfx1aOutputIntent(v4Intent)).toThrow(
+      'PDF/X-1a OutputIntent ICC profile must be ICC v2 (got version 4.2.0)',
+    );
+
+    const dir = await tempDir();
+    const inputPath = await createPdf(dir, 'in.pdf');
+    const outputPath = join(dir, 'out.pdf');
+    await expect(
+      stampPdfx1a(buildOptions(inputPath, outputPath, { outputIntent: v4Intent })),
+    ).rejects.toThrow(/ICC v2/);
+    await expect(readFile(outputPath)).rejects.toThrow();
+  });
+
+  it('X1A-F04: 번들 CMYK ICC v2 프로파일 3종은 PDF/X-1a OutputIntent 검증을 통과한다', () => {
+    const iccDir = dirname(ICC_PATH);
+    for (const file of ['ISOcoated_v2_eci.icc', 'JapanColor2001Coated.icc', 'WAN-IFRAnewspaper26v5.icc']) {
+      const iccProfile = new Uint8Array(readFileSync(resolve(iccDir, file)));
+      expect(() => assertValidPdfx1aOutputIntent({
+        outputConditionIdentifier: 'CustomCond',
+        outputCondition: 'Custom print condition',
+        iccProfile,
+      })).not.toThrow();
+    }
+  });
+
   it('stampPdfx1a 오류 메시지는 stampPdfx1a 접두사를 사용한다', async () => {
     const dir = await tempDir();
     const inputPath = await createPdf(dir, 'in.pdf');

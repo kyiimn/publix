@@ -16,11 +16,13 @@ import {
   PDFX1A_MIN_FLATTEN_QUALITY,
   PDF_OUTPUT_INTENT_PRESET_OPTIONS,
   PDF_STANDARD_OPTIONS,
+  PDF_X1A_OUTPUT_INTENT_PRESET_OPTIONS,
   SPOT_COLOR_POLICY_OPTIONS,
   formatErrorMessage,
   isOutputTargetType,
   isPdfOutputIntentPresetId,
   isPdfStandard,
+  isPdfx1aOutputIntentPresetId,
   isSpotColorPolicy,
   type PdfOutputIntentPresetId,
   type SpotColorPolicySetting,
@@ -383,11 +385,12 @@ export const OutputInfoDialog = ({
           const fresh = await onLoadDataRef.current(outputInfoUid);
           if (cancelled) return;
           const isPdfx = fresh.pdfStandard === 'PDFX4' || fresh.pdfStandard === 'PDFX1A';
-          const hasUnknownIntent =
-            isPdfx &&
+          const isValidIntent =
             typeof fresh.pdfx4OutputIntent === 'string' &&
-            !isPdfOutputIntentPresetId(fresh.pdfx4OutputIntent);
-          if (hasUnknownIntent) {
+            (fresh.pdfStandard === 'PDFX1A'
+              ? isPdfx1aOutputIntentPresetId(fresh.pdfx4OutputIntent)
+              : isPdfOutputIntentPresetId(fresh.pdfx4OutputIntent));
+          if (isPdfx && typeof fresh.pdfx4OutputIntent === 'string' && !isValidIntent) {
             setUnknownIntentWarning(
               `${UNKNOWN_INTENT_ERROR_PREFIX}("${fresh.pdfx4OutputIntent}")가 저장되어 있습니다. 다시 선택해 주세요.`,
             );
@@ -404,10 +407,14 @@ export const OutputInfoDialog = ({
             tiffTarget: fresh.tiffTarget,
             pdfStandard: fresh.pdfStandard,
             pdfx4OutputIntent:
-              isPdfx &&
-              typeof fresh.pdfx4OutputIntent === 'string' &&
-              isPdfOutputIntentPresetId(fresh.pdfx4OutputIntent)
-                ? fresh.pdfx4OutputIntent
+              isPdfx && typeof fresh.pdfx4OutputIntent === 'string'
+                ? fresh.pdfStandard === 'PDFX1A'
+                  ? isPdfx1aOutputIntentPresetId(fresh.pdfx4OutputIntent)
+                    ? fresh.pdfx4OutputIntent
+                    : null
+                  : isPdfOutputIntentPresetId(fresh.pdfx4OutputIntent)
+                    ? fresh.pdfx4OutputIntent
+                    : null
                 : null,
             spotColorPolicy: isPdfx ? (fresh.spotColorPolicy ?? 'convert-to-process') : 'convert-to-process',
             pdfx1aFlattenDpi:
@@ -541,6 +548,10 @@ export const OutputInfoDialog = ({
     isPdfxUnavailable && form.pdfStandard !== 'PDFX4' && form.pdfStandard !== 'PDFX1A';
   const isIccDisabled =
     isPdfxUnavailable || (form.pdfStandard !== 'PDFX4' && form.pdfStandard !== 'PDFX1A');
+  const intentOptions =
+    form.pdfStandard === 'PDFX1A'
+      ? PDF_X1A_OUTPUT_INTENT_PRESET_OPTIONS
+      : PDF_OUTPUT_INTENT_PRESET_OPTIONS;
 
   return (
     <>
@@ -696,10 +707,14 @@ export const OutputInfoDialog = ({
                     onValueChange={(val) => {
                       if (!isPdfStandard(val)) return;
                       if (val === 'NONE') setUnknownIntentWarning(null);
+                      const resetIntentForX1a =
+                        val === 'PDFX1A' &&
+                        form.pdfx4OutputIntent !== null &&
+                        !isPdfx1aOutputIntentPresetId(form.pdfx4OutputIntent);
                       setFieldErrors((prev) => {
                         const next = { ...prev };
                         delete next.pdfStandard;
-                        if (val === 'NONE') delete next.pdfx4OutputIntent;
+                        if (val === 'NONE' || resetIntentForX1a) delete next.pdfx4OutputIntent;
                         if (val !== 'PDFX1A') {
                           delete next.pdfx1aFlattenDpi;
                           delete next.pdfx1aFlattenQuality;
@@ -710,6 +725,7 @@ export const OutputInfoDialog = ({
                         ...prev,
                         pdfStandard: val,
                         ...(val === 'NONE' ? { pdfx4OutputIntent: null, spotColorPolicy: 'convert-to-process' as const } : {}),
+                        ...(resetIntentForX1a ? { pdfx4OutputIntent: null } : {}),
                         ...(val !== 'PDFX1A'
                           ? { pdfx1aFlattenDpi: '', pdfx1aFlattenQuality: '' }
                           : {}),
@@ -745,11 +761,16 @@ export const OutputInfoDialog = ({
                   <Label htmlFor="pdfx4OutputIntent">ICC 프로파일</Label>
                   <Select
                     value={form.pdfx4OutputIntent ?? null}
-                    items={PDF_OUTPUT_INTENT_PRESET_OPTIONS}
+                    items={intentOptions}
                     disabled={isIccDisabled}
                     onValueChange={(val) => {
                       const next: PdfOutputIntentPresetId | null =
-                        val !== null && isPdfOutputIntentPresetId(val) ? val : null;
+                        val !== null &&
+                        (form.pdfStandard === 'PDFX1A'
+                          ? isPdfx1aOutputIntentPresetId(val)
+                          : isPdfOutputIntentPresetId(val))
+                          ? val
+                          : null;
                       if (next !== null) setUnknownIntentWarning(null);
                       setFieldErrors((prev) => {
                         const copy = { ...prev };
@@ -772,7 +793,7 @@ export const OutputInfoDialog = ({
                       <SelectValue placeholder="ICC 프로파일을 선택하세요" />
                     </SelectTrigger>
                     <SelectContent>
-                      {PDF_OUTPUT_INTENT_PRESET_OPTIONS.map((item) => (
+                      {intentOptions.map((item) => (
                         <SelectItem key={item.value} value={item.value}>
                           {item.label}
                         </SelectItem>

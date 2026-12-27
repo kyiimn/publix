@@ -769,6 +769,50 @@ describe('OutputInfoDialog — PDF/X-1a 설정 UI', () => {
     expect((screen.getByLabelText('평탄화 품질(%)') as HTMLInputElement).value).toBe('100');
   });
 
+  it('X1A-F03: PDF/X-1a ICC 프로파일 선택에는 CMYK 프리셋만 노출된다', async () => {
+    render(
+      <OutputInfoDialog
+        open
+        outputInfo={pdfx1aResponse}
+        onOpenChange={vi.fn()}
+        onSaved={vi.fn()}
+        onLoadData={vi.fn(async () => pdfx1aResponse)}
+        onSubmit={vi.fn(async () => undefined)}
+        onDelete={vi.fn(async () => undefined)}
+      />,
+    );
+    await waitFor(() => {
+      expect(screen.getByRole('combobox', { name: 'PDF 표준' }).textContent).toContain('PDF/X-1a:2001');
+    });
+    fireEvent.click(screen.getByRole('combobox', { name: 'ICC 프로파일' }));
+    await waitFor(() => {
+      expect(screen.getByRole('option', { name: 'FOGRA39 (ISO Coated v2 ECI)' })).toBeTruthy();
+    });
+    expect(screen.getByRole('option', { name: 'WAN-IFRA Newspaper 26v5 (신문 냉형)' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Japan Color 2001 Coated' })).toBeTruthy();
+    expect(screen.queryByRole('option', { name: /Grayscale/ })).toBeNull();
+    expect(screen.queryByRole('option', { name: /sRGB/ })).toBeNull();
+  });
+
+  it('X1A-F03: PDF/X-4에서 Gray/RGB 프리셋을 고른 뒤 PDF/X-1a로 전환하면 ICC 선택을 초기화한다', async () => {
+    render(
+      <OutputInfoDialog
+        open
+        onOpenChange={vi.fn()}
+        onSaved={vi.fn()}
+        onLoadData={vi.fn()}
+        onSubmit={vi.fn(async () => undefined)}
+        onDelete={vi.fn(async () => undefined)}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText(/이름/), { target: { value: '전환 테스트' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: '인쇄용 PDF' }));
+    await pickOption('PDF 표준', 'PDF/X-4');
+    await pickOption('ICC 프로파일', 'sRGB IEC61966-2.1');
+    await pickOption('PDF 표준', 'PDF/X-1a:2001');
+    expect(screen.getByRole('combobox', { name: 'ICC 프로파일' }).textContent).toContain('ICC 프로파일을 선택하세요');
+  });
+
   it('PDF/X-4 레코드에서는 평탄화 입력을 표시하지 않는다', async () => {
     render(
       <OutputInfoDialog

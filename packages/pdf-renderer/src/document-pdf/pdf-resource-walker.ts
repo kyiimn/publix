@@ -994,6 +994,35 @@ const derefEntry = async (
 };
 
 /**
+ * Resolves an X-1a shading's `/ShadingType` across indirect references.
+ *
+ * @param ws - Walk state.
+ * @param shading - Shading dict/stream node.
+ * @param location - Diagnostic location.
+ * @returns Resolved `/ShadingType` number when available.
+ * @throws This function does not throw; resolution failures are reported as R-X1A-SHADING.
+ */
+const resolveX1aShadingType = async (
+  ws: WalkState,
+  shading: RuleNode,
+  location: string,
+): Promise<number | undefined> => {
+  const entries = getRuleEntries(shading);
+  if (entries === undefined) return undefined;
+  try {
+    return getRuleNumber(await derefEntry(ws.reader, entries, 'ShadingType'));
+  } catch (error) {
+    reportError(
+      ws,
+      'R-X1A-SHADING',
+      `Cannot resolve Shading /ShadingType: ${formatErrorMessage(error, String(error))}`,
+      location,
+    );
+    return undefined;
+  }
+};
+
+/**
  * Resolves a colour-space alternate node into a canonical {@link RuleNode} for
  * spot-colour consistency comparison (`R-CS-SPOT-CONSISTENCY`).
  *
@@ -3446,7 +3475,8 @@ const buildScope = async (
         addViolations(ws, evaluateImageAlternates(alternatesInfo, xobjLocation));
       }
       if (ws.mode === 'final' && ws.profile === 'pdfx1a') {
-        addViolations(ws, evaluateX1aImage(headerStream, xobjLocation));
+        const imageBitsPerComponent = getRuleNumber(headerStream.entries.get('BitsPerComponent'));
+        addViolations(ws, evaluateX1aImage(headerStream, xobjLocation, imageBitsPerComponent));
         addViolations(ws, evaluateX1aTransparency(headerStream, xobjLocation, 'image'));
       }
       const imageMaskNode = headerStream.entries.get('ImageMask');
@@ -3713,7 +3743,8 @@ const buildScope = async (
     checkNodeNameLimits(ws, shadingNode, shadingLocation);
     if (shadingNode.kind === 'stream') await runStreamRules(ws, shadingNode, shadingLocation);
     if (ws.profile === 'pdfx1a') {
-      addViolations(ws, evaluateX1aShading(shadingNode, shadingLocation));
+      const resolvedShadingType = await resolveX1aShadingType(ws, shadingNode, shadingLocation);
+      addViolations(ws, evaluateX1aShading(shadingNode, shadingLocation, resolvedShadingType));
     }
     const shadingEntries = getRuleEntries(shadingNode);
     if (shadingEntries === undefined) continue;
@@ -4716,7 +4747,8 @@ const processShadingRef = async (
   checkNodeNameLimits(ws, shading, location);
   if (shading.kind === 'stream') await runStreamRules(ws, shading, location);
   if (ws.profile === 'pdfx1a') {
-    addViolations(ws, evaluateX1aShading(shading, location));
+    const resolvedShadingType = await resolveX1aShadingType(ws, shading, location);
+    addViolations(ws, evaluateX1aShading(shading, location, resolvedShadingType));
   }
   const entries = getRuleEntries(shading);
   if (entries === undefined) return;

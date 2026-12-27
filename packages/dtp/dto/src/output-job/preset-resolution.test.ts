@@ -210,6 +210,24 @@ describe("resolveOutputPresetOptions", () => {
     });
   });
 
+  it("X1A-F02: preserves assumeSrgbForUntaggedRgb and rejectLegacyAi from request pdfx1a", () => {
+    const preset = makePreset({ pdfStandard: "NONE" });
+    const resolved = resolveOutputPresetOptions(preset, {
+      pdfx1a: {
+        outputIntent: "fogra39",
+        assumeSrgbForUntaggedRgb: false,
+        rejectLegacyAi: true,
+      },
+    });
+    expect(resolved.pdfx1a).toEqual({
+      outputIntent: "fogra39",
+      assumeSrgbForUntaggedRgb: false,
+      rejectLegacyAi: true,
+    });
+    expect("assumeSrgbForUntaggedRgb" in (resolved.pdfx1a ?? {})).toBe(true);
+    expect("rejectLegacyAi" in (resolved.pdfx1a ?? {})).toBe(true);
+  });
+
   it("keeps flatten fields omitted when a PDFX1A preset stores null and request omits them", () => {
     const preset = makePreset({
       pdfStandard: "PDFX1A",
@@ -286,6 +304,26 @@ describe("resolveOutputPresetOptions", () => {
     });
     expect("spotColorPolicy" in (resolved.pdfx1a ?? {})).toBe(false);
     expect("flattenDpi" in (resolved.pdfx1a ?? {})).toBe(false);
+  });
+
+  it("X1A-F03: rejects Gray/RGB OutputIntent presets for PDFX1A preset resolution", () => {
+    for (const nonCmykIntent of ["wan-ifra-newspaper26v5-gray", "srgb-iec61966-2-1"]) {
+      const preset = makePreset({
+        pdfStandard: "PDFX1A",
+        pdfx4OutputIntent: nonCmykIntent,
+      });
+      try {
+        resolveOutputPresetOptions(preset);
+        expect.unreachable("expected HttpError");
+      } catch (error) {
+        expect(error).toBeInstanceOf(HttpError);
+        if (error instanceof HttpError) {
+          expect(error.status).toBe(422);
+          expect(error.code).toBe(ErrorCode.PRESET_OPTION_CONFLICT);
+          expect(error.message).toBe("PDF/X-1a:2001 프리셋에 알려진 ICC 프로파일이 없습니다.");
+        }
+      }
+    }
   });
 
   it("throws 422 PRESET_OPTION_CONFLICT for a PDFX1A preset with null or invalid output intent", () => {
@@ -510,6 +548,8 @@ describe("exportPdfOptionsSchema", () => {
       pdfx1a: { outputIntent: "fogra39", spotColorPolicy: "preserve", flattenDpi: 600, flattenQuality: 90 },
     }).pdfx1a).toEqual({ outputIntent: "fogra39", spotColorPolicy: "preserve", flattenDpi: 600, flattenQuality: 90 });
     expect(exportPdfOptionsSchema.safeParse({ pdfx1a: { outputIntent: "unknown" } }).success).toBe(false);
+    expect(exportPdfOptionsSchema.safeParse({ pdfx1a: { outputIntent: "wan-ifra-newspaper26v5-gray" } }).success).toBe(false);
+    expect(exportPdfOptionsSchema.safeParse({ pdfx1a: { outputIntent: "srgb-iec61966-2-1" } }).success).toBe(false);
     expect(exportPdfOptionsSchema.safeParse({ pdfx1a: { outputIntent: "fogra39", extra: true } }).success).toBe(false);
     expect(exportPdfOptionsSchema.safeParse({ pdfx1a: { outputIntent: "fogra39", flattenDpi: 50 } }).success).toBe(false);
     expect(

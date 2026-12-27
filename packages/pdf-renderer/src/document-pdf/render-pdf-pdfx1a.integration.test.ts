@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { afterAll, describe, expect, it } from 'vitest';
 import { PDFDict, PDFDocument, PDFName, PDFStream, cmyk } from 'pdf-lib';
-import type { FrameData, PrintPostData } from 'layout-element/engine';
+import type { FrameData, PrintPostData, TextFrameData } from 'layout-element/engine';
+import { readPageContentText } from './__test__/stream-text.js';
 import { loadPdfx4OutputIntent } from './pdfx4/output-intent-presets.js';
 import { renderPdf } from './render-pdf.js';
 import { resolveFlattenPdfBin } from './flatten-pdf.js';
@@ -209,7 +210,7 @@ describe.skipIf(!hasFlattenBinary || !hasFont)('renderPdf — PDF/X-1a 통합 (�
       family: 'Myoungjo',
       base64Data: readFileSync(FONT_PATH).toString('base64'),
     };
-    const postData: PrintPostData<FrameData>[] = [
+    const postData: PrintPostData[] = [
       {
         rect: { x: 10, y: 10, width: 100, height: 100 },
         backgroundColor: { c: 100, m: 0, y: 50, k: 0 },
@@ -225,17 +226,26 @@ describe.skipIf(!hasFlattenBinary || !hasFont)('renderPdf — PDF/X-1a 통합 (�
         rect: { x: 15, y: 90, width: 90, height: 18 },
         opacity: 0.7,
         chars: [...'한글투명도테스트'].map((ch, idx) => ({
-          ch,
-          x: idx * 5,
-          y: 0,
-          width: 5,
-          height: 8,
-          fontSize: 12,
+          char: ch,
+          rect: { x: 15 + idx * 5, y: 90, width: 5, height: 8 },
           fontFamily: 'Myoungjo',
-          color: { c: 0, m: 0, y: 0, k: 100 },
+          fontSize: 8,
+          fontWeight: 400,
+          fontStyle: 'normal' as const,
+          widthRatio: 1,
+          letterSpacing: 0,
+          spaceRatio: 0.5,
+          color: { c: 0, m: 0, y: 0, k: 255 },
+          outline: 0,
+          outlineColor: { c: 0, m: 0, y: 0, k: 255 },
         })),
-        data: { type: 'text', id: 'f-cjk', left: 15, top: 90, width: 90, height: 18 },
-      } as unknown as PrintPostData<FrameData>,
+        data: {
+          type: 'text-frame',
+          id: 'f-cjk',
+          content: '한글투명도테스트',
+          textStyle: { fontFamily: 'Myoungjo', fontSize: 8 },
+        } satisfies TextFrameData,
+      },
     ];
 
     // Pre-flatten baseline (normal mode)
@@ -262,8 +272,17 @@ describe.skipIf(!hasFlattenBinary || !hasFont)('renderPdf — PDF/X-1a 통합 (�
       })(),
     });
 
-    const baseImg = await renderPdfToRgb(baseline.finalPdfPath, 72);
-    const flatImg = await renderPdfToRgb(x1a.finalPdfPath, 72);
+    // The pre-flatten baseline must actually contain embedded Myoungjo glyph
+    // draws and the /ca 0.7 transparency state (guards against a silent no-op
+    // text item that never renders).
+    const baselineDoc = await PDFDocument.load(await readFile(baseline.finalPdfPath));
+    expect(readPageContentText(baselineDoc, 0)).toMatch(/\b(Tj|TJ)\b/);
+    const baselineRaw = (await readFile(baseline.finalPdfPath)).toString('latin1');
+    expect(baselineRaw).toMatch(/\/FontFile[23]?\b/);
+    expect(baselineRaw).toMatch(/\/ca\s+0\.7\b/);
+
+    const baseImg = await renderPdfToRgb(baseline.finalPdfPath, 150);
+    const flatImg = await renderPdfToRgb(x1a.finalPdfPath, 150);
     expect(flatImg.width).toBe(baseImg.width);
     expect(flatImg.height).toBe(baseImg.height);
 
@@ -276,6 +295,26 @@ describe.skipIf(!hasFlattenBinary || !hasFont)('renderPdf — PDF/X-1a 통합 (�
     const innerX = Math.round((60 / 120) * flatImg.width);
     const innerY = Math.round((60 / 120) * flatImg.height);
     expect(colorDistance(sampleRgbAt(baseImg, innerX, innerY), sampleRgbAt(flatImg, innerX, innerY))).toBeLessThan(25);
+
+    // The CJK text band (15–60mm x, 90–98mm y) must contain actual dark glyph
+    // pixels in both the baseline and flattened PDFs, proving the text-frame
+    // item was drawn rather than skipped.
+    const countDarkPixelsInTextBand = (img: { width: number; height: number; pixels: Buffer }): number => {
+      const x0 = Math.floor((15 / 120) * img.width);
+      const x1 = Math.ceil((60 / 120) * img.width);
+      const y0 = Math.floor((90 / 120) * img.height);
+      const y1 = Math.ceil((98 / 120) * img.height);
+      let count = 0;
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const [r, g, b] = sampleRgbAt(img, x, y);
+          if (Math.max(r, g, b) < 150) count++;
+        }
+      }
+      return count;
+    };
+    expect(countDarkPixelsInTextBand(baseImg)).toBeGreaterThan(1000);
+    expect(countDarkPixelsInTextBand(flatImg)).toBeGreaterThan(1000);
 
     expect(await collectForbiddenKeys(x1a.finalPdfPath)).toEqual([]);
     const report = await validatePdfx1a(x1a.finalPdfPath, { qpdfCheck: true });

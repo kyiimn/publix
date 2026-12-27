@@ -975,6 +975,7 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
       }
       repairIndirectLengthStreamsForPdfLib(loadedArtworkDoc, srcPdfBytes);
       let normalizedAlternateCount = 0;
+      let strippedUnusedIccCount = 0;
       if (artworkProfile === 'pdfx4') {
         normalizedAlternateCount = normalizeImageAlternatesForPdfx4(loadedArtworkDoc);
         if (normalizedAlternateCount > 0) {
@@ -985,15 +986,15 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
         }
       }
       if (artworkProfile === 'pdfx1a') {
-        const strippedCount = stripUnusedIccColorSpaces(loadedArtworkDoc);
-        if (strippedCount > 0) {
+        strippedUnusedIccCount = stripUnusedIccColorSpaces(loadedArtworkDoc);
+        if (strippedUnusedIccCount > 0) {
           logger.debug('Stripped unused /ICCBased entries from normalized PDF/X-1a artwork page', {
             inputPath,
-            strippedCount,
+            strippedCount: strippedUnusedIccCount,
           });
         }
       }
-      const lintBytes = normalizedAlternateCount > 0
+      const lintBytes = normalizedAlternateCount > 0 || strippedUnusedIccCount > 0
         ? await loadedArtworkDoc.save({ useObjectStreams: false })
         : srcPdfBytes;
       const lintColorSpace = artworkTargetColorSpace === 'Gray'

@@ -1,7 +1,14 @@
 import { copyFile, mkdir, unlink } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { createLogger } from "@publix/core";
-import { resolvePdfx1aFlattenSettings } from "@publix/dto";
+import {
+  PDFX1A_MAX_FLATTEN_DPI,
+  PDFX1A_MAX_FLATTEN_QUALITY,
+  PDFX1A_MIN_FLATTEN_DPI,
+  PDFX1A_MIN_FLATTEN_QUALITY,
+  isPdfx1aOutputIntentPresetId,
+  resolvePdfx1aFlattenSettings,
+} from "@publix/dto";
 import {
   createLocalFileBookDataSourceAdapter,
   generateBookPdf,
@@ -24,6 +31,10 @@ type CliArgs = {
   pdfx1a?: string;
   spotColorPolicy?: "convert-to-process" | "preserve";
   jpxPolicy?: "reencode" | "preserve";
+  flattenDpi?: number;
+  flattenQuality?: number;
+  assumeSrgbForUntaggedRgb?: boolean;
+  rejectLegacyAi?: boolean;
 };
 
 /**
@@ -57,7 +68,7 @@ const parseArgs = (argv: readonly string[]): CliArgs => {
   const companyUid = values.get("company");
   if (book === undefined || out === undefined || companyUid === undefined) {
     throw new Error(
-      "Usage: render-pubxbook-cli --book <path.pubxbook> --out <out.pdf> --company <companyUid> [--title <titleUid>] [--pdfx4 <presetId> | --pdfx1a <presetId>] [--spot-color-policy <convert-to-process|preserve>] [--jpx-policy <reencode|preserve>]",
+      "Usage: render-pubxbook-cli --book <path.pubxbook> --out <out.pdf> --company <companyUid> [--title <titleUid>] [--pdfx4 <presetId> | --pdfx1a <presetId>] [--spot-color-policy <convert-to-process|preserve>] [--jpx-policy <reencode|preserve>] [--flatten-dpi <72..2400>] [--flatten-quality <0..100>] [--assume-srgb-for-untagged-rgb <true|false>] [--reject-legacy-ai <true|false>]",
     );
   }
   const pdfx4 = values.get("pdfx4");
@@ -65,6 +76,54 @@ const parseArgs = (argv: readonly string[]): CliArgs => {
   if (pdfx4 !== undefined && pdfx1a !== undefined) {
     throw new Error("--pdfx4 and --pdfx1a are mutually exclusive");
   }
+  if (pdfx1a !== undefined && !isPdfx1aOutputIntentPresetId(pdfx1a)) {
+    throw new Error(
+      `--pdfx1a must be a CMYK OutputIntent preset (got ${pdfx1a})`,
+    );
+  }
+  const parseBooleanFlag = (raw: string, flag: string): boolean => {
+    if (raw === "true") return true;
+    if (raw === "false") return false;
+    throw new Error(`${flag} must be true or false`);
+  };
+  const parseIntegerFlag = (
+    raw: string,
+    flag: string,
+    min: number,
+    max: number,
+  ): number => {
+    const parsed = Number(raw);
+    if (raw.trim() === "" || !Number.isInteger(parsed) || parsed < min || parsed > max) {
+      throw new Error(`${flag} must be an integer in ${min}..${max} (got ${raw})`);
+    }
+    return parsed;
+  };
+  const flattenDpiRaw = values.get("flatten-dpi");
+  const flattenDpi = flattenDpiRaw === undefined
+    ? undefined
+    : parseIntegerFlag(
+        flattenDpiRaw,
+        "--flatten-dpi",
+        PDFX1A_MIN_FLATTEN_DPI,
+        PDFX1A_MAX_FLATTEN_DPI,
+      );
+  const flattenQualityRaw = values.get("flatten-quality");
+  const flattenQuality = flattenQualityRaw === undefined
+    ? undefined
+    : parseIntegerFlag(
+        flattenQualityRaw,
+        "--flatten-quality",
+        PDFX1A_MIN_FLATTEN_QUALITY,
+        PDFX1A_MAX_FLATTEN_QUALITY,
+      );
+  const assumeSrgbRaw = values.get("assume-srgb-for-untagged-rgb");
+  const assumeSrgbForUntaggedRgb = assumeSrgbRaw === undefined
+    ? undefined
+    : parseBooleanFlag(assumeSrgbRaw, "--assume-srgb-for-untagged-rgb");
+  const rejectLegacyAiRaw = values.get("reject-legacy-ai");
+  const rejectLegacyAi = rejectLegacyAiRaw === undefined
+    ? undefined
+    : parseBooleanFlag(rejectLegacyAiRaw, "--reject-legacy-ai");
   const spotColorPolicyRaw = values.get("spot-color-policy");
   let spotColorPolicy: "convert-to-process" | "preserve" | undefined;
   if (spotColorPolicyRaw !== undefined) {
@@ -96,6 +155,10 @@ const parseArgs = (argv: readonly string[]): CliArgs => {
     ...(pdfx1a !== undefined && { pdfx1a }),
     ...(spotColorPolicy !== undefined && { spotColorPolicy }),
     ...(jpxPolicy !== undefined && { jpxPolicy }),
+    ...(flattenDpi !== undefined && { flattenDpi }),
+    ...(flattenQuality !== undefined && { flattenQuality }),
+    ...(assumeSrgbForUntaggedRgb !== undefined && { assumeSrgbForUntaggedRgb }),
+    ...(rejectLegacyAi !== undefined && { rejectLegacyAi }),
   };
 };
 
@@ -119,19 +182,31 @@ const buildCliPdfxOptions = async (
     documentTitle: args.titleUid ?? args.companyUid,
     documentKey: args.book,
     ...(args.spotColorPolicy !== undefined && { spotColorPolicy: args.spotColorPolicy }),
+    ...(args.assumeSrgbForUntaggedRgb !== undefined && {
+      assumeSrgbForUntaggedRgb: args.assumeSrgbForUntaggedRgb,
+    }),
+    ...(args.rejectLegacyAi !== undefined && { rejectLegacyAi: args.rejectLegacyAi }),
   };
   if (args.pdfx4 !== undefined) {
     return {
       pdfx: {
         ...shared,
         ...(args.jpxPolicy !== undefined && { jpxPolicy: args.jpxPolicy }),
+        ...(process.env.PDFX4_QPDF_CHECK === "true" && { qpdfCheck: true }),
       },
     };
   }
   return {
     pdfx1a: {
       ...shared,
-      flatten: resolvePdfx1aFlattenSettings({ env: process.env }),
+      flatten: resolvePdfx1aFlattenSettings({
+        override: {
+          ...(args.flattenDpi !== undefined && { flattenDpi: args.flattenDpi }),
+          ...(args.flattenQuality !== undefined && { flattenQuality: args.flattenQuality }),
+        },
+        env: process.env,
+      }),
+      ...(process.env.PDFX1A_QPDF_CHECK === "true" && { qpdfCheck: true }),
     },
   };
 };

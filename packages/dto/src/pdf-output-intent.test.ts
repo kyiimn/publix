@@ -19,7 +19,11 @@ import {
   PDFX1A_MAX_FLATTEN_QUALITY,
   PDFX1A_MIN_FLATTEN_DPI,
   PDFX1A_MIN_FLATTEN_QUALITY,
+  PDF_X1A_OUTPUT_INTENT_PRESET_IDS,
+  PDF_X1A_OUTPUT_INTENT_PRESET_OPTIONS,
   PRESS_TIFF_CONFLICT_MESSAGE,
+  isPdfx1aOutputIntentPresetId,
+  pdfx1aOutputIntentPresetIdSchema,
   refineOutputPdfxConfig,
   resolvePdfx1aFlattenSettings,
   sanitizeFilenameSegment,
@@ -247,7 +251,17 @@ describe('pdf-output-intent helpers', () => {
         pdfStandard: 'PDFX1A',
         pdfx4OutputIntent: 'bad-preset',
       }),
-    ).toContain('PDF/X-1a:2001를 사용하려면');
+    ).toContain('CMYK ICC 프로파일');
+    for (const nonCmykIntent of ['wan-ifra-newspaper26v5-gray', 'srgb-iec61966-2-1']) {
+      expect(
+        validatePdfxOutputState({
+          enablePressPdf: true,
+          enableTiff: false,
+          pdfStandard: 'PDFX1A',
+          pdfx4OutputIntent: nonCmykIntent,
+        }),
+      ).toBe('PDF/X-1a:2001는 CMYK ICC 프로파일만 사용할 수 있습니다.');
+    }
     expect(
       validatePdfxOutputState({
         enablePressPdf: true,
@@ -321,6 +335,29 @@ describe('pdf-output-intent helpers', () => {
         pdfx1aFlattenQuality: null,
       }),
     ).toBeNull();
+  });
+
+  it('X1A-F03: exposes CMYK-only PDF/X-1a OutputIntent presets and validates them', () => {
+    expect(PDF_X1A_OUTPUT_INTENT_PRESET_IDS).toEqual([
+      'wan-ifra-newspaper26v5',
+      'fogra39',
+      'japan-color-2001-coated',
+    ]);
+    expect(PDF_X1A_OUTPUT_INTENT_PRESET_OPTIONS.map((option) => option.value)).toEqual([
+      ...PDF_X1A_OUTPUT_INTENT_PRESET_IDS,
+    ]);
+    expect(PDF_X1A_OUTPUT_INTENT_PRESET_OPTIONS.every((option) => option.label.length > 0)).toBe(true);
+
+    expect(isPdfx1aOutputIntentPresetId('wan-ifra-newspaper26v5')).toBe(true);
+    expect(isPdfx1aOutputIntentPresetId('fogra39')).toBe(true);
+    expect(isPdfx1aOutputIntentPresetId('japan-color-2001-coated')).toBe(true);
+    expect(isPdfx1aOutputIntentPresetId('wan-ifra-newspaper26v5-gray')).toBe(false);
+    expect(isPdfx1aOutputIntentPresetId('srgb-iec61966-2-1')).toBe(false);
+    expect(isPdfx1aOutputIntentPresetId(null)).toBe(false);
+
+    expect(pdfx1aOutputIntentPresetIdSchema.safeParse('fogra39').success).toBe(true);
+    expect(pdfx1aOutputIntentPresetIdSchema.safeParse('wan-ifra-newspaper26v5-gray').success).toBe(false);
+    expect(pdfx1aOutputIntentPresetIdSchema.safeParse('srgb-iec61966-2-1').success).toBe(false);
   });
 
   it('refines output PDF/X config with expected issue paths', () => {

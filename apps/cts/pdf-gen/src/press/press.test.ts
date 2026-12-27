@@ -1357,6 +1357,60 @@ describe('WP-16: assumeSrgbForUntaggedRgb / rejectLegacyAi propagation', () => {
     }
   });
 
+  it('X1A-F09: PDFX1A_* env vars take precedence over PDFX4_* fallbacks for PDF/X-1a targets', async () => {
+    mockParseOutputTarget.mockReturnValue({ type: 'LOCAL', filename: 'press' });
+    mockLoadPdfx4OutputIntent.mockResolvedValue({ outputConditionIdentifier: 'FOGRA39', iccProfile: new Uint8Array([1]) });
+    mockGenerateDocumentPdf.mockResolvedValue({ pdfPath: '/tmp/x1a-env.pdf', pageCount: 1 });
+    const keys = [
+      'PDFX1A_ASSUME_SRGB_FOR_UNTAGGED_RGB',
+      'PDFX4_ASSUME_SRGB_FOR_UNTAGGED_RGB',
+      'PDFX1A_REJECT_LEGACY_AI',
+      'PDFX4_REJECT_LEGACY_AI',
+    ] as const;
+    const previous = new Map<string, string | undefined>();
+    for (const key of keys) previous.set(key, process.env[key]);
+    try {
+      for (const key of keys) delete process.env[key];
+      process.env.PDFX4_ASSUME_SRGB_FOR_UNTAGGED_RGB = 'true';
+      process.env.PDFX4_REJECT_LEGACY_AI = 'false';
+      process.env.PDFX1A_ASSUME_SRGB_FOR_UNTAGGED_RGB = 'false';
+      process.env.PDFX1A_REJECT_LEGACY_AI = 'true';
+
+      await generatePressPdf(targetWithPdfx({ pdfStandardRaw: 'PDFX1A' }));
+      let renderArg = mockGenerateDocumentPdf.mock.calls[0]?.[0] as { pdfx1a?: Record<string, unknown> };
+      expect(renderArg.pdfx1a).toEqual(expect.objectContaining({
+        assumeSrgbForUntaggedRgb: false,
+        rejectLegacyAi: true,
+      }));
+
+      delete process.env.PDFX1A_ASSUME_SRGB_FOR_UNTAGGED_RGB;
+      delete process.env.PDFX1A_REJECT_LEGACY_AI;
+      mockGenerateDocumentPdf.mockClear();
+      await generatePressPdf(targetWithPdfx({ pdfStandardRaw: 'PDFX1A' }));
+      renderArg = mockGenerateDocumentPdf.mock.calls[0]?.[0] as { pdfx1a?: Record<string, unknown> };
+      expect(renderArg.pdfx1a).toEqual(expect.objectContaining({
+        assumeSrgbForUntaggedRgb: true,
+        rejectLegacyAi: false,
+      }));
+
+      process.env.PDFX1A_ASSUME_SRGB_FOR_UNTAGGED_RGB = 'false';
+      process.env.PDFX1A_REJECT_LEGACY_AI = 'true';
+      mockGenerateDocumentPdf.mockClear();
+      await generatePressPdf(targetWithPdfx({ pdfStandardRaw: 'PDFX4' }));
+      const x4Arg = mockGenerateDocumentPdf.mock.calls[0]?.[0] as { pdfx?: Record<string, unknown> };
+      expect(x4Arg.pdfx).toEqual(expect.objectContaining({
+        assumeSrgbForUntaggedRgb: true,
+        rejectLegacyAi: false,
+      }));
+    } finally {
+      for (const key of keys) {
+        const prev = previous.get(key);
+        if (prev === undefined) delete process.env[key];
+        else process.env[key] = prev;
+      }
+    }
+  });
+
   it('EX-15: propagates jpxPolicy from output override/env and defaults to reencode', async () => {
     mockParseOutputTarget.mockReturnValue({ type: 'LOCAL', filename: 'press' });
     mockLoadPdfx4OutputIntent.mockResolvedValue({ outputConditionIdentifier: 'FOGRA39', iccProfile: new Uint8Array([1]) });

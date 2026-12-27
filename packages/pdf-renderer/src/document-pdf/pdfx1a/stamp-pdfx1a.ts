@@ -72,7 +72,14 @@ export const assertValidPdfx1aOutputIntent = (
   } else if (outputIntent.outputCondition === undefined || outputIntent.outputCondition.trim().length === 0) {
     throw new Error('OutputIntent outputCondition is required when registryName is absent');
   }
-  return assertValidOutputIntentIcc(outputIntent.iccProfile);
+  const iccInfo = assertValidOutputIntentIcc(outputIntent.iccProfile);
+  const iccMajor = iccInfo.iccVersionBytes[0] ?? 0;
+  if (iccMajor !== 2) {
+    throw new Error(
+      `PDF/X-1a OutputIntent ICC profile must be ICC v2 (got version ${iccInfo.version})`,
+    );
+  }
+  return iccInfo;
 };
 
 /** Options accepted by {@link stampPdfx1a}. */

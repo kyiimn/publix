@@ -166,6 +166,21 @@ describe('pdfx1a rules — ExtGState profile 분기 (R-X1A-TRANSPARENCY/R-X1A-EX
     expect(ruleIds(evaluateExtGState(dict({ TR2: name('Default') }), 'a', 'pdfx4'))).not.toContain('R-X1A-EXTGSTATE');
     expect(ruleIds(evaluateExtGState(dict({ TR2: name('Default') }), 'a', 'pdfx1a'))).toContain('R-X1A-EXTGSTATE');
   });
+
+  it('X1A-F05: ExtGState /TK true·false는 R-X1A-TRANSPARENCY 위반이다', () => {
+    for (const value of [true, false]) {
+      const violations = evaluateExtGState(
+        dict({ TK: { kind: 'boolean', value } }),
+        'GS1',
+        'pdfx1a',
+      );
+      expect(
+        violations.some(
+          (v) => v.ruleId === 'R-X1A-TRANSPARENCY' && v.message === 'ExtGState must not contain /TK',
+        ),
+      ).toBe(true);
+    }
+  });
 });
 
 describe('pdfx1a rules — 콘텐츠 연산자 profile 분기 (R-X1A-OPERATOR)', () => {
@@ -334,5 +349,37 @@ describe('pdfx1a rules — 감사 보완 회귀 테스트', () => {
     };
     expect(ruleIds(evaluateInlineImage(inlineDict({ CS: indexedBad, BPC: cnum(8) }), baseCtx(), 'pdfx1a')))
       .toContain('R-X1A-CS-BASE');
+  });
+
+  it('X1A-F08: 인라인 Indexed(Separation)는 convert-to-process 정책에서 R-CS-SPOT 위반이다', () => {
+    const inlineDict = (entries: Record<string, ContentOperand>): Map<string, ContentOperand> =>
+      new Map(Object.entries(entries));
+    const indexedSeparation: ContentOperand = {
+      kind: 'array',
+      items: [
+        cname('Indexed'),
+        {
+          kind: 'array',
+          items: [
+            cname('Separation'),
+            cname('Spot'),
+            cname('DeviceCMYK'),
+            { kind: 'dict', entries: new Map([['FunctionType', cnum(2)]]) },
+          ],
+        },
+        cnum(1),
+        strOperand('\x00\xff'),
+      ],
+    };
+    expect(ruleIds(evaluateInlineImage(
+      inlineDict({ CS: indexedSeparation, BPC: cnum(8) }),
+      baseCtx({ spotColorPolicy: 'convert-to-process' }),
+      'pdfx1a',
+    ))).toContain('R-CS-SPOT');
+    expect(ruleIds(evaluateInlineImage(
+      inlineDict({ CS: indexedSeparation, BPC: cnum(8) }),
+      baseCtx({ spotColorPolicy: 'preserve' }),
+      'pdfx1a',
+    ))).not.toContain('R-CS-SPOT');
   });
 });

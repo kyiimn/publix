@@ -1552,5 +1552,39 @@ describe('pdf-resource-walker — profile pdfx1a', () => {
     expect(result.violations.some((v) => v.ruleId === 'R-X1A-TRANSPARENCY' && v.message.includes('Pattern must not contain /Group'))).toBe(true);
     expect(result.violations.some((v) => v.ruleId === 'R-ANNOT' && v.message.includes('PDF/X-1a:2001'))).toBe(true);
   });
+
+  it('X1A-F08: 간접 /ShadingType 4는 pdfx1a에서 R-X1A-SHADING 위반이다', async () => {
+    const objects: ObjectStore = new Map();
+    objects.set('920 0 R', num(4));
+    objects.set('921 0 R', dict({
+      ShadingType: ref('920 0 R'),
+      ColorSpace: name('DeviceCMYK'),
+      Coords: arr([num(0), num(0), num(10), num(0)]),
+    }));
+    objects.set('922 0 R', dict({
+      ShadingType: ref('920 0 R'),
+      ColorSpace: name('DeviceCMYK'),
+      Coords: arr([num(0), num(0), num(10), num(0)]),
+    }));
+    objects.set('923 0 R', dict({
+      Type: name('Pattern'),
+      PatternType: num(2),
+      Shading: ref('922 0 R'),
+    }));
+    objects.set('924 0 R', stream({}, Buffer.from('/P1 scn', 'latin1')));
+    const resources = dict({
+      Shading: dict({ Sh1: ref('921 0 R') }),
+      Pattern: dict({ P1: ref('923 0 R') }),
+    });
+    const catalog = buildDocument(objects, [{
+      entries: { Type: name('Page'), Contents: ref('924 0 R') },
+      resources,
+    }]);
+    const result = await walkPdfDocument(catalog, makeReader(objects), { mode: 'final', profile: 'pdfx1a' });
+    const shadingViolations = result.violations.filter(
+      (v) => v.ruleId === 'R-X1A-SHADING' && v.message.includes('ShadingType'),
+    );
+    expect(shadingViolations.length).toBeGreaterThanOrEqual(2);
+  });
 });
 

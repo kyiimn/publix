@@ -628,6 +628,50 @@ describe('imageToPdfSnippet — PDF/X-4 artwork lint·그룹 보존', () => {
       lintSpy.mockRestore();
     }
   });
+
+  it('X1A-F01: 미사용 /ICCBased 리소스가 있는 PDF/X-1a 아트워크는 정리된 바이트로 린트를 통과한다', async () => {
+    const dir = await tempDir();
+    const inputPath = join(dir, 'orphan-icc.pdf');
+    const makeOrphanIccPdf = async (): Promise<Uint8Array> => {
+      const doc = await PDFDocument.create();
+      const page = doc.addPage([100, 100]);
+      const ctx = doc.context;
+      const iccRef = ctx.register(ctx.flateStream(ICC_BYTES, { N: 4 }));
+      const resources = PDFDict.withContext(ctx);
+      resources.set(
+        PDFName.of('ColorSpace'),
+        ctx.obj({ CS_ORPHAN: [PDFName.of('ICCBased'), iccRef] }),
+      );
+      page.node.set(PDFName.of('Resources'), resources);
+      page.node.set(
+        PDFName.of('Contents'),
+        ctx.register(ctx.stream(Buffer.from('0 0 0 1 k 0 0 10 10 re f', 'latin1'))),
+      );
+      return doc.save({ useObjectStreams: false });
+    };
+    const rawBytes = await makeOrphanIccPdf();
+    await writeFile(inputPath, rawBytes);
+    mocks.convertWriter = async (outputPath) => writeFile(outputPath, rawBytes);
+
+    const x1aArtwork = { pdfx4: { ...artwork.pdfx4, profile: 'pdfx1a' as const } };
+    const { lintPdfx4ArtworkFile } = await import('./pdfx4/lint-pdf-doc.js');
+    const rawViolations = await lintPdfx4ArtworkFile(rawBytes, {
+      outputIntentProfileId: artwork.pdfx4.outputIntentProfileId,
+      profile: 'pdfx1a',
+      outputIntentColorSpace: 'DeviceCMYK',
+    });
+    expect(rawViolations.map((v) => v.ruleId)).toContain('R-X1A-CS-ALLOW');
+
+    const snippetPath = await imageToPdfSnippet(inputPath, snippetInput, { artwork: x1aArtwork });
+    try {
+      const snippetDoc = await PDFDocument.load(await readFile(snippetPath));
+      expect(snippetDoc.getPageCount()).toBe(1);
+      const snippetRaw = (await readFile(snippetPath)).toString('latin1');
+      expect(snippetRaw).not.toContain('CS_ORPHAN');
+    } finally {
+      await rm(snippetPath, { force: true });
+    }
+  });
 });
 
 describe('WP-06: normalized EPS transparency /Group /RGB rejection', () => {

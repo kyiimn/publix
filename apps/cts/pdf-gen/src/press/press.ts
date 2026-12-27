@@ -123,6 +123,13 @@ const buildPressPdfxOptions = async (
     if (explicitValue !== undefined) return explicitValue;
     return parse(envValue, 'env') ?? 'reencode';
   };
+  const isPdfx1a = pdfStandard === 'PDFX1A';
+  const assumeSrgbEnvName = isPdfx1a
+    ? 'PDFX1A_ASSUME_SRGB_FOR_UNTAGGED_RGB'
+    : 'PDFX4_ASSUME_SRGB_FOR_UNTAGGED_RGB';
+  const rejectLegacyAiEnvName = isPdfx1a
+    ? 'PDFX1A_REJECT_LEGACY_AI'
+    : 'PDFX4_REJECT_LEGACY_AI';
   const shared = {
     outputIntent,
     documentTitle: target.uid,
@@ -130,15 +137,20 @@ const buildPressPdfxOptions = async (
     spotColorPolicy,
     assumeSrgbForUntaggedRgb: resolveBooleanSetting(
       target.output.assumeSrgbForUntaggedRgb,
-      process.env.PDFX4_ASSUME_SRGB_FOR_UNTAGGED_RGB,
+      isPdfx1a
+        ? (process.env.PDFX1A_ASSUME_SRGB_FOR_UNTAGGED_RGB
+            ?? process.env.PDFX4_ASSUME_SRGB_FOR_UNTAGGED_RGB)
+        : process.env.PDFX4_ASSUME_SRGB_FOR_UNTAGGED_RGB,
       true,
-      'PDFX4_ASSUME_SRGB_FOR_UNTAGGED_RGB',
+      assumeSrgbEnvName,
     ),
     rejectLegacyAi: resolveBooleanSetting(
       target.output.rejectLegacyAi,
-      process.env.PDFX4_REJECT_LEGACY_AI,
+      isPdfx1a
+        ? (process.env.PDFX1A_REJECT_LEGACY_AI ?? process.env.PDFX4_REJECT_LEGACY_AI)
+        : process.env.PDFX4_REJECT_LEGACY_AI,
       false,
-      'PDFX4_REJECT_LEGACY_AI',
+      rejectLegacyAiEnvName,
     ),
   };
   if (pdfStandard === 'PDFX4') {

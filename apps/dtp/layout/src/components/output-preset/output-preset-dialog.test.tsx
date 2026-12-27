@@ -969,6 +969,52 @@ describe('OutputPresetDialog — PDF/X-4 UI', () => {
 });
 
 describe('OutputPresetDialog — PDF/X-1a UI', () => {
+  it('X1A-F03: PDF/X-1a ICC 프로파일 선택에는 CMYK 프리셋만 노출된다', async () => {
+    const fresh = makePresetResponse({
+      pdfStandard: 'PDFX1A',
+      pdfx4OutputIntent: 'fogra39',
+    });
+    render(
+      <OutputPresetDialog
+        open
+        preset={fresh}
+        onOpenChange={vi.fn()}
+        onSaved={vi.fn()}
+        onLoadData={vi.fn(async () => fresh)}
+        onSubmit={vi.fn(async () => undefined)}
+        onDelete={vi.fn(async () => undefined)}
+      />,
+    );
+    await waitFor(() => {
+      expect(screen.getByRole('combobox', { name: 'PDF 표준' }).textContent).toContain('PDF/X-1a:2001');
+    });
+    fireEvent.click(screen.getByRole('combobox', { name: 'ICC 프로파일' }));
+    await waitFor(() => {
+      expect(screen.getByRole('option', { name: 'FOGRA39 (ISO Coated v2 ECI)' })).toBeTruthy();
+    });
+    expect(screen.queryByRole('option', { name: /Grayscale/ })).toBeNull();
+    expect(screen.queryByRole('option', { name: /sRGB/ })).toBeNull();
+  });
+
+  it('X1A-F03: PDF/X-4에서 Gray/RGB 프리셋을 고른 뒤 PDF/X-1a로 전환하면 ICC 선택을 초기화한다', async () => {
+    render(
+      <OutputPresetDialog
+        open
+        onOpenChange={vi.fn()}
+        onSaved={vi.fn()}
+        onLoadData={vi.fn(async () => makePresetResponse())}
+        onSubmit={vi.fn(async () => undefined)}
+        onDelete={vi.fn(async () => undefined)}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText(/프리셋명/), { target: { value: '전환 테스트' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: '인쇄 PDF' }));
+    await pickOption('PDF 표준', 'PDF/X-4');
+    await pickOption('ICC 프로파일', 'sRGB IEC61966-2.1');
+    await pickOption('PDF 표준', 'PDF/X-1a:2001');
+    expect(screen.getByRole('combobox', { name: 'ICC 프로파일' }).textContent).toContain('ICC 프로파일을 선택하세요');
+  });
+
   it('PDF/X-1a를 선택하면 평탄화 입력을 표시하고 저장 시 값을 보낸다', async () => {
     const onSubmit = vi.fn(async (_payload: unknown) => undefined);
     render(

@@ -1,6 +1,7 @@
 import { ErrorCode, HttpError } from "@publix/core";
 import {
   isPdfOutputIntentPresetId,
+  isPdfx1aOutputIntentPresetId,
   isSpotColorPolicy,
   PDFX1A_FLATTEN_DPI_RANGE_MESSAGE,
   PDFX1A_FLATTEN_QUALITY_RANGE_MESSAGE,
@@ -232,11 +233,17 @@ export const resolveOutputPresetOptions = (
     resolvedPdfx1a = {
       outputIntent: options.pdfx1a.outputIntent,
       ...(policy !== undefined && { spotColorPolicy: policy }),
+      ...(options.pdfx1a.assumeSrgbForUntaggedRgb !== undefined && {
+        assumeSrgbForUntaggedRgb: options.pdfx1a.assumeSrgbForUntaggedRgb,
+      }),
+      ...(options.pdfx1a.rejectLegacyAi !== undefined && {
+        rejectLegacyAi: options.pdfx1a.rejectLegacyAi,
+      }),
       ...(flattenDpi !== undefined && { flattenDpi }),
       ...(flattenQuality !== undefined && { flattenQuality }),
     };
   } else if (presetIsPdfx1a && options?.pdfx4 === undefined) {
-    if (!isPdfOutputIntentPresetId(preset.pdfx4OutputIntent)) {
+    if (!isPdfx1aOutputIntentPresetId(preset.pdfx4OutputIntent)) {
       if (!preset.enablePressPdf || preset.enableTiff) {
         const flagError = validatePdfxOutputState({
           enablePressPdf: preset.enablePressPdf,

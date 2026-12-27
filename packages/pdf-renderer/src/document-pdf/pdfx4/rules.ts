@@ -2232,7 +2232,7 @@ export const evaluateExtGState = (node: RuleNode, location: string, profile: Pdf
   if (entries === undefined) return [];
   const violations: RuleViolation[] = [];
   if (profile === 'pdfx1a') {
-    for (const key of ['ca', 'CA', 'BM', 'SMask', 'HTP', 'AIS'] as const) {
+    for (const key of ['ca', 'CA', 'BM', 'SMask', 'HTP', 'AIS', 'TK'] as const) {
       const val = entries.get(key);
       if (val !== undefined && !isExplicitNull(val)) {
         violations.push(violation('R-X1A-TRANSPARENCY', `ExtGState must not contain /${key}`, location));
@@ -4512,7 +4512,18 @@ export const evaluateInlineColorSpaceOperand = (
       } else if (profile === 'pdfx1a') {
         const baseNode = convertContentOperandToRuleNode(base);
         const resolvedBase = resolveRuleNodeColorSpace(baseNode, ctx.colorSpaces, { allowInlineAliases });
-        violations.push(...evaluateX1aColorSpaceRules({ kind: 'indexed', base: resolvedBase }, ctx.location));
+        const indexedCs: ResolvedColorSpace = { kind: 'indexed', base: resolvedBase };
+        const finalCtx: FinalColorSpaceContext = {
+          location: ctx.location,
+          colorSpaces: ctx.colorSpaces,
+          ...(ctx.outputIntentProfileId !== undefined && { outputIntentProfileId: ctx.outputIntentProfileId }),
+          ...(ctx.outputIntentColorSpace !== undefined && { outputIntentColorSpace: ctx.outputIntentColorSpace }),
+          ...(ctx.outputIntentConformance !== undefined && { outputIntentConformance: ctx.outputIntentConformance }),
+          ...(ctx.spotColorPolicy !== undefined && { spotColorPolicy: ctx.spotColorPolicy }),
+          ...(ctx.spotRegistry !== undefined && { spotRegistry: ctx.spotRegistry }),
+        };
+        violations.push(...evaluateFinalColorSpace(indexedCs, finalCtx));
+        violations.push(...evaluateX1aColorSpaceRules(indexedCs, ctx.location));
       } else {
         evaluateInlineColorSpaceOperand(base, ctx, violations, allowInlineAliases, depth + 1, profile);
       }
