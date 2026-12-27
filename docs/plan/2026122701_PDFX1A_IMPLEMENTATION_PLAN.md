@@ -1019,3 +1019,48 @@ export const exportPdfx1aSchema = z.object({
   2. `resource.route.test.ts` — `POST /admin/output-presets` `{ enablePressPdf: true, enableTiff: true }`가 `422 PRESET_OPTION_CONFLICT` 대신 `400`을 반환한다. HEAD 기존 `refineOutputPdfx4Config`가 Zod `parseOrThrow` 단계에서 먼저 `400`으로 거부하는 기존 불일치다(본 PDF/X-1a 변경 이전 동작).
 - **DTP 빌드 산출물**: `apps/cts/pdf-gen/dist/app.js`는 재빌드 완료. `apps/dtp/pdf-gen/dist/index.js`(12/25 빌드)에는 구 심볼 `buildDtpPdfx4Options` 3건이 남아 있으므로 승인 후 재빌드 필요.
 - **외부 검증(§9)**: 실제 인쇄소 RIP 시험 출력, 외부 preflight(Acrobat/callas/veraPDF), 운영 서버 `flatten-pdf` 배포.
+
+---
+
+## 13. PDF/X-1a:2001 규격 준수 및 종단 간 배선 패치 로그 (X1A-F01~X1A-F10, 2026-12-28)
+
+> **구현 커밋:** `92848d2799939124b8806ef07ea9457d0a1f9335` — `fix: harden PDF/X-1a compliance and DTP/CTS wiring (X1A-F01~X1A-F09)` (28개 파일, +891/−65)
+
+### 13.1 패치 요약
+
+| WP | 결과 | 주요 변경 |
+| --- | --- | --- |
+| **X1A-F01** | 완료 | `image-to-pdf-snippet.ts`: `strippedUnusedIccCount`를 `lintBytes` 저장 조건에 반영해 Ghostscript 잔여 미사용 `/ICCBased` 엔트리 제거 결과가 아트워크 린트에 실제 반영되도록 수정. `image-to-pdf-snippet-pdfx4.test.ts`에 미사용 `/CS_ORPHAN` 회귀 테스트 추가. |
+| **X1A-F02** | 완료 | `preset-resolution.ts`: 요청 `options.pdfx1a`의 `assumeSrgbForUntaggedRgb`·`rejectLegacyAi`를 `resolvedPdfx1a`에 대칭 전달. `preset-resolution.test.ts`에 보존 회귀 테스트 추가. |
+| **X1A-F03** | 완료 | `@publix/dto`에 CMYK 전용 `PDF_X1A_OUTPUT_INTENT_PRESET_IDS`·`PDF_X1A_OUTPUT_INTENT_PRESET_OPTIONS`·`pdfx1aOutputIntentPresetIdSchema`·`isPdfx1aOutputIntentPresetId` 추가, `validatePdfxOutputState` PDFX1A 분기를 CMYK 전용 가드·메시지로 교체. `exportPdfx1aSchema.outputIntent`와 `preset-resolution.ts` 프리셋 검증에 적용(CTS/DTP API는 공용 `validatePdfxOutputState`·`refineOutputPdfxConfig` 경유로 차단). CTS·DTP 레이아웃 다이얼로그에서 PDFX1A 선택 시 CMYK 옵션만 노출하고 Gray/RGB 선택 상태에서 PDFX1A 전환 시 선택 초기화, 저장 레코드 로드 시 표준별 가드 적용. DTO·dtp-dto·양쪽 UI 테스트 추가. |
+| **X1A-F04** | 완료 | `stamp-pdfx1a.ts`의 `assertValidPdfx1aOutputIntent`와 `validate-pdfx1a.ts` `V-ICC`에 ICC v2 전용 강제(`iccVersionBytes[0] === 2`) 추가. v4 거부 및 번들 CMYK v2 프로파일 3종 통과 테스트 추가. |
+| **X1A-F05** | 완료 | `pdfx4/rules.ts` `evaluateExtGState`의 `pdfx1a` 금지 목록에 `/TK` 추가. `/TK true`·`false` → `R-X1A-TRANSPARENCY` 테스트 추가. |
+| **X1A-F06** | 완료 | `render-pdf-pdfx1a.integration.test.ts`의 `f-cjk`를 강제 캐스팅 없이 정식 `PrintPostData<TextFrameData>`(`data.type='text-frame'`, `chars[].char`, `rect` 절대 mm, 필수 스타일 필드)로 교정. baseline에 `Tj/TJ`·`/FontFile2`·`/ca 0.7` 기록을 단언하고, baseline·평탄화 결과의 한글 텍스트 밴드 픽셀 개수 검증 후 `validatePdfx1a` 통과 확인. |
+| **X1A-F07** | 완료 | `render-pubxbook-cli.ts`: `CliArgs`·`parseArgs`에 `--flatten-dpi`(72~2400)·`--flatten-quality`(0~100)·`--assume-srgb-for-untagged-rgb`·`--reject-legacy-ai` 추가, `--pdfx1a` CMYK 프리셋 사전 검증, `resolvePdfx1aFlattenSettings({ override })` 전달, `PDFX1A_QPDF_CHECK`(및 대칭 `PDFX4_QPDF_CHECK`) → `qpdfCheck: true` 전달. 테스트 2건 추가. |
+| **X1A-F08** | 완료 | 인라인 `Indexed` pdfx1a 분기에서 `evaluateFinalColorSpace(indexedCs, finalCtx)` 호출로 `Indexed(Separation)` `R-CS-SPOT` 검출. `evaluateX1aImage(..., resolvedBitsPerComponent?)`·`evaluateX1aShading(..., resolvedShadingType?)` 확장 및 walker 호출부에서 해결 숫자 전달(간접 `/ShadingType` 역참조 헬퍼 추가). 인라인 별색·간접 `/ShadingType 4` 테스트 추가(간접 `/BitsPerComponent 16` 기존 테스트 유지). |
+| **X1A-F09** | 완료 | CTS `press.ts`에서 PDFX1A일 때 `PDFX1A_ASSUME_SRGB_FOR_UNTAGGED_RGB`/`PDFX1A_REJECT_LEGACY_AI`를 우선하고 `PDFX4_*`로 폴백. `Pdfx1aOptions.missingFontPolicy` 추가 및 `render-pdf.ts`에서 `pdfx?.missingFontPolicy ?? pdfx1a?.missingFontPolicy ?? 'fallback'` 연결. CTS 환경변수 우선순위·X1A missingFontPolicy `error` 테스트 추가. |
+| **X1A-F10** | 완료 | 전체 게이트 실행 및 본 절 기록, 구현/문서 커밋 분리. |
+
+### 13.2 테스트·타입체크 결과
+
+| 대상 | 명령 | 결과 |
+| --- | --- | --- |
+| `@publix/dto` | `pnpm --filter @publix/dto test` / `typecheck` | **7/7 파일, 66/66 통과**, typecheck 오류 0건 |
+| `@publix/dtp-dto` | `pnpm --filter @publix/dtp-dto test` / `typecheck` | **15/15 파일, 116/116 통과**, typecheck 오류 0건 |
+| `@publix/imaging` | `pnpm --filter @publix/imaging test` / `typecheck` | **24/24 파일, 251/251 통과**, typecheck 오류 0건 |
+| `@publix/pdf-renderer` | `pnpm --filter @publix/pdf-renderer test` / `typecheck` | **65/65 파일, 768/768 통과**(실 `flatten-pdf` 통합 4/4 포함), typecheck 오류 0건 |
+| `@publix/dtp-pdf-gen` | `pnpm --filter @publix/dtp-pdf-gen test` / `typecheck` | **4/4 파일, 47/47 통과**, typecheck 오류 0건 |
+| `@publix/cts-pdf-gen` | `pnpm --filter @publix/cts-pdf-gen test` / `typecheck` | **7/7 파일, 78/78 통과**, typecheck 오류 0건 |
+| `@publix/dtp-api` / `@publix/cts-api` | `pnpm --filter ... typecheck` | 오류 0건 |
+| `@publix/dtp-layout` / `@publix/cts-layout` | `pnpm --filter ... typecheck` | 오류 0건 |
+| `@publix/dtp-layout` (추가) | `pnpm --filter @publix/dtp-layout test` | **46/46 파일, 242/242 통과** |
+| `@publix/cts-layout` (추가) | `pnpm --filter @publix/cts-layout test` | **18/19 파일, 144/145 통과** — 실패 1건은 `output-info/columns.test.tsx`의 기존 불일치(아래 참고) |
+| `git diff --check` | — | 이상 없음 |
+
+### 13.3 환경·비고
+
+- **F06 실 바이너리 검증 환경**: 저장소에 `packages/pdf-flatten/build/flatten-pdf`가 없어 통합 테스트가 skip되므로, gitignored 경로에 `scripts/setup-pdfium.sh`로 PDFium 162를 내려받고 `libqpdf` 개발 패키지가 없어 qpdf 12.2.0을 `/tmp/opencode/qpdf-prefix`에 임시 빌드한 뒤 `PKG_CONFIG_PATH`로 `flatten-pdf`를 빌드해 `render-pdf-pdfx1a.integration.test.ts` 4/4를 실제 실행·통과시켰다. 산출물(`vendor/`, `build/`)은 `.gitignore` 대상으로 커밋에 포함되지 않는다.
+- **qpdf CLI 미설치**: `qpdf` 실행 파일이 없어 `qpdfCheck: true`는 경고 후 건너뛰어진다(테스트의 기대 동작).
+- **명령 필터 정정**: 계획의 `pnpm --filter @skills/publix-cts/ cts-pdf-gen ...`는 패키지명 오기로 보여 실제 이름 `@publix/cts-pdf-gen`으로 실행했다.
+- **기존 실패 1건(범위 외, 미수정)**: `apps/cts/layout/src/components/output-info/columns.test.tsx`는 `PDF/X-1a:2001 (FOGRA39 (ISO Coated v2 ECI))`를 기대하지만 `columns.tsx`가 `spotColorPolicy`를 함께 전달해 실제 표시는 `PDF/X-1a:2001 (FOGRA39 (ISO Coated v2 ECI), 프로세스 CMYK 변환)`이다. 이번 변경 전 HEAD에서도 동일하며 본 작업의 게이트 대상(레이아웃은 typecheck)도 아니다.
+- **문서 커밋**: 본 절은 구현 커밋 `92848d2799939124b8806ef07ea9457d0a1f9335` 이후 별도 문서 커밋으로 기록한다.
