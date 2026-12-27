@@ -174,8 +174,15 @@ describe('rules — ExtGState·스트림·인라인 이미지', () => {
     expect(evaluateExtGState(dict({ HTP: name('X') }), 'a').some((v) => v.ruleId === 'R-EXTGSTATE')).toBe(true);
     expect(evaluateExtGState(dict({ TR2: name('Default') }), 'a')).toEqual([]);
     expect(evaluateExtGState(dict({ TR2: name('Other') }), 'a').some((v) => v.ruleId === 'R-EXTGSTATE')).toBe(true);
-    expect(evaluateExtGState(dict({ SMask: dict({ TR: name('Identity') }) }), 'a')).toEqual([]);
-    expect(evaluateExtGState(dict({ SMask: dict({ TR: num(1) }) }), 'a').some((v) => v.ruleId === 'R-EXTGSTATE')).toBe(true);
+    expect(evaluateExtGState(dict({ SMask: dict({ S: name('Alpha'), G: dict({}), TR: name('Identity') }) }), 'a')).toEqual([]);
+    expect(evaluateExtGState(dict({ SMask: dict({ S: name('Alpha'), G: dict({}), TR: num(1) }) }), 'a').some((v) => v.ruleId === 'R-EXTGSTATE')).toBe(true);
+    expect(evaluateExtGState(dict({ SMask: dict({ TR: name('Identity') }) }), 'a').some((v) => v.ruleId === 'R-EXTGSTATE')).toBe(true);
+    expect(evaluateExtGState(dict({ SMask: dict({ S: name('Bad'), G: dict({}) }) }), 'a').some((v) => v.ruleId === 'R-EXTGSTATE')).toBe(true);
+    expect(evaluateExtGState(dict({ SMask: dict({ S: name('Alpha'), G: dict({}), BC: arr([name('x')]) }) }), 'a').some((v) => v.ruleId === 'R-EXTGSTATE')).toBe(true);
+    expect(evaluateExtGState(dict({ ca: num(1.5) }), 'a').some((v) => v.ruleId === 'R-EXTGSTATE')).toBe(true);
+    expect(evaluateExtGState(dict({ CA: num(-0.1) }), 'a').some((v) => v.ruleId === 'R-EXTGSTATE')).toBe(true);
+    expect(evaluateExtGState(dict({ AIS: num(1) }), 'a').some((v) => v.ruleId === 'R-EXTGSTATE')).toBe(true);
+    expect(evaluateExtGState(dict({ TK: name('true') }), 'a').some((v) => v.ruleId === 'R-EXTGSTATE')).toBe(true);
     expect(evaluateExtGState(dict({ RI: name('Perceptual') }), 'a')).toEqual([]);
     expect(evaluateExtGState(dict({ RI: name('Bogus') }), 'a').some((v) => v.ruleId === 'R-EXTGSTATE')).toBe(true);
     expect(evaluateExtGState(dict({ BM: name('Multiply') }), 'a')).toEqual([]);
@@ -233,7 +240,7 @@ describe('rules — ExtGState·스트림·인라인 이미지', () => {
       subtype: 'TrueType',
       fontDict: dict({ Encoding: dict({ BaseEncoding: name('WinAnsiEncoding'), Differences: arr([]) }) }),
       flags: 32, cmapEncodingCount: undefined, location: 'f',
-    }).some((v) => v.ruleId === 'R-FONT-ENCODING')).toBe(true);
+    })).toEqual([]);
     expect(evaluateTrueTypeEncoding({
       subtype: 'TrueType', fontDict: dict({}), flags: 4, cmapEncodingCount: 1, location: 'f',
     }).some((v) => v.ruleId === 'R-FONT-ENCODING')).toBe(true);
@@ -788,7 +795,9 @@ describe('rules — 텍스트·오버프린트·Name', () => {
     expect(checkTextGlyphBytes(standard, Buffer.from([0xf0]), 'p').some((v) => v.ruleId === 'R-NOTDEF')).toBe(true);
     expect(checkTextGlyphBytes({ ...font({ encodingKind: 'simple' }), simpleEncoding: 'unsupported' }, Buffer.from([65]), 'p').some((v) => v.ruleId === 'R-FONT-MAPPING')).toBe(true);
     expect(checkTextGlyphBytes(font({ cidFontType0: true }), Buffer.from([0, 0]), 'p').some((v) => v.ruleId === 'R-NOTDEF')).toBe(true);
-    expect(checkTextGlyphBytes(font({ cidFontType0: true }), Buffer.from([0, 1]), 'p').some((v) => v.ruleId === 'R-FONT-MAPPING')).toBe(true);
+    expect(checkTextGlyphBytes(font({ cidFontType0: true, cidFontType0ValidCids: new Set([1, 2]) }), Buffer.from([0, 1]), 'p')).toEqual([]);
+    expect(checkTextGlyphBytes(font({ cidFontType0: true, cidFontType0ValidCids: new Set([1, 2]) }), Buffer.from([0, 5]), 'p').some((v) => v.ruleId === 'R-NOTDEF')).toBe(true);
+    expect(checkTextGlyphBytes(font({ cidFontType0: true, cidFontType0ParseFailed: true }), Buffer.from([0, 1]), 'p').some((v) => v.ruleId === 'R-FONT-PROGRAM')).toBe(true);
     expect(checkTextGlyphBytes(font({ cidToGid: new Uint8Array([0, 1]) }), Buffer.from([0, 5]), 'p').some((v) => v.ruleId === 'R-NOTDEF')).toBe(true);
   });
 
@@ -1251,7 +1260,11 @@ describe('rules — 텍스트·오버프린트·Name', () => {
       alternateNode: name('DeviceCMYK'),
       tintTransform: {
         kind: 'stream',
-        entries: new Map(Object.entries({ FunctionType: num(4), Domain: { kind: 'array', items: [num(0), num(1)] } })),
+        entries: new Map(Object.entries({
+          FunctionType: num(4),
+          Domain: { kind: 'array', items: [num(0), num(1), num(0), num(1), num(0), num(1), num(0), num(1), num(0), num(1)] },
+          Range: { kind: 'array', items: [num(0), num(1), num(0), num(1), num(0), num(1), num(0), num(1)] },
+        })),
         decodedBytes: Buffer.from('{}'),
       },
       attributes: dict({

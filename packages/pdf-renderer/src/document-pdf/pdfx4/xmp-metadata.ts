@@ -28,6 +28,8 @@ export type BuildXmpMetadataInput = {
   creatorTool: string;
   /** 36-character UUID without the `uuid:` prefix. */
   documentId: string;
+  /** Optional 36-character UUID for `xmpMM:InstanceID` (defaults to `documentId`). */
+  instanceId?: string;
   /** Creation/modification/metadata timestamp (UTC). */
   createdAt: Date;
 };
@@ -180,6 +182,7 @@ export const buildPdfx4XmpMetadata = (input: BuildXmpMetadataInput): Buffer => {
     `   <xmp:MetadataDate>${date}</xmp:MetadataDate>`,
     `   <pdf:Trapped>False</pdf:Trapped>`,
     `   <xmpMM:DocumentID>uuid:${input.documentId}</xmpMM:DocumentID>`,
+    `   <xmpMM:InstanceID>uuid:${input.instanceId ?? input.documentId}</xmpMM:InstanceID>`,
     `   <xmpMM:VersionID>1</xmpMM:VersionID>`,
     `   <xmpMM:RenditionClass>default</xmpMM:RenditionClass>`,
     `   <pdfxid:GTS_PDFXVersion>${GTS_PDFX_VERSION}</pdfxid:GTS_PDFXVersion>`,

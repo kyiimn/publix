@@ -148,10 +148,14 @@ export const assertSafeGsOutputPath = (outputPath: string): string => {
  * @returns Argument array suitable for `execFile('gs', args)`.
  * @throws {Error} When `options.inputPath` or `options.outputPath` fails sanitization.
  */
-export const buildGhostscriptProbeArgs = (options: { outputPath: string; inputPath: string }): string[] => {
+export const buildGhostscriptProbeArgs = (options: {
+  outputPath: string;
+  inputPath: string;
+  isPdfLike?: boolean;
+}): string[] => {
   const safeInputPath = assertSafeGsInputPath(options.inputPath);
   const safeOutputPath = assertSafeGsOutputPath(options.outputPath);
-  const isPdfInput = path.extname(safeInputPath).toLowerCase() === '.pdf';
+  const isPdfInput = options.isPdfLike ?? (path.extname(safeInputPath).toLowerCase() === '.pdf');
   return [
     '-q',
     '-dSAFER',
@@ -180,7 +184,12 @@ export const buildGhostscriptProbeArgs = (options: { outputPath: string; inputPa
  */
 export const convertArtworkToProbePdf = async (inputPath: string, outputPath: string): Promise<void> => {
   const safeOutputPath = assertSafeGsOutputPath(outputPath);
-  const args = buildGhostscriptProbeArgs({ outputPath: safeOutputPath, inputPath });
+  const gsKind = await isGhostscriptArtwork(inputPath);
+  const args = buildGhostscriptProbeArgs({
+    outputPath: safeOutputPath,
+    inputPath,
+    ...(gsKind.isGs && { isPdfLike: gsKind.isPdfLike }),
+  });
   let succeeded = false;
   try {
     await execFileAsync('gs', args, IMAGING_EXEC_OPTIONS);
@@ -250,12 +259,13 @@ export const buildGhostscriptPdfx4Args = (options: {
   outputIccPath: string;
   spotColorPolicy?: 'convert-to-process' | 'preserve';
   profile?: 'pdfx4' | 'pdfx1a';
+  isPdfLike?: boolean;
 }): string[] => {
   const safeInputPath = assertSafeGsInputPath(options.inputPath);
   const safeOutputPath = assertSafeGsOutputPath(options.outputPath);
   const safeOutputIccPath = assertSafeGsPermitPath(options.outputIccPath);
   const preserve = options.spotColorPolicy === 'preserve';
-  const isPdfInput = path.extname(safeInputPath).toLowerCase() === '.pdf';
+  const isPdfInput = options.isPdfLike ?? (path.extname(safeInputPath).toLowerCase() === '.pdf');
   return [
     '-q',
     '-dSAFER',
@@ -518,6 +528,7 @@ export const convertImageToPdf = async (
           outputPath: safeGsOutputPath,
           inputPath: safeGsInputPath,
           outputIccPath,
+          isPdfLike: gsKind.isPdfLike,
           ...(pdfx4.spotColorPolicy !== undefined && { spotColorPolicy: pdfx4.spotColorPolicy }),
           ...(pdfx4.profile !== undefined && { profile: pdfx4.profile }),
         });

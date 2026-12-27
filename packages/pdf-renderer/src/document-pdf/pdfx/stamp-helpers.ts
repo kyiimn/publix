@@ -21,12 +21,50 @@ const logger = createLogger('PdfxStamp');
 /** Hex string width for each MD5 trailer `/ID` entry. */
 export const PDFX_ID_HEX_LENGTH = 32;
 
-/** Catalog pages/outlines object numbers and extent bounds returned by {@link readCatalogInfo}. */
+/** Catalog pages/outlines object numbers, preserved non-action entries, and extent bounds returned by {@link readCatalogInfo}. */
 export type CatalogInfo = {
   pagesNum: number;
   outlinesNum: number | undefined;
+  preservedEntries: Array<{ key: string; serialized: string }>;
   catalogOffset: number;
   catalogEnd: number;
+};
+
+/** Safe non-action catalog keys preserved verbatim during PDF/X-4 stamping (ISO 15930-7). */
+const SAFE_PRESERVED_CATALOG_KEYS: ReadonlySet<string> = new Set([
+  'OCProperties',
+  'MarkInfo',
+  'Lang',
+  'ViewerPreferences',
+  'PageLabels',
+  'PageLayout',
+  'PageMode',
+]);
+
+const serializeCatalogValue = (value: ReturnType<typeof getDictEntry>): string | undefined => {
+  if (value === undefined) return undefined;
+  switch (value.kind) {
+    case 'ref': return `${value.target} ${value.gen} R`;
+    case 'name': return `/${value.value}`;
+    case 'bool': return value.value ? 'true' : 'false';
+    case 'num': return String(value.value);
+    case 'null': return 'null';
+    case 'string': return `(${value.value.toString('latin1').replace(/([()\\])/g, '\\$1')})`;
+    case 'array': {
+      const items = value.items.map((item) => serializeCatalogValue(item));
+      if (items.some((i) => i === undefined)) return undefined;
+      return `[${items.join(' ')}]`;
+    }
+    case 'dict': {
+      const pairs: string[] = [];
+      for (const [k, v] of value.entries) {
+        const sv = serializeCatalogValue(v);
+        if (sv === undefined) return undefined;
+        pairs.push(`/${k} ${sv}`);
+      }
+      return `<< ${pairs.join(' ')} >>`;
+    }
+  }
 };
 
 /** Options controlling diagnostic prefixes/labels in {@link readCatalogInfo}. */
@@ -135,13 +173,28 @@ export const readCatalogInfo = async (
     }
     outlinesNum = outlines.target;
   }
-  for (const key of catalog.entries.keys()) {
+  const preservedEntries: Array<{ key: string; serialized: string }> = [];
+  for (const [key, val] of catalog.entries) {
     if (key === 'Type' || key === 'Pages' || key === 'Outlines') continue;
+    if (SAFE_PRESERVED_CATALOG_KEYS.has(key)) {
+      if (val.kind === 'ref') {
+        if (val.gen !== 0 || !xref.offsets.has(val.target)) {
+          logger.warn(`Discarding invalid catalog ref for /${key} during ${label} stamp`, { key, target: val.target, gen: val.gen });
+          continue;
+        }
+      }
+      const serialized = serializeCatalogValue(val);
+      if (serialized !== undefined) {
+        preservedEntries.push({ key, serialized });
+        continue;
+      }
+    }
     logger.warn(`Discarding unsupported catalog key during ${label} stamp`, { key });
   }
   return {
     pagesNum: pages.target,
     outlinesNum,
+    preservedEntries,
     catalogOffset: objPrefix.offset,
     catalogEnd: objPrefix.extentEnd,
   };

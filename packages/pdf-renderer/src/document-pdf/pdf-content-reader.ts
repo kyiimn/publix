@@ -21,6 +21,25 @@ import {
 
 const logger = createLogger('PdfContentReader');
 
+/** Maximum operands allowed for a single content stream operator (guard against malformed/DoS streams). */
+const MAX_CONTENT_OPERANDS = 65_536;
+
+/** Minimum operand counts required for core graphics/path operators (ISO 32000-1 Table 57/59). */
+const MIN_OPERATOR_OPERANDS: Readonly<Record<string, number>> = {
+  cm: 6,
+  re: 4,
+  m: 2,
+  l: 2,
+  c: 6,
+  v: 4,
+  y: 4,
+  w: 1,
+  J: 1,
+  j: 1,
+  M: 1,
+  d: 2,
+};
+
 /** Operand value in a content stream. */
 export type ContentOperand =
   | { kind: 'number'; value: number }
@@ -1077,6 +1096,17 @@ export const readContentOperations = (bytes: Buffer): ContentOperation[] => {
       if (operands.length !== 0) throw new Error('pdfContentReader: BI must not follow operands');
       operations.push(readInlineImage(state));
       continue;
+    }
+    const minOperands = MIN_OPERATOR_OPERANDS[token];
+    if (minOperands !== undefined && operands.length < minOperands) {
+      throw new Error(
+        `pdfContentReader: operator "${token}" requires at least ${minOperands} operand(s) (got ${operands.length}) at byte ${state.index}`,
+      );
+    }
+    if (operands.length > MAX_CONTENT_OPERANDS) {
+      throw new Error(
+        `pdfContentReader: operator "${token}" exceeds max operand count (${MAX_CONTENT_OPERANDS}) at byte ${state.index}`,
+      );
     }
     operations.push({ kind: 'operator', name: token, operands });
     operands = [];

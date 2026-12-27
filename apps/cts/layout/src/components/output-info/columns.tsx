@@ -44,6 +44,7 @@ const formatPdfStandard = (row: OutputInfoResponse): string =>
   formatPdfStandardDisplay({
     pdfStandard: row.pdfStandard,
     pdfx4OutputIntent: row.pdfx4OutputIntent,
+    spotColorPolicy: row.spotColorPolicy,
   });
 
 export const columns: ColumnDef<OutputInfoResponse>[] = [

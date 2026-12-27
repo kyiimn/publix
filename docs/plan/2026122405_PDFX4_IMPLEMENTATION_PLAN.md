@@ -3198,3 +3198,34 @@ _(신규 `packages/imaging` 표본 테스트 4파일, `packages/pdf-renderer` �
    - `tsc --noEmit`: `packages/pdf-renderer` — **오류 0건**.
    - `packages/pdf-renderer`: `pdf-buffer-reader.test.ts` (5/5) · `lint-pdf-doc.test.ts` (20/20) · `find-rgb-in-artwork.test.ts` (12/12) · `image-to-pdf-snippet-pdfx4.test.ts` (15/15) · `pdf-object-tree.test.ts` (12/12) · `validate-pdfx4.test.ts` (26/26) — **90/90건 전원 통과**.
    - `apps/cts/pdf-gen/scripts/verify-pdfx4-artwork.ts` — Ghostscript 10.08.1 + ImageMagick 7.1.2-39 + LittleCMS `transicc` **25/25건 전원 통과**.
+
+### 11.34 잔여 결함 종합 패치 완료 (PX4-01 ~ PX4-14, 2026-12-27)
+
+> `pdfx4-comprehensive-patch-plan.md` 기준으로 Phase 1~4(PX4-01~PX4-14) 구현 및 회귀 검증을 완료했다.
+
+1. **Phase 1 — 운영 차단 결함 및 CTS 정합성 (PX4-01 ~ PX4-03):**
+   - **PX4-01**: `packages/cts/db/prisma/sql/2026-12-27-spot-color-policy-output-info.sql` 신규 추가 (`ALTER TABLE "output_info" ADD COLUMN IF NOT EXISTS "spot_color_policy" TEXT;`).
+   - **PX4-02**: `packages/imaging/src/image/image-to-pdf.ts`의 `buildGhostscriptProbeArgs`·`buildGhostscriptPdfx4Args`에 `isPdfLike?: boolean` 추가 및 `convertArtworkToProbePdf`·`convertImageToPdf`에서 `isGhostscriptArtwork(inputPath).isPdfLike` 전달. `packages/pdf-renderer/src/document-pdf/image-to-pdf-snippet.ts`의 `copyTransparencyGroup`에서 EPS(`origGroup === undefined`) 정규화 페이지 `/Group /CS` RGB 방어 검사 추가.
+   - **PX4-03**: CTS 감사 로그(`apps/cts/api/src/modules/admin/output-info/output-info.controller.ts` `create`/`update` `after.spotColorPolicy`), 목록 컬럼(`apps/cts/layout/src/components/output-info/columns.tsx`), 다이얼로그(`apps/cts/layout/src/components/output-info/output-info-dialog.tsx` `PDFX4 || PDFX1A`) 정합성 통일.
+2. **Phase 2 — 검증기 규격 사각지대 및 오탐 해소 (PX4-04 ~ PX4-09):**
+   - **PX4-04**: `rules.ts`에 `evaluateOcProperties` 추가(`/OCGs`, `/Type /OCG`, `/Name`, `/D`, `/BaseState`, `/ON`/`/OFF` 중복, `/BaseState /Unchanged` 미등록, 금지 `/AS` 이벤트, `/Configs` `/Name`) 및 `pdf-resource-walker.ts` `checkCatalogOcProperties` 연결.
+   - **PX4-05**: `packages/pdf-renderer/src/document-pdf/pdfx4/cff-parser.ts` 신규 추가 (OpenType `OTTO` `CFF ` 추출, Header·Name INDEX·Top DICT `ROS`/`charset`/`CharStrings`·Charset Format 0/1/2 파싱). `rules.ts`·`pdf-resource-walker.ts`에서 `CIDFontType0` 무조건 실패를 실제 CID 집합/글리프 범위 및 손상 스트림(`R-FONT-PROGRAM`) 검증으로 교체.
+   - **PX4-06**: `evaluateExtGState`에서 `/SMask` `/Type /Mask`, `/S`(`/Alpha`/`/Luminosity`), `/G`, `/BC` 유한 숫자 배열 검사. `processExtGStateSmask`에서 `/G` Form XObject 스트림·`/Group /S /Transparency`·Luminosity `/G /Group /CS` 필수·`/BC` 컴포넌트 수 일치 검사.
+   - **PX4-07**: `checkFontDescriptor` `/CIDSet` 스트림 `runStreamRules`·디코드 검사(`R-FONT-CIDSET`), `processGroupDict` `/I`·`/K` 불리언 검사(`R-GROUP`), `evaluateExtGState` `/ca`·`/CA` `[0, 1]` 범위 및 `/AIS`·`/TK` 불리언 검사.
+   - **PX4-08**: `lintPdfx4ArtworkDocument`(`lint-pdf-doc.ts`)를 `pdfDoc.save({ useObjectStreams: false })` → `lintPdfx4ArtworkFile`(`createPdfBufferDocumentReader`) 단일 경로로 통일.
+   - **PX4-09**: `ALLOWED_STREAM_FILTERS`에 `JPXDecode` 허용(인라인·X-1a 금지 유지), `PREDEFINED_CJK_CMAPS`·임베드 CMap 스트림 허용, 비심볼릭 TrueType `/Differences` 허용(`/.notdef` 금지 유지), `containsCalRgb` 과보수 반환 제거, `validate-pdfx4.ts` `pdfaExtension:schemas` 동적 허용, `/NeedsRendering true`·`/AcroForm /NeedAppearances true`·`/Fields` 재귀 `/A`/`/AA` 검사 및 `allowNonPrintingAnnots` 옵션 분리, `DeviceN` `tintTransform` `/FunctionType`/`/Domain`/`/Range` 길이 검증, `pdf-content-reader.ts` `MAX_CONTENT_OPERANDS` 상한 및 핵심 그래픽/경로 연산자 최소 오퍼랜드 수 가드 추가.
+3. **Phase 3 — 스탬프·XMP·렌더러 정합성 (PX4-10 ~ PX4-12):**
+   - **PX4-10**: `stamp-helpers.ts`·`stamp-pdfx4.ts` 안전 비-액션 카탈로그 키 화이트리스트(`/OCProperties`, `/MarkInfo`, `/Lang`, `/ViewerPreferences`, `/PageLabels`, `/PageLayout`, `/PageMode`) 추가(간접 참조 gen-0·xref 검증 포함).
+   - **PX4-11**: `xmp-metadata.ts` `<xmpMM:InstanceID>` 추가, `validate-pdfx4.ts` `parseXmpDateToIsoUtc` 주석/정규식 일치 및 PDF 1.6 2행 바이너리 코멘트 검증 추가, `deduplicate-icc-streams.ts` 단독 중복 제거 시 기존 `/ID`의 `<id2>` SHA-256 재계산.
+   - **PX4-12**: `render-pdf.ts` 다중 코드포인트 시퀀스 fontkit `layout().glyphs` GID `0` 검사 추가.
+4. **Phase 4 — 회귀 테스트 및 검증 결과 (PX4-14, 2026-12-27 직접 재실행):**
+   - 신규 테스트: `packages/pdf-renderer/src/document-pdf/pdfx4/px4-regressions.test.ts` (PX4-04~PX4-11).
+   - 기존 테스트 기댓값 갱신: `rules.test.ts`, `stamp-pdfx4.test.ts`.
+   - `tsc --noEmit`: `packages/pdf-renderer`, `packages/imaging`, `apps/cts/api`, `apps/cts/layout` — **4개 전원 오류 0건**.
+   - `packages/pdf-renderer`: 전체 테스트 **58/58 파일, 588/588건 통과** (`pdfx4/` + `pdf-content-reader.test.ts`: 12/12 파일, 182/182건).
+   - `packages/imaging`: `image-to-pdf.test.ts` — **22/22건 통과**.
+   - `apps/cts/api`: `output-info.service.test.ts` — **23/23건 통과**.
+5. **남은 확인 항목:**
+   - **PX4-13**: 레거시 비-PDF `.ai` 차단 여부, 무프로파일 RGB 래스터 sRGB 가정 옵션, CTS Press FTP 전송 정책은 운영 요구사항 확정 후 반영.
+   - **PX4-01 실제 DB 적용**: `2026-12-27-spot-color-policy-output-info.sql` 클린 DB 적용 및 멱등성 확인은 DB 환경에서 별도 실행 필요.
+   - 전체 빌드(`pnpm build`) 및 `git commit`은 미실행.

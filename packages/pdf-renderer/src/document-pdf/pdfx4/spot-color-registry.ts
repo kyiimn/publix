@@ -418,9 +418,67 @@ export const checkDeviceNColorSpace = (
   if (input.tintTransform !== undefined && hasUndecodedStream(input.tintTransform)) {
     violations.push({
       ruleId: 'R-CS-SPOT-CONSISTENCY',
-      message: 'DeviceN tintTransform decoded stream bytes are unavailable for consistency check',
+      message: `DeviceN tintTransform stream could not be decoded for canonical comparison`,
       objectRef: input.location,
     });
+  } else if (input.tintTransform !== undefined) {
+    const fnEntries = input.tintTransform.kind === 'dict' || input.tintTransform.kind === 'stream'
+      ? input.tintTransform.entries
+      : undefined;
+    if (fnEntries !== undefined) {
+      const fnTypeNode = fnEntries.get('FunctionType');
+      const fnType = fnTypeNode?.kind === 'number' ? fnTypeNode.value : undefined;
+      if (fnType !== 0 && fnType !== 2 && fnType !== 3 && fnType !== 4) {
+        violations.push({
+          ruleId: 'R-CS-DEVICEN',
+          message: `DeviceN tintTransform /FunctionType must be 0, 2, 3, or 4 (got ${fnType ?? 'missing'})`,
+          objectRef: input.location,
+        });
+      }
+      const domainNode = fnEntries.get('Domain');
+      if (domainNode?.kind === 'array' && domainNode.items.length !== 2 * input.names.length) {
+        violations.push({
+          ruleId: 'R-CS-DEVICEN',
+          message: `DeviceN tintTransform /Domain length (${domainNode.items.length}) must equal 2 * colorantCount (${2 * input.names.length})`,
+          objectRef: input.location,
+        });
+      }
+      const rangeNode = fnEntries.get('Range');
+      const altCsNode = input.alternateSpace;
+      let altChannels: number | undefined;
+      if (altCsNode.kind === 'name') {
+        if (altCsNode.value === 'DeviceGray') altChannels = 1;
+        else if (altCsNode.value === 'DeviceRGB') altChannels = 3;
+        else if (altCsNode.value === 'DeviceCMYK') altChannels = 4;
+      } else if (altCsNode.kind === 'array' && altCsNode.items.length >= 2) {
+        const tag = altCsNode.items[0];
+        const param = altCsNode.items[1];
+        if (tag?.kind === 'name' && tag.value === 'ICCBased' && param?.kind === 'stream') {
+          const nNode = param.entries.get('N');
+          if (nNode?.kind === 'number') altChannels = nNode.value;
+        }
+      }
+      if (
+        (fnType === 0 || fnType === 4)
+        && (rangeNode === undefined || (rangeNode.kind === 'array' && altChannels !== undefined && rangeNode.items.length !== 2 * altChannels))
+      ) {
+        violations.push({
+          ruleId: 'R-CS-DEVICEN',
+          message: `DeviceN tintTransform /Range length must equal 2 * alternateChannelCount (${altChannels !== undefined ? 2 * altChannels : 'unknown'})`,
+          objectRef: input.location,
+        });
+      } else if (
+        rangeNode?.kind === 'array'
+        && altChannels !== undefined
+        && rangeNode.items.length !== 2 * altChannels
+      ) {
+        violations.push({
+          ruleId: 'R-CS-DEVICEN',
+          message: `DeviceN tintTransform /Range length (${rangeNode.items.length}) must equal 2 * alternateChannelCount (${2 * altChannels})`,
+          objectRef: input.location,
+        });
+      }
+    }
   }
   if (hasUndecodedStream(input.alternateSpace)) {
     violations.push({

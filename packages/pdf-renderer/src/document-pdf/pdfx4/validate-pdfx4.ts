@@ -102,9 +102,8 @@ const XML_WHITESPACE_ONLY_RE = /^[ \t\r\n]*$/;
  * Parses an ISO 8601 date-time with `Z` or `±HH:MM` offset into UTC ISO string
  * (`YYYY-MM-DDThh:mm:ssZ`), enforcing strict calendar and timezone bounds.
  *
- * Intentionally stricter than full ISO 8601 / XMP Date: only the pipeline
- * §3.8 contract format (`YYYY-MM-DDThh:mm:ss(Z|±HH:MM)`) is accepted —
- * date-only, hour/minute-only, and fractional-second forms are rejected.
+ * Accepts the pipeline §3.8 contract format (`YYYY-MM-DDThh:mm:ss(Z|±HH:MM)`)
+ * and optional ISO 8601 fractional seconds (`(?:\.\d+)?`).
  *
  * @param value - Candidate XMP timestamp string.
  * @returns Normalized UTC ISO string, or `undefined` when invalid.
@@ -334,6 +333,17 @@ const validateXmpMetadata = (
     addViolation('XMP metadata must not start with a UTF-8 BOM');
   }
 
+  // Pre-scan declared pdfaExtension schema namespace URIs so custom extension
+  // schemas declared per PDF/A-1 / PDF/X-4 XMP extension rules are permitted.
+  const extensionUris = new Set<string>();
+  const extNsRe = /<[^:>]+:namespaceURI[^>]*>\s*([^<\s]+)\s*<\/[^:>]+:namespaceURI>/g;
+  if (text.includes('http://www.aiim.org/pdfa/ns/extension/')) {
+    let m: RegExpExecArray | null;
+    while ((m = extNsRe.exec(text)) !== null) {
+      if (m[1] !== undefined && m[1].length > 0) extensionUris.add(m[1]);
+    }
+  }
+
   const parser = new SaxesParser({ xmlns: true });
   const parseErrorState: { error: Error | null } = { error: null };
   const rootStack: XmpNode[] = [];
@@ -362,7 +372,7 @@ const validateXmpMetadata = (
   parser.on('opentag', (tag: SaxesTagNS) => {
     if (tag.uri === undefined || tag.uri === '') {
       addViolation(`XMP element ${tag.name} must be namespace-qualified`);
-    } else if (!ALLOWED_XMP_URIS.has(tag.uri)) {
+    } else if (!ALLOWED_XMP_URIS.has(tag.uri) && !extensionUris.has(tag.uri)) {
       addViolation(`XMP element ${tag.name} uses unsupported namespace ${tag.uri}`);
     }
     if (tag.uri !== undefined && REQUIRED_PREFIX_BY_URI.has(tag.uri)) {
@@ -957,15 +967,38 @@ export const validatePdfx4 = async (
   const handle = await open(inputPath, 'r');
   try {
     const { size: fileSize } = await handle.stat();
-    const headerLen = Math.min(HEADER_CHECK_BYTES, fileSize);
+    const headerLen = Math.min(Math.max(HEADER_CHECK_BYTES, 64), fileSize);
     const header = headerLen > 0 ? await readExact(handle, headerLen, 0) : Buffer.alloc(0);
     const headerVersion = header.subarray(0, HEADER_VERSION_BYTES).toString('latin1');
     const headerEol = header[HEADER_VERSION_BYTES];
     if (headerVersion !== HEADER_16 || (headerEol !== BYTE_CR && headerEol !== BYTE_LF)) {
       violations.push({
         ruleId: 'V-HEADER',
-        message: `PDF header must be %PDF-1.6 followed by EOL (got "${header.toString('latin1')}")`,
+        message: `PDF header must be %PDF-1.6 followed by EOL (got "${header.subarray(0, HEADER_CHECK_BYTES).toString('latin1')}")`,
       });
+    } else {
+      // PDF 1.6 §3.4.1: line 2 should be a binary comment (`%` followed by >= 4 bytes >= 0x80).
+      let line2Start = HEADER_VERSION_BYTES + 1;
+      if (headerEol === BYTE_CR && header[line2Start] === BYTE_LF) line2Start += 1;
+      if (header[line2Start] !== 0x25) {
+        violations.push({
+          ruleId: 'V-HEADER',
+          message: 'PDF header line 2 must be a binary comment starting with "%"',
+        });
+      } else {
+        let highBytes = 0;
+        for (let i = line2Start + 1; i < header.length; i += 1) {
+          const b = header[i] ?? 0;
+          if (b === BYTE_CR || b === BYTE_LF) break;
+          if (b >= 0x80) highBytes += 1;
+        }
+        if (highBytes < 4) {
+          violations.push({
+            ruleId: 'V-HEADER',
+            message: `PDF header binary comment must contain at least 4 bytes >= 0x80 (got ${highBytes})`,
+          });
+        }
+      }
     }
 
     let xref: ClassicXrefInfo;

@@ -442,6 +442,16 @@ const copyTransparencyGroup = (
     const origK = origGroup.dict.get(PDFName.of('K'));
     if (origK !== undefined) copiedGroupDict.set(PDFName.of('K'), origCopier.copy(origK));
     else copiedGroupDict.delete(PDFName.of('K'));
+  } else if (origGroup === undefined) {
+    const gsCsRaw = lookedUpGroup.get(PDFName.of('CS'));
+    if (gsCsRaw !== undefined) {
+      const gsFamily = classifyGroupColorSpace(srcDoc, gsCsRaw, inputPath, errorPrefix);
+      if (gsFamily === 'rgb') {
+        throw new Error(
+          `${errorPrefix}: normalized EPS transparency /Group /CS is RGB for ${inputPath}`,
+        );
+      }
+    }
   }
 
   const srcCsRaw = lookedUpGroup.get(PDFName.of('CS'));

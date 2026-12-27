@@ -132,7 +132,7 @@ export const stampPdfx4 = async (options: StampPdfx4Options): Promise<void> => {
   try {
     const initialStat = toFileStatSnapshot(await inHandle.stat());
     const xref = await readClassicXrefStreaming(inHandle);
-    const { pagesNum, outlinesNum, catalogOffset, catalogEnd } = await readCatalogInfo(inHandle, xref);
+    const { pagesNum, outlinesNum, preservedEntries, catalogOffset, catalogEnd } = await readCatalogInfo(inHandle, xref);
     const keepOldInfo = xref.infoNum !== undefined
       && xref.infoNum !== xref.rootNum
       && (pagesNum === xref.infoNum || outlinesNum === xref.infoNum || await isOldInfoReferenced(inHandle, xref));
@@ -236,6 +236,7 @@ export const stampPdfx4 = async (options: StampPdfx4Options): Promise<void> => {
         `/Type /Catalog`,
         `/Pages ${pagesNum} 0 R`,
         ...(outlinesNum !== undefined ? [`/Outlines ${outlinesNum} 0 R`] : []),
+        ...preservedEntries.map((entry) => `/${entry.key} ${entry.serialized}`),
         `/OutputIntents [${oiNum} 0 R]`,
         `/Metadata ${mdNum} 0 R`,
         `>>`,

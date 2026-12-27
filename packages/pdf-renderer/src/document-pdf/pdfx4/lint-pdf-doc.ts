@@ -9,7 +9,6 @@ import { EncryptedPDFError, PDFDocument } from 'pdf-lib';
 import { createLogger } from '@publix/core';
 import { isPdfEncryptError } from '../classic-xref-reader.js';
 import { createPdfBufferDocumentReader } from '../pdf-buffer-reader.js';
-import { createPdfLibDocumentReader } from '../pdf-lib-node-reader.js';
 import { walkPdfDocument } from '../pdf-resource-walker.js';
 import type { PdfxProfile } from '../pdfx/types.js';
 import type { SpotColorPolicy } from './types.js';
@@ -57,21 +56,11 @@ export const isEncryptedPdfError = (error: unknown): boolean =>
 
 /**
  * Lints the first page of an already-loaded pdf-lib artwork document against
- * PDF/X-4 rules without re-parsing bytes.
+ * PDF/X-4 or PDF/X-1a rules using the byte-exact {@link createPdfBufferDocumentReader}
+ * for full AD-10 parity with {@link lintPdfx4ArtworkFile} and `validatePdfx4`.
  *
- * Skips catalog-level interactive actions (`skipCatalogActions: true`) because
- * embedded artwork snippets only copy page contents/resources. Name-length
- * checks (`R-STRUCT-LIMIT`) are evaluated by {@link walkPdfDocument} on visited
- * page-1 objects only so unvisited page-2+ names never leak into results.
- *
- * Caveat: `pdf-lib` normalizes `PDFName` tokens (e.g. `#XX` escapes) during
- * `PDFDocument.load` / `PDFName.asString()`, so raw `#XX` name-encoding checks
- * run through this path reflect `pdf-lib`'s normalized form rather than the
- * original source bytes (unlike the streaming validator backed by
- * `xref-tokenizer.ts`). Additionally, identical raw duplicate dictionary keys
- * (e.g. `/ColorSpace ... /ColorSpace ...`) are overwritten inside `pdf-lib`'s
- * internal `Map` before `onDuplicateKey` can observe them; only distinct raw
- * forms that collide after decoding are surfaced here.
+ * Serializes `pdfDoc` with `{ useObjectStreams: false }` and delegates directly
+ * to {@link lintPdfx4ArtworkFile}.
  *
  * @param pdfDoc - Loaded pdf-lib artwork document.
  * @param context - OutputIntent profile ID and optional spot policy.
@@ -82,30 +71,8 @@ export const lintPdfx4ArtworkDocument = async (
   pdfDoc: PDFDocument,
   context: LintPdfx4ArtworkContext,
 ): Promise<RuleViolation[]> => {
-  const duplicateViolations: RuleViolation[] = [];
-  const { catalog, reader } = createPdfLibDocumentReader(pdfDoc, {
-    onDuplicateKey: (key, rawKey, objectRef) => {
-      duplicateViolations.push({
-        ruleId: 'R-XREF',
-        message: `Duplicate decoded dictionary key "/${key}" (raw "/${rawKey}")`,
-        objectRef: objectRef ?? 'Document',
-      });
-    },
-  });
-  const profile = context.profile ?? 'pdfx4';
-  const result = await walkPdfDocument(catalog, reader, {
-    mode: 'final',
-    profile,
-    firstPageOnly: true,
-    skipCatalogActions: true,
-    outputIntentProfileId: context.outputIntentProfileId,
-    ...(context.spotColorPolicy !== undefined && { spotColorPolicy: context.spotColorPolicy }),
-  });
-  const profileLabel = profile === 'pdfx1a' ? 'PDF/X-1a:2001' : 'PDF/X-4';
-  for (const warning of result.spotRegistry.warnings) {
-    logger.warn(`${profileLabel} spot colour warning`, warning);
-  }
-  return [...duplicateViolations, ...result.violations];
+  const bytes = await pdfDoc.save({ useObjectStreams: false });
+  return lintPdfx4ArtworkFile(bytes, context);
 };
 
 /**

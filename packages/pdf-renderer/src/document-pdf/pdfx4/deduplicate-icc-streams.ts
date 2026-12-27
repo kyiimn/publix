@@ -8,6 +8,7 @@
  * @module pdfx4/deduplicate-icc-streams
  */
 
+import { createHash } from 'node:crypto';
 import { open } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { createLogger } from '@publix/core';
@@ -811,8 +812,22 @@ export const deduplicateIccStreams = async (
 
       const xrefStart = getPos();
       await writeBuf(formatClassicXrefTable(xref.size, newOffsets));
+      let trailerDictText = xref.trailerBytes.toString('latin1').trim();
+      if (removed.size > 0) {
+        // ISO 32000-1 §14.4: when modifying a PDF that already carries /ID [<id1> <id2>],
+        // keep <id1> unchanged and recompute <id2>.
+        const idMatch = /\/ID\s*\[\s*<([0-9a-fA-F]+)>\s*<[0-9a-fA-F]+>\s*\]/.exec(trailerDictText);
+        if (idMatch !== null && idMatch[1] !== undefined) {
+          const newId2 = createHash('sha256')
+            .update(`${xrefStart}:${outputPath}:${removed.size}:${Date.now()}`)
+            .digest('hex')
+            .slice(0, 32)
+            .toUpperCase();
+          trailerDictText = trailerDictText.replace(idMatch[0], `/ID [<${idMatch[1]}> <${newId2}>]`);
+        }
+      }
       const trailer = Buffer.from(
-        `trailer\n${xref.trailerBytes.toString('latin1').trim()}\nstartxref\n${xrefStart}\n%%EOF\n`,
+        `trailer\n${trailerDictText}\nstartxref\n${xrefStart}\n%%EOF\n`,
         'latin1',
       );
       await writeBuf(trailer);

@@ -254,7 +254,7 @@ describe('stampPdfx4 — PDF/X-4 스탬프', () => {
       expect(count).toBeInstanceOf(PDFNumber);
       if (count instanceof PDFNumber) expect(count.asNumber()).toBe(0);
     }
-    expect(outDoc.catalog.get(PDFName.of('ViewerPreferences'))).toBeUndefined();
+    expect(outDoc.catalog.get(PDFName.of('ViewerPreferences'))).toBeDefined();
   });
 
   it('inputPath === outputPath 및 symlink/hardlink 별칭과 /XRefStm·/Encrypt 입력을 거부하고 실패 시 출력을 남기지 않는다', async () => {

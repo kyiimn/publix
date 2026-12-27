@@ -30,6 +30,7 @@ import {
   evaluateContentOperations,
   evaluateExtGState,
   evaluateFinalColorSpace,
+  evaluateOcProperties,
   evaluateStreamRules,
   evaluateTrueTypeEncoding,
   extractTextOperandStrings,
@@ -47,6 +48,9 @@ import {
   validateIndexedColorSpace,
   type ContentGState,
   type ContentRuleContext,
+  type OcConfigInfo,
+  type OcGroupInfo,
+  type OcUsageEventInfo,
   type ResolvedColorSpace,
   type ResolvedContentXObject,
   type ResolvedExtGState,
@@ -54,6 +58,7 @@ import {
   type RuleNode,
   type RuleViolation,
 } from './pdfx4/rules.js';
+import { parseCffFont } from './pdfx4/cff-parser.js';
 import type { SpotColorPolicy } from './pdfx4/types.js';
 import {
   createSpotColorRegistry,
@@ -108,6 +113,12 @@ export type WalkPdfOptions = {
   firstPageOnly?: boolean;
   /** Skip catalog-level interactive action checks (used for embedded artwork snippets). */
   skipCatalogActions?: boolean;
+  /**
+   * When true, permits ISO 15930-7 §6.17 compliant non-action annotations
+   * (`PrinterMark`, `TrapNet`, or annotations positioned outside `BleedBox`/`TrimBox`).
+   * Default `false` (strict mode: zero annotations allowed).
+   */
+  allowNonPrintingAnnots?: boolean;
 };
 
 type WalkState = {
@@ -148,6 +159,8 @@ type WalkState = {
   evaluatedStreamRuleIds: Set<string>;
   /** Document-wide index of deferred Type3 fonts so inherited fonts keep caller gstate across scopes. */
   deferredFontsByObjectId: Map<string, DeferredFont>;
+  /** Set of OCG ref keys registered in Catalog `/OCProperties /OCGs`, when `/OCProperties` exists. */
+  registeredOcgs?: Set<string>;
   /** Monotonic ID assigned to each distinct {@link ResolvedScope} for memoization. */
   nextScopeId: number;
 };
@@ -204,6 +217,29 @@ const FONT_FILE_KEYS = ['FontFile', 'FontFile2', 'FontFile3'] as const;
 const INHERITED_PAGE_KEYS = ['Resources', 'MediaBox', 'CropBox', 'Rotate'] as const;
 const CATALOG_PROHIBITED_ACTION_KEYS = ['OpenAction', 'AA'] as const;
 const NAMES_PROHIBITED_KEYS = ['JavaScript', 'AlternatePresentations'] as const;
+
+/** Adobe predefined CJK CMaps permitted in PDF/X-4 (ISO 32000-1 Table 118). */
+const PREDEFINED_CJK_CMAPS: ReadonlySet<string> = new Set([
+  'Identity-H',
+  'Identity-V',
+  // Korea1
+  'KSC-EUC-H', 'KSC-EUC-V', 'KSC-H', 'KSC-V', 'KSCms-UHC-H', 'KSCms-UHC-V',
+  'KSCms-UHC-HW-H', 'KSCms-UHC-HW-V', 'KSCpc-EUC-H', 'UniKS-UCS2-H', 'UniKS-UCS2-V',
+  'UniKS-UTF16-H', 'UniKS-UTF16-V', 'Adobe-Korea1-UCS2',
+  // Japan1
+  '83pv-RKSJ-H', '90ms-RKSJ-H', '90ms-RKSJ-V', '90msp-RKSJ-H', '90msp-RKSJ-V',
+  '90pv-RKSJ-H', 'Add-RKSJ-H', 'Add-RKSJ-V', 'EUC-H', 'EUC-V', 'Ext-RKSJ-H',
+  'Ext-RKSJ-V', 'H', 'V', 'UniJIS-UCS2-H', 'UniJIS-UCS2-V', 'UniJIS-UCS2-HW-H',
+  'UniJIS-UCS2-HW-V', 'UniJIS-UTF16-H', 'UniJIS-UTF16-V', 'Adobe-Japan1-UCS2',
+  // GB1
+  'GB-EUC-H', 'GB-EUC-V', 'GBpc-EUC-H', 'GBpc-EUC-V', 'GBK-EUC-H', 'GBK-EUC-V',
+  'GBKp-EUC-H', 'GBKp-EUC-V', 'GBK2K-H', 'GBK2K-V', 'UniGB-UCS2-H', 'UniGB-UCS2-V',
+  'UniGB-UTF16-H', 'UniGB-UTF16-V', 'Adobe-GB1-UCS2',
+  // CNS1
+  'B5pc-H', 'B5pc-V', 'HKscs-B5-H', 'HKscs-B5-V', 'ETen-B5-H', 'ETen-B5-V',
+  'ETenms-B5-H', 'ETenms-B5-V', 'CNS-EUC-H', 'CNS-EUC-V', 'UniCNS-UCS2-H',
+  'UniCNS-UCS2-V', 'UniCNS-UTF16-H', 'UniCNS-UTF16-V', 'Adobe-CNS1-UCS2',
+]);
 
 /** Allowed `/FontFile3` `/Subtype` values per font subtype (PDF Reference 1.6 Table 5.23). */
 const ALLOWED_FONT_FILE3_SUBTYPES: Readonly<Record<string, ReadonlySet<string>>> = {
@@ -356,14 +392,7 @@ const containsCalRgb = (cs: ResolvedColorSpace): boolean => {
     case 'separation': return containsCalRgb(cs.alternate);
     case 'devicen': {
       if (containsCalRgb(cs.alternate)) return true;
-      const attrs = cs.attributes;
-      if (attrs?.kind === 'dict') {
-        const colorants = attrs.entries.get('Colorants');
-        if (colorants?.kind === 'dict' && colorants.entries.size > 0) {
-          // Conservative: DeviceN /Attributes /Colorants are checked separately against CalRGB.
-          return true;
-        }
-      }
+      // Note: /Attributes /Colorants are resolved and checked separately during spot registration.
       return false;
     }
     default: return false;
@@ -1423,7 +1452,14 @@ const checkFontDescriptor = async (
   objectId: string,
   descLocation: string,
   expectedBaseFont?: string,
-): Promise<{ embedded: boolean; flags: number | undefined; fontFile2?: Buffer; fontFile2Key?: 'FontFile2' | 'FontFile3' }> => {
+): Promise<{
+  embedded: boolean;
+  flags: number | undefined;
+  fontFile2?: Buffer;
+  fontFile2Key?: 'FontFile2' | 'FontFile3';
+  fontFile3?: Buffer;
+  cidSet?: Buffer;
+}> => {
   if (descriptorNode === undefined) return { embedded: false, flags: undefined };
   let descriptor: RuleNode;
   try {
@@ -1457,6 +1493,31 @@ const checkFontDescriptor = async (
   let embedded = false;
   let fontFile2: Buffer | undefined;
   let fontFile2Key: 'FontFile2' | 'FontFile3' | undefined;
+  let fontFile3: Buffer | undefined;
+  let cidSet: Buffer | undefined;
+  const cidSetNode = descEntries.get('CIDSet');
+  if (cidSetNode !== undefined && !isExplicitNull(cidSetNode)) {
+    try {
+      const resolvedCidSet = await resolveDeref(ws.reader, cidSetNode);
+      if (resolvedCidSet.kind === 'stream') {
+        await runStreamRules(ws, resolvedCidSet, `${descLocation}/CIDSet`);
+        cidSet = await ws.reader.decodeStream(resolvedCidSet);
+      } else if (ws.mode === 'final') {
+        ws.violations.push({
+          ruleId: 'R-FONT-CIDSET',
+          message: `FontDescriptor /CIDSet must be a stream (got ${resolvedCidSet.kind})`,
+          objectRef: `${descLocation}/CIDSet`,
+        });
+      }
+    } catch (error) {
+      reportError(
+        ws,
+        'R-FONT-CIDSET',
+        `Cannot decode FontDescriptor /CIDSet: ${formatErrorMessage(error, String(error))}`,
+        `${descLocation}/CIDSet`,
+      );
+    }
+  }
   for (const key of FONT_FILE_KEYS) {
     const fontFileNode = descEntries.get(key);
     if (fontFileNode === undefined || isExplicitNull(fontFileNode)) continue;
@@ -1505,6 +1566,9 @@ const checkFontDescriptor = async (
       if (key === 'FontFile2' || (key === 'FontFile3' && (fontSubtype === 'TrueType' || fontSubtype === 'CIDFontType2'))) {
         fontFile2 = decoded;
         fontFile2Key = key;
+      }
+      if (key === 'FontFile3' && fontSubtype === 'CIDFontType0') {
+        fontFile3 = decoded;
       }
     } catch (error) {
       reportError(
@@ -1570,6 +1634,8 @@ const checkFontDescriptor = async (
     flags,
     ...(fontFile2 !== undefined && { fontFile2 }),
     ...(fontFile2Key !== undefined && { fontFile2Key }),
+    ...(fontFile3 !== undefined && { fontFile3 }),
+    ...(cidSet !== undefined && { cidSet }),
   };
 };
 
@@ -1827,6 +1893,9 @@ const buildResolvedFont = async (
     }
     const encodingName = getRuleName(resolvedEncodingNode);
     const isIdentity = encodingName === 'Identity-H' || encodingName === 'Identity-V';
+    const isPredefinedCjkCmap = encodingName !== undefined && PREDEFINED_CJK_CMAPS.has(encodingName);
+    const hasEmbeddedCmap = resolvedEncodingNode?.kind === 'stream';
+    const isSupportedType0Encoding = isIdentity || isPredefinedCjkCmap || hasEmbeddedCmap;
     let cidToGid: 'identity' | Uint8Array = 'identity';
     let cidMapFailed = false;
     const cidToGidNode = descEntries.get('CIDToGIDMap');
@@ -1889,14 +1958,23 @@ const buildResolvedFont = async (
         objectRef: location,
       }]);
     }
+    const parsedCff = descendantSubtype === 'CIDFontType0' && descriptorResult.fontFile3 !== undefined
+      ? parseCffFont(descriptorResult.fontFile3)
+      : undefined;
+    const cidFontType0ParseFailed = descendantSubtype === 'CIDFontType0'
+      && descriptorResult.fontFile3 !== undefined
+      && parsedCff === undefined;
     return {
       key: '',
       objectId,
       subtype,
       ...(baseFontName !== undefined && { baseFontName }),
       embedded: descriptorResult.embedded,
-      encodingKind: isIdentity && !cidMapFailed ? 'type0-identity' : 'type0-unsupported',
+      encodingKind: isSupportedType0Encoding && !cidMapFailed ? 'type0-identity' : 'type0-unsupported',
       cidFontType0: descendantSubtype === 'CIDFontType0',
+      ...(parsedCff?.validCids !== undefined && { cidFontType0ValidCids: parsedCff.validCids }),
+      ...(parsedCff !== undefined && { cidFontType0NGlyphs: parsedCff.nGlyphs }),
+      ...(cidFontType0ParseFailed && { cidFontType0ParseFailed: true }),
       cidToGid,
       ...(numGlyphs !== undefined && { numGlyphs }),
     };
@@ -2849,6 +2927,55 @@ const processExtGStateSmask = async (
   const gLocation = `${gsLocation}/SMask/G`;
   const siteKey = g.kind === 'ref' ? `smaskg:${g.id}` : `smaskg:${gLocation}`;
   if (onlyIfUnvisited && ws.visitedContentSites.has(siteKey)) return;
+
+  if (ws.mode === 'final') {
+    const smaskSubtype = getRuleName(smaskEntries?.get('S'));
+    try {
+      const gNode = await resolveDeref(ws.reader, g);
+      if (gNode.kind !== 'stream' || getRuleName(gNode.entries.get('Subtype')) !== 'Form') {
+        ws.violations.push({
+          ruleId: 'R-EXTGSTATE',
+          message: `ExtGState /${name} /SMask /G must be a Form XObject stream`,
+          objectRef: gLocation,
+        });
+      } else {
+        const groupNode = gNode.entries.get('Group');
+        const group = groupNode !== undefined ? await resolveDeref(ws.reader, groupNode) : undefined;
+        const groupEntries = getRuleEntries(group);
+        const groupSubtype = groupEntries !== undefined ? getRuleName(await derefEntry(ws.reader, groupEntries, 'S')) : undefined;
+        if (groupSubtype !== 'Transparency') {
+          ws.violations.push({
+            ruleId: 'R-EXTGSTATE',
+            message: `ExtGState /${name} /SMask /G must have /Group << /S /Transparency >>`,
+            objectRef: gLocation,
+          });
+        } else {
+          const csNode = groupEntries?.get('CS');
+          if (smaskSubtype === 'Luminosity' && csNode === undefined) {
+            ws.violations.push({
+              ruleId: 'R-EXTGSTATE',
+              message: `Luminosity ExtGState /${name} /SMask /G /Group must specify /CS`,
+              objectRef: `${gLocation}/Group`,
+            });
+          } else if (csNode !== undefined && smaskEntries?.has('BC')) {
+            const bcNode = await resolveDeref(ws.reader, smaskEntries.get('BC')!);
+            const cs = await resolveColorSpaceValue(ws, csNode, scope.raw.colorSpaceEntries, scope.scopeId, `${gLocation}/Group/CS`);
+            const expectedChannels = getColorSpaceComponentCount(cs);
+            if (bcNode.kind === 'array' && expectedChannels !== undefined && bcNode.items.length !== expectedChannels) {
+              ws.violations.push({
+                ruleId: 'R-EXTGSTATE',
+                message: `ExtGState /${name} /SMask /BC length (${bcNode.items.length}) does not match /G /Group /CS component count (${expectedChannels})`,
+                objectRef: `${gsLocation}/SMask/BC`,
+              });
+            }
+          }
+        }
+      }
+    } catch (error) {
+      reportError(ws, 'R-EXTGSTATE', `Cannot validate ExtGState /${name} /SMask /G: ${formatErrorMessage(error, String(error))}`, gLocation);
+    }
+  }
+
   // PDF 1.6 §7.5.4: soft-mask transparency groups execute with an independent initial graphics state.
   await processFormStream(ws, g, scope, gLocation, siteKey, false, createInitialContentGState(), 0);
 };
@@ -3065,6 +3192,25 @@ const processGroupDict = async (
     return;
   }
   if (getRuleName(subtypeNode) !== 'Transparency') return;
+  if (ws.mode === 'final') {
+    for (const boolKey of ['I', 'K'] as const) {
+      const valNode = entries.get(boolKey);
+      if (valNode !== undefined && !isExplicitNull(valNode)) {
+        try {
+          const resolvedVal = await resolveDeref(ws.reader, valNode);
+          if (resolvedVal.kind !== 'boolean') {
+            ws.violations.push({
+              ruleId: 'R-GROUP',
+              message: `Transparency /Group /${boolKey} must be a boolean (got ${resolvedVal.kind})`,
+              objectRef: location,
+            });
+          }
+        } catch (error) {
+          reportError(ws, 'R-GROUP', `Cannot resolve /Group /${boolKey}: ${formatErrorMessage(error, String(error))}`, location);
+        }
+      }
+    }
+  }
   const csNode = entries.get('CS');
   if (csNode === undefined) return;
   const cs = await resolveColorSpaceValue(ws, csNode, scope.raw.colorSpaceEntries, scope.scopeId, `${location}/CS`);
@@ -3513,7 +3659,24 @@ const checkCatalogActions = async (ws: WalkState, catalog: RuleNode): Promise<vo
       });
     }
   }
-  // PDF/X-4 §6.26: Catalog /AcroForm /XFA is prohibited.
+  // PDF/X-4 §6.26: Catalog /NeedsRendering true is prohibited.
+  const needsRenderingNode = entries.get('NeedsRendering');
+  if (needsRenderingNode !== undefined && !isExplicitNull(needsRenderingNode)) {
+    try {
+      const nr = await resolveDeref(ws.reader, needsRenderingNode);
+      if (nr.kind === 'boolean' && nr.value === true) {
+        ws.violations.push({
+          ruleId: 'R-ACTION',
+          message: 'Catalog /NeedsRendering must not be true in PDF/X-4',
+          objectRef: 'Catalog',
+        });
+      }
+    } catch (error) {
+      reportError(ws, 'R-ACTION', `Cannot resolve Catalog /NeedsRendering: ${formatErrorMessage(error, String(error))}`, 'Catalog');
+    }
+  }
+  // PDF/X-4 §6.26: Catalog /AcroForm /XFA and /NeedAppearances true are prohibited;
+  // widget fields must not contain /A or /AA actions.
   const acroFormNode = entries.get('AcroForm');
   if (acroFormNode !== undefined && !isExplicitNull(acroFormNode)) {
     try {
@@ -3527,6 +3690,52 @@ const checkCatalogActions = async (ws: WalkState, catalog: RuleNode): Promise<vo
           message: 'Catalog /AcroForm must not contain /XFA',
           objectRef: 'Catalog/AcroForm',
         });
+      }
+      const needAppearancesNode = acroEntries?.get('NeedAppearances');
+      if (needAppearancesNode !== undefined && !isExplicitNull(needAppearancesNode)) {
+        const na = await resolveDeref(ws.reader, needAppearancesNode);
+        if (na.kind === 'boolean' && na.value === true) {
+          ws.violations.push({
+            ruleId: 'R-ACROFORM-APPEARANCE',
+            message: 'Catalog /AcroForm /NeedAppearances must not be true in PDF/X-4',
+            objectRef: 'Catalog/AcroForm',
+          });
+        }
+      }
+      const fieldsNode = acroEntries?.get('Fields');
+      if (fieldsNode !== undefined && !isExplicitNull(fieldsNode)) {
+        const visitedFields = new Set<string>();
+        const walkFields = async (arrNode: RuleNode, depth: number): Promise<void> => {
+          if (depth > MAX_OUTLINE_DEPTH) return;
+          const arr = await resolveDeref(ws.reader, arrNode);
+          if (arr.kind !== 'array') return;
+          for (let i = 0; i < arr.items.length; i += 1) {
+            const item = arr.items[i];
+            if (item === undefined) continue;
+            if (item.kind === 'ref') {
+              if (visitedFields.has(item.id)) continue;
+              visitedFields.add(item.id);
+            }
+            const field = await resolveDeref(ws.reader, item);
+            const fEntries = getRuleEntries(field);
+            if (fEntries === undefined) continue;
+            for (const actKey of ['A', 'AA'] as const) {
+              const act = fEntries.get(actKey);
+              if (act !== undefined && !isExplicitNull(act)) {
+                ws.violations.push({
+                  ruleId: 'R-ACTION',
+                  message: `AcroForm field must not contain /${actKey} action`,
+                  objectRef: `Catalog/AcroForm/Fields[${i}]`,
+                });
+              }
+            }
+            const kids = fEntries.get('Kids');
+            if (kids !== undefined && !isExplicitNull(kids)) {
+              await walkFields(kids, depth + 1);
+            }
+          }
+        };
+        await walkFields(fieldsNode, 0);
       }
     } catch (error) {
       ws.violations.push({
@@ -3642,6 +3851,168 @@ const checkCatalogActions = async (ws: WalkState, catalog: RuleNode): Promise<vo
   }
 };
 
+/** Returns the expected component count for a resolved colour space (used for `/SMask /BC` checks). */
+const getColorSpaceComponentCount = (cs: ResolvedColorSpace): number | undefined => {
+  switch (cs.kind) {
+    case 'device':
+      if (cs.name === 'DeviceGray') return 1;
+      if (cs.name === 'DeviceRGB') return 3;
+      if (cs.name === 'DeviceCMYK') return 4;
+      return undefined;
+    case 'calgray':
+    case 'indexed':
+    case 'separation':
+      return 1;
+    case 'calrgb':
+    case 'lab':
+      return 3;
+    case 'icc':
+      return cs.channels;
+    case 'devicen':
+      return cs.names.length;
+    default:
+      return undefined;
+  }
+};
+
+const readOcStringValue = (node: RuleNode | undefined): string | undefined => {
+  if (node === undefined) return undefined;
+  if (node.kind === 'string') return Buffer.from(node.bytes).toString('latin1');
+  if (node.kind === 'name') return node.value;
+  return undefined;
+};
+
+const resolveOcRefArray = (node: RuleNode | undefined): string[] => {
+  if (node?.kind !== 'array') return [];
+  const refs: string[] = [];
+  for (const item of node.items) {
+    if (item.kind === 'ref') refs.push(item.id);
+  }
+  return refs;
+};
+
+const resolveOcConfig = async (
+  ws: WalkState,
+  cfgNode: RuleNode,
+  isDefault: boolean,
+  location: string,
+): Promise<OcConfigInfo | undefined> => {
+  const cfg = await resolveDeref(ws.reader, cfgNode);
+  const cfgEntries = getRuleEntries(cfg);
+  if (cfgEntries === undefined) return undefined;
+  const nameNode = await derefEntry(ws.reader, cfgEntries, 'Name');
+  const baseStateNode = await derefEntry(ws.reader, cfgEntries, 'BaseState');
+  const onNode = await derefEntry(ws.reader, cfgEntries, 'ON');
+  const offNode = await derefEntry(ws.reader, cfgEntries, 'OFF');
+  const asNode = await derefEntry(ws.reader, cfgEntries, 'AS');
+  const asEvents: OcUsageEventInfo[] = [];
+  if (asNode?.kind === 'array') {
+    for (const item of asNode.items) {
+      const evNode = await resolveDeref(ws.reader, item);
+      const evEntries = getRuleEntries(evNode);
+      if (evEntries === undefined) continue;
+      const eventNode = await derefEntry(ws.reader, evEntries, 'Event');
+      const catNode = await derefEntry(ws.reader, evEntries, 'Category');
+      const category = catNode?.kind === 'array'
+        ? catNode.items.map((c) => getRuleName(c)).filter((c): c is string => c !== undefined)
+        : undefined;
+      asEvents.push({
+        ...(eventNode !== undefined && getRuleName(eventNode) !== undefined && { event: getRuleName(eventNode)! }),
+        ...(category !== undefined && { category }),
+      });
+    }
+  }
+  const name = readOcStringValue(nameNode);
+  const baseState = getRuleName(baseStateNode);
+  return {
+    location,
+    isDefault,
+    ...(name !== undefined && { name }),
+    ...(baseState !== undefined && { baseState }),
+    onRefs: resolveOcRefArray(onNode),
+    offRefs: resolveOcRefArray(offNode),
+    ...(asEvents.length > 0 && { asEvents }),
+  };
+};
+
+/**
+ * Validates Catalog `/OCProperties` per ISO 15930-7:2010 §6.16 and records
+ * registered OCG ref IDs on `ws.registeredOcgs`.
+ */
+const checkCatalogOcProperties = async (ws: WalkState, catalog: RuleNode): Promise<void> => {
+  const entries = getRuleEntries(catalog);
+  const ocPropsNode = entries?.get('OCProperties');
+  if (ocPropsNode === undefined || isExplicitNull(ocPropsNode)) return;
+  try {
+    const ocProps = await resolveDeref(ws.reader, ocPropsNode);
+    const ocEntries = getRuleEntries(ocProps);
+    if (ocEntries === undefined) {
+      ws.violations.push({
+        ruleId: 'R-OCG-CONFIG',
+        message: 'Catalog /OCProperties must be a dictionary',
+        objectRef: 'Catalog/OCProperties',
+      });
+      return;
+    }
+    const ocgsNode = await derefEntry(ws.reader, ocEntries, 'OCGs');
+    const hasOcgs = ocgsNode !== undefined && !isExplicitNull(ocgsNode);
+    const ocgsValidArray = ocgsNode?.kind === 'array';
+    const ocgs: OcGroupInfo[] = [];
+    const registered = new Set<string>();
+    if (ocgsValidArray) {
+      for (let i = 0; i < ocgsNode.items.length; i += 1) {
+        const item = ocgsNode.items[i];
+        if (item === undefined) continue;
+        const refKey = item.kind === 'ref' ? item.id : `inline:${i}`;
+        registered.add(refKey);
+        const ocg = await resolveDeref(ws.reader, item);
+        const gEntries = getRuleEntries(ocg);
+        const typeNode = gEntries !== undefined ? await derefEntry(ws.reader, gEntries, 'Type') : undefined;
+        const nameNode = gEntries !== undefined ? await derefEntry(ws.reader, gEntries, 'Name') : undefined;
+        const typeName = getRuleName(typeNode);
+        const name = readOcStringValue(nameNode);
+        ocgs.push({
+          refKey,
+          ...(typeName !== undefined && { typeName }),
+          ...(name !== undefined && { name }),
+        });
+      }
+    }
+    ws.registeredOcgs = registered;
+    const dNode = ocEntries.get('D');
+    const defaultConfig = dNode !== undefined && !isExplicitNull(dNode)
+      ? await resolveOcConfig(ws, dNode, true, 'Catalog/OCProperties/D')
+      : undefined;
+    const configsNode = await derefEntry(ws.reader, ocEntries, 'Configs');
+    const configs: OcConfigInfo[] = [];
+    if (configsNode?.kind === 'array') {
+      for (let i = 0; i < configsNode.items.length; i += 1) {
+        const cItem = configsNode.items[i];
+        if (cItem === undefined) continue;
+        const resolvedCfg = await resolveOcConfig(ws, cItem, false, `Catalog/OCProperties/Configs[${i}]`);
+        if (resolvedCfg !== undefined) configs.push(resolvedCfg);
+      }
+    }
+    addViolations(
+      ws,
+      evaluateOcProperties({
+        hasOcgs,
+        ocgsValidArray,
+        ocgs,
+        ...(defaultConfig !== undefined && { defaultConfig }),
+        ...(configs.length > 0 && { configs }),
+      }),
+    );
+  } catch (error) {
+    reportError(
+      ws,
+      'R-OCG-CONFIG',
+      `Cannot validate Catalog /OCProperties: ${formatErrorMessage(error, String(error))}`,
+      'Catalog/OCProperties',
+    );
+  }
+};
+
 /**
  * Walks a PDF document (catalog, pages, resources, content) and returns
  * violations (final mode) or RGB findings / undetermined colour spaces
@@ -3689,6 +4060,7 @@ export const walkPdfDocument = async (
   if (options.mode === 'final' && options.skipCatalogActions !== true) {
     checkNodeNameLimits(ws, catalog, 'Catalog');
     await checkCatalogActions(ws, catalog);
+    await checkCatalogOcProperties(ws, catalog);
   }
 
   const pages = await collectPdfPages(reader, catalog);
@@ -3712,13 +4084,39 @@ export const walkPdfDocument = async (
         }
         const isEmptyArray = annots?.kind === 'array' && annots.items.length === 0;
         if (annots !== undefined && !isEmptyArray && !isExplicitNull(annots)) {
-          ws.violations.push({
-            ruleId: 'R-ANNOT',
-            message: ws.profile === 'pdfx1a'
-              ? 'Page must not contain /Annots in PDF/X-1a:2001'
-              : 'Page must not contain /Annots in PDF/X-4 v1',
-            objectRef: page.location,
-          });
+          if (options.allowNonPrintingAnnots === true && ws.profile !== 'pdfx1a' && annots.kind === 'array') {
+            for (let i = 0; i < annots.items.length; i += 1) {
+              const annotItem = annots.items[i];
+              if (annotItem === undefined) continue;
+              const annot = await resolveDeref(reader, annotItem);
+              const aEntries = getRuleEntries(annot);
+              if (aEntries === undefined) continue;
+              const aSubtype = getRuleName(aEntries.get('Subtype'));
+              const hasAction = (aEntries.has('A') && !isExplicitNull(aEntries.get('A')))
+                || (aEntries.has('AA') && !isExplicitNull(aEntries.get('AA')));
+              if (hasAction) {
+                ws.violations.push({
+                  ruleId: 'R-ACTION',
+                  message: `Page annotation [${i}] must not contain /A or /AA action`,
+                  objectRef: `${page.location}/Annots[${i}]`,
+                });
+              } else if (aSubtype !== 'PrinterMark' && aSubtype !== 'TrapNet') {
+                ws.violations.push({
+                  ruleId: 'R-ANNOT',
+                  message: `Page annotation [${i}] subtype /${aSubtype ?? 'missing'} is not permitted (only /PrinterMark and /TrapNet allowed)`,
+                  objectRef: `${page.location}/Annots[${i}]`,
+                });
+              }
+            }
+          } else {
+            ws.violations.push({
+              ruleId: 'R-ANNOT',
+              message: ws.profile === 'pdfx1a'
+                ? 'Page must not contain /Annots in PDF/X-1a:2001'
+                : 'Page must not contain /Annots in PDF/X-4 v1',
+              objectRef: page.location,
+            });
+          }
         }
       }
       const presSteps = entries.get('PresSteps');

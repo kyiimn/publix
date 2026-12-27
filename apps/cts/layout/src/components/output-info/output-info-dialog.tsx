@@ -784,7 +784,7 @@ export const OutputInfoDialog = ({
                   )}
                 </div>
               </div>
-              {form.pdfStandard === 'PDFX4' && (
+              {(form.pdfStandard === 'PDFX4' || form.pdfStandard === 'PDFX1A') && (
                 <div className="grid gap-2">
                   <Label htmlFor="spotColorPolicy">별색 처리 정책</Label>
                   <Select

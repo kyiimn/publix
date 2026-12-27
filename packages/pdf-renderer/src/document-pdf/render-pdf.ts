@@ -525,6 +525,23 @@ const drawTextFrameChars = (
             );
           }
           if (drawable.length === 0) continue;
+          // GSUB/shaping guard: for multi-codepoint sequences, verify fontkit layout does not emit GID 0 (.notdef).
+          if ([...drawable].length >= 2) {
+            const embedderFont = (font as unknown as {
+              embedder?: { font?: { layout?: (s: string) => { glyphs: ReadonlyArray<{ id: number }> } } };
+            }).embedder?.font;
+            if (typeof embedderFont?.layout === 'function') {
+              const run = embedderFont.layout(drawable);
+              if (run.glyphs.some((g) => g.id === 0)) {
+                if (x4.context.missingGlyphPolicy === 'skip') continue;
+                const requestedExists = cache.has(buildFontKey(c.fontFamily));
+                const fontLabel = requestedExists ? c.fontFamily : `${c.fontFamily} (resolved: ${font.name})`;
+                throw new Error(
+                  `Pdfx4: shaped glyph resolved to .notdef (GID 0) in font "${fontLabel}" for "${drawable}"`,
+                );
+              }
+            }
+          }
           text = drawable;
         }
       }

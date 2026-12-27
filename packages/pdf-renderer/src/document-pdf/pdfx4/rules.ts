@@ -331,6 +331,14 @@ export type ResolvedFont = {
   embedded: boolean;
   encodingKind: 'type0-identity' | 'type0-unsupported' | 'simple' | 'unsupported';
   cidFontType0?: boolean;
+  /** Defined non-zero CIDs parsed from CFF Charset table (CIDFontType0). */
+  cidFontType0ValidCids?: ReadonlySet<number>;
+  /** Total glyph count parsed from CFF CharStrings INDEX (CIDFontType0). */
+  cidFontType0NGlyphs?: number;
+  /** True when FontFile3 CFF parsing failed for a CIDFontType0 font. */
+  cidFontType0ParseFailed?: boolean;
+  /** Glyph names defined in an embedded Type1/CFF simple font program. */
+  embeddedGlyphNames?: ReadonlySet<string>;
   cidToGid?: 'identity' | Uint8Array;
   /** Number of glyphs from TrueType `maxp` table (CIDFontType2 bounds check). */
   numGlyphs?: number;
@@ -437,7 +445,7 @@ export const STANDARD_BLEND_MODES: ReadonlySet<string> = new Set([
   'Luminosity',
 ]);
 
-/** PDF Reference Table 3.5 standard stream filters allowed by PDF/X-4 (JPX/LZW/Crypt banned in v1). */
+/** PDF Reference Table 3.5 standard stream filters allowed by PDF/X-4 (ISO 15930-7 §6.8 permits JPXDecode; LZW/Crypt banned). */
 export const ALLOWED_STREAM_FILTERS: ReadonlySet<string> = new Set([
   'ASCIIHexDecode',
   'ASCII85Decode',
@@ -446,6 +454,7 @@ export const ALLOWED_STREAM_FILTERS: ReadonlySet<string> = new Set([
   'CCITTFaxDecode',
   'JBIG2Decode',
   'DCTDecode',
+  'JPXDecode',
 ]);
 
 /**
@@ -1581,6 +1590,24 @@ export const evaluateExtGState = (node: RuleNode, location: string, profile: Pdf
       }
     }
   }
+  if (profile !== 'pdfx1a') {
+    for (const key of ['ca', 'CA'] as const) {
+      if (entries.has(key)) {
+        const value = getRuleNumber(entries.get(key));
+        if (value === undefined || !Number.isFinite(value) || value < 0 || value > 1) {
+          violations.push(violation('R-EXTGSTATE', `ExtGState /${key} must be a finite number in [0, 1]`, location));
+        }
+      }
+    }
+    for (const key of ['AIS', 'TK'] as const) {
+      if (entries.has(key)) {
+        const value = entries.get(key);
+        if (value?.kind !== 'boolean') {
+          violations.push(violation('R-EXTGSTATE', `ExtGState /${key} must be a boolean`, location));
+        }
+      }
+    }
+  }
   if (profile === 'pdfx1a') return violations;
   const smask = entries.get('SMask');
   if (smask !== undefined && !isExplicitNull(smask)) {
@@ -1592,10 +1619,36 @@ export const evaluateExtGState = (node: RuleNode, location: string, profile: Pdf
       const smaskEntries = smask.kind === 'dict' ? smask.entries : undefined;
       if (smaskEntries === undefined) {
         violations.push(violation('R-EXTGSTATE', `ExtGState /SMask must be /None or a dictionary (got ${smask.kind})`, location));
-      } else if (smaskEntries.has('TR')) {
-        const smaskTr = smaskEntries.get('TR');
-        if (getRuleName(smaskTr) !== 'Identity') {
-          violations.push(violation('R-EXTGSTATE', 'ExtGState /SMask /TR must be /Identity when present', location));
+      } else {
+        if (smaskEntries.has('Type')) {
+          const smaskType = getRuleName(smaskEntries.get('Type'));
+          if (smaskType !== 'Mask') {
+            violations.push(violation('R-EXTGSTATE', `ExtGState /SMask /Type must be /Mask (got /${smaskType ?? 'invalid'})`, location));
+          }
+        }
+        const smaskSubtype = getRuleName(smaskEntries.get('S'));
+        if (smaskSubtype !== 'Alpha' && smaskSubtype !== 'Luminosity') {
+          violations.push(
+            violation('R-EXTGSTATE', `ExtGState /SMask /S must be /Alpha or /Luminosity (got ${smaskSubtype !== undefined ? `/${smaskSubtype}` : 'missing'})`, location),
+          );
+        }
+        if (!smaskEntries.has('G') || isExplicitNull(smaskEntries.get('G'))) {
+          violations.push(violation('R-EXTGSTATE', 'ExtGState /SMask dictionary must contain /G Form XObject stream', location));
+        }
+        if (smaskEntries.has('BC')) {
+          const bc = smaskEntries.get('BC');
+          if (bc?.kind !== 'array' || bc.items.some((item) => {
+            const n = getRuleNumber(item);
+            return n === undefined || !Number.isFinite(n);
+          })) {
+            violations.push(violation('R-EXTGSTATE', 'ExtGState /SMask /BC must be an array of finite numbers', location));
+          }
+        }
+        if (smaskEntries.has('TR')) {
+          const smaskTr = smaskEntries.get('TR');
+          if (getRuleName(smaskTr) !== 'Identity') {
+            violations.push(violation('R-EXTGSTATE', 'ExtGState /SMask /TR must be /Identity when present', location));
+          }
         }
       }
     }
@@ -2098,9 +2151,8 @@ export const evaluateTrueTypeEncoding = (input: {
         violation('R-FONT-ENCODING', 'Non-symbolic TrueType BaseEncoding must be WinAnsiEncoding or MacRomanEncoding', input.location),
       );
     }
-    if (encoding.entries.has('Differences')) {
-      violations.push(violation('R-FONT-ENCODING', 'Non-symbolic TrueType Encoding dictionary must not contain /Differences', input.location));
-    }
+    // ISO 15930-7 §6.5.4 permits /Differences on non-symbolic TrueType fonts provided
+    // entries do not map codes to /.notdef (checked in text glyph evaluation).
     return violations;
   }
   violations.push(violation('R-FONT-ENCODING', 'Non-symbolic TrueType /Encoding has an invalid type', input.location));
@@ -2354,24 +2406,33 @@ export const checkTextGlyphBytes = (
       return violations;
     }
     if (font.cidFontType0 === true) {
-      // CFF/OpenType CIDFontType0 charset parsing is not implemented; fail honestly
-      // instead of fabricating a GID for non-zero CIDs.
+      if (font.cidFontType0ParseFailed === true) {
+        violations.push(
+          violation(
+            'R-FONT-PROGRAM',
+            `CIDFontType0 CFF font program could not be parsed for font "${font.baseFontName ?? font.key}"`,
+            location,
+          ),
+        );
+        return violations;
+      }
       for (let i = 0; i + 1 < bytes.length; i += CID_BYTE_STRIDE) {
         const cid = ((bytes[i] ?? 0) << BYTE_SHIFT_BITS) | (bytes[i + 1] ?? 0);
         if (cid === 0) {
           violations.push(
             violation('R-NOTDEF', `Text references .notdef glyph (CID 0, GID 0) in font "${font.baseFontName ?? font.key}"`, location),
           );
+        } else if (font.cidFontType0ValidCids !== undefined) {
+          if (!font.cidFontType0ValidCids.has(cid)) {
+            violations.push(
+              violation('R-NOTDEF', `Text references undefined CID ${cid} in CFF font "${font.baseFontName ?? font.key}"`, location),
+            );
+          }
+        } else if (font.cidFontType0NGlyphs !== undefined && cid >= font.cidFontType0NGlyphs) {
+          violations.push(
+            violation('R-NOTDEF', `Text references out-of-range CID ${cid} (>= nGlyphs ${font.cidFontType0NGlyphs}) in CFF font "${font.baseFontName ?? font.key}"`, location),
+          );
         }
-      }
-      if (bytes.length >= CID_BYTE_STRIDE) {
-        violations.push(
-          violation(
-            'R-FONT-MAPPING',
-            `CIDFontType0 glyph mapping verification is not supported for font "${font.baseFontName ?? font.key}"`,
-            location,
-          ),
-        );
       }
       return violations;
     }
@@ -2411,6 +2472,10 @@ export const checkTextGlyphBytes = (
       if (difference === '.notdef') {
         violations.push(
           violation('R-NOTDEF', `Text code ${code} maps to /.notdef via Differences in font "${font.baseFontName ?? font.key}"`, location),
+        );
+      } else if (font.embeddedGlyphNames !== undefined && !font.embeddedGlyphNames.has(difference)) {
+        violations.push(
+          violation('R-NOTDEF', `Text code ${code} maps to missing glyph "/${difference}" in embedded font "${font.baseFontName ?? font.key}"`, location),
         );
       }
       continue;
@@ -3843,6 +3908,156 @@ export const evaluateInlineImage = (
     violations.push(violation('R-INLINE-IMAGE', 'Inline ImageMask must not specify /ColorSpace', ctx.location));
   } else {
     evaluateInlineColorSpaceOperand(cs, ctx, violations, true, 0, profile);
+  }
+  return violations;
+};
+
+/** Resolved metadata for a single Optional Content Group (`/OCG`). */
+export type OcGroupInfo = {
+  refKey: string;
+  typeName?: string;
+  name?: string;
+};
+
+/** Resolved metadata for an Optional Content Usage Application dictionary (`/AS`). */
+export type OcUsageEventInfo = {
+  event?: string;
+  category?: ReadonlyArray<string>;
+};
+
+/** Resolved metadata for an Optional Content Configuration dictionary (`/D` or `/Configs[i]`). */
+export type OcConfigInfo = {
+  location: string;
+  isDefault: boolean;
+  name?: string;
+  baseState?: string;
+  onRefs: ReadonlyArray<string>;
+  offRefs: ReadonlyArray<string>;
+  asEvents?: ReadonlyArray<OcUsageEventInfo>;
+};
+
+/** Input to {@link evaluateOcProperties}. */
+export type OcPropertiesInput = {
+  hasOcgs: boolean;
+  ocgsValidArray: boolean;
+  ocgs: ReadonlyArray<OcGroupInfo>;
+  defaultConfig?: OcConfigInfo;
+  configs?: ReadonlyArray<OcConfigInfo>;
+};
+
+const VALID_OC_BASE_STATES: ReadonlySet<string> = new Set(['ON', 'OFF', 'Unchanged']);
+
+const validateSingleOcConfig = (
+  config: OcConfigInfo,
+  allOcgRefKeys: ReadonlySet<string>,
+  violations: RuleViolation[],
+): void => {
+  if (!config.isDefault && (config.name === undefined || config.name.trim().length === 0)) {
+    violations.push(
+      violation('R-OCG-CONFIG', 'OCProperties /Configs entry must have a non-empty /Name string', config.location),
+    );
+  }
+  if (config.baseState !== undefined && !VALID_OC_BASE_STATES.has(config.baseState)) {
+    violations.push(
+      violation(
+        'R-OCG-CONFIG',
+        `OCProperties /BaseState must be /ON, /OFF, or /Unchanged (got /${config.baseState})`,
+        config.location,
+      ),
+    );
+  }
+  const onSet = new Set(config.onRefs);
+  const offSet = new Set(config.offRefs);
+  for (const refKey of onSet) {
+    if (offSet.has(refKey)) {
+      violations.push(
+        violation(
+          'R-OCG-CONFIG',
+          `OCG ${refKey} appears in both /ON and /OFF arrays`,
+          config.location,
+        ),
+      );
+    }
+  }
+  if (config.baseState === 'Unchanged') {
+    for (const refKey of allOcgRefKeys) {
+      if (!onSet.has(refKey) && !offSet.has(refKey)) {
+        violations.push(
+          violation(
+            'R-OCG-CONFIG',
+            `OCG ${refKey} must be listed in /ON or /OFF when /BaseState is /Unchanged`,
+            config.location,
+          ),
+        );
+      }
+    }
+  }
+  if (config.asEvents !== undefined) {
+    for (const ev of config.asEvents) {
+      if (ev.event !== 'Print' && ev.event !== 'Export') {
+        violations.push(
+          violation(
+            'R-OCG-CONFIG',
+            `OCProperties /AS usage application dictionary has prohibited /Event (${ev.event !== undefined ? `/${ev.event}` : 'missing'}); only /Print or /Export are allowed in PDF/X-4`,
+            config.location,
+          ),
+        );
+      }
+    }
+  }
+};
+
+/**
+ * Validates Catalog `/OCProperties` per ISO 15930-7:2010 §6.16.
+ *
+ * @param input - Pre-resolved `/OCGs`, `/D`, and `/Configs` entries.
+ * @param location - Diagnostic location prefix (default: `'Catalog/OCProperties'`).
+ * @returns Array of `R-OCG-CONFIG` violations (empty when compliant).
+ * @throws This function does not throw.
+ */
+export const evaluateOcProperties = (
+  input: OcPropertiesInput,
+  location = 'Catalog/OCProperties',
+): RuleViolation[] => {
+  const violations: RuleViolation[] = [];
+  if (!input.hasOcgs || !input.ocgsValidArray) {
+    violations.push(
+      violation('R-OCG-CONFIG', 'Catalog /OCProperties must contain an /OCGs array', location),
+    );
+  }
+  const allOcgRefKeys = new Set<string>();
+  for (const ocg of input.ocgs) {
+    allOcgRefKeys.add(ocg.refKey);
+    if (ocg.typeName !== 'OCG') {
+      violations.push(
+        violation(
+          'R-OCG-CONFIG',
+          `OCProperties /OCGs entry ${ocg.refKey} must have /Type /OCG (got ${ocg.typeName !== undefined ? `/${ocg.typeName}` : 'missing'})`,
+          location,
+        ),
+      );
+    }
+    if (ocg.name === undefined || ocg.name.trim().length === 0) {
+      violations.push(
+        violation(
+          'R-OCG-CONFIG',
+          `OCProperties /OCGs entry ${ocg.refKey} must have a non-empty /Name string`,
+          location,
+        ),
+      );
+    }
+  }
+  if (input.defaultConfig === undefined) {
+    violations.push(
+      violation('R-OCG-CONFIG', 'Catalog /OCProperties must contain a default configuration dictionary /D', location),
+    );
+  } else {
+    validateSingleOcConfig(input.defaultConfig, allOcgRefKeys, violations);
+  }
+  if (input.configs !== undefined) {
+    for (const cfg of input.configs) {
+      validateSingleOcConfig(cfg, allOcgRefKeys, violations);
+    }
   }
   return violations;
 };
