@@ -584,7 +584,9 @@ pnpm --filter @publix/cts-pdf-gen test
 
 > **요청에 따른 기록 위치**: 사용자의 지시(`"모든 항목을 근사없이 정직하게 모두 구현하고 완료되면 동일한 계획파일에 작업내역을 기록하세요."`)에 따라, 아래 `§7`의 다른 문서(`2026122405...`의 `§11.38`) 대신 **본 계획 파일**에 작업 내역과 검증 결과를 기록한다.
 > **기준 커밋**: `65b10093d6e54cd1076c7f73e897fd9fe7a8d5c5`
-> **커밋 상태**: 명시적 커밋 요청이 없어 커밋/해시는 생성하지 않았고, 작업 트리 변경 사항으로 구현하였다.
+> **WP-01~WP-20 구현 커밋**: `f89f2091` (`fix: complete PDF/X-4 compliance fixes (WP-01~WP-20)`)
+> **FC-01~FC-15 마감 패치 커밋**: `33d7a132` (`fix: finalize PDF/X-4 compliance edge cases (FC-01~FC-15)`)
+> **커밋 상태**: 구현 변경은 위 두 커밋으로 기록되었고, 본 문서의 FC-16 기록은 후속 docs 커밋으로 마감한다.
 
 ### 8.1 구현 완료 항목 (WP-01 ~ WP-20)
 
@@ -627,10 +629,31 @@ pnpm --filter @publix/cts-pdf-gen test
 | 패키지 | Typecheck | Test |
 | --- | --- | --- |
 | `@publix/imaging` | PASS (`tsc --noEmit`) | PASS — 24 files / 251 tests |
-| `@publix/pdf-renderer` | PASS (`tsc --noEmit`) | PASS — 63 files / 676 tests |
+| `@publix/pdf-renderer` | PASS (`tsc --noEmit`) | PASS — 63 files / 693 tests |
 | `@publix/dtp-dto` | PASS (`tsc --noEmit`) | PASS — 15 files / 112 tests |
-| `@publix/dtp-pdf-gen` | PASS (`tsc --noEmit`) | PASS — 4 files / 44 tests |
-| `@publix/cts-pdf-gen` | PASS (`tsc --noEmit`) | PASS — 7 files / 70 tests |
+| `@publix/dtp-pdf-gen` | PASS (`tsc --noEmit`) | PASS — 4 files / 45 tests |
+| `@publix/cts-pdf-gen` | PASS (`tsc --noEmit`) | PASS — 7 files / 75 tests |
 
 - `§7`의 5개 패키지 typecheck 및 단위 테스트 명령을 모두 실행하여 0 에러 / 전체 PASS를 확인하였다.
 - `layout-element` 및 `packages/ui`는 변경하지 않았다.
+
+### 8.4 FC-01 ~ FC-16 최종 마감 패치 작업 내역
+
+- **FC-01 (CFF BCD 실수)**: `cff-parser.ts`에 `decodeCffBcdReal`을 구현하고 `parseCffDictEntries`의 `0x1e` BCD 실수 처리를 교체하여 `FontMatrix`/`defaultWidthX`/`nominalWidthX`를 정확히 파싱. BCD 양수·음수 지수·음수 부호 및 2048 UPM `FontMatrix` 스케일 테스트 추가.
+- **FC-02 (CID-keyed CFF FDArray/FDSelect)**: `CffTopDictValues`에 `fdArrayOffset`/`fdSelectOffset`을 추가하고 `parseCffFdSelect`(Format 0/3)와 `parseCffPrivateDict`를 구현. `extractCffGlyphWidths`가 Global Subrs INDEX와 FDArray/FDSelect를 읽어 GID별 Private DICT(`defaultWidthX`/`nominalWidthX`/local Subrs) 및 FD-level `FontMatrix` 스케일을 적용하도록 확장. Format 0/3 및 FD별 폭·FontMatrix 테스트 추가.
+- **FC-03 (Type 2 CharString 서브루틴)**: `resolveType2CharStringWidth`에 TN #5177 bias 기반 `callsubr`/`callgsubr`/`return` 실행기, 호출 프레임 스택, 중첩 깊이 10·스텝 상한 4096을 구현. `b0 === 29` longint 오분류 제거, local/global subr 및 깊이 11 순환 테스트 추가.
+- **FC-04 (TIFF 안정성·보안)**: `tiff.ts`·`tiff2.ts`의 작업/출력 경로에 `randomUUID()`를 적용하고 선행 `rm(workDir)` 제거. FTP TIFF 타겟을 Ghostscript 전에 fail-fast, PostScript 경로 `\r`/`\n` 이스케이프 및 NUL 거부, `TIFF_EXEC_*`(tiff2는 `TIFF2_EXEC_*` 별칭 포함) 환경변수 timeout/maxBuffer 상한(유효하지 않은 값 경고 후 기본값) 추가. 동일 UID 동시 경로 고유성·FTP 거부·env 상한·개행 경로 테스트 추가.
+- **FC-05 (rejectLegacyAi 상위 해석)**: `imageToPdfSnippet`에서 `effectiveRejectLegacyAi`를 `.ai` 분기 이전으로 올리고 경고·`inspectArtworkFileRgb`·`getImageMeta` 생략 경로에 일관 적용. `artwork.pdfx4.rejectLegacyAi=true` 단독 전달 테스트 추가.
+- **FC-06 (ImageMagick identify)**: 1차 identify를 `%[profiles]\n%[colorspace]\n` + `${path}[0]` 단일 프레임 조회로 변경하고, 비-PSD 다중 프레임 가능 확장자에만 `-ping -format %n\n` 경량 조회를 수행해 첫 줄 정수로 경고. PSD 단일 조회·2프레임 TIF 경고 테스트 갱신.
+- **FC-07 (폰트 폭 보강)**: Type 2 첫 연산자 규칙을 정확한 10개 width-bearing 연산자로 제한하고 escape 12 `dotsection`/스택·산술 연산 처리와 미지원 드로잉 보수 처리 구현. `parseCffCidToGid` 비-CID 가드, Simple TrueType `post` 3.0 `cmap`(Format 4/12·MacRoman 0) 폴백 `parseTrueTypeCmapGlyphNameLookup` 연결, `hmtx` 꼬리 LSB 길이 검증 강화. BCD/escape/`cmap` fallback/hmtx 테스트 추가.
+- **FC-08 (OCG)**: `/AS null`을 null-as-absent로 처리, `/Name` 중복 비교 `.trim()` 통일, `collectNestedOcRefs`를 async로 전환해 `/Order` 내부 간접 배열 ref를 역참조하고 OCG dict ref만 기록(사이클 가드 포함). 관련 walker 회귀 테스트 추가.
+- **FC-09 (allPagesHaveBleedBox)**: `validateBoxes`가 빈/비정상 `/BleedBox`를 제외하고 유효한 4-숫자 사각형이 있는 페이지만 집계하도록 변경. `/BleedBox []` + `ViewerPreferences /PrintArea /BleedBox`에서 `V-BOXES`·`R-VIEWER-PREFS` 동시 보고 테스트 추가.
+- **FC-10 (투명도/Group)**: walker에서 페이지 `/Group null` 및 `/Group /CS null` 우회 차단, render-pdf의 빈 `/BM []` 비투명 판정 통일, 렌더링 시 실제 콘텐츠 스트림의 `gs`/`Do`/`scn` 사용 및 Form/Pattern 재귀 검사 기반 `pageDrawnWithTransparency`로 미사용 투명 리소스 오탐 제거(pdf-lib flush 후 임베디드 페이지 Form 해석). `/Group null`·`/CS null` 및 미사용/실사용 투명 ExtGState 테스트 추가.
+- **FC-11 (Filespec/TrapNet)**: `isFilespecDictionary`에 컨텍스트 `assumeFilespec`를 추가해 EmbeddedFiles·주석 `/FS`에서 `/Type` 생략 Filespec을 인식하고, `/EF`가 비어 있지 않은 dictionary인지 검증. TrapNet `/PCM` 비교를 `outputIntentColorSpace` 파라미터(기본 `DeviceCMYK`)로 일반화하고 `validatePdfx4`가 OutputIntent ICC 색공간에서 자동 전달. 관련 테스트 추가.
+- **FC-12 (R-PRESEPARATED)**: `separationPlates` 집계에서 `/Separation /All`·`/None` 특수 색판 제외. `/All`·`/None` + `/Cyan` 문서에서 오탐 미발생 테스트 추가.
+- **FC-13 (boolean/env 정규화)**: `parseBooleanOption`이 trim·case-insensitive `true`/`false`/`1`/`0`을 지원하고 잘못된 값은 경고 후 기본값으로 폴백. `print-control.ts`에 DB 컬럼 미존재 런타임 override 문서화. 정규화·경고 테스트 추가.
+- **FC-14 (Low 정리)**: `classifyGroupColorSpace` JSDoc 반환값을 `'Unknown'`으로 수정, `isResourcesDictOpaque`의 `visited`를 `Set<string>`로 전환, 비-스트림 Pattern `PDFDict` 허용·비정상 값 보수적 `false` 통일. Pattern 테스트 추가.
+- **FC-15 (CLI/env 경고)**: `render-pubxbook-cli`에서 `--spot-color-policy`를 PDF/X 플래그 없이 단독 지정 시 경고. `pdf.ts`의 환경변수 파서를 공용 `exec-limits.ts`로 통합해 비어 있지 않은 잘못된 값(`0`/`-5`/`5m` 등)은 경고 후 기본값 사용. 관련 테스트 추가.
+- **FC-16 (문서)**: 본 §8에 기준 커밋 `f89f2091`, 마감 패치 커밋 `33d7a132`, 최종 5개 패키지 typecheck·테스트 결과를 기록하였다.
+- **최종 통합 검증**: 위 §8.3 결과(총 1,176 테스트: 251+693+112+45+75) 모두 PASS, 0 에러.
+- **신규 파일**: `apps/cts/pdf-gen/src/lib/exec-limits.ts` (공용 환경변수 exec 상한 파서).
