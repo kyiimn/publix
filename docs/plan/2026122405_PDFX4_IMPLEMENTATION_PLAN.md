@@ -3232,3 +3232,42 @@ _(신규 `packages/imaging` 표본 테스트 4파일, `packages/pdf-renderer` �
      - CTS Press FTP 전송: `apps/cts/pdf-gen/src/press/press.ts`에서 `PDFX4`/`PDFX1A` + `FTP` 시 저장된 press PDF 롤백 후 명시적 오류 throw (`press.test.ts` 33/33 통과).
    - **PX4-01 실제 DB 적용 (완료, 2026-12-27)**: `postgresql://postgres@localhost:15432/publix`에 `2026-12-27-spot-color-policy-output-info.sql` 2회 연속 적용으로 컬럼 생성 및 멱등성(`NOTICE: column "spot_color_policy" of relation "output_info" already exists, skipping`) 확인 완료.
    - 전체 빌드(`pnpm build`) 및 `git commit`은 미실행.
+
+### 11.35 PDF/X-4 후속 결함(PX4-F1~F9) 근본 수정 및 회귀 검증 기록 (2026-12-27)
+
+> `8161d08cb517fce512e5d8f25eac8bb2a201679f` 검증 후속으로 확인된 **Medium 5건 + Low 3건(PX4-F1~F8)** 및 회귀 테스트 보강(PX4-F9)을 구현하고 커밋 `33d0a2ba`(`fix: complete PDF/X-4 follow-up validation fixes`)로 기록했다. 구현 변경은 해당 커밋에 포함되었으며, 본 로그 문서 수정은 별도 커밋하지 않았다.
+
+1. **PX4-F1 — Catalog 직렬화 무결성 (`pdfx/stamp-helpers.ts`):**
+   - `encodePdfName`(latin1 바이트 기준 `#XX` 이스케이프), `encodePdfString`(비인쇄 ASCII/CR·LF/UTF-16BE → 대문자 hex), `encodePdfNumber`(지수 표기 제거·비유한값 폐기) 및 상수 `MAX_CATALOG_SERIALIZE_DEPTH=32` 추가.
+   - `serializeCatalogValue(value, xref, depth)`를 재귀 xref 검증(gen 0·xref 존재·깊이 제한)으로 통합하고 배열/딕셔너리 내부의 잘못된 참조 시 해당 Catalog 엔트리 전체를 폐기하도록 수정. `readCatalogInfo`의 중복 최상위 ref 검사 제거 및 보존 키 `encodePdfName` 적용.
+2. **PX4-F2 — OCG 전역 참조 검증 (`pdf-resource-walker.ts`, `pdfx4/rules.ts`):**
+   - `/OCProperties` `/D`·`/Configs`의 `/ON`·`/OFF`·`/Locked`·`/RBGroups`·`/Order`·`/AS[*]/OCGs` 참조를 등록 OCG 집합과 교차 검증(`OcConfigInfo` 확장 + `evaluateOcProperties`).
+   - `checkOcNodeReference` 및 `checkContentOcBdc` 추가: Image/Form XObject `/OC`, Pattern `/OC`, Image SMask `/OC`, Form `/OC`(SMask `/G`·AP `/N` 포함), Annotation `/OC`, OCMD `/OCGs`·재귀 `/VE`, 콘텐츠 `BDC /OC`(`/Resources /Properties` 조회·누락 보고) 전역 연결. `WalkState.registeredOcgs` 미사용(dead field) 해소.
+3. **PX4-F3 — `/CIDSet` 양방향 정합성 (`pdf-resource-walker.ts`, `pdfx4/rules.ts`):**
+   - `ResolvedFont.cidSet` 연결. CIDFontType0는 CFF Charset 유효 CID 집합과, CIDFontType2는 `numGlyphs`·`CIDToGIDMap`·`loca` 비어있지 않은 글리프 집합과 양방향(`CIDSet` 초과 비트·누락 CID) 검증. 텍스트 사용 CID의 `/CIDSet` 비트(MSB 우선) 미설정/길이 부족 시 `R-FONT-MAPPING` 보고.
+4. **PX4-F4 — 단순 폰트 임베디드 글리프 완전 검증 (`pdfx4/simple-font-glyphs.ts` 신규, `pdfx4/font-data.ts` 신규, `pdfx4/cff-parser.ts`, `rules.ts`, `pdf-resource-walker.ts`):**
+   - Type1 PFB/PFA 헤더·`eexec` 표준 복호화(초기 키 55665, 앞 4바이트 폐기)·비암호화 평문 fallback 및 `/CharStrings` `RD`/`-|` 엔트리 파싱.
+   - CFF/Type1C용 `parseCffSimpleGlyphNames` 추가(Standard Strings 391·String INDEX·Charset predefined 0/1/2 및 custom format 0/1/2).
+   - TrueType `post` 2.0(표준 258 + Pascal 커스텀 이름) 및 `post` 3.0(`cmap` format 0/4/6/12, `(3,1)`·`(3,10)`·`(1,0)`) + Adobe Glyph List(`uniXXXX`/`uXXXXX`·suffix/ligature 처리) 매핑, `ResolvedFont.hasEmbeddedGlyph` 연결.
+   - `/Differences`뿐 아니라 WinAnsi/MacRoman/Standard 기본 인코딩 코드도 표준 글리프 이름으로 변환해 임베드 폰트 누락 시 `R-NOTDEF` 검증. 파싱 실패 시 텍스트 사용 시점에 `R-FONT-PROGRAM` 보고.
+5. **PX4-F5 — 완전한 PDF CMap 인터프리터 및 CJK CMap 번들 (`pdfx4/cmap-parser.ts` 신규, `pdfx4/cjk-cmaps/` 신규, `rules.ts`, `pdf-resource-walker.ts`):**
+   - ISO 32000-1 §9.7.5.4/§9.7.6.2 기반 다차원 `codespacerange`(1~4바이트 위치별 범위), `cidchar`/`cidrange`/`notdefchar`/`notdefrange`, `usecmap` 체이닝, `/CMapName`·`/WMode`·`CIDSystemInfo` 파싱 및 `decodeCmapBytes`(최단 codespace 우선, 무효 시퀀스 소비·`invalidCodes` 기록).
+   - Adobe `cmap-resources`(BSD-3-Clause) 기반 핵심 CJK CMap 26개(H/V: `UniKS-UTF16/UCS2`, `KSCms-UHC`, `KSC-EUC`, `UniJIS-UTF16/UCS2`, `90ms-RKSJ`, `UniGB-UTF16/UCS2`, `GBK-EUC`, `UniCNS-UTF16/UCS2`, `ETen-B5`) gzip+base64 번들 및 lazy 로더(`loadPredefinedCmap`/`isBundledPredefinedCmap`) 추가.
+   - `encodingKind`를 `'type0-identity'|'type0-cmap'|'type0-unsupported'`로 정리. 사전 정의 CMap의 `Registry`/`Ordering`과 Descendant CIDFont `CIDSystemInfo` 호환성 검사, 미번들 사전 정의 CMap·손상 CMap은 `R-FONT-MAPPING`으로 정직하게 보고.
+6. **PX4-F6 — XMP `pdfaExtension:schemas` 트리 검증 (`pdfx4/validate-pdfx4.ts`):**
+   - 원시 XML 정규식 사전 스캔 제거. `saxes` 트리에서 `rdf:Description → pdfaExtension:schemas → rdf:Bag → rdf:li` 구조를 검증하고 `pdfaSchema:schema`/`namespaceURI`(URI 검증)/`prefix`(NCName 검증) 및 `pdfaProperty:name`/`valueType`/`category`(`internal`|`external`)/`description` 필수 필드를 자식 요소·속성 형태 모두에서 검증.
+   - 구조적으로 유효한 스키마의 네임스페이스만 허용하고, 사용된 커스텀 요소/속성 이름이 선언된 속성 목록에 있는지 교차 검증. XML 주석·외부 태그 우회 차단.
+7. **PX4-F7 — 트레일러 `/ID` 토큰 오프셋 기반 갱신 (`pdfx4/deduplicate-icc-streams.ts`):**
+   - 정규식 치환 제거. `tokenizePdfObjectBody`/`parseTokensToObject`로 최상위 `/ID` 값의 정확한 바이트 범위를 찾아 `[<id1hex> <newId2>]`만 슬라이스 치환. 헥스/리터럴 문자열(`id1` 이스케이프·8진수·중첩 괄호) 모두 원시 바이트 보존, 구조 비정상 시 경고 후 유지.
+8. **PX4-F8 — ISO 15930-7 §6.17 주석 완전 준수 (`pdf-resource-walker.ts`, `validate-pdfx4.ts`):**
+   - `collectPdfPages`에서 상속 `MediaBox`/`CropBox`와 페이지 자체 `BleedBox`/`TrimBox`/`ArtBox` 수집, `resolveEffectiveClipBox`(Bleed→Trim→Art→Media, Bleed+Trim 공존 시 합집합) 및 정규화 `/Rect` 분리 판정.
+   - `/A`·`/AA` → `R-ACTION`, 금지 서브타입(`Widget`/`FileAttachment`/`Sound`/`Movie`/`Screen`/`3D`/`RichMedia`) → `R-ANNOT`, PrinterMark `/AP /N` 필수 및 외형 스트림 재귀 리소스 워크(색공간·폰트·투명도·OCG 포함), Print 플래그(`4`) 오프박스 주석 외형 스트림 검증, Annotation `/OC` 전역 검증 연결. `ValidatePdfx4Options.allowNonPrintingAnnots` 전달 경로 추가.
+9. **PX4-F9 — 회귀 테스트 및 검증:**
+   - 신규: `pdfx4/cmap-parser.test.ts`, `pdfx4/simple-font-glyphs.test.ts`, `__test__/simple-font-fixtures.ts`.
+   - 보강: `pdfx4/px4-regressions.test.ts`(PX4-F2/F3/F4/F5/F8), `pdfx4/stamp-pdfx4.test.ts`(PX4-F1), `pdfx4/validate-pdfx4.test.ts`(PX4-F6), `pdfx4/deduplicate-icc-streams.test.ts`(PX4-F7).
+   - 부수 보강: `xref-tokenizer.ts`에서 잔여 `)` 토큰으로 인한 무한 루프(OOM) 방지 가드 추가.
+   - 검증 결과:
+     - `pnpm --filter @publix/pdf-renderer typecheck` — **오류 0건**.
+     - `pnpm --filter @publix/pdf-renderer test` — **60/60 파일, 627/627 테스트 통과**.
+     - `pnpm --filter @publix/pdf-renderer lint` — 해당 패키지에 `lint` 스크립트가 없어 실행 불가(`ERR_PNPM_RECURSIVE_RUN_NO_SCRIPT`).
+     - 구현 변경 커밋: `33d0a2ba` (`fix: complete PDF/X-4 follow-up validation fixes`).
