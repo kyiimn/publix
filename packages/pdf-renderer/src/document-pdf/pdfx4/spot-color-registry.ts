@@ -643,13 +643,13 @@ export const checkDeviceNColorSpace = (
       let processCsValid = false;
       let processCsReason: string | undefined;
       if (processCs !== undefined) {
-        if (processCs.kind === 'name' && processCs.value === 'DeviceCMYK') {
-          processCsValid = true;
-        } else if (input.evaluateProcessColorSpace !== undefined) {
+        if (input.evaluateProcessColorSpace !== undefined) {
           const check = input.evaluateProcessColorSpace(processCs, `${input.location}/Process/ColorSpace`);
           processCsValid = check.valid;
           processCsReason = check.reason;
           violations.push(...check.violations);
+        } else if (processCs.kind === 'name' && processCs.value === 'DeviceCMYK') {
+          processCsValid = true;
         } else {
           const check = isStandaloneCmykProcessColorSpace(processCs);
           processCsValid = check.valid;

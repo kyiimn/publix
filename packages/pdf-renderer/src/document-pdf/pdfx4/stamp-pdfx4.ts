@@ -73,14 +73,13 @@ const EXTERNAL_PROFILE_COLOR_SPACES: ReadonlySet<string> = new Set(['GRAY', 'RGB
  * Validates a PDF/X-4p `/DestOutputProfileRef` contract (ISO 15930-7 Annex A).
  *
  * @param ref - External profile reference to validate.
- * @param iccProfile - Local ICC bytes used to cross-check the declared MD5.
- * @param actualMd5Hex - Actual MD5 hex of the local ICC profile bytes.
+ * @param iccInfo - Actual local ICC profile facts used to cross-check declared fields.
  * @returns Nothing when valid.
- * @throws {Error} When fields are missing, malformed, or the checksum mismatches.
+ * @throws {Error} When fields are missing, malformed, or disagree with the ICC profile.
  */
 const assertValidExternalOutputProfileRef = (
   ref: ExternalOutputProfileRef | undefined,
-  actualMd5Hex: string,
+  iccInfo: ReturnType<typeof inspectIccProfile>,
 ): void => {
   if (ref === undefined) {
     throw new Error('externalProfileRef is required for PDF/X-4p conformance');
@@ -101,13 +100,30 @@ const assertValidExternalOutputProfileRef = (
     throw new Error('externalProfileRef urls must contain at least one URL');
   }
   for (const url of ref.urls) {
-    if (!/^https?:\/\//.test(url)) {
+    if (!/^https?:\/\/\S+$/.test(url)) {
       throw new Error(`externalProfileRef URL must use http:// or https://: "${url}"`);
     }
   }
-  if (ref.checkSumHex.toLowerCase() !== actualMd5Hex.toLowerCase()) {
+  if (ref.profileCs !== iccInfo.colorSpace) {
     throw new Error(
-      `externalProfileRef CheckSum mismatch: declared ${ref.checkSumHex}, actual ${actualMd5Hex}`,
+      `externalProfileRef profileCs mismatch: declared "${ref.profileCs}", actual ICC colour space "${iccInfo.colorSpace}"`,
+    );
+  }
+  const majorVersion = Number.parseInt(ref.iccVersionHex.slice(0, 2), 16);
+  if (majorVersion < 1 || majorVersion > 4) {
+    throw new Error(
+      `externalProfileRef iccVersionHex major version must be 1..4: "${ref.iccVersionHex}"`,
+    );
+  }
+  const actualVersionHex = Buffer.from(iccInfo.iccVersionBytes).toString('hex').toLowerCase();
+  if (ref.iccVersionHex.toLowerCase() !== actualVersionHex) {
+    throw new Error(
+      `externalProfileRef ICCVersion mismatch: declared "${ref.iccVersionHex}", actual "${actualVersionHex}"`,
+    );
+  }
+  if (ref.checkSumHex.toLowerCase() !== iccInfo.md5Hex.toLowerCase()) {
+    throw new Error(
+      `externalProfileRef CheckSum mismatch: declared ${ref.checkSumHex}, actual ${iccInfo.md5Hex}`,
     );
   }
 };
@@ -212,7 +228,7 @@ export const stampPdfx4 = async (options: StampPdfx4Options): Promise<void> => {
   }
   const iccInfo = assertValidPdfx4OutputIntent(outputIntent);
   if (conformance === 'PDF/X-4p') {
-    assertValidExternalOutputProfileRef(options.externalProfileRef, iccInfo.md5Hex);
+    assertValidExternalOutputProfileRef(options.externalProfileRef, iccInfo);
   }
   const resolvedColorSpace = outputIntent.colorSpace ?? outputIntentColorSpaceFromIcc(iccInfo.colorSpace);
   if (resolvedColorSpace === undefined) {

@@ -391,8 +391,12 @@ describe('rules — 텍스트·오버프린트·Name', () => {
     expect(evaluateContentOperations([op('PS')], baseCtx()).some((v) => v.ruleId === 'R-OPERATOR')).toBe(true);
     expect(evaluateContentOperations([op('BogusOp')], baseCtx()).some((v) => v.ruleId === 'R-OPERATOR')).toBe(true);
     expect(evaluateContentOperations([op('Q')], baseCtx()).some((v) => v.ruleId === 'R-OPERATOR')).toBe(true);
-    expect(evaluateContentOperations([op('rg')], baseCtx()).some((v) => v.ruleId === 'R-OP-RGB')).toBe(true);
-    expect(evaluateContentOperations([op('cs', { kind: 'name', value: 'DeviceRGB' })], baseCtx()).some((v) => v.ruleId === 'R-OP-RGB')).toBe(true);
+    const rgViolations = evaluateContentOperations([op('rg')], baseCtx());
+    expect(rgViolations.some((v) => v.ruleId === 'R-OP-RGB')).toBe(true);
+    expect(rgViolations.some((v) => v.ruleId === 'R-COLORSPACE')).toBe(false);
+    const csViolations = evaluateContentOperations([op('cs', { kind: 'name', value: 'DeviceRGB' })], baseCtx());
+    expect(csViolations.some((v) => v.ruleId === 'R-OP-RGB')).toBe(true);
+    expect(csViolations.some((v) => v.ruleId === 'R-COLORSPACE')).toBe(false);
     expect(evaluateContentOperations([op('ri', { kind: 'name', value: 'Saturation' })], baseCtx())).toEqual([]);
     expect(evaluateContentOperations([op('ri', { kind: 'name', value: 'Bogus' })], baseCtx()).some((v) => v.ruleId === 'R-RI')).toBe(true);
     expect(evaluateContentOperations([op('Tf', { kind: 'name', value: 'Unknown' }, { kind: 'number', value: 12 })], baseCtx()).some((v) => v.ruleId === 'R-FONT-MAPPING')).toBe(true);
@@ -1488,5 +1492,119 @@ describe('rules — ViewerPreferences (ISO 15930-7 §6.21)', () => {
       expect(violations[0]?.message).toContain(`/${key}`);
       expect(violations[0]?.message).toContain(`/${value}`);
     }
+  });
+});
+
+
+describe('EX-F08: OutputIntent-driven DeviceN process colour space and RGB spot alternate', () => {
+  const makeTintTransform = (rangeChannels = 4): Extract<RuleNode, { kind: 'stream' }> => ({
+    kind: 'stream',
+    entries: new Map(Object.entries({
+      FunctionType: num(2),
+      Domain: arr([num(0), num(1)]),
+      Range: arr(Array.from({ length: rangeChannels }, () => [num(0), num(1)]).flat()),
+      C0: arr(Array.from({ length: rangeChannels }, () => num(0))),
+      C1: arr(Array.from({ length: rangeChannels }, () => num(1))),
+      N: num(1),
+    })),
+    decodedBytes: Buffer.alloc(0),
+  });
+
+  const makeDeviceN = (
+    processColorSpace: RuleNode,
+    alternate: ResolvedColorSpace = cmykDevice,
+    alternateNode: RuleNode = name('DeviceCMYK'),
+  ): ResolvedColorSpace => ({
+    kind: 'devicen',
+    names: ['Cyan'],
+    alternate,
+    alternateNode,
+    tintTransform: makeTintTransform(alternate.kind === 'device'
+      ? (alternate.name === 'DeviceGray' ? 1 : alternate.name === 'DeviceRGB' ? 3 : 4)
+      : 4),
+    attributes: dict({
+      Process: dict({
+        ColorSpace: processColorSpace,
+        Components: arr([name('Cyan')]),
+      }),
+    }),
+  });
+
+  it('accepts DeviceCMYK process colour space under CMYK OutputIntent', () => {
+    const violations = evaluateFinalColorSpace(
+      makeDeviceN(name('DeviceCMYK')),
+      {
+        location: 'test',
+        outputIntentColorSpace: 'CMYK',
+        spotColorPolicy: 'preserve',
+        spotRegistry: createSpotColorRegistry(),
+      },
+    );
+    expect(violations.filter((v) => v.ruleId === 'R-CS-DEVICEN' || v.ruleId === 'R-CS-DEVICE')).toEqual([]);
+  });
+
+  it('accepts DeviceGray process colour space under Gray OutputIntent', () => {
+    const violations = evaluateFinalColorSpace(
+      makeDeviceN(name('DeviceGray'), { kind: 'device', name: 'DeviceGray' }, name('DeviceGray')),
+      {
+        location: 'test',
+        outputIntentColorSpace: 'Gray',
+        spotColorPolicy: 'preserve',
+        spotRegistry: createSpotColorRegistry(),
+      },
+    );
+    expect(violations.filter((v) => v.ruleId === 'R-CS-DEVICEN' || v.ruleId === 'R-CS-DEVICE')).toEqual([]);
+  });
+
+  it('accepts DeviceRGB process colour space under RGB OutputIntent', () => {
+    const violations = evaluateFinalColorSpace(
+      makeDeviceN(name('DeviceRGB'), { kind: 'device', name: 'DeviceRGB' }, name('DeviceRGB')),
+      {
+        location: 'test',
+        outputIntentColorSpace: 'RGB',
+        spotColorPolicy: 'preserve',
+        spotRegistry: createSpotColorRegistry(),
+      },
+    );
+    expect(violations.filter((v) => v.ruleId === 'R-CS-DEVICEN' || v.ruleId === 'R-CS-DEVICE')).toEqual([]);
+  });
+
+  it('rejects DeviceCMYK process colour space under Gray/RGB OutputIntent', () => {
+    for (const outputIntentColorSpace of ['Gray', 'RGB']) {
+      const violations = evaluateFinalColorSpace(
+        makeDeviceN(name('DeviceCMYK')),
+        {
+          location: 'test',
+          outputIntentColorSpace,
+          spotColorPolicy: 'preserve',
+          spotRegistry: createSpotColorRegistry(),
+        },
+      );
+      expect(violations.some((v) => v.ruleId === 'R-CS-DEVICEN')).toBe(true);
+    }
+  });
+
+  it('allows RGB spot alternate under RGB OutputIntent but rejects it under CMYK', () => {
+    const makeSpot = (): ResolvedColorSpace => ({
+      kind: 'separation',
+      name: 'SpotRGB',
+      alternate: { kind: 'device', name: 'DeviceRGB' },
+      alternateNode: name('DeviceRGB'),
+      tintTransform: makeTintTransform(),
+    });
+    const rgbIntent = evaluateFinalColorSpace(makeSpot(), {
+      location: 'test',
+      outputIntentColorSpace: 'RGB',
+      spotColorPolicy: 'preserve',
+      spotRegistry: createSpotColorRegistry(),
+    });
+    expect(rgbIntent.some((v) => v.ruleId === 'R-CS-DEVICE')).toBe(false);
+    const cmykIntent = evaluateFinalColorSpace(makeSpot(), {
+      location: 'test',
+      outputIntentColorSpace: 'CMYK',
+      spotColorPolicy: 'preserve',
+      spotRegistry: createSpotColorRegistry(),
+    });
+    expect(cmykIntent.some((v) => v.ruleId === 'R-CS-DEVICE')).toBe(true);
   });
 });

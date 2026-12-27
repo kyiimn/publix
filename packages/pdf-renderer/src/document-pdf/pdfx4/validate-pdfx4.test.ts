@@ -1794,6 +1794,7 @@ describe('EX-03/EX-04/EX-05: JPXDecode image streams (ISO 15930-7 §6.8/§6.27)'
   };
 
   const buildJp2 = (options: {
+    brand?: string;
     numComponents?: number;
     bpcByte?: number;
     bpcc?: number[];
@@ -1801,10 +1802,12 @@ describe('EX-03/EX-04/EX-05: JPXDecode image streams (ISO 15930-7 §6.8/§6.27)'
     iccProfile?: Uint8Array;
     iccMeth?: 2 | 3;
     cdef?: Array<{ cn: number; typ: number; asoc: number }>;
+    pclr?: { npc: number; bits: number[] };
+    colrBoxes?: Buffer[];
   } = {}): Uint8Array => {
     const nc = options.numComponents ?? 3;
     const ftypPayload = Buffer.alloc(8);
-    ftypPayload.write('jp2 ', 0, 'latin1');
+    ftypPayload.write(options.brand ?? 'jp2 ', 0, 'latin1');
     const ihdr = Buffer.alloc(14);
     ihdr.writeUInt32BE(1, 0);
     ihdr.writeUInt32BE(1, 4);
@@ -1813,7 +1816,16 @@ describe('EX-03/EX-04/EX-05: JPXDecode image streams (ISO 15930-7 §6.8/§6.27)'
     ihdr[11] = 7;
     const inner: Buffer[] = [box('ihdr', ihdr)];
     if (options.bpcc !== undefined) inner.push(box('bpcc', Buffer.from(options.bpcc)));
-    if (options.iccProfile !== undefined) {
+    if (options.pclr !== undefined) {
+      const pclr = Buffer.alloc(3 + options.pclr.bits.length);
+      pclr.writeUInt16BE(1, 0);
+      pclr[2] = options.pclr.npc;
+      options.pclr.bits.forEach((bits, index) => { pclr[3 + index] = bits; });
+      inner.push(box('pclr', pclr));
+    }
+    if (options.colrBoxes !== undefined) {
+      inner.push(...options.colrBoxes);
+    } else if (options.iccProfile !== undefined) {
       inner.push(box('colr', Buffer.concat([
         Buffer.from([options.iccMeth ?? 2, 7, 0]),
         Buffer.from(options.iccProfile),
@@ -1983,6 +1995,56 @@ describe('EX-03/EX-04/EX-05: JPXDecode image streams (ISO 15930-7 §6.8/§6.27)'
     )).toBe(true);
   });
 
+  it('uses JP2 first colr only, JPX highest signed prec, and palette channel count (EX-F02)', async () => {
+    const rgbIntent: Pdfx4OutputIntent = {
+      outputConditionIdentifier: 'sRGB IEC61966-2.1',
+      outputCondition: 'sRGB IEC61966-2.1',
+      registryName: 'http://www.color.org',
+      info: 'sRGB IEC61966-2.1',
+      colorSpace: 'RGB',
+      iccProfile: new Uint8Array(getStandardSrgbIccProfile()),
+      iccProfileName: 'sRGB_IEC61966-2-1.icc',
+    };
+    const palette = await stampBytesWithIntent(
+      await makeJpxPdf({
+        jp2: buildJp2({ numComponents: 1, pclr: { npc: 3, bits: [7, 7, 7] }, enumCs: 16 }),
+        setup: (_doc, imageDict) => {
+          imageDict.set(PDFName.of('ColorSpace'), PDFName.of('DeviceRGB'));
+        },
+      }),
+      rgbIntent,
+    );
+    expect((await validateBytes(palette)).violations).toEqual([]);
+
+    const enumColr = (prec: number, enumCs: number): Buffer => {
+      const colr = Buffer.alloc(7);
+      colr[0] = 1;
+      colr[1] = prec;
+      colr.writeUInt32BE(enumCs, 3);
+      return box('colr', colr);
+    };
+    const jpxPrec = await stampBytes(await makeJpxPdf({
+      jp2: buildJp2({
+        brand: 'jpx ',
+        colrBoxes: [enumColr(1, 16), enumColr(10, 99)],
+      }),
+    }));
+    expect((await validateBytes(jpxPrec)).violations.some(
+      (v) => v.ruleId === 'R-JPX-STREAM' && v.message.includes('unsupported enumerated color space 99'),
+    )).toBe(true);
+
+    const v44Icc = Buffer.from(makeMinimalIcc('prtr', 'CMYK'));
+    v44Icc[8] = 4;
+    v44Icc[9] = 0x40;
+    const iccColr = box('colr', Buffer.concat([Buffer.from([2, 7, 0]), v44Icc]));
+    const jp2FirstOnly = await stampBytes(await makeJpxPdf({
+      jp2: buildJp2({ colrBoxes: [iccColr, enumColr(1, 16)] }),
+    }));
+    expect((await validateBytes(jp2FirstOnly)).violations.some(
+      (v) => v.ruleId === 'R-JPX-STREAM' && v.message.includes('ICC profile is invalid'),
+    )).toBe(true);
+  });
+
   it('marks JPX opacity channel with /SMaskInData 1 as page transparency and requires /Group /CS (§6.20)', async () => {
     const jp2 = buildJp2({
       numComponents: 4,
@@ -2119,14 +2181,15 @@ describe('EX-12/EX-13/EX-14: PDF/X-4p Annex A 검증', () => {
     )).toBe(true);
   });
 
-  it('enforces CMYK ProfileCS device colour matrix for PDF/X-4p (R-COLORSPACE)', async () => {
+  it('enforces CMYK ProfileCS device colour matrix for PDF/X-4p (R-OP-RGB without duplicate R-COLORSPACE)', async () => {
     const bytes = await stampPdfx4p(
       await makeBasePdfBytes({ content: '1 0 0 rg 0 0 10 10 re f' }),
       OUTPUT_INTENT,
     );
     const report = await validateBytes(bytes);
     expect(report.passed).toBe(false);
-    expect(report.violations.some((v) => v.ruleId === 'R-COLORSPACE')).toBe(true);
+    expect(report.violations.some((v) => v.ruleId === 'R-OP-RGB')).toBe(true);
+    expect(report.violations.some((v) => v.ruleId === 'R-COLORSPACE')).toBe(false);
   });
 });
 

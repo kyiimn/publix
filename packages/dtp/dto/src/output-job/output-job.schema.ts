@@ -34,7 +34,13 @@ export const externalOutputProfileRefSchema = z
     profileName: z.string().trim().min(1),
     profileCs: z.enum(["GRAY", "RGB ", "CMYK"]),
     checkSumHex: z.string().regex(/^[0-9a-fA-F]{32}$/),
-    iccVersionHex: z.string().regex(/^[0-9a-fA-F]{8}$/),
+    iccVersionHex: z
+      .string()
+      .regex(/^[0-9a-fA-F]{8}$/)
+      .refine((value) => {
+        const major = Number.parseInt(value.slice(0, 2), 16);
+        return major >= 1 && major <= 4;
+      }, { message: "iccVersionHex major version must be 1..4." }),
     urls: z
       .array(z.string().refine((value) => /^https?:\/\/\S+$/.test(value)))
       .min(1),
@@ -59,6 +65,13 @@ export const exportPdfx4Schema = z
         code: "custom",
         path: ["externalProfileRef"],
         message: "PDF/X-4p requires externalProfileRef.",
+      });
+    }
+    if (value.conformance !== "PDF/X-4p" && value.externalProfileRef !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["externalProfileRef"],
+        message: "externalProfileRef is only allowed when conformance is PDF/X-4p.",
       });
     }
   });

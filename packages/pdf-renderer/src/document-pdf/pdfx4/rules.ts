@@ -15,7 +15,7 @@ import {
 } from '../pdf-content-reader.js';
 import { formatErrorMessage } from '@publix/dto';
 import { getIccColorSpaceChannelCount, inspectIccProfile } from '@publix/imaging';
-import { parseJpxStream } from './jpx-parser.js';
+import { parseJpxStream, type JpxColorSpec, type JpxParseResult } from './jpx-parser.js';
 import { isPdfDelimiterCode } from '../xref-tokenizer.js';
 import {
   UTF8_FATAL_DECODER,
@@ -1196,7 +1196,12 @@ const evaluateResolvedSpotAlternate = (
     );
   }
   // ISO 15930-7 / AD-7: CalRGB is allowed standalone in final PDF/X-4, but prohibited as a spot alternate.
-  if (inspectColorSpaceForRgb(resolved).rgb !== null && !violations.some((v) => v.ruleId === 'R-CS-DEVICE')) {
+  const intentFamily = normalizeIntentColorSpaceFamily(ctx.outputIntentColorSpace ?? 'CMYK');
+  if (
+    intentFamily !== 'RGB'
+    && inspectColorSpaceForRgb(resolved).rgb !== null
+    && !violations.some((v) => v.ruleId === 'R-CS-DEVICE')
+  ) {
     violations.push(violation('R-CS-DEVICE', 'Spot colour alternateSpace is RGB', location));
   }
   return violations;
@@ -1239,18 +1244,44 @@ const evaluateDeviceNProcessColorSpace = (
   ctx: FinalColorSpaceContext,
 ): { valid: boolean; reason?: string; violations: RuleViolation[] } => {
   const resolved = resolveRuleNodeColorSpace(node, ctx.colorSpaces);
-  const isDeviceCmyk = resolved.kind === 'device' && resolved.name === 'DeviceCMYK';
-  const isIccCmyk = resolved.kind === 'icc'
-    && resolved.channels === ICC_CHANNELS_CMYK
-    && resolved.colorSpace === 'CMYK';
-  const valid = isDeviceCmyk || isIccCmyk;
+  const intentFamily = normalizeIntentColorSpaceFamily(ctx.outputIntentColorSpace ?? 'CMYK');
+  const expectedDevice = intentFamily === 'CMYK'
+    ? 'DeviceCMYK'
+    : intentFamily === 'Gray'
+      ? 'DeviceGray'
+      : intentFamily === 'RGB'
+        ? 'DeviceRGB'
+        : undefined;
+  const expectedIccColorSpace = intentFamily === 'CMYK'
+    ? 'CMYK'
+    : intentFamily === 'Gray'
+      ? 'GRAY'
+      : intentFamily === 'RGB'
+        ? 'RGB'
+        : undefined;
+  const expectedIccChannels = intentFamily === 'CMYK'
+    ? ICC_CHANNELS_CMYK
+    : intentFamily === 'Gray'
+      ? ICC_CHANNELS_GRAY
+      : intentFamily === 'RGB'
+        ? ICC_CHANNELS_RGB_OR_LAB
+        : undefined;
+  const isDevice = expectedDevice !== undefined
+    && resolved.kind === 'device'
+    && resolved.name === expectedDevice;
+  const isIcc = expectedIccColorSpace !== undefined
+    && expectedIccChannels !== undefined
+    && resolved.kind === 'icc'
+    && resolved.channels === expectedIccChannels
+    && resolved.colorSpace.trim() === expectedIccColorSpace;
+  const valid = isDevice || isIcc;
   const reason = valid
     ? undefined
     : resolved.kind === 'unknown'
       ? resolved.reason
       : resolved.kind === 'icc'
-        ? `ICCBased profile colour space must be CMYK (got "${resolved.colorSpace.trim()}")`
-        : `unsupported process colour space kind "${resolved.kind}"`;
+        ? `ICCBased profile colour space must be ${expectedIccColorSpace ?? 'supported'} (got "${resolved.colorSpace.trim()}")`
+        : `unsupported process colour space kind "${resolved.kind}" for ${intentFamily} OutputIntent`;
   return {
     valid,
     ...(reason !== undefined && { reason }),
@@ -1538,6 +1569,8 @@ export type ImageAlternatesInfo = {
 export type JpxImageInfo = {
   /** Pure JP2/JPX bytes after stripping lossless wrapper filters before JPXDecode. */
   bytes: Uint8Array;
+  /** Pre-parsed JP2/JPX metadata reused by JSX validation and transparency checks. */
+  parsed?: JpxParseResult;
   /** True when another filter follows JPXDecode in the filter chain. */
   malformedFilterChain?: boolean;
   /** Raw stream extraction/prefix-decoding failure. */
@@ -1670,6 +1703,51 @@ const JPX_ALLOWED_ENUMERATED_COLOR_SPACES: ReadonlySet<number> = new Set([
 ]);
 const JPX_MAX_BITS_PER_COMPONENT = 16;
 const JPX_CMYK_ENUMERATED_COLOR_SPACE = 12;
+const JPX_PREC_SIGNED_MAX = 127;
+const JPX_PREC_SIGNED_OFFSET = 256;
+
+/**
+ * Returns the signed 8-bit interpretation of a JPX `colr` box `PREC` field.
+ *
+ * @param prec - Raw unsigned `prec` byte.
+ * @returns Signed precedence value.
+ * @throws This function does not throw.
+ */
+const getJpxSignedPrec = (prec: number): number =>
+  prec > JPX_PREC_SIGNED_MAX ? prec - JPX_PREC_SIGNED_OFFSET : prec;
+
+/**
+ * Validates one JPX/JP2 `colr` box colour specification against PDF/X-4 rules.
+ *
+ * @param spec - Parsed colour specification.
+ * @param intentFamily - Normalized OutputIntent colour space family.
+ * @returns Violation message when invalid, or `undefined` when valid.
+ * @throws This function does not throw.
+ */
+const getJpxColorSpecError = (
+  spec: JpxColorSpec,
+  intentFamily: string,
+): string | undefined => {
+  if ('enumCs' in spec) {
+    if (!JPX_ALLOWED_ENUMERATED_COLOR_SPACES.has(spec.enumCs)) {
+      return `JPX colr box has unsupported enumerated color space ${spec.enumCs}`;
+    }
+    if (spec.enumCs === JPX_CMYK_ENUMERATED_COLOR_SPACE && intentFamily !== 'CMYK') {
+      return `JPX CMYK enumerated color space requires CMYK OutputIntent (got ${intentFamily})`;
+    }
+    return undefined;
+  }
+  if ('iccProfile' in spec) {
+    if (spec.iccProfile.byteLength === 0) return 'JPX colr box ICC profile is empty';
+    try {
+      inspectIccProfile(spec.iccProfile);
+      return undefined;
+    } catch (error) {
+      return `JPX colr box ICC profile is invalid: ${formatErrorMessage(error, String(error))}`;
+    }
+  }
+  return `JPX colr box uses unknown method ${spec.meth}`;
+};
 
 /**
  * Returns the component count used by a resolved PDF colour space for Image
@@ -1745,7 +1823,7 @@ export const evaluateJpxImage = (
     );
     return violations;
   }
-  const parsed = parseJpxStream(info.bytes);
+  const parsed = info.parsed ?? parseJpxStream(info.bytes);
   if (!parsed.ok) {
     violations.push(violation('R-JPX-STREAM', `JPXDecode stream is invalid: ${parsed.reason}`, location));
     return violations;
@@ -1764,56 +1842,66 @@ export const evaluateJpxImage = (
       );
     }
   });
+  if (parsed.hasPalette) {
+    if (parsed.paletteHasSignedChannel === true) {
+      violations.push(violation('R-JPX-STREAM', 'JPX palette has a signed channel', location));
+    }
+    (parsed.paletteBitsPerChannel ?? []).forEach((bpc, index) => {
+      if (bpc < 1 || bpc > JPX_MAX_BITS_PER_COMPONENT) {
+        violations.push(
+          violation(
+            'R-JPX-STREAM',
+            `JPX palette channel ${index} bit depth ${bpc} is outside 1..${JPX_MAX_BITS_PER_COMPONENT}`,
+            location,
+          ),
+        );
+      }
+    });
+  }
+  const totalChannels = parsed.paletteChannelCount ?? parsed.numComponents;
+  for (const def of parsed.channelDefs) {
+    if (def.channelIndex < 0 || def.channelIndex >= totalChannels) {
+      violations.push(
+        violation(
+          'R-JPX-STREAM',
+          `JPX cdef channelIndex ${def.channelIndex} out of range (channel count ${totalChannels})`,
+          location,
+        ),
+      );
+    }
+  }
   const intentFamily = normalizeIntentColorSpaceFamily(outputIntentColorSpace);
   if (parsed.colorSpecs.length === 0) {
     violations.push(violation('R-JPX-STREAM', 'JPX image has no colr box', location));
+  } else if (parsed.brand === 'jp2 ') {
+    const firstSpec = parsed.colorSpecs[0];
+    const error = firstSpec === undefined
+      ? 'JPX image has no colr box'
+      : getJpxColorSpecError(firstSpec, intentFamily);
+    if (error !== undefined) violations.push(violation('R-JPX-STREAM', error, location));
   } else {
-    const invalidReasons: string[] = [];
-    let selected = false;
-    for (const spec of parsed.colorSpecs) {
-      if ('enumCs' in spec) {
-        if (!JPX_ALLOWED_ENUMERATED_COLOR_SPACES.has(spec.enumCs)) {
-          invalidReasons.push(`JPX colr box has unsupported enumerated color space ${spec.enumCs}`);
-          continue;
-        }
-        if (spec.enumCs === JPX_CMYK_ENUMERATED_COLOR_SPACE && intentFamily !== 'CMYK') {
-          invalidReasons.push(
-            `JPX CMYK enumerated color space requires CMYK OutputIntent (got ${intentFamily})`,
-          );
-          continue;
-        }
-        selected = true;
-        break;
-      }
-      if ('iccProfile' in spec) {
-        if (spec.iccProfile.byteLength === 0) {
-          invalidReasons.push('JPX colr box ICC profile is empty');
-          continue;
-        }
-        try {
-          inspectIccProfile(spec.iccProfile);
-          selected = true;
-          break;
-        } catch (error) {
-          invalidReasons.push(`JPX colr box ICC profile is invalid: ${formatErrorMessage(error, String(error))}`);
-          continue;
-        }
-      }
-      invalidReasons.push(`JPX colr box uses unknown method ${spec.meth}`);
-    }
-    if (!selected) {
-      for (const reason of invalidReasons) {
-        violations.push(violation('R-JPX-STREAM', reason, location));
-      }
+    const sortedSpecs = [...parsed.colorSpecs].sort(
+      (a, b) => getJpxSignedPrec(b.prec) - getJpxSignedPrec(a.prec),
+    );
+    const highestSpec = sortedSpecs[0];
+    if (highestSpec !== undefined) {
+      const error = getJpxColorSpecError(highestSpec, intentFamily);
+      if (error !== undefined) violations.push(violation('R-JPX-STREAM', error, location));
     }
   }
   if (info.pdfColorSpace !== undefined) {
     const pdfChannels = getJpxPdfColorSpaceChannelCount(info.pdfColorSpace);
     const opacityChannels = new Set<number>();
     for (const def of parsed.channelDefs) {
-      if (def.channelType === 1 || def.channelType === 2) opacityChannels.add(def.channelIndex);
+      if (
+        def.channelIndex >= 0
+        && def.channelIndex < totalChannels
+        && (def.channelType === 1 || def.channelType === 2)
+      ) {
+        opacityChannels.add(def.channelIndex);
+      }
     }
-    const jpxColorChannels = Math.max(0, parsed.numComponents - opacityChannels.size);
+    const jpxColorChannels = Math.max(0, totalChannels - opacityChannels.size);
     if (pdfChannels !== undefined && pdfChannels !== jpxColorChannels) {
       violations.push(
         violation(
@@ -3512,9 +3600,6 @@ export const evaluateContentOperations = (
     if (deviceName === 'DeviceRGB') {
       if (intentFamily !== 'RGB' || profile === 'pdfx1a') {
         violations.push(violation(profile === 'pdfx1a' ? 'R-X1A-CS-ALLOW' : 'R-OP-RGB', `${isStroke ? 'CS' : 'cs'} operand ${name} is prohibited`, ctx.location));
-        if (profile !== 'pdfx1a') {
-          violations.push(violation('R-COLORSPACE', `DeviceRGB colour space is not allowed for ${intentFamily} OutputIntent`, ctx.location));
-        }
       }
       tracker.applyDeviceColorSpace('DeviceRGB', isStroke);
       return;
@@ -3812,7 +3897,6 @@ export const evaluateContentOperations = (
           violations.push(violation('R-X1A-OPERATOR', `${op.name} operator is prohibited in PDF/X-1a`, ctx.location));
         } else if (intentFamily !== 'RGB') {
           violations.push(violation('R-OP-RGB', `${op.name} operator is prohibited`, ctx.location));
-          violations.push(violation('R-COLORSPACE', `DeviceRGB operator ${op.name} is not allowed for ${intentFamily} OutputIntent`, ctx.location));
         }
         tracker.applyDeviceColorSpace('DeviceRGB', op.name === 'RG');
         break;

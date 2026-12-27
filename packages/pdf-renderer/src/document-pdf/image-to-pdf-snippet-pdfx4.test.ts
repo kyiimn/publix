@@ -47,7 +47,7 @@ vi.mock('@publix/imaging', async (importOriginal) => {
   };
 });
 
-const { imageToPdfSnippet } = await import('./image-to-pdf-snippet.js');
+const { imageToPdfSnippet, normalizeImageAlternatesForPdfx4 } = await import('./image-to-pdf-snippet.js');
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ICC_DIR = resolve(__dirname, '../../../../apps/cts/pdf-gen/icc');
@@ -663,5 +663,120 @@ describe('WP-06: normalized EPS transparency /Group /RGB rejection', () => {
       mocks.probeWriter = null;
       mocks.convertWriter = null;
     }
+  });
+});
+
+
+describe('EX-F05: normalizeImageAlternatesForPdfx4 indirect reference chains', () => {
+  it('removes DefaultForPrinting true through two-hop indirect Alternates, entries, and values', async () => {
+    const doc = await PDFDocument.create();
+    const ctx = doc.context;
+    const entryDict = ctx.obj({ DefaultForPrinting: ctx.obj(true) });
+    const entryRef1 = ctx.register(entryDict);
+    const entryRef2 = ctx.register(entryRef1);
+    const alternatesArray = ctx.obj([entryRef2]);
+    const alternatesRef1 = ctx.register(alternatesArray);
+    const alternatesRef2 = ctx.register(alternatesRef1);
+    const image = ctx.stream(Buffer.from([0]), {
+      Type: 'XObject',
+      Subtype: 'Image',
+      Width: 1,
+      Height: 1,
+      BitsPerComponent: 8,
+      ColorSpace: 'DeviceRGB',
+    });
+    image.dict.set(PDFName.of('Alternates'), alternatesRef2);
+    ctx.register(image);
+    expect(normalizeImageAlternatesForPdfx4(doc)).toBe(1);
+    expect(entryDict.get(PDFName.of('DefaultForPrinting'))).toBeUndefined();
+  });
+
+  it('stops on cyclic or over-depth indirect chains without throwing', async () => {
+    const doc = await PDFDocument.create();
+    const ctx = doc.context;
+    const cyclicRef = ctx.nextRef();
+    ctx.assign(cyclicRef, cyclicRef);
+    const entryDict = ctx.obj({ DefaultForPrinting: ctx.obj(true) });
+    entryDict.set(PDFName.of('DefaultForPrinting'), cyclicRef);
+    const alternatesArray = ctx.obj([entryDict]);
+    const image = ctx.stream(Buffer.from([0]), {
+      Type: 'XObject',
+      Subtype: 'Image',
+      Width: 1,
+      Height: 1,
+      BitsPerComponent: 8,
+      ColorSpace: 'DeviceRGB',
+    });
+    image.dict.set(PDFName.of('Alternates'), alternatesArray);
+    ctx.register(image);
+    expect(normalizeImageAlternatesForPdfx4(doc)).toBe(0);
+    expect(entryDict.get(PDFName.of('DefaultForPrinting'))).toBeDefined();
+  });
+});
+
+
+describe('EX-F07: EPS transparency /Group /CS target colour-space matrix', () => {
+  const makeGroupPdf = async (groupCs: 'DeviceRGB' | 'DeviceGray' | 'DeviceCMYK'): Promise<Uint8Array> => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    page.drawRectangle({ x: 0, y: 0, width: 10, height: 10, color: cmyk(0, 0, 0, 1) });
+    const group = PDFDict.withContext(doc.context);
+    group.set(PDFName.of('Type'), PDFName.of('Group'));
+    group.set(PDFName.of('S'), PDFName.of('Transparency'));
+    group.set(PDFName.of('CS'), PDFName.of(groupCs));
+    page.node.set(PDFName.of('Group'), group);
+    return doc.save({ useObjectStreams: false });
+  };
+
+  const runEpsCase = async (
+    groupCs: 'DeviceRGB' | 'DeviceGray' | 'DeviceCMYK',
+    targetColorSpace: 'CMYK' | 'Gray' | 'RGB' | undefined,
+  ): Promise<void> => {
+    const dir = await tempDir();
+    const inputPath = join(dir, 'legacy.eps');
+    await writeFile(inputPath, 'dummy');
+    const probeDoc = await PDFDocument.create();
+    const probePage = probeDoc.addPage([100, 100]);
+    probePage.drawRectangle({ x: 0, y: 0, width: 10, height: 10, color: cmyk(0, 0, 0, 1) });
+    const probeBytes = await probeDoc.save({ useObjectStreams: false });
+    mocks.probeWriter = async (outputPath) => writeFile(outputPath, probeBytes);
+    const groupBytes = await makeGroupPdf(groupCs);
+    mocks.convertWriter = async (outputPath) => writeFile(outputPath, groupBytes);
+    const lintMod = await import('./pdfx4/lint-pdf-doc.js');
+    const lintSpy = vi.spyOn(lintMod, 'lintPdfx4ArtworkFile').mockResolvedValue([]);
+    const caseArtwork = targetColorSpace === undefined
+      ? artwork
+      : { pdfx4: { ...artwork.pdfx4, targetColorSpace } };
+    try {
+      await imageToPdfSnippet(inputPath, snippetInput, { artwork: caseArtwork });
+    } finally {
+      lintSpy.mockRestore();
+      mocks.probeWriter = null;
+      mocks.convertWriter = null;
+    }
+  };
+
+  it('rejects every mismatched EPS /Group /CS against the requested target colour space', async () => {
+    const mismatches: Array<
+      ['DeviceCMYK' | 'DeviceGray' | 'DeviceRGB', 'CMYK' | 'Gray' | 'RGB', string]
+    > = [
+      ['DeviceRGB', 'CMYK', 'CMYK'],
+      ['DeviceGray', 'CMYK', 'CMYK'],
+      ['DeviceRGB', 'Gray', 'Gray'],
+      ['DeviceCMYK', 'Gray', 'Gray'],
+      ['DeviceCMYK', 'RGB', 'RGB'],
+      ['DeviceGray', 'RGB', 'RGB'],
+    ];
+    for (const [groupCs, target, expected] of mismatches) {
+      await expect(runEpsCase(groupCs, target)).rejects.toThrow(
+        new RegExp(`normalized EPS transparency /Group /CS is ${groupCs.replace('Device', '')}.*expected ${expected}`),
+      );
+    }
+  });
+
+  it('accepts matching EPS /Group /CS for CMYK, Gray, and RGB targets', async () => {
+    await expect(runEpsCase('DeviceCMYK', 'CMYK')).resolves.toBeUndefined();
+    await expect(runEpsCase('DeviceGray', 'Gray')).resolves.toBeUndefined();
+    await expect(runEpsCase('DeviceRGB', 'RGB')).resolves.toBeUndefined();
   });
 });

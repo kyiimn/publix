@@ -806,4 +806,24 @@ describe('EX-13: PDF/X-4p /DestOutputProfileRef 스탬프', () => {
     await expect(stampPdfx4(makePdf4pOptions(inputPath, outputPath, OUTPUT_INTENT, { urls: ['ftp://example.com/a.icc'] })))
       .rejects.toThrow('http:// or https://');
   });
+
+  it('rejects profileCs/ICCVersion mismatches, invalid ICC major versions, and whitespace URLs (EX-F09)', async () => {
+    const dir = await tempDir();
+    const inputPath = await createPdf(dir, 'in.pdf');
+    const outputPath = join(dir, 'out.pdf');
+    await expect(stampPdfx4(makePdf4pOptions(inputPath, outputPath, OUTPUT_INTENT, { profileCs: 'RGB ' as 'CMYK' })))
+      .rejects.toThrow(/profileCs mismatch/);
+    const info = inspectIccProfile(OUTPUT_INTENT.iccProfile);
+    const actualHex = Buffer.from(info.iccVersionBytes).toString('hex');
+    const mismatchedVersion = `02${actualHex.slice(2) === '000000' ? '010000' : '000000'}`;
+    expect(mismatchedVersion.toLowerCase()).not.toBe(actualHex.toLowerCase());
+    await expect(stampPdfx4(makePdf4pOptions(inputPath, outputPath, OUTPUT_INTENT, { iccVersionHex: mismatchedVersion })))
+      .rejects.toThrow(/ICCVersion mismatch/);
+    await expect(stampPdfx4(makePdf4pOptions(inputPath, outputPath, OUTPUT_INTENT, { iccVersionHex: '00100000' })))
+      .rejects.toThrow(/major version must be 1\.\.4/);
+    await expect(stampPdfx4(makePdf4pOptions(inputPath, outputPath, OUTPUT_INTENT, { iccVersionHex: '05000000' })))
+      .rejects.toThrow(/major version must be 1\.\.4/);
+    await expect(stampPdfx4(makePdf4pOptions(inputPath, outputPath, OUTPUT_INTENT, { urls: ['https://example.com/a b.icc'] })))
+      .rejects.toThrow('http:// or https://');
+  });
 });

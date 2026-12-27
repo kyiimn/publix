@@ -400,7 +400,6 @@ const assembleRasterPdfx4Steps = (options: {
       '-black-point-compensation',
       '-profile',
       options.safeOutputIccPath,
-      ...(targetColorSpace !== 'CMYK' ? ['-colorspace', targetColorspaceName] : []),
       '+profile',
       'icc,icm',
       ...depthArgs,

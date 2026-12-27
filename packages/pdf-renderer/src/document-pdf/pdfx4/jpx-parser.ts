@@ -23,6 +23,16 @@ export type JpxChannelDef = {
   association: number;
 };
 
+/** Parsed component mapping from a `cmap` box. */
+export type JpxComponentMapping = {
+  /** Source component index (`CMP`). */
+  componentIndex: number;
+  /** Mapping type (`MTYP`). */
+  mappingType: number;
+  /** Palette column index (`PCOL`). */
+  paletteColumn: number;
+};
+
 /** Result of {@link parseJpxStream}. */
 export type JpxParseResult =
   | {
@@ -45,6 +55,16 @@ export type JpxParseResult =
       channelDefs: JpxChannelDef[];
       /** True when a `pclr` palette box exists. */
       hasPalette: boolean;
+      /** Effective palette/output channel count (`pclr` NPC or `cmap` mapped channel count). */
+      paletteChannelCount?: number;
+      /** Number of palette entries (`pclr` NE). */
+      paletteEntries?: number;
+      /** Bits per palette channel (`pclr` descriptors). */
+      paletteBitsPerChannel?: number[];
+      /** True when any palette channel uses the signed bit. */
+      paletteHasSignedChannel?: boolean;
+      /** Component mappings from `cmap` (empty when absent). */
+      componentMappings: JpxComponentMapping[];
     }
   | {
       ok: false;
@@ -68,6 +88,14 @@ const SIGNED_BIT = 0x80;
 const BYTES_PER_ASCII = 4;
 const UINT32_BYTES = 4;
 const UINT16_BYTES = 2;
+const PCLR_HEADER_BYTES = 3;
+const PCLR_MAX_ENTRIES = 1024;
+const PCLR_MAX_CHANNELS = 255;
+const CMAP_ENTRY_BYTES = 4;
+const TRAILING_WS_TAB = 0x09;
+const TRAILING_WS_LF = 0x0a;
+const TRAILING_WS_CR = 0x0d;
+const TRAILING_WS_SPACE = 0x20;
 
 type BoxHeader = {
   type: string;
@@ -163,7 +191,35 @@ type Jp2hParseState = {
   colorSpecs: JpxColorSpec[];
   channelDefs: JpxChannelDef[];
   hasPalette: boolean;
+  paletteChannelCount?: number;
+  paletteEntries?: number;
+  paletteBitsPerChannel?: number[];
+  paletteHasSignedChannel?: boolean;
+  componentMappings: JpxComponentMapping[];
   bpccBytes?: Uint8Array;
+};
+
+/**
+ * Checks whether every remaining byte is PDF/JPX trailing whitespace.
+ *
+ * @param bytes - Complete JP2/JPX byte array.
+ * @param offset - Start offset of the remaining tail.
+ * @returns True when all remaining bytes are `0x09`, `0x0A`, `0x0D`, or `0x20`.
+ * @throws This function does not throw.
+ */
+const isAllTrailingWhitespace = (bytes: Uint8Array, offset: number): boolean => {
+  for (let i = offset; i < bytes.byteLength; i += 1) {
+    const b = bytes[i] ?? 0;
+    if (
+      b !== TRAILING_WS_TAB
+      && b !== TRAILING_WS_LF
+      && b !== TRAILING_WS_CR
+      && b !== TRAILING_WS_SPACE
+    ) {
+      return false;
+    }
+  }
+  return true;
 };
 
 /**
@@ -196,6 +252,7 @@ const parseJp2hBoxes = (
     }
     const payloadLen = header.boxEnd - header.payloadStart;
     if (header.type === 'ihdr') {
+      if (state.hasIhdr) return 'Duplicate ihdr box in jp2h';
       if (payloadLen !== IHDR_PAYLOAD_LENGTH) {
         return `Invalid ihdr box length ${payloadLen} (expected ${IHDR_PAYLOAD_LENGTH})`;
       }
@@ -207,6 +264,7 @@ const parseJp2hBoxes = (
       state.compressionType = bytes[p + UINT32_BYTES * 2 + UINT16_BYTES + 1] ?? 0;
       state.hasIhdr = true;
     } else if (header.type === 'bpcc') {
+      if (state.bpccBytes !== undefined) return 'Duplicate bpcc box in jp2h';
       state.bpccBytes = bytes.subarray(header.payloadStart, header.boxEnd);
     } else if (header.type === 'colr') {
       if (payloadLen < 3) return 'Truncated colr box';
@@ -246,7 +304,45 @@ const parseJp2hBoxes = (
         cursor += CDEF_ENTRY_BYTES;
       }
     } else if (header.type === 'pclr') {
+      if (payloadLen < PCLR_HEADER_BYTES) return 'Truncated pclr box';
+      const p = header.payloadStart;
+      const entries = view.getUint16(p, false);
+      const channelCount = bytes[p + UINT16_BYTES] ?? 0;
+      if (entries < 1 || entries > PCLR_MAX_ENTRIES) {
+        return `Invalid pclr entry count ${entries}`;
+      }
+      if (channelCount < 1 || channelCount > PCLR_MAX_CHANNELS) {
+        return `Invalid pclr channel count ${channelCount}`;
+      }
+      if (payloadLen < PCLR_HEADER_BYTES + channelCount) {
+        return 'Truncated pclr bit-depth descriptors';
+      }
+      const paletteBitsPerChannel: number[] = [];
+      let paletteHasSignedChannel = false;
+      for (let i = 0; i < channelCount; i += 1) {
+        const b = bytes[p + PCLR_HEADER_BYTES + i] ?? 0;
+        const signed = (b & SIGNED_BIT) !== 0;
+        if (signed) paletteHasSignedChannel = true;
+        paletteBitsPerChannel.push((b & BITS_MASK) + 1);
+      }
       state.hasPalette = true;
+      state.paletteEntries = entries;
+      state.paletteChannelCount = channelCount;
+      state.paletteBitsPerChannel = paletteBitsPerChannel;
+      state.paletteHasSignedChannel = paletteHasSignedChannel;
+    } else if (header.type === 'cmap') {
+      if (payloadLen % CMAP_ENTRY_BYTES !== 0) return 'Truncated cmap box';
+      let cursor = header.payloadStart;
+      const mappingCount = payloadLen / CMAP_ENTRY_BYTES;
+      for (let i = 0; i < mappingCount; i += 1) {
+        state.componentMappings.push({
+          componentIndex: view.getUint16(cursor, false),
+          mappingType: bytes[cursor + UINT16_BYTES] ?? 0,
+          paletteColumn: bytes[cursor + UINT16_BYTES + 1] ?? 0,
+        });
+        cursor += CMAP_ENTRY_BYTES;
+      }
+      state.paletteChannelCount = state.componentMappings.length;
     }
     offset = header.boxEnd;
   }
@@ -290,23 +386,15 @@ export const parseJpxStream = (bytes: Uint8Array): JpxParseResult => {
     colorSpecs: [],
     channelDefs: [],
     hasPalette: false,
+    componentMappings: [],
   };
   let brand: string | undefined;
+  let hasFtyp = false;
   let bpccLengthOk = true;
   const boxCounter = { count: 0 };
   let offset = SIGNATURE_BOX_LENGTH;
   while (offset < bytes.byteLength) {
-    if (bytes.byteLength - offset < BOX_HEADER_BYTES) {
-      let trailingWhitespace = true;
-      for (let i = offset; i < bytes.byteLength; i += 1) {
-        const b = bytes[i] ?? 0;
-        if (b !== 0x00 && b !== 0x09 && b !== 0x0a && b !== 0x0d && b !== 0x20) {
-          trailingWhitespace = false;
-          break;
-        }
-      }
-      if (trailingWhitespace) break;
-    }
+    if (isAllTrailingWhitespace(bytes, offset)) break;
     const result = readBoxHeader(bytes, view, offset, bytes.byteLength);
     if (!result.ok) return { ok: false, reason: result.reason };
     const header = result.header;
@@ -316,8 +404,10 @@ export const parseJpxStream = (bytes: Uint8Array): JpxParseResult => {
     }
     const payloadLen = header.boxEnd - header.payloadStart;
     if (header.type === 'ftyp') {
+      if (hasFtyp) return { ok: false, reason: 'Duplicate ftyp box' };
       if (payloadLen < FTYP_MIN_PAYLOAD) return { ok: false, reason: 'Truncated ftyp box' };
       brand = readAscii4(bytes, header.payloadStart);
+      hasFtyp = true;
     } else if (header.type === 'jp2h') {
       const error = parseJp2hBoxes(
         bytes,
@@ -339,6 +429,14 @@ export const parseJpxStream = (bytes: Uint8Array): JpxParseResult => {
   }
   if (state.numComponents === 0) {
     return { ok: false, reason: 'Invalid ihdr numComponents 0' };
+  }
+  const effectiveChannelCount = state.hasPalette && state.paletteChannelCount !== undefined
+    ? state.paletteChannelCount
+    : state.numComponents;
+  for (const def of state.channelDefs) {
+    if (def.channelIndex >= effectiveChannelCount) {
+      return { ok: false, reason: `cdef channelIndex ${def.channelIndex} out of range` };
+    }
   }
   if (state.bpcByte === BPC_VARIABLE_MARKER) {
     if (state.bpccBytes === undefined) {
@@ -378,5 +476,10 @@ export const parseJpxStream = (bytes: Uint8Array): JpxParseResult => {
     colorSpecs: state.colorSpecs,
     channelDefs: state.channelDefs,
     hasPalette: state.hasPalette,
+    ...(state.paletteChannelCount !== undefined && { paletteChannelCount: state.paletteChannelCount }),
+    ...(state.paletteEntries !== undefined && { paletteEntries: state.paletteEntries }),
+    ...(state.paletteBitsPerChannel !== undefined && { paletteBitsPerChannel: state.paletteBitsPerChannel }),
+    ...(state.paletteHasSignedChannel !== undefined && { paletteHasSignedChannel: state.paletteHasSignedChannel }),
+    componentMappings: state.componentMappings,
   };
 };

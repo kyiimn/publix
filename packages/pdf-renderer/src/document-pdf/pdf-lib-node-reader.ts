@@ -347,9 +347,6 @@ export const createPdfLibDocumentReader = (
       if (original instanceof PDFRawStream) {
         return Buffer.from(original.contents);
       }
-      if (hasUnencodedContents(original)) {
-        return Buffer.from(original.getUnencodedContents());
-      }
       const contents = original.getContents();
       if (contents instanceof Uint8Array) return Buffer.from(contents);
       throw new Error(`pdfLibReader: unsupported raw stream subclass ${original.constructor.name}`);

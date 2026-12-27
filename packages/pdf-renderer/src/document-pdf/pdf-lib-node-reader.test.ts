@@ -258,6 +258,32 @@ describe('createPdfLibDocumentReader', () => {
     ).rejects.toThrow('exceeded limit');
   });
 
+  it('readRawStream returns raw getContents() bytes instead of getUnencodedContents() (EX-F04)', async () => {
+    const doc = await PDFDocument.create();
+    const rawBytes = Buffer.from([0x78, 0x9c, 0x01, 0x02]);
+    const unencodedBytes = Buffer.from('q Q', 'latin1');
+    const stream = Object.assign(
+      new UnsupportedStream(PDFDict.withContext(doc.context)),
+      {
+        getUnencodedContents: (): Uint8Array => unencodedBytes,
+        getContents: (): Uint8Array => rawBytes,
+      },
+    );
+    const ref = doc.context.register(stream);
+    doc.catalog.set(PDFName.of('RawBytes'), ref);
+    const { catalog, reader } = createPdfLibDocumentReader(doc);
+    expect(catalog.kind).toBe('dict');
+    if (catalog.kind !== 'dict') return;
+    const node = await reader.resolve(catalog.entries.get('RawBytes') ?? { kind: 'null' });
+    expect(node.kind).toBe('stream');
+    expect(reader.readRawStream).toBeDefined();
+    if (node.kind === 'stream' && reader.readRawStream !== undefined) {
+      const raw = await reader.readRawStream(node);
+      expect(raw.equals(rawBytes)).toBe(true);
+      expect(raw.equals(unencodedBytes)).toBe(false);
+    }
+  });
+
   it('throws on unsupported PDFStream subclasses lacking Uint8Array contents', async () => {
     const doc = await PDFDocument.create();
     const unsupported = new UnsupportedStream(PDFDict.withContext(doc.context));

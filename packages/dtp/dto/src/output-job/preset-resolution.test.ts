@@ -618,7 +618,7 @@ describe('WP-16: export PDF/X artwork flags schema', () => {
   it('EX-15: accepts jpxPolicy/conformance/externalProfileRef and requires externalProfileRef for PDF/X-4p', () => {
     const externalProfileRef = {
       profileName: 'ISO Coated v2 (ECI)',
-      profileCs: 'CMYK',
+      profileCs: 'CMYK' as const,
       checkSumHex: 'a'.repeat(32),
       iccVersionHex: '02100000',
       urls: ['https://example.com/profile.icc'],
@@ -659,5 +659,49 @@ describe('WP-16: export PDF/X artwork flags schema', () => {
       conformance: 'PDF/X-4p',
       externalProfileRef,
     });
+  });
+
+  it('EX-F10: enforces ICC version major 1..4 and rejects externalProfileRef outside PDF/X-4p', () => {
+    const externalProfileRef = {
+      profileName: 'ISO Coated v2 (ECI)',
+      profileCs: 'CMYK' as const,
+      checkSumHex: 'a'.repeat(32),
+      iccVersionHex: '02100000',
+      urls: ['https://example.com/profile.icc'],
+    };
+    expect(exportPdfOptionsSchema.safeParse({
+      pdfx4: {
+        outputIntent: 'fogra39',
+        conformance: 'PDF/X-4p',
+        externalProfileRef: { ...externalProfileRef, iccVersionHex: '00100000' },
+      },
+    }).success).toBe(false);
+    expect(exportPdfOptionsSchema.safeParse({
+      pdfx4: {
+        outputIntent: 'fogra39',
+        conformance: 'PDF/X-4p',
+        externalProfileRef: { ...externalProfileRef, iccVersionHex: '05000000' },
+      },
+    }).success).toBe(false);
+    expect(exportPdfOptionsSchema.safeParse({
+      pdfx4: {
+        outputIntent: 'fogra39',
+        conformance: 'PDF/X-4',
+        externalProfileRef,
+      },
+    }).success).toBe(false);
+    expect(exportPdfOptionsSchema.safeParse({
+      pdfx4: {
+        outputIntent: 'fogra39',
+        externalProfileRef,
+      },
+    }).success).toBe(false);
+    expect(exportPdfOptionsSchema.safeParse({
+      pdfx4: {
+        outputIntent: 'fogra39',
+        conformance: 'PDF/X-4p',
+        externalProfileRef: { ...externalProfileRef, iccVersionHex: '04100000' },
+      },
+    }).success).toBe(true);
   });
 });

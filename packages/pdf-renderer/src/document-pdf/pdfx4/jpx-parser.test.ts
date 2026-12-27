@@ -114,6 +114,50 @@ const buildCdef = (
 };
 
 /**
+ * Builds a `pclr` palette box.
+ *
+ * @param options - Palette entry count, channel count, and bit-depth descriptors.
+ * @returns `pclr` box bytes.
+ * @throws This function does not throw.
+ */
+const buildPclr = (options: {
+  entries?: number;
+  channelCount?: number;
+  bitDepths?: number[];
+} = {}): Buffer => {
+  const entries = options.entries ?? 16;
+  const channelCount = options.channelCount ?? 3;
+  const bitDepths = options.bitDepths ?? Array.from({ length: channelCount }, () => 7);
+  const payload = Buffer.alloc(3 + bitDepths.length);
+  payload.writeUInt16BE(entries, 0);
+  payload[2] = channelCount;
+  bitDepths.forEach((value, index) => {
+    payload[3 + index] = value;
+  });
+  return buildBox('pclr', payload);
+};
+
+/**
+ * Builds a `cmap` component mapping box.
+ *
+ * @param entries - Component mapping entries.
+ * @returns `cmap` box bytes.
+ * @throws This function does not throw.
+ */
+const buildCmap = (
+  entries: ReadonlyArray<{ cmp: number; mtyp: number; pcol: number }>,
+): Buffer => {
+  const payload = Buffer.alloc(entries.length * 4);
+  entries.forEach((entry, index) => {
+    const offset = index * 4;
+    payload.writeUInt16BE(entry.cmp, offset);
+    payload[offset + 2] = entry.mtyp;
+    payload[offset + 3] = entry.pcol;
+  });
+  return buildBox('cmap', payload);
+};
+
+/**
  * Builds a synthetic JP2/JPX container for parser tests.
  *
  * @param options - Container header, colour, channel, and box framing options.
@@ -129,7 +173,8 @@ const buildSyntheticJp2 = (options: {
   bpcc?: number[];
   colr?: Buffer[];
   cdef?: Buffer;
-  pclr?: boolean;
+  pclr?: boolean | Buffer;
+  cmap?: Buffer;
   xlboxFtyp?: boolean;
   eofJp2h?: boolean;
   omitIhdr?: boolean;
@@ -151,7 +196,9 @@ const buildSyntheticJp2 = (options: {
   if (options.bpcc !== undefined) inner.push(buildBox('bpcc', Buffer.from(options.bpcc)));
   for (const colr of options.colr ?? [buildColr({ meth: 1, enumCs: 16 })]) inner.push(colr);
   if (options.cdef !== undefined) inner.push(options.cdef);
-  if (options.pclr === true) inner.push(buildBox('pclr', Buffer.alloc(0)));
+  if (options.pclr === true) inner.push(buildPclr());
+  else if (Buffer.isBuffer(options.pclr)) inner.push(options.pclr);
+  if (options.cmap !== undefined) inner.push(options.cmap);
   const jp2h = buildBox('jp2h', Buffer.concat(inner), { eof: options.eofJp2h === true });
   return Buffer.concat([Buffer.from([0, 0, 0, 12, 0x6a, 0x50, 0x20, 0x20, 0x0d, 0x0a, 0x87, 0x0a]), ftyp, jp2h]);
 };
@@ -211,9 +258,9 @@ describe('parseJpxStream — pure TS JP2/JPX box parser', () => {
     expect(parsed.hasSignedComponent).toBe(true);
   });
 
-  it('parses cdef opacity (type=1) and premultiplied opacity (type=2) channels and pclr', () => {
+  it('parses cdef opacity (type=1) and premultiplied opacity (type=2) channels', () => {
     const parsed = parseJpxStream(buildSyntheticJp2({
-      numComponents: 4,
+      numComponents: 5,
       cdef: buildCdef([
         { cn: 0, typ: 0, asoc: 1 },
         { cn: 1, typ: 0, asoc: 2 },
@@ -221,7 +268,6 @@ describe('parseJpxStream — pure TS JP2/JPX box parser', () => {
         { cn: 3, typ: 2, asoc: 0 },
         { cn: 4, typ: 1, asoc: 0 },
       ]),
-      pclr: true,
     }));
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
@@ -232,7 +278,68 @@ describe('parseJpxStream — pure TS JP2/JPX box parser', () => {
       { channelIndex: 3, channelType: 2, association: 0 },
       { channelIndex: 4, channelType: 1, association: 0 },
     ]);
+    expect(parsed.hasPalette).toBe(false);
+  });
+
+  it('parses pclr (NE/NPC/bit depth descriptors) and cmap component mappings', () => {
+    const parsed = parseJpxStream(buildSyntheticJp2({
+      numComponents: 1,
+      pclr: buildPclr({ entries: 16, channelCount: 3, bitDepths: [7, 7, 0x8f] }),
+      cmap: buildCmap([
+        { cmp: 0, mtyp: 1, pcol: 0 },
+        { cmp: 0, mtyp: 1, pcol: 1 },
+        { cmp: 0, mtyp: 1, pcol: 2 },
+      ]),
+    }));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
     expect(parsed.hasPalette).toBe(true);
+    expect(parsed.paletteEntries).toBe(16);
+    expect(parsed.paletteChannelCount).toBe(3);
+    expect(parsed.paletteBitsPerChannel).toEqual([8, 8, 16]);
+    expect(parsed.paletteHasSignedChannel).toBe(true);
+    expect(parsed.componentMappings).toEqual([
+      { componentIndex: 0, mappingType: 1, paletteColumn: 0 },
+      { componentIndex: 0, mappingType: 1, paletteColumn: 1 },
+      { componentIndex: 0, mappingType: 1, paletteColumn: 2 },
+    ]);
+
+    const pclrOnly = parseJpxStream(buildSyntheticJp2({
+      numComponents: 1,
+      pclr: buildPclr({ entries: 4, channelCount: 3, bitDepths: [7, 7, 7] }),
+    }));
+    expect(pclrOnly.ok).toBe(true);
+    if (pclrOnly.ok) expect(pclrOnly.paletteChannelCount).toBe(3);
+    const badCmap = parseJpxStream(buildSyntheticJp2({ cmap: buildBox('cmap', Buffer.from([0, 0, 1])) }));
+    expect(badCmap.ok).toBe(false);
+    if (!badCmap.ok) expect(badCmap.reason).toContain('Truncated cmap');
+  });
+
+  it('rejects cdef channelIndex out of range and duplicate ihdr/bpcc/ftyp boxes', () => {
+    const outOfRange = parseJpxStream(buildSyntheticJp2({
+      numComponents: 4,
+      cdef: buildCdef([{ cn: 4, typ: 1, asoc: 0 }]),
+    }));
+    expect(outOfRange.ok).toBe(false);
+    if (!outOfRange.ok) expect(outOfRange.reason).toContain('cdef channelIndex 4 out of range');
+
+    const signature = Buffer.from([0, 0, 0, 12, 0x6a, 0x50, 0x20, 0x20, 0x0d, 0x0a, 0x87, 0x0a]);
+    const ftyp = buildBox('ftyp', Buffer.concat([Buffer.from('jp2 '), Buffer.alloc(4)]));
+    const ihdr = buildIhdr({ width: 1, height: 1, numComponents: 3, bpcByte: 7 });
+    const colr = buildColr({ meth: 1, enumCs: 16 });
+    const dupFtyp = parseJpxStream(Buffer.concat([signature, ftyp, ftyp, buildBox('jp2h', Buffer.concat([ihdr, colr]))]));
+    expect(dupFtyp.ok).toBe(false);
+    if (!dupFtyp.ok) expect(dupFtyp.reason).toContain('Duplicate ftyp');
+    const dupIhdr = parseJpxStream(Buffer.concat([signature, ftyp, buildBox('jp2h', Buffer.concat([ihdr, ihdr, colr]))]));
+    expect(dupIhdr.ok).toBe(false);
+    if (!dupIhdr.ok) expect(dupIhdr.reason).toContain('Duplicate ihdr');
+    const dupBpcc = parseJpxStream(Buffer.concat([
+      signature,
+      ftyp,
+      buildBox('jp2h', Buffer.concat([ihdr, buildBox('bpcc', Buffer.alloc(3)), buildBox('bpcc', Buffer.alloc(3)), colr])),
+    ]));
+    expect(dupBpcc.ok).toBe(false);
+    if (!dupBpcc.ok) expect(dupBpcc.reason).toContain('Duplicate bpcc');
   });
 
   it('handles 64-bit XLBox ftyp and EOF-terminated lbox=0 jp2h', () => {
@@ -272,11 +379,12 @@ describe('parseJpxStream — pure TS JP2/JPX box parser', () => {
     expect(parseJpxStream(Uint8Array.from([0, 0, 0, 12])).ok).toBe(false);
   });
 
-  it('tolerates trailing PDF whitespace padding from encoder streams', () => {
+  it('tolerates trailing PDF whitespace padding of any length from encoder streams', () => {
     const base = buildSyntheticJp2();
-    const padded = Buffer.concat([Buffer.from(base), Buffer.from('\n', 'latin1')]);
-    const parsed = parseJpxStream(padded);
+    const parsed = parseJpxStream(Buffer.concat([Buffer.from(base), Buffer.from('\n', 'latin1')]));
     expect(parsed.ok).toBe(true);
+    const longPad = parseJpxStream(Buffer.concat([Buffer.from(base), Buffer.from(' \t\r\n \t\r\n \t\r\n', 'latin1')]));
+    expect(longPad.ok).toBe(true);
   });
 
   it('rejects a jp2h superbox without ihdr and a container without ftyp', () => {

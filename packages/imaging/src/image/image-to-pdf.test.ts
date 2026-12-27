@@ -235,7 +235,8 @@ describe('image-to-pdf — Ghostscript probe/PDF-X-4 인자와 임시 ICC', () =
       colorConvert: { inputIccPath: '/in.icc', outputIccPath: '/out.icc' },
       targetColorSpace: 'RGB',
     });
-    expect(rgbConvert[0]).toEqual(expect.arrayContaining(['-profile', '/out.icc', '-colorspace', 'sRGB', '+profile', 'icc,icm']));
+    expect(rgbConvert[0]).toEqual(expect.arrayContaining(['-profile', '/out.icc', '+profile', 'icc,icm']));
+    expect(rgbConvert[0]).not.toContain('-colorspace');
 
     const pdfInput = buildGhostscriptPdfx4Args({
       inputPath: '/in.PDF', outputPath: '/out.pdf', outputIccPath: '/tmp/out.icc',

@@ -3523,8 +3523,12 @@ const buildScope = async (
           }
         }
         const bitsPerComponent = getRuleNumber(headerStream.entries.get('BitsPerComponent'));
+        const parsedJpx = !malformedFilterChain && extractionError === undefined
+          ? parseJpxStream(bytes)
+          : undefined;
         const jpxInfo: JpxImageInfo = {
           bytes,
+          ...(parsedJpx !== undefined && { parsed: parsedJpx }),
           malformedFilterChain,
           ...(extractionError !== undefined && { extractionError }),
           smaskInData,
@@ -3536,11 +3540,12 @@ const buildScope = async (
         if (ws.mode === 'final' && ws.profile === 'pdfx4') {
           addViolations(ws, evaluateJpxImage(jpxInfo, ws.outputIntentColorSpace, xobjLocation));
         }
-        if (!malformedFilterChain && extractionError === undefined && (smaskInData === 1 || smaskInData === 2)) {
-          const parsed = parseJpxStream(bytes);
-          if (parsed.ok && parsed.channelDefs.some((def) => def.channelType === 1 || def.channelType === 2)) {
-            jpxUsesTransparency = true;
-          }
+        if (
+          parsedJpx?.ok === true
+          && (smaskInData === 1 || smaskInData === 2)
+          && parsedJpx.channelDefs.some((def) => def.channelType === 1 || def.channelType === 2)
+        ) {
+          jpxUsesTransparency = true;
         }
       }
       const desc: ResolvedContentXObject = {

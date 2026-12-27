@@ -9,15 +9,17 @@
  * @module pdfx4/promote-pdfx4p
  */
 
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   PDFArray,
   PDFDict,
   PDFDocument,
+  PDFHexString,
   PDFName,
   PDFRawStream,
+  PDFRef,
   PDFStream,
   PDFString,
   decodePDFRawStream,
@@ -26,6 +28,8 @@ import { inspectIccProfile } from '@publix/imaging';
 import { createPdfBufferDocumentReader } from '../pdf-buffer-reader.js';
 import { resolveGtsPdfxOutputIntent } from '../pdfx/validate-helpers.js';
 import { collectOutputIntentProfileRef } from '../pdf-resource-walker.js';
+import { formatPdfDateUtc } from '../pdfx/stamp-helpers.js';
+import { formatXmpDate } from './xmp-metadata.js';
 import { formatPdfx4Violations, validatePdfx4 } from './validate-pdfx4.js';
 
 /** Options accepted by {@link promotePdfx4pToEmbedded}. */
@@ -37,8 +41,44 @@ export type PromotePdfx4pOptions = {
 
 const MAX_ICC_DIR_DEPTH = 8;
 const PDFX4P_CHECKSUM_BYTES = 16;
-const XMP_VERSION_RE = /(<pdfxid:GTS_PDFXVersion>)[^<]*(<\/pdfxid:GTS_PDFXVersion>)/;
 const PDFX4_VERSION_LITERAL = 'PDF/X-4';
+const XML_NAMESPACE_PREFIX = '(?:[A-Za-z_][\\w.-]*:)?';
+
+/**
+ * Replaces the text content of an XML element matching `localName`,
+ * regardless of namespace prefix, preserving the original tags.
+ *
+ * @param xml - XMP XML text.
+ * @param localName - Element local name.
+ * @param value - Replacement text content.
+ * @returns Updated XML and whether an element was replaced.
+ * @throws This function does not throw.
+ */
+const replaceXmlElementText = (
+  xml: string,
+  localName: string,
+  value: string,
+): { xml: string; replaced: boolean } => {
+  const pattern = new RegExp(
+    `(<${XML_NAMESPACE_PREFIX}${localName}(?:\\s[^>]*)?>)[\\s\\S]*?(<\\/${XML_NAMESPACE_PREFIX}${localName}>)`,
+  );
+  if (!pattern.test(xml)) return { xml, replaced: false };
+  return { xml: xml.replace(pattern, `$1${value}$2`), replaced: true };
+};
+
+/**
+ * Maps an ICC header colour space signature to its PDF/X-4p `/ProfileCS` value.
+ *
+ * @param iccColorSpace - Four-character ICC colour space signature.
+ * @returns Matching `/ProfileCS` value, or `undefined` when unsupported.
+ * @throws This function does not throw.
+ */
+const profileCsFromIccColorSpace = (iccColorSpace: string): string | undefined => {
+  if (iccColorSpace === 'GRAY') return 'GRAY';
+  if (iccColorSpace === 'RGB ') return 'RGB ';
+  if (iccColorSpace === 'CMYK') return 'CMYK';
+  return undefined;
+};
 
 /**
  * Recursively lists matching ICC/ICM files under `iccDir`.
@@ -88,7 +128,9 @@ const buildIccMd5Index = async (iccDir: string): Promise<Map<string, string>> =>
  * @returns 16-byte MD5 checksum.
  * @throws {Error} When the PDF has no readable PDF/X-4p `/DestOutputProfileRef /CheckSum`.
  */
-const extractInputChecksumBytes = async (inputBytes: Uint8Array): Promise<Buffer> => {
+const extractInputChecksumBytes = async (
+  inputBytes: Uint8Array,
+): Promise<{ checkSumBytes: Buffer; profileCs?: string }> => {
   const loaded = await createPdfBufferDocumentReader(inputBytes);
   const violations: Array<{ ruleId: string; message: string; objectRef?: string }> = [];
   const intent = await resolveGtsPdfxOutputIntent(loaded.reader, loaded.catalog, violations);
@@ -104,7 +146,10 @@ const extractInputChecksumBytes = async (inputBytes: Uint8Array): Promise<Buffer
       `PromotePdfx4p: /DestOutputProfileRef /CheckSum must be ${PDFX4P_CHECKSUM_BYTES} bytes (got ${profileRef.checkSumBytes.byteLength})`,
     );
   }
-  return Buffer.from(profileRef.checkSumBytes);
+  return {
+    checkSumBytes: Buffer.from(profileRef.checkSumBytes),
+    ...(profileRef.profileCs !== undefined && { profileCs: profileRef.profileCs }),
+  };
 };
 
 /**
@@ -138,7 +183,7 @@ const decodeMetadataStream = (stream: PDFStream): string => {
 export const promotePdfx4pToEmbedded = async (options: PromotePdfx4pOptions): Promise<void> => {
   const { inputPath, outputPath, iccDir } = options;
   const inputBytes = await fs.readFile(inputPath);
-  const checksumBytes = await extractInputChecksumBytes(inputBytes);
+  const { checkSumBytes: checksumBytes, profileCs } = await extractInputChecksumBytes(inputBytes);
   const checksumHex = checksumBytes.toString('hex').toLowerCase();
   const iccIndex = await buildIccMd5Index(iccDir);
   const matchedIccPath = iccIndex.get(checksumHex);
@@ -147,7 +192,21 @@ export const promotePdfx4pToEmbedded = async (options: PromotePdfx4pOptions): Pr
   }
   const iccBytes = await fs.readFile(matchedIccPath);
   const iccInfo = inspectIccProfile(iccBytes);
+  if (!iccInfo.isPdfx4OutputProfile) {
+    throw new Error(
+      `PromotePdfx4p: ICC profile must be a valid PDF/X-4 output profile (got profileClass=${iccInfo.profileClass}, colorSpace=${iccInfo.colorSpace})`,
+    );
+  }
+  const expectedProfileCs = profileCsFromIccColorSpace(iccInfo.colorSpace);
+  if (expectedProfileCs === undefined || profileCs !== expectedProfileCs) {
+    throw new Error(
+      `PromotePdfx4p: /DestOutputProfileRef /ProfileCS (${profileCs ?? 'missing'}) does not match ICC profile colorSpace=${iccInfo.colorSpace}`,
+    );
+  }
 
+  const promotedAt = new Date();
+  const pdfModDate = formatPdfDateUtc(promotedAt);
+  const xmpModDate = formatXmpDate(promotedAt);
   const doc = await PDFDocument.load(inputBytes, { updateMetadata: false });
   const catalog = doc.catalog;
   const intentsRaw = catalog.get(PDFName.of('OutputIntents'));
@@ -181,6 +240,7 @@ export const promotePdfx4pToEmbedded = async (options: PromotePdfx4pOptions): Pr
     throw new Error('PromotePdfx4p: trailer /Info dictionary is missing');
   }
   infoDict.set(PDFName.of('GTS_PDFXVersion'), PDFString.of(PDFX4_VERSION_LITERAL));
+  infoDict.set(PDFName.of('ModDate'), PDFString.of(pdfModDate));
 
   const metadataRef = catalog.get(PDFName.of('Metadata'));
   const metadataStream = metadataRef === undefined ? undefined : doc.context.lookup(metadataRef);
@@ -188,15 +248,36 @@ export const promotePdfx4pToEmbedded = async (options: PromotePdfx4pOptions): Pr
     throw new Error('PromotePdfx4p: catalog /Metadata stream is missing');
   }
   let metadataXml = decodeMetadataStream(metadataStream);
-  if (!XMP_VERSION_RE.test(metadataXml)) {
+  const versionReplacement = replaceXmlElementText(metadataXml, 'GTS_PDFXVersion', PDFX4_VERSION_LITERAL);
+  if (!versionReplacement.replaced) {
     throw new Error('PromotePdfx4p: XMP pdfxid:GTS_PDFXVersion element is missing');
   }
-  metadataXml = metadataXml.replace(XMP_VERSION_RE, `$1${PDFX4_VERSION_LITERAL}$2`);
+  metadataXml = versionReplacement.xml;
+  for (const [localName, value] of [
+    ['ModifyDate', xmpModDate],
+    ['MetadataDate', xmpModDate],
+    ['InstanceID', `uuid:${randomUUID()}`],
+  ] as const) {
+    const replacement = replaceXmlElementText(metadataXml, localName, value);
+    if (!replacement.replaced) {
+      throw new Error(`PromotePdfx4p: XMP ${localName} element is missing`);
+    }
+    metadataXml = replacement.xml;
+  }
   const promotedMetadataStream = doc.context.stream(Buffer.from(metadataXml, 'utf8'), {
     Type: 'Metadata',
     Subtype: 'XML',
   });
   catalog.set(PDFName.of('Metadata'), doc.context.register(promotedMetadataStream));
+  if (metadataRef instanceof PDFRef) doc.context.delete(metadataRef);
+  const existingId = doc.context.lookup(doc.context.trailerInfo.ID);
+  const newId0 = createHash('md5')
+    .update(`${promotedAt.toISOString()}:${randomUUID()}`)
+    .digest('hex');
+  const secondId = existingId instanceof PDFArray && existingId.size() >= 2
+    ? existingId.get(1)
+    : PDFHexString.of(newId0);
+  doc.context.trailerInfo.ID = doc.context.obj([PDFHexString.of(newId0), secondId]);
 
   const saved = Buffer.from(await doc.save({ useObjectStreams: false }));
   if (saved.subarray(0, 8).toString('latin1') === '%PDF-1.7') {

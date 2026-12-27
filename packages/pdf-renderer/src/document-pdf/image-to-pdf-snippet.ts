@@ -475,7 +475,20 @@ const copyTransparencyGroup = (
     const gsCsRaw = lookedUpGroup.get(PDFName.of('CS'));
     if (gsCsRaw !== undefined) {
       const gsFamily = classifyGroupColorSpace(srcDoc, gsCsRaw, inputPath, errorPrefix);
-      if (gsFamily === 'RGB' && targetColorSpace !== 'RGB') {
+      const expectedTargetFamily: GroupColorSpaceFamily | undefined = targetColorSpace === 'CMYK'
+        ? 'CMYK'
+        : targetColorSpace === 'Gray'
+          ? 'Gray'
+          : targetColorSpace === 'RGB'
+            ? 'RGB'
+            : undefined;
+      if (expectedTargetFamily !== undefined) {
+        if (gsFamily !== expectedTargetFamily) {
+          throw new Error(
+            `${errorPrefix}: normalized EPS transparency /Group /CS is ${gsFamily ?? 'Unknown'} for ${inputPath} (expected ${expectedTargetFamily} for targetColorSpace ${targetColorSpace ?? 'Unknown'})`,
+          );
+        }
+      } else if (gsFamily === 'RGB') {
         throw new Error(
           `${errorPrefix}: normalized EPS transparency /Group /CS is RGB for ${inputPath}`,
         );
@@ -634,6 +647,29 @@ type SnippetOptions = {
   artwork?: { pdfx4: Pdfx4ArtworkOptions };
 };
 
+const MAX_IMAGE_ALTERNATE_LOOKUP_DEPTH = 16;
+
+/**
+ * Resolves a chain of indirect `PDFRef` objects up to a bounded depth with
+ * cycle protection.
+ *
+ * @param context - PDF object context used for dereferencing.
+ * @param raw - Direct object or indirect reference chain head.
+ * @returns Resolved object, or the unresolved value when the chain exceeds the depth limit or cycles.
+ * @throws This function does not throw.
+ */
+const lookupDeep = (context: PDFDocument['context'], raw: unknown): unknown => {
+  let current: unknown = raw;
+  const seen = new Set<string>();
+  for (let depth = 0; depth < MAX_IMAGE_ALTERNATE_LOOKUP_DEPTH && current instanceof PDFRef; depth++) {
+    const key = current.toString();
+    if (seen.has(key)) return undefined;
+    seen.add(key);
+    current = context.lookup(current);
+  }
+  return current;
+};
+
 /**
  * Removes `/DefaultForPrinting true` from every Image XObject `/Alternates`
  * entry so the embedded overlay never claims an alternate should be printed
@@ -643,21 +679,21 @@ type SnippetOptions = {
  * @returns Number of `/DefaultForPrinting` entries removed.
  * @throws This function does not throw.
  */
-const normalizeImageAlternatesForPdfx4 = (doc: PDFDocument): number => {
+export const normalizeImageAlternatesForPdfx4 = (doc: PDFDocument): number => {
   let removed = 0;
   const context = doc.context;
   const seenAlternates = new Set<PDFArray>();
   const normalizeAlternatesArray = (raw: unknown): void => {
-    const resolved = raw instanceof PDFRef ? context.lookup(raw) : raw;
+    const resolved = lookupDeep(context, raw);
     if (!(resolved instanceof PDFArray) || seenAlternates.has(resolved)) return;
     seenAlternates.add(resolved);
     for (let i = 0; i < resolved.size(); i++) {
       const entryRaw = resolved.get(i);
-      const entry = entryRaw instanceof PDFRef ? context.lookup(entryRaw) : entryRaw;
+      const entry = lookupDeep(context, entryRaw);
       if (!(entry instanceof PDFDict)) continue;
       const dfpRaw = entry.get(PDFName.of('DefaultForPrinting'));
       if (dfpRaw === undefined) continue;
-      const dfp = dfpRaw instanceof PDFRef ? context.lookup(dfpRaw) : dfpRaw;
+      const dfp = lookupDeep(context, dfpRaw);
       if (dfp instanceof PDFBool && dfp.asBoolean() === true) {
         entry.delete(PDFName.of('DefaultForPrinting'));
         removed += 1;
