@@ -23,6 +23,8 @@ import {
 export type SimpleFontGlyphSummary = {
   glyphNames?: ReadonlySet<string>;
   hasEmbeddedGlyph?: (glyphName: string) => boolean;
+  builtInEncoding?: ReadonlyMap<number, string>;
+  builtInEncodingStandard?: boolean;
 };
 
 /** Embedded simple font program metadata supplied to {@link extractSimpleFontGlyphs}. */
@@ -44,6 +46,8 @@ const EEXEC_MULTIPLIER = 52845;
 const EEXEC_ADDEND = 22719;
 const EEXEC_KEY_SHIFT = 8;
 const EEXEC_LEN_IV = 4;
+const EEXEC_HEX_SAMPLE_BYTES = 4;
+const TYPE1_ENCODING_ARRAY_LENGTH = 256;
 const BYTE_NUL = 0x00;
 const BYTE_TAB = 0x09;
 const BYTE_LF = 0x0a;
@@ -55,6 +59,7 @@ const BYTE_CLOSE_PAREN = 0x29;
 const BYTE_LESS_THAN = 0x3c;
 const BYTE_GREATER_THAN = 0x3e;
 const BYTE_OPEN_BRACKET = 0x5b;
+const BYTE_BACKSLASH = 0x5c;
 const BYTE_CLOSE_BRACKET = 0x5d;
 const BYTE_OPEN_BRACE = 0x7b;
 const BYTE_CLOSE_BRACE = 0x7d;
@@ -94,8 +99,11 @@ const CMAP_FORMAT12_HEADER_SIZE = 16;
 const CMAP_FORMAT12_GROUP_SIZE = 12;
 const CMAP_MAX_UNICODE = 0x10ffff;
 const CMAP_MAX_BMP = 0xffff;
+const CMAP_PLATFORM_UNICODE = 0;
 const CMAP_PLATFORM_MAC = 1;
 const CMAP_PLATFORM_WIN = 3;
+const CMAP_UNICODE_FULL_ENCODINGS: ReadonlySet<number> = new Set([4, 6]);
+const CMAP_MAC_ROMAN_ENCODING = 0;
 const CMAP_WIN_UNICODE_BMP = 1;
 const CMAP_WIN_UNICODE_FULL = 10;
 const CMAP_WIN_SYMBOL = 0;
@@ -149,6 +157,16 @@ const isPsWhitespace = (code: number): boolean =>
  */
 const isPsBoundary = (code: number): boolean =>
   isPsWhitespace(code) || PS_DELIMITER_CODES.has(code);
+
+/**
+ * Returns whether a Unicode code point is in the UTF-16 surrogate range.
+ *
+ * @param codePoint - Unicode code point.
+ * @returns True for 0xD800..0xDFFF.
+ * @throws This function does not throw.
+ */
+const isUnicodeSurrogate = (codePoint: number): boolean =>
+  codePoint >= SURROGATE_MIN && codePoint <= SURROGATE_MAX;
 
 /**
  * Decrypts a Type 1 `eexec` ciphertext using the standard Type 1 cipher and
@@ -213,23 +231,154 @@ const extractPfbSegments = (
 };
 
 /**
- * Extracts the hex-encoded `eexec` ciphertext between `eexec` and `cleartomark`
- * from a PFA (ASCII Type 1) font.
+ * Advances past a PostScript literal string starting after its opening `(`.
  *
- * @param bytes - Raw PFA font bytes.
- * @returns Decoded ciphertext bytes, or `undefined` when markers/hex are invalid.
+ * @param bytes - Source byte buffer.
+ * @param start - Offset immediately after the opening parenthesis.
+ * @returns Offset immediately after the matching closing parenthesis.
  * @throws This function does not throw.
  */
+const skipPsLiteralString = (bytes: Uint8Array, start: number): number => {
+  let pos = start;
+  let depth = 1;
+  while (pos < bytes.length && depth > 0) {
+    const code = bytes[pos] ?? 0;
+    pos += 1;
+    if (code === BYTE_BACKSLASH) {
+      if (pos < bytes.length) {
+        const escaped = bytes[pos] ?? 0;
+        pos += 1;
+        if (escaped === BYTE_CR && bytes[pos] === BYTE_LF) pos += 1;
+      }
+      continue;
+    }
+    if (code === BYTE_OPEN_PAREN) depth += 1;
+    else if (code === BYTE_CLOSE_PAREN) depth -= 1;
+  }
+  return pos;
+};
+
+/**
+ * Finds the first standalone PostScript keyword token outside comments,
+ * literal strings, and `/name` tokens.
+ *
+ * @param bytes - Source byte buffer.
+ * @param keyword - Keyword text to locate.
+ * @returns Token start/end offsets, or `undefined` when absent.
+ * @throws This function does not throw.
+ */
+const findPsKeywordToken = (
+  bytes: Uint8Array,
+  keyword: string,
+): { tokenStart: number; tokenEnd: number } | undefined => {
+  let pos = 0;
+  while (pos < bytes.length) {
+    const code = bytes[pos] ?? 0;
+    if (isPsWhitespace(code)) {
+      pos += 1;
+      continue;
+    }
+    if (code === BYTE_PERCENT) {
+      pos += 1;
+      while (pos < bytes.length) {
+        const ch = bytes[pos] ?? 0;
+        pos += 1;
+        if (ch === BYTE_LF || ch === BYTE_CR) break;
+      }
+      continue;
+    }
+    if (code === BYTE_OPEN_PAREN) {
+      pos = skipPsLiteralString(bytes, pos + 1);
+      continue;
+    }
+    if (code === BYTE_LESS_THAN) {
+      pos += 1;
+      if (bytes[pos] === BYTE_LESS_THAN) {
+        pos += 1;
+        continue;
+      }
+      while (pos < bytes.length) {
+        const ch = bytes[pos] ?? 0;
+        pos += 1;
+        if (ch === BYTE_GREATER_THAN) break;
+      }
+      continue;
+    }
+    if (code === BYTE_SLASH) {
+      pos += 1;
+      while (pos < bytes.length && !isPsBoundary(bytes[pos] ?? 0)) pos += 1;
+      continue;
+    }
+    if (PS_DELIMITER_CODES.has(code)) {
+      pos += 1;
+      continue;
+    }
+    const start = pos;
+    while (pos < bytes.length && !isPsBoundary(bytes[pos] ?? 0)) pos += 1;
+    if (pos === start) {
+      pos += 1;
+      continue;
+    }
+    if (pos - start === keyword.length) {
+      const candidate = Buffer.from(
+        bytes.buffer,
+        bytes.byteOffset + start,
+        pos - start,
+      ).toString('latin1');
+      if (candidate === keyword) return { tokenStart: start, tokenEnd: pos };
+    }
+  }
+  return undefined;
+};
+
+/**
+ * Extracts the `eexec` ciphertext from a PFA or headerless Type 1 stream,
+ * accepting both ASCII hex and raw binary ciphertext after the single
+ * whitespace separator. `cleartomark` is optional for hex streams.
+ *
+ * @param bytes - Raw Type 1 font bytes.
+ * @returns Ciphertext bytes (raw binary or decoded hex), or `undefined` when invalid.
+ * @throws This function does not throw.
+ *
+ * @example
+ * ```ts
+ * // Handles `currentfile eexec\n<hex or binary>` with or without `cleartomark`.
+ * const cipher = extractPfaEexecCipher(fontFileBytes);
+ * ```
+ */
 const extractPfaEexecCipher = (bytes: Uint8Array): Uint8Array | undefined => {
-  const text = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('latin1');
-  const eexecMatch = /(?:^|[\s\x00])eexec(?=[\s\x00]|$)/.exec(text);
-  if (eexecMatch === null) return undefined;
-  const afterEexec = eexecMatch.index + eexecMatch[0].length;
-  const rest = text.slice(afterEexec);
-  const clearMatch = /(?:^|[\s\x00])cleartomark(?=[\s\x00]|$)/.exec(rest);
-  if (clearMatch === null) return undefined;
-  const hexSource = rest.slice(0, clearMatch.index).replace(/\s+/g, '');
-  if (hexSource.length === 0 || hexSource.length % 2 !== 0) return undefined;
+  const eexecToken = findPsKeywordToken(bytes, 'eexec');
+  if (eexecToken === undefined) return undefined;
+  let cipherStart = eexecToken.tokenEnd;
+  if (bytes[cipherStart] === BYTE_CR && bytes[cipherStart + 1] === BYTE_LF) {
+    cipherStart += 2;
+  } else if (cipherStart < bytes.length && isPsWhitespace(bytes[cipherStart] ?? 0)) {
+    cipherStart += 1;
+  }
+  let samplePos = cipherStart;
+  const sample: number[] = [];
+  while (samplePos < bytes.length && sample.length < EEXEC_HEX_SAMPLE_BYTES) {
+    const code = bytes[samplePos] ?? 0;
+    samplePos += 1;
+    if (isPsWhitespace(code)) continue;
+    sample.push(code);
+  }
+  const isAsciiHex = sample.length === EEXEC_HEX_SAMPLE_BYTES
+    && sample.every((code) => HEX_BYTE_CODES.has(code));
+  if (!isAsciiHex) return bytes.subarray(cipherStart);
+  const text = Buffer.from(
+    bytes.buffer,
+    bytes.byteOffset + cipherStart,
+    bytes.byteLength - cipherStart,
+  ).toString('latin1');
+  const clearMatch = /(?:^|[\s\x00])cleartomark(?=[\s\x00]|$)/.exec(text);
+  const hexRegion = clearMatch === null ? text : text.slice(0, clearMatch.index);
+  let hexSource = hexRegion.replace(/[\s\x00]+/g, '');
+  if (hexSource.length === 0) return undefined;
+  if (hexSource.length % 2 !== 0) {
+    if (!hexSource.endsWith('0')) return undefined;
+    hexSource = hexSource.slice(0, -1);
+  }
   const bytesOut: number[] = [];
   for (let i = 0; i < hexSource.length; i += 2) {
     const hi = hexByteValue(hexSource.charCodeAt(i));
@@ -237,7 +386,7 @@ const extractPfaEexecCipher = (bytes: Uint8Array): Uint8Array | undefined => {
     if (hi < 0 || lo < 0) return undefined;
     bytesOut.push((hi << 4) | lo);
   }
-  return Uint8Array.from(bytesOut);
+  return bytesOut.length === 0 ? undefined : Uint8Array.from(bytesOut);
 };
 
 /**
@@ -292,7 +441,12 @@ const readPsToken = (
 const parseType1CharStrings = (plain: Uint8Array): ReadonlySet<string> | undefined => {
   const buf = Buffer.from(plain.buffer, plain.byteOffset, plain.byteLength);
   const marker = '/CharStrings';
-  const markerIndex = buf.indexOf(marker, 0, 'latin1');
+  let markerIndex = buf.indexOf(marker, 0, 'latin1');
+  while (markerIndex >= 0) {
+    const afterMarker = markerIndex + marker.length;
+    if (afterMarker >= buf.length || isPsBoundary(buf[afterMarker] ?? 0)) break;
+    markerIndex = buf.indexOf(marker, afterMarker, 'latin1');
+  }
   if (markerIndex < 0) return undefined;
   let pos = markerIndex + marker.length;
   const names = new Set<string>();
@@ -321,15 +475,12 @@ const parseType1CharStrings = (plain: Uint8Array): ReadonlySet<string> | undefin
     const opToken = readPsToken(buf, pos);
     if (opToken === undefined || (opToken.text !== 'RD' && opToken.text !== '-|')) return undefined;
     pos = opToken.nextOffset;
-    if (buf[pos] === BYTE_CR && buf[pos + 1] === BYTE_LF) {
-      pos += 2;
-    } else if (pos < buf.length && isPsWhitespace(buf[pos] ?? 0)) {
-      pos += 1;
-    }
+    if (pos >= buf.length || !isPsWhitespace(buf[pos] ?? 0)) return undefined;
+    pos += 1;
     if (pos + dataLength > buf.length) return undefined;
     pos += dataLength;
     const endToken = readPsToken(buf, pos);
-    if (endToken === undefined || (endToken.text !== 'ND' && endToken.text !== '|')) return undefined;
+    if (endToken === undefined || (endToken.text !== 'ND' && endToken.text !== '|-')) return undefined;
     pos = endToken.nextOffset;
     names.add(glyphName);
     sawEntry = true;
@@ -381,6 +532,190 @@ export const parseType1GlyphNames = (bytes: Uint8Array): ReadonlySet<string> | u
   return parseType1CharStrings(bytes);
 };
 
+type PsHeaderToken =
+  | { kind: 'name'; value: string }
+  | { kind: 'number'; value: number }
+  | { kind: 'word'; value: string };
+
+/**
+ * Tokenizes the clear-text Type 1 header into names, integers, and words.
+ *
+ * @param bytes - Type 1 header bytes before `eexec`.
+ * @returns Header token list.
+ * @throws This function does not throw.
+ */
+const tokenizePsHeader = (bytes: Uint8Array): PsHeaderToken[] => {
+  const tokens: PsHeaderToken[] = [];
+  let pos = 0;
+  while (pos < bytes.length) {
+    const code = bytes[pos] ?? 0;
+    if (isPsWhitespace(code)) {
+      pos += 1;
+      continue;
+    }
+    if (code === BYTE_PERCENT) {
+      pos += 1;
+      while (pos < bytes.length) {
+        const ch = bytes[pos] ?? 0;
+        pos += 1;
+        if (ch === BYTE_LF || ch === BYTE_CR) break;
+      }
+      continue;
+    }
+    if (code === BYTE_OPEN_PAREN) {
+      pos = skipPsLiteralString(bytes, pos + 1);
+      continue;
+    }
+    if (code === BYTE_LESS_THAN) {
+      pos += 1;
+      if (bytes[pos] === BYTE_LESS_THAN) {
+        pos += 1;
+        continue;
+      }
+      while (pos < bytes.length) {
+        const ch = bytes[pos] ?? 0;
+        pos += 1;
+        if (ch === BYTE_GREATER_THAN) break;
+      }
+      continue;
+    }
+    if (code === BYTE_SLASH) {
+      pos += 1;
+      const start = pos;
+      while (pos < bytes.length && !isPsBoundary(bytes[pos] ?? 0)) pos += 1;
+      tokens.push({
+        kind: 'name',
+        value: Buffer.from(bytes.buffer, bytes.byteOffset + start, pos - start).toString('latin1'),
+      });
+      continue;
+    }
+    if (
+      code === BYTE_OPEN_BRACE
+      || code === BYTE_CLOSE_BRACE
+      || code === BYTE_OPEN_BRACKET
+      || code === BYTE_CLOSE_BRACKET
+    ) {
+      tokens.push({ kind: 'word', value: String.fromCharCode(code) });
+      pos += 1;
+      continue;
+    }
+    if (PS_DELIMITER_CODES.has(code)) {
+      pos += 1;
+      continue;
+    }
+    const start = pos;
+    while (pos < bytes.length && !isPsBoundary(bytes[pos] ?? 0)) pos += 1;
+    if (pos === start) {
+      pos += 1;
+      continue;
+    }
+    const text = Buffer.from(bytes.buffer, bytes.byteOffset + start, pos - start).toString('latin1');
+    if (/^[+-]?\d+$/.test(text)) {
+      tokens.push({ kind: 'number', value: Number.parseInt(text, 10) });
+    } else {
+      tokens.push({ kind: 'word', value: text });
+    }
+  }
+  return tokens;
+};
+
+type Type1BuiltInEncodingResult =
+  | { kind: 'map'; encoding: ReadonlyMap<number, string> }
+  | { kind: 'standard' };
+
+/**
+ * Parses the clear-text Type 1 `/Encoding` declaration, distinguishing a
+ * custom 256-entry encoding array from `StandardEncoding`.
+ *
+ * @param bytes - Raw Type 1 PFB/PFA or headerless font program bytes.
+ * @returns Custom encoding map, `standard`, or `undefined` when unparseable.
+ * @throws This function does not throw.
+ */
+const parseType1BuiltInEncodingResult = (
+  bytes: Uint8Array,
+): Type1BuiltInEncodingResult | undefined => {
+  if (bytes.length === 0) return undefined;
+  let header: Uint8Array;
+  if (bytes[0] === PFB_MARKER) {
+    const segments = extractPfbSegments(bytes);
+    if (segments === undefined) return undefined;
+    const ascii = Buffer.concat(segments.ascii.map((part) => Buffer.from(part)));
+    const eexec = findPsKeywordToken(ascii, 'eexec');
+    header = eexec === undefined ? ascii : ascii.subarray(0, eexec.tokenStart);
+  } else {
+    const eexec = findPsKeywordToken(bytes, 'eexec');
+    header = eexec === undefined ? bytes : bytes.subarray(0, eexec.tokenStart);
+  }
+  const tokens = tokenizePsHeader(header);
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i];
+    if (token?.kind !== 'name' || token.value !== 'Encoding') continue;
+    const valueToken = tokens[i + 1];
+    if (valueToken === undefined) return undefined;
+    if (valueToken.kind === 'name' || valueToken.kind === 'word') {
+      return valueToken.value === 'StandardEncoding' ? { kind: 'standard' } : undefined;
+    }
+    if (valueToken.kind !== 'number' || valueToken.value !== TYPE1_ENCODING_ARRAY_LENGTH) {
+      return undefined;
+    }
+    const arrayToken = tokens[i + 2];
+    if (arrayToken?.kind !== 'word' || arrayToken.value !== 'array') return undefined;
+    const encoding = new Map<number, string>();
+    let foundDef = false;
+    for (let j = i + 3; j < tokens.length; j += 1) {
+      const current = tokens[j];
+      if (current === undefined) break;
+      if (current.kind === 'word' && current.value === 'def') {
+        foundDef = true;
+        break;
+      }
+      if (current.kind !== 'word' || current.value !== 'dup') continue;
+      const codeToken = tokens[j + 1];
+      const glyphToken = tokens[j + 2];
+      const putToken = tokens[j + 3];
+      if (
+        codeToken?.kind === 'number'
+        && Number.isInteger(codeToken.value)
+        && codeToken.value >= 0
+        && codeToken.value < TYPE1_ENCODING_ARRAY_LENGTH
+        && glyphToken?.kind === 'name'
+        && glyphToken.value.length > 0
+        && putToken?.kind === 'word'
+        && putToken.value === 'put'
+      ) {
+        encoding.set(codeToken.value, glyphToken.value);
+        j += 3;
+      }
+    }
+    if (!foundDef) return undefined;
+    return { kind: 'map', encoding };
+  }
+  return undefined;
+};
+
+/**
+ * Extracts a custom built-in `/Encoding` array from the clear-text header of
+ * a Type 1 PFB/PFA/headerless font program. Returns `undefined` for
+ * `StandardEncoding` or when no parseable custom encoding exists.
+ *
+ * @param bytes - Raw Type 1 font program bytes.
+ * @returns Code → glyph-name map, or `undefined` for StandardEncoding/unparseable input.
+ * @throws This function does not throw.
+ *
+ * @example
+ * ```ts
+ * // `/Encoding 256 array ... dup 65 /A put ... readonly def`
+ * const builtIn = parseType1BuiltInEncoding(fontFileBytes);
+ * // builtIn?.get(65) === 'A'
+ * ```
+ */
+export const parseType1BuiltInEncoding = (
+  bytes: Uint8Array,
+): ReadonlyMap<number, string> | undefined => {
+  const parsed = parseType1BuiltInEncodingResult(bytes);
+  return parsed?.kind === 'map' ? parsed.encoding : undefined;
+};
+
 /**
  * Lazily parses the bundled Adobe Glyph List into glyph name → Unicode code
  * point sequences.
@@ -419,11 +754,11 @@ const mapSingleGlyphNameToUnicodes = (glyphName: string): readonly number[] | un
   if (glyphName.length === 0) return undefined;
   if (glyphName.startsWith(UNI_PREFIX)) {
     const hex = glyphName.slice(UNI_PREFIX.length);
-    if (hex.length > 0 && hex.length % UNI_GROUP_HEX_LENGTH === 0 && /^[0-9A-Fa-f]+$/.test(hex)) {
+    if (hex.length > 0 && hex.length % UNI_GROUP_HEX_LENGTH === 0 && /^[0-9A-F]+$/.test(hex)) {
       const values: number[] = [];
       for (let i = 0; i < hex.length; i += UNI_GROUP_HEX_LENGTH) {
         const value = Number.parseInt(hex.slice(i, i + UNI_GROUP_HEX_LENGTH), HEX_RADIX);
-        if (!Number.isFinite(value)) return undefined;
+        if (!Number.isFinite(value) || isUnicodeSurrogate(value)) return undefined;
         values.push(value);
       }
       return values;
@@ -434,10 +769,18 @@ const mapSingleGlyphNameToUnicodes = (glyphName: string): readonly number[] | un
     if (
       hex.length >= U_MIN_HEX_DIGITS
       && hex.length <= U_MAX_HEX_DIGITS
-      && /^[0-9A-Fa-f]+$/.test(hex)
+      && /^[0-9A-F]+$/.test(hex)
     ) {
+      if (hex.length > U_MIN_HEX_DIGITS && hex.startsWith('0')) return undefined;
       const value = Number.parseInt(hex, HEX_RADIX);
-      if (Number.isFinite(value) && value >= 0 && value <= CMAP_MAX_UNICODE) return [value];
+      if (
+        Number.isFinite(value)
+        && value >= 0
+        && value <= CMAP_MAX_UNICODE
+        && !isUnicodeSurrogate(value)
+      ) {
+        return [value];
+      }
       return undefined;
     }
   }
@@ -488,7 +831,7 @@ const getMacRomanReverseMap = (): Map<string, number> => {
 };
 
 type CmapLookup = {
-  kind: 'unicode' | 'macroman';
+  kind: 'unicode' | 'macroman' | 'symbol';
   lookup: (code: number) => number;
 };
 
@@ -627,21 +970,35 @@ const readCmapLookup = (fontProgram: Uint8Array): CmapLookup | undefined => {
   if (version !== 0) return undefined;
   const recordCount = view.getUint16(table.offset + 2, false);
   if (CMAP_HEADER_SIZE + recordCount * CMAP_RECORD_SIZE > table.length) return undefined;
-  const candidates: Array<{ score: number; platformId: number; offset: number }> = [];
+  const candidates: Array<{
+    score: number;
+    platformId: number;
+    encodingId: number;
+    offset: number;
+  }> = [];
   for (let i = 0; i < recordCount; i += 1) {
     const record = table.offset + CMAP_HEADER_SIZE + i * CMAP_RECORD_SIZE;
     const platformId = view.getUint16(record, false);
     const encodingId = view.getUint16(record + 2, false);
     const offset = view.getUint32(record + CMAP_RECORD_OFFSET_FIELD, false);
     let score = 0;
-    if (platformId === CMAP_PLATFORM_WIN && encodingId === CMAP_WIN_UNICODE_FULL) score = CMAP_SCORE_UNICODE_FULL;
-    else if (platformId === 0) score = CMAP_SCORE_UNICODE_BMP;
-    else if (platformId === CMAP_PLATFORM_WIN && encodingId === CMAP_WIN_UNICODE_BMP) score = CMAP_SCORE_UNICODE_BMP;
-    else if (platformId === CMAP_PLATFORM_MAC && encodingId === 0) score = CMAP_SCORE_MACROMAN;
-    else if (platformId === CMAP_PLATFORM_WIN && encodingId === CMAP_WIN_SYMBOL) score = CMAP_SCORE_SYMBOL;
+    if (
+      (platformId === CMAP_PLATFORM_WIN && encodingId === CMAP_WIN_UNICODE_FULL)
+      || (platformId === CMAP_PLATFORM_UNICODE && CMAP_UNICODE_FULL_ENCODINGS.has(encodingId))
+    ) {
+      score = CMAP_SCORE_UNICODE_FULL;
+    } else if (platformId === CMAP_PLATFORM_UNICODE) {
+      score = CMAP_SCORE_UNICODE_BMP;
+    } else if (platformId === CMAP_PLATFORM_WIN && encodingId === CMAP_WIN_UNICODE_BMP) {
+      score = CMAP_SCORE_UNICODE_BMP;
+    } else if (platformId === CMAP_PLATFORM_MAC && encodingId === CMAP_MAC_ROMAN_ENCODING) {
+      score = CMAP_SCORE_MACROMAN;
+    } else if (platformId === CMAP_PLATFORM_WIN && encodingId === CMAP_WIN_SYMBOL) {
+      score = CMAP_SCORE_SYMBOL;
+    }
     if (score === 0) continue;
     if (offset < CMAP_HEADER_SIZE || offset >= table.length) continue;
-    candidates.push({ score, platformId, offset });
+    candidates.push({ score, platformId, encodingId, offset });
   }
   candidates.sort((a, b) => b.score - a.score);
   for (const candidate of candidates) {
@@ -649,10 +1006,12 @@ const readCmapLookup = (fontProgram: Uint8Array): CmapLookup | undefined => {
     const availableLength = table.length - candidate.offset;
     const lookup = parseCmapSubtable(fontProgram, subtableOffset, availableLength, view);
     if (lookup === undefined) continue;
-    return {
-      kind: candidate.platformId === CMAP_PLATFORM_MAC ? 'macroman' : 'unicode',
-      lookup,
-    };
+    const kind = candidate.platformId === CMAP_PLATFORM_MAC
+      ? 'macroman'
+      : candidate.platformId === CMAP_PLATFORM_WIN && candidate.encodingId === CMAP_WIN_SYMBOL
+        ? 'symbol'
+        : 'unicode';
+    return { kind, lookup };
   }
   return undefined;
 };
@@ -684,7 +1043,7 @@ const createHasEmbeddedGlyph = (
     if (unicodes === undefined || unicodes.length === 0) return false;
     for (const unicode of unicodes) {
       let gid = lookup.lookup(unicode);
-      if (!isValidGid(gid) && unicode <= 0xff) {
+      if (!isValidGid(gid) && lookup.kind === 'symbol' && unicode <= 0xff) {
         gid = lookup.lookup(SYMBOL_CODE_BASE | unicode);
       }
       if (!isValidGid(gid)) return false;
@@ -846,7 +1205,13 @@ export const extractSimpleFontGlyphs = (
   if (fontSubtype === 'Type1' || fontSubtype === 'MMType1') {
     if (key === 'FontFile') {
       const glyphNames = parseType1GlyphNames(bytes);
-      return glyphNames === undefined ? undefined : { glyphNames };
+      if (glyphNames === undefined) return undefined;
+      const builtIn = parseType1BuiltInEncodingResult(bytes);
+      return {
+        glyphNames,
+        ...(builtIn?.kind === 'map' && { builtInEncoding: builtIn.encoding }),
+        ...(builtIn?.kind === 'standard' && { builtInEncodingStandard: true }),
+      };
     }
     if (key === 'FontFile3') {
       const sfntVersion = bytes.length >= 4

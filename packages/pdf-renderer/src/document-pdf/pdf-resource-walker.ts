@@ -1928,22 +1928,27 @@ const checkCidSetAgainstTrueType = (
     missingCount += 1;
     firstMissingCid ??= cid;
   };
+  const nonEmptyGlyphIds = fontFile2 === undefined ? undefined : readTtfNonEmptyGlyphIds(fontFile2);
   if (cidToGid !== 'identity') {
     const cidLimit = Math.floor(cidToGid.length / 2);
     for (let cid = 1; cid < cidLimit; cid += 1) {
       const gid = resolveGid(cid);
-      if (gid > 0 && gid < numGlyphs && !hasCidSetBit(cidSet, cid)) noteMissing(cid);
+      if (
+        gid > 0
+        && gid < numGlyphs
+        && (nonEmptyGlyphIds === undefined || nonEmptyGlyphIds.has(gid))
+        && !hasCidSetBit(cidSet, cid)
+      ) {
+        noteMissing(cid);
+      }
+    }
+  } else if (nonEmptyGlyphIds !== undefined) {
+    for (const gid of nonEmptyGlyphIds) {
+      if (!hasCidSetBit(cidSet, gid)) noteMissing(gid);
     }
   } else {
-    const nonEmptyGlyphIds = fontFile2 === undefined ? undefined : readTtfNonEmptyGlyphIds(fontFile2);
-    if (nonEmptyGlyphIds !== undefined) {
-      for (const gid of nonEmptyGlyphIds) {
-        if (!hasCidSetBit(cidSet, gid)) noteMissing(gid);
-      }
-    } else {
-      for (let gid = 1; gid < numGlyphs; gid += 1) {
-        if (!hasCidSetBit(cidSet, gid)) noteMissing(gid);
-      }
+    for (let gid = 1; gid < numGlyphs; gid += 1) {
+      if (!hasCidSetBit(cidSet, gid)) noteMissing(gid);
     }
   }
   if (missingCount > 0 && firstMissingCid !== undefined) {
@@ -2408,9 +2413,23 @@ const buildResolvedFont = async (
   const embeddedGlyphParseFailed = simpleGlyphProgramPresent && simpleGlyphSummary === undefined;
   const encoding = parseSimpleEncoding(resolvedEncodingNode);
   let simpleEncoding = encoding.simpleEncoding ?? 'StandardEncoding';
+  let differences = encoding.differences;
   if (rawEncodingNode === undefined) {
     const symbolic = descriptorResult.flags !== undefined && (descriptorResult.flags & FONT_FLAG_SYMBOLIC) !== 0;
-    simpleEncoding = subtype === 'TrueType' && symbolic ? 'unsupported' : 'StandardEncoding';
+    if (symbolic && (subtype === 'Type1' || subtype === 'MMType1')) {
+      if (simpleGlyphSummary?.builtInEncoding !== undefined) {
+        simpleEncoding = 'built-in';
+        differences = new Map(simpleGlyphSummary.builtInEncoding);
+      } else if (simpleGlyphSummary?.builtInEncodingStandard === true) {
+        simpleEncoding = 'StandardEncoding';
+      } else {
+        simpleEncoding = 'unsupported';
+      }
+    } else if (subtype === 'TrueType' && symbolic) {
+      simpleEncoding = 'unsupported';
+    } else {
+      simpleEncoding = 'StandardEncoding';
+    }
   }
   return {
     key: '',
@@ -2423,7 +2442,7 @@ const buildResolvedFont = async (
     ...(simpleGlyphSummary?.glyphNames !== undefined && { embeddedGlyphNames: simpleGlyphSummary.glyphNames }),
     ...(simpleGlyphSummary?.hasEmbeddedGlyph !== undefined && { hasEmbeddedGlyph: simpleGlyphSummary.hasEmbeddedGlyph }),
     ...(embeddedGlyphParseFailed && { embeddedGlyphParseFailed: true }),
-    ...(encoding.differences !== undefined && { differences: encoding.differences }),
+    ...(differences !== undefined && { differences }),
   };
 };
 
@@ -4430,7 +4449,7 @@ const validateOcmdEntries = async (
       if (resolvedOcgs.kind === 'array') {
         for (let i = 0; i < resolvedOcgs.items.length; i += 1) {
           const item = resolvedOcgs.items[i];
-          if (item === undefined) continue;
+          if (item === undefined || isExplicitNull(item)) continue;
           checkRegisteredOcgReference(ws, item, `${location}/OCMD/OCGs[${i}]`);
         }
       } else {
@@ -4697,7 +4716,15 @@ const checkCatalogOcProperties = async (ws: WalkState, catalog: RuleNode): Promi
       for (let i = 0; i < ocgsNode.items.length; i += 1) {
         const item = ocgsNode.items[i];
         if (item === undefined) continue;
-        const refKey = item.kind === 'ref' ? item.id : `inline:${i}`;
+        if (item.kind !== 'ref') {
+          ws.violations.push({
+            ruleId: 'R-OCG-CONFIG',
+            message: `Catalog /OCProperties /OCGs[${i}] must be an indirect OCG reference (got ${item.kind})`,
+            objectRef: `Catalog/OCProperties/OCGs[${i}]`,
+          });
+          continue;
+        }
+        const refKey = item.id;
         registered.add(refKey);
         const ocg = await resolveDeref(ws.reader, item);
         const gEntries = getRuleEntries(ocg);
@@ -4814,8 +4841,8 @@ const unionPdfBoxes = (a: NormalizedPdfBox, b: NormalizedPdfBox): NormalizedPdfB
 });
 
 /**
- * Resolves the ISO 15930-7 §6.17 comparison box from inherited/page MediaBox,
- * BleedBox, TrimBox, and ArtBox values.
+ * Resolves the ISO 15930-7 §6.17 comparison box as the union of present
+ * BleedBox/TrimBox/ArtBox values, falling back to CropBox then MediaBox.
  *
  * @param ws - Walk state.
  * @param effectiveEntries - Collected page effective entries (inherited + page boxes).
@@ -4829,9 +4856,15 @@ const resolveEffectiveClipBox = async (
   const bleedBox = await resolveNormalizedPdfBox(ws, effectiveEntries.get('BleedBox'));
   const trimBox = await resolveNormalizedPdfBox(ws, effectiveEntries.get('TrimBox'));
   const artBox = await resolveNormalizedPdfBox(ws, effectiveEntries.get('ArtBox'));
+  const cropBox = await resolveNormalizedPdfBox(ws, effectiveEntries.get('CropBox'));
   const mediaBox = await resolveNormalizedPdfBox(ws, effectiveEntries.get('MediaBox'));
-  if (bleedBox !== undefined && trimBox !== undefined) return unionPdfBoxes(bleedBox, trimBox);
-  return bleedBox ?? trimBox ?? artBox ?? mediaBox;
+  const contentBoxes = [bleedBox, trimBox, artBox].filter(
+    (box): box is NormalizedPdfBox => box !== undefined,
+  );
+  if (contentBoxes.length > 0) {
+    return contentBoxes.reduce((accumulator, box) => unionPdfBoxes(accumulator, box));
+  }
+  return cropBox ?? mediaBox;
 };
 
 /**
@@ -4929,6 +4962,12 @@ const processAnnotationAppearance = async (
         const resolvedState = await resolveDeref(ws.reader, stateNode);
         if (resolvedState.kind === 'stream') {
           appearanceStreams.push({ stream: resolvedState, location: `${location}/AP/N/${stateName}` });
+        } else {
+          ws.violations.push({
+            ruleId: 'R-ANNOT',
+            message: `Annotation /AP /N/${stateName} must be a Form XObject stream (got ${resolvedState.kind})`,
+            objectRef: `${location}/AP/N/${stateName}`,
+          });
         }
       } catch (error) {
         ws.violations.push({

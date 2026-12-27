@@ -3271,3 +3271,35 @@ _(신규 `packages/imaging` 표본 테스트 4파일, `packages/pdf-renderer` �
      - `pnpm --filter @publix/pdf-renderer test` — **60/60 파일, 627/627 테스트 통과**.
      - `pnpm --filter @publix/pdf-renderer lint` — 해당 패키지에 `lint` 스크립트가 없어 실행 불가(`ERR_PNPM_RECURSIVE_RUN_NO_SCRIPT`).
      - 구현 변경 커밋: `33d0a2ba` (`fix: complete PDF/X-4 follow-up validation fixes`).
+
+### 11.36 PDF/X-4 최종 마감 패치(CL-01~CL-14) 구현 및 회귀 검증 기록 (2026-12-27)
+
+> `33d0a2ba77ba0a65b7b669d51e2f39640808d8a7` 재검증 후속으로 확인된 **High 2건 + Medium 8건 + Low 4건(CL-01~CL-14)** 및 누락 경계 테스트를 구현·검증했다. 구현 변경은 현재 작업 트리에 있으며(문서 커밋 `6862bd12` 위), 커밋은 수행하지 않았다.
+
+1. **WP-1 — CMap 인터프리터·프리디파인드 로더 (`cmap-parser.ts`, `cjk-cmaps/predefined-cmaps.ts`):**
+   - **CL-01**: `lookupRangeCid`에 `incrementByOffset` 기본값 `true` 추가. `cidrange`는 `cidStart + (code - low)`를 유지하고 `notdefrange`는 ISO 32000-1 §9.7.5.4에 따라 고정 `cidStart`를 반환하도록 `lookupNotdefInChain` 호출을 수정.
+   - **CL-10**: `ParseCmapOptions`에 `activeBaseNames`와 리졸버 `activeNames` 인자를 추가하고, 중복 `usecmap` 지시자를 `Duplicate usecmap directive`로 거부. `parseCmapBytes` 자체 순환 가드(활성 이름 + 모듈 전역 파싱 스택)로 외부 리졸버가 `activeNames`를 전달하지 않아도 순환 시 스택 오버플로를 방지. `loadPredefinedCmap`은 `loadingNames` 조회를 캐시보다 먼저 수행하고 실패·순환 결과를 `cmapCache`에 영구 음성 캐싱하지 않으며 `activeBaseNames: loadingNames`를 전달.
+   - **CL-14**: `parseCmapRangeTable`에 `requireSamePrefix`를 추가해 `cidrange`에서 2바이트 이상 범위의 상위 바이트가 다르면 거부(`notdefrange`는 허용). `groupRangesByLength`에서 겹치는 범위를 원본 정의 순서대로 last-definition-wins 정규화(좌/우 분할 시 CID 오프셋 보정, `notdefrange`는 고정 CID 유지)하고 비겹침 빠른 경로를 유지.
+2. **WP-2 — 단순 폰트 글리프 추출기·워커 연동 (`pdfx4/simple-font-glyphs.ts`, `pdf-resource-walker.ts`, `pdfx4/rules.ts`):**
+   - **CL-02/CL-05**: `extractPfaEexecCipher`를 전면 교체. `%` 주석·문자열·`/name`을 건너뛰는 토큰 스캔으로 `eexec`를 찾고, 뒤 정확히 1개 공백(`\r\n`은 1개 EOL로 2바이트)을 소비. 첫 4개 비공백 바이트가 모두 hex면 ASCII Hex, 아니면 원시 바이너리로 자동 판별해 PFB 헤더 없는 바이너리 `eexec` 스트림을 지원. Hex 모드에서는 `cleartomark`를 선택적으로 허용하고 `[\s\x00]+`로 NUL 포함 공백을 제거하며, 홀수 길이는 마지막 `0` 패딩 니블일 때만 허용.
+   - **CL-03/CL-04**: `RD`/`-|` 뒤 정확히 1바이트의 `isPsWhitespace`를 요구·소비하도록 수정하고, `/CharStrings` 종료 토큰을 `ND`/`|-`로 제한(`|` 거부). `/CharStrings` 마커는 다음 바이트가 `isPsBoundary`인 경우만 인정해 `/CharStringsDict` 오매칭 차단.
+   - **CL-06/CL-13a**: `uniXXXX`/`uXXXXX`를 대문자 hex(`/^[0-9A-F]+$/`)로 엄격화하고 `uXXXXX` 5~6자리의 선행 `0`을 금지. `isUnicodeSurrogate`로 UTF-16 서로게이트(`0xD800~0xDFFF`)를 거부.
+   - **CL-07/CL-13b**: `CmapLookup.kind`에 `'symbol'` 추가. `(0,4)`·`(0,6)`을 `CMAP_SCORE_UNICODE_FULL`로 상향하고 후보의 `encodingId`를 보존해 `(3,0)`만 `'symbol'`로 분류. `0xF000 | unicode` 폴백은 `lookup.kind === 'symbol'` && `unicode <= 0xff`일 때만 수행.
+   - **CL-08**: `parseType1BuiltInEncoding`과 Type1 평문 헤더 `/Encoding` 파서(`StandardEncoding`은 표준 인코딩으로 구분, `dup <code> /<name> put` 배열 파싱)를 추가하고 `SimpleFontGlyphSummary.builtInEncoding`/`builtInEncodingStandard`에 연결. `/Encoding`이 생략된 Symbolic `Type1`/`MMType1`은 내장 인코딩과 `/CharStrings`를 대조(`simpleEncoding: 'built-in'`)하고, 파싱 불가능할 때만 `'unsupported'`로 보고. `rules.ts` `checkTextGlyphBytes`에 `'built-in'` 분기(미매핑 코드 `R-NOTDEF`, 매핑 코드 임베드 글리프 대조) 추가.
+3. **WP-3 — OCG 전역 검증 정합성 (`pdf-resource-walker.ts`):**
+   - **CL-09**: `validateOcmdEntries`에서 `/OCMD /OCGs` 배열의 명시적 `null` 항목을 무시하고, `checkCatalogOcProperties`에서 Catalog `/OCProperties /OCGs[i]`가 간접 `ref`가 아니면 `R-OCG-CONFIG`로 거부(`Catalog /OCProperties /OCGs[i] must be an indirect OCG reference (got ...)`)하고 등록 집합에 포함하지 않음.
+4. **WP-4 — `/CIDSet` 정밀도 보강 (`pdf-resource-walker.ts`, `pdfx4/rules.ts`):**
+   - **CL-11**: `checkCidSetAgainstTrueType`에서 `readTtfNonEmptyGlyphIds` 결과를 `if/else` 바깥으로 끌어올려 명시적 `CIDToGIDMap` 스트림 분기에서도 `loca` 빈 글리프를 양방향 CIDSet 누락 검사에서 제외. `validateType0Cids`는 `CID 0`에서 `R-NOTDEF`만 보고하고 `continue`해 `/CIDSet` 비트 0 미설정에 따른 중복 `R-FONT-MAPPING`을 제거.
+5. **WP-5 — 주석 클립 박스 및 다중 상태 `/AP /N` (`pdf-resource-walker.ts`):**
+   - **CL-12**: `resolveEffectiveClipBox`가 존재하는 `BleedBox`/`TrimBox`/`ArtBox`의 합집합을 사용하고 없을 때 `CropBox ?? MediaBox`로 폴백. `processAnnotationAppearance`의 다중 상태 `/AP /N` 딕셔너리 순회에서 스트림이 아닌 항목을 조용히 무시하지 않고 `R-ANNOT`로 보고.
+6. **WP-6 — 회귀 테스트 및 검증:**
+   - `cmap-parser.test.ts`: CL-01 고정 notdef CID(`<0100>`, `<0105>`, `<01ff>` → 99, `KSCms-UHC-H` `0x00`/`0x0a`/`0x1f` → 1), 번들 CMap 26개 전체 로드, 중복·순환 `usecmap`, 상위 바이트 불일치 `cidrange` 거부·겹침 last-definition-wins 검증 추가(기존 `<9000> <9ffc>` 픽스처는 새 leading-byte 검증에 맞춰 `<9000> <90fc>`로 갱신).
+   - `simple-font-glyphs.test.ts` + `__test__/simple-font-fixtures.ts`: 헤더 없는 바이너리 `eexec`, `cleartomark` 없는 NUL 포함 PFA hex, `|-` 종료 토큰·`|` 거부·`RD` 정확히 1바이트 스킵, AGL 대문자·선행 0·서로게이트 규칙, `(3,0)` 전용 symbol 폴백과 `(0,4)` 점수, 내장 Type1 `/Encoding`/`StandardEncoding` 구분 케이스 추가.
+   - `px4-regressions.test.ts`: CL-08 내장 인코딩 Symbolic Type1, CL-09 OCMD null/Catalog 인라인 OCG, CL-11 명시적 `CIDToGIDMap`+`loca` 빈 글리프 및 `CID 0` 단일 `R-NOTDEF`, CL-12 Bleed/Trim/Art 합집합·CropBox 폴백·다중 상태 `/AP /N` 비정상 항목 케이스 추가.
+   - 신규 테스트 15건 추가.
+   - 검증 결과:
+     - `pnpm --filter @publix/pdf-renderer typecheck` — **오류 0건**.
+     - `pnpm --filter @publix/pdf-renderer test` — **60/60 파일, 642/642 테스트 통과**.
+     - `pnpm --filter @publix/pdf-renderer lint` — 해당 패키지에 `lint` 스크립트가 없어 실행 불가(`ERR_PNPM_RECURSIVE_RUN_NO_SCRIPT`).
+     - `git diff --check` — **이상 없음**.
+     - 구현 변경 커밋: 미수행(작업 트리 변경 상태).

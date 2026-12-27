@@ -49,17 +49,27 @@ export const encryptType1Eexec = (plain: Buffer): Buffer => {
   return out;
 };
 
+/** Options for Type 1 fixture builders. */
+export type Type1FixtureOptions = {
+  encoding?: ReadonlyMap<number, string> | 'StandardEncoding';
+  charStringEndToken?: 'ND' | '|-';
+};
+
 /**
  * Builds a Type 1 decrypted private block with a `/CharStrings` dictionary.
  *
  * @param glyphNames - Glyph names to include.
+ * @param charStringEndToken - Entry terminator token (`ND` or `|-`).
  * @returns Plaintext CharStrings block.
  * @throws This function does not throw.
  */
-export const buildType1PrivatePlaintext = (glyphNames: readonly string[]): Buffer => {
+export const buildType1PrivatePlaintext = (
+  glyphNames: readonly string[],
+  charStringEndToken: 'ND' | '|-' = 'ND',
+): Buffer => {
   let body = '';
   for (const glyphName of glyphNames) {
-    body += `/${glyphName} 2 RD \x8b\x0e ND\n`;
+    body += `/${glyphName} 2 RD \x8b\x0e ${charStringEndToken}\n`;
   }
   return Buffer.from(
     `dup /Private 8 dict dup begin\n/RD {string currentfile exch readstring pop} executeonly def\n/ND {noaccess def} executeonly def\n/CharStrings ${glyphNames.length} dict dup begin \n${body}end\nend\n`,
@@ -68,18 +78,44 @@ export const buildType1PrivatePlaintext = (glyphNames: readonly string[]): Buffe
 };
 
 /**
+ * Renders an optional clear-text Type 1 `/Encoding` declaration.
+ *
+ * @param encoding - Custom code→name map or `'StandardEncoding'`.
+ * @returns PostScript encoding declaration text, or empty string.
+ * @throws This function does not throw.
+ */
+const renderType1EncodingHeader = (
+  encoding: Type1FixtureOptions['encoding'],
+): string => {
+  if (encoding === undefined) return '';
+  if (encoding === 'StandardEncoding') return '/Encoding StandardEncoding def\n';
+  const entries = [...encoding.entries()].sort((a, b) => a[0] - b[0]);
+  let body = '/Encoding 256 array\n0 1 255 {1 index exch /.notdef put} for\n';
+  for (const [code, glyphName] of entries) {
+    body += `dup ${code} /${glyphName} put\n`;
+  }
+  return `${body}readonly def\n`;
+};
+
+/**
  * Builds a Type 1 PFB with an ASCII header, binary `eexec` segment, and EOF.
  *
  * @param glyphNames - Glyph names to include in CharStrings.
+ * @param options - Optional built-in Encoding and CharStrings terminator settings.
  * @returns PFB bytes.
  * @throws This function does not throw.
  */
-export const buildType1Pfb = (glyphNames: readonly string[]): Buffer => {
+export const buildType1Pfb = (
+  glyphNames: readonly string[],
+  options: Type1FixtureOptions = {},
+): Buffer => {
   const header = Buffer.from(
-    '%!PS-AdobeFont-1.0: TestFixture 001.000\n/FontType 1 def\ncurrentfile eexec\n',
+    `%!PS-AdobeFont-1.0: TestFixture 001.000\n/FontType 1 def\n${renderType1EncodingHeader(options.encoding)}currentfile eexec\n`,
     'latin1',
   );
-  const cipher = encryptType1Eexec(buildType1PrivatePlaintext(glyphNames));
+  const cipher = encryptType1Eexec(
+    buildType1PrivatePlaintext(glyphNames, options.charStringEndToken),
+  );
   const trailer = Buffer.from('00000000\ncleartomark\n', 'latin1');
   const segment = (type: number, payload: Buffer): Buffer => {
     const segHeader = Buffer.alloc(6);
@@ -100,15 +136,41 @@ export const buildType1Pfb = (glyphNames: readonly string[]): Buffer => {
  * Builds a Type 1 PFA (ASCII hex `eexec` block).
  *
  * @param glyphNames - Glyph names to include in CharStrings.
+ * @param options - Optional built-in Encoding and CharStrings terminator settings.
  * @returns PFA bytes.
  * @throws This function does not throw.
  */
-export const buildType1Pfa = (glyphNames: readonly string[]): Buffer => {
-  const cipher = encryptType1Eexec(buildType1PrivatePlaintext(glyphNames));
+export const buildType1Pfa = (
+  glyphNames: readonly string[],
+  options: Type1FixtureOptions = {},
+): Buffer => {
+  const cipher = encryptType1Eexec(
+    buildType1PrivatePlaintext(glyphNames, options.charStringEndToken),
+  );
   return Buffer.from(
-    `%!PS-AdobeFont-1.0: TestFixture 001.000\ncurrentfile eexec\n${cipher.toString('hex')}\n00000000\ncleartomark\n`,
+    `%!PS-AdobeFont-1.0: TestFixture 001.000\n${renderType1EncodingHeader(options.encoding)}currentfile eexec\n${cipher.toString('hex')}\n00000000\ncleartomark\n`,
     'latin1',
   );
+};
+
+/**
+ * Builds a headerless-binary Type 1 font stream (`eexec` followed directly by
+ * raw binary ciphertext without PFB segment headers).
+ *
+ * @param glyphNames - Glyph names to include in CharStrings.
+ * @returns Headerless binary Type 1 bytes.
+ * @throws This function does not throw.
+ */
+export const buildType1HeaderlessBinary = (glyphNames: readonly string[]): Buffer => {
+  const cipher = encryptType1Eexec(buildType1PrivatePlaintext(glyphNames));
+  return Buffer.concat([
+    Buffer.from(
+      '%!PS-AdobeFont-1.0: TestFixture 001.000\n/FontType 1 def\ncurrentfile eexec\n',
+      'latin1',
+    ),
+    cipher,
+    Buffer.from('00000000\ncleartomark\n', 'latin1'),
+  ]);
 };
 
 /**

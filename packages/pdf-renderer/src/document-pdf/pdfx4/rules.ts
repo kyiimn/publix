@@ -2376,7 +2376,9 @@ const validateType0Cids = (
         violations.push(
           violation('R-NOTDEF', `Text references .notdef glyph (CID 0, GID 0) in font "${fontLabel}"`, location),
         );
-      } else if (font.cidFontType0ValidCids !== undefined) {
+        continue;
+      }
+      if (font.cidFontType0ValidCids !== undefined) {
         if (!font.cidFontType0ValidCids.has(cid)) {
           violations.push(
             violation('R-NOTDEF', `Text references undefined CID ${cid} in CFF font "${fontLabel}"`, location),
@@ -2396,6 +2398,12 @@ const validateType0Cids = (
     return;
   }
   for (const cid of cids) {
+    if (cid === 0) {
+      violations.push(
+        violation('R-NOTDEF', `Text references .notdef glyph (CID 0, GID 0) in font "${fontLabel}"`, location),
+      );
+      continue;
+    }
     let gid: number;
     if (font.cidToGid === undefined || font.cidToGid === 'identity') {
       gid = cid;
@@ -2573,6 +2581,12 @@ export const checkTextGlyphBytes = (
           violation('R-NOTDEF', `Text code ${code} maps to missing glyph "/${difference}" in embedded font "${font.baseFontName ?? font.key}"`, location),
         );
       }
+      continue;
+    }
+    if (encoding === 'built-in') {
+      violations.push(
+        violation('R-NOTDEF', `Text code ${code} maps to .notdef in built-in encoding for font "${font.baseFontName ?? font.key}"`, location),
+      );
       continue;
     }
     if (!isDefinedSimpleEncodingCode(encoding, code)) {

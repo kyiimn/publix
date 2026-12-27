@@ -63,7 +63,12 @@ export type CmapDecodeResult = {
 
 /** Options for resolving `usecmap` base CMaps. */
 export type ParseCmapOptions = {
-  resolveBaseCmap?: (name: string) => ParsedCmap | undefined;
+  resolveBaseCmap?: (
+    name: string,
+    activeNames?: ReadonlySet<string>,
+  ) => ParsedCmap | undefined;
+  /** Internal recursion state used to reject cyclic `usecmap` chains. */
+  activeBaseNames?: ReadonlySet<string>;
 };
 
 type CmapToken =
@@ -80,6 +85,7 @@ type CmapTokenizeResult =
 
 const MAX_CMAP_CODE_BYTES = 4;
 const MAX_CMAP_CHAIN_DEPTH = 16;
+const activeCmapParseNames = new Set<string>();
 const WHITESPACE_CODES: ReadonlySet<number> = new Set([0x00, 0x09, 0x0a, 0x0c, 0x0d, 0x20]);
 const DELIMITER_CODES: ReadonlySet<number> = new Set([
   0x28, 0x29, 0x3c, 0x3e, 0x5b, 0x5d, 0x7b, 0x7d, 0x2f, 0x25,
@@ -324,20 +330,91 @@ const isWithinCodespace = (low: Uint8Array, value: Uint8Array, high: Uint8Array)
 };
 
 /**
+ * Normalizes one code-length range list so overlapping entries follow
+ * last-definition-wins semantics while preserving earlier CID offsets.
+ *
+ * Range lookup uses binary search and assumes non-overlapping ranges; when
+ * custom CMaps define overlapping ranges, earlier ranges are truncated or
+ * split around later definitions (the fast path returns immediately when the
+ * ranges are already strictly disjoint).
+ *
+ * @param list - Raw range entries in original definition order.
+ * @param incrementByOffset - True for `cidrange` (CID increments by code offset), false for fixed-CID `notdefrange`.
+ * @returns Sorted non-overlapping range list.
+ * @throws This function does not throw.
+ *
+ * @example
+ * ```ts
+ * // Later <0010>..<0020> overrides earlier <0000>..<00ff> 1.
+ * // Result keeps [0x00..0x0f] cidStart 1, [0x21..0xff] cidStart 34.
+ * normalizeRangeList(ranges, true);
+ * ```
+ */
+const normalizeRangeList = (
+  list: readonly CmapCidRange[],
+  incrementByOffset: boolean,
+): CmapCidRange[] => {
+  const sorted = [...list].sort((a, b) => a.low - b.low);
+  let hasOverlap = false;
+  for (let i = 1; i < sorted.length; i += 1) {
+    const previous = sorted[i - 1];
+    const current = sorted[i];
+    if (previous !== undefined && current !== undefined && current.low <= previous.high) {
+      hasOverlap = true;
+      break;
+    }
+  }
+  if (!hasOverlap) return sorted;
+  let normalized: CmapCidRange[] = [];
+  for (const entry of list) {
+    const next: CmapCidRange[] = [];
+    for (const kept of normalized) {
+      if (entry.high < kept.low || entry.low > kept.high) {
+        next.push(kept);
+        continue;
+      }
+      if (kept.low < entry.low) {
+        next.push({ ...kept, high: entry.low - 1 });
+      }
+      if (kept.high > entry.high) {
+        const rightLow = entry.high + 1;
+        next.push({
+          ...kept,
+          low: rightLow,
+          cidStart: incrementByOffset ? kept.cidStart + (rightLow - kept.low) : kept.cidStart,
+        });
+      }
+    }
+    next.push(entry);
+    normalized = next;
+  }
+  normalized.sort((a, b) => a.low - b.low);
+  return normalized;
+};
+
+/**
  * Validates and sorts CID ranges grouped by code length.
  *
  * @param entries - Raw range entries.
+ * @param incrementByOffset - True for `cidrange` (CID increments by code offset), false for fixed-CID `notdefrange`.
  * @returns Map from byte length to sorted range list.
  * @throws This function does not throw.
  */
-const groupRangesByLength = (entries: readonly CmapCidRange[]): Map<number, CmapCidRange[]> => {
+const groupRangesByLength = (
+  entries: readonly CmapCidRange[],
+  incrementByOffset: boolean,
+): Map<number, CmapCidRange[]> => {
   const grouped = new Map<number, CmapCidRange[]>();
   for (const entry of entries) {
     const list = grouped.get(entry.length) ?? [];
     list.push(entry);
     grouped.set(entry.length, list);
   }
-  for (const list of grouped.values()) list.sort((a, b) => a.low - b.low);
+  for (const list of grouped.values()) {
+    const normalized = normalizeRangeList(list, incrementByOffset);
+    list.length = 0;
+    list.push(...normalized);
+  }
   return grouped;
 };
 
@@ -399,6 +476,7 @@ const parseCmapCharTable = (
  * @param startIndex - Index immediately after the `begin...` keyword.
  * @param endWord - Matching `end...` keyword.
  * @param target - Array receiving range entries.
+ * @param requireSamePrefix - True for `cidrange` (bounds must share leading bytes per ISO 32000-1 §9.7.5.4).
  * @returns Next token index, or an error message.
  * @throws This function does not throw.
  */
@@ -407,6 +485,7 @@ const parseCmapRangeTable = (
   startIndex: number,
   endWord: string,
   target: CmapCidRange[],
+  requireSamePrefix: boolean,
 ): { ok: true; nextIndex: number } | { ok: false; error: string } => {
   let i = startIndex;
   while (i < tokens.length) {
@@ -429,6 +508,9 @@ const parseCmapRangeTable = (
     const low = readCmapCodeValue(lowToken.bytes);
     const high = readCmapCodeValue(highToken.bytes);
     if (low > high) return { ok: false, error: 'CMap range low bound exceeds high bound' };
+    if (requireSamePrefix && length > 1 && ((low >>> 8) !== (high >>> 8))) {
+      return { ok: false, error: 'cidrange bounds must share identical leading bytes' };
+    }
     if (!Number.isInteger(cidToken.value) || cidToken.value < 0) {
       return { ok: false, error: `invalid CID value ${cidToken.value}` };
     }
@@ -530,7 +612,7 @@ export const parseCmapBytes = (
         continue;
       }
       if (token.value === 'begincidrange') {
-        const parsed = parseCmapRangeTable(tokens, i + 1, 'endcidrange', collection.cidRanges);
+        const parsed = parseCmapRangeTable(tokens, i + 1, 'endcidrange', collection.cidRanges, true);
         if (!parsed.ok) return parsed;
         i = parsed.nextIndex;
         continue;
@@ -542,12 +624,15 @@ export const parseCmapBytes = (
         continue;
       }
       if (token.value === 'beginnotdefrange') {
-        const parsed = parseCmapRangeTable(tokens, i + 1, 'endnotdefrange', collection.notdefRanges);
+        const parsed = parseCmapRangeTable(tokens, i + 1, 'endnotdefrange', collection.notdefRanges, false);
         if (!parsed.ok) return parsed;
         i = parsed.nextIndex;
         continue;
       }
       if (token.value === 'usecmap') {
+        if (collection.baseName !== undefined) {
+          return { ok: false, error: 'Duplicate usecmap directive' };
+        }
         const previous = tokens[i - 1];
         if (previous?.kind !== 'name' || previous.value.length === 0) {
           return { ok: false, error: 'usecmap requires a preceding CMap name' };
@@ -590,10 +675,22 @@ export const parseCmapBytes = (
 
   let base: ParsedCmap | undefined;
   if (collection.baseName !== undefined) {
+    const active = new Set(options.activeBaseNames);
+    if (name !== undefined) active.add(name);
+    for (const activeName of activeCmapParseNames) active.add(activeName);
+    if (active.has(collection.baseName) || active.size >= MAX_CMAP_CHAIN_DEPTH) {
+      return { ok: false, error: `Cyclic usecmap reference to /${collection.baseName}` };
+    }
     if (options.resolveBaseCmap === undefined) {
       return { ok: false, error: `usecmap base CMap /${collection.baseName} cannot be resolved` };
     }
-    base = options.resolveBaseCmap(collection.baseName);
+    const registeredName = name !== undefined && !activeCmapParseNames.has(name) ? name : undefined;
+    if (registeredName !== undefined) activeCmapParseNames.add(registeredName);
+    try {
+      base = options.resolveBaseCmap(collection.baseName, active);
+    } finally {
+      if (registeredName !== undefined) activeCmapParseNames.delete(registeredName);
+    }
     if (base === undefined) {
       return { ok: false, error: `usecmap base CMap /${collection.baseName} is unavailable` };
     }
@@ -609,9 +706,9 @@ export const parseCmapBytes = (
       || cidSystemInfo.supplement !== undefined) && { cidSystemInfo }),
     codespaces: collection.codespaces,
     cidCharsByLength,
-    cidRangesByLength: groupRangesByLength(collection.cidRanges),
+    cidRangesByLength: groupRangesByLength(collection.cidRanges, true),
     notdefCharsByLength,
-    notdefRangesByLength: groupRangesByLength(collection.notdefRanges),
+    notdefRangesByLength: groupRangesByLength(collection.notdefRanges, false),
     ...(base !== undefined && { base }),
   };
   if (collectCodespaces(parsed).length === 0) {
@@ -740,6 +837,7 @@ const lookupExactCid = (
  * @param rangesByLength - Range lists by code length.
  * @param length - Code byte length.
  * @param code - Numeric code value.
+ * @param incrementByOffset - True for `cidrange` (CID increments by offset), false for fixed-CID `notdefrange`.
  * @returns Mapped CID, or `undefined` when absent.
  * @throws This function does not throw.
  */
@@ -747,6 +845,7 @@ const lookupRangeCid = (
   rangesByLength: ReadonlyMap<number, readonly CmapCidRange[]>,
   length: number,
   code: number,
+  incrementByOffset: boolean = true,
 ): number | undefined => {
   const ranges = rangesByLength.get(length);
   if (ranges === undefined || ranges.length === 0) return undefined;
@@ -761,7 +860,7 @@ const lookupRangeCid = (
     } else if (code > entry.high) {
       low = mid + 1;
     } else {
-      return entry.cidStart + (code - entry.low);
+      return incrementByOffset ? entry.cidStart + (code - entry.low) : entry.cidStart;
     }
   }
   return undefined;
@@ -784,7 +883,7 @@ const lookupCidInChain = (cmap: ParsedCmap, length: number, code: number): numbe
     seen.add(current);
     const exact = lookupExactCid(current.cidCharsByLength, length, code);
     if (exact !== undefined) return exact;
-    const range = lookupRangeCid(current.cidRangesByLength, length, code);
+    const range = lookupRangeCid(current.cidRangesByLength, length, code, true);
     if (range !== undefined) return range;
     current = current.base;
     depth += 1;
@@ -809,7 +908,7 @@ const lookupNotdefInChain = (cmap: ParsedCmap, length: number, code: number): nu
     seen.add(current);
     const exact = lookupExactCid(current.notdefCharsByLength, length, code);
     if (exact !== undefined) return exact;
-    const range = lookupRangeCid(current.notdefRangesByLength, length, code);
+    const range = lookupRangeCid(current.notdefRangesByLength, length, code, false);
     if (range !== undefined) return range;
     current = current.base;
     depth += 1;

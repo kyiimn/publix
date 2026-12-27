@@ -522,6 +522,48 @@ describe('PX4-F2: Optional content global reference validation', () => {
     const result = await walkPdfDocument(catalog, makeNodeReader(objects), { mode: 'final' });
     expect(ocViolations(result).some((v) => v.message.includes('without Catalog /OCProperties') || v.message.includes('Catalog /OCProperties is missing'))).toBe(true);
   });
+
+  it('ignores null OCMD /OCGs entries and rejects inline Catalog OCG dictionaries (CL-09)', async () => {
+    const objects: NodeStore = new Map();
+    objects.set('10 0 R', ocgDict('Art'));
+    objects.set('20 0 R', rDict({
+      Type: rName('OCMD'),
+      OCGs: rArr([rRef('10 0 R'), { kind: 'null' }]),
+    }));
+    objects.set('30 0 R', rStream({}, Buffer.from('/OC /MC0 BDC EMC', 'latin1')));
+    const catalog = buildWalkerCatalog(objects, [{
+      entries: { Type: rName('Page'), Contents: rRef('30 0 R') },
+      resources: rDict({ Properties: rDict({ MC0: rRef('20 0 R') }) }),
+    }], {
+      catalogEntries: {
+        OCProperties: rDict({
+          OCGs: rArr([rRef('10 0 R')]),
+          D: rDict({ ON: rArr([rRef('10 0 R')]) }),
+        }),
+      },
+    });
+    const result = await walkPdfDocument(catalog, makeNodeReader(objects), { mode: 'final' });
+    expect(ocViolations(result)).toEqual([]);
+
+    const inlineObjects: NodeStore = new Map();
+    const inlineCatalog = buildWalkerCatalog(inlineObjects, [{
+      entries: { Type: rName('Page') },
+      resources: rDict({}),
+    }], {
+      catalogEntries: {
+        OCProperties: rDict({
+          OCGs: rArr([rDict({ Type: rName('OCG'), Name: rStr('Inline') })]),
+          D: rDict({ ON: rArr([]) }),
+        }),
+      },
+    });
+    const inlineResult = await walkPdfDocument(inlineCatalog, makeNodeReader(inlineObjects), { mode: 'final' });
+    expect(inlineResult.violations.some((v) =>
+      v.ruleId === 'R-OCG-CONFIG'
+      && v.objectRef === 'Catalog/OCProperties/OCGs[0]'
+      && v.message.includes('indirect OCG reference')
+    )).toBe(true);
+  });
 });
 
 describe('PX4-F3: /CIDSet bidirectional and text-use consistency', () => {
@@ -684,6 +726,59 @@ describe('PX4-F3: /CIDSet bidirectional and text-use consistency', () => {
     });
     expect(explicitMissing.violations.some((v) => v.ruleId === 'R-FONT-MAPPING' && v.message.includes('omits embedded CIDFontType2 CID 2'))).toBe(true);
   });
+
+  it('filters empty loca glyphs for explicit CIDToGIDMap and reports CID 0 R-NOTDEF only once (CL-11)', async () => {
+    const ttBase = buildSfnt([
+      { tag: 'maxp', data: buildMaxpTable(4) },
+      { tag: 'post', data: buildPostFormat3() },
+      { tag: 'cmap', data: buildCmapTable([{ platformId: 3, encodingId: 1, subtable: buildCmapFormat4([{ cp: 0x41, gid: 1 }, { cp: 0x42, gid: 3 }]) }]) },
+      ...buildLocaTables(4, new Set([1, 3])),
+    ]);
+    // CID1→GID1, CID2→GID2 (empty loca entry), CID3→GID3; CIDSet omits CID2.
+    const mapBytes = Buffer.from([0, 0, 0, 1, 0, 2, 0, 3]);
+    const explicit = await walkType0Font({
+      baseFont: 'BBBBBB+CidTT',
+      encoding: rName('Identity-H'),
+      descendantSubtype: 'CIDFontType2',
+      fontFileKey: 'FontFile2',
+      fontFile: ttBase,
+      cidSystemInfo: koreaSystemInfo,
+      cidToGid: rStream({}, mapBytes),
+      cidSet: buildCidSet([1, 3]),
+      content: '<0001> Tj',
+    });
+    expect(explicit.violations.filter((v) => v.ruleId === 'R-FONT-MAPPING')).toEqual([]);
+
+    const cidZero = await walkType0Font({
+      baseFont: 'BBBBBB+CidTT',
+      encoding: rName('Identity-H'),
+      descendantSubtype: 'CIDFontType2',
+      fontFileKey: 'FontFile2',
+      fontFile: ttBase,
+      cidSystemInfo: koreaSystemInfo,
+      cidToGid: identity,
+      cidSet: buildCidSet([1, 3]),
+      content: '<0000> Tj',
+    });
+    const cidZeroNotdef = cidZero.violations.filter((v) => v.ruleId === 'R-NOTDEF');
+    expect(cidZeroNotdef).toHaveLength(1);
+    expect(cidZeroNotdef[0]?.message).toContain('CID 0');
+    expect(cidZero.violations.filter((v) => v.ruleId === 'R-FONT-MAPPING')).toEqual([]);
+
+    const cffZero = await walkType0Font({
+      baseFont: 'AAAAAA+CidCff',
+      encoding: rName('Identity-H'),
+      descendantSubtype: 'CIDFontType0',
+      fontFileKey: 'FontFile3',
+      fontFileSubtype: 'CIDFontType0C',
+      fontFile: MINIMAL_CID_CFF,
+      cidSystemInfo: koreaSystemInfo,
+      cidSet: buildCidSet([1, 2, 5]),
+      content: '<0000> Tj',
+    });
+    expect(cffZero.violations.filter((v) => v.ruleId === 'R-NOTDEF')).toHaveLength(1);
+    expect(cffZero.violations.filter((v) => v.ruleId === 'R-FONT-MAPPING')).toEqual([]);
+  });
 });
 
 describe('PX4-F4: Simple font embedded glyph validation', () => {
@@ -783,6 +878,33 @@ describe('PX4-F4: Simple font embedded glyph validation', () => {
       content: '<41> Tj',
     });
     expect(result.violations.some((v) => v.ruleId === 'R-FONT-PROGRAM')).toBe(true);
+  });
+
+  it('validates symbolic Type1 with omitted /Encoding via built-in /Encoding and /CharStrings (CL-08)', async () => {
+    const fontFile = buildType1Pfb(['.notdef', 'A'], {
+      encoding: new Map<number, string>([[65, 'A']]),
+    });
+    const result = await walkSimpleFont({
+      baseFont: 'AAAAAA+BuiltIn',
+      fontSubtype: 'Type1',
+      fontFileKey: 'FontFile',
+      fontFile,
+      flags: 4,
+      content: '<4142> Tj',
+    });
+    expect(result.violations.some((v) => v.ruleId === 'R-NOTDEF' && v.message.includes('code 66'))).toBe(true);
+    expect(result.violations.some((v) => v.ruleId === 'R-NOTDEF' && v.message.includes('code 65'))).toBe(false);
+    expect(result.violations.filter((v) => v.ruleId === 'R-FONT-MAPPING')).toEqual([]);
+
+    const standard = await walkSimpleFont({
+      baseFont: 'BBBBBB+BuiltInStd',
+      fontSubtype: 'Type1',
+      fontFileKey: 'FontFile',
+      fontFile: buildType1Pfb(['.notdef', 'A'], { encoding: 'StandardEncoding' }),
+      flags: 4,
+      content: '<41> Tj',
+    });
+    expect(standard.violations.filter((v) => v.ruleId === 'R-NOTDEF' || v.ruleId === 'R-FONT-MAPPING')).toEqual([]);
   });
 
   it('checkTextGlyphBytes flags missing embedded glyph via hasEmbeddedGlyph lookup', () => {
@@ -1034,5 +1156,94 @@ describe('PX4-F8: ISO 15930-7 §6.17 annotation handling', () => {
     }], { pagesEntries: { MediaBox: rArr([rNum(0), rNum(0), rNum(200), rNum(100)]) } });
     const valid = await walkPdfDocument(validCatalog, makeNodeReader(validObjects), { mode: 'final', allowNonPrintingAnnots: true });
     expect(valid.violations.filter((v) => v.ruleId === 'R-ANNOT' || v.ruleId === 'R-OP-RGB' || v.ruleId === 'R-CS-DEVICE')).toEqual([]);
+  });
+
+  it('uses the union of BleedBox/TrimBox/ArtBox and falls back to CropBox for annotation bounds (CL-12)', async () => {
+    const objects: NodeStore = new Map();
+    objects.set('50 0 R', annotBase({ Rect: rArr([rNum(2), rNum(2), rNum(8), rNum(8)]) }));
+    const catalog = buildWalkerCatalog(objects, [{
+      entries: {
+        Type: rName('Page'),
+        BleedBox: rArr([rNum(10), rNum(10), rNum(190), rNum(90)]),
+        ArtBox: rArr([rNum(0), rNum(0), rNum(200), rNum(100)]),
+        Annots: rArr([rRef('50 0 R')]),
+      },
+      resources: pageResources,
+    }], { pagesEntries: { MediaBox: rArr([rNum(0), rNum(0), rNum(200), rNum(100)]) } });
+    const artUnion = await walkPdfDocument(catalog, makeNodeReader(objects), {
+      mode: 'final',
+      allowNonPrintingAnnots: true,
+    });
+    expect(artUnion.violations.some((v) => v.ruleId === 'R-ANNOT' && v.objectRef?.includes('Annots[0]'))).toBe(true);
+
+    const cropObjects: NodeStore = new Map();
+    cropObjects.set('50 0 R', annotBase({ Rect: rArr([rNum(10), rNum(10), rNum(20), rNum(20)]) }));
+    const cropCatalog = buildWalkerCatalog(cropObjects, [{
+      entries: { Type: rName('Page'), Annots: rArr([rRef('50 0 R')]) },
+      resources: pageResources,
+    }], {
+      pagesEntries: {
+        MediaBox: rArr([rNum(0), rNum(0), rNum(200), rNum(100)]),
+        CropBox: rArr([rNum(50), rNum(50), rNum(150), rNum(80)]),
+      },
+    });
+    const cropFallback = await walkPdfDocument(cropCatalog, makeNodeReader(cropObjects), {
+      mode: 'final',
+      allowNonPrintingAnnots: true,
+    });
+    expect(cropFallback.violations.filter((v) => v.ruleId === 'R-ANNOT')).toEqual([]);
+  });
+
+  it('walks multi-state /AP /N streams and reports non-stream appearance-state entries (CL-12)', async () => {
+    const validObjects: NodeStore = new Map();
+    validObjects.set('20 0 R', rStream({
+      Type: rName('XObject'),
+      Subtype: rName('Form'),
+      Resources: rDict({}),
+    }, Buffer.from('0 g 0 0 1 1 re f q Q', 'latin1')));
+    validObjects.set('21 0 R', rStream({
+      Type: rName('XObject'),
+      Subtype: rName('Form'),
+      Resources: rDict({}),
+    }, Buffer.from('0 g 0 0 1 1 re f q Q', 'latin1')));
+    validObjects.set('30 0 R', rDict({
+      Type: rName('Annot'),
+      Subtype: rName('PrinterMark'),
+      Rect: rArr([rNum(0), rNum(0), rNum(1), rNum(1)]),
+      AP: rDict({ N: rDict({ Yes: rRef('20 0 R'), Off: rRef('21 0 R') }) }),
+    }));
+    const validCatalog = buildWalkerCatalog(validObjects, [{
+      entries: { Type: rName('Page'), Annots: rArr([rRef('30 0 R')]) },
+      resources: pageResources,
+    }], { pagesEntries: { MediaBox: rArr([rNum(0), rNum(0), rNum(200), rNum(100)]) } });
+    const valid = await walkPdfDocument(validCatalog, makeNodeReader(validObjects), {
+      mode: 'final',
+      allowNonPrintingAnnots: true,
+    });
+    expect(valid.violations.filter((v) => v.ruleId === 'R-ANNOT')).toEqual([]);
+
+    const badObjects: NodeStore = new Map();
+    badObjects.set('20 0 R', rStream({
+      Type: rName('XObject'),
+      Subtype: rName('Form'),
+      Resources: rDict({}),
+    }, Buffer.from('0 g 0 0 1 1 re f q Q', 'latin1')));
+    badObjects.set('30 0 R', rDict({
+      Type: rName('Annot'),
+      Subtype: rName('PrinterMark'),
+      Rect: rArr([rNum(0), rNum(0), rNum(1), rNum(1)]),
+      AP: rDict({ N: rDict({ Yes: rRef('20 0 R'), Bad: rNum(123) }) }),
+    }));
+    const badCatalog = buildWalkerCatalog(badObjects, [{
+      entries: { Type: rName('Page'), Annots: rArr([rRef('30 0 R')]) },
+      resources: pageResources,
+    }], { pagesEntries: { MediaBox: rArr([rNum(0), rNum(0), rNum(200), rNum(100)]) } });
+    const bad = await walkPdfDocument(badCatalog, makeNodeReader(badObjects), {
+      mode: 'final',
+      allowNonPrintingAnnots: true,
+    });
+    expect(bad.violations.some((v) =>
+      v.ruleId === 'R-ANNOT' && v.objectRef?.includes('/AP/N/Bad')
+    )).toBe(true);
   });
 });

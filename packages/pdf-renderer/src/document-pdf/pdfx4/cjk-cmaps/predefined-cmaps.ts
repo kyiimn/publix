@@ -16,7 +16,7 @@ const IDENTITY_CMAP_NAME_V = 'Identity-V';
 const IDENTITY_MAX_CODE = 0xffff;
 const IDENTITY_CODE_LENGTH = 2;
 
-const cmapCache = new Map<string, ParsedCmap | undefined>();
+const cmapCache = new Map<string, ParsedCmap>();
 const loadingNames = new Set<string>();
 
 /**
@@ -65,19 +65,21 @@ export const isBundledPredefinedCmap = (name: string): boolean =>
 export const loadPredefinedCmap = (name: string): ParsedCmap | undefined => {
   if (name === IDENTITY_CMAP_NAME_H) return createIdentityCmap(false);
   if (name === IDENTITY_CMAP_NAME_V) return createIdentityCmap(true);
+  if (loadingNames.has(name)) return undefined;
   if (cmapCache.has(name)) return cmapCache.get(name);
   const encoded = PREDEFINED_CMAP_GZIP_BASE64[name];
   if (encoded === undefined) return undefined;
-  if (loadingNames.has(name)) return undefined;
   loadingNames.add(name);
   try {
     const source = gunzipSync(Buffer.from(encoded, 'base64')).toString('latin1');
-    const parsed = parseCmapText(source, { resolveBaseCmap: loadPredefinedCmap });
-    const cmap = parsed.ok ? parsed.cmap : undefined;
-    cmapCache.set(name, cmap);
-    return cmap;
+    const parsed = parseCmapText(source, {
+      resolveBaseCmap: loadPredefinedCmap,
+      activeBaseNames: loadingNames,
+    });
+    if (!parsed.ok) return undefined;
+    cmapCache.set(name, parsed.cmap);
+    return parsed.cmap;
   } catch {
-    cmapCache.set(name, undefined);
     return undefined;
   } finally {
     loadingNames.delete(name);
