@@ -1141,3 +1141,35 @@ export const exportPdfx1aSchema = z.object({
 - **H09 타임아웃 실측**: `PDF_FLATTEN_GS_TIMEOUT_SEC=1` + `exec sleep 5` 가짜 GS 바이너리로 `flatten --scrub-transparency` 실행 시 약 1.01초에 종료(exit 1)됨을 확인했다. 실제 오류 메시지는 `RunProcessNoShell`의 `*err = "Ghostscript timed out"` 경로로 설정된다.
 - **PDFium OFF 격리**: `src/region.hpp`의 fpdf include/선언을 가드하고 `composite.cpp`·`flatten.cpp`·`region.cpp`·`transparency.cpp`를 OFF 시 소스 목록에서 제외했다. PDFium 미포함 빌드에서 `flatten --scrub-transparency` 전용 경로는 정상 동작하고, `render`·`detect`·`regions`·`composite`·`tiles`는 PDFium 지원 필요 오류를 반환한다.
 - **문서 커밋**: 본 절은 구현 커밋 `14421a5228a05f86e52faaab5cfd4ea43314922a` 이후 별도 문서 커밋으로 기록한다.
+
+---
+
+## 16. DeviceGray 별색 틴트 폴백 하드닝 패치 로그 (X1A-I01~X1A-I04, 2026-12-28)
+
+> **구현 커밋:** `9fa3e688440f3826afa1bc96c1d98baea8fc97c0` — `fix(pdf-flatten): harden DeviceGray separation tint fallback (X1A-I01~X1A-I03)` (2개 파일, +105/−24)
+
+### 16.1 패치 요약
+
+| WP | 결과 | 주요 변경 |
+| --- | --- | --- |
+| **X1A-I01** | 완료 | `ParseSeparation`에서 대체 색공간을 지역 변수 `parsed_alt`에 먼저 보관하고, 함수 오브젝트/`C0`·`C1`/`N` 파싱이 완전히 성공한 반환 직전에만 `*alt`·`*c0`·`*c1`·`*n`·`*out_fn_oid`를 일괄 대입하도록 변경. `return false` 경로에서 호출자 출력 파라미터를 전혀 변이하지 않음(half-initialized state 제거). |
+| **X1A-I02** | 완료 | `RegisterDeviceNColorSpace`의 `Space::kGray && ch == 3` 분기에 `tint_c0`/`tint_c1` 빈 벡터 가드 추가. 둘 다 비면 K 기여를 생략(`0.0`, `1 add` 미생성)하고, 한쪽 벡터만 비면 `DeviceGray` 무잉크(흰색) 기본값 `1.0`을 사용해 `c0 = 1 - gray_c0`, `c1 = 1 - gray_c1`, `n = tint_n`을 계산. |
+| **X1A-I03** | 완료 | `pdfx1a_regression.py`에 Scenario 13a(인라인 `DeviceGray` Separation → `FunctionType 4`에 ` 1 add ` 부재, 배경 Cyan > 200 및 K < 10 픽셀 검증)와 Scenario 13b(유효 `DeviceGray` `C0=[0.9]`/`C1=[0.1]`/`N=2` → `/DeviceN` 및 `2 exp`·`0.8 mul`·`0.1 add` 검증) 추가. 모든 배너를 `1/13`~`13/13` 및 `13-SCENARIO`로 갱신. |
+| **X1A-I04** | 완료 | `pdf-flatten` 기본 빌드·`pdf_dom_test`·13-시나리오 회귀·`run-tests.sh` 전체(audit 14/14 포함)·PDFium OFF 격리 빌드·`git diff --check`를 모두 통과하고 구현/문서 커밋 분리 및 본 §16 기록. |
+
+### 16.2 검증 결과
+
+| 대상 | 명령 | 결과 |
+| --- | --- | --- |
+| `pdf-flatten` 빌드 | `cmake --build packages/pdf-flatten/build --target flatten-pdf pdf_dom_test` | 성공 |
+| `pdf_dom_test` | `./packages/pdf-flatten/build/pdf_dom_test` | **PASS** |
+| `pdfx1a_regression.py` | `python3 packages/pdf-flatten/test/pdfx1a_regression.py ./packages/pdf-flatten/build/flatten-pdf ./packages/pdf-flatten/icc/ISOcoated_v2_eci.icc` | **13/13 PASSED** (S13a/S13b 포함) |
+| `run-tests.sh` 전체 | `bash packages/pdf-flatten/test/run-tests.sh` | **ALL TESTS PASSED** (audit 14/14 포함) |
+| PDFium OFF 격리 빌드 | `cmake -S packages/pdf-flatten -B /tmp/pdf-flatten-nopdfium -DPDF_FLATTEN_WITH_PDFIUM=OFF && cmake --build /tmp/pdf-flatten-nopdfium --target flatten-pdf pdf_dom_test && /tmp/pdf-flatten-nopdfium/pdf_dom_test` | 구성·빌드 성공, **PASS** |
+| 공백/개행 점검 | `git diff --check` | 이상 없음 |
+
+### 16.3 비고
+
+- **회귀 성립**: S13a는 수정 전 `info.alt_space = Space::kGray` 부분 변이 + 빈 `tint_c0`/`tint_c1` → `c0 = c1 = 1.0` → `1 add` 생성 및 배경 K=255 오염을 검출하며, 수정 후 통과한다. S13b는 유효 `DeviceGray` 프로파일의 비선형 `C0`/`C1`/`N=2` 식이 Type 4 PostScript와 Ghostscript 렌더링에서 정확히 반영됨을 확인한다.
+- **기존 동작 보존**: `DeviceCMYK` Separation 및 표준 `DeviceGray`(`C0=[1], C1=[0], N=1`) 경로의 기존 Type 4 식과 렌더링 결과는 보존되며, `run-tests.sh` 전체 스위트가 통과한다.
+- **문서 커밋**: 본 절은 구현 커밋 `9fa3e688440f3826afa1bc96c1d98baea8fc97c0` 이후 별도 문서 커밋으로 기록한다.
