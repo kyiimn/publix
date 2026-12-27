@@ -936,6 +936,14 @@ then
   fail=1
 fi
 
+# 27. Audit fixes regression suite (tiffsep photometric, DeviceN indirect CS,
+#     indirect/inherited Resources, mixed clip dirty XObject, scrub tiling,
+#     FU-01 n-channel/nonsep text, WU-09 clips/z-order/spot-text).
+if ! python3 "$ROOT/test/audit_fixes_regression.py" "$BIN" "$ROOT/icc/ISOcoated_v2_eci.icc"; then
+  echo "FAIL: audit_fixes_regression.py"
+  fail=1
+fi
+
 if [[ "$fail" == "0" ]]; then
   echo "ALL TESTS PASSED"
 else

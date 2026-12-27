@@ -1882,6 +1882,35 @@ bool ParseSeparation(const std::string& dict, std::vector<Obj>* objs,
   return true;
 }
 
+/// Evaluates a Separation/DeviceN spot tint to its alternate process space.
+/// Uses exact FunctionType 0/2/3/4 evaluation when `sep_fn_oid > 0`, falling
+/// back to `C0 + (C1 - C0) * t^N`.
+bool EvalSpotToProcess(int sep_fn_oid, Space alt_space,
+                       const std::vector<double>& tint_c0,
+                       const std::vector<double>& tint_c1, double tint_n,
+                       double t, std::vector<Obj>* objs,
+                       std::vector<double>* out) {
+  out->clear();
+  if (objs != nullptr && sep_fn_oid > 0) {
+    const int n_out =
+        (alt_space == Space::kCMYK) ? 4 : ((alt_space == Space::kRGB) ? 3 : 1);
+    if (EvalFunctionByOid(sep_fn_oid, objs, t, n_out, out)) {
+      return true;
+    }
+  }
+  if (tint_c1.empty()) {
+    return false;
+  }
+  const double tn = std::pow(t, tint_n);
+  const size_t m = std::max(tint_c0.size(), tint_c1.size());
+  for (size_t i = 0; i < m; ++i) {
+    const double c0 = i < tint_c0.size() ? tint_c0[i] : 0.0;
+    const double c1 = i < tint_c1.size() ? tint_c1[i] : 0.0;
+    out->push_back(c0 + (c1 - c0) * tn);
+  }
+  return true;
+}
+
 /// Converts Separation/DeviceN spot objects to their alternate process space
 /// when a page mixes spot and process colours, so the plane map composites in a
 /// single space. Constant single-spot pages stay untouched (spot preserved).
@@ -1904,29 +1933,39 @@ void ConvertMixedSpots(std::vector<PaintObj>* objects,
     return;
   }
   for (PaintObj& o : *objects) {
-    if (o.space != Space::kDeviceN || o.tint_c1.empty()) continue;
-    const double t = o.color.empty() ? 0.0 : o.color[0];
-    std::vector<double> proc;
-    // Exact evaluation for non-linear Type 0/3/4 functions when fn_oid is known.
-    const int n_out = (o.alt_space == Space::kCMYK)
-                          ? 4
-                          : ((o.alt_space == Space::kRGB) ? 3 : 1);
-    if (objs != nullptr && o.sep_fn_oid > 0 &&
-        EvalFunctionByOid(o.sep_fn_oid, objs, t, n_out, &proc)) {
-      o.space = o.alt_space;
-      o.color = std::move(proc);
+    if (o.space != Space::kDeviceN || (o.tint_c1.empty() && o.sep_fn_oid <= 0)) {
       continue;
     }
-    const double tn = std::pow(t, o.tint_n);
-    const size_t m = std::max(o.tint_c0.size(), o.tint_c1.size());
-    for (size_t i = 0; i < m; ++i) {
-      const double c0 = i < o.tint_c0.size() ? o.tint_c0[i] : 0.0;
-      const double c1 = i < o.tint_c1.size() ? o.tint_c1[i] : 0.0;
-      proc.push_back(c0 + (c1 - c0) * tn);
+    const double t = o.color.empty() ? 0.0 : o.color[0];
+    std::vector<double> proc;
+    if (EvalSpotToProcess(o.sep_fn_oid, o.alt_space, o.tint_c0, o.tint_c1,
+                          o.tint_n, t, objs, &proc)) {
+      o.space = o.alt_space;
+      o.color = std::move(proc);
     }
-    o.space = o.alt_space;
-    o.color = std::move(proc);
   }
+}
+
+/// Emits PDF clip operators (`W n` / `W* n`) for every flattened ClipLayer
+/// in page space so re-emitted vectors and text preserve their clip stacks.
+std::string EmitClipLayers(const std::vector<ClipLayer>& clips) {
+  std::string out;
+  for (const ClipLayer& layer : clips) {
+    bool emitted = false;
+    for (const auto& poly : layer.subpaths_poly) {
+      if (poly.size() < 3) continue;
+      out += Fmt(poly[0].x) + " " + Fmt(poly[0].y) + " m\n";
+      for (size_t i = 1; i < poly.size(); ++i) {
+        out += Fmt(poly[i].x) + " " + Fmt(poly[i].y) + " l\n";
+      }
+      out += "h\n";
+      emitted = true;
+    }
+    if (emitted) {
+      out += layer.even_odd ? "W* n\n" : "W n\n";
+    }
+  }
+  return out;
 }
 
 /// Appends flattened cubic-Bézier points (excluding the start) to `out`, so a
@@ -2065,6 +2104,12 @@ struct InterpResult {
     double alpha = 1.0;
     Blend blend = Blend::kNormal;
     std::string cs_res_name;  // resource key (e.g. "CS1") for DeviceN emission
+    std::vector<ClipLayer> clips;
+    Space alt_space = Space::kCMYK;
+    std::vector<double> tint_c0;
+    std::vector<double> tint_c1;
+    double tint_n = 1.0;
+    int sep_fn_oid = -1;
   };
   std::vector<TextRun> text_runs;
   bool has_bounds = false;
@@ -2348,6 +2393,14 @@ InterpResult InterpretContent(
     tr.spot_name = g.spot;
     tr.blend = g.blend;
     tr.cs_res_name = g.cs_res_name;
+    tr.clips = g.clips;
+    if (g.space == Space::kDeviceN) {
+      tr.alt_space = g.alt_space;
+      tr.tint_c0 = g.tint_c0;
+      tr.tint_c1 = g.tint_c1;
+      tr.tint_n = g.tint_n;
+      tr.sep_fn_oid = g.sep_fn_oid;
+    }
     tr.glyphs = g.glyphs;
     tr.raw_show = g.raw_show;
     tr.hex_glyphs = g.hex_glyphs;
@@ -3397,8 +3450,12 @@ static std::string EmitRasterImage(const std::string& enc, int w, int h,
       }
     }
   } else {
-    const size_t ins_pos = (target_res == page ? res_vs : 0) + 2;
-    target_res->dict.insert(ins_pos, " /XObject << " + xo_entry + " >> ");
+    const size_t open =
+        target_res->dict.find("<<", target_res == page ? res_vs : 0);
+    if (open == std::string::npos) {
+      return "";
+    }
+    target_res->dict.insert(open + 2, " /XObject << " + xo_entry + " >> ");
   }
 
   return "q " + Fmt(place_w) + " 0 0 " + Fmt(place_h) + " " + Fmt(place_x) +
@@ -5694,6 +5751,21 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
                       [](const PaintObj& o) { return o.space == Space::kRGB; }));
     if (spot_policy == SpotPolicy::kConvertToProcess && scrub_transparency) {
       ConvertMixedSpots(&all_objects, &objs, /*force_all=*/true);
+      for (auto& tr : text_runs) {
+        if (tr.space != Space::kDeviceN ||
+            (tr.tint_c1.empty() && tr.sep_fn_oid <= 0)) {
+          continue;
+        }
+        const double t = tr.color.empty() ? 0.0 : tr.color[0];
+        std::vector<double> proc;
+        if (EvalSpotToProcess(tr.sep_fn_oid, tr.alt_space, tr.tint_c0,
+                              tr.tint_c1, tr.tint_n, t, &objs, &proc)) {
+          tr.space = tr.alt_space;
+          tr.color = std::move(proc);
+          tr.spot_name.clear();
+          tr.cs_res_name.clear();
+        }
+      }
     } else if (!preserve_nchannel) {
       ConvertMixedSpots(&all_objects, &objs, /*force_all=*/false);
     }
@@ -5991,7 +6063,22 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
         if (has_path_fill && !text_runs.empty()) {
           // Z-order guard (WU-10): emitting all text runs after WriteVector
           // is only valid when no later PaintObj overlaps any text run's bbox.
+          // Also guard against single-channel non-separable blends (PF-03).
+          const bool pre_regions_have_cmyk = std::any_of(
+              regions.begin(), regions.end(), [](const Region& rg) {
+                return rg.space == Space::kCMYK || rg.is_nchannel;
+              });
           for (const auto& tr : text_runs) {
+            const bool tr_nonsep =
+                (tr.blend == Blend::kHue || tr.blend == Blend::kSaturation ||
+                 tr.blend == Blend::kColor || tr.blend == Blend::kLuminosity);
+            const bool tr_promoted_to_cmyk =
+                (tr.space == Space::kGray && pre_regions_have_cmyk);
+            if (tr_nonsep && !tr_promoted_to_cmyk &&
+                (tr.space == Space::kGray || tr.space == Space::kDeviceN)) {
+              plane_ok = false;
+              break;
+            }
             const double asc = tr.font_size;
             double dx0 = 0.0, dx1 = tr.font_size;
             EstimateTextRunXSpan(tr, &dx0, &dx1);
@@ -6045,6 +6132,38 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
             std::vector<double> res = bg;
             const bool subtractive =
                 (eff_space == Space::kCMYK || eff_space == Space::kDeviceN);
+            const bool nonsep =
+                (blend == Blend::kHue || blend == Blend::kSaturation ||
+                 blend == Blend::kColor || blend == Blend::kLuminosity);
+            if (nonsep && res.size() >= 3) {
+              const bool cmyk = (eff_space == Space::kCMYK);
+              std::vector<double> cb3(bg.begin(), bg.begin() + 3);
+              std::vector<double> cs3 = {
+                  fg.size() > 0 ? fg[0] : 0.0,
+                  fg.size() > 1 ? fg[1] : 0.0,
+                  fg.size() > 2 ? fg[2] : 0.0,
+              };
+              if (cmyk) {
+                for (size_t i = 0; i < 3; ++i) {
+                  cb3[i] = 1.0 - cb3[i];
+                  cs3[i] = 1.0 - cs3[i];
+                }
+              }
+              std::vector<double> b3 = BlendColor(cb3, cs3, blend);
+              if (cmyk) {
+                for (size_t i = 0; i < 3; ++i) {
+                  b3[i] = 1.0 - b3[i];
+                }
+              }
+              for (size_t i = 0; i < 3; ++i) {
+                res[i] = (1.0 - alpha) * bg[i] + alpha * b3[i];
+              }
+              if (cmyk && res.size() >= 4 && blend == Blend::kLuminosity) {
+                const double ks = fg.size() > 3 ? fg[3] : 0.0;
+                res[3] = (1.0 - alpha) * bg[3] + alpha * ks;
+              }
+              return res;
+            }
             for (size_t i = 0; i < res.size(); ++i) {
               const double cb = bg[i];
               const double cs = i < fg.size() ? fg[i] : 0.0;
@@ -6096,7 +6215,11 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
                            : (eff_space == Space::kGray
                                   ? std::vector<double>{1.0}
                                   : std::vector<double>{1.0, 1.0, 1.0}));
-            vec += "q BT /" + tr.font_name + " " + Fmt(tr.font_size) +
+            vec += "q ";
+            if (!tr.clips.empty()) {
+              vec += EmitClipLayers(tr.clips);
+            }
+            vec += "BT /" + tr.font_name + " " + Fmt(tr.font_size) +
                    " Tf 7 Tr " + Fmt(tr.tm[0]) + " " + Fmt(tr.tm[1]) + " " +
                    Fmt(tr.tm[2]) + " " + Fmt(tr.tm[3]) + " " +
                    Fmt(tr.tm[4]) + " " + Fmt(tr.tm[5]) + " Tm ";
@@ -6317,6 +6440,11 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
             all_text_clean = false;
             break;
           }
+          if (spot_policy == SpotPolicy::kConvertToProcess &&
+              scrub_transparency && tr.space == Space::kDeviceN) {
+            all_text_clean = false;
+            break;
+          }
           const double asc = tr.font_size;
           double dx0 = 0.0, dx1 = tr.font_size;
           EstimateTextRunXSpan(tr, &dx0, &dx1);
@@ -6415,37 +6543,59 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
               out_stream += '\n';
             }
           }
-          for (const PaintObj& po : all_objects) {
-            if (po.subpaths.empty()) continue;
-            const std::string sp_name =
-                !po.cs_res_name.empty() ? po.cs_res_name : po.spot_name;
-            out_stream += EmitColor(po.space, po.color, sp_name) + "\n";
-            for (const auto& sp : po.subpaths) {
-              if (sp.size() < 3) continue;
-              out_stream += Fmt(sp[0].x) + " " + Fmt(sp[0].y) + " m\n";
-              for (size_t i = 1; i < sp.size(); ++i) {
-                out_stream += Fmt(sp[i].x) + " " + Fmt(sp[i].y) + " l\n";
+          // PF-01 & PF-02: Merge-emit all_objects and text_runs in exact
+          // z_order while restoring each item's flattened ClipLayer stack.
+          size_t oi = 0;
+          size_t ti = 0;
+          while (oi < all_objects.size() || ti < text_runs.size()) {
+            const bool emit_obj =
+                oi < all_objects.size() &&
+                (ti >= text_runs.size() ||
+                 all_objects[oi].z_order <= text_runs[ti].z_order);
+            if (emit_obj) {
+              const PaintObj& po = all_objects[oi++];
+              if (po.subpaths.empty()) continue;
+              const std::string sp_name =
+                  !po.cs_res_name.empty() ? po.cs_res_name : po.spot_name;
+              const bool has_clip = !po.clips.empty();
+              if (has_clip) {
+                out_stream += "q\n" + EmitClipLayers(po.clips);
               }
-              out_stream += "h\n";
-            }
-            out_stream += po.even_odd ? "f*\n" : "f\n";
-          }
-          for (const auto& tr : text_runs) {
-            const std::string tr_sp_ref =
-                !tr.cs_res_name.empty() ? tr.cs_res_name : tr.spot_name;
-            out_stream += "q " + EmitColor(tr.space, tr.color, tr_sp_ref) +
-                          " BT /" + tr.font_name + " " + Fmt(tr.font_size) +
-                          " Tf " + Fmt(tr.tm[0]) + " " + Fmt(tr.tm[1]) + " " +
-                          Fmt(tr.tm[2]) + " " + Fmt(tr.tm[3]) + " " +
-                          Fmt(tr.tm[4]) + " " + Fmt(tr.tm[5]) + " Tm ";
-            if (!tr.raw_show.empty()) {
-              out_stream += tr.raw_show + " TJ";
-            } else if (tr.hex_glyphs) {
-              out_stream += GlyphHexString(tr.glyphs) + " Tj";
+              out_stream += EmitColor(po.space, po.color, sp_name) + "\n";
+              for (const auto& sp : po.subpaths) {
+                if (sp.size() < 3) continue;
+                out_stream += Fmt(sp[0].x) + " " + Fmt(sp[0].y) + " m\n";
+                for (size_t i = 1; i < sp.size(); ++i) {
+                  out_stream += Fmt(sp[i].x) + " " + Fmt(sp[i].y) + " l\n";
+                }
+                out_stream += "h\n";
+              }
+              out_stream += po.even_odd ? "f*\n" : "f\n";
+              if (has_clip) {
+                out_stream += "Q\n";
+              }
             } else {
-              out_stream += GlyphString(tr.glyphs) + " Tj";
+              const auto& tr = text_runs[ti++];
+              const std::string tr_sp_ref =
+                  !tr.cs_res_name.empty() ? tr.cs_res_name : tr.spot_name;
+              out_stream += "q ";
+              if (!tr.clips.empty()) {
+                out_stream += EmitClipLayers(tr.clips);
+              }
+              out_stream += EmitColor(tr.space, tr.color, tr_sp_ref) +
+                            " BT /" + tr.font_name + " " + Fmt(tr.font_size) +
+                            " Tf " + Fmt(tr.tm[0]) + " " + Fmt(tr.tm[1]) + " " +
+                            Fmt(tr.tm[2]) + " " + Fmt(tr.tm[3]) + " " +
+                            Fmt(tr.tm[4]) + " " + Fmt(tr.tm[5]) + " Tm ";
+              if (!tr.raw_show.empty()) {
+                out_stream += tr.raw_show + " TJ";
+              } else if (tr.hex_glyphs) {
+                out_stream += GlyphHexString(tr.glyphs) + " Tj";
+              } else {
+                out_stream += GlyphString(tr.glyphs) + " Tj";
+              }
+              out_stream += " ET Q\n";
             }
-            out_stream += " ET Q\n";
           }
           page_rewritten = true;
           Obj* first = content_objs.front();

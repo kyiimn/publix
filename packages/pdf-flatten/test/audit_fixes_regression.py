@@ -76,6 +76,18 @@ def to_qdf(tmp: str, name: str, pdf_path: str) -> bytes:
     return open(qp, "rb").read()
 
 
+FORBIDDEN_TRANSP_KEYS = (b"/BM", b"/SMask", b"/Group", b"/ca", b"/CA", b"/AIS")
+
+
+def assert_x1a_clean(name: str, q: bytes) -> None:
+    for key in FORBIDDEN_TRANSP_KEYS:
+        pat = re.escape(key) + rb"(?![A-Za-z0-9_])"
+        assert not re.search(pat, q), f"{name}: leaked forbidden key {key.decode()}"
+    assert not re.search(rb"(?<![A-Za-z0-9_])(rg|RG)(?![A-Za-z0-9_])", q), (
+        f"{name}: leaked DeviceRGB operator (rg/RG)"
+    )
+
+
 def render_tiff32nc(tmp: str, name: str, pdf_path: str, dpi: int = 72) -> Image.Image:
     tif = os.path.join(tmp, f"{name}.tif")
     r = subprocess.run(
@@ -344,9 +356,198 @@ def main() -> int:
         assert b"0.5 0.4 0.1 0 k" in q_lut, (
             f"A2: FunctionType 0 midpoint fell back to linear approx! q={q_lut.decode('latin1')}"
         )
-        print("PASS [8/8] Approx 2: FunctionType 0 exact non-linear midpoint (0.5 0.4 0.1 0 k)")
+        print("PASS [8/13] Approx 2: FunctionType 0 exact non-linear midpoint (0.5 0.4 0.1 0 k)")
 
-    print("ALL 8 AUDIT-FIX REGRESSION CHECKS PASSED")
+        # 9. Check 9 (PF-01): WU-09 preserves ClipLayer (W n and W* n) for both
+        #    PaintObj and TextRun.
+        s_pf01 = (
+            b"q 60 0 0 60 20 200 cm /Im1 Do Q\n"
+            b"q 100 20 40 40 re W n 0 1 0 0 k 100 20 120 40 re f Q\n"
+            b"q 100 80 60 40 re 120 90 20 20 re W* n 1 0 0 0 k 100 80 60 40 re f Q\n"
+            b"q 20 20 25 20 re W n 0 0 0 1 k BT /F1 24 Tf 1 0 0 1 20 22 Tm (CLIPTXT) Tj ET Q\n"
+        )
+        pdf_pf01 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] "
+            b"/Resources << /XObject << /Im1 5 0 R >> /Font << /F1 7 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s_pf01),
+            stream_obj(rgb_img, b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /SMask 6 0 R"),
+            stream_obj(smask_img, b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode"),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        ])
+        r, out_pf01 = run_flatten(bin_path, tmp, "pf01_clips", pdf_pf01, extra_args=["--scrub-transparency"])
+        assert r.returncode == 0, f"PF-01 failed: {r.stderr}"
+        q_pf01 = to_qdf(tmp, "pf01_clips", out_pf01)
+        assert_x1a_clean("pf01_clips", q_pf01)
+        assert b"W n" in q_pf01 and b"W* n" in q_pf01, "PF-01: W n / W* n clip operators dropped"
+        im_pf01 = render_tiff32nc(tmp, "pf01_clips", out_pf01)
+        # Inside W n clip: page (120, 40) -> img (120, 260) should be Magenta
+        # Outside W n clip: page (180, 40) -> img (180, 260) must stay white
+        in_m = list(im_pf01.getpixel((120, 260)))
+        out_m = list(im_pf01.getpixel((180, 260)))
+        assert in_m[1] > 200 and max(out_m) <= 5, f"PF-01: W n clip leak in={in_m} out={out_m}"
+        # Inside W* n hole: page (130, 100) -> img (130, 200) must stay white
+        # Outside hole (ring): page (108, 100) -> img (108, 200) should be Cyan
+        hole_px = list(im_pf01.getpixel((130, 200)))
+        ring_px = list(im_pf01.getpixel((108, 200)))
+        assert ring_px[0] > 200 and max(hole_px) <= 5, f"PF-01: W* n hole leak ring={ring_px} hole={hole_px}"
+        # Clipped text outside clip box at page (70, 30) -> img (70, 270) must stay white
+        txt_out = list(im_pf01.getpixel((70, 270)))
+        assert max(txt_out) <= 5, f"PF-01: clipped text leaked outside clip: {txt_out}"
+        print(f"PASS [9/13] PF-01: WU-09 W n / W* n clips preserved (ring={ring_px}, hole={hole_px}, txt_out={txt_out})")
+
+        # 10. Check 10 (PF-02): WU-09 z_order merge preserves opaque rect over text.
+        s_pf02 = (
+            b"q 60 0 0 60 20 200 cm /Im1 Do Q\n"
+            b"q 0 0 0 1 k BT /F1 36 Tf 1 0 0 1 20 30 Tm (MMMM) Tj ET Q\n"
+            b"q 1 0 0 0 k 10 20 180 50 re f Q\n"
+        )
+        pdf_pf02 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] "
+            b"/Resources << /XObject << /Im1 5 0 R >> /Font << /F1 7 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s_pf02),
+            stream_obj(rgb_img, b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /SMask 6 0 R"),
+            stream_obj(smask_img, b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode"),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        ])
+        r, out_pf02 = run_flatten(bin_path, tmp, "pf02_zorder", pdf_pf02, extra_args=["--scrub-transparency"])
+        assert r.returncode == 0, f"PF-02 failed: {r.stderr}"
+        q_pf02 = to_qdf(tmp, "pf02_zorder", out_pf02)
+        assert_x1a_clean("pf02_zorder", q_pf02)
+        im_pf02 = render_tiff32nc(tmp, "pf02_zorder", out_pf02)
+        # Entire covered box page (20..180, 25..60) -> img (20..180, 240..275) must be pure Cyan
+        crop = im_pf02.crop((20, 240, 180, 275))
+        max_k = max(px[3] for px in crop.getdata())
+        min_c = min(px[0] for px in crop.getdata())
+        assert max_k <= 5 and min_c >= 250, f"PF-02: text drew on top of covering rect (min_c={min_c}, max_k={max_k})"
+        print(f"PASS [10/13] PF-02: WU-09 z_order merge keeps covering rect above text (min_c={min_c}, max_k={max_k})")
+
+        # 11. Check 11 (PF-03): FU-01 ISO 32000-1 Table 137 non-separable blend
+        #     (/BM /Hue and /BM /Luminosity) on CMYK backdrop.
+        # Backdrop: C=0.2 M=0.8 Y=0.1 K=0.1 -> complement rgb=(0.8, 0.2, 0.9)
+        # Source:   C=0.9 M=0.1 Y=0.5 K=0.6 -> complement rgb=(0.1, 0.9, 0.5)
+        # Expected Lum(bg) = 0.3*0.8 + 0.59*0.2 + 0.11*0.9 = 0.457
+        # Expected Lum(src) = 0.3*0.1 + 0.59*0.9 + 0.11*0.5 = 0.616
+        # For /BM /Luminosity at alpha=1.0: C,M,Y = 1 - SetLum(cb, Lum(src)), K = 0.6
+        def lum(c):
+            return 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]
+
+        def clip_color(c):
+            l = lum(c)
+            n = min(c)
+            x = max(c)
+            out = list(c)
+            if n < 0.0:
+                out = [l + (((v - l) * l) / (l - n)) for v in out]
+            if x > 1.0:
+                out = [l + (((v - l) * (1.0 - l)) / (x - l)) for v in out]
+            return out
+
+        def set_lum(c, l_target):
+            d = l_target - lum(c)
+            return clip_color([v + d for v in c])
+
+        cb3 = [1.0 - 0.2, 1.0 - 0.8, 1.0 - 0.1]
+        cs3 = [1.0 - 0.9, 1.0 - 0.1, 1.0 - 0.5]
+        exp_lum_b3 = [1.0 - v for v in set_lum(cb3, lum(cs3))]
+        exp_lum_cmyk = [exp_lum_b3[0], exp_lum_b3[1], exp_lum_b3[2], 0.6]
+        s_pf03 = (
+            b"0.2 0.8 0.1 0.1 k 0 0 240 120 re f\n"
+            b"q /GS_LUM gs 0.9 0.1 0.5 0.6 k BT /F1 36 Tf 1 0 0 1 20 20 Tm (II) Tj ET Q\n"
+            b"q /GS_HUE gs 0.9 0.1 0.5 0.6 k BT /F1 36 Tf 1 0 0 1 120 20 Tm (II) Tj ET Q\n"
+        )
+        pdf_pf03 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 240 120] "
+            b"/Resources << /ExtGState << /GS_LUM 5 0 R /GS_HUE 6 0 R >> "
+            b"/Font << /F1 7 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s_pf03),
+            b"<< /Type /ExtGState /ca 1 /BM /Luminosity >>",
+            b"<< /Type /ExtGState /ca 1 /BM /Hue >>",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        ])
+        r, out_pf03 = run_flatten(bin_path, tmp, "pf03_nonsep", pdf_pf03, extra_args=["--scrub-transparency"])
+        assert r.returncode == 0, f"PF-03 failed: {r.stderr}"
+        q_pf03 = to_qdf(tmp, "pf03_nonsep", out_pf03)
+        assert_x1a_clean("pf03_nonsep", q_pf03)
+        # Check emitted CMYK operator for Luminosity matches Table 137 within 0.01
+        cmyk_ops = [
+            [float(x) for x in m.groups()]
+            for m in re.finditer(rb"([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s+k", q_pf03)
+        ]
+        assert any(
+            max(abs(op[i] - exp_lum_cmyk[i]) for i in range(4)) <= 0.01
+            for op in cmyk_ops
+        ), f"PF-03: missing Table 137 Luminosity CMYK {exp_lum_cmyk} in {cmyk_ops}"
+        print(f"PASS [11/13] PF-03: FU-01 Table 137 non-separable Hue/Luminosity (exp={[round(x,3) for x in exp_lum_cmyk]})")
+
+        # 12. Check 12 (PF-04): --spot-policy convert-to-process converts WU-09
+        #     Type 0 & Type 4 Separation TextRun using exact function evaluation.
+        lut_t0 = bytes([0, 0, 0, 0, 0, 204, 51, 0, 0, 255, 255, 0])  # t=0.5 -> (0, 0.8, 0.2, 0)
+        ps_t4 = b"{ 0 exch dup 0.8 mul exch 0.5 mul 0 }"  # t=0.5 -> (0, 0.4, 0.25, 0)
+        s_pf04 = (
+            b"q 60 0 0 60 20 200 cm /Im1 Do Q\n"
+            b"q /CS0 cs 0.5 scn BT /F1 14 Tf 1 0 0 1 20 40 Tm (SPOTZERO) Tj ET Q\n"
+            b"q /CS4 cs 0.5 scn BT /F1 14 Tf 1 0 0 1 20 80 Tm (SPOTFOUR) Tj ET Q\n"
+        )
+        pdf_pf04 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] "
+            b"/Resources << /XObject << /Im1 5 0 R >> /Font << /F1 7 0 R >> "
+            b"/ColorSpace << /CS0 8 0 R /CS4 10 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s_pf04),
+            stream_obj(rgb_img, b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /SMask 6 0 R"),
+            stream_obj(smask_img, b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode"),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            b"[/Separation /SpotT0 /DeviceCMYK 9 0 R]",
+            stream_obj(lut_t0, b"/FunctionType 0 /Domain [0 1] /Range [0 1 0 1 0 1 0 1] /Size [3] /BitsPerSample 8"),
+            b"[/Separation /SpotT4 /DeviceCMYK 11 0 R]",
+            stream_obj(ps_t4, b"/FunctionType 4 /Domain [0 1] /Range [0 1 0 1 0 1 0 1]"),
+        ])
+        r, out_pf04 = run_flatten(
+            bin_path, tmp, "pf04_spot_text", pdf_pf04,
+            extra_args=["--scrub-transparency", "--spot-policy", "convert-to-process"],
+        )
+        assert r.returncode == 0, f"PF-04 failed: {r.stderr}"
+        q_pf04 = to_qdf(tmp, "pf04_spot_text", out_pf04)
+        assert_x1a_clean("pf04_spot_text", q_pf04)
+        m_stream = re.search(rb"%% Contents for page 1\n.*?stream\n(.*?)\nendstream", q_pf04, re.S)
+        assert m_stream, "PF-04: missing page 1 content stream"
+        st_pf04 = m_stream.group(1)
+        assert b" scn" not in st_pf04 and b" cs" not in st_pf04, f"PF-04: spot operator remained: {st_pf04!r}"
+        assert b"0 0.8 0.2 0 k" in st_pf04 and b"0 0.4 0.25 0 k" in st_pf04, (
+            f"PF-04: exact Type 0/4 CMYK missing from text stream: {st_pf04!r}"
+        )
+        txt_pf04 = subprocess.run(["pdftotext", out_pf04, "-"], capture_output=True, text=True).stdout
+        assert "SPOTZERO" in txt_pf04 and "SPOTFOUR" in txt_pf04, f"PF-04: text rasterized: {txt_pf04!r}"
+        print("PASS [12/13] PF-04: WU-09 spot TextRun Type 0/4 converted to exact DeviceCMYK vectors")
+
+        # 13. Check 13 (PF-05): Indirect /Resources with leading whitespace/newline
+        #     and no /XObject dict must insert /XObject cleanly after "<<".
+        s_pf05 = b"/GS1 gs 1 0 0 0 k 0 0 80 80 re f\n"
+        pdf_pf05 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 120 120] /Resources 5 0 R /Contents 4 0 R >>",
+            stream_obj(s_pf05),
+            b"  \n<< /ExtGState << /GS1 6 0 R >> >>",
+            b"<< /Type /ExtGState /ca 0.5 /BM /Multiply >>",
+        ])
+        r, out_pf05 = run_flatten(bin_path, tmp, "pf05_ws_res", pdf_pf05, extra_args=["--scrub-transparency"])
+        assert r.returncode == 0, f"PF-05 failed: {r.stderr}"
+        q_pf05 = to_qdf(tmp, "pf05_ws_res", out_pf05)
+        assert_x1a_clean("pf05_ws_res", q_pf05)
+        im_pf05 = render_tiff32nc(tmp, "pf05_ws_res", out_pf05)
+        px_pf05 = list(im_pf05.getpixel((40, 80)))
+        assert px_pf05[0] > 100, f"PF-05: rendered output missing expected cyan ink: {px_pf05}"
+        print(f"PASS [13/13] PF-05: indirect /Resources with leading whitespace handled cleanly (px={px_pf05})")
+
+    print("ALL 13 AUDIT-FIX REGRESSION CHECKS PASSED")
     return 0
 
 
