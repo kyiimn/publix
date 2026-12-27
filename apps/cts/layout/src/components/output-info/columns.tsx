@@ -34,10 +34,10 @@ const renderPrintMarks = (row: OutputInfoResponse): string => {
 };
 
 /**
- * Formats the PDF standard column, including the selected PDF/X-4 or PDF/X-1a:2001 output intent.
+ * Formats the PDF standard column, including the selected PDF/X-4 or PDF/X-1a:2001 output intent and spot-colour policy.
  *
  * @param row - Output info row.
- * @returns Display label for PDF standard and intent.
+ * @returns Display label for PDF standard, intent, and spot-colour policy.
  * @throws This function does not throw.
  */
 const formatPdfStandard = (row: OutputInfoResponse): string =>

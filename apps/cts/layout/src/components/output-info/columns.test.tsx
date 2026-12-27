@@ -1,7 +1,10 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { OutputInfoResponse } from '@publix/cts-dto';
-import { PDF_OUTPUT_INTENT_PRESET_LABELS } from '@publix/dto';
+import {
+  PDF_OUTPUT_INTENT_PRESET_LABELS,
+  SPOT_COLOR_POLICY_LABELS,
+} from '@publix/dto';
 import { DataTable } from '@publix/ui';
 import { columns } from './columns';
 
@@ -34,7 +37,7 @@ const makeOutputInfo = (
 });
 
 describe('output-info columns', () => {
-  it('renders PDF/X-1a:2001, PDF/X-4, and NONE labels with ICC intent', () => {
+  it('renders PDF/X-1a:2001, PDF/X-4, and NONE labels with ICC intent and spot policy', () => {
     render(
       <DataTable
         columns={columns}
@@ -44,6 +47,7 @@ describe('output-info columns', () => {
             name: 'X1A 행',
             pdfStandard: 'PDFX1A',
             pdfx4OutputIntent: 'fogra39',
+            spotColorPolicy: 'preserve',
             pdfx1aFlattenDpi: 300,
             pdfx1aFlattenQuality: 100,
           }),
@@ -52,6 +56,7 @@ describe('output-info columns', () => {
             name: 'X4 행',
             pdfStandard: 'PDFX4',
             pdfx4OutputIntent: 'fogra39',
+            spotColorPolicy: 'convert-to-process',
           }),
           makeOutputInfo({
             uid: 'out-none',
@@ -73,8 +78,14 @@ describe('output-info columns', () => {
     if (x1aRow === null || x4Row === null || noneRow === null) return;
 
     const fograLabel = PDF_OUTPUT_INTENT_PRESET_LABELS.fogra39;
-    expect(within(x1aRow).getByText(`PDF/X-1a:2001 (${fograLabel})`)).toBeTruthy();
-    expect(within(x4Row).getByText(`PDF/X-4 (${fograLabel})`)).toBeTruthy();
+    const preserveLabel = SPOT_COLOR_POLICY_LABELS.preserve;
+    const convertLabel = SPOT_COLOR_POLICY_LABELS['convert-to-process'];
+    expect(
+      within(x1aRow).getByText(`PDF/X-1a:2001 (${fograLabel}, ${preserveLabel})`),
+    ).toBeTruthy();
+    expect(
+      within(x4Row).getByText(`PDF/X-4 (${fograLabel}, ${convertLabel})`),
+    ).toBeTruthy();
     expect(within(noneRow).getByText('없음')).toBeTruthy();
   });
 });
