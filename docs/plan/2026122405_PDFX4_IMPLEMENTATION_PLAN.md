@@ -3489,3 +3489,66 @@ _(신규 `packages/imaging` 표본 테스트 4파일, `packages/pdf-renderer` �
    - `pnpm --filter @publix/cts-pdf-gen test` — **7/7 파일, 77/77 통과**, `typecheck` 오류 0건.
    - `git diff --check` — 이상 없음.
    - 구현 변경 커밋: `648d91d3`.
+
+### 12.6 PDF/X-4 심층 감사 추가 결함 패치(EX-H01~EX-H12) 구현 및 검증 기록 (2026-12-28)
+
+> `648d91d3`/`b63b2ac6` 기준 심층 감사에서 도출된 **High 2건, Medium 8건, Low 6건**을 `EX-H01`~`EX-H11`로 구현·검증하고 구현 커밋 `87d79519`(`fix: harden PDF/X-4 and PDF/X-4p validation edge cases (EX-H01~EX-H11)`)으로 기록했다. 본 §12.6은 별도 문서 커밋으로 추가했다.
+
+1. **EX-H01 — `rg`/`RG` 피연산자 검증 (`rules.ts`, `rules.test.ts`):**
+   - `rg`/`RG`에 3개 피연산자 개수 및 유한 숫자 검증을 추가해 RGB OutputIntent에서도 잘못된 연산자를 `R-OPERATOR`로 검출한다. 기존 CMYK 테스트의 0-피연산자 `rg`/`RG` 호출은 유효한 3개 숫자 피연산자로 보정했다.
+   - 테스트: `1 0 rg`(2개)·`0 0 NaN RG` 위반, `0.1 0.2 0.3 rg` RGB 통과.
+
+2. **EX-H02 — `jp2c` codestream 필수화 (`jpx-parser.ts`, 합성 픽스처):**
+   - 최상위 `jp2c` 박스를 추적해 없으면 `Missing jp2c codestream box`, payload 0바이트면 `Empty jp2c codestream box`로 거부한다.
+   - `jpx-parser.test.ts`의 `buildSyntheticJp2` 및 수동 조립 JP2, `validate-pdfx4.test.ts`의 `buildJp2`/`noColr` 픽스처에 `jp2c`(SOC+EOC 4바이트)를 추가했다. EOF `lbox=0` 테스트는 마지막 최상위 박스인 `jp2c` 대상으로 변경했다.
+   - 테스트: missing/empty `jp2c` 음성 케이스.
+
+3. **EX-H03 — `cdef`/`jp2h`/`ftyp` 경계 검증 (`jpx-parser.ts`):**
+   - `cdef` 중복 박스(`Duplicate cdef box`), 허용 외 `Typ`(`Invalid cdef channelType`), 중복 `Cn`(`Duplicate cdef channelIndex`)을 거부한다.
+   - `readBoxHeader`에 `allowZeroLength`를 추가해 `jp2h` 내부 박스의 `lbox=0`을 `Nested box ... cannot use lbox=0`로 거부하고(최상위만 허용), `ftyp` major brand는 `'jp2 '` 및 `'jpx '`만 허용한다.
+   - 테스트: 중복 `cdef`, `Typ=3`, 중복 `Cn`, 중첩 `lbox=0`, `'jpm '` 브랜드 5개 음성 케이스.
+
+4. **EX-H04 — `/SMaskInData`와 `cdef` opacity 타입 (`rules.ts`, `validate-pdfx4.test.ts`):**
+   - `/SMaskInData 1`은 `Typ=1`, `/SMaskInData 2`는 `Typ=2`인 유효 범위 내 opacity 채널을 요구하고 불일치 시 `Image /SMaskInData N requires a JPX cdef opacity channel with Typ=N`으로 거부한다.
+   - 테스트: `SMaskInData=2` + `Typ=1` 불일치, `SMaskInData=1` + `cdef` 없음, `SMaskInData=2` + `Typ=2` 정상 통과.
+
+5. **EX-H05 — JPX `colr` 내장 ICC `R-CS-ICC-IDENT` (`rules.ts`, `pdf-resource-walker.ts`, 테스트):**
+   - `evaluateJpxImage`에 `outputIntentProfileId?: string` 4번째 인자를 추가하고 walker 호출부가 `ws.outputIntentProfileId`를 전달한다.
+   - `colr(meth=2|3)` CMYK ICC가 `inspectIccProfile`에서 유효하고 그 **ICC Profile ID**(`getIccProfileId`, OutputIntent `profileId`와 동일 계산 방식)가 OutputIntent profileId와 같으면 `R-CS-ICC-IDENT`를 발생시킨다. (`inspectIccProfile.md5Hex`와 `getIccProfileId`를 혼동하지 않도록 검증기·rule의 동일 필드를 비교했다.)
+   - 테스트: OutputIntent와 동일한 CMYK ICC를 `colr(meth=2)`에 내장한 JPX 이미지가 `R-CS-ICC-IDENT`로 거부됨을 확인.
+
+6. **EX-H06 — `evaluatePdfx4pProfileRef` 기준 통일 (`rules.ts`, `rules.test.ts`):**
+   - `PDFX4P_MIN_ICC_MAJOR_VERSION=1`을 추가해 `/ICCVersion` major `1..4`만 허용하고(0 거부), 구 URL 정규식을 제거해 공용 `isValidHttpUrl`을 사용한다.
+   - 테스트: major 0 거부, `http:///foo`·`https://x` 거부, `HTTPS://example.com/profile.icc`·`http://[::1]/profile.icc` 허용.
+
+7. **EX-H07 — IPv6 리터럴 호스트 허용 (`packages/core/http-url.ts`, 테스트):**
+   - `new URL()`이 유효성을 보장하는 `[...]` 호스트를 허용하는 분기를 추가했다.
+   - 테스트: `http://[::1]/profile.icc`, `https://[2001:db8::1]:8443/profile.icc`, 대문자 스킴 `HTTPS://example.com/...` 허용, `http://[]/a.icc` 거부.
+
+8. **EX-H08 — 승격기 `/ID[0]` hex 정규화·`/ICCVersion` 교차검증 (`promote-pdfx4p.ts`):**
+   - `extractInputChecksumBytes`가 `/ICCVersion` 바이트를 함께 반환하고, 로컬 ICC `iccVersionBytes`와 불일치 시 `PromotePdfx4p: /DestOutputProfileRef /ICCVersion (...) does not match ICC profile version (...)`로 차단한다.
+   - 원본 `/ID[0]`이 `PDFHexString`, `PDFString`(literal), 간접 `PDFRef`인 경우를 정규화해 hex string으로 보존하고 `/ID[1]`만 새 값으로 교체한다.
+   - 테스트: 리터럴 `(0123456789abcdef)` `/ID[0]` 승격 후 `<30313233343536373839616263646566>` 보존·검증 통과, `/ICCVersion <05000000>` 불일치 거부.
+
+9. **EX-H09 — `replaceXmpProperty` XML 정밀도 (`promote-pdfx4p.ts`, 테스트):**
+   - XML 주석 세그먼트를 스킵하고 비주석 세그먼트의 첫 매치만 교체한다. self-closing 태그(`<ns:Prop />`)는 요소 패턴에서 제외하며, 큰따옴표/작은따옴표 속성을 분리 매칭해 원래 따옴표 스타일을 보존한다.
+   - 테스트: 주석 내 가짜 `GTS_PDFXVersion` 보존 + 실제 요소 치환, self-closing 태그 보존 + 뒤 요소 치환, 작은따옴표 속성에 큰따옴표 포함 값 처리, self-closing 단독 미매칭.
+
+10. **EX-H10 — URL FileSpec ASCII 직렬화 (`stamp-pdfx4.ts`, 테스트):**
+    - `/DestOutputProfileRef /URLs[i] /F`를 `new URL(url).href` 기반 ASCII 퍼센트 인코딩 문자열로 직렬화한다.
+    - 테스트: `https://example.com/프로필.icc`가 `<FEFF...>`가 아닌 `https://example.com/%ED%94%84%EB%A1%9C%ED%95%84.icc`로 기록되고 `validatePdfx4` 통과.
+
+11. **EX-H11 — XMP 손상 시 PDF/X-4p 오진단 방지·`lookupDeep` 정리 (`validate-pdfx4.ts`, `image-to-pdf-snippet.ts`, 테스트):**
+    - XMP에서 `gtsPdfxVersion`을 얻지 못하면 `Info /GTS_PDFXVersion`을 부작위로 읽어 `PDF/X-4p`이면 conformance를 `PDF/X-4p`로 추론하고, `validateInfo`의 기대 GTS 값도 추론 conformance를 따르게 해 `DestOutputProfileRef is prohibited` 및 거짓 `V-INFO GTS_PDFXVersion` 오진단을 제거했다. XMP 손상 자체의 `V-XMP`는 유지된다.
+    - `lookupDeep`이 16-hop 초과 시 미해결 `PDFRef` 대신 `undefined`를 반환하도록 순환 참조와 일관화했다.
+    - 테스트: `rdf:Description`을 동일 길이 `rdf:BadElementX`로 손상시킨 PDF/X-4p에서 `V-XMP`는 보고되고 `DestOutputProfileRef is prohibited`·`R-PDFX4P-PROFILE-REF`·거짓 `V-INFO GTS_PDFXVersion`은 없음을 확인. 기존 18-hop `/Alternates` 테스트 유지.
+
+12. **EX-H12 — 전체 게이트 결과:**
+    - `pnpm --filter @publix/core test` — **11/11 파일, 46/46 통과**, `typecheck` 오류 0건.
+    - `pnpm --filter @publix/imaging test` — **24/24 파일, 251/251 통과**, `typecheck` 오류 0건.
+    - `pnpm --filter @publix/dtp-dto test` — **15/15 파일, 114/114 통과**, `typecheck` 오류 0건.
+    - `pnpm --filter @publix/pdf-renderer test` — **65/65 파일, 760/760 통과**, `typecheck` 오류 0건.
+    - `pnpm --filter @publix/dtp-pdf-gen test` — **4/4 파일, 45/45 통과**, `typecheck` 오류 0건.
+    - `pnpm --filter @publix/cts-pdf-gen test` — **7/7 파일, 77/77 통과**, `typecheck` 오류 0건.
+    - `git diff --check` — 이상 없음.
+    - 구현 변경 커밋: `87d79519`.
