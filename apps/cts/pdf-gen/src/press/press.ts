@@ -95,9 +95,6 @@ export const generatePressPdf = async (target: PrintControlTarget): Promise<void
   const tempPaths: string[] = [];
 
   try {
-    let pressStorageSourcePath: string;
-    let pressDeliveryPath: string;
-
     const rawPressTarget = target.output?.enablePressPdf === true
       ? target.output.pressPdfTarget
       : null;
@@ -128,55 +125,17 @@ export const generatePressPdf = async (target: PrintControlTarget): Promise<void
       resolvedDeliveryOutputPath = { outputPath: join(baseRelativeDir, filename), filename };
     }
 
-    if (pdfx !== undefined && target.output?.enablePdf === true) {
-      if (parsedPressTarget === null) {
-        throw new Error(`PDF/X-4 output requires a valid pressPdfTarget (uid=${target.uid})`);
-      }
-      // Independent snapshots: renderer may mutate pageData/options in place.
-      const generalPageData = structuredClone(pageData);
-      const general = await generateDocumentPdf({
-        companyUid: target.companyUid,
-        pageData: generalPageData,
-        ...structuredClone(printMarksOption),
-      });
-      tempPaths.push(general.pdfPath);
-      pressStorageSourcePath = general.pdfPath;
-      // Always render & validate PDF/X-4 even for FTP targets so violations cannot bypass silently.
-      const pdfxPageData = structuredClone(pageData);
-      const pdfxResult = await generateDocumentPdf({
-        companyUid: target.companyUid,
-        pageData: pdfxPageData,
-        ...structuredClone(printMarksOption),
-        pdfx,
-      });
-      tempPaths.push(pdfxResult.pdfPath);
-      pressDeliveryPath = pdfxResult.pdfPath;
-    } else if (pdfx !== undefined) {
-      // Storage-only press-pdf rendering path: `pressPdfTarget` may intentionally be null
-      // when `enablePdf === false` (no separate delivery copy is required).
-      const pdfxResult = await generateDocumentPdf({
-        companyUid: target.companyUid,
-        pageData,
-        ...printMarksOption,
-        pdfx,
-      });
-      tempPaths.push(pdfxResult.pdfPath);
-      pressStorageSourcePath = pdfxResult.pdfPath;
-      pressDeliveryPath = pdfxResult.pdfPath;
-    } else {
-      const general = await generateDocumentPdf({
-        companyUid: target.companyUid,
-        pageData,
-        ...printMarksOption,
-      });
-      tempPaths.push(general.pdfPath);
-      pressStorageSourcePath = general.pdfPath;
-      pressDeliveryPath = general.pdfPath;
-    }
+    const rendered = await generateDocumentPdf({
+      companyUid: target.companyUid,
+      pageData,
+      ...printMarksOption,
+      ...(pdfx !== undefined && { pdfx }),
+    });
+    tempPaths.push(rendered.pdfPath);
 
     const savedPaths: string[] = [];
     const pressPdfPath = buildStoragePath('press-pdf', target.companyUid, target.uid, 'pdf', { pubDate: target.pubDate });
-    await storage.copyRaw(pressPdfPath, pressStorageSourcePath);
+    await storage.copyRaw(pressPdfPath, rendered.pdfPath);
     savedPaths.push(pressPdfPath);
     logger.log('Press PDF saved to storage', { path: pressPdfPath });
 
@@ -184,7 +143,7 @@ export const generatePressPdf = async (target: PrintControlTarget): Promise<void
       if (resolvedDeliveryOutputPath !== null) {
         const { outputPath, filename } = resolvedDeliveryOutputPath;
         try {
-          await storage.copyRaw(outputPath, pressDeliveryPath);
+          await storage.copyRaw(outputPath, rendered.pdfPath);
           savedPaths.push(outputPath);
         } catch (deliveryError) {
           await storage.delete(pressPdfPath).catch((deleteError: unknown) => {
@@ -197,36 +156,10 @@ export const generatePressPdf = async (target: PrintControlTarget): Promise<void
         }
         logger.log('Press PDF copied to output', { path: outputPath, filename });
       } else if (parsedPressTarget !== null && parsedPressTarget.type === 'FTP') {
-        if (pdfx !== undefined && target.output.enablePdf === true) {
-          const pdfx4ArchivePath = buildStoragePath(
-            'press-pdf',
-            target.companyUid,
-            `${target.uid}-pdfx4`,
-            'pdf',
-            { pubDate: target.pubDate },
-          );
-          try {
-            await storage.copyRaw(pdfx4ArchivePath, pressDeliveryPath);
-            savedPaths.push(pdfx4ArchivePath);
-          } catch (archiveError) {
-            await storage.delete(pressPdfPath).catch((deleteError: unknown) => {
-              logger.warn('Failed to roll back press PDF after PDF/X-4 archive failure', {
-                path: pressPdfPath,
-                error: formatErrorMessage(deleteError),
-              });
-            });
-            throw archiveError;
-          }
-          logger.warn(
-            'FTP target not yet implemented; skipping delivery copy and archiving validated PDF/X-4 artifact',
-            { uid: target.uid, enablePdf: target.output.enablePdf, pdfStandard, pdfx4ArchivePath },
-          );
-        } else {
-          logger.warn(
-            'FTP target not yet implemented; skipping delivery copy',
-            { uid: target.uid, enablePdf: target.output.enablePdf, pdfStandard },
-          );
-        }
+        logger.warn(
+          'FTP target not yet implemented; skipping delivery copy',
+          { uid: target.uid, enablePdf: target.output.enablePdf, pdfStandard },
+        );
       } else {
         logger.warn('Press PDF enabled without pressPdfTarget; skipping delivery copy', {
           uid: target.uid,

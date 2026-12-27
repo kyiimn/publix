@@ -59,11 +59,9 @@ Below is a flow diagram showing the whole pipeline at a glance.
               │ renderPdf()                    │
               │ (pdf-lib + @publix/imaging) │
               │  ├─ normal: single render      │
-              │  ├─ PDF/X-4 only: validated X-4│
-              │  └─ PDF/X-4 + enablePdf:       │
-              │     dual render (general PDF   │
-              │     for press-pdf + validated  │
-              │     PDF/X-4 for press delivery)│
+              │  └─ PDF/X-4: single validated  │
+              │     X-4 render (press-pdf +    │
+              │     press delivery)            │
               └───────────────┬───────────────┘
                               │
                               ▼
@@ -1730,7 +1728,7 @@ It is split into year/month/day based on `pubDate`.
 
 ```typescript
 const pressPdfPath = buildStoragePath('press-pdf', target.companyUid, target.uid, 'pdf', { pubDate: target.pubDate });
-await storage.copyRaw(pressPdfPath, pressStorageSourcePath); // streaming copy — the PDF is never buffered whole
+await storage.copyRaw(pressPdfPath, rendered.pdfPath); // streaming copy — the PDF is never buffered whole
 ```
 
 ### 6.2 Output Copy
@@ -1768,19 +1766,27 @@ if (hasLocalPressDelivery) {
   resolvedDeliveryOutputPath = { outputPath: join(baseRelativeDir, filename), filename };
 }
 
-// When PDF/X-4 AND enablePdf are both enabled, `pressStorageSourcePath` holds the
-// general PDF (PC conversion input) and `pressDeliveryPath` holds the validated PDF/X-4.
-// Otherwise both point to the single rendered PDF (PDF/X-4 when pdfx is set, else general).
+// Single render: PDF/X-4 (when configured) produces the validated PDF/X-4, and that
+// same file is stored to press-pdf and copied to the press output target.
+const rendered = await generateDocumentPdf({
+  companyUid: target.companyUid,
+  pageData,
+  ...printMarksOption,
+  ...(pdfx !== undefined && { pdfx }),
+});
+tempPaths.push(rendered.pdfPath);
+
 const savedPaths: string[] = [];
 const pressPdfPath = buildStoragePath('press-pdf', target.companyUid, target.uid, 'pdf', { pubDate: target.pubDate });
-await storage.copyRaw(pressPdfPath, pressStorageSourcePath);
+await storage.copyRaw(pressPdfPath, rendered.pdfPath);
 savedPaths.push(pressPdfPath);
+logger.log('Press PDF saved to storage', { path: pressPdfPath });
 
 if (target.output?.enablePressPdf === true) {
   if (resolvedDeliveryOutputPath !== null) {
     const { outputPath, filename } = resolvedDeliveryOutputPath;
     try {
-      await storage.copyRaw(outputPath, pressDeliveryPath);
+      await storage.copyRaw(outputPath, rendered.pdfPath);
       savedPaths.push(outputPath);
     } catch (deliveryError) {
       await storage.delete(pressPdfPath).catch((deleteError: unknown) => {
@@ -1794,7 +1800,7 @@ if (target.output?.enablePressPdf === true) {
     logger.log('Press PDF copied to output', { path: outputPath, filename });
   } else if (parsedPressTarget !== null && parsedPressTarget.type === 'FTP') {
     logger.warn(
-      'FTP target not yet implemented; skipping delivery copy (validated PDF/X-4 artifact is not persisted when enablePdf is true)',
+      'FTP target not yet implemented; skipping delivery copy',
       { uid: target.uid, enablePdf: target.output.enablePdf, pdfStandard },
     );
   } else {
@@ -2076,7 +2082,7 @@ The key advantage of this structure is that it can reuse the layout engine's com
 3. Embedded artwork is linted (`lintPdfx4ArtworkDocument`) before `embedPdf`; page transparency `/Group` (including indirect `/CS`) is copied into the internal Form. Duplicate ICCBased streams are deduplicated by Profile ID (`deduplicateIccStreams`), never merging `DestOutputProfile`.
 4. `stampPdfx4` rewrites the classic-xref PDF with `%PDF-1.6`, catalog `/OutputIntents` + `/Metadata`, Info (`Producer`, dates, `/Trapped /False`, `/GTS_PDFXVersion (PDF/X-4)`), embedded ICC, uncompressed XMP packet and trailer `/ID`.
 5. `validatePdfx4` verifies header/xref/ID, OutputIntent/ICC, XMP, Info crosswalk, boxes, actions, resources/content and spot consistency without loading the whole file. Only validated output is returned; temporary files are cleaned on success or failure.
-6. Delivery: PDF/X-4 applies to press PDF only. With `enablePdf=true` (PC PDF) two independent renders are made from the same PrintControl snapshot: the general PDF is stored to `press-pdf/...` (the PC conversion input) while the validated PDF/X-4 goes to the press output target (and `pressPdfTarget` must be valid). When `pressPdfTarget.type === 'FTP'` and `enablePdf=true`, the PDF/X-4 artifact is still rendered and validated (so compliance violations fail the job), a `warn` log is emitted, and delivery copy is skipped — the validated PDF/X-4 artifact is **not** persisted anywhere because FTP delivery is not yet implemented (only the general PDF is saved to `press-pdf/...`). When `enablePdf=false && enablePressPdf=true && pressPdfTarget=null`, the pipeline intentionally takes a storage-only path: it renders and validates the PDF/X-4 file, stores it to `press-pdf/...`, logs a warning that delivery copy is skipped, and transitions to `COMPLETE`. Failed PDF/X-4 is never substituted by the general PDF. TIFF output stays in general mode. Proof output uses the general render path plus AD-7.
+6. Delivery: when `pdfStandard='PDFX4'`, a single validated PDF/X-4 render is used for both `press-pdf/...` and the press output target (regardless of `enablePdf`, so the PC PDF branch converts the PDF/X-4 file). When `pressPdfTarget.type === 'FTP'` or `pressPdfTarget=null` (with `enablePressPdf=true`), the PDF/X-4 is still rendered, validated, and stored to `press-pdf/...` (so compliance violations fail the job), a `warn` log is emitted, and the delivery copy is skipped because FTP delivery is not yet implemented. `enablePdf=false` only changes the next status (`COMPLETE`, `TIFF`, or `PDF`). Failed PDF/X-4 rendering never falls back to a general PDF. TIFF output stays in general mode (PDF/X-4 forbids TIFF). Proof output uses the general render path plus AD-7.
 
 ### 12.5 Known limitations (honest scope)
 
@@ -2086,4 +2092,4 @@ The key advantage of this structure is that it can reuse the layout engine's com
 - PDF-compatible `.ai` files go through ImageMagick (not Ghostscript) and are a known AD-7 limitation pending operational scan results.
 - `%PDF-1.6` is used for the header; the spec does not use the header version for conformance identification.
 - External commercial preflight (Acrobat Pro Preflight / callas pdfToolbox) is a manual one-time gate (A12/D3), not wired into runtime or CI.
-- FTP delivery is not yet implemented in `press.ts`: for `FTP` targets with `enablePdf=true` and `pdfStandard='PDFX4'`, the PDF/X-4 file is rendered and validated (so violations fail the job), a `warn` log is emitted, and the delivery copy is skipped without persisting the validated PDF/X-4 artifact.
+- FTP delivery is not yet implemented in `press.ts`: for `FTP` targets with `pdfStandard='PDFX4'`, the PDF/X-4 file is rendered, validated, and stored to `press-pdf/...`, a `warn` log is emitted, and the FTP delivery copy is skipped.

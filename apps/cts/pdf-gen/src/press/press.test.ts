@@ -198,14 +198,10 @@ describe('generatePressPdf', () => {
     expect(mockUpdateStatus).toHaveBeenLastCalledWith('pc-1', 'COMPLETE', 1);
   });
 
-  it('PDF/X-4 press+PC: 독립 입력으로 두 번 렌더링하고 일반 PDF는 press-pdf, X-4는 press 납품에 쓴다', async () => {
+  it('PDF/X-4 press+PC: 검증된 PDF/X-4 하나를 press-pdf와 press 납품에 함께 사용한다', async () => {
     mockParseOutputTarget.mockReturnValueOnce({ type: 'LOCAL', filename: 'press' });
     mockLoadPdfx4OutputIntent.mockResolvedValue({ outputConditionIdentifier: 'FOGRA39', iccProfile: new Uint8Array([1]) });
-    const renderInputs: Array<Record<string, unknown>> = [];
-    mockGenerateDocumentPdf.mockImplementation(async (input: Record<string, unknown>) => {
-      renderInputs.push(input);
-      return { pdfPath: input.pdfx !== undefined ? '/tmp/x4.pdf' : '/tmp/general.pdf', pageCount: 1 };
-    });
+    mockGenerateDocumentPdf.mockResolvedValueOnce({ pdfPath: '/tmp/x4.pdf', pageCount: 1 });
     await generatePressPdf({
       ...baseTarget,
       output: {
@@ -221,26 +217,28 @@ describe('generatePressPdf', () => {
         pdfx4OutputIntent: 'fogra39',
       },
     });
-    expect(renderInputs).toHaveLength(2);
-    expect(renderInputs[0]?.pageData).not.toBe(renderInputs[1]?.pageData);
-    expect(renderInputs[0]?.pageData).not.toBe(fakePageData);
-    expect(renderInputs[0]?.pdfx).toBeUndefined();
-    expect(renderInputs[1]?.pdfx).toEqual({
+    expect(mockGenerateDocumentPdf).toHaveBeenCalledTimes(1);
+    const renderArg = mockGenerateDocumentPdf.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(renderArg.pdfx).toEqual({
       outputIntent: { outputConditionIdentifier: 'FOGRA39', iccProfile: new Uint8Array([1]) },
       documentTitle: 'pc-1',
       documentKey: 'pc-1@1',
     });
-    // press-pdf 저장은 PC 변환용 일반 PDF
-    expect(mockCopyRaw.mock.calls[0]?.[1]).toBe('/tmp/general.pdf');
-    // press 납품은 검증된 PDF/X-4
+    expect(mockCopyRaw).toHaveBeenCalledTimes(2);
+    expect(mockCopyRaw).toHaveBeenNthCalledWith(
+      1,
+      'press-pdf/comp-1/2026/11/29/pc-1.pdf',
+      '/tmp/x4.pdf',
+    );
     expect(mockCopyRaw.mock.calls[1]?.[1]).toBe('/tmp/x4.pdf');
+    expect(String(mockCopyRaw.mock.calls[1]?.[0])).toContain('out.pdf');
     expect(mockUpdateStatus).toHaveBeenLastCalledWith('pc-1', 'PDF', 1);
   });
 
   it('PDF/X-4 렌더 실패 시 완료 전이·납품 복사 없이 실패한다', async () => {
     mockParseOutputTarget.mockReturnValue({ type: 'LOCAL', filename: 'press' });
     mockLoadPdfx4OutputIntent.mockResolvedValue({ outputConditionIdentifier: 'FOGRA39', iccProfile: new Uint8Array([1]) });
-    mockGenerateDocumentPdf.mockResolvedValueOnce({ pdfPath: '/tmp/general.pdf', pageCount: 1 }).mockRejectedValueOnce(new Error('x4 fail'));
+    mockGenerateDocumentPdf.mockRejectedValueOnce(new Error('x4 fail'));
     await expect(generatePressPdf({
       ...baseTarget,
       output: {
@@ -358,9 +356,7 @@ describe('generatePressPdf', () => {
   it('납품 복사 실패 시 이미 저장된 press-pdf를 롤백 삭제하고 이후 재시도가 성공한다', async () => {
     mockParseOutputTarget.mockReturnValue({ type: 'LOCAL', filename: 'press' });
     mockLoadPdfx4OutputIntent.mockResolvedValue({ outputConditionIdentifier: 'FOGRA39', iccProfile: new Uint8Array([1]) });
-    mockGenerateDocumentPdf
-      .mockResolvedValueOnce({ pdfPath: '/tmp/general-1.pdf', pageCount: 1 })
-      .mockResolvedValueOnce({ pdfPath: '/tmp/x4-1.pdf', pageCount: 1 });
+    mockGenerateDocumentPdf.mockResolvedValue({ pdfPath: '/tmp/x4.pdf', pageCount: 1 });
     mockCopyRaw
       .mockResolvedValueOnce(undefined)
       .mockRejectedValueOnce(new Error('delivery disk full'));
@@ -392,9 +388,6 @@ describe('generatePressPdf', () => {
     mockCopyRaw.mockResolvedValue(undefined);
     mockUpdateStatus.mockReset();
     mockUpdateStatus.mockResolvedValue(undefined);
-    mockGenerateDocumentPdf
-      .mockResolvedValueOnce({ pdfPath: '/tmp/general-2.pdf', pageCount: 1 })
-      .mockResolvedValueOnce({ pdfPath: '/tmp/x4-2.pdf', pageCount: 1 });
 
     await generatePressPdf(target);
     expect(mockCopyRaw).toHaveBeenCalledTimes(2);
@@ -423,17 +416,13 @@ describe('generatePressPdf', () => {
   });
 
   it('성공 및 실패 시 실제 임시 PDF 파일을 정리한다', async () => {
-    const generalTmp = join(tmpdir(), `press-test-general-${randomUUID()}.pdf`);
     const x4Tmp = join(tmpdir(), `press-test-x4-${randomUUID()}.pdf`);
     const failTmp = join(tmpdir(), `press-test-fail-${randomUUID()}.pdf`);
     try {
-      await writeFile(generalTmp, 'general');
       await writeFile(x4Tmp, 'x4');
       mockParseOutputTarget.mockReturnValue({ type: 'LOCAL', filename: 'press' });
       mockLoadPdfx4OutputIntent.mockResolvedValue({ outputConditionIdentifier: 'FOGRA39', iccProfile: new Uint8Array([1]) });
-      mockGenerateDocumentPdf
-        .mockResolvedValueOnce({ pdfPath: generalTmp, pageCount: 1 })
-        .mockResolvedValueOnce({ pdfPath: x4Tmp, pageCount: 1 });
+      mockGenerateDocumentPdf.mockResolvedValueOnce({ pdfPath: x4Tmp, pageCount: 1 });
 
       await generatePressPdf({
         ...baseTarget,
@@ -451,7 +440,6 @@ describe('generatePressPdf', () => {
         },
       });
       expect(mockParseOutputTarget).toHaveBeenCalledWith({ type: 'LOCAL', filename: 'press' });
-      expect(existsSync(generalTmp)).toBe(false);
       expect(existsSync(x4Tmp)).toBe(false);
 
       await writeFile(failTmp, 'fail');
@@ -460,7 +448,7 @@ describe('generatePressPdf', () => {
       await expect(generatePressPdf(baseTarget)).rejects.toThrow('copy failed');
       expect(existsSync(failTmp)).toBe(false);
     } finally {
-      await Promise.all([generalTmp, x4Tmp, failTmp].map((p) => unlink(p).catch(() => undefined)));
+      await Promise.all([x4Tmp, failTmp].map((p) => unlink(p).catch(() => undefined)));
     }
   });
 
@@ -559,14 +547,15 @@ describe('generatePressPdf', () => {
     });
   });
 
-  it('커스텀 PDFX4_ICC_DIR 환경변수를 사용하고, pressPdfTarget=null/FTP·printMarks 복제 독립성을 보장한다', async () => {
+  it('커스텀 PDFX4_ICC_DIR 환경변수를 사용하고, pressPdfTarget=null/FTP에서도 PDF/X-4를 press-pdf에 저장하고 납품 복사만 건너뛴다', async () => {
     const previous = process.env.PDFX4_ICC_DIR;
     process.env.PDFX4_ICC_DIR = '/custom/icc';
     mockLoadPdfx4OutputIntent.mockResolvedValue({ outputConditionIdentifier: 'FOGRA39', iccProfile: new Uint8Array([1]) });
     try {
-      // PDFX4 + enablePdf=true + pressPdfTarget=null -> throws
+      // PDFX4 + enablePdf=true + pressPdfTarget=null -> stores press-pdf, skips delivery copy
       mockParseOutputTarget.mockReturnValueOnce(null);
-      await expect(generatePressPdf({
+      mockGenerateDocumentPdf.mockResolvedValueOnce({ pdfPath: '/tmp/x4-null.pdf', pageCount: 1 });
+      await generatePressPdf({
         ...baseTarget,
         output: {
           enablePdf: true,
@@ -580,19 +569,26 @@ describe('generatePressPdf', () => {
           pdfStandardRaw: 'PDFX4',
           pdfx4OutputIntent: 'fogra39',
         },
-      })).rejects.toThrow(/pressPdfTarget/);
+      });
       expect(mockLoadPdfx4OutputIntent).toHaveBeenCalledWith({
         presetId: 'fogra39',
         iccDir: '/custom/icc',
       });
+      expect(mockGenerateDocumentPdf).toHaveBeenCalledTimes(1);
+      expect(mockCopyRaw).toHaveBeenCalledTimes(1);
+      expect(mockCopyRaw).toHaveBeenNthCalledWith(
+        1,
+        'press-pdf/comp-1/2026/11/29/pc-1.pdf',
+        '/tmp/x4-null.pdf',
+      );
+      expect(mockUpdateStatus).toHaveBeenLastCalledWith('pc-1', 'PDF', 1);
 
-      // PDFX4 + enablePdf=true + FTP -> renders both and skips local delivery copy
+      // PDFX4 + enablePdf=true + FTP -> renders once and skips local delivery copy
+      mockGenerateDocumentPdf.mockClear();
+      mockCopyRaw.mockClear();
+      mockUpdateStatus.mockClear();
       mockParseOutputTarget.mockReturnValueOnce({ type: 'FTP', filename: 'press' });
-      const renderInputs: Array<Record<string, unknown>> = [];
-      mockGenerateDocumentPdf.mockImplementation(async (input: Record<string, unknown>) => {
-        renderInputs.push(input);
-        return { pdfPath: input.pdfx !== undefined ? '/tmp/x4.pdf' : '/tmp/general.pdf', pageCount: 1 };
-      });
+      mockGenerateDocumentPdf.mockResolvedValueOnce({ pdfPath: '/tmp/x4-ftp.pdf', pageCount: 1 });
       await generatePressPdf({
         ...baseTarget,
         output: {
@@ -608,20 +604,18 @@ describe('generatePressPdf', () => {
           pdfx4OutputIntent: 'fogra39',
         },
       });
-      expect(renderInputs).toHaveLength(2);
-      expect(renderInputs[0]?.printMarks).not.toBe(renderInputs[1]?.printMarks);
-      expect(renderInputs[0]?.printMarks).toEqual({ cropMarks: true, bleedMarks: false });
-      expect(renderInputs[1]?.printMarks).toEqual({ cropMarks: true, bleedMarks: false });
-      expect(mockCopyRaw).toHaveBeenCalledTimes(2);
+      expect(mockGenerateDocumentPdf).toHaveBeenCalledTimes(1);
+      const renderArg = mockGenerateDocumentPdf.mock.calls[0]?.[0] as Record<string, unknown>;
+      expect(renderArg.printMarks).toEqual({ cropMarks: true, bleedMarks: false });
+      expect(renderArg.pdfx).toEqual(expect.objectContaining({
+        documentTitle: 'pc-1',
+        documentKey: 'pc-1@1',
+      }));
+      expect(mockCopyRaw).toHaveBeenCalledTimes(1);
       expect(mockCopyRaw).toHaveBeenNthCalledWith(
         1,
         'press-pdf/comp-1/2026/11/29/pc-1.pdf',
-        '/tmp/general.pdf',
-      );
-      expect(mockCopyRaw).toHaveBeenNthCalledWith(
-        2,
-        'press-pdf/comp-1/2026/11/29/pc-1-pdfx4.pdf',
-        '/tmp/x4.pdf',
+        '/tmp/x4-ftp.pdf',
       );
       expect(mockUpdateStatus).toHaveBeenLastCalledWith('pc-1', 'PDF', 1);
     } finally {
