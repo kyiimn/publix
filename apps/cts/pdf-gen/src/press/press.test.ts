@@ -102,6 +102,8 @@ describe('generatePressPdf', () => {
         tiffTarget: null,
         pdfStandardRaw: 'NONE',
         pdfx4OutputIntent: null,
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
       },
     });
 
@@ -126,6 +128,8 @@ describe('generatePressPdf', () => {
         tiffTarget: null,
         pdfStandardRaw: 'NONE',
         pdfx4OutputIntent: null,
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
       },
     });
 
@@ -159,6 +163,8 @@ describe('generatePressPdf', () => {
         tiffTarget: null,
         pdfStandardRaw: 'NONE',
         pdfx4OutputIntent: null,
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
       },
     });
     const secondArg = mockGenerateDocumentPdf.mock.calls[0]?.[0] as Record<string, unknown>;
@@ -182,6 +188,8 @@ describe('generatePressPdf', () => {
         tiffTarget: null,
         pdfStandardRaw: 'PDFX4',
         pdfx4OutputIntent: 'fogra39',
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
       },
     });
     expect(mockLoadPdfx4OutputIntent).toHaveBeenCalledWith(expect.objectContaining({ presetId: 'fogra39' }));
@@ -215,6 +223,8 @@ describe('generatePressPdf', () => {
         tiffTarget: null,
         pdfStandardRaw: 'PDFX4',
         pdfx4OutputIntent: 'fogra39',
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
       },
     });
     expect(mockGenerateDocumentPdf).toHaveBeenCalledTimes(1);
@@ -223,6 +233,7 @@ describe('generatePressPdf', () => {
       outputIntent: { outputConditionIdentifier: 'FOGRA39', iccProfile: new Uint8Array([1]) },
       documentTitle: 'pc-1',
       documentKey: 'pc-1@1',
+      qpdfCheck: false,
     });
     expect(mockCopyRaw).toHaveBeenCalledTimes(2);
     expect(mockCopyRaw).toHaveBeenNthCalledWith(
@@ -252,6 +263,8 @@ describe('generatePressPdf', () => {
         tiffTarget: null,
         pdfStandardRaw: 'PDFX4',
         pdfx4OutputIntent: 'fogra39',
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
       },
     })).rejects.toThrow('x4 fail');
     expect(mockCopyRaw).not.toHaveBeenCalled();
@@ -274,6 +287,8 @@ describe('generatePressPdf', () => {
         tiffTarget: null,
         pdfStandardRaw: 'PDFX4',
         pdfx4OutputIntent: 'fogra39',
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
       },
     })).rejects.toThrow('missing icc');
     expect(mockGenerateDocumentPdf).not.toHaveBeenCalled();
@@ -295,6 +310,8 @@ describe('generatePressPdf', () => {
         tiffTarget: { type: 'LOCAL', filename: 'tiff' },
         pdfStandardRaw: 'NONE',
         pdfx4OutputIntent: null,
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
       },
     });
     expect(mockGenerateDocumentPdf).toHaveBeenCalledTimes(1);
@@ -317,6 +334,8 @@ describe('generatePressPdf', () => {
         tiffTarget: { type: 'LOCAL', filename: 'tiff' },
         pdfStandardRaw: 'PDFX4',
         pdfx4OutputIntent: 'fogra39',
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
       },
     })).rejects.toThrow('PDF/X-4 output requires enablePressPdf=true and enableTiff=false (uid=pc-1)');
     await expect(generatePressPdf({
@@ -332,6 +351,8 @@ describe('generatePressPdf', () => {
         tiffTarget: null,
         pdfStandardRaw: 'PDFX4',
         pdfx4OutputIntent: 'fogra39',
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
       },
     })).rejects.toThrow('PDF/X-4 output requires enablePressPdf=true and enableTiff=false (uid=pc-1)');
     await expect(generatePressPdf({
@@ -347,10 +368,437 @@ describe('generatePressPdf', () => {
         tiffTarget: null,
         pdfStandardRaw: 'PDFX4',
         pdfx4OutputIntent: '   ',
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
       },
     })).rejects.toThrow('PDF/X-4 output requires pdfx4OutputIntent (uid=pc-1)');
     expect(mockGenerateDocumentPdf).not.toHaveBeenCalled();
     expect(mockCopyRaw).not.toHaveBeenCalled();
+  });
+
+  it('PDF/X-1a 단독: 기본 flatten(300/100)으로 한 번 렌더하고 press-pdf·납품에 같은 파일을 쓴다', async () => {
+    const prevDpi = process.env.PDFX1A_FLATTEN_DPI;
+    const prevQuality = process.env.PDFX1A_FLATTEN_QUALITY;
+    delete process.env.PDFX1A_FLATTEN_DPI;
+    delete process.env.PDFX1A_FLATTEN_QUALITY;
+    try {
+      mockParseOutputTarget.mockReturnValueOnce({ type: 'LOCAL', filename: 'press' });
+      mockLoadPdfx4OutputIntent.mockResolvedValue({ outputConditionIdentifier: 'FOGRA39', iccProfile: new Uint8Array([1]) });
+      mockGenerateDocumentPdf.mockResolvedValue({ pdfPath: '/tmp/pdfx1a.pdf', pageCount: 1 });
+      await generatePressPdf({
+        ...baseTarget,
+        output: {
+          enablePdf: false,
+          enablePressPdf: true,
+          enableTiff: false,
+          enableCropMarks: false,
+          enableBleedMarks: false,
+          pdfTarget: null,
+          pressPdfTarget: { type: 'LOCAL', filename: 'press' },
+          tiffTarget: null,
+          pdfStandardRaw: 'PDFX1A',
+          pdfx4OutputIntent: 'fogra39',
+          pdfx1aFlattenDpi: null,
+          pdfx1aFlattenQuality: null,
+        },
+      });
+      expect(mockLoadPdfx4OutputIntent).toHaveBeenCalledWith(expect.objectContaining({ presetId: 'fogra39' }));
+      expect(mockGenerateDocumentPdf).toHaveBeenCalledTimes(1);
+      const renderArg = mockGenerateDocumentPdf.mock.calls[0]?.[0] as Record<string, unknown>;
+      expect(renderArg.pdfx1a).toEqual(expect.objectContaining({
+        documentTitle: 'pc-1',
+        documentKey: 'pc-1@1',
+        outputIntent: expect.objectContaining({ outputConditionIdentifier: 'FOGRA39' }),
+        flatten: { dpi: 300, quality: 100 },
+      }));
+      expect('pdfx' in renderArg).toBe(false);
+      expect(mockCopyRaw).toHaveBeenCalledTimes(2);
+      expect(mockCopyRaw.mock.calls[0]?.[1]).toBe('/tmp/pdfx1a.pdf');
+      expect(mockCopyRaw.mock.calls[1]?.[1]).toBe('/tmp/pdfx1a.pdf');
+      expect(mockUpdateStatus).toHaveBeenLastCalledWith('pc-1', 'COMPLETE', 1);
+    } finally {
+      if (prevDpi === undefined) delete process.env.PDFX1A_FLATTEN_DPI;
+      else process.env.PDFX1A_FLATTEN_DPI = prevDpi;
+      if (prevQuality === undefined) delete process.env.PDFX1A_FLATTEN_QUALITY;
+      else process.env.PDFX1A_FLATTEN_QUALITY = prevQuality;
+    }
+  });
+
+  it('PDF/X-1a 저장값(600/90)이 환경변수·기본값보다 우선한다', async () => {
+    const prevDpi = process.env.PDFX1A_FLATTEN_DPI;
+    const prevQuality = process.env.PDFX1A_FLATTEN_QUALITY;
+    process.env.PDFX1A_FLATTEN_DPI = '150';
+    process.env.PDFX1A_FLATTEN_QUALITY = '70';
+    try {
+      mockLoadPdfx4OutputIntent.mockResolvedValue({ outputConditionIdentifier: 'FOGRA39', iccProfile: new Uint8Array([1]) });
+      mockGenerateDocumentPdf.mockResolvedValue({ pdfPath: '/tmp/pdfx1a.pdf', pageCount: 1 });
+      await generatePressPdf({
+        ...baseTarget,
+        output: {
+          enablePdf: false,
+          enablePressPdf: true,
+          enableTiff: false,
+          enableCropMarks: false,
+          enableBleedMarks: false,
+          pdfTarget: null,
+          pressPdfTarget: null,
+          tiffTarget: null,
+          pdfStandardRaw: 'PDFX1A',
+          pdfx4OutputIntent: 'fogra39',
+          pdfx1aFlattenDpi: 600,
+          pdfx1aFlattenQuality: 90,
+        },
+      });
+      const renderArg = mockGenerateDocumentPdf.mock.calls[0]?.[0] as Record<string, unknown>;
+      expect(renderArg.pdfx1a).toEqual(expect.objectContaining({
+        flatten: { dpi: 600, quality: 90 },
+      }));
+    } finally {
+      if (prevDpi === undefined) delete process.env.PDFX1A_FLATTEN_DPI;
+      else process.env.PDFX1A_FLATTEN_DPI = prevDpi;
+      if (prevQuality === undefined) delete process.env.PDFX1A_FLATTEN_QUALITY;
+      else process.env.PDFX1A_FLATTEN_QUALITY = prevQuality;
+    }
+  });
+
+  it('PDF/X-1a 저장값이 없으면 환경변수가 기본값보다 우선한다', async () => {
+    const prevDpi = process.env.PDFX1A_FLATTEN_DPI;
+    const prevQuality = process.env.PDFX1A_FLATTEN_QUALITY;
+    process.env.PDFX1A_FLATTEN_DPI = '180';
+    process.env.PDFX1A_FLATTEN_QUALITY = '85';
+    try {
+      mockLoadPdfx4OutputIntent.mockResolvedValue({ outputConditionIdentifier: 'FOGRA39', iccProfile: new Uint8Array([1]) });
+      mockGenerateDocumentPdf.mockResolvedValue({ pdfPath: '/tmp/pdfx1a.pdf', pageCount: 1 });
+      await generatePressPdf({
+        ...baseTarget,
+        output: {
+          enablePdf: false,
+          enablePressPdf: true,
+          enableTiff: false,
+          enableCropMarks: false,
+          enableBleedMarks: false,
+          pdfTarget: null,
+          pressPdfTarget: null,
+          tiffTarget: null,
+          pdfStandardRaw: 'PDFX1A',
+          pdfx4OutputIntent: 'fogra39',
+          pdfx1aFlattenDpi: null,
+          pdfx1aFlattenQuality: null,
+        },
+      });
+      const renderArg = mockGenerateDocumentPdf.mock.calls[0]?.[0] as Record<string, unknown>;
+      expect(renderArg.pdfx1a).toEqual(expect.objectContaining({
+        flatten: { dpi: 180, quality: 85 },
+      }));
+    } finally {
+      if (prevDpi === undefined) delete process.env.PDFX1A_FLATTEN_DPI;
+      else process.env.PDFX1A_FLATTEN_DPI = prevDpi;
+      if (prevQuality === undefined) delete process.env.PDFX1A_FLATTEN_QUALITY;
+      else process.env.PDFX1A_FLATTEN_QUALITY = prevQuality;
+    }
+  });
+
+  it('PDF/X-1a DB 비정상 조합(enableTiff=true)을 렌더 전에 거부한다', async () => {
+    await expect(generatePressPdf({
+      ...baseTarget,
+      output: {
+        enablePdf: false,
+        enablePressPdf: true,
+        enableTiff: true,
+        enableCropMarks: false,
+        enableBleedMarks: false,
+        pdfTarget: null,
+        pressPdfTarget: null,
+        tiffTarget: { type: 'LOCAL', filename: 'tiff' },
+        pdfStandardRaw: 'PDFX1A',
+        pdfx4OutputIntent: 'fogra39',
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
+      },
+    })).rejects.toThrow('PDF/X-1a:2001 output requires enablePressPdf=true and enableTiff=false (uid=pc-1)');
+    expect(mockGenerateDocumentPdf).not.toHaveBeenCalled();
+    expect(mockCopyRaw).not.toHaveBeenCalled();
+  });
+
+  it('PDF/X-1a 비정상 환경변수는 렌더 전에 실패한다', async () => {
+    const prevDpi = process.env.PDFX1A_FLATTEN_DPI;
+    const prevQuality = process.env.PDFX1A_FLATTEN_QUALITY;
+    process.env.PDFX1A_FLATTEN_DPI = 'abc';
+    process.env.PDFX1A_FLATTEN_QUALITY = '85';
+    try {
+      mockLoadPdfx4OutputIntent.mockResolvedValue({ outputConditionIdentifier: 'FOGRA39', iccProfile: new Uint8Array([1]) });
+      await expect(generatePressPdf({
+        ...baseTarget,
+        output: {
+          enablePdf: false,
+          enablePressPdf: true,
+          enableTiff: false,
+          enableCropMarks: false,
+          enableBleedMarks: false,
+          pdfTarget: null,
+          pressPdfTarget: null,
+          tiffTarget: null,
+          pdfStandardRaw: 'PDFX1A',
+          pdfx4OutputIntent: 'fogra39',
+          pdfx1aFlattenDpi: null,
+          pdfx1aFlattenQuality: null,
+        },
+      })).rejects.toThrow(/평탄화 해상도/);
+      expect(mockGenerateDocumentPdf).not.toHaveBeenCalled();
+      expect(mockCopyRaw).not.toHaveBeenCalled();
+    } finally {
+      if (prevDpi === undefined) delete process.env.PDFX1A_FLATTEN_DPI;
+      else process.env.PDFX1A_FLATTEN_DPI = prevDpi;
+      if (prevQuality === undefined) delete process.env.PDFX1A_FLATTEN_QUALITY;
+      else process.env.PDFX1A_FLATTEN_QUALITY = prevQuality;
+    }
+  });
+
+  it('PDF/X-1a press+PC: 단일 렌더 후 press-pdf 저장·납품하고 PDF로 전이한다', async () => {
+    mockParseOutputTarget.mockReturnValueOnce({ type: 'LOCAL', filename: 'press' });
+    mockLoadPdfx4OutputIntent.mockResolvedValue({ outputConditionIdentifier: 'FOGRA39', iccProfile: new Uint8Array([1]) });
+    mockGenerateDocumentPdf.mockResolvedValueOnce({ pdfPath: '/tmp/x1a.pdf', pageCount: 1 });
+    await generatePressPdf({
+      ...baseTarget,
+      output: {
+        enablePdf: true,
+        enablePressPdf: true,
+        enableTiff: false,
+        enableCropMarks: false,
+        enableBleedMarks: false,
+        pdfTarget: null,
+        pressPdfTarget: { type: 'LOCAL', filename: 'press' },
+        tiffTarget: null,
+        pdfStandardRaw: 'PDFX1A',
+        pdfx4OutputIntent: 'fogra39',
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
+      },
+    });
+    expect(mockGenerateDocumentPdf).toHaveBeenCalledTimes(1);
+    const renderArg = mockGenerateDocumentPdf.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(renderArg.pdfx1a).toEqual(expect.objectContaining({
+      documentTitle: 'pc-1',
+      documentKey: 'pc-1@1',
+      qpdfCheck: false,
+    }));
+    expect('pdfx' in renderArg).toBe(false);
+    expect(mockCopyRaw).toHaveBeenCalledTimes(2);
+    expect(mockCopyRaw).toHaveBeenNthCalledWith(1, 'press-pdf/comp-1/2026/11/29/pc-1.pdf', '/tmp/x1a.pdf');
+    expect(mockCopyRaw.mock.calls[1]?.[1]).toBe('/tmp/x1a.pdf');
+    expect(mockUpdateStatus).toHaveBeenLastCalledWith('pc-1', 'PDF', 1);
+  });
+
+  it('PDF/X-1a DB 비정상 조합(enablePressPdf=false, 공백 intent)을 렌더 전에 거부한다', async () => {
+    await expect(generatePressPdf({
+      ...baseTarget,
+      output: {
+        enablePdf: false,
+        enablePressPdf: false,
+        enableTiff: false,
+        enableCropMarks: false,
+        enableBleedMarks: false,
+        pdfTarget: null,
+        pressPdfTarget: null,
+        tiffTarget: null,
+        pdfStandardRaw: 'PDFX1A',
+        pdfx4OutputIntent: 'fogra39',
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
+      },
+    })).rejects.toThrow('PDF/X-1a:2001 output requires enablePressPdf=true and enableTiff=false (uid=pc-1)');
+    await expect(generatePressPdf({
+      ...baseTarget,
+      output: {
+        enablePdf: false,
+        enablePressPdf: true,
+        enableTiff: false,
+        enableCropMarks: false,
+        enableBleedMarks: false,
+        pdfTarget: null,
+        pressPdfTarget: null,
+        tiffTarget: null,
+        pdfStandardRaw: 'PDFX1A',
+        pdfx4OutputIntent: '   ',
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
+      },
+    })).rejects.toThrow('PDF/X-1a:2001 output requires pdfx4OutputIntent (uid=pc-1)');
+    expect(mockGenerateDocumentPdf).not.toHaveBeenCalled();
+    expect(mockCopyRaw).not.toHaveBeenCalled();
+  });
+
+  it('PDF/X-1a 필드별 혼합 우선순위(저장 dpi=600, quality=null + 환경변수 dpi=150, quality=85)를 적용한다', async () => {
+    const prevDpi = process.env.PDFX1A_FLATTEN_DPI;
+    const prevQuality = process.env.PDFX1A_FLATTEN_QUALITY;
+    process.env.PDFX1A_FLATTEN_DPI = '150';
+    process.env.PDFX1A_FLATTEN_QUALITY = '85';
+    try {
+      mockLoadPdfx4OutputIntent.mockResolvedValue({ outputConditionIdentifier: 'FOGRA39', iccProfile: new Uint8Array([1]) });
+      mockGenerateDocumentPdf.mockResolvedValueOnce({ pdfPath: '/tmp/pdfx1a-mixed.pdf', pageCount: 1 });
+      await generatePressPdf({
+        ...baseTarget,
+        output: {
+          enablePdf: false,
+          enablePressPdf: true,
+          enableTiff: false,
+          enableCropMarks: false,
+          enableBleedMarks: false,
+          pdfTarget: null,
+          pressPdfTarget: null,
+          tiffTarget: null,
+          pdfStandardRaw: 'PDFX1A',
+          pdfx4OutputIntent: 'fogra39',
+          pdfx1aFlattenDpi: 600,
+          pdfx1aFlattenQuality: null,
+        },
+      });
+      const renderArg = mockGenerateDocumentPdf.mock.calls[0]?.[0] as Record<string, unknown>;
+      expect(renderArg.pdfx1a).toEqual(expect.objectContaining({
+        flatten: { dpi: 600, quality: 85 },
+      }));
+    } finally {
+      if (prevDpi === undefined) delete process.env.PDFX1A_FLATTEN_DPI;
+      else process.env.PDFX1A_FLATTEN_DPI = prevDpi;
+      if (prevQuality === undefined) delete process.env.PDFX1A_FLATTEN_QUALITY;
+      else process.env.PDFX1A_FLATTEN_QUALITY = prevQuality;
+    }
+  });
+
+  it('PDFX1A_QPDF_CHECK 및 PDFX4_QPDF_CHECK는 정확히 true일 때만 qpdfCheck를 true로 명시 전달한다', async () => {
+    const prevX1a = process.env.PDFX1A_QPDF_CHECK;
+    const prevX4 = process.env.PDFX4_QPDF_CHECK;
+    mockLoadPdfx4OutputIntent.mockResolvedValue({ outputConditionIdentifier: 'FOGRA39', iccProfile: new Uint8Array([1]) });
+    try {
+      process.env.PDFX1A_QPDF_CHECK = 'true';
+      await generatePressPdf({
+        ...baseTarget,
+        output: {
+          enablePdf: false,
+          enablePressPdf: true,
+          enableTiff: false,
+          enableCropMarks: false,
+          enableBleedMarks: false,
+          pdfTarget: null,
+          pressPdfTarget: null,
+          tiffTarget: null,
+          pdfStandardRaw: 'PDFX1A',
+          pdfx4OutputIntent: 'fogra39',
+          pdfx1aFlattenDpi: null,
+          pdfx1aFlattenQuality: null,
+        },
+      });
+      expect((mockGenerateDocumentPdf.mock.calls.at(-1)?.[0] as { pdfx1a: { qpdfCheck?: boolean } }).pdfx1a.qpdfCheck).toBe(true);
+
+      process.env.PDFX1A_QPDF_CHECK = 'false';
+      await generatePressPdf({
+        ...baseTarget,
+        output: {
+          enablePdf: false,
+          enablePressPdf: true,
+          enableTiff: false,
+          enableCropMarks: false,
+          enableBleedMarks: false,
+          pdfTarget: null,
+          pressPdfTarget: null,
+          tiffTarget: null,
+          pdfStandardRaw: 'PDFX1A',
+          pdfx4OutputIntent: 'fogra39',
+          pdfx1aFlattenDpi: null,
+          pdfx1aFlattenQuality: null,
+        },
+      });
+      expect((mockGenerateDocumentPdf.mock.calls.at(-1)?.[0] as { pdfx1a: { qpdfCheck?: boolean } }).pdfx1a.qpdfCheck).toBe(false);
+
+      process.env.PDFX1A_QPDF_CHECK = 'TRUE';
+      await generatePressPdf({
+        ...baseTarget,
+        output: {
+          enablePdf: false,
+          enablePressPdf: true,
+          enableTiff: false,
+          enableCropMarks: false,
+          enableBleedMarks: false,
+          pdfTarget: null,
+          pressPdfTarget: null,
+          tiffTarget: null,
+          pdfStandardRaw: 'PDFX1A',
+          pdfx4OutputIntent: 'fogra39',
+          pdfx1aFlattenDpi: null,
+          pdfx1aFlattenQuality: null,
+        },
+      });
+      expect((mockGenerateDocumentPdf.mock.calls.at(-1)?.[0] as { pdfx1a: { qpdfCheck?: boolean } }).pdfx1a.qpdfCheck).toBe(false);
+
+      process.env.PDFX4_QPDF_CHECK = 'true';
+      await generatePressPdf({
+        ...baseTarget,
+        output: {
+          enablePdf: false,
+          enablePressPdf: true,
+          enableTiff: false,
+          enableCropMarks: false,
+          enableBleedMarks: false,
+          pdfTarget: null,
+          pressPdfTarget: null,
+          tiffTarget: null,
+          pdfStandardRaw: 'PDFX4',
+          pdfx4OutputIntent: 'fogra39',
+          pdfx1aFlattenDpi: null,
+          pdfx1aFlattenQuality: null,
+        },
+      });
+      expect((mockGenerateDocumentPdf.mock.calls.at(-1)?.[0] as { pdfx: { qpdfCheck?: boolean } }).pdfx.qpdfCheck).toBe(true);
+
+      process.env.PDFX4_QPDF_CHECK = 'false';
+      await generatePressPdf({
+        ...baseTarget,
+        output: {
+          enablePdf: false,
+          enablePressPdf: true,
+          enableTiff: false,
+          enableCropMarks: false,
+          enableBleedMarks: false,
+          pdfTarget: null,
+          pressPdfTarget: null,
+          tiffTarget: null,
+          pdfStandardRaw: 'PDFX4',
+          pdfx4OutputIntent: 'fogra39',
+          pdfx1aFlattenDpi: null,
+          pdfx1aFlattenQuality: null,
+        },
+      });
+      expect((mockGenerateDocumentPdf.mock.calls.at(-1)?.[0] as { pdfx: { qpdfCheck?: boolean } }).pdfx.qpdfCheck).toBe(false);
+    } finally {
+      if (prevX1a === undefined) delete process.env.PDFX1A_QPDF_CHECK;
+      else process.env.PDFX1A_QPDF_CHECK = prevX1a;
+      if (prevX4 === undefined) delete process.env.PDFX4_QPDF_CHECK;
+      else process.env.PDFX4_QPDF_CHECK = prevX4;
+    }
+  });
+
+  it('PDF/X-1a ICC 로드 실패 시 렌더·복사 없이 실패한다', async () => {
+    mockLoadPdfx4OutputIntent.mockRejectedValue(new Error('missing icc'));
+    await expect(generatePressPdf({
+      ...baseTarget,
+      output: {
+        enablePdf: false,
+        enablePressPdf: true,
+        enableTiff: false,
+        enableCropMarks: false,
+        enableBleedMarks: false,
+        pdfTarget: null,
+        pressPdfTarget: { type: 'LOCAL', filename: 'press' },
+        tiffTarget: null,
+        pdfStandardRaw: 'PDFX1A',
+        pdfx4OutputIntent: 'fogra39',
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
+      },
+    })).rejects.toThrow('missing icc');
+    expect(mockGenerateDocumentPdf).not.toHaveBeenCalled();
+    expect(mockCopyRaw).not.toHaveBeenCalled();
+    expect(mockUpdateStatus).toHaveBeenCalledTimes(1);
   });
 
   it('납품 복사 실패 시 이미 저장된 press-pdf를 롤백 삭제하고 이후 재시도가 성공한다', async () => {
@@ -375,6 +823,8 @@ describe('generatePressPdf', () => {
         tiffTarget: null,
         pdfStandardRaw: 'PDFX4',
         pdfx4OutputIntent: 'fogra39',
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
       },
     };
 
@@ -409,6 +859,8 @@ describe('generatePressPdf', () => {
         tiffTarget: null,
         pdfStandardRaw: 'NONE',
         pdfx4OutputIntent: null,
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
       },
     });
     expect(mockCopyRaw).toHaveBeenCalledTimes(1);
@@ -437,6 +889,8 @@ describe('generatePressPdf', () => {
           tiffTarget: null,
           pdfStandardRaw: 'PDFX4',
           pdfx4OutputIntent: 'fogra39',
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
         },
       });
       expect(mockParseOutputTarget).toHaveBeenCalledWith({ type: 'LOCAL', filename: 'press' });
@@ -478,6 +932,8 @@ describe('generatePressPdf', () => {
         tiffTarget: null,
         pdfStandardRaw: 'NONE',
         pdfx4OutputIntent: null,
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
       },
     })).rejects.toThrow('db write failed');
 
@@ -509,6 +965,8 @@ describe('generatePressPdf', () => {
         tiffTarget: null,
         pdfStandardRaw: 'NONE',
         pdfx4OutputIntent: null,
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
       },
     })).rejects.toBe(notFoundError);
 
@@ -534,6 +992,8 @@ describe('generatePressPdf', () => {
           tiffTarget: null,
           pdfStandardRaw: 'PDFX4',
           pdfx4OutputIntent: 'fogra39',
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
         },
       });
     } finally {
@@ -568,6 +1028,8 @@ describe('generatePressPdf', () => {
           tiffTarget: null,
           pdfStandardRaw: 'PDFX4',
           pdfx4OutputIntent: 'fogra39',
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
         },
       });
       expect(mockLoadPdfx4OutputIntent).toHaveBeenCalledWith({
@@ -602,6 +1064,8 @@ describe('generatePressPdf', () => {
           tiffTarget: null,
           pdfStandardRaw: 'PDFX4',
           pdfx4OutputIntent: 'fogra39',
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
         },
       });
       expect(mockGenerateDocumentPdf).toHaveBeenCalledTimes(1);
@@ -639,6 +1103,8 @@ describe('generatePressPdf', () => {
         tiffTarget: null,
         pdfStandardRaw: 'NONE',
         pdfx4OutputIntent: null,
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
       },
     })).rejects.toThrow(/Invalid pressPdfTarget configuration/);
   });
@@ -659,6 +1125,8 @@ describe('generatePressPdf', () => {
         tiffTarget: null,
         pdfStandardRaw: 'NONE',
         pdfx4OutputIntent: null,
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
       },
     })).rejects.toThrow(/escapes output directory/);
   });
@@ -693,6 +1161,8 @@ describe('generatePressPdf', () => {
         tiffTarget: null,
         pdfStandardRaw: 'NONE',
         pdfx4OutputIntent: null,
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
       },
     })).rejects.toThrow(/Invalid pressPdfTarget configuration/);
   });
@@ -712,6 +1182,8 @@ describe('generatePressPdf', () => {
         tiffTarget: null,
         pdfStandardRaw: 'PDFX3',
         pdfx4OutputIntent: null,
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
       },
     };
     const validTarget: PrintControlTarget = {
@@ -728,6 +1200,8 @@ describe('generatePressPdf', () => {
         tiffTarget: null,
         pdfStandardRaw: 'NONE',
         pdfx4OutputIntent: null,
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
       },
     };
     const stopLoop = new Error('stop-loop');
@@ -757,6 +1231,8 @@ describe('generatePressPdf', () => {
         tiffTarget: null,
         pdfStandardRaw: 'NONE',
         pdfx4OutputIntent: null,
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
       },
     });
     expect(String(mockCopyRaw.mock.calls[1]?.[0])).toContain('..edition.pdf');

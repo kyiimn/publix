@@ -54,6 +54,17 @@ import { stampPdfx4, assertValidPdfx4OutputIntent } from './pdfx4/stamp-pdfx4.js
 import { deduplicateIccStreams } from './pdfx4/deduplicate-icc-streams.js';
 import { validatePdfx4, formatPdfx4Violations } from './pdfx4/validate-pdfx4.js';
 import type { MissingFontPolicy, MissingGlyphPolicy, Pdfx4Options, SpotColorPolicy } from './pdfx4/types.js';
+import { flattenPdf } from './flatten-pdf.js';
+import { assertValidPdfx1aOutputIntent, stampPdfx1a } from './pdfx1a/stamp-pdfx1a.js';
+import { validatePdfx1a, formatPdfx1aViolations } from './pdfx1a/validate-pdfx1a.js';
+import { PDFX1A_FLATTEN_TIMEOUT_MS, type Pdfx1aOptions } from './pdfx1a/types.js';
+import type { PdfxProfile } from './pdfx/types.js';
+import {
+  PDFX1A_MAX_FLATTEN_DPI,
+  PDFX1A_MAX_FLATTEN_QUALITY,
+  PDFX1A_MIN_FLATTEN_DPI,
+  PDFX1A_MIN_FLATTEN_QUALITY,
+} from '@publix/dto';
 import { ROTATION_EPSILON_DEG, quietUnlinkAsync } from './utils.js';
 
 const logger = createLogger('RenderPdf');
@@ -79,6 +90,8 @@ export type RenderPdfOptions = {
   outlines?: PdfOutlineNodeSpec[];
   /** PDF/X-4 output options (omitted = existing CMYK press PDF behaviour). */
   pdfx?: Pdfx4Options;
+  /** PDF/X-1a:2001 output options (mutually exclusive with `pdfx`). */
+  pdfx1a?: Pdfx1aOptions;
 };
 
 export type PdfOutlineNodeSpec = {
@@ -116,7 +129,8 @@ const PDFX4_PRODUCER = 'publix';
 const PDFX4_CREATOR_TOOL = 'publix-pdf-renderer';
 
 type Pdfx4RenderContext = {
-  options: Pdfx4Options;
+  options: Pdfx4Options | Pdfx1aOptions;
+  profile: PdfxProfile;
   outputIntentProfileId: string;
   outputIntentIccProfile: Uint8Array;
   spotColorPolicy: SpotColorPolicy;
@@ -810,6 +824,7 @@ const drawImageItems = async (
               outputIntentProfileId: x4.context.outputIntentProfileId,
               outputIntentIccProfile: x4.context.outputIntentIccProfile,
               spotColorPolicy: x4.context.spotColorPolicy,
+              ...(x4.context.profile === 'pdfx1a' && { profile: 'pdfx1a' as const }),
             },
           },
         }),
@@ -1290,21 +1305,42 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
     ? options.chunkPages
     : DEFAULT_RENDER_CHUNK_PAGES;
   const pdfx = options.pdfx;
+  const pdfx1a = options.pdfx1a;
+  if (pdfx !== undefined && pdfx1a !== undefined) {
+    throw new Error('Pdfx1a: pdfx and pdfx1a must not be combined');
+  }
+  if (pdfx1a !== undefined) {
+    const { dpi, quality } = pdfx1a.flatten;
+    if (!Number.isInteger(dpi) || dpi < PDFX1A_MIN_FLATTEN_DPI || dpi > PDFX1A_MAX_FLATTEN_DPI) {
+      throw new Error(`Pdfx1a: flatten.dpi must be an integer in ${PDFX1A_MIN_FLATTEN_DPI}..${PDFX1A_MAX_FLATTEN_DPI}: ${dpi}`);
+    }
+    if (!Number.isInteger(quality) || quality < PDFX1A_MIN_FLATTEN_QUALITY || quality > PDFX1A_MAX_FLATTEN_QUALITY) {
+      throw new Error(`Pdfx1a: flatten.quality must be an integer in ${PDFX1A_MIN_FLATTEN_QUALITY}..${PDFX1A_MAX_FLATTEN_QUALITY}: ${quality}`);
+    }
+  }
+  const pdfxMode = pdfx ?? pdfx1a;
 
   let x4ctx: Pdfx4RenderContext | undefined;
-  if (pdfx !== undefined) {
-    if (pdfx.documentTitle.trim().length === 0) throw new Error('Pdfx4: documentTitle must not be empty');
-    const iccProfileCopy = new Uint8Array(pdfx.outputIntent.iccProfile);
-    const copiedOutputIntent = { ...pdfx.outputIntent, iccProfile: iccProfileCopy };
-    assertValidPdfx4OutputIntent(copiedOutputIntent);
+  if (pdfxMode !== undefined) {
+    const isPdfx1a = pdfx1a !== undefined;
+    const errorPrefix = isPdfx1a ? 'Pdfx1a' : 'Pdfx4';
+    if (pdfxMode.documentTitle.trim().length === 0) throw new Error(`${errorPrefix}: documentTitle must not be empty`);
+    const iccProfileCopy = new Uint8Array(pdfxMode.outputIntent.iccProfile);
+    const copiedOutputIntent = { ...pdfxMode.outputIntent, iccProfile: iccProfileCopy };
+    if (isPdfx1a) {
+      assertValidPdfx1aOutputIntent(copiedOutputIntent);
+    } else {
+      assertValidPdfx4OutputIntent(copiedOutputIntent);
+    }
     x4ctx = {
-      options: { ...pdfx, outputIntent: copiedOutputIntent },
+      options: { ...pdfxMode, outputIntent: copiedOutputIntent },
+      profile: isPdfx1a ? 'pdfx1a' : 'pdfx4',
       outputIntentProfileId: getIccProfileId(iccProfileCopy),
       outputIntentIccProfile: iccProfileCopy,
-      spotColorPolicy: pdfx.spotColorPolicy ?? 'convert-to-process',
-      missingGlyphPolicy: pdfx.missingGlyphPolicy ?? 'error',
-      missingFontPolicy: pdfx.missingFontPolicy ?? 'fallback',
-      nextFontTag: deriveFontTagOffset(pdfx.documentKey ?? pdfx.documentTitle),
+      spotColorPolicy: pdfxMode.spotColorPolicy ?? 'convert-to-process',
+      missingGlyphPolicy: pdfxMode.missingGlyphPolicy ?? 'error',
+      missingFontPolicy: pdfx !== undefined ? pdfx.missingFontPolicy ?? 'fallback' : 'fallback',
+      nextFontTag: deriveFontTagOffset(pdfxMode.documentKey ?? pdfxMode.documentTitle),
       warnedMissingFonts: new Set<string>(),
     };
   }
@@ -1453,12 +1489,13 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
       totalPageIndex++;
     }
     if (totalPageIndex === 0 && x4ctx !== undefined) {
-      throw new Error('Pdfx4: cannot render an empty 0-page document');
+      throw new Error(`${x4ctx.profile === 'pdfx1a' ? 'Pdfx1a' : 'Pdfx4'}: cannot render an empty 0-page document`);
     }
     const rawLinkAnnotations = options.linkAnnotations;
     const linkAnnotations = x4ctx === undefined ? rawLinkAnnotations : undefined;
     if (x4ctx !== undefined && rawLinkAnnotations !== undefined && rawLinkAnnotations.length > 0) {
-      logger.warn('Omitting link annotations in PDF/X-4 mode (ISO 15930-7 §6.17/§6.18)', {
+      const modeLabel = x4ctx.profile === 'pdfx1a' ? 'PDF/X-1a:2001 (ISO 15930-1)' : 'PDF/X-4 mode (ISO 15930-7 §6.17/§6.18)';
+      logger.warn(`Omitting link annotations in ${modeLabel}`, {
         count: rawLinkAnnotations.length,
       });
     }
@@ -1497,7 +1534,46 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
       }
     }
 
-    if (x4ctx !== undefined) {
+    if (x4ctx !== undefined && pdfx1a !== undefined) {
+      const flatPath = path.join(outputDir, `step4-flat-${renderId}.pdf`);
+      const stampedPath = path.join(outputDir, `step4-final-pdfx1a-${renderId}.pdf`);
+      try {
+        await flattenPdf(outputPath, flatPath, {
+          dpi: pdfx1a.flatten.dpi,
+          quality: pdfx1a.flatten.quality,
+          iccProfile: x4ctx.outputIntentIccProfile,
+          scrubTransparency: true,
+          timeoutMs: PDFX1A_FLATTEN_TIMEOUT_MS,
+        });
+        const stampedAt = new Date();
+        await stampPdfx1a({
+          inputPath: flatPath,
+          outputPath: stampedPath,
+          outputIntent: x4ctx.options.outputIntent,
+          documentTitle: x4ctx.options.documentTitle,
+          producer: PDFX4_PRODUCER,
+          creator: PDFX4_CREATOR_TOOL,
+          stampedAt,
+        });
+        const validateOpts = {
+          ...(pdfx1a.spotColorPolicy === 'preserve' && { spotColorPolicy: 'preserve' as const }),
+          ...(pdfx1a.qpdfCheck !== undefined && { qpdfCheck: pdfx1a.qpdfCheck }),
+        };
+        const report = await validatePdfx1a(
+          stampedPath,
+          Object.keys(validateOpts).length > 0 ? validateOpts : undefined,
+        );
+        if (!report.passed) throw new Error(formatPdfx1aViolations(report.violations));
+        logger.log('pdf-lib PDF/X-1a saved', { path: stampedPath, pages: totalPageIndex, chunks: chunkPaths.length });
+        handoffComplete = true;
+        return { finalPdfPath: stampedPath, pageCount: totalPageIndex };
+      } catch (error) {
+        await cleanupRenderFiles([stampedPath]);
+        throw error;
+      } finally {
+        await cleanupRenderFiles(handoffComplete ? [flatPath, outputPath] : [flatPath]);
+      }
+    } else if (x4ctx !== undefined) {
       const dedupedPath = path.join(outputDir, `step4-final-dedup-${renderId}.pdf`);
       const stampedPath = path.join(outputDir, `step4-final-pdfx4-${renderId}.pdf`);
       try {

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import type { DocumentData } from 'layout-element/engine';
-import type { Pdfx4Options } from '@publix/pdf-renderer';
+import type { Pdfx1aOptions, Pdfx4Options } from '@publix/pdf-renderer';
 
 const mockProviderInstance = { provider: true };
 const mockGenerateCore = vi.fn();
@@ -25,6 +25,16 @@ const pdfxOptions: Pdfx4Options = {
   },
   documentTitle: 'job-1',
   documentKey: 'job-1@2',
+};
+
+const pdfx1aOptions: Pdfx1aOptions = {
+  outputIntent: {
+    outputConditionIdentifier: 'FOGRA39',
+    iccProfile: new Uint8Array([1, 2, 3]),
+  },
+  documentTitle: 'job-1',
+  documentKey: 'job-1@2',
+  flatten: { dpi: 300, quality: 100 },
 };
 
 beforeEach(() => {
@@ -55,5 +65,24 @@ describe('cts-generate-document-pdf wrapper', () => {
     await generateDocumentPdf({ companyUid: 'comp-1', pageData: fakePageData });
     const arg = mockGenerateCore.mock.calls[0]?.[0] as Record<string, unknown>;
     expect('pdfx' in arg).toBe(false);
+  });
+
+  it('passes pdfx1a options to the core renderer', async () => {
+    await generateDocumentPdf({
+      companyUid: 'comp-1',
+      pageData: fakePageData,
+      pdfx1a: pdfx1aOptions,
+    });
+    expect(mockGenerateCore).toHaveBeenCalledWith(expect.objectContaining({
+      pageData: fakePageData,
+      provider: mockProviderInstance,
+      pdfx1a: pdfx1aOptions,
+    }));
+  });
+
+  it('omits pdfx1a when not provided', async () => {
+    await generateDocumentPdf({ companyUid: 'comp-1', pageData: fakePageData });
+    const arg = mockGenerateCore.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect('pdfx1a' in arg).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-import { generateDocumentPdf, type DocumentPdfResult, type Pdfx4Options, type PrintMarksOptions } from "@publix/pdf-renderer";
+import { generateDocumentPdf, type DocumentPdfResult, type Pdfx1aOptions, type Pdfx4Options, type PrintMarksOptions } from "@publix/pdf-renderer";
 import type { DocumentData } from "layout-element/engine";
 import { DtpPdfResourceProvider } from "./dtp-pdf-resource.provider.js";
 
@@ -8,16 +8,17 @@ export type DtpDocumentPdfInput = {
   pageData: DocumentData;
   printMarks?: PrintMarksOptions;
   pdfx?: Pdfx4Options;
+  pdfx1a?: Pdfx1aOptions;
 };
 
 /**
  * Generates a DTP document PDF by resolving company/title resources and
- * delegating rendering (and optional PDF/X-4 stamping/validation) to
+ * delegating rendering (and optional PDF/X-4 or PDF/X-1a:2001 stamping/validation) to
  * `@publix/pdf-renderer`.
  *
- * @param input - Document rendering input including optional `printMarks` and `pdfx`.
+ * @param input - Document rendering input including optional `printMarks`, `pdfx`, and `pdfx1a`.
  * @returns Generated temporary PDF path and rendered page count.
- * @throws {Error} When resource resolution, rendering, or PDF/X-4 validation fails.
+ * @throws {Error} When resource resolution, rendering, or PDF/X-4 / PDF/X-1a validation fails.
  */
 export const generateDtpDocumentPdf = async (
   input: DtpDocumentPdfInput,
@@ -28,5 +29,6 @@ export const generateDtpDocumentPdf = async (
     provider,
     ...(input.printMarks !== undefined && { printMarks: input.printMarks }),
     ...(input.pdfx !== undefined && { pdfx: input.pdfx }),
+    ...(input.pdfx1a !== undefined && { pdfx1a: input.pdfx1a }),
   });
 };

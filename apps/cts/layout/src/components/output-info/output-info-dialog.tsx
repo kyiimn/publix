@@ -8,6 +8,12 @@ import {
 import {
   DEFAULT_FTP_PORT,
   OUTPUT_TARGET_TYPE_OPTIONS,
+  PDFX1A_DEFAULT_FLATTEN_DPI,
+  PDFX1A_DEFAULT_FLATTEN_QUALITY,
+  PDFX1A_MAX_FLATTEN_DPI,
+  PDFX1A_MAX_FLATTEN_QUALITY,
+  PDFX1A_MIN_FLATTEN_DPI,
+  PDFX1A_MIN_FLATTEN_QUALITY,
   PDF_OUTPUT_INTENT_PRESET_OPTIONS,
   PDF_STANDARD_OPTIONS,
   formatErrorMessage,
@@ -51,7 +57,15 @@ const EMPTY_TARGET: OutputTarget = {
   ftp_port: DEFAULT_FTP_PORT,
 };
 
-const EMPTY_FORM: CreateOutputInfoRequest = {
+export type OutputInfoForm = Omit<
+  CreateOutputInfoRequest,
+  'pdfx1aFlattenDpi' | 'pdfx1aFlattenQuality'
+> & {
+  pdfx1aFlattenDpi: string;
+  pdfx1aFlattenQuality: string;
+};
+
+const EMPTY_FORM: OutputInfoForm = {
   name: '',
   enablePdf: false,
   enablePressPdf: false,
@@ -63,9 +77,25 @@ const EMPTY_FORM: CreateOutputInfoRequest = {
   tiffTarget: null,
   pdfStandard: 'NONE',
   pdfx4OutputIntent: null,
+  pdfx1aFlattenDpi: '',
+  pdfx1aFlattenQuality: '',
 };
 
-const UNKNOWN_INTENT_ERROR_PREFIX = '알 수 없는 PDF/X-4 ICC 프로파일';
+const UNKNOWN_INTENT_ERROR_PREFIX = '알 수 없는 ICC 프로파일';
+
+/**
+ * Parses a raw flatten field input as a non-negative integer, `null` when
+ * blank (meaning "use the default"), or `Number.NaN` when invalid.
+ *
+ * @param raw - Raw text from the flatten input field.
+ * @returns Parsed integer, `null`, or `Number.NaN`.
+ * @throws This function does not throw.
+ */
+export const parseFlattenInt = (raw: string): number | null => {
+  const trimmed = raw.trim();
+  if (trimmed === '') return null;
+  return /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
+};
 
 /**
  * Trims string fields of an output target before schema validation/submission.
@@ -323,7 +353,7 @@ export const OutputInfoDialog = ({
     onLoadDataRef.current = onLoadData;
   }, [onLoadData]);
 
-  const [form, setForm] = React.useState<CreateOutputInfoRequest>(EMPTY_FORM);
+  const [form, setForm] = React.useState<OutputInfoForm>(EMPTY_FORM);
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string[]>>({});
   const [unknownIntentWarning, setUnknownIntentWarning] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -348,9 +378,9 @@ export const OutputInfoDialog = ({
         try {
           const fresh = await onLoadDataRef.current(outputInfoUid);
           if (cancelled) return;
-          const isPdfx4 = fresh.pdfStandard === 'PDFX4';
+          const isPdfx = fresh.pdfStandard === 'PDFX4' || fresh.pdfStandard === 'PDFX1A';
           const hasUnknownIntent =
-            isPdfx4 &&
+            isPdfx &&
             typeof fresh.pdfx4OutputIntent === 'string' &&
             !isPdfOutputIntentPresetId(fresh.pdfx4OutputIntent);
           if (hasUnknownIntent) {
@@ -370,11 +400,23 @@ export const OutputInfoDialog = ({
             tiffTarget: fresh.tiffTarget,
             pdfStandard: fresh.pdfStandard,
             pdfx4OutputIntent:
-              isPdfx4 &&
+              isPdfx &&
               typeof fresh.pdfx4OutputIntent === 'string' &&
               isPdfOutputIntentPresetId(fresh.pdfx4OutputIntent)
                 ? fresh.pdfx4OutputIntent
                 : null,
+            pdfx1aFlattenDpi:
+              fresh.pdfStandard === 'PDFX1A' &&
+              fresh.pdfx1aFlattenDpi !== null &&
+              fresh.pdfx1aFlattenDpi !== undefined
+                ? String(fresh.pdfx1aFlattenDpi)
+                : '',
+            pdfx1aFlattenQuality:
+              fresh.pdfStandard === 'PDFX1A' &&
+              fresh.pdfx1aFlattenQuality !== null &&
+              fresh.pdfx1aFlattenQuality !== undefined
+                ? String(fresh.pdfx1aFlattenQuality)
+                : '',
           });
         } catch (err) {
           if (cancelled) return;
@@ -405,6 +447,10 @@ export const OutputInfoDialog = ({
         ...(pdfTarget !== undefined && { pdfTarget }),
         ...(pressPdfTarget !== undefined && { pressPdfTarget }),
         ...(tiffTarget !== undefined && { tiffTarget }),
+        pdfx1aFlattenDpi:
+          form.pdfStandard === 'PDFX1A' ? parseFlattenInt(form.pdfx1aFlattenDpi) : null,
+        pdfx1aFlattenQuality:
+          form.pdfStandard === 'PDFX1A' ? parseFlattenInt(form.pdfx1aFlattenQuality) : null,
       };
       const result = createOutputInfoSchema.safeParse(candidate);
       if (!result.success) {
@@ -484,10 +530,12 @@ export const OutputInfoDialog = ({
     }
   }, [outputInfo, onOpenChange, onSaved, onDelete]);
 
-  const isPdfx4Unavailable = !form.enablePressPdf || form.enableTiff;
-  // Allow resetting a corrupt persisted PDFX4 row back to NONE even when enablePressPdf is off or enableTiff is on.
-  const isPdfStandardDisabled = isPdfx4Unavailable && form.pdfStandard !== 'PDFX4';
-  const isPdfx4Disabled = isPdfx4Unavailable || form.pdfStandard !== 'PDFX4';
+  const isPdfxUnavailable = !form.enablePressPdf || form.enableTiff;
+  // Allow resetting a corrupt persisted PDFX4/PDFX1A row back to NONE even when enablePressPdf is off or enableTiff is on.
+  const isPdfStandardDisabled =
+    isPdfxUnavailable && form.pdfStandard !== 'PDFX4' && form.pdfStandard !== 'PDFX1A';
+  const isIccDisabled =
+    isPdfxUnavailable || (form.pdfStandard !== 'PDFX4' && form.pdfStandard !== 'PDFX1A');
 
   return (
     <>
@@ -570,6 +618,8 @@ export const OutputInfoDialog = ({
                         if (!val) {
                           delete next.pdfStandard;
                           delete next.pdfx4OutputIntent;
+                          delete next.pdfx1aFlattenDpi;
+                          delete next.pdfx1aFlattenQuality;
                         }
                         return next;
                       });
@@ -578,7 +628,12 @@ export const OutputInfoDialog = ({
                         enablePressPdf: val,
                         ...(val
                           ? { enableTiff: false }
-                          : { pdfStandard: 'NONE', pdfx4OutputIntent: null }),
+                          : {
+                              pdfStandard: 'NONE',
+                              pdfx4OutputIntent: null,
+                              pdfx1aFlattenDpi: '',
+                              pdfx1aFlattenQuality: '',
+                            }),
                       }));
                     }}
                   />
@@ -598,6 +653,8 @@ export const OutputInfoDialog = ({
                           delete next.enablePressPdf;
                           delete next.pdfStandard;
                           delete next.pdfx4OutputIntent;
+                          delete next.pdfx1aFlattenDpi;
+                          delete next.pdfx1aFlattenQuality;
                         }
                         return next;
                       });
@@ -609,6 +666,8 @@ export const OutputInfoDialog = ({
                               enablePressPdf: false,
                               pdfStandard: 'NONE',
                               pdfx4OutputIntent: null,
+                              pdfx1aFlattenDpi: '',
+                              pdfx1aFlattenQuality: '',
                             }
                           : {}),
                       }));
@@ -634,12 +693,19 @@ export const OutputInfoDialog = ({
                         const next = { ...prev };
                         delete next.pdfStandard;
                         if (val === 'NONE') delete next.pdfx4OutputIntent;
+                        if (val !== 'PDFX1A') {
+                          delete next.pdfx1aFlattenDpi;
+                          delete next.pdfx1aFlattenQuality;
+                        }
                         return next;
                       });
                       setForm((prev) => ({
                         ...prev,
                         pdfStandard: val,
                         ...(val === 'NONE' ? { pdfx4OutputIntent: null } : {}),
+                        ...(val !== 'PDFX1A'
+                          ? { pdfx1aFlattenDpi: '', pdfx1aFlattenQuality: '' }
+                          : {}),
                       }));
                     }}
                   >
@@ -657,7 +723,7 @@ export const OutputInfoDialog = ({
                         <SelectItem
                           key={item.value}
                           value={item.value}
-                          disabled={isPdfx4Unavailable && item.value === 'PDFX4'}
+                          disabled={isPdfxUnavailable && (item.value === 'PDFX4' || item.value === 'PDFX1A')}
                         >
                           {item.label}
                         </SelectItem>
@@ -673,7 +739,7 @@ export const OutputInfoDialog = ({
                   <Select
                     value={form.pdfx4OutputIntent ?? null}
                     items={PDF_OUTPUT_INTENT_PRESET_OPTIONS}
-                    disabled={isPdfx4Disabled}
+                    disabled={isIccDisabled}
                     onValueChange={(val) => {
                       const next: PdfOutputIntentPresetId | null =
                         val !== null && isPdfOutputIntentPresetId(val) ? val : null;
@@ -692,7 +758,7 @@ export const OutputInfoDialog = ({
                     <SelectTrigger
                       id="pdfx4OutputIntent"
                       className="w-full"
-                      disabled={isPdfx4Disabled}
+                      disabled={isIccDisabled}
                       aria-invalid={Boolean(fieldErrors.pdfx4OutputIntent?.length) || undefined}
                       aria-describedby={fieldErrors.pdfx4OutputIntent ? 'pdfx4OutputIntent-error' : undefined}
                     >
@@ -711,6 +777,76 @@ export const OutputInfoDialog = ({
                   )}
                 </div>
               </div>
+              {form.pdfStandard === 'PDFX1A' && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="grid gap-2">
+                    <Label htmlFor="pdfx1aFlattenDpi">평탄화 해상도(DPI)</Label>
+                    <Input
+                      id="pdfx1aFlattenDpi"
+                      type="number"
+                      min={PDFX1A_MIN_FLATTEN_DPI}
+                      max={PDFX1A_MAX_FLATTEN_DPI}
+                      step={1}
+                      value={form.pdfx1aFlattenDpi}
+                      aria-invalid={Boolean(fieldErrors.pdfx1aFlattenDpi?.length) || undefined}
+                      aria-describedby={fieldErrors.pdfx1aFlattenDpi ? 'pdfx1aFlattenDpi-error' : undefined}
+                      onChange={(e) => {
+                        setForm((prev) => ({
+                          ...prev,
+                          pdfx1aFlattenDpi: e.target.value,
+                        }));
+                        if (fieldErrors.pdfx1aFlattenDpi) {
+                          setFieldErrors((prev) => {
+                            const next = { ...prev };
+                            delete next.pdfx1aFlattenDpi;
+                            return next;
+                          });
+                        }
+                      }}
+                      placeholder={String(PDFX1A_DEFAULT_FLATTEN_DPI)}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      비워 두면 기본값 {PDFX1A_DEFAULT_FLATTEN_DPI}을 사용합니다. {PDFX1A_MIN_FLATTEN_DPI}~{PDFX1A_MAX_FLATTEN_DPI}
+                    </p>
+                    {fieldErrors.pdfx1aFlattenDpi && (
+                      <p id="pdfx1aFlattenDpi-error" className="text-xs text-destructive">{fieldErrors.pdfx1aFlattenDpi.join(', ')}</p>
+                    )}
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="pdfx1aFlattenQuality">평탄화 품질(%)</Label>
+                    <Input
+                      id="pdfx1aFlattenQuality"
+                      type="number"
+                      min={PDFX1A_MIN_FLATTEN_QUALITY}
+                      max={PDFX1A_MAX_FLATTEN_QUALITY}
+                      step={1}
+                      value={form.pdfx1aFlattenQuality}
+                      aria-invalid={Boolean(fieldErrors.pdfx1aFlattenQuality?.length) || undefined}
+                      aria-describedby={fieldErrors.pdfx1aFlattenQuality ? 'pdfx1aFlattenQuality-error' : undefined}
+                      onChange={(e) => {
+                        setForm((prev) => ({
+                          ...prev,
+                          pdfx1aFlattenQuality: e.target.value,
+                        }));
+                        if (fieldErrors.pdfx1aFlattenQuality) {
+                          setFieldErrors((prev) => {
+                            const next = { ...prev };
+                            delete next.pdfx1aFlattenQuality;
+                            return next;
+                          });
+                        }
+                      }}
+                      placeholder={String(PDFX1A_DEFAULT_FLATTEN_QUALITY)}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      {PDFX1A_DEFAULT_FLATTEN_QUALITY}이 벡터를 최대한 보존합니다. {PDFX1A_MIN_FLATTEN_QUALITY}~{PDFX1A_MAX_FLATTEN_QUALITY}
+                    </p>
+                    {fieldErrors.pdfx1aFlattenQuality && (
+                      <p id="pdfx1aFlattenQuality-error" className="text-xs text-destructive">{fieldErrors.pdfx1aFlattenQuality.join(', ')}</p>
+                    )}
+                  </div>
+                </div>
+              )}
               <div className="grid gap-2">
                 <Label className="text-muted-foreground">인쇄 마크 옵션</Label>
                 <div className="flex items-center gap-6">

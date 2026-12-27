@@ -1,11 +1,39 @@
 import { z } from 'zod';
 import {
+  PDFX1A_FLATTEN_DPI_RANGE_MESSAGE,
+  PDFX1A_FLATTEN_QUALITY_RANGE_MESSAGE,
+  PDFX1A_MAX_FLATTEN_DPI,
+  PDFX1A_MAX_FLATTEN_QUALITY,
+  PDFX1A_MIN_FLATTEN_DPI,
+  PDFX1A_MIN_FLATTEN_QUALITY,
   pdfOutputIntentPresetIdSchema,
   pdfStandardSchema,
-  refineOutputPdfx4Config,
+  refineOutputPdfxConfig,
   sharedOutputTargetSchema,
 } from '@publix/dto';
 import { paginationSchema, sortOrderSchema, searchSchema } from '../shared/pagination.schema.js';
+
+/**
+ * PDF/X-1a flatten resolution (DPI): optional integer within 72~2400, or null.
+ * `null` / omission means "use the server default (300)".
+ */
+const pdfx1aFlattenDpiSchema = z
+  .number({ error: PDFX1A_FLATTEN_DPI_RANGE_MESSAGE })
+  .int(PDFX1A_FLATTEN_DPI_RANGE_MESSAGE)
+  .min(PDFX1A_MIN_FLATTEN_DPI, PDFX1A_FLATTEN_DPI_RANGE_MESSAGE)
+  .max(PDFX1A_MAX_FLATTEN_DPI, PDFX1A_FLATTEN_DPI_RANGE_MESSAGE)
+  .nullable();
+
+/**
+ * PDF/X-1a flatten quality (%): optional integer within 0~100, or null.
+ * `null` / omission means "use the server default (100)".
+ */
+const pdfx1aFlattenQualitySchema = z
+  .number({ error: PDFX1A_FLATTEN_QUALITY_RANGE_MESSAGE })
+  .int(PDFX1A_FLATTEN_QUALITY_RANGE_MESSAGE)
+  .min(PDFX1A_MIN_FLATTEN_QUALITY, PDFX1A_FLATTEN_QUALITY_RANGE_MESSAGE)
+  .max(PDFX1A_MAX_FLATTEN_QUALITY, PDFX1A_FLATTEN_QUALITY_RANGE_MESSAGE)
+  .nullable();
 
 /**
  * Schema for creating an output info (transmission target).
@@ -19,7 +47,10 @@ import { paginationSchema, sortOrderSchema, searchSchema } from '../shared/pagin
  * formats without losing their configuration.
  *
  * Normalization contract: when `pdfStandard === 'NONE'`, the server clears
- * `pdfx4OutputIntent` to `null` (and persists `'NONE'` / `null`).
+ * `pdfx4OutputIntent`, `pdfx1aFlattenDpi`, and `pdfx1aFlattenQuality` to
+ * `null`. When `pdfStandard === 'PDFX4'`, the server clears
+ * `pdfx1aFlattenDpi` and `pdfx1aFlattenQuality` to `null` (they apply to
+ * `PDFX1A` only).
  */
 export const createOutputInfoSchema = z.object({
   name: z
@@ -37,14 +68,18 @@ export const createOutputInfoSchema = z.object({
   tiffTarget: sharedOutputTargetSchema.nullable().optional(),
   pdfStandard: pdfStandardSchema.default('NONE'),
   pdfx4OutputIntent: pdfOutputIntentPresetIdSchema.nullable().optional(),
-}).superRefine(refineOutputPdfx4Config);
+  pdfx1aFlattenDpi: pdfx1aFlattenDpiSchema.optional(),
+  pdfx1aFlattenQuality: pdfx1aFlattenQualitySchema.optional(),
+}).superRefine(refineOutputPdfxConfig);
 
 /**
  * Schema for updating an output info. All fields optional.
  *
  * Normalization contract: when the effective `pdfStandard` is `'NONE'`, the
- * server clears `pdfx4OutputIntent` to `null` (even if the client sent a
- * preset ID alongside `pdfStandard: 'NONE'`).
+ * server clears `pdfx4OutputIntent`, `pdfx1aFlattenDpi`, and
+ * `pdfx1aFlattenQuality` to `null` (even if the client sent values alongside
+ * `pdfStandard: 'NONE'`). When the effective `pdfStandard` is `'PDFX4'`,
+ * the server clears `pdfx1aFlattenDpi` and `pdfx1aFlattenQuality` to `null`.
  */
 export const updateOutputInfoSchema = z.object({
   name: z
@@ -63,6 +98,8 @@ export const updateOutputInfoSchema = z.object({
   tiffTarget: sharedOutputTargetSchema.nullable().optional(),
   pdfStandard: pdfStandardSchema.optional(),
   pdfx4OutputIntent: pdfOutputIntentPresetIdSchema.nullable().optional(),
+  pdfx1aFlattenDpi: pdfx1aFlattenDpiSchema.optional(),
+  pdfx1aFlattenQuality: pdfx1aFlattenQualitySchema.optional(),
 });
 
 export const outputInfoListQuerySchema = paginationSchema

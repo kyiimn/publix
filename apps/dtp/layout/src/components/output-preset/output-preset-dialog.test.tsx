@@ -56,6 +56,8 @@ const baseForm = (): OutputPresetForm => ({
   pdfStandard: 'NONE',
   pdfx4OutputIntent: null,
   spotColorPolicy: 'convert-to-process',
+  pdfx1aFlattenDpi: '',
+  pdfx1aFlattenQuality: '',
 });
 
 describe('output preset helpers', () => {
@@ -278,6 +280,8 @@ const makePresetResponse = (
   pdfStandard: 'PDFX4',
   pdfx4OutputIntent: 'fogra39',
   spotColorPolicy: 'preserve',
+  pdfx1aFlattenDpi: null,
+  pdfx1aFlattenQuality: null,
   createdAt: '2026-12-24T00:00:00.000Z',
   updatedAt: '2026-12-24T00:00:00.000Z',
   ...overrides,
@@ -960,6 +964,399 @@ describe('OutputPresetDialog — PDF/X-4 UI', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: '인쇄 PDF' }));
     await waitFor(() => {
       expect(document.getElementById('preset-pdfx4OutputIntent-error')).toBeNull();
+    });
+  });
+});
+
+describe('OutputPresetDialog — PDF/X-1a UI', () => {
+  it('PDF/X-1a를 선택하면 평탄화 입력을 표시하고 저장 시 값을 보낸다', async () => {
+    const onSubmit = vi.fn(async (_payload: unknown) => undefined);
+    render(
+      <OutputPresetDialog
+        open
+        onOpenChange={vi.fn()}
+        onSaved={vi.fn()}
+        onLoadData={vi.fn(async () => makePresetResponse())}
+        onSubmit={onSubmit}
+        onDelete={vi.fn(async () => undefined)}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText(/프리셋명/), { target: { value: 'X1A' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: '인쇄 PDF' }));
+    expect(screen.queryByLabelText('평탄화 해상도(DPI)')).toBeNull();
+    expect(screen.queryByLabelText('평탄화 품질(%)')).toBeNull();
+
+    await pickOption('PDF 표준', 'PDF/X-1a:2001');
+    await pickOption('ICC 프로파일', 'FOGRA39 (ISO Coated v2 ECI)');
+
+    const dpiInput = screen.getByLabelText('평탄화 해상도(DPI)') as HTMLInputElement;
+    const qualityInput = screen.getByLabelText('평탄화 품질(%)') as HTMLInputElement;
+    fireEvent.change(dpiInput, { target: { value: '600' } });
+    fireEvent.change(qualityInput, { target: { value: '90' } });
+
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({
+      pdfStandard: 'PDFX1A',
+      pdfx4OutputIntent: 'fogra39',
+      pdfx1aFlattenDpi: 600,
+      pdfx1aFlattenQuality: 90,
+    });
+  });
+
+  it('PDF/X-1a 프리셋을 로드하면 평탄화 값을 표시하고 NONE 전환 시 초기화한다', async () => {
+    const fresh = makePresetResponse({
+      pdfStandard: 'PDFX1A',
+      pdfx4OutputIntent: 'fogra39',
+      spotColorPolicy: 'preserve',
+      pdfx1aFlattenDpi: 600,
+      pdfx1aFlattenQuality: 90,
+    });
+    const onSubmit = vi.fn(async (_payload: unknown) => undefined);
+    render(
+      <OutputPresetDialog
+        open
+        preset={fresh}
+        onOpenChange={vi.fn()}
+        onSaved={vi.fn()}
+        onLoadData={vi.fn(async () => fresh)}
+        onSubmit={onSubmit}
+        onDelete={vi.fn(async () => undefined)}
+      />,
+    );
+    await waitFor(() => {
+      expect(screen.getByRole('combobox', { name: 'PDF 표준' }).textContent).toContain('PDF/X-1a:2001');
+    });
+    expect((screen.getByLabelText('평탄화 해상도(DPI)') as HTMLInputElement).value).toBe('600');
+    expect((screen.getByLabelText('평탄화 품질(%)') as HTMLInputElement).value).toBe('90');
+
+    await pickOption('PDF 표준', '없음');
+    expect(screen.queryByLabelText('평탄화 해상도(DPI)')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    const payload = onSubmit.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(payload).toMatchObject({
+      pdfStandard: 'NONE',
+      pdfx4OutputIntent: null,
+      spotColorPolicy: 'convert-to-process',
+    });
+    expect('pdfx1aFlattenDpi' in payload).toBe(false);
+    expect('pdfx1aFlattenQuality' in payload).toBe(false);
+  });
+
+  it('PDF/X-1a 평탄화 값이 범위를 벗어나면 저장을 거부한다', async () => {
+    const onSubmit = vi.fn(async (_payload: unknown) => undefined);
+    render(
+      <OutputPresetDialog
+        open
+        onOpenChange={vi.fn()}
+        onSaved={vi.fn()}
+        onLoadData={vi.fn(async () => makePresetResponse())}
+        onSubmit={onSubmit}
+        onDelete={vi.fn(async () => undefined)}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText(/프리셋명/), { target: { value: '범위 오류' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: '인쇄 PDF' }));
+    await pickOption('PDF 표준', 'PDF/X-1a:2001');
+    await pickOption('ICC 프로파일', 'FOGRA39 (ISO Coated v2 ECI)');
+    fireEvent.change(screen.getByLabelText('평탄화 해상도(DPI)'), { target: { value: '5000' } });
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('평탄화');
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('PDF/X-1a 빈 평탄화 입력은 null로 보낸다', () => {
+    const result = buildOutputPresetPayload({
+      ...baseForm(),
+      enablePressPdf: true,
+      pdfStandard: 'PDFX1A',
+      pdfx4OutputIntent: 'fogra39',
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.payload.pdfx1aFlattenDpi).toBeNull();
+      expect(result.payload.pdfx1aFlattenQuality).toBeNull();
+    }
+  });
+
+  it('비숫자·소수·음수 평탄화 입력은 영문 NaN 메시지 대신 한국어 범위 오류를 반환한다', () => {
+    const invalidInputs = ['abc', '300px', '300.5', '-10'];
+    for (const raw of invalidInputs) {
+      const dpiRes = buildOutputPresetPayload({
+        ...baseForm(),
+        enablePressPdf: true,
+        pdfStandard: 'PDFX1A',
+        pdfx4OutputIntent: 'fogra39',
+        pdfx1aFlattenDpi: raw,
+      });
+      expect(dpiRes.ok).toBe(false);
+      if (!dpiRes.ok) {
+        expect(dpiRes.message).toContain('평탄화 해상도는 72~2400(DPI) 사이여야 합니다.');
+        expect(dpiRes.message).not.toContain('Invalid input');
+        expect(dpiRes.message).not.toContain('NaN');
+      }
+
+      const qualityRes = buildOutputPresetPayload({
+        ...baseForm(),
+        enablePressPdf: true,
+        pdfStandard: 'PDFX1A',
+        pdfx4OutputIntent: 'fogra39',
+        pdfx1aFlattenQuality: raw,
+      });
+      expect(qualityRes.ok).toBe(false);
+      if (!qualityRes.ok) {
+        expect(qualityRes.message).toContain('평탄화 품질은 0~100 사이여야 합니다.');
+        expect(qualityRes.message).not.toContain('Invalid input');
+        expect(qualityRes.message).not.toContain('NaN');
+      }
+    }
+  });
+
+  it('다이얼로그에서 소수·음수 평탄화 입력 시 한국어 인라인 오류(text-xs)를 표시한다', async () => {
+    const cases: Array<{ value: string; label: string; errorId: string; expected: string }> = [
+      {
+        value: '300.5',
+        label: '평탄화 해상도(DPI)',
+        errorId: 'preset-pdfx1aFlattenDpi-error',
+        expected: '평탄화 해상도는 72~2400(DPI) 사이여야 합니다.',
+      },
+      {
+        value: '-10',
+        label: '평탄화 품질(%)',
+        errorId: 'preset-pdfx1aFlattenQuality-error',
+        expected: '평탄화 품질은 0~100 사이여야 합니다.',
+      },
+    ];
+    for (const c of cases) {
+      const onSubmit = vi.fn(async () => undefined);
+      render(
+        <OutputPresetDialog
+          open
+          onOpenChange={vi.fn()}
+          onSaved={vi.fn()}
+          onLoadData={vi.fn(async () => makePresetResponse())}
+          onSubmit={onSubmit}
+          onDelete={vi.fn(async () => undefined)}
+        />,
+      );
+      fireEvent.change(screen.getByLabelText(/프리셋명/), { target: { value: '형식 오류' } });
+      fireEvent.click(screen.getByRole('checkbox', { name: '인쇄 PDF' }));
+      await pickOption('PDF 표준', 'PDF/X-1a:2001');
+      await pickOption('ICC 프로파일', 'FOGRA39 (ISO Coated v2 ECI)');
+      fireEvent.change(screen.getByLabelText(c.label), { target: { value: c.value } });
+      fireEvent.click(screen.getByRole('button', { name: '저장' }));
+      await waitFor(() => {
+        const el = document.getElementById(c.errorId);
+        expect(el).not.toBeNull();
+        expect(el?.textContent).toBe(c.expected);
+        expect(el?.className).toContain('text-xs');
+        expect(el?.className).toContain('text-destructive');
+        expect(el?.textContent).not.toContain('NaN');
+      });
+      expect(onSubmit).not.toHaveBeenCalled();
+      cleanup();
+    }
+  });
+
+  it('pdfx1aFlattenQuality가 0이면 입력란에 "0"으로 로드되고 제출 시 0을 유지하며 안내 문구가 정확하다', async () => {
+    const fresh = makePresetResponse({
+      pdfStandard: 'PDFX1A',
+      pdfx4OutputIntent: 'fogra39',
+      pdfx1aFlattenDpi: 300,
+      pdfx1aFlattenQuality: 0,
+    });
+    const onSubmit = vi.fn(async (_payload: unknown) => undefined);
+    render(
+      <OutputPresetDialog
+        open
+        preset={fresh}
+        onOpenChange={vi.fn()}
+        onSaved={vi.fn()}
+        onLoadData={vi.fn(async () => fresh)}
+        onSubmit={onSubmit}
+        onDelete={vi.fn(async () => undefined)}
+      />,
+    );
+    await waitFor(() => {
+      expect((screen.getByLabelText('평탄화 품질(%)') as HTMLInputElement).value).toBe('0');
+    });
+    const qualityHelper = screen.getByText('100이 벡터를 최대한 보존합니다. 0~100');
+    expect(qualityHelper.className).toContain('text-xs');
+    expect(screen.getByText('비워 두면 기본값 300을 사용합니다. 72~2400').className).toContain('text-xs');
+
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({
+      pdfStandard: 'PDFX1A',
+      pdfx1aFlattenDpi: 300,
+      pdfx1aFlattenQuality: 0,
+    });
+  });
+
+  it('PDFX1A → PDFX4 → PDFX1A 전환 시 평탄화 값과 오류를 모두 초기화한다', async () => {
+    const fresh = makePresetResponse({
+      pdfStandard: 'PDFX1A',
+      pdfx4OutputIntent: 'fogra39',
+      pdfx1aFlattenDpi: 600,
+      pdfx1aFlattenQuality: 90,
+    });
+    render(
+      <OutputPresetDialog
+        open
+        preset={fresh}
+        onOpenChange={vi.fn()}
+        onSaved={vi.fn()}
+        onLoadData={vi.fn(async () => fresh)}
+        onSubmit={vi.fn(async () => undefined)}
+        onDelete={vi.fn(async () => undefined)}
+      />,
+    );
+    await waitFor(() => {
+      expect((screen.getByLabelText('평탄화 해상도(DPI)') as HTMLInputElement).value).toBe('600');
+      expect((screen.getByLabelText('평탄화 품질(%)') as HTMLInputElement).value).toBe('90');
+    });
+
+    fireEvent.change(screen.getByLabelText('평탄화 해상도(DPI)'), { target: { value: '5000' } });
+    fireEvent.change(screen.getByLabelText('평탄화 품질(%)'), { target: { value: '101' } });
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    await waitFor(() => {
+      expect(document.getElementById('preset-pdfx1aFlattenDpi-error')).not.toBeNull();
+      expect(document.getElementById('preset-pdfx1aFlattenQuality-error')).not.toBeNull();
+    });
+
+    await pickOption('PDF 표준', 'PDF/X-4');
+    expect(screen.queryByLabelText('평탄화 해상도(DPI)')).toBeNull();
+    expect(screen.queryByLabelText('평탄화 품질(%)')).toBeNull();
+
+    await pickOption('PDF 표준', 'PDF/X-1a:2001');
+    expect((screen.getByLabelText('평탄화 해상도(DPI)') as HTMLInputElement).value).toBe('');
+    expect((screen.getByLabelText('평탄화 품질(%)') as HTMLInputElement).value).toBe('');
+    expect(document.getElementById('preset-pdfx1aFlattenDpi-error')).toBeNull();
+    expect(document.getElementById('preset-pdfx1aFlattenQuality-error')).toBeNull();
+  });
+
+  it('행 전환 및 undefined 평탄화 필드 로드 시 깨끗하게 초기화하고 "undefined"를 렌더링하지 않는다', async () => {
+    const rowX1aValues = makePresetResponse({
+      uid: '11111111-1111-4111-8111-111111111111',
+      pdfStandard: 'PDFX1A',
+      pdfx1aFlattenDpi: 600,
+      pdfx1aFlattenQuality: 90,
+    });
+    const rowX1aNull = makePresetResponse({
+      uid: '22222222-2222-4222-8222-222222222222',
+      pdfStandard: 'PDFX1A',
+      pdfx1aFlattenDpi: null,
+      pdfx1aFlattenQuality: null,
+    });
+    const rowX1aUndefined = makePresetResponse({
+      uid: '33333333-3333-4333-8333-333333333333',
+      pdfStandard: 'PDFX1A',
+      pdfx1aFlattenDpi: undefined as unknown as number | null,
+      pdfx1aFlattenQuality: undefined as unknown as number | null,
+    });
+    const rowX4 = makePresetResponse({
+      uid: '44444444-4444-4444-8444-444444444444',
+      pdfStandard: 'PDFX4',
+    });
+    const rowNone = makePresetResponse({
+      uid: '55555555-5555-4555-8555-555555555555',
+      pdfStandard: 'NONE',
+      pdfx4OutputIntent: null,
+      spotColorPolicy: 'convert-to-process',
+    });
+    const map = new Map<string, OutputPresetResponse>([
+      [rowX1aValues.uid, rowX1aValues],
+      [rowX1aNull.uid, rowX1aNull],
+      [rowX1aUndefined.uid, rowX1aUndefined],
+      [rowX4.uid, rowX4],
+      [rowNone.uid, rowNone],
+    ]);
+    const onLoadData = vi.fn(async (uid: string) => map.get(uid) as OutputPresetResponse);
+
+    const { rerender } = render(
+      <OutputPresetDialog
+        open
+        preset={rowX1aValues}
+        onOpenChange={vi.fn()}
+        onSaved={vi.fn()}
+        onLoadData={onLoadData}
+        onSubmit={vi.fn(async () => undefined)}
+        onDelete={vi.fn(async () => undefined)}
+      />,
+    );
+    await waitFor(() => {
+      expect((screen.getByLabelText('평탄화 해상도(DPI)') as HTMLInputElement).value).toBe('600');
+      expect((screen.getByLabelText('평탄화 품질(%)') as HTMLInputElement).value).toBe('90');
+    });
+
+    rerender(
+      <OutputPresetDialog
+        open
+        preset={rowX1aNull}
+        onOpenChange={vi.fn()}
+        onSaved={vi.fn()}
+        onLoadData={onLoadData}
+        onSubmit={vi.fn(async () => undefined)}
+        onDelete={vi.fn(async () => undefined)}
+      />,
+    );
+    await waitFor(() => {
+      expect((screen.getByLabelText('평탄화 해상도(DPI)') as HTMLInputElement).value).toBe('');
+      expect((screen.getByLabelText('평탄화 품질(%)') as HTMLInputElement).value).toBe('');
+    });
+
+    rerender(
+      <OutputPresetDialog
+        open
+        preset={rowX1aUndefined}
+        onOpenChange={vi.fn()}
+        onSaved={vi.fn()}
+        onLoadData={onLoadData}
+        onSubmit={vi.fn(async () => undefined)}
+        onDelete={vi.fn(async () => undefined)}
+      />,
+    );
+    await waitFor(() => {
+      const dpiVal = (screen.getByLabelText('평탄화 해상도(DPI)') as HTMLInputElement).value;
+      const qualityVal = (screen.getByLabelText('평탄화 품질(%)') as HTMLInputElement).value;
+      expect(dpiVal).toBe('');
+      expect(qualityVal).toBe('');
+      expect(dpiVal).not.toBe('undefined');
+      expect(qualityVal).not.toBe('undefined');
+    });
+
+    rerender(
+      <OutputPresetDialog
+        open
+        preset={rowX4}
+        onOpenChange={vi.fn()}
+        onSaved={vi.fn()}
+        onLoadData={onLoadData}
+        onSubmit={vi.fn(async () => undefined)}
+        onDelete={vi.fn(async () => undefined)}
+      />,
+    );
+    await waitFor(() => {
+      expect(screen.getByRole('combobox', { name: 'PDF 표준' }).textContent).toContain('PDF/X-4');
+      expect(screen.queryByLabelText('평탄화 해상도(DPI)')).toBeNull();
+    });
+
+    rerender(
+      <OutputPresetDialog
+        open
+        preset={rowNone}
+        onOpenChange={vi.fn()}
+        onSaved={vi.fn()}
+        onLoadData={onLoadData}
+        onSubmit={vi.fn(async () => undefined)}
+        onDelete={vi.fn(async () => undefined)}
+      />,
+    );
+    await waitFor(() => {
+      expect(screen.getByRole('combobox', { name: 'PDF 표준' }).textContent).toContain('없음');
+      expect(screen.queryByLabelText('평탄화 해상도(DPI)')).toBeNull();
     });
   });
 });

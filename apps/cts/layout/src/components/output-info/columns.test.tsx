@@ -1,0 +1,79 @@
+import { cleanup, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { OutputInfoResponse } from '@publix/cts-dto';
+import { PDF_OUTPUT_INTENT_PRESET_LABELS } from '@publix/dto';
+import { DataTable } from '@publix/ui';
+import { columns } from './columns';
+
+afterEach(() => {
+  cleanup();
+});
+
+const makeOutputInfo = (
+  overrides: Partial<OutputInfoResponse> = {},
+): OutputInfoResponse => ({
+  uid: 'out-1',
+  companyUid: 'comp-1',
+  name: '기본 출력',
+  enablePdf: false,
+  enablePressPdf: true,
+  enableTiff: false,
+  enableCropMarks: false,
+  enableBleedMarks: false,
+  pdfTarget: null,
+  pressPdfTarget: { type: 'LOCAL', filename: '%M_%P', ftp_port: 21 },
+  tiffTarget: null,
+  pdfStandard: 'NONE',
+  pdfx4OutputIntent: null,
+  pdfx1aFlattenDpi: null,
+  pdfx1aFlattenQuality: null,
+  createdAt: '2026-12-27T00:00:00.000Z',
+  updatedAt: '2026-12-27T00:00:00.000Z',
+  ...overrides,
+});
+
+describe('output-info columns', () => {
+  it('renders PDF/X-1a:2001, PDF/X-4, and NONE labels with ICC intent', () => {
+    render(
+      <DataTable
+        columns={columns}
+        data={[
+          makeOutputInfo({
+            uid: 'out-x1a',
+            name: 'X1A 행',
+            pdfStandard: 'PDFX1A',
+            pdfx4OutputIntent: 'fogra39',
+            pdfx1aFlattenDpi: 300,
+            pdfx1aFlattenQuality: 100,
+          }),
+          makeOutputInfo({
+            uid: 'out-x4',
+            name: 'X4 행',
+            pdfStandard: 'PDFX4',
+            pdfx4OutputIntent: 'fogra39',
+          }),
+          makeOutputInfo({
+            uid: 'out-none',
+            name: 'NONE 행',
+            pdfStandard: 'NONE',
+            pdfx4OutputIntent: null,
+          }),
+        ]}
+        hidePagination
+      />,
+    );
+
+    const x1aRow = screen.getByText('X1A 행').closest('tr');
+    const x4Row = screen.getByText('X4 행').closest('tr');
+    const noneRow = screen.getByText('NONE 행').closest('tr');
+    expect(x1aRow).not.toBeNull();
+    expect(x4Row).not.toBeNull();
+    expect(noneRow).not.toBeNull();
+    if (x1aRow === null || x4Row === null || noneRow === null) return;
+
+    const fograLabel = PDF_OUTPUT_INTENT_PRESET_LABELS.fogra39;
+    expect(within(x1aRow).getByText(`PDF/X-1a:2001 (${fograLabel})`)).toBeTruthy();
+    expect(within(x4Row).getByText(`PDF/X-4 (${fograLabel})`)).toBeTruthy();
+    expect(within(noneRow).getByText('없음')).toBeTruthy();
+  });
+});

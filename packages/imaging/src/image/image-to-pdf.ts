@@ -38,6 +38,15 @@ export type Pdfx4ArtworkOptions = {
   outputIntentIccProfile: Uint8Array;
   /** Spot colour policy; defaults to `convert-to-process`. */
   spotColorPolicy?: 'convert-to-process' | 'preserve';
+  /**
+   * Normalisation profile: `'pdfx4'` (default) or `'pdfx1a'`. Both profiles
+   * pass `-sOutputICCProfile` alongside `-sDefaultCMYKProfile` so Ghostscript
+   * converts colours accurately to the selected OutputIntent ICC while
+   * `-sColorConversionStrategy=CMYK` emits plain `DeviceCMYK`/`DeviceGray`
+   * (no `ICCBased`, `DeviceRGB`, `CalRGB`, `CalGray`, or `Lab` for non-group
+   * artwork). See the measurement note above {@link buildGhostscriptPdfx4Args}.
+   */
+  profile?: 'pdfx4' | 'pdfx1a';
 };
 
 /** Options accepted by {@link convertImageToPdf}. */
@@ -185,9 +194,52 @@ export const convertArtworkToProbePdf = async (inputPath: string, outputPath: st
 };
 
 /**
- * Builds Ghostscript arguments for PDF/X-4 artwork normalisation.
+ * Builds Ghostscript arguments for PDF/X-4 or PDF/X-1a artwork normalisation.
  *
- * @param options - Paths, output ICC temp path and spot colour policy.
+ * Both `'pdfx4'` and `'pdfx1a'` emit identical flags, including BOTH
+ * `-sOutputICCProfile` and `-sDefaultCMYKProfile`, with
+ * `-sColorConversionStrategy=CMYK`. Because `-sColorConversionStrategy=CMYK`
+ * targets `DeviceCMYK`, `-sOutputICCProfile` selects the actual destination
+ * ICC profile for colour transforms without tagging output fills/images as
+ * `ICCBased`.
+ *
+ * Measurements with Ghostscript 10.08.1 and `transicc` 5.1 (LittleCMS 2.20,
+ * `-t 1 -b` Relative Colorimetric + Black Point Compensation) comparing
+ * `ISOcoated_v2_eci.icc` (ISO) and `WAN-IFRAnewspaper26v5.icc` (WAN):
+ * - Omitting `-sOutputICCProfile` (previous X-1a behaviour): GS ignored the
+ *   selected OutputIntent ICC completely — ICCBased CMYK (`JapanColor2001Coated`
+ *   `0.2 0.6 0.4 0.1`), CalRGB (`0.8 0.2 0.1`), Lab (`50 20 -30`), CalGray
+ *   (`0.5`), RGB vector, and RGB inline image produced byte-identical wrong
+ *   CMYK for ISO and WAN (e.g. JC K=1.6% vs `transicc` 12.0%/19.4%; CalRGB
+ *   Y=100% vs 93.6%/98.5%).
+ * - Including `-sOutputICCProfile` + `-sDefaultCMYKProfile` (current):
+ *   - JC CMYK `0.2 0.6 0.4 0.1` → ISO `[16.9, 58.0, 40.4, 11.8]` (Δ ≤ 0.33% vs
+ *     `transicc` `[17.23, 58.30, 40.63, 12.02]`), WAN `[4.3, 45.5, 26.7, 19.2]`
+ *     (Δ ≤ 0.24% vs `[4.51, 45.66, 26.91, 19.44]`).
+ *   - Lab `50 20 -30` → ISO `[56.1, 61.6, 2.7, 0.0]` (Δ ≤ 0.25%), WAN
+ *     `[44.3, 54.1, 0.4, 7.1]` (Δ ≤ 0.37%).
+ *   - CalGray `0.5` (γ=2.2) → ISO `[46.3, 37.3, 36.9, 22.4]` (Δ ≤ 0.35%), WAN
+ *     `[6.7, 2.4, 1.2, 49.8]` (Δ ≤ 0.37%).
+ *   - RGB vector / inline image (`0.8 0.2 0.1`) → ISO `[3.1, 88.2, 93.3, 12.2]`
+ *     / `[3.53, 88.24, 93.33, 12.16]` (Δ ≤ 0.39% vs `default_rgb.icc`), WAN
+ *     `[0.0, 92.5, 96.9, 15.3]` / `[0.0, 92.94, 96.86, 15.69]` (Δ ≤ 1.57% vs
+ *     `*sRGB` / `default_rgb.icc`, vs Y=100% / ΔK=-11.6% when omitted).
+ *   - `DeviceCMYK` `0.2 0.6 0.4 0.1` → exact passthrough
+ *     `[0.199951, 0.599609, 0.399902, 0.100098]` (Δ ≤ 0.04%).
+ *   - `Separation` / `DeviceN` with overprint: preserved when `preserve=true`
+ *     (DeviceCMYK alternate + `/op`), converted to alternate DeviceCMYK when
+ *     `preserve=false`.
+ *   - Zero `/ICCBased`, `/DeviceRGB`, `/CalRGB`, `/CalGray`, `/Lab` emitted on
+ *     all non-group inputs above.
+ * - Do NOT add `-dOverrideICC=true`: it overrides embedded `ICCBased` CMYK
+ *   profiles with `-sDefaultCMYKProfile`, skipping ICC conversion entirely.
+ * - Known GS 10.08.1 limitation (outside this helper): for a PDF page with a
+ *   transparency `/Group << /S /Transparency /CS [/ICCBased ...] >>`, GS
+ *   rewrites `/Group /CS` to `/DeviceCMYK` yet retains the unused
+ *   `[/ICCBased ...]` entry in page `/Resources /ColorSpace`; downstream X-1a
+ *   flattening/snippet cleanup must remove that unused resource.
+ *
+ * @param options - Paths, output ICC temp path, spot colour policy and profile.
  * @returns Argument array suitable for `execFile('gs', args)`.
  * @throws {Error} When `options.outputIccPath` contains `,` or `;`, or
  *   `options.inputPath`/`options.outputPath` fails sanitization.
@@ -197,6 +249,7 @@ export const buildGhostscriptPdfx4Args = (options: {
   inputPath: string;
   outputIccPath: string;
   spotColorPolicy?: 'convert-to-process' | 'preserve';
+  profile?: 'pdfx4' | 'pdfx1a';
 }): string[] => {
   const safeInputPath = assertSafeGsInputPath(options.inputPath);
   const safeOutputPath = assertSafeGsOutputPath(options.outputPath);
@@ -425,6 +478,7 @@ export const convertImageToPdf = async (
           inputPath: safeGsInputPath,
           outputIccPath,
           ...(pdfx4.spotColorPolicy !== undefined && { spotColorPolicy: pdfx4.spotColorPolicy }),
+          ...(pdfx4.profile !== undefined && { profile: pdfx4.profile }),
         });
         await execFileAsync('gs', args, IMAGING_EXEC_OPTIONS);
         if (!(await isFileValid(safeGsOutputPath))) {

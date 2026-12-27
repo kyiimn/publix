@@ -1,0 +1,246 @@
+/**
+ * Shared low-level helpers for PDF/X-4 and PDF/X-1a stamping.
+ *
+ * Parameterized by `prefix` and `label` so each stamper produces accurate
+ * error prefixes and log labels without duplicating classic-xref logic.
+ *
+ * @module pdfx/stamp-helpers
+ */
+
+import { createHash } from 'node:crypto';
+import type { FileHandle } from 'node:fs/promises';
+import path from 'node:path';
+import { createLogger } from '@publix/core';
+import { inspectIccProfile } from '@publix/imaging';
+import { readObjectPrefix, type ClassicXrefInfo } from '../classic-xref-reader.js';
+import { getDictEntry, parseTokensToObject } from '../pdf-object-tree.js';
+import { assertValidUtcDateYear } from '../pdfx4/pdf-strings.js';
+
+const logger = createLogger('PdfxStamp');
+
+/** Hex string width for each MD5 trailer `/ID` entry. */
+export const PDFX_ID_HEX_LENGTH = 32;
+
+/** Catalog pages/outlines object numbers and extent bounds returned by {@link readCatalogInfo}. */
+export type CatalogInfo = {
+  pagesNum: number;
+  outlinesNum: number | undefined;
+  catalogOffset: number;
+  catalogEnd: number;
+};
+
+/** Options controlling diagnostic prefixes/labels in {@link readCatalogInfo}. */
+export type ReadCatalogInfoOptions = {
+  prefix?: string;
+  label?: string;
+};
+
+/**
+ * Checks whether an `OutputConditionIdentifier` is valid for a registered
+ * ICC characterization condition (`http://www.color.org`).
+ *
+ * This is a heuristic check (no full ICC Registry characterization table is
+ * bundled): it rejects identifiers containing whitespace, `.icc`/`.icm` file
+ * extensions, or measurement-file suffixes such as `FOGRA39L`.
+ *
+ * @param identifier - OutputConditionIdentifier string.
+ * @returns True when the identifier passes the heuristic registry-name check.
+ * @throws This function does not throw.
+ */
+export const validateRegistryOutputConditionIdentifier = (identifier: string): boolean =>
+  identifier.trim().length > 0
+  && !(/\s/.test(identifier) || /\.(icc|icm)$/i.test(identifier) || /^FOGRA\d+L$/i.test(identifier));
+
+/**
+ * Formats a timestamp as a PDF date string (`D:YYYYMMDDHHmmSSZ`, UTC).
+ *
+ * @param date - Timestamp (UTC year must be in 0..9999).
+ * @returns PDF date string.
+ * @throws {Error} When the date is invalid or its UTC year is outside 0..9999.
+ */
+export const formatPdfDateUtc = (date: Date): string => {
+  assertValidUtcDateYear(date, 'PDF date');
+  const iso = date.toISOString();
+  const digits = iso.slice(0, 19).replace(/[-:T]/g, '');
+  return `D:${digits}Z`;
+};
+
+/**
+ * Validates that embedded OutputIntent ICC bytes are a valid `prtr`/`CMYK` output profile.
+ *
+ * @param iccProfile - Raw ICC profile bytes.
+ * @returns Parsed ICC profile inspection info.
+ * @throws {Error} When the profile is not a valid `prtr`/`CMYK` output profile.
+ */
+export const assertValidOutputIntentIcc = (
+  iccProfile: Uint8Array,
+): ReturnType<typeof inspectIccProfile> => {
+  const info = inspectIccProfile(iccProfile);
+  if (!info.isPdfx4CmykOutputProfile) {
+    throw new Error(
+      `OutputIntent ICC profile must be a prtr/CMYK output profile (got ${info.deviceClass}/${info.colorSpace}, version ${info.version})`,
+    );
+  }
+  return info;
+};
+
+/**
+ * Reads and validates the catalog object and its extent.
+ *
+ * @param handle - Open input file handle.
+ * @param xref - Parsed classic xref info.
+ * @param options - Optional diagnostic prefix (`stampPdfx4`/`stampPdfx1a`) and log label.
+ * @returns Catalog Pages/Outlines object numbers and extent bounds.
+ * @throws {Error} When the catalog is missing, malformed, or references are not gen 0.
+ */
+export const readCatalogInfo = async (
+  handle: FileHandle,
+  xref: ClassicXrefInfo,
+  options: ReadCatalogInfoOptions = {},
+): Promise<CatalogInfo> => {
+  const prefix = options.prefix ?? 'stampPdfx4';
+  const label = options.label ?? 'PDF/X-4';
+  if (!xref.offsets.has(xref.rootNum)) {
+    throw new Error(`${prefix}: catalog object ${xref.rootNum} is not present in the xref table`);
+  }
+  const objPrefix = await readObjectPrefix(handle, xref, xref.rootNum);
+  if (objPrefix.streamStart !== undefined) {
+    throw new Error(`${prefix}: catalog object must not be a stream`);
+  }
+  const body = objPrefix.buf.subarray(objPrefix.bodyStart);
+  const parsed = parseTokensToObject(objPrefix.tokens, body, 0);
+  if (parsed === null || parsed.value.kind !== 'dict') {
+    throw new Error(`${prefix}: catalog object is not a dictionary`);
+  }
+  const catalog = parsed.value;
+  const type = getDictEntry(catalog, 'Type');
+  if (type === undefined || type.kind !== 'name' || type.value !== 'Catalog') {
+    throw new Error(`${prefix}: trailer /Root does not reference a /Catalog object`);
+  }
+  const pages = getDictEntry(catalog, 'Pages');
+  if (pages === undefined || pages.kind !== 'ref' || pages.gen !== 0) {
+    throw new Error(`${prefix}: catalog has no gen-0 /Pages reference`);
+  }
+  if (!xref.offsets.has(pages.target)) {
+    throw new Error(`${prefix}: catalog /Pages target ${pages.target} is not present in the xref table`);
+  }
+  let outlinesNum: number | undefined;
+  const outlines = getDictEntry(catalog, 'Outlines');
+  if (outlines !== undefined) {
+    if (outlines.kind !== 'ref' || outlines.gen !== 0) {
+      throw new Error(`${prefix}: catalog /Outlines must be a gen-0 reference`);
+    }
+    if (!xref.offsets.has(outlines.target)) {
+      throw new Error(`${prefix}: catalog /Outlines target ${outlines.target} is not present in the xref table`);
+    }
+    outlinesNum = outlines.target;
+  }
+  for (const key of catalog.entries.keys()) {
+    if (key === 'Type' || key === 'Pages' || key === 'Outlines') continue;
+    logger.warn(`Discarding unsupported catalog key during ${label} stamp`, { key });
+  }
+  return {
+    pagesNum: pages.target,
+    outlinesNum,
+    catalogOffset: objPrefix.offset,
+    catalogEnd: objPrefix.extentEnd,
+  };
+};
+
+/**
+ * Builds the bytes of a PDF stream object with exact `/Length`.
+ *
+ * @param objectNumber - Object number.
+ * @param dictLines - Extra dictionary lines (without `<<`/`>>`).
+ * @param data - Stream payload bytes.
+ * @returns Complete object bytes including trailing newline.
+ * @throws This function does not throw.
+ */
+export const buildStreamObject = (objectNumber: number, dictLines: string[], data: Uint8Array): Buffer => {
+  const dict = dictLines.join('\n');
+  const prefix = Buffer.from(
+    `${objectNumber} 0 obj\n<<\n${dict}\n/Length ${data.byteLength}\n>>\nstream\n`,
+    'latin1',
+  );
+  const suffix = Buffer.from('\nendstream\nendobj\n', 'latin1');
+  const view = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+  return Buffer.concat([prefix, view, suffix]);
+};
+
+/**
+ * Checks whether any kept non-catalog, non-info object still holds a gen-0
+ * indirect reference to the input trailer's `/Info` object.
+ *
+ * @param handle - Open input file handle.
+ * @param xref - Parsed classic xref info.
+ * @returns True when another kept object references `xref.infoNum`.
+ * @throws {Error} When reading or tokenizing an object prefix fails.
+ */
+export const isOldInfoReferenced = async (
+  handle: FileHandle,
+  xref: ClassicXrefInfo,
+): Promise<boolean> => {
+  if (xref.infoNum === undefined || !xref.offsets.has(xref.infoNum)) return false;
+  const targetInfoNum = xref.infoNum;
+  for (const objNum of xref.offsets.keys()) {
+    if (objNum === xref.rootNum || objNum === targetInfoNum) continue;
+    const prefix = await readObjectPrefix(handle, xref, objNum);
+    if (prefix.tokens.some((tok) => tok.kind === 'ref' && tok.gen === 0 && tok.target === targetInfoNum)) {
+      return true;
+    }
+  }
+  return false;
+};
+
+/** Parameters for building a PDF/X classic trailer block. */
+export type BuildTrailerParams = {
+  newSize: number;
+  rootNum: number;
+  infoNum: number;
+  xrefStart: number;
+  idHex: string;
+};
+
+/**
+ * Formats a classic PDF trailer with `/Size`, `/Root`, `/Info`, `/ID`, and `startxref`.
+ *
+ * @param params - Trailer fields.
+ * @returns Encoded trailer bytes.
+ * @throws This function does not throw.
+ */
+export const buildTrailer = (params: BuildTrailerParams): Buffer =>
+  Buffer.from(
+    `trailer\n<<\n/Size ${params.newSize}\n/Root ${params.rootNum} 0 R\n/Info ${params.infoNum} 0 R\n/ID [<${params.idHex}> <${params.idHex}>]\n>>\nstartxref\n${params.xrefStart}\n%%EOF\n`,
+    'latin1',
+  );
+
+/**
+ * Builds a fixed-width placeholder trailer for exact final byte-count calculation.
+ *
+ * @param params - Trailer fields excluding `idHex`.
+ * @returns Placeholder trailer bytes with zeroed `/ID`.
+ * @throws This function does not throw.
+ */
+export const placeholderTrailer = (params: Omit<BuildTrailerParams, 'idHex'>): Buffer =>
+  buildTrailer({ ...params, idHex: '0'.repeat(PDFX_ID_HEX_LENGTH) });
+
+/** Parameters for computing a deterministic MD5 trailer `/ID`. */
+export type ComputeTrailerIdParams = {
+  pdfDate: string;
+  outputPath: string;
+  finalByteCount: number;
+  producer: string;
+  conformance: string;
+};
+
+/**
+ * Computes a deterministic 32-char lowercase hex MD5 trailer `/ID`.
+ *
+ * @param params - Seed inputs describing the stamped output file.
+ * @returns 32-char hex digest.
+ * @throws This function does not throw.
+ */
+export const computeTrailerId = (params: ComputeTrailerIdParams): string => {
+  const idSeed = `${params.pdfDate}|${path.resolve(params.outputPath)}|${params.finalByteCount}|${params.producer}|${params.conformance}`;
+  return createHash('md5').update(idSeed).digest('hex');
+};

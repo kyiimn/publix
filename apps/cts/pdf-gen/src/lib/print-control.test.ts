@@ -70,6 +70,8 @@ const mockRow = {
     tiffTarget: { type: 'LOCAL', filename: '%M_%YYYY%MM%DD_%P.tif' },
     pdfStandard: null,
     pdfx4OutputIntent: null,
+    pdfx1aFlattenDpi: null,
+    pdfx1aFlattenQuality: null,
   },
 };
 
@@ -162,6 +164,8 @@ describe('fetchPrintControl', () => {
             tiffTarget: true,
             pdfStandard: true,
             pdfx4OutputIntent: true,
+            pdfx1aFlattenDpi: true,
+            pdfx1aFlattenQuality: true,
           },
         },
       },
@@ -190,6 +194,8 @@ describe('fetchPrintControl', () => {
         tiffTarget: { type: 'LOCAL', filename: '%M_%YYYY%MM%DD_%P.tif' },
         pdfStandardRaw: null,
         pdfx4OutputIntent: null,
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
       },
       mediaId: 1,
       editionId: 1,
@@ -222,6 +228,8 @@ describe('fetchPrintControl', () => {
         tiffTarget: { type: 'LOCAL', filename: '%M_%YYYY%MM%DD_%P.tif' },
         pdfStandardRaw: null,
         pdfx4OutputIntent: null,
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
       },
       mediaId: 1,
       editionId: 1,
@@ -269,6 +277,39 @@ describe('fetchPrintControl', () => {
     const result = await fetchPrintControl('INIT');
     expect(result?.output?.pdfStandardRaw).toBe('PDFX4');
     expect(result?.output?.pdfx4OutputIntent).toBe('fogra39');
+  });
+
+  it('selects and maps PDF/X-1a flatten fields null-safe', async () => {
+    mockFindFirst.mockResolvedValue({
+      ...mockRow,
+      output: {
+        ...mockRow.output,
+        pdfStandard: 'PDFX1A',
+        pdfx4OutputIntent: 'fogra39',
+        pdfx1aFlattenDpi: 600,
+        pdfx1aFlattenQuality: 90,
+      },
+    });
+    const result = await fetchPrintControl('INIT');
+    expect(result?.output?.pdfStandardRaw).toBe('PDFX1A');
+    expect(result?.output?.pdfx1aFlattenDpi).toBe(600);
+    expect(result?.output?.pdfx1aFlattenQuality).toBe(90);
+  });
+
+  it('maps absent PDF/X-1a flatten columns to null', async () => {
+    mockFindFirst.mockResolvedValue({
+      ...mockRow,
+      output: {
+        ...mockRow.output,
+        pdfStandard: 'PDFX1A',
+        pdfx4OutputIntent: 'fogra39',
+        pdfx1aFlattenDpi: null,
+        pdfx1aFlattenQuality: null,
+      },
+    });
+    const result = await fetchPrintControl('INIT');
+    expect(result?.output?.pdfx1aFlattenDpi).toBeNull();
+    expect(result?.output?.pdfx1aFlattenQuality).toBeNull();
   });
 
   it('uses the provided status parameter in the query', async () => {
@@ -341,6 +382,8 @@ describe('fetchPrintControl', () => {
       pubDate: '20260731',
       pdfStandardRaw: 'PDFX4',
       pdfx4OutputIntent: 'fogra39',
+      pdfx1aFlattenDpi: null,
+      pdfx1aFlattenQuality: null,
       hasOutput: true,
     });
   });

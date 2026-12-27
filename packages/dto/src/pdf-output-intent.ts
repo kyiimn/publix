@@ -1,5 +1,5 @@
 /**
- * Shared PDF/X-4 output-intent preset identifiers and labels.
+ * Shared PDF/X-4 and PDF/X-1a:2001 output-intent preset identifiers and labels.
  *
  * Single source of truth consumed by `@publix/dto`, product DTO packages,
  * the PDF renderer, and browser UI. ICC filenames and bytes are owned by the
@@ -52,8 +52,8 @@ export const isPdfOutputIntentPresetId = (value: unknown): value is PdfOutputInt
 /** Shared mutual-exclusion message for press PDF + TIFF flags. */
 export const PRESS_TIFF_CONFLICT_MESSAGE = '인쇄용 PDF와 TIFF는 동시에 사용할 수 없습니다.';
 
-/** PDF output standard selection (`NONE` or `PDFX4`). */
-export const PDF_STANDARDS = ['NONE', 'PDFX4'] as const;
+/** PDF output standard selection (`NONE`, `PDFX4`, or `PDFX1A`). */
+export const PDF_STANDARDS = ['NONE', 'PDFX4', 'PDFX1A'] as const;
 
 /** PDF output standard union. */
 export type PdfStandard = (typeof PDF_STANDARDS)[number];
@@ -62,6 +62,7 @@ export type PdfStandard = (typeof PDF_STANDARDS)[number];
 export const PDF_STANDARD_LABELS: Readonly<Record<PdfStandard, string>> = {
   NONE: '없음',
   PDFX4: 'PDF/X-4',
+  PDFX1A: 'PDF/X-1a:2001',
 };
 
 /** UI option list for PDF output standard selects. */
@@ -80,7 +81,7 @@ export const pdfStandardSchema = z.enum(PDF_STANDARDS);
  * Checks whether a value is a valid {@link PdfStandard}.
  *
  * @param value - Candidate value.
- * @returns True when the value is `'NONE'` or `'PDFX4'`.
+ * @returns True when the value is `'NONE'`, `'PDFX4'`, or `'PDFX1A'`.
  * @throws This function does not throw.
  */
 export const isPdfStandard = (value: unknown): value is PdfStandard =>
@@ -341,8 +342,11 @@ export const normalizeSpotColorPolicyValue = (
 };
 
 /**
- * Formats a PDF standard value with its optional PDF/X-4 output intent and
+ * Formats a PDF standard value with its optional PDF/X output intent and
  * spot-colour policy for table/summary display.
+ *
+ * `PDFX4` and `PDFX1A` render as `<label> (<intent label>[, <policy label>])`;
+ * `NONE` renders its bare label.
  *
  * @param input - PDF standard metadata fields.
  * @returns Localized display string.
@@ -353,7 +357,9 @@ export const formatPdfStandardDisplay = (input: {
   pdfx4OutputIntent: string | null;
   spotColorPolicy?: SpotColorPolicySetting | undefined;
 }): string => {
-  if (input.pdfStandard !== 'PDFX4') return PDF_STANDARD_LABELS[input.pdfStandard];
+  if (input.pdfStandard !== 'PDFX4' && input.pdfStandard !== 'PDFX1A') {
+    return PDF_STANDARD_LABELS[input.pdfStandard];
+  }
   const intentLabel =
     input.pdfx4OutputIntent === null
       ? '미지정'
@@ -364,7 +370,7 @@ export const formatPdfStandardDisplay = (input: {
     input.spotColorPolicy !== undefined
       ? `${intentLabel}, ${SPOT_COLOR_POLICY_LABELS[input.spotColorPolicy]}`
       : intentLabel;
-  return `${PDF_STANDARD_LABELS.PDFX4} (${details})`;
+  return `${PDF_STANDARD_LABELS[input.pdfStandard]} (${details})`;
 };
 
 /** UI labels for delivery target types. */
@@ -382,49 +388,253 @@ export const OUTPUT_TARGET_TYPE_OPTIONS: ReadonlyArray<{
   label: OUTPUT_TARGET_TYPE_LABELS[value],
 }));
 
-/** Effective PDF output configuration used to validate PDF/X-4 invariants. */
-export type Pdfx4OutputConfigState = {
+/** Default PDF/X-1a flatten resolution (DPI). */
+export const PDFX1A_DEFAULT_FLATTEN_DPI = 300;
+
+/** Minimum allowed PDF/X-1a flatten resolution (DPI). */
+export const PDFX1A_MIN_FLATTEN_DPI = 72;
+
+/** Maximum allowed PDF/X-1a flatten resolution (DPI). */
+export const PDFX1A_MAX_FLATTEN_DPI = 2400;
+
+/** Default PDF/X-1a flatten quality (0~100). */
+export const PDFX1A_DEFAULT_FLATTEN_QUALITY = 100;
+
+/** Minimum allowed PDF/X-1a flatten quality (%). */
+export const PDFX1A_MIN_FLATTEN_QUALITY = 0;
+
+/** Maximum allowed PDF/X-1a flatten quality (%). */
+export const PDFX1A_MAX_FLATTEN_QUALITY = 100;
+
+/** Environment variable name for the PDF/X-1a flatten resolution default. */
+export const PDFX1A_FLATTEN_DPI_ENV = 'PDFX1A_FLATTEN_DPI';
+
+/** Environment variable name for the PDF/X-1a flatten quality default. */
+export const PDFX1A_FLATTEN_QUALITY_ENV = 'PDFX1A_FLATTEN_QUALITY';
+
+/** Range error message for an out-of-range PDF/X-1a flatten resolution. */
+export const PDFX1A_FLATTEN_DPI_RANGE_MESSAGE = '평탄화 해상도는 72~2400(DPI) 사이여야 합니다.';
+
+/** Range error message for an out-of-range PDF/X-1a flatten quality. */
+export const PDFX1A_FLATTEN_QUALITY_RANGE_MESSAGE = '평탄화 품질은 0~100 사이여야 합니다.';
+
+/** Source identifier for a resolved PDF/X-1a flatten field. */
+type FlattenValueSource = 'override' | 'stored' | 'env';
+
+/**
+ * Checks whether a numeric PDF/X-1a flatten resolution is an in-range integer.
+ *
+ * @param value - Candidate resolution value.
+ * @returns True when the value is an integer within 72~2400.
+ * @throws This function does not throw.
+ */
+const isFlattenDpiInRange = (value: number): boolean =>
+  Number.isInteger(value) &&
+  value >= PDFX1A_MIN_FLATTEN_DPI &&
+  value <= PDFX1A_MAX_FLATTEN_DPI;
+
+/**
+ * Checks whether a numeric PDF/X-1a flatten quality is an in-range integer.
+ *
+ * @param value - Candidate quality value.
+ * @returns True when the value is an integer within 0~100.
+ * @throws This function does not throw.
+ */
+const isFlattenQualityInRange = (value: number): boolean =>
+  Number.isInteger(value) &&
+  value >= PDFX1A_MIN_FLATTEN_QUALITY &&
+  value <= PDFX1A_MAX_FLATTEN_QUALITY;
+
+/**
+ * Validates a single resolved PDF/X-1a flatten field and returns its numeric value.
+ *
+ * String values (environment variables) have leading/trailing whitespace
+ * trimmed and must be unsigned decimal integers; numeric values must be
+ * integers within `[min, max]`. Any violation throws a Korean {@link Error}
+ * naming the offending value and source.
+ *
+ * @param raw - Raw field value (number for override/stored, string for env).
+ * @param source - Which precedence layer the value came from.
+ * @param min - Inclusive lower bound.
+ * @param max - Inclusive upper bound.
+ * @param label - Human-readable field label for the error message.
+ * @returns Validated integer value.
+ * @throws {Error} When the value is a non-integer, NaN, or out of range.
+ */
+const validateFlattenField = (
+  raw: number | string,
+  source: FlattenValueSource,
+  min: number,
+  max: number,
+  label: string,
+): number => {
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!/^\d+$/.test(trimmed)) {
+      throw new Error(`평탄화 ${label} 값이 올바르지 않습니다: ${raw} (${source})`);
+    }
+    const parsed = Number(trimmed);
+    if (parsed < min || parsed > max) {
+      throw new Error(`평탄화 ${label} 값이 올바르지 않습니다: ${raw} (${source})`);
+    }
+    return parsed;
+  }
+  if (!Number.isInteger(raw) || raw < min || raw > max) {
+    throw new Error(`평탄화 ${label} 값이 올바르지 않습니다: ${raw} (${source})`);
+  }
+  return raw;
+};
+
+/**
+ * Resolves one PDF/X-1a flatten field with precedence override > stored > env > default.
+ *
+ * Whitespace-only environment values are treated as unset and fall through to
+ * the default.
+ *
+ * @param input - Field candidates and range/default metadata.
+ * @returns Resolved numeric value.
+ * @throws {Error} When the winning candidate is invalid (see {@link validateFlattenField}).
+ */
+const resolveFlattenField = (input: {
+  override: number | undefined;
+  stored: number | null;
+  env: string | undefined;
+  defaultValue: number;
+  min: number;
+  max: number;
+  label: string;
+}): number => {
+  if (input.override !== undefined) {
+    return validateFlattenField(input.override, 'override', input.min, input.max, input.label);
+  }
+  if (input.stored !== null) {
+    return validateFlattenField(input.stored, 'stored', input.min, input.max, input.label);
+  }
+  if (input.env !== undefined && input.env.trim() !== '') {
+    return validateFlattenField(input.env, 'env', input.min, input.max, input.label);
+  }
+  return input.defaultValue;
+};
+
+/**
+ * Resolves the effective PDF/X-1a flatten settings (`dpi`, `quality`) with
+ * per-field precedence override > stored > env > default (XD-8).
+ *
+ * `env` is injected so the resolver never reads `process` directly; omit it to
+ * skip environment lookup entirely. Whitespace-only environment values are
+ * treated as unset. Invalid (non-integer / out-of-range / NaN) values throw a
+ * Korean {@link Error} naming the offending value and source.
+ *
+ * @param input - Precedence layers for each field.
+ * @returns Resolved `{ dpi, quality }` settings.
+ * @throws {Error} When a winning override/stored/env value is invalid.
+ *
+ * @example
+ * ```ts
+ * resolvePdfx1aFlattenSettings({
+ *   override: { flattenQuality: 90 },
+ *   stored: { pdfx1aFlattenDpi: 150 },
+ *   env: { PDFX1A_FLATTEN_DPI: '200' },
+ * });
+ * // → { dpi: 150, quality: 90 }
+ * ```
+ */
+export const resolvePdfx1aFlattenSettings = (input: {
+  override?: { flattenDpi?: number; flattenQuality?: number } | null;
+  stored?: { pdfx1aFlattenDpi?: number | null; pdfx1aFlattenQuality?: number | null } | null;
+  env?: Readonly<Record<string, string | undefined>>;
+}): { dpi: number; quality: number } => {
+  const dpi = resolveFlattenField({
+    override: input.override?.flattenDpi,
+    stored: input.stored?.pdfx1aFlattenDpi ?? null,
+    env: input.env?.[PDFX1A_FLATTEN_DPI_ENV],
+    defaultValue: PDFX1A_DEFAULT_FLATTEN_DPI,
+    min: PDFX1A_MIN_FLATTEN_DPI,
+    max: PDFX1A_MAX_FLATTEN_DPI,
+    label: '해상도(DPI)',
+  });
+  const quality = resolveFlattenField({
+    override: input.override?.flattenQuality,
+    stored: input.stored?.pdfx1aFlattenQuality ?? null,
+    env: input.env?.[PDFX1A_FLATTEN_QUALITY_ENV],
+    defaultValue: PDFX1A_DEFAULT_FLATTEN_QUALITY,
+    min: PDFX1A_MIN_FLATTEN_QUALITY,
+    max: PDFX1A_MAX_FLATTEN_QUALITY,
+    label: '품질',
+  });
+  return { dpi, quality };
+};
+
+/** Effective PDF output configuration used to validate PDF/X-4 / PDF/X-1a invariants. */
+export type PdfxOutputConfigState = {
   enablePressPdf: boolean;
   enableTiff: boolean;
   pdfStandard: PdfStandard;
   pdfx4OutputIntent: string | null;
+  pdfx1aFlattenDpi?: number | null | undefined;
+  pdfx1aFlattenQuality?: number | null | undefined;
 };
 
 /**
- * Validates product-agnostic PDF/X-4 output configuration invariants.
+ * Validates product-agnostic PDF/X output configuration invariants, branching
+ * by standard.
  *
  * Returns a Korean user-facing error message when the effective state violates
- * PDF/X-4 requirements, or `null` when valid.
+ * the selected standard's requirements, or `null` when valid. `PDFX4` and
+ * `PDFX1A` both require press PDF enabled, TIFF disabled, and a known ICC
+ * preset; `PDFX1A` additionally validates the flatten fields when present.
  *
  * @param state - Merged effective output settings.
  * @returns Validation error message or `null` when valid.
  * @throws This function does not throw.
  */
-export const validatePdfx4OutputState = (state: Pdfx4OutputConfigState): string | null => {
-  if (state.pdfStandard !== 'PDFX4') return null;
-  if (!state.enablePressPdf) return 'PDF/X-4는 인쇄용 PDF가 활성화된 경우에만 사용할 수 있습니다.';
-  if (state.enableTiff) return 'PDF/X-4는 TIFF 출력과 함께 사용할 수 없습니다.';
-  if (!isPdfOutputIntentPresetId(state.pdfx4OutputIntent)) {
-    return 'PDF/X-4를 사용하려면 유효한 ICC 프로파일을 선택해야 합니다.';
+export const validatePdfxOutputState = (state: PdfxOutputConfigState): string | null => {
+  if (state.pdfStandard === 'PDFX4') {
+    if (!state.enablePressPdf) return 'PDF/X-4는 인쇄용 PDF가 활성화된 경우에만 사용할 수 있습니다.';
+    if (state.enableTiff) return 'PDF/X-4는 TIFF 출력과 함께 사용할 수 없습니다.';
+    if (!isPdfOutputIntentPresetId(state.pdfx4OutputIntent)) {
+      return 'PDF/X-4를 사용하려면 유효한 ICC 프로파일을 선택해야 합니다.';
+    }
+    return null;
+  }
+  if (state.pdfStandard === 'PDFX1A') {
+    if (!state.enablePressPdf) return 'PDF/X-1a:2001는 인쇄용 PDF가 활성화된 경우에만 사용할 수 있습니다.';
+    if (state.enableTiff) return 'PDF/X-1a:2001는 TIFF 출력과 함께 사용할 수 없습니다.';
+    if (!isPdfOutputIntentPresetId(state.pdfx4OutputIntent)) {
+      return 'PDF/X-1a:2001를 사용하려면 유효한 ICC 프로파일을 선택해야 합니다.';
+    }
+    if (state.pdfx1aFlattenDpi !== undefined && state.pdfx1aFlattenDpi !== null) {
+      if (!isFlattenDpiInRange(state.pdfx1aFlattenDpi)) {
+        return PDFX1A_FLATTEN_DPI_RANGE_MESSAGE;
+      }
+    }
+    if (state.pdfx1aFlattenQuality !== undefined && state.pdfx1aFlattenQuality !== null) {
+      if (!isFlattenQualityInRange(state.pdfx1aFlattenQuality)) {
+        return PDFX1A_FLATTEN_QUALITY_RANGE_MESSAGE;
+      }
+    }
+    return null;
   }
   return null;
 };
 
 /**
  * Zod `superRefine` callback validating mutual exclusion of press PDF / TIFF
- * and PDF/X-4 output configuration invariants.
+ * and PDF/X output configuration invariants.
  *
- * @param value - Parsed create payload containing output flags and PDF/X-4 fields.
+ * @param value - Parsed create payload containing output flags and PDF/X fields.
  * @param ctx - Zod refinement context.
  * @returns Nothing; adds a custom issue to `ctx` when invalid.
  * @throws This function does not throw.
  */
-export const refineOutputPdfx4Config = (
+export const refineOutputPdfxConfig = (
   value: {
     enablePressPdf: boolean;
     enableTiff: boolean;
     pdfStandard: PdfStandard;
     pdfx4OutputIntent?: PdfOutputIntentPresetId | null | undefined;
+    pdfx1aFlattenDpi?: number | null | undefined;
+    pdfx1aFlattenQuality?: number | null | undefined;
   },
   ctx: z.RefinementCtx,
 ): void => {
@@ -436,14 +646,23 @@ export const refineOutputPdfx4Config = (
     });
     return;
   }
-  const error = validatePdfx4OutputState({
+  const error = validatePdfxOutputState({
     enablePressPdf: value.enablePressPdf,
     enableTiff: value.enableTiff,
     pdfStandard: value.pdfStandard,
     pdfx4OutputIntent: value.pdfx4OutputIntent ?? null,
+    pdfx1aFlattenDpi: value.pdfx1aFlattenDpi ?? null,
+    pdfx1aFlattenQuality: value.pdfx1aFlattenQuality ?? null,
   });
   if (error !== null) {
-    const path = value.enablePressPdf ? ['pdfx4OutputIntent'] : ['pdfStandard'];
+    let path: string[];
+    if (error === PDFX1A_FLATTEN_DPI_RANGE_MESSAGE) {
+      path = ['pdfx1aFlattenDpi'];
+    } else if (error === PDFX1A_FLATTEN_QUALITY_RANGE_MESSAGE) {
+      path = ['pdfx1aFlattenQuality'];
+    } else {
+      path = value.enablePressPdf ? ['pdfx4OutputIntent'] : ['pdfStandard'];
+    }
     ctx.addIssue({
       code: 'custom',
       path,

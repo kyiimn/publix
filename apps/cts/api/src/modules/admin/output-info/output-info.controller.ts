@@ -99,6 +99,8 @@ export class OutputInfoController {
           enableTiff: outputInfo.enableTiff,
           pdfStandard: outputInfo.pdfStandard,
           pdfx4OutputIntent: outputInfo.pdfx4OutputIntent,
+          pdfx1aFlattenDpi: outputInfo.pdfx1aFlattenDpi,
+          pdfx1aFlattenQuality: outputInfo.pdfx1aFlattenQuality,
         },
       });
 
@@ -137,6 +139,8 @@ export class OutputInfoController {
           enableTiff: outputInfo.enableTiff,
           pdfStandard: outputInfo.pdfStandard,
           pdfx4OutputIntent: outputInfo.pdfx4OutputIntent,
+          pdfx1aFlattenDpi: outputInfo.pdfx1aFlattenDpi,
+          pdfx1aFlattenQuality: outputInfo.pdfx1aFlattenQuality,
         },
       });
 

@@ -43,6 +43,8 @@ const baseRow = {
   pdfStandard: null,
   pdfx4OutputIntent: null,
   spotColorPolicy: null,
+  pdfx1aFlattenDpi: null,
+  pdfx1aFlattenQuality: null,
   createdAt: new Date('2026-12-24T00:00:00.000Z'),
   updatedAt: new Date('2026-12-24T00:00:00.000Z'),
 };
@@ -471,5 +473,273 @@ describe('OutputPresetService — PDF/X-4 프리셋 필드', () => {
     mockFindUnique.mockResolvedValueOnce({ uid: 'preset-1', companyUid: 'comp-1' });
     mockDelete.mockRejectedValueOnce(Object.assign(new Error('not found'), { code: 'P2025' }));
     await expect(service.delete('comp-1', 'preset-1')).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe('OutputPresetService — PDF/X-1a 프리셋 필드', () => {
+  it('PDFX1A에서 flatten 값을 보존하고 PDFX4/NONE에서는 정리한다', () => {
+    const pdfx1a = formatOutputPreset({
+      ...baseRow,
+      pdfStandard: 'PDFX1A',
+      pdfx4OutputIntent: 'fogra39',
+      spotColorPolicy: 'preserve',
+      pdfx1aFlattenDpi: 600,
+      pdfx1aFlattenQuality: 90,
+    });
+    expect(pdfx1a.pdfStandard).toBe('PDFX1A');
+    expect(pdfx1a.pdfx4OutputIntent).toBe('fogra39');
+    expect(pdfx1a.spotColorPolicy).toBe('preserve');
+    expect(pdfx1a.pdfx1aFlattenDpi).toBe(600);
+    expect(pdfx1a.pdfx1aFlattenQuality).toBe(90);
+
+    const pdfx4 = formatOutputPreset({
+      ...baseRow,
+      pdfStandard: 'PDFX4',
+      pdfx4OutputIntent: 'fogra39',
+      pdfx1aFlattenDpi: 600,
+      pdfx1aFlattenQuality: 90,
+    });
+    expect(pdfx4.pdfx1aFlattenDpi).toBeNull();
+    expect(pdfx4.pdfx1aFlattenQuality).toBeNull();
+
+    const none = formatOutputPreset({
+      ...baseRow,
+      pdfStandard: 'NONE',
+      pdfx1aFlattenDpi: 600,
+      pdfx1aFlattenQuality: 90,
+    });
+    expect(none.pdfx4OutputIntent).toBeNull();
+    expect(none.pdfx1aFlattenDpi).toBeNull();
+    expect(none.pdfx1aFlattenQuality).toBeNull();
+  });
+
+  it('PDF/X-1a 프리셋을 생성하고 flatten 필드를 저장한다', async () => {
+    const service = new OutputPresetService();
+    const createdRow = {
+      ...baseRow,
+      pdfStandard: 'PDFX1A',
+      pdfx4OutputIntent: 'fogra39',
+      spotColorPolicy: 'preserve',
+      pdfx1aFlattenDpi: 600,
+      pdfx1aFlattenQuality: 90,
+    };
+    mockCreate.mockResolvedValue(createdRow);
+    const result = await service.create('comp-1', {
+      ...baseDto,
+      pdfStandard: 'PDFX1A',
+      pdfx4OutputIntent: 'fogra39',
+      spotColorPolicy: 'preserve',
+      pdfx1aFlattenDpi: 600,
+      pdfx1aFlattenQuality: 90,
+    });
+    expect(result.pdfStandard).toBe('PDFX1A');
+    expect(result.pdfx1aFlattenDpi).toBe(600);
+    expect(result.pdfx1aFlattenQuality).toBe(90);
+    expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        pdfStandard: 'PDFX1A',
+        pdfx4OutputIntent: 'fogra39',
+        spotColorPolicy: 'preserve',
+        pdfx1aFlattenDpi: 600,
+        pdfx1aFlattenQuality: 90,
+      }),
+    }));
+  });
+
+  it('PDF/X-1a 범위 밖 flatten 값과 누락 ICC를 400으로 거부한다', async () => {
+    const service = new OutputPresetService();
+    await expect(service.create('comp-1', {
+      ...baseDto,
+      pdfStandard: 'PDFX1A',
+      pdfx4OutputIntent: 'fogra39',
+      pdfx1aFlattenDpi: 5000,
+    })).rejects.toMatchObject({ status: 400 });
+    await expect(service.create('comp-1', {
+      ...baseDto,
+      pdfStandard: 'PDFX1A',
+    })).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('PATCH에서 flatten 필드 생략/명시적 null을 구분하고 PDFX4 전환 시 정리한다', async () => {
+    const service = new OutputPresetService();
+    const pdfx1aRow = {
+      ...baseRow,
+      pdfStandard: 'PDFX1A',
+      pdfx4OutputIntent: 'fogra39',
+      spotColorPolicy: 'preserve',
+      pdfx1aFlattenDpi: 600,
+      pdfx1aFlattenQuality: 90,
+    };
+    mockFindUnique.mockResolvedValueOnce(pdfx1aRow);
+    mockUpdate.mockResolvedValueOnce({ ...pdfx1aRow, name: 'renamed' });
+    const renamed = await service.update('comp-1', 'preset-1', { name: 'renamed' });
+    const call = mockUpdate.mock.calls[0]?.[0] as { where: Record<string, unknown>; data: Record<string, unknown> };
+    expect(call.data).toEqual({ name: 'renamed' });
+    expect(call.where).toMatchObject({
+      pdfx1aFlattenDpi: 600,
+      pdfx1aFlattenQuality: 90,
+    });
+    expect(renamed.pdfx1aFlattenDpi).toBe(600);
+    expect(renamed.pdfx1aFlattenQuality).toBe(90);
+
+    // Explicit null clears only the specified flatten field while preserving the other
+    mockFindUnique.mockResolvedValueOnce(pdfx1aRow);
+    mockUpdate.mockResolvedValueOnce({ ...pdfx1aRow, pdfx1aFlattenDpi: null });
+    const clearedDpi = await service.update('comp-1', 'preset-1', { pdfx1aFlattenDpi: null });
+    const clearedDpiCall = mockUpdate.mock.calls[1]?.[0] as { data: Record<string, unknown> };
+    expect(clearedDpiCall.data).toMatchObject({
+      pdfStandard: 'PDFX1A',
+      pdfx4OutputIntent: 'fogra39',
+      spotColorPolicy: 'preserve',
+      pdfx1aFlattenDpi: null,
+      pdfx1aFlattenQuality: 90,
+    });
+    expect(clearedDpi.pdfx1aFlattenDpi).toBeNull();
+    expect(clearedDpi.pdfx1aFlattenQuality).toBe(90);
+
+    mockFindUnique.mockResolvedValueOnce(pdfx1aRow);
+    mockUpdate.mockResolvedValueOnce({ ...pdfx1aRow, pdfx1aFlattenQuality: null });
+    const clearedQuality = await service.update('comp-1', 'preset-1', { pdfx1aFlattenQuality: null });
+    const clearedQualityCall = mockUpdate.mock.calls[2]?.[0] as { data: Record<string, unknown> };
+    expect(clearedQualityCall.data).toMatchObject({
+      pdfStandard: 'PDFX1A',
+      pdfx4OutputIntent: 'fogra39',
+      spotColorPolicy: 'preserve',
+      pdfx1aFlattenDpi: 600,
+      pdfx1aFlattenQuality: null,
+    });
+    expect(clearedQuality.pdfx1aFlattenDpi).toBe(600);
+    expect(clearedQuality.pdfx1aFlattenQuality).toBeNull();
+
+    mockFindUnique.mockResolvedValueOnce(pdfx1aRow);
+    mockUpdate.mockResolvedValueOnce({
+      ...pdfx1aRow,
+      pdfStandard: 'PDFX4',
+      pdfx1aFlattenDpi: null,
+      pdfx1aFlattenQuality: null,
+    });
+    const switched = await service.update('comp-1', 'preset-1', { pdfStandard: 'PDFX4' });
+    const switchCall = mockUpdate.mock.calls[3]?.[0] as { data: Record<string, unknown> };
+    expect(switchCall.data).toMatchObject({
+      pdfStandard: 'PDFX4',
+      pdfx4OutputIntent: 'fogra39',
+      pdfx1aFlattenDpi: null,
+      pdfx1aFlattenQuality: null,
+    });
+    expect(switched.pdfx1aFlattenDpi).toBeNull();
+    expect(switched.pdfx1aFlattenQuality).toBeNull();
+  });
+
+  it('PDFX1A에서 NONE 전환, 불변식 위반, 저장된 범위 밖 flatten 값을 검증한다', async () => {
+    const service = new OutputPresetService();
+    const pdfx1aRow = {
+      ...baseRow,
+      pdfStandard: 'PDFX1A',
+      pdfx4OutputIntent: 'fogra39',
+      spotColorPolicy: 'preserve',
+      pdfx1aFlattenDpi: 600,
+      pdfx1aFlattenQuality: 90,
+    };
+
+    // PDFX1A -> NONE clears all 3 fields and resets spotColorPolicy
+    mockFindUnique.mockResolvedValueOnce(pdfx1aRow);
+    mockUpdate.mockResolvedValueOnce({
+      ...pdfx1aRow,
+      pdfStandard: 'NONE',
+      pdfx4OutputIntent: null,
+      spotColorPolicy: 'convert-to-process',
+      pdfx1aFlattenDpi: null,
+      pdfx1aFlattenQuality: null,
+    });
+    const toNone = await service.update('comp-1', 'preset-1', { pdfStandard: 'NONE' });
+    const toNoneCall = mockUpdate.mock.calls[0]?.[0] as { data: Record<string, unknown> };
+    expect(toNoneCall.data).toMatchObject({
+      pdfStandard: 'NONE',
+      pdfx4OutputIntent: null,
+      spotColorPolicy: 'convert-to-process',
+      pdfx1aFlattenDpi: null,
+      pdfx1aFlattenQuality: null,
+    });
+    expect(toNone.pdfx4OutputIntent).toBeNull();
+    expect(toNone.spotColorPolicy).toBe('convert-to-process');
+    expect(toNone.pdfx1aFlattenDpi).toBeNull();
+    expect(toNone.pdfx1aFlattenQuality).toBeNull();
+
+    // PDFX1A PATCH { pdfx4OutputIntent: null } -> 400
+    mockFindUnique.mockResolvedValueOnce(pdfx1aRow);
+    await expect(service.update('comp-1', 'preset-1', { pdfx4OutputIntent: null })).rejects.toMatchObject({
+      status: 400,
+    });
+
+    // PDFX1A PATCH { enablePressPdf: false } -> 400
+    mockFindUnique.mockResolvedValueOnce(pdfx1aRow);
+    await expect(service.update('comp-1', 'preset-1', { enablePressPdf: false })).rejects.toMatchObject({
+      status: 400,
+    });
+
+    // PDFX1A PATCH { enableTiff: true } -> 422 (PRESET_OPTION_CONFLICT)
+    mockFindUnique.mockResolvedValueOnce(pdfx1aRow);
+    await expect(service.update('comp-1', 'preset-1', { enableTiff: true })).rejects.toMatchObject({
+      status: 422,
+    });
+
+    // PDFX1A PATCH { enablePressPdf: false, pdfStandard: 'NONE' } -> 200
+    mockFindUnique.mockResolvedValueOnce(pdfx1aRow);
+    mockUpdate.mockResolvedValueOnce({
+      ...pdfx1aRow,
+      enablePressPdf: false,
+      pdfStandard: 'NONE',
+      pdfx4OutputIntent: null,
+      spotColorPolicy: 'convert-to-process',
+      pdfx1aFlattenDpi: null,
+      pdfx1aFlattenQuality: null,
+    });
+    const turnedOff = await service.update('comp-1', 'preset-1', {
+      enablePressPdf: false,
+      pdfStandard: 'NONE',
+    });
+    expect(turnedOff.enablePressPdf).toBe(false);
+    expect(turnedOff.pdfStandard).toBe('NONE');
+    expect(turnedOff.pdfx4OutputIntent).toBeNull();
+    expect(turnedOff.pdfx1aFlattenDpi).toBeNull();
+    expect(turnedOff.pdfx1aFlattenQuality).toBeNull();
+
+    // Stored out-of-range pdfx1aFlattenDpi rejected with 400 on unrelated PATCH
+    mockUpdate.mockClear();
+    mockFindUnique.mockResolvedValueOnce({
+      ...pdfx1aRow,
+      pdfx1aFlattenDpi: 5000,
+    });
+    await expect(service.update('comp-1', 'preset-1', { name: 'renamed' })).rejects.toMatchObject({
+      status: 400,
+    });
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it('충돌 재시도 시 조건부 갱신 where에 새 flatten 컬럼을 포함한다', async () => {
+    const service = new OutputPresetService();
+    const pdfx1aRow = {
+      ...baseRow,
+      pdfStandard: 'PDFX1A',
+      pdfx4OutputIntent: 'fogra39',
+      spotColorPolicy: 'convert-to-process',
+      pdfx1aFlattenDpi: 300,
+      pdfx1aFlattenQuality: 100,
+    };
+    const changedRow = {
+      ...pdfx1aRow,
+      pdfx1aFlattenDpi: 72,
+    };
+    const conflict = Object.assign(new Error('conflict'), { code: 'P2025' });
+    mockFindUnique.mockResolvedValueOnce(pdfx1aRow).mockResolvedValueOnce(changedRow);
+    mockUpdate.mockRejectedValueOnce(conflict).mockResolvedValueOnce({ ...changedRow, name: 'renamed' });
+    const retried = await service.update('comp-1', 'preset-1', { name: 'renamed' });
+    expect(mockUpdate).toHaveBeenCalledTimes(2);
+    const secondWhere = (mockUpdate.mock.calls[1]?.[0] as { where: Record<string, unknown> }).where;
+    expect(secondWhere).toMatchObject({
+      pdfx1aFlattenDpi: 72,
+      pdfx1aFlattenQuality: 100,
+    });
+    expect(retried.pdfx1aFlattenDpi).toBe(72);
   });
 });

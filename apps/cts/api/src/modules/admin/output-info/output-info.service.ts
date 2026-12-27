@@ -7,9 +7,9 @@ import {
   formatErrorMessage,
   normalizePdfStandardValue,
   parseStoredOutputTarget,
-  validatePdfx4OutputState,
+  validatePdfxOutputState,
   type PdfStandard,
-  type Pdfx4OutputConfigState,
+  type PdfxOutputConfigState,
 } from "@publix/dto";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import {
@@ -113,7 +113,10 @@ const formatOutputInfo = (row: OutputInfoWithCompany): OutputInfoResponse => {
     enableCropMarks: rest.enableCropMarks,
     enableBleedMarks: rest.enableBleedMarks,
     pdfStandard,
-    pdfx4OutputIntent: pdfStandard === "PDFX4" ? (rest.pdfx4OutputIntent ?? null) : null,
+    pdfx4OutputIntent:
+      pdfStandard === "PDFX4" || pdfStandard === "PDFX1A" ? (rest.pdfx4OutputIntent ?? null) : null,
+    pdfx1aFlattenDpi: pdfStandard === "PDFX1A" ? (rest.pdfx1aFlattenDpi ?? null) : null,
+    pdfx1aFlattenQuality: pdfStandard === "PDFX1A" ? (rest.pdfx1aFlattenQuality ?? null) : null,
     pdfTarget: fromPrismaJson(rest.pdfTarget, { uid: rest.uid, field: "pdfTarget" }),
     pressPdfTarget: fromPrismaJson(rest.pressPdfTarget, { uid: rest.uid, field: "pressPdfTarget" }),
     tiffTarget: fromPrismaJson(rest.tiffTarget, { uid: rest.uid, field: "tiffTarget" }),
@@ -123,7 +126,7 @@ const formatOutputInfo = (row: OutputInfoWithCompany): OutputInfoResponse => {
 };
 
 /**
- * Validates the output mode mutual exclusion and PDF/X-4 effective state contract
+ * Validates the output mode mutual exclusion and PDF/X effective state contract
  * using shared `@publix/dto` logic.
  *
  * Note on HTTP status distinction: CTS returns `400 VALIDATION_ERROR` for
@@ -134,14 +137,14 @@ const formatOutputInfo = (row: OutputInfoWithCompany): OutputInfoResponse => {
  * @param state - Effective state after merging the request with stored values.
  * @returns Nothing when valid.
  * @throws {HttpError} 400 `VALIDATION_ERROR` when `enablePressPdf` and `enableTiff`
- *   are both enabled, or when PDFX4 is combined with TIFF, press PDF disabled, or a
- *   missing/unknown OutputIntent preset.
+ *   are both enabled, or when a PDF/X standard (`PDFX4` / `PDFX1A`) is combined with
+ *   TIFF, press PDF disabled, or a missing/unknown OutputIntent preset.
  */
-const assertValidPdfx4State = (state: Pdfx4OutputConfigState): void => {
+const assertValidPdfxOutputState = (state: PdfxOutputConfigState): void => {
   if (state.enablePressPdf && state.enableTiff) {
     throw new HttpError(400, PRESS_TIFF_CONFLICT_MESSAGE, ErrorCode.VALIDATION_ERROR);
   }
-  const error = validatePdfx4OutputState(state);
+  const error = validatePdfxOutputState(state);
   if (error !== null) {
     throw new HttpError(400, error, ErrorCode.VALIDATION_ERROR);
   }
@@ -210,21 +213,26 @@ export class OutputInfoService {
   };
 
   /**
-   * Creates a company-scoped output info record after validating PDF/X-4 invariants.
+   * Creates a company-scoped output info record after validating PDF/X invariants.
    *
    * @param companyUid - Owning company UID.
    * @param dto - Create payload matching `CreateOutputInfoRequest`.
    * @returns Formatted created record.
-   * @throws {HttpError} 400 on invalid PDF/X-4 state, or mapped Prisma constraint errors.
+   * @throws {HttpError} 400 on invalid PDF/X state, or mapped Prisma constraint errors.
    */
   create = async (companyUid: string, dto: CreateOutputInfoRequest): Promise<OutputInfoResponse> => {
     const pdfStandard: PdfStandard = dto.pdfStandard;
-    const pdfx4OutputIntent = pdfStandard === "PDFX4" ? (dto.pdfx4OutputIntent ?? null) : null;
-    assertValidPdfx4State({
+    const pdfx4OutputIntent =
+      pdfStandard === "PDFX4" || pdfStandard === "PDFX1A" ? (dto.pdfx4OutputIntent ?? null) : null;
+    const pdfx1aFlattenDpi = pdfStandard === "PDFX1A" ? (dto.pdfx1aFlattenDpi ?? null) : null;
+    const pdfx1aFlattenQuality = pdfStandard === "PDFX1A" ? (dto.pdfx1aFlattenQuality ?? null) : null;
+    assertValidPdfxOutputState({
       enablePressPdf: dto.enablePressPdf,
       enableTiff: dto.enableTiff,
       pdfStandard,
       pdfx4OutputIntent,
+      pdfx1aFlattenDpi,
+      pdfx1aFlattenQuality,
     });
     const pdfTarget = toPrismaJson(dto.pdfTarget);
     const pressPdfTarget = toPrismaJson(dto.pressPdfTarget);
@@ -244,6 +252,8 @@ export class OutputInfoService {
           ...(tiffTarget !== undefined && { tiffTarget }),
           pdfStandard,
           pdfx4OutputIntent,
+          pdfx1aFlattenDpi,
+          pdfx1aFlattenQuality,
         },
         include: OUTPUT_INCLUDE,
       });
@@ -256,14 +266,14 @@ export class OutputInfoService {
 
   /**
    * Updates a company-scoped output info record with optimistic concurrency control
-   * over `updatedAt` and scalar fields (output flags, marks, name, and PDF/X-4 settings)
+   * over `updatedAt` and scalar fields (output flags, marks, name, and PDF/X settings)
    * so concurrent JSON target edits also conflict cleanly.
    *
    * @param companyUid - Owning company UID.
    * @param uid - Output info UID.
    * @param dto - Partial update payload.
    * @returns Formatted updated record.
-   * @throws {HttpError} 404 when missing, 400 on invalid PDF/X-4 state, 409 on conflict,
+   * @throws {HttpError} 404 when missing, 400 on invalid PDF/X state, 409 on conflict,
    *   500 when the stored `pdfStandard` value is invalid.
    */
   update = async (
@@ -277,18 +287,36 @@ export class OutputInfoService {
         throw new HttpError(404, "전송 정보를 찾을 수 없습니다.", ErrorCode.NOT_FOUND);
       }
       const currentIntent = existing.pdfx4OutputIntent ?? null;
+      const currentFlattenDpi = existing.pdfx1aFlattenDpi ?? null;
+      const currentFlattenQuality = existing.pdfx1aFlattenQuality ?? null;
       const nextPress = dto.enablePressPdf !== undefined ? dto.enablePressPdf : existing.enablePressPdf;
       const nextTiff = dto.enableTiff !== undefined ? dto.enableTiff : existing.enableTiff;
       const nextStandard: PdfStandard = dto.pdfStandard !== undefined
         ? dto.pdfStandard
         : normalizePdfStandard(existing.pdfStandard, existing.uid);
-      let nextIntent = dto.pdfx4OutputIntent !== undefined ? dto.pdfx4OutputIntent : currentIntent;
-      if (nextStandard === "NONE") nextIntent = null;
-      assertValidPdfx4State({
+      let nextIntent: string | null;
+      let nextFlattenDpi: number | null;
+      let nextFlattenQuality: number | null;
+      if (nextStandard === "PDFX1A") {
+        nextIntent = dto.pdfx4OutputIntent !== undefined ? dto.pdfx4OutputIntent : currentIntent;
+        nextFlattenDpi = dto.pdfx1aFlattenDpi !== undefined ? dto.pdfx1aFlattenDpi : currentFlattenDpi;
+        nextFlattenQuality = dto.pdfx1aFlattenQuality !== undefined ? dto.pdfx1aFlattenQuality : currentFlattenQuality;
+      } else if (nextStandard === "PDFX4") {
+        nextIntent = dto.pdfx4OutputIntent !== undefined ? dto.pdfx4OutputIntent : currentIntent;
+        nextFlattenDpi = null;
+        nextFlattenQuality = null;
+      } else {
+        nextIntent = null;
+        nextFlattenDpi = null;
+        nextFlattenQuality = null;
+      }
+      assertValidPdfxOutputState({
         enablePressPdf: nextPress,
         enableTiff: nextTiff,
         pdfStandard: nextStandard,
         pdfx4OutputIntent: nextIntent,
+        pdfx1aFlattenDpi: nextFlattenDpi,
+        pdfx1aFlattenQuality: nextFlattenQuality,
       });
 
       const data: Prisma.OutputInfoUpdateInput = {};
@@ -304,9 +332,16 @@ export class OutputInfoService {
       if (pressPdfTarget !== undefined) data.pressPdfTarget = pressPdfTarget;
       const tiffTarget = toPrismaJson(dto.tiffTarget);
       if (tiffTarget !== undefined) data.tiffTarget = tiffTarget;
-      if (dto.pdfStandard !== undefined || dto.pdfx4OutputIntent !== undefined) {
+      if (
+        dto.pdfStandard !== undefined ||
+        dto.pdfx4OutputIntent !== undefined ||
+        dto.pdfx1aFlattenDpi !== undefined ||
+        dto.pdfx1aFlattenQuality !== undefined
+      ) {
         data.pdfStandard = nextStandard;
         data.pdfx4OutputIntent = nextIntent;
+        data.pdfx1aFlattenDpi = nextFlattenDpi;
+        data.pdfx1aFlattenQuality = nextFlattenQuality;
       }
       try {
         const row = await prisma.outputInfo.update({
@@ -321,6 +356,8 @@ export class OutputInfoService {
             enableBleedMarks: existing.enableBleedMarks,
             pdfStandard: existing.pdfStandard ?? null,
             pdfx4OutputIntent: existing.pdfx4OutputIntent ?? null,
+            pdfx1aFlattenDpi: existing.pdfx1aFlattenDpi ?? null,
+            pdfx1aFlattenQuality: existing.pdfx1aFlattenQuality ?? null,
             updatedAt: existing.updatedAt,
           },
           data,

@@ -228,6 +228,32 @@ describe('image-to-pdf — Ghostscript probe/PDF-X-4 인자와 임시 ICC', () =
     await expect(convertImageToPdf('/in.eps', '/tmp/out-%d.pdf', 300)).rejects.toThrow('Unsafe Ghostscript output path');
   });
 
+  it('profile=pdfx1a도 선택된 OutputIntent 색변환을 위해 -sOutputICCProfile과 -sDefaultCMYKProfile을 모두 전달하고 -dOverrideICC는 쓰지 않는다', () => {
+    const base = {
+      inputPath: '/in.eps', outputPath: '/out.pdf', outputIccPath: '/tmp/out.icc',
+    };
+    const x4 = buildGhostscriptPdfx4Args({ ...base });
+    const x4Explicit = buildGhostscriptPdfx4Args({ ...base, profile: 'pdfx4' });
+    const x1a = buildGhostscriptPdfx4Args({ ...base, profile: 'pdfx1a' });
+
+    expect(x4Explicit).toEqual(x4);
+    expect(x1a).toEqual(x4);
+    expect(x1a).toContain('-sOutputICCProfile=/tmp/out.icc');
+    expect(x1a).toContain('-sDefaultCMYKProfile=/tmp/out.icc');
+    expect(x1a).toContain('--permit-file-read=/tmp/out.icc');
+    expect(x1a).toContain('-sColorConversionStrategy=CMYK');
+    expect(x1a).not.toContain('-dOverrideICC=true');
+    expect(x1a).not.toContain('-dOverrideICC');
+
+    expect(x1a).toContain('-dEmbedAllFonts=true');
+    expect(x1a).toContain('-dPreserveOverprintSettings=true');
+    expect(x1a).toContain('-dPreserveHalftoneInfo=false');
+    expect(x1a).toContain('-dTransferFunctionInfo=/Remove');
+    expect(x1a).toContain('-dPreserveOPIComments=false');
+    expect(x1a).toContain('-dWriteObjStms=false');
+    expect(x1a).toContain('-dWriteXRefStm=false');
+  });
+
   it('buildRasterPdfx4Steps: 색관리 변환은 Relative 의도 + BPC를 명시하고 단일 -profile + +profile icc,icm을 쓰며 % 출력 경로를 거부한다', () => {
     const steps = buildRasterPdfx4Steps({
       inputPath: '/in.tif',

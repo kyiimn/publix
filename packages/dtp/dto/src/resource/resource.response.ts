@@ -55,6 +55,10 @@ export type OutputPresetResponse = {
   /** Validated preset ID, or raw legacy DB value preserved for UI warning display. */
   pdfx4OutputIntent: PdfOutputIntentPresetId | (string & {}) | null;
   spotColorPolicy: SpotColorPolicySetting;
+  /** PDF/X-1a flatten resolution (DPI), or `null` to use the default (300). */
+  pdfx1aFlattenDpi: number | null;
+  /** PDF/X-1a flatten quality (0~100), or `null` to use the default (100). */
+  pdfx1aFlattenQuality: number | null;
   createdAt: string;
   updatedAt: string;
 };

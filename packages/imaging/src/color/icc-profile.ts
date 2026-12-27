@@ -30,6 +30,7 @@ const ICC_TAG_COUNT_BYTES = 4;
 const ICC_MIN_SIZE = 132;
 const ICC_SIGNATURE_OFFSET = 36;
 const ICC_SIGNATURE_BYTES = 4;
+const ICC_MAX_ASCII_BYTE = 0x7f;
 const ICC_VERSION_OFFSET = 8;
 const ICC_CLASS_OFFSET = 12;
 export const ICC_COLOR_SPACE_OFFSET = 16;
@@ -397,6 +398,44 @@ export const inspectIccProfile = (bytes: Uint8Array): IccProfileInfo => {
     version,
     isPdfx4CmykOutputProfile: isPrtrCmyk,
   };
+};
+
+/**
+ * Reports whether an ICC profile's tag table contains a given tag signature.
+ *
+ * Reads only the ICC header (declared size), tag table, and the matching tag
+ * record's offset/length bounds — no tag payload is decoded. Malformed,
+ * truncated, non-ASCII tag names, or out-of-range records yield `false` instead
+ * of throwing, so the PDF/X-1a validator can safely require `A2B1` on an
+ * OutputIntent profile.
+ *
+ * @param profile - ICC profile bytes.
+ * @param tag - Exactly 4-character ASCII tag signature (e.g. `'A2B1'`).
+ * @returns `true` when the tag table contains a bounds-valid record for `tag`;
+ *   `false` when the input is malformed, truncated, non-ASCII, out-of-range, or
+ *   the tag is absent.
+ * @throws This function does not throw.
+ */
+export const hasIccTag = (profile: Uint8Array, tag: string): boolean => {
+  if (tag.length !== ICC_SIGNATURE_BYTES) return false;
+  for (let i = 0; i < tag.length; i++) {
+    if (tag.charCodeAt(i) > ICC_MAX_ASCII_BYTE) return false;
+  }
+  if (profile.byteLength < ICC_MIN_SIZE) return false;
+  const view = new DataView(profile.buffer, profile.byteOffset, profile.byteLength);
+  const declaredSize = view.getUint32(0, false);
+  if (declaredSize !== profile.byteLength) return false;
+  const tagCount = view.getUint32(ICC_TAG_TABLE_OFFSET, false);
+  const tagTableEnd = ICC_TAG_TABLE_OFFSET + ICC_TAG_COUNT_BYTES + tagCount * ICC_TAG_RECORD_SIZE;
+  if (tagCount === 0 || tagTableEnd > declaredSize) return false;
+  for (let i = 0; i < tagCount; i++) {
+    const recordOffset = ICC_TAG_TABLE_OFFSET + ICC_TAG_COUNT_BYTES + i * ICC_TAG_RECORD_SIZE;
+    if (readSignature(profile, recordOffset) !== tag) continue;
+    const offset = view.getUint32(recordOffset + ICC_TAG_OFFSET_FIELD_OFFSET, false);
+    const length = view.getUint32(recordOffset + ICC_TAG_LENGTH_FIELD_OFFSET, false);
+    return offset >= tagTableEnd && length > 0 && offset + length <= declaredSize;
+  }
+  return false;
 };
 
 /**

@@ -109,7 +109,7 @@ export type ApiBookAdapter = BookHostAdapter & {
    *
    * @param _book - Book data snapshot kept for `BookHostAdapter` signature compatibility (server reads current persisted book state).
    * @param documentUids - Optional subset of document UIDs to export.
-   * @param options - Optional export request overrides (`pdfx4`, `printMarks`, `outputMode`).
+   * @param options - Optional export request overrides (`pdfx4`, `pdfx1a`, `printMarks`, `outputMode`).
    * @returns Created output job UID.
    * @throws {ApiError} When the export request fails.
    */
@@ -427,6 +427,7 @@ export const createApiBookAdapter = async (
     ): Promise<{ jobUid?: string } | void> => {
       const optionsPayload: ExportPdfRequestOptionsDto = {
         ...(requestOptions?.pdfx4 !== undefined && { pdfx4: requestOptions.pdfx4 }),
+        ...(requestOptions?.pdfx1a !== undefined && { pdfx1a: requestOptions.pdfx1a }),
         ...(requestOptions?.printMarks !== undefined && { printMarks: requestOptions.printMarks }),
         ...(requestOptions?.outputMode !== undefined && { outputMode: requestOptions.outputMode }),
       };

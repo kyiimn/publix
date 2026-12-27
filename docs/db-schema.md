@@ -5,7 +5,7 @@
 >
 > ⚠️ **스키마 변경 시 이 문서를 함께 갱신할 것** — 절차는 `packages/cts/db/AGENTS.md` → DB SCHEMA DOC SYNC.
 >
-> ⚠️ **배포 순서:** 컬럼 추가/변경이 포함된 Prisma 마이그레이션은 반드시 API 서버 및 `pdf-gen` 워커를 새 버전으로 기동하기 **전에** 먼저 적용해야 한다 (예: `output_info.pdf_standard`, `output_info.pdfx4_output_intent`).
+> ⚠️ **배포 순서:** 컬럼 추가/변경이 포함된 Prisma 마이그레이션은 반드시 API 서버 및 `pdf-gen` 워커를 새 버전으로 기동하기 **전에** 먼저 적용해야 한다 (예: `output_info.pdf_standard`, `output_info.pdfx4_output_intent`, `output_info.pdfx1a_flatten_dpi`, `output_info.pdfx1a_flatten_quality`).
 
 **목차**
 
@@ -505,11 +505,13 @@ Unique: `(media_uid, style_type, name)`, `(media_uid, style_type, sort)`
 | enable_pdf / enable_press_pdf / enable_tiff | boolean default false | 생성 형식 플래그 |
 | enable_crop_marks / enable_bleed_marks | boolean default false | 인쇄 재단선(Crop Marks) / 도련선(Bleed Marks) 표시 플래그 |
 | pdf_target / press_pdf_target / tiff_target | json nullable | LOCAL/FTP 경로 템플릿 (`%YYYY`, `%MM` 플레이스홀더) |
-| pdf_standard | text nullable | `NONE` / `PDFX4` (NULL은 `NONE`으로 해석) |
-| pdfx4_output_intent | text nullable | PDF/X-4 OutputIntent 프리셋 ID (`@publix/dto` 공용 목록) |
+| pdf_standard | text nullable | `NONE` / `PDFX4` / `PDFX1A` (NULL은 `NONE`으로 해석) |
+| pdfx4_output_intent | text nullable | PDF/X ICC 프리셋 ID (`@publix/dto` 공용 목록, `PDFX4`·`PDFX1A` 공용) |
+| pdfx1a_flatten_dpi | integer nullable | PDF/X-1a 평탄화 해상도(DPI). NULL은 기본값(300) 사용 |
+| pdfx1a_flatten_quality | integer nullable | PDF/X-1a 평탄화 품질(0~100). NULL은 기본값(100) 사용 |
 | created_at / updated_at | timestamp | |
 
-**사용처**: `apps/cts/api/src/modules/admin/output-info/output-info.service.ts` (CRUD, JSON null ↔ `Prisma.DbNull` 변환 헬퍼 사용), `print_control.output_uid` 참조. PDF/X-4 press 출력은 `print-control.ts` → `press.ts`에서 OutputIntent 프리셋으로 ICC를 로드해 렌더러에 전달한다. pdf-gen 워커가 플래그/target을 읽어 생성 형식과 파일명을 결정 (`apps/cts/pdf-gen/src/lib/output-target.ts`, `print-control.ts`).
+**사용처**: `apps/cts/api/src/modules/admin/output-info/output-info.service.ts` (CRUD, JSON null ↔ `Prisma.DbNull` 변환 헬퍼 사용), `print_control.output_uid` 참조. PDF/X-4·PDF/X-1a press 출력은 `print-control.ts` → `press.ts`에서 OutputIntent 프리셋으로 ICC를 로드해 렌더러에 전달한다. pdf-gen 워커가 플래그/target을 읽어 생성 형식과 파일명을 결정 (`apps/cts/pdf-gen/src/lib/output-target.ts`, `print-control.ts`).
 
 ### `publish` (Publish)
 

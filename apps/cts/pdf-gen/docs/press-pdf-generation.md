@@ -55,14 +55,17 @@ Below is a flow diagram showing the whole pipeline at a glance.
               └───────────────┬───────────────┘
                               │
                               ▼
-              ┌───────────────────────────────┐
-              │ renderPdf()                    │
-              │ (pdf-lib + @publix/imaging) │
-              │  ├─ normal: single render      │
-              │  └─ PDF/X-4: single validated  │
-              │     X-4 render (press-pdf +    │
-              │     press delivery)            │
-              └───────────────┬───────────────┘
+               ┌───────────────────────────────┐
+               │ renderPdf()                    │
+               │ (pdf-lib + @publix/imaging) │
+               │  ├─ normal: single render      │
+               │  ├─ PDF/X-4: single validated  │
+               │  │   X-4 render (press-pdf +   │
+               │  │   press delivery)            │
+               │  └─ PDF/X-1a: render → flatten │
+               │      → stamp → validate (same  │
+               │      press-pdf + delivery)     │
+               └───────────────┬───────────────┘
                               │
                               ▼
               ┌───────────────────────────────┐
@@ -1872,6 +1875,9 @@ PUBLIX_TEMP_DIR=""
 POTRACE_BACKEND="wasm"
 PDFX4_ICC_DIR=""
 PDFX4_QPDF_CHECK="false"
+PDFX1A_FLATTEN_DPI="300"
+PDFX1A_FLATTEN_QUALITY="100"
+PDFX1A_QPDF_CHECK="false"
 ```
 
 - `DATABASE_URL`: Prisma/PostgreSQL connection string
@@ -1880,6 +1886,9 @@ PDFX4_QPDF_CHECK="false"
 - `POTRACE_BACKEND`: Potrace execution backend, `wasm` (default, in-process potrace-wasm) or `cli` (system `potrace` binary). Used by the mask-channel tracing fallback (§5.4.3).
 - `PDFX4_ICC_DIR`: directory containing PDF/X-4 OutputIntent ICC profiles (defaults to `apps/cts/pdf-gen/icc/`).
 - `PDFX4_QPDF_CHECK`: when `true`, runs optional `qpdf --check` structural verification inside `validatePdfx4` (skipped with a warning if `qpdf` is not installed).
+- `PDFX1A_FLATTEN_DPI`: PDF/X-1a flatten rasterization DPI default (300; range 72~2400).
+- `PDFX1A_FLATTEN_QUALITY`: PDF/X-1a flatten quality default (100; range 0~100, 100 preserves vectors maximally).
+- `PDFX1A_QPDF_CHECK`: when `true`, runs optional `qpdf --check` inside `validatePdfx1a` (skipped with a warning if `qpdf` is not installed).
 
 `apps/cts/pdf-gen/src/lib/storage.ts` reads `process.env.STORAGE_BASE_DIR`.
 
@@ -2086,10 +2095,47 @@ The key advantage of this structure is that it can reuse the layout engine's com
 
 ### 12.5 Known limitations (honest scope)
 
-- Korean print shops that require PDF/X-1a with flattened transparency are out of scope; PDF/X-4 keeps live transparency. Flattening / PDF/X-4p are documented as separate follow-up work in the plan (§10).
+- Korean print shops that require PDF/X-1a:2001 with flattened transparency are covered by §13. Flattening quality limits (rotated/skewed text on colour backgrounds, nested transparency groups) remain documented in the plan (§8.1).
 - EPS fonts missing on the machine are silently substituted by Ghostscript (same as before).
 - Lab alternate-colour spot colours may be converted to process by Ghostscript; if a Separation/DeviceN remains in `convert-to-process` mode, lint fails with `R-CS-SPOT`. `preserve` mode is available for PDF workflows but not for CTS four-plate TIFF.
 - PDF-compatible `.ai` files go through ImageMagick (not Ghostscript) and are a known AD-7 limitation pending operational scan results.
 - `%PDF-1.6` is used for the header; the spec does not use the header version for conformance identification.
 - External commercial preflight (Acrobat Pro Preflight / callas pdfToolbox) is a manual one-time gate (A12/D3), not wired into runtime or CI.
 - FTP delivery is not yet implemented in `press.ts`: for `FTP` targets with `pdfStandard='PDFX4'`, the PDF/X-4 file is rendered, validated, and stored to `press-pdf/...`, a `warn` log is emitted, and the FTP delivery copy is skipped.
+
+---
+
+## 13. PDF/X-1a:2001 Output Mode (ISO 15930-1:2001)
+
+PDF/X-1a:2001(ISO 15930-1:2001, PDF 1.3 기반)은 투명도가 없는 평탄화된 CMYK 파일을 요구한다. CTS press 출력은 `OutputInfo.pdfStandard === 'PDFX1A'`일 때 이 모드를 선택한다. 렌더 제약·아트워크 정규화·린트는 PDF/X-4(§12.4)와 공유하고, 완성 단계(평탄화 → 스탬프 → 검증)만 다르다.
+
+### 13.1 Selection and configuration
+
+- `OutputInfo.pdfStandard` (`NONE` | `PDFX4` | `PDFX1A`)와 `OutputInfo.pdfx4OutputIntent`(PDFX4·PDFX1A 공용 ICC 프리셋), `OutputInfo.pdfx1aFlattenDpi`/`pdfx1aFlattenQuality`(평탄화 해상도·품질)를 CTS 관리자 출력 설정에서 선택한다.
+- `PDFX1A`는 `enablePressPdf=true`, `enableTiff=false`, 알려진 ICC 프리셋을 요구한다. 평탄화 두 값은 NULL이면 환경변수(`PDFX1A_FLATTEN_DPI`/`PDFX1A_FLATTEN_QUALITY`)를 거쳐 서버 기본값(dpi 300 / quality 100)을 사용한다(§13.4). API는 유효하지 않은 결합 상태를 거부한다.
+
+### 13.2 Pipeline (render → flatten → stamp → validate)
+
+1. `renderPdf`가 PDF/X-4와 같은 렌더 제약으로 청크를 그린다(TrimBox 항상, 링크 주석 생략, 글리프 검사, 서브셋 태그, 아트워크 정규화·린트).
+2. `flattenPdf`가 `@publix/pdf-flatten`(`flatten-pdf`)으로 투명도를 평탄화하고 잔여 투명도 구조를 제거한다. 선택한 OutputIntent ICC를 `--icc`로 넘겨 래스터 색 변환을 맞춘다.
+3. `stampPdfx1a`가 클래식 xref 파일을 `%PDF-1.3`으로 다시 쓰고 Info 식별(`/GTS_PDFXVersion (PDF/X-1:2001)`, `/GTS_PDFXConformance (PDF/X-1a:2001)`), OutputIntent, ICC, 트레일러 `/ID`를 넣는다.
+4. `validatePdfx1a`가 헤더/xref/ID, OutputIntent/ICC(A2B1), Info, 박스, 액션, 리소스·콘텐츠, 투명도 구조를 검사한다. 검증을 통과한 파일만 반환된다.
+
+어느 단계든 실패하면 작업이 실패하고 일반 PDF나 PDF/X-4로 대체하지 않는다.
+
+### 13.3 Identification and delivery
+
+- 식별은 Info 사전으로 한다. PDF/X-4와 달리 `/GTS_PDFXConformance`가 필수이고 XMP `/Metadata` 스트림은 넣지 않는다(이 규격은 XMP를 요구하지 않는다).
+- 납품: `press-pdf/...` 저장과 press 대상 납품은 같은 PDF/X-1a 파일이다(§6). `pressPdfTarget.type === 'FTP'` 또는 `pressPdfTarget=null`(`enablePressPdf=true`)인 경우에도 PDF/X-1a를 렌더링·검증해 `press-pdf/...`에 저장하고 경고 로그를 남긴 뒤 납품 복사만 건너뛴다(FTP 납품 미구현, §12.4.6과 동일). `enablePdf=false`는 다음 상태(`COMPLETE`/`TIFF`/`PDF`)만 바꾼다. TIFF 출력은 일반 모드를 유지한다.
+
+### 13.4 Environment variables and flatten defaults
+
+| 변수 | 뜻 | 기본값 |
+| --- | --- | --- |
+| `PDFX4_ICC_DIR` | ICC 프리셋 디렉터리(재사용) | 앱 `icc/` |
+| `PDFX1A_FLATTEN_DPI` | 평탄화 해상도 기본값 | 300 |
+| `PDFX1A_FLATTEN_QUALITY` | 평탄화 품질 기본값 | 100 |
+| `PDFX1A_QPDF_CHECK` | 정확히 `'true'`일 때만 `qpdf --check` 보조 검사 실행 | false |
+| `PDF_FLATTEN_BIN` | `flatten-pdf` 바이너리 경로 | `packages/pdf-flatten/build/flatten-pdf` |
+
+- 평탄화 값 우선순위: 저장 설정(`OutputInfo`) → 환경변수 → 기본값. 해상도 72~2400, 품질 0~100(100이 벡터를 최대한 보존).

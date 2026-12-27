@@ -1431,6 +1431,8 @@ CTS Prisma migration 파일과 생성 클라이언트는 §9 승인 뒤 C1에서
 
 ### 10.1 PDF/X-1a (ISO 15930-1) 및 투명도 평탄화
 
+> **후속 계획 (V3):** PDF/X-1a 구현 계획은 [`docs/plan/2026122701_PDFX1A_IMPLEMENTATION_PLAN.md`](./2026122701_PDFX1A_IMPLEMENTATION_PLAN.md)로 분리·확정되었다.
+
 #### 왜 별도 과제인가
 
 - PDF/X-4(ISO 15930-7:2010)는 **살아 있는 투명도(live transparency)**를 허용하고 최신 RIP이 직접 합성한다.

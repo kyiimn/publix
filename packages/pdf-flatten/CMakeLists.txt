@@ -42,7 +42,8 @@ add_executable(flatten-pdf
   src/dash_stroker.cpp
   src/path_stroker_runner.cpp
   src/tile_manager.cpp
-  src/cmyk.cpp)
+  src/cmyk.cpp
+  src/dict_tools.cpp)
 target_link_libraries(flatten-pdf PRIVATE pdfium z lcms2)
 target_include_directories(flatten-pdf PRIVATE "${PDFIUM_ROOT}/include" src)
 # Compile-time location of the bundled CMYK ICC profile (icms fallback after
@@ -51,9 +52,17 @@ target_compile_definitions(flatten-pdf PRIVATE
   PDF_FLATTEN_ICC_DIR="${CMAKE_CURRENT_SOURCE_DIR}/icc")
 
 # Locate the shared library at runtime without touching the system loader config.
+# `$ORIGIN/../vendor/lib` works both in-place (`build/flatten-pdf`) and when the
+# package directory is relocated.
 set_target_properties(flatten-pdf PROPERTIES
-  BUILD_RPATH "${PDFIUM_ROOT}/lib"
-  INSTALL_RPATH "${PDFIUM_ROOT}/lib")
+  BUILD_RPATH "$ORIGIN/../vendor/lib"
+  INSTALL_RPATH "$ORIGIN/../vendor/lib")
+
+# --- Unit test: StripDictEntry dictionary-value tokenizer (§3.6) ---
+add_executable(dict_tools_test
+  test/dict_tools_test.cpp
+  src/dict_tools.cpp)
+target_include_directories(dict_tools_test PRIVATE src)
 
 # --- Unit test: embedded tile manager (§6.10-6.11) ---
 add_executable(tile_manager_test

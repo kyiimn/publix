@@ -2,6 +2,7 @@ import {
   generateDocumentPdf as generateCore,
   type ColorSet,
   type FontEntry,
+  type Pdfx1aOptions,
   type Pdfx4Options,
   type PrintMarksOptions,
 } from '@publix/pdf-renderer';
@@ -21,6 +22,7 @@ import { createCtsPdfResourceProvider } from './cts-pdf-resource-provider.js';
  * @property colorSet   - Pre-loaded CMYK color set (optional).
  * @property printMarks - Crop/bleed mark rendering options (optional).
  * @property pdfx       - PDF/X-4 render options (optional).
+ * @property pdfx1a     - PDF/X-1a:2001 render options (optional).
  */
 export type DocumentPdfInput = {
   companyUid: string;
@@ -30,6 +32,8 @@ export type DocumentPdfInput = {
   printMarks?: PrintMarksOptions;
   /** PDF/X-4 render options. */
   pdfx?: Pdfx4Options;
+  /** PDF/X-1a:2001 render options. */
+  pdfx1a?: Pdfx1aOptions;
 };
 
 /**
@@ -67,5 +71,6 @@ export const generateDocumentPdf = async (input: DocumentPdfInput): Promise<Docu
     ...(input.colorSet !== undefined && { colorSet: input.colorSet }),
     ...(input.printMarks !== undefined && { printMarks: input.printMarks }),
     ...(input.pdfx !== undefined && { pdfx: input.pdfx }),
+    ...(input.pdfx1a !== undefined && { pdfx1a: input.pdfx1a }),
   });
 };

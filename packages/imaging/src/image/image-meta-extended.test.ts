@@ -30,50 +30,50 @@ beforeEach(() => {
 
 describe('getImageMetaExtended', () => {
   it('classifies CMYK, Gray and sRGB colorspaces via execFile with timeout and maxBuffer', async () => {
-    mocks.impl = async () => ({ stdout: '847|448|300|CMYK', stderr: '' });
+    mocks.impl = async () => ({ stdout: '847|448|300|300|CMYK', stderr: '' });
     await expect(getImageMetaExtended('/in.eps')).resolves.toEqual({
       width: 847, height: 448, dpi: 300, colorType: 'CMYK',
     });
     expect(mocks.calls[0]).toEqual({
       command: 'magick',
-      args: ['identify', '-format', '%w|%h|%x|%[colorspace]', '/in.eps[0]'],
+      args: ['identify', '-format', '%w|%h|%x|%y|%[colorspace]', '/in.eps[0]'],
       options: IMAGING_EXEC_OPTIONS,
     });
 
-    mocks.impl = async () => ({ stdout: '100|200|72|Gray', stderr: '' });
+    mocks.impl = async () => ({ stdout: '100|200|72|72|Gray', stderr: '' });
     await expect(getImageMetaExtended('/in.eps')).resolves.toEqual({
       width: 100, height: 200, dpi: 72, colorType: 'GRAY',
     });
 
-    mocks.impl = async () => ({ stdout: '100|200|72|sRGB', stderr: '' });
+    mocks.impl = async () => ({ stdout: '100|200|72|72|sRGB', stderr: '' });
     await expect(getImageMetaExtended('/in.eps')).resolves.toEqual({
       width: 100, height: 200, dpi: 72, colorType: 'RGB',
     });
   });
 
   it('classifies GrayScale as GRAY', async () => {
-    mocks.impl = async () => ({ stdout: '100|200|72|GrayScale', stderr: '' });
+    mocks.impl = async () => ({ stdout: '100|200|72|72|GrayScale', stderr: '' });
     await expect(getImageMetaExtended('/in.eps')).resolves.toEqual({
       width: 100, height: 200, dpi: 72, colorType: 'GRAY',
     });
   });
 
   it('defaults to RGB when the colorspace part is missing', async () => {
-    mocks.impl = async () => ({ stdout: '847|448|300', stderr: '' });
+    mocks.impl = async () => ({ stdout: '847|448|300|300', stderr: '' });
     await expect(getImageMetaExtended('/in.eps')).resolves.toEqual({
       width: 847, height: 448, dpi: 300, colorType: 'RGB',
     });
   });
 
   it('converts centimeter resolution to dpi', async () => {
-    mocks.impl = async () => ({ stdout: '100|200|118.11centimeter|CMYK', stderr: '' });
+    mocks.impl = async () => ({ stdout: '100|200|118.11centimeter|118.11centimeter|CMYK', stderr: '' });
     await expect(getImageMetaExtended('/in.eps')).resolves.toEqual({
       width: 100, height: 200, dpi: 300, colorType: 'CMYK',
     });
   });
 
   it('passes paths with spaces and shell metacharacters literally', async () => {
-    mocks.impl = async () => ({ stdout: '10|20|72|CMYK', stderr: '' });
+    mocks.impl = async () => ({ stdout: '10|20|72|72|CMYK', stderr: '' });
     const tricky = '/tmp/dir $(id)/file `uname`.eps';
     await expect(getImageMetaExtended(tricky)).resolves.toEqual({
       width: 10, height: 20, dpi: 72, colorType: 'CMYK',
@@ -82,7 +82,7 @@ describe('getImageMetaExtended', () => {
   });
 
   it('returns 0 for negative or non-numeric dimensions', async () => {
-    mocks.impl = async () => ({ stdout: '-10|-20|72|CMYK', stderr: '' });
+    mocks.impl = async () => ({ stdout: '-10|-20|72|72|CMYK', stderr: '' });
     await expect(getImageMetaExtended('/in.eps')).resolves.toEqual({
       width: 0, height: 0, dpi: 72, colorType: 'CMYK',
     });

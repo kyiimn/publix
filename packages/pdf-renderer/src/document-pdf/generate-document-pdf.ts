@@ -9,6 +9,7 @@ import { renderPdf } from './render-pdf.js';
 import { parseRenderChunkPages } from './utils.js';
 import type { PrintMarksOptions } from './print-marks.js';
 import type { Pdfx4Options } from './pdfx4/types.js';
+import type { Pdfx1aOptions } from './pdfx1a/types.js';
 import type { ColorSet, FontEntry } from './types.js';
 
 const logger = createLogger('DocumentPdf');
@@ -26,6 +27,7 @@ const logger = createLogger('DocumentPdf');
  * @property colorSet  - Pre-loaded CMYK color set (optional).
  * @property printMarks - Crop/bleed mark rendering options (optional).
  * @property pdfx      - PDF/X-4 output options; omitted keeps existing CMYK press PDF behaviour (optional).
+ * @property pdfx1a    - PDF/X-1a:2001 output options; mutually exclusive with `pdfx` (optional).
  */
 export type DocumentPdfInput = {
   pageData: DocumentData;
@@ -34,6 +36,7 @@ export type DocumentPdfInput = {
   colorSet?: ColorSet;
   printMarks?: PrintMarksOptions;
   pdfx?: Pdfx4Options;
+  pdfx1a?: Pdfx1aOptions;
 };
 
 /**
@@ -116,6 +119,7 @@ export const generateDocumentPdf = async (input: DocumentPdfInput): Promise<Docu
     ...(renderChunkPages !== undefined && { chunkPages: renderChunkPages }),
     ...(input.printMarks !== undefined && { printMarks: input.printMarks }),
     ...(input.pdfx !== undefined && { pdfx: input.pdfx }),
+    ...(input.pdfx1a !== undefined && { pdfx1a: input.pdfx1a }),
     ...(linkAnnotations !== undefined && { linkAnnotations }),
     ...(outlines !== undefined && { outlines }),
   });

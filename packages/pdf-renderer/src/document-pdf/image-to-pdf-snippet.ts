@@ -35,6 +35,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { inspectArtworkFileRgb, inspectPdfFileRgb } from './find-rgb-in-artwork.js';
 import { isEncryptedPdfError, lintPdfx4ArtworkDocument } from './pdfx4/lint-pdf-doc.js';
 import { decodePdfRawStreamBounded } from './pdfx4/pdf-stream-decode.js';
+import { repairIndirectLengthStreamsForPdfLib } from './pdfx/validate-helpers.js';
+import { readContentOperations } from './pdf-content-reader.js';
 import { MM_TO_PT } from './print-marks.js';
 
 const logger = createLogger('ImageToPdfSnippet');
@@ -57,6 +59,155 @@ const isTransparencyGroupDict = (value: unknown): value is PDFDict =>
   value instanceof PDFDict && value.lookup(PDFName.of('S')) === PDFName.of('Transparency');
 
 /**
+ * Removes unused `/ICCBased` entries from a page's `/Resources /ColorSpace`
+ * dictionary on a Ghostscript-normalized PDF/X-1a artwork page so orphaned
+ * profiles (e.g. GS 10.08.1 leaving a 557 KB `/ICCBased` resource after
+ * rewriting `/Group /CS` to `/DeviceCMYK`) do not trip `R-X1A-CS-ALLOW`.
+ *
+ * Conservatively keeps any name referenced by content streams (`cs`/`CS` and
+ * inline images), transparency `/Group /CS`, XObjects, Shadings, or Patterns.
+ *
+ * @param doc - Loaded normalized artwork PDF document.
+ * @returns Number of unused `/ICCBased` resource entries removed.
+ * @throws This function does not throw.
+ */
+const stripUnusedIccColorSpaces = (doc: PDFDocument): number => {
+  const page = doc.getPages()[0];
+  if (page === undefined) return 0;
+  const resources = page.node.lookup(PDFName.of('Resources'));
+  if (!(resources instanceof PDFDict)) return 0;
+  const csDict = resources.lookup(PDFName.of('ColorSpace'));
+  if (!(csDict instanceof PDFDict)) return 0;
+
+  const iccKeys: PDFName[] = [];
+  for (const key of csDict.keys()) {
+    const value = csDict.lookup(key);
+    if (
+      value instanceof PDFArray
+      && value.size() >= ICC_BASED_ARRAY_MIN_SIZE
+      && value.lookup(0) === PDFName.of('ICCBased')
+    ) {
+      iccKeys.push(key);
+    }
+  }
+  if (iccKeys.length === 0) return 0;
+
+  const usedNames = new Set<string>();
+  const recordCsValue = (val: unknown): void => {
+    const resolved = val instanceof PDFRef ? doc.context.lookup(val) : val;
+    if (resolved instanceof PDFName) {
+      usedNames.add(resolved.decodeText());
+      return;
+    }
+    if (resolved instanceof PDFArray) {
+      for (let i = 1; i < resolved.size(); i++) {
+        recordCsValue(resolved.get(i));
+      }
+    }
+  };
+  const scanContentStream = (stream: unknown): void => {
+    const resolved = stream instanceof PDFRef ? doc.context.lookup(stream) : stream;
+    if (!(resolved instanceof PDFRawStream)) return;
+    let bytes: Uint8Array;
+    try {
+      bytes = decodePdfRawStreamBounded(resolved);
+    } catch {
+      // Conservative: if a content stream cannot be decoded, preserve all CS entries.
+      for (const key of iccKeys) usedNames.add(key.decodeText());
+      return;
+    }
+    try {
+      const ops = readContentOperations(Buffer.from(bytes));
+      for (const op of ops) {
+        if (op.kind === 'operator' && (op.name === 'cs' || op.name === 'CS')) {
+          const nameOp = op.operands[0];
+          if (nameOp?.kind === 'name') usedNames.add(nameOp.value);
+        } else if (op.kind === 'inlineImage') {
+          const csOp = op.dict.get('CS') ?? op.dict.get('ColorSpace');
+          if (csOp?.kind === 'name') usedNames.add(csOp.value);
+          else if (csOp?.kind === 'array') {
+            for (const item of csOp.items) {
+              if (item.kind === 'name') usedNames.add(item.value);
+            }
+          }
+        }
+      }
+    } catch {
+      for (const key of iccKeys) usedNames.add(key.decodeText());
+    }
+  };
+  const seenDicts = new Set<object>();
+  const scanResourcesAndStreams = (resDict: PDFDict): void => {
+    if (seenDicts.has(resDict)) return;
+    seenDicts.add(resDict);
+    const xobjs = resDict.lookup(PDFName.of('XObject'));
+    if (xobjs instanceof PDFDict) {
+      for (const k of xobjs.keys()) {
+        const xobj = xobjs.lookup(k);
+        if (!(xobj instanceof PDFRawStream)) continue;
+        const subtype = xobj.dict.lookup(PDFName.of('Subtype'));
+        if (subtype === PDFName.of('Image')) {
+          recordCsValue(xobj.dict.get(PDFName.of('ColorSpace')));
+        } else if (subtype === PDFName.of('Form')) {
+          const group = xobj.dict.lookup(PDFName.of('Group'));
+          if (group instanceof PDFDict) recordCsValue(group.get(PDFName.of('CS')));
+          scanContentStream(xobj);
+          const childRes = xobj.dict.lookup(PDFName.of('Resources'));
+          if (childRes instanceof PDFDict) scanResourcesAndStreams(childRes);
+        }
+      }
+    }
+    const shadings = resDict.lookup(PDFName.of('Shading'));
+    if (shadings instanceof PDFDict) {
+      for (const k of shadings.keys()) {
+        const sh = shadings.lookup(k);
+        if (sh instanceof PDFDict) recordCsValue(sh.get(PDFName.of('ColorSpace')));
+        else if (sh instanceof PDFRawStream) recordCsValue(sh.dict.get(PDFName.of('ColorSpace')));
+      }
+    }
+    const patterns = resDict.lookup(PDFName.of('Pattern'));
+    if (patterns instanceof PDFDict) {
+      for (const k of patterns.keys()) {
+        const pat = patterns.lookup(k);
+        if (pat instanceof PDFRawStream) {
+          const group = pat.dict.lookup(PDFName.of('Group'));
+          if (group instanceof PDFDict) recordCsValue(group.get(PDFName.of('CS')));
+          scanContentStream(pat);
+          const childRes = pat.dict.lookup(PDFName.of('Resources'));
+          if (childRes instanceof PDFDict) scanResourcesAndStreams(childRes);
+        } else if (pat instanceof PDFDict) {
+          const sh = pat.lookup(PDFName.of('Shading'));
+          if (sh instanceof PDFDict) recordCsValue(sh.get(PDFName.of('ColorSpace')));
+          else if (sh instanceof PDFRawStream) recordCsValue(sh.dict.get(PDFName.of('ColorSpace')));
+        }
+      }
+    }
+  };
+
+  const pageGroup = page.node.lookup(PDFName.of('Group'));
+  if (pageGroup instanceof PDFDict) recordCsValue(pageGroup.get(PDFName.of('CS')));
+  const contents = page.node.get(PDFName.of('Contents'));
+  const resolvedContents = contents instanceof PDFRef ? doc.context.lookup(contents) : contents;
+  if (resolvedContents instanceof PDFRawStream) {
+    scanContentStream(resolvedContents);
+  } else if (resolvedContents instanceof PDFArray) {
+    for (let i = 0; i < resolvedContents.size(); i++) {
+      scanContentStream(resolvedContents.get(i));
+    }
+  }
+  scanResourcesAndStreams(resources);
+
+  let removed = 0;
+  for (const key of iccKeys) {
+    if (!usedNames.has(key.decodeText())) {
+      csDict.delete(key);
+      removed++;
+    }
+  }
+  return removed;
+};
+
+/**
  * Classifies a transparency `/Group` `/CS` entry into a coarse colour-space
  * family for verifying Ghostscript did not drop or flip the blending space.
  *
@@ -75,6 +226,7 @@ const classifyGroupColorSpace = (
   doc: PDFDocument,
   raw: unknown,
   inputPath: string,
+  errorPrefix = 'Pdfx4Artwork',
 ): string | undefined => {
   if (raw === undefined || raw === null) return undefined;
   const resolved = raw instanceof PDFRef ? doc.context.lookup(raw) : raw;
@@ -96,7 +248,7 @@ const classifyGroupColorSpace = (
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
         throw new Error(
-          `Pdfx4Artwork: failed to inspect transparency /Group /ICCBased profile for ${inputPath}: ${detail}`,
+          `${errorPrefix}: failed to inspect transparency /Group /ICCBased profile for ${inputPath}: ${detail}`,
           { cause: error },
         );
       }
@@ -255,6 +407,7 @@ const copyTransparencyGroup = (
   formStream: PDFStream,
   inputPath: string,
   origGroup?: OriginalGroupInfo,
+  errorPrefix = 'Pdfx4Artwork',
 ): void => {
   const lookedUpGroup = srcDoc.context.lookup(sourceGroupRef);
   if (!isTransparencyGroupDict(lookedUpGroup)) return;
@@ -268,13 +421,13 @@ const copyTransparencyGroup = (
     if (origCsRaw !== undefined) {
       const gsCsRaw = lookedUpGroup.get(PDFName.of('CS'));
       if (gsCsRaw === undefined) {
-        throw new Error(`Pdfx4Artwork: Ghostscript dropped transparency /Group /CS for ${inputPath}`);
+        throw new Error(`${errorPrefix}: Ghostscript dropped transparency /Group /CS for ${inputPath}`);
       }
-      const origFamily = classifyGroupColorSpace(origGroup.doc, origCsRaw, inputPath);
-      const gsFamily = classifyGroupColorSpace(srcDoc, gsCsRaw, inputPath);
+      const origFamily = classifyGroupColorSpace(origGroup.doc, origCsRaw, inputPath, errorPrefix);
+      const gsFamily = classifyGroupColorSpace(srcDoc, gsCsRaw, inputPath, errorPrefix);
       if (origFamily !== gsFamily) {
         throw new Error(
-          `Pdfx4Artwork: Ghostscript altered transparency /Group /CS incompatibly for ${inputPath} (original=${origFamily}, normalized=${gsFamily})`,
+          `${errorPrefix}: Ghostscript altered transparency /Group /CS incompatibly for ${inputPath} (original=${origFamily}, normalized=${gsFamily})`,
         );
       }
     }
@@ -426,7 +579,11 @@ type SnippetOptions = {
    * @default false
    */
   skipPathExtraction?: boolean;
-  /** PDF/X-4 artwork conversion and lint options. */
+  /**
+   * PDF/X-4 artwork conversion and lint options. `pdfx4.profile` selects the
+   * normalisation profile (`'pdfx4'` default or `'pdfx1a'`) and flows through
+   * to `convertImageToPdf`/`buildGhostscriptPdfx4Args`.
+   */
   artwork?: { pdfx4: Pdfx4ArtworkOptions };
 };
 
@@ -487,6 +644,10 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
       options.artwork !== undefined ? { pdfx4: options.artwork.pdfx4 } : undefined,
     );
 
+    const artworkProfile = options.artwork?.pdfx4.profile ?? 'pdfx4';
+    const artworkPrefix = artworkProfile === 'pdfx1a' ? 'Pdfx1aArtwork' : 'Pdfx4Artwork';
+    const artworkLabel = artworkProfile === 'pdfx1a' ? 'PDF/X-1a:2001' : 'PDF/X-4';
+
     // Lint normalized PDF BEFORE expensive clip-path/mask extraction so rejected
     // artwork fails fast without invoking ImageMagick/Inkscape/Potrace.
     // Parse once into `loadedArtworkDoc` and reuse it when embedding pages.
@@ -498,21 +659,41 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
       } catch (error) {
         if (isEncryptedPdfError(error)) {
           throw new Error(
-            `Pdfx4Artwork: ${inputPath} — R-ENCRYPT: Encrypted PDF is not allowed in PDF/X-4`,
+            `${artworkPrefix}: ${inputPath} — R-ENCRYPT: Encrypted PDF is not allowed in ${artworkLabel}`,
             { cause: error },
           );
         }
         throw error;
       }
-      const violations = await lintPdfx4ArtworkDocument(loadedArtworkDoc, {
+      repairIndirectLengthStreamsForPdfLib(loadedArtworkDoc, srcPdfBytes);
+      if (artworkProfile === 'pdfx1a') {
+        const strippedCount = stripUnusedIccColorSpaces(loadedArtworkDoc);
+        if (strippedCount > 0) {
+          logger.debug('Stripped unused /ICCBased entries from normalized PDF/X-1a artwork page', {
+            inputPath,
+            strippedCount,
+          });
+        }
+      }
+      const allViolations = await lintPdfx4ArtworkDocument(loadedArtworkDoc, {
         outputIntentProfileId: options.artwork.pdfx4.outputIntentProfileId,
+        profile: artworkProfile,
         ...(options.artwork.pdfx4.spotColorPolicy !== undefined && {
           spotColorPolicy: options.artwork.pdfx4.spotColorPolicy,
         }),
       });
+      const violations = artworkProfile === 'pdfx1a'
+        ? allViolations.filter((v) => v.ruleId !== 'R-X1A-TRANSPARENCY')
+        : allViolations;
+      if (artworkProfile === 'pdfx1a' && violations.length < allViolations.length) {
+        logger.debug('Deferring pre-flatten PDF/X-1a transparency violations to final validation', {
+          inputPath,
+          deferredCount: allViolations.length - violations.length,
+        });
+      }
       if (violations.length > 0) {
         const detail = violations.map((v) => `${v.ruleId}: ${v.message}`).join('; ');
-        throw new Error(`Pdfx4Artwork: ${inputPath} — ${detail}`);
+        throw new Error(`${artworkPrefix}: ${inputPath} — ${detail}`);
       }
     }
 
@@ -545,7 +726,7 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
     if (options.artwork !== undefined) {
       // AD-13: pdf-lib does not copy the page /Group into the embedded Form.
       if (loadedArtworkDoc === undefined) {
-        throw new Error('Pdfx4Artwork: artwork document was not loaded before embedding');
+        throw new Error(`${artworkPrefix}: artwork document was not loaded before embedding`);
       }
       const srcDoc = loadedArtworkDoc;
       const sourcePage = srcDoc.getPages()[0];
@@ -571,12 +752,12 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
         const form = pdfDoc.context.lookup(embeddedLayout.ref);
         if (!(form instanceof PDFStream)) {
           throw new Error(
-            `Pdfx4Artwork: cannot preserve transparency /Group on non-stream embedded Form for ${inputPath}`,
+            `${artworkPrefix}: cannot preserve transparency /Group on non-stream embedded Form for ${inputPath}`,
           );
         }
-        copyTransparencyGroup(srcDoc, pdfDoc, sourceGroupRef, form, inputPath, origGroupInfo);
+        copyTransparencyGroup(srcDoc, pdfDoc, sourceGroupRef, form, inputPath, origGroupInfo, artworkPrefix);
       } else if (origGroupInfo !== undefined) {
-        throw new Error(`Pdfx4Artwork: Ghostscript dropped transparency /Group for ${inputPath}`);
+        throw new Error(`${artworkPrefix}: Ghostscript dropped transparency /Group for ${inputPath}`);
       }
       // pdf-lib's embedPages copies the source page's /Group /CS array and ICC
       // stream as orphans when stripping /Group from the embedded Form XObject.

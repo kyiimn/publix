@@ -1,4 +1,8 @@
 import { ErrorCode, HttpError } from "@publix/core";
+import {
+  PDFX1A_FLATTEN_DPI_RANGE_MESSAGE,
+  PDFX1A_FLATTEN_QUALITY_RANGE_MESSAGE,
+} from "@publix/dto";
 import { describe, expect, it } from "vitest";
 import type { OutputPresetResponse } from "../resource/resource.response.js";
 import {
@@ -28,6 +32,8 @@ const makePreset = (
   pdfStandard: "NONE",
   pdfx4OutputIntent: null,
   spotColorPolicy: "convert-to-process",
+  pdfx1aFlattenDpi: null,
+  pdfx1aFlattenQuality: null,
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-01T00:00:00.000Z",
   ...overrides,
@@ -164,6 +170,219 @@ describe("resolveOutputPresetOptions", () => {
     });
   });
 
+  it("inherits PDF/X-1a default options from a PDFX1A preset including flatten fields", () => {
+    const preset = makePreset({
+      pdfStandard: "PDFX1A",
+      pdfx4OutputIntent: "fogra39",
+      spotColorPolicy: "preserve",
+      pdfx1aFlattenDpi: 150,
+      pdfx1aFlattenQuality: 90,
+    });
+    const resolved = resolveOutputPresetOptions(preset, { outputMode: "pages" });
+    expect(resolved).toEqual({
+      outputMode: "pages",
+      pdfx1a: {
+        outputIntent: "fogra39",
+        spotColorPolicy: "preserve",
+        flattenDpi: 150,
+        flattenQuality: 90,
+      },
+      resolvedFromPresetUid: preset.uid,
+    });
+  });
+
+  it("prefers explicit request pdfx1a over preset defaults and inherits omitted flatten fields", () => {
+    const preset = makePreset({
+      pdfStandard: "PDFX1A",
+      pdfx4OutputIntent: "fogra39",
+      spotColorPolicy: "preserve",
+      pdfx1aFlattenDpi: 150,
+      pdfx1aFlattenQuality: 90,
+    });
+    const resolved = resolveOutputPresetOptions(preset, {
+      pdfx1a: { outputIntent: "japan-color-2001-coated", flattenDpi: 600 },
+    });
+    expect(resolved.pdfx1a).toEqual({
+      outputIntent: "japan-color-2001-coated",
+      spotColorPolicy: "preserve",
+      flattenDpi: 600,
+      flattenQuality: 90,
+    });
+  });
+
+  it("keeps flatten fields omitted when a PDFX1A preset stores null and request omits them", () => {
+    const preset = makePreset({
+      pdfStandard: "PDFX1A",
+      pdfx4OutputIntent: "fogra39",
+      spotColorPolicy: "preserve",
+      pdfx1aFlattenDpi: null,
+      pdfx1aFlattenQuality: null,
+    });
+    const resolved = resolveOutputPresetOptions(preset, {
+      pdfx1a: { outputIntent: "japan-color-2001-coated" },
+    });
+    expect(resolved.pdfx1a).toEqual({
+      outputIntent: "japan-color-2001-coated",
+      spotColorPolicy: "preserve",
+    });
+    expect("flattenDpi" in (resolved.pdfx1a ?? {})).toBe(false);
+    expect("flattenQuality" in (resolved.pdfx1a ?? {})).toBe(false);
+  });
+
+  it("throws 422 PRESET_OPTION_CONFLICT when partial pdfx1a inherits out-of-range stored flatten values", () => {
+    const badDpiPreset = makePreset({
+      pdfStandard: "PDFX1A",
+      pdfx4OutputIntent: "fogra39",
+      pdfx1aFlattenDpi: 71,
+      pdfx1aFlattenQuality: 90,
+    });
+    try {
+      resolveOutputPresetOptions(badDpiPreset, {
+        pdfx1a: { outputIntent: "fogra39" },
+      });
+      expect.unreachable("expected HttpError");
+    } catch (error) {
+      expect(error).toBeInstanceOf(HttpError);
+      if (error instanceof HttpError) {
+        expect(error.status).toBe(422);
+        expect(error.code).toBe(ErrorCode.PRESET_OPTION_CONFLICT);
+        expect(error.message).toBe(PDFX1A_FLATTEN_DPI_RANGE_MESSAGE);
+      }
+    }
+
+    const badQualityPreset = makePreset({
+      pdfStandard: "PDFX1A",
+      pdfx4OutputIntent: "fogra39",
+      pdfx1aFlattenDpi: 300,
+      pdfx1aFlattenQuality: 101,
+    });
+    try {
+      resolveOutputPresetOptions(badQualityPreset, {
+        pdfx1a: { outputIntent: "fogra39" },
+      });
+      expect.unreachable("expected HttpError");
+    } catch (error) {
+      expect(error).toBeInstanceOf(HttpError);
+      if (error instanceof HttpError) {
+        expect(error.status).toBe(422);
+        expect(error.code).toBe(ErrorCode.PRESET_OPTION_CONFLICT);
+        expect(error.message).toBe(PDFX1A_FLATTEN_QUALITY_RANGE_MESSAGE);
+      }
+    }
+  });
+
+  it("keeps explicit pdfx1a without spotColorPolicy or flatten on a NONE preset", () => {
+    const nonePreset = makePreset({
+      pdfStandard: "NONE",
+      pdfx4OutputIntent: null,
+      spotColorPolicy: "preserve",
+    });
+    const resolved = resolveOutputPresetOptions(nonePreset, {
+      pdfx1a: { outputIntent: "fogra39" },
+    });
+    expect(resolved).toEqual({
+      pdfx1a: { outputIntent: "fogra39" },
+      resolvedFromPresetUid: nonePreset.uid,
+    });
+    expect("spotColorPolicy" in (resolved.pdfx1a ?? {})).toBe(false);
+    expect("flattenDpi" in (resolved.pdfx1a ?? {})).toBe(false);
+  });
+
+  it("throws 422 PRESET_OPTION_CONFLICT for a PDFX1A preset with null or invalid output intent", () => {
+    const nullIntent = makePreset({ pdfStandard: "PDFX1A", pdfx4OutputIntent: null });
+    try {
+      resolveOutputPresetOptions(nullIntent);
+      expect.unreachable("expected HttpError");
+    } catch (error) {
+      expect(error).toBeInstanceOf(HttpError);
+      if (error instanceof HttpError) {
+        expect(error.status).toBe(422);
+        expect(error.code).toBe(ErrorCode.PRESET_OPTION_CONFLICT);
+        expect(error.message).toBe("PDF/X-1a:2001 프리셋에 알려진 ICC 프로파일이 없습니다.");
+      }
+    }
+
+    const badIntent = makePreset({
+      pdfStandard: "PDFX1A",
+      pdfx4OutputIntent: "unknown-preset",
+    });
+    try {
+      resolveOutputPresetOptions(badIntent);
+      expect.unreachable("expected HttpError");
+    } catch (error) {
+      expect(error).toBeInstanceOf(HttpError);
+      if (error instanceof HttpError) {
+        expect(error.status).toBe(422);
+        expect(error.code).toBe(ErrorCode.PRESET_OPTION_CONFLICT);
+        expect(error.message).toBe("PDF/X-1a:2001 프리셋에 알려진 ICC 프로파일이 없습니다.");
+      }
+    }
+  });
+
+  it("rejects supplying both pdfx4 and pdfx1a in the request", () => {
+    const preset = makePreset({ pdfStandard: "NONE" });
+    try {
+      resolveOutputPresetOptions(preset, {
+        pdfx4: { outputIntent: "fogra39" },
+        pdfx1a: { outputIntent: "fogra39" },
+      });
+      expect.unreachable("expected HttpError");
+    } catch (error) {
+      expect(error).toBeInstanceOf(HttpError);
+      if (error instanceof HttpError) {
+        expect(error.status).toBe(422);
+        expect(error.code).toBe(ErrorCode.PRESET_OPTION_CONFLICT);
+      }
+    }
+  });
+
+  it("lets an explicit pdfx4 request win over a PDFX1A preset", () => {
+    const preset = makePreset({
+      pdfStandard: "PDFX1A",
+      pdfx4OutputIntent: "fogra39",
+      spotColorPolicy: "preserve",
+      pdfx1aFlattenDpi: 150,
+    });
+    const resolved = resolveOutputPresetOptions(preset, {
+      pdfx4: { outputIntent: "japan-color-2001-coated" },
+    });
+    expect(resolved.pdfx4).toEqual({ outputIntent: "japan-color-2001-coated" });
+    expect(resolved.pdfx1a).toBeUndefined();
+  });
+
+  it("lets an explicit pdfx1a request win over a PDFX4 preset and ignores corrupt X-4 preset fields", () => {
+    const preset = makePreset({
+      pdfStandard: "PDFX4",
+      pdfx4OutputIntent: null,
+      spotColorPolicy: "invalid-policy" as OutputPresetResponse["spotColorPolicy"],
+    });
+    const resolved = resolveOutputPresetOptions(preset, {
+      pdfx1a: { outputIntent: "japan-color-2001-coated" },
+    });
+    expect(resolved).toEqual({
+      pdfx1a: { outputIntent: "japan-color-2001-coated" },
+      resolvedFromPresetUid: preset.uid,
+    });
+    expect(resolved.pdfx4).toBeUndefined();
+    expect("spotColorPolicy" in (resolved.pdfx1a ?? {})).toBe(false);
+  });
+
+  it("allows explicit pdfx4 request on a PDFX1A preset with corrupt spotColorPolicy", () => {
+    const corrupt = makePreset({
+      pdfStandard: "PDFX1A",
+      pdfx4OutputIntent: null,
+      spotColorPolicy: "invalid-policy" as OutputPresetResponse["spotColorPolicy"],
+    });
+    const resolved = resolveOutputPresetOptions(corrupt, {
+      pdfx4: { outputIntent: "fogra39" },
+    });
+    expect(resolved).toEqual({
+      pdfx4: { outputIntent: "fogra39" },
+      resolvedFromPresetUid: corrupt.uid,
+    });
+    expect(resolved.pdfx1a).toBeUndefined();
+  });
+
   it("allows explicit request pdfx4 override even when stored preset spotColorPolicy is corrupt", () => {
     const corrupt = makePreset({
       pdfStandard: "PDFX4",
@@ -286,6 +505,42 @@ describe("exportPdfOptionsSchema", () => {
     expect(exportPdfOptionsSchema.safeParse({ pdfx4: { outputIntent: "fogra39", extra: true } }).success).toBe(false);
   });
 
+  it("validates pdfx1a schema strictly and rejects pdfx4 + pdfx1a together", () => {
+    expect(exportPdfOptionsSchema.parse({
+      pdfx1a: { outputIntent: "fogra39", spotColorPolicy: "preserve", flattenDpi: 600, flattenQuality: 90 },
+    }).pdfx1a).toEqual({ outputIntent: "fogra39", spotColorPolicy: "preserve", flattenDpi: 600, flattenQuality: 90 });
+    expect(exportPdfOptionsSchema.safeParse({ pdfx1a: { outputIntent: "unknown" } }).success).toBe(false);
+    expect(exportPdfOptionsSchema.safeParse({ pdfx1a: { outputIntent: "fogra39", extra: true } }).success).toBe(false);
+    expect(exportPdfOptionsSchema.safeParse({ pdfx1a: { outputIntent: "fogra39", flattenDpi: 50 } }).success).toBe(false);
+    expect(
+      exportPdfOptionsSchema.safeParse({
+        pdfx4: { outputIntent: "fogra39" },
+        pdfx1a: { outputIntent: "fogra39" },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("emits Korean range error messages for invalid flatten fields in exportPdfx1aSchema", () => {
+    for (const invalidDpi of [Number.NaN, "300", 71, 2401, 300.5]) {
+      const result = exportPdfOptionsSchema.safeParse({
+        pdfx1a: { outputIntent: "fogra39", flattenDpi: invalidDpi },
+      });
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.error.issues[0]?.message).toBe(PDFX1A_FLATTEN_DPI_RANGE_MESSAGE);
+      }
+    }
+    for (const invalidQuality of [Number.NaN, "100", -1, 101, 50.5]) {
+      const result = exportPdfOptionsSchema.safeParse({
+        pdfx1a: { outputIntent: "fogra39", flattenQuality: invalidQuality },
+      });
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.error.issues[0]?.message).toBe(PDFX1A_FLATTEN_QUALITY_RANGE_MESSAGE);
+      }
+    }
+  });
+
   it("accepts resolvedFromPresetUid and rejects unknown keys", () => {
     const uid = "33333333-3333-4333-8333-333333333333";
     expect(
@@ -308,6 +563,15 @@ describe("exportPdfOptionsSchema", () => {
     const pdfxPreset = makePreset({ pdfStandard: "PDFX4", pdfx4OutputIntent: "fogra39" });
     const pdfxResolved = resolveOutputPresetOptions(pdfxPreset);
     expect(exportPdfOptionsSchema.parse(pdfxResolved)).toEqual(pdfxResolved);
+
+    const pdfx1aPreset = makePreset({
+      pdfStandard: "PDFX1A",
+      pdfx4OutputIntent: "fogra39",
+      pdfx1aFlattenDpi: 300,
+      pdfx1aFlattenQuality: 100,
+    });
+    const pdfx1aResolved = resolveOutputPresetOptions(pdfx1aPreset);
+    expect(exportPdfOptionsSchema.parse(pdfx1aResolved)).toEqual(pdfx1aResolved);
   });
 
   it("createDocumentExportSchema rejects forged resolvedFromPresetUid and documentUids", () => {

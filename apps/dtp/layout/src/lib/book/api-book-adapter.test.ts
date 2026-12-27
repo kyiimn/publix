@@ -180,6 +180,21 @@ describe('createApiBookAdapter', () => {
       },
     });
 
+    await adapter.exportBookPdf?.(book1, undefined, {
+      pdfx1a: { outputIntent: 'fogra39', flattenDpi: 600, flattenQuality: 90 },
+    });
+    const pdfx1aBody = JSON.parse(
+      (mocks.fetchApi.mock.calls.filter(
+        ([endpoint, options]) =>
+          endpoint === '/books/b1/export-pdf' && (options as RequestInit | undefined)?.method === 'POST',
+      ).at(-1)?.[1] as RequestInit).body as string,
+    ) as Record<string, unknown>;
+    expect(pdfx1aBody).toEqual({
+      options: {
+        pdfx1a: { outputIntent: 'fogra39', flattenDpi: 600, flattenQuality: 90 },
+      },
+    });
+
     await adapter.saveBook({ ...book1, styleSourceDocumentId: 'd2' });
     const patchCall = mocks.fetchApi.mock.calls.find(
       ([endpoint, options]) => endpoint === '/books/b1' && (options as RequestInit | undefined)?.method === 'PATCH',

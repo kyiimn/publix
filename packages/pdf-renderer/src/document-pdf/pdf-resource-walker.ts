@@ -60,6 +60,15 @@ import {
   validateIccProfileBytes,
   type SpotColorRegistryState,
 } from './pdfx4/spot-color-registry.js';
+import {
+  evaluateX1aFinalColorSpace,
+  evaluateX1aFontFile3,
+  evaluateX1aImage,
+  evaluateX1aShading,
+  evaluateX1aTransparency,
+  evaluateX1aXObject,
+} from './pdfx1a/rules.js';
+import type { PdfxProfile } from './pdfx/types.js';
 
 /** Stream node type alias. */
 export type RuleNodeStream = Extract<RuleNode, { kind: 'stream' }>;
@@ -91,6 +100,8 @@ export type WalkPdfResult = {
 /** Options controlling walker mode and document policy. */
 export type WalkPdfOptions = {
   mode: 'final' | 'artwork';
+  /** PDF/X profile selecting rule set (default `pdfx4`). */
+  profile?: PdfxProfile;
   outputIntentProfileId?: string;
   spotColorPolicy?: SpotColorPolicy;
   /** Only process the first page (artwork detection contract). */
@@ -102,6 +113,7 @@ export type WalkPdfOptions = {
 type WalkState = {
   reader: PdfNodeReader;
   mode: 'final' | 'artwork';
+  profile: PdfxProfile;
   violations: RuleViolation[];
   rgbFindings: Array<{ colorSpace: string; location: string }>;
   undetermined: Array<{ reason: string; location: string }>;
@@ -441,14 +453,17 @@ const recordColorSpaceResult = (
     if (finding.undetermined !== null) ws.undetermined.push({ reason: finding.undetermined, location });
     return;
   }
+  const finalCtx = {
+    location,
+    ...(colorSpaces !== undefined && { colorSpaces }),
+    ...(ws.outputIntentProfileId !== undefined && { outputIntentProfileId: ws.outputIntentProfileId }),
+    spotColorPolicy: ws.spotColorPolicy,
+    spotRegistry: ws.spotRegistry,
+  };
   ws.violations.push(
-    ...evaluateFinalColorSpace(effectiveCs, {
-      location,
-      ...(colorSpaces !== undefined && { colorSpaces }),
-      ...(ws.outputIntentProfileId !== undefined && { outputIntentProfileId: ws.outputIntentProfileId }),
-      spotColorPolicy: ws.spotColorPolicy,
-      spotRegistry: ws.spotRegistry,
-    }),
+    ...(ws.profile === 'pdfx1a'
+      ? evaluateX1aFinalColorSpace(effectiveCs, finalCtx)
+      : evaluateFinalColorSpace(effectiveCs, finalCtx)),
   );
 };
 
@@ -587,7 +602,7 @@ const runStreamRules = async (
   if (!markStreamRulesEvaluated(ws, stream, options.resourceKind)) return;
   try {
     const normalized = await derefStreamFilter(ws.reader, stream);
-    addViolations(ws, evaluateStreamRules(normalized, location, options));
+    addViolations(ws, evaluateStreamRules(normalized, location, { ...options, profile: ws.profile }));
   } catch (error) {
     reportError(ws, 'R-FILTER', `Cannot resolve stream /Filter: ${formatErrorMessage(error, String(error))}`, location);
   }
@@ -1468,6 +1483,9 @@ const checkFontDescriptor = async (
         const allowedSubtypes = ALLOWED_FONT_FILE3_SUBTYPES[fontSubtype];
         const ff3SubtypeNode = await derefEntry(ws.reader, stream.entries, 'Subtype');
         ff3Subtype = getRuleName(ff3SubtypeNode);
+        if (ws.profile === 'pdfx1a') {
+          addViolations(ws, evaluateX1aFontFile3(ff3Subtype, `${descLocation}/${key}`));
+        }
         if (allowedSubtypes !== undefined && (ff3Subtype === undefined || !allowedSubtypes.has(ff3Subtype))) {
           ws.violations.push({
             ruleId: 'R-FONT-EMBED',
@@ -2026,10 +2044,22 @@ const derefXObjectHeader = async (
 ): Promise<RuleNodeStream> => {
   const filtered = await derefStreamFilter(reader, stream);
   const entries = new Map(filtered.entries);
-  for (const key of ['Subtype', 'ImageMask', 'Intent'] as const) {
+  for (const key of ['Subtype', 'ImageMask', 'Intent', 'BitsPerComponent'] as const) {
     const value = entries.get(key);
     if (value === undefined) continue;
     entries.set(key, await resolveDeref(reader, value));
+  }
+  for (const key of ['SMask', 'Matte', 'Alternates', 'Ref', 'OPI'] as const) {
+    const value = entries.get(key);
+    if (value === undefined || value.kind !== 'ref') continue;
+    try {
+      const resolved = await resolveDeref(reader, value);
+      if (isExplicitNull(resolved)) {
+        entries.set(key, resolved);
+      }
+    } catch {
+      // Preserve unresolved indirect ref so dedicated handlers report it cleanly.
+    }
   }
   return { ...filtered, entries };
 };
@@ -2158,7 +2188,7 @@ const buildScope = async (
   for (const { name, cs, csLocation } of resolvedColorSpaceEntries) {
     if (ws.mode === 'final' && (name === 'DefaultRGB' || name === 'DefaultGray' || name === 'DefaultCMYK')) {
       addViolations(ws, [{
-        ruleId: 'R-CS-DEVICE',
+        ruleId: ws.profile === 'pdfx1a' ? 'R-X1A-CS-ALLOW' : 'R-CS-DEVICE',
         message: `${name} is not supported in v1`,
         objectRef: csLocation,
       }]);
@@ -2276,7 +2306,7 @@ const buildScope = async (
       ? { ...gsNode, entries: resolvedEntries }
       : { kind: 'dict', entries: resolvedEntries };
     if (ws.mode === 'final') {
-      addViolations(ws, evaluateExtGState(resolvedGsNode, gsLocation));
+      addViolations(ws, evaluateExtGState(resolvedGsNode, gsLocation, ws.profile));
       if (gsNode.kind === 'stream') await runStreamRules(ws, gsNode, gsLocation);
     }
     const resolvedGs: ResolvedExtGState = {};
@@ -2348,11 +2378,18 @@ const buildScope = async (
     checkNodeNameLimits(ws, headerStream, xobjLocation);
     if (ws.mode === 'final') {
       if (markStreamRulesEvaluated(ws, xobjNode, 'xobject')) {
-        addViolations(ws, evaluateStreamRules(headerStream, xobjLocation, { resourceKind: 'xobject' }));
+        addViolations(ws, evaluateStreamRules(headerStream, xobjLocation, { resourceKind: 'xobject', profile: ws.profile }));
+      }
+      if (ws.profile === 'pdfx1a') {
+        addViolations(ws, evaluateX1aXObject(headerStream, xobjLocation));
       }
     }
     const subtype = getRuleName(headerStream.entries.get('Subtype'));
     if (subtype === 'Image') {
+      if (ws.mode === 'final' && ws.profile === 'pdfx1a') {
+        addViolations(ws, evaluateX1aImage(headerStream, xobjLocation));
+        addViolations(ws, evaluateX1aTransparency(headerStream, xobjLocation, 'image'));
+      }
       const imageMaskNode = headerStream.entries.get('ImageMask');
       if (imageMaskNode !== undefined && !isExplicitNull(imageMaskNode) && imageMaskNode.kind !== 'boolean') {
         reportError(
@@ -2393,7 +2430,14 @@ const buildScope = async (
 
       const group = headerStream.entries.get('Group');
       if (group !== undefined) {
-        await processGroupDict(ws, group, scope, `${xobjLocation}/Group`);
+        if (ws.profile === 'pdfx1a') {
+          // Image XObject /Group is already flagged by evaluateX1aTransparency(..., 'image') in final mode.
+          if (ws.mode !== 'final') {
+            addViolations(ws, evaluateX1aTransparency(headerStream, xobjLocation, 'image'));
+          }
+        } else {
+          await processGroupDict(ws, group, scope, `${xobjLocation}/Group`);
+        }
       }
       const smask = headerStream.entries.get('SMask');
       if (smask !== undefined && !isExplicitNull(smask)) {
@@ -2414,7 +2458,7 @@ const buildScope = async (
               );
             }
             if (ws.mode === 'final' && markStreamRulesEvaluated(ws, smaskStream, 'xobject')) {
-              addViolations(ws, evaluateStreamRules(smaskHeader, `${xobjLocation}/SMask`, { resourceKind: 'xobject' }));
+              addViolations(ws, evaluateStreamRules(smaskHeader, `${xobjLocation}/SMask`, { resourceKind: 'xobject', profile: ws.profile }));
             }
             const nestedSmask = smaskHeader.entries.get('SMask');
             if (nestedSmask !== undefined && !isExplicitNull(nestedSmask)) {
@@ -2484,7 +2528,7 @@ const buildScope = async (
             }
             if (ws.mode === 'final' && markStreamRulesEvaluated(ws, maskNode, 'xobject')) {
               checkNodeNameLimits(ws, maskNode, `${xobjLocation}/Mask`);
-              addViolations(ws, evaluateStreamRules(maskHeader, `${xobjLocation}/Mask`, { resourceKind: 'xobject' }));
+              addViolations(ws, evaluateStreamRules(maskHeader, `${xobjLocation}/Mask`, { resourceKind: 'xobject', profile: ws.profile }));
               const maskImageMask = maskHeader.entries.get('ImageMask');
               if (maskImageMask?.kind !== 'boolean' || !maskImageMask.value) {
                 addViolations(ws, [{
@@ -2538,6 +2582,9 @@ const buildScope = async (
     }
     checkNodeNameLimits(ws, shadingNode, shadingLocation);
     if (shadingNode.kind === 'stream') await runStreamRules(ws, shadingNode, shadingLocation);
+    if (ws.profile === 'pdfx1a') {
+      addViolations(ws, evaluateX1aShading(shadingNode, shadingLocation));
+    }
     const shadingEntries = getRuleEntries(shadingNode);
     if (shadingEntries === undefined) continue;
     const csNode = shadingEntries.get('ColorSpace');
@@ -2776,6 +2823,9 @@ const processExtGStateSmask = async (
   gsLocation: string,
   onlyIfUnvisited: boolean,
 ): Promise<void> => {
+  // X-1a: an ExtGState /SMask is a transparency violation already reported by
+  // evaluateExtGState; its group stream is not walked.
+  if (ws.profile === 'pdfx1a') return;
   let gsNode: RuleNode;
   try {
     gsNode = await resolveDeref(ws.reader, gsRef);
@@ -3046,9 +3096,16 @@ const executeScopedContentStream = async (
   inheritedGState: ContentGState,
   inheritedQDepth: number,
   inType3CharProc = false,
+  transparencyKind: 'form' | 'pattern' = 'form',
 ): Promise<void> => {
   const group = stream.entries.get('Group');
-  if (group !== undefined) await processGroupDict(ws, group, scope, `${location}/Group`);
+  if (group !== undefined) {
+    if (ws.profile === 'pdfx1a') {
+      addViolations(ws, evaluateX1aTransparency(stream, location, transparencyKind));
+    } else {
+      await processGroupDict(ws, group, scope, `${location}/Group`);
+    }
+  }
   const bytes = await ws.reader.decodeStream(stream);
   const ops = readContentOperations(bytes);
   const nested: InvocationRequest[] = [];
@@ -3059,6 +3116,7 @@ const executeScopedContentStream = async (
       evaluateContentOperations(
         ops,
         contentContext(ws, scope, location, inheritedGState, inheritedQDepth, nested, canonicalizeAlternate, inType3CharProc),
+        ws.profile,
       ),
     );
   } else {
@@ -3132,7 +3190,7 @@ const processFormStream = async (
     ws.visitedInvocations.add(effectiveMemoKey);
     if (ws.mode === 'final' && !streamRulesAlreadyChecked && markStreamRulesEvaluated(ws, form, 'xobject')) {
       const headerStream = await derefXObjectHeader(ws.reader, form);
-      addViolations(ws, evaluateStreamRules(headerStream, location, { resourceKind: 'xobject' }));
+      addViolations(ws, evaluateStreamRules(headerStream, location, { resourceKind: 'xobject', profile: ws.profile }));
     }
     await executeScopedContentStream(ws, form, scope, parentScope, location, inheritedGState, inheritedQDepth);
   } catch (error) {
@@ -3208,7 +3266,7 @@ const processPattern = async (
       ws.visitedContentSites.add(siteKey);
       ws.visitedInvocations.add(initialMemoKey);
       ws.visitedInvocations.add(effectiveMemoKey);
-      await executeScopedContentStream(ws, pattern, scope, parentScope, location, inheritedGState, inheritedQDepth);
+      await executeScopedContentStream(ws, pattern, scope, parentScope, location, inheritedGState, inheritedQDepth, false, 'pattern');
     } catch (error) {
       reportError(
         ws,
@@ -3264,6 +3322,9 @@ const processShadingRef = async (
   }
   checkNodeNameLimits(ws, shading, location);
   if (shading.kind === 'stream') await runStreamRules(ws, shading, location);
+  if (ws.profile === 'pdfx1a') {
+    addViolations(ws, evaluateX1aShading(shading, location));
+  }
   const entries = getRuleEntries(shading);
   if (entries === undefined) return;
   const csNode = entries.get('ColorSpace');
@@ -3600,6 +3661,7 @@ export const walkPdfDocument = async (
   const ws: WalkState = {
     reader,
     mode: options.mode,
+    profile: options.profile ?? 'pdfx4',
     violations: [],
     rgbFindings: [],
     undetermined: [],
@@ -3652,7 +3714,9 @@ export const walkPdfDocument = async (
         if (annots !== undefined && !isEmptyArray && !isExplicitNull(annots)) {
           ws.violations.push({
             ruleId: 'R-ANNOT',
-            message: 'Page must not contain /Annots in PDF/X-4 v1',
+            message: ws.profile === 'pdfx1a'
+              ? 'Page must not contain /Annots in PDF/X-1a:2001'
+              : 'Page must not contain /Annots in PDF/X-4 v1',
             objectRef: page.location,
           });
         }
@@ -3678,7 +3742,11 @@ export const walkPdfDocument = async (
     const scope = await buildScope(ws, page.resources, `${page.location}/Resources`);
     const pageGroup = entries?.get('Group');
     if (pageGroup !== undefined) {
-      await processGroupDict(ws, pageGroup, scope, `${page.location}/Group`);
+      if (ws.profile === 'pdfx1a') {
+        addViolations(ws, evaluateX1aTransparency(page.page, page.location, 'page'));
+      } else {
+        await processGroupDict(ws, pageGroup, scope, `${page.location}/Group`);
+      }
     }
     const contentsNode = entries?.get('Contents');
     const contentLocations: RuleNodeStream[] = [];
@@ -3775,6 +3843,7 @@ export const walkPdfDocument = async (
             evaluateContentOperations(
               operations,
               contentContext(ws, scope, page.location, initialGState, 0, invocations, canonicalizeAlternate),
+              ws.profile,
             ),
           );
         } else {

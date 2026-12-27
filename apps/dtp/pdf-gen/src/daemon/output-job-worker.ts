@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { stat } from "node:fs/promises";
 import JSZip from "jszip";
 import { createLogger, ErrorCode, quietUnlinkAsync } from "@publix/core";
-import { formatErrorMessage, sanitizeFilenameSegment } from "@publix/dto";
+import { formatErrorMessage, resolvePdfx1aFlattenSettings, sanitizeFilenameSegment } from "@publix/dto";
 import { exportPdfOptionsSchema, type ExportPdfOptionsDto } from "@publix/dtp-dto";
 import {
   acquireAdvisoryLock,
@@ -22,6 +22,7 @@ import {
   isValidDocumentData,
   loadPdfx4OutputIntent,
   resolvePdfx4IccDir,
+  type Pdfx1aOptions,
   type Pdfx4Options,
 } from "@publix/pdf-renderer";
 import { storage } from "../lib/storage.js";
@@ -156,30 +157,35 @@ export const reapStaleJobs = async (thresholdSeconds: number): Promise<number> =
  * {@link exportPdfOptionsSchema} from `@publix/dtp-dto`.
  *
  * @param options - Raw JSON column value from `dtp_output_job.options`.
- * @param parseConfig - Optional flags (e.g. skip `pdfx4` validation for `BOOK_PACKAGE`).
+ * @param parseConfig - Optional flags (e.g. skip `pdfx4`/`pdfx1a` validation for `BOOK_PACKAGE`).
  * @returns Validated output options (`{}` only when `options` is `null` or `undefined`).
  * @throws {BookContentInvalidError} When `options` is non-object or violates the DTO schema.
  */
 const extractOutputOptions = (
   options: unknown,
-  parseConfig?: { ignorePdfx4?: boolean; jobUid?: string },
+  parseConfig?: { ignorePdfx?: boolean; jobUid?: string },
 ): ExportPdfOptionsDto => {
   if (options === null || options === undefined) return {};
   if (typeof options !== "object" || Array.isArray(options)) {
     throw new BookContentInvalidError("Output options must be a JSON object");
   }
-  const hasPdfx4 = "pdfx4" in options && options.pdfx4 !== undefined;
-  const hasNonNullPdfx4 = hasPdfx4 && options.pdfx4 !== null;
-  if (parseConfig?.ignorePdfx4 && hasPdfx4) {
-    logger.warn("BOOK_PACKAGE ignores pdfx4 option", {
-      ...(parseConfig.jobUid !== undefined && { jobUid: parseConfig.jobUid }),
-      hasPdfx4: hasNonNullPdfx4,
-      isNull: options.pdfx4 === null,
+  const droppedKeys: string[] = [];
+  if (parseConfig?.ignorePdfx === true) {
+    const rawOptions = options as Record<string, unknown>;
+    for (const key of ["pdfx4", "pdfx1a"] as const) {
+      if (key in rawOptions && rawOptions[key] !== undefined) droppedKeys.push(key);
+    }
+  }
+  if (droppedKeys.length > 0) {
+    logger.warn("BOOK_PACKAGE ignores PDF profile options", {
+      ...(parseConfig?.jobUid !== undefined && { jobUid: parseConfig.jobUid }),
+      droppedKeys,
     });
   }
-  const candidate = parseConfig?.ignorePdfx4 && hasPdfx4
-    ? Object.fromEntries(Object.entries(options).filter(([key]) => key !== "pdfx4"))
-    : options;
+  const candidate =
+    droppedKeys.length > 0
+      ? Object.fromEntries(Object.entries(options).filter(([key]) => !droppedKeys.includes(key)))
+      : options;
   const parsed = exportPdfOptionsSchema.safeParse(candidate);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
@@ -191,32 +197,88 @@ const extractOutputOptions = (
 };
 
 /**
- * Builds renderer PDF/X-4 options from stored OutputJob options.
+ * Renderer PDF profile options returned to call sites, keyed by the profile they activate.
+ */
+type DtpPdfxOptions =
+  | { pdfx: Pdfx4Options }
+  | { pdfx1a: Pdfx1aOptions }
+  | undefined;
+
+/**
+ * Parses a strict boolean environment variable matching only the exact string `"true"`.
+ *
+ * @param value - Raw environment variable value.
+ * @returns `true` only when `value === "true"`, otherwise `false`.
+ * @throws This function does not throw.
+ */
+const parseStrictTrueEnv = (value: string | undefined): boolean => value === "true";
+
+/**
+ * Builds renderer PDF/X-4 or PDF/X-1a:2001 options from stored OutputJob options.
  *
  * @param jobUid - OutputJob UID (documentTitle/documentKey).
  * @param parsed - Parsed job options.
- * @returns Options or undefined when not configured.
- * @throws {Error} When the ICC preset files cannot be loaded/validated.
+ * @returns Options keyed by the active PDF profile, or undefined when not configured.
+ * @throws {Error} When both profiles are present (defensive; the DTO rejects it),
+ *   or when the ICC preset files cannot be loaded/validated, or when flatten
+ *   settings are invalid.
  */
-const buildDtpPdfx4Options = async (
+const buildDtpPdfxOptions = async (
   jobUid: string,
   parsed: ExportPdfOptionsDto,
-): Promise<Pdfx4Options | undefined> => {
-  if (parsed.pdfx4 === undefined) return undefined;
+): Promise<DtpPdfxOptions> => {
+  if (parsed.pdfx4 !== undefined && parsed.pdfx1a !== undefined) {
+    throw new Error("PDF/X-4 and PDF/X-1a:2001 cannot both be set");
+  }
+  if (parsed.pdfx4 === undefined && parsed.pdfx1a === undefined) {
+    return undefined;
+  }
+
+  const profile = parsed.pdfx4 ?? parsed.pdfx1a;
+  if (profile === undefined) return undefined;
+
   const iccDir = process.env.PDFX4_ICC_DIR?.trim()
     || resolvePdfx4IccDir({ packageName: "@publix/dtp-pdf-gen", fromUrl: import.meta.url });
   const outputIntent = await loadPdfx4OutputIntent({
-    presetId: parsed.pdfx4.outputIntent,
+    presetId: profile.outputIntent,
     iccDir,
   });
-  return {
+  const shared = {
     outputIntent,
     documentTitle: jobUid,
     documentKey: jobUid,
-    ...(parsed.pdfx4.spotColorPolicy !== undefined && {
-      spotColorPolicy: parsed.pdfx4.spotColorPolicy,
+    ...(profile.spotColorPolicy !== undefined && {
+      spotColorPolicy: profile.spotColorPolicy,
     }),
-    ...(process.env.PDFX4_QPDF_CHECK === "true" && { qpdfCheck: true }),
+  };
+
+  if (parsed.pdfx4 !== undefined) {
+    return {
+      pdfx: {
+        ...shared,
+        qpdfCheck: parseStrictTrueEnv(process.env.PDFX4_QPDF_CHECK),
+      },
+    };
+  }
+
+  const pdfx1aProfile = parsed.pdfx1a;
+  if (pdfx1aProfile === undefined) return undefined;
+  return {
+    pdfx1a: {
+      ...shared,
+      flatten: resolvePdfx1aFlattenSettings({
+        override: {
+          ...(pdfx1aProfile.flattenDpi !== undefined && {
+            flattenDpi: pdfx1aProfile.flattenDpi,
+          }),
+          ...(pdfx1aProfile.flattenQuality !== undefined && {
+            flattenQuality: pdfx1aProfile.flattenQuality,
+          }),
+        },
+        env: process.env,
+      }),
+      qpdfCheck: parseStrictTrueEnv(process.env.PDFX1A_QPDF_CHECK),
+    },
   };
 };
 
@@ -627,7 +689,7 @@ export const runClaimedJob = async (
       throw new BookContentInvalidError(`Edition not found: ${job.editionUid}`);
     }
     const outputOptions = extractOutputOptions(job.options, {
-      ignorePdfx4: job.targetType === "BOOK_PACKAGE",
+      ignorePdfx: job.targetType === "BOOK_PACKAGE",
       jobUid: job.uid,
     });
     const printMarks = outputOptions.printMarks !== undefined
@@ -656,12 +718,12 @@ export const runClaimedJob = async (
 
       const dataSource = createDbBookDataSourceAdapter({ companyUid: job.companyUid, bookUid });
       const resourceProvider = new DtpPdfResourceProvider(job.companyUid, edition.titleUid ?? null);
-      const pdfx = await buildDtpPdfx4Options(job.uid, outputOptions);
+      const pdfx = await buildDtpPdfxOptions(job.uid, outputOptions);
       const result = await generateBookPdf({
         dataSource,
         resourceProvider,
         ...(printMarks !== undefined && { printMarks }),
-        ...(pdfx !== undefined && { pdfx }),
+        ...(pdfx !== undefined && pdfx),
         ...(outputOptions.outputMode !== undefined && { outputMode: outputOptions.outputMode }),
         ...(outputOptions.documentUids !== undefined && { documentUids: outputOptions.documentUids }),
         onProgress: (progress) => {
@@ -774,13 +836,13 @@ export const runClaimedJob = async (
       outputOptions.outputMode !== undefined
         ? { ...parsed, outputMode: outputOptions.outputMode }
         : parsed;
-    const pdfx = await buildDtpPdfx4Options(job.uid, outputOptions);
+    const pdfx = await buildDtpPdfxOptions(job.uid, outputOptions);
     const result = await generateDtpDocumentPdf({
       companyUid: job.companyUid,
       titleUid: edition.titleUid,
       pageData,
       ...(printMarks !== undefined && { printMarks }),
-      ...(pdfx !== undefined && { pdfx }),
+      ...(pdfx !== undefined && pdfx),
     });
     pdfPath = result.pdfPath;
     await saveAndComplete(pdfPath, result.pageCount);

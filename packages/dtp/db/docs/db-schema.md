@@ -390,9 +390,11 @@ ALTER TABLE "dtp_role_assignment" ADD CONSTRAINT "chk_scope_xor"
 | enable_crop_marks | boolean | default false | |
 | enable_bleed_marks | boolean | default false | |
 | pdf_target / press_pdf_target / tiff_target | jsonb? | nullable | |
-| pdf_standard | text | nullable | `NONE` / `PDFX4` (NULL은 `NONE`) |
-| pdfx4_output_intent | text | nullable | PDF/X-4 OutputIntent 프리셋 ID |
+| pdf_standard | text | nullable | `NONE` / `PDFX4` / `PDFX1A` (NULL은 `NONE`) |
+| pdfx4_output_intent | text | nullable | OutputIntent 프리셋 ID (PDFX4·PDFX1A 공용) |
 | spot_color_policy | text | nullable | `convert-to-process` / `preserve` (NULL은 `convert-to-process`) |
+| pdfx1a_flatten_dpi | int | nullable | PDF/X-1a 평탄화 해상도(72~2400, NULL은 기본값 300) |
+| pdfx1a_flatten_quality | int | nullable | PDF/X-1a 평탄화 품질(0~100, NULL은 기본값 100) |
 | created_at / updated_at | timestamp | | |
 
 #### `dtp_title_font_policy` (TitleFontPolicy)

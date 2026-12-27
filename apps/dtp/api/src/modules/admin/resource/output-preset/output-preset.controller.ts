@@ -103,6 +103,8 @@ export class OutputPresetController {
           pdfStandard: preset.pdfStandard,
           pdfx4OutputIntent: preset.pdfx4OutputIntent,
           spotColorPolicy: preset.spotColorPolicy,
+          pdfx1aFlattenDpi: preset.pdfx1aFlattenDpi,
+          pdfx1aFlattenQuality: preset.pdfx1aFlattenQuality,
         },
       });
       res.status(201).json({ ok: true, data: preset });
@@ -140,6 +142,8 @@ export class OutputPresetController {
           pdfStandard: preset.pdfStandard,
           pdfx4OutputIntent: preset.pdfx4OutputIntent,
           spotColorPolicy: preset.spotColorPolicy,
+          pdfx1aFlattenDpi: preset.pdfx1aFlattenDpi,
+          pdfx1aFlattenQuality: preset.pdfx1aFlattenQuality,
         },
       });
       res.status(200).json({ ok: true, data: preset });

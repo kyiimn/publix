@@ -1,5 +1,14 @@
 import { z } from "zod";
-import { pdfOutputIntentPresetIdSchema, spotColorPolicySchema } from "@publix/dto";
+import {
+  PDFX1A_FLATTEN_DPI_RANGE_MESSAGE,
+  PDFX1A_FLATTEN_QUALITY_RANGE_MESSAGE,
+  PDFX1A_MAX_FLATTEN_DPI,
+  PDFX1A_MAX_FLATTEN_QUALITY,
+  PDFX1A_MIN_FLATTEN_DPI,
+  PDFX1A_MIN_FLATTEN_QUALITY,
+  pdfOutputIntentPresetIdSchema,
+  spotColorPolicySchema,
+} from "@publix/dto";
 import { outputJobStatusSchema } from "../edition/edition.enum.js";
 import { paginationSchema } from "../shared/pagination.schema.js";
 
@@ -27,14 +36,48 @@ export const exportPdfx4Schema = z
   })
   .strict();
 
-/** Client request output options accepted by async document/book PDF export endpoints. */
+/** PDF/X-1a:2001 options accepted by async document/book PDF export endpoints. */
+export const exportPdfx1aSchema = z
+  .object({
+    outputIntent: pdfOutputIntentPresetIdSchema,
+    spotColorPolicy: spotColorPolicySchema.optional(),
+    flattenDpi: z
+      .number({ error: PDFX1A_FLATTEN_DPI_RANGE_MESSAGE })
+      .int({ error: PDFX1A_FLATTEN_DPI_RANGE_MESSAGE })
+      .min(PDFX1A_MIN_FLATTEN_DPI, { error: PDFX1A_FLATTEN_DPI_RANGE_MESSAGE })
+      .max(PDFX1A_MAX_FLATTEN_DPI, { error: PDFX1A_FLATTEN_DPI_RANGE_MESSAGE })
+      .optional(),
+    flattenQuality: z
+      .number({ error: PDFX1A_FLATTEN_QUALITY_RANGE_MESSAGE })
+      .int({ error: PDFX1A_FLATTEN_QUALITY_RANGE_MESSAGE })
+      .min(PDFX1A_MIN_FLATTEN_QUALITY, { error: PDFX1A_FLATTEN_QUALITY_RANGE_MESSAGE })
+      .max(PDFX1A_MAX_FLATTEN_QUALITY, { error: PDFX1A_FLATTEN_QUALITY_RANGE_MESSAGE })
+      .optional(),
+  })
+  .strict();
+
+/**
+ * Client request output options accepted by async document/book PDF export endpoints.
+ *
+ * `pdfx4` and `pdfx1a` are mutually exclusive: supplying both is a schema error.
+ */
 export const exportPdfRequestOptionsSchema = z
   .object({
     printMarks: exportPrintMarksSchema.optional(),
     outputMode: z.enum(["pages", "spreads"]).optional(),
     pdfx4: exportPdfx4Schema.optional(),
+    pdfx1a: exportPdfx1aSchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.pdfx4 !== undefined && value.pdfx1a !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["pdfx1a"],
+        message: "PDF/X-4와 PDF/X-1a:2001는 함께 사용할 수 없습니다.",
+      });
+    }
+  });
 
 /** Persisted/worker output options stored in `OutputJob.options`. */
 export const exportPdfOptionsSchema = exportPdfRequestOptionsSchema
@@ -60,6 +103,7 @@ export const outputJobListQuerySchema = paginationSchema.extend({
 
 export type ExportPrintMarksDto = z.infer<typeof exportPrintMarksSchema>;
 export type ExportPdfx4Dto = z.infer<typeof exportPdfx4Schema>;
+export type ExportPdfx1aDto = z.infer<typeof exportPdfx1aSchema>;
 export type ExportPdfRequestOptionsDto = z.infer<
   typeof exportPdfRequestOptionsSchema
 >;

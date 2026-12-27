@@ -825,4 +825,197 @@ export const exportPdfx1aSchema = z.object({
 
 ## 11. 구현 기록
 
-구현 시 이 절에 날짜별로 기록한다. 항목은 PDF/X-4 계획 §11과 같다: 상태 요약, 변경 파일, WU별 내역, 검증 결과, 미검증 항목, 계획과의 차이.
+### 11.1 상태 요약
+
+구현 완료(2026-12-27). 모든 WU(F0/F1/F1b/F1c, R1~R10, D1, C1~C6, P1~P5)가 구현되었고, pdf-renderer·dto·각 앱의 `tsc --noEmit`와 테스트가 통과한다. `packages/pdf-flatten` 회귀 스위트는 `ALL TESTS PASSED`. DB 마이그레이션은 **파일만 작성**(적용 안 함)이고, 실 인쇄소 RIP 시험·외부 preflight·운영 배포는 아직 수행하지 않았다(§11.5).
+
+### 11.2 변경 파일
+
+| 구분 | 파일 | WU |
+| --- | --- | --- |
+| 수정 | `packages/pdf-flatten/src/main.cpp`, `src/pdf_rewriter.cpp`, `src/pdf_rewriter.hpp`, `CMakeLists.txt`, `test/run-tests.sh` | F1/F1b/F1c |
+| 신규 | `packages/pdf-flatten/src/dict_tools.cpp`, `dict_tools.hpp`, `test/dict_tools_test.cpp` | F1 |
+| 신규 | `packages/pdf-flatten/test/fixtures/inline_extgstate.pdf`, `pdflib_text.pdf` | F1b/F1c |
+| 수정 | `packages/pdf-renderer/src/document-pdf/pdfx4/{validate-pdfx4,stamp-pdfx4,rules}.ts` | R1/R2/R4(헬퍼·규칙은 제자리 export) |
+| 수정 | `packages/pdf-renderer/src/document-pdf/pdf-resource-walker.ts`(+test) | R4 |
+| 수정 | `packages/imaging/src/color/icc-profile.ts`, `color/index.ts`(+test) | R3 |
+| 신규 | `packages/pdf-renderer/src/document-pdf/pdfx1a/{index,types,rules,stamp-pdfx1a,validate-pdfx1a}.ts`(+각 test) | R4~R7 |
+| 수정 | `packages/pdf-renderer/src/document-pdf/flatten-pdf.ts`(+test) | R8 |
+| 수정 | `packages/imaging/src/image/image-to-pdf.ts`(+test, +integration test), `packages/pdf-renderer/src/document-pdf/image-to-pdf-snippet.ts` | R9 |
+| 수정 | `packages/pdf-renderer/src/document-pdf/{render-pdf,generate-document-pdf}.ts`, `book-pdf/generate-book-pdf.ts`, `document-pdf/index.ts` | R10 |
+| 신규 | `packages/pdf-renderer/src/document-pdf/render-pdf-pdfx1a.test.ts`, `render-pdf-pdfx1a.integration.test.ts` | R10 |
+| 수정 | `packages/dto/src/pdf-output-intent.ts`(+test) | D1 |
+| 수정 | `packages/cts/db/prisma/schema.prisma`, `docs/db-schema.md`; 신규 `prisma/sql/2026-12-27-pdfx1a-output-info.sql` | C1 |
+| 수정 | `packages/cts/dto/src/output-info/output-info.schema.ts`, `output-info.response.ts`(+test) | C2 |
+| 수정 | `apps/cts/api/src/modules/admin/output-info/output-info.service.ts`(+test), `output-info.controller.ts` | C3 |
+| 수정 | `apps/cts/pdf-gen/src/lib/print-control.ts`(+test), `src/press/press.ts`(+test), `src/document-pdf/cts-generate-document-pdf.ts`(+test), `.env.example` | C4 |
+| 수정 | `apps/cts/layout/src/components/output-info/output-info-dialog.tsx`(+test) | C5 |
+| 수정 | `apps/cts/pdf-gen/docs/press-pdf-generation.md` | C6 |
+| 수정 | `packages/dtp/db/prisma/schema.prisma`, `packages/dtp/db/docs/db-schema.md`; 신규 `prisma/migrations/20261227000000_pdfx1a_output_preset/migration.sql` | P1 |
+| 수정 | `packages/dtp/dto/src/resource/resource.schema.ts`, `resource.response.ts`, `output-job/output-job.schema.ts`, `output-job/preset-resolution.ts`(+test) | P2 |
+| 수정 | `apps/dtp/api/src/modules/admin/resource/output-preset/output-preset.service.ts`(+test), `output-preset.controller.ts` | P3 |
+| 수정 | `apps/dtp/pdf-gen/src/daemon/output-job-worker.ts`(+test), `src/document-pdf/dtp-generate-document-pdf.ts`, `.env.example` | P4 |
+| 수정 | `apps/dtp/layout/src/components/output-preset/output-preset-dialog.tsx`(+test), `src/lib/book/api-book-adapter.ts`(+test) | P5 |
+| 수정 | `packages/pdf-flatten/ARCHITECTURE.md` | V3 |
+
+### 11.3 WU별 내역
+
+- **F0**: pdf-lib 렌더 산출물을 평탄화기 입력으로 실측. 투명 지면(반투명 사각형+텍스트)이 수정 전에는 ~18KB의 면 단위 래스터 이미지로 나왔고, 수정 후에는 3개 객체(경로·텍스트·경로), ~1.3KB, 이미지 0개, 금지 키 0건이 됨을 기록.
+- **F1**: `--scrub-transparency`(기본 꺼짐)와 `StripDictEntry`(`dict_tools`), `ScrubTransparencyStructures` 구현. `dict_tools_test`와 `run-tests.sh` 검사 20(옵션 켜짐)·21(옵션 꺼짐) 추가.
+- **F1b**: 페이지 리소스 파싱이 인라인(직접 객체) ExtGState를 읽게 하고(`/ExtGState << ... >>` 안의 중첩 사전), 재작성 뒤 인라인 사전에서 베이크된 상수 알파를 제거한다. `gs`가 더 이상 래스터화를 강제하지 않는다.
+- **F1c**: pdf-lib 텍스트 보존. hex 문자열 `Tj`·`TJ`·`TL`·`TD`·`T*`·`'`·`"`를 처리하고, 원점 이동 시 다중 라인 런을 flush한다. 텍스트는 글리프 클립 경로로 보존한다(래스터화 아님).
+- **R1/R2**: 검증·스탬프 공용 헬퍼를 새 파일로 옮기지 않고 **제자리에서 export**했다(§11.6). 동작·메시지 불변.
+- **R3**: `hasIccTag(profile, tag)` 추가(태그 테이블만 읽음). 배럴에서 export.
+- **R4**: `walkPdfDocument`에 `profile: 'pdfx4' | 'pdfx1a'`(기본 `pdfx4`) 추가, `pdfx1a/rules.ts`에 12개 규칙 구현. 기존 호출·X-4 분기 불변.
+- **R5**: `pdfx1a/types.ts`(헤더·Info 상수, `Pdfx1aOptions`, `PDFX1A_FLATTEN_TIMEOUT_MS`).
+- **R6**: `stampPdfx1a` — 헤더 `%PDF-1.3`, Info 식별, OutputIntent, ICC 스트림, 카탈로그, 트레일러 `/ID`. XMP 없음.
+- **R7**: `validatePdfx1a` — V-HEADER·V-XREF·R-ENCRYPT·V-ID·V-CATALOG(OI)·V-ICC(A2B1)·V-INFO·V-BOXES·V-RESOURCES·V-QPDF-CHECK.
+- **R8**: `flattenPdf`에 `iccProfile`·`timeoutMs`·`scrubTransparency` 추가. ICC는 임시 파일로 `--icc`에 전달 후 정리, `scrubTransparency: true`일 때만 `--scrub-transparency`.
+- **R9**: 후보 A( X-4 인자에서 `-sOutputICCProfile` 제거)를 실측 채택. ICCBased/RGB/CalRGB/Lab 0건, 특별색·오버프린트 보존, CMYK 패치 Δ=0.
+- **R10**: `renderPdf`에 X-1a 완성 단계(`flattenPdf → stampPdfx1a → validatePdfx1a`)와 `render → flatten → stampPdfx1a → validatePdfx1a` 진입점 통합. 통합 테스트(바이너리 존재 시) 포함.
+- **D1**: `PDFX1A` 표준, `resolvePdfx1aFlattenSettings`, `validatePdfxOutputState`, `refineOutputPdfxConfig`(D1은 refine 경로 매핑용 범위 메시지 상수 2개도 추가 export, §11.6).
+- **C1~C6**: CTS DB/SQL/docs → DTO → API → worker/press → UI → press 문서.
+- **P1~P5**: DTP DB/migration/docs → DTO → API → worker → UI/어댑터.
+
+### 11.4 검증 결과
+
+| 패키지 | 파일/테스트 | 결과 |
+| --- | --- | --- |
+| pdf-renderer | 56 파일 / 542 테스트 | 통과, `tsc --noEmit` clean |
+| cts/dto | 26 | 통과, tsc clean |
+| dtp/dto | 103 | 통과, tsc clean |
+| cts/api | 21 파일 / 141 테스트 | 통과, tsc clean |
+| dtp/api | 26 파일 / 205 테스트 통과, 7 파일 / 11 테스트 실패 | 실패 11건은 **신규 컬럼 미적용**에 따른 `P2022 (column ... does not exist)`이며 코드 결함이 아니다(§11.5) |
+| cts/pdf-gen | 4 파일 / 47 테스트 | 통과, tsc clean |
+| dtp/pdf-gen | 4 파일 / 36 테스트 | 통과, tsc clean |
+| cts/layout | 18 파일 / 136 테스트 | 통과, tsc clean |
+| dtp/layout | 45 파일 / 234 테스트 | 통과, tsc clean |
+| 루트 | `pnpm -r typecheck` | **EXIT=0** (전 패키지) |
+| pdf-flatten | `bash test/run-tests.sh` | **ALL TESTS PASSED** |
+| imaging | 232 테스트 중 227 통과 / 5 실패 | `image-meta-extended.test.ts` 5건은 HEAD 워크트리에서 동일 재현되는 기존 실패(mock 미적용, 본 작업과 무관) |
+
+평탄화 실측: pdf-lib 면(50% 사각형 + 텍스트)은 수정 후 3개 객체(경로·텍스트·경로), ~1.3KB, 이미지 0개, 금지 키 0건. 수정 전에는 ~18KB 면 단위 래스터 이미지였다.
+
+### 11.5 미검증 항목
+
+- 실 인쇄소 RIP 시험 출력과 외부 preflight(Acrobat Preflight·callas pdfToolbox·veraPDF) — 미수행(§9 ③, G6).
+- 운영 서버 `flatten-pdf` 네이티브 바이너리 빌드·배치(§9 ②, G7) — 미배포.
+- DB 마이그레이션 — **파일만 작성, 적용 안 함**(§9 ①). CTS SQL·DTP `prisma migrate` 모두 미적용.
+- **DTP API 실 DB 통합 테스트**: `dtp/api` 전체 스위트 중 `book`·`document`·`output-job`·`admin resource route`·`resource`·`title` 7개 파일 11개 테스트가 신규 `dtp_output_preset.pdfx1a_flatten_*` 컬럼 부재(`P2022`)로 실패한다. 마이그레이션 적용 후 재실행이 필요하며, 코드 결함이 아님을 명시한다.
+- PDF/X-4 바이트 동일성 게이트(G3)는 기존 테스트가 수정 없이 통과하는 것으로 대체(별도 바이트 대조 미수행).
+
+### 11.6 계획과의 차이
+
+- **R1/R2**: 헬퍼를 `pdfx/validate-helpers.ts`·`pdfx/stamp-helpers.ts`로 옮기는 대신 **기존 파일에서 제자리 export**했다(파일 이동 없음).
+- **D1**: refine 경로 매핑에 쓸 범위 메시지 상수 2개를 추가로 export한다.
+- **R9**: 후보 A를 채택했다. `-dOverrideICC`(후보 B)와 렌더러 측 ICC 제거 재작성 단계(후보 C)는 구현하지 않는다. *(주: 아래 §12 적대적 감사에서 후보 A가 `-sOutputICCProfile`을 생략해 선택 ICC를 무시하는 치명적 결함임이 실측으로 확인되어, `-sOutputICCProfile` + `-sDefaultCMYKProfile` 유지로 정정되었다.)*
+- **F1**: `--scrub-transparency`는 기본값 꺼짐의 **옵트인** 플래그다(사용자 결정). PDF/X-1a 경로만 래퍼가 이 옵션을 켠다.
+
+---
+
+## 12. 적대적 전수 검증 및 수정 로그 (2026-12-27)
+
+구현 보고(§11) 이후 7명의 검증 전문 에이전트가 전 계층을 병렬로 적대적 감사(코드 전수 검토·ISO 15930-1:2001 대조·`transicc`/`qpdf`/Ghostscript/PDFium 실측 프로브)하여 **치명적 결함(CRITICAL) 8건, 중대 결함(HIGH) 11건** 및 다수의 MEDIUM/LOW/NIT 항목을 적발했고, 수정 전문 에이전트 및 직접 수정을 통해 코드상 해결 가능한 항목을 모두 근본 수정·재검증했다.
+
+### 12.1 검증 에이전트 구성
+
+1. `pdf-flatten` C++ 엔진 감사 (`dict_tools`, `ScrubTransparencyStructures`, 인라인 ExtGState, F1c 텍스트 보존, 테스트)
+2. `pdfx1a` 규칙·스탬프·검증기 감사 (`pdfx1a/*`, `pdfx4/*`, `pdf-resource-walker`, ISO 15930-1:2001 전 조항)
+3. 렌더러 통합·`imaging` 감사 (R3 `hasIccTag`, R8 `flattenPdf`, R9 GS/`transicc` 실측, R10 `renderPdf`)
+4. 공용 DTO·DB 스키마·앱 DTO 감사 (`packages/dto`, CTS/DTP DB·SQL·문서·DTO, 잔존 심볼)
+5. CTS/DTP API·워커 감사 (`output-info`/`output-preset`, `press.ts`, `output-job-worker.ts`)
+6. UI·문서·규칙 감사 (CTS/DTP 다이얼로그·`columns`·`api-book-adapter`, `RULES.md`·`DESIGNS.md`·V3 문서)
+7. E2E 규격·G3 회귀 실측 테스트 (실제 `flatten-pdf` + ICC + 한글 폰트 + `qpdf`/GS/PDFium/Poppler 픽셀 대조)
+
+### 12.2 적발 및 수정 내역
+
+#### A. `packages/pdf-flatten` (C++ 엔진)
+- **[CRITICAL] 불투명 이미지/PDF 페이지 7×7 흰색 `/DeviceRGB` 증발·특수색/오버프린트 파괴**:
+  - 페이지(및 재귀 Form XObject/ExtGState/Group/Image SMask) 단위 불투명 바이패스 경로 추가.
+  - `Do` 래스터 경계를 단위 사각형 `(0,0)-(1,1)` 대신 Form XObject `/BBox`(+`/Matrix`+CTM)로 계산.
+  - `page_uses_cmyk()`를 중첩 Form XObject·`/ICCBased /N 4`·스트림 `k`/`K`까지 재귀 확장하고, `--scrub-transparency` 시 `RasterizeRgb` 폴백 금지(`/DeviceCMYK` 강제).
+- **[CRITICAL] 유색 배경 내 중첩 반투명 사각형의 바깥 배경색 파괴**:
+  - `flatten_core.cpp`: 간선 정규화(`min,max`), 분리된 CW hole 사이클의 최소 외곽 CCW 면 부모 연결(`FaceDecomposition::holes`), 수평 스캔라인 슬랩 중앙점 기반 `FindInteriorPoint` 구현.
+  - 추가 검증 중 디스크의 `flatten_core.cpp`가 16:46에 구버전으로 덮여 있던 것과 CW/부동소수점 좌표(`ml_cw`, `cm_ml_cw`, `float_re`) 누락을 `render-pdf-pdfx1a.integration.test.ts`가 잡아내어 재수정·재빌드 완료(`re_ccw`/`ml_cw`/`cm_ml_cw`/`zero_w_re`/`float_re` 5종 및 `run-tests.sh` Check 24(13) 통과).
+- **[CRITICAL] 중첩 Form XObject에서 PDFium 이중 알파(`0.5^2=0.25`) 베이크**:
+  - 원인 규명: 상위 Form XObject에 `/Group`이 없을 때 PDFium이 재귀 단계마다 부모 `/ca`를 재적용.
+  - 임시 인메모리 `FPDF_DOCUMENT`에만 `/Group << /S /Transparency >>`를 주입하도록 수정(출력 PDF 오염 없음; CMYK 중앙색 `(58,93,150)` → `(112,69,108)`, GS `(119,71,112)` 근접).
+- **[CRITICAL] F1c `TJ` 텍스트 픽셀 79.1% 절단 및 무음 증발**:
+  - `EstimateTextRunXSpan`으로 `TJ` 배열(리터럴·hex·커닝) 전체 폭 계산.
+  - `Tokenize`의 `[...]` 스캔이 `%...\n`·`(...)`(중첩/이스케이프)·`<...>`를 건너뛰게 수정(`[(a]b) -20 (c)] TJ` 보존).
+  - `BT...ET` 내부 `Q`에서 `flush_text_run()` 호출 및 텍스트 상태 보존.
+- **[CRITICAL] `StripDictEntry` 적대적 48케이스 중 16건 실패**:
+  - `dict_tools.{hpp,cpp}`: PDF 1.3 §3.2.2 `IsPdfSpace`/`IsPdfDelim` 공유(중복 제거), `%` 주석 건너뛰기, 구분자 밀착 사전(`<< /ca 0.5/BM/Multiply >>`, `<</SMask 5 0 R/ca 0.5>>`), 외곽 `<<>>` 없는 사전의 중첩 사전 보호, EOF 키 처리.
+- **[HIGH] 잔여 스크럽·파싱·텍스트 결함**:
+  - `ScrubTransparencyStructures`에 `/AIS`(PDF 1.4 Alpha Is Shape) 추가, `/Type /ExtGState` 생략 객체 및 간접 `/Resources`/`/ExtGState N 0 R` 맵 스크럽.
+  - `StripInlineExtGState`·`DictKeyIsName`·`ReadExtGState`를 구조적 토큰 파싱으로 교체(리터럴 문자열 손상·기본 모드 상위 `/ca 1.0` 오삭제·`/SMask /None` 불필요 래스터화 해소).
+  - `ParsePdf` 트레일러 파싱에서 공백 없는 `/Info 5 0 R/ID [...]` 유실 수정.
+  - `Gs`에 `tlm_x`/`tlm_y` 추가(`Td`/`TD`/`Tm`/`T*`/`'`/`"` 규약 정합) 및 `DecodeLiteralString`으로 이중 이스케이프 제거. `RewriteStream` 피연산자 판정에 `<`/`[` 추가.
+- **[LOW/MEDIUM] 배포·문서·테스트**:
+  - `main.cpp` 빈 `--icc=`/`--icc ""` exit 2 거부, `CMakeLists.txt` `BUILD_RPATH`/`INSTALL_RPATH`를 `$ORIGIN/../vendor/lib`로 변경(임시 디렉터리 재배치 실행 검증).
+  - `dict_tools_test.cpp` 적대적 케이스 대폭 보강, `run-tests.sh` Check 20(`/HTP`·`/Matte`·`/AIS` 추가)·Check 23(면적 비례 임계)·Check 24(13종 감사 회귀 스위트) 추가, `ARCHITECTURE.md` 사실 오류 4건 정정.
+
+#### B. `packages/imaging`
+- **[CRITICAL] R9 후보 A의 `-sOutputICCProfile` 생략 결함 정정**:
+  - Ghostscript 10.08.1 + `transicc` 5.1(LittleCMS 2.20, `-t 1 -b`) 실측 결과, `-sOutputICCProfile`을 생략하면 `-sDefaultCMYKProfile`이 출력 타깃으로 쓰이지 않아 `ISOcoated_v2_eci`와 `WAN-IFRAnewspaper26v5`가 동일한 오답 CMYK(ΔK -22.5%, CalRGB ΔY -22.3%, Spot/DeviceN `convert-to-process`까지 왜곡)를 냄을 확인.
+  - `-sOutputICCProfile` + `-sDefaultCMYKProfile` 복구(`-dOverrideICC` 미채택 — 내장 ICC 변환을 건너뜀). 실측 Δ: JC CMYK ≤0.33%, Lab ≤0.37%, CalGray ≤0.37%, RGB vector ≤1.56%, RGB inline ≤1.17%, `DeviceCMYK` passthrough 0.04%, Spot/DeviceN `convert-to-process` ≤0.30%. 비-그룹 입력 금지 색공간 0건.
+- **[HIGH] R9 픽스처 및 통합 테스트 보강**:
+  - `src/image/__fixtures__/{rgb-image,rgb-vector,spot-overprint,devicen-overprint}.eps` 4종 추가.
+  - `image-to-pdf.integration.test.ts`에 ICC 내장 PDF·2종 OutputIntent ICC 대조·`transicc` 오차 검증·오버프린트/`DeviceN`/`convert-to-process`·인라인 이미지 CS 검증 추가.
+- **[LOW] `hasIccTag` 보강**: `ICC_SIGNATURE_BYTES` 상수 재사용, ASCII(`<= 0x7f`) 검사, 매칭 태그 `offset`/`length` 경계 검증 및 경계 테스트 추가.
+- 참고: §11.4의 `image-meta-extended.test.ts` 5건 실패는 HEAD 기존 실패로 확인되었으나, 실제 원인은 "mock 미적용"이 아니라 5필드 포맷(`%w|%h|%x|%y|%[colorspace]`) 대비 테스트의 4필드 mock 불일치다(범위 외, 미수정).
+
+#### C. `packages/pdf-renderer`
+- **R1/R2 공용 헬퍼 분리 (`src/document-pdf/pdfx/`)**: `types.ts`(`PdfxProfile` 분리로 `pdfx4 <-> pdfx1a` 타입 순환 제거), `stamp-helpers.ts`(트레일러 `/ID`·`readCatalogInfo` 라벨 파라미터화 등), `validate-helpers.ts`(`pdfNodeText`·`resolveGtsPdfxOutputIntent`·`runQpdfCheck` env 파라미터화·`repairIndirectLengthStreamsForPdfLib`), `index.ts` 배럴 신설.
+- **규격 위반 수정**:
+  - `CCITTFaxDecode`/`CCF` 1비트(또는 `ImageMask`) 제한 강제(ISO 15930-1 §6.8).
+  - 인라인 이미지에 `profile` 전달 — `BPC 16`(`R-X1A-IMAGE`), `CalRGB`/`CalGray`/`Lab`/`DeviceRGB`/`RGB`/`ICCBased`/`Default*`(`R-X1A-CS-ALLOW`), 명명 색공간·`Indexed` 바탕(`R-X1A-CS-BASE`), `Separation`/`DeviceN` 대체(`R-X1A-CS-ALT`) 검증.
+  - `validateX1aOutputIntent`: `DestOutputProfile` 스트림을 `{ profile: 'pdfx1a' }` 필터 규칙으로 검사(`ASCII85Decode` 차단), `RegistryName` 존재 시 `DestOutputProfile` 선택 허용(§6.3.2), 부재 시 중복 오류 제거, `/Type /OutputIntent` 검사·`onError` 복구.
+  - `stampPdfx1a`: `assertValidPdfx1aOutputIntent` 분리(`info` 미강제, `registryName` 부재 시 `outputCondition` 요구, `info` 제공 시 항상 무시 경고).
+  - `pdf-resource-walker.ts`·`pdfx4/rules.ts`·`pdfx1a/rules.ts`: 간접 `/BitsPerComponent 16` 역참조, Image XObject `/Group` 차단, ExtGState `/AIS` 금지 및 `OPM`/`OP`/`op` 검증 복구, 간접 `/Names`·`/Version` 역참조 및 `/^\d+\.\d+$/` 엄격 검사, `/Type /XObject` 생략 Image 인식, 죽은 상수 `X1A_PROHIBITED_OPERATORS` 단일 소스화, Tiling Pattern·`/Annots` 프로필별 오류 문구 정정, `ws.mode === 'final'` 게이트.
+  - `validate-pdfx1a.ts`에서 `process.env.PDFX1A_QPDF_CHECK` 직접 참조 제거(AD-11 순수성 준수).
+  - GS 10.08.1 Flate 스트림 `\r`+`endstream` 절단 복구(`repairIndirectLengthStreamsForPdfLib`, `h3_rgb_eps` 해소).
+  - `image-to-pdf-snippet.ts`·`lint-pdf-doc.ts`: `profile` 전달, GS 잔여 미사용 `/ICCBased` 제거(`stripUnusedIccColorSpaces`), 프로필별 오류/로그 문구.
+  - `flatten-pdf.ts`: `ISO 15930-4` → `ISO 15930-1:2001` 정정, `timeoutMs <= 2_147_483_647` 상한, debug 로그 보강.
+  - `render-pdf.ts`: 방어 복사본(`x4ctx.outputIntentIccProfile`·`x4ctx.options.outputIntent`) 사용, `Pdfx1a:` 접두 오류/로그, `PDFX1A_MIN/MAX_FLATTEN_QUALITY` 상수 사용.
+- **테스트·커버리지**: `pdfx1a/` 전체 **93.64% Stmts / 89.21% Branch / 100% Funcs / 93.64% Lines** (`validate-pdfx1a.ts` 63.45%/40.32% → **89.87%/87.03%**, `stamp-pdfx1a.ts` 브랜치 78.12% → **88.63%**, `rules.ts` **100%/94.23%**). `render-pdf-pdfx1a.integration.test.ts`를 4개 실 바이너리 시나리오(반투명 사각형+특수문자 제목+`qpdf`, 불투명 이미지 PDF, 중첩 반투명 사각형+한글+픽셀 검증, 반투명 이미지 `dpi: 300`)로 확장.
+
+#### D. `packages/dto`, `packages/cts/dto`, `packages/dtp/dto`
+- `PDFX1A_MIN_FLATTEN_QUALITY = 0`, `PDFX1A_MAX_FLATTEN_QUALITY = 100` export 및 전 패키지/UI 재사용.
+- `PdfxOutputConfigState` optional 속성에 `| undefined` 추가, 모듈 JSDoc 및 `validateFlattenField` 경계 테스트 보강.
+- `dtp/dto` `resource.schema.ts` 평탄화 Zod 스키마 중복 제거, `resource.schema.ts`·`output-job.schema.ts`에 한국어 범위 오류 메시지 적용(영문 `NaN` 노출 제거), `resource.schema.test.ts` 신설.
+- `dtp/dto` `preset-resolution.ts`:
+  - **[CRITICAL]** `PDFX4` 프리셋 + `options.pdfx1a` 요청 시 양쪽 동시 반환 및 X-4 오류 누출 수정(`options?.pdfx1a === undefined` 가드; 대칭적으로 `needsPresetPolicy1a`에 `options?.pdfx4 === undefined` 가드).
+  - **[HIGH]** `options.pdfx1a`에서 `flattenDpi`/`flattenQuality` 생략 시 `PDFX1A` 프리셋 저장값 상속 복구(XD-8·§3.10.3 정합, 저장값 범위 위반 시 422) 및 잘못 고정돼 있던 테스트 수정.
+  - 도달 불가했던 `"PDF/X-1a:2001 프리셋에 알려진 ICC 프로파일이 없습니다."` 422 메시지 복구 및 방어적 `!== null && !== undefined` 가드.
+
+#### E. CTS/DTP API·워커·UI·문서
+- `apps/cts/pdf-gen/src/press/press.ts` 및 `apps/dtp/pdf-gen/src/daemon/output-job-worker.ts`: `parseStrictTrueEnv`로 `qpdfCheck` 명시 전달(AD-11).
+- `output-job-worker.ts`: 비-PDF/X 작업에서 `resolvePdfx4IccDir` 조기 반환, `pdfx4`/`pdfx1a` 분기 중복 제거, `extractOutputOptions` 명시적 `undefined` 오경고 수정.
+- `apps/cts/layout/src/components/output-info/output-info-dialog.tsx`: 평탄화 입력을 문자열 상태로 전환 + `parseFlattenInt`(비숫자 입력 `null` 무음 치환 제거), `UNKNOWN_INTENT_ERROR_PREFIX` 일반화, `text-xs` 오류 스타일.
+- `apps/dtp/layout/src/components/output-preset/output-preset-dialog.tsx`: `PDFX1A → PDFX4` 전환 시 평탄화 값·오류 초기화, 품질 도움말 문구(`100이 벡터를 최대한 보존합니다. 0~100`)·`text-xs`(`DESIGNS.md`)·`!== null && !== undefined` 가드.
+- `apps/cts/layout`·`apps/dtp/layout` 양쪽에 `columns.test.tsx` 신설, 다이얼로그 엣지 테스트(`0`·비숫자·전환·행 변경), `output-preset.service.test.ts` 허위 테스트 수정 및 API/워커 누락 테스트 보강.
+- `.env.example` 2곳에 `PDF_FLATTEN_BIN` 추가 및 CTS 따옴표 통일, `docs/plan/2026122405_PDFX4_IMPLEMENTATION_PLAN.md` §10.1 V3 한 줄 참조 추가, `print-control.ts`·`output-preset.service.ts`·`press-pdf-generation.md`·`columns.tsx` JSDoc/주석/문서 정정.
+
+### 12.3 재검증 결과
+
+| 대상 | 명령 / 범위 | 결과 |
+| --- | --- | --- |
+| 루트 전체 타입체크 | `pnpm -r typecheck` | **EXIT 0** (24개 전 패키지) |
+| `packages/pdf-flatten` | `cmake --build build && bash test/run-tests.sh` | **ALL TESTS PASSED** (Check 24 13종 회귀 + 재배치 실행 확인) |
+| `packages/imaging` | `pnpm vitest run` (전체 스위트) | **24/24 파일, 239/239 테스트 통과** (`image-meta-extended.test.ts` 7/7 수정 포함, `transicc` 5.1 실측 포함) |
+| `packages/pdf-renderer` | `pnpm vitest run` (전체 스위트) | **56/56 파일, 567/567 테스트 통과** (실 바이너리 통합 4/4 포함) |
+| `packages/pdf-renderer` 커버리지 | `pdfx1a/**/*.ts` | **93.64% Stmts / 89.21% Branch / 100% Funcs / 93.64% Lines** |
+| `packages/dto` / `cts/dto` / `dtp/dto` | `pnpm vitest run` | **65/65**, **26/26**, **111/111 통과** |
+| `apps/cts/api` / `apps/dtp/api` | `output-info.service.test.ts`, 전체 스위트(실 DB) | `cts/api` **23/23**; `dtp/api` **31/33 파일, 215/217 통과** (실패 2건은 §12.4 참고) |
+| `apps/cts/pdf-gen` / `apps/dtp/pdf-gen` | `press.test.ts`, `dtp-generate-document-pdf.test.ts`, `output-job-worker.test.ts`(실 DB) | **33/33**, **4/4**, **28/28 통과** |
+| `apps/cts/pdf-gen` 빌드 | `pnpm --dir apps/cts/pdf-gen build` | **성공** (`buildPressPdfx4Options` 0건, `buildPressPdfxOptions` 2건) |
+| `apps/cts/layout` / `apps/dtp/layout` | `output-info-dialog`+`columns`, `output-preset-dialog`+`columns` | **34/34**, **37/37 통과** |
+
+### 12.4 잔여 미검증 / 승인 대기 항목
+
+- **DB 마이그레이션 미적용(`apps/dtp/api` 실패 2건)**: 실 PostgreSQL에서 `output-job-worker.test.ts`는 **28/28 통과**했고, `apps/dtp/api` 전체 스위트는 **215/217 통과**했다. 실패 2건은:
+  1. `title.service.test.ts` — `dtp_output_preset.pdfx1a_flatten_dpi` 컬럼 부재(`P2022`). 승인 대기 중인 마이그레이션(`packages/dtp/db/prisma/migrations/20261227000000_pdfx1a_output_preset/migration.sql`) 적용 후 해소된다.
+  2. `resource.route.test.ts` — `POST /admin/output-presets` `{ enablePressPdf: true, enableTiff: true }`가 `422 PRESET_OPTION_CONFLICT` 대신 `400`을 반환한다. HEAD 기존 `refineOutputPdfx4Config`가 Zod `parseOrThrow` 단계에서 먼저 `400`으로 거부하는 기존 불일치다(본 PDF/X-1a 변경 이전 동작).
+- **DTP 빌드 산출물**: `apps/cts/pdf-gen/dist/app.js`는 재빌드 완료. `apps/dtp/pdf-gen/dist/index.js`(12/25 빌드)에는 구 심볼 `buildDtpPdfx4Options` 3건이 남아 있으므로 승인 후 재빌드 필요.
+- **외부 검증(§9)**: 실제 인쇄소 RIP 시험 출력, 외부 preflight(Acrobat/callas/veraPDF), 운영 서버 `flatten-pdf` 배포.

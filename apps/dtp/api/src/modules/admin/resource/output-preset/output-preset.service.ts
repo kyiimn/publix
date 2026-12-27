@@ -7,9 +7,9 @@ import {
   normalizePdfStandardValue,
   normalizeSpotColorPolicyValue,
   parseStoredOutputTarget,
-  validatePdfx4OutputState,
+  validatePdfxOutputState,
   type PdfStandard,
-  type Pdfx4OutputConfigState,
+  type PdfxOutputConfigState,
   type SpotColorPolicySetting,
 } from "@publix/dto";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
@@ -67,19 +67,20 @@ const fromPrismaJson = (
 };
 
 /**
- * Validates the PDF/X-4 effective state contract using shared `@publix/dto` logic.
+ * Validates the PDF/X effective state contract using shared `@publix/dto` logic.
  *
  * Note on HTTP status distinction: DTP calls `assertPresetFieldConflicts` first
  * (returning `422 PRESET_OPTION_CONFLICT` for `enablePressPdf && enableTiff` to
- * match the `preset-resolution` contract), while other PDF/X-4 state violations
+ * match the `preset-resolution` contract), while other PDF/X state violations
  * throw `400 VALIDATION_ERROR`. CTS returns `400 VALIDATION_ERROR` for both.
  *
  * @param state - Effective state after merging the request with stored values.
  * @returns Nothing when valid.
- * @throws {HttpError} 400 when PDFX4 violates effective state invariants.
+ * @throws {HttpError} 400 when a PDF/X standard (`PDFX4` / `PDFX1A`) violates
+ *   effective state invariants.
  */
-const assertValidOutputPresetState = (state: Pdfx4OutputConfigState): void => {
-  const error = validatePdfx4OutputState(state);
+const assertValidOutputPresetState = (state: PdfxOutputConfigState): void => {
+  const error = validatePdfxOutputState(state);
   if (error !== null) {
     throw new HttpError(400, error, ErrorCode.VALIDATION_ERROR);
   }
@@ -130,8 +131,9 @@ const normalizeSpotColorPolicy = (
 /**
  * Formats a Prisma `OutputPreset` row into an API response, normalizing legacy
  * `null` columns to `NONE` / `convert-to-process` while preserving raw
- * `pdfx4OutputIntent` strings when `pdfStandard === 'PDFX4'` so clients can
- * warn about unknown stored values.
+ * `pdfx4OutputIntent` strings when `pdfStandard === 'PDFX4'` or `'PDFX1A'` so
+ * clients can warn about unknown stored values. The PDF/X-1a flatten fields are
+ * preserved only for `'PDFX1A'` and cleared to `null` otherwise.
  *
  * @param preset - Prisma `OutputPreset` record.
  * @returns Normalized {@link OutputPresetResponse}.
@@ -140,9 +142,12 @@ const normalizeSpotColorPolicy = (
 export const formatOutputPreset = (preset: OutputPreset): OutputPresetResponse => {
   const pdfStandard = normalizePdfStandard(preset.pdfStandard, preset.uid);
   const rawSpotColorPolicy = normalizeSpotColorPolicy(preset.spotColorPolicy, preset.uid);
-  const pdfx4OutputIntent = pdfStandard === "PDFX4" ? (preset.pdfx4OutputIntent ?? null) : null;
+  const isPdfx = pdfStandard === "PDFX4" || pdfStandard === "PDFX1A";
+  const pdfx4OutputIntent = isPdfx ? (preset.pdfx4OutputIntent ?? null) : null;
   const spotColorPolicy: SpotColorPolicySetting =
-    pdfStandard === "PDFX4" ? rawSpotColorPolicy : "convert-to-process";
+    isPdfx ? rawSpotColorPolicy : "convert-to-process";
+  const pdfx1aFlattenDpi = pdfStandard === "PDFX1A" ? (preset.pdfx1aFlattenDpi ?? null) : null;
+  const pdfx1aFlattenQuality = pdfStandard === "PDFX1A" ? (preset.pdfx1aFlattenQuality ?? null) : null;
   return {
     uid: preset.uid,
     companyUid: preset.companyUid,
@@ -158,6 +163,8 @@ export const formatOutputPreset = (preset: OutputPreset): OutputPresetResponse =
     pdfStandard,
     pdfx4OutputIntent,
     spotColorPolicy,
+    pdfx1aFlattenDpi,
+    pdfx1aFlattenQuality,
     createdAt: preset.createdAt.toISOString(),
     updatedAt: preset.updatedAt.toISOString(),
   };
@@ -218,7 +225,7 @@ export class OutputPresetService {
   };
 
   /**
-   * Creates an output preset after validating PDF/X-4 invariants.
+   * Creates an output preset after validating PDF/X invariants.
    *
    * Note: `OutputPreset` has no `@@unique([companyUid, name])` constraint in Prisma;
    * any `P2002` unique violation maps to HTTP 422 `DUPLICATE` via `throwPrismaAsHttpError`.
@@ -226,7 +233,7 @@ export class OutputPresetService {
    * @param companyUid - Owning company UID.
    * @param dto - Create payload matching `CreateOutputPresetRequest`.
    * @returns Normalized created preset.
-   * @throws {HttpError} 400 on invalid PDF/X-4 state or mapped Prisma DB errors,
+   * @throws {HttpError} 400 on invalid PDF/X state or mapped Prisma DB errors,
    *   422 on conflicting press PDF / TIFF flags (`PRESET_OPTION_CONFLICT`) or
    *   mapped unique constraint violations (`P2002`, `DUPLICATE`).
    */
@@ -236,14 +243,19 @@ export class OutputPresetService {
   ): Promise<OutputPresetResponse> => {
     assertPresetFieldConflicts(dto);
     const pdfStandard: PdfStandard = dto.pdfStandard;
-    const pdfx4OutputIntent = pdfStandard === "PDFX4" ? (dto.pdfx4OutputIntent ?? null) : null;
+    const isPdfx = pdfStandard === "PDFX4" || pdfStandard === "PDFX1A";
+    const pdfx4OutputIntent = isPdfx ? (dto.pdfx4OutputIntent ?? null) : null;
     const spotColorPolicy: SpotColorPolicySetting =
-      pdfStandard === "PDFX4" && dto.spotColorPolicy === "preserve" ? "preserve" : "convert-to-process";
+      isPdfx && dto.spotColorPolicy === "preserve" ? "preserve" : "convert-to-process";
+    const pdfx1aFlattenDpi = pdfStandard === "PDFX1A" ? (dto.pdfx1aFlattenDpi ?? null) : null;
+    const pdfx1aFlattenQuality = pdfStandard === "PDFX1A" ? (dto.pdfx1aFlattenQuality ?? null) : null;
     assertValidOutputPresetState({
       enablePressPdf: dto.enablePressPdf,
       enableTiff: dto.enableTiff,
       pdfStandard,
       pdfx4OutputIntent,
+      pdfx1aFlattenDpi,
+      pdfx1aFlattenQuality,
     });
     const pdfTarget = toPrismaJson(dto.pdfTarget);
     const pressPdfTarget = toPrismaJson(dto.pressPdfTarget);
@@ -261,6 +273,8 @@ export class OutputPresetService {
           pdfStandard,
           pdfx4OutputIntent,
           spotColorPolicy,
+          pdfx1aFlattenDpi,
+          pdfx1aFlattenQuality,
           ...(pdfTarget !== undefined && { pdfTarget }),
           ...(pressPdfTarget !== undefined && { pressPdfTarget }),
           ...(tiffTarget !== undefined && { tiffTarget }),
@@ -275,7 +289,7 @@ export class OutputPresetService {
 
   /**
    * Updates an output preset with optimistic concurrency guarding `updatedAt`,
-   * output-mode, and PDF/X-4 columns (matching the CTS `OutputInfoService` contract)
+   * output-mode, and PDF/X columns (matching the CTS `OutputInfoService` contract)
    * so concurrent edits to JSON targets, `name`, `enablePdf`, and mark flags also conflict.
    *
    * @param companyUid - Owning company UID.
@@ -318,18 +332,32 @@ export class OutputPresetService {
       if (nextStandard === "NONE") {
         nextIntent = null;
       }
+      const nextFlattenDpi: number | null =
+        nextStandard === "PDFX1A"
+          ? dto.pdfx1aFlattenDpi !== undefined
+            ? dto.pdfx1aFlattenDpi
+            : existingRow.pdfx1aFlattenDpi
+          : null;
+      const nextFlattenQuality: number | null =
+        nextStandard === "PDFX1A"
+          ? dto.pdfx1aFlattenQuality !== undefined
+            ? dto.pdfx1aFlattenQuality
+            : existingRow.pdfx1aFlattenQuality
+          : null;
       assertValidOutputPresetState({
         enablePressPdf: nextPress,
         enableTiff: nextTiff,
         pdfStandard: nextStandard,
         pdfx4OutputIntent: nextIntent,
+        pdfx1aFlattenDpi: nextFlattenDpi,
+        pdfx1aFlattenQuality: nextFlattenQuality,
       });
       const pdfTarget = toPrismaJson(dto.pdfTarget);
       const pressPdfTarget = toPrismaJson(dto.pressPdfTarget);
       const tiffTarget = toPrismaJson(dto.tiffTarget);
       try {
         const preset = await prisma.outputPreset.update({
-          // Optimistic lock guards `updatedAt` alongside output-mode / PDF/X-4 invariant columns
+          // Optimistic lock guards `updatedAt` alongside output-mode / PDF/X invariant columns
           // so concurrent edits to JSON targets, name, enablePdf, and mark flags also conflict.
           where: {
             uid,
@@ -343,6 +371,8 @@ export class OutputPresetService {
             pdfStandard: existingRow.pdfStandard ?? null,
             pdfx4OutputIntent: existingRow.pdfx4OutputIntent ?? null,
             spotColorPolicy: existingRow.spotColorPolicy ?? null,
+            pdfx1aFlattenDpi: existingRow.pdfx1aFlattenDpi ?? null,
+            pdfx1aFlattenQuality: existingRow.pdfx1aFlattenQuality ?? null,
             updatedAt: existingRow.updatedAt,
           },
           data: {
@@ -352,10 +382,12 @@ export class OutputPresetService {
             ...(dto.enableTiff !== undefined && { enableTiff: dto.enableTiff }),
             ...(dto.enableCropMarks !== undefined && { enableCropMarks: dto.enableCropMarks }),
             ...(dto.enableBleedMarks !== undefined && { enableBleedMarks: dto.enableBleedMarks }),
-            ...((dto.pdfStandard !== undefined || dto.pdfx4OutputIntent !== undefined || dto.spotColorPolicy !== undefined) && {
+            ...((dto.pdfStandard !== undefined || dto.pdfx4OutputIntent !== undefined || dto.spotColorPolicy !== undefined || dto.pdfx1aFlattenDpi !== undefined || dto.pdfx1aFlattenQuality !== undefined) && {
               pdfStandard: nextStandard,
               pdfx4OutputIntent: nextIntent,
               spotColorPolicy: nextPolicy,
+              pdfx1aFlattenDpi: nextFlattenDpi,
+              pdfx1aFlattenQuality: nextFlattenQuality,
             }),
             ...(pdfTarget !== undefined && { pdfTarget }),
             ...(pressPdfTarget !== undefined && { pressPdfTarget }),

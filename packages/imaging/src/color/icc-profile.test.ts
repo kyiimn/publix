@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { getIccColorSpaceChannelCount, getIccProfileId, inspectIccProfile } from './icc-profile.js';
+import { getIccColorSpaceChannelCount, getIccProfileId, hasIccTag, inspectIccProfile } from './icc-profile.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ICC_DIR = resolve(__dirname, '../../../../apps/cts/pdf-gen/icc');
@@ -697,5 +697,132 @@ describe('inspectIccProfile — 경계값 및 뷰 오프셋 검사', () => {
     const a2bOffset = new DataView(badLut.buffer).getUint32(132 + a2bIdx * 12 + 4, false);
     badLut[a2bOffset + 8] = 3; // RGB channel count instead of CMYK (4)
     expect(() => inspectIccProfile(badLut)).toThrow(/A2B0.*input channel count 3 does not match expected 4/);
+  });
+});
+
+describe('hasIccTag — 태그 시그니처 존재 여부', () => {
+  it('세 번들 프리셋 모두 A2B1 태그를 포함한다', () => {
+    for (const name of ['ISOcoated_v2_eci.icc', 'JapanColor2001Coated.icc', 'WAN-IFRAnewspaper26v5.icc']) {
+      expect(hasIccTag(readIcc(name), 'A2B1')).toBe(true);
+    }
+  });
+
+  it('존재하지 않는 태그는 false를 반환한다', () => {
+    expect(hasIccTag(readIcc('JapanColor2001Coated.icc'), 'zzzz')).toBe(false);
+  });
+
+  it('4문자가 아닌 태그 시그니처는 false를 반환한다', () => {
+    const base = readIcc('JapanColor2001Coated.icc');
+    expect(hasIccTag(base, 'A2B')).toBe(false);
+    expect(hasIccTag(base, 'A2B10')).toBe(false);
+    expect(hasIccTag(base, '')).toBe(false);
+  });
+
+  it('잘린 헤더/태그 테이블은 false를 반환한다', () => {
+    expect(hasIccTag(new Uint8Array(32), 'A2B1')).toBe(false);
+
+    const base = readIcc('JapanColor2001Coated.icc');
+    // Truncate the profile so the declared size no longer matches the bytes.
+    expect(hasIccTag(base.subarray(0, base.byteLength - 8), 'A2B1')).toBe(false);
+
+    // Tag table exceeding the declared size.
+    const tooManyTags = withUint32(base, 128, 999_999);
+    expect(hasIccTag(tooManyTags, 'A2B1')).toBe(false);
+
+    // Zero tag count.
+    const zeroTags = withUint32(base, 128, 0);
+    expect(hasIccTag(zeroTags, 'A2B1')).toBe(false);
+  });
+
+  it('비-0 byteOffset 을 가진 subarray 뷰에서도 태그를 찾는다', () => {
+    const raw = readIcc('ISOcoated_v2_eci.icc');
+    const padded = new Uint8Array(raw.byteLength + 17);
+    padded.set(raw, 13);
+    const slice = padded.subarray(13, 13 + raw.byteLength);
+    expect(slice.byteOffset).toBe(13);
+    expect(hasIccTag(slice, 'A2B1')).toBe(true);
+  });
+
+  it('경계값: byteLength 131, byteLength 132(tagCount=0), tagCount=0xffffffff 를 거부한다', () => {
+    const len131 = new Uint8Array(131);
+    new DataView(len131.buffer).setUint32(0, 131, false);
+    expect(hasIccTag(len131, 'A2B1')).toBe(false);
+
+    const len132ZeroTags = new Uint8Array(132);
+    const view132 = new DataView(len132ZeroTags.buffer);
+    view132.setUint32(0, 132, false);
+    view132.setUint32(128, 0, false);
+    expect(hasIccTag(len132ZeroTags, 'A2B1')).toBe(false);
+
+    const base = readIcc('JapanColor2001Coated.icc');
+    const maxTags = withUint32(base, 128, 0xffffffff);
+    expect(hasIccTag(maxTags, 'A2B1')).toBe(false);
+  });
+
+  it('비-ASCII 태그 시그니처(Latin-1 바이트 일치 포함)는 false를 반환한다', () => {
+    const profile = buildSyntheticIcc({
+      deviceClass: 'prtr',
+      colorSpace: 'CMYK',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'A2B1', typeSig: 'mft1' },
+      ],
+    });
+    // Overwrite record 3 signature bytes with raw 0xE9 ('é') + '2B1' and verify non-ASCII is rejected.
+    const recOffset = 132 + 3 * 12;
+    profile[recOffset] = 0xe9;
+    expect(hasIccTag(profile, '\u00e92B1')).toBe(false);
+    expect(hasIccTag(profile, 'A2B\u0080')).toBe(false);
+    expect(hasIccTag(profile, '한글태그')).toBe(false);
+  });
+
+  it('일치하는 태그 레코드의 offset/length 경계를 검증한다', () => {
+    const buildWithA2B1 = (): Uint8Array =>
+      buildSyntheticIcc({
+        deviceClass: 'prtr',
+        colorSpace: 'CMYK',
+        tags: [
+          { sig: 'desc', typeSig: 'desc' },
+          { sig: 'cprt', typeSig: 'text' },
+          { sig: 'wtpt', typeSig: 'XYZ ' },
+          { sig: 'A2B1', typeSig: 'mft1' },
+        ],
+      });
+
+    const valid = buildWithA2B1();
+    const recIdx = findTagRecordIndex(valid, 'A2B1');
+    const recOffset = 132 + recIdx * 12;
+    const tagTableEnd = 128 + 4 + 4 * 12;
+    const validView = new DataView(valid.buffer);
+    expect(validView.getUint32(recOffset + 4, false) + validView.getUint32(recOffset + 8, false)).toBe(valid.byteLength);
+    expect(hasIccTag(valid, 'A2B1')).toBe(true);
+
+    // offset === tagTableEnd (first tag) boundary must pass.
+    const firstTag = buildSyntheticIcc({
+      deviceClass: 'prtr',
+      colorSpace: 'CMYK',
+      tags: [
+        { sig: 'A2B1', typeSig: 'mft1' },
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+      ],
+    });
+    expect(new DataView(firstTag.buffer).getUint32(132 + 4, false)).toBe(tagTableEnd);
+    expect(hasIccTag(firstTag, 'A2B1')).toBe(true);
+
+    // offset < tagTableEnd
+    const beforeTableEnd = withUint32(valid, recOffset + 4, tagTableEnd - 4);
+    expect(hasIccTag(beforeTableEnd, 'A2B1')).toBe(false);
+
+    // length === 0
+    const zeroLength = withUint32(valid, recOffset + 8, 0);
+    expect(hasIccTag(zeroLength, 'A2B1')).toBe(false);
+
+    // offset + length > declaredSize
+    const pastEnd = withUint32(valid, recOffset + 8, validView.getUint32(recOffset + 8, false) + 1);
+    expect(hasIccTag(pastEnd, 'A2B1')).toBe(false);
   });
 });

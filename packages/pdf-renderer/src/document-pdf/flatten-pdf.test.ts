@@ -17,6 +17,7 @@ const execMocks = vi.hoisted(() => ({
   calls: [] as ExecFileCall[],
   failWith: null as { message: string; stderr?: string } | null,
   skipWrite: false,
+  iccReads: [] as { path: string; content: Buffer }[],
 }));
 
 vi.mock('node:child_process', async () => {
@@ -32,6 +33,11 @@ vi.mock('node:child_process', async () => {
     options?: unknown,
   ): Promise<{ stdout: string; stderr: string }> => {
     execMocks.calls.push({ command, args, options });
+    const iccIndex = args.indexOf('--icc');
+    if (iccIndex !== -1 && typeof args[iccIndex + 1] === 'string') {
+      const iccPath = args[iccIndex + 1] as string;
+      execMocks.iccReads.push({ path: iccPath, content: await fsp.readFile(iccPath) });
+    }
     if (execMocks.failWith !== null) {
       const error = new Error(execMocks.failWith.message) as Error & { stderr?: string };
       if (execMocks.failWith.stderr !== undefined) error.stderr = execMocks.failWith.stderr;
@@ -72,6 +78,7 @@ beforeEach(() => {
   execMocks.calls.length = 0;
   execMocks.failWith = null;
   execMocks.skipWrite = false;
+  execMocks.iccReads.length = 0;
   delete process.env[FLATTEN_PDF_BIN_ENV];
 });
 
@@ -126,6 +133,65 @@ describe('flattenPdf', () => {
       String(DEFAULT_FLATTEN_DPI),
       '75',
     ]);
+  });
+
+  it('appends --scrub-transparency only when requested', async () => {
+    await flattenPdf(inputPath, outputPath, { scrubTransparency: true });
+    expect(execMocks.calls[0]?.args).toContain('--scrub-transparency');
+
+    await flattenPdf(inputPath, outputPath, { scrubTransparency: false });
+    expect(execMocks.calls[1]?.args).not.toContain('--scrub-transparency');
+
+    await flattenPdf(inputPath, outputPath);
+    expect(execMocks.calls[2]?.args).not.toContain('--scrub-transparency');
+  });
+
+  it('writes the ICC profile to a temp file, passes --icc, and deletes it on success', async () => {
+    const icc = new Uint8Array([0, 1, 2, 3, 4, 5]);
+    await flattenPdf(inputPath, outputPath, { iccProfile: icc });
+
+    const read = execMocks.iccReads[0];
+    expect(read).toBeDefined();
+    expect(Buffer.from(icc).equals(read?.content as Buffer)).toBe(true);
+
+    const args = execMocks.calls[0]?.args;
+    const iccIndex = args?.indexOf('--icc') ?? -1;
+    expect(iccIndex).toBeGreaterThanOrEqual(0);
+    expect(args?.[iccIndex + 1]).toBe(read?.path);
+
+    await expect(fs.access(read?.path as string)).rejects.toThrow();
+  });
+
+  it('deletes the ICC temp file after an exec failure', async () => {
+    execMocks.failWith = { message: 'flatten crashed', stderr: 'boom\n' };
+    await expect(
+      flattenPdf(inputPath, outputPath, { iccProfile: new Uint8Array([9, 8, 7]) }),
+    ).rejects.toThrow(/boom/);
+
+    const read = execMocks.iccReads[0];
+    expect(read).toBeDefined();
+    await expect(fs.access(read?.path as string)).rejects.toThrow();
+  });
+
+  it('rejects an empty iccProfile before invoking the binary', async () => {
+    await expect(flattenPdf(inputPath, outputPath, { iccProfile: new Uint8Array(0) })).rejects.toThrow(
+      /iccProfile/,
+    );
+    expect(execMocks.calls).toHaveLength(0);
+  });
+
+  it('rejects invalid timeoutMs before invoking the binary', async () => {
+    await expect(flattenPdf(inputPath, outputPath, { timeoutMs: 0 })).rejects.toThrow(/timeoutMs/);
+    await expect(flattenPdf(inputPath, outputPath, { timeoutMs: -1 })).rejects.toThrow(/timeoutMs/);
+    await expect(flattenPdf(inputPath, outputPath, { timeoutMs: Number.NaN })).rejects.toThrow(/timeoutMs/);
+    await expect(flattenPdf(inputPath, outputPath, { timeoutMs: 1.5 })).rejects.toThrow(/timeoutMs/);
+    await expect(flattenPdf(inputPath, outputPath, { timeoutMs: 2_147_483_648 })).rejects.toThrow(/timeoutMs/);
+    expect(execMocks.calls).toHaveLength(0);
+  });
+
+  it('uses a custom timeoutMs for the execFile timeout', async () => {
+    await flattenPdf(inputPath, outputPath, { timeoutMs: 5000 });
+    expect(execMocks.calls[0]?.options).toEqual({ ...FLATTEN_EXEC_OPTIONS, timeout: 5000 });
   });
 
   it('rejects a quality outside 0..100 or non-finite before invoking the binary', async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import type { DocumentData } from 'layout-element/engine';
-import type { Pdfx4Options } from '@publix/pdf-renderer';
+import type { Pdfx1aOptions, Pdfx4Options } from '@publix/pdf-renderer';
 
 const mockProviderInstance = { companyUid: 'comp-1', titleUid: 'title-1' };
 const mockGenerateCore = vi.fn();
@@ -27,6 +27,16 @@ const pdfx: Pdfx4Options = {
   },
   documentTitle: 'job-1',
   documentKey: 'job-1',
+};
+
+const pdfx1a: Pdfx1aOptions = {
+  outputIntent: {
+    outputConditionIdentifier: 'FOGRA39',
+    iccProfile: new Uint8Array([1]),
+  },
+  documentTitle: 'job-1',
+  documentKey: 'job-1',
+  flatten: { dpi: 300, quality: 100 },
 };
 
 beforeEach(() => {
@@ -58,5 +68,25 @@ describe('dtp-generate-document-pdf wrapper', () => {
     await generateDtpDocumentPdf({ companyUid: 'comp-1', pageData });
     const arg = mockGenerateCore.mock.calls[0]?.[0] as Record<string, unknown>;
     expect('pdfx' in arg).toBe(false);
+  });
+
+  it('forwards pdfx1a options to the core renderer', async () => {
+    await generateDtpDocumentPdf({
+      companyUid: 'comp-1',
+      titleUid: 'title-1',
+      pageData,
+      pdfx1a,
+    });
+    expect(mockGenerateCore).toHaveBeenCalledWith(expect.objectContaining({
+      pageData,
+      provider: mockProviderInstance,
+      pdfx1a,
+    }));
+  });
+
+  it('omits pdfx1a when not configured', async () => {
+    await generateDtpDocumentPdf({ companyUid: 'comp-1', pageData });
+    const arg = mockGenerateCore.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect('pdfx1a' in arg).toBe(false);
   });
 });

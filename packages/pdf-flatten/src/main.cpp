@@ -373,7 +373,8 @@ bool FileReadable(const std::string& path) {
 /// @returns      0 on success, non-zero on failure.
 int cmdRewrite(const std::string& input, const std::string& output,
                float dpi = 150.0f, double quality = 100.0,
-               const std::string& icc_path = "") {
+               const std::string& icc_path = "",
+               bool scrub_transparency = false) {
   const std::vector<uint8_t> raw = ReadFile(input);
   if (raw.empty()) {
     std::fprintf(stderr, "read failed: %s\n", input.c_str());
@@ -381,7 +382,8 @@ int cmdRewrite(const std::string& input, const std::string& output,
   }
   const pdf_flatten::FlattenReport report =
       pdf_flatten::RewriteConstantFill(raw, nullptr, dpi, quality,
-                                       pdf_flatten::TilingOptions{}, icc_path);
+                                       pdf_flatten::TilingOptions{}, icc_path,
+                                       scrub_transparency);
   if (!report.ok || report.bytes.empty()) {
     if (report.pages_failed > 0) {
       std::fprintf(stderr, "rewrite failed: %d page(s) require rasterization "
@@ -414,16 +416,23 @@ int main(int argc, char** argv) {
   // Split out the global --icc option so the rest stay positional.
   std::vector<std::string> pos;
   std::string icc_path;
+  bool scrub_transparency = false;
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
     if (arg == "--icc") {
-      if (i + 1 >= argc) {
+      if (i + 1 >= argc || argv[i + 1][0] == '\0') {
         std::fprintf(stderr, "error: --icc requires a profile path\n");
         return 2;
       }
       icc_path = argv[++i];
     } else if (arg.rfind("--icc=", 0) == 0) {
       icc_path = arg.substr(6);
+      if (icc_path.empty()) {
+        std::fprintf(stderr, "error: --icc requires a profile path\n");
+        return 2;
+      }
+    } else if (arg == "--scrub-transparency") {
+      scrub_transparency = true;
     } else {
       pos.push_back(arg);
     }
@@ -437,7 +446,8 @@ int main(int argc, char** argv) {
     std::fprintf(stderr,
                  "usage: flatten-pdf <render|detect|regions|composite|flatten|"
                  "tiles|rewrite> <input.pdf> [output] [dpi] [quality] "
-                 "[tiling_mode cols rows] [--icc <path>]\n");
+                 "[tiling_mode cols rows] [--icc <path>] "
+                 "[--scrub-transparency]\n");
     return 2;
   }
   const std::string cmd = pos[0];
@@ -450,7 +460,8 @@ int main(int argc, char** argv) {
                                        : 150.0f;
     const double quality =
         (pos.size() >= 5) ? std::strtod(pos[4].c_str(), nullptr) : 100.0;
-    return cmdRewrite(input, output, dpi, quality, icc_path);
+    return cmdRewrite(input, output, dpi, quality, icc_path,
+                      scrub_transparency);
   }
 
   FPDF_InitLibrary();
@@ -484,7 +495,7 @@ int main(int argc, char** argv) {
     FPDF_DOCUMENT render_doc = FPDF_LoadMemDocument(
         raw.data(), static_cast<int>(raw.size()), nullptr);
     const pdf_flatten::FlattenReport report = pdf_flatten::RewriteConstantFill(
-        raw, render_doc, dpi, quality, tiling, icc_path);
+        raw, render_doc, dpi, quality, tiling, icc_path, scrub_transparency);
     if (render_doc != nullptr) {
       FPDF_CloseDocument(render_doc);
     }

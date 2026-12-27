@@ -387,6 +387,12 @@ if ! "$ROOT/build/icc_test"; then
   fail=1
 fi
 
+# 13d. StripDictEntry dictionary-value tokenizer (§3.6): name/number/ref/bool/
+#      null/literal-string/hex-string/array/nested-dict/missing-key/case.
+if ! "$ROOT/build/dict_tools_test"; then
+  fail=1
+fi
+
 # 14. ContourGenerator state machine (0x51d310 / 0x51d590, §6.37).
 if ! "$ROOT/build/contour_generator_test"; then
   fail=1
@@ -424,6 +430,427 @@ if [[ -x "$ROOT/build/sdk_probe_test" ]]; then
   if ! "$ROOT/build/sdk_probe_test"; then
     fail=1
   fi
+fi
+
+# 20. --scrub-transparency removes the PDF 1.4 transparency structures left
+#     behind after flattening: all object dicts (and raw bytes) contain zero
+#     occurrences of /BM, /SMask, /Group, /ca, /CA, /HTP, /Matte, /AIS, and
+#     detect still reports no transparency. Appearance is re-verified check-6
+#     style for the fixtures that overlap check 6's list.
+for name in blend blend_hue blend_overprint_spot smask smask_path group_knockout transparent overlap mixed; do
+  "$BIN" flatten "$ROOT/test/fixtures/$name.pdf" "$TMP/$name.scrub.pdf" 150 --scrub-transparency >/dev/null
+  bad="$(python3 - "$TMP/$name.scrub.pdf" <<'PY'
+import re, sys, zlib
+d = open(sys.argv[1], 'rb').read()
+keys = (b'/BM', b'/SMask', b'/Group', b'/ca', b'/CA', b'/HTP', b'/Matte', b'/AIS')
+found = set()
+for k in keys:
+    if re.search(re.escape(k) + rb'(?![A-Za-z0-9_])', d):
+        found.add(k.decode())
+for m in re.finditer(rb'(\d+) 0 obj\s*(.*?)\s*endobj', d, re.S):
+    body = m.group(2)
+    si = body.find(b'stream')
+    hdr = body[:si] if si != -1 else body
+    for k in keys:
+        if re.search(re.escape(k) + rb'(?![A-Za-z0-9_])', hdr):
+            found.add(k.decode())
+print(' '.join(sorted(found)))
+PY
+)"
+  if [[ -n "$bad" ]]; then
+    echo "FAIL: $name.pdf scrub output still has forbidden keys: $bad"
+    fail=1
+  fi
+  if "$BIN" detect "$TMP/$name.scrub.pdf" | grep -q "transparency=yes"; then
+    echo "FAIL: $name.pdf scrub output still has transparency"
+    fail=1
+  fi
+done
+for name in blend blend_hue transparent overlap mixed; do
+  "$BIN" render "$ROOT/test/fixtures/$name.pdf" "$TMP/$name.scrub.orig.bmp" >/dev/null
+  "$BIN" render "$TMP/$name.scrub.pdf" "$TMP/$name.scrub.flat.bmp" >/dev/null
+  report="$(python3 "$ROOT/test/compare_render.py" "$TMP/$name.scrub.orig.bmp" "$TMP/$name.scrub.flat.bmp")"
+  changed="${report#*changed=}"
+  changed="${changed%% *}"
+  total="${report##*total=}"
+  if [[ "$total" != "2103750" || "$changed" -ge 5000 ]]; then
+    echo "FAIL: $name scrub appearance check ($report)"
+    fail=1
+  fi
+  echo "$name scrub appearance: $report"
+done
+
+# 21. Without the flag, default behaviour is unchanged: blend.pdf still
+#     contains /BM after flattening.
+"$BIN" flatten "$ROOT/test/fixtures/blend.pdf" "$TMP/blend.default.pdf" 150 >/dev/null
+if ! python3 -c "import sys; sys.exit(0 if b'/BM' in open('$TMP/blend.default.pdf','rb').read() else 1)"; then
+  echo "FAIL: blend.pdf default flatten no longer contains /BM"
+  fail=1
+fi
+
+# 22. Inline ExtGState (pdf-lib form: `/ExtGState << /GS << /ca 0.5 >> >>`)
+#     is parsed, so a page whose only transparency is constant alpha bakes to
+#     opaque vector fills: text stays text, no full-page image, and the baked
+#     /ca is stripped from the inline dictionary.
+"$BIN" flatten "$ROOT/test/fixtures/inline_extgstate.pdf" "$TMP/inline_extgstate.pdf" 150 >/dev/null
+if "$BIN" detect "$TMP/inline_extgstate.pdf" | grep -q "transparency=yes"; then
+  echo "FAIL: inline_extgstate.pdf still has transparency"
+  fail=1
+fi
+ietypes="$("$BIN" detect "$TMP/inline_extgstate.pdf" | grep -oE 'type=[a-z]+' | tr '\n' ' ')"
+if [[ "$ietypes" != *"type=text"* || "$ietypes" == *"type=image"* ]]; then
+  echo "FAIL: inline_extgstate.pdf lost text or was rasterized (types: $ietypes)"
+  fail=1
+fi
+"$BIN" render "$ROOT/test/fixtures/inline_extgstate.pdf" "$TMP/ie.orig.bmp" >/dev/null
+"$BIN" render "$TMP/inline_extgstate.pdf" "$TMP/ie.flat.bmp" >/dev/null
+iereport="$(python3 "$ROOT/test/compare_render.py" "$TMP/ie.orig.bmp" "$TMP/ie.flat.bmp")"
+iechanged="${iereport#*changed=}"
+iechanged="${iechanged%% *}"
+if [[ "$iechanged" -ge 5000 ]]; then
+  echo "FAIL: inline_extgstate.pdf appearance check ($iereport)"
+  fail=1
+fi
+echo "inline_extgstate appearance: $iereport"
+
+# 22b. --scrub-transparency also strips the inline ExtGState keys: zero /ca,
+#      /CA, /BM, /SMask remain, and detect still reports no transparency.
+"$BIN" flatten "$ROOT/test/fixtures/inline_extgstate.pdf" "$TMP/inline_extgstate.scrub.pdf" 150 --scrub-transparency >/dev/null
+iebad="$(python3 -c "
+d = open('$TMP/inline_extgstate.scrub.pdf', 'rb').read()
+print(' '.join(k.decode() for k in (b'/ca', b'/CA', b'/BM', b'/SMask') if k in d))
+")"
+if [[ -n "$iebad" ]]; then
+  echo "FAIL: inline_extgstate.pdf scrub output still has forbidden keys: $iebad"
+  fail=1
+fi
+if "$BIN" detect "$TMP/inline_extgstate.scrub.pdf" | grep -q "transparency=yes"; then
+  echo "FAIL: inline_extgstate.pdf scrub output still has transparency"
+  fail=1
+fi
+"$BIN" render "$ROOT/test/fixtures/inline_extgstate.pdf" "$TMP/ie.scrub.orig.bmp" >/dev/null
+"$BIN" render "$TMP/inline_extgstate.scrub.pdf" "$TMP/ie.scrub.flat.bmp" >/dev/null
+iesreport="$(python3 "$ROOT/test/compare_render.py" "$TMP/ie.scrub.orig.bmp" "$TMP/ie.scrub.flat.bmp")"
+ieschanged="${iesreport#*changed=}"
+ieschanged="${ieschanged%% *}"
+if [[ "$ieschanged" -ge 5000 ]]; then
+  echo "FAIL: inline_extgstate.pdf scrub appearance check ($iesreport)"
+  fail=1
+fi
+echo "inline_extgstate scrub appearance: $iesreport"
+
+# 23. pdf-lib text (hex `Tj`, `TL`, `Tm`, `T*`) is preserved as glyph-clip
+#     vector text rather than rasterized: text stays text, no image appears,
+#     and the baked inline /ca is stripped from the inline ExtGState.
+"$BIN" flatten "$ROOT/test/fixtures/pdflib_text.pdf" "$TMP/pdflib_text.pdf" 150 >/dev/null
+if "$BIN" detect "$TMP/pdflib_text.pdf" | grep -q "transparency=yes"; then
+  echo "FAIL: pdflib_text.pdf still has transparency"
+  fail=1
+fi
+pdtypes="$("$BIN" detect "$TMP/pdflib_text.pdf" | grep -oE 'type=[a-z]+' | tr '\n' ' ')"
+if [[ "$pdtypes" != *"type=text"* || "$pdtypes" == *"type=image"* ]]; then
+  echo "FAIL: pdflib_text.pdf lost text or was rasterized (types: $pdtypes)"
+  fail=1
+fi
+"$BIN" render "$ROOT/test/fixtures/pdflib_text.pdf" "$TMP/pdt.orig.bmp" >/dev/null
+"$BIN" render "$TMP/pdflib_text.pdf" "$TMP/pdt.flat.bmp" >/dev/null
+pdtreport="$(python3 "$ROOT/test/compare_render.py" "$TMP/pdt.orig.bmp" "$TMP/pdt.flat.bmp")"
+pdtchanged="${pdtreport#*changed=}"
+pdtchanged="${pdtchanged%% *}"
+pdttotal="${pdtreport##*total=}"
+pdtlimit="$(python3 -c "print(max(200, int($pdttotal * 0.005)))")"
+if [[ "$pdtchanged" -ge "$pdtlimit" ]]; then
+  echo "FAIL: pdflib_text.pdf appearance check ($pdtreport, limit=$pdtlimit)"
+  fail=1
+fi
+echo "pdflib_text appearance: $pdtreport (limit=$pdtlimit)"
+
+# 23b. --scrub-transparency also strips the inline ExtGState keys from the
+#      pdf-lib page: zero /ca,/CA,/BM,/SMask, text still text, no image, and a
+#      %PDF-1.4 header.
+"$BIN" flatten "$ROOT/test/fixtures/pdflib_text.pdf" "$TMP/pdflib_text.scrub.pdf" 150 --scrub-transparency >/dev/null
+pdtbad="$(python3 -c "
+d = open('$TMP/pdflib_text.scrub.pdf', 'rb').read()
+print(' '.join(k.decode() for k in (b'/ca', b'/CA', b'/BM', b'/SMask') if k in d))
+")"
+if [[ -n "$pdtbad" ]]; then
+  echo "FAIL: pdflib_text.pdf scrub output still has forbidden keys: $pdtbad"
+  fail=1
+fi
+pdstypes="$("$BIN" detect "$TMP/pdflib_text.scrub.pdf" | grep -oE 'type=[a-z]+' | tr '\n' ' ')"
+if [[ "$pdstypes" != *"type=text"* || "$pdstypes" == *"type=image"* ]]; then
+  echo "FAIL: pdflib_text.pdf scrub lost text or was rasterized (types: $pdstypes)"
+  fail=1
+fi
+if ! python3 -c "import sys; sys.exit(0 if open('$TMP/pdflib_text.scrub.pdf','rb').read()[:8] == b'%PDF-1.4' else 1)"; then
+  echo "FAIL: pdflib_text.pdf scrub output is not %PDF-1.4"
+  fail=1
+fi
+
+# 24. Audit regression suite (TJ clip width, nested bracket in TJ, Q inside
+#     BT..ET, Td+T*, escaped literal strings, /Type-less & indirect /ExtGState,
+#     tight trailer /Info+/ID, inline ExtGState string safety, nested
+#     translucent rect inside colored backdrop, opaque image preservation,
+#     /AIS scrub, nested Form XObject double-alpha, empty --icc, CMYK-only
+#     raster under --scrub-transparency).
+if ! python3 - "$BIN" "$TMP" <<'PY'
+import os, re, subprocess, sys, zlib
+
+BIN, TMP = sys.argv[1], sys.argv[2]
+
+def build_pdf(objs, extra_trailer=b""):
+    out = bytearray(b"%PDF-1.4\n")
+    offs = [0]
+    for obj in objs:
+        offs.append(len(out))
+        out += f"{len(offs)-1} 0 obj\n".encode() + obj + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(offs)}\n0000000000 65535 f \n".encode()
+    for o in offs[1:]:
+        out += f"{o:010d} 00000 n \n".encode()
+    out += f"trailer\n<< /Size {len(offs)} /Root 1 0 R{extra_trailer.decode('latin1')} >>\nstartxref\n{xref}\n%%EOF\n".encode("latin1")
+    return bytes(out)
+
+def stream_obj(data, extra=b""):
+    return (b"<< " + extra + b" /Length " + str(len(data)).encode() +
+            b" >>\nstream\n" + data + b"\nendstream")
+
+def run_flatten(name, pdf_bytes, scrub=False, dpi=150):
+    inp = os.path.join(TMP, f"{name}.in.pdf")
+    out = os.path.join(TMP, f"{name}.out.pdf")
+    open(inp, "wb").write(pdf_bytes)
+    cmd = [BIN, "flatten", inp, out, str(dpi)]
+    if scrub:
+        cmd.append("--scrub-transparency")
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    assert r.returncode == 0, f"{name}: flatten failed: {r.stderr}"
+    return inp, out, open(out, "rb").read()
+
+def render_bmp(pdf_path, bmp_path):
+    subprocess.run([BIN, "render", pdf_path, bmp_path], check=True,
+                   stdout=subprocess.DEVNULL)
+    d = open(bmp_path, "rb").read()
+    w = int.from_bytes(d[18:22], "little")
+    h = int.from_bytes(d[22:26], "little")
+    stride = (w * 3 + 3) & ~3
+    return w, h, stride, d
+
+def pixel_rgb(bmp, x, y):
+    w, h, stride, d = bmp
+    # BMP is bottom-up: row 0 in file is bottom (y=0 in PDF coordinates).
+    off = 54 + y * stride + x * 3
+    return (d[off+2], d[off+1], d[off])
+
+def decoded_streams(pdf_bytes):
+    out = []
+    for m in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", pdf_bytes, re.S):
+        raw = m.group(1)
+        try:
+            out.append(zlib.decompress(raw))
+        except Exception:
+            out.append(raw)
+    return out
+
+def count_dark_pixels(bmp, x0, y0, x1, y1):
+    w, h, stride, d = bmp
+    dark = 0
+    for y in range(max(0, y0), min(h, y1)):
+        row = 54 + y * stride
+        for x in range(max(0, x0), min(w, x1)):
+            r, g, b = d[row + x*3 + 2], d[row + x*3 + 1], d[row + x*3]
+            if r < 100 and g < 100 and b < 100:
+                dark += 1
+    return dark
+
+# (1) TJ on colored backdrop: all glyphs (not just first char!) must survive.
+cs = b"0.9 0.9 0.2 rg 0 0 400 100 re f\n0 0 0 rg BT /F1 30 Tf 20 35 Td [(H) -40 (ELLO WORLD)] TJ ET\n"
+_, out_tj, data_tj = run_flatten("tj_bg", build_pdf([
+    b"<< /Type /Catalog /Pages 2 0 R >>",
+    b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 100] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    stream_obj(cs),
+]))
+# Force through transparency path too (with /GS1 ca=0.8 over backdrop):
+cs2 = b"0.9 0.9 0.2 rg 0 0 400 100 re f\n/GS1 gs 0 0 0 rg BT /F1 30 Tf 20 35 Td [(H) -40 (ELLO WORLD)] TJ ET\n"
+inp_tj2, out_tj2, _ = run_flatten("tj_bg_tr", build_pdf([
+    b"<< /Type /Catalog /Pages 2 0 R >>",
+    b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 100] /Resources << /Font << /F1 4 0 R >> /ExtGState << /GS1 6 0 R >> >> /Contents 5 0 R >>",
+    b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    stream_obj(cs2),
+    b"<< /Type /ExtGState /ca 0.8 >>",
+]))
+bmp_tj = render_bmp(out_tj2, os.path.join(TMP, "tj.bmp"))
+# Right half of text ("WORLD") is far past 1-char bbox!
+right_dark = count_dark_pixels(bmp_tj, bmp_tj[0] // 2, 0, bmp_tj[0], bmp_tj[1])
+assert right_dark > 50, f"TJ right-side glyphs erased (dark={right_dark})"
+
+# (2) [(a]b) -20 (c)] TJ must not truncate at `]` inside literal string.
+cs3 = b"1 1 0 rg 0 0 300 100 re f\n/GS1 gs 0 0 0 rg BT /F1 24 Tf 20 35 Td [(a]b) -20 (c)] TJ ET\n"
+_, out_br, data_br = run_flatten("tj_bracket", build_pdf([
+    b"<< /Type /Catalog /Pages 2 0 R >>",
+    b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 100] /Resources << /Font << /F1 4 0 R >> /ExtGState << /GS1 6 0 R >> >> /Contents 5 0 R >>",
+    b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    stream_obj(cs3),
+    b"<< /Type /ExtGState /ca 0.8 >>",
+]))
+joined_br = b"\n".join(decoded_streams(data_br))
+assert b"[(a]b) -20 (c)] TJ" in joined_br, f"TJ bracket lost: {joined_br!r}"
+
+# (3) Q inside BT...ET must not erase text!
+cs4 = b"1 1 0 rg 0 0 300 100 re f\nBT /F1 24 Tf 20 35 Td q /GS1 gs 0 0 0 rg (KEEP) Tj Q ET\n"
+_, out_q, data_q = run_flatten("q_in_bt", build_pdf([
+    b"<< /Type /Catalog /Pages 2 0 R >>",
+    b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 100] /Resources << /Font << /F1 4 0 R >> /ExtGState << /GS1 6 0 R >> >> /Contents 5 0 R >>",
+    b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    stream_obj(cs4),
+    b"<< /Type /ExtGState /ca 0.8 >>",
+]))
+joined_q = b"\n".join(decoded_streams(data_q))
+assert b"(KEEP) Tj" in joined_q, f"Q inside BT..ET erased text: {joined_q!r}"
+
+# (4) Escaped literal string `(a\(b\)c)` must not be double-escaped!
+cs5 = b"1 1 0 rg 0 0 300 100 re f\n/GS1 gs 0 0 0 rg BT /F1 24 Tf 20 35 Td (a\\(b\\)c) Tj ET\n"
+_, out_esc, data_esc = run_flatten("esc_lit", build_pdf([
+    b"<< /Type /Catalog /Pages 2 0 R >>",
+    b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 100] /Resources << /Font << /F1 4 0 R >> /ExtGState << /GS1 6 0 R >> >> /Contents 5 0 R >>",
+    b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    stream_obj(cs5),
+    b"<< /Type /ExtGState /ca 0.8 >>",
+]))
+joined_esc = b"\n".join(decoded_streams(data_esc))
+assert b"(a\\(b\\)c) Tj" in joined_esc, f"Literal string double-escaped: {joined_esc!r}"
+
+# (5) /Type-less ExtGState, indirect /ExtGState map, and /AIS false scrubbed!
+_, out_ind, data_ind = run_flatten("indirect_gs", build_pdf([
+    b"<< /Type /Catalog /Pages 2 0 R >>",
+    b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /ExtGState 4 0 R >> /Contents 6 0 R >>",
+    b"<< /GS1 5 0 R /GS2 << /ca 1 /AIS false /BM /Normal >> >>",
+    b"<< /ca 0.5 /CA 0.5 /BM /Multiply /AIS false /SMask /None >>",
+    stream_obj(b"/GS1 gs 1 0 0 rg 20 20 80 80 re f\n"),
+]), scrub=True)
+for k in (b"/ca", b"/CA", b"/BM", b"/SMask", b"/AIS"):
+    assert k not in data_ind, f"indirect_gs still has {k!r}: {data_ind!r}"
+
+# (6) Tight trailer `/Info 5 0 R/ID [<AA> <BB>]` preserved intact!
+_, out_tr, data_tr = run_flatten("tight_trailer", build_pdf([
+    b"<< /Type /Catalog /Pages 2 0 R >>",
+    b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << >> /Contents 4 0 R >>",
+    stream_obj(b"1 0 0 rg 10 10 50 50 re f\n"),
+    b"<< /Title (Test) >>",
+], extra_trailer=b" /Info 5 0 R/ID [<AABB> <CCDD>]"))
+assert b"/Info 5 0 R" in data_tr and b"/ID [<AABB> <CCDD>]" in data_tr, \
+    f"Tight trailer dropped /Info or /ID: {data_tr[-200:]!r}"
+
+# (7) Inline ExtGState string safety: literal string containing /ExtGState must
+#     not be modified, and top-level /ca 1 must stay when nested dict has /ca 0.5.
+_, out_str, data_str = run_flatten("inline_str_safe", build_pdf([
+    b"<< /Type /Catalog /Pages 2 0 R >>",
+    b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Note (/ExtGState << /GS1 << /ca 0.5 >> >>) /Resources << /ExtGState << /GS1 << /ca 1 /Meta << /ca 0.5 >> >> >> >> /Contents 4 0 R >>",
+    stream_obj(b"/GS1 gs 1 0 0 rg 10 10 50 50 re f\n"),
+]), scrub=False)
+assert b"/Note (/ExtGState << /GS1 << /ca 0.5 >> >>)" in data_str, \
+    "StripInlineExtGState corrupted /Note literal string!"
+assert b"/ca 1" in data_str, "StripInlineExtGState falsely stripped top-level /ca 1!"
+
+# (8) Nested translucent rect strictly inside colored background:
+#     outer ring MUST remain blue (0, 0, 255), inner rect MUST be blended purple!
+cs_nest = b"0 0 1 rg 0 0 200 200 re f\n/GS1 gs 1 0 0 rg 50 50 100 100 re f\n"
+_, out_nest, _ = run_flatten("nested_hole", build_pdf([
+    b"<< /Type /Catalog /Pages 2 0 R >>",
+    b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /ExtGState << /GS1 5 0 R >> >> /Contents 4 0 R >>",
+    stream_obj(cs_nest),
+    b"<< /Type /ExtGState /ca 0.5 >>",
+]), dpi=72)
+bmp_nest = render_bmp(out_nest, os.path.join(TMP, "nested.bmp"))
+outer_px = pixel_rgb(bmp_nest, int(bmp_nest[0] * 0.15), int(bmp_nest[1] * 0.15))
+inner_px = pixel_rgb(bmp_nest, bmp_nest[0] // 2, bmp_nest[1] // 2)
+assert outer_px[2] > 230 and outer_px[0] < 20, f"Nested outer bg corrupted: {outer_px}"
+assert inner_px[0] > 100 and inner_px[2] > 100, f"Nested inner blend wrong: {inner_px}"
+
+# (9) Opaque image XObject preserved untouched (not erased to 7x7 dot!).
+img_rgb = bytes([0, 255, 0]) * 4  # 2x2 bright green
+_, out_op_img, data_op_img = run_flatten("opaque_img", build_pdf([
+    b"<< /Type /Catalog /Pages 2 0 R >>",
+    b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /XObject << /Im1 5 0 R >> >> /Contents 4 0 R >>",
+    stream_obj(b"q 100 0 0 100 50 50 cm /Im1 Do Q\n"),
+    stream_obj(img_rgb, b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8"),
+]), dpi=72)
+bmp_op = render_bmp(out_op_img, os.path.join(TMP, "op_img.bmp"))
+op_px = pixel_rgb(bmp_op, bmp_op[0] // 2, bmp_op[1] // 2)
+assert op_px[1] > 230 and op_px[0] < 20, f"Opaque image erased/altered: {op_px}"
+
+# (10) Nested Form XObject double-alpha workaround matches single alpha (0.5).
+img_red = bytes([255, 0, 0])
+fs1 = b"q /Fm2 Do Q\n"
+fs2 = b"q 100 0 0 100 50 50 cm /Im1 Do Q\n"
+ps_nf = b"1 1 1 rg 0 0 200 200 re f\nq /GS1 gs /Fm1 Do Q\n"
+_, out_nf, _ = run_flatten("nested_form_alpha", build_pdf([
+    b"<< /Type /Catalog /Pages 2 0 R >>",
+    b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /ExtGState << /GS1 4 0 R >> /XObject << /Fm1 5 0 R >> >> /Contents 6 0 R >>",
+    b"<< /Type /ExtGState /ca 0.5 /CA 0.5 >>",
+    stream_obj(fs1, b"/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Resources << /XObject << /Fm2 7 0 R >> >>"),
+    stream_obj(ps_nf),
+    stream_obj(fs2, b"/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Resources << /XObject << /Im1 8 0 R >> >>"),
+    stream_obj(img_red, b"/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8"),
+]), scrub=True, dpi=72)
+bmp_nf = render_bmp(out_nf, os.path.join(TMP, "nf.bmp"))
+nf_px = pixel_rgb(bmp_nf, bmp_nf[0] // 2, bmp_nf[1] // 2)
+# Single alpha 0.5 over white gives ~ (255, 128, 128); double alpha 0.25 would be ~ (255, 192, 192),
+# and stripped-opaque would be ~ (255, 0, 0).
+assert nf_px[0] > 230 and 100 <= nf_px[1] <= 155 and 100 <= nf_px[2] <= 155, \
+    f"Nested Form alpha wrong (expected ~255,128,128)! center={nf_px}"
+
+# (11) Under --scrub-transparency, rasterization MUST emit /DeviceCMYK, never /DeviceRGB.
+_, out_cmyk, data_cmyk = run_flatten("scrub_cmyk_only", build_pdf([
+    b"<< /Type /Catalog /Pages 2 0 R >>",
+    b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /ExtGState << /GS1 4 0 R >> /XObject << /Im1 6 0 R >> >> /Contents 5 0 R >>",
+    b"<< /Type /ExtGState /ca 0.5 >>",
+    stream_obj(b"q /GS1 gs 100 0 0 100 50 50 cm /Im1 Do Q\n"),
+    stream_obj(img_red, b"/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8"),
+]), scrub=True, dpi=72)
+assert b"/ColorSpace /DeviceCMYK" in data_cmyk, "scrub mode did not emit /DeviceCMYK!"
+# Check the newly emitted raster XObject (last object) is /DeviceCMYK.
+assert data_cmyk.count(b"/Subtype /Image") >= 2
+last_img = data_cmyk.rfind(b"/Subtype /Image")
+assert b"/DeviceCMYK" in data_cmyk[last_img:last_img+200], "scrub raster image is not /DeviceCMYK!"
+
+# (12) Empty --icc= and --icc "" must be rejected loudly (exit code 2).
+for bad_args in (["--icc="], ["--icc", ""]):
+    r = subprocess.run([BIN, "rewrite", out_tr, os.path.join(TMP, "x.pdf")] + bad_args,
+                       capture_output=True, text=True)
+    assert r.returncode == 2, f"Expected exit 2 for {bad_args}, got {r.returncode}"
+
+# (13) Nested CW (pdf-lib m/l/h) and float-coordinate CMYK rects preserve outer ring colour.
+for cname, cs_cw in (
+    ("nested_ml_cw", b"q 1 0 0.5 0 k 28 28 m 28 311 l 311 311 l 311 28 l h f Q\nq /GS1 gs 0 1 1 0 k 99 99 m 99 241 l 241 241 l 241 99 l h f Q\n"),
+    ("nested_float_re", b"q 1 0 0.5 0 k 28.34645669291339 28.34645669291342 283.46456692913387 283.46456692913387 re f Q\nq /GS1 gs 0 1 1 0 k 99.21259842519686 99.21259842519686 141.73228346456693 141.73228346456693 re f Q\n"),
+):
+    _, out_cw, data_cw = run_flatten(cname, build_pdf([
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 340.157 340.157] /Resources << /ExtGState << /GS1 << /Type /ExtGState /ca 0.5 >> >> >> /Contents 4 0 R >>",
+        stream_obj(cs_cw),
+    ]), scrub=True, dpi=72)
+    m_cw = re.search(rb"stream\n(.*?)\nendstream", data_cw, re.S)
+    s_cw = zlib.decompress(m_cw.group(1)).decode()
+    assert "1 0 0.5 0 k" in s_cw and "0.5 0.5 0.75 0 k" in s_cw, f"{cname} lost outer/inner colour:\n{s_cw}"
+
+print("audit regression suite: PASS")
+PY
+then
+  fail=1
 fi
 
 if [[ "$fail" == "0" ]]; then

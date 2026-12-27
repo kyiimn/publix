@@ -10,5 +10,6 @@ export {
   inspectIccProfile,
   getIccProfileId,
   getIccColorSpaceChannelCount,
+  hasIccTag,
   type IccProfileInfo,
 } from './icc-profile.js';

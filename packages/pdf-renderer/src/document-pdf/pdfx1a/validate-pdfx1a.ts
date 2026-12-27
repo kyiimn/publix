@@ -1,0 +1,428 @@
+/**
+ * Final PDF/X-1a:2001 validator (streaming, classic xref input).
+ *
+ * Reads objects/streams on demand from a file handle, applies pure rules via
+ * the shared resource walker with `profile: 'pdfx1a'`, and performs
+ * document-level checks (header, xref/ID, OutputIntent/ICC, Info and boxes).
+ *
+ * @module pdfx1a/validate-pdfx1a
+ */
+
+import { open } from 'node:fs/promises';
+import { createLogger } from '@publix/core';
+import { formatErrorMessage } from '@publix/dto';
+import { getIccProfileId, hasIccTag, inspectIccProfile } from '@publix/imaging';
+import {
+  isPdfEncryptError,
+  readClassicXrefStreaming,
+  readExact,
+  type ClassicXrefInfo,
+} from '../classic-xref-reader.js';
+import { BYTE_CR, BYTE_LF } from '../xref-tokenizer.js';
+import {
+  createStreamingPdfReader,
+  parsePdfDateToIso,
+  pdfNodeText,
+  resolveEntry,
+  resolveGtsPdfxOutputIntent,
+  resolveNodeRefChain,
+  runQpdfCheck,
+  validateBoxes,
+  validateTrailerId,
+  type StreamingPdfReader,
+} from '../pdfx/validate-helpers.js';
+import { validateRegistryOutputConditionIdentifier } from '../pdfx/stamp-helpers.js';
+import {
+  evaluateStreamRules,
+  getRuleName,
+  getRuleNumber,
+  type RuleNode,
+  type RuleViolation,
+} from '../pdfx4/rules.js';
+import { CMYK_CHANNEL_COUNT, ICC_REGISTRY_URL, type SpotColorPolicy } from '../pdfx4/types.js';
+import { walkPdfDocument, type PdfNodeReader } from '../pdf-resource-walker.js';
+import { evaluateX1aCatalog } from './rules.js';
+import {
+  GTS_PDFX_CONFORMANCE_PDFX1A,
+  GTS_PDFX_VERSION_PDFX1,
+  PDFX1A_PDF_HEADER_VERSION,
+} from './types.js';
+
+const logger = createLogger('ValidatePdfx1a');
+
+/** PDF/X-1a:2001 validation violation. */
+export type Pdfx1aViolation = RuleViolation;
+
+/** Result of validating a final PDF/X-1a:2001 file. */
+export type Pdfx1aValidationReport = {
+  passed: boolean;
+  violations: Pdfx1aViolation[];
+};
+
+/** Options accepted by {@link validatePdfx1a}. */
+export type ValidatePdfx1aOptions = {
+  /** Run `qpdf --check` auxiliary structural check (default: `false`; hosts inject env config per AD-11). */
+  qpdfCheck?: boolean;
+  /** Spot-colour policy used for validation (default: convert-to-process). */
+  spotColorPolicy?: SpotColorPolicy;
+};
+
+type InternalValidatePdfx1aOptions = ValidatePdfx1aOptions & {
+  /** Injectable executor for qpdf tests. */
+  qpdfExecFile?: (command: string, args: string[]) => Promise<unknown>;
+};
+
+/**
+ * Formats validation violations into a single error message.
+ *
+ * @param violations - Violations from {@link validatePdfx1a}.
+ * @returns Human-readable summary including rule IDs and locations.
+ * @throws This function does not throw.
+ */
+export const formatPdfx1aViolations = (violations: readonly Pdfx1aViolation[]): string =>
+  `Pdfx1a validation failed: ${violations
+    .map((v) => `${v.ruleId}: ${v.message}${v.objectRef !== undefined ? ` (${v.objectRef})` : ''}`)
+    .join('; ')}`;
+
+const HEADER_VERSION_BYTES = PDFX1A_PDF_HEADER_VERSION.length;
+const HEADER_CHECK_BYTES = HEADER_VERSION_BYTES + 1;
+
+/** OutputIntent keys permitted by PDF/X-1a (ISO 15930-1 §6.3.2). */
+const X1A_OUTPUT_INTENT_ALLOWED_KEYS: ReadonlySet<string> = new Set([
+  'Type',
+  'S',
+  'OutputConditionIdentifier',
+  'OutputCondition',
+  'RegistryName',
+  'DestOutputProfile',
+]);
+
+/**
+ * Validates the catalog `/OutputIntents` entry and embedded `DestOutputProfile`
+ * against PDF/X-1a (V-CATALOG-OI and V-ICC).
+ *
+ * @param reader - Streaming PDF node reader.
+ * @param catalog - Document catalog node.
+ * @param violations - Output violation list.
+ * @returns ICC Profile ID of the output intent when valid, otherwise `undefined`.
+ * @throws This function does not throw.
+ */
+const validateX1aOutputIntent = async (
+  reader: PdfNodeReader,
+  catalog: RuleNode,
+  violations: Pdfx1aViolation[],
+): Promise<string | undefined> => {
+  const intent = await resolveGtsPdfxOutputIntent(reader, catalog, violations);
+  if (intent === undefined || intent.kind !== 'dict') return undefined;
+
+  for (const key of intent.entries.keys()) {
+    if (!X1A_OUTPUT_INTENT_ALLOWED_KEYS.has(key)) {
+      violations.push({
+        ruleId: 'V-CATALOG-OI',
+        message: `OutputIntent must not contain /${key}`,
+      });
+    }
+  }
+
+  const recordOiError = (entry: string): ((error: unknown) => void) => (error: unknown): void => {
+    violations.push({ ruleId: 'V-CATALOG-OI', message: `OutputIntent /${entry}: ${formatErrorMessage(error)}` });
+  };
+  let identifierError = false;
+  const identifier = pdfNodeText(
+    await resolveEntry(reader, intent, 'OutputConditionIdentifier', (e) => {
+      identifierError = true;
+      recordOiError('OutputConditionIdentifier')(e);
+    }),
+    (e) => {
+      identifierError = true;
+      recordOiError('OutputConditionIdentifier')(e);
+    },
+  );
+  if (!identifierError && (identifier === undefined || identifier.trim().length === 0)) {
+    violations.push({ ruleId: 'V-CATALOG-OI', message: 'OutputConditionIdentifier is missing or empty' });
+  }
+
+  let registryNameError = false;
+  const registryNameNode = await resolveEntry(reader, intent, 'RegistryName', (e) => {
+    registryNameError = true;
+    recordOiError('RegistryName')(e);
+  });
+  const hasRegistryEntry = !registryNameError && registryNameNode !== undefined && registryNameNode.kind !== 'null';
+  const profileRef = intent.entries.get('DestOutputProfile');
+  const hasProfileEntry = profileRef !== undefined && !(profileRef.kind === 'null' && profileRef.danglingRef !== true);
+  if (hasRegistryEntry) {
+    let registryTextError = false;
+    const registryName = pdfNodeText(registryNameNode, (e) => {
+      registryTextError = true;
+      recordOiError('RegistryName')(e);
+    });
+    if (!registryTextError) {
+      if (registryName !== ICC_REGISTRY_URL) {
+        violations.push({
+          ruleId: 'V-CATALOG-OI',
+          message: `OutputIntent RegistryName must be ${ICC_REGISTRY_URL} (got ${registryName ?? 'invalid'})`,
+        });
+      } else if (identifier !== undefined && !validateRegistryOutputConditionIdentifier(identifier)) {
+        violations.push({
+          ruleId: 'V-CATALOG-OI',
+          message: `OutputConditionIdentifier must be an ICC registry reference name (got "${identifier}")`,
+        });
+      }
+    }
+    // ISO 15930-1 §6.3.2: DestOutputProfile is optional when RegistryName is present.
+    if (!hasProfileEntry) return undefined;
+  } else {
+    // RegistryName absent: OutputCondition and DestOutputProfile are required.
+    const outputCondition = pdfNodeText(
+      await resolveEntry(reader, intent, 'OutputCondition', recordOiError('OutputCondition')),
+      recordOiError('OutputCondition'),
+    );
+    if (outputCondition === undefined || outputCondition.trim().length === 0) {
+      violations.push({ ruleId: 'V-CATALOG-OI', message: 'OutputIntent /OutputCondition is required when RegistryName is absent' });
+    }
+    if (!hasProfileEntry) {
+      violations.push({ ruleId: 'V-CATALOG-OI', message: 'OutputIntent DestOutputProfile is required when RegistryName is absent' });
+      return undefined;
+    }
+  }
+
+  let profileNode: RuleNode;
+  try {
+    profileNode = await resolveNodeRefChain(reader, profileRef, 'OutputIntent /DestOutputProfile');
+  } catch (error) {
+    violations.push({
+      ruleId: 'V-ICC',
+      message: `DestOutputProfile cannot be resolved: ${formatErrorMessage(error)}`,
+    });
+    return undefined;
+  }
+  if (profileNode.kind !== 'stream') {
+    violations.push({ ruleId: 'V-ICC', message: 'DestOutputProfile must be a stream' });
+    return undefined;
+  }
+  violations.push(...evaluateStreamRules(profileNode, 'OutputIntent/DestOutputProfile', { profile: 'pdfx1a' }));
+  let nError = false;
+  const nNode = await resolveEntry(reader, profileNode, 'N', (e) => {
+    nError = true;
+    violations.push({ ruleId: 'V-ICC', message: `DestOutputProfile /N: ${formatErrorMessage(e)}` });
+  });
+  const n = getRuleNumber(nNode);
+  if (!nError && n !== CMYK_CHANNEL_COUNT) {
+    const got = n !== undefined ? String(n) : (nNode !== undefined ? nNode.kind : 'missing');
+    violations.push({ ruleId: 'V-ICC', message: `DestOutputProfile /N must be ${CMYK_CHANNEL_COUNT} (got ${got})` });
+  }
+  try {
+    const bytes = await reader.decodeStream(profileNode);
+    const info = inspectIccProfile(bytes);
+    if (!info.isPdfx4CmykOutputProfile) {
+      violations.push({
+        ruleId: 'V-ICC',
+        message: `DestOutputProfile must be a valid prtr/CMYK profile (got ${info.deviceClass}/${info.colorSpace}, version ${info.version})`,
+      });
+    } else if (!hasIccTag(bytes, 'A2B1')) {
+      violations.push({ ruleId: 'V-ICC', message: 'DestOutputProfile ICC profile is missing the A2B1 tag' });
+    }
+    return getIccProfileId(bytes);
+  } catch (error) {
+    violations.push({ ruleId: 'V-ICC', message: `DestOutputProfile is invalid: ${formatErrorMessage(error)}` });
+    return undefined;
+  }
+};
+
+/**
+ * Validates the trailer `/Info` dictionary against PDF/X-1a §6.9/§6.13.
+ *
+ * @param reader - Streaming PDF node reader.
+ * @param infoNum - Trailer `/Info` object number (if present).
+ * @param violations - Output violation list.
+ * @returns Nothing.
+ * @throws This function does not throw.
+ */
+const validateX1aInfo = async (
+  reader: PdfNodeReader,
+  infoNum: number | undefined,
+  violations: Pdfx1aViolation[],
+): Promise<void> => {
+  if (infoNum === undefined) {
+    violations.push({ ruleId: 'V-INFO', message: 'Trailer /Info is missing' });
+    return;
+  }
+  let info: RuleNode;
+  try {
+    info = await resolveNodeRefChain(reader, { kind: 'ref', id: `${infoNum} 0 R` }, 'Trailer /Info');
+  } catch (error) {
+    violations.push({ ruleId: 'V-INFO', message: `Info dictionary cannot be resolved: ${formatErrorMessage(error)}` });
+    return;
+  }
+  const entries = info.kind === 'dict' ? info.entries : undefined;
+  if (entries === undefined) {
+    violations.push({ ruleId: 'V-INFO', message: 'Info dictionary is missing' });
+    return;
+  }
+  const recordInfoError = (key: string): ((error: unknown) => void) => (error: unknown): void => {
+    violations.push({ ruleId: 'V-INFO', message: `Info ${key} error: ${formatErrorMessage(error)}` });
+  };
+  const readText = async (key: string): Promise<string | undefined> => {
+    let error = false;
+    const onError = (e: unknown): void => {
+      error = true;
+      recordInfoError(key)(e);
+    };
+    const value = pdfNodeText(await resolveEntry(reader, info, key, onError), onError);
+    return error ? undefined : value;
+  };
+  const title = await readText('Title');
+  const creationDate = await readText('CreationDate');
+  const modDate = await readText('ModDate');
+  const gtsVersion = await readText('GTS_PDFXVersion');
+  const gtsConformance = await readText('GTS_PDFXConformance');
+
+  if (title === undefined || title.trim().length === 0) {
+    violations.push({ ruleId: 'V-INFO', message: 'Info Title is missing or empty' });
+  }
+  if (creationDate === undefined) {
+    violations.push({ ruleId: 'V-INFO', message: 'Info CreationDate is missing' });
+  } else if (parsePdfDateToIso(creationDate) === undefined) {
+    violations.push({ ruleId: 'V-INFO', message: 'Info CreationDate has invalid PDF date syntax' });
+  }
+  if (modDate === undefined) {
+    violations.push({ ruleId: 'V-INFO', message: 'Info ModDate is missing' });
+  } else if (parsePdfDateToIso(modDate) === undefined) {
+    violations.push({ ruleId: 'V-INFO', message: 'Info ModDate has invalid PDF date syntax' });
+  }
+  if (gtsVersion !== GTS_PDFX_VERSION_PDFX1) {
+    violations.push({ ruleId: 'V-INFO', message: `Info GTS_PDFXVersion must be ${GTS_PDFX_VERSION_PDFX1}` });
+  }
+  if (gtsConformance !== GTS_PDFX_CONFORMANCE_PDFX1A) {
+    violations.push({ ruleId: 'V-INFO', message: `Info GTS_PDFXConformance must be ${GTS_PDFX_CONFORMANCE_PDFX1A}` });
+  }
+  let trappedError = false;
+  const trapped = getRuleName(await resolveEntry(reader, info, 'Trapped', (e) => {
+    trappedError = true;
+    recordInfoError('Trapped')(e);
+  }));
+  if (!trappedError && trapped !== 'True' && trapped !== 'False') {
+    violations.push({ ruleId: 'V-INFO', message: `Info Trapped must be True or False (got ${trapped ?? 'missing'})` });
+  }
+  const producer = await readText('Producer');
+  const creator = await readText('Creator');
+  if (producer === undefined) logger.warn('PDF/X-1a Info /Producer is missing (recommended)');
+  if (creator === undefined) logger.warn('PDF/X-1a Info /Creator is missing (recommended)');
+};
+
+/**
+ * Validates a final PDF/X-1a:2001 file without loading it wholly into memory.
+ *
+ * @param inputPath - Absolute path to the stamped PDF/X-1a file.
+ * @param options - Validation options (`qpdfCheck`, spot policy).
+ * @returns Validation report (`passed` only when there are zero violations).
+ * @throws {Error} When `inputPath` cannot be opened or stat'd.
+ */
+export const validatePdfx1a = async (
+  inputPath: string,
+  options: InternalValidatePdfx1aOptions = {},
+): Promise<Pdfx1aValidationReport> => {
+  const violations: Pdfx1aViolation[] = [];
+  const handle = await open(inputPath, 'r');
+  try {
+    const { size: fileSize } = await handle.stat();
+    const headerLen = Math.min(HEADER_CHECK_BYTES, fileSize);
+    const header = headerLen > 0 ? await readExact(handle, headerLen, 0) : Buffer.alloc(0);
+    const headerVersion = header.subarray(0, HEADER_VERSION_BYTES).toString('latin1');
+    const headerEol = header[HEADER_VERSION_BYTES];
+    if (headerVersion !== PDFX1A_PDF_HEADER_VERSION || (headerEol !== BYTE_CR && headerEol !== BYTE_LF)) {
+      violations.push({
+        ruleId: 'V-HEADER',
+        message: `PDF header must be ${PDFX1A_PDF_HEADER_VERSION} followed by EOL (got "${header.toString('latin1')}")`,
+      });
+    }
+
+    let xref: ClassicXrefInfo;
+    try {
+      xref = await readClassicXrefStreaming(handle);
+    } catch (error) {
+      const message = formatErrorMessage(error);
+      violations.push({ ruleId: 'V-XREF', message });
+      if (isPdfEncryptError(error)) {
+        violations.push({ ruleId: 'R-ENCRYPT', message: 'Encrypted PDF files are prohibited' });
+      }
+      return { passed: false, violations };
+    }
+
+    validateTrailerId(xref, violations);
+    const streaming: StreamingPdfReader = createStreamingPdfReader(handle, xref, (v) => violations.push(v));
+    let catalog: RuleNode;
+    try {
+      catalog = await streaming.getCatalog();
+    } catch (error) {
+      violations.push({ ruleId: 'V-XREF', message: `Catalog object cannot be parsed: ${formatErrorMessage(error)}` });
+      return { passed: false, violations };
+    }
+    const catalogType = await resolveEntry(streaming.reader, catalog, 'Type');
+    if (getRuleName(catalogType) !== 'Catalog') {
+      violations.push({ ruleId: 'V-CATALOG', message: 'Trailer /Root is not a /Catalog' });
+      if (catalog.kind !== 'dict') {
+        return { passed: false, violations };
+      }
+    }
+    if (catalog.kind === 'dict') {
+      const catalogEntries = new Map(catalog.entries);
+      if (catalogEntries.has('Names')) {
+        const resolvedNames = await resolveEntry(streaming.reader, catalog, 'Names', (error) => {
+          violations.push({
+            ruleId: 'R-X1A-CATALOG',
+            message: `Catalog /Names cannot be resolved: ${formatErrorMessage(error)}`,
+            objectRef: 'Catalog',
+          });
+        });
+        if (resolvedNames !== undefined) catalogEntries.set('Names', resolvedNames);
+      }
+      if (catalogEntries.has('Version')) {
+        const resolvedVersion = await resolveEntry(streaming.reader, catalog, 'Version', (error) => {
+          violations.push({
+            ruleId: 'R-X1A-CATALOG',
+            message: `Catalog /Version cannot be resolved: ${formatErrorMessage(error)}`,
+            objectRef: 'Catalog',
+          });
+        });
+        if (resolvedVersion !== undefined) catalogEntries.set('Version', resolvedVersion);
+      }
+      violations.push(...evaluateX1aCatalog({ ...catalog, entries: catalogEntries }, 'Catalog'));
+    }
+
+    await validateX1aOutputIntent(streaming.reader, catalog, violations);
+    await validateX1aInfo(streaming.reader, xref.infoNum, violations);
+    await validateBoxes(streaming.reader, catalog, violations);
+
+    let walkResult: Awaited<ReturnType<typeof walkPdfDocument>>;
+    try {
+      walkResult = await walkPdfDocument(catalog, streaming.reader, {
+        mode: 'final',
+        profile: 'pdfx1a',
+        spotColorPolicy: options.spotColorPolicy ?? 'convert-to-process',
+      });
+    } catch (error) {
+      violations.push({ ruleId: 'V-XREF', message: `Page tree traversal failed: ${formatErrorMessage(error)}` });
+      return { passed: false, violations };
+    }
+    violations.push(...walkResult.violations);
+    for (const warning of walkResult.spotRegistry.warnings) {
+      logger.warn('PDF/X-1a spot colour warning', warning);
+    }
+
+    await runQpdfCheck(
+      inputPath,
+      {
+        qpdfCheck: options.qpdfCheck ?? false,
+        envName: 'PDFX1A_QPDF_CHECK',
+        ...(options.qpdfExecFile !== undefined && { qpdfExecFile: options.qpdfExecFile }),
+      },
+      violations,
+    );
+    return { passed: violations.length === 0, violations };
+  } finally {
+    await handle.close().catch((error: unknown) => {
+      logger.warn('Failed to close validated PDF input handle', { inputPath, error });
+    });
+  }
+};

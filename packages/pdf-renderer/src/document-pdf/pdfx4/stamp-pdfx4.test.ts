@@ -21,11 +21,13 @@ import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream } from
 import { buildPdfx4XmpMetadata } from './xmp-metadata.js';
 import {
   assertValidPdfx4OutputIntent,
-  formatPdfDateUtc,
   stampPdfx4,
-  validateRegistryOutputConditionIdentifier,
   type StampPdfx4Options,
 } from './stamp-pdfx4.js';
+import {
+  formatPdfDateUtc,
+  validateRegistryOutputConditionIdentifier,
+} from '../pdfx/stamp-helpers.js';
 import { encodePdfTextString } from './pdf-strings.js';
 import { ICC_REGISTRY_URL, type Pdfx4OutputIntent } from './types.js';
 import {

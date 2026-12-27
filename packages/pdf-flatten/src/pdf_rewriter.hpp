@@ -66,11 +66,16 @@ struct FlattenReport {
 ///        rasterization profile is: `icc_path` > the PDF `/OutputIntent`
 ///        profile > the bundled default. An unreadable path makes any page
 ///        that needs CMYK rasterization fail rather than fall back silently.
+/// @param scrub_transparency When true, remove PDF 1.4 transparency structures
+///        left behind after flattening (`/BM`, `/SMask`, `/ca`, `/CA`, `/HTP`,
+///        page/form `/Group`, image `/SMask`/`/Matte`) so the output is safe
+///        for PDF/X-1a:2001 (PDF 1.3). Default false preserves current output.
 FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
                                    FPDF_DOCUMENT render_doc, float dpi,
                                    double transparency_quality = 100.0,
                                    TilingOptions tiling = {},
-                                   const std::string& icc_path = "");
+                                   const std::string& icc_path = "",
+                                   bool scrub_transparency = false);
 
 }  // namespace pdf_flatten
 

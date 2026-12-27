@@ -1470,3 +1470,87 @@ describe('pdf-resource-walker — 페이지 콘텐츠·H1·아트워크 연산',
     expect(result.violations.filter((v) => v.ruleId === 'R-FONT-MAPPING')).toEqual([]);
   });
 });
+
+describe('pdf-resource-walker — profile pdfx1a', () => {
+  const ruleIds = (result: Awaited<ReturnType<typeof walkPdfDocument>>): string[] =>
+    result.violations.map((v) => v.ruleId);
+
+  it('투명도·ICCBased·rg는 pdfx4에서 X-1a 규칙이 아니지만 pdfx1a에서 R-X1A-* 위반이다', async () => {
+    const objects: ObjectStore = new Map();
+    objects.set('801 0 R', stream({ N: num(4) }, ISO_COATED_BYTES));
+    objects.set('802 0 R', stream({ Type: name('XObject'), Subtype: name('Image'), ColorSpace: name('DeviceGray') }, Buffer.from('x')));
+    objects.set('803 0 R', stream({ Type: name('XObject'), Subtype: name('Image'), ColorSpace: name('DeviceCMYK'), Width: num(1), Height: num(1), SMask: ref('802 0 R') }, Buffer.from('x')));
+    objects.set('804 0 R', stream({}, Buffer.from('1 0 0 rg', 'latin1')));
+    objects.set('805 0 R', dict({ ca: num(0.5), BM: name('Multiply') }));
+    const resources = dict({
+      ExtGState: dict({ GS1: ref('805 0 R') }),
+      ColorSpace: dict({ ICC4: arr([name('ICCBased'), ref('801 0 R')]) }),
+      XObject: dict({ Img: ref('803 0 R') }),
+    });
+    const catalog = buildDocument(objects, [{
+      entries: { Type: name('Page'), Group: dict({ S: name('Transparency'), CS: name('DeviceCMYK') }), Contents: ref('804 0 R') },
+      resources,
+    }]);
+    const reader = makeReader(objects);
+
+    const pdfx4 = await walkPdfDocument(catalog, reader, { mode: 'final' });
+    expect(ruleIds(pdfx4)).not.toContain('R-X1A-TRANSPARENCY');
+    expect(ruleIds(pdfx4)).not.toContain('R-X1A-CS-ALLOW');
+    expect(ruleIds(pdfx4)).not.toContain('R-X1A-OPERATOR');
+    expect(ruleIds(pdfx4)).toContain('R-OP-RGB');
+
+    const pdfx1a = await walkPdfDocument(catalog, reader, { mode: 'final', profile: 'pdfx1a' });
+    expect(ruleIds(pdfx1a)).toContain('R-X1A-TRANSPARENCY');
+    expect(ruleIds(pdfx1a)).toContain('R-X1A-CS-ALLOW');
+    expect(ruleIds(pdfx1a)).toContain('R-X1A-OPERATOR');
+  });
+
+  it('미도달(참조되지 않은) ExtGState /ca는 pdfx1a에서도 위반이 아니다', async () => {
+    const objects: ObjectStore = new Map();
+    // 900 0 R is a dangling ExtGState never referenced from any page resource.
+    objects.set('900 0 R', dict({ Type: name('ExtGState'), ca: num(0.5) }));
+    const catalog = buildDocument(objects, [{ entries: { Type: name('Page') } }]);
+    const result = await walkPdfDocument(catalog, makeReader(objects), { mode: 'final', profile: 'pdfx1a' });
+    expect(ruleIds(result)).not.toContain('R-X1A-TRANSPARENCY');
+  });
+
+  it('간접 /BitsPerComponent 16, Image /Group, Tiling Pattern /Group 라벨, Page /Annots 메시지를 정확히 보고한다', async () => {
+    const objects: ObjectStore = new Map();
+    objects.set('910 0 R', num(16));
+    objects.set('911 0 R', stream({
+      Type: name('XObject'),
+      Subtype: name('Image'),
+      ColorSpace: name('DeviceCMYK'),
+      Width: num(1),
+      Height: num(1),
+      BitsPerComponent: ref('910 0 R'),
+      Group: dict({ S: name('Transparency'), CS: name('DeviceCMYK') }),
+    }, Buffer.from([0, 0, 0, 0, 0, 0, 0, 0])));
+    objects.set('912 0 R', stream({
+      Type: name('Pattern'),
+      PatternType: num(1),
+      PaintType: num(1),
+      TilingType: num(1),
+      BBox: arr([num(0), num(0), num(10), num(10)]),
+      XStep: num(10),
+      YStep: num(10),
+      Group: dict({ S: name('Transparency'), CS: name('DeviceCMYK') }),
+    }, Buffer.from('q Q', 'latin1')));
+    objects.set('913 0 R', dict({ Type: name('Annot'), Subtype: name('Link') }));
+    objects.set('914 0 R', stream({}, Buffer.from('/P1 scn /Img Do', 'latin1')));
+    const resources = dict({
+      XObject: dict({ Img: ref('911 0 R') }),
+      Pattern: dict({ P1: ref('912 0 R') }),
+    });
+    const catalog = buildDocument(objects, [{
+      entries: { Type: name('Page'), Annots: arr([ref('913 0 R')]), Contents: ref('914 0 R') },
+      resources,
+    }]);
+    const result = await walkPdfDocument(catalog, makeReader(objects), { mode: 'final', profile: 'pdfx1a' });
+    expect(result.violations.some((v) => v.ruleId === 'R-X1A-IMAGE' && v.message.includes('BitsPerComponent'))).toBe(true);
+    expect(result.violations.some((v) => v.ruleId === 'R-X1A-TRANSPARENCY' && v.message.includes('Image XObject must not contain /Group'))).toBe(true);
+    expect(result.violations.some((v) => v.ruleId === 'R-X1A-TRANSPARENCY' && v.message.includes('Pattern must not contain /Group'))).toBe(true);
+    expect(result.violations.some((v) => v.ruleId === 'R-ANNOT' && v.message.includes('PDF/X-1a:2001'))).toBe(true);
+  });
+});
+

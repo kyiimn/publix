@@ -39,7 +39,9 @@ export { overlayImageOnPdf } from './overlay-image.js';
 export { imageToPdfSnippet } from './image-to-pdf-snippet.js';
 export { isValidDocumentData } from './validate-document-data.js';
 export type { ValidateDocumentDataOptions } from './validate-document-data.js';
+export * from './pdfx/index.js';
 export * from './pdfx4/index.js';
+export * from './pdfx1a/index.js';
 export {
   flattenPdf,
   resolveFlattenPdfBin,

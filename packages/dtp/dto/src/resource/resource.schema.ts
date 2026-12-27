@@ -1,8 +1,14 @@
 import { z } from "zod";
 import {
+  PDFX1A_FLATTEN_DPI_RANGE_MESSAGE,
+  PDFX1A_FLATTEN_QUALITY_RANGE_MESSAGE,
+  PDFX1A_MAX_FLATTEN_DPI,
+  PDFX1A_MAX_FLATTEN_QUALITY,
+  PDFX1A_MIN_FLATTEN_DPI,
+  PDFX1A_MIN_FLATTEN_QUALITY,
   pdfOutputIntentPresetIdSchema,
   pdfStandardSchema,
-  refineOutputPdfx4Config,
+  refineOutputPdfxConfig,
   sharedOutputTargetSchema,
   spotColorPolicySchema,
 } from "@publix/dto";
@@ -14,6 +20,20 @@ import {
 } from "../shared/pagination.schema.js";
 
 const CMYK_CHANNEL = z.number().int().min(0).max(100);
+
+const pdfx1aFlattenDpiSchema = z
+  .number({ error: PDFX1A_FLATTEN_DPI_RANGE_MESSAGE })
+  .int({ error: PDFX1A_FLATTEN_DPI_RANGE_MESSAGE })
+  .min(PDFX1A_MIN_FLATTEN_DPI, { error: PDFX1A_FLATTEN_DPI_RANGE_MESSAGE })
+  .max(PDFX1A_MAX_FLATTEN_DPI, { error: PDFX1A_FLATTEN_DPI_RANGE_MESSAGE })
+  .nullable();
+
+const pdfx1aFlattenQualitySchema = z
+  .number({ error: PDFX1A_FLATTEN_QUALITY_RANGE_MESSAGE })
+  .int({ error: PDFX1A_FLATTEN_QUALITY_RANGE_MESSAGE })
+  .min(PDFX1A_MIN_FLATTEN_QUALITY, { error: PDFX1A_FLATTEN_QUALITY_RANGE_MESSAGE })
+  .max(PDFX1A_MAX_FLATTEN_QUALITY, { error: PDFX1A_FLATTEN_QUALITY_RANGE_MESSAGE })
+  .nullable();
 
 export const createFontSchema = z.object({
   name: z.string().min(1).max(128),
@@ -89,8 +109,10 @@ export const updateUnitSchema = z.object({
  * Schema for creating an output preset.
  *
  * Normalization contract: when `pdfStandard === 'NONE'`, the server clears
- * `pdfx4OutputIntent` to `null` and resets `spotColorPolicy` to
- * `'convert-to-process'`.
+ * `pdfx4OutputIntent` to `null`, resets `spotColorPolicy` to
+ * `'convert-to-process'`, and clears `pdfx1aFlattenDpi` /
+ * `pdfx1aFlattenQuality` to `null`. When `pdfStandard === 'PDFX4'`, the
+ * flatten fields are cleared to `null` (they apply to `PDFX1A` only).
  */
 export const createOutputPresetSchema = z.object({
   name: z
@@ -109,15 +131,19 @@ export const createOutputPresetSchema = z.object({
   pdfStandard: pdfStandardSchema.default("NONE"),
   pdfx4OutputIntent: pdfOutputIntentPresetIdSchema.nullable().optional(),
   spotColorPolicy: spotColorPolicySchema.default("convert-to-process"),
-}).superRefine(refineOutputPdfx4Config);
+  pdfx1aFlattenDpi: pdfx1aFlattenDpiSchema.optional(),
+  pdfx1aFlattenQuality: pdfx1aFlattenQualitySchema.optional(),
+}).superRefine(refineOutputPdfxConfig);
 
 /**
  * Schema for updating an output preset. All fields optional.
  *
  * Normalization contract: when the effective `pdfStandard` is `'NONE'`, the
- * server clears `pdfx4OutputIntent` to `null` and resets `spotColorPolicy` to
- * `'convert-to-process'` (even if the client sent non-default values alongside
- * `pdfStandard: 'NONE'`).
+ * server clears `pdfx4OutputIntent` to `null`, resets `spotColorPolicy` to
+ * `'convert-to-process'`, and clears `pdfx1aFlattenDpi` /
+ * `pdfx1aFlattenQuality` to `null` (even if the client sent non-default values
+ * alongside `pdfStandard: 'NONE'`). When the effective `pdfStandard` is
+ * `'PDFX4'`, the flatten fields are cleared to `null`.
  */
 export const updateOutputPresetSchema = z.object({
   name: z
@@ -137,6 +163,8 @@ export const updateOutputPresetSchema = z.object({
   pdfStandard: pdfStandardSchema.optional(),
   pdfx4OutputIntent: pdfOutputIntentPresetIdSchema.nullable().optional(),
   spotColorPolicy: spotColorPolicySchema.optional(),
+  pdfx1aFlattenDpi: pdfx1aFlattenDpiSchema.optional(),
+  pdfx1aFlattenQuality: pdfx1aFlattenQualitySchema.optional(),
 });
 
 export const outputPresetListQuerySchema = paginationSchema

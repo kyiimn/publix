@@ -1,7 +1,7 @@
 /**
  * Transparency flattening for PDF/X-1 output (`flatten-pdf` CLI integration).
  *
- * PDF/X-1a forbids transparency (ISO 15930-4). The `flatten-pdf` native CLI
+ * PDF/X-1a forbids transparency (ISO 15930-1:2001). The `flatten-pdf` native CLI
  * (pdfium-based) rasterises only transparent regions while preserving opaque
  * vector content, producing an opaque PDF that is safe for PDF/X-1 output.
  *
@@ -18,7 +18,7 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import type { Stats } from 'node:fs';
-import { rename, stat } from 'node:fs/promises';
+import { rename, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
@@ -40,6 +40,9 @@ export const DEFAULT_FLATTEN_DPI = 150;
 
 /** Default transparency quality percentage (0–100). */
 export const DEFAULT_FLATTEN_QUALITY = 100;
+
+/** Maximum signed 32-bit integer timer delay supported by Node's subprocess timer (ms). */
+const MAX_TIMEOUT_MS = 2_147_483_647;
 
 /** Maximum runtime for the `flatten-pdf` subprocess. */
 export const FLATTEN_EXEC_TIMEOUT_MS = 120_000;
@@ -67,6 +70,19 @@ export type FlattenPdfOptions = {
   quality?: number;
   /** Absolute path to the `flatten-pdf` binary; overrides `PDF_FLATTEN_BIN` and the default. */
   binaryPath?: string;
+  /**
+   * ICC profile bytes for the output intent. Written to a temporary `.icc` file
+   * beside the output, passed via `--icc`, and deleted on every exit path.
+   * Must be non-empty.
+   */
+  iccProfile?: Uint8Array;
+  /**
+   * Subprocess timeout in milliseconds; overrides {@link FLATTEN_EXEC_TIMEOUT_MS}
+   * when provided. Must be a positive integer.
+   */
+  timeoutMs?: number;
+  /** When `true`, append `--scrub-transparency` to strip transparency operators. */
+  scrubTransparency?: boolean;
 };
 
 /**
@@ -113,7 +129,8 @@ const readStderrText = (error: unknown): string => {
  *   the resolved `flatten-pdf` binary.
  * @returns Resolves once the flattened PDF has been written to `outputPath`.
  * @throws {Error} When the input is missing/empty/not a file, the paths collide,
- *   `dpi` is not a positive finite number, `quality` is outside 0..100, the CLI
+ *   `dpi` is not a positive finite number, `quality` is outside 0..100,
+ *   `timeoutMs` is not a positive integer, `iccProfile` is empty, the CLI
  *   exits non-zero, or the output file is missing/empty.
  *
  * @example
@@ -135,6 +152,15 @@ export const flattenPdf = async (
   }
   if (!Number.isFinite(quality) || quality < 0 || quality > 100) {
     throw new Error(`flattenPdf: quality must be a finite number in 0..100: ${quality}`);
+  }
+  if (
+    options.timeoutMs !== undefined
+    && (!Number.isInteger(options.timeoutMs) || options.timeoutMs <= 0 || options.timeoutMs > MAX_TIMEOUT_MS)
+  ) {
+    throw new Error(`flattenPdf: timeoutMs must be a positive integer <= ${MAX_TIMEOUT_MS}: ${options.timeoutMs}`);
+  }
+  if (options.iccProfile !== undefined && options.iccProfile.byteLength === 0) {
+    throw new Error('flattenPdf: iccProfile must not be empty');
   }
 
   let inputStat: Stats;
@@ -173,7 +199,18 @@ export const flattenPdf = async (
     join(dirname(safeOutputPath), `.${basename(safeOutputPath)}.${randomUUID()}.tmp`),
     'flatten-pdf',
   );
+  const iccPath =
+    options.iccProfile !== undefined
+      ? assertSafeCliPath(join(dirname(safeOutputPath), `.pdfx1a-${randomUUID()}.icc`), 'flatten-pdf')
+      : undefined;
   const args = ['flatten', safeInputPath, tempOutputPath, String(dpi), String(quality)];
+  if (iccPath !== undefined) args.push('--icc', iccPath);
+  if (options.scrubTransparency === true) args.push('--scrub-transparency');
+
+  const execOptions =
+    options.timeoutMs !== undefined
+      ? { timeout: options.timeoutMs, maxBuffer: FLATTEN_MAX_BUFFER_BYTES }
+      : FLATTEN_EXEC_OPTIONS;
 
   logger.debug('Running flatten-pdf', {
     binaryPath,
@@ -181,11 +218,17 @@ export const flattenPdf = async (
     outputPath: safeOutputPath,
     dpi,
     quality,
+    scrubTransparency: options.scrubTransparency === true,
+    hasIcc: iccPath !== undefined,
+    timeoutMs: execOptions.timeout,
   });
   let succeeded = false;
   try {
+    if (iccPath !== undefined && options.iccProfile !== undefined) {
+      await writeFile(iccPath, options.iccProfile);
+    }
     try {
-      await execFileAsync(binaryPath, args, FLATTEN_EXEC_OPTIONS);
+      await execFileAsync(binaryPath, args, execOptions);
     } catch (error) {
       const stderr = readStderrText(error).trim();
       const detail = stderr !== '' ? stderr : formatErrorMessage(error);
@@ -209,6 +252,9 @@ export const flattenPdf = async (
   } finally {
     if (!succeeded) {
       await quietUnlinkAsync(tempOutputPath);
+    }
+    if (iccPath !== undefined) {
+      await quietUnlinkAsync(iccPath);
     }
   }
 };

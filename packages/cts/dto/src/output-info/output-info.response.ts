@@ -12,7 +12,8 @@
  * - **PDF** (`enablePdf` / `pdfTarget`) — independent, can be enabled freely
  * - **인쇄용 PDF** (`enablePressPdf` / `pressPdfTarget`) — mutually exclusive with TIFF
  * - **TIFF** (`enableTiff` / `tiffTarget`) — mutually exclusive with 인쇄용 PDF
- * - **PDF 표준** (`pdfStandard`: `'NONE' | 'PDFX4'`) 및 **ICC 프로파일** (`pdfx4OutputIntent`)
+ * - **PDF 표준** (`pdfStandard`: `'NONE' | 'PDFX4' | 'PDFX1A'`) 및 **ICC 프로파일** (`pdfx4OutputIntent`, `PDFX4`·`PDFX1A` 공용)
+ * - **PDF/X-1a 평탄화** (`pdfx1aFlattenDpi`: 72~2400, `pdfx1aFlattenQuality`: 0~100 — 둘 다 `null`이면 서버 기본값 사용)
  *
  * Disabling a format does NOT clear its target data. The configuration is
  * preserved so the user can re-enable the format without re-entering values.
@@ -70,6 +71,10 @@ export type OutputInfoResponse = {
   pdfStandard: PdfStandard;
   /** Validated preset ID, or raw legacy DB value preserved for UI warning display. */
   pdfx4OutputIntent: PdfOutputIntentPresetId | (string & {}) | null;
+  /** PDF/X-1a flatten resolution (DPI), or `null` for the server default (300). */
+  pdfx1aFlattenDpi: number | null;
+  /** PDF/X-1a flatten quality (0~100), or `null` for the server default (100). */
+  pdfx1aFlattenQuality: number | null;
   createdAt: string; // ISO 8601
   updatedAt: string; // ISO 8601
 };

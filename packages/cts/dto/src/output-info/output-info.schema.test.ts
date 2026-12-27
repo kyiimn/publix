@@ -3,7 +3,11 @@ import {
   it,
   expect,
 } from 'vitest';
-import { PRESS_TIFF_CONFLICT_MESSAGE } from '@publix/dto';
+import {
+  PDFX1A_FLATTEN_DPI_RANGE_MESSAGE,
+  PDFX1A_FLATTEN_QUALITY_RANGE_MESSAGE,
+  PRESS_TIFF_CONFLICT_MESSAGE,
+} from '@publix/dto';
 import { createOutputInfoSchema, updateOutputInfoSchema } from './output-info.schema.js';
 
 describe('output-info.schema', () => {
@@ -97,13 +101,74 @@ describe('output-info.schema', () => {
     const omitted = updateOutputInfoSchema.parse({ name: 'rename' });
     expect(omitted.pdfStandard).toBeUndefined();
     expect(omitted.pdfx4OutputIntent).toBeUndefined();
+    expect(omitted.pdfx1aFlattenDpi).toBeUndefined();
+    expect(omitted.pdfx1aFlattenQuality).toBeUndefined();
     expect('pdfStandard' in omitted).toBe(false);
     expect('pdfx4OutputIntent' in omitted).toBe(false);
+    expect('pdfx1aFlattenDpi' in omitted).toBe(false);
+    expect('pdfx1aFlattenQuality' in omitted).toBe(false);
 
     const explicitNull = updateOutputInfoSchema.parse({ pdfStandard: 'NONE', pdfx4OutputIntent: null });
     expect(explicitNull.pdfStandard).toBe('NONE');
     expect(explicitNull.pdfx4OutputIntent).toBeNull();
     expect(updateOutputInfoSchema.safeParse({ pdfx4OutputIntent: 'bad-id' }).success).toBe(false);
+
+    const flattenNull = updateOutputInfoSchema.parse({ pdfx1aFlattenDpi: null, pdfx1aFlattenQuality: null });
+    expect(flattenNull.pdfx1aFlattenDpi).toBeNull();
+    expect(flattenNull.pdfx1aFlattenQuality).toBeNull();
+  });
+
+  it('accepts PDFX1A create with valid flatten values and rejects out-of-range dpi/quality', () => {
+    const valid = createOutputInfoSchema.parse({
+      name: 'x',
+      pdfStandard: 'PDFX1A',
+      enablePressPdf: true,
+      pdfx4OutputIntent: 'fogra39',
+      pdfx1aFlattenDpi: 300,
+      pdfx1aFlattenQuality: 100,
+    });
+    expect(valid.pdfx1aFlattenDpi).toBe(300);
+    expect(valid.pdfx1aFlattenQuality).toBe(100);
+
+    for (const dpi of [71, 2401, 150.5, Number.NaN, '300']) {
+      const result = createOutputInfoSchema.safeParse({
+        name: 'x',
+        pdfStandard: 'PDFX1A',
+        enablePressPdf: true,
+        pdfx4OutputIntent: 'fogra39',
+        pdfx1aFlattenDpi: dpi,
+      });
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.error.issues[0]?.message).toBe(PDFX1A_FLATTEN_DPI_RANGE_MESSAGE);
+      }
+    }
+
+    for (const quality of [-1, 101, 99.5, Number.NaN, '100']) {
+      const result = createOutputInfoSchema.safeParse({
+        name: 'x',
+        pdfStandard: 'PDFX1A',
+        enablePressPdf: true,
+        pdfx4OutputIntent: 'fogra39',
+        pdfx1aFlattenQuality: quality,
+      });
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.error.issues[0]?.message).toBe(PDFX1A_FLATTEN_QUALITY_RANGE_MESSAGE);
+      }
+    }
+  });
+
+  it('allows NONE with in-range flatten values through the schema (server normalizes to null)', () => {
+    const parsed = createOutputInfoSchema.parse({
+      name: 'x',
+      pdfStandard: 'NONE',
+      pdfx1aFlattenDpi: 300,
+      pdfx1aFlattenQuality: 100,
+    });
+    expect(parsed.pdfStandard).toBe('NONE');
+    expect(parsed.pdfx1aFlattenDpi).toBe(300);
+    expect(parsed.pdfx1aFlattenQuality).toBe(100);
   });
 
   it('trims name/filename and rejects blank values with Korean messages', () => {

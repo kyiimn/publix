@@ -2,10 +2,16 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createLogger, quietUnlinkAsync } from '@publix/core';
 import { buildStoragePath, buildStorageDir } from '@publix/cts-storage';
 import { isPrismaError, type PrintStatus } from '@publix/cts-db';
-import { formatErrorMessage, normalizePdfStandardValue, type PdfStandard } from '@publix/dto';
+import {
+  formatErrorMessage,
+  normalizePdfStandardValue,
+  resolvePdfx1aFlattenSettings,
+  type PdfStandard,
+} from '@publix/dto';
 import {
   loadPdfx4OutputIntent,
   resolvePdfx4IccDir,
+  type Pdfx1aOptions,
   type Pdfx4Options,
 } from '@publix/pdf-renderer';
 import { fetchPrintControl, readPrintControlFile, type PrintControlTarget } from '../lib/print-control.js';
@@ -17,40 +23,70 @@ const logger = createLogger('Press');
 
 const PRESS_POLL_INTERVAL_MS = 30_000;
 
+/**
+ * Parses a strict boolean environment variable matching only the exact string `'true'`.
+ *
+ * @param value - Raw environment variable value.
+ * @returns `true` only when `value === 'true'`, otherwise `false`.
+ * @throws This function does not throw.
+ */
+const parseStrictTrueEnv = (value: string | undefined): boolean => value === 'true';
+
 const isPrismaNotFoundError = (error: unknown): boolean =>
   isPrismaError(error) && error.code === 'P2025';
 
 /**
- * Builds PDF/X-4 options for a PrintControl target when configured.
+ * Builds PDF/X options for a PrintControl target when configured.
+ *
+ * Returns a `{ pdfx }` object for `PDFX4` and a `{ pdfx1a }` object for
+ * `PDFX1A`, so the caller spreads the result straight into `generateDocumentPdf`.
+ * Both standards share the same press/TIFF and ICC-preset requirements.
  *
  * @param target - PrintControl target snapshot.
  * @param pdfStandard - Validated PDF standard for this target.
- * @returns Options or undefined for non-PDFX4 output.
- * @throws {Error} When PDFX4 has no preset ID or the ICC cannot be loaded.
+ * @returns `{ pdfx }`, `{ pdfx1a }`, or `undefined` for non-PDF/X output.
+ * @throws {Error} When the standard has no preset ID, its flags are invalid,
+ *   the ICC cannot be loaded, or a flatten setting is invalid.
  */
-const buildPressPdfx4Options = async (
+const buildPressPdfxOptions = async (
   target: PrintControlTarget,
   pdfStandard: PdfStandard,
-): Promise<Pdfx4Options | undefined> => {
-  if (pdfStandard !== 'PDFX4' || target.output === null) return undefined;
+): Promise<{ pdfx: Pdfx4Options } | { pdfx1a: Pdfx1aOptions } | undefined> => {
+  if (pdfStandard !== 'PDFX4' && pdfStandard !== 'PDFX1A') return undefined;
+  if (target.output === null) return undefined;
+  const standardLabel = pdfStandard === 'PDFX4' ? 'PDF/X-4' : 'PDF/X-1a:2001';
   if (target.output.enablePressPdf !== true || target.output.enableTiff === true) {
     throw new Error(
-      `PDF/X-4 output requires enablePressPdf=true and enableTiff=false (uid=${target.uid})`,
+      `${standardLabel} output requires enablePressPdf=true and enableTiff=false (uid=${target.uid})`,
     );
   }
   const presetId = target.output.pdfx4OutputIntent;
   const trimmedPresetId = presetId?.trim() ?? '';
   if (trimmedPresetId === '') {
-    throw new Error(`PDF/X-4 output requires pdfx4OutputIntent (uid=${target.uid})`);
+    throw new Error(`${standardLabel} output requires pdfx4OutputIntent (uid=${target.uid})`);
   }
   const iccDir = process.env.PDFX4_ICC_DIR?.trim()
     || resolvePdfx4IccDir({ packageName: '@publix/cts-pdf-gen', fromUrl: import.meta.url });
   const outputIntent = await loadPdfx4OutputIntent({ presetId: trimmedPresetId, iccDir });
-  return {
+  const shared = {
     outputIntent,
     documentTitle: target.uid,
     documentKey: `${target.uid}@${target.version}`,
-    ...(process.env.PDFX4_QPDF_CHECK === 'true' && { qpdfCheck: true }),
+  };
+  if (pdfStandard === 'PDFX4') {
+    return {
+      pdfx: {
+        ...shared,
+        qpdfCheck: parseStrictTrueEnv(process.env.PDFX4_QPDF_CHECK),
+      },
+    };
+  }
+  return {
+    pdfx1a: {
+      ...shared,
+      flatten: resolvePdfx1aFlattenSettings({ stored: target.output, env: process.env }),
+      qpdfCheck: parseStrictTrueEnv(process.env.PDFX1A_QPDF_CHECK),
+    },
   };
 };
 
@@ -91,7 +127,7 @@ export const generatePressPdf = async (target: PrintControlTarget): Promise<void
     ? { printMarks: { cropMarks, bleedMarks } }
     : {};
 
-  const pdfx = await buildPressPdfx4Options(target, pdfStandard);
+  const pdfxOptions = await buildPressPdfxOptions(target, pdfStandard);
   const tempPaths: string[] = [];
 
   try {
@@ -129,7 +165,7 @@ export const generatePressPdf = async (target: PrintControlTarget): Promise<void
       companyUid: target.companyUid,
       pageData,
       ...printMarksOption,
-      ...(pdfx !== undefined && { pdfx }),
+      ...(pdfxOptions ?? {}),
     });
     tempPaths.push(rendered.pdfPath);
 

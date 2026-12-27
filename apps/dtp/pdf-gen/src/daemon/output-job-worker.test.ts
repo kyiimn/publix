@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readFile, stat } from "node:fs/promises";
+import { readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,9 +7,30 @@ import { inflateSync } from "node:zlib";
 import JSZip from "jszip";
 import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFString } from "pdf-lib";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { prisma } from "@publix/dtp-db";
+import { prisma, type Prisma } from "@publix/dtp-db";
 import { PDFX4_OUTPUT_INTENT_PRESETS, validatePdfx4, type SpotColorPolicy } from "@publix/pdf-renderer";
 import { storage } from "../lib/storage.js";
+
+const workerLoggerWarnSpy = vi.hoisted(() => vi.fn());
+vi.mock("@publix/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@publix/core")>();
+  return {
+    ...actual,
+    createLogger: (context: string) => {
+      const instance = actual.createLogger(context);
+      if (context === "OutputJobWorker") {
+        return {
+          ...instance,
+          warn: (...args: Parameters<typeof instance.warn>) => {
+            workerLoggerWarnSpy(...args);
+            instance.warn(...args);
+          },
+        };
+      }
+      return instance;
+    },
+  };
+});
 
 const generateDtpDocumentPdfSpy = vi.hoisted(() => vi.fn());
 vi.mock("../document-pdf/dtp-generate-document-pdf.js", async (importOriginal) => {
@@ -18,6 +39,16 @@ vi.mock("../document-pdf/dtp-generate-document-pdf.js", async (importOriginal) =
   return {
     ...actual,
     generateDtpDocumentPdf: generateDtpDocumentPdfSpy,
+  };
+});
+
+const generateBookPdfSpy = vi.hoisted(() => vi.fn());
+vi.mock("@publix/pdf-renderer", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@publix/pdf-renderer")>();
+  generateBookPdfSpy.mockImplementation(actual.generateBookPdf);
+  return {
+    ...actual,
+    generateBookPdf: generateBookPdfSpy,
   };
 });
 
@@ -147,6 +178,12 @@ const documentFixture = () => {
       },
     ],
   };
+};
+
+const writePlaceholderPdf = async (): Promise<string> => {
+  const path = join(tmpdir(), `dtp-worker-${randomUUID()}.pdf`);
+  await writeFile(path, "%PDF-1.4\n");
+  return path;
 };
 
 afterAll(async () => {
@@ -1186,5 +1223,354 @@ describe("output-job-worker", () => {
     expect(missingDone.status).toBe("FAILED");
     expect(missingDone.errorCode).toBe("RENDER_FAILED");
     expect(missingDone.pdfStorageUid).toBeNull();
+  });
+
+  it("forwards pdfx1a with request flatten override to generateDtpDocumentPdf", async () => {
+    const seeded = await seedJob({ content: documentFixture() });
+    await prisma.outputJob.update({
+      where: { uid: seeded.jobUid },
+      data: {
+        options: {
+          pdfx1a: {
+            outputIntent: "fogra39",
+            spotColorPolicy: "preserve",
+            flattenDpi: 144,
+            flattenQuality: 90,
+          },
+        },
+      },
+    });
+    generateDtpDocumentPdfSpy.mockClear();
+    const placeholder = await writePlaceholderPdf();
+    generateDtpDocumentPdfSpy.mockResolvedValue({ pdfPath: placeholder, pageCount: 1 });
+    const actual = await vi.importActual<typeof import("../document-pdf/dtp-generate-document-pdf.js")>(
+      "../document-pdf/dtp-generate-document-pdf.js",
+    );
+    const previous = process.env.PDFX4_ICC_DIR;
+    process.env.PDFX4_ICC_DIR = WORKER_ICC_DIR;
+    try {
+      expect(await runOnce("worker-pdfx1a-doc-override")).toBe(seeded.jobUid);
+    } finally {
+      generateDtpDocumentPdfSpy.mockImplementation(actual.generateDtpDocumentPdf);
+      if (previous === undefined) delete process.env.PDFX4_ICC_DIR;
+      else process.env.PDFX4_ICC_DIR = previous;
+    }
+    expect(generateDtpDocumentPdfSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pdfx1a: expect.objectContaining({
+          outputIntent: expect.objectContaining({ outputConditionIdentifier: "FOGRA39" }),
+          documentTitle: seeded.jobUid,
+          documentKey: seeded.jobUid,
+          spotColorPolicy: "preserve",
+          flatten: { dpi: 144, quality: 90 },
+        }),
+      }),
+    );
+    const job = await prisma.outputJob.findUniqueOrThrow({ where: { uid: seeded.jobUid } });
+    expect(job.status).toBe("COMPLETED");
+  });
+
+  it("resolves pdfx1a flatten from env then default when the request omits them", async () => {
+    const envJob = await seedJob({ content: documentFixture() });
+    await prisma.outputJob.update({
+      where: { uid: envJob.jobUid },
+      data: { options: { pdfx1a: { outputIntent: "fogra39" } } },
+    });
+    const defaultJob = await seedJob({ content: documentFixture() });
+    await prisma.outputJob.update({
+      where: { uid: defaultJob.jobUid },
+      data: { options: { pdfx1a: { outputIntent: "fogra39" } } },
+    });
+    const placeholder = await writePlaceholderPdf();
+    const actual = await vi.importActual<typeof import("../document-pdf/dtp-generate-document-pdf.js")>(
+      "../document-pdf/dtp-generate-document-pdf.js",
+    );
+    const previousIcc = process.env.PDFX4_ICC_DIR;
+    const previousDpi = process.env.PDFX1A_FLATTEN_DPI;
+    const previousQuality = process.env.PDFX1A_FLATTEN_QUALITY;
+
+    generateDtpDocumentPdfSpy.mockClear();
+    generateDtpDocumentPdfSpy.mockResolvedValue({ pdfPath: placeholder, pageCount: 1 });
+    process.env.PDFX4_ICC_DIR = WORKER_ICC_DIR;
+    process.env.PDFX1A_FLATTEN_DPI = "200";
+    delete process.env.PDFX1A_FLATTEN_QUALITY;
+    try {
+      expect(await runOnce("worker-pdfx1a-doc-env")).toBe(envJob.jobUid);
+    } finally {
+      generateDtpDocumentPdfSpy.mockImplementation(actual.generateDtpDocumentPdf);
+      if (previousIcc === undefined) delete process.env.PDFX4_ICC_DIR;
+      else process.env.PDFX4_ICC_DIR = previousIcc;
+      if (previousDpi === undefined) delete process.env.PDFX1A_FLATTEN_DPI;
+      else process.env.PDFX1A_FLATTEN_DPI = previousDpi;
+      if (previousQuality === undefined) delete process.env.PDFX1A_FLATTEN_QUALITY;
+      else process.env.PDFX1A_FLATTEN_QUALITY = previousQuality;
+    }
+    expect(generateDtpDocumentPdfSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pdfx1a: expect.objectContaining({ flatten: { dpi: 200, quality: 100 } }),
+      }),
+    );
+
+    generateDtpDocumentPdfSpy.mockClear();
+    generateDtpDocumentPdfSpy.mockResolvedValue({ pdfPath: placeholder, pageCount: 1 });
+    process.env.PDFX4_ICC_DIR = WORKER_ICC_DIR;
+    delete process.env.PDFX1A_FLATTEN_DPI;
+    delete process.env.PDFX1A_FLATTEN_QUALITY;
+    try {
+      expect(await runOnce("worker-pdfx1a-doc-default")).toBe(defaultJob.jobUid);
+    } finally {
+      generateDtpDocumentPdfSpy.mockImplementation(actual.generateDtpDocumentPdf);
+      if (previousIcc === undefined) delete process.env.PDFX4_ICC_DIR;
+      else process.env.PDFX4_ICC_DIR = previousIcc;
+      if (previousDpi === undefined) delete process.env.PDFX1A_FLATTEN_DPI;
+      else process.env.PDFX1A_FLATTEN_DPI = previousDpi;
+      if (previousQuality === undefined) delete process.env.PDFX1A_FLATTEN_QUALITY;
+      else process.env.PDFX1A_FLATTEN_QUALITY = previousQuality;
+    }
+    expect(generateDtpDocumentPdfSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pdfx1a: expect.objectContaining({ flatten: { dpi: 300, quality: 100 } }),
+      }),
+    );
+  });
+
+  it("forwards pdfx1a to generateBookPdf for BOOK jobs", async () => {
+    const company = await prisma.company.create({ data: { name: `Book PDFX1A Worker ${randomUUID()}` } });
+    companyUids.push(company.uid);
+    await prisma.companyLimit.create({ data: { companyUid: company.uid, maxConcurrentOutputs: 1 } });
+    const title = await prisma.title.create({ data: { companyUid: company.uid, name: `Book PDFX1A Title ${randomUUID()}` } });
+    const edition = await prisma.edition.create({
+      data: { companyUid: company.uid, titleUid: title.uid, name: `Book PDFX1A Edition ${randomUUID()}` },
+    });
+    const book = await prisma.book.create({
+      data: { companyUid: company.uid, editionUid: edition.uid, name: `Book PDFX1A ${randomUUID()}` },
+    });
+    const docUid = randomUUID();
+    const docStorage = await storage.save(
+      "dtp-doc",
+      company.uid,
+      docUid,
+      Buffer.from(JSON.stringify(documentFixture())),
+      "json",
+    );
+    savedStorageUids.push(docStorage);
+    await prisma.document.create({
+      data: { uid: docUid, companyUid: company.uid, editionUid: edition.uid, title: "Book PDFX1A Doc", storageUid: docStorage },
+    });
+    await prisma.bookDocument.create({
+      data: { bookUid: book.uid, documentUid: docUid, sortOrder: 0 },
+    });
+    const job = await prisma.outputJob.create({
+      data: {
+        companyUid: company.uid,
+        editionUid: edition.uid,
+        targetType: "BOOK",
+        bookUid: book.uid,
+        options: { pdfx1a: { outputIntent: "japan-color-2001-coated", flattenQuality: 85 } },
+        status: "QUEUED",
+      },
+    });
+    generateBookPdfSpy.mockClear();
+    const placeholder = await writePlaceholderPdf();
+    generateBookPdfSpy.mockResolvedValue({ pdfPath: placeholder, totalPdfPages: 1, bytes: 10 });
+    const actual = await vi.importActual<typeof import("@publix/pdf-renderer")>("@publix/pdf-renderer");
+    const previous = process.env.PDFX4_ICC_DIR;
+    process.env.PDFX4_ICC_DIR = WORKER_ICC_DIR;
+    try {
+      expect(await runOnce("worker-pdfx1a-book")).toBe(job.uid);
+    } finally {
+      generateBookPdfSpy.mockImplementation(actual.generateBookPdf);
+      if (previous === undefined) delete process.env.PDFX4_ICC_DIR;
+      else process.env.PDFX4_ICC_DIR = previous;
+    }
+    expect(generateBookPdfSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pdfx1a: expect.objectContaining({
+          outputIntent: expect.objectContaining({ outputConditionIdentifier: "JC200103" }),
+          documentTitle: job.uid,
+          documentKey: job.uid,
+          flatten: { dpi: 300, quality: 85 },
+        }),
+      }),
+    );
+    const done = await prisma.outputJob.findUniqueOrThrow({ where: { uid: job.uid } });
+    expect(done.status).toBe("COMPLETED");
+  });
+
+  it("does not load or validate PDF/X-1a ICC for BOOK_PACKAGE jobs", async () => {
+    const company = await prisma.company.create({ data: { name: `Package PDFX1A Worker ${randomUUID()}` } });
+    companyUids.push(company.uid);
+    await prisma.companyLimit.create({ data: { companyUid: company.uid, maxConcurrentOutputs: 1 } });
+    const title = await prisma.title.create({ data: { companyUid: company.uid, name: `Package PDFX1A Title ${randomUUID()}` } });
+    const edition = await prisma.edition.create({
+      data: { companyUid: company.uid, titleUid: title.uid, name: `Package PDFX1A Edition ${randomUUID()}` },
+    });
+    const book = await prisma.book.create({
+      data: { companyUid: company.uid, editionUid: edition.uid, name: `Package PDFX1A ${randomUUID()}` },
+    });
+    const docUid = randomUUID();
+    const docStorage = await storage.save(
+      "dtp-doc",
+      company.uid,
+      docUid,
+      Buffer.from(JSON.stringify(documentFixture())),
+      "json",
+    );
+    savedStorageUids.push(docStorage);
+    await prisma.document.create({
+      data: { uid: docUid, companyUid: company.uid, editionUid: edition.uid, title: "Package PDFX1A Doc", storageUid: docStorage },
+    });
+    await prisma.bookDocument.create({
+      data: { bookUid: book.uid, documentUid: docUid, sortOrder: 0 },
+    });
+    const job = await prisma.outputJob.create({
+      data: {
+        companyUid: company.uid,
+        editionUid: edition.uid,
+        targetType: "BOOK_PACKAGE",
+        bookUid: book.uid,
+        options: { pdfx1a: { outputIntent: "unknown-malformed-preset" } },
+        status: "QUEUED",
+      },
+    });
+    const previous = process.env.PDFX4_ICC_DIR;
+    process.env.PDFX4_ICC_DIR = join(tmpdir(), "no-such-icc-dir");
+    try {
+      expect(await runOnce("worker-pdfx1a-package")).toBe(job.uid);
+    } finally {
+      if (previous === undefined) delete process.env.PDFX4_ICC_DIR;
+      else process.env.PDFX4_ICC_DIR = previous;
+    }
+    const done = await prisma.outputJob.findUniqueOrThrow({ where: { uid: job.uid } });
+    expect(done.status).toBe("COMPLETED");
+  });
+
+  it("rejects invalid pdfx1a options (flattenDpi, flattenQuality, unknown key, both pdfx4 and pdfx1a) with CONTENT_INVALID", async () => {
+    const cases: Array<{ label: string; options: Prisma.InputJsonObject }> = [
+      { label: "dpi-5000", options: { pdfx1a: { outputIntent: "fogra39", flattenDpi: 5000 } } },
+      { label: "quality-101", options: { pdfx1a: { outputIntent: "fogra39", flattenQuality: 101 } } },
+      { label: "unknown-key", options: { pdfx1a: { outputIntent: "fogra39", extra: true } } },
+      {
+        label: "both-profiles",
+        options: {
+          pdfx4: { outputIntent: "fogra39" },
+          pdfx1a: { outputIntent: "fogra39" },
+        },
+      },
+    ];
+
+    for (const testCase of cases) {
+      const seeded = await seedJob({ content: documentFixture() });
+      await prisma.outputJob.update({
+        where: { uid: seeded.jobUid },
+        data: { options: testCase.options },
+      });
+      expect(await runOnce(`worker-pdfx1a-invalid-${testCase.label}`)).toBe(seeded.jobUid);
+      const job = await prisma.outputJob.findUnique({ where: { uid: seeded.jobUid } });
+      expect(job?.status).toBe("FAILED");
+      expect(job?.errorCode).toBe("CONTENT_INVALID");
+    }
+  });
+
+  it("logs a warning when BOOK_PACKAGE ignores pdfx1a or both pdfx4 and pdfx1a", async () => {
+    const company = await prisma.company.create({ data: { name: `Package Warn Worker ${randomUUID()}` } });
+    companyUids.push(company.uid);
+    await prisma.companyLimit.create({ data: { companyUid: company.uid, maxConcurrentOutputs: 1 } });
+    const title = await prisma.title.create({ data: { companyUid: company.uid, name: `Package Warn Title ${randomUUID()}` } });
+    const edition = await prisma.edition.create({
+      data: { companyUid: company.uid, titleUid: title.uid, name: `Package Warn Edition ${randomUUID()}` },
+    });
+    const book = await prisma.book.create({
+      data: { companyUid: company.uid, editionUid: edition.uid, name: `Package Warn Book ${randomUUID()}` },
+    });
+    const docUid = randomUUID();
+    const docStorage = await storage.save(
+      "dtp-doc",
+      company.uid,
+      docUid,
+      Buffer.from(JSON.stringify(documentFixture())),
+      "json",
+    );
+    savedStorageUids.push(docStorage);
+    await prisma.document.create({
+      data: { uid: docUid, companyUid: company.uid, editionUid: edition.uid, title: "Package Warn Doc", storageUid: docStorage },
+    });
+    await prisma.bookDocument.create({
+      data: { bookUid: book.uid, documentUid: docUid, sortOrder: 0 },
+    });
+
+    const x1aJob = await prisma.outputJob.create({
+      data: {
+        companyUid: company.uid,
+        editionUid: edition.uid,
+        targetType: "BOOK_PACKAGE",
+        bookUid: book.uid,
+        options: { pdfx1a: { outputIntent: "unknown-malformed-preset" } },
+        status: "QUEUED",
+      },
+    });
+    workerLoggerWarnSpy.mockClear();
+    expect(await runOnce("worker-package-warn-x1a")).toBe(x1aJob.uid);
+    expect(workerLoggerWarnSpy).toHaveBeenCalledWith(
+      "BOOK_PACKAGE ignores PDF profile options",
+      expect.objectContaining({ jobUid: x1aJob.uid, droppedKeys: ["pdfx1a"] }),
+    );
+
+    const bothJob = await prisma.outputJob.create({
+      data: {
+        companyUid: company.uid,
+        editionUid: edition.uid,
+        targetType: "BOOK_PACKAGE",
+        bookUid: book.uid,
+        options: {
+          pdfx4: { outputIntent: "fogra39" },
+          pdfx1a: { outputIntent: "fogra39" },
+        },
+        status: "QUEUED",
+      },
+    });
+    workerLoggerWarnSpy.mockClear();
+    expect(await runOnce("worker-package-warn-both")).toBe(bothJob.uid);
+    expect(workerLoggerWarnSpy).toHaveBeenCalledWith(
+      "BOOK_PACKAGE ignores PDF profile options",
+      expect.objectContaining({ jobUid: bothJob.uid, droppedKeys: ["pdfx4", "pdfx1a"] }),
+    );
+  });
+
+  it("explicitly passes qpdfCheck based on strict PDFX1A_QPDF_CHECK matching", async () => {
+    const actual = await vi.importActual<typeof import("../document-pdf/dtp-generate-document-pdf.js")>(
+      "../document-pdf/dtp-generate-document-pdf.js",
+    );
+    const previousIcc = process.env.PDFX4_ICC_DIR;
+    const previousQpdf = process.env.PDFX1A_QPDF_CHECK;
+    const placeholder = await writePlaceholderPdf();
+    process.env.PDFX4_ICC_DIR = WORKER_ICC_DIR;
+    try {
+      for (const [envValue, expected] of [
+        ["true", true],
+        ["false", false],
+      ] as const) {
+        const seeded = await seedJob({ content: documentFixture() });
+        await prisma.outputJob.update({
+          where: { uid: seeded.jobUid },
+          data: { options: { pdfx1a: { outputIntent: "fogra39" } } },
+        });
+        process.env.PDFX1A_QPDF_CHECK = envValue;
+        generateDtpDocumentPdfSpy.mockClear();
+        generateDtpDocumentPdfSpy.mockResolvedValue({ pdfPath: placeholder, pageCount: 1 });
+        expect(await runOnce(`worker-pdfx1a-qpdf-${envValue}`)).toBe(seeded.jobUid);
+        expect(generateDtpDocumentPdfSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            pdfx1a: expect.objectContaining({ qpdfCheck: expected }),
+          }),
+        );
+      }
+    } finally {
+      generateDtpDocumentPdfSpy.mockImplementation(actual.generateDtpDocumentPdf);
+      if (previousIcc === undefined) delete process.env.PDFX4_ICC_DIR;
+      else process.env.PDFX4_ICC_DIR = previousIcc;
+      if (previousQpdf === undefined) delete process.env.PDFX1A_QPDF_CHECK;
+      else process.env.PDFX1A_QPDF_CHECK = previousQpdf;
+    }
   });
 });

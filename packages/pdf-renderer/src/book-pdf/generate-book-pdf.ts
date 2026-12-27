@@ -31,6 +31,7 @@ import { resolveColorSet } from '../document-pdf/resolve-color-set.js';
 import { parseRenderChunkPages } from '../document-pdf/utils.js';
 import type { ColorSet, FontEntry, RealImageInfo } from '../document-pdf/types.js';
 import type { Pdfx4Options } from '../document-pdf/pdfx4/types.js';
+import type { Pdfx1aOptions } from '../document-pdf/pdfx1a/types.js';
 import {
   buildBookPdfOffsetTable,
   remapBookPdfLinkAnnotations,
@@ -76,6 +77,7 @@ export type BookPdfProgress = {
  * @property resourceProvider - Shared font, color, and image resource provider.
  * @property printMarks - Optional crop/bleed mark rendering options.
  * @property pdfx - Optional PDF/X-4 output options (omitted keeps CMYK press PDF behaviour).
+ * @property pdfx1a - Optional PDF/X-1a:2001 output options (mutually exclusive with `pdfx`).
  * @property outputMode - Optional override for page vs. spread output mode.
  * @property documentUids - Optional subset of book document UIDs to render (book folio numbering preserved).
  * @property onProgress - Optional callback invoked as each document completes.
@@ -85,6 +87,7 @@ export type GenerateBookPdfInput = {
   resourceProvider: PdfResourceProvider;
   printMarks?: PrintMarksOptions;
   pdfx?: Pdfx4Options;
+  pdfx1a?: Pdfx1aOptions;
   outputMode?: 'pages' | 'spreads';
   /** Optional subset of book document UIDs to render (book folio numbering preserved). */
   documentUids?: readonly string[];
@@ -506,6 +509,7 @@ export const generateBookPdf = async (
     ...(renderChunkPages !== undefined && { chunkPages: renderChunkPages }),
     ...(input.printMarks !== undefined && { printMarks: input.printMarks }),
     ...(input.pdfx !== undefined && { pdfx: input.pdfx }),
+    ...(input.pdfx1a !== undefined && { pdfx1a: input.pdfx1a }),
     // 링크·아웃라인은 스트림 소비 중(문서별 extractPostData) 채워지므로 라이브 배열을
     // 그대로 전달한다 — renderPdf는 페이지 소비가 끝난 뒤 이 배열을 읽는다.
     linkAnnotations,
