@@ -1098,3 +1098,46 @@ export const exportPdfx1aSchema = z.object({
 - **G03 E2E 경로 특성**: `imageToPdfSnippet`은 `.pdf` 아트워크를 Ghostscript `pdfwrite`로 정규화하며 이 환경의 GS 10.08.1은 `/TK`를 먼저 제거한다. 따라서 G03 통합 테스트는 전 구간 수용 회귀 테스트 역할을 하고, `pdf-flatten --scrub-transparency`의 `/TK` 제거 자체는 `pdf_dom_test`, `run-tests.sh` check 5·20, `pdfx1a_regression.py` S6(`/TK true` 입력 → QDF 출력에 `/TK` 부재)이 직접 검증한다.
 - **일시적 플레이크 기록**: 최초 `run-tests.sh`를 다른 테스트와 병렬 실행했을 때 check 26(`omitted vs --clip-bleed-pt 0.5 differ`)이 1회 실패했으나, 독립 5회 반복 및 단독 전체 재실행에서 `ALL TESTS PASSED`로 재현되지 않았다. 해당 픽스처는 ExtGState를 포함하지 않아 본 `/TK` 변경과 무관하다.
 - **문서 커밋**: 본 절은 구현 커밋 `e1a025349f48ca6239294fc18c1c38da05383c6a` 이후 별도 문서 커밋으로 기록한다.
+
+---
+
+## 15. PDF/X-1a (2001 / 2003) 규격 정합성 및 pdf-flatten 엔진 패치 로그 (X1A-H01~X1A-H11, 2026-12-28)
+
+> **구현 커밋:** `14421a5228a05f86e52faaab5cfd4ea43314922a` — `fix: align PDF/X-1a 2003 validation and patch pdf-flatten engine (X1A-H01~X1A-H10)` (23개 파일, +1206/−146)
+
+### 15.1 패치 요약
+
+| WP | 결과 | 주요 변경 |
+| --- | --- | --- |
+| **X1A-H01** | 완료 | `Pdfx1aVersionSpec`에 `enforceExactHeaderVersion`·`enforceMaxCatalogPdfVersion`·`requireA2B1Tag` 추가(`2001` true / `2003` false). `validate-pdfx1a.ts` 헤더 검사를 2001 정확 일치 / 2003 `%PDF-\d+\.\d+` 형식 검사로 분리하고, `rules.ts` `evaluateX1aCatalog`의 `/Version` 상한 검사를 `enforceMaxCatalogPdfVersion`로 게이트해 ISO 15930-4 §5를 준수. `%PDF-1.3` + `PDF/X-1a:2003` + Catalog `/Version /1.5` 통과 및 2001 회귀 테스트 추가. |
+| **X1A-H02** | 완료 | 2003 OutputIntent `/Info` 부재는 경고만 남기고, 존재하되 구문 오류·공백 문자열일 때만 `V-CATALOG-OI`로 거부. `stamp-pdfx1a` 주석을 §6.2.2 NOTE 2로 정정. `A2B1` 검사를 `requireA2B1Tag`로 한정해 2003의 A2B1 없는 ICC `prtr`/CMYK v2 통과(2001은 기존 `V-ICC` 유지). 2003 `GTS_PDFXConformance` 존재는 `V-INFO` 대신 경고로 완화하고 `types.ts` 인용 조항을 §6.7로 정정. |
+| **X1A-H03** | 완료 | `WalkPdfOptions`/`WalkState`/`evaluateStreamRules`/`evaluateFilterValue`/`evaluateExtGState`/`evaluateContentOperations`/`evaluateInlineImage`에 `pdfx1aVersion` 배선(`2001` 기본). 2003은 `X1A_2003_PROHIBITED_FILTERS`(LZW·JBIG2·JPX·Crypt)만 거부하고 ASCIIHex/AHx·ASCII85/A85 허용, 중립 투명도 키(`ca`/`CA`=1, `BM`=Normal/Compatible, `SMask`=/None, 비투명 Group 허용, `HTP` 금지, `AIS`/`TK` 비금지), `ri` 허용(PS/rg/RG 금지). 간접 `/Group`도 walker에서 역참조해 판정. 2001 회귀 및 2003 허용/거부 단위·walker·validate 테스트 추가. |
+| **X1A-H04** | 완료 | `validate-pdfx1a.ts`에 ISO 15930-4 §6.17 `ViewerPreferences` 검증 추가(2003 + 문서 내 BleedBox 존재 + Catalog `/ViewerPreferences` dict일 때 `ViewArea`·`ViewClip`·`PrintArea`·`PrintClip`가 `MediaBox`/`BleedBox`인지 확인, 위반 시 `R-X1A-CATALOG`). `render-pubxbook-cli.ts`에 `--pdfx1a-version <2001\|2003>` 파싱·검증·`Pdfx1aOptions.version` 전달 및 테스트 추가. |
+| **X1A-H05** | 완료 | `WriteTextClip`이 `tr.spot_name` 대신 `tr.cs_res_name`을 우선 전달하도록 수정. `pdfx1a_regression.py` S11에 `/CS_SPOT` + `[/Separation /PANTONE#20185#20C ...]` 반투명 별색 텍스트(`--spot-policy preserve`) 회귀 테스트 추가(콘텐츠 `/CS_SPOT cs`, `/PANTONE` 연산자 인자 부재, `qpdf --check`). |
+| **X1A-H06** | 완료 | `RasterizeSpotNChannelNative`에서 `dn_oid <= 0`이면 `(4+k)` 채널 데이터를 `/DeviceCMYK`로 태그하는 손상 폴백 대신 빈 문자열 실패 반환(호출부는 기존 CMYK 폴백/실패 처리). `RenderNativeSpotTiffSep`에 `-sOverprint=simulate` 추가 및 `tiffsep` 판명 필터에서 `All`·`None` 제외. |
+| **X1A-H07** | 완료 | `--scrub-transparency` 최종 `PdfDom` `LoadFromMemory`/`WriteToMemory` 실패 시 `report.ok=false`, `pages_failed` 증가, `bytes` 비움, `report.error` 기록 후 무음 원문 폴백 차단(CLI도 오류 출력). `PdfDom::NeedsDomNormalization`을 `/Type` + 임의 PDF 공백(` \t\r\n\0\f`) + `/XRef` 스캔으로 교체. `ReplacePageContent(..., compress)`에 zlib `compress2` + `/Filter /FlateDecode` 구현. `pdf_dom_test`에 `"/Type\n/XRef"`·`"/Type\t/XRef"` 및 압축/비압축 테스트 추가. |
+| **X1A-H08** | 완료 | `res_xobj_has_transp` Image XObject 분기에 `/Group`·`/SMaskInData`(0/null 제외) 탐지 추가. `audit_fixes_regression.py` 14번에 `/SMaskInData 1` 단독 이미지의 투명도 탐지(`transparent=1`)·제거(`/SMaskInData` 부재)·`qpdf --check` 회귀 테스트 추가. |
+| **X1A-H09** | 완료 | `CMakeLists.txt`에서 `PDF_FLATTEN_WITH_PDFIUM` 조건부로 `libpdfium.so` 검사/imported target/링크/`PDF_FLATTEN_HAS_PDFIUM=1`/PDFium 의존 소스(`transparency`·`region`·`composite`·`flatten`)를 구성하고, `main.cpp`·`pdf_rewriter.cpp`·`pdf_rewriter.hpp`·`region.hpp`를 `#ifdef` 가드(미포함 시 레거시 서브커맨드 명확한 오류 반환). `RunProcessNoShell`을 10ms `WNOHANG` 폴링 + 180초 타임아웃(`PDF_FLATTEN_GS_TIMEOUT_SEC` 양의 정수 오버라이드)으로 전환, 초과 시 `SIGKILL`·좀비 회수·`*err="Ghostscript timed out"`. `RasterizeSpotNChannelNative`에 512MB 가드 및 자동 정규 그리드 타일링 추가. |
+| **X1A-H10** | 완료 | `RegisterDeviceNColorSpace` Type 4 PostScript 틴트 변환식에 `tint_c0`·`tint_c1`·`tint_n`을 반영(일반 `c0=0,n=1`은 기존 `t*c1` 유지, `n!=1`은 `exp`, `c0!=0`은 상수항 누적, Gray 대체의 K 환산 포함). `rules.ts` 셰이딩 주석 정정 및 `pdfx1a/{index,types,rules,stamp-pdfx1a,validate-pdfx1a}.ts` 모듈 JSDoc을 `PDF/X-1a (2001 / 2003)`으로 통일. `pdfx1a_regression.py` S12에 C0/N Type 4 회귀 테스트 추가. |
+| **X1A-H11** | 완료 | 전체 빌드·테스트·타입체크 게이트 통과, 구현/문서 커밋 분리 및 본 §15 기록. |
+
+### 15.2 검증 결과
+
+| 대상 | 명령 | 결과 |
+| --- | --- | --- |
+| `pdf-flatten` 빌드 | `cmake --build packages/pdf-flatten/build --target flatten-pdf pdf_dom_test` | 성공 |
+| `pdf_dom_test` | `./packages/pdf-flatten/build/pdf_dom_test` | **PASS** (`NeedsDomNormalization` 개행·탭 케이스, `ReplacePageContent` Flate/plain 포함) |
+| `pdfx1a_regression.py` | `python3 packages/pdf-flatten/test/pdfx1a_regression.py ./packages/pdf-flatten/build/flatten-pdf ./packages/pdf-flatten/icc/ISOcoated_v2_eci.icc` | **12/12 PASSED** (H05 `/CS_SPOT`·H10 C0/N 포함) |
+| `run-tests.sh` 전체 | `bash packages/pdf-flatten/test/run-tests.sh` | **ALL TESTS PASSED** (audit 14/14 포함) |
+| `pdf-flatten` PDFium OFF 격리 빌드 | `cmake -S packages/pdf-flatten -B /tmp/pdf-flatten-nopdfium -DPDF_FLATTEN_WITH_PDFIUM=OFF && cmake --build /tmp/pdf-flatten-nopdfium --target flatten-pdf pdf_dom_test && /tmp/pdf-flatten-nopdfium/pdf_dom_test` | 성공, **PASS**; `vendor/` 없는 클린 소스 트리에서도 빌드·`flatten --scrub-transparency` 스모크 성공, 레거시 `render`는 명확한 오류(exit 2) 반환 |
+| `@publix/pdf-renderer` 테스트 | `pnpm --filter @publix/pdf-renderer test` | **65/65 파일, 778/778 통과** |
+| `@publix/pdf-renderer` 타입체크 | `pnpm --filter @publix/pdf-renderer typecheck` | 오류 0건 |
+| `@publix/dtp-pdf-gen` 테스트 | `pnpm --filter @publix/dtp-pdf-gen test` | **4/4 파일, 48/48 통과** |
+| `@publix/dtp-pdf-gen` 타입체크 | `pnpm --filter @publix/dtp-pdf-gen typecheck` | 오류 0건 |
+| 공백/개행 점검 | `git diff --check` | 이상 없음 |
+
+### 15.3 비고
+
+- **H09 타임아웃 실측**: `PDF_FLATTEN_GS_TIMEOUT_SEC=1` + `exec sleep 5` 가짜 GS 바이너리로 `flatten --scrub-transparency` 실행 시 약 1.01초에 종료(exit 1)됨을 확인했다. 실제 오류 메시지는 `RunProcessNoShell`의 `*err = "Ghostscript timed out"` 경로로 설정된다.
+- **PDFium OFF 격리**: `src/region.hpp`의 fpdf include/선언을 가드하고 `composite.cpp`·`flatten.cpp`·`region.cpp`·`transparency.cpp`를 OFF 시 소스 목록에서 제외했다. PDFium 미포함 빌드에서 `flatten --scrub-transparency` 전용 경로는 정상 동작하고, `render`·`detect`·`regions`·`composite`·`tiles`는 PDFium 지원 필요 오류를 반환한다.
+- **문서 커밋**: 본 절은 구현 커밋 `14421a5228a05f86e52faaab5cfd4ea43314922a` 이후 별도 문서 커밋으로 기록한다.
