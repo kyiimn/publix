@@ -3400,3 +3400,43 @@ _(신규 `packages/imaging` 표본 테스트 4파일, `packages/pdf-renderer` �
 
 - `apps/cts/pdf-gen/docs/press-pdf-generation.md`: ICC 프리셋 목록(Gray/RGB), §12.2 프리셋 표, §12.4 파이프라인 설명, §12.5 한계/지원 완료(EX-01~EX-16) 및 `PDFX4_JPX_POLICY` 환경변수 갱신.
 - 본 문서 §10.2 PDF/X-4p 상태를 "지원 완료 (EX-12~EX-15)"로 갱신하고 본 §12 작업 로그를 추가.
+
+### 12.4 PDF/X-4 후속 재검증 마감(EX-F01~EX-F12) 구현 및 검증 기록 (2026-12-28)
+
+> `678ccced` 구현을 재검증해 도출된 후속 항목 **EX-F01~EX-F12**를 구현·검증하고 커밋 `c4f3933a`(`fix: complete PDF/X-4 follow-up validation fixes (EX-F01~EX-F12)`)로 기록했다.
+
+1. **EX-F01 — JP2/JPX 파서 보강 (`pdfx4/jpx-parser.ts`, `jpx-parser.test.ts`):**
+   - `pclr`(NE 1..1024·NPC 1..255·채널별 bit-depth descriptor signed/bit 판정) 및 `cmap`(4바이트 정렬 CMP/MTYP/PCOL, `paletteChannelCount` 연결) 파싱과 결과 필드(`paletteChannelCount`, `paletteEntries`, `paletteBitsPerChannel`, `paletteHasSignedChannel`, `componentMappings`) 추가.
+   - 중복 `ftyp`/`ihdr`/`bpcc` 박스 거부, EOF 뒤 임의 길이 공백(`0x09/0x0A/0x0D/0x20`) 스킵, `ihdr` 확정 후 유효 채널 수 기준 `cdef` 범위 검증.
+2. **EX-F02 — `colr` 우선순위·팔레트 채널·이중 파싱 제거 (`rules.ts`, `pdf-resource-walker.ts`, `validate-pdfx4.test.ts`):**
+   - JP2(`brand === 'jp2 '`)는 첫 `colr`만 규범 평가(무효 시 하위 `colr` 폴백 금지), JPX는 signed 8-bit `prec` 최상위 그룹만 평가(최상위 무효 시 하위 우회 금지).
+   - 팔레트 채널 수를 유효 채널 수(`paletteChannelCount ?? numComponents`)로 계산하고 palette signed/bit-depth(1..16) 위반 및 `cdef` 범위 가드 추가.
+   - `JpxImageInfo.parsed`에 1회 파싱 결과를 전달해 walker의 투명도 판정과 `evaluateJpxImage` 재파싱 제거.
+3. **EX-F03 — PDF/X-4p 승격 사전검증·메타데이터 갱신 (`promote-pdfx4p.ts`, 테스트):**
+   - 일치 ICC에 대해 `isPdfx4OutputProfile` 사전 검증(에러에 `profileClass`/`colorSpace` 포함) 및 `/ProfileCS`↔ICC `colorSpace` 교차검증.
+   - Info `/ModDate`, XMP `ModifyDate`/`MetadataDate`/`InstanceID`, trailer `ID[0]`을 승격 시점 값으로 갱신하고 구 metadata 스트림 제거. `GTS_PDFXVersion` 치환은 접두사·속성에 무관한 유연 정규식 적용.
+4. **EX-F04 — raw 스트림 일관성 (`pdf-lib-node-reader.ts`, 테스트):**
+   - `readRawStream`에서 `getUnencodedContents()` 분기를 제거해 `PDFRawStream.contents`/일반 `PDFStream.getContents()`(원시 인코딩 바이트)로 통일.
+5. **EX-F05 — Image `/Alternates` 간접 참조 (`image-to-pdf-snippet.ts`, 테스트):**
+   - `lookupDeep`(최대 16 hop, 순환 가드)를 `/Alternates` 배열·각 항목·`/DefaultForPrinting` 값에 적용하고 2-hop 간접 참조·순환 테스트 추가.
+6. **EX-F06 — 래스터 ICC 변환 인자 정리 (`imaging/image-to-pdf.ts`, 테스트):**
+   - `assembleRasterPdfx4Steps`의 `safeOutputIccPath` 분기에서 `-profile <output>` 뒤 중복 `-colorspace sRGB/Gray` 제거, 기존 테스트 기댓값 갱신.
+7. **EX-F07 — EPS 투명도 그룹 `/CS` 매트릭스 (`image-to-pdf-snippet.ts`, 테스트):**
+   - `copyTransparencyGroup` EPS(`origGroup === undefined`) 분기를 `targetColorSpace`별 완전 호환 매트릭스로 확장(CMYK↔CMYK, Gray↔Gray, RGB↔RGB만 허용, 불일치 메시지에 expected/actual 포함, `undefined`는 기존 동작 유지).
+8. **EX-F08 — OutputIntent 기반 DeviceN/Spot 규칙 (`rules.ts`, `spot-color-registry.ts`, 테스트):**
+   - `evaluateDeviceNProcessColorSpace`를 `ctx.outputIntentColorSpace` 기반으로 변경(CMYK→DeviceCMYK/CMYK ICC, Gray→DeviceGray/GRAY 1ch ICC, RGB→DeviceRGB/RGB 3ch ICC)하고 `spot-color-registry`의 `DeviceCMYK` 하드코딩 단축을 제거.
+   - `evaluateResolvedSpotAlternate`의 RGB 무조건 거부를 `intentFamily !== 'RGB'`일 때만 적용.
+9. **EX-F09 — `/DestOutputProfileRef` 교차검증 (`stamp-pdfx4.ts`, 테스트):**
+   - `profileCs`↔ICC `colorSpace`, `iccVersionHex`↔ICC version bytes 및 major `1..4` 교차검증, URL을 `/^https?:\/\/\S+$/`로 강화(공백 포함 URL 거부).
+10. **EX-F10 — DTO 스키마 (`packages/dtp/dto/output-job.schema.ts`, 테스트):**
+    - `iccVersionHex` major `1..4` refine 추가, `conformance !== 'PDF/X-4p'`인데 `externalProfileRef`가 있으면 거부.
+11. **EX-F11 — 중복 규칙 제거·진단 메시지 (`rules.ts`, `validate-pdfx4.ts`, 테스트):**
+    - `cs/CS DeviceRGB` 및 `rg/RG` 연산자의 중복 `R-COLORSPACE` 발행을 제거하고 `R-OP-RGB`만 유지.
+    - `V-ICC` 메시지를 `DestOutputProfile must be a valid PDF/X-4 output profile (prtr/mntr/spac with CMYK, GRAY, or RGB; mntr/CMYK prohibited)`로 정정.
+12. **EX-F12 — 전체 게이트:**
+    - `pnpm --filter @publix/imaging test` — **24/24 파일, 251/251 통과**, `typecheck` 오류 0건.
+    - `pnpm --filter @publix/dtp-dto test` — **15/15 파일, 114/114 통과**, `typecheck` 오류 0건.
+    - `pnpm --filter @publix/pdf-renderer test` — **65/65 파일, 741/741 통과**, `typecheck` 오류 0건.
+    - `pnpm --filter @publix/dtp-pdf-gen test` — **4/4 파일, 45/45 통과**, `typecheck` 오류 0건.
+    - `pnpm --filter @publix/cts-pdf-gen test` — **7/7 파일, 77/77 통과**, `typecheck` 오류 0건.
+    - 구현 변경 커밋: `c4f3933a`.
