@@ -133,7 +133,7 @@ def main() -> int:
         assert r.returncode == 0, f"S1 failed: {r.stderr}"
         q1 = check_x1a_clean(tmp, "s1_opaque", out1)
         assert (b"<414243> Tj" in q1 or b"(ABC) Tj" in q1) and b"0 0 0 1 k" in q1
-        print("PASS [1/10]: opaque K100 hex Tj + CMYK image + vector preserved")
+        print("PASS [1/13]: opaque K100 hex Tj + CMYK image + vector preserved")
 
         # Scenario 2: Background-less transparent PNG (/SMask) + disjoint K100 text (WU-01/WU-09)
         rgb_img = zlib.compress(bytes([255, 0, 0] * 4))
@@ -159,7 +159,7 @@ def main() -> int:
         assert b"0 0 0 1 k" in q2
         txt2 = subprocess.run(["pdftotext", out2, "-"], capture_output=True, text=True).stdout
         assert "HELLO" in txt2, f"S2 lost text: {txt2!r}"
-        print("PASS [2/10]: transparent /SMask + disjoint K100 text partial raster")
+        print("PASS [2/13]: transparent /SMask + disjoint K100 text partial raster")
 
         # Scenario 3: Image /Group + Tiling Pattern transparency (WU-02)
         img1 = zlib.compress(bytes([0, 200, 0]))
@@ -179,7 +179,7 @@ def main() -> int:
         r, out3 = run_flatten(bin_path, tmp, "s3_group_pat", pdf3, ["--scrub-transparency"])
         assert r.returncode == 0, f"S3 failed: {r.stderr}"
         check_x1a_clean(tmp, "s3_group_pat", out3, check_all_streams=False)
-        print("PASS [3/10]: Image /Group + Tiling Pattern transparency scrubbed")
+        print("PASS [3/13]: Image /Group + Tiling Pattern transparency scrubbed")
 
         # Scenario 4: Incremental /Prev xref + /Contents [4 0 R 5 0 R] (WU-03)
         base = bytearray(build_pdf([
@@ -205,7 +205,7 @@ def main() -> int:
         assert r.returncode == 0, f"S4 failed: {r.stderr}"
         q4 = check_x1a_clean(tmp, "s4_prev", out4)
         assert b"0 0.5 0.5 0 k" in q4, f"S4 did not use latest /Prev stream: {q4.decode('latin1')}"
-        print("PASS [4/10]: incremental /Prev xref + /Contents array")
+        print("PASS [4/13]: incremental /Prev xref + /Contents array")
 
         # Scenario 5: Indirect /Resources, /ColorSpace, /Shading + inherited /MediaBox (WU-04)
         pdf5 = build_pdf([
@@ -224,7 +224,7 @@ def main() -> int:
         assert r.returncode == 0, f"S5 failed: {r.stderr}"
         q5 = check_x1a_clean(tmp, "s5_indirect", out5)
         assert b"0.5 0 0 0 k" in q5, f"S5 constant shading not resolved: {q5.decode('latin1')}"
-        print("PASS [5/10]: indirect /Resources /ColorSpace /Shading + inherited /MediaBox")
+        print("PASS [5/13]: indirect /Resources /ColorSpace /Shading + inherited /MediaBox")
 
         # Scenario 6: Consecutive gs (omitted keys preserved) + compound re + q/Q (WU-05)
         s6 = b"/GS1 gs /GS2 gs 0 0 0 1 k 10 10 30 30 re 50 10 30 30 re f\n"
@@ -241,7 +241,7 @@ def main() -> int:
         assert r.returncode == 0, f"S6 failed: {r.stderr}"
         q6 = check_x1a_clean(tmp, "s6_gs", out6)
         assert b"0 0 0 0.5 k" in q6 and q6.count(b" m\n") >= 2
-        print("PASS [6/10]: consecutive gs preserves /ca + compound re")
+        print("PASS [6/13]: consecutive gs preserves /ca + compound re")
 
         # Scenario 7: CMYK Multiply/Screen + /OPM 0 vs /OPM 1 + GS tiff32nc check (WU-06)
         for opm, expected in [(0, b"0.5 0.5 0 0 k"), (1, b"1 0.5 0 0 k")]:
@@ -263,7 +263,7 @@ def main() -> int:
             capture_output=True, text=True,
         )
         assert gs7.returncode == 0 and os.path.exists(tif7), f"S7 gs tiff32nc failed: {gs7.stderr}"
-        print("PASS [7/10]: CMYK /OPM 0 vs 1 + Ghostscript tiff32nc")
+        print("PASS [7/13]: CMYK /OPM 0 vs 1 + Ghostscript tiff32nc")
 
         # Scenario 8: ICC accuracy vs transicc -t 1 -b (WU-07)
         ti = subprocess.run(
@@ -296,7 +296,7 @@ def main() -> int:
         px = list(Image.open(tif8).getpixel((30, 30)))
         max_d = max(abs(px[i] - exp_blk[i]) for i in range(4))
         assert max_d <= 2, f"S8 ICC delta={max_d} px={px} exp={exp_blk}"
-        print(f"PASS [8/10]: ICC accuracy vs transicc -t 1 -b (max_diff={max_d}/255)")
+        print(f"PASS [8/13]: ICC accuracy vs transicc -t 1 -b (max_diff={max_d}/255)")
 
         # Scenario 9: DeviceGray (g) + DeviceCMYK overlap -> 0 rg/RG (WU-08)
         pdf9 = build_pdf([
@@ -311,7 +311,7 @@ def main() -> int:
         assert r.returncode == 0, f"S9 failed: {r.stderr}"
         q9 = check_x1a_clean(tmp, "s9_gray", out9)
         assert b"0.5 0 0 0.4 k" in q9
-        print("PASS [9/10]: DeviceGray + DeviceCMYK overlap (0 rg/RG)")
+        print("PASS [9/13]: DeviceGray + DeviceCMYK overlap (0 rg/RG)")
 
         # Scenario 10: Spot Separation (Type 2, 0, 4) + CMYK transparent overlap
         # under --spot-policy preserve vs convert-to-process + GS tiffsep plate check (WU-11/WU-12)
@@ -359,7 +359,7 @@ def main() -> int:
         assert r_c.returncode == 0, f"S10 convert failed: {r_c.stderr}"
         q10_c = check_x1a_clean(tmp, "s10_convert", out10_c)
         assert b"/DeviceN" not in q10_c and b" scn" not in q10_c, "S10 convert-to-process leaked spot scn"
-        print(f"PASS [10/12]: Spot Type 0/2/4 /DeviceN preserve (tiffsep plates={len(plates)}) vs convert-to-process")
+        print(f"PASS [10/13]: Spot Type 0/2/4 /DeviceN preserve (tiffsep plates={len(plates)}) vs convert-to-process")
 
         # Scenario 11: WU-10/H05 — spot text clip uses /Resources/ColorSpace key
         s11 = (
@@ -391,7 +391,7 @@ def main() -> int:
         assert b"/PANTONE" not in content11, (
             f"S11: escaped ink name used as operator resource: {content11!r}"
         )
-        print("PASS [11/12]: WU-10/H05 spot text uses /CS_SPOT resource key")
+        print("PASS [11/13]: WU-10/H05 spot text uses /CS_SPOT resource key")
 
         # Scenario 12: WU-12/H10 — DeviceN tint function honors C0 and exponent N
         s12 = (
@@ -432,9 +432,84 @@ def main() -> int:
              f"-sOutputFile={s12_tif}", out12],
             check=True,
         )
-        print("PASS [12/12]: WU-12/H10 DeviceN tint C0/N in Type 4 function")
+        print("PASS [12/13]: WU-12/H10 DeviceN tint C0/N in Type 4 function")
 
-    print("WU-13 PDF/X-1a 12-SCENARIO REGRESSION: ALL PASSED")
+        # Scenario 13: X1A-I01/I02 — DeviceGray Separation fallback must not
+        # emit bogus `1 add` on K when unparsed, and must honor C0/C1/N when valid.
+        s13a = (
+            b"1 0 0 0 k 0 0 100 100 re f\n"
+            b"/GS1 gs /CS1 cs 0.5 scn 20 20 60 60 re f\n"
+        )
+        pdf13a = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ExtGState << /GS1 5 0 R >> "
+            b"/ColorSpace << /CS1 6 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s13a),
+            b"<< /Type /ExtGState /ca 0.5 >>",
+            b"[/Separation /GrayInline /DeviceGray "
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 1 >>]",
+        ])
+        r, out13a = run_flatten(
+            bin_path, tmp, "s13a_gray_inline", pdf13a,
+            ["--scrub-transparency", "--spot-policy", "preserve"],
+        )
+        assert r.returncode == 0, f"S13a failed: {r.stderr}"
+        q13a = check_x1a_clean(tmp, "s13a_gray_inline", out13a)
+        ps13a_streams = re.findall(rb"/FunctionType 4.*?stream\n(.*?)\nendstream", q13a, re.S)
+        for p in ps13a_streams:
+            assert b" 1 add " not in p, f"S13a: bogus constant K=1 add in Type 4: {p!r}"
+        s13a_tif = os.path.join(tmp, "s13a.tif")
+        subprocess.run(
+            ["gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=tiff32nc", "-r72",
+             f"-sOutputFile={s13a_tif}", out13a],
+            check=True,
+        )
+        from PIL import Image
+        im13a = Image.open(s13a_tif)
+        px13a = list(im13a.getpixel((5, 5)))
+        assert px13a[0] > 200 and px13a[3] < 10, (
+            f"S13a: background pixel corrupted by DeviceGray fallback: {px13a}"
+        )
+
+        s13b = (
+            b"1 0 0 0 k 0 0 100 100 re f\n"
+            b"/GS1 gs /CS1 cs 0.5 scn 20 20 60 60 re f\n"
+        )
+        pdf13b = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ExtGState << /GS1 5 0 R >> "
+            b"/ColorSpace << /CS1 6 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s13b),
+            b"<< /Type /ExtGState /ca 0.5 >>",
+            b"[/Separation /WarmGray /DeviceGray 7 0 R]",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0.9] /C1 [0.1] /N 2 >>",
+        ])
+        r, out13b = run_flatten(
+            bin_path, tmp, "s13b_gray_c0n", pdf13b,
+            ["--scrub-transparency", "--spot-policy", "preserve"],
+        )
+        assert r.returncode == 0, f"S13b failed: {r.stderr}"
+        q13b = check_x1a_clean(tmp, "s13b_gray_c0n", out13b)
+        assert b"/DeviceN" in q13b, "S13b: missing /DeviceN"
+        ps13b_streams = re.findall(rb"/FunctionType 4.*?stream\n(.*?)\nendstream", q13b, re.S)
+        assert ps13b_streams, "S13b: missing FunctionType 4 tint transform"
+        assert any(
+            b"2 exp" in p and b"0.8 mul" in p and b"0.1 add" in p
+            for p in ps13b_streams
+        ), f"S13b: DeviceGray C0/C1/N formula missing from Type 4: {ps13b_streams!r}"
+        s13b_tif = os.path.join(tmp, "s13b.tif")
+        subprocess.run(
+            ["gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=tiff32nc", "-r72",
+             f"-sOutputFile={s13b_tif}", out13b],
+            check=True,
+        )
+        print("PASS [13/13]: X1A-I01/I02 DeviceGray Separation fallback & C0/C1/N verified")
+
+    print("WU-13 PDF/X-1a 13-SCENARIO REGRESSION: ALL PASSED")
     return 0
 
 

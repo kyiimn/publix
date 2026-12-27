@@ -1827,15 +1827,16 @@ bool ParseSeparation(const std::string& dict, std::vector<Obj>* objs,
     ++ae;
   }
   const std::string aname = dict.substr(altp + 1, ae - altp - 1);
+  Space parsed_alt = Space::kCMYK;
   int n_out = 4;
   if (aname == "DeviceCMYK" || aname == "DeviceN") {
-    *alt = Space::kCMYK;
+    parsed_alt = Space::kCMYK;
     n_out = 4;
   } else if (aname == "DeviceRGB") {
-    *alt = Space::kRGB;
+    parsed_alt = Space::kRGB;
     n_out = 3;
   } else if (aname == "DeviceGray") {
-    *alt = Space::kGray;
+    parsed_alt = Space::kGray;
     n_out = 1;
   } else {
     return false;
@@ -1850,7 +1851,6 @@ bool ParseSeparation(const std::string& dict, std::vector<Obj>* objs,
   }
   if (r == rs) return false;
   const int fn_oid = ParseIntOr(dict.substr(rs, r - rs), -1);
-  if (out_fn_oid != nullptr) *out_fn_oid = fn_oid;
   Obj* fn = nullptr;
   for (Obj& o : *objs) {
     if (o.oid == fn_oid) {
@@ -1868,9 +1868,11 @@ bool ParseSeparation(const std::string& dict, std::vector<Obj>* objs,
     }
     double nn = 1.0;
     DictNumber(fn->dict, "/N", &nn);
+    *alt = parsed_alt;
     *c0 = std::move(v0);
     *c1 = std::move(v1);
     *n = nn;
+    if (out_fn_oid != nullptr) *out_fn_oid = fn_oid;
     return true;
   }
   std::vector<double> v0, v1;
@@ -1878,9 +1880,11 @@ bool ParseSeparation(const std::string& dict, std::vector<Obj>* objs,
       !EvalFunctionByOid(fn_oid, objs, 1.0, n_out, &v1)) {
     return false;
   }
+  *alt = parsed_alt;
   *c0 = std::move(v0);
   *c1 = std::move(v1);
   *n = 1.0;
+  if (out_fn_oid != nullptr) *out_fn_oid = fn_oid;
   return true;
 }
 
@@ -3130,13 +3134,15 @@ std::string RegisterDeviceNColorSpace(
           }
           n = info.tint_n;
         } else if (info.alt_space == Space::kGray && ch == 3) {
-          const double gray_c0 =
-              info.tint_c0.empty() ? 0.0 : info.tint_c0[0];
-          const double gray_c1 =
-              info.tint_c1.empty() ? 0.0 : info.tint_c1[0];
-          c0 = 1.0 - gray_c0;
-          c1 = 1.0 - gray_c1;
-          n = info.tint_n;
+          if (!info.tint_c0.empty() || !info.tint_c1.empty()) {
+            const double gray_c0 =
+                info.tint_c0.empty() ? 1.0 : info.tint_c0[0];
+            const double gray_c1 =
+                info.tint_c1.empty() ? 1.0 : info.tint_c1[0];
+            c0 = 1.0 - gray_c0;
+            c1 = 1.0 - gray_c1;
+            n = info.tint_n;
+          }
         }
       }
       if (c0 == 0.0 && c1 == 0.0) continue;
