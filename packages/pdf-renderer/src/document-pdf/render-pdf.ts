@@ -12,10 +12,11 @@ import {
   PDFName,
   PDFNumber,
   PDFPage,
+  PDFRawStream,
   PDFRef,
   PDFStream,
   cmyk,
-  type PDFObject,
+  decodePDFRawStream,
   pushGraphicsState,
   popGraphicsState,
   translate,
@@ -42,6 +43,7 @@ import fontkit from '@pdf-lib/fontkit';
 import type { PrintPostData, PrintPostDataChar, FrameData, ImageData, TextFrameData, TableCellData, TableData, FrameBorderStyle } from 'layout-element/engine';
 import { resolveEffectiveCornerRadii, hasNonZeroCornerRadius, resolveLineStyle } from 'layout-element/engine';
 import { overlayImageOnPdf } from './overlay-image.js';
+import { readContentOperations } from './pdf-content-reader.js';
 import type { FontEntry, RealImageInfo } from './types.js';
 import type { PageCrossPageSnippet, PagePostData, ExtractedSpreadRecord } from './extract-post-data.js';
 import { mergePdfs } from './merge-pdfs.js';
@@ -652,6 +654,9 @@ const PDF_NAME_SUBTYPE = PDFName.of('Subtype');
 const PDF_NAME_EXTGSTATE = PDFName.of('ExtGState');
 const PDF_NAME_XOBJECT = PDFName.of('XObject');
 const PDF_NAME_PATTERN = PDFName.of('Pattern');
+const PDF_NAME_CONTENTS = PDFName.of('Contents');
+const PDF_NAME_PARENT = PDFName.of('Parent');
+const PDF_NAME_FILTER = PDFName.of('Filter');
 
 const isTransparencyGroupDict = (group: PDFDict): boolean => {
   const subtype = group.lookup(PDF_NAME_S);
@@ -664,7 +669,7 @@ const isNonOpaqueBlendMode = (value: unknown): boolean => {
     return mode !== 'Normal' && mode !== 'Compatible';
   }
   if (value instanceof PDFArray) {
-    if (value.size() === 0) return true;
+    if (value.size() === 0) return false;
     for (let i = 0; i < value.size(); i++) {
       if (isNonOpaqueBlendMode(value.lookup(i))) return true;
     }
@@ -673,80 +678,189 @@ const isNonOpaqueBlendMode = (value: unknown): boolean => {
   return true;
 };
 
-const resourcesHaveTransparency = (
+const resolvePdfValue = (doc: PDFDocument, value: unknown): unknown => {
+  let current = value;
+  let depth = 0;
+  while (current instanceof PDFRef && depth < 32) {
+    current = doc.context.lookup(current);
+    depth += 1;
+  }
+  return current;
+};
+
+const decodeContentStream = (stream: PDFStream): Buffer => {
+  if (stream instanceof PDFRawStream) {
+    if (stream.dict.lookup(PDF_NAME_FILTER) !== undefined) {
+      return Buffer.from(decodePDFRawStream(stream).decode());
+    }
+    return Buffer.from(stream.contents);
+  }
+  const contentStream = stream as PDFStream & { getContentsString?: () => string };
+  if (typeof contentStream.getContentsString === 'function') {
+    return Buffer.from(contentStream.getContentsString(), 'latin1');
+  }
+  return Buffer.from(stream.getContents());
+};
+
+const collectContentStreams = (
   doc: PDFDocument,
-  resources: PDFDict | undefined,
-  visited: Set<PDFObject>,
-): boolean => {
-  if (resources === undefined) return false;
-  if (visited.has(resources)) return false;
-  visited.add(resources);
-
-  const extGStates = resources.lookupMaybe(PDF_NAME_EXTGSTATE, PDFDict);
-  if (extGStates !== undefined) {
-    for (const value of extGStates.values()) {
-      const resolved = doc.context.lookup(value);
-      if (!(resolved instanceof PDFDict)) continue;
-      if (visited.has(resolved)) continue;
-      visited.add(resolved);
-      const ca = resolved.lookup(PDF_NAME_CA);
-      if (ca !== undefined && !(ca instanceof PDFNumber && ca.asNumber() >= 1)) return true;
-      const CA = resolved.lookup(PDF_NAME_CA_UPPER);
-      if (CA !== undefined && !(CA instanceof PDFNumber && CA.asNumber() >= 1)) return true;
-      const bm = resolved.lookup(PDF_NAME_BM);
-      if (bm !== undefined && isNonOpaqueBlendMode(bm)) return true;
-      const smask = resolved.lookup(PDF_NAME_SMASK);
-      if (smask !== undefined && !(smask instanceof PDFName && smask.decodeText() === 'None')) return true;
+  value: unknown,
+  out: PDFStream[],
+  seen: Set<PDFStream>,
+): void => {
+  const resolved = resolvePdfValue(doc, value);
+  if (resolved instanceof PDFStream) {
+    if (!seen.has(resolved)) {
+      seen.add(resolved);
+      out.push(resolved);
+    }
+    return;
+  }
+  if (resolved instanceof PDFArray) {
+    for (let i = 0; i < resolved.size(); i += 1) {
+      collectContentStreams(doc, resolved.get(i), out, seen);
     }
   }
+};
 
-  const xObjects = resources.lookupMaybe(PDF_NAME_XOBJECT, PDFDict);
-  if (xObjects !== undefined) {
-    for (const value of xObjects.values()) {
-      const resolved = doc.context.lookup(value);
-      const dict = resolved instanceof PDFStream
-        ? resolved.dict
-        : resolved instanceof PDFDict
-          ? resolved
-          : undefined;
-      if (dict === undefined || visited.has(dict)) continue;
-      visited.add(dict);
-      const smask = dict.lookup(PDF_NAME_SMASK);
-      if (smask !== undefined && !(smask instanceof PDFName && smask.decodeText() === 'None')) return true;
-      const group = dict.lookup(PDF_NAME_GROUP);
-      if (group instanceof PDFDict && isTransparencyGroupDict(group)) return true;
-      const subtype = dict.lookup(PDF_NAME_SUBTYPE);
-      if (subtype instanceof PDFName && subtype.decodeText() === 'Form') {
-        const subResources = dict.lookupMaybe(PDF_NAME_RESOURCES, PDFDict);
-        if (subResources !== undefined && resourcesHaveTransparency(doc, subResources, visited)) return true;
-      }
+const lookupPageResources = (doc: PDFDocument, page: PDFPage): PDFDict | undefined => {
+  const seen = new Set<PDFDict>();
+  let current: PDFDict | undefined = page.node;
+  while (current !== undefined && !seen.has(current)) {
+    seen.add(current);
+    const resourcesRaw = current.get(PDF_NAME_RESOURCES);
+    if (resourcesRaw !== undefined) {
+      const resources = resolvePdfValue(doc, resourcesRaw);
+      if (resources instanceof PDFDict) return resources;
     }
+    const parentRaw: unknown = current.get(PDF_NAME_PARENT);
+    const parent: unknown = parentRaw === undefined ? undefined : resolvePdfValue(doc, parentRaw);
+    current = parent instanceof PDFDict ? parent : undefined;
   }
+  return undefined;
+};
 
-  const patterns = resources.lookupMaybe(PDF_NAME_PATTERN, PDFDict);
-  if (patterns !== undefined) {
-    for (const value of patterns.values()) {
-      const resolved = doc.context.lookup(value);
-      const dict = resolved instanceof PDFStream
-        ? resolved.dict
-        : resolved instanceof PDFDict
-          ? resolved
-          : undefined;
-      if (dict === undefined || visited.has(dict)) continue;
-      visited.add(dict);
-      const group = dict.lookup(PDF_NAME_GROUP);
-      if (group instanceof PDFDict && isTransparencyGroupDict(group)) return true;
-      const subResources = dict.lookupMaybe(PDF_NAME_RESOURCES, PDFDict);
-      if (subResources !== undefined && resourcesHaveTransparency(doc, subResources, visited)) return true;
-    }
-  }
-
+const extGStateDictUsesTransparency = (doc: PDFDocument, gs: PDFDict): boolean => {
+  const ca = resolvePdfValue(doc, gs.get(PDF_NAME_CA));
+  if (ca !== undefined && !(ca instanceof PDFNumber && ca.asNumber() >= 1)) return true;
+  const caUpper = resolvePdfValue(doc, gs.get(PDF_NAME_CA_UPPER));
+  if (caUpper !== undefined && !(caUpper instanceof PDFNumber && caUpper.asNumber() >= 1)) return true;
+  const bm = resolvePdfValue(doc, gs.get(PDF_NAME_BM));
+  if (bm !== undefined && isNonOpaqueBlendMode(bm)) return true;
+  const smask = resolvePdfValue(doc, gs.get(PDF_NAME_SMASK));
+  if (smask !== undefined && !(smask instanceof PDFName && smask.decodeText() === 'None')) return true;
   return false;
 };
 
-const pageUsesTransparency = (page: PDFPage): boolean => {
-  const resources = page.node.Resources();
-  return resourcesHaveTransparency(page.doc, resources, new Set<PDFObject>());
+const xObjectUsesTransparency = (
+  doc: PDFDocument,
+  value: unknown,
+  visited: Set<PDFDict>,
+): boolean => {
+  const resolved = resolvePdfValue(doc, value);
+  const stream = resolved instanceof PDFStream ? resolved : undefined;
+  const dict = stream !== undefined
+    ? stream.dict
+    : resolved instanceof PDFDict
+      ? resolved
+      : undefined;
+  if (dict === undefined || visited.has(dict)) return false;
+  visited.add(dict);
+  const smask = resolvePdfValue(doc, dict.get(PDF_NAME_SMASK));
+  if (smask !== undefined && !(smask instanceof PDFName && smask.decodeText() === 'None')) return true;
+  const group = resolvePdfValue(doc, dict.get(PDF_NAME_GROUP));
+  if (group instanceof PDFDict && isTransparencyGroupDict(group)) return true;
+  const subtype = resolvePdfValue(doc, dict.get(PDF_NAME_SUBTYPE));
+  if (
+    subtype instanceof PDFName
+    && subtype.decodeText() === 'Form'
+    && stream !== undefined
+  ) {
+    const resources = resolvePdfValue(doc, dict.get(PDF_NAME_RESOURCES));
+    return contentStreamUsesTransparency(
+      doc,
+      stream,
+      resources instanceof PDFDict ? resources : undefined,
+      visited,
+    );
+  }
+  return false;
+};
+
+const patternUsesTransparency = (
+  doc: PDFDocument,
+  value: unknown,
+  visited: Set<PDFDict>,
+): boolean => {
+  const resolved = resolvePdfValue(doc, value);
+  if (resolved instanceof PDFDict) return false;
+  if (!(resolved instanceof PDFStream)) return false;
+  const dict = resolved.dict;
+  if (visited.has(dict)) return false;
+  visited.add(dict);
+  const group = resolvePdfValue(doc, dict.get(PDF_NAME_GROUP));
+  if (group instanceof PDFDict && isTransparencyGroupDict(group)) return true;
+  const resources = resolvePdfValue(doc, dict.get(PDF_NAME_RESOURCES));
+  return contentStreamUsesTransparency(
+    doc,
+    resolved,
+    resources instanceof PDFDict ? resources : undefined,
+    visited,
+  );
+};
+
+const contentStreamUsesTransparency = (
+  doc: PDFDocument,
+  stream: PDFStream,
+  resources: PDFDict | undefined,
+  visited: Set<PDFDict>,
+): boolean => {
+  if (resources === undefined) return false;
+  let operations: ReturnType<typeof readContentOperations>;
+  try {
+    operations = readContentOperations(decodeContentStream(stream));
+  } catch {
+    return true;
+  }
+  for (const op of operations) {
+    if (op.kind !== 'operator') continue;
+    if (op.name === 'gs') {
+      const name = op.operands[0]?.kind === 'name' ? op.operands[0].value : undefined;
+      if (name === undefined) continue;
+      const extGStates = resolvePdfValue(doc, resources.get(PDF_NAME_EXTGSTATE));
+      if (!(extGStates instanceof PDFDict)) continue;
+      const gs = resolvePdfValue(doc, extGStates.get(PDFName.of(name)));
+      if (gs instanceof PDFDict && extGStateDictUsesTransparency(doc, gs)) return true;
+      continue;
+    }
+    if (op.name === 'Do') {
+      const name = op.operands[0]?.kind === 'name' ? op.operands[0].value : undefined;
+      if (name === undefined) continue;
+      const xObjects = resolvePdfValue(doc, resources.get(PDF_NAME_XOBJECT));
+      if (!(xObjects instanceof PDFDict)) continue;
+      if (xObjectUsesTransparency(doc, xObjects.get(PDFName.of(name)), visited)) return true;
+      continue;
+    }
+    if (op.name === 'scn' || op.name === 'SCN') {
+      const last = op.operands[op.operands.length - 1];
+      if (last?.kind !== 'name') continue;
+      const patterns = resolvePdfValue(doc, resources.get(PDF_NAME_PATTERN));
+      if (!(patterns instanceof PDFDict)) continue;
+      if (patternUsesTransparency(doc, patterns.get(PDFName.of(last.value)), visited)) return true;
+    }
+  }
+  return false;
+};
+
+const pageDrawnWithTransparency = async (page: PDFPage): Promise<boolean> => {
+  const doc = page.doc;
+  await doc.flush();
+  const resources = lookupPageResources(doc, page);
+  if (resources === undefined) return false;
+  const contentStreams: PDFStream[] = [];
+  collectContentStreams(doc, page.node.get(PDF_NAME_CONTENTS), contentStreams, new Set<PDFStream>());
+  const visited = new Set<PDFDict>();
+  return contentStreams.some((stream) => contentStreamUsesTransparency(doc, stream, resources, visited));
 };
 
 /**
@@ -1713,11 +1827,16 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
           ...(internalSeamXMmList !== undefined && { internalSeamXMmList }),
         });
       }
+      const pageHasDrawnTransparency = x4ctx !== undefined
+        && x4ctx.profile === 'pdfx4'
+        && page.node.get(PDF_NAME_GROUP) === undefined
+        ? await pageDrawnWithTransparency(page)
+        : false;
       if (
         x4ctx !== undefined
         && x4ctx.profile === 'pdfx4'
         && page.node.get(PDF_NAME_GROUP) === undefined
-        && pageUsesTransparency(page)
+        && pageHasDrawnTransparency
       ) {
         const groupDict = pdfDoc.context.obj({
           Type: PDFName.of('Group'),

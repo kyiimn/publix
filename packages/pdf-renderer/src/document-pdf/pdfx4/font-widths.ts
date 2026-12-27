@@ -8,10 +8,12 @@
 
 import {
   extractCffBytes,
-  parseCffDictEntries,
+  parseCffFdSelect,
   parseCffIndex,
+  parseCffPrivateDict,
   parseCffSimpleGlyphNameList,
   parseCffTopDict,
+  type CffIndexInfo,
 } from './cff-parser.js';
 import { findSfntTable, type RuleViolation } from './rules.js';
 
@@ -30,11 +32,8 @@ const PDF_WIDTH_SCALE = 1000;
 const CFF_DEFAULT_FONT_MATRIX_A = 0.001;
 const CFF_HEADER_MIN_SIZE = 4;
 const CFF_MAJOR_V1 = 1;
-const CFF_PRIVATE_DEFAULT_WIDTH_X = 20;
-const CFF_PRIVATE_NOMINAL_WIDTH_X = 21;
 
 const TYPE2_NUM_BYTES_SHORTINT = 28;
-const TYPE2_NUM_BYTES_LONGINT = 29;
 const TYPE2_NUM_BYTES_FIXED = 255;
 const TYPE2_BYTE_ESCAPE = 12;
 const TYPE2_OP_HSTEM = 1;
@@ -53,6 +52,26 @@ const TYPE2_OP_CALLGSUBR = 29;
 const TYPE2_SHORTINT_BIAS = 0x8000;
 const TYPE2_SHORTINT_MODULO = 0x10000;
 const TYPE2_FIXED_DIVISOR = 65536;
+const TYPE2_MAX_SUBR_DEPTH = 10;
+const TYPE2_MAX_STEPS = 4096;
+const TYPE2_SUBR_BIAS_SMALL_LIMIT = 1240;
+const TYPE2_SUBR_BIAS_MEDIUM_LIMIT = 33900;
+const TYPE2_SUBR_BIAS_SMALL = 107;
+const TYPE2_SUBR_BIAS_MEDIUM = 1131;
+const TYPE2_SUBR_BIAS_LARGE = 32768;
+const TYPE2_ESCAPE_DOTSECTION = 0;
+const TYPE2_ESCAPE_ABS = 9;
+const TYPE2_ESCAPE_ADD = 10;
+const TYPE2_ESCAPE_SUB = 11;
+const TYPE2_ESCAPE_DIV = 12;
+const TYPE2_ESCAPE_NEG = 14;
+const TYPE2_ESCAPE_EQ = 15;
+const TYPE2_ESCAPE_DROP = 18;
+const TYPE2_ESCAPE_MUL = 24;
+const TYPE2_ESCAPE_SQRT = 26;
+const TYPE2_ESCAPE_DUP = 27;
+const TYPE2_ESCAPE_EXCH = 28;
+const TYPE2_ESCAPE_INDEX = 29;
 
 /** One PDF CIDFont `/W` width entry. */
 export type CidWidthEntry =
@@ -130,7 +149,8 @@ export const extractSfntGlyphWidths = (fontBytes: Uint8Array): number[] | undefi
   ) {
     return undefined;
   }
-  const metricsBytes = numberOfHMetrics * SFNT_HMTX_RECORD_SIZE;
+  const metricsBytes = numberOfHMetrics * SFNT_HMTX_RECORD_SIZE
+    + (numGlyphs - numberOfHMetrics) * 2;
   if (hmtx.length < metricsBytes) return undefined;
 
   const widths: number[] = [];
@@ -148,65 +168,192 @@ export const extractSfntGlyphWidths = (fontBytes: Uint8Array): number[] | undefi
   return widths;
 };
 
+/**
+ * Computes the Type 2 CharString subroutine bias (Adobe TN #5177 §2.3).
+ *
+ * @param count - Number of subroutines in the INDEX.
+ * @returns Subroutine index bias.
+ * @throws This function does not throw.
+ */
+const computeType2SubrBias = (count: number): number => {
+  if (count < TYPE2_SUBR_BIAS_SMALL_LIMIT) return TYPE2_SUBR_BIAS_SMALL;
+  if (count < TYPE2_SUBR_BIAS_MEDIUM_LIMIT) return TYPE2_SUBR_BIAS_MEDIUM;
+  return TYPE2_SUBR_BIAS_LARGE;
+};
+
+/**
+ * Applies a Type 2 escape (two-byte) stack/arithmetic operator. Returns
+ * `false` when the operator is a drawing operator or unsupported so width
+ * determination remains conservative.
+ *
+ * @param stack - Mutable Type 2 operand stack.
+ * @param operator - Second byte of the escaped operator.
+ * @returns True when the operator was applied and scanning may continue.
+ * @throws This function does not throw.
+ */
+const applyType2EscapeOperator = (stack: number[], operator: number): boolean => {
+  const pop = (): number | undefined => stack.pop();
+  switch (operator) {
+    case TYPE2_ESCAPE_DOTSECTION:
+      return true;
+    case TYPE2_ESCAPE_ABS: {
+      const a = pop();
+      if (a === undefined || !Number.isFinite(a)) return false;
+      stack.push(Math.abs(a));
+      return true;
+    }
+    case TYPE2_ESCAPE_ADD: {
+      const b = pop();
+      const a = pop();
+      if (a === undefined || b === undefined) return false;
+      stack.push(a + b);
+      return true;
+    }
+    case TYPE2_ESCAPE_SUB: {
+      const b = pop();
+      const a = pop();
+      if (a === undefined || b === undefined) return false;
+      stack.push(a - b);
+      return true;
+    }
+    case TYPE2_ESCAPE_DIV: {
+      const b = pop();
+      const a = pop();
+      if (a === undefined || b === undefined || b === 0) return false;
+      stack.push(a / b);
+      return true;
+    }
+    case TYPE2_ESCAPE_NEG: {
+      const a = pop();
+      if (a === undefined) return false;
+      stack.push(-a);
+      return true;
+    }
+    case TYPE2_ESCAPE_EQ: {
+      const b = pop();
+      const a = pop();
+      if (a === undefined || b === undefined) return false;
+      stack.push(a === b ? 1 : 0);
+      return true;
+    }
+    case TYPE2_ESCAPE_DROP: {
+      return pop() !== undefined;
+    }
+    case TYPE2_ESCAPE_MUL: {
+      const b = pop();
+      const a = pop();
+      if (a === undefined || b === undefined) return false;
+      stack.push(a * b);
+      return true;
+    }
+    case TYPE2_ESCAPE_SQRT: {
+      const a = pop();
+      if (a === undefined || a < 0) return false;
+      stack.push(Math.sqrt(a));
+      return true;
+    }
+    case TYPE2_ESCAPE_DUP: {
+      const a = stack[stack.length - 1];
+      if (a === undefined) return false;
+      stack.push(a);
+      return true;
+    }
+    case TYPE2_ESCAPE_EXCH: {
+      const b = pop();
+      const a = pop();
+      if (a === undefined || b === undefined) return false;
+      stack.push(b, a);
+      return true;
+    }
+    case TYPE2_ESCAPE_INDEX: {
+      const rawIndex = pop();
+      if (rawIndex === undefined || !Number.isFinite(rawIndex)) return false;
+      const index = Math.trunc(rawIndex);
+      const sourceIndex = stack.length - 1 - index;
+      if (sourceIndex < 0 || sourceIndex >= stack.length) return false;
+      stack.push(stack[sourceIndex] ?? 0);
+      return true;
+    }
+    default:
+      return false;
+  }
+};
+
+/**
+ * Resolves the width of a Type 2 CharString, executing local/global
+ * subroutines with TN #5177 bias and call-depth/step limits.
+ *
+ * @param bytes - Main charstring bytes.
+ * @param nominalWidthX - Private DICT `nominalWidthX`.
+ * @param defaultWidthX - Private DICT `defaultWidthX`.
+ * @param subrs - Optional local and global Subrs INDEXes.
+ * @returns Width in unscaled charstring units, or `undefined` when undeterminable/unsupported.
+ * @throws This function does not throw.
+ */
 const resolveType2CharStringWidth = (
   bytes: Uint8Array,
   nominalWidthX: number,
   defaultWidthX: number,
+  subrs?: { globalSubrs?: CffIndexInfo; localSubrs?: CffIndexInfo },
 ): number | undefined => {
   const stack: number[] = [];
-  let i = 0;
-  while (i < bytes.length) {
-    const b0 = bytes[i] ?? 0;
-    if (b0 === TYPE2_NUM_BYTES_SHORTINT) {
-      if (i + 3 > bytes.length) return undefined;
-      const raw = ((bytes[i + 1] ?? 0) << 8) | (bytes[i + 2] ?? 0);
-      stack.push(raw >= TYPE2_SHORTINT_BIAS ? raw - TYPE2_SHORTINT_MODULO : raw);
-      i += 3;
+  const frames: Array<{ bytes: Uint8Array; pos: number }> = [{ bytes, pos: 0 }];
+  let steps = 0;
+
+  while (frames.length > 0) {
+    steps += 1;
+    if (steps > TYPE2_MAX_STEPS) return undefined;
+    const frame = frames[frames.length - 1];
+    if (frame === undefined) return undefined;
+    if (frame.pos >= frame.bytes.length) {
+      if (frames.length === 1) return undefined;
+      frames.pop();
       continue;
     }
-    if (b0 === TYPE2_NUM_BYTES_LONGINT) {
-      if (i + 5 > bytes.length) return undefined;
-      const raw =
-        (((bytes[i + 1] ?? 0) << 24)
-          | ((bytes[i + 2] ?? 0) << 16)
-          | ((bytes[i + 3] ?? 0) << 8)
-          | (bytes[i + 4] ?? 0)) >> 0;
-      stack.push(raw);
-      i += 5;
+    const b0 = frame.bytes[frame.pos] ?? 0;
+    if (b0 === TYPE2_NUM_BYTES_SHORTINT) {
+      if (frame.pos + 3 > frame.bytes.length) return undefined;
+      const raw = ((frame.bytes[frame.pos + 1] ?? 0) << 8) | (frame.bytes[frame.pos + 2] ?? 0);
+      stack.push(raw >= TYPE2_SHORTINT_BIAS ? raw - TYPE2_SHORTINT_MODULO : raw);
+      frame.pos += 3;
       continue;
     }
     if (b0 === TYPE2_NUM_BYTES_FIXED) {
-      if (i + 5 > bytes.length) return undefined;
+      if (frame.pos + 5 > frame.bytes.length) return undefined;
       const raw =
-        (((bytes[i + 1] ?? 0) << 24)
-          | ((bytes[i + 2] ?? 0) << 16)
-          | ((bytes[i + 3] ?? 0) << 8)
-          | (bytes[i + 4] ?? 0)) >> 0;
+        (((frame.bytes[frame.pos + 1] ?? 0) << 24)
+          | ((frame.bytes[frame.pos + 2] ?? 0) << 16)
+          | ((frame.bytes[frame.pos + 3] ?? 0) << 8)
+          | (frame.bytes[frame.pos + 4] ?? 0)) >> 0;
       stack.push(raw / TYPE2_FIXED_DIVISOR);
-      i += 5;
+      frame.pos += 5;
       continue;
     }
     if (b0 >= 32 && b0 <= 246) {
       stack.push(b0 - 139);
-      i += 1;
+      frame.pos += 1;
       continue;
     }
     if (b0 >= 247 && b0 <= 250) {
-      if (i + 2 > bytes.length) return undefined;
-      stack.push((b0 - 247) * 256 + (bytes[i + 1] ?? 0) + 108);
-      i += 2;
+      if (frame.pos + 2 > frame.bytes.length) return undefined;
+      stack.push((b0 - 247) * 256 + (frame.bytes[frame.pos + 1] ?? 0) + 108);
+      frame.pos += 2;
       continue;
     }
     if (b0 >= 251 && b0 <= 254) {
-      if (i + 2 > bytes.length) return undefined;
-      stack.push(-(b0 - 251) * 256 - (bytes[i + 1] ?? 0) - 108);
-      i += 2;
+      if (frame.pos + 2 > frame.bytes.length) return undefined;
+      stack.push(-(b0 - 251) * 256 - (frame.bytes[frame.pos + 1] ?? 0) - 108);
+      frame.pos += 2;
       continue;
     }
     if (b0 === TYPE2_BYTE_ESCAPE) {
-      return undefined;
+      if (frame.pos + 1 >= frame.bytes.length) return undefined;
+      const escapeOperator = frame.bytes[frame.pos + 1] ?? -1;
+      frame.pos += 2;
+      if (!applyType2EscapeOperator(stack, escapeOperator)) return undefined;
+      continue;
     }
-    i += 1;
+    frame.pos += 1;
     switch (b0) {
       case TYPE2_OP_HSTEM:
       case TYPE2_OP_VSTEM:
@@ -234,18 +381,36 @@ const resolveType2CharStringWidth = (
         if (stack.length === 0 || stack.length === 4) return defaultWidthX;
         return undefined;
       }
-      case TYPE2_OP_CALLSUBR:
-      case TYPE2_OP_CALLGSUBR:
-      case TYPE2_OP_RETURN:
-        return undefined;
-      default: {
-        // hlineto/vlineto/rlineto etc. are variable-argument ops; width is
-        // present when the first operand count differs by one from expected.
-        if (stack.length > 0 && stack.length % 2 === 1) {
-          return nominalWidthX + (stack[0] ?? 0);
+      case TYPE2_OP_CALLSUBR: {
+        const relativeIndex = stack.pop();
+        const localSubrs = subrs?.localSubrs;
+        if (relativeIndex === undefined || !Number.isFinite(relativeIndex) || localSubrs === undefined) {
+          return undefined;
         }
-        return stack.length === 0 ? defaultWidthX : undefined;
+        const index = Math.trunc(relativeIndex) + computeType2SubrBias(localSubrs.count);
+        const subroutine = localSubrs.getItem(index);
+        if (subroutine === undefined || frames.length - 1 >= TYPE2_MAX_SUBR_DEPTH) return undefined;
+        frames.push({ bytes: subroutine, pos: 0 });
+        break;
       }
+      case TYPE2_OP_CALLGSUBR: {
+        const relativeIndex = stack.pop();
+        const globalSubrs = subrs?.globalSubrs;
+        if (relativeIndex === undefined || !Number.isFinite(relativeIndex) || globalSubrs === undefined) {
+          return undefined;
+        }
+        const index = Math.trunc(relativeIndex) + computeType2SubrBias(globalSubrs.count);
+        const subroutine = globalSubrs.getItem(index);
+        if (subroutine === undefined || frames.length - 1 >= TYPE2_MAX_SUBR_DEPTH) return undefined;
+        frames.push({ bytes: subroutine, pos: 0 });
+        break;
+      }
+      case TYPE2_OP_RETURN:
+        if (frames.length === 1) return undefined;
+        frames.pop();
+        break;
+      default:
+        return undefined;
     }
   }
   return undefined;
@@ -286,33 +451,79 @@ export const extractCffGlyphWidths = (cffBytes: Uint8Array): number[] | undefine
   const charStringsIndex = parseCffIndex(cff, topDict.charStringsOffset);
   if (charStringsIndex === undefined || charStringsIndex.count < 1) return undefined;
 
-  let defaultWidthX = 0;
-  let nominalWidthX = 0;
+  const globalSubrsIndex = parseCffIndex(cff, stringIndex.nextOffset);
+  if (globalSubrsIndex === undefined) return undefined;
+
+  type WidthContext = {
+    defaultWidthX: number;
+    nominalWidthX: number;
+    localSubrs?: CffIndexInfo;
+    pdfScale: number;
+  };
+  const topPrivate = topDict.privateOffset !== undefined && topDict.privateSize !== undefined
+    ? parseCffPrivateDict(cff, topDict.privateOffset, topDict.privateSize)
+    : { defaultWidthX: 0, nominalWidthX: 0 };
+  const topFontMatrixA = topDict.fontMatrix?.[0];
+  const topContext: WidthContext = {
+    defaultWidthX: topPrivate.defaultWidthX,
+    nominalWidthX: topPrivate.nominalWidthX,
+    ...(topPrivate.localSubrs !== undefined && { localSubrs: topPrivate.localSubrs }),
+    pdfScale: (topFontMatrixA ?? CFF_DEFAULT_FONT_MATRIX_A) * PDF_WIDTH_SCALE,
+  };
+
+  let fdSelect: Uint8Array | undefined;
+  let fdContexts: WidthContext[] | undefined;
   if (
-    topDict.privateOffset !== undefined
-    && topDict.privateSize !== undefined
-    && topDict.privateOffset + topDict.privateSize <= cff.length
+    topDict.isCidKeyed
+    && topDict.fdArrayOffset !== undefined
+    && topDict.fdSelectOffset !== undefined
   ) {
-    const privateDict = cff.subarray(topDict.privateOffset, topDict.privateOffset + topDict.privateSize);
-    for (const { operator, operands } of parseCffDictEntries(privateDict)) {
-      if (operator === CFF_PRIVATE_DEFAULT_WIDTH_X && operands.length > 0) {
-        const value = operands[0];
-        if (value !== undefined && Number.isFinite(value)) defaultWidthX = value;
-      } else if (operator === CFF_PRIVATE_NOMINAL_WIDTH_X && operands.length > 0) {
-        const value = operands[0];
-        if (value !== undefined && Number.isFinite(value)) nominalWidthX = value;
-      }
+    const fdArrayIndex = parseCffIndex(cff, topDict.fdArrayOffset);
+    if (fdArrayIndex === undefined || fdArrayIndex.count < 1) return undefined;
+    fdSelect = parseCffFdSelect(cff, topDict.fdSelectOffset, charStringsIndex.count);
+    if (fdSelect === undefined) return undefined;
+    fdContexts = [];
+    for (let fdIndex = 0; fdIndex < fdArrayIndex.count; fdIndex += 1) {
+      const fdBytes = fdArrayIndex.getItem(fdIndex);
+      if (fdBytes === undefined) return undefined;
+      const fdDict = parseCffTopDict(fdBytes);
+      const fdPrivate = fdDict.privateOffset !== undefined && fdDict.privateSize !== undefined
+        ? parseCffPrivateDict(cff, fdDict.privateOffset, fdDict.privateSize)
+        : { defaultWidthX: 0, nominalWidthX: 0 };
+      const fdFontMatrixA = fdDict.fontMatrix?.[0];
+      const pdfScale = fdFontMatrixA !== undefined
+        ? (topFontMatrixA ?? 1) * fdFontMatrixA * PDF_WIDTH_SCALE
+        : (topFontMatrixA ?? CFF_DEFAULT_FONT_MATRIX_A) * PDF_WIDTH_SCALE;
+      fdContexts.push({
+        defaultWidthX: fdPrivate.defaultWidthX,
+        nominalWidthX: fdPrivate.nominalWidthX,
+        ...(fdPrivate.localSubrs !== undefined && { localSubrs: fdPrivate.localSubrs }),
+        pdfScale,
+      });
     }
   }
-  const fontMatrixA = topDict.fontMatrix?.[0] ?? CFF_DEFAULT_FONT_MATRIX_A;
-  const pdfScale = fontMatrixA * PDF_WIDTH_SCALE;
 
   const widths: number[] = [];
   for (let gid = 0; gid < charStringsIndex.count; gid += 1) {
     const charString = charStringsIndex.getItem(gid);
     if (charString === undefined) return undefined;
-    const width = resolveType2CharStringWidth(charString, nominalWidthX, defaultWidthX);
-    widths.push(width === undefined ? Number.NaN : width * pdfScale);
+    let context = topContext;
+    if (fdContexts !== undefined && fdSelect !== undefined) {
+      const fdIndex = fdSelect[gid];
+      const selected = fdIndex === undefined ? undefined : fdContexts[fdIndex];
+      if (selected === undefined) return undefined;
+      context = selected;
+    }
+    const width = resolveType2CharStringWidth(
+      charString,
+      context.nominalWidthX,
+      context.defaultWidthX,
+      {
+        globalSubrs: globalSubrsIndex,
+        ...(context.localSubrs !== undefined && { localSubrs: context.localSubrs }),
+      },
+    );
+    widths.push(width === undefined ? Number.NaN : width * context.pdfScale);
   }
   return widths;
 };

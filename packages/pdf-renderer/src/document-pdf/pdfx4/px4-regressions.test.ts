@@ -1545,5 +1545,163 @@ describe('WP-05: ISO 15930-7 detail compliance', () => {
       { plate: 'Cyan', content: '/CS1 cs 1 scn 0 0 10 10 re f' },
     ]);
     expect(singlePlate.violations.some((v) => v.ruleId === 'R-PRESEPARATED')).toBe(false);
+
+    const specialAll = await makeDoc([
+      { plate: 'All', content: '/CS1 cs 1 scn 0 0 10 10 re f' },
+      { plate: 'Cyan', content: '/CS1 cs 1 scn 0 0 10 10 re f' },
+    ]);
+    expect(specialAll.violations.some((v) => v.ruleId === 'R-PRESEPARATED')).toBe(false);
+
+    const specialNone = await makeDoc([
+      { plate: 'None', content: '/CS1 cs 1 scn 0 0 10 10 re f' },
+      { plate: 'Cyan', content: '/CS1 cs 1 scn 0 0 10 10 re f' },
+    ]);
+    expect(specialNone.violations.some((v) => v.ruleId === 'R-PRESEPARATED')).toBe(false);
+  });
+});
+
+describe('FC-08 / FC-10 / FC-11: finalization edge cases', () => {
+  it('treats /AS null as absent, trims duplicate /Name, and resolves indirect Array refs in /Order', async () => {
+    const buildWithConfig = async (
+      configEntries: Record<string, RuleNode>,
+      configs?: RuleNode,
+    ): Promise<WalkPdfResult> => {
+      const objects: NodeStore = new Map();
+      objects.set('10 0 R', ocgDict('Layer 1'));
+      objects.set('11 0 R', ocgDict('Layer 2'));
+      objects.set('12 0 R', rArr([rRef('10 0 R')]));
+      const catalog = buildWalkerCatalog(objects, [{
+        entries: { Type: rName('Page') },
+        resources: rDict({}),
+      }], {
+        catalogEntries: {
+          OCProperties: rDict({
+            OCGs: rArr([rRef('10 0 R'), rRef('11 0 R')]),
+            D: rDict(configEntries),
+            ...(configs !== undefined && { Configs: configs }),
+          }),
+        },
+      });
+      return walkPdfDocument(catalog, makeNodeReader(objects), { mode: 'final' });
+    };
+
+    const asNull = await buildWithConfig({
+      Name: rStr('Default'),
+      AS: { kind: 'null' },
+      Order: rArr([rRef('10 0 R'), rRef('11 0 R')]),
+    });
+    expect(ocViolations(asNull).filter((v) => v.message.includes('/AS'))).toEqual([]);
+
+    const duplicateTrimmed = await buildWithConfig(
+      { Name: rStr(' Same ') },
+      rArr([rDict({ Name: rStr('Same') })]),
+    );
+    expect(ocViolations(duplicateTrimmed).some((v) => v.message.includes('Duplicate OCProperties configuration /Name'))).toBe(true);
+
+    const indirectOrder = await buildWithConfig({
+      Name: rStr('Default'),
+      Order: rArr([rRef('12 0 R'), rArr([rRef('11 0 R')])]),
+    });
+    expect(ocViolations(indirectOrder).filter((v) => v.message.includes('/Order'))).toEqual([]);
+  });
+
+  it('rejects /Group null and /Group /CS null when a page uses transparency', async () => {
+    const buildDoc = async (group: RuleNode | undefined): Promise<WalkPdfResult> => {
+      const objects: NodeStore = new Map();
+      objects.set('20 0 R', rDict({ Type: rName('ExtGState'), ca: rNum(0.5) }));
+      objects.set('30 0 R', rStream({}, Buffer.from('/GS1 gs 0 0 1 1 re f', 'latin1')));
+      const catalog = buildWalkerCatalog(objects, [{
+        entries: {
+          Type: rName('Page'),
+          Contents: rRef('30 0 R'),
+          ...(group !== undefined && { Group: group }),
+        },
+        resources: rDict({ ExtGState: rDict({ GS1: rRef('20 0 R') }) }),
+      }]);
+      return walkPdfDocument(catalog, makeNodeReader(objects), { mode: 'final' });
+    };
+
+    const groupNull = await buildDoc({ kind: 'null' });
+    expect(groupNull.violations.some((v) => v.ruleId === 'R-GROUP' && v.message.includes('without a page-level /Group'))).toBe(true);
+
+    const csNull = await buildDoc(rDict({
+      Type: rName('Group'),
+      S: rName('Transparency'),
+      CS: { kind: 'null' },
+    }));
+    expect(csNull.violations.some((v) => v.ruleId === 'R-GROUP' && v.message.includes('must specify a /CS'))).toBe(true);
+  });
+
+  it('accepts Filespec without /Type in file contexts and requires non-empty /EF dictionaries', async () => {
+    const objects: NodeStore = new Map();
+    objects.set('40 0 R', rDict({ F: rStr('no-type-missing.pdf') }));
+    objects.set('41 0 R', rDict({
+      Type: rName('Filespec'),
+      F: rStr('empty-ef.pdf'),
+      EF: rDict({}),
+    }));
+    objects.set('42 0 R', rDict({
+      Type: rName('Filespec'),
+      F: rStr('ok.pdf'),
+      EF: rDict({ F: rRef('43 0 R') }),
+    }));
+    objects.set('43 0 R', rStream({ Type: rName('EmbeddedFile') }, Buffer.from('data')));
+    const catalog = buildWalkerCatalog(objects, [{
+      entries: { Type: rName('Page') },
+      resources: rDict({}),
+    }], {
+      catalogEntries: {
+        Names: rDict({
+          EmbeddedFiles: rDict({
+            Kids: rArr([rDict({
+              Names: rArr([
+                rStr('missing'), rRef('40 0 R'),
+                rStr('empty'), rRef('41 0 R'),
+                rStr('ok'), rRef('42 0 R'),
+              ]),
+            })]),
+          }),
+        }),
+      },
+    });
+    const result = await walkPdfDocument(catalog, makeNodeReader(objects), { mode: 'final' });
+    const efViolations = result.violations.filter((v) => v.ruleId === 'R-FILESPEC-EF');
+    expect(efViolations).toHaveLength(2);
+    expect(efViolations.some((v) => v.objectRef?.includes('/Names[0]'))).toBe(true);
+    expect(efViolations.some((v) => v.objectRef?.endsWith('/EF'))).toBe(true);
+  });
+
+  it('uses outputIntentColorSpace when validating TrapNet /PCM', async () => {
+    const makeTrapNet = async (options: { outputIntentColorSpace?: string }) => {
+      const objects: NodeStore = new Map();
+      objects.set('30 0 R', rDict({
+        Type: rName('Annot'),
+        Subtype: rName('TrapNet'),
+        AP: rDict({
+          N: rStream({
+            Type: rName('XObject'),
+            Subtype: rName('Form'),
+            PCM: rName('DeviceGray'),
+            Resources: rDict({}),
+          }, Buffer.from('q Q', 'latin1')),
+        }),
+      }));
+      const catalog = buildWalkerCatalog(objects, [{
+        entries: { Type: rName('Page'), Annots: rArr([rRef('30 0 R')]) },
+        resources: rDict({}),
+      }]);
+      return walkPdfDocument(catalog, makeNodeReader(objects), {
+        mode: 'final',
+        allowNonPrintingAnnots: true,
+        ...(options.outputIntentColorSpace !== undefined && {
+          outputIntentColorSpace: options.outputIntentColorSpace,
+        }),
+      });
+    };
+
+    expect((await makeTrapNet({ outputIntentColorSpace: 'DeviceGray' }))
+      .violations.filter((v) => v.ruleId === 'R-TRAPNET')).toEqual([]);
+    expect((await makeTrapNet({}))
+      .violations.some((v) => v.ruleId === 'R-TRAPNET' && v.message.includes('/DeviceCMYK'))).toBe(true);
   });
 });

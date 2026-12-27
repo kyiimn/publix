@@ -853,14 +853,17 @@ describe('WP-10 ~ WP-13: raster alpha, legacy .ai/.ps, grayscale, EXIF, multi-fr
     }
   });
 
-  it('WP-13: warns for multi-frame non-PSD rasters and not for single-frame or PSD', async () => {
+  it('FC-06: identifies frame [0] only and warns for multi-frame non-PSD rasters via ping', async () => {
     const outPath = join(testOutDir, 'multiframe.pdf');
     const runWithFrames = async (inputPath: string, frames: string) => {
       mocks.calls.length = 0;
       mocks.warnCalls.length = 0;
       mocks.impl = async (command, args) => {
         if (command === 'magick' && args[0] === 'identify') {
-          return { stdout: `\nGray\n${frames}`, stderr: '' };
+          if (args.includes('-ping')) {
+            return { stdout: `${frames}\n${frames}\n`, stderr: '' };
+          }
+          return { stdout: '\nGray\n', stderr: '' };
         }
         await writeMockOutput(command, args);
         return { stdout: '', stderr: '' };
@@ -870,12 +873,34 @@ describe('WP-10 ~ WP-13: raster alpha, legacy .ai/.ps, grayscale, EXIF, multi-fr
       });
     };
 
-    await runWithFrames('/in.tif', '3');
+    await runWithFrames('/in.tif', '2');
+    const tifIdentifyCalls = mocks.calls.filter(
+      (call) => call.command === 'magick' && call.args[0] === 'identify',
+    );
+    expect(tifIdentifyCalls).toHaveLength(2);
+    expect(tifIdentifyCalls[0]?.args).toEqual([
+      'identify',
+      '-format',
+      '%[profiles]\n%[colorspace]\n',
+      `${resolve('/in.tif')}[0]`,
+    ]);
+    expect(tifIdentifyCalls[1]?.args).toEqual([
+      'identify',
+      '-ping',
+      '-format',
+      '%n\n',
+      resolve('/in.tif'),
+    ]);
     expect(mocks.warnCalls.some((call) =>
       String(call[0]) === 'Multi-frame raster image detected; only first frame [0] will be embedded'
     )).toBe(true);
 
     await runWithFrames('/in.psd', '3');
+    const psdIdentifyCalls = mocks.calls.filter(
+      (call) => call.command === 'magick' && call.args[0] === 'identify',
+    );
+    expect(psdIdentifyCalls).toHaveLength(1);
+    expect(psdIdentifyCalls[0]?.args[3]).toBe(`${resolve('/in.psd')}[0]`);
     expect(mocks.warnCalls.some((call) =>
       String(call[0]) === 'Multi-frame raster image detected; only first frame [0] will be embedded'
     )).toBe(false);

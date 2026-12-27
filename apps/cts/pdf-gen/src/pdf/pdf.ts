@@ -9,6 +9,7 @@ import type { PrintStatus } from '@publix/cts-db';
 import { fetchPrintControl, type PrintControlTarget } from '../lib/print-control.js';
 import { storage } from '../lib/storage.js';
 import { parseOutputTarget, buildFilename, updateStatus, updateStatusWithError, sleep } from '../lib/output-target.js';
+import { resolveExecLimits } from '../lib/exec-limits.js';
 
 const logger = createLogger('Pdf');
 const execFileAsync = promisify(execFile);
@@ -22,21 +23,13 @@ const GS_TIMEOUT_ENV = 'PDF_GS_TIMEOUT_MS';
 /** Environment variable overriding the Ghostscript output buffer limit (bytes). */
 const GS_MAX_BUFFER_ENV = 'PDF_GS_MAX_BUFFER_BYTES';
 
-/**
- * Reads a positive integer environment override, falling back to a default
- * when the variable is unset, non-numeric, or non-positive.
- *
- * @param name - Environment variable name.
- * @param defaultValue - Fallback value when the override is absent or invalid.
- * @returns Positive integer setting value.
- * @throws This function does not throw.
- */
-const parsePositiveIntegerEnv = (name: string, defaultValue: number): number => {
-  const raw = process.env[name]?.trim();
-  if (raw === undefined || raw === '' || !/^\d+$/.test(raw)) return defaultValue;
-  const parsed = Number(raw);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : defaultValue;
-};
+const getPdfGsExecOptions = () => resolveExecLimits({
+  timeoutEnv: GS_TIMEOUT_ENV,
+  maxBufferEnv: GS_MAX_BUFFER_ENV,
+  defaultTimeoutMs: DEFAULT_GS_TIMEOUT_MS,
+  defaultMaxBufferBytes: DEFAULT_GS_MAX_BUFFER_BYTES,
+  logger,
+});
 
 /**
  * Generates a PC RGB PDF from the stored press PDF via Ghostscript, optionally
@@ -82,10 +75,7 @@ export const generatePcPdf = async (target: PrintControlTarget): Promise<void> =
   logger.log('Generating PC PDF via Ghostscript', { uid: target.uid });
   let pdfBuffer: Buffer;
   try {
-    await execFileAsync('gs', gsArgs, {
-      timeout: parsePositiveIntegerEnv(GS_TIMEOUT_ENV, DEFAULT_GS_TIMEOUT_MS),
-      maxBuffer: parsePositiveIntegerEnv(GS_MAX_BUFFER_ENV, DEFAULT_GS_MAX_BUFFER_BYTES),
-    });
+    await execFileAsync('gs', gsArgs, getPdfGsExecOptions());
     pdfBuffer = await readFile(tempOutputPath);
   } finally {
     await quietUnlinkAsync(tempOutputPath);

@@ -221,7 +221,7 @@ const stripUnusedIccColorSpaces = (doc: PDFDocument): number => {
  * @param doc - Owning `PDFDocument`.
  * @param raw - Direct or indirect `/CS` entry.
  * @param inputPath - Source artwork path for error messages.
- * @returns Family tag (`'CMYK'`, `'Gray'`, `'RGB'`, `'Lab'`, or canonical serialization), or `undefined`.
+ * @returns Family tag (`'CMYK'`, `'Gray'`, `'RGB'`, `'Lab'`, or `'Unknown'`), or `undefined`.
  * @throws {Error} When an `/ICCBased` stream cannot be decoded or contains an invalid ICC profile.
  */
 type GroupColorSpaceFamily = 'CMYK' | 'Gray' | 'RGB' | 'Lab' | 'Unknown';
@@ -665,7 +665,7 @@ const isOpaqueBlendMode = (
 const isResourcesDictOpaque = (
   resources: PDFDict,
   context: PDFDocument['context'],
-  visited: Set<PDFRef>,
+  visited: Set<string>,
 ): boolean => {
   const extGStateRaw = resources.get(PDF_NAME_EXTGSTATE);
   if (extGStateRaw !== undefined) {
@@ -699,8 +699,9 @@ const isResourcesDictOpaque = (
     if (xObjects === undefined) return false;
     for (const [, value] of xObjects.entries()) {
       if (value instanceof PDFRef) {
-        if (visited.has(value)) continue;
-        visited.add(value);
+        const key = value.toString();
+        if (visited.has(key)) continue;
+        visited.add(key);
       }
       const xobj = context.lookup(value);
       if (!(xobj instanceof PDFStream)) return false;
@@ -724,11 +725,13 @@ const isResourcesDictOpaque = (
     if (patterns === undefined) return false;
     for (const [, value] of patterns.entries()) {
       if (value instanceof PDFRef) {
-        if (visited.has(value)) continue;
-        visited.add(value);
+        const key = value.toString();
+        if (visited.has(key)) continue;
+        visited.add(key);
       }
       const pattern = context.lookup(value);
-      if (!(pattern instanceof PDFStream)) continue;
+      if (pattern instanceof PDFDict) continue;
+      if (!(pattern instanceof PDFStream)) return false;
       const patternType = pattern.dict.lookup(PDF_NAME_PATTERNTYPE);
       const isTilingPattern = patternType === undefined
         || (patternType instanceof PDFNumber && patternType.asNumber() === 1);
@@ -761,7 +764,7 @@ export const isOpaquePageWithoutTransparency = (origDoc: PDFDocument): boolean =
   if (page === undefined) return false;
   const resources = lookupInheritedPageResources(page.node, origDoc.context);
   if (resources === undefined) return true;
-  return isResourcesDictOpaque(resources, origDoc.context, new Set<PDFRef>());
+  return isResourcesDictOpaque(resources, origDoc.context, new Set<string>());
 };
 
 /**
@@ -796,9 +799,11 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
   try {
     const ext = extname(inputPath).toLowerCase();
     const isPdfCompatibleAi = ext === '.ai' && (await isPdfCompatibleFile(inputPath));
+    const x4Artwork = options.artwork?.pdfx4;
+    const effectiveRejectLegacyAi = x4Artwork?.rejectLegacyAi ?? options.rejectLegacyAi;
     // Legacy non-PDF `.ai` files are bypassed by `inspectArtworkFileRgb` and go through ImageMagick.
     if (ext === '.ai' && !isPdfCompatibleAi) {
-      const rejectLegacyAi = options.rejectLegacyAi ?? false;
+      const rejectLegacyAi = effectiveRejectLegacyAi ?? false;
       logger.warn(
         rejectLegacyAi
           ? 'Rejecting non-PDF legacy .ai file in PDF/X-4 mode'
@@ -820,7 +825,7 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
     if (origPdfDoc === undefined) {
       await inspectArtworkFileRgb(
         inputPath,
-        options.rejectLegacyAi !== undefined ? { rejectLegacyAi: options.rejectLegacyAi } : undefined,
+        effectiveRejectLegacyAi !== undefined ? { rejectLegacyAi: effectiveRejectLegacyAi } : undefined,
       );
     }
 
@@ -828,8 +833,6 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
 
     logger.debug('Image meta', { inputPath, pixelWidth, pixelHeight, dpi });
 
-    const x4Artwork = options.artwork?.pdfx4;
-    const effectiveRejectLegacyAi = x4Artwork?.rejectLegacyAi ?? options.rejectLegacyAi;
     const convertPdfx4 = x4Artwork !== undefined
       && effectiveRejectLegacyAi !== undefined
       && x4Artwork.rejectLegacyAi === undefined

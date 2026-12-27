@@ -9,7 +9,21 @@ const mocks = vi.hoisted(() => ({
   loadOutputIntent: vi.fn(),
   resolveIccDir: vi.fn(() => "/mock/icc"),
   disconnect: vi.fn(async () => undefined),
+  loggerWarn: vi.fn(),
 }));
+
+vi.mock("@publix/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@publix/core")>();
+  return {
+    ...actual,
+    createLogger: () => ({
+      debug: vi.fn(),
+      log: vi.fn(),
+      warn: mocks.loggerWarn,
+      error: vi.fn(),
+    }),
+  };
+});
 
 vi.mock("@publix/pdf-renderer", () => ({
   createLocalFileBookDataSourceAdapter: mocks.createAdapter,
@@ -130,6 +144,20 @@ describe("WP-17: render-pubxbook-cli PDF/X flags", () => {
       "--company", "comp-1",
       "--spot-color-policy", "invalid",
     ])).toThrow(/spot-color-policy/);
+  });
+
+  it("FC-15: warns when --spot-color-policy is passed without --pdfx4/--pdfx1a", () => {
+    mocks.loggerWarn.mockClear();
+    const parsed = parseArgs([
+      "--book", "tmp/book.pubxbook",
+      "--out", "tmp/out.pdf",
+      "--company", "comp-1",
+      "--spot-color-policy", "preserve",
+    ]);
+    expect(parsed.spotColorPolicy).toBe("preserve");
+    expect(mocks.loggerWarn).toHaveBeenCalledWith(
+      "--spot-color-policy has no effect without --pdfx4 or --pdfx1a",
+    );
   });
 
   it("loads the output intent and forwards pdfx/pdfx1a options to generateBookPdf", async () => {

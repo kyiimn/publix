@@ -6,6 +6,20 @@ import { join } from 'node:path';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { PrintControlTarget } from '../lib/print-control.js';
 
+const mockLoggerWarn = vi.hoisted(() => vi.fn());
+vi.mock('@publix/core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@publix/core')>();
+  return {
+    ...actual,
+    createLogger: () => ({
+      debug: vi.fn(),
+      log: vi.fn(),
+      warn: mockLoggerWarn,
+      error: vi.fn(),
+    }),
+  };
+});
+
 const mockFetchPrintControl = vi.fn();
 const mockReadPrintControlFile = vi.fn();
 const mockGenerateDocumentPdf = vi.fn();
@@ -1334,6 +1348,51 @@ describe('WP-16: assumeSrgbForUntaggedRgb / rejectLegacyAi propagation', () => {
         assumeSrgbForUntaggedRgb: true,
         rejectLegacyAi: true,
       }));
+    } finally {
+      if (prevAssume === undefined) delete process.env.PDFX4_ASSUME_SRGB_FOR_UNTAGGED_RGB;
+      else process.env.PDFX4_ASSUME_SRGB_FOR_UNTAGGED_RGB = prevAssume;
+      if (prevReject === undefined) delete process.env.PDFX4_REJECT_LEGACY_AI;
+      else process.env.PDFX4_REJECT_LEGACY_AI = prevReject;
+    }
+  });
+
+  it('FC-13: parses trimmed/case-insensitive boolean env values and warns on invalid values', async () => {
+    mockParseOutputTarget.mockReturnValue({ type: 'LOCAL', filename: 'press' });
+    mockLoadPdfx4OutputIntent.mockResolvedValue({ outputConditionIdentifier: 'FOGRA39', iccProfile: new Uint8Array([1]) });
+    mockGenerateDocumentPdf.mockResolvedValue({ pdfPath: '/tmp/x4-bool.pdf', pageCount: 1 });
+    const prevAssume = process.env.PDFX4_ASSUME_SRGB_FOR_UNTAGGED_RGB;
+    const prevReject = process.env.PDFX4_REJECT_LEGACY_AI;
+    try {
+      delete process.env.PDFX4_REJECT_LEGACY_AI;
+      const cases: Array<[string, boolean]> = [
+        [' true ', true],
+        ['TRUE', true],
+        ['1', true],
+        ['false', false],
+        ['0', false],
+        [' FAlSe ', false],
+      ];
+      for (const [rawValue, expected] of cases) {
+        process.env.PDFX4_ASSUME_SRGB_FOR_UNTAGGED_RGB = rawValue;
+        mockGenerateDocumentPdf.mockClear();
+        await generatePressPdf(targetWithPdfx());
+        const renderArg = mockGenerateDocumentPdf.mock.calls[0]?.[0] as { pdfx?: Record<string, unknown> };
+        expect(renderArg.pdfx?.assumeSrgbForUntaggedRgb).toBe(expected);
+      }
+
+      process.env.PDFX4_ASSUME_SRGB_FOR_UNTAGGED_RGB = 'invalid';
+      mockGenerateDocumentPdf.mockClear();
+      await generatePressPdf(targetWithPdfx());
+      const renderArg = mockGenerateDocumentPdf.mock.calls[0]?.[0] as { pdfx?: Record<string, unknown> };
+      expect(renderArg.pdfx?.assumeSrgbForUntaggedRgb).toBe(true);
+      expect(mockLoggerWarn).toHaveBeenCalledWith(
+        'Invalid boolean environment variable; falling back to default',
+        expect.objectContaining({
+          envName: 'PDFX4_ASSUME_SRGB_FOR_UNTAGGED_RGB',
+          value: 'invalid',
+          defaultValue: true,
+        }),
+      );
     } finally {
       if (prevAssume === undefined) delete process.env.PDFX4_ASSUME_SRGB_FOR_UNTAGGED_RGB;
       else process.env.PDFX4_ASSUME_SRGB_FOR_UNTAGGED_RGB = prevAssume;

@@ -1038,16 +1038,16 @@ const validateInfo = async (
  * @param reader - Streaming PDF node reader.
  * @param catalog - Document catalog node.
  * @param violations - Output violation list.
- * @returns ICC Profile ID of the output intent when valid, otherwise `undefined`.
+ * @returns Validated ICC Profile ID (when readable) and expected OutputIntent colour space.
  * @throws This function does not throw.
  */
 const validateOutputIntent = async (
   reader: PdfNodeReader,
   catalog: RuleNode,
   violations: Pdfx4Violation[],
-): Promise<string | undefined> => {
+): Promise<{ profileId?: string; colorSpace: string }> => {
   const intent = await resolveGtsPdfxOutputIntent(reader, catalog, violations);
-  if (intent === undefined) return undefined;
+  if (intent === undefined) return { colorSpace: 'DeviceCMYK' };
   const recordOiError = (entry: string, ruleId: string = 'V-CATALOG-OI'): ((error: unknown) => void) => (error: unknown): void => {
     violations.push({ ruleId, message: `OutputIntent /${entry}: ${formatErrorMessage(error)}` });
   };
@@ -1114,7 +1114,7 @@ const validateOutputIntent = async (
   const profileRef = getRuleEntry(intent, 'DestOutputProfile');
   if (profileRef === undefined) {
     violations.push({ ruleId: 'V-CATALOG-OI', message: 'OutputIntent DestOutputProfile is missing' });
-    return undefined;
+    return { colorSpace: 'DeviceCMYK' };
   }
   let profileNode: RuleNode;
   try {
@@ -1124,11 +1124,11 @@ const validateOutputIntent = async (
       ruleId: 'V-ICC',
       message: `DestOutputProfile cannot be resolved: ${formatErrorMessage(error)}`,
     });
-    return undefined;
+    return { colorSpace: 'DeviceCMYK' };
   }
   if (profileNode.kind !== 'stream') {
     violations.push({ ruleId: 'V-ICC', message: 'DestOutputProfile must be a stream' });
-    return undefined;
+    return { colorSpace: 'DeviceCMYK' };
   }
   violations.push(...evaluateStreamRules(profileNode, 'OutputIntent/DestOutputProfile'));
   let nError = false;
@@ -1153,13 +1153,18 @@ const validateOutputIntent = async (
         message: `DestOutputProfile must be a valid prtr/CMYK profile (got ${info.deviceClass}/${info.colorSpace}, version ${info.version})`,
       });
     }
-    return getIccProfileId(bytes);
+    const colorSpace = info.colorSpace === 'GRAY'
+      ? 'DeviceGray'
+      : info.colorSpace === 'RGB '
+        ? 'DeviceRGB'
+        : 'DeviceCMYK';
+    return { profileId: getIccProfileId(bytes), colorSpace };
   } catch (error) {
     violations.push({
       ruleId: 'V-ICC',
       message: `DestOutputProfile is invalid: ${formatErrorMessage(error)}`,
     });
-    return undefined;
+    return { colorSpace: 'DeviceCMYK' };
   }
 };
 
@@ -1352,7 +1357,7 @@ export const validatePdfx4 = async (
       }
     }
 
-    const outputIntentProfileId = await validateOutputIntent(streaming.reader, catalog, violations);
+    const outputIntent = await validateOutputIntent(streaming.reader, catalog, violations);
     await validateInfo(streaming.reader, xref.infoNum, xmpProps, violations);
     const boxValidation = await validateBoxes(streaming.reader, catalog, violations);
     await validateViewerPreferences(streaming.reader, catalog, boxValidation.allPagesHaveBleedBox, violations);
@@ -1361,7 +1366,8 @@ export const validatePdfx4 = async (
     try {
       walkResult = await walkPdfDocument(catalog, streaming.reader, {
         mode: 'final',
-        ...(outputIntentProfileId !== undefined && { outputIntentProfileId }),
+        ...(outputIntent.profileId !== undefined && { outputIntentProfileId: outputIntent.profileId }),
+        outputIntentColorSpace: outputIntent.colorSpace,
         spotColorPolicy: options.spotColorPolicy ?? 'convert-to-process',
         ...(options.allowNonPrintingAnnots !== undefined && { allowNonPrintingAnnots: options.allowNonPrintingAnnots }),
       });

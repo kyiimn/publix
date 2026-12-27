@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PrintControlTarget } from '../lib/print-control.js';
 
@@ -154,6 +154,10 @@ beforeEach(async () => {
 afterEach(async () => {
   await rm(tempRoot, { recursive: true, force: true });
   delete process.env.PDFX4_ICC_DIR;
+  delete process.env.TIFF_EXEC_TIMEOUT_MS;
+  delete process.env.TIFF_EXEC_MAX_BUFFER_BYTES;
+  delete process.env.TIFF2_EXEC_TIMEOUT_MS;
+  delete process.env.TIFF2_EXEC_MAX_BUFFER_BYTES;
 });
 
 describe('generateTiffPlates (CapTrap)', () => {
@@ -191,7 +195,13 @@ describe('generateTiffPlates (CapTrap)', () => {
         maxBuffer: 16 * 1024 * 1024,
       });
     }
-    expect(existsSync(join(tempRoot, 'tiff_work_pc-tiff-1'))).toBe(false);
+    expect(await readdir(tempRoot)).toEqual([]);
+    const workDirArg = (mocks.tiffToGrayRaw.mock.calls[0]?.[0] as string | undefined) ?? '';
+    expect(workDirArg).toMatch(new RegExp(`^${tempRoot}/tiff_work_pc-tiff-1_[0-9a-f-]{36}/temp_plate_Cyan\\.tif$`));
+    const plateOutputArg = gsCalls[1]?.[1].find((arg: string) => arg.startsWith('-sOutputFile='));
+    expect(plateOutputArg).toMatch(
+      new RegExp(`^-sOutputFile=${tempRoot}/tiff_out_pc-tiff-1_[0-9a-f-]{36}_Cyan\\.tif$`),
+    );
     expect(mocks.updateStatus).toHaveBeenLastCalledWith(
       'pc-tiff-1',
       'COMPLETE',
@@ -201,14 +211,18 @@ describe('generateTiffPlates (CapTrap)', () => {
   });
 
   it('throws with plate context on raw extraction failure, does not create a 0-byte plate, and cleans workDir', async () => {
-    mocks.tiffToGrayRaw.mockRejectedValueOnce(new Error('decode failed'));
+    let workDir = '';
+    mocks.tiffToGrayRaw.mockImplementationOnce(async (src: string) => {
+      workDir = dirname(src);
+      throw new Error('decode failed');
+    });
 
     await expect(generateTiffPlates(makeTarget())).rejects.toThrow(
       /Failed to extract TIFF plate Cyan from .*decode failed/,
     );
 
+    expect(workDir).toMatch(/^.*\/tiff_work_pc-tiff-1_[0-9a-f-]{36}$/);
     expect(mocks.execFile.mock.calls.some(([command]) => command === 'touch')).toBe(false);
-    const workDir = join(tempRoot, 'tiff_work_pc-tiff-1');
     expect(existsSync(workDir)).toBe(false);
     expect(mocks.updateStatus).not.toHaveBeenCalledWith(
       'pc-tiff-1',
@@ -263,7 +277,7 @@ describe('generateTiffPlates (CapTrap)', () => {
       /Unknown PDF\/X-4 output intent preset for TIFF generation/,
     );
     expect(mocks.execFile).not.toHaveBeenCalled();
-    expect(existsSync(join(tempRoot, 'tiff_work_pc-tiff-1'))).toBe(false);
+    expect(await readdir(tempRoot)).toEqual([]);
   });
 
   it('saves LOCAL TIFF outputs and cleans temporary plate files', async () => {
@@ -281,7 +295,59 @@ describe('generateTiffPlates (CapTrap)', () => {
     expect(mocks.storageWriteRaw).toHaveBeenCalledTimes(4);
     const firstCall = mocks.storageWriteRaw.mock.calls[0];
     expect(firstCall?.[0]).toBe('/mock/output/tiff/out_C.tif');
-    await expect(readFile(join(tempRoot, 'tiff_out_pc-tiff-1_Cyan.tif'), 'utf-8')).rejects.toThrow();
+    expect(await readdir(tempRoot)).toEqual([]);
+  });
+
+  it('uses distinct UUID work/output paths for concurrent calls with the same target uid', async () => {
+    const dirs: string[] = [];
+    mocks.tiffToGrayRaw.mockImplementation(async (src: string, dst: string) => {
+      dirs.push(dirname(src));
+      await writeFile(dst, 'gray-raw');
+    });
+
+    await generateTiffPlates(makeTarget());
+    await generateTiffPlates(makeTarget());
+
+    expect(dirs).toHaveLength(8);
+    expect(dirs[0]).not.toBe(dirs[4]);
+    expect(dirs[0]).toMatch(new RegExp(`^${tempRoot}/tiff_work_pc-tiff-1_[0-9a-f-]{36}$`));
+    expect(dirs[4]).toMatch(new RegExp(`^${tempRoot}/tiff_work_pc-tiff-1_[0-9a-f-]{36}$`));
+  });
+
+  it('rejects FTP TIFF targets before creating a work directory or invoking Ghostscript', async () => {
+    mocks.parseOutputTarget.mockReturnValue({ type: 'FTP', filename: 'out' });
+    const target = makeTarget({
+      output: {
+        ...makeOutput(null),
+        enableTiff: true,
+        tiffTarget: { type: 'FTP', filename: 'out', ftp_host: 'ftp.example.com', ftp_port: 21 },
+      },
+    });
+
+    await expect(generateTiffPlates(target)).rejects.toThrow(/FTP delivery target is not implemented for TIFF output/);
+    expect(mocks.execFile).not.toHaveBeenCalled();
+    expect(await readdir(tempRoot)).toEqual([]);
+  });
+
+  it('honors TIFF exec timeout/maxBuffer env overrides and escapes newlines in PostScript paths', async () => {
+    process.env.TIFF_EXEC_TIMEOUT_MS = '1234';
+    process.env.TIFF_EXEC_MAX_BUFFER_BYTES = '5678';
+    const base = join(tempRoot, 'line\nbreak');
+    mocks.getTempDir.mockResolvedValue(base);
+
+    await generateTiffPlates(makeTarget());
+
+    const gsCalls = mocks.execFile.mock.calls.filter(
+      (call: unknown[]) => call[0] === 'gs',
+    ) as Array<[string, string[], unknown]>;
+    expect(gsCalls.length).toBeGreaterThan(0);
+    for (const [, , options] of gsCalls) {
+      expect(options).toEqual({ timeout: 1234, maxBuffer: 5678 });
+    }
+    const plateCall = gsCalls.find(([, args]) => args.includes('-sDEVICE=tiffg4'));
+    const psArg = plateCall?.[1].at(-1) ?? '';
+    expect(psArg).toContain('\\n');
+    expect(psArg).not.toContain('\n');
   });
 });
 
@@ -312,7 +378,10 @@ describe('generateTiffPlates (custom trap)', () => {
     expect(events[0]).toBe('dims:true');
     expect(events.slice(1)).toEqual(['extract:true', 'extract:true', 'extract:true', 'extract:true']);
     expect(mocks.trapCompositeCmyk).toHaveBeenCalledTimes(1);
-    expect(existsSync(join(tempRoot, 'tiff2_work_pc-tiff-1'))).toBe(false);
+    const trapWorkDir = (mocks.trapCompositeCmyk.mock.calls[0]?.[0] as { workDir?: string } | undefined)?.workDir ?? '';
+    expect(trapWorkDir).toMatch(new RegExp(`^${tempRoot}/tiff2_work_pc-tiff-1_[0-9a-f-]{36}$`));
+    expect(existsSync(trapWorkDir)).toBe(false);
+    expect(await readdir(tempRoot)).toEqual([]);
     const gsCalls = mocks.execFile.mock.calls.filter(([command]) => command === 'gs');
     for (const [, args] of gsCalls) {
       expect(args).toContain('-dSAFER');
@@ -337,6 +406,6 @@ describe('generateTiffPlates (custom trap)', () => {
       /Failed to extract TIFF plate Cyan from .*trap decode failed/,
     );
     expect(mocks.execFile.mock.calls.some(([command]) => command === 'touch')).toBe(false);
-    expect(existsSync(join(tempRoot, 'tiff2_work_pc-tiff-1'))).toBe(false);
+    expect(await readdir(tempRoot)).toEqual([]);
   });
 });

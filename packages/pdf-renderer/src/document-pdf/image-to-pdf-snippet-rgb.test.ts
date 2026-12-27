@@ -234,6 +234,28 @@ describe('imageToPdfSnippet — AD-7 모든 출력의 RGB 실패', () => {
     expect(mocks.getImageMetaCalls).toBe(0);
     expect(mocks.convertCalls).toHaveLength(0);
   });
+
+  it('artwork.pdfx4.rejectLegacyAi=true만 넘겨도 getImageMeta 전에 경고·거부한다', async () => {
+    await expect(
+      imageToPdfSnippet('vector-artwork-reject.ai', snippetInput, {
+        artwork: {
+          pdfx4: {
+            outputIntentProfileId: getIccProfileId(ICC_BYTES),
+            outputIntentIccProfile: ICC_BYTES,
+            rejectLegacyAi: true,
+          },
+        },
+      }),
+    ).rejects.toThrow(/R-ARTWORK-LEGACY-AI/);
+    const warning = mocks.warnCalls.find((args) =>
+      (args[1] as Record<string, unknown> | undefined)?.code === 'R-ARTWORK-LEGACY-AI'
+    );
+    expect(warning).toBeDefined();
+    expect(warning?.[0]).toBe('Rejecting non-PDF legacy .ai file in PDF/X-4 mode');
+    expect((warning?.[1] as Record<string, unknown>).rejectLegacyAi).toBe(true);
+    expect(mocks.getImageMetaCalls).toBe(0);
+    expect(mocks.convertCalls).toHaveLength(0);
+  });
 });
 
 describe('WP-15: snippet artwork options propagation', () => {

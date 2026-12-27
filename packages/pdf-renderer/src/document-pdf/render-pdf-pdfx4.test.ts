@@ -1114,6 +1114,53 @@ describe('renderPdf — Page transparency /Group (ISO 15930-7 §6.20)', () => {
     expect(opaque.pdf.getPage(0).node.get(PDFName.of('Group'))).toBeUndefined();
     expect((await validatePdfx4(opaque.pdfPath)).passed).toBe(true);
   });
+
+  it('FC-10: ignores unused transparent ExtGState resources but attaches /Group when actually drawn', async () => {
+    const intent = await loadPdfx4OutputIntent({ presetId: 'fogra39', iccDir: ICC_DIR });
+    const postData: PrintPostData<ImageData>[] = [{
+      rect: { x: 0, y: 0, width: 20, height: 20 },
+      data: { type: 'image', id: 'tr-1', dpi: 300, url: '', x: 0, y: 0, width: 20, height: 20 },
+    }];
+    const renderWithSnippetContent = async (content: string) => {
+      const outputDir = await makeOutputDir('render-pdfx4-transparency-');
+      const snippetPath = join(outputDir, 'snippet.pdf');
+      const snippetDoc = await PDFDocument.create();
+      const snippetPage = snippetDoc.addPage([100, 100]);
+      const ctx = snippetDoc.context;
+      snippetPage.node.set(
+        PDFName.of('Resources'),
+        ctx.obj({ ExtGState: { GS1: ctx.obj({ Type: 'ExtGState', ca: 0.5 }) } }),
+      );
+      snippetPage.node.set(
+        PDFName.of('Contents'),
+        ctx.register(ctx.stream(Buffer.from(content, 'latin1'))),
+      );
+      await writeFile(snippetPath, await snippetDoc.save({ useObjectStreams: false }));
+      snippetMock.handler = async () => snippetPath;
+      try {
+        const result = await renderPdf({
+          outputDir,
+          fonts: [FONT_ENTRY],
+          realImages: new Map<string, RealImageInfo>([
+            ['tr-1', { absolutePath: snippetPath, skipPathExtraction: true }],
+          ]),
+          pdfx: { outputIntent: intent, documentTitle: 'transparency-usage', documentKey: 'tr@1' },
+          pages: (async function* () {
+            yield { widthMm: 20, heightMm: 20, bleedMm: { left: 0, top: 0, right: 0, bottom: 0 }, postData };
+          })(),
+        });
+        return PDFDocument.load(await readFile(result.finalPdfPath));
+      } finally {
+        snippetMock.handler = null;
+      }
+    };
+
+    const unused = await renderWithSnippetContent('0 0 0 1 k 0 0 10 10 re f');
+    expect(unused.getPage(0).node.get(PDFName.of('Group'))).toBeUndefined();
+
+    const used = await renderWithSnippetContent('/GS1 gs 0 0 0 1 k 0 0 10 10 re f');
+    expect(used.getPage(0).node.get(PDFName.of('Group'))).toBeDefined();
+  });
 });
 
 describe('WP-15: Pdfx4Options assumeSrgbForUntaggedRgb/rejectLegacyAi propagation', () => {

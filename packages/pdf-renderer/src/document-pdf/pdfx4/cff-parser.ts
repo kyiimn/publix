@@ -111,6 +111,83 @@ export type CffDictEntry = {
   operands: number[];
 };
 
+const CFF_BCD_NIBBLE_END = 0x0f;
+const CFF_BCD_NIBBLE_RESERVED = 0x0d;
+const CFF_BCD_NIBBLE_MINUS = 0x0e;
+const CFF_BCD_NIBBLE_EXPONENT_MINUS = 0x0c;
+const CFF_BCD_NIBBLE_EXPONENT = 0x0b;
+const CFF_BCD_NIBBLE_DECIMAL = 0x0a;
+
+/**
+ * Decodes an Adobe CFF DICT BCD real starting immediately after the `0x1e`
+ * marker byte (TN #5176 Table 5).
+ *
+ * @param dict - DICT byte buffer.
+ * @param startOffset - Offset of the first BCD data byte after the `0x1e` marker.
+ * @returns Parsed finite number (or `NaN` for malformed/reserved input) and the
+ *   offset immediately after the terminating `0xf` nibble.
+ * @throws This function does not throw.
+ *
+ * @example
+ * ```ts
+ * // 0x1e 0x0a 0x00 0x04 0x88 0x28 0x12 0x5f → 0.00048828125
+ * decodeCffBcdReal(new Uint8Array([0x1e, 0x0a, 0x00, 0x04, 0x88, 0x28, 0x12, 0x5f]), 1);
+ * ```
+ */
+export const decodeCffBcdReal = (
+  dict: Uint8Array,
+  startOffset: number,
+): { value: number; nextOffset: number } => {
+  let value = '';
+  let invalid = false;
+  let i = startOffset;
+  let done = false;
+  const appendNibble = (nibble: number): void => {
+    if (done) return;
+    if (nibble <= 9) {
+      value += String(nibble);
+      return;
+    }
+    switch (nibble) {
+      case CFF_BCD_NIBBLE_DECIMAL:
+        value += '.';
+        break;
+      case CFF_BCD_NIBBLE_EXPONENT:
+        value += 'E';
+        break;
+      case CFF_BCD_NIBBLE_EXPONENT_MINUS:
+        value += 'E-';
+        break;
+      case CFF_BCD_NIBBLE_RESERVED:
+        invalid = true;
+        break;
+      case CFF_BCD_NIBBLE_MINUS:
+        value += '-';
+        break;
+      case CFF_BCD_NIBBLE_END:
+        done = true;
+        break;
+      default:
+        invalid = true;
+        break;
+    }
+  };
+  while (i < dict.length && !done) {
+    const byte = dict[i] ?? 0;
+    appendNibble((byte >> 4) & 0x0f);
+    if (!done) appendNibble(byte & 0x0f);
+    i += 1;
+  }
+  if (value.length === 0 || invalid) {
+    return { value: Number.NaN, nextOffset: i };
+  }
+  const parsed = Number(value);
+  return {
+    value: Number.isFinite(parsed) ? parsed : Number.NaN,
+    nextOffset: i,
+  };
+};
+
 /**
  * Parses a CFF DICT byte sequence into ordered operator/operand entries.
  *
@@ -150,16 +227,9 @@ export const parseCffDictEntries = (dict: Uint8Array): CffDictEntry[] => {
       stack.push(raw);
       i += 5;
     } else if (b0 === 30) {
-      i += 1;
-      let done = false;
-      while (i < dict.length && !done) {
-        const byte = dict[i] ?? 0;
-        i += 1;
-        if ((byte >> 4) === 0x0f || (byte & 0x0f) === 0x0f) {
-          done = true;
-        }
-      }
-      stack.push(NaN);
+      const { value, nextOffset } = decodeCffBcdReal(dict, i + 1);
+      stack.push(value);
+      i = nextOffset;
     } else if (b0 >= 32 && b0 <= 246) {
       stack.push(b0 - 139);
       i += 1;
@@ -189,13 +259,23 @@ export type CffTopDictValues = {
   privateOffset?: number;
   privateSize?: number;
   fontMatrix?: [number, number, number, number, number, number];
+  fdArrayOffset?: number;
+  fdSelectOffset?: number;
+};
+
+/** Parsed Private DICT values used for Type 2 CharString width decoding. */
+export type CffPrivateDictValues = {
+  defaultWidthX: number;
+  nominalWidthX: number;
+  localSubrs?: CffIndexInfo;
 };
 
 /**
- * Parses a CFF Top DICT for ROS, charset, CharStrings, Private DICT, and FontMatrix.
+ * Parses a CFF Top DICT or FD Font DICT for ROS, charset, CharStrings,
+ * Private DICT, FontMatrix, FDArray, and FDSelect.
  *
- * @param dict - Top DICT payload bytes.
- * @returns Parsed Top DICT values.
+ * @param dict - Top DICT or FD Font DICT payload bytes.
+ * @returns Parsed DICT values.
  * @throws This function does not throw.
  */
 export const parseCffTopDict = (dict: Uint8Array): CffTopDictValues => {
@@ -238,9 +318,129 @@ export const parseCffTopDict = (dict: Uint8Array): CffTopDictValues => {
           values[5] ?? 0,
         ];
       }
+    } else if (operator === 1236 && operands.length > 0) {
+      const val = operands[operands.length - 1];
+      if (val !== undefined && Number.isInteger(val) && val >= 0) {
+        result.fdArrayOffset = val;
+      }
+    } else if (operator === 1237 && operands.length > 0) {
+      const val = operands[operands.length - 1];
+      if (val !== undefined && Number.isInteger(val) && val >= 0) {
+        result.fdSelectOffset = val;
+      }
     }
   }
   return result;
+};
+
+/**
+ * Parses a CFF Private DICT for `defaultWidthX`, `nominalWidthX`, and local
+ * Subrs INDEX (TN #5176 Private DICT operators 19, 20, and 21).
+ *
+ * @param cff - Complete CFF font bytes.
+ * @param privateOffset - Absolute offset of the Private DICT.
+ * @param privateSize - Byte length of the Private DICT.
+ * @returns Parsed width defaults and optional local Subrs INDEX.
+ * @throws This function does not throw.
+ */
+export const parseCffPrivateDict = (
+  cff: Uint8Array,
+  privateOffset: number,
+  privateSize: number,
+): CffPrivateDictValues => {
+  const result: CffPrivateDictValues = {
+    defaultWidthX: 0,
+    nominalWidthX: 0,
+  };
+  if (
+    privateOffset < 0
+    || privateSize < 0
+    || privateOffset + privateSize > cff.length
+  ) {
+    return result;
+  }
+  const privateDict = cff.subarray(privateOffset, privateOffset + privateSize);
+  for (const { operator, operands } of parseCffDictEntries(privateDict)) {
+    if (operator === 20 && operands.length > 0) {
+      const value = operands[0];
+      if (value !== undefined && Number.isFinite(value)) result.defaultWidthX = value;
+    } else if (operator === 21 && operands.length > 0) {
+      const value = operands[0];
+      if (value !== undefined && Number.isFinite(value)) result.nominalWidthX = value;
+    } else if (operator === 19 && operands.length > 0) {
+      const relativeOffset = operands[0];
+      if (relativeOffset !== undefined && Number.isInteger(relativeOffset) && relativeOffset >= 0) {
+        const localSubrs = parseCffIndex(cff, privateOffset + relativeOffset);
+        if (localSubrs !== undefined) result.localSubrs = localSubrs;
+      }
+    }
+  }
+  return result;
+};
+
+const readCffUint16BE = (bytes: Uint8Array, offset: number): number =>
+  ((bytes[offset] ?? 0) << 8) | (bytes[offset + 1] ?? 0);
+
+/**
+ * Parses a CID-keyed CFF `FDSelect` table (formats 0 and 3) into a
+ * GID-indexed FD array.
+ *
+ * @param cff - Complete CFF font bytes.
+ * @param offset - Byte offset of the FDSelect table.
+ * @param numGlyphs - Number of glyphs in the CharStrings INDEX.
+ * @returns FD index per GID, or `undefined` when malformed/out of range.
+ * @throws This function does not throw.
+ */
+export const parseCffFdSelect = (
+  cff: Uint8Array,
+  offset: number,
+  numGlyphs: number,
+): Uint8Array | undefined => {
+  if (offset < 0 || offset >= cff.length || numGlyphs < 0) return undefined;
+  if (numGlyphs === 0) return new Uint8Array(0);
+  const format = cff[offset] ?? 0xff;
+  if (format === 0) {
+    if (offset + 1 + numGlyphs > cff.length) return undefined;
+    return Uint8Array.from(cff.subarray(offset + 1, offset + 1 + numGlyphs));
+  }
+  if (format === 3) {
+    if (offset + 3 > cff.length) return undefined;
+    const nRanges = readCffUint16BE(cff, offset + 1);
+    const rangesStart = offset + 3;
+    const sentinelOffset = rangesStart + nRanges * 3;
+    if (nRanges === 0 || sentinelOffset + 2 > cff.length) return undefined;
+    const sentinel = readCffUint16BE(cff, sentinelOffset);
+    if (sentinel !== numGlyphs) return undefined;
+    const fdSelect = new Uint8Array(numGlyphs);
+    const filled = new Uint8Array(numGlyphs);
+    let previousFirst = 0;
+    for (let rangeIndex = 0; rangeIndex < nRanges; rangeIndex += 1) {
+      const recordOffset = rangesStart + rangeIndex * 3;
+      const first = readCffUint16BE(cff, recordOffset);
+      const fdIndex = cff[recordOffset + 2] ?? 0;
+      const nextOffset = rangeIndex + 1 < nRanges
+        ? rangesStart + (rangeIndex + 1) * 3
+        : sentinelOffset;
+      const nextFirst = readCffUint16BE(cff, nextOffset);
+      if (
+        rangeIndex === 0 && first !== 0
+      ) return undefined;
+      if (first < previousFirst || first > numGlyphs || nextFirst < first || nextFirst > numGlyphs) {
+        return undefined;
+      }
+      if (nextFirst === first && rangeIndex + 1 < nRanges) return undefined;
+      for (let gid = first; gid < nextFirst; gid += 1) {
+        fdSelect[gid] = fdIndex;
+        filled[gid] = 1;
+      }
+      previousFirst = first;
+    }
+    for (let gid = 0; gid < numGlyphs; gid += 1) {
+      if (filled[gid] !== 1) return undefined;
+    }
+    return fdSelect;
+  }
+  return undefined;
 };
 
 /**
@@ -545,7 +745,9 @@ export const parseCffCidToGid = (data: Uint8Array): ReadonlyMap<number, number> 
   const topDictBytes = topDictIndex.getItem(0);
   if (topDictBytes === undefined) return undefined;
   const topDict = parseCffTopDict(topDictBytes);
-  if (topDict.charStringsOffset === undefined || topDict.charsetOffset <= 2) return undefined;
+  if (!topDict.isCidKeyed || topDict.charStringsOffset === undefined || topDict.charsetOffset <= 2) {
+    return undefined;
+  }
   const charStringsIndex = parseCffIndex(cff, topDict.charStringsOffset);
   if (charStringsIndex === undefined || charStringsIndex.count < 1) return undefined;
   const cids = parseCffCustomCharsetValues(cff, topDict.charsetOffset, charStringsIndex.count);

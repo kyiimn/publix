@@ -30,6 +30,16 @@ export const IMAGING_EXEC_OPTIONS = {
   maxBuffer: IMAGING_MAX_BUFFER_BYTES,
 } as const;
 const COLOR_UNDETERMINED_CODE = 'R-ARTWORK-COLOR-UNDETERMINED';
+const PRIMARY_IDENTIFY_FORMAT = '%[profiles]\n%[colorspace]\n';
+const FRAME_COUNT_IDENTIFY_FORMAT = '%n\n';
+const MULTIFRAME_CAPABLE_EXTENSIONS: ReadonlySet<string> = new Set([
+  '.tif',
+  '.tiff',
+  '.gif',
+  '.webp',
+  '.heic',
+  '.ico',
+]);
 
 /** PDF/X-4 artwork conversion options supplied by the renderer. */
 export type Pdfx4ArtworkOptions = {
@@ -658,21 +668,36 @@ export const convertImageToPdf = async (
       try {
         const { stdout } = await execFileAsync(
           'magick',
-          ['identify', '-format', '%[profiles]\n%[colorspace]\n%n', safeInputPath],
+          ['identify', '-format', PRIMARY_IDENTIFY_FORMAT, `${safeInputPath}[0]`],
           IMAGING_EXEC_OPTIONS,
         );
         const lines = stdout.split(/\r?\n/);
         profilesOutput = lines[0] ?? '';
         colorspaceOutput = (lines[1] ?? '').trim();
-        const parsedFrameCount = Number.parseInt((lines[2] ?? '').trim(), 10);
-        if (Number.isFinite(parsedFrameCount) && parsedFrameCount > 0) {
-          frameCount = parsedFrameCount;
-        }
       } catch (error) {
         throw new Error(
           `${inputPath}: ${COLOR_UNDETERMINED_CODE}: failed to inspect embedded ICC profiles (${error instanceof Error ? error.message : String(error)})`,
           { cause: error },
         );
+      }
+      if (ext !== '.psd' && MULTIFRAME_CAPABLE_EXTENSIONS.has(ext)) {
+        try {
+          const { stdout: frameStdout } = await execFileAsync(
+            'magick',
+            ['identify', '-ping', '-format', FRAME_COUNT_IDENTIFY_FORMAT, safeInputPath],
+            IMAGING_EXEC_OPTIONS,
+          );
+          const firstLine = frameStdout.split(/\r?\n/)[0]?.trim() ?? '';
+          const parsedFrameCount = Number.parseInt(firstLine, 10);
+          if (Number.isFinite(parsedFrameCount) && parsedFrameCount > 0) {
+            frameCount = parsedFrameCount;
+          }
+        } catch (error) {
+          logger.warn('Failed to inspect raster frame count; assuming single frame', {
+            inputPath,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
       }
       if (frameCount > 1 && ext !== '.psd') {
         logger.warn('Multi-frame raster image detected; only first frame [0] will be embedded', {

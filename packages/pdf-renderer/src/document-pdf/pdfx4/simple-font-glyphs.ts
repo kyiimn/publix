@@ -1159,6 +1159,51 @@ export const parseTrueTypeGlyphNameToGid = (
 };
 
 /**
+ * Builds a glyph-name → GID lookup for a TrueType font using `post` 3.0's
+ * glyph-name-free program via AGL/encoding → SFNT `cmap` mapping.
+ *
+ * @param fontProgram - Embedded TrueType SFNT bytes with a `post` format 3.0 table.
+ * @returns Glyph-name lookup callback, or `undefined` when the font is not
+ *   `post` 3.0 or lacks a supported `cmap` subtable.
+ * @throws This function does not throw.
+ */
+export const parseTrueTypeCmapGlyphNameLookup = (
+  fontProgram: Uint8Array,
+): ((glyphName: string) => number | undefined) | undefined => {
+  const postTable = findSfntTable(fontProgram, 'post');
+  if (postTable === undefined || postTable.length < POST_HEADER_SIZE) return undefined;
+  const postView = new DataView(fontProgram.buffer, fontProgram.byteOffset, fontProgram.byteLength);
+  if (postView.getUint32(postTable.offset, false) !== POST_FORMAT_3) return undefined;
+  const lookup = readCmapLookup(fontProgram);
+  if (lookup === undefined) return undefined;
+  const numGlyphs = readTtfMaxpNumGlyphs(fontProgram);
+  const isValidGid = (gid: number): boolean =>
+    gid > 0 && (numGlyphs === undefined || gid < numGlyphs);
+  if (lookup.kind === 'macroman') {
+    const reverse = getMacRomanReverseMap();
+    return (glyphName: string): number | undefined => {
+      const suffixIndex = glyphName.indexOf(GLYPH_NAME_SUFFIX_SEPARATOR);
+      const baseName = suffixIndex > 0 ? glyphName.slice(0, suffixIndex) : glyphName;
+      const code = reverse.get(baseName);
+      if (code === undefined) return undefined;
+      const gid = lookup.lookup(code);
+      return isValidGid(gid) ? gid : undefined;
+    };
+  }
+  return (glyphName: string): number | undefined => {
+    const unicodes = mapGlyphNameToUnicodes(glyphName);
+    if (unicodes === undefined || unicodes.length !== 1) return undefined;
+    const unicode = unicodes[0];
+    if (unicode === undefined) return undefined;
+    let gid = lookup.lookup(unicode);
+    if (!isValidGid(gid) && lookup.kind === 'symbol' && unicode <= 0xff) {
+      gid = lookup.lookup(SYMBOL_CODE_BASE | unicode);
+    }
+    return isValidGid(gid) ? gid : undefined;
+  };
+};
+
+/**
  * Extracts glyph names or AGL→`cmap` lookup from an embedded TrueType/OpenType
  * font program (`post` 2.0 names or `post` 3.0 `cmap` lookup).
  *

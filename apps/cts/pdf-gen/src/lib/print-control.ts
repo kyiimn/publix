@@ -66,9 +66,15 @@ export type PrintControlOutput = {
   pdfx1aFlattenDpi: number | null;
   /** PDF/X-1a flatten quality (0~100), null when unset (default). */
   pdfx1aFlattenQuality: number | null;
-  /** Optional per-output override for untagged RGB sRGB ICC conversion (env default: true). */
+  /**
+   * Optional runtime override (not yet backed by a DB column; defaults to
+   * env/renderer policy) for untagged RGB sRGB ICC conversion.
+   */
   assumeSrgbForUntaggedRgb?: boolean | null;
-  /** Optional per-output override for legacy .ai rejection (env default: false). */
+  /**
+   * Optional runtime override (not yet backed by a DB column; defaults to
+   * env/renderer policy) for legacy .ai rejection.
+   */
   rejectLegacyAi?: boolean | null;
 };
 

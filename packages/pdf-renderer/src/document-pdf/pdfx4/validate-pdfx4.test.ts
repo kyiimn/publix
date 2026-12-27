@@ -1531,6 +1531,22 @@ describe('validatePdfx4 — Catalog /ViewerPreferences (ISO 15930-7 §6.21)', ()
     expect(badNames.violations.filter((v) => v.ruleId === 'R-VIEWER-PREFS')).toHaveLength(3);
   });
 
+  it('does not count an empty /BleedBox array as a valid BleedBox', async () => {
+    const base = await makeBasePdfBytes({
+      withFont: true,
+      onDoc: (doc) => {
+        doc.getPages()[0]?.node.set(PDFName.of('BleedBox'), doc.context.obj([]));
+        doc.catalog.set(
+          PDFName.of('ViewerPreferences'),
+          doc.context.register(doc.context.obj({ PrintArea: PDFName.of('BleedBox') })),
+        );
+      },
+    });
+    const report = await validateBytes(await stampBytes(base));
+    expect(ruleIds(report.violations)).toContain('V-BOXES');
+    expect(ruleIds(report.violations)).toContain('R-VIEWER-PREFS');
+  });
+
   it('rejects non-dictionary /ViewerPreferences and non-name box values', async () => {
     const nonDict = await stampBytes(await makeBasePdfBytes({
       withFont: true,

@@ -70,6 +70,30 @@ describe('isOpaquePageWithoutTransparency (WP-07)', () => {
     expect(isOpaquePageWithoutTransparency(doc)).toBe(false);
   });
 
+  it('treats non-stream Pattern dictionaries as opaque and rejects invalid Pattern values', async () => {
+    const shadingDoc = await PDFDocument.create();
+    const shadingPage = shadingDoc.addPage([100, 100]);
+    const shadingCtx = shadingDoc.context;
+    shadingPage.node.set(
+      PDFName.of('Resources'),
+      shadingCtx.obj({
+        Pattern: {
+          P1: shadingCtx.obj({ Type: 'Pattern', PatternType: 2 }),
+        },
+      }),
+    );
+    expect(isOpaquePageWithoutTransparency(shadingDoc)).toBe(true);
+
+    const invalidDoc = await PDFDocument.create();
+    const invalidPage = invalidDoc.addPage([100, 100]);
+    const invalidCtx = invalidDoc.context;
+    invalidPage.node.set(
+      PDFName.of('Resources'),
+      invalidCtx.obj({ Pattern: { P1: PDFNumber.of(1) } }),
+    );
+    expect(isOpaquePageWithoutTransparency(invalidDoc)).toBe(false);
+  });
+
   it('terminates on cyclic Form XObject references and accepts an opaque nested Form', async () => {
     const cyclicDoc = await PDFDocument.create();
     const cyclicPage = cyclicDoc.addPage([100, 100]);

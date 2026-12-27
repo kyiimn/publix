@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   sleep: vi.fn(),
   storageGetPath: vi.fn(),
   storageWriteRaw: vi.fn(),
+  loggerWarn: vi.fn(),
 }));
 
 vi.mock('node:child_process', () => ({
@@ -24,7 +25,16 @@ vi.mock('node:child_process', () => ({
 
 vi.mock('@publix/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@publix/core')>();
-  return { ...actual, getTempDir: mocks.getTempDir };
+  return {
+    ...actual,
+    getTempDir: mocks.getTempDir,
+    createLogger: () => ({
+      debug: vi.fn(),
+      log: vi.fn(),
+      warn: mocks.loggerWarn,
+      error: vi.fn(),
+    }),
+  };
 });
 
 vi.mock('@publix/cts-storage', () => ({
@@ -153,6 +163,24 @@ describe('generatePcPdf', () => {
 
     const options = mocks.execFile.mock.calls[0]?.[2] as { timeout: number; maxBuffer: number };
     expect(options).toEqual({ timeout: 1234, maxBuffer: 5678 });
+  });
+
+  it('FC-15: warns and falls back to defaults for invalid numeric env values', async () => {
+    process.env.PDF_GS_TIMEOUT_MS = '0';
+    process.env.PDF_GS_MAX_BUFFER_BYTES = '5m';
+
+    await generatePcPdf(makeTarget());
+
+    const options = mocks.execFile.mock.calls[0]?.[2] as { timeout: number; maxBuffer: number };
+    expect(options).toEqual({ timeout: 5 * 60 * 1000, maxBuffer: 10 * 1024 * 1024 });
+    expect(mocks.loggerWarn).toHaveBeenCalledWith(
+      'Invalid positive integer environment variable; falling back to default',
+      expect.objectContaining({ envName: 'PDF_GS_TIMEOUT_MS', value: '0' }),
+    );
+    expect(mocks.loggerWarn).toHaveBeenCalledWith(
+      'Invalid positive integer environment variable; falling back to default',
+      expect.objectContaining({ envName: 'PDF_GS_MAX_BUFFER_BYTES', value: '5m' }),
+    );
   });
 
   it('rejects FTP targets before Ghostscript execution', async () => {

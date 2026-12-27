@@ -19,6 +19,7 @@
 
 import { createLogger, getTempDir, quietUnlinkAsync } from '@publix/core';
 import { buildStoragePath, buildStorageDir } from '@publix/cts-storage';
+import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
@@ -28,24 +29,50 @@ import { fetchPrintControl, type PrintControlTarget } from '../lib/print-control
 import { storage } from '../lib/storage.js';
 import { parseOutputTarget, buildFilename, updateStatus, updateStatusWithError, sleep } from '../lib/output-target.js';
 import { resolveTiffIccPaths } from '../lib/tiff-icc.js';
+import { resolveExecLimits } from '../lib/exec-limits.js';
 
 const logger = createLogger('Tiff2');
 const execFileAsync = promisify(execFile);
 
-/** Ghostscript/ImageMagick 실행 타임아웃 (ms). */
-const TIFF2_EXEC_TIMEOUT_MS = 5 * 60 * 1000;
-/** Ghostscript/ImageMagick 출력 버퍼 상한 (bytes). */
-const TIFF2_EXEC_MAX_BUFFER_BYTES = 16 * 1024 * 1024;
+/** Ghostscript/ImageMagick 실행 타임아웃 기본값 (ms). */
+const DEFAULT_TIFF2_EXEC_TIMEOUT_MS = 5 * 60 * 1000;
+/** Ghostscript/ImageMagick 출력 버퍼 기본 상한 (bytes). */
+const DEFAULT_TIFF2_EXEC_MAX_BUFFER_BYTES = 16 * 1024 * 1024;
+const TIFF2_EXEC_TIMEOUT_ENV = 'TIFF2_EXEC_TIMEOUT_MS';
+const TIFF2_EXEC_MAX_BUFFER_ENV = 'TIFF2_EXEC_MAX_BUFFER_BYTES';
+const TIFF_EXEC_TIMEOUT_ENV = 'TIFF_EXEC_TIMEOUT_MS';
+const TIFF_EXEC_MAX_BUFFER_ENV = 'TIFF_EXEC_MAX_BUFFER_BYTES';
+
+const getTiff2ExecOptions = () => resolveExecLimits({
+  timeoutEnv: process.env[TIFF2_EXEC_TIMEOUT_ENV] !== undefined
+    ? TIFF2_EXEC_TIMEOUT_ENV
+    : TIFF_EXEC_TIMEOUT_ENV,
+  maxBufferEnv: process.env[TIFF2_EXEC_MAX_BUFFER_ENV] !== undefined
+    ? TIFF2_EXEC_MAX_BUFFER_ENV
+    : TIFF_EXEC_MAX_BUFFER_ENV,
+  defaultTimeoutMs: DEFAULT_TIFF2_EXEC_TIMEOUT_MS,
+  defaultMaxBufferBytes: DEFAULT_TIFF2_EXEC_MAX_BUFFER_BYTES,
+  logger,
+});
 
 /**
  * Escapes a path for use inside a PostScript literal string.
  *
  * @param value - Raw filesystem path.
  * @returns PostScript-safe string contents (without surrounding parentheses).
- * @throws This function does not throw.
+ * @throws {Error} When the path contains a NUL byte.
  */
-const escapePostScriptString = (value: string): string =>
-  value.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+const escapePostScriptString = (value: string): string => {
+  if (value.includes('\0')) {
+    throw new Error('Unsafe PostScript path containing NUL byte');
+  }
+  return value
+    .replace(/\\/g, '\\\\')
+    .replace(/\(/g, '\\(')
+    .replace(/\)/g, '\\)')
+    .replace(/\r/g, '\\r')
+    .replace(/\n/g, '\\n');
+};
 
 /**
  * 출력 해상도 (DPI). tiff.ts 와 동일 값.
@@ -196,10 +223,7 @@ const processPlate = async (
     '-c', `(${escapePostScriptString(inFile)}) ViewImage`,
   ];
 
-  await execFileAsync('gs', gsArgs, {
-    timeout: TIFF2_EXEC_TIMEOUT_MS,
-    maxBuffer: TIFF2_EXEC_MAX_BUFFER_BYTES,
-  });
+  await execFileAsync('gs', gsArgs, getTiff2ExecOptions());
 };
 
 /**
@@ -216,15 +240,21 @@ export const generateTiffPlates = async (target: PrintControlTarget): Promise<vo
   await updateStatus(target.uid, 'TIFF_GEN', target.version);
 
   const mode = selectColorMode(target.colorType);
+  const parsedTiffTarget = target.output?.enableTiff === true
+    ? parseOutputTarget(target.output.tiffTarget)
+    : null;
+  if (parsedTiffTarget !== null && parsedTiffTarget.type === 'FTP') {
+    throw new Error(`FTP delivery target is not implemented for TIFF output (uid=${target.uid})`);
+  }
 
   const pressPdfPath = buildStoragePath('press-pdf', target.companyUid, target.uid, 'pdf', { pubDate: target.pubDate });
   const inputPdfPath = storage.getPath(pressPdfPath);
 
   const tempDir = await getTempDir();
-  const workDir = join(tempDir, `tiff2_work_${target.uid}`);
-  const tempOutputPrefix = join(tempDir, `tiff2_out_${target.uid}`);
+  const runId = randomUUID();
+  const workDir = join(tempDir, `tiff2_work_${target.uid}_${runId}`);
+  const tempOutputPrefix = join(tempDir, `tiff2_out_${target.uid}_${runId}`);
   const temporaryOutputFiles = mode.plates.map((plate) => `${tempOutputPrefix}_${plate.name}.tif`);
-  await rm(workDir, { recursive: true, force: true });
   await mkdir(workDir, { recursive: true });
 
   try {
@@ -257,10 +287,7 @@ export const generateTiffPlates = async (target: PrintControlTarget): Promise<vo
       inputPdfPath,
     ];
 
-    await execFileAsync('gs', gsSepArgs, {
-      timeout: TIFF2_EXEC_TIMEOUT_MS,
-      maxBuffer: TIFF2_EXEC_MAX_BUFFER_BYTES,
-    });
+    await execFileAsync('gs', gsSepArgs, getTiff2ExecOptions());
 
     // --- Step 1.5: Composite trapping (CMYK only) ---
     let platePaths: { C: string; M: string; Y: string; K: string } | null = null;
@@ -340,20 +367,15 @@ export const generateTiffPlates = async (target: PrintControlTarget): Promise<vo
     );
 
     // --- Step 4: Output ---
-    if (target.output?.enableTiff === true) {
-      const parsed = parseOutputTarget(target.output.tiffTarget);
-      if (parsed !== null && parsed.type === 'LOCAL') {
-        const baseFilename = buildFilename(target, parsed.filename);
-        for (const plate of mode.plates) {
-          const plateFile = `${tempOutputPrefix}_${plate.name}.tif`;
-          const tiffBuffer = await readFile(plateFile);
-          const filename = `${baseFilename}_${plate.short}.tif`;
-          const outputPath = join(buildStorageDir('output', target.companyUid), 'tiff', filename);
-          await storage.writeRaw(outputPath, tiffBuffer);
-          logger.log('TIFF saved to output', { path: outputPath, filename });
-        }
-      } else if (parsed !== null && parsed.type === 'FTP') {
-        logger.log('FTP target not yet implemented, skipping', { uid: target.uid });
+    if (parsedTiffTarget !== null && parsedTiffTarget.type === 'LOCAL') {
+      const baseFilename = buildFilename(target, parsedTiffTarget.filename);
+      for (const plate of mode.plates) {
+        const plateFile = `${tempOutputPrefix}_${plate.name}.tif`;
+        const tiffBuffer = await readFile(plateFile);
+        const filename = `${baseFilename}_${plate.short}.tif`;
+        const outputPath = join(buildStorageDir('output', target.companyUid), 'tiff', filename);
+        await storage.writeRaw(outputPath, tiffBuffer);
+        logger.log('TIFF saved to output', { path: outputPath, filename });
       }
     }
 

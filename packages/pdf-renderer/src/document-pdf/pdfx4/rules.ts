@@ -4374,7 +4374,8 @@ export const evaluateOcProperties = (
   const seenConfigNames = new Set<string>();
   const validateConfig = (config: OcConfigInfo): void => {
     if (config.name !== undefined) {
-      if (seenConfigNames.has(config.name)) {
+      const nameKey = config.name.trim();
+      if (seenConfigNames.has(nameKey)) {
         violations.push(
           violation(
             'R-OCG-CONFIG',
@@ -4383,7 +4384,7 @@ export const evaluateOcProperties = (
           ),
         );
       } else {
-        seenConfigNames.add(config.name);
+        seenConfigNames.add(nameKey);
       }
     }
     validateSingleOcConfig(config, allOcgRefKeys, violations);

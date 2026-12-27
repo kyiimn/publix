@@ -518,20 +518,7 @@ export const validateBoxes = async (
     violations.push({ ruleId: 'V-BOXES', message: 'Document must contain at least one page' });
     return { allPagesHaveBleedBox: false };
   }
-  let allPagesHaveBleedBox = true;
-  for (const page of pages) {
-    const rawBleed = getRuleEntry(page.page, 'BleedBox');
-    if (rawBleed === undefined) {
-      allPagesHaveBleedBox = false;
-      continue;
-    }
-    try {
-      const resolvedBleed = await resolveNodeRefChain(reader, rawBleed, 'BleedBox');
-      if (resolvedBleed.kind === 'null') allPagesHaveBleedBox = false;
-    } catch {
-      allPagesHaveBleedBox = false;
-    }
-  }
+  let validBleedBoxPages = 0;
   const parseResolvedBox = async (
     name: string,
     resolved: RuleNode,
@@ -650,6 +637,7 @@ export const validateBoxes = async (
     const trim = await parseOptionalNormalized('TrimBox', trimResolved);
     const art = await parseOptionalNormalized('ArtBox', artResolved);
     const bleed = await parseOptionalNormalized('BleedBox', bleedResolved);
+    if (bleed !== null) validBleedBoxPages += 1;
     const crop = await parseOptionalNormalized('CropBox', cropResolved);
     if (trimResolved !== 'error' && artResolved !== 'error' && (trimResolved === undefined) === (artResolved === undefined)) {
       violations.push({ ruleId: 'V-BOXES', message: 'Page must have exactly one of TrimBox or ArtBox', objectRef: loc });
@@ -677,7 +665,7 @@ export const validateBoxes = async (
       violations.push({ ruleId: 'V-BOXES', message: 'BleedBox must contain TrimBox/ArtBox', objectRef: loc });
     }
   }
-  return { allPagesHaveBleedBox };
+  return { allPagesHaveBleedBox: validBleedBoxPages === pages.length };
 };
 
 /**

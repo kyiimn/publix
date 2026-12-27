@@ -72,6 +72,9 @@ const parseArgs = (argv: readonly string[]): CliArgs => {
     }
     spotColorPolicy = spotColorPolicyRaw;
   }
+  if (spotColorPolicy !== undefined && pdfx4 === undefined && pdfx1a === undefined) {
+    logger.warn("--spot-color-policy has no effect without --pdfx4 or --pdfx1a");
+  }
   return {
     book: resolve(book),
     out: resolve(out),
