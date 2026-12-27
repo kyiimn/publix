@@ -1047,13 +1047,14 @@ describe('generatePressPdf', () => {
       );
       expect(mockUpdateStatus).toHaveBeenLastCalledWith('pc-1', 'PDF', 1);
 
-      // PDFX4 + enablePdf=true + FTP -> renders once and skips local delivery copy
+      // PDFX4 + enablePdf=true + FTP -> explicitly rejects unsupported FTP target and rolls back saved press PDF
       mockGenerateDocumentPdf.mockClear();
       mockCopyRaw.mockClear();
       mockUpdateStatus.mockClear();
+      mockDelete.mockClear();
       mockParseOutputTarget.mockReturnValueOnce({ type: 'FTP', filename: 'press' });
       mockGenerateDocumentPdf.mockResolvedValueOnce({ pdfPath: '/tmp/x4-ftp.pdf', pageCount: 1 });
-      await generatePressPdf({
+      await expect(generatePressPdf({
         ...baseTarget,
         output: {
           enablePdf: true,
@@ -1066,10 +1067,10 @@ describe('generatePressPdf', () => {
           tiffTarget: null,
           pdfStandardRaw: 'PDFX4',
           pdfx4OutputIntent: 'fogra39',
-        pdfx1aFlattenDpi: null,
-        pdfx1aFlattenQuality: null,
+          pdfx1aFlattenDpi: null,
+          pdfx1aFlattenQuality: null,
         },
-      });
+      })).rejects.toThrow(/FTP delivery target is not implemented for PDFX4/);
       expect(mockGenerateDocumentPdf).toHaveBeenCalledTimes(1);
       const renderArg = mockGenerateDocumentPdf.mock.calls[0]?.[0] as Record<string, unknown>;
       expect(renderArg.printMarks).toEqual({ cropMarks: true, bleedMarks: false });
@@ -1083,7 +1084,8 @@ describe('generatePressPdf', () => {
         'press-pdf/comp-1/2026/11/29/pc-1.pdf',
         '/tmp/x4-ftp.pdf',
       );
-      expect(mockUpdateStatus).toHaveBeenLastCalledWith('pc-1', 'PDF', 1);
+      expect(mockDelete).toHaveBeenCalledWith('press-pdf/comp-1/2026/11/29/pc-1.pdf');
+      expect(mockUpdateStatus).toHaveBeenLastCalledWith('pc-1', 'PRESS_PDF_GEN', 1);
     } finally {
       if (previous === undefined) delete process.env.PDFX4_ICC_DIR;
       else process.env.PDFX4_ICC_DIR = previous;

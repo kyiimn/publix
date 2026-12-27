@@ -287,7 +287,10 @@ export const inspectPdfFileRgb = async (filePath: string): Promise<PDFDocument> 
  * @throws {ArtworkRgbError} When RGB colour usage is detected.
  * @throws {ArtworkColorUndeterminedError} When inspection cannot determine colour spaces.
  */
-export const inspectArtworkFileRgb = async (filePath: string): Promise<void> => {
+export const inspectArtworkFileRgb = async (
+  filePath: string,
+  options?: { rejectLegacyAi?: boolean },
+): Promise<void> => {
   const ext = extname(filePath).toLowerCase();
   if (ext === '.eps') {
     const tempDir = await getTempDir();
@@ -304,5 +307,9 @@ export const inspectArtworkFileRgb = async (filePath: string): Promise<void> => 
   }
   if (ext === '.pdf' || (ext === '.ai' && (await isPdfCompatibleFile(filePath)))) {
     await inspectPdfFileRgb(filePath);
+    return;
+  }
+  if (ext === '.ai' && options?.rejectLegacyAi === true) {
+    throw new Error(`R-ARTWORK-LEGACY-AI: non-PDF legacy .ai file rejected in PDF/X-4 mode: ${filePath}`);
   }
 };

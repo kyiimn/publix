@@ -3226,6 +3226,9 @@ _(신규 `packages/imaging` 표본 테스트 4파일, `packages/pdf-renderer` �
    - `packages/imaging`: `image-to-pdf.test.ts` — **22/22건 통과**.
    - `apps/cts/api`: `output-info.service.test.ts` — **23/23건 통과**.
 5. **남은 확인 항목:**
-   - **PX4-13**: 레거시 비-PDF `.ai` 차단 여부, 무프로파일 RGB 래스터 sRGB 가정 옵션, CTS Press FTP 전송 정책은 운영 요구사항 확정 후 반영.
-   - **PX4-01 실제 DB 적용**: `2026-12-27-spot-color-policy-output-info.sql` 클린 DB 적용 및 멱등성 확인은 DB 환경에서 별도 실행 필요.
+   - **PX4-13 (승인 반영 완료, 2026-12-27)**:
+     - 레거시 비-PDF `.ai`: `inspectArtworkFileRgb`·`imageToPdfSnippet`에 `rejectLegacyAi?: boolean` 옵션 및 `R-ARTWORK-LEGACY-AI` 구조화 경고/거부 추가.
+     - 무프로파일 RGB 래스터: `image-to-pdf.ts`에 `assumeSrgbForUntaggedRgb?: boolean` 옵션 및 `R-ARTWORK-UNTAGGED-RGB` 구조화 경고 추가.
+     - CTS Press FTP 전송: `apps/cts/pdf-gen/src/press/press.ts`에서 `PDFX4`/`PDFX1A` + `FTP` 시 저장된 press PDF 롤백 후 명시적 오류 throw (`press.test.ts` 33/33 통과).
+   - **PX4-01 실제 DB 적용 (완료, 2026-12-27)**: `postgresql://postgres@localhost:15432/publix`에 `2026-12-27-spot-color-policy-output-info.sql` 2회 연속 적용으로 컬럼 생성 및 멱등성(`NOTICE: column "spot_color_policy" of relation "output_info" already exists, skipping`) 확인 완료.
    - 전체 빌드(`pnpm build`) 및 `git commit`은 미실행.

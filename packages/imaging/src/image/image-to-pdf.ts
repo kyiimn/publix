@@ -47,6 +47,12 @@ export type Pdfx4ArtworkOptions = {
    * artwork). See the measurement note above {@link buildGhostscriptPdfx4Args}.
    */
   profile?: 'pdfx4' | 'pdfx1a';
+  /**
+   * When true, assumes sRGB for untagged RGB/sRGB raster inputs and records
+   * structured warning `R-ARTWORK-UNTAGGED-RGB` when falling back to plain
+   * `-colorspace CMYK` (default: `false`).
+   */
+  assumeSrgbForUntaggedRgb?: boolean;
 };
 
 /** Options accepted by {@link convertImageToPdf}. */
@@ -631,7 +637,12 @@ export const convertImageToPdf = async (
       } else if (/^s?rgb$/i.test(colorspaceOutput)) {
         logger.warn(
           'Unprofiled RGB raster image detected; falling back to naive -colorspace CMYK which may cause significant color shifts (embed an ICC profile in the source image for accurate PDF/X-4 conversion)',
-          { inputPath, colorspace: colorspaceOutput },
+          {
+            code: 'R-ARTWORK-UNTAGGED-RGB',
+            inputPath,
+            colorspace: colorspaceOutput,
+            assumeSrgbForUntaggedRgb: pdfx4.assumeSrgbForUntaggedRgb ?? false,
+          },
         );
       } else {
         logger.debug('Raster image has no embedded ICC profile; using -colorspace CMYK', {

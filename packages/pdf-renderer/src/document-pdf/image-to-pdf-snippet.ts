@@ -591,6 +591,13 @@ type SnippetOptions = {
    */
   skipPathExtraction?: boolean;
   /**
+   * When `true`, reject non-PDF legacy `.ai` artwork files with
+   * `R-ARTWORK-LEGACY-AI` instead of bypassing the AD-7 RGB probe.
+   *
+   * @default false
+   */
+  rejectLegacyAi?: boolean;
+  /**
    * PDF/X-4 artwork conversion and lint options. `pdfx4.profile` selects the
    * normalisation profile (`'pdfx4'` default or `'pdfx1a'`) and flows through
    * to `convertImageToPdf`/`buildGhostscriptPdfx4Args`.
@@ -672,7 +679,11 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
     const isPdfCompatibleAi = ext === '.ai' && (await isPdfCompatibleFile(inputPath));
     // Legacy non-PDF `.ai` files are bypassed by `inspectArtworkFileRgb` and go through ImageMagick.
     if (ext === '.ai' && !isPdfCompatibleAi) {
-      logger.warn('AD-7 RGB probe bypassed for non-PDF legacy .ai file (handled via ImageMagick)', { inputPath });
+      logger.warn('AD-7 RGB probe bypassed for non-PDF legacy .ai file (handled via ImageMagick)', {
+        code: 'R-ARTWORK-LEGACY-AI',
+        inputPath,
+        rejectLegacyAi: options.rejectLegacyAi ?? false,
+      });
     }
 
     // Run AD-7 RGB inspection BEFORE `getImageMeta` so rejected artwork never wastes ImageMagick work.
@@ -682,7 +693,10 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
       ? await inspectPdfFileRgb(inputPath)
       : undefined;
     if (origPdfDoc === undefined) {
-      await inspectArtworkFileRgb(inputPath);
+      await inspectArtworkFileRgb(
+        inputPath,
+        options.rejectLegacyAi !== undefined ? { rejectLegacyAi: options.rejectLegacyAi } : undefined,
+      );
     }
 
     const { width: pixelWidth, height: pixelHeight, dpi } = await getImageMeta(inputPath);
