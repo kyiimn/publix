@@ -3440,3 +3440,52 @@ _(신규 `packages/imaging` 표본 테스트 4파일, `packages/pdf-renderer` �
     - `pnpm --filter @publix/dtp-pdf-gen test` — **4/4 파일, 45/45 통과**, `typecheck` 오류 0건.
     - `pnpm --filter @publix/cts-pdf-gen test` — **7/7 파일, 77/77 통과**, `typecheck` 오류 0건.
     - 구현 변경 커밋: `c4f3933a`.
+
+### 12.5 PDF/X-4 최종 마무리 패치(EX-G01~EX-G08) 구현 및 검증 기록 (2026-12-28)
+
+> `c4f3933a`/`31795fd6` 재검증에서 확인된 **High 2건, Medium 4건, Low 6건**을 `EX-G01`~`EX-G07`로 구현·검증하고 구현 커밋 `648d91d3`(`fix: resolve remaining PDF/X-4 follow-up defects (EX-G01~EX-G07)`)으로 기록했다. 본 §12.5는 별도 문서 커밋으로 추가했다.
+
+1. **EX-G01 — PDF/X-4p 승격 `/ID` 역전 수정 및 원자적 출력 (`promote-pdfx4p.ts`):**
+   - ISO 32000-1 §14.4에 맞게 trailer `/ID[0]`은 원본 값을 보존하고 `/ID[1]`만 승격 시점 새 MD5 값으로 교체하도록 수정했다. 원본 `/ID`가 없거나 배열이 아니면 새 값을 양 항목에 사용한다.
+   - `${outputPath}.${randomUUID()}.tmp`에 먼저 쓰고 임시 파일을 `validatePdfx4`로 검증한 뒤 `fs.rename`으로 원자적 교체하도록 변경했다. 실패 시 `fs.unlink`로 임시 파일을 정리하며 `outputPath` 및 `.tmp` 파일이 남지 않는다.
+   - `promote-pdfx4p.test.ts`: 테스트 제목을 `trailer ID[1] (preserving ID[0])`로 교정하고 `/ID[0]` 보존·`/ID[1]` 변경 단언으로 반전했다. 접두사 불일치로 검증 실패하는 케이스에서 `outputPath` 부재 및 `.tmp` 잔존 없음을 검증한다.
+   - 본 문서 §12.4의 `trailer ID[0]` 문구를 `ID[1]`(원본 `ID[0]` 보존)로 정정하고, EX-F03의 XMP 치환 설명도 실제 구현 범위(element 접두사 유연)에 맞게 정정했다.
+
+2. **EX-G02 — JPX 최고 signed `PREC` 동률 그룹 전체 평가 (`rules.ts`, `validate-pdfx4.test.ts`):**
+   - JPX(`brand !== 'jp2 '`)에서 signed 8-bit `PREC` 최댓값을 구한 뒤 동일 최댓값을 가진 모든 `colr` 박스를 평가하도록 변경했다. 정렬 후 첫 항목만 평가하던 결함을 제거했다.
+   - 테스트: `[enum(10,16), enum(10,99)]` 동률 최고 그룹 내 부적합 박스 검출, `[enum(10,16), enum(10,16), enum(251(-5),99)]` 최고 동률 전체 적합·하위 무효 통과(전체 검증 `passed: true`).
+
+3. **EX-G03 — XMP 속성 형식 지원·접두사 backreference·XML 이스케이프 (`promote-pdfx4p.ts`):**
+   - `replaceXmlElementText`를 `replaceXmpProperty`로 교체하고 export했다. 요소 형식은 시작/종료 태그의 네임스페이스 접두사를 backreference로 일치 강제하며, ISO 16684-1 속성 형식(`ns:Name="..."`/`'...'`)도 지원한다. 치환 값은 공용 `escapeXml`(xmp-metadata.ts에서 export)로 이스케이프하고 replacer 함수를 사용해 `$` 패턴 주입을 방지했다.
+   - 테스트: `a:ModifyDate`↔`b:ModifyDate` 불일치 미매칭, `custom:` 접두사 요소 매칭, XML 특수문자 이스케이프, 속성 형식 `rdf:Description` XMP를 가진 PDF/X-4p 입력 승격 후 `validatePdfx4` 통과 및 `GTS_PDFXVersion`/`ModifyDate`/`MetadataDate`/`InstanceID` 4개 속성 갱신 확인.
+
+4. **EX-G04 — `pclr` LUT 바이트 길이 검증·중복 `pclr`/`jp2h` 거부 (`jpx-parser.ts`):**
+   - `pclr` 채널별 bit depth descriptor에서 실제 bit 수(`(b & 0x7f)+1`)를 구해 `bytesPerEntry = sum(ceil(bits/8))`를 계산하고, `NE * bytesPerEntry` LUT를 포함한 최소 payload 길이를 검증한다(`Truncated pclr palette table (expected at least ... bytes, got ...)`).
+   - 중복 `pclr`(`Duplicate pclr box`), 중복 `jp2h`(`Duplicate jp2h box`)를 거부한다.
+   - 테스트 픽스처 `buildPclr` 및 `validate-pdfx4.test.ts`의 `pclr` 생성기를 실제 LUT 바이트 포함하도록 갱신하고, LUT 누락·중복 `pclr`·중복 `jp2h` 음성 테스트를 추가했다.
+
+5. **EX-G05 — `cmap` 중복/빈 박스·인덱스 경계·채널 수 정합성 (`jpx-parser.ts`, 테스트):**
+   - `hasCmap`/`pclrChannelCount` 상태를 분리했다. 빈 `cmap` 및 4바이트 배수가 아닌 `cmap`은 `Truncated or empty cmap box`, 중복 `cmap`은 `Duplicate cmap box`로 거부한다.
+   - `MTYP`은 `0|1`만 허용하고, `CMP < numComponents`, `MTYP=1`일 때 `pclr` 존재 및 `PCOL < pclr channel count`를 박스 루프 종료 후 검증한다(박스 순서 독립).
+   - `cmap`이 있으면 `paletteChannelCount = componentMappings.length`, 없고 `pclr`만 있으면 `pclr NOC`, 둘 다 없으면 `undefined`로 설정해 `rules.ts`의 `parsed.paletteChannelCount ?? parsed.numComponents`와 항상 일치시켰다.
+   - 테스트: 빈/중복 `cmap`, `CMP` 범위 초과, `MTYP=2`, `MTYP=1` 및 `pclr` 부재, `PCOL` 범위 초과, `cmap`이 `pclr`보다 앞선 순서, 그리고 `pclr` 없는 direct-only `cmap`(3채널) + `numComponents=1` + `cdef cn=2`가 파서와 `validatePdfx4` 모두 통과함을 검증했다.
+   - **규격 완화 명시:** ISO/IEC 15444-1 §I.5.3.4는 `pclr`과 `cmap`이 상호 필수임을 규정하지만, 기존 코드·테스트 호환을 위해 본 구현은 계획대로 `pclr` 단독 및 direct-only `cmap` 단독을 허용한다. 이는 의도된 완화 정책이며 엄격한 규격 준수를 위해서는 별도 범위 변경(기존 픽스처 수정 포함)이 필요하다.
+
+6. **EX-G06 — DeviceN 진단 메시지 동적화·RGB spot alternate 테스트 강화 (`spot-color-registry.ts`, `rules.test.ts`):**
+   - `evaluateProcessColorSpace` 콜백이 제공되면 위반 메시지를 `OutputIntent printing condition`으로, 콜백이 없는 standalone 경로에서는 기존 `CMYK printing condition`으로 표기하도록 분기했다.
+   - RGB OutputIntent의 spot alternate 테스트를 3채널 tint transform(`makeTintTransform(3)`)으로 수정하고 결과가 정확히 `[]`임을 단언했다. Gray/RGB OutputIntent의 DeviceN Process 위반 메시지에 `OutputIntent printing condition`이 포함되고 `CMYK printing condition`이 포함되지 않음을 검증한다.
+
+7. **EX-G07 — 엄격한 HTTP(S) URL 파서 검증·18-hop `/Alternates` 테스트 (`core`, `stamp-pdfx4.ts`, `output-job.schema.ts`):**
+   - 공용 `@publix/core` `isValidHttpUrl`(`packages/core/src/lib/http-url.ts`)을 추가해 `new URL` 기반으로 공백 거부·`http:`/`https:` 프로토콜 제한·비어 있지 않은 hostname 및 점 포함 도메인(단, `localhost` 허용, 선두/말미 점 거부)을 검증한다. `packages/core/src/index.ts`에서 export하고 `stamp-pdfx4.ts`와 `output-job.schema.ts`가 공유한다.
+   - 테스트: `https://x`, `https://`, 공백 포함 URL, `ftp://` 거부, 정상 도메인·`localhost` 허용을 core/stamp/DTO에서 검증했다.
+   - `/Alternates` 간접 참조 깊이 제한 16 초과(18-hop) 체인이 예외 없이 종료되고 `/DefaultForPrinting`을 삭제하지 않음을 테스트로 추가했다.
+
+8. **EX-G08 — 전체 게이트 결과:**
+   - `pnpm --filter @publix/core test` — **11/11 파일, 46/46 통과**, `typecheck` 오류 0건.
+   - `pnpm --filter @publix/imaging test` — **24/24 파일, 251/251 통과**, `typecheck` 오류 0건.
+   - `pnpm --filter @publix/dtp-dto test` — **15/15 파일, 114/114 통과**, `typecheck` 오류 0건.
+   - `pnpm --filter @publix/pdf-renderer test` — **65/65 파일, 748/748 통과**, `typecheck` 오류 0건.
+   - `pnpm --filter @publix/dtp-pdf-gen test` — **4/4 파일, 45/45 통과**, `typecheck` 오류 0건.
+   - `pnpm --filter @publix/cts-pdf-gen test` — **7/7 파일, 77/77 통과**, `typecheck` 오류 0건.
+   - `git diff --check` — 이상 없음.
+   - 구현 변경 커밋: `648d91d3`.
