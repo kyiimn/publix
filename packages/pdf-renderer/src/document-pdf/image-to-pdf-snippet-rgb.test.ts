@@ -12,7 +12,7 @@ const ICC_BYTES = new Uint8Array(readFileSync(resolve(__dirname, '../../../../ap
 
 const mocks = vi.hoisted(() => ({
   probeCalls: [] as Array<{ inputPath: string; outputPath: string }>,
-  convertCalls: [] as Array<{ inputPath: string; outputPath: string }>,
+  convertCalls: [] as Array<{ inputPath: string; outputPath: string; options?: unknown }>,
   probeWriter: null as null | ((outputPath: string) => Promise<void>),
   convertWriter: null as null | ((outputPath: string) => Promise<void>),
   getImageMetaCalls: 0,
@@ -46,8 +46,8 @@ vi.mock('@publix/imaging', async (importOriginal) => {
       mocks.probeCalls.push({ inputPath, outputPath });
       if (mocks.probeWriter !== null) await mocks.probeWriter(outputPath);
     }),
-    convertImageToPdf: vi.fn(async (inputPath: string, outputPath: string) => {
-      mocks.convertCalls.push({ inputPath, outputPath });
+    convertImageToPdf: vi.fn(async (inputPath: string, outputPath: string, _dpi?: number, options?: unknown) => {
+      mocks.convertCalls.push({ inputPath, outputPath, ...(options !== undefined && { options }) });
       if (mocks.convertWriter !== null) await mocks.convertWriter(outputPath);
     }),
     extractClipPathAsSvg: vi.fn(async () => null),
@@ -233,5 +233,40 @@ describe('imageToPdfSnippet — AD-7 모든 출력의 RGB 실패', () => {
     expect((warning?.[1] as Record<string, unknown>).rejectLegacyAi).toBe(true);
     expect(mocks.getImageMetaCalls).toBe(0);
     expect(mocks.convertCalls).toHaveLength(0);
+  });
+});
+
+describe('WP-15: snippet artwork options propagation', () => {
+  it('passes profile, assumeSrgbForUntaggedRgb, and rejectLegacyAi to convertImageToPdf', async () => {
+    const dir = await tempDir();
+    const inputPath = join(dir, 'photo.tif');
+    await writeFile(inputPath, 'dummy');
+    const cleanBytes = await cleanPdfBytes();
+    mocks.convertWriter = async (outputPath) => {
+      await writeFile(outputPath, cleanBytes);
+    };
+    const snippetPath = await imageToPdfSnippet(inputPath, snippetInput, {
+      artwork: {
+        pdfx4: {
+          outputIntentProfileId: getIccProfileId(ICC_BYTES),
+          outputIntentIccProfile: ICC_BYTES,
+          profile: 'pdfx4',
+          assumeSrgbForUntaggedRgb: false,
+          rejectLegacyAi: true,
+        },
+      },
+    });
+    try {
+      expect(mocks.convertCalls).toHaveLength(1);
+      expect(mocks.convertCalls[0]?.options).toMatchObject({
+        pdfx4: {
+          profile: 'pdfx4',
+          assumeSrgbForUntaggedRgb: false,
+          rejectLegacyAi: true,
+        },
+      });
+    } finally {
+      await rm(snippetPath, { force: true });
+    }
   });
 });

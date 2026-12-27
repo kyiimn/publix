@@ -4,6 +4,7 @@ import { walkPdfDocument, type PdfNodeReader, type WalkPdfResult } from '../pdf-
 import { parseCffFont } from './cff-parser.js';
 import {
   ALLOWED_STREAM_FILTERS,
+  ISO_PDFX4_STREAM_FILTERS,
   checkTextGlyphBytes,
   evaluateExtGState,
   evaluateOcProperties,
@@ -84,10 +85,10 @@ describe('PX4 regressions (PX4-04 ~ PX4-12)', () => {
         defaultConfig: {
           location: 'Catalog/OCProperties/D',
           isDefault: true,
+          name: 'Default',
           baseState: 'Unchanged',
           onRefs: ['10:0'],
           offRefs: ['11:0'],
-          asEvents: [{ event: 'Print', category: ['Print'] }],
         },
         configs: [
           {
@@ -102,24 +103,139 @@ describe('PX4 regressions (PX4-04 ~ PX4-12)', () => {
       expect(violations).toEqual([]);
     });
 
-    it('rejects missing /Name, /ON+/OFF overlap, /BaseState /Unchanged omission, and non-Print/Export /AS', () => {
+    it('rejects missing /Name, duplicate /Name, /AS (including /Print), /Order omissions, /ON+/OFF overlap, and /BaseState /Unchanged omission', () => {
+      const baseOcgs = [
+        { refKey: '10:0', typeName: 'OCG', name: '' },
+        { refKey: '11:0', typeName: 'OCG', name: 'Layer 2' },
+      ];
       const violations = evaluateOcProperties({
         hasOcgs: true,
         ocgsValidArray: true,
-        ocgs: [
-          { refKey: '10:0', typeName: 'OCG', name: '' },
-          { refKey: '11:0', typeName: 'OCG', name: 'Layer 2' },
-        ],
+        ocgs: baseOcgs,
         defaultConfig: {
           location: 'Catalog/OCProperties/D',
           isDefault: true,
+          name: 'Shared',
           baseState: 'Unchanged',
           onRefs: ['10:0'],
           offRefs: ['10:0'],
-          asEvents: [{ event: 'View' }],
+          orderEntryCount: 1,
+          orderRefs: ['10:0'],
+          hasAsKey: true,
+          asEvents: [{ event: 'Print' }],
+        },
+        configs: [
+          {
+            location: 'Catalog/OCProperties/Configs[0]',
+            isDefault: false,
+            name: 'Shared',
+            onRefs: ['10:0'],
+            offRefs: [],
+          },
+        ],
+      });
+      const messages = violations.filter((v) => v.ruleId === 'R-OCG-CONFIG').map((v) => v.message);
+      expect(messages.some((m) => m.includes('non-empty /Name'))).toBe(true);
+      expect(messages.some((m) => m.includes('Duplicate OCProperties configuration /Name'))).toBe(true);
+      expect(messages.some((m) => m.includes('must not contain /AS'))).toBe(true);
+      expect(messages.some((m) => m.includes('/Order must reference all OCGs'))).toBe(true);
+      expect(messages.some((m) => m.includes('/ON and /OFF'))).toBe(true);
+      expect(messages.some((m) => m.includes('/BaseState is /Unchanged'))).toBe(true);
+    });
+
+    it('requires /Name on /D, forbids empty /AS, and validates /Order completeness/omission rules', () => {
+      const ocgs = [
+        { refKey: '10:0', typeName: 'OCG', name: 'Layer 1' },
+        { refKey: '11:0', typeName: 'OCG', name: 'Layer 2' },
+      ];
+      const missingName = evaluateOcProperties({
+        hasOcgs: true,
+        ocgsValidArray: true,
+        ocgs,
+        defaultConfig: {
+          location: 'Catalog/OCProperties/D',
+          isDefault: true,
+          onRefs: [],
+          offRefs: [],
         },
       });
-      expect(violations.filter((v) => v.ruleId === 'R-OCG-CONFIG').length).toBeGreaterThanOrEqual(4);
+      expect(missingName.some((v) => v.message.includes('non-empty /Name'))).toBe(true);
+
+      const emptyAs = evaluateOcProperties({
+        hasOcgs: true,
+        ocgsValidArray: true,
+        ocgs,
+        defaultConfig: {
+          location: 'Catalog/OCProperties/D',
+          isDefault: true,
+          name: 'Default',
+          onRefs: [],
+          offRefs: [],
+          hasAsKey: true,
+        },
+      });
+      expect(emptyAs.some((v) => v.message.includes('must not contain /AS'))).toBe(true);
+
+      const partialOrder = evaluateOcProperties({
+        hasOcgs: true,
+        ocgsValidArray: true,
+        ocgs,
+        defaultConfig: {
+          location: 'Catalog/OCProperties/D',
+          isDefault: true,
+          name: 'Default',
+          onRefs: [],
+          offRefs: [],
+          orderEntryCount: 1,
+          orderRefs: ['10:0'],
+        },
+      });
+      expect(partialOrder.some((v) => v.message.includes('/Order must reference all OCGs'))).toBe(true);
+
+      const omittedOrder = evaluateOcProperties({
+        hasOcgs: true,
+        ocgsValidArray: true,
+        ocgs,
+        defaultConfig: {
+          location: 'Catalog/OCProperties/D',
+          isDefault: true,
+          name: 'Default',
+          onRefs: [],
+          offRefs: [],
+        },
+      });
+      expect(omittedOrder).toEqual([]);
+
+      const emptyOrder = evaluateOcProperties({
+        hasOcgs: true,
+        ocgsValidArray: true,
+        ocgs,
+        defaultConfig: {
+          location: 'Catalog/OCProperties/D',
+          isDefault: true,
+          name: 'Default',
+          onRefs: [],
+          offRefs: [],
+          orderEntryCount: 0,
+        },
+      });
+      expect(emptyOrder).toEqual([]);
+
+      const nestedOrder = evaluateOcProperties({
+        hasOcgs: true,
+        ocgsValidArray: true,
+        ocgs,
+        defaultConfig: {
+          location: 'Catalog/OCProperties/D',
+          isDefault: true,
+          name: 'Default',
+          onRefs: [],
+          offRefs: [],
+          orderEntryCount: 2,
+          orderRefs: ['10:0', '11:0'],
+        },
+      });
+      expect(nestedOrder).toEqual([]);
     });
   });
 
@@ -165,8 +281,9 @@ describe('PX4 regressions (PX4-04 ~ PX4-12)', () => {
   });
 
   describe('PX4-09: JPXDecode and content stream operand underflow guard', () => {
-    it('allows JPXDecode in ALLOWED_STREAM_FILTERS', () => {
-      expect(ALLOWED_STREAM_FILTERS.has('JPXDecode')).toBe(true);
+    it('separates ISO-permitted JPXDecode from v1 ALLOWED_STREAM_FILTERS', () => {
+      expect(ALLOWED_STREAM_FILTERS.has('JPXDecode')).toBe(false);
+      expect(ISO_PDFX4_STREAM_FILTERS.has('JPXDecode')).toBe(true);
     });
 
     it('rejects stack underflow on core graphics operators', () => {
@@ -189,6 +306,17 @@ describe('PX4 regressions (PX4-04 ~ PX4-12)', () => {
       }).toString('utf8');
       expect(xml).toContain(`<xmpMM:DocumentID>uuid:${docId}</xmpMM:DocumentID>`);
       expect(xml).toContain(`<xmpMM:InstanceID>uuid:${instId}</xmpMM:InstanceID>`);
+    });
+
+    it('rejects an invalid instanceId UUID including XML injection attempts', () => {
+      expect(() => buildPdfx4XmpMetadata({
+        title: 'Test',
+        producer: 'publix',
+        creatorTool: 'publix',
+        documentId: '11111111-1111-4111-8111-111111111111',
+        instanceId: 'bad</xmpMM:InstanceID>',
+        createdAt: new Date('2026-12-27T00:00:00Z'),
+      })).toThrow(/instanceId must be a 36-character UUID/);
     });
   });
 });
@@ -353,6 +481,57 @@ const ocViolations = (result: WalkPdfResult) =>
   result.violations.filter((v) => v.ruleId === 'R-OCG-CONFIG');
 
 describe('PX4-F2: Optional content global reference validation', () => {
+  it('validates /D /Name, /AS prohibition, duplicate /Name, and /Order completeness from PDF dictionaries (WP-01)', async () => {
+    const buildWithConfig = async (
+      configEntries: Record<string, RuleNode>,
+      configs?: RuleNode,
+    ): Promise<WalkPdfResult> => {
+      const objects: NodeStore = new Map();
+      objects.set('10 0 R', ocgDict('Layer 1'));
+      objects.set('11 0 R', ocgDict('Layer 2'));
+      const catalog = buildWalkerCatalog(objects, [{
+        entries: { Type: rName('Page') },
+        resources: rDict({}),
+      }], {
+        catalogEntries: {
+          OCProperties: rDict({
+            OCGs: rArr([rRef('10 0 R'), rRef('11 0 R')]),
+            D: rDict(configEntries),
+            ...(configs !== undefined && { Configs: configs }),
+          }),
+        },
+      });
+      return walkPdfDocument(catalog, makeNodeReader(objects), { mode: 'final' });
+    };
+
+    const missingName = await buildWithConfig({ ON: rArr([rRef('10 0 R')]) });
+    expect(ocViolations(missingName).some((v) => v.objectRef === 'Catalog/OCProperties/D' && v.message.includes('/Name'))).toBe(true);
+
+    const emptyAs = await buildWithConfig({ Name: rStr('Default'), AS: rArr([]) });
+    expect(ocViolations(emptyAs).some((v) => v.objectRef === 'Catalog/OCProperties/D' && v.message.includes('/AS'))).toBe(true);
+
+    const duplicateName = await buildWithConfig(
+      { Name: rStr('Same') },
+      rArr([rDict({ Name: rStr('Same') })]),
+    );
+    expect(ocViolations(duplicateName).some((v) => v.message.includes('Duplicate OCProperties configuration /Name "Same"'))).toBe(true);
+
+    const partialOrder = await buildWithConfig({
+      Name: rStr('Default'),
+      Order: rArr([rRef('10 0 R')]),
+    });
+    expect(ocViolations(partialOrder).some((v) => v.message.includes('missing OCG 11 0 R'))).toBe(true);
+
+    const nestedOrder = await buildWithConfig({
+      Name: rStr('Default'),
+      Order: rArr([rRef('10 0 R'), rArr([rStr('Sub'), rRef('11 0 R')])]),
+    });
+    expect(ocViolations(nestedOrder)).toEqual([]);
+
+    const emptyOrder = await buildWithConfig({ Name: rStr('Default'), Order: rArr([]) });
+    expect(ocViolations(emptyOrder)).toEqual([]);
+  });
+
   it('rejects unregistered OCG refs across /OCProperties configs, XObjects, patterns, SMask groups, annotations, and BDC /OC', async () => {
     const objects: NodeStore = new Map();
     objects.set('10 0 R', ocgDict('Registered'));
@@ -497,7 +676,7 @@ describe('PX4-F2: Optional content global reference validation', () => {
       catalogEntries: {
         OCProperties: rDict({
           OCGs: rArr([rRef('10 0 R'), rRef('11 0 R')]),
-          D: rDict({ ON: rArr([rRef('10 0 R'), rRef('11 0 R')]) }),
+          D: rDict({ Name: rStr('Default'), ON: rArr([rRef('10 0 R'), rRef('11 0 R')]) }),
         }),
       },
     });
@@ -538,7 +717,7 @@ describe('PX4-F2: Optional content global reference validation', () => {
       catalogEntries: {
         OCProperties: rDict({
           OCGs: rArr([rRef('10 0 R')]),
-          D: rDict({ ON: rArr([rRef('10 0 R')]) }),
+          D: rDict({ Name: rStr('Default'), ON: rArr([rRef('10 0 R')]) }),
         }),
       },
     });
@@ -553,7 +732,7 @@ describe('PX4-F2: Optional content global reference validation', () => {
       catalogEntries: {
         OCProperties: rDict({
           OCGs: rArr([rDict({ Type: rName('OCG'), Name: rStr('Inline') })]),
-          D: rDict({ ON: rArr([]) }),
+          D: rDict({ Name: rStr('Default'), ON: rArr([]) }),
         }),
       },
     });
@@ -1245,5 +1424,126 @@ describe('PX4-F8: ISO 15930-7 §6.17 annotation handling', () => {
     expect(bad.violations.some((v) =>
       v.ruleId === 'R-ANNOT' && v.objectRef?.includes('/AP/N/Bad')
     )).toBe(true);
+  });
+});
+
+describe('WP-05: ISO 15930-7 detail compliance', () => {
+  it('requires /EF on Filespec dictionaries in EmbeddedFiles name trees and annotation /FS', async () => {
+    const objects: NodeStore = new Map();
+    objects.set('40 0 R', rDict({ Type: rName('Filespec'), F: rStr('missing.pdf') }));
+    objects.set('41 0 R', rDict({ Type: rName('Filespec'), F: rStr('ok.pdf'), EF: rDict({ F: rRef('42 0 R') }) }));
+    objects.set('42 0 R', rStream({ Type: rName('EmbeddedFile') }, Buffer.from('data')));
+    const catalog = buildWalkerCatalog(objects, [{
+      entries: { Type: rName('Page') },
+      resources: rDict({}),
+    }], {
+      catalogEntries: {
+        Names: rDict({
+          EmbeddedFiles: rDict({
+            Kids: rArr([
+              rDict({ Names: rArr([rStr('missing'), rRef('40 0 R')]) }),
+              rDict({ Names: rArr([rStr('ok'), rRef('41 0 R')]) }),
+            ]),
+          }),
+        }),
+      },
+    });
+    const result = await walkPdfDocument(catalog, makeNodeReader(objects), { mode: 'final' });
+    const efViolations = result.violations.filter((v) => v.ruleId === 'R-FILESPEC-EF');
+    expect(efViolations).toHaveLength(1);
+    expect(efViolations[0]?.message).toContain('/EF');
+  });
+
+  it('validates TrapNet FontFauxing emptiness and PCM colour space', async () => {
+    const makeTrapNet = async (annot: RuleNode): Promise<WalkPdfResult> => {
+      const objects: NodeStore = new Map();
+      objects.set('30 0 R', annot);
+      const catalog = buildWalkerCatalog(objects, [{
+        entries: { Type: rName('Page'), Annots: rArr([rRef('30 0 R')]) },
+        resources: rDict({}),
+      }]);
+      return walkPdfDocument(catalog, makeNodeReader(objects), {
+        mode: 'final',
+        allowNonPrintingAnnots: true,
+      });
+    };
+
+    const bad = await makeTrapNet(rDict({
+      Type: rName('Annot'),
+      Subtype: rName('TrapNet'),
+      FontFauxing: rArr([rDict({})]),
+      AP: rDict({
+        N: rStream({
+          Type: rName('XObject'),
+          Subtype: rName('Form'),
+          PCM: rName('DeviceRGB'),
+          Resources: rDict({}),
+        }, Buffer.from('q Q', 'latin1')),
+      }),
+    }));
+    const badViolations = bad.violations.filter((v) => v.ruleId === 'R-TRAPNET');
+    expect(badViolations.some((v) => v.message.includes('/FontFauxing'))).toBe(true);
+    expect(badViolations.some((v) => v.message.includes('/PCM'))).toBe(true);
+
+    const good = await makeTrapNet(rDict({
+      Type: rName('Annot'),
+      Subtype: rName('TrapNet'),
+      FontFauxing: rArr([]),
+      AP: rDict({
+        N: rStream({
+          Type: rName('XObject'),
+          Subtype: rName('Form'),
+          PCM: rName('DeviceCMYK'),
+          Resources: rDict({}),
+        }, Buffer.from('q Q', 'latin1')),
+      }),
+    }));
+    expect(good.violations.filter((v) => v.ruleId === 'R-TRAPNET')).toEqual([]);
+    expect(good.hasTrapNetAnnotation).toBe(true);
+  });
+
+  it('detects pre-separated multi-page PDFs and ignores mixed process painting', async () => {
+    const sepCs = (plate: string): RuleNode => rArr([
+      rName('Separation'),
+      rName(plate),
+      rName('DeviceCMYK'),
+      rDict({ FunctionType: rNum(2), Domain: rArr([rNum(0), rNum(1)]), C0: rArr([rNum(0), rNum(0), rNum(0), rNum(0)]), C1: rArr([rNum(1), rNum(0), rNum(0), rNum(0)]), N: rNum(1) }),
+    ]);
+    const makeDoc = async (plates: Array<{ plate: string; content: string }>): Promise<WalkPdfResult> => {
+      const objects: NodeStore = new Map();
+      const pages = plates.map((entry, index) => {
+        objects.set(`${200 + index} 0 R`, { kind: 'dict', entries: new Map<string, RuleNode>([
+          ['Type', rName('Page')],
+          ['Contents', rRef(`${300 + index} 0 R`)],
+          ['Resources', rDict({ ColorSpace: rDict({ CS1: sepCs(entry.plate) }) })],
+        ]) });
+        objects.set(`${300 + index} 0 R`, rStream({}, Buffer.from(entry.content, 'latin1')));
+        return rRef(`${200 + index} 0 R`);
+      });
+      objects.set('2 0 R', rDict({ Type: rName('Pages'), Kids: rArr(pages), Count: rNum(pages.length) }));
+      const catalog = rDict({ Type: rName('Catalog'), Pages: rRef('2 0 R') });
+      return walkPdfDocument(catalog, makeNodeReader(objects), {
+        mode: 'final',
+        spotColorPolicy: 'preserve',
+      });
+    };
+
+    const preseparated = await makeDoc([
+      { plate: 'Cyan', content: '/CS1 cs 1 scn 0 0 10 10 re f' },
+      { plate: 'Magenta', content: '/CS1 cs 1 scn 0 0 10 10 re f' },
+    ]);
+    expect(preseparated.violations.some((v) => v.ruleId === 'R-PRESEPARATED')).toBe(true);
+
+    const mixed = await makeDoc([
+      { plate: 'Cyan', content: '/CS1 cs 1 scn 0 0 10 10 re f' },
+      { plate: 'Magenta', content: '0 0 0 1 k 0 0 10 10 re f' },
+    ]);
+    expect(mixed.violations.some((v) => v.ruleId === 'R-PRESEPARATED')).toBe(false);
+
+    const singlePlate = await makeDoc([
+      { plate: 'Cyan', content: '/CS1 cs 1 scn 0 0 10 10 re f' },
+      { plate: 'Cyan', content: '/CS1 cs 1 scn 0 0 10 10 re f' },
+    ]);
+    expect(singlePlate.violations.some((v) => v.ruleId === 'R-PRESEPARATED')).toBe(false);
   });
 });

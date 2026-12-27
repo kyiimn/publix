@@ -289,9 +289,11 @@ export const assertStreamEndBoundary = (tail: Buffer, label: string): void => {
  * @property rootNum       - Trailer `/Root` object number (gen 0).
  * @property infoNum       - Trailer `/Info` object number (gen 0, when present).
  * @property trailerBytes  - Raw trailer dictionary bytes (between `trailer` and `startxref`).
+ * @property entries       - In-use xref entries including generation and in-use state.
  */
 export type ClassicXrefInfo = {
   offsets: Map<number, number>;
+  entries: Map<number, ClassicXrefEntry>;
   sortedOffsets: number[];
   size: number;
   xrefStart: number;
@@ -300,10 +302,21 @@ export type ClassicXrefInfo = {
   trailerBytes: Buffer;
 };
 
+/** In-use classic xref entry with byte offset and generation number. */
+export type ClassicXrefEntry = {
+  offset: number;
+  gen: number;
+  inUse: boolean;
+};
+
 /** Options for {@link readObjectPrefix}. */
 export type ReadObjectPrefixOptions = {
   initialChunkBytes?: number;
   maxBytes?: number;
+  /** Permit `N G obj` headers with non-zero generation (validation reader). */
+  allowNonZeroGeneration?: boolean;
+  /** Expected generation to verify against the object header. */
+  expectedGen?: number;
 };
 
 /** Result of {@link readObjectPrefix}. */
@@ -539,10 +552,14 @@ export const readObjectPrefix = async (
   for (;;) {
     const buf = await readExact(handle, length, offset);
     let headerObjNum: number;
+    let headerGen = 0;
     let bodyStart: number;
     try {
-      const header = parseObjectHeader(buf);
+      const header = parseObjectHeader(buf, {
+        allowNonZeroGeneration: options.allowNonZeroGeneration === true,
+      });
       headerObjNum = header.objNum;
+      headerGen = header.gen ?? 0;
       bodyStart = header.bodyStart;
     } catch (error) {
       if (length >= maxRead || !isTruncatedObjectHeader(buf)) {
@@ -557,6 +574,11 @@ export const readObjectPrefix = async (
     if (headerObjNum !== objNum) {
       throw new Error(
         `Object header mismatch at offset ${offset}: expected object ${objNum}, got ${headerObjNum}`,
+      );
+    }
+    if (options.expectedGen !== undefined && headerGen !== options.expectedGen) {
+      throw new Error(
+        `Object generation mismatch at offset ${offset}: expected ${objNum} ${options.expectedGen} obj, got ${objNum} ${headerGen} obj`,
       );
     }
     let parsed: { bodyStart: number; tokens: PdfToken[]; streamStart: number | undefined } | undefined;
@@ -831,7 +853,7 @@ export const parseXrefTableWithTrailerOffset = (
   bytes: Buffer,
   baseOffset = 0,
   options: ParseXrefTableOptions = {},
-): { offsets: Map<number, number>; trailerOffset: number } => {
+): { offsets: Map<number, number>; entries: Map<number, ClassicXrefEntry>; trailerOffset: number } => {
   if (bytes.subarray(0, XREF_KEYWORD.length).toString('latin1') !== XREF_KEYWORD) {
     throw new Error(
       'Input does not start with a classic xref table (save PDFs with pdf-lib save({ useObjectStreams: false }))',
@@ -847,6 +869,7 @@ export const parseXrefTableWithTrailerOffset = (
   }
 
   const offsets = new Map<number, number>();
+  const entries = new Map<number, ClassicXrefEntry>();
   const objByOffset = new Map<number, number>();
   let trailerOffset = -1;
   let subsectionCount = 0;
@@ -937,11 +960,13 @@ export const parseXrefTableWithTrailerOffset = (
           );
         }
         offsets.set(objNum, objOffset);
+        entries.set(objNum, { offset: objOffset, gen, inUse: true });
         objByOffset.set(objOffset, objNum);
       } else if (entryType === BYTE_LOWER_F && offsets.has(objNum)) {
         const prevOffset = offsets.get(objNum);
         logger.warn('Duplicate xref entry marks previously in-use object as free', { objNum });
         offsets.delete(objNum);
+        entries.delete(objNum);
         if (prevOffset !== undefined && objByOffset.get(prevOffset) === objNum) {
           objByOffset.delete(prevOffset);
         }
@@ -955,7 +980,7 @@ export const parseXrefTableWithTrailerOffset = (
       }
     }
   }
-  return { offsets, trailerOffset };
+  return { offsets, entries, trailerOffset };
 };
 
 /**
@@ -1114,9 +1139,18 @@ export const assertClassicTrailer = (
  * @returns Validated {@link ClassicXrefInfo}.
  * @throws {Error} When the xref table, trailer, `/Size`, or object numbers are invalid.
  */
-const parseClassicXrefSection = (xrefBytes: Buffer, xrefStart: number): ClassicXrefInfo => {
-  const { offsets, trailerOffset } = parseXrefTableWithTrailerOffset(xrefBytes, xrefStart, {
-    requireGenZero: true,
+export type ClassicXrefReadOptions = {
+  /** Permit in-use xref entries with non-zero generation (validation path). */
+  allowNonZeroGeneration?: boolean;
+};
+
+const parseClassicXrefSection = (
+  xrefBytes: Buffer,
+  xrefStart: number,
+  options: ClassicXrefReadOptions = {},
+): ClassicXrefInfo => {
+  const { offsets, entries, trailerOffset } = parseXrefTableWithTrailerOffset(xrefBytes, xrefStart, {
+    requireGenZero: options.allowNonZeroGeneration !== true,
     xrefStart,
   });
   const {
@@ -1139,7 +1173,7 @@ const parseClassicXrefSection = (xrefBytes: Buffer, xrefStart: number): ClassicX
 
   const trailerBytes = Buffer.from(rawTrailerBytes);
   const sortedOffsets = [...offsets.values()].sort((a, b) => a - b);
-  return { offsets, sortedOffsets, size, xrefStart, rootNum, infoNum, trailerBytes };
+  return { offsets, entries, sortedOffsets, size, xrefStart, rootNum, infoNum, trailerBytes };
 };
 
 /**
@@ -1187,11 +1221,14 @@ const resolveXrefBounds = (tail: Buffer, totalSize: number): { xrefStart: number
  * @returns Parsed {@link ClassicXrefInfo}.
  * @throws {Error} When the buffer is not a valid classic single-section gen-0 PDF.
  */
-export const parseClassicXrefFromBuffer = (bytes: Buffer): ClassicXrefInfo => {
+export const parseClassicXrefFromBuffer = (
+  bytes: Buffer,
+  options: ClassicXrefReadOptions = {},
+): ClassicXrefInfo => {
   assertPdfHeaderPrefix(bytes);
   const tailStart = Math.max(0, bytes.length - STARTXREF_TAIL_BYTES);
   const { xrefStart } = resolveXrefBounds(bytes.subarray(tailStart), bytes.length);
-  return parseClassicXrefSection(bytes.subarray(xrefStart), xrefStart);
+  return parseClassicXrefSection(bytes.subarray(xrefStart), xrefStart, options);
 };
 
 /**
@@ -1202,7 +1239,10 @@ export const parseClassicXrefFromBuffer = (bytes: Buffer): ClassicXrefInfo => {
  * @returns Parsed {@link ClassicXrefInfo}.
  * @throws {Error} When the file is not a classic single-section gen-0 PDF.
  */
-export const readClassicXrefStreaming = async (handle: FileHandle): Promise<ClassicXrefInfo> => {
+export const readClassicXrefStreaming = async (
+  handle: FileHandle,
+  options: ClassicXrefReadOptions = {},
+): Promise<ClassicXrefInfo> => {
   const { size: fileSize } = await handle.stat();
 
   if (fileSize < MIN_PDF_OBJECT_OFFSET) {
@@ -1215,7 +1255,7 @@ export const readClassicXrefStreaming = async (handle: FileHandle): Promise<Clas
   const tail = await readExact(handle, tailLength, fileSize - tailLength);
   const { xrefStart, xrefLength } = resolveXrefBounds(tail, fileSize);
   const xrefBytes = await readExact(handle, xrefLength, xrefStart);
-  return parseClassicXrefSection(xrefBytes, xrefStart);
+  return parseClassicXrefSection(xrefBytes, xrefStart, options);
 };
 
 /**
@@ -1225,10 +1265,13 @@ export const readClassicXrefStreaming = async (handle: FileHandle): Promise<Clas
  * @returns Parsed {@link ClassicXrefInfo}.
  * @throws {Error} When the file cannot be read or violates the classic xref contract.
  */
-export const readClassicXrefFromPath = async (filePath: string): Promise<ClassicXrefInfo> => {
+export const readClassicXrefFromPath = async (
+  filePath: string,
+  options: ClassicXrefReadOptions = {},
+): Promise<ClassicXrefInfo> => {
   const handle = await open(filePath, 'r');
   try {
-    return await readClassicXrefStreaming(handle);
+    return await readClassicXrefStreaming(handle, options);
   } finally {
     await handle.close().catch((error: unknown) => {
       logger.warn('Failed to close PDF handle', { filePath, error });

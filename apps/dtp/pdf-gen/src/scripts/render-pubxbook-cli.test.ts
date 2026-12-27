@@ -1,6 +1,48 @@
-import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
-import { parseArgs } from "./render-pubxbook-cli.js";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  createAdapter: vi.fn((bookPath: string) => ({ kind: "adapter", bookPath })),
+  generateBookPdf: vi.fn(),
+  loadOutputIntent: vi.fn(),
+  resolveIccDir: vi.fn(() => "/mock/icc"),
+  disconnect: vi.fn(async () => undefined),
+}));
+
+vi.mock("@publix/pdf-renderer", () => ({
+  createLocalFileBookDataSourceAdapter: mocks.createAdapter,
+  generateBookPdf: mocks.generateBookPdf,
+  loadPdfx4OutputIntent: mocks.loadOutputIntent,
+  resolvePdfx4IccDir: mocks.resolveIccDir,
+}));
+
+vi.mock("../document-pdf/dtp-pdf-resource.provider.js", () => ({
+  DtpPdfResourceProvider: class {
+    constructor(
+      public readonly companyUid: string,
+      public readonly titleUid: string | null,
+    ) {}
+  },
+}));
+
+vi.mock("@publix/dtp-db", () => ({
+  prisma: { $disconnect: mocks.disconnect },
+}));
+
+import { parseArgs, renderPubxbook } from "./render-pubxbook-cli.js";
+
+const tempDirs: string[] = [];
+afterAll(async () => {
+  await Promise.all(tempDirs.map((dir) => rm(dir, { recursive: true, force: true })));
+});
+
+beforeEach(() => {
+  mocks.generateBookPdf.mockReset();
+  mocks.loadOutputIntent.mockReset();
+  mocks.resolveIccDir.mockClear();
+});
 
 describe("render-pubxbook-cli parseArgs", () => {
   it("parses required flags and optional --title", () => {
@@ -44,5 +86,106 @@ describe("render-pubxbook-cli parseArgs", () => {
 
   it("throws when a flag has no following value", () => {
     expect(() => parseArgs(["--book"])).toThrow(/Missing value for --book/);
+  });
+});
+
+describe("WP-17: render-pubxbook-cli PDF/X flags", () => {
+  it("parses --pdfx4/--pdfx1a and --spot-color-policy, rejecting mutual exclusion and invalid policy", () => {
+    const pdfx4 = parseArgs([
+      "--book", "tmp/book.pubxbook",
+      "--out", "tmp/out.pdf",
+      "--company", "comp-1",
+      "--pdfx4", "fogra39",
+      "--spot-color-policy", "preserve",
+    ]);
+    expect(pdfx4).toMatchObject({
+      pdfx4: "fogra39",
+      spotColorPolicy: "preserve",
+    });
+    expect(pdfx4).not.toHaveProperty("pdfx1a");
+
+    const pdfx1a = parseArgs([
+      "--book", "tmp/book.pubxbook",
+      "--out", "tmp/out.pdf",
+      "--company", "comp-1",
+      "--pdfx1a", "japan-color-2001-coated",
+      "--spot-color-policy", "convert-to-process",
+    ]);
+    expect(pdfx1a).toMatchObject({
+      pdfx1a: "japan-color-2001-coated",
+      spotColorPolicy: "convert-to-process",
+    });
+    expect(pdfx1a).not.toHaveProperty("pdfx4");
+
+    expect(() => parseArgs([
+      "--book", "tmp/book.pubxbook",
+      "--out", "tmp/out.pdf",
+      "--company", "comp-1",
+      "--pdfx4", "fogra39",
+      "--pdfx1a", "fogra39",
+    ])).toThrow(/mutually exclusive/);
+    expect(() => parseArgs([
+      "--book", "tmp/book.pubxbook",
+      "--out", "tmp/out.pdf",
+      "--company", "comp-1",
+      "--spot-color-policy", "invalid",
+    ])).toThrow(/spot-color-policy/);
+  });
+
+  it("loads the output intent and forwards pdfx/pdfx1a options to generateBookPdf", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "pubxbook-cli-"));
+    tempDirs.push(dir);
+    const sourcePdf = join(dir, "result.pdf");
+    await writeFile(sourcePdf, "%PDF-1.6\n");
+    const outputIntent = { outputConditionIdentifier: "FOGRA39", iccProfile: new Uint8Array([1]) };
+    mocks.loadOutputIntent.mockResolvedValue(outputIntent);
+    mocks.generateBookPdf.mockResolvedValue({ pdfPath: sourcePdf, totalPdfPages: 1, bytes: 9 });
+
+    const pdfx4Out = join(dir, "x4.pdf");
+    await renderPubxbook({
+      book: resolve("tmp/book.pubxbook"),
+      out: pdfx4Out,
+      companyUid: "comp-1",
+      titleUid: "title-1",
+      pdfx4: "fogra39",
+      spotColorPolicy: "preserve",
+    });
+    expect(mocks.resolveIccDir).toHaveBeenCalledWith(expect.objectContaining({
+      packageName: "@publix/dtp-pdf-gen",
+    }));
+    expect(mocks.loadOutputIntent).toHaveBeenCalledWith({
+      presetId: "fogra39",
+      iccDir: "/mock/icc",
+    });
+    expect(mocks.generateBookPdf).toHaveBeenCalledWith(expect.objectContaining({
+      pdfx: expect.objectContaining({
+        outputIntent,
+        documentTitle: "title-1",
+        documentKey: resolve("tmp/book.pubxbook"),
+        spotColorPolicy: "preserve",
+      }),
+    }));
+    expect(mocks.generateBookPdf.mock.calls[0]?.[0]).not.toHaveProperty("pdfx1a");
+
+    mocks.generateBookPdf.mockReset();
+    await writeFile(sourcePdf, "%PDF-1.6\n");
+    mocks.generateBookPdf.mockResolvedValue({ pdfPath: sourcePdf, totalPdfPages: 1, bytes: 9 });
+    await renderPubxbook({
+      book: resolve("tmp/book.pubxbook"),
+      out: join(dir, "x1a.pdf"),
+      companyUid: "comp-1",
+      titleUid: null,
+      pdfx1a: "fogra39",
+      spotColorPolicy: "convert-to-process",
+    });
+    expect(mocks.generateBookPdf).toHaveBeenCalledWith(expect.objectContaining({
+      pdfx1a: expect.objectContaining({
+        outputIntent,
+        documentTitle: "comp-1",
+        documentKey: resolve("tmp/book.pubxbook"),
+        spotColorPolicy: "convert-to-process",
+        flatten: expect.objectContaining({ dpi: expect.any(Number), quality: expect.any(Number) }),
+      }),
+    }));
   });
 });

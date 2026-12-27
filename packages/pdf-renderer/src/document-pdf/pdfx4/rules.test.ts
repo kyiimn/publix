@@ -10,6 +10,7 @@ import {
   evaluateFinalColorSpace,
   evaluateInlineImage,
   evaluateStreamRules,
+  evaluateViewerPreferences,
   evaluateTrueTypeEncoding,
   inspectColorSpaceForRgb,
   inspectInlineColorSpaceForRgb,
@@ -1438,5 +1439,33 @@ describe('rules — 텍스트·오버프린트·Name', () => {
     const tfViolations = evaluateContentOperations([op('Tf', nm('MissingFont'), nm('notANum'))], baseCtx);
     expect(tfViolations.some((v) => v.ruleId === 'R-OPERATOR' && v.message.includes('finite number'))).toBe(true);
     expect(tfViolations.some((v) => v.ruleId === 'R-FONT-MAPPING' && v.message.includes('MissingFont'))).toBe(true);
+  });
+});
+
+describe('rules — ViewerPreferences (ISO 15930-7 §6.21)', () => {
+  it('accepts absent keys, /MediaBox, and /BleedBox when all pages have a BleedBox', () => {
+    expect(evaluateViewerPreferences({}, false)).toEqual([]);
+    expect(evaluateViewerPreferences({ PrintArea: 'MediaBox' }, false)).toEqual([]);
+    expect(evaluateViewerPreferences({ PrintArea: 'BleedBox', ViewArea: 'MediaBox' }, true)).toEqual([]);
+  });
+
+  it('rejects /BleedBox when any page lacks a BleedBox', () => {
+    const violations = evaluateViewerPreferences({ PrintArea: 'BleedBox' }, false);
+    expect(violations.some((v) => v.ruleId === 'R-VIEWER-PREFS' && v.message.includes('not all pages define a BleedBox'))).toBe(true);
+  });
+
+  it('rejects /CropBox, /TrimBox, /ArtBox and other values for all four keys', () => {
+    for (const [key, value] of [
+      ['ViewArea', 'CropBox'],
+      ['ViewClip', 'TrimBox'],
+      ['PrintArea', 'ArtBox'],
+      ['PrintClip', 'OtherBox'],
+    ] as const) {
+      const violations = evaluateViewerPreferences({ [key]: value }, true);
+      expect(violations).toHaveLength(1);
+      expect(violations[0]?.ruleId).toBe('R-VIEWER-PREFS');
+      expect(violations[0]?.message).toContain(`/${key}`);
+      expect(violations[0]?.message).toContain(`/${value}`);
+    }
   });
 });

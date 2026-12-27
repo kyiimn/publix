@@ -380,7 +380,10 @@ export const patchObjectDictRefs = (body: Buffer, refMap: Map<number, number>): 
  * @returns 객체 번호와 본문 시작 위치
  * @throws 헤더가 `N G obj` 형태가 아니거나 객체 번호가 유효하지 않거나 gen이 0이 아니면 Error
  */
-export const parseObjectHeader = (objectBytes: Buffer): { objNum: number; bodyStart: number } => {
+export const parseObjectHeader = (
+  objectBytes: Buffer,
+  options: { allowNonZeroGeneration?: boolean } = {},
+): { objNum: number; bodyStart: number; gen?: number } => {
   const len = objectBytes.length;
   const preview = (): string => objectBytes.subarray(0, 32).toString('latin1');
   let pos = 0;
@@ -443,12 +446,14 @@ export const parseObjectHeader = (objectBytes: Buffer): { objNum: number; bodySt
   if (!Number.isSafeInteger(objNum) || objNum < 1) {
     throw new Error(`parseObjectHeader: invalid object number ${objText}`);
   }
-  if (!Number.isSafeInteger(gen) || gen !== 0) {
+  if (!Number.isSafeInteger(gen) || (options.allowNonZeroGeneration !== true && gen !== 0)) {
     throw new Error(
       `parseObjectHeader: non-zero object generation ${genText} is not supported (chunks must be gen-0 pdf-lib output)`,
     );
   }
-  return { objNum, bodyStart: objKwEnd };
+  return options.allowNonZeroGeneration === true
+    ? { objNum, bodyStart: objKwEnd, gen }
+    : { objNum, bodyStart: objKwEnd };
 };
 
 /**

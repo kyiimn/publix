@@ -1574,3 +1574,43 @@ describe("output-job-worker", () => {
     }
   });
 });
+
+describe('WP-16: DTP PDF/X artwork flag propagation', () => {
+  it('forwards assumeSrgbForUntaggedRgb and rejectLegacyAi for pdfx4 and pdfx1a jobs', async () => {
+    const placeholder = await writePlaceholderPdf();
+    const previousIcc = process.env.PDFX4_ICC_DIR;
+    process.env.PDFX4_ICC_DIR = WORKER_ICC_DIR;
+    generateDtpDocumentPdfSpy.mockClear();
+    generateDtpDocumentPdfSpy.mockResolvedValue({ pdfPath: placeholder, pageCount: 1 });
+    try {
+      for (const [profileKey, outputKey] of [["pdfx4", "pdfx"], ["pdfx1a", "pdfx1a"]] as const) {
+        const seeded = await seedJob({ content: documentFixture() });
+        await prisma.outputJob.update({
+          where: { uid: seeded.jobUid },
+          data: {
+            options: {
+              [profileKey]: {
+                outputIntent: "fogra39",
+                assumeSrgbForUntaggedRgb: false,
+                rejectLegacyAi: true,
+              },
+            },
+          },
+        });
+        generateDtpDocumentPdfSpy.mockClear();
+        expect(await runOnce(`worker-pdfx-flags-${profileKey}`)).toBe(seeded.jobUid);
+        expect(generateDtpDocumentPdfSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            [outputKey]: expect.objectContaining({
+              assumeSrgbForUntaggedRgb: false,
+              rejectLegacyAi: true,
+            }),
+          }),
+        );
+      }
+    } finally {
+      if (previousIcc === undefined) delete process.env.PDFX4_ICC_DIR;
+      else process.env.PDFX4_ICC_DIR = previousIcc;
+    }
+  });
+});

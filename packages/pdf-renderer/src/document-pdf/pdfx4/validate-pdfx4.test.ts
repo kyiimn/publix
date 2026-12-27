@@ -13,6 +13,7 @@ import {
   PDFNumber,
   PDFRawStream,
   cmyk,
+  type PDFObject,
 } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { buildPdfx4XmpMetadata, createPdfx4DocumentId } from './xmp-metadata.js';
@@ -1496,5 +1497,151 @@ describe('PX4-F6: XMP pdfaExtension:schemas structural validation', () => {
     const attributeReport = await validateBytes(await stampBytes(await makeBasePdfBytes({ withFont: true }), attributeForm));
     expect(attributeReport.violations.filter((v) => v.ruleId === 'V-XMP')).toEqual([]);
     expect(attributeReport.passed).toBe(true);
+  });
+});
+
+describe('validatePdfx4 — Catalog /ViewerPreferences (ISO 15930-7 §6.21)', () => {
+  const withViewerPrefs = async (
+    prefs: Record<string, PDFObject>,
+    withBleedBox: boolean,
+  ): Promise<Uint8Array> => stampBytes(await makeBasePdfBytes({
+    withFont: true,
+    onDoc: (doc) => {
+      if (withBleedBox) doc.getPages()[0]?.setBleedBox(0, 0, 200, 100);
+      const dict = doc.context.obj(prefs);
+      doc.catalog.set(PDFName.of('ViewerPreferences'), doc.context.register(dict));
+    },
+  }));
+
+  it('accepts /MediaBox and /BleedBox when every page defines a BleedBox', async () => {
+    expect((await validateBytes(await withViewerPrefs({ PrintArea: PDFName.of('MediaBox') }, false))).passed).toBe(true);
+    expect((await validateBytes(await withViewerPrefs({ PrintArea: PDFName.of('BleedBox') }, true))).passed).toBe(true);
+  });
+
+  it('rejects /BleedBox when a page lacks a BleedBox and rejects disallowed box names', async () => {
+    const noBleed = await validateBytes(await withViewerPrefs({ PrintArea: PDFName.of('BleedBox') }, false));
+    expect(ruleIds(noBleed.violations)).toContain('R-VIEWER-PREFS');
+    expect(noBleed.violations.some((v) => v.ruleId === 'R-VIEWER-PREFS' && v.message.includes('BleedBox'))).toBe(true);
+
+    const badNames = await validateBytes(await withViewerPrefs({
+      ViewArea: PDFName.of('CropBox'),
+      ViewClip: PDFName.of('TrimBox'),
+      PrintArea: PDFName.of('ArtBox'),
+    }, true));
+    expect(badNames.violations.filter((v) => v.ruleId === 'R-VIEWER-PREFS')).toHaveLength(3);
+  });
+
+  it('rejects non-dictionary /ViewerPreferences and non-name box values', async () => {
+    const nonDict = await stampBytes(await makeBasePdfBytes({
+      withFont: true,
+      onDoc: (doc) => {
+        doc.catalog.set(PDFName.of('ViewerPreferences'), doc.context.obj([PDFName.of('MediaBox')]));
+      },
+    }));
+    expect(ruleIds((await validateBytes(nonDict)).violations)).toContain('R-VIEWER-PREFS');
+
+    const nonName = await validateBytes(await withViewerPrefs({ ViewArea: PDFNumber.of(1) }, true));
+    expect(nonName.violations.some((v) => v.ruleId === 'R-VIEWER-PREFS' && v.message.includes('must be a name'))).toBe(true);
+  });
+});
+
+describe('validatePdfx4 — Page transparency /Group (ISO 15930-7 §6.20)', () => {
+  it('requires a page-level /Group /CS on pages that use transparency and reports missing /CS', async () => {
+    const transparentNoGroup = await stampBytes(await makeBasePdfBytes({
+      withFont: true,
+      onDoc: (doc) => {
+        doc.getPages()[0]?.drawRectangle({ x: 20, y: 20, width: 10, height: 10, color: cmyk(0, 0, 0, 1), opacity: 0.5 });
+      },
+    }));
+    const missingGroupReport = await validateBytes(transparentNoGroup);
+    expect(missingGroupReport.passed).toBe(false);
+    expect(missingGroupReport.violations.some((v) => v.ruleId === 'R-GROUP' && v.message.includes('without a page-level /Group'))).toBe(true);
+
+    const withGroup = await stampBytes(await makeBasePdfBytes({
+      withFont: true,
+      onDoc: (doc) => {
+        doc.getPages()[0]?.drawRectangle({ x: 20, y: 20, width: 10, height: 10, color: cmyk(0, 0, 0, 1), opacity: 0.5 });
+        doc.getPages()[0]?.node.set(
+          PDFName.of('Group'),
+          doc.context.obj({ Type: PDFName.of('Group'), S: PDFName.of('Transparency'), CS: PDFName.of('DeviceCMYK') }),
+        );
+      },
+    }));
+    expect((await validateBytes(withGroup)).passed).toBe(true);
+
+    const groupNoCs = await stampBytes(await makeBasePdfBytes({
+      withFont: true,
+      onDoc: (doc) => {
+        doc.getPages()[0]?.drawRectangle({ x: 20, y: 20, width: 10, height: 10, color: cmyk(0, 0, 0, 1), opacity: 0.5 });
+        doc.getPages()[0]?.node.set(
+          PDFName.of('Group'),
+          doc.context.obj({ S: PDFName.of('Transparency') }),
+        );
+      },
+    }));
+    const noCsReport = await validateBytes(groupNoCs);
+    expect(noCsReport.violations.some((v) => v.ruleId === 'R-GROUP' && v.message.includes('must specify a /CS'))).toBe(true);
+  });
+});
+
+describe('WP-05: Metadata /Filter [], Catalog /Perms, TrapNet XMP', () => {
+  it('rejects Metadata /Filter even when it is an empty array', async () => {
+    const stamped = await stampBytes(await makeBasePdfBytes({ withFont: true }));
+    const text = Buffer.from(stamped).toString('latin1');
+    const report = await validateBytes(rebuildXref(
+      text.replace('/Subtype /XML', '/Subtype /XML\n/Filter []'),
+    ));
+    expect(report.violations.some((v) => v.ruleId === 'V-XMP' && v.message.includes('/Filter'))).toBe(true);
+  });
+
+  it('rejects prohibited Catalog /Perms keys and non-dictionary /Perms', async () => {
+    const stamped = await stampBytes(await makeBasePdfBytes({ withFont: true }));
+    const text = Buffer.from(stamped).toString('latin1');
+    const badPerms = rebuildXref(text.replace('/Type /Catalog', '/Type /Catalog /Perms << /DocMDP 1 >>'));
+    const report = await validateBytes(badPerms);
+    expect(report.violations.some((v) => v.ruleId === 'R-PERMS' && v.message.includes('/DocMDP'))).toBe(true);
+
+    const nonDict = rebuildXref(text.replace('/Type /Catalog', '/Type /Catalog /Perms [ /UR ]'));
+    expect((await validateBytes(nonDict)).violations.some((v) => v.ruleId === 'R-PERMS')).toBe(true);
+  });
+
+  it('requires XMP pdf:Trapped=True when a TrapNet annotation is present', async () => {
+    const stamped = await stampBytes(await makeBasePdfBytes({
+      withFont: true,
+      onDoc: (doc) => {
+        const appearance = doc.context.register(doc.context.stream(Buffer.from('q Q', 'latin1'), {
+          Type: 'XObject',
+          Subtype: 'Form',
+          PCM: PDFName.of('DeviceCMYK'),
+          Resources: doc.context.obj({}),
+        }));
+        const annot = doc.context.register(doc.context.obj({
+          Type: 'Annot',
+          Subtype: 'TrapNet',
+          F: 4,
+          AP: { N: appearance },
+        }));
+        doc.getPages()[0]?.node.set(PDFName.of('Annots'), doc.context.obj([annot]));
+      },
+    }));
+    const report = await validateBytes(stamped, { allowNonPrintingAnnots: true });
+    expect(report.violations.some((v) => v.ruleId === 'R-TRAPNET' && v.message.includes('pdf:Trapped=True'))).toBe(true);
+  });
+});
+
+describe('WP-08: xmpMM:InstanceID validation', () => {
+  it('rejects a malformed xmpMM:InstanceID with V-XMP', async () => {
+    const validXml = VALID_XMP.toString('utf8');
+    const invalidXml = validXml.replace(
+      /<xmpMM:InstanceID>uuid:[^<]+<\/xmpMM:InstanceID>/,
+      '<xmpMM:InstanceID>not-a-uuid</xmpMM:InstanceID>',
+    );
+    expect(invalidXml).not.toBe(validXml);
+    const stamped = await stampBytes(
+      await makeBasePdfBytes({ withFont: true }),
+      Buffer.from(invalidXml, 'utf8'),
+    );
+    const report = await validateBytes(stamped);
+    expect(report.violations.some((v) => v.ruleId === 'V-XMP' && v.message.includes('xmpMM:InstanceID'))).toBe(true);
   });
 });

@@ -250,6 +250,12 @@ const buildDtpPdfxOptions = async (
     ...(profile.spotColorPolicy !== undefined && {
       spotColorPolicy: profile.spotColorPolicy,
     }),
+    ...(profile.assumeSrgbForUntaggedRgb !== undefined && {
+      assumeSrgbForUntaggedRgb: profile.assumeSrgbForUntaggedRgb,
+    }),
+    ...(profile.rejectLegacyAi !== undefined && {
+      rejectLegacyAi: profile.rejectLegacyAi,
+    }),
   };
 
   if (parsed.pdfx4 !== undefined) {

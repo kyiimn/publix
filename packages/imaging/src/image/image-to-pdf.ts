@@ -61,6 +61,8 @@ export type Pdfx4ArtworkOptions = {
    * {@link getStandardSrgbIccProfile}.
    */
   srgbIccProfile?: Uint8Array;
+  /** Reject non-PDF legacy Adobe Illustrator (.ai) files in PDF/X mode instead of Ghostscript conversion. Defaults to `false`. */
+  rejectLegacyAi?: boolean;
 };
 
 /** Options accepted by {@link convertImageToPdf}. */
@@ -339,8 +341,20 @@ const assembleRasterPdfx4Steps = (options: {
   stripIcc: boolean;
   safeInputIccPath?: string;
   safeOutputIccPath?: string;
+  flattenAlpha?: boolean;
+  preserveGray?: boolean;
 }): ReadonlyArray<readonly [string, ...string[]]> => {
-  const base: readonly [string, ...string[]] = ['magick', '-density', String(options.dpi), `${options.safeInputPath}[0]`];
+  const base: readonly [string, ...string[]] = [
+    'magick',
+    '-density',
+    String(options.dpi),
+    `${options.safeInputPath}[0]`,
+    '-auto-orient',
+    ...(options.flattenAlpha === true
+      ? ['-background', 'white', '-alpha', 'remove', '-alpha', 'off']
+      : []),
+  ];
+  const depthArgs = ['-depth', '8'];
   const tail = ['-compress', 'zip', options.safeOutputPath];
   if (options.safeOutputIccPath !== undefined) {
     return [[
@@ -353,13 +367,15 @@ const assembleRasterPdfx4Steps = (options: {
       options.safeOutputIccPath,
       '+profile',
       'icc,icm',
+      ...depthArgs,
       ...tail,
     ]];
   }
   if (options.stripIcc) {
-    return [[...base, '-colorspace', 'CMYK', '+profile', 'icc,icm', ...tail]];
+    return [[...base, '-colorspace', 'CMYK', '+profile', 'icc,icm', ...depthArgs, ...tail]];
   }
-  return [[...base, '-colorspace', 'CMYK', ...tail]];
+  const colorSpace = options.preserveGray === true ? 'Gray' : 'CMYK';
+  return [[...base, '-colorspace', colorSpace, ...depthArgs, ...tail]];
 };
 
 /**
@@ -382,6 +398,9 @@ export const buildRasterPdfx4Steps = (options: {
   dpi: number;
   stripIcc: boolean;
   colorConvert?: { inputIccPath?: string; outputIccPath: string };
+  profile?: 'pdfx4' | 'pdfx1a';
+  flattenAlpha?: boolean;
+  preserveGray?: boolean;
 }): ReadonlyArray<readonly [string, ...string[]]> => {
   const safeInputPath = normalizeMagickPath(options.inputPath);
   const safeOutputPath = normalizeMagickPath(options.outputPath, { forbidPercent: true });
@@ -398,6 +417,8 @@ export const buildRasterPdfx4Steps = (options: {
     stripIcc: options.stripIcc,
     ...(safeInputIccPath !== undefined && { safeInputIccPath }),
     ...(safeOutputIccPath !== undefined && { safeOutputIccPath }),
+    flattenAlpha: options.flattenAlpha ?? (options.profile === 'pdfx1a'),
+    preserveGray: options.preserveGray === true,
   });
 };
 
@@ -471,14 +492,20 @@ export const isPdfCompatibleFile = async (filePath: string): Promise<boolean> =>
  * Checks whether an input artwork path should be handled by Ghostscript as
  * EPS/PDF (including PDF-compatible `.ai` files).
  */
-const isGhostscriptArtwork = async (inputPath: string): Promise<{ isGs: boolean; isPdfLike: boolean }> => {
+const isGhostscriptArtwork = async (
+  inputPath: string,
+): Promise<{ isGs: boolean; isPdfLike: boolean; isLegacyAi: boolean }> => {
   const ext = path.extname(inputPath).toLowerCase();
-  if (ext === '.eps') return { isGs: true, isPdfLike: false };
-  if (ext === '.pdf') return { isGs: true, isPdfLike: true };
-  if (ext === '.ai' && (await isPdfCompatibleFile(inputPath))) {
-    return { isGs: true, isPdfLike: true };
+  if (ext === '.eps') return { isGs: true, isPdfLike: false, isLegacyAi: false };
+  if (ext === '.pdf') return { isGs: true, isPdfLike: true, isLegacyAi: false };
+  if (ext === '.ps') return { isGs: true, isPdfLike: false, isLegacyAi: false };
+  if (ext === '.ai') {
+    if (await isPdfCompatibleFile(inputPath)) {
+      return { isGs: true, isPdfLike: true, isLegacyAi: false };
+    }
+    return { isGs: true, isPdfLike: false, isLegacyAi: true };
   }
-  return { isGs: false, isPdfLike: false };
+  return { isGs: false, isPdfLike: false, isLegacyAi: false };
 };
 
 export const convertImageToPdf = async (
@@ -505,9 +532,34 @@ export const convertImageToPdf = async (
         `PDF/X-4 OutputIntent Profile ID mismatch for ${inputPath}: expected ${pdfx4.outputIntentProfileId}, got ${actualProfileId}`,
       );
     }
+    if (pdfx4.srgbIccProfile !== undefined) {
+      let srgbInfo: ReturnType<typeof inspectIccProfile>;
+      try {
+        srgbInfo = inspectIccProfile(pdfx4.srgbIccProfile, { allowNewerVersion: true });
+      } catch (error) {
+        throw new Error(
+          `Invalid custom sRGB ICC profile for ${inputPath}: ${error instanceof Error ? error.message : String(error)}`,
+          { cause: error },
+        );
+      }
+      if (srgbInfo.colorSpace !== 'RGB ') {
+        throw new Error(
+          `Invalid custom sRGB ICC profile for ${inputPath}: expected colour space RGB, got ${srgbInfo.colorSpace}`,
+        );
+      }
+    }
   }
 
   const gsKind = await isGhostscriptArtwork(inputPath);
+  if (pdfx4 !== undefined && gsKind.isLegacyAi) {
+    if (pdfx4.rejectLegacyAi === true) {
+      throw new Error('R-ARTWORK-LEGACY-AI: Legacy non-PDF .ai artwork is rejected in PDF/X mode');
+    }
+    logger.warn('Legacy non-PDF .ai artwork converted with Ghostscript to preserve vector, font, and spot colours', {
+      code: 'R-ARTWORK-LEGACY-AI',
+      inputPath,
+    });
+  }
   if (gsKind.isGs) {
     const safeGsInputPath = assertSafeGsInputPath(inputPath);
     const safeGsOutputPath = assertSafeGsOutputPath(outputPath);
@@ -576,6 +628,7 @@ export const convertImageToPdf = async (
         '-density',
         String(originalDpi),
         `${safeInputPath}[0]`,
+        '-auto-orient',
         '-colorspace',
         'CMYK',
         '-compress',
@@ -601,24 +654,37 @@ export const convertImageToPdf = async (
     try {
       let profilesOutput = '';
       let colorspaceOutput = '';
+      let frameCount = 1;
       try {
         const { stdout } = await execFileAsync(
           'magick',
-          ['identify', '-format', '%[profiles]\n%[colorspace]', `${safeInputPath}[0]`],
+          ['identify', '-format', '%[profiles]\n%[colorspace]\n%n', safeInputPath],
           IMAGING_EXEC_OPTIONS,
         );
         const lines = stdout.split(/\r?\n/);
         profilesOutput = lines[0] ?? '';
         colorspaceOutput = (lines[1] ?? '').trim();
+        const parsedFrameCount = Number.parseInt((lines[2] ?? '').trim(), 10);
+        if (Number.isFinite(parsedFrameCount) && parsedFrameCount > 0) {
+          frameCount = parsedFrameCount;
+        }
       } catch (error) {
         throw new Error(
           `${inputPath}: ${COLOR_UNDETERMINED_CODE}: failed to inspect embedded ICC profiles (${error instanceof Error ? error.message : String(error)})`,
           { cause: error },
         );
       }
+      if (frameCount > 1 && ext !== '.psd') {
+        logger.warn('Multi-frame raster image detected; only first frame [0] will be embedded', {
+          inputPath,
+          frameCount,
+          extension: ext,
+        });
+      }
 
       let stripIcc = false;
       let colorConvert: { inputIccPath?: string; outputIccPath: string } | undefined;
+      let preserveGray = false;
       if (hasEmbeddedIccProfile(profilesOutput)) {
         // Unlink unconditionally in finally so partial/0-byte extracted files never leak.
         let iccBytes: Buffer;
@@ -674,6 +740,12 @@ export const convertImageToPdf = async (
             },
           );
         }
+      } else if (/^gray(scale)?$/i.test(colorspaceOutput)) {
+        preserveGray = true;
+        logger.debug('Unprofiled grayscale raster image detected; preserving DeviceGray K channel', {
+          inputPath,
+          colorspace: colorspaceOutput,
+        });
       } else {
         logger.debug('Raster image has no embedded ICC profile; using -colorspace CMYK', {
           inputPath,
@@ -686,6 +758,8 @@ export const convertImageToPdf = async (
         safeOutputPath,
         dpi: originalDpi,
         stripIcc,
+        flattenAlpha: pdfx4.profile === 'pdfx1a',
+        preserveGray,
         ...(colorConvert !== undefined && {
           safeOutputIccPath: colorConvert.outputIccPath,
           ...(colorConvert.inputIccPath !== undefined && {

@@ -4,6 +4,7 @@ import {
   PDFDict,
   PDFDocument,
   PDFName,
+  PDFNumber,
   PDFObjectCopier,
   PDFRawStream,
   PDFRef,
@@ -223,12 +224,14 @@ const stripUnusedIccColorSpaces = (doc: PDFDocument): number => {
  * @returns Family tag (`'CMYK'`, `'Gray'`, `'RGB'`, `'Lab'`, or canonical serialization), or `undefined`.
  * @throws {Error} When an `/ICCBased` stream cannot be decoded or contains an invalid ICC profile.
  */
+type GroupColorSpaceFamily = 'CMYK' | 'Gray' | 'RGB' | 'Lab' | 'Unknown';
+
 const classifyGroupColorSpace = (
   doc: PDFDocument,
   raw: unknown,
   inputPath: string,
   errorPrefix = 'Pdfx4Artwork',
-): string | undefined => {
+): GroupColorSpaceFamily | undefined => {
   if (raw === undefined || raw === null) return undefined;
   const resolved = raw instanceof PDFRef ? doc.context.lookup(raw) : raw;
   if (resolved === PDFName.of('DeviceCMYK')) return 'CMYK';
@@ -259,7 +262,7 @@ const classifyGroupColorSpace = (
       if (info.colorSpace === 'Lab ') return 'Lab';
     }
   }
-  return canonicalizePdfObject(doc, resolved);
+  return 'Unknown';
 };
 
 /**
@@ -446,7 +449,7 @@ const copyTransparencyGroup = (
     const gsCsRaw = lookedUpGroup.get(PDFName.of('CS'));
     if (gsCsRaw !== undefined) {
       const gsFamily = classifyGroupColorSpace(srcDoc, gsCsRaw, inputPath, errorPrefix);
-      if (gsFamily === 'rgb') {
+      if (gsFamily === 'RGB') {
         throw new Error(
           `${errorPrefix}: normalized EPS transparency /Group /CS is RGB for ${inputPath}`,
         );
@@ -605,44 +608,160 @@ type SnippetOptions = {
   artwork?: { pdfx4: Pdfx4ArtworkOptions };
 };
 
+const PDF_NAME_RESOURCES = PDFName.of('Resources');
+const PDF_NAME_PARENT = PDFName.of('Parent');
+const PDF_NAME_EXTGSTATE = PDFName.of('ExtGState');
+const PDF_NAME_XOBJECT = PDFName.of('XObject');
+const PDF_NAME_PATTERN = PDFName.of('Pattern');
+const PDF_NAME_CA = PDFName.of('ca');
+const PDF_NAME_CA_UPPER = PDFName.of('CA');
+const PDF_NAME_BM = PDFName.of('BM');
+const PDF_NAME_SMASK = PDFName.of('SMask');
+const PDF_NAME_GROUP = PDFName.of('Group');
+const PDF_NAME_SUBTYPE = PDFName.of('Subtype');
+const PDF_NAME_PATTERNTYPE = PDFName.of('PatternType');
+
+const lookupInheritedPageResources = (
+  pageNode: PDFDict,
+  context: PDFDocument['context'],
+): PDFDict | undefined => {
+  const visited = new Set<PDFDict>();
+  let current: PDFDict | undefined = pageNode;
+  while (current !== undefined && !visited.has(current)) {
+    visited.add(current);
+    const resourcesRaw = current.get(PDF_NAME_RESOURCES);
+    if (resourcesRaw !== undefined) {
+      const resources = context.lookupMaybe(resourcesRaw, PDFDict);
+      if (resources !== undefined) return resources;
+    }
+    const parentRaw: ReturnType<PDFDict['get']> = current.get(PDF_NAME_PARENT);
+    if (parentRaw === undefined) break;
+    const parent: unknown = context.lookup(parentRaw);
+    current = parent instanceof PDFDict ? parent : undefined;
+  }
+  return undefined;
+};
+
+const isOpaqueBlendMode = (
+  value: unknown,
+  context: PDFDocument['context'],
+): boolean => {
+  if (value instanceof PDFName) {
+    const mode = value.decodeText();
+    return mode === 'Normal' || mode === 'Compatible';
+  }
+  if (value instanceof PDFArray) {
+    for (let i = 0; i < value.size(); i++) {
+      const item = context.lookup(value.get(i));
+      if (!(item instanceof PDFName)) return false;
+      const mode = item.decodeText();
+      if (mode !== 'Normal' && mode !== 'Compatible') return false;
+    }
+    return value.size() > 0;
+  }
+  return false;
+};
+
+const isResourcesDictOpaque = (
+  resources: PDFDict,
+  context: PDFDocument['context'],
+  visited: Set<PDFRef>,
+): boolean => {
+  const extGStateRaw = resources.get(PDF_NAME_EXTGSTATE);
+  if (extGStateRaw !== undefined) {
+    const extGState = context.lookupMaybe(extGStateRaw, PDFDict);
+    if (extGState === undefined) return false;
+    for (const [, value] of extGState.entries()) {
+      const gs = context.lookup(value);
+      if (!(gs instanceof PDFDict)) return false;
+      const ca = gs.lookup(PDF_NAME_CA);
+      if (ca !== undefined) {
+        if (!(ca instanceof PDFNumber)) return false;
+        if (ca.asNumber() < 1) return false;
+      }
+      const caUpper = gs.lookup(PDF_NAME_CA_UPPER);
+      if (caUpper !== undefined) {
+        if (!(caUpper instanceof PDFNumber)) return false;
+        if (caUpper.asNumber() < 1) return false;
+      }
+      const bm = gs.lookup(PDF_NAME_BM);
+      if (bm !== undefined && !isOpaqueBlendMode(bm, context)) return false;
+      const smask = gs.lookup(PDF_NAME_SMASK);
+      if (smask !== undefined && !(smask instanceof PDFName && smask.decodeText() === 'None')) {
+        return false;
+      }
+    }
+  }
+
+  const xObjectRaw = resources.get(PDF_NAME_XOBJECT);
+  if (xObjectRaw !== undefined) {
+    const xObjects = context.lookupMaybe(xObjectRaw, PDFDict);
+    if (xObjects === undefined) return false;
+    for (const [, value] of xObjects.entries()) {
+      if (value instanceof PDFRef) {
+        if (visited.has(value)) continue;
+        visited.add(value);
+      }
+      const xobj = context.lookup(value);
+      if (!(xobj instanceof PDFStream)) return false;
+      if (xobj.dict.get(PDF_NAME_SMASK) !== undefined) return false;
+      if (xobj.dict.get(PDF_NAME_GROUP) !== undefined) return false;
+      const subtype = xobj.dict.lookup(PDF_NAME_SUBTYPE);
+      if (subtype instanceof PDFName && subtype.decodeText() === 'Form') {
+        const subResourcesRaw = xobj.dict.get(PDF_NAME_RESOURCES);
+        if (subResourcesRaw !== undefined) {
+          const subResources = context.lookupMaybe(subResourcesRaw, PDFDict);
+          if (subResources === undefined) return false;
+          if (!isResourcesDictOpaque(subResources, context, visited)) return false;
+        }
+      }
+    }
+  }
+
+  const patternRaw = resources.get(PDF_NAME_PATTERN);
+  if (patternRaw !== undefined) {
+    const patterns = context.lookupMaybe(patternRaw, PDFDict);
+    if (patterns === undefined) return false;
+    for (const [, value] of patterns.entries()) {
+      if (value instanceof PDFRef) {
+        if (visited.has(value)) continue;
+        visited.add(value);
+      }
+      const pattern = context.lookup(value);
+      if (!(pattern instanceof PDFStream)) continue;
+      const patternType = pattern.dict.lookup(PDF_NAME_PATTERNTYPE);
+      const isTilingPattern = patternType === undefined
+        || (patternType instanceof PDFNumber && patternType.asNumber() === 1);
+      if (!isTilingPattern) continue;
+      const subResourcesRaw = pattern.dict.get(PDF_NAME_RESOURCES);
+      if (subResourcesRaw !== undefined) {
+        const subResources = context.lookupMaybe(subResourcesRaw, PDFDict);
+        if (subResources === undefined) return false;
+        if (!isResourcesDictOpaque(subResources, context, visited)) return false;
+      }
+    }
+  }
+
+  return true;
+};
+
 /**
  * Checks whether the first page of a source PDF contains no transparency
  * operators/resources (alpha < 1, non-Normal blend mode, ExtGState/Image SMask,
- * or Form `/Group`). Used when Ghostscript optimizes away a redundant page
- * `/Group` dictionary on an opaque page.
+ * or Form `/Group`), recursing into nested Form/Pattern resources and inherited
+ * `/Resources`. Used when Ghostscript optimizes away a redundant page `/Group`
+ * dictionary on an opaque page.
+ *
+ * @param origDoc - Original source PDF document.
+ * @returns True when the first page appears fully opaque.
+ * @throws This function does not throw.
  */
-const isOpaquePageWithoutTransparency = (origDoc: PDFDocument): boolean => {
+export const isOpaquePageWithoutTransparency = (origDoc: PDFDocument): boolean => {
   const page = origDoc.getPages()[0];
   if (page === undefined) return false;
-  const resources = page.node.lookupMaybe(PDFName.of('Resources'), PDFDict);
+  const resources = lookupInheritedPageResources(page.node, origDoc.context);
   if (resources === undefined) return true;
-
-  const extGState = resources.lookupMaybe(PDFName.of('ExtGState'), PDFDict);
-  if (extGState !== undefined) {
-    for (const [, value] of extGState.entries()) {
-      const gs = origDoc.context.lookupMaybe(value, PDFDict);
-      if (gs === undefined) return false;
-      const ca = gs.get(PDFName.of('ca'));
-      const CA = gs.get(PDFName.of('CA'));
-      if (ca !== undefined && ca.toString() !== '1') return false;
-      if (CA !== undefined && CA.toString() !== '1') return false;
-      const bm = gs.get(PDFName.of('BM'));
-      if (bm !== undefined && bm.toString() !== '/Normal') return false;
-      const smask = gs.get(PDFName.of('SMask'));
-      if (smask !== undefined && smask.toString() !== '/None') return false;
-    }
-  }
-
-  const xObjects = resources.lookupMaybe(PDFName.of('XObject'), PDFDict);
-  if (xObjects !== undefined) {
-    for (const [, value] of xObjects.entries()) {
-      const xobj = origDoc.context.lookup(value);
-      if (!(xobj instanceof PDFStream)) return false;
-      if (xobj.dict.get(PDFName.of('SMask')) !== undefined) return false;
-      if (xobj.dict.get(PDFName.of('Group')) !== undefined) return false;
-    }
-  }
-  return true;
+  return isResourcesDictOpaque(resources, origDoc.context, new Set<PDFRef>());
 };
 
 /**
@@ -709,11 +828,18 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
 
     logger.debug('Image meta', { inputPath, pixelWidth, pixelHeight, dpi });
 
+    const x4Artwork = options.artwork?.pdfx4;
+    const effectiveRejectLegacyAi = x4Artwork?.rejectLegacyAi ?? options.rejectLegacyAi;
+    const convertPdfx4 = x4Artwork !== undefined
+      && effectiveRejectLegacyAi !== undefined
+      && x4Artwork.rejectLegacyAi === undefined
+      ? { ...x4Artwork, rejectLegacyAi: effectiveRejectLegacyAi }
+      : x4Artwork;
     await convertImageToPdf(
       inputPath,
       tempSrcPdf,
       dpi,
-      options.artwork !== undefined ? { pdfx4: options.artwork.pdfx4 } : undefined,
+      convertPdfx4 !== undefined ? { pdfx4: convertPdfx4 } : undefined,
     );
 
     const artworkProfile = options.artwork?.pdfx4.profile ?? 'pdfx4';

@@ -33,6 +33,23 @@ const PRESS_POLL_INTERVAL_MS = 30_000;
  */
 const parseStrictTrueEnv = (value: string | undefined): boolean => value === 'true';
 
+const parseBooleanOption = (
+  value: string | undefined,
+  defaultValue: boolean,
+): boolean => {
+  if (value === undefined || value.trim() === '') return defaultValue;
+  return value === 'true';
+};
+
+const resolveBooleanSetting = (
+  explicit: boolean | null | undefined,
+  envValue: string | undefined,
+  defaultValue: boolean,
+): boolean => {
+  if (typeof explicit === 'boolean') return explicit;
+  return parseBooleanOption(envValue, defaultValue);
+};
+
 const isPrismaNotFoundError = (error: unknown): boolean =>
   isPrismaError(error) && error.code === 'P2025';
 
@@ -78,6 +95,16 @@ const buildPressPdfxOptions = async (
     documentTitle: target.uid,
     documentKey: `${target.uid}@${target.version}`,
     spotColorPolicy,
+    assumeSrgbForUntaggedRgb: resolveBooleanSetting(
+      target.output.assumeSrgbForUntaggedRgb,
+      process.env.PDFX4_ASSUME_SRGB_FOR_UNTAGGED_RGB,
+      true,
+    ),
+    rejectLegacyAi: resolveBooleanSetting(
+      target.output.rejectLegacyAi,
+      process.env.PDFX4_REJECT_LEGACY_AI,
+      false,
+    ),
   };
   if (pdfStandard === 'PDFX4') {
     return {
@@ -206,10 +233,14 @@ export const generatePressPdf = async (target: PrintControlTarget): Promise<void
           throw deliveryError;
         }
         logger.log('Press PDF copied to output', { path: outputPath, filename });
-      } else if (parsedPressTarget !== null && parsedPressTarget.type === 'FTP') {
+      } else if (
+        pdfStandard === 'NONE'
+        && parsedPressTarget !== null
+        && parsedPressTarget.type === 'FTP'
+      ) {
         logger.warn(
-          'FTP target not yet implemented; skipping delivery copy',
-          { uid: target.uid, enablePdf: target.output.enablePdf, pdfStandard },
+          'FTP target not yet implemented for non-PDF/X delivery; skipping delivery copy',
+          { uid: target.uid, enablePdf: target.output.enablePdf },
         );
       } else {
         logger.warn('Press PDF enabled without pressPdfTarget; skipping delivery copy', {

@@ -374,7 +374,7 @@ export const validatePdfx1a = async (
 
     let xref: ClassicXrefInfo;
     try {
-      xref = await readClassicXrefStreaming(handle);
+      xref = await readClassicXrefStreaming(handle, { allowNonZeroGeneration: true });
     } catch (error) {
       const message = formatErrorMessage(error);
       violations.push({ ruleId: 'V-XREF', message });

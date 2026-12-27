@@ -112,16 +112,16 @@ export const createStreamingPdfReader = (
   xref: ClassicXrefInfo,
   onViolation: (violation: RuleViolation) => void,
 ): StreamingPdfReader => {
-  const objectCache = new Map<number, StreamingObject>();
+  const objectCache = new Map<string, StreamingObject>();
   const streamNodes = new WeakMap<RuleNode, StreamingObject>();
-  const cacheObject = (objNum: number, value: StreamingObject): void => {
-    if (objectCache.has(objNum)) {
-      objectCache.delete(objNum);
+  const cacheObject = (cacheKey: string, value: StreamingObject): void => {
+    if (objectCache.has(cacheKey)) {
+      objectCache.delete(cacheKey);
     } else if (objectCache.size >= MAX_OBJECT_CACHE_ENTRIES) {
       const oldestKey = objectCache.keys().next();
       if (oldestKey.done === false) objectCache.delete(oldestKey.value);
     }
-    objectCache.set(objNum, value);
+    objectCache.set(cacheKey, value);
   };
 
   const createReportLongName = (objectRef: string): ((name: string, byteLength: number) => void) => (
@@ -146,28 +146,32 @@ export const createStreamingPdfReader = (
     });
   };
 
-  const parseObject = async (objNum: number): Promise<StreamingObject> => {
-    const cached = objectCache.get(objNum);
+  const parseObject = async (objNum: number, expectedGen = 0): Promise<StreamingObject> => {
+    const cacheKey = `${objNum}:${expectedGen}`;
+    const cached = objectCache.get(cacheKey);
     if (cached !== undefined) {
-      objectCache.delete(objNum);
-      objectCache.set(objNum, cached);
+      objectCache.delete(cacheKey);
+      objectCache.set(cacheKey, cached);
       return cached;
     }
-    if (!xref.offsets.has(objNum)) {
-      const free: StreamingObject = { node: { kind: 'null', danglingRef: true } };
-      cacheObject(objNum, free);
-      return free;
+    const entry = xref.entries.get(objNum);
+    if (entry === undefined || entry.inUse !== true || entry.gen !== expectedGen) {
+      const dangling: StreamingObject = { node: { kind: 'null', danglingRef: true } };
+      cacheObject(cacheKey, dangling);
+      return dangling;
     }
     const prefix = await readObjectPrefix(handle, xref, objNum, {
       initialChunkBytes: DEFAULT_PREFIX_INITIAL_BYTES,
       maxBytes: DEFAULT_PREFIX_MAX_BYTES,
+      allowNonZeroGeneration: true,
+      expectedGen,
     });
     const body = prefix.buf.subarray(prefix.bodyStart);
     const parsed = parseTokensToObject(prefix.tokens, body, 0);
     if (parsed === null) {
       throw new Error(`streaming reader: object ${objNum} has a malformed value`);
     }
-    const objectRef = `${objNum} 0 R`;
+    const objectRef = `${objNum} ${expectedGen} R`;
     const reportLongName = createReportLongName(objectRef);
     const reportKeyCollision = createReportKeyCollision(objectRef);
     let result: StreamingObject;
@@ -194,7 +198,7 @@ export const createStreamingPdfReader = (
     } else {
       result = { node: convertPdfValueToRuleNode(parsed.value, reportLongName, reportKeyCollision) };
     }
-    cacheObject(objNum, result);
+    cacheObject(cacheKey, result);
     return result;
   };
 
@@ -203,8 +207,7 @@ export const createStreamingPdfReader = (
     const match = INDIRECT_REF_RE.exec(node.id);
     if (match === null) return { kind: 'null', danglingRef: true };
     const gen = Number(match[2]);
-    if (gen !== 0) return { kind: 'null', danglingRef: true };
-    const parsed = await parseObject(Number(match[1]));
+    const parsed = await parseObject(Number(match[1]), gen);
     return parsed.node;
   };
 
@@ -493,14 +496,14 @@ export const resolveGtsPdfxOutputIntent = async (
  * @param reader - Streaming PDF node reader.
  * @param catalog - Document catalog node.
  * @param violations - Output violation list.
- * @returns Nothing.
+ * @returns Whether every page in the document defines a BleedBox.
  * @throws This function does not throw.
  */
 export const validateBoxes = async (
   reader: PdfNodeReader,
   catalog: RuleNode,
   violations: RuleViolation[],
-): Promise<void> => {
+): Promise<{ allPagesHaveBleedBox: boolean }> => {
   let pages: Awaited<ReturnType<typeof collectPdfPages>>;
   try {
     pages = await collectPdfPages(reader, catalog);
@@ -509,11 +512,25 @@ export const validateBoxes = async (
       ruleId: 'V-BOXES',
       message: `Cannot collect pages for box validation: ${formatErrorMessage(error)}`,
     });
-    return;
+    return { allPagesHaveBleedBox: false };
   }
   if (pages.length === 0) {
     violations.push({ ruleId: 'V-BOXES', message: 'Document must contain at least one page' });
-    return;
+    return { allPagesHaveBleedBox: false };
+  }
+  let allPagesHaveBleedBox = true;
+  for (const page of pages) {
+    const rawBleed = getRuleEntry(page.page, 'BleedBox');
+    if (rawBleed === undefined) {
+      allPagesHaveBleedBox = false;
+      continue;
+    }
+    try {
+      const resolvedBleed = await resolveNodeRefChain(reader, rawBleed, 'BleedBox');
+      if (resolvedBleed.kind === 'null') allPagesHaveBleedBox = false;
+    } catch {
+      allPagesHaveBleedBox = false;
+    }
   }
   const parseResolvedBox = async (
     name: string,
@@ -660,6 +677,7 @@ export const validateBoxes = async (
       violations.push({ ruleId: 'V-BOXES', message: 'BleedBox must contain TrimBox/ArtBox', objectRef: loc });
     }
   }
+  return { allPagesHaveBleedBox };
 };
 
 /**

@@ -1062,12 +1062,12 @@ const createHasEmbeddedGlyph = (
  * @returns Glyph name set, or `undefined` when malformed.
  * @throws This function does not throw.
  */
-const parsePostFormat2Names = (
+const parsePostFormat2GlyphNameList = (
   fontProgram: Uint8Array,
   postOffset: number,
   postLength: number,
   view: DataView,
-): ReadonlySet<string> | undefined => {
+): string[] | undefined => {
   if (postLength < POST_INDEX_ARRAY_OFFSET) return undefined;
   const postNumGlyphs = view.getUint16(postOffset + POST_NUM_GLYPHS_OFFSET, false);
   if (postNumGlyphs === 0) return undefined;
@@ -1097,7 +1097,7 @@ const parsePostFormat2Names = (
     pos += nameLength;
   }
   const numGlyphs = readTtfMaxpNumGlyphs(fontProgram) ?? postNumGlyphs;
-  const glyphNames = new Set<string>();
+  const glyphNames: string[] = [];
   const glyphCount = Math.min(postNumGlyphs, numGlyphs);
   for (let gid = 0; gid < glyphCount; gid += 1) {
     const index = indices[gid];
@@ -1105,14 +1105,57 @@ const parsePostFormat2Names = (
     if (index < TRUE_TYPE_STANDARD_NAME_COUNT) {
       const standardName = TRUETYPE_STANDARD_GLYPH_NAMES[index];
       if (standardName === undefined) return undefined;
-      glyphNames.add(standardName);
+      glyphNames.push(standardName);
     } else {
       const customName = customNames[index - TRUE_TYPE_STANDARD_NAME_COUNT];
       if (customName === undefined) return undefined;
-      glyphNames.add(customName);
+      glyphNames.push(customName);
     }
   }
   return glyphNames;
+};
+
+const parsePostFormat2Names = (
+  fontProgram: Uint8Array,
+  postOffset: number,
+  postLength: number,
+  view: DataView,
+): ReadonlySet<string> | undefined => {
+  const glyphNames = parsePostFormat2GlyphNameList(fontProgram, postOffset, postLength, view);
+  return glyphNames === undefined ? undefined : new Set(glyphNames);
+};
+
+/**
+ * Builds a glyph-name → GID map from a TrueType/OpenType `post` table
+ * (format 1.0 or 2.0).
+ *
+ * @param fontProgram - Embedded SFNT font bytes.
+ * @returns Glyph name to GID map, or `undefined` when the `post` table is missing/malformed or format 3.0.
+ * @throws This function does not throw.
+ */
+export const parseTrueTypeGlyphNameToGid = (
+  fontProgram: Uint8Array,
+): ReadonlyMap<string, number> | undefined => {
+  const postTable = findSfntTable(fontProgram, 'post');
+  if (postTable === undefined || postTable.length < POST_HEADER_SIZE) return undefined;
+  const view = new DataView(fontProgram.buffer, fontProgram.byteOffset, fontProgram.byteLength);
+  const version = view.getUint32(postTable.offset, false);
+  let names: string[] | undefined;
+  if (version === POST_FORMAT_2) {
+    names = parsePostFormat2GlyphNameList(fontProgram, postTable.offset, postTable.length, view);
+  } else if (version === POST_FORMAT_1) {
+    const numGlyphs = readTtfMaxpNumGlyphs(fontProgram) ?? TRUE_TYPE_STANDARD_NAME_COUNT;
+    names = TRUETYPE_STANDARD_GLYPH_NAMES.slice(0, numGlyphs);
+  } else {
+    return undefined;
+  }
+  if (names === undefined) return undefined;
+  const map = new Map<string, number>();
+  for (let gid = 0; gid < names.length; gid += 1) {
+    const glyphName = names[gid];
+    if (glyphName !== undefined && !map.has(glyphName)) map.set(glyphName, gid);
+  }
+  return map;
 };
 
 /**

@@ -593,3 +593,25 @@ describe("exportPdfOptionsSchema", () => {
     ).toBe(false);
   });
 });
+
+describe('WP-16: export PDF/X artwork flags schema', () => {
+  it('accepts assumeSrgbForUntaggedRgb and rejectLegacyAi in pdfx4 and pdfx1a', () => {
+    expect(exportPdfOptionsSchema.safeParse({
+      pdfx4: {
+        outputIntent: 'fogra39',
+        assumeSrgbForUntaggedRgb: false,
+        rejectLegacyAi: true,
+      },
+    }).success).toBe(true);
+    expect(exportPdfOptionsSchema.safeParse({
+      pdfx1a: {
+        outputIntent: 'fogra39',
+        assumeSrgbForUntaggedRgb: true,
+        rejectLegacyAi: false,
+      },
+    }).success).toBe(true);
+    expect(exportPdfOptionsSchema.safeParse({
+      pdfx4: { outputIntent: 'fogra39', rejectLegacyAi: 'yes' },
+    }).success).toBe(false);
+  });
+});

@@ -453,7 +453,10 @@ export const hasIccTag = (profile: Uint8Array, tag: string): boolean => {
     if (readSignature(profile, recordOffset) !== tag) continue;
     const offset = view.getUint32(recordOffset + ICC_TAG_OFFSET_FIELD_OFFSET, false);
     const length = view.getUint32(recordOffset + ICC_TAG_LENGTH_FIELD_OFFSET, false);
-    return offset >= tagTableEnd && length > 0 && offset + length <= declaredSize;
+    return offset % ICC_TAG_ALIGNMENT_BYTES === 0
+      && offset >= tagTableEnd
+      && length > 0
+      && offset + length <= declaredSize;
   }
   return false;
 };

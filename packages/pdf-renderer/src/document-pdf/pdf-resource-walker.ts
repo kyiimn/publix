@@ -31,9 +31,11 @@ import {
   evaluateContentOperations,
   evaluateExtGState,
   evaluateFinalColorSpace,
+  evaluateCatalogPerms,
   evaluateOcProperties,
   evaluateStreamRules,
   evaluateTrueTypeEncoding,
+  extractFontCodes,
   extractTextOperandStrings,
   getPdfNameByteLength,
   getRuleEntries,
@@ -44,6 +46,7 @@ import {
   isExplicitNull,
   readTtfCmapEncodings,
   readTtfMaxpNumGlyphs,
+  resolveSimpleEncodingGlyphName,
   validateCieColorSpaceParams,
   validateEmbeddedFontProgramHeader,
   validateIndexedColorSpace,
@@ -59,10 +62,19 @@ import {
   type RuleNode,
   type RuleViolation,
 } from './pdfx4/rules.js';
-import { parseCffFont } from './pdfx4/cff-parser.js';
+import { parseCffCidToGid, parseCffFont } from './pdfx4/cff-parser.js';
 import { loadPredefinedCmap } from './pdfx4/cjk-cmaps/index.js';
 import { parseCmapBytes, type CmapCidSystemInfo, type ParsedCmap } from './pdfx4/cmap-parser.js';
-import { extractSimpleFontGlyphs, readTtfNonEmptyGlyphIds } from './pdfx4/simple-font-glyphs.js';
+import { extractSimpleFontGlyphs, parseTrueTypeGlyphNameToGid, readTtfNonEmptyGlyphIds } from './pdfx4/simple-font-glyphs.js';
+import {
+  evaluateFontGlyphWidths,
+  extractCffGlyphWidths,
+  extractSfntGlyphWidths,
+  parseCffSimpleGlyphNameToGid,
+  parseCidWidthEntries,
+  type PdfFontWidthDeclaration,
+  type RawCidWidthItem,
+} from './pdfx4/font-widths.js';
 import type { SpotColorPolicy } from './pdfx4/types.js';
 import {
   createSpotColorRegistry,
@@ -104,6 +116,13 @@ export type WalkPdfResult = {
   rgbFindings: Array<{ colorSpace: string; location: string }>;
   undetermined: Array<{ reason: string; location: string }>;
   spotRegistry: SpotColorRegistryState;
+  /** True when at least one TrapNet annotation was encountered in final mode. */
+  hasTrapNetAnnotation: boolean;
+};
+
+type PageColorUsage = {
+  separationPlates: Set<string>;
+  otherColorants: boolean;
 };
 
 /** Options controlling walker mode and document policy. */
@@ -167,6 +186,19 @@ type WalkState = {
   registeredOcgs?: Set<string>;
   /** Deduplicates optional-content usage diagnostics for repeated scope/object visits. */
   reportedOcUsageKeys: Set<string>;
+  /** Used character codes/CIDs per font for ISO 15930-7 §6.5.3 width validation. */
+  fontUsedCodes: Map<string, { font: ResolvedFont; codes: Set<number> }>;
+  fontObjectUsageKeys: WeakMap<ResolvedFont, string>;
+  nextFontUsageKey: number;
+  /** Per-page painted colour-space usage for pre-separated PDF detection. */
+  currentPageColorUsage?: PageColorUsage;
+  documentPageColorUsages: PageColorUsage[];
+  /** True when the current page actually paints transparency. */
+  currentPageUsesTransparency: boolean;
+  /** >0 while validating unreferenced resources (suppresses page-usage tracking). */
+  suppressPageTransparencyDepth: number;
+  /** True when a TrapNet annotation was found (drives validate-pdfx4 Trapped check). */
+  hasTrapNetAnnotation: boolean;
   /** Monotonic ID assigned to each distinct {@link ResolvedScope} for memoization. */
   nextScopeId: number;
 };
@@ -1473,6 +1505,7 @@ const checkFontDescriptor = async (
 ): Promise<{
   embedded: boolean;
   flags: number | undefined;
+  missingWidth?: number;
   fontFile?: Buffer;
   fontFile2?: Buffer;
   fontFile2Key?: 'FontFile2' | 'FontFile3';
@@ -1661,9 +1694,20 @@ const checkFontDescriptor = async (
       }]);
     }
   }
+  let missingWidth: number | undefined;
+  try {
+    const missingWidthNode = await derefEntry(ws.reader, descEntries, 'MissingWidth');
+    const parsedMissingWidth = getRuleNumber(missingWidthNode);
+    if (parsedMissingWidth !== undefined && Number.isFinite(parsedMissingWidth)) {
+      missingWidth = parsedMissingWidth;
+    }
+  } catch {
+    missingWidth = undefined;
+  }
   return {
     embedded,
     flags,
+    ...(missingWidth !== undefined && { missingWidth }),
     ...(fontFile !== undefined && { fontFile }),
     ...(fontFile2 !== undefined && { fontFile2 }),
     ...(fontFile2Key !== undefined && { fontFile2Key }),
@@ -1671,6 +1715,107 @@ const checkFontDescriptor = async (
     ...(fontFile3Subtype !== undefined && { fontFile3Subtype }),
     ...(cidSet !== undefined && { cidSet }),
   };
+};
+
+const readResolvedFontNumber = async (
+  ws: WalkState,
+  entries: Map<string, RuleNode>,
+  key: string,
+): Promise<number | undefined> => {
+  const raw = entries.get(key);
+  if (raw === undefined || isExplicitNull(raw)) return undefined;
+  try {
+    const resolved = await resolveDeref(ws.reader, raw);
+    const value = getRuleNumber(resolved);
+    return value !== undefined && Number.isFinite(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+const parseSimpleFontWidths = async (
+  ws: WalkState,
+  entries: Map<string, RuleNode>,
+  missingWidth: number | undefined,
+): Promise<PdfFontWidthDeclaration | undefined> => {
+  const firstChar = await readResolvedFontNumber(ws, entries, 'FirstChar');
+  if (firstChar === undefined || !Number.isInteger(firstChar) || firstChar < 0) return undefined;
+  const lastChar = await readResolvedFontNumber(ws, entries, 'LastChar');
+  const widthsRaw = entries.get('Widths');
+  if (widthsRaw === undefined || isExplicitNull(widthsRaw)) return undefined;
+  let widthsNode: RuleNode;
+  try {
+    widthsNode = await resolveDeref(ws.reader, widthsRaw);
+  } catch {
+    return undefined;
+  }
+  if (widthsNode.kind !== 'array') return undefined;
+  const widths: number[] = [];
+  for (const item of widthsNode.items) {
+    let resolvedItem: RuleNode;
+    try {
+      resolvedItem = await resolveDeref(ws.reader, item);
+    } catch {
+      return undefined;
+    }
+    if (resolvedItem.kind !== 'number' || !Number.isFinite(resolvedItem.value)) return undefined;
+    widths.push(resolvedItem.value);
+  }
+  return {
+    kind: 'simple',
+    firstChar,
+    ...(lastChar !== undefined && Number.isInteger(lastChar) && lastChar >= firstChar && { lastChar }),
+    widths,
+    missingWidth: missingWidth ?? 0,
+  };
+};
+
+const parseCidFontWidths = async (
+  ws: WalkState,
+  descEntries: Map<string, RuleNode>,
+): Promise<PdfFontWidthDeclaration | undefined> => {
+  const dw = (await readResolvedFontNumber(ws, descEntries, 'DW')) ?? 1000;
+  const wRaw = descEntries.get('W');
+  if (wRaw === undefined || isExplicitNull(wRaw)) {
+    return { kind: 'cid', dw, entries: [] };
+  }
+  let wNode: RuleNode;
+  try {
+    wNode = await resolveDeref(ws.reader, wRaw);
+  } catch {
+    return undefined;
+  }
+  if (wNode.kind !== 'array') return undefined;
+  const rawItems: RawCidWidthItem[] = [];
+  for (const item of wNode.items) {
+    let resolvedItem: RuleNode;
+    try {
+      resolvedItem = await resolveDeref(ws.reader, item);
+    } catch {
+      return undefined;
+    }
+    if (resolvedItem.kind === 'number') {
+      rawItems.push(resolvedItem.value);
+    } else if (resolvedItem.kind === 'array') {
+      const widths: number[] = [];
+      for (const widthItem of resolvedItem.items) {
+        let resolvedWidth: RuleNode;
+        try {
+          resolvedWidth = await resolveDeref(ws.reader, widthItem);
+        } catch {
+          return undefined;
+        }
+        if (resolvedWidth.kind !== 'number' || !Number.isFinite(resolvedWidth.value)) return undefined;
+        widths.push(resolvedWidth.value);
+      }
+      rawItems.push(widths);
+    } else {
+      return undefined;
+    }
+  }
+  const entries = parseCidWidthEntries(rawItems);
+  if (entries === undefined) return undefined;
+  return { kind: 'cid', dw, entries };
 };
 
 /**
@@ -2290,6 +2435,29 @@ const buildResolvedFont = async (
         );
       }
     }
+    const widthSource = descendantSubtype === 'CIDFontType0'
+      ? descriptorResult.fontFile3
+      : descriptorResult.fontFile2;
+    let embeddedGlyphWidths: number[] | undefined;
+    if (widthSource !== undefined) {
+      embeddedGlyphWidths = extractSfntGlyphWidths(widthSource) ?? extractCffGlyphWidths(widthSource);
+    }
+    const pdfWidths = await parseCidFontWidths(ws, descEntries);
+    let widthGlyphIdForCode: ((code: number) => number | undefined) | undefined;
+    if (descendantSubtype === 'CIDFontType2' && !cidMapFailed) {
+      const map = cidToGid;
+      widthGlyphIdForCode = (cid: number): number | undefined => {
+        if (map === 'identity') return cid;
+        const offset = cid * CID_BYTE_STRIDE;
+        if (offset + 1 >= map.length) return undefined;
+        return ((map[offset] ?? 0) << 8) | (map[offset + 1] ?? 0);
+      };
+    } else if (descendantSubtype === 'CIDFontType0' && widthSource !== undefined) {
+      const cffCidToGid = parseCffCidToGid(widthSource);
+      if (cffCidToGid !== undefined) {
+        widthGlyphIdForCode = (cid: number): number | undefined => cffCidToGid.get(cid);
+      }
+    }
     return {
       key: '',
       objectId,
@@ -2306,6 +2474,9 @@ const buildResolvedFont = async (
       ...(cidFontType0ParseFailed && { cidFontType0ParseFailed: true }),
       cidToGid,
       ...(numGlyphs !== undefined && { numGlyphs }),
+      ...(pdfWidths !== undefined && { pdfWidths }),
+      ...(embeddedGlyphWidths !== undefined && { embeddedGlyphWidths }),
+      ...(widthGlyphIdForCode !== undefined && { widthGlyphIdForCode }),
     };
   }
 
@@ -2431,6 +2602,33 @@ const buildResolvedFont = async (
       simpleEncoding = 'StandardEncoding';
     }
   }
+  const pdfWidths = await parseSimpleFontWidths(ws, entries, descriptorResult.missingWidth);
+  let simpleWidthSource: Uint8Array | undefined;
+  if (subtype === 'TrueType') {
+    simpleWidthSource = descriptorResult.fontFile2 ?? descriptorResult.fontFile3;
+  } else if (subtype === 'Type1' || subtype === 'MMType1') {
+    simpleWidthSource = descriptorResult.fontFile3;
+  }
+  let embeddedGlyphWidths: number[] | undefined;
+  let widthGlyphIdForCode: ((code: number) => number | undefined) | undefined;
+  if (simpleWidthSource !== undefined) {
+    embeddedGlyphWidths = extractSfntGlyphWidths(simpleWidthSource) ?? extractCffGlyphWidths(simpleWidthSource);
+    if (embeddedGlyphWidths !== undefined) {
+      const glyphNameToGid = parseCffSimpleGlyphNameToGid(simpleWidthSource)
+        ?? parseTrueTypeGlyphNameToGid(simpleWidthSource);
+      if (glyphNameToGid !== undefined) {
+        widthGlyphIdForCode = (code: number): number | undefined => {
+          const difference = differences?.get(code);
+          if (difference !== undefined) {
+            return difference === '.notdef' ? undefined : glyphNameToGid.get(difference);
+          }
+          if (simpleEncoding === 'built-in' || simpleEncoding === 'unsupported') return undefined;
+          const glyphName = resolveSimpleEncodingGlyphName(simpleEncoding, code);
+          return glyphName === undefined ? undefined : glyphNameToGid.get(glyphName);
+        };
+      }
+    }
+  }
   return {
     key: '',
     objectId,
@@ -2443,6 +2641,9 @@ const buildResolvedFont = async (
     ...(simpleGlyphSummary?.hasEmbeddedGlyph !== undefined && { hasEmbeddedGlyph: simpleGlyphSummary.hasEmbeddedGlyph }),
     ...(embeddedGlyphParseFailed && { embeddedGlyphParseFailed: true }),
     ...(differences !== undefined && { differences }),
+    ...(pdfWidths !== undefined && { pdfWidths }),
+    ...(embeddedGlyphWidths !== undefined && { embeddedGlyphWidths }),
+    ...(widthGlyphIdForCode !== undefined && { widthGlyphIdForCode }),
   };
 };
 
@@ -2892,14 +3093,29 @@ const buildScope = async (
           }]);
         }
       }
+      const group = headerStream.entries.get('Group');
+      const imageGroupTransparency = group !== undefined
+        ? await groupNodeIsTransparency(ws, group)
+        : false;
+      const smask = headerStream.entries.get('SMask');
+      let imageHasSmask = false;
+      if (smask !== undefined && !isExplicitNull(smask)) {
+        try {
+          const resolvedSmask = await resolveDeref(ws.reader, smask);
+          imageHasSmask = !isExplicitNull(resolvedSmask)
+            && !(resolvedSmask.kind === 'name' && resolvedSmask.value === 'None');
+        } catch {
+          imageHasSmask = true;
+        }
+      }
       const desc: ResolvedContentXObject = {
         kind: 'image',
         ...(resolvedCs !== undefined && { colorSpace: resolvedCs }),
         ...(imageMask && { imageMask: true }),
+        ...(imageHasSmask || imageGroupTransparency ? { usesTransparency: true } : {}),
       };
       scope.xObjects.set(name, desc);
 
-      const group = headerStream.entries.get('Group');
       if (group !== undefined) {
         if (ws.profile === 'pdfx1a') {
           // Image XObject /Group is already flagged by evaluateX1aTransparency(..., 'image') in final mode.
@@ -2910,7 +3126,6 @@ const buildScope = async (
           await processGroupDict(ws, group, scope, `${xobjLocation}/Group`);
         }
       }
-      const smask = headerStream.entries.get('SMask');
       if (smask !== undefined && !isExplicitNull(smask)) {
         try {
           const smaskStream = await resolveDeref(ws.reader, smask);
@@ -3089,31 +3304,36 @@ const buildScope = async (
 const processUnreferencedResources = async (ws: WalkState, scope: ResolvedScope): Promise<void> => {
   if (ws.processedUnrefScopes.has(scope)) return;
   ws.processedUnrefScopes.add(scope);
-  const defaultState = createInitialContentGState();
+  ws.suppressPageTransparencyDepth += 1;
+  try {
+    const defaultState = createInitialContentGState();
 
-  for (const deferred of scope.deferredFonts) {
-    await processType3Font(ws, deferred, scope, defaultState, 0, true);
-  }
+    for (const deferred of scope.deferredFonts) {
+      await processType3Font(ws, deferred, scope, defaultState, 0, true);
+    }
 
-  for (const [name, entry] of scope.raw.extGStateNodes) {
-    const gsLocation = `${scope.location}/ExtGState/${name}`;
-    await processExtGStateSmask(ws, entry.node, name, scope, gsLocation, true);
-  }
+    for (const [name, entry] of scope.raw.extGStateNodes) {
+      const gsLocation = `${scope.location}/ExtGState/${name}`;
+      await processExtGStateSmask(ws, entry.node, name, scope, gsLocation, true);
+    }
 
-  for (const [name, entry] of scope.raw.xObjectNodes) {
-    const xobj = scope.xObjects.get(name);
-    if (xobj?.kind !== 'form') continue;
-    const xobjLocation = `${scope.location}/XObject/${name}`;
-    const siteKey = entry.objectId !== undefined ? `form:${entry.objectId}` : `form:${xobjLocation}`;
-    if (ws.visitedContentSites.has(siteKey)) continue;
-    await processFormStream(ws, entry.node, scope, xobjLocation, siteKey, true, defaultState, 0);
-  }
+    for (const [name, entry] of scope.raw.xObjectNodes) {
+      const xobj = scope.xObjects.get(name);
+      if (xobj?.kind !== 'form') continue;
+      const xobjLocation = `${scope.location}/XObject/${name}`;
+      const siteKey = entry.objectId !== undefined ? `form:${entry.objectId}` : `form:${xobjLocation}`;
+      if (ws.visitedContentSites.has(siteKey)) continue;
+      await processFormStream(ws, entry.node, scope, xobjLocation, siteKey, true, defaultState, 0);
+    }
 
-  for (const [name, entry] of scope.raw.patternNodes) {
-    const patternLocation = `${scope.location}/Pattern/${name}`;
-    const siteKey = entry.objectId !== undefined ? `pattern:${entry.objectId}` : `pattern:${patternLocation}`;
-    if (ws.visitedContentSites.has(siteKey)) continue;
-    await processPattern(ws, entry.node, entry.objectId, scope, patternLocation, defaultState, 0);
+    for (const [name, entry] of scope.raw.patternNodes) {
+      const patternLocation = `${scope.location}/Pattern/${name}`;
+      const siteKey = entry.objectId !== undefined ? `pattern:${entry.objectId}` : `pattern:${patternLocation}`;
+      if (ws.visitedContentSites.has(siteKey)) continue;
+      await processPattern(ws, entry.node, entry.objectId, scope, patternLocation, defaultState, 0);
+    }
+  } finally {
+    ws.suppressPageTransparencyDepth -= 1;
   }
 };
 
@@ -3161,6 +3381,20 @@ const dispatchInvocations = async (
         const entry = scope.raw.extGStateNodes.get(inv.name);
         if (entry === undefined) break;
         const gsLocation = `${scope.location}/ExtGState/${inv.name}`;
+        if (
+          ws.mode === 'final'
+          && ws.profile === 'pdfx4'
+          && ws.suppressPageTransparencyDepth === 0
+        ) {
+          try {
+            const gsNode = await resolveDeref(ws.reader, entry.node);
+            if (await extGStateNodeUsesTransparency(ws, gsNode)) {
+              ws.currentPageUsesTransparency = true;
+            }
+          } catch {
+            // Resolution errors are reported by dedicated ExtGState validation.
+          }
+        }
         await processExtGStateSmask(ws, entry.node, inv.name, scope, gsLocation, false);
         break;
       }
@@ -3553,6 +3787,50 @@ const contentContext = (
   onInvokeExtGState: (name, gstate, qDepth): void => {
     invocations.push({ kind: 'smaskG', name, gstate, qDepth });
   },
+  ...(ws.mode === 'final' && ws.profile === 'pdfx4'
+    ? {
+        onUsedGlyphs: (font: ResolvedFont, bytes: Buffer): void => {
+          const codes = extractFontCodes(font, bytes);
+          if (codes === undefined) return;
+          const key = font.objectId ?? (() => {
+            let existing = ws.fontObjectUsageKeys.get(font);
+            if (existing === undefined) {
+              existing = `font-object:${ws.nextFontUsageKey++}`;
+              ws.fontObjectUsageKeys.set(font, existing);
+            }
+            return existing;
+          })();
+          let entry = ws.fontUsedCodes.get(key);
+          if (entry === undefined) {
+            entry = { font, codes: new Set<number>() };
+            ws.fontUsedCodes.set(key, entry);
+          }
+          for (const code of codes) entry.codes.add(code);
+        },
+      }
+    : {}),
+  ...(ws.currentPageColorUsage !== undefined && ws.profile === 'pdfx4'
+    ? {
+        onPaintColorSpace: (colorSpace: ResolvedColorSpace): void => {
+          const usage = ws.currentPageColorUsage;
+          if (usage === undefined) return;
+          if (colorSpace.kind === 'separation') {
+            usage.separationPlates.add(colorSpace.name);
+          } else {
+            usage.otherColorants = true;
+          }
+        },
+      }
+    : {}),
+  ...(ws.mode === 'final' && ws.profile === 'pdfx4'
+    ? {
+        onTransparency: (): void => {
+          if (ws.suppressPageTransparencyDepth === 0) {
+            ws.currentPageUsesTransparency = true;
+          }
+        },
+      }
+    : {}),
 });
 
 /**
@@ -3570,6 +3848,7 @@ const processGroupDict = async (
   groupNode: RuleNode,
   scope: ResolvedScope,
   location: string,
+  isPageGroup = false,
 ): Promise<void> => {
   let group: RuleNode;
   try {
@@ -3609,9 +3888,92 @@ const processGroupDict = async (
     }
   }
   const csNode = entries.get('CS');
-  if (csNode === undefined) return;
+  if (csNode === undefined) {
+    if (isPageGroup && ws.mode === 'final' && ws.profile === 'pdfx4') {
+      ws.violations.push({
+        ruleId: 'R-GROUP',
+        message: 'Page transparency /Group must specify a /CS blending colour space (ISO 15930-7 §6.20)',
+        objectRef: location,
+      });
+    }
+    return;
+  }
   const cs = await resolveColorSpaceValue(ws, csNode, scope.raw.colorSpaceEntries, scope.scopeId, `${location}/CS`);
   recordColorSpaceResult(ws, cs, `${location}/CS`, scope.colorSpaces);
+};
+
+const resolveScanEntry = async (
+  ws: WalkState,
+  entries: Map<string, RuleNode>,
+  key: string,
+): Promise<RuleNode | undefined> => {
+  const raw = entries.get(key);
+  if (raw === undefined) return undefined;
+  try {
+    return await resolveDeref(ws.reader, raw);
+  } catch {
+    return undefined;
+  }
+};
+
+const extGStateNodeUsesTransparency = async (
+  ws: WalkState,
+  gsNode: RuleNode,
+): Promise<boolean> => {
+  const entries = getRuleEntries(gsNode);
+  if (entries === undefined) return false;
+  const ca = await resolveScanEntry(ws, entries, 'ca');
+  if (ca !== undefined && !isExplicitNull(ca)) {
+    if (ca.kind !== 'number' || !Number.isFinite(ca.value)) return true;
+    if (ca.value < 1) return true;
+  }
+  const CA = await resolveScanEntry(ws, entries, 'CA');
+  if (CA !== undefined && !isExplicitNull(CA)) {
+    if (CA.kind !== 'number' || !Number.isFinite(CA.value)) return true;
+    if (CA.value < 1) return true;
+  }
+  const bm = await resolveScanEntry(ws, entries, 'BM');
+  if (bm !== undefined && !isExplicitNull(bm)) {
+    if (bm.kind === 'name') {
+      if (bm.value !== 'Normal' && bm.value !== 'Compatible') return true;
+    } else if (bm.kind === 'array') {
+      for (const item of bm.items) {
+        let resolvedItem: RuleNode;
+        try {
+          resolvedItem = await resolveDeref(ws.reader, item);
+        } catch {
+          return true;
+        }
+        if (resolvedItem.kind !== 'name' || (resolvedItem.value !== 'Normal' && resolvedItem.value !== 'Compatible')) {
+          return true;
+        }
+      }
+    } else {
+      return true;
+    }
+  }
+  const smask = await resolveScanEntry(ws, entries, 'SMask');
+  if (smask !== undefined && !isExplicitNull(smask)) {
+    if (!(smask.kind === 'name' && smask.value === 'None')) return true;
+  }
+  return false;
+};
+
+const groupNodeIsTransparency = async (
+  ws: WalkState,
+  groupRaw: RuleNode | undefined,
+): Promise<boolean> => {
+  if (groupRaw === undefined || isExplicitNull(groupRaw)) return false;
+  let group: RuleNode;
+  try {
+    group = await resolveDeref(ws.reader, groupRaw);
+  } catch {
+    return false;
+  }
+  const entries = getRuleEntries(group);
+  if (entries === undefined) return false;
+  const subtype = await resolveScanEntry(ws, entries, 'S');
+  return getRuleName(subtype) === 'Transparency';
 };
 
 /**
@@ -3646,6 +4008,14 @@ const executeScopedContentStream = async (
     if (ws.profile === 'pdfx1a') {
       addViolations(ws, evaluateX1aTransparency(stream, location, transparencyKind));
     } else {
+      if (
+        ws.mode === 'final'
+        && ws.profile === 'pdfx4'
+        && ws.suppressPageTransparencyDepth === 0
+        && await groupNodeIsTransparency(ws, group)
+      ) {
+        ws.currentPageUsesTransparency = true;
+      }
       await processGroupDict(ws, group, scope, `${location}/Group`);
     }
   }
@@ -4048,6 +4418,188 @@ const evaluateArtworkOperations = (
   }
 };
 
+const isFilespecDictionary = async (
+  ws: WalkState,
+  entries: Map<string, RuleNode>,
+): Promise<boolean> => {
+  const typeRaw = entries.get('Type');
+  if (typeRaw === undefined || isExplicitNull(typeRaw)) return false;
+  try {
+    const typeNode = await resolveDeref(ws.reader, typeRaw);
+    return getRuleName(typeNode) === 'Filespec';
+  } catch {
+    return false;
+  }
+};
+
+const checkFilespecDictionary = async (
+  ws: WalkState,
+  node: RuleNode,
+  location: string,
+): Promise<void> => {
+  const entries = getRuleEntries(node);
+  if (entries === undefined) return;
+  if (!(await isFilespecDictionary(ws, entries))) return;
+  const efRaw = entries.get('EF');
+  if (efRaw === undefined || isExplicitNull(efRaw)) {
+    ws.violations.push({
+      ruleId: 'R-FILESPEC-EF',
+      message: 'File specification dictionary must contain an /EF entry (ISO 15930-7 §6.7)',
+      objectRef: location,
+    });
+  }
+};
+
+const checkEmbeddedFilesNameTree = async (
+  ws: WalkState,
+  node: RuleNode,
+  location: string,
+  visitedRefs: Set<string>,
+  depth: number,
+): Promise<void> => {
+  if (depth > MAX_OUTLINE_DEPTH) return;
+  if (node.kind === 'ref') {
+    if (visitedRefs.has(node.id)) return;
+    visitedRefs.add(node.id);
+  }
+  let resolved: RuleNode;
+  try {
+    resolved = await resolveDeref(ws.reader, node);
+  } catch (error) {
+    ws.violations.push({
+      ruleId: 'R-FILESPEC-EF',
+      message: `Cannot resolve ${location}: ${formatErrorMessage(error, String(error))}`,
+      objectRef: location,
+    });
+    return;
+  }
+  const entries = getRuleEntries(resolved);
+  if (entries === undefined) return;
+  const namesRaw = entries.get('Names');
+  if (namesRaw !== undefined && !isExplicitNull(namesRaw)) {
+    try {
+      const names = await resolveDeref(ws.reader, namesRaw);
+      if (names.kind === 'array') {
+        for (let i = 1; i < names.items.length; i += 2) {
+          const valueRaw = names.items[i];
+          if (valueRaw === undefined || isExplicitNull(valueRaw)) continue;
+          const value = await resolveDeref(ws.reader, valueRaw);
+          await checkFilespecDictionary(ws, value, `${location}/Names[${Math.floor(i / 2)}]`);
+        }
+      }
+    } catch (error) {
+      ws.violations.push({
+        ruleId: 'R-FILESPEC-EF',
+        message: `Cannot resolve ${location}/Names: ${formatErrorMessage(error, String(error))}`,
+        objectRef: `${location}/Names`,
+      });
+    }
+  }
+  const kidsRaw = entries.get('Kids');
+  if (kidsRaw !== undefined && !isExplicitNull(kidsRaw)) {
+    try {
+      const kids = await resolveDeref(ws.reader, kidsRaw);
+      if (kids.kind === 'array') {
+        for (let i = 0; i < kids.items.length; i += 1) {
+          const kid = kids.items[i];
+          if (kid !== undefined) {
+            await checkEmbeddedFilesNameTree(ws, kid, `${location}/Kids[${i}]`, visitedRefs, depth + 1);
+          }
+        }
+      }
+    } catch (error) {
+      ws.violations.push({
+        ruleId: 'R-FILESPEC-EF',
+        message: `Cannot resolve ${location}/Kids: ${formatErrorMessage(error, String(error))}`,
+        objectRef: `${location}/Kids`,
+      });
+    }
+  }
+};
+
+const validateTrapNetAnnotation = async (
+  ws: WalkState,
+  aEntries: Map<string, RuleNode>,
+  location: string,
+): Promise<void> => {
+  ws.hasTrapNetAnnotation = true;
+  const fontFauxingRaw = aEntries.get('FontFauxing');
+  if (fontFauxingRaw !== undefined && !isExplicitNull(fontFauxingRaw)) {
+    try {
+      const resolved = await resolveDeref(ws.reader, fontFauxingRaw);
+      const nonEmpty = resolved.kind !== 'array' || resolved.items.length > 0;
+      if (nonEmpty) {
+        ws.violations.push({
+          ruleId: 'R-TRAPNET',
+          message: 'TrapNet annotation /FontFauxing must be absent or an empty array (ISO 15930-7 §6.9)',
+          objectRef: `${location}/FontFauxing`,
+        });
+      }
+    } catch (error) {
+      reportError(
+        ws,
+        'R-TRAPNET',
+        `Cannot resolve TrapNet /FontFauxing: ${formatErrorMessage(error, String(error))}`,
+        `${location}/FontFauxing`,
+      );
+    }
+  }
+
+  const checkPcm = async (container: Map<string, RuleNode>, pcmLocation: string): Promise<void> => {
+    const pcmRaw = container.get('PCM');
+    if (pcmRaw === undefined || isExplicitNull(pcmRaw)) return;
+    try {
+      const resolved = await resolveDeref(ws.reader, pcmRaw);
+      const name = getRuleName(resolved);
+      if (name !== 'DeviceCMYK') {
+        ws.violations.push({
+          ruleId: 'R-TRAPNET',
+          message: `TrapNet /PCM must match OutputIntent colour space /DeviceCMYK (got ${name !== undefined ? `/${name}` : resolved.kind}; ISO 15930-7 §6.9)`,
+          objectRef: pcmLocation,
+        });
+      }
+    } catch (error) {
+      reportError(
+        ws,
+        'R-TRAPNET',
+        `Cannot resolve TrapNet /PCM: ${formatErrorMessage(error, String(error))}`,
+        pcmLocation,
+      );
+    }
+  };
+
+  await checkPcm(aEntries, `${location}/PCM`);
+  const apRaw = aEntries.get('AP');
+  if (apRaw === undefined || isExplicitNull(apRaw)) return;
+  try {
+    const ap = await resolveDeref(ws.reader, apRaw);
+    const apEntries = getRuleEntries(ap);
+    const nRaw = apEntries?.get('N');
+    if (nRaw === undefined || isExplicitNull(nRaw)) return;
+    const normal = await resolveDeref(ws.reader, nRaw);
+    if (normal.kind === 'stream') {
+      await checkPcm(normal.entries, `${location}/AP/N/PCM`);
+      return;
+    }
+    const states = getRuleEntries(normal);
+    if (states === undefined) return;
+    for (const [stateName, stateRaw] of states) {
+      if (isExplicitNull(stateRaw)) continue;
+      const stateNode = await resolveDeref(ws.reader, stateRaw);
+      if (stateNode.kind === 'stream') {
+        await checkPcm(stateNode.entries, `${location}/AP/N/${stateName}/PCM`);
+      }
+    }
+  } catch (error) {
+    reportError(
+      ws,
+      'R-TRAPNET',
+      `Cannot inspect TrapNet /AP /N: ${formatErrorMessage(error, String(error))}`,
+      `${location}/AP/N`,
+    );
+  }
+};
+
 /**
  * Validates catalog-level interactive actions (`/OpenAction`, `/AA`,
  * `/AcroForm /XFA`, `/Names`, and `/Outlines` actions) in final mode.
@@ -4067,6 +4619,15 @@ const checkCatalogActions = async (ws: WalkState, catalog: RuleNode): Promise<vo
         message: `Catalog must not contain /${key}`,
         objectRef: 'Catalog',
       });
+    }
+  }
+  const permsNode = entries.get('Perms');
+  if (permsNode !== undefined && !isExplicitNull(permsNode)) {
+    try {
+      const perms = await resolveDeref(ws.reader, permsNode);
+      addViolations(ws, evaluateCatalogPerms(perms, 'Catalog/Perms'));
+    } catch (error) {
+      reportError(ws, 'R-PERMS', `Cannot resolve Catalog /Perms: ${formatErrorMessage(error, String(error))}`, 'Catalog/Perms');
     }
   }
   // PDF/X-4 §6.26: Catalog /NeedsRendering true is prohibited.
@@ -4170,6 +4731,16 @@ const checkCatalogActions = async (ws: WalkState, catalog: RuleNode): Promise<vo
             objectRef: 'Catalog/Names',
           });
         }
+      }
+      const embeddedFilesNode = namesEntries?.get('EmbeddedFiles');
+      if (embeddedFilesNode !== undefined && !isExplicitNull(embeddedFilesNode)) {
+        await checkEmbeddedFilesNameTree(
+          ws,
+          embeddedFilesNode,
+          'Catalog/Names/EmbeddedFiles',
+          new Set<string>(),
+          0,
+        );
       }
     } catch (error) {
       ws.violations.push({
@@ -4671,6 +5242,7 @@ const resolveOcConfig = async (
   collectNestedOcRefs(rbgroupsNode, rbgroupRefs);
   const orderRefs: string[] = [];
   collectNestedOcRefs(orderNode, orderRefs);
+  const orderEntryCount = orderNode?.kind === 'array' ? orderNode.items.length : undefined;
   const name = readOcStringValue(nameNode);
   const baseState = getRuleName(baseStateNode);
   return {
@@ -4682,14 +5254,16 @@ const resolveOcConfig = async (
     offRefs: resolveOcRefArray(offNode),
     ...(lockedRefs.length > 0 && { lockedRefs }),
     ...(rbgroupRefs.length > 0 && { rbgroupRefs }),
+    ...(orderEntryCount !== undefined && { orderEntryCount }),
     ...(orderRefs.length > 0 && { orderRefs }),
+    hasAsKey: cfgEntries.has('AS'),
     ...(asOcgRefs.length > 0 && { asOcgRefs }),
     ...(asEvents.length > 0 && { asEvents }),
   };
 };
 
 /**
- * Validates Catalog `/OCProperties` per ISO 15930-7:2010 §6.16 and records
+ * Validates Catalog `/OCProperties` per ISO 15930-7:2010 §6.24 and records
  * registered OCG ref IDs on `ws.registeredOcgs`.
  */
 const checkCatalogOcProperties = async (ws: WalkState, catalog: RuleNode): Promise<void> => {
@@ -5068,6 +5642,13 @@ export const walkPdfDocument = async (
     evaluatedStreamRuleIds: new Set(),
     deferredFontsByObjectId: new Map(),
     reportedOcUsageKeys: new Set(),
+    fontUsedCodes: new Map(),
+    fontObjectUsageKeys: new WeakMap(),
+    nextFontUsageKey: 0,
+    documentPageColorUsages: [],
+    currentPageUsesTransparency: false,
+    suppressPageTransparencyDepth: 0,
+    hasTrapNetAnnotation: false,
     nextScopeId: 0,
   };
 
@@ -5084,6 +5665,8 @@ export const walkPdfDocument = async (
   for (const page of selectedPages) {
     checkNodeNameLimits(ws, page.page, page.location);
     const entries = getRuleEntries(page.page);
+    ws.currentPageColorUsage = { separationPlates: new Set<string>(), otherColorants: false };
+    ws.currentPageUsesTransparency = false;
     const scope = await buildScope(ws, page.resources, `${page.location}/Resources`);
     if (options.mode === 'final' && entries !== undefined) {
       if (entries.has('Annots')) {
@@ -5135,6 +5718,20 @@ export const walkPdfDocument = async (
                   message: `Page annotation [${i}] must not contain /A or /AA action`,
                   objectRef: annotLocation,
                 });
+              }
+              await checkFilespecDictionary(ws, annot, annotLocation);
+              const fsRaw = aEntries.get('FS');
+              if (fsRaw !== undefined && !isExplicitNull(fsRaw)) {
+                try {
+                  const fsNode = await resolveDeref(reader, fsRaw);
+                  await checkFilespecDictionary(ws, fsNode, `${annotLocation}/FS`);
+                } catch (error) {
+                  ws.violations.push({
+                    ruleId: 'R-FILESPEC-EF',
+                    message: `Cannot resolve page annotation [${i}] /FS: ${formatErrorMessage(error, String(error))}`,
+                    objectRef: `${annotLocation}/FS`,
+                  });
+                }
               }
               let aSubtype: string | undefined;
               const subtypeNode = aEntries.get('Subtype');
@@ -5194,6 +5791,7 @@ export const walkPdfDocument = async (
               if (isPrinterMark) {
                 await processAnnotationAppearance(ws, aEntries, scope, annotLocation, true);
               } else {
+                if (isTrapNet) await validateTrapNetAnnotation(ws, aEntries, annotLocation);
                 let flags: number | undefined;
                 const flagNode = aEntries.get('F');
                 if (flagNode !== undefined && !isExplicitNull(flagNode)) {
@@ -5246,9 +5844,10 @@ export const walkPdfDocument = async (
       if (ws.profile === 'pdfx1a') {
         addViolations(ws, evaluateX1aTransparency(page.page, page.location, 'page'));
       } else {
-        await processGroupDict(ws, pageGroup, scope, `${page.location}/Group`);
+        await processGroupDict(ws, pageGroup, scope, `${page.location}/Group`, true);
       }
     }
+
     const contentsNode = entries?.get('Contents');
     const contentLocations: RuleNodeStream[] = [];
     if (contentsNode !== undefined && !isExplicitNull(contentsNode)) {
@@ -5355,6 +5954,59 @@ export const walkPdfDocument = async (
       }
     }
     await processUnreferencedResources(ws, scope);
+    if (ws.currentPageUsesTransparency && pageGroup === undefined) {
+      ws.violations.push({
+        ruleId: 'R-GROUP',
+        message: 'Page uses transparency without a page-level /Group /CS blending colour space',
+        objectRef: `${page.location}/Group`,
+      });
+    }
+    if (ws.currentPageColorUsage !== undefined) {
+      ws.documentPageColorUsages.push(ws.currentPageColorUsage);
+    }
+    delete ws.currentPageColorUsage;
+  }
+
+  if (ws.mode === 'final' && ws.profile === 'pdfx4') {
+    if (ws.documentPageColorUsages.length >= 2) {
+      const allSingleSeparation = ws.documentPageColorUsages.every(
+        (usage) => usage.separationPlates.size === 1 && !usage.otherColorants,
+      );
+      if (allSingleSeparation) {
+        const plateNames = new Set<string>();
+        for (const usage of ws.documentPageColorUsages) {
+          for (const plate of usage.separationPlates) plateNames.add(plate);
+        }
+        if (plateNames.size >= 2) {
+          ws.violations.push({
+            ruleId: 'R-PRESEPARATED',
+            message: `Pre-separated PDF detected: pages paint only single Separation colorants (${[...plateNames].map((p) => `/${p}`).join(', ')}) (ISO 15930-7 §6.1.2)`,
+            objectRef: 'Catalog',
+          });
+        }
+      }
+    }
+    for (const { font, codes } of ws.fontUsedCodes.values()) {
+      if (font.subtype === 'Type3') continue;
+      if (
+        font.pdfWidths === undefined
+        || font.embeddedGlyphWidths === undefined
+        || font.widthGlyphIdForCode === undefined
+      ) {
+        continue;
+      }
+      addViolations(
+        ws,
+        evaluateFontGlyphWidths({
+          fontLabel: font.baseFontName ?? font.key,
+          location: font.objectId ?? font.key,
+          declared: font.pdfWidths,
+          embeddedWidths: font.embeddedGlyphWidths,
+          usedCodes: [...codes],
+          resolveGlyphId: font.widthGlyphIdForCode,
+        }),
+      );
+    }
   }
 
   return {
@@ -5362,5 +6014,6 @@ export const walkPdfDocument = async (
     rgbFindings: ws.rgbFindings,
     undetermined: ws.undetermined,
     spotRegistry: ws.spotRegistry,
+    hasTrapNetAnnotation: ws.hasTrapNetAnnotation,
   };
 };

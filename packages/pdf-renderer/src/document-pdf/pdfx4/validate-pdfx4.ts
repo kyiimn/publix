@@ -52,9 +52,11 @@ import {
 import { walkPdfDocument, type PdfNodeReader } from '../pdf-resource-walker.js';
 import {
   evaluateStreamRules,
+  evaluateViewerPreferences,
   getRuleEntry,
   getRuleName,
   getRuleNumber,
+  VIEWER_PREF_BOX_KEYS,
   type RuleNode,
   type RuleViolation,
 } from './rules.js';
@@ -149,6 +151,7 @@ type XmpProperties = {
   metadataDate?: string;
   trapped?: string;
   documentId?: string;
+  instanceId?: string;
   versionId?: string;
   renditionClass?: string;
   gtsPdfxVersion?: string;
@@ -253,6 +256,7 @@ const assignXmpProperty = (
   else if (uri === NS.xmp && local === 'MetadataDate') props.metadataDate = value;
   else if (uri === NS.pdf && local === 'Trapped') props.trapped = value;
   else if (uri === NS.xmpMM && local === 'DocumentID') props.documentId = value;
+  else if (uri === NS.xmpMM && local === 'InstanceID') props.instanceId = value;
   else if (uri === NS.xmpMM && local === 'VersionID') props.versionId = value;
   else if (uri === NS.xmpMM && local === 'RenditionClass') props.renditionClass = value;
   else if (uri === NS.pdfxid && local === 'GTS_PDFXVersion') props.gtsPdfxVersion = value;
@@ -815,6 +819,7 @@ const validateXmpMetadata = (
         ))
         || (child.uri === NS.xmpMM && (
           child.local === 'DocumentID'
+          || child.local === 'InstanceID'
           || child.local === 'VersionID'
           || child.local === 'RenditionClass'
         ))
@@ -855,6 +860,15 @@ const validateXmpMetadata = (
   }
   if (props.documentId === undefined || !props.documentId.startsWith('uuid:') || !UUID_RE.test(props.documentId.slice('uuid:'.length))) {
     addViolation('xmpMM:DocumentID is missing or invalid');
+  }
+  if (
+    props.instanceId !== undefined
+    && (
+      !props.instanceId.startsWith('uuid:')
+      || !UUID_RE.test(props.instanceId.slice('uuid:'.length))
+    )
+  ) {
+    addViolation('xmpMM:InstanceID is invalid');
   }
   if (props.versionId === undefined || props.versionId.trim().length === 0) addViolation('xmpMM:VersionID is missing or empty');
   const VALID_RENDITION_CLASSES = new Set([
@@ -1150,6 +1164,72 @@ const validateOutputIntent = async (
 };
 
 /**
+ * Validates Catalog `/ViewerPreferences` box references per ISO 15930-7 §6.21.
+ *
+ * @param reader - Streaming PDF node reader.
+ * @param catalog - Document catalog node.
+ * @param allPagesHaveBleedBox - Whether every page defines a BleedBox.
+ * @param violations - Output violation list.
+ * @returns Nothing.
+ * @throws This function does not throw.
+ */
+const validateViewerPreferences = async (
+  reader: PdfNodeReader,
+  catalog: RuleNode,
+  allPagesHaveBleedBox: boolean,
+  violations: Pdfx4Violation[],
+): Promise<void> => {
+  const rawPrefs = getRuleEntry(catalog, 'ViewerPreferences');
+  if (rawPrefs === undefined) return;
+  let prefs: RuleNode;
+  try {
+    prefs = await resolveNodeRefChain(reader, rawPrefs, 'Catalog /ViewerPreferences');
+  } catch (error) {
+    violations.push({
+      ruleId: 'R-VIEWER-PREFS',
+      message: `Catalog /ViewerPreferences cannot be resolved: ${formatErrorMessage(error)}`,
+    });
+    return;
+  }
+  if (prefs.kind === 'null') return;
+  if (prefs.kind !== 'dict') {
+    violations.push({
+      ruleId: 'R-VIEWER-PREFS',
+      message: `Catalog /ViewerPreferences must be a dictionary (got ${prefs.kind})`,
+    });
+    return;
+  }
+  const values: Record<string, string | undefined> = {};
+  for (const key of VIEWER_PREF_BOX_KEYS) {
+    const rawValue = prefs.entries.get(key);
+    if (rawValue === undefined) {
+      values[key] = undefined;
+      continue;
+    }
+    let resolvedValue: RuleNode;
+    try {
+      resolvedValue = await resolveNodeRefChain(reader, rawValue, `Catalog /ViewerPreferences /${key}`);
+    } catch (error) {
+      violations.push({
+        ruleId: 'R-VIEWER-PREFS',
+        message: `Catalog /ViewerPreferences /${key} cannot be resolved: ${formatErrorMessage(error)}`,
+      });
+      continue;
+    }
+    if (resolvedValue.kind === 'null') continue;
+    if (resolvedValue.kind !== 'name') {
+      violations.push({
+        ruleId: 'R-VIEWER-PREFS',
+        message: `ViewerPreferences /${key} must be a name (/MediaBox or /BleedBox) (got ${resolvedValue.kind}) (ISO 15930-7 §6.21)`,
+      });
+      continue;
+    }
+    values[key] = resolvedValue.value;
+  }
+  violations.push(...evaluateViewerPreferences(values, allPagesHaveBleedBox));
+};
+
+/**
  * Validates a final PDF/X-4 file without loading it wholly into memory.
  *
  * XMP contract: enforces the exact §3.8 packet wrapper emitted by
@@ -1204,7 +1284,7 @@ export const validatePdfx4 = async (
 
     let xref: ClassicXrefInfo;
     try {
-      xref = await readClassicXrefStreaming(handle);
+      xref = await readClassicXrefStreaming(handle, { allowNonZeroGeneration: true });
     } catch (error) {
       const message = formatErrorMessage(error);
       violations.push({ ruleId: 'V-XREF', message });
@@ -1260,10 +1340,7 @@ export const validatePdfx4 = async (
         violations.push({ ruleId: 'V-XMP', message: 'Metadata /Subtype must be /XML' });
       }
       const metadataFilterNode = await resolveEntry(streaming.reader, metadataNode, 'Filter');
-      if (
-        metadataFilterNode !== undefined
-        && !(metadataFilterNode.kind === 'array' && metadataFilterNode.items.length === 0)
-      ) {
+      if (metadataNode.entries.has('Filter') || metadataFilterNode !== undefined) {
         violations.push({ ruleId: 'V-XMP', message: 'Metadata stream must not contain /Filter' });
       }
       violations.push(...evaluateStreamRules(metadataNode, 'Catalog/Metadata'));
@@ -1277,7 +1354,8 @@ export const validatePdfx4 = async (
 
     const outputIntentProfileId = await validateOutputIntent(streaming.reader, catalog, violations);
     await validateInfo(streaming.reader, xref.infoNum, xmpProps, violations);
-    await validateBoxes(streaming.reader, catalog, violations);
+    const boxValidation = await validateBoxes(streaming.reader, catalog, violations);
+    await validateViewerPreferences(streaming.reader, catalog, boxValidation.allPagesHaveBleedBox, violations);
 
     let walkResult: Awaited<ReturnType<typeof walkPdfDocument>>;
     try {
@@ -1295,6 +1373,12 @@ export const validatePdfx4 = async (
       return { passed: false, violations };
     }
     violations.push(...walkResult.violations);
+    if (walkResult.hasTrapNetAnnotation && xmpProps.trapped !== 'True') {
+      violations.push({
+        ruleId: 'R-TRAPNET',
+        message: 'TrapNet annotation requires XMP pdf:Trapped=True (ISO 15930-7 §6.9)',
+      });
+    }
     for (const warning of walkResult.spotRegistry.warnings) {
       logger.warn('PDF/X-4 spot colour warning', warning);
     }

@@ -1,7 +1,15 @@
 import { copyFile, mkdir, unlink } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { createLogger } from "@publix/core";
-import { createLocalFileBookDataSourceAdapter, generateBookPdf } from "@publix/pdf-renderer";
+import { resolvePdfx1aFlattenSettings } from "@publix/dto";
+import {
+  createLocalFileBookDataSourceAdapter,
+  generateBookPdf,
+  loadPdfx4OutputIntent,
+  resolvePdfx4IccDir,
+  type Pdfx1aOptions,
+  type Pdfx4Options,
+} from "@publix/pdf-renderer";
 import { DtpPdfResourceProvider } from "../document-pdf/dtp-pdf-resource.provider.js";
 import { prisma } from "@publix/dtp-db";
 
@@ -12,14 +20,19 @@ type CliArgs = {
   out: string;
   companyUid: string;
   titleUid: string | null;
+  pdfx4?: string;
+  pdfx1a?: string;
+  spotColorPolicy?: "convert-to-process" | "preserve";
 };
 
 /**
- * Parses `--book`, `--out`, `--company` and optional `--title` CLI arguments.
+ * Parses `--book`, `--out`, `--company`, optional `--title`, PDF/X profile
+ * preset flags (`--pdfx4` / `--pdfx1a`), and `--spot-color-policy` arguments.
  *
  * @param argv - Argument vector (`process.argv.slice(2)`).
- * @returns Parsed required paths and company/title identifiers.
- * @throws {Error} When a required argument is missing or malformed.
+ * @returns Parsed required paths, company/title identifiers, and optional PDF/X settings.
+ * @throws {Error} When a required argument is missing or malformed, `--pdfx4` and
+ *   `--pdfx1a` are combined, or `--spot-color-policy` is invalid.
  *
  * @example
  * ```ts
@@ -43,14 +56,62 @@ const parseArgs = (argv: readonly string[]): CliArgs => {
   const companyUid = values.get("company");
   if (book === undefined || out === undefined || companyUid === undefined) {
     throw new Error(
-      "Usage: render-pubxbook-cli --book <path.pubxbook> --out <out.pdf> --company <companyUid> [--title <titleUid>]",
+      "Usage: render-pubxbook-cli --book <path.pubxbook> --out <out.pdf> --company <companyUid> [--title <titleUid>] [--pdfx4 <presetId> | --pdfx1a <presetId>] [--spot-color-policy <convert-to-process|preserve>]",
     );
+  }
+  const pdfx4 = values.get("pdfx4");
+  const pdfx1a = values.get("pdfx1a");
+  if (pdfx4 !== undefined && pdfx1a !== undefined) {
+    throw new Error("--pdfx4 and --pdfx1a are mutually exclusive");
+  }
+  const spotColorPolicyRaw = values.get("spot-color-policy");
+  let spotColorPolicy: "convert-to-process" | "preserve" | undefined;
+  if (spotColorPolicyRaw !== undefined) {
+    if (spotColorPolicyRaw !== "convert-to-process" && spotColorPolicyRaw !== "preserve") {
+      throw new Error("--spot-color-policy must be convert-to-process or preserve");
+    }
+    spotColorPolicy = spotColorPolicyRaw;
   }
   return {
     book: resolve(book),
     out: resolve(out),
     companyUid,
     titleUid: values.get("title") ?? null,
+    ...(pdfx4 !== undefined && { pdfx4 }),
+    ...(pdfx1a !== undefined && { pdfx1a }),
+    ...(spotColorPolicy !== undefined && { spotColorPolicy }),
+  };
+};
+
+/**
+ * Builds renderer PDF/X-4 or PDF/X-1a options from CLI arguments.
+ *
+ * @param args - Parsed CLI arguments.
+ * @returns `{ pdfx }`, `{ pdfx1a }`, or `{}` when no PDF/X profile was requested.
+ * @throws {Error} When the ICC directory cannot be resolved or the preset cannot be loaded.
+ */
+const buildCliPdfxOptions = async (
+  args: CliArgs,
+): Promise<{ pdfx?: Pdfx4Options; pdfx1a?: Pdfx1aOptions }> => {
+  const presetId = args.pdfx4 ?? args.pdfx1a;
+  if (presetId === undefined) return {};
+  const iccDir = process.env.PDFX4_ICC_DIR?.trim()
+    || resolvePdfx4IccDir({ packageName: "@publix/dtp-pdf-gen", fromUrl: import.meta.url });
+  const outputIntent = await loadPdfx4OutputIntent({ presetId, iccDir });
+  const shared = {
+    outputIntent,
+    documentTitle: args.titleUid ?? args.companyUid,
+    documentKey: args.book,
+    ...(args.spotColorPolicy !== undefined && { spotColorPolicy: args.spotColorPolicy }),
+  };
+  if (args.pdfx4 !== undefined) {
+    return { pdfx: shared };
+  }
+  return {
+    pdfx1a: {
+      ...shared,
+      flatten: resolvePdfx1aFlattenSettings({ env: process.env }),
+    },
   };
 };
 
@@ -72,7 +133,12 @@ const renderPubxbook = async (
 ): Promise<{ pdfPath: string; totalPdfPages: number; bytes: number }> => {
   const dataSource = createLocalFileBookDataSourceAdapter(args.book);
   const resourceProvider = new DtpPdfResourceProvider(args.companyUid, args.titleUid);
-  const result = await generateBookPdf({ dataSource, resourceProvider });
+  const pdfxOptions = await buildCliPdfxOptions(args);
+  const result = await generateBookPdf({
+    dataSource,
+    resourceProvider,
+    ...pdfxOptions,
+  });
   try {
     await mkdir(dirname(args.out), { recursive: true });
     await copyFile(result.pdfPath, args.out);

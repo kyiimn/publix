@@ -107,6 +107,10 @@ export type Pdfx1aOptions = {
   documentKey?: string;
   missingGlyphPolicy?: MissingGlyphPolicy;
   spotColorPolicy?: SpotColorPolicy;
+  /** Assign standard IEC 61966-2.1 sRGB ICC profile to untagged RGB rasters before CMYK conversion. Defaults to `true`. */
+  assumeSrgbForUntaggedRgb?: boolean;
+  /** Reject non-PDF legacy Adobe Illustrator (.ai) files instead of bypassing AD-7 RGB probe. Defaults to `false`. */
+  rejectLegacyAi?: boolean;
   /** PDF/X-1a edition (`'2001'` default = ISO 15930-1, `'2003'` = ISO 15930-4). */
   version?: Pdfx1aVersion;
   flatten: Pdfx1aFlattenOptions;

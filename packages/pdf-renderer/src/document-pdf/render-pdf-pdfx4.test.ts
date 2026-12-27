@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFRef, PDFStream, decodePDFRawStream } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFRef, PDFStream, cmyk, decodePDFRawStream } from 'pdf-lib';
 import { getIccProfileId } from '@publix/imaging';
 import type { DocumentData, ImageData, PrintPostData, TextFrameData } from 'layout-element/engine';
 import { extractPostData, type ExtractedSpreadRecord, type PagePostData } from './extract-post-data.js';
@@ -22,6 +22,7 @@ const validateMock = vi.hoisted(() => ({
 
 const snippetMock = vi.hoisted(() => ({
   handler: null as null | ((inputPath: string) => Promise<string>),
+  calls: [] as Array<{ inputPath: string; options: unknown }>,
 }));
 
 const dedupMock = vi.hoisted(() => ({
@@ -34,6 +35,7 @@ vi.mock('./image-to-pdf-snippet.js', async (importOriginal) => {
   return {
     ...actual,
     imageToPdfSnippet: async (...args: Parameters<typeof actual.imageToPdfSnippet>) => {
+      snippetMock.calls.push({ inputPath: args[0], options: args[2] });
       if (snippetMock.handler !== null) return snippetMock.handler(args[0]);
       return actual.imageToPdfSnippet(...args);
     },
@@ -1057,5 +1059,109 @@ describe('renderPdf — PDF/X-4 모드', () => {
     expect(gs.stderr).toBe('');
     expect(gs.stdout).not.toMatch(/error executing PDF token/i);
     expect(gs.stdout).not.toMatch(/errors that were repaired/i);
+  });
+});
+
+describe('renderPdf — Page transparency /Group (ISO 15930-7 §6.20)', () => {
+  const makeOpacityDoc = (opacity?: number): DocumentData => ({
+    width: 100,
+    height: 50,
+    columns: 1,
+    gap: 0,
+    paragraphStyle: { lineGap: 1.2 },
+    textStyle: { fontSize: 4, fontFamily: 'Myoungjo' },
+    pages: [{
+      width: 100,
+      height: 50,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: { lineGap: 1.2 },
+      textStyle: { fontSize: 4, fontFamily: 'Myoungjo' },
+      children: [{
+        type: 'frame',
+        id: 'f-op',
+        position: 'absolute',
+        left: 10,
+        top: 10,
+        width: 60,
+        height: 30,
+        backgroundColor: 'black',
+        borderColor: 'black',
+        borderTopWidth: 0.5,
+        borderRightWidth: 0.5,
+        borderBottomWidth: 0.5,
+        borderLeftWidth: 0.5,
+        ...(opacity !== undefined ? { opacity } : {}),
+        children: { type: 'text-frame', id: 'tf-op', content: '가' },
+      }],
+    }],
+  });
+
+  it('attaches /Group << /Type /Group /S /Transparency /CS /DeviceCMYK >> only to transparency pages', async () => {
+    const intent = await loadPdfx4OutputIntent({ presetId: 'fogra39', iccDir: ICC_DIR });
+
+    const transparent = await renderDoc(makeOpacityDoc(0.5), {
+      pdfx: { outputIntent: intent, documentTitle: 'transparent-group' },
+    });
+    const group = transparent.pdf.getPage(0).node.lookup(PDFName.of('Group'), PDFDict);
+    expect(group.lookup(PDFName.of('S'))).toBe(PDFName.of('Transparency'));
+    expect(group.lookup(PDFName.of('CS'))).toBe(PDFName.of('DeviceCMYK'));
+    expect((await validatePdfx4(transparent.pdfPath)).passed).toBe(true);
+
+    const opaque = await renderDoc(makeOpacityDoc(undefined), {
+      pdfx: { outputIntent: intent, documentTitle: 'opaque-no-group' },
+    });
+    expect(opaque.pdf.getPage(0).node.get(PDFName.of('Group'))).toBeUndefined();
+    expect((await validatePdfx4(opaque.pdfPath)).passed).toBe(true);
+  });
+});
+
+describe('WP-15: Pdfx4Options assumeSrgbForUntaggedRgb/rejectLegacyAi propagation', () => {
+  it('forwards PDF/X options through renderPdf to imageToPdfSnippet artwork options', async () => {
+    const intent = await loadPdfx4OutputIntent({ presetId: 'fogra39', iccDir: ICC_DIR });
+    const outputDir = await makeOutputDir('render-pdfx4-options-');
+    const postData: PrintPostData<ImageData>[] = [{
+      rect: { x: 0, y: 0, width: 20, height: 20 },
+      data: { type: 'image', id: 'opt-1', dpi: 300, url: '', x: 0, y: 0, width: 20, height: 20 },
+    }];
+    snippetMock.calls.length = 0;
+    snippetMock.handler = async () => {
+      const snippetPath = join(outputDir, 'option-snippet.pdf');
+      const snippetDoc = await PDFDocument.create();
+      const snippetPage = snippetDoc.addPage([50, 50]);
+      snippetPage.drawRectangle({ x: 0, y: 0, width: 10, height: 10, color: cmyk(0, 0, 0, 1) });
+      await writeFile(snippetPath, await snippetDoc.save({ useObjectStreams: false }));
+      return snippetPath;
+    };
+    try {
+      await renderPdf({
+        outputDir,
+        fonts: [FONT_ENTRY],
+        realImages: new Map<string, RealImageInfo>([
+          ['opt-1', { absolutePath: join(outputDir, 'art-1.pdf'), skipPathExtraction: true }],
+        ]),
+        pdfx: {
+          outputIntent: intent,
+          documentTitle: 'options-propagation',
+          assumeSrgbForUntaggedRgb: false,
+          rejectLegacyAi: true,
+        },
+        pages: (async function* () {
+          yield { widthMm: 20, heightMm: 20, bleedMm: { left: 0, top: 0, right: 0, bottom: 0 }, postData };
+        })(),
+      });
+      expect(snippetMock.calls).toHaveLength(1);
+      expect(snippetMock.calls[0]?.options).toMatchObject({
+        artwork: {
+          pdfx4: {
+            profile: 'pdfx4',
+            assumeSrgbForUntaggedRgb: false,
+            rejectLegacyAi: true,
+          },
+        },
+      });
+    } finally {
+      snippetMock.handler = null;
+    }
   });
 });

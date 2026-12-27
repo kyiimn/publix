@@ -1,12 +1,9 @@
-import { createLogger, getTempDir } from '@publix/core';
+import { createLogger, quietUnlinkAsync } from '@publix/core';
 import { prisma, type ProofPrintPageType, type ProofPrintStatus } from '@publix/cts-db';
 import { buildStoragePath } from '@publix/cts-storage';
 import type { DocumentData } from 'layout-element/engine';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { copyFile, unlink } from 'node:fs/promises';
-import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
 import { generateDocumentPdf } from '../document-pdf/index.js';
 import { printProof, EPHEMERAL_QUEUE_PREFIX } from './print-proof.js';
 import { sleep } from '../lib/sleep.js';
@@ -17,7 +14,7 @@ const logger = createLogger('Proof');
 
 const POLL_INTERVAL_MS = 30_000;
 
-type ProofPrintTarget = {
+export type ProofPrintTarget = {
   uid: string;
   pageType: ProofPrintPageType;
   targetUid: string;
@@ -84,51 +81,54 @@ const generateProofPdf = async (target: ProofPrintTarget): Promise<string> => {
 };
 
 /**
- * Send a generated proof PDF to the target printer via CUPS and update the
- * ProofPrintControl status accordingly. The PDF is streamed-copied to a temp
- * file because CUPS `lp` accepts a file path, then removed after printing.
+ * Sends a generated proof PDF directly to the target printer via CUPS and
+ * updates the ProofPrintControl status accordingly. The caller owns cleanup of
+ * `pdfPath` after this function settles.
  *
- * @param target  - {@link ProofPrintTarget} with printer connection info.
+ * @param target - {@link ProofPrintTarget} with printer connection info.
  * @param pdfPath - Generated press PDF file path (temp directory).
+ * @returns Nothing after updating the proof status.
+ * @throws Propagates status-update failures; CUPS failures are mapped to `ERROR` status.
  */
-const deliverProofPdf = async (target: ProofPrintTarget, pdfPath: string): Promise<void> => {
-  const tempDir = await getTempDir();
-  const pdfFilePath = join(tempDir, `proof_${randomUUID()}.pdf`);
-  await copyFile(pdfPath, pdfFilePath);
+export const deliverProofPdf = async (target: ProofPrintTarget, pdfPath: string): Promise<void> => {
+  const result = await printProof(
+    {
+      driver: target.printerDriver,
+      type: target.printerType,
+      ip: target.printerIp,
+      port: target.printerPort,
+      queueName: target.printerQueueName,
+    },
+    pdfPath,
+  );
 
-  try {
-    const result = await printProof(
-      {
-        driver: target.printerDriver,
-        type: target.printerType,
-        ip: target.printerIp,
-        port: target.printerPort,
-        queueName: target.printerQueueName,
-      },
-      pdfFilePath,
-    );
-
-    if (result.ok) {
-      await setProofStatus(target.uid, 'SUCCESS');
-      logger.log('Proof PDF printed', { uid: target.uid, ip: target.printerIp, driver: target.printerDriver });
-    } else {
-      await setProofStatus(target.uid, 'ERROR');
-      logger.error('Proof PDF print failed', { uid: target.uid, ip: target.printerIp, driver: target.printerDriver });
-    }
-  } finally {
-    await unlink(pdfFilePath).catch((err: Error) => {
-      logger.warn('Failed to remove temp proof PDF', { pdfFilePath, error: err.message });
-    });
+  if (result.ok) {
+    await setProofStatus(target.uid, 'SUCCESS');
+    logger.log('Proof PDF printed', { uid: target.uid, ip: target.printerIp, driver: target.printerDriver });
+  } else {
+    await setProofStatus(target.uid, 'ERROR');
+    logger.error('Proof PDF print failed', { uid: target.uid, ip: target.printerIp, driver: target.printerDriver });
   }
 };
 
-const generateAndPrintProof = async (target: ProofPrintTarget): Promise<void> => {
+/**
+ * Generates a proof PDF, sends it to the printer, and always removes the
+ * temporary generated PDF afterwards (both success and failure paths).
+ *
+ * @param target - {@link ProofPrintTarget} describing the proof job.
+ * @returns Nothing after printing and cleanup complete.
+ * @throws Propagates snapshot, rendering, status, or printing failures after cleanup.
+ */
+export const generateAndPrintProof = async (target: ProofPrintTarget): Promise<void> => {
   await setProofStatus(target.uid, 'PRESS_PDF_GEN');
 
   const pdfPath = await generateProofPdf(target);
-
-  await setProofStatus(target.uid, 'PRINTING');
-  await deliverProofPdf(target, pdfPath);
+  try {
+    await setProofStatus(target.uid, 'PRINTING');
+    await deliverProofPdf(target, pdfPath);
+  } finally {
+    await quietUnlinkAsync(pdfPath);
+  }
 };
 
 /**

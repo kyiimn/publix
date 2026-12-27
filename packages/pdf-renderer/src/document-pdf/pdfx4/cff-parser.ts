@@ -53,13 +53,22 @@ const readOffset = (buf: Uint8Array, pos: number, offSize: number): number => {
   return value;
 };
 
-type CffIndexInfo = {
+/** Parsed CFF INDEX header and item accessor. */
+export type CffIndexInfo = {
   count: number;
   nextOffset: number;
   getItem: (index: number) => Uint8Array | undefined;
 };
 
-const parseCffIndex = (buf: Uint8Array, startOffset: number): CffIndexInfo | undefined => {
+/**
+ * Parses a CFF INDEX structure at `startOffset`.
+ *
+ * @param buf - CFF font bytes.
+ * @param startOffset - Byte offset of the INDEX count field.
+ * @returns Parsed INDEX info, or `undefined` when the INDEX is malformed/truncated.
+ * @throws This function does not throw.
+ */
+export const parseCffIndex = (buf: Uint8Array, startOffset: number): CffIndexInfo | undefined => {
   if (startOffset < 0 || startOffset + CFF_INDEX_COUNT_SIZE > buf.length) return undefined;
   const count = ((buf[startOffset] ?? 0) << 8) | (buf[startOffset + 1] ?? 0);
   if (count === 0) {
@@ -96,17 +105,21 @@ const parseCffIndex = (buf: Uint8Array, startOffset: number): CffIndexInfo | und
   };
 };
 
-type TopDictValues = {
-  isCidKeyed: boolean;
-  charsetOffset: number;
-  charStringsOffset?: number;
+/** A single CFF DICT operator with its preceding numeric operands. */
+export type CffDictEntry = {
+  operator: number;
+  operands: number[];
 };
 
-const parseTopDict = (dict: Uint8Array): TopDictValues => {
-  const result: TopDictValues = {
-    isCidKeyed: false,
-    charsetOffset: 0,
-  };
+/**
+ * Parses a CFF DICT byte sequence into ordered operator/operand entries.
+ *
+ * @param dict - CFF DICT bytes (Top DICT or Private DICT).
+ * @returns Parsed DICT entries in byte order.
+ * @throws This function does not throw.
+ */
+export const parseCffDictEntries = (dict: Uint8Array): CffDictEntry[] => {
+  const entries: CffDictEntry[] = [];
   let stack: number[] = [];
   let i = 0;
 
@@ -120,22 +133,7 @@ const parseTopDict = (dict: Uint8Array): TopDictValues => {
         op = 1200 + (dict[i] ?? 0);
         i += 1;
       }
-      if (op === 1230) {
-        // ROS (Registry Ordering Supplement)
-        result.isCidKeyed = true;
-      } else if (op === 15 && stack.length > 0) {
-        // charset offset
-        const val = stack[stack.length - 1];
-        if (val !== undefined && Number.isInteger(val) && val >= 0) {
-          result.charsetOffset = val;
-        }
-      } else if (op === 17 && stack.length > 0) {
-        // CharStrings offset
-        const val = stack[stack.length - 1];
-        if (val !== undefined && Number.isInteger(val) && val >= 0) {
-          result.charStringsOffset = val;
-        }
-      }
+      entries.push({ operator: op, operands: stack });
       stack = [];
     } else if (b0 === 28) {
       if (i + 3 > dict.length) break;
@@ -152,7 +150,6 @@ const parseTopDict = (dict: Uint8Array): TopDictValues => {
       stack.push(raw);
       i += 5;
     } else if (b0 === 30) {
-      // Real number (BCD nibbles terminated by 0xf)
       i += 1;
       let done = false;
       while (i < dict.length && !done) {
@@ -177,11 +174,72 @@ const parseTopDict = (dict: Uint8Array): TopDictValues => {
       stack.push(-(b0 - 251) * 256 - b1 - 108);
       i += 2;
     } else {
-      // Reserved byte
       i += 1;
     }
   }
 
+  return entries;
+};
+
+/** Parsed Top DICT fields needed for CFF glyph/CID and width inspection. */
+export type CffTopDictValues = {
+  isCidKeyed: boolean;
+  charsetOffset: number;
+  charStringsOffset?: number;
+  privateOffset?: number;
+  privateSize?: number;
+  fontMatrix?: [number, number, number, number, number, number];
+};
+
+/**
+ * Parses a CFF Top DICT for ROS, charset, CharStrings, Private DICT, and FontMatrix.
+ *
+ * @param dict - Top DICT payload bytes.
+ * @returns Parsed Top DICT values.
+ * @throws This function does not throw.
+ */
+export const parseCffTopDict = (dict: Uint8Array): CffTopDictValues => {
+  const result: CffTopDictValues = {
+    isCidKeyed: false,
+    charsetOffset: 0,
+  };
+  for (const { operator, operands } of parseCffDictEntries(dict)) {
+    if (operator === 1230) {
+      result.isCidKeyed = true;
+    } else if (operator === 15 && operands.length > 0) {
+      const val = operands[operands.length - 1];
+      if (val !== undefined && Number.isInteger(val) && val >= 0) {
+        result.charsetOffset = val;
+      }
+    } else if (operator === 17 && operands.length > 0) {
+      const val = operands[operands.length - 1];
+      if (val !== undefined && Number.isInteger(val) && val >= 0) {
+        result.charStringsOffset = val;
+      }
+    } else if (operator === 18 && operands.length >= 2) {
+      const size = operands[0];
+      const offset = operands[1];
+      if (
+        size !== undefined && Number.isInteger(size) && size >= 0
+        && offset !== undefined && Number.isInteger(offset) && offset >= 0
+      ) {
+        result.privateSize = size;
+        result.privateOffset = offset;
+      }
+    } else if (operator === 1207 && operands.length >= 6) {
+      const values = operands.slice(0, 6);
+      if (values.every((v) => Number.isFinite(v))) {
+        result.fontMatrix = [
+          values[0] ?? 0,
+          values[1] ?? 0,
+          values[2] ?? 0,
+          values[3] ?? 0,
+          values[4] ?? 0,
+          values[5] ?? 0,
+        ];
+      }
+    }
+  }
   return result;
 };
 
@@ -195,7 +253,7 @@ const parseTopDict = (dict: Uint8Array): TopDictValues => {
  * @returns Raw values in glyph order, or `undefined` when malformed.
  * @throws This function does not throw.
  */
-const parseCustomCharsetValues = (
+export const parseCffCustomCharsetValues = (
   buf: Uint8Array,
   charsetOffset: number,
   nGlyphs: number,
@@ -256,7 +314,7 @@ const parseCharsetCids = (
     // Predefined charset (ISOAdobe=0, Expert=1, ExpertSubset=2) — not CID-range encoded.
     return undefined;
   }
-  const values = parseCustomCharsetValues(buf, charsetOffset, nGlyphs);
+  const values = parseCffCustomCharsetValues(buf, charsetOffset, nGlyphs);
   if (values === undefined) return undefined;
   const cids = new Set<number>();
   for (const cid of values) {
@@ -268,8 +326,12 @@ const parseCharsetCids = (
 /**
  * Extracts the raw `CFF ` table slice from an OpenType (`OTTO`) SFNT buffer,
  * or returns the input buffer as-is if it is already a bare CFF stream.
+ *
+ * @param data - Bare CFF bytes or an OpenType (`OTTO`) font buffer.
+ * @returns CFF table bytes, or `undefined` when the OpenType container lacks a valid `CFF ` table.
+ * @throws This function does not throw.
  */
-const extractCffBytes = (data: Uint8Array): Uint8Array | undefined => {
+export const extractCffBytes = (data: Uint8Array): Uint8Array | undefined => {
   if (data.length < CFF_HEADER_MIN_SIZE) return undefined;
   if (data.length >= SFNT_HEADER_SIZE) {
     const version =
@@ -335,7 +397,7 @@ export const parseCffFont = (data: Uint8Array): ParsedCffFont | undefined => {
   const topDictBytes = topDictIndex.getItem(0);
   if (topDictBytes === undefined) return undefined;
 
-  const topDict = parseTopDict(topDictBytes);
+  const topDict = parseCffTopDict(topDictBytes);
   if (topDict.charStringsOffset === undefined) return undefined;
 
   const charStringsIndex = parseCffIndex(cff, topDict.charStringsOffset);
@@ -385,12 +447,50 @@ export const parseCffSimpleGlyphNames = (data: Uint8Array): ReadonlySet<string> 
   if (stringIndex === undefined) return undefined;
   const topDictBytes = topDictIndex.getItem(0);
   if (topDictBytes === undefined) return undefined;
-  const topDict = parseTopDict(topDictBytes);
+  const topDict = parseCffTopDict(topDictBytes);
   if (topDict.isCidKeyed || topDict.charStringsOffset === undefined) return undefined;
   const charStringsIndex = parseCffIndex(cff, topDict.charStringsOffset);
   if (charStringsIndex === undefined || charStringsIndex.count < 1) return undefined;
-  const nGlyphs = charStringsIndex.count;
+  const names = parseCffSimpleGlyphNameListFromParsed(cff, topDict, stringIndex, charStringsIndex.count);
+  return names === undefined ? undefined : new Set(names);
+};
 
+/**
+ * Extracts a non-CID CFF/Type1C or OpenType-CFF glyph-name list in GID order.
+ *
+ * @param data - Decoded `FontFile3` (`Type1C`) or OpenType (`OTTO`) bytes.
+ * @returns Glyph names indexed by GID (including `.notdef` at GID 0), or `undefined` when malformed/CID-keyed.
+ * @throws This function does not throw.
+ */
+export const parseCffSimpleGlyphNameList = (data: Uint8Array): ReadonlyArray<string> | undefined => {
+  const cff = extractCffBytes(data);
+  if (cff === undefined || cff.length < CFF_HEADER_MIN_SIZE) return undefined;
+  const major = cff[0] ?? 0;
+  const hdrSize = cff[2] ?? 0;
+  if (major !== CFF_MAJOR_V1 || hdrSize < CFF_HEADER_MIN_SIZE || hdrSize >= cff.length) {
+    return undefined;
+  }
+  const nameIndex = parseCffIndex(cff, hdrSize);
+  if (nameIndex === undefined) return undefined;
+  const topDictIndex = parseCffIndex(cff, nameIndex.nextOffset);
+  if (topDictIndex === undefined || topDictIndex.count < 1) return undefined;
+  const stringIndex = parseCffIndex(cff, topDictIndex.nextOffset);
+  if (stringIndex === undefined) return undefined;
+  const topDictBytes = topDictIndex.getItem(0);
+  if (topDictBytes === undefined) return undefined;
+  const topDict = parseCffTopDict(topDictBytes);
+  if (topDict.isCidKeyed || topDict.charStringsOffset === undefined) return undefined;
+  const charStringsIndex = parseCffIndex(cff, topDict.charStringsOffset);
+  if (charStringsIndex === undefined || charStringsIndex.count < 1) return undefined;
+  return parseCffSimpleGlyphNameListFromParsed(cff, topDict, stringIndex, charStringsIndex.count);
+};
+
+const parseCffSimpleGlyphNameListFromParsed = (
+  cff: Uint8Array,
+  topDict: CffTopDictValues,
+  stringIndex: CffIndexInfo,
+  nGlyphs: number,
+): string[] | undefined => {
   let sids: number[];
   if (topDict.charsetOffset === 0) {
     if (nGlyphs > CFF_ISOADOBE_CHARSET_LENGTH) return undefined;
@@ -402,23 +502,58 @@ export const parseCffSimpleGlyphNames = (data: Uint8Array): ReadonlySet<string> 
     if (nGlyphs > CFF_EXPERT_SUBSET_CHARSET_SIDS.length) return undefined;
     sids = CFF_EXPERT_SUBSET_CHARSET_SIDS.slice(0, nGlyphs);
   } else {
-    const customValues = parseCustomCharsetValues(cff, topDict.charsetOffset, nGlyphs);
+    const customValues = parseCffCustomCharsetValues(cff, topDict.charsetOffset, nGlyphs);
     if (customValues === undefined) return undefined;
     sids = [0, ...customValues];
   }
 
-  const names = new Set<string>();
+  const names: string[] = [];
   for (const sid of sids) {
     if (sid < CFF_STANDARD_STRINGS.length) {
       const standardName = CFF_STANDARD_STRINGS[sid];
       if (standardName === undefined) return undefined;
-      names.add(standardName);
+      names.push(standardName);
       continue;
     }
     const stringIndexValue = sid - CFF_STANDARD_STRINGS.length;
     const stringBytes = stringIndex.getItem(stringIndexValue);
     if (stringBytes === undefined || stringBytes.length === 0) return undefined;
-    names.add(Buffer.from(stringBytes).toString('latin1'));
+    names.push(Buffer.from(stringBytes).toString('latin1'));
   }
   return names;
+};
+
+/**
+ * Builds a CID → GID map from a CID-keyed CFF charset.
+ *
+ * @param data - Bare CFF or OpenType (`OTTO`) font bytes.
+ * @returns CID → GID map, or `undefined` for malformed/non-CID fonts or predefined charsets.
+ * @throws This function does not throw.
+ */
+export const parseCffCidToGid = (data: Uint8Array): ReadonlyMap<number, number> | undefined => {
+  const cff = extractCffBytes(data);
+  if (cff === undefined || cff.length < CFF_HEADER_MIN_SIZE) return undefined;
+  const major = cff[0] ?? 0;
+  const hdrSize = cff[2] ?? 0;
+  if (major !== CFF_MAJOR_V1 || hdrSize < CFF_HEADER_MIN_SIZE || hdrSize >= cff.length) {
+    return undefined;
+  }
+  const nameIndex = parseCffIndex(cff, hdrSize);
+  if (nameIndex === undefined) return undefined;
+  const topDictIndex = parseCffIndex(cff, nameIndex.nextOffset);
+  if (topDictIndex === undefined || topDictIndex.count < 1) return undefined;
+  const topDictBytes = topDictIndex.getItem(0);
+  if (topDictBytes === undefined) return undefined;
+  const topDict = parseCffTopDict(topDictBytes);
+  if (topDict.charStringsOffset === undefined || topDict.charsetOffset <= 2) return undefined;
+  const charStringsIndex = parseCffIndex(cff, topDict.charStringsOffset);
+  if (charStringsIndex === undefined || charStringsIndex.count < 1) return undefined;
+  const cids = parseCffCustomCharsetValues(cff, topDict.charsetOffset, charStringsIndex.count);
+  if (cids === undefined) return undefined;
+  const cidToGid = new Map<number, number>();
+  for (let i = 0; i < cids.length; i += 1) {
+    const cid = cids[i];
+    if (cid !== undefined) cidToGid.set(cid, i + 1);
+  }
+  return cidToGid;
 };

@@ -155,6 +155,10 @@ export const buildPdfx4XmpMetadata = (input: BuildXmpMetadataInput): Buffer => {
   if (!UUID_RE.test(input.documentId)) {
     throw new Error(`XMP documentId must be a 36-character UUID: "${input.documentId}"`);
   }
+  if (input.instanceId !== undefined && !UUID_RE.test(input.instanceId)) {
+    throw new Error(`XMP instanceId must be a 36-character UUID: "${input.instanceId}"`);
+  }
+  const instanceId = escapeXml(input.instanceId ?? input.documentId);
   const title = escapeXml(assertValidXmlText(input.title, 'title'));
   const producer = escapeXml(assertValidXmlText(input.producer, 'producer'));
   const creatorTool = escapeXml(assertValidXmlText(input.creatorTool, 'creatorTool'));
@@ -182,7 +186,7 @@ export const buildPdfx4XmpMetadata = (input: BuildXmpMetadataInput): Buffer => {
     `   <xmp:MetadataDate>${date}</xmp:MetadataDate>`,
     `   <pdf:Trapped>False</pdf:Trapped>`,
     `   <xmpMM:DocumentID>uuid:${input.documentId}</xmpMM:DocumentID>`,
-    `   <xmpMM:InstanceID>uuid:${input.instanceId ?? input.documentId}</xmpMM:InstanceID>`,
+    `   <xmpMM:InstanceID>uuid:${instanceId}</xmpMM:InstanceID>`,
     `   <xmpMM:VersionID>1</xmpMM:VersionID>`,
     `   <xmpMM:RenditionClass>default</xmpMM:RenditionClass>`,
     `   <pdfxid:GTS_PDFXVersion>${GTS_PDFX_VERSION}</pdfxid:GTS_PDFXVersion>`,

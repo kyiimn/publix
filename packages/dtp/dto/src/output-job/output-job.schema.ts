@@ -33,6 +33,8 @@ export const exportPdfx4Schema = z
   .object({
     outputIntent: pdfOutputIntentPresetIdSchema,
     spotColorPolicy: spotColorPolicySchema.optional(),
+    assumeSrgbForUntaggedRgb: z.boolean().optional(),
+    rejectLegacyAi: z.boolean().optional(),
   })
   .strict();
 
@@ -41,6 +43,8 @@ export const exportPdfx1aSchema = z
   .object({
     outputIntent: pdfOutputIntentPresetIdSchema,
     spotColorPolicy: spotColorPolicySchema.optional(),
+    assumeSrgbForUntaggedRgb: z.boolean().optional(),
+    rejectLegacyAi: z.boolean().optional(),
     flattenDpi: z
       .number({ error: PDFX1A_FLATTEN_DPI_RANGE_MESSAGE })
       .int({ error: PDFX1A_FLATTEN_DPI_RANGE_MESSAGE })

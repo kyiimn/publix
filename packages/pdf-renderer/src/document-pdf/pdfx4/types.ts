@@ -72,6 +72,10 @@ export type Pdfx4Options = {
   missingFontPolicy?: MissingFontPolicy;
   /** Defaults to `convert-to-process` (CTS 4-plate TIFF compatible). */
   spotColorPolicy?: SpotColorPolicy;
+  /** Assign standard IEC 61966-2.1 sRGB ICC profile to untagged RGB rasters before CMYK conversion. Defaults to `true`. */
+  assumeSrgbForUntaggedRgb?: boolean;
+  /** Reject non-PDF legacy Adobe Illustrator (.ai) files instead of bypassing AD-7 RGB probe. Defaults to `false`. */
+  rejectLegacyAi?: boolean;
   /** Optional host-injected flag enabling `qpdf --check` during validation (AD-11). */
   qpdfCheck?: boolean;
 };

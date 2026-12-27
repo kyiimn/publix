@@ -30,6 +30,7 @@ import {
 import { CMYK_CHANNEL_COUNT, SEPARATION_CS_ARRAY_LEN, type SpotColorPolicy } from './types.js';
 import { decodeCmapBytes, type ParsedCmap } from './cmap-parser.js';
 import type { PdfxProfile } from '../pdfx/types.js';
+import type { PdfFontWidthDeclaration } from './font-widths.js';
 
 /** PDF Reference 1.6 Appendix C.1 structural limits. */
 const MAX_CONTENT_STRING_BYTES = 32_767;
@@ -357,6 +358,12 @@ export type ResolvedFont = {
   charProcNames?: ReadonlySet<string>;
   simpleEncoding?: string;
   differences?: Map<number, string>;
+  /** Declared PDF font dictionary width metrics for §6.5.3 cross-validation. */
+  pdfWidths?: PdfFontWidthDeclaration;
+  /** Embedded font glyph widths in 1000-unit glyph space indexed by GID. */
+  embeddedGlyphWidths?: ReadonlyArray<number>;
+  /** Maps a PDF character code/CID to an embedded GID for width validation. */
+  widthGlyphIdForCode?: (code: number) => number | undefined;
 };
 
 /** Resolved ExtGState values needed by the content state machine. */
@@ -370,7 +377,7 @@ export type ResolvedExtGState = {
 /** Resolved XObject resource for content operators. */
 export type ResolvedContentXObject =
   | { kind: 'form' }
-  | { kind: 'image'; colorSpace?: ResolvedColorSpace; imageMask?: boolean };
+  | { kind: 'image'; colorSpace?: ResolvedColorSpace; imageMask?: boolean; usesTransparency?: boolean };
 
 /** Snapshot of tracked PDF graphics state across content-stream execution. */
 export type ContentGState = {
@@ -428,6 +435,12 @@ export type ContentRuleContext = {
   ) => void;
   /** Invoked when a `gs` operator activates an ExtGState resource. */
   onInvokeExtGState?: (name: string, gstate: ContentGState, qDepth: number) => void;
+  /** Invoked for every visible text string (`Tr !== 3`) to collect used glyph codes/CIDs. */
+  onUsedGlyphs?: (font: ResolvedFont, bytes: Buffer) => void;
+  /** Invoked for each painting operation with the active resolved colour space. */
+  onPaintColorSpace?: (colorSpace: ResolvedColorSpace) => void;
+  /** Invoked when a painted operation uses transparency (image SMask/Group etc.). */
+  onTransparency?: () => void;
 };
 
 export const STANDARD_RENDERING_INTENTS: ReadonlySet<string> = new Set([
@@ -456,8 +469,14 @@ export const STANDARD_BLEND_MODES: ReadonlySet<string> = new Set([
   'Luminosity',
 ]);
 
-/** PDF Reference Table 3.5 standard stream filters allowed by PDF/X-4 (ISO 15930-7 §6.8 permits JPXDecode; LZW/Crypt banned). */
-export const ALLOWED_STREAM_FILTERS: ReadonlySet<string> = new Set([
+/**
+ * ISO 15930-7 §6.8/§6.27 permits JPXDecode, but the v1 validator
+ * intentionally rejects JPXDecode until the §6.27 JPX box parser is
+ * implemented. `ALLOWED_STREAM_FILTERS` intentionally excludes JPXDecode while
+ * `ISO_PDFX4_STREAM_FILTERS` records the full ISO-permitted set separately so
+ * constants, implementation, and tests stay consistent.
+ */
+export const ISO_PDFX4_STREAM_FILTERS: ReadonlySet<string> = new Set([
   'ASCIIHexDecode',
   'ASCII85Decode',
   'FlateDecode',
@@ -467,6 +486,56 @@ export const ALLOWED_STREAM_FILTERS: ReadonlySet<string> = new Set([
   'DCTDecode',
   'JPXDecode',
 ]);
+
+/**
+ * PDF Reference Table 3.5 standard stream filters accepted by the v1
+ * validator (ISO 15930-7 §6.8 permits JPXDecode, but v1 intentionally rejects
+ * it until the §6.27 JPX box parser is implemented; LZW/Crypt banned).
+ */
+export const ALLOWED_STREAM_FILTERS: ReadonlySet<string> = new Set([
+  'ASCIIHexDecode',
+  'ASCII85Decode',
+  'FlateDecode',
+  'RunLengthDecode',
+  'CCITTFaxDecode',
+  'JBIG2Decode',
+  'DCTDecode',
+]);
+
+/**
+ * Validates Catalog `/Perms` per ISO 15930-7:2010 §6.15.
+ *
+ * Only `/UR` and `/UR3` keys are allowed in a permissions dictionary.
+ *
+ * @param permsNode - Resolved Catalog `/Perms` node, when present.
+ * @param location - Diagnostic location prefix.
+ * @returns Array of `R-PERMS` violations (empty when compliant).
+ * @throws This function does not throw.
+ */
+export const evaluateCatalogPerms = (
+  permsNode: RuleNode | undefined,
+  location = 'Catalog/Perms',
+): RuleViolation[] => {
+  if (permsNode === undefined || isExplicitNull(permsNode)) return [];
+  const entries = getRuleEntries(permsNode);
+  if (entries === undefined) {
+    return [violation('R-PERMS', 'Catalog /Perms must be a dictionary', location)];
+  }
+  const allowedKeys = new Set(['UR', 'UR3']);
+  const violations: RuleViolation[] = [];
+  for (const key of entries.keys()) {
+    if (!allowedKeys.has(key)) {
+      violations.push(
+        violation(
+          'R-PERMS',
+          `Catalog /Perms must not contain /${key} (only /UR and /UR3 are permitted; ISO 15930-7 §6.15)`,
+          location,
+        ),
+      );
+    }
+  }
+  return violations;
+};
 
 /**
  * Inline image filters allowed by PDF/X-4 v1 AND deterministically bounded by
@@ -2431,6 +2500,38 @@ const validateType0Cids = (
 };
 
 /**
+ * Extracts the character codes (simple fonts) or CIDs (Type0 fonts) represented
+ * by a text string operand.
+ *
+ * @param font - Active resolved font descriptor.
+ * @param bytes - Decoded text string operand bytes.
+ * @returns Character codes/CIDs, or `undefined` when the mapping cannot be decoded.
+ * @throws This function does not throw.
+ */
+export const extractFontCodes = (
+  font: ResolvedFont,
+  bytes: Buffer,
+): readonly number[] | undefined => {
+  if (font.subtype === 'Type3') return undefined;
+  if (font.encodingKind === 'type0-identity') {
+    if (bytes.length % CID_BYTE_STRIDE !== 0) return undefined;
+    const cids: number[] = [];
+    for (let i = 0; i + 1 < bytes.length; i += CID_BYTE_STRIDE) {
+      cids.push(((bytes[i] ?? 0) << BYTE_SHIFT_BITS) | (bytes[i + 1] ?? 0));
+    }
+    return cids;
+  }
+  if (font.encodingKind === 'type0-cmap') {
+    if (font.cmap === undefined) return undefined;
+    return decodeCmapBytes(font.cmap, bytes).cids;
+  }
+  if (font.encodingKind === 'simple' || font.encodingKind === 'unsupported') {
+    return Array.from(bytes);
+  }
+  return undefined;
+};
+
+/**
  * Checks text operands for `.notdef` glyph references (R-NOTDEF) and
  * unsupported mappings (R-FONT-MAPPING).
  *
@@ -2969,6 +3070,7 @@ export const evaluateContentOperations = (
       const imOperand = op.dict.get('IM') ?? op.dict.get('ImageMask');
       if (imOperand?.kind === 'boolean' && imOperand.value) {
         checkOverprintIcc(st.fillCS, st.overprintFill, st.opm, ctx, violations);
+        ctx.onPaintColorSpace?.(st.fillCS);
       } else {
         const csOperand = op.dict.get('CS') ?? op.dict.get('ColorSpace');
         if (csOperand !== undefined) {
@@ -2978,6 +3080,7 @@ export const evaluateContentOperations = (
             { allowInlineAliases: true },
           );
           checkOverprintIcc(inlineCs, st.overprintFill, st.opm, ctx, violations);
+          ctx.onPaintColorSpace?.(inlineCs);
         }
       }
       continue;
@@ -3197,6 +3300,7 @@ export const evaluateContentOperations = (
                 ),
               );
             }
+            if (activeCs.base !== undefined) ctx.onPaintColorSpace?.(activeCs.base);
             if (ctx.patterns !== undefined && !ctx.patterns.has(last.value)) {
               violations.push(
                 violation('R-OPERATOR', `${op.name} references unknown Pattern resource /${last.value}`, ctx.location),
@@ -3289,8 +3393,10 @@ export const evaluateContentOperations = (
       case 'b*': {
         const st = tracker.state;
         checkOverprintIcc(st.fillCS, st.overprintFill, st.opm, ctx, violations);
+        ctx.onPaintColorSpace?.(st.fillCS);
         if (op.name === 'B' || op.name === 'B*' || op.name === 'b' || op.name === 'b*') {
           checkOverprintIcc(st.strokeCS, st.overprintStroke, st.opm, ctx, violations);
+          ctx.onPaintColorSpace?.(st.strokeCS);
         }
         break;
       }
@@ -3298,6 +3404,7 @@ export const evaluateContentOperations = (
       case 's': {
         const st = tracker.state;
         checkOverprintIcc(st.strokeCS, st.overprintStroke, st.opm, ctx, violations);
+        ctx.onPaintColorSpace?.(st.strokeCS);
         break;
       }
       case 'Tj':
@@ -3323,14 +3430,21 @@ export const evaluateContentOperations = (
         } else {
           for (const bytes of strings) {
             violations.push(...checkTextGlyphBytes(st.font, bytes, ctx.location));
+            if (st.textRenderMode !== 3) ctx.onUsedGlyphs?.(st.font, bytes);
           }
           if (st.font.subtype === 'Type3') {
             ctx.onInvokeFont?.(st.font, cloneGState(st), tracker.qDepth, collectType3GlyphNames(st.font, strings));
           }
         }
         const mode = st.textRenderMode;
-        if (TR_FILL_MODES.has(mode)) checkOverprintIcc(st.fillCS, st.overprintFill, st.opm, ctx, violations);
-        if (TR_STROKE_MODES.has(mode)) checkOverprintIcc(st.strokeCS, st.overprintStroke, st.opm, ctx, violations);
+        if (TR_FILL_MODES.has(mode)) {
+          checkOverprintIcc(st.fillCS, st.overprintFill, st.opm, ctx, violations);
+          ctx.onPaintColorSpace?.(st.fillCS);
+        }
+        if (TR_STROKE_MODES.has(mode)) {
+          checkOverprintIcc(st.strokeCS, st.overprintStroke, st.opm, ctx, violations);
+          ctx.onPaintColorSpace?.(st.strokeCS);
+        }
         break;
       }
       case 'Do': {
@@ -3348,11 +3462,14 @@ export const evaluateContentOperations = (
         }
         const st = tracker.state;
         if (xobj.kind === 'image') {
+          if (xobj.usesTransparency === true) ctx.onTransparency?.();
           if (xobj.imageMask === true) {
             // ImageMask paints with the current non-stroking colour space (PDF 1.6 §4.8.5).
             checkOverprintIcc(st.fillCS, st.overprintFill, st.opm, ctx, violations);
+            ctx.onPaintColorSpace?.(st.fillCS);
           } else if (xobj.colorSpace !== undefined) {
             checkOverprintIcc(xobj.colorSpace, st.overprintFill, st.opm, ctx, violations);
+            ctx.onPaintColorSpace?.(xobj.colorSpace);
           }
         } else if (xobj.kind === 'form') {
           ctx.onInvokeXObject?.(name, cloneGState(st), tracker.qDepth);
@@ -3374,6 +3491,7 @@ export const evaluateContentOperations = (
         }
         const st = tracker.state;
         checkOverprintIcc(shadingCs, st.overprintFill, st.opm, ctx, violations);
+        ctx.onPaintColorSpace?.(shadingCs);
         break;
       }
       default:
@@ -4056,8 +4174,57 @@ export type OcConfigInfo = {
   lockedRefs?: ReadonlyArray<string>;
   rbgroupRefs?: ReadonlyArray<string>;
   orderRefs?: ReadonlyArray<string>;
+  /** Number of raw entries in the `/Order` array when `/Order` is present (including string labels). */
+  orderEntryCount?: number;
+  /** True when the configuration dictionary contains an `/AS` key (even when empty). */
+  hasAsKey?: boolean;
   asOcgRefs?: ReadonlyArray<string>;
   asEvents?: ReadonlyArray<OcUsageEventInfo>;
+};
+
+/** Catalog `/ViewerPreferences` keys constrained by ISO 15930-7 §6.21. */
+export const VIEWER_PREF_BOX_KEYS = ['ViewArea', 'ViewClip', 'PrintArea', 'PrintClip'] as const;
+
+/**
+ * Validates Catalog `/ViewerPreferences` box references per ISO 15930-7:2010 §6.21.
+ *
+ * @param prefs - Resolved name values keyed by ViewerPreferences name (undefined when absent).
+ * @param allPagesHaveBleedBox - True when every page in the document defines a BleedBox.
+ * @param location - Diagnostic location prefix.
+ * @returns Array of `R-VIEWER-PREFS` violations (empty when compliant).
+ * @throws This function does not throw.
+ */
+export const evaluateViewerPreferences = (
+  prefs: Readonly<Record<string, string | undefined>>,
+  allPagesHaveBleedBox: boolean,
+  location = 'Catalog/ViewerPreferences',
+): RuleViolation[] => {
+  const violations: RuleViolation[] = [];
+  for (const key of VIEWER_PREF_BOX_KEYS) {
+    const value = prefs[key];
+    if (value === undefined) continue;
+    if (value === 'MediaBox') continue;
+    if (value === 'BleedBox') {
+      if (!allPagesHaveBleedBox) {
+        violations.push(
+          violation(
+            'R-VIEWER-PREFS',
+            `ViewerPreferences /${key} is /BleedBox but not all pages define a BleedBox (ISO 15930-7 §6.21)`,
+            location,
+          ),
+        );
+      }
+      continue;
+    }
+    violations.push(
+      violation(
+        'R-VIEWER-PREFS',
+        `ViewerPreferences /${key} must be /MediaBox or /BleedBox (got /${value}) (ISO 15930-7 §6.21)`,
+        location,
+      ),
+    );
+  }
+  return violations;
 };
 
 /** Input to {@link evaluateOcProperties}. */
@@ -4076,9 +4243,9 @@ const validateSingleOcConfig = (
   allOcgRefKeys: ReadonlySet<string>,
   violations: RuleViolation[],
 ): void => {
-  if (!config.isDefault && (config.name === undefined || config.name.trim().length === 0)) {
+  if (config.name === undefined || config.name.trim().length === 0) {
     violations.push(
-      violation('R-OCG-CONFIG', 'OCProperties /Configs entry must have a non-empty /Name string', config.location),
+      violation('R-OCG-CONFIG', 'OCProperties configuration dictionary must have a non-empty /Name string', config.location),
     );
   }
   if (config.baseState !== undefined && !VALID_OC_BASE_STATES.has(config.baseState)) {
@@ -4138,13 +4305,24 @@ const validateSingleOcConfig = (
       }
     }
   }
-  if (config.asEvents !== undefined) {
-    for (const ev of config.asEvents) {
-      if (ev.event !== 'Print' && ev.event !== 'Export') {
+  if (config.hasAsKey === true || (config.asEvents !== undefined && config.asEvents.length > 0)) {
+    violations.push(
+      violation(
+        'R-OCG-CONFIG',
+        'OCProperties configuration dictionary must not contain /AS (ISO 15930-7 §6.24)',
+        config.location,
+      ),
+    );
+  }
+  const orderEntryCount = config.orderEntryCount ?? (config.orderRefs?.length ?? 0);
+  if (orderEntryCount > 0) {
+    const orderSet = new Set(config.orderRefs ?? []);
+    for (const refKey of allOcgRefKeys) {
+      if (!orderSet.has(refKey)) {
         violations.push(
           violation(
             'R-OCG-CONFIG',
-            `OCProperties /AS usage application dictionary has prohibited /Event (${ev.event !== undefined ? `/${ev.event}` : 'missing'}); only /Print or /Export are allowed in PDF/X-4`,
+            `OCProperties /Order must reference all OCGs listed in /OCGs; missing OCG ${refKey} (ISO 15930-7 §6.24)`,
             config.location,
           ),
         );
@@ -4154,7 +4332,7 @@ const validateSingleOcConfig = (
 };
 
 /**
- * Validates Catalog `/OCProperties` per ISO 15930-7:2010 §6.16.
+ * Validates Catalog `/OCProperties` per ISO 15930-7:2010 §6.24.
  *
  * @param input - Pre-resolved `/OCGs`, `/D`, and `/Configs` entries.
  * @param location - Diagnostic location prefix (default: `'Catalog/OCProperties'`).
@@ -4193,16 +4371,33 @@ export const evaluateOcProperties = (
       );
     }
   }
+  const seenConfigNames = new Set<string>();
+  const validateConfig = (config: OcConfigInfo): void => {
+    if (config.name !== undefined) {
+      if (seenConfigNames.has(config.name)) {
+        violations.push(
+          violation(
+            'R-OCG-CONFIG',
+            `Duplicate OCProperties configuration /Name "${config.name}" (ISO 15930-7 §6.24)`,
+            config.location,
+          ),
+        );
+      } else {
+        seenConfigNames.add(config.name);
+      }
+    }
+    validateSingleOcConfig(config, allOcgRefKeys, violations);
+  };
   if (input.defaultConfig === undefined) {
     violations.push(
       violation('R-OCG-CONFIG', 'Catalog /OCProperties must contain a default configuration dictionary /D', location),
     );
   } else {
-    validateSingleOcConfig(input.defaultConfig, allOcgRefKeys, violations);
+    validateConfig(input.defaultConfig);
   }
   if (input.configs !== undefined) {
     for (const cfg of input.configs) {
-      validateSingleOcConfig(cfg, allOcgRefKeys, violations);
+      validateConfig(cfg);
     }
   }
   return violations;

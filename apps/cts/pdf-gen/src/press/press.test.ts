@@ -234,6 +234,8 @@ describe('generatePressPdf', () => {
       documentTitle: 'pc-1',
       documentKey: 'pc-1@1',
       spotColorPolicy: 'convert-to-process',
+      assumeSrgbForUntaggedRgb: true,
+      rejectLegacyAi: false,
       qpdfCheck: false,
     });
     expect(mockCopyRaw).toHaveBeenCalledTimes(2);
@@ -1271,5 +1273,72 @@ describe('generatePressPdf', () => {
     expect(
       actualOutputTarget.buildFilename({ ...baseTarget, adRegionCode: '%YYYY' }, '%A_%YYYY'),
     ).toBe('%YYYY_2026');
+  });
+});
+
+describe('WP-16: assumeSrgbForUntaggedRgb / rejectLegacyAi propagation', () => {
+  const targetWithPdfx = (outputOverrides: Record<string, unknown> = {}) => ({
+    ...baseTarget,
+    output: {
+      enablePdf: false,
+      enablePressPdf: true,
+      enableTiff: false,
+      enableCropMarks: false,
+      enableBleedMarks: false,
+      pdfTarget: null,
+      pressPdfTarget: { type: 'LOCAL', filename: 'press' },
+      tiffTarget: null,
+      pdfStandardRaw: 'PDFX4',
+      pdfx4OutputIntent: 'fogra39',
+      pdfx1aFlattenDpi: null,
+      pdfx1aFlattenQuality: null,
+      ...outputOverrides,
+    },
+  });
+
+  it('defaults to assumeSrgbForUntaggedRgb=true and rejectLegacyAi=false, with env and output overrides', async () => {
+    mockParseOutputTarget.mockReturnValue({ type: 'LOCAL', filename: 'press' });
+    mockLoadPdfx4OutputIntent.mockResolvedValue({ outputConditionIdentifier: 'FOGRA39', iccProfile: new Uint8Array([1]) });
+    mockGenerateDocumentPdf.mockResolvedValue({ pdfPath: '/tmp/x4-options.pdf', pageCount: 1 });
+    const prevAssume = process.env.PDFX4_ASSUME_SRGB_FOR_UNTAGGED_RGB;
+    const prevReject = process.env.PDFX4_REJECT_LEGACY_AI;
+    try {
+      delete process.env.PDFX4_ASSUME_SRGB_FOR_UNTAGGED_RGB;
+      delete process.env.PDFX4_REJECT_LEGACY_AI;
+      await generatePressPdf(targetWithPdfx());
+      let renderArg = mockGenerateDocumentPdf.mock.calls[0]?.[0] as Record<string, unknown>;
+      expect(renderArg.pdfx).toEqual(expect.objectContaining({
+        assumeSrgbForUntaggedRgb: true,
+        rejectLegacyAi: false,
+      }));
+
+      process.env.PDFX4_ASSUME_SRGB_FOR_UNTAGGED_RGB = 'false';
+      process.env.PDFX4_REJECT_LEGACY_AI = 'true';
+      mockGenerateDocumentPdf.mockClear();
+      await generatePressPdf(targetWithPdfx());
+      renderArg = mockGenerateDocumentPdf.mock.calls[0]?.[0] as Record<string, unknown>;
+      expect(renderArg.pdfx).toEqual(expect.objectContaining({
+        assumeSrgbForUntaggedRgb: false,
+        rejectLegacyAi: true,
+      }));
+
+      process.env.PDFX4_ASSUME_SRGB_FOR_UNTAGGED_RGB = 'false';
+      process.env.PDFX4_REJECT_LEGACY_AI = 'false';
+      mockGenerateDocumentPdf.mockClear();
+      await generatePressPdf(targetWithPdfx({
+        assumeSrgbForUntaggedRgb: true,
+        rejectLegacyAi: true,
+      }));
+      renderArg = mockGenerateDocumentPdf.mock.calls[0]?.[0] as Record<string, unknown>;
+      expect(renderArg.pdfx).toEqual(expect.objectContaining({
+        assumeSrgbForUntaggedRgb: true,
+        rejectLegacyAi: true,
+      }));
+    } finally {
+      if (prevAssume === undefined) delete process.env.PDFX4_ASSUME_SRGB_FOR_UNTAGGED_RGB;
+      else process.env.PDFX4_ASSUME_SRGB_FOR_UNTAGGED_RGB = prevAssume;
+      if (prevReject === undefined) delete process.env.PDFX4_REJECT_LEGACY_AI;
+      else process.env.PDFX4_REJECT_LEGACY_AI = prevReject;
+    }
   });
 });

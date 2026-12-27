@@ -17,19 +17,35 @@
  * `tiff` 모드(CapTrap)와 `tiff2` 모드(자체 엔진)는 CLI 인자로 선택한다.
  */
 
-import { createLogger, getTempDir } from '@publix/core';
+import { createLogger, getTempDir, quietUnlinkAsync } from '@publix/core';
 import { buildStoragePath, buildStorageDir } from '@publix/cts-storage';
-import { readFile, unlink } from 'node:fs/promises';
+import { mkdir, readFile, rm, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { exec } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { tiffToGrayRaw, getTiffDimensions, trapCompositeCmyk } from '@publix/imaging';
 import { fetchPrintControl, type PrintControlTarget } from '../lib/print-control.js';
 import { storage } from '../lib/storage.js';
 import { parseOutputTarget, buildFilename, updateStatus, updateStatusWithError, sleep } from '../lib/output-target.js';
+import { resolveTiffIccPaths } from '../lib/tiff-icc.js';
 
 const logger = createLogger('Tiff2');
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
+
+/** Ghostscript/ImageMagick 실행 타임아웃 (ms). */
+const TIFF2_EXEC_TIMEOUT_MS = 5 * 60 * 1000;
+/** Ghostscript/ImageMagick 출력 버퍼 상한 (bytes). */
+const TIFF2_EXEC_MAX_BUFFER_BYTES = 16 * 1024 * 1024;
+
+/**
+ * Escapes a path for use inside a PostScript literal string.
+ *
+ * @param value - Raw filesystem path.
+ * @returns PostScript-safe string contents (without surrounding parentheses).
+ * @throws This function does not throw.
+ */
+const escapePostScriptString = (value: string): string =>
+  value.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
 
 /**
  * 출력 해상도 (DPI). tiff.ts 와 동일 값.
@@ -42,9 +58,6 @@ const TIFF_DPI = 1200;
  * 100 LPI = ISO 12647-3 신문 표준.
  */
 const TIFF_LPI = 100;
-
-const ICC_PROFILE_CMYK = 'WAN-IFRAnewspaper26v5.icc';
-const ICC_PROFILE_GRAY = 'WAN-IFRAnewspaper26v5_gr.icc';
 
 /**
  * 스크리닝 모드. tiff.ts 와 동일.
@@ -84,8 +97,6 @@ const GRAY_PLATES: Plate[] = [
 
 type ColorMode = {
   plates: Plate[];
-  outputIccProfile: string;
-  inputCmykIccProfile: string;
   device: string;
   extraSepArgs: string[];
   getPlateSrc: (workDir: string, plate: Plate) => string;
@@ -100,8 +111,6 @@ type ColorMode = {
  */
 const CMYK_MODE: ColorMode = {
   plates: CMYK_PLATES,
-  outputIccProfile: ICC_PROFILE_CMYK,
-  inputCmykIccProfile: ICC_PROFILE_CMYK,
   device: 'tiffscaled32',
   extraSepArgs: [
     '-dBlackText=true',
@@ -116,8 +125,6 @@ const CMYK_MODE: ColorMode = {
 
 const GRAY_MODE: ColorMode = {
   plates: GRAY_PLATES,
-  outputIccProfile: ICC_PROFILE_GRAY,
-  inputCmykIccProfile: ICC_PROFILE_CMYK,
   device: 'tiffgray',
   extraSepArgs: [
     '-dBlackText=true',
@@ -176,18 +183,23 @@ const processPlate = async (
     } def
   `;
 
-  const gsCmd = [
-    'gs',
+  const gsArgs = [
+    '-dSAFER',
     '-sDEVICE=tiffg4',
-    `-sOutputFile="${outFile}"`,
-    '-dNOPAUSE -dBATCH -dNOSAFER',
+    `-sOutputFile=${outFile}`,
+    '-dNOPAUSE',
+    '-dBATCH',
+    `--permit-file-read=${inFile}`,
     `-r${TIFF_DPI}`,
     `-g${width}x${height}`,
-    '-c', `"${psCode}"`,
-    '-c', `"(${inFile}) ViewImage"`,
-  ].join(' ');
+    '-c', psCode,
+    '-c', `(${escapePostScriptString(inFile)}) ViewImage`,
+  ];
 
-  await execAsync(gsCmd);
+  await execFileAsync('gs', gsArgs, {
+    timeout: TIFF2_EXEC_TIMEOUT_MS,
+    maxBuffer: TIFF2_EXEC_MAX_BUFFER_BYTES,
+  });
 };
 
 /**
@@ -200,7 +212,7 @@ const processPlate = async (
  * @returns {Promise<void>}
  * @throws 각 단계에서 Ghostscript/ImageMagick 실행 실패 시 예외 발생
  */
-const generateTiffPlates = async (target: PrintControlTarget): Promise<void> => {
+export const generateTiffPlates = async (target: PrintControlTarget): Promise<void> => {
   await updateStatus(target.uid, 'TIFF_GEN', target.version);
 
   const mode = selectColorMode(target.colorType);
@@ -210,139 +222,151 @@ const generateTiffPlates = async (target: PrintControlTarget): Promise<void> => 
 
   const tempDir = await getTempDir();
   const workDir = join(tempDir, `tiff2_work_${target.uid}`);
-  await execAsync(`mkdir -p "${workDir}"`);
-  await execAsync(`rm -f "${workDir}"/*`);
-
-  const outputIccPath = join(process.cwd(), 'icc', mode.outputIccProfile);
-  const inputCmykIccPath = join(process.cwd(), 'icc', mode.inputCmykIccProfile);
-
-  logger.log('Step 1: Contone rendering (no CapTrap)', {
-    uid: target.uid,
-    device: mode.device,
-    colorType: target.colorType,
-  });
-  const gsSepCmd = [
-    'gs',
-    `-sDEVICE=${mode.device}`,
-    '-dNOPAUSE -dBATCH -dNOSAFER',
-    `-r${TIFF_DPI}`,
-    '-dTextAlphaBits=1',
-    '-dGraphicsAlphaBits=1',
-    '-sCompression=lzw',
-    `-sDefaultCMYKProfile="${inputCmykIccPath}"`,
-    `-sOutputICCProfile="${outputIccPath}"`,
-    '-dRenderIntent=1',
-    '-dUseCIEColor=true',
-    ...mode.extraSepArgs,
-    `-sOutputFile="${join(workDir, 'temp_composite.tif')}"`,
-    '-f', `"${inputPdfPath}"`,
-  ].join(' ');
-
-  await execAsync(gsSepCmd);
-
-  // --- Step 1.5: Composite trapping (CMYK only) ---
-  let platePaths: { C: string; M: string; Y: string; K: string } | null = null;
-
-  if (mode === CMYK_MODE) {
-    logger.log('Step 1.5: Composite trapping (custom engine)', {
-      uid: target.uid,
-      trapWidth: TRAP_WIDTH,
-    });
-
-    platePaths = await trapCompositeCmyk({
-      compositePath: join(workDir, 'temp_composite.tif'),
-      workDir,
-      trapWidth: TRAP_WIDTH,
-    });
-
-    // Remove composite after trapping
-    await unlink(join(workDir, 'temp_composite.tif')).catch(() => {});
-  }
-
-  // --- Step 2: RAW extraction ---
-  logger.log('Step 2: RAW extraction (ImageMagick)', { uid: target.uid });
-
-  if (mode === CMYK_MODE && platePaths) {
-    const channelToPlate: Record<string, string> = {
-      C: platePaths.C,
-      M: platePaths.M,
-      Y: platePaths.Y,
-      K: platePaths.K,
-    };
-    for (const plate of mode.plates) {
-      const src = channelToPlate[plate.short] ?? mode.getPlateSrc(workDir, plate);
-      const dst = join(workDir, `temp_plate_${plate.name}.gray`);
-      try {
-        await tiffToGrayRaw(src, dst);
-        if (mode.deleteSrcAfterExtract) {
-          await unlink(src).catch(() => {});
-        }
-      } catch {
-        await execAsync(`touch "${dst}"`);
-      }
-    }
-  } else {
-    for (const plate of mode.plates) {
-      const src = mode.getPlateSrc(workDir, plate);
-      const dst = join(workDir, `temp_plate_${plate.name}.gray`);
-      try {
-        await tiffToGrayRaw(src, dst);
-        if (mode.deleteSrcAfterExtract) {
-          await unlink(src).catch(() => {});
-        }
-      } catch {
-        await execAsync(`touch "${dst}"`);
-      }
-    }
-  }
-
-  // --- Step 3: Halftoning ---
-  logger.log('Step 3: Halftoning (screening)', { uid: target.uid, screeningMode: SCREENING_MODE });
-  const firstCmykPlate = CMYK_PLATES[0];
-  const dimPath = mode === CMYK_MODE && firstCmykPlate !== undefined
-    ? join(workDir, `temp_plate_${firstCmykPlate.name}.tif`)
-    : join(workDir, 'temp_plate.tif');
-  const { width, height } = await getTiffDimensions(dimPath);
-
   const tempOutputPrefix = join(tempDir, `tiff2_out_${target.uid}`);
+  const temporaryOutputFiles = mode.plates.map((plate) => `${tempOutputPrefix}_${plate.name}.tif`);
+  await rm(workDir, { recursive: true, force: true });
+  await mkdir(workDir, { recursive: true });
 
-  await Promise.all(
-    mode.plates.map((p) => {
-      const angle = SCREENING_MODE === 'rational-tangent' ? p.rtAngle : p.angle;
-      const frequency = SCREENING_MODE === 'rational-tangent' ? p.rtFrequency : TIFF_LPI;
-      return processPlate(p.name, angle, frequency, workDir, width, height, tempOutputPrefix);
-    }),
-  );
+  try {
+    const { inputCmykIccPath, outputIccProfile: outputIccPath } = resolveTiffIccPaths(target, target.colorType);
 
-  await execAsync(`rm -rf "${workDir}"`);
+    logger.log('Step 1: Contone rendering (no CapTrap)', {
+      uid: target.uid,
+      device: mode.device,
+      colorType: target.colorType,
+    });
+    const gsSepArgs = [
+      '-dSAFER',
+      `--permit-file-read=${inputPdfPath}`,
+      `--permit-file-read=${inputCmykIccPath}`,
+      `--permit-file-read=${outputIccPath}`,
+      `-sDEVICE=${mode.device}`,
+      '-dNOPAUSE',
+      '-dBATCH',
+      `-r${TIFF_DPI}`,
+      '-dTextAlphaBits=1',
+      '-dGraphicsAlphaBits=1',
+      '-sCompression=lzw',
+      `-sDefaultCMYKProfile=${inputCmykIccPath}`,
+      `-sOutputICCProfile=${outputIccPath}`,
+      '-dRenderIntent=1',
+      '-dUseCIEColor=true',
+      ...mode.extraSepArgs,
+      `-sOutputFile=${join(workDir, 'temp_composite.tif')}`,
+      '-f',
+      inputPdfPath,
+    ];
 
-  // --- Step 4: Output ---
-  if (target.output?.enableTiff === true) {
-    const parsed = parseOutputTarget(target.output.tiffTarget);
-    if (parsed !== null && parsed.type === 'LOCAL') {
-      const baseFilename = buildFilename(target, parsed.filename);
-      for (const plate of mode.plates) {
-        const plateFile = `${tempOutputPrefix}_${plate.name}.tif`;
-        const tiffBuffer = await readFile(plateFile);
-        const filename = `${baseFilename}_${plate.short}.tif`;
-        const outputPath = join(buildStorageDir('output', target.companyUid), 'tiff', filename);
-        await storage.writeRaw(outputPath, tiffBuffer);
-        logger.log('TIFF saved to output', { path: outputPath, filename });
-      }
-    } else if (parsed !== null && parsed.type === 'FTP') {
-      logger.log('FTP target not yet implemented, skipping', { uid: target.uid });
+    await execFileAsync('gs', gsSepArgs, {
+      timeout: TIFF2_EXEC_TIMEOUT_MS,
+      maxBuffer: TIFF2_EXEC_MAX_BUFFER_BYTES,
+    });
+
+    // --- Step 1.5: Composite trapping (CMYK only) ---
+    let platePaths: { C: string; M: string; Y: string; K: string } | null = null;
+
+    if (mode === CMYK_MODE) {
+      logger.log('Step 1.5: Composite trapping (custom engine)', {
+        uid: target.uid,
+        trapWidth: TRAP_WIDTH,
+      });
+
+      platePaths = await trapCompositeCmyk({
+        compositePath: join(workDir, 'temp_composite.tif'),
+        workDir,
+        trapWidth: TRAP_WIDTH,
+      });
+
+      // Remove composite after trapping
+      await quietUnlinkAsync(join(workDir, 'temp_composite.tif'));
     }
-  }
 
-  for (const plate of mode.plates) {
-    const plateFile = `${tempOutputPrefix}_${plate.name}.tif`;
-    try {
-      await execAsync(`rm -f "${plateFile}"`);
-    } catch { /* ignore */ }
-  }
+    const channelToPlate: Record<string, string> = platePaths === null
+      ? {}
+      : {
+          C: platePaths.C,
+          M: platePaths.M,
+          Y: platePaths.Y,
+          K: platePaths.K,
+        };
+    const plateSources = new Map(
+      mode.plates.map((plate) => [
+        plate.name,
+        channelToPlate[plate.short] ?? mode.getPlateSrc(workDir, plate),
+      ]),
+    );
 
-  await updateStatus(target.uid, 'COMPLETE', target.version, { psAt: new Date() });
-  logger.log('TIFF generation complete (tiff2)', { uid: target.uid, colorType: target.colorType });
+    // --- Step 2: RAW extraction (ImageMagick) ---
+    // Dimensions must be read before Step 2 deletes the CMYK plate sources.
+    const firstPlate = mode.plates[0];
+    if (firstPlate === undefined) {
+      throw new Error(`TIFF color mode has no plates (uid=${target.uid})`);
+    }
+    const dimPath = plateSources.get(firstPlate.name) ?? mode.getPlateSrc(workDir, firstPlate);
+    const { width, height } = await getTiffDimensions(dimPath);
+    if (width <= 0 || height <= 0) {
+      throw new Error(`Invalid TIFF dimensions for ${dimPath}: ${width}x${height} (uid=${target.uid})`);
+    }
+
+    logger.log('Step 2: RAW extraction (ImageMagick)', { uid: target.uid });
+    for (const plate of mode.plates) {
+      const src = plateSources.get(plate.name) ?? mode.getPlateSrc(workDir, plate);
+      const dst = join(workDir, `temp_plate_${plate.name}.gray`);
+      try {
+        await tiffToGrayRaw(src, dst);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(
+          `Failed to extract TIFF plate ${plate.name} from ${src}: ${message} (uid=${target.uid})`,
+          { cause: error },
+        );
+      }
+      if (mode.deleteSrcAfterExtract) {
+        await unlink(src).catch((error: unknown) => {
+          logger.warn('Failed to remove extracted plate source', { src, error });
+        });
+      }
+    }
+
+    // --- Step 3: Halftoning ---
+    logger.log('Step 3: Halftoning (screening)', { uid: target.uid, screeningMode: SCREENING_MODE });
+
+    await Promise.all(
+      mode.plates.map((p) => {
+        const angle = SCREENING_MODE === 'rational-tangent' ? p.rtAngle : p.angle;
+        const frequency = SCREENING_MODE === 'rational-tangent' ? p.rtFrequency : TIFF_LPI;
+        return processPlate(p.name, angle, frequency, workDir, width, height, tempOutputPrefix);
+      }),
+    );
+
+    // --- Step 4: Output ---
+    if (target.output?.enableTiff === true) {
+      const parsed = parseOutputTarget(target.output.tiffTarget);
+      if (parsed !== null && parsed.type === 'LOCAL') {
+        const baseFilename = buildFilename(target, parsed.filename);
+        for (const plate of mode.plates) {
+          const plateFile = `${tempOutputPrefix}_${plate.name}.tif`;
+          const tiffBuffer = await readFile(plateFile);
+          const filename = `${baseFilename}_${plate.short}.tif`;
+          const outputPath = join(buildStorageDir('output', target.companyUid), 'tiff', filename);
+          await storage.writeRaw(outputPath, tiffBuffer);
+          logger.log('TIFF saved to output', { path: outputPath, filename });
+        }
+      } else if (parsed !== null && parsed.type === 'FTP') {
+        logger.log('FTP target not yet implemented, skipping', { uid: target.uid });
+      }
+    }
+
+    await updateStatus(target.uid, 'COMPLETE', target.version, { psAt: new Date() });
+    logger.log('TIFF generation complete (tiff2)', { uid: target.uid, colorType: target.colorType });
+  } finally {
+    await Promise.all([
+      rm(workDir, { recursive: true, force: true }).catch((error: unknown) => {
+        logger.warn('Failed to clean TIFF work directory', { workDir, error });
+      }),
+      ...temporaryOutputFiles.map((plateFile) => quietUnlinkAsync(plateFile)),
+    ]);
+  }
 };
 
 export const runTiff2 = async (): Promise<void> => {

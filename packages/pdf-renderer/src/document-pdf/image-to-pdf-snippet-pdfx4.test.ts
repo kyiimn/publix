@@ -22,6 +22,7 @@ import { makeMinimalIcc } from './__test__/icc-fixture.js';
 
 const mocks = vi.hoisted(() => ({
   convertWriter: null as null | ((outputPath: string) => Promise<void>),
+  probeWriter: null as null | ((outputPath: string) => Promise<void>),
   convertCalls: [] as Array<{ inputPath: string; outputPath: string; options: unknown }>,
 }));
 
@@ -30,7 +31,11 @@ vi.mock('@publix/imaging', async (importOriginal) => {
   return {
     ...actual,
     getImageMeta: vi.fn(async () => ({ width: 100, height: 100, dpi: 72 })),
-    convertArtworkToProbePdf: vi.fn(async () => {
+    convertArtworkToProbePdf: vi.fn(async (_inputPath: string, outputPath: string) => {
+      if (mocks.probeWriter !== null) {
+        await mocks.probeWriter(outputPath);
+        return;
+      }
       throw new Error('probe should not be called for png');
     }),
     convertImageToPdf: vi.fn(async (inputPath: string, outputPath: string, _dpi: number, options?: unknown) => {
@@ -537,9 +542,15 @@ describe('imageToPdfSnippet — PDF/X-4 artwork lint·그룹 보존', () => {
     p2.node.set(PDFName.of('Group'), droppedGroup);
     const droppedBytes = await droppedCsDoc.save({ useObjectStreams: false });
     mocks.convertWriter = async (outputPath) => writeFile(outputPath, droppedBytes);
-    await expect(imageToPdfSnippet(inputPath, snippetInput, { artwork })).rejects.toThrow(
-      /dropped transparency \/Group \/CS/,
-    );
+    const lintMod = await import('./pdfx4/lint-pdf-doc.js');
+    const lintSpy = vi.spyOn(lintMod, 'lintPdfx4ArtworkFile').mockResolvedValueOnce([]);
+    try {
+      await expect(imageToPdfSnippet(inputPath, snippetInput, { artwork })).rejects.toThrow(
+        /dropped transparency \/Group \/CS/,
+      );
+    } finally {
+      lintSpy.mockRestore();
+    }
   });
 
   it('3채널 ICCBased /Group /CS에서 Lab 과 RGB 프로파일을 구분해 비호환 변환을 거부한다', async () => {
@@ -614,6 +625,43 @@ describe('imageToPdfSnippet — PDF/X-4 artwork lint·그룹 보존', () => {
       );
     } finally {
       lintSpy.mockRestore();
+    }
+  });
+});
+
+describe('WP-06: normalized EPS transparency /Group /RGB rejection', () => {
+  it('throws when a normalized EPS Ghostscript output has /Group /CS /DeviceRGB', async () => {
+    const dir = await tempDir();
+    const inputPath = join(dir, 'legacy.eps');
+    await writeFile(inputPath, 'dummy');
+
+    const probeDoc = await PDFDocument.create();
+    const probePage = probeDoc.addPage([100, 100]);
+    probePage.drawRectangle({ x: 0, y: 0, width: 10, height: 10, color: cmyk(0, 0, 0, 1) });
+    const probeBytes = await probeDoc.save({ useObjectStreams: false });
+    mocks.probeWriter = async (outputPath) => writeFile(outputPath, probeBytes);
+
+    const rgbGroupDoc = await PDFDocument.create();
+    const rgbPage = rgbGroupDoc.addPage([100, 100]);
+    rgbPage.drawRectangle({ x: 0, y: 0, width: 10, height: 10, color: cmyk(0, 0, 0, 1) });
+    const rgbGroup = PDFDict.withContext(rgbGroupDoc.context);
+    rgbGroup.set(PDFName.of('Type'), PDFName.of('Group'));
+    rgbGroup.set(PDFName.of('S'), PDFName.of('Transparency'));
+    rgbGroup.set(PDFName.of('CS'), PDFName.of('DeviceRGB'));
+    rgbPage.node.set(PDFName.of('Group'), rgbGroup);
+    const rgbGroupBytes = await rgbGroupDoc.save({ useObjectStreams: false });
+    mocks.convertWriter = async (outputPath) => writeFile(outputPath, rgbGroupBytes);
+
+    const lintMod = await import('./pdfx4/lint-pdf-doc.js');
+    const lintSpy = vi.spyOn(lintMod, 'lintPdfx4ArtworkFile').mockResolvedValue([]);
+    try {
+      await expect(imageToPdfSnippet(inputPath, snippetInput, { artwork })).rejects.toThrow(
+        /normalized EPS transparency \/Group \/CS is RGB/,
+      );
+    } finally {
+      lintSpy.mockRestore();
+      mocks.probeWriter = null;
+      mocks.convertWriter = null;
     }
   });
 });

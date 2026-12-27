@@ -140,7 +140,7 @@ const buildSrgbTrcTag = (): Buffer => {
  * ```
  */
 export const getStandardSrgbIccProfile = (): Buffer => {
-  if (cachedSrgbProfile !== undefined) return cachedSrgbProfile;
+  if (cachedSrgbProfile !== undefined) return Buffer.from(cachedSrgbProfile);
   const trcTag = buildSrgbTrcTag();
   const tags: Array<{ signature: string; bytes: Buffer }> = [
     { signature: 'desc', bytes: buildIccDescriptionTag() },
@@ -191,5 +191,5 @@ export const getStandardSrgbIccProfile = (): Buffer => {
     }
   });
   cachedSrgbProfile = profile;
-  return profile;
+  return Buffer.from(profile);
 };

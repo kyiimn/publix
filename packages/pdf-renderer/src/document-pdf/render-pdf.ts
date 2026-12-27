@@ -10,9 +10,12 @@ import {
   PDFFont,
   PDFHexString,
   PDFName,
+  PDFNumber,
   PDFPage,
   PDFRef,
+  PDFStream,
   cmyk,
+  type PDFObject,
   pushGraphicsState,
   popGraphicsState,
   translate,
@@ -146,6 +149,8 @@ type Pdfx4RenderContext = {
   spotColorPolicy: SpotColorPolicy;
   missingGlyphPolicy: MissingGlyphPolicy;
   missingFontPolicy: MissingFontPolicy;
+  assumeSrgbForUntaggedRgb: boolean;
+  rejectLegacyAi: boolean;
   nextFontTag: number;
   warnedMissingFonts: Set<string>;
 };
@@ -635,6 +640,115 @@ const drawTextFrameChars = (
   }
 };
 
+const PDF_NAME_S = PDFName.of('S');
+const PDF_NAME_GROUP = PDFName.of('Group');
+const PDF_NAME_TRANSPARENCY = PDFName.of('Transparency');
+const PDF_NAME_CA = PDFName.of('ca');
+const PDF_NAME_CA_UPPER = PDFName.of('CA');
+const PDF_NAME_BM = PDFName.of('BM');
+const PDF_NAME_SMASK = PDFName.of('SMask');
+const PDF_NAME_RESOURCES = PDFName.of('Resources');
+const PDF_NAME_SUBTYPE = PDFName.of('Subtype');
+const PDF_NAME_EXTGSTATE = PDFName.of('ExtGState');
+const PDF_NAME_XOBJECT = PDFName.of('XObject');
+const PDF_NAME_PATTERN = PDFName.of('Pattern');
+
+const isTransparencyGroupDict = (group: PDFDict): boolean => {
+  const subtype = group.lookup(PDF_NAME_S);
+  return subtype instanceof PDFName && subtype.decodeText() === 'Transparency';
+};
+
+const isNonOpaqueBlendMode = (value: unknown): boolean => {
+  if (value instanceof PDFName) {
+    const mode = value.decodeText();
+    return mode !== 'Normal' && mode !== 'Compatible';
+  }
+  if (value instanceof PDFArray) {
+    if (value.size() === 0) return true;
+    for (let i = 0; i < value.size(); i++) {
+      if (isNonOpaqueBlendMode(value.lookup(i))) return true;
+    }
+    return false;
+  }
+  return true;
+};
+
+const resourcesHaveTransparency = (
+  doc: PDFDocument,
+  resources: PDFDict | undefined,
+  visited: Set<PDFObject>,
+): boolean => {
+  if (resources === undefined) return false;
+  if (visited.has(resources)) return false;
+  visited.add(resources);
+
+  const extGStates = resources.lookupMaybe(PDF_NAME_EXTGSTATE, PDFDict);
+  if (extGStates !== undefined) {
+    for (const value of extGStates.values()) {
+      const resolved = doc.context.lookup(value);
+      if (!(resolved instanceof PDFDict)) continue;
+      if (visited.has(resolved)) continue;
+      visited.add(resolved);
+      const ca = resolved.lookup(PDF_NAME_CA);
+      if (ca !== undefined && !(ca instanceof PDFNumber && ca.asNumber() >= 1)) return true;
+      const CA = resolved.lookup(PDF_NAME_CA_UPPER);
+      if (CA !== undefined && !(CA instanceof PDFNumber && CA.asNumber() >= 1)) return true;
+      const bm = resolved.lookup(PDF_NAME_BM);
+      if (bm !== undefined && isNonOpaqueBlendMode(bm)) return true;
+      const smask = resolved.lookup(PDF_NAME_SMASK);
+      if (smask !== undefined && !(smask instanceof PDFName && smask.decodeText() === 'None')) return true;
+    }
+  }
+
+  const xObjects = resources.lookupMaybe(PDF_NAME_XOBJECT, PDFDict);
+  if (xObjects !== undefined) {
+    for (const value of xObjects.values()) {
+      const resolved = doc.context.lookup(value);
+      const dict = resolved instanceof PDFStream
+        ? resolved.dict
+        : resolved instanceof PDFDict
+          ? resolved
+          : undefined;
+      if (dict === undefined || visited.has(dict)) continue;
+      visited.add(dict);
+      const smask = dict.lookup(PDF_NAME_SMASK);
+      if (smask !== undefined && !(smask instanceof PDFName && smask.decodeText() === 'None')) return true;
+      const group = dict.lookup(PDF_NAME_GROUP);
+      if (group instanceof PDFDict && isTransparencyGroupDict(group)) return true;
+      const subtype = dict.lookup(PDF_NAME_SUBTYPE);
+      if (subtype instanceof PDFName && subtype.decodeText() === 'Form') {
+        const subResources = dict.lookupMaybe(PDF_NAME_RESOURCES, PDFDict);
+        if (subResources !== undefined && resourcesHaveTransparency(doc, subResources, visited)) return true;
+      }
+    }
+  }
+
+  const patterns = resources.lookupMaybe(PDF_NAME_PATTERN, PDFDict);
+  if (patterns !== undefined) {
+    for (const value of patterns.values()) {
+      const resolved = doc.context.lookup(value);
+      const dict = resolved instanceof PDFStream
+        ? resolved.dict
+        : resolved instanceof PDFDict
+          ? resolved
+          : undefined;
+      if (dict === undefined || visited.has(dict)) continue;
+      visited.add(dict);
+      const group = dict.lookup(PDF_NAME_GROUP);
+      if (group instanceof PDFDict && isTransparencyGroupDict(group)) return true;
+      const subResources = dict.lookupMaybe(PDF_NAME_RESOURCES, PDFDict);
+      if (subResources !== undefined && resourcesHaveTransparency(doc, subResources, visited)) return true;
+    }
+  }
+
+  return false;
+};
+
+const pageUsesTransparency = (page: PDFPage): boolean => {
+  const resources = page.node.Resources();
+  return resourcesHaveTransparency(page.doc, resources, new Set<PDFObject>());
+};
+
 /**
  * 청크 PDF 문서를 생성한다 — 면 수가 `chunkPages`에 도달하면 저장·해제하고
  * 이 함수로 새로 만든다. pdf-lib은 문서 전체를 힙에 유지하므로, 청크 교체가
@@ -901,7 +1015,9 @@ const drawImageItems = async (
               outputIntentProfileId: x4.context.outputIntentProfileId,
               outputIntentIccProfile: x4.context.outputIntentIccProfile,
               spotColorPolicy: x4.context.spotColorPolicy,
-              ...(x4.context.profile === 'pdfx1a' && { profile: 'pdfx1a' as const }),
+              profile: x4.context.profile,
+              assumeSrgbForUntaggedRgb: x4.context.assumeSrgbForUntaggedRgb,
+              rejectLegacyAi: x4.context.rejectLegacyAi,
             },
           },
         }),
@@ -1455,6 +1571,8 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
       spotColorPolicy: pdfxMode.spotColorPolicy ?? 'convert-to-process',
       missingGlyphPolicy: pdfxMode.missingGlyphPolicy ?? 'error',
       missingFontPolicy: pdfx !== undefined ? pdfx.missingFontPolicy ?? 'fallback' : 'fallback',
+      assumeSrgbForUntaggedRgb: (pdfx?.assumeSrgbForUntaggedRgb ?? pdfx1a?.assumeSrgbForUntaggedRgb) ?? true,
+      rejectLegacyAi: (pdfx?.rejectLegacyAi ?? pdfx1a?.rejectLegacyAi) ?? false,
       nextFontTag: deriveFontTagOffset(pdfxMode.documentKey ?? pdfxMode.documentTitle),
       warnedMissingFonts: new Set<string>(),
     };
@@ -1594,6 +1712,19 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
           bleedMarks: wantBleedMarks,
           ...(internalSeamXMmList !== undefined && { internalSeamXMmList }),
         });
+      }
+      if (
+        x4ctx !== undefined
+        && x4ctx.profile === 'pdfx4'
+        && page.node.get(PDF_NAME_GROUP) === undefined
+        && pageUsesTransparency(page)
+      ) {
+        const groupDict = pdfDoc.context.obj({
+          Type: PDFName.of('Group'),
+          S: PDF_NAME_TRANSPARENCY,
+          CS: PDFName.of('DeviceCMYK'),
+        });
+        page.node.set(PDF_NAME_GROUP, groupDict);
       }
       if (x4ctx !== undefined) {
         // pdf-lib may materialize an empty /Annots [] on a page; remove it in PDF/X-4 mode.

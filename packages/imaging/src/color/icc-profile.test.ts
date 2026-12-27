@@ -826,3 +826,19 @@ describe('hasIccTag — 태그 시그니처 존재 여부', () => {
     expect(hasIccTag(pastEnd, 'A2B1')).toBe(false);
   });
 });
+
+describe('hasIccTag — 4-byte alignment', () => {
+  it('rejects a tag record whose offset is not 4-byte aligned', () => {
+    const makeProfile = (tagOffset: number): Uint8Array => {
+      const bytes = Buffer.alloc(200);
+      bytes.writeUInt32BE(200, 0);
+      bytes.writeUInt32BE(1, 128);
+      bytes.write('A2B1', 132, 'latin1');
+      bytes.writeUInt32BE(tagOffset, 136);
+      bytes.writeUInt32BE(4, 140);
+      return bytes;
+    };
+    expect(hasIccTag(makeProfile(145), 'A2B1')).toBe(false);
+    expect(hasIccTag(makeProfile(144), 'A2B1')).toBe(true);
+  });
+});

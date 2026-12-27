@@ -730,3 +730,188 @@ describe('PR-01: standard sRGB ICC profile & assumeSrgbForUntaggedRgb', () => {
     expect((warning?.[1] as Record<string, unknown>).assumeSrgbForUntaggedRgb).toBe(false);
   });
 });
+
+describe('WP-10 ~ WP-13: raster alpha, legacy .ai/.ps, grayscale, EXIF, multi-frame, depth, custom sRGB', () => {
+  it('WP-10: pdfx1a flattens alpha before colour conversion and pdfx4 preserves alpha', () => {
+    const x1a = buildRasterPdfx4Steps({
+      inputPath: '/in.tif',
+      outputPath: '/out.pdf',
+      dpi: 300,
+      stripIcc: false,
+      profile: 'pdfx1a',
+    })[0];
+    const args: readonly string[] = x1a ?? [];
+    const autoIndex = args.indexOf('-auto-orient');
+    const bgIndex = args.indexOf('-background');
+    const csIndex = args.indexOf('-colorspace');
+    expect(args[3]).toMatch(/\/in\.tif\[0\]$/);
+    expect(autoIndex).toBe(4);
+    expect(bgIndex).toBeGreaterThan(autoIndex);
+    expect(args.slice(bgIndex, bgIndex + 6)).toEqual([
+      '-background',
+      'white',
+      '-alpha',
+      'remove',
+      '-alpha',
+      'off',
+    ]);
+    expect(bgIndex).toBeLessThan(csIndex);
+
+    const x4: readonly string[] = buildRasterPdfx4Steps({
+      inputPath: '/in.tif',
+      outputPath: '/out.pdf',
+      dpi: 300,
+      stripIcc: false,
+      profile: 'pdfx4',
+    })[0] ?? [];
+    expect(x4).not.toContain('-alpha');
+    expect(x4).not.toContain('-background');
+  });
+
+  it('WP-11: routes .ps and legacy non-PDF .ai through Ghostscript and honors rejectLegacyAi', async () => {
+    const outPath = join(testOutDir, 'legacy-routing.pdf');
+    mocks.calls.length = 0;
+    await convertImageToPdf('/in.ps', outPath, 300);
+    expect(mocks.calls[0]?.command).toBe('gs');
+    expect(mocks.calls[0]?.args).toContain('-dEPSCrop');
+    expect(mocks.calls.some((c) => c.command === 'magick')).toBe(false);
+
+    const aiPath = join(testOutDir, 'legacy.ai');
+    await writeFile(aiPath, 'legacy Adobe Illustrator without PDF header');
+    mocks.calls.length = 0;
+    mocks.warnCalls.length = 0;
+    await expect(convertImageToPdf(aiPath, outPath, 300, {
+      pdfx4: {
+        outputIntentProfileId: OUTPUT_INTENT_ID,
+        outputIntentIccProfile: ICC_BYTES,
+        rejectLegacyAi: true,
+      },
+    })).rejects.toThrow('R-ARTWORK-LEGACY-AI: Legacy non-PDF .ai artwork is rejected in PDF/X mode');
+    expect(mocks.calls).toHaveLength(0);
+
+    mocks.calls.length = 0;
+    mocks.warnCalls.length = 0;
+    await convertImageToPdf(aiPath, outPath, 300, {
+      pdfx4: {
+        outputIntentProfileId: OUTPUT_INTENT_ID,
+        outputIntentIccProfile: ICC_BYTES,
+        rejectLegacyAi: false,
+      },
+    });
+    expect(mocks.calls[0]?.command).toBe('gs');
+    expect(mocks.calls[0]?.args).toContain('-dEPSCrop');
+    expect(mocks.calls.some((c) => c.command === 'magick')).toBe(false);
+    expect(mocks.warnCalls.some((call) =>
+      (call[1] as Record<string, unknown> | undefined)?.code === 'R-ARTWORK-LEGACY-AI'
+    )).toBe(true);
+  });
+
+  it('WP-12: preserves DeviceGray for unprofiled grayscale and adds -auto-orient to both branches', async () => {
+    const outPath = join(testOutDir, 'gray-preserve.pdf');
+    mocks.impl = async (command, args) => {
+      if (command === 'magick' && args[0] === 'identify') {
+        return { stdout: '\nGray', stderr: '' };
+      }
+      await writeMockOutput(command, args);
+      return { stdout: '', stderr: '' };
+    };
+    await convertImageToPdf('/in.tif', outPath, 300, {
+      pdfx4: { outputIntentProfileId: OUTPUT_INTENT_ID, outputIntentIccProfile: ICC_BYTES },
+    });
+    const convertCall = mocks.calls.find((call) => call.command === 'magick' && call.args.includes('-compress'));
+    const args = convertCall?.args ?? [];
+    expect(args).toContain('-colorspace');
+    expect(args).toContain('Gray');
+    expect(args).not.toContain('CMYK');
+    const inputIdx = args.findIndex((token) => token.endsWith('/in.tif[0]'));
+    expect(args[inputIdx + 1]).toBe('-auto-orient');
+
+    mocks.calls.length = 0;
+    await convertImageToPdf('/in.tif', outPath, 300);
+    const nonX4 = mocks.calls[0]?.args ?? [];
+    const nonX4InputIdx = nonX4.findIndex((token) => token.endsWith('/in.tif[0]'));
+    expect(nonX4[nonX4InputIdx + 1]).toBe('-auto-orient');
+  });
+
+  it('WP-13: emits -depth 8 before compression in every raster PDF/X step branch', () => {
+    for (const steps of [
+      buildRasterPdfx4Steps({ inputPath: '/in.tif', outputPath: '/out.pdf', dpi: 300, stripIcc: true }),
+      buildRasterPdfx4Steps({ inputPath: '/in.tif', outputPath: '/out.pdf', dpi: 300, stripIcc: false }),
+      buildRasterPdfx4Steps({
+        inputPath: '/in.tif',
+        outputPath: '/out.pdf',
+        dpi: 300,
+        stripIcc: false,
+        colorConvert: { inputIccPath: '/in.icc', outputIccPath: '/out.icc' },
+      }),
+    ]) {
+      const args: readonly string[] = steps[0] ?? [];
+      const depthIndex = args.indexOf('-depth');
+      expect(depthIndex).toBeGreaterThan(-1);
+      expect(args[depthIndex + 1]).toBe('8');
+      expect(depthIndex).toBeLessThan(args.indexOf('-compress'));
+    }
+  });
+
+  it('WP-13: warns for multi-frame non-PSD rasters and not for single-frame or PSD', async () => {
+    const outPath = join(testOutDir, 'multiframe.pdf');
+    const runWithFrames = async (inputPath: string, frames: string) => {
+      mocks.calls.length = 0;
+      mocks.warnCalls.length = 0;
+      mocks.impl = async (command, args) => {
+        if (command === 'magick' && args[0] === 'identify') {
+          return { stdout: `\nGray\n${frames}`, stderr: '' };
+        }
+        await writeMockOutput(command, args);
+        return { stdout: '', stderr: '' };
+      };
+      await convertImageToPdf(inputPath, outPath, 300, {
+        pdfx4: { outputIntentProfileId: OUTPUT_INTENT_ID, outputIntentIccProfile: ICC_BYTES },
+      });
+    };
+
+    await runWithFrames('/in.tif', '3');
+    expect(mocks.warnCalls.some((call) =>
+      String(call[0]) === 'Multi-frame raster image detected; only first frame [0] will be embedded'
+    )).toBe(true);
+
+    await runWithFrames('/in.psd', '3');
+    expect(mocks.warnCalls.some((call) =>
+      String(call[0]) === 'Multi-frame raster image detected; only first frame [0] will be embedded'
+    )).toBe(false);
+
+    await runWithFrames('/in.tif', '1');
+    expect(mocks.warnCalls.some((call) =>
+      String(call[0]) === 'Multi-frame raster image detected; only first frame [0] will be embedded'
+    )).toBe(false);
+  });
+
+  it('WP-13: rejects invalid or non-RGB custom srgbIccProfile before running external commands', async () => {
+    mocks.calls.length = 0;
+    await expect(convertImageToPdf('/in.tif', '/out.pdf', 300, {
+      pdfx4: {
+        outputIntentProfileId: OUTPUT_INTENT_ID,
+        outputIntentIccProfile: ICC_BYTES,
+        srgbIccProfile: new Uint8Array([1, 2, 3, 4]),
+      },
+    })).rejects.toThrow(/Invalid custom sRGB ICC profile/);
+    expect(mocks.calls).toHaveLength(0);
+
+    mocks.calls.length = 0;
+    await expect(convertImageToPdf('/in.tif', '/out.pdf', 300, {
+      pdfx4: {
+        outputIntentProfileId: OUTPUT_INTENT_ID,
+        outputIntentIccProfile: ICC_BYTES,
+        srgbIccProfile: ICC_BYTES,
+      },
+    })).rejects.toThrow(/expected colour space RGB/);
+    expect(mocks.calls).toHaveLength(0);
+  });
+
+  it('WP-14: getStandardSrgbIccProfile returns an isolated copy', () => {
+    const first = getStandardSrgbIccProfile();
+    const expectedFirstByte = first[0];
+    first[0] = 0xff;
+    expect(getStandardSrgbIccProfile()[0]).toBe(expectedFirstByte);
+  });
+});
