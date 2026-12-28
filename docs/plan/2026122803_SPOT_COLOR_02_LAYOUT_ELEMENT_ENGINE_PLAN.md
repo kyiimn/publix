@@ -305,8 +305,8 @@ node scripts/verify-canvas-parity.mjs
 | WU | 상태 | 구현 내역 및 테스트 |
 | --- | --- | --- |
 | WU-XP3-01 | ✅ 완료 | `color-references.ts` `visitDocumentColorSlots`의 `inkManager.inks` 이름 매핑을 2-pass로 변경해 생존 키가 remap 소스보다 우선하고 self-alias(`aliasTo === nextKey`)를 제거했으며 매핑 엔트리를 1회만 계산해 중복 호출을 방지. `color-references.test.ts`에 생존 키 우선(치환/병합)·self-alias 제거 테스트 추가 및 레거시 기대값 갱신. |
-| WU-XP3-02 | ✅ 완료 | `color-references.ts` `renameColorInDocumentData`가 `linkedExternal: true`이고 `spotName`이 없는 엔트리에 원본 `spotName = from`을 보존해 findUnusedSwatches 중복 오탐을 방지. linkedExternal rename/findUnusedSwatches 회귀 테스트 추가. |
-| WU-XP3-03 | ✅ 완료 | `book-sync.ts` `planInkManager`가 명시적 `undefined` 소스 잉크를 무시하고 `validColorNames`로 유효하지 않은 `aliasTo`를 제거(댕글링 alias 방지); `planDocumentSyncEvents`가 `planColors` 결과와 `buildValidColorNames`를 전달. `book-sync.test.ts`에 undefined 소스 잉크 보존·댕글링 aliasTo 정리 테스트 추가. |
+| WU-XP3-02 | ✅ 완료 | `book-sync.ts` `planInkManager`가 명시적 `undefined` 소스 잉크를 무시하고 `validColorNames`로 유효하지 않은 `aliasTo`를 제거(댕글링 alias 방지); `planDocumentSyncEvents`가 `planColors` 결과와 `buildValidColorNames`를 전달. `book-sync.test.ts`에 undefined 소스 잉크 보존·댕글링 aliasTo 정리 테스트 추가. |
+| WU-XP3-03 | ✅ 완료 | `color-references.ts` `renameColorInDocumentData`가 `linkedExternal: true`이고 `spotName`이 없는 엔트리에 원본 `spotName = from`을 보존해 findUnusedSwatches 중복 오탐을 방지. linkedExternal rename/findUnusedSwatches 회귀 테스트 추가. |
 | WU-XP3-04 | ✅ 완료 | `components/layout/td.element.ts` `backgroundOverprint`/`diagonalOverprint` setter가 불리언이 아닌 값을 무시하도록 가드. |
 
 #### 6.7.1 검증 결과 (2026122815 Layout)
