@@ -17,7 +17,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   };
 });
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
-import fontkit from '@pdf-lib/fontkit';
+import { pdfLibFontkit } from './fontkit-adapter.js';
 import { mergePdfs, parseChunkXref } from './merge-pdfs.js';
 import { formatClassicXrefEntry, FREE_XREF_ENTRY, parseClassicXrefFromBuffer } from './classic-xref-reader.js';
 import { getDictEntry, parseTokensToObject } from './pdf-object-tree.js';
@@ -55,7 +55,7 @@ const createTempDir = async (): Promise<string> => {
  */
 const createChunkPdf = async (pageWidths: number[]): Promise<string> => {
   const pdfDoc = await PDFDocument.create();
-  pdfDoc.registerFontkit(fontkit);
+  pdfDoc.registerFontkit(pdfLibFontkit);
   const font = await pdfDoc.embedFont(FONT_BYTES, { subset: true });
   pageWidths.forEach((width, index) => {
     const page = pdfDoc.addPage([width, 100]);

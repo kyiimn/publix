@@ -3,7 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, cmyk } from 'pdf-lib';
-import fontkit from '@pdf-lib/fontkit';
+import { pdfLibFontkit } from '../fontkit-adapter.js';
 import {
   evaluateFontGlyphWidths,
   extractCffGlyphWidths,
@@ -415,7 +415,7 @@ const makeEmbeddedFontDoc = async (
   onDoc?: (doc: PDFDocument) => void,
 ): Promise<PDFDocument> => {
   const doc = await PDFDocument.create();
-  doc.registerFontkit(fontkit);
+  doc.registerFontkit(pdfLibFontkit);
   const page = doc.addPage([100, 100]);
   const font = await doc.embedFont(FONT_BYTES, { subset: true, customName: 'ABCDEF+KMIBMyoungjo' });
   page.drawText('가', { x: 10, y: 10, font, size: 12, color: cmyk(0, 0, 0, 1) });

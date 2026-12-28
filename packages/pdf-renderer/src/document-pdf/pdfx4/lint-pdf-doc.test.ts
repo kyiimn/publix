@@ -13,7 +13,7 @@ import {
   cmyk,
   rgb,
 } from 'pdf-lib';
-import fontkit from '@pdf-lib/fontkit';
+import { pdfLibFontkit } from '../fontkit-adapter.js';
 import { getIccProfileId } from '@publix/imaging';
 import type { RuleViolation } from './rules.js';
 
@@ -101,14 +101,14 @@ describe('lintPdfx4ArtworkFile — 스니펫 린트', () => {
 
   it('임베드 폰트는 통과하고 pdf-lib 기본 서브셋 태그 없음은 R-FONT-NAME 위반이다', async () => {
     const doc = await PDFDocument.create();
-    doc.registerFontkit(fontkit);
+    doc.registerFontkit(pdfLibFontkit);
     const page = doc.addPage([100, 100]);
     const font = await doc.embedFont(FONT_BYTES, { subset: true, customName: 'ABCDEF+KMIBMyoungjo' });
     page.drawText('가', { x: 10, y: 10, font, size: 12, color: cmyk(0, 0, 0, 1) });
     await expect(lintDoc(doc)).resolves.toEqual([]);
 
     const badDoc = await PDFDocument.create();
-    badDoc.registerFontkit(fontkit);
+    badDoc.registerFontkit(pdfLibFontkit);
     const badPage = badDoc.addPage([100, 100]);
     const badFont = await badDoc.embedFont(FONT_BYTES, { subset: true });
     badPage.drawText('가', { x: 10, y: 10, font: badFont, size: 12, color: cmyk(0, 0, 0, 1) });
@@ -285,7 +285,7 @@ describe('lintPdfx4ArtworkFile — 스니펫 린트', () => {
 
   it('임베드 폰트로 CID 0 및 CIDToGIDMap GID 0·미지원 인코딩을 잡는다', async () => {
     const doc = await PDFDocument.create();
-    doc.registerFontkit(fontkit);
+    doc.registerFontkit(pdfLibFontkit);
     const page = doc.addPage([100, 100]);
     const font = await doc.embedFont(FONT_BYTES, { subset: true, customName: 'ABCDEF+KMIBMyoungjo' });
     page.drawText('가', { x: 10, y: 10, font, size: 12, color: cmyk(0, 0, 0, 1) });
@@ -298,7 +298,7 @@ describe('lintPdfx4ArtworkFile — 스니펫 린트', () => {
     expect(violations.filter((v) => v.ruleId === 'R-NOTDEF')).toHaveLength(2);
 
     const unsupportedDoc = await PDFDocument.create();
-    unsupportedDoc.registerFontkit(fontkit);
+    unsupportedDoc.registerFontkit(pdfLibFontkit);
     const page2 = unsupportedDoc.addPage([100, 100]);
     const font2 = await unsupportedDoc.embedFont(FONT_BYTES, { subset: true, customName: 'ABCDEF+KMIBMyoungjo' });
     page2.drawText('가', { x: 10, y: 10, font: font2, size: 12, color: cmyk(0, 0, 0, 1) });
@@ -362,7 +362,7 @@ describe('lintPdfx4ArtworkFile — 스니펫 린트', () => {
   it('TJ / \' / " 연산자의 실제 코드와 단순 폰트 Differences·maxp.numGlyphs 범위 초과를 end-to-end로 검증한다', async () => {
     // 1. TJ, ', " with CID 0 vs valid CID 1 on embedded CIDFontType2
     const doc = await PDFDocument.create();
-    doc.registerFontkit(fontkit);
+    doc.registerFontkit(pdfLibFontkit);
     const page = doc.addPage([100, 100]);
     const font = await doc.embedFont(FONT_BYTES, { subset: true, customName: 'ABCDEF+KMIBMyoungjo' });
     page.drawText('가', { x: 10, y: 10, font, size: 12, color: cmyk(0, 0, 0, 1) });

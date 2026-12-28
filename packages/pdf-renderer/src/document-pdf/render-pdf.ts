@@ -39,7 +39,7 @@ import {
   setTextMatrix,
   showText,
 } from 'pdf-lib';
-import fontkit from '@pdf-lib/fontkit';
+import { pdfLibFontkit } from './fontkit-adapter.js';
 import type { PrintPostData, PrintPostDataChar, FrameData, ImageData, TextFrameData, TableCellData, TableData, FrameBorderStyle } from 'layout-element/engine';
 import { resolveEffectiveCornerRadii, hasNonZeroCornerRadius, resolveLineStyle } from 'layout-element/engine';
 import { overlayImageOnPdf } from './overlay-image.js';
@@ -47,6 +47,7 @@ import { readContentOperations } from './pdf-content-reader.js';
 import type { FontEntry, RealImageInfo } from './types.js';
 import type { PageCrossPageSnippet, PagePostData, ExtractedSpreadRecord } from './extract-post-data.js';
 import { mergePdfs } from './merge-pdfs.js';
+import { normalizeEmbeddedCidType0Fonts } from './normalize-cid-type0-fonts.js';
 import {
   MM_TO_PT,
   PRINT_MARK_MARGIN_MM,
@@ -304,9 +305,10 @@ const DEFAULT_RENDER_CHUNK_PAGES = 50;
  * Detects whether a TrueType/OpenType font binary contains a given SFNT table
  * (e.g. `fvar` for variable fonts).
  *
- * `@pdf-lib/fontkit@1.1.1` corrupts the `glyf` table (odd-length byte
- * misalignment, missing/garbled glyphs in Ghostscript and RIPs) when subsetting
- * variable TrueType fonts such as `PretendardVariable.ttf`.
+ * Variable fonts are embedded in full (`subset: false`) as a safety net against
+ * `glyf` table corruption (odd-length byte misalignment, missing/garbled glyphs
+ * in Ghostscript and RIPs) when subsetting variable TrueType/OpenType fonts
+ * such as `PretendardVariable.ttf`.
  *
  * @param bytes - Raw font file bytes.
  * @param tableTag - Four-character ASCII SFNT table tag.
@@ -359,9 +361,9 @@ const embedFonts = async (
     const key = buildFontKey(entry.family);
     if (cache.has(key)) continue;
     const buffer = Buffer.from(entry.base64Data, 'base64');
-    // Variable TTF subsetting in @pdf-lib/fontkit@1.1.1 silently corrupts the
-    // `glyf` table (odd length, 1-byte misalignment, missing glyphs in RIPs).
-    // Embed variable fonts in full instead of subsetting them.
+    // Variable font subsetting can corrupt the `glyf` table (odd length, 1-byte
+    // misalignment, missing glyphs in RIPs). Keep variable fonts in full
+    // (`subset: false`) as a safety net.
     const isVariableFont = hasSfntTable(buffer, 'fvar');
     const shouldSubset = !isVariableFont;
     if (isVariableFont) {
@@ -883,7 +885,7 @@ const createChunkDocument = async (
   x4ctx?: Pdfx4RenderContext,
 ): Promise<{ pdfDoc: PDFDocument; fontCache: FontCache; charSets: Map<PDFFont, ReadonlySet<number>> }> => {
   const pdfDoc = await PDFDocument.create();
-  pdfDoc.registerFontkit(fontkit);
+  pdfDoc.registerFontkit(pdfLibFontkit);
   logger.log('Embedding fonts', { count: fonts.length });
   const { cache, charSets } = await embedFonts(pdfDoc, fonts, x4ctx);
   return { pdfDoc, fontCache: cache, charSets };
@@ -1767,6 +1769,8 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
   const flushChunk = async (): Promise<void> => {
     const chunkPath = path.join(outputDir, `step4-chunk-${renderId}-${chunkPaths.length}.pdf`);
     chunkPaths.push(chunkPath);
+    await pdfDoc.flush();
+    normalizeEmbeddedCidType0Fonts(pdfDoc);
     const pdfBytes = await pdfDoc.save({ useObjectStreams: false });
     await writeFile(chunkPath, pdfBytes);
   };

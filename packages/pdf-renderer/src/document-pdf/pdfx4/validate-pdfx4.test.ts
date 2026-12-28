@@ -17,7 +17,7 @@ import {
   cmyk,
   type PDFObject,
 } from 'pdf-lib';
-import fontkit from '@pdf-lib/fontkit';
+import { pdfLibFontkit } from '../fontkit-adapter.js';
 import { buildPdfx4XmpMetadata, createPdfx4DocumentId } from './xmp-metadata.js';
 import { stampPdfx4 } from './stamp-pdfx4.js';
 import { formatPdfx4Violations, validatePdfx4, type Pdfx4Violation } from './validate-pdfx4.js';
@@ -66,7 +66,7 @@ const makeBasePdfBytes = async (options: {
   onDoc?: (doc: PDFDocument) => Promise<void> | void;
 }): Promise<Uint8Array> => {
   const doc = await PDFDocument.create();
-  doc.registerFontkit(fontkit);
+  doc.registerFontkit(pdfLibFontkit);
   const page = doc.addPage([200, 100]);
   if (options.trimBox !== false) page.setTrimBox(0, 0, 200, 100);
   const font = await doc.embedFont(FONT_BYTES, { subset: true, customName: 'ABCDEF+KMIBMyoungjo' });
