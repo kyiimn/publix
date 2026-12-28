@@ -19,9 +19,15 @@ type FontkitSubsetLike = {
   encodeStream?: () => Readable;
 };
 
+type FontkitGlyphLike = {
+  id?: number;
+  codePoints?: number[];
+};
+
 type FontkitFontLike = {
   createSubset?: () => FontkitSubsetLike;
   getVariation?: (...args: unknown[]) => unknown;
+  getGlyph?: (glyphId: number, codePoints?: number[]) => FontkitGlyphLike | null | undefined;
   fonts?: unknown[];
   cff?: unknown;
 };
@@ -69,6 +75,33 @@ export const attachEncodeStream = <T extends FontkitSubsetLike>(
   return subset as T & { encodeStream: () => Readable };
 };
 
+const codePointsEqual = (
+  a: readonly number[] | undefined,
+  b: readonly number[],
+): boolean => {
+  if (a === undefined || a.length !== b.length) return false;
+  for (let i = 0; i < b.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+};
+
+/**
+ * Returns a thin prototype-inheriting view of `glyph` with `codePoints` bound
+ * to the caller's requested code points without mutating fontkit's internal cache.
+ */
+const withCodePoints = <T extends FontkitGlyphLike>(
+  glyph: T,
+  codePoints: readonly number[],
+): T => Object.create(glyph, {
+  codePoints: {
+    value: [...codePoints],
+    enumerable: true,
+    configurable: true,
+    writable: false,
+  },
+}) as T;
+
 const wrapFontObject = <T>(font: T): T => {
   if (font === null || typeof font !== 'object') return font;
   const record = font as Record<PropertyKey, unknown> & FontkitFontLike;
@@ -113,6 +146,29 @@ const wrapFontObject = <T>(font: T): T => {
       writable: true,
       value(this: FontkitFontLike, ...args: unknown[]) {
         return wrapFontObject(origGetVariation.apply(this, args));
+      },
+    });
+  }
+
+  const origGetGlyph = record.getGlyph;
+  if (typeof origGetGlyph === 'function') {
+    Object.defineProperty(record, 'getGlyph', {
+      configurable: true,
+      enumerable: false,
+      writable: true,
+      value(this: FontkitFontLike, glyphId: number, codePoints?: number[]) {
+        const glyph = origGetGlyph.call(this, glyphId, codePoints);
+        if (
+          glyph !== null
+          && glyph !== undefined
+          && typeof glyph === 'object'
+          && Array.isArray(codePoints)
+          && codePoints.length > 0
+          && !codePointsEqual(glyph.codePoints, codePoints)
+        ) {
+          return withCodePoints(glyph, codePoints);
+        }
+        return glyph;
       },
     });
   }

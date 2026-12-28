@@ -340,6 +340,24 @@ const hasSfntTable = (bytes: Uint8Array, tableTag: string): boolean => {
   return false;
 };
 
+const SFNT_TAG_TTCF = 0x74746366; // 'ttcf' (TrueType/OpenType Font Collection)
+
+/**
+ * Detects TrueType/OpenType Font Collection headers (`ttcf`, `.ttc`/`.otc`).
+ *
+ * `pdf-lib@1.17.1` requires a single font binary and cannot directly embed
+ * a `FontCollection` returned by `fontkit.create()`.
+ *
+ * @param bytes - Raw font file bytes.
+ * @returns True when `bytes` begins with the `ttcf` collection magic tag.
+ * @throws This function does not throw.
+ */
+const isFontCollectionHeader = (bytes: Uint8Array): boolean => {
+  if (bytes.byteLength < 4) return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return view.getUint32(0, false) === SFNT_TAG_TTCF;
+};
+
 /**
  * Embeds all unique font entries into a chunk `PDFDocument`, assigning unique
  * uppercase subset prefixes in PDF/X-4 mode.
@@ -361,6 +379,11 @@ const embedFonts = async (
     const key = buildFontKey(entry.family);
     if (cache.has(key)) continue;
     const buffer = Buffer.from(entry.base64Data, 'base64');
+    if (isFontCollectionHeader(buffer)) {
+      throw new Error(
+        `Unsupported font collection (.ttc/.otc) for family "${entry.family}"; extract a single .ttf or .otf font file instead`,
+      );
+    }
     // Variable font subsetting can corrupt the `glyf` table (odd length, 1-byte
     // misalignment, missing glyphs in RIPs). Keep variable fonts in full
     // (`subset: false`) as a safety net.

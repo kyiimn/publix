@@ -291,6 +291,19 @@ describe('WU-OTF-06: renderPdf OTF (CFF) PDF/X-4 · PDF/X-1a E2E', () => {
     assertValidCffHeader(bytes);
   });
 
+  it('rejects TrueType/OpenType font collections (.ttc/.otc) with a clear error', async () => {
+    const intent = await makeIntent();
+    const outputDir = await makeOutputDir('render-otf-ttc-');
+    const ttcBytes = Buffer.from('ttcf\x00\x01\x00\x00\x00\x00\x00\x01', 'latin1');
+    await expect(renderPdf({
+      outputDir,
+      fonts: [makeFontEntry(ttcBytes, 'TestCollection')],
+      realImages: new Map(),
+      pdfx: { outputIntent: intent, documentTitle: 'ttc-reject' },
+      pages: makePages('A', 'TestCollection')(),
+    })).rejects.toThrow(/Unsupported font collection \(\.ttc\/\.otc\) for family "TestCollection"/);
+  });
+
   const realFontTest = TEST_OTF_FONT_PATH !== undefined && TEST_OTF_FONT_PATH.trim().length > 0
     ? it
     : it.skip;

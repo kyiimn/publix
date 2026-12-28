@@ -9,6 +9,7 @@ import {
 } from 'pdf-lib';
 import { normalizeEmbeddedCidType0Fonts } from './normalize-cid-type0-fonts.js';
 import { buildMinimalCff } from './__test__/ttf-fixture.js';
+import { buildMinimalCidKeyedOtf } from './__test__/otf-fixture.js';
 
 const buildOttoWithTable = (tag: string, data: Uint8Array): Uint8Array => {
   const headerSize = 12 + 16;
@@ -152,5 +153,28 @@ describe('WU-OTF-04: normalizeEmbeddedCidType0Fonts', () => {
     expect(doc.context.lookup(fontFile3Ref)).toBe(before);
     if (!(before instanceof PDFRawStream)) throw new Error('expected PDFRawStream');
     expect(Buffer.from(inflateSync(before.contents)).equals(Buffer.from(cff2Bytes))).toBe(true);
+  });
+
+  it('fails fast when a non-subset CID-keyed OTF has a non-identity CID-to-GID charset', async () => {
+    const nonIdentityOtf = buildMinimalCidKeyedOtf({ cidOffset: 100 });
+    const { doc } = await makeFontDoc({
+      subtype: 'CIDFontType0',
+      fontFile3Bytes: nonIdentityOtf,
+    });
+    expect(() => normalizeEmbeddedCidType0Fonts(doc)).toThrow(
+      /non-identity CID-to-GID mapping.*CID 101 !== GID 1/,
+    );
+  });
+
+  it('extracts a non-subset CID-keyed OTF when the charset is identity (CID === GID)', async () => {
+    const identityOtf = buildMinimalCidKeyedOtf();
+    const { doc } = await makeFontDoc({
+      subtype: 'CIDFontType0',
+      fontFile3Bytes: identityOtf,
+    });
+    expect(normalizeEmbeddedCidType0Fonts(doc)).toEqual({
+      strippedCidToGidMaps: 1,
+      extractedCffStreams: 1,
+    });
   });
 });

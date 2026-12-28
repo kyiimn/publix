@@ -19,6 +19,8 @@ import { buildCmapFormat4, buildCmapTable } from './simple-font-fixtures.js';
 export type MinimalCidKeyedOtfOptions = {
   /** Include a dummy `fvar` table so variable-font non-subset paths can be tested. */
   withFvar?: boolean;
+  /** Offset added to charset CID values (`GID 1 → CID 1+offset`, `GID 2 → CID 2+offset`; default 0). */
+  cidOffset?: number;
 };
 
 const CFF_STANDARD_STRING_COUNT = 391;
@@ -85,19 +87,22 @@ const buildTopDict = (offsets: {
   charStringsOffset: number;
   fdArrayOffset: number;
   fdSelectOffset: number;
-}): Uint8Array => Uint8Array.from([
+}, cidCount = CFF_CID_COUNT): Uint8Array => Uint8Array.from([
   ...encodeInt5(CFF_ROS_ADOBE_SID),
   ...encodeInt5(CFF_ROS_IDENTITY_SID),
   ...encodeInt5(0),
   12, 30,
   ...encodeInt5(offsets.charsetOffset), 15,
   ...encodeInt5(offsets.charStringsOffset), 17,
-  ...encodeInt5(CFF_CID_COUNT), 12, 34,
+  ...encodeInt5(cidCount), 12, 34,
   ...encodeInt5(offsets.fdArrayOffset), 12, 36,
   ...encodeInt5(offsets.fdSelectOffset), 12, 37,
 ]);
 
-const buildCidKeyedCff = (): Uint8Array => {
+const buildCidKeyedCff = (cidOffset = 0): Uint8Array => {
+  const cid1 = 1 + cidOffset;
+  const cid2 = 2 + cidOffset;
+  const cidCount = Math.max(3, 3 + cidOffset);
   const header = [1, 0, 4, 1];
   const nameIndex = buildCffIndex([Buffer.from('TestCidOtf', 'latin1')]);
   const stringIndex = buildCffIndex([
@@ -115,7 +120,7 @@ const buildCidKeyedCff = (): Uint8Array => {
     charStringsOffset: 0,
     fdArrayOffset: 0,
     fdSelectOffset: 0,
-  })]);
+  }, cidCount)]);
   const prefixLength = header.length
     + nameIndex.length
     + topIndexPlaceholder.length
@@ -150,8 +155,8 @@ const buildCidKeyedCff = (): Uint8Array => {
 
   const charsetTable = Uint8Array.from([
     0,
-    0, 1,
-    0, 2,
+    (cid1 >> 8) & 0xff, cid1 & 0xff,
+    (cid2 >> 8) & 0xff, cid2 & 0xff,
   ]);
   const charsetOffset = cursor;
 
@@ -160,7 +165,7 @@ const buildCidKeyedCff = (): Uint8Array => {
     charStringsOffset,
     fdArrayOffset,
     fdSelectOffset,
-  })]);
+  }, cidCount)]);
   return concatBytes(
     header,
     nameIndex,
@@ -343,13 +348,13 @@ const buildOttoSfnt = (tables: ReadonlyArray<{ tag: string; data: Uint8Array }>)
 /**
  * Builds a minimal valid CID-keyed OpenType-CFF (`OTTO`) font fixture.
  *
- * @param options - Optional `fvar` table inclusion.
+ * @param options - Optional `fvar` table inclusion and charset CID offset.
  * @returns Complete OpenType-CFF font bytes.
  * @throws This function does not throw.
  */
 export const buildMinimalCidKeyedOtf = (options: MinimalCidKeyedOtfOptions = {}): Buffer => {
   const tables: Array<{ tag: string; data: Uint8Array }> = [
-    { tag: 'CFF ', data: buildCidKeyedCff() },
+    { tag: 'CFF ', data: buildCidKeyedCff(options.cidOffset ?? 0) },
     { tag: 'OS/2', data: buildOs2Table() },
     {
       tag: 'cmap',

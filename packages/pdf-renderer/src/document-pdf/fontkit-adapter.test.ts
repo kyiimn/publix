@@ -1,10 +1,27 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
+import {
+  PDFDict,
+  PDFDocument,
+  PDFName,
+  PDFRawStream,
+  decodePDFRawStream,
+} from 'pdf-lib';
 import {
   attachEncodeStream,
   createPdfLibFontkit,
   pdfLibFontkit,
 } from './fontkit-adapter.js';
+import { buildMinimalCidKeyedOtf } from './__test__/otf-fixture.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const TTF_FONT_PATH = resolve(
+  __dirname,
+  '../../../../packages/layout-element/examples/fonts/KMIBMyoungjo.ttf',
+);
 
 const collectStream = (stream: Readable): Promise<Buffer> => new Promise((resolve, reject) => {
   const parts: Buffer[] = [];
@@ -127,5 +144,132 @@ describe('WU-OTF-02: fontkit-adapter', () => {
 
   it('exports a shared pdfLibFontkit facade compatible with registerFontkit', () => {
     expect(typeof pdfLibFontkit.create).toBe('function');
+  });
+});
+
+describe('WU-FKH-02: fontkit-adapter getGlyph codePoints cache isolation', () => {
+  it('wraps getGlyph() to prevent cached empty codePoints from poisoning later code-point queries', () => {
+    const cachedGlyph = { id: 28, advanceWidth: 500, codePoints: [] as number[] };
+    let getGlyphCalls = 0;
+    const baseFont = {
+      getGlyph: () => {
+        getGlyphCalls += 1;
+        return cachedGlyph;
+      },
+    };
+    const facade = createPdfLibFontkit({ create: () => baseFont });
+    const font = facade.create(Uint8Array.from([0])) as unknown as {
+      getGlyph: (id: number, codePoints?: number[]) => {
+        id: number;
+        advanceWidth: number;
+        codePoints: number[];
+      };
+    };
+    const first = font.getGlyph(28);
+    expect(first.codePoints).toEqual([]);
+    const second = font.getGlyph(28, [97]);
+    expect(second.id).toBe(28);
+    expect(second.advanceWidth).toBe(500);
+    expect(second.codePoints).toEqual([97]);
+    expect(second).not.toBe(cachedGlyph);
+    expect(cachedGlyph.codePoints).toEqual([]);
+    expect(getGlyphCalls).toBe(2);
+  });
+
+  it('separates codePoints for different code points sharing the same GID without mutating the cache', () => {
+    const cachedGlyph = { id: 3, codePoints: [0x20] as number[] };
+    const baseFont = { getGlyph: () => cachedGlyph };
+    const facade = createPdfLibFontkit({ create: () => baseFont });
+    const font = facade.create(Uint8Array.from([0])) as unknown as {
+      getGlyph: (id: number, codePoints?: number[]) => { codePoints: number[] };
+    };
+    const nbsp = font.getGlyph(3, [0xa0]);
+    expect(nbsp.codePoints).toEqual([0xa0]);
+    expect(cachedGlyph.codePoints).toEqual([0x20]);
+    const same = font.getGlyph(3, [0x20]);
+    expect(same).toBe(cachedGlyph);
+  });
+
+  it('preserves layout codePoints and ToUnicode mapping after getGlyph cache priming (foliojs/fontkit#248)', async () => {
+    const otf = buildMinimalCidKeyedOtf();
+    const fkFont = pdfLibFontkit.create(otf) as unknown as {
+      getGlyph: (glyphId: number, codePoints?: number[]) => { codePoints: number[] };
+      layout: (text: string) => { glyphs: Array<{ id: number; codePoints: number[] }> };
+    };
+    expect(fkFont.getGlyph(1).codePoints).toEqual([]);
+    const run = fkFont.layout('A');
+    expect(run.glyphs[0]?.codePoints).toEqual([0x41]);
+
+    const doc = await PDFDocument.create();
+    doc.registerFontkit(pdfLibFontkit);
+    const page = doc.addPage([100, 100]);
+    const font = await doc.embedFont(otf, { subset: true, customName: 'AAAAAA+TestCidOtf' });
+    const embedderFont = (font as unknown as {
+      embedder?: { font?: { getGlyph?: (glyphId: number, codePoints?: number[]) => unknown } };
+    }).embedder?.font;
+    if (embedderFont?.getGlyph === undefined) throw new Error('pdf-lib embedder font missing');
+    embedderFont.getGlyph(1);
+    page.drawText('A', { x: 10, y: 50, size: 12, font });
+    const saved = await doc.save({ useObjectStreams: false });
+    const reloaded = await PDFDocument.load(saved, { updateMetadata: false });
+    let toUnicodeText: string | undefined;
+    for (const [, obj] of reloaded.context.enumerateIndirectObjects()) {
+      if (!(obj instanceof PDFDict)) continue;
+      if (obj.lookup(PDFName.of('Subtype')) !== PDFName.of('Type0')) continue;
+      const toUnicode = obj.lookup(PDFName.of('ToUnicode'));
+      if (toUnicode instanceof PDFRawStream) {
+        toUnicodeText = Buffer.from(decodePDFRawStream(toUnicode).decode()).toString('latin1');
+        break;
+      }
+    }
+    expect(toUnicodeText).toBeDefined();
+    expect(toUnicodeText).toMatch(/<0001>\s*<0041>/i);
+  });
+});
+
+describe('WU-FKH-04: fontkit metrics invariants', () => {
+  it('preserves synthetic CID-keyed OTF ascent, width, and characterSet metrics in subset and non-subset embedding', async () => {
+    const otf = buildMinimalCidKeyedOtf();
+    for (const subset of [true, false] as const) {
+      const doc = await PDFDocument.create();
+      doc.registerFontkit(pdfLibFontkit);
+      const font = await doc.embedFont(otf, {
+        subset,
+        ...(!subset && { customName: 'TestCidOtf' }),
+      });
+      expect(font.heightAtSize(10, { descender: false })).toBeCloseTo(8.8, 4);
+      expect(font.heightAtSize(10, { descender: true })).toBeCloseTo(10.0, 4);
+      expect(font.widthOfTextAtSize('A', 10)).toBeCloseTo(6.0, 4);
+      expect(font.widthOfTextAtSize('가', 10)).toBeCloseTo(10.0, 4);
+      const characterSet = font.getCharacterSet();
+      expect(characterSet).toContain(0x0041);
+      expect(characterSet).toContain(0xac00);
+    }
+  });
+
+  const ttfTest = existsSync(TTF_FONT_PATH) ? it : it.skip;
+  ttfTest('preserves KMIBMyoungjo.ttf metrics invariants across subset and non-subset embedding', async () => {
+    const ttfBytes = readFileSync(TTF_FONT_PATH);
+    const metrics: Array<{ height: number; width: number }> = [];
+    for (const subset of [true, false] as const) {
+      const doc = await PDFDocument.create();
+      doc.registerFontkit(pdfLibFontkit);
+      const font = await doc.embedFont(ttfBytes, {
+        subset,
+        ...(!subset && { customName: 'KMIBMyoungjo' }),
+      });
+      const height = font.heightAtSize(12, { descender: false });
+      const heightWithDescender = font.heightAtSize(12, { descender: true });
+      const width = font.widthOfTextAtSize('가나다', 12);
+      expect(Number.isFinite(height)).toBe(true);
+      expect(height).toBeGreaterThan(0);
+      expect(height).toBeLessThan(24);
+      expect(heightWithDescender).toBeGreaterThanOrEqual(height);
+      expect(Number.isFinite(width)).toBe(true);
+      expect(width).toBeGreaterThan(0);
+      metrics.push({ height, width });
+    }
+    expect(metrics[0]?.height).toBeCloseTo(metrics[1]?.height ?? Number.NaN, 6);
+    expect(metrics[0]?.width).toBeCloseTo(metrics[1]?.width ?? Number.NaN, 6);
   });
 });

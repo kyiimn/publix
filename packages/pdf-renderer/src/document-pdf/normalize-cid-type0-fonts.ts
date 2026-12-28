@@ -24,7 +24,7 @@ import {
   PDFRef,
   type PDFDocument,
 } from 'pdf-lib';
-import { extractCffBytes } from './pdfx4/cff-parser.js';
+import { extractCffBytes, parseCffCidToGid } from './pdfx4/cff-parser.js';
 
 const SFNT_OTTO_0 = 0x4f; // 'O'
 const SFNT_OTTO_1 = 0x54; // 'T'
@@ -60,12 +60,35 @@ const decodeSupportedFontStream = (stream: PDFRawStream): Uint8Array | undefined
 };
 
 /**
+ * Ensures a non-subset CID-keyed CFF table uses identity CID-to-GID mapping.
+ *
+ * `pdf-lib` encodes `Identity-H` text and `/W` widths by GID. Once `/CIDToGIDMap`
+ * is removed from a `CIDFontType0` dictionary (ISO 32000-1 Table 117), PDF readers
+ * look up those 2-byte codes directly as CFF CIDs. A non-identity CID charset on a
+ * non-subset font would silently render wrong glyphs.
+ *
+ * @param cffBytes - Extracted raw `CFF ` table bytes.
+ * @throws {Error} When the CFF table is CID-keyed and any glyph has `cid !== gid`.
+ */
+const assertIdentityCidCharset = (cffBytes: Uint8Array): void => {
+  const cidToGid = parseCffCidToGid(cffBytes);
+  if (cidToGid === undefined) return;
+  for (const [cid, gid] of cidToGid) {
+    if (cid !== gid) {
+      throw new Error(
+        `normalizeEmbeddedCidType0Fonts: non-subset CID-keyed CFF font has non-identity CID-to-GID mapping (CID ${cid} !== GID ${gid}); subsetting is required for Identity-H CIDFontType0`,
+      );
+    }
+  }
+};
+
+/**
  * Normalizes all flushed `CIDFontType0` fonts in `pdfDoc` so they conform to
  * ISO 32000-1 Table 117, PDF/X-4, and PDF/X-1a.
  *
  * @param pdfDoc - `PDFDocument` that has already been flushed via `await pdfDoc.flush()`.
  * @returns Counts of removed `/CIDToGIDMap` entries and extracted `CFF ` streams.
- * @throws This function does not throw.
+ * @throws {Error} When a non-subset CID-keyed OTF uses a non-identity CID-to-GID charset.
  */
 export const normalizeEmbeddedCidType0Fonts = (
   pdfDoc: PDFDocument,
@@ -102,6 +125,7 @@ export const normalizeEmbeddedCidType0Fonts = (
 
     const cffBytes = extractCffBytes(decoded);
     if (cffBytes === undefined) continue;
+    assertIdentityCidCharset(cffBytes);
 
     const compressed = deflateSync(cffBytes);
     const nextDict = fontFile3.dict.clone(pdfDoc.context);
