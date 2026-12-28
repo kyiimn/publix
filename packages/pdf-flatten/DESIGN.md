@@ -1,3 +1,5 @@
+> **초기 역분석 기록(아카이브)** — 현재 구현은 PDFium 및 레거시 서브커맨드를 제거한 PDF/X-1a 단일 모드로 [`ARCHITECTURE.md`](./ARCHITECTURE.md)를 참조.
+
 # pdf-flatten — 투명도 평탄화 모듈 설계
 
 > **상태:** 역분석(§6.1~6.34)과 구현을 마쳤다. 평면 맵 원자 영역 분해·12개 블렌드 합성·셰이딩/텍스트 클립 벡터 보존·CMYK 색 모델 보존 래스터·AVHash2D 격자 휴리스틱·`flattenPdf` TS 래퍼까지 구현했고, 2026-12-26 갱신으로 AGM 스트로커 획→채움 배선·상수 셰이딩 접기·임베디드 타일 매니저·TS `quality` 노출·무음 실패 차단을 추가했다. `bash test/run-tests.sh`가 전부 통과한다. **실제 구현 기준의 상세는 [`ARCHITECTURE.md`](./ARCHITECTURE.md), 역분석 근거는 `docs/REVERSE_ENGINEERING.md`다.**

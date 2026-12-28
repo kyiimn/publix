@@ -1,3 +1,5 @@
+> **초기 역분석 기록(아카이브)** — 현재 구현은 PDFium 및 레거시 서브커맨드를 제거한 PDF/X-1a 단일 모드로 [`ARCHITECTURE.md`](../ARCHITECTURE.md)를 참조.
+
 # pdf-flatten — 상용 평탄화 엔진 역분석 상세 기록
 
 > **대상:** callas pdfToolbox SDK `libDL210AGM.so`(Adobe Graphics Manager)의 투명도 평탄화 서브시스템.
