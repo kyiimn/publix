@@ -191,6 +191,25 @@ describe('overlay-image — overlayImageOnPdf', () => {
     );
   });
 
+  it('PDF/X-1a profile을 imageToPdfSnippet 옵션으로 전달한다', async () => {
+    const snippetPdfPath = await buildSnippet();
+    mockImageToPdfSnippet.mockResolvedValue(snippetPdfPath);
+    const { doc, page } = await buildMain();
+    await overlayImageOnPdf({
+      mainPdfDoc: doc,
+      targetPage: page,
+      imagePath: FAKE_IMAGE_PATH,
+      rect,
+      image,
+      profile: 'pdfx1a',
+    });
+    expect(mockImageToPdfSnippet).toHaveBeenCalledWith(
+      FAKE_IMAGE_PATH,
+      expect.any(Object),
+      expect.objectContaining({ profile: 'pdfx1a' }),
+    );
+  });
+
   it('스니펫 로드 실패 시에도 임시 snippet 파일을 삭제한다', async () => {
     const badSnippetPath = makeSnippetPath();
     writeFileSync(badSnippetPath, 'not a valid pdf');

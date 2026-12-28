@@ -5,11 +5,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
-import { PDFArray, PDFDocument, PDFName, PDFNumber, PDFRawStream } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream } from 'pdf-lib';
 import type { FrameData, ImageData, PrintColorSpec, PrintPostData } from 'layout-element/engine';
 import { loadPdfx4OutputIntent } from './pdfx4/output-intent-presets.js';
 import { renderPdf } from './render-pdf.js';
 import { validatePdfx4 } from './pdfx4/validate-pdfx4.js';
+import { validatePdfx1a } from './pdfx1a/validate-pdfx1a.js';
+import { resolveFlattenPdfBin } from './flatten-pdf.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ICC_DIR = resolve(__dirname, '../../../../apps/cts/pdf-gen/icc');
@@ -30,6 +32,7 @@ const makeOutputDir = async (prefix: string): Promise<string> => {
 
 const hasGs = existsSync('/usr/bin/gs') || existsSync('/usr/local/bin/gs');
 const hasMagick = existsSync('/usr/bin/magick') || existsSync('/usr/local/bin/magick');
+const hasFlatten = existsSync(resolveFlattenPdfBin());
 
 /* ------------------------------------------------------------------ */
 /* Synthetic TIFF builders (little-endian, uncompressed)               */
@@ -448,3 +451,89 @@ describe.skipIf(!hasGs || !hasMagick)('renderPdf — 그레이스케일·1비트
     expect(collectSeparationNames(doc)).not.toContain('PANTONE 185 C');
   });
 });
+
+describe.skipIf(!hasGs || !hasMagick || !hasFlatten)(
+  'renderPdf — PDF/X-1a 비-아트워크 그레이스케일 착색 통합 (WU-XP2-03)',
+  () => {
+    it('혼합 잉크 DeviceN 착색이 PDF 1.3 DeviceN Attributes만 방출하고 PDF/X-1a 검증을 통과한다', async () => {
+      const outputDir = await makeOutputDir('colorize-x1a-devicen-');
+      const tiffPath = join(outputDir, 'gray8.tif');
+      await writeFile(tiffPath, buildGrayTiff());
+      const intent = await loadPdfx4OutputIntent({ presetId: 'fogra39', iccDir: ICC_DIR });
+      const mixedProcessSpot: PrintColorSpec = {
+        kind: 'devicen',
+        colorants: [
+          {
+            name: 'PANTONE 185 C',
+            type: 'spot',
+            tint: 100,
+            alternate: { model: 'cmyk', cmyk: { c: 0, m: 255, y: 255, k: 0 } },
+          },
+          { name: 'Cyan', type: 'process', tint: 40 },
+        ],
+      };
+      const background: PrintPostData<FrameData> = {
+        rect: { x: 0, y: 0, width: PAGE_SIZE_MM, height: PAGE_SIZE_MM },
+        backgroundColor: { c: 255, m: 0, y: 0, k: 0 },
+        data: { type: 'frame', id: 'bg', left: 0, top: 0, width: PAGE_SIZE_MM, height: PAGE_SIZE_MM },
+      };
+      const image: PrintPostData<ImageData> = {
+        rect: { x: 0, y: 0, width: PAGE_SIZE_MM, height: PAGE_SIZE_MM },
+        colorizeColorSpec: mixedProcessSpot,
+        data: {
+          type: 'image',
+          id: 'gray-img',
+          dpi: 300,
+          url: '',
+          x: 0,
+          y: 0,
+          width: PAGE_SIZE_MM,
+          height: PAGE_SIZE_MM,
+        },
+      };
+
+      const result = await renderPdf({
+        outputDir,
+        fonts: [],
+        realImages: new Map([['gray-img', { absolutePath: tiffPath, skipPathExtraction: true }]]),
+        enableExternalArtworkSpots: true,
+        pdfx1a: {
+          outputIntent: intent,
+          documentTitle: 'colorize-x1a',
+          documentKey: 'colorize-x1a@1',
+          spotColorPolicy: 'preserve',
+          flatten: { dpi: 150, quality: 100 },
+        },
+        pages: (async function* () {
+          yield {
+            widthMm: PAGE_SIZE_MM,
+            heightMm: PAGE_SIZE_MM,
+            bleedMm: ZERO_BLEED,
+            postData: [background, image],
+          };
+        })(),
+      });
+
+      const bytes = await readFile(result.finalPdfPath);
+      expect(bytes.subarray(0, 8).toString('latin1')).toBe('%PDF-1.3');
+      const doc = await PDFDocument.load(bytes);
+      let deviceNAttrsChecked = 0;
+      for (const [, obj] of doc.context.enumerateIndirectObjects()) {
+        if (!(obj instanceof PDFArray) || obj.size() < 5) continue;
+        if (obj.lookup(0) !== PDFName.of('DeviceN')) continue;
+        const attrs = obj.lookup(4);
+        if (!(attrs instanceof PDFDict)) continue;
+        expect(attrs.has(PDFName.of('Colorants'))).toBe(true);
+        expect(attrs.has(PDFName.of('Subtype'))).toBe(false);
+        expect(attrs.has(PDFName.of('Process'))).toBe(false);
+        expect(attrs.has(PDFName.of('MixingHints'))).toBe(false);
+        deviceNAttrsChecked += 1;
+      }
+      expect(deviceNAttrsChecked).toBeGreaterThan(0);
+
+      const report = await validatePdfx1a(result.finalPdfPath, { spotColorPolicy: 'preserve' });
+      expect(report.violations).toEqual([]);
+      expect(report.passed).toBe(true);
+    });
+  },
+);

@@ -51,6 +51,8 @@ type OverlayConfig = {
   inkPlan?: ResolvedInkPlan;
   /** DTP spot colourization of grayscale/1-bit bitmap sources (DTP image colourise). */
   colorizeColorSpec?: PrintColorSpec;
+  /** Target PDF spot-colour profile (`'pdfx1a'` omits PDF 1.6 `/NChannel`·`/Process`·`/MixingHints`). */
+  profile?: 'pdfx4' | 'pdfx1a';
 };
 
 /**
@@ -101,6 +103,7 @@ export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> =>
       ...(config.artwork !== undefined && { artwork: config.artwork }),
       ...(config.inkPlan !== undefined && { inkPlan: config.inkPlan }),
       ...(config.colorizeColorSpec !== undefined && { colorizeColorSpec: config.colorizeColorSpec }),
+      ...(config.profile !== undefined && { profile: config.profile }),
     });
 
     const snippetBuffer = await readFile(snippetPath);

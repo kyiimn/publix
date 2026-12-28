@@ -219,6 +219,8 @@ type PageInkContext = {
   inkPlan: ResolvedInkPlan;
   colorRegistry: PdfColorSpaceRegistry;
   targetColorSpace: OutputIntentColorSpace;
+  /** Target PDF spot-colour profile for image snippet/colorize paths. */
+  spotProfile: 'pdfx4' | 'pdfx1a';
   /** True when `options.enableExternalArtworkSpots` was set (DTP external-artwork spot wiring). */
   enableExternalArtworkSpots: boolean;
 };
@@ -1346,6 +1348,7 @@ const drawImageItems = async (
   x4?: Pdfx4TextContext,
   ink?: PageInkContext,
 ): Promise<void> => {
+  const spotProfile = x4?.context.profile ?? ink?.spotProfile;
   for (const postItem of items) {
     if (postItem.data.type !== 'image') continue;
     const { data, rect, rotation, clipBorderRadius, clipShape, opacity, clipRect, colorizeColorSpec } = postItem as PrintPostData<ImageData>;
@@ -1385,6 +1388,7 @@ const drawImageItems = async (
         skipPathExtraction: realInfo.skipPathExtraction,
         ...(ink !== undefined && (ink.enableExternalArtworkSpots || colorizeColorSpec !== undefined) && { inkPlan: ink.inkPlan }),
         ...(ink !== undefined && colorizeColorSpec !== undefined && { colorizeColorSpec }),
+        ...(spotProfile !== undefined && { profile: spotProfile }),
         ...(x4 !== undefined && {
           artwork: {
             pdfx4: {
@@ -2172,6 +2176,7 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
               solidities: inkPlan.solidities,
             }),
             targetColorSpace: x4ctx?.outputIntentColorSpace ?? 'CMYK',
+            spotProfile,
             enableExternalArtworkSpots: options.enableExternalArtworkSpots === true,
           }
         : undefined;
