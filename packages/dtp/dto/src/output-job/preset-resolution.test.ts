@@ -875,3 +875,89 @@ describe('WP-16: export PDF/X artwork flags schema', () => {
     }
   });
 });
+
+describe('WU-XP-18: output-job registration marks and ink manager options', () => {
+  it('accepts useRegistrationMarks and valid inkManager config', () => {
+    const parsed = exportPdfOptionsSchema.parse({
+      printMarks: { cropMarks: true, bleedMarks: false, useRegistrationMarks: true },
+      inkManager: {
+        allSpotsToProcess: false,
+        useStandardLabValues: true,
+        overprintBlack100: true,
+        defaultOverprintMode: 1,
+        inks: {
+          SpotA: {
+            convertToProcess: true,
+            aliasTo: 'SpotB',
+            printingOrder: 2,
+            inkType: 'opaque',
+            solidity: 0.8,
+          },
+        },
+      },
+    });
+    expect(parsed).toEqual({
+      printMarks: { cropMarks: true, bleedMarks: false, useRegistrationMarks: true },
+      inkManager: {
+        allSpotsToProcess: false,
+        useStandardLabValues: true,
+        overprintBlack100: true,
+        defaultOverprintMode: 1,
+        inks: {
+          SpotA: {
+            convertToProcess: true,
+            aliasTo: 'SpotB',
+            printingOrder: 2,
+            inkType: 'opaque',
+            solidity: 0.8,
+          },
+        },
+      },
+    });
+  });
+
+  it('rejects unknown keys and invalid printMark/inkManager fields', () => {
+    const invalidInputs: unknown[] = [
+      { printMarks: { useRegistrationMarks: 'yes' } },
+      { printMarks: { unknownMark: true } },
+      { inkManager: { unknown: true } },
+      { inkManager: { inks: { SpotA: { unknownKey: true } } } },
+      { inkManager: { inks: { SpotA: { solidity: 1.1 } } } },
+      { inkManager: { inks: { SpotA: { solidity: -0.1 } } } },
+      { inkManager: { inks: { SpotA: { inkType: 'glow' } } } },
+      { inkManager: { inks: { SpotA: { aliasTo: '' } } } },
+      { inkManager: { defaultOverprintMode: 2 } },
+      { inkManager: { inks: { SpotA: { printingOrder: 1.5 } } } },
+    ];
+    for (const input of invalidInputs) {
+      expect(exportPdfOptionsSchema.safeParse(input).success).toBe(false);
+    }
+  });
+
+  it('preserves explicit printMarks.useRegistrationMarks and inkManager through preset resolution', () => {
+    const preset = makePreset({ enableCropMarks: true });
+    const inkManager = {
+      allSpotsToProcess: true,
+      inks: { SpotA: { aliasTo: 'SpotB', solidity: 0.75 } },
+    };
+    const resolved = resolveOutputPresetOptions(preset, {
+      printMarks: { useRegistrationMarks: true, cropMarks: false },
+      inkManager,
+    });
+    expect(resolved).toEqual({
+      printMarks: { useRegistrationMarks: true, cropMarks: false },
+      inkManager,
+      resolvedFromPresetUid: preset.uid,
+    });
+    const created = createDocumentExportSchema.parse({
+      options: {
+        printMarks: { useRegistrationMarks: true },
+        inkManager: { allSpotsToProcess: true },
+      },
+    });
+    expect(created.options).toEqual({
+      printMarks: { useRegistrationMarks: true },
+      inkManager: { allSpotsToProcess: true },
+    });
+  });
+});

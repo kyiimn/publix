@@ -20,6 +20,29 @@ export const exportPrintMarksSchema = z
   .object({
     cropMarks: z.boolean().optional(),
     bleedMarks: z.boolean().optional(),
+    useRegistrationMarks: z.boolean().optional(),
+  })
+  .strict();
+
+/** Per-ink Ink Manager override accepted in async PDF export options. */
+export const inkOverrideSchema = z
+  .object({
+    convertToProcess: z.boolean().exactOptional(),
+    aliasTo: z.string().min(1).exactOptional(),
+    printingOrder: z.number().int().min(0).exactOptional(),
+    inkType: z.enum(["normal", "opaque", "opaque-ignore", "transparent"]).exactOptional(),
+    solidity: z.number().min(0).max(1).exactOptional(),
+  })
+  .strict();
+
+/** Document/book-level Ink Manager configuration accepted in async PDF export options. */
+export const inkManagerConfigSchema = z
+  .object({
+    allSpotsToProcess: z.boolean().exactOptional(),
+    useStandardLabValues: z.boolean().exactOptional(),
+    inks: z.record(z.string().min(1), inkOverrideSchema).exactOptional(),
+    overprintBlack100: z.boolean().exactOptional(),
+    defaultOverprintMode: z.union([z.literal(0), z.literal(1)]).exactOptional(),
   })
   .strict();
 
@@ -114,6 +137,8 @@ export const exportPdfRequestOptionsSchema = z
     outputMode: z.enum(["pages", "spreads"]).optional(),
     pdfx4: exportPdfx4Schema.optional(),
     pdfx1a: exportPdfx1aSchema.optional(),
+    /** Explicit Ink Manager override applied to the export job. */
+    inkManager: inkManagerConfigSchema.optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -149,6 +174,8 @@ export const outputJobListQuerySchema = paginationSchema.extend({
 });
 
 export type ExportPrintMarksDto = z.infer<typeof exportPrintMarksSchema>;
+export type InkOverrideDto = z.infer<typeof inkOverrideSchema>;
+export type InkManagerConfigDto = z.infer<typeof inkManagerConfigSchema>;
 export type ExportPdfx4Dto = z.infer<typeof exportPdfx4Schema>;
 export type ExportPdfx1aDto = z.infer<typeof exportPdfx1aSchema>;
 export type ExportPdfRequestOptionsDto = z.infer<

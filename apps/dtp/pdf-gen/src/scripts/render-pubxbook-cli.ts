@@ -1,4 +1,4 @@
-import { copyFile, mkdir, unlink } from "node:fs/promises";
+import { copyFile, mkdir, readFile, unlink } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { createLogger } from "@publix/core";
 import {
@@ -9,6 +9,7 @@ import {
   isPdfx1aOutputIntentPresetId,
   resolvePdfx1aFlattenSettings,
 } from "@publix/dto";
+import { inkManagerConfigSchema } from "@publix/dtp-dto";
 import {
   createLocalFileBookDataSourceAdapter,
   generateBookPdf,
@@ -21,6 +22,9 @@ import { DtpPdfResourceProvider } from "../document-pdf/dtp-pdf-resource.provide
 import { prisma } from "@publix/dtp-db";
 
 const logger = createLogger("render-pubxbook-cli");
+
+const USAGE =
+  "Usage: render-pubxbook-cli --book <path.pubxbook> --out <out.pdf> --company <companyUid> [--title <titleUid>] [--pdfx4 <presetId> | --pdfx1a <presetId>] [--pdfx1a-version <2001|2003>] [--spot-color-policy <convert-to-process|preserve>] [--jpx-policy <reencode|preserve>] [--flatten-dpi <72..2400>] [--flatten-quality <0..100>] [--assume-srgb-for-untagged-rgb <true|false>] [--reject-legacy-ai <true|false>] [--crop-marks <true|false>] [--bleed-marks <true|false>] [--registration-marks <true|false>] [--ink-manager-json <path>]";
 
 type CliArgs = {
   book: string;
@@ -36,6 +40,10 @@ type CliArgs = {
   flattenQuality?: number;
   assumeSrgbForUntaggedRgb?: boolean;
   rejectLegacyAi?: boolean;
+  cropMarks?: boolean;
+  bleedMarks?: boolean;
+  useRegistrationMarks?: boolean;
+  inkManagerJson?: string;
 };
 
 /**
@@ -53,6 +61,9 @@ type CliArgs = {
  * ```
  */
 const parseArgs = (argv: readonly string[]): CliArgs => {
+  if (argv.includes("--help") || argv.includes("-h")) {
+    throw new Error(USAGE);
+  }
   const values = new Map<string, string>();
   for (let i = 0; i < argv.length; i += 1) {
     const key = argv[i];
@@ -68,9 +79,7 @@ const parseArgs = (argv: readonly string[]): CliArgs => {
   const out = values.get("out");
   const companyUid = values.get("company");
   if (book === undefined || out === undefined || companyUid === undefined) {
-    throw new Error(
-      "Usage: render-pubxbook-cli --book <path.pubxbook> --out <out.pdf> --company <companyUid> [--title <titleUid>] [--pdfx4 <presetId> | --pdfx1a <presetId>] [--pdfx1a-version <2001|2003>] [--spot-color-policy <convert-to-process|preserve>] [--jpx-policy <reencode|preserve>] [--flatten-dpi <72..2400>] [--flatten-quality <0..100>] [--assume-srgb-for-untagged-rgb <true|false>] [--reject-legacy-ai <true|false>]",
-    );
+    throw new Error(USAGE);
   }
   const pdfx4 = values.get("pdfx4");
   const pdfx1a = values.get("pdfx1a");
@@ -133,6 +142,20 @@ const parseArgs = (argv: readonly string[]): CliArgs => {
   const rejectLegacyAi = rejectLegacyAiRaw === undefined
     ? undefined
     : parseBooleanFlag(rejectLegacyAiRaw, "--reject-legacy-ai");
+  const cropMarksRaw = values.get("crop-marks");
+  const cropMarks = cropMarksRaw === undefined
+    ? undefined
+    : parseBooleanFlag(cropMarksRaw, "--crop-marks");
+  const bleedMarksRaw = values.get("bleed-marks");
+  const bleedMarks = bleedMarksRaw === undefined
+    ? undefined
+    : parseBooleanFlag(bleedMarksRaw, "--bleed-marks");
+  const registrationMarksRaw = values.get("registration-marks");
+  const useRegistrationMarks = registrationMarksRaw === undefined
+    ? undefined
+    : parseBooleanFlag(registrationMarksRaw, "--registration-marks");
+  const inkManagerJsonRaw = values.get("ink-manager-json");
+  const inkManagerJson = inkManagerJsonRaw === undefined ? undefined : resolve(inkManagerJsonRaw);
   const spotColorPolicyRaw = values.get("spot-color-policy");
   let spotColorPolicy: "convert-to-process" | "preserve" | undefined;
   if (spotColorPolicyRaw !== undefined) {
@@ -172,6 +195,10 @@ const parseArgs = (argv: readonly string[]): CliArgs => {
     ...(flattenQuality !== undefined && { flattenQuality }),
     ...(assumeSrgbForUntaggedRgb !== undefined && { assumeSrgbForUntaggedRgb }),
     ...(rejectLegacyAi !== undefined && { rejectLegacyAi }),
+    ...(cropMarks !== undefined && { cropMarks }),
+    ...(bleedMarks !== undefined && { bleedMarks }),
+    ...(useRegistrationMarks !== undefined && { useRegistrationMarks }),
+    ...(inkManagerJson !== undefined && { inkManagerJson }),
   };
 };
 
@@ -244,11 +271,30 @@ const renderPubxbook = async (
   const dataSource = createLocalFileBookDataSourceAdapter(args.book);
   const resourceProvider = new DtpPdfResourceProvider(args.companyUid, args.titleUid);
   const pdfxOptions = await buildCliPdfxOptions(args);
+  const printMarks =
+    args.cropMarks !== undefined ||
+    args.bleedMarks !== undefined ||
+    args.useRegistrationMarks !== undefined
+      ? {
+          ...(args.cropMarks !== undefined && { cropMarks: args.cropMarks }),
+          ...(args.bleedMarks !== undefined && { bleedMarks: args.bleedMarks }),
+          ...(args.useRegistrationMarks !== undefined && {
+            useRegistrationColorSpace: args.useRegistrationMarks,
+          }),
+        }
+      : undefined;
+  let inkManager: ReturnType<typeof inkManagerConfigSchema.parse> | undefined;
+  if (args.inkManagerJson !== undefined) {
+    const raw = await readFile(args.inkManagerJson, "utf8");
+    inkManager = inkManagerConfigSchema.parse(JSON.parse(raw));
+  }
   const result = await generateBookPdf({
     dataSource,
     resourceProvider,
     enableExternalArtworkSpots: true,
     ...pdfxOptions,
+    ...(printMarks !== undefined && { printMarks }),
+    ...(inkManager !== undefined && { inkManager }),
   });
   try {
     await mkdir(dirname(args.out), { recursive: true });

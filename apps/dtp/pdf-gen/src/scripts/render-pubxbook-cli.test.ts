@@ -393,3 +393,90 @@ describe("WP-17: render-pubxbook-cli PDF/X flags", () => {
     }));
   });
 });
+
+describe("WU-XP-19: render-pubxbook-cli printMarks and ink manager flags", () => {
+  const required = [
+    "--book", "tmp/book.pubxbook",
+    "--out", "tmp/out.pdf",
+    "--company", "comp-1",
+  ];
+
+  it("parses mark flags, registration marks, and ink-manager-json path; documents them in help", () => {
+    const parsed = parseArgs([
+      ...required,
+      "--crop-marks", "true",
+      "--bleed-marks", "false",
+      "--registration-marks", "true",
+      "--ink-manager-json", "tmp/ink-manager.json",
+    ]);
+    expect(parsed).toMatchObject({
+      cropMarks: true,
+      bleedMarks: false,
+      useRegistrationMarks: true,
+      inkManagerJson: resolve("tmp/ink-manager.json"),
+    });
+    expect(() => parseArgs([...required, "--crop-marks", "yes"])).toThrow(/--crop-marks/);
+    expect(() => parseArgs([...required, "--bleed-marks", "1"])).toThrow(/--bleed-marks/);
+    expect(() => parseArgs([...required, "--registration-marks", "on"])).toThrow(
+      /--registration-marks/,
+    );
+    expect(() => parseArgs(["--help"])).toThrow(/--registration-marks/);
+    expect(() => parseArgs(["--help"])).toThrow(/--ink-manager-json/);
+  });
+
+  it("reads and validates ink manager JSON and forwards printMarks/inkManager to generateBookPdf", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "pubxbook-cli-ink-"));
+    tempDirs.push(dir);
+    const sourcePdf = join(dir, "result.pdf");
+    const inkManagerPath = join(dir, "ink-manager.json");
+    await writeFile(sourcePdf, "%PDF-1.6\n");
+    const inkManager = {
+      allSpotsToProcess: true,
+      inks: { SpotA: { aliasTo: "SpotB", solidity: 0.8 } },
+    };
+    await writeFile(inkManagerPath, JSON.stringify(inkManager), "utf8");
+    mocks.generateBookPdf.mockResolvedValue({ pdfPath: sourcePdf, totalPdfPages: 1, bytes: 9 });
+
+    await renderPubxbook({
+      book: resolve("tmp/book.pubxbook"),
+      out: join(dir, "out.pdf"),
+      companyUid: "comp-1",
+      titleUid: null,
+      cropMarks: true,
+      bleedMarks: false,
+      useRegistrationMarks: true,
+      inkManagerJson: inkManagerPath,
+    });
+
+    expect(mocks.generateBookPdf).toHaveBeenCalledWith(expect.objectContaining({
+      printMarks: {
+        cropMarks: true,
+        bleedMarks: false,
+        useRegistrationColorSpace: true,
+      },
+      inkManager,
+    }));
+  });
+
+  it("rejects malformed JSON and invalid ink manager schema", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "pubxbook-cli-bad-ink-"));
+    tempDirs.push(dir);
+    const malformedPath = join(dir, "malformed.json");
+    const invalidPath = join(dir, "invalid.json");
+    await writeFile(malformedPath, "{not-json", "utf8");
+    await writeFile(
+      invalidPath,
+      JSON.stringify({ allSpotsToProcess: "yes", inks: { SpotA: { solidity: 2 } } }),
+      "utf8",
+    );
+    const base = {
+      book: resolve("tmp/book.pubxbook"),
+      out: join(dir, "out.pdf"),
+      companyUid: "comp-1",
+      titleUid: null,
+    };
+    await expect(renderPubxbook({ ...base, inkManagerJson: malformedPath })).rejects.toThrow();
+    await expect(renderPubxbook({ ...base, inkManagerJson: invalidPath })).rejects.toThrow();
+    expect(mocks.generateBookPdf).not.toHaveBeenCalled();
+  });
+});

@@ -714,6 +714,15 @@ export const runClaimedJob = async (
           }),
         }
       : undefined;
+    const useRegistrationMarks = outputOptions.printMarks?.useRegistrationMarks;
+    const bookPrintMarks = printMarks !== undefined || useRegistrationMarks !== undefined
+      ? {
+          ...(printMarks ?? {}),
+          ...(useRegistrationMarks !== undefined && {
+            useRegistrationColorSpace: useRegistrationMarks,
+          }),
+        }
+      : undefined;
 
     if (job.targetType === "BOOK") {
       const bookUid = job.bookUid;
@@ -735,8 +744,9 @@ export const runClaimedJob = async (
         dataSource,
         resourceProvider,
         enableExternalArtworkSpots: true,
-        ...(printMarks !== undefined && { printMarks }),
+        ...(bookPrintMarks !== undefined && { printMarks: bookPrintMarks }),
         ...(pdfx !== undefined && pdfx),
+        ...(outputOptions.inkManager !== undefined && { inkManager: outputOptions.inkManager }),
         ...(outputOptions.outputMode !== undefined && { outputMode: outputOptions.outputMode }),
         ...(outputOptions.documentUids !== undefined && { documentUids: outputOptions.documentUids }),
         onProgress: (progress) => {
@@ -855,6 +865,8 @@ export const runClaimedJob = async (
       titleUid: edition.titleUid,
       pageData,
       ...(printMarks !== undefined && { printMarks }),
+      ...(useRegistrationMarks !== undefined && { useRegistrationMarks }),
+      ...(outputOptions.inkManager !== undefined && { inkManagerConfig: outputOptions.inkManager }),
       ...(pdfx !== undefined && pdfx),
     });
     pdfPath = result.pdfPath;

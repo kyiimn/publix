@@ -1732,3 +1732,108 @@ describe('WP-16: DTP PDF/X artwork flag propagation', () => {
     }
   });
 });
+
+describe("WU-XP-18: output-job printMarks registration and inkManager forwarding", () => {
+  it("forwards useRegistrationMarks and inkManager options to DOCUMENT and BOOK generators", async () => {
+    const actualDoc = await vi.importActual<typeof import("../document-pdf/dtp-generate-document-pdf.js")>(
+      "../document-pdf/dtp-generate-document-pdf.js",
+    );
+    const actualBook = await vi.importActual<typeof import("@publix/pdf-renderer")>(
+      "@publix/pdf-renderer",
+    );
+    const inkManager = {
+      allSpotsToProcess: true,
+      inks: { SpotA: { aliasTo: "SpotB", solidity: 0.8 } },
+    };
+    const jobOptions = {
+      printMarks: { cropMarks: true, useRegistrationMarks: true },
+      inkManager,
+    };
+    try {
+      const seeded = await seedJob({ content: documentFixture() });
+      await prisma.outputJob.update({
+        where: { uid: seeded.jobUid },
+        data: { options: jobOptions },
+      });
+      generateDtpDocumentPdfSpy.mockClear();
+      generateDtpDocumentPdfSpy.mockResolvedValue({
+        pdfPath: await writePlaceholderPdf(),
+        pageCount: 1,
+      });
+      expect(await runOnce("worker-xp18-document")).toBe(seeded.jobUid);
+      expect(generateDtpDocumentPdfSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          useRegistrationMarks: true,
+          inkManagerConfig: inkManager,
+        }),
+      );
+
+      const company = await prisma.company.create({
+        data: { name: `XP18 Book Worker ${randomUUID()}` },
+      });
+      companyUids.push(company.uid);
+      await prisma.companyLimit.create({
+        data: { companyUid: company.uid, maxConcurrentOutputs: 1 },
+      });
+      const title = await prisma.title.create({
+        data: { companyUid: company.uid, name: `XP18 Title ${randomUUID()}` },
+      });
+      const edition = await prisma.edition.create({
+        data: { companyUid: company.uid, titleUid: title.uid, name: `XP18 Edition ${randomUUID()}` },
+      });
+      const book = await prisma.book.create({
+        data: { companyUid: company.uid, editionUid: edition.uid, name: `XP18 Book ${randomUUID()}` },
+      });
+      const docUid = randomUUID();
+      const docStorage = await storage.save(
+        "dtp-doc",
+        company.uid,
+        docUid,
+        Buffer.from(JSON.stringify(documentFixture())),
+        "json",
+      );
+      savedStorageUids.push(docStorage);
+      await prisma.document.create({
+        data: {
+          uid: docUid,
+          companyUid: company.uid,
+          editionUid: edition.uid,
+          title: "XP18 Doc",
+          storageUid: docStorage,
+        },
+      });
+      await prisma.bookDocument.create({
+        data: { bookUid: book.uid, documentUid: docUid, sortOrder: 0 },
+      });
+      const bookJob = await prisma.outputJob.create({
+        data: {
+          companyUid: company.uid,
+          editionUid: edition.uid,
+          targetType: "BOOK",
+          bookUid: book.uid,
+          options: jobOptions,
+          status: "QUEUED",
+        },
+      });
+      generateBookPdfSpy.mockClear();
+      generateBookPdfSpy.mockResolvedValue({
+        pdfPath: await writePlaceholderPdf(),
+        totalPdfPages: 1,
+        bytes: 10,
+      });
+      expect(await runOnce("worker-xp18-book")).toBe(bookJob.uid);
+      expect(generateBookPdfSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          printMarks: expect.objectContaining({
+            cropMarks: true,
+            useRegistrationColorSpace: true,
+          }),
+          inkManager,
+        }),
+      );
+    } finally {
+      generateDtpDocumentPdfSpy.mockImplementation(actualDoc.generateDtpDocumentPdf);
+      generateBookPdfSpy.mockImplementation(actualBook.generateBookPdf);
+    }
+  });
+});

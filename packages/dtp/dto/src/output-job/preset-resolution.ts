@@ -33,6 +33,7 @@ export type ResolvedOutputOptions = {
   outputMode?: "pages" | "spreads";
   pdfx4?: ExportPdfx4Dto;
   pdfx1a?: ExportPdfx1aDto;
+  inkManager?: NonNullable<ExportPdfOptionsDto["inkManager"]>;
   documentUids?: string[];
   resolvedFromPresetUid: string;
 };
@@ -95,9 +96,11 @@ const validateInheritedPdfx1aVersion = (value: unknown): DtpPdfx1aVersion => {
  * Map an output preset and optional request options to the effective job options.
  *
  * Rules:
- * - `printMarks`: explicit request `printMarks` wins; otherwise preset
- *   `enableCropMarks` / `enableBleedMarks` map to `cropMarks` / `bleedMarks`.
- *   When neither is enabled, `printMarks` is omitted.
+ * - `printMarks`: explicit request `printMarks` wins (including
+ *   `useRegistrationMarks`); otherwise preset `enableCropMarks` /
+ *   `enableBleedMarks` map to `cropMarks` / `bleedMarks`. When no marks are
+ *   enabled, `printMarks` is omitted.
+ * - `inkManager`: preserved as supplied by the explicit request options.
  * - `pdfx4`: explicit request `pdfx4` wins over the preset's PDF/X-4 defaults and
  *   intentionally allows overriding a `NONE`/non-press preset for a one-off
  *   PDF/X-4 export job.
@@ -330,6 +333,7 @@ export const resolveOutputPresetOptions = (
     ...(options?.outputMode !== undefined && { outputMode: options.outputMode }),
     ...(resolvedPdfx4 !== undefined && { pdfx4: resolvedPdfx4 }),
     ...(resolvedPdfx1a !== undefined && { pdfx1a: resolvedPdfx1a }),
+    ...(options?.inkManager !== undefined && { inkManager: options.inkManager }),
     ...(options?.documentUids !== undefined && { documentUids: options.documentUids }),
     resolvedFromPresetUid: preset.uid,
   };
