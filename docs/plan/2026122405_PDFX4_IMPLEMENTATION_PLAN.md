@@ -3709,4 +3709,36 @@ _(신규 `packages/imaging` 표본 테스트 4파일, `packages/pdf-renderer` �
      - `@publix/dtp-pdf-gen` typecheck 통과, test **4/4 파일, 50/50 통과**.
    - `git status --short` / `git diff --stat` — 변경 7개 파일 모두 `packages/pdf-renderer/src/document-pdf/` 내부; 검증기 규칙 파일(`validate-pdfx4.ts`, `validate-pdfx1a.ts`, `pdf-resource-walker.ts`, `rules.ts`) 및 `packages/imaging`, `packages/dto`, `packages/core`, `apps/*` 런타임 코드 변경 0건. `package.json`·`pnpm-lock.yaml` 변경 없음.
    - 변경 파일: `fontkit-adapter.ts`·test, `normalize-cid-type0-fonts.ts`·test, `__test__/otf-fixture.ts`, `render-pdf.ts`, `render-pdf-otf-pdfx.test.ts`, 본 문서.
+   - 구현 변경 커밋: `d80555a9` (`fix(pdf-renderer): harden fontkit v2 adapter (glyph codePoints cache, non-identity CID guard, TTC rejection)`), 문서 커밋: `fca496d0` (`docs: record fontkit v2 hardening patch (WU-FKH-01~WU-FKH-05)`).
+
+### 12.11 fontkit@2.0.4 빈 CFF 서브셋 크래시 방어 및 `withCodePoints` 보강 패치(WU-FKE-01~WU-FKE-03) 구현 및 검증 기록 (2026-12-28)
+
+> `fontkit@2.0.4`의 빈 CFF 서브셋 인코딩 취약점(`foliojs/fontkit#232`)과 `withCodePoints` 뷰의 쓰기 불가 프로퍼티를 보강했다. 기준 커밋 `fca496d0`.
+
+1. **WU-FKE-01 — 빈 CFF 서브셋 가드 및 `writable: true` (`fontkit-adapter.ts`):**
+   - 타입 보강: `FontkitSubsetLike`에 `glyphs`·`includeGlyph` 추가, 공개 `AttachEncodeStreamOptions`(`isCff`, `numGlyphs`) 추가, `FontkitFontLike.numGlyphs` 추가.
+   - `ensureNonEmptyCffSubset(subset, options)`: CFF 폰트(`isCff === true`)이고 `numGlyphs > 1`이며 `subset.glyphs.length <= 1`이면 `subset.includeGlyph(1)`을 1회 호출해 최소 2글리프(`.notdef` + GID 1)의 유효한 CFF를 생성한다. 비어 있지 않은 CFF 서브셋·TrueType 서브셋·`numGlyphs <= 1` 폰트에는 개입하지 않는다.
+   - `attachEncodeStream(subset, options?)`가 `read()`에서 `subset.encode()` 직전에 가드를 실행하도록 변경.
+   - `wrapFontObject()`의 `createSubset` 래퍼가 부모 폰트의 `isCff`(`'CFF '` 테이블 또는 `cff` 존재)와 `numGlyphs`를 `attachEncodeStream`에 전달.
+   - `withCodePoints` 프로퍼티 디스크립터를 `writable: true`로 변경해 ESM 엄격 모드 재할당 시 `TypeError`를 방지. `Object.create` 뷰의 own property이므로 뷰 재할당은 원본 폰트 캐시(`glyph.codePoints`)를 변조하지 않는다.
+
+2. **WU-FKE-02 — 단위·E2E 회귀 테스트:**
+   - `fontkit-adapter.test.ts` 4건:
+     - 실제 `fontkit@2.0.4` + `buildMinimalCidKeyedOtf()`에서 글리프를 하나도 추가하지 않은 CFF 서브셋을 `encodeStream()`으로 인코딩해 예외 없이 CFF v1 헤더(`major=1`, `hdrSize>=4`, `1<=offSize<=4`)가 반환됨을 검증.
+     - 사용자 글리프가 이미 포함된 CFF 서브셋(`glyphs: [0, 2]`)에서 `includeGlyph` 호출 0회.
+     - 비-CFF(TrueType) 빈 서브셋(`glyphs: [0]`, `isCff: false`)에서 `includeGlyph` 호출 0회.
+     - `withCodePoints` 뷰의 `codePoints = [98]` 재할당이 오류 없이 동작하고 `cachedGlyph.codePoints`는 `[]`로 유지됨을 검증.
+   - `render-pdf-otf-pdfx.test.ts` 2건:
+     - 사용 OTF(`UsedOtf`) + 미사용 OTF(`UnusedOtf`)를 함께 등록한 PDF/X-4 렌더링이 `RangeError` 없이 완료되고 `validatePdfx4` 통과.
+     - `missingGlyphPolicy: 'skip'`으로 OTF 미지원 문자 `'XYZ'`가 전부 스킵되어 0글자가 된 페이지도 PDF/X-4 렌더링·`validatePdfx4` 통과.
+   - 정직한 참고: 이 환경의 `fontkit@2.0.4`에서 실제 Noto OTF의 raw 빈 `CFFSubset.encode()`는 예외 없이 1557바이트를 반환했으나(폰트/셰이프에 따라 증상이 다를 수 있음), 합성 CID-keyed OTF 경로에서 가드는 항상 최소 2글리프 CFF를 보장해 빈 charset(`nLeft = -1`) 산출 가능성을 원천 차단한다.
+
+3. **WU-FKE-03 — 전체 검증 및 문서 갱신:**
+   - 대상 테스트(`fontkit-adapter.test.ts`, `render-pdf-otf-pdfx.test.ts`) — `TEST_OTF_FONT_PATH` 미지정 **25 통과 / 1 skip**, 지정 시 **26/26 통과**.
+   - `pnpm --filter @publix/pdf-renderer test` — **68/68 파일, 834 통과 / 1 skip(835)**.
+   - `pnpm --filter @publix/pdf-renderer typecheck` — 오류 0건.
+   - 실제 의존 앱:
+     - `@publix/cts-pdf-gen` typecheck 통과, test **7/7 파일, 78/78 통과**.
+     - `@publix/dtp-pdf-gen` typecheck 통과, test **4/4 파일, 50/50 통과**.
+   - `git status --short` / `git diff --stat` — 코드/테스트 변경은 정확히 3개 파일(`fontkit-adapter.ts`, `fontkit-adapter.test.ts`, `render-pdf-otf-pdfx.test.ts`); 검증기 규칙 파일(`validate-pdfx4.ts`, `validate-pdfx1a.ts`, `pdf-resource-walker.ts`, `rules.ts`)·`package.json`·`pnpm-lock.yaml`·`packages/imaging`·`packages/dto`·`packages/core`·`apps/*` 런타임 코드 변경 0건. 본 문서만 추가로 변경됨.
    - 구현 변경은 아직 커밋하지 않았다(사용자 지시는 작업내역 로그 기록까지).
