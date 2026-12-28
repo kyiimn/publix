@@ -1,6 +1,6 @@
 # 2026122803 — 별색(Spot Color) 지원 Phase 2: `layout-element` 엔진 우선 확장
 
-> **상태 (2026-12-28):** 계획. 구현 전. 상위 계약서: [2026122801_SPOT_COLOR_00_MASTER_ARCHITECTURE_PLAN.md](https://www.google.com/search?q=.%2F2026122801_SPOT_COLOR_00_MASTER_ARCHITECTURE_PLAN.md). **승인 필수:** `AGENTS.md` 규정에 따라 `packages/layout-element/` 서브모듈의 코드·타입·문서 수정 및 `dist/` 빌드는 **사용자 명시 승인 후** 착수한다. **선행 조건:** Phase 1 완료 + 서브모듈 수정 승인 ①. **대상 패키지:** `packages/layout-element` (서브모듈). **작업 기간 및 리소스 무제한 원칙 (필독):** **작업 기간과 리소스는 얼마든지 제공 가능하다.** 엔진을 우회해 DOM에서 색을 계산하거나, Tint를 CSS `opacity`/`#RRGGBBAA`로 근사 구현하거나, 캐시 무효화를 건너뛰는 행위를 **절대 금지**한다. **원칙:** 중복구현금지 · 근사구현금지 · 덮어쓰기식 구현금지 · 작업량 최소화 금지 · **엔진 우선 원칙**(`packages/layout-element/docs/ENGINE.md`) · 단일소스.
+> **상태 (2026-12-28):** 계획. 구현 전. 상위 계약서: [2026122801_SPOT_COLOR_00_MASTER_ARCHITECTURE_PLAN.md](./2026122801_SPOT_COLOR_00_MASTER_ARCHITECTURE_PLAN.md). **승인 필수:** `AGENTS.md` 규정에 따라 `packages/layout-element/` 서브모듈의 코드·타입·문서 수정 및 `dist/` 빌드는 **사용자 명시 승인 후** 착수한다. **선행 조건:** Phase 1 완료 + 서브모듈 수정 승인 ①. **대상 패키지:** `packages/layout-element` (서브모듈). **작업 기간 및 리소스 무제한 원칙 (필독):** **작업 기간과 리소스는 얼마든지 제공 가능하다.** 엔진을 우회해 DOM에서 색을 계산하거나, Tint를 CSS `opacity`/`#RRGGBBAA`로 근사 구현하거나, 캐시 무효화를 건너뛰는 행위를 **절대 금지**한다. **원칙:** 중복구현금지 · 근사구현금지 · 덮어쓰기식 구현금지 · 작업량 최소화 금지 · **엔진 우선 원칙**(`packages/layout-element/docs/ENGINE.md`) · 단일소스.
 
 ---
 
