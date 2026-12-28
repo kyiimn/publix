@@ -135,17 +135,6 @@ describe('flattenPdf', () => {
     ]);
   });
 
-  it('appends --scrub-transparency only when requested', async () => {
-    await flattenPdf(inputPath, outputPath, { scrubTransparency: true });
-    expect(execMocks.calls[0]?.args).toContain('--scrub-transparency');
-
-    await flattenPdf(inputPath, outputPath, { scrubTransparency: false });
-    expect(execMocks.calls[1]?.args).not.toContain('--scrub-transparency');
-
-    await flattenPdf(inputPath, outputPath);
-    expect(execMocks.calls[2]?.args).not.toContain('--scrub-transparency');
-  });
-
   it('appends --spot-policy when spotColorPolicy is provided', async () => {
     await flattenPdf(inputPath, outputPath, { spotColorPolicy: 'preserve' });
     expect(execMocks.calls[0]?.args).toContain('--spot-policy');

@@ -2,8 +2,10 @@
  * Transparency flattening for PDF/X-1 output (`flatten-pdf` CLI integration).
  *
  * PDF/X-1a forbids transparency (ISO 15930-1:2001). The `flatten-pdf` native CLI
- * (pdfium-based) rasterises only transparent regions while preserving opaque
- * vector content, producing an opaque PDF that is safe for PDF/X-1 output.
+ * always operates in PDF/X-1a mode: it rasterises only transparent regions
+ * while preserving opaque vector content, emits DeviceCMYK (or DeviceN when
+ * preserving spots), strips PDF 1.4 transparency structures, and finalizes a
+ * PDF 1.3 document safe for PDF/X-1 output.
  *
  * This wrapper performs only the flattening step — PDF/X-1 catalog / XMP /
  * OutputIntent stamping is a separate concern handled elsewhere.
@@ -88,8 +90,6 @@ export type FlattenPdfOptions = {
    * when provided. Must be a positive integer.
    */
   timeoutMs?: number;
-  /** When `true`, append `--scrub-transparency` to strip transparency operators. */
-  scrubTransparency?: boolean;
   /** Optional spot colour policy passed to `--spot-policy`. */
   spotColorPolicy?: SpotColorPolicy;
   /**
@@ -130,7 +130,8 @@ const readStderrText = (error: unknown): string => {
 
 /**
  * Flattens transparency in a PDF by shelling out to the `flatten-pdf` CLI
- * (`flatten <input.pdf> <output.pdf> <dpi> <quality>`), producing an opaque PDF.
+ * (`flatten <input.pdf> <output.pdf> <dpi> <quality>`). PDF/X-1a flattening and
+ * transparency-structure removal are the single default behaviour of the CLI.
  *
  * Validates that `inputPath` exists and is a non-empty file, that `outputPath`
  * differs from `inputPath` (including symlink/hardlink aliasing), that the CLI
@@ -231,7 +232,6 @@ export const flattenPdf = async (
       : undefined;
   const args = ['flatten', safeInputPath, tempOutputPath, String(dpi), String(quality)];
   if (iccPath !== undefined) args.push('--icc', iccPath);
-  if (options.scrubTransparency === true) args.push('--scrub-transparency');
   if (options.spotColorPolicy !== undefined) args.push('--spot-policy', options.spotColorPolicy);
   if (options.clipBleedPt !== undefined) args.push('--clip-bleed-pt', String(options.clipBleedPt));
 
@@ -246,7 +246,6 @@ export const flattenPdf = async (
     outputPath: safeOutputPath,
     dpi,
     quality,
-    scrubTransparency: options.scrubTransparency === true,
     spotColorPolicy: options.spotColorPolicy,
     clipBleedPt: options.clipBleedPt,
     hasIcc: iccPath !== undefined,

@@ -1992,7 +1992,6 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
           dpi: pdfx1a.flatten.dpi,
           quality: pdfx1a.flatten.quality,
           iccProfile: x4ctx.outputIntentIccProfile,
-          scrubTransparency: true,
           spotColorPolicy: x4ctx.spotColorPolicy,
           ...(resolvedClipBleedPt !== undefined && { clipBleedPt: resolvedClipBleedPt }),
           timeoutMs: PDFX1A_FLATTEN_TIMEOUT_MS,

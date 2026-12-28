@@ -184,7 +184,6 @@ describe('renderPdf — PDF/X-1a 모드', () => {
     expect(flatten.options.quality).toBe(85);
     expect(flatten.options.iccProfile).toBeDefined();
     expect(Buffer.from(flatten.options.iccProfile as Uint8Array).equals(Buffer.from(intent.iccProfile))).toBe(true);
-    expect(flatten.options.scrubTransparency).toBe(true);
     expect(flatten.options.timeoutMs).toBe(PDFX1A_FLATTEN_TIMEOUT_MS);
 
     const stamp = mocks.stampCalls[0]!;
