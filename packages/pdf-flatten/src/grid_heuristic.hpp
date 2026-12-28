@@ -5,14 +5,13 @@
 // code written by a drawing callback. A cell whose value exceeds the
 // complexity threshold is "complex" and enumerates as a rasterization tile;
 // everything else is "simple" and is vector-preserved downstream (§6.9 path B
-// step 4, §6.12). This is the faithful replacement for the old
-// "overlap count" grid in region_growing.{hpp,cpp} (§5.2).
+// step 4, §6.12).
 
 #ifndef PDF_FLATTEN_GRID_HEURISTIC_HPP_
 #define PDF_FLATTEN_GRID_HEURISTIC_HPP_
 
 #include "flatten_core.hpp"
-#include "region.hpp"
+#include "rect.hpp"
 #include "stroke.hpp"
 
 #include <cstdint>

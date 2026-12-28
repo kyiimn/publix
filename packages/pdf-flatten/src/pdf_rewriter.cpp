@@ -7,17 +7,12 @@
 
 #include "pdf_rewriter.hpp"
 
-#include "cmyk.hpp"
 #include "dict_tools.hpp"
 #include "flatten_core.hpp"
 #include "grid_heuristic.hpp"
 #include "native_cmyk_raster.hpp"
 #include "path_stroker_runner.hpp"
 #include "pdf_dom.hpp"
-
-#ifdef PDF_FLATTEN_HAS_PDFIUM
-#include "fpdf_edit.h"
-#endif
 
 #include <zlib.h>
 
@@ -46,19 +41,6 @@ struct Obj {
   bool is_stream = false;
   std::vector<std::string> filters;  // decode chain in application order
 };
-
-/// True when the object's stream is FlateDecode-compressed.
-///
-/// @param o Object.
-/// @returns true when `/Filter` includes FlateDecode.
-bool ObjIsFlate(const Obj& o) {
-  for (const std::string& f : o.filters) {
-    if (f == "FlateDecode" || f == "Fl") {
-      return true;
-    }
-  }
-  return false;
-}
 
 /// Graphics-state facts read from an ExtGState dictionary.
 struct ExtGState {
@@ -243,13 +225,6 @@ int ParseRefToken(std::string_view val) {
     return -1;
   }
   return static_cast<int>(oid);
-}
-
-/// Reads a top-level indirect reference `/key N G R`, returning `N` or -1.
-int TopLevelDictRef(std::string_view dict, std::string_view key) {
-  size_t vs = 0, ve = 0;
-  if (!FindTopLevelDictValue(dict, key, &vs, &ve)) return -1;
-  return ParseRefToken(dict.substr(vs, ve - vs));
 }
 
 /// Locates `kw` as a PDF keyword token (whitespace/delimiter-bounded) at or
@@ -906,61 +881,6 @@ bool DictNumber(std::string_view dict, std::string_view key, double* out) {
   return true;
 }
 
-/// Extracts "/key /Name" from a dictionary.
-bool DictName(std::string_view dict, std::string_view key, std::string* out) {
-  const size_t pos = dict.find(key);
-  if (pos == std::string_view::npos) {
-    return false;
-  }
-  size_t p = pos + key.size();
-  while (p < dict.size() && std::isspace(static_cast<unsigned char>(dict[p]))) {
-    ++p;
-  }
-  if (p >= dict.size() || dict[p] != '/') {
-    return false;
-  }
-  size_t e = p + 1;
-  while (e < dict.size() &&
-         (std::isalnum(static_cast<unsigned char>(dict[e])) || dict[e] == '_')) {
-    ++e;
-  }
-  if (e == p + 1) {
-    return false;
-  }
-  out->assign(dict.substr(p + 1, e - p - 1));
-  return true;
-}
-
-/// Removes "/key <number>" occurrences from a dictionary.
-std::string StripDictNumber(std::string dict, std::string_view key) {
-  const std::string k(key);
-  size_t pos = 0;
-  while ((pos = dict.find(k, pos)) != std::string::npos) {
-    if (pos > 0 &&
-        (std::isalnum(static_cast<unsigned char>(dict[pos - 1])) ||
-         dict[pos - 1] == '#')) {
-      pos += k.size();
-      continue;
-    }
-    size_t after = pos + k.size();
-    while (after < dict.size() &&
-           std::isspace(static_cast<unsigned char>(dict[after]))) {
-      ++after;
-    }
-    if (after < dict.size() &&
-        (std::isdigit(static_cast<unsigned char>(dict[after])) ||
-         dict[after] == '-' || dict[after] == '+' || dict[after] == '.')) {
-      while (after < dict.size() &&
-             (std::isdigit(static_cast<unsigned char>(dict[after])) ||
-              dict[after] == '-' || dict[after] == '+' || dict[after] == '.')) {
-        ++after;
-      }
-    }
-    dict.erase(pos, after - pos);
-  }
-  return dict;
-}
-
 /// Replaces `/Length` (direct number or `N 0 R` reference) with a direct
 /// integer, so a rewritten stream carries the correct byte length.
 ///
@@ -1075,6 +995,67 @@ void SetContentStream(Obj* co, const std::string& decoded) {
   }
   co->dict = SetLength(co->dict, co->raw_stream.size());
   co->is_stream = true;
+}
+
+/// Replaces a page's `/Resources` with only the `/XObject` image entries
+/// referenced by raster-only content (`/ImN Do`), dropping now-unused fonts,
+/// shadings, ExtGStates and original images so unreachable RGB resources are
+/// garbage-collected.
+void ResetPageResourcesToRasterImages(Obj* page, std::string_view content) {
+  if (page == nullptr) return;
+  std::set<int> image_oids;
+  size_t i = 0;
+  while (i < content.size()) {
+    if (content[i] != '/') {
+      ++i;
+      continue;
+    }
+    size_t p = i + 1;
+    if (p + 1 >= content.size() || content[p] != 'I' || content[p + 1] != 'm') {
+      ++i;
+      continue;
+    }
+    p += 2;
+    const size_t ds = p;
+    while (p < content.size() &&
+           std::isdigit(static_cast<unsigned char>(content[p]))) {
+      ++p;
+    }
+    if (p == ds) {
+      ++i;
+      continue;
+    }
+    if (p < content.size() &&
+        (std::isalnum(static_cast<unsigned char>(content[p])) ||
+         content[p] == '_')) {
+      i = p;
+      continue;
+    }
+    const int oid = ParseIntOr(std::string(content.substr(ds, p - ds)), -1);
+    size_t q = p;
+    while (q < content.size() &&
+           IsPdfSpace(static_cast<unsigned char>(content[q]))) {
+      ++q;
+    }
+    if (oid > 0 && q + 2 <= content.size() &&
+        content.substr(q, 2) == "Do" &&
+        (q + 2 == content.size() ||
+         IsPdfBoundary(static_cast<unsigned char>(content[q + 2])))) {
+      image_oids.insert(oid);
+    }
+    i = p;
+  }
+  if (image_oids.empty()) return;
+  std::string res = "<< /XObject <<";
+  for (const int oid : image_oids) {
+    res += " /Im" + std::to_string(oid) + " " + std::to_string(oid) + " 0 R";
+  }
+  res += " >> >>";
+  page->dict = StripDictEntry(std::move(page->dict), "/Resources");
+  const size_t open = page->dict.find("<<");
+  if (open != std::string::npos) {
+    page->dict.insert(open + 2, " /Resources " + res + " ");
+  }
 }
 
 bool IsNumber(std::string_view tok) {
@@ -3362,12 +3343,7 @@ std::string WriteVector(const std::vector<Region>& regions) {
 }
 
 Obj* FindObj(std::vector<Obj>* objs, int oid);
-std::vector<uint8_t> ExtractIccProfile(const std::vector<Obj>* objs);
 
-/// Rasterizes a page via pdfium to a DeviceCMYK image (the page's colour
-/// model), appending the image object and registering it in /XObject. When
-/// `bbox` is non-null (x0,y0,x1,y1 in page space) only that region is cropped
-/// and placed, preserving the rest as vector.
 /// Appends a raster strip as an image XObject, registers it in the page's
 /// /XObject resource, and returns the content fragment that draws it.
 ///
@@ -3494,20 +3470,22 @@ static std::string EmitRasterImage(const std::string& enc, int w, int h,
   return "q " + Fmt(place_w) + " 0 0 " + Fmt(place_h) + " " + Fmt(place_x) +
          " " + Fmt(place_y) + " cm /" + img_name + " Do Q\n";
 }
-/// Rasterizes a page (optionally to a bbox) as a DeviceCMYK image, converting
-/// pdfium's BGRA output through an ICC profile. Precedence for that profile is
-/// `icc_override` (the CLI `--icc` path) > the PDF `/OutputIntent` profile >
-/// the bundled default. An unreadable `icc_override` makes the whole
-/// rasterization fail (returns ""), never silently falling back.
+/// Rasterizes a page (optionally to a bbox) as a DeviceCMYK image using
+/// Ghostscript `pamcmyk32`. `icc_override` (the CLI `--icc` path) takes
+/// precedence over the PDF `/OutputIntent` profile and the bundled default.
+/// An unreadable `icc_override` makes rasterization fail (returns ""), never
+/// silently falling back.
 ///
-/// @param doc          pdfium document to render.
+/// @param pdf_bytes    Effective PDF bytes to render.
 /// @param page_index   Zero-based page index.
 /// @param page         Page object (receives the image XObject resource).
-/// @param objs         Parsed objects (supplies the /OutputIntent profile).
+/// @param objs         Parsed objects.
 /// @param bbox         Optional page-space clip rect (left,bottom,right,top).
 /// @param dpi          Raster resolution.
 /// @param icc_override Optional explicit ICC profile path (highest precedence).
+/// @param page_bounds  Page bounds in PDF points.
 /// @returns            The image-placement content stream, or "" on failure.
+///
 /// FU-07: Native DeviceCMYK rasterization via Ghostscript `pamcmyk32` (zero RGB
 /// round-trip; K100 stays pure 0,0,0,255). Returns "" when Ghostscript fails so
 /// the caller can fall back cleanly.
@@ -3662,213 +3640,11 @@ std::string RasterizeSpotNChannelNative(
                          place_y, place_w, place_h, page_oid, objs);
 }
 
-#ifdef PDF_FLATTEN_HAS_PDFIUM
-std::string RasterizeCmyk(FPDF_DOCUMENT doc, int page_index, Obj* page,
-                          std::vector<Obj>* objs, const double* bbox,
-                          float dpi, const std::string& icc_override) {
-  if (doc == nullptr || page == nullptr || objs == nullptr) {
-    return "";
-  }
-  const int page_oid = page->oid;
-  if (dpi <= 0.0f) {
-    dpi = 150.0f;
-  }
-  FPDF_PAGE p = FPDF_LoadPage(doc, page_index);
-  if (p == nullptr) {
-    return "";
-  }
-  const double pw = FPDF_GetPageWidth(p);
-  const double ph = FPDF_GetPageHeight(p);
-  const double scale = dpi / 72.0;
-  const int w = static_cast<int>(pw * scale + 0.5);
-  const int h = static_cast<int>(ph * scale + 0.5);
-  if (w <= 0 || h <= 0) {
-    FPDF_ClosePage(p);
-    return "";
-  }
-
-  int px0 = 0, py0 = 0, px1 = w, py1 = h;
-  if (bbox != nullptr) {
-    px0 = std::max(0, static_cast<int>(std::floor(bbox[0] * scale)) - 1);
-    px1 = std::min(w, static_cast<int>(std::ceil(bbox[2] * scale)) + 1);
-    py0 = std::max(0, static_cast<int>(std::floor(bbox[1] * scale)) - 1);
-    py1 = std::min(h, static_cast<int>(std::ceil(bbox[3] * scale)) + 1);
-    if (px1 <= px0 || py1 <= py0) {
-      FPDF_ClosePage(p);
-      return "";
-    }
-  }
-
-  const std::vector<uint8_t> icc = ExtractIccProfile(objs);
-  const int cw = px1 - px0;
-  constexpr int kMaxRasterPixels = 4000000;
-  int strip_h = py1 - py0;
-  if (static_cast<long long>(cw) * (py1 - py0) > kMaxRasterPixels) {
-    strip_h = std::max(1, kMaxRasterPixels / cw);
-  }
-
-  std::string content;
-  for (int y0 = py0; y0 < py1; y0 += strip_h) {
-    const int y1 = std::min(y0 + strip_h, py1);
-    const int sh = y1 - y0;
-    FPDF_BITMAP bmp = FPDFBitmap_Create(cw, sh, 1);
-    if (bmp == nullptr) {
-      FPDF_ClosePage(p);
-      return "";
-    }
-    FPDFBitmap_FillRect(bmp, 0, 0, cw, sh, 0xFFFFFFFF);
-    FPDF_RenderPageBitmap(bmp, p, -px0, -y0, w, h, 0, 0);
-    const int stride = FPDFBitmap_GetStride(bmp);
-    const uint8_t* buf = static_cast<const uint8_t*>(FPDFBitmap_GetBuffer(bmp));
-    std::vector<uint8_t> cmyk;
-    const bool converted = ConvertBgraToCmyk(
-        buf, cw, sh, stride, &cmyk, icc.empty() ? nullptr : &icc,
-        icc_override.empty() ? nullptr : &icc_override);
-    FPDFBitmap_Destroy(bmp);
-    if (!converted) {
-      FPDF_ClosePage(p);
-      return "";
-    }
-    std::string enc;
-    ZlibDeflate(std::string(cmyk.begin(), cmyk.end()), &enc);
-    content += EmitRasterImage(enc, cw, sh, "/DeviceCMYK", px0 / scale,
-                               ph - static_cast<double>(y1) / scale,
-                               cw / scale, static_cast<double>(sh) / scale,
-                               page_oid, objs);
-  }
-  FPDF_ClosePage(p);
-  return content;
-}
-
-std::string RasterizeRgb(FPDF_DOCUMENT doc, int page_index, Obj* page,
-                         std::vector<Obj>* objs, const double* bbox,
-                         float dpi) {
-  if (doc == nullptr || page == nullptr || objs == nullptr) {
-    return "";
-  }
-  const int page_oid = page->oid;
-  if (dpi <= 0.0f) {
-    dpi = 150.0f;
-  }
-  FPDF_PAGE p = FPDF_LoadPage(doc, page_index);
-  if (p == nullptr) {
-    return "";
-  }
-  const double pw = FPDF_GetPageWidth(p);
-  const double ph = FPDF_GetPageHeight(p);
-  const double scale = dpi / 72.0;
-  const int w = static_cast<int>(pw * scale + 0.5);
-  const int h = static_cast<int>(ph * scale + 0.5);
-  if (w <= 0 || h <= 0) {
-    FPDF_ClosePage(p);
-    return "";
-  }
-
-  int px0 = 0, py0 = 0, px1 = w, py1 = h;
-  if (bbox != nullptr) {
-    px0 = std::max(0, static_cast<int>(std::floor(bbox[0] * scale)) - 1);
-    px1 = std::min(w, static_cast<int>(std::ceil(bbox[2] * scale)) + 1);
-    py0 = std::max(0, static_cast<int>(std::floor(bbox[1] * scale)) - 1);
-    py1 = std::min(h, static_cast<int>(std::ceil(bbox[3] * scale)) + 1);
-    if (px1 <= px0 || py1 <= py0) {
-      FPDF_ClosePage(p);
-      return "";
-    }
-  }
-
-  const int cw = px1 - px0;
-  constexpr int kMaxRasterPixels = 4000000;
-  int strip_h = py1 - py0;
-  if (static_cast<long long>(cw) * (py1 - py0) > kMaxRasterPixels) {
-    strip_h = std::max(1, kMaxRasterPixels / cw);
-  }
-
-  std::string content;
-  for (int y0 = py0; y0 < py1; y0 += strip_h) {
-    const int y1 = std::min(y0 + strip_h, py1);
-    const int sh = y1 - y0;
-    FPDF_BITMAP bmp = FPDFBitmap_Create(cw, sh, 1);
-    if (bmp == nullptr) {
-      FPDF_ClosePage(p);
-      return "";
-    }
-    FPDFBitmap_FillRect(bmp, 0, 0, cw, sh, 0xFFFFFFFF);
-    FPDF_RenderPageBitmap(bmp, p, -px0, -y0, w, h, 0, 0);
-    const int stride = FPDFBitmap_GetStride(bmp);
-    const uint8_t* buf = static_cast<const uint8_t*>(FPDFBitmap_GetBuffer(bmp));
-    std::vector<uint8_t> rgb(static_cast<size_t>(cw) * sh * 3);
-    size_t o = 0;
-    for (int y = 0; y < sh; ++y) {
-      const uint8_t* row = buf + static_cast<size_t>(y) * stride;
-      for (int x = 0; x < cw; ++x) {
-        rgb[o++] = row[x * 4 + 2];  // R
-        rgb[o++] = row[x * 4 + 1];  // G
-        rgb[o++] = row[x * 4 + 0];  // B
-      }
-    }
-    FPDFBitmap_Destroy(bmp);
-    std::string enc;
-    ZlibDeflate(std::string(rgb.begin(), rgb.end()), &enc);
-    content += EmitRasterImage(enc, cw, sh, "/DeviceRGB", px0 / scale,
-                               ph - static_cast<double>(y1) / scale,
-                               cw / scale, static_cast<double>(sh) / scale,
-                               page_oid, objs);
-  }
-  FPDF_ClosePage(p);
-  return content;
-}
-#endif  // PDF_FLATTEN_HAS_PDFIUM
-
 Obj* FindObj(std::vector<Obj>* objs, int oid) {
   for (Obj& o : *objs) {
     if (o.oid == oid) return &o;
   }
   return nullptr;
-}
-
-/// Extracts the document's /OutputIntent /DestOutputProfile ICC profile bytes.
-///
-/// @param objs All parsed objects.
-/// @returns    The decoded ICC profile, or empty when absent.
-std::vector<uint8_t> ExtractIccProfile(const std::vector<Obj>* objs) {
-  const Obj* catalog = nullptr;
-  for (const Obj& o : *objs) {
-    if (o.dict.find("/Type /Catalog") != std::string::npos ||
-        o.dict.find("/Type/Catalog") != std::string::npos) {
-      catalog = &o;
-      break;
-    }
-  }
-  if (catalog == nullptr) {
-    return {};
-  }
-  const size_t dop = catalog->dict.find("/DestOutputProfile");
-  if (dop == std::string::npos) {
-    return {};
-  }
-  size_t p = dop + 18;
-  while (p < catalog->dict.size() &&
-         std::isspace(static_cast<unsigned char>(catalog->dict[p]))) {
-    ++p;
-  }
-  const size_t start = p;
-  while (p < catalog->dict.size() &&
-         std::isdigit(static_cast<unsigned char>(catalog->dict[p]))) {
-    ++p;
-  }
-  if (p == start) {
-    return {};
-  }
-  const int oid = ParseIntOr(catalog->dict.substr(start, p - start), -1);
-  const Obj* prof = FindObj(const_cast<std::vector<Obj>*>(objs), oid);
-  if (prof == nullptr || !prof->is_stream) {
-    return {};
-  }
-  std::string decoded;
-  if (ObjIsFlate(*prof) && ZlibInflate(prof->raw_stream, &decoded)) {
-    return std::vector<uint8_t>(decoded.begin(), decoded.end());
-  }
-  return std::vector<uint8_t>(prof->raw_stream.begin(), prof->raw_stream.end());
 }
 
 /// Bakes a constant alpha into a "/C0 [a b c …]" array in a function object.
@@ -4028,6 +3804,15 @@ bool DetectConstantShading(const Obj* page, std::vector<Obj>* objs,
   }
   *color = std::move(c0);
   return true;
+}
+
+/// True when the named shading resource uses a DeviceRGB colour space.
+bool ShadingUsesRgb(const Obj* page, std::vector<Obj>* objs,
+                    const std::string& name) {
+  const int shading_oid = FindShadingOid(page, objs, name);
+  const Obj* shading = (shading_oid >= 0) ? FindObj(objs, shading_oid) : nullptr;
+  if (shading == nullptr) return false;
+  return shading->dict.find("/DeviceRGB") != std::string::npos;
 }
 
 /// Bakes a constant alpha into a simple axial/radial shading's function stops,
@@ -4402,63 +4187,6 @@ void EstimateTextRunXSpan(const InterpResult::TextRun& tr, double* min_x,
   *max_x = (hi + 0.5) * fs;
 }
 
-/// Emits a glyph-clip group for one text run (§6.12 flattenTextRegion, §6.13
-/// openTextClipGroup): the glyph shapes are drawn as a clip (rendering mode 7)
-/// and their bounding box is filled with the already-composited opaque colour,
-/// keeping the text as text rather than outlining or rasterizing it.
-///
-/// @param tr    The text run.
-/// @param color The composited opaque colour (same space as `tr`).
-/// @returns A content-stream fragment (clip group).
-std::string WriteTextClip(const InterpResult::TextRun& tr,
-                          const std::vector<double>& color) {
-  const double asc = tr.font_size;
-  double dx0 = 0.0, dx1 = tr.font_size;
-  EstimateTextRunXSpan(tr, &dx0, &dx1);
-  // Transform the 4 corners of the local text box by tr.tm (Tm × CTM) so
-  // rotated/scaled text is never clipped by an axis-aligned local rectangle.
-  auto xform = [&](double x, double y) -> Pt {
-    return Pt{x * tr.tm[0] + y * tr.tm[2] + tr.tm[4],
-              x * tr.tm[1] + y * tr.tm[3] + tr.tm[5]};
-  };
-  const Pt c0 = xform(dx0, -asc);
-  const Pt c1 = xform(dx1, -asc);
-  const Pt c2 = xform(dx0, asc);
-  const Pt c3 = xform(dx1, asc);
-  const double x0 = std::min(std::min(c0.x, c1.x), std::min(c2.x, c3.x));
-  const double y0 = std::min(std::min(c0.y, c1.y), std::min(c2.y, c3.y));
-  const double x1 = std::max(std::max(c0.x, c1.x), std::max(c2.x, c3.x));
-  const double y1 = std::max(std::max(c0.y, c1.y), std::max(c2.y, c3.y));
-  std::string out = "q BT /" + tr.font_name + " " + Fmt(tr.font_size) +
-                    " Tf 7 Tr " + Fmt(tr.tm[0]) + " " + Fmt(tr.tm[1]) + " " +
-                    Fmt(tr.tm[2]) + " " + Fmt(tr.tm[3]) + " " +
-                    Fmt(tr.tm[4]) + " " + Fmt(tr.tm[5]) + " Tm ";
-  if (!tr.raw_show.empty()) {
-    out += tr.raw_show + " TJ";
-  } else if (tr.hex_glyphs) {
-    out += GlyphHexString(tr.glyphs) + " Tj";
-  } else {
-    out += GlyphString(tr.glyphs) + " Tj";
-  }
-  out += " ET\n";
-  const std::string& cs_key =
-      tr.cs_res_name.empty() ? tr.spot_name : tr.cs_res_name;
-  out += EmitColor(tr.space, color, cs_key) + "\n";
-  out += Fmt(x0) + " " + Fmt(y0) + " " + Fmt(x1 - x0) + " " + Fmt(y1 - y0) +
-         " re f\nQ\n";
-  return out;
-}
-
-/// True when a dictionary names a CMYK or spot colour space.
-///
-/// @param dict Dictionary text.
-/// @returns true when `/DeviceCMYK`, `/Separation`, or `/DeviceN` is present.
-bool ObjectDictIsCmyk(const std::string& dict) {
-  return FindKeyword(dict, 0, "/DeviceCMYK") != std::string_view::npos ||
-         FindKeyword(dict, 0, "/Separation") != std::string_view::npos ||
-         FindKeyword(dict, 0, "/DeviceN") != std::string_view::npos;
-}
-
 /// True when the object dictionary declares top-level `key` as the PDF name
 /// `value` (token-aware: skips strings, hex strings, comments and nested
 /// containers so `<< /Title (/Type /Page) >>` never matches `/Type /Page`).
@@ -4691,8 +4419,8 @@ void CollectMapRefs(std::string_view map_dict, std::set<int>* out_oids) {
 }
 
 /// Removes the PDF 1.4 transparency structures a flatten pass leaves behind,
-/// so the output is safe for PDF/X-1a:2001 (PDF 1.3). Called only when the
-/// CLI `--scrub-transparency` flag is set.
+/// so the output is safe for PDF/X-1a:2001 (PDF 1.3). Always called after
+/// flattening.
 ///
 /// Keys are removed by object kind:
 ///   * ExtGState (`/Type /ExtGState` OR referenced from any `/Resources
@@ -4792,24 +4520,16 @@ void ScrubTransparencyStructures(std::vector<Obj>& objs) {
   }
 }
 
-/// Serializes `objs` with a classic xref table and trailer, optionally
-/// substituting dictionary text for specific object ids (used to build a
-/// temporary patched render document without mutating `objs`).
+/// Serializes `objs` with a classic xref table and trailer.
 std::string SerializePdf(
     const std::vector<Obj>& objs, int catalog_oid, std::string_view info,
-    std::string_view id,
-    const std::map<int, std::string>* dict_overrides = nullptr) {
+    std::string_view id) {
   std::string out = "%PDF-1.4\n";
   std::map<int, size_t> offsets;
   for (const Obj& o : objs) {
     offsets[o.oid] = out.size();
     out += std::to_string(o.oid) + " " + std::to_string(o.gen) + " obj\n";
-    if (dict_overrides != nullptr) {
-      const auto it = dict_overrides->find(o.oid);
-      out += (it != dict_overrides->end()) ? it->second : o.dict;
-    } else {
-      out += o.dict;
-    }
+    out += o.dict;
     out += "\n";
     if (o.is_stream) {
       out += "stream\n";
@@ -4918,13 +4638,11 @@ std::vector<std::vector<Pt>> InflatePolygonsMiterLimited(
 }  // namespace
 
 FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
-                                  FPDF_DOCUMENT render_doc,
                                   const FlattenOptions& options) {
   float dpi = options.dpi;
   const double transparency_quality = options.transparency_quality;
   const TilingOptions& tiling = options.tiling;
   const std::string& icc_path = options.icc_path;
-  const bool scrub_transparency = options.scrub_transparency;
   const SpotPolicy spot_policy = options.spot_policy;
   const double clip_bleed_pt =
       (std::isfinite(options.clip_bleed_pt) && options.clip_bleed_pt >= 0.0 &&
@@ -5250,57 +4968,6 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
     return false;
   };
 
-  // Helper: collect Form XObjects lacking a top-level `/Group` that contain
-  // nested Form XObject references. PDFium double-applies `/ca` at each nested
-  // Form level without `/Group` (0.5 -> 0.25 -> 0.125); injecting a temporary
-  // non-isolated `/Group << /S /Transparency >>` during rendering ONLY avoids
-  // that bug without polluting the output PDF.
-  std::function<void(std::string_view, std::set<int>*, std::map<int, std::string>*)>
-      collect_nested_form_patches;
-  collect_nested_form_patches = [&](std::string_view res_dict,
-                                    std::set<int>* visited,
-                                    std::map<int, std::string>* patches) {
-    const std::string_view xmap = resolve_dict(res_dict, "/XObject");
-    if (xmap.empty()) return;
-    std::set<int> xids;
-    CollectMapRefs(xmap, &xids);
-    for (const int xid : xids) {
-      if (!visited->insert(xid).second) continue;
-      Obj* xo = by_oid(xid);
-      if (xo == nullptr || !DictKeyIsName(xo->dict, "/Subtype", "Form")) {
-        continue;
-      }
-      const std::string_view fres = resolve_resources(xo->dict);
-      if (fres.empty()) continue;
-      // Check if this Form directly references another Form XObject.
-      bool has_child_form = false;
-      const std::string_view child_xmap = resolve_dict(fres, "/XObject");
-      if (!child_xmap.empty()) {
-        std::set<int> child_ids;
-        CollectMapRefs(child_xmap, &child_ids);
-        for (const int cid : child_ids) {
-          if (Obj* co = by_oid(cid)) {
-            if (DictKeyIsName(co->dict, "/Subtype", "Form")) {
-              has_child_form = true;
-              break;
-            }
-          }
-        }
-      }
-      size_t g_vs = 0, g_ve = 0;
-      if (has_child_form &&
-          !FindTopLevelDictValue(xo->dict, "/Group", &g_vs, &g_ve)) {
-        std::string patched = xo->dict;
-        const size_t close = patched.rfind(">>");
-        if (close != std::string::npos) {
-          patched.insert(close, " /Group << /S /Transparency >> ");
-          (*patches)[xid] = std::move(patched);
-        }
-      }
-      collect_nested_form_patches(fres, visited, patches);
-    }
-  };
-
   // Read each page's ExtGState name → oid map, and each ExtGState's facts.
   // ExtGState resources are either indirect (`/Name N G R`) or inline
   // (`/Name << ... >>`, as emitted by pdf-lib); both indirect `/Resources` and
@@ -5593,7 +5260,6 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
     bool has_path_fill = false;
     bool has_text_stroke = false;
     bool has_shading_image = false;
-    bool has_cmyk = false;
     bool has_spot = false;
     bool has_overprint = false;
     bool has_stroke = false;
@@ -5643,7 +5309,6 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
       has_path_fill = has_path_fill || ir.has_path_fill;
       has_text_stroke = has_text_stroke || ir.has_text_stroke;
       has_shading_image = has_shading_image || ir.has_shading_image;
-      has_cmyk = has_cmyk || ir.has_cmyk;
       has_spot = has_spot || ir.has_spot;
       has_overprint = has_overprint || ir.has_overprint;
       has_stroke = has_stroke || ir.has_stroke;
@@ -5687,9 +5352,6 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
             o.clips = u.clips;
             all_objects.push_back(std::move(o));
             has_path_fill = true;
-            if (cspace == Space::kCMYK || cspace == Space::kDeviceN) {
-              has_cmyk = true;
-            }
             if (u.alpha < 1.0 || u.blend != Blend::kNormal) {
               page_has_transparency = true;
             }
@@ -5701,7 +5363,8 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
           // Blend/overprint shading cannot be alpha-baked into its function
           // over an arbitrary backdrop; rasterize the region exactly.
           has_shading_image = true;
-        } else if (!TryBakeShading(page, &objs, u.name, u.alpha,
+        } else if (ShadingUsesRgb(page, &objs, u.name) ||
+                   !TryBakeShading(page, &objs, u.name, u.alpha,
                                    &baked_functions)) {
           has_shading_image = true;
         }
@@ -5871,125 +5534,13 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
         }
       }
     };
-    if (spot_policy == SpotPolicy::kConvertToProcess && scrub_transparency) {
+    if (spot_policy == SpotPolicy::kConvertToProcess) {
       ConvertMixedSpots(&all_objects, &objs, /*force_all=*/true);
       convert_spot_text_runs(/*force_all=*/true);
     } else if (!preserve_nchannel) {
       ConvertMixedSpots(&all_objects, &objs, /*force_all=*/false);
       convert_spot_text_runs(/*force_all=*/false);
     }
-
-    // Per-page colour model: DeviceCMYK for CMYK/spot pages (and ALWAYS when
-    // `scrub_transparency` is true for PDF/X-1a output), DeviceRGB otherwise.
-    // Recurses into nested Form XObjects with cycle protection.
-    std::function<bool(std::string_view, std::set<int>*)> res_uses_cmyk;
-    res_uses_cmyk = [&](std::string_view res_dict,
-                        std::set<int>* visited) -> bool {
-      for (const char* key : {"/XObject", "/Shading", "/ColorSpace"}) {
-        const std::string_view sub = resolve_dict(res_dict, key);
-        if (sub.empty()) continue;
-        if (ObjectDictIsCmyk(std::string(sub))) {
-          return true;
-        }
-        std::set<int> ids;
-        CollectMapRefs(sub, &ids);
-        for (const int id : ids) {
-          if (!visited->insert(id).second) continue;
-          Obj* o = by_oid(id);
-          if (o == nullptr) continue;
-          if (ObjectDictIsCmyk(o->dict)) {
-            return true;
-          }
-          // Check `/ICCBased` color space with 4 components (`/N 4` = CMYK).
-          if (o->dict.find("/ICCBased") != std::string::npos) {
-            size_t icc_vs = 0, icc_ve = 0;
-            if (FindTopLevelDictValue(o->dict, "/N", &icc_vs, &icc_ve) &&
-                o->dict.substr(icc_vs, icc_ve - icc_vs) == "4") {
-              return true;
-            }
-            size_t arr_lb = o->dict.find('[');
-            size_t arr_rb = o->dict.find(']', arr_lb);
-            if (arr_lb != std::string::npos && arr_rb != std::string::npos) {
-              const std::string_view body =
-                  std::string_view(o->dict).substr(arr_lb + 1, arr_rb - arr_lb - 1);
-              size_t p = body.find("/ICCBased");
-              if (p != std::string_view::npos) {
-                p += 9;
-                const int prof_oid = ParseRefToken(body.substr(p));
-                if (prof_oid >= 0) {
-                  if (Obj* po = by_oid(prof_oid)) {
-                    double n = 0;
-                    if (TopLevelDictNumber(po->dict, "/N", &n) && n == 4.0) {
-                      return true;
-                    }
-                  }
-                }
-              }
-            }
-          }
-          if (DictKeyIsName(o->dict, "/Subtype", "Form")) {
-            const std::string_view fres = resolve_resources(o->dict);
-            if (!fres.empty() && res_uses_cmyk(fres, visited)) {
-              return true;
-            }
-            if (o->is_stream) {
-              const std::string fdec = DecodeStream(*o);
-              if (FindKeyword(fdec, 0, "k") != std::string_view::npos ||
-                  FindKeyword(fdec, 0, "K") != std::string_view::npos) {
-                return true;
-              }
-            }
-          }
-        }
-      }
-      return false;
-    };
-    const auto page_uses_cmyk = [&]() -> bool {
-      if (scrub_transparency || has_cmyk) {
-        return true;
-      }
-      const std::string_view pres =
-          resolve_inherited_dict(page_oid, "/Resources");
-      if (pres.empty()) return false;
-      std::set<int> visited;
-      return res_uses_cmyk(pres, &visited);
-    };
-
-    // Temporary patched render document for PDFium nested Form XObject
-    // double-alpha workaround (created lazily only if this page renders a
-    // Form lacking `/Group` that nests another Form).
-#ifdef PDF_FLATTEN_HAS_PDFIUM
-    std::string patched_render_bytes;
-    FPDF_DOCUMENT patched_render_doc = nullptr;
-    auto get_effective_render_doc = [&]() -> FPDF_DOCUMENT {
-      if (render_doc == nullptr) return nullptr;
-      if (patched_render_doc != nullptr) return patched_render_doc;
-      const Obj* cur_page = by_oid(page_oid);
-      if (cur_page == nullptr) return render_doc;
-      const std::string_view pres = resolve_resources(cur_page->dict);
-      if (pres.empty()) return render_doc;
-      std::set<int> visited;
-      std::map<int, std::string> patches;
-      collect_nested_form_patches(pres, &visited, &patches);
-      if (patches.empty()) return render_doc;
-      patched_render_bytes =
-          SerializePdf(objs, catalog_oid, parsed.info, parsed.id, &patches);
-      patched_render_doc = FPDF_LoadMemDocument(
-          patched_render_bytes.data(),
-          static_cast<int>(patched_render_bytes.size()), nullptr);
-      return patched_render_doc != nullptr ? patched_render_doc : render_doc;
-    };
-    auto close_patched_render_doc = [&]() {
-      if (patched_render_doc != nullptr) {
-        FPDF_CloseDocument(patched_render_doc);
-        patched_render_doc = nullptr;
-        patched_render_bytes.clear();
-      }
-    };
-#else
-    auto get_effective_render_doc = []() -> FPDF_DOCUMENT { return nullptr; };
-    auto close_patched_render_doc = []() {};
-#endif
 
     // Coarse complexity detection (§6.3, §6.9 path B step 4). Mark grid cells
     // covered by transparent path fills (alpha region, code 1) and smooth
@@ -6068,13 +5619,31 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
       has_complex_regions = ComputeComplexityGrid(&grid, leaves) > 0;
     }
 
+    // Native PDF/X-1a rasterization: DeviceN/spot when preserving spots,
+    // otherwise DeviceCMYK via Ghostscript pamcmyk32.
+    auto rasterize_native = [&](const double* bbox_ptr) -> std::string {
+      if (!has_page_bounds) return "";
+      std::string op;
+      if (spot_policy == SpotPolicy::kPreserve && has_spot) {
+        op = RasterizeSpotNChannelNative(
+            *eff_pdf, static_cast<int>(page_idx), page_oid, &objs, bbox_ptr,
+            dpi, icc_path, page_bounds, name_to_cs, &page_devicen_cache,
+            &page_devicen_oid_cache);
+      }
+      if (op.empty()) {
+        page = by_oid(page_oid);
+        op = RasterizeCmykNative(*eff_pdf, static_cast<int>(page_idx), page,
+                                 &objs, bbox_ptr, dpi, icc_path, page_bounds);
+      }
+      return op;
+    };
+
     // Embedded tile-manager path (§6.10–§6.11): when explicitly selected,
     // compute the tile list (regular grid or adaptive complexity run) and emit
     // one clipped raster tile per tile in the page's colour model.  Mode 0
     // (default) never enters here, so the normal single-pass vector path is
     // unchanged.
     if (tiling.mode != TilingMode::kNone && page_has_transparency &&
-        (render_doc != nullptr || scrub_transparency) &&
         !content_objs.empty() && has_page_bounds) {
       TileManager manager(page_bounds, tiling);
       if (tiling.mode == TilingMode::kRegularGrid) {
@@ -6086,46 +5655,16 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
       std::string ops;
       bool tile_ok = manager.GetNumberOfTiles() > 0;
       if (tile_ok) {
-        const bool page_is_cmyk = page_uses_cmyk();
-#ifdef PDF_FLATTEN_HAS_PDFIUM
-        FPDF_DOCUMENT eff_doc =
-            (render_doc != nullptr) ? get_effective_render_doc() : nullptr;
-#endif
         for (const Rect& t : manager.GetTiles()) {
           page = by_oid(page_oid);
           const double bbox[4] = {t.left, t.bottom, t.right, t.top};
-          std::string op;
-          if (scrub_transparency && page_is_cmyk) {
-            if (spot_policy == SpotPolicy::kPreserve && has_spot) {
-              op = RasterizeSpotNChannelNative(
-                  *eff_pdf, static_cast<int>(page_idx), page_oid, &objs, bbox,
-                  dpi, icc_path, page_bounds, name_to_cs, &page_devicen_cache,
-                  &page_devicen_oid_cache);
-            }
-            if (op.empty()) {
-              page = by_oid(page_oid);
-              op = RasterizeCmykNative(*eff_pdf, static_cast<int>(page_idx),
-                                       page, &objs, bbox, dpi, icc_path,
-                                       page_bounds);
-            }
-          }
-#ifdef PDF_FLATTEN_HAS_PDFIUM
-          if (op.empty() && eff_doc != nullptr) {
-            page = by_oid(page_oid);
-            op = page_is_cmyk
-                     ? RasterizeCmyk(eff_doc, static_cast<int>(page_idx), page,
-                                     &objs, bbox, dpi, icc_path)
-                     : RasterizeRgb(eff_doc, static_cast<int>(page_idx), page,
-                                    &objs, bbox, dpi);
-          }
-#endif
+          const std::string op = rasterize_native(bbox);
           if (op.empty()) {
             tile_ok = false;
             break;
           }
           ops += op;
         }
-        close_patched_render_doc();
         page = by_oid(page_oid);
         refresh_content_objs();
       }
@@ -6133,6 +5672,9 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
         page_rewritten = true;
         Obj* first = content_objs.front();
         SetContentStream(first, ops);
+        if (Obj* cur_page = by_oid(page_oid)) {
+          ResetPageResourcesToRasterImages(cur_page, ops);
+        }
         for (size_t k = 1; k < content_objs.size(); ++k) {
           content_objs[k]->raw_stream.clear();
           content_objs[k]->filters.clear();
@@ -6160,12 +5702,15 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
     // A page that also carries a shading is routed to the rasterizer instead:
     // a transparent fill over a smooth shading is not a constant colour, so it
     // cannot be re-emitted as a flat face.
-    // PDF/X-1a (scrub_transparency): forbid emitting DeviceRGB (rg/RG) from
-    // the vector plane-map path; route those pages to DeviceCMYK rasterize.
+    // PDF/X-1a: forbid emitting DeviceRGB (rg/RG) from the vector plane-map
+    // path; route those pages to DeviceCMYK rasterization.
     const bool rgb_blocked_for_x1a =
-        scrub_transparency &&
         std::any_of(all_objects.begin(), all_objects.end(),
-                    [](const PaintObj& o) { return o.space == Space::kRGB; });
+                    [](const PaintObj& o) { return o.space == Space::kRGB; }) ||
+        std::any_of(text_runs.begin(), text_runs.end(),
+                    [](const InterpResult::TextRun& tr) {
+                      return tr.space == Space::kRGB;
+                    });
     if (vectorizable && !rgb_blocked_for_x1a && !all_objects.empty() &&
         shadings.empty() && !content_objs.empty()) {
       const std::vector<Region> regions =
@@ -6419,58 +5964,24 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
         // honest full-page fallback (or fails with pages_failed when no
         // renderer exists).
         if (has_complex_regions) {
-          if (render_doc == nullptr && !scrub_transparency) {
-            plane_ok = false;
-          } else {
-            std::vector<Rect> tiles;
-            Rect tile;
-            int tile_cells = 0;
-            while (grid.GetNextTile(&tile, &tile_cells, 0xFFFFFFFFu)) {
-              tiles.push_back(tile);
-            }
-            const bool page_is_cmyk = page_uses_cmyk();
-#ifdef PDF_FLATTEN_HAS_PDFIUM
-            FPDF_DOCUMENT eff_doc =
-                (render_doc != nullptr) ? get_effective_render_doc() : nullptr;
-#endif
-            for (const Rect& t : tiles) {
-              page = by_oid(page_oid);
-              const double bbox[4] = {t.left, t.bottom, t.right, t.top};
-              std::string op;
-              if (scrub_transparency && page_is_cmyk && has_page_bounds) {
-                if (spot_policy == SpotPolicy::kPreserve && has_spot) {
-                  op = RasterizeSpotNChannelNative(
-                      *eff_pdf, static_cast<int>(page_idx), page_oid, &objs,
-                      bbox, dpi, icc_path, page_bounds, name_to_cs,
-                      &page_devicen_cache, &page_devicen_oid_cache);
-                }
-                if (op.empty()) {
-                  page = by_oid(page_oid);
-                  op = RasterizeCmykNative(*eff_pdf, static_cast<int>(page_idx),
-                                           page, &objs, bbox, dpi, icc_path,
-                                           page_bounds);
-                }
-              }
-#ifdef PDF_FLATTEN_HAS_PDFIUM
-              if (op.empty() && eff_doc != nullptr) {
-                page = by_oid(page_oid);
-                op = page_is_cmyk
-                         ? RasterizeCmyk(eff_doc, static_cast<int>(page_idx),
-                                         page, &objs, bbox, dpi, icc_path)
-                         : RasterizeRgb(eff_doc, static_cast<int>(page_idx),
-                                        page, &objs, bbox, dpi);
-              }
-#endif
-              if (op.empty()) {
-                plane_ok = false;
-                break;
-              }
-              vec += op;
-            }
-            close_patched_render_doc();
-            page = by_oid(page_oid);
-            refresh_content_objs();
+          std::vector<Rect> tiles;
+          Rect tile;
+          int tile_cells = 0;
+          while (grid.GetNextTile(&tile, &tile_cells, 0xFFFFFFFFu)) {
+            tiles.push_back(tile);
           }
+          for (const Rect& t : tiles) {
+            page = by_oid(page_oid);
+            const double bbox[4] = {t.left, t.bottom, t.right, t.top};
+            const std::string op = rasterize_native(bbox);
+            if (op.empty()) {
+              plane_ok = false;
+              break;
+            }
+            vec += op;
+          }
+          page = by_oid(page_oid);
+          refresh_content_objs();
         }
         if (!plane_ok) {
           // Fall through to the full-page fallback below; do not mutate the
@@ -6500,7 +6011,6 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
     if (has_shading_image && has_bounds && has_page_bounds &&
         !text_runs.empty() && !has_text_stroke && shadings.empty() &&
         !group_has_iso_or_knockout(page->dict) &&
-        (render_doc != nullptr || scrub_transparency) &&
         !content_objs.empty()) {
       const double margin = 2.0;
       const double dbx0 =
@@ -6526,7 +6036,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
             all_text_clean = false;
             break;
           }
-          if (scrub_transparency && po.space == Space::kRGB) {
+          if (po.space == Space::kRGB) {
             all_text_clean = false;
             break;
           }
@@ -6558,12 +6068,12 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
             all_text_clean = false;
             break;
           }
-          if (scrub_transparency && tr.space == Space::kRGB) {
+          if (tr.space == Space::kRGB) {
             all_text_clean = false;
             break;
           }
           if (spot_policy == SpotPolicy::kConvertToProcess &&
-              scrub_transparency && tr.space == Space::kDeviceN) {
+              tr.space == Space::kDeviceN) {
             all_text_clean = false;
             break;
           }
@@ -6589,7 +6099,6 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
         }
       }
       if (all_text_clean) {
-        const bool page_is_cmyk = page_uses_cmyk();
         // Synchronize raster /CropBox margin with clip_bleed_pt so inflated
         // clip polygons never fall outside the rendered raster.
         const double crop_x0 =
@@ -6605,34 +6114,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
             std::min(static_cast<double>(page_bounds.top),
                      std::ceil(dby1 + clip_bleed_pt));
         const double dirty_bbox[4] = {crop_x0, crop_y0, crop_x1, crop_y1};
-        std::string raster_op;
-        if (scrub_transparency && page_is_cmyk && has_page_bounds) {
-          if (spot_policy == SpotPolicy::kPreserve && has_spot) {
-            raster_op = RasterizeSpotNChannelNative(
-                *eff_pdf, static_cast<int>(page_idx), page_oid, &objs,
-                dirty_bbox, dpi, icc_path, page_bounds, name_to_cs,
-                &page_devicen_cache, &page_devicen_oid_cache);
-          }
-          if (raster_op.empty()) {
-            page = by_oid(page_oid);
-            raster_op = RasterizeCmykNative(*eff_pdf, static_cast<int>(page_idx),
-                                            page, &objs, dirty_bbox, dpi,
-                                            icc_path, page_bounds);
-          }
-        }
-#ifdef PDF_FLATTEN_HAS_PDFIUM
-        if (raster_op.empty() && render_doc != nullptr) {
-          FPDF_DOCUMENT eff_doc = get_effective_render_doc();
-          page = by_oid(page_oid);
-          raster_op =
-              page_is_cmyk
-                  ? RasterizeCmyk(eff_doc, static_cast<int>(page_idx), page,
-                                  &objs, dirty_bbox, dpi, icc_path)
-                  : RasterizeRgb(eff_doc, static_cast<int>(page_idx), page,
-                                 &objs, dirty_bbox, dpi);
-          close_patched_render_doc();
-        }
-#endif
+        const std::string raster_op = rasterize_native(dirty_bbox);
         page = by_oid(page_oid);
         refresh_content_objs();
         if (!raster_op.empty()) {
@@ -6744,12 +6226,9 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
     if (has_shading_image || has_path_fill ||
         (page_has_transparency && !vectorizable) ||
         (page_has_transparency && rgb_blocked_for_x1a)) {
-      // Rasterize the whole page via pdfium, preserving the page's colour
-      // model: DeviceCMYK for CMYK/spot pages (and always when
-      // `scrub_transparency` is set), DeviceRGB otherwise.
-      if ((render_doc != nullptr || scrub_transparency) &&
-          !content_objs.empty()) {
-        const bool page_is_cmyk = page_uses_cmyk();
+      // Rasterize the whole page in DeviceCMYK (or DeviceN when preserving
+      // spots) through native Ghostscript rasterization.
+      if (!content_objs.empty()) {
         double bbox[4];
         const double* bp = nullptr;
         // Only crop to the Do/shading bounds when there are no other page
@@ -6762,39 +6241,14 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
           bbox[0] = bx0; bbox[1] = by0; bbox[2] = bx1; bbox[3] = by1;
           bp = bbox;
         }
-        std::string op;
-        if (scrub_transparency && page_is_cmyk && has_page_bounds) {
-          if (spot_policy == SpotPolicy::kPreserve && has_spot) {
-            op = RasterizeSpotNChannelNative(*eff_pdf, static_cast<int>(page_idx),
-                                             page_oid, &objs, bp, dpi, icc_path,
-                                             page_bounds, name_to_cs,
-                                             &page_devicen_cache,
-                                             &page_devicen_oid_cache);
-          }
-          if (op.empty()) {
-            page = by_oid(page_oid);
-            op = RasterizeCmykNative(*eff_pdf, static_cast<int>(page_idx), page,
-                                     &objs, bp, dpi, icc_path, page_bounds);
-          }
-        }
-#ifdef PDF_FLATTEN_HAS_PDFIUM
-        if (op.empty() && render_doc != nullptr) {
-          FPDF_DOCUMENT eff_doc = get_effective_render_doc();
-          page = by_oid(page_oid);
-          op = page_is_cmyk
-                   ? RasterizeCmyk(eff_doc, static_cast<int>(page_idx), page,
-                                   &objs, bp, dpi, icc_path)
-                   : RasterizeRgb(eff_doc, static_cast<int>(page_idx), page,
-                                  &objs, bp, dpi);
-          close_patched_render_doc();
-        }
-#endif
+        const std::string op = rasterize_native(bp);
         page = by_oid(page_oid);
         refresh_content_objs();
         if (!op.empty()) {
           page_rewritten = true;
           Obj* first = content_objs.front();
           SetContentStream(first, op);
+          ResetPageResourcesToRasterImages(by_oid(page_oid), op);
           for (size_t k = 1; k < content_objs.size(); ++k) {
             content_objs[k]->raw_stream.clear();
             content_objs[k]->filters.clear();
@@ -6837,124 +6291,101 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
     record_page();
   }
 
-  if (scrub_transparency) {
-    ScrubTransparencyStructures(objs);
-    // FU-04: Reachability GC — drop orphaned SMask/Group/ExtGState objects no
-    // longer reachable from the catalog (or trailer /Info).
-    std::set<int> reachable;
-    std::vector<int> q;
-    auto mark = [&](int oid) {
-      if (oid > 0 && reachable.insert(oid).second) q.push_back(oid);
-    };
-    mark(catalog_oid);
-    // Also mark any refs inside trailer /Info string.
-    auto scan_refs = [&](std::string_view text) {
-      size_t p = 0;
-      while (p < text.size()) {
-        if (text[p] == '%') {
-          while (p < text.size() && text[p] != '\n' && text[p] != '\r') ++p;
-          continue;
-        }
-        if (text[p] == '(') {
-          ++p;
-          int depth = 1;
-          while (p < text.size() && depth > 0) {
-            if (text[p] == '\\' && p + 1 < text.size()) { p += 2; continue; }
-            if (text[p] == '(') ++depth;
-            else if (text[p] == ')') --depth;
-            ++p;
-          }
-          continue;
-        }
-        if (std::isdigit(static_cast<unsigned char>(text[p]))) {
-          const size_t ns = p;
-          while (p < text.size() && std::isdigit(static_cast<unsigned char>(text[p]))) ++p;
-          const size_t ne = p;
-          while (p < text.size() && IsPdfSpace(static_cast<unsigned char>(text[p]))) ++p;
-          const size_t gs = p;
-          while (p < text.size() && std::isdigit(static_cast<unsigned char>(text[p]))) ++p;
-          const size_t ge = p;
-          while (p < text.size() && IsPdfSpace(static_cast<unsigned char>(text[p]))) ++p;
-          if (ge > gs && p < text.size() && text[p] == 'R' &&
-              (p + 1 >= text.size() || IsPdfBoundary(static_cast<unsigned char>(text[p + 1])))) {
-            mark(ParseIntOr(text.substr(ns, ne - ns), -1));
-            ++p;
-            continue;
-          }
-          p = ne;
-          continue;
-        }
+  ScrubTransparencyStructures(objs);
+  // FU-04: Reachability GC — drop orphaned SMask/Group/ExtGState objects no
+  // longer reachable from the catalog (or trailer /Info).
+  std::set<int> reachable;
+  std::vector<int> q;
+  auto mark = [&](int oid) {
+    if (oid > 0 && reachable.insert(oid).second) q.push_back(oid);
+  };
+  mark(catalog_oid);
+  // Also mark any refs inside trailer /Info string.
+  auto scan_refs = [&](std::string_view text) {
+    size_t p = 0;
+    while (p < text.size()) {
+      if (text[p] == '%') {
+        while (p < text.size() && text[p] != '\n' && text[p] != '\r') ++p;
+        continue;
+      }
+      if (text[p] == '(') {
         ++p;
+        int depth = 1;
+        while (p < text.size() && depth > 0) {
+          if (text[p] == '\\' && p + 1 < text.size()) { p += 2; continue; }
+          if (text[p] == '(') ++depth;
+          else if (text[p] == ')') --depth;
+          ++p;
+        }
+        continue;
       }
-    };
-    if (!parsed.info.empty()) scan_refs(parsed.info);
-    while (!q.empty()) {
-      const int oid = q.back();
-      q.pop_back();
-      // Use FindObj instead of stale `index` map (RegisterDeviceNColorSpace /
-      // Rasterize append new objects to `objs` after `index` was built).
-      if (Obj* o = FindObj(&objs, oid)) {
-        scan_refs(o->dict);
+      if (std::isdigit(static_cast<unsigned char>(text[p]))) {
+        const size_t ns = p;
+        while (p < text.size() && std::isdigit(static_cast<unsigned char>(text[p]))) ++p;
+        const size_t ne = p;
+        while (p < text.size() && IsPdfSpace(static_cast<unsigned char>(text[p]))) ++p;
+        const size_t gs = p;
+        while (p < text.size() && std::isdigit(static_cast<unsigned char>(text[p]))) ++p;
+        const size_t ge = p;
+        while (p < text.size() && IsPdfSpace(static_cast<unsigned char>(text[p]))) ++p;
+        if (ge > gs && p < text.size() && text[p] == 'R' &&
+            (p + 1 >= text.size() || IsPdfBoundary(static_cast<unsigned char>(text[p + 1])))) {
+          mark(ParseIntOr(text.substr(ns, ne - ns), -1));
+          ++p;
+          continue;
+        }
+        p = ne;
+        continue;
       }
+      ++p;
     }
-    objs.erase(std::remove_if(objs.begin(), objs.end(),
-                              [&](const Obj& o) {
-                                return reachable.count(o.oid) == 0;
-                              }),
-               objs.end());
+  };
+  if (!parsed.info.empty()) scan_refs(parsed.info);
+  while (!q.empty()) {
+    const int oid = q.back();
+    q.pop_back();
+    // Use FindObj instead of stale `index` map (RegisterDeviceNColorSpace /
+    // rasterization append new objects to `objs` after `index` was built).
+    if (Obj* o = FindObj(&objs, oid)) {
+      scan_refs(o->dict);
+    }
   }
+  objs.erase(std::remove_if(objs.begin(), objs.end(),
+                            [&](const Obj& o) {
+                              return reachable.count(o.oid) == 0;
+                            }),
+             objs.end());
 
   // Rebuild the file with a correct xref table, preserving sparse object
   // numbers, generation numbers, and the trailer /Info and /ID.
   const std::string out =
       SerializePdf(objs, catalog_oid, parsed.info, parsed.id);
 
-  // FU-05/FU-06: Finalize `--scrub-transparency` output through libqpdf DOM
-  // for classic xref PDF 1.3, guaranteed DOM-level transparency scrub, and
-  // automatic unreferenced-object GC (`setPreserveUnreferencedObjects(false)`).
-  if (scrub_transparency) {
-    std::vector<uint8_t> raw_out(out.begin(), out.end());
-    PdfDom out_dom;
-    std::string err;
-    if (!out_dom.LoadFromMemory(raw_out, &err)) {
-      report.ok = false;
-      report.pages_failed += 1;
-      report.bytes.clear();
-      report.error = err;
-      return report;
-    }
-    out_dom.ScrubTransparencyStructures();
-    std::vector<uint8_t> clean_out;
-    if (!out_dom.WriteToMemory(&clean_out, "1.3", &err) || clean_out.empty()) {
-      report.ok = false;
-      report.pages_failed += 1;
-      report.bytes.clear();
-      report.error = err.empty() ? "PdfDom serialization produced no output" : err;
-      return report;
-    }
-    report.bytes = std::move(clean_out);
-    report.ok = report.pages_failed == 0;
+  // FU-05/FU-06: Finalize through libqpdf DOM for classic xref PDF 1.3,
+  // guaranteed DOM-level transparency scrub, and automatic unreferenced-object
+  // GC (`setPreserveUnreferencedObjects(false)`).
+  std::vector<uint8_t> raw_out(out.begin(), out.end());
+  PdfDom out_dom;
+  std::string err;
+  if (!out_dom.LoadFromMemory(raw_out, &err)) {
+    report.ok = false;
+    report.pages_failed += 1;
+    report.bytes.clear();
+    report.error = err;
     return report;
   }
-
-  report.bytes = std::vector<uint8_t>(out.begin(), out.end());
+  out_dom.ScrubTransparencyStructures();
+  std::vector<uint8_t> clean_out;
+  if (!out_dom.WriteToMemory(&clean_out, "1.3", &err) || clean_out.empty()) {
+    report.ok = false;
+    report.pages_failed += 1;
+    report.bytes.clear();
+    report.error = err.empty() ? "PdfDom serialization produced no output" : err;
+    return report;
+  }
+  report.bytes = std::move(clean_out);
   report.ok = report.pages_failed == 0;
   return report;
-}
-
-FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
-                                  FPDF_DOCUMENT render_doc, float dpi,
-                                  double transparency_quality,
-                                  TilingOptions tiling,
-                                  const std::string& icc_path,
-                                  bool scrub_transparency) {
-  FlattenOptions options;
-  options.dpi = dpi;
-  options.transparency_quality = transparency_quality;
-  options.tiling = tiling;
-  options.icc_path = icc_path;
-  options.scrub_transparency = scrub_transparency;
-  return RewriteConstantFill(pdf, render_doc, options);
 }
 
 }  // namespace pdf_flatten

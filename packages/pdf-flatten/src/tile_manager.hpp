@@ -14,7 +14,7 @@
 #ifndef PDF_FLATTEN_TILE_MANAGER_HPP_
 #define PDF_FLATTEN_TILE_MANAGER_HPP_
 
-#include "region.hpp"
+#include "rect.hpp"
 
 #include <cstdint>
 #include <vector>

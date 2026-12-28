@@ -1,82 +1,85 @@
-// Unit test for the CMYK ICC profile resolver and ConvertBgraToCmyk.
+// Unit test for the bundled default CMYK ICC profile resolver.
 //
 // Covers:
-//   (a) the default-profile resolver finds the bundled ISO Coated v2 profile
-//       from the build directory (executable-relative or compile-time dir),
-//   (b) ConvertBgraToCmyk succeeds with the bundled default and maps white
-//       near 0,0,0,0,
-//   (c) an explicit bogus --icc path makes the conversion fail (no silent
-//       fallback).
+//   (a) DefaultCmykProfilePath resolves to an existing file,
+//   (b) LoadDefaultCmykProfile returns ICC profile bytes ("acsp" signature),
+//   (c) PDF_FLATTEN_ICC_CMYK override is honoured verbatim and a bogus path
+//       makes LoadDefaultCmykProfile fail (no silent fallback),
+//   (d) clearing the override restores the bundled default.
 
 #include "cmyk.hpp"
 
-#include <cstdio>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
 #include <string>
 #include <vector>
 
-int main() {
-  using pdf_flatten::ConvertBgraToCmyk;
-  using pdf_flatten::DefaultCmykProfilePath;
+namespace {
 
+bool IsReadableFile(const std::string& path) {
+  if (path.empty()) return false;
+  std::ifstream f(path, std::ios::binary);
+  return f.good();
+}
+
+}  // namespace
+
+int main() {
   int failures = 0;
 
-  // (a) Resolver finds the bundled profile.
-  const std::string path = DefaultCmykProfilePath();
+  // (a) Resolver finds the bundled profile file.
+  const std::string path = pdf_flatten::DefaultCmykProfilePath();
   std::printf("resolved ICC profile: %s\n", path.c_str());
-  if (path.empty() ||
-      path.find("ISOcoated_v2_eci.icc") == std::string::npos) {
+  if (path.empty() || !IsReadableFile(path)) {
     std::fprintf(stderr,
-                 "FAIL: resolver did not find the bundled profile (got '%s')\n",
+                 "FAIL: resolver did not find an existing profile (got '%s')\n",
                  path.c_str());
     ++failures;
   }
 
-  // (b) Conversion through the bundled default: white -> near 0,0,0,0.
-  const int w = 16;
-  const int h = 16;
-  std::vector<uint8_t> bgra(static_cast<size_t>(w) * h * 4, 0xFF);
-  std::vector<uint8_t> cmyk;
-  if (!ConvertBgraToCmyk(bgra.data(), w, h, w * 4, &cmyk)) {
-    std::fprintf(stderr,
-                 "FAIL: ConvertBgraToCmyk failed with the bundled profile\n");
+  // (b) Load succeeds and has a valid ICC header signature ("acsp" at 36..39).
+  std::vector<uint8_t> bytes;
+  if (!pdf_flatten::LoadDefaultCmykProfile(&bytes)) {
+    std::fprintf(stderr, "FAIL: LoadDefaultCmykProfile failed\n");
     ++failures;
-  } else if (cmyk.size() != static_cast<size_t>(w) * h * 4) {
-    std::fprintf(stderr, "FAIL: unexpected CMYK size %zu (expected %d)\n",
-                 cmyk.size(), w * h * 4);
+  } else if (bytes.size() < 128 || bytes[36] != 'a' || bytes[37] != 'c' ||
+             bytes[38] != 's' || bytes[39] != 'p') {
+    std::fprintf(stderr,
+                 "FAIL: loaded profile is not a valid ICC profile (size=%zu)\n",
+                 bytes.size());
     ++failures;
   } else {
-    int max_c = 0, max_m = 0, max_y = 0, max_k = 0;
-    for (size_t i = 0; i + 3 < cmyk.size(); i += 4) {
-      if (cmyk[i + 0] > max_c) max_c = cmyk[i + 0];
-      if (cmyk[i + 1] > max_m) max_m = cmyk[i + 1];
-      if (cmyk[i + 2] > max_y) max_y = cmyk[i + 2];
-      if (cmyk[i + 3] > max_k) max_k = cmyk[i + 3];
-    }
-    std::printf("white -> CMYK max per channel = (%d,%d,%d,%d)\n", max_c,
-                max_m, max_y, max_k);
-    // Perceptual rendering can leave a small ink floor on paper white; 16/255
-    // is well below a visible tint while still catching a wrong profile.
-    const int kWhiteTolerance = 16;
-    if (max_c > kWhiteTolerance || max_m > kWhiteTolerance ||
-        max_y > kWhiteTolerance || max_k > kWhiteTolerance) {
-      std::fprintf(stderr,
-                   "FAIL: white did not map near 0,0,0,0 (tolerance %d)\n",
-                   kWhiteTolerance);
-      ++failures;
-    }
+    std::printf("loaded ICC profile: %zu bytes (acsp ok)\n", bytes.size());
   }
 
-  // (c) A bogus explicit path must fail, not silently fall back.
-  const std::string bad_path = "/nonexistent/does-not-exist.icc";
-  std::vector<uint8_t> out_bad;
-  if (ConvertBgraToCmyk(bgra.data(), w, h, w * 4, &out_bad, nullptr,
-                        &bad_path)) {
+  // (c) Override is honoured verbatim; a bogus path fails loudly.
+  const std::string bad_path = "/nonexistent/override.icc";
+  ::setenv("PDF_FLATTEN_ICC_CMYK", bad_path.c_str(), 1);
+  const std::string overridden = pdf_flatten::DefaultCmykProfilePath();
+  if (overridden != bad_path) {
     std::fprintf(stderr,
-                 "FAIL: bogus --icc path did not fail the conversion\n");
+                 "FAIL: env override not honoured (expected '%s', got '%s')\n",
+                 bad_path.c_str(), overridden.c_str());
+    ++failures;
+  }
+  std::vector<uint8_t> bad_out;
+  if (pdf_flatten::LoadDefaultCmykProfile(&bad_out)) {
+    std::fprintf(stderr,
+                 "FAIL: bogus override path did not fail LoadDefaultCmykProfile\n");
     ++failures;
   } else {
-    std::printf("bogus ICC path correctly rejected: %s\n", bad_path.c_str());
+    std::printf("bogus override correctly rejected: %s\n", bad_path.c_str());
+  }
+
+  // (d) Restoring the environment restores the bundled default.
+  ::unsetenv("PDF_FLATTEN_ICC_CMYK");
+  std::vector<uint8_t> restored;
+  if (!pdf_flatten::LoadDefaultCmykProfile(&restored) || restored.empty()) {
+    std::fprintf(stderr,
+                 "FAIL: default profile did not load after clearing override\n");
+    ++failures;
   }
 
   if (failures == 0) {

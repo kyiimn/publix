@@ -8,7 +8,7 @@
 #define PDF_FLATTEN_PATH_STROKER_HPP_
 
 #include "flatten_core.hpp"
-#include "region.hpp"
+#include "rect.hpp"
 
 #include <cstdint>
 #include <vector>

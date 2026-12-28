@@ -7,7 +7,7 @@
 #ifndef PDF_FLATTEN_PDF_DOM_HPP_
 #define PDF_FLATTEN_PDF_DOM_HPP_
 
-#include "region.hpp"
+#include "rect.hpp"
 
 #include <qpdf/QPDF.hh>
 #include <qpdf/QPDFObjectHandle.hh>
