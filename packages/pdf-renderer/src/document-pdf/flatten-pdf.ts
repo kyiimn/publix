@@ -19,7 +19,7 @@
 
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import type { Stats } from 'node:fs';
+import { existsSync, type Stats } from 'node:fs';
 import { rename, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -65,11 +65,64 @@ export const FLATTEN_EXEC_OPTIONS = {
   maxBuffer: FLATTEN_MAX_BUFFER_BYTES,
 } as const;
 
-/** Default `flatten-pdf` binary location — the `@publix/pdf-flatten` CMake build output. */
-const DEFAULT_FLATTEN_PDF_BIN = resolve(
-  dirname(fileURLToPath(import.meta.url)),
-  '../../../pdf-flatten/build/flatten-pdf',
-);
+/** Maximum ancestor directory hops when searching for the monorepo `packages/pdf-flatten` tree. */
+const MAX_FLATTEN_BIN_SEARCH_DEPTH = 12;
+
+/** Relative path from monorepo root to the built `flatten-pdf` binary. */
+const REPO_FLATTEN_BIN_SEGMENTS = ['packages', 'pdf-flatten', 'build', 'flatten-pdf'] as const;
+
+/** Relative path from monorepo root to the `pdf-flatten` CMake marker file. */
+const REPO_FLATTEN_CMAKE_SEGMENTS = ['packages', 'pdf-flatten', 'CMakeLists.txt'] as const;
+
+/**
+ * Walks up from `startDir` looking for either an existing built
+ * `packages/pdf-flatten/build/flatten-pdf` binary or the
+ * `packages/pdf-flatten/CMakeLists.txt` package marker.
+ *
+ * @param startDir - Starting directory for upward search.
+ * @returns Resolved binary path when a matching ancestor is found, else `undefined`.
+ */
+const findFlattenBinInAncestors = (startDir: string): string | undefined => {
+  let dir = resolve(startDir);
+  for (let depth = 0; depth < MAX_FLATTEN_BIN_SEARCH_DEPTH; depth++) {
+    const binPath = join(dir, ...REPO_FLATTEN_BIN_SEGMENTS);
+    if (existsSync(binPath)) return binPath;
+    const cmakePath = join(dir, ...REPO_FLATTEN_CMAKE_SEGMENTS);
+    if (existsSync(cmakePath)) return binPath;
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return undefined;
+};
+
+/** Options accepted by {@link resolveFlattenPdfBin}. */
+export type ResolveFlattenPdfBinOptions = {
+  /** Caller module `file:` URL (defaults to `import.meta.url`). */
+  fromUrl?: string;
+  /** Working directory fallback root (defaults to `process.cwd()`). */
+  cwd?: string;
+};
+
+/**
+ * Resolves the default `flatten-pdf` binary path across source execution
+ * (`packages/pdf-renderer/src/...`) and Vite-bundled app execution
+ * (`apps/cts/pdf-gen/dist/...`, `apps/dtp/pdf-gen/dist/...`).
+ *
+ * @param options - Optional `fromUrl` and `cwd` overrides (primarily for testing).
+ * @returns Absolute path to the `flatten-pdf` binary.
+ */
+const resolveDefaultFlattenPdfBin = (options?: ResolveFlattenPdfBinOptions): string => {
+  const moduleDir = dirname(fileURLToPath(options?.fromUrl ?? import.meta.url));
+  const fromModule = findFlattenBinInAncestors(moduleDir);
+  if (fromModule !== undefined) return fromModule;
+
+  const cwd = options?.cwd ?? process.cwd();
+  const fromCwd = findFlattenBinInAncestors(cwd);
+  if (fromCwd !== undefined) return fromCwd;
+
+  return resolve(moduleDir, '../../../pdf-flatten/build/flatten-pdf');
+};
 
 /** Options accepted by {@link flattenPdf}. */
 export type FlattenPdfOptions = {
@@ -104,13 +157,17 @@ export type FlattenPdfOptions = {
  * CMake build output (`@publix/pdf-flatten/build/flatten-pdf`).
  *
  * @param env - Environment lookup (defaults to `process.env`).
+ * @param options - Optional caller URL and cwd overrides for default resolution.
  * @returns Absolute path to the `flatten-pdf` binary.
  * @throws This function does not throw.
  */
-export const resolveFlattenPdfBin = (env: NodeJS.ProcessEnv = process.env): string => {
+export const resolveFlattenPdfBin = (
+  env: NodeJS.ProcessEnv = process.env,
+  options?: ResolveFlattenPdfBinOptions,
+): string => {
   const override = env[FLATTEN_PDF_BIN_ENV];
-  if (override !== undefined && override.trim() !== '') return resolve(override);
-  return DEFAULT_FLATTEN_PDF_BIN;
+  if (override !== undefined && override.trim() !== '') return resolve(override.trim());
+  return resolveDefaultFlattenPdfBin(options);
 };
 
 /**

@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_FLATTEN_DPI,
@@ -92,6 +93,111 @@ describe('resolveFlattenPdfBin', () => {
   it('resolves the PDF_FLATTEN_BIN override to an absolute path', () => {
     const resolved = resolveFlattenPdfBin({ [FLATTEN_PDF_BIN_ENV]: '/opt/bin/flatten-pdf' });
     expect(resolved).toBe('/opt/bin/flatten-pdf');
+  });
+
+  it('resolves the monorepo binary from Vite bundle entry paths (CTS and DTP)', async () => {
+    const tempRoot = await fs.mkdtemp(join(tmpdir(), 'flatten-pdf-vite-entry-'));
+    try {
+      const expectedBin = join(tempRoot, 'packages', 'pdf-flatten', 'build', 'flatten-pdf');
+      await fs.mkdir(dirname(expectedBin), { recursive: true });
+      await fs.writeFile(expectedBin, '');
+
+      const ctsUrl = pathToFileURL(join(tempRoot, 'apps', 'cts', 'pdf-gen', 'dist', 'app.js')).href;
+      const dtpUrl = pathToFileURL(join(tempRoot, 'apps', 'dtp', 'pdf-gen', 'dist', 'index.js')).href;
+
+      expect(resolveFlattenPdfBin({}, { fromUrl: ctsUrl })).toBe(expectedBin);
+      expect(resolveFlattenPdfBin({}, { fromUrl: dtpUrl })).toBe(expectedBin);
+    } finally {
+      await fs.rm(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('resolves the monorepo binary from a Vite bundle chunk path', async () => {
+    const tempRoot = await fs.mkdtemp(join(tmpdir(), 'flatten-pdf-vite-chunk-'));
+    try {
+      const expectedBin = join(tempRoot, 'packages', 'pdf-flatten', 'build', 'flatten-pdf');
+      await fs.mkdir(dirname(expectedBin), { recursive: true });
+      await fs.writeFile(expectedBin, '');
+
+      const fromUrl = pathToFileURL(
+        join(tempRoot, 'apps', 'cts', 'pdf-gen', 'dist', 'chunks', 'render-abc123.js'),
+      ).href;
+
+      expect(resolveFlattenPdfBin({}, { fromUrl })).toBe(expectedBin);
+    } finally {
+      await fs.rm(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('resolves the monorepo binary from the source execution path', async () => {
+    const tempRoot = await fs.mkdtemp(join(tmpdir(), 'flatten-pdf-source-path-'));
+    try {
+      const expectedBin = join(tempRoot, 'packages', 'pdf-flatten', 'build', 'flatten-pdf');
+      await fs.mkdir(dirname(expectedBin), { recursive: true });
+      await fs.writeFile(expectedBin, '');
+
+      const fromUrl = pathToFileURL(
+        join(tempRoot, 'packages', 'pdf-renderer', 'src', 'document-pdf', 'flatten-pdf.ts'),
+      ).href;
+
+      expect(resolveFlattenPdfBin({}, { fromUrl })).toBe(expectedBin);
+    } finally {
+      await fs.rm(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('returns the expected build path for an unbuilt monorepo with only CMakeLists.txt', async () => {
+    const tempRoot = await fs.mkdtemp(join(tmpdir(), 'flatten-pdf-unbuilt-'));
+    try {
+      const expectedBin = join(tempRoot, 'packages', 'pdf-flatten', 'build', 'flatten-pdf');
+      const cmakePath = join(tempRoot, 'packages', 'pdf-flatten', 'CMakeLists.txt');
+      await fs.mkdir(dirname(cmakePath), { recursive: true });
+      await fs.writeFile(cmakePath, 'project(pdf-flatten)\n');
+
+      const fromUrl = pathToFileURL(join(tempRoot, 'apps', 'dtp', 'pdf-gen', 'dist', 'index.js')).href;
+
+      expect(resolveFlattenPdfBin({}, { fromUrl })).toBe(expectedBin);
+    } finally {
+      await fs.rm(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('falls back to the cwd ancestor search when the module URL is outside the monorepo', async () => {
+    const tempRoot = await fs.mkdtemp(join(tmpdir(), 'flatten-pdf-cwd-repo-'));
+    const outsideRoot = await fs.mkdtemp(join(tmpdir(), 'flatten-pdf-cwd-outside-'));
+    try {
+      const expectedBin = join(tempRoot, 'packages', 'pdf-flatten', 'build', 'flatten-pdf');
+      await fs.mkdir(dirname(expectedBin), { recursive: true });
+      await fs.writeFile(expectedBin, '');
+
+      const outsideDist = join(outsideRoot, 'dist');
+      await fs.mkdir(outsideDist, { recursive: true });
+      await fs.writeFile(join(outsideDist, 'app.js'), '');
+      const fromUrl = pathToFileURL(join(outsideDist, 'app.js')).href;
+      const cwd = join(tempRoot, 'apps', 'cts', 'pdf-gen');
+
+      expect(resolveFlattenPdfBin({}, { fromUrl, cwd })).toBe(expectedBin);
+    } finally {
+      await fs.rm(tempRoot, { recursive: true, force: true });
+      await fs.rm(outsideRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('gives PDF_FLATTEN_BIN priority and trims surrounding whitespace', async () => {
+    const tempRoot = await fs.mkdtemp(join(tmpdir(), 'flatten-pdf-env-priority-'));
+    try {
+      const expectedBin = join(tempRoot, 'packages', 'pdf-flatten', 'build', 'flatten-pdf');
+      await fs.mkdir(dirname(expectedBin), { recursive: true });
+      await fs.writeFile(expectedBin, '');
+      const fromUrl = pathToFileURL(join(tempRoot, 'apps', 'cts', 'pdf-gen', 'dist', 'app.js')).href;
+
+      expect(resolveFlattenPdfBin({ [FLATTEN_PDF_BIN_ENV]: '   ' }, { fromUrl })).toBe(expectedBin);
+      expect(
+        resolveFlattenPdfBin({ [FLATTEN_PDF_BIN_ENV]: ' /opt/bin/flatten-pdf ' }, { fromUrl }),
+      ).toBe('/opt/bin/flatten-pdf');
+    } finally {
+      await fs.rm(tempRoot, { recursive: true, force: true });
+    }
   });
 });
 
