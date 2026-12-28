@@ -3675,4 +3675,38 @@ _(신규 `packages/imaging` 표본 테스트 4파일, `packages/pdf-renderer` �
    - 검증기 규칙 파일(`validate-pdfx4.ts`, `validate-pdfx1a.ts`, `pdf-resource-walker.ts`, `rules.ts`) 변경 0건(테스트 파일의 import 전환 제외).
    - `apps/cts/pdf-gen/ARCHITECTURE.md:44`를 `pdf-lib + fontkit (v2 adapter)`로 현행화.
    - 변경/신규 파일: `packages/pdf-renderer/package.json`, `pnpm-lock.yaml`, `src/document-pdf/render-pdf.ts`, `merge-pdfs.test.ts`, `fontkit-adapter.ts`·test, `normalize-cid-type0-fonts.ts`·test, `__test__/otf-fixture.ts`, `render-pdf-otf-pdfx.test.ts`, `pdfx4/font-widths.test.ts`, `pdfx4/lint-pdf-doc.test.ts`, `pdfx4/validate-pdfx4.test.ts`, `apps/cts/pdf-gen/ARCHITECTURE.md`, 본 문서.
+   - 구현 변경 커밋: `96439313` (`fix(pdf-renderer): switch to fontkit v2 adapter and normalize CIDFontType0 output for OTF/CFF PDF/X support`), 문서 커밋: `94d26ec4` (`docs: record OTF/CFF PDF/X support patch (WU-OTF-01~WU-OTF-07)`).
+
+### 12.10 fontkit@2.0.4 업그레이드 잔여 결함 하드닝 패치(WU-FKH-01~WU-FKH-05) 구현 및 검증 기록 (2026-12-28)
+
+> `fontkit@2.0.4` 전수조사에서 식별된 결함 중 인쇄용 파일에 허용되는 2번(다청크 대형 OTF 반복 파싱 비용)을 제외한 항목 1·3·4 전체를 WU-FKH-01~04로 구현·검증했다. 기준 커밋 `94d26ec4`.
+
+1. **WU-FKH-01 — 비서브셋 CID-keyed OTF 비항등 charset fail-fast (`normalize-cid-type0-fonts.ts`, `__test__/otf-fixture.ts`, 테스트):**
+   - `normalizeEmbeddedCidType0Fonts`에서 `extractCffBytes()` 직후 `assertIdentityCidCharset()`를 호출해 `parseCffCidToGid(cffBytes)`의 모든 `[cid, gid]`를 검사하고, `cid !== gid`가 존재하면 `Identity-H` + `/CIDToGIDMap` 제거 조합에서의 사일런트 문자 깨짐 대신 명시적 `Error`를 던진다(비-CID CFF/사전정의 charset은 `undefined` 반환으로 통과).
+   - `buildMinimalCidKeyedOtf({ cidOffset })` 옵션 추가(기본 0은 기존 바이트와 동일): charset GID 1→CID `1+offset`, GID 2→CID `2+offset`, CIDCount `Math.max(3, 3+offset)`.
+   - 테스트 2건: `cidOffset: 100`에서 `CID 101 !== GID 1` fail-fast, 항등 charset은 정상 추출 `{strippedCidToGidMaps:1, extractedCffStreams:1}`.
+
+2. **WU-FKH-02 — `getGlyph` 빈 `codePoints` 캐시 오염 근본 해소 (`fontkit-adapter.ts`, 테스트):**
+   - `wrapFontObject()`에 `getGlyph(id, codePoints)` 래핑 추가: `codePoints`가 비어 있지 않고 캐시된 `glyph.codePoints`와 다르면 `Object.create(glyph, { codePoints })` 프로토타입 뷰를 반환해 fontkit 내부 캐시를 변조하지 않는다. 정상 경로(인자 없음/동일 값)는 원본 객체를 그대로 반환해 오버헤드 0.
+   - 사전 재현: 원본 `fontkit@2.0.4`에서 `getGlyph(gid)`로 빈 `codePoints`를 캐시한 뒤 `layout()` 호출 시 `codePoints`가 `[]`이고 동일 객체가 반환됨을 확인(KMIB GID 34, NotoSansCJKkr-Subset GID 230).
+   - 테스트 3건: 빈 캐시 오염 차단(원본 캐시 `[]` 유지), 공유 GID `U+0020`/`U+00A0` 분리, 실제 fontkit+pdf-lib 통합에서 `layout('A').glyphs[0].codePoints === [0x41]` 및 pdf-lib 내부 폰트 캐시 priming 후 `/ToUnicode` CMap에 `<0001> <0041>` 매핑 보존 확인.
+
+3. **WU-FKH-03 — `.ttc`/`.otc` 폰트 컬렉션 조기 거부 (`render-pdf.ts`, 테스트):**
+   - `SFNT_TAG_TTCF = 0x74746366` 및 `isFontCollectionHeader()` 추가, `embedFonts()`에서 `base64` 디코딩 직후 `ttcf` 매직을 검사해 `Unsupported font collection (.ttc/.otc) for family "..."; extract a single .ttf or .otf font file instead` 에러로 즉시 거부.
+   - 테스트: `'ttcf\x00\x01\x00\x00\x00\x00\x00\x01'` 더미 버퍼를 `TestCollection`으로 전달 시 명확한 에러로 거부됨을 검증.
+
+4. **WU-FKH-04 — ascent·width·characterSet 메트릭 불변량 테스트 (`fontkit-adapter.test.ts`):**
+   - 합성 OTF(`TestCidOtf`) subset true/false 양쪽: `heightAtSize(10,{descender:false})≈8.8`, `heightAtSize(10,{descender:true})≈10.0`, `widthOfTextAtSize('A',10)≈6.0`, `widthOfTextAtSize('가',10)≈10.0`, `getCharacterSet()`에 `0x0041`·`0xac00` 포함 확인.
+   - 기존 TTF(`KMIBMyoungjo.ttf`, 파일 존재 확인됨): `heightAtSize(12,{descender:false})` 유한 양수(`>0`, `<24`), descender 포함 높이 ≥ 비포함 높이, `widthOfTextAtSize('가나다',12)` 유한 양수, subset true/false 간 높이·폭 소수점 6자리 동일 확인.
+
+5. **WU-FKH-05 — 전체 검증 및 문서 갱신:**
+   - `pnpm install --frozen-lockfile` — 성공(lockfile 최신, 의존성 변경 없음).
+   - 대상 테스트 3개 파일: `TEST_OTF_FONT_PATH` 미지정 **26 통과 / 1 skip**, 지정 시 **27/27 통과**.
+   - `pnpm --filter @publix/pdf-renderer test` — **68/68 파일, 828 통과 / 1 skip(829)**.
+   - `pnpm --filter @publix/pdf-renderer typecheck` — 오류 0건.
+   - 실제 의존 앱:
+     - `@publix/cts-pdf-gen` typecheck 통과, test **7/7 파일, 78/78 통과**.
+     - `@publix/dtp-pdf-gen` typecheck 통과, test **4/4 파일, 50/50 통과**.
+   - `git status --short` / `git diff --stat` — 변경 7개 파일 모두 `packages/pdf-renderer/src/document-pdf/` 내부; 검증기 규칙 파일(`validate-pdfx4.ts`, `validate-pdfx1a.ts`, `pdf-resource-walker.ts`, `rules.ts`) 및 `packages/imaging`, `packages/dto`, `packages/core`, `apps/*` 런타임 코드 변경 0건. `package.json`·`pnpm-lock.yaml` 변경 없음.
+   - 변경 파일: `fontkit-adapter.ts`·test, `normalize-cid-type0-fonts.ts`·test, `__test__/otf-fixture.ts`, `render-pdf.ts`, `render-pdf-otf-pdfx.test.ts`, 본 문서.
    - 구현 변경은 아직 커밋하지 않았다(사용자 지시는 작업내역 로그 기록까지).
