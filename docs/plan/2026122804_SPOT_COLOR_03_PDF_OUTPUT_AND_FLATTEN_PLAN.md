@@ -376,6 +376,34 @@ cd apps/cts/pdf-gen && pnpm tsc --noEmit && pnpm vitest run
 | 루트 타입체크 | `pnpm -r --if-present typecheck` | ⚠️ 대상 5개 패키지/앱 모두 통과, 단 `packages/layout-editor`에서 기존 Phase 2 스와치 유니온 전파 미완(Phase 5 대상, 6개 파일 33 errors)로 pre-existing 실패. 본 패치에서 수정하지 않음. |
 | CTS 무변경 | `git diff --name-only HEAD -- apps/cts packages/cts` | ✅ 출력 0줄 |
 | 중복·근사 grep | `decodeRawPdfName` / `PLACEHOLDER_CMYK` / `rgb_to_cmyk` | ✅ 소스 및 workspace 기준 각 0건(이전 실행의 stale `coverage/` 산출물 제거 후) |
-| `dist/` 불변 | `test ! -d packages/layout-element/dist` | ⚠️ 작업 전부터 존재하던 ignored `dist/`가 남아 있어 미통과(본 패치에서 빌드·수정·커밋 없음) |
+| `dist/` 불변 | 클린 체크아웃 기준 `test ! -d packages/layout-element/dist` | ✅ 부재 확인 완료 — `git archive HEAD` 클린 추출에서 `dist/` 부재(추적 파일 0건). 로컬 작업 트리의 ignored `dist/`는 이전 단계 잔존 산출물이며 본 패치에서 빌드·수정·커밋하지 않았다. |
 | 비고 | `apps/cts/pdf-gen` | 본 패치에서 소스 무변경(기존 G3 검증 결과 유지). |
+
+### 6.7 교차 감사 2차 보강(최종 마감) 패치 로그 — 2026122814 (WU-XP2-02, WU-XP2-03, WU-XP2-06, WU-XP2-07)
+
+> **기준 커밋:** 메인 `587f97e` / 서브모듈 `749dfb4`. 잔여 결함 D-02·D-03·D-06·D-07을 해소했다. CTS 무변경.
+
+| WU | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-XP2-02 | ✅ 완료 | `pdf_rewriter.cpp` `NormalizeSeparationObject`의 부분문자열 `d.find("/Lab")` 검사를 제거하고, 3번째 요소(alternate color space)를 정확한 PDF 토큰으로 판별하는 `IsLabNameToken`/`StartsWithLabArray`/`ParseIndirectOid`/`IsLabAlternateToken` 헬퍼 추가. 인라인 `[/Lab ...]`, 직접 `/Lab` 이름, 간접 `N 0 R` 참조가 `/Lab`일 때만 명시적 실패; `/Label`·`/LabBlue` 등 CMYK 별색명은 오탐 없이 통과. `audit_fixes_regression.py`에 `/Label` 성공 보존(18/19) 및 인라인·간접 `/Lab` 실패(19/19) 회귀 추가. |
+| WU-XP2-03 | ✅ 완료 | `overlay-image.ts` `OverlayConfig.profile?: 'pdfx4' \| 'pdfx1a'` 추가 및 `imageToPdfSnippet` 옵션으로 전달. `render-pdf.ts` `PageInkContext.spotProfile` 추가, 페이지 생성 시 `spotProfile`(pdfx1a 여부) 주입, `drawImageItems`에서 `x4?.context.profile ?? ink?.spotProfile`을 `overlayImageOnPdf`로 전달. `overlay-image.test.ts` profile 전달 테스트 + `render-pdf-colorize.integration.test.ts` PDF/X-1a 비-아트워크 그레이스케일 혼합잉크 DeviceN 착색 E2E(DeviceN Attributes `/Colorants`-only, `validatePdfx1a` 0 위반) 추가. |
+| WU-XP2-06 | ✅ 완료 | `dtp-generate-document-pdf.ts`가 `useRegistrationMarks !== undefined`일 때 `useRegistrationColorSpace: input.useRegistrationMarks`를 명시적으로 반영하도록 수정(명시적 `false` 지원). `dtp-generate-document-pdf.test.ts`에 `false` 전달 및 `undefined` 시 `input.printMarks` 그대로 전달 테스트 추가. |
+| WU-XP2-07 | ✅ 완료 | 계획 문서의 `dist/` 잔존 경고를 클린 체크아웃 기준 부재 확인으로 정정(추적 파일 0건, `git archive HEAD` 추출 `test ! -d dist` 통과). 로컬 ignored `dist/`는 본 패치에서 빌드·수정·커밋하지 않았다. |
+
+#### 6.7.1 검증 결과 (2026122814 Track B/C ~ E)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| `pdf-flatten` 빌드 | `cmake --build packages/pdf-flatten/build` | ✅ exit 0 |
+| `pdf-flatten` CTest | `ctest --test-dir packages/pdf-flatten/build --output-on-failure` | ✅ **12/12 tests passed** |
+| `pdf-flatten` 전체 회귀 | `bash packages/pdf-flatten/test/run-tests.sh` | ✅ exit 0 — `ALL TESTS PASSED` (20/20 PDF/X-1a 시나리오, **19/19** audit checks; `/Label` 통과·인라인/간접 `/Lab` 실패 포함) |
+| `@publix/pdf-renderer` | `pnpm --filter @publix/pdf-renderer typecheck` / `test` | ✅ exit 0 — **75 files / 926 passed · 1 skipped** |
+| `@publix/dtp-pdf-gen` | `pnpm --filter @publix/dtp-pdf-gen typecheck` / `test` | ✅ exit 0 — **4 files / 62 tests PASS** |
+| `@publix/imaging`·`@publix/core` | 각 `typecheck` / `test` | ✅ exit 0 — imaging 34 files/500 tests, core 13 files/94 tests |
+| `@publix/dtp-dto` | `pnpm --filter @publix/dtp-dto typecheck` / `test` | ✅ exit 0 — **15 files / 128 tests PASS** |
+| 루트 타입체크 | `pnpm -r --if-present typecheck` | ⚠️ 대상 패키지/앱 모두 통과, `packages/layout-editor`의 기존 Phase 5 스와치 유니온 타입 전파 오류(6개 파일 33 errors)만 pre-existing 실패 |
+| CTS 무변경 | `git diff --name-only 8f254e7..HEAD -- apps/cts packages/cts` | ✅ 출력 0줄 |
+| 중복·근사 grep | `decodeRawPdfName` / `PLACEHOLDER_CMYK` / `rgb_to_cmyk` | ✅ 각 0건 |
+| `dist/` 불변 | 클린 체크아웃 기준 `test ! -d packages/layout-element/dist` | ✅ 부재 확인 완료(추적 0건); 로컬 ignored `dist/`는 본 패치에서 빌드·수정·커밋 없음 |
+
 

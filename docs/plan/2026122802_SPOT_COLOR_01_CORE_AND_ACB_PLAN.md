@@ -328,3 +328,21 @@ cd packages/imaging && pnpm tsc --noEmit && pnpm vitest run --coverage --coverag
 | 신규/보강 테스트 | `acb-writer.test.ts`, `icc-transform.test.ts`, `lab-conversion.test.ts`, `psd-tiff-spot-parser.test.ts`, `spot-raster-to-pdf.test.ts`, `spot-color-space.test.ts`, `draw-diagonal.test.ts`, `icc-temp-file.test.ts` | ✅ 전부 PASS |
 | 중복·근사 잔존 grep | `grep -rn "PLACEHOLDER_CMYK" packages/ apps/` / `grep -rn "rgb_to_cmyk" packages/pdf-flatten/src/` | ✅ 각 0건(소스 기준; stale coverage 산출물 정리 후 exact grep 0) |
 
+### 7.7 교차 감사 2차 보강(최종 마감) 패치 로그 — 2026122814 (WU-XP2-04, WU-XP2-05)
+
+> **기준 커밋:** 메인 `587f97e` / 서브모듈 `749dfb4`. 잔여 결함 D-04·D-05를 근본 해소했다. CTS 무변경.
+
+| WU | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-XP2-04 | ✅ 완료 | `spot-color-space.ts` `createPdfColorSpaceRegistry` 진입부에서 공유 `factory`의 `defaultOptions.profile ?? 'pdfx4'`와 `options.profile`이 다르면 `PdfColorSpaceRegistry profile "..." does not match shared factory profile "..."`로 fail-fast. 계약에 따라 `registerDeviceN`의 `effectiveOptions.profile`이 팩토리 profile과 구조적으로 일치하게 됨. `spot-color-space.test.ts`에 pdfx4 factory + pdfx1a registry 불일치 throw 테스트, 일치하는 pdfx1a factory + registry의 `/Colorants`-only DeviceN 방출 테스트 추가. |
+| WU-XP2-05 | ✅ 완료 | `icc-transform.ts`의 `IccTransformOptions.blackPointCompensation` 기본값을 모든 단색·평면 변환에서 `true`(LittleCMS2 / Adobe DTP 표준)로 통일하고 `resolveBpcFlag(options)` 단일 헬퍼로 정리. `formatMagickBpcArg(useBpc)`를 단색 Lab↔CMYK 2개 및 RGB/Lab 평면 2개 변환 4곳에 모두 적용해 `false`일 때도 `+black-point-compensation`을 명시적으로 전달. `transicc` 기준값에 의존하는 기존 테스트는 명시적 `{ blackPointCompensation: false }`로 호출하도록 정정하고, 기본값/true/false 및 단색↔8비트 Lab 평면 동일 입력 결과 일치 패리티 테스트 추가. |
+
+#### 7.7.1 검증 결과 (2026122814 Core/Imaging)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| `@publix/imaging` | `pnpm --filter @publix/imaging typecheck` / `test` | ✅ exit 0 — **34 files / 500 tests PASS** (`icc-transform.test.ts` 28 tests, `spot-color-space.test.ts` 26 tests 포함) |
+| `@publix/core` | `pnpm --filter @publix/core typecheck` / `test` | ✅ exit 0 — **13 files / 94 tests PASS** |
+| CTS 무변경 | `git diff --name-only 8f254e7..HEAD -- apps/cts packages/cts` | ✅ 출력 0줄 |
+
+

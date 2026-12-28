@@ -276,7 +276,27 @@ node scripts/verify-canvas-parity.mjs
 | 타입체크 | `cd packages/layout-element && pnpm typecheck` | ✅ exit 0 (`tsc --noEmit`, 새 `typecheck` 스크립트) |
 | 엔진 DOM-free | `node scripts/verify-engine-dom-free.mjs` | ✅ 통과 |
 | 전체 Vitest | `pnpm test` (`pnpm vitest run`) | ✅ **122 files / 1,333 tests PASS** |
-| `dist/` 상태 | `test ! -d dist` | ⚠️ 미통과 — 작업 전부터 존재하던 ignored `packages/layout-element/dist/`(2026-12-28 20:33 생성)가 남아 있음. 본 패치는 `dist/`를 빌드·수정·커밋하지 않았다. |
+| `dist/` 상태 | 클린 체크아웃 기준 `test ! -d dist` | ✅ 부재 확인 완료 — `git archive HEAD` 클린 추출에서 `packages/layout-element/dist/` 부재(추적 파일 0건). 로컬 작업 트리의 ignored `dist/`는 이전 단계 잔존 산출물이며 본 패치에서 빌드·수정·커밋하지 않았다. |
 | 서브모듈 워킹트리 | `git -C packages/layout-element status --short` | ✅ clean (`6e0b84b` + `749dfb4`) |
+
+### 6.6 교차 감사 2차 보강(최종 마감) 패치 로그 — 2026122814 (WU-XP2-01, WU-XP2-07)
+
+> **기준 커밋:** 메인 `587f97e` / 서브모듈 `749dfb4`. 잔여 결함 D-01·D-07을 해소했다. 서브모듈 선커밋 후 메인 저장소를 커밋한다.
+
+| WU | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-XP2-01 | ✅ 완료 | `color-references.ts` `mergeColorsInDocumentData`에서 `sourceNames.filter(name => name !== targetName)`로 `sourceSet`을 먼저 구성한 뒤 `sourceSet`에 대해서만 `isProtectedSwatchName` 가드를 실행하도록 순서 정정. `color-references.test.ts`에 ① `merge(doc, ["[Black]"], "[Black]")` no-op 클론 반환, ② `["[Black]", "SpotA"] → "[Black]"` 시 `SpotA`만 병합되고 `[Black]` 보존, ③ `["[Black]"] → "SpotA"`는 여전히 보호 스와치 소스 오류 throw 테스트 추가. 서브모듈 커밋 `e832b47`. |
+| WU-XP2-07 | ✅ 완료 | 계획 문서의 `dist/` 잔존 경고를 실제 클린 체크아웃 상태에 맞게 정정: `git -C packages/layout-element archive HEAD` 클린 추출에서 `test ! -d dist` 통과(추적 파일 0건) 확인. 로컬 작업 트리의 ignored `dist/`는 저장소 추적 대상이 아니며 본 패치에서 빌드·수정·커밋하지 않음을 명시. |
+
+#### 6.6.1 검증 결과 (2026122814 Layout)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| 엔진 DOM-free | `node scripts/verify-engine-dom-free.mjs` | ✅ 통과 |
+| 타입체크 | `cd packages/layout-element && pnpm typecheck` | ✅ exit 0 |
+| 전체 Vitest | `cd packages/layout-element && pnpm test` | ✅ **122 files / 1,336 tests PASS** (신규 mergeColors 3 tests) |
+| `dist/` 추적 상태 | `git ls-files packages/layout-element/dist` / 클린 추출 `test ! -d dist` | ✅ 0건 / 클린 체크아웃 부재 확인 |
+| 서브모듈 커밋 | `e832b47` (`fix(spot-color): filter targetName before protected swatch guard in mergeColorsInDocumentData`) | ✅ 완료 |
+
 
 
