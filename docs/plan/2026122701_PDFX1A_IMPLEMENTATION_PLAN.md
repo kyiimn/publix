@@ -1173,3 +1173,50 @@ export const exportPdfx1aSchema = z.object({
 - **회귀 성립**: S13a는 수정 전 `info.alt_space = Space::kGray` 부분 변이 + 빈 `tint_c0`/`tint_c1` → `c0 = c1 = 1.0` → `1 add` 생성 및 배경 K=255 오염을 검출하며, 수정 후 통과한다. S13b는 유효 `DeviceGray` 프로파일의 비선형 `C0`/`C1`/`N=2` 식이 Type 4 PostScript와 Ghostscript 렌더링에서 정확히 반영됨을 확인한다.
 - **기존 동작 보존**: `DeviceCMYK` Separation 및 표준 `DeviceGray`(`C0=[1], C1=[0], N=1`) 경로의 기존 Type 4 식과 렌더링 결과는 보존되며, `run-tests.sh` 전체 스위트가 통과한다.
 - **문서 커밋**: 본 절은 구현 커밋 `9fa3e688440f3826afa1bc96c1d98baea8fc97c0` 이후 별도 문서 커밋으로 기록한다.
+
+---
+
+## 17. DTP 전용 PDF/X-1a:2003 지원 및 CLI 경고 일관성 패치 로그 (DTP-X1A-01~DTP-X1A-07, 2026-12-28)
+
+> **구현 커밋:** `75d76279c86691543ac00a57db55ca5389300b6f` — `feat(dtp): support PDF/X-1a:2003 version selection and warn unused --pdfx1a-version (DTP-X1A-01~DTP-X1A-06)` (20개 파일, +994/−84)
+
+### 17.1 패치 요약
+
+| WP | 결과 | 주요 변경 |
+| --- | --- | --- |
+| **DTP-X1A-01** | 완료 | `packages/dtp/db/prisma/schema.prisma`의 `OutputPreset`에 `pdfx1aVersion String? @map("pdfx1a_version")` 추가, 신규 migration `20261228000000_pdfx1a_version_output_preset/migration.sql` (`ALTER TABLE "dtp_output_preset" ADD COLUMN "pdfx1a_version" TEXT;`) 생성, `packages/dtp/db/docs/db-schema.md` 컬럼 표 동기화, `pnpm --filter @publix/dtp-db db:generate`로 Prisma Client(7.8.0) 재생성. 로컬 테스트 DB에는 동 migration SQL을 `prisma db execute --file ...`로 반영. |
+| **DTP-X1A-02** | 완료 | `resource.schema.ts`에 `DTP_PDFX1A_VERSIONS`·`DtpPdfx1aVersion`·`DTP_DEFAULT_PDFX1A_VERSION`·`DTP_PDFX1A_VERSION_LABELS`·`DTP_PDFX1A_VERSION_OPTIONS`·`DTP_PDFX1A_VERSION_INVALID_MESSAGE`·`dtpPdfx1aVersionSchema`·`isDtpPdfx1aVersion`·`normalizeDtpPdfx1aVersionValue` 추가 및 `createOutputPresetSchema`/`updateOutputPresetSchema`에 `pdfx1aVersion` 배선. `OutputPresetResponse.pdfx1aVersion`, `exportPdfx1aSchema.version`, `resolveOutputPresetOptions`의 `request.pdfx1a.version > preset.pdfx1aVersion(PDFX1A만) > 생략` 상속과 오염 값 422 `PRESET_OPTION_CONFLICT` 검증 추가, DTO 테스트 2파일 보강. |
+| **DTP-X1A-03** | 완료 | `output-preset.service.ts`에 `normalizePdfx1aVersion`·`formatOutputPreset` 보존/정리/500 거부·`create` 정규화·`update`의 `nextPdfx1aVersion` 계산/낙관적 락 `where`/`data` 조건 반영. `output-preset.controller.ts` 감사 로그 `after`에 `pdfx1aVersion` 추가. `output-preset.service.test.ts`에 format/create/update/전환/낙관적 락 P2025 재시도/오염 행 복구 테스트 추가. |
+| **DTP-X1A-04** | 완료 | `output-job-worker.ts`의 `buildDtpPdfxOptions()`에서 `...(pdfx1aProfile.version !== undefined && { version: pdfx1aProfile.version })`로 `Pdfx1aOptions.version` 전달. DOCUMENT/BOOK의 `version: "2003"` 전달, `version` 생략 시 키 부재, `version: "2005"` `CONTENT_INVALID` 거부 테스트 추가. |
+| **DTP-X1A-05** | 완료 | `render-pubxbook-cli.ts` `parseArgs`에 `--pdfx1a-version` 단독 사용 및 `--pdfx4` 병용 시 `"--pdfx1a-version has no effect without --pdfx1a"` `logger.warn` 추가. 단독/`--pdfx4` 병용/`--pdfx1a` 정상 사용 3케이스 테스트 추가. |
+| **DTP-X1A-06** | 완료 | `output-preset-dialog.tsx`에 `OutputPresetForm.pdfx1aVersion`(기본 `'2001'`), `FIELD_LABELS`, PDFX1A 페이로드 포함, 로드 시 `isDtpPdfx1aVersion` 검증, 인쇄 PDF 해제/TIFF 활성화/비-PDFX1A 전환 시 기본값 리셋 및 오류 정리, `PDF/X-1a 버전` Select(`DTP_PDFX1A_VERSION_OPTIONS`, `SelectValue` 라벨 표시) 추가. `columns.tsx`의 `formatPdfStandard`는 `PDFX1A` + `'2003'`일 때만 `PDF/X-1a:2003 (...)`으로 표기하고 `null`/`'2001'`은 기존 표기를 유지. UI 테스트 2파일 보강. |
+| **DTP-X1A-07** | 완료 | DTP 4개 패키지(`dtp-dto`/`dtp-api`/`dtp-pdf-gen`/`dtp-layout`) 및 `pdf-renderer` 테스트·타입체크, CTS 3개 패키지(`cts-dto`/`cts-api`/`cts-pdf-gen`) 타입체크, `git diff --check`·비변경 범위 확인 후 구현/문서 커밋 분리 및 본 §17 기록. |
+
+### 17.2 검증 결과
+
+| 대상 | 명령 | 결과 |
+| --- | --- | --- |
+| Prisma Client 재생성 | `pnpm --filter @publix/dtp-db db:generate` | 성공 (`Generated Prisma Client (7.8.0)`, `OutputPreset.pdfx1aVersion: string \| null`) |
+| `@publix/dtp-db` 타입체크 | `pnpm --filter @publix/dtp-db typecheck` | 오류 0건 |
+| `@publix/dtp-dto` 테스트 | `pnpm --filter @publix/dtp-dto test` | **15/15 파일, 125/125 통과** |
+| `@publix/dtp-dto` 타입체크 | `pnpm --filter @publix/dtp-dto typecheck` | 오류 0건 |
+| `@publix/dtp-api` 테스트 | `pnpm --filter @publix/dtp-api test` | **33/33 파일, 223/223 통과** |
+| `@publix/dtp-api` 타입체크 | `pnpm --filter @publix/dtp-api typecheck` | 오류 0건 |
+| `@publix/dtp-pdf-gen` 테스트 | `pnpm --filter @publix/dtp-pdf-gen test` | **4/4 파일, 50/50 통과** |
+| `@publix/dtp-pdf-gen` 타입체크 | `pnpm --filter @publix/dtp-pdf-gen typecheck` | 오류 0건 |
+| `@publix/dtp-layout` 테스트 | `pnpm --filter @publix/dtp-layout test` | **46/46 파일, 244/244 통과** |
+| `@publix/dtp-layout` 타입체크 | `pnpm --filter @publix/dtp-layout typecheck` | 오류 0건 |
+| `@publix/pdf-renderer` 테스트 | `pnpm --filter @publix/pdf-renderer test` | **65/65 파일, 778/778 통과** |
+| `@publix/pdf-renderer` 타입체크 | `pnpm --filter @publix/pdf-renderer typecheck` | 오류 0건 |
+| `@publix/cts-dto` 타입체크 | `pnpm --filter @publix/cts-dto typecheck` | 오류 0건 |
+| `@publix/cts-api` 타입체크 | `pnpm --filter @publix/cts-api typecheck` | 오류 0건 |
+| `@publix/cts-pdf-gen` 타입체크 | `pnpm --filter @publix/cts-pdf-gen typecheck` | 오류 0건 |
+| 공백/개행 점검 | `git diff --check` | 이상 없음 |
+| 비변경 범위 확인 | `git status --short` | DTP·문서 경로만 변경 (`packages/dto`, `packages/cts`, `apps/cts` 무변경) |
+
+### 17.3 비고
+
+- **스크립트 이름 차이**: 계획서의 `pnpm --filter @publix/dtp-db generate`는 실제 package 스크립트명이 `db:generate`여서 `pnpm --filter @publix/dtp-db db:generate`로 실행했다.
+- **로컬 테스트 DB 마이그레이션 반영**: 로컬 테스트 DB(`PUBLIX_DTP`)는 기존 `db push` 흔적으로 `_prisma_migrations` 이력과 실제 스키마가 일부 어긋나 있었다(`20261224010000_pdfx4_output_preset`·`20261227000000_pdfx1a_output_preset`이 미기록이나 컬럼은 존재). `migrate deploy`는 중복 컬럼 추가로 실패하므로, 계획 지침에 따라 신규 migration SQL만 `prisma db execute --file prisma/migrations/20261228000000_pdfx1a_version_output_preset/migration.sql`로 적용해 로컬 테스트 DB에 `pdfx1a_version` 컬럼을 반영했다.
+- **선행 회귀 1건 수정**: `apps/dtp/api/src/modules/admin/resource/resource.route.test.ts`의 press PDF + TIFF 동시 활성화 생성 요청이 422가 아닌 400을 반환하는 기존 실패가 확인되었다(원인: `packages/dto`의 `refineOutputPdfxConfig`가 DTP `createOutputPresetSchema` Zod 단계에서 먼저 충돌 이슈를 발생시켜 controller `parseOrThrow`가 400 `VALIDATION_ERROR`를 반환). `packages/dto` 무변경 보장을 지키기 위해 DTP `output-preset.controller.ts`의 `parseOrThrow`에서 해당 `enableTiff` 충돌 이슈(`PRESS_TIFF_CONFLICT_MESSAGE`)만 422 `PRESET_OPTION_CONFLICT`로 매핑하도록 최소 수정했고, DTP API 전체 스위트 223/223 통과를 확인했다.
+- **문서 커밋**: 본 절은 구현 커밋 `75d76279c86691543ac00a57db55ca5389300b6f` 이후 별도 문서 커밋으로 기록한다.
