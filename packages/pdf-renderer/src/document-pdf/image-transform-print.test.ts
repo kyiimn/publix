@@ -157,7 +157,10 @@ describe('imageToPdfSnippet — flipX, flipY, & individual rotation CTM', () => 
       rotation: 45,
     }, { skipPathExtraction: false, artwork: ARTWORK });
     try {
-      expect(mocks.convertCalls[0]?.options).toEqual({ pdfx4: ARTWORK.pdfx4 });
+      const callOptions = mocks.convertCalls[0]?.options as { pdfx4: Record<string, unknown> };
+      expect(callOptions.pdfx4.outputIntentProfileId).toBe(ARTWORK.pdfx4.outputIntentProfileId);
+      expect(callOptions.pdfx4.outputIntentIccProfile).toBe(ARTWORK.pdfx4.outputIntentIccProfile);
+      expect(callOptions.pdfx4.profile).toBe('pdfx4');
       const doc = await PDFDocument.load(readFileSync(clipped));
       const ops = readPageContentText(doc);
       const scaleIdx = ops.indexOf('1 0 0 -1 0 0 cm');
@@ -210,7 +213,10 @@ describe('imageToPdfSnippet — flipX, flipY, & individual rotation CTM', () => 
       }, { skipPathExtraction: false, artwork: ARTWORK });
       try {
         const call = mocks.convertCalls.find((c) => c.inputPath === filePath);
-        expect(call?.options).toEqual({ pdfx4: ARTWORK.pdfx4 });
+        const callOptions = call?.options as { pdfx4: Record<string, unknown> };
+        expect(callOptions.pdfx4.outputIntentProfileId).toBe(ARTWORK.pdfx4.outputIntentProfileId);
+        expect(callOptions.pdfx4.outputIntentIccProfile).toBe(ARTWORK.pdfx4.outputIntentIccProfile);
+        expect(callOptions.pdfx4.profile).toBe('pdfx4');
         const doc = await PDFDocument.load(readFileSync(out));
         const ops = readPageContentText(doc);
         expect(ops).toMatch(/W\s+n/);

@@ -454,6 +454,18 @@ describe("WU-XP-19: render-pubxbook-cli printMarks and ink manager flags", () =>
     ).toThrow(/Missing value for --company/);
   });
 
+  it("rejects standalone -- and avoids consuming a following --flag as a value", () => {
+    expect(() =>
+      parseArgs(["--", "--book", "a.pubxbook", "--out", "o.pdf", "--company", "c1"]),
+    ).toThrow("Invalid flag --");
+    expect(() =>
+      parseArgs(["--book", "--out", "o.pdf", "--company", "c1"]),
+    ).toThrow("Missing value for --book");
+    expect(
+      parseArgs(["--book=a=b.pubxbook", "--out", "o.pdf", "--company", "c1"]).book,
+    ).toBe(resolve("a=b.pubxbook"));
+  });
+
   it("reads and validates ink manager JSON and forwards printMarks/inkManager to generateBookPdf", async () => {
     const dir = await mkdtemp(join(tmpdir(), "pubxbook-cli-ink-"));
     tempDirs.push(dir);

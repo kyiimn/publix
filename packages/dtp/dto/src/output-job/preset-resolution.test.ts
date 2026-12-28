@@ -100,6 +100,34 @@ describe("resolveOutputPresetOptions", () => {
     });
   });
 
+  it("omits undefined request printMarks fields and omits all-false merged marks", () => {
+    const presetCropOnly = makePreset({ enableCropMarks: true, enableBleedMarks: false });
+    const disabled = resolveOutputPresetOptions(presetCropOnly, {
+      printMarks: { cropMarks: false },
+    });
+    expect("printMarks" in disabled).toBe(false);
+    expect(disabled.printMarks).toBeUndefined();
+
+    const presetBoth = makePreset({ enableCropMarks: true, enableBleedMarks: true });
+    const undefinedRequest = resolveOutputPresetOptions(presetBoth, {
+      printMarks: { cropMarks: undefined } as unknown as {
+        cropMarks?: boolean;
+      },
+    });
+    expect(undefinedRequest.printMarks).toEqual({
+      cropMarks: true,
+      bleedMarks: true,
+    });
+
+    const partialFalse = resolveOutputPresetOptions(presetBoth, {
+      printMarks: { cropMarks: false },
+    });
+    expect(partialFalse.printMarks).toEqual({
+      cropMarks: false,
+      bleedMarks: true,
+    });
+  });
+
   it("inherits PDF/X-4 default options from a PDFX4 preset", () => {
     const preset = makePreset({
       pdfStandard: "PDFX4",

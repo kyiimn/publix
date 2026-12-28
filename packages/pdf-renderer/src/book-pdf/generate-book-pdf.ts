@@ -520,6 +520,7 @@ export const generateBookPdf = async (
       styleSourceInkManager = mergeInkManagers(styleSourceInkManager, sourceDoc.inkManager);
       continue;
     }
+    if (!isRendered(entry.id)) continue;
     bookInkManager = mergeInkManagers(bookInkManager, sourceDoc.inkManager);
   }
   const mergedInkManager = mergeInkManagers(

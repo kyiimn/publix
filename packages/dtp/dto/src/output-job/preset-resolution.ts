@@ -155,11 +155,23 @@ export const resolveOutputPresetOptions = (
     );
   }
   const presetPrintMarks = resolvePresetPrintMarks(preset);
-  const resolvedPrintMarks =
-    options?.printMarks !== undefined
-      ? { ...presetPrintMarks, ...options.printMarks }
-      : presetPrintMarks;
-  const hasPrintMarks = Object.keys(resolvedPrintMarks).length > 0;
+  const definedOptionMarks: ExportPrintMarksDto = {};
+  if (options?.printMarks !== undefined) {
+    if (options.printMarks.cropMarks !== undefined) {
+      definedOptionMarks.cropMarks = options.printMarks.cropMarks;
+    }
+    if (options.printMarks.bleedMarks !== undefined) {
+      definedOptionMarks.bleedMarks = options.printMarks.bleedMarks;
+    }
+    if (options.printMarks.useRegistrationMarks !== undefined) {
+      definedOptionMarks.useRegistrationMarks = options.printMarks.useRegistrationMarks;
+    }
+  }
+  const resolvedPrintMarks: ExportPrintMarksDto = {
+    ...presetPrintMarks,
+    ...definedOptionMarks,
+  };
+  const hasPrintMarks = Object.values(resolvedPrintMarks).some((value) => value === true);
 
   const presetIsPdfx4 = preset.pdfStandard === "PDFX4";
   const needsPresetPolicy =

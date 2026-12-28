@@ -12,11 +12,67 @@
 
 import type { InkManagerConfig } from '@publix/core';
 
+type InkOverrideMap = NonNullable<InkManagerConfig['inks']>;
+type InkOverride = InkOverrideMap[string];
+
+/**
+ * Copies own enumerable properties excluding explicit `undefined` values.
+ *
+ * @param obj - Source object.
+ * @returns Partial copy without undefined-valued keys.
+ * @throws This function does not throw.
+ */
+const omitUndefined = <T extends object>(obj: T): Partial<T> => {
+  const result: Partial<T> = {};
+  for (const [key, value] of Object.entries(obj)) {
+    if (value !== undefined) {
+      (result as Record<string, unknown>)[key] = value;
+    }
+  }
+  return result;
+};
+
+/**
+ * Normalizes an ink override map by omitting undefined entries and fields.
+ *
+ * @param inks - Raw per-ink override map.
+ * @returns Cleaned override map.
+ * @throws This function does not throw.
+ */
+const normalizeInkOverrides = (inks: InkManagerConfig['inks'] | undefined): InkOverrideMap => {
+  const normalized: InkOverrideMap = {};
+  for (const [key, value] of Object.entries(inks ?? {})) {
+    if (value === undefined) continue;
+    normalized[key] = omitUndefined(value) as InkOverride;
+  }
+  return normalized;
+};
+
+/**
+ * Normalizes an Ink Manager config by omitting undefined top-level fields and
+ * undefined ink entries/fields.
+ *
+ * @param config - Raw optional Ink Manager config.
+ * @returns Cleaned config, or undefined when the input is undefined.
+ * @throws This function does not throw.
+ */
+const normalizeInkManager = (
+  config: InkManagerConfig | undefined,
+): InkManagerConfig | undefined => {
+  if (config === undefined) return undefined;
+  const normalized: InkManagerConfig = { ...omitUndefined(config) };
+  delete normalized.inks;
+  const inks = normalizeInkOverrides(config.inks);
+  if (Object.keys(inks).length > 0) normalized.inks = inks;
+  return normalized;
+};
+
 /**
  * Merges two optional {@link InkManagerConfig} values (`override` wins).
  *
  * Top-level fields come from `override` when present. Per-ink entries are merged
- * field-by-field (`{ ...baseInks[k], ...overrideInks[k] }`).
+ * field-by-field (`{ ...baseInks[k], ...overrideInks[k] }`). Explicit `undefined`
+ * values are ignored so callers cannot erase base values accidentally.
  *
  * @param base - Base configuration (document-level, applied first).
  * @param override - Overriding configuration (caller input, applied second).
@@ -36,20 +92,25 @@ export const mergeInkManagers = (
   base: InkManagerConfig | undefined,
   override: InkManagerConfig | undefined,
 ): InkManagerConfig | undefined => {
-  if (base === undefined) return override;
-  if (override === undefined) return base;
+  const normalizedBase = normalizeInkManager(base);
+  const normalizedOverride = normalizeInkManager(override);
+  if (normalizedBase === undefined) return normalizedOverride;
+  if (normalizedOverride === undefined) return normalizedBase;
 
-  const baseInks = base.inks ?? {};
-  const overrideInks = override.inks ?? {};
-  const inks: Record<string, NonNullable<InkManagerConfig['inks']>[string]> = { ...baseInks };
-  for (const [key, value] of Object.entries(overrideInks)) {
+  const inks: InkOverrideMap = {};
+  for (const [key, value] of Object.entries(normalizedBase.inks ?? {})) {
+    inks[key] = { ...value };
+  }
+  for (const [key, value] of Object.entries(normalizedOverride.inks ?? {})) {
     const previous = inks[key];
     inks[key] = previous !== undefined ? { ...previous, ...value } : { ...value };
   }
 
-  return {
-    ...base,
-    ...override,
-    ...(Object.keys(inks).length > 0 && { inks }),
-  };
+  const merged: InkManagerConfig = { ...normalizedBase, ...normalizedOverride };
+  if (Object.keys(inks).length > 0) {
+    merged.inks = inks;
+  } else {
+    delete merged.inks;
+  }
+  return merged;
 };

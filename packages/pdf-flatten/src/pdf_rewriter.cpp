@@ -2097,7 +2097,8 @@ bool ReadColorSpaceNameToken(std::string_view text, size_t* io_pos,
     ++end;
   }
   if (end == pos + 1) return false;
-  name->assign(text.substr(pos + 1, end - pos - 1));
+  const std::string raw_name = std::string(text.substr(pos + 1, end - pos - 1));
+  *name = UnescapePdfName(raw_name);
   *io_pos = end;
   return true;
 }
@@ -2125,8 +2126,7 @@ bool ParseSeparationTint(std::string_view fn_slice, std::vector<Obj>* objs,
     if (fe <= fp) return false;
     const std::string fn_dict(fn_slice.substr(fp, fe - fp));
     double ftype = -1.0;
-    TopLevelDictNumber(fn_dict, "/FunctionType", &ftype);
-    if (ftype == 2.0 || fn_dict.find("/FunctionType 2") != std::string::npos) {
+    if (TopLevelDictNumber(fn_dict, "/FunctionType", &ftype) && ftype == 2.0) {
       std::vector<double> v0, v1;
       if (!ParseArray(fn_dict, "/C0", &v0) ||
           !ParseArray(fn_dict, "/C1", &v1)) {
@@ -4027,6 +4027,11 @@ bool NormalizeInlineColorSpaces(std::string_view text, std::vector<Obj>* objs,
         is_separation = true;
       }
       if (is_device_n) {
+        if (arr.size() < 2 || arr.front() != '[' || arr.back() != ']') {
+          out->append(arr);
+          i = end;
+          continue;
+        }
         const std::string inner_input(arr.substr(1, arr.size() - 2));
         std::string inner_out;
         if (!NormalizeInlineColorSpaces(inner_input, objs, color_mgr,
@@ -7192,73 +7197,77 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
   }
 
   ScrubTransparencyStructures(objs);
+  // FU-04: Reachability GC — drop orphaned SMask/Group/ExtGState objects no
+  // longer reachable from the catalog (or trailer /Info). Run before and after
+  // color-space normalization: the first pass removes unreachable legacy color
+  // spaces before they can fail normalization; the second pass removes objects
+  // orphaned by normalization replacements.
+  auto prune_unreachable = [&]() {
+    std::set<int> reachable;
+    std::vector<int> q;
+    auto mark = [&](int oid) {
+      if (oid > 0 && reachable.insert(oid).second) q.push_back(oid);
+    };
+    mark(catalog_oid);
+    auto scan_refs = [&](std::string_view text) {
+      size_t p = 0;
+      while (p < text.size()) {
+        if (text[p] == '%') {
+          while (p < text.size() && text[p] != '\n' && text[p] != '\r') ++p;
+          continue;
+        }
+        if (text[p] == '(') {
+          ++p;
+          int depth = 1;
+          while (p < text.size() && depth > 0) {
+            if (text[p] == '\\' && p + 1 < text.size()) { p += 2; continue; }
+            if (text[p] == '(') ++depth;
+            else if (text[p] == ')') --depth;
+            ++p;
+          }
+          continue;
+        }
+        if (std::isdigit(static_cast<unsigned char>(text[p]))) {
+          const size_t ns = p;
+          while (p < text.size() && std::isdigit(static_cast<unsigned char>(text[p]))) ++p;
+          const size_t ne = p;
+          while (p < text.size() && IsPdfSpace(static_cast<unsigned char>(text[p]))) ++p;
+          const size_t gs = p;
+          while (p < text.size() && std::isdigit(static_cast<unsigned char>(text[p]))) ++p;
+          const size_t ge = p;
+          while (p < text.size() && IsPdfSpace(static_cast<unsigned char>(text[p]))) ++p;
+          if (ge > gs && p < text.size() && text[p] == 'R' &&
+              (p + 1 >= text.size() || IsPdfBoundary(static_cast<unsigned char>(text[p + 1])))) {
+            mark(ParseIntOr(text.substr(ns, ne - ns), -1));
+            ++p;
+            continue;
+          }
+          p = ne;
+          continue;
+        }
+        ++p;
+      }
+    };
+    if (!parsed.info.empty()) scan_refs(parsed.info);
+    while (!q.empty()) {
+      const int oid = q.back();
+      q.pop_back();
+      if (Obj* o = FindObj(&objs, oid)) {
+        scan_refs(o->dict);
+      }
+    }
+    objs.erase(std::remove_if(objs.begin(), objs.end(),
+                              [&](const Obj& o) {
+                                return reachable.count(o.oid) == 0;
+                              }),
+               objs.end());
+  };
+  prune_unreachable();
   std::string color_space_error;
   if (!NormalizePdfx1aColorSpaces(&objs, &color_manager, &color_space_error)) {
     return fail_report(color_space_error);
   }
-  // FU-04: Reachability GC — drop orphaned SMask/Group/ExtGState objects no
-  // longer reachable from the catalog (or trailer /Info).
-  std::set<int> reachable;
-  std::vector<int> q;
-  auto mark = [&](int oid) {
-    if (oid > 0 && reachable.insert(oid).second) q.push_back(oid);
-  };
-  mark(catalog_oid);
-  // Also mark any refs inside trailer /Info string.
-  auto scan_refs = [&](std::string_view text) {
-    size_t p = 0;
-    while (p < text.size()) {
-      if (text[p] == '%') {
-        while (p < text.size() && text[p] != '\n' && text[p] != '\r') ++p;
-        continue;
-      }
-      if (text[p] == '(') {
-        ++p;
-        int depth = 1;
-        while (p < text.size() && depth > 0) {
-          if (text[p] == '\\' && p + 1 < text.size()) { p += 2; continue; }
-          if (text[p] == '(') ++depth;
-          else if (text[p] == ')') --depth;
-          ++p;
-        }
-        continue;
-      }
-      if (std::isdigit(static_cast<unsigned char>(text[p]))) {
-        const size_t ns = p;
-        while (p < text.size() && std::isdigit(static_cast<unsigned char>(text[p]))) ++p;
-        const size_t ne = p;
-        while (p < text.size() && IsPdfSpace(static_cast<unsigned char>(text[p]))) ++p;
-        const size_t gs = p;
-        while (p < text.size() && std::isdigit(static_cast<unsigned char>(text[p]))) ++p;
-        const size_t ge = p;
-        while (p < text.size() && IsPdfSpace(static_cast<unsigned char>(text[p]))) ++p;
-        if (ge > gs && p < text.size() && text[p] == 'R' &&
-            (p + 1 >= text.size() || IsPdfBoundary(static_cast<unsigned char>(text[p + 1])))) {
-          mark(ParseIntOr(text.substr(ns, ne - ns), -1));
-          ++p;
-          continue;
-        }
-        p = ne;
-        continue;
-      }
-      ++p;
-    }
-  };
-  if (!parsed.info.empty()) scan_refs(parsed.info);
-  while (!q.empty()) {
-    const int oid = q.back();
-    q.pop_back();
-    // Use FindObj instead of stale `index` map (RegisterDeviceNColorSpace /
-    // rasterization append new objects to `objs` after `index` was built).
-    if (Obj* o = FindObj(&objs, oid)) {
-      scan_refs(o->dict);
-    }
-  }
-  objs.erase(std::remove_if(objs.begin(), objs.end(),
-                            [&](const Obj& o) {
-                              return reachable.count(o.oid) == 0;
-                            }),
-             objs.end());
+  prune_unreachable();
 
   // Rebuild the file with a correct xref table, preserving sparse object
   // numbers, generation numbers, and the trailer /Info and /ID.

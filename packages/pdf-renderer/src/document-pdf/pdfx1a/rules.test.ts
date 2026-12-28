@@ -3,12 +3,15 @@ import {
   evaluateContentOperations,
   evaluateExtGState,
   evaluateFilterValue,
+  evaluateInlineColorSpaceOperand,
   evaluateInlineImage,
   evaluateStreamRules,
   type ContentRuleContext,
   type ResolvedColorSpace,
   type RuleNode,
+  type RuleViolation,
 } from '../pdfx4/rules.js';
+import { createSpotColorRegistry } from '../pdfx4/spot-color-registry.js';
 import { readContentOperations } from '../pdf-content-reader.js';
 import {
   evaluateX1aCatalog,
@@ -235,6 +238,84 @@ describe('pdfx1a rules — R-X1A-CS-ALLOW과 X-4 특별색 정책의 결합', ()
       { location: 'a' },
     );
     expect(ruleIds(v)).toContain('R-X1A-CS-ALLOW');
+  });
+});
+
+describe('WU-XP4-15/16 inline colour-space regressions', () => {
+  it('T-8: defaults the inline profile argument from ctx.profile', () => {
+    const violations: RuleViolation[] = [];
+    evaluateInlineColorSpaceOperand(
+      { kind: 'name', value: 'RGB' },
+      { location: 'i', colorSpaces: new Map(), profile: 'pdfx1a' },
+      violations,
+    );
+    expect(ruleIds(violations)).toContain('R-X1A-CS-ALLOW');
+  });
+
+  it('T-5: canonicalizes a PDF/X-1a inline Indexed Separation alternate before resolution', () => {
+    const calls: Array<{ node: RuleNode; location: string }> = [];
+    const operand: ContentOperand = {
+      kind: 'array',
+      items: [
+        { kind: 'name', value: 'Indexed' },
+        {
+          kind: 'array',
+          items: [
+            { kind: 'name', value: 'Separation' },
+            { kind: 'name', value: 'SpotA' },
+            { kind: 'name', value: 'MyCmykRef' },
+            { kind: 'dict', entries: new Map([['FunctionType', { kind: 'number', value: 2 }]]) },
+          ],
+        },
+        { kind: 'number', value: 1 },
+        { kind: 'string', bytes: Buffer.from([0, 0]) },
+      ],
+    };
+    const violations: RuleViolation[] = [];
+    evaluateInlineColorSpaceOperand(
+      operand,
+      {
+        location: 'i',
+        colorSpaces: new Map(),
+        profile: 'pdfx1a',
+        spotColorPolicy: 'preserve',
+        spotRegistry: createSpotColorRegistry(),
+        canonicalizeAlternate: (node, location) => {
+          calls.push({ node, location });
+          return { kind: 'name', value: 'DeviceCMYK' };
+        },
+      },
+      violations,
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.location).toBe('i/Indexed/base/Separation/alternate');
+    expect(calls[0]?.node).toEqual({ kind: 'name', value: 'MyCmykRef' });
+  });
+
+  it('T-7: evaluates the alternate of a malformed inline DeviceN array before early return', () => {
+    const operand: ContentOperand = {
+      kind: 'array',
+      items: [
+        { kind: 'name', value: 'DeviceN' },
+        { kind: 'array', items: [{ kind: 'name', value: 'Cyan' }] },
+        { kind: 'name', value: 'DeviceRGB' },
+      ],
+    };
+    const violations: RuleViolation[] = [];
+    evaluateInlineColorSpaceOperand(
+      operand,
+      {
+        location: 'i',
+        colorSpaces: new Map(),
+        profile: 'pdfx1a',
+        spotColorPolicy: 'preserve',
+        spotRegistry: createSpotColorRegistry(),
+      },
+      violations,
+    );
+    const ids = ruleIds(violations);
+    expect(ids).toContain('R-CS-DEVICEN');
+    expect(ids.some((id) => id === 'R-CS-DEVICE' || id === 'R-X1A-CS-ALT')).toBe(true);
   });
 });
 

@@ -159,6 +159,17 @@ target_link_libraries(color_manager_test PRIVATE PkgConfig::LCMS2)
 target_compile_definitions(color_manager_test PRIVATE
   PDF_FLATTEN_ICC_DIR="${CMAKE_CURRENT_SOURCE_DIR}/icc")
 
+# --- Unit test: pdf_rewriter helpers (M-1/L-1/L-2) ---
+set(FLATTEN_PDF_TEST_SOURCES ${FLATTEN_PDF_SOURCES})
+list(REMOVE_ITEM FLATTEN_PDF_TEST_SOURCES src/main.cpp src/pdf_rewriter.cpp)
+add_executable(pdf_rewriter_test
+  test/pdf_rewriter_test.cpp
+  ${FLATTEN_PDF_TEST_SOURCES})
+target_include_directories(pdf_rewriter_test PRIVATE src)
+target_link_libraries(pdf_rewriter_test PRIVATE z PkgConfig::QPDF PkgConfig::TIFF PkgConfig::LCMS2)
+target_compile_definitions(pdf_rewriter_test PRIVATE
+  PDF_FLATTEN_ICC_DIR="${CMAKE_CURRENT_SOURCE_DIR}/icc")
+
 enable_testing()
 foreach(test_target IN ITEMS
   pdf_dom_test
@@ -172,6 +183,7 @@ foreach(test_target IN ITEMS
   dash_stroker_test
   path_stroker_runner_test
   icc_test
-  color_manager_test)
+  color_manager_test
+  pdf_rewriter_test)
   add_test(NAME ${test_target} COMMAND ${test_target})
 endforeach()

@@ -383,21 +383,57 @@ const resolveMixingHints = (
 };
 
 /**
+ * Canonical CMYK tuple independent of object property insertion order.
+ *
+ * @param cmyk - CMYK value, if present.
+ * @returns `[c, m, y, k]` tuple or `null`.
+ * @throws This function does not throw.
+ */
+const canonicalizeCmykTuple = (
+  cmyk: CMYKColor | undefined,
+): [number, number, number, number] | null =>
+  cmyk === undefined ? null : [cmyk.c, cmyk.m, cmyk.y, cmyk.k];
+
+/**
+ * Canonical alternate-colour tuple independent of object property insertion order.
+ *
+ * @param alternate - Spot alternate colour specification.
+ * @returns Deterministic tuple for the alternate variant, or `null`.
+ * @throws This function does not throw.
+ */
+const canonicalizeAlternateTuple = (alternate: SpotAlternateSpec | undefined): unknown => {
+  if (alternate === undefined) return null;
+  if (alternate.model === "cmyk") {
+    return ["cmyk", ...(canonicalizeCmykTuple(alternate.cmyk) ?? [0, 0, 0, 0])];
+  }
+  return [
+    "lab",
+    alternate.lab.l,
+    alternate.lab.a,
+    alternate.lab.b,
+    canonicalizeCmykTuple(alternate.fallbackCmyk),
+  ];
+};
+
+/**
  * Canonical signature for a `/DeviceN` definition (used for per-page caching).
- * Applies the same option precedence as the builder and sorts solidity keys so
- * key insertion order never creates duplicate colour-space resources.
+ * Applies the same option precedence as the builder, normalizes CMYK/Lab object
+ * key order, and excludes `/MixingHints` fields in PDF/X-1a mode (where they are
+ * not emitted). Solidity keys are sorted for deterministic caching.
  *
  * @param def - DeviceN definition.
  * @param options - Effective `/MixingHints` overrides.
+ * @param profile - Target PDF/X profile; `pdfx1a` omits mixing hints from output.
  * @returns Deterministic signature string.
  * @throws This function does not throw.
  */
 const deviceNSignature = (
   def: PdfDeviceNDefinition,
   options: PdfMixingHintOptions = {},
+  profile: PdfSpotProfile = "pdfx4",
 ): string => {
   const hints = resolveMixingHints(def, options);
-  const solidities = hints.solidities === undefined
+  const solidities = profile === "pdfx1a" || hints.solidities === undefined
     ? null
     : Object.keys(hints.solidities)
       .sort()
@@ -406,12 +442,12 @@ const deviceNSignature = (
     def.colorants.map((c) => [
       c.name,
       c.type,
-      c.alternate ?? null,
-      c.cmyk ?? null,
+      canonicalizeAlternateTuple(c.alternate),
+      canonicalizeCmykTuple(c.cmyk),
       c.solidity ?? null,
       c.inkType ?? null,
     ]),
-    hints.printingOrder ?? null,
+    profile === "pdfx1a" ? null : (hints.printingOrder ?? null),
     solidities,
   ]);
 };
@@ -633,6 +669,7 @@ export const createPdfColorSpaceRegistry = (
   });
   const separationKeys = new Map<string, PDFName>();
   const deviceNKeys = new Map<string, PDFName>();
+  const registryProfile: PdfSpotProfile = factory.defaultOptions.profile ?? "pdfx4";
 
   const getColorSpaceDict = (): PDFDict => {
     const resources = getOrCreateLocalResources(page);
@@ -671,7 +708,7 @@ export const createPdfColorSpaceRegistry = (
       ...(printingOrder !== undefined && { printingOrder }),
       ...(solidities !== undefined && { solidities }),
     };
-    const signature = deviceNSignature(normalizedDef);
+    const signature = deviceNSignature(normalizedDef, {}, registryProfile);
     const cached = deviceNKeys.get(signature);
     if (cached !== undefined) return cached;
     const array = factory.getDeviceNArray(normalizedDef);

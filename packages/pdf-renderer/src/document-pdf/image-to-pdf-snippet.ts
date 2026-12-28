@@ -1603,11 +1603,16 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
 
     logger.debug('Image meta', { inputPath, pixelWidth, pixelHeight, dpi });
 
+    const artworkProfile = options.profile ?? options.artwork?.pdfx4.profile ?? 'pdfx4';
     const convertPdfx4 = x4Artwork !== undefined
-      && effectiveRejectLegacyAi !== undefined
-      && x4Artwork.rejectLegacyAi === undefined
-      ? { ...x4Artwork, rejectLegacyAi: effectiveRejectLegacyAi }
-      : x4Artwork;
+      ? {
+          ...x4Artwork,
+          profile: artworkProfile,
+          ...(effectiveRejectLegacyAi !== undefined && x4Artwork.rejectLegacyAi === undefined
+            ? { rejectLegacyAi: effectiveRejectLegacyAi }
+            : {}),
+        }
+      : undefined;
     await convertImageToPdf(
       inputPath,
       tempSrcPdf,
@@ -1615,7 +1620,6 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
       convertPdfx4 !== undefined ? { pdfx4: convertPdfx4 } : undefined,
     );
 
-    const artworkProfile = options.profile ?? options.artwork?.pdfx4.profile ?? 'pdfx4';
     const artworkPrefix = artworkProfile === 'pdfx1a' ? 'Pdfx1aArtwork' : 'Pdfx4Artwork';
     const artworkLabel = artworkProfile === 'pdfx1a' ? 'PDF/X-1a:2001' : 'PDF/X-4';
 

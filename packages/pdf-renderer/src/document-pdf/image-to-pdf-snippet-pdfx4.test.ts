@@ -258,7 +258,11 @@ describe('imageToPdfSnippet — PDF/X-4 artwork lint·그룹 보존', () => {
     };
     const snippetPath = await imageToPdfSnippet(inputPath, snippetInput, { artwork: preserveArtwork });
     try {
-      expect(mocks.convertCalls[0]?.options).toEqual(preserveArtwork);
+      const actual = mocks.convertCalls[0]?.options as { pdfx4: Record<string, unknown> };
+      const { outputIntentIccProfile: actualIcc, ...actualRest } = actual.pdfx4;
+      const { outputIntentIccProfile: expectedIcc, ...expectedRest } = preserveArtwork.pdfx4;
+      expect(actualRest).toEqual({ ...expectedRest, profile: 'pdfx4' });
+      expect(actualIcc).toBe(expectedIcc);
       expect(snippetPath.length).toBeGreaterThan(0);
       const snippetText = (await readFile(snippetPath)).toString('latin1');
       expect(snippetText).toContain('/Separation');
@@ -660,6 +664,39 @@ describe('imageToPdfSnippet — PDF/X-4 artwork lint·그룹 보존', () => {
       );
     } finally {
       lintSpy.mockRestore();
+    }
+  });
+
+  it('WU-XP4-13: artworkProfile을 변환 호출 전에 계산해 convertImageToPdf pdfx4.profile로 전달한다', async () => {
+    const dir = await tempDir();
+    const inputPath = join(dir, 'profile-precedence.png');
+    await writeFile(inputPath, 'dummy');
+    mocks.convertWriter = async (outputPath) => writeFile(outputPath, await badConvertedPdf());
+    try {
+      await expect(
+        imageToPdfSnippet(inputPath, snippetInput, {
+          artwork: { pdfx4: { ...artwork.pdfx4, profile: 'pdfx4' as const } },
+          profile: 'pdfx1a',
+        }),
+      ).rejects.toThrow(/Pdfx1aArtwork:/);
+      expect(mocks.convertCalls).toHaveLength(1);
+      expect(mocks.convertCalls[0]?.options).toMatchObject({
+        pdfx4: { profile: 'pdfx1a' },
+      });
+
+      mocks.convertCalls.length = 0;
+      await expect(
+        imageToPdfSnippet(inputPath, snippetInput, {
+          artwork: { pdfx4: { ...artwork.pdfx4, profile: 'pdfx1a' as const } },
+          profile: 'pdfx4',
+        }),
+      ).rejects.toThrow(/Pdfx4Artwork:/);
+      expect(mocks.convertCalls).toHaveLength(1);
+      expect(mocks.convertCalls[0]?.options).toMatchObject({
+        pdfx4: { profile: 'pdfx4' },
+      });
+    } finally {
+      mocks.convertWriter = null;
     }
   });
 

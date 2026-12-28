@@ -4522,6 +4522,91 @@ export const inspectInlineColorSpaceForRgb = (
   return { rgb: null, undetermined: `unsupported inline colour space operand kind ${operand.kind}` };
 };
 
+type AlternateCanonicalizer = (node: RuleNode, location: string) => RuleNode;
+
+/**
+ * Applies the inline alternate canonicalizer to a DeviceN `/Attributes`
+ * dictionary's `/Colorants` Separation alternates without mutating the input.
+ *
+ * @param attributes - DeviceN `/Attributes` rule node.
+ * @param location - Diagnostic location prefix for the DeviceN node.
+ * @param canonicalizeAlternate - Alternate canonicalizer hook.
+ * @returns Canonicalized attributes node, or the original node when not a dict.
+ * @throws This function does not throw.
+ */
+const canonicalizeDeviceNAttributes = (
+  attributes: RuleNode | undefined,
+  location: string,
+  canonicalizeAlternate: AlternateCanonicalizer,
+): RuleNode | undefined => {
+  if (attributes?.kind !== 'dict') return attributes;
+  const colorantsNode = attributes.entries.get('Colorants');
+  if (colorantsNode?.kind !== 'dict') return attributes;
+  const nextColorants = new Map<string, RuleNode>();
+  for (const [colorantKey, colorantVal] of colorantsNode.entries) {
+    if (
+      colorantVal.kind === 'array'
+      && colorantVal.items[0]?.kind === 'name'
+      && colorantVal.items[0].value === 'Separation'
+      && colorantVal.items[2] !== undefined
+    ) {
+      const items = [...colorantVal.items];
+      items[2] = canonicalizeAlternate(
+        colorantVal.items[2],
+        `${location}/DeviceN/Attributes/Colorants/${colorantKey}/alternate`,
+      );
+      nextColorants.set(colorantKey, { kind: 'array', items });
+    } else {
+      nextColorants.set(colorantKey, colorantVal);
+    }
+  }
+  const nextAttrEntries = new Map(attributes.entries);
+  nextAttrEntries.set('Colorants', {
+    kind: 'dict',
+    entries: nextColorants,
+    ...(colorantsNode.rawKeys !== undefined && colorantsNode.rawKeys.size > 0 && { rawKeys: colorantsNode.rawKeys }),
+  });
+  return {
+    kind: 'dict',
+    entries: nextAttrEntries,
+    ...(attributes.rawKeys !== undefined && attributes.rawKeys.size > 0 && { rawKeys: attributes.rawKeys }),
+  };
+};
+
+/**
+ * Canonicalizes inline Separation/DeviceN alternate nodes (including nested
+ * DeviceN `/Attributes /Colorants` Separation alternates).
+ *
+ * @param node - Rule node to inspect.
+ * @param location - Diagnostic location prefix.
+ * @param canonicalizeAlternate - Alternate canonicalizer hook.
+ * @returns Canonicalized node or the original node.
+ * @throws This function does not throw.
+ */
+const canonicalizeSpotRuleNode = (
+  node: RuleNode,
+  location: string,
+  canonicalizeAlternate?: AlternateCanonicalizer,
+): RuleNode => {
+  if (canonicalizeAlternate === undefined || node.kind !== 'array') return node;
+  const first = getRuleName(node.items[0]);
+  if (first === 'Separation' && node.items[2] !== undefined) {
+    const items = [...node.items];
+    items[2] = canonicalizeAlternate(node.items[2], `${location}/Separation/alternate`);
+    return { kind: 'array', items };
+  }
+  if (first === 'DeviceN' && node.items[2] !== undefined) {
+    const items = [...node.items];
+    items[2] = canonicalizeAlternate(node.items[2], `${location}/DeviceN/alternate`);
+    if (items[4] !== undefined) {
+      const canonicalAttributes = canonicalizeDeviceNAttributes(items[4], location, canonicalizeAlternate);
+      if (canonicalAttributes !== undefined) items[4] = canonicalAttributes;
+    }
+    return { kind: 'array', items };
+  }
+  return node;
+};
+
 /**
  * Evaluates an inline image `/CS` or `/ColorSpace` operand against final
  * PDF/X-4 colour-space and spot-colour rules.
@@ -4531,6 +4616,7 @@ export const inspectInlineColorSpaceForRgb = (
  * @param violations - Output violation list.
  * @param allowInlineAliases - Whether top-level inline abbreviations (`RGB`/`G`/`CMYK`/`I`) are permitted.
  * @param depth - Current recursion depth.
+ * @param profile - Target PDF/X profile (defaults to `ctx.profile ?? 'pdfx4'`).
  * @throws This function does not throw.
  */
 export const evaluateInlineColorSpaceOperand = (
@@ -4550,7 +4636,7 @@ export const evaluateInlineColorSpaceOperand = (
   violations: RuleViolation[],
   allowInlineAliases = true,
   depth = 0,
-  profile: PdfxProfile = 'pdfx4',
+  profile: PdfxProfile = ctx.profile ?? 'pdfx4',
 ): void => {
   if (operand === undefined) return;
   const intentFamily = normalizeIntentColorSpaceFamily(ctx.outputIntentColorSpace ?? 'CMYK');
@@ -4662,7 +4748,12 @@ export const evaluateInlineColorSpaceOperand = (
       if (prohibitedBase !== undefined) {
         violations.push(violation('R-CS-UNKNOWN', `Inline image ${first} base colour space must not be ${prohibitedBase}`, ctx.location));
       } else if (profile === 'pdfx1a') {
-        const baseNode = convertContentOperandToRuleNode(base);
+        const rawBaseNode = convertContentOperandToRuleNode(base);
+        const baseNode = canonicalizeSpotRuleNode(
+          rawBaseNode,
+          `${ctx.location}/Indexed/base`,
+          ctx.canonicalizeAlternate,
+        );
         const resolvedBase = resolveRuleNodeColorSpace(baseNode, ctx.colorSpaces, { allowInlineAliases });
         const indexedCs: ResolvedColorSpace = { kind: 'indexed', base: resolvedBase };
         const finalCtx: FinalColorSpaceContext = {
@@ -4793,11 +4884,17 @@ export const evaluateInlineColorSpaceOperand = (
         violations.push(
           violation('R-CS-DEVICEN', `Inline DeviceN colour space array must have ${DEVICEN_MIN_ARRAY_LEN} or ${DEVICEN_MAX_ARRAY_LEN} elements (got ${operand.items.length})`, ctx.location),
         );
+        if (alt !== undefined) {
+          violations.push(...evalInlineAlt(convertContentOperandToRuleNode(alt), ctx.location));
+        }
         return;
       }
       const namesOp = operand.items[1];
       if (namesOp?.kind !== 'array' || alt === undefined || transform === undefined) {
         violations.push(violation('R-CS-DEVICEN', 'Inline DeviceN colour space is missing names array, alternateSpace, or tintTransform', ctx.location));
+        if (alt !== undefined) {
+          violations.push(...evalInlineAlt(convertContentOperandToRuleNode(alt), ctx.location));
+        }
         return;
       }
       const prohibitedAlt = getProhibitedSpotAlternate(alt);
@@ -4810,6 +4907,7 @@ export const evaluateInlineColorSpaceOperand = (
       for (const item of namesOp.items) {
         if (item.kind !== 'name') {
           violations.push(violation('R-CS-DEVICEN', 'Inline DeviceN colourant list must contain only name operands', ctx.location));
+          violations.push(...evalInlineAlt(convertContentOperandToRuleNode(alt), ctx.location));
           return;
         }
         // Plan §3.11: raw PDF Name checks for BaseFont, FontName, and spot colour names use R-FONT-NAME.
@@ -4817,45 +4915,31 @@ export const evaluateInlineColorSpaceOperand = (
         names.push(item.value);
       }
       const rawAltNode = convertContentOperandToRuleNode(alt);
-      const altNode = ctx.canonicalizeAlternate !== undefined
-        ? ctx.canonicalizeAlternate(rawAltNode, `${ctx.location}/DeviceN/alternate`)
+      const rawAttributesNode = operand.items[4] !== undefined
+        ? convertContentOperandToRuleNode(operand.items[4])
+        : undefined;
+      const rawDeviceNNode: RuleNode = {
+        kind: 'array',
+        items: [
+          { kind: 'name', value: 'DeviceN' },
+          convertContentOperandToRuleNode(namesOp),
+          rawAltNode,
+          convertContentOperandToRuleNode(transform),
+          ...(rawAttributesNode !== undefined ? [rawAttributesNode] : []),
+        ],
+      };
+      const canonicalDeviceNNode = canonicalizeSpotRuleNode(
+        rawDeviceNNode,
+        ctx.location,
+        ctx.canonicalizeAlternate,
+      );
+      const altNode = canonicalDeviceNNode.kind === 'array'
+        && canonicalDeviceNNode.items[2] !== undefined
+        ? canonicalDeviceNNode.items[2]
         : rawAltNode;
-      const attributes = operand.items[4];
-      let attributesNode = attributes !== undefined ? convertContentOperandToRuleNode(attributes) : undefined;
-      if (attributesNode !== undefined && attributesNode.kind === 'dict' && ctx.canonicalizeAlternate !== undefined) {
-        const colorantsNode = attributesNode.entries.get('Colorants');
-        if (colorantsNode?.kind === 'dict') {
-          const nextColorants = new Map<string, RuleNode>();
-          for (const [colorantKey, colorantVal] of colorantsNode.entries) {
-            if (
-              colorantVal.kind === 'array'
-              && colorantVal.items[0]?.kind === 'name'
-              && colorantVal.items[0].value === 'Separation'
-              && colorantVal.items[2] !== undefined
-            ) {
-              const items = [...colorantVal.items];
-              items[2] = ctx.canonicalizeAlternate(
-                colorantVal.items[2],
-                `${ctx.location}/DeviceN/Attributes/Colorants/${colorantKey}/alternate`,
-              );
-              nextColorants.set(colorantKey, { kind: 'array', items });
-            } else {
-              nextColorants.set(colorantKey, colorantVal);
-            }
-          }
-          const nextAttrEntries = new Map(attributesNode.entries);
-          nextAttrEntries.set('Colorants', {
-            kind: 'dict',
-            entries: nextColorants,
-            ...(colorantsNode.rawKeys !== undefined && colorantsNode.rawKeys.size > 0 && { rawKeys: colorantsNode.rawKeys }),
-          });
-          attributesNode = {
-            kind: 'dict',
-            entries: nextAttrEntries,
-            ...(attributesNode.rawKeys !== undefined && attributesNode.rawKeys.size > 0 && { rawKeys: attributesNode.rawKeys }),
-          };
-        }
-      }
+      const attributesNode = canonicalDeviceNNode.kind === 'array'
+        ? canonicalDeviceNNode.items[4] ?? rawAttributesNode
+        : rawAttributesNode;
       const registry = ctx.spotRegistry ?? createSpotColorRegistry();
       violations.push(
         ...checkDeviceNColorSpace(registry, {

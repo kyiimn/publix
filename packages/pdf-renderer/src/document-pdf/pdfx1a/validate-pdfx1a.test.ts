@@ -1078,6 +1078,40 @@ describe('PDF/X-1a DeviceN attributes', () => {
     expect(report.passed).toBe(false);
   });
 
+  it('allows explicit PDF null for DeviceN /Process and /MixingHints attributes', async () => {
+    const bytes = await makeX1aPdfBytes({
+      onDoc: (doc) => {
+        const page = doc.getPages()[0]!;
+        const fnRef = doc.context.register(doc.context.obj({
+          FunctionType: 2,
+          Domain: [0, 1],
+          N: 1,
+          C0: [0, 0, 0, 0],
+          C1: [0, 1, 0, 0],
+        }));
+        const sep = doc.context.obj(['Separation', 'SpotA', 'DeviceCMYK', fnRef]);
+        const attrs = doc.context.obj({
+          Colorants: doc.context.obj({ SpotA: sep }),
+          Process: null,
+          MixingHints: null,
+        });
+        const dnRef = doc.context.register(doc.context.obj([
+          'DeviceN',
+          ['SpotA'],
+          'DeviceCMYK',
+          fnRef,
+          attrs,
+        ]));
+        const resources = page.node.get(PDFName.of('Resources')) as PDFDict;
+        resources.set(PDFName.of('ColorSpace'), doc.context.obj({ CS1: dnRef }));
+      },
+    });
+    const report = await validateBytes(bytes, {
+      spotColorPolicy: 'convert-to-process',
+    });
+    expect(ruleIds(report.violations)).not.toContain('R-X1A-DEVICEN-NCHANNEL');
+  });
+
   it('reports R-X1A-DEVICEN-NCHANNEL for inline image DeviceN attributes in convert-to-process mode', async () => {
     const inline = [
       'BI /W 1 /H 1 /BPC 8 /CS [/DeviceN [/SpotA] /DeviceCMYK',

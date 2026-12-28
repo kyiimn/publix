@@ -495,6 +495,51 @@ describe('createPdfColorSpaceRegistry', () => {
     });
     expect(keyA).toBe(keyB);
   });
+
+  it('normalizes CMYK and alternate property order in the DeviceN registry cache signature', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([200, 200]);
+    const registry = createPdfColorSpaceRegistry(page);
+    const keyA = registry.registerDeviceN({
+      colorants: [{
+        name: 'SpotA',
+        type: 'spot',
+        alternate: { model: 'cmyk', cmyk: { c: 0, m: 100, y: 0, k: 0 } },
+        cmyk: { c: 0, m: 100, y: 0, k: 0 },
+      }],
+    });
+    const keyB = registry.registerDeviceN({
+      colorants: [{
+        name: 'SpotA',
+        type: 'spot',
+        alternate: { model: 'cmyk', cmyk: { k: 0, y: 0, m: 100, c: 0 } },
+        cmyk: { k: 0, y: 0, m: 100, c: 0 },
+      }],
+    });
+    expect(keyA).toBe(keyB);
+  });
+
+  it('ignores top-level MixingHints in PDF/X-1a DeviceN registry cache signatures', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([200, 200]);
+    const registry = createPdfColorSpaceRegistry(page, { profile: 'pdfx1a' });
+    const colorants = [{
+      name: 'SpotA',
+      type: 'spot' as const,
+      alternate: { model: 'cmyk' as const, cmyk: { c: 0, m: 100, y: 0, k: 0 } },
+    }];
+    const keyA = registry.registerDeviceN({
+      colorants,
+      printingOrder: ['SpotA'],
+      solidities: { SpotA: 0.5 },
+    });
+    const keyB = registry.registerDeviceN({
+      colorants,
+      printingOrder: ['Cyan'],
+      solidities: { SpotA: 0.9 },
+    });
+    expect(keyA).toBe(keyB);
+  });
 });
 
 describe('createPdfColorSpaceFactory — PDF/X-1a profile', () => {

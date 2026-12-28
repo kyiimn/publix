@@ -853,7 +853,110 @@ def main() -> int:
             )
         print("PASS [23/23] WU-XP3-08: indirect ICCBased/CalRGB alternates fail explicitly")
 
-    print("ALL 23 AUDIT-FIX REGRESSION CHECKS PASSED")
+        for label, fn_obj in (
+            ("ft20", b"<< /FunctionType 20 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >>"),
+            ("ft3-note", b"<< /FunctionType 3 /Note (/FunctionType 2) /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >>"),
+        ):
+            s24 = b"q /CS_FN cs 1 scn 0 0 100 100 re f Q\n"
+            sep_fn = b"[/Separation /BadFn /DeviceRGB " + fn_obj + b"]"
+            pdf24 = build_pdf([
+                b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+                b"/Resources << /ColorSpace << /CS_FN " + sep_fn
+                + b" >> >> /Contents 4 0 R >>",
+                stream_obj(s24),
+            ])
+            r24, _out24 = run_flatten(
+                bin_path, tmp, f"wu_xp4_fntype_{label}", pdf24,
+                extra_args=["--spot-policy", "preserve"],
+            )
+            assert r24.returncode != 0, (
+                f"WU-XP4-09 {label}: non-Type2 inline tint transform was accepted"
+            )
+        print("PASS [24/26] WU-XP4-09: inline FunctionType substring fallback removed")
+
+        lab_alt_25 = b"[/Lab << /WhitePoint [0.96422 1 0.82521] /Range [-128 127 -128 127] >>]"
+        s25 = b"q /CS_OK cs 0.5 scn 0 0 100 100 re f Q\n"
+        pdf25 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ColorSpace << /CS_OK 5 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s25),
+            b"[/Separation /SpotOK /DeviceCMYK 6 0 R]",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0 0] /N 1 >>",
+            b"[/Separation /DeadSpot " + lab_alt_25 + b" 6 0 R]",
+        ])
+        r25, out25 = run_flatten(
+            bin_path, tmp, "wu_xp4_orphan_lab", pdf25,
+            extra_args=["--spot-policy", "preserve"],
+        )
+        assert r25.returncode == 0, f"WU-XP4-10 orphan Lab failed flatten: {r25.stderr}"
+        q25 = to_qdf(tmp, "wu_xp4_orphan_lab", out25)
+        assert b"DeadSpot" not in q25, "WU-XP4-10: orphan object remained in output"
+        assert b"SpotOK" in q25, "WU-XP4-10: reachable spot missing from output"
+
+        s25b = b"q /CS_DEAD cs 0.5 scn 0 0 100 100 re f Q\n"
+        pdf25b = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ColorSpace << /CS_DEAD 7 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s25b),
+            b"[/Separation /SpotOK /DeviceCMYK 6 0 R]",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0 0] /N 1 >>",
+            b"[/Separation /DeadSpot " + lab_alt_25 + b" 6 0 R]",
+        ])
+        r25b, _out25b = run_flatten(
+            bin_path, tmp, "wu_xp4_referenced_lab", pdf25b,
+            extra_args=["--spot-policy", "preserve"],
+        )
+        assert r25b.returncode != 0, "WU-XP4-10 referenced Lab unexpectedly succeeded"
+        assert "Lab Separation alternate" in r25b.stderr, (
+            f"WU-XP4-10 referenced Lab error unclear: {r25b.stderr!r}"
+        )
+        print("PASS [25/26] WU-XP4-10: pre-normalization GC drops orphans but keeps referenced Lab failures")
+
+        s26 = b"q /CS_ESC cs 0.5 scn 0 0 100 100 re f Q\n"
+        pdf26 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ColorSpace << /CS_ESC 5 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s26),
+            b"[/Separation /SpotEsc /Device#43MYK 6 0 R]",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0 0] /N 1 >>",
+        ])
+        r26, out26 = run_flatten(
+            bin_path, tmp, "wu_xp4_escaped_cmyk", pdf26,
+            extra_args=["--spot-policy", "preserve"],
+        )
+        assert r26.returncode == 0, f"WU-XP4-12 escaped DeviceCMYK failed: {r26.stderr}"
+        q26 = to_qdf(tmp, "wu_xp4_escaped_cmyk", out26)
+        assert b"SpotEsc" in q26, "WU-XP4-12: escaped DeviceCMYK spot was not preserved"
+
+        s26b = b"q /CS_LABESC cs 0.5 scn 0 0 100 100 re f Q\n"
+        pdf26b = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ColorSpace << /CS_LABESC 5 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s26b),
+            b"[/Separation /SpotLabEsc /#4Cab 6 0 R]",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 0 0 0] /N 1 >>",
+        ])
+        r26b, _out26b = run_flatten(
+            bin_path, tmp, "wu_xp4_escaped_lab", pdf26b,
+            extra_args=["--spot-policy", "preserve"],
+        )
+        assert r26b.returncode != 0, "WU-XP4-12 escaped Lab alternate unexpectedly succeeded"
+        assert "Lab Separation alternate" in r26b.stderr, (
+            f"WU-XP4-12 escaped Lab error unclear: {r26b.stderr!r}"
+        )
+        print("PASS [26/26] WU-XP4-12: PDF name escapes decoded before color-space classification")
+
+    print("ALL 26 AUDIT-FIX REGRESSION CHECKS PASSED")
     return 0
 
 

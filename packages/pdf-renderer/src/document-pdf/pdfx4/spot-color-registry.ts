@@ -317,14 +317,16 @@ export const checkX1aDeviceNAttributes = (
       objectRef: location,
     });
   }
-  if (entries.has('Process')) {
+  const processEntry = entries.get('Process');
+  if (processEntry !== undefined && !(processEntry.kind === 'null' && processEntry.danglingRef !== true)) {
     violations.push({
       ruleId: 'R-X1A-DEVICEN-NCHANNEL',
       message: 'PDF/X-1a does not allow PDF 1.6 DeviceN /Process dictionary',
       objectRef: location,
     });
   }
-  if (entries.has('MixingHints')) {
+  const mixingHintsEntry = entries.get('MixingHints');
+  if (mixingHintsEntry !== undefined && !(mixingHintsEntry.kind === 'null' && mixingHintsEntry.danglingRef !== true)) {
     violations.push({
       ruleId: 'R-X1A-DEVICEN-NCHANNEL',
       message: 'PDF/X-1a does not allow PDF 1.6 DeviceN /MixingHints dictionary',

@@ -67,6 +67,9 @@ const parseArgs = (argv: readonly string[]): CliArgs => {
   const values = new Map<string, string>();
   for (let i = 0; i < argv.length; i += 1) {
     const rawKey = argv[i];
+    if (rawKey === "--") {
+      throw new Error("Invalid flag --");
+    }
     if (rawKey === undefined || !rawKey.startsWith("--")) continue;
     const equalsIndex = rawKey.indexOf("=");
     if (equalsIndex >= 0) {
@@ -83,7 +86,7 @@ const parseArgs = (argv: readonly string[]): CliArgs => {
     }
     const key = rawKey;
     const value = argv[i + 1];
-    if (value === undefined) {
+    if (value === undefined || value.startsWith("--")) {
       throw new Error(`Missing value for ${key}`);
     }
     values.set(key.slice(2), value);
