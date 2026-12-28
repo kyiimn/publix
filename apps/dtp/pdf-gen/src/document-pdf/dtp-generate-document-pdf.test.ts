@@ -89,4 +89,78 @@ describe('dtp-generate-document-pdf wrapper', () => {
     const arg = mockGenerateCore.mock.calls[0]?.[0] as Record<string, unknown>;
     expect('pdfx1a' in arg).toBe(false);
   });
+
+  it('forwards enableExternalArtworkSpots, inkManagerConfig, and useRegistrationMarks', async () => {
+    const inkManagerConfig = { inks: { SpotA: { aliasTo: 'SpotB' } } };
+    await generateDtpDocumentPdf({
+      companyUid: 'comp-1',
+      pageData,
+      printMarks: { cropMarks: true },
+      inkManagerConfig,
+      useRegistrationMarks: true,
+    });
+    expect(mockGenerateCore).toHaveBeenCalledWith(expect.objectContaining({
+      pageData,
+      provider: mockProviderInstance,
+      enableExternalArtworkSpots: true,
+      inkManager: inkManagerConfig,
+      printMarks: { cropMarks: true, useRegistrationColorSpace: true },
+    }));
+  });
+
+  it('maps useRegistrationMarks to printMarks.useRegistrationColorSpace without existing printMarks', async () => {
+    await generateDtpDocumentPdf({
+      companyUid: 'comp-1',
+      pageData,
+      useRegistrationMarks: true,
+    });
+    expect(mockGenerateCore).toHaveBeenCalledWith(expect.objectContaining({
+      printMarks: { useRegistrationColorSpace: true },
+    }));
+  });
+
+  it('merges spotColorPolicy into pdfx when not already set', async () => {
+    await generateDtpDocumentPdf({
+      companyUid: 'comp-1',
+      pageData,
+      pdfx,
+      spotColorPolicy: 'preserve',
+    });
+    expect(mockGenerateCore).toHaveBeenCalledWith(expect.objectContaining({
+      pdfx: { ...pdfx, spotColorPolicy: 'preserve' },
+    }));
+  });
+
+  it('does not override an existing pdfx spotColorPolicy', async () => {
+    const pdfxWithPolicy = { ...pdfx, spotColorPolicy: 'convert-to-process' as const };
+    await generateDtpDocumentPdf({
+      companyUid: 'comp-1',
+      pageData,
+      pdfx: pdfxWithPolicy,
+      spotColorPolicy: 'preserve',
+    });
+    expect(mockGenerateCore).toHaveBeenCalledWith(expect.objectContaining({
+      pdfx: pdfxWithPolicy,
+    }));
+  });
+
+  it('merges spotColorPolicy into pdfx1a when not already set', async () => {
+    await generateDtpDocumentPdf({
+      companyUid: 'comp-1',
+      pageData,
+      pdfx1a,
+      spotColorPolicy: 'preserve',
+    });
+    expect(mockGenerateCore).toHaveBeenCalledWith(expect.objectContaining({
+      pdfx1a: { ...pdfx1a, spotColorPolicy: 'preserve' },
+    }));
+  });
+
+  it('omits spotColorPolicy/inkManagerConfig when not configured', async () => {
+    await generateDtpDocumentPdf({ companyUid: 'comp-1', pageData });
+    const arg = mockGenerateCore.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect('spotColorPolicy' in arg).toBe(false);
+    expect('inkManager' in arg).toBe(false);
+    expect(arg.enableExternalArtworkSpots).toBe(true);
+  });
 });

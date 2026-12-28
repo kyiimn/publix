@@ -4,7 +4,7 @@ import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { afterAll, describe, expect, it } from 'vitest';
-import { PDFDocument, PDFArray, PDFContentStream, PDFStream, type PDFPage } from 'pdf-lib';
+import { PDFDocument, PDFArray, PDFContentStream, PDFDict, PDFName, PDFStream, type PDFPage } from 'pdf-lib';
 import type { DocumentData } from 'layout-element/engine';
 import { extractPostData } from './extract-post-data.js';
 import { renderPdf } from './render-pdf.js';
@@ -50,6 +50,22 @@ const extractPageContentStream = (page: PDFPage): string => {
   }
   if (contents instanceof PDFStream) return decodeStream(contents);
   return '';
+};
+
+/**
+ * Returns `true` when any `/ExtGState` on the page carries an opacity entry
+ * (`/ca` or `/CA`). This isolates opacity from the unrelated overprint `gs`
+ * (`/op`) that pure K100 text emits via `[Black]` auto-overprint.
+ */
+const pageHasOpacityExtGState = (page: PDFPage): boolean => {
+  const extGStates = page.node.Resources()?.lookup(PDFName.of('ExtGState'), PDFDict);
+  if (extGStates === undefined) return false;
+  for (const [, dict] of extGStates.entries()) {
+    if (dict instanceof PDFDict && (dict.has(PDFName.of('ca')) || dict.has(PDFName.of('CA')))) {
+      return true;
+    }
+  }
+  return false;
 };
 
 const buildDoc = (opacity?: number): DocumentData => ({
@@ -107,8 +123,7 @@ describe('FrameData.opacity — PDF ExtGState output', () => {
       pages: opaquePages,
     });
     const opaquePdf = await PDFDocument.load(await readFile(opaqueResult.finalPdfPath));
-    const opaqueStream = extractPageContentStream(opaquePdf.getPages()[0]!);
-    expect(opaqueStream).not.toMatch(/\/GS-\d+\s+gs/);
+    expect(pageHasOpacityExtGState(opaquePdf.getPages()[0]!)).toBe(false);
 
     const alphaDir = await mkdtemp(join(TEMP_BASE, 'pdf-opacity-alpha-'));
     outputDirs.push(alphaDir);
@@ -128,8 +143,6 @@ describe('FrameData.opacity — PDF ExtGState output', () => {
     const alphaPage = alphaPdf.getPages()[0]!;
     const alphaStream = extractPageContentStream(alphaPage);
     expect(alphaStream).toMatch(/\/GS-\d+\s+gs/);
-
-    const extGState = alphaPage.node.Resources()?.lookup(alphaPdf.context.obj('ExtGState') as never);
-    expect(extGState).toBeDefined();
+    expect(pageHasOpacityExtGState(alphaPage)).toBe(true);
   });
 });

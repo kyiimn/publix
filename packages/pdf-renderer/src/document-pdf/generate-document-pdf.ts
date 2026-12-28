@@ -1,11 +1,13 @@
 import { createLogger, getTempDir } from '@publix/core';
+import type { InkManagerConfig } from '@publix/core';
 import { stat } from 'node:fs/promises';
 import type { DocumentData } from 'layout-element/engine';
 import type { PdfResourceProvider } from '../adapters/book-data-source.adapter.js';
 import { resolveColorSet } from './resolve-color-set.js';
 import { inlineImages } from './inline-images.js';
-import { extractPostData } from './extract-post-data.js';
-import { renderPdf } from './render-pdf.js';
+import { extractPostData, type ExtractedSpreadRecord, type PagePostData } from './extract-post-data.js';
+import { collectPagePostDataArrays, renderPdf } from './render-pdf.js';
+import { mergeInkManagers, resolveInkPlan, runWithIccProfilePath } from './ink-plan/index.js';
 import { parseRenderChunkPages } from './utils.js';
 import type { PrintMarksOptions } from './print-marks.js';
 import type { Pdfx4Options } from './pdfx4/types.js';
@@ -28,6 +30,8 @@ const logger = createLogger('DocumentPdf');
  * @property printMarks - Crop/bleed mark rendering options (optional).
  * @property pdfx      - PDF/X-4 output options; omitted keeps existing CMYK press PDF behaviour (optional).
  * @property pdfx1a    - PDF/X-1a:2001 output options; mutually exclusive with `pdfx` (optional).
+ * @property inkManager - Document-level Ink Manager override, merged over `pageData.inkManager` (optional).
+ * @property enableExternalArtworkSpots - Enable placed-artwork spot preservation (DTP only; optional).
  */
 export type DocumentPdfInput = {
   pageData: DocumentData;
@@ -37,6 +41,8 @@ export type DocumentPdfInput = {
   printMarks?: PrintMarksOptions;
   pdfx?: Pdfx4Options;
   pdfx1a?: Pdfx1aOptions;
+  inkManager?: InkManagerConfig;
+  enableExternalArtworkSpots?: boolean;
 };
 
 /**
@@ -109,13 +115,40 @@ export const generateDocumentPdf = async (input: DocumentPdfInput): Promise<Docu
     colorSet,
   });
 
+  // Buffer extracted pages once so the ink plan can be resolved up front, then
+  // re-yield them streaming to `renderPdf` (which receives the resolved plan).
+  const bufferedPages: (PagePostData | ExtractedSpreadRecord)[] = [];
+  for await (const page of pages) bufferedPages.push(page);
+
+  const mergedInkManager = mergeInkManagers(pageData.inkManager, input.inkManager);
+  const spotColorPolicy: 'preserve' | 'convert-to-process' = input.pdfx !== undefined || input.pdfx1a !== undefined
+    ? (input.pdfx?.spotColorPolicy ?? input.pdfx1a?.spotColorPolicy ?? 'convert-to-process')
+    : 'preserve';
+  const pdfStandard = input.pdfx1a !== undefined ? 'PDFX1A' : input.pdfx !== undefined ? 'PDFX4' : 'NONE';
+  const pagePostDataArrays = collectPagePostDataArrays(bufferedPages);
+  const iccProfile = input.pdfx?.outputIntent.iccProfile ?? input.pdfx1a?.outputIntent.iccProfile;
+  const resolvePlan = (iccPath?: string) => resolveInkPlan({
+    pages: pagePostDataArrays,
+    ...(mergedInkManager !== undefined && { inkManager: mergedInkManager }),
+    spotColorPolicy,
+    pdfStandard,
+    ...(iccPath !== undefined && { outputIntentIccPath: iccPath }),
+  });
+  const inkPlan = iccProfile !== undefined
+    ? await runWithIccProfilePath(iccProfile, resolvePlan)
+    : await resolvePlan();
+
   const renderChunkPages = parseRenderChunkPages();
 
   const result = await renderPdf({
-    pages,
+    pages: (async function* () {
+      for (const page of bufferedPages) yield page;
+    })(),
     fonts,
     realImages,
     outputDir,
+    inkPlan,
+    ...(input.enableExternalArtworkSpots !== undefined && { enableExternalArtworkSpots: input.enableExternalArtworkSpots }),
     ...(renderChunkPages !== undefined && { chunkPages: renderChunkPages }),
     ...(input.printMarks !== undefined && { printMarks: input.printMarks }),
     ...(input.pdfx !== undefined && { pdfx: input.pdfx }),

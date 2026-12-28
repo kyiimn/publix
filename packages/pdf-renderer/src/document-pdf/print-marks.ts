@@ -10,7 +10,11 @@ import {
   stroke,
   type PDFPage,
 } from 'pdf-lib';
-import type { PdfColorTargetSpace } from '@publix/imaging';
+import {
+  createPdfColorSpaceRegistry,
+  emitStrokeColorOps,
+  type PdfColorTargetSpace,
+} from '@publix/imaging';
 
 /** mm → pt 변환 계수 — 인쇄 마크·박스 계산 공용. */
 export const MM_TO_PT = 72 / 25.4;
@@ -41,10 +45,13 @@ export const PRINT_MARK_MARGIN_MM = PRINT_MARK_MARGIN_PT / MM_TO_PT;
  *                        spreads 모드에서는 내부 페이지 경계(접지/분할선) 상·하 마크를 포함한다.
  * @property bleedMarks - BleedBox 기준 도련선(Bleed Marks) 표시 여부 (기본 false).
  *                        유효 bleed > 0인 변에 대해서만 그려지며, bleed === 0인 변은 생략된다.
+ * @property useRegistrationColorSpace - 등록색(`/Separation /All`)으로 마크를 그릴지 여부 (기본 false).
+ *                        true면 마크 선색을 `1 1 1 1 K` 대신 `/Separation /All` + `1 SCN`으로 방출한다.
  */
 export type PrintMarksOptions = {
   cropMarks?: boolean;
   bleedMarks?: boolean;
+  useRegistrationColorSpace?: boolean;
 };
 
 /**
@@ -62,6 +69,8 @@ export type DrawPrintMarksParams = {
   internalSeamXMmList?: number[];
   /** Target OutputIntent colour space (default `'CMYK'`). */
   targetColorSpace?: PdfColorTargetSpace;
+  /** 등록색(`/Separation /All`) 스트로크 사용 여부 (기본 false = 기존 CMYK/Gray/RGB 경로). */
+  useRegistrationColorSpace?: boolean;
 };
 
 /**
@@ -86,6 +95,7 @@ export const drawPrintMarks = (params: DrawPrintMarksParams): void => {
     bleedMarks,
     internalSeamXMmList,
     targetColorSpace,
+    useRegistrationColorSpace,
   } = params;
 
   const trimW = widthMm * MM_TO_PT;
@@ -183,15 +193,24 @@ export const drawPrintMarks = (params: DrawPrintMarksParams): void => {
     lineTo(seg.x2, seg.y2),
   ]);
 
-  const markColorOp = targetColorSpace === 'Gray'
-    ? setStrokingGrayscaleColor(0)
-    : targetColorSpace === 'RGB'
-      ? setStrokingRgbColor(0, 0, 0)
-      : setStrokingCmykColor(1, 1, 1, 1);
+  const markColorOps = useRegistrationColorSpace === true
+    ? emitStrokeColorOps(
+        page,
+        { kind: 'registration', tint: 100 },
+        createPdfColorSpaceRegistry(page),
+        { targetColorSpace },
+      ) ?? []
+    : [
+        targetColorSpace === 'Gray'
+          ? setStrokingGrayscaleColor(0)
+          : targetColorSpace === 'RGB'
+            ? setStrokingRgbColor(0, 0, 0)
+            : setStrokingCmykColor(1, 1, 1, 1),
+      ];
   page.pushOperators(
     pushGraphicsState(),
     setLineWidth(PRINT_MARK_LINE_WIDTH_PT),
-    markColorOp,
+    ...markColorOps,
     ...pathOps,
     stroke(),
     popGraphicsState(),

@@ -1471,6 +1471,21 @@ struct ColorSpaceInfo {
   // Exact Separation tint function object id for Type 0/3/4 (avoids f(0)/f(1)
   // linear approximation on non-linear LUT/stitching/PS functions).
   int sep_fn_oid = -1;
+  // DeviceN / NChannel (mixed-ink) model. `space == kDeviceN` for both a single
+  // `/Separation` (spot_name set) and a multi-colourant `/DeviceN` array
+  // (is_devicen true with an ordered colourant list).
+  bool is_devicen = false;   // resource is a `/DeviceN` colour-space array
+  bool is_nchannel = false;  // `/Attributes /Subtype /NChannel`
+  bool has_process = false;  // DeviceN carries process CMYK components
+  std::vector<std::string> colorant_names;   // ordered colourant names (PDF-escaped)
+  std::vector<bool> colorant_is_process;     // per colourant: process vs spot
+  std::vector<int> colorant_cmyk_index;      // process colourant -> C/M/Y/K (0..3)
+  std::vector<std::string> spot_names;       // ordered spot colourant names (escaped)
+  // Per-spot Separation facts, keyed by unescaped spot name (from
+  // `/Attributes /Colorants`), for `/Colorants` emission and process conversion.
+  std::map<std::string, ColorSpaceInfo> spot_colorants;
+  // DeviceN tint-transform function object id (retained for completeness).
+  int devicen_fn_oid = -1;
 };
 
 Blend BlendFromName(const std::string& n) {
@@ -1791,6 +1806,200 @@ bool EvalFunctionByOid(int fn_oid, std::vector<Obj>* objs, double t, int n_out,
   return false;
 }
 
+/// Parses a `/DeviceN` (or `/NChannel`) colour-space array into `info`'s
+/// N-channel model: the ordered colourant names, the process/spot
+/// classification (by `/Process /Components` or canonical CMYK names), the
+/// per-spot Separation facts from `/Attributes /Colorants`, and the tint
+/// function reference. Returns false when the array cannot be framed.
+std::string UnescapePdfName(std::string_view name);
+bool ParseSeparation(const std::string& dict, std::vector<Obj>* objs,
+                     Space* alt, std::vector<double>* c0,
+                     std::vector<double>* c1, double* n, int* out_fn_oid);
+
+bool ParseDeviceNColorSpace(const std::string& dict, std::vector<Obj>* objs,
+                            ColorSpaceInfo* info) {
+  const size_t dn = dict.find("/DeviceN");
+  if (dn == std::string::npos) return false;
+
+  auto parse_name_array = [&](size_t arr_start,
+                              std::vector<std::string>* names) -> size_t {
+    names->clear();
+    const size_t arr_end = SkipPdfValue(dict, arr_start);
+    size_t p = arr_start + 1;
+    while (p < arr_end) {
+      SkipSpaces(dict, &p);
+      if (p >= arr_end || dict[p] == ']') break;
+      if (dict[p] != '/') return 0;
+      const size_t ns = p + 1;
+      size_t ne = ns;
+      while (ne < dict.size() &&
+             !IsPdfBoundary(static_cast<unsigned char>(dict[ne]))) {
+        ++ne;
+      }
+      names->push_back(dict.substr(ns, ne - ns));
+      p = ne;
+    }
+    return arr_end;
+  };
+
+  const size_t names_arr = dict.find('[', dn + 8);
+  if (names_arr == std::string::npos) return false;
+  std::vector<std::string> colorant_names;
+  const size_t names_end = parse_name_array(names_arr, &colorant_names);
+  if (names_end == 0 || colorant_names.empty()) return false;
+
+  // Alternate device space follows the names array.
+  size_t pos = names_end;
+  SkipSpaces(dict, &pos);
+  if (pos >= dict.size() || dict[pos] != '/') return false;
+  const size_t as = pos + 1;
+  size_t ae = as;
+  while (ae < dict.size() &&
+         !IsPdfBoundary(static_cast<unsigned char>(dict[ae]))) {
+    ++ae;
+  }
+  const std::string alt_name = dict.substr(as, ae - as);
+  info->alt_space = Space::kCMYK;
+  if (alt_name == "DeviceGray") info->alt_space = Space::kGray;
+  else if (alt_name == "DeviceRGB") info->alt_space = Space::kRGB;
+  pos = ae;
+
+  // Tint function reference (optional; process conversion is done by the
+  // rasterizer, so this is only retained for completeness).
+  SkipSpaces(dict, &pos);
+  const size_t fs = pos;
+  const size_t fe = SkipPdfValue(dict, pos);
+  if (fe > fs) {
+    const int fn_oid = ParseRefToken(std::string_view(dict).substr(fs, fe - fs));
+    if (fn_oid >= 0) info->devicen_fn_oid = fn_oid;
+    pos = fe;
+  }
+
+  // Attributes dictionary: the 5th element of the `/DeviceN` array, either an
+  // inline `<< ... >>` dict or an indirect reference.
+  std::string attrs;
+  SkipSpaces(dict, &pos);
+  if (pos < dict.size() && dict[pos] == '<' && pos + 1 < dict.size() &&
+      dict[pos + 1] == '<') {
+    const size_t ae2 = SkipPdfValue(dict, pos);
+    if (ae2 > pos) attrs.assign(dict.substr(pos, ae2 - pos));
+  } else {
+    const size_t fs2 = pos;
+    const size_t fe2 = SkipPdfValue(dict, pos);
+    if (fe2 > fs2) {
+      const int aoid =
+          ParseRefToken(std::string_view(dict).substr(fs2, fe2 - fs2));
+      if (aoid >= 0) {
+        for (Obj& o : *objs) {
+          if (o.oid == aoid) {
+            attrs = o.dict;
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  std::string subtype;
+  if (TopLevelDictName(attrs, "/Subtype", &subtype) &&
+      subtype == "NChannel") {
+    info->is_nchannel = true;
+  }
+
+  // `/Process /Components` names the process colourants and their order.
+  std::vector<std::string> process_components;
+  size_t pvs = 0, pve = 0;
+  if (FindTopLevelDictValue(attrs, "/Process", &pvs, &pve)) {
+    std::string process_dict(attrs.substr(pvs, pve - pvs));
+    size_t cvs = 0, cve = 0;
+    if (FindTopLevelDictValue(process_dict, "/Components", &cvs, &cve)) {
+      const size_t comp_arr = process_dict.find('[', cvs);
+      if (comp_arr != std::string::npos) {
+        parse_name_array(comp_arr, &process_components);
+      }
+    }
+  }
+
+  auto canonical_cmyk = [](const std::string& unescaped) -> int {
+    if (unescaped == "Cyan") return 0;
+    if (unescaped == "Magenta") return 1;
+    if (unescaped == "Yellow") return 2;
+    if (unescaped == "Black") return 3;
+    return -1;
+  };
+
+  bool any_process = false;
+  for (const std::string& cn : colorant_names) {
+    const std::string un = UnescapePdfName(cn);
+    int ci = -1;
+    for (size_t i = 0; i < process_components.size(); ++i) {
+      if (UnescapePdfName(process_components[i]) == un) {
+        ci = static_cast<int>(i);
+        break;
+      }
+    }
+    if (ci < 0) ci = canonical_cmyk(un);
+    if (ci >= 0 && ci < 4) {
+      info->colorant_is_process.push_back(true);
+      info->colorant_cmyk_index.push_back(ci);
+      any_process = true;
+    } else {
+      info->colorant_is_process.push_back(false);
+      info->colorant_cmyk_index.push_back(-1);
+      info->spot_names.push_back(cn);
+    }
+    info->colorant_names.push_back(cn);
+  }
+  info->has_process = any_process;
+
+  // Per-spot Separation definitions from `/Attributes /Colorants`.
+  size_t col_vs = 0, col_ve = 0;
+  if (FindTopLevelDictValue(attrs, "/Colorants", &col_vs, &col_ve)) {
+    const std::string col(attrs.substr(col_vs, col_ve - col_vs));
+    size_t cp = SkipPdfSpacesAndComments(col, 0);
+    if (cp + 1 < col.size() && col[cp] == '<' && col[cp + 1] == '<') {
+      cp += 2;
+    }
+    while (cp < col.size()) {
+      cp = SkipPdfSpacesAndComments(col, cp);
+      if (cp >= col.size()) break;
+      if (cp + 1 < col.size() && col[cp] == '>' && col[cp + 1] == '>') break;
+      if (col[cp] != '/') {
+        const size_t next = SkipPdfValue(col, cp);
+        if (next <= cp) break;
+        cp = next;
+        continue;
+      }
+      const size_t ns = cp + 1;
+      size_t ne = ns;
+      while (ne < col.size() &&
+             !IsPdfBoundary(static_cast<unsigned char>(col[ne]))) {
+        ++ne;
+      }
+      const std::string spot_name(col.substr(ns, ne - ns));
+      const size_t vs = SkipPdfSpacesAndComments(col, ne);
+      if (vs >= col.size()) break;
+      const size_t ve = SkipPdfValue(col, vs);
+      if (ve <= vs) break;
+      const std::string sep_def(col.substr(vs, ve - vs));
+      const std::string un = UnescapePdfName(spot_name);
+      ColorSpaceInfo spot_info;
+      spot_info.space = Space::kDeviceN;
+      spot_info.spot_name = spot_name;
+      spot_info.alt_space = Space::kCMYK;
+      ParseSeparation(sep_def, objs, &spot_info.alt_space, &spot_info.tint_c0,
+                      &spot_info.tint_c1, &spot_info.tint_n,
+                      &spot_info.sep_fn_oid);
+      info->spot_colorants[un] = std::move(spot_info);
+      cp = ve;
+    }
+  }
+
+  info->is_devicen = true;
+  info->space = Space::kDeviceN;
+  return true;
+}
+
 bool ParseSeparation(const std::string& dict, std::vector<Obj>* objs,
                      Space* alt, std::vector<double>* c0,
                      std::vector<double>* c1, double* n,
@@ -1822,7 +2031,35 @@ bool ParseSeparation(const std::string& dict, std::vector<Obj>* objs,
   } else {
     return false;
   }
+  // Resolve the tint function: an inline `<< ... >>` dictionary (renderPdf's
+  // canonical Separation shape) or an indirect `N 0 R` reference.
   size_t r = ae;
+  while (r < dict.size() && IsPdfSpace(static_cast<unsigned char>(dict[r]))) {
+    ++r;
+  }
+  if (r + 1 < dict.size() && dict[r] == '<' && dict[r + 1] == '<') {
+    const size_t fe = SkipPdfValue(dict, r);
+    if (fe <= r) return false;
+    const std::string fn_dict(dict.substr(r, fe - r));
+    double ftype = -1.0;
+    TopLevelDictNumber(fn_dict, "/FunctionType", &ftype);
+    if (ftype == 2.0 || fn_dict.find("/FunctionType 2") != std::string::npos) {
+      std::vector<double> v0, v1;
+      if (!ParseArray(fn_dict, "/C0", &v0) ||
+          !ParseArray(fn_dict, "/C1", &v1)) {
+        return false;
+      }
+      double nn = 1.0;
+      DictNumber(fn_dict, "/N", &nn);
+      *alt = parsed_alt;
+      *c0 = std::move(v0);
+      *c1 = std::move(v1);
+      *n = nn;
+      if (out_fn_oid != nullptr) *out_fn_oid = -1;
+      return true;
+    }
+    return false;
+  }
   while (r < dict.size() && !std::isdigit(static_cast<unsigned char>(dict[r]))) {
     ++r;
   }
@@ -2127,6 +2364,15 @@ InterpResult InterpretContent(
     std::vector<double> tint_c1;
     double tint_n = 1.0;
     int sep_fn_oid = -1;
+    // DeviceN / NChannel fill model (multi-colourant `scn`/`SCN` operands).
+    bool devicen_has_process = false;
+    std::vector<std::string> devicen_colorant_names;
+    std::vector<bool> devicen_is_process;
+    std::vector<int> devicen_cmyk_index;
+    std::vector<std::string> devicen_spot_names;
+    std::map<std::string, ColorSpaceInfo> devicen_spot_colorants;
+    std::array<double, 4> cmyk = {0.0, 0.0, 0.0, 0.0};
+    std::map<std::string, double> spot_tints;
     bool is_indexed = false;
     int indexed_hival = 0;
     std::vector<uint8_t> indexed_lookup;
@@ -2242,6 +2488,9 @@ InterpResult InterpretContent(
     o.cs_res_name = g.cs_res_name;
     o.clips = g.clips;
     if (g.space == Space::kDeviceN) {
+      o.cmyk = g.cmyk;
+      o.spot_tints = g.spot_tints;
+      o.has_process = g.devicen_has_process;
       o.alt_space = g.alt_space;
       o.tint_c0 = g.tint_c0;
       o.tint_c1 = g.tint_c1;
@@ -2382,6 +2631,7 @@ InterpResult InterpretContent(
     tr.cs_res_name = g.cs_res_name;
     tr.clips = g.clips;
     if (g.space == Space::kDeviceN) {
+      r.has_spot = true;
       tr.alt_space = g.alt_space;
       tr.tint_c0 = g.tint_c0;
       tr.tint_c1 = g.tint_c1;
@@ -2510,6 +2760,14 @@ InterpResult InterpretContent(
         g.tint_c1 = it->second.tint_c1;
         g.tint_n = it->second.tint_n;
         g.sep_fn_oid = it->second.sep_fn_oid;
+        g.devicen_has_process = it->second.has_process;
+        g.devicen_colorant_names = it->second.colorant_names;
+        g.devicen_is_process = it->second.colorant_is_process;
+        g.devicen_cmyk_index = it->second.colorant_cmyk_index;
+        g.devicen_spot_names = it->second.spot_names;
+        g.devicen_spot_colorants = it->second.spot_colorants;
+        g.cmyk = {0.0, 0.0, 0.0, 0.0};
+        g.spot_tints.clear();
         g.is_indexed = it->second.is_indexed;
         g.indexed_hival = it->second.indexed_hival;
         g.indexed_lookup = it->second.indexed_lookup;
@@ -2933,6 +3191,25 @@ InterpResult InterpretContent(
             g.color[c] = static_cast<double>(g.indexed_lookup[off + c]) / 255.0;
           }
         }
+      } else if (g.space == Space::kDeviceN &&
+                 !g.devicen_colorant_names.empty()) {
+        // Mixed-ink `/DeviceN`/`/NChannel`: map the ordered `scn` operands into
+        // process CMYK and named spot tints by colourant name/order.
+        const size_t n = g.devicen_colorant_names.size();
+        if (operands.size() >= n) {
+          g.cmyk = {0.0, 0.0, 0.0, 0.0};
+          g.spot_tints.clear();
+          for (size_t k = 0; k < n; ++k) {
+            const double v = num(n - 1 - k);
+            if (g.devicen_is_process[k]) {
+              const int ci = g.devicen_cmyk_index[k];
+              if (ci >= 0 && ci < 4) g.cmyk[static_cast<size_t>(ci)] = v;
+            } else {
+              g.spot_tints[UnescapePdfName(g.devicen_colorant_names[k])] = v;
+            }
+          }
+          g.color = {g.cmyk[0], g.cmyk[1], g.cmyk[2], g.cmyk[3]};
+        }
       } else if (g.space == Space::kDeviceN) {
         if (IsNumber(operands.back())) g.color = {num(0)};
       } else if (g.space == Space::kCMYK && operands.size() >= 4) {
@@ -3063,12 +3340,13 @@ std::string RegisterDeviceNColorSpace(
     const std::vector<std::string>& spots,
     const std::map<std::string, ColorSpaceInfo>& cs_by_spot,
     std::map<std::string, std::string>* cache,
+    bool has_process = true,
     std::map<std::string, int>* oid_cache = nullptr,
     int* out_dn_oid = nullptr) {
-  std::string key;
+  std::string key = has_process ? "P|" : "S|";
   for (const std::string& sn : spots) {
-    if (!key.empty()) key += '|';
     key += UnescapePdfName(sn);
+    key += '|';
   }
   const auto cit = cache->find(key);
   if (cit != cache->end()) {
@@ -3081,53 +3359,56 @@ std::string RegisterDeviceNColorSpace(
 
   int max_oid = 0;
   for (const Obj& o : *objs) max_oid = std::max(max_oid, o.oid);
-  const int fn_oid = max_oid + 1;
-  const int dn_oid = max_oid + 2;
 
-  // Build Type 4 PostScript calculator mapping (C M Y K t1 .. tN) -> (C M Y K).
-  // For each spot i, add its alternate contribution
-  // f(t) = c0 + (c1 - c0) * t^n (c0 == 0 && n == 1 reduces to t * c1), then
-  // clamp each channel to [0, 1].
+  auto find_spot = [&](const std::string& sn) -> const ColorSpaceInfo* {
+    auto it = cs_by_spot.find(sn);
+    if (it == cs_by_spot.end()) it = cs_by_spot.find(UnescapePdfName(sn));
+    if (it == cs_by_spot.end()) it = cs_by_spot.find(EscapePdfName(sn));
+    return (it != cs_by_spot.end()) ? &it->second : nullptr;
+  };
+
   const int n_spots = static_cast<int>(spots.size());
-  const int total_in = 4 + n_spots;
+  const int n_process = has_process ? 4 : 0;
+  const int total_in = n_process + n_spots;
+
+  // Build Type 4 PostScript calculator mapping the DeviceN components to the
+  // DeviceCMYK alternate (C M Y K). Each output channel starts from its process
+  // input (or 0 for spot-only DeviceN) and adds each spot's alternate
+  // contribution f(t) = c0 + (c1 - c0) * t^n, then clamps to [0, 1].
   std::string ps = "{ ";
   for (int ch = 0; ch < 4; ++ch) {
-    ps += std::to_string(total_in - 1) + " index ";
+    if (n_process > 0) {
+      ps += std::to_string(total_in - 1) + " index ";
+    } else {
+      ps += "0 ";
+    }
     for (int si = 0; si < n_spots; ++si) {
       double c0 = 0.0;
       double c1 = 0.0;
       double n = 1.0;
-      auto it = cs_by_spot.find(spots[si]);
-      if (it == cs_by_spot.end()) {
-        it = cs_by_spot.find(UnescapePdfName(spots[si]));
-      }
-      if (it == cs_by_spot.end()) {
-        it = cs_by_spot.find(EscapePdfName(spots[si]));
-      }
-      if (it != cs_by_spot.end()) {
-        const ColorSpaceInfo& info = it->second;
-        if (info.alt_space == Space::kCMYK) {
-          if (static_cast<size_t>(ch) < info.tint_c0.size()) {
-            c0 = info.tint_c0[static_cast<size_t>(ch)];
+      if (const ColorSpaceInfo* info = find_spot(spots[si])) {
+        if (info->alt_space == Space::kCMYK) {
+          if (static_cast<size_t>(ch) < info->tint_c0.size()) {
+            c0 = info->tint_c0[static_cast<size_t>(ch)];
           }
-          if (static_cast<size_t>(ch) < info.tint_c1.size()) {
-            c1 = info.tint_c1[static_cast<size_t>(ch)];
+          if (static_cast<size_t>(ch) < info->tint_c1.size()) {
+            c1 = info->tint_c1[static_cast<size_t>(ch)];
           }
-          n = info.tint_n;
-        } else if (info.alt_space == Space::kGray && ch == 3) {
-          if (!info.tint_c0.empty() || !info.tint_c1.empty()) {
+          n = info->tint_n;
+        } else if (info->alt_space == Space::kGray && ch == 3) {
+          if (!info->tint_c0.empty() || !info->tint_c1.empty()) {
             const double gray_c0 =
-                info.tint_c0.empty() ? 1.0 : info.tint_c0[0];
+                info->tint_c0.empty() ? 1.0 : info->tint_c0[0];
             const double gray_c1 =
-                info.tint_c1.empty() ? 1.0 : info.tint_c1[0];
+                info->tint_c1.empty() ? 1.0 : info->tint_c1[0];
             c0 = 1.0 - gray_c0;
             c1 = 1.0 - gray_c1;
-            n = info.tint_n;
+            n = info->tint_n;
           }
         }
       }
       if (c0 == 0.0 && c1 == 0.0) continue;
-      const int idx = total_in - 4 - si + ch;
+      const int idx = total_in - n_process - si + ch;
       if (c0 == 0.0 && n == 1.0) {
         ps += std::to_string(idx) + " index " + Fmt(c1) + " mul add ";
       } else if (c1 == c0) {
@@ -3154,6 +3435,9 @@ std::string RegisterDeviceNColorSpace(
   }
   domain += "]";
 
+  int next_oid = max_oid + 1;
+  const int fn_oid = next_oid++;
+
   Obj fn_obj;
   fn_obj.oid = fn_oid;
   fn_obj.gen = 0;
@@ -3164,17 +3448,75 @@ std::string RegisterDeviceNColorSpace(
                 std::to_string(ps.size()) + " >>";
   objs->push_back(std::move(fn_obj));
 
-  std::string names = "[/Cyan /Magenta /Yellow /Black";
+  // Per-spot `/Separation` definitions for `/Attributes /Colorants`. Reuse the
+  // original separation tint-function object (byte-consistent with any
+  // standalone `/Separation` of the same name) when its alternate is
+  // DeviceCMYK; otherwise construct a deterministic Type 2 function from the
+  // parsed C0/C1/N so X-1a output always carries a DeviceCMYK alternate.
+  std::string names;
+  std::string colorants = "/Colorants << ";
   for (const std::string& sn : spots) {
-    names += " /" + EscapePdfName(UnescapePdfName(sn));
+    if (!names.empty()) names += ' ';
+    names += "/" + EscapePdfName(UnescapePdfName(sn));
+    const ColorSpaceInfo* info = find_spot(sn);
+    int sep_oid = -1;
+    if (info != nullptr && info->sep_fn_oid > 0 &&
+        info->alt_space == Space::kCMYK &&
+        FindObj(objs, info->sep_fn_oid) != nullptr) {
+      sep_oid = info->sep_fn_oid;
+    } else {
+      std::vector<double> v0 = (info != nullptr) ? info->tint_c0
+                                                : std::vector<double>{};
+      std::vector<double> v1 = (info != nullptr) ? info->tint_c1
+                                                : std::vector<double>{};
+      double nn = (info != nullptr) ? info->tint_n : 1.0;
+      if (v1.empty()) {
+        v0 = {0.0, 0.0, 0.0, 0.0};
+        v1 = {0.0, 0.0, 0.0, 0.0};
+      }
+      sep_oid = next_oid++;
+      Obj sep_fn;
+      sep_fn.oid = sep_oid;
+      sep_fn.gen = 0;
+      std::string c0s = "[", c1s = "[";
+      for (size_t k = 0; k < 4; ++k) {
+        if (k) { c0s += ' '; c1s += ' '; }
+        c0s += Fmt(k < v0.size() ? v0[k] : 0.0);
+        c1s += Fmt(k < v1.size() ? v1[k] : 0.0);
+      }
+      c0s += "]";
+      c1s += "]";
+      sep_fn.dict = "<< /FunctionType 2 /Domain [0 1] /N " + Fmt(nn) +
+                    " /C0 " + c0s + " /C1 " + c1s + " >>";
+      objs->push_back(std::move(sep_fn));
+    }
+    colorants += "/" + EscapePdfName(UnescapePdfName(sn)) +
+                 " [ /Separation /" + EscapePdfName(UnescapePdfName(sn)) +
+                 " /DeviceCMYK " + std::to_string(sep_oid) + " 0 R ] ";
   }
-  names += "]";
+  colorants += ">> ";
 
+  std::string attrs = " << " + colorants;
+  if (has_process) {
+    attrs += "/Process << /ColorSpace /DeviceCMYK /Components "
+             "[/Cyan /Magenta /Yellow /Black] >> /Subtype /NChannel ";
+  } else {
+    attrs += "/Subtype /DeviceN ";
+  }
+  attrs += ">>";
+
+  if (has_process) {
+    names = "[/Cyan /Magenta /Yellow /Black" + names + "]";
+  } else {
+    names = "[" + names + "]";
+  }
+
+  const int dn_oid = next_oid++;
   Obj dn_obj;
   dn_obj.oid = dn_oid;
   dn_obj.gen = 0;
   dn_obj.dict = "[/DeviceN " + names + " /DeviceCMYK " +
-                std::to_string(fn_oid) + " 0 R]";
+                std::to_string(fn_oid) + " 0 R " + attrs + "]";
   objs->push_back(std::move(dn_obj));
 
   // Re-fetch `page` after pushing new objects onto `objs` (may reallocate).
@@ -3248,6 +3590,13 @@ std::string WriteVectorWithResources(
       cs_by_spot[info.spot_name] = info;
       resname_by_spot[info.spot_name] = rname;
     }
+    // Merge per-spot colourant facts from input `/DeviceN` resources so the
+    // output `/Colorants` can reuse each spot's Separation definition.
+    if (info.space == Space::kDeviceN && info.is_devicen) {
+      for (const auto& [sn, cinfo] : info.spot_colorants) {
+        cs_by_spot[sn] = cinfo;
+      }
+    }
   }
   std::map<std::string, std::string> devicen_cache;
   std::string out;
@@ -3264,19 +3613,22 @@ std::string WriteVectorWithResources(
       if (active_spots.empty()) {
         out += Fmt(r.cmyk[0]) + " " + Fmt(r.cmyk[1]) + " " + Fmt(r.cmyk[2]) +
                " " + Fmt(r.cmyk[3]) + " k\n";
-      } else if (active_spots.size() == 1 && !has_cmyk_ink) {
+      } else if (active_spots.size() == 1 && !has_cmyk_ink &&
+                 resname_by_spot.find(active_spots[0]) !=
+                     resname_by_spot.end()) {
         const std::string& sn = active_spots[0];
-        const auto rit = resname_by_spot.find(sn);
-        const std::string& rname =
-            (rit != resname_by_spot.end()) ? rit->second : sn;
+        const std::string& rname = resname_by_spot.at(sn);
         out += "/" + rname + " cs\n";
         out += Fmt(r.spot_tints.at(sn)) + " scn\n";
       } else {
         const std::string dn_name = RegisterDeviceNColorSpace(
-            page_oid, objs, active_spots, cs_by_spot, &devicen_cache);
+            page_oid, objs, active_spots, cs_by_spot, &devicen_cache,
+            has_cmyk_ink);
         out += "/" + dn_name + " cs\n";
-        out += Fmt(r.cmyk[0]) + " " + Fmt(r.cmyk[1]) + " " + Fmt(r.cmyk[2]) +
-               " " + Fmt(r.cmyk[3]);
+        if (has_cmyk_ink) {
+          out += Fmt(r.cmyk[0]) + " " + Fmt(r.cmyk[1]) + " " + Fmt(r.cmyk[2]) +
+                 " " + Fmt(r.cmyk[3]);
+        }
         for (const std::string& sn : active_spots) {
           out += " " + Fmt(r.spot_tints.at(sn));
         }
@@ -3620,6 +3972,11 @@ std::string RasterizeSpotNChannelNative(
       cs_by_spot[info.spot_name] = info;
       cs_by_spot[UnescapePdfName(info.spot_name)] = info;
     }
+    if (info.space == Space::kDeviceN && info.is_devicen) {
+      for (const auto& [sn, cinfo] : info.spot_colorants) {
+        cs_by_spot[sn] = cinfo;
+      }
+    }
   }
   std::map<std::string, std::string> local_cache;
   std::map<std::string, int> local_oid_cache;
@@ -3627,6 +3984,7 @@ std::string RasterizeSpotNChannelNative(
   RegisterDeviceNColorSpace(
       page_oid, objs, nr.spot_names, cs_by_spot,
       devicen_cache != nullptr ? devicen_cache : &local_cache,
+      /*has_process=*/true,
       devicen_oid_cache != nullptr ? devicen_oid_cache : &local_oid_cache,
       &dn_oid);
   // ISO 32000-1 Table 89: Image XObject /ColorSpace MUST be a device colour
@@ -5191,6 +5549,12 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
                   }
                 }
               }
+            }
+          } else if (d.find("/DeviceN") != std::string::npos) {
+            // Mixed-ink `/DeviceN`/`/NChannel` array. Detect before `/Separation`
+            // because `/Attributes /Colorants` nests `/Separation` arrays.
+            if (!ParseDeviceNColorSpace(d, &objs, &info)) {
+              info.space = Space::kCMYK;
             }
           } else if (sep != std::string::npos) {
             info.space = Space::kDeviceN;

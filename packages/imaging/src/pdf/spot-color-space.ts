@@ -1,0 +1,585 @@
+/**
+ * PDF `/Separation` · `/DeviceN` colour-space builders and Type 2/4
+ * `TintTransform` emitters for spot-colour output (WU-SC03-02).
+ *
+ * Single source of truth for constructing PDF/X-4 spot colour spaces consumed
+ * by the shared `@publix/pdf-renderer` pipeline. This module emits the raw PDF
+ * objects; downstream helpers (`pdf-units.ts`, `draw-*`) attach them to page
+ * `/Resources /ColorSpace` and emit `cs`/`scn` operators.
+ *
+ * @module pdf/spot-color-space
+ */
+
+import { PDFArray, PDFDict, PDFName } from 'pdf-lib';
+import type { PDFDocument, PDFPage, PDFRef } from 'pdf-lib';
+import type { CMYKColor, InkType, SpotAlternateSpec } from '@publix/core';
+
+/**
+ * Fully-resolved colour emitted to the PDF renderer (mirrors `PrintColorSpec`
+ * from `@publix/core`, extended with the PDF-specific `separation`/`devicen`
+ * forms). Downstream WU-01/03/06/07/08 consume this shape.
+ */
+export type ResolvedPdfColor =
+  | { kind: 'none' }
+  | { kind: 'paper' }
+  | { kind: 'cmyk'; cmyk: CMYKColor; overprint?: boolean; overprintMode?: 0 | 1 }
+  | { kind: 'registration'; tint: number; overprint?: boolean; overprintMode?: 0 | 1 }
+  | {
+      kind: 'separation';
+      spotName: string;
+      tint: number;
+      alternate: SpotAlternateSpec;
+      solidity?: number;
+      inkType?: InkType;
+      overprint?: boolean;
+      overprintMode?: 0 | 1;
+    }
+  | {
+      kind: 'devicen';
+      colorants: Array<{
+        name: string;
+        type: 'process' | 'spot';
+        tint: number;
+        alternate?: SpotAlternateSpec;
+        cmyk?: CMYKColor;
+        solidity?: number;
+        inkType?: InkType;
+      }>;
+      overprint?: boolean;
+      overprintMode?: 0 | 1;
+    };
+
+/** Definition of a single spot ink `/Separation` colour space. */
+export type PdfSeparationDefinition = {
+  spotName: string;
+  alternate: SpotAlternateSpec;
+  solidity?: number;
+  inkType?: InkType;
+};
+
+/** One colourant in a `/DeviceN`/`NChannel` colour space. */
+export type PdfDeviceNColorantDefinition = {
+  name: string;
+  type: 'process' | 'spot';
+  alternate?: SpotAlternateSpec;
+  cmyk?: CMYKColor;
+  solidity?: number;
+  inkType?: InkType;
+};
+
+/** Definition of a mixed-ink `/DeviceN` colour space. */
+export type PdfDeviceNDefinition = {
+  colorants: PdfDeviceNColorantDefinition[];
+  printingOrder?: readonly string[];
+  solidities?: Readonly<Record<string, number>>;
+};
+
+/** Shared options applied when building `/MixingHints` for `/DeviceN` spaces. */
+export type PdfColorSpaceRegistryOptions = {
+  printingOrder?: readonly string[];
+  solidities?: Readonly<Record<string, number>>;
+};
+
+/** Colour-space object factory scoped to one `PDFDocument`. */
+export type PdfColorSpaceFactory = {
+  /** Builds (and caches) the `/Separation` array ref for a spot definition. */
+  getSeparationRef(def: PdfSeparationDefinition): PDFRef;
+  /** Builds the `/DeviceN` (or `/NChannel`) colour-space array. */
+  getDeviceNArray(def: PdfDeviceNDefinition): PDFArray;
+};
+
+/** Page-local colour-space registry that attaches spaces to `/Resources`. */
+export type PdfColorSpaceRegistry = {
+  readonly page: PDFPage;
+  /** Registers (or reuses) a `/Separation` colour space and returns its resource key. */
+  registerSeparation(def: PdfSeparationDefinition): PDFName;
+  /** Registers (or reuses) a `/DeviceN` colour space and returns its resource key. */
+  registerDeviceN(def: PdfDeviceNDefinition): PDFName;
+  /** Registers the registration-colour `/Separation /All` space. */
+  registerRegistration(): PDFName;
+};
+
+/** PDF 1.7 §7.3.5 name delimiters that must be escaped even inside `0x21..0x7E`. */
+const NAME_DELIMITER_BYTES: ReadonlySet<number> = new Set([
+  0x23, // '#'
+  0x28, // '('
+  0x29, // ')'
+  0x3c, // '<'
+  0x3e, // '>'
+  0x5b, // '['
+  0x5d, // ']'
+  0x7b, // '{'
+  0x7d, // '}'
+  0x2f, // '/'
+  0x25, // '%'
+]);
+
+/** Lowest printable name byte (excludes space 0x20). */
+const MIN_PRINTABLE_NAME_BYTE = 0x21;
+/** Highest printable name byte. */
+const MAX_PRINTABLE_NAME_BYTE = 0x7e;
+/** Hex radix for `#XX` escapes. */
+const HEX_RADIX = 16;
+/** Channel count for CMYK. */
+const CMYK_CHANNELS = 4;
+/** Maximum colourant count supported by the Type 4 tint transform. */
+const MAX_DEVICE_N_COLORANTS = 16;
+
+/** Standard CMYK process colourant names (PDF 1.6 §4.5.5). */
+const PROCESS_COLORANT_NAMES: ReadonlySet<string> = new Set(['Cyan', 'Magenta', 'Yellow', 'Black']);
+
+/** Unit CMYK weight vectors for process colourants. */
+const PROCESS_COLORANT_VECTORS: Readonly<Record<string, readonly [number, number, number, number]>> = {
+  Cyan: [1, 0, 0, 0],
+  Magenta: [0, 1, 0, 0],
+  Yellow: [0, 0, 1, 0],
+  Black: [0, 0, 0, 1],
+};
+
+/** CIE Lab alternate-space `/WhitePoint` (D50). */
+const LAB_WHITE_POINT = [0.96422, 1, 0.82521];
+/** CIE Lab `/Range` [aMin aMax bMin bMax]. */
+const LAB_RANGE = [-128, 127, -128, 127];
+
+/**
+ * Formats a number as a PostScript numeric literal with full double precision
+ * and no scientific notation (some PS calculators reject `1e-7`).
+ *
+ * @param value - Numeric value (finite).
+ * @returns PostScript-compatible decimal literal.
+ * @throws This function does not throw.
+ */
+const formatPsNumber = (value: number): string => {
+  if (Number.isInteger(value)) return String(value);
+  let out = value.toFixed(20);
+  out = out.replace(/0+$/, '');
+  if (out.endsWith('.')) out = out.slice(0, -1);
+  return out;
+};
+
+/**
+ * Encodes a UTF-8 string as a raw PDF name token (PDF 1.7 §7.3.5) **without**
+ * the leading `/`. Printable ASCII bytes (`0x21..0x7E`, excluding delimiters and
+ * space) pass through; every other byte becomes `#XX` (uppercase hex).
+ *
+ * Round-trips exactly with `decodePdfNameBytes` in `@publix/pdf-renderer`.
+ *
+ * @param name - UTF-8 spot/plate name.
+ * @returns Raw encoded name token text (no leading slash).
+ * @throws This function does not throw.
+ *
+ * @example
+ * ```ts
+ * encodePdfSpotName('PANTONE 185 C');   // 'PANTONE#20185#20C'
+ * encodePdfSpotName('금색');            // '#EA#B8#88#EC#83#89'
+ * encodePdfSpotName('a(b)#c');          // 'a#28b#29#23c'
+ * ```
+ */
+export const encodePdfSpotName = (name: string): string => {
+  const bytes = Buffer.from(name, 'utf8');
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    const byte = bytes[i] ?? 0;
+    if (
+      byte >= MIN_PRINTABLE_NAME_BYTE
+      && byte <= MAX_PRINTABLE_NAME_BYTE
+      && !NAME_DELIMITER_BYTES.has(byte)
+    ) {
+      out += String.fromCharCode(byte);
+    } else {
+      out += `#${byte.toString(HEX_RADIX).toUpperCase().padStart(2, '0')}`;
+    }
+  }
+  return out;
+};
+
+/**
+ * Builds the PostScript program for a Type 4 `DeviceN` `TintTransform`.
+ *
+ * For each output channel `k ∈ {0..3}` computes the subtractive blend
+ * `1 - Πᵢ (1 - tᵢ·wᵢₖ)` using only stack operators (`index`, `mul`, `sub`,
+ * `roll`, `pop`) plus numeric literals, so the emitted stream is a valid
+ * PostScript calculator function with `Domain` length `2·N` and `Range` 8.
+ *
+ * @param weights - `N` normalized CMYK weight 4-tuples (values in `0..1`).
+ * @returns Newline-separated PostScript program text.
+ * @throws {Error} When `weights` is empty, exceeds 16 colourants, or contains a non-finite number.
+ *
+ * @example
+ * ```ts
+ * buildDeviceNTintTransformPs([[1, 0, 0, 0], [0, 0, 0, 1]]);
+ * // 2-input Type 4 body: out = 1 - (1 - t0)(1 - t1·k)
+ * ```
+ */
+export const buildDeviceNTintTransformPs = (
+  weights: ReadonlyArray<readonly [number, number, number, number]>,
+): string => {
+  if (weights.length === 0) {
+    throw new Error('DeviceN tint transform requires at least one colourant');
+  }
+  if (weights.length > MAX_DEVICE_N_COLORANTS) {
+    throw new Error(`DeviceN tint transform supports at most ${MAX_DEVICE_N_COLORANTS} colourants`);
+  }
+  for (const row of weights) {
+    for (let k = 0; k < CMYK_CHANNELS; k += 1) {
+      const w = row[k];
+      if (typeof w !== 'number' || !Number.isFinite(w)) {
+        throw new Error('DeviceN tint transform weights must be finite numbers');
+      }
+    }
+  }
+
+  const n = weights.length;
+  const tokens: string[] = [];
+  for (let k = 0; k < CMYK_CHANNELS; k += 1) {
+    tokens.push('1'); // final minuend
+    tokens.push('1'); // product accumulator P
+    for (let i = 0; i < n; i += 1) {
+      // Depth of t_i measured from the top of the operand stack.
+      const depth = 2 + k + (n - 1 - i);
+      const w = weights[i]?.[k] ?? 0;
+      tokens.push(`${depth} index`);
+      tokens.push(formatPsNumber(w));
+      tokens.push('mul');
+      tokens.push('1');
+      tokens.push('sub');
+      tokens.push('-1');
+      tokens.push('mul');
+      tokens.push('mul');
+    }
+    tokens.push('sub'); // 1 - P = out_k
+  }
+  tokens.push(`${n + CMYK_CHANNELS} ${CMYK_CHANNELS} roll`);
+  for (let i = 0; i < n; i += 1) tokens.push('pop');
+  return `${tokens.join('\n')}\n`;
+};
+
+/** Resolved colourant: alternate spec plus CMYK weights. */
+type ResolvedSpotColorant = {
+  alternate: SpotAlternateSpec;
+  cmyk: CMYKColor;
+};
+
+/**
+ * Resolves a spot colourant's alternate space and CMYK tint weights.
+ *
+ * @param colorant - Spot colourant definition.
+ * @returns Alternate spec and normalized-source CMYK value.
+ * @throws {Error} When the colourant lacks both `alternate` and `cmyk`, or a Lab alternate lacks resolved `cmyk`.
+ */
+const resolveSpotColorant = (colorant: PdfDeviceNColorantDefinition): ResolvedSpotColorant => {
+  const alternate: SpotAlternateSpec | undefined = colorant.alternate
+    ?? (colorant.cmyk !== undefined ? { model: 'cmyk', cmyk: colorant.cmyk } : undefined);
+  if (alternate === undefined) {
+    throw new Error(`DeviceN spot colourant "${colorant.name}" requires alternate or cmyk`);
+  }
+  const cmyk: CMYKColor | undefined = colorant.cmyk
+    ?? (alternate.model === 'cmyk' ? alternate.cmyk : undefined);
+  if (cmyk === undefined) {
+    throw new Error(`DeviceN spot colourant "${colorant.name}" with a Lab alternate requires resolved cmyk weights`);
+  }
+  return { alternate, cmyk };
+};
+
+/**
+ * Canonical conflict signature for a `/Separation` definition.
+ *
+ * @param def - Separation definition.
+ * @returns Deterministic signature string.
+ * @throws This function does not throw.
+ */
+const separationSignature = (def: PdfSeparationDefinition): string => {
+  const alt = def.alternate;
+  const altSig = alt.model === 'cmyk'
+    ? `cmyk(${alt.cmyk.c},${alt.cmyk.m},${alt.cmyk.y},${alt.cmyk.k})`
+    : `lab(${alt.lab.l},${alt.lab.a},${alt.lab.b};${alt.fallbackCmyk.c},${alt.fallbackCmyk.m},${alt.fallbackCmyk.y},${alt.fallbackCmyk.k})`;
+  return `${altSig}|solidity=${def.solidity ?? ''}|inkType=${def.inkType ?? ''}`;
+};
+
+/**
+ * Builds the `/Separation` colour-space array for a definition.
+ *
+ * @param doc - Target PDF document.
+ * @param def - Separation definition.
+ * @returns `[/Separation /<name> <alternate> <tintTransform>]` array.
+ * @throws This function does not throw.
+ */
+const buildSeparationArray = (doc: PDFDocument, def: PdfSeparationDefinition): PDFArray => {
+  const name = PDFName.of(encodePdfSpotName(def.spotName));
+  if (def.alternate.model === 'cmyk') {
+    const { c, m, y, k } = def.alternate.cmyk;
+    return doc.context.obj([
+      'Separation',
+      name,
+      'DeviceCMYK',
+      {
+        FunctionType: 2,
+        Domain: [0, 1],
+        N: 1,
+        C0: [0, 0, 0, 0],
+        C1: [c / 255, m / 255, y / 255, k / 255],
+      },
+    ]);
+  }
+  const { l, a, b } = def.alternate.lab;
+  return doc.context.obj([
+    'Separation',
+    name,
+    ['Lab', { WhitePoint: LAB_WHITE_POINT, Range: LAB_RANGE }],
+    {
+      FunctionType: 2,
+      Domain: [0, 1],
+      N: 1,
+      C0: [100, 0, 0],
+      C1: [l, a, b],
+    },
+  ]);
+};
+
+/**
+ * Canonical signature for a `/DeviceN` definition (used for per-page caching).
+ *
+ * @param def - DeviceN definition.
+ * @returns Deterministic signature string.
+ * @throws This function does not throw.
+ */
+const deviceNSignature = (def: PdfDeviceNDefinition): string =>
+  JSON.stringify([
+    def.colorants.map((c) => [
+      c.name,
+      c.type,
+      c.alternate ?? null,
+      c.cmyk ?? null,
+      c.solidity ?? null,
+      c.inkType ?? null,
+    ]),
+    def.printingOrder ?? null,
+    def.solidities ?? null,
+  ]);
+
+/**
+ * Creates a document-scoped colour-space factory that caches `/Separation`
+ * definitions by spot name and rejects conflicting re-registrations.
+ *
+ * @param doc - Target PDF document.
+ * @param options - Shared `/MixingHints` options (printing order / solidities).
+ * @returns A {@link PdfColorSpaceFactory}.
+ * @throws {Error} When the same spot name is registered with a conflicting definition.
+ *
+ * @example
+ * ```ts
+ * const factory = createPdfColorSpaceFactory(doc);
+ * const ref = factory.getSeparationRef({ spotName: 'PANTONE 185 C', alternate: { model: 'cmyk', cmyk: { c: 0, m: 91, y: 76, k: 0 } } });
+ * ```
+ */
+export const createPdfColorSpaceFactory = (
+  doc: PDFDocument,
+  options: PdfColorSpaceRegistryOptions = {},
+): PdfColorSpaceFactory => {
+  const separations = new Map<string, { ref: PDFRef; signature: string }>();
+
+  const getSeparationRef = (def: PdfSeparationDefinition): PDFRef => {
+    const existing = separations.get(def.spotName);
+    if (existing !== undefined) {
+      const signature = separationSignature(def);
+      if (existing.signature !== signature) {
+        throw new Error(`Conflicting /Separation definition for spot colour "${def.spotName}"`);
+      }
+      return existing.ref;
+    }
+    const array = buildSeparationArray(doc, def);
+    const ref = doc.context.register(array);
+    separations.set(def.spotName, { ref, signature: separationSignature(def) });
+    return ref;
+  };
+
+  const getDeviceNArray = (def: PdfDeviceNDefinition): PDFArray => {
+    if (def.colorants.length === 0) {
+      throw new Error('DeviceN colour space must contain at least one colourant');
+    }
+    if (def.colorants.length > MAX_DEVICE_N_COLORANTS) {
+      throw new Error(`DeviceN colour space supports at most ${MAX_DEVICE_N_COLORANTS} colourants`);
+    }
+
+    const seen = new Set<string>();
+    const weights: Array<readonly [number, number, number, number]> = [];
+    const spotColorantDefs: PdfSeparationDefinition[] = [];
+    for (const colorant of def.colorants) {
+      if (colorant.name.length === 0) {
+        throw new Error('DeviceN colourant name must not be empty');
+      }
+      if (seen.has(colorant.name)) {
+        throw new Error(`DeviceN colourant name "${colorant.name}" must not be duplicated`);
+      }
+      seen.add(colorant.name);
+      if (colorant.type === 'process') {
+        const vector = PROCESS_COLORANT_VECTORS[colorant.name];
+        if (vector === undefined) {
+          throw new Error(
+            `DeviceN process colourant "${colorant.name}" must be one of Cyan|Magenta|Yellow|Black`,
+          );
+        }
+        weights.push(vector);
+        continue;
+      }
+      const resolved = resolveSpotColorant(colorant);
+      const { c, m, y, k } = resolved.cmyk;
+      weights.push([c / 255, m / 255, y / 255, k / 255]);
+      spotColorantDefs.push({
+        spotName: colorant.name,
+        alternate: resolved.alternate,
+        ...(colorant.solidity !== undefined && { solidity: colorant.solidity }),
+        ...(colorant.inkType !== undefined && { inkType: colorant.inkType }),
+      });
+    }
+
+    const processNames = def.colorants
+      .filter((c) => c.type === 'process')
+      .map((c) => PDFName.of(encodePdfSpotName(c.name)));
+    const hasProcess = processNames.length > 0;
+
+    const ps = buildDeviceNTintTransformPs(weights);
+    const domain: number[] = [];
+    for (let i = 0; i < def.colorants.length; i += 1) domain.push(0, 1);
+    const tintStream = doc.context.stream(ps, {
+      FunctionType: 4,
+      Domain: domain,
+      Range: [0, 1, 0, 1, 0, 1, 0, 1],
+    });
+    const tintRef = doc.context.register(tintStream);
+
+    const colorantsDict = PDFDict.withContext(doc.context);
+    for (const spotDef of spotColorantDefs) {
+      colorantsDict.set(PDFName.of(encodePdfSpotName(spotDef.spotName)), getSeparationRef(spotDef));
+    }
+
+    const attributesDict = PDFDict.withContext(doc.context);
+    attributesDict.set(PDFName.of('Subtype'), PDFName.of(hasProcess ? 'NChannel' : 'DeviceN'));
+    attributesDict.set(PDFName.of('Colorants'), colorantsDict);
+    if (hasProcess) {
+      const processDict = PDFDict.withContext(doc.context);
+      processDict.set(PDFName.of('ColorSpace'), PDFName.of('DeviceCMYK'));
+      processDict.set(PDFName.of('Components'), doc.context.obj(processNames));
+      attributesDict.set(PDFName.of('Process'), processDict);
+    }
+
+    const printingOrder = options.printingOrder ?? def.printingOrder;
+    const solidities = options.solidities ?? def.solidities;
+    const hasOrder = printingOrder !== undefined && printingOrder.length > 0;
+    const hasSolidities = solidities !== undefined && Object.keys(solidities).length > 0;
+    if (hasOrder || hasSolidities) {
+      const mixingHints = PDFDict.withContext(doc.context);
+      if (hasOrder) {
+        mixingHints.set(
+          PDFName.of('PrintingOrder'),
+          doc.context.obj(printingOrder.map((name) => PDFName.of(encodePdfSpotName(name)))),
+        );
+      }
+      if (hasSolidities) {
+        const soliditiesDict = PDFDict.withContext(doc.context);
+        for (const [name, value] of Object.entries(solidities ?? {})) {
+          soliditiesDict.set(PDFName.of(encodePdfSpotName(name)), doc.context.obj(value));
+        }
+        mixingHints.set(PDFName.of('Solidities'), soliditiesDict);
+      }
+      attributesDict.set(PDFName.of('MixingHints'), mixingHints);
+    }
+
+    return doc.context.obj([
+      'DeviceN',
+      doc.context.obj(def.colorants.map((c) => PDFName.of(encodePdfSpotName(c.name)))),
+      'DeviceCMYK',
+      tintRef,
+      attributesDict,
+    ]);
+  };
+
+  return { getSeparationRef, getDeviceNArray };
+};
+
+/**
+ * Returns (or creates) a page-local `/Resources` dictionary, copying inherited
+ * parent resources instead of mutating the shared dictionary.
+ *
+ * @param page - Target PDF page.
+ * @returns The page-local `/Resources` dictionary.
+ * @throws This function does not throw.
+ */
+const getOrCreateLocalResources = (page: PDFPage): PDFDict => {
+  const own = page.node.get(PDFName.Resources);
+  if (own !== undefined) {
+    return page.doc.context.lookup(own, PDFDict);
+  }
+  const inherited = page.node.Resources();
+  const fresh = PDFDict.withContext(page.doc.context);
+  if (inherited !== undefined) {
+    for (const [key, value] of inherited.entries()) fresh.set(key, value);
+  }
+  page.node.set(PDFName.Resources, fresh);
+  return fresh;
+};
+
+/**
+ * Creates a page-local colour-space registry that attaches `/Separation` and
+ * `/DeviceN` spaces to the page `/Resources /ColorSpace` dictionary.
+ *
+ * @param page - Target PDF page.
+ * @param options - Shared `/MixingHints` options (printing order / solidities).
+ * @returns A {@link PdfColorSpaceRegistry}.
+ * @throws {Error} When a conflicting spot definition is registered (see factory).
+ *
+ * @example
+ * ```ts
+ * const registry = createPdfColorSpaceRegistry(page);
+ * const csKey = registry.registerSeparation({ spotName: 'SpotGold', alternate: { model: 'cmyk', cmyk: { c: 0, m: 20, y: 90, k: 5 } } });
+ * ```
+ */
+export const createPdfColorSpaceRegistry = (
+  page: PDFPage,
+  options: PdfColorSpaceRegistryOptions = {},
+): PdfColorSpaceRegistry => {
+  const factory = createPdfColorSpaceFactory(page.doc, options);
+  const separationKeys = new Map<string, PDFName>();
+  const deviceNKeys = new Map<string, PDFName>();
+
+  const getColorSpaceDict = (): PDFDict => {
+    const resources = getOrCreateLocalResources(page);
+    const existing = resources.lookupMaybe(PDFName.of('ColorSpace'), PDFDict);
+    if (existing !== undefined) return existing;
+    const fresh = PDFDict.withContext(page.doc.context);
+    resources.set(PDFName.of('ColorSpace'), fresh);
+    return fresh;
+  };
+
+  const registerSeparation = (def: PdfSeparationDefinition): PDFName => {
+    const cached = separationKeys.get(def.spotName);
+    if (cached !== undefined) return cached;
+    const ref = factory.getSeparationRef(def);
+    const csDict = getColorSpaceDict();
+    const key = csDict.uniqueKey('CS');
+    csDict.set(key, ref);
+    separationKeys.set(def.spotName, key);
+    return key;
+  };
+
+  const registerDeviceN = (def: PdfDeviceNDefinition): PDFName => {
+    const signature = deviceNSignature(def);
+    const cached = deviceNKeys.get(signature);
+    if (cached !== undefined) return cached;
+    const array = factory.getDeviceNArray(def);
+    const ref = page.doc.context.register(array);
+    const csDict = getColorSpaceDict();
+    const key = csDict.uniqueKey('CS');
+    csDict.set(key, ref);
+    deviceNKeys.set(signature, key);
+    return key;
+  };
+
+  const registerRegistration = (): PDFName =>
+    registerSeparation({
+      spotName: 'All',
+      alternate: { model: 'cmyk', cmyk: { c: 255, m: 255, y: 255, k: 255 } },
+    });
+
+  return { page, registerSeparation, registerDeviceN, registerRegistration };
+};

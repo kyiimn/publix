@@ -1,4 +1,5 @@
 import { promises as fs } from 'node:fs';
+import { execFile } from 'node:child_process';
 import {
   PDFArray,
   PDFBool,
@@ -7,6 +8,8 @@ import {
   PDFName,
   PDFNumber,
   PDFObjectCopier,
+  PDFOperator,
+  PDFOperatorNames,
   PDFRawStream,
   PDFRef,
   PDFStream,
@@ -17,8 +20,9 @@ import {
   scale,
   clip,
   endPath,
+  concatTransformationMatrix,
 } from 'pdf-lib';
-import { createLogger, getTempDir } from '@publix/core';
+import { createLogger, getTempDir, type PrintColorSpec } from '@publix/core';
 import { extname, join } from 'node:path';
 import {
   extractClipPathAsSvg,
@@ -26,12 +30,20 @@ import {
   extractSvgPathData,
   extractSvgPathDataEx,
   getImageMeta,
+  getImageMetaExtended,
   convertImageToPdf,
   inspectIccProfile,
   isPdfCompatibleFile,
+  parseSpotRaster,
+  createPdfColorSpaceFactory,
+  normalizeMagickPath,
+  IMAGING_EXEC_OPTIONS,
   transformSvgPathToPdfOps,
   type SvgPathDataEx,
   type Pdfx4ArtworkOptions,
+  type ParsedSpotRaster,
+  type ParsedAlphaChannel,
+  type ResolvedPdfColor,
 } from '@publix/imaging';
 import { ROTATION_EPSILON_DEG, quietUnlinkAsync } from './utils.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -40,6 +52,7 @@ import { isEncryptedPdfError, lintPdfx4ArtworkFile } from './pdfx4/lint-pdf-doc.
 import { decodePdfRawStreamBounded } from './pdfx4/pdf-stream-decode.js';
 import { repairIndirectLengthStreamsForPdfLib } from './pdfx/validate-helpers.js';
 import { readContentOperations } from './pdf-content-reader.js';
+import { rewriteArtworkSpots, type ResolvedInkPlan } from './ink-plan/index.js';
 import { MM_TO_PT } from './print-marks.js';
 
 const logger = createLogger('ImageToPdfSnippet');
@@ -645,6 +658,21 @@ type SnippetOptions = {
    * to `convertImageToPdf`/`buildGhostscriptPdfx4Args`.
    */
   artwork?: { pdfx4: Pdfx4ArtworkOptions };
+  /**
+   * Document-wide ink plan applied to the normalized artwork PDF before lint
+   * and embedding (DTP external-artwork spot-colour consistency, aliasing, and
+   * per-spot process conversion). When absent, the existing byte-for-byte flow
+   * is preserved.
+   */
+  inkPlan?: ResolvedInkPlan;
+  /**
+   * DTP spot colourization of grayscale 8-bit / 1-bit bitmap sources. When
+   * provided, an eligible source is embedded as a native `/Separation` (or
+   * `/DeviceN` / `/DeviceCMYK`) Image XObject with `/Decode` tint scaling and
+   * optional `/SMask`, instead of the ImageMagick `/DeviceGray` conversion.
+   * Requires {@link SnippetOptions.inkPlan} to resolve the spec.
+   */
+  colorizeColorSpec?: PrintColorSpec;
 };
 
 const MAX_IMAGE_ALTERNATE_LOOKUP_DEPTH = 16;
@@ -934,6 +962,498 @@ export const isOpaquePageWithoutTransparency = (origDoc: PDFDocument): boolean =
   return isResourcesDictOpaque(resources, origDoc.context, new Set<string>());
 };
 
+/* ------------------------------------------------------------------ */
+/* Grayscale / 1-bit spot colourization (WU-SC03-08)                   */
+/* ------------------------------------------------------------------ */
+
+/** Spot-raster container extensions eligible for exact `parseSpotRaster` detection. */
+const SPOT_RASTER_EXTENSIONS: ReadonlySet<string> = new Set(['.psd', '.psb', '.tif', '.tiff']);
+
+/** Maximum PDF sample value for a colourised bit depth (1 → 1, 8 → 255). */
+const COLORIZE_MAX_SAMPLE = (bitsPerComponent: 1 | 8): number =>
+  bitsPerComponent === 8 ? 0xff : 1;
+
+/** Clamps a finite tint percentage into `[0, 100]`; non-finite values become `0`. */
+const clampColorizeTint = (tint: number): number =>
+  Number.isFinite(tint) ? Math.max(0, Math.min(100, tint)) : 0;
+
+/** Executes `magick` capturing binary stdout into a byte array. */
+const execMagickBinary = (args: readonly string[]): Promise<Uint8Array> =>
+  new Promise<Uint8Array>((resolve, reject) => {
+    execFile(
+      'magick',
+      [...args],
+      { ...IMAGING_EXEC_OPTIONS, encoding: 'buffer' },
+      (error, stdout) => {
+        if (error !== null) {
+          reject(error);
+          return;
+        }
+        resolve(new Uint8Array(stdout));
+      },
+    );
+  });
+
+/**
+ * A grayscale / 1-bit bitmap source eligible for spot colourization.
+ *
+ * `density` is the tone plane in PDF density polarity (0 = white, max = black),
+ * matching the `planes[0]` contract of {@link ParsedSpotRaster}.
+ */
+type ColorizeSource = {
+  width: number;
+  height: number;
+  bitsPerComponent: 1 | 8;
+  density: Uint8Array;
+  alpha?: ParsedAlphaChannel;
+};
+
+/**
+ * Selects the alpha channel used as the image `/SMask`: the transparency
+ * channel when present, otherwise the first alpha channel.
+ *
+ * @param alphaChannels - Parsed alpha channels.
+ * @returns The selected alpha channel, or `undefined` when there are none.
+ * @throws This function does not throw.
+ */
+const selectColorizeAlpha = (
+  alphaChannels: readonly ParsedAlphaChannel[],
+): ParsedAlphaChannel | undefined => {
+  if (alphaChannels.length === 0) return undefined;
+  return alphaChannels.find((alpha) => alpha.isTransparency) ?? alphaChannels[0];
+};
+
+/**
+ * Packs per-pixel 0/1 sample bits MSB-first with each row padded to a byte
+ * boundary (PDF 1-bit image sample encoding).
+ *
+ * @param samples - Per-pixel bit samples (`0` or `1`), length = rowWidth × rows.
+ * @param rowWidth - Number of samples (bits) per row.
+ * @returns Packed bytes (`ceil(rowWidth / 8) × rows`).
+ * @throws This function does not throw.
+ *
+ * @example
+ * ```ts
+ * packSampleBits(Uint8Array.of(1, 0, 0, 0, 0, 0, 0, 1, 0), 8); // [0x81, 0x00]
+ * ```
+ */
+const packSampleBits = (samples: Uint8Array, rowWidth: number): Uint8Array => {
+  const rowBytes = Math.ceil(rowWidth / 8);
+  const rows = samples.length / rowWidth;
+  const out = new Uint8Array(rowBytes * rows);
+  for (let row = 0; row < rows; row += 1) {
+    for (let col = 0; col < rowWidth; col += 1) {
+      const sample = samples[row * rowWidth + col] as number;
+      if (sample !== 0) {
+        (out[row * rowBytes + (col >> 3)] as number) |= 1 << (7 - (col & 7));
+      }
+    }
+  }
+  return out;
+};
+
+/**
+ * Builds PDF single-channel sample bytes (0 = black, max = white) from the
+ * density plane for a `/Separation` or `/Separation /All` image.
+ *
+ * 8-bit samples are emitted one byte per pixel (`max - density`); 1-bit
+ * samples are packed MSB-first per row.
+ *
+ * @param source - Colourised grayscale source.
+ * @returns Single-channel PDF sample bytes.
+ * @throws This function does not throw.
+ */
+const buildSingleChannelSamples = (source: ColorizeSource): Uint8Array => {
+  if (source.bitsPerComponent === 8) {
+    const out = new Uint8Array(source.density.length);
+    for (let i = 0; i < source.density.length; i += 1) {
+      out[i] = 0xff - (source.density[i] as number);
+    }
+    return out;
+  }
+  const bits = new Uint8Array(source.density.length);
+  for (let i = 0; i < source.density.length; i += 1) {
+    bits[i] = (1 - (source.density[i] as number)) as number;
+  }
+  return packSampleBits(bits, source.width);
+};
+
+/**
+ * Builds interleaved `/DeviceN` sample bytes by duplicating the same PDF
+ * sample value (0 = black, max = white) across every colourant channel.
+ *
+ * 8-bit samples are `channelCount` bytes per pixel; 1-bit samples are
+ * `channelCount` bits per pixel (all identical), packed MSB-first per row.
+ *
+ * @param source - Colourised grayscale source.
+ * @param channelCount - Number of `/DeviceN` colourant channels.
+ * @returns Interleaved sample bytes.
+ * @throws This function does not throw.
+ *
+ * @example
+ * ```ts
+ * // 2 channels, black pixel (density 255) → [0, 0]; white (density 0) → [255, 255]
+ * buildDeviceNSamples({ width: 2, height: 1, bitsPerComponent: 8, density: Uint8Array.of(255, 0) }, 2);
+ * // → Uint8Array.of(0, 0, 255, 255)
+ * ```
+ */
+const buildDeviceNSamples = (source: ColorizeSource, channelCount: number): Uint8Array => {
+  const pixelCount = source.density.length;
+  if (source.bitsPerComponent === 8) {
+    const out = new Uint8Array(pixelCount * channelCount);
+    for (let px = 0; px < pixelCount; px += 1) {
+      const sample = 0xff - (source.density[px] as number);
+      for (let c = 0; c < channelCount; c += 1) out[px * channelCount + c] = sample;
+    }
+    return out;
+  }
+  const bits = new Uint8Array(pixelCount * channelCount);
+  for (let px = 0; px < pixelCount; px += 1) {
+    const sample = (1 - (source.density[px] as number)) as number;
+    for (let c = 0; c < channelCount; c += 1) bits[px * channelCount + c] = sample;
+  }
+  return packSampleBits(bits, source.width * channelCount);
+};
+
+/**
+ * Builds a `/DeviceCMYK` Image XObject sample stream for a process-converted
+ * colourised spot, scaling the source density against the resolved CMYK weights.
+ *
+ * 8-bit: `sample_k = round(density/max * cmyk_k)`; 1-bit: `sample_k = 1` when
+ * `density * cmyk_k / 255 >= 0.5` else `0`. No `/Decode` is applied.
+ *
+ * @param source - Colourised grayscale source.
+ * @param cmyk - Resolved CMYK weights (0..255 per channel).
+ * @returns Interleaved 4-channel sample bytes.
+ * @throws This function does not throw.
+ *
+ * @example
+ * ```ts
+ * // Pure magenta (0,255,255,0); black pixel (density 255) → [0, 255, 255, 0]
+ * buildCmykSamples({ width: 1, height: 1, bitsPerComponent: 8, density: Uint8Array.of(255) }, { c: 0, m: 255, y: 255, k: 0 });
+ * ```
+ */
+const buildCmykSamples = (
+  source: ColorizeSource,
+  cmyk: { c: number; m: number; y: number; k: number },
+): Uint8Array => {
+  const channels = [cmyk.c, cmyk.m, cmyk.y, cmyk.k];
+  const pixelCount = source.density.length;
+  const max = COLORIZE_MAX_SAMPLE(source.bitsPerComponent);
+  if (source.bitsPerComponent === 8) {
+    const out = new Uint8Array(pixelCount * 4);
+    for (let px = 0; px < pixelCount; px += 1) {
+      const density = (source.density[px] as number) / max;
+      for (let c = 0; c < 4; c += 1) {
+        out[px * 4 + c] = Math.round(density * (channels[c] as number));
+      }
+    }
+    return out;
+  }
+  const bits = new Uint8Array(pixelCount * 4);
+  for (let px = 0; px < pixelCount; px += 1) {
+    const density = source.density[px] as number;
+    for (let c = 0; c < 4; c += 1) {
+      bits[px * 4 + c] = density * (channels[c] as number) / 0xff >= 0.5 ? 1 : 0;
+    }
+  }
+  return packSampleBits(bits, source.width * 4);
+};
+
+/** A built colourised Image XObject: sample bytes, colour space, and optional `/Decode`. */
+type ColorizedImage = {
+  sampleBytes: Uint8Array;
+  colorSpace: PDFRef | PDFName;
+  decode?: number[];
+};
+
+/** Standard `[Registration]` colour: all process channels at 100%. */
+const REGISTRATION_CMYK = { c: 255, m: 255, y: 255, k: 255 };
+
+/**
+ * Builds the Image XObject colour space and sample stream for a resolved
+ * colourisation colour, or returns `undefined` when the resolved tint is `0`
+ * (no ink — the caller skips drawing the image).
+ *
+ * @param pdfDoc - Target snippet `PDFDocument`.
+ * @param source - Colourised grayscale source.
+ * @param resolved - Fully-resolved colourisation colour.
+ * @param inkPlan - Document ink plan (printing order / solidities for `/DeviceN`).
+ * @returns Built image (samples + colour space + `/Decode`), or `undefined` to skip.
+ * @throws {Error} Propagates colour-space factory validation errors.
+ */
+const buildColorizedImage = (
+  pdfDoc: PDFDocument,
+  source: ColorizeSource,
+  resolved: ResolvedPdfColor,
+  inkPlan: ResolvedInkPlan,
+): ColorizedImage | undefined => {
+  const factory = createPdfColorSpaceFactory(pdfDoc, {
+    printingOrder: inkPlan.printingOrder,
+    solidities: inkPlan.solidities,
+  });
+
+  switch (resolved.kind) {
+    case 'separation': {
+      const tint = clampColorizeTint(resolved.tint);
+      if (tint <= 0) return undefined;
+      return {
+        sampleBytes: buildSingleChannelSamples(source),
+        colorSpace: factory.getSeparationRef({
+          spotName: resolved.spotName,
+          alternate: resolved.alternate,
+          ...(resolved.solidity !== undefined && { solidity: resolved.solidity }),
+          ...(resolved.inkType !== undefined && { inkType: resolved.inkType }),
+        }),
+        decode: [tint / 100, 0],
+      };
+    }
+    case 'registration': {
+      const tint = clampColorizeTint(resolved.tint);
+      if (tint <= 0) return undefined;
+      return {
+        sampleBytes: buildSingleChannelSamples(source),
+        colorSpace: factory.getSeparationRef({
+          spotName: 'All',
+          alternate: { model: 'cmyk', cmyk: REGISTRATION_CMYK },
+        }),
+        decode: [tint / 100, 0],
+      };
+    }
+    case 'devicen': {
+      const colorants = resolved.colorants;
+      if (colorants.every((colorant) => clampColorizeTint(colorant.tint) <= 0)) {
+        return undefined;
+      }
+      const array = factory.getDeviceNArray({
+        colorants: colorants.map((colorant) => ({
+          name: colorant.name,
+          type: colorant.type,
+          ...(colorant.alternate !== undefined && { alternate: colorant.alternate }),
+          ...(colorant.cmyk !== undefined && { cmyk: colorant.cmyk }),
+          ...(colorant.solidity !== undefined && { solidity: colorant.solidity }),
+          ...(colorant.inkType !== undefined && { inkType: colorant.inkType }),
+        })),
+        printingOrder: inkPlan.printingOrder,
+        solidities: inkPlan.solidities,
+      });
+      return {
+        sampleBytes: buildDeviceNSamples(source, colorants.length),
+        colorSpace: pdfDoc.context.register(array),
+        decode: colorants.flatMap((colorant) => [clampColorizeTint(colorant.tint) / 100, 0]),
+      };
+    }
+    case 'cmyk':
+      return {
+        sampleBytes: buildCmykSamples(source, resolved.cmyk),
+        colorSpace: PDFName.of('DeviceCMYK'),
+      };
+    case 'none':
+    case 'paper':
+      return undefined;
+  }
+};
+
+/**
+ * Detects whether a source is eligible for spot colourization and returns its
+ * grayscale density plane, or `undefined` (with a warning logged) when the
+ * source is colour/duotone or otherwise ineligible.
+ *
+ * `.psd`/`.psb`/`.tif`/`.tiff` use the exact `parseSpotRaster` parser; other
+ * formats use ImageMagick grayscale detection and raw `gray:-` sample extraction.
+ *
+ * @param inputPath - Absolute path to the source image.
+ * @param ext - Lower-cased file extension.
+ * @returns {@link ColorizeSource} when eligible, else `undefined`.
+ * @throws This function does not throw (parse/extract failures fall back to `undefined`).
+ */
+const detectColorizeSource = async (
+  inputPath: string,
+  ext: string,
+): Promise<ColorizeSource | undefined> => {
+  if (SPOT_RASTER_EXTENSIONS.has(ext)) {
+    let raster: ParsedSpotRaster;
+    try {
+      raster = await parseSpotRaster(inputPath);
+    } catch (error) {
+      logger.warn('Colorize skipped: failed to parse raster source', {
+        inputPath,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return undefined;
+    }
+    if (raster.mode !== 'grayscale' || (raster.bitsPerComponent !== 8 && raster.bitsPerComponent !== 1)) {
+      logger.warn('Colorize applies only to grayscale 8-bit / 1-bit bitmap sources', {
+        inputPath,
+        colorType: raster.mode,
+        bitsPerComponent: raster.bitsPerComponent,
+      });
+      return undefined;
+    }
+    const density = raster.planes[0];
+    if (!(density instanceof Uint8Array)) {
+      logger.warn('Colorize skipped: grayscale density plane is not byte-aligned', { inputPath });
+      return undefined;
+    }
+    const alpha = selectColorizeAlpha(raster.alphaChannels);
+    return {
+      width: raster.width,
+      height: raster.height,
+      bitsPerComponent: raster.bitsPerComponent,
+      density,
+      ...(alpha !== undefined && { alpha }),
+    };
+  }
+
+  const meta = await getImageMetaExtended(inputPath);
+  if (meta.colorType !== 'GRAY') {
+    logger.warn('Colorize applies only to grayscale sources', { inputPath, colorType: meta.colorType });
+    return undefined;
+  }
+  if (meta.width <= 0 || meta.height <= 0) {
+    logger.warn('Colorize skipped: unknown grayscale dimensions', { inputPath });
+    return undefined;
+  }
+  let raw: Uint8Array;
+  try {
+    const safeInput = normalizeMagickPath(inputPath);
+    raw = await execMagickBinary([safeInput, '-depth', '8', 'gray:-']);
+  } catch (error) {
+    logger.warn('Colorize skipped: failed to extract grayscale samples via ImageMagick', {
+      inputPath,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return undefined;
+  }
+  const expected = meta.width * meta.height;
+  if (raw.length < expected) {
+    logger.warn('Colorize skipped: grayscale sample count mismatch', {
+      inputPath,
+      expected,
+      actual: raw.length,
+    });
+    return undefined;
+  }
+  const density = new Uint8Array(expected);
+  for (let i = 0; i < expected; i += 1) {
+    density[i] = 0xff - (raw[i] as number);
+  }
+  return { width: meta.width, height: meta.height, bitsPerComponent: 8, density };
+};
+
+/**
+ * Builds a colourised grayscale/1-bit image snippet PDF and returns its path,
+ * or `undefined` when the source is ineligible (a warning is logged and the
+ * caller keeps the normal snippet flow).
+ *
+ * Emits a native `/Separation` (or `/DeviceN` / `/DeviceCMYK`) Image XObject
+ * with `/Decode` tint scaling and optional `/SMask`, drawn with raw operators so
+ * the colour space is never rewritten.
+ *
+ * @param inputPath - Absolute path to the source image.
+ * @param input - {@link SnippetInput} page/display geometry (mm).
+ * @param colorizeColorSpec - Resolved `PrintColorSpec` for the colourisation.
+ * @param inkPlan - Document ink plan used to resolve `colorizeColorSpec`.
+ * @param ext - Lower-cased file extension.
+ * @param finalPdfPath - Absolute destination path for the snippet PDF.
+ * @returns The written snippet path, or `undefined` when not colourised.
+ * @throws {Error} On PDF generation or write failure.
+ */
+const buildColorizedSnippet = async (
+  inputPath: string,
+  input: SnippetInput,
+  colorizeColorSpec: PrintColorSpec,
+  inkPlan: ResolvedInkPlan,
+  ext: string,
+  finalPdfPath: string,
+): Promise<string | undefined> => {
+  const resolved = inkPlan.resolveSpec(colorizeColorSpec);
+  if (resolved.kind === 'none' || resolved.kind === 'paper') {
+    logger.debug('Colorize spec resolves to no ink; keeping the normal snippet flow', {
+      inputPath,
+      kind: resolved.kind,
+    });
+    return undefined;
+  }
+
+  const source = await detectColorizeSource(inputPath, ext);
+  if (source === undefined) return undefined;
+
+  const pageWidthPt = input.pageWidthMm * MM_TO_PT;
+  const pageHeightPt = input.pageHeightMm * MM_TO_PT;
+  const imageXPt = input.imageX * MM_TO_PT;
+  const imageYPt = input.imageY * MM_TO_PT;
+  const imageWidthPt = input.imageWidth * MM_TO_PT;
+  const imageHeightPt = input.imageHeight * MM_TO_PT;
+
+  const pdfDoc = await PDFDocument.create();
+  const image = buildColorizedImage(pdfDoc, source, resolved, inkPlan);
+
+  if (image === undefined) {
+    // Zero tint — no ink. Emit the page without any image draw operators.
+    pdfDoc.addPage([pageWidthPt, pageHeightPt]);
+    await fs.writeFile(finalPdfPath, await pdfDoc.save());
+    return finalPdfPath;
+  }
+
+  const imageStream = pdfDoc.context.flateStream(image.sampleBytes, {
+    Type: 'XObject',
+    Subtype: 'Image',
+    Width: source.width,
+    Height: source.height,
+    ColorSpace: image.colorSpace,
+    BitsPerComponent: source.bitsPerComponent,
+    ...(image.decode !== undefined && { Decode: image.decode }),
+  });
+  const imageRef = pdfDoc.context.register(imageStream);
+
+  if (source.alpha !== undefined) {
+    const alphaData = source.alpha.data;
+    const alphaBytes = alphaData instanceof Uint8Array ? alphaData : new Uint8Array(alphaData);
+    const smaskBytes = source.bitsPerComponent === 8
+      ? alphaBytes
+      : packSampleBits(alphaBytes, source.width);
+    const smaskStream = pdfDoc.context.flateStream(smaskBytes, {
+      Type: 'XObject',
+      Subtype: 'Image',
+      Width: source.width,
+      Height: source.height,
+      ColorSpace: PDFName.of('DeviceGray'),
+      BitsPerComponent: source.bitsPerComponent,
+    });
+    imageStream.dict.set(PDFName.of('SMask'), pdfDoc.context.register(smaskStream));
+  }
+
+  const page = pdfDoc.addPage([pageWidthPt, pageHeightPt]);
+  page.pushOperators(pushGraphicsState());
+
+  const hasFlipX = input.flipX === true;
+  const hasFlipY = input.flipY === true;
+  const rotDeg = input.rotation ?? 0;
+  const hasRot = Math.abs(rotDeg) >= ROTATION_EPSILON_DEG;
+  if (hasFlipX || hasFlipY || hasRot) {
+    const cxPt = imageXPt + imageWidthPt / 2;
+    const cyPt = pageHeightPt - (imageYPt + imageHeightPt / 2);
+    page.pushOperators(
+      translate(cxPt, cyPt),
+      ...(hasRot ? [rotateDegrees(-rotDeg)] : []),
+      ...(hasFlipX || hasFlipY ? [scale(hasFlipX ? -1 : 1, hasFlipY ? -1 : 1)] : []),
+      translate(-cxPt, -cyPt),
+    );
+  }
+
+  const imgKey = page.node.newXObject('Im', imageRef);
+  const yPdfBottom = pageHeightPt - imageYPt - imageHeightPt;
+  page.pushOperators(
+    concatTransformationMatrix(imageWidthPt, 0, 0, imageHeightPt, imageXPt, yPdfBottom),
+    PDFOperator.of(PDFOperatorNames.DrawObject, [imgKey]),
+  );
+  page.pushOperators(popGraphicsState());
+
+  await fs.writeFile(finalPdfPath, await pdfDoc.save());
+  return finalPdfPath;
+};
+
 /**
  * Convert an image (EPS/PDF/TIFF/JPG) to a PDF snippet that replicates the
  * canvas clip-as-crop model.
@@ -965,6 +1485,25 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
 
   try {
     const ext = extname(inputPath).toLowerCase();
+    if (options.colorizeColorSpec !== undefined) {
+      if (options.inkPlan === undefined) {
+        throw new Error(
+          'Colorize image requires a resolved ink plan (options.inkPlan) to resolve colorizeColorSpec',
+        );
+      }
+      const colorizedPath = await buildColorizedSnippet(
+        inputPath,
+        input,
+        options.colorizeColorSpec,
+        options.inkPlan,
+        ext,
+        finalPdfPath,
+      );
+      if (colorizedPath !== undefined) {
+        wroteFinalPdf = true;
+        return colorizedPath;
+      }
+    }
     const isPdfCompatibleAi = ext === '.ai' && (await isPdfCompatibleFile(inputPath));
     const x4Artwork = options.artwork?.pdfx4;
     const effectiveRejectLegacyAi = x4Artwork?.rejectLegacyAi ?? options.rejectLegacyAi;
@@ -1065,7 +1604,18 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
           });
         }
       }
-      const lintBytes = normalizedAlternateCount > 0 || strippedUnusedIccCount > 0 || strippedMetadataCount > 0
+      let artworkSpotRewritten = false;
+      if (options.inkPlan !== undefined) {
+        const rewriteResult = await rewriteArtworkSpots(loadedArtworkDoc, options.inkPlan, {
+          profile: artworkProfile,
+          outputIntentIccProfile: options.artwork.pdfx4.outputIntentIccProfile,
+        });
+        artworkSpotRewritten = rewriteResult.changed;
+        if (artworkSpotRewritten) {
+          logger.debug('Rewrote artwork spot colours against the document ink plan', { inputPath });
+        }
+      }
+      const lintBytes = normalizedAlternateCount > 0 || strippedUnusedIccCount > 0 || strippedMetadataCount > 0 || artworkSpotRewritten
         ? await loadedArtworkDoc.save({ useObjectStreams: false })
         : srcPdfBytes;
       const lintColorSpace = artworkTargetColorSpace === 'Gray'
@@ -1215,7 +1765,19 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
         });
       }
     } else {
-      embeddedLayout = (await pdfDoc.embedPdf(srcPdfBytes, [0]))[0];
+      // Preserve the byte-for-byte no-inkPlan flow; only diverge to rewrite the normalized PDF when an ink plan is supplied.
+      let embedSrcBytes: Uint8Array = srcPdfBytes;
+      if (options.inkPlan !== undefined) {
+        const nonArtworkDoc = await PDFDocument.load(srcPdfBytes, { updateMetadata: false });
+        repairIndirectLengthStreamsForPdfLib(nonArtworkDoc, srcPdfBytes);
+        const rewriteResult = await rewriteArtworkSpots(nonArtworkDoc, options.inkPlan, {
+          profile: 'pdfx4',
+        });
+        if (rewriteResult.changed) {
+          embedSrcBytes = await nonArtworkDoc.save({ useObjectStreams: false });
+        }
+      }
+      embeddedLayout = (await pdfDoc.embedPdf(embedSrcBytes, [0]))[0];
       if (embeddedLayout === undefined) {
         throw new Error('Failed to embed PDF page');
       }

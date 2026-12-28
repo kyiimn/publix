@@ -5,11 +5,25 @@ import {
   translate,
   rotateDegrees,
   scale,
+  setLineWidth,
+  setLineCap,
+  setDashPattern,
+  moveTo,
+  lineTo,
+  stroke,
 } from 'pdf-lib';
 import type { PDFPage } from 'pdf-lib';
 import type { BorderStyle, CMYKColor } from './draw-border.js';
-import { MM_TO_PT, toPdfTargetColor, type PdfColorTargetSpace } from './pdf-units.js';
-import { buildOpacityGraphicsStateOperator } from './opacity-gs.js';
+import {
+  MM_TO_PT,
+  toPdfTargetColor,
+  emitStrokeColorOps,
+  isResolvedOverprint,
+  getResolvedOverprintMode,
+  type PdfColorTargetSpace,
+} from './pdf-units.js';
+import type { ResolvedPdfColor, PdfColorSpaceRegistry } from './spot-color-space.js';
+import { buildOverprintGraphicsStateOperator } from './overprint-gs.js';
 
 export type ColumnRulePdfSegment = {
   x: number;
@@ -19,6 +33,8 @@ export type ColumnRulePdfSegment = {
   width: number;
   color: CMYKColor;
   style: BorderStyle;
+  /** 해소된 별색/프로세스 색상 (원시 오퍼레이터 경로). */
+  resolvedColor?: ResolvedPdfColor;
 };
 
 export type DrawColumnRulesConfig = {
@@ -27,41 +43,72 @@ export type DrawColumnRulesConfig = {
   targetColorSpace?: PdfColorTargetSpace;
   rotation?: number;
   opacity?: number;
+  /** 별색/DeviceN 색상 공간 등록을 위한 페이지 로컬 레지스트리. */
+  colorRegistry?: PdfColorSpaceRegistry;
 };
 
 /**
  * 다단 텍스트 프레임의 단 사이 세로 구분선(Column Rule)을 PDF 페이지에 그린다.
+ *
+ * 별색·오버프린트·반투명 구분선은 원시 오퍼레이터(`q → gs → CS/SCN → w/d/J/m/l/S → Q`)
+ * 로 개별 래핑한다.
+ *
+ * @param page - 대상 PDF 페이지 (`pdf-lib` `PDFPage`)
+ * @param config - {@link DrawColumnRulesConfig}
+ * @returns {void}
+ *
+ * @example
+ * ```ts
+ * drawColumnRules(page, {
+ *   rules: [
+ *     { x: 10, y1: 20, y2: 60, width: 1, color: { c: 0, m: 0, y: 0, k: 255 }, style: 'solid' },
+ *   ],
+ * });
+ * ```
  */
 export const drawColumnRules = (
   page: PDFPage,
   config: DrawColumnRulesConfig,
 ): void => {
   if (config.rules.length === 0) return;
-  const gsOp = buildOpacityGraphicsStateOperator(page, config.opacity);
-  if (gsOp) page.pushOperators(pushGraphicsState(), gsOp);
-  try {
-    const { height: pdfHeightPt } = page.getSize();
-    const rotationDeg = config.rotation;
-    const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= 1e-9;
+  const { height: pdfHeightPt } = page.getSize();
+  const rotationDeg = config.rotation;
+  const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= 1e-9;
 
-    for (const rule of config.rules) {
-      const isHorizontal = rule.x2 !== undefined && rule.x2 > rule.x;
-      if (rule.width <= 0 || (!isHorizontal && rule.y2 <= rule.y1)) continue;
-      const color = toPdfTargetColor(rule.color, config.targetColorSpace);
-      const thicknessPt = rule.width * MM_TO_PT;
-      const dash =
-        rule.style === 'dashed'
-          ? [thicknessPt * 3, thicknessPt * 1.5]
-          : rule.style === 'dotted'
-            ? [thicknessPt, thicknessPt]
-            : [];
+  for (const rule of config.rules) {
+    const isHorizontal = rule.x2 !== undefined && rule.x2 > rule.x;
+    if (rule.width <= 0 || (!isHorizontal && rule.y2 <= rule.y1)) continue;
 
-      const x2Mm = rule.x2;
-      const xPt = rule.x * MM_TO_PT;
-      const y1TopPt = rule.y1 * MM_TO_PT;
-      const lenXPt = isHorizontal && x2Mm !== undefined ? (x2Mm - rule.x) * MM_TO_PT : 0;
-      const lenYPt = isHorizontal ? 0 : (rule.y2 - rule.y1) * MM_TO_PT;
+    const resolved: ResolvedPdfColor =
+      rule.resolvedColor ?? { kind: 'cmyk', cmyk: rule.color };
+    if (resolved.kind === 'none') continue;
 
+    const thicknessPt = rule.width * MM_TO_PT;
+    const dash =
+      rule.style === 'dashed'
+        ? [thicknessPt * 3, thicknessPt * 1.5]
+        : rule.style === 'dotted'
+          ? [thicknessPt, thicknessPt]
+          : [];
+
+    const x2Mm = rule.x2;
+    const xPt = rule.x * MM_TO_PT;
+    const y1TopPt = rule.y1 * MM_TO_PT;
+    const lenXPt = isHorizontal && x2Mm !== undefined ? (x2Mm - rule.x) * MM_TO_PT : 0;
+    const lenYPt = isHorizontal ? 0 : (rule.y2 - rule.y1) * MM_TO_PT;
+
+    // 기존 경로(byte-identical): 순수 CMYK + 오버프린트 없음 + 불투명.
+    const isLegacy =
+      (rule.resolvedColor === undefined
+        || (rule.resolvedColor.kind === 'cmyk'
+          && rule.resolvedColor.overprint !== true
+          && rule.resolvedColor.overprintMode === undefined))
+      && (config.opacity === undefined || config.opacity >= 1);
+
+    if (isLegacy) {
+      const legacyColor =
+        rule.resolvedColor?.kind === 'cmyk' ? rule.resolvedColor.cmyk : rule.color;
+      const color = toPdfTargetColor(legacyColor, config.targetColorSpace);
       if (rotated) {
         page.pushOperators(
           pushGraphicsState(),
@@ -92,8 +139,49 @@ export const drawColumnRules = (
         lineCap: LineCapStyle.Butt,
         ...(dash.length > 0 && { dashArray: dash }),
       });
+      continue;
     }
-  } finally {
-    if (gsOp) page.pushOperators(popGraphicsState());
+
+    const strokeColorOps = emitStrokeColorOps(page, resolved, config.colorRegistry, {
+      targetColorSpace: config.targetColorSpace,
+    });
+    if (strokeColorOps === null) continue;
+
+    const gsOp = buildOverprintGraphicsStateOperator(page, {
+      fillOpacity: config.opacity,
+      strokeOpacity: config.opacity,
+      strokeOverprint: isResolvedOverprint(resolved),
+      overprintMode: getResolvedOverprintMode(resolved),
+    });
+
+    const start = rotated
+      ? { x: 0, y: 0 }
+      : { x: xPt, y: pdfHeightPt - y1TopPt };
+    const end = rotated
+      ? { x: lenXPt, y: lenYPt }
+      : {
+          x: isHorizontal && x2Mm !== undefined ? x2Mm * MM_TO_PT : xPt,
+          y: isHorizontal ? pdfHeightPt - y1TopPt : pdfHeightPt - rule.y2 * MM_TO_PT,
+        };
+
+    page.pushOperators(
+      pushGraphicsState(),
+      ...(gsOp !== null ? [gsOp] : []),
+      ...strokeColorOps,
+      ...(rotated
+        ? [
+            translate(xPt, pdfHeightPt - y1TopPt),
+            rotateDegrees(-rotationDeg),
+            scale(1, -1),
+          ]
+        : []),
+      setLineWidth(thicknessPt),
+      setLineCap(LineCapStyle.Butt),
+      ...(dash.length > 0 ? [setDashPattern(dash, 0)] : []),
+      moveTo(start.x, start.y),
+      lineTo(end.x, end.y),
+      stroke(),
+      popGraphicsState(),
+    );
   }
 };

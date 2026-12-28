@@ -93,6 +93,9 @@ struct PaintObj {
   // N-channel colourant model (WU-12): CMYK + named spot tints (0..1).
   std::array<double, 4> cmyk = {0.0, 0.0, 0.0, 0.0};
   std::map<std::string, double> spot_tints;
+  // True when a DeviceN object also carries process CMYK components (a mixed
+  // `/DeviceN`/`/NChannel` colour space, not a pure single-Separation spot).
+  bool has_process = false;
   // Separation → process conversion (FunctionType 2 tint: C0 + (C1-C0)·t^N).
   Space alt_space = Space::kCMYK;
   std::vector<double> tint_c0;

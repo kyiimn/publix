@@ -12,6 +12,21 @@ export { getImageMeta, type ImageMeta } from './image-meta.js';
 export { getImageMetaExtended, type ImageMetaExtended, type ColorType } from './image-meta-extended.js';
 export { generateThumbnail } from './thumbnail.js';
 export {
+  PhotoshopColorSpace,
+  evaluateDuotoneCurve,
+  parsePsdSpotRaster,
+  parseTiffSpotRaster,
+  parseSpotRaster,
+  readSpotRasterMetadata,
+  isSpotRasterExtension,
+  type DuotoneTransferCurve,
+  type ParsedSpotChannel,
+  type ParsedAlphaChannel,
+  type ParsedDuotoneInk,
+  type ParsedSpotRaster,
+  type SpotRasterMetadata,
+} from './psd-tiff-spot-parser.js';
+export {
   convertImageToPdf,
   convertArtworkToProbePdf,
   buildGhostscriptProbeArgs,
@@ -24,3 +39,7 @@ export {
   type Pdfx4ArtworkOptions,
   type ConvertImageToPdfOptions,
 } from './image-to-pdf.js';
+export {
+  convertSpotRasterToPdfToFile,
+  type SpotRasterToPdfOptions,
+} from './spot-raster-to-pdf.js';

@@ -1,8 +1,25 @@
-import { LineCapStyle, pushGraphicsState, popGraphicsState } from 'pdf-lib';
+import {
+  LineCapStyle,
+  pushGraphicsState,
+  popGraphicsState,
+  setLineWidth,
+  setLineCap,
+  moveTo,
+  lineTo,
+  stroke,
+} from 'pdf-lib';
 import type { PDFPage } from 'pdf-lib';
 import type { CMYKColor } from './draw-border.js';
-import { MM_TO_PT, toPdfTargetColor, type PdfColorTargetSpace } from './pdf-units.js';
-import { buildOpacityGraphicsStateOperator } from './opacity-gs.js';
+import {
+  MM_TO_PT,
+  toPdfTargetColor,
+  emitStrokeColorOps,
+  isResolvedOverprint,
+  getResolvedOverprintMode,
+  type PdfColorTargetSpace,
+} from './pdf-units.js';
+import type { ResolvedPdfColor, PdfColorSpaceRegistry } from './spot-color-space.js';
+import { buildOverprintGraphicsStateOperator } from './overprint-gs.js';
 
 /**
  * 셀 대각선 (절대 mm 좌표).
@@ -31,6 +48,9 @@ export type TableDiagonal = {
 
   /** 선 색상 (CMYK) */
   color: CMYKColor;
+
+  /** 해소된 별색/프로세스 색상 (원시 오퍼레이터 경로). */
+  resolvedColor?: ResolvedPdfColor;
 };
 
 /**
@@ -42,6 +62,8 @@ export type DrawDiagonalsConfig = {
   targetColorSpace?: PdfColorTargetSpace;
   /** 객체 불투명도 (0~1). 생략 또는 1이면 불투명 */
   opacity?: number;
+  /** 별색/DeviceN 색상 공간 등록을 위한 페이지 로컬 레지스트리. */
+  colorRegistry?: PdfColorSpaceRegistry;
 };
 
 /**
@@ -49,10 +71,7 @@ export type DrawDiagonalsConfig = {
  *
  * 각 대각선은 셀 내부에 그려지며, 보더 공유 대상이 아니다.
  * `direction`이 `'tl-br'`이면 좌상단→우하단, `'tr-bl'`이면 우상단→좌하단이다.
- * `x1`/`y1`/`x2`/`y2`는 절대 mm 좌표(문서 기준)이며, `width`도 mm 단위다.
- *
- * 좌표 변환은 `drawBorder`와 동일하게 `MM_TO_PT`를 사용한다.
- * PDF 좌표계는 좌하단 원점이므로 Y축을 뒤집는다.
+ * 별색·오버프린트·반투명 대각선은 원시 오퍼레이터로 개별 래핑한다.
  *
  * @param page - 대각선을 그릴 PDF 페이지 (`pdf-lib` `PDFPage`)
  * @param config - {@link DrawDiagonalsConfig}
@@ -75,27 +94,61 @@ export const drawDiagonals = (
   page: PDFPage,
   config: DrawDiagonalsConfig,
 ): void => {
-  const gsOp = buildOpacityGraphicsStateOperator(page, config.opacity);
-  if (gsOp) page.pushOperators(pushGraphicsState(), gsOp);
-  try {
   const { height: pdfHeightPt } = page.getSize();
 
   for (const diag of config.diagonals) {
     if (diag.width <= 0) continue;
 
-    const color = toPdfTargetColor(diag.color, config.targetColorSpace);
+    const resolved: ResolvedPdfColor =
+      diag.resolvedColor ?? { kind: 'cmyk', cmyk: diag.color };
+    if (resolved.kind === 'none') continue;
 
     const thicknessPt = diag.width * MM_TO_PT;
 
-    page.drawLine({
-      start: { x: diag.x1 * MM_TO_PT, y: pdfHeightPt - (diag.y1 * MM_TO_PT) },
-      end: { x: diag.x2 * MM_TO_PT, y: pdfHeightPt - (diag.y2 * MM_TO_PT) },
-      thickness: thicknessPt,
-      color,
-      lineCap: LineCapStyle.Butt,
+    // 기존 경로(byte-identical): 순수 CMYK + 오버프린트 없음 + 불투명.
+    const isLegacy =
+      (diag.resolvedColor === undefined
+        || (diag.resolvedColor.kind === 'cmyk'
+          && diag.resolvedColor.overprint !== true
+          && diag.resolvedColor.overprintMode === undefined))
+      && (config.opacity === undefined || config.opacity >= 1);
+
+    if (isLegacy) {
+      const legacyColor =
+        diag.resolvedColor?.kind === 'cmyk' ? diag.resolvedColor.cmyk : diag.color;
+      const color = toPdfTargetColor(legacyColor, config.targetColorSpace);
+      page.drawLine({
+        start: { x: diag.x1 * MM_TO_PT, y: pdfHeightPt - (diag.y1 * MM_TO_PT) },
+        end: { x: diag.x2 * MM_TO_PT, y: pdfHeightPt - (diag.y2 * MM_TO_PT) },
+        thickness: thicknessPt,
+        color,
+        lineCap: LineCapStyle.Butt,
+      });
+      continue;
+    }
+
+    const strokeColorOps = emitStrokeColorOps(page, resolved, config.colorRegistry, {
+      targetColorSpace: config.targetColorSpace,
     });
-  }
-  } finally {
-    if (gsOp) page.pushOperators(popGraphicsState());
+    if (strokeColorOps === null) continue;
+
+    const gsOp = buildOverprintGraphicsStateOperator(page, {
+      fillOpacity: config.opacity,
+      strokeOpacity: config.opacity,
+      strokeOverprint: isResolvedOverprint(resolved),
+      overprintMode: getResolvedOverprintMode(resolved),
+    });
+
+    page.pushOperators(
+      pushGraphicsState(),
+      ...(gsOp !== null ? [gsOp] : []),
+      ...strokeColorOps,
+      setLineWidth(thicknessPt),
+      setLineCap(LineCapStyle.Butt),
+      moveTo(diag.x1 * MM_TO_PT, pdfHeightPt - (diag.y1 * MM_TO_PT)),
+      lineTo(diag.x2 * MM_TO_PT, pdfHeightPt - (diag.y2 * MM_TO_PT)),
+      stroke(),
+      popGraphicsState(),
+    );
   }
 };

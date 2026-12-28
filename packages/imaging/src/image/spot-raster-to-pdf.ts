@@ -1,0 +1,630 @@
+/**
+ * Native raster spot-colour → PDF emitter (WU-SC03-07, "raster half").
+ *
+ * Builds a single-page PDF containing the raster embedded as a native
+ * `/DeviceN` (or `/Separation`) Image XObject, so PSD/PSB/TIFF spot channels
+ * and duotone inks survive without ImageMagick `-colorspace CMYK` flattening.
+ *
+ * This module reuses the single-source builders in
+ * `src/pdf/spot-color-space.ts` (name encoding, Type 2/4 `TintTransform`,
+ * `/Separation`/`/DeviceN` colour spaces) and the ICC transform in
+ * `src/color/icc-transform.ts`; it never duplicates those mechanisms.
+ *
+ * @module image/spot-raster-to-pdf
+ */
+
+import { randomUUID } from 'node:crypto';
+import { promises as fs } from 'node:fs';
+import * as path from 'node:path';
+import { PDFDocument, PDFName } from 'pdf-lib';
+import type { PDFPage, PDFRef } from 'pdf-lib';
+import { createLogger, getTempDir, isFileValid, quietUnlinkAsync } from '@publix/core';
+import type { CMYKColor, LabColor, SpotAlternateSpec } from '@publix/core';
+import { transformLabToCmykWithIcc } from '../color/icc-transform.js';
+import { createPdfColorSpaceFactory } from '../pdf/spot-color-space.js';
+import type { PdfColorSpaceFactory } from '../pdf/spot-color-space.js';
+import { getImageMeta } from './image-meta.js';
+import {
+  evaluateDuotoneCurve,
+  parseSpotRaster,
+} from './psd-tiff-spot-parser.js';
+import type {
+  ParsedAlphaChannel,
+  ParsedDuotoneInk,
+  ParsedSpotRaster,
+} from './psd-tiff-spot-parser.js';
+import type { Pdfx4ArtworkOptions } from './image-to-pdf.js';
+
+const logger = createLogger('SpotRasterToPdf');
+
+/** Fallback DPI when neither options nor container metadata provide one. */
+const DEFAULT_DPI = 72;
+
+/** Standard CMYK process colourant count. */
+const CMYK_PLANES = 4;
+
+/** Standard CMYK process colourant names (PDF 1.6 §4.5.5). */
+const PROCESS_NAMES: readonly string[] = ['Cyan', 'Magenta', 'Yellow', 'Black'];
+
+/* ------------------------------------------------------------------ */
+/* Public types                                                        */
+/* ------------------------------------------------------------------ */
+
+/** Options accepted by {@link convertSpotRasterToPdfToFile}. */
+export type SpotRasterToPdfOptions = {
+  /** PDF/X artwork options (OutputIntent ICC is required when any ink alternate is Lab). */
+  pdfx4?: Pdfx4ArtworkOptions;
+  /** Fallback DPI for page-size calculation when the container has no resolution metadata. */
+  dpi?: number;
+};
+
+/* ------------------------------------------------------------------ */
+/* Internal types                                                      */
+/* ------------------------------------------------------------------ */
+
+/** A spot/duotone ink whose alternate and CMYK tint weights are fully resolved. */
+type ResolvedInk = {
+  spotName: string;
+  /** Effective alternate space (Lab kept for PDF/X-4, forced to CMYK for PDF/X-1a). */
+  alternate: SpotAlternateSpec;
+  /** Exact CMYK tint weights (ICC-resolved when the alternate is Lab). */
+  cmyk: CMYKColor;
+  solidity?: number;
+};
+
+/** Input ink record (spot channel or duotone ink) before Lab→CMYK resolution. */
+type InkSource = {
+  spotName: string;
+  alternate: SpotAlternateSpec;
+  solidity?: number;
+};
+
+/** One `/DeviceN` colourant definition (process or spot). */
+type DeviceNColorant = {
+  name: string;
+  type: 'process' | 'spot';
+  alternate?: SpotAlternateSpec;
+  cmyk?: CMYKColor;
+  solidity?: number;
+};
+
+/* ------------------------------------------------------------------ */
+/* Small helpers                                                       */
+/* ------------------------------------------------------------------ */
+
+/** Maximum sample value for a bit depth (1 → 1, 8 → 255, 16 → 65535). */
+const maxSample = (bitsPerComponent: 1 | 8 | 16): number =>
+  bitsPerComponent === 16 ? 0xffff : bitsPerComponent === 8 ? 0xff : 1;
+
+/** Byte width of one sample for a bit depth (16-bit uses big-endian pairs). */
+const bytesPerSample = (bitsPerComponent: 1 | 8 | 16): number =>
+  bitsPerComponent === 16 ? 2 : 1;
+
+/**
+ * Selects the alpha channel used as `/SMask`: the transparency channel when
+ * present, otherwise the first alpha channel.
+ *
+ * @param alphaChannels - Parsed alpha channels.
+ * @returns The selected alpha channel, or `undefined` when there are none.
+ * @throws This function does not throw.
+ */
+const selectAlpha = (
+  alphaChannels: readonly ParsedAlphaChannel[],
+): ParsedAlphaChannel | undefined => {
+  if (alphaChannels.length === 0) return undefined;
+  return alphaChannels.find((alpha) => alpha.isTransparency) ?? alphaChannels[0];
+};
+
+/**
+ * Serializes a single planar channel into PDF sample bytes.
+ *
+ * 8-bit/1-bit planes are already byte-aligned; 16-bit planes are emitted as
+ * 2-byte big-endian samples per the PDF image sample encoding.
+ *
+ * @param plane - Planar channel data.
+ * @param bitsPerComponent - Source bit depth.
+ * @returns Big-endian sample bytes (16-bit) or the byte plane verbatim (8/1-bit).
+ * @throws This function does not throw.
+ */
+const planeToSampleBytes = (
+  plane: Uint8Array | Uint16Array,
+  bitsPerComponent: 1 | 8 | 16,
+): Uint8Array => {
+  if (bitsPerComponent === 16) {
+    const out = new Uint8Array(plane.length * 2);
+    const view = new DataView(out.buffer);
+    for (let i = 0; i < plane.length; i += 1) {
+      view.setUint16(i * 2, plane[i] as number, false);
+    }
+    return out;
+  }
+  return plane instanceof Uint8Array ? plane : new Uint8Array(plane);
+};
+
+/**
+ * Unpremultiplies a premultiplied (associated-alpha) sample against its alpha.
+ *
+ * @param sample - Premultiplied sample value.
+ * @param alpha - Associated alpha value.
+ * @param max - Maximum sample value.
+ * @returns `round(sample * max / alpha)` when `alpha > 0`, else `0`.
+ * @throws This function does not throw.
+ */
+const unpremultiplySample = (sample: number, alpha: number, max: number): number =>
+  alpha > 0 ? Math.min(max, Math.round((sample * max) / alpha)) : 0;
+
+/**
+ * Interleaves ordered colour/spot planes into one big-endian sample stream,
+ * unpremultiplying against an associated alpha when requested.
+ *
+ * @param planes - Output planes in pixel channel order (PDF ink polarity).
+ * @param bitsPerComponent - Source bit depth.
+ * @param alpha - Associated alpha channel (when unpremultiplying).
+ * @param unpremultiply - True when the source carries associated alpha.
+ * @returns Interleaved sample bytes (`pixelCount × planes × bytesPerSample`).
+ * @throws This function does not throw.
+ */
+const buildInterleavedSamples = (
+  planes: Array<Uint8Array | Uint16Array>,
+  bitsPerComponent: 1 | 8 | 16,
+  alpha: Uint8Array | Uint16Array | undefined,
+  unpremultiply: boolean,
+): Uint8Array => {
+  const max = maxSample(bitsPerComponent);
+  const width = bytesPerSample(bitsPerComponent);
+  const pixelCount = planes[0]?.length ?? 0;
+  const out = new Uint8Array(pixelCount * planes.length * width);
+  const view = new DataView(out.buffer);
+  let offset = 0;
+  for (let px = 0; px < pixelCount; px += 1) {
+    const a = alpha?.[px];
+    for (const plane of planes) {
+      let sample = plane[px] as number;
+      if (unpremultiply && a !== undefined) {
+        sample = unpremultiplySample(sample, a as number, max);
+      }
+      if (width === 2) view.setUint16(offset, sample, false);
+      else out[offset] = sample;
+      offset += width;
+    }
+  }
+  return out;
+};
+
+/**
+ * Builds interleaved duotone ink samples from the tone/density plane.
+ *
+ * For each pixel `d = tone / max` (0 = white, 1 = black); each ink channel is
+ * `round(evaluateDuotoneCurve(curve, d) * max)`.
+ *
+ * @param tone - Tone/density plane (0 = white, max = black).
+ * @param inks - Duotone inks (with transfer curves) in channel order.
+ * @param bitsPerComponent - Source bit depth.
+ * @param alpha - Associated alpha channel (when unpremultiplying).
+ * @param unpremultiply - True when the source carries associated alpha.
+ * @returns Interleaved ink sample bytes.
+ * @throws This function does not throw.
+ */
+const buildDuotoneSamples = (
+  tone: Uint8Array | Uint16Array,
+  inks: readonly ParsedDuotoneInk[],
+  bitsPerComponent: 1 | 8 | 16,
+  alpha: Uint8Array | Uint16Array | undefined,
+  unpremultiply: boolean,
+): Uint8Array => {
+  const max = maxSample(bitsPerComponent);
+  const width = bytesPerSample(bitsPerComponent);
+  const out = new Uint8Array(tone.length * inks.length * width);
+  const view = new DataView(out.buffer);
+  let offset = 0;
+  for (let px = 0; px < tone.length; px += 1) {
+    let toneSample = tone[px] as number;
+    if (unpremultiply && alpha !== undefined) {
+      toneSample = unpremultiplySample(toneSample, alpha[px] as number, max);
+    }
+    const density = toneSample / max;
+    for (const ink of inks) {
+      const tint = evaluateDuotoneCurve(ink.curve, density);
+      const sample = Math.round(tint * max);
+      if (width === 2) view.setUint16(offset, sample, false);
+      else out[offset] = sample;
+      offset += width;
+    }
+  }
+  return out;
+};
+
+/**
+ * Resolves page DPI: explicit `options.dpi`, else container metadata, else 72.
+ *
+ * @param options - Caller options.
+ * @param inputPath - Source file path.
+ * @returns Positive DPI value.
+ * @throws This function does not throw.
+ */
+const resolveDpi = async (
+  options: SpotRasterToPdfOptions | undefined,
+  inputPath: string,
+): Promise<number> => {
+  const explicit = options?.dpi;
+  if (explicit !== undefined && Number.isFinite(explicit) && explicit > 0) {
+    return explicit;
+  }
+  const meta = await getImageMeta(inputPath);
+  if (Number.isFinite(meta.dpi) && meta.dpi > 0) return meta.dpi;
+  return DEFAULT_DPI;
+};
+
+/* ------------------------------------------------------------------ */
+/* Lab → CMYK resolution                                               */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Resolves each ink's effective alternate space and exact CMYK tint weights.
+ *
+ * Lab alternates are converted through the OutputIntent ICC in one batch call;
+ * when `profile === 'pdfx1a'` the effective alternate is forced to CMYK because
+ * PDF/X-1a forbids Lab alternates (ISO 15930-1 §6.3.3).
+ *
+ * @param inks - Input ink records.
+ * @param pdfx4 - PDF/X artwork options (OutputIntent ICC).
+ * @param forceCmykAlternate - True for PDF/X-1a (Lab → CMYK alternate).
+ * @returns Resolved inks in input order.
+ * @throws {Error} When a Lab alternate exists but no OutputIntent ICC is supplied.
+ */
+const resolveInkAlternates = async (
+  inks: readonly InkSource[],
+  pdfx4: Pdfx4ArtworkOptions | undefined,
+  forceCmykAlternate: boolean,
+): Promise<ResolvedInk[]> => {
+  const labIndices: number[] = [];
+  inks.forEach((ink, index) => {
+    if (ink.alternate.model === 'lab') labIndices.push(index);
+  });
+
+  let labToCmyk: CMYKColor[] = [];
+  if (labIndices.length > 0) {
+    if (pdfx4?.outputIntentIccProfile === undefined) {
+      throw new Error(
+        'Lab spot-colour alternate requires a PDF/X OutputIntent ICC profile to resolve exact CMYK weights',
+      );
+    }
+    const tempDir = await getTempDir();
+    const iccPath = path.join(tempDir, `spot-raster-output-${randomUUID()}.icc`);
+    try {
+      await fs.writeFile(iccPath, pdfx4.outputIntentIccProfile);
+      const labs: LabColor[] = labIndices.map((index) => {
+        const alternate = inks[index]?.alternate;
+        return (alternate as { model: 'lab'; lab: LabColor }).lab;
+      });
+      labToCmyk = await transformLabToCmykWithIcc(labs, iccPath);
+    } finally {
+      await quietUnlinkAsync(iccPath);
+    }
+  }
+
+  const resolved: ResolvedInk[] = [];
+  let labIndex = 0;
+  for (const ink of inks) {
+    let alternate = ink.alternate;
+    let cmyk: CMYKColor;
+    if (alternate.model === 'cmyk') {
+      cmyk = alternate.cmyk;
+    } else {
+      const converted = labToCmyk[labIndex];
+      labIndex += 1;
+      if (converted === undefined) {
+        throw new Error(`Failed to resolve Lab alternate CMYK for spot colour "${ink.spotName}"`);
+      }
+      cmyk = converted;
+      if (forceCmykAlternate) {
+        alternate = { model: 'cmyk', cmyk };
+      }
+    }
+    resolved.push({
+      spotName: ink.spotName,
+      alternate,
+      cmyk,
+      ...(ink.solidity !== undefined && { solidity: ink.solidity }),
+    });
+  }
+  return resolved;
+};
+
+/* ------------------------------------------------------------------ */
+/* PDF colour-space / image emission                                   */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Builds and registers the `/DeviceN` colour-space array for a set of resolved inks.
+ *
+ * Spot colorants carry their effective alternate (Lab for PDF/X-4, CMYK for
+ * PDF/X-1a) plus exact CMYK tint weights; process colorants carry no alternate.
+ * `/MixingHints /PrintingOrder` and `/Solidities` are emitted (no `/DotGain`).
+ *
+ * @param doc - Target PDF document.
+ * @param factory - Colour-space factory.
+ * @param resolved - Resolved inks (spot colorants) in order.
+ * @param printingOrder - Full colourant order (process + spot, or spot-only).
+ * @returns Registered `/DeviceN` colour-space array reference.
+ * @throws {Error} When a colourant is missing a name or resolved weight.
+ */
+const buildDeviceNColorSpace = (
+  doc: PDFDocument,
+  factory: PdfColorSpaceFactory,
+  resolved: readonly ResolvedInk[],
+  printingOrder: readonly string[] | undefined,
+): PDFRef => {
+  const colorants: DeviceNColorant[] = [];
+  const solidities: Record<string, number> = {};
+
+  const order = printingOrder ?? resolved.map((ink) => ink.spotName);
+  const spotNames = new Set(resolved.map((ink) => ink.spotName));
+  for (const name of order) {
+    if (!spotNames.has(name)) {
+      colorants.push({ name, type: 'process' });
+    }
+  }
+  for (const ink of resolved) {
+    colorants.push({
+      name: ink.spotName,
+      type: 'spot',
+      alternate: ink.alternate,
+      cmyk: ink.cmyk,
+      ...(ink.solidity !== undefined && { solidity: ink.solidity }),
+    });
+    if (ink.solidity !== undefined) solidities[ink.spotName] = ink.solidity;
+  }
+
+  const array = factory.getDeviceNArray({
+    colorants,
+    printingOrder: order,
+    ...(Object.keys(solidities).length > 0 && { solidities }),
+  });
+  return doc.context.register(array);
+};
+
+/** Result of embedding the main image (and optional `/SMask`) in a document. */
+type EmbeddedImage = {
+  imageRef: PDFRef;
+  smaskRef?: PDFRef;
+};
+
+/**
+ * Embeds the raster as a `/DeviceN` Image XObject (CMYK + spot, spot-only, or
+ * duotone) with an optional `/SMask` grayscale alpha companion.
+ *
+ * @param doc - Target PDF document.
+ * @param factory - Colour-space factory scoped to `doc`.
+ * @param raster - Parsed spot raster.
+ * @param resolved - Resolved ink alternates/weights (duotone: matches `duotone.inks` order; cmyk: matches `spots` order).
+ * @returns Registered main image ref and optional `/SMask` ref.
+ * @throws {Error} On a missing plane/ink or unsupported colourant combination.
+ */
+const embedRasterImage = (
+  doc: PDFDocument,
+  factory: PdfColorSpaceFactory,
+  raster: ParsedSpotRaster,
+  resolved: readonly ResolvedInk[],
+): EmbeddedImage => {
+  const { bitsPerComponent: bpc, width, height } = raster;
+  const alpha = selectAlpha(raster.alphaChannels);
+  const unpremultiply = alpha?.associated === true;
+
+  let sampleBytes: Uint8Array;
+  let colorSpace: PDFRef;
+
+  if (raster.mode === 'duotone') {
+    const inks = raster.duotone?.inks ?? [];
+    const tone = raster.planes[0];
+    if (tone === undefined || inks.length === 0) {
+      throw new Error('Duotone raster has no tone plane or ink definitions');
+    }
+    sampleBytes = buildDuotoneSamples(tone, inks, bpc, alpha?.data, unpremultiply);
+
+    if (inks.length === 1) {
+      const ink = resolved[0];
+      if (ink === undefined) {
+        throw new Error('Duotone ink has no resolved alternate');
+      }
+      colorSpace = factory.getSeparationRef({
+        spotName: ink.spotName,
+        alternate: ink.alternate,
+        ...(ink.solidity !== undefined && { solidity: ink.solidity }),
+      });
+    } else {
+      colorSpace = buildDeviceNColorSpace(doc, factory, resolved, undefined);
+    }
+  } else {
+    // CMYK mode (with spots); detect whether CMYK base planes are present.
+    const firstSpotPlane = raster.spots[0]?.planeIndex ?? CMYK_PLANES;
+    const hasProcess = firstSpotPlane >= CMYK_PLANES;
+
+    const orderedPlanes: Array<Uint8Array | Uint16Array> = [];
+    const spotNames: string[] = [];
+
+    if (hasProcess) {
+      for (let i = 0; i < CMYK_PLANES; i += 1) {
+        const plane = raster.planes[i];
+        if (plane === undefined) {
+          throw new Error('CMYK raster is missing a process colour plane');
+        }
+        orderedPlanes.push(plane);
+      }
+    }
+
+    raster.spots.forEach((spot, index) => {
+      const plane = raster.planes[spot.planeIndex];
+      const ink = resolved[index];
+      if (plane === undefined || ink === undefined) {
+        throw new Error(`Spot channel "${spot.spotName}" is missing a plane or resolved ink`);
+      }
+      orderedPlanes.push(plane);
+      spotNames.push(spot.spotName);
+    });
+
+    sampleBytes = buildInterleavedSamples(orderedPlanes, bpc, alpha?.data, unpremultiply);
+    const printingOrder = hasProcess ? [...PROCESS_NAMES, ...spotNames] : [...spotNames];
+    colorSpace = buildDeviceNColorSpace(doc, factory, resolved, printingOrder);
+  }
+
+  const imageStream = doc.context.flateStream(sampleBytes, {
+    Type: 'XObject',
+    Subtype: 'Image',
+    Width: width,
+    Height: height,
+    ColorSpace: colorSpace,
+    BitsPerComponent: bpc,
+  });
+
+  let smaskRef: PDFRef | undefined;
+  if (alpha !== undefined) {
+    const smaskStream = doc.context.flateStream(
+      planeToSampleBytes(alpha.data, bpc),
+      {
+        Type: 'XObject',
+        Subtype: 'Image',
+        Width: width,
+        Height: height,
+        ColorSpace: PDFName.of('DeviceGray'),
+        BitsPerComponent: bpc,
+      },
+    );
+    smaskRef = doc.context.register(smaskStream);
+    imageStream.dict.set(PDFName.of('SMask'), smaskRef);
+  }
+
+  const imageRef = doc.context.register(imageStream);
+  return smaskRef !== undefined ? { imageRef, smaskRef } : { imageRef };
+};
+
+/**
+ * Draws the image XObject onto the page at its physical size using raw
+ * operators (`q` / `cm` / `Do` / `Q`) so the colour space is never rewritten.
+ *
+ * @param doc - Target PDF document.
+ * @param page - Target page.
+ * @param imageRef - Registered image XObject reference.
+ * @param widthPt - Image width in points.
+ * @param heightPt - Image height in points.
+ * @throws This function does not throw.
+ */
+const drawImageOnPage = (
+  doc: PDFDocument,
+  page: PDFPage,
+  imageRef: PDFRef,
+  widthPt: number,
+  heightPt: number,
+): void => {
+  const key = page.node.newXObject('Im', imageRef);
+  const content = [
+    'q',
+    `${widthPt} 0 0 ${heightPt} 0 0 cm`,
+    `/${key.decodeText()} Do`,
+    'Q',
+  ].join('\n');
+  page.node.set(PDFName.of('Contents'), doc.context.register(doc.context.flateStream(content)));
+};
+
+/**
+ * Emits a parsed spot raster as a native `/DeviceN`/`/Separation` PDF.
+ *
+ * @param raster - Parsed spot raster.
+ * @param inputPath - Source file path (for DPI fallback).
+ * @param outputPath - Destination PDF path.
+ * @param options - PDF/X artwork options and DPI fallback.
+ * @returns True when a spot/duotone PDF was written.
+ * @throws {Error} On unsupported mode, missing ICC for Lab alternates, or missing output.
+ */
+const emitSpotRasterPdf = async (
+  raster: ParsedSpotRaster,
+  inputPath: string,
+  outputPath: string,
+  options?: SpotRasterToPdfOptions,
+): Promise<boolean> => {
+  const mode = raster.mode;
+  if (mode === 'grayscale') return false;
+  if (mode === 'cmyk' && raster.spots.length === 0) return false;
+
+  const forceCmykAlternate = options?.pdfx4?.profile === 'pdfx1a';
+  const inkSources: InkSource[] =
+    mode === 'duotone'
+      ? (raster.duotone?.inks ?? []).map((ink) => ({
+          spotName: ink.spotName,
+          alternate: ink.alternate,
+          ...(ink.solidity !== undefined && { solidity: ink.solidity }),
+        }))
+      : raster.spots.map((spot) => ({
+          spotName: spot.spotName,
+          alternate: spot.alternate,
+          ...(spot.solidity !== undefined && { solidity: spot.solidity }),
+        }));
+
+  const resolved = await resolveInkAlternates(inkSources, options?.pdfx4, forceCmykAlternate);
+
+  const dpi = await resolveDpi(options, inputPath);
+  const widthPt = (raster.width * 72) / dpi;
+  const heightPt = (raster.height * 72) / dpi;
+
+  const doc = await PDFDocument.create();
+  const factory = createPdfColorSpaceFactory(doc);
+  const { imageRef } = embedRasterImage(doc, factory, raster, resolved);
+
+  const page = doc.addPage([widthPt, heightPt]);
+  drawImageOnPage(doc, page, imageRef, widthPt, heightPt);
+
+  let succeeded = false;
+  try {
+    await fs.writeFile(outputPath, await doc.save());
+    if (!(await isFileValid(outputPath))) {
+      throw new Error(`Spot raster conversion produced missing or empty output: ${outputPath}`);
+    }
+    succeeded = true;
+  } finally {
+    if (!succeeded) await quietUnlinkAsync(outputPath);
+  }
+  return true;
+};
+
+/* ------------------------------------------------------------------ */
+/* Public API                                                          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Builds a single-page PDF containing the raster embedded as a native `/DeviceN`
+ * or `/Separation` Image XObject (no ImageMagick CMYK flattening).
+ *
+ * Returns `false` when the source has no spot channels and is not duotone (the
+ * caller keeps the legacy ImageMagick path), and `true` when it wrote the PDF.
+ *
+ * @param inputPath - Absolute path to a `.psd`/`.psb`/`.tif`/`.tiff` file.
+ * @param outputPath - Destination single-page PDF path.
+ * @param options - Optional PDF/X artwork options and DPI fallback.
+ * @returns `true` when a spot/duotone PDF was written, `false` otherwise.
+ * @throws {Error} On a malformed/unsupported file, a Lab alternate without an
+ *   OutputIntent ICC profile, or a missing/empty output file.
+ *
+ * @example
+ * ```ts
+ * const wrote = await convertSpotRasterToPdfToFile(
+ *   '/data/artwork.psd',
+ *   '/tmp/out.pdf',
+ *   { pdfx4: { outputIntentProfileId, outputIntentIccProfile, spotColorPolicy: 'preserve' } },
+ * );
+ * // wrote === true when the PSD carried a spot channel or duotone inks
+ * ```
+ */
+export const convertSpotRasterToPdfToFile = async (
+  inputPath: string,
+  outputPath: string,
+  options?: SpotRasterToPdfOptions,
+): Promise<boolean> => {
+  let raster: ParsedSpotRaster;
+  try {
+    raster = await parseSpotRaster(inputPath);
+  } catch (error) {
+    logger.debug('Failed to parse spot raster', { inputPath, error });
+    throw error;
+  }
+  return emitSpotRasterPdf(raster, inputPath, outputPath, options);
+};

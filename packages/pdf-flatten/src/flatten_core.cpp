@@ -718,6 +718,7 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
   bool has_gray = false;
   bool has_rgb = false;
   bool has_devicen = false;
+  bool has_devicen_process = false;
   std::set<std::string> spot_names;
   for (const PaintObj &o : objects) {
     switch (o.space) {
@@ -732,6 +733,7 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
       break;
     case Space::kDeviceN:
       has_devicen = true;
+      if (o.has_process) has_devicen_process = true;
       if (!o.spot_name.empty()) {
         spot_names.insert(o.spot_name);
       }
@@ -743,7 +745,15 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
   }
   const bool nchannel_mode =
       preserve_spots && has_devicen && !has_rgb &&
-      (has_cmyk || has_gray || spot_names.size() > 1);
+      (has_cmyk || has_gray || spot_names.size() > 1 || has_devicen_process);
+
+  // Without spot preservation, any DeviceN object that survived conversion to
+  // process (e.g. a multi-colourant mixed-ink `/DeviceN` whose tint transform
+  // cannot be evaluated in vector space) cannot be composited correctly; route
+  // to the rasterizer instead of emitting a wrong vector colour.
+  if (!preserve_spots && has_devicen) {
+    return {};
+  }
   Space space = objects[0].space;
   std::vector<PaintObj> promoted;
   const std::vector<PaintObj> *eff_objects = &objects;
@@ -828,9 +838,10 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
       }
       for (const PaintObj &o : stack) {
         const bool is_spot_obj = (o.space == Space::kDeviceN);
+        const bool devicen_has_process = is_spot_obj && o.has_process;
         // Process channels C, M, Y, K.
         for (size_t i = 0; i < 4; ++i) {
-          const bool specified = !is_spot_obj;
+          const bool specified = !is_spot_obj || devicen_has_process;
           if (o.overprint && !specified) {
             continue;
           }

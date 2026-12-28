@@ -21,6 +21,11 @@ import {
 } from '../lib/index.js';
 import { getIccProfileId, inspectIccProfile } from '../color/icc-profile.js';
 import { getStandardSrgbIccProfile } from '../icc/srgb-profile.js';
+import {
+  isSpotRasterExtension,
+  readSpotRasterMetadata,
+} from './psd-tiff-spot-parser.js';
+import { convertSpotRasterToPdfToFile } from './spot-raster-to-pdf.js';
 
 const execFileAsync = promisify(execFile);
 const logger = createLogger('ImageToPdf');
@@ -551,6 +556,28 @@ export const convertImageToPdf = async (
         throw new Error(
           `Invalid custom sRGB ICC profile for ${inputPath}: expected colour space RGB, got ${srgbInfo.colorSpace}`,
         );
+      }
+    }
+  }
+
+  // DTP spot-colour preserve: route PSD/PSB/TIFF spot/duotone rasters to the
+  // native /DeviceN emitter instead of ImageMagick -colorspace CMYK flattening.
+  if (
+    pdfx4 !== undefined
+    && pdfx4.spotColorPolicy === 'preserve'
+    && isSpotRasterExtension(inputPath)
+  ) {
+    const spotMetadata = await readSpotRasterMetadata(inputPath);
+    if (spotMetadata !== null && (spotMetadata.spotChannels.length > 0 || spotMetadata.isDuotone)) {
+      const converted = await convertSpotRasterToPdfToFile(inputPath, outputPath, {
+        pdfx4,
+        dpi: originalDpi,
+      });
+      if (converted) {
+        if (!(await isFileValid(outputPath))) {
+          throw new Error(`Spot raster PDF conversion produced missing or empty output: ${outputPath}`);
+        }
+        return;
       }
     }
   }

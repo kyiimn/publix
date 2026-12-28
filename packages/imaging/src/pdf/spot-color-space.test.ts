@@ -1,0 +1,441 @@
+import { describe, it, expect } from 'vitest';
+import {
+  PDFDocument,
+  PDFName,
+  PDFNumber,
+  PDFDict,
+  PDFArray,
+  PDFStream,
+  PDFRef,
+  type PDFPage,
+} from 'pdf-lib';
+import {
+  encodePdfSpotName,
+  buildDeviceNTintTransformPs,
+  createPdfColorSpaceFactory,
+  createPdfColorSpaceRegistry,
+  type PdfSeparationDefinition,
+} from './spot-color-space.js';
+
+/* ------------------------------------------------------------------ */
+/* Local decoder mirroring `decodePdfNameBytes` in `@publix/pdf-renderer`. */
+/* ------------------------------------------------------------------ */
+
+const hexVal = (ch: string): number => {
+  const code = ch.charCodeAt(0);
+  if (code >= 48 && code <= 57) return code - 48;
+  if (code >= 65 && code <= 70) return code - 65 + 10;
+  if (code >= 97 && code <= 102) return code - 97 + 10;
+  return -1;
+};
+
+const decodeNameBytes = (raw: string): Buffer => {
+  const bytes: number[] = [];
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw.charCodeAt(i);
+    if (ch === 0x23 && i + 2 < raw.length) {
+      const hi = hexVal(raw[i + 1] ?? '');
+      const lo = hexVal(raw[i + 2] ?? '');
+      if (hi >= 0 && lo >= 0) {
+        bytes.push((hi << 4) | lo);
+        i += 2;
+        continue;
+      }
+    }
+    bytes.push(ch & 0xff);
+  }
+  return Buffer.from(bytes);
+};
+
+/* ------------------------------------------------------------------ */
+/* PostScript stack machine (numeric literals, index, mul, sub, roll, pop). */
+/* ------------------------------------------------------------------ */
+
+const runPsStackMachine = (program: string, initial: number[]): number[] => {
+  const stack = [...initial];
+  const pop = (): number => {
+    const value = stack.pop();
+    if (value === undefined) throw new Error('stack underflow');
+    return value;
+  };
+  const tokens = program.split(/\s+/).filter((token) => token.length > 0);
+  for (const token of tokens) {
+    if (/^-?(?:\d+\.?\d*|\.\d+)$/.test(token)) {
+      stack.push(Number(token));
+    } else if (token === 'index') {
+      const n = pop();
+      if (!Number.isInteger(n) || n < 0) throw new Error('bad index operand');
+      const idx = stack.length - 1 - n;
+      if (idx < 0) throw new Error('index out of range');
+      stack.push(stack[idx] ?? 0);
+    } else if (token === 'mul') {
+      const b = pop();
+      const a = pop();
+      stack.push(a * b);
+    } else if (token === 'sub') {
+      const b = pop();
+      const a = pop();
+      stack.push(a - b);
+    } else if (token === 'roll') {
+      const j = pop();
+      const n = pop();
+      if (!Number.isInteger(n) || n <= 0 || n > stack.length) throw new Error('bad roll n');
+      const slice = stack.splice(stack.length - n, n);
+      const k = ((j % n) + n) % n;
+      const rotated = k === 0 ? slice : slice.slice(n - k).concat(slice.slice(0, n - k));
+      stack.push(...rotated);
+    } else if (token === 'pop') {
+      pop();
+    } else {
+      throw new Error(`unknown PS token: ${token}`);
+    }
+  }
+  return stack;
+};
+
+/** Subtractive reference: 1 - Πᵢ (1 - tᵢ·wᵢₖ). */
+const expectedChannel = (tints: number[], weights: number[][], k: number): number => {
+  let prod = 1;
+  for (let i = 0; i < tints.length; i += 1) {
+    prod *= 1 - (tints[i] ?? 0) * (weights[i]?.[k] ?? 0);
+  }
+  return 1 - prod;
+};
+
+const weightsFor = (n: number): Array<[number, number, number, number]> => {
+  const result: Array<[number, number, number, number]> = [];
+  for (let i = 0; i < n; i += 1) {
+    result.push([
+      ((i * 37 + 13) % 256) / 255,
+      ((i * 53 + 7) % 256) / 255,
+      ((i * 71 + 29) % 256) / 255,
+      ((i * 97 + 3) % 256) / 255,
+    ]);
+  }
+  return result;
+};
+
+const tintCases = (n: number): number[][] => {
+  const cases: number[][] = [
+    new Array<number>(n).fill(0),
+    new Array<number>(n).fill(1),
+    new Array<number>(n).fill(0.5),
+  ];
+  const firstOne = new Array<number>(n).fill(0);
+  firstOne[0] = 1;
+  cases.push(firstOne);
+  if (n >= 2) {
+    const secondOne = new Array<number>(n).fill(0);
+    secondOne[1] = 1;
+    cases.push(secondOne);
+  }
+  cases.push(Array.from({ length: n }, (_, i) => (i % 3) * 0.25));
+  return cases;
+};
+
+const CMYK_185: PdfSeparationDefinition = {
+  spotName: 'PANTONE 185 C',
+  alternate: { model: 'cmyk', cmyk: { c: 0, m: 91, y: 76, k: 0 } },
+};
+
+const LAB_DEF: PdfSeparationDefinition = {
+  spotName: 'LabSpot',
+  alternate: {
+    model: 'lab',
+    lab: { l: 50, a: 20, b: -30 },
+    fallbackCmyk: { c: 10, m: 20, y: 30, k: 40 },
+  },
+};
+
+describe('encodePdfSpotName', () => {
+  it('encodes delimiters and non-printable bytes as uppercase #XX', () => {
+    expect(encodePdfSpotName('PANTONE 185 C')).toBe('PANTONE#20185#20C');
+    expect(encodePdfSpotName('a(b)#c')).toBe('a#28b#29#23c');
+    expect(encodePdfSpotName('a/b')).toBe('a#2Fb');
+    expect(encodePdfSpotName('50%')).toBe('50#25');
+    expect(encodePdfSpotName('plainName')).toBe('plainName');
+  });
+
+  it('round-trips UTF-8 bytes and text with the PDF name decoder', () => {
+    const names = [
+      'PANTONE 185 C',
+      '금색',
+      'a b',
+      '(paren)',
+      'hash#tag',
+      'slash/path',
+      '50% tint',
+      'A/B(C)#D',
+      'Éclair',
+      '日本語スポット',
+    ];
+    for (const name of names) {
+      const encoded = encodePdfSpotName(name);
+      expect(decodeNameBytes(encoded).equals(Buffer.from(name, 'utf8'))).toBe(true);
+      expect(decodeNameBytes(encoded).toString('utf8')).toBe(name);
+      // pdf-lib byte-level round-trip (what gets serialized and re-parsed).
+      expect(Buffer.from(PDFName.of(encoded).asBytes()).equals(Buffer.from(name, 'utf8'))).toBe(true);
+    }
+  });
+});
+
+describe('buildDeviceNTintTransformPs', () => {
+  it('throws on empty weights', () => {
+    expect(() => buildDeviceNTintTransformPs([])).toThrow('at least one');
+  });
+
+  it('throws on non-finite weights', () => {
+    expect(() => buildDeviceNTintTransformPs([[Number.NaN, 0, 0, 0]])).toThrow('finite');
+    expect(() => buildDeviceNTintTransformPs([[0.5, Number.POSITIVE_INFINITY, 0, 0]])).toThrow('finite');
+  });
+
+  it('computes the subtractive formula for 2..6 channels', () => {
+    for (let n = 2; n <= 6; n += 1) {
+      const weights = weightsFor(n);
+      const program = buildDeviceNTintTransformPs(weights);
+      for (const tints of tintCases(n)) {
+        const out = runPsStackMachine(program, tints);
+        expect(out.length).toBe(4);
+        for (let k = 0; k < 4; k += 1) {
+          expect(out[k] ?? 0).toBeCloseTo(expectedChannel(tints, weights, k), 6);
+        }
+      }
+    }
+  });
+
+  it('handles the single-channel (N=1) case', () => {
+    const weights: Array<[number, number, number, number]> = [[0.5, 0.25, 0, 1]];
+    const program = buildDeviceNTintTransformPs(weights);
+    const out = runPsStackMachine(program, [0.3]);
+    expect(out).toHaveLength(4);
+    for (let k = 0; k < 4; k += 1) {
+      expect(out[k] ?? 0).toBeCloseTo(expectedChannel([0.3], weights, k), 6);
+    }
+  });
+});
+
+describe('createPdfColorSpaceFactory', () => {
+  it('builds a CMYK Separation array with a normalized C1', async () => {
+    const doc = await PDFDocument.create();
+    const factory = createPdfColorSpaceFactory(doc);
+    const ref = factory.getSeparationRef(CMYK_185);
+    const array = doc.context.lookup(ref, PDFArray);
+    expect(array.size()).toBe(4);
+    expect(array.lookup(0, PDFName).decodeText()).toBe('Separation');
+    expect(Buffer.from(array.lookup(1, PDFName).asBytes()).equals(Buffer.from('PANTONE 185 C', 'utf8'))).toBe(true);
+    expect(array.lookup(2, PDFName).decodeText()).toBe('DeviceCMYK');
+
+    const tint = array.lookup(3, PDFDict);
+    expect(tint.get(PDFName.of('FunctionType'))).toBeInstanceOf(PDFNumber);
+    const c1 = tint.lookup(PDFName.of('C1'), PDFArray);
+    expect(c1.size()).toBe(4);
+    expect(c1.lookup(0, PDFNumber).asNumber()).toBeCloseTo(0);
+    expect(c1.lookup(1, PDFNumber).asNumber()).toBeCloseTo(91 / 255);
+    expect(c1.lookup(2, PDFNumber).asNumber()).toBeCloseTo(76 / 255);
+    expect(c1.lookup(3, PDFNumber).asNumber()).toBeCloseTo(0);
+  });
+
+  it('builds a Lab Separation array with the Lab alternate space', async () => {
+    const doc = await PDFDocument.create();
+    const factory = createPdfColorSpaceFactory(doc);
+    const ref = factory.getSeparationRef(LAB_DEF);
+    const array = doc.context.lookup(ref, PDFArray);
+    expect(array.lookup(2, PDFArray).lookup(0, PDFName).decodeText()).toBe('Lab');
+
+    const labParams = array.lookup(2, PDFArray).lookup(1, PDFDict);
+    const wp = labParams.lookup(PDFName.of('WhitePoint'), PDFArray);
+    expect(wp.asArray().map((v) => (v as PDFNumber).asNumber())).toEqual([0.96422, 1, 0.82521]);
+
+    const tint = array.lookup(3, PDFDict);
+    const c0 = tint.lookup(PDFName.of('C0'), PDFArray);
+    const c1 = tint.lookup(PDFName.of('C1'), PDFArray);
+    expect(c0.asArray().map((v) => (v as PDFNumber).asNumber())).toEqual([100, 0, 0]);
+    expect(c1.asArray().map((v) => (v as PDFNumber).asNumber())).toEqual([50, 20, -30]);
+  });
+
+  it('shares refs for identical separations and throws on conflicts', async () => {
+    const doc = await PDFDocument.create();
+    const factory = createPdfColorSpaceFactory(doc);
+    const a = factory.getSeparationRef(CMYK_185);
+    const b = factory.getSeparationRef(CMYK_185);
+    expect(a).toBe(b);
+
+    expect(() =>
+      factory.getSeparationRef({
+        spotName: 'PANTONE 185 C',
+        alternate: { model: 'cmyk', cmyk: { c: 1, m: 2, y: 3, k: 4 } },
+      }),
+    ).toThrow('Conflicting');
+
+    expect(() =>
+      factory.getSeparationRef({
+        spotName: 'PANTONE 185 C',
+        alternate: { model: 'cmyk', cmyk: { c: 0, m: 91, y: 76, k: 0 } },
+        solidity: 0.5,
+      }),
+    ).toThrow('Conflicting');
+  });
+
+  it('builds a DeviceN array with NChannel attributes, Colorants refs, and Process', async () => {
+    const doc = await PDFDocument.create();
+    const factory = createPdfColorSpaceFactory(doc);
+    const alternate = { model: 'cmyk', cmyk: { c: 0, m: 91, y: 76, k: 0 } } as const;
+
+    const sepRef = factory.getSeparationRef({ spotName: 'SpotA', alternate });
+
+    const array = factory.getDeviceNArray({
+      colorants: [
+        { name: 'Cyan', type: 'process' },
+        { name: 'SpotA', type: 'spot', alternate },
+      ],
+    });
+    expect(array.size()).toBe(5);
+    expect(array.lookup(0, PDFName).decodeText()).toBe('DeviceN');
+    const names = array.lookup(1, PDFArray);
+    expect(names.size()).toBe(2);
+    expect(names.lookup(0, PDFName).decodeText()).toBe('Cyan');
+    expect(Buffer.from(names.lookup(1, PDFName).asBytes()).equals(Buffer.from('SpotA', 'utf8'))).toBe(true);
+    expect(array.lookup(2, PDFName).decodeText()).toBe('DeviceCMYK');
+
+    const tintStream = array.lookup(3, PDFStream);
+    expect(tintStream.dict.get(PDFName.of('FunctionType'))).toBeInstanceOf(PDFNumber);
+    expect((tintStream.dict.get(PDFName.of('FunctionType')) as PDFNumber).asNumber()).toBe(4);
+    expect(tintStream.dict.get(PDFName.of('Domain'))).toBeInstanceOf(PDFArray);
+    expect((tintStream.dict.get(PDFName.of('Domain')) as PDFArray).size()).toBe(4);
+    expect((tintStream.dict.get(PDFName.of('Range')) as PDFArray).size()).toBe(8);
+
+    const attributes = array.lookup(4, PDFDict);
+    expect(attributes.lookup(PDFName.of('Subtype'), PDFName).decodeText()).toBe('NChannel');
+
+    const colorants = attributes.lookup(PDFName.of('Colorants'), PDFDict);
+    const colorantRef = colorants.get(PDFName.of(encodePdfSpotName('SpotA')));
+    expect(colorantRef).toBeInstanceOf(PDFRef);
+    expect(colorantRef).toBe(sepRef);
+
+    const process = attributes.lookup(PDFName.of('Process'), PDFDict);
+    expect(process.lookup(PDFName.of('ColorSpace'), PDFName).decodeText()).toBe('DeviceCMYK');
+    const components = process.lookup(PDFName.of('Components'), PDFArray);
+    expect(components.size()).toBe(1);
+    expect(components.lookup(0, PDFName).decodeText()).toBe('Cyan');
+  });
+
+  it('uses /Subtype /DeviceN and no /Process for spot-only DeviceN', async () => {
+    const doc = await PDFDocument.create();
+    const factory = createPdfColorSpaceFactory(doc);
+    const alternate = { model: 'cmyk', cmyk: { c: 10, m: 20, y: 30, k: 40 } } as const;
+    const array = factory.getDeviceNArray({
+      colorants: [{ name: 'SpotGold', type: 'spot', alternate }],
+    });
+    const attributes = array.lookup(4, PDFDict);
+    expect(attributes.lookup(PDFName.of('Subtype'), PDFName).decodeText()).toBe('DeviceN');
+    expect(attributes.has(PDFName.of('Process'))).toBe(false);
+  });
+
+  it('emits MixingHints without DotGain and applies option precedence', async () => {
+    const doc = await PDFDocument.create();
+    const alternate = { model: 'cmyk', cmyk: { c: 0, m: 91, y: 76, k: 0 } } as const;
+    const factory = createPdfColorSpaceFactory(doc, {
+      printingOrder: ['SpotA'],
+      solidities: { SpotA: 0.5 },
+    });
+    const array = factory.getDeviceNArray({
+      colorants: [{ name: 'SpotA', type: 'spot', alternate }],
+      printingOrder: ['Ignored'],
+      solidities: { Ignored: 1 },
+    });
+    const attributes = array.lookup(4, PDFDict);
+    const mixingHints = attributes.lookup(PDFName.of('MixingHints'), PDFDict);
+    expect(mixingHints.has(PDFName.of('DotGain'))).toBe(false);
+    expect(mixingHints.has(PDFName.of('PrintingOrder'))).toBe(true);
+    expect(mixingHints.has(PDFName.of('Solidities'))).toBe(true);
+    const order = mixingHints.lookup(PDFName.of('PrintingOrder'), PDFArray);
+    expect(order.lookup(0, PDFName).decodeText()).toBe('SpotA');
+    const solidities = mixingHints.lookup(PDFName.of('Solidities'), PDFDict);
+    expect(solidities.lookup(PDFName.of('SpotA'), PDFNumber).asNumber()).toBe(0.5);
+    expect(solidities.has(PDFName.of('Ignored'))).toBe(false);
+  });
+
+  it('throws when a Lab spot colourant lacks resolved cmyk weights', async () => {
+    const doc = await PDFDocument.create();
+    const factory = createPdfColorSpaceFactory(doc);
+    expect(() =>
+      factory.getDeviceNArray({
+        colorants: [
+          { name: 'LabOnly', type: 'spot', alternate: { model: 'lab', lab: { l: 50, a: 0, b: 0 }, fallbackCmyk: { c: 0, m: 0, y: 0, k: 0 } } },
+        ],
+      }),
+    ).toThrow('resolved cmyk');
+  });
+});
+
+describe('createPdfColorSpaceRegistry', () => {
+  it('registers separations and reuses the same resource key', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([200, 200]);
+    const registry = createPdfColorSpaceRegistry(page);
+    const k1 = registry.registerSeparation(CMYK_185);
+    const k2 = registry.registerSeparation(CMYK_185);
+    expect(k1).toBe(k2);
+    expect(k1.decodeText().startsWith('CS')).toBe(true);
+
+    const csDict = page.node.Resources()?.lookup(PDFName.of('ColorSpace'), PDFDict);
+    expect(csDict).toBeDefined();
+    expect(csDict?.has(k1)).toBe(true);
+  });
+
+  it('registers registration colour as /Separation /All with C1 [1 1 1 1]', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([200, 200]);
+    const registry = createPdfColorSpaceRegistry(page);
+    const key = registry.registerRegistration();
+    const csDict = page.node.Resources()?.lookup(PDFName.of('ColorSpace'), PDFDict);
+    const ref = csDict?.get(key);
+    expect(ref).toBeInstanceOf(PDFRef);
+    const array = doc.context.lookup(ref as PDFRef, PDFArray);
+    expect(Buffer.from(array.lookup(1, PDFName).asBytes()).equals(Buffer.from('All', 'utf8'))).toBe(true);
+    const c1 = array.lookup(3, PDFDict).lookup(PDFName.of('C1'), PDFArray);
+    expect(c1.asArray().map((v) => (v as PDFNumber).asNumber())).toEqual([1, 1, 1, 1]);
+  });
+
+  it('keeps DeviceN colorant refs identical to the standalone separation ref', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([200, 200]);
+    const registry = createPdfColorSpaceRegistry(page);
+    const alternate = { model: 'cmyk', cmyk: { c: 0, m: 91, y: 76, k: 0 } } as const;
+
+    const sepKey = registry.registerSeparation({ spotName: 'SpotA', alternate });
+    const csDict = page.node.Resources()?.lookup(PDFName.of('ColorSpace'), PDFDict);
+    const sepRef = csDict?.get(sepKey);
+
+    const devKey = registry.registerDeviceN({
+      colorants: [{ name: 'SpotA', type: 'spot', alternate }],
+    });
+    const devRef = csDict?.get(devKey);
+    const devArray = doc.context.lookup(devRef as PDFRef, PDFArray);
+    const colorantRef = devArray
+      .lookup(4, PDFDict)
+      .lookup(PDFName.of('Colorants'), PDFDict)
+      .get(PDFName.of(encodePdfSpotName('SpotA')));
+
+    expect(colorantRef).toBe(sepRef);
+  });
+
+  it('does not mutate inherited parent resources', async () => {
+    const doc = await PDFDocument.create();
+    const pageA = doc.addPage([200, 200]);
+    const pageB = doc.addPage([200, 200]);
+    // Force pageB to inherit pageA's resources by removing its own key.
+    pageB.node.delete(PDFName.Resources);
+    pageB.node.setParent(pageA.ref);
+
+    const registry = createPdfColorSpaceRegistry(pageB);
+    registry.registerSeparation(CMYK_185);
+
+    // pageA must not gain the ColourSpace sub-dictionary.
+    const resourcesA = pageA.node.Resources();
+    expect(resourcesA?.has(PDFName.of('ColorSpace'))).toBe(false);
+    // pageB now owns a local Resources with the ColourSpace entry.
+    const resourcesB = pageB.node.Resources();
+    expect(resourcesB?.has(PDFName.of('ColorSpace'))).toBe(true);
+  });
+});

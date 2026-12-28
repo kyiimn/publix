@@ -247,6 +247,7 @@ const renderPubxbook = async (
   const result = await generateBookPdf({
     dataSource,
     resourceProvider,
+    enableExternalArtworkSpots: true,
     ...pdfxOptions,
   });
   try {

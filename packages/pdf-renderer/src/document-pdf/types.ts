@@ -17,11 +17,14 @@ export type FontEntry = {
   base64Data: string;
 };
 
+import type { CMYKColorSet } from 'layout-element/engine';
+
 /**
- * CMYK color set — maps color names to CMYK values (0-255 range).
- * Matches `layout-element`'s `CMYKColorSet` type.
+ * Colour set — maps colour names to the full swatch model (legacy CMYK
+ * objects plus Process/Spot/Tint/Mixed-Ink swatch entries).
+ * Single source is `layout-element`'s `CMYKColorSet` type.
  */
-export type ColorSet = Record<string, { c: number; m: number; y: number; k: number }>;
+export type ColorSet = CMYKColorSet;
 
 /**
  * Print-quality original image resolved for post-process overlay.

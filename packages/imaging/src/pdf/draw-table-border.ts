@@ -1,9 +1,29 @@
-import { LineCapStyle } from 'pdf-lib';
-import { pushGraphicsState, popGraphicsState, translate, rotateDegrees, scale } from 'pdf-lib';
+import {
+  LineCapStyle,
+  pushGraphicsState,
+  popGraphicsState,
+  translate,
+  rotateDegrees,
+  scale,
+  setLineWidth,
+  setDashPattern,
+  setLineCap,
+  moveTo,
+  lineTo,
+  stroke,
+} from 'pdf-lib';
 import type { PDFPage } from 'pdf-lib';
 import type { CMYKColor } from './draw-border.js';
-import { MM_TO_PT, toPdfTargetColor, type PdfColorTargetSpace } from './pdf-units.js';
-import { buildOpacityGraphicsStateOperator } from './opacity-gs.js';
+import {
+  MM_TO_PT,
+  toPdfTargetColor,
+  emitStrokeColorOps,
+  isResolvedOverprint,
+  getResolvedOverprintMode,
+  type PdfColorTargetSpace,
+} from './pdf-units.js';
+import type { ResolvedPdfColor, PdfColorSpaceRegistry } from './spot-color-space.js';
+import { buildOverprintGraphicsStateOperator } from './overprint-gs.js';
 
 /**
  * 테이블 보더 엣지 (절대 mm 좌표).
@@ -42,6 +62,9 @@ export type TableBorderEdge = {
    * 외곽 판정은 `rowCount`/`colCount`와 함께 수행.
    */
   lineIndex: number;
+
+  /** 해소된 별색/프로세스 색상 (원시 오퍼레이터 경로). */
+  resolvedColor?: ResolvedPdfColor;
 };
 
 /**
@@ -63,6 +86,8 @@ export type DrawTableBorderEdgesConfig = {
   rotation?: number;
   /** 객체 불투명도 (0~1). 생략 또는 1이면 불투명 */
   opacity?: number;
+  /** 별색/DeviceN 색상 공간 등록을 위한 페이지 로컬 레지스트리. */
+  colorRegistry?: PdfColorSpaceRegistry;
 };
 
 /**
@@ -79,10 +104,8 @@ export type DrawTableBorderEdgesConfig = {
  *   (시작 좌표에서 두께만큼 뒤로 밀림)
  * - 내부: 보더를 셀 경계 중심에 양분하여 그린다 (시작 좌표에서 두께/2 뒤로 밀림)
  *
- * 좌표 변환은 `drawBorder`와 동일하게 `MM_TO_PT`를 사용한다.
- * PDF 좌표계는 좌하단 원점이므로 Y축을 뒤집는다.
- *
- * 보더 두께(`width`)가 0 이하인 엣지는 건너뛴다.
+ * 보더 두께(`width`)가 0 이하인 엣지는 건너뛴다. 별색·오버프린트·반투명 엣지는
+ * 원시 오퍼레이터(`q → gs → CS/SCN → w/d/J/m/l/S → Q`)로 개별 래핑한다.
  *
  * @param page - 보더를 그릴 PDF 페이지 (`pdf-lib` `PDFPage`)
  * @param config - {@link DrawTableBorderEdgesConfig}
@@ -109,34 +132,26 @@ export const drawTableBorderEdges = (
   page: PDFPage,
   config: DrawTableBorderEdgesConfig,
 ): void => {
-  const gsOp = buildOpacityGraphicsStateOperator(page, config.opacity);
-  if (gsOp) page.pushOperators(pushGraphicsState(), gsOp);
-  try {
   const { height: pdfHeightPt } = page.getSize();
   const { edges, rowCount, colCount } = config;
 
   // 회전 존재 (docs/ENGINE.md § 13.3): 엣지 원점도 T·로컬 — 보더는 글자/
-  // 배경과 같은 회전 프레임에서 그려져야 한다. translate(엣지 원점) → rotate(−θ)
-  // → 로컬 선분. θ는 화면(y-down) 반시계 + 부호이므로 PDF(y-up)에서는 −θ.
-  // 회전 없으면 기존 경로 (byte-identical).
+  // 배경과 같은 회전 프레임에서 그려져야 한다.
   const rotationDeg = config.rotation;
   const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= 1e-9;
 
   for (const edge of edges) {
     if (edge.width <= 0) continue;
 
-    const color = toPdfTargetColor(edge.color, config.targetColorSpace);
+    const resolved: ResolvedPdfColor =
+      edge.resolvedColor ?? { kind: 'cmyk', cmyk: edge.color };
+    if (resolved.kind === 'none') continue;
 
     const isOuterTopOrLeft = edge.lineIndex === 0;
     const isOuterBottom = edge.direction === 'horizontal' && edge.lineIndex === rowCount;
     const isOuterRight = edge.direction === 'vertical' && edge.lineIndex === colCount;
     const isOuterBottomOrRight = isOuterBottom || isOuterRight;
 
-    // pdf-lib drawLine 은 선의 중심축을 start/end 좌표로 사용한다 (두께가 ±width/2 로 양분).
-    // 9.4 규칙에 따라 보더 중심을 화면 좌표계에서 계산한 뒤 PDF 좌표로 변환한다.
-    //   - 내부: 보더 중심 = 셀 경계 (offset 0)
-    //   - 외곽 상단/좌측: 보더가 테이블 안쪽으로만 → 중심 = 경계 + width/2
-    //   - 외곽 하단/우측: 보더가 테이블 안쪽으로만 → 중심 = 경계 - width/2
     const centerShiftMm = isOuterTopOrLeft
       ? edge.width / 2
       : isOuterBottomOrRight
@@ -144,65 +159,113 @@ export const drawTableBorderEdges = (
         : 0;
 
     const thicknessPt = edge.width * MM_TO_PT;
+    const lengthPt = edge.length * MM_TO_PT;
+    const centerShiftPt = centerShiftMm * MM_TO_PT;
 
-    const getDash = (): number[] => {
-      if (edge.style === 'dashed') return [thicknessPt * 3, thicknessPt * 1.5];
-      if (edge.style === 'dotted') return [thicknessPt, thicknessPt];
-      return [];
-    };
+    const dash: number[] =
+      edge.style === 'dashed'
+        ? [thicknessPt * 3, thicknessPt * 1.5]
+        : edge.style === 'dotted'
+          ? [thicknessPt, thicknessPt]
+          : [];
 
-    if (rotated) {
-      // 엣지 원점은 T·로컬(로컬 (0,0)의 P 좌표). 9.4 오프셋은 화면 y-down
-      // 로컬 mm 형태(아래로 +)이므로 rotate(−θ) 뒤 scale(1, −1)로 로컬
-      // 프레임을 뒤집어 화면 로컬 오프셋을 그대로 소비한다:
-      //   화면 로컬 (px, py) → PDF 로컬 (px, −py) (§3.1 y 반전).
-      const lengthPt = edge.length * MM_TO_PT;
-      const centerShiftPt = centerShiftMm * MM_TO_PT;
-      const dash = getDash();
-      page.pushOperators(
-        pushGraphicsState(),
-        translate(edge.x * MM_TO_PT, pdfHeightPt - edge.y * MM_TO_PT),
-        rotateDegrees(-rotationDeg),
-        scale(1, -1),
-      );
-      const start = edge.direction === 'horizontal'
-        ? { x: 0, y: centerShiftPt }
-        : { x: centerShiftPt, y: 0 };
-      const end = edge.direction === 'horizontal'
-        ? { x: lengthPt, y: centerShiftPt }
-        : { x: centerShiftPt, y: lengthPt };
+    const start = edge.direction === 'horizontal'
+      ? { x: 0, y: centerShiftPt }
+      : { x: centerShiftPt, y: 0 };
+    const end = edge.direction === 'horizontal'
+      ? { x: lengthPt, y: centerShiftPt }
+      : { x: centerShiftPt, y: lengthPt };
+
+    // 기존 경로(byte-identical): 순수 CMYK + 오버프린트 없음 + 불투명.
+    const isLegacy =
+      (edge.resolvedColor === undefined
+        || (edge.resolvedColor.kind === 'cmyk'
+          && edge.resolvedColor.overprint !== true
+          && edge.resolvedColor.overprintMode === undefined))
+      && (config.opacity === undefined || config.opacity >= 1);
+
+    if (isLegacy) {
+      const legacyColor =
+        edge.resolvedColor?.kind === 'cmyk' ? edge.resolvedColor.cmyk : edge.color;
+      const color = toPdfTargetColor(legacyColor, config.targetColorSpace);
+      if (rotated) {
+        page.pushOperators(
+          pushGraphicsState(),
+          translate(edge.x * MM_TO_PT, pdfHeightPt - edge.y * MM_TO_PT),
+          rotateDegrees(-rotationDeg),
+          scale(1, -1),
+        );
+        page.drawLine({
+          start,
+          end,
+          thickness: thicknessPt,
+          color,
+          lineCap: LineCapStyle.Butt,
+          ...(dash.length > 0 && { dashArray: dash }),
+        });
+        page.pushOperators(popGraphicsState());
+        continue;
+      }
+
+      const absStart = edge.direction === 'horizontal'
+        ? { x: edge.x * MM_TO_PT, y: pdfHeightPt - (edge.y + centerShiftMm) * MM_TO_PT }
+        : { x: (edge.x + centerShiftMm) * MM_TO_PT, y: pdfHeightPt - (edge.y * MM_TO_PT) };
+      const absEnd = edge.direction === 'horizontal'
+        ? { x: (edge.x + edge.length) * MM_TO_PT, y: pdfHeightPt - (edge.y + centerShiftMm) * MM_TO_PT }
+        : { x: (edge.x + centerShiftMm) * MM_TO_PT, y: pdfHeightPt - (edge.y + edge.length) * MM_TO_PT };
       page.drawLine({
-        start,
-        end,
+        start: absStart,
+        end: absEnd,
         thickness: thicknessPt,
         color,
         lineCap: LineCapStyle.Butt,
         ...(dash.length > 0 && { dashArray: dash }),
       });
-      page.pushOperators(popGraphicsState());
       continue;
     }
 
-    const lengthPt = edge.length * MM_TO_PT;
-
-    const start = edge.direction === 'horizontal'
-      ? { x: edge.x * MM_TO_PT, y: pdfHeightPt - (edge.y + centerShiftMm) * MM_TO_PT }
-      : { x: (edge.x + centerShiftMm) * MM_TO_PT, y: pdfHeightPt - (edge.y * MM_TO_PT) };
-    const end = edge.direction === 'horizontal'
-      ? { x: (edge.x + edge.length) * MM_TO_PT, y: pdfHeightPt - (edge.y + centerShiftMm) * MM_TO_PT }
-      : { x: (edge.x + centerShiftMm) * MM_TO_PT, y: pdfHeightPt - (edge.y + edge.length) * MM_TO_PT };
-
-    const dash = getDash();
-    page.drawLine({
-      start,
-      end,
-      thickness: thicknessPt,
-      color,
-      lineCap: LineCapStyle.Butt,
-      ...(dash.length > 0 && { dashArray: dash }),
+    // 원시 오퍼레이터 경로 (별색/오버프린트/반투명).
+    const strokeColorOps = emitStrokeColorOps(page, resolved, config.colorRegistry, {
+      targetColorSpace: config.targetColorSpace,
     });
-  }
-  } finally {
-    if (gsOp) page.pushOperators(popGraphicsState());
+    if (strokeColorOps === null) continue;
+
+    const gsOp = buildOverprintGraphicsStateOperator(page, {
+      fillOpacity: config.opacity,
+      strokeOpacity: config.opacity,
+      strokeOverprint: isResolvedOverprint(resolved),
+      overprintMode: getResolvedOverprintMode(resolved),
+    });
+
+    const absStart = rotated
+      ? start
+      : edge.direction === 'horizontal'
+        ? { x: edge.x * MM_TO_PT, y: pdfHeightPt - (edge.y + centerShiftMm) * MM_TO_PT }
+        : { x: (edge.x + centerShiftMm) * MM_TO_PT, y: pdfHeightPt - (edge.y * MM_TO_PT) };
+    const absEnd = rotated
+      ? end
+      : edge.direction === 'horizontal'
+        ? { x: (edge.x + edge.length) * MM_TO_PT, y: pdfHeightPt - (edge.y + centerShiftMm) * MM_TO_PT }
+        : { x: (edge.x + centerShiftMm) * MM_TO_PT, y: pdfHeightPt - (edge.y + edge.length) * MM_TO_PT };
+
+    page.pushOperators(
+      pushGraphicsState(),
+      ...(gsOp !== null ? [gsOp] : []),
+      ...strokeColorOps,
+      ...(rotated
+        ? [
+            translate(edge.x * MM_TO_PT, pdfHeightPt - edge.y * MM_TO_PT),
+            rotateDegrees(-rotationDeg),
+            scale(1, -1),
+          ]
+        : []),
+      setLineWidth(thicknessPt),
+      setLineCap(LineCapStyle.Butt),
+      ...(dash.length > 0 ? [setDashPattern(dash, 0)] : []),
+      moveTo(absStart.x, absStart.y),
+      lineTo(absEnd.x, absEnd.y),
+      stroke(),
+      popGraphicsState(),
+    );
   }
 };

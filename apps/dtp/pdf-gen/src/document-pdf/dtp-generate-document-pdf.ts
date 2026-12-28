@@ -1,4 +1,5 @@
 import { generateDocumentPdf, type DocumentPdfResult, type Pdfx1aOptions, type Pdfx4Options, type PrintMarksOptions } from "@publix/pdf-renderer";
+import type { InkManagerConfig } from "@publix/core";
 import type { DocumentData } from "layout-element/engine";
 import { DtpPdfResourceProvider } from "./dtp-pdf-resource.provider.js";
 
@@ -9,6 +10,34 @@ export type DtpDocumentPdfInput = {
   printMarks?: PrintMarksOptions;
   pdfx?: Pdfx4Options;
   pdfx1a?: Pdfx1aOptions;
+  /** Spot-colour handling policy, merged into `pdfx`/`pdfx1a` when not already set. */
+  spotColorPolicy?: 'preserve' | 'convert-to-process';
+  /** Document-level Ink Manager config forwarded as `inkManager`. */
+  inkManagerConfig?: InkManagerConfig;
+  /** Render crop/bleed marks in the registration colour space (`/Separation /All`). */
+  useRegistrationMarks?: boolean;
+};
+
+type SpotColorPolicyCarrier = {
+  spotColorPolicy?: 'preserve' | 'convert-to-process';
+};
+
+/**
+ * Merges the wrapper-level `spotColorPolicy` into `pdfx`/`pdfx1a` options when
+ * the option is provided and does not already carry its own `spotColorPolicy`.
+ *
+ * @param options - Target PDF/X options (or `undefined`).
+ * @param policy - Wrapper-level spot-colour policy (or `undefined`).
+ * @returns The input options unchanged when no merge applies, otherwise a copy with `spotColorPolicy` set.
+ */
+const mergeSpotColorPolicy = <T extends SpotColorPolicyCarrier>(
+  options: T | undefined,
+  policy: 'preserve' | 'convert-to-process' | undefined,
+): T | undefined => {
+  if (policy === undefined || options === undefined || options.spotColorPolicy !== undefined) {
+    return options;
+  }
+  return { ...options, spotColorPolicy: policy };
 };
 
 /**
@@ -24,11 +53,18 @@ export const generateDtpDocumentPdf = async (
   input: DtpDocumentPdfInput,
 ): Promise<DocumentPdfResult> => {
   const provider = new DtpPdfResourceProvider(input.companyUid, input.titleUid ?? null);
+  const printMarks = input.useRegistrationMarks === true
+    ? { ...(input.printMarks ?? {}), useRegistrationColorSpace: true }
+    : input.printMarks;
+  const pdfx = mergeSpotColorPolicy(input.pdfx, input.spotColorPolicy);
+  const pdfx1a = mergeSpotColorPolicy(input.pdfx1a, input.spotColorPolicy);
   return generateDocumentPdf({
     pageData: input.pageData,
     provider,
-    ...(input.printMarks !== undefined && { printMarks: input.printMarks }),
-    ...(input.pdfx !== undefined && { pdfx: input.pdfx }),
-    ...(input.pdfx1a !== undefined && { pdfx1a: input.pdfx1a }),
+    enableExternalArtworkSpots: true,
+    ...(printMarks !== undefined && { printMarks }),
+    ...(pdfx !== undefined && { pdfx }),
+    ...(pdfx1a !== undefined && { pdfx1a }),
+    ...(input.inkManagerConfig !== undefined && { inkManager: input.inkManagerConfig }),
   });
 };

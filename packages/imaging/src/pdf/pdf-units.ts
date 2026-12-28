@@ -2,18 +2,37 @@
  * PDF 도면 유틸 공용 변환 상수/헬퍼.
  *
  * draw-* 유틸들이 공유하는 mm→pt 변환과 CMYK 색상 정규화를 한 곳에 모은다.
- * 이 파일은 `pdf/index.ts`에서 재export하지 않는다(내부 헬퍼).
+ * 공개 색상 방출 헬퍼(`emitFillColorOps`/`emitStrokeColorOps`)는 `pdf/index.ts`에서
+ * 재export하고, 나머지는 내부 헬퍼로 유지한다.
  *
  * @module pdf/pdf-units
  */
 import { cmyk, grayscale, rgb, type Color } from 'pdf-lib';
+import {
+  PDFName,
+  PDFNumber,
+  PDFOperator,
+  PDFOperatorNames,
+  setFillingColor,
+  setStrokingColor,
+} from 'pdf-lib';
+import type { PDFPage } from 'pdf-lib';
 import type { CMYKColor } from './draw-border.js';
+import type { ResolvedPdfColor, PdfColorSpaceRegistry } from './spot-color-space.js';
 
 /** 1 mm = 72/25.4 pt — 인쇄 표준 변환 (RULES.md#units) */
 export const MM_TO_PT = 72 / 25.4;
 
 /** Colour operator target space for shared PDF drawing helpers. */
 export type PdfColorTargetSpace = 'CMYK' | 'Gray' | 'RGB';
+
+/**
+ * Emission options shared by {@link emitFillColorOps} and {@link emitStrokeColorOps}.
+ */
+export type PdfColorEmitOptions = {
+  /** Target OutputIntent colour space for process (`cmyk`/`paper`) colours. */
+  targetColorSpace?: PdfColorTargetSpace | undefined;
+};
 
 const clampUnit = (value: number): number => Math.max(0, Math.min(1, value));
 
@@ -66,3 +85,209 @@ export const toPdfTargetColor = (
   }
   return cmyk(c, m, y, k);
 };
+
+/**
+ * Normalizes a spot/registration tint (0–100) to a PDF colour value (0–1).
+ *
+ * Non-finite tints collapse to `0`; finite tints are clamped to `[0, 100]`
+ * before dividing by 100.
+ *
+ * @param tint - Raw tint percentage (0–100).
+ * @returns Normalized PDF colour value in `[0, 1]`.
+ * @throws This function does not throw.
+ */
+const normalizeTint = (tint: number): number =>
+  Number.isFinite(tint) ? Math.max(0, Math.min(100, tint)) / 100 : 0;
+
+/**
+ * Resolves a colour-space registry for spot-kind emission, throwing an explicit
+ * error when absent (spot/registration/DeviceN operators require a registry).
+ *
+ * @param registry - Optional page-local colour-space registry.
+ * @param kind - Spot-colour kind used to describe the error.
+ * @returns The non-null registry.
+ * @throws {Error} When `registry` is `undefined`.
+ */
+const requireRegistry = (
+  registry: PdfColorSpaceRegistry | undefined,
+  kind: 'registration' | 'separation' | 'devicen',
+): PdfColorSpaceRegistry => {
+  if (registry === undefined) {
+    throw new Error(`${kind} colour emission requires a colour-space registry`);
+  }
+  return registry;
+};
+
+/**
+ * Emits the operators that select the fill or stroke colour for a resolved PDF
+ * colour. Returns `null` for `none` (drawing must be skipped).
+ *
+ * Process colours (`paper`, `cmyk`) emit pdf-lib `setFillingColor`/`setStrokingColor`
+ * with the target-space conversion (byte-identical legacy CMYK path). Spot kinds
+ * (`registration`, `separation`, `devicen`) register their colour space with the
+ * registry and emit `cs`/`scn` (`fill`) or `CS`/`SCN` (`stroke`) operators.
+ *
+ * @param color - Fully-resolved PDF colour.
+ * @param registry - Page-local colour-space registry (required for spot kinds).
+ * @param targetColorSpace - Target OutputIntent colour space (process colours).
+ * @param fill - `true` for fill operators, `false` for stroke operators.
+ * @returns Colour-selection operators, or `null` when drawing must be skipped.
+ * @throws {Error} When a spot kind is used without a registry, or a `devicen`
+ *   colour has no colourants.
+ *
+ * @example
+ * ```ts
+ * // separation → /CS0 cs, 0.5 scn
+ * emitColorOps(
+ *   { kind: 'separation', spotName: 'Gold', tint: 50, alternate: { model: 'cmyk', cmyk: { c: 0, m: 20, y: 90, k: 5 } } },
+ *   registry,
+ *   'CMYK',
+ *   true,
+ * );
+ * ```
+ */
+const emitColorOps = (
+  color: ResolvedPdfColor,
+  registry: PdfColorSpaceRegistry | undefined,
+  targetColorSpace: PdfColorTargetSpace,
+  fill: boolean,
+): PDFOperator[] | null => {
+  const setProcessColor = fill ? setFillingColor : setStrokingColor;
+  const colorspaceName = fill
+    ? PDFOperatorNames.NonStrokingColorspace
+    : PDFOperatorNames.StrokingColorspace;
+  const colorNName = fill
+    ? PDFOperatorNames.NonStrokingColorN
+    : PDFOperatorNames.StrokingColorN;
+
+  switch (color.kind) {
+    case 'none':
+      return null;
+    case 'paper':
+      return [setProcessColor(toPdfTargetColor({ c: 0, m: 0, y: 0, k: 0 }, targetColorSpace))];
+    case 'cmyk':
+      return [setProcessColor(toPdfTargetColor(color.cmyk, targetColorSpace))];
+    case 'registration': {
+      const key = requireRegistry(registry, 'registration').registerRegistration();
+      return [
+        PDFOperator.of(colorspaceName, [key]),
+        PDFOperator.of(colorNName, [PDFNumber.of(normalizeTint(color.tint))]),
+      ];
+    }
+    case 'separation': {
+      const key = requireRegistry(registry, 'separation').registerSeparation({
+        spotName: color.spotName,
+        alternate: color.alternate,
+        ...(color.solidity !== undefined && { solidity: color.solidity }),
+        ...(color.inkType !== undefined && { inkType: color.inkType }),
+      });
+      return [
+        PDFOperator.of(colorspaceName, [key]),
+        PDFOperator.of(colorNName, [PDFNumber.of(normalizeTint(color.tint))]),
+      ];
+    }
+    case 'devicen': {
+      if (color.colorants.length === 0) {
+        throw new Error('DeviceN colour emission requires at least one colourant');
+      }
+      const key = requireRegistry(registry, 'devicen').registerDeviceN({
+        colorants: color.colorants.map((c) => ({
+          name: c.name,
+          type: c.type,
+          ...(c.alternate !== undefined && { alternate: c.alternate }),
+          ...(c.cmyk !== undefined && { cmyk: c.cmyk }),
+          ...(c.solidity !== undefined && { solidity: c.solidity }),
+          ...(c.inkType !== undefined && { inkType: c.inkType }),
+        })),
+      });
+      return [
+        PDFOperator.of(colorspaceName, [key]),
+        PDFOperator.of(
+          colorNName,
+          color.colorants.map((c) => PDFNumber.of(normalizeTint(c.tint))),
+        ),
+      ];
+    }
+  }
+};
+
+/**
+ * Returns operators to select the fill colour, or `null` when drawing must be
+ * skipped (`none`).
+ *
+ * @param page - Target PDF page (unused for process colours; kept for API symmetry).
+ * @param color - Fully-resolved PDF colour.
+ * @param registry - Page-local colour-space registry (required for spot kinds).
+ * @param options - Emission options (target colour space).
+ * @returns Fill-colour operators, or `null` for `none`.
+ * @throws {Error} When a spot kind is used without a registry, or a `devicen`
+ *   colour has no colourants.
+ *
+ * @example
+ * ```ts
+ * emitFillColorOps(page, { kind: 'paper' }); // → ['0 0 0 0 k']
+ * ```
+ */
+export const emitFillColorOps = (
+  page: PDFPage,
+  color: ResolvedPdfColor,
+  registry?: PdfColorSpaceRegistry,
+  options?: PdfColorEmitOptions,
+): PDFOperator[] | null =>
+  emitColorOps(color, registry, options?.targetColorSpace ?? 'CMYK', true);
+
+/**
+ * Returns operators to select the stroke colour, or `null` when drawing must be
+ * skipped (`none`).
+ *
+ * @param page - Target PDF page (unused for process colours; kept for API symmetry).
+ * @param color - Fully-resolved PDF colour.
+ * @param registry - Page-local colour-space registry (required for spot kinds).
+ * @param options - Emission options (target colour space).
+ * @returns Stroke-colour operators, or `null` for `none`.
+ * @throws {Error} When a spot kind is used without a registry, or a `devicen`
+ *   colour has no colourants.
+ *
+ * @example
+ * ```ts
+ * emitStrokeColorOps(page, { kind: 'cmyk', cmyk: { c: 0, m: 0, y: 0, k: 255 } }); // → ['0 0 0 1 K']
+ * ```
+ */
+export const emitStrokeColorOps = (
+  page: PDFPage,
+  color: ResolvedPdfColor,
+  registry?: PdfColorSpaceRegistry,
+  options?: PdfColorEmitOptions,
+): PDFOperator[] | null =>
+  emitColorOps(color, registry, options?.targetColorSpace ?? 'CMYK', false);
+
+/**
+ * Extracts the effective overprint flag from a resolved colour (`true` only when
+ * the colour explicitly carries `overprint: true`). `paper`/`none` never overprint.
+ *
+ * @param color - Fully-resolved PDF colour.
+ * @returns `true` when overprint is requested.
+ * @throws This function does not throw.
+ */
+export const isResolvedOverprint = (color: ResolvedPdfColor): boolean =>
+  (color.kind === 'cmyk'
+    || color.kind === 'registration'
+    || color.kind === 'separation'
+    || color.kind === 'devicen')
+  && color.overprint === true;
+
+/**
+ * Extracts the effective overprint mode (`/OPM`) from a resolved colour.
+ * `paper`/`none` have no overprint mode.
+ *
+ * @param color - Fully-resolved PDF colour.
+ * @returns Overprint mode (`0 | 1`) or `undefined`.
+ * @throws This function does not throw.
+ */
+export const getResolvedOverprintMode = (color: ResolvedPdfColor): 0 | 1 | undefined =>
+  color.kind === 'cmyk'
+    || color.kind === 'registration'
+    || color.kind === 'separation'
+    || color.kind === 'devicen'
+    ? color.overprintMode
+    : undefined;

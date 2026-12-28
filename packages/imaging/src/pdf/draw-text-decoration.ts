@@ -1,8 +1,24 @@
 import type { PDFPage } from 'pdf-lib';
-import { pushGraphicsState, popGraphicsState, translate, rotateDegrees, scale } from 'pdf-lib';
+import {
+  pushGraphicsState,
+  popGraphicsState,
+  translate,
+  rotateDegrees,
+  scale,
+  rectangle,
+  fill,
+} from 'pdf-lib';
 import type { CMYKColor } from './draw-border.js';
-import { MM_TO_PT, toPdfTargetColor, type PdfColorTargetSpace } from './pdf-units.js';
-import { buildOpacityGraphicsStateOperator } from './opacity-gs.js';
+import {
+  MM_TO_PT,
+  toPdfTargetColor,
+  emitFillColorOps,
+  isResolvedOverprint,
+  getResolvedOverprintMode,
+  type PdfColorTargetSpace,
+} from './pdf-units.js';
+import type { ResolvedPdfColor, PdfColorSpaceRegistry } from './spot-color-space.js';
+import { buildOverprintGraphicsStateOperator } from './overprint-gs.js';
 
 /**
  * 텍스트 장식선(밑줄/취소선) 세그먼트 (절대 mm 좌표).
@@ -31,6 +47,9 @@ export type TextDecoration = {
 
   /** 선 색상 (CMYK) */
   color: CMYKColor;
+
+  /** 해소된 별색/프로세스 색상 (원시 오퍼레이터 경로). */
+  resolvedColor?: ResolvedPdfColor;
 };
 
 /**
@@ -44,6 +63,8 @@ export type DrawTextDecorationsConfig = {
   rotation?: number;
   /** 객체 불투명도 (0~1). 생략 또는 1이면 불투명 */
   opacity?: number;
+  /** 별색/DeviceN 색상 공간 등록을 위한 페이지 로컬 레지스트리. */
+  colorRegistry?: PdfColorSpaceRegistry;
 };
 
 /**
@@ -51,10 +72,8 @@ export type DrawTextDecorationsConfig = {
  *
  * `decorations`는 `TextFrameEngine._computeDecorations()`가 산출한 run 단위
  * 세그먼트(절대 mm 좌표)이며, 화면에서 그려지는 실제 선 div와 동일한 엔진 좌표다.
- * `y`는 지면 기준 절대 top(mm)이므로, PDF 좌하단 원점 기준으로 선의 **하단**
- * 은 `pdfHeightPt - (y + height) × MM_TO_PT`가 된다.
- *
- * 두께(`height`)가 0 이하인 세그먼트는 건너뛴다.
+ * 두께(`height`)가 0 이하인 세그먼트는 건너뛴다. 별색·오버프린트·반투명 세그먼트는
+ * 원시 오퍼레이터(`q → gs → cs/scn → re → f → Q`)로 개별 래핑한다.
  *
  * @param page - 장식선을 그릴 PDF 페이지 (`pdf-lib` `PDFPage`)
  * @param config - {@link DrawTextDecorationsConfig}
@@ -78,22 +97,18 @@ export const drawTextDecorations = (
   config: DrawTextDecorationsConfig,
 ): void => {
   if (config.decorations.length === 0) return;
-  const gsOp = buildOpacityGraphicsStateOperator(page, config.opacity);
-  if (gsOp) page.pushOperators(pushGraphicsState(), gsOp);
-  try {
   const { height: pdfHeightPt } = page.getSize();
 
-  // 회전 존재 (docs/ENGINE.md § 13.3): deco 원점도 T·로컬 — 밑줄은 글자와
-  // 같은 프레임에서 그려져야 하므로 translate(원점) → rotate(−θ) → 로컬 사각형.
-  // θ는 화면(y-down) 반시계 + 부호이므로 PDF(y-up)에서는 −θ가 된다.
-  // 회전 없으면 기존 경로 (byte-identical).
+  // 회전 존재 (docs/ENGINE.md § 13.3): deco 원점도 T·로컬.
   const rotationDeg = config.rotation;
   const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= 1e-9;
 
   for (const deco of config.decorations) {
     if (deco.height <= 0 || deco.width <= 0) continue;
 
-    const color = toPdfTargetColor(deco.color, config.targetColorSpace);
+    const resolved: ResolvedPdfColor =
+      deco.resolvedColor ?? { kind: 'cmyk', cmyk: deco.color };
+    if (resolved.kind === 'none') continue;
 
     const wPt = deco.width * MM_TO_PT;
     const hPt = deco.height * MM_TO_PT;
@@ -102,30 +117,60 @@ export const drawTextDecorations = (
     // PDF 좌하단 원점 — 선의 하단 = pdfHeightPt − (y + height)
     const yPt = pdfHeightPt - (deco.y + deco.height) * MM_TO_PT;
 
-    if (rotated) {
-      // deco 원점은 T·로컬(로컬 (0,0)의 P 좌표) — 로컬 rect는 화면 y-down 형태
-      // (원점 (0,0) = 로컬 좌상단)이므로 rotate(−θ) 뒤 scale(1, −1)로 프레임을
-      // 뒤집고 로컬 (0, −h)~(w, 0)에 배치한다. 앵커 = deco.y의 P 좌표(H − y).
-      page.pushOperators(
-        pushGraphicsState(),
-        translate(xPt, pdfHeightPt - yTopPt),
-        rotateDegrees(-rotationDeg),
-        scale(1, -1),
-      );
-      page.drawRectangle({ x: 0, y: -hPt, width: wPt, height: hPt, color });
-      page.pushOperators(popGraphicsState());
+    // 기존 경로(byte-identical): 순수 CMYK + 오버프린트 없음 + 불투명.
+    const isLegacy =
+      (deco.resolvedColor === undefined
+        || (deco.resolvedColor.kind === 'cmyk'
+          && deco.resolvedColor.overprint !== true
+          && deco.resolvedColor.overprintMode === undefined))
+      && (config.opacity === undefined || config.opacity >= 1);
+
+    if (isLegacy) {
+      const legacyColor =
+        deco.resolvedColor?.kind === 'cmyk' ? deco.resolvedColor.cmyk : deco.color;
+      const color = toPdfTargetColor(legacyColor, config.targetColorSpace);
+      if (rotated) {
+        page.pushOperators(
+          pushGraphicsState(),
+          translate(xPt, pdfHeightPt - yTopPt),
+          rotateDegrees(-rotationDeg),
+          scale(1, -1),
+        );
+        page.drawRectangle({ x: 0, y: -hPt, width: wPt, height: hPt, color });
+        page.pushOperators(popGraphicsState());
+        continue;
+      }
+
+      page.drawRectangle({ x: xPt, y: yPt, width: wPt, height: hPt, color });
       continue;
     }
 
-    page.drawRectangle({
-      x: xPt,
-      y: yPt,
-      width: wPt,
-      height: hPt,
-      color,
+    const fillColorOps = emitFillColorOps(page, resolved, config.colorRegistry, {
+      targetColorSpace: config.targetColorSpace,
     });
-  }
-  } finally {
-    if (gsOp) page.pushOperators(popGraphicsState());
+    if (fillColorOps === null) continue;
+
+    const gsOp = buildOverprintGraphicsStateOperator(page, {
+      fillOpacity: config.opacity,
+      strokeOpacity: config.opacity,
+      fillOverprint: isResolvedOverprint(resolved),
+      overprintMode: getResolvedOverprintMode(resolved),
+    });
+
+    page.pushOperators(
+      pushGraphicsState(),
+      ...(gsOp !== null ? [gsOp] : []),
+      ...fillColorOps,
+      ...(rotated
+        ? [
+            translate(xPt, pdfHeightPt - yTopPt),
+            rotateDegrees(-rotationDeg),
+            scale(1, -1),
+          ]
+        : []),
+      rectangle(rotated ? 0 : xPt, rotated ? -hPt : yPt, wPt, hPt),
+      fill(),
+      popGraphicsState(),
+    );
   }
 };

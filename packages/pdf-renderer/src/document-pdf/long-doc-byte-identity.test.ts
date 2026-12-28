@@ -41,8 +41,15 @@ const COLOR_SET = { black: { c: 0, m: 0, y: 0, k: 255 } };
 const ONE_PIXEL_PNG_DATA_URI =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
-/** 현재 파이프라인이 기존 문서에 산출하는 인쇄 데이터의 불변 SHA-256 (전 위 참조). */
-const GOLDEN_SHA256 = '1040bcd980628b86ef81334ad3924a1fc9cb47fb48cf67d4598e99a45cc85a77';
+/**
+ * 현재 파이프라인이 기존 문서에 산출하는 인쇄 데이터의 불변 SHA-256 (전 위 참조).
+ *
+ * Phase 2 색상 엔진이 기존 CMYK 문서에도 `colorSpec`/`backgroundColorSpec`/
+ * `outlineColorSpec` 등 출력용 해석 사양을 정당하게 방출하도록 확장되어
+ * 골든을 갱신했다(89,306 → 140,807 chars; Phase 3는 `extractPostData` 출력을
+ * 변경하지 않는다).
+ */
+const GOLDEN_SHA256 = '477216769823091934169f0dea2470eda3343d156ab7025731b6e66ab78f171a';
 
 const pageBase = {
   width: 210,
@@ -234,10 +241,10 @@ describe('legacy CTS document print byte-identity — long document features (§
     expect(pristine).toBe(passed);
   });
 
-  it('matches the current-engine golden SHA-256 (89,306 chars of page JSON)', async () => {
+  it('matches the current-engine golden SHA-256 (140,807 chars of page JSON)', async () => {
     const json = await extractJson(makeCtsLegacyDoc());
 
-    expect(json.length).toBe(89306);
+    expect(json.length).toBe(140807);
     expect(createHash('sha256').update(json).digest('hex')).toBe(GOLDEN_SHA256);
   });
 

@@ -10,6 +10,7 @@
  */
 
 import { createLogger, getTempDir } from '@publix/core';
+import type { InkManagerConfig } from '@publix/core';
 import { stat } from 'node:fs/promises';
 import {
   normalizeBookData,
@@ -26,9 +27,10 @@ import { extractPostData, type ExtractedSpreadRecord, type PagePostData } from '
 import { inlineImages } from '../document-pdf/inline-images.js';
 import type { PrintMarksOptions } from '../document-pdf/print-marks.js';
 import type { PdfLinkAnnotationSpec, PdfOutlineNodeSpec } from '../document-pdf/render-pdf.js';
-import { renderPdf } from '../document-pdf/render-pdf.js';
+import { collectPagePostDataArrays, renderPdf } from '../document-pdf/render-pdf.js';
 import { resolveColorSet } from '../document-pdf/resolve-color-set.js';
 import { parseRenderChunkPages } from '../document-pdf/utils.js';
+import { mergeInkManagers, resolveInkPlan, runWithIccProfilePath } from '../document-pdf/ink-plan/index.js';
 import type { ColorSet, FontEntry, RealImageInfo } from '../document-pdf/types.js';
 import type { Pdfx4Options } from '../document-pdf/pdfx4/types.js';
 import type { Pdfx1aOptions } from '../document-pdf/pdfx1a/types.js';
@@ -81,6 +83,8 @@ export type BookPdfProgress = {
  * @property outputMode - Optional override for page vs. spread output mode.
  * @property documentUids - Optional subset of book document UIDs to render (book folio numbering preserved).
  * @property onProgress - Optional callback invoked as each document completes.
+ * @property inkManager - Book-level Ink Manager override, applied over per-document configs (optional).
+ * @property enableExternalArtworkSpots - Enable placed-artwork spot preservation (DTP only; optional).
  */
 export type GenerateBookPdfInput = {
   dataSource: BookDataSourceAdapter;
@@ -92,6 +96,8 @@ export type GenerateBookPdfInput = {
   /** Optional subset of book document UIDs to render (book folio numbering preserved). */
   documentUids?: readonly string[];
   onProgress?: (progress: BookPdfProgress) => void;
+  inkManager?: InkManagerConfig;
+  enableExternalArtworkSpots?: boolean;
 };
 
 /**
@@ -499,13 +505,48 @@ export const generateBookPdf = async (
     }
   })();
 
+  // Materialize all page records (this also populates `linkAnnotations`,
+  // `outlines`, and `realImages` via the generator closure), resolve a single
+  // book-wide ink plan, then re-yield the buffered records to `renderPdf`.
+  const bufferedPages: (PagePostData | ExtractedSpreadRecord)[] = [];
+  for await (const record of pages) bufferedPages.push(record);
+
+  let bookInkManager: InkManagerConfig | undefined;
+  for (const entry of book.documents) {
+    if (!isRendered(entry.id)) continue;
+    const sourceDoc = docsById.get(entry.id);
+    if (sourceDoc !== undefined) bookInkManager = mergeInkManagers(bookInkManager, sourceDoc.inkManager);
+  }
+  const mergedInkManager = mergeInkManagers(bookInkManager, input.inkManager);
+
+  const spotColorPolicy: 'preserve' | 'convert-to-process' = input.pdfx !== undefined || input.pdfx1a !== undefined
+    ? (input.pdfx?.spotColorPolicy ?? input.pdfx1a?.spotColorPolicy ?? 'convert-to-process')
+    : 'preserve';
+  const pdfStandard = input.pdfx1a !== undefined ? 'PDFX1A' : input.pdfx !== undefined ? 'PDFX4' : 'NONE';
+  const pagePostDataArrays = collectPagePostDataArrays(bufferedPages);
+  const iccProfile = input.pdfx?.outputIntent.iccProfile ?? input.pdfx1a?.outputIntent.iccProfile;
+  const resolvePlan = (iccPath?: string) => resolveInkPlan({
+    pages: pagePostDataArrays,
+    ...(mergedInkManager !== undefined && { inkManager: mergedInkManager }),
+    spotColorPolicy,
+    pdfStandard,
+    ...(iccPath !== undefined && { outputIntentIccPath: iccPath }),
+  });
+  const inkPlan = iccProfile !== undefined
+    ? await runWithIccProfilePath(iccProfile, resolvePlan)
+    : await resolvePlan();
+
   const outputDir = await getTempDir();
   const renderChunkPages = parseRenderChunkPages();
   const rendered = await renderPdf({
-    pages,
+    pages: (async function* () {
+      for (const record of bufferedPages) yield record;
+    })(),
     fonts,
     realImages,
     outputDir,
+    inkPlan,
+    ...(input.enableExternalArtworkSpots !== undefined && { enableExternalArtworkSpots: input.enableExternalArtworkSpots }),
     ...(renderChunkPages !== undefined && { chunkPages: renderChunkPages }),
     ...(input.printMarks !== undefined && { printMarks: input.printMarks }),
     ...(input.pdfx !== undefined && { pdfx: input.pdfx }),

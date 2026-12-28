@@ -1,7 +1,6 @@
 import {
   LineCapStyle,
   LineJoinStyle,
-  PDFOperator,
   closePath,
   fill,
   lineTo,
@@ -11,19 +10,25 @@ import {
   rotateDegrees,
   scale,
   setDashPattern,
-  setFillingColor,
   setLineCap,
   setLineJoin,
   setLineWidth,
-  setStrokingColor,
   stroke,
   translate,
 } from 'pdf-lib';
-import type { PDFPage } from 'pdf-lib';
+import type { PDFPage, PDFOperator } from 'pdf-lib';
 import type { CMYKColor } from './draw-border.js';
 import { buildEllipsePdfPathOps } from './ellipse-path.js';
-import { MM_TO_PT, toPdfTargetColor, type PdfColorTargetSpace } from './pdf-units.js';
-import { buildOpacityGraphicsStateOperator } from './opacity-gs.js';
+import {
+  MM_TO_PT,
+  emitFillColorOps,
+  emitStrokeColorOps,
+  isResolvedOverprint,
+  getResolvedOverprintMode,
+  type PdfColorTargetSpace,
+} from './pdf-units.js';
+import type { ResolvedPdfColor, PdfColorSpaceRegistry } from './spot-color-space.js';
+import { buildOverprintGraphicsStateOperator } from './overprint-gs.js';
 
 export type PdfLineStrokeStyle = 'solid' | 'dotted' | 'dashed' | 'dash-dot' | 'double';
 export type PdfLineCap = 'butt' | 'round' | 'square';
@@ -60,6 +65,10 @@ export type DrawLineConfig = {
   rotation?: number;
   /** 객체 불투명도 (0~1). 생략 또는 1이면 불투명 */
   opacity?: number;
+  /** 해소된 별색/프로세스 색상 (원시 오퍼레이터 경로). */
+  resolvedColor?: ResolvedPdfColor;
+  /** 별색/DeviceN 색상 공간 등록을 위한 페이지 로컬 레지스트리. */
+  colorRegistry?: PdfColorSpaceRegistry;
 };
 
 type ArrowPrimitivePt =
@@ -212,7 +221,29 @@ const computeArrowheadPt = (
 };
 
 /**
- * 독립 직선(`shape === 'line'`)을 CMYK 벡터 연산자로 PDF 페이지에 그린다.
+ * 독립 직선(`shape === 'line'`)을 벡터 연산자로 PDF 페이지에 그린다.
+ *
+ * 순수 CMYK + 오버프린트 없음 + 불투명이면 기존 `setStrokingColor`/`setFillingColor`
+ * 오퍼레이터를 그대로 사용(byte-identical)하며, 별색·오버프린트·반투명이면 원시
+ * 색상 오퍼레이터(`cs`/`scn`/`CS`/`SCN`)와 통합 ExtGState(`gs`)를 사용한다.
+ *
+ * @param page - 대상 PDF 페이지 (`pdf-lib` `PDFPage`)
+ * @param config - {@link DrawLineConfig}
+ * @returns {void}
+ *
+ * @example
+ * ```ts
+ * drawLine(page, {
+ *   rect: { x: 10, y: 20, width: 50, height: 1 },
+ *   color: { c: 0, m: 255, y: 255, k: 0 },
+ *   strokeWidth: 1,
+ *   strokeStyle: 'solid',
+ *   lineCap: 'round',
+ *   startArrow: 'none',
+ *   endArrow: 'none',
+ *   arrowScale: 1,
+ * });
+ * ```
  */
 export const drawLine = (page: PDFPage, config: DrawLineConfig): void => {
   const {
@@ -237,17 +268,35 @@ export const drawLine = (page: PDFPage, config: DrawLineConfig): void => {
   const cxPt = wPt / 2;
   const cyPt = hPt / 2;
   const tPt = Math.max(strokeWidth, MIN_LINE_STROKE_MM) * MM_TO_PT;
-  const pdfColor = toPdfTargetColor(color, config.targetColorSpace);
+
+  const resolved: ResolvedPdfColor =
+    config.resolvedColor ?? { kind: 'cmyk', cmyk: color };
+  if (resolved.kind === 'none') return;
+
+  const fillColorOps = emitFillColorOps(page, resolved, config.colorRegistry, {
+    targetColorSpace: config.targetColorSpace,
+  });
+  const strokeColorOps = emitStrokeColorOps(page, resolved, config.colorRegistry, {
+    targetColorSpace: config.targetColorSpace,
+  });
+  if (fillColorOps === null || strokeColorOps === null) return;
+
+  const gsOp = buildOverprintGraphicsStateOperator(page, {
+    fillOpacity: config.opacity,
+    strokeOpacity: config.opacity,
+    fillOverprint: isResolvedOverprint(resolved),
+    strokeOverprint: isResolvedOverprint(resolved),
+    overprintMode: getResolvedOverprintMode(resolved),
+  });
 
   const startPrim = computeArrowheadPt(startArrow, strokeWidth, arrowScale, 0, cyPt, -1);
   const endPrim = computeArrowheadPt(endArrow, strokeWidth, arrowScale, wPt, cyPt, 1);
   const x1Pt = startPrim?.trimPt ?? 0;
   const x2Pt = wPt - (endPrim?.trimPt ?? 0);
 
-  const gsOp = buildOpacityGraphicsStateOperator(page, config.opacity);
   const ops: PDFOperator[] = [
     pushGraphicsState(),
-    ...(gsOp ? [gsOp] : []),
+    ...(gsOp !== null ? [gsOp] : []),
     translate(xPt + cxPt, pageHeight - (yPt + cyPt)),
     ...(rotation !== 0 ? [rotateDegrees(-rotation)] : []),
     scale(1, -1),
@@ -256,7 +305,7 @@ export const drawLine = (page: PDFPage, config: DrawLineConfig): void => {
 
   // 1. 선 본체 스트로크 (트리밍 후 유효 길이가 남아 있을 때만)
   if (x2Pt > x1Pt + 1e-3) {
-    ops.push(setStrokingColor(pdfColor));
+    ops.push(...strokeColorOps);
     ops.push(setLineCap(toPdfLineCap(lineCap)));
 
     if (strokeStyle === 'double') {
@@ -292,7 +341,7 @@ export const drawLine = (page: PDFPage, config: DrawLineConfig): void => {
     if (prim.kind === 'polygon') {
       const [first, ...rest] = prim.points;
       if (!first) continue;
-      ops.push(setFillingColor(pdfColor));
+      ops.push(...fillColorOps);
       ops.push(moveTo(first.x, first.y));
       for (const p of rest) {
         ops.push(lineTo(p.x, p.y));
@@ -302,7 +351,7 @@ export const drawLine = (page: PDFPage, config: DrawLineConfig): void => {
     } else if (prim.kind === 'polyline') {
       const [first, ...rest] = prim.points;
       if (!first) continue;
-      ops.push(setStrokingColor(pdfColor));
+      ops.push(...strokeColorOps);
       ops.push(setLineWidth(prim.strokeWidthPt));
       ops.push(setLineCap(toPdfLineCap(prim.lineCap)));
       ops.push(setLineJoin(LineJoinStyle.Round));
@@ -319,11 +368,11 @@ export const drawLine = (page: PDFPage, config: DrawLineConfig): void => {
         prim.r * 2,
       );
       if (prim.filled) {
-        ops.push(setFillingColor(pdfColor));
+        ops.push(...fillColorOps);
         ops.push(...ellipseOps);
         ops.push(fill());
       } else {
-        ops.push(setStrokingColor(pdfColor));
+        ops.push(...strokeColorOps);
         ops.push(setLineWidth(prim.strokeWidthPt));
         ops.push(...ellipseOps);
         ops.push(stroke());

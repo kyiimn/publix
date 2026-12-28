@@ -509,7 +509,180 @@ def main() -> int:
         )
         print("PASS [13/13]: X1A-I01/I02 DeviceGray Separation fallback & C0/C1/N verified")
 
-    print("WU-13 PDF/X-1a 13-SCENARIO REGRESSION: ALL PASSED")
+        # --- WU-SC03-05: renderPdf spot / DeviceN / overprint / transparency ---
+
+        def tiffsep_plates(pdf_path: str, tag: str) -> list[str]:
+            d = os.path.join(tmp, f"{tag}_sep")
+            os.makedirs(d, exist_ok=True)
+            subprocess.run(
+                ["gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=tiffsep", "-r72",
+                 f"-sOutputFile={os.path.join(d, 'p.tif')}", pdf_path],
+                check=True,
+            )
+            return sorted(os.listdir(d)), d
+
+        # Scenario 14: input DeviceN/NChannel (process + spot) Type 4 tint +
+        # transparency -> preserved output with valid /Attributes.
+        tint4_dn = (
+            b"{ 8 index 8 index 8 index 8 index "
+            b"4 index 1 mul add 3 index 0.8 mul add }"
+        )
+        s14 = (
+            b"/CS_DN cs 0.1 0.2 0.3 0.4 0.5 scn 0 0 100 100 re f\n"
+            b"/GS1 gs 0 1 0 0 k 20 20 60 60 re f\n"
+        )
+        pdf14 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ColorSpace << /CS_DN 5 0 R >> /ExtGState << /GS1 8 0 R >> >> "
+            b"/Contents 4 0 R >>",
+            stream_obj(s14),
+            b"[/DeviceN [/Cyan /Magenta /Yellow /Black /PANTONE#20185#20C] "
+            b"/DeviceCMYK 6 0 R << /Subtype /NChannel "
+            b"/Colorants << /PANTONE#20185#20C [/Separation /PANTONE#20185#20C /DeviceCMYK 7 0 R] >> "
+            b"/Process << /ColorSpace /DeviceCMYK /Components [/Cyan /Magenta /Yellow /Black] >> >>]",
+            stream_obj(tint4_dn, b"/FunctionType 4 /Domain [0 1 0 1 0 1 0 1 0 1] /Range [0 1 0 1 0 1 0 1]"),
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0.8 0] /N 1 >>",
+            b"<< /Type /ExtGState /ca 0.5 >>",
+        ])
+        r, out14 = run_flatten(bin_path, tmp, "s14_devicen_nchannel", pdf14, ["--spot-policy", "preserve"])
+        assert r.returncode == 0, f"S14 failed: {r.stderr}"
+        q14 = check_x1a_clean(tmp, "s14_devicen_nchannel", out14)
+        assert b"/Subtype /NChannel" in q14, "S14: missing /Subtype /NChannel"
+        assert b"/Colorants" in q14 and b"/Process" in q14 and b"/Components" in q14, \
+            "S14: missing /Attributes keys"
+        m14 = re.search(rb"%% Contents for page 1\n.*?stream\n(.*?)\nendstream", q14, re.S)
+        assert m14 and re.search(
+            rb"/[A-Za-z0-9]+ cs\s+[\d.]+\s+[\d.]+\s+[\d.]+\s+[\d.]+\s+[\d.]+\s+scn",
+            m14.group(1),
+        ), f"S14: expected 5-operand scn in content: {m14.group(1) if m14 else b''!r}"
+        plates14, _ = tiffsep_plates(out14, "s14")
+        assert any("PANTONE 185 C" in p for p in plates14), f"S14 missing spot plate: {plates14}"
+        for c in ("Cyan", "Magenta", "Yellow", "Black"):
+            assert any(c in p and not p.startswith("p.") for p in plates14), f"S14 missing {c} plate"
+        print("PASS [14/18]: DeviceN/NChannel process+spot Type 4 preserve + /Attributes")
+
+        # Scenario 15: spot-only DeviceN [/SpotGold /SpotSilver] + transparency.
+        tint4_so = b"{ 1 index 0.8 mul exch 1 index 0.6 mul exch 0 }"
+        s15 = (
+            b"/CS_DN cs 0.6 0.4 scn 0 0 100 100 re f\n"
+            b"/GS1 gs 0 1 0 0 k 20 20 60 60 re f\n"
+        )
+        pdf15 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ColorSpace << /CS_DN 5 0 R >> /ExtGState << /GS1 9 0 R >> >> "
+            b"/Contents 4 0 R >>",
+            stream_obj(s15),
+            b"[/DeviceN [/SpotGold /SpotSilver] /DeviceCMYK 6 0 R << /Subtype /DeviceN "
+            b"/Colorants << /SpotGold [/Separation /SpotGold /DeviceCMYK 7 0 R] "
+            b"/SpotSilver [/Separation /SpotSilver /DeviceCMYK 8 0 R] >> >>]",
+            stream_obj(tint4_so, b"/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1 0 1]"),
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 0.8 0.6 0] /N 1 >>",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 0 0 0.9] /N 1 >>",
+            b"<< /Type /ExtGState /ca 0.5 >>",
+        ])
+        r, out15 = run_flatten(bin_path, tmp, "s15_devicen_spotonly", pdf15, ["--spot-policy", "preserve"])
+        assert r.returncode == 0, f"S15 failed: {r.stderr}"
+        q15 = check_x1a_clean(tmp, "s15_devicen_spotonly", out15)
+        assert b"/Subtype /DeviceN" in q15, "S15: missing /Subtype /DeviceN"
+        assert re.search(
+            rb"\[\s*/DeviceN\s*\[\s*/SpotGold\s*/SpotSilver\s*\]", q15
+        ), "S15: spot-only DeviceN [/SpotGold /SpotSilver] not emitted"
+        assert b"/Colorants" in q15, "S15: missing /Colorants"
+        plates15, _ = tiffsep_plates(out15, "s15")
+        assert any("SpotGold" in p for p in plates15), f"S15 missing SpotGold: {plates15}"
+        assert any("SpotSilver" in p for p in plates15), f"S15 missing SpotSilver: {plates15}"
+        print("PASS [15/18]: spot-only DeviceN [/SpotGold /SpotSilver] /Subtype /DeviceN")
+
+        # Scenario 16: overprint /op true /OP true /OPM 1 survives scrub with spot.
+        s16 = (
+            b"1 0 0 0 k 0 0 100 100 re f\n"
+            b"/GS1 gs /CS1 cs 1 scn 0 0 100 100 re f\n"
+        )
+        pdf16 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ColorSpace << /CS1 5 0 R >> /ExtGState << /GS1 6 0 R >> >> "
+            b"/Contents 4 0 R >>",
+            stream_obj(s16),
+            b"[/Separation /PANTONE#20185#20C /DeviceCMYK 7 0 R]",
+            b"<< /Type /ExtGState /op true /OP true /OPM 1 >>",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0.8 0] /N 1 >>",
+        ])
+        r, out16 = run_flatten(bin_path, tmp, "s16_overprint_spot", pdf16, ["--spot-policy", "preserve"])
+        assert r.returncode == 0, f"S16 failed: {r.stderr}"
+        q16 = check_x1a_clean(tmp, "s16_overprint_spot", out16)
+        assert b"/op true" in q16 and b"/OP true" in q16 and b"/OPM 1" in q16, \
+            "S16: overprint keys not preserved"
+        plates16, _ = tiffsep_plates(out16, "s16")
+        assert any("PANTONE 185 C" in p for p in plates16), f"S16 missing spot plate: {plates16}"
+        print("PASS [16/18]: overprint /op /OP /OPM 1 survives with spot")
+
+        # Scenario 17: renderPdf canonical inline `/Separation` Type 2 shape +
+        # tiffsep spot plate density.
+        s17 = (
+            b"1 0 0 0 k 0 0 100 100 re f\n"
+            b"/GS1 gs /CS1 cs 0.5 scn 0 0 100 100 re f\n"
+        )
+        pdf17 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ColorSpace << /CS1 5 0 R >> /ExtGState << /GS1 6 0 R >> >> "
+            b"/Contents 4 0 R >>",
+            stream_obj(s17),
+            b"[/Separation /PANTONE#20185#20C /DeviceCMYK "
+            b"<< /FunctionType 2 /Domain [0 1] /N 1 /C0 [0 0 0 0] /C1 [0 1 0.8 0] >>]",
+            b"<< /Type /ExtGState /ca 0.5 >>",
+        ])
+        r, out17 = run_flatten(bin_path, tmp, "s17_canonical_sep", pdf17, ["--spot-policy", "preserve"])
+        assert r.returncode == 0, f"S17 failed: {r.stderr}"
+        q17 = check_x1a_clean(tmp, "s17_canonical_sep", out17)
+        assert b"/DeviceN" in q17, "S17: canonical inline Separation not preserved as /DeviceN"
+        plates17, d17 = tiffsep_plates(out17, "s17")
+        spot_file = next((p for p in plates17 if "PANTONE 185 C" in p), None)
+        assert spot_file is not None, f"S17 missing spot plate: {plates17}"
+        from PIL import Image
+        spot_img = Image.open(os.path.join(d17, spot_file)).convert("L")
+        mx = max(spot_img.getdata())
+        assert mx > 0, f"S17 spot plate empty (spot lost): max={mx}"
+        print(f"PASS [17/18]: canonical inline /Separation Type 2 (spot plate max={mx}/255)")
+
+        # Scenario 18: spot text (translucent) + a translucent shape on the same
+        # page — transparency flattening preserves the spot text.
+        s18 = (
+            b"1 0 0 0 k 0 0 200 100 re f\n"
+            b"/GS2 gs /CS_SPOT cs 1 scn BT /F1 24 Tf 1 0 0 1 20 40 Tm (SPOT) Tj ET\n"
+            b"/GS1 gs 0 1 0 0 k 150 10 40 80 re f\n"
+        )
+        pdf18 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] "
+            b"/Resources << /ExtGState << /GS1 5 0 R /GS2 6 0 R >> /Font << /F1 7 0 R >> "
+            b"/ColorSpace << /CS_SPOT 8 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s18),
+            b"<< /Type /ExtGState /ca 0.5 >>",
+            b"<< /Type /ExtGState /ca 0.7 >>",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            b"[/Separation /PANTONE#20185#20C /DeviceCMYK 9 0 R]",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0.8 0] /N 1 >>",
+        ])
+        r, out18 = run_flatten(bin_path, tmp, "s18_spot_text_transp", pdf18, ["--spot-policy", "preserve"])
+        assert r.returncode == 0, f"S18 failed: {r.stderr}"
+        q18 = check_x1a_clean(tmp, "s18_spot_text_transp", out18)
+        m18 = re.search(rb"%% Contents for page 1\n.*?stream\n(.*?)\nendstream", q18, re.S)
+        assert m18, "S18: missing page 1 content stream"
+        c18 = m18.group(1)
+        assert b" scn" in c18 and b" Tj" in c18, f"S18: spot text lost: {c18!r}"
+        assert b"/Separation" in q18, "S18: spot Separation resource lost"
+        print("PASS [18/18]: spot text under translucent shape (transparency flattened)")
+
+    print("WU-13 PDF/X-1a 18-SCENARIO REGRESSION: ALL PASSED")
     return 0
 
 

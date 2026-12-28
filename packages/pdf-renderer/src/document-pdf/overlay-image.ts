@@ -1,9 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import type { PrintPostDataRect } from 'layout-element/engine';
 import { PDFDocument, PDFPage, pushGraphicsState, popGraphicsState, translate, rotateDegrees, clip, endPath } from 'pdf-lib';
-import { createLogger } from '@publix/core';
-import { buildRoundedRectPdfPathOps, buildEllipsePdfPathOps, cornerRadiiMmToPt, buildOpacityGraphicsStateOperator, type PdfCornerRadiiPt, type CornerRadiiMm, type Pdfx4ArtworkOptions } from '@publix/imaging';
+import { createLogger, type PrintColorSpec } from '@publix/core';
+import { buildRoundedRectPdfPathOps, buildEllipsePdfPathOps, cornerRadiiMmToPt, buildOpacityGraphicsStateOperator, buildOverprintGraphicsStateOperator, type PdfCornerRadiiPt, type CornerRadiiMm, type Pdfx4ArtworkOptions } from '@publix/imaging';
 import { imageToPdfSnippet } from './image-to-pdf-snippet.js';
+import type { ResolvedInkPlan } from './ink-plan/index.js';
 import { MM_TO_PT } from './print-marks.js';
 import { ROTATION_EPSILON_DEG, quietUnlinkAsync } from './utils.js';
 
@@ -46,6 +47,10 @@ type OverlayConfig = {
   opacity?: number;
   /** PDF/X-4 artwork conversion and lint options. */
   artwork?: { pdfx4: Pdfx4ArtworkOptions };
+  /** Document-wide ink plan forwarded to {@link imageToPdfSnippet} (DTP artwork spot rewrite). */
+  inkPlan?: ResolvedInkPlan;
+  /** DTP spot colourization of grayscale/1-bit bitmap sources (DTP image colourise). */
+  colorizeColorSpec?: PrintColorSpec;
 };
 
 /**
@@ -94,6 +99,8 @@ export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> =>
     }, {
       skipPathExtraction: config.skipPathExtraction ?? false,
       ...(config.artwork !== undefined && { artwork: config.artwork }),
+      ...(config.inkPlan !== undefined && { inkPlan: config.inkPlan }),
+      ...(config.colorizeColorSpec !== undefined && { colorizeColorSpec: config.colorizeColorSpec }),
     });
 
     const snippetBuffer = await readFile(snippetPath);
@@ -121,7 +128,22 @@ export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> =>
     const ellipseClip = config.clipShape === 'ellipse';
     const hasClip = ellipseClip || hasClipRadius;
 
-    const gsOp = buildOpacityGraphicsStateOperator(page, config.opacity);
+    const resolvedColorize = config.colorizeColorSpec !== undefined && config.inkPlan !== undefined
+      ? config.inkPlan.resolveSpec(config.colorizeColorSpec)
+      : undefined;
+    const colorizeOverprint = resolvedColorize !== undefined
+      && resolvedColorize.kind !== 'none'
+      && resolvedColorize.kind !== 'paper'
+      && resolvedColorize.overprint === true;
+    const colorizeOverprintMode = colorizeOverprint ? resolvedColorize.overprintMode : undefined;
+
+    const gsOp = colorizeOverprint
+      ? buildOverprintGraphicsStateOperator(page, {
+          ...(config.opacity !== undefined && { fillOpacity: config.opacity, strokeOpacity: config.opacity }),
+          fillOverprint: true,
+          overprintMode: colorizeOverprintMode ?? 1,
+        })
+      : buildOpacityGraphicsStateOperator(page, config.opacity);
     const rotationDeg = config.rotation;
     const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= ROTATION_EPSILON_DEG;
     const needsGraphicsState = rotated || hasClip || gsOp !== null;

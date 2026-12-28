@@ -2,7 +2,26 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { createLogger } from '@publix/core';
-import { drawBorder, drawBackground, drawLine, drawTableBorderEdges, drawDiagonals, drawTextDecorations, drawColumnRules, buildOpacityGraphicsStateOperator, getIccProfileId, toPdfTargetColor, type PdfColorTargetSpace } from '@publix/imaging';
+import type { InkManagerConfig, PrintColorSpec } from '@publix/core';
+import {
+  drawBorder,
+  drawBackground,
+  drawLine,
+  drawTableBorderEdges,
+  drawDiagonals,
+  drawTextDecorations,
+  drawColumnRules,
+  buildOpacityGraphicsStateOperator,
+  buildOverprintGraphicsStateOperator,
+  createPdfColorSpaceRegistry,
+  emitFillColorOps,
+  emitStrokeColorOps,
+  getIccProfileId,
+  toPdfTargetColor,
+  type PdfColorSpaceRegistry,
+  type PdfColorTargetSpace,
+  type ResolvedPdfColor,
+} from '@publix/imaging';
 import {
   PDFArray,
   PDFDict,
@@ -68,6 +87,7 @@ import {
 } from './flatten-pdf.js';
 import { assertValidPdfx1aOutputIntent, stampPdfx1a } from './pdfx1a/stamp-pdfx1a.js';
 import { validatePdfx1a, formatPdfx1aViolations } from './pdfx1a/validate-pdfx1a.js';
+import { resolveInkPlan, runWithIccProfilePath, type ResolvedInkPlan } from './ink-plan/index.js';
 import {
   DEFAULT_PDFX1A_VERSION,
   PDFX1A_FLATTEN_TIMEOUT_MS,
@@ -109,6 +129,25 @@ export type RenderPdfOptions = {
   pdfx?: Pdfx4Options;
   /** PDF/X-1a:2001 output options (mutually exclusive with `pdfx`). */
   pdfx1a?: Pdfx1aOptions;
+  /**
+   * Pre-resolved document-wide ink plan. When provided, `pages` is consumed
+   * streaming as before. When omitted, `pages` is materialized once and a plan
+   * is resolved via {@link resolveInkPlan} (using `inkManager`, `pdfx`/`pdfx1a`
+   * spot policy, and the OutputIntent ICC when present).
+   */
+  inkPlan?: ResolvedInkPlan;
+  /**
+   * Document-level Ink Manager configuration used when resolving an ink plan
+   * (ignored when `inkPlan` is supplied directly).
+   */
+  inkManager?: InkManagerConfig;
+  /**
+   * Enables spot-colour preservation for placed external artwork (DTP only).
+   * The actual artwork wiring (PSD/TIFF/PDF/EPS spot channel extraction and
+   * re-writing) is applied by downstream units; this flag is forwarded for that
+   * contract and has no effect on the native object path.
+   */
+  enableExternalArtworkSpots?: boolean;
 };
 
 export type PdfOutlineNodeSpec = {
@@ -166,6 +205,21 @@ type Pdfx4RenderContext = {
 type Pdfx4TextContext = {
   context: Pdfx4RenderContext;
   charSets: Map<PDFFont, ReadonlySet<number>>;
+};
+
+/**
+ * Per-page ink rendering context threaded into the draw pipeline.
+ *
+ * `inkPlan` is the resolved document-wide ink plan, `colorRegistry` is the
+ * page-local colour-space registry (shared across all items on the page), and
+ * `targetColorSpace` is the OutputIntent colour space used for process colours.
+ */
+type PageInkContext = {
+  inkPlan: ResolvedInkPlan;
+  colorRegistry: PdfColorSpaceRegistry;
+  targetColorSpace: OutputIntentColorSpace;
+  /** True when `options.enableExternalArtworkSpots` was set (DTP external-artwork spot wiring). */
+  enableExternalArtworkSpots: boolean;
 };
 
 const buildFontKey = (family: string): FontKey => family;
@@ -494,16 +548,62 @@ const drawSingleGlyph = (
 type SourceColor = { c: number; m: number; y: number; k: number };
 
 /**
+ * Returns `true` when a resolved colour explicitly requests overprint.
+ *
+ * @param color - Fully-resolved PDF colour.
+ * @returns `true` when `overprint === true` on an overprint-capable kind.
+ * @throws This function does not throw.
+ */
+const resolvedOverprint = (color: ResolvedPdfColor | undefined): boolean =>
+  color !== undefined
+  && (color.kind === 'cmyk' || color.kind === 'registration' || color.kind === 'separation' || color.kind === 'devicen')
+  && color.overprint === true;
+
+/**
+ * Extracts the overprint mode (`0 | 1`) carried by a resolved colour.
+ *
+ * @param color - Fully-resolved PDF colour.
+ * @returns Overprint mode, or `undefined` for non-overprint-capable kinds.
+ * @throws This function does not throw.
+ */
+const resolvedOverprintMode = (color: ResolvedPdfColor | undefined): 0 | 1 | undefined => {
+  if (color === undefined) return undefined;
+  return color.kind === 'cmyk' || color.kind === 'registration' || color.kind === 'separation' || color.kind === 'devicen'
+    ? color.overprintMode
+    : undefined;
+};
+
+/**
+ * Returns `true` when a resolved colour is a plain process CMYK with no
+ * overprint, so it can reuse the legacy CMYK drawing path byte-identically.
+ *
+ * @param color - Fully-resolved PDF colour.
+ * @returns `true` for `{ kind: 'cmyk', overprint !== true, overprintMode === undefined }`.
+ * @throws This function does not throw.
+ */
+const isLegacyProcessColor = (color: ResolvedPdfColor): boolean =>
+  color.kind === 'cmyk' && color.overprint !== true && color.overprintMode === undefined;
+
+/**
  * Creates colour-operator emitters bound to an OutputIntent colour space so
  * rendered CMYK `ColorSet` values are emitted in CMYK, Gray, or RGB without
  * introducing prohibited device colour operators.
  *
+ * The optional ink context supplies the per-page target colour space (its
+ * `targetColorSpace` wins over `colorSpace`); the raw text-drawing path resolves
+ * spot colours via `emitFillColorOps`/`emitStrokeColorOps`. Omitting `ink`
+ * preserves the legacy CMYK-only behaviour.
+ *
  * @param colorSpace - OutputIntent colour space family.
+ * @param ink - Optional per-page ink context (ink plan + colour-space registry + target space).
  * @returns Fill/stroke operator factory plus pdf-lib colour converter.
  * @throws This function does not throw.
  */
-export const createColorEmitter = (colorSpace: OutputIntentColorSpace) => {
-  const targetColorSpace: PdfColorTargetSpace = colorSpace;
+export const createColorEmitter = (
+  colorSpace: OutputIntentColorSpace,
+  ink?: PageInkContext,
+) => {
+  const targetColorSpace: PdfColorTargetSpace = ink?.targetColorSpace ?? colorSpace;
   return {
     targetColorSpace,
     color: (color: SourceColor): Color => toPdfTargetColor(color, targetColorSpace),
@@ -517,12 +617,19 @@ export const createColorEmitter = (colorSpace: OutputIntentColorSpace) => {
  * synthetic bold/italic, width ratio, outline 2-pass rendering, and PDF/X-4
  * missing-glyph policy enforcement.
  *
+ * When `ink` is supplied, characters carrying a `colorSpec`/`outlineColorSpec`
+ * are resolved through the ink plan and drawn with raw colour operators
+ * (`cs`/`scn`/`CS`/`SCN`) plus optional per-glyph overprint `gs`. Characters
+ * without a spec, and plain process CMYK specs, keep the legacy byte-identical
+ * path.
+ *
  * @param page - Target PDF page.
  * @param cache - Embedded font cache.
  * @param chars - Positioned glyph entries emitted by `extractPostData`.
  * @param rotationDeg - Optional frame rotation angle in degrees.
  * @param opacity - Optional frame opacity (`0..1`).
  * @param x4 - Optional PDF/X-4 text context.
+ * @param ink - Optional resolved ink plan + page colour-space registry.
  * @returns Nothing.
  * @throws {Error} When a visible glyph is missing in PDF/X-4 `error` policy or
  *   when no fonts are embedded.
@@ -534,11 +641,14 @@ const drawTextFrameChars = (
   rotationDeg?: number,
   opacity?: number,
   x4?: Pdfx4TextContext,
+  ink?: PageInkContext,
 ): void => {
   const gsOp = buildOpacityGraphicsStateOperator(page, opacity);
   if (gsOp) page.pushOperators(pushGraphicsState(), gsOp);
   try {
-    const emitter = createColorEmitter(x4?.context.outputIntentColorSpace ?? 'CMYK');
+    const targetColorSpace = ink?.targetColorSpace ?? x4?.context.outputIntentColorSpace ?? 'CMYK';
+    const colorRegistry = ink?.colorRegistry;
+    const emitter = createColorEmitter(targetColorSpace, ink);
     const { height: pdfHeightPt } = page.getSize();
     // 계약 (docs/ENGINE.md § 13.3): 회전 존재 시 char rect 원점도 T·로컬이고
     // 글자 각도는 엔트리 rotation 상속 — θ는 화면(y-down) 반시계 + 이므로
@@ -603,7 +713,86 @@ const drawTextFrameChars = (
       const outlinePt = c.outline * MM_TO_PT;
       const hasOutline = outlinePt > 0;
 
+      // 별색/DeviceN/등록색/오버프린트 해석 — spec이 있을 때만 해석해
+      // legacy 필드 전용 호출은 byte-identical을 유지한다.
+      const fillResolved = ink !== undefined && c.colorSpec !== undefined
+        ? ink.inkPlan.resolveSpec(c.colorSpec)
+        : undefined;
+      const outlineResolved = ink !== undefined && c.outlineColorSpec !== undefined
+        ? ink.inkPlan.resolveSpec(c.outlineColorSpec)
+        : undefined;
+      const needsRaw = (fillResolved !== undefined && !isLegacyProcessColor(fillResolved))
+        || (outlineResolved !== undefined && !isLegacyProcessColor(outlineResolved));
+
+      const rawFill: ResolvedPdfColor = fillResolved ?? { kind: 'cmyk', cmyk: c.color };
+      const rawOutline: ResolvedPdfColor = outlineResolved ?? { kind: 'cmyk', cmyk: c.outlineColor };
+      if (needsRaw && rawFill.kind === 'none' && (rawOutline.kind === 'none' || !hasOutline)) {
+        continue;
+      }
+
+      const drawRawGlyph = (gx: number, gy: number): void => {
+        const fontKey = getPageFontKey(page, font);
+        const encoded = font.encodeText(text);
+        page.pushOperators(
+          beginText(),
+          setFontAndSize(fontKey, fontSizePt),
+          setTextMatrix(1, 0, 0, 1, gx, gy),
+          showText(encoded),
+          endText(),
+        );
+      };
+
+      const emitRawStyledGlyph = (gx: number, gy: number): void => {
+        const fillOps = emitFillColorOps(page, rawFill, colorRegistry, { targetColorSpace });
+        const overprintMode = resolvedOverprintMode(rawFill) ?? resolvedOverprintMode(rawOutline);
+        const gsOverprint = buildOverprintGraphicsStateOperator(page, {
+          ...(resolvedOverprint(rawFill) ? { fillOverprint: true } : {}),
+          ...(resolvedOverprint(rawOutline) ? { strokeOverprint: true } : {}),
+          ...(overprintMode !== undefined ? { overprintMode } : {}),
+        });
+
+        page.pushOperators(pushGraphicsState());
+        if (gsOverprint !== null) page.pushOperators(gsOverprint);
+        try {
+          if (hasOutline) {
+            // Fill `none` with an outline draws only the outline pass; outline
+            // `none` draws only the fill pass — never emit a pass with a stale
+            // colour left over from the other pass.
+            const outlineNone = rawOutline.kind === 'none';
+            const fillNone = rawFill.kind === 'none';
+            if (!outlineNone) {
+              const outlineOps = emitStrokeColorOps(page, rawOutline, colorRegistry, { targetColorSpace });
+              page.pushOperators(setLineWidth(outlinePt));
+              if (outlineOps !== null) page.pushOperators(...outlineOps);
+              page.pushOperators(setTextRenderingMode(TextRenderingMode.Outline));
+              drawRawGlyph(gx, gy);
+            }
+            if (!fillNone) {
+              if (fillOps !== null) page.pushOperators(...fillOps);
+              page.pushOperators(setTextRenderingMode(TextRenderingMode.Fill));
+              drawRawGlyph(gx, gy);
+            }
+          } else if (isBold) {
+            const strokeOps = emitStrokeColorOps(page, rawFill, colorRegistry, { targetColorSpace });
+            page.pushOperators(setLineWidth(strokePt));
+            if (fillOps !== null) page.pushOperators(...fillOps);
+            if (strokeOps !== null) page.pushOperators(...strokeOps);
+            page.pushOperators(setTextRenderingMode(TextRenderingMode.FillAndOutline));
+            drawRawGlyph(gx, gy);
+          } else {
+            if (fillOps !== null) page.pushOperators(...fillOps);
+            drawRawGlyph(gx, gy);
+          }
+        } finally {
+          page.pushOperators(popGraphicsState());
+        }
+      };
+
       const emitStyledGlyph = (gx: number, gy: number): void => {
+        if (needsRaw) {
+          emitRawStyledGlyph(gx, gy);
+          return;
+        }
         if (hasOutline) {
           // 외곽선 2패스 — 브라우저 -webkit-text-stroke와 동일한 레이어링.
           // PDF Tr 2(FillAndStroke)는 stroke를 fill 위에 페인트하여 두꺼운 외곽선이
@@ -664,7 +853,11 @@ const drawTextFrameChars = (
           page.pushOperators(popGraphicsState());
         }
       } else {
-        drawSingleGlyph(page, font, text, xPt, yPt, fontSizePt, color, x4);
+        if (needsRaw) {
+          emitRawStyledGlyph(xPt, yPt);
+        } else {
+          drawSingleGlyph(page, font, text, xPt, yPt, fontSizePt, color, x4);
+        }
       }
     }
   } finally {
@@ -928,6 +1121,8 @@ type DrawPageContentOptions = {
   oyMm?: number;
   /** PDF/X-4 text/artwork context (optional). */
   x4?: Pdfx4TextContext;
+  /** Resolved ink plan + page colour-space registry (optional). */
+  ink?: PageInkContext;
 };
 
 /**
@@ -1050,6 +1245,8 @@ const withItemClipAsync = async (
  *
  * @param page - Target PDF page.
  * @param items - Ordered `PrintPostData` items for the current unit/page.
+ * @param targetColorSpace - Optional OutputIntent colour space.
+ * @param ink - Optional resolved ink plan + page colour-space registry.
  * @returns Resolves once all backgrounds are drawn.
  * @throws Propagates drawing errors from `@publix/imaging` helpers.
  */
@@ -1057,12 +1254,17 @@ const drawBackgroundItems = async (
   page: PDFPage,
   items: PrintPostData[],
   targetColorSpace?: PdfColorTargetSpace,
+  ink?: PageInkContext,
 ): Promise<void> => {
   for (const postItem of items) {
     const type = postItem.data.type;
     if (type === 'td') {
-      const { backgroundColor, backgroundOpacity, opacity, rect, rotation, clipRect } = postItem as PrintPostData<TableCellData>;
+      const { backgroundColor, backgroundOpacity, opacity, rect, rotation, clipRect, backgroundColorSpec } = postItem as PrintPostData<TableCellData>;
       if (backgroundColor !== undefined) {
+        const resolvedColor = ink !== undefined && backgroundColorSpec !== undefined
+          ? ink.inkPlan.resolveSpec(backgroundColorSpec)
+          : undefined;
+        if (resolvedColor?.kind === 'none') continue;
         const effectiveBgOpacity = (backgroundOpacity ?? 1) * (opacity ?? 1);
         withItemClip(page, clipRect, () => {
           drawBackground(page, {
@@ -1071,12 +1273,18 @@ const drawBackgroundItems = async (
             ...(effectiveBgOpacity < 1 && { opacity: effectiveBgOpacity }),
             ...(rotation !== undefined && { rotation }),
             ...(targetColorSpace !== undefined && { targetColorSpace }),
+            ...(resolvedColor !== undefined && { resolvedColor }),
+            ...(ink !== undefined && { colorRegistry: ink.colorRegistry }),
           });
         }, rotation);
       }
     } else if (type === 'frame') {
-      const { data: frameData, rect, backgroundColor, backgroundOpacity, opacity, rotation, clipRect } = postItem as PrintPostData<FrameData>;
+      const { data: frameData, rect, backgroundColor, backgroundOpacity, opacity, rotation, clipRect, backgroundColorSpec } = postItem as PrintPostData<FrameData>;
       if (backgroundColor !== undefined && frameData.shape !== 'line') {
+        const resolvedColor = ink !== undefined && backgroundColorSpec !== undefined
+          ? ink.inkPlan.resolveSpec(backgroundColorSpec)
+          : undefined;
+        if (resolvedColor?.kind === 'none') continue;
         const effectiveBgOpacity = (backgroundOpacity ?? 1) * (opacity ?? 1);
         withItemClip(page, clipRect, () => {
           if (frameData.shape === 'ellipse') {
@@ -1087,6 +1295,8 @@ const drawBackgroundItems = async (
               ...(rotation !== undefined && { rotation }),
               shape: 'ellipse',
               ...(targetColorSpace !== undefined && { targetColorSpace }),
+              ...(resolvedColor !== undefined && { resolvedColor }),
+              ...(ink !== undefined && { colorRegistry: ink.colorRegistry }),
             });
           } else {
             const effectiveRadii = resolveEffectiveCornerRadii(frameData.borderRadius, rect.width, rect.height);
@@ -1097,6 +1307,8 @@ const drawBackgroundItems = async (
               ...(rotation !== undefined && { rotation }),
               ...(hasNonZeroCornerRadius(effectiveRadii) && { borderRadius: effectiveRadii }),
               ...(targetColorSpace !== undefined && { targetColorSpace }),
+              ...(resolvedColor !== undefined && { resolvedColor }),
+              ...(ink !== undefined && { colorRegistry: ink.colorRegistry }),
             });
           }
         }, rotation);
@@ -1113,6 +1325,7 @@ const drawBackgroundItems = async (
  * @param items - Ordered `PrintPostData` items for the current unit/page.
  * @param realImages - Map of image IDs to resolved on-disk artwork metadata.
  * @param x4 - Optional PDF/X-4 text/artwork context.
+ * @param ink - Optional resolved ink plan + page colour-space registry (for image colourisation).
  * @returns Resolves once all images are overlaid.
  * @throws Propagates artwork detection, conversion, lint, or embedding errors.
  */
@@ -1122,10 +1335,11 @@ const drawImageItems = async (
   items: PrintPostData[],
   realImages: Map<string, RealImageInfo>,
   x4?: Pdfx4TextContext,
+  ink?: PageInkContext,
 ): Promise<void> => {
   for (const postItem of items) {
     if (postItem.data.type !== 'image') continue;
-    const { data, rect, rotation, clipBorderRadius, clipShape, opacity, clipRect } = postItem as PrintPostData<ImageData>;
+    const { data, rect, rotation, clipBorderRadius, clipShape, opacity, clipRect, colorizeColorSpec } = postItem as PrintPostData<ImageData>;
     if (data.id === undefined) continue;
     const realInfo = realImages.get(data.id);
     if (realInfo === undefined) continue;
@@ -1160,6 +1374,8 @@ const drawImageItems = async (
         ...(clipShape !== undefined && { clipShape }),
         ...(opacity !== undefined && { opacity }),
         skipPathExtraction: realInfo.skipPathExtraction,
+        ...(ink !== undefined && (ink.enableExternalArtworkSpots || colorizeColorSpec !== undefined) && { inkPlan: ink.inkPlan }),
+        ...(ink !== undefined && colorizeColorSpec !== undefined && { colorizeColorSpec }),
         ...(x4 !== undefined && {
           artwork: {
             pdfx4: {
@@ -1187,6 +1403,7 @@ const drawImageItems = async (
  * @param fontCache - Embedded font cache.
  * @param items - Ordered `PrintPostData` items for the current unit/page.
  * @param x4 - Optional PDF/X-4 text context.
+ * @param ink - Optional resolved ink plan + page colour-space registry.
  * @returns Resolves once all borders, decorations, and text are drawn.
  * @throws Propagates missing-glyph or drawing helper errors.
  */
@@ -1195,33 +1412,50 @@ const drawBorderTextItems = async (
   fontCache: FontCache,
   items: PrintPostData[],
   x4?: Pdfx4TextContext,
+  ink?: PageInkContext,
 ): Promise<void> => {
   const targetColorSpace = x4?.context.outputIntentColorSpace;
+  const resolve = (spec: PrintColorSpec | undefined): ResolvedPdfColor | undefined =>
+    ink !== undefined && spec !== undefined ? ink.inkPlan.resolveSpec(spec) : undefined;
   for (const postItem of items) {
     const type = postItem.data.type;
     if (type === 'table') {
       const tablePost = postItem as PrintPostData<TableData>;
       const { borderEdges, tableRowCount, tableColCount, rotation, opacity, clipRect } = tablePost;
       if (borderEdges !== undefined && borderEdges.length > 0) {
+        const edges = ink === undefined
+          ? borderEdges
+          : borderEdges.map((edge) => ({
+              ...edge,
+              ...(edge.colorSpec !== undefined && { resolvedColor: ink.inkPlan.resolveSpec(edge.colorSpec) }),
+            }));
         withItemClip(page, clipRect, () => {
           drawTableBorderEdges(page, {
-            edges: borderEdges,
+            edges,
             rowCount: tableRowCount ?? 0,
             colCount: tableColCount ?? 0,
             ...(rotation !== undefined && { rotation }),
             ...(opacity !== undefined && { opacity }),
             ...(targetColorSpace !== undefined && { targetColorSpace }),
+            ...(ink !== undefined && { colorRegistry: ink.colorRegistry }),
           });
         }, rotation);
       }
     } else if (type === 'td') {
       const { diagonals, opacity, rotation, clipRect } = postItem as PrintPostData<TableCellData>;
       if (diagonals !== undefined && diagonals.length > 0) {
+        const resolvedDiagonals = ink === undefined
+          ? diagonals
+          : diagonals.map((diag) => ({
+              ...diag,
+              ...(diag.colorSpec !== undefined && { resolvedColor: ink.inkPlan.resolveSpec(diag.colorSpec) }),
+            }));
         withItemClip(page, clipRect, () => {
           drawDiagonals(page, {
-            diagonals,
+            diagonals: resolvedDiagonals,
             ...(opacity !== undefined && { opacity }),
             ...(targetColorSpace !== undefined && { targetColorSpace }),
+            ...(ink !== undefined && { colorRegistry: ink.colorRegistry }),
           });
         }, rotation);
       }
@@ -1229,37 +1463,59 @@ const drawBorderTextItems = async (
       const { chars, decorations, columnRules, footnoteRules, rotation, opacity, clipRect } = postItem as PrintPostData<TextFrameData>;
       withItemClip(page, clipRect, () => {
         if (chars !== undefined && chars.length > 0) {
-          drawTextFrameChars(page, fontCache, chars, rotation, opacity, x4);
+          drawTextFrameChars(page, fontCache, chars, rotation, opacity, x4, ink);
         }
         if (decorations !== undefined && decorations.length > 0) {
+          const resolvedDecorations = ink === undefined
+            ? decorations
+            : decorations.map((deco) => ({
+                ...deco,
+                ...(deco.colorSpec !== undefined && { resolvedColor: ink.inkPlan.resolveSpec(deco.colorSpec) }),
+              }));
           drawTextDecorations(page, {
-            decorations,
+            decorations: resolvedDecorations,
             ...(rotation !== undefined && { rotation }),
             ...(opacity !== undefined && { opacity }),
             ...(targetColorSpace !== undefined && { targetColorSpace }),
+            ...(ink !== undefined && { colorRegistry: ink.colorRegistry }),
           });
         }
         if (columnRules !== undefined && columnRules.length > 0) {
+          const resolvedRules = ink === undefined
+            ? columnRules
+            : columnRules.map((rule) => ({
+                ...rule,
+                ...(rule.colorSpec !== undefined && { resolvedColor: ink.inkPlan.resolveSpec(rule.colorSpec) }),
+              }));
           drawColumnRules(page, {
-            rules: columnRules,
+            rules: resolvedRules,
             ...(rotation !== undefined && { rotation }),
             ...(opacity !== undefined && { opacity }),
             ...(targetColorSpace !== undefined && { targetColorSpace }),
+            ...(ink !== undefined && { colorRegistry: ink.colorRegistry }),
           });
         }
         if (footnoteRules !== undefined && footnoteRules.length > 0) {
+          const resolvedFootnoteRules = ink === undefined
+            ? footnoteRules
+            : footnoteRules.map((rule) => ({
+                ...rule,
+                ...(rule.colorSpec !== undefined && { resolvedColor: ink.inkPlan.resolveSpec(rule.colorSpec) }),
+              }));
           drawColumnRules(page, {
-            rules: footnoteRules,
+            rules: resolvedFootnoteRules,
             ...(rotation !== undefined && { rotation }),
             ...(opacity !== undefined && { opacity }),
             ...(targetColorSpace !== undefined && { targetColorSpace }),
+            ...(ink !== undefined && { colorRegistry: ink.colorRegistry }),
           });
         }
       }, rotation);
     } else if (type === 'frame') {
-      const { data, rect, color, rotation, opacity, clipRect } = postItem as PrintPostData<FrameData>;
+      const { data, rect, color, rotation, opacity, clipRect, colorSpec } = postItem as PrintPostData<FrameData>;
+      const resolvedColor = resolve(colorSpec);
       if (data.shape === 'line') {
-        if (color !== undefined) {
+        if (color !== undefined && resolvedColor?.kind !== 'none') {
           const resolved = resolveLineStyle(data.lineStyle);
           withItemClip(page, clipRect, () => {
             drawLine(page, {
@@ -1274,6 +1530,8 @@ const drawBorderTextItems = async (
               ...(rotation !== undefined && { rotation }),
               ...(opacity !== undefined && { opacity }),
               ...(targetColorSpace !== undefined && { targetColorSpace }),
+              ...(resolvedColor !== undefined && { resolvedColor }),
+              ...(ink !== undefined && { colorRegistry: ink.colorRegistry }),
             });
           }, rotation);
         }
@@ -1281,7 +1539,7 @@ const drawBorderTextItems = async (
       }
       const hasBorder = color !== undefined
         && (data.borderTopWidth || data.borderBottomWidth || data.borderLeftWidth || data.borderRightWidth);
-      if (hasBorder) {
+      if (hasBorder && resolvedColor?.kind !== 'none') {
         const width = {
           top: data.borderTopWidth ?? 0,
           right: data.borderRightWidth ?? 0,
@@ -1300,6 +1558,8 @@ const drawBorderTextItems = async (
               style: data.borderStyle ?? DEFAULT_BORDER_STYLE,
               width,
               ...(targetColorSpace !== undefined && { targetColorSpace }),
+              ...(resolvedColor !== undefined && { resolvedColor }),
+              ...(ink !== undefined && { colorRegistry: ink.colorRegistry }),
             });
           } else {
             const effectiveRadii = resolveEffectiveCornerRadii(data.borderRadius, rect.width, rect.height);
@@ -1312,6 +1572,8 @@ const drawBorderTextItems = async (
               style: data.borderStyle ?? DEFAULT_BORDER_STYLE,
               width,
               ...(targetColorSpace !== undefined && { targetColorSpace }),
+              ...(resolvedColor !== undefined && { resolvedColor }),
+              ...(ink !== undefined && { colorRegistry: ink.colorRegistry }),
             });
           }
         }, rotation);
@@ -1328,10 +1590,10 @@ const drawBorderTextItems = async (
  * @throws Propagates image overlay, missing-glyph, or drawing helper errors.
  */
 const drawItemsPasses = async (options: DrawPageContentOptions): Promise<void> => {
-  const { pdfDoc, page, postData, fontCache, realImages, x4 } = options;
-  await drawBackgroundItems(page, postData, x4?.context.outputIntentColorSpace);
-  await drawImageItems(pdfDoc, page, postData, realImages, x4);
-  await drawBorderTextItems(page, fontCache, postData, x4);
+  const { pdfDoc, page, postData, fontCache, realImages, x4, ink } = options;
+  await drawBackgroundItems(page, postData, x4?.context.outputIntentColorSpace, ink);
+  await drawImageItems(pdfDoc, page, postData, realImages, x4, ink);
+  await drawBorderTextItems(page, fontCache, postData, x4, ink);
 };
 
 type DrawUnit = {
@@ -1423,9 +1685,9 @@ const drawPageContent = async (options: DrawPageContentOptions): Promise<void> =
       if (snippet || hasOffset) page.pushOperators(popGraphicsState());
     }
   };
-  for (const unit of units) await withOffset(unit.snippet, () => drawBackgroundItems(page, unit.items, options.x4?.context.outputIntentColorSpace));
-  for (const unit of units) await withOffset(unit.snippet, () => drawImageItems(pdfDoc, page, unit.items, realImages, options.x4));
-  for (const unit of units) await withOffset(unit.snippet, () => drawBorderTextItems(page, fontCache, unit.items, options.x4));
+  for (const unit of units) await withOffset(unit.snippet, () => drawBackgroundItems(page, unit.items, options.x4?.context.outputIntentColorSpace, options.ink));
+  for (const unit of units) await withOffset(unit.snippet, () => drawImageItems(pdfDoc, page, unit.items, realImages, options.x4, options.ink));
+  for (const unit of units) await withOffset(unit.snippet, () => drawBorderTextItems(page, fontCache, unit.items, options.x4, options.ink));
 };
 
 /**
@@ -1475,9 +1737,9 @@ const drawSpreadContent = async (
       page.pushOperators(popGraphicsState());
     }
   };
-  for (const unit of units) await withTranslate(unit, () => drawBackgroundItems(page, unit.items, options.x4?.context.outputIntentColorSpace));
-  for (const unit of units) await withTranslate(unit, () => drawImageItems(pdfDoc, page, unit.items, realImages, options.x4));
-  for (const unit of units) await withTranslate(unit, () => drawBorderTextItems(page, fontCache, unit.items, options.x4));
+  for (const unit of units) await withTranslate(unit, () => drawBackgroundItems(page, unit.items, options.x4?.context.outputIntentColorSpace, options.ink));
+  for (const unit of units) await withTranslate(unit, () => drawImageItems(pdfDoc, page, unit.items, realImages, options.x4, options.ink));
+  for (const unit of units) await withTranslate(unit, () => drawBorderTextItems(page, fontCache, unit.items, options.x4, options.ink));
 };
 
 /**
@@ -1647,6 +1909,32 @@ const assertValidBleed = (
 };
 
 /**
+ * Flattens rendered page records (single pages and spread rows) into the
+ * per-page `PrintPostData[]` arrays consumed by {@link resolveInkPlan}. Spread
+ * rows contribute one array per slot plus one per cross-page snippet; single
+ * pages contribute their `postData` plus their `crossPageSnippets` items.
+ *
+ * @param records - Ordered page records (`PagePostData` or `ExtractedSpreadRecord`).
+ * @returns One `PrintPostData[]` per page/snippet.
+ * @throws This function does not throw.
+ */
+export const collectPagePostDataArrays = (
+  records: readonly (PagePostData | ExtractedSpreadRecord)[],
+): PrintPostData[][] => {
+  const out: PrintPostData[][] = [];
+  for (const record of records) {
+    if ('kind' in record) {
+      for (const page of record.pages) out.push(page.postData);
+      for (const snippet of record.crossPageSnippets) out.push(snippet.items);
+      continue;
+    }
+    out.push(record.postData);
+    for (const snippet of record.crossPageSnippets ?? []) out.push(snippet.items);
+  }
+  return out;
+};
+
+/**
  * 페이지 스트림을 청크 단위로 소비해 CMYK press PDF를 만든다.
  *
  * 한 면씩 소유한다(이전 면의 postData는 즉시 GC) — `chunkPages`면마다 현재
@@ -1767,6 +2055,33 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
     };
   }
 
+  // Ink plan resolution — use the caller-supplied plan when present (streaming
+  // preserved); otherwise materialize pages once and resolve a plan up front.
+  let inkPlan = options.inkPlan;
+  let pageRecords: AsyncIterable<PagePostData | ExtractedSpreadRecord> = pages;
+  if (inkPlan === undefined) {
+    const materialized: (PagePostData | ExtractedSpreadRecord)[] = [];
+    for await (const pageData of pages) materialized.push(pageData);
+    const spotColorPolicy: 'preserve' | 'convert-to-process' = pdfxMode !== undefined
+      ? (pdfx?.spotColorPolicy ?? pdfx1a?.spotColorPolicy ?? 'convert-to-process')
+      : 'preserve';
+    const pdfStandard = pdfx1a !== undefined ? 'PDFX1A' : pdfx !== undefined ? 'PDFX4' : 'NONE';
+    const pagePostDataArrays = collectPagePostDataArrays(materialized);
+    const resolvePlan = (iccPath?: string): Promise<ResolvedInkPlan> => resolveInkPlan({
+      pages: pagePostDataArrays,
+      ...(options.inkManager !== undefined && { inkManager: options.inkManager }),
+      spotColorPolicy,
+      pdfStandard,
+      ...(iccPath !== undefined && { outputIntentIccPath: iccPath }),
+    });
+    inkPlan = x4ctx !== undefined
+      ? await runWithIccProfilePath(x4ctx.outputIntentIccProfile, resolvePlan)
+      : await resolvePlan();
+    pageRecords = (async function* () {
+      for (const pageData of materialized) yield pageData;
+    })();
+  }
+
   await mkdir(outputDir, { recursive: true });
 
   let { pdfDoc, fontCache, charSets } = await createChunkDocument(fonts, x4ctx);
@@ -1801,7 +2116,7 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
   try {
     // 페이지 스트림을 한 면씩 소비한다 — 이전 면의 postData는 이터레이션이
     // 넘어가는 즉시 참조가 끊겨 GC 대상이 된다 (동시 생존 = 현재 면 1개분).
-    for await (const pageData of pages) {
+    for await (const pageData of pageRecords) {
       // 청크 가득 — 저장 후 새 pdf-lib 문서로 교체. 저장된 청크의 객체 그래프는
       // 즉시 GC 대상이 되어, pdf-lib 최종 문서의 피크가 청크 크기로 상한된다.
       if (chunkPageIndex >= chunkPages) {
@@ -1825,6 +2140,17 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
       const mediaBoxH = bleedBoxH + 2 * markMarginPt;
 
       const page = pdfDoc.addPage([mediaBoxW, mediaBoxH]);
+      const ink: PageInkContext | undefined = inkPlan !== undefined
+        ? {
+            inkPlan,
+            colorRegistry: createPdfColorSpaceRegistry(page, {
+              printingOrder: inkPlan.printingOrder,
+              solidities: inkPlan.solidities,
+            }),
+            targetColorSpace: x4ctx?.outputIntentColorSpace ?? 'CMYK',
+            enableExternalArtworkSpots: options.enableExternalArtworkSpots === true,
+          }
+        : undefined;
       if (hasBleed || hasPrintMarks) {
         // PDF 박스 모델 (§1.1):
         // - 마크 비활성 시: MediaBox = BleedBox = trim + bleed, TrimBox = trim.
@@ -1874,6 +2200,7 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
           spread: pageData,
           ...(hasContentOffset ? { oxMm, oyMm } : {}),
           ...(x4ctx !== undefined ? { x4: { context: x4ctx, charSets } } : {}),
+          ...(ink !== undefined ? { ink } : {}),
         });
       } else {
         await drawPageContent({
@@ -1885,6 +2212,7 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
           ...(hasContentOffset ? { oxMm, oyMm } : {}),
           ...(pageData.crossPageSnippets !== undefined ? { snippets: pageData.crossPageSnippets } : {}),
           ...(x4ctx !== undefined ? { x4: { context: x4ctx, charSets } } : {}),
+          ...(ink !== undefined ? { ink } : {}),
         });
       }
 
@@ -1903,6 +2231,7 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
           bleedMarks: wantBleedMarks,
           ...(internalSeamXMmList !== undefined && { internalSeamXMmList }),
           ...(x4ctx !== undefined && { targetColorSpace: x4ctx.outputIntentColorSpace }),
+          ...(options.printMarks?.useRegistrationColorSpace === true && { useRegistrationColorSpace: true }),
         });
       }
       const pageHasDrawnTransparency = x4ctx !== undefined

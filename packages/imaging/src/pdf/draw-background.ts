@@ -6,13 +6,23 @@ import {
   rotateDegrees,
   scale,
   setFillingColor,
+  rectangle,
   fill,
 } from 'pdf-lib';
 import type { CMYKColor } from './draw-border.js';
-import { MM_TO_PT, toPdfTargetColor, type PdfColorTargetSpace } from './pdf-units.js';
+import {
+  MM_TO_PT,
+  toPdfTargetColor,
+  emitFillColorOps,
+  isResolvedOverprint,
+  getResolvedOverprintMode,
+  type PdfColorTargetSpace,
+} from './pdf-units.js';
+import type { ResolvedPdfColor, PdfColorSpaceRegistry } from './spot-color-space.js';
 import { buildRoundedRectPdfPathOps, swapTopBottomRadii, cornerRadiiMmToPt, type PdfCornerRadiiPt, type CornerRadiiMm } from './rounded-rect-path.js';
 import { buildEllipsePdfPathOps } from './ellipse-path.js';
 import { buildOpacityGraphicsStateOperator } from './opacity-gs.js';
+import { buildOverprintGraphicsStateOperator } from './overprint-gs.js';
 
 /**
  * 배경 그리기 설정.
@@ -50,6 +60,14 @@ export type DrawBackgroundConfig = {
    * (Cubic Bézier) 채움 경로를 사용한다. `borderRadius`보다 우선한다.
    */
   shape?: 'ellipse';
+  /**
+   * 해소된 별색/프로세스 색상. 지정되면 원시 색상 오퍼레이터(`cs`/`scn`/`k`)를
+   * 사용하고, `overprint`/`overprintMode`/반투명이면 통합 ExtGState(`gs`)를 감싼다.
+   * 미지정이면 기존 CMYK 경로(byte-identical)를 따른다.
+   */
+  resolvedColor?: ResolvedPdfColor;
+  /** 별색/DeviceN 색상 공간 등록을 위한 페이지 로컬 레지스트리. */
+  colorRegistry?: PdfColorSpaceRegistry;
 };
 
 /**
@@ -84,6 +102,11 @@ const buildFillOpacityOperator = (
  * `borderRadius`가 하나라도 `> 0`이면 둥근 사각형(Cubic Bézier) 벡터 경로로
  * 채우며, 회전·투명도를 동일하게 지원한다.
  *
+ * `resolvedColor`가 별색(`separation`/`devicen`/`registration`)·`paper`이거나
+ * `overprint`/`overprintMode`·반투명이면 pdf-lib `drawRectangle`을 거치지 않고
+ * 원시 오퍼레이터(`q → gs → 색 → 경로 → f → Q`)로 채운다(pdf-lib이 색공간을
+ * DeviceCMYK로 덮어쓰는 것을 방지).
+ *
  * @param page - 배경을 그릴 PDF 페이지 (`pdf-lib` `PDFPage`)
  * @param config - {@link DrawBackgroundConfig}
  * @returns {void}
@@ -109,14 +132,76 @@ export const drawBackground = (
   const x = config.rect.x * MM_TO_PT;
   const y = pdfHeightPt - (config.rect.y * MM_TO_PT) - h;
 
-  const color = toPdfTargetColor(config.color, config.targetColorSpace);
-
   const rotationDeg = config.rotation;
   const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= 1e-9;
 
   const radiiPt: PdfCornerRadiiPt = cornerRadiiMmToPt(config.borderRadius);
   const hasRadius =
     radiiPt.tl > 0 || radiiPt.tr > 0 || radiiPt.br > 0 || radiiPt.bl > 0;
+
+  // 기존 경로(byte-identical)는 순수 CMYK + 오버프린트 없음 + 불투명일 때만.
+  const isLegacy =
+    (config.resolvedColor === undefined
+      || (config.resolvedColor.kind === 'cmyk'
+        && config.resolvedColor.overprint !== true
+        && config.resolvedColor.overprintMode === undefined))
+    && (config.opacity === undefined || config.opacity >= 1);
+
+  if (!isLegacy) {
+    const resolved: ResolvedPdfColor =
+      config.resolvedColor ?? { kind: 'cmyk', cmyk: config.color };
+    if (resolved.kind === 'none') return;
+
+    const colorOps = emitFillColorOps(page, resolved, config.colorRegistry, {
+      targetColorSpace: config.targetColorSpace,
+    });
+    if (colorOps === null) return;
+
+    const gsOp = buildOverprintGraphicsStateOperator(page, {
+      fillOpacity: config.opacity,
+      strokeOpacity: 1,
+      fillOverprint: isResolvedOverprint(resolved),
+      overprintMode: getResolvedOverprintMode(resolved),
+    });
+
+    const pathX = rotated ? 0 : x;
+    const pathY = rotated ? 0 : y;
+    const pathOps: PDFOperator[] =
+      config.shape === 'ellipse'
+        ? buildEllipsePdfPathOps(pathX, pathY, w, h)
+        : !hasRadius
+          ? [rectangle(pathX, pathY, w, h)]
+          : buildRoundedRectPdfPathOps(
+              pathX,
+              pathY,
+              w,
+              h,
+              rotated ? swapTopBottomRadii(radiiPt) : radiiPt,
+            );
+
+    page.pushOperators(
+      pushGraphicsState(),
+      ...(gsOp !== null ? [gsOp] : []),
+      ...colorOps,
+      ...(rotated
+        ? [
+            translate(x, pdfHeightPt - config.rect.y * MM_TO_PT),
+            rotateDegrees(-rotationDeg),
+            scale(1, -1),
+          ]
+        : []),
+      ...pathOps,
+      fill(),
+      popGraphicsState(),
+    );
+    return;
+  }
+
+  const legacySourceColor =
+    config.resolvedColor?.kind === 'cmyk'
+      ? config.resolvedColor.cmyk
+      : config.color;
+  const color = toPdfTargetColor(legacySourceColor, config.targetColorSpace);
 
   if (config.shape === 'ellipse') {
     // 타원 채움 경로 — 회전 로컬 프레임은 둥근 경로와 동일하게

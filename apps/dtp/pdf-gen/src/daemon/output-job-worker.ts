@@ -734,6 +734,7 @@ export const runClaimedJob = async (
       const result = await generateBookPdf({
         dataSource,
         resourceProvider,
+        enableExternalArtworkSpots: true,
         ...(printMarks !== undefined && { printMarks }),
         ...(pdfx !== undefined && pdfx),
         ...(outputOptions.outputMode !== undefined && { outputMode: outputOptions.outputMode }),

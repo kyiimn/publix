@@ -1,0 +1,418 @@
+import { readFileSync } from 'node:fs';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, describe, expect, it } from 'vitest';
+import { PDFArray, PDFDict, PDFDocument, PDFName } from 'pdf-lib';
+import type { BaseColorSwatch, MixedInkColorSwatch, PrintColorSpec } from '@publix/core';
+import type { DocumentData, FrameData, PrintPostData, TableCellData, TableData, TextFrameData } from 'layout-element/engine';
+import { generateDocumentPdf } from './generate-document-pdf.js';
+import { renderPdf } from './render-pdf.js';
+import { loadPdfx4OutputIntent } from './pdfx4/output-intent-presets.js';
+import { validatePdfx4 } from './pdfx4/validate-pdfx4.js';
+import { readPageContentText } from './__test__/stream-text.js';
+import type { PdfResourceProvider } from '../adapters/book-data-source.adapter.js';
+import type { FontEntry } from './types.js';
+import type { Pdfx4Options } from './pdfx4/types.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const FONT_PATH = resolve(__dirname, '../../../../packages/layout-element/examples/fonts/KMIBMyoungjo.ttf');
+const ICC_DIR = resolve(__dirname, '../../../../apps/cts/pdf-gen/icc');
+
+const FONT_ENTRY: FontEntry = {
+  family: 'Myoungjo',
+  base64Data: readFileSync(FONT_PATH).toString('base64'),
+};
+
+const ZERO_BLEED = { left: 0, top: 0, right: 0, bottom: 0 };
+
+const outputDirs: string[] = [];
+afterAll(async () => {
+  await Promise.all(outputDirs.map((dir) => rm(dir, { recursive: true, force: true })));
+});
+
+const makeOutputDir = async (prefix: string): Promise<string> => {
+  const dir = await mkdtemp(join(tmpdir(), prefix));
+  outputDirs.push(dir);
+  return dir;
+};
+
+/** Enumerates every `/Separation` array in the document, returning its encoded spot name. */
+const collectSeparationNames = (doc: PDFDocument): string[] => {
+  const names: string[] = [];
+  for (const [, obj] of doc.context.enumerateIndirectObjects()) {
+    if (obj instanceof PDFArray && obj.size() >= 2 && obj.lookup(0) === PDFName.of('Separation')) {
+      const name = obj.lookup(1);
+      if (name instanceof PDFName) names.push(name.decodeText());
+    }
+  }
+  return names;
+};
+
+/** Returns the page-local `/Resources /ColorSpace` dictionary, or `undefined`. */
+const pageColorSpaceDict = (doc: PDFDocument, pageIndex = 0): PDFDict | undefined =>
+  doc.getPage(pageIndex).node.Resources()?.lookup(PDFName.of('ColorSpace'), PDFDict);
+
+/** Returns the page-local `/Resources /ExtGState` dictionary, or `undefined`. */
+const pageExtGStateDict = (doc: PDFDocument, pageIndex = 0): PDFDict | undefined =>
+  doc.getPage(pageIndex).node.Resources()?.lookup(PDFName.of('ExtGState'), PDFDict);
+
+const makeTextChar = (
+  char: string,
+  x: number,
+  overrides: Partial<NonNullable<PrintPostData<TextFrameData>['chars']>[number]> = {},
+) => ({
+  char,
+  fontFamily: 'Myoungjo',
+  fontSize: 5,
+  fontWeight: 400,
+  fontStyle: 'normal' as const,
+  widthRatio: 1,
+  letterSpacing: 0,
+  spaceRatio: 1,
+  outline: 0,
+  outlineColor: { c: 0, m: 0, y: 0, k: 255 },
+  color: { c: 0, m: 0, y: 0, k: 255 },
+  rect: { x, y: 15, width: 5, height: 5 },
+  ...overrides,
+});
+
+describe('renderPdf — 별색(Spot Color) 원시 오퍼레이터 출력', () => {
+  it('별색 텍스트 fill + outline이 cs/scn/CS/SCN와 /Separation 리소스로 방출되고 PDF/X-4 검증을 통과한다', async () => {
+    const intent = await loadPdfx4OutputIntent({ presetId: 'fogra39', iccDir: ICC_DIR });
+    const outputDir = await makeOutputDir('spot-text-');
+    const spotA: PrintColorSpec = {
+      kind: 'spot',
+      spotName: 'SpotA',
+      tint: 100,
+      alternate: { model: 'cmyk', cmyk: { c: 0, m: 91, y: 76, k: 0 } },
+    };
+    const spotB: PrintColorSpec = {
+      kind: 'spot',
+      spotName: 'SpotB',
+      tint: 60,
+      alternate: { model: 'cmyk', cmyk: { c: 0, m: 20, y: 90, k: 5 } },
+      overprint: true,
+    };
+    const postData: PrintPostData<TextFrameData>[] = [{
+      rect: { x: 0, y: 0, width: 100, height: 50 },
+      data: { type: 'text-frame', id: 'tf-spot' },
+      chars: [
+        makeTextChar('가', 10, {
+          color: { c: 0, m: 91, y: 76, k: 0 },
+          colorSpec: spotA,
+          outline: 0.1,
+          outlineColor: { c: 0, m: 20, y: 90, k: 5 },
+          outlineColorSpec: spotB,
+        }),
+        makeTextChar('나', 20, {
+          color: { c: 0, m: 91, y: 76, k: 0 },
+          colorSpec: spotA,
+          outline: 0.1,
+          outlineColor: { c: 0, m: 20, y: 90, k: 5 },
+          outlineColorSpec: spotB,
+        }),
+        makeTextChar('다', 30, {
+          color: { c: 0, m: 91, y: 76, k: 0 },
+          colorSpec: spotA,
+          outline: 0.1,
+          outlineColor: { c: 0, m: 20, y: 90, k: 5 },
+          outlineColorSpec: spotB,
+        }),
+      ],
+    }];
+    const result = await renderPdf({
+      outputDir,
+      fonts: [FONT_ENTRY],
+      realImages: new Map(),
+      pdfx: { outputIntent: intent, documentTitle: 'spot-text', spotColorPolicy: 'preserve' },
+      pages: (async function* () {
+        yield { widthMm: 100, heightMm: 50, bleedMm: ZERO_BLEED, postData };
+      })(),
+    });
+    const pdf = await PDFDocument.load(await readFile(result.finalPdfPath));
+    const content = readPageContentText(pdf, 0);
+    expect(content).toContain('cs');
+    expect(content).toContain('scn');
+    expect(content).toContain('CS');
+    expect(content).toContain('SCN');
+
+    const names = collectSeparationNames(pdf);
+    expect(names).toContain('SpotA');
+    expect(names).toContain('SpotB');
+    expect(pageColorSpaceDict(pdf)).toBeInstanceOf(PDFDict);
+
+    const report = await validatePdfx4(result.finalPdfPath, { spotColorPolicy: 'preserve' });
+    expect(report.violations).toEqual([]);
+    expect(report.passed).toBe(true);
+  });
+
+  it('인쇄 마크 useRegistrationColorSpace=true는 /Separation /All + CS/SCN 1로, false는 /All 없이 기존 경로를 유지한다', async () => {
+    const registrationDir = await makeOutputDir('spot-regmark-');
+    const registration = await renderPdf({
+      outputDir: registrationDir,
+      fonts: [FONT_ENTRY],
+      realImages: new Map(),
+      printMarks: { cropMarks: true, useRegistrationColorSpace: true },
+      pages: (async function* () {
+        yield { widthMm: 100, heightMm: 100, bleedMm: ZERO_BLEED, postData: [] };
+      })(),
+    });
+    const regBytes = await readFile(registration.finalPdfPath);
+    const regText = regBytes.toString('latin1');
+    expect(regText).toContain('/All');
+    const regPdf = await PDFDocument.load(regBytes);
+    const regContent = readPageContentText(regPdf, 0);
+    expect(regContent).toContain('CS');
+    expect(regContent).toContain('SCN');
+    expect(collectSeparationNames(regPdf)).toContain('All');
+
+    const legacyDir = await makeOutputDir('spot-regmark-legacy-');
+    const legacy = await renderPdf({
+      outputDir: legacyDir,
+      fonts: [FONT_ENTRY],
+      realImages: new Map(),
+      printMarks: { cropMarks: true },
+      pages: (async function* () {
+        yield { widthMm: 100, heightMm: 100, bleedMm: ZERO_BLEED, postData: [] };
+      })(),
+    });
+    const legacyText = (await readFile(legacy.finalPdfPath)).toString('latin1');
+    expect(legacyText).not.toContain('/All');
+  });
+
+  it('순수 CMYK colorSpec과 colorSpec 없는 legacy 출력이 콘텐츠 스트림에서 byte-identical하다', async () => {
+    const magenta = { c: 0, m: 255, y: 255, k: 0 };
+    const processSpec: PrintColorSpec = { kind: 'process', cmyk: magenta };
+    const makePost = (withSpec: boolean): PrintPostData<TextFrameData>[] => [{
+      rect: { x: 0, y: 0, width: 100, height: 50 },
+      data: { type: 'text-frame', id: 'tf-proc' },
+      chars: [
+        makeTextChar('가', 10, {
+          color: magenta,
+          ...(withSpec ? { colorSpec: processSpec } : {}),
+        }),
+        makeTextChar('나', 20, {
+          color: magenta,
+          ...(withSpec ? { colorSpec: processSpec } : {}),
+        }),
+      ],
+    }];
+
+    const legacyDir = await makeOutputDir('spot-proc-legacy-');
+    const legacy = await renderPdf({
+      outputDir: legacyDir,
+      fonts: [FONT_ENTRY],
+      realImages: new Map(),
+      pages: (async function* () {
+        yield { widthMm: 100, heightMm: 50, bleedMm: ZERO_BLEED, postData: makePost(false) };
+      })(),
+    });
+    const specDir = await makeOutputDir('spot-proc-spec-');
+    const spec = await renderPdf({
+      outputDir: specDir,
+      fonts: [FONT_ENTRY],
+      realImages: new Map(),
+      pages: (async function* () {
+        yield { widthMm: 100, heightMm: 50, bleedMm: ZERO_BLEED, postData: makePost(true) };
+      })(),
+    });
+    const legacyPdf = await PDFDocument.load(await readFile(legacy.finalPdfPath));
+    const specPdf = await PDFDocument.load(await readFile(spec.finalPdfPath));
+    expect(readPageContentText(specPdf, 0)).toBe(readPageContentText(legacyPdf, 0));
+  });
+
+  it('별색·Mixed Ink 배경/테두리·표 테두리·대각선·구분선·장식선이 원시 오퍼레이터로 방출되고 [None] 배경은 생략된다', async () => {
+    const intent = await loadPdfx4OutputIntent({ presetId: 'fogra39', iccDir: ICC_DIR });
+    const outputDir = await makeOutputDir('spot-draw-wiring-');
+    const spotSpec: PrintColorSpec = {
+      kind: 'spot',
+      spotName: 'SpotGold',
+      tint: 100,
+      alternate: { model: 'cmyk', cmyk: { c: 0, m: 20, y: 90, k: 5 } },
+    };
+    const noneSpec: PrintColorSpec = { kind: 'none' };
+    const gold = { c: 0, m: 20, y: 90, k: 5 };
+
+    const framePost: PrintPostData<FrameData> = {
+      rect: { x: 5, y: 5, width: 40, height: 30 },
+      color: gold,
+      colorSpec: spotSpec,
+      backgroundColor: gold,
+      backgroundColorSpec: spotSpec,
+      data: {
+        type: 'frame',
+        id: 'f-gold',
+        left: 5,
+        top: 5,
+        width: 40,
+        height: 30,
+        borderTopWidth: 0.5,
+        borderRightWidth: 0.5,
+        borderBottomWidth: 0.5,
+        borderLeftWidth: 0.5,
+        borderStyle: 'solid',
+      },
+    };
+    const noneFramePost: PrintPostData<FrameData> = {
+      rect: { x: 50, y: 5, width: 30, height: 30 },
+      backgroundColor: gold,
+      backgroundColorSpec: noneSpec,
+      data: { type: 'frame', id: 'f-none', left: 50, top: 5, width: 30, height: 30 },
+    };
+    const tablePost: PrintPostData<TableData> = {
+      rect: { x: 5, y: 40, width: 60, height: 20 },
+      borderEdges: [
+        { direction: 'horizontal', x: 5, y: 40, length: 60, width: 0.3, color: gold, style: 'solid', lineIndex: 0, colorSpec: spotSpec },
+      ],
+      tableRowCount: 1,
+      tableColCount: 1,
+      data: { type: 'table', id: 't-gold' },
+    };
+    const tdPost: PrintPostData<TableCellData> = {
+      rect: { x: 5, y: 65, width: 40, height: 20 },
+      diagonals: [
+        { direction: 'tl-br', x1: 5, y1: 65, x2: 45, y2: 85, width: 0.3, color: gold, colorSpec: spotSpec },
+      ],
+      data: { type: 'td', id: 'td-gold', children: [] },
+    };
+    const textPost: PrintPostData<TextFrameData> = {
+      rect: { x: 5, y: 90, width: 80, height: 20 },
+      decorations: [
+        { kind: 'underline', x: 5, y: 90, width: 30, height: 0.2, color: gold, colorSpec: spotSpec },
+      ],
+      columnRules: [
+        { x: 5, y1: 90, y2: 110, width: 0.2, color: gold, style: 'solid', colorSpec: spotSpec },
+      ],
+      data: { type: 'text-frame', id: 'tf-gold' },
+    };
+
+    const postData: PrintPostData[] = [framePost, noneFramePost, tablePost, tdPost, textPost];
+    const result = await renderPdf({
+      outputDir,
+      fonts: [FONT_ENTRY],
+      realImages: new Map(),
+      pdfx: { outputIntent: intent, documentTitle: 'spot-wiring', spotColorPolicy: 'preserve' },
+      pages: (async function* () {
+        yield { widthMm: 100, heightMm: 120, bleedMm: ZERO_BLEED, postData };
+      })(),
+    });
+    const pdf = await PDFDocument.load(await readFile(result.finalPdfPath));
+    const content = readPageContentText(pdf, 0);
+    expect(content).toContain('cs');
+    expect(content).toContain('scn');
+    expect(collectSeparationNames(pdf)).toContain('SpotGold');
+    const report = await validatePdfx4(result.finalPdfPath, { spotColorPolicy: 'preserve' });
+    expect(report.violations).toEqual([]);
+    expect(report.passed).toBe(true);
+  });
+});
+
+describe('generateDocumentPdf — 60페이지 다중 청크 별색 출력', () => {
+  it('별색 배경/테두리 + Mixed Ink + 오버프린트 + 등록색 마크가 /Separation /DeviceN /ExtGState로 방출되고 검증을 통과한다', async () => {
+    const previous = process.env.PDF_RENDER_CHUNK_PAGES;
+    process.env.PDF_RENDER_CHUNK_PAGES = '10';
+    const intent = await loadPdfx4OutputIntent({ presetId: 'fogra39', iccDir: ICC_DIR });
+    try {
+      const spotGold: BaseColorSwatch = {
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'cmyk',
+        cmyk: { c: 0, m: 20, y: 90, k: 5 },
+        spotName: 'SpotGold',
+      };
+      const mixedA: MixedInkColorSwatch = {
+        kind: 'mixed-ink',
+        components: [
+          { name: 'SpotGold', type: 'spot', tint: 60 },
+          { name: 'Cyan', type: 'process', tint: 40 },
+        ],
+      };
+      const doc: DocumentData = {
+        width: 210,
+        height: 297,
+        columns: 1,
+        gap: 0,
+        paragraphStyle: { lineGap: 1.2 },
+        textStyle: { fontSize: 4, fontFamily: 'Myoungjo' },
+        colors: { SpotGold: spotGold, MixedA: mixedA },
+        pages: Array.from({ length: 60 }, (_, i) => ({
+          width: 210,
+          height: 297,
+          columns: 1,
+          gap: 0,
+          paragraphStyle: { lineGap: 1.2 },
+          textStyle: { fontSize: 4, fontFamily: 'Myoungjo' },
+          children: [{
+            type: 'frame',
+            id: `f-${i}`,
+            position: 'absolute',
+            left: 10,
+            top: 10,
+            width: 80,
+            height: 40,
+            backgroundColor: 'SpotGold',
+            borderColor: 'SpotGold',
+            borderOverprint: true,
+            borderTopWidth: 0.5,
+            borderRightWidth: 0.5,
+            borderBottomWidth: 0.5,
+            borderLeftWidth: 0.5,
+            children: {
+              type: 'text-frame',
+              id: `tf-${i}`,
+              content: '가',
+              textStyle: { color: 'MixedA', colorOverprint: true },
+            },
+          }],
+        })),
+      };
+      const provider: PdfResourceProvider = {
+        loadFonts: async () => [FONT_ENTRY],
+        loadColors: async () => ({}),
+        resolveWorkImage: async () => null,
+        resolveOriginalImage: async () => null,
+      };
+      const pdfx: Pdfx4Options = {
+        outputIntent: intent,
+        documentTitle: 'spot-60',
+        documentKey: 'spot-60@1',
+        spotColorPolicy: 'preserve',
+      };
+      const result = await generateDocumentPdf({
+        pageData: doc,
+        provider,
+        printMarks: { cropMarks: true, useRegistrationColorSpace: true },
+        pdfx,
+      });
+      expect(result.pageCount).toBe(60);
+
+      const bytes = await readFile(result.pdfPath);
+      const text = bytes.toString('latin1');
+      expect(text).toContain('/Separation');
+      expect(text).toContain('/DeviceN');
+      expect(text).toContain('/op true');
+      expect(text).toContain('/OP true');
+      expect(text).toContain('/OPM 1');
+      expect(text).toContain('/All');
+
+      const pdf = await PDFDocument.load(bytes);
+      expect(pdf.getPageCount()).toBe(60);
+      const extGState = pageExtGStateDict(pdf, 0);
+      expect(extGState).toBeInstanceOf(PDFDict);
+      expect(collectSeparationNames(pdf)).toContain('SpotGold');
+      expect(collectSeparationNames(pdf)).toContain('All');
+
+      const report = await validatePdfx4(result.pdfPath, { spotColorPolicy: 'preserve' });
+      expect(report.violations).toEqual([]);
+      expect(report.passed).toBe(true);
+    } finally {
+      if (previous === undefined) {
+        delete process.env.PDF_RENDER_CHUNK_PAGES;
+      } else {
+        process.env.PDF_RENDER_CHUNK_PAGES = previous;
+      }
+    }
+  });
+});
