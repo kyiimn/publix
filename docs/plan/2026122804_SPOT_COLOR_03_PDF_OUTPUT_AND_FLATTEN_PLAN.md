@@ -437,4 +437,38 @@ cd apps/cts/pdf-gen && pnpm tsc --noEmit && pnpm vitest run
 | `dist/` 불변 | `git ls-files packages/layout-element/dist` | ✅ 0건; 로컬 ignored `dist/`는 본 패치에서 빌드·수정·커밋하지 않음 |
 | 비고 | `packages/layout-editor` 기존 타입 오류 | `pnpm -r --if-present typecheck`의 기존 Phase 5 스와치 유니온 전파 오류(6개 파일 33 errors)는 이번 범위 밖 pre-existing 상태 유지 |
 
+### 6.9 교차 감사 Patch 4 패치 로그 — 2026122901 (WU-XP4-09 ~ WU-XP4-18, PDF/C++/DTP)
+
+> **기준 커밋:** 메인 `3a002e99` / 서브모듈 `8575ac7`. 적대적 재검증 22건 중 C++·PDF renderer·DTP 담당 M-1/M-2/L-1/L-2/T-1~T-9를 근본 해소했다. CTS 무변경; Track A 서브모듈은 `efb54db`로 선행 커밋했다.
+
+| WU | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-XP4-09 | ✅ 완료 | `pdf_rewriter.cpp` `ParseSeparationTint`의 `fn_dict.find("/FunctionType 2")` 부분 문자열 폴백을 제거하고 `TopLevelDictNumber(...) && ftype == 2.0`만 허용. `pdf_rewriter_test.cpp`(FunctionType 20·FunctionType 3 Note `/FunctionType 2` 거부, 정상 Type2 통과)와 `audit_fixes_regression.py` 체크 24 추가. |
+| WU-XP4-10 | ✅ 완료 | `pdf_rewriter.cpp` 후처리 Reachability GC를 `prune_unreachable` 람다로 추출하고 `ScrubTransparencyStructures` 직후 1차, `NormalizePdfx1aColorSpaces` 직후 2차 실행. 고아 `/Lab` Separation은 1차 GC로 제거되어 정상 완료되고 참조된 Lab은 계속 명시 실패. `audit_fixes_regression.py` 체크 25(고아 성공·참조 실패) 추가. |
+| WU-XP4-11 | ✅ 완료 | `NormalizeInlineColorSpaces`의 `/DeviceN` 분기에서 `[`…`]` 닫힘/2바이트 미만 가드 추가로 미닫힘 입력의 절단·`]` 날조 방지. `pdf_rewriter_test.cpp` 직접 단위 테스트 추가. |
+| WU-XP4-12 | ✅ 완료 | `ReadColorSpaceNameToken`에서 `UnescapePdfName` 적용으로 `#XX` 이스케이프 색공간 이름을 분류 전에 디코딩. `pdf_rewriter_test.cpp`와 `audit_fixes_regression.py` 체크 26(`/Device#43MYK` 보존 성공, `/#4Cab` Lab 명시 실패) 추가. |
+| WU-XP4-13 | ✅ 완료 | `image-to-pdf-snippet.ts`에서 `artworkProfile = options.profile ?? options.artwork?.pdfx4.profile ?? 'pdfx4'`를 `convertImageToPdf` 호출 전에 계산하고 `convertPdfx4.profile`로 전파·중복 선언 제거. `image-to-pdf-snippet-pdfx4.test.ts`에 profile 우선순위 2케이스 전파 테스트 추가; 기존 기대값을 `profile` 포함 계약에 맞게 갱신(Uint8Array 대형 배열 비교로 인한 테스트 지연을 피하도록 프로필 메타 + 바이트 참조 동일성 검증). |
+| WU-XP4-14 | ✅ 완료 | `generate-book-pdf.ts`에서 `styleSourceDocumentId`가 아닌 미렌더링 일반 문서의 inkManager를 병합에서 제외(스타일 소스 문서는 유지). `merge-ink-manager.ts`에 `omitUndefined`/`normalizeInkOverrides`/`normalizeInkManager`를 도입해 최상위·잉크 항목·필드의 명시적 `undefined`를 단독/병합 반환 모두에서 제거. `generate-book-pdf.test.ts` 제외 문서 순환 alias/전량 변환 누출 차단 테스트와 신규 `merge-ink-manager.test.ts` 추가. |
+| WU-XP4-15 | ✅ 완료 | `pdfx4/rules.ts` `evaluateInlineColorSpaceOperand`의 profile 기본값을 `ctx.profile ?? 'pdfx4'`로 통일(T-8); `canonicalizeDeviceNAttributes`/`canonicalizeSpotRuleNode` 헬퍼를 추출해 pdfx1a `Indexed` 기반 Separation/DeviceN alternate 및 DeviceN Colorants를 해석 전 canonicalize(T-5); 인라인 DeviceN 조기 반환(배열 길이·names/alt/transform·colorant 타입 오류) 시 `evalInlineAlt` 호출(T-7). `pdfx1a/rules.test.ts` 3케이스 회귀 테스트 추가. |
+| WU-XP4-16 | ✅ 완료 | `spot-color-registry.ts` `checkX1aDeviceNAttributes`의 `/Process`·`/MixingHints` 판정을 명시적 PDF null(`kind === 'null' && danglingRef !== true`) 제외 가드로 수정. `validate-pdfx1a.test.ts`에 `/Process null`·`/MixingHints null` 오탐 방지 E2E 테스트 추가. |
+| WU-XP4-17 | ✅ 완료 | `preset-resolution.ts` printMarks 병합에서 요청 옵션의 `undefined` 필드를 제외하고 `Object.values(...).some(v => v === true)`로 `hasPrintMarks` 판정(모든 마크 false 시 `printMarks` 생략). `preset-resolution.test.ts`에 crop만 false→전체 생략, undefined→프리셋 보존, 부분 false→병합 유지 테스트 추가(128→130). |
+| WU-XP4-18 | ✅ 완료 | `render-pubxbook-cli.ts` parseArgs에서 단독 `--`를 `Invalid flag --`로 거부하고 공백 구분 값이 `--`로 시작하면 `Missing value for ...`로 거부(`--book=a=b.pubxbook` 정상 파싱 유지). `render-pubxbook-cli.test.ts` 3케이스 테스트 추가(63→64). |
+
+#### 6.9.1 검증 결과 (2026122901 Track C~E)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| `pdf-flatten` 빌드 | `cmake --build packages/pdf-flatten/build -j` | ✅ exit 0 (신규 `pdf_rewriter_test` 포함) |
+| `pdf-flatten` CTest | `ctest --test-dir packages/pdf-flatten/build --output-on-failure` | ✅ **13/13 tests passed** (`pdf_rewriter_test` 추가) |
+| `pdf-flatten` 전체 회귀 | `bash packages/pdf-flatten/test/run-tests.sh` | ✅ exit 0 — `ALL TESTS PASSED` (20/20 PDF/X-1a 시나리오, **26/26** audit checks; 기존 Pillow `getdata()` DeprecationWarning만 존재) |
+| `@publix/pdf-renderer` | `pnpm --filter @publix/pdf-renderer typecheck` / `test` | ✅ exit 0 — **76 files / 938 passed · 1 skipped** |
+| `@publix/dtp-dto` | `pnpm --filter @publix/dtp-dto typecheck` / `test` | ✅ exit 0 — **15 files / 130 tests PASS** |
+| `@publix/dtp-pdf-gen` | `pnpm --filter @publix/dtp-pdf-gen typecheck` / `test` | ✅ exit 0 — **4 files / 64 tests PASS** |
+| `@publix/imaging`·`@publix/core` | 각 `typecheck` / `test` | ✅ exit 0 — imaging 34 files / 505 tests, core 13 files / 94 tests |
+| 대상 5개 패키지/앱 타입체크 | `pnpm --filter @publix/core --filter @publix/imaging --filter @publix/pdf-renderer --filter @publix/dtp-dto --filter @publix/dtp-pdf-gen typecheck` | ✅ exit 0 |
+| CTS 무변경 | `git diff --name-only 8f254e7..HEAD -- apps/cts packages/cts` / `git diff --name-only -- apps/cts packages/cts` | ✅ 출력 0줄 |
+| 중복·근사 grep | `git grep -n "decodeRawPdfName\|PLACEHOLDER_CMYK\|rgb_to_cmyk" -- packages/ apps/` | ✅ 각 0건 |
+| `dist/` 불변 | `git ls-files packages/layout-element/dist` / 클린 체크아웃 기준 | ✅ 추적 0건·클린 트리 부재; 로컬 ignored `dist/`는 기존 잔존물로 빌드·수정·커밋하지 않음 |
+| 비고 | `packages/layout-editor` 기존 타입 오류 | 루트 전체 `pnpm -r typecheck`의 기존 Phase 5 스와치 유니온 전파 오류(6개 파일 33 errors)는 이번 범위 밖 pre-existing 상태 유지 |
+
 

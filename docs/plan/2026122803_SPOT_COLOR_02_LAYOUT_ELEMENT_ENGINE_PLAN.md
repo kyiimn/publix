@@ -319,5 +319,29 @@ node scripts/verify-canvas-parity.mjs
 | `dist/` 추적 상태 | `git ls-files packages/layout-element/dist` | ✅ 0건 (로컬 ignored `dist/`는 이전 단계 잔존물이며 본 패치에서 빌드·수정·커밋하지 않음) |
 | 서브모듈 커밋 | `8575ac7` (`fix(spot-color): harden inkManager merge precedence, linkedExternal rename, and td overprint setter`) | ✅ 완료, 워킹트리 clean |
 
+### 6.8 교차 감사 Patch 4 패치 로그 — 2026122901 (WU-XP4-01 ~ WU-XP4-07, Layout)
+
+> **기준 커밋:** 메인 `3a002e99` / 서브모듈 `8575ac7`. 적대적 재검증 22건 중 Layout 담당 A-1~A-8을 근본 해소했다. CTS·`dist/` 무변경; Track A 선행 서브모듈 커밋 `efb54db` (`fix(spot-color): harden book-sync inkManager cleanup and DOM color normalization`).
+
+| WU | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-XP4-01 | ✅ 완료 | `book-sync.ts` `buildValidColorNames`가 값이 `undefined`인 색상 키를 제외하고, `planInkManager`의 `target === undefined` 추가 경로를 조기 반환 대신 공통 병합·필터 경로로 통합(명시적 `undefined` 잉크 제외, `validColorNames` dangling `aliasTo` 정리, 원본 스칼라 옵셔널 체이닝, `added`/`unchanged`/`updated` 판정). `book-sync.test.ts`에 신규 inkManager 정규화·멱등성·`DeletedSwatch: undefined` alias 정리 테스트 추가. |
+| WU-XP4-02 | ✅ 완료 | 공용 DOM-free 헬퍼 `src/engine/ink-alias.ts` `breakInkAliasCycles`를 추가하고 `planInkManager`에서 dangling 정리 직후 항상 호출해 자기 참조·2노드·3노드 `aliasTo` 순환의 결정적 역간선을 제거. self-alias·문서 간 2노드 순환·3노드 순환 테스트 추가. |
+| WU-XP4-03 | ✅ 완료 | `color-references.ts` Pass 2 리매핑 후 동일 `breakInkAliasCycles(mappedInks)`를 호출해 `SpotA→SpotB→SpotC→SpotA`가 replace/merge 후 2노드 순환으로 남지 않도록 수정. replace/merge 3노드 순환 회귀 테스트 추가. |
+| WU-XP4-04 | ✅ 완료 | `color-references.ts`에 `NON_SPOT_INK_KEYS`와 `isNonSpotInkTarget`을 추가하고 Pass 2에서 시스템/PDF 프로세스 이름 및 `doc.colors[nextKey]`의 명시적 프로세스 Base 스와치로의 잉크 키 이식을 차단. `[None]`·`[Paper]`·`Cyan`·`ProcessRed` 차단 및 `rename`의 `SpotB` 이관 유지 테스트 추가; 기존 ProcessRed 참조 테스트 기대값을 계약에 맞게 갱신. |
+| WU-XP4-05 | ✅ 완료 | `frame.element.ts` `set data`의 `backgroundTint`/`borderTint`를 공용 `utils/normalize-tint.ts` `normalizeTint`로 정규화하고 `backgroundOverprint`/`borderOverprint`를 불리언 타입 가드로 통일; tint setter 2곳도 동일 헬퍼 사용. 비정상 overprint·150→100→undefined·-10→0·NaN 테스트 추가. |
+| WU-XP4-06 | ✅ 완료 | `td.element.ts` `set data`의 `backgroundTint`/`diagonalTint`와 setter 2곳에 동일 `normalizeTint` 적용. `_rawData`와 getter의 100/150/NaN/-5/60 정규화 테스트 추가. |
+| WU-XP4-07 | ✅ 완료 | `column.element.ts` `_applyInlineOverrides`에서 fill/outline 오버프린트 활성 여부를 각각 추적해 최종적으로 하나라도 활성이면 `data-overprint="true"`, 둘 다 비활성이면 `removeAttribute('data-overprint')` 수행(재사용 span·outline 0·fill overprint 유지·`inlineStyle` 부재 시 effective fill overprint 처리 포함). 재사용 span 잔존 제거 회귀 테스트 추가. |
+
+#### 6.8.1 검증 결과 (2026122901 Layout)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| 엔진 DOM-free | `node scripts/verify-engine-dom-free.mjs` | ✅ 통과 (신규 테스트 로컬 변수명도 DOM 패턴 회피) |
+| 타입체크 | `cd packages/layout-element && pnpm typecheck` | ✅ exit 0 |
+| 전체 Vitest | `cd packages/layout-element && pnpm test` | ✅ **122 files / 1,348 tests PASS** |
+| `dist/` 상태 | `git ls-files packages/layout-element/dist` / 클린 체크아웃 기준 | ✅ 추적 0건, 클린 트리 부재 확인; 로컬 ignored `dist/`는 이전 단계 잔존물이며 본 패치에서 빌드·수정·커밋하지 않음 |
+| 서브모듈 커밋 | `efb54db` (`fix(spot-color): harden book-sync inkManager cleanup and DOM color normalization`) | ✅ 완료, 서브모듈 워킹트리 clean |
+
 
 

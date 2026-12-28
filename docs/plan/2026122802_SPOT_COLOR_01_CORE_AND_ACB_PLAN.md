@@ -363,4 +363,21 @@ cd packages/imaging && pnpm tsc --noEmit && pnpm vitest run --coverage --coverag
 | 대상 5개 패키지/앱 타입체크 | `pnpm --filter @publix/core --filter @publix/imaging --filter @publix/pdf-renderer --filter @publix/dtp-dto --filter @publix/dtp-pdf-gen typecheck` | ✅ exit 0 |
 | CTS 무변경 | `git diff --name-only 8f254e7..HEAD -- apps/cts packages/cts` / `git diff --name-only -- apps/cts packages/cts` | ✅ 출력 0줄 |
 
+### 7.9 교차 감사 Patch 4 패치 로그 — 2026122901 (WU-XP4-08, Core/Imaging)
+
+> **기준 커밋:** 메인 `3a002e99` / 서브모듈 `8575ac7`. 적대적 재검증 22건 중 Imaging 담당 T-10을 근본 해소했다. CTS·`layout-element/dist` 무변경. Track A 서브모듈은 `efb54db`로 선행 커밋했다.
+
+| WU | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-XP4-08 | ✅ 완료 | `packages/imaging/src/pdf/spot-color-space.ts`에 `canonicalizeCmykTuple`/`canonicalizeAlternateTuple`을 추가해 `cmyk`·`alternate`(CMYK/Lab 및 Lab `fallbackCmyk`) 객체 키 순서에 무관한 결정적 시그니처로 정규화. `deviceNSignature`에 `profile` 파라미터를 추가하고 `pdfx1a` 모드에서는 출력에 없는 `printingOrder`/`solidities`를 `null`로 고정해 `getDeviceNArray` 실제 출력과 1:1 일치시킴. `registerDeviceN`이 공유 factory/registry의 `registryProfile`을 전달. `spot-color-space.test.ts`에 CMYK/alternate 키 순서 캐시 히트 및 pdfx1a 서로 다른 MixingHints 캐시 재사용 테스트 추가(기존 테스트 26→29, 전체 503→505). |
+
+#### 7.9.1 검증 결과 (2026122901 Core/Imaging)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| `@publix/imaging` | `pnpm --filter @publix/imaging typecheck` / `test` | ✅ exit 0 — **34 files / 505 tests PASS** (`spot-color-space.test.ts` 29 tests) |
+| `@publix/core` | `pnpm --filter @publix/core typecheck` / `test` | ✅ exit 0 — **13 files / 94 tests PASS** |
+| 대상 5개 패키지/앱 타입체크 | `pnpm --filter @publix/core --filter @publix/imaging --filter @publix/pdf-renderer --filter @publix/dtp-dto --filter @publix/dtp-pdf-gen typecheck` | ✅ exit 0 |
+| CTS 무변경 | `git diff --name-only 8f254e7..HEAD -- apps/cts packages/cts` / `git diff --name-only -- apps/cts packages/cts` | ✅ 출력 0줄 |
+
 
