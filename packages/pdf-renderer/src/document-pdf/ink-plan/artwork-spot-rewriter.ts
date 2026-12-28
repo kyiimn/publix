@@ -590,7 +590,6 @@ type RewriteState = {
   changed: boolean;
   visitedImageRefs: Set<string>;
   visitedStreamRefs: Set<string>;
-  visitedFormScope: Map<string, ColorRewriteScope>;
 };
 
 /**
@@ -1381,7 +1380,6 @@ const processResources = async (
           ? await processResources(state, childResources, scope)
           : scope;
         if (rawValue instanceof PDFRef) {
-          state.visitedFormScope.set(rawValue.toString(), childScope);
           processContentStream(state, rawValue, xObject, childScope);
         }
       }
@@ -1494,7 +1492,6 @@ export const rewriteArtworkSpots = async (
     changed: false,
     visitedImageRefs: new Set<string>(),
     visitedStreamRefs: new Set<string>(),
-    visitedFormScope: new Map<string, ColorRewriteScope>(),
   };
 
   try {

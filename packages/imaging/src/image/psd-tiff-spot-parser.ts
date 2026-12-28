@@ -49,6 +49,7 @@ export const PhotoshopColorSpace = {
 
 /** Adobe Image Resource Block (8BIM) ids relevant to spot/alpha channel parsing. */
 const IRB_ID = {
+  RESOLUTION_INFO: 0x03ed,
   ALPHA_CHANNEL_NAMES: 0x03ee,
   DISPLAY_INFO_V1: 0x03ef,
   ALPHA_IDENTIFIERS: 0x041d,
@@ -189,6 +190,8 @@ export type ParsedSpotRaster = {
   format: 'psd' | 'tiff';
   width: number;
   height: number;
+  /** Source resolution in pixels/inch when declared by the container. */
+  dpi?: number;
   /** Bits per component of the source raster: 1, 8, or 16. */
   bitsPerComponent: 1 | 8 | 16;
   /** `'cmyk'` (planes 0..3 CMYK then spots), `'rgb'`/`'lab'` (planes 0..2 base then spots), `'duotone'`, or `'grayscale'` (one tone plane). */
@@ -246,6 +249,8 @@ type IrbResources = {
   alternateSpotColors: Array<{ channelId: number; color: SpotAlternateSpec }>;
   /** uint32 channel id per extra channel (resource 1053). */
   alphaIdentifiers: number[];
+  /** Horizontal resolution from ResolutionInfo (resource 1005), pixels/inch. */
+  resolutionDpi?: number;
 };
 
 /** A spot channel classified from extra channels (before plane assembly). */
@@ -1014,6 +1019,24 @@ const parseAlternateDuotoneColors = (
 };
 
 /**
+ * Parse Photoshop ResolutionInfo (resource 1005, 16 bytes, big-endian) and
+ * return horizontal resolution in pixels/inch when positive and finite.
+ *
+ * @param data - Resource payload.
+ * @returns Rounded pixels/inch resolution, or `undefined` when invalid/zero.
+ * @throws {Error} When the 16-byte resolution block is truncated.
+ */
+const parseResolutionInfo = (data: Uint8Array): number | undefined => {
+  if (data.length < 16) {
+    throw new Error(`ResolutionInfo too short: ${data.length} bytes, expected 16`);
+  }
+  const r = new BinaryReader(data, false);
+  const hResRaw = r.u32('resolution hRes');
+  const hRes = hResRaw / 65536;
+  return hRes > 0 && Number.isFinite(hRes) ? Math.round(hRes * 100) / 100 : undefined;
+};
+
+/**
  * Parse an entire Image Resources section into structured resources.
  *
  * @param bytes - The Image Resources section payload.
@@ -1034,6 +1057,11 @@ const parseIrb = (bytes: Uint8Array): IrbResources => {
   };
   for (const block of blocks) {
     switch (block.id) {
+      case IRB_ID.RESOLUTION_INFO: {
+        const dpi = parseResolutionInfo(block.data);
+        if (dpi !== undefined) result.resolutionDpi = dpi;
+        break;
+      }
       case IRB_ID.ALPHA_CHANNEL_NAMES:
         result.alphaNames = parsePascalNameSeries(block.data);
         break;
@@ -1437,6 +1465,7 @@ const decodePsdImageData = (
  * @param planes - Raw decoded planes in file order.
  * @param classification - Classified spots and alphas.
  * @param duotoneInks - Parsed duotone inks (mode 8 only).
+ * @param dpi - Resolved source resolution from IRB 1005, when present.
  * @returns The assembled raster with PDF polarity.
  * @throws {Error} On grayscale mode with spot channels, or unsupported mode.
  */
@@ -1449,6 +1478,7 @@ const assemblePsdRaster = (
   planes: Array<Uint8Array | Uint16Array>,
   classification: ChannelClassification,
   duotoneInks: ParsedDuotoneInk[] | undefined,
+  dpi?: number,
 ): ParsedSpotRaster => {
   const mode: ParsedSpotRaster['mode'] =
     colorMode === PSD_COLOR_MODE.DUOTONE
@@ -1510,6 +1540,7 @@ const assemblePsdRaster = (
     format: 'psd',
     width,
     height,
+    ...(dpi !== undefined && { dpi }),
     bitsPerComponent,
     mode,
     planes: rasterPlanes,
@@ -1635,6 +1666,7 @@ export const parsePsdSpotRasterBytes = (
     planes,
     classification,
     duotoneInks,
+    irb.resolutionDpi,
   );
 };
 
@@ -1920,6 +1952,15 @@ export const parseTiffSpotRasterBytes = async (
   const inkNamesValue = ifd.get(TIFF_TAG.INK_NAMES);
   const extraSamples = getArray(ifd, TIFF_TAG.EXTRA_SAMPLES);
   const irbBytes = getBytes(ifd, TIFF_TAG.PHOTOSHOP_IRB);
+  const xResolution = getArray(ifd, TIFF_TAG.X_RESOLUTION)[0];
+  const yResolution = getArray(ifd, TIFF_TAG.Y_RESOLUTION)[0];
+  const resolutionUnit = getScalar(ifd, TIFF_TAG.RESOLUTION_UNIT, 2);
+  const rawResolution = xResolution ?? yResolution;
+  let dpi: number | undefined;
+  if (rawResolution !== undefined && Number.isFinite(rawResolution) && rawResolution > 0) {
+    if (resolutionUnit === 2) dpi = rawResolution;
+    else if (resolutionUnit === 3) dpi = rawResolution * 2.54;
+  }
 
   // Tiles are not supported.
   if (ifd.has(TIFF_TAG.TILE_WIDTH) && !ifd.has(TIFF_TAG.STRIP_OFFSETS)) {
@@ -2192,6 +2233,7 @@ export const parseTiffSpotRasterBytes = async (
     format: 'tiff',
     width,
     height,
+    ...(dpi !== undefined && { dpi }),
     bitsPerComponent,
     mode,
     planes: rasterPlanes,

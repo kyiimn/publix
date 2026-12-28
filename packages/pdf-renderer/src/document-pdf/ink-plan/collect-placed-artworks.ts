@@ -117,22 +117,31 @@ const resolveFunctionC1 = (doc: PDFDocument, raw: unknown): number[] | undefined
  * {@link SpotAlternateSpec}.
  *
  * @param doc - Owning document.
- * @param alternateRaw - Alternate colour-space value (name or Lab array).
+ * @param alternateRaw - Alternate colour-space value (name or array).
  * @param fnRaw - Tint transform function value.
- * @returns Decoded alternate spec.
- * @throws {Error} When the alternate colour space is unsupported.
+ * @param spotName - Spot name for warning diagnostics.
+ * @returns Decoded alternate spec, or `null` when safely skipped.
+ * @throws This function does not throw (unsupported/non-Type-2 cases warn and return `null`).
  */
 const resolvePdfAlternate = (
   doc: PDFDocument,
   alternateRaw: unknown,
   fnRaw: unknown,
-): SpotAlternateSpec => {
+  spotName: string,
+): SpotAlternateSpec | null => {
+  const skip = (): null => {
+    logger.warn('collectPlacedArtworks: skipping Separation with non-Type-2 or unsupported alternate space', {
+      spotName,
+    });
+    return null;
+  };
   const alternate = alternateRaw instanceof PDFRef ? doc.context.lookup(alternateRaw) : alternateRaw;
   if (alternate instanceof PDFName) {
     const name = alternate.decodeText();
     const c1 = resolveFunctionC1(doc, fnRaw);
+    if (c1 === undefined) return skip();
     if (name === 'DeviceCMYK') {
-      const values = c1 !== undefined && c1.length >= 4 ? c1 : [0, 0, 0, 0];
+      const values = c1.length >= 4 ? c1 : [0, 0, 0, 0];
       return {
         model: 'cmyk',
         cmyk: {
@@ -144,14 +153,14 @@ const resolvePdfAlternate = (
       };
     }
     if (name === 'DeviceGray') {
-      const gray = c1?.[0] ?? 0;
+      const gray = c1[0] ?? 0;
       return {
         model: 'cmyk',
         cmyk: { c: 0, m: 0, y: 0, k: Math.round((1 - Math.max(0, Math.min(1, gray))) * 255) },
       };
     }
     if (name === 'DeviceRGB') {
-      const values = c1 !== undefined && c1.length >= 3 ? c1 : [0, 0, 0];
+      const values = c1.length >= 3 ? c1 : [0, 0, 0];
       return {
         model: 'lab',
         lab: srgbToLabD50({
@@ -162,20 +171,73 @@ const resolvePdfAlternate = (
         fallbackCmyk: PLACEHOLDER_CMYK,
       };
     }
-    throw new Error(`collectPlacedArtworks: unsupported Separation alternate space /${name}`);
+    return skip();
   }
   if (alternate instanceof PDFArray) {
     const head = alternate.lookup(0);
-    if (head instanceof PDFName && head.decodeText() === 'Lab') {
-      const values = resolveFunctionC1(doc, fnRaw);
-      if (values === undefined || values.length < 3) {
-        throw new Error('collectPlacedArtworks: Lab Separation is missing a Type 2 C1 colour');
+    if (head instanceof PDFName) {
+      const headName = head.decodeText();
+      if (headName === 'Lab') {
+        const values = resolveFunctionC1(doc, fnRaw);
+        if (values === undefined || values.length < 3) return skip();
+        const lab: LabColor = { l: values[0] ?? 0, a: values[1] ?? 0, b: values[2] ?? 0 };
+        return { model: 'lab', lab, fallbackCmyk: PLACEHOLDER_CMYK };
       }
-      const lab: LabColor = { l: values[0] ?? 0, a: values[1] ?? 0, b: values[2] ?? 0 };
-      return { model: 'lab', lab, fallbackCmyk: PLACEHOLDER_CMYK };
+      if (headName === 'ICCBased') {
+        const stream = alternate.lookup(1);
+        if (!(stream instanceof PDFRawStream) && !(stream instanceof PDFStream)) return skip();
+        const nRaw = stream.dict.lookup(PDFName.of('N'));
+        let channels: number | undefined = nRaw instanceof PDFNumber ? nRaw.asNumber() : undefined;
+        if (channels === undefined) {
+          const alternateSpace = stream.dict.lookup(PDFName.of('Alternate'));
+          if (alternateSpace instanceof PDFName) {
+            const altName = alternateSpace.decodeText();
+            if (altName === 'DeviceGray') channels = 1;
+            else if (altName === 'DeviceRGB') channels = 3;
+            else if (altName === 'DeviceCMYK') channels = 4;
+          }
+        }
+        const values = resolveFunctionC1(doc, fnRaw);
+        if (channels === undefined || values === undefined) return skip();
+        if (channels === 4 && values.length >= 4) {
+          return {
+            model: 'cmyk',
+            cmyk: {
+              c: Math.round(Math.max(0, Math.min(1, values[0] ?? 0)) * 255),
+              m: Math.round(Math.max(0, Math.min(1, values[1] ?? 0)) * 255),
+              y: Math.round(Math.max(0, Math.min(1, values[2] ?? 0)) * 255),
+              k: Math.round(Math.max(0, Math.min(1, values[3] ?? 0)) * 255),
+            },
+          };
+        }
+        if (channels === 3 && values.length >= 3) {
+          return {
+            model: 'lab',
+            lab: srgbToLabD50({
+              r: Math.round(Math.max(0, Math.min(1, values[0] ?? 0)) * 255),
+              g: Math.round(Math.max(0, Math.min(1, values[1] ?? 0)) * 255),
+              b: Math.round(Math.max(0, Math.min(1, values[2] ?? 0)) * 255),
+            }),
+            fallbackCmyk: PLACEHOLDER_CMYK,
+          };
+        }
+        if (channels === 1 && values.length >= 1) {
+          const gray = values[0] ?? 0;
+          return {
+            model: 'cmyk',
+            cmyk: {
+              c: 0,
+              m: 0,
+              y: 0,
+              k: Math.round((1 - Math.max(0, Math.min(1, gray))) * 255),
+            },
+          };
+        }
+        return skip();
+      }
     }
   }
-  throw new Error('collectPlacedArtworks: unsupported Separation alternate space');
+  return skip();
 };
 
 /**
@@ -229,10 +291,9 @@ const scanPdfSpots = async (bytes: Uint8Array): Promise<PlacedArtworkSpotSummary
       if (head instanceof PDFName && head.decodeText() === 'Separation') {
         const name = value.lookup(1);
         if (name instanceof PDFName) {
-          addSummary(
-            name.decodeText(),
-            resolvePdfAlternate(doc, value.lookup(2), value.lookup(3)),
-          );
+          const spotName = name.decodeText();
+          const alt = resolvePdfAlternate(doc, value.lookup(2), value.lookup(3), spotName);
+          if (alt !== null) addSummary(spotName, alt);
         }
       } else if (head instanceof PDFName && head.decodeText() === 'DeviceN') {
         const attributes = value.lookup(4);
@@ -244,10 +305,9 @@ const scanPdfSpots = async (bytes: Uint8Array): Promise<PlacedArtworkSpotSummary
               if (sep instanceof PDFArray && sep.size() >= 4) {
                 const sepName = sep.lookup(1);
                 if (sepName instanceof PDFName) {
-                  addSummary(
-                    sepName.decodeText(),
-                    resolvePdfAlternate(doc, sep.lookup(2), sep.lookup(3)),
-                  );
+                  const spotName = sepName.decodeText();
+                  const alt = resolvePdfAlternate(doc, sep.lookup(2), sep.lookup(3), spotName);
+                  if (alt !== null) addSummary(spotName, alt);
                 }
               }
             }
@@ -273,14 +333,20 @@ const scanPostScriptSpots = (bytes: Uint8Array): PlacedArtworkSpotSummary[] => {
   const text = Buffer.from(bytes).toString('latin1');
   const summaries: PlacedArtworkSpotSummary[] = [];
   const seen = new Set<string>();
-  const regex = /\/Separation\s+\/([^\s\[\]<>()/{}%]+)\s+\/(DeviceCMYK|DeviceRGB|DeviceGray)\s*\{\s*pop\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s*\}/g;
+  const regex = /\/Separation\s+\/([^\s\[\]<>()/{}%]+)\s+\/(DeviceCMYK|DeviceRGB|DeviceGray)\s*\{\s*pop\s+([-\d.\s]+?)\s*\}/g;
   for (const match of text.matchAll(regex)) {
     const rawName = match[1] as string;
     const spotName = decodeRawPdfName(rawName);
     if (seen.has(spotName)) continue;
-    seen.add(spotName);
     const space = match[2] as string;
-    const comps = [Number(match[3]), Number(match[4]), Number(match[5]), Number(match[6])];
+    const rawNumbers = (match[3] as string).trim();
+    if (rawNumbers.length === 0) continue;
+    const numTokens = rawNumbers.split(/\s+/).map(Number);
+    if (numTokens.some((value) => !Number.isFinite(value))) continue;
+    const expectedArity = space === 'DeviceCMYK' ? 4 : space === 'DeviceRGB' ? 3 : 1;
+    if (numTokens.length !== expectedArity) continue;
+    seen.add(spotName);
+    const comps = numTokens;
     let alternate: SpotAlternateSpec;
     if (space === 'DeviceCMYK') {
       alternate = {
@@ -403,7 +469,6 @@ export const collectPlacedArtworks = async (
         summaries.push(...(await scanArtworkFile(candidate)));
       } catch (error) {
         logger.debug('Failed to read placed artwork spot metadata', { path: candidate, error });
-        if (error instanceof Error && error.message.startsWith('collectPlacedArtworks:')) throw error;
         throw error;
       }
     }

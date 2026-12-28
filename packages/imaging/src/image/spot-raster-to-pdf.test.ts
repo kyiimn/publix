@@ -75,6 +75,15 @@ const irbBlock = (id: number, data: Bytes): Bytes => {
   return [...ascii('8BIM'), ...be16(id), 0, 0, ...be32(data.length), ...padded];
 };
 
+const resolutionInfoBlock = (dpi: number): Bytes => [
+  ...be32(Math.round(dpi * 65536)),
+  ...be16(1),
+  ...be16(1),
+  ...be32(Math.round(dpi * 65536)),
+  ...be16(1),
+  ...be16(1),
+];
+
 const displayInfoV2 = (
   records: Array<{ colorSpace: number; c: [number, number, number, number]; opacity: number; kind: number }>,
 ): Bytes => {
@@ -782,6 +791,89 @@ describe('convertSpotRasterToPdfToFile — RGB/Lab base PSD with spots', () => {
     const samples = decodeImageSamples(image);
     expect(samples.length).toBe(5);
     expect(samples[4]).toBe(255);
+  });
+
+  it('preserves true 16-bit Lab base gradation in native 16-bit DeviceN embedding', async () => {
+    const spotComponents = cmykToComponents(PANTONE_185_CMYK);
+    const irb = [
+      ...irbBlock(0x0435, displayInfoV2([{ colorSpace: 2, c: spotComponents, opacity: 100, kind: 2 }])),
+      ...irbBlock(0x0415, unicodeNames(['PANTONE 185 C'])),
+    ];
+    const psd = buildPsd({
+      width: 2,
+      height: 1,
+      channels: 4,
+      depth: 16,
+      colorMode: 9,
+      irbBlocks: irb,
+      compression: 0,
+      imageData: [
+        ...be16(30000), ...be16(30001),
+        ...be16(32768), ...be16(32770),
+        ...be16(32768), ...be16(32766),
+        ...be16(0), ...be16(65535),
+      ],
+    });
+    const outputPath = join(testOutDir, 'lab-base-spot-16bit.pdf');
+    const wrote = await convertSpotRasterToPdfToFile(psd, outputPath, {
+      pdfx4: {
+        outputIntentProfileId: ICC_ID,
+        outputIntentIccProfile: ICC_BYTES,
+        spotColorPolicy: 'preserve',
+        profile: 'pdfx4',
+      },
+    });
+    expect(wrote).toBe(true);
+    const doc = await PDFDocument.load(await readFile(outputPath), { updateMetadata: false });
+    const image = getPageImageXObjects(doc)[0] as PDFRawStream;
+    expect((image.dict.lookup(PDFName.of('BitsPerComponent')) as PDFNumber).asNumber()).toBe(16);
+    const cs = resolveImageColorSpace(doc, image) as PDFArray;
+    expect(cs.lookup(1, PDFArray).size()).toBe(5);
+    const samples = decodeImageSamples(image);
+    expect(samples.length).toBe(2 * 5 * 2);
+    const values: number[] = [];
+    for (let offset = 0; offset < samples.length; offset += 2) {
+      values.push(samples.readUInt16BE(offset));
+    }
+    expect(values[4]).toBe(65535);
+    expect(values[9]).toBe(0);
+    const cmykValues = values.filter((_, index) => index % 5 !== 4);
+    expect(cmykValues.some((value) => value % 257 !== 0)).toBe(true);
+  });
+
+  it('uses PSD IRB 0x03ED 300 DPI for Uint8Array buffer input without options.dpi', async () => {
+    const spotComponents = cmykToComponents(PANTONE_185_CMYK);
+    const irb = [
+      ...irbBlock(0x03ed, resolutionInfoBlock(300)),
+      ...irbBlock(0x0435, displayInfoV2([{ colorSpace: 2, c: spotComponents, opacity: 100, kind: 2 }])),
+      ...irbBlock(0x0415, unicodeNames(['PANTONE 185 C'])),
+    ];
+    const width = 10;
+    const height = 5;
+    const psd = buildPsd({
+      width,
+      height,
+      channels: 5,
+      depth: 8,
+      colorMode: 4,
+      irbBlocks: irb,
+      compression: 0,
+      imageData: new Array(width * height * 5).fill(0),
+    });
+    const outputPath = join(testOutDir, 'dpi-300-buffer.pdf');
+    const wrote = await convertSpotRasterToPdfToFile(psd, outputPath, {
+      pdfx4: {
+        outputIntentProfileId: ICC_ID,
+        outputIntentIccProfile: ICC_BYTES,
+        spotColorPolicy: 'preserve',
+        profile: 'pdfx4',
+      },
+    });
+    expect(wrote).toBe(true);
+    const doc = await PDFDocument.load(await readFile(outputPath), { updateMetadata: false });
+    const size = doc.getPage(0).getSize();
+    expect(size.width).toBeCloseTo((width / 300) * 72, 5);
+    expect(size.height).toBeCloseTo((height / 300) * 72, 5);
   });
 
   it('throws for RGB/Lab base PSD without an OutputIntent ICC profile', async () => {

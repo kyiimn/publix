@@ -8,7 +8,9 @@ import {
   IccTransformError,
   clearIccTransformCache,
   transformCmykToLabWithIcc,
+  transformLabPlanesToCmykWithIcc,
   transformLabToCmykWithIcc,
+  transformRgbPlanesToCmykWithIcc,
   type IccTransformIntent,
 } from './icc-transform.js';
 
@@ -286,6 +288,70 @@ describe('transformLabToCmykWithIcc', () => {
         intent: 'bogus' as unknown as IccTransformIntent,
       }),
     ).rejects.toMatchObject({ code: 'INVALID_INTENT' });
+  });
+});
+
+describe('transformRgbPlanesToCmykWithIcc', () => {
+  it('applies black-point compensation by default and allows disabling it', async () => {
+    const planes = {
+      r: new Uint8Array([0, 10, 32, 128, 255]),
+      g: new Uint8Array([0, 10, 32, 128, 255]),
+      b: new Uint8Array([0, 10, 32, 128, 255]),
+    };
+    const defaultResult = await transformRgbPlanesToCmykWithIcc(planes, 5, 1, ISOCOATED_ICC);
+    const bpcTrue = await transformRgbPlanesToCmykWithIcc(planes, 5, 1, ISOCOATED_ICC, {
+      blackPointCompensation: true,
+    });
+    const bpcFalse = await transformRgbPlanesToCmykWithIcc(planes, 5, 1, ISOCOATED_ICC, {
+      blackPointCompensation: false,
+    });
+    expect(defaultResult).toEqual(bpcTrue);
+    expect(bpcFalse).not.toEqual(bpcTrue);
+    expect(bpcFalse.c).toHaveLength(5);
+    expect(bpcFalse.k).toHaveLength(5);
+    expect(Array.from(bpcFalse.k as Uint8Array).every((v) => Number.isFinite(v) && v >= 0 && v <= 255)).toBe(true);
+  });
+});
+
+describe('transformLabPlanesToCmykWithIcc', () => {
+  it('preserves true 16-bit CMYK gradation from adjacent 16-bit Lab samples', async () => {
+    const result = await transformLabPlanesToCmykWithIcc(
+      {
+        l: new Uint16Array([28000, 28001, 28002, 28003]),
+        a: new Uint16Array([32768, 32770, 32772, 32774]),
+        b: new Uint16Array([32768, 32766, 32764, 32762]),
+      },
+      4,
+      1,
+      ISOCOATED_ICC,
+    );
+    expect(result.c).toBeInstanceOf(Uint16Array);
+    expect(result.m).toBeInstanceOf(Uint16Array);
+    expect(result.y).toBeInstanceOf(Uint16Array);
+    expect(result.k).toBeInstanceOf(Uint16Array);
+    const values = [
+      ...(result.c as Uint16Array),
+      ...(result.m as Uint16Array),
+      ...(result.y as Uint16Array),
+      ...(result.k as Uint16Array),
+    ];
+    expect(values.some((value) => value % 257 !== 0)).toBe(true);
+    expect(values.every((value) => Number.isFinite(value) && value >= 0 && value <= 65535)).toBe(true);
+  });
+
+  it('converts 8-bit Lab planes to Uint8Array CMYK output', async () => {
+    const result = await transformLabPlanesToCmykWithIcc(
+      {
+        l: new Uint8Array([128, 200]),
+        a: new Uint8Array([128, 140]),
+        b: new Uint8Array([128, 120]),
+      },
+      2,
+      1,
+      ISOCOATED_ICC,
+    );
+    expect(result.c).toBeInstanceOf(Uint8Array);
+    expect((result.c as Uint8Array).length).toBe(2);
   });
 });
 

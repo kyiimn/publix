@@ -28,6 +28,8 @@ export type IccTransformIntent = 'relative' | 'perceptual' | 'absolute' | 'satur
 export type IccTransformOptions = {
   /** Rendering intent forwarded to LittleCMS via ImageMagick `-intent`. Default `'relative'`. */
   intent?: IccTransformIntent;
+  /** Apply ICC black point compensation (`-black-point-compensation`). Default `true` for plane transforms. */
+  blackPointCompensation?: boolean;
 };
 
 /** Machine-readable {@link IccTransformError} codes. */
@@ -366,24 +368,31 @@ const assertFiniteCmyk = (value: CMYKColor, index: number, profilePath: string):
  * @returns Raw big-endian 16-bit buffer (`labs.length × 6` bytes).
  * @throws This function does not throw.
  */
+const writeEncodedLabPixel = (
+  buffer: Uint8Array,
+  offset: number,
+  lab: LabColor,
+): void => {
+  const lQuantum = clamp(Math.round((lab.l / 100) * QUANTUM_MAX), 0, QUANTUM_MAX);
+  const aQuantum = clamp(
+    Math.round(lab.a * IMAGEMAGICK_LAB_AB_QUANTUM_SCALE + LAB_AB_OFFSET),
+    0,
+    QUANTUM_MAX,
+  );
+  const bQuantum = clamp(
+    Math.round(lab.b * IMAGEMAGICK_LAB_AB_QUANTUM_SCALE + LAB_AB_OFFSET),
+    0,
+    QUANTUM_MAX,
+  );
+  writeUint16BE(buffer, offset, lQuantum);
+  writeUint16BE(buffer, offset + 2, aQuantum);
+  writeUint16BE(buffer, offset + 4, bQuantum);
+};
+
 const encodeLabInput = (labs: readonly LabColor[]): Uint8Array => {
   const buffer = new Uint8Array(labs.length * LAB_CHANNELS * BYTES_PER_QUANTUM);
   labs.forEach((lab, index) => {
-    const offset = index * LAB_CHANNELS * BYTES_PER_QUANTUM;
-    const lQuantum = clamp(Math.round((lab.l / 100) * QUANTUM_MAX), 0, QUANTUM_MAX);
-    const aQuantum = clamp(
-      Math.round(lab.a * IMAGEMAGICK_LAB_AB_QUANTUM_SCALE + LAB_AB_OFFSET),
-      0,
-      QUANTUM_MAX,
-    );
-    const bQuantum = clamp(
-      Math.round(lab.b * IMAGEMAGICK_LAB_AB_QUANTUM_SCALE + LAB_AB_OFFSET),
-      0,
-      QUANTUM_MAX,
-    );
-    writeUint16BE(buffer, offset, lQuantum);
-    writeUint16BE(buffer, offset + 2, aQuantum);
-    writeUint16BE(buffer, offset + 4, bQuantum);
+    writeEncodedLabPixel(buffer, index * LAB_CHANNELS * BYTES_PER_QUANTUM, lab);
   });
   return buffer;
 };
@@ -802,105 +811,86 @@ export type CmykPlanes = {
   k: Uint8Array | Uint16Array;
 };
 
+export type LabPlanes = {
+  l: Uint8Array | Uint16Array;
+  a: Uint8Array | Uint16Array;
+  b: Uint8Array | Uint16Array;
+};
+
 /**
- * Converts planar RGB raster samples to planar CMYK through an RGB→CMYK ICC
- * profile batch (ImageMagick/LittleCMS, one subprocess call for the image).
+ * Validates planar image dimensions/lengths/depth and returns whether the
+ * planes hold 16-bit samples.
  *
- * Source RGB samples are interpreted as IEC 61966-2.1 sRGB via the standard
- * deterministic sRGB profile. There is no approximate CMYK fallback.
- *
- * @param planes - Planar 8-bit or 16-bit RGB samples (all same depth/length).
- * @param width - Image width in pixels.
- * @param height - Image height in pixels.
- * @param iccProfilePath - Path to the destination CMYK `prtr` ICC profile.
- * @param options - Optional rendering intent.
- * @returns Planar CMYK samples in PDF ink polarity at the input bit depth.
- * @throws {IccTransformError} On invalid profile/input, missing magick, or conversion failure.
- *
- * @example
- * ```ts
- * const cmyk = await transformRgbPlanesToCmykWithIcc(
- *   { r: new Uint8Array([255, 0]), g: new Uint8Array([0, 0]), b: new Uint8Array([0, 0]) },
- *   2,
- *   1,
- *   '/path/to/ISOcoated_v2_eci.icc',
- * );
- * ```
+ * @param planes - Three planar channels.
+ * @param width - Image width.
+ * @param height - Image height.
+ * @param label - Channel label for diagnostics.
+ * @param profilePath - ICC profile path for error context.
+ * @returns True for Uint16Array planes, false for Uint8Array planes.
+ * @throws {IccTransformError} On invalid dimensions, lengths, or mixed depths.
  */
-export const transformRgbPlanesToCmykWithIcc = async (
-  planes: RgbPlanes,
+const validateImagePlanes = (
+  planes: { first: Uint8Array | Uint16Array; second: Uint8Array | Uint16Array; third: Uint8Array | Uint16Array },
   width: number,
   height: number,
-  iccProfilePath: string,
-  options?: IccTransformOptions,
-): Promise<CmykPlanes> => {
+  label: string,
+  profilePath: string,
+): boolean => {
   if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) {
-    throw new IccTransformError(`Invalid RGB image dimensions ${width}x${height}`, {
+    throw new IccTransformError(`Invalid ${label} image dimensions ${width}x${height}`, {
       code: 'INVALID_INPUT',
-      profilePath: iccProfilePath,
+      profilePath,
     });
   }
   const pixelCount = width * height;
-  if (planes.r.length !== pixelCount || planes.g.length !== pixelCount || planes.b.length !== pixelCount) {
+  if (
+    planes.first.length !== pixelCount
+    || planes.second.length !== pixelCount
+    || planes.third.length !== pixelCount
+  ) {
     throw new IccTransformError(
-      `RGB plane length mismatch: expected ${pixelCount} pixels per channel`,
-      { code: 'INVALID_INPUT', profilePath: iccProfilePath },
+      `${label} plane length mismatch: expected ${pixelCount} pixels per channel`,
+      { code: 'INVALID_INPUT', profilePath },
     );
   }
-  const is16Bit = planes.r instanceof Uint16Array;
-  if ((planes.g instanceof Uint16Array) !== is16Bit || (planes.b instanceof Uint16Array) !== is16Bit) {
-    throw new IccTransformError('RGB planes must share the same sample depth', {
+  const is16Bit = planes.first instanceof Uint16Array;
+  if (
+    (planes.second instanceof Uint16Array) !== is16Bit
+    || (planes.third instanceof Uint16Array) !== is16Bit
+  ) {
+    throw new IccTransformError(`${label} planes must share the same sample depth`, {
       code: 'INVALID_INPUT',
-      profilePath: iccProfilePath,
+      profilePath,
     });
   }
-  const profile = await loadCmykProfile(iccProfilePath);
-  const { magickIntent } = resolveIntent(options, iccProfilePath);
+  return is16Bit;
+};
 
-  const rawInput = new Uint8Array(pixelCount * 3 * BYTES_PER_QUANTUM);
-  for (let i = 0; i < pixelCount; i += 1) {
-    const offset = i * 3 * BYTES_PER_QUANTUM;
-    const r = planes.r[i] as number;
-    const g = planes.g[i] as number;
-    const b = planes.b[i] as number;
-    writeUint16BE(rawInput, offset, is16Bit ? r : clamp(r, 0, 255) * 257);
-    writeUint16BE(rawInput, offset + 2, is16Bit ? g : clamp(g, 0, 255) * 257);
-    writeUint16BE(rawInput, offset + 4, is16Bit ? b : clamp(b, 0, 255) * 257);
-  }
-  const srgbProfile = getStandardSrgbIccProfile();
-  const stdout = await runMagickBatch(
-    rawInput,
-    (rawPath, srgbPath) => [
-      '-size',
-      `${width}x${height}`,
-      '-depth',
-      '16',
-      '-endian',
-      'MSB',
-      `rgb:${rawPath}`,
-      '-intent',
-      magickIntent,
-      '-profile',
-      srgbPath,
-      '-profile',
-      profile.safePath,
-      '-depth',
-      '16',
-      '-endian',
-      'MSB',
-      'cmyk:-',
-    ],
-    iccProfilePath,
-    srgbProfile,
-  );
+/**
+ * Decodes an ImageMagick 16-bit big-endian CMYK pixel buffer into planar output
+ * matching the source sample depth.
+ *
+ * @param stdout - Raw ImageMagick CMYK stdout buffer.
+ * @param pixelCount - Expected pixel count.
+ * @param is16Bit - True for Uint16Array planes, false for Uint8Array planes.
+ * @param profilePath - ICC profile path for error context.
+ * @returns Four planar CMYK channels.
+ * @throws {IccTransformError} When the output byte length is wrong.
+ */
+const decodeCmykPlanes = (
+  stdout: Uint8Array,
+  pixelCount: number,
+  is16Bit: boolean,
+  profilePath: string,
+): CmykPlanes => {
   const expectedBytes = pixelCount * CMYK_CHANNELS * BYTES_PER_QUANTUM;
   if (stdout.byteLength !== expectedBytes) {
     throw new IccTransformError(
       `ImageMagick CMYK image output size mismatch: expected ${expectedBytes} bytes, got ${stdout.byteLength}`,
-      { code: 'INVALID_OUTPUT', profilePath: iccProfilePath },
+      { code: 'INVALID_OUTPUT', profilePath },
     );
   }
-  const out = is16Bit
+  const out: CmykPlanes = is16Bit
     ? {
         c: new Uint16Array(pixelCount),
         m: new Uint16Array(pixelCount),
@@ -934,6 +924,182 @@ export const transformRgbPlanesToCmykWithIcc = async (
     }
   }
   return out;
+};
+
+/**
+ * Converts planar RGB raster samples to planar CMYK through an RGB→CMYK ICC
+ * profile batch (ImageMagick/LittleCMS, one subprocess call for the image).
+ *
+ * Source RGB samples are interpreted as IEC 61966-2.1 sRGB via the standard
+ * deterministic sRGB profile. There is no approximate CMYK fallback.
+ *
+ * @param planes - Planar 8-bit or 16-bit RGB samples (all same depth/length).
+ * @param width - Image width in pixels.
+ * @param height - Image height in pixels.
+ * @param iccProfilePath - Path to the destination CMYK `prtr` ICC profile.
+ * @param options - Optional rendering intent.
+ * @returns Planar CMYK samples in PDF ink polarity at the input bit depth.
+ * @throws {IccTransformError} On invalid profile/input, missing magick, or conversion failure.
+ *
+ * @example
+ * ```ts
+ * const cmyk = await transformRgbPlanesToCmykWithIcc(
+ *   { r: new Uint8Array([255, 0]), g: new Uint8Array([0, 0]), b: new Uint8Array([0, 0]) },
+ *   2,
+ *   1,
+ *   '/path/to/ISOcoated_v2_eci.icc',
+ * );
+ * ```
+ */
+export const transformRgbPlanesToCmykWithIcc = async (
+  planes: RgbPlanes,
+  width: number,
+  height: number,
+  iccProfilePath: string,
+  options?: IccTransformOptions,
+): Promise<CmykPlanes> => {
+  const is16Bit = validateImagePlanes(
+    { first: planes.r, second: planes.g, third: planes.b },
+    width,
+    height,
+    'RGB',
+    iccProfilePath,
+  );
+  const pixelCount = width * height;
+  const profile = await loadCmykProfile(iccProfilePath);
+  const { magickIntent } = resolveIntent(options, iccProfilePath);
+  const useBpc = options?.blackPointCompensation !== false;
+
+  const rawInput = new Uint8Array(pixelCount * 3 * BYTES_PER_QUANTUM);
+  for (let i = 0; i < pixelCount; i += 1) {
+    const offset = i * 3 * BYTES_PER_QUANTUM;
+    const r = planes.r[i] as number;
+    const g = planes.g[i] as number;
+    const b = planes.b[i] as number;
+    writeUint16BE(rawInput, offset, is16Bit ? r : clamp(r, 0, 255) * 257);
+    writeUint16BE(rawInput, offset + 2, is16Bit ? g : clamp(g, 0, 255) * 257);
+    writeUint16BE(rawInput, offset + 4, is16Bit ? b : clamp(b, 0, 255) * 257);
+  }
+  const srgbProfile = getStandardSrgbIccProfile();
+  const stdout = await runMagickBatch(
+    rawInput,
+    (rawPath, srgbPath) => [
+      '-size',
+      `${width}x${height}`,
+      '-depth',
+      '16',
+      '-endian',
+      'MSB',
+      `rgb:${rawPath}`,
+      '-intent',
+      magickIntent,
+      ...(useBpc ? ['-black-point-compensation'] : []),
+      '-profile',
+      srgbPath,
+      '-profile',
+      profile.safePath,
+      '-depth',
+      '16',
+      '-endian',
+      'MSB',
+      'cmyk:-',
+    ],
+    iccProfilePath,
+    srgbProfile,
+  );
+  return decodeCmykPlanes(stdout, pixelCount, is16Bit, iccProfilePath);
+};
+
+/**
+ * Converts planar 8-bit or 16-bit CIE Lab pixels to planar CMYK through one
+ * ImageMagick/LittleCMS ICC batch call while preserving full 16-bit precision.
+ *
+ * 16-bit input planes use the Adobe Photoshop 16-bit Lab storage layout:
+ * L = lv/65535·100, a = (av−32768)/256, b = (bv−32768)/256. 8-bit input uses
+ * L = lv/255·100, a = av−128, b = bv−128. The Lab samples are encoded into the
+ * same ImageMagick Q16 Lab binary layout as {@link transformLabToCmykWithIcc}
+ * and converted via `lab:` raw input to the destination CMYK `prtr` profile.
+ *
+ * @param planes - Planar Lab samples (all same depth/length).
+ * @param width - Image width in pixels.
+ * @param height - Image height in pixels.
+ * @param iccProfilePath - Path to the destination CMYK `prtr` ICC profile.
+ * @param options - Optional rendering intent and black-point compensation.
+ * @returns Planar CMYK samples in PDF ink polarity at the input bit depth.
+ * @throws {IccTransformError} On invalid profile/input, missing magick, or conversion failure.
+ *
+ * @example
+ * ```ts
+ * const cmyk = await transformLabPlanesToCmykWithIcc(
+ *   {
+ *     l: new Uint16Array([32768, 49152]),
+ *     a: new Uint16Array([32768, 32768]),
+ *     b: new Uint16Array([32768, 32768]),
+ *   },
+ *   2,
+ *   1,
+ *   '/path/to/ISOcoated_v2_eci.icc',
+ * );
+ * ```
+ */
+export const transformLabPlanesToCmykWithIcc = async (
+  planes: LabPlanes,
+  width: number,
+  height: number,
+  iccProfilePath: string,
+  options?: IccTransformOptions,
+): Promise<CmykPlanes> => {
+  const is16Bit = validateImagePlanes(
+    { first: planes.l, second: planes.a, third: planes.b },
+    width,
+    height,
+    'Lab',
+    iccProfilePath,
+  );
+  const pixelCount = width * height;
+  const profile = await loadCmykProfile(iccProfilePath);
+  const { magickIntent } = resolveIntent(options, iccProfilePath);
+  const useBpc = options?.blackPointCompensation !== false;
+
+  const rawInput = new Uint8Array(pixelCount * LAB_CHANNELS * BYTES_PER_QUANTUM);
+  for (let i = 0; i < pixelCount; i += 1) {
+    const lv = planes.l[i] as number;
+    const av = planes.a[i] as number;
+    const bv = planes.b[i] as number;
+    const lab: LabColor = is16Bit
+      ? { l: (lv / 65535) * 100, a: (av - 32768) / 256, b: (bv - 32768) / 256 }
+      : { l: (lv / 255) * 100, a: av - 128, b: bv - 128 };
+    writeEncodedLabPixel(rawInput, i * LAB_CHANNELS * BYTES_PER_QUANTUM, lab);
+  }
+  const stdout = await runMagickBatch(
+    rawInput,
+    (rawPath, labProfilePath) => [
+      '-size',
+      `${width}x${height}`,
+      '-depth',
+      '16',
+      '-endian',
+      'MSB',
+      `rgb:${rawPath}`,
+      '-set',
+      'colorspace',
+      'Lab',
+      '-intent',
+      magickIntent,
+      ...(useBpc ? ['-black-point-compensation'] : []),
+      '-profile',
+      labProfilePath,
+      '-profile',
+      profile.safePath,
+      '-depth',
+      '16',
+      '-endian',
+      'MSB',
+      'cmyk:-',
+    ],
+    iccProfilePath,
+  );
+  return decodeCmykPlanes(stdout, pixelCount, is16Bit, iccProfilePath);
 };
 
 export const clearIccTransformCache = (): void => {

@@ -29,10 +29,12 @@ export {
   transformLabToCmykWithIcc,
   transformCmykToLabWithIcc,
   transformRgbPlanesToCmykWithIcc,
+  transformLabPlanesToCmykWithIcc,
   clearIccTransformCache,
   type IccTransformIntent,
   type IccTransformOptions,
   type IccTransformErrorCode,
   type RgbPlanes,
+  type LabPlanes,
   type CmykPlanes,
 } from './icc-transform.js';

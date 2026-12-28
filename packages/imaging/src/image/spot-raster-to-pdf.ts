@@ -20,7 +20,11 @@ import { PDFDocument, PDFName } from 'pdf-lib';
 import type { PDFPage, PDFRef } from 'pdf-lib';
 import { createLogger, getTempDir, isFileValid, quietUnlinkAsync } from '@publix/core';
 import type { CMYKColor, LabColor, SpotAlternateSpec } from '@publix/core';
-import { transformLabToCmykWithIcc, transformRgbPlanesToCmykWithIcc } from '../color/icc-transform.js';
+import {
+  transformLabPlanesToCmykWithIcc,
+  transformLabToCmykWithIcc,
+  transformRgbPlanesToCmykWithIcc,
+} from '../color/icc-transform.js';
 import { createPdfColorSpaceFactory } from '../pdf/spot-color-space.js';
 import type { PdfColorSpaceFactory } from '../pdf/spot-color-space.js';
 import { getImageMeta } from './image-meta.js';
@@ -224,20 +228,27 @@ const buildDuotoneSamples = (
 };
 
 /**
- * Resolves page DPI: explicit `options.dpi`, else container metadata, else 72.
+ * Resolves page DPI: explicit `options.dpi`, parsed container DPI (PSD IRB
+ * 1005 / TIFF XResolution+ResolutionUnit), string-path ImageMagick metadata,
+ * then 72.
  *
  * @param options - Caller options.
- * @param inputPath - Source file path.
+ * @param input - Source file path or bytes.
+ * @param parsedDpi - DPI already extracted from the container header.
  * @returns Positive DPI value.
  * @throws This function does not throw.
  */
 const resolveDpi = async (
   options: SpotRasterToPdfOptions | undefined,
   input: string | Uint8Array,
+  parsedDpi?: number,
 ): Promise<number> => {
   const explicit = options?.dpi;
   if (explicit !== undefined && Number.isFinite(explicit) && explicit > 0) {
     return explicit;
+  }
+  if (parsedDpi !== undefined && Number.isFinite(parsedDpi) && parsedDpi > 0) {
+    return parsedDpi;
   }
   if (typeof input === 'string') {
     const meta = await getImageMeta(input);
@@ -290,37 +301,13 @@ const convertBasePlanesToCmyk = async (
     if (lPlane === undefined || aPlane === undefined || bPlane === undefined) {
       throw new Error('Lab PSD is missing a base colour plane');
     }
-    const is16 = lPlane instanceof Uint16Array;
-    const max = is16 ? 65535 : 255;
-    const labs = new Array<{ l: number; a: number; b: number }>(raster.width * raster.height);
-    for (let i = 0; i < labs.length; i += 1) {
-      const lv = lPlane[i] as number;
-      const av = aPlane[i] as number;
-      const bv = bPlane[i] as number;
-      if (is16) {
-        labs[i] = { l: (lv / max) * 100, a: (av - 32768) / 256, b: (bv - 32768) / 256 };
-      } else {
-        labs[i] = { l: (lv / max) * 100, a: av - 128, b: bv - 128 };
-      }
-    }
-    const converted = await transformLabToCmykWithIcc(labs, iccPath);
-    const c = new Uint8Array(converted.length);
-    const m = new Uint8Array(converted.length);
-    const y = new Uint8Array(converted.length);
-    const k = new Uint8Array(converted.length);
-    converted.forEach((value, index) => {
-      c[index] = value.c;
-      m[index] = value.m;
-      y[index] = value.y;
-      k[index] = value.k;
-    });
-    if (!is16) return [c, m, y, k];
-    const scale = (plane: Uint8Array): Uint16Array => {
-      const out = new Uint16Array(plane.length);
-      for (let i = 0; i < plane.length; i += 1) out[i] = (plane[i] as number) * 257;
-      return out;
-    };
-    return [scale(c), scale(m), scale(y), scale(k)];
+    const cmyk = await transformLabPlanesToCmykWithIcc(
+      { l: lPlane, a: aPlane, b: bPlane },
+      raster.width,
+      raster.height,
+      iccPath,
+    );
+    return [cmyk.c, cmyk.m, cmyk.y, cmyk.k];
   } finally {
     await quietUnlinkAsync(iccPath);
   }
@@ -638,7 +625,7 @@ const emitSpotRasterPdf = async (
 
   const resolved = await resolveInkAlternates(inkSources, options?.pdfx4, forceCmykAlternate);
 
-  const dpi = await resolveDpi(options, inputPath);
+  const dpi = await resolveDpi(options, inputPath, raster.dpi);
   const widthPt = (raster.width * 72) / dpi;
   const heightPt = (raster.height * 72) / dpi;
 

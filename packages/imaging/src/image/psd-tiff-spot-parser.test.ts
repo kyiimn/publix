@@ -8,6 +8,7 @@ import {
   evaluateDuotoneCurve,
   isSpotRasterExtension,
   parsePsdSpotRaster,
+  parsePsdSpotRasterBytes,
   parseSpotRaster,
   parseTiffSpotRaster,
   readSpotRasterMetadata,
@@ -106,6 +107,13 @@ const displayInfoV1 = (
   }
   return out;
 };
+
+const resolutionInfoBlock = (dpi: number): Bytes => [
+  ...be32(Math.round(dpi * 65536)),
+  ...be16(1), ...be16(1),
+  ...be32(Math.round(dpi * 65536)),
+  ...be16(1), ...be16(1),
+];
 
 const alternateDuotoneColorsIrb = (
   labs: Array<{ l: number; a: number; b: number }>,
@@ -273,6 +281,13 @@ const buildTiff = (
     } else if (e.type === 1 || e.type === 7) {
       raw = e.bytes ?? [];
       countVal = raw.length;
+    } else if (e.type === 5) {
+      const vals = e.values ?? [];
+      raw = [];
+      for (let i = 0; i + 1 < vals.length; i += 2) {
+        raw.push(...u32(vals[i] as number), ...u32(vals[i + 1] as number));
+      }
+      countVal = Math.floor(vals.length / 2);
     } else {
       const vals = e.values ?? [];
       raw = [];
@@ -768,6 +783,21 @@ describe('parsePsdSpotRaster', () => {
     });
   });
 
+  it('extracts PSD ResolutionInfo (0x03ED) pixels/inch DPI', async () => {
+    const psd = buildPsd({
+      width: 1,
+      height: 1,
+      channels: 1,
+      depth: 8,
+      colorMode: 1,
+      irbBlocks: irbBlock(0x03ed, resolutionInfoBlock(300)),
+      compression: 0,
+      imageData: [128],
+    });
+    const raster = await parsePsdSpotRasterBytes(psd);
+    expect(raster.dpi).toBe(300);
+  });
+
   it('throws on a truncated or bad-signature file', async () => {
     await withFixture('bad', 'psd', Uint8Array.from([0x00, 0x01, 0x02]), async (p) => {
       await expect(parsePsdSpotRaster(p)).rejects.toThrow();
@@ -1141,6 +1171,40 @@ describe('parseTiffSpotRaster', () => {
       expect(raster.alphaChannels[0]?.associated).toBe(false);
       expect(Array.from(raster.alphaChannels[0]?.data as Uint8Array)).toEqual([128]);
     });
+  });
+
+  it('extracts TIFF XResolution/ResolutionUnit DPI in inch and centimetre units', async () => {
+    const makeRaster = async (num: number, den: number, unit: number) => {
+      const tif = buildTiff(
+        true,
+        [
+          { tag: 256, type: 4, values: [1] },
+          { tag: 257, type: 4, values: [1] },
+          { tag: 258, type: 3, values: [8] },
+          { tag: 259, type: 3, values: [1] },
+          { tag: 262, type: 3, values: [1] },
+          { tag: 277, type: 3, values: [1] },
+          { tag: 278, type: 4, values: [1] },
+          { tag: 282, type: 5, values: [num, den] },
+          { tag: 283, type: 5, values: [num, den] },
+          { tag: 284, type: 3, values: [1] },
+          { tag: 296, type: 3, values: [unit] },
+          { tag: 317, type: 3, values: [1] },
+        ],
+        [128],
+      );
+      const dir = await mkdtemp(join(tmpdir(), 'psd-tiff-dpi-'));
+      const p = join(dir, `dpi-${num}-${den}-${unit}.tif`);
+      try {
+        await writeFile(p, tif);
+        return await parseTiffSpotRaster(p);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    };
+    expect((await makeRaster(300, 1, 2)).dpi).toBe(300);
+    expect((await makeRaster(11811, 100, 3)).dpi).toBeCloseTo(300, 2);
+    expect((await makeRaster(300, 1, 1)).dpi).toBeUndefined();
   });
 
   it('throws on BigTIFF and on a separated image with no colour metadata', async () => {
