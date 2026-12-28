@@ -1,6 +1,3 @@
-# Third-party pdfium binaries are downloaded by scripts/setup-pdfium.sh
-vendor/
-
 # CMake build output
 build/
 

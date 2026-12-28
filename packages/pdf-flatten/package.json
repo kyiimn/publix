@@ -3,12 +3,11 @@
   "version": "0.1.0",
   "type": "module",
   "license": "BSD-3-Clause",
-  "description": "Transparency flattening module (pdfium-based native CLI + Node wrapper)",
+  "description": "PDF/X-1a transparency flattening native CLI + Node wrapper",
   "engines": {
     "node": ">=18"
   },
   "scripts": {
-    "setup:pdfium": "bash scripts/setup-pdfium.sh",
     "build:native": "cmake -S . -B build -G Ninja && cmake --build build",
     "build:ts": "tsc",
     "build": "npm run build:native && npm run build:ts",
