@@ -2,6 +2,9 @@ import {
   LineCapStyle,
   pushGraphicsState,
   popGraphicsState,
+  translate,
+  rotateDegrees,
+  scale,
   setLineWidth,
   setLineCap,
   moveTo,
@@ -60,6 +63,8 @@ export type DrawDiagonalsConfig = {
   diagonals: TableDiagonal[];
   /** Target OutputIntent colour space (default 'CMYK'). */
   targetColorSpace?: PdfColorTargetSpace;
+  /** 유효 누적 회전 각도 (도, `[-180, 180)`). `undefined` = 회전 없음. */
+  rotation?: number;
   /** 객체 불투명도 (0~1). 생략 또는 1이면 불투명 */
   opacity?: number;
   /** 별색/DeviceN 색상 공간 등록을 위한 페이지 로컬 레지스트리. */
@@ -95,6 +100,8 @@ export const drawDiagonals = (
   config: DrawDiagonalsConfig,
 ): void => {
   const { height: pdfHeightPt } = page.getSize();
+  const rotationDeg = config.rotation;
+  const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= 1e-9;
 
   for (const diag of config.diagonals) {
     if (diag.width <= 0) continue;
@@ -104,6 +111,12 @@ export const drawDiagonals = (
     if (resolved.kind === 'none') continue;
 
     const thicknessPt = diag.width * MM_TO_PT;
+    const x1Pt = diag.x1 * MM_TO_PT;
+    const y1Pt = diag.y1 * MM_TO_PT;
+    const x2Pt = diag.x2 * MM_TO_PT;
+    const y2Pt = diag.y2 * MM_TO_PT;
+    const localDxPt = x2Pt - x1Pt;
+    const localDyPt = y2Pt - y1Pt;
 
     // 기존 경로(byte-identical): 순수 CMYK + 오버프린트 없음 + 불투명.
     const isLegacy =
@@ -116,9 +129,26 @@ export const drawDiagonals = (
       const legacyColor =
         diag.resolvedColor?.kind === 'cmyk' ? diag.resolvedColor.cmyk : diag.color;
       const color = toPdfTargetColor(legacyColor, config.targetColorSpace);
+      if (rotated) {
+        page.pushOperators(
+          pushGraphicsState(),
+          translate(x1Pt, pdfHeightPt - y1Pt),
+          rotateDegrees(-rotationDeg),
+          scale(1, -1),
+        );
+        page.drawLine({
+          start: { x: 0, y: 0 },
+          end: { x: localDxPt, y: localDyPt },
+          thickness: thicknessPt,
+          color,
+          lineCap: LineCapStyle.Butt,
+        });
+        page.pushOperators(popGraphicsState());
+        continue;
+      }
       page.drawLine({
-        start: { x: diag.x1 * MM_TO_PT, y: pdfHeightPt - (diag.y1 * MM_TO_PT) },
-        end: { x: diag.x2 * MM_TO_PT, y: pdfHeightPt - (diag.y2 * MM_TO_PT) },
+        start: { x: x1Pt, y: pdfHeightPt - y1Pt },
+        end: { x: x2Pt, y: pdfHeightPt - y2Pt },
         thickness: thicknessPt,
         color,
         lineCap: LineCapStyle.Butt,
@@ -142,10 +172,21 @@ export const drawDiagonals = (
       pushGraphicsState(),
       ...(gsOp !== null ? [gsOp] : []),
       ...strokeColorOps,
+      ...(rotated
+        ? [
+            translate(x1Pt, pdfHeightPt - y1Pt),
+            rotateDegrees(-rotationDeg),
+            scale(1, -1),
+          ]
+        : []),
       setLineWidth(thicknessPt),
       setLineCap(LineCapStyle.Butt),
-      moveTo(diag.x1 * MM_TO_PT, pdfHeightPt - (diag.y1 * MM_TO_PT)),
-      lineTo(diag.x2 * MM_TO_PT, pdfHeightPt - (diag.y2 * MM_TO_PT)),
+      rotated
+        ? moveTo(0, 0)
+        : moveTo(x1Pt, pdfHeightPt - y1Pt),
+      rotated
+        ? lineTo(localDxPt, localDyPt)
+        : lineTo(x2Pt, pdfHeightPt - y2Pt),
       stroke(),
       popGraphicsState(),
     );

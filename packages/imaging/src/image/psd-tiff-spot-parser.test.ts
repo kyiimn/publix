@@ -705,8 +705,8 @@ describe('parsePsdSpotRaster', () => {
       expect(raster.spots[0]?.alternate).toEqual({
         model: 'lab',
         lab: srgbToLabD50({ r: 255, g: 0, b: 0 }),
-        fallbackCmyk: { c: 0, m: 0, y: 0, k: 0 },
       });
+      expect(raster.spots[0]?.alternate).not.toHaveProperty('fallbackCmyk');
     });
   });
 

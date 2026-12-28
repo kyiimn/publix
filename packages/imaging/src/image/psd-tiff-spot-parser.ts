@@ -131,14 +131,6 @@ const DUOTONE_DENSITY_STEPS: readonly number[] = [
 /** Size in bytes of the Photoshop Duotone Options color-mode-data block. */
 const DUOTONE_BLOCK_SIZE = 524;
 
-/**
- * Structural placeholder CMYK used as `fallbackCmyk` when a spot ink only has
- * Lab/RGB/gray colour data. It is NOT an approximation of the Lab colour: the
- * exact Lab values are preserved in `alternate.lab`, and downstream is expected
- * to convert them via ICC unless `useStandardLabValues === false`.
- */
-const PLACEHOLDER_CMYK: CMYKColor = { c: 0, m: 0, y: 0, k: 0 };
-
 /* ------------------------------------------------------------------ */
 /* Exported types                                                      */
 /* ------------------------------------------------------------------ */
@@ -448,7 +440,7 @@ const decodeColorComponents = (
     case PhotoshopColorSpace.LAB: {
       // L: 0..10000 → 0..100; a,b: signed -12800..12700 → /100.
       const lab: LabColor = { l: c0 / 100, a: toInt16(c1) / 100, b: toInt16(c2) / 100 };
-      return { model: 'lab', lab, fallbackCmyk: PLACEHOLDER_CMYK };
+      return { model: 'lab', lab };
     }
     case PhotoshopColorSpace.RGB: {
       const rgb = {
@@ -456,7 +448,7 @@ const decodeColorComponents = (
         g: Math.round((c1 / 65535) * 255),
         b: Math.round((c2 / 65535) * 255),
       };
-      return { model: 'lab', lab: srgbToLabD50(rgb), fallbackCmyk: PLACEHOLDER_CMYK };
+      return { model: 'lab', lab: srgbToLabD50(rgb) };
     }
     case PhotoshopColorSpace.HSB: {
       const h = ((c0 / 65535) * 360) % 360;
@@ -487,13 +479,13 @@ const decodeColorComponents = (
         g: Math.round((g1 + m) * 255),
         b: Math.round((b1 + m) * 255),
       };
-      return { model: 'lab', lab: srgbToLabD50(rgb), fallbackCmyk: PLACEHOLDER_CMYK };
+      return { model: 'lab', lab: srgbToLabD50(rgb) };
     }
     case PhotoshopColorSpace.GRAYSCALE: {
       // 0..10000 → 8-bit gray, then D50 Lab.
       const g = Math.round((c0 / 10000) * 255);
       const lab = srgbToLabD50({ r: g, g, b: g });
-      return { model: 'lab', lab, fallbackCmyk: PLACEHOLDER_CMYK };
+      return { model: 'lab', lab };
     }
     default:
       throw new Error(`Unsupported Adobe colour space ${colorSpace}`);
@@ -1203,8 +1195,15 @@ const applyAlternateDuotoneColors = (
           ? spec.cmyk
           : ink.alternate.model === 'cmyk'
             ? ink.alternate.cmyk
-            : PLACEHOLDER_CMYK;
-      return { ...ink, alternate: { model: 'lab', lab, fallbackCmyk } };
+            : undefined;
+      return {
+        ...ink,
+        alternate: {
+          model: 'lab',
+          lab,
+          ...(fallbackCmyk !== undefined && { fallbackCmyk }),
+        },
+      };
     }
     if (spec !== undefined && ink.alternate.model !== 'cmyk') {
       return { ...ink, alternate: spec };

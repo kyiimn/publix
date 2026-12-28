@@ -496,3 +496,40 @@ describe('createPdfColorSpaceRegistry', () => {
     expect(keyA).toBe(keyB);
   });
 });
+
+describe('createPdfColorSpaceFactory — PDF/X-1a profile', () => {
+  it('emits only /Colorants for PDF/X-1a DeviceN and retains PDF 1.6 keys for PDF/X-4', async () => {
+    const alternate = { model: 'cmyk', cmyk: { c: 0, m: 91, y: 76, k: 0 } } as const;
+    const colorants = [
+      { name: 'Cyan', type: 'process' as const },
+      { name: 'SpotA', type: 'spot' as const, alternate },
+    ];
+    const docX1a = await PDFDocument.create();
+    const x1a = createPdfColorSpaceFactory(docX1a, {
+      profile: 'pdfx1a',
+      printingOrder: ['Cyan', 'SpotA'],
+      solidities: { SpotA: 0.5 },
+    });
+    const x1aAttrs = x1a.getDeviceNArray({ colorants }).lookup(4, PDFDict);
+    expect(x1aAttrs.has(PDFName.of('Colorants'))).toBe(true);
+    expect(x1aAttrs.has(PDFName.of('Subtype'))).toBe(false);
+    expect(x1aAttrs.has(PDFName.of('Process'))).toBe(false);
+    expect(x1aAttrs.has(PDFName.of('MixingHints'))).toBe(false);
+
+    const docX4 = await PDFDocument.create();
+    const x4 = createPdfColorSpaceFactory(docX4, {
+      printingOrder: ['Cyan', 'SpotA'],
+      solidities: { SpotA: 0.5 },
+    });
+    const x4Attrs = x4.getDeviceNArray({ colorants }).lookup(4, PDFDict);
+    expect(x4Attrs.lookup(PDFName.of('Subtype'), PDFName).decodeText()).toBe('NChannel');
+    expect(x4Attrs.has(PDFName.of('Process'))).toBe(true);
+    expect(x4Attrs.has(PDFName.of('MixingHints'))).toBe(true);
+  });
+
+  it('rejects a Lab Separation alternate in PDF/X-1a mode', async () => {
+    const doc = await PDFDocument.create();
+    const factory = createPdfColorSpaceFactory(doc, { profile: 'pdfx1a' });
+    expect(() => factory.getSeparationRef(LAB_DEF)).toThrow(/PDF\/X-1a Separation alternate space cannot be Lab/);
+  });
+});

@@ -456,6 +456,92 @@ describe('serializeAcb — validation', () => {
     };
     expectErrorCode(() => serializeAcb(lab), 'INVALID_CHANNEL_VALUE');
   });
+
+  it('preserves rawCode bytes losslessly and rejects malformed raw codes', () => {
+    const rawCode = new Uint8Array([0x80, 0x90, 0x41, 0x20, 0x20, 0x20]);
+    const book: AcbRgbColorBook = {
+      ...baseMeta,
+      colorSpace: 'RGB',
+      isSpot: true,
+      entries: [{
+        name: 'Legacy Code',
+        code: 'legacy',
+        rawCode,
+        channels: { r: 1, g: 2, b: 3 },
+      }],
+    };
+    const parsed = parseAcb(serializeAcb(book));
+    if (parsed.colorSpace !== 'RGB') throw new Error('Expected RGB book');
+    expect(parsed.entries[0]?.rawCode).toEqual(rawCode);
+    expect(parsed.entries[0]?.code).toBe('\u0080\u0090A');
+
+    expectErrorCode(
+      () =>
+        serializeAcb({
+          ...book,
+          entries: [{ ...book.entries[0]!, rawCode: new Uint8Array([0x41]) }],
+        }),
+      'INVALID_COLOR_CODE',
+    );
+  });
+
+  it('rejects out-of-range channel values instead of silently clamping', () => {
+    const rgb: AcbRgbColorBook = {
+      ...baseMeta,
+      colorSpace: 'RGB',
+      isSpot: true,
+      entries: [{ name: 'Bad', code: 'R1', channels: { r: 256, g: 0, b: 0 } }],
+    };
+    expectErrorCode(() => serializeAcb(rgb), 'INVALID_CHANNEL_VALUE');
+    expectErrorCode(
+      () =>
+        serializeAcb({
+          ...rgb,
+          entries: [{ name: 'Bad', code: 'R1', channels: { r: -1, g: 0, b: 0 } }],
+        }),
+      'INVALID_CHANNEL_VALUE',
+    );
+
+    const cmyk: AcbCmykColorBook = {
+      ...baseMeta,
+      colorSpace: 'CMYK',
+      isSpot: true,
+      entries: [{ name: 'Bad', code: 'C1', channels: { c: 105, m: 0, y: 0, k: 0 } }],
+    };
+    expectErrorCode(() => serializeAcb(cmyk), 'INVALID_CHANNEL_VALUE');
+    expectErrorCode(
+      () =>
+        serializeAcb({
+          ...cmyk,
+          entries: [{ name: 'Bad', code: 'C1', channels: { c: 0, m: -1, y: 0, k: 0 } }],
+        }),
+      'INVALID_CHANNEL_VALUE',
+    );
+
+    const lab: AcbLabColorBook = {
+      ...baseMeta,
+      colorSpace: 'LAB',
+      isSpot: true,
+      entries: [{ name: 'Bad', code: 'L1', channels: { l: 101, a: 0, b: 0 } }],
+    };
+    expectErrorCode(() => serializeAcb(lab), 'INVALID_CHANNEL_VALUE');
+    expectErrorCode(
+      () =>
+        serializeAcb({
+          ...lab,
+          entries: [{ name: 'Bad', code: 'L1', channels: { l: 50, a: 130, b: 0 } }],
+        }),
+      'INVALID_CHANNEL_VALUE',
+    );
+    expectErrorCode(
+      () =>
+        serializeAcb({
+          ...lab,
+          entries: [{ name: 'Bad', code: 'L1', channels: { l: 50, a: 0, b: -129 } }],
+        }),
+      'INVALID_CHANNEL_VALUE',
+    );
+  });
 });
 
 describe('serializeAcb — 2,500-color roundtrip performance', () => {

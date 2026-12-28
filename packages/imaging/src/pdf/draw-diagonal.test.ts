@@ -79,4 +79,26 @@ describe('drawDiagonals — operator emission', () => {
     drawDiagonals(page, { diagonals: [] });
     expect(opNames(page)).toEqual([]);
   });
+
+  it('emits a rotation transform for rotated diagonals and stays byte-identical for 0/undefined', async () => {
+    const rotatedPage = await makePage();
+    drawDiagonals(rotatedPage, { diagonals: [diagonal()], rotation: 45 });
+    const rotatedNames = opNames(rotatedPage);
+    expect(rotatedNames).toContain('cm');
+    expect(rotatedNames.filter((n) => n === 'cm').length).toBeGreaterThanOrEqual(3);
+    expect(rotatedNames).toContain('S');
+
+    const undefinedPage = await makePage();
+    const zeroPage = await makePage();
+    drawDiagonals(undefinedPage, { diagonals: [diagonal()] });
+    drawDiagonals(zeroPage, { diagonals: [diagonal()], rotation: 0 });
+    expect(readPageOps(zeroPage)).toEqual(readPageOps(undefinedPage));
+
+    const rotatedLocalMoves = readPageOps(rotatedPage).filter((op) => op.endsWith(' m'));
+    expect(rotatedLocalMoves[0]).toBe('0 0 m');
+    const rotatedLineOps = readPageOps(rotatedPage).filter((op) => op.endsWith(' l'));
+    const move = rotatedLineOps[0]?.split(' ') ?? [];
+    expect(Number(move[0])).toBeCloseTo((90 - 10) * MM_TO_PT, 3);
+    expect(Number(move[1])).toBeCloseTo((80 - 20) * MM_TO_PT, 3);
+  });
 });

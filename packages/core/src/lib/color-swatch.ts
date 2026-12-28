@@ -130,7 +130,7 @@ export type CMYKColorSet = Record<string, ColorSwatchEntry>;
 /** Alternate color space used to describe a spot ink in output. */
 export type SpotAlternateSpec =
   | { model: 'cmyk'; cmyk: CMYKColor }
-  | { model: 'lab'; lab: LabColor; fallbackCmyk: CMYKColor };
+  | { model: 'lab'; lab: LabColor; fallbackCmyk?: CMYKColor };
 
 /** Resolved output color spec emitted to the PDF renderer (SC-D14-safe for gradient stops). */
 export type PrintColorSpec =

@@ -33,8 +33,11 @@ export type TintedInk = {
 type Vec3 = readonly [number, number, number];
 type Mat3 = readonly [Vec3, Vec3, Vec3];
 
-/** CIE D50 reference white (ICC PCS white point). */
-const D50_WHITE: Vec3 = [0.96422, 1, 0.82521];
+/** CIE D50 reference white (ASTM E308 / ICC.1, ISO 32000-1 Table 65). */
+export const D50_WHITE_POINT = [0.96422, 1, 0.82521] as const;
+
+/** Internal alias for {@link D50_WHITE_POINT}. */
+const D50_WHITE: Vec3 = D50_WHITE_POINT;
 
 /** Bradford D50 → D65 chromatic adaptation matrix (ICC.1:2010 Annex E). */
 const BRADFORD_D50_TO_D65: Mat3 = [

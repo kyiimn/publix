@@ -468,3 +468,41 @@ describe('transformCmykToLabWithIcc', () => {
     await expect(transformCmykToLabWithIcc([], ISOCOATED_ICC)).resolves.toEqual([]);
   });
 });
+
+describe('blackPointCompensation propagation and cache keys', () => {
+  it('keeps BPC true/false results isolated in the Lab→CMYK cache', async () => {
+    const lab: LabColor = { l: 12, a: 0, b: 0 };
+    const bpcTrue = await transformLabToCmykWithIcc([lab], ISOCOATED_ICC, {
+      intent: 'relative',
+      blackPointCompensation: true,
+    });
+    const bpcFalse = await transformLabToCmykWithIcc([lab], ISOCOATED_ICC, {
+      intent: 'relative',
+      blackPointCompensation: false,
+    });
+    expect(bpcFalse).not.toEqual(bpcTrue);
+    const bpcTrueAgain = await transformLabToCmykWithIcc([lab], ISOCOATED_ICC, {
+      intent: 'relative',
+      blackPointCompensation: true,
+    });
+    expect(bpcTrueAgain).toEqual(bpcTrue);
+  });
+
+  it('keeps BPC true/false results isolated in the CMYK→Lab cache', async () => {
+    const cmyk: CMYKColor = { c: 0, m: 0, y: 0, k: 255 };
+    const bpcTrue = await transformCmykToLabWithIcc([cmyk], ISOCOATED_ICC, {
+      intent: 'relative',
+      blackPointCompensation: true,
+    });
+    const bpcFalse = await transformCmykToLabWithIcc([cmyk], ISOCOATED_ICC, {
+      intent: 'relative',
+      blackPointCompensation: false,
+    });
+    expect(bpcFalse).not.toEqual(bpcTrue);
+    const bpcFalseAgain = await transformCmykToLabWithIcc([cmyk], ISOCOATED_ICC, {
+      intent: 'relative',
+      blackPointCompensation: false,
+    });
+    expect(bpcFalseAgain).toEqual(bpcFalse);
+  });
+});

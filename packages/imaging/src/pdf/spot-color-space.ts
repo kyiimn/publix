@@ -13,6 +13,7 @@
 import { PDFArray, PDFDict, PDFName } from 'pdf-lib';
 import type { PDFDocument, PDFPage, PDFRef } from 'pdf-lib';
 import type { CMYKColor, InkType, SpotAlternateSpec } from '@publix/core';
+import { D50_WHITE_POINT } from '../color/lab-conversion.js';
 
 /**
  * Fully-resolved colour emitted to the PDF renderer (mirrors `PrintColorSpec`
@@ -74,10 +75,21 @@ export type PdfDeviceNDefinition = {
   solidities?: Readonly<Record<string, number>>;
 };
 
+/** Target PDF/X profile for spot colour-space emission. */
+export type PdfSpotProfile = 'pdfx4' | 'pdfx1a';
+
 /** Shared options applied when building `/MixingHints` for `/DeviceN` spaces. */
 export type PdfMixingHintOptions = {
   printingOrder?: readonly string[];
   solidities?: Readonly<Record<string, number>>;
+  /**
+   * Target PDF profile. `'pdfx4'` (default) emits PDF 1.6 `/Subtype /NChannel`,
+   * `/Process`, and `/MixingHints`. `'pdfx1a'` emits PDF 1.3-compatible
+   * `/DeviceN` Attributes (`/Colorants` only — no `/Subtype /NChannel`,
+   * `/Process`, or `/MixingHints`) per ISO 15930-1:2001 §2 and ISO 32000-1:2008
+   * §8.6.6.5 Table 71.
+   */
+  profile?: PdfSpotProfile;
 };
 
 /** Page-registry options, optionally sharing a document-scoped colour-space factory. */
@@ -144,8 +156,11 @@ const PROCESS_COLORANT_VECTORS: Readonly<Record<string, readonly [number, number
   Black: [0, 0, 0, 1],
 };
 
-/** CIE Lab alternate-space `/WhitePoint` (D50). */
-const LAB_WHITE_POINT = [0.96422, 1, 0.82521];
+/**
+ * CIE Lab alternate-space `/WhitePoint` (D50, ASTM E308 / ICC.1).
+ * ISO 32000-1 Table 65 compliant (Yw = 1.0, Xw/Zw > 0).
+ */
+const LAB_WHITE_POINT: readonly [number, number, number] = D50_WHITE_POINT;
 /** CIE Lab `/Range` [aMin aMax bMin bMax]. */
 const LAB_RANGE = [-128, 127, -128, 127];
 
@@ -300,7 +315,9 @@ const separationSignature = (def: PdfSeparationDefinition): string => {
   const alt = def.alternate;
   const altSig = alt.model === 'cmyk'
     ? `cmyk(${alt.cmyk.c},${alt.cmyk.m},${alt.cmyk.y},${alt.cmyk.k})`
-    : `lab(${alt.lab.l},${alt.lab.a},${alt.lab.b};${alt.fallbackCmyk.c},${alt.fallbackCmyk.m},${alt.fallbackCmyk.y},${alt.fallbackCmyk.k})`;
+    : alt.fallbackCmyk !== undefined
+      ? `lab(${alt.lab.l},${alt.lab.a},${alt.lab.b};${alt.fallbackCmyk.c},${alt.fallbackCmyk.m},${alt.fallbackCmyk.y},${alt.fallbackCmyk.k})`
+      : `lab(${alt.lab.l},${alt.lab.a},${alt.lab.b})`;
   return `${altSig}|solidity=${def.solidity ?? ''}|inkType=${def.inkType ?? ''}`;
 };
 
@@ -421,10 +438,17 @@ export const createPdfColorSpaceFactory = (
   const defaultOptions: PdfMixingHintOptions = {
     ...(options.printingOrder !== undefined && { printingOrder: options.printingOrder }),
     ...(options.solidities !== undefined && { solidities: options.solidities }),
+    ...(options.profile !== undefined && { profile: options.profile }),
   };
+  const profile: PdfSpotProfile = defaultOptions.profile ?? 'pdfx4';
   const separations = new Map<string, { ref: PDFRef; signature: string }>();
 
   const getSeparationRef = (def: PdfSeparationDefinition): PDFRef => {
+    if (profile === 'pdfx1a' && def.alternate.model === 'lab') {
+      throw new Error(
+        'PDF/X-1a Separation alternate space cannot be Lab; convert via ICC to DeviceCMYK first',
+      );
+    }
     const existing = separations.get(def.spotName);
     if (existing !== undefined) {
       const signature = separationSignature(def);
@@ -500,39 +524,41 @@ export const createPdfColorSpaceFactory = (
     }
 
     const attributesDict = PDFDict.withContext(doc.context);
-    attributesDict.set(PDFName.of('Subtype'), PDFName.of(hasProcess ? 'NChannel' : 'DeviceN'));
     attributesDict.set(PDFName.of('Colorants'), colorantsDict);
-    if (hasProcess) {
-      const processDict = PDFDict.withContext(doc.context);
-      processDict.set(PDFName.of('ColorSpace'), PDFName.of('DeviceCMYK'));
-      processDict.set(PDFName.of('Components'), doc.context.obj(processNames));
-      attributesDict.set(PDFName.of('Process'), processDict);
-    }
+    if (profile !== 'pdfx1a') {
+      attributesDict.set(PDFName.of('Subtype'), PDFName.of(hasProcess ? 'NChannel' : 'DeviceN'));
+      if (hasProcess) {
+        const processDict = PDFDict.withContext(doc.context);
+        processDict.set(PDFName.of('ColorSpace'), PDFName.of('DeviceCMYK'));
+        processDict.set(PDFName.of('Components'), doc.context.obj(processNames));
+        attributesDict.set(PDFName.of('Process'), processDict);
+      }
 
-    const { printingOrder, solidities } = resolveMixingHints(def, options);
-    const hasOrder = printingOrder !== undefined && printingOrder.length > 0;
-    const hasSolidities = solidities !== undefined && Object.keys(solidities).length > 0;
-    if (hasOrder || hasSolidities) {
-      const mixingHints = PDFDict.withContext(doc.context);
-      if (hasOrder) {
-        mixingHints.set(
-          PDFName.of('PrintingOrder'),
-          doc.context.obj(printingOrder.map((name) => PDFName.of(encodePdfSpotName(name)))),
-        );
-      }
-      if (hasSolidities) {
-        const soliditiesDict = PDFDict.withContext(doc.context);
-        for (const [name, value] of Object.entries(solidities ?? {})) {
-          if (!Number.isFinite(value) || value < 0 || value > 1) {
-            throw new RangeError(
-              `Invalid DeviceN solidity for "${name}": ${String(value)} (expected finite number in [0, 1])`,
-            );
-          }
-          soliditiesDict.set(PDFName.of(encodePdfSpotName(name)), doc.context.obj(value));
+      const { printingOrder, solidities } = resolveMixingHints(def, options);
+      const hasOrder = printingOrder !== undefined && printingOrder.length > 0;
+      const hasSolidities = solidities !== undefined && Object.keys(solidities).length > 0;
+      if (hasOrder || hasSolidities) {
+        const mixingHints = PDFDict.withContext(doc.context);
+        if (hasOrder) {
+          mixingHints.set(
+            PDFName.of('PrintingOrder'),
+            doc.context.obj(printingOrder.map((name) => PDFName.of(encodePdfSpotName(name)))),
+          );
         }
-        mixingHints.set(PDFName.of('Solidities'), soliditiesDict);
+        if (hasSolidities) {
+          const soliditiesDict = PDFDict.withContext(doc.context);
+          for (const [name, value] of Object.entries(solidities ?? {})) {
+            if (!Number.isFinite(value) || value < 0 || value > 1) {
+              throw new RangeError(
+                `Invalid DeviceN solidity for "${name}": ${String(value)} (expected finite number in [0, 1])`,
+              );
+            }
+            soliditiesDict.set(PDFName.of(encodePdfSpotName(name)), doc.context.obj(value));
+          }
+          mixingHints.set(PDFName.of('Solidities'), soliditiesDict);
+        }
+        attributesDict.set(PDFName.of('MixingHints'), mixingHints);
       }
-      attributesDict.set(PDFName.of('MixingHints'), mixingHints);
     }
 
     return doc.context.obj([
@@ -591,6 +617,7 @@ export const createPdfColorSpaceRegistry = (
   const factory = options.factory ?? createPdfColorSpaceFactory(page.doc, {
     ...(options.printingOrder !== undefined && { printingOrder: options.printingOrder }),
     ...(options.solidities !== undefined && { solidities: options.solidities }),
+    ...(options.profile !== undefined && { profile: options.profile }),
   });
   const separationKeys = new Map<string, PDFName>();
   const deviceNKeys = new Map<string, PDFName>();
@@ -629,6 +656,11 @@ export const createPdfColorSpaceRegistry = (
         ? { solidities: options.solidities }
         : factory.defaultOptions.solidities !== undefined
           ? { solidities: factory.defaultOptions.solidities }
+          : {}),
+      ...(options.profile !== undefined
+        ? { profile: options.profile }
+        : factory.defaultOptions.profile !== undefined
+          ? { profile: factory.defaultOptions.profile }
           : {}),
     };
     const signature = deviceNSignature(def, effectiveOptions);

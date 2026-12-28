@@ -28,7 +28,10 @@ export type IccTransformIntent = 'relative' | 'perceptual' | 'absolute' | 'satur
 export type IccTransformOptions = {
   /** Rendering intent forwarded to LittleCMS via ImageMagick `-intent`. Default `'relative'`. */
   intent?: IccTransformIntent;
-  /** Apply ICC black point compensation (`-black-point-compensation`). Default `true` for plane transforms. */
+  /**
+   * Apply ICC black point compensation (`-black-point-compensation`).
+   * Defaults to `false` for single-colour transforms and `true` for plane transforms.
+   */
   blackPointCompensation?: boolean;
 };
 
@@ -197,6 +200,17 @@ const resolveIntent = (
 };
 
 /**
+ * Resolves the ICC black-point compensation flag.
+ *
+ * @param options - Optional caller options
+ * @param defaultValue - Default when `blackPointCompensation` is omitted
+ * @returns True when BPC should be enabled, false when disabled
+ * @throws This function does not throw
+ */
+const resolveBpcFlag = (options?: IccTransformOptions, defaultValue = false): boolean =>
+  options?.blackPointCompensation ?? defaultValue;
+
+/**
  * Reads and pre-validates the destination CMYK `prtr` ICC profile.
  *
  * @param iccProfilePath - Path to the ICC profile file.
@@ -270,6 +284,7 @@ const errorMessage = (error: unknown): string =>
  *
  * @param profileId - ICC Profile ID.
  * @param intent - Normalized rendering intent.
+ * @param bpc - Whether black-point compensation is enabled.
  * @param lab - Input Lab color.
  * @returns Cache key.
  * @throws This function does not throw.
@@ -277,14 +292,16 @@ const errorMessage = (error: unknown): string =>
 const buildLabCacheKey = (
   profileId: string,
   intent: IccTransformIntent,
+  bpc: boolean,
   lab: LabColor,
-): string => `${profileId}|${intent}|${lab.l * 100}|${lab.a * 100}|${lab.b * 100}`;
+): string => `${profileId}|${intent}|${bpc ? 'bpc1' : 'bpc0'}|${lab.l * 100}|${lab.a * 100}|${lab.b * 100}`;
 
 /**
  * Builds the cache key for CMYK→Lab entries.
  *
  * @param profileId - ICC Profile ID.
  * @param intent - Normalized rendering intent.
+ * @param bpc - Whether black-point compensation is enabled.
  * @param cmyk - Input CMYK color.
  * @returns Cache key.
  * @throws This function does not throw.
@@ -292,8 +309,9 @@ const buildLabCacheKey = (
 const buildCmykCacheKey = (
   profileId: string,
   intent: IccTransformIntent,
+  bpc: boolean,
   cmyk: CMYKColor,
-): string => `${profileId}|${intent}|${cmyk.c}|${cmyk.m}|${cmyk.y}|${cmyk.k}`;
+): string => `${profileId}|${intent}|${bpc ? 'bpc1' : 'bpc0'}|${cmyk.c}|${cmyk.m}|${cmyk.y}|${cmyk.k}`;
 
 /**
  * Inserts an entry into a bounded FIFO cache, evicting the oldest entry when full.
@@ -610,6 +628,7 @@ export const transformLabToCmykWithIcc = async (
 ): Promise<CMYKColor[]> => {
   const profile = await loadCmykProfile(iccProfilePath);
   const { intent, magickIntent } = resolveIntent(options, iccProfilePath);
+  const bpc = resolveBpcFlag(options);
 
   const results: CMYKColor[] = new Array<CMYKColor>(labs.length);
   const uniqueMisses: Array<{ key: string; lab: LabColor; indices: number[] }> = [];
@@ -617,7 +636,7 @@ export const transformLabToCmykWithIcc = async (
 
   for (const [index, lab] of labs.entries()) {
     assertFiniteLab(lab, index, iccProfilePath);
-    const key = buildLabCacheKey(profile.profileId, intent, lab);
+    const key = buildLabCacheKey(profile.profileId, intent, bpc, lab);
     const cached = labToCmykCache.get(key);
     if (cached !== undefined) {
       results[index] = { c: cached.c, m: cached.m, y: cached.y, k: cached.k };
@@ -653,6 +672,7 @@ export const transformLabToCmykWithIcc = async (
       'Lab',
       '-intent',
       magickIntent,
+      bpc ? '-black-point-compensation' : '+black-point-compensation',
       '-profile',
       labProfilePath,
       '-profile',
@@ -712,6 +732,7 @@ export const transformCmykToLabWithIcc = async (
 ): Promise<LabColor[]> => {
   const profile = await loadCmykProfile(iccProfilePath);
   const { intent, magickIntent } = resolveIntent(options, iccProfilePath);
+  const bpc = resolveBpcFlag(options);
 
   const results: LabColor[] = new Array<LabColor>(cmyks.length);
   const uniqueMisses: Array<{ key: string; cmyk: CMYKColor; indices: number[] }> = [];
@@ -719,7 +740,7 @@ export const transformCmykToLabWithIcc = async (
 
   for (const [index, cmyk] of cmyks.entries()) {
     assertFiniteCmyk(cmyk, index, iccProfilePath);
-    const key = buildCmykCacheKey(profile.profileId, intent, cmyk);
+    const key = buildCmykCacheKey(profile.profileId, intent, bpc, cmyk);
     const cached = cmykToLabCache.get(key);
     if (cached !== undefined) {
       results[index] = { l: cached.l, a: cached.a, b: cached.b };
@@ -755,6 +776,7 @@ export const transformCmykToLabWithIcc = async (
       'CMYK',
       '-intent',
       magickIntent,
+      bpc ? '-black-point-compensation' : '+black-point-compensation',
       '-profile',
       profile.safePath,
       '-profile',
@@ -968,7 +990,7 @@ export const transformRgbPlanesToCmykWithIcc = async (
   const pixelCount = width * height;
   const profile = await loadCmykProfile(iccProfilePath);
   const { magickIntent } = resolveIntent(options, iccProfilePath);
-  const useBpc = options?.blackPointCompensation !== false;
+  const useBpc = resolveBpcFlag(options, true);
 
   const rawInput = new Uint8Array(pixelCount * 3 * BYTES_PER_QUANTUM);
   for (let i = 0; i < pixelCount; i += 1) {
@@ -1059,7 +1081,7 @@ export const transformLabPlanesToCmykWithIcc = async (
   const pixelCount = width * height;
   const profile = await loadCmykProfile(iccProfilePath);
   const { magickIntent } = resolveIntent(options, iccProfilePath);
-  const useBpc = options?.blackPointCompensation !== false;
+  const useBpc = resolveBpcFlag(options, true);
 
   const rawInput = new Uint8Array(pixelCount * LAB_CHANNELS * BYTES_PER_QUANTUM);
   for (let i = 0; i < pixelCount; i += 1) {

@@ -13,18 +13,17 @@
  * @module image/spot-raster-to-pdf
  */
 
-import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
-import * as path from 'node:path';
 import { PDFDocument, PDFName } from 'pdf-lib';
 import type { PDFPage, PDFRef } from 'pdf-lib';
-import { createLogger, getTempDir, isFileValid, quietUnlinkAsync } from '@publix/core';
+import { createLogger, isFileValid, quietUnlinkAsync } from '@publix/core';
 import type { CMYKColor, LabColor, SpotAlternateSpec } from '@publix/core';
 import {
   transformLabPlanesToCmykWithIcc,
   transformLabToCmykWithIcc,
   transformRgbPlanesToCmykWithIcc,
 } from '../color/icc-transform.js';
+import { runWithTempIccFile } from '../color/icc-temp-file.js';
 import { createPdfColorSpaceFactory } from '../pdf/spot-color-space.js';
 import type { PdfColorSpaceFactory } from '../pdf/spot-color-space.js';
 import { getImageMeta } from './image-meta.js';
@@ -59,6 +58,8 @@ const PROCESS_NAMES: readonly string[] = ['Cyan', 'Magenta', 'Yellow', 'Black'];
 export type SpotRasterToPdfOptions = {
   /** PDF/X artwork options (OutputIntent ICC is required when any ink alternate is Lab). */
   pdfx4?: Pdfx4ArtworkOptions;
+  /** Target PDF/X profile for emitted colour spaces (defaults to `pdfx4.profile` or `'pdfx4'`). */
+  profile?: 'pdfx4' | 'pdfx1a';
   /** Fallback DPI for page-size calculation when the container has no resolution metadata. */
   dpi?: number;
 };
@@ -276,10 +277,7 @@ const convertBasePlanesToCmyk = async (
       `${raster.mode.toUpperCase()} PSD with spot channels requires a PDF/X OutputIntent ICC profile to convert base channels to CMYK`,
     );
   }
-  const tempDir = await getTempDir();
-  const iccPath = path.join(tempDir, `spot-raster-base-${randomUUID()}.icc`);
-  try {
-    await fs.writeFile(iccPath, iccProfile);
+  return runWithTempIccFile(iccProfile, async (iccPath) => {
     if (raster.mode === 'rgb') {
       const r = raster.planes[0];
       const g = raster.planes[1];
@@ -308,9 +306,7 @@ const convertBasePlanesToCmyk = async (
       iccPath,
     );
     return [cmyk.c, cmyk.m, cmyk.y, cmyk.k];
-  } finally {
-    await quietUnlinkAsync(iccPath);
-  }
+  });
 };
 
 /* ------------------------------------------------------------------ */
@@ -347,18 +343,14 @@ const resolveInkAlternates = async (
         'Lab spot-colour alternate requires a PDF/X OutputIntent ICC profile to resolve exact CMYK weights',
       );
     }
-    const tempDir = await getTempDir();
-    const iccPath = path.join(tempDir, `spot-raster-output-${randomUUID()}.icc`);
-    try {
-      await fs.writeFile(iccPath, pdfx4.outputIntentIccProfile);
-      const labs: LabColor[] = labIndices.map((index) => {
-        const alternate = inks[index]?.alternate;
-        return (alternate as { model: 'lab'; lab: LabColor }).lab;
-      });
-      labToCmyk = await transformLabToCmykWithIcc(labs, iccPath);
-    } finally {
-      await quietUnlinkAsync(iccPath);
-    }
+    const labs: LabColor[] = labIndices.map((index) => {
+      const alternate = inks[index]?.alternate;
+      return (alternate as { model: 'lab'; lab: LabColor }).lab;
+    });
+    labToCmyk = await runWithTempIccFile(
+      pdfx4.outputIntentIccProfile,
+      (iccPath) => transformLabToCmykWithIcc(labs, iccPath),
+    );
   }
 
   const resolved: ResolvedInk[] = [];
@@ -609,7 +601,8 @@ const emitSpotRasterPdf = async (
   if (mode === 'grayscale') return false;
   if ((mode === 'cmyk' || mode === 'rgb' || mode === 'lab') && raster.spots.length === 0) return false;
 
-  const forceCmykAlternate = options?.pdfx4?.profile === 'pdfx1a';
+  const profile = options?.profile ?? options?.pdfx4?.profile ?? 'pdfx4';
+  const forceCmykAlternate = profile === 'pdfx1a';
   const inkSources: InkSource[] =
     mode === 'duotone'
       ? (raster.duotone?.inks ?? []).map((ink) => ({
@@ -630,7 +623,7 @@ const emitSpotRasterPdf = async (
   const heightPt = (raster.height * 72) / dpi;
 
   const doc = await PDFDocument.create();
-  const factory = createPdfColorSpaceFactory(doc);
+  const factory = createPdfColorSpaceFactory(doc, { profile });
   const { imageRef } = await embedRasterImage(doc, factory, raster, resolved, options?.pdfx4);
 
   const page = doc.addPage([widthPt, heightPt]);

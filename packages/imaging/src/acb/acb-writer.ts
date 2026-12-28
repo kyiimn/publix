@@ -15,6 +15,7 @@ import {
   ACB_VERSION,
   AcbError,
   type AcbColorBook,
+  type AcbColorEntry,
   type AcbCmykColorEntry,
   type AcbLabColorEntry,
   type AcbRgbColorEntry,
@@ -138,13 +139,29 @@ const writeUnicodeString = (state: AcbWriteState, text: string): void => {
 const unicodeStringByteLength = (text: string): number => 4 + text.length * 2;
 
 /**
- * Validates and encodes the fixed 6-byte ASCII color code (right-padded with 0x20).
+ * Encodes the fixed 6-byte color code, preserving parsed raw bytes verbatim
+ * when present and otherwise validating/padding the ASCII code string.
  *
- * @param code - Caller-provided color code.
+ * @param entry - Color entry carrying `code` and optional parsed `rawCode`.
  * @returns Six encoded bytes.
- * @throws {AcbError} `INVALID_COLOR_CODE` when the code is longer than 6 characters or contains non-ASCII characters.
+ * @throws {AcbError} `INVALID_COLOR_CODE` when `rawCode` is malformed or the ASCII code is longer than 6 characters or contains non-ASCII characters.
+ *
+ * @example
+ * ```ts
+ * encodeColorCode({ name: 'Spot', code: 'AB', rawCode: new Uint8Array(6), channels: { r: 0, g: 0, b: 0 } });
+ * ```
  */
-const encodeColorCode = (code: unknown): Uint8Array => {
+const encodeColorCode = (entry: AcbColorEntry): Uint8Array => {
+  if (entry.rawCode !== undefined) {
+    if (!(entry.rawCode instanceof Uint8Array) || entry.rawCode.length !== ACB_CODE_BYTES) {
+      throw new AcbError(
+        'INVALID_COLOR_CODE',
+        `Raw color code must be a Uint8Array of ${ACB_CODE_BYTES} bytes`,
+      );
+    }
+    return new Uint8Array(entry.rawCode);
+  }
+  const code: unknown = entry.code;
   if (typeof code !== 'string') {
     throw new AcbError('INVALID_COLOR_CODE', 'Color code must be a string');
   }
@@ -263,33 +280,39 @@ const asChannelRecord = (channels: unknown, entryName: string): Record<string, u
 };
 
 /**
- * Validates a finite channel value and converts it to a clamped rounded byte.
+ * Validates an RGB byte channel in 0–255 and returns a rounded byte.
  *
- * @param value - Candidate channel value.
+ * @param value - Candidate RGB channel value.
  * @param entryName - Entry name for diagnostics.
  * @param channelName - Channel name for diagnostics.
  * @returns Byte in 0–255.
- * @throws {AcbError} `INVALID_CHANNEL_VALUE` when the value is not finite.
+ * @throws {AcbError} `INVALID_CHANNEL_VALUE` when the value is non-finite or outside 0–255.
  */
-const encodeByteChannel = (value: unknown, entryName: string, channelName: string): number => {
+const encodeRgbChannel = (value: unknown, entryName: string, channelName: string): number => {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     throw new AcbError(
       'INVALID_CHANNEL_VALUE',
       `Entry "${entryName}" channel ${channelName} must be a finite number`,
     );
   }
+  if (value < 0 || value > BYTE_MAX) {
+    throw new AcbError(
+      'INVALID_CHANNEL_VALUE',
+      `Entry "${entryName}" channel ${channelName} must be in 0–255 (got ${value})`,
+    );
+  }
   return clamp(Math.round(value), 0, BYTE_MAX);
 };
 
 /**
- * Encodes a CMYK percentage to the inverted `.acb` byte:
+ * Encodes a CMYK percentage (0–100) to the inverted `.acb` byte:
  * `clamp(Math.round(255 - (pct / 100) * 255), 0, 255)`.
  *
  * @param value - Percentage channel value.
  * @param entryName - Entry name for diagnostics.
  * @param channelName - Channel name for diagnostics.
  * @returns Inverted byte in 0–255.
- * @throws {AcbError} `INVALID_CHANNEL_VALUE` when the value is not finite.
+ * @throws {AcbError} `INVALID_CHANNEL_VALUE` when the value is non-finite or outside 0–100.
  */
 const encodeCmykChannel = (value: unknown, entryName: string, channelName: string): number => {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -298,29 +321,45 @@ const encodeCmykChannel = (value: unknown, entryName: string, channelName: strin
       `Entry "${entryName}" channel ${channelName} must be a finite number`,
     );
   }
+  if (value < 0 || value > 100) {
+    throw new AcbError(
+      'INVALID_CHANNEL_VALUE',
+      `Entry "${entryName}" channel ${channelName} must be in 0–100 (got ${value})`,
+    );
+  }
   return clamp(Math.round(BYTE_MAX - (value / 100) * BYTE_MAX), 0, BYTE_MAX);
 };
 
 /**
- * Encodes a finite Lab channel through a rounding/clamping transform.
+ * Validates a Lab channel against its domain and encodes it to a byte.
  *
  * @param value - Candidate Lab channel.
  * @param entryName - Entry name for diagnostics.
  * @param channelName - Channel name for diagnostics.
+ * @param min - Inclusive lower bound.
+ * @param max - Inclusive upper bound.
  * @param transform - Channel-specific rounding/clamping function.
  * @returns Byte in 0–255.
- * @throws {AcbError} `INVALID_CHANNEL_VALUE` when the value is not finite.
+ * @throws {AcbError} `INVALID_CHANNEL_VALUE` when the value is non-finite or outside `[min, max]`.
  */
 const encodeLabChannel = (
   value: unknown,
   entryName: string,
   channelName: string,
+  min: number,
+  max: number,
   transform: (finiteValue: number) => number,
 ): number => {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     throw new AcbError(
       'INVALID_CHANNEL_VALUE',
       `Entry "${entryName}" channel ${channelName} must be a finite number`,
+    );
+  }
+  if (value < min || value > max) {
+    throw new AcbError(
+      'INVALID_CHANNEL_VALUE',
+      `Entry "${entryName}" channel ${channelName} must be in ${min}–${max} (got ${value})`,
     );
   }
   return clamp(transform(value), 0, BYTE_MAX);
@@ -337,15 +376,15 @@ const encodeLabChannel = (
 const writeRgbEntry = (state: AcbWriteState, entry: AcbRgbColorEntry): void => {
   const name = resolveEntryName(entry);
   const channels = asChannelRecord(entry.channels, name);
-  const codeBytes = encodeColorCode(entry.code);
+  const codeBytes = encodeColorCode(entry);
   writeUnicodeString(state, name);
   writeBytes(state, codeBytes);
   writeBytes(
     state,
     new Uint8Array([
-      encodeByteChannel(channels['r'], name, 'r'),
-      encodeByteChannel(channels['g'], name, 'g'),
-      encodeByteChannel(channels['b'], name, 'b'),
+      encodeRgbChannel(channels['r'], name, 'r'),
+      encodeRgbChannel(channels['g'], name, 'g'),
+      encodeRgbChannel(channels['b'], name, 'b'),
     ]),
   );
 };
@@ -361,7 +400,7 @@ const writeRgbEntry = (state: AcbWriteState, entry: AcbRgbColorEntry): void => {
 const writeCmykEntry = (state: AcbWriteState, entry: AcbCmykColorEntry): void => {
   const name = resolveEntryName(entry);
   const channels = asChannelRecord(entry.channels, name);
-  const codeBytes = encodeColorCode(entry.code);
+  const codeBytes = encodeColorCode(entry);
   writeUnicodeString(state, name);
   writeBytes(state, codeBytes);
   writeBytes(
@@ -386,19 +425,19 @@ const writeCmykEntry = (state: AcbWriteState, entry: AcbCmykColorEntry): void =>
 const writeLabEntry = (state: AcbWriteState, entry: AcbLabColorEntry): void => {
   const name = resolveEntryName(entry);
   const channels = asChannelRecord(entry.channels, name);
-  const codeBytes = encodeColorCode(entry.code);
+  const codeBytes = encodeColorCode(entry);
   writeUnicodeString(state, name);
   writeBytes(state, codeBytes);
   writeBytes(
     state,
     new Uint8Array([
-      encodeLabChannel(channels['l'], name, 'l', (value) =>
+      encodeLabChannel(channels['l'], name, 'l', 0, 100, (value) =>
         Math.round((value / 100) * BYTE_MAX),
       ),
-      encodeLabChannel(channels['a'], name, 'a', (value) =>
+      encodeLabChannel(channels['a'], name, 'a', -128, 127, (value) =>
         Math.round(value + LAB_BYTE_OFFSET),
       ),
-      encodeLabChannel(channels['b'], name, 'b', (value) =>
+      encodeLabChannel(channels['b'], name, 'b', -128, 127, (value) =>
         Math.round(value + LAB_BYTE_OFFSET),
       ),
     ]),
@@ -489,7 +528,7 @@ export const serializeAcb = (book: AcbColorBook): Uint8Array => {
   totalBytes += 8; // colorCount + pageSize + pageSelectorOffset + colorSpace
   for (const entry of book.entries) {
     const name = resolveEntryName(entry);
-    encodeColorCode(entry.code);
+    encodeColorCode(entry);
     totalBytes += unicodeStringByteLength(name) + ACB_CODE_BYTES + channelByteCount;
   }
   totalBytes += 8; // spfl + spot/proc

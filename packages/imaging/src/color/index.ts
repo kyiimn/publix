@@ -15,6 +15,7 @@ export {
   type IccProfileInfo,
 } from './icc-profile.js';
 export {
+  D50_WHITE_POINT,
   labD50ToSrgb,
   srgbToLabD50,
   deltaE2000,
@@ -38,3 +39,4 @@ export {
   type LabPlanes,
   type CmykPlanes,
 } from './icc-transform.js';
+export { runWithTempIccFile } from './icc-temp-file.js';
