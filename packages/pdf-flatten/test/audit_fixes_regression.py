@@ -688,7 +688,61 @@ def main() -> int:
         assert "ICC" in r17.stderr or "profile" in r17.stderr, f"WU-12: missing ICC error unclear: {r17.stderr!r}"
         print("PASS [17/17] WU-12: missing RGB alternate ICC fails closed without approximation")
 
-    print("ALL 17 AUDIT-FIX REGRESSION CHECKS PASSED")
+        # 18. WU-XP2-02: /Label and /LabBlue are valid CMYK spot names (not /Lab alternate).
+        s18 = b"q /CS_LABEL cs 0.5 scn 0 0 100 100 re f Q\n"
+        pdf18 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ColorSpace << /CS_LABEL 5 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s18),
+            b"[/Separation /Label /DeviceCMYK 6 0 R]",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0 0] /N 1 >>",
+        ])
+        r18, out18 = run_flatten(
+            bin_path, tmp, "wu_xp2_label_spot", pdf18,
+            extra_args=["--spot-policy", "preserve"],
+        )
+        assert r18.returncode == 0, f"WU-XP2-02 /Label failed: {r18.stderr}"
+        q18 = to_qdf(tmp, "wu_xp2_label_spot", out18)
+        assert re.search(rb"/Separation\s+/Label\s+/DeviceCMYK", q18), (
+            "WU-XP2-02: /Label Separation was not preserved"
+        )
+        print("PASS [18/19] WU-XP2-02: /Label CMYK Separation is not misdetected as /Lab")
+
+        # 19. WU-XP2-02: inline and indirect /Lab alternates fail closed explicitly.
+        lab_alt = b"[/Lab << /WhitePoint [0.96422 1 0.82521] /Range [-128 127 -128 127] >>]"
+        for name_suffix, sep_objs in (
+            ("inline", [
+                b"[/Separation /BrandGold " + lab_alt + b" 6 0 R]",
+                b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 0 0 0] /N 1 >>",
+            ]),
+            ("indirect", [
+                b"[/Separation /BrandGold 7 0 R 6 0 R]",
+                b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 0 0 0] /N 1 >>",
+                lab_alt,
+            ]),
+        ):
+            s19 = b"q /CS_LAB cs 0.5 scn 0 0 100 100 re f Q\n"
+            pdf19 = build_pdf([
+                b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+                b"/Resources << /ColorSpace << /CS_LAB 5 0 R >> >> /Contents 4 0 R >>",
+                stream_obj(s19),
+                *sep_objs,
+            ])
+            r19, _out19 = run_flatten(
+                bin_path, tmp, f"wu_xp2_lab_{name_suffix}", pdf19,
+                extra_args=["--spot-policy", "preserve"],
+            )
+            assert r19.returncode != 0, f"WU-XP2-02 {name_suffix}/Lab unexpectedly succeeded"
+            assert "Lab Separation alternate" in r19.stderr, (
+                f"WU-XP2-02 {name_suffix}/Lab error unclear: {r19.stderr!r}"
+            )
+        print("PASS [19/19] WU-XP2-02: inline and indirect /Lab alternates fail closed")
+
+    print("ALL 19 AUDIT-FIX REGRESSION CHECKS PASSED")
     return 0
 
 

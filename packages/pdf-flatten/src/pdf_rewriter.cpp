@@ -3683,6 +3683,54 @@ void NormalizeDeviceNArrayObject(Obj* obj, std::vector<Obj>* objs) {
   }
 }
 
+/// True when `text[pos..]` is the exact PDF name token `/Lab`.
+bool IsLabNameToken(std::string_view text, size_t pos) {
+  if (pos + 4 > text.size() || text.substr(pos, 4) != "/Lab") return false;
+  return pos + 4 == text.size() ||
+         IsPdfBoundary(static_cast<unsigned char>(text[pos + 4]));
+}
+
+/// True when a color-space object starts with `[ /Lab ... ]` (comments/spaces allowed).
+bool StartsWithLabArray(std::string_view text) {
+  size_t p = SkipPdfSpacesAndComments(text, 0);
+  if (p >= text.size() || text[p] != '[') return false;
+  p = SkipPdfSpacesAndComments(text, p + 1);
+  return IsLabNameToken(text, p);
+}
+
+/// Parses an `N G R` indirect reference starting at `pos` and returns its object number.
+bool ParseIndirectOid(std::string_view text, size_t pos, int* out_oid) {
+  size_t p = pos;
+  size_t oid = 0;
+  size_t gen = 0;
+  if (!ReadUnsigned(text, &p, &oid)) return false;
+  p = SkipPdfSpacesAndComments(text, p);
+  if (!ReadUnsigned(text, &p, &gen)) return false;
+  p = SkipPdfSpacesAndComments(text, p);
+  if (p >= text.size() || text[p] != 'R') return false;
+  if (p + 1 < text.size() &&
+      !IsPdfBoundary(static_cast<unsigned char>(text[p + 1]))) {
+    return false;
+  }
+  *out_oid = static_cast<int>(oid);
+  return true;
+}
+
+/// Detects a Lab alternate space in inline-array, direct-name, or indirect-ref form.
+bool IsLabAlternateToken(std::string_view text, size_t pos,
+                         std::vector<Obj>* objs) {
+  const size_t p = SkipPdfSpacesAndComments(text, pos);
+  if (p >= text.size()) return false;
+  if (text[p] == '[') return StartsWithLabArray(text.substr(p));
+  if (IsLabNameToken(text, p)) return true;
+  int oid = -1;
+  if (ParseIndirectOid(text, p, &oid)) {
+    const Obj* target = FindObj(objs, oid);
+    if (target != nullptr && StartsWithLabArray(target->dict)) return true;
+  }
+  return false;
+}
+
 /// Converts a legacy `/Separation` object with a `/DeviceRGB` alternate into a
 /// `/Separation ... /DeviceCMYK` object using the OutputIntent ICC profile.
 bool NormalizeSeparationObject(Obj* obj, std::vector<Obj>* objs,
@@ -3691,13 +3739,6 @@ bool NormalizeSeparationObject(Obj* obj, std::vector<Obj>* objs,
   if (obj == nullptr || objs == nullptr) return true;
   const std::string d = obj->dict;
   if (d.find("/Separation") == std::string::npos) return true;
-  if (d.find("/Lab") != std::string::npos) {
-    if (error_out != nullptr) {
-      *error_out =
-          "Lab Separation alternate requires exact ICC Lab-to-CMYK conversion (no approximation fallback)";
-    }
-    return false;
-  }
   size_t pos = SkipPdfSpacesAndComments(d, 0);
   if (pos >= d.size() || d[pos] != '[') return true;
   ++pos;
@@ -3715,6 +3756,14 @@ bool NormalizeSeparationObject(Obj* obj, std::vector<Obj>* objs,
     ++ne;
   }
   const std::string name_token = d.substr(np, ne - np);
+  const size_t alt_pos = SkipPdfSpacesAndComments(d, ne);
+  if (IsLabAlternateToken(d, alt_pos, objs)) {
+    if (error_out != nullptr) {
+      *error_out =
+          "Lab Separation alternate requires exact ICC Lab-to-CMYK conversion (no approximation fallback)";
+    }
+    return false;
+  }
 
   Space alt_space = Space::kCMYK;
   std::vector<double> tint_c0, tint_c1;
