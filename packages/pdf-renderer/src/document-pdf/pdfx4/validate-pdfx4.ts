@@ -40,6 +40,7 @@ import {
   runQpdfCheck,
   validateBoxes,
   validateTrailerId,
+  type StreamingPdfReader,
 } from '../pdfx/validate-helpers.js';
 import { validateRegistryOutputConditionIdentifier } from '../pdfx/stamp-helpers.js';
 import {
@@ -51,6 +52,7 @@ import {
 } from './types.js';
 import { collectOutputIntentProfileRef, walkPdfDocument, type PdfNodeReader } from '../pdf-resource-walker.js';
 import {
+  evaluateMetadataStreamDict,
   evaluatePdfx4pProfileRef,
   evaluateStreamRules,
   evaluateViewerPreferences,
@@ -1316,6 +1318,56 @@ const readInfoGtsPdfxVersion = async (
 };
 
 /**
+ * Scans every in-use xref object for `/Type /Metadata` streams not already
+ * checked through the resource graph (e.g. unreferenced orphan metadata
+ * streams) and validates each via {@link evaluateMetadataStreamDict}.
+ *
+ * @param streaming - Streaming PDF reader.
+ * @param xref - Parsed classic xref info.
+ * @param alreadyCheckedRefs - Object refs already inspected by the walker or Catalog check.
+ * @param violations - Output list receiving `V-XMP` violations.
+ * @returns Nothing.
+ * @throws This function does not throw.
+ */
+const validateXrefMetadataStreams = async (
+  streaming: StreamingPdfReader,
+  xref: ClassicXrefInfo,
+  alreadyCheckedRefs: ReadonlySet<string>,
+  violations: Pdfx4Violation[],
+): Promise<void> => {
+  for (const [objNum, entry] of xref.entries) {
+    if (!entry.inUse) continue;
+    const objRef = `${objNum} ${entry.gen} R`;
+    if (alreadyCheckedRefs.has(objRef)) continue;
+    let node: RuleNode;
+    try {
+      node = entry.gen === 0
+        ? await streaming.getObject(objNum)
+        : await streaming.reader.resolve({ kind: 'ref', id: objRef });
+    } catch {
+      continue;
+    }
+    if (node.kind !== 'stream') continue;
+    const typeNode = await resolveEntry(streaming.reader, node, 'Type');
+    if (getRuleName(typeNode) !== 'Metadata') continue;
+    let subtypeError = false;
+    const subtypeNode = await resolveEntry(streaming.reader, node, 'Subtype', () => {
+      subtypeError = true;
+    });
+    const filterNode = await resolveEntry(streaming.reader, node, 'Filter');
+    violations.push(...evaluateMetadataStreamDict({
+      stream: node,
+      ...(typeNode !== undefined && { resolvedType: typeNode }),
+      ...(subtypeNode !== undefined && { resolvedSubtype: subtypeNode }),
+      subtypeError,
+      ...(filterNode !== undefined && { resolvedFilter: filterNode }),
+      location: objRef,
+      ruleId: 'V-XMP',
+    }));
+  }
+};
+
+/**
  * Validates a final PDF/X-4 file without loading it wholly into memory.
  *
  * XMP contract: enforces the exact §3.8 packet wrapper emitted by
@@ -1405,31 +1457,33 @@ export const validatePdfx4 = async (
     const recordMetadataError = (entry: string): ((error: unknown) => void) => (error: unknown): void => {
       violations.push({ ruleId: 'V-XMP', message: `Catalog /Metadata${entry}: ${formatErrorMessage(error)}` });
     };
+    const catalogMetadataRaw = getRuleEntry(catalog, 'Metadata');
+    const catalogMetadataRefId = catalogMetadataRaw?.kind === 'ref' ? catalogMetadataRaw.id : undefined;
     const metadataNode = await resolveEntry(streaming.reader, catalog, 'Metadata', recordMetadataError(''));
     if (metadataNode === undefined || metadataNode.kind !== 'stream') {
       violations.push({ ruleId: 'V-XMP', message: 'Catalog /Metadata stream is missing' });
     } else {
       let metadataTypeError = false;
-      const metadataType = getRuleName(await resolveEntry(streaming.reader, metadataNode, 'Type', (e) => {
+      const metadataType = await resolveEntry(streaming.reader, metadataNode, 'Type', (e) => {
         metadataTypeError = true;
         recordMetadataError('/Type')(e);
-      }));
-      if (!metadataTypeError && metadataType !== 'Metadata') {
-        violations.push({ ruleId: 'V-XMP', message: 'Metadata /Type must be /Metadata' });
-      }
+      });
       let metadataSubtypeError = false;
-      const metadataSubtype = getRuleName(await resolveEntry(streaming.reader, metadataNode, 'Subtype', (e) => {
+      const metadataSubtype = await resolveEntry(streaming.reader, metadataNode, 'Subtype', (e) => {
         metadataSubtypeError = true;
         recordMetadataError('/Subtype')(e);
-      }));
-      if (!metadataSubtypeError && metadataSubtype !== 'XML') {
-        violations.push({ ruleId: 'V-XMP', message: 'Metadata /Subtype must be /XML' });
-      }
+      });
       const metadataFilterNode = await resolveEntry(streaming.reader, metadataNode, 'Filter');
-      if (metadataNode.entries.has('Filter') || metadataFilterNode !== undefined) {
-        violations.push({ ruleId: 'V-XMP', message: 'Metadata stream must not contain /Filter' });
-      }
-      violations.push(...evaluateStreamRules(metadataNode, 'Catalog/Metadata'));
+      violations.push(...evaluateMetadataStreamDict({
+        stream: metadataNode,
+        ...(metadataType !== undefined && { resolvedType: metadataType }),
+        typeError: metadataTypeError,
+        ...(metadataSubtype !== undefined && { resolvedSubtype: metadataSubtype }),
+        subtypeError: metadataSubtypeError,
+        ...(metadataFilterNode !== undefined && { resolvedFilter: metadataFilterNode }),
+        location: 'Catalog/Metadata',
+        ruleId: 'V-XMP',
+      }));
       try {
         const bytes = await streaming.reader.decodeStream(metadataNode);
         xmpProps = validateXmpMetadata(bytes, violations);
@@ -1468,6 +1522,9 @@ export const validatePdfx4 = async (
       return { passed: false, violations };
     }
     violations.push(...walkResult.violations);
+    const checkedMetadataRefs = new Set<string>(walkResult.inspectedMetadataRefs);
+    if (catalogMetadataRefId !== undefined) checkedMetadataRefs.add(catalogMetadataRefId);
+    await validateXrefMetadataStreams(streaming, xref, checkedMetadataRefs, violations);
     if (walkResult.hasTrapNetAnnotation && xmpProps.trapped !== 'True') {
       violations.push({
         ruleId: 'R-TRAPNET',

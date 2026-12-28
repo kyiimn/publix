@@ -30,6 +30,29 @@ const dedupMock = vi.hoisted(() => ({
   targetProfileId: null as null | string,
 }));
 
+const convertMock = vi.hoisted(() => ({
+  writer: null as null | ((outputPath: string) => Promise<void>),
+}));
+
+vi.mock('@publix/imaging', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@publix/imaging')>();
+  return {
+    ...actual,
+    convertImageToPdf: async (
+      inputPath: string,
+      outputPath: string,
+      originalDpi: number,
+      options?: Parameters<typeof actual.convertImageToPdf>[3],
+    ) => {
+      if (convertMock.writer !== null) {
+        await convertMock.writer(outputPath);
+        return;
+      }
+      return actual.convertImageToPdf(inputPath, outputPath, originalDpi, options);
+    },
+  };
+});
+
 vi.mock('./image-to-pdf-snippet.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./image-to-pdf-snippet.js')>();
   return {
@@ -1299,6 +1322,121 @@ describe('WP-15: Pdfx4Options assumeSrgbForUntaggedRgb/rejectLegacyAi propagatio
         },
       });
     } finally {
+      snippetMock.handler = null;
+    }
+  });
+});
+
+describe('WU-07: PDF/X-4 개체 레벨 /Metadata 제거 E2E 회귀', () => {
+  const makeArtworkPdfWithCompressedMetadata = async (): Promise<Uint8Array> => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    page.drawRectangle({ x: 0, y: 0, width: 10, height: 10, color: cmyk(0, 0, 0, 1) });
+    const ctx = doc.context;
+    const pageMetaRef = ctx.register(ctx.flateStream(Buffer.from('<x:xmpmeta/>', 'latin1'), {
+      Type: 'Metadata',
+      Subtype: 'XML',
+    }));
+    page.node.set(PDFName.of('Metadata'), pageMetaRef);
+    const imageMetaRef = ctx.register(ctx.flateStream(Buffer.from('<x:xmpmeta/>', 'latin1'), {
+      Type: 'Metadata',
+      Subtype: 'XML',
+    }));
+    const image = ctx.flateStream(Buffer.from([0, 0, 0, 255]), {
+      Type: 'XObject',
+      Subtype: 'Image',
+      Width: 1,
+      Height: 1,
+      BitsPerComponent: 8,
+      ColorSpace: 'DeviceCMYK',
+    });
+    image.dict.set(PDFName.of('Metadata'), imageMetaRef);
+    const imageRef = ctx.register(image);
+    const resources = page.node.lookup(PDFName.of('Resources'), PDFDict) ?? PDFDict.withContext(ctx);
+    resources.set(PDFName.of('XObject'), ctx.obj({ Im1: imageRef }));
+    page.node.set(PDFName.of('Resources'), resources);
+    return doc.save({ useObjectStreams: false });
+  };
+
+  const countNestedMetadataKeys = (doc: PDFDocument, skipRef?: string): number => {
+    let count = 0;
+    const visit = (node: unknown): void => {
+      if (node instanceof PDFStream) {
+        visit(node.dict);
+        return;
+      }
+      if (node instanceof PDFDict) {
+        if (node.get(PDFName.of('Metadata')) !== undefined) count++;
+        for (const key of node.keys()) visit(node.get(key));
+        return;
+      }
+      if (node instanceof PDFArray) {
+        for (let i = 0; i < node.size(); i++) visit(node.get(i));
+      }
+    };
+    for (const [ref, obj] of doc.context.enumerateIndirectObjects()) {
+      if (skipRef !== undefined && ref.toString() === skipRef) continue;
+      visit(obj);
+    }
+    return count;
+  };
+
+  it('strips compressed object-level /Metadata from Image XObject and Page through renderPdf to final PDF/X-4', async () => {
+    const intent = await loadPdfx4OutputIntent({ presetId: 'japan-color-2001-coated', iccDir: ICC_DIR });
+    const outputDir = await makeOutputDir('render-pdfx4-metadata-e2e-');
+    const artworkPath = join(outputDir, 'metadata-art.pdf');
+    const artworkBytes = await makeArtworkPdfWithCompressedMetadata();
+    await writeFile(artworkPath, artworkBytes);
+    convertMock.writer = async (targetPath) => writeFile(targetPath, artworkBytes);
+    snippetMock.handler = null;
+    try {
+      const result = await renderPdf({
+        outputDir,
+        fonts: [FONT_ENTRY],
+        realImages: new Map<string, RealImageInfo>([
+          ['meta-1', { absolutePath: artworkPath, skipPathExtraction: true }],
+        ]),
+        pdfx: { outputIntent: intent, documentTitle: 'metadata-e2e', documentKey: 'meta@1' },
+        pages: (async function* () {
+          yield {
+            widthMm: 20,
+            heightMm: 20,
+            bleedMm: { left: 0, top: 0, right: 0, bottom: 0 },
+            postData: [{
+              rect: { x: 0, y: 0, width: 20, height: 20 },
+              data: { type: 'image', id: 'meta-1', dpi: 300, url: '', x: 0, y: 0, width: 20, height: 20 },
+            } satisfies PrintPostData<ImageData>],
+          };
+        })(),
+      });
+      expect(result.pageCount).toBe(1);
+      const report = await validatePdfx4(result.finalPdfPath);
+      expect(report.violations).toEqual([]);
+      expect(report.passed).toBe(true);
+
+      const finalDoc = await PDFDocument.load(await readFile(result.finalPdfPath), { updateMetadata: false });
+      const rootRef = finalDoc.context.trailerInfo.Root;
+      const catalogMetaRaw = finalDoc.catalog.get(PDFName.of('Metadata'));
+      expect(catalogMetaRaw).toBeInstanceOf(PDFRef);
+
+      const metadataStreams: Array<{ ref: string; stream: PDFStream }> = [];
+      for (const [ref, obj] of finalDoc.context.enumerateIndirectObjects()) {
+        if (!(obj instanceof PDFStream)) continue;
+        const typeValue = obj.dict.lookup(PDFName.of('Type'));
+        if (typeValue instanceof PDFName && typeValue.decodeText() === 'Metadata') {
+          metadataStreams.push({ ref: ref.toString(), stream: obj });
+        }
+      }
+      expect(metadataStreams).toHaveLength(1);
+      expect(metadataStreams[0]?.ref).toBe(catalogMetaRaw?.toString());
+      expect(metadataStreams[0]?.stream.dict.get(PDFName.of('Filter'))).toBeUndefined();
+      expect(metadataStreams[0]?.stream.dict.get(PDFName.of('Subtype'))).toBe(PDFName.of('XML'));
+      expect(metadataStreams[0]?.stream.dict.get(PDFName.of('Type'))).toBe(PDFName.of('Metadata'));
+
+      expect(rootRef).toBeInstanceOf(PDFRef);
+      expect(countNestedMetadataKeys(finalDoc, rootRef?.toString())).toBe(0);
+    } finally {
+      convertMock.writer = null;
       snippetMock.handler = null;
     }
   });

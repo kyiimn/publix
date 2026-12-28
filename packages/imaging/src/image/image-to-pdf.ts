@@ -401,28 +401,32 @@ const assembleRasterPdfx4Steps = (options: {
       '-profile',
       options.safeOutputIccPath,
       '+profile',
-      'icc,icm',
+      'icc,icm,xmp',
       ...depthArgs,
       ...tail,
     ]];
   }
   if (options.stripIcc) {
-    return [[...base, '-colorspace', targetColorspaceName, '+profile', 'icc,icm', ...depthArgs, ...tail]];
+    return [[...base, '-colorspace', targetColorspaceName, '+profile', 'icc,icm,xmp', ...depthArgs, ...tail]];
   }
   const colorSpace = targetColorSpace === 'CMYK'
     ? (options.preserveGray === true ? 'Gray' : 'CMYK')
     : targetColorspaceName;
-  return [[...base, '-colorspace', colorSpace, ...depthArgs, ...tail]];
+  return [[...base, '-colorspace', colorSpace, '+profile', 'xmp', ...depthArgs, ...tail]];
 };
 
 /**
  * Builds ImageMagick arguments for PDF/X-4 raster conversion.
  *
- * - `stripIcc` (profile equals OutputIntent): convert to CMYK and strip ICC/ICM.
+ * - `stripIcc` (profile equals OutputIntent): convert to CMYK and strip ICC/ICM/XMP.
  * - `colorConvert` (profile differs or untagged sRGB is assumed): optional
  *   `-profile inputIccPath` assignment followed by `-profile outputIccPath`
- *   conversion to the OutputIntent, then strip ICC/ICM.
- * - neither: unprofiled CMYK conversion.
+ *   conversion to the OutputIntent, then strip ICC/ICM/XMP.
+ * - neither: unprofiled CMYK conversion (strips XMP only; no ICC profile is touched).
+ *
+ * XMP profiles are stripped in every branch so compressed object-level
+ * `/Metadata` streams cannot leak into press-ready PDF/X output
+ * (ISO 15930-7 §6.10.1).
  *
  * @param options - Conversion options.
  * @returns A list of argument arrays (one command step).
@@ -761,7 +765,7 @@ export const convertImageToPdf = async (
         }
         let inputProfileId: string;
         try {
-          // Source raster ICC profiles are color-converted and stripped (`+profile icc,icm`)
+          // Source raster ICC profiles are color-converted and stripped (`+profile icc,icm,xmp`)
           // so they never enter the output PDF/X-4. Allow ICC v4.x > 4.2 (e.g. colord sRGB v4.4).
           inspectIccProfile(iccBytes, { allowNewerVersion: true });
           inputProfileId = getIccProfileId(iccBytes);

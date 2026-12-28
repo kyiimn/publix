@@ -40,6 +40,7 @@ import {
   evaluateImageAlternates,
   evaluateJpxImage,
   evaluateCatalogPerms,
+  evaluateMetadataStreamDict,
   evaluateOcProperties,
   evaluateStreamRules,
   evaluateTransparencyGroupColorSpace,
@@ -149,6 +150,8 @@ export type WalkPdfResult = {
   spotRegistry: SpotColorRegistryState;
   /** True when at least one TrapNet annotation was encountered in final mode. */
   hasTrapNetAnnotation: boolean;
+  /** Indirect `/Metadata` references or direct metadata locations already inspected. */
+  inspectedMetadataRefs: ReadonlySet<string>;
 };
 
 type PageColorUsage = {
@@ -245,6 +248,8 @@ type WalkState = {
   hasTrapNetAnnotation: boolean;
   /** Monotonic ID assigned to each distinct {@link ResolvedScope} for memoization. */
   nextScopeId: number;
+  /** Indirect `/Metadata` references or direct metadata locations already inspected. */
+  inspectedMetadataRefs: Set<string>;
 };
 
 type RawResourceEntry = { node: RuleNode; objectId?: string };
@@ -783,6 +788,7 @@ const runStreamRules = async (
   options: { resourceKind?: 'xobject' } = {},
 ): Promise<void> => {
   if (ws.mode !== 'final') return;
+  await inspectObjectMetadata(ws, stream, location);
   if (!markStreamRulesEvaluated(ws, stream, options.resourceKind)) return;
   try {
     const normalized = await derefStreamFilter(ws.reader, stream);
@@ -1027,6 +1033,94 @@ const derefEntry = async (
   const raw = entries.get(key);
   if (raw === undefined) return undefined;
   return resolveDeref(reader, raw);
+};
+
+/**
+ * Inspects an object-level `/Metadata` entry on any dictionary or stream node
+ * and validates the referenced metadata stream via {@link evaluateMetadataStreamDict}
+ * (ISO 15930-7 §6.10.1). Active only in final PDF/X-4 validation.
+ *
+ * @param ws - Walk state.
+ * @param ownerNode - Dictionary or stream node that may carry `/Metadata`.
+ * @param ownerLocation - Diagnostic location of the owning object.
+ * @returns Nothing.
+ * @throws This function does not throw.
+ */
+const inspectObjectMetadata = async (
+  ws: WalkState,
+  ownerNode: RuleNode,
+  ownerLocation: string,
+): Promise<void> => {
+  if (ws.mode !== 'final' || ws.profile !== 'pdfx4') return;
+  const entries = getRuleEntries(ownerNode);
+  const rawMeta = entries?.get('Metadata');
+  if (rawMeta === undefined || isExplicitNull(rawMeta)) return;
+  const metaLocation = `${ownerLocation}/Metadata`;
+  const dedupKey = rawMeta.kind === 'ref' ? rawMeta.id : metaLocation;
+  if (ws.inspectedMetadataRefs.has(dedupKey)) return;
+  ws.inspectedMetadataRefs.add(dedupKey);
+  let resolvedMeta: RuleNode;
+  try {
+    resolvedMeta = await resolveDeref(ws.reader, rawMeta);
+  } catch (error) {
+    ws.violations.push({
+      ruleId: 'V-XMP',
+      message: `Object /Metadata cannot be resolved: ${formatErrorMessage(error, String(error))}`,
+      objectRef: metaLocation,
+    });
+    return;
+  }
+  if (resolvedMeta.kind !== 'stream') {
+    ws.violations.push({
+      ruleId: 'V-XMP',
+      message: 'Object /Metadata entry must reference a stream',
+      objectRef: metaLocation,
+    });
+    return;
+  }
+  let resolvedType: RuleNode | undefined;
+  let typeError = false;
+  try {
+    resolvedType = await derefEntry(ws.reader, resolvedMeta.entries, 'Type');
+  } catch (error) {
+    typeError = true;
+    ws.violations.push({
+      ruleId: 'V-XMP',
+      message: `Object /Metadata /Type: ${formatErrorMessage(error, String(error))}`,
+      objectRef: metaLocation,
+    });
+  }
+  let resolvedSubtype: RuleNode | undefined;
+  let subtypeError = false;
+  try {
+    resolvedSubtype = await derefEntry(ws.reader, resolvedMeta.entries, 'Subtype');
+  } catch (error) {
+    subtypeError = true;
+    ws.violations.push({
+      ruleId: 'V-XMP',
+      message: `Object /Metadata /Subtype: ${formatErrorMessage(error, String(error))}`,
+      objectRef: metaLocation,
+    });
+  }
+  let resolvedFilter: RuleNode | undefined;
+  try {
+    resolvedFilter = await derefEntry(ws.reader, resolvedMeta.entries, 'Filter');
+  } catch (error) {
+    ws.violations.push({
+      ruleId: 'V-XMP',
+      message: `Object /Metadata /Filter: ${formatErrorMessage(error, String(error))}`,
+      objectRef: metaLocation,
+    });
+  }
+  addViolations(ws, evaluateMetadataStreamDict({
+    stream: resolvedMeta,
+    ...(resolvedType !== undefined && { resolvedType }),
+    ...(typeError && { typeError }),
+    ...(resolvedSubtype !== undefined && { resolvedSubtype }),
+    ...(subtypeError && { subtypeError }),
+    ...(resolvedFilter !== undefined && { resolvedFilter }),
+    location: metaLocation,
+  }));
 };
 
 /**
@@ -1665,6 +1759,7 @@ const checkFontDescriptor = async (
   }
   const descEntries = getRuleEntries(descriptor);
   if (descEntries === undefined) return { embedded: false, flags: undefined };
+  await inspectObjectMetadata(ws, descriptor, descLocation);
 
   const allowedKeys = ALLOWED_FONT_FILE_KEYS[fontSubtype];
   const presentKeys = FONT_FILE_KEYS.filter((key) => {
@@ -2264,6 +2359,7 @@ const buildResolvedFont = async (
   location: string,
 ): Promise<ResolvedFont> => {
   checkNodeNameLimits(ws, fontNode, location);
+  await inspectObjectMetadata(ws, fontNode, location);
   const entries = getRuleEntries(fontNode) ?? new Map<string, RuleNode>();
   let subtypeNode: RuleNode | undefined;
   try {
@@ -3349,6 +3445,7 @@ const buildScope = async (
     const entries = getRuleEntries(gsNode);
     if (entries === undefined) continue;
     checkNodeNameLimits(ws, gsNode, gsLocation);
+    await inspectObjectMetadata(ws, gsNode, gsLocation);
     const resolvedEntries = new Map<string, RuleNode>();
     for (const [key, value] of entries) {
       if (key === 'HT') {
@@ -3491,6 +3588,7 @@ const buildScope = async (
       continue;
     }
     checkNodeNameLimits(ws, headerStream, xobjLocation);
+    await inspectObjectMetadata(ws, xobjNode, xobjLocation);
     const xobjectOcNode = headerStream.entries.get('OC');
     if (xobjectOcNode !== undefined && !isExplicitNull(xobjectOcNode)) {
       await checkOcNodeReference(ws, xobjectOcNode, `${xobjLocation}/OC`);
@@ -3653,6 +3751,7 @@ const buildScope = async (
             // Explicit PDF null or /None on optional /SMask is treated as absent (ISO 32000-1 §7.3.7; ISO 15930-4 §6.16).
           } else if (smaskStream.kind === 'stream') {
             checkNodeNameLimits(ws, smaskStream, `${xobjLocation}/SMask`);
+            await inspectObjectMetadata(ws, smaskStream, `${xobjLocation}/SMask`);
             const smaskHeader = await derefXObjectHeader(ws.reader, smaskStream);
             const smaskSubtype = getRuleName(smaskHeader.entries.get('Subtype'));
             if (smaskSubtype !== 'Image') {
@@ -3730,6 +3829,7 @@ const buildScope = async (
           if (isExplicitNull(maskNode)) {
             // Explicit PDF null on optional /Mask is treated as absent (ISO 32000-1 §7.3.7).
           } else if (maskNode.kind === 'stream') {
+            await inspectObjectMetadata(ws, maskNode, `${xobjLocation}/Mask`);
             const maskHeader = await derefXObjectHeader(ws.reader, maskNode);
             const maskSubtype = getRuleName(maskHeader.entries.get('Subtype'));
             if (maskSubtype !== 'Image') {
@@ -4649,6 +4749,7 @@ const processFormStream = async (
       return;
     }
     checkNodeNameLimits(ws, form, location);
+    await inspectObjectMetadata(ws, form, location);
     const subtypeNode = await derefEntry(ws.reader, form.entries, 'Subtype');
     const subtype = getRuleName(subtypeNode);
     if (subtype !== undefined && subtype !== 'Form') {
@@ -4718,6 +4819,7 @@ const processPattern = async (
     reportError(ws, 'R-OPERATOR', `Cannot resolve Pattern: ${formatErrorMessage(error, String(error))}`, location);
     return;
   }
+  await inspectObjectMetadata(ws, pattern, location);
   if (pattern.kind === 'stream') {
     const siteKey = objectId !== undefined ? `pattern:${objectId}` : `pattern:${location}`;
     const initialMemoKey = `${siteKey}|scope:${parentScope.scopeId}|${serializeGStateKey(inheritedGState)}|${inheritedQDepth}`;
@@ -4813,6 +4915,7 @@ const processShadingRef = async (
     return;
   }
   checkNodeNameLimits(ws, shading, location);
+  await inspectObjectMetadata(ws, shading, location);
   if (shading.kind === 'stream') await runStreamRules(ws, shading, location);
   if (ws.profile === 'pdfx1a') {
     const resolvedShadingType = await resolveX1aShadingType(ws, shading, location);
@@ -5701,6 +5804,7 @@ const checkOcNodeReference = async (
   } else {
     target = ocNode;
   }
+  await inspectObjectMetadata(ws, target, location);
   const entries = getRuleEntries(target);
   if (entries === undefined) {
     ws.violations.push({
@@ -5930,6 +6034,7 @@ const checkCatalogOcProperties = async (ws: WalkState, catalog: RuleNode): Promi
         const refKey = item.id;
         registered.add(refKey);
         const ocg = await resolveDeref(ws.reader, item);
+        await inspectObjectMetadata(ws, ocg, `Catalog/OCProperties/OCGs[${i}]`);
         const gEntries = getRuleEntries(ocg);
         const typeNode = gEntries !== undefined ? await derefEntry(ws.reader, gEntries, 'Type') : undefined;
         const nameNode = gEntries !== undefined ? await derefEntry(ws.reader, gEntries, 'Name') : undefined;
@@ -6285,6 +6390,7 @@ export const walkPdfDocument = async (
     suppressPageTransparencyDepth: 0,
     hasTrapNetAnnotation: false,
     nextScopeId: 0,
+    inspectedMetadataRefs: new Set(),
   };
 
   if (options.mode === 'final') {
@@ -6299,6 +6405,7 @@ export const walkPdfDocument = async (
   const selectedPages = options.firstPageOnly === true ? pages.slice(0, 1) : pages;
   for (const page of selectedPages) {
     checkNodeNameLimits(ws, page.page, page.location);
+    await inspectObjectMetadata(ws, page.page, page.location);
     const entries = getRuleEntries(page.page);
     ws.currentPageColorUsage = { separationPlates: new Set<string>(), otherColorants: false };
     ws.currentPageUsesTransparency = false;
@@ -6419,6 +6526,7 @@ export const walkPdfDocument = async (
                   continue;
                 }
               }
+              await inspectObjectMetadata(ws, annot, annotLocation);
               const annotOcNode = aEntries.get('OC');
               if (annotOcNode !== undefined && !isExplicitNull(annotOcNode)) {
                 await checkOcNodeReference(ws, annotOcNode, `${annotLocation}/OC`);
@@ -6672,5 +6780,6 @@ export const walkPdfDocument = async (
     jpxImages: ws.jpxImages,
     spotRegistry: ws.spotRegistry,
     hasTrapNetAnnotation: ws.hasTrapNetAnnotation,
+    inspectedMetadataRefs: ws.inspectedMetadataRefs,
   };
 };

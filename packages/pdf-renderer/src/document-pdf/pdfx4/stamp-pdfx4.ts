@@ -29,6 +29,7 @@ import {
   computeTrailerId,
   formatPdfDateUtc,
   isOldInfoReferenced,
+  isOldObjectReferenced,
   placeholderTrailer,
   readCatalogInfo,
   validateRegistryOutputConditionIdentifier,
@@ -240,7 +241,7 @@ export const stampPdfx4 = async (options: StampPdfx4Options): Promise<void> => {
   try {
     const initialStat = toFileStatSnapshot(await inHandle.stat());
     const xref = await readClassicXrefStreaming(inHandle);
-    const { pagesNum, outlinesNum, preservedEntries, catalogOffset, catalogEnd } = await readCatalogInfo(inHandle, xref);
+    const { pagesNum, outlinesNum, oldMetadataNum, preservedEntries, catalogOffset, catalogEnd } = await readCatalogInfo(inHandle, xref);
     const keepOldInfo = xref.infoNum !== undefined
       && xref.infoNum !== xref.rootNum
       && (pagesNum === xref.infoNum || outlinesNum === xref.infoNum || await isOldInfoReferenced(inHandle, xref));
@@ -249,6 +250,26 @@ export const stampPdfx4 = async (options: StampPdfx4Options): Promise<void> => {
         infoNum: xref.infoNum,
       });
     }
+    const oldMetadataRefPattern = oldMetadataNum !== undefined
+      ? new RegExp(`\\b${oldMetadataNum}\\s+0\\s+R\\b`)
+      : undefined;
+    const keepOldMetadata = oldMetadataNum !== undefined
+      && oldMetadataNum !== xref.rootNum
+      && (
+        pagesNum === oldMetadataNum
+        || outlinesNum === oldMetadataNum
+        || preservedEntries.some((entry) => oldMetadataRefPattern?.test(entry.serialized) === true)
+        || await isOldObjectReferenced(
+          inHandle,
+          xref,
+          oldMetadataNum,
+          new Set([
+            xref.rootNum,
+            oldMetadataNum,
+            ...(xref.infoNum !== undefined && !keepOldInfo ? [xref.infoNum] : []),
+          ]),
+        )
+      );
     const firstObjectOffset = xref.sortedOffsets[0];
     if (firstObjectOffset === undefined) throw new Error('stampPdfx4: input PDF has no objects');
 
@@ -281,6 +302,7 @@ export const stampPdfx4 = async (options: StampPdfx4Options): Promise<void> => {
       for (const [objNum, oldOffset] of xref.offsets) {
         if (objNum === xref.rootNum) continue;
         if (xref.infoNum !== undefined && objNum === xref.infoNum && !keepOldInfo) continue;
+        if (oldMetadataNum !== undefined && objNum === oldMetadataNum && !keepOldMetadata) continue;
         if (oldOffset < catalogOffset) {
           newOffsets.set(objNum, headerLen + (oldOffset - firstObjectOffset));
         } else if (oldOffset >= catalogEnd) {

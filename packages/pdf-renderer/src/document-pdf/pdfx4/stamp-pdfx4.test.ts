@@ -698,6 +698,44 @@ describe('PX4-F1: Catalog serialization integrity', () => {
     expect(encodePdfNumber(Number.POSITIVE_INFINITY)).toBeUndefined();
   });
 
+  it('미참조 구 Catalog /Metadata 스트림을 xref에서 free로 제외하고 새 비압축 Metadata만 남긴다', async () => {
+    const dir = await tempDir();
+    const inputPath = join(dir, 'old-metadata.pdf');
+    const outputPath = join(dir, 'out.pdf');
+    const inputDoc = await PDFDocument.create();
+    const page = inputDoc.addPage([100, 100]);
+    page.setTrimBox(0, 0, 100, 100);
+    page.drawRectangle({ x: 0, y: 0, width: 10, height: 10, color: cmyk(0, 0, 0, 1) });
+    const oldMetaRef = inputDoc.context.register(
+      inputDoc.context.flateStream(Buffer.from('<x:xmpmeta/>', 'latin1'), {
+        Type: 'Metadata',
+        Subtype: 'XML',
+      }),
+    );
+    inputDoc.catalog.set(PDFName.of('Metadata'), oldMetaRef);
+    const oldMetaNum = Number.parseInt(oldMetaRef.toString(), 10);
+    await writeFile(inputPath, await inputDoc.save({ useObjectStreams: false }));
+
+    await stampPdfx4(buildOptions(inputPath, outputPath));
+
+    const bytes = await readFile(outputPath);
+    const entries = parseXrefEntries(bytes.toString('latin1'));
+    expect(entries.get(oldMetaNum)?.type).toBe('f');
+
+    const outDoc = await PDFDocument.load(bytes, { updateMetadata: false });
+    const newMetadata = outDoc.catalog.lookup(PDFName.of('Metadata'));
+    expect(newMetadata).toBeInstanceOf(PDFRawStream);
+    if (newMetadata instanceof PDFRawStream) {
+      expect(newMetadata.dict.get(PDFName.of('Type'))).toBe(PDFName.of('Metadata'));
+      expect(newMetadata.dict.get(PDFName.of('Subtype'))).toBe(PDFName.of('XML'));
+      expect(newMetadata.dict.get(PDFName.of('Filter'))).toBeUndefined();
+    }
+
+    const report = await validatePdfx4(outputPath);
+    expect(report.violations).toEqual([]);
+    expect(report.passed).toBe(true);
+  });
+
   it('discards nested dangling/non-zero-gen Catalog refs and round-trips special strings/names/numbers', async () => {
     const dir = await tempDir();
     const header = '%PDF-1.7\n%\xE2\xE3\xCF\xD3\n';

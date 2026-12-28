@@ -2421,3 +2421,156 @@ describe('EX-07/EX-11: Gray·RGB OutputIntent 검증 매트릭스', () => {
     expect(report.violations.some((v) => v.ruleId === 'R-TRANSPARENCY-GROUP')).toBe(true);
   });
 });
+
+describe('ISO 15930-7 §6.10.1: 객체 레벨 및 xref 전체 /Metadata 압축 금지', () => {
+  const addXObjectResource = (doc: PDFDocument, name: string, ref: ReturnType<PDFDocument['context']['register']>): void => {
+    const page = doc.getPages()[0];
+    if (page === undefined) throw new Error('missing page');
+    const resources = page.node.lookup(PDFName.of('Resources'), PDFDict) ?? PDFDict.withContext(doc.context);
+    const existingXObjects = resources.lookup(PDFName.of('XObject'), PDFDict);
+    if (existingXObjects !== undefined) {
+      existingXObjects.set(PDFName.of(name), ref);
+    } else {
+      resources.set(PDFName.of('XObject'), doc.context.obj({ [name]: ref }));
+    }
+    page.node.set(PDFName.of('Resources'), resources);
+  };
+
+  const registerImageWithMetadata = (
+    doc: PDFDocument,
+    metadataRef: ReturnType<PDFDocument['context']['register']>,
+  ) => {
+    const image = doc.context.stream(Buffer.from([0, 0, 0, 255]), {
+      Type: 'XObject',
+      Subtype: 'Image',
+      Width: 1,
+      Height: 1,
+      BitsPerComponent: 8,
+      ColorSpace: 'DeviceCMYK',
+    });
+    image.dict.set(PDFName.of('Metadata'), metadataRef);
+    return doc.context.register(image);
+  };
+
+  it('rejects compressed /Filter /FlateDecode /Metadata on an Image XObject', async () => {
+    const base = await makeBasePdfBytes({
+      onDoc: (doc) => {
+        const metadataRef = doc.context.register(doc.context.flateStream(
+          Buffer.from('<x:xmpmeta/>', 'latin1'),
+          { Type: 'Metadata', Subtype: 'XML' },
+        ));
+        addXObjectResource(doc, 'Im1', registerImageWithMetadata(doc, metadataRef));
+      },
+    });
+    const report = await validateBytes(await stampBytes(base));
+    expect(report.passed).toBe(false);
+    expect(report.violations.some(
+      (v) => v.ruleId === 'V-XMP'
+        && v.objectRef === 'Pages/Kids[0]/Resources/XObject/Im1/Metadata'
+        && v.message.includes('/Filter'),
+    )).toBe(true);
+  });
+
+  it('rejects empty-array /Filter [] /Metadata on a Form XObject', async () => {
+    const base = await makeBasePdfBytes({
+      onDoc: (doc) => {
+        const metadata = doc.context.stream(
+          Buffer.from('<x:xmpmeta/>', 'latin1'),
+          { Type: 'Metadata', Subtype: 'XML' },
+        );
+        metadata.dict.set(PDFName.of('Filter'), PDFArray.withContext(doc.context));
+        const metadataRef = doc.context.register(metadata);
+        const form = doc.context.stream(Buffer.from('', 'latin1'), {
+          Type: 'XObject',
+          Subtype: 'Form',
+          BBox: [0, 0, 100, 100],
+        });
+        form.dict.set(PDFName.of('Metadata'), metadataRef);
+        addXObjectResource(doc, 'Fm1', doc.context.register(form));
+      },
+    });
+    const report = await validateBytes(await stampBytes(base));
+    expect(report.passed).toBe(false);
+    expect(report.violations.some(
+      (v) => v.ruleId === 'V-XMP'
+        && v.objectRef === 'Pages/Kids[0]/Resources/XObject/Fm1/Metadata'
+        && v.message.includes('/Filter'),
+    )).toBe(true);
+  });
+
+  it('rejects indirect /Filter inside a Page-level /Metadata stream', async () => {
+    const base = await makeBasePdfBytes({
+      onDoc: (doc) => {
+        const filterRef = doc.context.register(PDFName.of('FlateDecode'));
+        const metadata = doc.context.stream(
+          Buffer.from('<x:xmpmeta/>', 'latin1'),
+          { Type: 'Metadata', Subtype: 'XML' },
+        );
+        metadata.dict.set(PDFName.of('Filter'), filterRef);
+        const metadataRef = doc.context.register(metadata);
+        doc.getPages()[0]?.node.set(PDFName.of('Metadata'), metadataRef);
+      },
+    });
+    const report = await validateBytes(await stampBytes(base));
+    expect(report.passed).toBe(false);
+    expect(report.violations.some(
+      (v) => v.ruleId === 'V-XMP'
+        && v.objectRef === 'Pages/Kids[0]/Metadata'
+        && v.message.includes('/Filter'),
+    )).toBe(true);
+  });
+
+  it('rejects an unreferenced orphan /Type /Metadata stream found by the xref scan', async () => {
+    let orphanMetaNum = -1;
+    const base = await makeBasePdfBytes({
+      onDoc: (doc) => {
+        const ref = doc.context.register(doc.context.flateStream(
+          Buffer.from('<x:xmpmeta/>', 'latin1'),
+          { Type: 'Metadata', Subtype: 'XML' },
+        ));
+        orphanMetaNum = Number.parseInt(ref.toString(), 10);
+      },
+    });
+    expect(orphanMetaNum).toBeGreaterThan(0);
+    const report = await validateBytes(await stampBytes(base));
+    expect(report.passed).toBe(false);
+    const vxmps = report.violations.filter((v) => v.ruleId === 'V-XMP');
+    expect(vxmps).toHaveLength(1);
+    expect(vxmps[0]?.objectRef).toBe(`${orphanMetaNum} 0 R`);
+    expect(vxmps[0]?.message).toContain('/Filter');
+  });
+
+  it('accepts an uncompressed object-level /Metadata stream without false positives', async () => {
+    const base = await makeBasePdfBytes({
+      onDoc: (doc) => {
+        const metadataRef = doc.context.register(doc.context.stream(
+          Buffer.from('<x:xmpmeta/>', 'latin1'),
+          { Type: 'Metadata', Subtype: 'XML' },
+        ));
+        doc.getPages()[0]?.node.set(PDFName.of('Metadata'), metadataRef);
+        addXObjectResource(doc, 'Im1', registerImageWithMetadata(doc, metadataRef));
+      },
+    });
+    const report = await validateBytes(await stampBytes(base));
+    expect(report.violations).toEqual([]);
+    expect(report.passed).toBe(true);
+  });
+
+  it('reports one V-XMP violation for a compressed /Metadata stream shared by two Image XObjects', async () => {
+    const base = await makeBasePdfBytes({
+      onDoc: (doc) => {
+        const metadataRef = doc.context.register(doc.context.flateStream(
+          Buffer.from('<x:xmpmeta/>', 'latin1'),
+          { Type: 'Metadata', Subtype: 'XML' },
+        ));
+        addXObjectResource(doc, 'Im1', registerImageWithMetadata(doc, metadataRef));
+        addXObjectResource(doc, 'Im2', registerImageWithMetadata(doc, metadataRef));
+      },
+    });
+    const report = await validateBytes(await stampBytes(base));
+    expect(report.passed).toBe(false);
+    const vxmps = report.violations.filter((v) => v.ruleId === 'V-XMP');
+    expect(vxmps).toHaveLength(1);
+    expect(vxmps[0]?.objectRef).toBe('Pages/Kids[0]/Resources/XObject/Im1/Metadata');
+  });
+});

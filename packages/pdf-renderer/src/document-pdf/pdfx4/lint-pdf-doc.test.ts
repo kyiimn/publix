@@ -448,4 +448,31 @@ describe('lintPdfx4ArtworkFile — 스니펫 린트', () => {
     });
     expect(violations.some((v) => v.ruleId === 'R-CS-SPOT-CONSISTENCY')).toBe(true);
   });
+
+  it('WU-05: 압축된 개체 레벨 /Metadata 스트림을 V-XMP로 보고한다', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    page.drawRectangle({ x: 0, y: 0, width: 10, height: 10, color: cmyk(0, 0, 0, 1) });
+    const metadataRef = doc.context.register(
+      doc.context.flateStream(Buffer.from('<x:xmpmeta/>', 'latin1'), { Type: 'Metadata', Subtype: 'XML' }),
+    );
+    const imageRef = doc.context.register(doc.context.flateStream(Buffer.from([0, 0, 0, 255]), {
+      Type: 'XObject',
+      Subtype: 'Image',
+      Width: 1,
+      Height: 1,
+      BitsPerComponent: 8,
+      ColorSpace: 'DeviceCMYK',
+      Metadata: metadataRef,
+    }));
+    const resources = page.node.lookup(PDFName.of('Resources'), PDFDict) ?? PDFDict.withContext(doc.context);
+    resources.set(PDFName.of('XObject'), doc.context.obj({ Im1: imageRef }));
+    page.node.set(PDFName.of('Resources'), resources);
+    const violations = await lintDoc(doc);
+    expect(violations.some(
+      (v) => v.ruleId === 'V-XMP'
+        && v.objectRef === 'Pages/Kids[0]/Resources/XObject/Im1/Metadata'
+        && v.message.includes('/Filter'),
+    )).toBe(true);
+  });
 });

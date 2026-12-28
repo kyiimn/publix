@@ -235,7 +235,7 @@ describe('image-to-pdf — Ghostscript probe/PDF-X-4 인자와 임시 ICC', () =
       colorConvert: { inputIccPath: '/in.icc', outputIccPath: '/out.icc' },
       targetColorSpace: 'RGB',
     });
-    expect(rgbConvert[0]).toEqual(expect.arrayContaining(['-profile', '/out.icc', '+profile', 'icc,icm']));
+    expect(rgbConvert[0]).toEqual(expect.arrayContaining(['-profile', '/out.icc', '+profile', 'icc,icm,xmp']));
     expect(rgbConvert[0]).not.toContain('-colorspace');
 
     const pdfInput = buildGhostscriptPdfx4Args({
@@ -314,7 +314,7 @@ describe('image-to-pdf — Ghostscript probe/PDF-X-4 인자와 임시 ICC', () =
     expect(x1a).toContain('-dWriteXRefStm=false');
   });
 
-  it('buildRasterPdfx4Steps: 색관리 변환은 Relative 의도 + BPC를 명시하고 단일 -profile + +profile icc,icm을 쓰며 % 출력 경로를 거부한다', () => {
+  it('buildRasterPdfx4Steps: 색관리 변환은 Relative 의도 + BPC를 명시하고 단일 -profile + +profile icc,icm,xmp를 쓰며 % 출력 경로를 거부한다', () => {
     const steps = buildRasterPdfx4Steps({
       inputPath: '/in.tif',
       outputPath: '/out.pdf',
@@ -328,7 +328,7 @@ describe('image-to-pdf — Ghostscript probe/PDF-X-4 인자와 임시 ICC', () =
     expect(steps[0]?.indexOf('-intent')).toBeLessThan(steps[0]?.indexOf('-profile') ?? -1);
     expect(steps[0]?.filter((token) => token === '-profile')).toHaveLength(1);
     expect(steps[0]).toContain('+profile');
-    expect(steps[0]).toContain('icc,icm');
+    expect(steps[0]).toContain('icc,icm,xmp');
     expect(() => buildRasterPdfx4Steps({
       inputPath: '/in.tif',
       outputPath: '/tmp/out-%d.pdf',
@@ -462,16 +462,16 @@ describe('buildRasterPdfx4Steps', () => {
       colorConvert: { outputIccPath: '/b.icc' },
     });
     expect(cc).toHaveLength(1);
-    expect(cc[0]).toEqual(expect.arrayContaining(['-profile', '/b.icc', '+profile', 'icc,icm']));
+    expect(cc[0]).toEqual(expect.arrayContaining(['-profile', '/b.icc', '+profile', 'icc,icm,xmp']));
     expect(cc[0]?.filter((token) => token === '-profile')).toHaveLength(1);
 
     const strip = buildRasterPdfx4Steps({ inputPath: '/in.tif', outputPath: '/out.pdf', dpi: 150, stripIcc: true });
-    expect(strip[0]).toEqual(expect.arrayContaining(['-colorspace', 'CMYK', '+profile', 'icc,icm']));
+    expect(strip[0]).toEqual(expect.arrayContaining(['-colorspace', 'CMYK', '+profile', 'icc,icm,xmp']));
     expect(strip[0]).not.toContain('-profile');
 
     const plain = buildRasterPdfx4Steps({ inputPath: '/in.tif', outputPath: '/out.pdf', dpi: 72, stripIcc: false });
-    expect(plain[0]).toEqual(expect.arrayContaining(['-colorspace', 'CMYK']));
-    expect(plain[0]).not.toContain('+profile');
+    expect(plain[0]).toEqual(expect.arrayContaining(['-colorspace', 'CMYK', '+profile', 'xmp']));
+    expect(plain[0]).not.toContain('icc,icm');
   });
 
   it('대괄호 문자가 포함된 경로를 거부한다', () => {
@@ -508,7 +508,7 @@ describe('image-to-pdf — 래스터 ICC 판단·색관리 변환', () => {
     };
   };
 
-  it('Profile ID가 같으면(렌더링 의도만 달라도) +profile icc,icm만 있고 -profile 변환이 없다', async () => {
+  it('Profile ID가 같으면(렌더링 의도만 달라도) +profile icc,icm,xmp만 있고 -profile 변환이 없다', async () => {
     const outPath = join(testOutDir, 'same-id-out.pdf');
     const sameIdBytes = new Uint8Array(INPUT_ICC_BYTES);
     new DataView(sameIdBytes.buffer).setUint32(64, 1, false);
@@ -520,7 +520,7 @@ describe('image-to-pdf — 래스터 ICC 판단·색관리 변환', () => {
     const convertCall = mocks.calls.find((c) => c.command === 'magick' && c.args.includes('-compress'));
     expect(convertCall?.args).toContain('-colorspace');
     expect(convertCall?.args).toContain('+profile');
-    expect(convertCall?.args).toContain('icc,icm');
+    expect(convertCall?.args).toContain('icc,icm,xmp');
     expect(convertCall?.args).not.toContain('-profile');
   });
 
@@ -534,7 +534,7 @@ describe('image-to-pdf — 래스터 ICC 판단·색관리 변환', () => {
     expect(convertCall).toBeDefined();
   });
 
-  it('Profile ID가 다르면 단일 -profile output +profile icc,icm 순서로 호출하고 실패 시에도 양쪽 임시 파일을 정리한다', async () => {
+  it('Profile ID가 다르면 단일 -profile output +profile icc,icm,xmp 순서로 호출하고 실패 시에도 양쪽 임시 파일을 정리한다', async () => {
     const outPath = join(testOutDir, 'diff-id-out.pdf');
     setupIccMock(INPUT_ICC_BYTES);
     let inputIccPath = '';
@@ -562,7 +562,7 @@ describe('image-to-pdf — 래스터 ICC 판단·색관리 변환', () => {
     expect(p1).toBeGreaterThan(-1);
     expect(args.filter((token) => token === '-profile')).toHaveLength(1);
     expect(plus).toBeGreaterThan(p1);
-    expect(args[plus + 1]).toBe('icc,icm');
+    expect(args[plus + 1]).toBe('icc,icm,xmp');
     expect(captured.bytes?.equals(Buffer.from(ICC_BYTES))).toBe(true);
     expect(existsSync(inputIccPath)).toBe(false);
     expect(existsSync(outputIccPath)).toBe(false);
@@ -618,7 +618,9 @@ describe('image-to-pdf — 래스터 ICC 판단·색관리 변환', () => {
     const convertCall = mocks.calls.find((c) => c.command === 'magick' && c.args.includes('-compress'));
     expect(convertCall?.args).toContain('-colorspace');
     expect(convertCall?.args).toContain('CMYK');
-    expect(convertCall?.args).not.toContain('+profile');
+    expect(convertCall?.args).toContain('+profile');
+    expect(convertCall?.args).toContain('xmp');
+    expect(convertCall?.args).not.toContain('icc,icm');
     expect(convertCall?.args).not.toContain('-profile');
   });
 
@@ -665,7 +667,7 @@ describe('PR-01: standard sRGB ICC profile & assumeSrgbForUntaggedRgb', () => {
     expect(getStandardSrgbIccProfile().equals(profile)).toBe(true);
   });
 
-  it('buildRasterPdfx4Steps: input/output colorConvert는 -profile input -intent Relative -black-point-compensation -profile output +profile icc,icm 순서를 사용한다', () => {
+  it('buildRasterPdfx4Steps: input/output colorConvert는 -profile input -intent Relative -black-point-compensation -profile output +profile icc,icm,xmp 순서를 사용한다', () => {
     const steps = buildRasterPdfx4Steps({
       inputPath: '/in.tif',
       outputPath: '/out.pdf',
@@ -685,7 +687,7 @@ describe('PR-01: standard sRGB ICC profile & assumeSrgbForUntaggedRgb', () => {
       '-profile',
       '/out.icc',
       '+profile',
-      'icc,icm',
+      'icc,icm,xmp',
     ]);
     expect(args.filter((token) => token === '-profile')).toHaveLength(2);
   });
@@ -730,7 +732,7 @@ describe('PR-01: standard sRGB ICC profile & assumeSrgbForUntaggedRgb', () => {
       '-profile',
       outputIccPath,
       '+profile',
-      'icc,icm',
+      'icc,icm,xmp',
     ]);
     expect(inputIccPath).not.toBe('');
     expect(outputIccPath).not.toBe('');
@@ -762,8 +764,10 @@ describe('PR-01: standard sRGB ICC profile & assumeSrgbForUntaggedRgb', () => {
     const convertCall = mocks.calls.find((call) => call.command === 'magick' && call.args.includes('-compress'));
     expect(convertCall?.args).toContain('-colorspace');
     expect(convertCall?.args).toContain('CMYK');
+    expect(convertCall?.args).toContain('+profile');
+    expect(convertCall?.args).toContain('xmp');
+    expect(convertCall?.args).not.toContain('icc,icm');
     expect(convertCall?.args).not.toContain('-profile');
-    expect(convertCall?.args).not.toContain('+profile');
     const warning = mocks.warnCalls.find((call) =>
       (call[1] as Record<string, unknown> | undefined)?.code === 'R-ARTWORK-UNTAGGED-RGB'
     );

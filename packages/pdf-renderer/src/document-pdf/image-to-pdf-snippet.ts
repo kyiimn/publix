@@ -670,6 +670,70 @@ const lookupDeep = (context: PDFDocument['context'], raw: unknown): unknown => {
   return current instanceof PDFRef ? undefined : current;
 };
 
+const PDF_NAME_METADATA = PDFName.of('Metadata');
+const PDF_NAME_TYPE = PDFName.of('Type');
+
+/**
+ * Removes object-level `/Metadata` entries and reclaims orphaned
+ * `/Type /Metadata` stream objects from a normalized artwork or snippet
+ * document so compressed third-party XMP streams (ISO 15930-7 §6.10.1)
+ * cannot leak into press-ready PDF/X output.
+ *
+ * @param doc - Target `PDFDocument` to sanitize in place.
+ * @returns Number of `/Metadata` dictionary entries and orphaned metadata streams removed.
+ * @throws This function does not throw.
+ */
+export const stripObjectMetadataStreams = (doc: PDFDocument): number => {
+  let removed = 0;
+  const candidateMetadataRefs = new Set<string>();
+  const seen = new Set<object>();
+  const stripNode = (node: unknown): void => {
+    if (node === null || typeof node !== 'object' || seen.has(node)) return;
+    if (node instanceof PDFStream) {
+      seen.add(node);
+      stripNode(node.dict);
+      return;
+    }
+    if (node instanceof PDFDict) {
+      seen.add(node);
+      const metaRaw = node.get(PDF_NAME_METADATA);
+      if (metaRaw !== undefined) {
+        if (metaRaw instanceof PDFRef) candidateMetadataRefs.add(metaRaw.toString());
+        node.delete(PDF_NAME_METADATA);
+        removed += 1;
+      }
+      for (const key of node.keys()) {
+        stripNode(node.get(key));
+      }
+      return;
+    }
+    if (node instanceof PDFArray) {
+      seen.add(node);
+      for (let i = 0; i < node.size(); i++) stripNode(node.get(i));
+    }
+  };
+  for (const [, obj] of doc.context.enumerateIndirectObjects()) {
+    stripNode(obj);
+  }
+  let reclaimedAny = true;
+  while (reclaimedAny) {
+    reclaimedAny = false;
+    const referencedRefs = collectReferencedRefs(doc);
+    for (const [ref, obj] of [...doc.context.enumerateIndirectObjects()]) {
+      const refKey = ref.toString();
+      if (referencedRefs.has(refKey)) continue;
+      const typeValue = obj instanceof PDFStream ? obj.dict.lookup(PDF_NAME_TYPE) : undefined;
+      const isOrphanMetadataStream = typeValue instanceof PDFName && typeValue.decodeText() === 'Metadata';
+      if (candidateMetadataRefs.has(refKey) || isOrphanMetadataStream) {
+        doc.context.delete(ref);
+        removed += 1;
+        reclaimedAny = true;
+      }
+    }
+  }
+  return removed;
+};
+
 /**
  * Removes `/DefaultForPrinting true` from every Image XObject `/Alternates`
  * entry so the embedded overlay never claims an alternate should be printed
@@ -976,6 +1040,13 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
       repairIndirectLengthStreamsForPdfLib(loadedArtworkDoc, srcPdfBytes);
       let normalizedAlternateCount = 0;
       let strippedUnusedIccCount = 0;
+      const strippedMetadataCount = stripObjectMetadataStreams(loadedArtworkDoc);
+      if (strippedMetadataCount > 0) {
+        logger.debug('Stripped object-level /Metadata entries from normalized artwork PDF', {
+          inputPath,
+          removedCount: strippedMetadataCount,
+        });
+      }
       if (artworkProfile === 'pdfx4') {
         normalizedAlternateCount = normalizeImageAlternatesForPdfx4(loadedArtworkDoc);
         if (normalizedAlternateCount > 0) {
@@ -994,7 +1065,7 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
           });
         }
       }
-      const lintBytes = normalizedAlternateCount > 0 || strippedUnusedIccCount > 0
+      const lintBytes = normalizedAlternateCount > 0 || strippedUnusedIccCount > 0 || strippedMetadataCount > 0
         ? await loadedArtworkDoc.save({ useObjectStreams: false })
         : srcPdfBytes;
       const lintColorSpace = artworkTargetColorSpace === 'Gray'
@@ -1135,6 +1206,13 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
             reclaimedAny = true;
           }
         }
+      }
+      const strippedSnippetMetadataCount = stripObjectMetadataStreams(pdfDoc);
+      if (strippedSnippetMetadataCount > 0) {
+        logger.debug('Stripped object-level /Metadata entries copied into snippet PDF', {
+          inputPath,
+          removedCount: strippedSnippetMetadataCount,
+        });
       }
     } else {
       embeddedLayout = (await pdfDoc.embedPdf(srcPdfBytes, [0]))[0];

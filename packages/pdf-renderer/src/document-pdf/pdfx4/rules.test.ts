@@ -11,6 +11,7 @@ import {
   evaluateImageAlternates,
   evaluatePdfx4pProfileRef,
   evaluateInlineImage,
+  evaluateMetadataStreamDict,
   evaluateStreamRules,
   evaluateViewerPreferences,
   evaluateTrueTypeEncoding,
@@ -1670,5 +1671,115 @@ describe('EX-H06: evaluatePdfx4pProfileRef ICCVersion and URL validation', () =>
         urls: [{ hasUrlFs: true, url }],
       })).toEqual([]);
     }
+  });
+});
+
+
+describe('WU-04: evaluateMetadataStreamDict', () => {
+  it('accepts an uncompressed /Type /Metadata /Subtype /XML stream', () => {
+    const metadataStream = stream({
+      Type: name('Metadata'),
+      Subtype: name('XML'),
+    });
+    expect(evaluateMetadataStreamDict({
+      stream: metadataStream,
+      resolvedType: name('Metadata'),
+      resolvedSubtype: name('XML'),
+      location: 'Catalog/Metadata',
+    })).toEqual([]);
+  });
+
+  it('rejects /Filter /FlateDecode, /Filter [] and resolvedFilter-only input', () => {
+    const flateStream = stream({
+      Type: name('Metadata'),
+      Subtype: name('XML'),
+      Filter: name('FlateDecode'),
+    });
+    const flateViolations = evaluateMetadataStreamDict({
+      stream: flateStream,
+      resolvedType: name('Metadata'),
+      resolvedSubtype: name('XML'),
+      resolvedFilter: name('FlateDecode'),
+      location: 'Page[0]/XObject/Im1/Metadata',
+    });
+    expect(flateViolations.some(
+      (v) => v.ruleId === 'V-XMP'
+        && v.message.includes('Metadata stream must not contain /Filter')
+        && v.objectRef === 'Page[0]/XObject/Im1/Metadata',
+    )).toBe(true);
+
+    const emptyFilterStream = stream({
+      Type: name('Metadata'),
+      Subtype: name('XML'),
+      Filter: arr([]),
+    });
+    const emptyViolations = evaluateMetadataStreamDict({
+      stream: emptyFilterStream,
+      resolvedType: name('Metadata'),
+      resolvedSubtype: name('XML'),
+      resolvedFilter: arr([]),
+      location: 'Catalog/Metadata',
+    });
+    expect(emptyViolations.some(
+      (v) => v.ruleId === 'V-XMP' && v.message.includes('Metadata stream must not contain /Filter'),
+    )).toBe(true);
+
+    const resolvedOnly = evaluateMetadataStreamDict({
+      stream: stream({ Type: name('Metadata'), Subtype: name('XML') }),
+      resolvedType: name('Metadata'),
+      resolvedSubtype: name('XML'),
+      resolvedFilter: name('FlateDecode'),
+      location: '12 0 R',
+    });
+    expect(resolvedOnly.some(
+      (v) => v.ruleId === 'V-XMP' && v.objectRef === '12 0 R' && v.message.includes('/Filter'),
+    )).toBe(true);
+  });
+
+  it('reports wrong /Type, wrong /Subtype, and external stream keys', () => {
+    const wrongType = evaluateMetadataStreamDict({
+      stream: stream({ Type: name('Wrong'), Subtype: name('XML') }),
+      resolvedType: name('Wrong'),
+      resolvedSubtype: name('XML'),
+      location: 'Catalog/Metadata',
+    });
+    expect(wrongType.some(
+      (v) => v.ruleId === 'V-XMP' && v.message === 'Metadata /Type must be /Metadata',
+    )).toBe(true);
+
+    const wrongSubtype = evaluateMetadataStreamDict({
+      stream: stream({ Type: name('Metadata'), Subtype: name('Text') }),
+      resolvedType: name('Metadata'),
+      resolvedSubtype: name('Text'),
+      location: 'Catalog/Metadata',
+    });
+    expect(wrongSubtype.some(
+      (v) => v.ruleId === 'V-XMP' && v.message === 'Metadata /Subtype must be /XML',
+    )).toBe(true);
+
+    const externalFile = evaluateMetadataStreamDict({
+      stream: stream({
+        Type: name('Metadata'),
+        Subtype: name('XML'),
+        F: { kind: 'string', bytes: Buffer.from('ext.xml', 'latin1') },
+      }),
+      resolvedType: name('Metadata'),
+      resolvedSubtype: name('XML'),
+      location: 'Catalog/Metadata',
+    });
+    expect(externalFile.some((v) => v.ruleId === 'R-STREAM-F')).toBe(true);
+
+    const forbiddenFilter = evaluateMetadataStreamDict({
+      stream: stream({
+        Type: name('Metadata'),
+        Subtype: name('XML'),
+        Filter: name('LZWDecode'),
+      }),
+      resolvedType: name('Metadata'),
+      resolvedSubtype: name('XML'),
+      resolvedFilter: name('LZWDecode'),
+      location: 'Catalog/Metadata',
+    });
+    expect(forbiddenFilter.some((v) => v.ruleId === 'R-FILTER')).toBe(true);
   });
 });

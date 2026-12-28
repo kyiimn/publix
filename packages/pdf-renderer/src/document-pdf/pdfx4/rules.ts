@@ -2144,6 +2144,54 @@ export const evaluateStreamRules = (
   return violations;
 };
 
+/** Input for {@link evaluateMetadataStreamDict}. */
+export type MetadataStreamRuleInput = {
+  /** Metadata stream node (already dereferenced). */
+  stream: Extract<RuleNode, { kind: 'stream' }>;
+  /** Resolved `/Type` entry value (if dereferenced without error). */
+  resolvedType?: RuleNode;
+  /** True when dereferencing `/Type` already recorded an error. */
+  typeError?: boolean;
+  /** Resolved `/Subtype` entry value (if dereferenced without error). */
+  resolvedSubtype?: RuleNode;
+  /** True when dereferencing `/Subtype` already recorded an error. */
+  subtypeError?: boolean;
+  /** Resolved `/Filter` entry value (optional; even direct presence of `Filter` key is forbidden). */
+  resolvedFilter?: RuleNode;
+  /** Diagnostic location / objectRef string (e.g. `'Catalog/Metadata'`, `'Page[0]/XObject/Im1/Metadata'`, `'12 0 R'`). */
+  location: string;
+  /** Rule ID to emit for metadata-specific violations (default `'V-XMP'`). */
+  ruleId?: string;
+};
+
+/**
+ * Validates a `/Type /Metadata` stream dictionary per ISO 15930-7:2010 §6.10.1
+ * (no `/Filter` key) and ISO 32000-1 §14.3.2 (`/Type /Metadata`, `/Subtype /XML`).
+ *
+ * @param input - Dereferenced metadata stream and resolved entries.
+ * @returns Metadata rule violations, plus stream-level rules (external stream keys, disallowed filters).
+ * @throws This function does not throw.
+ */
+export const evaluateMetadataStreamDict = (input: MetadataStreamRuleInput): RuleViolation[] => {
+  const ruleId = input.ruleId ?? 'V-XMP';
+  const violations: RuleViolation[] = [];
+  if (!input.typeError && getRuleName(input.resolvedType) !== 'Metadata') {
+    violations.push({ ruleId, message: 'Metadata /Type must be /Metadata', objectRef: input.location });
+  }
+  if (!input.subtypeError && getRuleName(input.resolvedSubtype) !== 'XML') {
+    violations.push({ ruleId, message: 'Metadata /Subtype must be /XML', objectRef: input.location });
+  }
+  if (input.stream.entries.has('Filter') || input.resolvedFilter !== undefined) {
+    violations.push({
+      ruleId,
+      message: 'Metadata stream must not contain /Filter (ISO 15930-7 §6.10.1)',
+      objectRef: input.location,
+    });
+  }
+  violations.push(...evaluateStreamRules(input.stream, input.location, { profile: 'pdfx4' }));
+  return violations;
+};
+
 /**
  * Validates a stream or inline image `/Filter` value.
  *

@@ -1676,3 +1676,134 @@ describe('pdf-resource-walker — profile pdfx1a', () => {
   });
 });
 
+
+
+describe('WU-05: object-level /Metadata validation', () => {
+  const compressedMetadata = (): Extract<RuleNode, { kind: 'stream' }> => stream({
+    Type: name('Metadata'),
+    Subtype: name('XML'),
+    Filter: name('FlateDecode'),
+  });
+  const uncompressedMetadata = (): Extract<RuleNode, { kind: 'stream' }> => stream({
+    Type: name('Metadata'),
+    Subtype: name('XML'),
+  });
+  const imageObject = (metadataRef: RuleNode): Extract<RuleNode, { kind: 'stream' }> => stream({
+    Type: name('XObject'),
+    Subtype: name('Image'),
+    Width: num(1),
+    Height: num(1),
+    BitsPerComponent: num(8),
+    ColorSpace: name('DeviceCMYK'),
+    Metadata: metadataRef,
+  }, Buffer.from([0, 0, 0, 0]));
+
+  const walk = async (
+    resources: RuleNode | undefined,
+    populate: (objects: ObjectStore) => void,
+    options: { profile?: 'pdfx4' | 'pdfx1a' } = {},
+  ) => {
+    const objects: ObjectStore = new Map();
+    const catalog = buildDocument(objects, [{
+      entries: { Type: name('Page') },
+      ...(resources !== undefined && { resources }),
+    }]);
+    populate(objects);
+    return walkPdfDocument(catalog, makeReader(objects), {
+      mode: 'final',
+      ...(options.profile !== undefined && { profile: options.profile }),
+    });
+  };
+
+  it('reports compressed /Metadata on Image XObject, Form XObject, ICCBased stream and Page dictionary', async () => {
+    const image = await walk(
+      dict({ XObject: dict({ Im1: ref('30 0 R') }) }),
+      (objects) => {
+        objects.set('30 0 R', imageObject(ref('40 0 R')));
+        objects.set('40 0 R', compressedMetadata());
+      },
+    );
+    const imageViolations = image.violations.filter((v) => v.ruleId === 'V-XMP');
+    expect(imageViolations).toHaveLength(1);
+    expect(imageViolations[0]?.objectRef).toBe('Pages/Kids[0]/Resources/XObject/Im1/Metadata');
+    expect(imageViolations[0]?.message).toContain('Metadata stream must not contain /Filter');
+    expect(image.inspectedMetadataRefs.has('40 0 R')).toBe(true);
+
+    const form = await walk(
+      dict({ XObject: dict({ Fm1: ref('31 0 R') }) }),
+      (objects) => {
+        objects.set('31 0 R', stream({
+          Type: name('XObject'),
+          Subtype: name('Form'),
+          BBox: arr([num(0), num(0), num(1), num(1)]),
+          Metadata: ref('41 0 R'),
+        }, Buffer.from('', 'latin1')));
+        objects.set('41 0 R', compressedMetadata());
+      },
+    );
+    const formViolations = form.violations.filter((v) => v.ruleId === 'V-XMP');
+    expect(formViolations).toHaveLength(1);
+    expect(formViolations[0]?.objectRef).toBe('Pages/Kids[0]/Resources/XObject/Fm1/Metadata');
+
+    const icc = await walk(
+      dict({ ColorSpace: dict({ CS1: arr([name('ICCBased'), ref('32 0 R')]) }) }),
+      (objects) => {
+        objects.set('32 0 R', stream({ N: num(4), Metadata: ref('42 0 R') }, makeMinimalIcc('prtr', 'CMYK')));
+        objects.set('42 0 R', compressedMetadata());
+      },
+    );
+    const iccViolations = icc.violations.filter((v) => v.ruleId === 'V-XMP');
+    expect(iccViolations).toHaveLength(1);
+    expect(iccViolations[0]?.objectRef).toBe('Pages/Kids[0]/Resources/ColorSpace/CS1/ICCBased/Metadata');
+    expect(iccViolations[0]?.message).toContain('Metadata stream must not contain /Filter');
+  });
+
+  it('reports compressed /Metadata attached to the Page dictionary', async () => {
+    const objects: ObjectStore = new Map();
+    const catalog = buildDocument(objects, [{
+      entries: { Type: name('Page'), Metadata: ref('43 0 R') },
+    }]);
+    objects.set('43 0 R', compressedMetadata());
+    const result = await walkPdfDocument(catalog, makeReader(objects), { mode: 'final' });
+    const vxmps = result.violations.filter((v) => v.ruleId === 'V-XMP');
+    expect(vxmps).toHaveLength(1);
+    expect(vxmps[0]?.objectRef).toBe('Pages/Kids[0]/Metadata');
+  });
+
+  it('accepts an uncompressed object-level /Metadata stream', async () => {
+    const result = await walk(
+      dict({ XObject: dict({ Im1: ref('30 0 R') }) }),
+      (objects) => {
+        objects.set('30 0 R', imageObject(ref('44 0 R')));
+        objects.set('44 0 R', uncompressedMetadata());
+      },
+    );
+    expect(result.violations.filter((v) => v.ruleId === 'V-XMP')).toEqual([]);
+  });
+
+  it('does not report V-XMP when profile is pdfx1a', async () => {
+    const result = await walk(
+      dict({ XObject: dict({ Im1: ref('30 0 R') }) }),
+      (objects) => {
+        objects.set('30 0 R', imageObject(ref('40 0 R')));
+        objects.set('40 0 R', compressedMetadata());
+      },
+      { profile: 'pdfx1a' },
+    );
+    expect(result.violations.filter((v) => v.ruleId === 'V-XMP')).toEqual([]);
+  });
+
+  it('reports a shared indirect /Metadata stream only once across two Image XObjects', async () => {
+    const result = await walk(
+      dict({ XObject: dict({ Im1: ref('30 0 R'), Im2: ref('31 0 R') }) }),
+      (objects) => {
+        objects.set('30 0 R', imageObject(ref('45 0 R')));
+        objects.set('31 0 R', imageObject(ref('45 0 R')));
+        objects.set('45 0 R', compressedMetadata());
+      },
+    );
+    const vxmps = result.violations.filter((v) => v.ruleId === 'V-XMP');
+    expect(vxmps).toHaveLength(1);
+    expect(vxmps[0]?.objectRef).toBe('Pages/Kids[0]/Resources/XObject/Im1/Metadata');
+  });
+});

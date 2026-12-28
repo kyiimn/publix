@@ -48,7 +48,11 @@ vi.mock('@publix/imaging', async (importOriginal) => {
   };
 });
 
-const { imageToPdfSnippet, normalizeImageAlternatesForPdfx4 } = await import('./image-to-pdf-snippet.js');
+const {
+  imageToPdfSnippet,
+  normalizeImageAlternatesForPdfx4,
+  stripObjectMetadataStreams,
+} = await import('./image-to-pdf-snippet.js');
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ICC_DIR = resolve(__dirname, '../../../../apps/cts/pdf-gen/icc');
@@ -182,6 +186,36 @@ const spotPdf = async (): Promise<Uint8Array> => {
     doc.context.register(doc.context.stream(Buffer.from('/CS1 cs 0.5 scn 0 0 10 10 re f', 'latin1'))),
   );
   return doc.save({ useObjectStreams: false });
+};
+
+const countMetadataEntries = (doc: PDFDocument): number => {
+  let count = 0;
+  const visit = (node: unknown): void => {
+    if (node instanceof PDFStream) {
+      visit(node.dict);
+      return;
+    }
+    if (node instanceof PDFDict) {
+      if (node.get(PDFName.of('Metadata')) !== undefined) count++;
+      for (const key of node.keys()) visit(node.get(key));
+      return;
+    }
+    if (node instanceof PDFArray) {
+      for (let i = 0; i < node.size(); i++) visit(node.get(i));
+    }
+  };
+  for (const [, obj] of doc.context.enumerateIndirectObjects()) visit(obj);
+  return count;
+};
+
+const countMetadataTypeStreams = (doc: PDFDocument): number => {
+  let count = 0;
+  for (const [, obj] of doc.context.enumerateIndirectObjects()) {
+    if (!(obj instanceof PDFStream)) continue;
+    const typeValue = obj.dict.lookup(PDFName.of('Type'));
+    if (typeValue instanceof PDFName && typeValue.decodeText() === 'Metadata') count++;
+  }
+  return count;
 };
 
 const getInnerForm = (doc: PDFDocument): PDFStream => {
@@ -846,5 +880,186 @@ describe('EX-F07: EPS transparency /Group /CS target colour-space matrix', () =>
     await expect(runEpsCase('DeviceCMYK', 'CMYK')).resolves.toBeUndefined();
     await expect(runEpsCase('DeviceGray', 'Gray')).resolves.toBeUndefined();
     await expect(runEpsCase('DeviceRGB', 'RGB')).resolves.toBeUndefined();
+  });
+});
+
+describe('WU-02: object-level /Metadata stream stripping', () => {
+  it('removes /Metadata entries and orphan /Type /Metadata streams from all object kinds while preserving other streams', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    const ctx = doc.context;
+    const makeMetadataStream = (): PDFRawStream =>
+      ctx.flateStream(Buffer.from('<x:xmpmeta xmlns:x="adobe:ns:meta/"/>', 'latin1'), {
+        Type: 'Metadata',
+        Subtype: 'XML',
+      });
+    const firstMeta = makeMetadataStream();
+    expect(firstMeta.dict.get(PDFName.of('Filter'))).toBe(PDFName.of('FlateDecode'));
+
+    const imageMetaRef = ctx.register(makeMetadataStream());
+    const formMetaRef = ctx.register(makeMetadataStream());
+    const iccMetaRef = ctx.register(makeMetadataStream());
+    const pageMetaRef = ctx.register(makeMetadataStream());
+    const nestedMetaRef = ctx.register(makeMetadataStream());
+    const orphanMetaRef = ctx.register(makeMetadataStream());
+    const imageBytes = Buffer.from([1, 2, 3, 4]);
+    const iccBytes = ICC_BYTES;
+    const contentBytes = Buffer.from('0 0 0 1 k 0 0 10 10 re f', 'latin1');
+
+    const imageStream = ctx.stream(imageBytes, {
+      Type: 'XObject',
+      Subtype: 'Image',
+      Width: 1,
+      Height: 1,
+      BitsPerComponent: 8,
+      ColorSpace: 'DeviceCMYK',
+      Metadata: imageMetaRef,
+      DecodeParms: ctx.obj({ Nested: { Metadata: nestedMetaRef } }),
+    });
+    const imageRef = ctx.register(imageStream);
+    const formBytes = Buffer.from('0 0 0 1 k 0 0 10 10 re f', 'latin1');
+    const formStream = ctx.stream(formBytes, {
+      Type: 'XObject',
+      Subtype: 'Form',
+      BBox: [0, 0, 100, 100],
+      Metadata: formMetaRef,
+    });
+    const formRef = ctx.register(formStream);
+    const iccStream = ctx.stream(iccBytes, { N: 4, Metadata: iccMetaRef });
+    const iccRef = ctx.register(iccStream);
+    const contentStream = ctx.stream(contentBytes);
+    const contentRef = ctx.register(contentStream);
+    page.node.set(PDFName.of('Contents'), contentRef);
+    page.node.set(PDFName.of('Metadata'), pageMetaRef);
+    const resources = PDFDict.withContext(ctx);
+    resources.set(PDFName.of('XObject'), ctx.obj({ Im1: imageRef, Fm1: formRef }));
+    resources.set(PDFName.of('ColorSpace'), ctx.obj({ CS1: [PDFName.of('ICCBased'), iccRef] }));
+    page.node.set(PDFName.of('Resources'), resources);
+
+    const removed = stripObjectMetadataStreams(doc);
+
+    expect(removed).toBeGreaterThanOrEqual(6);
+    expect(countMetadataEntries(doc)).toBe(0);
+    expect(countMetadataTypeStreams(doc)).toBe(0);
+    const liveRefs = new Set(doc.context.enumerateIndirectObjects().map(([ref]) => ref.toString()));
+    for (const ref of [imageMetaRef, formMetaRef, iccMetaRef, pageMetaRef, nestedMetaRef, orphanMetaRef]) {
+      expect(liveRefs.has(ref.toString())).toBe(false);
+    }
+    expect(Buffer.from(imageStream.contents).equals(imageBytes)).toBe(true);
+    expect(Buffer.from(formStream.contents).equals(formBytes)).toBe(true);
+    expect(Buffer.from(iccStream.contents).equals(Buffer.from(iccBytes))).toBe(true);
+    expect(Buffer.from(contentStream.contents).equals(contentBytes)).toBe(true);
+    expect(liveRefs.has(imageRef.toString())).toBe(true);
+    expect(liveRefs.has(formRef.toString())).toBe(true);
+    expect(liveRefs.has(iccRef.toString())).toBe(true);
+    expect(liveRefs.has(contentRef.toString())).toBe(true);
+  });
+
+  it('returns 0 and leaves a document without /Metadata unchanged', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    const contentRef = doc.context.register(doc.context.stream(Buffer.from('q Q', 'latin1')));
+    page.node.set(PDFName.of('Contents'), contentRef);
+    const beforeRefs = doc.context.enumerateIndirectObjects().map(([ref]) => ref.toString());
+    const beforeContents = Buffer.from(
+      (doc.context.lookup(contentRef) as PDFRawStream).contents,
+    );
+
+    expect(stripObjectMetadataStreams(doc)).toBe(0);
+
+    expect(doc.context.enumerateIndirectObjects().map(([ref]) => ref.toString())).toEqual(beforeRefs);
+    expect(Buffer.from((doc.context.lookup(contentRef) as PDFRawStream).contents).equals(beforeContents)).toBe(true);
+  });
+
+  it('imageToPdfSnippet strips compressed object-level /Metadata from normalized Image and Form XObjects', async () => {
+    const dir = await tempDir();
+    const inputPath = join(dir, 'object-metadata.png');
+    await writeFile(inputPath, 'dummy');
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    page.drawRectangle({ x: 0, y: 0, width: 10, height: 10, color: cmyk(0, 0, 0, 1) });
+    const ctx = doc.context;
+    const makeMetadataStream = (): PDFRawStream =>
+      ctx.flateStream(Buffer.from('<x:xmpmeta/>', 'latin1'), { Type: 'Metadata', Subtype: 'XML' });
+    const imageMetaRef = ctx.register(makeMetadataStream());
+    const formMetaRef = ctx.register(makeMetadataStream());
+    const imageRef = ctx.register(ctx.flateStream(Buffer.from([0, 0, 0, 255]), {
+      Type: 'XObject',
+      Subtype: 'Image',
+      Width: 1,
+      Height: 1,
+      BitsPerComponent: 8,
+      ColorSpace: 'DeviceCMYK',
+      Metadata: imageMetaRef,
+    }));
+    const formRef = ctx.register(ctx.stream(Buffer.from('0 0 0 1 k 0 0 10 10 re f', 'latin1'), {
+      Type: 'XObject',
+      Subtype: 'Form',
+      BBox: [0, 0, 100, 100],
+      Metadata: formMetaRef,
+    }));
+    const resources = page.node.lookup(PDFName.of('Resources'), PDFDict) ?? PDFDict.withContext(ctx);
+    resources.set(PDFName.of('XObject'), ctx.obj({ Im1: imageRef, Fm1: formRef }));
+    page.node.set(PDFName.of('Resources'), resources);
+    const convertedBytes = await doc.save({ useObjectStreams: false });
+    mocks.convertWriter = async (outputPath) => writeFile(outputPath, convertedBytes);
+
+    const snippetPath = await imageToPdfSnippet(inputPath, snippetInput, { artwork });
+    try {
+      const snippetDoc = await PDFDocument.load(await readFile(snippetPath), { updateMetadata: false });
+      expect(countMetadataEntries(snippetDoc)).toBe(0);
+      expect(countMetadataTypeStreams(snippetDoc)).toBe(0);
+    } finally {
+      await rm(snippetPath, { force: true });
+      mocks.convertWriter = null;
+    }
+  });
+
+  it('imageToPdfSnippet strips compressed /Metadata from ICC streams copied with a transparency /Group', async () => {
+    const dir = await tempDir();
+    const inputPath = join(dir, 'orig-group-icc-metadata.pdf');
+    const makeGroupIccPdf = async (withMetadata: boolean): Promise<Uint8Array> => {
+      const doc = await PDFDocument.create();
+      const page = doc.addPage([100, 100]);
+      page.drawRectangle({ x: 0, y: 0, width: 10, height: 10, color: cmyk(0, 0, 0, 1) });
+      const ctx = doc.context;
+      const iccRef = ctx.register(ctx.flateStream(
+        ALT_ICC_BYTES,
+        withMetadata
+          ? {
+              N: 4,
+              Metadata: ctx.register(
+                ctx.flateStream(Buffer.from('<x:xmpmeta/>', 'latin1'), { Type: 'Metadata', Subtype: 'XML' }),
+              ),
+            }
+          : { N: 4 },
+      ));
+      const group = PDFDict.withContext(ctx);
+      group.set(PDFName.of('Type'), PDFName.of('Group'));
+      group.set(PDFName.of('S'), PDFName.of('Transparency'));
+      group.set(PDFName.of('I'), ctx.obj(true));
+      group.set(PDFName.of('K'), ctx.obj(false));
+      group.set(PDFName.of('CS'), ctx.obj([PDFName.of('ICCBased'), iccRef]));
+      page.node.set(PDFName.of('Group'), group);
+      return doc.save({ useObjectStreams: false });
+    };
+
+    await writeFile(inputPath, await makeGroupIccPdf(true));
+    const gsBytes = await makeGroupIccPdf(true);
+    mocks.convertWriter = async (outputPath) => writeFile(outputPath, gsBytes);
+
+    const snippetPath = await imageToPdfSnippet(inputPath, snippetInput, { artwork });
+    try {
+      const snippetDoc = await PDFDocument.load(await readFile(snippetPath), { updateMetadata: false });
+      expect(countMetadataEntries(snippetDoc)).toBe(0);
+      expect(countMetadataTypeStreams(snippetDoc)).toBe(0);
+      const form = getInnerForm(snippetDoc);
+      const groupCs = form.dict.lookup(PDFName.of('Group'), PDFDict).lookup(PDFName.of('CS'), PDFArray);
+      expect(groupCs.lookup(0)).toBe(PDFName.of('ICCBased'));
+      expect(groupCs.lookup(1)).toBeInstanceOf(PDFRawStream);
+    } finally {
+      await rm(snippetPath, { force: true });
+      mocks.convertWriter = null;
+    }
   });
 });

@@ -202,6 +202,7 @@ export const serializeCatalogValue = (
 export type CatalogInfo = {
   pagesNum: number;
   outlinesNum: number | undefined;
+  oldMetadataNum?: number;
   preservedEntries: Array<{ key: string; serialized: string }>;
   catalogOffset: number;
   catalogEnd: number;
@@ -333,9 +334,19 @@ export const readCatalogInfo = async (
     }
     outlinesNum = outlines.target;
   }
+  const metadata = getDictEntry(catalog, 'Metadata');
+  let oldMetadataNum: number | undefined;
+  if (
+    metadata !== undefined
+    && metadata.kind === 'ref'
+    && metadata.gen === 0
+    && xref.offsets.has(metadata.target)
+  ) {
+    oldMetadataNum = metadata.target;
+  }
   const preservedEntries: Array<{ key: string; serialized: string }> = [];
   for (const [key, val] of catalog.entries) {
-    if (key === 'Type' || key === 'Pages' || key === 'Outlines') continue;
+    if (key === 'Type' || key === 'Pages' || key === 'Outlines' || key === 'Metadata') continue;
     if (SAFE_PRESERVED_CATALOG_KEYS.has(key)) {
       const serialized = serializeCatalogValue(val, xref);
       if (serialized !== undefined) {
@@ -350,6 +361,7 @@ export const readCatalogInfo = async (
   return {
     pagesNum: pages.target,
     outlinesNum,
+    ...(oldMetadataNum !== undefined && { oldMetadataNum }),
     preservedEntries,
     catalogOffset: objPrefix.offset,
     catalogEnd: objPrefix.extentEnd,
@@ -377,6 +389,34 @@ export const buildStreamObject = (objectNumber: number, dictLines: string[], dat
 };
 
 /**
+ * Checks whether any non-excluded object still holds a gen-0 indirect reference
+ * to a target input object (used for old `/Info` and old Catalog `/Metadata`).
+ *
+ * @param handle - Open input file handle.
+ * @param xref - Parsed classic xref info.
+ * @param targetObjNum - Object number to test for references.
+ * @param excludedObjNums - Object numbers skipped while scanning (defaults to Catalog root and target).
+ * @returns True when another kept object references `targetObjNum`.
+ * @throws {Error} When reading or tokenizing an object prefix fails.
+ */
+export const isOldObjectReferenced = async (
+  handle: FileHandle,
+  xref: ClassicXrefInfo,
+  targetObjNum: number,
+  excludedObjNums: ReadonlySet<number> = new Set([xref.rootNum, targetObjNum]),
+): Promise<boolean> => {
+  if (!xref.offsets.has(targetObjNum)) return false;
+  for (const objNum of xref.offsets.keys()) {
+    if (excludedObjNums.has(objNum)) continue;
+    const prefix = await readObjectPrefix(handle, xref, objNum);
+    if (prefix.tokens.some((tok) => tok.kind === 'ref' && tok.gen === 0 && tok.target === targetObjNum)) {
+      return true;
+    }
+  }
+  return false;
+};
+
+/**
  * Checks whether any kept non-catalog, non-info object still holds a gen-0
  * indirect reference to the input trailer's `/Info` object.
  *
@@ -389,16 +429,8 @@ export const isOldInfoReferenced = async (
   handle: FileHandle,
   xref: ClassicXrefInfo,
 ): Promise<boolean> => {
-  if (xref.infoNum === undefined || !xref.offsets.has(xref.infoNum)) return false;
-  const targetInfoNum = xref.infoNum;
-  for (const objNum of xref.offsets.keys()) {
-    if (objNum === xref.rootNum || objNum === targetInfoNum) continue;
-    const prefix = await readObjectPrefix(handle, xref, objNum);
-    if (prefix.tokens.some((tok) => tok.kind === 'ref' && tok.gen === 0 && tok.target === targetInfoNum)) {
-      return true;
-    }
-  }
-  return false;
+  if (xref.infoNum === undefined) return false;
+  return isOldObjectReferenced(handle, xref, xref.infoNum);
 };
 
 /** Parameters for building a PDF/X classic trailer block. */
