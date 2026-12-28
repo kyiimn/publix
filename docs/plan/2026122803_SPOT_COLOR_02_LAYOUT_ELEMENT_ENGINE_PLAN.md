@@ -225,3 +225,32 @@ node scripts/verify-canvas-parity.mjs
 | 루트 워크스페이스 타입체크 | `pnpm -r --if-present typecheck` | ✅ 전 패키지/앱 통과 |
 | Node 엔진 호환 | `npx tsx scripts/verify-engine-node.mjs` | ✅ **36 passed, 0 failed** |
 
+---
+
+### 6.4 패치 작업 로그 — 2026122810 (WU-SC02-P01 ~ P07)
+
+> **기준 커밋:** 메인 `74eca485` / 서브모듈 `e04b59a`. 위 §6.1·§6.3의 초기 구현 기록 중 정규화 기본값(`overprint: false` 제거)과 검증 수치는 본 패치 로그가 갱신한다. **`dist/` 빌드는 수행하지 않았다.**
+
+| WU | 수정 파일 | 수정 요약 | 추가·갱신 테스트 |
+| --- | --- | --- | --- |
+| WU-SC02-P01 | `src/engine/color-resolver.ts`, `color-resolver.test.ts` | Mixed Ink `_resolveMixedInkPrintSpec`의 spot 성분 이름을 `base.spotName ?? comp.name`으로 해석해 `/DeviceN` 판 이름이 `/Separation`과 일치하도록 수정. `spotName` 누락 시 키 이름으로 폴백. | `color-resolver.test.ts` +1 (`13 tests`): BrandRed(spotName 지정)+K, CustomGold(spotName 생략)+K, Browser/Engine 패리티 검증. 기존 `mixedInk` 기대값도 `PANTONE 185 C`로 갱신. |
+| WU-SC02-P02 | `src/engine/document-normalize.ts`, `frame-engine.ts`, `line-geometry.ts`, `text-frame-engine.ts`, `components/layout/frame.element.ts`, `td.element.ts`, `engine/__tests__/spot-color-engine.test.ts` | `cleanStyleColorDefaults`에 `stripDefaultTint` 옵션 도입 — 루트 `DocumentData.textStyle`에만 적용하고 7층 하위 스타일의 `tint: 100`·`overprint: false` 오버라이드 보존. 텍스트/라인 계열(`columnRule`, BorderFace, diagonalOverprint, borderOverprint, strokeOverprint, 각주 rule)의 명시적 `overprint: false` 녹아웃 보존, 채우기(`backgroundOverprint`/`colorizeOverprint`)는 기존 omit 유지. `FrameEngine` 정규화·`normalizeLineStyle`·`normalizeColumnRule`·DOM setter/직렬화 3곳(`_layoutStructure`/`_syncEngineFrameData`/`_rawData`) 및 td 직렬화 동일 규칙 적용. | `spot-color-engine.test.ts` +2 (`9 tests`): 기존 정규화 테스트 갱신, `[Black]` 100% 명시적 녹아웃 7개 대상(text/border/line/table border/diagonal/columnRule/footnote rule) `normalizeDocumentData`→`DocumentEngine.printPostData` 라운드트립, 문단 스타일 아래 인라인 `colorTint: 100`/`colorOverprint: false` 복원 오버라이드 보존. 레거시 CMYK byte-identity(I1) 유지. DOM 테스트에 frame `borderOverprint: false`/td `diagonalOverprint: false` 직렬화 검증 포함. |
+| WU-SC02-P03 | `src/engine/color-references.ts`, `color-references.test.ts` | `visitDocumentColorSlots`의 `mixedInkGroups.inks`·`colors` Mixed Ink 성분에서 `type: "spot"`만 이름 매핑하도록 가드 추가(Process 원색 `Cyan`/`Magenta`/`Yellow`/`Black` 보호). `cleanupMixedInksAfterReplacement`는 치환으로 `targetName`이 된 spot 성분만 분해하고, 0-잉크 Process(`{0,0,0,0}`) 분해 결과가 0채널이면 무효 `{name,type:'process'}`를 남기지 않고 제거. `collectAffectedMixedInkKeys`도 spot 성분만 영향 대상으로 판정. | `color-references.test.ts` +2 (`9 tests`): 사용자 `"Yellow"` 스와치와 Mixed Ink/mixedInkGroups의 Process `"Yellow"` 공존 시 rename/replace/count/findUnused 보호 검증, 0-잉크 `ProcessWhite` 치환 시 무효 Process 성분 미잔류 및 단일 spot Mixed Ink 제거·참조 `ProcessWhite` 정리 검증. |
+| WU-SC02-P04 | `src/components/layout/frame.element.ts`, `td.element.ts`, `src/components/layout/dom-test-shims.ts`, `src/components/layout/spot-color-dom.test.ts` | `removeProperty('backgroundColor')` camelCase no-op를 CSSOM 규격 kebab-case `removeProperty('background-color')`로 수정(frame/td). DOM 테스트 셰임의 `CSSStyleDeclaration.removeProperty`를 kebab-case만 유효/ camelCase no-op으로 보강해 회귀를 실제로 탐지. | 신규 `spot-color-dom.test.ts` 중 2 tests: frame/td `SpotA`→`[None]` 전환 후 `style.backgroundColor === ''` 및 `getPropertyValue('background-color') === ''`. |
+| WU-SC02-P05 | `src/components/layout/canvas.element.ts`, `src/components/layout/canvas.element.test.ts` | `_paintCharGlyph`/`_paintChar`에서 `hasFill`과 `hasOutline`을 분리해 둘 다 없을 때만 조기 반환. `color: "[None]"` + `outline > 0` + 유효 `outlineColor`면 fill/fillText·synthetic bold 생략하고 stroke/strokeText만 실행. fill 있음 + `outlineColor: "[None]"`이면 외곽선 생략. | 신규 `canvas.element.test.ts` 6 tests: fillText/glyph 각각 속빈 글자 외곽선만, 외곽선 없음/`[None]` 둘 다 없음, fill만 있고 outline `[None]` 케이스. |
+| WU-SC02-P06 | `src/components/layout/image.element.ts`, `src/components/layout/spot-color-dom.test.ts` | `set data`의 `colorizeTint` 정규화(`100→undefined`)와 `colorizeOverprint` 정규화(`false/비boolean→undefined`)를 개별 setter와 일치시켜 getter 표현 일관성 확보. | 신규 `spot-color-dom.test.ts` 중 1 test: `set data`로 `colorizeTint:100`/`colorizeOverprint:false`→getter `undefined`, `40`/`true`→보존 검증. |
+| WU-SC02-P07 | 전체 검증 + `docs/plan/2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` | 전체 G2 게이트 및 루트 타입체크 실행, 본 §6.4 로그 기록. | **추가 테스트 14개 / 신규 테스트 파일 2개** (`spot-color-dom.test.ts` 3, `canvas.element.test.ts` 6, 기존 3개 파일 +5): G2 지정 5개 파일 **50 tests** (기존 45), 전체 **122 files / 1,326 tests** (기존 120 / 1,312). |
+
+#### 6.4.1 최종 검증 결과 (2026122810)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| 타입체크 | `cd packages/layout-element && pnpm tsc --noEmit` | ✅ 통과 (오류 0) |
+| G2 지정 Vitest | `pnpm vitest run src/engine/color-resolver.test.ts src/engine/color-references.test.ts src/engine/__tests__/spot-color-engine.test.ts src/engine/book-sync.test.ts src/engine/long-doc-byte-identity.test.ts` | ✅ **5 files / 50 tests PASS** (resolver 13, references 9, spot-engine 9, book-sync 16, long-doc 3) |
+| 전체 Vitest | `pnpm vitest run` | ✅ **122 files / 1,326 tests PASS** |
+| 엔진 DOM-free 정적 감시 | `node scripts/verify-engine-dom-free.mjs` | ✅ 통과 |
+| Canvas 패리티 | `node scripts/verify-canvas-parity.mjs` | ✅ **ALL PASS (31 checks)** |
+| 루트 워크스페이스 타입체크 | `pnpm -r --if-present typecheck` | ✅ 전 패키지/앱 통과 |
+| Node 엔진 호환 | `npx tsx scripts/verify-engine-node.mjs` | ✅ **36 passed, 0 failed** |
+| `dist/` 빌드 | 사용자 명시 승인 전까지 미수행 | ⏸ 미수행 (계획 §5.1·`AGENTS.md` 준수) |
+
