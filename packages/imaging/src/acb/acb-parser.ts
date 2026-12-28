@@ -270,19 +270,19 @@ const readLabChannels = (state: AcbReadState): AcbLabChannels => {
 };
 
 /**
- * Extracts the display title from an Adobe localization key
+ * Extracts the display string from an Adobe localization key
  * (`$$$/ColorBook/Name=Display`) by removing the `$$$/...=` prefix.
  *
- * @param rawTitle - Title string exactly as stored in the file.
- * @returns Localized title value, or `rawTitle` unchanged when it is not a localization key.
+ * @param raw - String exactly as stored in the file.
+ * @returns Localized display value, or `raw` unchanged when it is not a localization key.
  * @throws This function does not throw.
  */
-const extractAcbTitle = (rawTitle: string): string => {
-  if (!rawTitle.startsWith(LOCALIZATION_PREFIX)) {
-    return rawTitle;
+const extractLocalizedAcbString = (raw: string): string => {
+  if (!raw.startsWith(LOCALIZATION_PREFIX)) {
+    return raw;
   }
-  const separatorIndex = rawTitle.indexOf('=');
-  return separatorIndex === -1 ? rawTitle : rawTitle.slice(separatorIndex + 1);
+  const separatorIndex = raw.indexOf('=');
+  return separatorIndex === -1 ? raw : raw.slice(separatorIndex + 1);
 };
 
 /**
@@ -357,10 +357,13 @@ export const parseAcb = (bytes: Uint8Array): AcbColorBook => {
   const bookId = readUint16(state);
 
   const rawTitle = readUnicodeString(state);
-  const title = extractAcbTitle(rawTitle);
-  const prefix = readUnicodeString(state);
-  const suffix = readUnicodeString(state);
-  const description = readUnicodeString(state);
+  const title = extractLocalizedAcbString(rawTitle);
+  const rawPrefix = readUnicodeString(state);
+  const prefix = extractLocalizedAcbString(rawPrefix);
+  const rawSuffix = readUnicodeString(state);
+  const suffix = extractLocalizedAcbString(rawSuffix);
+  const rawDescription = readUnicodeString(state);
+  const description = extractLocalizedAcbString(rawDescription);
 
   const colorCount = readUint16(state);
   const pageSize = readUint16(state);
@@ -404,8 +407,11 @@ export const parseAcb = (bytes: Uint8Array): AcbColorBook => {
     bookId,
     rawTitle,
     title,
+    rawPrefix,
     prefix,
+    rawSuffix,
     suffix,
+    rawDescription,
     description,
     pageSize,
     pageSelectorOffset,

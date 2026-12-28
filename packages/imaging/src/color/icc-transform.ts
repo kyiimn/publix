@@ -96,9 +96,21 @@ const INTENT_TO_MAGICK_INTENT: Readonly<Record<IccTransformIntent, string>> = {
 };
 
 const QUANTUM_MAX = 65535;
-/** 0–255 to 16-bit quantum scale (65535 / 255) for CMYK bytes and Lab a/b components. */
-const BYTE_TO_QUANTUM_SCALE = 257;
-/** CIE Lab 0-value quantum offset used by ImageMagick. */
+/** 0–255 to 16-bit quantum scale (65535 / 255) for CMYK 8-bit byte channels. */
+const CMYK_BYTE_TO_QUANTUM_SCALE = 257;
+/**
+ * ImageMagick internal Q16 Lab a/b quantum scale.
+ *
+ * ICC v4 / LittleCMS `TYPE_Lab_16` encodes a/b at 256 units per Lab unit,
+ * while ImageMagick's internal Q16 Lab representation (measured via
+ * `magick ... -set colorspace Lab txt:-`: q=0 → -127.5, q=65280 → 126.508,
+ * q=65535 → +127.5, i.e. (q - 32768) / 257) uses 257. Raw temp files are
+ * read by ImageMagick as internal Lab quantum via `-set colorspace Lab`, so
+ * using 257 reproduces LittleCMS `transicc` exactly; 256 introduces
+ * systematic ~0.04–0.23% CMYK deviation.
+ */
+const IMAGEMAGICK_LAB_AB_QUANTUM_SCALE = 257;
+/** CIE Lab 0-value quantum offset used by ImageMagick's internal Lab Q16 layout. */
 const LAB_AB_OFFSET = 32768;
 const BYTES_PER_QUANTUM = 2;
 const LAB_CHANNELS = 3;
@@ -345,8 +357,9 @@ const assertFiniteCmyk = (value: CMYKColor, index: number, profilePath: string):
 };
 
 /**
- * Encodes Lab colors into ImageMagick's 16-bit raw Lab quantum layout
- * (L scaled 0–65535; a/b = value × 257 + 32768).
+ * Encodes Lab colors into ImageMagick's internal 16-bit raw Lab Q16 layout
+ * (L scaled 0–65535; a/b = value × 257 + 32768, empirically matching
+ * LittleCMS `transicc` through ImageMagick's `-set colorspace Lab` bridge).
  *
  * @param labs - Lab colors to encode.
  * @returns Raw big-endian 16-bit buffer (`labs.length × 6` bytes).
@@ -357,8 +370,16 @@ const encodeLabInput = (labs: readonly LabColor[]): Uint8Array => {
   labs.forEach((lab, index) => {
     const offset = index * LAB_CHANNELS * BYTES_PER_QUANTUM;
     const lQuantum = clamp(Math.round((lab.l / 100) * QUANTUM_MAX), 0, QUANTUM_MAX);
-    const aQuantum = clamp(Math.round(lab.a * BYTE_TO_QUANTUM_SCALE + LAB_AB_OFFSET), 0, QUANTUM_MAX);
-    const bQuantum = clamp(Math.round(lab.b * BYTE_TO_QUANTUM_SCALE + LAB_AB_OFFSET), 0, QUANTUM_MAX);
+    const aQuantum = clamp(
+      Math.round(lab.a * IMAGEMAGICK_LAB_AB_QUANTUM_SCALE + LAB_AB_OFFSET),
+      0,
+      QUANTUM_MAX,
+    );
+    const bQuantum = clamp(
+      Math.round(lab.b * IMAGEMAGICK_LAB_AB_QUANTUM_SCALE + LAB_AB_OFFSET),
+      0,
+      QUANTUM_MAX,
+    );
     writeUint16BE(buffer, offset, lQuantum);
     writeUint16BE(buffer, offset + 2, aQuantum);
     writeUint16BE(buffer, offset + 4, bQuantum);
@@ -379,7 +400,11 @@ const encodeCmykInput = (cmyks: readonly CMYKColor[]): Uint8Array => {
     const offset = index * CMYK_CHANNELS * BYTES_PER_QUANTUM;
     const channels = [cmyk.c, cmyk.m, cmyk.y, cmyk.k];
     channels.forEach((channel, channelIndex) => {
-      const quantum = clamp(Math.round(clamp(channel, 0, 255) * BYTE_TO_QUANTUM_SCALE), 0, QUANTUM_MAX);
+      const quantum = clamp(
+        Math.round(clamp(channel, 0, 255) * CMYK_BYTE_TO_QUANTUM_SCALE),
+        0,
+        QUANTUM_MAX,
+      );
       writeUint16BE(buffer, offset + channelIndex * BYTES_PER_QUANTUM, quantum);
     });
   });
@@ -444,12 +469,12 @@ const decodeLabOutput = (output: Uint8Array, count: number, profilePath: string)
     const offset = index * LAB_CHANNELS * BYTES_PER_QUANTUM;
     const l = clamp((readUint16BE(output, offset) / QUANTUM_MAX) * 100, 0, 100);
     const a = clamp(
-      (readUint16BE(output, offset + 2) - LAB_AB_OFFSET) / BYTE_TO_QUANTUM_SCALE,
+      (readUint16BE(output, offset + 2) - LAB_AB_OFFSET) / IMAGEMAGICK_LAB_AB_QUANTUM_SCALE,
       -128,
       127,
     );
     const b = clamp(
-      (readUint16BE(output, offset + 4) - LAB_AB_OFFSET) / BYTE_TO_QUANTUM_SCALE,
+      (readUint16BE(output, offset + 4) - LAB_AB_OFFSET) / IMAGEMAGICK_LAB_AB_QUANTUM_SCALE,
       -128,
       127,
     );
@@ -575,7 +600,8 @@ export const transformLabToCmykWithIcc = async (
   const { intent, magickIntent } = resolveIntent(options, iccProfilePath);
 
   const results: CMYKColor[] = new Array<CMYKColor>(labs.length);
-  const misses: Array<{ index: number; lab: LabColor; key: string }> = [];
+  const uniqueMisses: Array<{ key: string; lab: LabColor; indices: number[] }> = [];
+  const missByKey = new Map<string, { key: string; lab: LabColor; indices: number[] }>();
 
   for (const [index, lab] of labs.entries()) {
     assertFiniteLab(lab, index, iccProfilePath);
@@ -583,21 +609,28 @@ export const transformLabToCmykWithIcc = async (
     const cached = labToCmykCache.get(key);
     if (cached !== undefined) {
       results[index] = { c: cached.c, m: cached.m, y: cached.y, k: cached.k };
+      continue;
+    }
+    const existing = missByKey.get(key);
+    if (existing !== undefined) {
+      existing.indices.push(index);
     } else {
-      misses.push({ index, lab, key });
+      const group = { key, lab, indices: [index] };
+      missByKey.set(key, group);
+      uniqueMisses.push(group);
     }
   }
 
-  if (misses.length === 0) {
+  if (uniqueMisses.length === 0) {
     return results;
   }
 
-  const rawInput = encodeLabInput(misses.map((miss) => miss.lab));
+  const rawInput = encodeLabInput(uniqueMisses.map((miss) => miss.lab));
   const stdout = await runMagickBatch(
     rawInput,
     (rawPath, labProfilePath) => [
       '-size',
-      `${misses.length}x1`,
+      `${uniqueMisses.length}x1`,
       '-depth',
       '16',
       '-endian',
@@ -621,8 +654,8 @@ export const transformLabToCmykWithIcc = async (
     iccProfilePath,
   );
 
-  const converted = decodeCmykOutput(stdout, misses.length, iccProfilePath);
-  misses.forEach((miss, missIndex) => {
+  const converted = decodeCmykOutput(stdout, uniqueMisses.length, iccProfilePath);
+  uniqueMisses.forEach((miss, missIndex) => {
     const value = converted[missIndex];
     if (value === undefined) {
       throw new IccTransformError('ImageMagick returned fewer CMYK colors than requested', {
@@ -631,7 +664,9 @@ export const transformLabToCmykWithIcc = async (
       });
     }
     setCachedValue(labToCmykCache, miss.key, value);
-    results[miss.index] = { c: value.c, m: value.m, y: value.y, k: value.k };
+    for (const index of miss.indices) {
+      results[index] = { c: value.c, m: value.m, y: value.y, k: value.k };
+    }
   });
 
   return results;
@@ -667,7 +702,8 @@ export const transformCmykToLabWithIcc = async (
   const { intent, magickIntent } = resolveIntent(options, iccProfilePath);
 
   const results: LabColor[] = new Array<LabColor>(cmyks.length);
-  const misses: Array<{ index: number; cmyk: CMYKColor; key: string }> = [];
+  const uniqueMisses: Array<{ key: string; cmyk: CMYKColor; indices: number[] }> = [];
+  const missByKey = new Map<string, { key: string; cmyk: CMYKColor; indices: number[] }>();
 
   for (const [index, cmyk] of cmyks.entries()) {
     assertFiniteCmyk(cmyk, index, iccProfilePath);
@@ -675,21 +711,28 @@ export const transformCmykToLabWithIcc = async (
     const cached = cmykToLabCache.get(key);
     if (cached !== undefined) {
       results[index] = { l: cached.l, a: cached.a, b: cached.b };
+      continue;
+    }
+    const existing = missByKey.get(key);
+    if (existing !== undefined) {
+      existing.indices.push(index);
     } else {
-      misses.push({ index, cmyk, key });
+      const group = { key, cmyk, indices: [index] };
+      missByKey.set(key, group);
+      uniqueMisses.push(group);
     }
   }
 
-  if (misses.length === 0) {
+  if (uniqueMisses.length === 0) {
     return results;
   }
 
-  const rawInput = encodeCmykInput(misses.map((miss) => miss.cmyk));
+  const rawInput = encodeCmykInput(uniqueMisses.map((miss) => miss.cmyk));
   const stdout = await runMagickBatch(
     rawInput,
     (rawPath, labProfilePath) => [
       '-size',
-      `${misses.length}x1`,
+      `${uniqueMisses.length}x1`,
       '-depth',
       '16',
       '-endian',
@@ -716,8 +759,8 @@ export const transformCmykToLabWithIcc = async (
     iccProfilePath,
   );
 
-  const converted = decodeLabOutput(stdout, misses.length, iccProfilePath);
-  misses.forEach((miss, missIndex) => {
+  const converted = decodeLabOutput(stdout, uniqueMisses.length, iccProfilePath);
+  uniqueMisses.forEach((miss, missIndex) => {
     const value = converted[missIndex];
     if (value === undefined) {
       throw new IccTransformError('ImageMagick returned fewer Lab colors than requested', {
@@ -726,7 +769,9 @@ export const transformCmykToLabWithIcc = async (
       });
     }
     setCachedValue(cmykToLabCache, miss.key, value);
-    results[miss.index] = { l: value.l, a: value.a, b: value.b };
+    for (const index of miss.indices) {
+      results[index] = { l: value.l, a: value.a, b: value.b };
+    }
   });
 
   return results;

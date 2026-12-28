@@ -186,7 +186,7 @@
 
 ```bash
 cd packages/core && pnpm tsc --noEmit && pnpm vitest run src/lib/color-swatch.test.ts src/lib/color-swatch-graph.test.ts
-cd packages/imaging && pnpm tsc --noEmit && pnpm vitest run --coverage src/color/lab-conversion.test.ts src/color/icc-transform.test.ts src/acb/acb-parser.test.ts src/acb/acb-writer.test.ts
+cd packages/imaging && pnpm tsc --noEmit && pnpm vitest run --coverage --coverage.all=false src/color/lab-conversion.test.ts src/color/icc-transform.test.ts src/acb/acb-parser.test.ts src/acb/acb-writer.test.ts
 ```
 
 ---
@@ -244,12 +244,12 @@ cd packages/imaging && pnpm tsc --noEmit && pnpm vitest run --coverage src/color
 | 항목 | 명령/범위 | 결과 |
 | --- | --- | --- |
 | `@publix/core` 타입체크 | `pnpm tsc --noEmit` | ✅ 통과 (오류 0) |
-| `@publix/core` G1 신규 테스트 | `pnpm vitest run src/lib/color-swatch.test.ts src/lib/color-swatch-graph.test.ts` | ✅ **2 files / 44 tests** (15 + 29) |
-| `@publix/core` 전체 커버리지 | `pnpm vitest run --coverage` | ✅ **13 files / 90 tests**, All files 85.26% lines · 90.21% branch · 80.82% funcs. 신규: `color-swatch.ts` 100/100/100/100, `color-swatch-graph.ts` 97.03/88.11/100/97.03 |
+| `@publix/core` G1 신규 테스트 | `pnpm vitest run src/lib/color-swatch.test.ts src/lib/color-swatch-graph.test.ts` | ✅ **2 files / 48 tests** (15 + 33) |
+| `@publix/core` 전체 커버리지 | `pnpm vitest run --coverage` | ✅ **13 files / 94 tests**, All files 85.26% lines · 90.11% branch · 80.82% funcs. 신규: `color-swatch.ts` 100/100/100/100, `color-swatch-graph.ts` 96.62/88/100/96.62 |
 | `@publix/imaging` 타입체크 | `pnpm tsc --noEmit` | ✅ 통과 (오류 0) |
-| `@publix/imaging` G1 신규 테스트 | `pnpm vitest run src/color/lab-conversion.test.ts src/color/icc-transform.test.ts src/acb/acb-parser.test.ts src/acb/acb-writer.test.ts` | ✅ **4 files / 85 tests** (40 + 15 + 17 + 13) |
-| `@publix/imaging` 전체 커버리지 | `pnpm vitest run --coverage` | ✅ **28 files / 336 tests**, All files **95.25% lines · 88.04% branch · 97.71% funcs**. 신규: `lab-conversion.ts` 100/100/100/100, `icc-transform.ts` 87.2/86.58/100/87.2, `acb-parser.ts` 100/87.32/100/100, `acb-types.ts` 100/100/100/100, `acb-writer.ts` 100/100/100/100, `magick-cli.ts` 100/100/100/100 |
-| G1 §4 필터+커버리지 명령 | `pnpm vitest run --coverage src/color/lab-conversion.test.ts src/color/icc-transform.test.ts src/acb/acb-parser.test.ts src/acb/acb-writer.test.ts` | ✅ **통과 (exit 0)** — 4 files / 85 tests, All files **88.06% lines · 83.72% branch · 97.72% funcs** (로드된 신규 4파일 + 재사용 `icc-profile.ts` 66.57%·`magick-cli.ts` 79.31% 모집단; `magick-cli.ts`는 전체 실행에서 100%) |
+| `@publix/imaging` G1 신규 테스트 | `pnpm vitest run src/color/lab-conversion.test.ts src/color/icc-transform.test.ts src/acb/acb-parser.test.ts src/acb/acb-writer.test.ts` | ✅ **4 files / 98 tests** (40 + 22 + 19 + 17) |
+| `@publix/imaging` 전체 커버리지 | `pnpm vitest run --coverage` (`all: true` 기본값) | ✅ **28 files / 349 tests**, All files **95.08% lines · 88.15% branch · 97.19% funcs**. 신규: `lab-conversion.ts` 100/100/100/100, `icc-transform.ts` 88.12/87.5/100/88.12, `acb-parser.ts` 100/87.5/100/100, `acb-types.ts` 100/100/100/100, `acb-writer.ts` 100/98.93/100/100, `magick-cli.ts` 100/100/100/100 |
+| G1 §4 필터+커버리지 명령 | `pnpm vitest run --coverage --coverage.all=false src/color/lab-conversion.test.ts src/color/icc-transform.test.ts src/acb/acb-parser.test.ts src/acb/acb-writer.test.ts` | ✅ **통과 (exit 0)** — 4 files / 98 tests, All files **88.58% lines · 84.55% branch · 97.77% funcs** |
 
 #### 다운스트림 컴파일 확인 (`pnpm tsc --noEmit`)
 
@@ -269,8 +269,8 @@ cd packages/imaging && pnpm tsc --noEmit && pnpm vitest run --coverage src/color
 
 1. **G1 §4 필터 커버리지 실패의 근본 원인과 해소**
    - 원인: Vitest 3.2.6의 `coverage.all` 기본값이 `true`라 특정 테스트 파일만 실행해도 패키지 전 소스 파일이 0% 모집단으로 포함되었고, `icc-transform.ts`가 `IMAGING_EXEC_OPTIONS`·`normalizeMagickPath`를 `../image/image-to-pdf.js`에서 deep import해 무거운 `image-to-pdf.ts`·`srgb-profile.ts`까지 로드되었다.
-   - 해소: 공용 Magick CLI 상수·경로 가드를 `packages/imaging/src/lib/magick-cli.ts`로 옮겨 `lib/index.ts`·패키지 루트 공개 export를 유지하고 모든 소비처/테스트 import를 `../lib/index.js`로 전환(중복 구현 0, 공개 API 보존). `packages/imaging/vitest.config.ts`에 `coverage.all: false`를 설정해 현재 테스트 실행이 실제 로드한 소스 모듈만 측정하도록 했다.
-   - 결과: G1 §4 명령이 exit 0으로 통과(85 tests, 88.06% lines/83.72% branch/97.72% funcs), 전체 `pnpm vitest run --coverage`도 336 tests, 95.25%/88.04%/97.71%로 통과.
+   - 해소: 공용 Magick CLI 상수·경로 가드를 `packages/imaging/src/lib/magick-cli.ts`로 옮겨 `lib/index.ts`·패키지 루트 공개 export를 유지하고 모든 소비처/테스트 import를 `../lib/index.js`로 전환(중복 구현 0, 공개 API 보존). 이후 2026122809 패치 P04에서 전역 `coverage.all: false`는 원복(Vitest 기본값 `all: true`)하고, 필터 명령에 `--coverage.all=false` CLI 플래그를 명시하는 방식으로 최종 정리했다(§7.5).
+   - 결과: G1 §4 필터 명령이 exit 0으로 통과(98 tests, 88.58% lines/84.55% branch/97.77% funcs), 전체 `pnpm vitest run --coverage`도 349 tests, 95.08%/88.15%/97.19%로 통과.
 2. **`apps/dtp/api` 타입체크 실패의 근본 원인과 해소**
    - 원인: `packages/dtp/db/src/generated/`는 `.gitignore` 대상이며, 기존 스키마·마이그레이션(`20261228000000_pdfx1a_version_output_preset`)에 이미 있는 `OutputPreset.pdfx1aVersion`보다 오래된 Prisma 생성 클라이언트가 로컬에 남아 있었다.
    - 해소: `pnpm -F @publix/dtp-db db:generate` 실행으로 Prisma Client 7.8.0을 재생성(`OutputPreset.pdfx1aVersion: string | null` 포함). 스키마/마이그레이션 변경 없음. 생성 클라이언트는 gitignore 대상이므로 추적 diff는 없다.
@@ -278,3 +278,30 @@ cd packages/imaging && pnpm tsc --noEmit && pnpm vitest run --coverage src/color
 
 - `@publix/core`·`@publix/imaging`에서 `pnpm vitest run --coverage` 전체 실행 시 기존 테스트 포함 전부 PASS.
 - 계획 §6 금지사항 전면 준수 확인: `cmykPercentToByte`/`cmykByteToPercent` 중복 구현 없음(`icc-transform.ts`에서 core 함수 재사용), Bradford D50→D65 색순응 포함, ICC 실패 시 근사 폴백 없음, ACB CMYK 반전 인코딩·스페이서 보존.
+
+### 7.5 패치 작업 로그 — 2026122809 (WU-SC01-P01 ~ P08, 2026-12-28)
+
+> **기준 커밋:** `e6c9a5bc63b28d3b3610c1862b43348923662028`. 패치 변경은 워크트리에 반영했고 커밋하지 않았다. 비대상(`packages/layout-element/`, `packages/dtp/db/`, `apps/cts/*`, `apps/dtp/*`)은 수정하지 않았다.
+
+| WU | 상태 | 구현 및 실측 결과 |
+| --- | --- | --- |
+| WU-SC01-P01 | ✅ 완료 (실측으로 스케일 확정) | **계획의 256 전제를 실측으로 검증한 결과, 이 파이프라인(ImageMagick 내부 Q16 Lab raw 버퍼)에서는 257 스케일이 LittleCMS `transicc`와 정확히 일치하여 257을 유지했다.** ① ImageMagick 내부 Lab Q16 매핑 실측(`magick ... -set colorspace Lab txt:-`): q=0 → -127.5, q=32704 → -0.247082, q=65280 → 126.508, q=65535 → +127.5로 `(q - 32768) / 257` 스케일임을 확인. ② 전방 Lab→CMYK `transicc -i '*Lab' -o ISOcoated_v2_eci.icc -t 1` 비교: `Lab(50,40,30)` 기준 `transicc` 13.7148/73.7911/71.0552/17.7066%에 대해 257 인코딩은 13.715/73.791/71.055/17.707%(Δ≤0.002%), 256 인코딩은 13.831/73.680/70.930/17.763%(최대 Δ0.227%). 무작위 유채색 400색 8-bit CMYK 바이트 비교에서 256은 184색 불일치, 257은 6색 불일치. ③ 역방향 CMYK→Lab: 257 디코딩은 `transicc` 대비 최대 Δ0.004 Lab, 256은 Δ0.156 Lab. ④ 따라서 `CMYK_BYTE_TO_QUANTUM_SCALE = 257`(CMYK 8-bit)과 `IMAGEMAGICK_LAB_AB_QUANTUM_SCALE = 257`(ImageMagick 내부 Lab raw)을 분리하고 ICC `TYPE_Lab_16`의 256과 왜 다른지 주석에 명시했다. ⑤ 테스트 추가: `Lab(75.2901,-44.6983,11.424)`→CMYK 바이트 (161,0,130,0), `Lab(50,40,30)`→(35,188,181,45) `transicc` 일치 검증, `CMYK(0,255,255,0)`→Lab(49.8131,71.0623,50.8638) 검증, 경계 `a/b=-128/127` 무예외·유효 바이트 검증, 유채색 왕복 검증. `(45,20,-40)`은 ISOcoated_v2_eci relative 색역에서 `transicc`도 CMYK(69.4286,68.9876,0,0)→Lab(44.0594,18.2031,-36.5195)(Δb 3.48)로 클리핑됨을 확인해, 4색 왕복은 perceptual intent로 <1.5 검증하고 relative는 색역 내 3색 + 클리핑 CMYK(177,176,0,0) 일관성으로 분리 검증했다. |
+| WU-SC01-P02 | ✅ 완료 | `validateMixedInkSwatch`의 spot 성분 참조에서 `target.systemRole !== undefined` 차단. `[Registration]`(`/All`)·시스템 예약 스와치 참조 시 `invalid-mixed-component-ref`만 보고(`missing-spot-in-mixed-ink` 중복 없음). `createDefaultSystemSwatches` 포함 세트 테스트 추가. |
+| WU-SC01-P03 | ✅ 완료 | `collectSwatchDependents`를 `component.type === 'spot'` 한정으로 수정해 Process 원색명(`Cyan`/`Yellow`) 오탐 제거(기존 테스트 교체 + 사용자 스와치 `Yellow`/`Tint Yellow` 공존 테스트). `isSpotEntry`/`isSpotSwatch`에서 `[Registration]` 제외(`systemRole !== 'registration'`) 및 4종 시스템 스와치 모두 `false` 검증. `validateTintSwatch`에서 `[None]`/`[Paper]` 부모를 `tint-parent-not-base`로 차단하고 `[Black]`/`[Registration]` 허용 테스트 추가. 기존 15종 `SwatchGraphIssueCode` 유니온 유지. |
+| WU-SC01-P04 | ✅ 완료 | `packages/imaging/vitest.config.ts`에서 전역 `all: false` 및 주석 제거(기본값 `all: true` 복원). `docs/plan/2026122802...` §4 필터 명령에 `--coverage.all=false` CLI 플래그 명시(§7.3 표 갱신). |
+| WU-SC01-P05 | ✅ 완료 | `AcbColorBookBase`에 `rawPrefix`/`rawSuffix`/`rawDescription` 선택 필드 추가. `extractAcbTitle`을 `extractLocalizedAcbString`으로 일반화해 `title`·`prefix`·`suffix`·`description` 모두 `$$$/...=` 키를 제거하고 원문을 raw 필드에 보존. 한글/기호·로컬라이즈 4필드·일반 문자열 테스트 추가. |
+| WU-SC01-P06 | ✅ 완료 | `resolveLocalizedWriteText` 도입: 파싱 후 미수정 재직렬화는 `$$$/...=` 원문을 byte-identity로 보존하고, 표시 필드(`title`/`prefix`/`suffix`/`description`) 수정 시 수정된 표시값을 기록. `resolveEntryName`으로 `isSpacer: true` + 비어있지 않은 name을 `INVALID_BOOK_FIELD`로 거부하고 길이 계산/채널 writer 모두 동일 헬퍼 사용. 로컬라이즈 편집·일반 문자열 편집·스페이서 일관성 테스트 추가. |
+| WU-SC01-P07 | ✅ 완료 | `transformLabToCmykWithIcc`·`transformCmykToLabWithIcc` 모두 배치 내 미캐시 중복 키를 `missByKey`로 그룹화해 고유 색상만 1회 `magick`에 전달하고 모든 인덱스에 독립 객체 클론을 채우며 캐시는 1회 저장. 20개 중복 + 1개 고유 색상 21건 배열에서 결과 정확성·서로 다른 객체 참조·외부 변이 격리·캐시 불변성 테스트(양방향) 추가. |
+| WU-SC01-P08 | ✅ 완료 | 아래 최종 검증 게이트 전부 exit 0. |
+
+#### P08 최종 검증 결과 (전부 exit 0)
+
+| 명령 | 결과 |
+| --- | --- |
+| `cd packages/core && pnpm tsc --noEmit && pnpm vitest run --coverage` | ✅ 13 files / **94 tests**, All files **85.26% lines · 90.11% branch · 80.82% funcs** |
+| `cd packages/imaging && pnpm tsc --noEmit && pnpm vitest run --coverage --coverage.all=false src/color/lab-conversion.test.ts src/color/icc-transform.test.ts src/acb/acb-parser.test.ts src/acb/acb-writer.test.ts` | ✅ 4 files / **98 tests**, All files **88.58% lines · 84.55% branch · 97.77% funcs** |
+| `cd packages/imaging && pnpm vitest run --coverage` (`all: true` 복원 상태) | ✅ 28 files / **349 tests**, All files **95.08% lines · 88.15% branch · 97.19% funcs** |
+| `cd ../.. && pnpm -r --if-present typecheck` | ✅ 전체 패키지/앱 통과 (오류 0) |
+
+- `icc-transform.ts` 88.12/87.5/100/88.12, `acb-parser.ts` 100/87.5/100/100, `acb-types.ts` 100/100/100/100, `acb-writer.ts` 100/98.93/100/100, `lab-conversion.ts` 100/100/100/100, `magick-cli.ts` 100/100/100/100, `color-swatch.ts` 100/100/100/100, `color-swatch-graph.ts` 96.62/88/100/96.62.
+- 변경 파일: `packages/core/src/lib/color-swatch-graph.ts`·`.test.ts`, `packages/imaging/src/color/icc-transform.ts`·`.test.ts`, `packages/imaging/src/acb/acb-types.ts`·`acb-parser.ts`·`acb-parser.test.ts`·`acb-writer.ts`·`acb-writer.test.ts`, `packages/imaging/vitest.config.ts`, `docs/plan/2026122802_SPOT_COLOR_01_CORE_AND_ACB_PLAN.md`.

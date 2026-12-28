@@ -31,6 +31,7 @@ const CMYK_CHANNEL_BYTES = 4;
 const SPFL_SIGNATURE = 'spfl';
 const SPOT_TRAILER = 'spot';
 const PROC_TRAILER = 'proc';
+const LOCALIZATION_PREFIX = '$$$/';
 
 /** Mutable write cursor over a pre-allocated output buffer. */
 type AcbWriteState = {
@@ -214,6 +215,46 @@ const assertStringField = (value: unknown, fieldName: string): string => {
  * @returns Channels as an untyped record for field-by-field validation.
  * @throws {AcbError} `INVALID_CHANNEL_VALUE` when the container is missing or malformed.
  */
+/**
+ * Preserves a parsed `$$$/...=` localization key only when its extracted
+ * display value still matches the caller's display string. If the caller
+ * edited the display field, the updated display string is emitted instead of
+ * writing a stale raw localization key.
+ *
+ * @param display - Current display value from the book.
+ * @param raw - Optional original raw string from parsing.
+ * @returns Raw localization key for unchanged values, otherwise the current display value.
+ * @throws This function does not throw.
+ */
+const resolveLocalizedWriteText = (display: string, raw: string | undefined): string => {
+  if (raw === undefined || raw.length === 0) return display;
+  if (!raw.startsWith(LOCALIZATION_PREFIX)) {
+    return raw === display ? raw : display;
+  }
+  const separatorIndex = raw.indexOf('=');
+  const extracted = separatorIndex === -1 ? raw : raw.slice(separatorIndex + 1);
+  return extracted === display ? raw : display;
+};
+
+/**
+ * Validates and normalizes an entry name, enforcing the ACB spacer contract
+ * that a spacer (`isSpacer: true`) must have an empty name.
+ *
+ * @param entry - Color entry whose `name`/`isSpacer` fields are validated.
+ * @returns Validated entry name.
+ * @throws {AcbError} `INVALID_BOOK_FIELD` when a spacer entry has a non-empty name or the name is not a string.
+ */
+const resolveEntryName = (entry: { name: unknown; isSpacer?: boolean }): string => {
+  const name = assertStringField(entry.name, 'entry.name');
+  if (entry.isSpacer === true && name.length > 0) {
+    throw new AcbError(
+      'INVALID_BOOK_FIELD',
+      `Spacer entry must have an empty name (got "${name}")`,
+    );
+  }
+  return name;
+};
+
 const asChannelRecord = (channels: unknown, entryName: string): Record<string, unknown> => {
   if (typeof channels !== 'object' || channels === null) {
     throw new AcbError('INVALID_CHANNEL_VALUE', `Entry "${entryName}" has no channel object`);
@@ -294,7 +335,7 @@ const encodeLabChannel = (
  * @throws {AcbError} `INVALID_COLOR_CODE` or `INVALID_CHANNEL_VALUE` on invalid input.
  */
 const writeRgbEntry = (state: AcbWriteState, entry: AcbRgbColorEntry): void => {
-  const name = assertStringField(entry.name, 'entry.name');
+  const name = resolveEntryName(entry);
   const channels = asChannelRecord(entry.channels, name);
   const codeBytes = encodeColorCode(entry.code);
   writeUnicodeString(state, name);
@@ -318,7 +359,7 @@ const writeRgbEntry = (state: AcbWriteState, entry: AcbRgbColorEntry): void => {
  * @throws {AcbError} `INVALID_COLOR_CODE` or `INVALID_CHANNEL_VALUE` on invalid input.
  */
 const writeCmykEntry = (state: AcbWriteState, entry: AcbCmykColorEntry): void => {
-  const name = assertStringField(entry.name, 'entry.name');
+  const name = resolveEntryName(entry);
   const channels = asChannelRecord(entry.channels, name);
   const codeBytes = encodeColorCode(entry.code);
   writeUnicodeString(state, name);
@@ -343,7 +384,7 @@ const writeCmykEntry = (state: AcbWriteState, entry: AcbCmykColorEntry): void =>
  * @throws {AcbError} `INVALID_COLOR_CODE` or `INVALID_CHANNEL_VALUE` on invalid input.
  */
 const writeLabEntry = (state: AcbWriteState, entry: AcbLabColorEntry): void => {
-  const name = assertStringField(entry.name, 'entry.name');
+  const name = resolveEntryName(entry);
   const channels = asChannelRecord(entry.channels, name);
   const codeBytes = encodeColorCode(entry.code);
   writeUnicodeString(state, name);
@@ -417,10 +458,21 @@ export const serializeAcb = (book: AcbColorBook): Uint8Array => {
   const title = assertStringField(book.title, 'title');
   const rawTitle =
     book.rawTitle === undefined ? undefined : assertStringField(book.rawTitle, 'rawTitle');
-  const titleText = rawTitle !== undefined && rawTitle.length > 0 ? rawTitle : title;
+  const titleText = resolveLocalizedWriteText(title, rawTitle);
   const prefix = assertStringField(book.prefix, 'prefix');
+  const rawPrefix =
+    book.rawPrefix === undefined ? undefined : assertStringField(book.rawPrefix, 'rawPrefix');
+  const prefixText = resolveLocalizedWriteText(prefix, rawPrefix);
   const suffix = assertStringField(book.suffix, 'suffix');
+  const rawSuffix =
+    book.rawSuffix === undefined ? undefined : assertStringField(book.rawSuffix, 'rawSuffix');
+  const suffixText = resolveLocalizedWriteText(suffix, rawSuffix);
   const description = assertStringField(book.description, 'description');
+  const rawDescription =
+    book.rawDescription === undefined
+      ? undefined
+      : assertStringField(book.rawDescription, 'rawDescription');
+  const descriptionText = resolveLocalizedWriteText(description, rawDescription);
 
   const channelByteCount =
     book.colorSpace === 'CMYK'
@@ -431,12 +483,12 @@ export const serializeAcb = (book: AcbColorBook): Uint8Array => {
 
   let totalBytes = 8; // signature + version + bookId
   totalBytes += unicodeStringByteLength(titleText);
-  totalBytes += unicodeStringByteLength(prefix);
-  totalBytes += unicodeStringByteLength(suffix);
-  totalBytes += unicodeStringByteLength(description);
+  totalBytes += unicodeStringByteLength(prefixText);
+  totalBytes += unicodeStringByteLength(suffixText);
+  totalBytes += unicodeStringByteLength(descriptionText);
   totalBytes += 8; // colorCount + pageSize + pageSelectorOffset + colorSpace
   for (const entry of book.entries) {
-    const name = assertStringField(entry.name, 'entry.name');
+    const name = resolveEntryName(entry);
     encodeColorCode(entry.code);
     totalBytes += unicodeStringByteLength(name) + ACB_CODE_BYTES + channelByteCount;
   }
@@ -447,9 +499,9 @@ export const serializeAcb = (book: AcbColorBook): Uint8Array => {
   writeUint16(state, ACB_VERSION);
   writeUint16(state, bookId);
   writeUnicodeString(state, titleText);
-  writeUnicodeString(state, prefix);
-  writeUnicodeString(state, suffix);
-  writeUnicodeString(state, description);
+  writeUnicodeString(state, prefixText);
+  writeUnicodeString(state, suffixText);
+  writeUnicodeString(state, descriptionText);
   writeUint16(state, colorCount);
   writeUint16(state, pageSize);
   writeUint16(state, pageSelectorOffset);

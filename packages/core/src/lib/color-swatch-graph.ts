@@ -325,7 +325,18 @@ const validateTintSwatch = (
     pushIssue(issues, 'missing-parent', swatchName, `Tint parent "${entry.parentName}" does not exist`);
     return;
   }
-  if (isLegacyCmykColor(parent) || parent.kind === 'base') {
+  if (isLegacyCmykColor(parent)) {
+    return;
+  }
+  if (parent.kind === 'base') {
+    if (parent.systemRole === 'none' || parent.systemRole === 'paper') {
+      pushIssue(
+        issues,
+        'tint-parent-not-base',
+        swatchName,
+        `Tint parent "${entry.parentName}" (${parent.systemRole}) cannot be tinted`,
+      );
+    }
     return;
   }
   if (parent.kind === 'tint' && hasTintCycle(swatchName, set)) {
@@ -419,13 +430,14 @@ const validateMixedInkSwatch = (
         target === undefined ||
         isLegacyCmykColor(target) ||
         target.kind !== 'base' ||
-        target.colorType !== 'spot'
+        target.colorType !== 'spot' ||
+        target.systemRole !== undefined
       ) {
         pushIssue(
           issues,
           'invalid-mixed-component-ref',
           swatchName,
-          `Spot component "${name}" must reference an existing spot base swatch`,
+          `Spot component "${name}" must reference a non-system spot base swatch`,
           name,
         );
       }
@@ -545,7 +557,9 @@ export const validateSwatchGraph = (set: CMYKColorSet): SwatchGraphIssue[] => {
 
 /**
  * Collects every swatch key that references `targetName` as a tint parent or
- * mixed-ink component name.
+ * mixed-ink spot component name. Process colorant references (`type: 'process'`,
+ * e.g. `Cyan`) are PDF process plates, not document swatch references, and are
+ * intentionally excluded.
  *
  * @param targetName - Swatch key being removed or renamed.
  * @param set - Document swatch set.
@@ -572,7 +586,9 @@ export const collectSwatchDependents = (targetName: string, set: CMYKColorSet): 
     if (
       entry.kind === 'mixed-ink' &&
       Array.isArray(entry.components) &&
-      entry.components.some((component) => component.name === targetName)
+      entry.components.some(
+        (component) => component.type === 'spot' && component.name === targetName,
+      )
     ) {
       dependents.push(key);
     }
@@ -583,10 +599,14 @@ export const collectSwatchDependents = (targetName: string, set: CMYKColorSet): 
 /**
  * Resolves whether a swatch entry ultimately represents a spot ink.
  *
+ * `[Registration]` (`systemRole: 'registration'`, PDF `/Separation /All`)
+ * returns `false` because it is a system registration swatch (`/All`), not a
+ * custom spot ink plate.
+ *
  * @param entry - Swatch entry to inspect.
  * @param set - Full swatch set (used to resolve tint parents).
  * @param visited - Tint keys already visited (cycle guard).
- * @returns `true` for spot bases, tints of spot bases and mixed inks with a spot component.
+ * @returns `true` for custom spot bases, tints of spot bases and mixed inks with a spot component.
  * @throws This function does not throw.
  */
 const isSpotEntry = (
@@ -598,7 +618,7 @@ const isSpotEntry = (
   if (typeof entry !== 'object' || entry === null) return false;
   switch (entry.kind) {
     case 'base':
-      return entry.colorType === 'spot';
+      return entry.colorType === 'spot' && entry.systemRole !== 'registration';
     case 'mixed-ink':
       return (
         Array.isArray(entry.components) &&
@@ -617,12 +637,15 @@ const isSpotEntry = (
 };
 
 /**
- * Reports whether a named swatch resolves to spot ink (base spot, tint of a
- * spot base, or mixed ink containing a spot component).
+ * Reports whether a named swatch resolves to a custom spot ink (base spot,
+ * tint of a spot base, or mixed ink containing a spot component).
+ *
+ * `[Registration]` returns `false` because it is a system registration swatch (`/All`),
+ * not a custom spot ink plate.
  *
  * @param name - Swatch key to resolve.
  * @param set - Document swatch set.
- * @returns `true` when the swatch is a spot or spot-derived swatch; `false` otherwise.
+ * @returns `true` when the swatch is a custom spot or spot-derived swatch; `false` otherwise.
  * @throws This function does not throw.
  *
  * @example

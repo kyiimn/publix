@@ -152,6 +152,40 @@ describe('parseAcb — metadata and strings', () => {
     });
   });
 
+  it('strips localization keys from prefix/suffix/description and preserves raw originals', () => {
+    const rawTitle = '$$$/CB/Title=PANTONE Solid Coated';
+    const rawPrefix = '$$$/CB/Prefix=PANTONE ';
+    const rawSuffix = '$$$/CB/Suffix= C';
+    const rawDescription = '$$$/CB/Desc=Copyright Pantone, Inc.';
+    const book = parseAcb(
+      buildAcbBytes({
+        rawTitle,
+        prefix: rawPrefix,
+        suffix: rawSuffix,
+        description: rawDescription,
+      }),
+    );
+
+    expect(book.title).toBe('PANTONE Solid Coated');
+    expect(book.prefix).toBe('PANTONE ');
+    expect(book.suffix).toBe(' C');
+    expect(book.description).toBe('Copyright Pantone, Inc.');
+    expect(book.rawTitle).toBe(rawTitle);
+    expect(book.rawPrefix).toBe(rawPrefix);
+    expect(book.rawSuffix).toBe(rawSuffix);
+    expect(book.rawDescription).toBe(rawDescription);
+  });
+
+  it('keeps plain prefix/suffix/description unchanged and mirrors them in raw fields', () => {
+    const book = parseAcb(buildAcbBytes({ prefix: 'Pre', suffix: 'Suf', description: 'Desc' }));
+    expect(book.prefix).toBe('Pre');
+    expect(book.suffix).toBe('Suf');
+    expect(book.description).toBe('Desc');
+    expect(book.rawPrefix).toBe('Pre');
+    expect(book.rawSuffix).toBe('Suf');
+    expect(book.rawDescription).toBe('Desc');
+  });
+
   it('handles Unicode strings spanning multiple 4096-unit read chunks', () => {
     const longTitle = '가'.repeat(5000);
     const book = parseAcb(buildAcbBytes({ rawTitle: longTitle }));

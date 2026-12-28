@@ -142,12 +142,18 @@ export type AcbColorBookBase = {
   title: string;
   /** Original title string exactly as stored in the file, when parsed from bytes. */
   rawTitle?: string;
-  /** Name prefix. */
+  /** Name prefix with `$$$/...=` localization key stripped. */
   prefix: string;
-  /** Name suffix. */
+  /** Original prefix string as stored in the file, when parsed from bytes. */
+  rawPrefix?: string;
+  /** Name suffix with `$$$/...=` localization key stripped. */
   suffix: string;
-  /** Book description. */
+  /** Original suffix string as stored in the file, when parsed from bytes. */
+  rawSuffix?: string;
+  /** Book description with `$$$/...=` localization key stripped. */
   description: string;
+  /** Original description string as stored in the file, when parsed from bytes. */
+  rawDescription?: string;
   /** Number of swatches per page (uint16). */
   pageSize: number;
   /** Page selector offset (uint16). */

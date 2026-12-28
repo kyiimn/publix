@@ -234,6 +234,92 @@ describe('serializeAcb → parseAcb roundtrips', () => {
     expect(Array.from(secondPass)).toEqual(Array.from(firstPass));
   });
 
+  it('preserves raw localized strings when unchanged and honors edited display fields', () => {
+    const original: AcbRgbColorBook = {
+      ...baseMeta,
+      title: 'Old Title',
+      rawTitle: '$$$/CB/Title=Old Title',
+      prefix: 'Old Prefix',
+      rawPrefix: '$$$/CB/Prefix=Old Prefix',
+      suffix: 'Old Suffix',
+      rawSuffix: '$$$/CB/Suffix=Old Suffix',
+      description: 'Old Desc',
+      rawDescription: '$$$/CB/Desc=Old Desc',
+      colorSpace: 'RGB',
+      isSpot: true,
+      entries: [],
+    };
+
+    const firstBytes = serializeAcb(original);
+    const parsed = parseAcb(firstBytes);
+    expect(parsed.title).toBe('Old Title');
+    expect(parsed.rawTitle).toBe('$$$/CB/Title=Old Title');
+    expect(parsed.rawPrefix).toBe('$$$/CB/Prefix=Old Prefix');
+    expect(parsed.rawSuffix).toBe('$$$/CB/Suffix=Old Suffix');
+    expect(parsed.rawDescription).toBe('$$$/CB/Desc=Old Desc');
+    expect(Array.from(serializeAcb(parsed))).toEqual(Array.from(firstBytes));
+
+    const edited = {
+      ...parsed,
+      title: 'New Title',
+      prefix: 'New Prefix',
+      suffix: 'New Suffix',
+      description: 'New Desc',
+    };
+    const reparsed = parseAcb(serializeAcb(edited));
+    expect(reparsed.title).toBe('New Title');
+    expect(reparsed.rawTitle).toBe('New Title');
+    expect(reparsed.prefix).toBe('New Prefix');
+    expect(reparsed.rawPrefix).toBe('New Prefix');
+    expect(reparsed.suffix).toBe('New Suffix');
+    expect(reparsed.rawSuffix).toBe('New Suffix');
+    expect(reparsed.description).toBe('New Desc');
+    expect(reparsed.rawDescription).toBe('New Desc');
+  });
+
+  it('writes edited display text when parsed plain raw text differs', () => {
+    const plainBook: AcbRgbColorBook = {
+      ...baseMeta,
+      title: 'Plain Old',
+      prefix: 'Pre Old',
+      colorSpace: 'RGB',
+      isSpot: true,
+      entries: [],
+    };
+    const parsed = parseAcb(serializeAcb(plainBook));
+    expect(parsed.rawTitle).toBe('Plain Old');
+    const edited = { ...parsed, title: 'Plain New', prefix: 'Pre New' };
+    const reparsed = parseAcb(serializeAcb(edited));
+    expect(reparsed.title).toBe('Plain New');
+    expect(reparsed.rawTitle).toBe('Plain New');
+    expect(reparsed.prefix).toBe('Pre New');
+    expect(reparsed.rawPrefix).toBe('Pre New');
+  });
+
+  it('rejects an isSpacer entry with a non-empty name', () => {
+    const book: AcbRgbColorBook = {
+      ...baseMeta,
+      colorSpace: 'RGB',
+      isSpot: true,
+      entries: [
+        { name: 'NotEmpty', isSpacer: true, code: '', channels: { r: 0, g: 0, b: 0 } },
+      ],
+    };
+    expectErrorCode(() => serializeAcb(book), 'INVALID_BOOK_FIELD');
+  });
+
+  it('serializes an isSpacer entry with an empty name as a spacer', () => {
+    const book: AcbRgbColorBook = {
+      ...baseMeta,
+      colorSpace: 'RGB',
+      isSpot: true,
+      entries: [{ name: '', isSpacer: true, code: '', channels: { r: 0, g: 0, b: 0 } }],
+    };
+    const parsed = parseAcb(serializeAcb(book));
+    expect(parsed.entries[0]?.isSpacer).toBe(true);
+    expect(parsed.entries[0]?.name).toBe('');
+  });
+
   it('writes rawTitle when supplied and falls back to title when absent', () => {
     const localized: AcbRgbColorBook = {
       ...baseMeta,

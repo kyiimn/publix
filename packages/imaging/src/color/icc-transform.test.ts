@@ -81,6 +81,115 @@ describe('transformLabToCmykWithIcc', () => {
     expect(cmykByteToPercent(red.k)).toBeLessThanOrEqual(10);
   });
 
+  it('matches LittleCMS transicc CMYK bytes for chromatic Lab values (ImageMagick internal 257 scale)', async () => {
+    const cases: Array<{ input: LabColor; expected: CMYKColor }> = [
+      { input: { l: 75.2901, a: -44.6983, b: 11.424 }, expected: { c: 161, m: 0, y: 130, k: 0 } },
+      { input: { l: 50, a: 40, b: 30 }, expected: { c: 35, m: 188, y: 181, k: 45 } },
+    ];
+    const converted = await transformLabToCmykWithIcc(
+      cases.map((item) => item.input),
+      ISOCOATED_ICC,
+      { intent: 'relative' },
+    );
+    expect(converted).toEqual(cases.map((item) => item.expected));
+  });
+
+  it('handles Lab a*/b* boundary values without throwing and returns valid CMYK bytes', async () => {
+    const converted = await transformLabToCmykWithIcc(
+      [
+        { l: 50, a: -128, b: 127 },
+        { l: 50, a: 127, b: -128 },
+      ],
+      ISOCOATED_ICC,
+      { intent: 'relative' },
+    );
+    expect(converted).toHaveLength(2);
+    for (const color of converted) {
+      for (const channel of [color.c, color.m, color.y, color.k]) {
+        expect(Number.isInteger(channel)).toBe(true);
+        expect(channel).toBeGreaterThanOrEqual(0);
+        expect(channel).toBeLessThanOrEqual(255);
+      }
+    }
+  });
+
+  it('round-trips in-gamut chromatic Lab colors within 1.5 channels per axis', async () => {
+    const colors: LabColor[] = [
+      { l: 55, a: 40, b: 30 },
+      { l: 60, a: -35, b: 25 },
+      { l: 45, a: 20, b: -40 },
+      { l: 75, a: -15, b: 55 },
+    ];
+    // Relative intent clips (45,20,-40) in ISOcoated_v2_eci (confirmed via transicc);
+    // perceptual intent keeps all four chromatic samples within the profile gamut.
+    const cmyks = await transformLabToCmykWithIcc(colors, ISOCOATED_ICC, {
+      intent: 'perceptual',
+    });
+    const roundTripped = await transformCmykToLabWithIcc(cmyks, ISOCOATED_ICC, {
+      intent: 'perceptual',
+    });
+    for (const [index, source] of colors.entries()) {
+      const actual = roundTripped[index];
+      if (actual === undefined) throw new Error('Expected round-tripped Lab color');
+      expect(Math.abs(actual.l - source.l)).toBeLessThan(1.5);
+      expect(Math.abs(actual.a - source.a)).toBeLessThan(1.5);
+      expect(Math.abs(actual.b - source.b)).toBeLessThan(1.5);
+    }
+  });
+
+  it('round-trips relative-intent in-gamut chromatic colors and clips out-of-gamut samples consistently', async () => {
+    const inGamut: LabColor[] = [
+      { l: 55, a: 40, b: 30 },
+      { l: 60, a: -35, b: 25 },
+      { l: 75, a: -15, b: 55 },
+    ];
+    const cmyks = await transformLabToCmykWithIcc(inGamut, ISOCOATED_ICC, {
+      intent: 'relative',
+    });
+    const back = await transformCmykToLabWithIcc(cmyks, ISOCOATED_ICC, {
+      intent: 'relative',
+    });
+    for (const [index, source] of inGamut.entries()) {
+      const actual = back[index];
+      if (actual === undefined) throw new Error('Expected round-tripped Lab color');
+      expect(Math.abs(actual.l - source.l)).toBeLessThan(1.5);
+      expect(Math.abs(actual.a - source.a)).toBeLessThan(1.5);
+      expect(Math.abs(actual.b - source.b)).toBeLessThan(1.5);
+    }
+
+    const [clipped] = await transformLabToCmykWithIcc(
+      [{ l: 45, a: 20, b: -40 }],
+      ISOCOATED_ICC,
+      { intent: 'relative' },
+    );
+    expect(clipped).toEqual({ c: 177, m: 176, y: 0, k: 0 });
+  });
+
+  it('deduplicates repeated uncached Lab inputs within a batch and returns independent objects', async () => {
+    const repeated: LabColor = { l: 55, a: 20, b: 10 };
+    const other: LabColor = { l: 70, a: -10, b: 25 };
+    const input: LabColor[] = [
+      ...Array.from({ length: 20 }, () => ({ ...repeated })),
+      other,
+    ];
+    const result = await transformLabToCmykWithIcc(input, ISOCOATED_ICC);
+    expect(result).toHaveLength(21);
+    expect(new Set(result).size).toBe(21);
+    const first = result[0];
+    if (first === undefined) throw new Error('Expected converted color');
+    for (let index = 0; index < 20; index++) {
+      expect(result[index]).toEqual(first);
+      if (index > 0) expect(result[index]).not.toBe(first);
+    }
+    expect(result[20]).not.toEqual(first);
+
+    const snapshot = { ...first };
+    first.c = (first.c + 1) % 256;
+    expect(result[1]).toEqual(snapshot);
+    const cached = await transformLabToCmykWithIcc([repeated], ISOCOATED_ICC);
+    expect(cached[0]).toEqual(snapshot);
+  });
+
   it('returns byte-identical results for ten single calls versus one ten-color batch', async () => {
     const samples: LabColor[] = Array.from({ length: 10 }, (_, index) => ({
       l: 20 + index * 5,
@@ -201,6 +310,43 @@ describe('transformCmykToLabWithIcc', () => {
     expect(paper.l).toBeCloseTo(100, 1);
     expect(Math.abs(paper.a)).toBeLessThan(0.1);
     expect(Math.abs(paper.b)).toBeLessThan(0.1);
+  });
+
+  it('decodes chromatic CMYK to LittleCMS transicc Lab reference values', async () => {
+    const [red] = await transformCmykToLabWithIcc(
+      [{ c: 0, m: 255, y: 255, k: 0 }],
+      ISOCOATED_ICC,
+      { intent: 'relative' },
+    );
+    if (red === undefined) throw new Error('Expected one converted Lab color');
+    expect(red.l).toBeCloseTo(49.8131, 2);
+    expect(red.a).toBeCloseTo(71.0623, 2);
+    expect(red.b).toBeCloseTo(50.8638, 2);
+  });
+
+  it('deduplicates repeated uncached CMYK inputs within a batch and returns independent objects', async () => {
+    const repeated: CMYKColor = { c: 20, m: 40, y: 60, k: 10 };
+    const other: CMYKColor = { c: 80, m: 10, y: 20, k: 5 };
+    const input: CMYKColor[] = [
+      ...Array.from({ length: 20 }, () => ({ ...repeated })),
+      other,
+    ];
+    const result = await transformCmykToLabWithIcc(input, ISOCOATED_ICC);
+    expect(result).toHaveLength(21);
+    expect(new Set(result).size).toBe(21);
+    const first = result[0];
+    if (first === undefined) throw new Error('Expected converted color');
+    for (let index = 0; index < 20; index++) {
+      expect(result[index]).toEqual(first);
+      if (index > 0) expect(result[index]).not.toBe(first);
+    }
+    expect(result[20]).not.toEqual(first);
+
+    const snapshot = { ...first };
+    first.l = first.l + 1;
+    expect(result[1]).toEqual(snapshot);
+    const cached = await transformCmykToLabWithIcc([repeated], ISOCOATED_ICC);
+    expect(cached[0]).toEqual(snapshot);
   });
 
   it('round-trips an in-gamut neutral Lab through CMYK within tolerance', async () => {

@@ -155,6 +155,20 @@ describe('validateSwatchGraph — all 15 SwatchGraphIssueCode cases', () => {
     expect(issueCodes(set)).toEqual(['tint-parent-not-base']);
   });
 
+  it('tint-parent-not-base: rejects [None]/[Paper] parents but allows [Black]/[Registration]', () => {
+    const base = createDefaultSystemSwatches();
+    expect(issueCodes({ ...base, TintNone: makeTint(SYSTEM_SWATCH_NONE, 50) })).toEqual([
+      'tint-parent-not-base',
+    ]);
+    expect(issueCodes({ ...base, TintPaper: makeTint(SYSTEM_SWATCH_PAPER, 50) })).toEqual([
+      'tint-parent-not-base',
+    ]);
+    expect(issueCodes({ ...base, TintBlack: makeTint(SYSTEM_SWATCH_BLACK, 50) })).toEqual([]);
+    expect(
+      issueCodes({ ...base, TintReg: makeTint(SYSTEM_SWATCH_REGISTRATION, 50) }),
+    ).toEqual([]);
+  });
+
   it('tint-parent-not-base: rejects a mixed-ink parent', () => {
     const set: CMYKColorSet = {
       SpotA: makeSpotBase('SpotA'),
@@ -276,6 +290,17 @@ describe('validateSwatchGraph — all 15 SwatchGraphIssueCode cases', () => {
     ).toEqual(['missing-spot-in-mixed-ink']);
   });
 
+  it('invalid-mixed-component-ref: rejects [Registration] and other system swatches as spot components', () => {
+    const set: CMYKColorSet = {
+      ...createDefaultSystemSwatches(),
+      Mix: makeMixed([
+        { name: SYSTEM_SWATCH_REGISTRATION, type: 'spot', tint: 100 },
+        { name: 'Cyan', type: 'process', tint: 50 },
+      ]),
+    };
+    expect(issueCodes(set)).toEqual(['invalid-mixed-component-ref']);
+  });
+
   it('invalid-mixed-component-ref: rejects invalid process/spot references', () => {
     const set: CMYKColorSet = {
       'Spot A': makeSpotBase('Spot A'),
@@ -357,8 +382,21 @@ describe('collectSwatchDependents', () => {
     expect(collectSwatchDependents('Spot A', buildSet())).toEqual(['Tint A', 'Mixed A']);
   });
 
-  it('matches process colorant names referenced by mixed inks', () => {
-    expect(collectSwatchDependents('Yellow', buildSet())).toEqual(['Mixed A']);
+  it('does not treat process colorant names in mixed inks as swatch dependencies', () => {
+    expect(collectSwatchDependents('Yellow', buildSet())).toEqual([]);
+  });
+
+  it('returns only real tint/spot dependencies when a user swatch shares a process colorant name', () => {
+    const set: CMYKColorSet = {
+      Yellow: legacyCmyk(),
+      'Tint Yellow': makeTint('Yellow', 30),
+      'Spot A': makeSpotBase('Spot A'),
+      'Mixed A': makeMixed([
+        { name: 'Yellow', type: 'process', tint: 100 },
+        { name: 'Spot A', type: 'spot', tint: 100 },
+      ]),
+    };
+    expect(collectSwatchDependents('Yellow', set)).toEqual(['Tint Yellow']);
   });
 
   it('returns an empty array when nothing depends on the name', () => {
@@ -385,9 +423,15 @@ describe('isSpotSwatch', () => {
     ...createDefaultSystemSwatches(),
   };
 
-  it('returns true for base spot swatches and the registration swatch', () => {
+  it('returns true for custom base spot swatches only', () => {
     expect(isSpotSwatch('Spot A', set)).toBe(true);
-    expect(isSpotSwatch(SYSTEM_SWATCH_REGISTRATION, set)).toBe(true);
+  });
+
+  it('returns false for all four reserved system swatches including [Registration]', () => {
+    expect(isSpotSwatch(SYSTEM_SWATCH_NONE, set)).toBe(false);
+    expect(isSpotSwatch(SYSTEM_SWATCH_PAPER, set)).toBe(false);
+    expect(isSpotSwatch(SYSTEM_SWATCH_BLACK, set)).toBe(false);
+    expect(isSpotSwatch(SYSTEM_SWATCH_REGISTRATION, set)).toBe(false);
   });
 
   it('resolves spot tints and mixed inks with spot components', () => {
