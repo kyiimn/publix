@@ -1,0 +1,179 @@
+# 2026122803 — 별색(Spot Color) 지원 Phase 2: `layout-element` 엔진 우선 확장
+
+> **상태 (2026-12-28):** 계획. 구현 전. 상위 계약서: [2026122801_SPOT_COLOR_00_MASTER_ARCHITECTURE_PLAN.md](https://www.google.com/search?q=.%2F2026122801_SPOT_COLOR_00_MASTER_ARCHITECTURE_PLAN.md). **승인 필수:** `AGENTS.md` 규정에 따라 `packages/layout-element/` 서브모듈의 코드·타입·문서 수정 및 `dist/` 빌드는 **사용자 명시 승인 후** 착수한다. **선행 조건:** Phase 1 완료 + 서브모듈 수정 승인 ①. **대상 패키지:** `packages/layout-element` (서브모듈). **작업 기간 및 리소스 무제한 원칙 (필독):** **작업 기간과 리소스는 얼마든지 제공 가능하다.** 엔진을 우회해 DOM에서 색을 계산하거나, Tint를 CSS `opacity`/`#RRGGBBAA`로 근사 구현하거나, 캐시 무효화를 건너뛰는 행위를 **절대 금지**한다. **원칙:** 중복구현금지 · 근사구현금지 · 덮어쓰기식 구현금지 · 작업량 최소화 금지 · **엔진 우선 원칙**(`packages/layout-element/docs/ENGINE.md`) · 단일소스.
+
+---
+
+## 1. 배경 — 현재 상태 및 엔진 아키텍처 제약
+
+* `packages/layout-element`는 \*\*Node.js 호환 순수 엔진 계층(`src/engine/`)\*\*과 \*\*브라우저 Custom Element 계층(`src/components/`)\*\*으로 엄격 분리되어 있다(`docs/ENGINE.md` §1, `scripts/verify-engine-dom-free.mjs`).
+* 현재 색상 레지스트리는 두 구현체가 공존한다:
+  * Node 엔진: `src/engine/color-registry-engine.ts` (`ColorRegistryEngineImpl`)
+  * 브라우저 싱글턴: `src/resource/color-registry.ts` (`ColorRegistry`)
+* 두 레지스트리는 `src/engine/color-conversion.ts`를 공유하지만, 현재 `CMYKColor`만 다룬다.
+* 스타일 해석은 `src/engine/style-resolver.ts`의 7층 상속 모델(`inheritStyle → frame styleName → frame textStyle → block styleName → block textStyle → run characterStyleName → run inlineStyle`)을 따른다.
+* 인쇄 출력 데이터는 `src/types/print/post-data.type.ts`의 `PrintPostData`로 추출되며 `extract-post-data.ts`(`@publix/pdf-renderer`)가 소비한다.
+
+---
+
+## 2. 목표 및 완료 조건 (게이트 G2)
+
+1. 단일 순수 모듈 `src/engine/color-resolver.ts`가 Process/Spot, CMYK/Lab, Tint Swatch, Mixed Ink Swatch, 시스템 스와치 4종(`[None]`, `[Paper]`, `[Black]`, `[Registration]`)을 해석하고, 브라우저 `ColorRegistry`와 Node `ColorRegistryEngineImpl`이 100% 동일 결과를 반환한다.
+2. 문서 내 모든 색상 적용 대상(텍스트·밑줄·취소선·외곽선·프레임 배경/테두리·직선·표 테두리/셀 배경/대각선·단 구분선·각주 구분선)이 `tint`(0–100%)와 `overprint`(boolean)을 지원하고 `PrintPostData`에 `PrintColorSpec`을 정확히 방출한다.
+3. `[Black]` 100% 자동 오버프린트(`DocumentData.inkManager?.overprintBlack100`)가 엔진에서 결정된다.
+4. `renameColorInDocumentData`, `replaceColorInDocumentData`, `mergeColorsInDocumentData`, `findUnusedSwatches`, `book-sync.ts`가 모든 스와치 참조와 DAG를 원자적으로 유지한다.
+5. 기존 CMYK 전용 `DocumentData` JSON 직렬화가 \*\*바이트 단위로 동일(I1)\*\*하며, `verify-engine-dom-free.mjs` 및 `verify-canvas-parity.mjs`를 모두 통과한다.
+
+---
+
+## 3. 세분화된 작업 단위 (Work Units)
+
+### WU-SC02-01: 스타일 · 레이아웃 · 문서 · PrintPostData 타입 확장
+
+* **수정 파일**:
+  * `packages/layout-element/src/types/style/color.type.ts` — Phase 0 §5.1 스와치 타입 전체 정의/동기화(서브모듈이 `@publix/core`에 직접 의존하지 않는 독립 패키지 구조이므로 `color.type.ts`에 동일 타입을 정의하고 Phase 5/CI에서 `satisfies` 교차 타입 동등성 테스트로 drift 0% 보장).
+  * `packages/layout-element/src/types/style/text-style.type.ts`:
+    * `colorTint?: number`, `colorOverprint?: boolean`
+    * `underlineColorTint?: number`, `underlineColorOverprint?: boolean`
+    * `breaklineColorTint?: number`, `breaklineColorOverprint?: boolean`
+    * `outlineColorTint?: number`, `outlineColorOverprint?: boolean`
+  * `packages/layout-element/src/types/style/text-inline-style.type.ts`: 위 8개 필드 동일 추가.
+  * `packages/layout-element/src/types/layout/frame.type.ts`:
+    * `LineStyle`: `strokeTint?: number`, `strokeOverprint?: boolean`
+    * `FrameData`: `backgroundTint?: number`, `backgroundOverprint?: boolean`, `borderTint?: number`, `borderOverprint?: boolean`
+  * `packages/layout-element/src/types/layout/table.type.ts`:
+    * `TableBorderFace`: `readonly tint?: number`, `readonly overprint?: boolean`
+    * `TableCellData`: `backgroundTint?: number`, `backgroundOverprint?: boolean`, `diagonalTint?: number`, `diagonalOverprint?: boolean`
+  * `packages/layout-element/src/types/layout/text-frame.type.ts` (단 구분선): `tint?: number`, `overprint?: boolean`.
+  * `packages/layout-element/src/types/layout/note.type.ts` (각주/미주 구분선): `tint?: number`, `overprint?: boolean`.
+  * `packages/layout-element/src/types/layout/document.type.ts`:
+    * `colors?: CMYKColorSet`
+    * `mixedInkGroups?: MixedInkGroupDef[]` (`omit-when-empty`)
+    * `inkManager?: InkManagerConfig` (`omit-when-undefined`)
+  * `packages/layout-element/src/types/print/post-data.type.ts`:
+    * `PrintColorSpec` 추가.
+    * `PrintPostDataChar`: `colorSpec?: PrintColorSpec`, `outlineColorSpec?: PrintColorSpec`.
+    * `PrintPostDecoration`: `colorSpec?: PrintColorSpec`.
+    * `PrintPostColumnRule`: `colorSpec?: PrintColorSpec`.
+    * `PrintPostData`: `colorSpec?: PrintColorSpec`, `backgroundColorSpec?: PrintColorSpec`, 테이블 테두리/대각선 엔트리에 `colorSpec?: PrintColorSpec`.
+    * 기존 `color: CMYKColor` 필드는 하위 호환 폴백 CMYK로 유지한다.
+
+### WU-SC02-02: 단일 색상 해석 엔진 (`color-resolver.ts`) 및 Lab/Tint/MixedInk 화면 변환
+
+* **신규 파일**:
+  * `packages/layout-element/src/engine/color-resolver.ts` (DOM 무의존 순수 엔진)
+  * `packages/layout-element/src/engine/color-resolver.test.ts`
+* **수정 파일**:
+  * `packages/layout-element/src/engine/color-conversion.ts` (D50→Bradford→sRGB, `applyTintToRgb`, `blendSubtractiveInksToRgb` — Phase 1 수학 스펙과 완전 동일)
+  * `packages/layout-element/src/engine/types.ts` (`ColorRegistryEngine` 확장)
+  * `packages/layout-element/src/engine/color-registry-engine.ts`
+  * `packages/layout-element/src/resource/color-registry.ts`
+* **정확한 메서드 계약 (`ColorRegistryEngine`)**:
+  * `init(colorSet: CMYKColorSet): void`
+  * `get(name: string): CMYKColor` (기존 호환 — 레거시·Base·Tint·MixedInk 모두 유효 CMYK 0–255 반환)
+  * `getCSSColor(name: string, tint?: number): string`
+    * `[None]` → `'transparent'`
+    * `[Paper]` → `'#FFFFFF'`
+    * `[Registration]` → `'#000000'` (tint < 100이면 백지 보간 회색)
+    * `BaseColorSwatch` (`colorModel === 'lab'`): D50→sRGB 변환 후 `applyTintToRgb(..., tint ?? 100)` → `#RRGGBB`.
+    * `BaseColorSwatch` (`colorModel === 'cmyk'`): `cmykToRgb` 후 `applyTintToRgb(..., tint ?? 100)` → `#RRGGBB`.
+    * `TintColorSwatch`: 부모의 `#RRGGBB`에 `effectiveTint = (swatch.tint * (tint ?? 100)) / 100` 적용.
+    * `MixedInkColorSwatch`: 각 성분의 대표 RGB와 `comp.tint * ((tint ?? 100) / 100)`을 `blendSubtractiveInksToRgb`로 합성 → `#RRGGBB`.
+  * `getPrintColorSpec(name: string, options?: { tint?: number; overprint?: boolean; isTextOrLine?: boolean; inkManager?: InkManagerConfig }): PrintColorSpec`:
+    * `[None]` → `{ kind: 'none' }`, `[Paper]` → `{ kind: 'paper' }`, `[Registration]` → `{ kind: 'registration', tint, overprint }`.
+    * `BaseColorSwatch`:
+      * `process`: CMYK 각 채널에 `tint / 100` 스케일링. `[Black]` 자동 오버프린트 판정: `overprint === undefined && inkManager?.overprintBlack100 !== false && isTextOrLine === true && isPureK100(cmyk) && effectiveTint === 100` → `overprint: true, overprintMode: inkManager?.defaultOverprintMode ?? 1`.
+      * `spot`: `{ kind: 'spot', spotName: swatch.spotName ?? name, tint: effectiveTint, alternate, inkType, solidity, overprint }`.
+    * `TintColorSwatch`: 부모 해소 후 `effectiveTint = (swatch.tint * (localTint ?? 100)) / 100`.
+    * `MixedInkColorSwatch`: 각 성분별 `tint = (comp.tint * (localTint ?? 100)) / 100`으로 `kind: 'devicen'` 생성(단, `localTint === 0`이면 0% 채널 유지).
+  * `isSpot(name: string): boolean`
+  * `getSwatch(name: string): BaseColorSwatch | TintColorSwatch | MixedInkColorSwatch | undefined`
+  * `getOpacityHex(opacity: number): string` (기존 유지)
+* **필수 테스트 (`color-resolver.test.ts`)**:
+  * `ColorRegistry` vs `ColorRegistryEngineImpl` 전 케이스(레거시, Spot CMYK, Spot Lab, Tint×LocalTint, MixedInk×LocalTint, `[None]`/`[Paper]`/`[Black]`/`[Registration]`) 100% 결과 동등성 검증.
+  * `[Black]` 100% 텍스트에서 `overprintBlack100: true` → `overprint: true`, `overprint: false` 명시 오버라이드 → `overprint: false`, `tint: 90` → 자동 오버프린트 미적용 검증.
+
+### WU-SC02-03: 7층 스타일 해석기 · 텍스트/프레임/표 엔진 · 캐시 무효화
+
+* **수정 파일**:
+  * `packages/layout-element/src/engine/style-resolver.ts` — `colorTint`, `colorOverprint`, 장식선별 tint/overprint를 7층 상속 규칙에 추가(`inheritStyleFieldsEqual`에도 포함해 캐시 누락 차단).
+  * `packages/layout-element/src/engine/document-engine.ts` & `page-engine.ts` — `inkManager`를 리소스 컨텍스트로 하위 엔진에 전달.
+  * `packages/layout-element/src/engine/text-frame-engine.ts` — `_computeDecorations()`, 라인/런 스타일 해석, `refreshStyleResources()` 시 tint/overprint/Lab 변경에 따른 증분 캐시 무효화.
+  * `packages/layout-element/src/engine/paragraph-canvas.ts` — Canvas 렌더링 시 `colorRegistry.getCSSColor(colorName, colorTint)` 적용 (`[None]`이면 fill/stroke 생략).
+  * `packages/layout-element/src/engine/paragraph-print.ts` — `PrintPostDataChar`에 `colorSpec`, `outlineColorSpec` 정확히 채우기.
+  * `packages/layout-element/src/engine/frame-engine.ts` — `backgroundColorSpec`, `colorSpec`(테두리/직선) 방출.
+  * `packages/layout-element/src/engine/table-engine.ts` — 셀 배경/테두리/대각선의 `colorSpec` 방출.
+* **필수 테스트**:
+  * `packages/layout-element/src/engine/__tests__/spot-color-engine.test.ts` 신규 작성:
+    * 문단 스타일의 `colorTint: 60` + 인라인 런의 `colorOverprint: true` 7층 상속 검증.
+    * 동일 스와치 이름의 Lab 값만 바꾼 뒤 `refreshStyleResources()` 호출 시 캐시가 무효화되어 새 hex/PrintColorSpec이 나오는지 검증.
+    * 프레임/표/직선/텍스트/각주 구분선 모두 `printPostData`에 정확한 `colorSpec`이 방출되는지 검증.
+
+### WU-SC02-04: 브라우저 Custom Element 렌더링 연동
+
+* **수정 파일**:
+  * `packages/layout-element/src/components/layout/document.element.ts` (`updateStyleResources(styles, colors, options?: { mixedInkGroups?, inkManager? })`, `omit-when-empty` 직렬화)
+  * `packages/layout-element/src/components/layout/text-frame.element.ts`
+  * `packages/layout-element/src/components/layout/frame.element.ts`
+  * `packages/layout-element/src/components/layout/table.element.ts`
+  * `packages/layout-element/src/components/layout/column.element.ts`
+* **상세 스펙**:
+  * DOM 요소는 오직 `colorRegistry.getCSSColor(name, tint)`만 호출한다(직접 계산 금지).
+  * `backgroundColor === '[None]'`일 때 `backgroundColor` 스타일을 설정하지 않는다.
+  * `overprint === true`인 요소에는 `data-overprint="true"` 속성 부여.
+
+### WU-SC02-05: 문서 전역 스와치 참조 재기록기 · `EditManager` · `book-sync`
+
+* **신규 파일**:
+  * `packages/layout-element/src/engine/color-references.ts`
+  * `packages/layout-element/src/engine/color-references.test.ts`
+* **수정 파일**:
+  * `packages/layout-element/src/engine/book-sync.ts` (`planColors`가 확장 스와치 구조 깊은 비교, `mixedInkGroups`·`inkManager` 동기화 지원)
+  * `packages/layout-element/src/edit/edit-manager.ts` (`clearParagraphStyleOverrides`, `clearCharacterStyleOverrides`, `extractStyleOverrideForRedefine`에 `tint`/`overprint` 필드 포함)
+  * `packages/layout-element/src/engine/document-normalize.ts` (`tint === 100`, `overprint === false` 기본값 생략 정규화)
+* **정확한 구현 계약 (`color-references.ts`)**:
+  * 문서 내 **모든 색상 참조 경로 14곳**을 단일 순회기로 방문:
+     1. `DocumentData.textStyle` (4개 색 필드)
+     2. `PageData.textStyle` (4개)
+     3. `MasterPage.textStyle` 및 마스터 프레임
+     4. `NamedStyleDefinition.textStyle` (4개)
+     5. `Story.paragraphs[].textStyle` 및 `Story.content[].textInlineStyle`
+     6. `FrameData.backgroundColor` / `borderColor` / `lineStyle.strokeColor`
+     7. `TextFrameData.textStyle` / `paragraphs[]` / `content[]` / `columnRule.color`
+     8. `TableData.borders.h[][]` / `borders.v[][]`
+     9. `TableCellData.backgroundColor` / `diagonalColor` 및 셀 내부 프레임 재귀
+    10. `FootnoteOptions.rule.color` / `EndnoteOptions.rule.color`
+    11. `DocumentData.colors`의 `TintColorSwatch.parentName`
+    12. `DocumentData.colors`의 `MixedInkColorSwatch.components[].name`
+    13. `DocumentData.mixedInkGroups[].inks[].name`
+    14. `DocumentData.inkManager.inks` 키 및 `aliasTo`
+  * 제공 함수:
+    * `renameColorInDocumentData(doc, from, to): DocumentData`
+    * `replaceColorInDocumentData(doc, from, to): DocumentData` (삭제 시 치환 — `from` 키 제거, `from`을 참조하던 모든 곳을 `to`로 교체; `to`가 Process이고 `from`을 참조하던 MixedInk가 있으면 중복 채널 병합 또는 유효성 정리)
+    * `mergeColorsInDocumentData(doc, sourceNames, targetName): DocumentData`
+    * `findUnusedSwatches(doc): string[]` (시스템 예약 스와치 4종 제외, Tint/MixedInk가 참조하는 부모는 사용 중으로 간주)
+    * `countSwatchReferences(doc, name): number` (삭제 확인 다이얼로그 표시용)
+* **필수 테스트 (`color-references.test.ts`)**:
+  * 위 14개 참조 위치 전부에서 `rename`, `replace`, `merge`, `findUnusedSwatches`, `countSwatchReferences` 동작 검증.
+  * 연쇄 이름 변경 `A → B → C` 검증.
+
+---
+
+## 4. 검증 게이트 (G2)
+
+```bash
+cd packages/layout-element
+pnpm tsc --noEmit
+pnpm vitest run src/engine/color-resolver.test.ts src/engine/color-references.test.ts src/engine/__tests__/spot-color-engine.test.ts src/engine/book-sync.test.ts src/engine/long-doc-byte-identity.test.ts
+node scripts/verify-engine-dom-free.mjs
+node scripts/verify-canvas-parity.mjs
+```
+
+---
+
+## 5. 금지 사항 (DO NOT)
+
+1. 사용자 승인 없이 `packages/layout-element/`를 수정하거나 `dist/`를 빌드하지 않는다.
+2. `getCSSColor(name, tint)`를 `#RRGGBB + opacityHex`로 구현하지 않는다(Tint는 불투명 망점).
+3. `src/engine/` 내부에서 `window`, `document`, DOM API를 참조하지 않는다.
+4. 기존 CMYK 문서의 직렬화 결과에 `kind: 'base'`, `tint: 100`, `overprint: false` 같은 기본값 키를 추가해 byte-identity를 깨뜨리지 않는다.
