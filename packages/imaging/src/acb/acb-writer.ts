@@ -208,14 +208,6 @@ const assertStringField = (value: unknown, fieldName: string): string => {
 };
 
 /**
- * Validates an entry's channel container is an object.
- *
- * @param channels - Candidate channels value.
- * @param entryName - Entry name for diagnostics.
- * @returns Channels as an untyped record for field-by-field validation.
- * @throws {AcbError} `INVALID_CHANNEL_VALUE` when the container is missing or malformed.
- */
-/**
  * Preserves a parsed `$$$/...=` localization key only when its extracted
  * display value still matches the caller's display string. If the caller
  * edited the display field, the updated display string is emitted instead of
@@ -255,6 +247,14 @@ const resolveEntryName = (entry: { name: unknown; isSpacer?: boolean }): string 
   return name;
 };
 
+/**
+ * Validates an entry's channel container is an object.
+ *
+ * @param channels - Candidate channels value.
+ * @param entryName - Entry name for diagnostics.
+ * @returns Channels as an untyped record for field-by-field validation.
+ * @throws {AcbError} `INVALID_CHANNEL_VALUE` when the container is missing or malformed.
+ */
 const asChannelRecord = (channels: unknown, entryName: string): Record<string, unknown> => {
   if (typeof channels !== 'object' || channels === null) {
     throw new AcbError('INVALID_CHANNEL_VALUE', `Entry "${entryName}" has no channel object`);
