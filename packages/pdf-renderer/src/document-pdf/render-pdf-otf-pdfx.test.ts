@@ -304,6 +304,46 @@ describe('WU-OTF-06: renderPdf OTF (CFF) PDF/X-4 · PDF/X-1a E2E', () => {
     })).rejects.toThrow(/Unsupported font collection \(\.ttc\/\.otc\) for family "TestCollection"/);
   });
 
+  it('renders multiple OTF fonts when one registered OTF is unused in PDF/X-4', async () => {
+    const intent = await makeIntent();
+    const usedOtf = buildMinimalCidKeyedOtf();
+    const unusedOtf = buildMinimalCidKeyedOtf();
+    const outputDir = await makeOutputDir('render-otf-x4-unused-');
+    const result = await renderPdf({
+      outputDir,
+      fonts: [makeFontEntry(usedOtf, 'UsedOtf'), makeFontEntry(unusedOtf, 'UnusedOtf')],
+      realImages: new Map(),
+      pdfx: { outputIntent: intent, documentTitle: 'otf-unused', documentKey: 'otf-unused@1' },
+      pages: makePages('A가', 'UsedOtf')(),
+    });
+    expect(result.pageCount).toBe(1);
+    const report = await validatePdfx4(result.finalPdfPath);
+    expect(report.violations).toEqual([]);
+    expect(report.passed).toBe(true);
+  });
+
+  it('renders PDF/X-4 when missingGlyphPolicy skip removes every glyph from an OTF page', async () => {
+    const intent = await makeIntent();
+    const otf = buildMinimalCidKeyedOtf();
+    const outputDir = await makeOutputDir('render-otf-x4-skipall-');
+    const result = await renderPdf({
+      outputDir,
+      fonts: [makeFontEntry(otf)],
+      realImages: new Map(),
+      pdfx: {
+        outputIntent: intent,
+        documentTitle: 'otf-skip-all',
+        documentKey: 'otf-skip-all@1',
+        missingGlyphPolicy: 'skip',
+      },
+      pages: makePages('XYZ')(),
+    });
+    expect(result.pageCount).toBe(1);
+    const report = await validatePdfx4(result.finalPdfPath);
+    expect(report.violations).toEqual([]);
+    expect(report.passed).toBe(true);
+  });
+
   const realFontTest = TEST_OTF_FONT_PATH !== undefined && TEST_OTF_FONT_PATH.trim().length > 0
     ? it
     : it.skip;

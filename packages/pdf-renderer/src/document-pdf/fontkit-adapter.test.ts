@@ -273,3 +273,71 @@ describe('WU-FKH-04: fontkit metrics invariants', () => {
     expect(metrics[0]?.width).toBeCloseTo(metrics[1]?.width ?? Number.NaN, 6);
   });
 });
+
+describe('WU-FKE-01: empty CFF subset guard and writable codePoints view', () => {
+  it('prevents RangeError for an empty CFF subset and emits a valid CFF v1 stream', async () => {
+    const font = pdfLibFontkit.create(buildMinimalCidKeyedOtf()) as unknown as {
+      createSubset: () => {
+        encodeStream?: () => Readable;
+        glyphs?: unknown[];
+        includeGlyph?: (glyph: number) => number;
+      };
+    };
+    const subset = font.createSubset();
+    expect(subset.glyphs?.length).toBe(1);
+    const stream = subset.encodeStream?.();
+    expect(stream).toBeInstanceOf(Readable);
+    if (stream === undefined) throw new Error('expected encodeStream()');
+    const bytes = await collectStream(stream);
+    expect(bytes[0]).toBe(1);
+    expect(bytes[2] ?? 0).toBeGreaterThanOrEqual(4);
+    const offSize = bytes[3] ?? 0;
+    expect(offSize).toBeGreaterThanOrEqual(1);
+    expect(offSize).toBeLessThanOrEqual(4);
+  });
+
+  it('does not force includeGlyph(1) for a non-empty CFF subset', async () => {
+    let includeCalls = 0;
+    const subset = {
+      glyphs: [0, 2],
+      includeGlyph: () => {
+        includeCalls += 1;
+        return 1;
+      },
+      encode: () => Uint8Array.from([1, 0, 4, 4]),
+    };
+    const wrapped = attachEncodeStream(subset, { isCff: true, numGlyphs: 3 });
+    const bytes = await collectStream(wrapped.encodeStream());
+    expect(Array.from(bytes)).toEqual([1, 0, 4, 4]);
+    expect(includeCalls).toBe(0);
+  });
+
+  it('does not force includeGlyph(1) for an empty non-CFF (TrueType) subset', async () => {
+    let includeCalls = 0;
+    const subset = {
+      glyphs: [0],
+      includeGlyph: () => {
+        includeCalls += 1;
+        return 1;
+      },
+      encode: () => Uint8Array.from([0, 1, 0, 0]),
+    };
+    const wrapped = attachEncodeStream(subset, { isCff: false, numGlyphs: 3 });
+    await collectStream(wrapped.encodeStream());
+    expect(includeCalls).toBe(0);
+  });
+
+  it('keeps codePoints view writable without mutating the underlying cached glyph', () => {
+    const cachedGlyph = { id: 28, advanceWidth: 500, codePoints: [] as number[] };
+    const facade = createPdfLibFontkit({ create: () => ({ getGlyph: () => cachedGlyph }) });
+    const font = facade.create(Uint8Array.from([0])) as unknown as {
+      getGlyph: (glyphId: number, codePoints?: number[]) => { codePoints: number[] };
+    };
+    font.getGlyph(28);
+    const view = font.getGlyph(28, [97]);
+    expect(view.codePoints).toEqual([97]);
+    view.codePoints = [98];
+    expect(view.codePoints).toEqual([98]);
+    expect(cachedGlyph.codePoints).toEqual([]);
+  });
+});

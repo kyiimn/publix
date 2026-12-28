@@ -17,6 +17,16 @@ type PdfLibFontkit = Parameters<PDFDocument['registerFontkit']>[0];
 type FontkitSubsetLike = {
   encode: () => Uint8Array;
   encodeStream?: () => Readable;
+  glyphs?: unknown[];
+  includeGlyph?: (glyph: number | FontkitGlyphLike) => number;
+};
+
+/** Optional metadata passed from the parent font to {@link attachEncodeStream}. */
+export type AttachEncodeStreamOptions = {
+  /** Whether the parent font is CFF/OpenType-CFF (`CFF ` table present). */
+  isCff?: boolean;
+  /** Total glyph count of the parent font (`font.numGlyphs`). */
+  numGlyphs?: number;
 };
 
 type FontkitGlyphLike = {
@@ -30,6 +40,7 @@ type FontkitFontLike = {
   getGlyph?: (glyphId: number, codePoints?: number[]) => FontkitGlyphLike | null | undefined;
   fonts?: unknown[];
   cff?: unknown;
+  numGlyphs?: number;
 };
 
 type FontkitBacking = {
@@ -39,14 +50,37 @@ type FontkitBacking = {
 const WRAPPED_MARKER = Symbol('pdfLibFontkitWrapped');
 
 /**
+ * Prevents `foliojs/fontkit#232`: `CFFSubset.encode()` throws
+ * `RangeError [ERR_OUT_OF_RANGE]` (`writeUInt8(-1)`) when encoding a CFF subset
+ * that contains only GID 0 (`.notdef`) with zero user glyphs (e.g. an unused
+ * OTF font embedded in a chunk or all glyphs skipped).
+ *
+ * Including GID 1 produces a valid 2-glyph CFF stream without affecting
+ * non-empty subsets or TrueType fonts.
+ */
+const ensureNonEmptyCffSubset = (
+  subset: FontkitSubsetLike,
+  options?: AttachEncodeStreamOptions,
+): void => {
+  if (options?.isCff !== true) return;
+  if ((options.numGlyphs ?? 0) <= 1) return;
+  if (!Array.isArray(subset.glyphs) || subset.glyphs.length > 1) return;
+  if (typeof subset.includeGlyph === 'function') {
+    subset.includeGlyph(1);
+  }
+};
+
+/**
  * Ensures a `fontkit@2.x` subset object exposes `encodeStream()` for `pdf-lib@1.17.1`.
  *
  * @param subset - Subset instance returned by `font.createSubset()`.
+ * @param options - Optional CFF/glyph-count metadata for the empty-subset guard.
  * @returns The same subset instance with an `encodeStream()` method.
  * @throws This function does not throw.
  */
 export const attachEncodeStream = <T extends FontkitSubsetLike>(
   subset: T,
+  options?: AttachEncodeStreamOptions,
 ): T & { encodeStream: () => Readable } => {
   if (typeof subset.encodeStream === 'function') {
     return subset as T & { encodeStream: () => Readable };
@@ -62,6 +96,7 @@ export const attachEncodeStream = <T extends FontkitSubsetLike>(
           if (emitted) return;
           emitted = true;
           try {
+            ensureNonEmptyCffSubset(subset, options);
             const bytes = subset.encode();
             this.push(bytes);
             this.push(null);
@@ -98,7 +133,7 @@ const withCodePoints = <T extends FontkitGlyphLike>(
     value: [...codePoints],
     enumerable: true,
     configurable: true,
-    writable: false,
+    writable: true,
   },
 }) as T;
 
@@ -127,13 +162,15 @@ const wrapFontObject = <T>(font: T): T => {
 
   const origCreateSubset = record.createSubset;
   if (typeof origCreateSubset === 'function') {
+    const isCff = record['CFF '] !== undefined || record.cff !== undefined;
+    const numGlyphs = typeof record.numGlyphs === 'number' ? record.numGlyphs : 0;
     Object.defineProperty(record, 'createSubset', {
       configurable: true,
       enumerable: false,
       writable: true,
       value(this: FontkitFontLike) {
         const subset = origCreateSubset.call(this);
-        return attachEncodeStream(subset);
+        return attachEncodeStream(subset, { isCff, numGlyphs });
       },
     });
   }
