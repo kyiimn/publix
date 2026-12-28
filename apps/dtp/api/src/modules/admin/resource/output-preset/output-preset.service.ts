@@ -16,7 +16,9 @@ import { throwPrismaAsHttpError } from "@/lib/db-error";
 import {
   assertPresetFieldConflicts,
   DEFAULT_LIMIT,
+  normalizeDtpPdfx1aVersionValue,
   type CreateOutputPresetRequest,
+  type DtpPdfx1aVersion,
   type OutputPresetListQuery,
   type OutputPresetResponse,
   type OutputTarget,
@@ -129,23 +131,49 @@ const normalizeSpotColorPolicy = (
 };
 
 /**
+ * Validates and normalizes a raw `pdfx1a_version` DB column value.
+ * Legacy `null` / `undefined` values normalize to `null`; unknown non-null
+ * strings are rejected loudly with HTTP 500 instead of silently downgrading.
+ *
+ * @param raw - Raw `pdfx1a_version` DB value.
+ * @param uid - Owning OutputPreset UID for error context.
+ * @returns Normalized {@link DtpPdfx1aVersion} or `null`.
+ * @throws {HttpError} 500 `INTERNAL_ERROR` when `raw` is an unknown non-null string.
+ */
+const normalizePdfx1aVersion = (
+  raw: string | null | undefined,
+  uid: string,
+): DtpPdfx1aVersion | null => {
+  try {
+    return normalizeDtpPdfx1aVersionValue(raw, `uid=${uid}`);
+  } catch (error) {
+    logger.error("Unsupported pdfx1aVersion value in DB", { uid, raw });
+    throw new HttpError(500, formatErrorMessage(error), ErrorCode.INTERNAL_ERROR);
+  }
+};
+
+/**
  * Formats a Prisma `OutputPreset` row into an API response, normalizing legacy
  * `null` columns to `NONE` / `convert-to-process` while preserving raw
  * `pdfx4OutputIntent` strings when `pdfStandard === 'PDFX4'` or `'PDFX1A'` so
- * clients can warn about unknown stored values. The PDF/X-1a flatten fields are
- * preserved only for `'PDFX1A'` and cleared to `null` otherwise.
+ * clients can warn about unknown stored values. The PDF/X-1a version and
+ * flatten fields are preserved only for `'PDFX1A'` and cleared to `null`
+ * otherwise.
  *
  * @param preset - Prisma `OutputPreset` record.
  * @returns Normalized {@link OutputPresetResponse}.
- * @throws {HttpError} 500 when the stored `pdfStandard` or `spotColorPolicy` value is invalid.
+ * @throws {HttpError} 500 when the stored `pdfStandard`, `spotColorPolicy`, or
+ *   `pdfx1aVersion` value is invalid.
  */
 export const formatOutputPreset = (preset: OutputPreset): OutputPresetResponse => {
   const pdfStandard = normalizePdfStandard(preset.pdfStandard, preset.uid);
   const rawSpotColorPolicy = normalizeSpotColorPolicy(preset.spotColorPolicy, preset.uid);
+  const rawPdfx1aVersion = normalizePdfx1aVersion(preset.pdfx1aVersion, preset.uid);
   const isPdfx = pdfStandard === "PDFX4" || pdfStandard === "PDFX1A";
   const pdfx4OutputIntent = isPdfx ? (preset.pdfx4OutputIntent ?? null) : null;
   const spotColorPolicy: SpotColorPolicySetting =
     isPdfx ? rawSpotColorPolicy : "convert-to-process";
+  const pdfx1aVersion = pdfStandard === "PDFX1A" ? rawPdfx1aVersion : null;
   const pdfx1aFlattenDpi = pdfStandard === "PDFX1A" ? (preset.pdfx1aFlattenDpi ?? null) : null;
   const pdfx1aFlattenQuality = pdfStandard === "PDFX1A" ? (preset.pdfx1aFlattenQuality ?? null) : null;
   return {
@@ -163,6 +191,7 @@ export const formatOutputPreset = (preset: OutputPreset): OutputPresetResponse =
     pdfStandard,
     pdfx4OutputIntent,
     spotColorPolicy,
+    pdfx1aVersion,
     pdfx1aFlattenDpi,
     pdfx1aFlattenQuality,
     createdAt: preset.createdAt.toISOString(),
@@ -247,6 +276,7 @@ export class OutputPresetService {
     const pdfx4OutputIntent = isPdfx ? (dto.pdfx4OutputIntent ?? null) : null;
     const spotColorPolicy: SpotColorPolicySetting =
       isPdfx && dto.spotColorPolicy === "preserve" ? "preserve" : "convert-to-process";
+    const pdfx1aVersion = pdfStandard === "PDFX1A" ? (dto.pdfx1aVersion ?? null) : null;
     const pdfx1aFlattenDpi = pdfStandard === "PDFX1A" ? (dto.pdfx1aFlattenDpi ?? null) : null;
     const pdfx1aFlattenQuality = pdfStandard === "PDFX1A" ? (dto.pdfx1aFlattenQuality ?? null) : null;
     assertValidOutputPresetState({
@@ -273,6 +303,7 @@ export class OutputPresetService {
           pdfStandard,
           pdfx4OutputIntent,
           spotColorPolicy,
+          pdfx1aVersion,
           pdfx1aFlattenDpi,
           pdfx1aFlattenQuality,
           ...(pdfTarget !== undefined && { pdfTarget }),
@@ -332,6 +363,12 @@ export class OutputPresetService {
       if (nextStandard === "NONE") {
         nextIntent = null;
       }
+      const nextPdfx1aVersion: DtpPdfx1aVersion | null =
+        nextStandard === "PDFX1A"
+          ? dto.pdfx1aVersion !== undefined
+            ? dto.pdfx1aVersion
+            : normalizePdfx1aVersion(existingRow.pdfx1aVersion, uid)
+          : null;
       const nextFlattenDpi: number | null =
         nextStandard === "PDFX1A"
           ? dto.pdfx1aFlattenDpi !== undefined
@@ -371,6 +408,7 @@ export class OutputPresetService {
             pdfStandard: existingRow.pdfStandard ?? null,
             pdfx4OutputIntent: existingRow.pdfx4OutputIntent ?? null,
             spotColorPolicy: existingRow.spotColorPolicy ?? null,
+            pdfx1aVersion: existingRow.pdfx1aVersion ?? null,
             pdfx1aFlattenDpi: existingRow.pdfx1aFlattenDpi ?? null,
             pdfx1aFlattenQuality: existingRow.pdfx1aFlattenQuality ?? null,
             updatedAt: existingRow.updatedAt,
@@ -382,10 +420,11 @@ export class OutputPresetService {
             ...(dto.enableTiff !== undefined && { enableTiff: dto.enableTiff }),
             ...(dto.enableCropMarks !== undefined && { enableCropMarks: dto.enableCropMarks }),
             ...(dto.enableBleedMarks !== undefined && { enableBleedMarks: dto.enableBleedMarks }),
-            ...((dto.pdfStandard !== undefined || dto.pdfx4OutputIntent !== undefined || dto.spotColorPolicy !== undefined || dto.pdfx1aFlattenDpi !== undefined || dto.pdfx1aFlattenQuality !== undefined) && {
+            ...((dto.pdfStandard !== undefined || dto.pdfx4OutputIntent !== undefined || dto.spotColorPolicy !== undefined || dto.pdfx1aVersion !== undefined || dto.pdfx1aFlattenDpi !== undefined || dto.pdfx1aFlattenQuality !== undefined) && {
               pdfStandard: nextStandard,
               pdfx4OutputIntent: nextIntent,
               spotColorPolicy: nextPolicy,
+              pdfx1aVersion: nextPdfx1aVersion,
               pdfx1aFlattenDpi: nextFlattenDpi,
               pdfx1aFlattenQuality: nextFlattenQuality,
             }),

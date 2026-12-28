@@ -63,13 +63,21 @@ export const formatEnabledFlags = (
  * @throws This function does not throw.
  */
 const formatPdfStandard = (
-  preset: Pick<OutputPresetResponse, 'pdfStandard' | 'pdfx4OutputIntent' | 'spotColorPolicy'>,
-): string =>
-  formatPdfStandardDisplay({
+  preset: Pick<
+    OutputPresetResponse,
+    'pdfStandard' | 'pdfx4OutputIntent' | 'spotColorPolicy' | 'pdfx1aVersion'
+  >,
+): string => {
+  const base = formatPdfStandardDisplay({
     pdfStandard: preset.pdfStandard,
     pdfx4OutputIntent: preset.pdfx4OutputIntent,
     spotColorPolicy: preset.spotColorPolicy,
   });
+  if (preset.pdfStandard === 'PDFX1A' && preset.pdfx1aVersion === '2003') {
+    return base.replace(/^PDF\/X-1a:2001/, 'PDF/X-1a:2003');
+  }
+  return base;
+};
 
 /** Column definitions for the output preset data table. */
 export const columns: ColumnDef<OutputPresetResponse>[] = [

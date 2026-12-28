@@ -12,6 +12,7 @@ import {
   spotColorPolicySchema,
 } from "@publix/dto";
 import { outputJobStatusSchema } from "../edition/edition.enum.js";
+import { dtpPdfx1aVersionSchema } from "../resource/resource.schema.js";
 import { paginationSchema } from "../shared/pagination.schema.js";
 
 /** Print mark flags accepted by async PDF export endpoints. */
@@ -78,10 +79,11 @@ export const exportPdfx4Schema = z
     }
   });
 
-/** PDF/X-1a:2001 options accepted by async document/book PDF export endpoints. */
+/** PDF/X-1a (2001 / 2003) options accepted by async document/book PDF export endpoints. */
 export const exportPdfx1aSchema = z
   .object({
     outputIntent: pdfx1aOutputIntentPresetIdSchema,
+    version: dtpPdfx1aVersionSchema.optional(),
     spotColorPolicy: spotColorPolicySchema.optional(),
     assumeSrgbForUntaggedRgb: z.boolean().optional(),
     rejectLegacyAi: z.boolean().optional(),
@@ -104,6 +106,7 @@ export const exportPdfx1aSchema = z
  * Client request output options accepted by async document/book PDF export endpoints.
  *
  * `pdfx4` and `pdfx1a` are mutually exclusive: supplying both is a schema error.
+ * `pdfx1a` supports PDF/X-1a (2001 / 2003) editions.
  */
 export const exportPdfRequestOptionsSchema = z
   .object({

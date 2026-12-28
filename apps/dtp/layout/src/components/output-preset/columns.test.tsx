@@ -29,6 +29,7 @@ const makePreset = (
   pdfStandard: 'NONE',
   pdfx4OutputIntent: null,
   spotColorPolicy: 'convert-to-process',
+  pdfx1aVersion: null,
   pdfx1aFlattenDpi: null,
   pdfx1aFlattenQuality: null,
   createdAt: '2026-12-27T00:00:00.000Z',
@@ -65,6 +66,14 @@ describe('output-preset columns', () => {
             pdfx4OutputIntent: null,
             spotColorPolicy: 'convert-to-process',
           }),
+          makePreset({
+            uid: '44444444-4444-4444-8444-444444444444',
+            name: 'X1A 2003 프리셋',
+            pdfStandard: 'PDFX1A',
+            pdfx1aVersion: '2003',
+            pdfx4OutputIntent: 'fogra39',
+            spotColorPolicy: 'preserve',
+          }),
         ]}
         hidePagination
       />,
@@ -73,16 +82,21 @@ describe('output-preset columns', () => {
     const x1aRow = screen.getByText('X1A 프리셋').closest('tr');
     const x4Row = screen.getByText('X4 프리셋').closest('tr');
     const noneRow = screen.getByText('NONE 프리셋').closest('tr');
+    const x1a2003Row = screen.getByText('X1A 2003 프리셋').closest('tr');
     expect(x1aRow).not.toBeNull();
     expect(x4Row).not.toBeNull();
     expect(noneRow).not.toBeNull();
-    if (x1aRow === null || x4Row === null || noneRow === null) return;
+    expect(x1a2003Row).not.toBeNull();
+    if (x1aRow === null || x4Row === null || noneRow === null || x1a2003Row === null) return;
 
     const fograLabel = PDF_OUTPUT_INTENT_PRESET_LABELS.fogra39;
     const preserveLabel = SPOT_COLOR_POLICY_LABELS.preserve;
     const convertLabel = SPOT_COLOR_POLICY_LABELS['convert-to-process'];
     expect(
       within(x1aRow).getByText(`PDF/X-1a:2001 (${fograLabel}, ${preserveLabel})`),
+    ).toBeTruthy();
+    expect(
+      within(x1a2003Row).getByText(`PDF/X-1a:2003 (${fograLabel}, ${preserveLabel})`),
     ).toBeTruthy();
     expect(
       within(x4Row).getByText(`PDF/X-4 (${fograLabel}, ${convertLabel})`),

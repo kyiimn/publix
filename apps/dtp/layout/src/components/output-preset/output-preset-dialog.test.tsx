@@ -56,6 +56,7 @@ const baseForm = (): OutputPresetForm => ({
   pdfStandard: 'NONE',
   pdfx4OutputIntent: null,
   spotColorPolicy: 'convert-to-process',
+  pdfx1aVersion: '2001',
   pdfx1aFlattenDpi: '',
   pdfx1aFlattenQuality: '',
 });
@@ -280,6 +281,7 @@ const makePresetResponse = (
   pdfStandard: 'PDFX4',
   pdfx4OutputIntent: 'fogra39',
   spotColorPolicy: 'preserve',
+  pdfx1aVersion: null,
   pdfx1aFlattenDpi: null,
   pdfx1aFlattenQuality: null,
   createdAt: '2026-12-24T00:00:00.000Z',
@@ -1281,6 +1283,129 @@ describe('OutputPresetDialog — PDF/X-1a UI', () => {
     expect((screen.getByLabelText('평탄화 품질(%)') as HTMLInputElement).value).toBe('');
     expect(document.getElementById('preset-pdfx1aFlattenDpi-error')).toBeNull();
     expect(document.getElementById('preset-pdfx1aFlattenQuality-error')).toBeNull();
+  });
+
+  it('DTP-X1A-06: PDF/X-1a 버전 2003을 선택해 저장하고 수정 로드 시 저장값을 표시한다', async () => {
+    const onSubmit = vi.fn(async (_payload: unknown) => undefined);
+    render(
+      <OutputPresetDialog
+        open
+        onOpenChange={vi.fn()}
+        onSaved={vi.fn()}
+        onLoadData={vi.fn(async () => makePresetResponse())}
+        onSubmit={onSubmit}
+        onDelete={vi.fn(async () => undefined)}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText(/프리셋명/), { target: { value: 'X1A 2003' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: '인쇄 PDF' }));
+    await pickOption('PDF 표준', 'PDF/X-1a:2001');
+    await pickOption('ICC 프로파일', 'FOGRA39 (ISO Coated v2 ECI)');
+    expect(screen.getByRole('combobox', { name: 'PDF/X-1a 버전' }).textContent).toContain(
+      'PDF/X-1a:2001',
+    );
+    await pickOption('PDF/X-1a 버전', 'PDF/X-1a:2003');
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({
+      pdfStandard: 'PDFX1A',
+      pdfx4OutputIntent: 'fogra39',
+      pdfx1aVersion: '2003',
+    });
+
+    cleanup();
+    const onSubmit2 = vi.fn(async (_payload: unknown) => undefined);
+    const fresh = makePresetResponse({
+      pdfStandard: 'PDFX1A',
+      pdfx4OutputIntent: 'fogra39',
+      spotColorPolicy: 'preserve',
+      pdfx1aVersion: '2003',
+    });
+    render(
+      <OutputPresetDialog
+        open
+        preset={fresh}
+        onOpenChange={vi.fn()}
+        onSaved={vi.fn()}
+        onLoadData={vi.fn(async () => fresh)}
+        onSubmit={onSubmit2}
+        onDelete={vi.fn(async () => undefined)}
+      />,
+    );
+    await waitFor(() => {
+      expect(screen.getByRole('combobox', { name: 'PDF/X-1a 버전' }).textContent).toContain(
+        'PDF/X-1a:2003',
+      );
+    });
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    await waitFor(() => expect(onSubmit2).toHaveBeenCalledTimes(1));
+    expect(onSubmit2.mock.calls[0]?.[0]).toMatchObject({
+      pdfStandard: 'PDFX1A',
+      pdfx1aVersion: '2003',
+    });
+  });
+
+  it('DTP-X1A-06: PDFX1A(2003) → PDFX4 → PDFX1A 전환 시 버전을 기본값 2001로 리셋하고 비-PDFX1A 페이로드에서 버전 키를 생략한다', async () => {
+    const fresh = makePresetResponse({
+      pdfStandard: 'PDFX1A',
+      pdfx4OutputIntent: 'fogra39',
+      spotColorPolicy: 'preserve',
+      pdfx1aVersion: '2003',
+    });
+    const onSubmit = vi.fn(async (_payload: unknown) => undefined);
+    render(
+      <OutputPresetDialog
+        open
+        preset={fresh}
+        onOpenChange={vi.fn()}
+        onSaved={vi.fn()}
+        onLoadData={vi.fn(async () => fresh)}
+        onSubmit={onSubmit}
+        onDelete={vi.fn(async () => undefined)}
+      />,
+    );
+    await waitFor(() => {
+      expect(screen.getByRole('combobox', { name: 'PDF/X-1a 버전' }).textContent).toContain(
+        'PDF/X-1a:2003',
+      );
+    });
+    await pickOption('PDF 표준', 'PDF/X-4');
+    expect(screen.queryByRole('combobox', { name: 'PDF/X-1a 버전' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    const x4Payload = onSubmit.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(x4Payload.pdfStandard).toBe('PDFX4');
+    expect('pdfx1aVersion' in x4Payload).toBe(false);
+
+    cleanup();
+    const onSubmit2 = vi.fn(async (_payload: unknown) => undefined);
+    render(
+      <OutputPresetDialog
+        open
+        preset={fresh}
+        onOpenChange={vi.fn()}
+        onSaved={vi.fn()}
+        onLoadData={vi.fn(async () => fresh)}
+        onSubmit={onSubmit2}
+        onDelete={vi.fn(async () => undefined)}
+      />,
+    );
+    await waitFor(() => {
+      expect(screen.getByRole('combobox', { name: 'PDF/X-1a 버전' }).textContent).toContain(
+        'PDF/X-1a:2003',
+      );
+    });
+    await pickOption('PDF 표준', 'PDF/X-4');
+    await pickOption('PDF 표준', 'PDF/X-1a:2001');
+    expect(screen.getByRole('combobox', { name: 'PDF/X-1a 버전' }).textContent).toContain(
+      'PDF/X-1a:2001',
+    );
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    await waitFor(() => expect(onSubmit2).toHaveBeenCalledTimes(1));
+    expect(onSubmit2.mock.calls[0]?.[0]).toMatchObject({
+      pdfStandard: 'PDFX1A',
+      pdfx1aVersion: '2001',
+    });
   });
 
   it('행 전환 및 undefined 평탄화 필드 로드 시 깨끗하게 초기화하고 "undefined"를 렌더링하지 않는다', async () => {

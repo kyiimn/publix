@@ -14,7 +14,12 @@ import {
   type SpotColorPolicySetting,
 } from "@publix/dto";
 import type { OutputPresetResponse } from "../resource/resource.response.js";
-import type { OutputTarget } from "../resource/resource.schema.js";
+import {
+  DTP_PDFX1A_VERSION_INVALID_MESSAGE,
+  isDtpPdfx1aVersion,
+  type DtpPdfx1aVersion,
+  type OutputTarget,
+} from "../resource/resource.schema.js";
 import type {
   ExportPdfOptionsDto,
   ExportPdfx1aDto,
@@ -69,6 +74,24 @@ const validateInheritedFlattenField = (
 };
 
 /**
+ * Validate an inherited PDF/X-1a edition from a stored preset.
+ *
+ * @param value - Stored `pdfx1aVersion` value to inherit.
+ * @returns The validated {@link DtpPdfx1aVersion}.
+ * @throws {HttpError} 422 `PRESET_OPTION_CONFLICT` when not `'2001'` or `'2003'`.
+ */
+const validateInheritedPdfx1aVersion = (value: unknown): DtpPdfx1aVersion => {
+  if (!isDtpPdfx1aVersion(value)) {
+    throw new HttpError(
+      422,
+      DTP_PDFX1A_VERSION_INVALID_MESSAGE,
+      ErrorCode.PRESET_OPTION_CONFLICT,
+    );
+  }
+  return value;
+};
+
+/**
  * Map an output preset and optional request options to the effective job options.
  *
  * Rules:
@@ -84,14 +107,15 @@ const validateInheritedFlattenField = (
  *   `pdfStandard === 'PDFX4'`, its `pdfx4OutputIntent` and `spotColorPolicy`
  *   are used.
  * - `pdfx1a`: mirror of `pdfx4`. Explicit request `pdfx1a` wins and inherits the
- *   preset's `spotColorPolicy`, `flattenDpi`, and `flattenQuality` (when the
- *   preset is `PDFX1A`) for any field omitted from the request; when the preset
- *   stores `null` (or is not `PDFX1A`), omitted flatten fields stay omitted so
- *   the worker applies `env > default`. When the request is omitted and the
- *   preset has `pdfStandard === 'PDFX1A'`, its `pdfx4OutputIntent`,
- *   `spotColorPolicy`, and non-null flatten fields are used. A request `pdfx4`
- *   wins over a `PDFX1A` preset and a request `pdfx1a` wins over a `PDFX4`
- *   preset. Supplying both `pdfx4` and `pdfx1a` is rejected.
+ *   preset's `spotColorPolicy`, `version`, `flattenDpi`, and `flattenQuality`
+ *   (when the preset is `PDFX1A`) for any field omitted from the request; when
+ *   the preset stores `null` (or is not `PDFX1A`), omitted version/flatten
+ *   fields stay omitted so the worker applies `env > default`. When the request
+ *   is omitted and the preset has `pdfStandard === 'PDFX1A'`, its
+ *   `pdfx4OutputIntent`, `spotColorPolicy`, non-null version, and non-null
+ *   flatten fields are used. A request `pdfx4` wins over a `PDFX1A` preset and
+ *   a request `pdfx1a` wins over a `PDFX4` preset. Supplying both `pdfx4` and
+ *   `pdfx1a` is rejected.
  * - `outputMode`: request only (presets have no output-mode field).
  * - `resolvedFromPresetUid`: always the preset's UID.
  *
@@ -101,8 +125,9 @@ const validateInheritedFlattenField = (
  * @throws {HttpError} 422 `PRESET_OPTION_CONFLICT` when the preset uses `PDFX4` /
  *   `PDFX1A` without `enablePressPdf`, with `enableTiff`, with a `null`/unknown
  *   `pdfx4OutputIntent` (and no matching request override), with an invalid
- *   `spotColorPolicy` that would be inherited, or with an out-of-range
- *   `pdfx1aFlattenDpi` / `pdfx1aFlattenQuality` that would be inherited.
+ *   `spotColorPolicy` that would be inherited, with an invalid inherited
+ *   `pdfx1aVersion`, or with an out-of-range `pdfx1aFlattenDpi` /
+ *   `pdfx1aFlattenQuality` that would be inherited.
  *
  * @example
  * ```ts
@@ -204,6 +229,14 @@ export const resolveOutputPresetOptions = (
   let resolvedPdfx1a: ExportPdfx1aDto | undefined;
   if (options?.pdfx1a !== undefined) {
     const policy = options.pdfx1a.spotColorPolicy ?? presetPolicy1a;
+    const version =
+      options.pdfx1a.version !== undefined
+        ? options.pdfx1a.version
+        : presetIsPdfx1a &&
+            preset.pdfx1aVersion !== null &&
+            preset.pdfx1aVersion !== undefined
+          ? validateInheritedPdfx1aVersion(preset.pdfx1aVersion)
+          : undefined;
     const flattenDpi =
       options.pdfx1a.flattenDpi !== undefined
         ? options.pdfx1a.flattenDpi
@@ -232,6 +265,7 @@ export const resolveOutputPresetOptions = (
           : undefined;
     resolvedPdfx1a = {
       outputIntent: options.pdfx1a.outputIntent,
+      ...(version !== undefined && { version }),
       ...(policy !== undefined && { spotColorPolicy: policy }),
       ...(options.pdfx1a.assumeSrgbForUntaggedRgb !== undefined && {
         assumeSrgbForUntaggedRgb: options.pdfx1a.assumeSrgbForUntaggedRgb,
@@ -272,8 +306,13 @@ export const resolveOutputPresetOptions = (
     if (pdfx1aError !== null) {
       throw new HttpError(422, pdfx1aError, ErrorCode.PRESET_OPTION_CONFLICT);
     }
+    const presetVersion =
+      preset.pdfx1aVersion !== null && preset.pdfx1aVersion !== undefined
+        ? validateInheritedPdfx1aVersion(preset.pdfx1aVersion)
+        : undefined;
     resolvedPdfx1a = {
       outputIntent: preset.pdfx4OutputIntent,
+      ...(presetVersion !== undefined && { version: presetVersion }),
       ...(presetPolicy1a !== undefined && { spotColorPolicy: presetPolicy1a }),
       ...(preset.pdfx1aFlattenDpi !== null &&
         preset.pdfx1aFlattenDpi !== undefined && {

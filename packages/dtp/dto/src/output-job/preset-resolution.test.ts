@@ -6,6 +6,10 @@ import {
 import { describe, expect, it } from "vitest";
 import type { OutputPresetResponse } from "../resource/resource.response.js";
 import {
+  DTP_PDFX1A_VERSION_INVALID_MESSAGE,
+  type DtpPdfx1aVersion,
+} from "../resource/resource.schema.js";
+import {
   assertPresetFieldConflicts,
   findUnsupportedPresetFields,
   resolveOutputPresetOptions,
@@ -32,6 +36,7 @@ const makePreset = (
   pdfStandard: "NONE",
   pdfx4OutputIntent: null,
   spotColorPolicy: "convert-to-process",
+  pdfx1aVersion: null,
   pdfx1aFlattenDpi: null,
   pdfx1aFlattenQuality: null,
   createdAt: "2026-01-01T00:00:00.000Z",
@@ -306,6 +311,99 @@ describe("resolveOutputPresetOptions", () => {
     expect("flattenDpi" in (resolved.pdfx1a ?? {})).toBe(false);
   });
 
+  it("inherits pdfx1a.version from a PDFX1A preset and lets an explicit request version override it", () => {
+    const preset = makePreset({
+      pdfStandard: "PDFX1A",
+      pdfx4OutputIntent: "fogra39",
+      spotColorPolicy: "preserve",
+      pdfx1aVersion: "2003",
+    });
+    const inherited = resolveOutputPresetOptions(preset);
+    expect(inherited.pdfx1a?.version).toBe("2003");
+
+    const override = resolveOutputPresetOptions(preset, {
+      pdfx1a: { outputIntent: "fogra39", version: "2001" },
+    });
+    expect(override.pdfx1a?.version).toBe("2001");
+
+    const partial = resolveOutputPresetOptions(preset, {
+      pdfx1a: { outputIntent: "fogra39" },
+    });
+    expect(partial.pdfx1a).toEqual({
+      outputIntent: "fogra39",
+      version: "2003",
+      spotColorPolicy: "preserve",
+    });
+  });
+
+  it("omits pdfx1a.version when a PDFX1A preset stores null and the request omits it", () => {
+    const preset = makePreset({
+      pdfStandard: "PDFX1A",
+      pdfx4OutputIntent: "fogra39",
+      spotColorPolicy: "preserve",
+      pdfx1aVersion: null,
+    });
+    const inherited = resolveOutputPresetOptions(preset);
+    expect("version" in (inherited.pdfx1a ?? {})).toBe(false);
+
+    const partial = resolveOutputPresetOptions(preset, {
+      pdfx1a: { outputIntent: "japan-color-2001-coated" },
+    });
+    expect(partial.pdfx1a).toEqual({
+      outputIntent: "japan-color-2001-coated",
+      spotColorPolicy: "preserve",
+    });
+    expect("version" in (partial.pdfx1a ?? {})).toBe(false);
+  });
+
+  it("does not inherit pdfx1aVersion from NONE or PDFX4 presets for an explicit pdfx1a request", () => {
+    for (const standard of ["NONE", "PDFX4"] as const) {
+      const preset = makePreset({
+        pdfStandard: standard,
+        pdfx4OutputIntent: standard === "PDFX4" ? "fogra39" : null,
+        pdfx1aVersion: "2003",
+      });
+      const resolved = resolveOutputPresetOptions(preset, {
+        pdfx1a: { outputIntent: "fogra39" },
+      });
+      expect(resolved.pdfx1a).toEqual({ outputIntent: "fogra39" });
+      expect("version" in (resolved.pdfx1a ?? {})).toBe(false);
+    }
+  });
+
+  it("throws 422 PRESET_OPTION_CONFLICT when inheriting a corrupt pdfx1aVersion", () => {
+    const corrupt = makePreset({
+      pdfStandard: "PDFX1A",
+      pdfx4OutputIntent: "fogra39",
+      spotColorPolicy: "preserve",
+      pdfx1aVersion: "2005" as unknown as DtpPdfx1aVersion,
+    });
+    for (const options of [
+      undefined,
+      { pdfx1a: { outputIntent: "fogra39" } },
+    ] as const) {
+      try {
+        resolveOutputPresetOptions(
+          corrupt,
+          options as Parameters<typeof resolveOutputPresetOptions>[1],
+        );
+        expect.unreachable("expected HttpError");
+      } catch (error) {
+        expect(error).toBeInstanceOf(HttpError);
+        if (error instanceof HttpError) {
+          expect(error.status).toBe(422);
+          expect(error.code).toBe(ErrorCode.PRESET_OPTION_CONFLICT);
+          expect(error.message).toBe(DTP_PDFX1A_VERSION_INVALID_MESSAGE);
+        }
+      }
+    }
+
+    const overridden = resolveOutputPresetOptions(corrupt, {
+      pdfx1a: { outputIntent: "fogra39", version: "2001" },
+    });
+    expect(overridden.pdfx1a?.version).toBe("2001");
+  });
+
   it("X1A-F03: rejects Gray/RGB OutputIntent presets for PDFX1A preset resolution", () => {
     for (const nonCmykIntent of ["wan-ifra-newspaper26v5-gray", "srgb-iec61966-2-1"]) {
       const preset = makePreset({
@@ -560,6 +658,19 @@ describe("exportPdfOptionsSchema", () => {
     ).toBe(false);
   });
 
+  it("validates pdfx1a.version as 2001 or 2003", () => {
+    expect(
+      exportPdfOptionsSchema.parse({
+        pdfx1a: { outputIntent: "fogra39", version: "2003" },
+      }).pdfx1a,
+    ).toEqual({ outputIntent: "fogra39", version: "2003" });
+    expect(
+      exportPdfOptionsSchema.safeParse({
+        pdfx1a: { outputIntent: "fogra39", version: "2005" },
+      }).success,
+    ).toBe(false);
+  });
+
   it("emits Korean range error messages for invalid flatten fields in exportPdfx1aSchema", () => {
     for (const invalidDpi of [Number.NaN, "300", 71, 2401, 300.5]) {
       const result = exportPdfOptionsSchema.safeParse({
@@ -607,6 +718,7 @@ describe("exportPdfOptionsSchema", () => {
     const pdfx1aPreset = makePreset({
       pdfStandard: "PDFX1A",
       pdfx4OutputIntent: "fogra39",
+      pdfx1aVersion: "2003",
       pdfx1aFlattenDpi: 300,
       pdfx1aFlattenQuality: 100,
     });

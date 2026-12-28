@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { ErrorCode, HttpError } from "@publix/core";
+import { PRESS_TIFF_CONFLICT_MESSAGE } from "@publix/dto";
 import { OutputPresetService } from "./output-preset.service";
 import {
   createOutputPresetSchema,
@@ -25,6 +26,20 @@ import type { z } from "zod";
 const parseOrThrow = <T>(schema: z.ZodType<T>, input: unknown, label: string): T => {
   const result = schema.safeParse(input);
   if (!result.success) {
+    const pressTiffConflict = result.error.issues.find(
+      (issue) =>
+        issue.code === "custom" &&
+        issue.path.length === 1 &&
+        issue.path[0] === "enableTiff" &&
+        issue.message === PRESS_TIFF_CONFLICT_MESSAGE,
+    );
+    if (pressTiffConflict !== undefined) {
+      throw new HttpError(
+        422,
+        PRESS_TIFF_CONFLICT_MESSAGE,
+        ErrorCode.PRESET_OPTION_CONFLICT,
+      );
+    }
     const detail = result.error.issues
       .map((issue) => (issue.path.length > 0 ? `${issue.path.join(".")}: ${issue.message}` : issue.message))
       .join(", ");
@@ -103,6 +118,7 @@ export class OutputPresetController {
           pdfStandard: preset.pdfStandard,
           pdfx4OutputIntent: preset.pdfx4OutputIntent,
           spotColorPolicy: preset.spotColorPolicy,
+          pdfx1aVersion: preset.pdfx1aVersion,
           pdfx1aFlattenDpi: preset.pdfx1aFlattenDpi,
           pdfx1aFlattenQuality: preset.pdfx1aFlattenQuality,
         },
@@ -142,6 +158,7 @@ export class OutputPresetController {
           pdfStandard: preset.pdfStandard,
           pdfx4OutputIntent: preset.pdfx4OutputIntent,
           spotColorPolicy: preset.spotColorPolicy,
+          pdfx1aVersion: preset.pdfx1aVersion,
           pdfx1aFlattenDpi: preset.pdfx1aFlattenDpi,
           pdfx1aFlattenQuality: preset.pdfx1aFlattenQuality,
         },

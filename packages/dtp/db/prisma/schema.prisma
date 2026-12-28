@@ -532,6 +532,7 @@ model OutputPreset {
   pdfStandard         String?  @map("pdf_standard")
   pdfx4OutputIntent   String?  @map("pdfx4_output_intent")
   spotColorPolicy     String?  @map("spot_color_policy")
+  pdfx1aVersion       String?  @map("pdfx1a_version")
   pdfx1aFlattenDpi    Int?     @map("pdfx1a_flatten_dpi")
   pdfx1aFlattenQuality Int?    @map("pdfx1a_flatten_quality")
   createdAt           DateTime @default(now()) @map("created_at")

@@ -22,8 +22,12 @@ import {
   type SpotColorPolicySetting,
 } from '@publix/dto';
 import {
+  DTP_DEFAULT_PDFX1A_VERSION,
+  DTP_PDFX1A_VERSION_OPTIONS,
   createOutputPresetSchema,
+  isDtpPdfx1aVersion,
   type CreateOutputPresetRequest,
+  type DtpPdfx1aVersion,
   type OutputPresetResponse,
   type OutputTarget,
 } from '@publix/dtp-dto';
@@ -79,6 +83,7 @@ export type OutputPresetForm = {
   pdfStandard: PdfStandard;
   pdfx4OutputIntent: PdfOutputIntentPresetId | null;
   spotColorPolicy: SpotColorPolicySetting;
+  pdfx1aVersion: DtpPdfx1aVersion;
   pdfx1aFlattenDpi: string;
   pdfx1aFlattenQuality: string;
 };
@@ -118,6 +123,7 @@ const emptyForm = (): OutputPresetForm => ({
   pdfStandard: 'NONE',
   pdfx4OutputIntent: null,
   spotColorPolicy: 'convert-to-process',
+  pdfx1aVersion: DTP_DEFAULT_PDFX1A_VERSION,
   pdfx1aFlattenDpi: '',
   pdfx1aFlattenQuality: '',
 });
@@ -197,6 +203,7 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   pdfStandard: 'PDF 표준',
   pdfx4OutputIntent: 'ICC 프로파일',
   spotColorPolicy: '특별색 정책',
+  pdfx1aVersion: 'PDF/X-1a 버전',
   pdfx1aFlattenDpi: '평탄화 해상도(DPI)',
   pdfx1aFlattenQuality: '평탄화 품질(%)',
   enablePressPdf: '인쇄 PDF',
@@ -253,6 +260,7 @@ export const buildOutputPresetPayload = (form: OutputPresetForm): PresetPayloadR
     pdfx4OutputIntent: isPdfx ? form.pdfx4OutputIntent : null,
     spotColorPolicy: isPdfx ? form.spotColorPolicy : 'convert-to-process',
     ...(form.pdfStandard === 'PDFX1A' && {
+      pdfx1aVersion: form.pdfx1aVersion,
       pdfx1aFlattenDpi: parseFlattenInt(form.pdfx1aFlattenDpi),
       pdfx1aFlattenQuality: parseFlattenInt(form.pdfx1aFlattenQuality),
     }),
@@ -567,6 +575,10 @@ export const OutputPresetDialog = ({
                     : null
                 : null,
             spotColorPolicy: isPdfx ? fresh.spotColorPolicy : 'convert-to-process',
+            pdfx1aVersion:
+              fresh.pdfStandard === 'PDFX1A' && isDtpPdfx1aVersion(fresh.pdfx1aVersion)
+                ? fresh.pdfx1aVersion
+                : DTP_DEFAULT_PDFX1A_VERSION,
             pdfx1aFlattenDpi:
               fresh.pdfStandard === 'PDFX1A' &&
               fresh.pdfx1aFlattenDpi !== null &&
@@ -680,6 +692,7 @@ export const OutputPresetDialog = ({
   const nameErrors = fieldErrors['name'];
   const pdfStandardErrors = fieldErrors['pdfStandard'];
   const intentErrors = fieldErrors['pdfx4OutputIntent'];
+  const pdfx1aVersionErrors = fieldErrors['pdfx1aVersion'];
   const flattenDpiErrors = fieldErrors['pdfx1aFlattenDpi'];
   const flattenQualityErrors = fieldErrors['pdfx1aFlattenQuality'];
 
@@ -773,6 +786,7 @@ export const OutputPresetDialog = ({
                           next.delete('pdfStandard');
                           next.delete('pdfx4OutputIntent');
                           next.delete('spotColorPolicy');
+                          next.delete('pdfx1aVersion');
                           next.delete('pdfx1aFlattenDpi');
                           next.delete('pdfx1aFlattenQuality');
                         }
@@ -784,6 +798,7 @@ export const OutputPresetDialog = ({
                           prev['pdfStandard'] !== undefined
                           || prev['pdfx4OutputIntent'] !== undefined
                           || prev['spotColorPolicy'] !== undefined
+                          || prev['pdfx1aVersion'] !== undefined
                           || prev['pdfx1aFlattenDpi'] !== undefined
                           || prev['pdfx1aFlattenQuality'] !== undefined
                         );
@@ -795,6 +810,7 @@ export const OutputPresetDialog = ({
                           delete copy['pdfStandard'];
                           delete copy['pdfx4OutputIntent'];
                           delete copy['spotColorPolicy'];
+                          delete copy['pdfx1aVersion'];
                           delete copy['pdfx1aFlattenDpi'];
                           delete copy['pdfx1aFlattenQuality'];
                         }
@@ -809,6 +825,7 @@ export const OutputPresetDialog = ({
                               pdfStandard: 'NONE',
                               pdfx4OutputIntent: null,
                               spotColorPolicy: 'convert-to-process',
+                              pdfx1aVersion: DTP_DEFAULT_PDFX1A_VERSION,
                               pdfx1aFlattenDpi: '',
                               pdfx1aFlattenQuality: '',
                             }),
@@ -832,6 +849,7 @@ export const OutputPresetDialog = ({
                           next.delete('pdfStandard');
                           next.delete('pdfx4OutputIntent');
                           next.delete('spotColorPolicy');
+                          next.delete('pdfx1aVersion');
                           next.delete('pdfx1aFlattenDpi');
                           next.delete('pdfx1aFlattenQuality');
                         }
@@ -843,6 +861,7 @@ export const OutputPresetDialog = ({
                           prev['pdfStandard'] !== undefined
                           || prev['pdfx4OutputIntent'] !== undefined
                           || prev['spotColorPolicy'] !== undefined
+                          || prev['pdfx1aVersion'] !== undefined
                           || prev['pdfx1aFlattenDpi'] !== undefined
                           || prev['pdfx1aFlattenQuality'] !== undefined
                         );
@@ -854,6 +873,7 @@ export const OutputPresetDialog = ({
                           delete copy['pdfStandard'];
                           delete copy['pdfx4OutputIntent'];
                           delete copy['spotColorPolicy'];
+                          delete copy['pdfx1aVersion'];
                           delete copy['pdfx1aFlattenDpi'];
                           delete copy['pdfx1aFlattenQuality'];
                         }
@@ -868,6 +888,7 @@ export const OutputPresetDialog = ({
                               pdfStandard: 'NONE',
                               pdfx4OutputIntent: null,
                               spotColorPolicy: 'convert-to-process',
+                              pdfx1aVersion: DTP_DEFAULT_PDFX1A_VERSION,
                               pdfx1aFlattenDpi: '',
                               pdfx1aFlattenQuality: '',
                             }
@@ -922,6 +943,7 @@ export const OutputPresetDialog = ({
                           next.delete('spotColorPolicy');
                         }
                         if (val !== 'PDFX1A') {
+                          next.delete('pdfx1aVersion');
                           next.delete('pdfx1aFlattenDpi');
                           next.delete('pdfx1aFlattenQuality');
                         }
@@ -934,7 +956,8 @@ export const OutputPresetDialog = ({
                         );
                         const clearIntent = resetIntentForX1a && prev['pdfx4OutputIntent'] !== undefined;
                         const clearFlatten = val !== 'PDFX1A' && (
-                          prev['pdfx1aFlattenDpi'] !== undefined
+                          prev['pdfx1aVersion'] !== undefined
+                          || prev['pdfx1aFlattenDpi'] !== undefined
                           || prev['pdfx1aFlattenQuality'] !== undefined
                         );
                         if (prev['pdfStandard'] === undefined && !clearPdfx && !clearIntent && !clearFlatten) {
@@ -949,6 +972,7 @@ export const OutputPresetDialog = ({
                           delete copy['spotColorPolicy'];
                         }
                         if (val !== 'PDFX1A') {
+                          delete copy['pdfx1aVersion'];
                           delete copy['pdfx1aFlattenDpi'];
                           delete copy['pdfx1aFlattenQuality'];
                         }
@@ -966,6 +990,7 @@ export const OutputPresetDialog = ({
                         ...(resetIntentForX1a ? { pdfx4OutputIntent: null } : {}),
                         ...(val !== 'PDFX1A'
                           ? {
+                              pdfx1aVersion: DTP_DEFAULT_PDFX1A_VERSION,
                               pdfx1aFlattenDpi: '',
                               pdfx1aFlattenQuality: '',
                             }
@@ -1084,76 +1109,124 @@ export const OutputPresetDialog = ({
                 </div>
               </div>
               {form.pdfStandard === 'PDFX1A' && (
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid gap-3">
                   <div className="grid gap-2">
-                    <Label htmlFor="preset-pdfx1aFlattenDpi">평탄화 해상도(DPI)</Label>
-                    <Input
-                      id="preset-pdfx1aFlattenDpi"
-                      type="number"
-                      min={PDFX1A_MIN_FLATTEN_DPI}
-                      max={PDFX1A_MAX_FLATTEN_DPI}
-                      step={1}
-                      placeholder={String(PDFX1A_DEFAULT_FLATTEN_DPI)}
-                      value={form.pdfx1aFlattenDpi}
-                      aria-invalid={invalidFields.has('pdfx1aFlattenDpi') || undefined}
-                      aria-describedby={flattenDpiErrors !== undefined && flattenDpiErrors.length > 0 ? 'preset-pdfx1aFlattenDpi-error' : undefined}
-                      onChange={(event) => {
-                        setForm((prev) => ({ ...prev, pdfx1aFlattenDpi: event.target.value }));
-                        if (invalidFields.has('pdfx1aFlattenDpi')) {
+                    <Label htmlFor="preset-pdfx1aVersion">PDF/X-1a 버전</Label>
+                    <Select
+                      value={form.pdfx1aVersion}
+                      items={DTP_PDFX1A_VERSION_OPTIONS}
+                      onValueChange={(val) => {
+                        if (!isDtpPdfx1aVersion(val)) return;
+                        setForm((prev) => ({ ...prev, pdfx1aVersion: val }));
+                        if (invalidFields.has('pdfx1aVersion')) {
                           setInvalidFields((prev) => {
                             const next = new Set(prev);
-                            next.delete('pdfx1aFlattenDpi');
+                            next.delete('pdfx1aVersion');
                             return next;
                           });
                         }
-                        if (fieldErrors['pdfx1aFlattenDpi'] !== undefined) {
+                        if (fieldErrors['pdfx1aVersion'] !== undefined) {
                           setFieldErrors((prev) => {
                             const next = { ...prev };
-                            delete next['pdfx1aFlattenDpi'];
+                            delete next['pdfx1aVersion'];
                             return next;
                           });
                         }
                       }}
-                    />
-                    {renderFieldError('preset-pdfx1aFlattenDpi-error', flattenDpiErrors)}
-                    <p className="text-xs text-muted-foreground">
-                      비워 두면 기본값 {PDFX1A_DEFAULT_FLATTEN_DPI}을 사용합니다. {PDFX1A_MIN_FLATTEN_DPI}~{PDFX1A_MAX_FLATTEN_DPI}
-                    </p>
+                    >
+                      <SelectTrigger
+                        id="preset-pdfx1aVersion"
+                        className="w-full"
+                        aria-invalid={invalidFields.has('pdfx1aVersion') || undefined}
+                        aria-describedby={
+                          pdfx1aVersionErrors !== undefined && pdfx1aVersionErrors.length > 0
+                            ? 'preset-pdfx1aVersion-error'
+                            : undefined
+                        }
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {DTP_PDFX1A_VERSION_OPTIONS.map((item) => (
+                          <SelectItem key={item.value} value={item.value}>
+                            {item.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    {renderFieldError('preset-pdfx1aVersion-error', pdfx1aVersionErrors)}
                   </div>
-                  <div className="grid gap-2">
-                    <Label htmlFor="preset-pdfx1aFlattenQuality">평탄화 품질(%)</Label>
-                    <Input
-                      id="preset-pdfx1aFlattenQuality"
-                      type="number"
-                      min={PDFX1A_MIN_FLATTEN_QUALITY}
-                      max={PDFX1A_MAX_FLATTEN_QUALITY}
-                      step={1}
-                      placeholder={String(PDFX1A_DEFAULT_FLATTEN_QUALITY)}
-                      value={form.pdfx1aFlattenQuality}
-                      aria-invalid={invalidFields.has('pdfx1aFlattenQuality') || undefined}
-                      aria-describedby={flattenQualityErrors !== undefined && flattenQualityErrors.length > 0 ? 'preset-pdfx1aFlattenQuality-error' : undefined}
-                      onChange={(event) => {
-                        setForm((prev) => ({ ...prev, pdfx1aFlattenQuality: event.target.value }));
-                        if (invalidFields.has('pdfx1aFlattenQuality')) {
-                          setInvalidFields((prev) => {
-                            const next = new Set(prev);
-                            next.delete('pdfx1aFlattenQuality');
-                            return next;
-                          });
-                        }
-                        if (fieldErrors['pdfx1aFlattenQuality'] !== undefined) {
-                          setFieldErrors((prev) => {
-                            const next = { ...prev };
-                            delete next['pdfx1aFlattenQuality'];
-                            return next;
-                          });
-                        }
-                      }}
-                    />
-                    {renderFieldError('preset-pdfx1aFlattenQuality-error', flattenQualityErrors)}
-                    <p className="text-xs text-muted-foreground">
-                      {PDFX1A_DEFAULT_FLATTEN_QUALITY}이 벡터를 최대한 보존합니다. {PDFX1A_MIN_FLATTEN_QUALITY}~{PDFX1A_MAX_FLATTEN_QUALITY}
-                    </p>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="grid gap-2">
+                      <Label htmlFor="preset-pdfx1aFlattenDpi">평탄화 해상도(DPI)</Label>
+                      <Input
+                        id="preset-pdfx1aFlattenDpi"
+                        type="number"
+                        min={PDFX1A_MIN_FLATTEN_DPI}
+                        max={PDFX1A_MAX_FLATTEN_DPI}
+                        step={1}
+                        placeholder={String(PDFX1A_DEFAULT_FLATTEN_DPI)}
+                        value={form.pdfx1aFlattenDpi}
+                        aria-invalid={invalidFields.has('pdfx1aFlattenDpi') || undefined}
+                        aria-describedby={flattenDpiErrors !== undefined && flattenDpiErrors.length > 0 ? 'preset-pdfx1aFlattenDpi-error' : undefined}
+                        onChange={(event) => {
+                          setForm((prev) => ({ ...prev, pdfx1aFlattenDpi: event.target.value }));
+                          if (invalidFields.has('pdfx1aFlattenDpi')) {
+                            setInvalidFields((prev) => {
+                              const next = new Set(prev);
+                              next.delete('pdfx1aFlattenDpi');
+                              return next;
+                            });
+                          }
+                          if (fieldErrors['pdfx1aFlattenDpi'] !== undefined) {
+                            setFieldErrors((prev) => {
+                              const next = { ...prev };
+                              delete next['pdfx1aFlattenDpi'];
+                              return next;
+                            });
+                          }
+                        }}
+                      />
+                      {renderFieldError('preset-pdfx1aFlattenDpi-error', flattenDpiErrors)}
+                      <p className="text-xs text-muted-foreground">
+                        비워 두면 기본값 {PDFX1A_DEFAULT_FLATTEN_DPI}을 사용합니다. {PDFX1A_MIN_FLATTEN_DPI}~{PDFX1A_MAX_FLATTEN_DPI}
+                      </p>
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="preset-pdfx1aFlattenQuality">평탄화 품질(%)</Label>
+                      <Input
+                        id="preset-pdfx1aFlattenQuality"
+                        type="number"
+                        min={PDFX1A_MIN_FLATTEN_QUALITY}
+                        max={PDFX1A_MAX_FLATTEN_QUALITY}
+                        step={1}
+                        placeholder={String(PDFX1A_DEFAULT_FLATTEN_QUALITY)}
+                        value={form.pdfx1aFlattenQuality}
+                        aria-invalid={invalidFields.has('pdfx1aFlattenQuality') || undefined}
+                        aria-describedby={flattenQualityErrors !== undefined && flattenQualityErrors.length > 0 ? 'preset-pdfx1aFlattenQuality-error' : undefined}
+                        onChange={(event) => {
+                          setForm((prev) => ({ ...prev, pdfx1aFlattenQuality: event.target.value }));
+                          if (invalidFields.has('pdfx1aFlattenQuality')) {
+                            setInvalidFields((prev) => {
+                              const next = new Set(prev);
+                              next.delete('pdfx1aFlattenQuality');
+                              return next;
+                            });
+                          }
+                          if (fieldErrors['pdfx1aFlattenQuality'] !== undefined) {
+                            setFieldErrors((prev) => {
+                              const next = { ...prev };
+                              delete next['pdfx1aFlattenQuality'];
+                              return next;
+                            });
+                          }
+                        }}
+                      />
+                      {renderFieldError('preset-pdfx1aFlattenQuality-error', flattenQualityErrors)}
+                      <p className="text-xs text-muted-foreground">
+                        {PDFX1A_DEFAULT_FLATTEN_QUALITY}이 벡터를 최대한 보존합니다. {PDFX1A_MIN_FLATTEN_QUALITY}~{PDFX1A_MAX_FLATTEN_QUALITY}
+                      </p>
+                    </div>
                   </div>
                 </div>
               )}

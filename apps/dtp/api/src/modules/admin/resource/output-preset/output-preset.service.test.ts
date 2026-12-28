@@ -43,6 +43,7 @@ const baseRow = {
   pdfStandard: null,
   pdfx4OutputIntent: null,
   spotColorPolicy: null,
+  pdfx1aVersion: null,
   pdfx1aFlattenDpi: null,
   pdfx1aFlattenQuality: null,
   createdAt: new Date('2026-12-24T00:00:00.000Z'),
@@ -741,5 +742,208 @@ describe('OutputPresetService — PDF/X-1a 프리셋 필드', () => {
       pdfx1aFlattenQuality: 100,
     });
     expect(retried.pdfx1aFlattenDpi).toBe(72);
+  });
+});
+
+describe('OutputPresetService — PDF/X-1a 버전 필드', () => {
+  it('formatOutputPreset: PDFX1A에서 pdfx1aVersion을 보존하고 PDFX4/NONE에서는 null로 정리하며 오염된 값을 500으로 거부한다', async () => {
+    const pdfx1a = formatOutputPreset({
+      ...baseRow,
+      pdfStandard: 'PDFX1A',
+      pdfx4OutputIntent: 'fogra39',
+      spotColorPolicy: 'preserve',
+      pdfx1aVersion: '2003',
+    });
+    expect(pdfx1a.pdfx1aVersion).toBe('2003');
+
+    for (const standard of ['PDFX4', 'NONE'] as const) {
+      const cleared = formatOutputPreset({
+        ...baseRow,
+        pdfStandard: standard,
+        pdfx4OutputIntent: standard === 'PDFX4' ? 'fogra39' : null,
+        pdfx1aVersion: '2003',
+      });
+      expect(cleared.pdfx1aVersion).toBeNull();
+    }
+
+    expect(() =>
+      formatOutputPreset({
+        ...baseRow,
+        pdfStandard: 'PDFX1A',
+        pdfx4OutputIntent: 'fogra39',
+        pdfx1aVersion: '2005',
+      }),
+    ).toThrow(/pdfx1aVersion/);
+
+    const service = new OutputPresetService();
+    mockFindUnique.mockResolvedValueOnce({
+      ...baseRow,
+      pdfStandard: 'PDFX1A',
+      pdfx4OutputIntent: 'fogra39',
+      pdfx1aVersion: '2005',
+    });
+    await expect(service.getByUid('comp-1', 'preset-1')).rejects.toMatchObject({
+      status: 500,
+      code: 'INTERNAL_ERROR',
+    });
+  });
+
+  it('create: PDFX1A에서 pdfx1aVersion을 저장하고 PDFX4/NONE에서는 null로 정리한다', async () => {
+    const service = new OutputPresetService();
+    const createdRow = {
+      ...baseRow,
+      pdfStandard: 'PDFX1A',
+      pdfx4OutputIntent: 'fogra39',
+      spotColorPolicy: 'preserve',
+      pdfx1aVersion: '2003',
+    };
+    mockCreate.mockResolvedValueOnce(createdRow);
+    const created = await service.create('comp-1', {
+      ...baseDto,
+      pdfStandard: 'PDFX1A',
+      pdfx4OutputIntent: 'fogra39',
+      spotColorPolicy: 'preserve',
+      pdfx1aVersion: '2003',
+    });
+    expect(created.pdfx1aVersion).toBe('2003');
+    expect(mockCreate.mock.calls[0]?.[0]).toMatchObject({
+      data: expect.objectContaining({ pdfx1aVersion: '2003' }),
+    });
+
+    for (const standard of ['PDFX4', 'NONE'] as const) {
+      mockCreate.mockResolvedValueOnce({
+        ...baseRow,
+        pdfStandard: standard,
+        pdfx4OutputIntent: standard === 'PDFX4' ? 'fogra39' : null,
+        spotColorPolicy: standard === 'PDFX4' ? 'preserve' : 'convert-to-process',
+        pdfx1aVersion: null,
+      });
+      await service.create('comp-1', {
+        ...baseDto,
+        pdfStandard: standard,
+        ...(standard === 'PDFX4'
+          ? { pdfx4OutputIntent: 'fogra39' as const, spotColorPolicy: 'preserve' as const }
+          : {}),
+        pdfx1aVersion: '2003',
+      });
+      const call = mockCreate.mock.calls[mockCreate.mock.calls.length - 1]?.[0] as {
+        data: Record<string, unknown>;
+      };
+      expect(call.data.pdfx1aVersion).toBeNull();
+    }
+  });
+
+  it('update: 이름만 변경 시 pdfx1aVersion을 유지하고 명시적 null로 초기화한다', async () => {
+    const service = new OutputPresetService();
+    const pdfx1aRow = {
+      ...baseRow,
+      pdfStandard: 'PDFX1A',
+      pdfx4OutputIntent: 'fogra39',
+      spotColorPolicy: 'preserve',
+      pdfx1aVersion: '2003',
+    };
+    mockFindUnique.mockResolvedValueOnce(pdfx1aRow);
+    mockUpdate.mockResolvedValueOnce({ ...pdfx1aRow, name: 'renamed' });
+    const renamed = await service.update('comp-1', 'preset-1', { name: 'renamed' });
+    const renameCall = mockUpdate.mock.calls[0]?.[0] as {
+      where: Record<string, unknown>;
+      data: Record<string, unknown>;
+    };
+    expect(renameCall.where).toMatchObject({ pdfx1aVersion: '2003' });
+    expect(renameCall.data).toEqual({ name: 'renamed' });
+    expect(renamed.pdfx1aVersion).toBe('2003');
+
+    mockFindUnique.mockResolvedValueOnce(pdfx1aRow);
+    mockUpdate.mockResolvedValueOnce({ ...pdfx1aRow, pdfx1aVersion: null });
+    const cleared = await service.update('comp-1', 'preset-1', { pdfx1aVersion: null });
+    const clearedCall = mockUpdate.mock.calls[1]?.[0] as { data: Record<string, unknown> };
+    expect(clearedCall.data).toMatchObject({
+      pdfStandard: 'PDFX1A',
+      pdfx4OutputIntent: 'fogra39',
+      spotColorPolicy: 'preserve',
+      pdfx1aVersion: null,
+    });
+    expect(cleared.pdfx1aVersion).toBeNull();
+  });
+
+  it('update: PDFX1A에서 PDFX4/NONE으로 전환하면 pdfx1aVersion을 null로 정리한다', async () => {
+    const service = new OutputPresetService();
+    const pdfx1aRow = {
+      ...baseRow,
+      pdfStandard: 'PDFX1A',
+      pdfx4OutputIntent: 'fogra39',
+      spotColorPolicy: 'preserve',
+      pdfx1aVersion: '2003',
+    };
+    for (const [index, standard] of (['PDFX4', 'NONE'] as const).entries()) {
+      mockFindUnique.mockResolvedValueOnce(pdfx1aRow);
+      mockUpdate.mockResolvedValueOnce({
+        ...pdfx1aRow,
+        pdfStandard: standard,
+        pdfx4OutputIntent: standard === 'PDFX4' ? 'fogra39' : null,
+        spotColorPolicy: standard === 'PDFX4' ? 'preserve' : 'convert-to-process',
+        pdfx1aVersion: null,
+      });
+      const switched = await service.update('comp-1', 'preset-1', { pdfStandard: standard });
+      const call = mockUpdate.mock.calls[index]?.[0] as { data: Record<string, unknown> };
+      expect(call.data).toMatchObject({ pdfStandard: standard, pdfx1aVersion: null });
+      expect(switched.pdfx1aVersion).toBeNull();
+    }
+  });
+
+  it('충돌 재시도 시 조건부 갱신 where에 pdfx1aVersion을 포함한다', async () => {
+    const service = new OutputPresetService();
+    const pdfx1aRow = {
+      ...baseRow,
+      pdfStandard: 'PDFX1A',
+      pdfx4OutputIntent: 'fogra39',
+      spotColorPolicy: 'preserve',
+      pdfx1aVersion: '2003',
+    };
+    const changedRow = { ...pdfx1aRow, pdfx1aVersion: '2001' };
+    const conflict = Object.assign(new Error('conflict'), { code: 'P2025' });
+    mockFindUnique.mockResolvedValueOnce(pdfx1aRow).mockResolvedValueOnce(changedRow);
+    mockUpdate.mockRejectedValueOnce(conflict).mockResolvedValueOnce({ ...changedRow, name: 'renamed' });
+    const retried = await service.update('comp-1', 'preset-1', { name: 'renamed' });
+    expect(mockUpdate).toHaveBeenCalledTimes(2);
+    const firstWhere = (mockUpdate.mock.calls[0]?.[0] as { where: Record<string, unknown> }).where;
+    const secondWhere = (mockUpdate.mock.calls[1]?.[0] as { where: Record<string, unknown> }).where;
+    expect(firstWhere).toMatchObject({ pdfx1aVersion: '2003' });
+    expect(secondWhere).toMatchObject({ pdfx1aVersion: '2001' });
+    expect(retried.pdfx1aVersion).toBe('2001');
+  });
+
+  it('오염된 pdfx1aVersion 행을 PATCH { pdfx1aVersion } 또는 PATCH { pdfStandard: NONE }으로 복구한다', async () => {
+    const service = new OutputPresetService();
+    const corruptRow = {
+      ...baseRow,
+      pdfStandard: 'PDFX1A',
+      pdfx4OutputIntent: 'fogra39',
+      spotColorPolicy: 'preserve',
+      pdfx1aVersion: '2005',
+    };
+    mockFindUnique.mockResolvedValueOnce(corruptRow);
+    mockUpdate.mockResolvedValueOnce({ ...corruptRow, pdfx1aVersion: '2003' });
+    const fixedVersion = await service.update('comp-1', 'preset-1', { pdfx1aVersion: '2003' });
+    const fixCall = mockUpdate.mock.calls[0]?.[0] as {
+      where: Record<string, unknown>;
+      data: Record<string, unknown>;
+    };
+    expect(fixCall.where).toMatchObject({ pdfx1aVersion: '2005' });
+    expect(fixCall.data).toMatchObject({ pdfx1aVersion: '2003' });
+    expect(fixedVersion.pdfx1aVersion).toBe('2003');
+
+    mockFindUnique.mockResolvedValueOnce(corruptRow);
+    mockUpdate.mockResolvedValueOnce({
+      ...corruptRow,
+      pdfStandard: 'NONE',
+      pdfx4OutputIntent: null,
+      spotColorPolicy: 'convert-to-process',
+      pdfx1aVersion: null,
+    });
+    const resetStandard = await service.update('comp-1', 'preset-1', { pdfStandard: 'NONE' });
+    const resetCall = mockUpdate.mock.calls[1]?.[0] as { data: Record<string, unknown> };
+    expect(resetCall.data).toMatchObject({ pdfStandard: 'NONE', pdfx1aVersion: null });
+    expect(resetStandard.pdfx1aVersion).toBeNull();
   });
 });

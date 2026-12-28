@@ -307,6 +307,33 @@ describe("WP-17: render-pubxbook-cli PDF/X flags", () => {
     }));
   });
 
+  it("DTP-X1A-05: warns when --pdfx1a-version has no effect without --pdfx1a", () => {
+    const required = [
+      "--book", "tmp/book.pubxbook",
+      "--out", "tmp/out.pdf",
+      "--company", "comp-1",
+    ];
+
+    mocks.loggerWarn.mockClear();
+    const standalone = parseArgs([...required, "--pdfx1a-version", "2003"]);
+    expect(standalone.pdfx1aVersion).toBe("2003");
+    expect(mocks.loggerWarn).toHaveBeenCalledTimes(1);
+    expect(mocks.loggerWarn).toHaveBeenCalledWith(
+      "--pdfx1a-version has no effect without --pdfx1a",
+    );
+
+    mocks.loggerWarn.mockClear();
+    parseArgs([...required, "--pdfx4", "fogra39", "--pdfx1a-version", "2003"]);
+    expect(mocks.loggerWarn).toHaveBeenCalledTimes(1);
+    expect(mocks.loggerWarn).toHaveBeenCalledWith(
+      "--pdfx1a-version has no effect without --pdfx1a",
+    );
+
+    mocks.loggerWarn.mockClear();
+    parseArgs([...required, "--pdfx1a", "fogra39", "--pdfx1a-version", "2003"]);
+    expect(mocks.loggerWarn).not.toHaveBeenCalled();
+  });
+
   it("loads the output intent and forwards pdfx/pdfx1a options to generateBookPdf", async () => {
     const dir = await mkdtemp(join(tmpdir(), "pubxbook-cli-"));
     tempDirs.push(dir);

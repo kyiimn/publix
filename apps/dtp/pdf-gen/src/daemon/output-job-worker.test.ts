@@ -1270,6 +1270,123 @@ describe("output-job-worker", () => {
     expect(job.status).toBe("COMPLETED");
   });
 
+  it("forwards pdfx1a.version for DOCUMENT and BOOK jobs and omits the key when version is absent", async () => {
+    const actualDoc = await vi.importActual<typeof import("../document-pdf/dtp-generate-document-pdf.js")>(
+      "../document-pdf/dtp-generate-document-pdf.js",
+    );
+    const actualBook = await vi.importActual<typeof import("@publix/pdf-renderer")>("@publix/pdf-renderer");
+    const previous = process.env.PDFX4_ICC_DIR;
+    process.env.PDFX4_ICC_DIR = WORKER_ICC_DIR;
+    try {
+      const versionDoc = await seedJob({ content: documentFixture() });
+      await prisma.outputJob.update({
+        where: { uid: versionDoc.jobUid },
+        data: { options: { pdfx1a: { outputIntent: "fogra39", version: "2003" } } },
+      });
+      generateDtpDocumentPdfSpy.mockClear();
+      generateDtpDocumentPdfSpy.mockResolvedValue({ pdfPath: await writePlaceholderPdf(), pageCount: 1 });
+      expect(await runOnce("worker-pdfx1a-version-doc")).toBe(versionDoc.jobUid);
+      expect(generateDtpDocumentPdfSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          pdfx1a: expect.objectContaining({ version: "2003" }),
+        }),
+      );
+
+      const noVersionDoc = await seedJob({ content: documentFixture() });
+      await prisma.outputJob.update({
+        where: { uid: noVersionDoc.jobUid },
+        data: { options: { pdfx1a: { outputIntent: "fogra39" } } },
+      });
+      generateDtpDocumentPdfSpy.mockClear();
+      generateDtpDocumentPdfSpy.mockResolvedValue({ pdfPath: await writePlaceholderPdf(), pageCount: 1 });
+      expect(await runOnce("worker-pdfx1a-version-absent-doc")).toBe(noVersionDoc.jobUid);
+      const absentDocArg = generateDtpDocumentPdfSpy.mock.calls[0]?.[0] as {
+        pdfx1a?: Record<string, unknown>;
+      };
+      expect(absentDocArg.pdfx1a).toBeDefined();
+      expect("version" in (absentDocArg.pdfx1a ?? {})).toBe(false);
+
+      const company = await prisma.company.create({ data: { name: `Book PDFX1A Version Worker ${randomUUID()}` } });
+      companyUids.push(company.uid);
+      await prisma.companyLimit.create({ data: { companyUid: company.uid, maxConcurrentOutputs: 1 } });
+      const title = await prisma.title.create({
+        data: { companyUid: company.uid, name: `Book PDFX1A Version Title ${randomUUID()}` },
+      });
+      const edition = await prisma.edition.create({
+        data: { companyUid: company.uid, titleUid: title.uid, name: `Book PDFX1A Version Edition ${randomUUID()}` },
+      });
+      const book = await prisma.book.create({
+        data: { companyUid: company.uid, editionUid: edition.uid, name: `Book PDFX1A Version ${randomUUID()}` },
+      });
+      const docUid = randomUUID();
+      const docStorage = await storage.save(
+        "dtp-doc",
+        company.uid,
+        docUid,
+        Buffer.from(JSON.stringify(documentFixture())),
+        "json",
+      );
+      savedStorageUids.push(docStorage);
+      await prisma.document.create({
+        data: { uid: docUid, companyUid: company.uid, editionUid: edition.uid, title: "Book PDFX1A Version Doc", storageUid: docStorage },
+      });
+      await prisma.bookDocument.create({
+        data: { bookUid: book.uid, documentUid: docUid, sortOrder: 0 },
+      });
+
+      const versionBookJob = await prisma.outputJob.create({
+        data: {
+          companyUid: company.uid,
+          editionUid: edition.uid,
+          targetType: "BOOK",
+          bookUid: book.uid,
+          options: { pdfx1a: { outputIntent: "japan-color-2001-coated", version: "2003" } },
+          status: "QUEUED",
+        },
+      });
+      generateBookPdfSpy.mockClear();
+      generateBookPdfSpy.mockResolvedValue({
+        pdfPath: await writePlaceholderPdf(),
+        totalPdfPages: 1,
+        bytes: 10,
+      });
+      expect(await runOnce("worker-pdfx1a-version-book")).toBe(versionBookJob.uid);
+      expect(generateBookPdfSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          pdfx1a: expect.objectContaining({ version: "2003" }),
+        }),
+      );
+
+      const noVersionBookJob = await prisma.outputJob.create({
+        data: {
+          companyUid: company.uid,
+          editionUid: edition.uid,
+          targetType: "BOOK",
+          bookUid: book.uid,
+          options: { pdfx1a: { outputIntent: "japan-color-2001-coated" } },
+          status: "QUEUED",
+        },
+      });
+      generateBookPdfSpy.mockClear();
+      generateBookPdfSpy.mockResolvedValue({
+        pdfPath: await writePlaceholderPdf(),
+        totalPdfPages: 1,
+        bytes: 10,
+      });
+      expect(await runOnce("worker-pdfx1a-version-absent-book")).toBe(noVersionBookJob.uid);
+      const absentBookArg = generateBookPdfSpy.mock.calls[0]?.[0] as {
+        pdfx1a?: Record<string, unknown>;
+      };
+      expect(absentBookArg.pdfx1a).toBeDefined();
+      expect("version" in (absentBookArg.pdfx1a ?? {})).toBe(false);
+    } finally {
+      generateDtpDocumentPdfSpy.mockImplementation(actualDoc.generateDtpDocumentPdf);
+      generateBookPdfSpy.mockImplementation(actualBook.generateBookPdf);
+      if (previous === undefined) delete process.env.PDFX4_ICC_DIR;
+      else process.env.PDFX4_ICC_DIR = previous;
+    }
+  });
+
   it("resolves pdfx1a flatten from env then default when the request omits them", async () => {
     const envJob = await seedJob({ content: documentFixture() });
     await prisma.outputJob.update({
@@ -1449,6 +1566,7 @@ describe("output-job-worker", () => {
     const cases: Array<{ label: string; options: Prisma.InputJsonObject }> = [
       { label: "dpi-5000", options: { pdfx1a: { outputIntent: "fogra39", flattenDpi: 5000 } } },
       { label: "quality-101", options: { pdfx1a: { outputIntent: "fogra39", flattenQuality: 101 } } },
+      { label: "version-2005", options: { pdfx1a: { outputIntent: "fogra39", version: "2005" } } },
       { label: "unknown-key", options: { pdfx1a: { outputIntent: "fogra39", extra: true } } },
       {
         label: "both-profiles",

@@ -214,7 +214,7 @@ type DtpPdfxOptions =
 const parseStrictTrueEnv = (value: string | undefined): boolean => value === "true";
 
 /**
- * Builds renderer PDF/X-4 or PDF/X-1a:2001 options from stored OutputJob options.
+ * Builds renderer PDF/X-4 or PDF/X-1a (2001 / 2003) options from stored OutputJob options.
  *
  * @param jobUid - OutputJob UID (documentTitle/documentKey).
  * @param parsed - Parsed job options.
@@ -277,6 +277,7 @@ const buildDtpPdfxOptions = async (
   return {
     pdfx1a: {
       ...shared,
+      ...(pdfx1aProfile.version !== undefined && { version: pdfx1aProfile.version }),
       flatten: resolvePdfx1aFlattenSettings({
         override: {
           ...(pdfx1aProfile.flattenDpi !== undefined && {

@@ -155,6 +155,9 @@ const parseArgs = (argv: readonly string[]): CliArgs => {
   if (jpxPolicy !== undefined && pdfx4 === undefined) {
     logger.warn("--jpx-policy has no effect without --pdfx4");
   }
+  if (pdfx1aVersion !== undefined && pdfx1a === undefined) {
+    logger.warn("--pdfx1a-version has no effect without --pdfx1a");
+  }
   return {
     book: resolve(book),
     out: resolve(out),
