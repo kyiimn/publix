@@ -563,4 +563,27 @@ cd apps/cts/pdf-gen && pnpm tsc --noEmit && pnpm vitest run
 | CTS 무변경 | `git diff --name-only 8f254e7..HEAD -- apps/cts packages/cts` / `git diff --name-only -- apps/cts packages/cts` | ✅ 출력 0줄 |
 | `dist/` 상태 | `git ls-files packages/layout-element/dist` / `git archive HEAD` 클린 추출 `test ! -d dist` | ✅ 추적 0건·클린 체크아웃 부재 확인; 로컬 ignored `dist/`는 이전 단계 잔존물이며 본 패치에서 빌드·수정·커밋하지 않음 |
 
+### 6.12.2 Patch 7 후속 하드닝 로그 — 2026122904 (C++ pdf-flatten)
+
+> **기준 커밋:** 메인 `44eb922b` / 서브모듈 `11cc85a`. Patch 7 이후 지적된 C++ 하드닝 항목 6건을 근본 해소했다.
+
+| 항목 | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| 순환 `/Indexed` 간접 참조 재귀 가드 | ✅ 완료 | `NormalizeInlineColorSpaces`에 `depth` 파라미터와 `kMaxColorSpaceNesting = 16` 가드를 추가해 `/Attributes` 재귀와 `/Indexed` 간접 base 재귀에 `depth + 1`을 전파. 초과 시 `"Color-space reference nesting too deep in PDF/X-1a"`로 fail-closed. `pdf_rewriter_test.cpp`에 자기 참조 `/Indexed 40 0 R` 순환 테스트 추가. |
+| ExtGState 이름 충돌 회피 | ✅ 완료 | `AddPageExtGStateEntry`가 `preferred_name` 존재 여부(`/Resources /ExtGState` inline/indirect 맵을 토큰 파서로 검사)를 확인해 `PF_OP0_1`/`PF_OP1_1`… 고유 이름을 반환하도록 변경. partial-raster 재방출 루프는 첫 사용 시 지연 등록해 반환된 실제 이름을 `gs` 연산자에 사용하고 기존 `/PF_OP0`/`/PF_OP1` 엔트리는 보존. `pdf_rewriter_test.cpp` 단위 테스트 + `audit_fixes_regression.py` 체크 34 E2E(기존 `/op false` 보존·`/PF_OP1_1 gs`·`/PF_OP0_1 gs`) 추가. |
+| `<cstdlib>` 직접 include | ✅ 완료 | `pdf_rewriter.cpp`에 `<cstdlib>`(mkstemp) 및 `<cerrno>`(EINTR) 직접 include 추가. |
+| `IsNonSeparableBlend` 재사용 | ✅ 완료 | `pdf_rewriter.cpp`의 `tr_nonsep` 수동 열거식을 `IsNonSeparableBlend(tr.blend)`로 교체. |
+| `ScopedTempIccFile::Write` EINTR 재시도 | ✅ 완료 | `write()`가 `-1`이고 `errno == EINTR`이면 재시도하고, `0` 반환 시 실패 정리하도록 수정. |
+| 손상된 첫 `/GTS_PDFX` 항목 건너뛰기 | ✅ 완료 | `ExtractOutputIntentIccProfile`이 `acsp` 헤더가 손상된 `/GTS_PDFX` OutputIntent를 즉시 빈 값으로 중단하지 않고 `continue`로 다음 항목을 검사하도록 수정. `pdf_rewriter_test.cpp`에 손상된 첫 항목 + 두 번째 유효 ICC OutputIntent PDF 추출 테스트 추가. |
+
+#### 6.12.2.1 검증 결과 (2026122904 C++)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| C++ 빌드·단위 테스트 | `cd packages/pdf-flatten && cmake --build build` / `ctest --test-dir build --output-on-failure` | ✅ **13/13 passed** |
+| `audit_fixes_regression.py` | `python3 test/audit_fixes_regression.py build/flatten-pdf icc/ISOcoated_v2_eci.icc` | ✅ **34/34 checks PASS** (신규 체크 34) |
+| `pdf-flatten` 전체 | `bash packages/pdf-flatten/test/run-tests.sh` | ✅ exit 0 — `ALL TESTS PASSED` |
+| temp ICC 누수 | `ls /tmp/pdf-flatten-icc-*` | ✅ 누수 0건 |
+| CTS 무변경 | `git diff --name-only 8f254e7..HEAD -- apps/cts packages/cts` / `git diff --name-only -- apps/cts packages/cts` | ✅ 출력 0줄 |
+
 

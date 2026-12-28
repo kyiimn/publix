@@ -29,3 +29,12 @@ describe("cmyk-to-rgb preview conversions", () => {
     expect(cmykToHex(300, -20, 500, 0)).toBe("#00ff00");
   });
 });
+
+describe("rgbToCmyk out-of-range clamping", () => {
+  it("clamps RGB channels to 0..255 before conversion", () => {
+    expect(rgbToCmyk(300, 300, 300)).toEqual({ c: 0, m: 0, y: 0, k: 0 });
+    expect(rgbToCmyk(-20, -10, -5)).toEqual({ c: 0, m: 0, y: 0, k: 255 });
+    expect(rgbToCmyk(300, -50, 0)).toEqual({ c: 0, m: 255, y: 255, k: 0 });
+    expect(rgbToCmyk(-50, 0, 300)).toEqual({ c: 255, m: 255, y: 0, k: 0 });
+  });
+});

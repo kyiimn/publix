@@ -387,12 +387,14 @@ const resolveInkAlternates = async (
  *
  * Spot colorants carry their effective alternate (Lab for PDF/X-4, CMYK for
  * PDF/X-1a) plus exact CMYK tint weights; process colorants carry no alternate.
- * `/MixingHints /PrintingOrder` and `/Solidities` are emitted (no `/DotGain`).
+ * `/MixingHints /Solidities` is emitted only when known; `/PrintingOrder` is
+ * omitted because this emitter has no explicit printing-order information
+ * (ISO 15930-7 §6.4.3.4).
  *
  * @param doc - Target PDF document.
  * @param factory - Colour-space factory.
  * @param resolved - Resolved inks (spot colorants) in order.
- * @param printingOrder - Full colourant order (process + spot, or spot-only).
+ * @param colorantOrder - Explicit DeviceN channel order (process + spot, or spot-only).
  * @returns Registered `/DeviceN` colour-space array reference.
  * @throws {Error} When a colourant is missing a name or resolved weight.
  */
@@ -400,12 +402,12 @@ const buildDeviceNColorSpace = (
   doc: PDFDocument,
   factory: PdfColorSpaceFactory,
   resolved: readonly ResolvedInk[],
-  printingOrder: readonly string[] | undefined,
+  colorantOrder: readonly string[] | undefined,
 ): PDFRef => {
   const colorants: DeviceNColorant[] = [];
   const solidities: Record<string, number> = {};
 
-  const order = printingOrder ?? resolved.map((ink) => ink.spotName);
+  const order = colorantOrder ?? resolved.map((ink) => ink.spotName);
   const spotNames = new Set(resolved.map((ink) => ink.spotName));
   for (const name of order) {
     if (!spotNames.has(name)) {
@@ -425,7 +427,6 @@ const buildDeviceNColorSpace = (
 
   const array = factory.getDeviceNArray({
     colorants,
-    printingOrder: order,
     ...(Object.keys(solidities).length > 0 && { solidities }),
   });
   return doc.context.register(array);
@@ -516,8 +517,8 @@ const embedRasterImage = async (
     });
 
     sampleBytes = buildInterleavedSamples(orderedPlanes, bpc, alpha?.data, unpremultiply);
-    const printingOrder = hasProcess ? [...Array.from(PDF_PROCESS_COLORANT_NAMES), ...spotNames] : [...spotNames];
-    colorSpace = buildDeviceNColorSpace(doc, factory, resolved, printingOrder);
+    const colorantOrder = hasProcess ? [...Array.from(PDF_PROCESS_COLORANT_NAMES), ...spotNames] : [...spotNames];
+    colorSpace = buildDeviceNColorSpace(doc, factory, resolved, colorantOrder);
   }
 
   const imageStream = doc.context.flateStream(sampleBytes, {

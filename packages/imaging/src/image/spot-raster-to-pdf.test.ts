@@ -445,6 +445,12 @@ describe('convertSpotRasterToPdfToFile — CMYK + N spot', () => {
       expect(sepArray.lookup(0, PDFName).decodeText()).toBe('Separation');
       expect(sepArray.lookup(2, PDFName).decodeText()).toBe('DeviceCMYK');
 
+      // Solidities are known (PSD display opacity), but no explicit printing
+      // order exists, so /MixingHints must omit /PrintingOrder (§6.4.3.4).
+      const mixingHints = attributes.lookup(PDFName.of('MixingHints'), PDFDict);
+      expect(mixingHints.has(PDFName.of('Solidities'))).toBe(true);
+      expect(mixingHints.has(PDFName.of('PrintingOrder'))).toBe(false);
+
       // Interleaved samples: pixel0 = [C51 M102 Y153 K204 Spot255], pixel1 = [204 153 102 51 0].
       expect([...decodeImageSamples(image as PDFRawStream)]).toEqual([
         51, 102, 153, 204, 255,

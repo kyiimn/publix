@@ -427,4 +427,22 @@ cd packages/imaging && pnpm tsc --noEmit && pnpm vitest run --coverage --coverag
 | `@publix/dtp-dto` (WU-P7-04 소비자) | `cd packages/dtp/dto && pnpm test` / `npx tsc --noEmit` | ✅ **16 files / 138 tests PASS**, tsc exit 0 |
 | CTS 무변경 | `git diff --name-only 8f254e7..HEAD -- apps/cts packages/cts` / `git diff --name-only -- apps/cts packages/cts` | ✅ 출력 0줄 |
 
+### 7.13 Patch 7 후속 하드닝 로그 — 2026122904 (WU-P7-07/10 follow-up, Imaging/UI)
+
+> **기준 커밋:** 메인 `44eb922b` / 서브모듈 `11cc85a`. Patch 7 이후 적대적 하드닝 검증에서 지적된 Imaging/UI 잔여 항목을 근본 해소했다.
+
+| 항목 | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-P7-07 후속 (spot-raster-to-pdf.ts:519) | ✅ 완료 | `packages/imaging/src/image/spot-raster-to-pdf.ts`의 `buildDeviceNColorSpace`에서 DeviceN 채널 순서(`colorantOrder`: 프로세스+별색)와 `/MixingHints /PrintingOrder`를 분리. 래스터 경로는 명시적 printing order 입력이 없으므로 factory에 `printingOrder`를 전달하지 않고 `/Solidities`만 알려진 경우 방출(ISO 15930-7 §6.4.3.4 기본값 합성 금지). `spot-raster-to-pdf.test.ts`에 MixingHints에 `/Solidities`는 있고 `/PrintingOrder`는 없음을 검증 추가. |
+| WU-P7-10 후속 (rgbToCmyk 클램핑) | ✅ 완료 | `packages/ui/src/lib/cmyk-to-rgb.ts` `rgbToCmyk`가 입력 R/G/B를 0–255로 양방향 클램프해 `cmykToRgb` 계약과 일치. `cmyk-to-rgb.test.ts`에 범위 초과/음수 RGB 입력 클램핑 테스트 추가(15→16 tests). |
+
+#### 7.13.1 검증 결과 (2026122904 Imaging/UI)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| `@publix/imaging` 대상 테스트 | `cd packages/imaging && npx vitest run src/image/spot-raster-to-pdf.test.ts src/pdf/spot-color-space.test.ts` | ✅ **2 files / 49 tests PASS** (`spot-raster-to-pdf` 15, `spot-color-space` 34) |
+| `@publix/imaging` 전체·타입체크 | `pnpm test` / `npx tsc --noEmit` | ⚠️ tsc exit 0; 전체 34 files / 510 tests 중 **503 passed · 7 failed** — 미변경 `icc-transform.test.ts`의 ImageMagick ICC 환경 의존 pre-existing failure 유지 |
+| `@publix/ui` | `cd packages/ui && pnpm test` / `npx tsc --noEmit` | ✅ **3 files / 16 tests PASS**, tsc exit 0 |
+| CTS 무변경 | `git diff --name-only 8f254e7..HEAD -- apps/cts packages/cts` / `git diff --name-only -- apps/cts packages/cts` | ✅ 출력 0줄 |
+
 

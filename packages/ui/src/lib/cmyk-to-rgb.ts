@@ -72,9 +72,10 @@ export function rgbToCmyk(
   g: number,
   b: number,
 ): { c: number; m: number; y: number; k: number } {
-  const rn = r / 255;
-  const gn = g / 255;
-  const bn = b / 255;
+  const clamp = (value: number): number => Math.min(255, Math.max(0, value));
+  const rn = clamp(r) / 255;
+  const gn = clamp(g) / 255;
+  const bn = clamp(b) / 255;
 
   const kn = 1 - Math.max(rn, gn, bn);
 

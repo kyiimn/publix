@@ -405,5 +405,22 @@ node scripts/verify-canvas-parity.mjs
 | `dist/` 상태 | `git ls-files packages/layout-element/dist` / `git archive HEAD` 클린 추출 `test ! -d dist` | ✅ 추적 0건·클린 체크아웃 부재 확인; 로컬 ignored `dist/`(2026-12-28 07:20 잔존)는 본 패치에서 생성·수정·커밋하지 않음 |
 | 서브모듈 커밋 | `66c8f5b` (`fix(spot-color): close Patch 7 layout audit defects (A-1..A-3)`) | ✅ 완료·push, 서브모듈 워킹트리 clean |
 
+### 6.11.2 Patch 7 후속 하드닝 로그 — 2026122904 (WU-P7-03 후속, image setter)
+
+> **기준 커밋:** 메인 `44eb922b` / 서브모듈 `66c8f5b` → 후속 커밋 `11cc85a` (`fix(spot-color): normalize image colorizeTint setter via shared helper`).
+
+| 항목 | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-P7-03 후속 (`image.element.ts` setter) | ✅ 완료 | `packages/layout-element/src/components/layout/image.element.ts` `set colorizeTint`에 남아 있던 인라인 클램핑을 제거하고 `set data`와 동일하게 공유 `normalizeTint`를 사용하도록 통합. `spot-color-dom.test.ts`의 tint 경계 테스트에 setter 경로(150→undefined, -5→0, 100→undefined) 검증 추가. |
+
+#### 6.11.2.1 검증 결과 (2026122904 Layout)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| 엔진 DOM-free | `node scripts/verify-engine-dom-free.mjs` | ✅ 통과 |
+| 타입체크 | `cd packages/layout-element && npx tsc --noEmit` | ✅ exit 0 |
+| 전체 Vitest | `cd packages/layout-element && pnpm test` | ✅ **123 files / 1,365 tests PASS** (`spot-color-dom.test.ts` 9 tests) |
+| 서브모듈 커밋 | `11cc85a` (`fix(spot-color): normalize image colorizeTint setter via shared helper`) | ✅ 완료·push, 서브모듈 워킹트리 clean |
+
 
 

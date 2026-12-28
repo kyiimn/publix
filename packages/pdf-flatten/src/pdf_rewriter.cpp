@@ -20,8 +20,10 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cerrno>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <map>
@@ -4167,7 +4169,15 @@ bool NormalizeSeparationArrayString(const std::string& arr,
 /// @returns True when all inline color spaces are valid/normalized.
 bool NormalizeInlineColorSpaces(std::string_view text, std::vector<Obj>* objs,
                                 const ColorManager* color_mgr,
-                                std::string* out, std::string* error_out) {
+                                std::string* out, std::string* error_out,
+                                int depth = 0) {
+  constexpr int kMaxColorSpaceNesting = 16;
+  if (depth > kMaxColorSpaceNesting) {
+    if (error_out != nullptr) {
+      *error_out = "Color-space reference nesting too deep in PDF/X-1a";
+    }
+    return false;
+  }
   out->clear();
   size_t i = 0;
   while (i < text.size()) {
@@ -4236,7 +4246,7 @@ bool NormalizeInlineColorSpaces(std::string_view text, std::vector<Obj>* objs,
             std::string base_out;
             if (!NormalizeInlineColorSpaces(
                     arr.substr(base_pos, base_end - base_pos), objs, color_mgr,
-                    &base_out, error_out)) {
+                    &base_out, error_out, depth + 1)) {
               return false;
             }
           } else {
@@ -4258,7 +4268,7 @@ bool NormalizeInlineColorSpaces(std::string_view text, std::vector<Obj>* objs,
                   std::string resolved_out;
                   if (!NormalizeInlineColorSpaces(base_obj->dict, objs,
                                                   color_mgr, &resolved_out,
-                                                  error_out)) {
+                                                  error_out, depth + 1)) {
                     return false;
                   }
                 }
@@ -4297,7 +4307,7 @@ bool NormalizeInlineColorSpaces(std::string_view text, std::vector<Obj>* objs,
         if (!attrs_item.empty()) {
           std::string attrs_out;
           if (!NormalizeInlineColorSpaces(attrs_item, objs, color_mgr,
-                                          &attrs_out, error_out)) {
+                                          &attrs_out, error_out, depth + 1)) {
             return false;
           }
           if (attrs_out != attrs_item) {
@@ -4605,13 +4615,13 @@ static std::string EmitRasterImage(const std::string& enc, int w, int h,
 }
 
 /// Adds an inline ExtGState entry to the page's `/Resources /ExtGState`
-/// dictionary, handling inline/indirect and inherited `/Resources`.
-bool AddPageExtGStateEntry(int page_oid, std::vector<Obj>* objs,
-                           const std::string& name,
-                           const std::string& gs_dict_body) {
+/// dictionary, choosing a unique key when `preferred_name` already exists.
+/// Returns the assigned resource name (without slash), or "" on failure.
+std::string AddPageExtGStateEntry(int page_oid, std::vector<Obj>* objs,
+                                  const std::string& preferred_name,
+                                  const std::string& gs_dict_body) {
   Obj* page = FindObj(objs, page_oid);
-  if (page == nullptr) return false;
-  const std::string entry = "/" + name + " " + gs_dict_body;
+  if (page == nullptr) return {};
   Obj* target_res = page;
   size_t r_vs = 0, r_ve = 0;
   if (FindTopLevelDictValue(page->dict, "/Resources", &r_vs, &r_ve)) {
@@ -4650,9 +4660,10 @@ bool AddPageExtGStateEntry(int page_oid, std::vector<Obj>* objs,
       if (!inherited.empty()) {
         page->dict.insert(open + 2, " /Resources " + inherited + " ");
       } else {
-        page->dict.insert(open + 2,
-                          " /Resources << /ExtGState << " + entry + " >> >> ");
-        return true;
+        page->dict.insert(open + 2, " /Resources << /ExtGState << /" +
+                                          preferred_name + " " + gs_dict_body +
+                                          " >> >> ");
+        return preferred_name;
       }
     }
   }
@@ -4662,6 +4673,32 @@ bool AddPageExtGStateEntry(int page_oid, std::vector<Obj>* objs,
       FindTopLevelDictValue(page->dict, "/Resources", &res_vs, &res_ve)) {
     res_view = std::string_view(page->dict).substr(res_vs, res_ve - res_vs);
   }
+  auto key_exists = [&](const std::string& candidate) -> bool {
+    const std::string key = "/" + candidate;
+    size_t g_vs = 0, g_ve = 0;
+    if (!FindTopLevelDictValue(res_view, "/ExtGState", &g_vs, &g_ve)) {
+      return false;
+    }
+    const std::string_view gval = res_view.substr(g_vs, g_ve - g_vs);
+    size_t vs = 0, ve = 0;
+    if (gval.size() >= 2 && gval[0] == '<' && gval[1] == '<') {
+      return FindTopLevelDictValue(gval, key, &vs, &ve);
+    }
+    const int goid = ParseRefToken(gval);
+    if (goid >= 0) {
+      if (Obj* go = FindObj(objs, goid)) {
+        return FindTopLevelDictValue(go->dict, key, &vs, &ve);
+      }
+    }
+    return false;
+  };
+  std::string assigned = preferred_name;
+  int suffix = 1;
+  while (key_exists(assigned)) {
+    assigned = preferred_name + "_" + std::to_string(suffix++);
+    if (suffix > 10000) return {};
+  }
+  const std::string entry = "/" + assigned + " " + gs_dict_body;
   size_t g_vs = 0, g_ve = 0;
   if (FindTopLevelDictValue(res_view, "/ExtGState", &g_vs, &g_ve)) {
     const std::string_view gval = res_view.substr(g_vs, g_ve - g_vs);
@@ -4683,10 +4720,10 @@ bool AddPageExtGStateEntry(int page_oid, std::vector<Obj>* objs,
   } else {
     const size_t open =
         target_res->dict.find("<<", target_res == page ? res_vs : 0);
-    if (open == std::string::npos) return false;
+    if (open == std::string::npos) return {};
     target_res->dict.insert(open + 2, " /ExtGState << " + entry + " >> ");
   }
-  return true;
+  return assigned;
 }
 
 /// Rasterizes a page (optionally to a bbox) as a DeviceCMYK image using
@@ -5877,7 +5914,13 @@ class ScopedTempIccFile {
     while (written < bytes.size()) {
       const ssize_t n =
           write(fd, bytes.data() + written, bytes.size() - written);
-      if (n <= 0) {
+      if (n < 0) {
+        if (errno == EINTR) continue;
+        close(fd);
+        Reset();
+        return false;
+      }
+      if (n == 0) {
         close(fd);
         Reset();
         return false;
@@ -7038,9 +7081,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
                 return rg.space == Space::kCMYK || rg.is_nchannel;
               });
           for (const auto& tr : text_runs) {
-            const bool tr_nonsep =
-                (tr.blend == Blend::kHue || tr.blend == Blend::kSaturation ||
-                 tr.blend == Blend::kColor || tr.blend == Blend::kLuminosity);
+            const bool tr_nonsep = IsNonSeparableBlend(tr.blend);
             const bool tr_promoted_to_cmyk =
                 (tr.space == Space::kGray && pre_regions_have_cmyk);
             if (tr_nonsep && !tr_promoted_to_cmyk &&
@@ -7438,8 +7479,8 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
           }
           // PF-01 & PF-02: Merge-emit all_objects and text_runs in exact
           // z_order while restoring each item's flattened ClipLayer stack.
-          bool used_op_gs0 = false;
-          bool used_op_gs1 = false;
+          std::string op_gs0_name;
+          std::string op_gs1_name;
           size_t oi = 0;
           size_t ti = 0;
           while (oi < all_objects.size() || ti < text_runs.size()) {
@@ -7462,9 +7503,17 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
                 }
                 if (po.overprint) {
                   const bool opm1 = po.overprint_mode == 1;
-                  out_stream += opm1 ? "/PF_OP1 gs\n" : "/PF_OP0 gs\n";
-                  used_op_gs1 |= opm1;
-                  used_op_gs0 |= !opm1;
+                  std::string& gs_name = opm1 ? op_gs1_name : op_gs0_name;
+                  if (gs_name.empty()) {
+                    gs_name = AddPageExtGStateEntry(
+                        page_oid, &objs, opm1 ? "PF_OP1" : "PF_OP0",
+                        opm1
+                            ? "<< /Type /ExtGState /op true /OP true /OPM 1 >>"
+                            : "<< /Type /ExtGState /op true /OP true /OPM 0 >>");
+                  }
+                  if (!gs_name.empty()) {
+                    out_stream += "/" + gs_name + " gs\n";
+                  }
                 }
               }
               out_stream += EmitColor(po.space, po.color, sp_name) + "\n";
@@ -7502,14 +7551,6 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
               }
               out_stream += " ET Q\n";
             }
-          }
-          if (used_op_gs0) {
-            AddPageExtGStateEntry(page_oid, &objs, "PF_OP0",
-                                  "<< /Type /ExtGState /op true /OP true /OPM 0 >>");
-          }
-          if (used_op_gs1) {
-            AddPageExtGStateEntry(page_oid, &objs, "PF_OP1",
-                                  "<< /Type /ExtGState /op true /OP true /OPM 1 >>");
           }
           page_rewritten = true;
           Obj* first = content_objs.front();

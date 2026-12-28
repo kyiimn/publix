@@ -986,7 +986,7 @@ def main() -> int:
             assert expected_message in r27.stderr, (
                 f"WU-XP5-08 {suffix}: error unclear: {r27.stderr!r}"
             )
-        print("PASS [27/33] WU-XP5-08: RGB/Lab DeviceN alternates fail closed")
+        print("PASS [27/34] WU-XP5-08: RGB/Lab DeviceN alternates fail closed")
 
         # 28. WU-XP5-08: DeviceCMYK/DeviceGray DeviceN alternates remain valid.
         for suffix, alt_token, c0, c1 in (
@@ -1014,7 +1014,7 @@ def main() -> int:
             )
             q28 = to_qdf(tmp, f"wu_xp5_devicen_ok_{suffix}", out28)
             assert_x1a_clean(f"wu_xp5_devicen_ok_{suffix}", q28)
-        print("PASS [28/33] WU-XP5-08: DeviceCMYK/DeviceGray DeviceN alternates are accepted")
+        print("PASS [28/34] WU-XP5-08: DeviceCMYK/DeviceGray DeviceN alternates are accepted")
 
         # 29. WU-XP5-07: escaped /Separation header cannot bypass PDF/X-1a checks.
         s29 = b"q /CS_LABESC2 cs 0.5 scn 0 0 100 100 re f Q\n"
@@ -1035,7 +1035,7 @@ def main() -> int:
         assert "Lab Separation alternate" in r29.stderr, (
             f"WU-XP5-07: escaped Separation error unclear: {r29.stderr!r}"
         )
-        print("PASS [29/33] WU-XP5-07: escaped Separation/DeviceN headers are decoded")
+        print("PASS [29/34] WU-XP5-07: escaped Separation/DeviceN headers are decoded")
 
         # 30. Escaped /Indexed must use the token parser's end offset (not a
         #     literal d.find("/Indexed") rescan) so its Separation base is kept.
@@ -1061,7 +1061,7 @@ def main() -> int:
         assert b"/CS_IDX cs" in q30 and b"/SpotIdx" in q30, (
             "escaped /Indexed base offset was misparsed (Separation base lost)"
         )
-        print("PASS [30/33] WU-XP5-07 indexed offset: escaped /Indexed reports the true base offset")
+        print("PASS [30/34] WU-XP5-07 indexed offset: escaped /Indexed reports the true base offset")
 
         # 31. WU-P7-11: standalone forbidden color spaces and forbidden Indexed
         #     bases fail closed with explicit errors.
@@ -1089,7 +1089,7 @@ def main() -> int:
             assert expected in r31.stderr, (
                 f"WU-P7-11 {name_suffix}: error unclear: {r31.stderr!r}"
             )
-        print("PASS [31/33] WU-P7-11: standalone forbidden spaces and forbidden Indexed bases fail closed")
+        print("PASS [31/34] WU-P7-11: standalone forbidden spaces and forbidden Indexed bases fail closed")
 
         # 32. WU-P7-13: partial-raster re-emit restores overprint ExtGState for
         #     opaque vectors while rasterizing the dirty transparent XObject.
@@ -1126,7 +1126,7 @@ def main() -> int:
         )
         assert b"/op true" in q32 and b"/OPM 1" in q32 and b"/OPM 0" in q32
         assert b"KEEP" in q32, "WU-P7-13 text run was dropped"
-        print("PASS [32/33] WU-P7-13: partial-raster vector re-emit restores overprint ExtGState")
+        print("PASS [32/34] WU-P7-13: partial-raster vector re-emit restores overprint ExtGState")
 
         # 33. WU-P7-16: PDF/X-1a identity keys, page boxes, OutputIntents and
         #     trailer /ID are preserved by flattening.
@@ -1166,9 +1166,43 @@ def main() -> int:
             "WU-P7-16 permanent /ID half was not preserved"
         )
         assert len(id_match.group(2)) == 32, "WU-P7-16 changing /ID half malformed"
-        print("PASS [33/33] WU-P7-16: /Info, /OutputIntents, page boxes and trailer /ID preserved")
+        print("PASS [33/34] WU-P7-16: /Info, /OutputIntents, page boxes and trailer /ID preserved")
 
-    print("ALL 33 AUDIT-FIX REGRESSION CHECKS PASSED")
+        # 34. ExtGState resource name collisions in partial-raster pages must not
+        #     overwrite pre-existing /PF_OP0 or /PF_OP1 entries.
+        s34 = (
+            b"/GSOP1 gs 0 0 0 1 k 20 20 60 60 re f\n"
+            b"/GSOP0 gs 0 1 0 0 k 110 20 60 60 re f\n"
+            b"0 0 0 1 k BT /F1 24 Tf 20 300 Td (KEEP) Tj ET\n"
+            b"q 60 0 0 60 200 200 cm /Im1 Do Q\n"
+        )
+        pdf34 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] "
+            b"/Resources << /ExtGState << /GSOP1 5 0 R /GSOP0 6 0 R "
+            b"/PF_OP1 << /Type /ExtGState /op false /OP false /OPM 1 >> "
+            b"/PF_OP0 << /Type /ExtGState /op false /OP false /OPM 0 >> >> "
+            b"/XObject << /Im1 7 0 R >> /Font << /F1 9 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s34),
+            b"<< /Type /ExtGState /op true /OP true /OPM 1 >>",
+            b"<< /Type /ExtGState /op true /OP true /OPM 0 >>",
+            stream_obj(rgb_img, b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /SMask 8 0 R"),
+            stream_obj(smask_img, b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode"),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        ])
+        r34, out34 = run_flatten(bin_path, tmp, "wu_p7_extgstate_collision", pdf34)
+        assert r34.returncode == 0, f"ExtGState collision flatten failed: {r34.stderr}"
+        q34 = to_qdf(tmp, "wu_p7_extgstate_collision", out34)
+        assert b"/PF_OP1_1 gs" in q34 and b"/PF_OP0_1 gs" in q34, (
+            "partial-raster did not use collision-free ExtGState names"
+        )
+        assert b"/PF_OP1_1 <<" in q34 and b"/PF_OP0_1 <<" in q34
+        assert b"/op false" in q34, "pre-existing ExtGState entry was overwritten"
+        assert b"KEEP" in q34
+        print("PASS [34/34] harden: pre-existing /PF_OP0//PF_OP1 entries are preserved via unique names")
+
+    print("ALL 34 AUDIT-FIX REGRESSION CHECKS PASSED")
     return 0
 
 

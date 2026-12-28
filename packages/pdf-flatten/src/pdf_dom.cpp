@@ -337,7 +337,7 @@ std::vector<uint8_t> ExtractOutputIntentIccProfile(
                                data->getBuffer() + data->getSize());
       if (out[36] != 'a' || out[37] != 'c' || out[38] != 's' ||
           out[39] != 'p') {
-        return {};
+        continue;
       }
       return out;
     }

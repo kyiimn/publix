@@ -17,7 +17,8 @@ int fail(const char* message) {
 
 std::vector<uint8_t> BuildIccPdf(const std::vector<uint8_t>& icc,
                                  bool include_intent = true,
-                                 bool gts_pdfx = true) {
+                                 bool gts_pdfx = true,
+                                 bool corrupt_first_intent = false) {
   std::string out = "%PDF-1.4\n";
   std::vector<size_t> offs = {0};
   auto add_obj = [&](const std::string& body) {
@@ -29,7 +30,11 @@ std::vector<uint8_t> BuildIccPdf(const std::vector<uint8_t>& icc,
   const std::string page_res =
       "<< /ColorSpace << /CS_RGB 7 0 R >> >>";
   add_obj("<< /Type /Catalog /Pages 2 0 R" +
-          std::string(include_intent ? " /OutputIntents [5 0 R]" : "") +
+          std::string(include_intent
+                          ? (corrupt_first_intent
+                                 ? " /OutputIntents [9 0 R 5 0 R]"
+                                 : " /OutputIntents [5 0 R]")
+                          : "") +
           " >>");
   add_obj("<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
   add_obj("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
@@ -50,6 +55,12 @@ std::vector<uint8_t> BuildIccPdf(const std::vector<uint8_t>& icc,
   }
   add_obj("[/Separation /RgbSpot /DeviceRGB 8 0 R]");
   add_obj("<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0] /C1 [1 0 0] /N 1 >>");
+  if (corrupt_first_intent) {
+    add_obj("<< /Type /OutputIntent /S /GTS_PDFX /DestOutputProfile 10 0 R >>");
+    const std::string bad_icc(128, '\0');
+    add_obj("<< /N 4 /Length " + std::to_string(bad_icc.size()) +
+            " >>\nstream\n" + bad_icc + "\nendstream");
+  }
   const size_t xref = out.size();
   out += "xref\n0 " + std::to_string(offs.size()) + "\n";
   out += "0000000000 65535 f \n";
@@ -490,6 +501,61 @@ int main() {
   }
 
   {
+    // Cyclic indirect /Indexed base must fail with a bounded nesting error.
+    std::vector<Obj> objs;
+    Obj cyc;
+    cyc.oid = 40;
+    cyc.gen = 0;
+    cyc.dict = "[/Indexed 40 0 R 1 <00>]";
+    objs.push_back(cyc);
+    std::string out;
+    std::string err;
+    if (NormalizeInlineColorSpaces(cyc.dict, &objs, nullptr, &out, &err)) {
+      return fail("cyclic Indexed reference was accepted");
+    }
+    if (err.find("nesting too deep") == std::string::npos) {
+      return fail("cyclic Indexed error was unclear");
+    }
+  }
+
+  {
+    // ExtGState resource name collisions are avoided without overwriting
+    // existing entries.
+    std::vector<Obj> objs;
+    Obj page;
+    page.oid = 1;
+    page.gen = 0;
+    page.dict =
+        "<< /Type /Page /Resources << /ExtGState << "
+        "/PF_OP0 << /Type /ExtGState /op false /OP false /OPM 0 >> "
+        "/PF_OP1 << /Type /ExtGState /op false /OP false /OPM 1 >> "
+        ">> >> >>";
+    objs.push_back(page);
+    const std::string n0 = AddPageExtGStateEntry(
+        1, &objs, "PF_OP0",
+        "<< /Type /ExtGState /op true /OP true /OPM 0 >>");
+    const std::string n1 = AddPageExtGStateEntry(
+        1, &objs, "PF_OP1",
+        "<< /Type /ExtGState /op true /OP true /OPM 1 >>");
+    if (n0.empty() || n0 == "PF_OP0" || n1.empty() || n1 == "PF_OP1" ||
+        n0 == n1) {
+      return fail("ExtGState name collision was not avoided");
+    }
+    if (objs[0].dict.find("/PF_OP0 << /Type /ExtGState /op false") ==
+            std::string::npos ||
+        objs[0].dict.find("/PF_OP1 << /Type /ExtGState /op false") ==
+            std::string::npos) {
+      return fail("existing ExtGState entry was overwritten");
+    }
+    if (objs[0].dict.find("/" + n0 + " << /Type /ExtGState /op true") ==
+            std::string::npos ||
+        objs[0].dict.find("/" + n1 + " << /Type /ExtGState /op true") ==
+            std::string::npos) {
+      return fail("unique ExtGState entry was not inserted");
+    }
+  }
+
+  {
     // WU-P7-14/15: nchannel_mode composites non-separable CMYK process blends
     // exactly and rasterizes non-separable spot objects.
     auto mk_rect = [](double x0, double y0, double x1, double y1) {
@@ -565,6 +631,10 @@ int main() {
     }
     if (!ExtractOutputIntentIccProfile(BuildIccPdf(icc, true, false)).empty()) {
       return fail("non-GTS_PDFX OutputIntent ICC was extracted");
+    }
+    if (ExtractOutputIntentIccProfile(BuildIccPdf(icc, true, true, true)) !=
+        icc) {
+      return fail("valid GTS_PDFX after corrupt first intent was not extracted");
     }
     std::vector<uint8_t> bad_icc = icc;
     bad_icc[36] = 'x';
