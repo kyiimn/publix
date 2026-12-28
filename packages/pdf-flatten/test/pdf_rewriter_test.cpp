@@ -240,6 +240,29 @@ int main() {
   }
 
   {
+    // Escaped /Indexed must report the true end offset for base-space parsing.
+    std::string name;
+    size_t end = 0;
+    const std::string indexed =
+        "[/#49ndexed [/Separation /SpotIdx /DeviceCMYK 9 0 R] 1 <00>]";
+    if (!ReadLeadingColorSpaceName(indexed, &name, &end) ||
+        name != "Indexed") {
+      return fail("escaped Indexed color-space name was not decoded");
+    }
+    const size_t p = SkipPdfSpacesAndComments(indexed, end);
+    if (p >= indexed.size() || indexed[p] != '[' ||
+        indexed.compare(p, 12, "[/Separation") != 0) {
+      return fail("escaped Indexed base start offset was not reported");
+    }
+    size_t plain_end = 0;
+    if (!ReadLeadingColorSpaceName("[/Indexed /DeviceCMYK 1 <00>]x", &name,
+                                   &plain_end) ||
+        name != "Indexed" || plain_end != 9) {
+      return fail("plain Indexed end offset was not reported");
+    }
+  }
+
+  {
     // WU-XP5-12 (C-6): comment skipping and unclosed literal string defense.
     std::vector<int> marked;
     auto mark = [&marked](int oid) { marked.push_back(oid); };

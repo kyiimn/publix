@@ -1873,7 +1873,8 @@ bool EvalFunctionByOid(int fn_oid, std::vector<Obj>* objs, double t, int n_out,
 std::string UnescapePdfName(std::string_view name);
 bool ReadColorSpaceNameToken(std::string_view text, size_t* io_pos,
                              std::string* name);
-bool ReadLeadingColorSpaceName(std::string_view body, std::string* name);
+bool ReadLeadingColorSpaceName(std::string_view body, std::string* name,
+                               size_t* end_pos = nullptr);
 bool ParseSeparation(const std::string& dict, std::vector<Obj>* objs,
                      Space* alt, std::vector<double>* c0,
                      std::vector<double>* c1, double* n, int* out_fn_oid);
@@ -2169,12 +2170,16 @@ bool ReadColorSpaceNameToken(std::string_view text, size_t* io_pos,
 }
 
 /// Reads the leading color-space keyword from `[ /Name ...]` or `/Name`.
-bool ReadLeadingColorSpaceName(std::string_view body, std::string* name) {
+/// When `end_pos` is non-null, receives the offset just past the name token.
+bool ReadLeadingColorSpaceName(std::string_view body, std::string* name,
+                               size_t* end_pos) {
   size_t p = SkipPdfSpacesAndComments(body, 0);
   if (p < body.size() && body[p] == '[') {
     p += 1;
   }
-  return ReadColorSpaceNameToken(body, &p, name);
+  if (!ReadColorSpaceNameToken(body, &p, name)) return false;
+  if (end_pos != nullptr) *end_pos = p;
+  return true;
 }
 
 /// Parses a strict finite numeric token (no trailing non-numeric bytes).
@@ -6166,13 +6171,13 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
           ColorSpaceInfo info;
           const std::string d(cs_body);
           std::string leading_name;
+          size_t after_leading_name = 0;
           const bool has_leading_name =
-              ReadLeadingColorSpaceName(d, &leading_name);
+              ReadLeadingColorSpaceName(d, &leading_name, &after_leading_name);
           if (has_leading_name && leading_name == "Indexed") {
             // FU-03: Parse `[/Indexed base hival lookup]`.
             info.is_indexed = true;
-            const size_t idx_pos = d.find("/Indexed");
-            size_t ip = idx_pos != std::string::npos ? idx_pos + 8 : 0;
+            size_t ip = after_leading_name;
             SkipSpaces(d, &ip);
             std::string base_desc;
             const size_t bs = ip;

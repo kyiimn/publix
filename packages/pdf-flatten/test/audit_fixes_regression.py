@@ -984,7 +984,7 @@ def main() -> int:
             assert expected_message in r27.stderr, (
                 f"WU-XP5-08 {suffix}: error unclear: {r27.stderr!r}"
             )
-        print("PASS [27/29] WU-XP5-08: RGB/Lab DeviceN alternates fail closed")
+        print("PASS [27/30] WU-XP5-08: RGB/Lab DeviceN alternates fail closed")
 
         # 28. WU-XP5-08: DeviceCMYK/DeviceGray DeviceN alternates remain valid.
         for suffix, alt_token, c0, c1 in (
@@ -1012,7 +1012,7 @@ def main() -> int:
             )
             q28 = to_qdf(tmp, f"wu_xp5_devicen_ok_{suffix}", out28)
             assert_x1a_clean(f"wu_xp5_devicen_ok_{suffix}", q28)
-        print("PASS [28/29] WU-XP5-08: DeviceCMYK/DeviceGray DeviceN alternates are accepted")
+        print("PASS [28/30] WU-XP5-08: DeviceCMYK/DeviceGray DeviceN alternates are accepted")
 
         # 29. WU-XP5-07: escaped /Separation header cannot bypass PDF/X-1a checks.
         s29 = b"q /CS_LABESC2 cs 0.5 scn 0 0 100 100 re f Q\n"
@@ -1033,9 +1033,35 @@ def main() -> int:
         assert "Lab Separation alternate" in r29.stderr, (
             f"WU-XP5-07: escaped Separation error unclear: {r29.stderr!r}"
         )
-        print("PASS [29/29] WU-XP5-07: escaped Separation/DeviceN headers are decoded")
+        print("PASS [29/30] WU-XP5-07: escaped Separation/DeviceN headers are decoded")
 
-    print("ALL 29 AUDIT-FIX REGRESSION CHECKS PASSED")
+        # 30. Escaped /Indexed must use the token parser's end offset (not a
+        #     literal d.find("/Indexed") rescan) so its Separation base is kept.
+        s30 = b"q /CS_IDX cs 1 scn 0 0 50 50 re f Q\n"
+        pdf30 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ColorSpace << /CS_IDX [ /#49ndexed "
+            b"[/Separation /SpotIdx /DeviceCMYK 5 0 R] 1 "
+            b"<FF 00 00 00 00 FF 00 00> ] >> >> /Contents 4 0 R >>",
+            stream_obj(s30),
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [1 0 0 0] /N 1 >>",
+        ])
+        r30, out30 = run_flatten(
+            bin_path, tmp, "wu_xp5_escaped_indexed", pdf30,
+            extra_args=["--spot-policy", "preserve"],
+        )
+        assert r30.returncode == 0, (
+            f"WU-XP5-07 indexed offset: flatten failed: {r30.stderr}"
+        )
+        q30 = to_qdf(tmp, "wu_xp5_escaped_indexed", out30)
+        assert b"/CS_IDX cs" in q30 and b"/SpotIdx" in q30, (
+            "escaped /Indexed base offset was misparsed (Separation base lost)"
+        )
+        print("PASS [30/30] WU-XP5-07 indexed offset: escaped /Indexed reports the true base offset")
+
+    print("ALL 30 AUDIT-FIX REGRESSION CHECKS PASSED")
     return 0
 
 
