@@ -614,6 +614,14 @@ export const createPdfColorSpaceRegistry = (
   page: PDFPage,
   options: PdfColorSpaceRegistryOptions = {},
 ): PdfColorSpaceRegistry => {
+  if (options.factory !== undefined && options.profile !== undefined) {
+    const factoryProfile: PdfSpotProfile = options.factory.defaultOptions.profile ?? 'pdfx4';
+    if (options.profile !== factoryProfile) {
+      throw new Error(
+        `PdfColorSpaceRegistry profile "${options.profile}" does not match shared factory profile "${factoryProfile}"`,
+      );
+    }
+  }
   const factory = options.factory ?? createPdfColorSpaceFactory(page.doc, {
     ...(options.printingOrder !== undefined && { printingOrder: options.printingOrder }),
     ...(options.solidities !== undefined && { solidities: options.solidities }),

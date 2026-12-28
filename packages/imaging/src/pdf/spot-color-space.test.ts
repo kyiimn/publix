@@ -532,4 +532,40 @@ describe('createPdfColorSpaceFactory — PDF/X-1a profile', () => {
     const factory = createPdfColorSpaceFactory(doc, { profile: 'pdfx1a' });
     expect(() => factory.getSeparationRef(LAB_DEF)).toThrow(/PDF\/X-1a Separation alternate space cannot be Lab/);
   });
+
+  it('rejects a registry profile that conflicts with a shared factory profile', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([200, 200]);
+    const factory = createPdfColorSpaceFactory(doc, { profile: 'pdfx4' });
+    expect(() => createPdfColorSpaceRegistry(page, { factory, profile: 'pdfx1a' })).toThrow(
+      'PdfColorSpaceRegistry profile "pdfx1a" does not match shared factory profile "pdfx4"',
+    );
+  });
+
+  it('accepts a matching shared PDF/X-1a factory profile and emits only Colorants', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([200, 200]);
+    const factory = createPdfColorSpaceFactory(doc, {
+      profile: 'pdfx1a',
+      printingOrder: ['Cyan', 'SpotA'],
+      solidities: { SpotA: 0.5 },
+    });
+    const registry = createPdfColorSpaceRegistry(page, { factory, profile: 'pdfx1a' });
+    const alternate = { model: 'cmyk', cmyk: { c: 0, m: 91, y: 76, k: 0 } } as const;
+    const key = registry.registerDeviceN({
+      colorants: [
+        { name: 'Cyan', type: 'process' },
+        { name: 'SpotA', type: 'spot', alternate },
+      ],
+    });
+    const csDict = page.node.Resources()?.lookup(PDFName.of('ColorSpace'), PDFDict);
+    const ref = csDict?.get(key);
+    expect(ref).toBeInstanceOf(PDFRef);
+    const array = doc.context.lookup(ref as PDFRef, PDFArray);
+    const attrs = array.lookup(4, PDFDict);
+    expect(attrs.has(PDFName.of('Colorants'))).toBe(true);
+    expect(attrs.has(PDFName.of('Subtype'))).toBe(false);
+    expect(attrs.has(PDFName.of('Process'))).toBe(false);
+    expect(attrs.has(PDFName.of('MixingHints'))).toBe(false);
+  });
 });

@@ -47,7 +47,7 @@ describe('transformLabToCmykWithIcc', () => {
         { l: 53, a: 80, b: 67 },
       ],
       ISOCOATED_ICC,
-      { intent: 'relative' },
+      { intent: 'relative', blackPointCompensation: false },
     );
 
     expect(result).toHaveLength(3);
@@ -91,7 +91,7 @@ describe('transformLabToCmykWithIcc', () => {
     const converted = await transformLabToCmykWithIcc(
       cases.map((item) => item.input),
       ISOCOATED_ICC,
-      { intent: 'relative' },
+      { intent: 'relative', blackPointCompensation: false },
     );
     expect(converted).toEqual(cases.map((item) => item.expected));
   });
@@ -162,7 +162,7 @@ describe('transformLabToCmykWithIcc', () => {
     const [clipped] = await transformLabToCmykWithIcc(
       [{ l: 45, a: 20, b: -40 }],
       ISOCOATED_ICC,
-      { intent: 'relative' },
+      { intent: 'relative', blackPointCompensation: false },
     );
     expect(clipped).toEqual({ c: 177, m: 176, y: 0, k: 0 });
   });
@@ -363,7 +363,7 @@ describe('transformCmykToLabWithIcc', () => {
         { c: 0, m: 0, y: 0, k: 0 },
       ],
       ISOCOATED_ICC,
-      { intent: 'relative' },
+      { intent: 'relative', blackPointCompensation: false },
     );
 
     if (solidK === undefined || paper === undefined) {
@@ -382,7 +382,7 @@ describe('transformCmykToLabWithIcc', () => {
     const [red] = await transformCmykToLabWithIcc(
       [{ c: 0, m: 255, y: 255, k: 0 }],
       ISOCOATED_ICC,
-      { intent: 'relative' },
+      { intent: 'relative', blackPointCompensation: false },
     );
     if (red === undefined) throw new Error('Expected one converted Lab color');
     expect(red.l).toBeCloseTo(49.8131, 2);
@@ -504,5 +504,53 @@ describe('blackPointCompensation propagation and cache keys', () => {
       blackPointCompensation: false,
     });
     expect(bpcFalseAgain).toEqual(bpcFalse);
+  });
+
+  it('defaults BPC to true consistently for single-color and plane Lab→CMYK transforms', async () => {
+    const lab: LabColor = { l: 12, a: 0, b: 0 };
+    const singleDefault = await transformLabToCmykWithIcc([lab], ISOCOATED_ICC);
+    const singleTrue = await transformLabToCmykWithIcc([lab], ISOCOATED_ICC, {
+      blackPointCompensation: true,
+    });
+    const singleFalse = await transformLabToCmykWithIcc([lab], ISOCOATED_ICC, {
+      blackPointCompensation: false,
+    });
+    expect(singleDefault).toEqual(singleTrue);
+    expect(singleFalse).not.toEqual(singleTrue);
+
+    const cmyk: CMYKColor = { c: 0, m: 0, y: 0, k: 255 };
+    const reverseDefault = await transformCmykToLabWithIcc([cmyk], ISOCOATED_ICC);
+    const reverseTrue = await transformCmykToLabWithIcc([cmyk], ISOCOATED_ICC, {
+      blackPointCompensation: true,
+    });
+    const reverseFalse = await transformCmykToLabWithIcc([cmyk], ISOCOATED_ICC, {
+      blackPointCompensation: false,
+    });
+    expect(reverseDefault).toEqual(reverseTrue);
+    expect(reverseFalse).not.toEqual(reverseTrue);
+
+    // Exact 8-bit representable Lab(20, 10, -20): L=51/255*100, a=138-128, b=108-128.
+    const planes = {
+      l: new Uint8Array([51]),
+      a: new Uint8Array([138]),
+      b: new Uint8Array([108]),
+    };
+    const singleExact = await transformLabToCmykWithIcc([{ l: 20, a: 10, b: -20 }], ISOCOATED_ICC);
+    const planeDefault = await transformLabPlanesToCmykWithIcc(planes, 1, 1, ISOCOATED_ICC);
+    const planeTrue = await transformLabPlanesToCmykWithIcc(planes, 1, 1, ISOCOATED_ICC, {
+      blackPointCompensation: true,
+    });
+    const planeFalse = await transformLabPlanesToCmykWithIcc(planes, 1, 1, ISOCOATED_ICC, {
+      blackPointCompensation: false,
+    });
+    const asBytes = (planesResult: typeof planeDefault): CMYKColor => ({
+      c: (planesResult.c as Uint8Array)[0] as number,
+      m: (planesResult.m as Uint8Array)[0] as number,
+      y: (planesResult.y as Uint8Array)[0] as number,
+      k: (planesResult.k as Uint8Array)[0] as number,
+    });
+    expect(singleExact[0]).toEqual(asBytes(planeDefault));
+    expect(planeDefault).toEqual(planeTrue);
+    expect(planeFalse).not.toEqual(planeTrue);
   });
 });

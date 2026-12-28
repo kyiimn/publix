@@ -30,7 +30,8 @@ export type IccTransformOptions = {
   intent?: IccTransformIntent;
   /**
    * Apply ICC black point compensation (`-black-point-compensation`).
-   * Defaults to `false` for single-colour transforms and `true` for plane transforms.
+   * Defaults to `true` across all single-colour and plane ICC transforms
+   * (matching LittleCMS2 / Adobe DTP defaults).
    */
   blackPointCompensation?: boolean;
 };
@@ -203,12 +204,21 @@ const resolveIntent = (
  * Resolves the ICC black-point compensation flag.
  *
  * @param options - Optional caller options
- * @param defaultValue - Default when `blackPointCompensation` is omitted
  * @returns True when BPC should be enabled, false when disabled
  * @throws This function does not throw
  */
-const resolveBpcFlag = (options?: IccTransformOptions, defaultValue = false): boolean =>
-  options?.blackPointCompensation ?? defaultValue;
+const resolveBpcFlag = (options?: IccTransformOptions): boolean =>
+  options?.blackPointCompensation ?? true;
+
+/**
+ * Formats the explicit ImageMagick BPC CLI argument for both enabled and disabled states.
+ *
+ * @param useBpc - Whether black-point compensation is enabled
+ * @returns `-black-point-compensation` or `+black-point-compensation`
+ * @throws This function does not throw
+ */
+const formatMagickBpcArg = (useBpc: boolean): string =>
+  useBpc ? '-black-point-compensation' : '+black-point-compensation';
 
 /**
  * Reads and pre-validates the destination CMYK `prtr` ICC profile.
@@ -672,7 +682,7 @@ export const transformLabToCmykWithIcc = async (
       'Lab',
       '-intent',
       magickIntent,
-      bpc ? '-black-point-compensation' : '+black-point-compensation',
+      formatMagickBpcArg(bpc),
       '-profile',
       labProfilePath,
       '-profile',
@@ -776,7 +786,7 @@ export const transformCmykToLabWithIcc = async (
       'CMYK',
       '-intent',
       magickIntent,
-      bpc ? '-black-point-compensation' : '+black-point-compensation',
+      formatMagickBpcArg(bpc),
       '-profile',
       profile.safePath,
       '-profile',
@@ -990,7 +1000,7 @@ export const transformRgbPlanesToCmykWithIcc = async (
   const pixelCount = width * height;
   const profile = await loadCmykProfile(iccProfilePath);
   const { magickIntent } = resolveIntent(options, iccProfilePath);
-  const useBpc = resolveBpcFlag(options, true);
+  const useBpc = resolveBpcFlag(options);
 
   const rawInput = new Uint8Array(pixelCount * 3 * BYTES_PER_QUANTUM);
   for (let i = 0; i < pixelCount; i += 1) {
@@ -1015,7 +1025,7 @@ export const transformRgbPlanesToCmykWithIcc = async (
       `rgb:${rawPath}`,
       '-intent',
       magickIntent,
-      ...(useBpc ? ['-black-point-compensation'] : []),
+      formatMagickBpcArg(useBpc),
       '-profile',
       srgbPath,
       '-profile',
@@ -1081,7 +1091,7 @@ export const transformLabPlanesToCmykWithIcc = async (
   const pixelCount = width * height;
   const profile = await loadCmykProfile(iccProfilePath);
   const { magickIntent } = resolveIntent(options, iccProfilePath);
-  const useBpc = resolveBpcFlag(options, true);
+  const useBpc = resolveBpcFlag(options);
 
   const rawInput = new Uint8Array(pixelCount * LAB_CHANNELS * BYTES_PER_QUANTUM);
   for (let i = 0; i < pixelCount; i += 1) {
@@ -1108,7 +1118,7 @@ export const transformLabPlanesToCmykWithIcc = async (
       'Lab',
       '-intent',
       magickIntent,
-      ...(useBpc ? ['-black-point-compensation'] : []),
+      formatMagickBpcArg(useBpc),
       '-profile',
       labProfilePath,
       '-profile',
