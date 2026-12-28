@@ -17,3 +17,5 @@ export * from './lib/safe-relative-path.js';
 export * from './lib/plain-equal.js';
 export * from './lib/file-utils.js';
 export * from './lib/http-url.js';
+export * from './lib/color-swatch.js';
+export * from './lib/color-swatch-graph.js';

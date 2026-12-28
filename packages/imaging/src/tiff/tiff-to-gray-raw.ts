@@ -10,7 +10,7 @@
 import { execFile } from 'node:child_process';
 import { createLogger, isFileValid, quietUnlinkAsync } from '@publix/core';
 import { promisify } from 'node:util';
-import { IMAGING_EXEC_OPTIONS, normalizeMagickPath } from '../image/image-to-pdf.js';
+import { IMAGING_EXEC_OPTIONS, normalizeMagickPath } from '../lib/index.js';
 
 const execFileAsync = promisify(execFile);
 

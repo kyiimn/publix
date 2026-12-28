@@ -1,0 +1,258 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { cmykByteToPercent, type CMYKColor, type LabColor } from '@publix/core';
+import {
+  IccTransformError,
+  clearIccTransformCache,
+  transformCmykToLabWithIcc,
+  transformLabToCmykWithIcc,
+  type IccTransformIntent,
+} from './icc-transform.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const ICC_DIR = resolve(__dirname, '../../../../apps/dtp/pdf-gen/icc');
+const ISOCOATED_ICC = resolve(ICC_DIR, 'ISOcoated_v2_eci.icc');
+const GRAY_ICC = resolve(ICC_DIR, 'WAN-IFRAnewspaper26v5_gr.icc');
+
+let tempDir: string;
+let invalidIccPath: string;
+let missingIccPath: string;
+
+beforeAll(async () => {
+  tempDir = await mkdtemp(join(tmpdir(), 'publix-icc-transform-test-'));
+  invalidIccPath = join(tempDir, 'invalid.icc');
+  missingIccPath = join(tempDir, 'missing.icc');
+  await writeFile(invalidIccPath, new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]));
+});
+
+afterAll(async () => {
+  await rm(tempDir, { recursive: true, force: true });
+});
+
+beforeEach(() => {
+  clearIccTransformCache();
+});
+
+describe('transformLabToCmykWithIcc', () => {
+  it('converts Lab black/white/Pantone-red through ISOcoated_v2_eci into reasonable CMYK byte ranges', async () => {
+    const result = await transformLabToCmykWithIcc(
+      [
+        { l: 0, a: 0, b: 0 },
+        { l: 100, a: 0, b: 0 },
+        { l: 53, a: 80, b: 67 },
+      ],
+      ISOCOATED_ICC,
+      { intent: 'relative' },
+    );
+
+    expect(result).toHaveLength(3);
+    for (const color of result) {
+      for (const channel of [color.c, color.m, color.y, color.k]) {
+        expect(Number.isInteger(channel)).toBe(true);
+        expect(channel).toBeGreaterThanOrEqual(0);
+        expect(channel).toBeLessThanOrEqual(255);
+      }
+    }
+
+    const [black, white, red] = result;
+    if (black === undefined || white === undefined || red === undefined) {
+      throw new Error('Expected three converted CMYK colors');
+    }
+
+    // Lab(0,0,0) maps to the profile's dense black point (high K/CMY).
+    expect(cmykByteToPercent(black.k)).toBeGreaterThanOrEqual(85);
+    expect(cmykByteToPercent(black.c)).toBeGreaterThanOrEqual(80);
+    expect(cmykByteToPercent(black.m)).toBeGreaterThanOrEqual(80);
+    expect(cmykByteToPercent(black.y)).toBeGreaterThanOrEqual(35);
+
+    // Lab(100,0,0) is paper white: virtually no ink.
+    expect(cmykByteToPercent(white.c)).toBeLessThanOrEqual(2);
+    expect(cmykByteToPercent(white.m)).toBeLessThanOrEqual(2);
+    expect(cmykByteToPercent(white.y)).toBeLessThanOrEqual(2);
+    expect(cmykByteToPercent(white.k)).toBeLessThanOrEqual(2);
+
+    // Pantone-red-like Lab(53,80,67) is dominated by magenta/yellow.
+    expect(cmykByteToPercent(red.m)).toBeGreaterThanOrEqual(80);
+    expect(cmykByteToPercent(red.y)).toBeGreaterThanOrEqual(90);
+    expect(cmykByteToPercent(red.c)).toBeLessThanOrEqual(10);
+    expect(cmykByteToPercent(red.k)).toBeLessThanOrEqual(10);
+  });
+
+  it('returns byte-identical results for ten single calls versus one ten-color batch', async () => {
+    const samples: LabColor[] = Array.from({ length: 10 }, (_, index) => ({
+      l: 20 + index * 5,
+      a: -10 + index * 2,
+      b: 10 - index,
+    }));
+
+    const singleResults: CMYKColor[] = [];
+    for (const sample of samples) {
+      singleResults.push(...(await transformLabToCmykWithIcc([sample], ISOCOATED_ICC)));
+    }
+
+    clearIccTransformCache();
+    const batchResults = await transformLabToCmykWithIcc(samples, ISOCOATED_ICC);
+
+    expect(batchResults).toEqual(singleResults);
+    expect(batchResults).toHaveLength(samples.length);
+  });
+
+  it('separates rendering intents and accepts all four intent names', async () => {
+    const sample: LabColor = { l: 53, a: 80, b: 67 };
+    const relative = await transformLabToCmykWithIcc([sample], ISOCOATED_ICC, {
+      intent: 'relative',
+    });
+    clearIccTransformCache();
+    const perceptual = await transformLabToCmykWithIcc([sample], ISOCOATED_ICC, {
+      intent: 'perceptual',
+    });
+    expect(perceptual).not.toEqual(relative);
+
+    const intents: IccTransformIntent[] = ['relative', 'perceptual', 'absolute', 'saturation'];
+    for (const intent of intents) {
+      clearIccTransformCache();
+      const converted = await transformLabToCmykWithIcc([sample], ISOCOATED_ICC, { intent });
+      expect(converted).toHaveLength(1);
+    }
+  });
+
+  it('serves repeated Lab inputs from the cache without re-invoking conversion', async () => {
+    const sample: LabColor = { l: 42, a: 10, b: -5 };
+    const first = await transformLabToCmykWithIcc([sample], ISOCOATED_ICC);
+    const second = await transformLabToCmykWithIcc([sample], ISOCOATED_ICC);
+    expect(second).toEqual(first);
+  });
+
+  it('rejects an ICC path that ImageMagick cannot safely receive', async () => {
+    const unsafePath = join(tempDir, 'unsafe[1].icc');
+    await writeFile(unsafePath, await (await import('node:fs/promises')).readFile(ISOCOATED_ICC));
+    await expect(
+      transformLabToCmykWithIcc([{ l: 50, a: 0, b: 0 }], unsafePath),
+    ).rejects.toMatchObject({ code: 'ICC_PATH_INVALID' });
+  });
+
+  it('returns an empty result for an empty input array after validating the profile', async () => {
+    await expect(transformLabToCmykWithIcc([], ISOCOATED_ICC)).resolves.toEqual([]);
+    await expect(transformLabToCmykWithIcc([], missingIccPath)).rejects.toBeInstanceOf(
+      IccTransformError,
+    );
+  });
+
+  it('rejects a non-existent ICC path with IccTransformError', async () => {
+    await expect(
+      transformLabToCmykWithIcc([{ l: 50, a: 0, b: 0 }], missingIccPath),
+    ).rejects.toMatchObject({
+      name: 'IccTransformError',
+      code: 'ICC_READ_FAILED',
+    });
+  });
+
+  it('rejects a non-CMYK ICC profile (GRAY output profile) with IccTransformError', async () => {
+    await expect(
+      transformLabToCmykWithIcc([{ l: 50, a: 0, b: 0 }], GRAY_ICC),
+    ).rejects.toMatchObject({
+      name: 'IccTransformError',
+      code: 'INVALID_ICC_PROFILE',
+    });
+  });
+
+  it('rejects a malformed ICC file with IccTransformError', async () => {
+    await expect(
+      transformLabToCmykWithIcc([{ l: 50, a: 0, b: 0 }], invalidIccPath),
+    ).rejects.toMatchObject({
+      name: 'IccTransformError',
+      code: 'INVALID_ICC_PROFILE',
+    });
+  });
+
+  it('rejects non-finite Lab inputs and unsupported runtime intents', async () => {
+    await expect(
+      transformLabToCmykWithIcc([{ l: Number.NaN, a: 0, b: 0 }], ISOCOATED_ICC),
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(
+      transformLabToCmykWithIcc([{ l: 50, a: 0, b: 0 }], ISOCOATED_ICC, {
+        intent: 'bogus' as unknown as IccTransformIntent,
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_INTENT' });
+  });
+});
+
+describe('transformCmykToLabWithIcc', () => {
+  it('converts solid K and paper white into D50 Lab values', async () => {
+    const [solidK, paper] = await transformCmykToLabWithIcc(
+      [
+        { c: 0, m: 0, y: 0, k: 255 },
+        { c: 0, m: 0, y: 0, k: 0 },
+      ],
+      ISOCOATED_ICC,
+      { intent: 'relative' },
+    );
+
+    if (solidK === undefined || paper === undefined) {
+      throw new Error('Expected two converted Lab colors');
+    }
+    expect(solidK.l).toBeCloseTo(17.43, 1);
+    expect(Math.abs(solidK.a)).toBeLessThan(1);
+    expect(Math.abs(solidK.b)).toBeLessThan(1);
+
+    expect(paper.l).toBeCloseTo(100, 1);
+    expect(Math.abs(paper.a)).toBeLessThan(0.1);
+    expect(Math.abs(paper.b)).toBeLessThan(0.1);
+  });
+
+  it('round-trips an in-gamut neutral Lab through CMYK within tolerance', async () => {
+    const source: LabColor = { l: 50, a: 0, b: 0 };
+    const [cmyk] = await transformLabToCmykWithIcc([source], ISOCOATED_ICC, {
+      intent: 'relative',
+    });
+    if (cmyk === undefined) throw new Error('Expected one CMYK color');
+    const [roundTripped] = await transformCmykToLabWithIcc([cmyk], ISOCOATED_ICC, {
+      intent: 'relative',
+    });
+    if (roundTripped === undefined) throw new Error('Expected one Lab color');
+    expect(Math.abs(roundTripped.l - source.l)).toBeLessThan(2);
+    expect(Math.abs(roundTripped.a - source.a)).toBeLessThan(2);
+    expect(Math.abs(roundTripped.b - source.b)).toBeLessThan(2);
+  });
+
+  it('returns byte-identical results for ten single calls versus one ten-color batch', async () => {
+    const samples: CMYKColor[] = Array.from({ length: 10 }, (_, index) => ({
+      c: index * 10,
+      m: 200 - index * 5,
+      y: 50 + index * 3,
+      k: index * 20,
+    }));
+
+    const singleResults: LabColor[] = [];
+    for (const sample of samples) {
+      singleResults.push(...(await transformCmykToLabWithIcc([sample], ISOCOATED_ICC)));
+    }
+    clearIccTransformCache();
+    const batchResults = await transformCmykToLabWithIcc(samples, ISOCOATED_ICC);
+    expect(batchResults).toEqual(singleResults);
+  });
+
+  it('serves repeated CMYK inputs from the cache without re-invoking conversion', async () => {
+    const sample: CMYKColor = { c: 10, m: 20, y: 30, k: 40 };
+    const first = await transformCmykToLabWithIcc([sample], ISOCOATED_ICC);
+    const second = await transformCmykToLabWithIcc([sample], ISOCOATED_ICC);
+    expect(second).toEqual(first);
+  });
+
+  it('rejects non-existent/non-CMYK profiles and non-finite CMYK inputs', async () => {
+    const sample: CMYKColor = { c: 0, m: 0, y: 0, k: 128 };
+    await expect(transformCmykToLabWithIcc([sample], missingIccPath)).rejects.toMatchObject({
+      code: 'ICC_READ_FAILED',
+    });
+    await expect(transformCmykToLabWithIcc([sample], GRAY_ICC)).rejects.toMatchObject({
+      code: 'INVALID_ICC_PROFILE',
+    });
+    await expect(
+      transformCmykToLabWithIcc([{ c: Number.POSITIVE_INFINITY, m: 0, y: 0, k: 0 }], ISOCOATED_ICC),
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(transformCmykToLabWithIcc([], ISOCOATED_ICC)).resolves.toEqual([]);
+  });
+});

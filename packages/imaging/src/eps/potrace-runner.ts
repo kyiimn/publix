@@ -17,7 +17,7 @@ import { promises as fs } from 'node:fs';
 import { promisify } from 'node:util';
 import { createLogger } from '@publix/core';
 import { tracePbm as tracePbmWasm } from 'potrace-wasm';
-import { IMAGING_EXEC_OPTIONS, assertSafeCliPath } from '../image/image-to-pdf.js';
+import { IMAGING_EXEC_OPTIONS, assertSafeCliPath } from '../lib/index.js';
 
 const execFileAsync = promisify(execFile);
 

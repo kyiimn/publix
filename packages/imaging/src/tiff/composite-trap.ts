@@ -39,7 +39,7 @@ import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
 import { createLogger, getTempDir, isFileValid, quietUnlinkAsync } from '@publix/core';
-import { IMAGING_EXEC_OPTIONS, normalizeMagickPath } from '../image/image-to-pdf.js';
+import { IMAGING_EXEC_OPTIONS, normalizeMagickPath } from '../lib/index.js';
 
 const execFileAsync = promisify(execFile);
 

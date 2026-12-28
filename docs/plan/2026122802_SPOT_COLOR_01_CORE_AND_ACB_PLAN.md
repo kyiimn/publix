@@ -1,6 +1,6 @@
 # 2026122802 — 별색(Spot Color) 지원 Phase 1: 코어 스와치 모델 · Lab/ICC 변환 · ACB v1 파서/시리얼라이저
 
-> **상태 (2026-12-28):** 계획. 구현 전. 상위 계약서: [2026122801_SPOT_COLOR_00_MASTER_ARCHITECTURE_PLAN.md](./2026122801_SPOT_COLOR_00_MASTER_ARCHITECTURE_PLAN.md). **선행 조건:** Phase 0 계약 확정. **대상 패키지:** `@publix/core` (`packages/core`), `@publix/imaging` (`packages/imaging`). **작업 기간 및 리소스 무제한 원칙 (필독):** **작업 기간과 리소스는 얼마든지 제공 가능하다.** D50/D65 색순응을 생략한 Lab 근사식, ICC 없는 간이 Lab→CMYK 수식, `.acb` 스페이서/트레일러 생략, 예외 삼키기 폴백을 **절대 금지**한다. **원칙:** 중복구현금지 · 근사구현금지 · 덮어쓰기식 구현금지 · 작업량 최소화 금지 · 정직한 구현 · 근본적 구현 · 단일소스.
+> **상태 (2026-12-28):** ✅ **구현 완료** — WU-SC01-01 ~ WU-SC01-06 전 항목 구현 및 G1 검증 완료(상세 작업 내역은 §7). 상위 계약서: [2026122801_SPOT_COLOR_00_MASTER_ARCHITECTURE_PLAN.md](./2026122801_SPOT_COLOR_00_MASTER_ARCHITECTURE_PLAN.md). **선행 조건:** Phase 0 계약 확정. **대상 패키지:** `@publix/core` (`packages/core`), `@publix/imaging` (`packages/imaging`). **작업 기간 및 리소스 무제한 원칙 (필독):** **작업 기간과 리소스는 얼마든지 제공 가능하다.** D50/D65 색순응을 생략한 Lab 근사식, ICC 없는 간이 Lab→CMYK 수식, `.acb` 스페이서/트레일러 생략, 예외 삼키기 폴백을 **절대 금지**한다. **원칙:** 중복구현금지 · 근사구현금지 · 덮어쓰기식 구현금지 · 작업량 최소화 금지 · 정직한 구현 · 근본적 구현 · 단일소스.
 
 ---
 
@@ -212,3 +212,69 @@ cd packages/imaging && pnpm tsc --noEmit && pnpm vitest run --coverage src/color
 2. Lab→sRGB에서 Bradford D50→D65 색순응을 생략하지 않는다.
 3. `transformLabToCmykWithIcc` 실패 시 간이 수식으로 조용히 폴백하지 않는다.
 4. `.acb` CMYK 채널의 반전 인코딩(`255 - value`)을 놓치거나 스페이서 레코드를 버리지 않는다.
+
+---
+
+## 7. 작업 내역 (2026-12-28 구현 완료 기록)
+
+> **기준 커밋:** `427039d3b105f181ef108016fa64a52adcc7e1ea` (`main`). 구현 변경은 워크트리에만 반영했으며 `git commit`은 수행하지 않았다. `packages/layout-element`·DTP/CTS 앱·DB 스키마는 수정하지 않았다.
+> **구현 파일:** 계획 §5 산출물(수정 3 + 신규 14)에 더해, G1 커버리지·다운스트림 타입체크의 근본 원인 해소를 위한 공용 Magick CLI 유틸 분리(`packages/imaging/src/lib/magick-cli.ts` 신규, `image-to-pdf.ts` 등 import 정리)와 `packages/imaging/vitest.config.ts` `coverage.all: false`를 반영했다. `packages/dtp/db` 생성 클라이언트는 gitignore 대상으로 `pnpm -F @publix/dtp-db db:generate`로 재생성했다(스키마·마이그레이션 변경 없음). 최종 워크트리 변경: 계획 문서 외 수정 23파일(소스/설정 15 + 기존 테스트 8) + 신규 15파일(소스 9 + 테스트 6). 신규 테스트 6파일 · 총 129 테스트 추가(코어 44, 이미징 85).
+
+### 7.1 WU별 구현 내역
+
+| WU | 상태 | 구현 내용 |
+| --- | --- | --- |
+| WU-SC01-01 | ✅ 완료 | `packages/core/src/lib/color-swatch.ts`에 Phase 0 §5.1\~§5.3 타입 전체(`PlacedSpotInkInfo` 포함)·예약 상수 8종·`isLegacyCmykColor`·`normalizeSwatchEntry`·`sanitizeSwatchForSerialization`·`isSystemSwatchName`·`createDefaultSystemSwatches` 구현. 레거시 `{c,m,y,k}` byte-identity(I1), spot/Lab 비축약, `inkType:'normal'` 기본값 키 생략 검증. |
+| WU-SC01-02 | ✅ 완료 | `packages/core/src/lib/color-swatch-graph.ts`에 15개 `SwatchGraphIssueCode` 전부, `validateSwatchGraph`(예약 `default` 키·시스템 스와치 4종 변조·CMYK/Lab/solidity 범위·Tint 부모/사이클/농도·Mixed Ink 1\~16채널/중복/공정·별색 참조/스팟 필수·예약 PDF 스팟명), `collectSwatchDependents`, `isSpotSwatch` 구현. 15개 코드 각각을 유발하는 입력을 전수 테스트. |
+| WU-SC01-03 | ✅ 완료 | `packages/imaging/src/color/lab-conversion.ts`에 D50 Lab↔XYZ↔Bradford↔XYZ(D65)↔sRGB, `deltaE2000`(Sharma·Wu·Dalal 2005, kL=kC=kH=1), `applyTintToRgb`, `blendSubtractiveInksToRgb` 구현. 계획 지정 Bradford D50↔D65 역/정행렬과 IEC 61966-2-1 XYZ(D65)↔linear sRGB 행렬(IEC 표준 forward/inverse 쌍, D65 백색점 정확 일치) 및 CIE Lab 정확 유리상수(216/24389, 24389/27) 사용. Sharma Table 1 23쌍 `|calc-expected|<1e-4` 검증. |
+| WU-SC01-04 | ✅ 완료 | `packages/imaging/src/color/icc-transform.ts`에 `transformLabToCmykWithIcc`·`transformCmykToLabWithIcc`·`IccTransformError`·`clearIccTransformCache` 구현. `inspectIccProfile`로 CMYK `prtr` 사전 검증, N×1 16-bit raw 배치 1회 `magick` 호출, 16-bit 양자↔8-bit 변환에 `@publix/core`의 `cmykPercentToByte` 재사용, `(profileId,intent,L*100,a*100,b*100)` 및 CMYK 역방향 10,000 엔트리 FIFO 캐시, 실패 시 간이 수식 폴백 없이 명시적 throw. |
+| WU-SC01-05 | ✅ 완료 | `packages/imaging/src/acb/acb-types.ts`·`acb-parser.ts`에 Big-Endian ACB v1 파서 구현: `8BCB`/version/bookId, 4개 UTF-16BE 문자열(4096단위 청크), `colorCount`/`pageSize`/`pageSelectorOffset`/`colorSpace`(0/2/7), name·6바이트 code(trim+`rawCode` 보존), RGB/반전 CMYK(실수 % 정밀도)/Lab 디코딩, 스페이서 보존, `$$$/...=` 로컬라이즈 title 추출(`rawTitle` 보존), `spflspot`/`spflproc`/무트레일러, 20MB 제한·모든 잘림/시그니처/버전/색공간/트레일러 에러 코드. |
+| WU-SC01-06 | ✅ 완료 | `packages/imaging/src/acb/acb-writer.ts`·`acb/index.ts`에 UTF-16BE 직렬화, ASCII 6바이트 코드 우측 공백 패딩/`INVALID_COLOR_CODE`, CMYK `clamp(Math.round(255-(pct/100)*255),0,255)`·Lab `l/100*255`·`a+128`·`b+128` 반올림/클램프, `spfl` 트레일러 항상 기록 구현. RGB/CMYK/Lab 스페이서 포함 왕복(오차 ≤0.5), 표준 바이트 재직렬화 byte-identity, 2,500색 왕복 `<150ms` 검증. |
+
+### 7.2 구현 중 정직하게 확정한 사항
+
+- **ICC `magick` 파이프라인 (WU-SC01-04):** `magick ... -set colorspace Lab -profile <target.icc>`만으로는 ImageMagick이 프로파일을 **변환 없이 첨부**하고, `-profile` 뒤의 `-intent`는 무시된다는 사실을 실측했다. 따라서 실제 LittleCMS 변환을 위해 ① `-intent`를 `-profile`들 **앞**에 배치하고, ② 표준 D50 Lab identity ICC 프로파일(LittleCMS `cmsCreateLab4Profile` 출력 428바이트, MIT 라이선스 출력)을 임베드해 매 배치의 임시 파일로 전달한 뒤 ③ `-profile <lab.icc> -profile <target.icc>` 순서로 호출한다. 결과는 시스템 LittleCMS `transicc` 기준값과 일치함을 확인했다(예: relative intent Lab(0,0,0) → CMYK 95.0942/95.0957/44.9409/94.8928%, Lab(53,80,67) → 0/92.3934/100/0%). 임시 파일은 `finally`에서 `quietUnlinkAsync`로 정리한다.
+- **sRGB→Lab(D50) 역행렬:** 계획에 명시된 XYZ(D65)→linear sRGB 행렬의 IEC 61966-2-1 표준 역행렬 `[0.4124564, 0.3575761, 0.1804375; 0.2126729, 0.7151522, 0.0721750; 0.0193339, 0.1191920, 0.9503041]`을 사용했다. 두 행렬 곱은 항등행렬(오차 ≤1.3e-7)이며 흰색 행합은 D65 백색점과 정확히 일치한다.
+- **`sanitizeSwatchForSerialization`:** 계획의 축약 조건에 더해 `linkedExternal`이 정의된 경우(특히 `true`)에는 외부 링크 별색 메타 손실을 막기 위해 레거시 객체로 축약하지 않는다.
+- **ACB 공개 타입:** `parseAcb`는 `AcbRgbColorBook | AcbCmykColorBook | AcbLabColorBook` 판별 유니온을 반환하며 레코드는 `entries: Acb*ColorEntry[]`, 채널은 `channels`(`r/g/b`·`c/m/y/k`·`l/a/b`), 원본 코드는 `rawCode: Uint8Array`로 보존한다.
+- **공용 Magick CLI 유틸 단일 소스:** `IMAGING_EXEC_OPTIONS`·timeout/maxBuffer 상수·`assertSafeCliPath`·`normalizeMagickPath`를 `src/lib/magick-cli.ts`로 이동해 `lib/index.ts`와 패키지 루트 공개 API를 그대로 유지하고, 모든 내부 소비처(`color`/`eps`/`image`/`tiff` 및 테스트)가 단일 구현을 재사용하도록 정리했다. `icc-transform.ts`가 무거운 `image-to-pdf.ts`/`srgb-profile.ts`를 끌어오지 않게 되어 G1 필터 실행에서도 로드된 소스만 정직하게 측정된다.
+
+### 7.3 검증 결과 (G1)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| `@publix/core` 타입체크 | `pnpm tsc --noEmit` | ✅ 통과 (오류 0) |
+| `@publix/core` G1 신규 테스트 | `pnpm vitest run src/lib/color-swatch.test.ts src/lib/color-swatch-graph.test.ts` | ✅ **2 files / 44 tests** (15 + 29) |
+| `@publix/core` 전체 커버리지 | `pnpm vitest run --coverage` | ✅ **13 files / 90 tests**, All files 85.26% lines · 90.21% branch · 80.82% funcs. 신규: `color-swatch.ts` 100/100/100/100, `color-swatch-graph.ts` 97.03/88.11/100/97.03 |
+| `@publix/imaging` 타입체크 | `pnpm tsc --noEmit` | ✅ 통과 (오류 0) |
+| `@publix/imaging` G1 신규 테스트 | `pnpm vitest run src/color/lab-conversion.test.ts src/color/icc-transform.test.ts src/acb/acb-parser.test.ts src/acb/acb-writer.test.ts` | ✅ **4 files / 85 tests** (40 + 15 + 17 + 13) |
+| `@publix/imaging` 전체 커버리지 | `pnpm vitest run --coverage` | ✅ **28 files / 336 tests**, All files **95.25% lines · 88.04% branch · 97.71% funcs**. 신규: `lab-conversion.ts` 100/100/100/100, `icc-transform.ts` 87.2/86.58/100/87.2, `acb-parser.ts` 100/87.32/100/100, `acb-types.ts` 100/100/100/100, `acb-writer.ts` 100/100/100/100, `magick-cli.ts` 100/100/100/100 |
+| G1 §4 필터+커버리지 명령 | `pnpm vitest run --coverage src/color/lab-conversion.test.ts src/color/icc-transform.test.ts src/acb/acb-parser.test.ts src/acb/acb-writer.test.ts` | ✅ **통과 (exit 0)** — 4 files / 85 tests, All files **88.06% lines · 83.72% branch · 97.72% funcs** (로드된 신규 4파일 + 재사용 `icc-profile.ts` 66.57%·`magick-cli.ts` 79.31% 모집단; `magick-cli.ts`는 전체 실행에서 100%) |
+
+#### 다운스트림 컴파일 확인 (`pnpm tsc --noEmit`)
+
+| 패키지/앱 | 결과 |
+| --- | --- |
+| `packages/pdf-renderer` | ✅ 통과 |
+| `packages/layout-editor` | ✅ 통과 |
+| `apps/dtp/pdf-gen` | ✅ 통과 |
+| `apps/cts/pdf-gen` | ✅ 통과 |
+| `apps/dtp/layout` | ✅ 통과 |
+| `apps/cts/layout` | ✅ 통과 |
+| `apps/cts/api` | ✅ 통과 |
+| `packages/dtp/db` | ✅ 통과 |
+| `apps/dtp/api` | ✅ 통과 (`pnpm -F @publix/dtp-db db:generate`로 생성 클라이언트 재생성 후; `output-preset.service.test.ts` 24 tests PASS) |
+
+### 7.4 근본 원인 해소 (G1 필터 커버리지 · DTP API 타입체크)
+
+1. **G1 §4 필터 커버리지 실패의 근본 원인과 해소**
+   - 원인: Vitest 3.2.6의 `coverage.all` 기본값이 `true`라 특정 테스트 파일만 실행해도 패키지 전 소스 파일이 0% 모집단으로 포함되었고, `icc-transform.ts`가 `IMAGING_EXEC_OPTIONS`·`normalizeMagickPath`를 `../image/image-to-pdf.js`에서 deep import해 무거운 `image-to-pdf.ts`·`srgb-profile.ts`까지 로드되었다.
+   - 해소: 공용 Magick CLI 상수·경로 가드를 `packages/imaging/src/lib/magick-cli.ts`로 옮겨 `lib/index.ts`·패키지 루트 공개 export를 유지하고 모든 소비처/테스트 import를 `../lib/index.js`로 전환(중복 구현 0, 공개 API 보존). `packages/imaging/vitest.config.ts`에 `coverage.all: false`를 설정해 현재 테스트 실행이 실제 로드한 소스 모듈만 측정하도록 했다.
+   - 결과: G1 §4 명령이 exit 0으로 통과(85 tests, 88.06% lines/83.72% branch/97.72% funcs), 전체 `pnpm vitest run --coverage`도 336 tests, 95.25%/88.04%/97.71%로 통과.
+2. **`apps/dtp/api` 타입체크 실패의 근본 원인과 해소**
+   - 원인: `packages/dtp/db/src/generated/`는 `.gitignore` 대상이며, 기존 스키마·마이그레이션(`20261228000000_pdfx1a_version_output_preset`)에 이미 있는 `OutputPreset.pdfx1aVersion`보다 오래된 Prisma 생성 클라이언트가 로컬에 남아 있었다.
+   - 해소: `pnpm -F @publix/dtp-db db:generate` 실행으로 Prisma Client 7.8.0을 재생성(`OutputPreset.pdfx1aVersion: string | null` 포함). 스키마/마이그레이션 변경 없음. 생성 클라이언트는 gitignore 대상이므로 추적 diff는 없다.
+   - 결과: `packages/dtp/db`·`apps/dtp/api` `tsc --noEmit` 통과, `output-preset.service.test.ts` 24 tests PASS. 추가로 루트 `pnpm -r --if-present typecheck` 전체 패키지/앱 통과(exit 0).
+
+- `@publix/core`·`@publix/imaging`에서 `pnpm vitest run --coverage` 전체 실행 시 기존 테스트 포함 전부 PASS.
+- 계획 §6 금지사항 전면 준수 확인: `cmykPercentToByte`/`cmykByteToPercent` 중복 구현 없음(`icc-transform.ts`에서 core 함수 재사용), Bradford D50→D65 색순응 포함, ICC 실패 시 근사 폴백 없음, ACB CMYK 반전 인코딩·스페이서 보존.

@@ -14,12 +14,8 @@ import { promisify } from 'node:util';
 import { createLogger, isFileValid, quietUnlinkAsync } from '@publix/core';
 import { extractClipPathAsSvg, extractMaskChannelAsSvg } from '../eps/extract-clip-mask.js';
 import { parsePositiveInt } from './image-meta.js';
-import {
-  IMAGING_EXEC_OPTIONS,
-  assertSafeGsInputPath,
-  assertSafeGsOutputPath,
-  normalizeMagickPath,
-} from './image-to-pdf.js';
+import { IMAGING_EXEC_OPTIONS, normalizeMagickPath } from '../lib/index.js';
+import { assertSafeGsInputPath, assertSafeGsOutputPath } from './image-to-pdf.js';
 
 const execFileAsync = promisify(execFile);
 

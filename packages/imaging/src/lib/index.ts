@@ -1,7 +1,8 @@
 /**
- * Shared internal utilities for the @publix/imaging package.
+ * Shared utilities for the @publix/imaging package.
  *
- * Not exported publicly — internal helpers only.
+ * CLI path guards and execution limits are re-exported from the package entry
+ * point for backward compatibility; SVG parsing remains internal.
  */
 
-// TODO: Add shared internal helpers as needed
+export * from './magick-cli.js';

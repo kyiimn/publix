@@ -1,0 +1,408 @@
+import { describe, expect, it } from 'vitest';
+import {
+  SYSTEM_SWATCH_BLACK,
+  SYSTEM_SWATCH_NONE,
+  SYSTEM_SWATCH_PAPER,
+  SYSTEM_SWATCH_REGISTRATION,
+  createDefaultSystemSwatches,
+  type BaseColorSwatch,
+  type CMYKColor,
+  type CMYKColorSet,
+  type MixedInkColorSwatch,
+  type MixedInkComponent,
+  type TintColorSwatch,
+} from './color-swatch.js';
+import {
+  collectSwatchDependents,
+  isSpotSwatch,
+  validateSwatchGraph,
+  type SwatchGraphIssueCode,
+} from './color-swatch-graph.js';
+
+const legacyCmyk = (): CMYKColor => ({ c: 0, m: 255, y: 255, k: 0 });
+
+const makeSpotBase = (
+  spotName = 'Spot A',
+  overrides: Partial<BaseColorSwatch> = {},
+): BaseColorSwatch => ({
+  kind: 'base',
+  colorType: 'spot',
+  colorModel: 'cmyk',
+  cmyk: { c: 0, m: 255, y: 255, k: 0 },
+  spotName,
+  ...overrides,
+});
+
+const makeProcessBase = (overrides: Partial<BaseColorSwatch> = {}): BaseColorSwatch => ({
+  kind: 'base',
+  colorType: 'process',
+  colorModel: 'cmyk',
+  cmyk: { c: 255, m: 0, y: 0, k: 0 },
+  ...overrides,
+});
+
+const makeTint = (parentName: string, tint = 50): TintColorSwatch => ({
+  kind: 'tint',
+  parentName,
+  tint,
+});
+
+const makeMixed = (components: MixedInkComponent[]): MixedInkColorSwatch => ({
+  kind: 'mixed-ink',
+  components,
+});
+
+const issueCodes = (set: CMYKColorSet): SwatchGraphIssueCode[] =>
+  validateSwatchGraph(set).map((issue) => issue.code);
+
+describe('validateSwatchGraph — valid graphs', () => {
+  it('accepts legacy, base, tint, lab and mixed-ink swatches', () => {
+    const set: CMYKColorSet = {
+      Cyan: legacyCmyk(),
+      'Spot A': makeSpotBase(),
+      'Spot A 50': makeTint('Spot A', 50),
+      'Spot A Lab': makeSpotBase('Spot A Lab', {
+        colorModel: 'lab',
+        lab: { l: 53, a: 80, b: 67 },
+      }),
+      Mix: makeMixed([
+        { name: 'Cyan', type: 'process', tint: 100 },
+        { name: 'Spot A', type: 'spot', tint: 50 },
+      ]),
+    };
+    expect(validateSwatchGraph(set)).toEqual([]);
+  });
+
+  it('accepts the four default reserved system swatches untouched', () => {
+    expect(validateSwatchGraph(createDefaultSystemSwatches())).toEqual([]);
+  });
+
+  it('accepts boundary values for CMYK, Lab, solidity and tint', () => {
+    const set: CMYKColorSet = {
+      MinMax: makeProcessBase({
+        cmyk: { c: 0, m: 255, y: 0, k: 255 },
+        solidity: 1,
+      }),
+      LabMin: makeSpotBase('LabMin', {
+        colorModel: 'lab',
+        lab: { l: 0, a: -128, b: -128 },
+        solidity: 0,
+      }),
+      LabMax: makeSpotBase('LabMax', {
+        colorModel: 'lab',
+        lab: { l: 100, a: 127, b: 127 },
+      }),
+      TintMin: makeTint('MinMax', 0),
+      TintMax: makeTint('MinMax', 100),
+      Mix: makeMixed([
+        { name: 'Black', type: 'process', tint: 0 },
+        { name: 'Spot A', type: 'spot', tint: 100 },
+      ]),
+      'Spot A': makeSpotBase(),
+    };
+    expect(validateSwatchGraph(set)).toEqual([]);
+  });
+});
+
+describe('validateSwatchGraph — all 15 SwatchGraphIssueCode cases', () => {
+  it('reserved-name-default: rejects the "default" key', () => {
+    expect(issueCodes({ default: legacyCmyk() })).toEqual(['reserved-name-default']);
+  });
+
+  it('system-swatch-mutation: rejects changing [Registration] to process', () => {
+    const defaults = createDefaultSystemSwatches();
+    const registration = defaults[SYSTEM_SWATCH_REGISTRATION];
+    expect(registration).toBeDefined();
+    const mutated: CMYKColorSet = {
+      [SYSTEM_SWATCH_REGISTRATION]: { ...registration!, colorType: 'process' },
+    };
+    expect(issueCodes(mutated)).toEqual(['system-swatch-mutation']);
+  });
+
+  it('system-swatch-mutation: detects cmyk/role/name/type tampering of reserved swatches', () => {
+    const defaults = createDefaultSystemSwatches();
+    const black = defaults[SYSTEM_SWATCH_BLACK]!;
+    expect(issueCodes({ [SYSTEM_SWATCH_BLACK]: { ...black, cmyk: { c: 0, m: 0, y: 0, k: 0 } } })).toEqual([
+      'system-swatch-mutation',
+    ]);
+    expect(
+      issueCodes({ [SYSTEM_SWATCH_PAPER]: { ...defaults[SYSTEM_SWATCH_PAPER]!, systemRole: 'none' } }),
+    ).toEqual(['system-swatch-mutation']);
+    expect(issueCodes({ [SYSTEM_SWATCH_NONE]: legacyCmyk() })).toEqual(['system-swatch-mutation']);
+    expect(issueCodes({ [SYSTEM_SWATCH_NONE]: makeTint('Other', 50) })).toContain(
+      'system-swatch-mutation',
+    );
+    expect(issueCodes({ 'My Black': { ...black } })).toEqual(['system-swatch-mutation']);
+    expect(issueCodes({ 'My Registration': { ...defaults[SYSTEM_SWATCH_REGISTRATION]! } })).toEqual([
+      'system-swatch-mutation',
+    ]);
+  });
+
+  it('missing-parent: rejects a tint whose parent key does not exist', () => {
+    expect(issueCodes({ Tint: makeTint('Ghost', 50) })).toEqual(['missing-parent']);
+  });
+
+  it('missing-parent: rejects a tint with an empty parent name', () => {
+    expect(issueCodes({ Tint: makeTint('', 50) })).toEqual(['missing-parent']);
+  });
+
+  it('tint-parent-not-base: rejects tint -> tint nesting without a cycle', () => {
+    const set: CMYKColorSet = {
+      Base: makeSpotBase('Base'),
+      TintA: makeTint('Base', 50),
+      TintB: makeTint('TintA', 50),
+    };
+    expect(issueCodes(set)).toEqual(['tint-parent-not-base']);
+  });
+
+  it('tint-parent-not-base: rejects a mixed-ink parent', () => {
+    const set: CMYKColorSet = {
+      SpotA: makeSpotBase('SpotA'),
+      Mix: makeMixed([
+        { name: 'Cyan', type: 'process', tint: 50 },
+        { name: 'SpotA', type: 'spot', tint: 50 },
+      ]),
+      Tint: makeTint('Mix', 50),
+    };
+    expect(issueCodes(set)).toEqual(['tint-parent-not-base']);
+  });
+
+  it('cycle: rejects a self-referencing tint with only the cycle code', () => {
+    expect(issueCodes({ Tint: makeTint('Tint', 50) })).toEqual(['cycle']);
+  });
+
+  it('cycle: rejects a two-tint cycle', () => {
+    const set: CMYKColorSet = {
+      TintA: makeTint('TintB', 50),
+      TintB: makeTint('TintA', 50),
+    };
+    expect(issueCodes(set)).toEqual(['cycle', 'cycle']);
+  });
+
+  it('cycle: rejects a cycle reachable through a chain', () => {
+    const set: CMYKColorSet = {
+      TintA: makeTint('TintB', 50),
+      TintB: makeTint('TintC', 50),
+      TintC: makeTint('TintB', 50),
+    };
+    expect(issueCodes(set)).toEqual(['cycle', 'cycle', 'cycle']);
+  });
+
+  it('invalid-tint: rejects out-of-range or non-finite tint percentages', () => {
+    const base = makeSpotBase('Base');
+    expect(issueCodes({ Base: base, Tint: makeTint('Base', 120) })).toEqual(['invalid-tint']);
+    expect(issueCodes({ Base: base, Tint: makeTint('Base', -1) })).toEqual(['invalid-tint']);
+    expect(issueCodes({ Base: base, Tint: makeTint('Base', Number.NaN) })).toEqual([
+      'invalid-tint',
+    ]);
+    expect(
+      issueCodes({
+        Base: base,
+        Mix: makeMixed([
+          { name: 'Base', type: 'spot', tint: 150 },
+        ]),
+      }),
+    ).toEqual(['invalid-tint']);
+  });
+
+  it('invalid-cmyk-range: rejects out-of-range base and legacy CMYK channels', () => {
+    expect(
+      issueCodes({
+        Bad: makeProcessBase({ cmyk: { c: 300, m: 0, y: 0, k: 0 } }),
+      }),
+    ).toEqual(['invalid-cmyk-range']);
+    expect(issueCodes({ Bad: { c: 0, m: -1, y: 0, k: 0 } })).toEqual(['invalid-cmyk-range']);
+    expect(
+      issueCodes({
+        Bad: makeSpotBase('Bad', { cmyk: { c: 0, m: 0, y: 0, k: Number.NaN } }),
+      }),
+    ).toEqual(['invalid-cmyk-range']);
+  });
+
+  it('invalid-lab-range: rejects out-of-range Lab channels when lab is present', () => {
+    const lab = (l: number, a: number, b: number): CMYKColorSet => ({
+      Lab: makeSpotBase('Lab', { colorModel: 'lab', lab: { l, a, b } }),
+    });
+    expect(issueCodes(lab(120, 0, 0))).toEqual(['invalid-lab-range']);
+    expect(issueCodes(lab(50, 128, 0))).toEqual(['invalid-lab-range']);
+    expect(issueCodes(lab(50, 0, -129))).toEqual(['invalid-lab-range']);
+    expect(issueCodes(lab(Number.NaN, 0, 0))).toEqual(['invalid-lab-range']);
+  });
+
+  it('missing-lab: rejects a Lab-model swatch without lab values', () => {
+    expect(
+      issueCodes({
+        Lab: makeSpotBase('Lab', { colorModel: 'lab' }),
+      }),
+    ).toEqual(['missing-lab']);
+  });
+
+  it('invalid-channel-count: rejects mixed inks with fewer than 1 or more than 16 components', () => {
+    const set: CMYKColorSet = {};
+    const components: MixedInkComponent[] = [];
+    for (let i = 0; i < 17; i++) {
+      const name = `Spot ${i}`;
+      set[name] = makeSpotBase(name);
+      components.push({ name, type: 'spot', tint: 50 });
+    }
+    set.Mix = makeMixed(components);
+    expect(issueCodes(set)).toEqual(['invalid-channel-count']);
+
+    expect(issueCodes({ Mix: makeMixed([]) })).toEqual([
+      'invalid-channel-count',
+      'missing-spot-in-mixed-ink',
+    ]);
+  });
+
+  it('duplicate-component: rejects duplicated mixed-ink component names', () => {
+    const set: CMYKColorSet = {
+      'Spot A': makeSpotBase('Spot A'),
+      Mix: makeMixed([
+        { name: 'Cyan', type: 'process', tint: 100 },
+        { name: 'Cyan', type: 'process', tint: 50 },
+        { name: 'Spot A', type: 'spot', tint: 100 },
+      ]),
+    };
+    const issues = validateSwatchGraph(set);
+    expect(issues.map((issue) => issue.code)).toEqual(['duplicate-component']);
+    expect(issues[0]?.componentName).toBe('Cyan');
+  });
+
+  it('missing-spot-in-mixed-ink: rejects process-only mixed inks', () => {
+    expect(
+      issueCodes({
+        Mix: makeMixed([{ name: 'Cyan', type: 'process', tint: 100 }]),
+      }),
+    ).toEqual(['missing-spot-in-mixed-ink']);
+  });
+
+  it('invalid-mixed-component-ref: rejects invalid process/spot references', () => {
+    const set: CMYKColorSet = {
+      'Spot A': makeSpotBase('Spot A'),
+      Mix: makeMixed([
+        { name: 'Spot A', type: 'spot', tint: 100 },
+        { name: 'Missing Spot', type: 'spot', tint: 100 },
+      ]),
+    };
+    expect(issueCodes(set)).toEqual(['invalid-mixed-component-ref']);
+
+    expect(
+      issueCodes({
+        Mix: makeMixed([
+          { name: 'Orange', type: 'process', tint: 100 },
+        ]),
+      }),
+    ).toEqual(['invalid-mixed-component-ref', 'missing-spot-in-mixed-ink']);
+
+    expect(
+      issueCodes({
+        'Process Base': makeProcessBase(),
+        'Spot A': makeSpotBase('Spot A'),
+        Mix: makeMixed([
+          { name: 'Spot A', type: 'spot', tint: 100 },
+          { name: 'Process Base', type: 'spot', tint: 100 },
+        ]),
+      }),
+    ).toEqual(['invalid-mixed-component-ref']);
+
+    expect(
+      issueCodes({
+        'Spot A': makeSpotBase('Spot A'),
+        Mix: makeMixed([
+          { name: 'Spot A', type: 'spot', tint: 100 },
+          { name: 'Spot A', type: 'bogus' as unknown as 'spot', tint: 100 },
+        ]),
+      }),
+    ).toEqual(['duplicate-component', 'invalid-mixed-component-ref']);
+  });
+
+  it('reserved-spot-name: rejects spotName All/None except registration', () => {
+    expect(issueCodes({ Spot: makeSpotBase('All') })).toEqual(['reserved-spot-name']);
+    expect(issueCodes({ Spot: makeSpotBase('None') })).toEqual(['reserved-spot-name']);
+    const withoutSpotName: BaseColorSwatch = {
+      kind: 'base',
+      colorType: 'spot',
+      colorModel: 'cmyk',
+      cmyk: { c: 0, m: 0, y: 0, k: 0 },
+    };
+    expect(issueCodes({ All: withoutSpotName })).toEqual(['reserved-spot-name']);
+  });
+
+  it('invalid-solidity: rejects solidity outside 0–1', () => {
+    expect(issueCodes({ Spot: makeSpotBase('Spot', { solidity: 1.5 }) })).toEqual([
+      'invalid-solidity',
+    ]);
+    expect(issueCodes({ Spot: makeSpotBase('Spot', { solidity: -0.1 }) })).toEqual([
+      'invalid-solidity',
+    ]);
+    expect(issueCodes({ Spot: makeSpotBase('Spot', { solidity: Number.NaN }) })).toEqual([
+      'invalid-solidity',
+    ]);
+  });
+});
+
+describe('collectSwatchDependents', () => {
+  const buildSet = (): CMYKColorSet => ({
+    'Spot A': makeSpotBase('Spot A'),
+    'Tint A': makeTint('Spot A', 40),
+    'Mixed A': makeMixed([
+      { name: 'Spot A', type: 'spot', tint: 30 },
+      { name: 'Yellow', type: 'process', tint: 100 },
+    ]),
+    'Tint B': makeTint('Other', 20),
+    Legacy: legacyCmyk(),
+  });
+
+  it('returns tint and mixed-ink dependents in document order', () => {
+    expect(collectSwatchDependents('Spot A', buildSet())).toEqual(['Tint A', 'Mixed A']);
+  });
+
+  it('matches process colorant names referenced by mixed inks', () => {
+    expect(collectSwatchDependents('Yellow', buildSet())).toEqual(['Mixed A']);
+  });
+
+  it('returns an empty array when nothing depends on the name', () => {
+    expect(collectSwatchDependents('Missing', buildSet())).toEqual([]);
+  });
+});
+
+describe('isSpotSwatch', () => {
+  const set: CMYKColorSet = {
+    Legacy: legacyCmyk(),
+    ProcessBase: makeProcessBase(),
+    'Spot A': makeSpotBase('Spot A'),
+    'Tint A': makeTint('Spot A', 50),
+    'Nested Tint': makeTint('Tint A', 50),
+    'Tint Process': makeTint('ProcessBase', 50),
+    'Tint Legacy': makeTint('Legacy', 50),
+    'Mixed Spot': makeMixed([
+      { name: 'Cyan', type: 'process', tint: 50 },
+      { name: 'Spot A', type: 'spot', tint: 50 },
+    ]),
+    'Mixed Process': makeMixed([{ name: 'Cyan', type: 'process', tint: 50 }]),
+    'Cyclic A': makeTint('Cyclic B', 50),
+    'Cyclic B': makeTint('Cyclic A', 50),
+    ...createDefaultSystemSwatches(),
+  };
+
+  it('returns true for base spot swatches and the registration swatch', () => {
+    expect(isSpotSwatch('Spot A', set)).toBe(true);
+    expect(isSpotSwatch(SYSTEM_SWATCH_REGISTRATION, set)).toBe(true);
+  });
+
+  it('resolves spot tints and mixed inks with spot components', () => {
+    expect(isSpotSwatch('Tint A', set)).toBe(true);
+    expect(isSpotSwatch('Nested Tint', set)).toBe(true);
+    expect(isSpotSwatch('Mixed Spot', set)).toBe(true);
+  });
+
+  it('returns false for process, legacy, missing, cyclic and process-only swatches', () => {
+    expect(isSpotSwatch('Legacy', set)).toBe(false);
+    expect(isSpotSwatch('ProcessBase', set)).toBe(false);
+    expect(isSpotSwatch('Tint Process', set)).toBe(false);
+    expect(isSpotSwatch('Tint Legacy', set)).toBe(false);
+    expect(isSpotSwatch('Mixed Process', set)).toBe(false);
+    expect(isSpotSwatch('Missing', set)).toBe(false);
+    expect(isSpotSwatch('Cyclic A', set)).toBe(false);
+  });
+});

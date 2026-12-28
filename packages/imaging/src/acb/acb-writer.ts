@@ -1,0 +1,475 @@
+/**
+ * Adobe Color Book (`.acb`) v1 binary serializer.
+ *
+ * Emits big-endian headers, UTF-16BE strings, ASCII 6-byte codes padded with
+ * spaces, rounded channel bytes (inverted CMYK, scaled Lab, raw RGB) and the
+ * mandatory `spfl` + `spot`/`proc` trailer.
+ *
+ * @module acb/acb-writer
+ */
+
+import {
+  ACB_CODE_BYTES,
+  ACB_COLOR_SPACE_CODES,
+  ACB_SIGNATURE,
+  ACB_VERSION,
+  AcbError,
+  type AcbColorBook,
+  type AcbCmykColorEntry,
+  type AcbLabColorEntry,
+  type AcbRgbColorEntry,
+} from './acb-types.js';
+
+const UINT16_MAX = 0xffff;
+const BYTE_MAX = 255;
+const LAB_BYTE_OFFSET = 128;
+const ASCII_SPACE = 0x20;
+const ASCII_MAX = 0x7f;
+const LAB_CHANNEL_BYTES = 3;
+const RGB_CHANNEL_BYTES = 3;
+const CMYK_CHANNEL_BYTES = 4;
+const SPFL_SIGNATURE = 'spfl';
+const SPOT_TRAILER = 'spot';
+const PROC_TRAILER = 'proc';
+
+/** Mutable write cursor over a pre-allocated output buffer. */
+type AcbWriteState = {
+  buffer: Uint8Array;
+  offset: number;
+};
+
+/**
+ * Clamps a number to the inclusive [min, max] interval.
+ *
+ * @param value - Input value.
+ * @param min - Inclusive lower bound.
+ * @param max - Inclusive upper bound.
+ * @returns Clamped value.
+ * @throws This function does not throw.
+ */
+const clamp = (value: number, min: number, max: number): number =>
+  Math.max(min, Math.min(max, value));
+
+/**
+ * Writes raw bytes at the current cursor position.
+ *
+ * @param state - Write cursor.
+ * @param bytes - Bytes to write.
+ * @returns This function does not return a value.
+ * @throws This function does not throw for correctly sized buffers.
+ */
+const writeBytes = (state: AcbWriteState, bytes: Uint8Array): void => {
+  state.buffer.set(bytes, state.offset);
+  state.offset += bytes.byteLength;
+};
+
+/**
+ * Writes an ASCII string at the current cursor position.
+ *
+ * @param state - Write cursor.
+ * @param text - ASCII text (signatures/trailer constants only).
+ * @returns This function does not return a value.
+ * @throws This function does not throw.
+ */
+const writeAscii = (state: AcbWriteState, text: string): void => {
+  const bytes = new Uint8Array(text.length);
+  for (let index = 0; index < text.length; index++) {
+    bytes[index] = text.charCodeAt(index);
+  }
+  writeBytes(state, bytes);
+};
+
+/**
+ * Writes a big-endian uint16 at the current cursor position.
+ *
+ * @param state - Write cursor.
+ * @param value - Unsigned 16-bit value.
+ * @returns This function does not return a value.
+ * @throws This function does not throw.
+ */
+const writeUint16 = (state: AcbWriteState, value: number): void => {
+  state.buffer[state.offset] = (value >>> 8) & 0xff;
+  state.buffer[state.offset + 1] = value & 0xff;
+  state.offset += 2;
+};
+
+/**
+ * Writes a big-endian uint32 at the current cursor position.
+ *
+ * @param state - Write cursor.
+ * @param value - Unsigned 32-bit value.
+ * @returns This function does not return a value.
+ * @throws This function does not throw.
+ */
+const writeUint32 = (state: AcbWriteState, value: number): void => {
+  state.buffer[state.offset] = (value >>> 24) & 0xff;
+  state.buffer[state.offset + 1] = (value >>> 16) & 0xff;
+  state.buffer[state.offset + 2] = (value >>> 8) & 0xff;
+  state.buffer[state.offset + 3] = value & 0xff;
+  state.offset += 4;
+};
+
+/**
+ * Writes a `.acb` Unicode string (`uint32` charCount + UTF-16BE code units).
+ *
+ * @param state - Write cursor.
+ * @param text - String to encode.
+ * @returns This function does not return a value.
+ * @throws This function does not throw.
+ */
+const writeUnicodeString = (state: AcbWriteState, text: string): void => {
+  writeUint32(state, text.length);
+  for (let index = 0; index < text.length; index++) {
+    const codeUnit = text.charCodeAt(index);
+    state.buffer[state.offset] = (codeUnit >>> 8) & 0xff;
+    state.buffer[state.offset + 1] = codeUnit & 0xff;
+    state.offset += 2;
+  }
+};
+
+/**
+ * Returns the byte length of an encoded `.acb` Unicode string.
+ *
+ * @param text - String to measure.
+ * @returns `4 + text.length * 2` bytes.
+ * @throws This function does not throw.
+ */
+const unicodeStringByteLength = (text: string): number => 4 + text.length * 2;
+
+/**
+ * Validates and encodes the fixed 6-byte ASCII color code (right-padded with 0x20).
+ *
+ * @param code - Caller-provided color code.
+ * @returns Six encoded bytes.
+ * @throws {AcbError} `INVALID_COLOR_CODE` when the code is longer than 6 characters or contains non-ASCII characters.
+ */
+const encodeColorCode = (code: unknown): Uint8Array => {
+  if (typeof code !== 'string') {
+    throw new AcbError('INVALID_COLOR_CODE', 'Color code must be a string');
+  }
+  if (code.length > ACB_CODE_BYTES) {
+    throw new AcbError(
+      'INVALID_COLOR_CODE',
+      `Color code "${code}" exceeds ${ACB_CODE_BYTES} bytes`,
+    );
+  }
+  const encoded = new Uint8Array(ACB_CODE_BYTES);
+  encoded.fill(ASCII_SPACE);
+  for (let index = 0; index < code.length; index++) {
+    const codeUnit = code.charCodeAt(index);
+    if (codeUnit > ASCII_MAX) {
+      throw new AcbError(
+        'INVALID_COLOR_CODE',
+        `Color code "${code}" contains non-ASCII character at index ${index}`,
+      );
+    }
+    encoded[index] = codeUnit;
+  }
+  return encoded;
+};
+
+/**
+ * Validates a uint16 book metadata field.
+ *
+ * @param value - Candidate value.
+ * @param fieldName - Field name for diagnostics.
+ * @returns The validated integer value.
+ * @throws {AcbError} `INVALID_BOOK_FIELD` when the value is not an integer in 0–65535.
+ */
+const assertUint16Field = (value: unknown, fieldName: string): number => {
+  if (
+    typeof value !== 'number' ||
+    !Number.isInteger(value) ||
+    value < 0 ||
+    value > UINT16_MAX
+  ) {
+    throw new AcbError(
+      'INVALID_BOOK_FIELD',
+      `${fieldName} must be an integer in 0–${UINT16_MAX}`,
+    );
+  }
+  return value;
+};
+
+/**
+ * Validates a string book metadata field.
+ *
+ * @param value - Candidate value.
+ * @param fieldName - Field name for diagnostics.
+ * @returns The validated string.
+ * @throws {AcbError} `INVALID_BOOK_FIELD` when the value is not a string.
+ */
+const assertStringField = (value: unknown, fieldName: string): string => {
+  if (typeof value !== 'string') {
+    throw new AcbError('INVALID_BOOK_FIELD', `${fieldName} must be a string`);
+  }
+  return value;
+};
+
+/**
+ * Validates an entry's channel container is an object.
+ *
+ * @param channels - Candidate channels value.
+ * @param entryName - Entry name for diagnostics.
+ * @returns Channels as an untyped record for field-by-field validation.
+ * @throws {AcbError} `INVALID_CHANNEL_VALUE` when the container is missing or malformed.
+ */
+const asChannelRecord = (channels: unknown, entryName: string): Record<string, unknown> => {
+  if (typeof channels !== 'object' || channels === null) {
+    throw new AcbError('INVALID_CHANNEL_VALUE', `Entry "${entryName}" has no channel object`);
+  }
+  return channels as Record<string, unknown>;
+};
+
+/**
+ * Validates a finite channel value and converts it to a clamped rounded byte.
+ *
+ * @param value - Candidate channel value.
+ * @param entryName - Entry name for diagnostics.
+ * @param channelName - Channel name for diagnostics.
+ * @returns Byte in 0–255.
+ * @throws {AcbError} `INVALID_CHANNEL_VALUE` when the value is not finite.
+ */
+const encodeByteChannel = (value: unknown, entryName: string, channelName: string): number => {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new AcbError(
+      'INVALID_CHANNEL_VALUE',
+      `Entry "${entryName}" channel ${channelName} must be a finite number`,
+    );
+  }
+  return clamp(Math.round(value), 0, BYTE_MAX);
+};
+
+/**
+ * Encodes a CMYK percentage to the inverted `.acb` byte:
+ * `clamp(Math.round(255 - (pct / 100) * 255), 0, 255)`.
+ *
+ * @param value - Percentage channel value.
+ * @param entryName - Entry name for diagnostics.
+ * @param channelName - Channel name for diagnostics.
+ * @returns Inverted byte in 0–255.
+ * @throws {AcbError} `INVALID_CHANNEL_VALUE` when the value is not finite.
+ */
+const encodeCmykChannel = (value: unknown, entryName: string, channelName: string): number => {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new AcbError(
+      'INVALID_CHANNEL_VALUE',
+      `Entry "${entryName}" channel ${channelName} must be a finite number`,
+    );
+  }
+  return clamp(Math.round(BYTE_MAX - (value / 100) * BYTE_MAX), 0, BYTE_MAX);
+};
+
+/**
+ * Encodes a finite Lab channel through a rounding/clamping transform.
+ *
+ * @param value - Candidate Lab channel.
+ * @param entryName - Entry name for diagnostics.
+ * @param channelName - Channel name for diagnostics.
+ * @param transform - Channel-specific rounding/clamping function.
+ * @returns Byte in 0–255.
+ * @throws {AcbError} `INVALID_CHANNEL_VALUE` when the value is not finite.
+ */
+const encodeLabChannel = (
+  value: unknown,
+  entryName: string,
+  channelName: string,
+  transform: (finiteValue: number) => number,
+): number => {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new AcbError(
+      'INVALID_CHANNEL_VALUE',
+      `Entry "${entryName}" channel ${channelName} must be a finite number`,
+    );
+  }
+  return clamp(transform(value), 0, BYTE_MAX);
+};
+
+/**
+ * Writes an RGB entry's name, 6-byte code, and 3 raw channel bytes.
+ *
+ * @param state - Write cursor.
+ * @param entry - RGB entry to write.
+ * @returns This function does not return a value.
+ * @throws {AcbError} `INVALID_COLOR_CODE` or `INVALID_CHANNEL_VALUE` on invalid input.
+ */
+const writeRgbEntry = (state: AcbWriteState, entry: AcbRgbColorEntry): void => {
+  const name = assertStringField(entry.name, 'entry.name');
+  const channels = asChannelRecord(entry.channels, name);
+  const codeBytes = encodeColorCode(entry.code);
+  writeUnicodeString(state, name);
+  writeBytes(state, codeBytes);
+  writeBytes(
+    state,
+    new Uint8Array([
+      encodeByteChannel(channels['r'], name, 'r'),
+      encodeByteChannel(channels['g'], name, 'g'),
+      encodeByteChannel(channels['b'], name, 'b'),
+    ]),
+  );
+};
+
+/**
+ * Writes a CMYK entry's name, 6-byte code, and 4 inverted channel bytes.
+ *
+ * @param state - Write cursor.
+ * @param entry - CMYK entry to write.
+ * @returns This function does not return a value.
+ * @throws {AcbError} `INVALID_COLOR_CODE` or `INVALID_CHANNEL_VALUE` on invalid input.
+ */
+const writeCmykEntry = (state: AcbWriteState, entry: AcbCmykColorEntry): void => {
+  const name = assertStringField(entry.name, 'entry.name');
+  const channels = asChannelRecord(entry.channels, name);
+  const codeBytes = encodeColorCode(entry.code);
+  writeUnicodeString(state, name);
+  writeBytes(state, codeBytes);
+  writeBytes(
+    state,
+    new Uint8Array([
+      encodeCmykChannel(channels['c'], name, 'c'),
+      encodeCmykChannel(channels['m'], name, 'm'),
+      encodeCmykChannel(channels['y'], name, 'y'),
+      encodeCmykChannel(channels['k'], name, 'k'),
+    ]),
+  );
+};
+
+/**
+ * Writes a Lab entry's name, 6-byte code, and 3 encoded channel bytes.
+ *
+ * @param state - Write cursor.
+ * @param entry - Lab entry to write.
+ * @returns This function does not return a value.
+ * @throws {AcbError} `INVALID_COLOR_CODE` or `INVALID_CHANNEL_VALUE` on invalid input.
+ */
+const writeLabEntry = (state: AcbWriteState, entry: AcbLabColorEntry): void => {
+  const name = assertStringField(entry.name, 'entry.name');
+  const channels = asChannelRecord(entry.channels, name);
+  const codeBytes = encodeColorCode(entry.code);
+  writeUnicodeString(state, name);
+  writeBytes(state, codeBytes);
+  writeBytes(
+    state,
+    new Uint8Array([
+      encodeLabChannel(channels['l'], name, 'l', (value) =>
+        Math.round((value / 100) * BYTE_MAX),
+      ),
+      encodeLabChannel(channels['a'], name, 'a', (value) =>
+        Math.round(value + LAB_BYTE_OFFSET),
+      ),
+      encodeLabChannel(channels['b'], name, 'b', (value) =>
+        Math.round(value + LAB_BYTE_OFFSET),
+      ),
+    ]),
+  );
+};
+
+/**
+ * Serializes an Adobe Color Book v1 object into `.acb` binary bytes.
+ *
+ * Always emits the 8-byte `spfl` + (`spot` for `book.isSpot`, otherwise `proc`)
+ * trailer and validates that every color code is ASCII and at most 6 bytes.
+ *
+ * @param book - Color book to serialize.
+ * @returns Encoded `.acb` v1 bytes.
+ * @throws {AcbError} `UNSUPPORTED_VERSION`, `UNSUPPORTED_COLOR_SPACE`,
+ *   `INVALID_BOOK_FIELD`, `INVALID_COLOR_CODE`, or `INVALID_CHANNEL_VALUE`.
+ *
+ * @example
+ * ```ts
+ * const bytes = serializeAcb({
+ *   version: 1,
+ *   bookId: 42,
+ *   title: 'My Book',
+ *   prefix: '',
+ *   suffix: '',
+ *   description: '',
+ *   pageSize: 7,
+ *   pageSelectorOffset: 0,
+ *   colorSpace: 'RGB',
+ *   isSpot: true,
+ *   entries: [{ name: 'Red', code: 'R1', channels: { r: 255, g: 0, b: 0 } }],
+ * });
+ * ```
+ */
+export const serializeAcb = (book: AcbColorBook): Uint8Array => {
+  if (book.version !== ACB_VERSION) {
+    throw new AcbError(
+      'UNSUPPORTED_VERSION',
+      `Unsupported ACB version ${String(book.version)} (only ${ACB_VERSION} is supported)`,
+    );
+  }
+  const colorSpaceCode = ACB_COLOR_SPACE_CODES[book.colorSpace];
+  if (colorSpaceCode === undefined) {
+    throw new AcbError(
+      'UNSUPPORTED_COLOR_SPACE',
+      `Unsupported ACB color space "${String(book.colorSpace)}"`,
+    );
+  }
+  const bookId = assertUint16Field(book.bookId, 'bookId');
+  const pageSize = assertUint16Field(book.pageSize, 'pageSize');
+  const pageSelectorOffset = assertUint16Field(book.pageSelectorOffset, 'pageSelectorOffset');
+  if (!Array.isArray(book.entries)) {
+    throw new AcbError('INVALID_BOOK_FIELD', 'entries must be an array');
+  }
+  const colorCount = assertUint16Field(book.entries.length, 'colorCount');
+
+  const title = assertStringField(book.title, 'title');
+  const rawTitle =
+    book.rawTitle === undefined ? undefined : assertStringField(book.rawTitle, 'rawTitle');
+  const titleText = rawTitle !== undefined && rawTitle.length > 0 ? rawTitle : title;
+  const prefix = assertStringField(book.prefix, 'prefix');
+  const suffix = assertStringField(book.suffix, 'suffix');
+  const description = assertStringField(book.description, 'description');
+
+  const channelByteCount =
+    book.colorSpace === 'CMYK'
+      ? CMYK_CHANNEL_BYTES
+      : book.colorSpace === 'RGB'
+        ? RGB_CHANNEL_BYTES
+        : LAB_CHANNEL_BYTES;
+
+  let totalBytes = 8; // signature + version + bookId
+  totalBytes += unicodeStringByteLength(titleText);
+  totalBytes += unicodeStringByteLength(prefix);
+  totalBytes += unicodeStringByteLength(suffix);
+  totalBytes += unicodeStringByteLength(description);
+  totalBytes += 8; // colorCount + pageSize + pageSelectorOffset + colorSpace
+  for (const entry of book.entries) {
+    const name = assertStringField(entry.name, 'entry.name');
+    encodeColorCode(entry.code);
+    totalBytes += unicodeStringByteLength(name) + ACB_CODE_BYTES + channelByteCount;
+  }
+  totalBytes += 8; // spfl + spot/proc
+
+  const state: AcbWriteState = { buffer: new Uint8Array(totalBytes), offset: 0 };
+  writeAscii(state, ACB_SIGNATURE);
+  writeUint16(state, ACB_VERSION);
+  writeUint16(state, bookId);
+  writeUnicodeString(state, titleText);
+  writeUnicodeString(state, prefix);
+  writeUnicodeString(state, suffix);
+  writeUnicodeString(state, description);
+  writeUint16(state, colorCount);
+  writeUint16(state, pageSize);
+  writeUint16(state, pageSelectorOffset);
+  writeUint16(state, colorSpaceCode);
+
+  if (book.colorSpace === 'RGB') {
+    for (const entry of book.entries) {
+      writeRgbEntry(state, entry);
+    }
+  } else if (book.colorSpace === 'CMYK') {
+    for (const entry of book.entries) {
+      writeCmykEntry(state, entry);
+    }
+  } else {
+    for (const entry of book.entries) {
+      writeLabEntry(state, entry);
+    }
+  }
+
+  writeAscii(state, SPFL_SIGNATURE);
+  writeAscii(state, book.isSpot ? SPOT_TRAILER : PROC_TRAILER);
+  return state.buffer;
+};

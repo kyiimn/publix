@@ -1,0 +1,230 @@
+import { describe, expect, it } from 'vitest';
+import {
+  MAX_DEVICEN_CHANNELS,
+  PDF_PROCESS_COLORANT_NAMES,
+  PDF_RESERVED_SPOT_NAMES,
+  SYSTEM_SWATCH_BLACK,
+  SYSTEM_SWATCH_NAMES,
+  SYSTEM_SWATCH_NONE,
+  SYSTEM_SWATCH_PAPER,
+  SYSTEM_SWATCH_REGISTRATION,
+  createDefaultSystemSwatches,
+  isLegacyCmykColor,
+  isSystemSwatchName,
+  normalizeSwatchEntry,
+  sanitizeSwatchForSerialization,
+  type BaseColorSwatch,
+  type CMYKColor,
+  type ColorSwatchEntry,
+} from './color-swatch.js';
+
+const baseProcess: BaseColorSwatch = {
+  kind: 'base',
+  colorType: 'process',
+  colorModel: 'cmyk',
+  cmyk: { c: 10, m: 20, y: 30, k: 40 },
+};
+
+describe('color-swatch constants', () => {
+  it('exposes the reserved system swatch names and PDF name sets', () => {
+    expect(SYSTEM_SWATCH_NONE).toBe('[None]');
+    expect(SYSTEM_SWATCH_PAPER).toBe('[Paper]');
+    expect(SYSTEM_SWATCH_BLACK).toBe('[Black]');
+    expect(SYSTEM_SWATCH_REGISTRATION).toBe('[Registration]');
+    expect([...SYSTEM_SWATCH_NAMES].sort()).toEqual(
+      ['[Black]', '[None]', '[Paper]', '[Registration]'],
+    );
+    expect([...PDF_RESERVED_SPOT_NAMES].sort()).toEqual(['All', 'None']);
+    expect([...PDF_PROCESS_COLORANT_NAMES].sort()).toEqual(['Black', 'Cyan', 'Magenta', 'Yellow']);
+    expect(MAX_DEVICEN_CHANNELS).toBe(16);
+  });
+
+  it('identifies system swatch names', () => {
+    expect(isSystemSwatchName(SYSTEM_SWATCH_NONE)).toBe(true);
+    expect(isSystemSwatchName(SYSTEM_SWATCH_PAPER)).toBe(true);
+    expect(isSystemSwatchName(SYSTEM_SWATCH_BLACK)).toBe(true);
+    expect(isSystemSwatchName(SYSTEM_SWATCH_REGISTRATION)).toBe(true);
+    expect(isSystemSwatchName('PANTONE 185 C')).toBe(false);
+    expect(isSystemSwatchName('[black]')).toBe(false);
+  });
+});
+
+describe('isLegacyCmykColor', () => {
+  it('recognizes plain CMYK objects and rejects discriminated swatches', () => {
+    expect(isLegacyCmykColor({ c: 0, m: 255, y: 255, k: 0 })).toBe(true);
+    expect(isLegacyCmykColor(baseProcess)).toBe(false);
+    expect(isLegacyCmykColor({ kind: 'tint', parentName: 'A', tint: 50 })).toBe(false);
+    expect(isLegacyCmykColor({ kind: 'mixed-ink', components: [] })).toBe(false);
+  });
+
+  it('rejects malformed runtime entries without throwing', () => {
+    expect(isLegacyCmykColor({ c: 0, m: 0, y: 0 } as unknown as ColorSwatchEntry)).toBe(false);
+    expect(isLegacyCmykColor(null as unknown as ColorSwatchEntry)).toBe(false);
+  });
+});
+
+describe('normalizeSwatchEntry / sanitizeSwatchForSerialization', () => {
+  it('round-trips a legacy CMYK swatch to byte-identical JSON', () => {
+    const legacy: CMYKColor = { c: 0, m: 255, y: 255, k: 0 };
+    const normalized = normalizeSwatchEntry(legacy);
+    const sanitized = sanitizeSwatchForSerialization(normalized);
+
+    expect(normalized).toEqual({
+      kind: 'base',
+      colorType: 'process',
+      colorModel: 'cmyk',
+      cmyk: { c: 0, m: 255, y: 255, k: 0 },
+    });
+    expect(JSON.stringify(sanitized)).toBe(JSON.stringify(legacy));
+  });
+
+  it('keeps legacy entries canonical even if the input key order differs', () => {
+    const unusualOrder = { k: 0, y: 255, m: 255, c: 0 } as CMYKColor;
+    expect(JSON.stringify(sanitizeSwatchForSerialization(unusualOrder))).toBe(
+      JSON.stringify({ c: 0, m: 255, y: 255, k: 0 }),
+    );
+  });
+
+  it('never collapses a spot swatch to a legacy CMYK object', () => {
+    const spot: BaseColorSwatch = {
+      kind: 'base',
+      colorType: 'spot',
+      colorModel: 'cmyk',
+      cmyk: { c: 0, m: 255, y: 255, k: 0 },
+      spotName: 'PANTONE 185 C',
+    };
+    const sanitized = sanitizeSwatchForSerialization(spot);
+    expect(sanitized).toEqual(spot);
+    expect(isLegacyCmykColor(sanitized)).toBe(false);
+  });
+
+  it('never collapses a Lab swatch to a legacy CMYK object', () => {
+    const labBase: BaseColorSwatch = {
+      kind: 'base',
+      colorType: 'process',
+      colorModel: 'lab',
+      cmyk: { c: 0, m: 0, y: 0, k: 0 },
+      lab: { l: 53, a: 80, b: 67 },
+    };
+    const sanitized = sanitizeSwatchForSerialization(labBase);
+    expect(sanitized).toEqual(labBase);
+    expect(isLegacyCmykColor(sanitized)).toBe(false);
+  });
+
+  it('omits the default inkType "normal" when collapsing a plain process CMYK swatch', () => {
+    const sanitized = sanitizeSwatchForSerialization({ ...baseProcess, inkType: 'normal' });
+    expect(sanitized).toEqual({ c: 10, m: 20, y: 30, k: 40 });
+    expect('inkType' in sanitized).toBe(false);
+  });
+
+  it('omits inkType "normal" from non-collapsible swatches and keeps non-default ink types', () => {
+    const spotNormal: BaseColorSwatch = {
+      kind: 'base',
+      colorType: 'spot',
+      colorModel: 'cmyk',
+      cmyk: { c: 0, m: 255, y: 255, k: 0 },
+      spotName: 'Spot Red',
+      inkType: 'normal',
+    };
+    const sanitizedSpot = sanitizeSwatchForSerialization(spotNormal);
+    expect(sanitizedSpot).not.toHaveProperty('inkType');
+    expect(sanitizedSpot).toEqual({
+      kind: 'base',
+      colorType: 'spot',
+      colorModel: 'cmyk',
+      cmyk: { c: 0, m: 255, y: 255, k: 0 },
+      spotName: 'Spot Red',
+    });
+
+    const spotOpaque: BaseColorSwatch = { ...spotNormal, inkType: 'opaque' };
+    expect(sanitizeSwatchForSerialization(spotOpaque)).toEqual(spotOpaque);
+  });
+
+  it('keeps every non-default metadata field as a collapse blocker', () => {
+    const variants: BaseColorSwatch[] = [
+      { ...baseProcess, spotName: 'Foo' },
+      { ...baseProcess, systemRole: 'black' },
+      { ...baseProcess, solidity: 0.8 },
+      { ...baseProcess, bookRef: { bookId: '1', bookName: 'Book', code: 'ABC' } },
+      { ...baseProcess, description: 'desc' },
+      { ...baseProcess, linkedExternal: true },
+      { ...baseProcess, lab: { l: 50, a: 0, b: 0 } },
+      { ...baseProcess, inkType: 'transparent' },
+    ];
+    for (const variant of variants) {
+      const sanitized = sanitizeSwatchForSerialization(variant);
+      expect(sanitized).not.toEqual({ c: 10, m: 20, y: 30, k: 40 });
+      expect((sanitized as BaseColorSwatch).kind).toBe('base');
+    }
+  });
+
+  it('returns tint and mixed-ink swatches unchanged', () => {
+    const tint: ColorSwatchEntry = { kind: 'tint', parentName: 'Base', tint: 40 };
+    const mixed: ColorSwatchEntry = {
+      kind: 'mixed-ink',
+      components: [
+        { name: 'Cyan', type: 'process', tint: 100 },
+        { name: 'Spot A', type: 'spot', tint: 50 },
+      ],
+    };
+    expect(sanitizeSwatchForSerialization(tint)).toEqual(tint);
+    expect(sanitizeSwatchForSerialization(mixed)).toEqual(mixed);
+    expect(normalizeSwatchEntry(tint)).toBe(tint);
+    expect(normalizeSwatchEntry(mixed)).toBe(mixed);
+  });
+
+  it('does not mutate its input objects', () => {
+    const input: BaseColorSwatch = { ...baseProcess, inkType: 'normal' };
+    const snapshot = JSON.stringify(input);
+    const sanitized = sanitizeSwatchForSerialization(input);
+    expect(JSON.stringify(input)).toBe(snapshot);
+    expect(sanitized).not.toBe(input);
+  });
+});
+
+describe('createDefaultSystemSwatches', () => {
+  it('creates the four reserved system swatches with correct values', () => {
+    const defaults = createDefaultSystemSwatches();
+    expect(Object.keys(defaults).sort()).toEqual(
+      ['[Black]', '[None]', '[Paper]', '[Registration]'],
+    );
+
+    expect(defaults[SYSTEM_SWATCH_NONE]).toEqual({
+      kind: 'base',
+      colorType: 'process',
+      colorModel: 'cmyk',
+      cmyk: { c: 0, m: 0, y: 0, k: 0 },
+      systemRole: 'none',
+    });
+    expect(defaults[SYSTEM_SWATCH_PAPER]).toEqual({
+      kind: 'base',
+      colorType: 'process',
+      colorModel: 'cmyk',
+      cmyk: { c: 0, m: 0, y: 0, k: 0 },
+      systemRole: 'paper',
+    });
+    expect(defaults[SYSTEM_SWATCH_BLACK]).toEqual({
+      kind: 'base',
+      colorType: 'process',
+      colorModel: 'cmyk',
+      cmyk: { c: 0, m: 0, y: 0, k: 255 },
+      systemRole: 'black',
+    });
+    expect(defaults[SYSTEM_SWATCH_REGISTRATION]).toEqual({
+      kind: 'base',
+      colorType: 'spot',
+      colorModel: 'cmyk',
+      cmyk: { c: 0, m: 0, y: 0, k: 255 },
+      spotName: 'All',
+      systemRole: 'registration',
+    });
+  });
+
+  it('returns independent objects on each call', () => {
+    const first = createDefaultSystemSwatches();
+    const second = createDefaultSystemSwatches();
+    expect(first).not.toBe(second);
+    expect(first[SYSTEM_SWATCH_BLACK]).not.toBe(second[SYSTEM_SWATCH_BLACK]);
+    expect(first[SYSTEM_SWATCH_BLACK]?.cmyk).not.toBe(second[SYSTEM_SWATCH_BLACK]?.cmyk);
+  });
+});

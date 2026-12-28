@@ -13,6 +13,8 @@
  */
 
 export * from './color/index.js';
+export * from './lib/index.js';
+export * from './acb/index.js';
 export * from './icc/index.js';
 export * from './eps/index.js';
 export * from './image/index.js';

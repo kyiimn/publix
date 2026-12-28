@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createLogger } from '@publix/core';
-import { IMAGING_EXEC_OPTIONS, normalizeMagickPath } from './image-to-pdf.js';
+import { IMAGING_EXEC_OPTIONS, normalizeMagickPath } from '../lib/index.js';
 
 const execFileAsync = promisify(execFile);
 const logger = createLogger('image-meta');

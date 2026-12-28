@@ -25,7 +25,7 @@ import {
   IMAGING_EXEC_OPTIONS,
   assertSafeCliPath,
   normalizeMagickPath,
-} from '../image/image-to-pdf.js';
+} from '../lib/index.js';
 import { tracePbmToSvg } from './potrace-runner.js';
 
 const execFileAsync = promisify(execFile);

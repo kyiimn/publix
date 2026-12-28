@@ -14,3 +14,22 @@ export {
   isPdfx4OutputIntentProfileClass,
   type IccProfileInfo,
 } from './icc-profile.js';
+export {
+  labD50ToSrgb,
+  srgbToLabD50,
+  deltaE2000,
+  applyTintToRgb,
+  blendSubtractiveInksToRgb,
+  type RgbColor,
+  type LabToSrgbResult,
+  type TintedInk,
+} from './lab-conversion.js';
+export {
+  IccTransformError,
+  transformLabToCmykWithIcc,
+  transformCmykToLabWithIcc,
+  clearIccTransformCache,
+  type IccTransformIntent,
+  type IccTransformOptions,
+  type IccTransformErrorCode,
+} from './icc-transform.js';

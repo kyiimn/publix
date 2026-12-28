@@ -1,0 +1,178 @@
+/**
+ * Adobe Color Book (`.acb`) v1 binary format types and error definitions.
+ *
+ * Layout (big-endian):
+ * - `0..3` ASCII `8BCB`, `4..5` uint16 version, `6..7` uint16 book ID
+ * - Unicode strings (uint32 charCount + UTF-16BE code units): title, prefix,
+ *   suffix, description
+ * - uint16 colorCount, pageSize, pageSelectorOffset, colorSpace
+ * - colorCount records: name (Unicode string), 6-byte code, channel bytes
+ * - optional 8-byte `spfl` + `spot`/`proc` trailer
+ *
+ * @module acb/acb-types
+ */
+
+/** ASCII file signature at bytes 0..3. */
+export const ACB_SIGNATURE = '8BCB';
+
+/** Only ACB format version supported by this implementation. */
+export const ACB_VERSION = 1;
+
+/** Defensive maximum input size (20 MB). */
+export const ACB_MAX_FILE_BYTES = 20 * 1024 * 1024;
+
+/** Fixed ASCII color-code field length in bytes. */
+export const ACB_CODE_BYTES = 6;
+
+/** Big-endian color-space codes stored in the `.acb` header. */
+export const ACB_COLOR_SPACE_CODES: Readonly<Record<AcbColorSpace, number>> = {
+  RGB: 0,
+  CMYK: 2,
+  LAB: 7,
+};
+
+/** `.acb` color space names. */
+export type AcbColorSpace = 'RGB' | 'CMYK' | 'LAB';
+
+/** `.acb` error codes. */
+export type AcbErrorCode =
+  | 'INVALID_SIGNATURE'
+  | 'UNSUPPORTED_VERSION'
+  | 'TRUNCATED_FILE'
+  | 'UNSUPPORTED_COLOR_SPACE'
+  | 'INVALID_COLOR_CODE'
+  | 'FILE_TOO_LARGE'
+  | 'INVALID_TRAILER'
+  | 'INVALID_BOOK_FIELD'
+  | 'INVALID_CHANNEL_VALUE';
+
+/**
+ * Error thrown for any malformed or unsupported `.acb` payload.
+ *
+ * @param code - Machine-readable error code.
+ * @param detail - Optional human-readable detail appended to the message.
+ * @throws This class constructor does not throw.
+ *
+ * @example
+ * ```ts
+ * throw new AcbError('TRUNCATED_FILE', 'title length exceeds remaining bytes');
+ * ```
+ */
+export class AcbError extends Error {
+  /** Machine-readable failure category. */
+  readonly code: AcbErrorCode;
+
+  /**
+   * Creates an `.acb` parsing or serialization error.
+   *
+   * @param code - Machine-readable error code.
+   * @param detail - Optional human-readable detail appended to the message.
+   * @returns Instance of AcbError.
+   * @throws This constructor does not throw.
+   */
+  constructor(code: AcbErrorCode, detail?: string) {
+    super(detail === undefined ? `ACB ${code}` : `ACB ${code}: ${detail}`);
+    this.name = 'AcbError';
+    this.code = code;
+  }
+}
+
+/** RGB channel values stored in an RGB book: 0–255 per byte. */
+export type AcbRgbChannels = {
+  r: number;
+  g: number;
+  b: number;
+};
+
+/** CMYK channel percentages stored in a CMYK book: 0–100 with float precision. */
+export type AcbCmykChannels = {
+  c: number;
+  m: number;
+  y: number;
+  k: number;
+};
+
+/** Lab channel values stored in a Lab book: L 0–100, a/b -128–127. */
+export type AcbLabChannels = {
+  l: number;
+  a: number;
+  b: number;
+};
+
+/** Channel union for an `.acb` record (shape follows the book's colorSpace). */
+export type AcbColorChannels = AcbRgbChannels | AcbCmykChannels | AcbLabChannels;
+
+/** Shared metadata for an `.acb` color record. */
+export type AcbColorEntryBase = {
+  /** Record name (UTF-16BE decoded); empty string for spacer records. */
+  name: string;
+  /** Trimmed 6-byte code (Latin-1 decoded). */
+  code: string;
+  /** Exact original 6 code bytes when produced by the parser. */
+  rawCode?: Uint8Array;
+  /** `true` when `name` was empty (page spacer record). */
+  isSpacer?: boolean;
+};
+
+/** RGB color record. */
+export type AcbRgbColorEntry = AcbColorEntryBase & {
+  channels: AcbRgbChannels;
+};
+
+/** CMYK color record. */
+export type AcbCmykColorEntry = AcbColorEntryBase & {
+  channels: AcbCmykChannels;
+};
+
+/** Lab color record. */
+export type AcbLabColorEntry = AcbColorEntryBase & {
+  channels: AcbLabChannels;
+};
+
+/** Union of all `.acb` color record variants. */
+export type AcbColorEntry = AcbRgbColorEntry | AcbCmykColorEntry | AcbLabColorEntry;
+
+/** Metadata shared by all `.acb` color books. */
+export type AcbColorBookBase = {
+  /** Format version (must be `1`). */
+  version: number;
+  /** Adobe color book ID (uint16). */
+  bookId: number;
+  /** Display title with `$$$/...=` localization key stripped. */
+  title: string;
+  /** Original title string exactly as stored in the file, when parsed from bytes. */
+  rawTitle?: string;
+  /** Name prefix. */
+  prefix: string;
+  /** Name suffix. */
+  suffix: string;
+  /** Book description. */
+  description: string;
+  /** Number of swatches per page (uint16). */
+  pageSize: number;
+  /** Page selector offset (uint16). */
+  pageSelectorOffset: number;
+  /** `true` for spot color books (`spflspot`), `false` for process books (`spflproc`). */
+  isSpot: boolean;
+};
+
+/** RGB `.acb` color book. */
+export type AcbRgbColorBook = AcbColorBookBase & {
+  colorSpace: 'RGB';
+  entries: AcbRgbColorEntry[];
+};
+
+/** CMYK `.acb` color book. */
+export type AcbCmykColorBook = AcbColorBookBase & {
+  colorSpace: 'CMYK';
+  entries: AcbCmykColorEntry[];
+};
+
+/** Lab `.acb` color book. */
+export type AcbLabColorBook = AcbColorBookBase & {
+  colorSpace: 'LAB';
+  entries: AcbLabColorEntry[];
+};
+
+/** Parsed or serializable Adobe Color Book v1. */
+export type AcbColorBook = AcbRgbColorBook | AcbCmykColorBook | AcbLabColorBook;

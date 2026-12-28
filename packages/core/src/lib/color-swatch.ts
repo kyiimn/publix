@@ -1,0 +1,408 @@
+/**
+ * Spot-color swatch model shared across packages.
+ *
+ * This module is the single source of truth for the Phase 0 swatch data
+ * contract (`LabColor`, `CMYKColor`, `BaseColorSwatch`, `TintColorSwatch`,
+ * `MixedInkColorSwatch`, `PrintColorSpec`, `InkManagerConfig`, …), the
+ * reserved PDF/system swatch names, and the serialization normalizers used to
+ * keep legacy CMYK documents byte-identical (SC-D1 / I1).
+ *
+ * @module lib/color-swatch
+ */
+
+/** CIE L*a*b* color (D50 white point, ICC PCS encoding). */
+export type LabColor = {
+  /** Lightness, 0–100. */
+  l: number;
+  /** a* axis, -128–127 (green–red). */
+  a: number;
+  /** b* axis, -128–127 (blue–yellow). */
+  b: number;
+};
+
+/** CMYK color using the 0–255 byte scale used by the layout engine and PDF renderer. */
+export type CMYKColor = {
+  /** Cyan byte, 0–255. */
+  c: number;
+  /** Magenta byte, 0–255. */
+  m: number;
+  /** Yellow byte, 0–255. */
+  y: number;
+  /** Key/black byte, 0–255. */
+  k: number;
+};
+
+/** Provenance reference to an Adobe Color Book entry. */
+export type ColorBookRef = {
+  /** Adobe Color Book identifier (`bookId` in the `.acb` header). */
+  bookId: string;
+  /** Display name of the color book. */
+  bookName: string;
+  /** Color code from the `.acb` record (trimmed 6-byte code). */
+  code: string;
+  /** `.acb` file format version that supplied the entry. */
+  acbVersion?: number;
+};
+
+/** PDF ink type (`/MixingHints` `/InkType` semantics). */
+export type InkType = 'normal' | 'opaque' | 'opaque-ignore' | 'transparent';
+
+/** Reserved system swatch role (SC-D6). */
+export type SystemSwatchRole = 'none' | 'paper' | 'black' | 'registration';
+
+/** Base swatch: process or spot, CMYK or Lab source model. */
+export type BaseColorSwatch = {
+  kind: 'base';
+  colorType: 'process' | 'spot';
+  colorModel: 'cmyk' | 'lab';
+  /** 0–255. Source when `colorModel === 'cmyk'`; ICC/fallback cache when `'lab'`. */
+  cmyk: CMYKColor;
+  /** D50 Lab; source when `colorModel === 'lab'`. */
+  lab?: LabColor;
+  /** PDF `/Separation` plate name; required for spot swatches (defaults to the swatch key when omitted). */
+  spotName?: string;
+  systemRole?: SystemSwatchRole;
+  inkType?: InkType;
+  /** 0.0–1.0 (PDF `/MixingHints` `/Solidities`). */
+  solidity?: number;
+  bookRef?: ColorBookRef;
+  /** True when the spot ink was collected from a placed external link (PDF/EPS/PSD/TIFF). */
+  linkedExternal?: boolean;
+  description?: string;
+};
+
+/** Tint swatch: a percentage of a single base swatch (no nested tints). */
+export type TintColorSwatch = {
+  kind: 'tint';
+  /** Base swatch key; base/tint nesting is forbidden (InDesign standard). */
+  parentName: string;
+  /** Tint percentage, 0–100. */
+  tint: number;
+  description?: string;
+};
+
+/** Single colorant component of a mixed-ink (DeviceN) swatch. */
+export type MixedInkComponent = {
+  /** `'Cyan'|'Magenta'|'Yellow'|'Black'` or a spot `BaseColorSwatch` key. */
+  name: string;
+  type: 'process' | 'spot';
+  /** Component tint percentage, 0–100. */
+  tint: number;
+};
+
+/** Mixed-ink (DeviceN) swatch. */
+export type MixedInkColorSwatch = {
+  kind: 'mixed-ink';
+  /** 1–16 components, at least one spot and no duplicate names. */
+  components: MixedInkComponent[];
+  groupId?: string;
+  description?: string;
+};
+
+/** Mixed Ink Group definition for generating families of mixed-ink swatches. */
+export type MixedInkGroupDef = {
+  id: string;
+  name: string;
+  inks: Array<{
+    name: string;
+    type: 'process' | 'spot';
+    initialPct: number;
+    repeat: number;
+    incrementPct: number;
+  }>;
+};
+
+/**
+ * Any entry in a document color set.
+ *
+ * Legacy documents store plain `{ c, m, y, k }` (`CMYKColor`); new entries use
+ * the discriminated swatch objects.
+ */
+export type ColorSwatchEntry =
+  | CMYKColor
+  | BaseColorSwatch
+  | TintColorSwatch
+  | MixedInkColorSwatch;
+
+/** Named swatch collection stored on a document. */
+export type CMYKColorSet = Record<string, ColorSwatchEntry>;
+
+/** Alternate color space used to describe a spot ink in output. */
+export type SpotAlternateSpec =
+  | { model: 'cmyk'; cmyk: CMYKColor }
+  | { model: 'lab'; lab: LabColor; fallbackCmyk: CMYKColor };
+
+/** Resolved output color spec emitted to the PDF renderer (SC-D14-safe for gradient stops). */
+export type PrintColorSpec =
+  | { kind: 'none' }
+  | { kind: 'paper' }
+  | {
+      kind: 'process';
+      cmyk: CMYKColor;
+      overprint?: boolean;
+      overprintMode?: 0 | 1;
+    }
+  | {
+      kind: 'registration';
+      /** 0–100 */
+      tint: number;
+      overprint?: boolean;
+    }
+  | {
+      kind: 'spot';
+      spotName: string;
+      /** 0–100 */
+      tint: number;
+      alternate: SpotAlternateSpec;
+      inkType?: InkType;
+      solidity?: number;
+      overprint?: boolean;
+    }
+  | {
+      kind: 'devicen';
+      colorants: Array<{
+        /** `'Cyan'|'Magenta'|'Yellow'|'Black'` or a spot name. */
+        name: string;
+        type: 'process' | 'spot';
+        /** 0–100 */
+        tint: number;
+        alternate?: SpotAlternateSpec;
+        solidity?: number;
+      }>;
+      overprint?: boolean;
+      overprintMode?: 0 | 1;
+    };
+
+/** Per-ink Ink Manager override. */
+export type SpotInkOverride = {
+  convertToProcess?: boolean;
+  aliasTo?: string;
+  printingOrder?: number;
+  inkType?: InkType;
+  solidity?: number;
+};
+
+/** Document-level Ink Manager configuration (SC-D8). */
+export type InkManagerConfig = {
+  allSpotsToProcess?: boolean;
+  useStandardLabValues?: boolean;
+  inks?: Record<string, SpotInkOverride>;
+  /** Automatic 100% `[Black]` overprint (default true). */
+  overprintBlack100?: boolean;
+  /** Default Overprint Mode (default 1 = non-zero overprint mode). */
+  defaultOverprintMode?: 0 | 1;
+};
+
+/** Spot ink metadata collected from a placed external artwork link. */
+export type PlacedSpotInkInfo = {
+  spotName: string;
+  alternate: SpotAlternateSpec;
+  solidity?: number;
+  sourceFormat: 'pdf' | 'eps' | 'ai' | 'psd' | 'tiff';
+};
+
+/** `[None]` swatch name — drawing operations are omitted. */
+export const SYSTEM_SWATCH_NONE = '[None]';
+/** `[Paper]` swatch name — paper white (0% ink, knockout). */
+export const SYSTEM_SWATCH_PAPER = '[Paper]';
+/** `[Black]` swatch name — process K=100% and automatic overprint target. */
+export const SYSTEM_SWATCH_BLACK = '[Black]';
+/** `[Registration]` swatch name — PDF `/Separation /All`. */
+export const SYSTEM_SWATCH_REGISTRATION = '[Registration]';
+
+/** The four reserved system swatch names. */
+export const SYSTEM_SWATCH_NAMES: ReadonlySet<string> = new Set([
+  SYSTEM_SWATCH_NONE,
+  SYSTEM_SWATCH_PAPER,
+  SYSTEM_SWATCH_BLACK,
+  SYSTEM_SWATCH_REGISTRATION,
+]);
+
+/** Reserved PDF spot colorant names (`/All`, `/None`). */
+export const PDF_RESERVED_SPOT_NAMES: ReadonlySet<string> = new Set(['All', 'None']);
+
+/** PDF process colorant names (`/DeviceN` colorant names for CMYK). */
+export const PDF_PROCESS_COLORANT_NAMES: ReadonlySet<string> = new Set([
+  'Cyan',
+  'Magenta',
+  'Yellow',
+  'Black',
+]);
+
+/** Maximum colorant channels allowed in a DeviceN / mixed-ink swatch. */
+export const MAX_DEVICEN_CHANNELS = 16;
+
+/**
+ * Type guard distinguishing a legacy plain CMYK entry (`{ c, m, y, k }`)
+ * from the discriminated swatch objects introduced for spot colors.
+ *
+ * @param entry - Color swatch entry to test.
+ * @returns `true` when the entry is a legacy `CMYKColor`.
+ * @throws This function does not throw.
+ *
+ * @example
+ * ```ts
+ * isLegacyCmykColor({ c: 0, m: 255, y: 255, k: 0 }); // true
+ * isLegacyCmykColor({ kind: 'base', colorType: 'process', colorModel: 'cmyk', cmyk: { c: 0, m: 0, y: 0, k: 0 } }); // false
+ * ```
+ */
+export const isLegacyCmykColor = (entry: ColorSwatchEntry): entry is CMYKColor => {
+  if (typeof entry !== 'object' || entry === null || 'kind' in entry) {
+    return false;
+  }
+  const candidate = entry as Partial<CMYKColor>;
+  return (
+    typeof candidate.c === 'number' &&
+    typeof candidate.m === 'number' &&
+    typeof candidate.y === 'number' &&
+    typeof candidate.k === 'number'
+  );
+};
+
+/**
+ * Normalizes any color swatch entry into a discriminated swatch object.
+ *
+ * Legacy `{ c, m, y, k }` entries become a process/cmyk `BaseColorSwatch`;
+ * already-normalized entries are returned unchanged.
+ *
+ * @param entry - Legacy or discriminated swatch entry.
+ * @returns Normalized `BaseColorSwatch`, `TintColorSwatch`, or `MixedInkColorSwatch`.
+ * @throws This function does not throw.
+ *
+ * @example
+ * ```ts
+ * normalizeSwatchEntry({ c: 0, m: 255, y: 255, k: 0 });
+ * // → { kind: 'base', colorType: 'process', colorModel: 'cmyk', cmyk: { c: 0, m: 255, y: 255, k: 0 } }
+ * ```
+ */
+export const normalizeSwatchEntry = (
+  entry: ColorSwatchEntry,
+): BaseColorSwatch | TintColorSwatch | MixedInkColorSwatch => {
+  if (!isLegacyCmykColor(entry)) {
+    return entry;
+  }
+  return {
+    kind: 'base',
+    colorType: 'process',
+    colorModel: 'cmyk',
+    cmyk: { c: entry.c, m: entry.m, y: entry.y, k: entry.k },
+  };
+};
+
+/**
+ * Sanitizes a swatch entry for document serialization while preserving
+ * legacy byte-identity (SC-D1 / I1).
+ *
+ * - A process/cmyk `BaseColorSwatch` carrying no spot/Lab/system/metadata
+ *   fields collapses back to `{ c, m, y, k }`.
+ * - `inkType: 'normal'` is the default and is omitted from the emitted object.
+ * - Legacy entries are re-emitted in canonical `{ c, m, y, k }` key order.
+ *
+ * @param entry - Swatch entry to sanitize.
+ * @returns Legacy `{ c, m, y, k }` for plain CMYK swatches, otherwise the sanitized swatch clone.
+ * @throws This function does not throw.
+ *
+ * @example
+ * ```ts
+ * const normalized = normalizeSwatchEntry({ c: 0, m: 255, y: 255, k: 0 });
+ * sanitizeSwatchForSerialization(normalized); // { c: 0, m: 255, y: 255, k: 0 }
+ * ```
+ */
+export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSwatchEntry => {
+  if (isLegacyCmykColor(entry)) {
+    return { c: entry.c, m: entry.m, y: entry.y, k: entry.k };
+  }
+  if (entry.kind !== 'base') {
+    return entry;
+  }
+
+  const { inkType, ...rest } = entry;
+  const normalizedBase: BaseColorSwatch = {
+    ...rest,
+    ...(inkType !== undefined && inkType !== 'normal' ? { inkType } : {}),
+  };
+
+  if (
+    normalizedBase.colorType === 'process' &&
+    normalizedBase.colorModel === 'cmyk' &&
+    normalizedBase.lab === undefined &&
+    normalizedBase.spotName === undefined &&
+    normalizedBase.systemRole === undefined &&
+    normalizedBase.inkType === undefined &&
+    normalizedBase.solidity === undefined &&
+    normalizedBase.bookRef === undefined &&
+    normalizedBase.description === undefined &&
+    normalizedBase.linkedExternal === undefined
+  ) {
+    return {
+      c: normalizedBase.cmyk.c,
+      m: normalizedBase.cmyk.m,
+      y: normalizedBase.cmyk.y,
+      k: normalizedBase.cmyk.k,
+    };
+  }
+
+  return normalizedBase;
+};
+
+/**
+ * Checks whether a swatch name is one of the four reserved system swatches.
+ *
+ * @param name - Swatch key or name.
+ * @returns `true` for `[None]`, `[Paper]`, `[Black]`, or `[Registration]`.
+ * @throws This function does not throw.
+ *
+ * @example
+ * ```ts
+ * isSystemSwatchName('[Black]'); // true
+ * isSystemSwatchName('PANTONE 185 C'); // false
+ * ```
+ */
+export const isSystemSwatchName = (name: string): boolean => SYSTEM_SWATCH_NAMES.has(name);
+
+/**
+ * Creates the four default reserved system swatches (SC-D6).
+ *
+ * Returns fresh objects on every call so callers may safely mutate the
+ * returned record without corrupting defaults.
+ *
+ * @returns Record keyed by the four system swatch names.
+ * @throws This function does not throw.
+ *
+ * @example
+ * ```ts
+ * const defaults = createDefaultSystemSwatches();
+ * defaults['[Black]'].cmyk; // { c: 0, m: 0, y: 0, k: 255 }
+ * ```
+ */
+export const createDefaultSystemSwatches = (): Record<string, BaseColorSwatch> => ({
+  [SYSTEM_SWATCH_NONE]: {
+    kind: 'base',
+    colorType: 'process',
+    colorModel: 'cmyk',
+    cmyk: { c: 0, m: 0, y: 0, k: 0 },
+    systemRole: 'none',
+  },
+  [SYSTEM_SWATCH_PAPER]: {
+    kind: 'base',
+    colorType: 'process',
+    colorModel: 'cmyk',
+    cmyk: { c: 0, m: 0, y: 0, k: 0 },
+    systemRole: 'paper',
+  },
+  [SYSTEM_SWATCH_BLACK]: {
+    kind: 'base',
+    colorType: 'process',
+    colorModel: 'cmyk',
+    cmyk: { c: 0, m: 0, y: 0, k: 255 },
+    systemRole: 'black',
+  },
+  [SYSTEM_SWATCH_REGISTRATION]: {
+    kind: 'base',
+    colorType: 'spot',
+    colorModel: 'cmyk',
+    cmyk: { c: 0, m: 0, y: 0, k: 255 },
+    spotName: 'All',
+    systemRole: 'registration',
+  },
+});

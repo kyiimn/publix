@@ -1,0 +1,747 @@
+/**
+ * ICC profile based Lab (D50) ↔ CMYK batch conversion.
+ *
+ * Converts colors through ImageMagick's LittleCMS-backed `-profile` pipeline
+ * using one subprocess call per batch of uncached colors. There is no
+ * simplified mathematical fallback: an invalid profile, missing `magick`
+ * binary, or failed conversion always throws {@link IccTransformError}.
+ *
+ * @module color/icc-transform
+ */
+
+import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { promises as fs } from 'node:fs';
+import * as path from 'node:path';
+import { cmykPercentToByte, createLogger, getTempDir, quietUnlinkAsync } from '@publix/core';
+import type { CMYKColor, LabColor } from '@publix/core';
+import { IMAGING_EXEC_OPTIONS, normalizeMagickPath } from '../lib/index.js';
+import { getIccProfileId, inspectIccProfile, type IccProfileInfo } from './icc-profile.js';
+
+const logger = createLogger('IccTransform');
+
+/** Rendering intents accepted by the ICC transform helpers. */
+export type IccTransformIntent = 'relative' | 'perceptual' | 'absolute' | 'saturation';
+
+/** Options accepted by the ICC transform helpers. */
+export type IccTransformOptions = {
+  /** Rendering intent forwarded to LittleCMS via ImageMagick `-intent`. Default `'relative'`. */
+  intent?: IccTransformIntent;
+};
+
+/** Machine-readable {@link IccTransformError} codes. */
+export type IccTransformErrorCode =
+  | 'ICC_READ_FAILED'
+  | 'ICC_PATH_INVALID'
+  | 'INVALID_ICC_PROFILE'
+  | 'INVALID_INTENT'
+  | 'INVALID_INPUT'
+  | 'TEMP_FILE_FAILED'
+  | 'MAGICK_NOT_FOUND'
+  | 'MAGICK_FAILED'
+  | 'INVALID_OUTPUT';
+
+/**
+ * Explicit error thrown for every ICC transform failure path.
+ *
+ * @param message - Human-readable failure description.
+ * @param options - Error code, associated profile path, and optional underlying cause.
+ * @throws This class constructor does not throw.
+ *
+ * @example
+ * ```ts
+ * throw new IccTransformError('Invalid ICC profile', {
+ *   code: 'INVALID_ICC_PROFILE',
+ *   profilePath,
+ * });
+ * ```
+ */
+export class IccTransformError extends Error {
+  /** Machine-readable failure category. */
+  readonly code: IccTransformErrorCode;
+  /** ICC profile path supplied by the caller. */
+  readonly profilePath: string;
+
+  /**
+   * Creates an ICC transform error.
+   *
+   * @param message - Human-readable failure description.
+   * @param options - Error code, associated profile path, and optional underlying cause.
+   * @returns Instance of IccTransformError.
+   * @throws This constructor does not throw.
+   */
+  constructor(
+    message: string,
+    options: { code: IccTransformErrorCode; profilePath: string; cause?: unknown },
+  ) {
+    super(message);
+    this.name = 'IccTransformError';
+    this.code = options.code;
+    this.profilePath = options.profilePath;
+    if (options.cause !== undefined) {
+      this.cause = options.cause;
+    }
+  }
+}
+
+/** Maximum number of cached conversion results per direction. */
+const MAX_CACHE_ENTRIES = 10_000;
+
+/** Mapping from API intent names to ImageMagick `-intent` argument values. */
+const INTENT_TO_MAGICK_INTENT: Readonly<Record<IccTransformIntent, string>> = {
+  relative: 'Relative',
+  perceptual: 'Perceptual',
+  absolute: 'Absolute',
+  saturation: 'Saturation',
+};
+
+const QUANTUM_MAX = 65535;
+/** 0–255 to 16-bit quantum scale (65535 / 255) for CMYK bytes and Lab a/b components. */
+const BYTE_TO_QUANTUM_SCALE = 257;
+/** CIE Lab 0-value quantum offset used by ImageMagick. */
+const LAB_AB_OFFSET = 32768;
+const BYTES_PER_QUANTUM = 2;
+const LAB_CHANNELS = 3;
+const CMYK_CHANNELS = 4;
+
+/**
+ * Standard D50 Lab identity ICC profile (LittleCMS `cmsCreateLab4Profile`,
+ * 428 bytes, MIT-licensed LittleCMS output) used as ImageMagick's explicit
+ * Lab source/destination profile so `-profile` performs a real LittleCMS
+ * transform instead of attaching a profile without conversion.
+ */
+const LAB_IDENTITY_ICC_PROFILE_BASE64 =
+  'AAABrGxjbXMEQAAAYWJzdExhYiBMYWIgB+oADAAcAAkANwAQYWNzcEFQUEwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPbWAAEAAAAA0y1sY21zAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEZGVzYwAAALQAAABGY3BydAAAAPwAAABMd3RwdAAAAUgAAAAUQTJCMAAAAVwAAABQbWx1YwAAAAAAAAABAAAADGVuVVMAAAAqAAAAHABMAGEAYgAgAGkAZABlAG4AdABpAHQAeQAgAGIAdQBpAGwAdAAtAGkAbgAAbWx1YwAAAAAAAAABAAAADGVuVVMAAAAwAAAAHABOAG8AIABjAG8AcAB5AHIAaQBnAGgAdAAsACAAdQBzAGUAIABmAHIAZQBlAGwAeVhZWiAAAAAAAAD21gABAAAAANMtbUFCIAAAAAADAwAAAAAAIAAAAAAAAAAAAAAAAAAAAABwYXJhAAAAAAAAAAAAAQAAcGFyYQAAAAAAAAAAAAEAAHBhcmEAAAAAAAAAAAABAAA=';
+
+const LAB_IDENTITY_ICC_PROFILE = new Uint8Array(
+  Buffer.from(LAB_IDENTITY_ICC_PROFILE_BASE64, 'base64'),
+);
+
+/** FIFO caches keyed by profile ID, intent and input channels. */
+const labToCmykCache = new Map<string, CMYKColor>();
+const cmykToLabCache = new Map<string, LabColor>();
+
+/**
+ * Clamps a numeric value to the inclusive [min, max] interval.
+ *
+ * @param value - Input value.
+ * @param min - Inclusive lower bound.
+ * @param max - Inclusive upper bound.
+ * @returns Clamped value.
+ * @throws This function does not throw.
+ */
+const clamp = (value: number, min: number, max: number): number =>
+  Math.max(min, Math.min(max, value));
+
+/**
+ * Writes a 16-bit big-endian unsigned integer into a byte buffer.
+ *
+ * @param buffer - Destination buffer.
+ * @param offset - Byte offset to write at.
+ * @param value - Unsigned 16-bit value.
+ * @returns This function does not return a value.
+ * @throws This function does not throw.
+ */
+const writeUint16BE = (buffer: Uint8Array, offset: number, value: number): void => {
+  buffer[offset] = (value >> 8) & 0xff;
+  buffer[offset + 1] = value & 0xff;
+};
+
+/**
+ * Reads a 16-bit big-endian unsigned integer from a byte buffer.
+ *
+ * @param buffer - Source buffer.
+ * @param offset - Byte offset to read from.
+ * @returns Unsigned 16-bit value.
+ * @throws This function does not throw.
+ */
+const readUint16BE = (buffer: Uint8Array, offset: number): number =>
+  ((buffer[offset] ?? 0) << 8) | (buffer[offset + 1] ?? 0);
+
+/**
+ * Resolves and validates the requested rendering intent.
+ *
+ * @param options - Optional caller options.
+ * @param profilePath - ICC profile path used in error diagnostics.
+ * @returns Normalized intent name and ImageMagick `-intent` argument.
+ * @throws {IccTransformError} When an unsupported intent is supplied at runtime.
+ */
+const resolveIntent = (
+  options: IccTransformOptions | undefined,
+  profilePath: string,
+): { intent: IccTransformIntent; magickIntent: string } => {
+  const intent = options?.intent ?? 'relative';
+  const magickIntent = INTENT_TO_MAGICK_INTENT[intent];
+  if (magickIntent === undefined) {
+    throw new IccTransformError(`Unsupported ICC rendering intent: ${String(intent)}`, {
+      code: 'INVALID_INTENT',
+      profilePath,
+    });
+  }
+  return { intent, magickIntent };
+};
+
+/**
+ * Reads and pre-validates the destination CMYK `prtr` ICC profile.
+ *
+ * @param iccProfilePath - Path to the ICC profile file.
+ * @returns Normalized path safe for ImageMagick and the ICC Profile ID.
+ * @throws {IccTransformError} When the file cannot be read, is malformed, or is not a CMYK `prtr` profile.
+ */
+const loadCmykProfile = async (iccProfilePath: string): Promise<{ safePath: string; profileId: string }> => {
+  let bytes: Uint8Array;
+  try {
+    bytes = new Uint8Array(await fs.readFile(iccProfilePath));
+  } catch (error) {
+    throw new IccTransformError(
+      `Failed to read ICC profile "${iccProfilePath}": ${errorMessage(error)}`,
+      { code: 'ICC_READ_FAILED', profilePath: iccProfilePath, cause: error },
+    );
+  }
+
+  let info: IccProfileInfo;
+  try {
+    info = inspectIccProfile(bytes);
+  } catch (error) {
+    throw new IccTransformError(
+      `Invalid ICC profile "${iccProfilePath}": ${errorMessage(error)}`,
+      { code: 'INVALID_ICC_PROFILE', profilePath: iccProfilePath, cause: error },
+    );
+  }
+
+  if (!info.isPdfx4CmykOutputProfile) {
+    throw new IccTransformError(
+      `ICC profile "${iccProfilePath}" must be a CMYK prtr output profile (got ${info.deviceClass}/${info.colorSpace})`,
+      { code: 'INVALID_ICC_PROFILE', profilePath: iccProfilePath },
+    );
+  }
+
+  let profileId: string;
+  try {
+    profileId = getIccProfileId(bytes);
+  } catch (error) {
+    throw new IccTransformError(
+      `Failed to compute ICC Profile ID for "${iccProfilePath}": ${errorMessage(error)}`,
+      { code: 'INVALID_ICC_PROFILE', profilePath: iccProfilePath, cause: error },
+    );
+  }
+
+  let safePath: string;
+  try {
+    safePath = normalizeMagickPath(iccProfilePath);
+  } catch (error) {
+    throw new IccTransformError(
+      `Invalid ICC profile path "${iccProfilePath}": ${errorMessage(error)}`,
+      { code: 'ICC_PATH_INVALID', profilePath: iccProfilePath, cause: error },
+    );
+  }
+
+  return { safePath, profileId };
+};
+
+/**
+ * Extracts a human-readable message from an unknown error value.
+ *
+ * @param error - Unknown caught value.
+ * @returns Error message or string representation.
+ * @throws This function does not throw.
+ */
+const errorMessage = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+/**
+ * Builds the cache key for Lab→CMYK entries using the Phase 1 contract
+ * `(profileId, intent, L*100, a*100, b*100)`.
+ *
+ * @param profileId - ICC Profile ID.
+ * @param intent - Normalized rendering intent.
+ * @param lab - Input Lab color.
+ * @returns Cache key.
+ * @throws This function does not throw.
+ */
+const buildLabCacheKey = (
+  profileId: string,
+  intent: IccTransformIntent,
+  lab: LabColor,
+): string => `${profileId}|${intent}|${lab.l * 100}|${lab.a * 100}|${lab.b * 100}`;
+
+/**
+ * Builds the cache key for CMYK→Lab entries.
+ *
+ * @param profileId - ICC Profile ID.
+ * @param intent - Normalized rendering intent.
+ * @param cmyk - Input CMYK color.
+ * @returns Cache key.
+ * @throws This function does not throw.
+ */
+const buildCmykCacheKey = (
+  profileId: string,
+  intent: IccTransformIntent,
+  cmyk: CMYKColor,
+): string => `${profileId}|${intent}|${cmyk.c}|${cmyk.m}|${cmyk.y}|${cmyk.k}`;
+
+/**
+ * Inserts an entry into a bounded FIFO cache, evicting the oldest entry when full.
+ *
+ * @param cache - Target cache.
+ * @param key - Cache key.
+ * @param value - Conversion result to store.
+ * @returns This function does not return a value.
+ * @throws This function does not throw.
+ */
+const setCachedValue = <T>(cache: Map<string, T>, key: string, value: T): void => {
+  if (cache.size >= MAX_CACHE_ENTRIES) {
+    const oldest = cache.keys().next();
+    if (!oldest.done) {
+      cache.delete(oldest.value);
+    }
+  }
+  cache.set(key, value);
+};
+
+/**
+ * Validates that every Lab channel is finite.
+ *
+ * @param value - Lab color to validate.
+ * @param index - Input array index for diagnostics.
+ * @param profilePath - ICC profile path for diagnostics.
+ * @returns This function does not return a value.
+ * @throws {IccTransformError} When a channel is `NaN` or infinite.
+ */
+const assertFiniteLab = (value: LabColor, index: number, profilePath: string): void => {
+  if (
+    !Number.isFinite(value.l) ||
+    !Number.isFinite(value.a) ||
+    !Number.isFinite(value.b)
+  ) {
+    throw new IccTransformError(`Lab input at index ${index} contains a non-finite channel`, {
+      code: 'INVALID_INPUT',
+      profilePath,
+    });
+  }
+};
+
+/**
+ * Validates that every CMYK channel is finite.
+ *
+ * @param value - CMYK color to validate.
+ * @param index - Input array index for diagnostics.
+ * @param profilePath - ICC profile path for diagnostics.
+ * @returns This function does not return a value.
+ * @throws {IccTransformError} When a channel is `NaN` or infinite.
+ */
+const assertFiniteCmyk = (value: CMYKColor, index: number, profilePath: string): void => {
+  if (
+    !Number.isFinite(value.c) ||
+    !Number.isFinite(value.m) ||
+    !Number.isFinite(value.y) ||
+    !Number.isFinite(value.k)
+  ) {
+    throw new IccTransformError(`CMYK input at index ${index} contains a non-finite channel`, {
+      code: 'INVALID_INPUT',
+      profilePath,
+    });
+  }
+};
+
+/**
+ * Encodes Lab colors into ImageMagick's 16-bit raw Lab quantum layout
+ * (L scaled 0–65535; a/b = value × 257 + 32768).
+ *
+ * @param labs - Lab colors to encode.
+ * @returns Raw big-endian 16-bit buffer (`labs.length × 6` bytes).
+ * @throws This function does not throw.
+ */
+const encodeLabInput = (labs: readonly LabColor[]): Uint8Array => {
+  const buffer = new Uint8Array(labs.length * LAB_CHANNELS * BYTES_PER_QUANTUM);
+  labs.forEach((lab, index) => {
+    const offset = index * LAB_CHANNELS * BYTES_PER_QUANTUM;
+    const lQuantum = clamp(Math.round((lab.l / 100) * QUANTUM_MAX), 0, QUANTUM_MAX);
+    const aQuantum = clamp(Math.round(lab.a * BYTE_TO_QUANTUM_SCALE + LAB_AB_OFFSET), 0, QUANTUM_MAX);
+    const bQuantum = clamp(Math.round(lab.b * BYTE_TO_QUANTUM_SCALE + LAB_AB_OFFSET), 0, QUANTUM_MAX);
+    writeUint16BE(buffer, offset, lQuantum);
+    writeUint16BE(buffer, offset + 2, aQuantum);
+    writeUint16BE(buffer, offset + 4, bQuantum);
+  });
+  return buffer;
+};
+
+/**
+ * Encodes CMYK byte colors into 16-bit raw CMYK quantum layout (byte × 257).
+ *
+ * @param cmyks - CMYK colors in 0–255 byte scale.
+ * @returns Raw big-endian 16-bit buffer (`cmyks.length × 8` bytes).
+ * @throws This function does not throw.
+ */
+const encodeCmykInput = (cmyks: readonly CMYKColor[]): Uint8Array => {
+  const buffer = new Uint8Array(cmyks.length * CMYK_CHANNELS * BYTES_PER_QUANTUM);
+  cmyks.forEach((cmyk, index) => {
+    const offset = index * CMYK_CHANNELS * BYTES_PER_QUANTUM;
+    const channels = [cmyk.c, cmyk.m, cmyk.y, cmyk.k];
+    channels.forEach((channel, channelIndex) => {
+      const quantum = clamp(Math.round(clamp(channel, 0, 255) * BYTE_TO_QUANTUM_SCALE), 0, QUANTUM_MAX);
+      writeUint16BE(buffer, offset + channelIndex * BYTES_PER_QUANTUM, quantum);
+    });
+  });
+  return buffer;
+};
+
+/**
+ * Decodes 16-bit raw CMYK output from ImageMagick into `CMYKColor` bytes.
+ *
+ * Uses the shared `@publix/core` `cmykPercentToByte` single source for the
+ * percentage → byte conversion (exact for all 16-bit quanta).
+ *
+ * @param output - Raw big-endian 16-bit CMYK buffer.
+ * @param count - Expected number of colors.
+ * @param profilePath - ICC profile path for diagnostics.
+ * @returns Decoded CMYK colors in 0–255 byte scale.
+ * @throws {IccTransformError} When the output byte length does not match `count`.
+ */
+const decodeCmykOutput = (
+  output: Uint8Array,
+  count: number,
+  profilePath: string,
+): CMYKColor[] => {
+  const expectedBytes = count * CMYK_CHANNELS * BYTES_PER_QUANTUM;
+  if (output.byteLength !== expectedBytes) {
+    throw new IccTransformError(
+      `ImageMagick CMYK output size mismatch: expected ${expectedBytes} bytes, got ${output.byteLength}`,
+      { code: 'INVALID_OUTPUT', profilePath },
+    );
+  }
+  const result: CMYKColor[] = [];
+  for (let index = 0; index < count; index++) {
+    const offset = index * CMYK_CHANNELS * BYTES_PER_QUANTUM;
+    const c = cmykPercentToByte((readUint16BE(output, offset) / QUANTUM_MAX) * 100);
+    const m = cmykPercentToByte((readUint16BE(output, offset + 2) / QUANTUM_MAX) * 100);
+    const y = cmykPercentToByte((readUint16BE(output, offset + 4) / QUANTUM_MAX) * 100);
+    const k = cmykPercentToByte((readUint16BE(output, offset + 6) / QUANTUM_MAX) * 100);
+    result.push({ c, m, y, k });
+  }
+  return result;
+};
+
+/**
+ * Decodes 16-bit raw Lab output from ImageMagick into CIE Lab colors.
+ *
+ * @param output - Raw big-endian 16-bit Lab buffer.
+ * @param count - Expected number of colors.
+ * @param profilePath - ICC profile path for diagnostics.
+ * @returns Decoded D50 Lab colors.
+ * @throws {IccTransformError} When the output byte length does not match `count`.
+ */
+const decodeLabOutput = (output: Uint8Array, count: number, profilePath: string): LabColor[] => {
+  const expectedBytes = count * LAB_CHANNELS * BYTES_PER_QUANTUM;
+  if (output.byteLength !== expectedBytes) {
+    throw new IccTransformError(
+      `ImageMagick Lab output size mismatch: expected ${expectedBytes} bytes, got ${output.byteLength}`,
+      { code: 'INVALID_OUTPUT', profilePath },
+    );
+  }
+  const result: LabColor[] = [];
+  for (let index = 0; index < count; index++) {
+    const offset = index * LAB_CHANNELS * BYTES_PER_QUANTUM;
+    const l = clamp((readUint16BE(output, offset) / QUANTUM_MAX) * 100, 0, 100);
+    const a = clamp(
+      (readUint16BE(output, offset + 2) - LAB_AB_OFFSET) / BYTE_TO_QUANTUM_SCALE,
+      -128,
+      127,
+    );
+    const b = clamp(
+      (readUint16BE(output, offset + 4) - LAB_AB_OFFSET) / BYTE_TO_QUANTUM_SCALE,
+      -128,
+      127,
+    );
+    result.push({ l, a, b });
+  }
+  return result;
+};
+
+/**
+ * Runs `magick` with binary stdout capture and maps failures to {@link IccTransformError}.
+ *
+ * @param args - ImageMagick argument list.
+ * @param profilePath - ICC profile path for diagnostics.
+ * @returns Raw binary stdout buffer.
+ * @throws {IccTransformError} `MAGICK_NOT_FOUND` when `magick` is missing, `MAGICK_FAILED` on non-zero exit.
+ */
+const execMagick = (args: readonly string[], profilePath: string): Promise<Buffer> =>
+  new Promise<Buffer>((resolve, reject) => {
+    execFile(
+      'magick',
+      args,
+      { ...IMAGING_EXEC_OPTIONS, encoding: 'buffer' },
+      (error, stdout, stderr) => {
+        if (error !== null) {
+          const errorCode = (error as NodeJS.ErrnoException).code;
+          if (errorCode === 'ENOENT') {
+            reject(
+              new IccTransformError('ImageMagick "magick" executable was not found on PATH', {
+                code: 'MAGICK_NOT_FOUND',
+                profilePath,
+                cause: error,
+              }),
+            );
+            return;
+          }
+          const stderrText = stderr.toString('utf8').trim();
+          reject(
+            new IccTransformError(
+              `ImageMagick ICC transform failed: ${stderrText.length > 0 ? stderrText : error.message}`,
+              { code: 'MAGICK_FAILED', profilePath, cause: error },
+            ),
+          );
+          return;
+        }
+        resolve(stdout);
+      },
+    );
+  });
+
+/**
+ * Writes raw input and the embedded Lab identity profile to unique temporary
+ * files, runs one ImageMagick conversion batch, and always cleans both files.
+ *
+ * @param rawInput - Raw 16-bit big-endian pixel buffer.
+ * @param buildArgs - Callback assembling magick args from the safe temp paths.
+ * @param profilePath - ICC profile path for error reporting.
+ * @returns Raw binary magick stdout.
+ * @throws {IccTransformError} On temp-file failures, missing magick, or magick failure.
+ */
+const runMagickBatch = async (
+  rawInput: Uint8Array,
+  buildArgs: (rawPath: string, labProfilePath: string) => string[],
+  profilePath: string,
+): Promise<Buffer> => {
+  const tempDir = await getTempDir();
+  const id = randomUUID();
+  const rawPath = path.join(tempDir, `publix-icc-${id}.raw`);
+  const labProfilePath = path.join(tempDir, `publix-lab-${id}.icc`);
+
+  try {
+    try {
+      await Promise.all([
+        fs.writeFile(rawPath, rawInput),
+        fs.writeFile(labProfilePath, LAB_IDENTITY_ICC_PROFILE),
+      ]);
+    } catch (error) {
+      throw new IccTransformError(
+        `Failed to write ICC transform temporary files: ${errorMessage(error)}`,
+        { code: 'TEMP_FILE_FAILED', profilePath, cause: error },
+      );
+    }
+
+    const safeRawPath = normalizeMagickPath(rawPath, { forbidPercent: true });
+    const safeLabProfilePath = normalizeMagickPath(labProfilePath);
+    const args = buildArgs(safeRawPath, safeLabProfilePath);
+    logger.debug('Running ImageMagick ICC transform batch', {
+      rawBytes: rawInput.byteLength,
+    });
+    return await execMagick(args, profilePath);
+  } finally {
+    await Promise.all([quietUnlinkAsync(rawPath), quietUnlinkAsync(labProfilePath)]);
+  }
+};
+
+/**
+ * Converts CIE Lab (D50) colors to CMYK through a real CMYK `prtr` ICC profile.
+ *
+ * Inputs are grouped into one ImageMagick batch call for cache misses; results
+ * are cached by `(profileId, intent, L*100, a*100, b*100)` up to 10,000 entries.
+ * Never falls back to an approximate formula on failure.
+ *
+ * @param labs - Lab colors to convert.
+ * @param iccProfilePath - Path to a CMYK `prtr` ICC profile (e.g., ISOcoated_v2_eci.icc).
+ * @param options - Optional rendering intent (`'relative'` default).
+ * @returns CMYK colors (0–255 byte channels) in input order.
+ * @throws {IccTransformError} On invalid ICC profile, invalid input, missing magick, or conversion failure.
+ *
+ * @example
+ * ```ts
+ * const cmyks = await transformLabToCmykWithIcc(
+ *   [{ l: 53, a: 80, b: 67 }],
+ *   '/path/to/ISOcoated_v2_eci.icc',
+ *   { intent: 'relative' },
+ * );
+ * ```
+ */
+export const transformLabToCmykWithIcc = async (
+  labs: readonly LabColor[],
+  iccProfilePath: string,
+  options?: IccTransformOptions,
+): Promise<CMYKColor[]> => {
+  const profile = await loadCmykProfile(iccProfilePath);
+  const { intent, magickIntent } = resolveIntent(options, iccProfilePath);
+
+  const results: CMYKColor[] = new Array<CMYKColor>(labs.length);
+  const misses: Array<{ index: number; lab: LabColor; key: string }> = [];
+
+  for (const [index, lab] of labs.entries()) {
+    assertFiniteLab(lab, index, iccProfilePath);
+    const key = buildLabCacheKey(profile.profileId, intent, lab);
+    const cached = labToCmykCache.get(key);
+    if (cached !== undefined) {
+      results[index] = { c: cached.c, m: cached.m, y: cached.y, k: cached.k };
+    } else {
+      misses.push({ index, lab, key });
+    }
+  }
+
+  if (misses.length === 0) {
+    return results;
+  }
+
+  const rawInput = encodeLabInput(misses.map((miss) => miss.lab));
+  const stdout = await runMagickBatch(
+    rawInput,
+    (rawPath, labProfilePath) => [
+      '-size',
+      `${misses.length}x1`,
+      '-depth',
+      '16',
+      '-endian',
+      'MSB',
+      `rgb:${rawPath}`,
+      '-set',
+      'colorspace',
+      'Lab',
+      '-intent',
+      magickIntent,
+      '-profile',
+      labProfilePath,
+      '-profile',
+      profile.safePath,
+      '-depth',
+      '16',
+      '-endian',
+      'MSB',
+      'cmyk:-',
+    ],
+    iccProfilePath,
+  );
+
+  const converted = decodeCmykOutput(stdout, misses.length, iccProfilePath);
+  misses.forEach((miss, missIndex) => {
+    const value = converted[missIndex];
+    if (value === undefined) {
+      throw new IccTransformError('ImageMagick returned fewer CMYK colors than requested', {
+        code: 'INVALID_OUTPUT',
+        profilePath: iccProfilePath,
+      });
+    }
+    setCachedValue(labToCmykCache, miss.key, value);
+    results[miss.index] = { c: value.c, m: value.m, y: value.y, k: value.k };
+  });
+
+  return results;
+};
+
+/**
+ * Converts CMYK colors to CIE Lab (D50) through a real CMYK `prtr` ICC profile.
+ *
+ * Inputs are grouped into one ImageMagick batch call for cache misses; results
+ * are cached up to 10,000 entries. Never falls back to an approximate formula
+ * on failure.
+ *
+ * @param cmyks - CMYK colors (0–255 byte scale) to convert.
+ * @param iccProfilePath - Path to a CMYK `prtr` ICC profile.
+ * @param options - Optional rendering intent (`'relative'` default).
+ * @returns D50 Lab colors in input order.
+ * @throws {IccTransformError} On invalid ICC profile, invalid input, missing magick, or conversion failure.
+ *
+ * @example
+ * ```ts
+ * const labs = await transformCmykToLabWithIcc(
+ *   [{ c: 0, m: 0, y: 0, k: 255 }],
+ *   '/path/to/ISOcoated_v2_eci.icc',
+ * );
+ * ```
+ */
+export const transformCmykToLabWithIcc = async (
+  cmyks: readonly CMYKColor[],
+  iccProfilePath: string,
+  options?: IccTransformOptions,
+): Promise<LabColor[]> => {
+  const profile = await loadCmykProfile(iccProfilePath);
+  const { intent, magickIntent } = resolveIntent(options, iccProfilePath);
+
+  const results: LabColor[] = new Array<LabColor>(cmyks.length);
+  const misses: Array<{ index: number; cmyk: CMYKColor; key: string }> = [];
+
+  for (const [index, cmyk] of cmyks.entries()) {
+    assertFiniteCmyk(cmyk, index, iccProfilePath);
+    const key = buildCmykCacheKey(profile.profileId, intent, cmyk);
+    const cached = cmykToLabCache.get(key);
+    if (cached !== undefined) {
+      results[index] = { l: cached.l, a: cached.a, b: cached.b };
+    } else {
+      misses.push({ index, cmyk, key });
+    }
+  }
+
+  if (misses.length === 0) {
+    return results;
+  }
+
+  const rawInput = encodeCmykInput(misses.map((miss) => miss.cmyk));
+  const stdout = await runMagickBatch(
+    rawInput,
+    (rawPath, labProfilePath) => [
+      '-size',
+      `${misses.length}x1`,
+      '-depth',
+      '16',
+      '-endian',
+      'MSB',
+      `cmyk:${rawPath}`,
+      '-set',
+      'colorspace',
+      'CMYK',
+      '-intent',
+      magickIntent,
+      '-profile',
+      profile.safePath,
+      '-profile',
+      labProfilePath,
+      '-set',
+      'colorspace',
+      'RGB',
+      '-depth',
+      '16',
+      '-endian',
+      'MSB',
+      'rgb:-',
+    ],
+    iccProfilePath,
+  );
+
+  const converted = decodeLabOutput(stdout, misses.length, iccProfilePath);
+  misses.forEach((miss, missIndex) => {
+    const value = converted[missIndex];
+    if (value === undefined) {
+      throw new IccTransformError('ImageMagick returned fewer Lab colors than requested', {
+        code: 'INVALID_OUTPUT',
+        profilePath: iccProfilePath,
+      });
+    }
+    setCachedValue(cmykToLabCache, miss.key, value);
+    results[miss.index] = { l: value.l, a: value.a, b: value.b };
+  });
+
+  return results;
+};
+
+/**
+ * Clears both ICC transform in-memory caches.
+ *
+ * Intended for long-lived workers that change profiles on disk and for tests
+ * that need to verify fresh batch conversions independently of cached values.
+ *
+ * @returns This function does not return a value.
+ * @throws This function does not throw.
+ */
+export const clearIccTransformCache = (): void => {
+  labToCmykCache.clear();
+  cmykToLabCache.clear();
+};

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { IMAGING_EXEC_OPTIONS } from '../image/image-to-pdf.js';
+import { IMAGING_EXEC_OPTIONS } from '../lib/index.js';
 
 type ExecFileCall = { command: string; args: readonly string[]; options: unknown };
 

@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { IMAGING_EXEC_OPTIONS } from '../image/image-to-pdf.js';
+import { IMAGING_EXEC_OPTIONS } from '../lib/index.js';
 
 type ExecFileCall = { command: string; args: string[]; options?: unknown };
 
