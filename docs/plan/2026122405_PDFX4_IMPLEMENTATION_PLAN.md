@@ -3552,3 +3552,50 @@ _(신규 `packages/imaging` 표본 테스트 4파일, `packages/pdf-renderer` �
     - `pnpm --filter @publix/cts-pdf-gen test` — **7/7 파일, 77/77 통과**, `typecheck` 오류 0건.
     - `git diff --check` — 이상 없음.
     - 구현 변경 커밋: `87d79519`.
+
+### 12.7 PDF/X-4 개체 레벨 압축 메타데이터 스트림 제거 및 검증 보강 패치(WU-01~WU-08) 구현 및 검증 기록 (2026-12-28)
+
+> Acrobat Preflight 18.4.0 / Acrobat 21.001 `PDF/X-4 규격인지 확인`에서 `문서 또는 개체 레벨에서 압축된 메타데이터 스트림` 오류(ISO 15930-7:2010 §6.10.1 위반)가 확인되어, 생성·정규화 측 제거(Strip)와 검증 측 규격 정합 검증을 WU-01~WU-08로 구현·검증했다. 기준 커밋 `6527454d`, 구현 커밋 `61277c1b`(`fix: strip object-level XMP metadata and validate PDF/X-4 metadata streams`).
+
+1. **WU-01 — `@publix/imaging` 래스터 PDF/X-4 변환 XMP 제거 (`image-to-pdf.ts`, `image-to-pdf.test.ts`):**
+   - `assembleRasterPdfx4Steps`의 3개 분기 모두 XMP 프로파일 제거: `colorConvert`·`stripIcc` → `+profile icc,icm,xmp`, `plain` → `+profile xmp`(ICC는 건드리지 않음).
+   - JSDoc 및 소스 ICC 주석에 ISO 15930-7 §6.10.1 사유 명시.
+   - 기존 래스터 인자·실행 테스트를 새 `+profile` 계약으로 갱신.
+
+2. **WU-02 — 아트워크 정규화 시 개체 레벨 `/Metadata` 제거 (`image-to-pdf-snippet.ts`, `image-to-pdf-snippet-pdfx4.test.ts`):**
+   - `stripObjectMetadataStreams(doc)` 추가: 모든 간접 객체 재귀 순회로 `/Metadata` 엔트리 제거·참조 수집 후 fixed-point 루프로 고아 `/Type /Metadata` 스트림 회수.
+   - `loadedArtworkDoc` 정규화 직후(PDF/X-4·PDF/X-1a 공통, `lintBytes` 재저장 조건 포함)와 `embedPages` + `copyTransparencyGroup` 직후에 호출.
+   - 객체 종류별 제거/일반 스트림 보존/0건 문서 단위 테스트 및 Image·Form XObject/ICC group 통합 테스트 추가.
+
+3. **WU-03 — 스탬퍼 구 `Catalog /Metadata` 고아 객체 제외 (`stamp-helpers.ts`, `stamp-pdfx4.ts`, `stamp-pdfx1a.ts`, 각 테스트):**
+   - `CatalogInfo.oldMetadataNum`, 범용 `isOldObjectReferenced()` 추가(기존 `isOldInfoReferenced()`는 래퍼 유지), `/Metadata` 키는 보존 엔트리에서 제외.
+   - `stampPdfx4`·`stampPdfx1a`에서 `pages`/`outlines`/`preservedEntries`/타 객체 참조 여부를 확인한 `keepOldMetadata` 계산 후 미참조 구 메타데이터 객체를 `newOffsets`에서 제외(xref free).
+   - 스탬프 후 xref free·새 비압축 Catalog `/Metadata`·`validatePdfx4` 통과 테스트 추가.
+
+4. **WU-04 — 순수 메타데이터 스트림 검증 규칙 (`rules.ts`, `rules.test.ts`):**
+   - `evaluateMetadataStreamDict` / `MetadataStreamRuleInput` 신설: `/Type /Metadata`, `/Subtype /XML`, `/Filter` 키 존재 자체 금지(직접·간접·빈 배열 `[]` 포함), `evaluateStreamRules` 연동으로 외부 스트림 키/금지 필터 검사.
+   - 정상/압축/빈 배열/간접 `resolvedFilter`/잘못된 Type·Subtype/`/F`/`LZWDecode` 테스트 추가.
+
+5. **WU-05 — `pdf-resource-walker` 개체 레벨 `/Metadata` 검증 (`pdf-resource-walker.ts`, `pdf-resource-walker.test.ts`, `lint-pdf-doc.test.ts`):**
+   - `WalkState`/`WalkPdfResult`에 `inspectedMetadataRefs` 노출, `inspectObjectMetadata` 구현(최종 PDF/X-4 모드 한정, 간접 스트림 공유 시 1회 보고).
+   - `runStreamRules` 및 직접 스트림 검증 경로(XObject/SMask/Mask/Form), Page·Font·FontDescriptor·ExtGState·Pattern·Shading·Annot·OCG 사전에 연동.
+   - Image/Form/ICCBased/Page 압축 메타데이터 검출, 비압축 통과, PDF/X-1a 비보고, 공유 스트림 1회 보고, `lintPdfx4ArtworkFile` 검출 테스트 추가.
+
+6. **WU-06 — 최종 검증기 Catalog 통합 및 xref 전수 스캔 (`validate-pdfx4.ts`, `validate-pdfx4.test.ts`):**
+   - Catalog `/Metadata` 검증을 `evaluateMetadataStreamDict`로 리팩터링(기존 진단 메시지 유지, `catalogMetadataRefId` 기록).
+   - `validateXrefMetadataStreams`로 모든 in-use xref 객체의 `/Type /Metadata` 스트림 검사, 워커 `inspectedMetadataRefs`·Catalog ref와 중복 제거.
+   - Image/Form/Page 압축·빈 배열·간접 Filter, 고아 압축 메타데이터, 비압축 개체 메타데이터 통과, 공유 스트림 1회 보고 테스트 6건 추가.
+
+7. **WU-07 — `renderPdf` PDF/X-4 E2E 회귀 테스트 (`render-pdf-pdfx4.test.ts`):**
+   - Page + Image XObject에 압축 `/Metadata`를 넣은 아트워크를 `renderPdf` PDF/X-4 파이프라인으로 렌더링해 `validatePdfx4` 통과 및 최종 PDF에 Catalog 비압축 `/Metadata` 1건 외 개체 레벨 `/Metadata` 0건임을 검증.
+
+8. **WU-08 — 전체 검증 결과:**
+   - `pnpm --filter @publix/imaging test` — **24/24 파일, 251/251 통과**.
+   - `pnpm --filter @publix/pdf-renderer test` — **65/65 파일, 800/800 통과**.
+   - `pnpm --filter @publix/imaging typecheck` — 오류 0건.
+   - `pnpm --filter @publix/pdf-renderer typecheck` — 오류 0건.
+   - `pnpm lint` — 저장소에 `lint` 스크립트/eslint 설정이 없어 실행 불가.
+   - `git diff --stat` — 17개 파일, `packages/imaging`·`packages/pdf-renderer`만 변경(`packages/dto`, `apps/cts/*`, `apps/dtp/*` 변경 0건).
+
+9. **미검증 항목:**
+   - 실제 DTP 작업물 재출력 후 Adobe Acrobat Preflight `PDF/X-4 규격인지 확인` 0건 확인은 Acrobat/DTP 실행 환경이 없어 미검증.
