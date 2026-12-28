@@ -75,6 +75,7 @@ UNIT_TESTS=(
   grid_heuristic_test
   tile_manager_test
   icc_test
+  color_manager_test
   contour_generator_test
   offset_computer_test
   thick_stroker_test

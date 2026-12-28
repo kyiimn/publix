@@ -12,6 +12,7 @@ endif()
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(QPDF REQUIRED IMPORTED_TARGET libqpdf>=11.0)
 pkg_check_modules(TIFF REQUIRED IMPORTED_TARGET libtiff-4)
+pkg_check_modules(LCMS2 REQUIRED IMPORTED_TARGET lcms2)
 
 # --- flatten-pdf CLI ---
 set(FLATTEN_PDF_SOURCES
@@ -31,10 +32,11 @@ set(FLATTEN_PDF_SOURCES
   src/path_stroker_runner.cpp
   src/tile_manager.cpp
   src/cmyk.cpp
+  src/color_manager.cpp
   src/dict_tools.cpp)
 
 add_executable(flatten-pdf ${FLATTEN_PDF_SOURCES})
-target_link_libraries(flatten-pdf PRIVATE z PkgConfig::QPDF PkgConfig::TIFF)
+target_link_libraries(flatten-pdf PRIVATE z PkgConfig::QPDF PkgConfig::TIFF PkgConfig::LCMS2)
 target_include_directories(flatten-pdf PRIVATE src)
 # Compile-time location of the bundled CMYK ICC profile.
 target_compile_definitions(flatten-pdf PRIVATE
@@ -146,3 +148,30 @@ add_executable(icc_test
 target_include_directories(icc_test PRIVATE src)
 target_compile_definitions(icc_test PRIVATE
   PDF_FLATTEN_ICC_DIR="${CMAKE_CURRENT_SOURCE_DIR}/icc")
+
+# --- Unit test: LittleCMS RGB→CMYK OutputIntent converter ---
+add_executable(color_manager_test
+  test/color_manager_test.cpp
+  src/color_manager.cpp
+  src/cmyk.cpp)
+target_include_directories(color_manager_test PRIVATE src)
+target_link_libraries(color_manager_test PRIVATE PkgConfig::LCMS2)
+target_compile_definitions(color_manager_test PRIVATE
+  PDF_FLATTEN_ICC_DIR="${CMAKE_CURRENT_SOURCE_DIR}/icc")
+
+enable_testing()
+foreach(test_target IN ITEMS
+  pdf_dom_test
+  dict_tools_test
+  tile_manager_test
+  grid_heuristic_test
+  contour_generator_test
+  offset_computer_test
+  thick_stroker_test
+  arc_generator_test
+  dash_stroker_test
+  path_stroker_runner_test
+  icc_test
+  color_manager_test)
+  add_test(NAME ${test_target} COMMAND ${test_target})
+endforeach()

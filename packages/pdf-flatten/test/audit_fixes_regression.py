@@ -76,7 +76,7 @@ def to_qdf(tmp: str, name: str, pdf_path: str) -> bytes:
     return open(qp, "rb").read()
 
 
-FORBIDDEN_TRANSP_KEYS = (b"/BM", b"/SMask", b"/Group", b"/ca", b"/CA", b"/AIS")
+FORBIDDEN_TRANSP_KEYS = (b"/BM", b"/SMask", b"/Group", b"/ca", b"/CA", b"/AIS", b"/TR", b"/TR2")
 
 
 def assert_x1a_clean(name: str, q: bytes) -> None:
@@ -605,9 +605,90 @@ def main() -> int:
         )
         q14 = to_qdf(tmp, "h8_smaskindata", out14)
         assert b"/SMaskInData" not in q14, "H8: /SMaskInData leaked"
-        print("PASS [14/14] WU-02/H08: Image /SMaskInData detected as transparency and scrubbed")
+        print("PASS [14/17] WU-02/H08: Image /SMaskInData detected as transparency and scrubbed")
 
-    print("ALL 14 AUDIT-FIX REGRESSION CHECKS PASSED")
+        # 15. ISO 15930-1:2001 §6.15: /TR and /TR2 must be scrubbed and PDF/X-1a
+        #     DeviceN attributes must not emit PDF 1.6 /NChannel or /Process.
+        s15 = (
+            b"/GS1 gs /CS_SPOT cs 0.5 1 scn 0 0 100 100 re f\n"
+            b"q /GS2 gs 0 1 0 0 k 20 20 60 60 re f Q\n"
+        )
+        pdf15 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ExtGState << /GS1 5 0 R /GS2 6 0 R >> "
+            b"/ColorSpace << /CS_SPOT 8 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s15),
+            b"<< /Type /ExtGState /ca 0.5 /TR /Identity /TR2 /Default >>",
+            b"<< /Type /ExtGState /ca 0.5 >>",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            b"[/Separation /SpotA /DeviceCMYK 9 0 R]",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0 0] /N 1 >>",
+        ])
+        r, out15 = run_flatten(
+            bin_path, tmp, "iso_x1a_scrub_attrs", pdf15,
+            extra_args=["--spot-policy", "preserve"],
+        )
+        assert r.returncode == 0, f"WU-11 failed: {r.stderr}"
+        q15 = to_qdf(tmp, "iso_x1a_scrub_attrs", out15)
+        assert_x1a_clean("iso_x1a_scrub_attrs", q15)
+        assert not re.search(rb"/Subtype /NChannel\b", q15), "WU-11: /Subtype /NChannel leaked"
+        assert not re.search(rb"/Process\b", q15), "WU-11: /Process leaked"
+        assert b"/Colorants" in q15, "WU-11: missing /Colorants"
+        print("PASS [15/17] WU-11: /TR,/TR2 scrubbed and PDF 1.3 DeviceN Attributes emitted")
+
+        # 16. RGB alternate spot conversion uses the LittleCMS OutputIntent ICC
+        #     (not the naive 1-r approximation).
+        s16 = (
+            b"q /CS_RGB cs 1 scn 0 0 100 100 re f Q\n"
+            b"q /GS1 gs 0 1 0 0 k 20 20 60 60 re f Q\n"
+        )
+        pdf16 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ColorSpace << /CS_RGB 5 0 R >> /ExtGState << /GS1 7 0 R >> >> "
+            b"/Contents 4 0 R >>",
+            stream_obj(s16),
+            b"[/Separation /RgbSpot /DeviceRGB 6 0 R]",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >>",
+            b"<< /Type /ExtGState /ca 0.5 >>",
+        ])
+        r, out16 = run_flatten(
+            bin_path, tmp, "wu12_rgb_icc", pdf16,
+            extra_args=["--spot-policy", "preserve"],
+        )
+        assert r.returncode == 0, f"WU-12 RGB ICC failed: {r.stderr}"
+        q16 = to_qdf(tmp, "wu12_rgb_icc", out16)
+        assert_x1a_clean("wu12_rgb_icc", q16)
+        m_c0 = re.search(rb"/C0\s*\[\s*([^\]]+)\]", q16)
+        m_c1 = re.search(rb"/C1\s*\[\s*([^\]]+)\]", q16)
+        assert m_c0 and m_c1, "WU-12: missing Colorants C0/C1"
+        c0 = [float(x) for x in m_c0.group(1).split()]
+        c1 = [float(x) for x in m_c1.group(1).split()]
+        assert len(c0) == 4 and len(c1) == 4, f"WU-12: bad C0/C1 arity: {c0} {c1}"
+        assert abs(c0[0] - 0.0) < 0.01 and abs(c0[1] - 0.9478) < 0.01 and abs(c0[2] - 0.9911) < 0.01 and abs(c0[3]) < 0.01, f"WU-12: red ICC C0 wrong: {c0}"
+        assert abs(c1[0] - 0.9503) < 0.01 and abs(c1[1] - 1.0) < 0.01 and abs(c1[2]) < 0.01 and abs(c1[3]) < 0.01, f"WU-12: blue ICC C1 wrong: {c1}"
+        assert not (abs(c1[0] - 1.0) < 0.001 and abs(c1[1] - 1.0) < 0.001), "WU-12: naive 1-r fallback used"
+        print(f"PASS [16/17] WU-12: RGB alternate converted via lcms2 OutputIntent ICC (C0={c0}, C1={c1})")
+
+        # 17. Missing ICC must fail closed for RGB alternate conversion.
+        env = dict(os.environ)
+        env["PDF_FLATTEN_ICC_CMYK"] = "/nonexistent/profile.icc"
+        inp17 = os.path.join(tmp, "wu12_missing_icc.in.pdf")
+        out17 = os.path.join(tmp, "wu12_missing_icc.out.pdf")
+        with open(inp17, "wb") as f:
+            f.write(pdf16)
+        r17 = subprocess.run(
+            [bin_path, "flatten", inp17, out17, "150", "100", "--spot-policy", "preserve"],
+            capture_output=True, text=True, env=env,
+        )
+        assert r17.returncode != 0, "WU-12: missing ICC unexpectedly succeeded"
+        assert "ICC" in r17.stderr or "profile" in r17.stderr, f"WU-12: missing ICC error unclear: {r17.stderr!r}"
+        print("PASS [17/17] WU-12: missing RGB alternate ICC fails closed without approximation")
+
+    print("ALL 17 AUDIT-FIX REGRESSION CHECKS PASSED")
     return 0
 
 

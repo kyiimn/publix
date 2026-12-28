@@ -7,6 +7,7 @@
 
 #include "pdf_rewriter.hpp"
 
+#include "color_manager.hpp"
 #include "dict_tools.hpp"
 #include "flatten_core.hpp"
 #include "grid_heuristic.hpp"
@@ -3363,7 +3364,9 @@ std::string RegisterDeviceNColorSpace(
     std::map<std::string, std::string>* cache,
     bool has_process = true,
     std::map<std::string, int>* oid_cache = nullptr,
-    int* out_dn_oid = nullptr) {
+    int* out_dn_oid = nullptr,
+    const ColorManager* color_mgr = nullptr,
+    std::string* error_out = nullptr) {
   std::string key = has_process ? "P|" : "S|";
   for (const std::string& sn : spots) {
     key += UnescapePdfName(sn);
@@ -3393,49 +3396,54 @@ std::string RegisterDeviceNColorSpace(
   const int total_in = n_process + n_spots;
 
   auto clamp01 = [](double v) { return std::max(0.0, std::min(1.0, v)); };
-  auto rgb_to_cmyk = [&](double r, double g, double b,
-                         std::array<double, 4>* out) {
-    const double c = clamp01(1.0 - r);
-    const double m = clamp01(1.0 - g);
-    const double y = clamp01(1.0 - b);
-    const double k = std::min({c, m, y});
-    if (k >= 1.0) {
-      *out = {0.0, 0.0, 0.0, 1.0};
-      return;
-    }
-    const double inv = 1.0 - k;
-    *out = {clamp01((c - k) / inv), clamp01((m - k) / inv),
-            clamp01((y - k) / inv), clamp01(k)};
-  };
   auto spot_cmyk_endpoints = [&](const ColorSpaceInfo* info,
                                  std::array<double, 4>* c0,
-                                 std::array<double, 4>* c1) {
+                                 std::array<double, 4>* c1) -> bool {
     *c0 = {0.0, 0.0, 0.0, 0.0};
     *c1 = {0.0, 0.0, 0.0, 0.0};
-    if (info == nullptr) return;
+    if (info == nullptr) return true;
     if (info->alt_space == Space::kCMYK) {
       for (size_t k = 0; k < 4; ++k) {
         (*c0)[k] = k < info->tint_c0.size() ? info->tint_c0[k] : 0.0;
         (*c1)[k] = k < info->tint_c1.size() ? info->tint_c1[k] : 0.0;
       }
-      return;
+      return true;
     }
     if (info->alt_space == Space::kGray) {
       const double g0 = info->tint_c0.empty() ? 1.0 : info->tint_c0[0];
       const double g1 = info->tint_c1.empty() ? 0.0 : info->tint_c1[0];
       (*c0)[3] = clamp01(1.0 - g0);
       (*c1)[3] = clamp01(1.0 - g1);
-      return;
+      return true;
     }
     if (info->alt_space == Space::kRGB) {
+      if (color_mgr == nullptr || !color_mgr->ok()) {
+        if (error_out != nullptr) {
+          *error_out =
+              "RGB spot alternate requires a valid CMYK OutputIntent ICC "
+              "profile";
+        }
+        return false;
+      }
       auto comp = [](const std::vector<double>& v, size_t i) {
         return i < v.size() ? v[i] : 0.0;
       };
-      rgb_to_cmyk(comp(info->tint_c0, 0), comp(info->tint_c0, 1),
-                  comp(info->tint_c0, 2), c0);
-      rgb_to_cmyk(comp(info->tint_c1, 0), comp(info->tint_c1, 1),
-                  comp(info->tint_c1, 2), c1);
+      if (!color_mgr->RgbToCmyk(comp(info->tint_c0, 0),
+                                comp(info->tint_c0, 1),
+                                comp(info->tint_c0, 2), c0) ||
+          !color_mgr->RgbToCmyk(comp(info->tint_c1, 0),
+                                comp(info->tint_c1, 1),
+                                comp(info->tint_c1, 2), c1)) {
+        if (error_out != nullptr) {
+          *error_out =
+              "RGB spot alternate ICC conversion failed (no approximate "
+              "fallback)";
+        }
+        return false;
+      }
+      return true;
     }
+    return true;
   };
 
   // Build Type 4 PostScript calculator mapping the DeviceN components to the
@@ -3455,7 +3463,7 @@ std::string RegisterDeviceNColorSpace(
       double n = 1.0;
       if (const ColorSpaceInfo* info = find_spot(spots[si])) {
         std::array<double, 4> endpoint0, endpoint1;
-        spot_cmyk_endpoints(info, &endpoint0, &endpoint1);
+        if (!spot_cmyk_endpoints(info, &endpoint0, &endpoint1)) return "";
         c0 = endpoint0[static_cast<size_t>(ch)];
         c1 = endpoint1[static_cast<size_t>(ch)];
         n = info->tint_n;
@@ -3519,7 +3527,7 @@ std::string RegisterDeviceNColorSpace(
       sep_oid = info->sep_fn_oid;
     } else {
       std::array<double, 4> v0, v1;
-      spot_cmyk_endpoints(info, &v0, &v1);
+      if (!spot_cmyk_endpoints(info, &v0, &v1)) return "";
       const double nn = (info != nullptr) ? info->tint_n : 1.0;
       sep_oid = next_oid++;
       Obj sep_fn;
@@ -3543,14 +3551,9 @@ std::string RegisterDeviceNColorSpace(
   }
   colorants += ">> ";
 
-  std::string attrs = " << " + colorants;
-  if (has_process) {
-    attrs += "/Process << /ColorSpace /DeviceCMYK /Components "
-             "[/Cyan /Magenta /Yellow /Black] >> /Subtype /NChannel ";
-  } else {
-    attrs += "/Subtype /DeviceN ";
-  }
-  attrs += ">>";
+  // ISO 15930-1:2001 §2 (PDF 1.3 base) & ISO 32000-1:2008 §8.6.6.5 Table 71:
+  // Omit PDF 1.6 /Subtype /NChannel and /Process keys in PDF/X-1a output.
+  std::string attrs = " << " + colorants + ">>";
 
   if (has_process) {
     names = "[/Cyan /Magenta /Yellow /Black" + names + "]";
@@ -3627,9 +3630,169 @@ std::string RegisterDeviceNColorSpace(
   return cs_name;
 }
 
+/// Strips PDF 1.6 DeviceN attribute keys from an attributes dictionary string.
+void ScrubDeviceNAttributesDict(std::string* attrs) {
+  *attrs = StripDictEntry(std::move(*attrs), "/Subtype");
+  *attrs = StripDictEntry(std::move(*attrs), "/Process");
+  *attrs = StripDictEntry(std::move(*attrs), "/MixingHints");
+}
+
+/// Normalizes one `/DeviceN` color-space array object so its Attributes
+/// dictionary is PDF 1.3 compatible (`/Colorants` only).
+void NormalizeDeviceNArrayObject(Obj* obj, std::vector<Obj>* objs) {
+  if (obj == nullptr || objs == nullptr) return;
+  const std::string d = obj->dict;
+  size_t pos = SkipPdfSpacesAndComments(d, 0);
+  if (pos >= d.size() || d[pos] != '[') return;
+  ++pos;
+  pos = SkipPdfSpacesAndComments(d, pos);
+  if (d.compare(pos, 8, "/DeviceN") != 0) return;
+  if (pos + 8 < d.size() &&
+      !IsPdfBoundary(static_cast<unsigned char>(d[pos + 8]))) {
+    return;
+  }
+  // Skip names array, alternate space, and tint transform; item 4 is Attributes.
+  size_t item_start = 0, item_end = 0;
+  auto next_item = [&](size_t* p) -> bool {
+    *p = SkipPdfSpacesAndComments(d, *p);
+    if (*p >= d.size() || d[*p] == ']') return false;
+    item_start = *p;
+    item_end = SkipPdfValue(d, *p);
+    if (item_end <= *p) return false;
+    *p = item_end;
+    return true;
+  };
+  for (int idx = 0; idx < 4; ++idx) {
+    if (!next_item(&pos)) return;
+  }
+  if (!next_item(&pos)) return;
+  const std::string_view attrs_ref(d.data() + item_start, item_end - item_start);
+  size_t apos = SkipPdfSpacesAndComments(attrs_ref, 0);
+  if (apos + 1 < attrs_ref.size() && attrs_ref[apos] == '<' &&
+      attrs_ref[apos + 1] == '<') {
+    std::string attrs(attrs_ref.substr(apos));
+    ScrubDeviceNAttributesDict(&attrs);
+    obj->dict.replace(item_start + apos, attrs_ref.size() - apos, attrs);
+    return;
+  }
+  const int attrs_oid = ParseRefToken(attrs_ref);
+  if (attrs_oid >= 0) {
+    if (Obj* attrs_obj = FindObj(objs, attrs_oid)) {
+      ScrubDeviceNAttributesDict(&attrs_obj->dict);
+    }
+  }
+}
+
+/// Converts a legacy `/Separation` object with a `/DeviceRGB` alternate into a
+/// `/Separation ... /DeviceCMYK` object using the OutputIntent ICC profile.
+bool NormalizeSeparationObject(Obj* obj, std::vector<Obj>* objs,
+                               const ColorManager* color_mgr,
+                               std::string* error_out) {
+  if (obj == nullptr || objs == nullptr) return true;
+  const std::string d = obj->dict;
+  if (d.find("/Separation") == std::string::npos) return true;
+  if (d.find("/Lab") != std::string::npos) {
+    if (error_out != nullptr) {
+      *error_out =
+          "Lab Separation alternate requires exact ICC Lab-to-CMYK conversion (no approximation fallback)";
+    }
+    return false;
+  }
+  size_t pos = SkipPdfSpacesAndComments(d, 0);
+  if (pos >= d.size() || d[pos] != '[') return true;
+  ++pos;
+  pos = SkipPdfSpacesAndComments(d, pos);
+  if (d.compare(pos, 11, "/Separation") != 0) return true;
+  if (pos + 11 < d.size() &&
+      !IsPdfBoundary(static_cast<unsigned char>(d[pos + 11]))) {
+    return true;
+  }
+  const size_t np = d.find('/', pos + 11);
+  if (np == std::string::npos) return true;
+  size_t ne = np + 1;
+  while (ne < d.size() &&
+         !IsPdfBoundary(static_cast<unsigned char>(d[ne]))) {
+    ++ne;
+  }
+  const std::string name_token = d.substr(np, ne - np);
+
+  Space alt_space = Space::kCMYK;
+  std::vector<double> tint_c0, tint_c1;
+  double tint_n = 1.0;
+  int sep_fn_oid = -1;
+  if (!ParseSeparation(d, objs, &alt_space, &tint_c0, &tint_c1, &tint_n,
+                       &sep_fn_oid)) {
+    return true;
+  }
+  if (alt_space != Space::kRGB) return true;
+  if (color_mgr == nullptr || !color_mgr->ok()) {
+    if (error_out != nullptr) {
+      *error_out =
+          "RGB Separation alternate requires a valid CMYK OutputIntent ICC "
+          "profile";
+    }
+    return false;
+  }
+  auto comp = [](const std::vector<double>& v, size_t i) {
+    return i < v.size() ? v[i] : 0.0;
+  };
+  std::array<double, 4> c0{}, c1{};
+  if (!color_mgr->RgbToCmyk(comp(tint_c0, 0), comp(tint_c0, 1),
+                            comp(tint_c0, 2), &c0) ||
+      !color_mgr->RgbToCmyk(comp(tint_c1, 0), comp(tint_c1, 1),
+                            comp(tint_c1, 2), &c1)) {
+    if (error_out != nullptr) {
+      *error_out =
+          "RGB Separation alternate ICC conversion failed (no approximate "
+          "fallback)";
+    }
+    return false;
+  }
+  int max_oid = 0;
+  for (const Obj& o : *objs) max_oid = std::max(max_oid, o.oid);
+  const int fn_oid = max_oid + 1;
+  Obj fn;
+  fn.oid = fn_oid;
+  fn.gen = 0;
+  std::string c0s = "[", c1s = "[";
+  for (size_t k = 0; k < 4; ++k) {
+    if (k) {
+      c0s += ' ';
+      c1s += ' ';
+    }
+    c0s += Fmt(c0[k]);
+    c1s += Fmt(c1[k]);
+  }
+  c0s += "]";
+  c1s += "]";
+  fn.dict = "<< /FunctionType 2 /Domain [0 1] /N " + Fmt(tint_n) + " /C0 " +
+            c0s + " /C1 " + c1s + " >>";
+  obj->dict = "[/Separation " + name_token + " /DeviceCMYK " +
+              std::to_string(fn_oid) + " 0 R]";
+  objs->push_back(std::move(fn));
+  return true;
+}
+
+/// Normalizes every DeviceN/Separation color-space object in the document.
+bool NormalizePdfx1aColorSpaces(std::vector<Obj>* objs,
+                                const ColorManager* color_mgr,
+                                std::string* error_out) {
+  for (size_t i = 0; i < objs->size(); ++i) {
+    NormalizeDeviceNArrayObject(&(*objs)[i], objs);
+  }
+  for (size_t i = 0; i < objs->size(); ++i) {
+    if (!NormalizeSeparationObject(&(*objs)[i], objs, color_mgr, error_out)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 std::string WriteVectorWithResources(
     const std::vector<Region>& regions, int page_oid, std::vector<Obj>* objs,
-    const std::map<std::string, ColorSpaceInfo>& name_to_cs) {
+    const std::map<std::string, ColorSpaceInfo>& name_to_cs,
+    const ColorManager* color_mgr = nullptr,
+    std::string* error_out = nullptr) {
   std::map<std::string, ColorSpaceInfo> cs_by_spot;
   std::map<std::string, std::string> resname_by_spot;
   for (const auto& [rname, info] : name_to_cs) {
@@ -3670,7 +3833,8 @@ std::string WriteVectorWithResources(
       } else {
         const std::string dn_name = RegisterDeviceNColorSpace(
             page_oid, objs, active_spots, cs_by_spot, &devicen_cache,
-            has_cmyk_ink);
+            has_cmyk_ink, nullptr, nullptr, color_mgr, error_out);
+        if (dn_name.empty()) return "";
         out += "/" + dn_name + " cs\n";
         if (has_cmyk_ink) {
           out += Fmt(r.cmyk[0]) + " " + Fmt(r.cmyk[1]) + " " + Fmt(r.cmyk[2]) +
@@ -3951,7 +4115,9 @@ std::string RasterizeSpotNChannelNative(
     const std::string& icc_override, const Rect& page_bounds,
     const std::map<std::string, ColorSpaceInfo>& name_to_cs,
     std::map<std::string, std::string>* devicen_cache = nullptr,
-    std::map<std::string, int>* devicen_oid_cache = nullptr) {
+    std::map<std::string, int>* devicen_oid_cache = nullptr,
+    const ColorManager* color_mgr = nullptr,
+    std::string* error_out = nullptr) {
   const double pw = page_bounds.right - page_bounds.left;
   const double ph = page_bounds.top - page_bounds.bottom;
   if (objs == nullptr || pw <= 0.0 || ph <= 0.0) return "";
@@ -3988,7 +4154,8 @@ std::string RasterizeSpotNChannelNative(
       const double tbox[4] = {t.left, t.bottom, t.right, t.top};
       const std::string tile_op = RasterizeSpotNChannelNative(
           pdf_bytes, page_index, page_oid, objs, tbox, dpi, icc_override,
-          page_bounds, name_to_cs, devicen_cache, devicen_oid_cache);
+          page_bounds, name_to_cs, devicen_cache, devicen_oid_cache, color_mgr,
+          error_out);
       if (tile_op.empty()) return "";
       combined += tile_op;
     }
@@ -4033,7 +4200,7 @@ std::string RasterizeSpotNChannelNative(
       devicen_cache != nullptr ? devicen_cache : &local_cache,
       /*has_process=*/true,
       devicen_oid_cache != nullptr ? devicen_oid_cache : &local_oid_cache,
-      &dn_oid);
+      &dn_oid, color_mgr, error_out);
   // ISO 32000-1 Table 89: Image XObject /ColorSpace MUST be a device colour
   // space name or an indirect reference/array — never a /Resources key (/DN1).
   if (dn_oid <= 0) {
@@ -4670,6 +4837,9 @@ std::string ScrubExtGStateDict(std::string dict) {
   dict = StripDictEntry(std::move(dict), "/HTP");
   dict = StripDictEntry(std::move(dict), "/AIS");
   dict = StripDictEntry(std::move(dict), "/TK");
+  // ISO 15930-1:2001 §6.15: transfer functions (/TR, /TR2) are prohibited.
+  dict = StripDictEntry(std::move(dict), "/TR");
+  dict = StripDictEntry(std::move(dict), "/TR2");
   return dict;
 }
 
@@ -5137,6 +5307,14 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
   }
   FlattenReport report;
   report.pages_total = static_cast<int>(page_oids.size());
+  auto fail_report = [&](const std::string& message) -> FlattenReport {
+    report.ok = false;
+    report.error = message;
+    report.bytes.clear();
+    if (report.pages_failed == 0) report.pages_failed = 1;
+    return report;
+  };
+  ColorManager color_manager(icc_path);
   std::map<int, double> baked_functions;
 
   // Helper: resolve a dictionary entry `/key` that may be inline `<<...>>` or
@@ -6030,16 +6208,22 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
       has_complex_regions = ComputeComplexityGrid(&grid, leaves) > 0;
     }
 
+    std::string page_error;
     // Native PDF/X-1a rasterization: DeviceN/spot when preserving spots,
     // otherwise DeviceCMYK via Ghostscript pamcmyk32.
     auto rasterize_native = [&](const double* bbox_ptr) -> std::string {
       if (!has_page_bounds) return "";
       std::string op;
       if (spot_policy == SpotPolicy::kPreserve && has_spot) {
+        std::string err;
         op = RasterizeSpotNChannelNative(
             *eff_pdf, static_cast<int>(page_idx), page_oid, &objs, bbox_ptr,
             dpi, icc_path, page_bounds, name_to_cs, &page_devicen_cache,
-            &page_devicen_oid_cache);
+            &page_devicen_oid_cache, &color_manager, &err);
+        if (!err.empty()) {
+          page_error = err;
+          return "";
+        }
       }
       if (op.empty()) {
         page = by_oid(page_oid);
@@ -6070,6 +6254,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
           page = by_oid(page_oid);
           const double bbox[4] = {t.left, t.bottom, t.right, t.top};
           const std::string op = rasterize_native(bbox);
+          if (!page_error.empty()) return fail_report(page_error);
           if (op.empty()) {
             tile_ok = false;
             break;
@@ -6130,8 +6315,10 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
         bool plane_ok = true;
         std::string vec =
             preserve_nchannel
-                ? WriteVectorWithResources(regions, page_oid, &objs, name_to_cs)
+                ? WriteVectorWithResources(regions, page_oid, &objs, name_to_cs,
+                                           &color_manager, &page_error)
                 : WriteVector(regions);
+        if (!page_error.empty()) return fail_report(page_error);
         page = by_oid(page_oid);
         refresh_content_objs();
         if (has_path_fill && !text_runs.empty()) {
@@ -6385,6 +6572,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
             page = by_oid(page_oid);
             const double bbox[4] = {t.left, t.bottom, t.right, t.top};
             const std::string op = rasterize_native(bbox);
+            if (!page_error.empty()) return fail_report(page_error);
             if (op.empty()) {
               plane_ok = false;
               break;
@@ -6526,6 +6714,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
                      std::ceil(dby1 + clip_bleed_pt));
         const double dirty_bbox[4] = {crop_x0, crop_y0, crop_x1, crop_y1};
         const std::string raster_op = rasterize_native(dirty_bbox);
+        if (!page_error.empty()) return fail_report(page_error);
         page = by_oid(page_oid);
         refresh_content_objs();
         if (!raster_op.empty()) {
@@ -6653,6 +6842,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
           bp = bbox;
         }
         const std::string op = rasterize_native(bp);
+        if (!page_error.empty()) return fail_report(page_error);
         page = by_oid(page_oid);
         refresh_content_objs();
         if (!op.empty()) {
@@ -6703,6 +6893,10 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
   }
 
   ScrubTransparencyStructures(objs);
+  std::string color_space_error;
+  if (!NormalizePdfx1aColorSpaces(&objs, &color_manager, &color_space_error)) {
+    return fail_report(color_space_error);
+  }
   // FU-04: Reachability GC — drop orphaned SMask/Group/ExtGState objects no
   // longer reachable from the catalog (or trailer /Info).
   std::set<int> reachable;

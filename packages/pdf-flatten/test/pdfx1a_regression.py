@@ -549,9 +549,9 @@ def main() -> int:
         r, out14 = run_flatten(bin_path, tmp, "s14_devicen_nchannel", pdf14, ["--spot-policy", "preserve"])
         assert r.returncode == 0, f"S14 failed: {r.stderr}"
         q14 = check_x1a_clean(tmp, "s14_devicen_nchannel", out14)
-        assert b"/Subtype /NChannel" in q14, "S14: missing /Subtype /NChannel"
-        assert b"/Colorants" in q14 and b"/Process" in q14 and b"/Components" in q14, \
-            "S14: missing /Attributes keys"
+        assert b"/Subtype /NChannel" not in q14, "S14: leaked PDF 1.6 /Subtype /NChannel"
+        assert b"/Process" not in q14, "S14: leaked PDF 1.6 /Process"
+        assert b"/Colorants" in q14, "S14: missing /Colorants"
         m14 = re.search(rb"%% Contents for page 1\n.*?stream\n(.*?)\nendstream", q14, re.S)
         assert m14 and re.search(
             rb"/[A-Za-z0-9]+ cs\s+[\d.]+\s+[\d.]+\s+[\d.]+\s+[\d.]+\s+[\d.]+\s+scn",
@@ -587,7 +587,7 @@ def main() -> int:
         r, out15 = run_flatten(bin_path, tmp, "s15_devicen_spotonly", pdf15, ["--spot-policy", "preserve"])
         assert r.returncode == 0, f"S15 failed: {r.stderr}"
         q15 = check_x1a_clean(tmp, "s15_devicen_spotonly", out15)
-        assert b"/Subtype /DeviceN" in q15, "S15: missing /Subtype /DeviceN"
+        assert b"/Subtype /NChannel" not in q15, "S15: leaked PDF 1.6 /Subtype /NChannel"
         assert re.search(
             rb"\[\s*/DeviceN\s*\[\s*/SpotGold\s*/SpotSilver\s*\]", q15
         ), "S15: spot-only DeviceN [/SpotGold /SpotSilver] not emitted"
@@ -706,8 +706,9 @@ def main() -> int:
         r, out19 = run_flatten(bin_path, tmp, "s19_indirect_devicen", pdf19, ["--spot-policy", "preserve"])
         assert r.returncode == 0, f"S19 failed: {r.stderr}"
         q19 = check_x1a_clean(tmp, "s19_indirect_devicen", out19)
-        assert b"/Subtype /NChannel" in q19, "S19: missing /Subtype /NChannel"
-        assert b"/Colorants" in q19 and b"/Process" in q19 and b"/DeviceN" in q19, \
+        assert b"/Subtype /NChannel" not in q19, "S19: leaked PDF 1.6 /Subtype /NChannel"
+        assert b"/Process" not in q19, "S19: leaked PDF 1.6 /Process"
+        assert b"/Colorants" in q19 and b"/DeviceN" in q19, \
             "S19: missing indirect DeviceN/Attributes"
         assert re.search(rb"/DeviceN\s*\[\s*/Cyan\s*/Magenta\s*/Yellow\s*/Black\s*/SpotA\s*\]", q19), \
             "S19: indirect DeviceN colorants / [/Black /SpotA] order not normalized to CMYK+SpotA"
