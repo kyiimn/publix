@@ -119,6 +119,30 @@ describe('dtp-generate-document-pdf wrapper', () => {
     }));
   });
 
+  it('forwards explicit useRegistrationMarks: false to printMarks.useRegistrationColorSpace', async () => {
+    await generateDtpDocumentPdf({
+      companyUid: 'comp-1',
+      pageData,
+      printMarks: { cropMarks: true, useRegistrationColorSpace: true },
+      useRegistrationMarks: false,
+    });
+    expect(mockGenerateCore).toHaveBeenCalledWith(expect.objectContaining({
+      printMarks: { cropMarks: true, useRegistrationColorSpace: false },
+    }));
+  });
+
+  it('preserves input printMarks unchanged when useRegistrationMarks is undefined', async () => {
+    const printMarks = { cropMarks: true, useRegistrationColorSpace: true };
+    await generateDtpDocumentPdf({
+      companyUid: 'comp-1',
+      pageData,
+      printMarks,
+    });
+    expect(mockGenerateCore).toHaveBeenCalledWith(expect.objectContaining({
+      printMarks,
+    }));
+  });
+
   it('merges spotColorPolicy into pdfx when not already set', async () => {
     await generateDtpDocumentPdf({
       companyUid: 'comp-1',

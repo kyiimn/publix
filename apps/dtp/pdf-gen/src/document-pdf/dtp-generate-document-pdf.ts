@@ -53,8 +53,8 @@ export const generateDtpDocumentPdf = async (
   input: DtpDocumentPdfInput,
 ): Promise<DocumentPdfResult> => {
   const provider = new DtpPdfResourceProvider(input.companyUid, input.titleUid ?? null);
-  const printMarks = input.useRegistrationMarks === true
-    ? { ...(input.printMarks ?? {}), useRegistrationColorSpace: true }
+  const printMarks = input.useRegistrationMarks !== undefined
+    ? { ...(input.printMarks ?? {}), useRegistrationColorSpace: input.useRegistrationMarks }
     : input.printMarks;
   const pdfx = mergeSpotColorPolicy(input.pdfx, input.spotColorPolicy);
   const pdfx1a = mergeSpotColorPolicy(input.pdfx1a, input.spotColorPolicy);
