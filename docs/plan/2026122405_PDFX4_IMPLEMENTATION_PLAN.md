@@ -3626,3 +3626,53 @@ _(신규 `packages/imaging` 표본 테스트 4파일, `packages/pdf-renderer` �
    - `packages/pdf-renderer/src/document-pdf/pdfx4/validate-pdfx4.test.ts`
    - `packages/pdf-renderer/src/document-pdf/pdfx1a/stamp-pdfx1a.ts`
    - `packages/pdf-renderer/src/document-pdf/pdfx1a/stamp-pdfx1a.test.ts`
+
+### 12.9 OTF(CFF) 폰트 PDF/X-4 · PDF/X-1a 근본 지원 패치(WU-OTF-01~WU-OTF-07) 구현 및 검증 기록 (2026-12-28)
+
+> 실전 Press PDF/X-4 생성에서 `R-FONT-EMBED: Embedded CFF /FontFile3 (/CIDFontType0C) has invalid offSize 40`, `Font "WLUMDU+F___" has no valid embedded font program`, `R-FONT-MAPPING: CIDFont subtype "CIDFontType0" must not define /CIDToGIDMap` 오류가 확인되어, `@pdf-lib/fontkit@1.1.1`(구 fontkit ~1.7.x 포크)의 CFFSubset/FDSelect/fdForGlyph 결함과 `pdf-lib@1.17.1`의 `CIDFontType0` 출력 결함을 근본 해결했다. 기준 커밋 `62a30365`.
+
+1. **WU-OTF-01 — 의존성 교체 (`package.json`, `pnpm-lock.yaml`):**
+   - `@pdf-lib/fontkit@^1.1.1` 제거, `fontkit@^2.0.4` 및 `@types/fontkit@^2.0.4` 추가.
+   - `pnpm install` 결과 `fontkit@2.0.4`, `@types/fontkit@2.0.9` 설치 및 lockfile 갱신.
+
+2. **WU-OTF-02 — fontkit@2 ↔ pdf-lib@1.17.1 호환 어댑터 (`fontkit-adapter.ts`, `fontkit-adapter.test.ts`):**
+   - `attachEncodeStream`: `subset.encodeStream()` 부재 시 Node `Readable` 래퍼 부착, `encode()` 1회 호출, 예외를 동기 throw 없이 스트림 `'error'` 이벤트로 전파.
+   - `createPdfLibFontkit`/`pdfLibFontkit`: `createSubset()`·`getVariation()` 래핑, `FontCollection` 내부 자식 폰트 래핑, `Buffer` 변환.
+   - **구현 중 발견·보완한 추가 API 차이**: `pdf-lib@1.17.1`의 `CustomFontEmbedder.isCFF()`는 `font.cff`를 검사하지만 `fontkit@2.x`는 `'CFF '` 테이블만 노출한다. 비서브셋 OTF가 `CIDFontType0`/`FontFile3 CIDFontType0C`로 기록되도록 `'CFF '` 테이블이 있는 폰트 인스턴스에 비열거 `cff` getter 별칭을 추가했다(없으면 pdf-lib이 `CIDFontType2`/`FontFile2`로 기록해 WU-OTF-04 정규화가 동작하지 않음). `Fontkit` 타입이 `pdf-lib` 루트에서 export되지 않아 `Parameters<PDFDocument['registerFontkit']>[0]`로 정확히 타입을 도출했다.
+   - 단위 테스트 7건: encodeStream 데이터/1회 호출/기존 구현 보존/오류 전파, createSubset·getVariation 래핑, FontCollection 래핑, `cff` 별칭, 공용 인스턴스.
+
+3. **WU-OTF-03 — 기존 `@pdf-lib/fontkit` import 5곳 전환:**
+   - `render-pdf.ts`, `merge-pdfs.test.ts`, `pdfx4/font-widths.test.ts`, `pdfx4/lint-pdf-doc.test.ts`, `pdfx4/validate-pdfx4.test.ts`를 `pdfLibFontkit`으로 전환.
+   - `render-pdf.ts` 변수 폰트 주석을 구 `@pdf-lib/fontkit@1.1.1` 언급 없이 Variable TTF/OTF `fvar` 비서브셋 안전망 배경으로 현행화.
+   - `packages/` 소스에서 `@pdf-lib/fontkit` 참조 0건.
+
+4. **WU-OTF-04 — `CIDFontType0` 정규화 유틸리티 (`normalize-cid-type0-fonts.ts`, 테스트):**
+   - flush 이후 `CIDFontType0` 사전에서 `/CIDToGIDMap` 제거(`CIDFontType2` 등 무변경).
+   - `FontFile3` `/CIDFontType0C`가 `OTTO` SFNT인 경우에만 `extractCffBytes()`로 `CFF ` 테이블을 추출해 `FlateDecode` 재압축 스트림으로 교체. 이미 순수 CFF이거나 `CFF ` 없는 `OTTO`(예: CFF2 전용)는 원본 유지.
+   - 단위 테스트 5건: CIDToGIDMap 제거/Type2 보존/OTTO→CFF 추출+재저장 바이트 일치/순수 CFF 미변경/CFF2 OTTO 원본 보존.
+
+5. **WU-OTF-05 — `render-pdf.ts` `flushChunk()` 배선:**
+   - `await pdfDoc.flush(); normalizeEmbeddedCidType0Fonts(pdfDoc);`를 `pdfDoc.save({ useObjectStreams: false })` 이전에 배치해 일반·PDF/X-4·PDF/X-4p·PDF/X-1a:2001/2003 모든 렌더 경로에 일관 적용.
+
+6. **WU-OTF-06 — 합성 CID-keyed OTF 픽스처 + E2E 테스트:**
+   - `__test__/otf-fixture.ts`: `OTTO` SFNT 9개 테이블(`CFF `, `OS/2`, `cmap`, `head`, `hhea`, `hmtx`, `maxp`, `name`, `post`) + 선택 `fvar`. CFF v1에 Name INDEX `TestCidOtf`, String INDEX `Adobe`/`Identity`, ROS `Adobe-Identity-0`, CIDCount=3, charset format 0 `[CID1, CID2]`, FDArray 2개(FD별 Private DICT defaultWidthX 1000/nominalWidthX 0), FDSelect format 3(GID 0·1→FD 0, GID 2→FD 1), CharStrings 3개(GID 0 1000 / GID 1 'A' 600 / GID 2 '가' 1000), cmap format 4(U+0041→GID1, U+AC00→GID2), name 1/2/4/6 레코드.
+   - `render-pdf-otf-pdfx.test.ts` 7건:
+     1) 픽스처 자체검증(fontkit layout GID/폭, 서브셋 헤더·`parseCffFont`·CFF 폭),
+     2) PDF/X-4 E2E: 서브셋 CID-keyed OTF → `validatePdfx4` 통과, `CIDFontType0` `/CIDToGIDMap` 부재, `FontFile3 /CIDFontType0C` 헤더 major=1·1≤offSize≤4,
+     3) PDF/X-1a:2001·2003 E2E: 실제 flatten-pdf 경유 → `validatePdfx1a` 통과,
+     4) 비서브셋 OTF 수동 `flush()`→정규화 `{strippedCidToGidMaps:1, extractedCffStreams:1}`→`stampPdfx4`→`validatePdfx4` 통과,
+     5) 다중 FD 경계: 렌더링 출력 CFF에서 `parseCffFont`(CID-keyed, nGlyphs=3) 및 `extractCffGlyphWidths` `[1000,600,1000]`(GID1=600, GID2=1000) 확인,
+     6) 변수 OTF(`withFvar`) `renderPdf` 비서브셋 경로 정규화 후 `validatePdfx4` 통과,
+     7) 실전 폰트 스모크(`TEST_OTF_FONT_PATH` 환경변수 게이트): 제공된 `/home/kyiimn/11/1/NotoSansCJKkr-Subset.otf`로 `가나다 ABC 0123 ・ー` 렌더링·`validatePdfx4` 통과. 단, 해당 Subset 파일에 U+30FB(`・`)·U+30FC(`ー`) 글리프가 없어 `missingGlyphPolicy: 'skip'`으로 렌더링했으며 한글·영문·숫자 글리프 임베딩/검증은 정상 통과했다(정직한 한계 기록).
+   - `TEST_OTF_FONT_PATH` 지정 실행 결과 7/7 통과, 미지정 시 6 통과 + 1 skip.
+
+7. **WU-OTF-07 — 전체 검증 및 문서 갱신:**
+   - `pnpm --filter @publix/pdf-renderer test` — **68/68 파일, 820 통과 / 1 skip(821)**; `TEST_OTF_FONT_PATH=...` 단독 실행 시 신규 파일 7/7 통과.
+   - `pnpm --filter @publix/pdf-renderer typecheck` — 오류 0건.
+   - 실제 의존 앱(계획의 `@publix/pdf-gen`은 존재하지 않아 실제 의존 패키지로 확인):
+     - `@publix/cts-pdf-gen` typecheck 통과, test **7/7 파일, 78/78 통과**.
+     - `@publix/dtp-pdf-gen` typecheck 통과, test **4/4 파일, 50/50 통과**.
+   - 검증기 규칙 파일(`validate-pdfx4.ts`, `validate-pdfx1a.ts`, `pdf-resource-walker.ts`, `rules.ts`) 변경 0건(테스트 파일의 import 전환 제외).
+   - `apps/cts/pdf-gen/ARCHITECTURE.md:44`를 `pdf-lib + fontkit (v2 adapter)`로 현행화.
+   - 변경/신규 파일: `packages/pdf-renderer/package.json`, `pnpm-lock.yaml`, `src/document-pdf/render-pdf.ts`, `merge-pdfs.test.ts`, `fontkit-adapter.ts`·test, `normalize-cid-type0-fonts.ts`·test, `__test__/otf-fixture.ts`, `render-pdf-otf-pdfx.test.ts`, `pdfx4/font-widths.test.ts`, `pdfx4/lint-pdf-doc.test.ts`, `pdfx4/validate-pdfx4.test.ts`, `apps/cts/pdf-gen/ARCHITECTURE.md`, 본 문서.
+   - 구현 변경은 아직 커밋하지 않았다(사용자 지시는 작업내역 로그 기록까지).

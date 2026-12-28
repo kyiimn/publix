@@ -41,7 +41,7 @@ Five independent branches run in polling loops:
 | Linter | ESLint excluded (TypeScript 7 unsupported) - type checking via `tsc --noEmit` |
 | Module system | ESM (`"type": "module"`) |
 | Logger | `@publix/core` (shared) |
-| PDF library | pdf-lib + @pdf-lib/fontkit |
+| PDF library | pdf-lib + fontkit (v2 adapter) |
 | Imaging | `@publix/imaging` (clip path, mask, color conversion) |
 | Layout engine | `layout-element` (PageEngine + DocumentEngine, run directly in Node.js) |
 | PDF core | `@publix/pdf-renderer` — domain-agnostic rendering core (extractPostData, renderPdf, mergePdfs, print-marks, xref-tokenizer) via injected `PdfResourceProvider` |
