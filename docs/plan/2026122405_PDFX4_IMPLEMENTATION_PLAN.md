@@ -3599,3 +3599,30 @@ _(신규 `packages/imaging` 표본 테스트 4파일, `packages/pdf-renderer` �
 
 9. **미검증 항목:**
    - 실제 DTP 작업물 재출력 후 Adobe Acrobat Preflight `PDF/X-4 규격인지 확인` 0건 확인은 Acrobat/DTP 실행 환경이 없어 미검증.
+
+### 12.8 PDF/X-4 · PDF/X-1a 메타데이터 경미사항 하드닝 패치(MH-01~MH-03) 구현 및 검증 기록 (2026-12-28)
+
+> `61277c1b` 감리에서 식별된 경미 결함 2건(MH-01, MH-02)을 근본 수정하고 회귀 테스트로 고정했다. 기준 커밋 `909a5c77`, 구현 커밋 `dd524da5`(`fix(pdf-renderer): report dangling /Subtype in xref metadata scan and drop dead preservedEntries check in stampPdfx1a`). 본 §12.8은 별도 문서 커밋으로 추가했다.
+
+1. **MH-01 — `validateXrefMetadataStreams` dangling `/Subtype` `V-XMP` 누락 수정 (`validate-pdfx4.ts`, `validate-pdfx4.test.ts`):**
+   - 고아 `/Type /Metadata` 스트림의 `/Subtype` `resolveEntry` 오류 콜백에서 `subtypeError = true`와 함께 `V-XMP` 위반(`Object /Metadata /Subtype: ${formatErrorMessage(error)}`, `objectRef: objRef`)을 기록하도록 수정했다. 기존에는 `subtypeError`만 설정하고 `evaluateMetadataStreamDict`가 `/Subtype` 검사를 건너뛰어 무음 통과했다.
+   - `/Filter` `resolveEntry` 호출은 `evaluateMetadataStreamDict`의 `stream.entries.has('Filter')` 검사가 이미 1건을 보고하므로 중복 방지를 위해 오류 콜백 없이 유지했다.
+   - 회귀 테스트: 고아 `/Type /Metadata` 스트림이 dangling `/Subtype` 간접 참조(`nextRef()`)를 가질 때 `passed: false`, `V-XMP` 1건, `objectRef = '{objNum} 0 R'`, 메시지 `/Subtype` 포함을 검증. 수정 전 실패 → 수정 후 통과 확인.
+
+2. **MH-02 — `stampPdfx1a` 미사용 `preservedEntries` 스캔 제거 (`stamp-pdfx1a.ts`, `stamp-pdfx1a.test.ts`):**
+   - `stampPdfx1a` 출력 Catalog는 `/Type /Catalog`, `/Pages`, 선택 `/Outlines`, `/OutputIntents`만 기록하므로, 사용되지 않는 `preservedEntries` 구조 분해와 `oldMetadataRefPattern`·`preservedEntries.some(...)` 조건을 제거했다.
+   - 이제 `keepOldMetadata`는 출력 Catalog에 실제 포함되는 `/Pages`·`/Outlines` 및 본문 객체 참조(`isOldObjectReferenced`, `rootNum`/`oldMetadataNum`/제거 대상 `infoNum` 제외)만으로 판단한다. `stamp-pdfx4.ts`는 `preservedEntries`를 실제 출력하므로 변경하지 않았다.
+   - 회귀 테스트: `ViewerPreferences`(SAFE_PRESERVED_CATALOG_KEYS)에만 구 `/Metadata` 참조가 남은 입력에서 `stampPdfx1a` 실행 후 구 메타데이터 객체가 xref `f`로 제외되고 출력 Catalog에 `/Metadata`·`/ViewerPreferences`가 없음을 검증. 수정 전 `'n'`으로 실패 → 수정 후 `'f'`로 통과 확인.
+
+3. **MH-03 — 전체 검증 결과:**
+   - 대상 테스트 2개 파일(`validate-pdfx4.test.ts`, `stamp-pdfx1a.test.ts`) — **2/2 파일, 79/79 통과**.
+   - `pnpm --filter @publix/pdf-renderer test` — **65/65 파일, 802/802 통과**.
+   - `pnpm --filter @publix/pdf-renderer typecheck` — 오류 0건.
+   - `git status --short` / `git diff --stat` — 정확히 4개 파일(`packages/pdf-renderer` 내부)만 수정; `packages/imaging`, `packages/dto`, `packages/core`, `apps/*`, `stamp-pdfx4.ts`, `pdf-resource-walker.ts` 변경 없음.
+   - `pnpm lint` — 저장소에 `lint` 스크립트/eslint 설정이 없어 실행 불가(계획 WU-MH-03의 실행 명령은 typecheck까지).
+
+4. **수정 파일 (4개):**
+   - `packages/pdf-renderer/src/document-pdf/pdfx4/validate-pdfx4.ts`
+   - `packages/pdf-renderer/src/document-pdf/pdfx4/validate-pdfx4.test.ts`
+   - `packages/pdf-renderer/src/document-pdf/pdfx1a/stamp-pdfx1a.ts`
+   - `packages/pdf-renderer/src/document-pdf/pdfx1a/stamp-pdfx1a.test.ts`
