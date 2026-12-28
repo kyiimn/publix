@@ -343,3 +343,39 @@ cd apps/cts/pdf-gen && pnpm tsc --noEmit && pnpm vitest run
 | 금지 영역 무변경 | `git diff 0d54d6c -- apps/cts packages/cts packages/layout-element packages/pdf-renderer/src/document-pdf/pdfx4 packages/pdf-renderer/src/document-pdf/pdfx1a` | ✅ 빈 출력(0줄), `packages/layout-element` submodule clean |
 | `packages/pdf-flatten` 2차 패치 무변경 | `git diff 5b814f3 -- packages/pdf-flatten` | ✅ 빈 출력(0줄). 참고: `0d54d6c` 대비 997줄 차이는 이전 커밋 `bab3002f`의 Phase 3 C++ 구현분으로 이번 2차 패치에서 추가 변경하지 않았음 |
 | 신규/보강 테스트 | `collect-placed-artworks.test.ts` 3 tests, `icc-transform.test.ts` +2 tests(총 25), `psd-tiff-spot-parser.test.ts` +2 tests(총 34), `spot-raster-to-pdf.test.ts` +2 tests(총 15) | ✅ 전부 PASS |
+
+---
+
+### 6.6 교차 감사 보강 패치 로그 — 2026122813 (WU-XP-11 ~ WU-XP-19, PDF/C++/DTP)
+
+> **기준 커밋:** 메인 `8f254e7` / 서브모듈 `7b0aaf6`(최종 서브모듈 `749dfb4`). Phase 1\~3 교차 감사 결함 F-01·F-02·F-03·F-11\~F-20 담당분을 해소했다. CTS는 무변경이다.
+
+| WU | 상태 | 구현 내역 |
+| --- | --- | --- |
+| WU-XP-11 | ✅ 완료 | `pdf_rewriter.cpp` `ScrubExtGStateDict`가 `/TR`·`/TR2` 제거; `RegisterDeviceNColorSpace`와 `NormalizeDeviceNArrayObject`가 PDF/X-1a:2001용 `/DeviceN` Attributes를 `/Colorants`만 남김(PDF 1.6 `/Subtype /NChannel`·`/Process`·`/MixingHints` 제거). `pdfx1a_regression.py` 시나리오 14/15/19 기대값 갱신, `audit_fixes_regression.py` 체크 15 추가. |
+| WU-XP-12 | ✅ 완료 | `color_manager.hpp/.cpp` 신설: LittleCMS2 sRGB→OutputIntent CMYK(Relative + BPC) 변환기, CMYK `prtr` 검증, ICC 미제공/실패 시 fail-closed. `RegisterDeviceNColorSpace`·`WriteVectorWithResources`·`RasterizeSpotNChannelNative`에 `ColorManager` 전달, naive `1-r` 람다 삭제. RGB `/Separation` alternate를 lcms2로 변환해 정확한 C0/C1 FunctionType 2로 재작성, Lab `/Separation` alternate는 근사 없이 명시적 실패. `color_manager_test.cpp` 및 audit 체크 16/17 추가. |
+| WU-XP-13 | ✅ 완료 | `collect-placed-artworks.ts`의 private `decodeRawPdfName` 삭제 후 `pdf-object-tree.ts` `decodePdfName` import(비-UTF-8 `#E9` 무손실), `PLACEHOLDER_CMYK` 삭제 후 Lab alternate는 `fallbackCmyk` 없이 생성. `resolve-ink-plan.ts`는 `useStandardLabValues=false`에서 `fallbackCmyk === undefined`면 명시적 throw. latin1 PDF name·placeholder 부재·fallback 부재 테스트 추가. |
+| WU-XP-14 | ✅ 완료 | `spot-color-registry.ts`에 `checkX1aDeviceNAttributes`(`R-X1A-DEVICEN-NCHANNEL`) 추가, `/Subtype /NChannel`·`/Process`·`/MixingHints`를 PDF/X-1a profile에서 차단. `FinalColorSpaceContext`·`evaluateInlineColorSpaceOperand`·`pdf-resource-walker`·`validatePdfx1a`로 profile/pdfx1aVersion 전파. `render-pdf.ts`·`image-to-pdf-snippet.ts`·`artwork-spot-rewriter.ts`·`spot-raster-to-pdf.ts`의 factory에 `profile` 전달. preserve/convert-to-process 검증 테스트 + 혼합 잉크 PDF/X-1a:2001 E2E 통과 테스트 추가. |
+| WU-XP-15 | ✅ 완료 | `loadDefaultCmykIccProfile`은 성공한 바이트만 캐시하고 실패 시 pending 해제(재시도 가능), `ENOENT` 외 I/O 오류는 `logger.warn`. `icc-profile-temp.ts`는 `runWithTempIccFile` re-export, `artwork-spot-rewriter.ts`는 `runWithIccProfilePath` 사용으로 임시 파일 생성/정리 단일화. 실패 후 env 경로 재시도 테스트 추가. |
+| WU-XP-16 | ✅ 완료 | `render-pdf.ts` `drawBackgroundItems`의 `td`/`frame` 조건을 `backgroundColorSpec` 단독도 허용하도록 완화(CMYK 없으면 resolvedColor로 방출). `generate-book-pdf.ts` 부분집합에서도 전체 `book.documents`의 `inkManager` 병합(`isRendered` skip 제거). spec-only 배경 테스트 + 부분집합 alias 병합 테스트 추가. |
+| WU-XP-17 | ✅ 완료 | 신규 `packages/pdf-renderer/src/document-pdf/ink-plan/color-type-parity.test.ts`: Core↔layout-element의 `CMYKColor`/`LabColor`/`InkType`/`SpotAlternateSpec`/`SpotInkOverride`/`InkManagerConfig`/`PrintColorSpec`/`PlacedSpotInkInfo`/`ColorSwatchEntry`/`MixedInkComponent` 양방향 `extends` 컴파일 타임 검증 + Vitest 실행 테스트. layout source import는 `dist` 불변 제약 때문에 상대 경로 사용. |
+| WU-XP-18 | ✅ 완료 | `output-job.schema.ts`에 `printMarks.useRegistrationMarks`, `inkOverrideSchema`, `inkManagerConfigSchema`(strict, solidity 0..1, defaultOverprintMode 0/1, `exactOptional`로 core `InkManagerConfig`와 정합), `exportPdfRequestOptionsSchema.inkManager` 추가. `preset-resolution.ts`가 `inkManager` 보존. `output-job-worker.ts`가 `useRegistrationMarks`→BOOK `printMarks.useRegistrationColorSpace`/DOCUMENT top-level `useRegistrationMarks`, `inkManager`→BOOK `inkManager`/DOCUMENT `inkManagerConfig`로 전달. DTO·워커 스파이 테스트 추가. |
+| WU-XP-19 | ✅ 완료 | `render-pubxbook-cli.ts`에 `--crop-marks`/`--bleed-marks`/`--registration-marks`/`--ink-manager-json` 추가, usage/help 문자열에 4종 플래그 명시, `printMarks`(`useRegistrationColorSpace` 매핑)와 `inkManagerConfigSchema.parse`한 `inkManager`를 `generateBookPdf`로 전달. parseArgs/help/JSON 정상·오류 테스트 추가. |
+
+#### 6.6.1 검증 결과 (2026122813 Track C~E)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| `pdf-flatten` 빌드 | `cmake --build packages/pdf-flatten/build -j` | ✅ exit 0 |
+| `pdf-flatten` CTest | `ctest --test-dir packages/pdf-flatten/build --output-on-failure` | ✅ **12/12 tests passed** (`color_manager_test` 포함) |
+| `pdf-flatten` 전체 회귀 | `bash packages/pdf-flatten/test/run-tests.sh` | ✅ exit 0 — `ALL TESTS PASSED` (20/20 PDF/X-1a 시나리오, 17/17 audit checks; 기존 Pillow `getdata()` DeprecationWarning만 존재) |
+| `@publix/pdf-renderer` | `pnpm --filter @publix/pdf-renderer typecheck` / `test` | ✅ exit 0 — **75 files / 924 passed · 1 skipped** (신규 parity·DeviceN·backgroundSpec·bookInkManager·PDF/X-1a mixed-ink E2E 포함) |
+| `@publix/dtp-dto` | `pnpm --filter @publix/dtp-dto typecheck` / `test` | ✅ exit 0 — **15 files / 128 tests PASS** |
+| `@publix/dtp-pdf-gen` | `pnpm --filter @publix/dtp-pdf-gen typecheck` / `test` | ✅ exit 0 — **4 files / 60 tests PASS** |
+| `@publix/core`·`@publix/imaging` | 각 `typecheck` / `test` | ✅ exit 0 — core 13 files/94 tests, imaging 34 files/497 tests |
+| 루트 타입체크 | `pnpm -r --if-present typecheck` | ⚠️ 대상 5개 패키지/앱 모두 통과, 단 `packages/layout-editor`에서 기존 Phase 2 스와치 유니온 전파 미완(Phase 5 대상, 6개 파일 33 errors)로 pre-existing 실패. 본 패치에서 수정하지 않음. |
+| CTS 무변경 | `git diff --name-only HEAD -- apps/cts packages/cts` | ✅ 출력 0줄 |
+| 중복·근사 grep | `decodeRawPdfName` / `PLACEHOLDER_CMYK` / `rgb_to_cmyk` | ✅ 소스 및 workspace 기준 각 0건(이전 실행의 stale `coverage/` 산출물 제거 후) |
+| `dist/` 불변 | `test ! -d packages/layout-element/dist` | ⚠️ 작업 전부터 존재하던 ignored `dist/`가 남아 있어 미통과(본 패치에서 빌드·수정·커밋 없음) |
+| 비고 | `apps/cts/pdf-gen` | 본 패치에서 소스 무변경(기존 G3 검증 결과 유지). |
+

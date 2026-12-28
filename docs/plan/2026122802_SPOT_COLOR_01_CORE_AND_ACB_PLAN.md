@@ -305,3 +305,26 @@ cd packages/imaging && pnpm tsc --noEmit && pnpm vitest run --coverage --coverag
 
 - `icc-transform.ts` 88.12/87.5/100/88.12, `acb-parser.ts` 100/87.5/100/100, `acb-types.ts` 100/100/100/100, `acb-writer.ts` 100/98.93/100/100, `lab-conversion.ts` 100/100/100/100, `magick-cli.ts` 100/100/100/100, `color-swatch.ts` 100/100/100/100, `color-swatch-graph.ts` 96.62/88/100/96.62.
 - 변경 파일: `packages/core/src/lib/color-swatch-graph.ts`·`.test.ts`, `packages/imaging/src/color/icc-transform.ts`·`.test.ts`, `packages/imaging/src/acb/acb-types.ts`·`acb-parser.ts`·`acb-parser.test.ts`·`acb-writer.ts`·`acb-writer.test.ts`, `packages/imaging/vitest.config.ts`, `docs/plan/2026122802_SPOT_COLOR_01_CORE_AND_ACB_PLAN.md`.
+
+### 7.6 교차 감사 보강 패치 로그 — 2026122813 (WU-XP-06 ~ WU-XP-10, Core/Imaging)
+
+> **기준 커밋:** 메인 `8f254e7` / 서브모듈 `7b0aaf6`. 본 패치는 Phase 1\~3 교차 감사 결함 F-01·F-04·F-07·F-09·F-14·F-17·F-19·F-20의 Core/Imaging 담당분을 해소했다. CTS는 무변경이며 `layout-element/dist`는 빌드·수정하지 않았다.
+
+| WU | 상태 | 구현 내역 |
+| --- | --- | --- |
+| WU-XP-06 | ✅ 완료 | `lab-conversion.ts`에 `D50_WHITE_POINT = [0.96422, 1, 0.82521]` 단일소스 export, `spot-color-space.ts`가 이를 import. `PdfSpotProfile = 'pdfx4' \| 'pdfx1a'` 및 `PdfMixingHintOptions.profile` 추가, `createPdfColorSpaceFactory`가 기본 profile을 저장. `profile === 'pdfx1a'`면 `/DeviceN` Attributes에 `/Colorants`만 방출(PDF 1.3 호환), Lab `/Separation` alternate는 명시적 throw. |
+| WU-XP-07 | ✅ 완료 | `icc-transform.ts`에 `resolveBpcFlag` 단일 헬퍼 도입(단색 변환 기본 false, 평면 변환 기본 true), `transformLabToCmykWithIcc`·`transformCmykToLabWithIcc`가 `-black-point-compensation`/`+black-point-compensation`을 실제 ImageMagick 인자로 전달, Lab/CMYK 캐시 키에 `bpc1`/`bpc0` 포함. BPC on/off 캐시 격리 테스트 추가. |
+| WU-XP-08 | ✅ 완료 | `acb-writer.ts`가 `entry.rawCode` 6바이트를 무손실 그대로 기록(길이 오류 `INVALID_COLOR_CODE`), CMYK 0\~100·RGB 0\~255·Lab L 0\~100 / a,b -128\~127 범위 초과 입력을 `INVALID_CHANNEL_VALUE`로 거부(무음 클램핑 제거). rawCode 왕복·범위 초과 테스트 추가. |
+| WU-XP-09 | ✅ 완료 | `psd-tiff-spot-parser.ts`의 `PLACEHOLDER_CMYK` 제거, Lab/RGB/Gray 대체 색공간은 `fallbackCmyk` 없이 `{ model: 'lab', lab }` 생성(`@publix/core`·layout `SpotAlternateSpec` 모두 `fallbackCmyk?`). 신규 `packages/imaging/src/color/icc-temp-file.ts`의 `runWithTempIccFile`을 `color/index.ts`에서 export하고 `spot-raster-to-pdf.ts`·pdf-renderer `icc-profile-temp.ts`·`artwork-spot-rewriter.ts`가 단일소스 재사용. `icc-temp-file.test.ts` 성공/예외 정리 검증 추가. |
+| WU-XP-10 | ✅ 완료 | `draw-diagonal.ts`에 `rotation?: number` 추가. 다른 draw 헬퍼와 동일한 `translate → rotateDegrees(-θ) → scale(1,-1)` 프레임에서 `(0,0) → local delta`로 그리고, `rotation` 미지정/0은 기존 출력과 바이트 동일. `render-pdf.ts`가 `rotation` 전달, layout-element `table-engine.ts`가 로컬 델타 규약으로 좌표 정합. 회전/비회전 테스트 추가. |
+| WU-XP-14 (imaging 부분) | ✅ 완료 | `spot-raster-to-pdf.ts`에 `profile?: 'pdfx4' \| 'pdfx1a'` 옵션 추가, `createPdfColorSpaceFactory(doc, { profile })`·`forceCmykAlternate`에 반영. |
+
+#### 7.6.1 검증 결과 (2026122813 Core/Imaging)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| `@publix/core` | `pnpm --filter @publix/core typecheck` / `test` | ✅ exit 0 — **13 files / 94 tests PASS** |
+| `@publix/imaging` | `pnpm --filter @publix/imaging typecheck` / `test` | ✅ exit 0 — **34 files / 497 tests PASS** |
+| 신규/보강 테스트 | `acb-writer.test.ts`, `icc-transform.test.ts`, `lab-conversion.test.ts`, `psd-tiff-spot-parser.test.ts`, `spot-raster-to-pdf.test.ts`, `spot-color-space.test.ts`, `draw-diagonal.test.ts`, `icc-temp-file.test.ts` | ✅ 전부 PASS |
+| 중복·근사 잔존 grep | `grep -rn "PLACEHOLDER_CMYK" packages/ apps/` / `grep -rn "rgb_to_cmyk" packages/pdf-flatten/src/` | ✅ 각 0건(소스 기준; stale coverage 산출물 정리 후 exact grep 0) |
+

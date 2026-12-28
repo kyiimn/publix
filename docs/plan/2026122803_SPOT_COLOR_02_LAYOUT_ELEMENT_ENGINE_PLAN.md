@@ -254,3 +254,29 @@ node scripts/verify-canvas-parity.mjs
 | Node 엔진 호환 | `npx tsx scripts/verify-engine-node.mjs` | ✅ **36 passed, 0 failed** |
 | `dist/` 빌드 | 사용자 명시 승인 전까지 미수행 | ⏸ 미수행 (계획 §5.1·`AGENTS.md` 준수) |
 
+---
+
+### 6.5 교차 감사 보강 패치 로그 — 2026122813 (WU-XP-01 ~ WU-XP-05, WU-XP-10 정합)
+
+> **기준 커밋:** 메인 `8f254e7` / 서브모듈 `7b0aaf6`. Track A 구현 커밋 `6e0b84b` (`fix(spot-color): preserve knockout overprint, guard protected swatches, and harden book-sync/isSpot`) 후, 계획 최종 게이트의 `pnpm typecheck` 명령을 지원하기 위해 `749dfb4` (`chore(layout-element): add typecheck script`)를 추가했다. `dist/`는 빌드·커밋하지 않았다.
+
+| WU | 상태 | 구현 내역 | 테스트 |
+| --- | --- | --- | --- |
+| WU-XP-01 | ✅ 완료 | `document-normalize.ts`·`frame-engine.ts`에서 `backgroundOverprint`/`borderOverprint`/`colorizeOverprint`/`diagonalOverprint`의 명시적 `false`를 보존하고 `undefined`·비불리언만 제거. `image-engine`·DOM(`frame.element.ts`/`image.element.ts`/`td.element.ts`)도 동일 규칙. | `spot-color-engine.test.ts`에 비불리언 제거·false 보존·DOM 직렬화 검증 추가, 기존 기대값 갱신. |
+| WU-XP-02 | ✅ 완료 | `color-references.ts`에 보호 스와치(`SYSTEM_SWATCH_NAMES`+PDF 프로세스 원색) 가드, `renameColorSetKey` 충돌 throw, `hasOwnProperty` 사용, 중복 `structuredClone` 제거. | `color-references.test.ts`에 보호 스와치 거부·이름 충돌·`replaceColorInDocumentData(..., "[Black]")` 허용·프로토타입 키 검증 추가. |
+| WU-XP-03 | ✅ 완료 | `color-resolver.ts` `_isSpotInternal` 재귀 틴트/믹스드잉크 체인 + 사이클 가드, `isSpot` 위임. | `color-resolver.test.ts`에 2단계 틴트·사이클·`[Registration]` 틴트 false 검증 추가. |
+| WU-XP-04 | ✅ 완료 | `book-sync.ts` `planInkManager`를 전역 옵션 + `inks` 잉크 키 단위 병합으로 변경, `planColors`에 `assertNoColorSwatchCycle` 적용. | `book-sync.test.ts`에 타깃 전용 잉크 보존/소스 잉크 갱신·상호 틴트 사이클 throw 검증 추가. |
+| WU-XP-05 | ✅ 완료 | 텍스트 장식 타입 JSDoc에 `overline` 미지원 명문화, Track A 검증 후 커밋. | 타입체크·DOM-free·전체 Vitest 통과. |
+| WU-XP-10 (layout) | ✅ 완료 | `table-engine.ts` 대각선 산출을 회전 프레임에서 `T(시작점) + 로컬 델타` 규약으로 정합(이중 회전 방지). | `spot-color-engine`/전체 Vitest 통과. |
+
+#### 6.5.1 검증 결과 (2026122813 Layout)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| 타입체크 | `cd packages/layout-element && pnpm typecheck` | ✅ exit 0 (`tsc --noEmit`, 새 `typecheck` 스크립트) |
+| 엔진 DOM-free | `node scripts/verify-engine-dom-free.mjs` | ✅ 통과 |
+| 전체 Vitest | `pnpm test` (`pnpm vitest run`) | ✅ **122 files / 1,333 tests PASS** |
+| `dist/` 상태 | `test ! -d dist` | ⚠️ 미통과 — 작업 전부터 존재하던 ignored `packages/layout-element/dist/`(2026-12-28 20:33 생성)가 남아 있음. 본 패치는 `dist/`를 빌드·수정·커밋하지 않았다. |
+| 서브모듈 워킹트리 | `git -C packages/layout-element status --short` | ✅ clean (`6e0b84b` + `749dfb4`) |
+
+
