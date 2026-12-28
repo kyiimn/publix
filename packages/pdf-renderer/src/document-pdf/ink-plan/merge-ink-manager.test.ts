@@ -40,4 +40,29 @@ describe('mergeInkManagers', () => {
       inks: { SpotA: { solidity: 0.8 } },
     });
   });
+
+  it('omits ink entries that become empty after stripping undefined fields', () => {
+    const merged = mergeInkManagers(
+      {
+        inks: {
+          SpotA: { solidity: undefined } as unknown as NonNullable<InkManagerConfig['inks']>[string],
+        },
+      },
+      undefined,
+    );
+    expect(merged).toEqual({});
+    expect(Object.prototype.hasOwnProperty.call(merged ?? {}, 'inks')).toBe(false);
+  });
+
+  it('keeps base ink fields when override entry becomes empty after normalization', () => {
+    const merged = mergeInkManagers(
+      { inks: { SpotA: { solidity: 0.9 } } },
+      {
+        inks: {
+          SpotA: { solidity: undefined } as unknown as NonNullable<InkManagerConfig['inks']>[string],
+        },
+      },
+    );
+    expect(merged).toEqual({ inks: { SpotA: { solidity: 0.9 } } });
+  });
 });

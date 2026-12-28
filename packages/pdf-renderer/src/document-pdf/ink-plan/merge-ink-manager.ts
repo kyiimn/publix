@@ -43,7 +43,10 @@ const normalizeInkOverrides = (inks: InkManagerConfig['inks'] | undefined): InkO
   const normalized: InkOverrideMap = {};
   for (const [key, value] of Object.entries(inks ?? {})) {
     if (value === undefined) continue;
-    normalized[key] = omitUndefined(value) as InkOverride;
+    const cleaned = omitUndefined(value);
+    if (Object.keys(cleaned).length > 0) {
+      normalized[key] = cleaned as InkOverride;
+    }
   }
   return normalized;
 };

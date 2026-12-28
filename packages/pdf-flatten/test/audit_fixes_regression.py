@@ -956,7 +956,86 @@ def main() -> int:
         )
         print("PASS [26/26] WU-XP4-12: PDF name escapes decoded before color-space classification")
 
-    print("ALL 26 AUDIT-FIX REGRESSION CHECKS PASSED")
+        # 27. WU-XP5-08: non-CMYK/Gray DeviceN alternates must fail explicitly.
+        s27 = b"q /CS_DEV cs 0.5 scn 0 0 100 100 re f Q\n"
+        for suffix, alt_token, expected_message in (
+            ("rgb", b"/DeviceRGB", "Unsupported non-CMYK DeviceN alternate space in PDF/X-1a"),
+            ("lab", b"[/Lab << /WhitePoint [0.96422 1 0.82521] >>]", "Lab DeviceN alternate is not allowed in PDF/X-1a"),
+        ):
+            devicen_inline = (
+                b"[/DeviceN [/SpotA] " + alt_token + b" 5 0 R]"
+            )
+            pdf27 = build_pdf([
+                b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+                b"/Resources << /ColorSpace << /CS_DEV " + devicen_inline
+                + b" >> >> /Contents 4 0 R >>",
+                stream_obj(s27),
+                b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0] /C1 [0 0 0] /N 1 >>",
+            ])
+            r27, _out27 = run_flatten(
+                bin_path, tmp, f"wu_xp5_devicen_{suffix}", pdf27,
+                extra_args=["--spot-policy", "preserve"],
+            )
+            assert r27.returncode != 0, (
+                f"WU-XP5-08 {suffix}: non-CMYK DeviceN alternate was accepted"
+            )
+            assert expected_message in r27.stderr, (
+                f"WU-XP5-08 {suffix}: error unclear: {r27.stderr!r}"
+            )
+        print("PASS [27/29] WU-XP5-08: RGB/Lab DeviceN alternates fail closed")
+
+        # 28. WU-XP5-08: DeviceCMYK/DeviceGray DeviceN alternates remain valid.
+        for suffix, alt_token, c0, c1 in (
+            ("cmyk", b"/DeviceCMYK", b"[0 0 0 0]", b"[0 0 0 0]"),
+            ("gray", b"/DeviceGray", b"[0]", b"[0]"),
+        ):
+            devicen_inline = (
+                b"[/DeviceN [/SpotA] " + alt_token + b" 5 0 R]"
+            )
+            pdf28 = build_pdf([
+                b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+                b"/Resources << /ColorSpace << /CS_DEV " + devicen_inline
+                + b" >> >> /Contents 4 0 R >>",
+                stream_obj(s27),
+                b"<< /FunctionType 2 /Domain [0 1] /C0 " + c0 + b" /C1 " + c1 + b" /N 1 >>",
+            ])
+            r28, out28 = run_flatten(
+                bin_path, tmp, f"wu_xp5_devicen_ok_{suffix}", pdf28,
+                extra_args=["--spot-policy", "preserve"],
+            )
+            assert r28.returncode == 0, (
+                f"WU-XP5-08 {suffix}: valid DeviceN alternate failed: {r28.stderr}"
+            )
+            q28 = to_qdf(tmp, f"wu_xp5_devicen_ok_{suffix}", out28)
+            assert_x1a_clean(f"wu_xp5_devicen_ok_{suffix}", q28)
+        print("PASS [28/29] WU-XP5-08: DeviceCMYK/DeviceGray DeviceN alternates are accepted")
+
+        # 29. WU-XP5-07: escaped /Separation header cannot bypass PDF/X-1a checks.
+        s29 = b"q /CS_LABESC2 cs 0.5 scn 0 0 100 100 re f Q\n"
+        pdf29 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ColorSpace << /CS_LABESC2 5 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s29),
+            b"[/#53eparation /SpotEscLab /#4Cab 6 0 R]",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 0 0 0] /N 1 >>",
+        ])
+        r29, _out29 = run_flatten(
+            bin_path, tmp, "wu_xp5_escaped_sep", pdf29,
+            extra_args=["--spot-policy", "preserve"],
+        )
+        assert r29.returncode != 0, "WU-XP5-07: escaped Separation header bypassed checks"
+        assert "Lab Separation alternate" in r29.stderr, (
+            f"WU-XP5-07: escaped Separation error unclear: {r29.stderr!r}"
+        )
+        print("PASS [29/29] WU-XP5-07: escaped Separation/DeviceN headers are decoded")
+
+    print("ALL 29 AUDIT-FIX REGRESSION CHECKS PASSED")
     return 0
 
 

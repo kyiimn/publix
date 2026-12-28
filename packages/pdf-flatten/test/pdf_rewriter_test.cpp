@@ -78,6 +78,187 @@ int main() {
     }
   }
 
+  {
+    // WU-XP5-07 (C-1): escaped color-space header names must be decoded.
+    std::vector<Obj> objs;
+    std::string out;
+    std::string err;
+    const std::string escaped_sep =
+        "[/#53eparation /Spot /Lab << /WhitePoint [0.9505 1 1.089] >> 5 0 R]";
+    if (NormalizeInlineColorSpaces(escaped_sep, &objs, nullptr, &out, &err)) {
+      return fail("escaped Separation header was not rejected in PDF/X-1a");
+    }
+    if (err.empty()) {
+      return fail("escaped Separation rejection had an empty error");
+    }
+    const std::string escaped_devicen =
+        "[/Device#4E [/SpotA] /DeviceCMYK 5 0 R "
+        "<< /Subtype /NChannel /Colorants << >> >>]";
+    out.clear();
+    err.clear();
+    if (!NormalizeInlineColorSpaces(escaped_devicen, &objs, nullptr, &out,
+                                    &err)) {
+      return fail("escaped DeviceN normalization failed");
+    }
+    if (out.find("/NChannel") != std::string::npos) {
+      return fail("escaped DeviceN /Subtype /NChannel was not scrubbed");
+    }
+  }
+
+  {
+    // WU-XP5-08 (C-2): non-CMYK DeviceN alternate spaces must fail explicitly.
+    std::vector<Obj> objs;
+    std::string out;
+    std::string err;
+    for (const std::string& bad_alt :
+         {std::string("[/DeviceN [/SpotA /SpotB] /DeviceRGB 12 0 R]"),
+          std::string("[/DeviceN [/SpotA] /Lab << /WhitePoint [0.9505 1 1.089] >> 12 0 R]")}) {
+      out.clear();
+      err.clear();
+      if (NormalizeDeviceNArrayString(bad_alt, &objs, &out, &err)) {
+        return fail("non-CMYK DeviceN alternate was accepted in PDF/X-1a");
+      }
+      if (err.empty()) {
+        return fail("DeviceN alternate rejection had an empty error");
+      }
+    }
+    for (const std::string& ok_alt :
+         {std::string("[/DeviceN [/SpotA /SpotB] /DeviceCMYK 12 0 R]"),
+          std::string("[/DeviceN [/SpotA /SpotB] /DeviceGray 12 0 R]")}) {
+      out.clear();
+      err.clear();
+      if (!NormalizeDeviceNArrayString(ok_alt, &objs, &out, &err)) {
+        return fail("DeviceCMYK/DeviceGray DeviceN alternate was rejected");
+      }
+    }
+  }
+
+  {
+    // WU-XP5-09 (C-3): non-Type-2 indirect RGB Separation tints must not be
+    // silently linearized; exact Type 2 indirect tints still convert.
+    ColorManager color_mgr("");
+    if (!color_mgr.ok()) {
+      return fail("bundled CMYK profile failed to load for separation tests");
+    }
+    std::vector<Obj> objs;
+    Obj fn3;
+    fn3.oid = 7;
+    fn3.gen = 0;
+    fn3.dict =
+        "<< /FunctionType 3 /Domain [0 1] /Functions [8 0 R] /Bounds [] "
+        "/Encode [0 1] >>";
+    Obj fn2_sub;
+    fn2_sub.oid = 8;
+    fn2_sub.gen = 0;
+    fn2_sub.dict =
+        "<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0] /C1 [1 0 0] /N 1 >>";
+    Obj fn4;
+    fn4.oid = 9;
+    fn4.gen = 0;
+    fn4.dict =
+        "<< /FunctionType 4 /Domain [0 1] /Range [0 1 0 1 0 1] >>";
+    fn4.raw_stream = "dup dup";
+    Obj fn2_indirect;
+    fn2_indirect.oid = 10;
+    fn2_indirect.gen = 0;
+    fn2_indirect.dict =
+        "<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0] /C1 [1 0 0] /N 1 >>";
+    objs.push_back(fn3);
+    objs.push_back(fn2_sub);
+    objs.push_back(fn4);
+    objs.push_back(fn2_indirect);
+
+    std::string out;
+    std::string err;
+    for (const std::string& sep :
+         {std::string("[/Separation /SpotRgb /DeviceRGB 7 0 R]"),
+          std::string("[/Separation /SpotRgb /DeviceRGB 9 0 R]")}) {
+      out.clear();
+      err.clear();
+      if (NormalizeSeparationArrayString(sep, &objs, &color_mgr, &out,
+                                         &err)) {
+        return fail("non-Type-2 indirect RGB Separation tint was linearized");
+      }
+      if (err.find("Non-Type-2") == std::string::npos) {
+        return fail("non-Type-2 RGB Separation error message was unclear");
+      }
+    }
+    out.clear();
+    err.clear();
+    if (!NormalizeSeparationArrayString(
+            "[/Separation /SpotRgb2 /DeviceRGB 10 0 R]", &objs, &color_mgr,
+            &out, &err)) {
+      return fail("indirect FunctionType 2 RGB Separation was rejected");
+    }
+    if (out.find("/DeviceCMYK") == std::string::npos) {
+      return fail("indirect FunctionType 2 RGB Separation was not converted");
+    }
+  }
+
+  {
+    // WU-XP5-10/11 (C-4/C-5): structural /C0, /C1, /N parsing and ISO defaults.
+    std::vector<double> c0;
+    std::vector<double> c1;
+    double n = 1.0;
+    int fn_oid = -1;
+    const std::string indirect_c0 =
+        "<< /FunctionType 2 /Domain [0 1] /C0 10 0 R /C1 [1 0 0] /N 1 >>";
+    if (ParseSeparationTint(indirect_c0, nullptr, 3, &c0, &c1, &n,
+                            &fn_oid)) {
+      return fail("indirect /C0 reference was misparsed as an array");
+    }
+    const std::string note_keys =
+        "<< /FunctionType 2 /Note (/N 5 /C0 [0.9 0.9 0.9]) "
+        "/C0 [0 0 0] /C1 [1 0 0] /N 2 >>";
+    c0.clear();
+    c1.clear();
+    n = 0.0;
+    if (!ParseSeparationTint(note_keys, nullptr, 3, &c0, &c1, &n, &fn_oid)) {
+      return fail("Type 2 with /Note containing /N and /C0 was rejected");
+    }
+    if (c0 != std::vector<double>{0, 0, 0} ||
+        c1 != std::vector<double>{1, 0, 0} || n != 2.0) {
+      return fail("Type 2 keys were shadowed by /Note string contents");
+    }
+    const std::string defaults =
+        "<< /FunctionType 2 /Domain [0 1] /N 1 >>";
+    c0.clear();
+    c1.clear();
+    n = 0.0;
+    if (!ParseSeparationTint(defaults, nullptr, 3, &c0, &c1, &n, &fn_oid)) {
+      return fail("Type 2 without /C0 and /C1 was rejected");
+    }
+    if (c0 != std::vector<double>{0, 0, 0} ||
+        c1 != std::vector<double>{1, 1, 1} || n != 1.0) {
+      return fail("Type 2 default /C0 or /C1 did not match ISO defaults");
+    }
+    const std::string missing_n =
+        "<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0] /C1 [1 0 0] >>";
+    if (ParseSeparationTint(missing_n, nullptr, 3, &c0, &c1, &n, &fn_oid)) {
+      return fail("Type 2 without /N was accepted");
+    }
+  }
+
+  {
+    // WU-XP5-12 (C-6): comment skipping and unclosed literal string defense.
+    std::vector<int> marked;
+    auto mark = [&marked](int oid) { marked.push_back(oid); };
+    ScanIndirectRefs("12 % comment\n 0 R", mark);
+    if (marked != std::vector<int>{12}) {
+      return fail("ScanIndirectRefs skipped a reference across a comment");
+    }
+    marked.clear();
+    ScanIndirectRefs("<< /Title (unclosed /Resources 15 0 R >>", mark);
+    if (marked != std::vector<int>{15}) {
+      return fail("ScanIndirectRefs lost references after an unclosed string");
+    }
+    marked.clear();
+    ScanIndirectRefs("<< /Title (foo 99 0 R) /Resources 21 0 R >>", mark);
+    if (marked != std::vector<int>{21}) {
+      return fail("ScanIndirectRefs did not ignore references inside a string");
+    }
+  }
+
   std::cout << "pdf_rewriter_test: PASS\n";
   return 0;
 }

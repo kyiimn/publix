@@ -700,3 +700,70 @@ describe('WU-XP3-05/06 — registry override precedence, frozen defaults, and PD
     expect(sepArray.lookup(2, PDFName).decodeText()).toBe('DeviceCMYK');
   });
 });
+
+describe('WU-XP5-06 — PDF/X-1a signature/metadata gating and solidities normalization', () => {
+  it('reuses the same PDF/X-1a resource key across solidity and inkType differences', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([200, 200]);
+    const registry = createPdfColorSpaceRegistry(page, { profile: 'pdfx1a' });
+    const alternate = { model: 'cmyk', cmyk: { c: 0, m: 91, y: 76, k: 0 } } as const;
+    const keyA = registry.registerDeviceN({
+      colorants: [{ name: 'SpotA', type: 'spot', alternate, solidity: 0.8 }],
+    });
+    const keyB = registry.registerDeviceN({
+      colorants: [{ name: 'SpotA', type: 'spot', alternate, solidity: 0.5 }],
+    });
+    const keyC = registry.registerDeviceN({
+      colorants: [{ name: 'SpotA', type: 'spot', alternate, inkType: 'transparent' }],
+    });
+    expect(keyA).toBe(keyB);
+    expect(keyA).toBe(keyC);
+  });
+
+  it('treats empty and undefined solidities identically in pdfx4 cache signatures', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([200, 200]);
+    const registry = createPdfColorSpaceRegistry(page);
+    const alternate = { model: 'cmyk', cmyk: { c: 0, m: 91, y: 76, k: 0 } } as const;
+    const colorants = [{ name: 'SpotA', type: 'spot' as const, alternate }];
+    const keyA = registry.registerDeviceN({ colorants, solidities: {} });
+    const keyB = registry.registerDeviceN({ colorants, solidities: undefined });
+    expect(keyA).toBe(keyB);
+  });
+
+  it('reuses the same PDF/X-1a resource key across Lab and CMYK alternate models with identical CMYK', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([200, 200]);
+    const registry = createPdfColorSpaceRegistry(page, { profile: 'pdfx1a' });
+    const keyA = registry.registerDeviceN({
+      colorants: [{
+        name: 'SpotA',
+        type: 'spot',
+        alternate: { model: 'lab', lab: { l: 50, a: 20, b: 10 } },
+        cmyk: { c: 0, m: 120, y: 80, k: 0 },
+      }],
+    });
+    const keyB = registry.registerDeviceN({
+      colorants: [{
+        name: 'SpotA',
+        type: 'spot',
+        alternate: { model: 'cmyk', cmyk: { c: 0, m: 120, y: 80, k: 0 } },
+        cmyk: { c: 0, m: 120, y: 80, k: 0 },
+      }],
+    });
+    expect(keyA).toBe(keyB);
+  });
+
+  it('keeps conflicting solidity detection in pdfx4', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([200, 200]);
+    const registry = createPdfColorSpaceRegistry(page);
+    const alternate = { model: 'cmyk', cmyk: { c: 0, m: 91, y: 76, k: 0 } } as const;
+    registry.registerDeviceN({
+      colorants: [{ name: 'SpotA', type: 'spot', alternate, solidity: 0.8 }],
+    });
+    expect(() => registry.registerDeviceN({
+      colorants: [{ name: 'SpotA', type: 'spot', alternate, solidity: 0.5 }],
+    })).toThrow('Conflicting');
+  });
+});

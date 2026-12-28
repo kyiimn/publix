@@ -471,4 +471,33 @@ cd apps/cts/pdf-gen && pnpm tsc --noEmit && pnpm vitest run
 | `dist/` 불변 | `git ls-files packages/layout-element/dist` / 클린 체크아웃 기준 | ✅ 추적 0건·클린 트리 부재; 로컬 ignored `dist/`는 기존 잔존물로 빌드·수정·커밋하지 않음 |
 | 비고 | `packages/layout-editor` 기존 타입 오류 | 루트 전체 `pnpm -r typecheck`의 기존 Phase 5 스와치 유니온 전파 오류(6개 파일 33 errors)는 이번 범위 밖 pre-existing 상태 유지 |
 
+### 6.10 교차 감사 Patch 5 패치 로그 — 2026122902 (WU-XP5-07 ~ WU-XP5-13, PDF/C++/Renderer)
+
+> **기준 커밋:** 메인 `333dbe04` / 서브모듈 `35dd491`. Patch 5 검증보고의 C-1~C-6·T-1을 근본 해소했다. CTS 무변경.
+
+| WU | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-XP5-07 (C-1) | ✅ 완료 | `pdf_rewriter.cpp` `ParseSeparationElements`·`NormalizeDeviceNArrayString` 헤더 검사를 `ReadColorSpaceNameToken`(`UnescapePdfName`)으로 통일하고 `NormalizeInlineColorSpaces`도 `ReadColorSpaceNameToken`으로 색공간 헤더를 판별. 페이지 ColorSpace 분류 경로(`ReadLeadingColorSpaceName` + `ParseDeviceNColorSpace`)의 원시 `/Separation`·`/DeviceN` 부분문자열 비교도 토큰 기반으로 교체해 이스케이프 헤더가 분류·정규화를 우회하지 못하게 함. `pdf_rewriter_test.cpp`(이스케이프 Separation 거부·DeviceN `/Subtype /NChannel` 스크럽), `audit_fixes_regression.py` 체크 29 추가. |
+| WU-XP5-08 (C-2) | ✅ 완료 | `NormalizeDeviceNArrayString`에 `error_out` 파라미터 추가, item 2(alternate)를 `ClassifyAlternateSpace`로 검증해 `DeviceCMYK`/`DeviceGray`만 허용하고 Lab은 "Lab DeviceN alternate is not allowed in PDF/X-1a", RGB/미지원/분류 실패는 "Unsupported non-CMYK DeviceN alternate space in PDF/X-1a"로 실패. `NormalizeInlineColorSpaces` 호출부가 `error_out` 전달. 단위 테스트(RGB·Lab 거부, CMYK·Gray 허용)와 `audit_fixes_regression.py` 체크 27·28 추가. |
+| WU-XP5-09 (C-3) | ✅ 완료 | `ParseSeparationTint`에 `out_is_exact_type2` 추가(인라인·간접 Type 2만 true, `EvalFunctionByOid` 폴백 false). `NormalizeSeparationArrayString`이 비-Type-2 RGB Separation tint 함수를 선형 CMYK Type 2로 덮어쓰지 않고 "Non-Type-2 RGB Separation tint function cannot be losslessly linearized to CMYK in PDF/X-1a"로 실패. `pdf_rewriter_test.cpp`에 간접 FunctionType 3·4 거부 및 간접 Type 2 변환 유지 테스트 추가. |
+| WU-XP5-10 (C-4) | ✅ 완료 | `ParseSeparationTint`의 `/C0`·`/C1`·`/N` 파싱을 `FindTopLevelDictValue` 기반 `ParseTopLevelNumberArray`/`ParseType2FunctionDict` + `TopLevelDictNumber`로 교체(`ParseDoubleStrict` 유한 숫자 강제). `/C0` 간접 참조·`/Note` 내부 가짜 키 차단 테스트 추가. |
+| WU-XP5-11 (C-5) | ✅ 완료 | ISO 32000-1 Table 41 준수: Type 2 함수 `/C0` 부재 시 길이 `n_out`의 `0.0`, `/C1` 부재 시 길이 `n_out`의 `1.0` 기본 배열 적용, `/N` 누락은 실패. 기본값·`/N` 누락 테스트 추가. |
+| WU-XP5-12 (C-6) | ✅ 완료 | `ScanIndirectRefs` 헬퍼로 분리해 `prune_unreachable`이 사용. 숫자 토큰 사이를 `SkipPdfSpacesAndComments`로 스킵(주석 관통 참조 인식)하고 미닫힘 `(` 리터럴 문자열은 `open_pos + 1`로 되감아 후속 `N G R` 참조 유실 방지. 주석 참조·미닫힘 문자열·닫힘 문자열 무시 단위 테스트 추가. |
+| WU-XP5-13 (T-1) | ✅ 완료 | `packages/pdf-renderer/src/document-pdf/ink-plan/merge-ink-manager.ts` `normalizeInkOverrides`가 `omitUndefined` 결과가 빈 객체일 때 키를 할당하지 않도록 수정. `merge-ink-manager.test.ts`에 빈 엔트리 제거·기존 필드 보존 테스트 추가(2→4 tests). |
+
+#### 6.10.1 검증 결과 (2026122902 Track C~D)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| C++ 빌드 | `cd packages/pdf-flatten && cmake --build build` | ✅ exit 0 |
+| C++ 단위 테스트 | `cd packages/pdf-flatten/build && ctest --output-on-failure` | ✅ **13/13 passed** |
+| `audit_fixes_regression.py` | `python3 test/audit_fixes_regression.py build/flatten-pdf icc/ISOcoated_v2_eci.icc` | ✅ **29/29 checks PASS** (신규 3) |
+| `pdfx1a_regression.py` | `python3 test/pdfx1a_regression.py build/flatten-pdf icc/ISOcoated_v2_eci.icc` | ✅ `WU-13 PDF/X-1a 20-SCENARIO REGRESSION: ALL PASSED` |
+| `pdf-flatten` 전체 | `bash packages/pdf-flatten/test/run-tests.sh` | ✅ exit 0 — `ALL TESTS PASSED` |
+| 수정 전 실패 확인 | 수정 전 `pdf_rewriter.cpp` + 신규 케이스 프로브 | ✅ C-1(2)·C-2(1)·C-3(2)·C-4(2)·C-5(1) 총 8건의 신규 단언이 수정 전 구현에서 실패함을 실측 확인; C-6는 헬퍼 `ScanIndirectRefs` 분리에 따른 신규 API |
+| `@publix/pdf-renderer` 테스트 | `cd packages/pdf-renderer && pnpm test` | ✅ **76 files / 940 passed · 1 skipped** (`merge-ink-manager.test.ts` 4 tests, 수정 전 빈 엔트리 1건 실패 확인 후 통과) |
+| `@publix/pdf-renderer` typecheck | `cd packages/pdf-renderer && pnpm typecheck` | ⚠️ **미검증(차단)** — 수정 파일에는 오류 0건이나, 이전 단계 잔존 ignored `packages/layout-element/dist`가 최신 `layout-element` 타입(`inkManager`·`colorSpec`·`placedSpotInks` 등)을 포함하지 않아 `layout-element` 소비 파일에서 pre-existing 67 errors 발생. 계획 불변식에 따라 `dist/`는 빌드하지 않았으며 본 패치 원인이 아님 |
+| CTS 무변경 | `git diff --name-only 8f254e7..HEAD -- apps/cts packages/cts` / `git diff --name-only -- apps/cts packages/cts` | ✅ 출력 0줄 |
+| `dist/` 상태 | `git ls-files packages/layout-element/dist` / `git archive HEAD` 클린 추출 `test ! -d dist` | ✅ 추적 0건·클린 체크아웃 부재 확인; 로컬 ignored `dist/`는 이전 단계 잔존물이며 본 패치에서 빌드·수정·커밋하지 않음 |
+
 

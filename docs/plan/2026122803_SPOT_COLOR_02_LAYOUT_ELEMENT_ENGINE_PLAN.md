@@ -343,5 +343,28 @@ node scripts/verify-canvas-parity.mjs
 | `dist/` 상태 | `git ls-files packages/layout-element/dist` / 클린 체크아웃 기준 | ✅ 추적 0건, 클린 트리 부재 확인; 로컬 ignored `dist/`는 이전 단계 잔존물이며 본 패치에서 빌드·수정·커밋하지 않음 |
 | 서브모듈 커밋 | `efb54db` (`fix(spot-color): harden book-sync inkManager cleanup and DOM color normalization`) | ✅ 완료, 서브모듈 워킹트리 clean |
 
+### 6.9 교차 감사 Patch 5 패치 로그 — 2026122902 (WU-XP5-01 ~ WU-XP5-05, Layout)
+
+> **기준 커밋:** 메인 `333dbe04` / 서브모듈 `efb54db` → Track A 선행 커밋 `35dd491` (`fix(spot-color): close Patch 5 layout audit defects (A-1..A-6)`). Patch 5 검증보고의 Layout 담당 A-1~A-6을 근본 해소했다. CTS·`dist/` 무변경(로컬 ignored `dist/`는 이전 단계 잔존 산출물).
+
+| WU | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-XP5-01 (A-1) | ✅ 완료 | `components/layout/column.element.ts`에 `resolveOutlineOverprintActive(effective, inlineStyle)` 헬퍼를 도입해 유효 외곽선 두께 > 0일 때의 `outlineColorOverprint`→`colorOverprint` 폴백을 `!inlineStyle` 분기와 인라인 본문에서 통합 평가. `hasOutlineOverride` 블록은 `webkitTextStroke` 갱신만 담당. `spot-color-dom.test.ts`에 effective outline overprint-only·`{fontWeight:700}`·`{outline:0}`·`{outlineColorOverprint:false}` 4케이스 추가. |
+| WU-XP5-02 (A-2) | ✅ 완료 | `engine/book-sync.ts` `planInkManager`가 target/source `inks`를 `omitUndefinedFields`(undefined 필드 제거)로 정규화해 필드별 병합(`{ ...previous, ...cleaned }`)하고 빈 정제 엔트리는 생성하지 않음. `book-sync.test.ts`에 부분 오버라이드 시 기존 `aliasTo` 보존 및 `aliasTo: undefined` 소스 필드 무시 테스트 추가. |
+| WU-XP5-02 (A-6) | ✅ 완료 | `normalizeEmptyInks` 헬퍼로 빈 `inks: {}`를 키 부재 형태로 정규화해 `areStructuredValuesEqual` 비교. `detectBookSyncDrift`·`synchronizeBookDocument`가 `{ inks: {} }` 대 `{ inks: {} }`를 `unchanged`(드리프트 0)로 보고함을 테스트로 검증. |
+| WU-XP5-03 (A-3) | ✅ 완료 | `engine/ink-alias.ts`에 `INVALID_ALIAS_TARGETS`(`[None]`·`[Paper]`·`[Registration]`) 공용 상수 추가. `color-references.ts` `remapValue`가 리매핑 결과가 해당 집합이면 `aliasTo` 삭제, `book-sync.ts` `buildValidColorNames`는 시스템 스와치 중 해당 3종 제외. replace/merge 차단·`[Black]` 유지·book-sync 정리 테스트 추가. |
+| WU-XP5-04 (A-4) | ✅ 완료 | `color-references.ts` `isNonSpotInkTarget`을 `normalized.kind !== "base" || normalized.colorType === "process"`로 강화해 `tint`·`mixed-ink` 스와치로의 잉크 키 이전 차단. `color-references.test.ts`에 TintB/MixB 차단 테스트 추가. |
+| WU-XP5-05 (A-5) | ✅ 완료 | `components/layout/td.element.ts`에 `_syncHostOverprintAttribute()` 헬퍼를 추출해 `layout()`과 `set diagonalOverprint`가 공유, setter에서 호스트 `<x-layout-td>` `data-overprint` 즉시 동기화. `spot-color-dom.test.ts`에 `true`→`true` / `false`→부재 토글 테스트 추가. |
+
+#### 6.9.1 검증 결과 (2026122902 Layout)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| 엔진 DOM-free | `node scripts/verify-engine-dom-free.mjs` | ✅ 통과 |
+| 타입체크 | `cd packages/layout-element && npx tsc --noEmit` | ✅ exit 0 |
+| 전체 Vitest | `cd packages/layout-element && pnpm test` | ✅ **122 files / 1,356 tests PASS** (신규 8 tests: book-sync 22→26, color-references 20→22, spot-color-dom 6→8) |
+| `dist/` 상태 | `git ls-files packages/layout-element/dist` / `git archive HEAD` 클린 추출 `test ! -d dist` | ✅ 추적 0건·클린 체크아웃 부재 확인; 로컬 ignored `dist/`(2026-12-28 07:20 잔존)는 본 패치에서 생성·수정·커밋하지 않음 |
+| 서브모듈 커밋 | `35dd491` (`fix(spot-color): close Patch 5 layout audit defects (A-1..A-6)`) | ✅ 완료·push, 서브모듈 워킹트리 clean |
+
 
 

@@ -380,4 +380,22 @@ cd packages/imaging && pnpm tsc --noEmit && pnpm vitest run --coverage --coverag
 | 대상 5개 패키지/앱 타입체크 | `pnpm --filter @publix/core --filter @publix/imaging --filter @publix/pdf-renderer --filter @publix/dtp-dto --filter @publix/dtp-pdf-gen typecheck` | ✅ exit 0 |
 | CTS 무변경 | `git diff --name-only 8f254e7..HEAD -- apps/cts packages/cts` / `git diff --name-only -- apps/cts packages/cts` | ✅ 출력 0줄 |
 
+### 7.10 교차 감사 Patch 5 패치 로그 — 2026122902 (WU-XP5-06, Core/Imaging)
+
+> **기준 커밋:** 메인 `333dbe04` / 서브모듈 `35dd491` (Track A 선행 커밋). Patch 5 검증보고(`2026122902_SPOT_COLOR_CROSS_PHASE_PATCH5_PLAN`)의 Imaging 담당 T-2·T-3을 근본 해소했다. CTS·`layout-element/dist` 무변경.
+
+| WU | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-XP5-06 (T-2) | ✅ 완료 | `packages/imaging/src/pdf/spot-color-space.ts` `separationSignature(def, profile)`가 `pdfx1a` 모드에서 PDF에 출력되지 않는 `solidity`/`inkType`을 시그니처에서 제외하고 `getSeparationRef`가 `profile`을 전달. `getDeviceNArray`의 `spotColorantDefs`는 `profile !== 'pdfx1a'`일 때만 `solidity`/`inkType`을 포함. `deviceNSignature`의 colorant 튜플은 `pdfx1a`에서 `solidity`/`inkType`을 `null`로 고정하고 spot colorant는 `resolveSpotColorant(c).cmyk`의 `canonicalizeCmykTuple`만 사용(유효하지 않은 입력이면 기존 `canonicalizeAlternateTuple` 폴백). `spot-color-space.test.ts`에 동일 SpotA의 `solidity`·`inkType` 차이 캐시 재사용, pdfx4 충돌 예외 유지 테스트 추가. |
+| WU-XP5-06 (T-3) | ✅ 완료 | `deviceNSignature`의 `solidities`를 `undefined` 또는 빈 객체 `{}`일 때 `null`로 정규화해 캐시 키를 통일. pdfx1a에서 동일 CMYK의 Lab vs CMYK alternate 모델 등록이 동일 캐시 키로 재사용됨을 테스트로 검증. `spot-color-space.test.ts` 29→33 tests. |
+
+#### 7.10.1 검증 결과 (2026122902 Core/Imaging)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| `spot-color-space.test.ts` | `cd packages/imaging && pnpm vitest run src/pdf/spot-color-space.test.ts` | ✅ **33 tests PASS** (신규 4, 수정 전 실패 확인 후 통과) |
+| `@publix/imaging` typecheck | `cd packages/imaging && pnpm typecheck` | ✅ exit 0 |
+| `@publix/imaging` 전체 테스트 | `cd packages/imaging && pnpm test` | ⚠️ **34 files / 509 tests: 502 passed · 7 failed** — 실패 7건 전부 이번 패치에서 수정하지 않은 `src/color/icc-transform.test.ts`의 ImageMagick ICC 외부 변환 기대값(환경 의존 pre-existing failure). `spot-color-space.test.ts`를 포함한 나머지 33 files PASS |
+| CTS 무변경 | `git diff --name-only 8f254e7..HEAD -- apps/cts packages/cts` / `git diff --name-only -- apps/cts packages/cts` | ✅ 출력 0줄 |
+
 

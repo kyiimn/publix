@@ -311,13 +311,17 @@ const resolveSpotColorant = (colorant: PdfDeviceNColorantDefinition): ResolvedSp
  * @returns Deterministic signature string.
  * @throws This function does not throw.
  */
-const separationSignature = (def: PdfSeparationDefinition): string => {
+const separationSignature = (
+  def: PdfSeparationDefinition,
+  profile: PdfSpotProfile = 'pdfx4',
+): string => {
   const alt = def.alternate;
   const altSig = alt.model === 'cmyk'
     ? `cmyk(${alt.cmyk.c},${alt.cmyk.m},${alt.cmyk.y},${alt.cmyk.k})`
     : alt.fallbackCmyk !== undefined
       ? `lab(${alt.lab.l},${alt.lab.a},${alt.lab.b};${alt.fallbackCmyk.c},${alt.fallbackCmyk.m},${alt.fallbackCmyk.y},${alt.fallbackCmyk.k})`
       : `lab(${alt.lab.l},${alt.lab.a},${alt.lab.b})`;
+  if (profile === 'pdfx1a') return altSig;
   return `${altSig}|solidity=${def.solidity ?? ''}|inkType=${def.inkType ?? ''}`;
 };
 
@@ -433,20 +437,45 @@ const deviceNSignature = (
   profile: PdfSpotProfile = "pdfx4",
 ): string => {
   const hints = resolveMixingHints(def, options);
-  const solidities = profile === "pdfx1a" || hints.solidities === undefined
-    ? null
-    : Object.keys(hints.solidities)
-      .sort()
-      .map((name) => [name, hints.solidities?.[name] ?? 0]);
-  return JSON.stringify([
-    def.colorants.map((c) => [
+  const solidities =
+    profile === "pdfx1a" ||
+    hints.solidities === undefined ||
+    Object.keys(hints.solidities).length === 0
+      ? null
+      : Object.keys(hints.solidities)
+        .sort()
+        .map((name) => [name, hints.solidities?.[name] ?? 0]);
+  const colorantTuple = (c: PdfDeviceNColorantDefinition): unknown[] => {
+    if (profile !== "pdfx1a") {
+      return [
+        c.name,
+        c.type,
+        canonicalizeAlternateTuple(c.alternate),
+        canonicalizeCmykTuple(c.cmyk),
+        c.solidity ?? null,
+        c.inkType ?? null,
+      ];
+    }
+    if (c.type === "spot") {
+      let alternateOrCmyk: unknown;
+      try {
+        alternateOrCmyk = canonicalizeCmykTuple(resolveSpotColorant(c).cmyk);
+      } catch {
+        alternateOrCmyk = canonicalizeAlternateTuple(c.alternate);
+      }
+      return [c.name, c.type, alternateOrCmyk, null, null, null];
+    }
+    return [
       c.name,
       c.type,
       canonicalizeAlternateTuple(c.alternate),
       canonicalizeCmykTuple(c.cmyk),
-      c.solidity ?? null,
-      c.inkType ?? null,
-    ]),
+      null,
+      null,
+    ];
+  };
+  return JSON.stringify([
+    def.colorants.map(colorantTuple),
     profile === "pdfx1a" ? null : (hints.printingOrder ?? null),
     solidities,
   ]);
@@ -487,7 +516,7 @@ export const createPdfColorSpaceFactory = (
     }
     const existing = separations.get(def.spotName);
     if (existing !== undefined) {
-      const signature = separationSignature(def);
+      const signature = separationSignature(def, profile);
       if (existing.signature !== signature) {
         throw new Error(`Conflicting /Separation definition for spot colour "${def.spotName}"`);
       }
@@ -495,7 +524,7 @@ export const createPdfColorSpaceFactory = (
     }
     const array = buildSeparationArray(doc, def);
     const ref = doc.context.register(array);
-    separations.set(def.spotName, { ref, signature: separationSignature(def) });
+    separations.set(def.spotName, { ref, signature: separationSignature(def, profile) });
     return ref;
   };
 
@@ -538,8 +567,12 @@ export const createPdfColorSpaceFactory = (
       spotColorantDefs.push({
         spotName: colorant.name,
         alternate: colorantAlternate,
-        ...(colorant.solidity !== undefined && { solidity: colorant.solidity }),
-        ...(colorant.inkType !== undefined && { inkType: colorant.inkType }),
+        ...(profile !== 'pdfx1a' && colorant.solidity !== undefined
+          ? { solidity: colorant.solidity }
+          : {}),
+        ...(profile !== 'pdfx1a' && colorant.inkType !== undefined
+          ? { inkType: colorant.inkType }
+          : {}),
       });
     }
 
