@@ -406,4 +406,35 @@ cd apps/cts/pdf-gen && pnpm tsc --noEmit && pnpm vitest run
 | 중복·근사 grep | `decodeRawPdfName` / `PLACEHOLDER_CMYK` / `rgb_to_cmyk` | ✅ 각 0건 |
 | `dist/` 불변 | 클린 체크아웃 기준 `test ! -d packages/layout-element/dist` | ✅ 부재 확인 완료(추적 0건); 로컬 ignored `dist/`는 본 패치에서 빌드·수정·커밋 없음 |
 
+### 6.8 교차 감사 3차 보강 패치 로그 — 2026122815 (WU-XP3-07 ~ WU-XP3-13, PDF/C++/DTP)
+
+> **기준 커밋:** 메인 `68b9f3ac` / 서브모듈 `e832b47`. Track B~E 담당분을 근본 해소했다. CTS 무변경, `layout-element` Track A는 서브모듈 `8575ac7` 선행 커밋 완료.
+
+| WU | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-XP3-07 | ✅ 완료 | `pdf_rewriter.cpp` `ScrubExtGStateDict`에 `/HT`·`/RI`를 추가하고 `pdf_dom.cpp` `ScrubExtGStateHandle`에 `/TR`·`/TR2`·`/HT`·`/RI` 제거를 추가. `audit_fixes_regression.py` `FORBIDDEN_TRANSP_KEYS`에 `/HT`·`/RI`를 추가하고 체크 20(간접·인라인 ExtGState 모두 4키 제거) 추가. |
+| WU-XP3-08 | ✅ 완료 | `pdf_rewriter.cpp`의 부분문자열 기반 `ParseSeparation`을 PDF 토큰 기반 파서(`ParseSeparationElements`/`ParseSeparationTint`)로 교체하고, `NormalizeSeparationArrayString`/`NormalizeDeviceNArrayString`/`NormalizeInlineColorSpaces`를 도입해 인라인·중첩 `/Separation`·`/DeviceN` 배열을 재귀 정규화. 대체 공간 `/DeviceRGB`(직접/인라인/간접)는 lcms2 ICC로 `/DeviceCMYK` 변환, `/Lab`은 명시적 실패, `/CalRGB`·`/CalGray`·`/ICCBased` 등은 `Unsupported non-CMYK Separation alternate space in PDF/X-1a`로 명시적 실패. `dict_tools.cpp` `SkipSpace`가 어레이/딕셔너리 내 `%` 주석을 건너뛰도록 보강. `audit_fixes_regression.py` 체크 21~23(인라인 RGB 정규화, DeviceN Colorants 내 인라인 Lab 실패, 간접 ICCBased/CalRGB 실패) 추가. |
+| WU-XP3-09 | ✅ 완료 | `color_manager.cpp` `RgbToCmyk`에 `std::isfinite` 검사로 NaN/±Inf 입력을 fail-closed 거부; `color_manager_test.cpp`에 세 입력 거부 테스트 추가. |
+| WU-XP3-10 | ✅ 완료 | `generate-book-pdf.ts`에서 `book.styleSourceDocumentId` 문서의 inkManager를 일반 문서과 분리해 `일반 문서 < 스타일 소스 문서 < input.inkManager` 우선순위로 병합. `generate-book-pdf.test.ts`에 우선순위·doc2 전용 SpotD 보존·input override 테스트 추가. |
+| WU-XP3-11 | ✅ 완료 | `pdfx4/rules.ts` `evaluateFinalColorSpace`의 DeviceN convert-to-process 분기에 `profile === 'pdfx1a'`일 때 `checkX1aDeviceNAttributes` 호출 추가; `evaluateInlineColorSpaceOperand` convert 분기에 인라인 이미지 DeviceN Attributes 검사 추가. `pdfx1a/rules.ts`의 최상위 우회 검사 제거. `validate-pdfx1a.test.ts`에 Indexed 내부 DeviceN·인라인 이미지 DeviceN Attributes 회귀 테스트 추가. |
+| WU-XP3-12 | ✅ 완료 | `image-to-pdf-snippet.ts` `artworkProfile`을 `options.profile ?? options.artwork?.pdfx4.profile ?? 'pdfx4'`로 정정해 옵션 profile 우선순위 확립. `image-to-pdf-snippet-pdfx4.test.ts`에 `options.profile: 'pdfx1a'`가 artwork profile을 덮어쓰는 테스트 추가. |
+| WU-XP3-13 | ✅ 완료 | `preset-resolution.ts` printMarks를 `{ ...presetPrintMarks, ...options.printMarks }`로 shallow-merge하고 JSDoc 갱신; `preset-resolution.test.ts` 부분 override·registration-only 병합 테스트 추가. `render-pubxbook-cli.ts` `--flag=value` 파싱과 빈 이름/값 거부 구현 및 테스트 추가. `output-job-worker.ts` `BOOK_PACKAGE` 경고 조건에 `inkManager`를 포함하고 `hasInkManager` 로그·테스트 갱신. |
+
+#### 6.8.1 검증 결과 (2026122815 Track B~E)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| `pdf-flatten` 빌드 | `cmake --build packages/pdf-flatten/build -j` | ✅ exit 0 |
+| `pdf-flatten` CTest | `ctest --test-dir packages/pdf-flatten/build --output-on-failure` | ✅ **12/12 tests passed** |
+| `pdf-flatten` 전체 회귀 | `bash packages/pdf-flatten/test/run-tests.sh` | ✅ exit 0 — `ALL TESTS PASSED` (20/20 PDF/X-1a 시나리오, **23/23** audit checks; 기존 Pillow `getdata()` DeprecationWarning만 존재) |
+| `@publix/pdf-renderer` | `pnpm --filter @publix/pdf-renderer typecheck` / `test` | ✅ exit 0 — **75 files / 930 passed · 1 skipped** |
+| `@publix/dtp-dto` | `pnpm --filter @publix/dtp-dto typecheck` / `test` | ✅ exit 0 — **15 files / 129 tests PASS** |
+| `@publix/dtp-pdf-gen` | `pnpm --filter @publix/dtp-pdf-gen typecheck` / `test` | ✅ exit 0 — **4 files / 63 tests PASS** |
+| `@publix/imaging`·`@publix/core` | 각 `typecheck` / `test` | ✅ exit 0 — imaging 34 files / 503 tests, core 13 files / 94 tests |
+| 대상 5개 패키지/앱 타입체크 | `pnpm --filter @publix/core --filter @publix/imaging --filter @publix/pdf-renderer --filter @publix/dtp-dto --filter @publix/dtp-pdf-gen typecheck` | ✅ exit 0 |
+| CTS 무변경 | `git diff --name-only 8f254e7..HEAD -- apps/cts packages/cts` / `git diff --name-only -- apps/cts packages/cts` | ✅ 출력 0줄 |
+| 중복·근사 grep | `git grep -n "decodeRawPdfName\|PLACEHOLDER_CMYK\|rgb_to_cmyk" -- packages/ apps/` | ✅ 각 0건 |
+| `dist/` 불변 | `git ls-files packages/layout-element/dist` | ✅ 0건; 로컬 ignored `dist/`는 본 패치에서 빌드·수정·커밋하지 않음 |
+| 비고 | `packages/layout-editor` 기존 타입 오류 | `pnpm -r --if-present typecheck`의 기존 Phase 5 스와치 유니온 전파 오류(6개 파일 33 errors)는 이번 범위 밖 pre-existing 상태 유지 |
+
 

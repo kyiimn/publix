@@ -345,4 +345,22 @@ cd packages/imaging && pnpm tsc --noEmit && pnpm vitest run --coverage --coverag
 | `@publix/core` | `pnpm --filter @publix/core typecheck` / `test` | ✅ exit 0 — **13 files / 94 tests PASS** |
 | CTS 무변경 | `git diff --name-only 8f254e7..HEAD -- apps/cts packages/cts` | ✅ 출력 0줄 |
 
+### 7.8 교차 감사 3차 보강 패치 로그 — 2026122815 (WU-XP3-05, WU-XP3-06, Core/Imaging)
+
+> **기준 커밋:** 메인 `68b9f3ac` / 서브모듈 `e832b47`. Phase 1\~3 3차 감사 잔여 결함 중 Imaging 담당 2건을 근본 해소했다. CTS 무변경, `layout-element` 서브모듈은 Track A 커밋 `8575ac7`로 선행 커밋했다.
+
+| WU | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-XP3-05 | ✅ 완료 | `packages/imaging/src/pdf/spot-color-space.ts` `resolveMixingHints` 우선순위를 definition > defaults로 정정(`printingOrder`/`solidities` 명시 정의가 공장 기본값을 덮어씀). `spot-color-space.test.ts`의 기존 우선순위 기대값을 정의 우선으로 갱신하고 정의/레지스트리/팩토리 기본값 3단 우선순위 테스트 추가. |
+| WU-XP3-06 | ✅ 완료 | `createPdfColorSpaceFactory.defaultOptions`와 중첩 `printingOrder`/`solidities`를 `Object.freeze`로 불변화하고 `getDeviceNArray`가 frozen 기본값을 사용하도록 정리. `registerDeviceN`이 `printingOrder`/`solidities`를 `def ?? registry options ?? factory.defaultOptions`로 해석해 정규화된 `normalizedDef`를 캐시 시그니처와 배열 생성에 동일 적용; pdfx1a Lab colorant는 resolved CMYK alternate를 사용. frozen 기본값 불변성·레지스트리/정의 override 캐시 시그니처·pdfx1a Lab+resolved-cmyk DeviceN Colorants 테스트 추가. |
+
+#### 7.8.1 검증 결과 (2026122815 Core/Imaging)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| `@publix/imaging` | `pnpm --filter @publix/imaging typecheck` / `test` | ✅ exit 0 — **34 files / 503 tests PASS** (`spot-color-space.test.ts` 27 tests 포함) |
+| `@publix/core` | `pnpm --filter @publix/core typecheck` / `test` | ✅ exit 0 — **13 files / 94 tests PASS** |
+| 대상 5개 패키지/앱 타입체크 | `pnpm --filter @publix/core --filter @publix/imaging --filter @publix/pdf-renderer --filter @publix/dtp-dto --filter @publix/dtp-pdf-gen typecheck` | ✅ exit 0 |
+| CTS 무변경 | `git diff --name-only 8f254e7..HEAD -- apps/cts packages/cts` / `git diff --name-only -- apps/cts packages/cts` | ✅ 출력 0줄 |
+
 
