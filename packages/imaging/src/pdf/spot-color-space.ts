@@ -145,9 +145,6 @@ const CMYK_CHANNELS = 4;
 /** Maximum colourant count supported by the Type 4 tint transform. */
 const MAX_DEVICE_N_COLORANTS = 16;
 
-/** Standard CMYK process colourant names (PDF 1.6 §4.5.5). */
-const PROCESS_COLORANT_NAMES: ReadonlySet<string> = new Set(['Cyan', 'Magenta', 'Yellow', 'Black']);
-
 /** Unit CMYK weight vectors for process colourants. */
 const PROCESS_COLORANT_VECTORS: Readonly<Record<string, readonly [number, number, number, number]>> = {
   Cyan: [1, 0, 0, 0],
@@ -599,7 +596,11 @@ export const createPdfColorSpaceFactory = (
     const attributesDict = PDFDict.withContext(doc.context);
     attributesDict.set(PDFName.of('Colorants'), colorantsDict);
     if (profile !== 'pdfx1a') {
-      attributesDict.set(PDFName.of('Subtype'), PDFName.of(hasProcess ? 'NChannel' : 'DeviceN'));
+      const { printingOrder, solidities } = resolveMixingHints(def, defaultOptions);
+      const hasOrder = printingOrder !== undefined && printingOrder.length > 0;
+      const hasSolidities = solidities !== undefined && Object.keys(solidities).length > 0;
+      const needsNChannel = hasProcess || hasOrder || hasSolidities;
+      attributesDict.set(PDFName.of('Subtype'), PDFName.of(needsNChannel ? 'NChannel' : 'DeviceN'));
       if (hasProcess) {
         const processDict = PDFDict.withContext(doc.context);
         processDict.set(PDFName.of('ColorSpace'), PDFName.of('DeviceCMYK'));
@@ -607,9 +608,6 @@ export const createPdfColorSpaceFactory = (
         attributesDict.set(PDFName.of('Process'), processDict);
       }
 
-      const { printingOrder, solidities } = resolveMixingHints(def, defaultOptions);
-      const hasOrder = printingOrder !== undefined && printingOrder.length > 0;
-      const hasSolidities = solidities !== undefined && Object.keys(solidities).length > 0;
       if (hasOrder || hasSolidities) {
         const mixingHints = PDFDict.withContext(doc.context);
         if (hasOrder) {

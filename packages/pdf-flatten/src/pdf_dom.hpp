@@ -19,6 +19,12 @@
 
 namespace pdf_flatten {
 
+/// Extracts the decoded ICC profile bytes from the first `/GTS_PDFX`
+/// `/OutputIntents` entry's `/DestOutputProfile` stream. Returns an empty
+/// vector when absent, unreadable, or the profile header is invalid.
+std::vector<uint8_t> ExtractOutputIntentIccProfile(
+    const std::vector<uint8_t>& pdf_bytes);
+
 /// High-level wrapper around `libqpdf` for reading, modifying, scrubbing, and
 /// serializing classic-xref PDF/X-1a-safe output.
 class PdfDom {

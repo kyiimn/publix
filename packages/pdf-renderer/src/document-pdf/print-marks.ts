@@ -74,6 +74,8 @@ export type DrawPrintMarksParams = {
   useRegistrationColorSpace?: boolean;
   /** 페이지의 색공간 레지스트리 — `/Separation /All` 간접 객체 재사용용. */
   colorRegistry?: PdfColorSpaceRegistry;
+  /** Target PDF/X profile used when creating a fallback colour-space registry. */
+  profile?: 'pdfx1a' | 'pdfx4';
 };
 
 /**
@@ -100,6 +102,7 @@ export const drawPrintMarks = (params: DrawPrintMarksParams): void => {
     targetColorSpace,
     useRegistrationColorSpace,
     colorRegistry,
+    profile,
   } = params;
 
   const trimW = widthMm * MM_TO_PT;
@@ -201,7 +204,7 @@ export const drawPrintMarks = (params: DrawPrintMarksParams): void => {
     ? emitStrokeColorOps(
         page,
         { kind: 'registration', tint: 100 },
-        colorRegistry ?? createPdfColorSpaceRegistry(page),
+        colorRegistry ?? createPdfColorSpaceRegistry(page, profile !== undefined ? { profile } : undefined),
         { targetColorSpace },
       ) ?? []
     : [

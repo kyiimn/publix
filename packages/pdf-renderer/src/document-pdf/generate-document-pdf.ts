@@ -107,10 +107,15 @@ export const generateDocumentPdf = async (input: DocumentPdfInput): Promise<Docu
   // (extractPostData가 소비 계약에 따라 참조를 해제한다).
   const { realImages } = await inlineImages(pageData, provider);
 
+  const mergedInkManager = mergeInkManagers(pageData.inkManager, input.inkManager);
+  const extractionDoc: DocumentData = mergedInkManager !== undefined
+    ? { ...pageData, inkManager: mergedInkManager }
+    : pageData;
+
   const outputDir = await getTempDir();
 
   const { pages, linkAnnotations, outlines } = await extractPostData({
-    documentData: pageData,
+    documentData: extractionDoc,
     fonts,
     colorSet,
   });
@@ -120,7 +125,6 @@ export const generateDocumentPdf = async (input: DocumentPdfInput): Promise<Docu
   const bufferedPages: (PagePostData | ExtractedSpreadRecord)[] = [];
   for await (const page of pages) bufferedPages.push(page);
 
-  const mergedInkManager = mergeInkManagers(pageData.inkManager, input.inkManager);
   const spotColorPolicy: 'preserve' | 'convert-to-process' = input.pdfx !== undefined || input.pdfx1a !== undefined
     ? (input.pdfx?.spotColorPolicy ?? input.pdfx1a?.spotColorPolicy ?? 'convert-to-process')
     : 'preserve';

@@ -18,7 +18,7 @@ import zlib
 from PIL import Image
 
 
-def build_pdf(objs: list[bytes]) -> bytes:
+def build_pdf(objs: list[bytes], extra_trailer: bytes = b"") -> bytes:
     out = bytearray(b"%PDF-1.4\n")
     offs = [0]
     for obj in objs:
@@ -29,9 +29,11 @@ def build_pdf(objs: list[bytes]) -> bytes:
     for o in offs[1:]:
         out += f"{o:010d} 00000 n \n".encode()
     out += (
-        f"trailer\n<< /Size {len(offs)} /Root 1 0 R >>\n"
-        f"startxref\n{xref}\n%%EOF\n"
-    ).encode("latin1")
+        f"trailer\n<< /Size {len(offs)} /Root 1 0 R".encode("latin1")
+        + extra_trailer
+        + b" >>\n"
+        + f"startxref\n{xref}\n%%EOF\n".encode("latin1")
+    )
     return bytes(out)
 
 
@@ -984,7 +986,7 @@ def main() -> int:
             assert expected_message in r27.stderr, (
                 f"WU-XP5-08 {suffix}: error unclear: {r27.stderr!r}"
             )
-        print("PASS [27/30] WU-XP5-08: RGB/Lab DeviceN alternates fail closed")
+        print("PASS [27/33] WU-XP5-08: RGB/Lab DeviceN alternates fail closed")
 
         # 28. WU-XP5-08: DeviceCMYK/DeviceGray DeviceN alternates remain valid.
         for suffix, alt_token, c0, c1 in (
@@ -1012,7 +1014,7 @@ def main() -> int:
             )
             q28 = to_qdf(tmp, f"wu_xp5_devicen_ok_{suffix}", out28)
             assert_x1a_clean(f"wu_xp5_devicen_ok_{suffix}", q28)
-        print("PASS [28/30] WU-XP5-08: DeviceCMYK/DeviceGray DeviceN alternates are accepted")
+        print("PASS [28/33] WU-XP5-08: DeviceCMYK/DeviceGray DeviceN alternates are accepted")
 
         # 29. WU-XP5-07: escaped /Separation header cannot bypass PDF/X-1a checks.
         s29 = b"q /CS_LABESC2 cs 0.5 scn 0 0 100 100 re f Q\n"
@@ -1033,7 +1035,7 @@ def main() -> int:
         assert "Lab Separation alternate" in r29.stderr, (
             f"WU-XP5-07: escaped Separation error unclear: {r29.stderr!r}"
         )
-        print("PASS [29/30] WU-XP5-07: escaped Separation/DeviceN headers are decoded")
+        print("PASS [29/33] WU-XP5-07: escaped Separation/DeviceN headers are decoded")
 
         # 30. Escaped /Indexed must use the token parser's end offset (not a
         #     literal d.find("/Indexed") rescan) so its Separation base is kept.
@@ -1059,9 +1061,114 @@ def main() -> int:
         assert b"/CS_IDX cs" in q30 and b"/SpotIdx" in q30, (
             "escaped /Indexed base offset was misparsed (Separation base lost)"
         )
-        print("PASS [30/30] WU-XP5-07 indexed offset: escaped /Indexed reports the true base offset")
+        print("PASS [30/33] WU-XP5-07 indexed offset: escaped /Indexed reports the true base offset")
 
-    print("ALL 30 AUDIT-FIX REGRESSION CHECKS PASSED")
+        # 31. WU-P7-11: standalone forbidden color spaces and forbidden Indexed
+        #     bases fail closed with explicit errors.
+        s31 = b"q /CS_BAD cs 0.5 scn 0 0 100 100 re f Q\n"
+        for name_suffix, cs_obj, expected in (
+            ("standalone_icc", b"[/ICCBased 6 0 R]", "forbids standalone /ICCBased"),
+            ("indexed_lab", b"[/Indexed [/Lab << /WhitePoint [1 1 1] >>] 255 <00000000>]", "forbids /Indexed base color space /Lab"),
+        ):
+            pdf31 = build_pdf([
+                b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+                b"/Resources << /ColorSpace << /CS_BAD 5 0 R >> >> /Contents 4 0 R >>",
+                stream_obj(s31),
+                cs_obj,
+                b"<< /N 4 >>",
+            ])
+            r31, _out31 = run_flatten(
+                bin_path, tmp, f"wu_p7_{name_suffix}", pdf31,
+                extra_args=[],
+            )
+            assert r31.returncode != 0, (
+                f"WU-P7-11 {name_suffix}: forbidden color space was accepted"
+            )
+            assert expected in r31.stderr, (
+                f"WU-P7-11 {name_suffix}: error unclear: {r31.stderr!r}"
+            )
+        print("PASS [31/33] WU-P7-11: standalone forbidden spaces and forbidden Indexed bases fail closed")
+
+        # 32. WU-P7-13: partial-raster re-emit restores overprint ExtGState for
+        #     opaque vectors while rasterizing the dirty transparent XObject.
+        rgb_img = zlib.compress(bytes([255, 0, 0] * 4))
+        smask_img = zlib.compress(bytes([128] * 4))
+        s32 = (
+            b"/GSOP1 gs 0 0 0 1 k 20 20 60 60 re f\n"
+            b"/GSOP0 gs 0 1 0 0 k 110 20 60 60 re f\n"
+            b"0 0 0 1 k BT /F1 24 Tf 20 300 Td (KEEP) Tj ET\n"
+            b"q 60 0 0 60 200 200 cm /Im1 Do Q\n"
+        )
+        pdf32 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] "
+            b"/Resources << /ExtGState << /GSOP1 5 0 R /GSOP0 6 0 R >> "
+            b"/XObject << /Im1 7 0 R >> /Font << /F1 9 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s32),
+            b"<< /Type /ExtGState /op true /OP true /OPM 1 >>",
+            b"<< /Type /ExtGState /op true /OP true /OPM 0 >>",
+            stream_obj(rgb_img, b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /SMask 8 0 R"),
+            stream_obj(smask_img, b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode"),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        ])
+        r32, out32 = run_flatten(bin_path, tmp, "wu_p7_partial_raster_overprint", pdf32)
+        assert r32.returncode == 0, f"WU-P7-13 partial raster failed: {r32.stderr}"
+        q32 = to_qdf(tmp, "wu_p7_partial_raster_overprint", out32)
+        assert_x1a_clean("wu_p7_partial_raster_overprint", q32)
+        assert b"/PF_OP1 gs" in q32 and b"/PF_OP0 gs" in q32, (
+            "WU-P7-13 partial-raster re-emit lost overprint gs operators"
+        )
+        assert b"/PF_OP1" in q32 and b"/PF_OP0" in q32, (
+            "WU-P7-13 partial-raster resources missing overprint ExtGState entries"
+        )
+        assert b"/op true" in q32 and b"/OPM 1" in q32 and b"/OPM 0" in q32
+        assert b"KEEP" in q32, "WU-P7-13 text run was dropped"
+        print("PASS [32/33] WU-P7-13: partial-raster vector re-emit restores overprint ExtGState")
+
+        # 33. WU-P7-16: PDF/X-1a identity keys, page boxes, OutputIntents and
+        #     trailer /ID are preserved by flattening.
+        s33 = b"0 0 0 1 k 20 20 100 100 re f\n"
+        dummy_icc = bytearray(128)
+        dummy_icc[36:40] = b"acsp"
+        pdf33 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R /OutputIntents [7 0 R] >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] "
+            b"/TrimBox [10 10 190 190] /ArtBox [15 15 185 185] "
+            b"/Resources << >> /Contents 4 0 R >>",
+            stream_obj(s33),
+            b"<< /Title (Preserve Me) /CreationDate (D:20260101000000Z) "
+            b"/ModDate (D:20260102000000Z) /GTS_PDFXVersion (PDF/X-1:2001) "
+            b"/GTS_PDFXConformance (PDF/X-1a:2001) >>",
+            stream_obj(bytes(dummy_icc), b"/N 4"),
+            b"<< /Type /OutputIntent /S /GTS_PDFX /DestOutputProfile 6 0 R >>",
+        ], extra_trailer=b" /Info 5 0 R /ID [<00112233445566778899AABBCCDDEEFF> <FFEEDDCCBBAA99887766554433221100>]")
+        r33, out33 = run_flatten(
+            bin_path, tmp, "wu_p7_x1a_identity_preserve", pdf33,
+            extra_args=["--icc", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "icc", "ISOcoated_v2_eci.icc")],
+        )
+        assert r33.returncode == 0, f"WU-P7-16 identity flatten failed: {r33.stderr}"
+        q33 = to_qdf(tmp, "wu_p7_x1a_identity_preserve", out33)
+        for token in (
+            b"/GTS_PDFXVersion", b"(PDF/X-1:2001)", b"/GTS_PDFXConformance",
+            b"(PDF/X-1a:2001)", b"(Preserve Me)", b"/CreationDate", b"/ModDate",
+            b"/OutputIntents", b"/DestOutputProfile", b"/TrimBox", b"/ArtBox",
+        ):
+            assert token in q33, f"WU-P7-16 identity token dropped: {token!r}"
+        # libqpdf preserves the permanent first /ID half; the second changing
+        # half is regenerated for the rewritten file (ISO 32000-1 §14.4).
+        id_match = re.search(rb"/ID\s*\[\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*\]", q33)
+        assert id_match is not None, "WU-P7-16 trailer /ID missing"
+        assert id_match.group(1).lower() == b"00112233445566778899aabbccddeeff", (
+            "WU-P7-16 permanent /ID half was not preserved"
+        )
+        assert len(id_match.group(2)) == 32, "WU-P7-16 changing /ID half malformed"
+        print("PASS [33/33] WU-P7-16: /Info, /OutputIntents, page boxes and trailer /ID preserved")
+
+    print("ALL 33 AUDIT-FIX REGRESSION CHECKS PASSED")
     return 0
 
 

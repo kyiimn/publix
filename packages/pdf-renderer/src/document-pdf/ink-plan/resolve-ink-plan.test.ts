@@ -467,6 +467,23 @@ describe('resolveInkPlan — mixing hints', () => {
     expect(plan.printingOrder).toEqual([]);
   });
 
+  it('omits default printingOrder synthesis when no ink defines printingOrder', async () => {
+    const plan = await resolveInkPlan({
+      ...baseInput([
+        makePage(
+          { colorSpec: spotSpec('Gold', 100, cmykAlt(CMYK_A)) },
+          {
+            colorSpec: devicenSpec([
+              { name: 'Cyan', type: 'process', tint: 100 },
+              { name: 'Gold', type: 'spot', tint: 50, alternate: cmykAlt(CMYK_A) },
+            ]),
+          },
+        ),
+      ]),
+    });
+    expect(plan.printingOrder).toEqual([]);
+  });
+
   it('collects solidities for canonical definitions with a defined solidity', async () => {
     const plan = await resolveInkPlan({
       ...baseInput([

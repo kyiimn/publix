@@ -407,4 +407,24 @@ cd packages/imaging && pnpm tsc --noEmit && pnpm vitest run --coverage --coverag
 | Core/Imaging 코드 변경 | `git diff --name-only -- packages/core packages/imaging` | ✅ 출력 0줄 (Patch 6 범위 외, 기존 `icc-transform.test.ts` 환경 의존 7건 외 신규 회귀 없음) |
 | CTS 무변경 | `git diff --name-only 8f254e7..HEAD -- apps/cts packages/cts` / `git diff --name-only -- apps/cts packages/cts` | ✅ 출력 0줄 |
 
+### 7.12 교차 감사 Patch 7 패치 로그 — 2026122903 (WU-P7-04, WU-P7-06, WU-P7-10, Core/Imaging/UI)
+
+> **기준 커밋:** 메인 `e17cf987` / 서브모듈 `66c8f5b`. Patch 7 작업계획서의 결함 D-04(Core/Imaging 소비자)·D-06·D-10을 근본 해소했다. CTS 무변경, `packages/layout-element/dist` 미빌드.
+
+| WU | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-P7-04 (D-04) | ✅ 완료 | `packages/core/src/lib/color-swatch.ts`에 `FORBIDDEN_ALIAS_TARGETS`(시스템 스와치 4종 + `PDF_RESERVED_SPOT_NAMES`)를 추가해 core 공개 표면으로 export. `packages/dtp/dto/src/output-job/output-job.schema.ts`·`packages/pdf-renderer/src/document-pdf/ink-plan/resolve-ink-plan.ts`의 로컬 `FORBIDDEN_ALIAS_TARGETS` 제거 후 core 상수 import, `resolve-ink-plan.ts`/`imaging/src/pdf/spot-color-space.ts`의 로컬 `PROCESS_COLORANT_NAMES` 제거, `pdfx4/spot-color-registry.ts`는 core `PDF_PROCESS_COLORANT_NAMES`/`PDF_RESERVED_SPOT_NAMES`로, `artwork-spot-rewriter.ts`·`spot-raster-to-pdf.ts`도 core 프로세스 원색 상수로 통합(중복 Set/배열 0건 grep 확인). |
+| WU-P7-06 (D-06) | ✅ 완료 | `packages/imaging/src/pdf/spot-color-space.ts` `getDeviceNArray`가 `hasProcess || hasOrder || hasSolidities`일 때 `/Subtype /NChannel`을 방출하도록 수정(별색 전용 + MixingHints도 NChannel, `/Process`는 process colorant 존재 시에만). `pdfx1a`는 기존대로 `/Subtype`·`/Process`·`/MixingHints` 모두 생략. `spot-color-space.test.ts`에 별색 2종 + solidities/printingOrder → NChannel·MixingHints·Process 부재, 힌트 없음 → DeviceN·MixingHints 부재 회귀 테스트 추가. `spot-color-registry.ts`는 기존부터 spot-only NChannel의 `/Process` 생략을 허용함을 확인. |
+| WU-P7-10 (D-10) | ✅ 완료 | `packages/ui/src/lib/cmyk-to-rgb.ts` 헤더 JSDoc에 "화면 CSS 미리보기 전용, 인쇄 출력 색변환 미사용, `layout-element/src/engine/color-conversion.ts`와 동일 계약" 명시. `cmykToRgb` 채널을 0–255 양방향 클램프해 layout 계약과 일치. 신규 `cmyk-to-rgb.test.ts`에 CMYK 경계·범위 초과/음수 클램핑·RGB 경계·`cmykToHex` 4 tests 추가. |
+
+#### 7.12.1 검증 결과 (2026122903 Core/Imaging/UI)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| `@publix/core` | `cd packages/core && pnpm test` / `npx tsc --noEmit` | ✅ **13 files / 94 tests PASS**, tsc exit 0 |
+| `@publix/imaging` | `cd packages/imaging && pnpm test` / `npx tsc --noEmit` | ✅ tsc exit 0, `spot-color-space.test.ts` **34 tests PASS**; 전체 34 files / 510 tests 중 **503 passed · 7 failed** — 실패 7건 전부 미변경 `src/color/icc-transform.test.ts`의 ImageMagick ICC 환경 의존 pre-existing failure |
+| `@publix/ui` | `cd packages/ui && pnpm test` / `npx tsc --noEmit` | ✅ **3 files / 15 tests PASS** (신규 `cmyk-to-rgb.test.ts` 4), tsc exit 0 |
+| `@publix/dtp-dto` (WU-P7-04 소비자) | `cd packages/dtp/dto && pnpm test` / `npx tsc --noEmit` | ✅ **16 files / 138 tests PASS**, tsc exit 0 |
+| CTS 무변경 | `git diff --name-only 8f254e7..HEAD -- apps/cts packages/cts` / `git diff --name-only -- apps/cts packages/cts` | ✅ 출력 0줄 |
+
 

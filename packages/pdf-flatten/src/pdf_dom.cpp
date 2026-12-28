@@ -1,5 +1,7 @@
 #include "pdf_dom.hpp"
 
+#include "dict_tools.hpp"
+
 #include <qpdf/Buffer.hh>
 #include <qpdf/QPDFPageDocumentHelper.hh>
 #include <qpdf/QPDFPageObjectHelper.hh>
@@ -77,8 +79,7 @@ bool KeyEqualsName(QPDFObjectHandle dict, const char* key, const char* name) {
 
 void ScrubExtGStateHandle(QPDFObjectHandle gs) {
   if (!gs.isDictionary()) return;
-  for (const char* key : {"/ca", "/CA", "/BM", "/SMask", "/HTP", "/AIS",
-                          "/TK", "/TR", "/TR2", "/HT", "/RI"}) {
+  for (const char* key : kForbiddenExtGStateKeys) {
     if (gs.hasKey(key)) {
       gs.removeKey(key);
     }
@@ -306,6 +307,44 @@ void PdfDom::ScrubTransparencyStructures() {
   if (!qpdf_) return;
   std::set<QPDFObjGen> visited;
   ScrubObjectRecursive(qpdf_->getRoot(), &visited);
+}
+
+std::vector<uint8_t> ExtractOutputIntentIccProfile(
+    const std::vector<uint8_t>& pdf_bytes) {
+  if (pdf_bytes.empty()) return {};
+  try {
+    QPDF qpdf;
+    qpdf.processMemoryFile(
+        "memory.pdf", reinterpret_cast<const char*>(pdf_bytes.data()),
+        pdf_bytes.size(), "");
+    if (qpdf.isEncrypted()) return {};
+    QPDFObjectHandle root = qpdf.getRoot();
+    if (!root.isDictionary() || !root.hasKey("/OutputIntents")) return {};
+    QPDFObjectHandle intents = root.getKey("/OutputIntents");
+    if (!intents.isArray()) return {};
+    const int n = intents.getArrayNItems();
+    for (int i = 0; i < n; ++i) {
+      QPDFObjectHandle item = intents.getArrayItem(i);
+      if (!item.isDictionary()) continue;
+      QPDFObjectHandle s = item.getKey("/S");
+      if (!s.isName() || s.getName() != "/GTS_PDFX") continue;
+      if (!item.hasKey("/DestOutputProfile")) continue;
+      QPDFObjectHandle profile = item.getKey("/DestOutputProfile");
+      if (!profile.isStream()) continue;
+      std::shared_ptr<Buffer> data = profile.getStreamData(qpdf_dl_all);
+      if (!data || data->getSize() < 128) continue;
+      std::vector<uint8_t> out(data->getBuffer(),
+                               data->getBuffer() + data->getSize());
+      if (out[36] != 'a' || out[37] != 'c' || out[38] != 's' ||
+          out[39] != 'p') {
+        return {};
+      }
+      return out;
+    }
+  } catch (...) {
+    return {};
+  }
+  return {};
 }
 
 bool PdfDom::NeedsDomNormalization(const std::vector<uint8_t>& bytes) {

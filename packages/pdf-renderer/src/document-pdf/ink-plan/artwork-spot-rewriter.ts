@@ -27,6 +27,7 @@ import {
   PDFRef,
 } from 'pdf-lib';
 import {
+  PDF_PROCESS_COLORANT_NAMES,
   type CMYKColor,
   type LabColor,
   type SpotAlternateSpec,
@@ -74,9 +75,6 @@ export type ArtworkSpotRewriteResult = {
 /* ------------------------------------------------------------------ */
 /* Internal constants                                                   */
 /* ------------------------------------------------------------------ */
-
-/** Standard CMYK process colourant names (PDF 1.6 §4.5.5). */
-const PROCESS_NAMES: ReadonlySet<string> = new Set(['Cyan', 'Magenta', 'Yellow', 'Black']);
 
 /** Canonical process colourant order used for `/PrintingOrder` and NChannel spaces. */
 const PROCESS_ORDER: readonly string[] = ['Cyan', 'Magenta', 'Yellow', 'Black'];
@@ -615,7 +613,7 @@ const prefetchSeparationLab = (
   name: string,
   force: boolean,
 ): void => {
-  if (PROCESS_NAMES.has(name)) return;
+  if (PDF_PROCESS_COLORANT_NAMES.has(name)) return;
   const canonical = state.inkPlan.aliasMap.get(name) ?? name;
   const def = state.inkPlan.canonicalSeparations.get(canonical);
   if (def === undefined || def.alternate.model !== 'lab' || def.cmyk !== undefined) return;
@@ -800,7 +798,7 @@ const computeDeviceNRebuild = async (
   };
 
   const classified: Classified[] = names.map((name) => {
-    if (PROCESS_NAMES.has(name)) return { kind: 'process', canonical: name, name };
+    if (PDF_PROCESS_COLORANT_NAMES.has(name)) return { kind: 'process', canonical: name, name };
     const canonical = state.inkPlan.aliasMap.get(name) ?? name;
     if (state.inkPlan.processConvertedSpots.has(canonical)) {
       return { kind: 'absorbed', canonical, name };

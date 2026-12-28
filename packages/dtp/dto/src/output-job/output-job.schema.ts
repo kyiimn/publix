@@ -1,12 +1,5 @@
 import { z } from "zod";
-import {
-  PDF_RESERVED_SPOT_NAMES,
-  SYSTEM_SWATCH_BLACK,
-  SYSTEM_SWATCH_NONE,
-  SYSTEM_SWATCH_PAPER,
-  SYSTEM_SWATCH_REGISTRATION,
-  isValidHttpUrl,
-} from "@publix/core";
+import { FORBIDDEN_ALIAS_TARGETS, isValidHttpUrl } from "@publix/core";
 import {
   PDFX1A_FLATTEN_DPI_RANGE_MESSAGE,
   PDFX1A_FLATTEN_QUALITY_RANGE_MESSAGE,
@@ -30,15 +23,6 @@ export const exportPrintMarksSchema = z
     useRegistrationMarks: z.boolean().optional(),
   })
   .strict();
-
-/** Ink alias targets that are non-ink system swatches or PDF reserved names. */
-const FORBIDDEN_ALIAS_TARGETS: ReadonlySet<string> = new Set<string>([
-  SYSTEM_SWATCH_NONE,
-  SYSTEM_SWATCH_PAPER,
-  SYSTEM_SWATCH_REGISTRATION,
-  SYSTEM_SWATCH_BLACK,
-  ...Array.from(PDF_RESERVED_SPOT_NAMES),
-]);
 
 /** Per-ink Ink Manager override accepted in async PDF export options. */
 export const inkOverrideSchema = z

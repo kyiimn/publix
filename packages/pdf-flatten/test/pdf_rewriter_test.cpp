@@ -1,6 +1,8 @@
 #include "../src/pdf_rewriter.cpp"
 
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -11,6 +13,55 @@ namespace {
 int fail(const char* message) {
   std::cerr << "pdf_rewriter_test: " << message << "\n";
   return 1;
+}
+
+std::vector<uint8_t> BuildIccPdf(const std::vector<uint8_t>& icc,
+                                 bool include_intent = true,
+                                 bool gts_pdfx = true) {
+  std::string out = "%PDF-1.4\n";
+  std::vector<size_t> offs = {0};
+  auto add_obj = [&](const std::string& body) {
+    offs.push_back(out.size());
+    out += std::to_string(offs.size() - 1) + " 0 obj\n" + body + "\nendobj\n";
+  };
+  const std::string content =
+      "q /CS_RGB cs 0.5 scn 0 0 100 100 re f Q\n";
+  const std::string page_res =
+      "<< /ColorSpace << /CS_RGB 7 0 R >> >>";
+  add_obj("<< /Type /Catalog /Pages 2 0 R" +
+          std::string(include_intent ? " /OutputIntents [5 0 R]" : "") +
+          " >>");
+  add_obj("<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+  add_obj("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+          "/Resources " + page_res + " /Contents 4 0 R >>");
+  add_obj("<< /Length " + std::to_string(content.size()) + " >>\nstream\n" +
+          content + "endstream");
+  add_obj("<< /Type /OutputIntent /S /" +
+          std::string(gts_pdfx ? "GTS_PDFX" : "GTS_PDFA") +
+          " /DestOutputProfile 6 0 R >>");
+  if (include_intent) {
+    std::string stream_body = "<< /N 4 /Length " +
+                              std::to_string(icc.size()) + " >>\nstream\n";
+    stream_body.append(reinterpret_cast<const char*>(icc.data()), icc.size());
+    stream_body += "\nendstream";
+    add_obj(stream_body);
+  } else {
+    add_obj("<< /Length 0 >>\nstream\nendstream");
+  }
+  add_obj("[/Separation /RgbSpot /DeviceRGB 8 0 R]");
+  add_obj("<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0] /C1 [1 0 0] /N 1 >>");
+  const size_t xref = out.size();
+  out += "xref\n0 " + std::to_string(offs.size()) + "\n";
+  out += "0000000000 65535 f \n";
+  for (size_t i = 1; i < offs.size(); ++i) {
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%010zu 00000 n \n", offs[i]);
+    out += buf;
+  }
+  out += "trailer\n<< /Size " + std::to_string(offs.size()) +
+         " /Root 1 0 R >>\nstartxref\n" + std::to_string(xref) +
+         "\n%%EOF\n";
+  return std::vector<uint8_t>(out.begin(), out.end());
 }
 
 }  // namespace
@@ -386,6 +437,179 @@ int main() {
     ScanIndirectRefs("[12 0 R]", mark);
     if (marked != std::vector<int>{12}) {
       return fail("ScanIndirectRefs rejected a bracketed reference");
+    }
+  }
+
+  {
+    // WU-P7-11: standalone forbidden color spaces and forbidden Indexed bases
+    // fail closed; allowed PDF/X-1a spaces pass through unchanged.
+    std::vector<Obj> objs;
+    std::string out;
+    std::string err;
+    for (const std::string& forbidden :
+         {std::string("[/ICCBased 5 0 R]"),
+          std::string("[/Lab << /WhitePoint [1 1 1] >>]"),
+          std::string("[/CalRGB << /WhitePoint [1 1 1] >>]"),
+          std::string("[/CalGray << /WhitePoint [1 1 1] >>]"),
+          std::string("[/Indexed [/ICCBased 5 0 R] 255 <00>]"),
+          std::string("[/Indexed /Lab 255 <00>]")}) {
+      out.clear();
+      err.clear();
+      if (NormalizeInlineColorSpaces(forbidden, &objs, nullptr, &out, &err)) {
+        return fail("standalone forbidden color space was accepted");
+      }
+      if (err.empty()) {
+        return fail("standalone forbidden color-space error was empty");
+      }
+    }
+    for (const std::string& allowed :
+         {std::string("[/DeviceCMYK]"),
+          std::string("[/DeviceGray]"),
+          std::string("[/Indexed /DeviceCMYK 1 <00000000000000FF>]"),
+          std::string("[/Separation /Spot /DeviceCMYK 5 0 R]")}) {
+      out.clear();
+      err.clear();
+      if (!NormalizeInlineColorSpaces(allowed, &objs, nullptr, &out, &err)) {
+        return fail("allowed color space was rejected");
+      }
+      if (out != allowed) {
+        return fail("allowed color space was modified");
+      }
+    }
+    Obj base_obj;
+    base_obj.oid = 30;
+    base_obj.gen = 0;
+    base_obj.dict = "[/CalRGB << /WhitePoint [1 1 1] >>]";
+    objs.push_back(base_obj);
+    out.clear();
+    err.clear();
+    if (NormalizeInlineColorSpaces("[/Indexed 30 0 R 255 <00>]", &objs,
+                                   nullptr, &out, &err)) {
+      return fail("indirect Indexed forbidden base was accepted");
+    }
+  }
+
+  {
+    // WU-P7-14/15: nchannel_mode composites non-separable CMYK process blends
+    // exactly and rasterizes non-separable spot objects.
+    auto mk_rect = [](double x0, double y0, double x1, double y1) {
+      PaintObj o;
+      o.subpaths = {{{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}};
+      return o;
+    };
+    std::vector<PaintObj> objs;
+    PaintObj backdrop = mk_rect(0, 0, 100, 100);
+    backdrop.space = Space::kCMYK;
+    backdrop.color = {0, 1, 1, 0};
+    backdrop.cmyk = {0, 1, 1, 0};
+    PaintObj source = mk_rect(50, 0, 150, 100);
+    source.space = Space::kCMYK;
+    source.color = {1, 0, 0, 0};
+    source.cmyk = {1, 0, 0, 0};
+    source.blend = Blend::kLuminosity;
+    PaintObj spot = mk_rect(200, 0, 210, 10);
+    spot.space = Space::kDeviceN;
+    spot.spot_name = "SpotX";
+    spot.color = {1};
+    spot.spot_tints["SpotX"] = 1;
+    objs.push_back(backdrop);
+    objs.push_back(source);
+    objs.push_back(spot);
+
+    const std::vector<Region> regions = FlattenRegions(objs, true);
+    const Region* overlap = nullptr;
+    for (const Region& r : regions) {
+      if (PointInRegion(r, Pt{75, 50})) {
+        overlap = &r;
+        break;
+      }
+    }
+    if (overlap == nullptr || !overlap->is_nchannel) {
+      return fail("nchannel face missing for non-separable CMYK blend");
+    }
+    const double expected_my = 3.0 / 7.0;
+    if (std::fabs(overlap->cmyk[0]) > 1e-9 ||
+        std::fabs(overlap->cmyk[1] - expected_my) > 1e-9 ||
+        std::fabs(overlap->cmyk[2] - expected_my) > 1e-9 ||
+        std::fabs(overlap->cmyk[3]) > 1e-9) {
+      return fail("nchannel non-separable CMYK blend was degraded to Normal");
+    }
+
+    for (PaintObj& o : objs) {
+      if (o.space == Space::kDeviceN) o.blend = Blend::kHue;
+    }
+    if (!FlattenRegions(objs, true).empty()) {
+      return fail("non-separable spot object was not rejected for raster fallback");
+    }
+    if (!IsNonSeparableBlend(Blend::kLuminosity) ||
+        IsNonSeparableBlend(Blend::kMultiply)) {
+      return fail("IsNonSeparableBlend classified modes incorrectly");
+    }
+  }
+
+  {
+    // WU-P7-12: embedded OutputIntent ICC extraction and --icc priority.
+    std::ifstream f(std::string(PDF_FLATTEN_ICC_DIR) + "/ISOcoated_v2_eci.icc",
+                    std::ios::binary);
+    std::vector<uint8_t> icc((std::istreambuf_iterator<char>(f)),
+                             std::istreambuf_iterator<char>());
+    if (icc.size() < 128) {
+      return fail("failed to read bundled ICC for OutputIntent test");
+    }
+    const std::vector<uint8_t> pdf_with_icc = BuildIccPdf(icc);
+    if (ExtractOutputIntentIccProfile(pdf_with_icc) != icc) {
+      return fail("embedded OutputIntent ICC was not extracted");
+    }
+    if (!ExtractOutputIntentIccProfile(BuildIccPdf(icc, false)).empty()) {
+      return fail("missing OutputIntent returned an ICC profile");
+    }
+    if (!ExtractOutputIntentIccProfile(BuildIccPdf(icc, true, false)).empty()) {
+      return fail("non-GTS_PDFX OutputIntent ICC was extracted");
+    }
+    std::vector<uint8_t> bad_icc = icc;
+    bad_icc[36] = 'x';
+    if (!ExtractOutputIntentIccProfile(BuildIccPdf(bad_icc)).empty()) {
+      return fail("invalid ICC header was extracted");
+    }
+
+    FlattenOptions opts;
+    opts.dpi = 72.0f;
+    const FlattenReport embedded = RewriteConstantFill(pdf_with_icc, opts);
+    if (!embedded.ok || embedded.bytes.empty()) {
+      return fail("embedded OutputIntent ICC flatten failed");
+    }
+    FlattenOptions bad_override = opts;
+    bad_override.icc_path = "/nonexistent/publix-icc.icc";
+    const FlattenReport explicit_bad =
+        RewriteConstantFill(pdf_with_icc, bad_override);
+    if (explicit_bad.ok) {
+      return fail("explicit invalid --icc fell back to embedded OutputIntent");
+    }
+    const FlattenReport bundled =
+        RewriteConstantFill(BuildIccPdf(icc, false), opts);
+    if (!bundled.ok || bundled.bytes.empty()) {
+      return fail("bundled ICC fallback failed");
+    }
+    // Explicit valid ICC takes precedence over a different embedded profile.
+    const std::string other_icc_path =
+        std::string(PDF_FLATTEN_ICC_DIR) +
+        "/../../apps/cts/pdf-gen/icc/JapanColor2001Coated.icc";
+    std::ifstream of(other_icc_path, std::ios::binary);
+    std::vector<uint8_t> other_icc((std::istreambuf_iterator<char>(of)),
+                                   std::istreambuf_iterator<char>());
+    if (other_icc.size() >= 128) {
+      const std::vector<uint8_t> pdf_other = BuildIccPdf(other_icc);
+      const FlattenReport embedded_other =
+          RewriteConstantFill(pdf_other, opts);
+      FlattenOptions explicit_valid = opts;
+      explicit_valid.icc_path =
+          std::string(PDF_FLATTEN_ICC_DIR) + "/ISOcoated_v2_eci.icc";
+      const FlattenReport explicit_result =
+          RewriteConstantFill(pdf_other, explicit_valid);
+      if (!embedded_other.ok || !explicit_result.ok ||
+          embedded_other.bytes == explicit_result.bytes) {
+        return fail("explicit valid ICC did not override embedded OutputIntent");
+      }
     }
   }
 

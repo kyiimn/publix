@@ -8,10 +8,17 @@
 #ifndef PDF_FLATTEN_DICT_TOOLS_HPP_
 #define PDF_FLATTEN_DICT_TOOLS_HPP_
 
+#include <array>
 #include <string>
 #include <string_view>
 
 namespace pdf_flatten {
+
+/// ExtGState keys forbidden in PDF/X-1a (transparency, transfer/rendering intent).
+inline constexpr std::array<const char*, 11> kForbiddenExtGStateKeys = {
+    "/ca", "/CA", "/BM", "/SMask", "/HTP", "/AIS",
+    "/TK", "/TR", "/TR2", "/HT", "/RI",
+};
 
 /// True for the PDF whitespace code points (PDF 1.3 §3.2.2):
 /// NUL, HT, LF, FF, CR, SP.

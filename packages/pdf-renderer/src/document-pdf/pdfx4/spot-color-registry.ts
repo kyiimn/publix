@@ -8,6 +8,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import { PDF_PROCESS_COLORANT_NAMES, PDF_RESERVED_SPOT_NAMES } from '@publix/core';
 import { formatErrorMessage } from '@publix/dto';
 import { getIccColorSpaceChannelCount, getIccProfileId, inspectIccProfile } from '@publix/imaging';
 import type { RuleNode, RuleViolation } from './rules.js';
@@ -39,8 +40,6 @@ export const createSpotColorRegistry = (): SpotColorRegistryState => ({
   unavailableStreamCounter: 0,
 });
 
-const RESERVED_SPOT_NAMES = new Set(['All', 'None']);
-
 const DISCOURAGED_SPOT_NAMES = new Set([
   'red', 'green', 'blue', 'gray', 'grey',
   'cyan', 'magenta', 'yellow', 'black',
@@ -48,9 +47,6 @@ const DISCOURAGED_SPOT_NAMES = new Set([
   'process gray', 'process grey', 'process red', 'process green', 'process blue',
   '시안', '청록', '마젠타', '자홍', '옐로우', '노랑', '노란', '검정', '흑색', '회색', '빨강', '초록', '파랑',
 ]);
-
-/** PDF 1.6 §4.5.5 standard process colorant names for CMYK printing. */
-const PROCESS_COLORANT_NAMES = new Set(['Cyan', 'Magenta', 'Yellow', 'Black']);
 
 /**
  * Checks whether a rule-node tree contains any stream lacking `decodedBytes`.
@@ -224,9 +220,9 @@ export const registerSpotColorSeparation = (
     input,
     `Spot colour "${input.name}" alternateSpace is RGB`,
   );
-  if (RESERVED_SPOT_NAMES.has(input.name)) return violations;
+  if (PDF_RESERVED_SPOT_NAMES.has(input.name)) return violations;
 
-  const isStandardProcessInDeviceN = input.isDeviceNColorant === true && PROCESS_COLORANT_NAMES.has(input.name);
+  const isStandardProcessInDeviceN = input.isDeviceNColorant === true && PDF_PROCESS_COLORANT_NAMES.has(input.name);
   if (!isStandardProcessInDeviceN && DISCOURAGED_SPOT_NAMES.has(input.name.trim().toLowerCase())) {
     state.warnings.push({
       name: input.name,
@@ -547,9 +543,9 @@ export const checkDeviceNColorSpace = (
     });
   }
   const nonProcessNames = input.names.filter(
-    (name) => !PROCESS_COLORANT_NAMES.has(name) && !RESERVED_SPOT_NAMES.has(name),
+    (name) => !PDF_PROCESS_COLORANT_NAMES.has(name) && !PDF_RESERVED_SPOT_NAMES.has(name),
   );
-  const processNamesInSpace = input.names.filter((name) => PROCESS_COLORANT_NAMES.has(name));
+  const processNamesInSpace = input.names.filter((name) => PDF_PROCESS_COLORANT_NAMES.has(name));
 
   const colorantsNode = entries?.get('Colorants');
   const colorantsEntries = colorantsNode !== undefined && colorantsNode.kind === 'dict'
@@ -587,7 +583,7 @@ export const checkDeviceNColorSpace = (
           ...input.checkNameRaw(colorantsRawKeys?.get(name) ?? name, `${input.location}/Colorants/${name}`, 'R-FONT-NAME').violations,
         );
       }
-      if (RESERVED_SPOT_NAMES.has(name)) {
+      if (PDF_RESERVED_SPOT_NAMES.has(name)) {
         violations.push({
           ruleId: 'R-CS-DEVICEN',
           message: `DeviceN Colorants must not define reserved colourant name "${name}"`,

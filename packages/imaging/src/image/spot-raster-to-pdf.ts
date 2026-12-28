@@ -16,7 +16,7 @@
 import { promises as fs } from 'node:fs';
 import { PDFDocument, PDFName } from 'pdf-lib';
 import type { PDFPage, PDFRef } from 'pdf-lib';
-import { createLogger, isFileValid, quietUnlinkAsync } from '@publix/core';
+import { PDF_PROCESS_COLORANT_NAMES, createLogger, isFileValid, quietUnlinkAsync } from '@publix/core';
 import type { CMYKColor, LabColor, SpotAlternateSpec } from '@publix/core';
 import {
   transformLabPlanesToCmykWithIcc,
@@ -46,9 +46,6 @@ const DEFAULT_DPI = 72;
 
 /** Standard CMYK process colourant count. */
 const CMYK_PLANES = 4;
-
-/** Standard CMYK process colourant names (PDF 1.6 §4.5.5). */
-const PROCESS_NAMES: readonly string[] = ['Cyan', 'Magenta', 'Yellow', 'Black'];
 
 /* ------------------------------------------------------------------ */
 /* Public types                                                        */
@@ -519,7 +516,7 @@ const embedRasterImage = async (
     });
 
     sampleBytes = buildInterleavedSamples(orderedPlanes, bpc, alpha?.data, unpremultiply);
-    const printingOrder = hasProcess ? [...PROCESS_NAMES, ...spotNames] : [...spotNames];
+    const printingOrder = hasProcess ? [...Array.from(PDF_PROCESS_COLORANT_NAMES), ...spotNames] : [...spotNames];
     colorSpace = buildDeviceNColorSpace(doc, factory, resolved, printingOrder);
   }
 

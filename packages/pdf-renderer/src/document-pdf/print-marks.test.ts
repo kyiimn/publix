@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { afterAll, describe, expect, it } from 'vitest';
-import { PDFArray, PDFDocument, PDFRawStream } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import type { DocumentData } from 'layout-element/engine';
 import { extractPostData } from './extract-post-data.js';
 import { renderPdf } from './render-pdf.js';
@@ -12,6 +12,7 @@ import {
   PRINT_MARK_MARGIN_PT,
   PRINT_MARK_OFFSET_PT,
   PRINT_MARK_LENGTH_PT,
+  drawPrintMarks,
   type PrintMarksOptions,
 } from './print-marks.js';
 import type { FontEntry } from './types.js';
@@ -388,5 +389,36 @@ describe('인쇄 재단선(Crop Marks) 및 도련선(Bleed Marks)', () => {
     expect(clipIdx).toBeGreaterThan(-1);
     expect(clipOpIdx).toBeGreaterThan(clipIdx);
     expect(markIdx).toBeGreaterThan(clipOpIdx);
+  });
+});
+
+
+describe('drawPrintMarks — registration fallback registry profile', () => {
+  it('PM-9 — fallback registration registry accepts pdfx1a and pdfx4 profiles', async () => {
+    for (const profile of ['pdfx1a', 'pdfx4'] as const) {
+      const pdfDoc = await PDFDocument.create();
+      const page = pdfDoc.addPage([200, 200]);
+      drawPrintMarks({
+        page,
+        widthMm: 50,
+        heightMm: 50,
+        bleedMm: { left: 0, top: 0, right: 0, bottom: 0 },
+        markMarginPt: 10,
+        cropMarks: true,
+        bleedMarks: false,
+        useRegistrationColorSpace: true,
+        targetColorSpace: 'CMYK',
+        profile,
+      });
+      const cs = page.node.Resources()?.lookup(PDFName.of('ColorSpace'), PDFDict);
+      expect(cs).toBeInstanceOf(PDFDict);
+      const entries = cs ? Array.from(cs.entries()) : [];
+      expect(entries).toHaveLength(1);
+      const sepRef = entries[0]?.[1];
+      expect(sepRef).toBeDefined();
+      const sepArray = pdfDoc.context.lookup(sepRef!, PDFArray);
+      expect(sepArray.lookup(0, PDFName).decodeText()).toBe('Separation');
+      expect(sepArray.lookup(1, PDFName).decodeText()).toBe('All');
+    }
   });
 });

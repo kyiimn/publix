@@ -152,6 +152,27 @@ double BlendChannel(double cb, double cs, Blend mode);
 std::vector<double> BlendColor(const std::vector<double>& cb,
                                const std::vector<double>& cs, Blend mode);
 
+/// True for ISO 32000-1 Table 137 non-separable blend modes
+/// (Hue/Saturation/Color/Luminosity).
+bool IsNonSeparableBlend(Blend blend);
+
+/// Composites a non-separable blend colour onto `backdrop` in place.
+///
+/// For subtractive CMYK backdrops (`is_cmyk` true), the first three channels
+/// are complemented to additive RGB before blending and inverted back. Alpha
+/// interpolation is applied to the three colour channels; for CMYK Luminosity
+/// the K channel is also interpolated from `source[3]`.
+///
+/// @param backdrop Backdrop channels (3 for RGB, 4 for CMYK), mutated in place.
+/// @param source   Source channels (at least 3; 4 when CMYK).
+/// @param channels Number of backdrop channels.
+/// @param alpha    0..1 source alpha.
+/// @param blend    Non-separable blend mode.
+/// @param is_cmyk  True when channels are DeviceCMYK.
+void CompositeNonSeparableColor(double* backdrop, const double* source,
+                                size_t channels, double alpha, Blend blend,
+                                bool is_cmyk);
+
 /// Tests whether a point lies inside an atomic region's polygon.
 ///
 /// Uses the non-zero winding rule, matching `PointInPoly`.

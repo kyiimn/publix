@@ -266,6 +266,23 @@ export const generateBookPdf = async (
     });
   };
 
+  let bookInkManager: InkManagerConfig | undefined;
+  let styleSourceInkManager: InkManagerConfig | undefined;
+  for (const entry of book.documents) {
+    const sourceDoc = docsById.get(entry.id);
+    if (sourceDoc === undefined) continue;
+    if (entry.id === book.styleSourceDocumentId) {
+      styleSourceInkManager = mergeInkManagers(styleSourceInkManager, sourceDoc.inkManager);
+      continue;
+    }
+    if (!isRendered(entry.id)) continue;
+    bookInkManager = mergeInkManagers(bookInkManager, sourceDoc.inkManager);
+  }
+  const mergedInkManager = mergeInkManagers(
+    mergeInkManagers(bookInkManager, styleSourceInkManager),
+    input.inkManager,
+  );
+
   const pages = (async function* (): AsyncGenerator<PagePostData | ExtractedSpreadRecord> {
     if (totalDocs === 0) {
       reportProgress();
@@ -314,6 +331,7 @@ export const generateBookPdf = async (
             result.effectivePageNumbers,
           ),
           ...(input.outputMode !== undefined && { outputMode: input.outputMode }),
+          ...(mergedInkManager !== undefined && { inkManager: mergedInkManager }),
         };
         const preparedColorSet = await resolveColorSet(preparedDoc.colors, undefined, loadColors);
         const pageCountText =
@@ -510,23 +528,6 @@ export const generateBookPdf = async (
   // book-wide ink plan, then re-yield the buffered records to `renderPdf`.
   const bufferedPages: (PagePostData | ExtractedSpreadRecord)[] = [];
   for await (const record of pages) bufferedPages.push(record);
-
-  let bookInkManager: InkManagerConfig | undefined;
-  let styleSourceInkManager: InkManagerConfig | undefined;
-  for (const entry of book.documents) {
-    const sourceDoc = docsById.get(entry.id);
-    if (sourceDoc === undefined) continue;
-    if (entry.id === book.styleSourceDocumentId) {
-      styleSourceInkManager = mergeInkManagers(styleSourceInkManager, sourceDoc.inkManager);
-      continue;
-    }
-    if (!isRendered(entry.id)) continue;
-    bookInkManager = mergeInkManagers(bookInkManager, sourceDoc.inkManager);
-  }
-  const mergedInkManager = mergeInkManagers(
-    mergeInkManagers(bookInkManager, styleSourceInkManager),
-    input.inkManager,
-  );
 
   const spotColorPolicy: 'preserve' | 'convert-to-process' = input.pdfx !== undefined || input.pdfx1a !== undefined
     ? (input.pdfx?.spotColorPolicy ?? input.pdfx1a?.spotColorPolicy ?? 'convert-to-process')

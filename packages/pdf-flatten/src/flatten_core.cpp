@@ -669,6 +669,37 @@ std::vector<double> BlendColor(const std::vector<double> &cb,
   }
 }
 
+bool IsNonSeparableBlend(Blend blend) {
+  return blend == Blend::kHue || blend == Blend::kSaturation ||
+         blend == Blend::kColor || blend == Blend::kLuminosity;
+}
+
+void CompositeNonSeparableColor(double *backdrop, const double *source,
+                                size_t channels, double alpha, Blend blend,
+                                bool is_cmyk) {
+  if (backdrop == nullptr || source == nullptr || channels < 3) return;
+  std::vector<double> cb3 = {backdrop[0], backdrop[1], backdrop[2]};
+  std::vector<double> cs3 = {source[0], source[1], source[2]};
+  if (is_cmyk) {
+    for (size_t i = 0; i < 3; ++i) {
+      cb3[i] = 1.0 - cb3[i];
+      cs3[i] = 1.0 - cs3[i];
+    }
+  }
+  std::vector<double> b3 = BlendColor(cb3, cs3, blend);
+  if (is_cmyk) {
+    for (size_t i = 0; i < 3; ++i) {
+      b3[i] = 1.0 - b3[i];
+    }
+  }
+  for (size_t i = 0; i < 3; ++i) {
+    backdrop[i] = (1.0 - alpha) * backdrop[i] + alpha * b3[i];
+  }
+  if (is_cmyk && channels >= 4 && blend == Blend::kLuminosity) {
+    backdrop[3] = (1.0 - alpha) * backdrop[3] + alpha * source[3];
+  }
+}
+
 bool PointInPolyEvenOdd(const Pt &p,
                         const std::vector<std::vector<Pt>> &subpaths) {
   int crossings = 0;
@@ -797,9 +828,7 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
     }
   }
   for (const PaintObj &o : *eff_objects) {
-    if ((space == Space::kDeviceN || nchannel_mode) &&
-        (o.blend == Blend::kHue || o.blend == Blend::kSaturation ||
-         o.blend == Blend::kColor || o.blend == Blend::kLuminosity)) {
+    if (o.space == Space::kDeviceN && IsNonSeparableBlend(o.blend)) {
       return {}; // non-separable blend on a spot tint is undefined — rasterize
     }
   }
@@ -840,20 +869,27 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
         const bool is_spot_obj = (o.space == Space::kDeviceN);
         const bool devicen_has_process = is_spot_obj && o.has_process;
         // Process channels C, M, Y, K.
-        for (size_t i = 0; i < 4; ++i) {
-          const bool specified = !is_spot_obj || devicen_has_process;
-          if (o.overprint && !specified) {
-            continue;
+        const bool process_specified = !is_spot_obj || devicen_has_process;
+        if (IsNonSeparableBlend(o.blend) && !o.overprint &&
+            process_specified) {
+          CompositeNonSeparableColor(cmyk.data(), o.cmyk.data(), 4, o.alpha,
+                                     o.blend, /*is_cmyk=*/true);
+        } else {
+          for (size_t i = 0; i < 4; ++i) {
+            const bool specified = process_specified;
+            if (o.overprint && !specified) {
+              continue;
+            }
+            const double cs = specified ? o.cmyk[i] : 0.0;
+            if (o.overprint && specified && o.overprint_mode == 1 && cs == 0.0) {
+              continue;
+            }
+            const double cb = cmyk[i];
+            const double b =
+                o.overprint ? cs
+                            : (1.0 - BlendChannel(1.0 - cb, 1.0 - cs, o.blend));
+            cmyk[i] = (1.0 - o.alpha) * cb + o.alpha * b;
           }
-          const double cs = specified ? o.cmyk[i] : 0.0;
-          if (o.overprint && specified && o.overprint_mode == 1 && cs == 0.0) {
-            continue;
-          }
-          const double cb = cmyk[i];
-          const double b =
-              o.overprint ? cs
-                          : (1.0 - BlendChannel(1.0 - cb, 1.0 - cs, o.blend));
-          cmyk[i] = (1.0 - o.alpha) * cb + o.alpha * b;
         }
         // Named spot channels.
         for (const std::string &sn : spot_names) {
@@ -880,30 +916,9 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
       const size_t n = std::min(c.size(), o.color.size());
       const bool subtractive =
           (space == Space::kCMYK || space == Space::kDeviceN);
-      const bool nonsep =
-          (o.blend == Blend::kHue || o.blend == Blend::kSaturation ||
-           o.blend == Blend::kColor || o.blend == Blend::kLuminosity);
-      if (nonsep && !o.overprint && n >= 3) {
-        const bool cmyk = (space == Space::kCMYK);
-        std::vector<double> cb3(c.begin(), c.begin() + 3);
-        std::vector<double> cs3(o.color.begin(), o.color.begin() + 3);
-        if (cmyk) {
-          for (size_t i = 0; i < 3; ++i) {
-            cb3[i] = 1.0 - cb3[i];
-            cs3[i] = 1.0 - cs3[i];
-          }
-        }
-        std::vector<double> b3 = BlendColor(cb3, cs3, o.blend);
-        if (cmyk) {
-          for (size_t i = 0; i < 3; ++i)
-            b3[i] = 1.0 - b3[i];
-        }
-        for (size_t i = 0; i < 3; ++i) {
-          c[i] = (1.0 - o.alpha) * c[i] + o.alpha * b3[i];
-        }
-        if (cmyk && n >= 4 && o.blend == Blend::kLuminosity) {
-          c[3] = (1.0 - o.alpha) * c[3] + o.alpha * o.color[3];
-        }
+      if (IsNonSeparableBlend(o.blend) && !o.overprint && n >= 3) {
+        CompositeNonSeparableColor(c.data(), o.color.data(), n, o.alpha,
+                                   o.blend, space == Space::kCMYK);
         continue;
       }
       for (size_t i = 0; i < n; ++i) {

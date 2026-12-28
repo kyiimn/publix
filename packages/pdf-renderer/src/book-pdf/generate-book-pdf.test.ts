@@ -1144,3 +1144,65 @@ describe('generateBookPdf — 북 통합 PDF', () => {
     expect(pdfText).not.toContain('/SpotB');
   });
 });
+
+describe('generateBookPdf — Ink Manager merge before extraction', () => {
+  const makeOverprintBookDoc = (id: string): DocumentData => ({
+    id,
+    width: PAGE_W,
+    height: PAGE_H,
+    columns: 1,
+    gap: 0,
+    paragraphStyle: { lineGap: 1.25 },
+    textStyle: { fontFamily: 'Myoungjo', fontSize: 4, color: 'K100' },
+    colors: COLOR_SET,
+    pages: [makePage(`${id}-p0`, [textFrame(`${id}-f`, `${id}-tf`, 'K')])],
+  });
+  const makeInkBook = (d1: DocumentData, d2: DocumentData) => {
+    const docs = new Map<string, DocumentData>([
+      ['d1', d1],
+      ['d2', d2],
+    ]);
+    const book: BookData = {
+      id: 'book-overprint-merge',
+      name: 'overprint merge book',
+      documents: [
+        { id: 'd1', title: 'D1', sourceRef: 'd1' },
+        { id: 'd2', title: 'D2', sourceRef: 'd2' },
+      ],
+      styleSourceDocumentId: 'd1',
+    };
+    const dataSource: BookDataSourceAdapter = {
+      loadBook: async () => book,
+      loadDocument: async (entry) => docs.get(entry.id) ?? null,
+    };
+    return dataSource;
+  };
+
+  it('applies style source overprintBlack100=false to chapter extraction', async () => {
+    const baseline = await generateBookPdf({
+      dataSource: makeInkBook(makeOverprintBookDoc('d1'), makeOverprintBookDoc('d2')),
+      resourceProvider: createProvider(),
+      documentUids: ['d2'],
+    });
+    expect(fs.readFileSync(baseline.pdfPath).toString('latin1')).toContain('/op true');
+
+    const d1 = makeOverprintBookDoc('d1');
+    d1.inkManager = { overprintBlack100: false };
+    const disabled = await generateBookPdf({
+      dataSource: makeInkBook(d1, makeOverprintBookDoc('d2')),
+      resourceProvider: createProvider(),
+      documentUids: ['d2'],
+    });
+    expect(fs.readFileSync(disabled.pdfPath).toString('latin1')).not.toContain('/op true');
+  });
+
+  it('applies input defaultOverprintMode=0 to chapter extraction', async () => {
+    const result = await generateBookPdf({
+      dataSource: makeInkBook(makeOverprintBookDoc('d1'), makeOverprintBookDoc('d2')),
+      resourceProvider: createProvider(),
+      documentUids: ['d2'],
+      inkManager: { defaultOverprintMode: 0 },
+    });
+    expect(fs.readFileSync(result.pdfPath).toString('latin1')).toContain('/OPM 0');
+  });
+});

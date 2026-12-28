@@ -35,3 +35,99 @@ describe('resolveColorSet — 색 우선순위 (S5·S6, §8.1)', () => {
     expect(loadFromDb).toHaveBeenCalledTimes(1);
   });
 });
+
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { DocumentData } from 'layout-element/engine';
+import type { PdfResourceProvider } from '../adapters/book-data-source.adapter.js';
+import { generateDocumentPdf } from './generate-document-pdf.js';
+import type { FontEntry } from './types.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const FONT_ENTRY: FontEntry = {
+  family: 'Myoungjo',
+  base64Data: readFileSync(
+    resolve(__dirname, '../../../../packages/layout-element/examples/fonts/KMIBMyoungjo.ttf'),
+  ).toString('base64'),
+};
+const K100_COLORS = { K100: { c: 0, m: 0, y: 0, k: 255 } };
+const OVERPRINT_PROVIDER: PdfResourceProvider = {
+  loadFonts: async () => [FONT_ENTRY],
+  loadColors: async () => K100_COLORS,
+  resolveWorkImage: async () => null,
+  resolveOriginalImage: async () => null,
+};
+
+const makeK100TextDoc = (textStyle?: { colorOverprint?: boolean }): DocumentData => ({
+  id: 'doc-overprint',
+  width: 100,
+  height: 100,
+  columns: 1,
+  gap: 0,
+  paragraphStyle: { lineGap: 1.25 },
+  textStyle: { fontFamily: 'Myoungjo', fontSize: 4, color: 'K100' },
+  colors: K100_COLORS,
+  pages: [{
+    id: 'p1',
+    width: 100,
+    height: 100,
+    columns: 1,
+    gap: 0,
+    paragraphStyle: { lineGap: 1.25 },
+    textStyle: { fontFamily: 'Myoungjo', fontSize: 4, color: 'K100' },
+    children: [{
+      id: 'f1',
+      type: 'frame',
+      position: 'absolute',
+      left: 10,
+      top: 10,
+      width: 80,
+      height: 30,
+      children: {
+        id: 'tf1',
+        type: 'text-frame',
+        content: 'K',
+        ...(textStyle !== undefined && { textStyle }),
+      },
+    }],
+  }],
+});
+
+describe('generateDocumentPdf — Ink Manager merge before extraction', () => {
+  it('applies input overprintBlack100=false before extractPostData', async () => {
+    const base = await generateDocumentPdf({
+      pageData: makeK100TextDoc(),
+      provider: OVERPRINT_PROVIDER,
+    });
+    expect(readFileSync(base.pdfPath).toString('latin1')).toContain('/op true');
+
+    const disabled = await generateDocumentPdf({
+      pageData: makeK100TextDoc(),
+      provider: OVERPRINT_PROVIDER,
+      inkManager: { overprintBlack100: false },
+    });
+    const text = readFileSync(disabled.pdfPath).toString('latin1');
+    expect(text).not.toContain('/op true');
+  });
+
+  it('applies input defaultOverprintMode=0 before extractPostData', async () => {
+    const result = await generateDocumentPdf({
+      pageData: makeK100TextDoc(),
+      provider: OVERPRINT_PROVIDER,
+      inkManager: { defaultOverprintMode: 0 },
+    });
+    expect(readFileSync(result.pdfPath).toString('latin1')).toContain('/OPM 0');
+  });
+
+  it('preserves explicit element overprint while applying defaultOverprintMode', async () => {
+    const result = await generateDocumentPdf({
+      pageData: makeK100TextDoc({ colorOverprint: true }),
+      provider: OVERPRINT_PROVIDER,
+      inkManager: { overprintBlack100: false, defaultOverprintMode: 0 },
+    });
+    const text = readFileSync(result.pdfPath).toString('latin1');
+    expect(text).toContain('/op true');
+    expect(text).toContain('/OPM 0');
+  });
+});

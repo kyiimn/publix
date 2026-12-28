@@ -232,6 +232,15 @@ export const PDF_PROCESS_COLORANT_NAMES: ReadonlySet<string> = new Set([
 /** Maximum colorant channels allowed in a DeviceN / mixed-ink swatch. */
 export const MAX_DEVICEN_CHANNELS = 16;
 
+/** Ink Manager `aliasTo` targets that are reserved system swatches or PDF reserved spot names. */
+export const FORBIDDEN_ALIAS_TARGETS: ReadonlySet<string> = new Set<string>([
+  SYSTEM_SWATCH_NONE,
+  SYSTEM_SWATCH_PAPER,
+  SYSTEM_SWATCH_REGISTRATION,
+  SYSTEM_SWATCH_BLACK,
+  ...Array.from(PDF_RESERVED_SPOT_NAMES),
+]);
+
 /**
  * Type guard distinguishing a legacy plain CMYK entry (`{ c, m, y, k }`)
  * from the discriminated swatch objects introduced for spot colors.

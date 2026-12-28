@@ -4,6 +4,10 @@
  * CMYK values in this project use the range **0–255** (not 0–100%).
  * RGB values are always 0–255 as is standard for CSS hex colors.
  *
+ * 화면 CSS 미리보기 전용 공식이며 인쇄 출력 색변환에는 사용하지 않는다.
+ * 수식은 `packages/layout-element/src/engine/color-conversion.ts`와 동일한
+ * 표준 화면 미리보기 계약을 따른다.
+ *
  * @module lib/cmyk-to-rgb
  */
 
@@ -33,10 +37,10 @@ export function cmykToRgb(
   y: number,
   k: number,
 ): [number, number, number] {
-  const cn = Math.min(c, 255) / 255;
-  const mn = Math.min(m, 255) / 255;
-  const yn = Math.min(y, 255) / 255;
-  const kn = Math.min(k, 255) / 255;
+  const cn = Math.min(255, Math.max(0, c)) / 255;
+  const mn = Math.min(255, Math.max(0, m)) / 255;
+  const yn = Math.min(255, Math.max(0, y)) / 255;
+  const kn = Math.min(255, Math.max(0, k)) / 255;
 
   const r = Math.round(255 * (1 - cn) * (1 - kn));
   const g = Math.round(255 * (1 - mn) * (1 - kn));

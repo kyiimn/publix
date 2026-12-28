@@ -385,5 +385,25 @@ node scripts/verify-canvas-parity.mjs
 | `dist/` 상태 | `git ls-files packages/layout-element/dist` / `git archive HEAD` 클린 추출 `test ! -d dist` | ✅ 추적 0건·클린 체크아웃 부재 확인; 로컬 ignored `dist/`(2026-12-28 07:20 잔존)는 본 패치에서 생성·수정·커밋하지 않음 |
 | 서브모듈 커밋 | `a8f186c` (`fix(spot-color): close Patch 6 layout audit defects (A-1, A-2)`) | ✅ 완료·push, 서브모듈 워킹트리 clean |
 
+### 6.11 교차 감사 Patch 7 패치 로그 — 2026122903 (WU-P7-01 ~ WU-P7-03, Layout)
+
+> **기준 커밋:** 메인 `e17cf987` / 서브모듈 `a8f186c` → Track A 커밋 `66c8f5b` (`fix(spot-color): close Patch 7 layout audit defects (A-1..A-3)`). Patch 7 작업계획서의 Layout 담당 D-01~D-03을 근본 해소했다. CTS·`dist/` 무변경.
+
+| WU | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-P7-01 (D-01) | ✅ 완료 | `engine/ink-alias.ts` `INVALID_ALIAS_TARGETS`에 `SYSTEM_SWATCH_BLACK` 및 `PDF_RESERVED_SPOT_NAMES`(`All`·`None`)를 추가해 `@publix/core` `FORBIDDEN_ALIAS_TARGETS`와 6종 1:1 일치. `book-sync.ts` `buildValidColorNames`·`color-references.ts` `isInvalidAliasTarget`가 자동 반영. 신규 `engine/ink-alias.test.ts`(6종 집합 검증), `book-sync.test.ts` 6종 정리, `color-references.test.ts` 6종 replace/merge 차단 및 기존 `[Black]` 유지 기대값을 새 계약(제거)으로 갱신. |
+| WU-P7-02 (D-02) | ✅ 완료 | `engine/color-references.ts` `visitDocumentColorSlots`가 `breakInkAliasCycles` 후 빈 `SpotInkOverride` 엔트리를 삭제하고 `mappedInks`가 비면 `doc.inkManager.inks` 키를 삭제(다른 InkManager 필드 보존). `color-references.test.ts`에 빈 엔트리→`inks` 삭제·`solidity` 잔존 보존·순환 해소 시 빈 엔트리 제거 회귀 테스트 추가. |
+| WU-P7-03 (D-03) | ✅ 완료 | `components/layout/image.element.ts` `set data`의 인라인 `colorizeTint` 계산을 공유 `normalizeTint`로 교체. `spot-color-dom.test.ts`에 150/Infinity→undefined, -5→0, 45→45 경계 테스트 추가. |
+
+#### 6.11.1 검증 결과 (2026122903 Layout)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| 엔진 DOM-free | `node scripts/verify-engine-dom-free.mjs` | ✅ 통과 |
+| 타입체크 | `cd packages/layout-element && npx tsc --noEmit` | ✅ exit 0 |
+| 전체 Vitest | `cd packages/layout-element && pnpm test` | ✅ **123 files / 1,365 tests PASS** (신규 3: `ink-alias.test.ts` 1, `color-references.test.ts` +1, `spot-color-dom.test.ts` +1) |
+| `dist/` 상태 | `git ls-files packages/layout-element/dist` / `git archive HEAD` 클린 추출 `test ! -d dist` | ✅ 추적 0건·클린 체크아웃 부재 확인; 로컬 ignored `dist/`(2026-12-28 07:20 잔존)는 본 패치에서 생성·수정·커밋하지 않음 |
+| 서브모듈 커밋 | `66c8f5b` (`fix(spot-color): close Patch 7 layout audit defects (A-1..A-3)`) | ✅ 완료·push, 서브모듈 워킹트리 clean |
+
 
 

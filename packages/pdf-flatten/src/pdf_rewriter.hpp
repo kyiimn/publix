@@ -81,6 +81,14 @@ struct FlattenOptions {
 /// A transparent page that was left untouched is reported as a failure, never
 /// silently folded into a "success" result.
 ///
+/// Identity / preservation boundary (ISO 15930-1:2001 §6.13-§6.14): existing
+/// `/Info` entries (`/GTS_PDFXVersion`, `/GTS_PDFXConformance`, `/Title`,
+/// `/CreationDate`, `/ModDate`), `/OutputIntents`, page `/MediaBox` and
+/// `/TrimBox`/`/ArtBox`, and the permanent trailer `/ID` half are preserved.
+/// This module does not add new PDF/X-1a identity keys or preflight checks;
+/// stamping missing keys and final conformance validation are owned by the
+/// caller (`stamp-pdfx1a.ts` and `pdfx1a/rules.ts`).
+///
 /// @param pdf     Raw PDF file bytes (as read from disk).
 /// @param options Flattening options.
 /// @returns The rewritten bytes plus a per-page flattening report. On parse or

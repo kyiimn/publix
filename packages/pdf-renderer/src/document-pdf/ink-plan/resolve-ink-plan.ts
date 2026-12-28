@@ -16,11 +16,7 @@
  */
 
 import {
-  PDF_RESERVED_SPOT_NAMES,
-  SYSTEM_SWATCH_BLACK,
-  SYSTEM_SWATCH_NONE,
-  SYSTEM_SWATCH_PAPER,
-  SYSTEM_SWATCH_REGISTRATION,
+  FORBIDDEN_ALIAS_TARGETS,
   type CMYKColor,
   type InkManagerConfig,
   type InkType,
@@ -77,18 +73,6 @@ export type ResolvedInkPlan = {
   /** Resolves a single `PrintColorSpec` to its final PDF colour. */
   resolveSpec(spec: PrintColorSpec): ResolvedPdfColor;
 };
-
-/** Standard CMYK process colourant names (PDF 1.6 §4.5.5). */
-const PROCESS_COLORANT_NAMES: ReadonlySet<string> = new Set(['Cyan', 'Magenta', 'Yellow', 'Black']);
-
-/** Ink alias targets that are non-ink system swatches or PDF reserved names. */
-const FORBIDDEN_ALIAS_TARGETS: ReadonlySet<string> = new Set<string>([
-  SYSTEM_SWATCH_NONE,
-  SYSTEM_SWATCH_PAPER,
-  SYSTEM_SWATCH_REGISTRATION,
-  SYSTEM_SWATCH_BLACK,
-  ...Array.from(PDF_RESERVED_SPOT_NAMES),
-]);
 
 /** Canonical process colourant order used for `/PrintingOrder` and DeviceN process channels. */
 const PROCESS_COLORANT_ORDER: readonly string[] = ['Cyan', 'Magenta', 'Yellow', 'Black'];
@@ -609,15 +593,6 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
     }
   }
 
-  const printingOrder: string[] = [];
-  const orderSeen = new Set<string>();
-  for (const name of PROCESS_COLORANT_ORDER) {
-    if (processColorantsUsed.has(name)) {
-      printingOrder.push(name);
-      orderSeen.add(name);
-    }
-  }
-
   const spotNames = [...canonicalSeparations.keys()].filter(
     (name) => !processConvertedSpots.has(name),
   );
@@ -628,13 +603,24 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
     if (typeof order === 'number' && Number.isFinite(order)) orderedSpots.push(name);
     else unorderedSpots.push(name);
   }
-  orderedSpots.sort(
-    (a, b) => (inks[a]?.printingOrder ?? 0) - (inks[b]?.printingOrder ?? 0),
-  );
-  for (const name of [...orderedSpots, ...unorderedSpots]) {
-    if (!orderSeen.has(name)) {
-      printingOrder.push(name);
-      orderSeen.add(name);
+
+  const printingOrder: string[] = [];
+  if (orderedSpots.length > 0) {
+    const orderSeen = new Set<string>();
+    for (const name of PROCESS_COLORANT_ORDER) {
+      if (processColorantsUsed.has(name)) {
+        printingOrder.push(name);
+        orderSeen.add(name);
+      }
+    }
+    orderedSpots.sort(
+      (a, b) => (inks[a]?.printingOrder ?? 0) - (inks[b]?.printingOrder ?? 0),
+    );
+    for (const name of [...orderedSpots, ...unorderedSpots]) {
+      if (!orderSeen.has(name)) {
+        printingOrder.push(name);
+        orderSeen.add(name);
+      }
     }
   }
 

@@ -336,6 +336,37 @@ describe('createPdfColorSpaceFactory', () => {
     const attributes = array.lookup(4, PDFDict);
     expect(attributes.lookup(PDFName.of('Subtype'), PDFName).decodeText()).toBe('DeviceN');
     expect(attributes.has(PDFName.of('Process'))).toBe(false);
+    expect(attributes.has(PDFName.of('MixingHints'))).toBe(false);
+  });
+
+  it('uses /Subtype /NChannel with MixingHints and no /Process for spot-only DeviceN', async () => {
+    const doc = await PDFDocument.create();
+    const factory = createPdfColorSpaceFactory(doc);
+    const alternate = { model: 'cmyk', cmyk: { c: 10, m: 20, y: 30, k: 40 } } as const;
+    const array = factory.getDeviceNArray({
+      colorants: [
+        { name: 'SpotGold', type: 'spot', alternate },
+        { name: 'SpotSilver', type: 'spot', alternate },
+      ],
+      solidities: { SpotGold: 0.5, SpotSilver: 0.7 },
+    });
+    const attributes = array.lookup(4, PDFDict);
+    expect(attributes.lookup(PDFName.of('Subtype'), PDFName).decodeText()).toBe('NChannel');
+    expect(attributes.has(PDFName.of('Process'))).toBe(false);
+    const mixingHints = attributes.lookup(PDFName.of('MixingHints'), PDFDict);
+    expect(mixingHints.lookup(PDFName.of('Solidities'), PDFDict).lookup(PDFName.of('SpotGold'), PDFNumber).asNumber()).toBe(0.5);
+
+    const orderOnly = factory.getDeviceNArray({
+      colorants: [
+        { name: 'SpotGold', type: 'spot', alternate },
+        { name: 'SpotSilver', type: 'spot', alternate },
+      ],
+      printingOrder: ['SpotGold', 'SpotSilver'],
+    });
+    const orderAttrs = orderOnly.lookup(4, PDFDict);
+    expect(orderAttrs.lookup(PDFName.of('Subtype'), PDFName).decodeText()).toBe('NChannel');
+    expect(orderAttrs.has(PDFName.of('Process'))).toBe(false);
+    expect(orderAttrs.has(PDFName.of('MixingHints'))).toBe(true);
   });
 
   it('emits MixingHints without DotGain and applies definition-over-factory precedence', async () => {

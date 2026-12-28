@@ -2262,6 +2262,7 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
           ...(x4ctx !== undefined && { targetColorSpace: x4ctx.outputIntentColorSpace }),
           ...(options.printMarks?.useRegistrationColorSpace === true && { useRegistrationColorSpace: true }),
           ...(ink?.colorRegistry !== undefined && { colorRegistry: ink.colorRegistry }),
+          profile: spotProfile,
         });
       }
       const pageHasDrawnTransparency = x4ctx !== undefined
