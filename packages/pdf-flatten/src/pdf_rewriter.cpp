@@ -306,7 +306,9 @@ void ScanIndirectRefs(std::string_view text,
       }
       continue;
     }
-    if (std::isdigit(static_cast<unsigned char>(text[p]))) {
+    if (std::isdigit(static_cast<unsigned char>(text[p])) &&
+        (p == 0 ||
+         IsPdfBoundary(static_cast<unsigned char>(text[p - 1])))) {
       const size_t ns = p;
       while (p < text.size() &&
              std::isdigit(static_cast<unsigned char>(text[p]))) {
@@ -1874,7 +1876,7 @@ std::string UnescapePdfName(std::string_view name);
 bool ReadColorSpaceNameToken(std::string_view text, size_t* io_pos,
                              std::string* name);
 bool ReadLeadingColorSpaceName(std::string_view body, std::string* name,
-                               size_t* end_pos = nullptr);
+                               size_t* out_end_pos = nullptr);
 bool ParseSeparation(const std::string& dict, std::vector<Obj>* objs,
                      Space* alt, std::vector<double>* c0,
                      std::vector<double>* c1, double* n, int* out_fn_oid);
@@ -2170,15 +2172,15 @@ bool ReadColorSpaceNameToken(std::string_view text, size_t* io_pos,
 }
 
 /// Reads the leading color-space keyword from `[ /Name ...]` or `/Name`.
-/// When `end_pos` is non-null, receives the offset just past the name token.
+/// When `out_end_pos` is non-null, receives the offset just past the name token.
 bool ReadLeadingColorSpaceName(std::string_view body, std::string* name,
-                               size_t* end_pos) {
+                               size_t* out_end_pos) {
   size_t p = SkipPdfSpacesAndComments(body, 0);
   if (p < body.size() && body[p] == '[') {
     p += 1;
   }
   if (!ReadColorSpaceNameToken(body, &p, name)) return false;
-  if (end_pos != nullptr) *end_pos = p;
+  if (out_end_pos != nullptr) *out_end_pos = p;
   return true;
 }
 
@@ -2198,17 +2200,32 @@ bool ParseDoubleStrict(std::string_view tok, double* out) {
   return true;
 }
 
-/// Reads a top-level numeric array entry `/key [a b ...]` from a dictionary.
+Obj* FindObj(std::vector<Obj>* objs, int oid);
+
+/// Reads a top-level numeric array entry `/key [a b ...]` from a dictionary,
+/// dereferencing an indirect array reference up to 8 hops.
 /// When the key is absent, assigns `default_len` copies of `default_val`.
 bool ParseTopLevelNumberArray(std::string_view dict, std::string_view key,
-                              int default_len, double default_val,
-                              std::vector<double>* out) {
+                              std::vector<Obj>* objs, int default_len,
+                              double default_val, std::vector<double>* out) {
   size_t vs = 0, ve = 0;
   if (!FindTopLevelDictValue(dict, key, &vs, &ve)) {
     out->assign(static_cast<size_t>(std::max(1, default_len)), default_val);
     return true;
   }
-  const std::string_view val = dict.substr(vs, ve - vs);
+  std::string_view val = dict.substr(vs, ve - vs);
+  for (int depth = 0; depth < 8; ++depth) {
+    const size_t p0 = SkipPdfSpacesAndComments(val, 0);
+    if (p0 >= val.size() ||
+        !std::isdigit(static_cast<unsigned char>(val[p0]))) {
+      break;
+    }
+    const int oid = ParseRefToken(val.substr(p0));
+    if (oid < 0 || objs == nullptr) return false;
+    const Obj* target = FindObj(objs, oid);
+    if (target == nullptr) return false;
+    val = target->dict;
+  }
   const size_t p = SkipPdfSpacesAndComments(val, 0);
   if (p >= val.size() || val[p] != '[') return false;
   const size_t end = SkipPdfValue(val, p);
@@ -2231,17 +2248,19 @@ bool ParseTopLevelNumberArray(std::string_view dict, std::string_view key,
 /// Parses Type 2 function endpoints/exponent from a function dictionary.
 /// `/N` is required; `/C0` and `/C1` default to `n_out` zeros/ones per
 /// ISO 32000-1 Table 41.
-bool ParseType2FunctionDict(std::string_view fn_dict, int n_out,
-                            std::vector<double>* c0, std::vector<double>* c1,
-                            double* n) {
+bool ParseType2FunctionDict(std::string_view fn_dict, std::vector<Obj>* objs,
+                            int n_out, std::vector<double>* c0,
+                            std::vector<double>* c1, double* n) {
   std::vector<double> v0, v1;
-  if (!ParseTopLevelNumberArray(fn_dict, "/C0", n_out, 0.0, &v0) ||
-      !ParseTopLevelNumberArray(fn_dict, "/C1", n_out, 1.0, &v1)) {
+  if (!ParseTopLevelNumberArray(fn_dict, "/C0", objs, n_out, 0.0, &v0) ||
+      !ParseTopLevelNumberArray(fn_dict, "/C1", objs, n_out, 1.0, &v1)) {
     return false;
   }
+  if (v0.size() != v1.size()) return false;
+  if (n_out > 0 && v0.size() != static_cast<size_t>(n_out)) return false;
   double nn = 1.0;
   if (!TopLevelDictNumber(fn_dict, "/N", &nn)) return false;
-  if (!std::isfinite(nn)) return false;
+  if (!std::isfinite(nn) || nn <= 0.0) return false;
   *c0 = std::move(v0);
   *c1 = std::move(v1);
   *n = nn;
@@ -2277,7 +2296,7 @@ bool ParseSeparationTint(std::string_view fn_slice, std::vector<Obj>* objs,
     if (TopLevelDictNumber(fn_dict, "/FunctionType", &ftype) && ftype == 2.0) {
       std::vector<double> v0, v1;
       double nn = 1.0;
-      if (!ParseType2FunctionDict(fn_dict, n_out, &v0, &v1, &nn)) {
+      if (!ParseType2FunctionDict(fn_dict, objs, n_out, &v0, &v1, &nn)) {
         return false;
       }
       *c0 = std::move(v0);
@@ -2304,7 +2323,7 @@ bool ParseSeparationTint(std::string_view fn_slice, std::vector<Obj>* objs,
   if (TopLevelDictNumber(fn->dict, "/FunctionType", &ftype) && ftype == 2.0) {
     std::vector<double> v0, v1;
     double nn = 1.0;
-    if (!ParseType2FunctionDict(fn->dict, n_out, &v0, &v1, &nn)) {
+    if (!ParseType2FunctionDict(fn->dict, objs, n_out, &v0, &v1, &nn)) {
       return false;
     }
     *c0 = std::move(v0);
@@ -3963,11 +3982,17 @@ bool NormalizeDeviceNArrayString(const std::string& arr,
     *p = item_end;
     return true;
   };
-  if (!next_item(&pos)) return true;  // names array
-  if (!next_item(&pos)) return true;  // alternate space
+  auto fail_malformed = [&]() -> bool {
+    if (error_out != nullptr) {
+      *error_out = "Malformed DeviceN color-space array in PDF/X-1a";
+    }
+    return false;
+  };
+  if (!next_item(&pos)) return fail_malformed();  // names array
+  if (!next_item(&pos)) return fail_malformed();  // alternate space
   const size_t alt_start = item_start;
   const size_t alt_end = item_end;
-  if (!next_item(&pos)) return true;  // tint transform
+  if (!next_item(&pos)) return fail_malformed();  // tint transform
   const std::string_view alt_slice(arr.data() + alt_start,
                                    alt_end - alt_start);
   AlternateSpaceKind alt_kind = AlternateSpaceKind::kUnsupported;
@@ -4019,6 +4044,13 @@ bool NormalizeSeparationArrayString(const std::string& arr,
                                     std::string* error_out) {
   SeparationElements el;
   if (!ParseSeparationElements(arr, &el)) {
+    std::string cs_name;
+    if (ReadLeadingColorSpaceName(arr, &cs_name) && cs_name == "Separation") {
+      if (error_out != nullptr) {
+        *error_out = "Malformed Separation color-space array in PDF/X-1a";
+      }
+      return false;
+    }
     *out_arr = arr;
     return true;
   }

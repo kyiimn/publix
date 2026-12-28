@@ -366,5 +366,24 @@ node scripts/verify-canvas-parity.mjs
 | `dist/` 상태 | `git ls-files packages/layout-element/dist` / `git archive HEAD` 클린 추출 `test ! -d dist` | ✅ 추적 0건·클린 체크아웃 부재 확인; 로컬 ignored `dist/`(2026-12-28 07:20 잔존)는 본 패치에서 생성·수정·커밋하지 않음 |
 | 서브모듈 커밋 | `35dd491` (`fix(spot-color): close Patch 5 layout audit defects (A-1..A-6)`) | ✅ 완료·push, 서브모듈 워킹트리 clean |
 
+### 6.10 교차 감사 Patch 6 패치 로그 — 2026122903 (WU-XP6-01 ~ WU-XP6-02, Layout)
+
+> **기준 커밋:** 메인 `0c9dc980` (보고서 기준 `da8f3cc6` + 후속 Indexed 수정) / 서브모듈 `35dd491` → Track A 커밋 `a8f186c` (`fix(spot-color): close Patch 6 layout audit defects (A-1, A-2)`). Patch 6 검증보고의 Layout 담당 A-1·A-2를 근본 해소했다. CTS·`dist/` 무변경(로컬 ignored `dist/`는 이전 단계 잔존 산출물).
+
+| WU | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-XP6-01 (A-1) | ✅ 완료 | `engine/book-sync.ts`에 `pruneEmptyInkEntries`를 추가하고 `planInkManager`의 dangling `aliasTo` 정리 + 빈 `{}` 엔트리 제거를 fixpoint 루프로 통합(`changed` 기반, `validColorNames` 존재 시), `breakInkAliasCycles` 뒤에도 빈 엔트리 정리. `book-sync.test.ts`에 단일 dangling→`{}`(inks 미포함)·연쇄 dangling(SpotA→Missing, SpotB→SpotA)→`{}`·`solidity` 잔존 시 `{solidity:0.7}` 보존 3건 추가(수정 전 실패 3건 확인 후 통과). |
+| WU-XP6-02 (A-2) | ✅ 완료 | `engine/color-references.ts`에 `isInvalidAliasTarget(doc, name)`을 추가해 `INVALID_ALIAS_TARGETS` 또는 `doc.colors[name]`의 `normalizeSwatchEntry(...).kind !== "base"`(`tint`·`mixed-ink`)를 `remapValue`에서 `aliasTo` 삭제 대상으로 처리. `engine/book-sync.ts` `buildValidColorNames`는 `colors` 엔트리 중 `normalizeSwatchEntry(value).kind === "base"`인 키만 포함(단, `[Black]`·base process·PDF 원색 `Cyan` 등은 유지). `color-references.test.ts`에 replace→TintB·merge→MixB 시 `aliasTo` 삭제 및 base process `ProcessBlue`·`Cyan` 보존 테스트, `book-sync.test.ts`에 TintB/MixB alias 정리·base process/`Cyan` 보존 테스트 추가(수정 전 실패 확인 후 통과). |
+
+#### 6.10.1 검증 결과 (2026122903 Layout)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| 엔진 DOM-free | `node scripts/verify-engine-dom-free.mjs` | ✅ 통과 |
+| 타입체크 | `cd packages/layout-element && npx tsc --noEmit` | ✅ exit 0 |
+| 전체 Vitest | `cd packages/layout-element && pnpm test` | ✅ **122 files / 1,362 tests PASS** (신규 6 tests: book-sync 26→31, color-references 22→23) |
+| `dist/` 상태 | `git ls-files packages/layout-element/dist` / `git archive HEAD` 클린 추출 `test ! -d dist` | ✅ 추적 0건·클린 체크아웃 부재 확인; 로컬 ignored `dist/`(2026-12-28 07:20 잔존)는 본 패치에서 생성·수정·커밋하지 않음 |
+| 서브모듈 커밋 | `a8f186c` (`fix(spot-color): close Patch 6 layout audit defects (A-1, A-2)`) | ✅ 완료·push, 서브모듈 워킹트리 clean |
+
 
 

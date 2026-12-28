@@ -1,5 +1,12 @@
 import { z } from "zod";
-import { isValidHttpUrl } from "@publix/core";
+import {
+  PDF_RESERVED_SPOT_NAMES,
+  SYSTEM_SWATCH_BLACK,
+  SYSTEM_SWATCH_NONE,
+  SYSTEM_SWATCH_PAPER,
+  SYSTEM_SWATCH_REGISTRATION,
+  isValidHttpUrl,
+} from "@publix/core";
 import {
   PDFX1A_FLATTEN_DPI_RANGE_MESSAGE,
   PDFX1A_FLATTEN_QUALITY_RANGE_MESSAGE,
@@ -24,11 +31,27 @@ export const exportPrintMarksSchema = z
   })
   .strict();
 
+/** Ink alias targets that are non-ink system swatches or PDF reserved names. */
+const FORBIDDEN_ALIAS_TARGETS: ReadonlySet<string> = new Set<string>([
+  SYSTEM_SWATCH_NONE,
+  SYSTEM_SWATCH_PAPER,
+  SYSTEM_SWATCH_REGISTRATION,
+  SYSTEM_SWATCH_BLACK,
+  ...Array.from(PDF_RESERVED_SPOT_NAMES),
+]);
+
 /** Per-ink Ink Manager override accepted in async PDF export options. */
 export const inkOverrideSchema = z
   .object({
     convertToProcess: z.boolean().exactOptional(),
-    aliasTo: z.string().min(1).exactOptional(),
+    aliasTo: z
+      .string()
+      .min(1)
+      .refine((value) => !FORBIDDEN_ALIAS_TARGETS.has(value), {
+        message:
+          "System swatches and PDF reserved names (All/None) cannot be used as aliasTo targets",
+      })
+      .exactOptional(),
     printingOrder: z.number().int().min(0).exactOptional(),
     inkType: z.enum(["normal", "opaque", "opaque-ignore", "transparent"]).exactOptional(),
     solidity: z.number().min(0).max(1).exactOptional(),

@@ -135,6 +135,18 @@ describe('resolveInkPlan — aliasing', () => {
     expect([...plan.canonicalSeparations.keys()]).toEqual(['T']);
     expect(plan.canonicalSeparations.get('T')?.alternate).toEqual(cmykAlt(CMYK_A));
   });
+
+  it('rejects system swatch and PDF reserved aliasTo targets', async () => {
+    const forbiddenTargets = ['[None]', '[Paper]', '[Registration]', '[Black]', 'All', 'None'];
+    for (const target of forbiddenTargets) {
+      await expect(
+        resolveInkPlan({
+          ...baseInput([makePage({ colorSpec: spotSpec('SpotA') })]),
+          inkManager: { inks: { SpotA: { aliasTo: target } } },
+        }),
+      ).rejects.toThrow(/Invalid ink alias target/);
+    }
+  });
 });
 
 // ── Process conversion ───────────────────────────────────────────────────────

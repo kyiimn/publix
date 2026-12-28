@@ -254,11 +254,103 @@ int main() {
         indexed.compare(p, 12, "[/Separation") != 0) {
       return fail("escaped Indexed base start offset was not reported");
     }
+    size_t exact_end = 0;
+    if (!ReadLeadingColorSpaceName("[/#49ndexed /DeviceCMYK 255 <00>]", &name,
+                                   &exact_end) ||
+        name != "Indexed" || exact_end != 11) {
+      return fail("escaped Indexed end offset was not 11");
+    }
     size_t plain_end = 0;
     if (!ReadLeadingColorSpaceName("[/Indexed /DeviceCMYK 1 <00>]x", &name,
                                    &plain_end) ||
         name != "Indexed" || plain_end != 9) {
       return fail("plain Indexed end offset was not reported");
+    }
+  }
+
+  {
+    // WU-XP6-04: truncated DeviceN/Separation arrays fail explicitly.
+    std::vector<Obj> objs;
+    std::string out;
+    std::string err;
+    for (const std::string& malformed :
+         {std::string("[/DeviceN [/Spot1] /DeviceRGB]"),
+          std::string("[/DeviceN [/Spot1] /Lab]")}) {
+      out.clear();
+      err.clear();
+      if (NormalizeDeviceNArrayString(malformed, &objs, &out, &err)) {
+        return fail("truncated DeviceN array was accepted");
+      }
+      if (err.empty()) {
+        return fail("truncated DeviceN rejection had an empty error");
+      }
+    }
+    const std::string malformed_sep = "[/Separation /Spot1 /DeviceRGB]";
+    out.clear();
+    err.clear();
+    if (NormalizeSeparationArrayString(malformed_sep, &objs, nullptr, &out,
+                                       &err)) {
+      return fail("truncated Separation array was accepted");
+    }
+    if (err.empty()) {
+      return fail("truncated Separation rejection had an empty error");
+    }
+    const std::string non_sep = "[/DeviceRGB]";
+    out.clear();
+    err.clear();
+    if (!NormalizeSeparationArrayString(non_sep, &objs, nullptr, &out, &err) ||
+        out != non_sep) {
+      return fail("non-Separation array was not passed through");
+    }
+  }
+
+  {
+    // WU-XP6-05/06: Type 2 length/N validation and indirect C0/C1 arrays.
+    std::vector<double> c0;
+    std::vector<double> c1;
+    double n = 1.0;
+    int fn_oid = -1;
+    for (const std::string& bad :
+         {std::string("<< /FunctionType 2 /Domain [0 1] /C0 [1 0] /C1 [1 0 0] /N 1 >>"),
+          std::string("<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0 0] /C1 [1 0 0] /N 1 >>"),
+          std::string("<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [1 0 0] /N 0 >>"),
+          std::string("<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [1 0 0] /N -1 >>")}) {
+      c0.clear();
+      c1.clear();
+      n = 1.0;
+      if (ParseSeparationTint(bad, nullptr, 3, &c0, &c1, &n, &fn_oid)) {
+        return fail("Type 2 mismatched length or non-positive N was accepted");
+      }
+    }
+    std::vector<Obj> objs;
+    Obj c0_obj;
+    c0_obj.oid = 25;
+    c0_obj.gen = 0;
+    c0_obj.dict = "[0 0 0]";
+    Obj c1_obj;
+    c1_obj.oid = 26;
+    c1_obj.gen = 0;
+    c1_obj.dict = "[1 0 0]";
+    objs.push_back(c0_obj);
+    objs.push_back(c1_obj);
+    c0.clear();
+    c1.clear();
+    n = 0.0;
+    if (!ParseSeparationTint(
+            "<< /FunctionType 2 /Domain [0 1] /C0 25 0 R /C1 26 0 R /N 1 >>",
+            &objs, 3, &c0, &c1, &n, &fn_oid)) {
+      return fail("indirect /C0 and /C1 arrays were rejected");
+    }
+    if (c0 != std::vector<double>{0, 0, 0} ||
+        c1 != std::vector<double>{1, 0, 0} || n != 1.0) {
+      return fail("indirect /C0 or /C1 arrays were misparsed");
+    }
+    c0.clear();
+    c1.clear();
+    if (ParseSeparationTint(
+            "<< /FunctionType 2 /Domain [0 1] /C0 999 0 R /C1 26 0 R /N 1 >>",
+            &objs, 3, &c0, &c1, &n, &fn_oid)) {
+      return fail("missing indirect /C0 target was accepted");
     }
   }
 
@@ -279,6 +371,21 @@ int main() {
     ScanIndirectRefs("<< /Title (foo 99 0 R) /Resources 21 0 R >>", mark);
     if (marked != std::vector<int>{21}) {
       return fail("ScanIndirectRefs did not ignore references inside a string");
+    }
+    marked.clear();
+    ScanIndirectRefs("[/Name12 0 R 15 0 R]", mark);
+    if (marked != std::vector<int>{15}) {
+      return fail("ScanIndirectRefs matched digits inside a name token");
+    }
+    marked.clear();
+    ScanIndirectRefs("12 0 R", mark);
+    if (marked != std::vector<int>{12}) {
+      return fail("ScanIndirectRefs rejected a leading reference");
+    }
+    marked.clear();
+    ScanIndirectRefs("[12 0 R]", mark);
+    if (marked != std::vector<int>{12}) {
+      return fail("ScanIndirectRefs rejected a bracketed reference");
     }
   }
 

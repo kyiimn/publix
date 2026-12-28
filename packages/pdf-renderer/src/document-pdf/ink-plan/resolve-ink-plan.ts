@@ -15,14 +15,19 @@
  * @module document-pdf/ink-plan/resolve-ink-plan
  */
 
-import type {
-  CMYKColor,
-  InkManagerConfig,
-  InkType,
-  LabColor,
-  PlacedSpotInkInfo,
-  PrintColorSpec,
-  SpotAlternateSpec,
+import {
+  PDF_RESERVED_SPOT_NAMES,
+  SYSTEM_SWATCH_BLACK,
+  SYSTEM_SWATCH_NONE,
+  SYSTEM_SWATCH_PAPER,
+  SYSTEM_SWATCH_REGISTRATION,
+  type CMYKColor,
+  type InkManagerConfig,
+  type InkType,
+  type LabColor,
+  type PlacedSpotInkInfo,
+  type PrintColorSpec,
+  type SpotAlternateSpec,
 } from '@publix/core';
 import { transformLabToCmykWithIcc, type ResolvedPdfColor } from '@publix/imaging';
 import type { PrintPostData } from 'layout-element/engine';
@@ -75,6 +80,15 @@ export type ResolvedInkPlan = {
 
 /** Standard CMYK process colourant names (PDF 1.6 §4.5.5). */
 const PROCESS_COLORANT_NAMES: ReadonlySet<string> = new Set(['Cyan', 'Magenta', 'Yellow', 'Black']);
+
+/** Ink alias targets that are non-ink system swatches or PDF reserved names. */
+const FORBIDDEN_ALIAS_TARGETS: ReadonlySet<string> = new Set<string>([
+  SYSTEM_SWATCH_NONE,
+  SYSTEM_SWATCH_PAPER,
+  SYSTEM_SWATCH_REGISTRATION,
+  SYSTEM_SWATCH_BLACK,
+  ...Array.from(PDF_RESERVED_SPOT_NAMES),
+]);
 
 /** Canonical process colourant order used for `/PrintingOrder` and DeviceN process channels. */
 const PROCESS_COLORANT_ORDER: readonly string[] = ['Cyan', 'Magenta', 'Yellow', 'Black'];
@@ -341,6 +355,11 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
         for (const node of path) aliasMemo.set(node, current);
         aliasMemo.set(current, current);
         return current;
+      }
+      if (FORBIDDEN_ALIAS_TARGETS.has(target)) {
+        throw new Error(
+          `Invalid ink alias target "${target}" for ink "${current}": system swatches and PDF reserved colorant names (All/None) cannot be alias targets`,
+        );
       }
       visiting.add(current);
       path.push(current);

@@ -500,4 +500,33 @@ cd apps/cts/pdf-gen && pnpm tsc --noEmit && pnpm vitest run
 | CTS 무변경 | `git diff --name-only 8f254e7..HEAD -- apps/cts packages/cts` / `git diff --name-only -- apps/cts packages/cts` | ✅ 출력 0줄 |
 | `dist/` 상태 | `git ls-files packages/layout-element/dist` / `git archive HEAD` 클린 추출 `test ! -d dist` | ✅ 추적 0건·클린 체크아웃 부재 확인; 로컬 ignored `dist/`는 이전 단계 잔존물이며 본 패치에서 빌드·수정·커밋하지 않음 |
 
+### 6.11 교차 감사 Patch 6 패치 로그 — 2026122903 (WU-XP6-03 ~ WU-XP6-08, PDF/C++/Renderer/DTO)
+
+> **기준 커밋:** 메인 `0c9dc980` (보고서 기준 `da8f3cc6` + 후속 Indexed 수정) / 서브모듈 `a8f186c`. Patch 6 검증보고의 C-1~C-5·T-1을 근본 해소했다. CTS 무변경.
+
+| WU | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-XP6-03 (C-1) | ✅ 완료 | `ReadLeadingColorSpaceName`의 선택 출력 파라미터를 `out_end_pos`로 정리하고(전방 선언·정의), `RewriteConstantFill`의 `/Indexed` 분기는 `after_leading_name`을 그대로 사용해 `d.find("/Indexed")` 이중 검색을 제거(직전 후속 커밋 `0c9dc980`에서 이미 원인 제거됨). `pdf_rewriter_test.cpp`에서 `ReadLeadingColorSpaceName("[/#49ndexed /DeviceCMYK 255 <00>]", &name, &end)` → `name == "Indexed"`, `end == 11` 정확 오프셋 검증 추가. |
+| WU-XP6-04 (C-2) | ✅ 완료 | `NormalizeDeviceNArrayString`에서 `/DeviceN` 헤더 확인 후 필수 3항목(`names`·`alternate`·`tintTransform`) 누락 시 `fail_malformed`로 `error_out = "Malformed DeviceN color-space array in PDF/X-1a"` 설정 후 `false` 반환. `NormalizeSeparationArrayString`은 `ParseSeparationElements` 실패 시 선행 색공간 이름이 `Separation`이면 `"Malformed Separation color-space array in PDF/X-1a"`로 `false`, 비-Separation 배열은 기존처럼 통과. `pdf_rewriter_test.cpp`에 잘린 DeviceN 2종·Separation 1종·비-Separation 통과 테스트 추가. |
+| WU-XP6-05 (C-3) | ✅ 완료 | `ParseType2FunctionDict`에 `v0.size() != v1.size()` 및 `n_out > 0 && v0.size() != n_out` 길이 검증, `!std::isfinite(nn) || nn <= 0.0` 양수 지수 검증 추가. `pdf_rewriter_test.cpp`에 `/C0 [1 0]`·`/C0 [1 0 0 0]`·`/N 0`·`/N -1` 거부 테스트 추가. |
+| WU-XP6-06 (C-4) | ✅ 완료 | `ParseTopLevelNumberArray`에 `std::vector<Obj>* objs`를 추가하고 `/C0`·`/C1` 값이 간접 참조(`N G R`)면 `FindObj`로 최대 8홉 역참조하도록 변경(`FindObj` 전방 선언 추가). `ParseType2FunctionDict`·`ParseSeparationTint` 인라인/간접 호출부가 `objs`를 전달. `pdf_rewriter_test.cpp`에 `Obj{25,"[0 0 0]"}`·`Obj{26,"[1 0 0]"}` 역참조 성공 및 미존재 `/C0 999 0 R` 거부 테스트 추가. |
+| WU-XP6-07 (C-5) | ✅ 완료 | `ScanIndirectRefs`의 숫자 스캔 진입 조건에 선행 토큰 경계(`p == 0 || IsPdfBoundary(text[p - 1])`) 검사 추가. `pdf_rewriter_test.cpp`에 `[/Name12 0 R 15 0 R]`→`15`만 마킹, `12 0 R`·`[12 0 R]`→`12` 마킹 테스트 추가. |
+| WU-XP6-08 (T-1) | ✅ 완료 | `resolve-ink-plan.ts`와 `output-job.schema.ts`에 `FORBIDDEN_ALIAS_TARGETS`(`[None]`·`[Paper]`·`[Registration]`·`[Black]`·`PDF_RESERVED_SPOT_NAMES`의 `All`·`None`)를 정의. `resolveInkPlan`의 `resolveName`은 금지 대상이면 `Invalid ink alias target "..." for ink "..."...` 명시적 Error throw, `inkOverrideSchema.aliasTo`는 `.refine(...)`으로 API 경계에서 차단. `resolve-ink-plan.test.ts`에 6종 거부 테스트, 신규 `packages/dtp/dto/src/output-job/output-job.schema.test.ts`에 `inkOverrideSchema.safeParse` 6종 금지·`PANTONE 185 C` 허용·`exportPdfOptionsSchema` 중첩 거부 테스트 추가(수정 전 실패 확인 후 통과). |
+
+#### 6.11.1 검증 결과 (2026122903 Track B~C)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| C++ 빌드 | `cd packages/pdf-flatten && cmake --build build` | ✅ exit 0 |
+| C++ 단위 테스트 | `cd packages/pdf-flatten/build && ctest --output-on-failure` | ✅ **13/13 passed** (`pdf_rewriter_test` 포함) |
+| `audit_fixes_regression.py` | `python3 test/audit_fixes_regression.py build/flatten-pdf icc/ISOcoated_v2_eci.icc` | ✅ **30/30 checks PASS** |
+| `pdfx1a_regression.py` | `python3 test/pdfx1a_regression.py build/flatten-pdf icc/ISOcoated_v2_eci.icc` | ✅ `WU-13 PDF/X-1a 20-SCENARIO REGRESSION: ALL PASSED` |
+| `pdf-flatten` 전체 | `bash packages/pdf-flatten/test/run-tests.sh` | ✅ exit 0 — `ALL TESTS PASSED` |
+| 수정 전 실패 확인 | 기준 `0c9dc980` `pdf_rewriter.cpp` + 신규 케이스 프로브 | ✅ C-2(2)·C-3(2)·C-4(1)·C-5(1) 총 6건이 수정 전 구현에서 실패함을 실측 확인(수정 후 `pdf_rewriter_test` PASS) |
+| `@publix/pdf-renderer` 테스트 | `cd packages/pdf-renderer && pnpm test` | ✅ **76 files / 941 passed · 1 skipped** (`resolve-ink-plan.test.ts` 32 tests, 신규 1) |
+| `@publix/pdf-renderer` typecheck | `cd packages/pdf-renderer && pnpm typecheck` | ⚠️ **미검증(차단)** — 수정 파일의 신규 코드 오류는 0건이나, 이전 단계 잔존 ignored `packages/layout-element/dist`의 stale 타입 때문에 `layout-element` 소비 파일에서 pre-existing 67 errors 유지(`colorSpec`·`inkManager`·`placedSpotInks` 등 누락). `dist/`는 계획 불변식에 따라 빌드하지 않음 |
+| `@publix/dtp-dto` 테스트·타입체크 | `cd packages/dtp/dto && pnpm test` / `npx tsc --noEmit` | ✅ 테스트 **16 files / 138 tests PASS** (신규 `output-job.schema.test.ts` 8 tests), tsc exit 0 |
+| CTS 무변경 | `git diff --name-only 8f254e7..HEAD -- apps/cts packages/cts` / `git diff --name-only -- apps/cts packages/cts` | ✅ 출력 0줄 |
+| `dist/` 상태 | `git ls-files packages/layout-element/dist` / `git archive HEAD` 클린 추출 `test ! -d dist` | ✅ 추적 0건·클린 체크아웃 부재 확인; 로컬 ignored `dist/`는 이전 단계 잔존물이며 본 패치에서 빌드·수정·커밋하지 않음 |
+
 

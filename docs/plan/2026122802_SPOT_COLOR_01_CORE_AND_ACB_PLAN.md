@@ -398,4 +398,13 @@ cd packages/imaging && pnpm tsc --noEmit && pnpm vitest run --coverage --coverag
 | `@publix/imaging` 전체 테스트 | `cd packages/imaging && pnpm test` | ⚠️ **34 files / 509 tests: 502 passed · 7 failed** — 실패 7건 전부 이번 패치에서 수정하지 않은 `src/color/icc-transform.test.ts`의 ImageMagick ICC 외부 변환 기대값(환경 의존 pre-existing failure). `spot-color-space.test.ts`를 포함한 나머지 33 files PASS |
 | CTS 무변경 | `git diff --name-only 8f254e7..HEAD -- apps/cts packages/cts` / `git diff --name-only -- apps/cts packages/cts` | ✅ 출력 0줄 |
 
+### 7.11 교차 감사 Patch 6 패치 로그 — 2026122903 (Core/Imaging 변경 없음)
+
+> **기준 커밋:** 메인 `0c9dc980` (보고서 기준 `da8f3cc6` + 후속 Indexed 수정) / 서브모듈 `a8f186c`. Patch 6(`2026122903_SPOT_COLOR_CROSS_PHASE_PATCH6_PLAN`)의 Core/Imaging 담당 Work Unit은 없다. Track A는 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` §6.10, Track B~C는 `2026122804_SPOT_COLOR_03_PDF_OUTPUT_AND_FLATTEN_PLAN.md` §6.11에 기록했다.
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| Core/Imaging 코드 변경 | `git diff --name-only -- packages/core packages/imaging` | ✅ 출력 0줄 (Patch 6 범위 외, 기존 `icc-transform.test.ts` 환경 의존 7건 외 신규 회귀 없음) |
+| CTS 무변경 | `git diff --name-only 8f254e7..HEAD -- apps/cts packages/cts` / `git diff --name-only -- apps/cts packages/cts` | ✅ 출력 0줄 |
+
 
