@@ -25,6 +25,7 @@ import {
 import { MAX_PDF_NAME_BYTES } from './pdf-stream-decode.js';
 import {
   checkDeviceNColorSpace,
+  checkX1aDeviceNAttributes,
   createSpotColorRegistry,
   registerSpotColorSeparation,
   validateIccProfileBytes,
@@ -1456,6 +1457,9 @@ export const evaluateFinalColorSpace = (
         violations.push(
           violation('R-CS-SPOT', 'DeviceN colour space is not allowed in convert-to-process mode', ctx.location),
         );
+        if (ctx.profile === 'pdfx1a') {
+          violations.push(...checkX1aDeviceNAttributes(cs.attributes, ctx.location));
+        }
       } else {
         const registry = ctx.spotRegistry ?? createSpotColorRegistry();
         violations.push(
@@ -4717,6 +4721,14 @@ export const evaluateInlineColorSpaceOperand = (
         violations.push(violation('R-CS-SPOT', `Inline image uses ${first} colour space in convert-to-process mode`, ctx.location));
         if (alt !== undefined) {
           violations.push(...evalInlineAlt(convertContentOperandToRuleNode(alt), ctx.location));
+        }
+        if (first === 'DeviceN' && profile === 'pdfx1a' && operand.items[4] !== undefined) {
+          violations.push(
+            ...checkX1aDeviceNAttributes(
+              convertContentOperandToRuleNode(operand.items[4]),
+              ctx.location,
+            ),
+          );
         }
         return;
       }

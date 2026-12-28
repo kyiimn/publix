@@ -424,6 +424,36 @@ describe("WU-XP-19: render-pubxbook-cli printMarks and ink manager flags", () =>
     expect(() => parseArgs(["--help"])).toThrow(/--ink-manager-json/);
   });
 
+  it("parses --flag=value forms and rejects empty names or values", () => {
+    const parsed = parseArgs([
+      "--book=tmp/book.pubxbook",
+      "--out=tmp/out.pdf",
+      "--company=comp-1",
+      "--pdfx4=fogra39",
+      "--crop-marks=false",
+      "--registration-marks=true",
+      "--flatten-dpi=600",
+      "--flatten-quality=90",
+      "--reject-legacy-ai=true",
+    ]);
+    expect(parsed).toMatchObject({
+      book: resolve("tmp/book.pubxbook"),
+      out: resolve("tmp/out.pdf"),
+      companyUid: "comp-1",
+      pdfx4: "fogra39",
+      cropMarks: false,
+      useRegistrationMarks: true,
+      flattenDpi: 600,
+      flattenQuality: 90,
+      rejectLegacyAi: true,
+    });
+    expect(() => parseArgs(["--=true"])).toThrow(/Invalid flag/);
+    expect(() => parseArgs(["--book="])).toThrow(/Missing value for --book/);
+    expect(() =>
+      parseArgs(["--book=tmp/book.pubxbook", "--company="]),
+    ).toThrow(/Missing value for --company/);
+  });
+
   it("reads and validates ink manager JSON and forwards printMarks/inkManager to generateBookPdf", async () => {
     const dir = await mkdtemp(join(tmpdir(), "pubxbook-cli-ink-"));
     tempDirs.push(dir);

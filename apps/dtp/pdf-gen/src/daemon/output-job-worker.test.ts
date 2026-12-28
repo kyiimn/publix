@@ -1590,7 +1590,7 @@ describe("output-job-worker", () => {
     }
   });
 
-  it("logs a warning when BOOK_PACKAGE ignores pdfx1a or both pdfx4 and pdfx1a", async () => {
+  it("logs a warning when BOOK_PACKAGE ignores PDF profile, inkManager, and mark options", async () => {
     const company = await prisma.company.create({ data: { name: `Package Warn Worker ${randomUUID()}` } });
     companyUids.push(company.uid);
     await prisma.companyLimit.create({ data: { companyUid: company.uid, maxConcurrentOutputs: 1 } });
@@ -1652,6 +1652,28 @@ describe("output-job-worker", () => {
     expect(workerLoggerWarnSpy).toHaveBeenCalledWith(
       "BOOK_PACKAGE ignores PDF profile options",
       expect.objectContaining({ jobUid: bothJob.uid, droppedKeys: ["pdfx4", "pdfx1a"] }),
+    );
+
+    const inkJob = await prisma.outputJob.create({
+      data: {
+        companyUid: company.uid,
+        editionUid: edition.uid,
+        targetType: "BOOK_PACKAGE",
+        bookUid: book.uid,
+        options: { inkManager: { allSpotsToProcess: true } },
+        status: "QUEUED",
+      },
+    });
+    workerLoggerWarnSpy.mockClear();
+    expect(await runOnce("worker-package-warn-ink")).toBe(inkJob.uid);
+    expect(workerLoggerWarnSpy).toHaveBeenCalledWith(
+      "BOOK_PACKAGE ignores printMarks, outputMode, and inkManager options",
+      expect.objectContaining({
+        jobUid: inkJob.uid,
+        hasPrintMarks: false,
+        hasOutputMode: false,
+        hasInkManager: true,
+      }),
     );
   });
 

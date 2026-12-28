@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <string>
 
 namespace {
@@ -62,6 +63,20 @@ int main() {
     ++failures;
   }
   ::unsetenv("PDF_FLATTEN_ICC_CMYK");
+
+  // Non-finite RGB inputs must be rejected instead of silently becoming 65535.
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const double inf = std::numeric_limits<double>::infinity();
+  for (const std::array<double, 3>& input : {
+           std::array<double, 3>{nan, 0.0, 0.0},
+           std::array<double, 3>{0.0, inf, 0.0},
+           std::array<double, 3>{0.0, 0.0, -inf}}) {
+    std::array<double, 4> rejected{};
+    if (manager.RgbToCmyk(input[0], input[1], input[2], &rejected)) {
+      std::fprintf(stderr, "FAIL: non-finite RGB input unexpectedly succeeded\n");
+      ++failures;
+    }
+  }
 
   if (failures == 0) {
     std::printf("color_manager_test: PASS\n");

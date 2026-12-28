@@ -1615,7 +1615,7 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
       convertPdfx4 !== undefined ? { pdfx4: convertPdfx4 } : undefined,
     );
 
-    const artworkProfile = options.artwork?.pdfx4.profile ?? 'pdfx4';
+    const artworkProfile = options.profile ?? options.artwork?.pdfx4.profile ?? 'pdfx4';
     const artworkPrefix = artworkProfile === 'pdfx1a' ? 'Pdfx1aArtwork' : 'Pdfx4Artwork';
     const artworkLabel = artworkProfile === 'pdfx1a' ? 'PDF/X-1a:2001' : 'PDF/X-4';
 

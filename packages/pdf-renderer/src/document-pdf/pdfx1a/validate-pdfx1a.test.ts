@@ -1032,4 +1032,68 @@ describe('PDF/X-1a DeviceN attributes', () => {
     expect(violations).toHaveLength(3);
     expect(report.passed).toBe(false);
   });
+
+  it('reports R-X1A-DEVICEN-NCHANNEL for DeviceN nested inside Indexed in convert-to-process mode', async () => {
+    const bytes = await makeX1aPdfBytes({
+      onDoc: (doc) => {
+        const page = doc.getPages()[0]!;
+        const fnRef = doc.context.register(doc.context.obj({
+          FunctionType: 2,
+          Domain: [0, 1],
+          N: 1,
+          C0: [0, 0, 0, 0],
+          C1: [0, 1, 0, 0],
+        }));
+        const sep = doc.context.obj(['Separation', 'SpotA', 'DeviceCMYK', fnRef]);
+        const attrs = doc.context.obj({
+          Colorants: doc.context.obj({ SpotA: sep }),
+          Subtype: 'NChannel',
+          Process: doc.context.obj({
+            ColorSpace: 'DeviceCMYK',
+            Components: ['Cyan', 'Magenta', 'Yellow', 'Black'],
+          }),
+          MixingHints: doc.context.obj({ PrintingOrder: ['SpotA'] }),
+        });
+        const dn = doc.context.obj([
+          'DeviceN',
+          ['SpotA'],
+          'DeviceCMYK',
+          fnRef,
+          attrs,
+        ]);
+        const indexedRef = doc.context.register(
+          doc.context.obj(['Indexed', dn, 1, PDFString.of('00')]),
+        );
+        const resources = page.node.get(PDFName.of('Resources')) as PDFDict;
+        resources.set(PDFName.of('ColorSpace'), doc.context.obj({ CS1: indexedRef }));
+      },
+    });
+    const report = await validateBytes(bytes, {
+      spotColorPolicy: 'convert-to-process',
+    });
+    const violations = report.violations.filter(
+      (v) => v.ruleId === 'R-X1A-DEVICEN-NCHANNEL',
+    );
+    expect(violations).toHaveLength(3);
+    expect(report.passed).toBe(false);
+  });
+
+  it('reports R-X1A-DEVICEN-NCHANNEL for inline image DeviceN attributes in convert-to-process mode', async () => {
+    const inline = [
+      'BI /W 1 /H 1 /BPC 8 /CS [/DeviceN [/SpotA] /DeviceCMYK',
+      '<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0 0] /N 1 >>',
+      '<< /Subtype /NChannel /Process << /ColorSpace /DeviceCMYK >>',
+      '/MixingHints << /PrintingOrder [/SpotA] >> >>]',
+      'ID \u0000 EI',
+    ].join(' ');
+    const bytes = await makeX1aPdfBytes({ content: inline });
+    const report = await validateBytes(bytes, {
+      spotColorPolicy: 'convert-to-process',
+    });
+    const violations = report.violations.filter(
+      (v) => v.ruleId === 'R-X1A-DEVICEN-NCHANNEL',
+    );
+    expect(violations).toHaveLength(3);
+    expect(report.passed).toBe(false);
+  });
 });

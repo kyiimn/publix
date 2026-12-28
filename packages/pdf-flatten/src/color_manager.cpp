@@ -55,6 +55,7 @@ ColorManager::~ColorManager() {
 bool ColorManager::RgbToCmyk(double r, double g, double b,
                              std::array<double, 4>* out) const {
   if (out == nullptr || color_transform_ == nullptr) return false;
+  if (!std::isfinite(r) || !std::isfinite(g) || !std::isfinite(b)) return false;
   auto clamp01 = [](double v) { return std::max(0.0, std::min(1.0, v)); };
   const auto to16 = [&clamp01](double v) -> uint16_t {
     return static_cast<uint16_t>(std::lround(clamp01(v) * 65535.0));

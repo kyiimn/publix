@@ -81,6 +81,25 @@ describe("resolveOutputPresetOptions", () => {
     });
   });
 
+  it("shallow-merges explicit request printMarks over enabled preset marks", () => {
+    const preset = makePreset({ enableCropMarks: true, enableBleedMarks: true });
+    const partialOverride = resolveOutputPresetOptions(preset, {
+      printMarks: { cropMarks: false },
+    });
+    expect(partialOverride.printMarks).toEqual({
+      cropMarks: false,
+      bleedMarks: true,
+    });
+    const registrationOnly = resolveOutputPresetOptions(preset, {
+      printMarks: { useRegistrationMarks: true },
+    });
+    expect(registrationOnly.printMarks).toEqual({
+      cropMarks: true,
+      bleedMarks: true,
+      useRegistrationMarks: true,
+    });
+  });
+
   it("inherits PDF/X-4 default options from a PDFX4 preset", () => {
     const preset = makePreset({
       pdfStandard: "PDFX4",

@@ -2022,23 +2022,175 @@ bool ParseDeviceNColorSpace(const std::string& dict, std::vector<Obj>* objs,
   return true;
 }
 
+/// Offsets of the elements of a `[ /Separation name alt tint ]` array.
+struct SeparationElements {
+  size_t array_start = 0;
+  size_t array_end = 0;
+  size_t name_start = 0;
+  size_t name_end = 0;
+  size_t alt_start = 0;
+  size_t alt_end = 0;
+  size_t fn_start = 0;
+  size_t fn_end = 0;
+};
+
+/// Parses the array syntax of a Separation color space with PDF token
+/// boundaries, allowing whitespace/comments around every element.
+///
+/// @param dict PDF array text.
+/// @param out  Receives element offsets when non-null.
+/// @returns True when `dict` is a well-formed Separation array.
+bool ParseSeparationElements(const std::string& dict, SeparationElements* out) {
+  const size_t start = SkipPdfSpacesAndComments(dict, 0);
+  if (start >= dict.size() || dict[start] != '[') return false;
+  const size_t end = SkipPdfValue(dict, start);
+  if (end <= start) return false;
+  size_t pos = SkipPdfSpacesAndComments(dict, start + 1);
+  if (pos + 11 > end || dict.compare(pos, 11, "/Separation") != 0) {
+    return false;
+  }
+  if (pos + 11 < end &&
+      !IsPdfBoundary(static_cast<unsigned char>(dict[pos + 11]))) {
+    return false;
+  }
+  pos = SkipPdfSpacesAndComments(dict, pos + 11);
+  if (pos >= end || dict[pos] != '/') return false;
+  const size_t name_start = pos;
+  const size_t name_end = SkipPdfValue(dict, pos);
+  if (name_end <= name_start || name_end > end) return false;
+  pos = SkipPdfSpacesAndComments(dict, name_end);
+  if (pos >= end) return false;
+  const size_t alt_start = pos;
+  const size_t alt_end = SkipPdfValue(dict, pos);
+  if (alt_end <= alt_start || alt_end > end) return false;
+  pos = SkipPdfSpacesAndComments(dict, alt_end);
+  if (pos >= end) return false;
+  const size_t fn_start = pos;
+  const size_t fn_end = SkipPdfValue(dict, pos);
+  if (fn_end <= fn_start || fn_end > end) return false;
+  if (out != nullptr) {
+    out->array_start = start;
+    out->array_end = end;
+    out->name_start = name_start;
+    out->name_end = name_end;
+    out->alt_start = alt_start;
+    out->alt_end = alt_end;
+    out->fn_start = fn_start;
+    out->fn_end = fn_end;
+  }
+  return true;
+}
+
+/// Reads a PDF name token (`/Name`) after whitespace/comments.
+///
+/// @param text PDF text.
+/// @param io_pos Start offset, advanced past the name on success.
+/// @param name Receives the name without the leading slash.
+/// @returns True when a non-empty name token was read.
+bool ReadColorSpaceNameToken(std::string_view text, size_t* io_pos,
+                             std::string* name) {
+  const size_t pos = SkipPdfSpacesAndComments(text, *io_pos);
+  if (pos >= text.size() || text[pos] != '/') return false;
+  size_t end = pos + 1;
+  while (end < text.size() &&
+         !IsPdfBoundary(static_cast<unsigned char>(text[end]))) {
+    ++end;
+  }
+  if (end == pos + 1) return false;
+  name->assign(text.substr(pos + 1, end - pos - 1));
+  *io_pos = end;
+  return true;
+}
+
+/// Resolves a tint function's endpoints and exponent from an inline Type 2
+/// dictionary or an indirect function object.
+///
+/// @param fn_slice Tint function PDF value.
+/// @param objs     Document objects for indirect functions.
+/// @param n_out    Alternate colorant count used for function evaluation.
+/// @param c0       Receives tint value at 0.
+/// @param c1       Receives tint value at 1.
+/// @param n        Receives Type 2 exponent (1 for other types).
+/// @param out_fn_oid Receives indirect object number, or -1 for inline.
+/// @returns True when the tint function could be resolved.
+bool ParseSeparationTint(std::string_view fn_slice, std::vector<Obj>* objs,
+                         int n_out, std::vector<double>* c0,
+                         std::vector<double>* c1, double* n,
+                         int* out_fn_oid) {
+  const size_t fp = SkipPdfSpacesAndComments(fn_slice, 0);
+  if (fp >= fn_slice.size()) return false;
+  if (fp + 1 < fn_slice.size() && fn_slice[fp] == '<' &&
+      fn_slice[fp + 1] == '<') {
+    const size_t fe = SkipPdfValue(fn_slice, fp);
+    if (fe <= fp) return false;
+    const std::string fn_dict(fn_slice.substr(fp, fe - fp));
+    double ftype = -1.0;
+    TopLevelDictNumber(fn_dict, "/FunctionType", &ftype);
+    if (ftype == 2.0 || fn_dict.find("/FunctionType 2") != std::string::npos) {
+      std::vector<double> v0, v1;
+      if (!ParseArray(fn_dict, "/C0", &v0) ||
+          !ParseArray(fn_dict, "/C1", &v1)) {
+        return false;
+      }
+      double nn = 1.0;
+      DictNumber(fn_dict, "/N", &nn);
+      *c0 = std::move(v0);
+      *c1 = std::move(v1);
+      *n = nn;
+      if (out_fn_oid != nullptr) *out_fn_oid = -1;
+      return true;
+    }
+    return false;
+  }
+  const int fn_oid = ParseRefToken(fn_slice);
+  if (fn_oid < 0 || objs == nullptr) return false;
+  Obj* fn = nullptr;
+  for (Obj& o : *objs) {
+    if (o.oid == fn_oid) {
+      fn = &o;
+      break;
+    }
+  }
+  if (fn == nullptr) return false;
+  // Preserve exact exponent for pure Type 2 functions.
+  double ftype = -1.0;
+  if (TopLevelDictNumber(fn->dict, "/FunctionType", &ftype) && ftype == 2.0) {
+    std::vector<double> v0, v1;
+    if (!ParseArray(fn->dict, "/C0", &v0) ||
+        !ParseArray(fn->dict, "/C1", &v1)) {
+      return false;
+    }
+    double nn = 1.0;
+    DictNumber(fn->dict, "/N", &nn);
+    *c0 = std::move(v0);
+    *c1 = std::move(v1);
+    *n = nn;
+    if (out_fn_oid != nullptr) *out_fn_oid = fn_oid;
+    return true;
+  }
+  std::vector<double> v0, v1;
+  if (!EvalFunctionByOid(fn_oid, objs, 0.0, n_out, &v0) ||
+      !EvalFunctionByOid(fn_oid, objs, 1.0, n_out, &v1)) {
+    return false;
+  }
+  *c0 = std::move(v0);
+  *c1 = std::move(v1);
+  *n = 1.0;
+  if (out_fn_oid != nullptr) *out_fn_oid = fn_oid;
+  return true;
+}
+
 bool ParseSeparation(const std::string& dict, std::vector<Obj>* objs,
                      Space* alt, std::vector<double>* c0,
                      std::vector<double>* c1, double* n,
                      int* out_fn_oid = nullptr) {
-  const size_t sep = dict.find("/Separation");
-  if (sep == std::string::npos) return false;
-  const size_t name = dict.find('/', sep + 11);
-  if (name == std::string::npos) return false;
-  const size_t altp = dict.find('/', name + 1);
-  if (altp == std::string::npos) return false;
-  size_t ae = altp + 1;
-  while (ae < dict.size() &&
-         (std::isalnum(static_cast<unsigned char>(dict[ae])) ||
-          dict[ae] == '_')) {
-    ++ae;
-  }
-  const std::string aname = dict.substr(altp + 1, ae - altp - 1);
+  SeparationElements el;
+  if (!ParseSeparationElements(dict, &el)) return false;
+  const std::string_view alt_slice(dict.data() + el.alt_start,
+                                   el.alt_end - el.alt_start);
+  size_t ap = 0;
+  std::string aname;
+  if (!ReadColorSpaceNameToken(alt_slice, &ap, &aname)) return false;
   Space parsed_alt = Space::kCMYK;
   int n_out = 4;
   if (aname == "DeviceCMYK" || aname == "DeviceN") {
@@ -2053,77 +2205,18 @@ bool ParseSeparation(const std::string& dict, std::vector<Obj>* objs,
   } else {
     return false;
   }
-  // Resolve the tint function: an inline `<< ... >>` dictionary (renderPdf's
-  // canonical Separation shape) or an indirect `N 0 R` reference.
-  size_t r = ae;
-  while (r < dict.size() && IsPdfSpace(static_cast<unsigned char>(dict[r]))) {
-    ++r;
-  }
-  if (r + 1 < dict.size() && dict[r] == '<' && dict[r + 1] == '<') {
-    const size_t fe = SkipPdfValue(dict, r);
-    if (fe <= r) return false;
-    const std::string fn_dict(dict.substr(r, fe - r));
-    double ftype = -1.0;
-    TopLevelDictNumber(fn_dict, "/FunctionType", &ftype);
-    if (ftype == 2.0 || fn_dict.find("/FunctionType 2") != std::string::npos) {
-      std::vector<double> v0, v1;
-      if (!ParseArray(fn_dict, "/C0", &v0) ||
-          !ParseArray(fn_dict, "/C1", &v1)) {
-        return false;
-      }
-      double nn = 1.0;
-      DictNumber(fn_dict, "/N", &nn);
-      *alt = parsed_alt;
-      *c0 = std::move(v0);
-      *c1 = std::move(v1);
-      *n = nn;
-      if (out_fn_oid != nullptr) *out_fn_oid = -1;
-      return true;
-    }
-    return false;
-  }
-  while (r < dict.size() && !std::isdigit(static_cast<unsigned char>(dict[r]))) {
-    ++r;
-  }
-  const size_t rs = r;
-  while (r < dict.size() && std::isdigit(static_cast<unsigned char>(dict[r]))) {
-    ++r;
-  }
-  if (r == rs) return false;
-  const int fn_oid = ParseIntOr(dict.substr(rs, r - rs), -1);
-  Obj* fn = nullptr;
-  for (Obj& o : *objs) {
-    if (o.oid == fn_oid) {
-      fn = &o;
-      break;
-    }
-  }
-  if (fn == nullptr) return false;
-  // Preserve exact exponent for pure Type 2 functions.
-  double ftype = -1.0;
-  if (TopLevelDictNumber(fn->dict, "/FunctionType", &ftype) && ftype == 2.0) {
-    std::vector<double> v0, v1;
-    if (!ParseArray(fn->dict, "/C0", &v0) || !ParseArray(fn->dict, "/C1", &v1)) {
-      return false;
-    }
-    double nn = 1.0;
-    DictNumber(fn->dict, "/N", &nn);
-    *alt = parsed_alt;
-    *c0 = std::move(v0);
-    *c1 = std::move(v1);
-    *n = nn;
-    if (out_fn_oid != nullptr) *out_fn_oid = fn_oid;
-    return true;
-  }
+  const std::string_view fn_slice(dict.data() + el.fn_start,
+                                  el.fn_end - el.fn_start);
   std::vector<double> v0, v1;
-  if (!EvalFunctionByOid(fn_oid, objs, 0.0, n_out, &v0) ||
-      !EvalFunctionByOid(fn_oid, objs, 1.0, n_out, &v1)) {
+  double nn = 1.0;
+  int fn_oid = -1;
+  if (!ParseSeparationTint(fn_slice, objs, n_out, &v0, &v1, &nn, &fn_oid)) {
     return false;
   }
   *alt = parsed_alt;
   *c0 = std::move(v0);
   *c1 = std::move(v1);
-  *n = 1.0;
+  *n = nn;
   if (out_fn_oid != nullptr) *out_fn_oid = fn_oid;
   return true;
 }
@@ -3637,43 +3730,54 @@ void ScrubDeviceNAttributesDict(std::string* attrs) {
   *attrs = StripDictEntry(std::move(*attrs), "/MixingHints");
 }
 
-/// Normalizes one `/DeviceN` color-space array object so its Attributes
+/// Normalizes an inline or indirect DeviceN color-space array so its Attributes
 /// dictionary is PDF 1.3 compatible (`/Colorants` only).
-void NormalizeDeviceNArrayObject(Obj* obj, std::vector<Obj>* objs) {
-  if (obj == nullptr || objs == nullptr) return;
-  const std::string d = obj->dict;
-  size_t pos = SkipPdfSpacesAndComments(d, 0);
-  if (pos >= d.size() || d[pos] != '[') return;
-  ++pos;
-  pos = SkipPdfSpacesAndComments(d, pos);
-  if (d.compare(pos, 8, "/DeviceN") != 0) return;
-  if (pos + 8 < d.size() &&
-      !IsPdfBoundary(static_cast<unsigned char>(d[pos + 8]))) {
-    return;
+///
+/// @param arr     Candidate DeviceN array text.
+/// @param objs    Document objects for indirect Attributes dictionaries.
+/// @param out_arr Receives the normalized array text.
+/// @returns True when normalization completed without error.
+bool NormalizeDeviceNArrayString(const std::string& arr,
+                                 std::vector<Obj>* objs,
+                                 std::string* out_arr) {
+  *out_arr = arr;
+  if (objs == nullptr) return true;
+  size_t pos = SkipPdfSpacesAndComments(arr, 0);
+  if (pos >= arr.size() || arr[pos] != '[') return true;
+  const size_t header_pos = SkipPdfSpacesAndComments(arr, pos + 1);
+  if (header_pos + 8 > arr.size() ||
+      arr.compare(header_pos, 8, "/DeviceN") != 0) {
+    return true;
   }
-  // Skip names array, alternate space, and tint transform; item 4 is Attributes.
+  if (header_pos + 8 < arr.size() &&
+      !IsPdfBoundary(static_cast<unsigned char>(arr[header_pos + 8]))) {
+    return true;
+  }
+  pos = header_pos;
   size_t item_start = 0, item_end = 0;
   auto next_item = [&](size_t* p) -> bool {
-    *p = SkipPdfSpacesAndComments(d, *p);
-    if (*p >= d.size() || d[*p] == ']') return false;
+    *p = SkipPdfSpacesAndComments(arr, *p);
+    if (*p >= arr.size() || arr[*p] == ']') return false;
     item_start = *p;
-    item_end = SkipPdfValue(d, *p);
+    item_end = SkipPdfValue(arr, *p);
     if (item_end <= *p) return false;
     *p = item_end;
     return true;
   };
   for (int idx = 0; idx < 4; ++idx) {
-    if (!next_item(&pos)) return;
+    if (!next_item(&pos)) return true;
   }
-  if (!next_item(&pos)) return;
-  const std::string_view attrs_ref(d.data() + item_start, item_end - item_start);
-  size_t apos = SkipPdfSpacesAndComments(attrs_ref, 0);
-  if (apos + 1 < attrs_ref.size() && attrs_ref[apos] == '<' &&
-      attrs_ref[apos + 1] == '<') {
-    std::string attrs(attrs_ref.substr(apos));
+  if (!next_item(&pos)) return true;
+  const size_t attrs_start = item_start;
+  const size_t attrs_end = item_end;
+  const std::string_view attrs_ref(arr.data() + attrs_start,
+                                   attrs_end - attrs_start);
+  if (attrs_ref.size() >= 2 && attrs_ref[0] == '<' &&
+      attrs_ref[1] == '<') {
+    std::string attrs(attrs_ref);
     ScrubDeviceNAttributesDict(&attrs);
-    obj->dict.replace(item_start + apos, attrs_ref.size() - apos, attrs);
-    return;
+    out_arr->replace(attrs_start, attrs_end - attrs_start, attrs);
+    return true;
   }
   const int attrs_oid = ParseRefToken(attrs_ref);
   if (attrs_oid >= 0) {
@@ -3681,104 +3785,128 @@ void NormalizeDeviceNArrayObject(Obj* obj, std::vector<Obj>* objs) {
       ScrubDeviceNAttributesDict(&attrs_obj->dict);
     }
   }
-}
-
-/// True when `text[pos..]` is the exact PDF name token `/Lab`.
-bool IsLabNameToken(std::string_view text, size_t pos) {
-  if (pos + 4 > text.size() || text.substr(pos, 4) != "/Lab") return false;
-  return pos + 4 == text.size() ||
-         IsPdfBoundary(static_cast<unsigned char>(text[pos + 4]));
-}
-
-/// True when a color-space object starts with `[ /Lab ... ]` (comments/spaces allowed).
-bool StartsWithLabArray(std::string_view text) {
-  size_t p = SkipPdfSpacesAndComments(text, 0);
-  if (p >= text.size() || text[p] != '[') return false;
-  p = SkipPdfSpacesAndComments(text, p + 1);
-  return IsLabNameToken(text, p);
-}
-
-/// Parses an `N G R` indirect reference starting at `pos` and returns its object number.
-bool ParseIndirectOid(std::string_view text, size_t pos, int* out_oid) {
-  size_t p = pos;
-  size_t oid = 0;
-  size_t gen = 0;
-  if (!ReadUnsigned(text, &p, &oid)) return false;
-  p = SkipPdfSpacesAndComments(text, p);
-  if (!ReadUnsigned(text, &p, &gen)) return false;
-  p = SkipPdfSpacesAndComments(text, p);
-  if (p >= text.size() || text[p] != 'R') return false;
-  if (p + 1 < text.size() &&
-      !IsPdfBoundary(static_cast<unsigned char>(text[p + 1]))) {
-    return false;
-  }
-  *out_oid = static_cast<int>(oid);
   return true;
 }
 
-/// Detects a Lab alternate space in inline-array, direct-name, or indirect-ref form.
-bool IsLabAlternateToken(std::string_view text, size_t pos,
-                         std::vector<Obj>* objs) {
-  const size_t p = SkipPdfSpacesAndComments(text, pos);
-  if (p >= text.size()) return false;
-  if (text[p] == '[') return StartsWithLabArray(text.substr(p));
-  if (IsLabNameToken(text, p)) return true;
-  int oid = -1;
-  if (ParseIndirectOid(text, p, &oid)) {
+/// Classifies a Separation alternate space after resolving indirect objects.
+enum class AlternateSpaceKind {
+  kDeviceCMYK,
+  kDeviceGray,
+  kDeviceRGB,
+  kLab,
+  kUnsupported,
+};
+
+/// Resolves an indirect reference chain and classifies the resulting alternate
+/// color-space token (direct name, inline array, or indirect target).
+///
+/// @param alt  Alternate-space PDF value text.
+/// @param objs Document objects for indirect references.
+/// @param out  Receives the alternate-space kind.
+/// @returns True when the alternate could be classified.
+bool ClassifyAlternateSpace(std::string_view alt, std::vector<Obj>* objs,
+                            AlternateSpaceKind* out) {
+  std::string current(alt);
+  for (int depth = 0; depth < 8; ++depth) {
+    const size_t p = SkipPdfSpacesAndComments(current, 0);
+    if (p >= current.size() || !std::isdigit(static_cast<unsigned char>(current[p]))) {
+      break;
+    }
+    const int oid = ParseRefToken(current.substr(p));
+    if (oid < 0) break;
+    if (objs == nullptr) return false;
     const Obj* target = FindObj(objs, oid);
-    if (target != nullptr && StartsWithLabArray(target->dict)) return true;
+    if (target == nullptr) return false;
+    current = target->dict;
   }
-  return false;
+  size_t p = SkipPdfSpacesAndComments(current, 0);
+  if (p >= current.size()) return false;
+  if (current[p] == '[') {
+    p = SkipPdfSpacesAndComments(current, p + 1);
+  }
+  std::string name;
+  if (!ReadColorSpaceNameToken(current, &p, &name)) return false;
+  if (name == "DeviceCMYK") {
+    *out = AlternateSpaceKind::kDeviceCMYK;
+  } else if (name == "DeviceGray") {
+    *out = AlternateSpaceKind::kDeviceGray;
+  } else if (name == "DeviceRGB") {
+    *out = AlternateSpaceKind::kDeviceRGB;
+  } else if (name == "Lab") {
+    *out = AlternateSpaceKind::kLab;
+  } else {
+    *out = AlternateSpaceKind::kUnsupported;
+  }
+  return true;
 }
 
-/// Converts a legacy `/Separation` object with a `/DeviceRGB` alternate into a
-/// `/Separation ... /DeviceCMYK` object using the OutputIntent ICC profile.
-bool NormalizeSeparationObject(Obj* obj, std::vector<Obj>* objs,
-                               const ColorManager* color_mgr,
-                               std::string* error_out) {
-  if (obj == nullptr || objs == nullptr) return true;
-  const std::string d = obj->dict;
-  if (d.find("/Separation") == std::string::npos) return true;
-  size_t pos = SkipPdfSpacesAndComments(d, 0);
-  if (pos >= d.size() || d[pos] != '[') return true;
-  ++pos;
-  pos = SkipPdfSpacesAndComments(d, pos);
-  if (d.compare(pos, 11, "/Separation") != 0) return true;
-  if (pos + 11 < d.size() &&
-      !IsPdfBoundary(static_cast<unsigned char>(d[pos + 11]))) {
+/// Normalizes a Separation color-space array: DeviceRGB alternates are
+/// converted to DeviceCMYK through the OutputIntent ICC profile, Lab and
+/// unsupported non-CMYK alternates fail explicitly.
+///
+/// @param arr       Separation array text.
+/// @param objs      Document objects for indirect values/functions.
+/// @param color_mgr OutputIntent CMYK color manager.
+/// @param out_arr   Receives unchanged or converted array text.
+/// @param error_out Receives an explicit PDF/X-1a failure reason.
+/// @returns True when the array is valid or was converted.
+bool NormalizeSeparationArrayString(const std::string& arr,
+                                    std::vector<Obj>* objs,
+                                    const ColorManager* color_mgr,
+                                    std::string* out_arr,
+                                    std::string* error_out) {
+  SeparationElements el;
+  if (!ParseSeparationElements(arr, &el)) {
+    *out_arr = arr;
     return true;
   }
-  const size_t np = d.find('/', pos + 11);
-  if (np == std::string::npos) return true;
-  size_t ne = np + 1;
-  while (ne < d.size() &&
-         !IsPdfBoundary(static_cast<unsigned char>(d[ne]))) {
-    ++ne;
+  const std::string_view alt_slice(arr.data() + el.alt_start,
+                                   el.alt_end - el.alt_start);
+  AlternateSpaceKind kind = AlternateSpaceKind::kUnsupported;
+  if (objs == nullptr || !ClassifyAlternateSpace(alt_slice, objs, &kind)) {
+    if (error_out != nullptr) {
+      *error_out =
+          "Unsupported non-CMYK Separation alternate space in PDF/X-1a";
+    }
+    return false;
   }
-  const std::string name_token = d.substr(np, ne - np);
-  const size_t alt_pos = SkipPdfSpacesAndComments(d, ne);
-  if (IsLabAlternateToken(d, alt_pos, objs)) {
+  if (kind == AlternateSpaceKind::kDeviceCMYK ||
+      kind == AlternateSpaceKind::kDeviceGray) {
+    *out_arr = arr;
+    return true;
+  }
+  if (kind == AlternateSpaceKind::kLab) {
     if (error_out != nullptr) {
       *error_out =
           "Lab Separation alternate requires exact ICC Lab-to-CMYK conversion (no approximation fallback)";
     }
     return false;
   }
-
-  Space alt_space = Space::kCMYK;
-  std::vector<double> tint_c0, tint_c1;
-  double tint_n = 1.0;
-  int sep_fn_oid = -1;
-  if (!ParseSeparation(d, objs, &alt_space, &tint_c0, &tint_c1, &tint_n,
-                       &sep_fn_oid)) {
-    return true;
+  if (kind != AlternateSpaceKind::kDeviceRGB) {
+    if (error_out != nullptr) {
+      *error_out =
+          "Unsupported non-CMYK Separation alternate space in PDF/X-1a";
+    }
+    return false;
   }
-  if (alt_space != Space::kRGB) return true;
   if (color_mgr == nullptr || !color_mgr->ok()) {
     if (error_out != nullptr) {
       *error_out =
           "RGB Separation alternate requires a valid CMYK OutputIntent ICC "
           "profile";
+    }
+    return false;
+  }
+  const std::string_view fn_slice(arr.data() + el.fn_start,
+                                  el.fn_end - el.fn_start);
+  std::vector<double> tint_c0, tint_c1;
+  double tint_n = 1.0;
+  int sep_fn_oid = -1;
+  if (!ParseSeparationTint(fn_slice, objs, 3, &tint_c0, &tint_c1, &tint_n,
+                           &sep_fn_oid)) {
+    if (error_out != nullptr) {
+      *error_out =
+          "Unsupported non-CMYK Separation alternate space in PDF/X-1a";
     }
     return false;
   }
@@ -3816,23 +3944,143 @@ bool NormalizeSeparationObject(Obj* obj, std::vector<Obj>* objs,
   c1s += "]";
   fn.dict = "<< /FunctionType 2 /Domain [0 1] /N " + Fmt(tint_n) + " /C0 " +
             c0s + " /C1 " + c1s + " >>";
-  obj->dict = "[/Separation " + name_token + " /DeviceCMYK " +
-              std::to_string(fn_oid) + " 0 R]";
+  const std::string name_token =
+      arr.substr(el.name_start, el.name_end - el.name_start);
+  *out_arr = "[/Separation " + name_token + " /DeviceCMYK " +
+             std::to_string(fn_oid) + " 0 R]";
   objs->push_back(std::move(fn));
   return true;
 }
 
-/// Normalizes every DeviceN/Separation color-space object in the document.
+/// Scans arbitrary PDF object text and normalizes inline DeviceN/Separation
+/// color-space arrays, including nested arrays inside dictionaries and arrays.
+///
+/// @param text      PDF object text.
+/// @param objs      Document objects for indirect resolution.
+/// @param color_mgr OutputIntent CMYK color manager.
+/// @param out       Receives normalized text.
+/// @param error_out Receives an explicit PDF/X-1a failure reason.
+/// @returns True when all inline color spaces are valid/normalized.
+bool NormalizeInlineColorSpaces(std::string_view text, std::vector<Obj>* objs,
+                                const ColorManager* color_mgr,
+                                std::string* out, std::string* error_out) {
+  out->clear();
+  size_t i = 0;
+  while (i < text.size()) {
+    const char c = text[i];
+    if (c == '%') {
+      size_t end = i;
+      while (end < text.size() && text[end] != '\r' && text[end] != '\n') {
+        ++end;
+      }
+      out->append(text.substr(i, end - i));
+      i = end;
+      continue;
+    }
+    if (c == '(') {
+      const size_t end = SkipPdfValue(text, i);
+      if (end <= i) {
+        out->push_back(c);
+        ++i;
+        continue;
+      }
+      out->append(text.substr(i, end - i));
+      i = end;
+      continue;
+    }
+    if (c == '<' && i + 1 < text.size() && text[i + 1] == '<') {
+      out->append("<<");
+      i += 2;
+      continue;
+    }
+    if (c == '<') {
+      const size_t end = SkipPdfValue(text, i);
+      if (end <= i) {
+        out->push_back(c);
+        ++i;
+        continue;
+      }
+      out->append(text.substr(i, end - i));
+      i = end;
+      continue;
+    }
+    if (c == '[') {
+      const size_t end = SkipPdfValue(text, i);
+      if (end <= i) {
+        out->push_back(c);
+        ++i;
+        continue;
+      }
+      const std::string_view arr = text.substr(i, end - i);
+      const size_t header = SkipPdfSpacesAndComments(arr, 1);
+      bool is_device_n = false;
+      bool is_separation = false;
+      if (header + 8 <= arr.size() &&
+          arr.compare(header, 8, "/DeviceN") == 0 &&
+          (header + 8 == arr.size() ||
+           IsPdfBoundary(static_cast<unsigned char>(arr[header + 8])))) {
+        is_device_n = true;
+      } else if (header + 11 <= arr.size() &&
+                 arr.compare(header, 11, "/Separation") == 0 &&
+                 (header + 11 == arr.size() ||
+                  IsPdfBoundary(static_cast<unsigned char>(arr[header + 11])))) {
+        is_separation = true;
+      }
+      if (is_device_n) {
+        const std::string inner_input(arr.substr(1, arr.size() - 2));
+        std::string inner_out;
+        if (!NormalizeInlineColorSpaces(inner_input, objs, color_mgr,
+                                        &inner_out, error_out)) {
+          return false;
+        }
+        const std::string reconstructed = "[" + inner_out + "]";
+        std::string dev_out;
+        if (!NormalizeDeviceNArrayString(reconstructed, objs, &dev_out)) {
+          return false;
+        }
+        out->append(dev_out);
+        i = end;
+        continue;
+      }
+      if (is_separation) {
+        std::string sep_out;
+        if (!NormalizeSeparationArrayString(std::string(arr), objs, color_mgr,
+                                            &sep_out, error_out)) {
+          return false;
+        }
+        out->append(sep_out);
+        i = end;
+        continue;
+      }
+      out->push_back('[');
+      ++i;
+      continue;
+    }
+    out->push_back(c);
+    ++i;
+  }
+  return true;
+}
+
+/// Normalizes every DeviceN/Separation color-space object and inline color-space
+/// array in the document.
+///
+/// @param objs      Document objects, including stream dictionaries.
+/// @param color_mgr OutputIntent CMYK color manager.
+/// @param error_out Receives an explicit PDF/X-1a failure reason.
+/// @returns True when all color spaces are valid/normalized.
 bool NormalizePdfx1aColorSpaces(std::vector<Obj>* objs,
                                 const ColorManager* color_mgr,
                                 std::string* error_out) {
+  if (objs == nullptr) return true;
   for (size_t i = 0; i < objs->size(); ++i) {
-    NormalizeDeviceNArrayObject(&(*objs)[i], objs);
-  }
-  for (size_t i = 0; i < objs->size(); ++i) {
-    if (!NormalizeSeparationObject(&(*objs)[i], objs, color_mgr, error_out)) {
+    const std::string dict = (*objs)[i].dict;
+    std::string normalized;
+    if (!NormalizeInlineColorSpaces(dict, objs, color_mgr, &normalized,
+                                    error_out)) {
       return false;
     }
+    if (normalized != dict) (*objs)[i].dict = std::move(normalized);
   }
   return true;
 }
@@ -4886,9 +5134,11 @@ std::string ScrubExtGStateDict(std::string dict) {
   dict = StripDictEntry(std::move(dict), "/HTP");
   dict = StripDictEntry(std::move(dict), "/AIS");
   dict = StripDictEntry(std::move(dict), "/TK");
-  // ISO 15930-1:2001 §6.15: transfer functions (/TR, /TR2) are prohibited.
+  // ISO 15930-1:2001 §6.15 / R-X1A-EXTGSTATE: prohibit /TR, /TR2, /HT, /RI.
   dict = StripDictEntry(std::move(dict), "/TR");
   dict = StripDictEntry(std::move(dict), "/TR2");
+  dict = StripDictEntry(std::move(dict), "/HT");
+  dict = StripDictEntry(std::move(dict), "/RI");
   return dict;
 }
 

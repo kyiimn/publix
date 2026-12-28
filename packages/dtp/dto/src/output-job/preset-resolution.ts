@@ -96,10 +96,11 @@ const validateInheritedPdfx1aVersion = (value: unknown): DtpPdfx1aVersion => {
  * Map an output preset and optional request options to the effective job options.
  *
  * Rules:
- * - `printMarks`: explicit request `printMarks` wins (including
- *   `useRegistrationMarks`); otherwise preset `enableCropMarks` /
- *   `enableBleedMarks` map to `cropMarks` / `bleedMarks`. When no marks are
- *   enabled, `printMarks` is omitted.
+ * - `printMarks`: preset `enableCropMarks` / `enableBleedMarks` map to
+ *   `cropMarks` / `bleedMarks`, then explicit request `printMarks` fields are
+ *   shallow-merged over the preset marks (including `useRegistrationMarks`;
+ *   explicit `false` overrides an enabled preset flag). When no marks are
+ *   enabled after merging, `printMarks` is omitted.
  * - `inkManager`: preserved as supplied by the explicit request options.
  * - `pdfx4`: explicit request `pdfx4` wins over the preset's PDF/X-4 defaults and
  *   intentionally allows overriding a `NONE`/non-press preset for a one-off
@@ -153,10 +154,11 @@ export const resolveOutputPresetOptions = (
       ErrorCode.PRESET_OPTION_CONFLICT,
     );
   }
+  const presetPrintMarks = resolvePresetPrintMarks(preset);
   const resolvedPrintMarks =
     options?.printMarks !== undefined
-      ? options.printMarks
-      : resolvePresetPrintMarks(preset);
+      ? { ...presetPrintMarks, ...options.printMarks }
+      : presetPrintMarks;
   const hasPrintMarks = Object.keys(resolvedPrintMarks).length > 0;
 
   const presetIsPdfx4 = preset.pdfStandard === "PDFX4";

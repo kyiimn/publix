@@ -973,4 +973,105 @@ describe('generateBookPdf — 북 통합 PDF', () => {
     expect(pdfText).toContain('/SpotB');
     expect(pdfText).not.toContain('/SpotA');
   });
+
+  it('WU-XP3-10: 스타일 소스 문서와 input InkManager의 병합 우선순위를 지킨다', async () => {
+    const spotA = {
+      kind: 'base' as const,
+      colorType: 'spot' as const,
+      colorModel: 'cmyk' as const,
+      cmyk: { c: 0, m: 255, y: 255, k: 0 },
+      spotName: 'SpotA',
+    };
+    const spotD = {
+      kind: 'base' as const,
+      colorType: 'spot' as const,
+      colorModel: 'cmyk' as const,
+      cmyk: { c: 255, m: 0, y: 0, k: 0 },
+      spotName: 'SpotD',
+    };
+    const makeDoc = (id: string): DocumentData => ({
+      id,
+      width: PAGE_W,
+      height: PAGE_H,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: { lineGap: 1.25 },
+      textStyle: { fontFamily: 'Myoungjo', fontSize: 4, color: 'K100' },
+      colors: id === 'd2' ? { SpotA: spotA, SpotD: spotD } : COLOR_SET,
+      pages: [
+        makePage(
+          `${id}-p0`,
+          id === 'd2'
+            ? [
+                {
+                  id: 'spot-a-frame',
+                  type: 'frame',
+                  position: 'absolute',
+                  left: 10,
+                  top: 10,
+                  width: 35,
+                  height: 35,
+                  backgroundColor: 'SpotA',
+                },
+                {
+                  id: 'spot-d-frame',
+                  type: 'frame',
+                  position: 'absolute',
+                  left: 55,
+                  top: 10,
+                  width: 35,
+                  height: 35,
+                  backgroundColor: 'SpotD',
+                },
+              ]
+            : [],
+        ),
+      ],
+    });
+    const d1 = makeDoc('d1');
+    d1.inkManager = { inks: { SpotA: { aliasTo: 'SpotB' } } };
+    const d2 = makeDoc('d2');
+    d2.inkManager = { inks: { SpotA: { aliasTo: 'SpotC' } } };
+    const docs = new Map<string, DocumentData>([
+      ['d1', d1],
+      ['d2', d2],
+    ]);
+    const book: BookData = {
+      id: 'book-ink-precedence',
+      name: '잉크매니저 우선순위 북',
+      documents: [
+        { id: 'd1', title: 'D1', sourceRef: 'd1' },
+        { id: 'd2', title: 'D2', sourceRef: 'd2' },
+      ],
+      styleSourceDocumentId: 'd1',
+    };
+    const dataSource: BookDataSourceAdapter = {
+      loadBook: async () => book,
+      loadDocument: async (entry) => docs.get(entry.id) ?? null,
+    };
+
+    const styleResult = await generateBookPdf({
+      dataSource,
+      resourceProvider: createProvider(),
+      documentUids: ['d2'],
+    });
+    const styleText = fs.readFileSync(styleResult.pdfPath).toString('latin1');
+    expect(styleText).toContain('/SpotB');
+    expect(styleText).toContain('/SpotD');
+    expect(styleText).not.toContain('/SpotA');
+    expect(styleText).not.toContain('/SpotC');
+
+    const inputResult = await generateBookPdf({
+      dataSource,
+      resourceProvider: createProvider(),
+      documentUids: ['d2'],
+      inkManager: { inks: { SpotA: { aliasTo: 'SpotInput' } } },
+    });
+    const inputText = fs.readFileSync(inputResult.pdfPath).toString('latin1');
+    expect(inputText).toContain('/SpotInput');
+    expect(inputText).toContain('/SpotD');
+    expect(inputText).not.toContain('/SpotA');
+    expect(inputText).not.toContain('/SpotB');
+    expect(inputText).not.toContain('/SpotC');
+  });
 });

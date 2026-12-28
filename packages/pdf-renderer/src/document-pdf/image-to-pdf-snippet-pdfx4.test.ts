@@ -663,6 +663,23 @@ describe('imageToPdfSnippet — PDF/X-4 artwork lint·그룹 보존', () => {
     }
   });
 
+  it('WU-XP3-12: options.profile이 artwork.pdfx4.profile보다 우선한다', async () => {
+    const dir = await tempDir();
+    const inputPath = join(dir, 'precedence.png');
+    await writeFile(inputPath, 'dummy');
+    mocks.convertWriter = async (outputPath) => writeFile(outputPath, await badConvertedPdf());
+    try {
+      await expect(
+        imageToPdfSnippet(inputPath, snippetInput, {
+          artwork: { pdfx4: { ...artwork.pdfx4, profile: 'pdfx4' as const } },
+          profile: 'pdfx1a',
+        }),
+      ).rejects.toThrow(/Pdfx1aArtwork:/);
+    } finally {
+      mocks.convertWriter = null;
+    }
+  });
+
   it('X1A-F01: 미사용 /ICCBased 리소스가 있는 PDF/X-1a 아트워크는 정리된 바이트로 린트를 통과한다', async () => {
     const dir = await tempDir();
     const inputPath = join(dir, 'orphan-icc.pdf');

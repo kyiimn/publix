@@ -773,11 +773,16 @@ export const runClaimedJob = async (
     }
 
     if (job.targetType === "BOOK_PACKAGE") {
-      if (outputOptions.printMarks !== undefined || outputOptions.outputMode !== undefined) {
-        logger.warn("BOOK_PACKAGE ignores printMarks and outputMode options", {
+      if (
+        outputOptions.printMarks !== undefined ||
+        outputOptions.outputMode !== undefined ||
+        outputOptions.inkManager !== undefined
+      ) {
+        logger.warn("BOOK_PACKAGE ignores printMarks, outputMode, and inkManager options", {
           jobUid: job.uid,
           hasPrintMarks: outputOptions.printMarks !== undefined,
           hasOutputMode: outputOptions.outputMode !== undefined,
+          hasInkManager: outputOptions.inkManager !== undefined,
         });
       }
       const bookUid = job.bookUid;

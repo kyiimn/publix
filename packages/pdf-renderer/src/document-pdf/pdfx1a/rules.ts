@@ -24,7 +24,6 @@ import {
   type RuleNode,
   type RuleViolation,
 } from '../pdfx4/rules.js';
-import { checkX1aDeviceNAttributes } from '../pdfx4/spot-color-registry.js';
 import {
   DEFAULT_PDFX1A_VERSION,
   resolvePdfx1aVersionSpec,
@@ -77,9 +76,6 @@ export const evaluateX1aFinalColorSpace = (
   };
   return [
     ...evaluateFinalColorSpace(cs, x1aCtx),
-    ...(cs.kind === 'devicen' && ctx.spotColorPolicy !== 'preserve'
-      ? checkX1aDeviceNAttributes(cs.attributes, ctx.location)
-      : []),
     ...evaluateX1aColorSpace(cs, ctx.location),
   ];
 };

@@ -512,11 +512,20 @@ export const generateBookPdf = async (
   for await (const record of pages) bufferedPages.push(record);
 
   let bookInkManager: InkManagerConfig | undefined;
+  let styleSourceInkManager: InkManagerConfig | undefined;
   for (const entry of book.documents) {
     const sourceDoc = docsById.get(entry.id);
-    if (sourceDoc !== undefined) bookInkManager = mergeInkManagers(bookInkManager, sourceDoc.inkManager);
+    if (sourceDoc === undefined) continue;
+    if (entry.id === book.styleSourceDocumentId) {
+      styleSourceInkManager = mergeInkManagers(styleSourceInkManager, sourceDoc.inkManager);
+      continue;
+    }
+    bookInkManager = mergeInkManagers(bookInkManager, sourceDoc.inkManager);
   }
-  const mergedInkManager = mergeInkManagers(bookInkManager, input.inkManager);
+  const mergedInkManager = mergeInkManagers(
+    mergeInkManagers(bookInkManager, styleSourceInkManager),
+    input.inkManager,
+  );
 
   const spotColorPolicy: 'preserve' | 'convert-to-process' = input.pdfx !== undefined || input.pdfx1a !== undefined
     ? (input.pdfx?.spotColorPolicy ?? input.pdfx1a?.spotColorPolicy ?? 'convert-to-process')

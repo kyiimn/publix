@@ -76,7 +76,7 @@ def to_qdf(tmp: str, name: str, pdf_path: str) -> bytes:
     return open(qp, "rb").read()
 
 
-FORBIDDEN_TRANSP_KEYS = (b"/BM", b"/SMask", b"/Group", b"/ca", b"/CA", b"/AIS", b"/TR", b"/TR2")
+FORBIDDEN_TRANSP_KEYS = (b"/BM", b"/SMask", b"/Group", b"/ca", b"/CA", b"/AIS", b"/TR", b"/TR2", b"/HT", b"/RI")
 
 
 def assert_x1a_clean(name: str, q: bytes) -> None:
@@ -742,7 +742,118 @@ def main() -> int:
             )
         print("PASS [19/19] WU-XP2-02: inline and indirect /Lab alternates fail closed")
 
-    print("ALL 19 AUDIT-FIX REGRESSION CHECKS PASSED")
+        s20 = b"/GS1 gs /GS2 gs 0 1 0 0 k 10 10 80 80 re f\n"
+        pdf20 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ExtGState << /GS1 5 0 R /GS2 << /Type /ExtGState "
+            b"/ca 0.5 /TR /Identity /TR2 /Default /HT /Default "
+            b"/RI /RelativeColorimetric >> >> >> /Contents 4 0 R >>",
+            stream_obj(s20),
+            b"<< /Type /ExtGState /ca 0.5 /TR /Identity /TR2 /Default "
+            b"/HT /Default /RI /RelativeColorimetric >>",
+        ])
+        r20, out20 = run_flatten(
+            bin_path, tmp, "wu_xp3_extgstate_scrub", pdf20,
+            extra_args=[],
+        )
+        assert r20.returncode == 0, f"WU-XP3-07 failed: {r20.stderr}"
+        q20 = to_qdf(tmp, "wu_xp3_extgstate_scrub", out20)
+        assert_x1a_clean("wu_xp3_extgstate_scrub", q20)
+        assert not re.search(rb"/(?:TR2?|HT|RI)(?![A-Za-z0-9_])", q20), (
+            "WU-XP3-07: transfer/halftone/rendering-intent keys leaked"
+        )
+        print("PASS [20/20] WU-XP3-07: /TR,/TR2,/HT,/RI scrubbed from indirect and inline ExtGState")
+
+        s21 = b"q /CS_INLINE cs 1 scn 0 0 100 100 re f Q\n"
+        pdf21 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ColorSpace << /CS_INLINE "
+            b"[/Separation /SpotInline /DeviceRGB 5 0 R] >> >> /Contents 4 0 R >>",
+            stream_obj(s21),
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >>",
+        ])
+        r21, out21 = run_flatten(
+            bin_path, tmp, "wu_xp3_inline_rgb_sep", pdf21,
+            extra_args=["--spot-policy", "preserve"],
+        )
+        assert r21.returncode == 0, f"WU-XP3-08 inline RGB failed: {r21.stderr}"
+        q21 = to_qdf(tmp, "wu_xp3_inline_rgb_sep", out21)
+        assert re.search(rb"/Separation\s+/SpotInline\s+/DeviceCMYK", q21), (
+            "WU-XP3-08: inline RGB Separation was not normalized to DeviceCMYK"
+        )
+        assert_x1a_clean("wu_xp3_inline_rgb_sep", q21)
+        m_c0_21 = re.search(rb"/C0\s*\[\s*([^\]]+)\]", q21)
+        m_c1_21 = re.search(rb"/C1\s*\[\s*([^\]]+)\]", q21)
+        assert m_c0_21 and m_c1_21, "WU-XP3-08: missing converted inline RGB endpoints"
+        assert len(m_c0_21.group(1).split()) == 4 and len(m_c1_21.group(1).split()) == 4, (
+            "WU-XP3-08: converted inline RGB Separation is not CMYK"
+        )
+        print("PASS [21/23] WU-XP3-08: inline RGB Separation normalized through ICC")
+
+        lab_alt_inline = (
+            b"[/Lab << /WhitePoint [0.96422 1 0.82521] "
+            b"/Range [-128 127 -128 127] >>]"
+        )
+        s22 = b"q /CS_DEV cs 0.5 scn 0 0 100 100 re f Q\n"
+        devicen_inline = (
+            b"[/DeviceN [/SpotA] /DeviceCMYK 5 0 R "
+            b"<< /Colorants << /SpotA [/Separation /SpotA "
+            + lab_alt_inline
+            + b" 5 0 R] >> >>]"
+        )
+        pdf22 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ColorSpace << /CS_DEV " + devicen_inline
+            + b" >> >> /Contents 4 0 R >>",
+            stream_obj(s22),
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 0 0 0] /N 1 >>",
+        ])
+        r22, _out22 = run_flatten(
+            bin_path, tmp, "wu_xp3_inline_devicen_lab", pdf22,
+            extra_args=["--spot-policy", "preserve"],
+        )
+        assert r22.returncode != 0, (
+            "WU-XP3-08: inline Lab Separation inside DeviceN Colorants succeeded"
+        )
+        assert "Lab Separation alternate" in r22.stderr, (
+            f"WU-XP3-08: nested inline Lab error unclear: {r22.stderr!r}"
+        )
+        print("PASS [22/23] WU-XP3-08: inline Lab Separation inside DeviceN Colorants fails closed")
+
+        for name_suffix, alt_obj in (
+            ("icc", b"[/ICCBased << /N 3 >>]"),
+            ("calrgb", b"[/CalRGB << /WhitePoint [0.9505 1 1.089] >>]"),
+        ):
+            s23 = b"q /CS_BAD cs 0.5 scn 0 0 100 100 re f Q\n"
+            pdf23 = build_pdf([
+                b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+                b"/Resources << /ColorSpace << /CS_BAD 5 0 R >> >> /Contents 4 0 R >>",
+                stream_obj(s23),
+                b"[/Separation /BadAlt 6 0 R 7 0 R]",
+                alt_obj,
+                b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 0 0 0] /N 1 >>",
+            ])
+            r23, _out23 = run_flatten(
+                bin_path, tmp, f"wu_xp3_indirect_{name_suffix}", pdf23,
+                extra_args=["--spot-policy", "preserve"],
+            )
+            assert r23.returncode != 0, (
+                f"WU-XP3-08: indirect {name_suffix} alternate unexpectedly succeeded"
+            )
+            assert "Unsupported non-CMYK Separation alternate space in PDF/X-1a" in r23.stderr, (
+                f"WU-XP3-08: indirect {name_suffix} error unclear: {r23.stderr!r}"
+            )
+        print("PASS [23/23] WU-XP3-08: indirect ICCBased/CalRGB alternates fail explicitly")
+
+    print("ALL 23 AUDIT-FIX REGRESSION CHECKS PASSED")
     return 0
 
 
