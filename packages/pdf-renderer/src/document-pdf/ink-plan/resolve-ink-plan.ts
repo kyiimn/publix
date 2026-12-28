@@ -381,6 +381,18 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
   }
 
   // ── 5. Process-conversion set. ─────────────────────────────────────────────
+  const aliasChainHasConvertToProcess = (rawName: string): boolean => {
+    let current = rawName;
+    const seen = new Set<string>();
+    for (;;) {
+      if (seen.has(current)) return false;
+      seen.add(current);
+      if (inks[current]?.convertToProcess === true) return true;
+      const next = inks[current]?.aliasTo;
+      if (next === undefined || next === '') return false;
+      current = next;
+    }
+  };
   const processConvertedSpots = new Set<string>();
   for (const canonical of canonicalSeparations.keys()) {
     let convert =
@@ -389,7 +401,7 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
       inks[canonical]?.convertToProcess === true;
     if (!convert) {
       for (const rawName of rawDefs.keys()) {
-        if (resolveName(rawName) === canonical && inks[rawName]?.convertToProcess === true) {
+        if (resolveName(rawName) === canonical && aliasChainHasConvertToProcess(rawName)) {
           convert = true;
           break;
         }

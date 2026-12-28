@@ -172,8 +172,7 @@ export const drawBorder = (
   const isLegacy =
     (config.resolvedColor === undefined
       || (config.resolvedColor.kind === 'cmyk'
-        && config.resolvedColor.overprint !== true
-        && config.resolvedColor.overprintMode === undefined))
+        && config.resolvedColor.overprint !== true))
     && (config.opacity === undefined || config.opacity >= 1);
 
   if (!isLegacy) {

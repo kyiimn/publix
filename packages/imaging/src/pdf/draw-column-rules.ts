@@ -101,8 +101,7 @@ export const drawColumnRules = (
     const isLegacy =
       (rule.resolvedColor === undefined
         || (rule.resolvedColor.kind === 'cmyk'
-          && rule.resolvedColor.overprint !== true
-          && rule.resolvedColor.overprintMode === undefined))
+          && rule.resolvedColor.overprint !== true))
       && (config.opacity === undefined || config.opacity >= 1);
 
     if (isLegacy) {

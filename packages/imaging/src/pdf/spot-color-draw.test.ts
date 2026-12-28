@@ -808,3 +808,137 @@ describe('drawColumnRules — spot/overprint/opacity', () => {
     expect(text).not.toContain('SCN');
   });
 });
+
+describe('cmyk with overprint=false + overprintMode=1 uses legacy byte-identical path', () => {
+  const CMYK_NO_OVERPRINT: ResolvedPdfColor = {
+    kind: 'cmyk',
+    cmyk: BLACK,
+    overprint: false,
+    overprintMode: 1,
+  };
+
+  it('does not emit ExtGState or deviate from legacy ops across six draw helpers', async () => {
+    const pairs: Array<{ name: string; legacy: () => Promise<PDFPage>; withSpec: () => Promise<PDFPage> }> = [
+      {
+        name: 'background',
+        legacy: async () => {
+          const page = await makePage();
+          drawBackground(page, { color: BLACK, rect: { x: 10, y: 10, width: 50, height: 30 } });
+          return page;
+        },
+        withSpec: async () => {
+          const page = await makePage();
+          drawBackground(page, {
+            color: BLACK,
+            rect: { x: 10, y: 10, width: 50, height: 30 },
+            resolvedColor: CMYK_NO_OVERPRINT,
+          });
+          return page;
+        },
+      },
+      {
+        name: 'border',
+        legacy: async () => {
+          const page = await makePage();
+          drawBorder(page, {
+            color: BLACK,
+            rect: { x: 10, y: 10, width: 50, height: 30 },
+            style: 'solid',
+            width: { top: 1, bottom: 1, left: 1, right: 1 },
+          });
+          return page;
+        },
+        withSpec: async () => {
+          const page = await makePage();
+          drawBorder(page, {
+            color: BLACK,
+            rect: { x: 10, y: 10, width: 50, height: 30 },
+            style: 'solid',
+            width: { top: 1, bottom: 1, left: 1, right: 1 },
+            resolvedColor: CMYK_NO_OVERPRINT,
+          });
+          return page;
+        },
+      },
+      {
+        name: 'column-rules',
+        legacy: async () => {
+          const page = await makePage();
+          drawColumnRules(page, {
+            rules: [{ x: 10, y1: 20, y2: 60, width: 1, color: BLACK, style: 'solid' }],
+          });
+          return page;
+        },
+        withSpec: async () => {
+          const page = await makePage();
+          drawColumnRules(page, {
+            rules: [{ x: 10, y1: 20, y2: 60, width: 1, color: BLACK, style: 'solid', resolvedColor: CMYK_NO_OVERPRINT }],
+          });
+          return page;
+        },
+      },
+      {
+        name: 'diagonal',
+        legacy: async () => {
+          const page = await makePage();
+          drawDiagonals(page, {
+            diagonals: [{ direction: 'tl-br', x1: 10, y1: 20, x2: 90, y2: 80, width: 1, color: BLACK }],
+          });
+          return page;
+        },
+        withSpec: async () => {
+          const page = await makePage();
+          drawDiagonals(page, {
+            diagonals: [{ direction: 'tl-br', x1: 10, y1: 20, x2: 90, y2: 80, width: 1, color: BLACK, resolvedColor: CMYK_NO_OVERPRINT }],
+          });
+          return page;
+        },
+      },
+      {
+        name: 'table-border',
+        legacy: async () => {
+          const page = await makePage();
+          drawTableBorderEdges(page, {
+            rowCount: 3,
+            colCount: 3,
+            edges: [{ direction: 'horizontal', x: 10, y: 20, length: 30, width: 1, color: BLACK, style: 'solid', lineIndex: 1 }],
+          });
+          return page;
+        },
+        withSpec: async () => {
+          const page = await makePage();
+          drawTableBorderEdges(page, {
+            rowCount: 3,
+            colCount: 3,
+            edges: [{ direction: 'horizontal', x: 10, y: 20, length: 30, width: 1, color: BLACK, style: 'solid', lineIndex: 1, resolvedColor: CMYK_NO_OVERPRINT }],
+          });
+          return page;
+        },
+      },
+      {
+        name: 'text-decoration',
+        legacy: async () => {
+          const page = await makePage();
+          drawTextDecorations(page, {
+            decorations: [{ kind: 'underline', x: 10, y: 20, width: 30, height: 0.2, color: BLACK }],
+          });
+          return page;
+        },
+        withSpec: async () => {
+          const page = await makePage();
+          drawTextDecorations(page, {
+            decorations: [{ kind: 'underline', x: 10, y: 20, width: 30, height: 0.2, color: BLACK, resolvedColor: CMYK_NO_OVERPRINT }],
+          });
+          return page;
+        },
+      },
+    ];
+
+    for (const pair of pairs) {
+      const legacyPage = await pair.legacy();
+      const specPage = await pair.withSpec();
+      expect(readExtGStates(specPage), pair.name).toEqual([]);
+      expect(readPageOps(specPage), pair.name).toEqual(readPageOps(legacyPage));
+    }
+  });
+});

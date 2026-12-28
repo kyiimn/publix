@@ -52,13 +52,18 @@ const decodeNameBytes = (raw: string): Buffer => {
 /* ------------------------------------------------------------------ */
 
 const runPsStackMachine = (program: string, initial: number[]): number[] => {
+  const trimmed = program.trim();
+  if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) {
+    throw new Error('Type 4 PS stream must be enclosed in { ... }');
+  }
+  const body = trimmed.slice(1, -1);
   const stack = [...initial];
   const pop = (): number => {
     const value = stack.pop();
     if (value === undefined) throw new Error('stack underflow');
     return value;
   };
-  const tokens = program.split(/\s+/).filter((token) => token.length > 0);
+  const tokens = body.split(/\s+/).filter((token) => token.length > 0);
   for (const token of tokens) {
     if (/^-?(?:\d+\.?\d*|\.\d+)$/.test(token)) {
       stack.push(Number(token));
@@ -206,6 +211,8 @@ describe('buildDeviceNTintTransformPs', () => {
   it('handles the single-channel (N=1) case', () => {
     const weights: Array<[number, number, number, number]> = [[0.5, 0.25, 0, 1]];
     const program = buildDeviceNTintTransformPs(weights);
+    expect(program.startsWith('{\n')).toBe(true);
+    expect(program.endsWith('\n}\n')).toBe(true);
     const out = runPsStackMachine(program, [0.3]);
     expect(out).toHaveLength(4);
     for (let k = 0; k < 4; k += 1) {
@@ -366,6 +373,19 @@ describe('createPdfColorSpaceFactory', () => {
       }),
     ).toThrow('resolved cmyk');
   });
+
+  it('throws RangeError for out-of-range or non-finite solidities', async () => {
+    const doc = await PDFDocument.create();
+    const alternate = { model: 'cmyk', cmyk: { c: 0, m: 91, y: 76, k: 0 } } as const;
+    const colorants = [{ name: 'SpotA', type: 'spot' as const, alternate }];
+    for (const invalid of [-0.1, 1.2, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const factory = createPdfColorSpaceFactory(doc);
+      expect(() => factory.getDeviceNArray({
+        colorants,
+        solidities: { SpotA: invalid },
+      })).toThrow(RangeError);
+    }
+  });
 });
 
 describe('createPdfColorSpaceRegistry', () => {
@@ -437,5 +457,42 @@ describe('createPdfColorSpaceRegistry', () => {
     // pageB now owns a local Resources with the ColourSpace entry.
     const resourcesB = pageB.node.Resources();
     expect(resourcesB?.has(PDFName.of('ColorSpace'))).toBe(true);
+  });
+
+  it('shares Separation PDFRefs across pages when given a shared factory and detects cross-page conflicts', async () => {
+    const doc = await PDFDocument.create();
+    const pageA = doc.addPage([200, 200]);
+    const pageB = doc.addPage([200, 200]);
+    const factory = createPdfColorSpaceFactory(doc);
+    const regA = createPdfColorSpaceRegistry(pageA, { factory });
+    const regB = createPdfColorSpaceRegistry(pageB, { factory });
+    const keyA = regA.registerSeparation(CMYK_185);
+    const keyB = regB.registerSeparation(CMYK_185);
+    const csA = pageA.node.Resources()?.lookup(PDFName.of('ColorSpace'), PDFDict);
+    const csB = pageB.node.Resources()?.lookup(PDFName.of('ColorSpace'), PDFDict);
+    const refA = csA?.get(keyA);
+    const refB = csB?.get(keyB);
+    expect(refA).toBeInstanceOf(PDFRef);
+    expect(refA).toBe(refB);
+    expect(() => regB.registerSeparation({
+      spotName: 'PANTONE 185 C',
+      alternate: { model: 'cmyk', cmyk: { c: 1, m: 2, y: 3, k: 4 } },
+    })).toThrow('Conflicting');
+  });
+
+  it('normalizes solidities key order in the DeviceN registry cache signature', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([200, 200]);
+    const registry = createPdfColorSpaceRegistry(page);
+    const alternate = { model: 'cmyk', cmyk: { c: 0, m: 91, y: 76, k: 0 } } as const;
+    const keyA = registry.registerDeviceN({
+      colorants: [{ name: 'SpotA', type: 'spot', alternate }],
+      solidities: { SpotA: 0.5, SpotB: 0.7 },
+    });
+    const keyB = registry.registerDeviceN({
+      colorants: [{ name: 'SpotA', type: 'spot', alternate }],
+      solidities: { SpotB: 0.7, SpotA: 0.5 },
+    });
+    expect(keyA).toBe(keyB);
   });
 });

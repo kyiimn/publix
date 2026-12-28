@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
-import { PDFArray, PDFDict, PDFDocument, PDFName } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRef } from 'pdf-lib';
 import type { BaseColorSwatch, MixedInkColorSwatch, PrintColorSpec } from '@publix/core';
 import type { DocumentData, FrameData, PrintPostData, TableCellData, TableData, TextFrameData } from 'layout-element/engine';
 import { generateDocumentPdf } from './generate-document-pdf.js';
@@ -180,6 +180,105 @@ describe('renderPdf — 별색(Spot Color) 원시 오퍼레이터 출력', () =>
     });
     const legacyText = (await readFile(legacy.finalPdfPath)).toString('latin1');
     expect(legacyText).not.toContain('/All');
+  });
+
+  it('합성 bold 별색 텍스트(외곽선 없음)가 /ExtGState에 /op true와 /OP true를 모두 기록한다', async () => {
+    const outputDir = await makeOutputDir('spot-bold-overprint-');
+    const spotSpec: PrintColorSpec = {
+      kind: 'spot',
+      spotName: 'SpotBold',
+      tint: 100,
+      alternate: { model: 'cmyk', cmyk: { c: 0, m: 91, y: 76, k: 0 } },
+      overprint: true,
+    };
+    const postData: PrintPostData<TextFrameData>[] = [{
+      rect: { x: 0, y: 0, width: 100, height: 50 },
+      data: { type: 'text-frame', id: 'tf-bold' },
+      chars: [
+        makeTextChar('가', 10, {
+          fontWeight: 700,
+          colorSpec: spotSpec,
+          color: { c: 0, m: 91, y: 76, k: 0 },
+        }),
+      ],
+    }];
+    const result = await renderPdf({
+      outputDir,
+      fonts: [FONT_ENTRY],
+      realImages: new Map(),
+      pages: (async function* () {
+        yield { widthMm: 100, heightMm: 50, bleedMm: ZERO_BLEED, postData };
+      })(),
+    });
+    const pdf = await PDFDocument.load(await readFile(result.finalPdfPath));
+    const extGState = pageExtGStateDict(pdf, 0);
+    expect(extGState).toBeInstanceOf(PDFDict);
+    let foundBoth = false;
+    for (const [, value] of extGState?.entries() ?? []) {
+      const dict = value instanceof PDFDict ? value : pdf.context.lookup(value);
+      if (!(dict instanceof PDFDict)) continue;
+      const op = dict.lookup(PDFName.of('op'));
+      const OP = dict.lookup(PDFName.of('OP'));
+      if (op?.toString() === 'true' && OP?.toString() === 'true') {
+        foundBoth = true;
+        break;
+      }
+    }
+    expect(foundBoth).toBe(true);
+  });
+
+  it('2페이지 문서에서 /Separation /All 및 /PANTONE 185 C 간접 객체가 페이지 간 단일 PDFRef로 공유된다', async () => {
+    const outputDir = await makeOutputDir('spot-shared-refs-');
+    const spotSpec: PrintColorSpec = {
+      kind: 'spot',
+      spotName: 'PANTONE 185 C',
+      tint: 100,
+      alternate: { model: 'cmyk', cmyk: { c: 0, m: 91, y: 76, k: 0 } },
+    };
+    const makePagePost = (pageIndex: number): PrintPostData<TextFrameData>[] => [{
+      rect: { x: 0, y: 0, width: 100, height: 50 },
+      data: { type: 'text-frame', id: `tf-shared-${pageIndex}` },
+      chars: [
+        makeTextChar('가', 10 + pageIndex * 10, {
+          color: { c: 0, m: 91, y: 76, k: 0 },
+          colorSpec: spotSpec,
+        }),
+      ],
+    }];
+    const result = await renderPdf({
+      outputDir,
+      fonts: [FONT_ENTRY],
+      realImages: new Map(),
+      printMarks: { cropMarks: true, useRegistrationColorSpace: true },
+      pages: (async function* () {
+        yield { widthMm: 100, heightMm: 50, bleedMm: ZERO_BLEED, postData: makePagePost(0) };
+        yield { widthMm: 100, heightMm: 50, bleedMm: ZERO_BLEED, postData: makePagePost(1) };
+      })(),
+    });
+    const pdf = await PDFDocument.load(await readFile(result.finalPdfPath));
+    const findRef = (pageIndex: number, targetBytes: string): string | undefined => {
+      const cs = pageColorSpaceDict(pdf, pageIndex);
+      if (cs === undefined) return undefined;
+      for (const [, value] of cs.entries()) {
+        if (!(value instanceof PDFRef)) continue;
+        const array = pdf.context.lookup(value, PDFArray);
+        if (array.lookup(0) !== PDFName.of('Separation')) continue;
+        const spotName = array.lookup(1);
+        if (spotName instanceof PDFName
+          && Buffer.from(spotName.asBytes()).equals(Buffer.from(targetBytes, 'utf8'))) {
+          return value.toString();
+        }
+      }
+      return undefined;
+    };
+    const spotRef0 = findRef(0, 'PANTONE 185 C');
+    const spotRef1 = findRef(1, 'PANTONE 185 C');
+    const allRef0 = findRef(0, 'All');
+    const allRef1 = findRef(1, 'All');
+    expect(spotRef0).toBeDefined();
+    expect(spotRef0).toBe(spotRef1);
+    expect(allRef0).toBeDefined();
+    expect(allRef0).toBe(allRef1);
   });
 
   it('순수 CMYK colorSpec과 colorSpec 없는 legacy 출력이 콘텐츠 스트림에서 byte-identical하다', async () => {

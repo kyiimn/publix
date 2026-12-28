@@ -13,6 +13,7 @@ import {
 import {
   createPdfColorSpaceRegistry,
   emitStrokeColorOps,
+  type PdfColorSpaceRegistry,
   type PdfColorTargetSpace,
 } from '@publix/imaging';
 
@@ -71,6 +72,8 @@ export type DrawPrintMarksParams = {
   targetColorSpace?: PdfColorTargetSpace;
   /** 등록색(`/Separation /All`) 스트로크 사용 여부 (기본 false = 기존 CMYK/Gray/RGB 경로). */
   useRegistrationColorSpace?: boolean;
+  /** 페이지의 색공간 레지스트리 — `/Separation /All` 간접 객체 재사용용. */
+  colorRegistry?: PdfColorSpaceRegistry;
 };
 
 /**
@@ -96,6 +99,7 @@ export const drawPrintMarks = (params: DrawPrintMarksParams): void => {
     internalSeamXMmList,
     targetColorSpace,
     useRegistrationColorSpace,
+    colorRegistry,
   } = params;
 
   const trimW = widthMm * MM_TO_PT;
@@ -197,7 +201,7 @@ export const drawPrintMarks = (params: DrawPrintMarksParams): void => {
     ? emitStrokeColorOps(
         page,
         { kind: 'registration', tint: 100 },
-        createPdfColorSpaceRegistry(page),
+        colorRegistry ?? createPdfColorSpaceRegistry(page),
         { targetColorSpace },
       ) ?? []
     : [

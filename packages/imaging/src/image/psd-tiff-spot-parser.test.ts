@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
+import { srgbToLabD50 } from '../color/index.js';
 import {
   evaluateDuotoneCurve,
   isSpotRasterExtension,
@@ -83,6 +84,46 @@ const displayInfoV2 = (
       ...be16(rec.opacity),
       rec.kind,
     );
+  }
+  return out;
+};
+
+const displayInfoV1 = (
+  records: Array<{ colorSpace: number; c: [number, number, number, number]; opacity: number; kind: number }>,
+): Bytes => {
+  const out: Bytes = [];
+  for (const rec of records) {
+    out.push(
+      ...be16(rec.colorSpace),
+      ...be16(rec.c[0]),
+      ...be16(rec.c[1]),
+      ...be16(rec.c[2]),
+      ...be16(rec.c[3]),
+      ...be16(rec.opacity),
+      rec.kind,
+      0,
+    );
+  }
+  return out;
+};
+
+const alternateDuotoneColorsIrb = (
+  labs: Array<{ l: number; a: number; b: number }>,
+  colors: Array<{ colorSpace: number; c: [number, number, number, number] }> = [],
+): Bytes => {
+  const out: Bytes = [...be16(1), ...be16(colors.length)];
+  for (const color of colors) {
+    out.push(
+      ...be16(color.colorSpace),
+      ...be16(color.c[0]),
+      ...be16(color.c[1]),
+      ...be16(color.c[2]),
+      ...be16(color.c[3]),
+    );
+  }
+  out.push(...be16(labs.length));
+  for (const lab of labs) {
+    out.push(lab.l & 0xff, lab.a & 0xff, lab.b & 0xff);
   }
   return out;
 };
@@ -203,14 +244,18 @@ const buildTiff = (
   littleEndian: boolean,
   entries: TiffEntrySpec[],
   stripData: Bytes,
+  overrides?: { stripByteCounts?: number[]; stripChunks?: Bytes[] },
 ): Uint8Array => {
   const u16 = littleEndian ? le16 : be16;
   const u32 = littleEndian ? le32 : be32;
   const ifdOffset = 8;
+  const stripChunks = overrides?.stripChunks ?? [stripData];
+  const stripPayload = stripChunks.flat();
+  const byteCounts = overrides?.stripByteCounts ?? stripChunks.map((chunk) => chunk.length);
   const allEntries: TiffEntrySpec[] = [
     ...entries,
-    { tag: 273, type: 4, values: [0] }, // StripOffsets (patched below)
-    { tag: 279, type: 4, values: [0] }, // StripByteCounts (patched below)
+    { tag: 273, type: 4, values: stripChunks.map(() => 0) },
+    { tag: 279, type: 4, values: byteCounts },
   ];
   const count = allEntries.length;
   const ifdSize = 2 + count * 12 + 4;
@@ -220,41 +265,42 @@ const buildTiff = (
   let outOfLineSize = 0;
   for (const e of allEntries) {
     const sz = tiffTypeSize(e.type);
-    let count: number;
+    let countVal: number;
     let raw: Bytes;
     if (e.type === 2) {
       raw = [...ascii(e.ascii ?? ''), 0];
-      count = raw.length;
+      countVal = raw.length;
     } else if (e.type === 1 || e.type === 7) {
       raw = e.bytes ?? [];
-      count = raw.length;
+      countVal = raw.length;
     } else {
       const vals = e.values ?? [];
       raw = [];
       for (const v of vals) raw.push(...(e.type === 3 ? u16(v) : u32(v)));
-      count = vals.length;
+      countVal = vals.length;
     }
-    const total = sz * count;
-    resolved.push({ tag: e.tag, type: e.type, count, raw, total });
+    const total = sz * countVal;
+    resolved.push({ tag: e.tag, type: e.type, count: countVal, raw, total });
     if (total > 4) outOfLineSize += total;
   }
 
   const stripOffset = ifdOffset + ifdSize + outOfLineSize;
+  const offsets: number[] = [];
+  let cursor = stripOffset;
+  for (const chunk of stripChunks) {
+    offsets.push(cursor);
+    cursor += chunk.length;
+  }
+  for (const r of resolved) {
+    if (r.tag === 273) {
+      r.raw = offsets.flatMap((off) => u32(off));
+    }
+  }
 
   // Emit IFD + out-of-line data.
   const ifd: Bytes = [...u16(count)];
   const outOfLine: Bytes = [];
   for (const r of resolved) {
-    const isStripOffset = r.tag === 273;
-    const isStripCount = r.tag === 279;
-    if (isStripOffset) {
-      ifd.push(...u16(273), ...u16(4), ...u32(1), ...u32(stripOffset));
-      continue;
-    }
-    if (isStripCount) {
-      ifd.push(...u16(279), ...u16(4), ...u32(1), ...u32(stripData.length));
-      continue;
-    }
     if (r.total <= 4) {
       const field = [...r.raw];
       while (field.length < 4) field.push(0);
@@ -274,7 +320,7 @@ const buildTiff = (
     ...u32(ifdOffset),
     ...ifd,
     ...outOfLine,
-    ...stripData,
+    ...stripPayload,
   ]);
 };
 
@@ -317,6 +363,59 @@ const packBitsEncodeRows = (data: Uint8Array, rowBytes: number): Bytes => {
     out.push(...packBitsEncode(data.slice(off, off + rowBytes)));
   }
   return out;
+};
+
+const lzwEncodeTiff = (input: Uint8Array): { bytes: Bytes; maxNextCode: number } => {
+  const out: Bytes = [];
+  let bitBuffer = 0;
+  let bitCount = 0;
+  const writeCode = (code: number, width: number): void => {
+    for (let bit = width - 1; bit >= 0; bit -= 1) {
+      bitBuffer = (bitBuffer << 1) | ((code >> bit) & 1);
+      bitCount += 1;
+      if (bitCount === 8) {
+        out.push(bitBuffer);
+        bitBuffer = 0;
+        bitCount = 0;
+      }
+    }
+  };
+  const makeDict = (): Map<string, number> => {
+    const dict = new Map<string, number>();
+    for (let i = 0; i < 256; i += 1) dict.set(String(i), i);
+    return dict;
+  };
+  let dict = makeDict();
+  let width = 9;
+  let nextCode = 258;
+  let maxNextCode = nextCode;
+  writeCode(256, width);
+  let current: number[] = [input[0] as number];
+  for (let i = 1; i < input.length; i += 1) {
+    const next = input[i] as number;
+    const candidate = [...current, next];
+    const candidateKey = candidate.join(',');
+    if (dict.has(candidateKey)) {
+      current = candidate;
+      continue;
+    }
+    writeCode(dict.get(current.join(',')) as number, width);
+    dict.set(candidateKey, nextCode);
+    nextCode += 1;
+    if (nextCode > maxNextCode) maxNextCode = nextCode;
+    if (nextCode > (1 << width) - 1 && width < 12) width += 1;
+    if (nextCode >= 4096) {
+      writeCode(256, width);
+      dict = makeDict();
+      width = 9;
+      nextCode = 258;
+    }
+    current = [next];
+  }
+  writeCode(dict.get(current.join(',')) as number, width);
+  writeCode(257, width);
+  if (bitCount > 0) out.push(bitBuffer << (8 - bitCount));
+  return { bytes: out, maxNextCode };
 };
 
 /* ------------------------------------------------------------------ */
@@ -473,6 +572,199 @@ describe('parsePsdSpotRaster', () => {
       expect(evaluateDuotoneCurve(ink0?.curve as { points: ReadonlyArray<number | null> }, 0.5)).toBe(0.5);
       expect(evaluateDuotoneCurve(ink0?.curve as { points: ReadonlyArray<number | null> }, 0.25)).toBeCloseTo(0.25, 5);
       expect(evaluateDuotoneCurve(ink1?.curve as { points: ReadonlyArray<number | null> }, 0.5)).toBeCloseTo(0.6, 5);
+    });
+  });
+
+  it('parses RGB + 1 spot PSD and exposes spot metadata', async () => {
+    const spotComponents = cmykToComponents(PANTONE_185_CMYK);
+    const irb = [
+      ...irbBlock(0x0435, displayInfoV2([{ colorSpace: 2, c: spotComponents, opacity: 100, kind: 2 }])),
+      ...irbBlock(0x0415, unicodeNames(['PANTONE 185 C'])),
+    ];
+    const psd = buildPsd({
+      width: 2,
+      height: 1,
+      channels: 4,
+      depth: 8,
+      colorMode: 3,
+      irbBlocks: irb,
+      compression: 0,
+      imageData: [255, 0, 0, 255, 0, 0, 0, 255],
+    });
+    await withFixture('rgb-spot', 'psd', psd, async (p) => {
+      const raster = await parsePsdSpotRaster(p);
+      expect(raster.mode).toBe('rgb');
+      expect(raster.planes.length).toBe(4);
+      expect(Array.from(raster.planes[0] as Uint8Array)).toEqual([255, 0]);
+      expect(Array.from(raster.planes[1] as Uint8Array)).toEqual([0, 255]);
+      expect(Array.from(raster.planes[2] as Uint8Array)).toEqual([0, 0]);
+      expect(Array.from(raster.planes[3] as Uint8Array)).toEqual([255, 0]);
+      expect(raster.spots[0]?.spotName).toBe('PANTONE 185 C');
+      const meta = await readSpotRasterMetadata(psd, { strict: true });
+      expect(meta?.spotChannels.length).toBe(1);
+      expect(meta?.spotChannels[0]?.spotName).toBe('PANTONE 185 C');
+    });
+  });
+
+  it('parses Lab + 1 spot PSD and exposes spot metadata', async () => {
+    const spotComponents = cmykToComponents(PANTONE_185_CMYK);
+    const irb = [
+      ...irbBlock(0x0435, displayInfoV2([{ colorSpace: 2, c: spotComponents, opacity: 100, kind: 2 }])),
+      ...irbBlock(0x0415, unicodeNames(['PANTONE 185 C'])),
+    ];
+    const psd = buildPsd({
+      width: 2,
+      height: 1,
+      channels: 4,
+      depth: 8,
+      colorMode: 9,
+      irbBlocks: irb,
+      compression: 0,
+      imageData: [128, 64, 128, 160, 128, 96, 0, 255],
+    });
+    await withFixture('lab-spot', 'psd', psd, async (p) => {
+      const raster = await parsePsdSpotRaster(p);
+      expect(raster.mode).toBe('lab');
+      expect(raster.planes.length).toBe(4);
+      expect(Array.from(raster.planes[0] as Uint8Array)).toEqual([128, 64]);
+      expect(Array.from(raster.planes[3] as Uint8Array)).toEqual([255, 0]);
+      const meta = await readSpotRasterMetadata(psd, { strict: true });
+      expect(meta?.spotChannels.length).toBe(1);
+    });
+  });
+
+  it('decodes 13x5 1-bit bitmap PSD with row padding', async () => {
+    const width = 13;
+    const height = 5;
+    const rowStride = Math.ceil(width / 8);
+    const packed: Bytes = [];
+    const expected: number[] = [];
+    for (let y = 0; y < height; y += 1) {
+      const row = new Array<number>(rowStride).fill(0);
+      for (let x = 0; x < width; x += 1) {
+        const bit = (x * 3 + y * 5) % 2;
+        expected.push(bit);
+        if (bit === 1) row[x >> 3] = (row[x >> 3] as number) | (1 << (7 - (x & 7)));
+      }
+      packed.push(...row);
+    }
+    const psd = buildPsd({
+      width,
+      height,
+      channels: 1,
+      depth: 1,
+      colorMode: 0,
+      compression: 0,
+      imageData: packed,
+    });
+    await withFixture('bitmap-13x5', 'psd', psd, async (p) => {
+      const raster = await parsePsdSpotRaster(p);
+      expect(raster.mode).toBe('grayscale');
+      expect(raster.bitsPerComponent).toBe(1);
+      expect(Array.from(raster.planes[0] as Uint8Array)).toEqual(expected);
+    });
+  });
+
+  it('decodes HSB colour records to D50 Lab', async () => {
+    const irb = [
+      ...irbBlock(0x0435, displayInfoV2([{
+        colorSpace: 1,
+        c: [0, 65535, 65535, 0],
+        opacity: 100,
+        kind: 2,
+      }])),
+      ...irbBlock(0x0415, unicodeNames(['HSBSpot'])),
+    ];
+    const psd = buildPsd({
+      width: 1,
+      height: 1,
+      channels: 4,
+      depth: 8,
+      colorMode: 3,
+      irbBlocks: irb,
+      compression: 0,
+      imageData: [0, 0, 0, 0],
+    });
+    await withFixture('hsb-spot', 'psd', psd, async (p) => {
+      const raster = await parsePsdSpotRaster(p);
+      expect(raster.spots[0]?.alternate).toEqual({
+        model: 'lab',
+        lab: srgbToLabD50({ r: 255, g: 0, b: 0 }),
+        fallbackCmyk: { c: 0, m: 0, y: 0, k: 0 },
+      });
+    });
+  });
+
+  it('applies IRB 1066 Lab alternates to duotone inks', async () => {
+    const black = { c: 0, m: 0, y: 0, k: 255 };
+    const duotone = buildDuotoneBlock([
+      { name: 'Black', color: black, curve: Array(13).fill(500) },
+      { name: 'PANTONE 185 C', color: PANTONE_185_CMYK, curve: Array(13).fill(600) },
+    ]);
+    const irb1066 = alternateDuotoneColorsIrb(
+      [{ l: 20, a: 0, b: 0 }, { l: 15, a: -10, b: 25 }],
+      [
+        { colorSpace: 2, c: cmykToComponents(black) },
+        { colorSpace: 2, c: cmykToComponents(PANTONE_185_CMYK) },
+      ],
+    );
+    const psd = buildPsd({
+      width: 1,
+      height: 1,
+      channels: 1,
+      depth: 8,
+      colorMode: 8,
+      colorModeData: duotone,
+      irbBlocks: irbBlock(0x042a, irb1066),
+      compression: 0,
+      imageData: [0],
+    });
+    await withFixture('duotone-1066', 'psd', psd, async (p) => {
+      const raster = await parsePsdSpotRaster(p);
+      expect(raster.duotone?.inks[1]?.alternate).toEqual({
+        model: 'lab',
+        lab: { l: 15, a: -10, b: 25 },
+        fallbackCmyk: PANTONE_185_CMYK,
+      });
+      const meta = await readSpotRasterMetadata(psd, { strict: true });
+      expect(meta?.spotChannels[1]?.alternate.model).toBe('lab');
+      if (meta?.spotChannels[1]?.alternate.model === 'lab') {
+        expect(meta.spotChannels[1].alternate.lab).toEqual({ l: 15, a: -10, b: 25 });
+      }
+    });
+  });
+
+  it('aligns legacy DisplayInfo v1 / names lists that include colour channels', async () => {
+    const spotComponents = cmykToComponents(PANTONE_185_CMYK);
+    const processComponents = cmykToComponents({ c: 0, m: 0, y: 0, k: 0 });
+    const v1 = displayInfoV1([
+      { colorSpace: 2, c: processComponents, opacity: 100, kind: 0 },
+      { colorSpace: 2, c: processComponents, opacity: 100, kind: 0 },
+      { colorSpace: 2, c: processComponents, opacity: 100, kind: 0 },
+      { colorSpace: 2, c: processComponents, opacity: 100, kind: 0 },
+      { colorSpace: 2, c: spotComponents, opacity: 80, kind: 2 },
+    ]);
+    const irb = [
+      ...irbBlock(0x03ef, v1),
+      ...irbBlock(0x0415, unicodeNames(['C', 'M', 'Y', 'K', 'LegacySpot'])),
+    ];
+    const psd = buildPsd({
+      width: 1,
+      height: 1,
+      channels: 5,
+      depth: 8,
+      colorMode: 4,
+      irbBlocks: irb,
+      compression: 0,
+      imageData: [0, 0, 0, 0, 0],
+    });
+    await withFixture('legacy-align', 'psd', psd, async (p) => {
+      const raster = await parsePsdSpotRaster(p);
+      expect(raster.spots.length).toBe(1);
+      expect(raster.spots[0]?.spotName).toBe('LegacySpot');
+      expect(raster.spots[0]?.alternate).toEqual({ model: 'cmyk', cmyk: PANTONE_185_CMYK });
+      const meta = await readSpotRasterMetadata(psd, { strict: true });
+      expect(meta?.spotChannels[0]?.spotName).toBe('LegacySpot');
     });
   });
 
@@ -684,6 +976,173 @@ describe('parseTiffSpotRaster', () => {
     });
   });
 
+  it('decodes 16-bit little-endian CMYK+spot TIFF in chunky/planar and predictor-2 layouts', async () => {
+    const spotComponents = cmykToComponents(PANTONE_185_CMYK);
+    const irb = [
+      ...irbBlock(0x0435, displayInfoV2([{ colorSpace: 2, c: spotComponents, opacity: 100, kind: 2 }])),
+      ...irbBlock(0x0415, unicodeNames(['PANTONE 185 C'])),
+    ];
+    const planesRaw: number[][] = [
+      [0x1234, 0xabcd],
+      [0x0102, 0x0304],
+      [0x0506, 0x0708],
+      [0x090a, 0x0b0c],
+      [0x1234, 0xabcd],
+    ];
+    for (const planar of [1, 2]) {
+      for (const predictor of [1, 2]) {
+        const stored = predictor === 2
+          ? planesRaw.map((p) => [p[0] as number, ((p[1] as number) - (p[0] as number)) & 0xffff])
+          : planesRaw;
+        const stripChunks: Bytes[] = planar === 2
+          ? stored.map((p) => p.flatMap((v) => le16(v)))
+          : [[0, 1].flatMap((px) => stored.flatMap((p) => le16(p[px] as number)))];
+        const tif = buildTiff(
+          true,
+          [
+            { tag: 256, type: 4, values: [2] },
+            { tag: 257, type: 4, values: [1] },
+            { tag: 258, type: 3, values: [16, 16, 16, 16, 16] },
+            { tag: 259, type: 3, values: [1] },
+            { tag: 262, type: 3, values: [5] },
+            { tag: 277, type: 3, values: [5] },
+            { tag: 278, type: 4, values: [1] },
+            { tag: 284, type: 3, values: [planar] },
+            { tag: 332, type: 3, values: [1] },
+            { tag: 317, type: 3, values: [predictor] },
+            { tag: 34377, type: 7, bytes: irb },
+          ],
+          [],
+          { stripChunks },
+        );
+        await withFixture(`tiff16-p${planar}-pred${predictor}`, 'tif', tif, async (p) => {
+          const raster = await parseTiffSpotRaster(p);
+          expect(raster.bitsPerComponent).toBe(16);
+          for (let i = 0; i < 4; i += 1) {
+            expect(Array.from(raster.planes[i] as Uint16Array)).toEqual(planesRaw[i]);
+          }
+          expect(Array.from(raster.planes[4] as Uint16Array)).toEqual([0xedcb, 0x5432]);
+        });
+      }
+    }
+  });
+
+  it('decodes TIFF LZW streams beyond dictionary code 511 and 1023', async () => {
+    const raw = new Uint8Array(64 * 64);
+    for (let i = 0; i < raw.length; i += 1) {
+      raw[i] = (i * 37 + Math.floor((i * i) / 3) + (i % 17) * 11) & 0xff;
+    }
+    const encoded = lzwEncodeTiff(raw);
+    expect(encoded.maxNextCode).toBeGreaterThan(1023);
+    const tif = buildTiff(
+      true,
+      [
+        { tag: 256, type: 4, values: [64] },
+        { tag: 257, type: 4, values: [64] },
+        { tag: 258, type: 3, values: [8] },
+        { tag: 259, type: 3, values: [5] },
+        { tag: 262, type: 3, values: [1] },
+        { tag: 277, type: 3, values: [1] },
+        { tag: 278, type: 4, values: [64] },
+        { tag: 284, type: 3, values: [1] },
+        { tag: 317, type: 3, values: [1] },
+      ],
+      encoded.bytes,
+    );
+    await withFixture('lzw-64x64', 'tif', tif, async (p) => {
+      const raster = await parseTiffSpotRaster(p);
+      const expected = Array.from(raw, (v) => 255 - v);
+      expect(Array.from(raster.planes[0] as Uint8Array)).toEqual(expected);
+    });
+  });
+
+  it('rejects mismatched StripByteCounts and StripOffsets lengths', async () => {
+    const tif = buildTiff(
+      true,
+      [
+        { tag: 256, type: 4, values: [1] },
+        { tag: 257, type: 4, values: [1] },
+        { tag: 258, type: 3, values: [8] },
+        { tag: 259, type: 3, values: [1] },
+        { tag: 262, type: 3, values: [1] },
+        { tag: 277, type: 3, values: [1] },
+        { tag: 278, type: 4, values: [1] },
+        { tag: 284, type: 3, values: [1] },
+        { tag: 317, type: 3, values: [1] },
+      ],
+      [128],
+      { stripByteCounts: [1, 1] },
+    );
+    await withFixture('strip-count-mismatch', 'tif', tif, async (p) => {
+      await expect(parseTiffSpotRaster(p)).rejects.toThrow(/StripByteCounts length/);
+    });
+  });
+
+  it('unpacks 13x5 1-bit TIFF rows for WhiteIsZero and BlackIsZero', async () => {
+    const width = 13;
+    const height = 5;
+    const rowStride = Math.ceil(width / 8);
+    const packed: Bytes = [];
+    const bits: number[] = [];
+    for (let y = 0; y < height; y += 1) {
+      const row = new Array<number>(rowStride).fill(0);
+      for (let x = 0; x < width; x += 1) {
+        const bit = (x + y * 2) % 2;
+        bits.push(bit);
+        if (bit === 1) row[x >> 3] = (row[x >> 3] as number) | (1 << (7 - (x & 7)));
+      }
+      packed.push(...row);
+    }
+    for (const photometric of [0, 1]) {
+      const tif = buildTiff(
+        true,
+        [
+          { tag: 256, type: 4, values: [width] },
+          { tag: 257, type: 4, values: [height] },
+          { tag: 258, type: 3, values: [1] },
+          { tag: 259, type: 3, values: [1] },
+          { tag: 262, type: 3, values: [photometric] },
+          { tag: 277, type: 3, values: [1] },
+          { tag: 278, type: 4, values: [height] },
+          { tag: 284, type: 3, values: [1] },
+          { tag: 317, type: 3, values: [1] },
+        ],
+        packed,
+      );
+      await withFixture(`bitmap-13x5-${photometric}`, 'tif', tif, async (p) => {
+        const raster = await parseTiffSpotRaster(p);
+        expect(raster.bitsPerComponent).toBe(1);
+        const expected = photometric === 0 ? bits : bits.map((b) => 1 - b);
+        expect(Array.from(raster.planes[0] as Uint8Array)).toEqual(expected);
+      });
+    }
+  });
+
+  it('unpremultiplies BlackIsZero associated alpha before density inversion', async () => {
+    const tif = buildTiff(
+      true,
+      [
+        { tag: 256, type: 4, values: [1] },
+        { tag: 257, type: 4, values: [1] },
+        { tag: 258, type: 3, values: [8, 8] },
+        { tag: 259, type: 3, values: [1] },
+        { tag: 262, type: 3, values: [1] },
+        { tag: 277, type: 3, values: [2] },
+        { tag: 278, type: 4, values: [1] },
+        { tag: 284, type: 3, values: [1] },
+        { tag: 317, type: 3, values: [1] },
+        { tag: 338, type: 3, values: [1] },
+      ],
+      [128, 128],
+    );
+    await withFixture('black-is-zero-associated', 'tif', tif, async (p) => {
+      const raster = await parseTiffSpotRaster(p);
+      expect(Array.from(raster.planes[0] as Uint8Array)).toEqual([0]);
+      expect(raster.alphaChannels[0]?.associated).toBe(false);
+      expect(Array.from(raster.alphaChannels[0]?.data as Uint8Array)).toEqual([128]);
+    });
+  });
+
   it('throws on BigTIFF and on a separated image with no colour metadata', async () => {
     const bigTiff = Uint8Array.from([0x49, 0x49, 0x2b, 0x00, 0x08, 0x00, 0x00, 0x00]);
     await withFixture('big', 'tif', bigTiff, async (p) => {
@@ -830,5 +1289,31 @@ describe('readSpotRasterMetadata', () => {
     await withFixture('bad', 'psd', Uint8Array.from([0x01, 0x02]), async (p) => {
       await expect(readSpotRasterMetadata(p)).resolves.toBeNull();
     });
+  });
+
+  it('strict mode rethrows corrupt duotone and IRB parse errors', async () => {
+    const corruptDuotone = buildPsd({
+      width: 1,
+      height: 1,
+      channels: 1,
+      depth: 8,
+      colorMode: 8,
+      colorModeData: [0, 1, 0],
+      compression: 0,
+      imageData: [0],
+    });
+    await expect(readSpotRasterMetadata(corruptDuotone, { strict: true })).rejects.toThrow(/Duotone/);
+
+    const corruptIrb = buildPsd({
+      width: 1,
+      height: 1,
+      channels: 4,
+      depth: 8,
+      colorMode: 4,
+      irbBlocks: [...ascii('8BIM'), ...be16(0x0435), 0, 0, ...be32(100), 0],
+      compression: 0,
+      imageData: [0, 0, 0, 0],
+    });
+    await expect(readSpotRasterMetadata(corruptIrb, { strict: true })).rejects.toThrow();
   });
 });

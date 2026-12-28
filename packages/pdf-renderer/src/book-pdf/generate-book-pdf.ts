@@ -30,7 +30,7 @@ import type { PdfLinkAnnotationSpec, PdfOutlineNodeSpec } from '../document-pdf/
 import { collectPagePostDataArrays, renderPdf } from '../document-pdf/render-pdf.js';
 import { resolveColorSet } from '../document-pdf/resolve-color-set.js';
 import { parseRenderChunkPages } from '../document-pdf/utils.js';
-import { mergeInkManagers, resolveInkPlan, runWithIccProfilePath } from '../document-pdf/ink-plan/index.js';
+import { collectPlacedArtworks, mergeInkManagers, resolveInkPlan, runWithIccProfilePath } from '../document-pdf/ink-plan/index.js';
 import type { ColorSet, FontEntry, RealImageInfo } from '../document-pdf/types.js';
 import type { Pdfx4Options } from '../document-pdf/pdfx4/types.js';
 import type { Pdfx1aOptions } from '../document-pdf/pdfx1a/types.js';
@@ -524,9 +524,15 @@ export const generateBookPdf = async (
     : 'preserve';
   const pdfStandard = input.pdfx1a !== undefined ? 'PDFX1A' : input.pdfx !== undefined ? 'PDFX4' : 'NONE';
   const pagePostDataArrays = collectPagePostDataArrays(bufferedPages);
+  const placedArtworks = await collectPlacedArtworks({
+    pages: pagePostDataArrays,
+    enableExternalArtworkSpots: input.enableExternalArtworkSpots === true,
+    realImages,
+  });
   const iccProfile = input.pdfx?.outputIntent.iccProfile ?? input.pdfx1a?.outputIntent.iccProfile;
   const resolvePlan = (iccPath?: string) => resolveInkPlan({
     pages: pagePostDataArrays,
+    ...(placedArtworks.length > 0 && { placedArtworks }),
     ...(mergedInkManager !== undefined && { inkManager: mergedInkManager }),
     spotColorPolicy,
     pdfStandard,

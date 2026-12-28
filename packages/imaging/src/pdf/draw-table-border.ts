@@ -179,9 +179,8 @@ export const drawTableBorderEdges = (
     // 기존 경로(byte-identical): 순수 CMYK + 오버프린트 없음 + 불투명.
     const isLegacy =
       (edge.resolvedColor === undefined
-        || (edge.resolvedColor.kind === 'cmyk'
-          && edge.resolvedColor.overprint !== true
-          && edge.resolvedColor.overprintMode === undefined))
+      || (edge.resolvedColor.kind === 'cmyk'
+        && edge.resolvedColor.overprint !== true))
       && (config.opacity === undefined || config.opacity >= 1);
 
     if (isLegacy) {

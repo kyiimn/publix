@@ -6,9 +6,11 @@
 
 import { deflateSync } from 'node:zlib';
 import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   PDFArray,
   PDFDict,
@@ -18,7 +20,7 @@ import {
   PDFRawStream,
   PDFRef,
 } from 'pdf-lib';
-import { getIccProfileId } from '@publix/imaging';
+import { getIccProfileId, transformLabToCmykWithIcc } from '@publix/imaging';
 import type { CMYKColor } from '@publix/core';
 import { rewriteArtworkSpots } from './artwork-spot-rewriter.js';
 import type { CanonicalSeparationDef, ResolvedInkPlan } from './resolve-ink-plan.js';
@@ -27,6 +29,14 @@ import { decodePdfRawStreamBounded } from '../pdfx4/pdf-stream-decode.js';
 import { readContentOperations } from '../pdf-content-reader.js';
 import { makeMinimalIcc } from '../__test__/icc-fixture.js';
 import { imageToPdfSnippet } from '../image-to-pdf-snippet.js';
+
+vi.mock('@publix/imaging', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@publix/imaging')>();
+  return {
+    ...actual,
+    transformLabToCmykWithIcc: vi.fn(actual.transformLabToCmykWithIcc),
+  };
+});
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const EPS_SPOT = resolve(__dirname, '../../../../../packages/imaging/src/image/__fixtures__/spot-overprint.eps');
@@ -542,6 +552,284 @@ describe('rewriteArtworkSpots', () => {
     }
   });
 
+  it('re-encodes a 4-channel DeviceN image when all four spots convert to process (same channel count)', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    const ctx = doc.context;
+    const csRef = ctx.register(ctx.obj([
+      'DeviceN',
+      ['SpotA', 'SpotB', 'SpotC', 'SpotD'],
+      'DeviceCMYK',
+      { FunctionType: 2, Domain: [0, 1], N: 1, C0: [0, 0, 0, 0], C1: [0.1, 0.1, 0.1, 0.1] },
+      { Subtype: 'DeviceN', Colorants: {} },
+    ]));
+    const imgStream = PDFRawStream.of(
+      ctx.obj({
+        Type: 'XObject', Subtype: 'Image', Width: 1, Height: 1, BitsPerComponent: 8,
+        ColorSpace: csRef, Filter: 'FlateDecode',
+      }),
+      deflateSync(Buffer.from([255, 0, 0, 0])),
+    );
+    const imgRef = ctx.register(imgStream);
+    page.node.set(PDFName.of('Resources'), ctx.obj({ XObject: { Im1: imgRef } }));
+    page.node.set(PDFName.of('Contents'), rawContentStream(doc, 'q 1 0 0 1 0 0 cm /Im1 Do Q'));
+
+    const plan = makePlan({
+      canonicalSeparations: new Map([
+        ['SpotA', cmykDef('SpotA', { c: 0, m: 255, y: 255, k: 0 })],
+        ['SpotB', cmykDef('SpotB', { c: 1, m: 2, y: 3, k: 4 })],
+        ['SpotC', cmykDef('SpotC', { c: 5, m: 6, y: 7, k: 8 })],
+        ['SpotD', cmykDef('SpotD', { c: 9, m: 10, y: 11, k: 12 })],
+      ]),
+      processConvertedSpots: new Set(['SpotA', 'SpotB', 'SpotC', 'SpotD']),
+    });
+
+    const result = await rewriteArtworkSpots(doc, plan);
+    expect(result.changed).toBe(true);
+    const img = doc.context.lookup(imgRef) as PDFRawStream;
+    expect(img.dict.get(PDFName.of('ColorSpace'))).toEqual(PDFName.of('DeviceCMYK'));
+    expect(Array.from(decodePdfRawStreamBounded(img))).toEqual([0, 255, 255, 0]);
+  });
+
+  it('re-encodes a 5-channel DeviceN image to reorder process channels', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    const ctx = doc.context;
+    const csRef = ctx.register(ctx.obj([
+      'DeviceN',
+      ['Yellow', 'Cyan', 'Magenta', 'Black', 'SpotA'],
+      'DeviceCMYK',
+      { FunctionType: 2, Domain: [0, 1], N: 1, C0: [0, 0, 0, 0], C1: [0.1, 0.1, 0.1, 0.1] },
+      { Subtype: 'DeviceN', Colorants: {} },
+    ]));
+    const imgRef = ctx.register(PDFRawStream.of(
+      ctx.obj({
+        Type: 'XObject', Subtype: 'Image', Width: 1, Height: 1, BitsPerComponent: 8,
+        ColorSpace: csRef, Filter: 'FlateDecode',
+      }),
+      deflateSync(Buffer.from([10, 20, 30, 40, 50])),
+    ));
+    page.node.set(PDFName.of('Resources'), ctx.obj({ XObject: { Im1: imgRef } }));
+    page.node.set(PDFName.of('Contents'), rawContentStream(doc, 'q 1 0 0 1 0 0 cm /Im1 Do Q'));
+
+    const plan = makePlan({
+      canonicalSeparations: new Map([
+        ['SpotA', cmykDef('SpotA', { c: 20, m: 30, y: 40, k: 50 })],
+      ]),
+      printingOrder: ['Cyan', 'Magenta', 'Yellow', 'Black', 'SpotA'],
+    });
+
+    const result = await rewriteArtworkSpots(doc, plan);
+    expect(result.changed).toBe(true);
+    const img = doc.context.lookup(imgRef) as PDFRawStream;
+    const cs = doc.context.lookup(img.dict.get(PDFName.of('ColorSpace'))) as PDFArray;
+    const names = cs.lookup(1, PDFArray).asArray().map((n) => (n as PDFName).decodeText());
+    expect(names).toEqual(['Cyan', 'Magenta', 'Yellow', 'Black', 'SpotA']);
+    expect(Array.from(decodePdfRawStreamBounded(img))).toEqual([20, 30, 10, 40, 50]);
+  });
+
+  it('does not mark an already-canonical Separation image as changed', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    const ctx = doc.context;
+    const canonicalCs = ctx.obj([
+      'Separation', 'SpotA', 'DeviceCMYK',
+      { FunctionType: 2, Domain: [0, 1], N: 1, C0: [0, 0, 0, 0], C1: [50 / 255, 60 / 255, 70 / 255, 80 / 255] },
+    ]);
+    const imgRef = ctx.register(PDFRawStream.of(
+      ctx.obj({
+        Type: 'XObject', Subtype: 'Image', Width: 1, Height: 1, BitsPerComponent: 8,
+        ColorSpace: canonicalCs, Filter: 'FlateDecode',
+      }),
+      deflateSync(Buffer.from([128])),
+    ));
+    page.node.set(PDFName.of('Resources'), ctx.obj({ XObject: { Im1: imgRef } }));
+    page.node.set(PDFName.of('Contents'), rawContentStream(doc, 'q 1 0 0 1 0 0 cm /Im1 Do Q'));
+
+    const plan = makePlan({
+      canonicalSeparations: new Map([
+        ['SpotA', cmykDef('SpotA', { c: 50, m: 60, y: 70, k: 80 })],
+      ]),
+    });
+
+    const result = await rewriteArtworkSpots(doc, plan);
+    expect(result.changed).toBe(false);
+  });
+
+  it('handles cyclic Form XObject references without stack overflow', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    const ctx = doc.context;
+    const sepRef = ctx.register(ctx.obj([
+      'Separation', 'SpotA', 'DeviceCMYK',
+      { FunctionType: 2, Domain: [0, 1], N: 1, C0: [0, 0, 0, 0], C1: [0.1, 0.1, 0.1, 0.1] },
+    ]));
+    const formARef = ctx.nextRef();
+    const formBRef = ctx.nextRef();
+    const formA = PDFRawStream.of(
+      ctx.obj({
+        Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 10, 10],
+        Resources: ctx.obj({ ColorSpace: { CS1: sepRef }, XObject: { FB: formBRef } }),
+      }),
+      Buffer.from('/CS1 cs 0.5 scn 0 0 10 10 re f', 'latin1'),
+    );
+    const formB = PDFRawStream.of(
+      ctx.obj({
+        Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 10, 10],
+        Resources: ctx.obj({ ColorSpace: { CS1: sepRef }, XObject: { FA: formARef } }),
+      }),
+      Buffer.from('/CS1 cs 0.25 scn 0 0 10 10 re f', 'latin1'),
+    );
+    ctx.assign(formARef, formA);
+    ctx.assign(formBRef, formB);
+    page.node.set(PDFName.of('Resources'), ctx.obj({ XObject: { FA: formARef } }));
+    page.node.set(PDFName.of('Contents'), rawContentStream(doc, 'q 10 0 0 10 0 0 cm /FA Do Q'));
+
+    const plan = makePlan({
+      canonicalSeparations: new Map([['SpotA', cmykDef('SpotA', { c: 255, m: 0, y: 0, k: 0 })]]),
+      processConvertedSpots: new Set(['SpotA']),
+    });
+    const result = await rewriteArtworkSpots(doc, plan);
+    expect(result.changed).toBe(true);
+    const rewrittenA = doc.context.lookup(formARef) as PDFRawStream;
+    const rewrittenB = doc.context.lookup(formBRef) as PDFRawStream;
+    expect(Buffer.from(decodePdfRawStreamBounded(rewrittenA)).toString('latin1')).toContain(' k');
+    expect(Buffer.from(decodePdfRawStreamBounded(rewrittenB)).toString('latin1')).toContain(' k');
+  });
+
+  it('rewrites shared Form and Image XObjects once and handles child Resources inheriting parent ColorSpace scope', async () => {
+    const doc = await PDFDocument.create();
+    const page1 = doc.addPage([100, 100]);
+    const page2 = doc.addPage([100, 100]);
+    const ctx = doc.context;
+    const deviceNRef = ctx.register(ctx.obj([
+      'DeviceN',
+      ['SpotA', 'SpotB'],
+      'DeviceCMYK',
+      { FunctionType: 2, Domain: [0, 1], N: 1, C0: [0, 0, 0, 0], C1: [0.1, 0.1, 0.1, 0.1] },
+      { Subtype: 'DeviceN', Colorants: {} },
+    ]));
+    const sharedImageRef = ctx.register(PDFRawStream.of(
+      ctx.obj({
+        Type: 'XObject', Subtype: 'Image', Width: 1, Height: 1, BitsPerComponent: 8,
+        ColorSpace: deviceNRef, Filter: 'FlateDecode',
+      }),
+      deflateSync(Buffer.from([51, 128])),
+    ));
+    const sharedFormRef = ctx.register(PDFRawStream.of(
+      ctx.obj({
+        Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 10, 10],
+        Resources: ctx.obj({ ColorSpace: { CS1: deviceNRef } }),
+      }),
+      Buffer.from('/CS1 cs 0.2 0.3 scn 0 0 10 10 re f', 'latin1'),
+    ));
+    const resources = ctx.obj({
+      XObject: { Im: sharedImageRef, Fm: sharedFormRef },
+      ColorSpace: { CDEV: deviceNRef },
+    });
+    page1.node.set(PDFName.of('Resources'), resources);
+    page2.node.set(PDFName.of('Resources'), resources);
+    page1.node.set(PDFName.of('Contents'), rawContentStream(doc, 'q /Fm Do /Im Do Q'));
+    page2.node.set(PDFName.of('Contents'), rawContentStream(doc, 'q /Fm Do /Im Do Q'));
+
+    const plan = makePlan({
+      canonicalSeparations: new Map([['SpotC', cmykDef('SpotC', { c: 10, m: 20, y: 30, k: 40 })]]),
+      aliasMap: new Map([['SpotA', 'SpotC'], ['SpotB', 'SpotC']]),
+      printingOrder: ['SpotC'],
+    });
+    const result = await rewriteArtworkSpots(doc, plan);
+    expect(result.changed).toBe(true);
+
+    const img = doc.context.lookup(sharedImageRef) as PDFRawStream;
+    const cs = doc.context.lookup(img.dict.get(PDFName.of('ColorSpace'))) as PDFArray;
+    expect(cs.lookup(1, PDFArray).size()).toBe(1);
+    expect(cs.lookup(1, PDFArray).lookup(0)).toEqual(PDFName.of('SpotC'));
+    expect(decodePdfRawStreamBounded(img)).toEqual(new Uint8Array([179]));
+
+    const form = doc.context.lookup(sharedFormRef) as PDFRawStream;
+    const ops = readContentOperations(Buffer.from(decodePdfRawStreamBounded(form)));
+    const scn = ops.find((op) => op.kind === 'operator' && op.name === 'scn');
+    expect(scn?.kind).toBe('operator');
+    if (scn?.kind === 'operator') {
+      expect(scn.operands).toHaveLength(1);
+      const tint = scn.operands[0];
+      if (tint?.kind === 'number') expect(tint.value).toBeCloseTo(0.5, 12);
+    }
+  });
+
+  it('inherits parent ColorSpace rewrite scope when child Form Resources only defines Font', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    const ctx = doc.context;
+    const sepRef = ctx.register(ctx.obj([
+      'Separation', 'SpotA', 'DeviceCMYK',
+      { FunctionType: 2, Domain: [0, 1], N: 1, C0: [0, 0, 0, 0], C1: [0.1, 0.1, 0.1, 0.1] },
+    ]));
+    const formRef = ctx.register(PDFRawStream.of(
+      ctx.obj({
+        Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 10, 10],
+        Resources: ctx.obj({ Font: {} }),
+      }),
+      Buffer.from('/CS1 cs 0.5 scn 0 0 10 10 re f', 'latin1'),
+    ));
+    page.node.set(PDFName.of('Resources'), ctx.obj({
+      ColorSpace: { CS1: sepRef },
+      XObject: { F1: formRef },
+    }));
+    page.node.set(PDFName.of('Contents'), rawContentStream(doc, 'q /F1 Do Q'));
+
+    const plan = makePlan({
+      canonicalSeparations: new Map([['SpotA', cmykDef('SpotA', { c: 100, m: 0, y: 0, k: 0 })]]),
+      processConvertedSpots: new Set(['SpotA']),
+    });
+    const result = await rewriteArtworkSpots(doc, plan);
+    expect(result.changed).toBe(true);
+    const form = doc.context.lookup(formRef) as PDFRawStream;
+    const ops = readContentOperations(Buffer.from(decodePdfRawStreamBounded(form)));
+    const k = ops.find((op) => op.kind === 'operator' && op.name === 'k');
+    expect(k).toBeDefined();
+  });
+
+  it('performs exactly one batched Lab→CMYK ICC call for three uncached Lab spots', async () => {
+    const spy = vi.mocked(transformLabToCmykWithIcc);
+    spy.mockClear();
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    const ctx = doc.context;
+    const csEntries: Record<string, PDFRef> = {};
+    const defs = new Map<string, CanonicalSeparationDef>();
+    const labs = [
+      { l: 50, a: 20, b: 30 },
+      { l: 40, a: -10, b: 15 },
+      { l: 60, a: 5, b: -20 },
+    ];
+    labs.forEach((lab, index) => {
+      const name = `LabSpot${index + 1}`;
+      csEntries[`CS${index + 1}`] = ctx.register(ctx.obj([
+        'Separation', name, 'DeviceCMYK',
+        { FunctionType: 2, Domain: [0, 1], N: 1, C0: [0, 0, 0, 0], C1: [lab.l / 100, lab.a / 100, lab.b / 100, 0] },
+      ]));
+      defs.set(name, {
+        spotName: name,
+        alternate: { model: 'lab', lab, fallbackCmyk: { c: 0, m: 0, y: 0, k: 0 } },
+      });
+    });
+    page.node.set(PDFName.of('Resources'), ctx.obj({ ColorSpace: csEntries }));
+    page.node.set(
+      PDFName.of('Contents'),
+      rawContentStream(doc, '/CS1 cs 0.5 scn 0 0 10 10 re f\n/CS2 cs 0.5 scn 0 0 10 10 re f\n/CS3 cs 0.5 scn 0 0 10 10 re f'),
+    );
+    const plan = makePlan({
+      canonicalSeparations: defs,
+      processConvertedSpots: new Set(['LabSpot1', 'LabSpot2', 'LabSpot3']),
+    });
+
+    const result = await rewriteArtworkSpots(doc, plan, { outputIntentIccProfile: OUTPUT_ICC_BYTES });
+    expect(result.changed).toBe(true);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0]?.[0]).toHaveLength(3);
+  }, 30_000);
+
   it('throws when a Lab DeviceN rebuild lacks an OutputIntent ICC profile', async () => {
     const doc = await PDFDocument.create();
     const page = doc.addPage([100, 100]);
@@ -646,5 +934,36 @@ describe('imageToPdfSnippet inkPlan integration', () => {
     const separations = collectSeparations(snippetDoc);
     expect(separations.has('SpotA')).toBe(false);
     expect(separations.has('SpotB')).toBe(true);
+  }, 60_000);
+
+  it('resolves Lab process conversion in a non-PDF/X snippet using the default CMYK ICC profile', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'snippet-default-icc-'));
+    try {
+      const inputPath = join(dir, 'lab-input.pdf');
+      const doc = await PDFDocument.create();
+      const page = doc.addPage([100, 100]);
+      const ctx = doc.context;
+      const sepRef = ctx.register(ctx.obj([
+        'Separation', 'LabSpot', 'DeviceCMYK',
+        { FunctionType: 2, Domain: [0, 1], N: 1, C0: [0, 0, 0, 0], C1: [0, 1, 1, 0] },
+      ]));
+      page.node.set(PDFName.of('Resources'), ctx.obj({ ColorSpace: { CS1: sepRef } }));
+      page.node.set(
+        PDFName.of('Contents'),
+        rawContentStream(doc, '/CS1 cs 0.5 scn 0 0 100 100 re f'),
+      );
+      await writeFile(inputPath, await doc.save({ useObjectStreams: false }));
+      const plan = makePlan({
+        canonicalSeparations: new Map([['LabSpot', {
+          spotName: 'LabSpot',
+          alternate: { model: 'lab', lab: { l: 50, a: 20, b: -30 }, fallbackCmyk: { c: 0, m: 0, y: 0, k: 0 } },
+        }]]),
+        processConvertedSpots: new Set(['LabSpot']),
+      });
+      const outPath = await imageToPdfSnippet(inputPath, snippetInput, { inkPlan: plan });
+      expect((await readFile(outPath)).length).toBeGreaterThan(0);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   }, 60_000);
 });

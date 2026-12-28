@@ -17,6 +17,7 @@
 #include <zlib.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -1818,38 +1819,74 @@ bool ParseSeparation(const std::string& dict, std::vector<Obj>* objs,
 
 bool ParseDeviceNColorSpace(const std::string& dict, std::vector<Obj>* objs,
                             ColorSpaceInfo* info) {
-  const size_t dn = dict.find("/DeviceN");
-  if (dn == std::string::npos) return false;
+  size_t start = 0;
+  SkipSpaces(dict, &start);
+  if (start >= dict.size() || dict[start] != '[') return false;
+  ++start;
+  SkipSpaces(dict, &start);
+  if (dict.compare(start, 8, "/DeviceN") != 0 ||
+      (start + 8 < dict.size() &&
+       !IsPdfBoundary(static_cast<unsigned char>(dict[start + 8])))) {
+    return false;
+  }
+  const size_t dn = start;
 
-  auto parse_name_array = [&](size_t arr_start,
+  auto resolve_value = [&](const std::string& src, size_t vs,
+                           size_t ve) -> std::string {
+    std::string value = src.substr(vs, ve - vs);
+    for (int depth = 0; depth < 8; ++depth) {
+      const int oid = ParseRefToken(value);
+      if (oid < 0) break;
+      const Obj* found = nullptr;
+      for (const Obj& o : *objs) {
+        if (o.oid == oid) {
+          found = &o;
+          break;
+        }
+      }
+      if (found == nullptr) break;
+      value = found->dict;
+    }
+    return value;
+  };
+
+  auto parse_name_array = [&](const std::string& src, size_t arr_start,
                               std::vector<std::string>* names) -> size_t {
     names->clear();
-    const size_t arr_end = SkipPdfValue(dict, arr_start);
+    const size_t arr_end = SkipPdfValue(src, arr_start);
     size_t p = arr_start + 1;
     while (p < arr_end) {
-      SkipSpaces(dict, &p);
-      if (p >= arr_end || dict[p] == ']') break;
-      if (dict[p] != '/') return 0;
+      SkipSpaces(src, &p);
+      if (p >= arr_end || src[p] == ']') break;
+      if (src[p] != '/') return 0;
       const size_t ns = p + 1;
       size_t ne = ns;
-      while (ne < dict.size() &&
-             !IsPdfBoundary(static_cast<unsigned char>(dict[ne]))) {
+      while (ne < src.size() &&
+             !IsPdfBoundary(static_cast<unsigned char>(src[ne]))) {
         ++ne;
       }
-      names->push_back(dict.substr(ns, ne - ns));
+      names->push_back(src.substr(ns, ne - ns));
       p = ne;
     }
     return arr_end;
   };
 
-  const size_t names_arr = dict.find('[', dn + 8);
-  if (names_arr == std::string::npos) return false;
+  size_t pos = dn + 8;
+  SkipSpaces(dict, &pos);
+  const size_t names_val_end = SkipPdfValue(dict, pos);
+  if (names_val_end <= pos) return false;
+  const std::string names_src = resolve_value(dict, pos, names_val_end);
+  size_t names_arr = SkipPdfSpacesAndComments(names_src, 0);
+  if (names_arr >= names_src.size() || names_src[names_arr] != '[') {
+    return false;
+  }
   std::vector<std::string> colorant_names;
-  const size_t names_end = parse_name_array(names_arr, &colorant_names);
+  const size_t names_end =
+      parse_name_array(names_src, names_arr, &colorant_names);
   if (names_end == 0 || colorant_names.empty()) return false;
+  pos = names_val_end;
 
   // Alternate device space follows the names array.
-  size_t pos = names_end;
   SkipSpaces(dict, &pos);
   if (pos >= dict.size() || dict[pos] != '/') return false;
   const size_t as = pos + 1;
@@ -1876,29 +1913,11 @@ bool ParseDeviceNColorSpace(const std::string& dict, std::vector<Obj>* objs,
   }
 
   // Attributes dictionary: the 5th element of the `/DeviceN` array, either an
-  // inline `<< ... >>` dict or an indirect reference.
-  std::string attrs;
+  // inline `<< ... >>` dict or an indirect reference (possibly chained).
   SkipSpaces(dict, &pos);
-  if (pos < dict.size() && dict[pos] == '<' && pos + 1 < dict.size() &&
-      dict[pos + 1] == '<') {
-    const size_t ae2 = SkipPdfValue(dict, pos);
-    if (ae2 > pos) attrs.assign(dict.substr(pos, ae2 - pos));
-  } else {
-    const size_t fs2 = pos;
-    const size_t fe2 = SkipPdfValue(dict, pos);
-    if (fe2 > fs2) {
-      const int aoid =
-          ParseRefToken(std::string_view(dict).substr(fs2, fe2 - fs2));
-      if (aoid >= 0) {
-        for (Obj& o : *objs) {
-          if (o.oid == aoid) {
-            attrs = o.dict;
-            break;
-          }
-        }
-      }
-    }
-  }
+  const size_t attrs_end = SkipPdfValue(dict, pos);
+  const std::string attrs =
+      attrs_end > pos ? resolve_value(dict, pos, attrs_end) : std::string();
 
   std::string subtype;
   if (TopLevelDictName(attrs, "/Subtype", &subtype) &&
@@ -1910,12 +1929,13 @@ bool ParseDeviceNColorSpace(const std::string& dict, std::vector<Obj>* objs,
   std::vector<std::string> process_components;
   size_t pvs = 0, pve = 0;
   if (FindTopLevelDictValue(attrs, "/Process", &pvs, &pve)) {
-    std::string process_dict(attrs.substr(pvs, pve - pvs));
+    const std::string process_dict = resolve_value(attrs, pvs, pve);
     size_t cvs = 0, cve = 0;
     if (FindTopLevelDictValue(process_dict, "/Components", &cvs, &cve)) {
-      const size_t comp_arr = process_dict.find('[', cvs);
-      if (comp_arr != std::string::npos) {
-        parse_name_array(comp_arr, &process_components);
+      const std::string comp_value = resolve_value(process_dict, cvs, cve);
+      const size_t comp_arr = SkipPdfSpacesAndComments(comp_value, 0);
+      if (comp_arr < comp_value.size() && comp_value[comp_arr] == '[') {
+        parse_name_array(comp_value, comp_arr, &process_components);
       }
     }
   }
@@ -1931,15 +1951,16 @@ bool ParseDeviceNColorSpace(const std::string& dict, std::vector<Obj>* objs,
   bool any_process = false;
   for (const std::string& cn : colorant_names) {
     const std::string un = UnescapePdfName(cn);
-    int ci = -1;
-    for (size_t i = 0; i < process_components.size(); ++i) {
-      if (UnescapePdfName(process_components[i]) == un) {
-        ci = static_cast<int>(i);
+    bool listed_as_process = false;
+    for (const std::string& pc : process_components) {
+      if (UnescapePdfName(pc) == un) {
+        listed_as_process = true;
         break;
       }
     }
-    if (ci < 0) ci = canonical_cmyk(un);
-    if (ci >= 0 && ci < 4) {
+    const int ci = canonical_cmyk(un);
+    if (ci >= 0 && ci < 4 &&
+        (process_components.empty() || listed_as_process)) {
       info->colorant_is_process.push_back(true);
       info->colorant_cmyk_index.push_back(ci);
       any_process = true;
@@ -1955,7 +1976,7 @@ bool ParseDeviceNColorSpace(const std::string& dict, std::vector<Obj>* objs,
   // Per-spot Separation definitions from `/Attributes /Colorants`.
   size_t col_vs = 0, col_ve = 0;
   if (FindTopLevelDictValue(attrs, "/Colorants", &col_vs, &col_ve)) {
-    const std::string col(attrs.substr(col_vs, col_ve - col_vs));
+    const std::string col = resolve_value(attrs, col_vs, col_ve);
     size_t cp = SkipPdfSpacesAndComments(col, 0);
     if (cp + 1 < col.size() && col[cp] == '<' && col[cp + 1] == '<') {
       cp += 2;
@@ -1981,7 +2002,7 @@ bool ParseDeviceNColorSpace(const std::string& dict, std::vector<Obj>* objs,
       if (vs >= col.size()) break;
       const size_t ve = SkipPdfValue(col, vs);
       if (ve <= vs) break;
-      const std::string sep_def(col.substr(vs, ve - vs));
+      const std::string sep_def = resolve_value(col, vs, ve);
       const std::string un = UnescapePdfName(spot_name);
       ColorSpaceInfo spot_info;
       spot_info.space = Space::kDeviceN;
@@ -3371,6 +3392,52 @@ std::string RegisterDeviceNColorSpace(
   const int n_process = has_process ? 4 : 0;
   const int total_in = n_process + n_spots;
 
+  auto clamp01 = [](double v) { return std::max(0.0, std::min(1.0, v)); };
+  auto rgb_to_cmyk = [&](double r, double g, double b,
+                         std::array<double, 4>* out) {
+    const double c = clamp01(1.0 - r);
+    const double m = clamp01(1.0 - g);
+    const double y = clamp01(1.0 - b);
+    const double k = std::min({c, m, y});
+    if (k >= 1.0) {
+      *out = {0.0, 0.0, 0.0, 1.0};
+      return;
+    }
+    const double inv = 1.0 - k;
+    *out = {clamp01((c - k) / inv), clamp01((m - k) / inv),
+            clamp01((y - k) / inv), clamp01(k)};
+  };
+  auto spot_cmyk_endpoints = [&](const ColorSpaceInfo* info,
+                                 std::array<double, 4>* c0,
+                                 std::array<double, 4>* c1) {
+    *c0 = {0.0, 0.0, 0.0, 0.0};
+    *c1 = {0.0, 0.0, 0.0, 0.0};
+    if (info == nullptr) return;
+    if (info->alt_space == Space::kCMYK) {
+      for (size_t k = 0; k < 4; ++k) {
+        (*c0)[k] = k < info->tint_c0.size() ? info->tint_c0[k] : 0.0;
+        (*c1)[k] = k < info->tint_c1.size() ? info->tint_c1[k] : 0.0;
+      }
+      return;
+    }
+    if (info->alt_space == Space::kGray) {
+      const double g0 = info->tint_c0.empty() ? 1.0 : info->tint_c0[0];
+      const double g1 = info->tint_c1.empty() ? 0.0 : info->tint_c1[0];
+      (*c0)[3] = clamp01(1.0 - g0);
+      (*c1)[3] = clamp01(1.0 - g1);
+      return;
+    }
+    if (info->alt_space == Space::kRGB) {
+      auto comp = [](const std::vector<double>& v, size_t i) {
+        return i < v.size() ? v[i] : 0.0;
+      };
+      rgb_to_cmyk(comp(info->tint_c0, 0), comp(info->tint_c0, 1),
+                  comp(info->tint_c0, 2), c0);
+      rgb_to_cmyk(comp(info->tint_c1, 0), comp(info->tint_c1, 1),
+                  comp(info->tint_c1, 2), c1);
+    }
+  };
+
   // Build Type 4 PostScript calculator mapping the DeviceN components to the
   // DeviceCMYK alternate (C M Y K). Each output channel starts from its process
   // input (or 0 for spot-only DeviceN) and adds each spot's alternate
@@ -3387,25 +3454,11 @@ std::string RegisterDeviceNColorSpace(
       double c1 = 0.0;
       double n = 1.0;
       if (const ColorSpaceInfo* info = find_spot(spots[si])) {
-        if (info->alt_space == Space::kCMYK) {
-          if (static_cast<size_t>(ch) < info->tint_c0.size()) {
-            c0 = info->tint_c0[static_cast<size_t>(ch)];
-          }
-          if (static_cast<size_t>(ch) < info->tint_c1.size()) {
-            c1 = info->tint_c1[static_cast<size_t>(ch)];
-          }
-          n = info->tint_n;
-        } else if (info->alt_space == Space::kGray && ch == 3) {
-          if (!info->tint_c0.empty() || !info->tint_c1.empty()) {
-            const double gray_c0 =
-                info->tint_c0.empty() ? 1.0 : info->tint_c0[0];
-            const double gray_c1 =
-                info->tint_c1.empty() ? 1.0 : info->tint_c1[0];
-            c0 = 1.0 - gray_c0;
-            c1 = 1.0 - gray_c1;
-            n = info->tint_n;
-          }
-        }
+        std::array<double, 4> endpoint0, endpoint1;
+        spot_cmyk_endpoints(info, &endpoint0, &endpoint1);
+        c0 = endpoint0[static_cast<size_t>(ch)];
+        c1 = endpoint1[static_cast<size_t>(ch)];
+        n = info->tint_n;
       }
       if (c0 == 0.0 && c1 == 0.0) continue;
       const int idx = total_in - n_process - si + ch;
@@ -3465,15 +3518,9 @@ std::string RegisterDeviceNColorSpace(
         FindObj(objs, info->sep_fn_oid) != nullptr) {
       sep_oid = info->sep_fn_oid;
     } else {
-      std::vector<double> v0 = (info != nullptr) ? info->tint_c0
-                                                : std::vector<double>{};
-      std::vector<double> v1 = (info != nullptr) ? info->tint_c1
-                                                : std::vector<double>{};
-      double nn = (info != nullptr) ? info->tint_n : 1.0;
-      if (v1.empty()) {
-        v0 = {0.0, 0.0, 0.0, 0.0};
-        v1 = {0.0, 0.0, 0.0, 0.0};
-      }
+      std::array<double, 4> v0, v1;
+      spot_cmyk_endpoints(info, &v0, &v1);
+      const double nn = (info != nullptr) ? info->tint_n : 1.0;
       sep_oid = next_oid++;
       Obj sep_fn;
       sep_fn.oid = sep_oid;
@@ -3481,8 +3528,8 @@ std::string RegisterDeviceNColorSpace(
       std::string c0s = "[", c1s = "[";
       for (size_t k = 0; k < 4; ++k) {
         if (k) { c0s += ' '; c1s += ' '; }
-        c0s += Fmt(k < v0.size() ? v0[k] : 0.0);
-        c1s += Fmt(k < v1.size() ? v1[k] : 0.0);
+        c0s += Fmt(v0[k]);
+        c1s += Fmt(v1[k]);
       }
       c0s += "]";
       c1s += "]";

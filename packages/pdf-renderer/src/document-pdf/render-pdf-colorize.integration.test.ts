@@ -119,9 +119,9 @@ const buildGrayTiff = (): Uint8Array => {
 
 /** 8×8 1-bit bitmap TIFF: left half black (1), right half white (0), WhiteIsZero. */
 const buildBitmapTiff = (): Uint8Array => {
-  const samples: number[] = [];
+  const packed: number[] = [];
   for (let y = 0; y < 8; y += 1) {
-    for (let x = 0; x < 8; x += 1) samples.push(x < 4 ? 1 : 0);
+    packed.push(0b11110000);
   }
   return buildTiff([
     { tag: 256, type: 4, values: [8] },
@@ -133,7 +133,34 @@ const buildBitmapTiff = (): Uint8Array => {
     { tag: 278, type: 4, values: [8] },
     { tag: 284, type: 3, values: [1] },
     { tag: 317, type: 3, values: [1] },
-  ], samples);
+  ], packed);
+};
+
+/** 13×5 1-bit bitmap TIFF: left 6 pixels black (1), right white (0), padding bits set. */
+const buildBitmapTiff13x5 = (): Uint8Array => {
+  const width = 13;
+  const height = 5;
+  const rowStride = Math.ceil(width / 8);
+  const packed: number[] = [];
+  for (let y = 0; y < height; y += 1) {
+    const row = new Array<number>(rowStride).fill(0);
+    for (let x = 0; x < width; x += 1) {
+      if (x < 6) row[x >> 3] = (row[x >> 3] as number) | (1 << (7 - (x & 7)));
+    }
+    row[1] = (row[1] as number) | 0b111;
+    packed.push(...row);
+  }
+  return buildTiff([
+    { tag: 256, type: 4, values: [width] },
+    { tag: 257, type: 4, values: [height] },
+    { tag: 258, type: 3, values: [1] },
+    { tag: 259, type: 3, values: [1] },
+    { tag: 262, type: 3, values: [0] },
+    { tag: 277, type: 3, values: [1] },
+    { tag: 278, type: 4, values: [height] },
+    { tag: 284, type: 3, values: [1] },
+    { tag: 317, type: 3, values: [1] },
+  ], packed);
 };
 
 /** 8×8 separated CMYK TIFF: full cyan (255,0,0,0), InkSet CMYK. */
@@ -367,6 +394,25 @@ describe.skipIf(!hasGs || !hasMagick)('renderPdf — 그레이스케일·1비트
     const spotWidth = 283;
     expect(avgInkFraction(spotSamples, spotWidth, 0.2, 0.3)).toBeCloseTo(0.6, 1);
     expect(avgInkFraction(spotSamples, spotWidth, 0.7, 0.8)).toBeCloseTo(0, 1);
+  });
+
+  it('13×5(비8배수) 1비트 TIFF 패딩 비트를 무시하고 별색판 60%/0%를 생성한다', async () => {
+    const outputDir = await makeOutputDir('colorize-1bit-13x5-');
+    const tiffPath = join(outputDir, 'bitmap13x5.tif');
+    await writeFile(tiffPath, buildBitmapTiff13x5());
+
+    const { finalPdfPath } = await renderColorize(outputDir, 'bitmap13-img', tiffPath, PANTONE_185_C, 'colorize-1bit-13x5');
+    const report = await validatePdfx4(finalPdfPath, { spotColorPolicy: 'preserve' });
+    expect(report.violations).toEqual([]);
+    expect(report.passed).toBe(true);
+
+    const plates = await runTiffsep(finalPdfPath, outputDir, 'sep');
+    const spotPlate = plates.get('PANTONE 185 C');
+    expect(spotPlate).toBeDefined();
+    const spotSamples = await execMagickGray(spotPlate as string);
+    const spotWidth = 283;
+    expect(avgInkFraction(spotSamples, spotWidth, 0.15, 0.35)).toBeCloseTo(0.6, 1);
+    expect(avgInkFraction(spotSamples, spotWidth, 0.6, 0.9)).toBeCloseTo(0, 1);
   });
 
   it('Mixed Ink(devicen 2채널) 착색은 /DeviceN Image + /Decode [1 0 0.5 0]로 방출되고 검증을 통과한다', async () => {

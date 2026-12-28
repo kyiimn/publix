@@ -5,6 +5,7 @@
  */
 
 export { InkAliasCycleError, resolveInkPlan } from './resolve-ink-plan.js';
+export { collectPlacedArtworks, type CollectPlacedArtworksInput } from './collect-placed-artworks.js';
 export type {
   PlacedArtworkSpotSummary,
   CanonicalSeparationDef,

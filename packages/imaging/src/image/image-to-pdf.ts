@@ -567,9 +567,10 @@ export const convertImageToPdf = async (
     && pdfx4.spotColorPolicy === 'preserve'
     && isSpotRasterExtension(inputPath)
   ) {
-    const spotMetadata = await readSpotRasterMetadata(inputPath);
+    const rasterBytes = new Uint8Array(await fs.readFile(inputPath));
+    const spotMetadata = await readSpotRasterMetadata(rasterBytes, { strict: true });
     if (spotMetadata !== null && (spotMetadata.spotChannels.length > 0 || spotMetadata.isDuotone)) {
-      const converted = await convertSpotRasterToPdfToFile(inputPath, outputPath, {
+      const converted = await convertSpotRasterToPdfToFile(rasterBytes, outputPath, {
         pdfx4,
         dpi: originalDpi,
       });

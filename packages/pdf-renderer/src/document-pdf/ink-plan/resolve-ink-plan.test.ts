@@ -164,6 +164,30 @@ describe('resolveInkPlan — process conversion', () => {
     expect(plan.resolveSpec(spotSpec('Gold')).kind).toBe('cmyk');
   });
 
+  it('propagates convertToProcess from an intermediate alias node (A→B→C, only A used)', async () => {
+    const plan = await resolveInkPlan({
+      ...baseInput([makePage({ colorSpec: spotSpec('A', 100, cmykAlt(CMYK_A)) })]),
+      inkManager: {
+        inks: {
+          A: { aliasTo: 'B' },
+          B: { aliasTo: 'C', convertToProcess: true },
+        },
+      },
+    });
+    expect(plan.aliasMap.get('A')).toBe('C');
+    expect(plan.processConvertedSpots.has('C')).toBe(true);
+    const resolved = plan.resolveSpec(spotSpec('A', 50, cmykAlt(CMYK_A)));
+    expect(resolved.kind).toBe('cmyk');
+    if (resolved.kind === 'cmyk') {
+      expect(resolved.cmyk).toEqual({
+        c: CMYK_A.c * 0.5,
+        m: CMYK_A.m * 0.5,
+        y: CMYK_A.y * 0.5,
+        k: CMYK_A.k * 0.5,
+      });
+    }
+  });
+
   it('converts only the individually flagged spot and leaves the other as separation', async () => {
     const plan = await resolveInkPlan({
       ...baseInput([

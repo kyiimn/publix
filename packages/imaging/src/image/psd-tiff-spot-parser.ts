@@ -191,14 +191,15 @@ export type ParsedSpotRaster = {
   height: number;
   /** Bits per component of the source raster: 1, 8, or 16. */
   bitsPerComponent: 1 | 8 | 16;
-  /** `'cmyk'` (planes 0..3 CMYK then spots), `'duotone'`, or `'grayscale'` (one tone plane). */
-  mode: 'cmyk' | 'duotone' | 'grayscale';
+  /** `'cmyk'` (planes 0..3 CMYK then spots), `'rgb'`/`'lab'` (planes 0..2 base then spots), `'duotone'`, or `'grayscale'` (one tone plane). */
+  mode: 'cmyk' | 'rgb' | 'lab' | 'duotone' | 'grayscale';
   /**
    * Planar channel data (length = width*height).
    * CMYK mode: first 4 planes are CMYK in PDF ink polarity (0 = no ink,
    * max = full ink); following planes are spot tint planes in PDF tint
-   * polarity. Duotone/grayscale: one tone/density plane (0 = white/no
-   * density, max = black/full density).
+   * polarity. RGB/Lab mode: first 3 planes are source RGB/Lab samples,
+   * following planes are spot tint planes in PDF tint polarity. Duotone/grayscale:
+   * one tone/density plane (0 = white/no density, max = black/full density).
    */
   planes: Array<Uint8Array | Uint16Array>;
   spots: ParsedSpotChannel[];
@@ -239,6 +240,8 @@ type IrbResources = {
   displayInfoV2: DisplayInfoRecord[];
   /** Lab alternates for duotone inks (resource 1066), parsed per the Adobe contract. */
   alternateDuotoneColors: LabColor[];
+  /** Raw 10-byte duotone alternate colour records from resource 1066. */
+  alternateDuotoneColorSpecs: Array<SpotAlternateSpec | undefined>;
   /** channelId → alternate colour (resource 1067). */
   alternateSpotColors: Array<{ channelId: number; color: SpotAlternateSpec }>;
   /** uint32 channel id per extra channel (resource 1053). */
@@ -416,8 +419,8 @@ const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
  * @param c1 - Second colour component.
  * @param c2 - Third colour component.
  * @param c3 - Fourth colour component.
- * @returns A CMYK alternate for CMYK space, or a Lab alternate for Lab/RGB/gray.
- * @throws {Error} When the colour space is not one of RGB/CMYK/Lab/Grayscale.
+ * @returns A CMYK alternate for CMYK space, or a Lab alternate for Lab/RGB/HSB/gray.
+ * @throws {Error} When the colour space is not one of RGB/HSB/CMYK/Lab/Grayscale.
  */
 const decodeColorComponents = (
   colorSpace: number,
@@ -447,6 +450,37 @@ const decodeColorComponents = (
         r: Math.round((c0 / 65535) * 255),
         g: Math.round((c1 / 65535) * 255),
         b: Math.round((c2 / 65535) * 255),
+      };
+      return { model: 'lab', lab: srgbToLabD50(rgb), fallbackCmyk: PLACEHOLDER_CMYK };
+    }
+    case PhotoshopColorSpace.HSB: {
+      const h = ((c0 / 65535) * 360) % 360;
+      const s = clamp01(c1 / 65535);
+      const v = clamp01(c2 / 65535);
+      const chroma = v * s;
+      const sector = h / 60;
+      const x = chroma * (1 - Math.abs((sector % 2) - 1));
+      let r1 = 0;
+      let g1 = 0;
+      let b1 = 0;
+      if (sector < 1) {
+        r1 = chroma; g1 = x;
+      } else if (sector < 2) {
+        r1 = x; g1 = chroma;
+      } else if (sector < 3) {
+        g1 = chroma; b1 = x;
+      } else if (sector < 4) {
+        g1 = x; b1 = chroma;
+      } else if (sector < 5) {
+        r1 = x; b1 = chroma;
+      } else {
+        r1 = chroma; b1 = x;
+      }
+      const m = v - chroma;
+      const rgb = {
+        r: Math.round((r1 + m) * 255),
+        g: Math.round((g1 + m) * 255),
+        b: Math.round((b1 + m) * 255),
       };
       return { model: 'lab', lab: srgbToLabD50(rgb), fallbackCmyk: PLACEHOLDER_CMYK };
     }
@@ -611,7 +645,7 @@ const decodeTiffLzw = (data: Uint8Array, expectedLength: number): Uint8Array => 
       added[added.length - 1] = entry[0] as number;
       dict[nextCode] = added;
       nextCode += 1;
-      if (nextCode > (1 << width) - 1 && width < 12) width += 1;
+      if (nextCode >= (1 << width) - 1 && width < 12) width += 1;
     }
     prev = entry;
   }
@@ -665,17 +699,73 @@ const maxSample = (bitsPerComponent: 1 | 8 | 16): number =>
  * Invert a planar buffer (PDF polarity normalisation: `max - raw`).
  *
  * @param plane - Input plane (not mutated).
+ * @param bitsPerComponent - Sample depth used to select the maximum value.
  * @returns A new inverted plane of the same width.
  * @throws This function does not throw.
  */
-const invertPlane = (plane: Uint8Array | Uint16Array): Uint8Array | Uint16Array => {
+const invertPlane = (
+  plane: Uint8Array | Uint16Array,
+  bitsPerComponent: 1 | 8 | 16 = plane instanceof Uint16Array ? 16 : 8,
+): Uint8Array | Uint16Array => {
   if (plane instanceof Uint16Array) {
     const out = new Uint16Array(plane.length);
     for (let i = 0; i < plane.length; i += 1) out[i] = 0xffff - (plane[i] as number);
     return out;
   }
+  const max = bitsPerComponent === 1 ? 1 : 0xff;
   const out = new Uint8Array(plane.length);
-  for (let i = 0; i < plane.length; i += 1) out[i] = 0xff - (plane[i] as number);
+  for (let i = 0; i < plane.length; i += 1) out[i] = max - (plane[i] as number);
+  return out;
+};
+
+/**
+ * Unpremultiplies a premultiplied (associated-alpha) sample against its alpha.
+ *
+ * @param sample - Premultiplied sample value.
+ * @param alpha - Associated alpha value.
+ * @param max - Maximum sample value.
+ * @returns `round(sample * max / alpha)` when `alpha > 0`, else `0`.
+ * @throws This function does not throw.
+ */
+export const unpremultiplySample = (sample: number, alpha: number, max: number): number =>
+  alpha > 0 ? Math.min(max, Math.round((sample * max) / alpha)) : 0;
+
+/**
+ * Byte width of one packed row for a given component depth.
+ *
+ * @param width - Pixel width.
+ * @param bitsPerComponent - 1, 8, or 16 bits per component.
+ * @returns Row byte count (1-bit rows are padded to a byte boundary).
+ * @throws This function does not throw.
+ */
+const packedRowBytes = (width: number, bitsPerComponent: 1 | 8 | 16): number =>
+  bitsPerComponent === 1 ? Math.ceil(width / 8) : width * (bitsPerComponent === 16 ? 2 : 1);
+
+/**
+ * Unpack MSB-first 1-bit packed scanlines (each row padded to byte boundary)
+ * into one byte per pixel (`0` or `1`).
+ *
+ * @param packed - Packed 1-bit rows.
+ * @param width - Pixel width.
+ * @param height - Pixel height.
+ * @returns Unpacked plane of length `width * height`.
+ * @throws {Error} When the packed data is shorter than `ceil(width / 8) * height`.
+ */
+const unpack1BitPlane = (packed: Uint8Array, width: number, height: number): Uint8Array => {
+  const rowStride = Math.ceil(width / 8);
+  const expected = rowStride * height;
+  if (packed.length < expected) {
+    throw new Error(`1-bit plane truncated: got ${packed.length} bytes, expected ${expected}`);
+  }
+  const out = new Uint8Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    const rowBase = y * rowStride;
+    const outBase = y * width;
+    for (let x = 0; x < width; x += 1) {
+      const byte = packed[rowBase + (x >> 3)] as number;
+      out[outBase + x] = (byte >> (7 - (x & 7))) & 1;
+    }
+  }
   return out;
 };
 
@@ -684,10 +774,15 @@ const invertPlane = (plane: Uint8Array | Uint16Array): Uint8Array | Uint16Array 
  *
  * @param bytes - Raw decoded bytes for one channel.
  * @param depth - 1, 8, or 16 bits per component.
+ * @param littleEndian - True when 16-bit samples are little-endian (TIFF `II`).
  * @returns A typed plane (Uint16Array for 16-bit, else Uint8Array).
  * @throws {Error} When the byte count is not a whole number of 16-bit samples.
  */
-const bytesToPlane = (bytes: Uint8Array, depth: 1 | 8 | 16): Uint8Array | Uint16Array => {
+const bytesToPlane = (
+  bytes: Uint8Array,
+  depth: 1 | 8 | 16,
+  littleEndian = false,
+): Uint8Array | Uint16Array => {
   if (depth === 16) {
     if (bytes.length % 2 !== 0) {
       throw new Error(`Odd byte count ${bytes.length} for 16-bit plane`);
@@ -695,7 +790,7 @@ const bytesToPlane = (bytes: Uint8Array, depth: 1 | 8 | 16): Uint8Array | Uint16
     const n = bytes.length / 2;
     const out = new Uint16Array(n);
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    for (let i = 0; i < n; i += 1) out[i] = view.getUint16(i * 2, false);
+    for (let i = 0; i < n; i += 1) out[i] = view.getUint16(i * 2, littleEndian);
     return out;
   }
   return bytes;
@@ -882,20 +977,28 @@ const parseAlternateSpotColors = (
  * Parse Alternate Duotone Colors (resource 1066): version, count, count×10-byte
  * colours, then an optional u16 Lab count + count×3-byte Lab triplets.
  *
- * The Lab triplets (L 0..100, a/b signed bytes) are the exact Lab alternates;
- * the leading 10-byte colours duplicate the Color Mode Data ink colours and are
- * validated but not used for output alternates.
+ * The leading 10-byte colour records are decoded when they carry a supported
+ * colour space; the Lab triplets (L 0..100, a/b signed bytes) are the exact Lab
+ * alternates and take priority downstream.
  *
  * @param data - Resource payload.
- * @returns Lab alternates (may be empty).
+ * @returns Lab alternates and 10-byte colour specs (may be empty).
  * @throws {Error} On truncation.
  */
-const parseAlternateDuotoneColors = (data: Uint8Array): LabColor[] => {
+const parseAlternateDuotoneColors = (
+  data: Uint8Array,
+): { labs: LabColor[]; specs: Array<SpotAlternateSpec | undefined> } => {
   const r = new BinaryReader(data, false);
   r.u16('alternate duotone colours version');
   const colorCount = r.u16('alternate duotone colour count');
+  const specs: Array<SpotAlternateSpec | undefined> = [];
   for (let i = 0; i < colorCount; i += 1) {
-    readRawColor10(r, 'alternate duotone colour');
+    const raw = readRawColor10(r, 'alternate duotone colour');
+    specs.push(
+      raw.colorSpace === 0xffff
+        ? undefined
+        : decodeColorComponents(raw.colorSpace, raw.c0, raw.c1, raw.c2, raw.c3),
+    );
   }
   const labs: LabColor[] = [];
   if (r.available() >= 2) {
@@ -907,7 +1010,7 @@ const parseAlternateDuotoneColors = (data: Uint8Array): LabColor[] => {
       labs.push({ l, a, b });
     }
   }
-  return labs;
+  return { labs, specs };
 };
 
 /**
@@ -925,6 +1028,7 @@ const parseIrb = (bytes: Uint8Array): IrbResources => {
     displayInfoV1: [],
     displayInfoV2: [],
     alternateDuotoneColors: [],
+    alternateDuotoneColorSpecs: [],
     alternateSpotColors: [],
     alphaIdentifiers: [],
   };
@@ -948,9 +1052,12 @@ const parseIrb = (bytes: Uint8Array): IrbResources => {
       case IRB_ID.ALTERNATE_SPOT_COLORS:
         result.alternateSpotColors = parseAlternateSpotColors(block.data);
         break;
-      case IRB_ID.ALTERNATE_DUOTONE_COLORS:
-        result.alternateDuotoneColors = parseAlternateDuotoneColors(block.data);
+      case IRB_ID.ALTERNATE_DUOTONE_COLORS: {
+        const parsed = parseAlternateDuotoneColors(block.data);
+        result.alternateDuotoneColors = parsed.labs;
+        result.alternateDuotoneColorSpecs = parsed.specs;
         break;
+      }
       default:
         break; // skip unknown ids safely
     }
@@ -1045,17 +1152,51 @@ const parseDuotoneBlock = (data: Uint8Array): ParsedDuotoneInk[] => {
   return inks;
 };
 
+/**
+ * Merges IRB resource 1066 alternates into Color Mode Data duotone inks.
+ * Lab triplets are exact and take priority; 10-byte CMYK records provide the
+ * fallback CMYK weights, else the original duotone ink alternate is kept.
+ *
+ * @param inks - Parsed duotone inks in channel order.
+ * @param irb - Parsed image resources.
+ * @returns Duotone inks with merged alternates.
+ * @throws This function does not throw.
+ */
+const applyAlternateDuotoneColors = (
+  inks: ParsedDuotoneInk[],
+  irb: IrbResources,
+): ParsedDuotoneInk[] =>
+  inks.map((ink, index) => {
+    const lab = irb.alternateDuotoneColors[index];
+    const spec = irb.alternateDuotoneColorSpecs[index];
+    if (lab !== undefined) {
+      const fallbackCmyk =
+        spec?.model === 'cmyk'
+          ? spec.cmyk
+          : ink.alternate.model === 'cmyk'
+            ? ink.alternate.cmyk
+            : PLACEHOLDER_CMYK;
+      return { ...ink, alternate: { model: 'lab', lab, fallbackCmyk } };
+    }
+    if (spec !== undefined && ink.alternate.model !== 'cmyk') {
+      return { ...ink, alternate: spec };
+    }
+    return ink;
+  });
+
 /* ------------------------------------------------------------------ */
 /* Channel classification (shared by PSD and TIFF)                      */
 /* ------------------------------------------------------------------ */
 
 /**
  * Align a per-channel list (names, DisplayInfo records, channel ids) onto the
- * extra-channel indices, tolerating an omitted leading transparency entry.
+ * extra-channel indices, supporting legacy lists that also include the
+ * leading colour-channel entries and an omitted transparency entry.
  *
  * @param list - Per-channel values.
  * @param extraCount - Number of extra channels.
  * @param hasTransparency - Whether the first extra channel is transparency.
+ * @param colorChannels - Number of leading colour channels in legacy lists.
  * @returns An array of length `extraCount` with `undefined` for unmatched slots.
  * @throws This function does not throw.
  */
@@ -1063,9 +1204,14 @@ const alignToExtraChannels = <T>(
   list: readonly T[],
   extraCount: number,
   hasTransparency: boolean,
+  colorChannels = 0,
 ): ReadonlyArray<T | undefined> => {
   const result: Array<T | undefined> = new Array<T | undefined>(extraCount);
-  if (list.length === extraCount) {
+  if (list.length === colorChannels + extraCount) {
+    for (let i = 0; i < extraCount; i += 1) result[i] = list[colorChannels + i];
+  } else if (hasTransparency && list.length === colorChannels + extraCount - 1) {
+    for (let i = 0; i < extraCount - 1; i += 1) result[i + 1] = list[colorChannels + i];
+  } else if (list.length === extraCount) {
     for (let i = 0; i < extraCount; i += 1) result[i] = list[i];
   } else if (hasTransparency && list.length === extraCount - 1) {
     for (let i = 0; i < list.length; i += 1) result[i + 1] = list[i];
@@ -1136,6 +1282,7 @@ const resolveSpotAlternate = (
  * @param extraCount - Number of extra channels.
  * @param hasTransparency - Whether the first extra channel is transparency.
  * @param irb - Parsed IRB resources.
+ * @param colorChannels - Number of leading colour channels in legacy IRB lists.
  * @returns Classified spots and alphas.
  * @throws {Error} When a spot channel lacks colour metadata.
  */
@@ -1143,12 +1290,13 @@ const classifyExtraChannels = (
   extraCount: number,
   hasTransparency: boolean,
   irb: IrbResources,
+  colorChannels = 0,
 ): ChannelClassification => {
   const displayInfo = irb.displayInfoV2.length > 0 ? irb.displayInfoV2 : irb.displayInfoV1;
   const names = irb.unicodeAlphaNames.length > 0 ? irb.unicodeAlphaNames : irb.alphaNames;
-  const alignedNames = alignToExtraChannels(names, extraCount, hasTransparency);
-  const alignedDisplay = alignToExtraChannels(displayInfo, extraCount, hasTransparency);
-  const alignedIds = alignToExtraChannels(irb.alphaIdentifiers, extraCount, hasTransparency);
+  const alignedNames = alignToExtraChannels(names, extraCount, hasTransparency, colorChannels);
+  const alignedDisplay = alignToExtraChannels(displayInfo, extraCount, hasTransparency, colorChannels);
+  const alignedIds = alignToExtraChannels(irb.alphaIdentifiers, extraCount, hasTransparency, colorChannels);
   const altSpotMap: ReadonlyMap<number, SpotAlternateSpec> = new Map(
     irb.alternateSpotColors.map((s) => [s.channelId, s.color]),
   );
@@ -1229,16 +1377,17 @@ const decodePsdImageData = (
 ): Array<Uint8Array | Uint16Array> => {
   const bytesPerSample = depth === 16 ? 2 : 1;
   const samplesPerPlane = width * height;
+  const rowBytes = packedRowBytes(width, depth);
+  const planeByteCount = rowBytes * height;
 
   if (compression === PSD_COMPRESSION.RAW) {
     const planes: Array<Uint8Array | Uint16Array> = [];
-    const planeByteCount = samplesPerPlane * bytesPerSample;
     for (let c = 0; c < channelCount; c += 1) {
       if ((c + 1) * planeByteCount > imageData.length) {
         throw new Error(`PSD image data too short for ${channelCount} channels`);
       }
       const planeBytes = imageData.slice(c * planeByteCount, (c + 1) * planeByteCount);
-      planes.push(bytesToPlane(planeBytes, depth));
+      planes.push(depth === 1 ? unpack1BitPlane(planeBytes, width, height) : bytesToPlane(planeBytes, depth));
     }
     return planes;
   }
@@ -1249,17 +1398,27 @@ const decodePsdImageData = (
     for (let i = 0; i < height * channelCount; i += 1) {
       counts.push(version === 2 ? r.u32('PSB RLE row count') : r.u16('PSD RLE row count'));
     }
-    const rowBytes = width * bytesPerSample;
     const planes: Array<Uint8Array | Uint16Array> = [];
     for (let c = 0; c < channelCount; c += 1) {
-      const planeBytes = new Uint8Array(samplesPerPlane * bytesPerSample);
-      for (let row = 0; row < height; row += 1) {
-        const count = counts[c * height + row] as number;
-        const packed = r.bytes(count, 'PSD RLE scanline');
-        const decoded = decodePackBits(packed, rowBytes);
-        planeBytes.set(decoded, row * rowBytes);
+      if (depth === 1) {
+        const packedPlane = new Uint8Array(planeByteCount);
+        for (let row = 0; row < height; row += 1) {
+          const count = counts[c * height + row] as number;
+          const packed = r.bytes(count, 'PSD RLE scanline');
+          const decoded = decodePackBits(packed, rowBytes);
+          packedPlane.set(decoded, row * rowBytes);
+        }
+        planes.push(unpack1BitPlane(packedPlane, width, height));
+      } else {
+        const planeBytes = new Uint8Array(samplesPerPlane * bytesPerSample);
+        for (let row = 0; row < height; row += 1) {
+          const count = counts[c * height + row] as number;
+          const packed = r.bytes(count, 'PSD RLE scanline');
+          const decoded = decodePackBits(packed, rowBytes);
+          planeBytes.set(decoded, row * rowBytes);
+        }
+        planes.push(bytesToPlane(planeBytes, depth));
       }
-      planes.push(bytesToPlane(planeBytes, depth));
     }
     return planes;
   }
@@ -1296,7 +1455,11 @@ const assemblePsdRaster = (
       ? 'duotone'
       : colorMode === PSD_COLOR_MODE.CMYK
         ? 'cmyk'
-        : 'grayscale';
+        : colorMode === PSD_COLOR_MODE.RGB
+          ? 'rgb'
+          : colorMode === PSD_COLOR_MODE.LAB
+            ? 'lab'
+            : 'grayscale';
   const bitsPerComponent: 1 | 8 | 16 = depth === 16 ? 16 : depth === 8 ? 8 : 1;
 
   const rasterPlanes: Array<Uint8Array | Uint16Array> = [];
@@ -1307,10 +1470,14 @@ const assemblePsdRaster = (
     for (let i = 0; i < 4; i += 1) {
       rasterPlanes.push(invertPlane(planes[i] as Uint8Array | Uint16Array));
     }
+  } else if (mode === 'rgb' || mode === 'lab') {
+    for (let i = 0; i < 3; i += 1) {
+      rasterPlanes.push(planes[i] as Uint8Array | Uint16Array);
+    }
   } else {
     const tone = planes[0] as Uint8Array | Uint16Array;
     // 1-bit bitmap: density is already 0 = white / 1 = black.
-    rasterPlanes.push(depth === 1 ? tone : invertPlane(tone));
+    rasterPlanes.push(depth === 1 ? tone : invertPlane(tone, depth));
   }
 
   if (mode === 'grayscale' && classification.spots.length > 0) {
@@ -1319,7 +1486,7 @@ const assemblePsdRaster = (
 
   for (const spot of classification.spots) {
     const raw = planes[colorChannels + spot.extraIndex] as Uint8Array | Uint16Array;
-    const plane = invertPlane(raw);
+    const plane = invertPlane(raw, depth);
     const planeIndex = rasterPlanes.length;
     rasterPlanes.push(plane);
     spots.push({
@@ -1366,12 +1533,26 @@ const assemblePsdRaster = (
  * // raster.spots[0].spotName === 'PANTONE 185 C'
  * ```
  */
-export const parsePsdSpotRaster = async (inputPath: string): Promise<ParsedSpotRaster> => {
-  const data = await readFileBytes(inputPath);
+export const parsePsdSpotRaster = async (inputPath: string): Promise<ParsedSpotRaster> =>
+  parsePsdSpotRasterBytes(await readFileBytes(inputPath), inputPath);
+
+/**
+ * Parse in-memory PSD/PSB bytes into a {@link ParsedSpotRaster}.
+ *
+ * @param data - Complete PSD/PSB file bytes.
+ * @param inputLabel - Human-readable source label for errors.
+ * @returns The lossless planar raster.
+ * @throws {Error} On a bad signature, unsupported version/depth/mode/compression,
+ *   or truncation.
+ */
+export const parsePsdSpotRasterBytes = (
+  data: Uint8Array,
+  inputLabel = '<memory>',
+): ParsedSpotRaster => {
   const r = new BinaryReader(data, false);
   const signature = decodeAscii(r.bytes(4, 'PSD signature'));
   if (signature !== '8BPS') {
-    throw new Error(`Not a PSD/PSB file (bad signature "${signature}"): ${inputPath}`);
+    throw new Error(`Not a PSD/PSB file (bad signature "${signature}"): ${inputLabel}`);
   }
   const versionRaw = r.u16('PSD version');
   if (versionRaw !== 1 && versionRaw !== 2) {
@@ -1392,6 +1573,8 @@ export const parsePsdSpotRaster = async (inputPath: string): Promise<ParsedSpotR
   if (
     colorMode !== PSD_COLOR_MODE.BITMAP &&
     colorMode !== PSD_COLOR_MODE.GRAYSCALE &&
+    colorMode !== PSD_COLOR_MODE.RGB &&
+    colorMode !== PSD_COLOR_MODE.LAB &&
     colorMode !== PSD_COLOR_MODE.CMYK &&
     colorMode !== PSD_COLOR_MODE.DUOTONE
   ) {
@@ -1401,13 +1584,15 @@ export const parsePsdSpotRaster = async (inputPath: string): Promise<ParsedSpotR
   // Colour mode data (duotone block for mode 8).
   const colorModeDataLen = r.u32('PSD colour mode data length');
   const colorModeData = r.bytes(colorModeDataLen, 'PSD colour mode data');
-  const duotoneInks =
+  const rawDuotoneInks =
     colorMode === PSD_COLOR_MODE.DUOTONE ? parseDuotoneBlock(colorModeData) : undefined;
 
   // Image resources.
   const irbLen = r.u32('PSD image resources length');
   const irbBytes = r.bytes(irbLen, 'PSD image resources');
   const irb = parseIrb(irbBytes);
+  const duotoneInks =
+    rawDuotoneInks !== undefined ? applyAlternateDuotoneColors(rawDuotoneInks, irb) : undefined;
 
   // Layer and mask information (to detect merged transparency).
   const layerLenRaw = version === 2 ? r.u64('PSB layer/mask length') : BigInt(r.u32('PSD layer/mask length'));
@@ -1429,7 +1614,7 @@ export const parsePsdSpotRaster = async (inputPath: string): Promise<ParsedSpotR
     throw new Error(`PSD channel count ${channelCount} < colour channels ${colorChannels}`);
   }
   const extraCount = channelCount - colorChannels;
-  const classification = classifyExtraChannels(extraCount, hasTransparency, irb);
+  const classification = classifyExtraChannels(extraCount, hasTransparency, irb, colorChannels);
 
   const planes = decodePsdImageData(
     compression,
@@ -1686,10 +1871,23 @@ const decodePackBitsRow = (src: Uint8Array, start: number, rowBytes: number): Pa
  * const raster = await parseTiffSpotRaster('/data/plate.tif');
  * ```
  */
-export const parseTiffSpotRaster = async (inputPath: string): Promise<ParsedSpotRaster> => {
-  const data = await readFileBytes(inputPath);
+export const parseTiffSpotRaster = async (inputPath: string): Promise<ParsedSpotRaster> =>
+  parseTiffSpotRasterBytes(await readFileBytes(inputPath), inputPath);
+
+/**
+ * Parse in-memory TIFF bytes into a {@link ParsedSpotRaster}.
+ *
+ * @param data - Complete TIFF file bytes.
+ * @param inputLabel - Human-readable source label for errors.
+ * @returns The lossless planar raster.
+ * @throws {Error} On invalid TIFF structure, unsupported compression, or truncation.
+ */
+export const parseTiffSpotRasterBytes = async (
+  data: Uint8Array,
+  inputLabel = '<memory>',
+): Promise<ParsedSpotRaster> => {
   if (data.length < 8) {
-    throw new Error('TIFF file too short');
+    throw new Error(`TIFF file too short: ${inputLabel}`);
   }
   const byteOrderByte = data[0] as number;
   let littleEndian: boolean;
@@ -1732,6 +1930,11 @@ export const parseTiffSpotRaster = async (inputPath: string): Promise<ParsedSpot
   const stripByteCounts = getArray(ifd, TIFF_TAG.STRIP_BYTE_COUNTS);
   if (stripOffsets.length === 0 || stripByteCounts.length === 0) {
     throw new Error('TIFF missing strip offsets or byte counts');
+  }
+  if (stripByteCounts.length !== stripOffsets.length) {
+    throw new Error(
+      `TIFF StripByteCounts length (${stripByteCounts.length}) does not match StripOffsets length (${stripOffsets.length})`,
+    );
   }
 
   // Normalise bits-per-sample to a uniform value; reject mixed bpc.
@@ -1813,17 +2016,29 @@ export const parseTiffSpotRaster = async (inputPath: string): Promise<ParsedSpot
   }
 
   // Decode strips into a full (chunky or planar) sample buffer.
-  const rowSampleBytes = planar === 2 ? width * bytesPerSample : width * samplesPerPixel * bytesPerSample;
+  if (bitsPerComponent === 1 && samplesPerPixel > 1 && planar !== 2) {
+    throw new Error('1-bit chunky TIFF with multiple samples per pixel is not supported');
+  }
+  const oneBitRowBytes = Math.ceil(width / 8);
+  const rowSampleBytes = bitsPerComponent === 1
+    ? oneBitRowBytes
+    : planar === 2
+      ? width * bytesPerSample
+      : width * samplesPerPixel * bytesPerSample;
   const rowsPerStripSafe = rowsPerStrip > 0 ? rowsPerStrip : height;
   const stripsPerPlane = Math.ceil(height / rowsPerStripSafe);
-  const totalExpected = height * width * samplesPerPixel * bytesPerSample;
+  const totalExpected = bitsPerComponent === 1
+    ? height * oneBitRowBytes * (planar === 2 ? samplesPerPixel : 1)
+    : height * width * samplesPerPixel * bytesPerSample;
 
   let decodedLength = 0;
   const strips: Uint8Array[] = [];
   for (let s = 0; s < stripOffsets.length; s += 1) {
     const off = stripOffsets[s] as number;
-    const len = stripByteCounts[s] ?? stripByteCounts[0] ?? 0;
-    if (len <= 0) continue;
+    const len = stripByteCounts[s] as number;
+    if (len <= 0) {
+      throw new Error(`TIFF strip ${s} has invalid byte count ${len}`);
+    }
     const stripIndexInPlane = s % stripsPerPlane;
     const rowsInThis = Math.min(rowsPerStripSafe, height - stripIndexInPlane * rowsPerStripSafe);
     const expected = rowsInThis * rowSampleBytes;
@@ -1832,7 +2047,7 @@ export const parseTiffSpotRaster = async (inputPath: string): Promise<ParsedSpot
     strips.push(strip);
     decodedLength += strip.length;
   }
-  if (decodedLength < totalExpected) {
+  if (decodedLength !== totalExpected) {
     throw new Error(`TIFF decoded ${decodedLength} bytes, expected ${totalExpected}`);
   }
 
@@ -1868,10 +2083,21 @@ export const parseTiffSpotRaster = async (inputPath: string): Promise<ParsedSpot
 
   // Deinterleave / assemble planes.
   const planes: Array<Uint8Array | Uint16Array> = [];
-  if (planar === 2) {
+  if (bitsPerComponent === 1) {
+    const planePackedBytes = height * oneBitRowBytes;
+    const planeCount = planar === 2 ? samplesPerPixel : 1;
+    for (let p = 0; p < planeCount; p += 1) {
+      const start = p * planePackedBytes;
+      planes.push(unpack1BitPlane(full.slice(start, start + planePackedBytes), width, height));
+    }
+  } else if (planar === 2) {
     const planeBytes = height * width * bytesPerSample;
     for (let p = 0; p < samplesPerPixel; p += 1) {
-      planes.push(bytesToPlane(full.slice(p * planeBytes, (p + 1) * planeBytes), bitsPerComponent));
+      planes.push(bytesToPlane(
+        full.slice(p * planeBytes, (p + 1) * planeBytes),
+        bitsPerComponent,
+        littleEndian,
+      ));
     }
   } else {
     // Chunky: deinterleave into per-plane byte arrays.
@@ -1896,7 +2122,7 @@ export const parseTiffSpotRaster = async (inputPath: string): Promise<ParsedSpot
         }
       }
     }
-    for (const raw of rawPlanes) planes.push(bytesToPlane(raw, bitsPerComponent));
+    for (const raw of rawPlanes) planes.push(bytesToPlane(raw, bitsPerComponent, littleEndian));
   }
 
   // Apply polarity and assemble.
@@ -1914,7 +2140,7 @@ export const parseTiffSpotRaster = async (inputPath: string): Promise<ParsedSpot
     // Spot extra planes: inverted.
     for (const spot of spots) {
       const raw = planes[processChannels + spot.extraIndex] as Uint8Array | Uint16Array;
-      const plane = invertPlane(raw);
+      const plane = invertPlane(raw, bitsPerComponent);
       const planeIndex = rasterPlanes.length;
       rasterPlanes.push(plane);
       parsedSpots.push({
@@ -1930,12 +2156,33 @@ export const parseTiffSpotRaster = async (inputPath: string): Promise<ParsedSpot
     }
   } else {
     // Grayscale tone plane.
-    const tone = planes[0] as Uint8Array | Uint16Array;
-    rasterPlanes.push(photometric === TIFF_PHOTOMETRIC.BLACK_IS_ZERO ? invertPlane(tone) : tone);
     for (const alpha of alphas) {
       const raw = planes[processChannels + alpha.extraIndex] as Uint8Array | Uint16Array;
       alphaChannels.push({ data: raw, ...(alpha.name !== undefined && { name: alpha.name }), ...(alpha.associated !== undefined && { associated: alpha.associated }), isTransparency: false });
     }
+    let tone = planes[0] as Uint8Array | Uint16Array;
+    if (photometric === TIFF_PHOTOMETRIC.BLACK_IS_ZERO) {
+      const associated = alphaChannels.find((alpha) => alpha.associated === true);
+      if (associated !== undefined) {
+        const max = maxSample(bitsPerComponent);
+        if (tone instanceof Uint16Array) {
+          const straight = new Uint16Array(tone.length);
+          for (let i = 0; i < tone.length; i += 1) {
+            straight[i] = unpremultiplySample(tone[i] as number, associated.data[i] as number, max);
+          }
+          tone = straight;
+        } else {
+          const straight = new Uint8Array(tone.length);
+          for (let i = 0; i < tone.length; i += 1) {
+            straight[i] = unpremultiplySample(tone[i] as number, associated.data[i] as number, max);
+          }
+          tone = straight;
+        }
+        associated.associated = false;
+      }
+      tone = invertPlane(tone, bitsPerComponent);
+    }
+    rasterPlanes.push(tone);
     if (spots.length > 0) {
       throw new Error('Grayscale TIFF with spot channels is not supported');
     }
@@ -2017,10 +2264,36 @@ export const isSpotRasterExtension = (inputPath: string): boolean =>
  * @returns The lossless planar raster.
  * @throws {Error} When the extension is not `.psd`/`.psb`/`.tif`/`.tiff`.
  */
-export const parseSpotRaster = async (inputPath: string): Promise<ParsedSpotRaster> => {
-  if (isPsdPath(inputPath)) return parsePsdSpotRaster(inputPath);
-  if (isTiffPath(inputPath)) return parseTiffSpotRaster(inputPath);
-  throw new Error(`Unsupported spot-raster extension: ${inputPath}`);
+export const parseSpotRaster = async (input: string | Uint8Array): Promise<ParsedSpotRaster> => {
+  if (typeof input === 'string') {
+    if (isPsdPath(input)) return parsePsdSpotRaster(input);
+    if (isTiffPath(input)) return parseTiffSpotRaster(input);
+    throw new Error(`Unsupported spot-raster extension: ${input}`);
+  }
+  const format = detectSpotRasterFormat(input);
+  if (format === 'psd') return parsePsdSpotRasterBytes(input);
+  if (format === 'tiff') return parseTiffSpotRasterBytes(input);
+  throw new Error('Unrecognized spot-raster buffer signature (expected PSD/PSB or TIFF)');
+};
+
+/**
+ * Detects the raster container format from magic bytes.
+ *
+ * @param data - File bytes.
+ * @returns `'psd'`, `'tiff'`, or `null` when unrecognized.
+ * @throws This function does not throw.
+ */
+const detectSpotRasterFormat = (data: Uint8Array): 'psd' | 'tiff' | null => {
+  if (data.length >= 4 && decodeAscii(data.slice(0, 4)) === '8BPS') return 'psd';
+  if (data.length >= 4) {
+    const b0 = data[0] as number;
+    const b1 = data[1] as number;
+    if ((b0 === 0x49 && b1 === 0x49) || (b0 === 0x4d && b1 === 0x4d)) {
+      const magic = new BinaryReader(data, b0 === 0x49).at(2).u16('TIFF magic');
+      if (magic === 42) return 'tiff';
+    }
+  }
+  return null;
 };
 
 /**
@@ -2049,12 +2322,18 @@ const toPlacedSpotInkInfo = (
  * @returns Metadata summary, or `null` if the header cannot be parsed.
  * @throws This function does not throw (returns `null` on any parse failure).
  */
-const readPsdMetadata = (data: Uint8Array): SpotRasterMetadata | null => {
+const readPsdMetadata = (data: Uint8Array, strict = false): SpotRasterMetadata | null => {
   try {
     const r = new BinaryReader(data, false);
-    if (decodeAscii(r.bytes(4, 'PSD signature')) !== '8BPS') return null;
+    if (decodeAscii(r.bytes(4, 'PSD signature')) !== '8BPS') {
+      if (strict) throw new Error('Not a PSD/PSB file (bad signature)');
+      return null;
+    }
     const versionRaw = r.u16('PSD version');
-    if (versionRaw !== 1 && versionRaw !== 2) return null;
+    if (versionRaw !== 1 && versionRaw !== 2) {
+      if (strict) throw new Error(`Unsupported PSD version ${versionRaw}`);
+      return null;
+    }
     r.skip(6, 'PSD reserved');
     const channelCount = r.u16('PSD channel count');
     r.u32('PSD height');
@@ -2081,7 +2360,7 @@ const readPsdMetadata = (data: Uint8Array): SpotRasterMetadata | null => {
     }
 
     if (isDuotone) {
-      const inks = parseDuotoneBlock(colorModeData);
+      const inks = applyAlternateDuotoneColors(parseDuotoneBlock(colorModeData), irb);
       return {
         spotChannels: toPlacedSpotInkInfo(
           inks.map((ink) => ({ spotName: ink.spotName, alternate: ink.alternate })),
@@ -2093,11 +2372,16 @@ const readPsdMetadata = (data: Uint8Array): SpotRasterMetadata | null => {
     }
 
     let spotChannels: PlacedSpotInkInfo[] = [];
-    if (colorMode === PSD_COLOR_MODE.CMYK) {
-      const colorChannels = 4;
+    if (
+      colorMode === PSD_COLOR_MODE.CMYK
+      || colorMode === PSD_COLOR_MODE.RGB
+      || colorMode === PSD_COLOR_MODE.LAB
+      || colorMode === PSD_COLOR_MODE.GRAYSCALE
+    ) {
+      const colorChannels = psdColorChannelCount(colorMode);
       const extraCount = channelCount - colorChannels;
       if (extraCount >= 0) {
-        const classification = classifyExtraChannels(extraCount, hasTransparency, irb);
+        const classification = classifyExtraChannels(extraCount, hasTransparency, irb, colorChannels);
         spotChannels = toPlacedSpotInkInfo(
           classification.spots.map((s) => ({
             spotName: s.spotName,
@@ -2112,6 +2396,7 @@ const readPsdMetadata = (data: Uint8Array): SpotRasterMetadata | null => {
     return { spotChannels, isDuotone, isGrayscaleOrBitmap };
   } catch (error) {
     logger.debug('Failed to parse PSD spot metadata', { error });
+    if (strict) throw error;
     return null;
   }
 };
@@ -2123,17 +2408,27 @@ const readPsdMetadata = (data: Uint8Array): SpotRasterMetadata | null => {
  * @returns Metadata summary, or `null` if the header cannot be parsed.
  * @throws This function does not throw (returns `null` on any parse failure).
  */
-const readTiffMetadata = (data: Uint8Array): SpotRasterMetadata | null => {
+const readTiffMetadata = (data: Uint8Array, strict = false): SpotRasterMetadata | null => {
   try {
-    if (data.length < 8) return null;
+    if (data.length < 8) {
+      if (strict) throw new Error('TIFF file too short');
+      return null;
+    }
     const b0 = data[0] as number;
     let littleEndian: boolean;
     if (b0 === 0x49) littleEndian = true;
     else if (b0 === 0x4d) littleEndian = false;
-    else return null;
+    else {
+      if (strict) throw new Error(`Invalid TIFF byte order marker 0x${b0.toString(16)}`);
+      return null;
+    }
     const file = new BinaryReader(data, littleEndian);
     file.skip(2, 'TIFF byte-order marker');
-    if (file.u16('TIFF magic') !== 42) return null;
+    const magic = file.u16('TIFF magic');
+    if (magic !== 42) {
+      if (strict) throw new Error(`Unsupported TIFF magic ${magic} (BigTIFF is not supported)`);
+      return null;
+    }
     const ifdOffset = file.u32('IFD offset');
     const ifd = parseTiffIfd(file, ifdOffset);
 
@@ -2189,6 +2484,7 @@ const readTiffMetadata = (data: Uint8Array): SpotRasterMetadata | null => {
     return { spotChannels, isDuotone: false, isGrayscaleOrBitmap };
   } catch (error) {
     logger.debug('Failed to parse TIFF spot metadata', { error });
+    if (strict) throw error;
     return null;
   }
 };
@@ -2197,9 +2493,10 @@ const readTiffMetadata = (data: Uint8Array): SpotRasterMetadata | null => {
  * Read spot-raster metadata (spot channels, duotone, grayscale/bitmap) without
  * decoding pixel planes.
  *
- * @param inputPath - Absolute path to the file.
- * @returns Metadata, or `null` for a non-PSD/TIFF extension or unreadable file.
- * @throws This function does not throw (returns `null` on any failure).
+ * @param input - File path or complete PSD/TIFF bytes.
+ * @param options - `strict: true` rethrows parse errors instead of returning `null`.
+ * @returns Metadata, or `null` for an unsupported file/format.
+ * @throws {Error} When `strict` is true and parsing the recognized container fails.
  *
  * @example
  * ```typescript
@@ -2208,16 +2505,26 @@ const readTiffMetadata = (data: Uint8Array): SpotRasterMetadata | null => {
  * ```
  */
 export const readSpotRasterMetadata = async (
-  inputPath: string,
+  input: string | Uint8Array,
+  options?: { strict?: boolean },
 ): Promise<SpotRasterMetadata | null> => {
-  if (!isSpotRasterExtension(inputPath)) return null;
-  let data: Uint8Array;
-  try {
-    data = await readFileBytes(inputPath);
-  } catch (error) {
-    logger.debug('Failed to read spot-raster file for metadata', { inputPath, error });
-    return null;
+  const strict = options?.strict === true;
+  if (typeof input === 'string') {
+    if (!isSpotRasterExtension(input)) return null;
+    let data: Uint8Array;
+    try {
+      data = await readFileBytes(input);
+    } catch (error) {
+      logger.debug('Failed to read spot-raster file for metadata', { inputPath: input, error });
+      if (strict) throw error;
+      return null;
+    }
+    if (isPsdPath(input)) return readPsdMetadata(data, strict);
+    return readTiffMetadata(data, strict);
   }
-  if (isPsdPath(inputPath)) return readPsdMetadata(data);
-  return readTiffMetadata(data);
+  const format = detectSpotRasterFormat(input);
+  if (format === 'psd') return readPsdMetadata(input, strict);
+  if (format === 'tiff') return readTiffMetadata(input, strict);
+  if (strict) throw new Error('Unrecognized spot-raster buffer signature (expected PSD/PSB or TIFF)');
+  return null;
 };

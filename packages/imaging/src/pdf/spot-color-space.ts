@@ -75,9 +75,15 @@ export type PdfDeviceNDefinition = {
 };
 
 /** Shared options applied when building `/MixingHints` for `/DeviceN` spaces. */
-export type PdfColorSpaceRegistryOptions = {
+export type PdfMixingHintOptions = {
   printingOrder?: readonly string[];
   solidities?: Readonly<Record<string, number>>;
+};
+
+/** Page-registry options, optionally sharing a document-scoped colour-space factory. */
+export type PdfColorSpaceRegistryOptions = PdfMixingHintOptions & {
+  /** Document-scoped factory so all pages share `/Separation` refs and conflicts. */
+  factory?: PdfColorSpaceFactory;
 };
 
 /** Colour-space object factory scoped to one `PDFDocument`. */
@@ -86,6 +92,8 @@ export type PdfColorSpaceFactory = {
   getSeparationRef(def: PdfSeparationDefinition): PDFRef;
   /** Builds the `/DeviceN` (or `/NChannel`) colour-space array. */
   getDeviceNArray(def: PdfDeviceNDefinition): PDFArray;
+  /** Factory-level `/MixingHints` defaults used when a page registry reuses it. */
+  readonly defaultOptions: PdfMixingHintOptions;
 };
 
 /** Page-local colour-space registry that attaches spaces to `/Resources`. */
@@ -202,7 +210,7 @@ export const encodePdfSpotName = (name: string): string => {
  * PostScript calculator function with `Domain` length `2·N` and `Range` 8.
  *
  * @param weights - `N` normalized CMYK weight 4-tuples (values in `0..1`).
- * @returns Newline-separated PostScript program text.
+ * @returns PostScript calculator program enclosed in outer `{ ... }` braces.
  * @throws {Error} When `weights` is empty, exceeds 16 colourants, or contains a non-finite number.
  *
  * @example
@@ -251,7 +259,7 @@ export const buildDeviceNTintTransformPs = (
   }
   tokens.push(`${n + CMYK_CHANNELS} ${CMYK_CHANNELS} roll`);
   for (let i = 0; i < n; i += 1) tokens.push('pop');
-  return `${tokens.join('\n')}\n`;
+  return `{\n${tokens.join('\n')}\n}\n`;
 };
 
 /** Resolved colourant: alternate spec plus CMYK weights. */
@@ -337,14 +345,47 @@ const buildSeparationArray = (doc: PDFDocument, def: PdfSeparationDefinition): P
 };
 
 /**
- * Canonical signature for a `/DeviceN` definition (used for per-page caching).
+ * Resolves `/MixingHints` options with the same precedence used by the
+ * `/DeviceN` builder (`options` overrides definition).
  *
  * @param def - DeviceN definition.
+ * @param options - Registry/factory-level overrides.
+ * @returns Effective printing order and solidities, omitting absent values.
+ * @throws This function does not throw.
+ */
+const resolveMixingHints = (
+  def: PdfDeviceNDefinition,
+  options: PdfMixingHintOptions,
+): PdfMixingHintOptions => {
+  const printingOrder = options.printingOrder ?? def.printingOrder;
+  const solidities = options.solidities ?? def.solidities;
+  return {
+    ...(printingOrder !== undefined && { printingOrder }),
+    ...(solidities !== undefined && { solidities }),
+  };
+};
+
+/**
+ * Canonical signature for a `/DeviceN` definition (used for per-page caching).
+ * Applies the same option precedence as the builder and sorts solidity keys so
+ * key insertion order never creates duplicate colour-space resources.
+ *
+ * @param def - DeviceN definition.
+ * @param options - Effective `/MixingHints` overrides.
  * @returns Deterministic signature string.
  * @throws This function does not throw.
  */
-const deviceNSignature = (def: PdfDeviceNDefinition): string =>
-  JSON.stringify([
+const deviceNSignature = (
+  def: PdfDeviceNDefinition,
+  options: PdfMixingHintOptions = {},
+): string => {
+  const hints = resolveMixingHints(def, options);
+  const solidities = hints.solidities === undefined
+    ? null
+    : Object.keys(hints.solidities)
+      .sort()
+      .map((name) => [name, hints.solidities?.[name] ?? 0]);
+  return JSON.stringify([
     def.colorants.map((c) => [
       c.name,
       c.type,
@@ -353,9 +394,10 @@ const deviceNSignature = (def: PdfDeviceNDefinition): string =>
       c.solidity ?? null,
       c.inkType ?? null,
     ]),
-    def.printingOrder ?? null,
-    def.solidities ?? null,
+    hints.printingOrder ?? null,
+    solidities,
   ]);
+};
 
 /**
  * Creates a document-scoped colour-space factory that caches `/Separation`
@@ -374,8 +416,12 @@ const deviceNSignature = (def: PdfDeviceNDefinition): string =>
  */
 export const createPdfColorSpaceFactory = (
   doc: PDFDocument,
-  options: PdfColorSpaceRegistryOptions = {},
+  options: PdfMixingHintOptions = {},
 ): PdfColorSpaceFactory => {
+  const defaultOptions: PdfMixingHintOptions = {
+    ...(options.printingOrder !== undefined && { printingOrder: options.printingOrder }),
+    ...(options.solidities !== undefined && { solidities: options.solidities }),
+  };
   const separations = new Map<string, { ref: PDFRef; signature: string }>();
 
   const getSeparationRef = (def: PdfSeparationDefinition): PDFRef => {
@@ -463,8 +509,7 @@ export const createPdfColorSpaceFactory = (
       attributesDict.set(PDFName.of('Process'), processDict);
     }
 
-    const printingOrder = options.printingOrder ?? def.printingOrder;
-    const solidities = options.solidities ?? def.solidities;
+    const { printingOrder, solidities } = resolveMixingHints(def, options);
     const hasOrder = printingOrder !== undefined && printingOrder.length > 0;
     const hasSolidities = solidities !== undefined && Object.keys(solidities).length > 0;
     if (hasOrder || hasSolidities) {
@@ -478,6 +523,11 @@ export const createPdfColorSpaceFactory = (
       if (hasSolidities) {
         const soliditiesDict = PDFDict.withContext(doc.context);
         for (const [name, value] of Object.entries(solidities ?? {})) {
+          if (!Number.isFinite(value) || value < 0 || value > 1) {
+            throw new RangeError(
+              `Invalid DeviceN solidity for "${name}": ${String(value)} (expected finite number in [0, 1])`,
+            );
+          }
           soliditiesDict.set(PDFName.of(encodePdfSpotName(name)), doc.context.obj(value));
         }
         mixingHints.set(PDFName.of('Solidities'), soliditiesDict);
@@ -494,7 +544,7 @@ export const createPdfColorSpaceFactory = (
     ]);
   };
 
-  return { getSeparationRef, getDeviceNArray };
+  return { getSeparationRef, getDeviceNArray, defaultOptions };
 };
 
 /**
@@ -538,7 +588,10 @@ export const createPdfColorSpaceRegistry = (
   page: PDFPage,
   options: PdfColorSpaceRegistryOptions = {},
 ): PdfColorSpaceRegistry => {
-  const factory = createPdfColorSpaceFactory(page.doc, options);
+  const factory = options.factory ?? createPdfColorSpaceFactory(page.doc, {
+    ...(options.printingOrder !== undefined && { printingOrder: options.printingOrder }),
+    ...(options.solidities !== undefined && { solidities: options.solidities }),
+  });
   const separationKeys = new Map<string, PDFName>();
   const deviceNKeys = new Map<string, PDFName>();
 
@@ -553,7 +606,10 @@ export const createPdfColorSpaceRegistry = (
 
   const registerSeparation = (def: PdfSeparationDefinition): PDFName => {
     const cached = separationKeys.get(def.spotName);
-    if (cached !== undefined) return cached;
+    if (cached !== undefined) {
+      factory.getSeparationRef(def);
+      return cached;
+    }
     const ref = factory.getSeparationRef(def);
     const csDict = getColorSpaceDict();
     const key = csDict.uniqueKey('CS');
@@ -563,10 +619,28 @@ export const createPdfColorSpaceRegistry = (
   };
 
   const registerDeviceN = (def: PdfDeviceNDefinition): PDFName => {
-    const signature = deviceNSignature(def);
+    const effectiveOptions: PdfMixingHintOptions = {
+      ...(options.printingOrder !== undefined
+        ? { printingOrder: options.printingOrder }
+        : factory.defaultOptions.printingOrder !== undefined
+          ? { printingOrder: factory.defaultOptions.printingOrder }
+          : {}),
+      ...(options.solidities !== undefined
+        ? { solidities: options.solidities }
+        : factory.defaultOptions.solidities !== undefined
+          ? { solidities: factory.defaultOptions.solidities }
+          : {}),
+    };
+    const signature = deviceNSignature(def, effectiveOptions);
     const cached = deviceNKeys.get(signature);
     if (cached !== undefined) return cached;
-    const array = factory.getDeviceNArray(def);
+    const hints = resolveMixingHints(def, effectiveOptions);
+    const normalizedDef: PdfDeviceNDefinition = {
+      colorants: def.colorants,
+      ...(hints.printingOrder !== undefined && { printingOrder: hints.printingOrder }),
+      ...(hints.solidities !== undefined && { solidities: hints.solidities }),
+    };
+    const array = factory.getDeviceNArray(normalizedDef);
     const ref = page.doc.context.register(array);
     const csDict = getColorSpaceDict();
     const key = csDict.uniqueKey('CS');

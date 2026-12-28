@@ -28,8 +28,11 @@ export {
   IccTransformError,
   transformLabToCmykWithIcc,
   transformCmykToLabWithIcc,
+  transformRgbPlanesToCmykWithIcc,
   clearIccTransformCache,
   type IccTransformIntent,
   type IccTransformOptions,
   type IccTransformErrorCode,
+  type RgbPlanes,
+  type CmykPlanes,
 } from './icc-transform.js';

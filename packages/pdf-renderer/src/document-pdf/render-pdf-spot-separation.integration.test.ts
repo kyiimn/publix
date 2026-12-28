@@ -31,11 +31,13 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import { evaluateDuotoneCurve, type DuotoneTransferCurve } from '@publix/imaging';
 import type { InkManagerConfig, PlacedSpotInkInfo, PrintColorSpec, SpotAlternateSpec } from '@publix/core';
-import type { FrameData, ImageData, PrintPostData } from 'layout-element/engine';
+import type { DocumentData, FrameData, ImageData, PrintPostData } from 'layout-element/engine';
+import type { PdfResourceProvider } from '../adapters/book-data-source.adapter.js';
 import { resolveFlattenPdfBin } from './flatten-pdf.js';
 import { validatePdfx4 } from './pdfx4/validate-pdfx4.js';
 import { loadPdfx4OutputIntent } from './pdfx4/output-intent-presets.js';
 import { renderPdf } from './render-pdf.js';
+import { generateDocumentPdf } from './generate-document-pdf.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ICC_DIR = resolve(__dirname, '../../../../apps/cts/pdf-gen/icc');
@@ -817,4 +819,150 @@ describe.skipIf(!hasGs || !hasMagick)('renderPdf — Ghostscript tiffsep 별색 
     const pantone = await readPlate(plates.get('PANTONE 185 C') as string);
     expect(regionInkFraction(pantone.samples, pantone.width, 0.05, 0.95)).toBeCloseTo(expectedPantone, 2);
   });
+
+  it('generateDocumentPdf: 외부 PDF에만 존재하는 ExternalOnlySpot을 사전 수집해 alias/convert/mixed DeviceN을 처리한다', async () => {
+    const outputDir = await makeOutputDir('spot-sep-x4-external-only-');
+    const intent = await loadPdfx4OutputIntent({ presetId: 'fogra39', iccDir: ICC_DIR });
+    const externalPath = join(outputDir, 'external-only.pdf');
+    const docPdf = await PDFDocument.create();
+    const docPage = docPdf.addPage([100, 100]);
+    const ctx = docPdf.context;
+    const sepRefs: Record<string, ReturnType<typeof ctx.register>> = {};
+    for (const name of ['DocSpot', 'ExternalOnlySpot']) {
+      sepRefs[name] = ctx.register(ctx.obj([
+        'Separation', name, 'DeviceCMYK',
+        { FunctionType: 2, Domain: [0, 1], N: 1, C0: [0, 0, 0, 0], C1: [0, 1, 1, 0] },
+      ]));
+    }
+    const tintPs = '{\npop\npop\n0.25\n0.5\n0.75\n0\n}\n';
+    const tintRef = ctx.register(PDFRawStream.of(
+      ctx.obj({
+        FunctionType: 4,
+        Domain: [0, 1, 0, 1],
+        Range: [0, 1, 0, 1, 0, 1, 0, 1],
+      }),
+      Buffer.from(tintPs, 'latin1'),
+    ));
+    const deviceNRef = ctx.register(ctx.obj([
+      'DeviceN',
+      ['DocSpot', 'ExternalOnlySpot'],
+      'DeviceCMYK',
+      tintRef,
+      {
+        Subtype: 'DeviceN',
+        Colorants: { DocSpot: sepRefs.DocSpot, ExternalOnlySpot: sepRefs.ExternalOnlySpot },
+      },
+    ]));
+    docPage.node.set(PDFName.of('Resources'), ctx.obj({ ColorSpace: { CS1: deviceNRef } }));
+    docPage.node.set(
+      PDFName.of('Contents'),
+      ctx.register(PDFRawStream.of(ctx.obj({}), Buffer.from('/CS1 cs 0.5 0.5 scn 0 0 100 100 re f', 'latin1'))),
+    );
+    await writeFile(externalPath, await docPdf.save({ useObjectStreams: false }));
+
+    const makeDoc = (inkManager: InkManagerConfig): DocumentData => ({
+      width: 100,
+      height: 100,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: { lineGap: 1.2 },
+      textStyle: { fontSize: 4, fontFamily: 'Myoungjo' },
+      colors: {
+        DocSpot: {
+          kind: 'base',
+          colorType: 'spot',
+          colorModel: 'cmyk',
+          cmyk: { c: 255, m: 0, y: 0, k: 0 },
+          spotName: 'DocSpot',
+        },
+      },
+      inkManager,
+      pages: [{
+        width: 100,
+        height: 100,
+        columns: 1,
+        gap: 0,
+        paragraphStyle: { lineGap: 1.2 },
+        textStyle: { fontSize: 4, fontFamily: 'Myoungjo' },
+        children: [
+          {
+            type: 'frame',
+            id: 'native-docspot',
+            position: 'absolute',
+            left: 0,
+            top: 0,
+            width: 50,
+            height: 100,
+            backgroundColor: 'DocSpot',
+          },
+          {
+            type: 'frame',
+            id: 'external-only-frame',
+            position: 'absolute',
+            left: 50,
+            top: 0,
+            width: 50,
+            height: 100,
+            children: {
+              type: 'image',
+              id: 'external-only',
+              url: 'external-only.pdf',
+              dpi: 72,
+              x: 0,
+              y: 0,
+              width: 50,
+              height: 100,
+            },
+          },
+        ],
+      }],
+    });
+    const tinyPngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const provider: PdfResourceProvider = {
+      loadFonts: async () => [],
+      loadColors: async () => ({}),
+      resolveWorkImage: async () => tinyPngBase64,
+      resolveOriginalImage: async (url) => url === 'external-only.pdf'
+        ? { absolutePath: externalPath, skipPathExtraction: true }
+        : null,
+    };
+
+    const aliasResult = await generateDocumentPdf({
+      pageData: makeDoc({ inks: { ExternalOnlySpot: { aliasTo: 'SpotB' } } }),
+      provider,
+      enableExternalArtworkSpots: true,
+      pdfx: {
+        outputIntent: intent,
+        documentTitle: 'external-only-alias',
+        documentKey: 'external-only-alias@1',
+        spotColorPolicy: 'preserve',
+      },
+    });
+    const aliasReport = await validatePdfx4(aliasResult.pdfPath, { spotColorPolicy: 'preserve' });
+    expect(aliasReport.violations).toEqual([]);
+    const aliasOutDir = await makeOutputDir('spot-sep-x4-external-only-alias-');
+    const aliasPlates = await runTiffsep(aliasResult.pdfPath, aliasOutDir, 'sep');
+    expect(aliasPlates.has('DocSpot')).toBe(true);
+    expect(aliasPlates.has('SpotB')).toBe(true);
+    expect(aliasPlates.has('ExternalOnlySpot')).toBe(false);
+
+    const convertResult = await generateDocumentPdf({
+      pageData: makeDoc({ inks: { ExternalOnlySpot: { aliasTo: 'SpotB', convertToProcess: true } } }),
+      provider,
+      enableExternalArtworkSpots: true,
+      pdfx: {
+        outputIntent: intent,
+        documentTitle: 'external-only-convert',
+        documentKey: 'external-only-convert@1',
+        spotColorPolicy: 'preserve',
+      },
+    });
+    const convertReport = await validatePdfx4(convertResult.pdfPath, { spotColorPolicy: 'preserve' });
+    expect(convertReport.violations).toEqual([]);
+    const convertOutDir = await makeOutputDir('spot-sep-x4-external-only-convert-');
+    const convertPlates = await runTiffsep(convertResult.pdfPath, convertOutDir, 'sep');
+    expect(convertPlates.has('DocSpot')).toBe(true);
+    expect(convertPlates.has('SpotB')).toBe(false);
+    expect(convertPlates.has('ExternalOnlySpot')).toBe(false);
+  }, 60_000);
 });

@@ -108,9 +108,8 @@ export const drawDiagonals = (
     // 기존 경로(byte-identical): 순수 CMYK + 오버프린트 없음 + 불투명.
     const isLegacy =
       (diag.resolvedColor === undefined
-        || (diag.resolvedColor.kind === 'cmyk'
-          && diag.resolvedColor.overprint !== true
-          && diag.resolvedColor.overprintMode === undefined))
+      || (diag.resolvedColor.kind === 'cmyk'
+        && diag.resolvedColor.overprint !== true))
       && (config.opacity === undefined || config.opacity >= 1);
 
     if (isLegacy) {

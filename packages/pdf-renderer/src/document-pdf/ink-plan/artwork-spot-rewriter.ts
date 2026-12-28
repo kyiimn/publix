@@ -9,9 +9,9 @@
  * and image sample rewriting), and `/MixingHints` `/PrintingOrder`/`/Solidities`
  * are set to the plan's global values.
  *
- * The transformation is all-or-nothing: every unsupported case throws an
- * explicit {@link Error} before any object is mutated, so the caller (the
- * snippet embedder) only ever embeds a fully-rewritten document.
+ * Fail-fast: throws an {@link Error} on unsupported transformations without
+ * silently corrupting output; callers must discard the `PDFDocument` instance
+ * if an error is thrown.
  *
  * @module document-pdf/ink-plan/artwork-spot-rewriter
  */
@@ -393,6 +393,45 @@ const deref = (doc: PDFDocument, raw: unknown): unknown => {
 };
 
 /**
+ * Structural equality for shallow PDF value trees (names, numbers, arrays,
+ * dictionaries, and indirect references), used to avoid marking already-
+ * canonical separation image color spaces as changed.
+ *
+ * @param doc - Owning document for reference lookup.
+ * @param left - First value.
+ * @param right - Second value.
+ * @returns True when both values serialize equivalent structure.
+ * @throws This function does not throw.
+ */
+const pdfValuesEqual = (doc: PDFDocument, left: unknown, right: unknown): boolean => {
+  if (left === right) return true;
+  if (left instanceof PDFRef && right instanceof PDFRef) {
+    if (left.toString() === right.toString()) return true;
+    return pdfValuesEqual(doc, doc.context.lookup(left), doc.context.lookup(right));
+  }
+  if (left instanceof PDFRef) return pdfValuesEqual(doc, doc.context.lookup(left), right);
+  if (right instanceof PDFRef) return pdfValuesEqual(doc, left, doc.context.lookup(right));
+  if (left instanceof PDFName && right instanceof PDFName) return left.decodeText() === right.decodeText();
+  if (left instanceof PDFNumber && right instanceof PDFNumber) return left.asNumber() === right.asNumber();
+  if (left instanceof PDFArray && right instanceof PDFArray) {
+    if (left.size() !== right.size()) return false;
+    for (let i = 0; i < left.size(); i += 1) {
+      if (!pdfValuesEqual(doc, left.lookup(i), right.lookup(i))) return false;
+    }
+    return true;
+  }
+  if (left instanceof PDFDict && right instanceof PDFDict) {
+    if (left.keys().length !== right.keys().length) return false;
+    for (const key of left.keys()) {
+      if (!right.has(key)) return false;
+      if (!pdfValuesEqual(doc, left.get(key), right.get(key))) return false;
+    }
+    return true;
+  }
+  return false;
+};
+
+/**
  * Parses a `/Separation` colour-space array and returns its decoded spot name.
  *
  * @param array - Colour-space array to inspect.
@@ -459,6 +498,9 @@ const replaceStreamContents = (
 
 /** Batched, cached Lab→CMYK resolver backed by the OutputIntent ICC profile. */
 type LabResolver = {
+  prefetch: (lab: LabColor) => void;
+  getSync: (lab: LabColor) => CMYKColor | undefined;
+  flush: () => Promise<void>;
   resolve: (lab: LabColor, spotName: string) => Promise<CMYKColor>;
   cleanup: () => Promise<void>;
 };
@@ -501,6 +543,14 @@ const createLabResolver = (iccProfile: Uint8Array | undefined): LabResolver => {
     pending.clear();
   };
 
+  const prefetch = (lab: LabColor): void => {
+    const key = `${lab.l}|${lab.a}|${lab.b}`;
+    if (!cache.has(key) && !pending.has(key)) pending.set(key, lab);
+  };
+
+  const getSync = (lab: LabColor): CMYKColor | undefined =>
+    cache.get(`${lab.l}|${lab.a}|${lab.b}`);
+
   const resolve = async (lab: LabColor, spotName: string): Promise<CMYKColor> => {
     const key = `${lab.l}|${lab.a}|${lab.b}`;
     const cached = cache.get(key);
@@ -523,7 +573,7 @@ const createLabResolver = (iccProfile: Uint8Array | undefined): LabResolver => {
     if (iccPath !== null) await quietUnlinkAsync(iccPath);
   };
 
-  return { resolve, cleanup };
+  return { prefetch, getSync, flush, resolve, cleanup };
 };
 
 /* ------------------------------------------------------------------ */
@@ -538,6 +588,9 @@ type RewriteState = {
   factory: PdfColorSpaceFactory;
   labResolver: LabResolver;
   changed: boolean;
+  visitedImageRefs: Set<string>;
+  visitedStreamRefs: Set<string>;
+  visitedFormScope: Map<string, ColorRewriteScope>;
 };
 
 /**
@@ -557,7 +610,140 @@ const resolveCmyk = async (
 ): Promise<CMYKColor> => {
   if (def.cmyk !== undefined) return def.cmyk;
   if (def.alternate.model === 'cmyk') return def.alternate.cmyk;
+  const cached = state.labResolver.getSync(def.alternate.lab);
+  if (cached !== undefined) return cached;
   return state.labResolver.resolve(def.alternate.lab, spotName);
+};
+
+/**
+ * Adds all Lab canonical separations that the second rewrite pass will need
+ * to the resolver's pending batch.
+ *
+ * @param state - Active rewrite state.
+ * @param name - Raw `/Separation` or `/DeviceN` colourant name.
+ * @param force - True for DeviceN rebuilds or process conversion where CMYK
+ *   weights are always resolved.
+ * @returns Nothing.
+ * @throws This function does not throw.
+ */
+const prefetchSeparationLab = (
+  state: RewriteState,
+  name: string,
+  force: boolean,
+): void => {
+  if (PROCESS_NAMES.has(name)) return;
+  const canonical = state.inkPlan.aliasMap.get(name) ?? name;
+  const def = state.inkPlan.canonicalSeparations.get(canonical);
+  if (def === undefined || def.alternate.model !== 'lab' || def.cmyk !== undefined) return;
+  if (force || state.profile === 'pdfx1a' || state.inkPlan.processConvertedSpots.has(canonical)) {
+    state.labResolver.prefetch(def.alternate.lab);
+  }
+};
+
+/**
+ * Prefetches needed Lab colours from a colour-space array.
+ *
+ * @param state - Active rewrite state.
+ * @param array - Colour-space array.
+ * @returns Nothing.
+ * @throws This function does not throw.
+ */
+const prefetchColorSpaceArray = (state: RewriteState, array: PDFArray): void => {
+  const separation = parseSeparationArray(array);
+  if (separation !== null) {
+    prefetchSeparationLab(state, separation.name, false);
+    return;
+  }
+  const devicen = parseDeviceNArray(array);
+  if (devicen !== null) {
+    for (const name of devicen.names) prefetchSeparationLab(state, name, true);
+  }
+};
+
+/**
+ * Read-only pre-scan traversing every page resource graph (Form/Pattern
+ * recursion cycle-safe) to collect Lab colours for one ICC batch.
+ *
+ * @param state - Active rewrite state.
+ * @param resources - Resources dictionary to scan.
+ * @param visitedStreams - Visited Form/Pattern references.
+ * @param visitedImages - Visited Image XObject references.
+ * @returns Nothing.
+ * @throws This function does not throw.
+ */
+const preScanResources = (
+  state: RewriteState,
+  resources: PDFDict,
+  visitedStreams: Set<string>,
+  visitedImages: Set<string>,
+): void => {
+  const scanColorSpaceValue = (rawValue: unknown): void => {
+    const value = deref(state.doc, rawValue);
+    if (value instanceof PDFArray) prefetchColorSpaceArray(state, value);
+  };
+  const scanShading = (shadingDict: PDFDict): void => {
+    const csRaw = shadingDict.get(PDFName.of('ColorSpace'));
+    if (csRaw !== undefined) scanColorSpaceValue(csRaw);
+  };
+
+  const colorSpaces = resources.lookupMaybe(PDFName.of('ColorSpace'), PDFDict);
+  if (colorSpaces !== undefined) {
+    for (const [, rawValue] of colorSpaces.entries()) scanColorSpaceValue(rawValue);
+  }
+  const xObjects = resources.lookupMaybe(PDFName.of('XObject'), PDFDict);
+  if (xObjects !== undefined) {
+    for (const [, rawValue] of xObjects.entries()) {
+      const xObject = deref(state.doc, rawValue);
+      if (!(xObject instanceof PDFRawStream)) continue;
+      const subtype = xObject.dict.lookup(PDFName.of('Subtype'));
+      if (subtype === PDFName.of('Image')) {
+        if (rawValue instanceof PDFRef) {
+          const key = rawValue.toString();
+          if (visitedImages.has(key)) continue;
+          visitedImages.add(key);
+        }
+        const csRaw = xObject.dict.get(PDFName.of('ColorSpace'));
+        if (csRaw !== undefined) scanColorSpaceValue(csRaw);
+        continue;
+      }
+      if (subtype === PDFName.of('Form')) {
+        if (rawValue instanceof PDFRef) {
+          const key = rawValue.toString();
+          if (visitedStreams.has(key)) continue;
+          visitedStreams.add(key);
+        }
+        const childResources = xObject.dict.lookupMaybe(PDFName.of('Resources'), PDFDict);
+        if (childResources !== undefined) preScanResources(state, childResources, visitedStreams, visitedImages);
+      }
+    }
+  }
+  const patterns = resources.lookupMaybe(PDFName.of('Pattern'), PDFDict);
+  if (patterns !== undefined) {
+    for (const [, rawValue] of patterns.entries()) {
+      const pattern = deref(state.doc, rawValue);
+      if (pattern instanceof PDFRawStream) {
+        if (rawValue instanceof PDFRef) {
+          const key = rawValue.toString();
+          if (visitedStreams.has(key)) continue;
+          visitedStreams.add(key);
+        }
+        const childResources = pattern.dict.lookupMaybe(PDFName.of('Resources'), PDFDict);
+        if (childResources !== undefined) preScanResources(state, childResources, visitedStreams, visitedImages);
+      } else if (pattern instanceof PDFDict) {
+        const shading = deref(state.doc, pattern.get(PDFName.of('Shading')));
+        if (shading instanceof PDFRawStream) scanShading(shading.dict);
+        else if (shading instanceof PDFDict) scanShading(shading);
+      }
+    }
+  }
+  const shadings = resources.lookupMaybe(PDFName.of('Shading'), PDFDict);
+  if (shadings !== undefined) {
+    for (const rawValue of shadings.values()) {
+      const shading = deref(state.doc, rawValue);
+      if (shading instanceof PDFRawStream) scanShading(shading.dict);
+      else if (shading instanceof PDFDict) scanShading(shading);
+    }
+  }
 };
 
 /**
@@ -600,6 +786,11 @@ type DeviceNRebuild = {
   colorants: PdfDeviceNColorantDefinition[];
   /** True when the rebuilt space carries process (NChannel) channels. */
   hasProcess: boolean;
+  /**
+   * True when every input channel maps 1:1 to the same output channel,
+   * meaning sample values do not need re-encoding (e.g. plain alias rename).
+   */
+  isIdentityMapping: boolean;
   /** Maps original tint operands (0..1) to the new operand list (0..1). */
   toOperands: (tints: number[]) => number[];
 };
@@ -745,7 +936,18 @@ const computeDeviceNRebuild = async (
     return out;
   };
 
-  return { colorants, hasProcess, toOperands };
+  const expectedOutputNames = classified.map((c) => {
+    if (c.kind === 'process') return c.name;
+    if (c.kind === 'spot') return c.canonical;
+    return null;
+  });
+  const outputNames = colorants.map((c) => c.name);
+  const isPureProcess = hasProcess && spotOrder.length === 0;
+  const isIdentityMapping = !isPureProcess
+    && outputNames.length === names.length
+    && outputNames.every((name, index) => name === expectedOutputNames[index]);
+
+  return { colorants, hasProcess, isIdentityMapping, toOperands };
 };
 
 /** Number of spot colourants in a rebuilt DeviceN colourant list. */
@@ -831,7 +1033,10 @@ const handleResourceEntry = async (
   scope: ColorRewriteScope,
 ): Promise<void> => {
   const result = await handleColorSpaceArray(state, array);
-  if (result === null) return;
+  if (result === null) {
+    scope.delete(key.decodeText());
+    return;
+  }
   colorSpaceDict.set(key, result.newValue);
   if (result.rewrite !== undefined) scope.set(key.decodeText(), result.rewrite);
   state.changed = true;
@@ -848,6 +1053,10 @@ const handleResourceEntry = async (
  * @throws {Error} On unsupported compression/bit-depth/`/Decode` or ICC failure.
  */
 const handleImageXObject = async (state: RewriteState, ref: PDFRef, stream: PDFRawStream): Promise<void> => {
+  const refKey = ref.toString();
+  if (state.visitedImageRefs.has(refKey)) return;
+  state.visitedImageRefs.add(refKey);
+
   const csRaw = stream.dict.get(PDFName.of('ColorSpace'));
   if (csRaw === undefined) return;
   const cs = deref(state.doc, csRaw);
@@ -871,6 +1080,9 @@ const handleImageXObject = async (state: RewriteState, ref: PDFRef, stream: PDFR
       return;
     }
     const sepRef = await canonicalSeparationRef(def, canonical, state);
+    if (csRaw instanceof PDFRef && csRaw.toString() === sepRef.toString()) return;
+    const canonicalArray = deref(state.doc, sepRef);
+    if (canonicalArray instanceof PDFArray && pdfValuesEqual(state.doc, cs, canonicalArray)) return;
     stream.dict.set(PDFName.of('ColorSpace'), sepRef);
     state.changed = true;
     return;
@@ -884,7 +1096,7 @@ const handleImageXObject = async (state: RewriteState, ref: PDFRef, stream: PDFR
     const isPureProcess = rebuild.hasProcess && spotCount === 0;
     const newChannels = isPureProcess ? CMYK_CHANNELS : (rebuild.hasProcess ? CMYK_CHANNELS + spotCount : spotCount);
 
-    if (newChannels !== devicen.names.length) {
+    if (!rebuild.isIdentityMapping) {
       reencodeImageSamples(state, ref, stream, devicen.names.length, newChannels, rebuild.toOperands);
     }
     if (isPureProcess) {
@@ -1136,7 +1348,7 @@ const processResources = async (
   resources: PDFDict,
   inheritedScope: ColorRewriteScope | undefined,
 ): Promise<ColorRewriteScope> => {
-  const scope: ColorRewriteScope = new Map();
+  const scope: ColorRewriteScope = new Map(inheritedScope ?? []);
 
   const colorSpaces = resources.lookupMaybe(PDFName.of('ColorSpace'), PDFDict);
   if (colorSpaces !== undefined) {
@@ -1159,11 +1371,19 @@ const processResources = async (
         continue;
       }
       if (subtype === PDFName.of('Form')) {
+        if (rawValue instanceof PDFRef) {
+          const refKey = rawValue.toString();
+          if (state.visitedStreamRefs.has(refKey)) continue;
+          state.visitedStreamRefs.add(refKey);
+        }
         const childResources = xObject.dict.lookupMaybe(PDFName.of('Resources'), PDFDict);
         const childScope = childResources !== undefined
           ? await processResources(state, childResources, scope)
           : scope;
-        if (rawValue instanceof PDFRef) processContentStream(state, rawValue, xObject, childScope);
+        if (rawValue instanceof PDFRef) {
+          state.visitedFormScope.set(rawValue.toString(), childScope);
+          processContentStream(state, rawValue, xObject, childScope);
+        }
       }
     }
   }
@@ -1173,6 +1393,11 @@ const processResources = async (
     for (const [, rawValue] of patterns.entries()) {
       const pattern = deref(state.doc, rawValue);
       if (pattern instanceof PDFRawStream) {
+        if (rawValue instanceof PDFRef) {
+          const refKey = rawValue.toString();
+          if (state.visitedStreamRefs.has(refKey)) continue;
+          state.visitedStreamRefs.add(refKey);
+        }
         const childResources = pattern.dict.lookupMaybe(PDFName.of('Resources'), PDFDict);
         const childScope = childResources !== undefined
           ? await processResources(state, childResources, scope)
@@ -1267,9 +1492,21 @@ export const rewriteArtworkSpots = async (
     }),
     labResolver: createLabResolver(options.outputIntentIccProfile),
     changed: false,
+    visitedImageRefs: new Set<string>(),
+    visitedStreamRefs: new Set<string>(),
+    visitedFormScope: new Map<string, ColorRewriteScope>(),
   };
 
   try {
+    const preScanStreams = new Set<string>();
+    const preScanImages = new Set<string>();
+    for (const page of doc.getPages()) {
+      const resources = page.node.Resources();
+      if (resources === undefined) continue;
+      preScanResources(state, resources, preScanStreams, preScanImages);
+    }
+    await state.labResolver.flush();
+
     for (const page of doc.getPages()) {
       const resources = page.node.Resources();
       if (resources === undefined) continue;

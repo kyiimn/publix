@@ -20,13 +20,14 @@ import { PDFDocument, PDFName } from 'pdf-lib';
 import type { PDFPage, PDFRef } from 'pdf-lib';
 import { createLogger, getTempDir, isFileValid, quietUnlinkAsync } from '@publix/core';
 import type { CMYKColor, LabColor, SpotAlternateSpec } from '@publix/core';
-import { transformLabToCmykWithIcc } from '../color/icc-transform.js';
+import { transformLabToCmykWithIcc, transformRgbPlanesToCmykWithIcc } from '../color/icc-transform.js';
 import { createPdfColorSpaceFactory } from '../pdf/spot-color-space.js';
 import type { PdfColorSpaceFactory } from '../pdf/spot-color-space.js';
 import { getImageMeta } from './image-meta.js';
 import {
   evaluateDuotoneCurve,
   parseSpotRaster,
+  unpremultiplySample,
 } from './psd-tiff-spot-parser.js';
 import type {
   ParsedAlphaChannel,
@@ -142,18 +143,6 @@ const planeToSampleBytes = (
 };
 
 /**
- * Unpremultiplies a premultiplied (associated-alpha) sample against its alpha.
- *
- * @param sample - Premultiplied sample value.
- * @param alpha - Associated alpha value.
- * @param max - Maximum sample value.
- * @returns `round(sample * max / alpha)` when `alpha > 0`, else `0`.
- * @throws This function does not throw.
- */
-const unpremultiplySample = (sample: number, alpha: number, max: number): number =>
-  alpha > 0 ? Math.min(max, Math.round((sample * max) / alpha)) : 0;
-
-/**
  * Interleaves ordered colour/spot planes into one big-endian sample stream,
  * unpremultiplying against an associated alpha when requested.
  *
@@ -244,15 +233,97 @@ const buildDuotoneSamples = (
  */
 const resolveDpi = async (
   options: SpotRasterToPdfOptions | undefined,
-  inputPath: string,
+  input: string | Uint8Array,
 ): Promise<number> => {
   const explicit = options?.dpi;
   if (explicit !== undefined && Number.isFinite(explicit) && explicit > 0) {
     return explicit;
   }
-  const meta = await getImageMeta(inputPath);
-  if (Number.isFinite(meta.dpi) && meta.dpi > 0) return meta.dpi;
+  if (typeof input === 'string') {
+    const meta = await getImageMeta(input);
+    if (Number.isFinite(meta.dpi) && meta.dpi > 0) return meta.dpi;
+  }
   return DEFAULT_DPI;
+};
+
+/**
+ * Converts RGB/Lab PSD base planes to CMYK through a real OutputIntent ICC
+ * transform (no ImageMagick CMYK flattening fallback).
+ *
+ * @param raster - Parsed RGB/Lab raster.
+ * @param pdfx4 - PDF/X artwork options carrying the OutputIntent ICC profile.
+ * @returns Four CMYK planes in PDF ink polarity.
+ * @throws {Error} When no OutputIntent ICC profile is supplied.
+ */
+const convertBasePlanesToCmyk = async (
+  raster: ParsedSpotRaster,
+  pdfx4: Pdfx4ArtworkOptions | undefined,
+): Promise<Array<Uint8Array | Uint16Array>> => {
+  const iccProfile = pdfx4?.outputIntentIccProfile;
+  if (iccProfile === undefined) {
+    throw new Error(
+      `${raster.mode.toUpperCase()} PSD with spot channels requires a PDF/X OutputIntent ICC profile to convert base channels to CMYK`,
+    );
+  }
+  const tempDir = await getTempDir();
+  const iccPath = path.join(tempDir, `spot-raster-base-${randomUUID()}.icc`);
+  try {
+    await fs.writeFile(iccPath, iccProfile);
+    if (raster.mode === 'rgb') {
+      const r = raster.planes[0];
+      const g = raster.planes[1];
+      const b = raster.planes[2];
+      if (r === undefined || g === undefined || b === undefined) {
+        throw new Error('RGB PSD is missing a base colour plane');
+      }
+      const cmyk = await transformRgbPlanesToCmykWithIcc(
+        { r, g, b },
+        raster.width,
+        raster.height,
+        iccPath,
+      );
+      return [cmyk.c, cmyk.m, cmyk.y, cmyk.k];
+    }
+    const lPlane = raster.planes[0];
+    const aPlane = raster.planes[1];
+    const bPlane = raster.planes[2];
+    if (lPlane === undefined || aPlane === undefined || bPlane === undefined) {
+      throw new Error('Lab PSD is missing a base colour plane');
+    }
+    const is16 = lPlane instanceof Uint16Array;
+    const max = is16 ? 65535 : 255;
+    const labs = new Array<{ l: number; a: number; b: number }>(raster.width * raster.height);
+    for (let i = 0; i < labs.length; i += 1) {
+      const lv = lPlane[i] as number;
+      const av = aPlane[i] as number;
+      const bv = bPlane[i] as number;
+      if (is16) {
+        labs[i] = { l: (lv / max) * 100, a: (av - 32768) / 256, b: (bv - 32768) / 256 };
+      } else {
+        labs[i] = { l: (lv / max) * 100, a: av - 128, b: bv - 128 };
+      }
+    }
+    const converted = await transformLabToCmykWithIcc(labs, iccPath);
+    const c = new Uint8Array(converted.length);
+    const m = new Uint8Array(converted.length);
+    const y = new Uint8Array(converted.length);
+    const k = new Uint8Array(converted.length);
+    converted.forEach((value, index) => {
+      c[index] = value.c;
+      m[index] = value.m;
+      y[index] = value.y;
+      k[index] = value.k;
+    });
+    if (!is16) return [c, m, y, k];
+    const scale = (plane: Uint8Array): Uint16Array => {
+      const out = new Uint16Array(plane.length);
+      for (let i = 0; i < plane.length; i += 1) out[i] = (plane[i] as number) * 257;
+      return out;
+    };
+    return [scale(c), scale(m), scale(y), scale(k)];
+  } finally {
+    await quietUnlinkAsync(iccPath);
+  }
 };
 
 /* ------------------------------------------------------------------ */
@@ -401,12 +472,13 @@ type EmbeddedImage = {
  * @returns Registered main image ref and optional `/SMask` ref.
  * @throws {Error} On a missing plane/ink or unsupported colourant combination.
  */
-const embedRasterImage = (
+const embedRasterImage = async (
   doc: PDFDocument,
   factory: PdfColorSpaceFactory,
   raster: ParsedSpotRaster,
   resolved: readonly ResolvedInk[],
-): EmbeddedImage => {
+  pdfx4: Pdfx4ArtworkOptions | undefined,
+): Promise<EmbeddedImage> => {
   const { bitsPerComponent: bpc, width, height } = raster;
   const alpha = selectAlpha(raster.alphaChannels);
   const unpremultiply = alpha?.associated === true;
@@ -436,15 +508,19 @@ const embedRasterImage = (
       colorSpace = buildDeviceNColorSpace(doc, factory, resolved, undefined);
     }
   } else {
-    // CMYK mode (with spots); detect whether CMYK base planes are present.
+    // CMYK/RGB/Lab mode (with spots).
     const firstSpotPlane = raster.spots[0]?.planeIndex ?? CMYK_PLANES;
-    const hasProcess = firstSpotPlane >= CMYK_PLANES;
+    const basePlaneCount = raster.mode === 'cmyk' ? CMYK_PLANES : 3;
+    const hasProcess = raster.mode !== 'cmyk' || firstSpotPlane >= CMYK_PLANES;
 
     const orderedPlanes: Array<Uint8Array | Uint16Array> = [];
     const spotNames: string[] = [];
 
-    if (hasProcess) {
-      for (let i = 0; i < CMYK_PLANES; i += 1) {
+    if (raster.mode === 'rgb' || raster.mode === 'lab') {
+      const converted = await convertBasePlanesToCmyk(raster, pdfx4);
+      orderedPlanes.push(...converted);
+    } else if (hasProcess) {
+      for (let i = 0; i < basePlaneCount; i += 1) {
         const plane = raster.planes[i];
         if (plane === undefined) {
           throw new Error('CMYK raster is missing a process colour plane');
@@ -538,13 +614,13 @@ const drawImageOnPage = (
  */
 const emitSpotRasterPdf = async (
   raster: ParsedSpotRaster,
-  inputPath: string,
+  inputPath: string | Uint8Array,
   outputPath: string,
   options?: SpotRasterToPdfOptions,
 ): Promise<boolean> => {
   const mode = raster.mode;
   if (mode === 'grayscale') return false;
-  if (mode === 'cmyk' && raster.spots.length === 0) return false;
+  if ((mode === 'cmyk' || mode === 'rgb' || mode === 'lab') && raster.spots.length === 0) return false;
 
   const forceCmykAlternate = options?.pdfx4?.profile === 'pdfx1a';
   const inkSources: InkSource[] =
@@ -568,7 +644,7 @@ const emitSpotRasterPdf = async (
 
   const doc = await PDFDocument.create();
   const factory = createPdfColorSpaceFactory(doc);
-  const { imageRef } = embedRasterImage(doc, factory, raster, resolved);
+  const { imageRef } = await embedRasterImage(doc, factory, raster, resolved, options?.pdfx4);
 
   const page = doc.addPage([widthPt, heightPt]);
   drawImageOnPage(doc, page, imageRef, widthPt, heightPt);
@@ -615,16 +691,16 @@ const emitSpotRasterPdf = async (
  * ```
  */
 export const convertSpotRasterToPdfToFile = async (
-  inputPath: string,
+  input: string | Uint8Array,
   outputPath: string,
   options?: SpotRasterToPdfOptions,
 ): Promise<boolean> => {
   let raster: ParsedSpotRaster;
   try {
-    raster = await parseSpotRaster(inputPath);
+    raster = await parseSpotRaster(input);
   } catch (error) {
-    logger.debug('Failed to parse spot raster', { inputPath, error });
+    logger.debug('Failed to parse spot raster', { input, error });
     throw error;
   }
-  return emitSpotRasterPdf(raster, inputPath, outputPath, options);
+  return emitSpotRasterPdf(raster, input, outputPath, options);
 };

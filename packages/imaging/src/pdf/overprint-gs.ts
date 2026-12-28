@@ -27,6 +27,8 @@ export type OverprintGraphicsStateOptions = {
   fillOverprint?: boolean | undefined;
   strokeOverprint?: boolean | undefined;
   overprintMode?: 0 | 1 | undefined;
+  /** Explicitly emits `/op false` / `/OP false` knockout flags when overprint is false. */
+  explicitKnockout?: boolean | undefined;
 };
 
 /** Normalized set of `/ExtGState` entries that form the cache key. */
@@ -97,9 +99,20 @@ export const buildOverprintGraphicsStateOperator = (
   const state: NormalizedExtGState = {};
   if (ca < 1 - ALPHA_EPSILON) state.ca = ca;
   if (CA < 1 - ALPHA_EPSILON) state.CA = CA;
-  if (options.fillOverprint === true) state.op = true;
-  if (options.strokeOverprint === true) state.OP = true;
-  if (options.overprintMode === 0 || options.overprintMode === 1) state.OPM = options.overprintMode;
+  if (options.fillOverprint === true) {
+    state.op = true;
+  } else if (options.explicitKnockout === true && options.fillOverprint === false) {
+    state.op = false;
+  }
+  if (options.strokeOverprint === true) {
+    state.OP = true;
+  } else if (options.explicitKnockout === true && options.strokeOverprint === false) {
+    state.OP = false;
+  }
+  if ((state.op === true || state.OP === true)
+    && (options.overprintMode === 0 || options.overprintMode === 1)) {
+    state.OPM = options.overprintMode;
+  }
 
   if (Object.keys(state).length === 0) return null;
 

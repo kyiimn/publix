@@ -44,8 +44,23 @@ describe('buildOverprintGraphicsStateOperator', () => {
     expect(buildOverprintGraphicsStateOperator(page, {})).toBeNull();
     expect(buildOverprintGraphicsStateOperator(page, { fillOverprint: false })).toBeNull();
     expect(buildOverprintGraphicsStateOperator(page, { strokeOverprint: false })).toBeNull();
+    expect(buildOverprintGraphicsStateOperator(page, { fillOverprint: false, overprintMode: 1 })).toBeNull();
     expect(buildOverprintGraphicsStateOperator(page, { fillOpacity: 1, strokeOpacity: 1 })).toBeNull();
     expect(readExtGStates(page)).toEqual([]);
+  });
+
+  it('emits explicit knockout flags only with explicitKnockout=true', async () => {
+    const page = await makePage();
+    expect(buildOverprintGraphicsStateOperator(page, {
+      fillOverprint: false,
+      explicitKnockout: true,
+    })).not.toBeNull();
+    expect(buildOverprintGraphicsStateOperator(page, {
+      strokeOverprint: false,
+      explicitKnockout: true,
+    })).not.toBeNull();
+    expect(readExtGStates(page)).toContainEqual({ op: false });
+    expect(readExtGStates(page)).toContainEqual({ OP: false });
   });
 
   it('emits /op and /OP flags', async () => {
@@ -57,13 +72,14 @@ describe('buildOverprintGraphicsStateOperator', () => {
     expect(values).toContainEqual({ OP: true });
   });
 
-  it('emits /OPM 0 and /OPM 1', async () => {
+  it('emits /OPM 0 and /OPM 1 only together with overprint enabled', async () => {
     const page = await makePage();
-    buildOverprintGraphicsStateOperator(page, { overprintMode: 1 });
-    buildOverprintGraphicsStateOperator(page, { overprintMode: 0 });
+    buildOverprintGraphicsStateOperator(page, { fillOverprint: true, overprintMode: 1 });
+    buildOverprintGraphicsStateOperator(page, { fillOverprint: true, overprintMode: 0 });
     const values = readExtGStates(page);
-    expect(values).toContainEqual({ OPM: 1 });
-    expect(values).toContainEqual({ OPM: 0 });
+    expect(values).toContainEqual({ op: true, OPM: 1 });
+    expect(values).toContainEqual({ op: true, OPM: 0 });
+    expect(values.some((state) => state.op === undefined && state.OPM !== undefined)).toBe(false);
   });
 
   it('combines overprint with fill/stroke opacity in one dictionary', async () => {

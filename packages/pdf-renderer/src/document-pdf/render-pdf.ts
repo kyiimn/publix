@@ -13,6 +13,7 @@ import {
   drawColumnRules,
   buildOpacityGraphicsStateOperator,
   buildOverprintGraphicsStateOperator,
+  createPdfColorSpaceFactory,
   createPdfColorSpaceRegistry,
   emitFillColorOps,
   emitStrokeColorOps,
@@ -87,7 +88,7 @@ import {
 } from './flatten-pdf.js';
 import { assertValidPdfx1aOutputIntent, stampPdfx1a } from './pdfx1a/stamp-pdfx1a.js';
 import { validatePdfx1a, formatPdfx1aViolations } from './pdfx1a/validate-pdfx1a.js';
-import { resolveInkPlan, runWithIccProfilePath, type ResolvedInkPlan } from './ink-plan/index.js';
+import { collectPlacedArtworks, resolveInkPlan, runWithIccProfilePath, type ResolvedInkPlan } from './ink-plan/index.js';
 import {
   DEFAULT_PDFX1A_VERSION,
   PDFX1A_FLATTEN_TIMEOUT_MS,
@@ -745,9 +746,11 @@ const drawTextFrameChars = (
       const emitRawStyledGlyph = (gx: number, gy: number): void => {
         const fillOps = emitFillColorOps(page, rawFill, colorRegistry, { targetColorSpace });
         const overprintMode = resolvedOverprintMode(rawFill) ?? resolvedOverprintMode(rawOutline);
+        const fillOp = resolvedOverprint(rawFill);
+        const strokeOp = hasOutline ? resolvedOverprint(rawOutline) : (isBold ? fillOp : false);
         const gsOverprint = buildOverprintGraphicsStateOperator(page, {
-          ...(resolvedOverprint(rawFill) ? { fillOverprint: true } : {}),
-          ...(resolvedOverprint(rawOutline) ? { strokeOverprint: true } : {}),
+          ...(fillOp ? { fillOverprint: true } : {}),
+          ...(strokeOp ? { strokeOverprint: true } : {}),
           ...(overprintMode !== undefined ? { overprintMode } : {}),
         });
 
@@ -2067,8 +2070,14 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
       : 'preserve';
     const pdfStandard = pdfx1a !== undefined ? 'PDFX1A' : pdfx !== undefined ? 'PDFX4' : 'NONE';
     const pagePostDataArrays = collectPagePostDataArrays(materialized);
+    const placedArtworks = await collectPlacedArtworks({
+      pages: pagePostDataArrays,
+      enableExternalArtworkSpots: options.enableExternalArtworkSpots === true,
+      realImages,
+    });
     const resolvePlan = (iccPath?: string): Promise<ResolvedInkPlan> => resolveInkPlan({
       pages: pagePostDataArrays,
+      ...(placedArtworks.length > 0 && { placedArtworks }),
       ...(options.inkManager !== undefined && { inkManager: options.inkManager }),
       spotColorPolicy,
       pdfStandard,
@@ -2085,6 +2094,10 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
   await mkdir(outputDir, { recursive: true });
 
   let { pdfDoc, fontCache, charSets } = await createChunkDocument(fonts, x4ctx);
+  const createColorSpaceFactoryForDoc = (doc: PDFDocument) => createPdfColorSpaceFactory(doc, {
+    ...(inkPlan !== undefined && { printingOrder: inkPlan.printingOrder, solidities: inkPlan.solidities }),
+  });
+  let colorSpaceFactory = createColorSpaceFactoryForDoc(pdfDoc);
   const chunkPaths: string[] = [];
   let chunkPageIndex = 0;
   let totalPageIndex = 0;
@@ -2122,6 +2135,7 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
       if (chunkPageIndex >= chunkPages) {
         await flushChunk();
         ({ pdfDoc, fontCache, charSets } = await createChunkDocument(fonts, x4ctx));
+        colorSpaceFactory = createColorSpaceFactoryForDoc(pdfDoc);
         chunkPageIndex = 0;
       }
       const bleed = pageData.bleedMm;
@@ -2144,6 +2158,7 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
         ? {
             inkPlan,
             colorRegistry: createPdfColorSpaceRegistry(page, {
+              factory: colorSpaceFactory,
               printingOrder: inkPlan.printingOrder,
               solidities: inkPlan.solidities,
             }),
@@ -2232,6 +2247,7 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
           ...(internalSeamXMmList !== undefined && { internalSeamXMmList }),
           ...(x4ctx !== undefined && { targetColorSpace: x4ctx.outputIntentColorSpace }),
           ...(options.printMarks?.useRegistrationColorSpace === true && { useRegistrationColorSpace: true }),
+          ...(ink?.colorRegistry !== undefined && { colorRegistry: ink.colorRegistry }),
         });
       }
       const pageHasDrawnTransparency = x4ctx !== undefined

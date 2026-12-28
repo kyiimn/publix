@@ -682,7 +682,86 @@ def main() -> int:
         assert b"/Separation" in q18, "S18: spot Separation resource lost"
         print("PASS [18/18]: spot text under translucent shape (transparency flattened)")
 
-    print("WU-13 PDF/X-1a 18-SCENARIO REGRESSION: ALL PASSED")
+        # Scenario 19: indirect /DeviceN colourant array, /Attributes, /Process,
+        # /Colorants, and non-standard colourant order [/Black /SpotA].
+        s19 = b"/GS1 gs /CS_DN cs 0.5 1 scn 0 0 100 100 re f\n"
+        pdf19 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ColorSpace << /CS_DN 5 0 R >> /ExtGState << /GS1 14 0 R >> >> "
+            b"/Contents 4 0 R >>",
+            stream_obj(s19),
+            b"[/DeviceN 7 0 R /DeviceCMYK 6 0 R 8 0 R]",
+            stream_obj(b"{ pop pop 0 0 0 0 }", b"/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1 0 1]"),
+            b"[/Black /SpotA]",
+            b"<< /Subtype /NChannel /Colorants 9 0 R /Process 10 0 R >>",
+            b"<< /SpotA 11 0 R >>",
+            b"<< /ColorSpace /DeviceCMYK /Components 12 0 R >>",
+            b"[/Separation /SpotA /DeviceCMYK 13 0 R]",
+            b"[/Black]",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 1 0] /N 1 >>",
+            b"<< /Type /ExtGState /ca 0.5 >>",
+        ])
+        r, out19 = run_flatten(bin_path, tmp, "s19_indirect_devicen", pdf19, ["--spot-policy", "preserve"])
+        assert r.returncode == 0, f"S19 failed: {r.stderr}"
+        q19 = check_x1a_clean(tmp, "s19_indirect_devicen", out19)
+        assert b"/Subtype /NChannel" in q19, "S19: missing /Subtype /NChannel"
+        assert b"/Colorants" in q19 and b"/Process" in q19 and b"/DeviceN" in q19, \
+            "S19: missing indirect DeviceN/Attributes"
+        assert re.search(rb"/DeviceN\s*\[\s*/Cyan\s*/Magenta\s*/Yellow\s*/Black\s*/SpotA\s*\]", q19), \
+            "S19: indirect DeviceN colorants / [/Black /SpotA] order not normalized to CMYK+SpotA"
+        plates19, d19 = tiffsep_plates(out19, "s19")
+        spot19 = next((p for p in plates19 if "SpotA" in p), None)
+        black19 = next((p for p in plates19 if "Black" in p), None)
+        cyan19 = next((p for p in plates19 if "Cyan" in p), None)
+        assert spot19 is not None and black19 is not None and cyan19 is not None, \
+            f"S19 missing plates: {plates19}"
+        from PIL import Image
+        spot19_img = Image.open(os.path.join(d19, spot19)).convert("L")
+        black19_img = Image.open(os.path.join(d19, black19)).convert("L")
+        cyan19_img = Image.open(os.path.join(d19, cyan19)).convert("L")
+        spot19_ink = sum(255 - v for v in spot19_img.getdata()) / (spot19_img.width * spot19_img.height * 255)
+        black19_ink = sum(255 - v for v in black19_img.getdata()) / (black19_img.width * black19_img.height * 255)
+        cyan19_max_ink = max(255 - v for v in cyan19_img.getdata()) / 255
+        assert 0.45 <= spot19_ink <= 0.55, f"S19 SpotA plate expected ~50% after 0.5 alpha: {spot19_ink}"
+        assert 0.2 <= black19_ink <= 0.3, f"S19 Black plate expected ~25% after 0.5 alpha: {black19_ink}"
+        assert cyan19_max_ink < 0.05, f"S19 Cyan plate expected 0%: {cyan19_max_ink}"
+        print("PASS [19/20]: indirect DeviceN array/Attributes/Process/Colorants + [/Black /SpotA] order")
+
+        # Scenario 20: DeviceGray alternate spot in DeviceN; output /Colorants
+        # Separation fallback must convert C0/C1 to 4-component CMYK.
+        s20 = (
+            b"0 0 0 0 k 0 0 100 100 re f\n"
+            b"/GS1 gs /CS_GRAY cs 0.5 scn 20 20 60 60 re f\n"
+        )
+        pdf20 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ColorSpace << /CS_GRAY 5 0 R >> /ExtGState << /GS1 8 0 R >> >> "
+            b"/Contents 4 0 R >>",
+            stream_obj(s20),
+            b"[/DeviceN [/GraySpot] /DeviceCMYK 6 0 R << /Subtype /DeviceN "
+            b"/Colorants << /GraySpot [/Separation /GraySpot /DeviceGray 7 0 R] >> >>]",
+            stream_obj(b"{ pop 0 0 0 0.5 }", b"/FunctionType 4 /Domain [0 1] /Range [0 1 0 1 0 1 0 1]"),
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0.3] /N 1 >>",
+            b"<< /Type /ExtGState /ca 0.5 >>",
+        ])
+        r, out20 = run_flatten(bin_path, tmp, "s20_gray_alt_devicen", pdf20, ["--spot-policy", "preserve"])
+        assert r.returncode == 0, f"S20 failed: {r.stderr}"
+        q20 = check_x1a_clean(tmp, "s20_gray_alt_devicen", out20)
+        assert re.search(rb"/Separation\s*/GraySpot\s*/DeviceCMYK\s+\d+\s+0\s+R", q20), \
+            "S20: Colorants Separation not emitted as DeviceCMYK fallback"
+        assert re.search(rb"/C0\s*\[\s*0\s+0\s+0\s+0\s*\]", q20), \
+            "S20: C0 must convert DeviceGray 1.0 to CMYK [0 0 0 0]"
+        assert re.search(rb"/C1\s*\[\s*0\s+0\s+0\s+0\.7\s*\]", q20), \
+            "S20: C1 must convert DeviceGray 0.3 to CMYK [0 0 0 0.7]"
+        plates20, _ = tiffsep_plates(out20, "s20")
+        assert any("GraySpot" in p for p in plates20), f"S20 missing GraySpot plate: {plates20}"
+        print("PASS [20/20]: DeviceGray alternate Colorants fallback C0/C1 CMYK conversion")
+
+    print("WU-13 PDF/X-1a 20-SCENARIO REGRESSION: ALL PASSED")
     return 0
 
 

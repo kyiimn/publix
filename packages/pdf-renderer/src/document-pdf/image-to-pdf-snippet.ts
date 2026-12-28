@@ -23,7 +23,8 @@ import {
   concatTransformationMatrix,
 } from 'pdf-lib';
 import { createLogger, getTempDir, type PrintColorSpec } from '@publix/core';
-import { extname, join } from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   extractClipPathAsSvg,
   extractMaskChannelAsSvg,
@@ -58,6 +59,43 @@ import { MM_TO_PT } from './print-marks.js';
 const logger = createLogger('ImageToPdfSnippet');
 const ICC_BASED_ARRAY_MIN_SIZE = 2;
 const ICC_STREAM_COMPARE_KEYS = ['N', 'Filter', 'DecodeParms', 'Alternate', 'Range'] as const;
+const DEFAULT_CMYK_ICC_FILENAME = 'ISOcoated_v2_eci.icc';
+const DEFAULT_CMYK_ICC_ENV = 'PDF_OUTPUT_INTENT_ICC_PATH';
+let defaultCmykIccPromise: Promise<Uint8Array | undefined> | undefined;
+
+/**
+ * Resolves a default CMYK OutputIntent ICC profile for non-PDF/X external
+ * artwork Lab conversions, preferring the host-supplied path/env and then the
+ * monorepo's shipped FOGRA39 CMYK profiles.
+ *
+ * @returns ICC bytes, or `undefined` when no candidate exists.
+ * @throws This function does not throw (unreadable candidates are skipped).
+ */
+const loadDefaultCmykIccProfile = async (): Promise<Uint8Array | undefined> => {
+  if (defaultCmykIccPromise !== undefined) return defaultCmykIccPromise;
+  defaultCmykIccPromise = (async () => {
+    const moduleDir = dirname(fileURLToPath(import.meta.url));
+    const envPath = process.env[DEFAULT_CMYK_ICC_ENV];
+    const candidates = [
+      ...(envPath !== undefined && envPath.length > 0 ? [envPath] : []),
+      resolve(moduleDir, `../../../../apps/dtp/pdf-gen/icc/${DEFAULT_CMYK_ICC_FILENAME}`),
+      resolve(moduleDir, `../../../../apps/cts/pdf-gen/icc/${DEFAULT_CMYK_ICC_FILENAME}`),
+      resolve(process.cwd(), `apps/dtp/pdf-gen/icc/${DEFAULT_CMYK_ICC_FILENAME}`),
+      resolve(process.cwd(), `apps/cts/pdf-gen/icc/${DEFAULT_CMYK_ICC_FILENAME}`),
+      resolve(process.cwd(), `icc/${DEFAULT_CMYK_ICC_FILENAME}`),
+    ];
+    for (const candidate of candidates) {
+      try {
+        const buf = await fs.readFile(candidate);
+        return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+      } catch {
+        continue;
+      }
+    }
+    return undefined;
+  })();
+  return defaultCmykIccPromise;
+};
 
 type OriginalGroupInfo = {
   doc: PDFDocument;
@@ -1770,8 +1808,10 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
       if (options.inkPlan !== undefined) {
         const nonArtworkDoc = await PDFDocument.load(srcPdfBytes, { updateMetadata: false });
         repairIndirectLengthStreamsForPdfLib(nonArtworkDoc, srcPdfBytes);
+        const outputIntentIccProfile = await loadDefaultCmykIccProfile();
         const rewriteResult = await rewriteArtworkSpots(nonArtworkDoc, options.inkPlan, {
           profile: 'pdfx4',
+          ...(outputIntentIccProfile !== undefined && { outputIntentIccProfile }),
         });
         if (rewriteResult.changed) {
           embedSrcBytes = await nonArtworkDoc.save({ useObjectStreams: false });
