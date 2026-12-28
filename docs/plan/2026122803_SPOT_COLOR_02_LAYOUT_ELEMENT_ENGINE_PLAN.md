@@ -1,6 +1,6 @@
 # 2026122803 — 별색(Spot Color) 지원 Phase 2: `layout-element` 엔진 우선 확장
 
-> **상태 (2026-12-28):** 계획. 구현 전. 상위 계약서: [2026122801_SPOT_COLOR_00_MASTER_ARCHITECTURE_PLAN.md](./2026122801_SPOT_COLOR_00_MASTER_ARCHITECTURE_PLAN.md). **승인 필수:** `AGENTS.md` 규정에 따라 `packages/layout-element/` 서브모듈의 코드·타입·문서 수정 및 `dist/` 빌드는 **사용자 명시 승인 후** 착수한다. **선행 조건:** Phase 1 완료 + 서브모듈 수정 승인 ①. **대상 패키지:** `packages/layout-element` (서브모듈). **작업 기간 및 리소스 무제한 원칙 (필독):** **작업 기간과 리소스는 얼마든지 제공 가능하다.** 엔진을 우회해 DOM에서 색을 계산하거나, Tint를 CSS `opacity`/`#RRGGBBAA`로 근사 구현하거나, 캐시 무효화를 건너뛰는 행위를 **절대 금지**한다. **원칙:** 중복구현금지 · 근사구현금지 · 덮어쓰기식 구현금지 · 작업량 최소화 금지 · **엔진 우선 원칙**(`packages/layout-element/docs/ENGINE.md`) · 단일소스.
+> **상태 (2026-12-28):** ✅ **구현 완료** — WU-SC02-01 ~ WU-SC02-05 전 항목 구현 및 G2 검증 완료(상세 작업 내역은 §6). 상위 계약서: [2026122801_SPOT_COLOR_00_MASTER_ARCHITECTURE_PLAN.md](./2026122801_SPOT_COLOR_00_MASTER_ARCHITECTURE_PLAN.md). **승인 필수:** `AGENTS.md` 규정에 따라 `packages/layout-element/` 서브모듈의 코드·타입·문서 수정 및 `dist/` 빌드는 **사용자 명시 승인 후** 착수한다. **선행 조건:** Phase 1 완료 + 서브모듈 수정 승인 ①. **대상 패키지:** `packages/layout-element` (서브모듈). **작업 기간 및 리소스 무제한 원칙 (필독):** **작업 기간과 리소스는 얼마든지 제공 가능하다.** 엔진을 우회해 DOM에서 색을 계산하거나, Tint를 CSS `opacity`/`#RRGGBBAA`로 근사 구현하거나, 캐시 무효화를 건너뛰는 행위를 **절대 금지**한다. **원칙:** 중복구현금지 · 근사구현금지 · 덮어쓰기식 구현금지 · 작업량 최소화 금지 · **엔진 우선 원칙**(`packages/layout-element/docs/ENGINE.md`) · 단일소스.
 
 ---
 
@@ -186,3 +186,42 @@ node scripts/verify-canvas-parity.mjs
 2. `getCSSColor(name, tint)`를 `#RRGGBB + opacityHex`로 구현하지 않는다(Tint는 불투명 망점).
 3. `src/engine/` 내부에서 `window`, `document`, DOM API를 참조하지 않는다.
 4. 기존 CMYK 문서의 직렬화 결과에 `kind: 'base'`, `tint: 100`, `overprint: false` 같은 기본값 키를 추가해 byte-identity를 깨뜨리지 않는다.
+
+---
+
+## 6. 작업 내역 (2026-12-28 구현 완료 기록)
+
+> **기준 커밋:** `0113df44` (`main`, `packages/layout-element` 서브모듈 HEAD `a055d31`). 구현 완료 후 사용자 요청으로 `git commit`을 수행했으며, `dist/` 빌드는 수행하지 않았다(`AGENTS.md`의 build 승인 규정 준수). **변경 범위:** `packages/layout-element`만 수정(계획 문서 포함). **신규 파일 5개**(`color-resolver.ts`·`color-references.ts` + 필수 테스트 3개), **수정 파일 47개**(계획 대상 파일 + 엔진 일관성을 위한 타입/유틸/구성요소/스크립트). **검증:** `tsc --noEmit` 오류 0, 전체 Vitest **120 files / 1,312 tests PASS**, G2 지정 5개 테스트 파일 **45 tests PASS**, `verify-engine-dom-free.mjs` PASS, `verify-canvas-parity.mjs` **31 checks ALL PASS**, 루트 `pnpm -r --if-present typecheck` PASS.
+
+### 6.1 WU별 구현 내역
+
+| WU | 상태 | 구현 내용 |
+| --- | --- | --- |
+| WU-SC02-01 | ✅ 완료 | `types/style/color.type.ts`에 Phase 0 §5.1·§5.3 스와치·`PlacedSpotInkInfo`·`SpotInkOverride`·`InkManagerConfig`·`PrintColorSpec`·`PrintColorSpecOptions`·예약 상수까지 단일 정의. `TextStyle`/`TextInlineStyle` 8필드(`colorTint`/`colorOverprint`/underline·breakline·outline 각 tint·overprint), `FrameLineStyle` `strokeTint`/`strokeOverprint`, `FrameData` `backgroundTint`/`backgroundOverprint`/`borderTint`/`borderOverprint`, `ImageData` `colorizeColor`/`colorizeTint`/`colorizeOverprint`/`placedSpotInks`, `BorderFace`/`TableCellData`, `TextFrameColumnRule`, `NoteRuleOptions`, `DocumentData.colors`/`mixedInkGroups`/`inkManager` 확장. `PrintPostData` 계열에 `colorSpec`/`outlineColorSpec`/`backgroundColorSpec`/`colorizeColorSpec`/`placedSpotInks` 및 테이블 border/diagonal `colorSpec` 추가(기존 CMYK 필드는 폴백으로 보존). |
+| WU-SC02-02 | ✅ 완료 | `engine/color-conversion.ts`에 Phase 1과 동일한 D50→Bradford D65→sRGB, `applyTintToRgb`(백지 선형 보간), `blendSubtractiveInksToRgb`(감산 반사율 곱), `hexToRgb` 구현. `engine/color-resolver.ts` 신규: Process/Spot·CMYK/Lab·Tint×LocalTint·MixedInk×LocalTint·`[None]`/`[Paper]`/`[Black]`/`[Registration]`·`[Black]` 100% 자동 오버프린트(`overprintBlack100`·`defaultOverprintMode`)·`isSpot`·`getSwatch`·`getPrintColorSpec`·`get`(레거시/Base/Tint/MixedInk 유효 CMYK)·스와치 정규화/직렬화 축약을 단일 구현. `ColorRegistryEngineImpl`과 브라우저 `ColorRegistry` 및 `ColorRegistrySingletonAdapter`가 전부 이 리졸버에 위임해 100% 동일 결과. |
+| WU-SC02-03 | ✅ 완료 | `TEXT_INLINE_STYLE_FIELDS` 및 `inlineStyleEqual`/`styleShallowEqual`(엔진·edit·run-map·canvas)에 8필드 반영. `text-frame-engine.ts`: `_computeDecorations()`/`getCompositionMarkerRects()`의 tint·overprint 그룹핑·CSS 해석, `getEffectiveStyleAt` 7층 필드 전파, outline 캐시 키에 outline tint 포함, `refreshStyleResources()`가 증분 캐시·스타일 캐시를 무효화하고 장식선을 재해석. `paragraph-canvas`/`canvas.element`가 paint 시점 `getCSSColor(name, tint)`·`[None]` 생략·overprint 명령 전달. `paragraph-print`·`frame-engine`·`table-engine`·`image-engine`·`footnote-layout`이 `PrintColorSpec`을 정확히 방출(텍스트·밑줄/취소선·외곽선·단 구분선·각주 구분선·프레임 배경/테두리·직선·표 테두리/셀 배경/대각선·이미지 별색 착색·`placedSpotInks`). `DocumentEngine`/`PageEngine` `EngineResources.inkManager` 전달(`docDefaults`·`resources`·표/셀 체인 포함). `image-engine.ts`에 순수 `colorizeGrayscalePixels`(`lerp(white, spotRgb, (1-gray)*tint/100)`) 추가. `table-engine` 셀 배경은 `backgroundColorSpec`, 테두리·대각선은 `colorSpec`으로 방출. |
+| WU-SC02-04 | ✅ 완료 | `document.element.ts`: `updateStyleResources(styles, colors, options?: { mixedInkGroups?, inkManager? })`, `mixedInkGroups`/`inkManager` omit-when-empty/undefined 직렬화 및 엔진 주입, 컬러 리소스 변경 시 text-frame refresh + frame/table/td/image 재렌더. `text-frame.element`·`column.element`·`frame.element`·`table.element`·`td.element`·`image.element`·`canvas.element`·`note-band-dom`: DOM은 `getCSSColor(name, tint)`만 소비(직접 계산 금지), `backgroundColor === '[None]'`은 스타일 미설정, `overprint === true`에 `data-overprint="true"`, `image.element`는 캔버스 착색 합성 결과 반영. `note-text-controller`/`text-edit-controller` 낙관적 렌더도 tint·overprint 반영. `utils/css-color.ts` tint 전달. |
+| WU-SC02-05 | ✅ 완료 | `engine/color-references.ts` 신규: 15개 참조 경로(문서/페이지/마스터 페이지·프레임·명명 스타일·스토리 문단/런·프레임 색/테두리/직선·이미지 colorizeColor·텍스트프레임/파라그래프/런/단 구분선·표 수평/수직 보더·셀 배경/대각선/내부 프레임 재귀·각주/미주 구분선·Tint parentName·MixedInk components·mixedInkGroups·inkManager key/aliasTo)를 단일 순회기로 처리하는 `renameColorInDocumentData`/`replaceColorInDocumentData`/`mergeColorsInDocumentData`/`findUnusedSwatches`/`countSwatchReferences` 구현. `replace`/`merge`에서 Process 대상 Mixed Ink 중복 채널 병합·0 spot Mixed Ink 유효성 정리 포함. `book-sync.ts`: 확장 스와치 깊은 비교 유지 + `mixedInkGroups`/`inkManager`(`colors` 동기화 옵션) 동기화. `edit-manager.ts`의 `clearParagraphStyleOverrides`/`clearCharacterStyleOverrides`/`extractStyleOverrideForRedefine` 경로는 `TEXT_INLINE_STYLE_FIELDS`·런맵 일반 복사 경로 단일 소스를 통해 tint/overprint를 자동 포함한다(중복 하드코딩 없음). `document-normalize.ts`: Tint 100·Overprint false 기본값 정리(frame/lineStyle/table border/cell/image/columnRule/note rule/스타일/문단/런 전수), `colors` 레거시 축약 정규화, `mixedInkGroups` omit-when-empty, `inkManager` omit-when-undefined. |
+
+### 6.2 구현 중 정직하게 확정·발견한 사항
+
+- **브라우저/Node 100% 동등성:** 두 레지스트리 모두 동일 `ColorResolver` 인스턴스 로직에 위임하므로 Lab 변환·Tint·MixedInk·시스템 스와치·PrintColorSpec 결과가 구조적으로 어긋날 수 없다. `color-resolver.test.ts`에서 전 케이스(`get`/`getCSSColor`(tint 5종)/`getPrintColorSpec`(6 옵션)/`isSpot`/`getSwatch`)를 교차 비교했다.
+- **기존 `ColorRegistryEngine` 소비자 호환:** `paragraph-print`/`ImageEngine.buildPrintPostData`처럼 테스트가 최소 색상 스텁을 넘기는 경로는 `getPrintColorSpec`/`ready`를 선택적으로 소비해 미지원 스텁에서도 기존 동작을 보존하며, 실제 엔진(`ColorRegistryEngineImpl`/`ColorRegistry`)에서는 항상 `colorSpec`을 방출한다. `run-map-tokens.test.ts`의 미초기화 레지스트리 케이스는 `ready === false`일 때 spec 방출만 생략해 회귀를 막았다.
+- **Process CMYK Tint 스케일:** `PrintColorSpec`의 Process CMYK 채널은 정확한 `channel * tint / 100`(부동소수 유지)으로 방출하고, 레거시 호환 `get()`는 0–255 정수 바이트로 반올림한다. DOM/CSS Tint는 알파가 아닌 불투명 백지 보간(`applyTintToRgb`)이며 `backgroundOpacity`는 기존 직교 `/ca`·alpha 경로를 그대로 유지한다.
+- **`[Black]` 자동 오버프린트:** `isPureK100(cmyk)`(C=M=Y=0, K=255) + `effectiveTint === 100` + `isTextOrLine === true` + `overprintBlack100 !== false` + `overprint === undefined`에서 `overprint: true`와 `overprintMode: defaultOverprintMode ?? 1`을 도출한다. 명시 `overprint: false`와 `tint: 90`은 자동 오버프린트를 적용하지 않는다.
+- **이미지 착색:** `colorizeGrayscalePixels`는 알파 0 픽셀을 투명 보존하고 `lerp(white, spotRgb, (1-gray) * tint/100)` 공식을 순수 엔진 함수로 소유한다. DOM `image.element`는 `getCSSColor(name, 100)` RGB와 `colorizeTint`를 사용해 캔버스 `ImageData`에 적용한다(`getImageData`/`putImageData` 미지원 환경은 원본 표시 유지).
+- **`verify-engine-dom-free.mjs` 기존 오탐 수정:** 기존 `book-sync-drift.test.ts`의 옵셔널 체이닝 `?.items`가 DOM `.items` 정규식에 오탐(7건)으로 잡혀 G2 정적 감시가 실패하던 것을, DOM 토큰 정규식을 `(?<![.?])\.items\b`로 보정해 데이터 프로퍼티 `?.items`를 제외했다(신규 엔진 파일은 DOM 참조 0건).
+- **`dist/` 빌드 미수행:** `AGENTS.md` 및 계획서 §5.1에 따라 `dist/` 빌드는 사용자 명시 승인 대상이므로 수행하지 않았다. G2는 소스 경로 Vite/Vitest 게이트로 검증했다. 루트 워크스페이스 전체 `typecheck`는 통과했다.
+
+### 6.3 검증 결과 (G2)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| 타입체크 | `cd packages/layout-element && pnpm tsc --noEmit` | ✅ 통과 (오류 0) |
+| G2 지정 Vitest | `pnpm vitest run src/engine/color-resolver.test.ts src/engine/color-references.test.ts src/engine/__tests__/spot-color-engine.test.ts src/engine/book-sync.test.ts src/engine/long-doc-byte-identity.test.ts` | ✅ **5 files / 45 tests PASS** (신규 12 + 7 + 7 = 26, 기존 16 + 3) |
+| 전체 Vitest | `pnpm vitest run` | ✅ **120 files / 1,312 tests PASS** |
+| 엔진 DOM-free 정적 감시 | `node scripts/verify-engine-dom-free.mjs` | ✅ 통과 |
+| Canvas 패리티 | `node scripts/verify-canvas-parity.mjs` | ✅ **ALL PASS (31 checks)** |
+| 루트 워크스페이스 타입체크 | `pnpm -r --if-present typecheck` | ✅ 전 패키지/앱 통과 |
+| Node 엔진 호환 | `npx tsx scripts/verify-engine-node.mjs` | ✅ **36 passed, 0 failed** |
+
