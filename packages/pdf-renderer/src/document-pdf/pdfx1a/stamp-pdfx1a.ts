@@ -145,7 +145,7 @@ export const stampPdfx1a = async (options: StampPdfx1aOptions): Promise<void> =>
   try {
     const initialStat = toFileStatSnapshot(await inHandle.stat());
     const xref = await readClassicXrefStreaming(inHandle);
-    const { pagesNum, outlinesNum, oldMetadataNum, preservedEntries, catalogOffset, catalogEnd } = await readCatalogInfo(inHandle, xref, {
+    const { pagesNum, outlinesNum, oldMetadataNum, catalogOffset, catalogEnd } = await readCatalogInfo(inHandle, xref, {
       prefix: 'stampPdfx1a',
       label: spec.label,
     });
@@ -157,15 +157,11 @@ export const stampPdfx1a = async (options: StampPdfx1aOptions): Promise<void> =>
         infoNum: xref.infoNum,
       });
     }
-    const oldMetadataRefPattern = oldMetadataNum !== undefined
-      ? new RegExp(`\\b${oldMetadataNum}\\s+0\\s+R\\b`)
-      : undefined;
     const keepOldMetadata = oldMetadataNum !== undefined
       && oldMetadataNum !== xref.rootNum
       && (
         pagesNum === oldMetadataNum
         || outlinesNum === oldMetadataNum
-        || preservedEntries.some((entry) => oldMetadataRefPattern?.test(entry.serialized) === true)
         || await isOldObjectReferenced(
           inHandle,
           xref,

@@ -1351,8 +1351,13 @@ const validateXrefMetadataStreams = async (
     const typeNode = await resolveEntry(streaming.reader, node, 'Type');
     if (getRuleName(typeNode) !== 'Metadata') continue;
     let subtypeError = false;
-    const subtypeNode = await resolveEntry(streaming.reader, node, 'Subtype', () => {
+    const subtypeNode = await resolveEntry(streaming.reader, node, 'Subtype', (error) => {
       subtypeError = true;
+      violations.push({
+        ruleId: 'V-XMP',
+        message: `Object /Metadata /Subtype: ${formatErrorMessage(error)}`,
+        objectRef: objRef,
+      });
     });
     const filterNode = await resolveEntry(streaming.reader, node, 'Filter');
     violations.push(...evaluateMetadataStreamDict({

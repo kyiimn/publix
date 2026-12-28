@@ -331,6 +331,37 @@ describe('stampPdfx1a — PDF/X-1a:2001 스탬프', () => {
     expect(outDoc.catalog.lookup(PDFName.of('Metadata'))).toBeUndefined();
   });
 
+  it('출력 Catalog에 포함되지 않는 구 Catalog 키에만 참조된 구 /Metadata도 xref에서 free로 제외한다', async () => {
+    const dir = await tempDir();
+    const inputDoc = await PDFDocument.create();
+    inputDoc.addPage([200, 100]);
+    const oldMetaRef = inputDoc.context.register(
+      inputDoc.context.flateStream(Buffer.from('<x:xmpmeta/>', 'latin1'), {
+        Type: 'Metadata',
+        Subtype: 'XML',
+      }),
+    );
+    inputDoc.catalog.set(PDFName.of('Metadata'), oldMetaRef);
+    // ViewerPreferences는 SAFE_PRESERVED_CATALOG_KEYS에 속하지만 stampPdfx1a는 출력 Catalog에 기록하지 않는다.
+    const vpDict = inputDoc.context.obj({});
+    vpDict.set(PDFName.of('LegacyMetaRef'), oldMetaRef);
+    inputDoc.catalog.set(PDFName.of('ViewerPreferences'), vpDict);
+
+    const oldMetaNum = Number.parseInt(oldMetaRef.toString(), 10);
+    const inputPath = join(dir, 'old-metadata-vp.pdf');
+    await writeFile(inputPath, await inputDoc.save({ useObjectStreams: false }));
+    const outputPath = join(dir, 'out.pdf');
+
+    await stampPdfx1a(buildOptions(inputPath, outputPath));
+
+    const bytes = await readFile(outputPath);
+    const entries = parseXrefEntries(bytes.toString('latin1'));
+    expect(entries.get(oldMetaNum)?.type).toBe('f');
+    const outDoc = await PDFDocument.load(bytes, { updateMetadata: false });
+    expect(outDoc.catalog.lookup(PDFName.of('Metadata'))).toBeUndefined();
+    expect(outDoc.catalog.lookup(PDFName.of('ViewerPreferences'))).toBeUndefined();
+  });
+
   it('inputPath === outputPath, symlink/hardlink 별칭, /Prev, xref 스트림, 공백 제목을 거부한다', async () => {
     const dir = await tempDir();
     const inputPath = await createPdf(dir, 'in.pdf');

@@ -2540,6 +2540,29 @@ describe('ISO 15930-7 §6.10.1: 객체 레벨 및 xref 전체 /Metadata 압축 �
     expect(vxmps[0]?.message).toContain('/Filter');
   });
 
+  it('reports V-XMP when an unreferenced orphan /Type /Metadata stream has a dangling /Subtype ref', async () => {
+    let orphanMetaNum = -1;
+    const base = await makeBasePdfBytes({
+      onDoc: (doc) => {
+        const danglingSubtypeRef = doc.context.nextRef();
+        const orphanStream = doc.context.stream(
+          Buffer.from('<x:xmpmeta/>', 'latin1'),
+          { Type: 'Metadata' },
+        );
+        orphanStream.dict.set(PDFName.of('Subtype'), danglingSubtypeRef);
+        const ref = doc.context.register(orphanStream);
+        orphanMetaNum = Number.parseInt(ref.toString(), 10);
+      },
+    });
+    expect(orphanMetaNum).toBeGreaterThan(0);
+    const report = await validateBytes(await stampBytes(base));
+    expect(report.passed).toBe(false);
+    const vxmps = report.violations.filter((v) => v.ruleId === 'V-XMP');
+    expect(vxmps).toHaveLength(1);
+    expect(vxmps[0]?.objectRef).toBe(`${orphanMetaNum} 0 R`);
+    expect(vxmps[0]?.message).toContain('/Subtype');
+  });
+
   it('accepts an uncompressed object-level /Metadata stream without false positives', async () => {
     const base = await makeBasePdfBytes({
       onDoc: (doc) => {
